@@ -4,7 +4,8 @@ namespace client
 /// A provider grants access to individual previews. Markdown alone cannot
 /// cause a network request or a read from the local file system.
 pub struct TranscriptAssets {
-    /// Changes with the contents, so that a reply knows when to look at its links again.
+    /// Stands for the names of the contents, so that a reply knows when to look at its links again.
+    /// Two conversations with different files never share one.
     pub revision: u64 = 0
     pub images: Map<str, mac.CallGet> = Map.new()
     pub files: Map<str, str> = Map.new()
@@ -18,13 +19,20 @@ pub struct TranscriptAssets {
 /// Adds a text file under the name that links use.
 pub fn TranscriptAssets.add_file(mut a: TranscriptAssets, name: str, source: str) {
     a.files.insert(name.clone(), source.clone())
-    a.revision += 1
+    a.revision = stamp(a.revision, "file $name")
 }
 /// Adds an image, which `load` makes when something shows it. It gets the ID as an `NSString`.
 /// Keep the callback with a view that lives as long as these assets: `view.call_get(…)`.
 pub fn TranscriptAssets.add_image(mut a: TranscriptAssets, id: str, load: mac.CallGet) {
     a.images.insert(id.clone(), load)
-    a.revision += 1
+    a.revision = stamp(a.revision, "image $id")
+}
+/// FNV-1a over what was added so far.
+priv fn stamp(before: u64, added: str) -> u64 {
+    let hash = before ^ 0xcbf29ce484222325
+    let bytes: [u8] = added
+    for i in 0..bytes.len() { hash = (hash ^ bytes[i].to_u64()).wrapping_mul(0x100000001b3) }
+    hash
 }
 pub fn TranscriptAssets.file(a: TranscriptAssets, name: str) -> Option<str> { a.files.lookup(name) }
 pub fn TranscriptAssets.has_file(a: TranscriptAssets, name: str) -> bool { a.files.contains(name) }

@@ -16,6 +16,7 @@ pub fn stories() -> Vec<Story> {
         tooltips_story(),
         grouped_form_story(),
         surfaces_story(),
+        transcript_story(),
         prompt_story(),
         reply_story(),
         code_story(),
@@ -25,6 +26,7 @@ pub fn stories() -> Vec<Story> {
         approval_story(),
         failure_story(),
         working_story(),
+        playback_story(),
         composer_story(),
         location_story(),
         navigation_list_story(),
@@ -60,6 +62,8 @@ pub fn example(id: str, variant: u64) -> Option<Example> needs { mac.UI } {
         "status" => .Some(status_example(variant))
         "markdown" => .Some(markdown_example(variant))
         "composer" => .Some(composer_example(variant))
+        "transcript" => .Some(transcript_example(variant))
+        "playback" => .Some(playback_example(variant))
         "approval" => .Some(approval_example(variant))
         "failure" => .Some(failure_example(variant))
         "working" => .Some(working_example(variant))

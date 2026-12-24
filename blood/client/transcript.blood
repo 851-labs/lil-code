@@ -1,0 +1,246 @@
+/// The conversation: prompts, work, replies and what the running turn waits for, in one scrolling
+/// column. Only the rows near the reader have views.
+namespace client
+
+@derive(Copy) pub struct Transcript {
+    pub view: mac.Obj
+    /// Where the window's toolbar looks for what is behind it.
+    pub scroll: mac.Obj
+    canvas: mac.Obj
+    latest: TranscriptButton
+    footer: TurnFooter
+}
+/// Keeps a visible row in place when the rows above it change height.
+pub struct TranscriptAnchor { pub id: model.NodeId, pub offset: f64, pub piece: Option<Bookmark> = .None }
+
+/// A row's view and what it shows.
+@derive(Copy) struct RowSlot {
+    view: Option<RowView> = .None
+    /// The view shows the row's current contents at `width`, so scrolling needn't look again.
+    is_current: bool = false
+    width: f64 = 0.0
+}
+/// Rows from `first` up to `end`.
+@derive(Copy) struct RowSpan { first: u64 = 0, end: u64 = 0 }
+struct TranscriptState {
+    /// The conversation on show, or empty.
+    thread: str = ""
+    plan: model.TranscriptPlan = model.TranscriptPlan {}
+    entry_count: u64 = 0
+    work_revision: u64 = 0
+    streaming: bool = false
+    rows: Vec<model.TranscriptRow> = []
+    /// One per row.
+    slots: Vec<RowSlot> = []
+    /// Row heights with the gap below each.
+    heights: RowHeights = RowHeights {}
+    /// Heights that differ from the estimate, also of rows that are folded away now.
+    measured: Map<model.NodeId, f64> = Map.new()
+    /// The rows that may have views.
+    mounted: RowSpan = RowSpan {}
+    choices: model.TranscriptChoices = model.TranscriptChoices {}
+    /// Where the reader left other conversations, and what they had opened there.
+    anchors: Map<str, TranscriptAnchor> = Map.new()
+    preferences: Map<str, model.TranscriptChoices> = Map.new()
+    pending: Option<TranscriptAnchor> = .None
+    /// The reader is at the end and stays there while a reply grows.
+    follow: bool = true
+    positioning: bool = false
+    /// The size of the last layout.
+    width: f64 = 0.0
+    height: f64 = 0.0
+    toolbar_height: f64 = 0.0
+    assets: TranscriptAssets = TranscriptAssets {}
+    spare: SpareRows = SpareRows {}
+    decide: mac.CallObjectIndex = mac.CallObjectIndex {}
+}
+fn Transcript.me(t: Transcript) -> mac.Ref<TranscriptState> needs { mac.UI } { t.view.me<TranscriptState>() }
+
+pub fn Transcript.new() -> Transcript needs { mac.UI } {
+    let view = kit.surface()
+    let canvas = kit.surface()
+    let scroll = kit.scroll_view(canvas, true)
+    let latest = TranscriptButton.circular("arrow.down", "Jump to latest")
+    let footer = TurnFooter.new()
+    let t = Transcript { view, scroll, canvas, latest, footer }
+    let _ = view.put(TranscriptState {})
+    kit.add(view, [scroll, latest.view])
+    canvas.add_subview(footer.view)
+    latest.view.set_hidden(true)
+    latest.view.on_action(mac.Do.object() { _sender => t.to_latest() })
+    footer.on_decision(mac.Do.flag() { allow =>
+        if footer.approval() is .Some(request) { t.me().read({ s => s.decide }).run(mac.ns(request.id), if allow { 1 } else { 0 }) }
+    })
+    if scroll.content_view() is .Some(clip) {
+        clip.set_posts_bounds_changed_notifications(true)
+        view.on_notification(mac.NSViewBoundsDidChangeNotification(), .Some(clip), mac.Do.object() { _note => t.scrolled() })
+    }
+    kit.on_layout(view, mac.Do.object() { _view => t.resize() })
+    t
+}
+/// Runs with the ID of an approval, as an `NSString`, and 1 to allow it or 0 to decline.
+pub fn Transcript.on_decision(t: Transcript, move b: objc.ObjcBlock<fn(mac.Obj, i64) -> ()>) needs { mac.UI } {
+    let call = t.view.call_object_index(move b)
+    t.me().edit { s => s.decide = call }
+}
+pub fn Transcript.on_retry(t: Transcript, move b: objc.ObjcBlock<fn() -> ()>) needs { mac.UI } { t.footer.on_retry(move b) }
+/// Allows the approval on show, or tries a failed turn again.
+pub fn Transcript.press_primary(t: Transcript) needs { mac.UI } { t.footer.primary().perform_click(.None) }
+/// Declines the approval on show.
+pub fn Transcript.press_secondary(t: Transcript) needs { mac.UI } { t.footer.secondary().perform_click(.None) }
+
+/// The files and images that links may open.
+pub fn Transcript.set_assets(t: Transcript, assets: TranscriptAssets) needs { mac.UI } {
+    let changed = t.me().edit { s =>
+        let changed = s.assets.revision != assets.revision
+        s.assets = assets.clone()
+        if changed { for i in 0..s.slots.len() { s.slots[i].is_current = false } }
+        changed
+    }
+    if changed { t.position() }
+}
+/// The toolbar covers this much of the top. Text scrolls behind it.
+pub fn Transcript.set_toolbar_height(t: Transcript, height: f64) needs { mac.UI } {
+    if t.me().read({ s => s.toolbar_height }) == height { return }
+    t.me().edit { s =>
+        s.toolbar_height = height
+        s.height = 0.0
+    }
+    t.scroll.set_scroller_insets(mac.NSEdgeInsets { top: height, left: 0.0, bottom: 0.0, right: 0.0 })
+    t.view.set_needs_layout(true)
+}
+/// Hides the rows while the window has no conversation. The toolbar still tracks the scroll view.
+pub fn Transcript.set_empty(t: Transcript, empty: bool) needs { mac.UI } {
+    t.canvas.set_hidden(empty)
+    t.scroll.set_accessibility_element(!empty)
+}
+
+pub fn Transcript.plan(t: Transcript) -> model.TranscriptPlan needs { mac.UI } { t.me().read { s => s.plan.clone() } }
+pub fn Transcript.follows(t: Transcript) -> bool needs { mac.UI } { t.me().read { s => s.follow } }
+
+/// Shows a snapshot of a conversation. `available` is false while nothing could carry out an answer.
+pub fn Transcript.show(t: Transcript, item: Option<model.Conversation>, agent: str, available: bool) needs { mac.UI } {
+    let next = match item {
+        .Some(c) => c.clone()
+        .None => model.Conversation { id: "", project: "", title: "" }
+    }
+    if t.show_tail(next) { return }
+    let restore: Option<TranscriptAnchor> = if t.follows() { .None } else { t.anchor() }
+    let switched = t.me().read { s => s.thread != next.id }
+    if switched {
+        restore = t.switch_to(next.id, restore)
+        // A waiting approval is more urgent than the old place.
+        if next.phase is .Waiting(_) { restore = .None }
+        kit.fade_in(t.view)
+    }
+    let live = t.me().edit { s =>
+        s.entry_count = next.entries.len()
+        s.work_revision = next.work_revision
+        s.streaming = next.phase is .Streaming
+        s.plan = model.TranscriptPlan.of(next)
+        s.streaming && s.plan.codex
+    }
+    t.footer.show(if live { model.Phase.Idle } else { next.phase.clone() }, agent, available)
+    t.rebuild(restore)
+    if switched { t.detach_spares() }
+}
+/// Grows the last reply. False when anything else changed too.
+priv fn Transcript.show_tail(t: Transcript, next: model.Conversation) -> bool needs { mac.UI } {
+    let grown = t.me().edit { s =>
+        let last = next.entries.len()
+        let same = s.streaming && s.thread == next.id && next.phase is .Streaming && s.entry_count == last && s.work_revision == next.work_revision
+        same && last > 0 && s.grow_tail(next.entries[last - 1])
+    }
+    if grown { t.position() }
+    grown
+}
+priv fn TranscriptState.grow_tail(mut s: TranscriptState, entry: model.Entry) -> bool {
+    if s.rows.is_empty() || !s.plan.update_tail(entry) { return false }
+    let node = s.plan.nodes.len() - 1
+    let row = s.rows.len() - 1
+    if s.rows[row].id != s.plan.nodes[node].id { return false }
+    s.rows[row].body = s.plan.nodes[node].body.clone()
+    s.slots[row].is_current = false
+    true
+}
+/// Remembers the place in the last conversation, and returns the one in the next.
+priv fn Transcript.switch_to(t: Transcript, next: str, place: Option<TranscriptAnchor>) -> Option<TranscriptAnchor> needs { mac.UI } {
+    let me = t.me()
+    let spare = me.edit { s => std.mem.take(mut s.spare) }
+    for slot in me.read({ s => s.slots.clone() }) { if slot.view is .Some(row) { spare.keep(row) } }
+    me.edit { s =>
+        s.spare = spare.clone()
+        s.slots = []
+        s.rows = []
+        s.mounted = RowSpan {}
+        s.measured = Map.new()
+        if !s.thread.is_empty() {
+            if place is .Some(anchor) { s.anchors.insert(s.thread.clone(), anchor.clone()) } else { let _ = s.anchors.remove(s.thread) }
+            s.preferences.insert(s.thread.clone(), s.choices.clone())
+        }
+        s.thread = next.clone()
+        s.choices = s.preferences.lookup(next) ?? model.TranscriptChoices {}
+        s.anchors.lookup(next)
+    }
+}
+priv fn Transcript.detach_spares(t: Transcript) needs { mac.UI } {
+    let spare = t.me().edit { s => std.mem.take(mut s.spare) }
+    spare.detach()
+    t.me().edit { s => s.spare = spare.clone() }
+}
+
+/// Starts at a row with a given set of choices, for previews. Without a row it starts at the end.
+pub fn Transcript.start(t: Transcript, choices: model.TranscriptChoices, at: Option<model.NodeId>) needs { mac.UI } {
+    t.me().edit { s => s.choices = choices.clone() }
+    t.rebuild(if at is .Some(id) { Option.Some(TranscriptAnchor { id: id.clone(), offset: -TRANSCRIPT_TOP }) } else { Option.None })
+}
+/// Scrolls to the end, and follows it.
+pub fn Transcript.to_latest(t: Transcript) needs { mac.UI } {
+    t.me().edit { s =>
+        s.pending = .None
+        s.follow = true
+    }
+    t.position()
+}
+/// Shows the approval or failure, and gives its safer button the keyboard focus.
+pub fn Transcript.focus_review(t: Transcript) needs { mac.UI } {
+    if t.footer.view.is_hidden() { return }
+    t.to_latest()
+    t.footer.focus()
+}
+
+/// Makes the rows again. Rows that stay keep their views.
+fn Transcript.rebuild(t: Transcript, restore: Option<TranscriptAnchor>) needs { mac.UI } {
+    let focused = t.focused_row()
+    let gone = t.me().edit { s =>
+        s.follow = restore.is_none()
+        s.pending = restore.clone()
+        s.replace_rows()
+    }
+    for row in gone { row.view().remove_from_superview() }
+    t.position()
+    if focused is .Some(id) { t.return_focus(id) }
+}
+/// Returns the views of rows that are no longer there.
+priv fn TranscriptState.replace_rows(mut s: TranscriptState) -> Vec<RowView> {
+    let old: Map<model.NodeId, u64> = Map.new()
+    for i in 0..s.rows.len() { if s.slots[i].view.is_some() { old.insert(s.rows[i].id.clone(), i) } }
+    let rows = s.plan.rows(s.choices)
+    let slots: Vec<RowSlot> = []
+    s.heights = RowHeights {}
+    for i in 0..rows.len() {
+        let slot = RowSlot {}
+        if old.remove(rows[i].id) is .Some(before) {
+            slot = s.slots[before]
+            slot.is_current = slot.is_current && rows[i] == s.rows[before]
+        }
+        slots.push(slot)
+        s.heights.append((s.measured.lookup(rows[i].id) ?? estimated_height(rows[i])) + gap_after(rows, i))
+    }
+    let gone: Vec<RowView> = []
+    for before in old.values() { if s.slots[before].view is .Some(row) { gone.push(row) } }
+    s.mounted = RowSpan { first: 0, end: rows.len() }
+    s.rows = rows
+    s.slots = slots
+    gone
+}

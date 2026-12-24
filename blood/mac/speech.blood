@@ -7,7 +7,7 @@ namespace mac
 pub fn Speech.start(words: str, owner: Obj, move done: objc.ObjcBlock<fn() -> ()>) -> Speech needs { UI } {
     let voice = make(speech_class(c"AVSpeechSynthesizer"))
     let listener = make(listener_class())
-    listener.set_extra(c"done", owned(listener, move done))
+    listener.set_extra(c"done", .Some(keep(move done)))
     voice.own(listener)
     voice.set_delegate(.Some(listener))
     owner.set_extra(c"voice", .Some(voice))
@@ -15,6 +15,7 @@ pub fn Speech.start(words: str, owner: Obj, move done: objc.ObjcBlock<fn() -> ()
     Speech { voice }
 }
 pub fn Speech.stop(s: Speech, owner: Obj) needs { UI } {
+    if s.voice.delegate() is .Some(listener) { listener.set_extra(c"done", .None) }
     s.voice.set_delegate(.None)
     let _ = Kit.stop_speaking(s.voice, 0)
     owner.set_extra(c"voice", .None)
@@ -28,13 +29,11 @@ priv fn listener_class() -> Obj needs { UI } {
     c.on(c"speechSynthesizer:didFinishSpeechUtterance:", On.object2() { this, _voice, _words => finish_later(this) })
     c.done()
 }
-/// The voice reports from its own thread.
+/// The voice reports from its own thread. `stop` can come before the main queue gets there.
 priv fn finish_later(listener: Obj) needs { UI } {
-    if listener.extra(c"done") is .Some(done) {
-        let kept = Kit.retain(done)
-        later(Do.run() { =>
-            Call { block: .Some(kept) }.run()
-            Kit.release(kept)
-        })
-    }
+    let kept = Kit.retain(listener)
+    later(Do.run() { =>
+        if kept.extra(c"done") is .Some(done) { Call { block: .Some(done) }.run() }
+        Kit.release(kept)
+    })
 }

@@ -220,3 +220,10 @@ pub fn Obj.begin_sheet(window: Obj, sheet: Obj, move done: objc.ObjcBlock<fn(i64
     Kit.begin_sheet(window, sheet, block)
     Kit.release(block)
 }
+/// Like `drawn_image`, with the origin at the top, which text needs to stand upright in a flipped view.
+pub fn flipped_image(size: objc.CgSize, move draw: objc.ObjcBlock<fn(move objc.CgRect) -> bool>) -> Obj needs { UI } {
+    let block = block_object(move draw)
+    let image = Kit.drawn_image(NSImage.class_(), size, true, block)
+    Kit.release(block)
+    image
+}

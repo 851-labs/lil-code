@@ -178,3 +178,5 @@ priv fn arrange_footer(f: TurnFooter) needs { mac.UI } {
         kit.place(p.secondary.view, x - 8.0 - b.secondary, y, b.secondary, b.height)
     }
 }
+fn TurnFooter.primary(f: TurnFooter) -> mac.Obj needs { mac.UI } { f.parts().primary.view }
+fn TurnFooter.secondary(f: TurnFooter) -> mac.Obj needs { mac.UI } { f.parts().secondary.view }

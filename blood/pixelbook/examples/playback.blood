@@ -1,0 +1,79 @@
+/// A transcript that moves: a reply that streams in, and a long history to scroll through.
+namespace pixelbook
+
+fn playback_story() -> Story {
+    Story {
+        id: "playback", title: "Playback", symbol: "play.rectangle"
+        help: "Select a passage, follow a streaming reply or scroll a long history."
+        variants: ["Conversation", "Streaming", "Long history"], keywords: []
+    }
+}
+const STREAMED_REPLY: str = "Remember the first visible message and its distance from the top of the window. When the sidebar opens, remeasure the visible messages and restore that distance. Keep following new replies if the reader is at the bottom."
+
+fn playback_example(variant: u64) -> Example needs { mac.UI } {
+    let transcript = client.Transcript.new()
+    let example = Example.new(transcript.view, ExampleInfo { min_width: 340.0, max_width: 860.0, resettable: true })
+    example.measured(mac.Do.measure() { _width, height => height.max(280.0) })
+    let thread = model.sample_history()[0].clone()
+    match variant {
+        1 => {
+            thread.entries = [
+                model.Entry { id: "question", block: .Prompt("How do we preserve the reading position?"), turn: .Some(model.TurnRecord { outcome: .Running, started: .Some(0) }) },
+                model.Entry { id: "answer", block: .Reply("") },
+            ]
+            thread.phase = .Streaming
+            stream_reply(example, transcript, thread)
+        }
+        2 => thread.entries = long_history(100)
+        _ => {}
+    }
+    transcript.show(.Some(thread), "Mock agent", true)
+    example
+}
+fn long_history(runs: u64) -> Vec<model.Entry> {
+    let entries: Vec<model.Entry> = []
+    for n in 1..runs + 1 {
+        entries.push(model.Entry { id: "prompt-$n", block: .Prompt("Check the results of run $n.") })
+        entries.push(model.Entry { id: "tests-$n", block: .Activity { summary: "Ran 14 tests", detail: "SidebarTests · 8 passed\nComposerTests · 6 passed" } })
+        entries.push(model.Entry { id: "reply-$n", block: .Reply("Run $n finished. The editor retained focus through each change of project.") })
+    }
+    entries
+}
+
+struct ReplyStream { thread: model.Conversation, words: Vec<str>, next: u64 = 0, timer: Option<mac.Obj> = .None }
+/// Adds a word at a time once the example is on screen.
+priv fn stream_reply(example: Example, transcript: client.Transcript, thread: model.Conversation) needs { mac.UI } {
+    let stream = mac.Ref.new(ReplyStream { thread: thread.clone(), words: STREAMED_REPLY.split(" ") })
+    transcript.view.hold(stream)
+    let start = transcript.view.call(mac.Do.run() { =>
+        let timer = mac.every(0.135, mac.Do.object() { _timer => add_word(example, transcript, stream) })
+        stream.edit { s => s.timer = .Some(timer) }
+    })
+    let stop = transcript.view.call(mac.Do.run() { => stop_stream(stream) })
+    example.info().edit { i =>
+        i.on_first_display = start
+        i.stop = stop
+    }
+}
+priv fn add_word(example: Example, transcript: client.Transcript, stream: mac.Ref<ReplyStream>) needs { mac.UI } {
+    let finished = stream.edit { s =>
+        let finished = s.next == s.words.len()
+        if finished {
+            s.thread.finish_turn(.Completed, 0)
+            s.thread.phase = .Idle
+        } else {
+            s.next += 1
+            s.thread.entries[1].block = .Reply(std.text.join(s.words[..s.next].to_vec(), " "))
+        }
+        finished
+    }
+    transcript.show(.Some(stream.read({ s => s.thread.clone() })), "Mock agent", true)
+    if finished {
+        stop_stream(stream)
+        example.changed("Stream finished")
+    }
+}
+priv fn stop_stream(stream: mac.Ref<ReplyStream>) needs { mac.UI } {
+    let timer = stream.edit { s => std.mem.take(mut s.timer) }
+    if timer is .Some(running) { running.invalidate() }
+}

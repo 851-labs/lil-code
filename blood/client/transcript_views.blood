@@ -1,0 +1,56 @@
+/// The views that rows of a transcript use, and the ones that wait for the next conversation.
+namespace client
+
+@derive(Copy) enum RowView {
+    Block(BlockRow)
+    Reply(MarkdownReply)
+    Tool(ToolRow)
+    Detail(ToolDetail)
+    Images(ImageStrip)
+    Actions(AnswerActions)
+}
+fn RowView.view(r: RowView) -> mac.Obj {
+    match r {
+        .Block(v) => v.view
+        .Reply(v) => v.view
+        .Tool(v) => v.view
+        .Detail(v) => v.view
+        .Images(v) => v.view
+        .Actions(v) => v.view
+    }
+}
+
+/// Rows of the last conversation, to show again in place of new ones. At most one small viewport
+/// of empty views waits between conversations.
+@derive(std.Default) struct SpareRows {
+    prompts: Vec<BlockRow> = []
+    replies: Vec<MarkdownReply> = []
+    actions: Vec<AnswerActions> = []
+}
+const MOST_SPARE_ROWS: u64 = 8
+
+/// Clears a row and keeps it, or removes one that the reader is using.
+fn SpareRows.keep(mut s: SpareRows, row: RowView) needs { mac.UI } {
+    match row {
+        .Block(v) => if v.prepare_prompt_for_reuse() { s.prompts.push(v); return }
+        .Reply(v) => if v.prepare_for_reuse() { s.replies.push(v); return }
+        .Actions(v) => if v.prepare_for_reuse() { s.actions.push(v); return }
+        _ => {}
+    }
+    row.view().remove_from_superview()
+}
+/// Takes the rows that nothing used out of the transcript, and empties them.
+fn SpareRows.detach(mut s: SpareRows) needs { mac.UI } {
+    s.prompts = [v for v in s.prompts if detach(v.view, { => v.clear_prompt() })]
+    s.replies = [v for v in s.replies if detach(v.view, { => v.clear_prose() })]
+    s.actions = [v for v in s.actions if detach(v.view, { => true })]
+    s.prompts.truncate(MOST_SPARE_ROWS)
+    s.replies.truncate(MOST_SPARE_ROWS)
+    s.actions.truncate(MOST_SPARE_ROWS)
+}
+/// False when the view kept too much to wait offscreen.
+priv fn detach(view: mac.Obj, clear: () -> bool) -> bool needs { mac.UI } {
+    if view.superview().is_none() { return true }
+    view.remove_from_superview()
+    clear()
+}
