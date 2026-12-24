@@ -1,0 +1,30 @@
+namespace pixelbook
+
+fn accounts_story() -> Story {
+    Story {
+        id: "accounts", title: "Accounts", symbol: "person.crop.circle"
+        help: "Switch saved accounts in the composer or try a simulated host connection. No credentials are used."
+        variants: ["Saved accounts", "This Mac", "Mac mini"]
+        keywords: []
+    }
+}
+fn accounts_example(variant: u64) -> Example needs { mac.UI } {
+    if variant == 0 { return saved_accounts() }
+    let conversations = client.ConversationModel.new(model.App.sample(model.MockClient {}))
+    if variant == 2 { conversations.perform(.Host(.Mini)) }
+    let accounts = client.AccountsView.new(conversations)
+    let example = Example.fixed(accounts.view, client.ACCOUNTS_HEIGHT, ExampleInfo { min_width: 456.0, max_width: 720.0, resettable: true })
+    conversations.on_change(mac.Do.run() { =>
+        accounts.refresh(false)
+        example.changed("Connection changed")
+    })
+    accounts.refresh(true)
+    example
+}
+priv fn saved_accounts() -> Example needs { mac.UI } {
+    let workspace = ExampleWorkspace.new(WorkspaceStart {})
+    let example = present_composer(workspace.model)
+    workspace.attach(example)
+    example.info().edit { i => i.note = "Choose the account next to Send. API keys are billed separately." }
+    example
+}

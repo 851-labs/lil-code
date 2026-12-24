@@ -58,7 +58,7 @@ priv fn disconnected_composer() -> Example needs { mac.UI } {
 
 @derive(Copy) struct ComposerExample { view: mac.Obj, composer: client.Composer, model: client.ConversationModel }
 
-priv fn present_composer(conversations: client.ConversationModel) -> Example needs { mac.UI } {
+fn present_composer(conversations: client.ConversationModel) -> Example needs { mac.UI } {
     let view = kit.surface()
     let e = ComposerExample { view, composer: client.Composer.new(conversations), model: conversations }
     view.add_subview(e.composer.view)
