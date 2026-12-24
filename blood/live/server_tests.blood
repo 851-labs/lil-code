@@ -4,6 +4,10 @@ namespace live
 
 priv fn server_program() -> str needs { std.sys.Env } { std.sys.Env.var("LIL_CODE_BIN") ?? "" }
 
+priv fn new_profile(folder: std.r#test.TempDir) -> Profile needs { std.sys.Fs } fails { Failure } {
+    Profile.new("${std.sys.Fs.resolve(folder.path()) ?? ""}/profile")?
+}
+
 test "real server: a private profile starts, answers its owner and stops" {
     provide { std.sys.Host } {
         let program = server_program()
@@ -11,7 +15,7 @@ test "real server: a private profile starts, answers its owner and stops" {
         let folder = std.r#test.TempDir.with_prefix("lil-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         provide { Helper.Program(program), Secrets.Memory } {
-            let p = Profile.new("${std.sys.Fs.resolve(folder.path())?}/profile")?
+            let p = new_profile(folder)?
             assert p.discover()? == .Vacant
             let e = p.ensure(Launch {})?
             defer { p.stop(e) ?? () }
@@ -19,6 +23,36 @@ test "real server: a private profile starts, answers its owner and stops" {
             assert !p.ensure(Launch {})?.started
             assert p.call(e, "thread.list", "{}")? == "{\"threads\":[]}\n"
             assert (try p.call(e, "turn.cancel", "{\"requestId\":\"r\",\"threadId\":\"t\",\"turnId\":\"u\"}")) is .Err(f) && f.is_code("not_found")
+        }
+    }
+}
+
+test "real server: a narrow token reads and organizes, and never runs a turn" {
+    provide { std.sys.Host, http.TlsNone } {
+        let program = server_program()
+        if program.is_empty() { return }
+        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        provide { Helper.Program(program), Secrets.Memory } {
+            let p = new_profile(folder)?
+            let e = p.ensure(Launch {})?
+            defer { p.stop(e) ?? () }
+            let a = Api.connect(p, e, 0, folder.path())?
+            assert a.hello.max_request_bytes > 0
+            // The same generation finds the same token.
+            assert Api.connect(p, e, 0, folder.path())?.reader.token == a.reader.token
+            assert a.reader.call("thread.list", "{}")? == "{\"threads\":[]}"
+            let turn = try a.reader.call("turn.cancel", "{\"requestId\":\"r\",\"threadId\":\"t\",\"turnId\":\"u\"}")
+            assert turn is .Err(f) && f.recovery() == .Access
+
+            let m = Method { name: "section.create", grant: "organize", mutation: true }
+            let made = a.prepare(m, "s1", "{\"requestId\":\"s1\",\"name\":\"Work\"}", "Create section")?
+            // Sending the frozen command twice makes one section.
+            assert a.send(made)? == a.send(made)?
+            // A stopped server is only a lost connection, and its token is not sent there again.
+            p.stop(e)?
+            assert (try a.send(made)) is .Err(f) && f == .Offline
+            assert (try a.assure()) is .Err(f) && f == .Offline
         }
     }
 }
