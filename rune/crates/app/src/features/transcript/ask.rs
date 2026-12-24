@@ -218,6 +218,12 @@ fn countdown(expires_at: u64, now: u64) -> String {
     format!("Expires in {}:{:02}", left / 60, left % 60)
 }
 
+/// The buttons go once an answer is sent. Without this, focus would land on
+/// Stop, where one more press of Space ends the turn.
+fn leave(tx: &mut Tx) {
+    tx.focus("composer-text", true);
+}
+
 fn clock(tx: &Tx) -> u64 {
     tx.wall_time()
         .duration_since(SystemTime::UNIX_EPOCH)
@@ -317,6 +323,7 @@ fn asking(k: &Kit, title: &str, left: &str) -> El {
     ui::card(k)
         .border(1.0, k.c.border_strong)
         .role("group")
+        .live_region(rune::LiveRegion::Polite)
         .label(title.to_owned())
         .child(
             row()
@@ -338,7 +345,9 @@ fn asking(k: &Kit, title: &str, left: &str) -> El {
                         text(left.to_owned())
                             .font(k.ty.small)
                             .color(k.c.text_muted)
-                            .role("timer"),
+                            .role("timer")
+                            // It would be read out every second.
+                            .live_region(rune::LiveRegion::Off),
                     ),
                 ),
         )
@@ -477,6 +486,7 @@ fn decide(
             return load::newest(app);
         }
         respond(app, &approval, owner.clone(), decision);
+        leave(tx);
     })
 }
 
@@ -837,7 +847,10 @@ pub fn question(app: &App, chat: &Chat, k: &Kit, now: u64) -> El {
                 "Skip question",
                 ButtonVariant::Ghost,
                 ready && may_skip,
-                move |app, _| dismiss(app, &skip),
+                move |app, tx| {
+                    dismiss(app, &skip);
+                    leave(tx);
+                },
             ))
             .child(ui::button(
                 k,
@@ -848,6 +861,7 @@ pub fn question(app: &App, chat: &Chat, k: &Kit, now: u64) -> El {
                 move |app, tx| {
                     if clock(tx) < answer.expires_at {
                         respond_question(app, &answer);
+                        leave(tx);
                     }
                 },
             )),

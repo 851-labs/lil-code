@@ -198,9 +198,9 @@ fn result(app: &App, item: &Item, k: &Kit) -> El {
     let toggled = key.clone();
     let first = item.text.lines().find(|line| !line.trim().is_empty());
     let title = first.map_or_else(|| "No output".to_owned(), summary);
-    Collapsible::new(title, open)
+    Collapsible::new(title.clone(), open)
         .key(key.clone())
-        .a11y_label("Tool result")
+        .a11y_label(format!("Tool result: {title}"))
         .arrow_always()
         .on_toggle(move |app: &mut App| app.features.transcript.toggle(&toggled))
         .child(block(k, &format!("{key}-text"), &item.text))

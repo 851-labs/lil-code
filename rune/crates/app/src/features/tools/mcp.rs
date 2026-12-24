@@ -834,6 +834,7 @@ fn decision(state: &State, cancel: El, k: &Kit) -> El {
             row()
                 .w_full()
                 .gap(8.0)
+                .flex_wrap()
                 .items_center()
                 .child(ui::button(
                     k,

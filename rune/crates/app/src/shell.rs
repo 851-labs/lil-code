@@ -10,10 +10,10 @@ use crate::{
     keychain::Keychain,
     ui,
 };
-use rune::{AppSpec, Cx, El, KeyEvent, QuitResponse, Tx, Waker, col, row, text};
+use rune::{AppSpec, Cx, El, KeyEvent, LiveRegion, QuitResponse, Tx, Waker, col, row, text};
 use rune_kit::{
-    Button, ButtonVariant, Callout, ControlSize, Dialog, DialogMetrics, IconButton,
-    IconButtonVariant, Kit, SegmentedControl, Toast, ToastRegion,
+    Button, ButtonVariant, Callout, CheckboxColors, ControlSize, Dialog, DialogMetrics, IconButton,
+    IconButtonVariant, Kit, RadioLook, SegmentedControl, SwitchLook, Toast, ToastRegion,
     shell::{self, SidebarRow, SidebarToggle, SplitView, Toolbar},
 };
 use std::{path::PathBuf, sync::Arc};
@@ -82,8 +82,19 @@ fn setup(app: &mut App, waker: Waker) {
     }
 }
 
+/// Do what finished work asked of the window.
+pub fn pass_on(app: &mut App, tx: &mut Tx) {
+    if let Some(key) = app.focus.take() {
+        tx.focus_when_shown(key, true);
+    }
+    for words in std::mem::take(&mut app.say) {
+        tx.announce(words, LiveRegion::Polite);
+    }
+}
+
 pub fn poll(app: &mut App, now: f64, tx: &mut Tx) -> bool {
     let mut changed = app.poll();
+    pass_on(app, tx);
     for notice in &mut app.notices {
         if notice.until.is_none() {
             notice.until = Some(now + NOTICE_SECONDS);
@@ -97,12 +108,15 @@ pub fn poll(app: &mut App, now: f64, tx: &mut Tx) -> bool {
     changed
 }
 
-fn on_key(app: &mut App, key: &KeyEvent, _: &mut Tx) -> bool {
+fn on_key(app: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
     if app.api.is_none() || app.confirm.is_some() {
         return false;
     }
     match accounts::command(app, key) {
-        Some(accounts::Action::NewThread) => app.go(Route::New),
+        Some(accounts::Action::NewThread) => {
+            app.go(Route::New);
+            tx.focus_when_shown("composer-text", false);
+        }
         Some(accounts::Action::Settings) => app.go(Route::Settings(Section::General)),
         Some(accounts::Action::Sidebar) if app.crowded() => app.inspector.set_open(false),
         Some(accounts::Action::Sidebar) => app.sidebar_pane.toggle(),
@@ -146,6 +160,28 @@ fn kit(dark: bool) -> Kit {
         border_width: 1.0,
         ..DialogMetrics::kit(&k)
     });
+    if dark {
+        // Badges put this on a lighter fill, where it was hard to read.
+        k.c.text_muted = k.c.text_muted.mix(k.c.text_base, 0.15);
+    }
+    // Controls that are off need an edge that's easy to see in both themes.
+    k.metrics.checkbox = Some(CheckboxColors {
+        unchecked_border: Some(k.c.text_muted),
+        ..CheckboxColors::kit(&k)
+    });
+    k.metrics.radio_look = Some(RadioLook {
+        border_width: 1.0,
+        unchecked_border: Some(k.c.text_muted),
+        ..RadioLook::kit(&k)
+    });
+    k.metrics.switch_look = Some(SwitchLook {
+        track_border: 1.0,
+        track_border_off: k.c.text_muted,
+        ..SwitchLook::kit(&k)
+    });
+    // Small text also wraps, and its own lines are too tight for that.
+    k.ty.small = k.ty.small.lh(15.0);
+    k.ty.small_medium = k.ty.small_medium.lh(15.0);
     k
 }
 
@@ -358,10 +394,13 @@ fn recovery(app: &App, k: &Kit) -> Option<El> {
     for entry in &app.unresolved {
         let id = &entry.item.request_id;
         let (retry, dismiss) = (id.clone(), id.clone());
-        let words = entry.failure.as_ref().map_or_else(
+        let mut words = entry.failure.as_ref().map_or_else(
             || "The app disconnected before this was confirmed.".into(),
             ToString::to_string,
         );
+        if !words.ends_with(['.', '?', '!', '…']) {
+            words.push('.');
+        }
         // After access is renewed the server would run it a second time.
         let repeatable = app
             .api
@@ -385,22 +424,27 @@ fn recovery(app: &App, k: &Kit) -> Option<El> {
                 !entry.retrying,
                 move |app, _| app.retry(&retry),
             )
+            .description(entry.item.label.clone())
         });
-        let actions = row().gap(8.0).children(retry).child(ui::button(
-            k,
-            &format!("dismiss-{id}"),
-            "I checked it",
-            ButtonVariant::Ghost,
-            !entry.retrying,
-            move |app, _| app.dismiss(&dismiss),
-        ));
+        let actions = row().gap(8.0).children(retry).child(
+            ui::button(
+                k,
+                &format!("dismiss-{id}"),
+                "I checked it",
+                ButtonVariant::Ghost,
+                !entry.retrying,
+                move |app, _| app.dismiss(&dismiss),
+            )
+            .description(entry.item.label.clone()),
+        );
         list = list.child(
             Callout::warning()
                 .title(format!("Not confirmed: {}", entry.item.label))
                 .description(format!("{words} {next}"))
                 .child(actions)
                 .build(k)
-                .key(format!("unresolved-{id}")),
+                .key(format!("unresolved-{id}"))
+                .role("alert"),
         );
     }
     Some(list)

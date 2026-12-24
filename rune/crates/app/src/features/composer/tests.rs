@@ -1436,3 +1436,28 @@ fn the_footer_always_names_the_agent() {
         assert!(facts > 60.0 && x + facts <= left + room, "{facts}");
     }
 }
+
+#[test]
+fn editing_the_queue_keeps_the_keyboard_on_its_row() {
+    let mut ui = start();
+    converse(&mut ui, "question");
+    until_status(&mut ui, "waiting");
+    for (n, prompt) in ["one", "two", "three"].iter().enumerate() {
+        ui.fill("Message", prompt);
+        enter(&mut ui, Mods::default());
+        ui.until_shown("button", &format!("Remove prompt {}", n + 1));
+    }
+    let idle = |app: &App| !app.features.composer.open.queue.is_busy();
+    ui.until("the queue", idle);
+    ui.space("button", "Edit prompt 2");
+    assert_eq!(ui.focused(), "Queued prompt 2");
+    ui.fill("Queued prompt 2", "second");
+    ui.space("button", "Save prompt 2");
+    ui.until_shown("button", "Edit prompt 2");
+    ui.settle();
+    assert_eq!(ui.focused(), "Edit prompt 2");
+    ui.until("the save", idle);
+    ui.space("button", "Move prompt 3 up");
+    ui.until("the move", idle);
+    assert!(ui.focused().starts_with("Move prompt"));
+}

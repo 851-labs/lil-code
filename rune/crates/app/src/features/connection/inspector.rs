@@ -353,7 +353,7 @@ pub fn activity(api: &Api, k: &Kit) -> El {
                     row()
                         .w(72.0)
                         .child(spacer())
-                        .child(text(took).font(k.ty.ui).color(k.c.text_faint)),
+                        .child(text(took).font(k.ty.ui).color(k.c.text_muted)),
                 ),
         );
     }

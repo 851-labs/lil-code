@@ -212,13 +212,20 @@ pub(super) fn view(app: &App, k: &Kit, shared: &BTreeMap<String, String>) -> El 
         .build(k);
         let stored = shared.get(action.key());
         // Level with the first line of the keys beside it.
-        let mut words = col().pt(5.0).grow(1.0).shrink().min_w(0.0).gap(2.0).child(
-            text(action.name())
-                .font(k.ty.ui_medium)
-                .color(k.c.text_base)
-                .w_full()
-                .wrap(),
-        );
+        // In a narrow window the keys go below the name.
+        let mut words = col()
+            .pt(5.0)
+            .grow(1.0)
+            .shrink()
+            .min_w(140.0)
+            .gap(2.0)
+            .child(
+                text(action.name())
+                    .font(k.ty.ui_medium)
+                    .color(k.c.text_base)
+                    .w_full()
+                    .wrap(),
+            );
         if let Some(value) = stored.filter(|value| parse(value).is_none()) {
             words = words.child(ui::note(
                 k,
@@ -230,6 +237,7 @@ pub(super) fn view(app: &App, k: &Kit, shared: &BTreeMap<String, String>) -> El 
             .w_full()
             .gap(10.0)
             .items_start()
+            .flex_wrap()
             .child(words);
         if stored.is_some() {
             let name = format!("Reset {}", action.name());

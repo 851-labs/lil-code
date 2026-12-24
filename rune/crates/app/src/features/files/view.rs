@@ -98,7 +98,7 @@ fn blocked(app: &App, k: &Kit, block: &Block) -> El {
         ),
         Block::Denied(Failure::NotPermitted(_)) => (
             "No file access",
-            "This connection can’t read this project’s files. Connect with a token that has the fileRead scope for this project.",
+            "This connection can’t read this project’s files. Connect with a token that may read files in this project.",
             None,
         ),
         Block::Denied(failure) => {
@@ -323,9 +323,9 @@ fn folders(app: &App, k: &Kit) -> El {
             Kind::More | Kind::Failed => item.label_color(c.text_accent),
             Kind::Unknown => item
                 .icon(&rune_kit::glyphs::FILE)
-                .label_color(c.text_faint)
+                .label_color(c.text_muted)
                 .badge("Unknown"),
-            Kind::Loading | Kind::Empty | Kind::Cut => item.label_color(c.text_faint),
+            Kind::Loading | Kind::Empty | Kind::Cut => item.label_color(c.text_muted),
         }
     })
     .open_on_click(true)
@@ -389,7 +389,7 @@ fn results(app: &App, k: &Kit) -> El {
                 .trailing(
                     text(ui::visible(folder))
                         .font(mono)
-                        .color(c.text_faint)
+                        .color(c.text_muted)
                         .max_w(140.0)
                         .truncate_head(),
                 )
@@ -546,7 +546,7 @@ fn editor(doc: &Doc, room: f32, writable: bool, k: &Kit) -> El {
 
 fn footer(app: &App, doc: &Doc, writable: bool, k: &Kit) -> El {
     let words = if !writable {
-        "Read only. This connection doesn’t have the fileWrite scope."
+        "Read only. This connection may not change files."
     } else if doc.saving() {
         "Saving…"
     } else if doc.unsure(app) {
@@ -655,7 +655,7 @@ fn banner(app: &App, doc: &Doc, writable: bool, k: &Kit) -> Option<El> {
             doc::keep_editing,
         ));
         Callout::info().title("Compare with the disk").description(
-            "Red lines are on disk now. Green lines are yours. Saving replaces the disk version.",
+            "Removed lines (red) are on disk now. Added lines (green) are yours. Saving replaces the disk version.",
         )
     } else {
         match &doc.disk {

@@ -473,13 +473,13 @@ fn footer(app: &App, k: &Kit, thread: &Thread, action: Option<&str>) -> El {
         };
         text(format!("{does}, Shift-Return adds a line"))
             .font(k.ty.small)
-            .color(k.c.text_faint)
+            .color(k.c.text_muted)
             .key("composer-hint")
     });
     let fact = |words: String| {
         text(words)
             .font(k.ty.small)
-            .color(k.c.text_faint)
+            .color(k.c.text_muted)
             .truncate()
     };
     let who = fact(ui::visible(&parts::agent_name(&thread.agent)));

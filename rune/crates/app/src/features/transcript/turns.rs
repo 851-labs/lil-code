@@ -165,7 +165,7 @@ pub fn branch(chat: &Chat, k: &Kit) -> El {
         .gap(12.0)
         .items_center()
         .child(line())
-        .child(text(words).font(k.ty.small).color(k.c.text_faint))
+        .child(text(words).font(k.ty.small).color(k.c.text_muted))
         .child(line())
 }
 
@@ -330,12 +330,21 @@ pub fn end(app: &App, chat: &Chat, turn_id: &str, k: &Kit) -> El {
         }
     }
     let mut actions = row().w_full().gap(4.0).items_center().flex_wrap();
+    let asked = chat
+        .items
+        .iter()
+        .find(|i| i.turn_id == turn_id && i.role == "user");
+    let about: String = asked.map_or(String::new(), |item| {
+        let words = ui::visible(item.text.trim());
+        format!("For “{}”", words.chars().take(80).collect::<String>())
+    });
     let answer = chat.answer(turn_id);
     if !answer.is_empty() {
         actions = actions.child(
             CopyButton::new(answer)
                 .label("Copy answer")
                 .build(k)
+                .description(about.clone())
                 .key(format!("copy-{turn_id}")),
         );
     }
@@ -346,13 +355,16 @@ pub fn end(app: &App, chat: &Chat, turn_id: &str, k: &Kit) -> El {
                 actions = actions.child(offer(app, chat, turn_id, kind, k));
             }
         } else {
-            actions = actions.child(quiet(
-                k,
-                &format!("more-{turn_id}"),
-                "More",
-                true,
-                move |app, _| app.features.transcript.toggle(&more),
-            ));
+            actions = actions.child(
+                quiet(
+                    k,
+                    &format!("more-{turn_id}"),
+                    "More",
+                    true,
+                    move |app, _| app.features.transcript.toggle(&more),
+                )
+                .description(about),
+            );
         }
     }
     body.child(actions)

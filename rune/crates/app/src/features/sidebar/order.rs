@@ -173,13 +173,13 @@ fn device_names(threads: &[Thread], device: &str) -> HashMap<String, String> {
     let mut names = HashMap::from([(device.to_owned(), "This computer".to_owned())]);
     for id in &others {
         let short = |id: &str, length: usize| id.chars().take(length).collect::<String>();
-        let length = (6..id.chars().count()).find(|n| {
+        let length = (8..id.chars().count()).find(|n| {
             others
                 .iter()
                 .all(|o| o == id || short(o, *n) != short(id, *n))
         });
         let name = length.map_or_else(|| (*id).to_owned(), |n| short(id, n));
-        names.insert((*id).to_owned(), format!("Computer {name}"));
+        names.insert((*id).to_owned(), format!("Device {name}"));
     }
     names
 }

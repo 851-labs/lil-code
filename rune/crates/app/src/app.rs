@@ -168,6 +168,10 @@ pub struct App {
     /// Counts questions. Each is a new dialog, so focus never carries over
     /// from another one's button.
     pub asked: u64,
+    /// Where keyboard focus goes next, for work that finishes without a press.
+    pub focus: Option<String>,
+    /// What a screen reader says next.
+    pub say: Vec<String>,
     pub notices: Vec<Notice>,
     next_notice: u64,
 
@@ -223,6 +227,8 @@ impl App {
             unresolved: vec![],
             confirm: None,
             asked: 0,
+            focus: None,
+            say: vec![],
             notices: vec![],
             next_notice: 0,
             features: features::States::default(),
@@ -236,6 +242,7 @@ impl App {
         for job in jobs {
             job(self);
         }
+        self.say.extend(self.features.transcript.take_answer());
         changed
     }
 

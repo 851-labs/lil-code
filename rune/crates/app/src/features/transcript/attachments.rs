@@ -275,7 +275,7 @@ fn name(k: &Kit, file: &AttachmentRef) -> El {
         .child(
             text(size(file.byte_length))
                 .font(k.ty.small)
-                .color(k.c.text_faint),
+                .color(k.c.text_muted),
         )
 }
 

@@ -323,7 +323,7 @@ fn server(app: &App, k: &Kit) -> El {
             .child(
                 text(source)
                     .font(k.ty.small)
-                    .color(k.c.text_faint)
+                    .color(k.c.text_muted)
                     .w_full()
                     .wrap(),
             ),

@@ -478,7 +478,10 @@ pub fn ask_delete(app: &mut App, task: &Task) {
         ),
         action: "Delete task".into(),
         danger: true,
-        run: Box::new(move |app| delete(app, &copy)),
+        run: Box::new(move |app| {
+            app.focus = Some("task-new".into());
+            delete(app, &copy);
+        }),
     });
 }
 

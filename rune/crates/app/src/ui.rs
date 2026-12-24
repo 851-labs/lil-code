@@ -145,7 +145,8 @@ pub fn heading(k: &Kit, title: &str, detail: &str) -> El {
     let mut head = col().key(named("heading", title)).w_full().gap(4.0).child(
         text(title.to_owned())
             .font(k.ty.body_medium)
-            .color(k.c.text_base),
+            .color(k.c.text_base)
+            .role("heading"),
     );
     if !detail.is_empty() {
         head = head.child(note(k, detail));
@@ -277,7 +278,7 @@ pub fn status(k: &Kit, status: &Open<Status>) -> (String, Color) {
             Status::Stopping => ("Stopping".into(), c.text_muted),
             Status::Completed => ("Done".into(), c.text_muted),
             Status::Failed => ("Failed".into(), c.text_base),
-            Status::Cancelled => ("Canceled".into(), c.text_faint),
+            Status::Cancelled => ("Canceled".into(), c.text_muted),
             Status::Interrupted => ("Interrupted".into(), c.text_base),
         },
     }

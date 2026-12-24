@@ -137,7 +137,10 @@ fn link(k: &Kit, key: &str, icon: &'static Icon, label: &str, selected: bool, ro
     SidebarRow::new(label)
         .icon(icon)
         .selected(selected)
-        .on_select(move |app: &mut App, _| {
+        .on_select(move |app: &mut App, tx: &mut Tx| {
+            if route == Route::New {
+                tx.focus_when_shown("composer-text", false);
+            }
             // Settings opens where it was left.
             let inside = matches!(
                 (&app.route, &route),
@@ -467,7 +470,7 @@ fn trail(k: &Kit, thread: &Thread, group: &Group, ago: &str, actions: bool) -> E
         (Open::Known(Status::Failed), _) => Some(dot(k.c.danger.icon)),
         _ => None,
     };
-    let time = text(ago.to_owned()).font(k.ty.small).color(k.c.text_faint);
+    let time = text(ago.to_owned()).font(k.ty.small).color(k.c.text_muted);
     let mut end = row()
         .key("trail")
         .h(24.0)

@@ -296,8 +296,8 @@ fn the_rest_groups_by_project_or_computer() {
         by(Grouping::Host),
         [
             "This computer: a c d",
-            "Computer abcdef-1: b",
-            "Computer abcdef-2: e"
+            "Device abcdef-1: b",
+            "Device abcdef-2: e"
         ]
     );
 }

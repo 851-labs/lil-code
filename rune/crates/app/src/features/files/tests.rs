@@ -770,7 +770,7 @@ fn a_reading_token_shows_files_without_offering_to_save() {
 fn a_token_without_files_is_told_what_it_needs() {
     let mut desk = scoped(&["read"]);
     desk.until_text("No file access");
-    assert!(desk.shows_text("fileRead"));
+    assert!(desk.shows_text("may read files"));
     assert_eq!(desk.calls("file.list"), 0);
     desk.audit();
     desk.snap("files-no-access");

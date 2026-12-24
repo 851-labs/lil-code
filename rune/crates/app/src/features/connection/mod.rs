@@ -16,7 +16,7 @@ pub use connect::reconnect;
 
 use crate::{App, Hint, Route, Section, ui};
 use rune::{Cx, El, col};
-use rune_kit::{Kit, SegmentedControl};
+use rune_kit::{Kit, SegmentedControl, SegmentedMetrics};
 
 /// Every method this feature owns, each reachable from its views.
 pub const METHODS: &[&str] = &[
@@ -105,13 +105,19 @@ pub fn section(app: &App, k: &Kit, _cx: &mut Cx<App>, layer: &mut Vec<El>) -> El
     };
     let state = &app.features.connection;
     let selected = Tab::ALL.iter().position(|(tab, _)| *tab == state.tab);
+    // All four must fit beside the settings list in the smallest window.
+    let mut tight = k.clone();
+    tight.metrics.segmented = Some(SegmentedMetrics {
+        padding_x: 7.0,
+        ..SegmentedMetrics::kit(k)
+    });
     let tabs = SegmentedControl::new(&Tab::ALL.map(|(_, name)| name), selected)
         .label("Connection")
         .fit()
         .on_pick(|app: &mut App, index: usize, _: &mut rune::Tx| {
             app.features.connection.tab = Tab::ALL[index].0;
         })
-        .build(k)
+        .build(&tight)
         .key("connection-tabs");
     let body = match state.tab {
         Tab::Server => server::view(app, api, k),

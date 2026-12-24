@@ -308,7 +308,7 @@ fn facts(app: &App, list: &TaskList, task: &Task, k: &Kit, h24: bool) -> El {
             .child(
                 text(label.to_owned())
                     .font(k.ty.ui)
-                    .color(k.c.text_faint)
+                    .color(k.c.text_muted)
                     .w(64.0),
             )
             .child(value.grow(1.0).shrink().min_w(0.0))

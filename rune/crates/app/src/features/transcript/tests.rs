@@ -222,7 +222,7 @@ fn a_question_takes_one_offered_answer() {
     assert!(tree.contains("Prepare a summary, done") && tree.contains("Read, done"));
     assert!(tree.contains("You answered: Brief"));
     // Tool output opens and closes.
-    ui.press("button", "Tool result");
+    ui.press("button", "Tool result: Read sample");
     assert!(ui.tree().contains("Read sample"));
     ui.audit();
     ui.snap("transcript-answered");
@@ -463,7 +463,12 @@ fn earlier_messages_load_without_moving_the_reader() {
         chat(app).unwrap().turns.len() == 27 && idle(app)
     });
     assert!(ui.rt().scroll_at_bottom(&scroll) != Some(true));
-    ui.press("button", "Jump to latest");
+    // A simulated click first skips all motion, which can jump this list to
+    // its end and take the button away.
+    let press = rune::a11y::Action::Click;
+    ui.rt()
+        .accessibility_action_by_role("button", "Jump to latest", press, None)
+        .unwrap();
     for _ in 0..240 {
         ui.rt().frame(1.0 / 60.0);
     }
@@ -1367,4 +1372,43 @@ fn a_long_command_stays_inside_its_scrolling_box() {
     let height = tallest(&tree);
     assert!((300.0..900.0).contains(&height), "{height}");
     assert!(ui.tree().contains("Scroll to read all of it."));
+}
+
+#[test]
+fn answering_leaves_focus_where_another_press_is_harmless() {
+    let mut ui = Ui::start();
+    start(&mut ui, "question");
+    ui.until_shown("button", "Send answer");
+    ui.press("radio", "Brief");
+    ui.space("button", "Send answer");
+    assert_eq!(ui.focused(), "Message");
+    ui.until("the end", idle);
+    assert!(!ui.sent("turn.cancel"));
+
+    start(&mut ui, "ask");
+    ui.until_shown("button", "Deny");
+    ui.until("time to read it", |app| {
+        let state = &app.features.transcript;
+        let now = crate::app::now_ms();
+        super::ask::waiting(state).all(|a| super::ask::settled_in(state, &a.approval_id, now))
+    });
+    ui.space("button", "Deny");
+    assert_eq!(ui.focused(), "Message");
+}
+
+#[test]
+fn a_screen_reader_hears_the_answer_once_and_requests_elsewhere() {
+    let mut ui = Ui::start();
+    let (open, _) = start(&mut ui, "Hello there");
+    ui.until("the reply", idle);
+    let said = ui.said();
+    let replies = said.iter().filter(|words| words.contains("Hello there"));
+    assert_eq!(replies.count(), 1, "{said:?}");
+
+    begin(&ui, "ask");
+    ui.until("the notice", |app| {
+        let mut all = app.notices.iter();
+        all.any(|n| n.text.ends_with("is waiting for you"))
+    });
+    assert_eq!(ui.app().thread_id(), Some(open.as_str()));
 }

@@ -7,7 +7,7 @@ use lil_rune_core::{
     Failure, Gate,
     model::{Kept, Open, Thread},
     protocol::{
-        Empty, Grouping, ProjectView, Section, Sidebar, ThreadsQuery,
+        Empty, Grouping, ProjectView, Section, Sidebar, Status, ThreadsQuery,
         methods::{PROJECT_LIST, SIDEBAR_READ, THREAD_LIST},
     },
 };
@@ -180,10 +180,25 @@ fn arrived(app: &mut App, ticket: u64) {
 pub fn show(app: &mut App, reply: Threads) {
     let loads = &mut app.features.sidebar.loads;
     let before = reply.threads.len();
-    app.shared.threads = known(reply.threads);
-    loads.unreadable = before - app.shared.threads.len();
-    loads.ready = true;
+    let known = known(reply.threads);
+    let first = !std::mem::replace(&mut loads.ready, true);
+    loads.unreadable = before - known.len();
     loads.failure = None;
+    let old = std::mem::replace(&mut app.shared.threads, known);
+    if first {
+        return;
+    }
+    // A request expires in minutes, so say so wherever the person is.
+    let waits = |thread: &Thread| thread.status == Open::Known(Status::Waiting);
+    let open = app.thread_id();
+    let news: Vec<String> = (app.shared.threads.iter())
+        .filter(|now| waits(now) && open != Some(now.thread_id.as_str()))
+        .filter(|now| !old.iter().any(|t| t.thread_id == now.thread_id && waits(t)))
+        .map(|now| format!("“{}” is waiting for you", crate::ui::visible(&now.title)))
+        .collect();
+    for words in news {
+        app.notify(words);
+    }
 }
 
 fn known<T>(rows: Vec<Kept<T>>) -> Vec<T> {

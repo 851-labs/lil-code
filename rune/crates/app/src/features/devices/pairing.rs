@@ -651,6 +651,7 @@ fn invitation(app: &App, shown: &Shown, k: &Kit) -> El {
             row()
                 .w_full()
                 .gap(8.0)
+                .flex_wrap()
                 .child(ui::button(
                     k,
                     "invitation-copy",

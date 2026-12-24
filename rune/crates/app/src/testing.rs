@@ -117,8 +117,9 @@ impl Ui {
 
     /// Deliver finished work and lay out a few frames.
     pub fn settle(&mut self) {
-        self.rt().update(|app, _| {
+        self.rt().update(|app, tx| {
             app.poll();
+            crate::shell::pass_on(app, tx);
         });
         for _ in 0..3 {
             self.rt().frame(1.0 / 60.0);
@@ -269,6 +270,38 @@ impl Ui {
     pub fn audit(&mut self) {
         let issues = self.rt().a11y_audit();
         assert!(issues.is_empty(), "accessibility: {issues:#?}");
+    }
+
+    /// The name of what has keyboard focus.
+    pub fn focused(&mut self) -> String {
+        let update = self.rt().accessibility_tree();
+        let mut nodes = update.nodes.iter();
+        let node = nodes.find(|(id, _)| *id == update.focus);
+        node.and_then(|(_, node)| node.label())
+            .unwrap_or_default()
+            .into()
+    }
+
+    /// Focus a control as Tab would, then press Space.
+    #[track_caller]
+    pub fn space(&mut self, role: &str, name: &str) {
+        self.until_shown(role, name);
+        self.rt().focus_by_role(role, name);
+        self.settle();
+        let space = || rune::KeyEvent {
+            key: rune::Key::Text(" ".into()),
+            mods: rune::Mods::default(),
+        };
+        self.rt().key(space());
+        self.rt().frame(1.0 / 60.0);
+        self.rt().key_up(space());
+        self.settle();
+    }
+
+    /// Everything said to a screen reader since the last call.
+    pub fn said(&mut self) -> Vec<String> {
+        let said = self.rt().take_announcements();
+        said.into_iter().map(|(words, _)| words).collect()
     }
 
     /// Audit the screen, and write `<name>.png` when `LIL_RUNE_SNAP` is set.

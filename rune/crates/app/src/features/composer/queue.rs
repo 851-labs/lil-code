@@ -215,6 +215,11 @@ fn start_edit(app: &mut App, thread: &str, item: &str, words: &str) {
     });
 }
 
+/// Return to the row's Edit button once the editor has closed.
+fn back(tx: &mut rune::Tx, item: &str) {
+    tx.focus_when_shown(format!("queue-start-edit-{item}"), true);
+}
+
 fn drop_edit(app: &mut App, thread: &str, item: &str) -> Option<Edit> {
     let edit = app.features.composer.drafts.drop_edit(thread, item);
     drafts::touch(app);
@@ -432,7 +437,7 @@ fn line(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, count: usize) -> 
     let position = item.position;
     let number = text(position.to_string())
         .font(k.ty.small_medium)
-        .color(k.c.text_faint)
+        .color(k.c.text_muted)
         .w(18.0);
     let editing = app.features.composer.drafts.edits.get(&thread.thread_id);
     if let Some(edit) = editing.and_then(|edits| edits.get(&id)) {
@@ -447,7 +452,9 @@ fn line(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, count: usize) -> 
     }
     let project = thread.project_id.as_deref();
     let mine = may_change(app, item);
-    let edit = mine && !state.busy && app.allows(QUEUE_UPDATE, project);
+    // Not while busy, but these stay enabled then so they keep keyboard focus.
+    // Only one change is ever sent at a time.
+    let edit = mine && app.allows(QUEUE_UPDATE, project);
     let remove = mine && !state.busy && app.allows(QUEUE_REMOVE, project);
     let mut words = col().grow(1.0).shrink().min_w(0.0).gap(1.0).child(
         text(first_line(&item.prompt))
@@ -518,7 +525,10 @@ fn line(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, count: usize) -> 
             &parts::PENCIL,
             &format!("Edit prompt {position}"),
             edit,
-            move |app, _| start_edit(app, &start_thread, &start_id, &start_text),
+            move |app, tx| {
+                start_edit(app, &start_thread, &start_id, &start_text);
+                tx.focus_when_shown(format!("queue-editor-{start_id}"), true);
+            },
         ))
         .child(parts::tool(
             k,
@@ -534,6 +544,7 @@ fn line(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, count: usize) -> 
                     action: "Remove".into(),
                     danger: true,
                     run: Box::new(move |app| {
+                        app.focus = Some("composer-text".into());
                         let input = QueueRemove {
                             request_id: fresh_id(),
                             thread_id,
@@ -597,9 +608,10 @@ fn editor(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, edit: &Edit) ->
                     }
                     drafts::touch(app);
                 })
-                .on_submit(move |app: &mut App, _: &mut rune::Tx| {
+                .on_submit(move |app: &mut App, tx: &mut rune::Tx| {
                     if ready {
                         save_edit(app, &submit.0, &submit.1);
+                        back(tx, &submit.1);
                     }
                 })
                 .build(k)
@@ -616,7 +628,10 @@ fn editor(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, edit: &Edit) ->
                         "Save",
                         ButtonVariant::Neutral,
                         ready,
-                        move |app, _| save_edit(app, &save.0, &save.1),
+                        move |app, tx| {
+                            save_edit(app, &save.0, &save.1);
+                            back(tx, &save.1);
+                        },
                     )
                     .label(format!("Save prompt {position}")),
                 )
@@ -627,8 +642,9 @@ fn editor(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, edit: &Edit) ->
                         "Cancel",
                         ButtonVariant::Ghost,
                         !state.busy,
-                        move |app, _| {
+                        move |app, tx| {
                             drop_edit(app, &cancel.0, &cancel.1);
+                            back(tx, &cancel.1);
                         },
                     )
                     .label(format!("Cancel editing prompt {position}")),

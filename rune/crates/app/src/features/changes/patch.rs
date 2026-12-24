@@ -425,10 +425,10 @@ pub(super) fn list(
             );
         // The rest are said above the diff.
         if let Some(tag) = tags.into_iter().next() {
-            line = line.child(text(tag).font(k.ty.small).color(k.c.text_faint));
+            line = line.child(text(tag).font(k.ty.small).color(k.c.text_muted));
         }
         line = line.child(if entry.binary {
-            text("Binary").font(k.ty.small).color(k.c.text_faint)
+            text("Binary").font(k.ty.small).color(k.c.text_muted)
         } else {
             counts(k, entry.added, entry.removed)
         });
@@ -471,7 +471,7 @@ pub(super) fn summary(
                 },
                 12.0,
             )
-            .color(k.c.text_faint),
+            .color(k.c.text_muted),
         )
         .child(text(label).font(k.ty.small_medium).color(k.c.text_base))
         .child(row().grow(1.0))

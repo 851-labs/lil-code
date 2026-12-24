@@ -16,7 +16,7 @@ use crate::{App, Hint, ui};
 use activity::Recorded;
 use attachments::File;
 use chat::{Chat, Row};
-use lil_rune_core::{Failure, Gate};
+use lil_rune_core::{Failure, Gate, model::Activity};
 use rune::{Cx, El, GrowthSpec, ScrollSpec, Tx, col, row};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize, Kit, diff::DiffState};
 use std::collections::{HashMap, HashSet};
@@ -85,6 +85,10 @@ pub struct State {
     refused: HashMap<String, Failure>,
     /// Something the person should know about this conversation.
     news: Option<&'static str>,
+    /// The turn that was last seen running.
+    running: Option<String>,
+    /// A finished answer for a screen reader.
+    answer: Option<String>,
 }
 
 impl Default for State {
@@ -116,6 +120,8 @@ impl Default for State {
             requests: HashMap::new(),
             refused: HashMap::new(),
             news: None,
+            running: None,
+            answer: None,
         }
     }
 }
@@ -159,10 +165,30 @@ impl State {
 
     /// Rebuild the list after its data changed.
     fn arrange(&mut self) {
+        self.listen();
         self.rows = match &self.chat {
             Some(chat) => chat::rows(chat, &self.activity, &self.remote),
             None => vec![],
         };
+    }
+
+    pub fn take_answer(&mut self) -> Option<String> {
+        self.answer.take()
+    }
+
+    /// Notice when the turn that was running has finished, to read its answer.
+    fn listen(&mut self) {
+        let Some(chat) = &self.chat else { return };
+        let turn = &chat.thread.turn_id;
+        if chat.thread.status.activity() == Activity::Active {
+            self.running = Some(turn.clone());
+        } else if self.running.take().as_ref() == Some(turn) {
+            let answer = chat.answer(turn);
+            if !answer.is_empty() {
+                let name = turns::agent(&chat.thread.agent);
+                self.answer = Some(format!("{name}: {}", ui::visible(&answer)));
+            }
+        }
     }
 
     fn toggle(&mut self, key: &str) {
@@ -304,6 +330,8 @@ fn list(app: &App, chat: &Chat, k: &Kit, now: u64) -> El {
         .h_full()
         .role("log")
         .label("Conversation")
+        // Read out whole when it's finished, not again with every word.
+        .live_region(rune::LiveRegion::Off)
         .scroll(ScrollSpec::stick_bottom())
         .scroll_anchor()
         .on_near_top_if(NEAR_TOP, |app: &mut App, near| near && load::older(app))

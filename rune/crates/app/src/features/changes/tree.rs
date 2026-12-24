@@ -958,7 +958,7 @@ fn section(k: &Kit, title: &str, files: &[(&str, &str)], ready: bool, act: Act) 
         .child(
             text(files.len().to_string())
                 .font(k.ty.small)
-                .color(k.c.text_faint),
+                .color(k.c.text_muted),
         )
         .child(row().grow(1.0));
     if act != Act::None {

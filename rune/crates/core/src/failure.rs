@@ -13,7 +13,7 @@ pub enum Failure {
         message: String,
     },
     /// Nothing reached the server.
-    #[error("The local server isn’t reachable. Nothing changed.")]
+    #[error("The local server isn’t reachable.")]
     Offline,
     /// The reply was lost. A command may have taken effect.
     #[error("The server didn’t confirm this. It may already have happened.")]

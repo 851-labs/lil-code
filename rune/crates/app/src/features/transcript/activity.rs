@@ -359,7 +359,7 @@ fn tool_line(k: &Kit, tool: &Tool, over: bool) -> El {
         .label(label)
         .child(gutter(mark))
         .child(text(tool.name()).font(k.ty.ui).color(k.c.text_muted))
-        .child(text(state).font(k.ty.small).color(k.c.text_faint))
+        .child(text(state).font(k.ty.small).color(k.c.text_muted))
 }
 
 fn line(k: &Kit, mark: &'static Icon, ink: Color, label: &str) -> El {
