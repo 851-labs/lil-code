@@ -114,7 +114,6 @@ priv fn NavigationRow.can_drag(r: NavigationRow) -> bool needs { mac.UI } { r.me
 
 // Settings.
 
-pub fn NavigationList.set_allows_keyboard_focus(l: NavigationList, on: bool) needs { mac.UI } { l.me().edit { s => s.options.keyboard_focus = on } }
 pub fn NavigationList.set_navigates_headings(l: NavigationList, on: bool) needs { mac.UI } { l.me().edit { s => s.options.navigates_headings = on } }
 pub fn NavigationList.set_animations_enabled(l: NavigationList, on: bool) needs { mac.UI } {
     l.me().edit { s => s.options.animations = on }

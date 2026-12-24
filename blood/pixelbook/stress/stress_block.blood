@@ -154,8 +154,8 @@ test "Markdown keeps its order, markers and styles" {
     let blocks = markdown_blocks("live", d, text.SharedPrefix { blocks: 0, spans: 0 })
     assert [b.id.clone() for b in blocks] == ["live/0", "live/1", "live/2", "live/3"]
     assert [b.plain() for b in blocks] == ["Über uns", "one", "two", "let a = 1"]
-    let .Text(heading) = blocks[0].content else { return }
+    let .Text(heading) = blocks[0].content else { assert false; return }
     assert heading.styles.len() == 1 && heading.styles[0].range.start == 5
-    let .Text(item) = blocks[1].content else { return }
+    let .Text(item) = blocks[1].content else { assert false; return }
     assert item.marker == "•" && item.list_depth == 1
 }

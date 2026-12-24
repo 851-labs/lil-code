@@ -21,7 +21,7 @@ test "One anchor for history, the reply and open tools" {
     let first = l.anchor()
     assert first is .Some(a) && a.position.id == "r/0" && a.delta == 3.0
     let y = l.top
-    let .Some(media) = l.find("media") else { return }
+    let .Some(media) = l.find("media") else { assert false; return }
     l.measured(media, 300.0)
     l.restore(first)
     assert l.top == y + 252.0 && l.anchor() == first
@@ -45,7 +45,7 @@ test "A reader keeps their line while the reply grows" {
     l.replace(.History, [StressBlock.paragraph("m$i", "Item $i") for i in 0..1000u64])
     let code = std.text.join(["let value$i = $i" for i in 0..1000u64], "\n")
     l.replace(.Reply, reply("## Example\n\n~~~swift\n$code"))
-    let .Some(e) = l.find("r/1") else { return }
+    let .Some(e) = l.find("r/1") else { assert false; return }
     assert e.ordinal == 1001 && rows(l) == 1002
     assert l.leaves[1].rows[1].parts.len() == 1000
     let middle = l.leaves[1].rows[1].parts[500].range.start

@@ -218,14 +218,14 @@ priv fn Stage.arrange(s: Stage) needs { mac.UI } {
     if viewport.width <= 0.0 || seen <= 0.0 || now.sections.is_empty() { return }
     let margin = (viewport.width * 0.045).floor().max(22.0).min(44.0)
     let width = (viewport.width - 2.0 * margin).floor().max(1.0).min(COLUMN_WIDTH)
-    let height = s.arrange_column(now, width, seen)
+    let height = now.arrange_column(width, seen)
     kit.place(now.page, 0.0, 0.0, viewport.width, height + now.toolbar_height)
     kit.place(now.column, ((viewport.width - width) / 2.0).floor(), now.toolbar_height, width, height)
     if anchor is .Some(i) { s.move_to(now.sections[i].view.frame().origin.y + offset) }
     s.viewport_changed()
 }
 /// Stacks the title, introduction and sections. Returns the height of the page.
-priv fn Stage.arrange_column(_s: Stage, now: StageState, width: f64, viewport: f64) -> f64 needs { mac.UI } {
+priv fn StageState.arrange_column(now: StageState, width: f64, viewport: f64) -> f64 needs { mac.UI } {
     if now.story == STRESS_ID {
         let reset = now.sections[0].parts().reset
         now.streams.arrange(width, reset)

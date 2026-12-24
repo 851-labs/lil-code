@@ -15,7 +15,6 @@ struct ReadingResult {
 fn ReadingResult.value(r: ReadingResult, key: str) -> Option<f64> { r.values.lookup(key) }
 /// A missing number counts as nothing in a sum.
 fn ReadingResult.amount(r: ReadingResult, key: str) -> f64 { r.values.lookup(key) ?? 0.0 }
-fn ReadingResult.set(mut r: ReadingResult, key: str, value: f64) { r.values.insert(key.clone(), value) }
 fn ReadingResult.status(r: ReadingResult) -> str {
     if !r.failures.is_empty() { "Failed" } else if !r.invalid.is_empty() { "Invalid" } else if !r.warnings.is_empty() { "Review" } else { "Measured" }
 }

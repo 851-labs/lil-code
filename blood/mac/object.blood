@@ -31,7 +31,6 @@ pub fn ns_maybe(s: str) -> Option<Obj> needs { Kit } { if s.is_empty() { .None }
 pub fn text(o: Obj) -> str needs { Kit } { if o.raw == 0 { "" } else { Kit.utf8(o).to_str() ?? "" } }
 pub fn text_maybe(o: Option<Obj>) -> str needs { Kit } { match o { .Some(v) => text(v), .None => "" } }
 
-pub fn Obj.is_nil(o: Obj) -> bool { o.raw == 0 }
 /// The object's address, for logs and as a map key.
 pub fn Obj.address(o: Obj) -> u64 { o.raw }
 pub fn Obj.is_a(o: Obj, class: Obj) -> bool needs { Kit } { Kit.is_kind(o, class) }

@@ -19,6 +19,9 @@ priv fn StressText.font(t: StressText) -> mac.Obj needs { mac.UI } {
     }
 }
 
+/// Whether text without a style of its own is bold already.
+priv fn StressText.is_bold(t: StressText) -> bool { t.kind is .Heading { .. } | .Table { header: true } }
+
 fn StressText.shape(t: StressText, part: Fragment, width: f64, tokens: Vec<text.Highlight>) -> ShapedPart needs { mac.UI } {
     let color = if t.quote_depth > 0 { mac.NSColor.secondary_label_color() } else { mac.NSColor.label_color() }
     let words = attributed(t.words[part.first..part.end].clone(), t.font(), color)
@@ -51,7 +54,7 @@ priv fn StressText.add_style(t: StressText, words: mac.Obj, index: u64, r: mac.N
         .Link { .. } => words.add_attribute_value_range(mac.NSForegroundColorAttributeName(), mac.NSColor.link_color(), r)
         .Strikethrough => ()
         .Strong => words.add_attribute_value_range(mac.NSFontAttributeName(), if t.is_inside(index, .Emphasis) { italic(semibold(14.0)) } else { semibold(14.0) }, r)
-        .Emphasis => words.add_attribute_value_range(mac.NSFontAttributeName(), italic(if t.is_inside(index, .Strong) { semibold(14.0) } else { regular(14.0) }), r)
+        .Emphasis => words.add_attribute_value_range(mac.NSFontAttributeName(), italic(if t.is_bold() || t.is_inside(index, .Strong) { semibold(14.0) } else { regular(14.0) }), r)
     }
 }
 /// Whether a style that opened earlier covers this one. Nested styles add up.

@@ -84,7 +84,6 @@ priv fn StressRow.anchor(r: StressRow, y: f64) -> ReadingAnchor {
 
 fn StressLayout.height(l: StressLayout) -> f64 { l.heights.total() }
 fn StressLayout.limit(l: StressLayout) -> f64 { (l.height() - l.viewport).max(0.0) }
-fn StressLayout.reply_start(l: StressLayout) -> f64 { l.heights.offset(1) }
 fn StressLayout.reply_end(l: StressLayout) -> f64 { l.heights.offset(2) }
 
 fn StressLayout.entry_at(l: StressLayout, leaf: u64, index: u64) -> StressEntry {

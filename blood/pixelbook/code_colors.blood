@@ -2,20 +2,21 @@
 namespace pixelbook
 
 fn colored_code(source: ExampleSource) -> mac.Obj needs { mac.UI } {
-    let text = client.Typeset.mono(source.code, mac.NSColor.label_color())
+    let result = client.Typeset.mono(source.code, mac.NSColor.label_color())
     let lexer = syntax.start(source.language)
-    let at: u64 = 0
+    let start: u64 = 0
     for line in source.code.lines() {
         let spans: Vec<syntax.Span> = []
         syntax.lex_line(mut lexer, line, mut spans)
         for span in spans {
             let .Some(color) = tone_color(span.tone) else { continue }
-            let from = at + utf16_length(line, 0, span.start)
-            mac.Kit.add_attribute(text, mac.ns(mac.NSForegroundColorAttributeName()), readable(color), mac.NSRange { location: from, length: utf16_length(line, span.start, span.end) })
+            // The lexer counts bytes and AppKit counts UTF-16 units.
+            let range = mac.range(start + text.utf16_length(line[..span.start]), text.utf16_length(line[span.start..span.end]))
+            result.add_attribute_value_range(mac.NSForegroundColorAttributeName(), readable(color), range)
         }
-        at += utf16_length(line, 0, line.len()) + 1
+        start += text.utf16_length(line) + 1
     }
-    text
+    result
 }
 priv fn tone_color(tone: syntax.Tone) -> Option<mac.Obj> needs { mac.UI } {
     match tone {
@@ -32,19 +33,4 @@ priv fn tone_color(tone: syntax.Tone) -> Option<mac.Obj> needs { mac.UI } {
 /// to keep the small glyphs readable in either appearance.
 priv fn readable(color: mac.Obj) -> mac.Obj needs { mac.UI } {
     mac.dynamic_color(mac.Do.event() { _appearance => color.blended_color_with_fraction_of_color(0.38, mac.NSColor.label_color()) })
-}
-/// AppKit counts UTF-16 units and the lexer counts bytes.
-fn utf16_length(line: str, from: u64, to: u64) -> u64 {
-    let units: u64 = 0
-    for i in from..to {
-        let b = line.byte(i)
-        // One unit starts at every lead byte, and a four-byte character has two.
-        if b & 0xC0 != 0x80 { units += if b >= 0xF0 { 2 } else { 1 } }
-    }
-    units
-}
-
-test "Ranges count UTF-16 units" {
-    assert utf16_length("a…b", 0, 5) == 3
-    assert utf16_length("🎉x", 0, 5) == 3
 }

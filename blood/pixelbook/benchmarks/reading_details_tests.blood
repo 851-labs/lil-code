@@ -8,7 +8,7 @@ priv fn sample_environment() -> ReadingEnvironment {
 }
 priv fn sample_result(kind: VisitKind, values: Vec<(str, f64)>, failures: Vec<str>) -> ReadingResult {
     let r = ReadingResult { scenario: .Code, kind, failures: failures.clone() }
-    for pair in values { r.set(pair.0, pair.1) }
+    for pair in values { r.values.insert(pair.0.clone(), pair.1) }
     r
 }
 priv fn sample_archive(id: str, date: f64, hash: str, results: Vec<ReadingResult>) -> ReadingArchive {

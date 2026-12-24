@@ -7,7 +7,6 @@ struct SceneState {
     agents: u64
     source: StreamSource
     running: bool = false
-    timer: Option<mac.Obj> = .None
     last_status: f64 = 0.0
 }
 @derive(Copy) struct SceneParts {

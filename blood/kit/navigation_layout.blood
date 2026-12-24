@@ -214,9 +214,9 @@ fn NavigationLayout.advance(mut l: NavigationLayout, progress: f64) {
         l.rebuild_index()
     }
     let y = 0.0
-    for i in 0..l.slots.len() {
-        l.slots[i].update(progress, y)
-        y += l.slots[i].current.height
+    for slot in mut l.slots {
+        slot.update(progress, y)
+        y += slot.current.height
     }
 }
 priv fn NavigationLayout.rebuild_index(mut l: NavigationLayout) {
