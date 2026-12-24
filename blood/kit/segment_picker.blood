@@ -1,0 +1,32 @@
+/// A native single-selection control. AppKit sizes, draws and animates the
+/// selection, including its response to dragging between segments.
+namespace kit
+
+@derive(Copy)
+pub struct SegmentPicker { pub view: mac.Obj }
+
+pub fn SegmentPicker.new(labels: Vec<str>, selected: u64, name: str) -> SegmentPicker needs { mac.UI } {
+    let view = mac.make_view(mac.NSSegmentedControl.class_())
+    view.set_tracking_mode(mac.NSSegmentSwitchTrackingSelectOne)
+    view.set_control_size(mac.NSControlSizeLarge)
+    if view.responds_to_selector(mac.sel(c"setRole:")) { view.set_role(mac.NSSegmentedControlRoleTabs) }
+    view.set_segment_count(labels.len().to_i64())
+    for i in 0..labels.len() { view.set_label_for_segment(labels[i], i.to_i64()) }
+    view.set_selected_segment(selected.to_i64())
+    view.set_accessibility_label(name)
+    SegmentPicker { view }
+}
+/// Runs `change` with the index of the segment that the user picks.
+pub fn SegmentPicker.on_change(p: SegmentPicker, move change: objc.ObjcBlock<fn(i64) -> ()>) needs { mac.UI } {
+    let changed = p.view.call_index(move change)
+    p.view.on_action(mac.Do.object() { sender =>
+        let picked = sender.selected_segment()
+        if picked >= 0 { changed.run(picked) }
+    })
+}
+pub fn SegmentPicker.selected(p: SegmentPicker) -> i64 needs { mac.UI } { p.view.selected_segment() }
+/// Selects without calling `on_change`.
+pub fn SegmentPicker.select(p: SegmentPicker, index: i64) needs { mac.UI } { p.view.set_selected_segment(index) }
+pub fn SegmentPicker.set_image(p: SegmentPicker, symbol: str, index: i64) needs { mac.UI } {
+    p.view.set_image_for_segment(mac.NSImage.image_with_system_symbol_name_accessibility_description(symbol, ""), index)
+}
