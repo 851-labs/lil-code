@@ -24,7 +24,9 @@ fn composer_parts() -> ComposerParts needs { mac.UI } {
 
 /// Plain text, exactly as typed: nothing is replaced, corrected or underlined.
 priv fn message_editor() -> mac.Obj needs { mac.UI } {
-    let editor = mac.make_view(mac.NSTextView.class_())
+    // The height comes from the layout manager. Asking for it later would swap out the text system
+    // of the view, which leaks the old one.
+    let editor = mac.NSTextView.init_using_text_layout_manager(false)
     editor.set_rich_text(false)
     editor.set_automatic_quote_substitution_enabled(false)
     editor.set_automatic_dash_substitution_enabled(false)
