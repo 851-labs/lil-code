@@ -641,3 +641,49 @@ fn tab_goes_on_after_an_import() {
         demo.ui.settle();
     }
 }
+
+/// The server keeps one invitation, so a newer one ends the older.
+#[test]
+fn an_older_invitation_is_never_made_again() {
+    use crate::recovery::{Act, tapped};
+    for act in [Act::LoseRequest, Act::LoseReply] {
+        let (mut a, tap) = tapped(Server::with(&["--peer-bind", "127.0.0.1:0"]));
+        devices(&mut a);
+        tap.set("device.invite", act);
+        press(&mut a, "button", "Create invitation");
+        a.until("the loss", |app| app.unresolved.len() == 1);
+        tap.pass();
+        let code = invite(&mut a);
+        assert!(a.app().unresolved.is_empty(), "{}", a.tree());
+        let mut b = device();
+        devices(&mut b);
+        join(&mut b, &code);
+        a.until("the new device", |app| peers(app) == 2);
+    }
+}
+
+/// An invitation goes on working, so it stays in sight.
+#[test]
+fn reconnecting_keeps_an_invitation_and_a_typed_code() {
+    let mut a = device();
+    devices(&mut a);
+    let code = invite(&mut a);
+    a.reconnect();
+    a.until_shown("button", "Copy code");
+    let mut b = device();
+    devices(&mut b);
+    paste(&mut b, &code);
+    b.reconnect();
+    press(&mut b, "button", "Join…");
+    press(&mut b, "button", "Join group");
+    a.until("the new device", |app| {
+        peers(app) == 2 && app.features.devices.pairing.invitation.is_none()
+    });
+    // Access that ended takes it away.
+    invite(&mut a);
+    a.act(|app| {
+        app.disconnect();
+        app.features.hide();
+    });
+    assert!(a.app().features.devices.pairing.invitation.is_none());
+}

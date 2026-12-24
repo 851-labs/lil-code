@@ -134,9 +134,11 @@ impl State {
     /// Drop everything the server sent. What the person typed stays, and
     /// comes back only in the checkout it was typed for.
     pub fn forget(&mut self) {
+        self.pulls.pause();
         self.stash();
         *self = Self {
             generation: self.generation + 1,
+            view: self.view,
             drafts: std::mem::take(&mut self.drafts),
             ..Self::default()
         };
@@ -197,7 +199,7 @@ fn follow(app: &mut App) -> bool {
         state.stash();
         if let Some((commit, request)) = new.and_then(|place| state.drafts.remove(&place)) {
             state.tree.draft = commit;
-            state.pulls.draft = request;
+            state.pulls.restore(request);
         }
         state.tree.prefill(&state.prefs.saved);
     }

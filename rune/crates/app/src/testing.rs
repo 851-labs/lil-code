@@ -382,6 +382,33 @@ impl Ui {
         })
     }
 
+    /// Connect to the same server again, as a restart or Reconnect does.
+    pub fn reconnect(&mut self) {
+        let dir = self.server.dir.path().to_owned();
+        let (url, token) = (self.server.url.clone(), self.server.token.clone().into());
+        let api = lil_rune_core::connect_direct(&url, token, None, Some(&dir));
+        let api = self.tokio.block_on(api).unwrap();
+        self.act(move |app| {
+            crate::features::connection::enter(app, api);
+        });
+        self.until("the stream", |app| app.live);
+    }
+
+    /// The same, as finished work brings it, and while nothing is read yet.
+    pub fn come_back(&mut self) {
+        let api = self.tokio.block_on(self.server.owner()).unwrap();
+        let link = self.app().link.clone();
+        link.post(move |app| crate::features::connection::enter(app, api));
+        self.settle();
+    }
+
+    /// Type letter by letter.
+    pub fn type_out(&mut self, words: &str) {
+        for letter in words.chars() {
+            self.key(rune::Key::Text(letter.to_string()));
+        }
+    }
+
     /// Tab through the whole window. Fails on a stop that isn't in sight.
     #[track_caller]
     pub fn tabs_in_sight(&mut self) {
@@ -405,7 +432,7 @@ impl Ui {
                 }
                 let mut at = String::new();
                 self.rt().update(|_, tx| {
-                    at = tx.focused().map(|key| key.to_string()).unwrap_or_default();
+                    at = tx.focused_path().unwrap_or_default().to_owned();
                 });
                 if first.as_ref() == Some(&at) {
                     break;
@@ -413,7 +440,11 @@ impl Ui {
                 first.get_or_insert(at);
                 let part = self.in_sight();
                 if part < 0.9 {
-                    hidden.push(format!("{}: {part}", self.focused()));
+                    hidden.push(format!(
+                        "{} {:?}: {part}",
+                        self.focused(),
+                        (self.app().window.get(), back)
+                    ));
                 }
             }
         }

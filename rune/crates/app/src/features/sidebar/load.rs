@@ -65,6 +65,13 @@ pub struct Loads {
     pub grouping: Option<String>,
 }
 
+#[cfg(test)]
+impl Loads {
+    pub fn busy(&self) -> bool {
+        self.gate.busy() || self.pausing
+    }
+}
+
 /// Read everything again, now or right after the read in flight.
 pub fn reload(app: &mut App) {
     let Some(api) = app.api.clone() else { return };

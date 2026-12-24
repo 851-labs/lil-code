@@ -65,6 +65,11 @@ pub struct State {
 }
 
 impl State {
+    /// Whether the first list of conversations is on its way.
+    pub fn reading(&self) -> bool {
+        !self.loads.ready && self.loads.failure.is_none()
+    }
+
     /// Drop everything loaded from a server. Typed words stay with what they
     /// were typed for.
     pub fn forget(&mut self) {
@@ -206,4 +211,10 @@ pub fn unsaved(app: &App) -> Vec<String> {
     let mut seen = HashSet::new();
     found.retain(|words| seen.insert(*words));
     found.into_iter().map(str::to_owned).collect()
+}
+
+/// Whether the lists are being read now.
+#[cfg(test)]
+pub fn busy(app: &App) -> bool {
+    app.features.sidebar.loads.busy()
 }

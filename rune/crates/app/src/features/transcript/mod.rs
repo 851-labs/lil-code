@@ -50,6 +50,9 @@ pub fn asks(app: &App) -> bool {
     rows.any(|row| matches!(row, Row::Approval(_) | Row::Question | Row::Remote))
 }
 
+/// The row that waits for an answer.
+pub const ASKING: &str = "asking";
+
 /// The widest a line of the conversation gets.
 const WIDTH: f32 = 760.0;
 /// Start loading earlier messages before the reader reaches the top.
@@ -79,6 +82,8 @@ pub struct State {
     open: HashSet<String>,
     /// Whether the newest message is out of view.
     away: bool,
+    /// Focus is in what waits for an answer.
+    pub answering: bool,
     draft: ask::Draft,
     /// Typed answers to questions in other conversations, by question.
     kept: HashMap<String, ask::Draft>,
@@ -128,6 +133,7 @@ impl Default for State {
             rows: vec![],
             open: HashSet::new(),
             away: false,
+            answering: false,
             draft: ask::Draft::default(),
             kept: HashMap::new(),
             seen: HashMap::new(),
@@ -436,6 +442,10 @@ fn jump(app: &App, chat: &Chat, k: &Kit, key: String) -> El {
         .rows
         .iter()
         .any(|row| matches!(row, Row::Approval(_) | Row::Question));
+    if waiting && app.features.transcript.answering {
+        // It would cover the answer.
+        return col().key("transcript-jump-place");
+    }
     let label = if waiting && chat.active() {
         "Answer the request below"
     } else {
@@ -471,6 +481,18 @@ fn draw(app: &App, k: &Kit, i: usize, now: u64) -> El {
         Row::Approval(id) => ask::approval(app, chat, id, k, now),
         Row::Question => ask::question(app, chat, k, now),
         Row::Remote => ask::remote(app, chat, k),
+    };
+    let asks = matches!(row_kind, Row::Approval(_) | Row::Question);
+    let content = if asks {
+        col()
+            .key(ASKING)
+            .w_full()
+            .child(content)
+            .on_focus_within_change(|app: &mut App, within, _: &mut Tx| {
+                app.features.transcript.answering = within
+            })
+    } else {
+        content
     };
     let shell = row().w_full().justify_center().px(24.0).pb(12.0).child(
         col()

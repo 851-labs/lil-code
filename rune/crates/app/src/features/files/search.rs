@@ -102,6 +102,19 @@ impl Search {
         };
     }
 
+    /// The question without its answer.
+    pub fn asked(&self) -> Self {
+        // A new field, with the caret at the end.
+        let mut edit = TextEdit::new(self.edit.text.clone());
+        edit.focus = edit.text.len();
+        edit.anchor = edit.focus;
+        Self {
+            edit,
+            folder: self.folder.clone(),
+            ..Self::default()
+        }
+    }
+
     /// Whether results replace the tree.
     pub fn active(&self) -> bool {
         !self.edit.text.trim().is_empty()

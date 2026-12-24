@@ -132,6 +132,11 @@ impl Drop for Session {
 }
 
 impl Session {
+    /// Something typed that the server hasn't said it took.
+    pub fn unanswered(&self) -> bool {
+        self.sending || self.held.is_some() || !self.queue.is_empty()
+    }
+
     pub fn new(shell: Shell) -> Self {
         Self {
             // Replay at the size the output was made for.

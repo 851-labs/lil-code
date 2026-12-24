@@ -50,6 +50,18 @@ pub fn quiet(
     enabled: bool,
     press: impl Fn(&mut App, &mut Tx) + 'static,
 ) -> El {
+    quiet_about(k, key, label, enabled, "", press)
+}
+
+/// The same, saying which of several alike it is.
+fn quiet_about(
+    k: &Kit,
+    key: &str,
+    label: &str,
+    enabled: bool,
+    about: &str,
+    press: impl Fn(&mut App, &mut Tx) + 'static,
+) -> El {
     row().key(format!("{key}-place")).child(
         Button::new(label.to_owned())
             .variant(ButtonVariant::GhostMuted)
@@ -57,6 +69,7 @@ pub fn quiet(
             .aria_disabled(!enabled)
             .on_press(press)
             .build(k)
+            .description(about.to_owned())
             .key(key.to_owned()),
     )
 }
@@ -369,19 +382,17 @@ pub fn end(app: &App, chat: &Chat, turn_id: &str, k: &Kit) -> El {
         let more = format!("actions-{turn_id}");
         if latest || state.open.contains(&more) {
             for kind in [Branching::Retry, Branching::Fork, Branching::Rewind] {
-                actions = actions.child(offer(app, chat, turn_id, kind, k));
+                actions = actions.child(offer(app, chat, turn_id, kind, &about, k));
             }
         } else {
-            actions = actions.child(
-                quiet(
-                    k,
-                    &format!("more-{turn_id}"),
-                    "More",
-                    true,
-                    move |app, _| app.features.transcript.toggle(&more),
-                )
-                .description(about),
-            );
+            actions = actions.child(quiet_about(
+                k,
+                &format!("more-{turn_id}"),
+                "More",
+                true,
+                &about,
+                move |app, _| app.features.transcript.toggle(&more),
+            ));
         }
     }
     body.child(actions.key("actions"))
@@ -488,7 +499,7 @@ fn branchable(app: &App, chat: &Chat, turn: &Turn) -> bool {
         && turn.status.activity() == Activity::Finished
 }
 
-fn offer(app: &App, chat: &Chat, turn_id: &str, kind: Branching, k: &Kit) -> El {
+fn offer(app: &App, chat: &Chat, turn_id: &str, kind: Branching, about: &str, k: &Kit) -> El {
     let project = chat.thread.project_id.as_deref();
     let (label, allowed) = match kind {
         Branching::Retry => ("Retry", app.allows(TURN_RETRY, project)),
@@ -498,11 +509,12 @@ fn offer(app: &App, chat: &Chat, turn_id: &str, kind: Branching, k: &Kit) -> El 
     let key = kind.key(turn_id);
     let busy = app.features.transcript.sending.contains(&key) || ask::unconfirmed(app, &key);
     let turn = turn_id.to_owned();
-    quiet(
+    quiet_about(
         k,
         &key,
         label,
         allowed && !chat.active() && !busy,
+        about,
         move |app, _| confirm(app, kind, &turn),
     )
 }

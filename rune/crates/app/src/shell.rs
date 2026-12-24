@@ -95,7 +95,15 @@ pub fn pass_on(app: &mut App, tx: &mut Tx) {
         let near = tx.focused().is_none() || near.iter().any(|part| tx.focus_within(part));
         transcript::enter(app, branch, near);
     }
+    // The side panel goes away by itself with its subject. Focus would then
+    // move to the message box, and take what's typed into a shell with it.
+    let blurred = tx.focus_within("panel") && !app.paneled();
+    if blurred {
+        tx.blur();
+    }
+    come_back(app, tx);
     if let Some(key) = app.focus.take() {
+        app.back = None;
         ui::land(tx, key, true);
     }
     if let Some((key, parts)) = app.follow.take()
@@ -128,12 +136,66 @@ pub fn pass_on(app: &mut App, tx: &mut Tx) {
         }
         _ => {}
     }
+    app.features.transcript.answering &= tx.focus_within(transcript::ASKING);
+    // More above the message box pushes it down, while someone types in it.
+    let above = (composer::waiting(app), transcript::asks(app));
+    if std::mem::replace(&mut app.above, above) != above
+        && let Some(key) = composer::typing(app, tx)
+    {
+        tx.scroll_into_view(key);
+    }
     if let Some(key) = app.reveal.take() {
         tx.scroll_into_view(key);
     }
     for words in std::mem::take(&mut app.say) {
         tx.announce(words, LiveRegion::Polite);
     }
+}
+
+/// How long a page may take to show what had focus before a reconnection.
+const BACK: Duration = Duration::from_secs(10);
+
+/// Give focus back to what had it, once its page is read again. Never take it
+/// from something else.
+fn come_back(app: &mut App, tx: &mut Tx) {
+    let Some(back) = &mut app.back else { return };
+    let since = *back.since.get_or_insert_with(Instant::now);
+    let here = tx.focused_path();
+    let Some((path, key)) = &back.to else {
+        back.to = here.zip(tx.focused()).map(|(p, k)| (p.into(), k.into()));
+        if back.to.is_some() {
+            tx.wake_after(TAB);
+        } else {
+            app.back = None;
+        }
+        return;
+    };
+    let over = since.elapsed() >= BACK;
+    match here {
+        Some(here) if here == path => {
+            if back.gone || over {
+                app.back = None;
+                return;
+            }
+        }
+        Some(_) => {
+            app.back = None;
+            return;
+        }
+        None if over => {
+            app.back = None;
+            app.say
+                .push("Connected again. What you were using isn’t open any more.".into());
+            return;
+        }
+        None => {
+            back.gone = true;
+            // Keys repeat, so ask for the one in the same place.
+            let place = path.rsplit_once('/').map_or("", |(place, _)| place);
+            tx.focus_in_path(place, key.clone(), true);
+        }
+    }
+    tx.wake_after(TAB);
 }
 
 /// The least of a conversation that stays in view, and of one that asks.

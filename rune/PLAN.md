@@ -72,6 +72,7 @@ Reads use one narrow token. Project tools use a token for that project with only
 - Load only what's visible. Guard each resource with a `Gate` and reset it when its subject changes.
 - Every control has a stable `.key()`, a role and a clear name.
 - When a pressed control goes away, say where keyboard focus goes: `App::focus` for the press itself, `follow` for a reply, `leave` for something that happened by itself. Never move it from someone who went elsewhere. Say a result aloud when nothing visible has focus.
+- Coming back to the same server goes on where the person was: the page, what they typed and what had focus. Keys and results are dropped, and a tool or terminal input that was on its way is named. Focus never moves into the message box by itself, because what's typed next would be sent to an agent.
 - Copy is short, plain and in sentence case. Say what happened and what to do next.
 - Keep files focused. Split a feature into modules when one file covers several jobs.
 - Test behavior through the window with `Ui`. Prefer pressing controls to changing state.
@@ -92,6 +93,7 @@ Rune is pinned to the parent of `02cee232`. That commit rewrote node storage and
 - A row's "Collapse file" button in a diff is Rune's own and can't be reached with Tab. The list of files above it can.
 - When this Mac's own server comes back with other options, the app says so and waits for a press on Reconnect.
 - A connection by address reconnects by itself with the saved token. It can't tell whether another program took over a stopped server's port.
+- Text follows no system size on a Mac, because Rune doesn't report one there.
 - A program in the terminal can turn off the warning for pasting several lines, as in other terminals.
 - Freed memory can hold a typed key until something reuses it.
 - The server has no device names, token list or token expiry, can't create a file through `file.write`, and searches file contents only.

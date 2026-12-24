@@ -1122,3 +1122,65 @@ fn every_field_of_a_tool_is_in_sight_when_it_has_focus() {
         ui.tabs_in_sight();
     }
 }
+
+/// A tool whose end isn't known stays that way, with the words typed for it.
+#[test]
+fn reconnecting_remembers_a_tool_that_may_have_run() {
+    use crate::recovery::{Act, tapped};
+    for (act, asked) in [(Act::LoseReply, false), (Act::HoldReply, true)] {
+        let (mut ui, tap) = tapped(Server::start());
+        ui.project("Sample");
+        let path = program(&ui);
+        open(&mut ui, "Sample");
+        approve(&mut ui, &path, false, &["echo", "unlock"]);
+        press(&mut ui, "button", "Use echo");
+        fill(&mut ui, "message", "typed by hand");
+        tap.set("mcp.call", act);
+        run_tool(&mut ui, "Run tool");
+        if asked {
+            // Long enough to reach the server, and its reply is held.
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            ui.settle();
+        } else {
+            ui.until_shown("label", "Not confirmed");
+        }
+        ui.reconnect();
+        tap.pass();
+        let said = ui.app().notices.iter().any(|n| n.text.contains("“echo”"));
+        assert_eq!(said, asked, "a run that was still going is said");
+        ui.until_shown("button", "Revoke peer");
+        ui.until_shown("label", "Not confirmed");
+        assert!(ui.tree().contains("typed by hand"));
+        press(&mut ui, "button", "Run…");
+        let body = &ui.app().confirm.as_ref().unwrap().body;
+        assert!(body.contains("may already have finished"), "{body}");
+    }
+}
+
+#[test]
+fn reconnecting_drops_secrets_and_results() {
+    let mut ui = Ui::start();
+    ui.project("Sample");
+    let path = program(&ui);
+    open(&mut ui, "Sample");
+    approve(&mut ui, &path, false, &["echo", "unlock"]);
+    press(&mut ui, "button", "Use echo");
+    fill(&mut ui, "message", "hello");
+    run_tool(&mut ui, "Run tool");
+    ui.until_shown("group", "Result");
+    ui.reconnect();
+    ui.until_shown("button", "Revoke peer");
+    assert!(!ui.shows("group", "Result"));
+    press(&mut ui, "button", "Use unlock");
+    ui.rt()
+        .update(|_, tx| tx.focus_in("mcp-in›key", "input", false));
+    ui.settle();
+    ui.rt().paste("hunter2");
+    ui.settle();
+    ui.reconnect();
+    ui.until_shown("button", "Revoke peer");
+    ui.act(|app| {
+        let values = app.features.tools.call.values().unwrap();
+        assert!(values.text.values().all(|edit| edit.text != "hunter2"));
+    });
+}

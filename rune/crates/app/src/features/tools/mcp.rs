@@ -93,6 +93,18 @@ impl State {
         self.review.gate = review;
     }
 
+    /// The connection ended. Keep what was typed for a new connection.
+    pub fn forget(&mut self) {
+        let adding = self.adding;
+        let executable = std::mem::take(&mut self.review.executable);
+        let (access, name) = (self.review.access, std::mem::take(&mut self.review.name));
+        self.reset();
+        self.adding = adding;
+        self.review.executable = executable;
+        self.review.access = access;
+        self.review.name = name;
+    }
+
     /// Start the review over but keep what was typed.
     fn discard_review(&mut self) {
         self.review.gate.reset();

@@ -500,7 +500,9 @@ fn a_corrected_folder_survives_reconnecting() {
     relay.set(LOSE_REQUEST);
     ui.press("button", "Use this folder");
     ui.until("the loss", |app| app.unresolved.len() == 1);
-    // The person retries, it hangs, and they correct the folder meanwhile.
+    // The person retries, it hangs, and they correct the folder meanwhile. A
+    // list on its way would hang with it.
+    ui.until("the lists", |app| !crate::features::sidebar::busy(app));
     relay.set(HOLD);
     retry(&mut ui, 0);
     std::thread::sleep(Duration::from_millis(300));
@@ -973,7 +975,10 @@ fn a_late_answer_is_always_said() {
 fn issue(ui: &mut Ui) {
     ui.act(|app| app.go(Route::Settings(Section::Connection)));
     ui.press("radio", "Tokens");
-    ui.press("checkbox", "Read");
+    // What was chosen before a reconnection stays.
+    if !crate::features::connection::tokens_chosen(ui.app()) {
+        ui.press("checkbox", "Read");
+    }
 }
 
 #[test]

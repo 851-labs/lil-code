@@ -12,7 +12,7 @@ mod setup;
 mod tests;
 mod tokens;
 
-pub use connect::reconnect;
+pub use connect::{enter, reconnect};
 pub use parts::stuck;
 
 use crate::{App, Hint, Route, Section, ui};
@@ -75,10 +75,16 @@ pub struct State {
 impl State {
     /// Drop everything loaded from a server.
     pub fn forget(&mut self) {
-        self.tab = Tab::default();
         self.server = server::Seen::default();
-        self.tokens = tokens::Tokens::default();
+        self.tokens.forget();
         self.inspector = inspector::Inspector::default();
+    }
+
+    /// Drop what was chosen for the last server too.
+    pub fn leave(&mut self) {
+        self.forget();
+        self.tab = Tab::default();
+        self.tokens = tokens::Tokens::default();
     }
 }
 
@@ -201,4 +207,9 @@ pub fn section(app: &App, k: &Kit, _cx: &mut Cx<App>, layer: &mut Vec<El>) -> El
         .gap(20.0)
         .child(row().w_full().max_w(420.0).child(tabs.w_full()))
         .child(body)
+}
+
+#[cfg(test)]
+pub fn tokens_chosen(app: &App) -> bool {
+    app.features.connection.tokens.chose()
 }

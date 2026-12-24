@@ -34,6 +34,8 @@ pub(super) struct Draft {
     body: TextEdit,
     base: TextEdit,
     draft: bool,
+    /// The form was open when the connection ended.
+    reopen: bool,
 }
 
 impl Default for Draft {
@@ -45,6 +47,7 @@ impl Default for Draft {
             body: TextEdit::default(),
             base: TextEdit::new(BASE),
             draft: true,
+            reopen: false,
         }
     }
 }
@@ -109,6 +112,19 @@ pub(super) struct Pulls {
 }
 
 impl Pulls {
+    /// The connection ends. Come back to the form if it's open.
+    pub fn pause(&mut self) {
+        self.draft.reopen = self.page == Page::Create;
+    }
+
+    /// Go on with words that were put away.
+    pub fn restore(&mut self, draft: Draft) {
+        self.draft = draft;
+        if std::mem::take(&mut self.draft.reopen) {
+            self.page = Page::Create;
+        }
+    }
+
     pub fn next(&mut self) -> (Self, Draft) {
         let mut next = Self {
             gate: self.gate.clone(),

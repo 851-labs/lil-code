@@ -76,6 +76,16 @@ pub(super) struct State {
 }
 
 impl State {
+    /// Keep what was chosen. The session has to be reviewed again.
+    pub fn forget(&mut self) {
+        *self = Self {
+            source: self.source,
+            project: self.project.take(),
+            path: std::mem::take(&mut self.path),
+            ..Self::default()
+        };
+    }
+
     /// The selection changed, so nothing reviewed applies to it.
     fn reset(&mut self) {
         self.gate.reset();

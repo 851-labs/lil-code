@@ -1761,3 +1761,49 @@ fn an_old_press_on_a_tab_is_forgotten() {
     });
     still_writing(&mut ui);
 }
+
+/// The side panel used to go away while its conversation was read again, and
+/// the message box took the focus and what was typed next.
+#[test]
+fn a_restart_never_sends_a_command_to_the_agent() {
+    let (mut ui, ..) = shell();
+    ui.until_shown("textbox", "Message");
+    focus(&mut ui);
+    write(&mut ui, "rm -r ");
+    ui.come_back();
+    ui.until("live", |app| app.live);
+    ui.until_shown("textbox", "Message");
+    write(&mut ui, "build");
+    assert_eq!(message(&mut ui), "");
+    key(&mut ui, Key::Enter, NONE);
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(1) {
+        ui.settle();
+    }
+    assert!(!ui.sent("turn.start"));
+}
+
+/// The same when the project goes away beside a new conversation.
+#[test]
+fn a_removed_project_never_moves_typing_into_the_message() {
+    let (mut ui, ..) = shell();
+    ui.until_shown("textbox", "Message");
+    ui.act(|app| app.go(crate::Route::New));
+    ui.until_shown("combobox", "Project");
+    if !ui.app().paneled() {
+        ui.press("combobox", "Project");
+        ui.press("option", "app");
+    }
+    ui.act(|app| app.show_pane(crate::Pane::Files));
+    ui.until_shown("textbox", "Search in files");
+    ui.rt().focus_by_role("textbox", "Search in files");
+    ui.settle();
+    ui.type_out("rm ");
+    let link = ui.app().link.clone();
+    link.post(|app| app.shared.projects.clear());
+    for _ in 0..20 {
+        ui.settle();
+    }
+    assert!(!ui.app().paneled());
+    assert_eq!(ui.focused(), "");
+}

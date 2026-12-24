@@ -118,6 +118,15 @@ impl Default for Code {
 }
 
 impl State {
+    pub fn forget(&mut self) {
+        self.stop();
+        *self = Self {
+            invitation: self.invitation.take(),
+            code: std::mem::take(&mut self.code),
+            ..Self::default()
+        };
+    }
+
     /// Stop checking for contact while nobody's looking.
     pub fn stop(&mut self) {
         if let Some(watch) = self.watch.take() {

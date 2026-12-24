@@ -101,6 +101,7 @@ fn markdown(k: &Kit, id: &str, source: &str, streaming: bool) -> El {
         .streaming(streaming)
         .selectable(true)
         .scroll_wide(true)
+        .wrap_anywhere(true)
         .html_as_text(true)
         .code_frame(move |card, code| {
             // Copying gives the text as written, so say when it isn't what

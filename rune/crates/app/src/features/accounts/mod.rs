@@ -160,8 +160,29 @@ pub struct State {
 }
 
 impl State {
-    /// Drop everything loaded from a server. Typed keys are wiped on drop.
+    /// Drop everything loaded from a server. Typed keys are wiped, and other
+    /// words stay.
     pub fn forget(&mut self) {
+        let mut form = std::mem::take(&mut self.form);
+        form.forget();
+        let mut login = std::mem::take(&mut self.login);
+        login.forget();
+        *self = Self {
+            form,
+            login,
+            general: std::mem::take(&mut self.general),
+            ..Self::default()
+        };
+    }
+
+    /// Drop the sign-in and the open form.
+    pub fn hide(&mut self) {
+        self.form = form::Form::default();
+        self.login = login::Login::default();
+    }
+
+    /// Drop what was typed for the last server too.
+    pub fn leave(&mut self) {
         *self = Self::default();
     }
 
@@ -184,6 +205,7 @@ pub fn refresh(app: &mut App, hint: &Hint) {
     load_agents(app);
     load_accounts(app);
     load_preferences(app);
+    login::resume(app);
     if app.route == Route::Settings(Section::Accounts) {
         login::load_devices(app);
     }

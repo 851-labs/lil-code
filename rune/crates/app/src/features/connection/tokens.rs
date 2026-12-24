@@ -85,6 +85,22 @@ fn tokens(app: &mut App) -> &mut Tokens {
 }
 
 impl Tokens {
+    /// Keep the form, but not the consent or anything the server answered.
+    pub fn forget(&mut self) {
+        *self = Self {
+            chosen: self.chosen,
+            project: self.project.take(),
+            account: self.account.take(),
+            client: std::mem::take(&mut self.client),
+            ..Self::default()
+        };
+    }
+
+    #[cfg(test)]
+    pub fn chose(&self) -> bool {
+        self.chosen.contains(&true)
+    }
+
     fn scopes(&self) -> Vec<Scope> {
         SCOPES
             .into_iter()

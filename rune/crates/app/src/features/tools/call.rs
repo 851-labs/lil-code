@@ -60,6 +60,17 @@ struct Draft {
     errors: Errors,
 }
 
+impl Draft {
+    /// Secrets are used once and never kept for another run.
+    fn wipe(&mut self) {
+        if self.values.clear_secrets(&self.node)
+            && let Some(raw) = &mut self.raw
+        {
+            raw.replace_text("{}");
+        }
+    }
+}
+
 struct Run {
     id: u64,
     target: Target,
@@ -81,6 +92,31 @@ impl State {
     pub fn leave(&mut self) {
         self.draft = None;
         self.menu = None;
+    }
+
+    /// The connection ended. Secrets and results go, and a tool that was
+    /// running may have finished or not.
+    pub fn forget(&mut self) {
+        self.menu = None;
+        if let Some(draft) = &mut self.draft {
+            draft.wipe();
+        }
+        self.run = self.run.take().and_then(|run| {
+            let failure = match run.outcome {
+                None => Failure::Unconfirmed,
+                Some(Err(failure)) => failure,
+                Some(Ok(_)) => return None,
+            };
+            Some(Run {
+                outcome: Some(Err(failure)),
+                ..run
+            })
+        });
+    }
+
+    pub fn running_tool(&self) -> Option<&str> {
+        let run = self.run.as_ref().filter(|run| run.outcome.is_none())?;
+        Some(&run.target.tool)
     }
 
     fn running(&self) -> bool {
@@ -225,13 +261,10 @@ fn run(app: &mut App, target: Target, arguments: BTreeMap<String, Value>) {
         target: target.clone(),
         outcome: None,
     });
-    // Secrets are used once and never kept for another run.
     if let Some(draft) = &mut state.draft
         && draft.target == target
-        && draft.values.clear_secrets(&draft.node)
-        && let Some(raw) = &mut draft.raw
     {
-        raw.replace_text("{}");
+        draft.wipe();
     }
     let input = McpCall {
         project_id: target.project.clone(),

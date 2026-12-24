@@ -1203,3 +1203,80 @@ fn a_link_to_the_connection_page_lands_on_it() {
     ui.press("button", "Connection settings");
     ui.until_focused("Connection");
 }
+
+#[test]
+fn the_server_page_says_its_state_beside_the_button() {
+    let mut ui = Ui::start();
+    settings(&mut ui, "Server");
+    ui.server.stop();
+    ui.until("the stream to drop", |app| !app.live);
+    for (width, height) in [(1240.0, 800.0), (900.0, 540.0), (760.0, 480.0)] {
+        ui.resize(width, height);
+        ui.until_shown("button", "Refresh now");
+        for _ in 0..40 {
+            ui.rt().frame(1.0 / 60.0);
+        }
+        let tree: serde_json::Value = serde_json::from_str(&ui.tree()).unwrap();
+        let words = place(&tree, "Reconnecting. What you see may be out of date.").unwrap();
+        let button = place(&tree, "Refresh now").unwrap();
+        assert!(words[0] + words[2] <= button[0], "{words:?} {button:?}");
+    }
+}
+
+/// The innermost part of the page with this name.
+fn place(node: &serde_json::Value, name: &str) -> Option<[f64; 4]> {
+    let inner = node["children"].as_array().into_iter().flatten();
+    inner
+        .filter_map(|child| place(child, name))
+        .next_back()
+        .or_else(|| {
+            (node["name"] == name).then(|| serde_json::from_value(node["bounds"].clone()).unwrap())
+        })
+}
+
+#[test]
+fn a_restart_gives_focus_back() {
+    let mut ui = Ui::start();
+    let project = ui.project("shop");
+    ui.act(|app| app.go(Route::New));
+    ui.until_shown("combobox", "Project");
+    ui.press("combobox", "Project");
+    ui.press("option", "shop");
+    ui.fill("Message", "hello");
+    ui.press("button", "Start");
+    ui.until_shown("button", "Copy answer");
+    let _ = project;
+    for (pane, field) in [
+        (crate::Pane::Files, "Search in files"),
+        (crate::Pane::Agents, "Search conversations"),
+        (crate::Pane::Agents, "Message"),
+    ] {
+        ui.act(move |app| app.show_pane(pane));
+        ui.until_shown("textbox", field);
+        ui.rt().focus_by_role("textbox", field);
+        ui.settle();
+        ui.type_out("one ");
+        ui.come_back();
+        ui.until_focused(field);
+        ui.type_out("two");
+        assert_eq!(ui.focused(), field);
+        assert!(ui.tree().contains("one two"), "{field}: {}", ui.tree());
+        ui.until("the stream", |app| app.live);
+    }
+}
+
+/// Someone who went on elsewhere stays there.
+#[test]
+fn a_restart_never_takes_focus_from_elsewhere() {
+    let mut ui = Ui::start();
+    ui.project("shop");
+    ui.act(|app| app.go(Route::Settings(Section::Projects)));
+    ui.press("button", "Add project");
+    ui.rt().focus_by_role("textbox", "Folder path");
+    ui.settle();
+    ui.type_out("/tmp/");
+    ui.come_back();
+    ui.until_focused("Folder path");
+    ui.type_out("x");
+    assert!(ui.tree().contains("/tmp/x"), "{}", ui.tree());
+}

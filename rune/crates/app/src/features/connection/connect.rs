@@ -5,7 +5,7 @@ use super::{
     problem::Doing,
     saved::{self, Saved, TOKEN, Way},
 };
-use crate::{App, Route, Section};
+use crate::{App, Route, Section, app::Back};
 use lil_rune_core::{
     Api, Failure, Launch, Profile, SecretStore, ServiceProblem, ServiceState, connect_direct,
     connect_managed,
@@ -508,17 +508,24 @@ fn arrived(app: &mut App, api: Arc<Api>, way: Way) {
     state.setup.page = way.into();
     state.setup.service = None;
     save(app);
-    // Reconnecting to the same server leaves the person where they were. A
-    // server can restart in the middle of a sentence.
-    let route = app.route.clone();
+    enter(app, api);
+    app.follow = Some(("composer-text".into(), &["cancel-connect"]));
+}
+
+/// Go on with a verified server. Coming back to the same one leaves the person
+/// where they were, because a server can restart in the middle of a sentence.
+pub fn enter(app: &mut App, api: Arc<Api>) {
+    let (route, held) = (app.route.clone(), app.paneled());
     let same = app.device.as_deref() == Some(api.device_id());
+    let open = app.api.is_some();
     app.connected(api);
     if same || route == Route::Settings(Section::Connection) {
         app.go(route);
     }
-    app.follow = Some(("composer-text".into(), &["cancel-connect"]));
-    // The message box goes away until its conversation is read again.
-    app.pass("composer-box", "composer-text");
+    if same && open {
+        app.held = held;
+        app.back = Some(Back::default());
+    }
 }
 
 /// Connect again the same way.
@@ -539,6 +546,7 @@ pub fn leave(app: &mut App) {
     let page = state.saved.way.map_or(Page::Choice, Page::from);
     save(app);
     app.disconnect();
+    app.features.hide();
     show(app, page);
 }
 

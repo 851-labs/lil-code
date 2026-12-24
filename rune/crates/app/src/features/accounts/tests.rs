@@ -1034,7 +1034,7 @@ fn the_sign_in_link_opens_only_on_a_press_and_is_never_shown() {
 
     ui.act(|app| login::arrange(app, "waiting", Some(LINK)));
     ui.act(App::disconnect);
-    assert!(ui.app().features.accounts.login.session.is_none());
+    no_trace(&mut ui, LINK);
 }
 
 #[test]
@@ -1196,4 +1196,47 @@ fn focus_stays_by_a_removed_key_or_shortcut() {
     ui.hears("Resetting New conversation");
     let focus = ui.focused();
     assert!(focus.contains("New conversation"), "{focus}");
+}
+
+#[test]
+fn reconnecting_goes_on_with_a_sign_in() {
+    let mut ui = accounts();
+    save(&ui, "codex", "subscription", "Work");
+    ui.until("the account", |app| app.shared.accounts.len() == 1);
+    let mut host = pair(&mut ui);
+    let address = ui.app().features.accounts.login.address().to_owned();
+    host.stop();
+    let address = address.trim_start_matches("https://");
+    let address = address.trim_start_matches("http://").trim_end_matches('/');
+    // A computer that takes the call and never answers.
+    let _silent = std::net::TcpListener::bind(address).unwrap();
+    reach(&mut ui, "login-start", "Start sign-in");
+    ui.until_shown("button", "Cancel sign-in");
+    ui.reconnect();
+    ui.until_shown("button", "Cancel sign-in");
+    let before = attempts(&mut ui, "remote.login.read");
+    ui.until("another look", move |app| {
+        let log = app.api.as_ref().unwrap().log();
+        log.iter()
+            .filter(|c| c.method == "remote.login.read")
+            .count()
+            > before + 1
+    });
+    ui.press("button", "Cancel sign-in");
+    ui.until_shown("status", "Sign-in: Canceled");
+}
+
+#[test]
+fn reconnecting_keeps_the_form_but_not_the_key() {
+    let mut ui = accounts();
+    ui.press("button", "Add account");
+    ui.press("radio", "API key");
+    ui.fill("Name", "Work billing");
+    type_key(&mut ui, SECRET);
+    ui.press("checkbox", BILLING);
+    ui.reconnect();
+    no_trace(&mut ui, SECRET);
+    assert!(ui.tree().contains("Work billing"), "{}", ui.tree());
+    let form = &ui.app().features.accounts.form;
+    assert!(form.key_is_empty() && !form.agreed());
 }

@@ -28,10 +28,23 @@ pub struct State {
 }
 
 impl State {
-    /// Drop everything loaded from a server.
+    /// Drop everything loaded from a server. An invitation keeps working, so
+    /// it stays in sight.
     pub fn forget(&mut self) {
+        self.pairing.forget();
+        self.import.forget();
+    }
+
+    /// Drop what lets another device in.
+    pub fn hide(&mut self) {
         self.pairing.stop();
-        *self = Self::default();
+        self.pairing = pairing::State::default();
+    }
+
+    /// Drop what was typed for the last server too.
+    pub fn leave(&mut self) {
+        self.hide();
+        self.import = import::State::default();
     }
 }
 

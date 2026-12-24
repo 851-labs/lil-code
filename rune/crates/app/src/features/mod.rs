@@ -135,12 +135,23 @@ pub fn unsaved(app: &App) -> Option<String> {
 impl States {
     /// A different server. What was typed for the last one doesn't follow.
     pub fn leave(&mut self) {
+        self.connection.leave();
+        self.accounts.leave();
+        self.devices.leave();
+        self.tools.leave();
         self.sidebar.leave();
         self.transcript.leave();
         self.composer.leave();
         self.changes.leave();
         self.files.leave();
         self.work.leave();
+    }
+
+    /// Access ended, or the person left. What's kept in case the connection
+    /// comes back by itself goes too, when it lets someone in.
+    pub fn hide(&mut self) {
+        self.accounts.hide();
+        self.devices.hide();
     }
 
     /// Drop everything loaded from the server. What the person typed stays,
@@ -158,4 +169,11 @@ impl States {
         self.work.forget();
         self.tools.forget();
     }
+}
+
+/// The connection ends. Say what that leaves open and won't be listed.
+pub fn ending(app: &mut App) {
+    accounts::ending(app);
+    tools::ending(app);
+    terminal::ending(app);
 }

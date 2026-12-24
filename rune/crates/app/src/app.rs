@@ -208,12 +208,20 @@ pub struct App {
     pub leave: Vec<(String, Vec<String>)>,
     /// A pressed control, and where focus goes once it's gone.
     pub heir: Option<(String, String)>,
+    /// What had keyboard focus when the same server came back. Its page goes
+    /// away until it's read again.
+    pub back: Option<Back>,
+    /// The side panel was open, and stays while its subject is read again.
+    pub held: bool,
     /// The part of the window that had keyboard focus last. When the control
     /// that had it goes away, Tab goes on from there.
     pub part: Option<String>,
     /// A Tab that went on in that part, with Shift or not, and when. The part
     /// may have nothing to go to.
     pub tabbed: Option<(bool, Instant)>,
+    /// What takes room above the message box: prompts that wait, and whether
+    /// the agent asks something.
+    pub above: (usize, bool),
     /// A place to scroll to, for a result that may land out of view.
     pub reveal: Option<String>,
     /// What a screen reader says next.
@@ -222,6 +230,17 @@ pub struct App {
     next_notice: u64,
 
     pub features: features::States,
+}
+
+/// See [`App::back`].
+#[derive(Default)]
+pub struct Back {
+    /// The control and its place in the window, once known.
+    pub to: Option<(String, String)>,
+    /// When this began.
+    pub since: Option<Instant>,
+    /// It went away.
+    pub gone: bool,
 }
 
 /// What a finished command leaves for its caller.
@@ -283,8 +302,11 @@ impl App {
             follow: None,
             leave: vec![],
             heir: None,
+            back: None,
+            held: false,
             part: None,
             tabbed: None,
+            above: (0, false),
             reveal: None,
             say: vec![],
             notices: vec![],
@@ -386,7 +408,7 @@ impl App {
         }
         self.chosen.clear();
         self.confirm = None;
-        accounts::ending(self);
+        crate::features::ending(self);
         self.features.forget();
     }
 
@@ -415,6 +437,7 @@ impl App {
 
     fn revoke(&mut self) {
         self.disconnect();
+        self.features.hide();
         self.revoked = true;
     }
 
@@ -552,7 +575,12 @@ impl App {
 
     /// Whether there's anything for the side panel to show.
     pub fn paneled(&self) -> bool {
-        self.thread().is_some() || (self.route == Route::New && self.on_project().is_some())
+        let held = self.held && self.features.sidebar.reading();
+        match self.route {
+            Route::Thread(_) => held || self.thread().is_some(),
+            Route::New => held || self.on_project().is_some(),
+            Route::Settings(_) => false,
+        }
     }
 
     /// Whether this panel is on screen.
@@ -1177,6 +1205,8 @@ fn choice(item: &Prepared) -> Option<Choice> {
             let thing = format!("account {}", text("accountId")?);
             (thing, all(&["name", "key", "login"]))
         }
+        // The server keeps one invitation, so a newer one ends the last.
+        "device.invite" => ("invitation".into(), all(&["value"])),
         "extension.enable" | "extension.revoke" => {
             let (project, path) = (text("projectId")?, text("path")?);
             (format!("extension {project} {path}"), all(&["approval"]))

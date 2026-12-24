@@ -392,6 +392,14 @@ fn folder(app: &App) -> Option<String> {
         .map(|thread| thread.thread_id.clone())
 }
 
+/// The connection ends. Input that wasn't answered may have run or not.
+pub fn ending(app: &mut App) {
+    let mut sessions = app.features.terminal.sessions.values();
+    if sessions.any(session::Session::unanswered) {
+        app.notify("The connection ended before a terminal confirmed what you typed. Check it.");
+    }
+}
+
 /// The person agreed to shells in this project. Show the ones it has, or open
 /// the first.
 fn agree(app: &mut App) {

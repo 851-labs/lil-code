@@ -1750,3 +1750,70 @@ fn a_link_without_a_host_never_opens() {
     assert!(!super::message::web("https://@/x"));
     assert!(super::message::web("https://example.com"));
 }
+
+#[test]
+fn every_turn_says_which_one_its_actions_are_for() {
+    let mut ui = Ui::start();
+    let (id, _) = begin(&ui, "first");
+    finish(&ui, &id);
+    follow_up(&ui, &id, "second");
+    finish(&ui, &id);
+    ui.act(move |app| app.open_thread(id));
+    ui.until("the conversation", idle);
+    ui.rt().focus_by_role("button", "More");
+    ui.settle();
+    assert_eq!(ui.described(), "For “first”");
+    ui.press("button", "More");
+    let update = ui.rt().accessibility_tree();
+    let mut seen = std::collections::BTreeSet::new();
+    for (_, node) in &update.nodes {
+        let name = node.label().unwrap_or_default().to_string();
+        if ["Retry", "Fork here", "Rewind to here"].contains(&name.as_str()) {
+            let about = node.description().unwrap_or_default().to_string();
+            assert!(seen.insert((name, about)), "{seen:?}");
+        }
+    }
+    assert_eq!(seen.len(), 6, "{seen:?}");
+}
+
+#[test]
+fn a_long_word_in_an_answer_stays_inside_the_page() {
+    let mut ui = Ui::start();
+    ui.resize(760.0, 480.0);
+    let (id, _) = begin(&ui, &format!("see {} end", "w".repeat(180)));
+    finish(&ui, &id);
+    ui.act(move |app| app.open_thread(id));
+    ui.until("the conversation", idle);
+    for _ in 0..40 {
+        ui.rt().frame(1.0 / 60.0);
+    }
+    ui.snap("transcript-long-word");
+}
+
+#[test]
+fn the_way_down_never_covers_an_answer_being_typed() {
+    let mut ui = Ui::start();
+    ui.resize(760.0, 480.0);
+    let owner = device(&mut ui);
+    let snapshot = json!({"seq": 1, "thread": thread(&owner, "waiting"),
+        "turns": [turn(1, "waiting")], "pending": [], "before": null, "items": []});
+    let field = |n: u8| {
+        json!({"fieldId": n.to_string(), "header": "Name", "options": [],
+        "question": format!("Name {n}?"), "allowText": true})
+    };
+    let activity = json!({"seq": 1, "threadId": "t", "turnId": "u1", "ownerId": owner,
+        "events": [], "pending": {"threadId": "t", "turnId": "u1", "questionId": "q",
+            "expiresAt": now() + 60_000, "fields": [field(1), field(2), field(3)]}});
+    show(&mut ui, snapshot, Some(activity));
+    let down = "Answer the request below";
+    ui.act(|app| app.features.transcript.away = true);
+    assert!(ui.shows("button", down));
+    ui.rt().focus_by_role("textbox", "Name 1?");
+    ui.settle();
+    ui.act(|app| app.features.transcript.away = true);
+    assert!(!ui.shows("button", down));
+    ui.rt().focus_by_role("textbox", "Search conversations");
+    ui.settle();
+    ui.act(|app| app.features.transcript.away = true);
+    assert!(ui.shows("button", down));
+}

@@ -45,9 +45,29 @@ pub struct State {
 }
 
 impl State {
-    /// Drop everything loaded from a server.
+    /// Drop everything loaded from a server. What was typed stays, and so does
+    /// a run whose end isn't known.
     pub fn forget(&mut self) {
+        self.mcp.forget();
+        self.call.forget();
+        self.extensions.reset();
+        self.picker = SelectState::default();
+    }
+
+    /// Drop what was typed for the last server too.
+    pub fn leave(&mut self) {
         *self = Self::default();
+    }
+}
+
+/// The connection ends, and the reply to a running tool with it.
+pub fn ending(app: &mut App) {
+    if let Some(tool) = app.features.tools.call.running_tool() {
+        let words = format!(
+            "The connection ended while “{}” was running. It may still finish.",
+            text::line(tool, 60)
+        );
+        app.notify(words);
     }
 }
 

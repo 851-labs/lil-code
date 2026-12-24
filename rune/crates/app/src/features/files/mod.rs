@@ -68,6 +68,8 @@ pub struct State {
     sheet: doc::Sheet,
     /// Unsaved edits left in other checkouts, or in any when access ended.
     parked: HashMap<Checkout, doc::Doc>,
+    /// What someone was looking for when the connection ended, and where.
+    sought: Option<(Checkout, search::Search)>,
     refresh: Option<Timer>,
     /// How tall the editor's area is. The editor scrolls inside itself.
     room: f32,
@@ -79,12 +81,17 @@ impl State {
     /// checkout they were typed in.
     pub fn forget(&mut self) {
         let mut parked = std::mem::take(&mut self.parked);
+        let sought = match &self.checkout {
+            Some(checkout) => Some((checkout.clone(), self.search.asked())),
+            None => self.sought.take(),
+        };
         if let (Some(checkout), Some(doc)) = (self.checkout.take(), self.doc.take()) {
             parked.insert(checkout, doc);
         }
         parked.retain(|_, doc| doc.part());
         *self = Self {
             parked,
+            sought,
             ..self.blank()
         };
     }
@@ -219,6 +226,9 @@ fn settle(app: &mut App) {
         state.search.reset();
         state.reads.reset();
         state.doc = state.parked.remove(&checkout);
+        if let Some((_, search)) = state.sought.take().filter(|(at, _)| *at == checkout) {
+            state.search = search;
+        }
         state.checkout = Some(checkout);
         if let Some(words) = notice {
             app.notify(words);

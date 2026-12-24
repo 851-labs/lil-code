@@ -48,8 +48,20 @@ pub(super) struct Form {
 }
 
 impl Form {
+    /// The connection ended. A key and the consent for it go with it.
+    pub fn forget(&mut self) {
+        self.key.clear_and_hide();
+        self.billing = false;
+        self.sharing = false;
+    }
+
     pub fn is_open(&self) -> bool {
         self.open
+    }
+
+    #[cfg(test)]
+    pub fn agreed(&self) -> bool {
+        self.billing || self.sharing
     }
 
     fn takes_key(&self) -> bool {

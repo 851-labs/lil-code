@@ -1004,3 +1004,21 @@ fn the_prompt_for_an_agent_is_in_sight_when_it_has_focus() {
         ui.tabs_in_sight();
     }
 }
+
+#[test]
+fn a_restart_goes_on_with_the_prompt_for_an_agent() {
+    let mut ui = Ui::start();
+    let project = ui.project("Website");
+    let parent = start_thread(&ui, Some(&project), "edit", "wait");
+    thread_is(&mut ui, &parent, "running");
+    open_agents(&mut ui, &parent);
+    let field = "What should the agent do?";
+    ui.until_shown("textbox", field);
+    ui.rt().focus_by_role("textbox", field);
+    ui.settle();
+    ui.type_out("one ");
+    ui.come_back();
+    ui.until_focused(field);
+    ui.type_out("two");
+    assert!(ui.tree().contains("one two"), "{}", ui.tree());
+}

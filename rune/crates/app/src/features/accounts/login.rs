@@ -47,8 +47,31 @@ pub(super) struct Login {
     pub(super) session: Option<Session>,
 }
 
+impl Login {
+    /// Keep the sign-in, which goes on without this connection, but not its
+    /// link. The next look brings that back.
+    pub fn forget(&mut self) {
+        let mut session = self.session.take();
+        if let Some(session) = &mut session {
+            session.address = Address::None;
+            session.away = true;
+        }
+        *self = Self {
+            host: self.host.take(),
+            account: self.account.take(),
+            starting: self.starting,
+            session,
+            ..Self::default()
+        };
+    }
+}
+
 /// One sign-in, kept in memory only.
 pub(super) struct Session {
+    /// The connection ended since the last look, so nothing is looking now.
+    away: bool,
+    /// Which run of looks may go on.
+    looks: u64,
     login_id: String,
     owner_id: String,
     account_id: String,
@@ -119,6 +142,23 @@ fn canonical_id(id: &str) -> bool {
 }
 
 impl Session {
+    fn new(login_id: String, owner_id: String, account_id: String) -> Self {
+        Self {
+            away: false,
+            looks: 0,
+            login_id,
+            owner_id,
+            account_id,
+            state: Open::Known(LoginState::Starting),
+            address: Address::None,
+            error: None,
+            started: now_ms(),
+            trouble: None,
+            cancelling: false,
+            stuck: false,
+        }
+    }
+
     fn pending(&self) -> bool {
         !matches!(
             self.state,
@@ -276,22 +316,22 @@ fn start(app: &mut App) {
 fn follow(app: &mut App, login_id: String, owner_id: String, account_id: String) {
     let login = &mut app.features.accounts.login;
     login.failure = None;
-    login.session = Some(Session {
-        login_id: login_id.clone(),
-        owner_id,
-        account_id,
-        state: Open::Known(LoginState::Starting),
-        address: Address::None,
-        error: None,
-        started: now_ms(),
-        trouble: None,
-        cancelling: false,
-        stuck: false,
-    });
+    login.session = Some(Session::new(login_id.clone(), owner_id, account_id));
     if showing(app) {
         app.follow = Some(("login-cancel".into(), &["login-actions"]));
     }
-    look(app, login_id);
+    look(app, login_id, 0);
+}
+
+/// Connected again. Go on with a sign-in that was still going.
+pub(super) fn resume(app: &mut App) {
+    let session = app.features.accounts.login.session.as_mut();
+    if let Some(session) = session.filter(|session| session.away) {
+        session.away = false;
+        session.looks += 1;
+        let (id, looks) = (session.login_id.clone(), session.looks);
+        look(app, id, looks);
+    }
 }
 
 /// Replies come in behind other screens too, and those keep their focus.
@@ -338,8 +378,9 @@ fn current<'a>(app: &'a mut App, login_id: &str) -> Option<&'a mut Session> {
 
 /// Read the sign-in once, then again shortly while it's pending. This goes
 /// on behind other screens, since the person is in their browser meanwhile.
-fn look(app: &mut App, login_id: String) {
-    let Some(session) = current(app, &login_id) else {
+fn look(app: &mut App, login_id: String, looks: u64) {
+    let session = current(app, &login_id);
+    let Some(session) = session.filter(|session| !session.away && session.looks == looks) else {
         return;
     };
     if now_ms().saturating_sub(session.started) > LIFETIME_MS {
@@ -381,7 +422,7 @@ fn look(app: &mut App, login_id: String) {
                 let link = app.link.clone();
                 // The timer needs the runtime, so it's made on it.
                 let wait = async { tokio::time::sleep(POLL).await };
-                link.run(wait, move |app, ()| look(app, login_id));
+                link.run(wait, move |app, ()| look(app, login_id, looks));
             }
         },
     );
@@ -752,18 +793,11 @@ pub(super) fn arrange(app: &mut App, state: &str, link: Option<&str>) {
     let (Some(device), Some(account)) = choice(app) else {
         panic!("pair a computer and add an account first");
     };
-    let mut session = Session {
-        login_id: "arranged".into(),
-        owner_id: device.device_id.clone(),
-        account_id: account.account_id.clone(),
-        state: Open::Known(LoginState::Starting),
-        address: Address::None,
-        error: None,
-        started: now_ms(),
-        trouble: None,
-        cancelling: false,
-        stuck: false,
-    };
+    let mut session = Session::new(
+        "arranged".into(),
+        device.device_id.clone(),
+        account.account_id.clone(),
+    );
     session.follow(Report {
         login_id: session.login_id.clone(),
         owner_id: session.owner_id.clone(),
@@ -780,8 +814,8 @@ pub(super) fn arrange(app: &mut App, state: &str, link: Option<&str>) {
 pub(super) fn age(app: &mut App, by_ms: u64) {
     let session = app.features.accounts.login.session.as_mut().unwrap();
     session.started -= by_ms;
-    let id = session.login_id.clone();
-    look(app, id);
+    let (id, looks) = (session.login_id.clone(), session.looks);
+    look(app, id, looks);
 }
 
 #[cfg(test)]
@@ -832,18 +866,7 @@ mod tests {
     }
 
     fn session() -> Session {
-        Session {
-            login_id: "l".into(),
-            owner_id: "d".into(),
-            account_id: "a".into(),
-            state: Open::Known(LoginState::Starting),
-            address: Address::None,
-            error: None,
-            started: 0,
-            trouble: None,
-            cancelling: false,
-            stuck: false,
-        }
+        Session::new("l".into(), "d".into(), "a".into())
     }
 
     fn report(login_id: &str, state: &str) -> Report {

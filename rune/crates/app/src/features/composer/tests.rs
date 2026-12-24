@@ -2258,3 +2258,30 @@ fn every_page_of_the_settings_is_in_reach_in_a_small_window() {
         ui.tabs_in_sight();
     }
 }
+
+#[test]
+fn a_growing_queue_keeps_the_message_box_in_sight() {
+    for (width, height) in [(900.0, 540.0), (760.0, 480.0)] {
+        let (mut ui, _relay, id) = crowded("question");
+        ui.resize(width, height);
+        ui.rt().focus_by_role("textbox", "Message");
+        ui.settle();
+        ui.type_out("typing");
+        for n in 0..4 {
+            let read = ui.call("thread.read", json!({"threadId": id}));
+            ui.call(
+                "queue.add",
+                json!({"requestId": format!("more{n}"), "threadId": id,
+                    "turnId": read["thread"]["turnId"], "prompt": format!("more {n}")}),
+            );
+            ui.act(|app| app.refresh(&crate::Hint::Everything));
+            ui.until_shown("button", &format!("Edit prompt {}", 6 + n));
+            for _ in 0..60 {
+                ui.rt().frame(1.0 / 60.0);
+            }
+            assert_eq!(ui.focused(), "Message");
+            let part = ui.in_sight();
+            assert!(part > 0.5, "{width}x{height} +{n}: {part}");
+        }
+    }
+}

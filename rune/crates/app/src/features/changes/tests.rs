@@ -1372,7 +1372,7 @@ fn typed_words_survive_losing_access_and_stay_with_their_checkout() {
     until_text(&mut ui, "Words for one");
     assert!(has(&mut ui, NAME) && !has(&mut ui, "Words for two"));
     view(&mut ui, View::Pulls);
-    press(&mut ui, "New pull request");
+    // The form was open when the connection ended.
     until_text(&mut ui, "Title for one");
     assert!(has(&mut ui, "Body for one"));
 
@@ -1936,7 +1936,10 @@ fn an_unconfirmed_publication_stops_another_after_leaving() {
         view(&mut ui, View::Pulls);
         until_text(&mut ui, "Check GitHub before publishing again");
         until_text(&mut ui, "1 pull request open from feature/one");
-        press(&mut ui, "New pull request");
+        // The form was open when the connection ended.
+        if !again {
+            press(&mut ui, "New pull request");
+        }
         until_text(&mut ui, "Say hello");
         assert!(!enabled(&mut ui, "button", "Publish…"));
     }
@@ -2550,4 +2553,20 @@ fn every_field_of_a_pull_request_is_in_sight_when_it_has_focus() {
         ui.act(|app| app.notices.clear());
         ui.tabs_in_sight();
     }
+}
+
+#[test]
+fn reconnecting_goes_on_with_a_pull_request() {
+    let github = GitHub::new();
+    let mut ui = Ui::with(github.server(), |server| Box::pin(server.owner()));
+    github.ready(&mut ui);
+    compose(&mut ui);
+    ui.rt().focus_by_role("textbox", "Title");
+    ui.settle();
+    ui.come_back();
+    ui.until_focused("Title");
+    ui.type_out("!");
+    assert_eq!(ui.focused(), "Title");
+    assert!(ui.shows("textbox", "Description"));
+    assert!(ui.tree().contains("Say hello"), "{}", ui.tree());
 }

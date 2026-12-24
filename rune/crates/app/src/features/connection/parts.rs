@@ -158,7 +158,13 @@ pub fn state(k: &Kit, color: Color, words: &str) -> El {
         .role("status")
         .label(words.to_owned())
         .child(el().size(8.0, 8.0).radius(4.0).fill(color))
-        .child(text(words.to_owned()).font(k.ty.ui).color(k.c.text_base))
+        .child(
+            text(words.to_owned())
+                .font(k.ty.ui)
+                .color(k.c.text_base)
+                .shrink()
+                .min_w(0.0),
+        )
 }
 
 /// An ID or address. These have no spaces, so they break anywhere.

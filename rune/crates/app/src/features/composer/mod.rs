@@ -92,6 +92,22 @@ struct Menus {
     access: SelectState,
 }
 
+/// The field someone is typing in: the message, or a prompt that waits.
+pub fn typing(app: &App, tx: &rune::Tx) -> Option<String> {
+    let view = app.features.composer.open.queue.view.as_ref();
+    let waiting = view.into_iter().flat_map(|view| &view.items);
+    waiting
+        .map(|item| format!("queue-editor-{}", item.queue_id))
+        .chain(["composer-text".into()])
+        .find(|key| tx.focus_within(key))
+}
+
+/// How many prompts wait in the open conversation.
+pub fn waiting(app: &App) -> usize {
+    let view = &app.features.composer.open.queue.view;
+    view.as_ref().map_or(0, |view| view.items.len())
+}
+
 impl State {
     /// Drop everything loaded from a server. Drafts, edits to queued prompts
     /// and undelivered steers stay in memory under that server's name, and
