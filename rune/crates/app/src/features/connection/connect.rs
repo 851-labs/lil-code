@@ -1,0 +1,501 @@
+//! Making, dropping and remembering the connection. One attempt at a time.
+
+use super::{
+    helper::{self, Found},
+    problem::Doing,
+    saved::{self, Saved, TOKEN, Way},
+};
+use crate::{App, Route, Section};
+use lil_rune_core::{
+    Api, Failure, Launch, Profile, SecretStore, ServiceProblem, ServiceState, connect_direct,
+    connect_managed,
+};
+use rune::{SecretInput, TextEdit};
+use std::{path::PathBuf, sync::Arc};
+use tokio::task::{AbortHandle, spawn_blocking};
+use zeroize::Zeroizing;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Page {
+    #[default]
+    Choice,
+    Mac,
+    Address,
+}
+
+impl From<Way> for Page {
+    fn from(way: Way) -> Self {
+        match way {
+            Way::Mac => Self::Mac,
+            Way::Address => Self::Address,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Busy {
+    /// Reading how the person last connected.
+    Opening,
+    /// Looking at the local server without changing it.
+    Checking,
+    Connecting,
+    Stopping,
+}
+
+#[derive(Default)]
+pub struct Fields {
+    pub url: TextEdit,
+    pub token: SecretInput,
+    pub device: TextEdit,
+    /// In the order of [`helper::tools`].
+    pub tools: [TextEdit; 6],
+    pub peer: TextEdit,
+    pub network: bool,
+}
+
+/// The setup screen and the attempt in progress. Outlives a connection.
+#[derive(Default)]
+pub struct Setup {
+    pub page: Page,
+    pub busy: Option<Busy>,
+    pub problem: Option<(Failure, Doing)>,
+    pub fields: Fields,
+    pub found: Option<Found>,
+    pub service: Option<ServiceState>,
+    pub options_open: bool,
+    work: Option<AbortHandle>,
+    attempt: u64,
+}
+
+fn words(edit: &TextEdit) -> Option<String> {
+    let words = edit.text.trim();
+    (!words.is_empty()).then(|| words.to_owned())
+}
+
+impl Fields {
+    pub fn launch(&self) -> Launch {
+        let path = |index: usize| words(&self.tools[index]).map(PathBuf::from);
+        Launch {
+            codex: path(0),
+            claude: path(1),
+            opencode: path(2),
+            gemini: path(3),
+            antigravity: path(4),
+            gh: path(5),
+            provider_network: self.network,
+            peer_bind: words(&self.peer),
+        }
+    }
+
+    fn fill(&mut self, saved: &Saved) {
+        self.url = TextEdit::new(saved.url.clone());
+        self.device = TextEdit::new(saved.device_id.clone().unwrap_or_default());
+        for (field, (_, path)) in self.tools.iter_mut().zip(helper::tools(&saved.launch)) {
+            let path = path.as_ref().map(|path| path.to_string_lossy());
+            *field = TextEdit::new(path.unwrap_or_default());
+        }
+        self.peer = TextEdit::new(saved.launch.peer_bind.clone().unwrap_or_default());
+        self.network = saved.launch.provider_network;
+    }
+
+    pub fn address(&self) -> String {
+        self.url.text.trim().trim_end_matches('/').to_owned()
+    }
+}
+
+fn setup(app: &mut App) -> &mut Setup {
+    &mut app.features.connection.setup
+}
+
+/// Start the one attempt. A newer one replaces it and drops its answer.
+fn begin<T: Send + 'static>(
+    app: &mut App,
+    busy: Busy,
+    work: impl Future<Output = T> + Send + 'static,
+    done: impl FnOnce(&mut App, T) + Send + 'static,
+) {
+    cancel(app);
+    let state = setup(app);
+    let attempt = state.attempt;
+    state.busy = Some(busy);
+    state.problem = None;
+    let handle = app.link.run(work, move |app, output| {
+        let state = setup(app);
+        if state.attempt == attempt {
+            state.busy = None;
+            state.work = None;
+            done(app, output);
+        }
+    });
+    setup(app).work = Some(handle);
+}
+
+pub fn cancel(app: &mut App) {
+    let state = setup(app);
+    state.attempt += 1;
+    state.busy = None;
+    if let Some(work) = state.work.take() {
+        work.abort();
+    }
+}
+
+/// Keep the current choice in its private file.
+pub fn save(app: &mut App) {
+    let data = app.data.clone();
+    let state = &mut app.features.connection;
+    let work = state.writer.save(data, state.saved.clone());
+    app.link.run(work, |app, ok| {
+        if !ok {
+            app.notify("Couldn’t save how you connect. You may need to set it up again next time.");
+        }
+    });
+}
+
+/// Files and credentials block, so both stay off the async workers.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, Failure> + Send + 'static,
+) -> Result<T, Failure> {
+    spawn_blocking(work)
+        .await
+        .unwrap_or(Err(Failure::Unconfirmed))
+}
+
+fn folder(data: &std::path::Path) -> Result<PathBuf, Failure> {
+    saved::folder(data)
+        .map_err(|_| Failure::Invalid("Can’t create this app’s private data folder.".into()))
+}
+
+// This computer
+
+/// The program and profile for the managed server.
+struct Local {
+    data: PathBuf,
+    found: Found,
+    profile: Profile,
+}
+
+async fn local(
+    data: PathBuf,
+    picked: Option<PathBuf>,
+    secrets: Arc<dyn SecretStore>,
+) -> Result<Local, Failure> {
+    blocking(move || {
+        let found = helper::locate(picked.as_deref())?;
+        let data = folder(&data)?;
+        let profile = Profile::new(data.join("Server"), found.helper(), secrets);
+        Ok(Local {
+            data,
+            found,
+            profile,
+        })
+    })
+    .await
+}
+
+fn here(app: &App) -> impl Future<Output = Result<Local, Failure>> + Send + 'static {
+    let picked = app.features.connection.saved.helper.clone();
+    local(app.data.clone(), picked, app.secrets.clone())
+}
+
+/// Look for the program and a running server. This never starts one.
+pub fn check(app: &mut App) {
+    let here = here(app);
+    let work = async move {
+        match here.await {
+            Ok(local) => (Some(local.found), local.profile.discover_settled().await),
+            Err(failure) => (None, Err(failure)),
+        }
+    };
+    begin(app, Busy::Checking, work, |app, (found, service)| {
+        let state = setup(app);
+        state.found = found;
+        match service {
+            Ok(ServiceState::Occupied) => {
+                state.service = Some(ServiceState::Occupied);
+                state.problem =
+                    Some((ServiceProblem::Occupied.into(), Doing::Connecting(Way::Mac)));
+            }
+            Ok(service) => state.service = Some(service),
+            Err(failure) => {
+                state.service = None;
+                state.problem = Some((failure, Doing::Connecting(Way::Mac)));
+            }
+        }
+    });
+}
+
+/// Start this app's own server or join the one that's running.
+pub fn connect_mac(app: &mut App) {
+    let launch = setup(app).fields.launch();
+    let saved = &app.features.connection.saved;
+    // Joining with other options was a choice about these options only.
+    let any_options = saved.any_options && saved.launch == launch;
+    let generation = saved.generation;
+    let here = here(app);
+    let wanted = launch.clone();
+    let work = async move {
+        let local = here.await.map_err(|failure| (failure, None))?;
+        let options = wanted.clone();
+        let result = async {
+            blocking(move || helper::check(&options)).await?;
+            let connect =
+                |launch| connect_managed(local.profile.clone(), launch, &local.data, generation);
+            match connect(wanted).await {
+                Err(Failure::Service(ServiceProblem::Configuration)) if any_options => {
+                    connect(Launch::default()).await
+                }
+                other => other,
+            }
+        };
+        match result.await {
+            Ok(api) => Ok((api, local.found)),
+            Err(failure) => {
+                // Show what's there now, so the next step is based on it.
+                let service = local.profile.discover().await.ok();
+                Err((failure, Some((local.found, service))))
+            }
+        }
+    };
+    begin(
+        app,
+        Busy::Connecting,
+        work,
+        move |app, result| match result {
+            Ok((api, found)) => {
+                setup(app).found = Some(found);
+                let saved = &mut app.features.connection.saved;
+                saved.launch = launch;
+                saved.any_options = any_options;
+                if let Some(endpoint) = api.endpoint().filter(|endpoint| endpoint.started) {
+                    saved.started = Some(endpoint.instance_id.clone());
+                }
+                arrived(app, api, Way::Mac);
+            }
+            Err((failure, seen)) => {
+                let state = setup(app);
+                if let Some((found, service)) = seen {
+                    state.found = Some(found);
+                    state.service = service;
+                }
+                state.problem = Some((failure, Doing::Connecting(Way::Mac)));
+            }
+        },
+    );
+}
+
+/// Connect to the running server and leave its options as they are.
+pub fn join_running(app: &mut App) {
+    let launch = setup(app).fields.launch();
+    let saved = &mut app.features.connection.saved;
+    saved.launch = launch;
+    saved.any_options = true;
+    connect_mac(app);
+}
+
+/// Ask for a new set of narrow tokens. Only a person's confirmation gets here.
+pub fn renew(app: &mut App) {
+    let saved = &mut app.features.connection.saved;
+    saved.generation = saved.generation.wrapping_add(1);
+    save(app);
+    connect_mac(app);
+}
+
+/// Whether this app started the exact server run it's connected to.
+pub fn may_stop(app: &App) -> bool {
+    let endpoint = app.api.as_ref().and_then(|api| api.endpoint());
+    let started = &app.features.connection.saved.started;
+    endpoint.is_some_and(|e| e.started || started.as_deref() == Some(&*e.instance_id))
+}
+
+pub fn stop(app: &mut App) {
+    let Some(api) = app.api.clone() else { return };
+    let (Some(profile), Some(endpoint)) = (api.profile().cloned(), api.endpoint().cloned()) else {
+        return;
+    };
+    let work = async move { profile.stop(&endpoint).await };
+    begin(app, Busy::Stopping, work, |app, result| match result {
+        Ok(()) => {
+            app.features.connection.saved.started = None;
+            leave(app);
+            app.notify("Server stopped");
+        }
+        Err(failure) => setup(app).problem = Some((failure, Doing::Stopping)),
+    });
+}
+
+// A server by address
+
+/// Whether a saved token belongs to the address in the form and may still work.
+pub fn token_kept(app: &App) -> bool {
+    let state = &app.features.connection;
+    !app.revoked && state.saved.token_kept && state.saved.url == state.setup.fields.address()
+}
+
+pub fn connect_address(app: &mut App) {
+    let kept = token_kept(app);
+    let fields = &setup(app).fields;
+    let (url, device) = (fields.address(), words(&fields.device));
+    let typed = fields
+        .token
+        .expose_secret(|token| Zeroizing::new(token.trim().to_owned()));
+    let refuse = |app: &mut App, words: &str| {
+        let failure = Failure::Invalid(words.into());
+        setup(app).problem = Some((failure, Doing::Connecting(Way::Address)));
+    };
+    if url.is_empty() {
+        return refuse(app, "Enter the server’s address.");
+    }
+    if typed.is_empty() && !kept {
+        return refuse(app, "Enter the token for this server.");
+    }
+    let (data, secrets) = (app.data.clone(), app.secrets.clone());
+    let (address, new) = (url.clone(), !typed.is_empty());
+    let work = async move {
+        let data = blocking(move || folder(&data)).await?;
+        let token = if new {
+            typed
+        } else {
+            let secrets = secrets.clone();
+            blocking(move || load_token(&*secrets)).await?
+        };
+        let api = connect_direct(&address, token.clone(), device.as_deref(), Some(&data)).await?;
+        let kept = !new
+            || blocking(move || secrets.save(TOKEN, token.as_bytes()))
+                .await
+                .is_ok();
+        Ok::<_, Failure>((api, kept))
+    };
+    begin(app, Busy::Connecting, work, move |app, result| {
+        match result {
+            Ok((api, kept)) => {
+                let saved = &mut app.features.connection.saved;
+                saved.url = url;
+                saved.device_id = Some(api.device_id().to_owned());
+                saved.token_kept = kept;
+                let fields = &mut setup(app).fields;
+                fields.token.clear();
+                fields.device = TextEdit::new(api.device_id());
+                arrived(app, api, Way::Address);
+                if !kept {
+                    app.notify("Couldn’t save the token. You’ll need to enter it again next time.");
+                }
+            }
+            Err(failure) => {
+                if failure.revoked() {
+                    // It can't work again. Don't keep or resend it.
+                    setup(app).fields.token.clear();
+                    if !new {
+                        forget_token(app);
+                    }
+                }
+                setup(app).problem = Some((failure, Doing::Connecting(Way::Address)));
+            }
+        }
+    });
+}
+
+fn load_token(secrets: &dyn SecretStore) -> Result<Zeroizing<String>, Failure> {
+    let bytes = secrets.load(TOKEN)?.unwrap_or_default();
+    match std::str::from_utf8(&bytes) {
+        Ok(token) if !token.is_empty() => Ok(Zeroizing::new(token.to_owned())),
+        _ => Err(Failure::Invalid("Enter the token for this server.".into())),
+    }
+}
+
+/// Remove the saved token.
+pub fn forget_token(app: &mut App) {
+    let secrets = app.secrets.clone();
+    app.link
+        .run(blocking(move || secrets.delete(TOKEN)), |app, result| {
+            if result.is_err() {
+                app.notify("Couldn’t remove the saved token from your keychain.");
+            }
+        });
+    app.features.connection.saved.token_kept = false;
+    save(app);
+}
+
+// Both
+
+fn arrived(app: &mut App, api: Arc<Api>, way: Way) {
+    let state = &mut app.features.connection;
+    state.saved.way = Some(way);
+    state.saved.reconnect = true;
+    state.setup.page = way.into();
+    state.setup.service = None;
+    save(app);
+    // Reconnecting from Settings should leave the person there.
+    let route = app.route.clone();
+    app.connected(api);
+    if route == Route::Settings(Section::Connection) {
+        app.go(route);
+    }
+}
+
+/// Connect again the same way.
+pub fn reconnect(app: &mut App) {
+    match app.features.connection.saved.way {
+        Some(Way::Mac) => connect_mac(app),
+        Some(Way::Address) => connect_address(app),
+        None => {}
+    }
+}
+
+/// Let go of the server and stay disconnected on the next launch.
+pub fn leave(app: &mut App) {
+    cancel(app);
+    let state = &mut app.features.connection;
+    state.saved.reconnect = false;
+    state.setup.problem = None;
+    let page = state.saved.way.map_or(Page::Choice, Page::from);
+    save(app);
+    app.disconnect();
+    show(app, page);
+}
+
+/// Go to a page of the setup screen. A half-typed token doesn't follow.
+pub fn show(app: &mut App, page: Page) {
+    cancel(app);
+    let state = setup(app);
+    state.page = page;
+    state.problem = None;
+    state.fields.token.clear();
+    if page == Page::Mac {
+        check(app);
+    }
+}
+
+/// Use this program instead of the included one, or go back to that.
+pub fn pick_program(app: &mut App, path: Option<PathBuf>) {
+    app.features.connection.saved.helper = path;
+    save(app);
+    check(app);
+}
+
+/// Continue the way the person left it. Nothing connects on the first launch
+/// or after they disconnected.
+pub fn launch(app: &mut App) {
+    let data = app.data.clone();
+    let work = async move { spawn_blocking(move || saved::read(&data)).await };
+    begin(app, Busy::Opening, work, |app, result| {
+        let saved = match result {
+            Ok(Ok(Some(saved))) => saved,
+            Ok(Ok(None)) => return,
+            _ => {
+                return app.notify("Couldn’t read how you last connected. Choose again.");
+            }
+        };
+        let (way, again) = (saved.way, saved.reconnect);
+        let state = &mut app.features.connection;
+        state.setup.fields.fill(&saved);
+        state.setup.options_open = saved.launch != Launch::default();
+        state.saved = saved;
+        let Some(way) = way else { return };
+        state.setup.page = way.into();
+        if again {
+            reconnect(app);
+        } else if way == Way::Mac {
+            check(app);
+        }
+    });
+}

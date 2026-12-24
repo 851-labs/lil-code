@@ -1,0 +1,765 @@
+//! Tokens for other clients: issue a narrow one, show it once, revoke it.
+
+use super::{
+    connect,
+    parts::{self, scope, title},
+    saved::Client,
+    server,
+};
+use crate::{
+    App,
+    app::{Confirm, Outcome, Unresolved, now_ms},
+    ui,
+};
+use lil_rune_core::{
+    Api, Failure, fresh_id,
+    protocol::{
+        Ack, Issue, Issued, Revoke, Scope,
+        methods::{CLIENT_ISSUE, CLIENT_REVOKE},
+    },
+};
+use rune::{El, SecretInput, TextEdit, col, row, text};
+use rune_kit::{
+    ButtonVariant, Callout, Checkbox, DescriptionList, Dialog, Kit, Select, SelectAppearance,
+    SelectOption, SelectState, TextInput,
+};
+use std::{sync::Arc, time::Duration};
+
+const SCOPES: [Scope; 10] = [
+    Scope::Read,
+    Scope::Organize,
+    Scope::Run,
+    Scope::Approve,
+    Scope::FileRead,
+    Scope::FileWrite,
+    Scope::Git,
+    Scope::Mcp,
+    Scope::Extension,
+    Scope::Terminal,
+];
+
+/// How long a copied token stays on the clipboard.
+const CLIPBOARD: Duration = Duration::from_secs(90);
+
+/// A new token while its one-time dialog is open.
+struct Shown {
+    client_id: String,
+    token: SecretInput,
+    copied: bool,
+}
+
+#[derive(Default)]
+pub struct Tokens {
+    chosen: [bool; SCOPES.len()],
+    project: Option<String>,
+    account: Option<String>,
+    projects_open: SelectState,
+    accounts_open: SelectState,
+    host_shell: bool,
+    issuing: bool,
+    issue_failure: Option<Failure>,
+    shown: Option<Shown>,
+    client: TextEdit,
+    revoking: bool,
+    revoke_failure: Option<Failure>,
+}
+
+#[cfg(test)]
+impl Tokens {
+    pub fn shown_client(&self) -> Option<String> {
+        self.shown.as_ref().map(|shown| shown.client_id.clone())
+    }
+
+    pub fn revoke_failed(&self) -> bool {
+        self.revoke_failure.is_some()
+    }
+}
+
+fn tokens(app: &mut App) -> &mut Tokens {
+    &mut app.features.connection.tokens
+}
+
+impl Tokens {
+    fn scopes(&self) -> Vec<Scope> {
+        SCOPES
+            .into_iter()
+            .zip(self.chosen)
+            .filter_map(|(scope, on)| on.then_some(scope))
+            .collect()
+    }
+
+    /// The first rule this request breaks, in words. The server checks too.
+    fn missing(&self, trusted: Option<bool>) -> Option<&'static str> {
+        let scopes = self.scopes();
+        let has = |scope| scopes.contains(&scope);
+        let files = [
+            Scope::FileRead,
+            Scope::FileWrite,
+            Scope::Git,
+            Scope::Mcp,
+            Scope::Extension,
+            Scope::Terminal,
+        ];
+        let checkout = files.into_iter().any(has);
+        if scopes.is_empty() {
+            Some("Choose at least one permission.")
+        } else if has(Scope::Organize) && !has(Scope::Read) {
+            Some("Organize also needs Read.")
+        } else if has(Scope::FileWrite) && !has(Scope::FileRead) {
+            Some("Edit files also needs Read files, or the client can’t open them.")
+        } else if has(Scope::Approve) && !has(Scope::Read) {
+            Some("Approve also needs Read, so the client can see what it’s allowing.")
+        } else if checkout && self.project.is_none() {
+            Some("Choose one project for file, Git, tool and terminal access.")
+        } else if checkout && trusted == Some(false) {
+            Some(
+                "This project isn’t trusted on this computer. Trust it in Settings › Projects first.",
+            )
+        } else if self.account.is_some()
+            && !has(Scope::Run)
+            && scopes
+                .iter()
+                .any(|scope| !matches!(scope, Scope::Read | Scope::Organize))
+        {
+            Some("With one account, choose only Read and Organize, or include Run.")
+        } else if has(Scope::Terminal) && !self.host_shell {
+            Some("Confirm that this client may run any command as you.")
+        } else {
+            None
+        }
+    }
+}
+
+fn trusted(app: &App) -> Option<bool> {
+    let id = app.features.connection.tokens.project.as_ref()?;
+    app.project(id).map(|project| project.trusted)
+}
+
+fn issue(app: &mut App) {
+    let trusted = trusted(app);
+    let state = tokens(app);
+    if state.issuing || state.missing(trusted).is_some() {
+        return;
+    }
+    let scopes = state.scopes();
+    let input = Issue {
+        request_id: fresh_id(),
+        allow_host_shell: scopes.contains(&Scope::Terminal),
+        scopes: scopes.clone(),
+        project_id: state.project.clone(),
+        account_id: state.account.clone(),
+    };
+    state.issuing = true;
+    state.issue_failure = None;
+    app.send(
+        CLIENT_ISSUE,
+        input,
+        None,
+        "Issue a client token",
+        move |app, result| {
+            issued(
+                app,
+                scopes.iter().map(|s| s.as_str().into()).collect(),
+                result,
+            )
+        },
+    );
+}
+
+fn issued(app: &mut App, scopes: Vec<String>, result: Outcome<Issued>) {
+    let device_id = app.api.as_ref().map(|api| api.device_id().to_owned());
+    let state = tokens(app);
+    state.issuing = false;
+    match result {
+        Ok(Issued { client_id, token }) => {
+            state.chosen = Default::default();
+            state.host_shell = false;
+            state.issue_failure = None;
+            state.shown = Some(Shown {
+                client_id: client_id.clone(),
+                token: SecretInput::new(token),
+                copied: false,
+            });
+            let clients = &mut app.features.connection.saved.clients;
+            if let Some(device_id) = device_id
+                && !clients.iter().any(|client| client.client_id == client_id)
+            {
+                clients.push(Client {
+                    device_id,
+                    client_id,
+                    scopes,
+                    issued_at: now_ms(),
+                });
+                connect::save(app);
+            }
+        }
+        Err(failure) => state.issue_failure = Some(failure),
+    }
+}
+
+/// An issue whose reply was lost. The server may have made the token.
+fn lost(app: &App) -> Option<&Unresolved> {
+    let mut all = app.unresolved.iter();
+    all.find(|entry| entry.item.method == CLIENT_ISSUE.name())
+}
+
+/// Resend the exact saved request and show the token it returns. The shared
+/// recovery list confirms a retry but can't show a result.
+fn recover(app: &mut App) {
+    let Some(api) = app.api.clone() else { return };
+    let Some(entry) = app
+        .unresolved
+        .iter_mut()
+        .find(|entry| entry.item.method == CLIENT_ISSUE.name() && !entry.retrying)
+    else {
+        return;
+    };
+    entry.retrying = true;
+    let item = entry.item.clone();
+    let scopes = serde_json::from_str::<Issue>(item.body())
+        .map(|input| input.scopes.iter().map(|s| s.as_str().into()).collect())
+        .unwrap_or_default();
+    tokens(app).issuing = true;
+    let (same, id) = (api.clone(), item.request_id.clone());
+    let work = async move { api.command::<Issued>(&item).await };
+    app.link.run(work, move |app, result: Outcome<Issued>| {
+        if !app.api.as_ref().is_some_and(|api| Arc::ptr_eq(api, &same)) {
+            return;
+        }
+        let settled = match &result {
+            Ok(_) => true,
+            Err(failure) => failure.answers_command(),
+        };
+        if settled {
+            app.unresolved.retain(|entry| entry.item.request_id != id);
+        } else if let Some(entry) = app
+            .unresolved
+            .iter_mut()
+            .find(|entry| entry.item.request_id == id)
+        {
+            entry.retrying = false;
+            entry.failure = result.as_ref().err().cloned();
+        }
+        issued(app, scopes, result);
+    });
+}
+
+/// Client IDs are short. A pasted token must never reach a label or a file.
+fn looks_like_token(id: &str) -> bool {
+    id.len() > 40 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
+fn ask_revoke(app: &mut App, id: String) {
+    let state = tokens(app);
+    state.revoke_failure = None;
+    if looks_like_token(&id) {
+        state.client.clear();
+        state.revoke_failure = Some(Failure::Invalid(
+            "That isn’t a client ID, so it was cleared. Enter the ID shown beside the token when it was issued."
+                .into(),
+        ));
+        return;
+    }
+    let current = app.api.as_ref().and_then(|api| api.grant.as_ref());
+    let own = current.is_some_and(|grant| grant.client_id == id);
+    let (title, body) = if own {
+        (
+            "Revoke the access you’re using?",
+            "This app is using this token right now. It will disconnect and clear what it loaded, and you’ll need new access to come back. Work that’s running continues.".to_owned(),
+        )
+    } else {
+        (
+            "Revoke this client?",
+            format!(
+                "Client {id} stops working at once and its terminals close. Work it started continues. This can’t be undone."
+            ),
+        )
+    };
+    app.ask(Confirm {
+        title: title.into(),
+        body,
+        action: "Revoke".into(),
+        danger: true,
+        run: Box::new(move |app| revoke(app, id)),
+    });
+}
+
+fn revoke(app: &mut App, id: String) {
+    let state = tokens(app);
+    if std::mem::replace(&mut state.revoking, true) {
+        return;
+    }
+    let input = Revoke {
+        request_id: fresh_id(),
+        client_id: id.clone(),
+    };
+    app.send(
+        CLIENT_REVOKE,
+        input,
+        None,
+        format!("Revoke client {id}"),
+        move |app, result: Outcome<Ack>| {
+            tokens(app).revoking = false;
+            // An ID the server doesn’t know has nothing left to revoke.
+            let gone = result.is_ok() || result.as_ref().is_err_and(|f| f.is("not_found"));
+            if gone {
+                let clients = &mut app.features.connection.saved.clients;
+                let before = clients.len();
+                clients.retain(|client| client.client_id != id);
+                if clients.len() != before {
+                    connect::save(app);
+                }
+            }
+            match result {
+                Ok(_) => {
+                    let state = tokens(app);
+                    if state.client.text.trim() == id {
+                        state.client.clear();
+                    }
+                    app.notify("Client revoked");
+                    server::load(app);
+                }
+                Err(failure) => tokens(app).revoke_failure = Some(failure),
+            }
+        },
+    );
+}
+
+pub fn view(app: &App, api: &Api, k: &Kit, layer: &mut Vec<El>) -> El {
+    col()
+        .key("tokens")
+        .w_full()
+        .gap(16.0)
+        .child(issue_card(app, k, layer))
+        .child(revoke_card(app, api, k))
+}
+
+fn issue_card(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
+    let state = &app.features.connection.tokens;
+    let allowed = app.allows(CLIENT_ISSUE, None);
+    let mut card = ui::card(k)
+        .key("issue")
+        .child(title(k, "New client token"))
+        .child(ui::note(
+            k,
+            "Give another app only the access it needs. A token works on this computer until you revoke it. This server has no expiring tokens.",
+        ));
+    if !allowed {
+        return card.child(
+            Callout::neutral()
+                .title("Only the owner can issue tokens")
+                .description("Connect with the owner token, or use this Mac’s own server.")
+                .build(k),
+        );
+    }
+
+    let mut scopes = col()
+        .w_full()
+        .gap(10.0)
+        .role("group")
+        .label("Permissions".to_owned());
+    for (index, item) in SCOPES.into_iter().enumerate() {
+        let (label, detail) = scope(item.as_str());
+        scopes = scopes.child(parts::check(
+            k,
+            &format!("scope-{}", item.as_str()),
+            state.chosen[index],
+            label,
+            detail,
+            move |app| {
+                let state = tokens(app);
+                state.chosen[index] = !state.chosen[index];
+                if item == Scope::Terminal {
+                    // Consent belongs to this one choice.
+                    state.host_shell = false;
+                }
+            },
+        ));
+    }
+    card = card.child(scopes);
+
+    if state.scopes().contains(&Scope::Terminal) {
+        card = card.child(
+            Callout::warning()
+                .title("Terminal access isn’t limited to the project")
+                .description("The client can run any command with your account, read your files and use your network.")
+                .child(
+                    Checkbox::new(state.host_shell)
+                        .label("Let this client run any command as me")
+                        .on_toggle(|app: &mut App| {
+                            let state = tokens(app);
+                            state.host_shell = !state.host_shell;
+                        })
+                        .build(k)
+                        .key("host-shell"),
+                )
+                .build(k)
+                .key("host-shell-warning"),
+        );
+    }
+
+    let mut projects = vec![SelectOption::new("", "Every project")];
+    projects.extend(app.shared.projects.iter().map(|project| {
+        let option = SelectOption::new(project.project_id.clone(), project.name.clone());
+        if project.trusted {
+            option
+        } else {
+            option.detail("Not trusted")
+        }
+    }));
+    let mut accounts = vec![SelectOption::new("", "Every account")];
+    accounts.extend(app.shared.accounts.iter().map(|account| {
+        SelectOption::new(account.account_id.clone(), account.name.clone())
+            .detail(account.agent.clone())
+    }));
+    let project = Select::options("token-project", projects)
+        .label("Project")
+        .appearance(SelectAppearance::Field)
+        .fill()
+        .current(Some(state.project.as_deref().unwrap_or_default()))
+        .open_state(&state.projects_open, |app: &mut App| {
+            &mut tokens(app).projects_open
+        })
+        .on_choose(|app: &mut App, id: &str, _: &mut rune::Tx| {
+            tokens(app).project = (!id.is_empty()).then(|| id.to_owned());
+        })
+        .build(k, layer);
+    let account = Select::options("token-account", accounts)
+        .label("Account")
+        .appearance(SelectAppearance::Field)
+        .fill()
+        .current(Some(state.account.as_deref().unwrap_or_default()))
+        .open_state(&state.accounts_open, |app: &mut App| {
+            &mut tokens(app).accounts_open
+        })
+        .on_choose(|app: &mut App, id: &str, _: &mut rune::Tx| {
+            tokens(app).account = (!id.is_empty()).then(|| id.to_owned());
+        })
+        .build(k, layer);
+    let half = |el: El| el.grow(1.0).shrink().min_w(0.0);
+    card = card
+        .child(
+            row()
+                .key("token-limits")
+                .w_full()
+                .gap(12.0)
+                .child(half(ui::field(k, "Project", project)))
+                .child(half(ui::field(k, "Account", account))),
+        )
+        .child(
+            ui::note(
+                k,
+                if state.account.is_some() && state.project.is_none() {
+                    "The client sees only this account’s conversations without a project."
+                } else {
+                    "Limits which conversations the client can see."
+                },
+            )
+            .key("limits-note"),
+        );
+
+    if let Some(entry) = lost(app) {
+        card = card.child(
+            Callout::warning()
+                .title("A token may already exist")
+                .description("The server didn’t confirm the last request. Get the token here. Retrying it elsewhere confirms it without showing the token.")
+                .child(row().child(ui::button(
+                    k,
+                    "recover-token",
+                    "Get that token",
+                    ButtonVariant::Neutral,
+                    !entry.retrying && !state.issuing,
+                    |app, _| recover(app),
+                )))
+                .build(k)
+                .key("lost-token"),
+        );
+    } else if let Some(failure) = &state.issue_failure {
+        card = card.child(ui::failure(k, failure).key("issue-failure"));
+    }
+    let missing = state.missing(trusted(app));
+    card.child(
+        row()
+            .key("issue-actions")
+            .w_full()
+            .gap(12.0)
+            .center_y()
+            .child(ui::button(
+                k,
+                "issue-token",
+                if state.issuing {
+                    "Issuing…"
+                } else {
+                    "Issue token"
+                },
+                ButtonVariant::Contrast,
+                missing.is_none() && !state.issuing,
+                |app, _| issue(app),
+            ))
+            .children(missing.map(|words| {
+                ui::note(k, words)
+                    .key("issue-missing")
+                    .grow(1.0)
+                    .shrink()
+                    .min_w(0.0)
+            })),
+    )
+}
+
+fn revoke_card(app: &App, api: &Api, k: &Kit) -> El {
+    let state = &app.features.connection.tokens;
+    let allowed = app.allows(CLIENT_REVOKE, None);
+    let own = api.grant.as_ref().map(|grant| grant.client_id.as_str());
+    let mut card = ui::card(k).key("revoke").child(title(k, "Revoke a client"));
+    if !allowed {
+        return card.child(ui::note(k, "Only the owner can revoke clients."));
+    }
+    card = card.child(ui::note(
+        k,
+        "The server doesn’t list its clients. The ones issued here are kept below. Enter the client ID for any other.",
+    ));
+    let clients = app.features.connection.saved.clients.iter();
+    let mut any = false;
+    let mut list = col()
+        .w_full()
+        .gap(8.0)
+        .role("list")
+        .label("Clients issued here".to_owned());
+    for client in clients.filter(|client| client.device_id == api.device_id()) {
+        any = true;
+        let id = client.client_id.clone();
+        let names: Vec<_> = client.scopes.iter().map(|name| scope(name).0).collect();
+        let age = match ui::ago(client.issued_at, now_ms()).as_str() {
+            "now" => "issued just now".to_owned(),
+            ago => format!("issued {ago} ago"),
+        };
+        list = list.child(
+            row()
+                .w_full()
+                .gap(12.0)
+                .center_y()
+                .role("listitem")
+                .child(
+                    col()
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0)
+                        .gap(2.0)
+                        .child(
+                            text(id.clone())
+                                .font(k.ty.mono)
+                                .color(k.c.text_base)
+                                .w_full()
+                                .truncate()
+                                .selectable(true),
+                        )
+                        .child(ui::note(k, &format!("{}, {age}", names.join(", ")))),
+                )
+                .child(
+                    rune_kit::Button::new("Revoke…")
+                        .variant(ButtonVariant::Danger)
+                        .disabled(state.revoking)
+                        .on_press({
+                            let id = id.clone();
+                            move |app: &mut App| ask_revoke(app, id.clone())
+                        })
+                        .build(k)
+                        .label(format!("Revoke client {id}"))
+                        .key(format!("revoke-{id}")),
+                ),
+        );
+    }
+    if any {
+        card = card.child(list);
+    }
+    let typed = state.client.text.trim();
+    card = card.child(ui::field(
+        k,
+        "Client ID",
+        row()
+            .w_full()
+            .gap(8.0)
+            .child(
+                parts::input(
+                    k,
+                    "client-id",
+                    "Client ID",
+                    "The ID shown when the token was issued",
+                    &state.client,
+                    |app| &mut tokens(app).client,
+                )
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0),
+            )
+            .child(ui::button(
+                k,
+                "revoke-client",
+                if state.revoking {
+                    "Revoking…"
+                } else {
+                    "Revoke client…"
+                },
+                ButtonVariant::Danger,
+                !typed.is_empty() && !state.revoking,
+                |app, _| {
+                    let id = tokens(app).client.text.trim().to_owned();
+                    ask_revoke(app, id);
+                },
+            )),
+    ));
+    if own.is_some_and(|own| own == typed) {
+        card = card.child(
+            Callout::warning()
+                .title("This is the access you’re using")
+                .description("Revoking it disconnects this app.")
+                .build(k)
+                .key("own-client"),
+        );
+    }
+    if let Some(failure) = &state.revoke_failure {
+        card = card.child(if failure.is("not_found") {
+            Callout::neutral()
+                .title("No client has this ID")
+                .description("Check it against the ID shown when the token was issued. The owner’s own token can’t be revoked. It changes when the server restarts.")
+                .build(k)
+                .role("alert")
+        } else {
+            ui::failure(k, failure)
+        });
+    }
+    card
+}
+
+/// The one time a new token can be seen.
+pub fn reveal(app: &App, k: &Kit, layer: &mut Vec<El>) {
+    let Some(shown) = &app.features.connection.tokens.shown else {
+        return;
+    };
+    let close = |app: &mut App| tokens(app).shown = None;
+    let visible = shown.token.is_revealed();
+    // A secure field keeps the value out of the accessibility tree and undo.
+    let field = TextInput::new(shown.token.as_secure_edit())
+        .secure()
+        .revealed(visible)
+        .read_only(true)
+        .label("New token")
+        .description("Hidden. Use Copy token.")
+        .width(None)
+        .text_style(k.ty.mono)
+        .on_edit_opt(|app: &mut App| {
+            let shown = tokens(app).shown.as_mut();
+            shown.map(|shown| shown.token.as_secure_edit_mut())
+        })
+        .build(k)
+        .key("new-token");
+    let facts = DescriptionList::new()
+        .key("new-client")
+        .label("Client")
+        .item_el("Client ID", parts::mono(k, &shown.client_id));
+    let body = col()
+        .w_full()
+        .gap(14.0)
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(field.grow(1.0).shrink().min_w(0.0))
+                .child(ui::button(
+                    k,
+                    "show-token",
+                    if visible { "Hide" } else { "Show" },
+                    ButtonVariant::Neutral,
+                    true,
+                    |app, _| {
+                        if let Some(shown) = &mut tokens(app).shown {
+                            shown.token.toggle_visibility();
+                        }
+                    },
+                )),
+        )
+        .child(facts.build(k))
+        .child(ui::note(
+            k,
+            "Paste it into the other app’s private settings. Keep it out of commands, logs and shared files. The copy is cleared from the clipboard after 90 seconds.",
+        ));
+    let footer = row()
+        .gap(8.0)
+        .child(ui::button(
+            k,
+            "dismiss-token",
+            "Done",
+            ButtonVariant::Ghost,
+            true,
+            move |app, _| close(app),
+        ))
+        .child(ui::button(
+            k,
+            "copy-token",
+            if shown.copied { "Copied" } else { "Copy token" },
+            ButtonVariant::Contrast,
+            true,
+            |app, tx| {
+                if let Some(shown) = &mut tokens(app).shown {
+                    shown
+                        .token
+                        .expose_secret(|token| drop(tx.copy_secret(token, CLIPBOARD)));
+                    shown.copied = true;
+                }
+            },
+        ));
+    Dialog::new("token", "Copy this token now")
+        .open(true)
+        .description("It’s shown only once. Anyone who has it can use this access.")
+        .child(body)
+        .footer(footer)
+        .width(480.0)
+        .fit()
+        .click_outside(false)
+        .close_button(false)
+        .body_padded(true)
+        .on_close(close)
+        .build(k, layer);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn with(scopes: &[Scope]) -> Tokens {
+        let mut state = Tokens::default();
+        for (on, scope) in state.chosen.iter_mut().zip(SCOPES) {
+            *on = scopes.contains(&scope);
+        }
+        state
+    }
+
+    #[test]
+    fn each_rule_is_explained_before_sending() {
+        let says = |state: &Tokens, trusted, words: &str| {
+            assert!(state.missing(trusted).unwrap().contains(words), "{words}");
+        };
+        says(&with(&[]), None, "at least one");
+        says(&with(&[Scope::Organize]), None, "needs Read");
+        says(&with(&[Scope::FileWrite]), None, "Read files");
+        says(&with(&[Scope::Approve]), None, "needs Read");
+        says(&with(&[Scope::Git]), None, "Choose one project");
+        assert_eq!(with(&[Scope::Read, Scope::Run]).missing(None), None);
+
+        let mut state = with(&[Scope::Read, Scope::Terminal]);
+        state.project = Some("p".into());
+        says(&state, Some(false), "isn’t trusted");
+        says(&state, Some(true), "any command as you");
+        state.host_shell = true;
+        assert_eq!(state.missing(Some(true)), None);
+        state.account = Some("a".into());
+        says(&state, Some(true), "include Run");
+    }
+
+    #[test]
+    fn a_pasted_token_is_not_taken_for_a_client_id() {
+        assert!(!looks_like_token("5f0c7f0e-0f6e-4b39-9d3c-3a5b1f0b7a11"));
+        assert!(looks_like_token(&"a".repeat(43)) && looks_like_token("a_b"));
+    }
+}

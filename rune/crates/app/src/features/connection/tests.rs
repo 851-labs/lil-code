@@ -1,0 +1,857 @@
+use super::{
+    METHODS, State, Tab, connect,
+    connect::Page,
+    saved::{self, TOKEN, Way},
+};
+use crate::{App, Route, Section, testing::Ui};
+use lil_rune_core::{
+    Endpoint, Failure, MemorySecrets, Profile, SecretStore, ServiceProblem, ServiceState,
+    connect_direct, fresh_id,
+    protocol::{Accounts, Projects, methods},
+    testing::{LossyProxy, Server, binary},
+};
+use rune::{TextEdit, clipboard};
+use serde_json::json;
+use std::{
+    path::Path,
+    sync::{Arc, Mutex},
+};
+use zeroize::Zeroizing;
+
+/// Scroll a control into view, then press it.
+#[track_caller]
+fn press(ui: &mut Ui, role: &str, name: &str) {
+    ui.until_shown(role, name);
+    // Everything pressed here must also be reachable by keyboard.
+    ui.rt().focus_by_role(role, name);
+    let scroll = rune::a11y::Action::ScrollIntoView;
+    ui.rt()
+        .accessibility_action_by_role(role, name, scroll, None)
+        .unwrap();
+    // A smooth scroll takes a few frames.
+    for _ in 0..40 {
+        ui.rt().frame(1.0 / 60.0);
+    }
+    ui.press(role, name);
+}
+
+/// Paste into a masked field. Rune leaves those out of `Ui::fill`'s lookup.
+#[track_caller]
+fn fill_secret(ui: &mut Ui, name: &str, words: &str) {
+    ui.until_shown("button", "Connect");
+    ui.rt().click(&name.to_lowercase());
+    ui.settle();
+    ui.rt().paste(words);
+    ui.settle();
+}
+
+/// The shared notice's close button is the kit's, and below the target size.
+fn dismiss_notices(ui: &mut Ui) {
+    ui.act(|app| app.notices.clear());
+    for _ in 0..40 {
+        ui.rt().frame(1.0 / 60.0);
+    }
+}
+
+fn settings(ui: &mut Ui, tab: &str) {
+    ui.act(|app| app.go(Route::Settings(Section::Connection)));
+    press(ui, "radio", tab);
+}
+
+fn state(ui: &mut Ui) -> &State {
+    &ui.app().features.connection
+}
+
+fn problem(ui: &mut Ui) -> Option<Failure> {
+    let problem = state(ui).setup.problem.as_ref();
+    problem.map(|(failure, _)| failure.clone())
+}
+
+/// Wait until the current choice is on disk, then read it.
+fn saved(ui: &mut Ui) -> saved::Saved {
+    ui.until("the saved choice", |app| {
+        app.features.connection.writer.idle()
+    });
+    let data = ui.app().data.clone();
+    saved::read(&data).unwrap().unwrap()
+}
+
+/// Start over as the next launch would, keeping the data and credentials.
+fn relaunch(ui: &mut Ui) {
+    saved(ui);
+    ui.act(|app| {
+        connect::cancel(app);
+        app.disconnect();
+        app.notices.clear();
+        app.revoked = false;
+        app.features.connection = State::default();
+        super::launch(app);
+    });
+}
+
+/// Every readable byte the app wrote.
+fn assert_no_file_holds(dir: &Path, secret: &str) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            assert_no_file_holds(&path, secret);
+        } else if path.is_file() {
+            let bytes = std::fs::read(&path).unwrap();
+            let found = bytes.windows(secret.len()).any(|w| w == secret.as_bytes());
+            assert!(!found, "a secret is in {}", path.display());
+        }
+    }
+}
+
+/// No file, notice, log line or label may hold it.
+#[track_caller]
+fn assert_private(ui: &mut Ui, secret: &str) {
+    assert!(secret.len() > 20);
+    assert!(!ui.tree().contains(secret), "a secret is in the window");
+    let app = ui.app();
+    let notices: Vec<_> = app.notices.iter().map(|n| n.text.as_str()).collect();
+    assert!(!notices.join("\n").contains(secret));
+    if let Some(api) = &app.api {
+        assert!(!format!("{:?}", api.log()).contains(secret));
+    }
+    let data = app.data.clone();
+    assert_no_file_holds(&data, secret);
+}
+
+/// Remembers every value saved, so a test can look for them elsewhere.
+#[derive(Default)]
+struct Watched(MemorySecrets, Mutex<Vec<Vec<u8>>>);
+
+impl SecretStore for Watched {
+    fn load(&self, key: &str) -> Result<Option<Zeroizing<Vec<u8>>>, Failure> {
+        self.0.load(key)
+    }
+    fn save(&self, key: &str, value: &[u8]) -> Result<(), Failure> {
+        self.1.lock().unwrap().push(value.to_vec());
+        self.0.save(key, value)
+    }
+    fn delete(&self, key: &str) -> Result<(), Failure> {
+        self.0.delete(key)
+    }
+}
+
+/// Stops the background server even when a test fails.
+struct Running(Profile, Endpoint);
+
+impl Running {
+    fn of(ui: &mut Ui) -> Self {
+        let api = ui.app().api.clone().unwrap();
+        Self(
+            api.profile().unwrap().clone(),
+            api.endpoint().unwrap().clone(),
+        )
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let net = tokio::runtime::Runtime::new().unwrap();
+        net.block_on(self.0.stop(&self.1)).ok();
+    }
+}
+
+fn pick(ui: &mut Ui, path: &Path) {
+    ui.rt().resolve_file_dialog(Some(path.into())).unwrap();
+    ui.settle();
+}
+
+/// Set up this computer by pressing what a person would. Nothing starts yet.
+fn choose_mac(ui: &mut Ui) {
+    press(ui, "button", "Use this Mac");
+    ui.until("the missing program", |app| {
+        app.features.connection.setup.busy.is_none()
+    });
+    assert_eq!(problem(ui), Some(ServiceProblem::Helper.into()));
+    press(ui, "button", "Choose program…");
+    pick(ui, &binary().canonicalize().unwrap());
+    ui.until("the first look", |app| {
+        app.features.connection.setup.service.is_some()
+    });
+}
+
+fn start_mac(ui: &mut Ui) -> Running {
+    choose_mac(ui);
+    press(ui, "button", "Start server");
+    ui.until("a live managed server", |app| app.live);
+    Running::of(ui)
+}
+
+fn choose_address(ui: &mut Ui, url: &str, token: &str) {
+    press(ui, "button", "Connect to a server");
+    ui.fill("Address", url);
+    fill_secret(ui, "Token", token);
+}
+
+#[track_caller]
+fn refused(ui: &mut Ui) -> Failure {
+    press(ui, "button", "Connect");
+    ui.until("the refusal", |app| {
+        let setup = &app.features.connection.setup;
+        setup.busy.is_none() && setup.problem.is_some()
+    });
+    assert!(ui.app().api.is_none());
+    problem(ui).unwrap()
+}
+
+#[test]
+fn nothing_starts_before_a_press_on_the_first_launch() {
+    let mut ui = Ui::unconnected(Server::start());
+    ui.act(super::launch);
+    ui.until("the empty launch", |app| {
+        app.features.connection.setup.busy.is_none()
+    });
+    assert_eq!(state(&mut ui).setup.page, Page::Choice);
+    ui.snap("connection-choice");
+    ui.audit();
+    ui.rt().set_viewport((760.0, 480.0), 2.0);
+    ui.settle();
+    ui.audit();
+    ui.snap("connection-choice-small");
+    choose_mac(&mut ui);
+    // Looking and picking a program still started nothing.
+    assert_eq!(state(&mut ui).setup.service, Some(ServiceState::Vacant));
+    let data = ui.app().data.clone();
+    assert!(!data.join("Server").exists());
+}
+
+#[test]
+fn the_managed_server_starts_reconnects_and_stops_from_the_window() {
+    let mut ui = Ui::unconnected(Server::start());
+    let secrets = Arc::new(Watched::default());
+    let store = secrets.clone();
+    ui.act(move |app| app.secrets = store);
+    press(&mut ui, "button", "Use this Mac");
+    ui.until_shown("button", "Choose program…");
+    ui.snap("connection-mac-missing");
+    ui.audit();
+    press(&mut ui, "button", "Back");
+    choose_mac(&mut ui);
+    ui.snap("connection-mac");
+    ui.audit();
+
+    // A wrong option is named before anything starts.
+    press(&mut ui, "button", "Server options");
+    ui.fill("Codex path", "/no/such/codex");
+    ui.snap("connection-mac-options");
+    ui.audit();
+    ui.act(connect::connect_mac);
+    ui.until("the named option", |app| {
+        app.features.connection.setup.problem.is_some()
+    });
+    assert!(matches!(problem(&mut ui), Some(Failure::Invalid(words)) if words.contains("Codex")));
+    assert_eq!(state(&mut ui).setup.service, Some(ServiceState::Vacant));
+    ui.act(|app| app.features.connection.setup.fields.tools[0].clear());
+
+    press(&mut ui, "button", "Start server");
+    ui.until("a live managed server", |app| app.live);
+    let running = Running::of(&mut ui);
+    assert!(running.1.started);
+    let file = saved(&mut ui);
+    assert_eq!((file.way, file.reconnect), (Some(Way::Mac), true));
+    assert_eq!(file.started.as_ref(), Some(&running.1.instance_id));
+
+    settings(&mut ui, "Server");
+    ui.until("the grant", |app| {
+        app.features.connection.server.methods.is_some()
+    });
+    let tree = ui.tree();
+    let id = ui.app().api.as_ref().unwrap().device_id().to_owned();
+    assert!(tree.contains(&id) && tree.contains(&running.1.url));
+    assert!(tree.contains("Organize") && tree.contains("This app"));
+    ui.snap("connection-server");
+    ui.audit();
+    press(&mut ui, "button", "Verify again");
+    ui.until("a verified server", |app| {
+        app.features.connection.server.checked()
+    });
+
+    // The next launch joins the same run without a press, and may stop it.
+    relaunch(&mut ui);
+    ui.until("the same server", |app| app.live);
+    let api = ui.app().api.clone().unwrap();
+    assert!(!api.endpoint().unwrap().started);
+    assert_eq!(api.endpoint().unwrap().instance_id, running.1.instance_id);
+    assert!(connect::may_stop(ui.app()));
+
+    // Renewing uses a different client.
+    let before = api.grant.as_ref().unwrap().client_id.clone();
+    settings(&mut ui, "Server");
+    press(&mut ui, "button", "Renew access…");
+    assert_eq!(state(&mut ui).saved.generation, 0);
+    press(&mut ui, "button", "Renew access");
+    ui.until("new access", move |app| {
+        let grant = app.api.as_ref().and_then(|api| api.grant.as_ref());
+        app.live && grant.is_some_and(|grant| grant.client_id != before)
+    });
+    assert_eq!(state(&mut ui).saved.generation, 1);
+    assert_eq!(ui.app().route, Route::Settings(Section::Connection));
+
+    for value in secrets.1.lock().unwrap().iter() {
+        let value: serde_json::Value = serde_json::from_slice(value).unwrap();
+        for name in ["controlKey", "passphrase"] {
+            if let Some(secret) = value[name].as_str() {
+                assert_private(&mut ui, secret);
+            }
+        }
+    }
+
+    press(&mut ui, "button", "Stop server…");
+    press(&mut ui, "button", "Cancel");
+    assert!(ui.app().api.is_some());
+    press(&mut ui, "button", "Stop server…");
+    ui.snap("connection-stop");
+    press(&mut ui, "button", "Stop server");
+    ui.until("the stop", |app| {
+        app.api.is_none() && app.features.connection.setup.service.is_some()
+    });
+    assert_eq!(state(&mut ui).setup.service, Some(ServiceState::Vacant));
+
+    // They stopped it, so the next launch leaves it alone.
+    relaunch(&mut ui);
+    ui.until("a look without a start", |app| {
+        app.features.connection.setup.service.is_some()
+    });
+    assert_eq!(state(&mut ui).setup.service, Some(ServiceState::Vacant));
+    assert!(ui.app().api.is_none());
+}
+
+#[test]
+fn a_busy_server_refuses_to_stop_and_stays_connected() {
+    let mut ui = Ui::unconnected(Server::start());
+    let running = start_mac(&mut ui);
+    let thread: Arc<Mutex<Option<String>>> = Arc::default();
+    let found = thread.clone();
+    ui.act(move |app| {
+        let input = serde_json::from_value(json!({
+            "requestId": fresh_id(), "projectId": null, "location": {"kind": "local"},
+            "agent": "fake", "accountId": null, "model": null, "access": "none",
+            "prompt": "wait", "attachmentIds": []
+        }))
+        .unwrap();
+        app.send(methods::THREAD_START, input, None, "Start", move |_, r| {
+            *found.lock().unwrap() = Some(r.unwrap().turn_id);
+        });
+    });
+    let started = thread.clone();
+    ui.until("a running turn", move |_| started.lock().unwrap().is_some());
+    settings(&mut ui, "Server");
+    press(&mut ui, "button", "Stop server…");
+    press(&mut ui, "button", "Stop server");
+    ui.until("the refusal", |app| {
+        app.features.connection.setup.problem.is_some()
+    });
+    assert_eq!(problem(&mut ui), Some(ServiceProblem::Busy.into()));
+    assert!(ui.app().api.is_some() && ui.app().live);
+    ui.snap("connection-busy");
+    ui.audit();
+    drop(thread);
+    let api = ui.app().api.clone().unwrap();
+    // Let the guard stop it.
+    ui.tokio.block_on(async {
+        let list = api
+            .read_json(
+                methods::THREAD_LIST,
+                &serde_json::from_value(json!({"includeArchived": true})).unwrap(),
+                None,
+            )
+            .await
+            .unwrap();
+        let input = json!({
+            "requestId": fresh_id(), "threadId": list["threads"][0]["threadId"],
+            "turnId": list["threads"][0]["turnId"]
+        });
+        let item = lil_rune_core::Prepared::new(
+            methods::TURN_CANCEL,
+            &serde_json::from_value(input).unwrap(),
+            lil_rune_core::Authority::Owner,
+            "Stop",
+        )
+        .unwrap();
+        api.send(&item).await.unwrap();
+        for _ in 0..100 {
+            if running.0.stop(&running.1).await.is_ok() {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("the server stayed busy");
+    });
+}
+
+#[test]
+fn other_options_are_offered_the_running_ones() {
+    let mut ui = Ui::unconnected(Server::start());
+    let _running = start_mac(&mut ui);
+    settings(&mut ui, "Server");
+    press(&mut ui, "button", "Disconnect…");
+    press(&mut ui, "button", "Disconnect");
+    ui.until("the running server", |app| {
+        matches!(
+            app.features.connection.setup.service,
+            Some(ServiceState::Ready(_))
+        )
+    });
+    assert!(ui.app().api.is_none());
+    press(&mut ui, "button", "Server options");
+    press(&mut ui, "checkbox", "Let agents use the network");
+    ui.snap("connection-mac-options-end");
+    ui.act(connect::connect_mac);
+    ui.until("the mismatch", |app| {
+        app.features.connection.setup.problem.is_some()
+    });
+    assert_eq!(problem(&mut ui), Some(ServiceProblem::Configuration.into()));
+    ui.snap("connection-options-differ");
+    ui.audit();
+    press(&mut ui, "button", "Connect with its options");
+    ui.until("the running server's options", |app| app.live);
+    // That choice lasts, so a relaunch doesn't stop at the same question.
+    relaunch(&mut ui);
+    ui.until("the same choice", |app| app.live);
+}
+
+#[test]
+fn removed_managed_access_needs_a_confirmed_renewal() {
+    let mut ui = Ui::unconnected(Server::start());
+    let _running = start_mac(&mut ui);
+    let own = ui.app().api.as_ref().unwrap().grant.clone().unwrap();
+    settings(&mut ui, "Client tokens");
+    ui.fill("Client ID", &own.client_id);
+    assert!(ui.tree().contains("This is the access you’re using"));
+    press(&mut ui, "button", "Revoke client…");
+    assert!(ui.tree().contains("Revoke the access you’re using?"));
+    press(&mut ui, "button", "Revoke");
+    ui.until("the removal", |app| app.revoked);
+    assert!(ui.app().api.is_none() && ui.app().shared.threads.is_empty());
+    dismiss_notices(&mut ui);
+    ui.snap("connection-revoked");
+    ui.audit();
+    press(&mut ui, "button", "Renew access…");
+    press(&mut ui, "button", "Renew access");
+    ui.until("new access", |app| app.live);
+    let now = ui.app().api.as_ref().unwrap().grant.clone().unwrap();
+    assert_ne!(now.client_id, own.client_id);
+    assert!(!ui.app().revoked);
+}
+
+#[test]
+fn a_direct_connection_is_typed_saved_and_restored() {
+    let mut ui = Ui::unconnected(Server::start());
+    let (url, token) = (ui.server.url.clone(), ui.server.token.clone());
+    choose_address(&mut ui, &url, &token);
+    ui.snap("connection-address");
+    ui.audit();
+    assert_private(&mut ui, &token);
+    press(&mut ui, "button", "Connect");
+    ui.until("a live connection", |app| app.live);
+    assert!(state(&mut ui).setup.fields.token.is_empty());
+    let secrets = ui.app().secrets.clone();
+    assert_eq!(
+        secrets.load(TOKEN).unwrap().unwrap().as_slice(),
+        token.as_bytes()
+    );
+    assert_private(&mut ui, &token);
+    let file = saved(&mut ui);
+    let device = ui.app().api.as_ref().unwrap().device_id().to_owned();
+    assert_eq!((file.way, file.token_kept), (Some(Way::Address), true));
+    assert_eq!(file.device_id, Some(device));
+
+    settings(&mut ui, "Server");
+    assert!(ui.tree().contains("Owner"));
+    assert!(!ui.shows("button", "Stop server…"));
+    ui.snap("connection-direct");
+    press(&mut ui, "button", "Reconnect…");
+    press(&mut ui, "button", "Reconnect");
+    ui.until("a second connection", |app| {
+        app.live && app.features.connection.setup.busy.is_none()
+    });
+    assert_eq!(ui.app().route, Route::Settings(Section::Connection));
+
+    relaunch(&mut ui);
+    ui.until("the saved connection", |app| app.live);
+
+    // Disconnecting lasts until the person asks again.
+    settings(&mut ui, "Server");
+    press(&mut ui, "button", "Disconnect…");
+    press(&mut ui, "button", "Disconnect");
+    assert!(ui.app().api.is_none());
+    relaunch(&mut ui);
+    ui.until_shown("button", "Connect");
+    assert!(ui.app().api.is_none());
+    press(&mut ui, "button", "Connect");
+    ui.until("the saved token", |app| app.live);
+
+    // The saved token never goes to another address.
+    settings(&mut ui, "Server");
+    press(&mut ui, "button", "Disconnect…");
+    press(&mut ui, "button", "Disconnect");
+    ui.act(|app| {
+        app.features.connection.setup.fields.url = TextEdit::new("http://127.0.0.1:9");
+    });
+    assert!(matches!(refused(&mut ui), Failure::Invalid(words) if words.contains("token")));
+    ui.act(move |app| app.features.connection.setup.fields.url = TextEdit::new(url));
+    press(&mut ui, "button", "Forget saved token");
+    ui.until("an empty entry", move |_| {
+        secrets.load(TOKEN).unwrap().is_none()
+    });
+    assert!(matches!(refused(&mut ui), Failure::Invalid(_)));
+}
+
+#[test]
+fn a_wrong_token_is_cleared_and_explained() {
+    let mut ui = Ui::unconnected(Server::start());
+    let url = ui.server.url.clone();
+    let wrong = "wrong-token-that-must-stay-private";
+    choose_address(&mut ui, &url, wrong);
+    let failure = refused(&mut ui);
+    assert!(failure.revoked(), "{failure:?}");
+    assert!(state(&mut ui).setup.fields.token.is_empty());
+    assert!(ui.tree().contains("The server didn’t accept this token"));
+    let secrets = ui.app().secrets.clone();
+    assert!(secrets.load(TOKEN).unwrap().is_none());
+    assert_private(&mut ui, wrong);
+    ui.snap("connection-wrong-token");
+    ui.audit();
+    // The fields stay usable.
+    let token = ui.server.token.clone();
+    fill_secret(&mut ui, "Token", &token);
+    press(&mut ui, "button", "Connect");
+    ui.until("the right token", |app| app.live);
+}
+
+#[test]
+fn a_wrong_device_and_a_missing_server_are_told_apart() {
+    let mut ui = Ui::unconnected(Server::start());
+    let (url, token) = (ui.server.url.clone(), ui.server.token.clone());
+    choose_address(&mut ui, &url, &token);
+    ui.fill("Device ID", "another-device");
+    assert_eq!(refused(&mut ui), ServiceProblem::Changed.into());
+    assert!(ui.tree().contains("A different server answered"));
+    // The token was accepted, so the person doesn't retype it.
+    assert!(!state(&mut ui).setup.fields.token.is_empty());
+
+    let unused = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = unused.local_addr().unwrap().port();
+    drop(unused);
+    ui.act(move |app| {
+        app.features.connection.setup.fields.url = TextEdit::new(format!("http://127.0.0.1:{port}"))
+    });
+    assert_eq!(refused(&mut ui), Failure::Offline);
+    assert!(ui.tree().contains("Nothing is answering"));
+    ui.snap("connection-unreachable");
+
+    ui.act(|app| {
+        app.features.connection.setup.fields.url = TextEdit::new("http://example.com");
+    });
+    assert!(matches!(refused(&mut ui), Failure::Invalid(words) if words.contains("loopback")));
+    // Leaving the page drops the token.
+    press(&mut ui, "button", "Back");
+    assert!(state(&mut ui).setup.fields.token.is_empty());
+    assert_private(&mut ui, &token);
+}
+
+fn issue_directly(ui: &Ui, scopes: &[&str]) -> (String, String) {
+    let issued = ui.call(
+        "client.issue",
+        json!({"requestId": fresh_id(), "scopes": scopes}),
+    );
+    let part = |name: &str| issued[name].as_str().unwrap().to_owned();
+    (part("clientId"), part("token"))
+}
+
+#[test]
+fn revocation_while_connected_clears_everything_and_offers_a_way_back() {
+    let mut ui = Ui::unconnected(Server::start());
+    let (client, token) = issue_directly(&ui, &["read"]);
+    let url = ui.server.url.clone();
+    choose_address(&mut ui, &url, &token);
+    press(&mut ui, "button", "Connect");
+    ui.until("a live connection", |app| app.live);
+    settings(&mut ui, "Client tokens");
+    assert!(ui.tree().contains("Only the owner can issue tokens"));
+    ui.snap("connection-tokens-denied");
+
+    ui.call(
+        "client.revoke",
+        json!({"requestId": fresh_id(), "clientId": client}),
+    );
+    ui.until("the removal", |app| app.revoked);
+    assert!(ui.app().api.is_none());
+    assert!(ui.tree().contains("Access was removed"));
+    ui.audit();
+    ui.snap("connection-revoked-address");
+    // The dead token isn't offered again.
+    assert!(!ui.shows("button", "Forget saved token"));
+
+    // The next launch finds that the saved token is dead and wipes it.
+    relaunch(&mut ui);
+    ui.until("the dead token", |app| {
+        app.features.connection.setup.problem.is_some()
+    });
+    let secrets = ui.app().secrets.clone();
+    ui.until("the wipe", move |_| secrets.load(TOKEN).unwrap().is_none());
+    assert_private(&mut ui, &token);
+    let owner = ui.server.token.clone();
+    fill_secret(&mut ui, "Token", &owner);
+    press(&mut ui, "button", "Connect");
+    ui.until("new access", |app| app.live && !app.revoked);
+}
+
+/// Give the shared lists what their owners would load.
+fn share(ui: &mut Ui) {
+    let projects: Projects = serde_json::from_value(ui.call("project.list", json!({}))).unwrap();
+    let accounts: Accounts = serde_json::from_value(ui.call("account.list", json!({}))).unwrap();
+    ui.act(move |app| {
+        app.shared.projects = projects.projects;
+        app.shared.accounts = accounts.accounts;
+    });
+}
+
+fn shown_token(ui: &mut Ui) -> (String, String) {
+    ui.until_shown("button", "Copy token");
+    let board = clipboard::memory();
+    ui.rt().use_clipboard(&board);
+    press(ui, "button", "Copy token");
+    ui.settle();
+    let token = board.text().unwrap().to_string();
+    let shown = state(ui).tokens.shown_client().unwrap();
+    (shown, token)
+}
+
+#[test]
+fn a_narrow_token_is_shown_once_works_and_is_revoked() {
+    let mut ui = Ui::start();
+    let project = ui.project("A project with quite a long name to fit");
+    share(&mut ui);
+    settings(&mut ui, "Client tokens");
+    ui.snap("connection-tokens");
+    ui.audit();
+    assert!(ui.tree().contains("Choose at least one permission"));
+    press(&mut ui, "checkbox", "Read");
+    press(&mut ui, "checkbox", "Terminal");
+    assert!(ui.tree().contains("Choose one project"));
+    press(&mut ui, "combobox", "Project");
+    ui.snap("connection-tokens-project");
+    ui.press("option", "A project with quite a long name to fit");
+    assert!(ui.tree().contains("may run any command as you"));
+    press(&mut ui, "checkbox", "Let this client run any command as me");
+    ui.snap("connection-tokens-terminal");
+    ui.audit();
+    press(&mut ui, "button", "Issue token");
+    ui.until_shown("button", "Copy token");
+    ui.snap("connection-token-shown");
+    ui.audit();
+    let (client, token) = shown_token(&mut ui);
+    assert_private(&mut ui, &token);
+    press(&mut ui, "button", "Show");
+    assert_private(&mut ui, &token);
+    ui.snap("connection-token-revealed");
+    press(&mut ui, "button", "Done");
+    assert!(state(&mut ui).tokens.shown_client().is_none());
+    assert_private(&mut ui, &token);
+
+    // The token holds exactly what was chosen.
+    let url = ui.server.url.clone();
+    let net = tokio::runtime::Runtime::new().unwrap();
+    let connect = |token: &str| {
+        net.block_on(connect_direct(
+            &url,
+            Zeroizing::new(token.into()),
+            None,
+            None,
+        ))
+    };
+    let grant = connect(&token).unwrap().grant.clone().unwrap();
+    assert_eq!(
+        (&grant.client_id, &grant.project_id),
+        (&client, &Some(project))
+    );
+    assert_eq!(grant.scopes, ["read", "terminal"]);
+
+    press(&mut ui, "button", &format!("Revoke client {client}"));
+    press(&mut ui, "button", "Cancel");
+    ui.snap("connection-tokens-list");
+    ui.audit();
+    assert!(connect(&token).is_ok());
+    press(&mut ui, "button", &format!("Revoke client {client}"));
+    press(&mut ui, "button", "Revoke");
+    ui.until("the revocation", |app| {
+        app.features.connection.saved.clients.is_empty()
+    });
+    assert!(connect(&token).err().unwrap().revoked());
+    assert!(ui.sent("client.issue") && ui.sent("client.revoke"));
+
+    // An unknown ID is explained, and a pasted token is never sent.
+    ui.fill("Client ID", "no-such-client");
+    press(&mut ui, "button", "Revoke client…");
+    press(&mut ui, "button", "Revoke");
+    ui.until("the unknown client", |app| {
+        app.features.connection.tokens.revoke_failed()
+    });
+    assert!(ui.tree().contains("No client has this ID"));
+    ui.act(|app| app.features.connection.tokens = super::tokens::Tokens::default());
+    ui.fill("Client ID", &token);
+    press(&mut ui, "button", "Revoke client…");
+    assert!(ui.app().confirm.is_none());
+    assert_private(&mut ui, &token);
+}
+
+#[test]
+fn an_account_token_keeps_to_that_account() {
+    let mut ui = Ui::start();
+    ui.call(
+        "account.save",
+        json!({"requestId": fresh_id(), "name": "Work", "agent": "fake"}),
+    );
+    share(&mut ui);
+    settings(&mut ui, "Client tokens");
+    press(&mut ui, "checkbox", "Read");
+    press(&mut ui, "combobox", "Account");
+    ui.press("option", "Work");
+    press(&mut ui, "button", "Issue token");
+    let (_, token) = shown_token(&mut ui);
+    let account = ui.app().shared.accounts[0].account_id.clone();
+    let url = ui.server.url.clone();
+    let connected = ui
+        .tokio
+        .block_on(connect_direct(&url, Zeroizing::new(token), None, None));
+    let grant = connected.unwrap().grant.clone().unwrap();
+    assert_eq!((grant.project_id, grant.account_id), (None, Some(account)));
+}
+
+#[test]
+fn a_token_lost_in_transit_is_recovered_with_the_same_request() {
+    let server = Server::start();
+    let net = tokio::runtime::Runtime::new().unwrap();
+    let proxy = net.block_on(LossyProxy::start(&server));
+    let (url, token) = (proxy.url.clone(), Zeroizing::new(server.token.clone()));
+    let mut ui = Ui::with(server, move |server| {
+        Box::pin(async move { connect_direct(&url, token, None, Some(server.dir.path())).await })
+    });
+    settings(&mut ui, "Client tokens");
+    press(&mut ui, "checkbox", "Read");
+    proxy.lose_replies(true);
+    press(&mut ui, "button", "Issue token");
+    ui.until("the lost reply", |app| app.unresolved.len() == 1);
+    let id = ui.app().unresolved[0].item.request_id.clone();
+    ui.snap("connection-token-lost");
+    proxy.lose_replies(false);
+    press(&mut ui, "button", "Get that token");
+    let (client, token) = shown_token(&mut ui);
+    assert!(ui.app().unresolved.is_empty());
+    // The same request made one token, not two.
+    let again = ui.call("client.issue", json!({"requestId": id, "scopes": ["read"], "allowHostShell": false, "projectId": null, "accountId": null}));
+    assert_eq!(again["clientId"], client);
+    assert_eq!(again["token"], token);
+}
+
+#[test]
+fn the_inspector_lists_every_method_with_its_schema_and_permission() {
+    let mut ui = Ui::start();
+    settings(&mut ui, "API");
+    ui.until("the live list", |app| {
+        app.features.connection.server.methods.is_some()
+    });
+    let names: Vec<_> = {
+        let api = ui.app().api.clone().unwrap();
+        api.catalog.methods.iter().map(|m| m.name.clone()).collect()
+    };
+    let tree = ui.tree();
+    for name in &names {
+        assert!(tree.contains(&format!("\"{name}\"")), "{name}");
+    }
+    for name in METHODS.iter().filter(|name| **name != "events") {
+        assert!(names.iter().any(|known| known == name), "{name}");
+    }
+    ui.snap("connection-api");
+    ui.audit();
+    ui.fill("Search methods", "turn.steer");
+    press(&mut ui, "button", "turn.steer");
+    ui.until("the schema", |app| {
+        app.features.connection.inspector.described()
+    });
+    assert!(ui.tree().contains("inputSchema") || ui.tree().contains("requestId"));
+    ui.snap("connection-api-schema");
+    press(&mut ui, "radio", "Example");
+    ui.audit();
+    assert!(ui.sent("api.describe") && ui.sent("api.list") && ui.sent("client.current"));
+
+    press(&mut ui, "radio", "Activity");
+    assert!(ui.tree().contains("api.describe, OK"));
+    ui.snap("connection-activity");
+    ui.audit();
+}
+
+#[test]
+fn a_narrow_token_sees_what_it_cannot_call() {
+    let mut ui = Ui::with(Server::start(), |server| {
+        Box::pin(server.scoped(&["read"], None))
+    });
+    settings(&mut ui, "API");
+    ui.fill("Search methods", "client.issue");
+    assert!(ui.tree().contains("Not allowed"));
+    press(&mut ui, "radio", "Server");
+    let tree = ui.tree();
+    assert!(tree.contains("See conversations") && !tree.contains("Do everything"));
+    press(&mut ui, "radio", "Client tokens");
+    assert!(!ui.shows("button", "Issue token") && !ui.shows("button", "Revoke client…"));
+}
+
+#[test]
+fn verifying_confirms_the_server_and_notices_when_it_is_gone() {
+    let mut ui = Ui::start();
+    settings(&mut ui, "Server");
+    press(&mut ui, "button", "Verify again");
+    ui.until("a verified server", |app| {
+        app.features.connection.server.checked()
+    });
+    assert!(ui.sent("server.hello"));
+    ui.server.stop();
+    ui.until("the stream to drop", |app| !app.live);
+    press(&mut ui, "button", "Verify again");
+    ui.until("the failure", |app| {
+        !app.features.connection.server.checked()
+    });
+    ui.snap("connection-lost");
+    ui.audit();
+    assert!(ui.shows("button", "Refresh now"));
+}
+
+#[test]
+fn the_smallest_window_fits_every_tab() {
+    let mut ui = Ui::start();
+    ui.rt().set_viewport((760.0, 480.0), 2.0);
+    for (tab, name) in Tab::ALL {
+        settings(&mut ui, name);
+        ui.snap(&format!("connection-small-{tab:?}"));
+        ui.audit();
+    }
+}
+
+#[test]
+fn every_problem_reads_well_on_the_setup_screen() {
+    use ServiceProblem as P;
+    let mut ui = Ui::unconnected(Server::start());
+    ui.act(|app: &mut App| app.features.connection.setup.page = Page::Mac);
+    for problem in [
+        P::Helper,
+        P::Credentials,
+        P::Occupied,
+        P::Denied,
+        P::Changed,
+        P::Busy,
+        P::Configuration,
+        P::Incompatible,
+    ] {
+        ui.act(move |app| {
+            app.features.connection.setup.problem =
+                Some((problem.into(), super::problem::Doing::Connecting(Way::Mac)));
+        });
+        ui.snap(&format!("connection-problem-{problem:?}"));
+        ui.audit();
+    }
+}
