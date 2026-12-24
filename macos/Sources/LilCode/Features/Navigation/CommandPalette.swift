@@ -11,7 +11,7 @@ extension Content {
         }
     }
 
-    func paletteActions() -> [PaletteAction] {
+    package func paletteActions() -> [PaletteAction] {
         var items: [PaletteAction] = [
             PaletteAction(
                 "New thread", icon: "square.and.pencil", hint: Shortcut.newThread.hint,

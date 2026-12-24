@@ -1,4 +1,6 @@
 import AppKit
+import LilCodeClient
+import LilCodeFixtures
 import LilCodeUI
 
 private enum SidebarSample: String, CaseIterable {
@@ -10,7 +12,7 @@ private enum SidebarSample: String, CaseIterable {
 }
 
 extension ComponentStory {
-    package static let sidebar = ComponentStory(
+    static let sidebar = ComponentStory(
         "sidebar", "Sidebar", "sidebar.left",
         "Open conversations across accounts and projects. Right-click the background to change grouping or create a section.",
         variants: SidebarSample.allCases.map(\.rawValue),
@@ -46,7 +48,7 @@ extension ComponentStory {
         }
     }
 
-    package static let sections = ComponentStory(
+    static let sections = ComponentStory(
         "sections", "Sections", "folder.badge.plus",
         "Drag a thread to a section or use Move to Section in its menu. Pin, archive and restore from the same menu.",
         variants: ["Custom", "Archived", "By host"]
@@ -87,7 +89,7 @@ extension ComponentStory {
         return result
     }
 
-    package static let palette = ComponentStory(
+    static let palette = ComponentStory(
         "palette", "Command Palette", "command",
         "Search the sample commands below. Use ↑ and ↓ to choose, Return to run, or Esc to dismiss. Press ⌘K to find a Pixelbook page.",
         variants: ["All commands", "Filtered", "No results"]
@@ -124,7 +126,7 @@ extension ComponentStory {
 }
 
 extension ComponentStory {
-    package static let changes = ComponentStory(
+    static let changes = ComponentStory(
         "changes", "Changes Inspector", "sidebar.right",
         "Pick a file to inspect its patch. The files are sample data.",
         variants: ["Mixed edits", "Approved", "Empty"]

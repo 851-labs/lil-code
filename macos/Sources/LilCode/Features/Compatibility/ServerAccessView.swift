@@ -60,7 +60,7 @@ extension ServerReport {
 }
 
 /// A single native group shared by Accounts and the interactive guide.
-final class ServerAccessView: Surface {
+package final class ServerAccessView: Surface {
     private let heading = label("Server access", 13, .labelColor, .semibold)
     private let sample = label("Sample data", 12, .secondaryLabelColor)
     private let panel = NSBox()
@@ -77,7 +77,7 @@ final class ServerAccessView: Surface {
     private var requestID: UUID?
     private var primaryAction: AccessState.Request = .check
 
-    init() {
+    package init() {
         super.init()
         sample.alignment = .right
         panel.titlePosition = .noTitle
@@ -135,7 +135,7 @@ final class ServerAccessView: Surface {
         }
     }
 
-    override func layout() {
+    package override func layout() {
         super.layout()
         let w = bounds.width
         heading.place(8, 0, w - 120, 20)
@@ -156,7 +156,7 @@ final class ServerAccessView: Surface {
 }
 
 extension AccessSession {
-    func bind(_ view: ServerAccessView) {
+    package func bind(_ view: ServerAccessView) {
         view.send = { [weak self] action in self?.send(action) }
         render = { [weak view] state in view?.render(state) }
         view.render(state)

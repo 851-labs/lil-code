@@ -1,4 +1,5 @@
 import AppKit
+import LilCodeFixtures
 import Testing
 
 @testable import LilCodeClient

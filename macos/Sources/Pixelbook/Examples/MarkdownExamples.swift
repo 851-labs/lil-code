@@ -1,8 +1,9 @@
 import AppKit
+import LilCodeClient
 import LilCodeUI
 
 extension ComponentStory {
-    package static let markdown = ComponentStory(
+    static let markdown = ComponentStory(
         "markdown", "Markdown", "text.alignleft",
         "Compare each reply with the Markdown below it. Select text to copy it or click a link to open it.",
         variants: MarkdownSample.all.map(\.title),

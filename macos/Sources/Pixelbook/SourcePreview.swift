@@ -1,5 +1,4 @@
 import AppKit
-import LilCodeClient
 import LilCodeUI
 
 /// Expand in the page, keeping the running control and its state in place.

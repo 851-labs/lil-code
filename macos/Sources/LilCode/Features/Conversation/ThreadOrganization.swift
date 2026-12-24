@@ -1,8 +1,13 @@
 import Foundation
 
-struct ThreadSection: Identifiable, Equatable {
-    let id: UUID
+package struct ThreadSection: Identifiable, Equatable {
+    package let id: UUID
     var name: String
+
+    package init(id: UUID, name: String) {
+        self.id = id
+        self.name = name
+    }
 
     static func cleaned(_ raw: String, limit: Int) -> String? {
         let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -23,7 +28,7 @@ struct ThreadSection: Identifiable, Equatable {
 }
 
 /// UI actions use per-window IDs. Only the current reader may resolve them.
-enum ThreadOrganization {
+package enum ThreadOrganization {
     case create(ThreadSection, moving: UUID? = nil)
     case rename(UUID, String)
     case reorder(UUID, by: Int)

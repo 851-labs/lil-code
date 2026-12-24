@@ -1,4 +1,5 @@
 import Foundation
+import LilCodeClient
 
 extension CodexExample {
     private static func progress(_ value: String) -> Entry { Entry(.work(.progress(value))) }

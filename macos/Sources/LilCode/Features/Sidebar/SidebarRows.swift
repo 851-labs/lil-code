@@ -23,7 +23,7 @@ enum SidebarProperty: String, CaseIterable {
     case worktree = "Worktree"
 }
 
-enum SidebarGroup: Hashable {
+package enum SidebarGroup: Hashable {
     case pinned
     case custom(UUID)
     case main, archived

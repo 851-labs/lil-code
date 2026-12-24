@@ -1,7 +1,7 @@
 import AppKit
 import LilCodeUI
 
-final class AccountsView: Surface {
+package final class AccountsView: Surface {
     private let model: ConversationModel
     let server = ServerAccessView()
     private let access = AccessSession(AccessSample.current.report)
@@ -13,7 +13,7 @@ final class AccountsView: Surface {
     private let rows: [AccountRow]
     private var selected: Host = .mac
 
-    init(model: ConversationModel) {
+    package init(model: ConversationModel) {
         self.model = model
         rows = model.accounts.map { AccountRow(account: $0, model: model) }
         super.init(.windowBackgroundColor)
@@ -30,7 +30,7 @@ final class AccountsView: Surface {
     }
     required init?(coder: NSCoder) { nil }
 
-    func refresh(opening: Bool) {
+    package func refresh(opening: Bool) {
         if opening { selected = model.draft.identity.host }
         if access.state.report.host != selected {
             access.send(.replace(selected == .mac ? AccessSample.current.report : AccessSample.older.report))
@@ -45,7 +45,7 @@ final class AccountsView: Surface {
         selected = Host.allCases[host.selectedSegment]
         refresh(opening: false)
     }
-    override func layout() {
+    package override func layout() {
         super.layout()
         let width = bounds.width - 40
         let size = host.fittingSize

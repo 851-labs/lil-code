@@ -1,5 +1,4 @@
 import AppKit
-import LilCodeClient
 import QuartzCore
 
 struct ReadingRequest: Codable, Sendable {

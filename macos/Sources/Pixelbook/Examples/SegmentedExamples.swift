@@ -1,5 +1,4 @@
 import AppKit
-import LilCodeClient
 import LilCodeUI
 
 extension ComponentStory {

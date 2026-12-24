@@ -1,5 +1,4 @@
 import AppKit
-import LilCodeClient
 
 /// The same item can have a live preview and disclosure children. Filtering
 /// rebuilds only the navigation items and keeps the mounted example intact.
@@ -38,7 +37,6 @@ import LilCodeClient
 }
 
 @MainActor enum Catalog {
-    // Register shared stories from LilCode/Features/Examples and Pixelbook-only guides here.
     // The catalog drives search, --list and the offscreen review command.
     static let sections: [CatalogItem] = [
         CatalogItem(

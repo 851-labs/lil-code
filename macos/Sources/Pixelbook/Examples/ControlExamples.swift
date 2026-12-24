@@ -1,8 +1,9 @@
 import AppKit
+import LilCodeClient
 import LilCodeUI
 
 extension ComponentStory {
-    package static let tooltips = ComponentStory(
+    static let tooltips = ComponentStory(
         "tooltips", "Tooltips", "text.bubble",
         "Rest the pointer on a button to see its tooltip. Click the button to read it immediately.",
         variants: ["Actions", "Shortcuts", "Long text"]
@@ -42,7 +43,7 @@ extension ComponentStory {
         return result
     }
 
-    package static let menu = ComponentStory(
+    static let menu = ComponentStory(
         "menus", "Menus", "chevron.up.chevron.down", "Choose a value to change the checkmark and button label.",
         variants: ["Access", "Host", "Project"]
     ) { variant in
@@ -64,7 +65,7 @@ extension ComponentStory {
         return example
     }
 
-    package static let splitter = ComponentStory(
+    static let splitter = ComponentStory(
         "divider", "Split Divider", "rectangle.split.2x1",
         "Drag the divider or double-click to restore the default width."
     ) { _ in

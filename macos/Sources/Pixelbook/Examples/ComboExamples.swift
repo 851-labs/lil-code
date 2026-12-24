@@ -1,8 +1,9 @@
 import AppKit
+import LilCodeClient
 import LilCodeUI
 
 extension ComponentStory {
-    package static let combo = ComponentStory(
+    static let combo = ComponentStory(
         "combobox", "Combobox", "magnifyingglass",
         "Type to filter. Use ↑ and ↓ to move, Return to choose a result and Esc to close the menu.",
         variants: ["Pickers", "Alignment", "Branches", "Filtered", "No results"],

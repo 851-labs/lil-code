@@ -1,5 +1,4 @@
 import AppKit
-import LilCodeClient
 import LilCodeUI
 
 /// A section owns a live example. The heading and its result stay together

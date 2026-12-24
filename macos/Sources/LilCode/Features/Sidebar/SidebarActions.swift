@@ -1,13 +1,13 @@
 import AppKit
 import LilCodeUI
 
-final class SidebarActions: ToolbarSegments {
-    static let width: CGFloat = 66
+package final class SidebarActions: ToolbarSegments {
+    package static let width: CGFloat = 66
 
-    var search: () -> Void = {}
-    var compose: () -> Void = {}
+    package var search: () -> Void = {}
+    package var compose: () -> Void = {}
 
-    init() {
+    package init() {
         super.init(
             "Thread actions",
             items: [

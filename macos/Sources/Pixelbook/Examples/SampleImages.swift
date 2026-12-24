@@ -1,4 +1,5 @@
 import AppKit
+import LilCodeClient
 
 /// Small, deterministic vector studies. They can scale up in the preview sheet
 /// without bundling user screenshots or decoding every image in the run.

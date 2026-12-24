@@ -2,12 +2,12 @@ import Foundation
 
 /// Only public progress and display-safe operation metadata belong here.
 /// The view has no access to the provider's event envelope or credentials.
-enum CodexWork: Equatable {
+package enum CodexWork: Equatable {
     case progress(String)
     case call(ToolCall)
     case compaction(Compaction)
 
-    enum Compaction {
+    package enum Compaction {
         case running, completed, dismissed
 
         var label: String? {
@@ -21,15 +21,22 @@ enum CodexWork: Equatable {
 }
 
 /// Opaque references are resolved against the assets supplied with a conversation.
-struct ViewedImage: Equatable, Identifiable {
-    let id: String
+package struct ViewedImage: Equatable, Identifiable {
+    package let id: String
     let name: String
-    let width: Int
-    let height: Int
+    package let width: Int
+    package let height: Int
+
+    package init(id: String, name: String, width: Int, height: Int) {
+        self.id = id
+        self.name = name
+        self.width = width
+        self.height = height
+    }
 }
 
-struct ToolCall: Equatable {
-    enum Kind: Equatable {
+package struct ToolCall: Equatable {
+    package enum Kind: Equatable {
         case searchWeb(String)
         case searchFiles(String)
         case read(String)
@@ -79,7 +86,7 @@ struct ToolCall: Equatable {
     var group: String?
     var groupTitle: String?
 
-    init(
+    package init(
         _ kind: Kind, title: String? = nil, detail: String? = nil, group: String? = nil,
         groupTitle: String? = nil
     ) {
@@ -95,8 +102,8 @@ struct ToolCall: Equatable {
 
 /// Metadata on a turn's opening entry. A retry is a new attempt. A response
 /// to an approval continues the existing attempt, including elapsed time.
-struct TurnRecord: Equatable {
-    enum Outcome: Equatable {
+package struct TurnRecord: Equatable {
+    package enum Outcome: Equatable {
         case running, completed, failed
         case stopped(notice: UUID)
     }
@@ -104,6 +111,12 @@ struct TurnRecord: Equatable {
     var outcome: Outcome
     var started: Date?
     var elapsed: Int?
+
+    package init(outcome: Outcome, started: Date? = nil, elapsed: Int? = nil) {
+        self.outcome = outcome
+        self.started = started
+        self.elapsed = elapsed
+    }
 
     static func duration(_ seconds: Int) -> String {
         let t = max(0, seconds)
@@ -132,7 +145,7 @@ extension Conversation {
         workRevision &+= 1
     }
 
-    mutating func finishTurn(_ outcome: TurnRecord.Outcome, at time: Date = Date()) {
+    package mutating func finishTurn(_ outcome: TurnRecord.Outcome, at time: Date = Date()) {
         endCompaction()
         if let index = turnStart { entries[index].turn?.finish(outcome, at: time) }
     }

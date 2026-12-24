@@ -2,7 +2,7 @@ import AppKit
 import LilCodeUI
 
 extension ComponentStory {
-    package static let buttons = ComponentStory(
+    static let buttons = ComponentStory(
         "buttons", "Buttons", "button.horizontal",
         "Try a primary action, undo a deletion, or compare text and symbol buttons. Each example keeps its own state.",
         variants: ButtonSection.supported.map(\.rawValue),
@@ -10,7 +10,7 @@ extension ComponentStory {
     ) { ButtonSection.supported[$0].make() }
 }
 
-package enum ButtonSection: String, CaseIterable {
+enum ButtonSection: String, CaseIterable {
     case primary = "Primary"
     case destructive = "Destructive"
     case ghost = "Ghost"
@@ -19,7 +19,7 @@ package enum ButtonSection: String, CaseIterable {
     case icons = "Icon buttons"
     case disabled = "Disabled buttons"
 
-    package static var supported: [Self] {
+    static var supported: [Self] {
         if #available(macOS 26, *) { return allCases }
         return allCases.filter { $0 != .glass }
     }

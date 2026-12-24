@@ -1,7 +1,7 @@
 import AppKit
 import LilCodeUI
 
-enum SettingsSection: String, CaseIterable {
+package enum SettingsSection: String, CaseIterable {
     case general = "General"
     case accounts = "Accounts"
     case shortcuts = "Shortcuts"
@@ -37,7 +37,7 @@ private final class SettingsWindow: AppWindow {
     return window
 }
 
-final class SettingsContent: Surface {
+package final class SettingsContent: Surface {
     fileprivate static let sidebarWidth: CGFloat = 188
     private let material = MaterialPane()
     private let background = Surface(.windowBackgroundColor)
@@ -50,16 +50,16 @@ final class SettingsContent: Surface {
     let sidebar = NavigationList<SettingsSection>("Settings sections")
     private let preferences: DisplayPreferences
     private let general: SettingsGeneral
-    var didChangePreferences: () -> Void = {}
+    package var didChangePreferences: () -> Void = {}
     private let accounts: AccountsView
     private let shortcuts = SettingsShortcuts()
     private let document = Surface()
     private lazy var scroll = scrollView(document)
     private var history = NavigationHistory(SettingsSection.general)
     private(set) var section: SettingsSection = .general
-    override var mouseDownCanMoveWindow: Bool { false }
+    package override var mouseDownCanMoveWindow: Bool { false }
 
-    init(model: ConversationModel, preferences: DisplayPreferences) {
+    package init(model: ConversationModel, preferences: DisplayPreferences) {
         historyView = navigationContainer.glassView()
         self.preferences = preferences
         general = SettingsGeneral(model: model, preferences: preferences)
@@ -104,7 +104,7 @@ final class SettingsContent: Surface {
         sidebar.apply(items, selected: section)
     }
 
-    func select(_ destination: SettingsSection) {
+    package func select(_ destination: SettingsSection) {
         guard destination != section else {
             if section == .accounts { accounts.refresh(opening: true) }
             refresh()
@@ -137,7 +137,7 @@ final class SettingsContent: Surface {
         }
     }
 
-    func refresh() {
+    package func refresh() {
         general.refresh()
         if section == .accounts { accounts.refresh(opening: false) }
     }
@@ -164,7 +164,7 @@ final class SettingsContent: Surface {
         return true
     }
 
-    override func layout() {
+    package override func layout() {
         super.layout()
         let w = bounds.width
         let h = bounds.height
@@ -201,14 +201,14 @@ final class SettingsContent: Surface {
 
 /// Owns the single reusable window. Its contents can also be mounted directly
 /// in Pixelbook, with a separate in-memory preferences instance.
-@MainActor final class SettingsPresenter {
-    let content: SettingsContent
+@MainActor package final class SettingsPresenter {
+    package let content: SettingsContent
     private(set) var window: NSWindow?
 
-    init(model: ConversationModel, preferences: DisplayPreferences) {
+    package init(model: ConversationModel, preferences: DisplayPreferences) {
         content = SettingsContent(model: model, preferences: preferences)
     }
-    func open(_ section: SettingsSection?, from parent: NSWindow?) {
+    package func open(_ section: SettingsSection?, from parent: NSWindow?) {
         if window == nil {
             window = makeSettingsWindow(content: content)
             window?.center()
@@ -218,5 +218,5 @@ final class SettingsContent: Surface {
         guard parent?.isVisible == true else { return }
         window?.makeKeyAndOrderFront(nil)
     }
-    func close() { window?.close() }
+    package func close() { window?.close() }
 }

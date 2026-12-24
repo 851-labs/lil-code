@@ -1,5 +1,4 @@
 import AppKit
-import LilCodeClient
 import LilCodeTranscript
 import LilCodeUI
 import QuartzCore

@@ -1,4 +1,6 @@
 import AppKit
+import LilCodeClient
+import LilCodeFixtures
 import LilCodeUI
 
 private enum WelcomeSample: String, CaseIterable {
@@ -8,7 +10,7 @@ private enum WelcomeSample: String, CaseIterable {
 }
 
 extension ComponentStory {
-    package static let welcome = ComponentStory(
+    static let welcome = ComponentStory(
         "welcome", "Welcome", "chevron.left.forwardslash.chevron.right",
         "Open a new chat and start typing. You can try the harness picker with sample accounts.",
         variants: WelcomeSample.allCases.map(\.rawValue),

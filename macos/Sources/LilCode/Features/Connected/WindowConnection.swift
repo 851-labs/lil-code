@@ -2,8 +2,8 @@ import Foundation
 
 /// The view's UUIDs live only in this window. Outgoing intents always carry
 /// the corresponding opaque server identity, never a view-generated ID.
-@MainActor final class WindowConnection {
-    var state: ConnectedState {
+@MainActor package final class WindowConnection {
+    package internal(set) var state: ConnectedState {
         didSet {
             if oldValue.profile != state.profile
                 || (state.profile == nil && oldValue.editorScope != state.editorScope)
@@ -15,14 +15,14 @@ import Foundation
             }
         }
     }
-    var send: (WindowIntent) -> Void = { _ in }
+    package var send: (WindowIntent) -> Void = { _ in }
     private var threadIDs: [String: UUID] = [:]
     private var sectionIDs: [String: UUID] = [:]
     // Keep recent entry IDs through a switch. Transcript anchors use these IDs.
     private var itemIDs: [String: [String: UUID]] = [:]
     private var recent: [String] = []
 
-    init(_ state: ConnectedState) { self.state = state }
+    package init(_ state: ConnectedState) { self.state = state }
 
     func replace(_ row: ConnectedState.Row) {
         var next = state

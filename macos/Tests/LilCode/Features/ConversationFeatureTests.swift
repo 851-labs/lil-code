@@ -1,5 +1,6 @@
 import DependenciesTestSupport
 import Foundation
+import LilCodeFixtures
 import Testing
 
 @testable import LilCodeClient

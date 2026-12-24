@@ -1,5 +1,3 @@
-import LilCodeClient
-
 extension ControlSource {
     static func buttons(_ section: ButtonSection) -> String {
         switch section {

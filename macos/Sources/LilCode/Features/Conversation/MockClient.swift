@@ -1,11 +1,13 @@
 import Dependencies
 import Foundation
 
-struct MockClient: ConversationSamples {
+package struct MockClient: ConversationSamples {
     @Dependency(\.continuousClock) private var clock
     private let delay = Duration.milliseconds(145)
 
-    let accounts = [
+    package init() {}
+
+    package let accounts = [
         Account(id: "work", name: "Work", provider: "Codex", models: ["Standard", "Fast"], connected: [.mac]),
         Account(
             id: "personal", name: "Personal", provider: "Claude", models: ["Balanced", "Quick"],
@@ -13,8 +15,8 @@ struct MockClient: ConversationSamples {
         Account(
             id: "studio", name: "Studio", provider: "Codex", models: ["Standard", "Fast"], connected: [.mini]),
     ]
-    let projects = ["lil-code", "lil-mux", "atlas", "inkwell", "website"]
-    func branches(in project: String) -> [String] {
+    package let projects = ["lil-code", "lil-mux", "atlas", "inkwell", "website"]
+    package func branches(in project: String) -> [String] {
         let shared = ["main", "release", "fix/keyboard-focus"]
         switch project {
         case "lil-code":
@@ -27,8 +29,8 @@ struct MockClient: ConversationSamples {
         }
     }
 
-    static let review = Approval(action: "Update Tests/SidebarTests.swift", folder: "~/Projects/lil-code")
-    static let snippet = """
+    package static let review = Approval(action: "Update Tests/SidebarTests.swift", folder: "~/Projects/lil-code")
+    package static let snippet = """
         func orderedThreads(_ threads: [Thread]) -> [Thread] {
             let pinned = threads.filter(\\.pinned)
             let other = threads.filter { !$0.pinned }
@@ -37,7 +39,7 @@ struct MockClient: ConversationSamples {
         }
         """
 
-    var history: [Conversation] {
+    package var history: [Conversation] {
         [
             Conversation(
                 project: "lil-code", title: "Keep pinned threads first", age: "8m", pinned: true,
@@ -139,7 +141,7 @@ struct MockClient: ConversationSamples {
             entries: [Entry(.prompt(title)), Entry(.reply(reply))], unread: unread)
     }
 
-    func run(_ turn: Turn) -> AsyncStream<Event> {
+    package func run(_ turn: Turn) -> AsyncStream<Event> {
         let delay = turn.input.identity.model == "Fast" || turn.input.identity.model == "Quick" ? delay / 2 : delay
         return AsyncStream { continuation in
             let task = Task { [clock] in

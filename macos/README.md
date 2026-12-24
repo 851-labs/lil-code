@@ -145,7 +145,7 @@ keys to move between examples. The selection follows the page as you scroll.
 In a narrow window the inspector temporarily replaces the sidebar.
 
 **Transcript** uses the same AppKit views as Lil Code. Try these seven
-[local examples](Sources/LilCode/Features/Examples/CodexExamples.swift) in order.
+[local examples](Sources/Pixelbook/Examples/CodexExamples.swift) in order.
 
 | Example | Try it |
 | --- | --- |
@@ -311,18 +311,18 @@ runs, missing interactions and lost output always fail.
 
 ## Where the code lives
 
-[Sources](Sources/) has one folder per app. [Package.swift](Package.swift)
-defines four targets for the apps. Each app has its own entry point, and
-both use the views in `LilCodeClient`. Only Lil Code uses `LilCodeLive` to
-connect to the server. Pixelbook can show the same sidebar with sample
-conversations.
+[Sources](Sources/) has one folder per app. Both apps use the views in
+`LilCodeClient`. [Package.swift](Package.swift) connects Lil Code to
+`LilCodeLive` and gives Pixelbook and the tests an in-memory workspace
+through `LilCodeFixtures`.
 
 | Source | Swift target | What to change here |
 | --- | --- | --- |
 | [LilCode/main.swift](Sources/LilCode/main.swift) | `LilCodeApp` | Handle normal startup and the `--simulate` and `--review` flags. |
 | [LilCode/Features](Sources/LilCode/Features/) | `LilCodeClient` | Edit the [sidebar](Sources/LilCode/Features/Sidebar/), [composer](Sources/LilCode/Features/Composer/) or [settings](Sources/LilCode/Features/Settings/). |
 | [LilCode/Live](Sources/LilCode/Live/) | `LilCodeLive` | Connect to the [local server](Sources/LilCode/Live/Service/) or [save and restore drafts](Sources/LilCode/Live/Drafts/). |
-| [Pixelbook](Sources/Pixelbook/) | `Pixelbook` | Add a page to the [catalog](Sources/Pixelbook/Catalog.swift) or change the [transcript benchmarks](Sources/Pixelbook/TranscriptBenchmarks/). |
+| [Pixelbook](Sources/Pixelbook/) | `Pixelbook` | Edit [examples](Sources/Pixelbook/Examples/), the [catalog](Sources/Pixelbook/Catalog.swift) or the [transcript benchmarks](Sources/Pixelbook/TranscriptBenchmarks/). |
+| [Pixelbook/Fixtures](Sources/Pixelbook/Fixtures/) | `LilCodeFixtures` | Change the sample workspace shared by Pixelbook and tests. |
 
 Views in `LilCode/Features` can share the client’s internal types. Put
 libraries you can build and test independently in [Packages](Packages/).
@@ -377,7 +377,7 @@ Keep credentials, grants and storage bound to the verified workspace.
    Its [writer](Sources/LilCode/Live/Drafts/DraftStore.swift) is bound to one
    verified scope. Normal edits save after 250 ms. Sending, quitting and
    installing an update wait for any earlier save.
-4. [Pixelbook](Sources/LilCode/Features/Examples/ExampleWorkspace.swift)
+4. [Pixelbook](Sources/Pixelbook/Fixtures/ExampleWorkspace.swift)
    uses the same editor with an in-memory writer and scripted responses.
    Reopening a displaced draft swaps it into the example’s single window.
    The app can open a separate window. The standalone simulation also
@@ -392,13 +392,12 @@ transport or persistence.
 
 ## Adding an example
 
-Register the story in [Catalog.swift](Sources/Pixelbook/Catalog.swift).
-For component guides, each entry in the story’s `variants` array becomes
-an interactive section. Examples that use internal client views, such as
-[Settings](Sources/LilCode/Features/Examples/WindowExamples.swift), live in
-[LilCode/Features/Examples](Sources/LilCode/Features/Examples/). A guide built
-from public controls can live entirely in Pixelbook, like
-[Segmented controls](Sources/Pixelbook/SegmentedExamples.swift).
+Add the story in [Pixelbook/Examples](Sources/Pixelbook/Examples/) and register
+it in [Catalog.swift](Sources/Pixelbook/Catalog.swift). Each entry in the
+story’s `variants` array becomes an interactive section. See
+[Settings](Sources/Pixelbook/Examples/WindowExamples.swift) for a client view
+or [Segmented controls](Sources/Pixelbook/Examples/SegmentedExamples.swift)
+for a standalone control.
 
 Choose the layout with [`ComponentStory.previewStyle`](Sources/Pixelbook/Catalog.swift).
 Controls default to a padded card with a dotted grid behind the live example.
@@ -406,7 +405,7 @@ Use `.window` for previews that fill the frame up to any source footer,
 such as Split Divider and Surfaces. Use `.page` for a tool or reference table
 that uses the guide’s margins. Pass `isCollapsible: false` to `ExampleSource`
 when the entire source should stay visible.
-[Window Panels](Sources/LilCode/Features/Examples/WindowExamples.swift) uses
+[Window Panels](Sources/Pixelbook/Examples/WindowExamples.swift) uses
 inactive AppKit window buttons to show where the real window controls sit.
 
 ```sh

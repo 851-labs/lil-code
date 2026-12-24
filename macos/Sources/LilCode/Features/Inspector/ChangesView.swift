@@ -1,7 +1,7 @@
 import AppKit
 import LilCodeUI
 
-final class ChangesView: MaterialPane {
+package final class ChangesView: MaterialPane {
     /// A window can remember which file was selected without keeping the patch or its views.
     final class Selection {
         var fileByThread: [UUID: String] = [:]
@@ -14,7 +14,7 @@ final class ChangesView: MaterialPane {
     let backdrop = ToolbarBackdrop()
     let divider = PanelDivider(.trailing)
     let title = label("Changes", 14, .labelColor, .semibold)
-    let close: ToolbarPanelButton
+    package let close: ToolbarPanelButton
     static func makeToggle() -> ToolbarPanelButton {
         ToolbarPanelButton("sidebar.right", Shortcut.inspector.help("Toggle inspector"))
     }
@@ -34,7 +34,11 @@ final class ChangesView: MaterialPane {
     }
     var displayedPatch: String { diff.string }
 
-    init(selection: Selection = Selection(), toggle: ToolbarPanelButton? = nil) {
+    package convenience init() {
+        self.init(selection: Selection())
+    }
+
+    init(selection: Selection, toggle: ToolbarPanelButton? = nil) {
         close = toggle ?? Self.makeToggle()
         self.selection = selection
         super.init(.inspector)
@@ -52,7 +56,7 @@ final class ChangesView: MaterialPane {
     }
     required init?(coder: NSCoder) { nil }
 
-    func show(_ item: Conversation) {
+    package func show(_ item: Conversation) {
         empty.stringValue = item.reviewNotice ?? "No changes to review"
         empty.toolTip = item.reviewNotice
         let changes = item.changes
@@ -134,12 +138,12 @@ final class ChangesView: MaterialPane {
 
     // Keep the title clear of the fixed toggle without relaying out the
     // selected patch on every frame of a slide.
-    func positionHeader(visibleWidth: CGFloat) {
+    package func positionHeader(visibleWidth: CGFloat) {
         guard title.superview === content else { return }
         title.place(16, ToolbarLayout(in: window).midY - 10, visibleWidth - 76, 22)
     }
 
-    override func layout() {
+    package override func layout() {
         super.layout()
         let w = bounds.width
         let h = bounds.height

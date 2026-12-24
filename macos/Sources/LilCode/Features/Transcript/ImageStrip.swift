@@ -9,7 +9,7 @@ private final class StripFade: NSView {
     }
 }
 
-final class Thumbnail: ActionButton {
+package final class Thumbnail: ActionButton {
     var move: (UInt16) -> Void = { _ in }
 
     init(_ asset: ViewedImage, image: NSImage?, index: Int, total: Int) {
@@ -24,7 +24,7 @@ final class Thumbnail: ActionButton {
     }
     required init?(coder: NSCoder) { nil }
 
-    override func keyDown(with event: NSEvent) {
+    package override func keyDown(with event: NSEvent) {
         switch event.keyCode {
         case 123, 124, 115, 119: move(event.keyCode)
         case 36, 76: performClick(nil)
@@ -32,7 +32,7 @@ final class Thumbnail: ActionButton {
         }
     }
 
-    override func draw(_ dirtyRect: NSRect) {
+    package override func draw(_ dirtyRect: NSRect) {
         let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 10, yRadius: 10)
         NSGraphicsContext.saveGraphicsState()
         outline.addClip()
@@ -54,14 +54,14 @@ final class Thumbnail: ActionButton {
 
 /// Widths are available before pixels. Only visible tiles and one small
 /// prefetch margin are mounted, regardless of the number of calls in a run.
-final class ImageStrip: Surface {
-    let scroll = HorizontalScrollView()
+package final class ImageStrip: Surface {
+    package let scroll = HorizontalScrollView()
     private let track = Surface()
     private let fade = StripFade()
     private var assets = TranscriptAssets()
-    private(set) var items: [ViewedImage] = []
+    package private(set) var items: [ViewedImage] = []
     private var frames = [CGRect]()
-    private(set) var tiles: [Int: Thumbnail] = [:]
+    package private(set) var tiles: [Int: Thumbnail] = [:]
     private var restoring = false
     var moved: (CGFloat) -> Void = { _ in }
     var preview: (ViewedImage, NSImage, Thumbnail) -> Void = { _, _, _ in }
@@ -148,5 +148,5 @@ final class ImageStrip: Surface {
         }
     }
 
-    override func draw(_ dirtyRect: NSRect) { drawToolRule(height: bounds.height) }
+    package override func draw(_ dirtyRect: NSRect) { drawToolRule(height: bounds.height) }
 }

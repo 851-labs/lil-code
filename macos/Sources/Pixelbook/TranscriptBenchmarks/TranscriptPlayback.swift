@@ -1,6 +1,7 @@
 import AppKit
+import LilCodeClient
 
-/// A local source feeding the same event reducer and 16 ms refresh used by the client.
+/// A local source feeding the same event reducer and display refresh used by the client.
 /// Only the example owns the continuation. A preview can never submit a real turn.
 @MainActor private final class PlaybackSource: ConversationSamples {
     let sample = MockClient()
@@ -17,19 +18,18 @@ import AppKit
     }
 }
 
-package struct PlaybackTurn: Codable, Sendable {
-    package let prompt: String
-    package let reply: String
+struct PlaybackTurn: Codable, Sendable {
+    let prompt: String
+    let reply: String
 
-    package init(_ prompt: String, _ reply: String) {
+    init(_ prompt: String, _ reply: String) {
         self.prompt = prompt
         self.reply = reply
     }
 }
 
-/// The Pixelbook driver owns the clock. Keep knowledge of internal client types here,
-/// beside the other examples, without adding observers to the shipped renderer.
-@MainActor package final class TranscriptPlayback {
+/// Drive the real client window on the benchmark clock without adding renderer observers.
+@MainActor final class TranscriptPlayback {
     private let source = PlaybackSource()
     private let content: Content
     private let thread: UUID
@@ -38,26 +38,26 @@ package struct PlaybackTurn: Codable, Sendable {
     private let indices: [UUID: Int]
     var model: ConversationModel { content.model }
     var transcript: Transcript { content.transcript }
-    package let window: NSWindow
-    package var editor: NSTextView { content.composer.editor }
-    package var viewport: NSView { transcript }
+    let window: NSWindow
+    var editor: NSTextView { content.composer.editor }
+    var viewport: NSView { transcript }
     // AppKit includes the rows behind the transparent title bar in visibleRect.
     // Keep benchmark checks and captures in the same area a reader can use.
-    package var readingBounds: CGRect {
+    var readingBounds: CGRect {
         viewport.bounds.divided(atDistance: transcript.toolbarHeight, from: .minYEdge).remainder
     }
-    package func visibleRect(of view: NSView) -> CGRect {
+    func visibleRect(of view: NSView) -> CGRect {
         view.visibleRect.intersection(view.convert(readingBounds, from: viewport))
     }
-    package var scroll: NSScrollView { transcript.scroll }
-    package var following: Bool { transcript.follow }
-    package var mounted: Int { transcript.mountedCount }
-    package var offset: CGFloat { scroll.documentVisibleRect.minY }
-    package var range: CGFloat { max(0, transcript.canvas.frame.height - scroll.documentVisibleRect.height) }
-    package var column: CGFloat { min(Transcript.columnWidth, scroll.contentSize.width - 68) }
-    package var settled: Bool { model.current?.phase == .idle }
+    var scroll: NSScrollView { transcript.scroll }
+    var following: Bool { transcript.follow }
+    var mounted: Int { transcript.mountedCount }
+    var offset: CGFloat { scroll.documentVisibleRect.minY }
+    var range: CGFloat { max(0, (scroll.documentView?.frame.height ?? 0) - scroll.documentVisibleRect.height) }
+    var column: CGFloat { min(Transcript.columnWidth, scroll.contentSize.width - 68) }
+    var settled: Bool { model.current?.phase == .idle }
 
-    package init(_ turns: [PlaybackTurn], selected: Bool = true, tools: Bool = false) {
+    init(_ turns: [PlaybackTurn], selected: Bool = true, tools: Bool = false) {
         var entries: [Entry] = []
         entries.reserveCapacity(turns.count * 2)
         for (i, turn) in turns.enumerated() {
@@ -98,16 +98,16 @@ package struct PlaybackTurn: Codable, Sendable {
             ))
     }
 
-    package func select(_ primary: Bool) { model.perform(.select(primary ? thread : other)) }
-    package func closeThread() { model.perform(.new(model.project)) }
-    package func latest() { transcript.latest.invoke() }
+    func select(_ primary: Bool) { model.perform(.select(primary ? thread : other)) }
+    func closeThread() { model.perform(.new(model.project)) }
+    func latest() { transcript.latest.invoke() }
 
-    package func move(to y: CGFloat) {
+    func move(to y: CGFloat) {
         scroll.contentView.scroll(to: CGPoint(x: 0, y: min(range, max(0, y))))
         scroll.reflectScrolledClipView(scroll.contentView)
     }
 
-    package func jumpToMiddle() {
+    func jumpToMiddle() {
         if indices.count > 2, let middle, let row = transcript.rows.first(where: { $0.id.entry == middle }) {
             transcript.start(transcript.choices, at: row.id)
         } else if let reply = replies.first, reply.pieceCount > 1 {
@@ -117,20 +117,20 @@ package struct PlaybackTurn: Codable, Sendable {
         }
     }
 
-    package func beginReply() {
+    func beginReply() {
         model.draft.text = "Check the next revision."
         model.perform(.send)
         window.makeFirstResponder(editor)
     }
 
-    package func append(_ text: String) { source.output?.yield(.delta(text)) }
-    package func finish(cancel: Bool) {
+    func append(_ text: String) { source.output?.yield(.delta(text)) }
+    func finish(cancel: Bool) {
         if cancel { model.perform(.stop) }
         source.output?.finish()
         source.output = nil
     }
 
-    package var answer: String? {
+    var answer: String? {
         guard let entries = model.current?.entries else { return nil }
         for entry in entries.reversed() {
             if case .reply(let text) = entry.block { return text }
@@ -140,12 +140,12 @@ package struct PlaybackTurn: Codable, Sendable {
 
     var replies: [MarkdownReply] { transcript.views.values.compactMap { $0 as? MarkdownReply } }
 
-    package var totalPieces: Int { replies.reduce(0) { $0 + $1.pieceCount } }
-    package var mountedPieces: Int { replies.reduce(0) { $0 + $1.pieces.count } }
+    var totalPieces: Int { replies.reduce(0) { $0 + $1.pieceCount } }
+    var mountedPieces: Int { replies.reduce(0) { $0 + $1.pieces.count } }
 
     /// Used only by the untimed replay to check that recycled views display the
     /// numbered answer belonging to the entry. Reading the full text can be costly.
-    package var visibleReplyStarts: [Int: String] {
+    var visibleReplyStarts: [Int: String] {
         var result = [Int: String]()
         for (id, view) in transcript.views {
             guard let index = indices[id.entry], let reply = view as? MarkdownReply,
@@ -156,16 +156,16 @@ package struct PlaybackTurn: Codable, Sendable {
         return result
     }
 
-    package func showsPiece(_ index: Int) -> Bool {
+    func showsPiece(_ index: Int) -> Bool {
         guard let piece = replies.first?.piece(at: index) else { return false }
         return !visibleRect(of: piece).isEmpty
     }
 
-    package var readingPoint: (index: Int, offset: Double)? {
+    var readingPoint: (index: Int, offset: Double)? {
         guard let anchor = transcript.anchor, let index = indices[anchor.id.entry] else { return nil }
         return (index, anchor.offset)
     }
-    package var lastReplyReady: Bool {
+    var lastReplyReady: Bool {
         guard let last = model.current?.entries.last, case .reply = last.block else {
             return !transcript.views.isEmpty
         }
@@ -176,7 +176,7 @@ package struct PlaybackTurn: Codable, Sendable {
 
     /// Read the actual text storage after asynchronous Markdown updates. A revision in
     /// the conversation model alone says nothing about what has reached TextKit.
-    package var visibleTail: String? {
+    var visibleTail: String? {
         guard following, let reply = replies.max(by: { $0.frame.maxY < $1.frame.maxY }),
             let piece = reply.pieces.last, !visibleRect(of: piece).isEmpty,
             let text = (piece as? NSTextView) ?? (piece as? BlockRow)?.body,
@@ -187,7 +187,7 @@ package struct PlaybackTurn: Codable, Sendable {
     }
 
     /// Avoid walking the 10,000-row plan or forcing offscreen glyph layout on each tick.
-    package func inspect() -> (first: Int?, blank: Bool, wrong: Bool) {
+    func inspect() -> (first: Int?, blank: Bool, wrong: Bool) {
         let rect = scroll.documentVisibleRect.divided(atDistance: transcript.toolbarHeight, from: .minYEdge)
             .remainder
         var first: Int?
@@ -222,7 +222,7 @@ package struct PlaybackTurn: Codable, Sendable {
                 {
                     wrong = true
                 }
-            } else if !(view is AnswerActions) {
+            } else if id.part != .actions {
                 content = true
             }
         }

@@ -1,4 +1,5 @@
 import AppKit
+import LilCodeClient
 import LilCodeUI
 
 // This switch deliberately has no default. A new transcript block needs a
@@ -17,7 +18,7 @@ extension Block {
 }
 
 extension ComponentStory {
-    package static let playback = ComponentStory(
+    static let playback = ComponentStory(
         "playback", "Playback", "play.rectangle",
         "Select a passage, follow a streaming reply or scroll a long history.",
         variants: ["Conversation", "Streaming", "Long history"],
@@ -101,7 +102,7 @@ extension ComponentStory {
         }
     }
 
-    package static let transcriptBlocks: [ComponentStory] = [
+    static let transcriptBlocks: [ComponentStory] = [
         block(
             "User Message", "person.bubble", "Check the bubble width, line breaks and text selection.",
             [

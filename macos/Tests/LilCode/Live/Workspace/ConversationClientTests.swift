@@ -1,5 +1,6 @@
 import AppKit
 import DependenciesTestSupport
+import LilCodeFixtures
 import LilCodeSDK
 import Testing
 

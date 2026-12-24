@@ -4,12 +4,17 @@ import LilCodeUI
 /// A provider grants access to individual previews. Markdown alone cannot
 /// cause a network request or a read from the local file system.
 @MainActor
-struct TranscriptAssets {
+package struct TranscriptAssets {
     private(set) var revision = UUID()
-    var images: [String: () -> NSImage?] = [:] { didSet { revision = UUID() } }
-    var files: [String: String] = [:] { didSet { revision = UUID() } }
+    package var images: [String: () -> NSImage?] = [:] { didSet { revision = UUID() } }
+    package var files: [String: String] = [:] { didSet { revision = UUID() } }
 
-    var openWeb: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    package var openWeb: (URL) -> Void = { NSWorkspace.shared.open($0) }
+
+    package init(images: [String: () -> NSImage?] = [:], files: [String: String] = [:]) {
+        self.images = images
+        self.files = files
+    }
 
     enum Destination: Equatable {
         case web(URL)
@@ -34,7 +39,7 @@ struct TranscriptAssets {
     }
 
     /// Resolve again on activation in case a provider withdrew an attachment.
-    func open(_ link: String, from sender: Reading) {
+    package func open(_ link: String, from sender: Reading) {
         switch destination(link) {
         case .web(let url): openWeb(url)
         case .file(let key):
@@ -48,7 +53,7 @@ struct TranscriptAssets {
     }
 }
 
-final class TranscriptButton: ActionButton {
+package final class TranscriptButton: ActionButton {
 
     private let circular: Bool
 
@@ -63,7 +68,7 @@ final class TranscriptButton: ActionButton {
     }
     required init?(coder: NSCoder) { nil }
 
-    override func draw(_ dirtyRect: NSRect) {
+    package override func draw(_ dirtyRect: NSRect) {
         if circular {
             let ring = NSBezierPath(ovalIn: bounds.insetBy(dx: 0.5, dy: 0.5))
             NSColor.textBackgroundColor.setFill()
@@ -80,7 +85,7 @@ final class TranscriptButton: ActionButton {
         setAccessibilityLabel(name)
     }
 
-    override func keyDown(with event: NSEvent) {
+    package override func keyDown(with event: NSEvent) {
         if event.keyCode == 36 || event.keyCode == 76 { performClick(nil) } else { super.keyDown(with: event) }
     }
 

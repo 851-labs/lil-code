@@ -1,22 +1,22 @@
 import AppKit
 import LilCodeUI
 
-final class Content: Surface {
-    let palette = CommandPalette()
-    let model: ConversationModel
+package final class Content: Surface {
+    package let palette = CommandPalette()
+    package let model: ConversationModel
     let sidebar: Sidebar
     let preferences: DisplayPreferences
-    let motion = PanelMotion()
+    package let motion = PanelMotion()
     let actions = SidebarActions()
     let actionView: NSView
     private(set) var history: NavigationHistory<Composer.DraftKey>
     private let center = Surface(.windowBackgroundColor)
-    var openSettings: (SettingsSection) -> Void = { _ in }
-    var onModelChange: () -> Void = {}
+    package var openSettings: (SettingsSection) -> Void = { _ in }
+    package var onModelChange: () -> Void = {}
     private var previousWidth: CGFloat = 0
-    let composer: Composer
+    package let composer: Composer
     let context: ContextBar
-    let transcript = Transcript()
+    package let transcript = Transcript()
     private(set) var inspectorButton: ToolbarPanelButton?
     private lazy var inspectorToggle: ToolbarPanelButton = {
         let button = ChangesView.makeToggle()
@@ -42,7 +42,7 @@ final class Content: Surface {
     private var previousProfile: ConnectedState.Profile?
     private let output = TranscriptRefresh()
 
-    init(model: ConversationModel, preferences: DisplayPreferences = DisplayPreferences()) {
+    package init(model: ConversationModel, preferences: DisplayPreferences = DisplayPreferences()) {
         actionView = actions.glassView()
         self.model = model
         history = NavigationHistory(
@@ -102,7 +102,7 @@ final class Content: Surface {
         refresh()
     }
     required init?(coder: NSCoder) { nil }
-    override var mouseDownCanMoveWindow: Bool { false }
+    package override var mouseDownCanMoveWindow: Bool { false }
 
     fileprivate var windowTitle: String {
         let prefix = projectTitle.stringValue.isEmpty ? "" : "\(projectTitle.stringValue) / "
@@ -299,7 +299,7 @@ final class Content: Surface {
         }
     }
 
-    func toggleChanges() {
+    package func toggleChanges() {
         guard let inspectorButton, let thread = model.current else { return }
         if changes == nil { mountInspector(inspectorButton) }
         reviewing.toggle()
@@ -319,7 +319,7 @@ final class Content: Surface {
     // Stop beside the fixed toggle when there isn't room for the trailing inset.
     private var actionsX: CGFloat { max(140, motion.value.x.rounded() - 8 - SidebarActions.width) }
 
-    override func viewWillMove(toWindow newWindow: NSWindow?) {
+    package override func viewWillMove(toWindow newWindow: NSWindow?) {
         if newWindow == nil {
             motion.finish()
             output.cancel()
@@ -357,7 +357,7 @@ final class Content: Surface {
         place(changes.title, at: split + 16, width: width - 76)
     }
 
-    override func layout() {
+    package override func layout() {
         super.layout()
         let w = bounds.width
         let h = bounds.height
@@ -458,7 +458,7 @@ final class Content: Surface {
     }
 }
 
-@MainActor func makeWindow(content: Content, size: CGSize) -> NSWindow {
+@MainActor package func makeWindow(content: Content, size: CGSize) -> NSWindow {
     let window = AppWindow(
         contentRect: NSRect(origin: .zero, size: size),
         styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],

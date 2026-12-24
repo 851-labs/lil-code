@@ -1,7 +1,8 @@
 import AppKit
+import LilCodeClient
 
 extension ComponentStory {
-    package static let transcript = ComponentStory(
+    static let transcript = ComponentStory(
         "transcript", "Transcript", "text.bubble",
         "Explore seven examples from a Codex conversation. Use the table of contents to move between them.",
         variants: CodexExample.allCases.map(\.title),

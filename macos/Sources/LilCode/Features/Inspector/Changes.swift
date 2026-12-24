@@ -1,16 +1,16 @@
 import Foundation
 
-struct FileChange: Equatable, Identifiable {
-    let path: String
-    let patch: String
+package struct FileChange: Equatable, Identifiable {
+    package let path: String
+    package let patch: String
     var preexisting = false
-    var id: String { (preexisting ? "before:" : "after:") + path }
+    package var id: String { (preexisting ? "before:" : "after:") + path }
     var added: Int { patch.split(separator: "\n").filter { $0.hasPrefix("+") && !$0.hasPrefix("+++") }.count }
     var removed: Int { patch.split(separator: "\n").filter { $0.hasPrefix("-") && !$0.hasPrefix("---") }.count }
 }
 
 extension MockClient {
-    static let existing = FileChange(
+    package static let existing = FileChange(
         path: "README.md",
         patch: """
             @@ -4,2 +4,3 @@
@@ -19,7 +19,7 @@ extension MockClient {
              Open a project to begin.
             """, preexisting: true)
 
-    static let pinnedPatch = FileChange(
+    package static let pinnedPatch = FileChange(
         path: "Sources/ThreadList.swift",
         patch: """
             @@ -18,4 +18,8 @@
@@ -34,7 +34,7 @@ extension MockClient {
              }
             """)
 
-    static func approvedPatch(_ request: Approval) -> FileChange {
+    package static func approvedPatch(_ request: Approval) -> FileChange {
         if request.id == review.id {
             return FileChange(
                 path: "Tests/SidebarTests.swift",

@@ -3,7 +3,7 @@ import LilCodeUI
 import SourceHighlights
 
 /// TextKit handles mouse selection, keyboard copy and VoiceOver for the transcript.
-final class Reading: NSTextView, NSTextViewDelegate, NSLayoutManagerDelegate, HoverTracking {
+package final class Reading: NSTextView, NSTextViewDelegate, NSLayoutManagerDelegate, HoverTracking {
     static let chip = NSAttributedString.Key("LilCodeInlineCode")
     static let quoteDepth = NSAttributedString.Key("LilCodeQuoteDepth")
     static let rule = NSAttributedString.Key("LilCodeRule")
@@ -12,7 +12,7 @@ final class Reading: NSTextView, NSTextViewDelegate, NSLayoutManagerDelegate, Ho
     private var hoveredLink: NSRange?
     private var tables: [MarkdownTable.Layout] = []
 
-    init(markdown: Bool = false) {
+    package init(markdown: Bool = false) {
         drawsMarkdown = markdown
         let storage = NSTextStorage()
         let layout = NSLayoutManager()
@@ -48,7 +48,7 @@ final class Reading: NSTextView, NSTextViewDelegate, NSLayoutManagerDelegate, Ho
     // TextKit puts line spacing below the glyphs and omits it on the last line.
     // Center the text inside the native selection without putting a raised
     // baseline in the attributed string copied to other apps.
-    nonisolated func layoutManager(
+    package nonisolated func layoutManager(
         _ manager: NSLayoutManager, shouldSetLineFragmentRect line: UnsafeMutablePointer<NSRect>,
         lineFragmentUsedRect used: UnsafeMutablePointer<NSRect>,
         baselineOffset baseline: UnsafeMutablePointer<CGFloat>,
@@ -73,12 +73,13 @@ final class Reading: NSTextView, NSTextViewDelegate, NSLayoutManagerDelegate, Ho
         return true
     }
 
-    func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
+    package func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
         if let value = link as? String { onLink(value) }
         return true
     }
 
-    func textView(_ textView: NSTextView, willDisplayToolTip tooltip: String, forCharacterAt index: Int) -> String?
+    package func textView(_ textView: NSTextView, willDisplayToolTip tooltip: String, forCharacterAt index: Int)
+        -> String?
     {
         guard let window, receivesHover(at: window.mouseLocationOutsideOfEventStream) else { return nil }
         return tooltip
@@ -86,34 +87,34 @@ final class Reading: NSTextView, NSTextViewDelegate, NSLayoutManagerDelegate, Ho
 
     // TextKit tracking areas can still fire when a picker covers the text.
     // Check the frontmost view before letting TextKit change the cursor.
-    override func cursorUpdate(with event: NSEvent) {
+    package override func cursorUpdate(with event: NSEvent) {
         guard receivesHover(at: event.locationInWindow) else { return }
         super.cursorUpdate(with: event)
     }
 
-    override func mouseEntered(with event: NSEvent) {
+    package override func mouseEntered(with event: NSEvent) {
         guard receivesHover(at: event.locationInWindow) else { return cancelHover() }
         super.mouseEntered(with: event)
         updateLinkHover(event.locationInWindow)
     }
 
-    override func mouseMoved(with event: NSEvent) {
+    package override func mouseMoved(with event: NSEvent) {
         guard receivesHover(at: event.locationInWindow) else { return cancelHover() }
         super.mouseMoved(with: event)
         updateLinkHover(event.locationInWindow)
     }
 
-    override func mouseExited(with event: NSEvent) {
+    package override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
         cancelHover()
     }
 
-    override func viewWillMove(toWindow newWindow: NSWindow?) {
+    package override func viewWillMove(toWindow newWindow: NSWindow?) {
         cancelHover()
         super.viewWillMove(toWindow: newWindow)
     }
 
-    func cancelHover() {
+    package func cancelHover() {
         guard let range = hoveredLink else { return }
         hoveredLink = nil
         if NSMaxRange(range) <= (textStorage?.length ?? 0) {
@@ -150,7 +151,7 @@ final class Reading: NSTextView, NSTextViewDelegate, NSLayoutManagerDelegate, Ho
         return range
     }
 
-    override func writeSelection(to board: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+    package override func writeSelection(to board: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
         // Preserve tab-separated cells for plain text. AppKit writes the native
         // table for rich text destinations and uses a legacy type for plain text.
         if drawsMarkdown, type == .string || type.rawValue == "NSStringPboardType", let storage = textStorage {
@@ -171,7 +172,7 @@ final class Reading: NSTextView, NSTextViewDelegate, NSLayoutManagerDelegate, Ho
         return super.writeSelection(to: board, type: type)
     }
 
-    override func keyDown(with event: NSEvent) {
+    package override func keyDown(with event: NSEvent) {
         // Let Tab traverse individual link spans in document order.
         if let storage = textStorage {
             let selection = selectedRange()
@@ -209,7 +210,7 @@ final class Reading: NSTextView, NSTextViewDelegate, NSLayoutManagerDelegate, Ho
         super.keyDown(with: event)
     }
 
-    override func drawBackground(in rect: NSRect) {
+    package override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
         guard drawsMarkdown, let layoutManager, let textContainer, let textStorage else { return }
         let glyphs = layoutManager.glyphRange(forBoundingRect: rect, in: textContainer)
@@ -254,7 +255,7 @@ final class Reading: NSTextView, NSTextViewDelegate, NSLayoutManagerDelegate, Ho
     }
 
     /// Use the actual TextKit container for wrapping, list indents and paragraph gaps.
-    func measure(width: CGFloat) -> CGFloat {
+    package func measure(width: CGFloat) -> CGFloat {
         guard let layoutManager, let textContainer else { return 0 }
         if frame.width != width {
             for table in tables { table.fit(width: width) }
@@ -347,7 +348,7 @@ package enum ReplyFont {
     }
 }
 
-enum Typeset {
+package enum Typeset {
     static func text(_ string: String, mono: Bool = false, color: NSColor = .textColor) -> NSAttributedString {
         let style = NSMutableParagraphStyle()
         if mono {
@@ -366,7 +367,7 @@ enum Typeset {
     // A short preview never waits on a long background scan.
     private static let preview = SourceHighlighter()
 
-    static func code(_ string: String, language: String) -> NSAttributedString {
+    package static func code(_ string: String, language: String) -> NSAttributedString {
         highlighted(string, as: .file(language))
     }
 
@@ -420,25 +421,25 @@ private actor CodeWorker {
     }
 }
 
-final class BlockRow: Surface {
-    let body = Reading()
-    private(set) lazy var codeScroll = HorizontalScrollView()
+package final class BlockRow: Surface {
+    package let body = Reading()
+    package private(set) lazy var codeScroll = HorizontalScrollView()
     private var measurement: (width: CGFloat, height: CGFloat)?
     private lazy var filename = NSTextField(labelWithString: "")
     private(set) lazy var copy = TranscriptButton("doc.on.doc", "Copy code")
-    private(set) lazy var wrap = TranscriptButton("arrow.turn.down.left", "Wrap lines")
+    package private(set) lazy var wrap = TranscriptButton("arrow.turn.down.left", "Wrap lines")
     let panel = NSBox()
     private lazy var codeIcon = NSImageView()
     private var language: String?
-    private(set) var wrapped = false
-    var toggleWrap: () -> Void = {}
+    package private(set) var wrapped = false
+    package var toggleWrap: () -> Void = {}
     private var content = NSAttributedString()
     private var block: Block?
     private var highlight: Task<Void, Never>?
     private var expanded = false
-    var toggle: () -> Void = {}
+    package var toggle: () -> Void = {}
 
-    init() {
+    package init() {
         super.init()
         panel.titlePosition = .noTitle
         panel.boxType = .custom
@@ -511,7 +512,7 @@ final class BlockRow: Surface {
 
     @objc private func disclose() { toggle() }
 
-    func setWrapped(_ value: Bool) {
+    package func setWrapped(_ value: Bool) {
         guard wrapped != value else { return }
         wrapped = value
         measurement = nil
@@ -543,7 +544,7 @@ final class BlockRow: Surface {
         return Typeset.text(source, mono: !target.isReply)
     }
 
-    func show(_ block: Block, expanded: Bool, language: String? = nil) {
+    package func show(_ block: Block, expanded: Bool, language: String? = nil) {
         guard self.language != language || self.expanded != expanded || !block.matchesForDisplay(self.block) else {
             return
         }
@@ -623,7 +624,7 @@ final class BlockRow: Surface {
         body.display(content, keepingPrefix: keepColors)
     }
 
-    func arrange(width w: CGFloat) -> CGFloat {
+    package func arrange(width w: CGFloat) -> CGFloat {
         if let measurement, measurement.width == w { return measurement.height }
         let height = layoutBlock(width: w)
         measurement = (w, height)

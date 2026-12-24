@@ -1,35 +1,37 @@
 import AppKit
+import LilCodeClient
+import LilCodeFixtures
 import LilCodeUI
 
 /// An example owns one instance of a real view. No app-global selection or
 /// fixture state is needed, even if a developer opens two Pixelbook windows.
 @MainActor
-package final class ComponentExample {
+final class ComponentExample {
     /// Page geometry stays fixed as the user moves between stories. A demo
     /// can cap its own width inside the column, or fill it like a reference table.
-    package static let columnWidth: CGFloat = 820
-    package let view: NSView
+    static let columnWidth: CGFloat = 820
+    let view: NSView
     private let flexibleWidths: ClosedRange<CGFloat>
     /// A fixed-size panel can give way to a resizable window in the same example.
     var fixedSize: CGSize? { didSet { needsMeasurement() } }
-    package var widths: ClosedRange<CGFloat> {
+    var widths: ClosedRange<CGFloat> {
         guard let fixedSize else { return flexibleWidths }
         return fixedSize.width...fixedSize.width
     }
-    package var didChange: (String) -> Void = { _ in }
-    package var needsMeasurement: () -> Void = {}
-    package var note = ""
-    package var source: ExampleSource?
-    package var toolbarPicker: ToolbarPicker?
+    var didChange: (String) -> Void = { _ in }
+    var needsMeasurement: () -> Void = {}
+    var note = ""
+    var source: ExampleSource?
+    var toolbarPicker: ToolbarPicker?
     /// Only opt in if rebuilding this example restores meaningful state.
     /// Selection, copy feedback and code disclosure have their own controls.
-    package let hasResettableState: Bool
-    package var onFirstDisplay: (() -> Void)?
-    package var activate: () -> Void = {}
-    package var stop: () -> Void = {}
+    let hasResettableState: Bool
+    var onFirstDisplay: (() -> Void)?
+    var activate: () -> Void = {}
+    var stop: () -> Void = {}
     private let measure: (CGFloat, CGFloat) -> CGFloat
 
-    package init(
+    init(
         _ view: NSView, widths: ClosedRange<CGFloat> = 280...ComponentExample.columnWidth,
         resettable: Bool = false, measure: @escaping (CGFloat, CGFloat) -> CGFloat
     ) {
@@ -39,7 +41,7 @@ package final class ComponentExample {
         self.measure = measure
     }
 
-    package func height(width: CGFloat, available: CGFloat) -> CGFloat {
+    func height(width: CGFloat, available: CGFloat) -> CGFloat {
         fixedSize?.height ?? ceil(measure(width, available))
     }
 }
@@ -47,18 +49,18 @@ package final class ComponentExample {
 /// Pixelbook code samples use the transcript’s source highlighter and the same
 /// TextKit container for wrapping, selection, copying and accessibility.
 @MainActor
-package final class ExampleSource {
-    package enum Language: String {
+final class ExampleSource {
+    enum Language: String {
         case swift = "Swift"
         case markdown = "Markdown"
     }
 
-    package let language: Language
-    package let isCollapsible: Bool
+    let language: Language
+    let isCollapsible: Bool
     private let reading = Reading()
-    package var text: NSTextView { reading }
+    var text: NSTextView { reading }
 
-    package init(_ source: String, language: Language = .swift, isCollapsible: Bool = true) {
+    init(_ source: String, language: Language = .swift, isCollapsible: Bool = true) {
         self.language = language
         self.isCollapsible = isCollapsible
         let colored = Typeset.code(source, language: language.rawValue.lowercased())
@@ -80,27 +82,26 @@ package final class ExampleSource {
             }
             if let tint = palette[color] { display.addAttribute(.foregroundColor, value: tint, range: range) }
         }
-        reading.display(display)
+        reading.textStorage?.setAttributedString(display)
     }
 
-    package func height(for width: CGFloat) -> CGFloat {
+    func height(for width: CGFloat) -> CGFloat {
         reading.measure(width: width)
     }
 }
 
-/// Package-only examples keep internal models and AppKit subclasses out of
-/// the browser. Each variant is a fresh, independently interactive fixture.
+/// Each gallery variant creates a fresh, independently interactive example.
 @MainActor
-package struct ComponentStory {
-    package let id: String
-    package let title: String
-    package let symbol: String
-    package let help: String
-    package let variants: [String]
-    package let keywords: [String]
+struct ComponentStory {
+    let id: String
+    let title: String
+    let symbol: String
+    let help: String
+    let variants: [String]
+    let keywords: [String]
     private let build: @MainActor (Int) -> ComponentExample
 
-    package init(
+    init(
         _ id: String, _ title: String, _ symbol: String, _ help: String,
         variants: [String] = ["Default"], keywords: [String] = [],
         build: @escaping @MainActor (Int) -> ComponentExample
@@ -115,7 +116,7 @@ package struct ComponentStory {
         self.build = build
     }
 
-    package func make(_ variant: Int = 0) -> ComponentExample {
+    func make(_ variant: Int = 0) -> ComponentExample {
         precondition(variants.indices.contains(variant))
         return build(variant)
     }
@@ -127,5 +128,13 @@ final class ExampleGroup: Surface {
     override func layout() {
         super.layout()
         arrange(bounds.size)
+    }
+}
+
+extension ExampleWorkspace {
+    /// Keep the workspace alive while its example is mounted.
+    func attach(to example: ComponentExample) {
+        didChange = { [weak example] message in example?.didChange(message) }
+        example.stop = stop
     }
 }

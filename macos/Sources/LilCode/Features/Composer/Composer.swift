@@ -1,8 +1,8 @@
 import AppKit
 import LilCodeUI
 
-final class Composer: Surface, NSTextViewDelegate {
-    let editor = NSTextView()
+package final class Composer: Surface, NSTextViewDelegate {
+    package let editor = NSTextView()
     private lazy var scroll = scrollView(editor)
     let material: NSView
     let controls = Surface()
@@ -86,10 +86,10 @@ final class Composer: Surface, NSTextViewDelegate {
     }
     private var selections: [DraftKey: NSRange] = [:]
     private var undoHistory: [DraftKey: UndoManager] = [:]
-    var openAccounts: () -> Void = {}
-    var heightChanged: () -> Void = {}
+    package var openAccounts: () -> Void = {}
+    package var heightChanged: () -> Void = {}
     var draftPresenceChanged: () -> Void = {}
-    private(set) var height: CGFloat = 104
+    package private(set) var height: CGFloat = 104
 
     struct DraftKey: Hashable {
         let project: String
@@ -105,7 +105,7 @@ final class Composer: Surface, NSTextViewDelegate {
         }
     }
 
-    init(model: ConversationModel) {
+    package init(model: ConversationModel) {
         self.model = model
         if #available(macOS 26, *) {
             let glass = NSGlassEffectView()
@@ -358,7 +358,7 @@ final class Composer: Surface, NSTextViewDelegate {
         engine.toolTip = "Choose a \(provider) model"
     }
 
-    func refresh() {
+    package func refresh() {
         let key = DraftKey(model)
         let value = model.draft
         let draftIdentity = model.connection?.state.freshIdentity
@@ -463,7 +463,7 @@ final class Composer: Surface, NSTextViewDelegate {
         window?.makeFirstResponder(editor)
     }
 
-    func undoManager(for view: NSTextView) -> UndoManager? {
+    package func undoManager(for view: NSTextView) -> UndoManager? {
         guard let previousKey else { return nil }
         if let manager = undoHistory[previousKey] { return manager }
         let manager = UndoManager()
@@ -472,7 +472,7 @@ final class Composer: Surface, NSTextViewDelegate {
         return manager
     }
 
-    func textDidChange(_ notification: Notification) {
+    package func textDidChange(_ notification: Notification) {
         let text = editor.string
         let changed = model.selected != nil && model.draft.text.isEmpty != text.isEmpty
         model.draft.text = text
@@ -481,7 +481,7 @@ final class Composer: Surface, NSTextViewDelegate {
         updateHeight()
     }
 
-    func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+    package func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
         guard !textView.hasMarkedText(), commandSelector == #selector(NSResponder.insertNewline(_:)) else {
             return false
         }
@@ -513,7 +513,7 @@ final class Composer: Surface, NSTextViewDelegate {
         }
     }
 
-    override func layout() {
+    package override func layout() {
         super.layout()
         let w = bounds.width
         let h = bounds.height

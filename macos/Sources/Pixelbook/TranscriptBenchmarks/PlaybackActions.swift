@@ -1,4 +1,5 @@
 import AppKit
+import LilCodeClient
 
 extension TranscriptPlayback {
     static var toolExamples: [Conversation] {
@@ -19,7 +20,7 @@ extension TranscriptPlayback {
         ]
     }
 
-    package enum Action: String, CaseIterable, Codable, Sendable {
+    enum Action: String, CaseIterable, Codable, Sendable {
         case completed, work, searches, collapse, reopen, richAnswer
         case stopped, pan48, images48, running, pan15, images15, mixedCalls, approval, diff, failure
     }
@@ -51,13 +52,13 @@ extension TranscriptPlayback {
             && (!loaded || (strip.tiles[first]?.isEnabled == false && strip.tiles[first + 1]?.isEnabled == true))
     }
 
-    package func perform(_ action: Action) -> Bool {
+    func perform(_ action: Action) -> Bool {
         let plan = transcript.plan
         let work = plan.nodes.first { $0.id.part == .work }
         let group = work?.children.first { $0.id.part == .group }
         func toggle(_ id: Transcript.ID?) -> Bool {
-            guard let id, let row = transcript.views[id] as? ToolRow else { return false }
-            row.header.invoke()
+            guard let id, let button = transcript.disclosureButton(for: id) else { return false }
+            button.invoke()
             return true
         }
         func showExamples(_ index: Int) {
@@ -102,13 +103,13 @@ extension TranscriptPlayback {
         }
     }
 
-    package var textViews: [NSTextView] {
+    var textViews: [NSTextView] {
         replies.sorted { $0.frame.minY < $1.frame.minY }.flatMap { reply in
             reply.pieces.compactMap { ($0 as? NSTextView) ?? ($0 as? BlockRow)?.body }
         }
     }
 
-    package var code: NSTextView? { firstCode?.body }
+    var code: NSTextView? { firstCode?.body }
     private var firstCode: BlockRow? {
         for reply in replies {
             if let panel = reply.pieces.first(where: { $0 is BlockRow }) as? BlockRow { return panel }
@@ -116,14 +117,14 @@ extension TranscriptPlayback {
         return nil
     }
 
-    package func toggleWrap() -> Bool {
+    func toggleWrap() -> Bool {
         guard let panel = firstCode else { return false }
         let initial = panel.wrapped
         panel.wrap.invoke()
         return panel.wrapped != initial
     }
 
-    package func panCode() -> Bool {
+    func panCode() -> Bool {
         guard let panel = firstCode else { return false }
         let scroll = panel.codeScroll
         scroll.contentView.scroll(to: CGPoint(x: 120, y: 0))

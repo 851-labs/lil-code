@@ -65,22 +65,29 @@ let package = Package(
             linkerSettings: appLinkerSettings + [
                 .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])
             ]),
+        .target(
+            name: "LilCodeFixtures", dependencies: ["LilCodeClient"],
+            path: "Sources/Pixelbook/Fixtures"),
         .executableTarget(
-            name: "Pixelbook", dependencies: ["LilCodeClient", ui, transcript],
+            name: "Pixelbook", dependencies: ["LilCodeClient", "LilCodeFixtures", ui, transcript],
+            exclude: ["Fixtures"],
             linkerSettings: appLinkerSettings
         ),
         .testTarget(
-            name: "LilCodeClientTests", dependencies: ["LilCodeClient", ui, dependencies, clocks, testSupport],
+            name: "LilCodeClientTests",
+            dependencies: ["LilCodeClient", "LilCodeFixtures", ui, dependencies, clocks, testSupport],
             path: "Tests/LilCode/Features"),
         .testTarget(
             name: "LilCodeLiveTests",
-            dependencies: ["LilCodeLive", "LilCodeClient", ui, sdk, dependencies, clocks, testSupport],
+            dependencies: [
+                "LilCodeLive", "LilCodeClient", "LilCodeFixtures", ui, sdk, dependencies, clocks, testSupport,
+            ],
             path: "Tests/LilCode/Live"),
         .testTarget(
             name: "PixelbookTests",
             dependencies: [
-                "Pixelbook", "LilCodeClient", "LilCodeLive", ui, sdk, transcript, dependencies, clocks,
-                testSupport,
+                "Pixelbook", "LilCodeClient", "LilCodeFixtures", "LilCodeLive", ui, sdk, transcript,
+                dependencies, clocks, testSupport,
             ],
             path: "Tests/Pixelbook"),
     ]

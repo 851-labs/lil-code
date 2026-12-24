@@ -13,7 +13,7 @@ import Observation
         }
     }
 
-    var panelAnimations: Bool {
+    package var panelAnimations: Bool {
         didSet {
             guard panelAnimations != oldValue else { return }
             defaults?.set(panelAnimations, forKey: "LilCode.panelAnimations")

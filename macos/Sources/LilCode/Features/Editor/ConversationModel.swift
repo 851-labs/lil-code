@@ -1,6 +1,6 @@
 import Foundation
 
-enum Command {
+package enum Command {
     case newThread
     case addProject
     case chooseProject(String?)
@@ -20,15 +20,15 @@ enum Command {
     case respond(UUID, Approval, Bool)
 }
 
-@MainActor final class ConversationModel {
+@MainActor package final class ConversationModel {
     private enum Source {
         case scripted(any ConversationSamples)
         case connected(WindowConnection)
     }
 
-    private(set) lazy var conversations = ConversationFeature(editor: self)
+    package private(set) lazy var conversations = ConversationFeature(editor: self)
     private let source: Source
-    var connection: WindowConnection? {
+    package var connection: WindowConnection? {
         guard case .connected(let connection) = source else { return nil }
         return connection
     }
@@ -37,11 +37,11 @@ enum Command {
     // Only the local project picker needs a cache of inactive projects.
     private var inactive: [String: Draft] = [:]
     private var fresh = Draft()
-    private(set) var threads: [Conversation]
+    package private(set) var threads: [Conversation]
     private(set) var sections: [ThreadSection] = []
     private(set) var accounts: [Account]
-    private(set) var selected: UUID?
-    private(set) var project: String
+    package private(set) var selected: UUID?
+    package private(set) var project: String
     var projects: [String] {
         switch source {
         case .scripted(let client): client.projects
@@ -54,14 +54,18 @@ enum Command {
         case .connected(let connection): connection.state.branches
         }
     }
-    var current: Conversation? {
+    package var current: Conversation? {
         guard let selected else { return nil }
         return threads.first { $0.id == selected }
     }
-    var changed: () -> Void = {}
+    package var changed: () -> Void = {}
     var outputChanged: (UUID) -> Void = { _ in }
 
-    init(client: any ConversationSamples, history: [Conversation]? = nil, updates: WindowUpdates? = nil) {
+    package convenience init(client: any ConversationSamples, history: [Conversation]? = nil) {
+        self.init(client: client, history: history, updates: nil)
+    }
+
+    init(client: any ConversationSamples, history: [Conversation]? = nil, updates: WindowUpdates?) {
         source = .scripted(client)
         self.updates = updates
         threads = history ?? client.history
@@ -74,7 +78,7 @@ enum Command {
         }
     }
 
-    init(connection: WindowConnection) {
+    package init(connection: WindowConnection) {
         source = .connected(connection)
         project = connection.state.project
         threads = []
@@ -82,7 +86,7 @@ enum Command {
         apply(connection.state)
     }
 
-    func apply(_ state: ConnectedState) {
+    package func apply(_ state: ConnectedState) {
         guard let connection else { return }
         connection.state = state
         project = state.project
@@ -95,7 +99,7 @@ enum Command {
         changed()
     }
 
-    var draft: Draft {
+    package var draft: Draft {
         get { current?.draft ?? fresh }
         set {
             guard !browsing else { return }
@@ -168,7 +172,7 @@ enum Command {
 
     /// Buttons, shortcuts, the simulation and Pixelbook enter through the same
     /// command checks. Connected effects use server IDs and await a new snapshot.
-    func perform(_ command: Command) {
+    package func perform(_ command: Command) {
         guard connection?.state.locked != true else { return }
         switch command {
         case .newThread:

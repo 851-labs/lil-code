@@ -2,7 +2,7 @@ import AppKit
 import LilCodeUI
 
 extension ComponentStory {
-    package static let surfaces = ComponentStory(
+    static let surfaces = ComponentStory(
         "surfaces", "Surfaces", "square.on.square", "Compare AppKit materials in the current appearance.",
         variants: ["Behind window", "Within window"]
     ) { index in

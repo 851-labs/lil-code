@@ -4,7 +4,7 @@ import MarkdownBlocks
 
 /// A reply can itself be much longer than the viewport. Keep contiguous prose
 /// selectable, and mount only the prose runs and fences near the reader.
-final class MarkdownReply: Surface {
+package final class MarkdownReply: Surface {
     struct Bookmark {
         let index: Int
         let offset: CGFloat
@@ -65,12 +65,12 @@ final class MarkdownReply: Surface {
 
     var viewport: Viewport?
     private(set) var adjustment: CGFloat = 0
-    private(set) var pieces = [NSView]()
+    package private(set) var pieces = [NSView]()
     /// Only acknowledge bytes once parsing and the piece index have caught up.
     var renderedUTF8Count: Int? { pending == nil ? original?.utf8.count : nil }
-    var pieceCount: Int { index.count }
-    func piece(at i: Int) -> NSView? { mounted[i] }
-    func origin(of i: Int) -> CGFloat { heights.top(of: i) }
+    package var pieceCount: Int { index.count }
+    package func piece(at i: Int) -> NSView? { mounted[i] }
+    package func origin(of i: Int) -> CGFloat { heights.top(of: i) }
 
     /// Only small, plain text views can wait offscreen for a later reply.
     /// The parser output, links and prior layout must not travel with them.
@@ -90,13 +90,13 @@ final class MarkdownReply: Surface {
         return Bookmark(index: i, offset: y - origin(of: i))
     }
 
-    var open: (String, Reading) -> Void = { _, _ in }
-    var wrap: (Int) -> Void = { _ in }
-    var resized: () -> Void = {}
+    package var open: (String, Reading) -> Void = { _, _ in }
+    package var wrap: (Int) -> Void = { _ in }
+    package var resized: () -> Void = {}
 
     deinit { pending?.cancel() }
 
-    override func viewDidChangeEffectiveAppearance() {
+    package override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         measured.removeAll(keepingCapacity: true)
     }
@@ -114,7 +114,7 @@ final class MarkdownReply: Surface {
         }
     }
 
-    func show(_ source: String, assets: TranscriptAssets, wraps: Set<Int>, streaming: Bool = false) {
+    package func show(_ source: String, assets: TranscriptAssets, wraps: Set<Int>, streaming: Bool = false) {
         if wraps != wrapped {
             for i in wrapped.symmetricDifference(wraps) {
                 (mounted[i] as? BlockRow)?.setWrapped(wraps.contains(i))
@@ -232,7 +232,7 @@ final class MarkdownReply: Surface {
         pieces = visible.compactMap { mounted[$0] }
     }
 
-    func arrange(width: CGFloat) -> CGFloat {
+    package func arrange(width: CGFloat) -> CGFloat {
         adjustment = 0
         if width != self.width {
             self.width = width

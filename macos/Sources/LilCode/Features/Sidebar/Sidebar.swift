@@ -6,10 +6,10 @@ private final class SidebarHeader: Surface {
     override func menu(for event: NSEvent) -> NSMenu? { backgroundMenu() }
 }
 
-final class Sidebar: MaterialPane {
-    static let defaultWidth: CGFloat = 254
-    let toggle = ToolbarPanelButton("sidebar.left", Shortcut.sidebar.help("Toggle sidebar"))
-    let model: ConversationModel
+package final class Sidebar: MaterialPane {
+    package static let defaultWidth: CGFloat = 254
+    package let toggle = ToolbarPanelButton("sidebar.left", Shortcut.sidebar.help("Toggle sidebar"))
+    package let model: ConversationModel
     let list = NavigationList<SidebarRow.Item>("Threads")
     private(set) lazy var drag = SidebarDrag(sidebar: self)
     private let header = SidebarHeader()
@@ -49,7 +49,7 @@ final class Sidebar: MaterialPane {
         }
     }
 
-    init(model: ConversationModel) {
+    package init(model: ConversationModel) {
         self.model = model
         super.init()
         if model.connection != nil {
@@ -114,7 +114,7 @@ final class Sidebar: MaterialPane {
 
     func timestamp(for thread: Conversation) -> String { arrangement.timestamp(for: thread) }
 
-    func update(reveal id: UUID? = nil) {
+    package func update(reveal id: UUID? = nil) {
         guard !organizing else { return }
         let enabled = model.connection?.state.locked != true
         if newThread.isEnabled != enabled { newThread.isEnabled = enabled }
@@ -185,12 +185,12 @@ final class Sidebar: MaterialPane {
         list.apply(items, selected: selected, reveal: reveal, animated: drag.source == nil)
     }
 
-    func toggleGroup(_ group: SidebarGroup) {
+    package func toggleGroup(_ group: SidebarGroup) {
         if !arrangement.collapsed.insert(group).inserted { arrangement.collapsed.remove(group) }
         update()
     }
 
-    func groupBy(_ mode: SidebarGrouping) {
+    package func groupBy(_ mode: SidebarGrouping) {
         guard canOrganize, arrangement.grouping != mode else { return }
         arrangement.grouping = mode
         arrangement.collapsed.remove(.main)
@@ -209,7 +209,7 @@ final class Sidebar: MaterialPane {
         update()
     }
 
-    func organize(_ change: ThreadOrganization, reveal id: UUID? = nil) {
+    package func organize(_ change: ThreadOrganization, reveal id: UUID? = nil) {
         guard canOrganize else { return }
         organizing = true
         model.perform(.organize(change))
@@ -244,20 +244,20 @@ final class Sidebar: MaterialPane {
         }
     }
 
-    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { drag.update(sender) }
-    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation { drag.update(sender) }
-    override func draggingExited(_ sender: (any NSDraggingInfo)?) { drag.leave() }
-    override func prepareForDragOperation(_ sender: any NSDraggingInfo) -> Bool { drag.accepts(sender) }
-    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+    package override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { drag.update(sender) }
+    package override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation { drag.update(sender) }
+    package override func draggingExited(_ sender: (any NSDraggingInfo)?) { drag.leave() }
+    package override func prepareForDragOperation(_ sender: any NSDraggingInfo) -> Bool { drag.accepts(sender) }
+    package override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
         guard drag.accepts(sender) else { return false }
         return drag.drop(at: convert(sender.draggingLocation, from: nil))
     }
-    override func viewWillMove(toWindow newWindow: NSWindow?) {
+    package override func viewWillMove(toWindow newWindow: NSWindow?) {
         if newWindow == nil { drag.cancel(refresh: false) }
         super.viewWillMove(toWindow: newWindow)
     }
 
-    override func layout() {
+    package override func layout() {
         super.layout()
         let bar = ToolbarLayout(in: window)
         if toggle.superview === content { bar.position(toggle, x: 12) }

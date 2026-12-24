@@ -3,14 +3,14 @@ import LilCodeUI
 
 /// These choices belong to the unsent draft. A conversation keeps the
 /// account, device and checkout it was created with.
-final class ContextBar: Surface {
-    let host = ComboBox("Host", placeholder: "Search hosts…", keepsMenuInWindow: true)
-    let project = ComboBox(
+package final class ContextBar: Surface {
+    package let host = ComboBox("Host", placeholder: "Search hosts…", keepsMenuInWindow: true)
+    package let project = ComboBox(
         "Project", placeholder: "Search projects…", maximumMenuWidth: 420, keepsMenuInWindow: true)
     let location = ComboBox(
         "Location", placeholder: "Search locations…", placement: .init(alignment: .trailing),
         keepsMenuInWindow: true)
-    let branch = ComboBox(
+    package let branch = ComboBox(
         "Branch", placeholder: "Search branches…", placement: .init(alignment: .trailing), keepsMenuInWindow: true)
     private let model: ConversationModel
     private let preferences: DisplayPreferences
@@ -33,7 +33,7 @@ final class ContextBar: Surface {
     private var widths = [Composer.PickerWidth](repeating: .init(), count: 4)
     var focusEditor: () -> Void = {}
 
-    init(model: ConversationModel, preferences: DisplayPreferences = DisplayPreferences()) {
+    package init(model: ConversationModel, preferences: DisplayPreferences = DisplayPreferences()) {
         self.model = model
         self.preferences = preferences
         super.init()
@@ -57,7 +57,7 @@ final class ContextBar: Surface {
     }
     required init?(coder: NSCoder) { nil }
 
-    static func branchChoices(_ names: [String]) -> [ComboOption] {
+    package static func branchChoices(_ names: [String]) -> [ComboOption] {
         names.map { ComboOption($0, $0, symbol: "arrow.triangle.branch", section: "Branches") }
     }
 
@@ -158,7 +158,7 @@ final class ContextBar: Surface {
         return parent
     }
 
-    func refresh() {
+    package func refresh() {
         let live = model.connection?.state
         let key = Composer.DraftKey(model)
         let hidden = model.selected != nil || live?.browsing == true
@@ -217,7 +217,7 @@ final class ContextBar: Surface {
 
     private var segments: [CGRect] = []
 
-    override func draw(_ dirtyRect: NSRect) {
+    package override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         guard let last = segments.last else { return }
         let pixel = 1 / (window?.backingScaleFactor ?? 2)
@@ -236,7 +236,7 @@ final class ContextBar: Surface {
         }
     }
 
-    override func layout() {
+    package override func layout() {
         super.layout()
         let fields = [host, project, location, branch].filter { !$0.isHidden }
         guard bounds.width > 0, bounds.height > 0 else { return }

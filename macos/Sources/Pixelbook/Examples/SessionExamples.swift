@@ -1,4 +1,6 @@
 import AppKit
+import LilCodeClient
+import LilCodeFixtures
 import LilCodeUI
 
 private enum ComposerSample: String, CaseIterable {
@@ -40,7 +42,7 @@ private enum ComposerSample: String, CaseIterable {
 }
 
 extension ComponentStory {
-    package static let approval = ComponentStory(
+    static let approval = ComponentStory(
         "approval", "Approval", "checkmark.shield",
         "Allow or decline an edit. Reset to try the other action.",
         variants: ["Connected", "Disconnected", "Long path"]
@@ -54,14 +56,14 @@ extension ComponentStory {
         return turn(.waiting(request), connected: variant != 1)
     }
 
-    package static let failure = ComponentStory(
+    static let failure = ComponentStory(
         "failure", "Failure", "exclamationmark.triangle", "Retry a failed turn or check the disconnected state.",
         variants: ["Retry", "Disconnected"]
     ) { variant in
         turn(.failed("The connection closed before the reply finished."), connected: variant == 0)
     }
 
-    package static let working = ComponentStory(
+    static let working = ComponentStory(
         "working", "Working Indicator", "waveform",
         "The native progress indicator runs while a reply is streaming.",
         variants: ["This Mac", "Mac mini"]
@@ -101,7 +103,7 @@ extension ComponentStory {
         return example
     }
 
-    package static let composer = ComponentStory(
+    static let composer = ComponentStory(
         "composer", "Composer", "square.and.pencil",
         "Switch sample accounts or change access for a project. Return sends a sample turn. Shift-Return adds a line.",
         variants: ComposerSample.allCases.map(\.rawValue),
@@ -124,7 +126,7 @@ extension ComponentStory {
     }
 
     /// Keep the stress scene's local client independent of window snapshots.
-    package static func composerExample()
+    static func composerExample()
         -> (sample: ComponentExample, editor: NSTextView, draft: () -> String)
     {
         composerExample(model: ConversationModel(client: MockClient()))
@@ -188,7 +190,7 @@ extension ComponentStory {
         return (example, composer.editor, { [weak model] in model?.draft.text ?? "" })
     }
 
-    package static let location = ComponentStory(
+    static let location = ComponentStory(
         "context", "Project Bar", "arrow.triangle.branch",
         "Choose a host and project on New Thread. With project access, choose a folder or a worktree and base branch.",
         variants: ["No Project", "Local", "Worktree", "Simulated host"],
@@ -215,7 +217,7 @@ extension ComponentStory {
         return example
     }
 
-    package static let accounts = ComponentStory(
+    static let accounts = ComponentStory(
         "accounts", "Accounts", "person.crop.circle",
         "Switch saved accounts in the composer or try a simulated host connection. No credentials are used.",
         variants: ["Saved accounts", "This Mac", "Mac mini"]

@@ -1,5 +1,4 @@
 import Foundation
-import LilCodeClient
 
 enum ReadingCase: String, CaseIterable, Codable, Sendable {
     case short, chat, history, mixed, prose, code, markdown, blocks, tools, live, cancel

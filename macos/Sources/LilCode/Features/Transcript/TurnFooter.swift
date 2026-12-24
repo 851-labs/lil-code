@@ -2,7 +2,7 @@ import AppKit
 import LilCodeUI
 
 /// A transient action belongs to the live phase, separate from the immutable transcript.
-final class TurnFooter: Surface {
+package final class TurnFooter: Surface {
     private let group = NSBox()
     private let spinner = NSProgressIndicator()
     private let symbol = NSImageView()
@@ -12,10 +12,10 @@ final class TurnFooter: Surface {
     let primary = ActionButton("", "Allow once", role: .primary, size: .large)
     let secondary = ActionButton("", "Decline", role: .destructive, size: .large)
     private var phase = Phase.idle
-    var onDecision: (Approval, Bool) -> Void = { _, _ in }
-    var onRetry: () -> Void = {}
+    package var onDecision: (Approval, Bool) -> Void = { _, _ in }
+    package var onRetry: () -> Void = {}
 
-    init() {
+    package init() {
         super.init()
         group.titlePosition = .noTitle
         spinner.style = .spinning
@@ -48,7 +48,7 @@ final class TurnFooter: Surface {
         if secondary.isEnabled, case .waiting(let request) = phase { onDecision(request, false) }
     }
 
-    func show(_ phase: Phase, agent: String, available: Bool = true) {
+    package func show(_ phase: Phase, agent: String, available: Bool = true) {
         let changed = phase != self.phase
         self.phase = phase
         let running = phase == .streaming
@@ -106,7 +106,7 @@ final class TurnFooter: Surface {
         !secondary.isHidden && primaryWidth + secondaryWidth + 38 > width
     }
 
-    func height(for width: CGFloat) -> CGFloat {
+    package func height(for width: CGFloat) -> CGFloat {
         switch phase {
         case .idle: 0
         case .streaming: 28
@@ -115,7 +115,7 @@ final class TurnFooter: Surface {
         }
     }
 
-    override func layout() {
+    package override func layout() {
         super.layout()
         let w = bounds.width
         if phase == .streaming {

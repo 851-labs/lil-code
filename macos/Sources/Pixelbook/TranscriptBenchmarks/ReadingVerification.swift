@@ -1,5 +1,4 @@
 import AppKit
-import LilCodeClient
 
 extension ReadingVisit {
     /// Keep snapshots, glyph inspection, link traversal and pasteboard reads away

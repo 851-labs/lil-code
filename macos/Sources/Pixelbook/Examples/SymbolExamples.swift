@@ -2,7 +2,7 @@ import AppKit
 import LilCodeUI
 
 extension ComponentStory {
-    package static let symbols = ComponentStory(
+    static let symbols = ComponentStory(
         "symbols", "Symbols", "square.grid.2x2",
         "Compare harness artwork at different sizes and weights. Select a resource name to copy it.",
         variants: ["Harnesses"],

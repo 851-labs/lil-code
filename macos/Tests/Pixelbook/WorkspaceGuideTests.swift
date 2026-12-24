@@ -1,5 +1,6 @@
 import AppKit
 import DependenciesTestSupport
+import LilCodeFixtures
 import LilCodeUI
 import Testing
 
@@ -209,6 +210,29 @@ struct WorkspaceGuideTests {
         picker.choose("harness:opencode")
         #expect(sections[1].feedback.stringValue.contains("API key"))
         #expect(!content.model.available && picker.selectedID == nil)
+    }
+
+    @Test func resettingAnExampleDisconnectsOnlyItsOldWorkspace() throws {
+        let (window, gallery) = fixture(.welcome)
+        defer {
+            gallery.stage.clear()
+            window.close()
+        }
+        let section = gallery.stage.sections[1]
+        let old = try control(Content.self, in: section).model
+        old.perform(.addAccount)
+        #expect(section.feedback.stringValue == "Added Codex")
+        try #require(section.resetButton).invoke()
+
+        let fresh = try control(Content.self, in: section).model
+        #expect(fresh !== old)
+        old.perform(.addAccount)
+        #expect(section.feedback.stringValue.isEmpty)
+        #expect(old.connection?.state.accounts.map(\.id) == [ExampleWorkspace.codex.id])
+        #expect(fresh.connection?.state.accounts.isEmpty == true)
+        fresh.perform(.addAccount)
+        #expect(section.feedback.stringValue == "Added Codex")
+        #expect(fresh.connection?.state.accounts.map(\.id) == [ExampleWorkspace.codex.id])
     }
 
     @Test func sharedHistoryKeepsRepliesWithTheOriginalHarness() throws {

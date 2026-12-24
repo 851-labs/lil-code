@@ -1,20 +1,24 @@
 import Foundation
+import LilCodeClient
 
 /// Drive the same window intents as the app without opening a folder, looking
 /// up credentials or starting a service. Every section gets its own snapshots.
-@MainActor final class ExampleWorkspace {
-    static let codex = ConnectedState.Account(id: "codex", name: "Codex", provider: "Codex", subscription: true)
-    static let claude = ConnectedState.Account(
+@MainActor package final class ExampleWorkspace {
+    package static let codex = ConnectedState.Account(
+        id: "codex", name: "Codex", provider: "Codex", subscription: true)
+    package static let claude = ConnectedState.Account(
         id: "claude", name: "Claude Code", provider: "Claude Code", subscription: true)
-    static let api = ConnectedState.Account(id: "api", name: "Studio", provider: "Codex", subscription: false)
-    static let none = ConnectedState.Account(id: "", name: "", provider: "", subscription: false)
-    static let harnesses: [ConnectedState.Harness] = [
+    package static let api = ConnectedState.Account(
+        id: "api", name: "Studio", provider: "Codex", subscription: false)
+    private static let none = ConnectedState.Account(id: "", name: "", provider: "", subscription: false)
+    private static let harnesses: [ConnectedState.Harness] = [
         .init(id: "codex", name: "Codex", setup: .subscription),
         .init(id: "claude", name: "Claude Code", setup: .subscription),
         .init(id: "opencode", name: "OpenCode", setup: .key),
     ]
-    static let fieldbook = ConnectedState.Project(id: "work", name: "Fieldbook", path: "/Samples/Work/Fieldbook")
-    static let folders = [
+    package static let fieldbook = ConnectedState.Project(
+        id: "work", name: "Fieldbook", path: "/Samples/Work/Fieldbook")
+    package static let folders = [
         fieldbook,
         ConnectedState.Project(id: "home", name: "Fieldbook", path: "/Samples/Home/Fieldbook"),
         ConnectedState.Project(id: "chats", name: "Chats", path: "/Samples/Work/Chats"),
@@ -32,13 +36,13 @@ import Foundation
     }
     private var saved: [Scope: Page] = [:]
     private var displaced: [Scope: [SavedDraft]] = [:]
-    private(set) var drafts: WindowDrafts {
+    package private(set) var drafts: WindowDrafts {
         didSet { bindConversations() }
     }
-    private weak var example: ComponentExample?
-    let model: ConversationModel
+    package var didChange: (String) -> Void = { _ in }
+    package let model: ConversationModel
 
-    init(
+    package init(
         account: ConnectedState.Account = codex, project: ConnectedState.Project? = nil,
         input: ConnectedState.Input = .init(), firstRun: Bool = false, sampleHistory: Bool = false,
         secondProject: ConnectedState.Project? = nil
@@ -77,12 +81,10 @@ import Foundation
         show(state)
     }
 
-    func attach(to example: ComponentExample) {
-        self.example = example
-        example.stop = { [self] in
-            model.changed = {}
-            model.connection?.send = { _ in }
-        }
+    package func stop() {
+        didChange = { _ in }
+        model.changed = {}
+        model.connection?.send = { _ in }
     }
 
     private static func start(_ account: ConnectedState.Account, _ project: ConnectedState.Project?)
@@ -118,7 +120,7 @@ import Foundation
                     !state.projects.contains { $0.id == folder.id }
                 })
             else {
-                example?.didChange("All sample projects added")
+                didChange("All sample projects added")
                 return
             }
             state.projects.append(folder)
@@ -130,7 +132,7 @@ import Foundation
             return
         case .chooseHarness(let id):
             guard let next = [Self.codex, Self.claude].first(where: { $0.id == id }) else {
-                example?.didChange("Set up OpenCode with an API key and model in Accounts")
+                didChange("Set up OpenCode with an API key and model in Accounts")
                 return
             }
             state.accounts.append(next)
@@ -145,11 +147,11 @@ import Foundation
                     !state.accounts.contains { $0.id == account.id }
                 })
             else {
-                example?.didChange("Both sample subscriptions are connected")
+                didChange("Both sample subscriptions are connected")
                 return
             }
             state.accounts.append(next)
-            example?.didChange("Added \(next.name)")
+            didChange("Added \(next.name)")
         case .select(let id):
             if id == nil, state.projectID != nil {
                 switchTo(state, accountID: state.accountID, projectID: nil, newThread: true)
@@ -339,8 +341,6 @@ import Foundation
             row.status = .idle
             row.messages.append(.notice(id: UUID().uuidString, text: "Stopped"))
         }
-        var receipt = ConversationReceipt(threadID: row.id)
-        receipt.update = .row(row)
-        return receipt
+        return ConversationReceipt(row: row)
     }
 }

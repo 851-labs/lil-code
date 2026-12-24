@@ -1,5 +1,4 @@
 import AppKit
-import LilCodeClient
 import LilCodeUI
 
 /// Small, copyable usage examples of the public API. Keep the gallery's

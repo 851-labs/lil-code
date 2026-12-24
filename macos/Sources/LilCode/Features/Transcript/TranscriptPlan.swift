@@ -2,19 +2,21 @@ import Foundation
 
 /// Presentation state is local to a window. The same thread can be read at
 /// different depths without changing the conversation or rerunning any tool.
-struct TranscriptChoices {
-    typealias ID = TranscriptNode.ID
+package struct TranscriptChoices {
+    package typealias ID = TranscriptNode.ID
     private(set) var open: [ID: Bool] = [:]
     private(set) var wrapped = Set<ID>()
     private(set) var offsets: [ID: CGFloat] = [:]
 
-    enum Action {
+    package init() {}
+
+    package enum Action {
         case expand(ID, Bool)
         case wrap(ID)
         case scroll(ID, CGFloat)
     }
 
-    mutating func reduce(_ action: Action) {
+    package mutating func reduce(_ action: Action) {
         switch action {
         case .expand(let id, let value): open[id] = value
         case .wrap(let id):
@@ -24,15 +26,15 @@ struct TranscriptChoices {
     }
 }
 
-struct TranscriptNode: Identifiable {
-    struct ID: Hashable {
-        enum Part: Hashable {
+package struct TranscriptNode: Identifiable {
+    package struct ID: Hashable {
+        package enum Part: Hashable {
             case content, work, group, call, detail, images, actions
             case fence(Int)
         }
         let turn: UUID
-        let entry: UUID
-        let part: Part
+        package let entry: UUID
+        package let part: Part
 
         func fence(_ offset: Int) -> Self { Self(turn: turn, entry: entry, part: .fence(offset)) }
     }
@@ -52,16 +54,16 @@ struct TranscriptNode: Identifiable {
         case actions(String)
     }
 
-    let id: ID
+    package let id: ID
     var body: Body
-    var children: [Self] = []
-    var initiallyOpen = false
+    package internal(set) var children: [Self] = []
+    package internal(set) var initiallyOpen = false
 
-    struct Row {
+    package struct Row {
         var node: TranscriptNode
-        let parent: ID?
+        package let parent: ID?
         let expanded: Bool?
-        var id: ID { node.id }
+        package var id: ID { node.id }
     }
 
     func appendRows(to rows: inout [Row], parent: ID?, choices: TranscriptChoices) {
@@ -75,9 +77,9 @@ struct TranscriptNode: Identifiable {
 
 /// Group structured events, never words from the transcript. The fallback for
 /// unlabeled history is an ordered sequence of ordinary, independently sized rows.
-struct TranscriptPlan {
-    typealias Node = TranscriptNode
-    private(set) var nodes = [Node]()
+package struct TranscriptPlan {
+    package typealias Node = TranscriptNode
+    package private(set) var nodes = [Node]()
     private(set) var codex = false
     private(set) var stoppedTurns = Set<UUID>()
 

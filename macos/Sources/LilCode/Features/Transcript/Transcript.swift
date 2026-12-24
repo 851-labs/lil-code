@@ -1,23 +1,23 @@
 import AppKit
 import LilCodeUI
 
-final class Transcript: Surface {
-    typealias ID = TranscriptNode.ID
-    typealias Row = TranscriptNode.Row
-    static let columnWidth: CGFloat = 736
+package final class Transcript: Surface {
+    package typealias ID = TranscriptNode.ID
+    package typealias Row = TranscriptNode.Row
+    package static let columnWidth: CGFloat = 736
     let canvas = Surface()
-    let footer = TurnFooter()
-    lazy var scroll = scrollView(canvas, forwardsAtEdges: true)
-    let latest = TranscriptButton("arrow.down", "Jump to latest", circular: true)
+    package let footer = TurnFooter()
+    package internal(set) lazy var scroll = scrollView(canvas, forwardsAtEdges: true)
+    package let latest = TranscriptButton("arrow.down", "Jump to latest", circular: true)
     private var thread: UUID?
-    private(set) var plan = TranscriptPlan()
+    package private(set) var plan = TranscriptPlan()
     private var sourceCount = 0
     private var revision: UInt64 = 0
     private(set) var streaming = false
     private var heights = RowHeights()
     private var measured: [ID: CGFloat] = [:]
     private var lastSize: CGSize = .zero
-    var toolbarHeight: CGFloat = 0 {
+    package internal(set) var toolbarHeight: CGFloat = 0 {
         didSet {
             guard toolbarHeight != oldValue else { return }
             scroll.scrollerInsets.top = toolbarHeight
@@ -30,28 +30,28 @@ final class Transcript: Surface {
     private var preferences: [UUID: TranscriptChoices] = [:]
     private var pendingAnchor: Anchor?
     private let top: CGFloat = 23
-    private(set) var choices = TranscriptChoices()
-    private(set) var follow = true
-    private(set) var rows = [Row]()
-    private(set) var views: [ID: NSView] = [:]
+    package private(set) var choices = TranscriptChoices()
+    package private(set) var follow = true
+    package private(set) var rows = [Row]()
+    package private(set) var views: [ID: NSView] = [:]
     // Rebind visible rows in place. Keep at most one small viewport of
     // empty detached controls across New Thread or a short conversation.
     private var prompts = [BlockRow]()
     private var replies = [MarkdownReply]()
     private var answers = [AnswerActions]()
-    var assets = TranscriptAssets() {
+    package var assets = TranscriptAssets() {
         didSet { if assets.revision != oldValue.revision { position() } }
     }
-    var mountedCount: Int { views.count }
+    package var mountedCount: Int { views.count }
 
     /// Keep a visible item stationary when earlier rows change height.
-    struct Anchor {
-        let id: ID
-        let offset: CGFloat
+    package struct Anchor {
+        package let id: ID
+        package let offset: CGFloat
         var piece: MarkdownReply.Bookmark?
     }
 
-    var anchor: Anchor? {
+    package var anchor: Anchor? {
         let offset = scroll.documentVisibleRect.minY - top
         let index = heights.index(at: offset)
         guard rows.indices.contains(index) else { return nil }
@@ -60,7 +60,7 @@ final class Transcript: Surface {
         return Anchor(id: id, offset: y, piece: (views[id] as? MarkdownReply)?.bookmark(at: y))
     }
 
-    init() {
+    package init() {
         super.init()
         add(scroll, latest)
         canvas.addSubview(footer)
@@ -79,7 +79,7 @@ final class Transcript: Surface {
         window?.makeFirstResponder(footer.secondary.isHidden ? footer.primary : footer.secondary)
     }
 
-    func show(_ item: Conversation?, agent: String = "Mock agent", available: Bool = true) {
+    package func show(_ item: Conversation?, agent: String = "Mock agent", available: Bool = true) {
         let switched = item?.id != thread
         if !switched, streaming, let item, item.phase == .streaming, item.entries.count == sourceCount,
             item.workRevision == revision, let tail = item.entries.last, let node = plan.updateTail(tail),
@@ -155,7 +155,7 @@ final class Transcript: Surface {
 
     /// Previews can start at any row with an explicit set of disclosure choices.
     /// They use exactly the same plan, measurements and controls as a chat window.
-    func start(_ state: TranscriptChoices, at id: ID? = nil) {
+    package func start(_ state: TranscriptChoices, at id: ID? = nil) {
         choices = state
         rebuild(restore: id.map { Anchor(id: $0, offset: -top) })
     }
@@ -175,7 +175,7 @@ final class Transcript: Surface {
         position()
         if let focused, views[focused] == nil {
             let work = ID(turn: focused.turn, entry: focused.turn, part: .work)
-            if let header = (views[work] as? ToolRow)?.header { window?.makeFirstResponder(header) }
+            if let header = disclosureButton(for: work) { window?.makeFirstResponder(header) }
         }
     }
 
@@ -197,17 +197,21 @@ final class Transcript: Surface {
         return 15
     }
 
+    package func disclosureButton(for id: ID) -> ActionButton? {
+        (views[id] as? ToolRow)?.header
+    }
+
     func toggle(_ id: ID) {
         guard let index = rows.firstIndex(where: { $0.id == id }), let open = rows[index].expanded else { return }
         let pinned = Anchor(id: id, offset: scroll.documentVisibleRect.minY - top - heights.top(of: index))
         if open, let focus = window?.firstResponder as? NSView,
-            let parent = views[id] as? ToolRow
+            let header = disclosureButton(for: id)
         {
             var hidden = Set([id])
             for row in rows[(index + 1)...] {
                 guard let ancestor = row.parent, hidden.contains(ancestor) else { break }
                 if let view = views[row.id], focus === view || focus.isDescendant(of: view) {
-                    window?.makeFirstResponder(parent.header)
+                    window?.makeFirstResponder(header)
                     break
                 }
                 hidden.insert(row.id)
@@ -341,7 +345,7 @@ final class Transcript: Surface {
         latest.place(bounds.midX - 16, bounds.height - 44, 32, 32)
     }
 
-    override func layout() {
+    package override func layout() {
         super.layout()
         if lastSize != bounds.size {
             lastSize = bounds.size

@@ -25,6 +25,11 @@ package struct ConversationReceipt {
     }
     var update = Update.workspace
 
+    package init(row: ConnectedState.Row) {
+        threadID = row.id
+        update = .row(row)
+    }
+
     package init(threadID: String) {
         self.threadID = threadID
     }
@@ -51,7 +56,7 @@ package enum ConversationFailure: Error {
         work = .deferred(run)
     }
 
-    init(immediate: @escaping @MainActor () throws -> ConversationReceipt) {
+    package init(immediate: @escaping @MainActor () throws -> ConversationReceipt) {
         confirm = nil
         work = .immediate { _ in try immediate() }
     }

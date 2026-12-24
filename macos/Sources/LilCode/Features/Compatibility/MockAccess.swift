@@ -1,7 +1,7 @@
 import Dependencies
 import Foundation
 
-enum AccessSample: String, CaseIterable {
+package enum AccessSample: String, CaseIterable {
     case current = "Current server"
     case older = "Older server"
     case newer = "Newer server"
@@ -88,11 +88,19 @@ struct AccessClient: Sendable {
 }
 
 /// Owns only the cancellable sample effect. The AppKit surface has no client.
-@MainActor final class AccessSession {
+@MainActor package final class AccessSession {
     private let client: AccessClient
     private var task: Task<Void, Never>?
     private(set) var state: AccessState
     var render: (AccessState) -> Void = { _ in }
+
+    package convenience init(sample: AccessSample) {
+        let report = sample.report
+        self.init(report, client: .sample(report, revokeOnDecision: sample == .revoked))
+    }
+
+    package var hasApproval: Bool { state.report.approval != nil }
+    package func cancel() { send(.cancel) }
 
     init(_ report: ServerReport, client: AccessClient? = nil) {
         state = AccessState(report)
