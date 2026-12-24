@@ -19,7 +19,7 @@ pub fn Transcript.review(t: Transcript, subscription: bool, now: u64) -> Approva
     if t.pending.len() != 1 { return refuse("Refresh the conversation to check which action is still pending.") }
     let item = t.pending[0]
     let thread = t.thread
-    let turn = t.turns.get_cloned(t.turns.len() - std.num.min(t.turns.len(), 1))
+    let turn = t.turns.get_view(t.turns.len() - std.num.min(t.turns.len(), 1))
     if thread.project_id is .None || thread.access != "edit" || !(turn is .Some(last) && last.access == "edit") {
         return refuse("This turn has no permission to request edits or commands.")
     }

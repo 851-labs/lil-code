@@ -14,7 +14,7 @@ enum Note {
 }
 
 /// Why a connection ended.
-enum Ending { Closed, Moved, Denied }
+@derive(Copy, Eq) enum Ending { Closed, Moved, Denied }
 
 /// A turn that streams sends many hints. Reads wait this long for more of them.
 const GATHER_MS: u64 = 35
@@ -92,7 +92,7 @@ fn Reader.pass(mut r: Reader, a: Api) -> Option<Ending> needs { Host } {
 fn clock_millis() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }
 
 /// Reads until the connection ends. `publish` gets every new snapshot.
-fn Reader.run(mut r: Reader, a: Api, notes: std.sync.Channel<Note>, publish: |mut Workspace| -> () from { publish }) -> Ending needs { Host, std.tasks.Tasks } {
+fn Reader.run(mut r: Reader, a: Api, notes: std.sync.Channel<Note>, publish: |mut Workspace| -> () from { publish }) -> Ending needs { Host } {
     loop {
         while notes.try_recv() is .Ok(note) {
             let ended = r.take(note, clock_millis())
