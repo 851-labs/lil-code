@@ -10,13 +10,13 @@ fn Link.arranged(l: Link) -> SetupAnswer needs { Bell } fails { Failure } {
 }
 
 /// Runs `body` against a new server, with `home` as the person's home folder.
-fn on_new_server(body: |Link, str| -> Result<(), Failure> from { body }) needs { Host, std.sys.Env, std.tasks.Tasks, Bell, Wake } fails { Failure, std.sys.IoError } {
+fn on_new_server(body: |Link, str| -> Result<(), Failure> from { body }) needs { Host, std.sys.Env, std.sys.Process, std.tasks.Tasks, Wake } fails { Failure, std.sys.IoError } {
     let folder = std.r#test.TempDir.with_prefix("lil-live")?
     defer std.r#test.TempDir.close_quiet(move folder)
     let home = std.sys.Fs.resolve(folder.path())?
     let p = new_profile(folder)?
     let (near, line) = link()
-    let setup = Setup { profile: p.path.clone(), files: LocalFiles { folder: "$home/app", home: home.clone() } }
+    let setup = Setup { profile: p.path.clone(), files: LocalFiles { folder: "$home/app", home: home.clone(), search: .Some(ToolSearch { home: home.clone(), root: home.clone() }) } }
     let result = scope {
         let work = fork { serve(line, setup) }
         defer std.tasks.Task.cancel(move work)
@@ -42,7 +42,7 @@ priv fn replace_a_folder(l: Link, home: str) needs { std.sys.Fs, Bell } fails { 
     assert added.projects[0].trusted && added.projects[0].project_id == id && added.folders[0].is_current
 
     l.arrange(3, .AddProject(home.clone()))
-    assert l.arranged()? is .Failed(f) && f == setup(.InvalidProject)
+    assert l.arranged()? is .Failed { failure, .. } && failure == setup(.InvalidProject)
 
     std.sys.Fs.rename(code, "$home/moved") ?? fail .Offline
     make(code)?
@@ -63,5 +63,38 @@ test "real server: a folder is added once, and noticed when it is replaced" {
         let program = server_program()
         if program.is_empty() { return }
         provide { Helper.Program(program) } { on_new_server() { l, home => try replace_a_folder(l, home) }? }
+    }
+}
+
+/// The key opens nothing, and the program does nothing.
+priv fn add_a_key(l: Link, home: str) needs { std.sys.Fs, Bell } fails { Failure } {
+    let started = l.until() { w => w.phase is .Ready }?
+    assert started.harnesses().find({ h => h.id == "codex" }) is .Some(h) && h.setup is .Install
+    install("$home/usr/local/bin/codex") ?? fail .Offline
+    l.arrange(1, .Survey)
+    let .Survey { tools, choice: .None, readable: true } = l.arranged()? else { fail .Unreadable }
+    assert tools.len() == 1
+    // The server runs without it, so it has to go first.
+    l.arrange(2, .NameKey { provider: .Codex, tools: tools.clone() })
+    let .Failed { failure, stop } = l.arranged()? else { fail .Unreadable }
+    assert failure == problem(.Configuration) && !stop.is_empty()
+    l.arrange(3, .StopServer { instance: stop, tools: tools.clone() })
+    assert l.arranged()? is .Stopped
+    l.arrange(4, .NameKey { provider: .Codex, tools: tools.clone() })
+    assert l.arranged()? is .KeyName("Codex API 1")
+    l.arrange(5, .SaveKey { provider: .Codex, tools: tools.clone(), name: "Codex API 1", key: "inert-test-value" })
+    let .Keys(keys) = l.arranged()? else { fail .Unreadable }
+    assert keys.len() == 1 && keys[0].name == "Codex API 1"
+    l.refresh()
+    let shown = l.until() { w => w.accounts.len() > started.accounts.len() }?
+    let state = shown.show(WindowScope { account: keys[0].id.clone() }, 0)
+    assert state.harnesses.find({ h => h.id == "codex" }) is .Some(h) && h.setup is .Subscription
+    assert state.accounts.find({ a => a.id == keys[0].id }) is .Some(a) && !a.subscription && !a.needs_connection && state.can_send
+}
+test "real server: a key is saved after the server was started again with its program" {
+    provide { std.sys.Host, http.TlsNone, std.tasks.PoolTasks, Doorbell, Secrets.Memory } {
+        let program = server_program()
+        if program.is_empty() { return }
+        provide { Helper.Program(program) } { on_new_server() { l, home => try add_a_key(l, home) }? }
     }
 }

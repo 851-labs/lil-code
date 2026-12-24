@@ -58,6 +58,17 @@ pub enum SetupProblem {
     TrustRequired
     /// The running server is too old to choose access for each conversation.
     OldServer
+    /// No program of this provider that the server could run.
+    MissingTool(model.LocalProvider)
+    SignInRequired(model.LocalProvider)
+    /// The program didn't say whether it is signed in.
+    Inspection(model.LocalProvider)
+    /// The account isn't what it was when it was connected.
+    AccountChanged
+    /// No such API account, or its key is gone.
+    KeyAccount
+    /// The server may have the new key or not.
+    KeyNotSaved
     /// The saved accounts and projects can't be read or written.
     Settings
 }
@@ -99,6 +110,15 @@ pub fn SetupProblem.message(p: SetupProblem) -> str {
         .InvalidProject => "Choose an accessible project folder outside protected directories."
         .TrustRequired => "The project folder changed. Use Add Project to choose it again."
         .OldServer => "Update the local server to choose access for each conversation."
+        .MissingTool(.Codex) => "Choose a trusted native Codex executable installed on this Mac."
+        .MissingTool(.Claude) => "Choose the signed native Claude Code executable installed on this Mac."
+        .MissingTool(.OpenCode) | .SignInRequired(.OpenCode) => "OpenCode requires the native v2 executable and a separately billed OpenAI API key."
+        .SignInRequired(.Codex) => "Run codex login in Terminal, sign in with ChatGPT, then retry."
+        .SignInRequired(.Claude) => "Run claude auth login in Terminal, then retry."
+        .Inspection(provider) => "Couldn’t verify ${provider.title()}. Check the installed CLI and your sign-in, then retry."
+        .AccountChanged => "The saved account changed. Check your sign-in and reconnect the account."
+        .KeyAccount => "Choose a matching API account or add a new key."
+        .KeyNotSaved => "Couldn’t confirm the save. Reload accounts before trying again."
         .Settings => "Couldn’t open saved accounts and projects. Check access to Application Support."
     }
 }

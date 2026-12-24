@@ -1,10 +1,11 @@
 /// The tools on this Mac that can answer, and what Settings needs to know about them.
 namespace model
 
-@derive(Copy, Eq, Hash) pub enum LocalProvider { Codex, Claude, OpenCode }
+@derive(Copy, Eq, Hash, Show) pub enum LocalProvider { Codex, Claude, OpenCode }
 pub fn LocalProvider.all() -> Vec<LocalProvider> { [.Codex, .Claude, .OpenCode] }
 
 pub fn LocalProvider.id(p: LocalProvider) -> str { match p { .Codex => "codex", .Claude => "claude", .OpenCode => "opencode" } }
+pub fn LocalProvider.find(id: str) -> Option<LocalProvider> { LocalProvider.all().find({ p => p.id() == id }) }
 pub fn LocalProvider.title(p: LocalProvider) -> str { match p { .Codex => "Codex", .Claude => "Claude Code", .OpenCode => "OpenCode" } }
 /// What the browser's sign-in page is called.
 pub fn LocalProvider.login_title(p: LocalProvider) -> str { if p == LocalProvider.Codex { "ChatGPT" } else { p.title() } }
@@ -54,5 +55,11 @@ fn set_tool(mut tools: Vec<ToolPath>, provider: LocalProvider, path: str) {
     /// The API account to bill, or empty for a subscription.
     pub key_account_id: str = ""
     pub model: str = ""
+}
+/// Whether the parts belong together. A lost API account must never turn into a subscription.
+pub fn AccountChoice.is_valid(c: AccountChoice) -> bool {
+    let model = if c.provider == LocalProvider.OpenCode { is_opencode_model(c.model) } else { c.model.is_empty() }
+    model && !c.executable.is_empty() && tool_path(c.tools, c.provider) == c.executable
+        && (if c.is_subscription() { c.provider.supports_subscription() } else { c.provider.supports_key() })
 }
 pub fn AccountChoice.is_subscription(c: AccountChoice) -> bool { c.key_account_id.is_empty() }

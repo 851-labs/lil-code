@@ -5,10 +5,31 @@ namespace live
 pub enum SetupJob {
     /// Accepting the folder picker is what trusts the folder.
     AddProject { path: str }
+    /// What the accounts panel starts with.
+    Survey
+    /// Looks for one provider's program again.
+    Detect { provider: model.LocalProvider }
+    LoadKeys { provider: model.LocalProvider, tools: Vec<model.ToolPath> }
+    /// A name for the account of a new key.
+    NameKey { provider: model.LocalProvider, tools: Vec<model.ToolPath> }
+    SaveKey { provider: model.LocalProvider, tools: Vec<model.ToolPath>, name: str, key: str }
+    Connect { choice: model.AccountChoice }
+    /// Connects the sign-in of a provider's program, with the programs in use.
+    ConnectTool { provider: model.LocalProvider }
+    /// Stops the server so that the next one starts with these programs.
+    StopServer { instance: str, tools: Vec<model.ToolPath> }
 }
 pub enum SetupAnswer {
     Project { id: str }
-    Failed(Failure)
+    Survey { tools: Vec<model.ToolPath>, choice: Option<model.AccountChoice>, readable: bool }
+    /// An empty path means that it isn't there.
+    Found { provider: model.LocalProvider, path: str }
+    Keys(Vec<model.LocalKeyAccount>)
+    KeyName(str)
+    Connected { account: str }
+    Stopped
+    /// `stop` is the instance in the way, if this app started it and may stop it.
+    Failed { failure: Failure, stop: str }
 }
 struct SetupNote { ticket: u64, job: SetupJob }
 
@@ -17,25 +38,53 @@ fn Setup.arrange(s: Setup, jobs: std.sync.Channel<SetupNote>, notes: std.sync.Ch
     while (try jobs.recv()) is .Ok(note) {
         let answer = match try s.perform(note.job, door) {
             .Ok(done) => done.clone()
-            .Err(f) => SetupAnswer.Failed(f.clone())
+            .Err(f) => SetupAnswer.Failed { failure: f.clone(), stop: s.stoppable(f) }
         }
-        if !(answer is .Failed(_)) { let _ = notes.try_send(.Refresh) }
+        if answer is .Project(_) | .Connected(_) | .Stopped { let _ = notes.try_send(.Refresh) }
         post(inbox, .Setup { ticket: note.ticket, answer })
     }
 }
 priv fn Setup.perform(s: Setup, job: SetupJob, door: std.sync.Semaphore) -> SetupAnswer needs { Host } fails { Failure } {
     match job {
         .AddProject(path) => .Project(s.add_project(s.owner(door)?, path)?)
+        .Survey => s.survey()
+        .Detect(provider) => .Found { provider, path: model.tool_path(s.files.detect(), provider) }
+        .LoadKeys { provider, tools } => .Keys(s.owner_with(provider, tools, door)?.key_accounts(provider)?)
+        .NameKey { provider, tools } => .KeyName(s.owner_with(provider, tools, door)?.key_name(provider)?)
+        .SaveKey { provider, tools, name, key } => {
+            let o = s.owner_with(provider, tools, door)?
+            o.save_key(provider, name, key) ?? fail setup(.KeyNotSaved)
+            .Keys(o.key_accounts(provider)?)
+        }
+        .Connect(choice) => .Connected(s.connect(choice, door)?)
+        .ConnectTool(provider) => {
+            let tools = s.files.tools()
+            .Connected(s.connect(model.AccountChoice { provider, executable: model.tool_path(tools, provider), tools }, door)?)
+        }
+        .StopServer { instance, tools } => {
+            s.stop_server(instance, tools, door)?
+            .Stopped
+        }
     }
 }
 
 /// The running server, or a new one. Two tasks must not make a new profile's credentials at once.
 fn Setup.enter(s: Setup, door: std.sync.Semaphore) -> Endpoint needs { Host } fails { Failure } {
     let profile = Profile.new(s.profile)?
-    door.with_permit(1) { => profile.attach(s.launch)? }
+    let launch = s.files.launch()
+    door.with_permit(1) { => profile.attach(launch)? }
 }
 priv fn Setup.owner(s: Setup, door: std.sync.Semaphore) -> Owner needs { Host } fails { Failure } {
     let o = Owner { profile: Profile.new(s.profile)?, endpoint: s.enter(door)? }
+    o.check()?
+    o
+}
+/// The owner of a server that runs exactly these programs.
+fn Setup.owner_with(s: Setup, provider: model.LocalProvider, tools: Vec<model.ToolPath>, door: std.sync.Semaphore) -> Owner needs { Host } fails { Failure } {
+    if !is_native_tool(model.tool_path(tools, provider)) { fail setup(.MissingTool(provider)) }
+    let profile = Profile.new(s.profile)?
+    let endpoint = door.with_permit(1) { => profile.ensure(Launch.of(tools))? }
+    let o = Owner { profile: move profile, endpoint }
     o.check()?
     o
 }
@@ -52,4 +101,54 @@ fn Setup.add_project(s: Setup, o: Owner, path: str) -> str needs { Host } fails 
     settings.remember_project(SavedProject { id: id.clone(), folder: folder.clone() })
     s.files.save(settings)?
     id
+}
+
+priv fn Setup.survey(s: Setup) -> SetupAnswer needs { Host } {
+    let tools = s.files.detect()
+    match try s.files.settings() {
+        .Ok(.Some(settings)) => .Survey { tools, choice: settings.choice(s.files.tools()), readable: true }
+        .Ok(.None) => .Survey { tools, choice: .None, readable: true }
+        .Err(_) => .Survey { tools, choice: .None, readable: false }
+    }
+}
+
+/// Connects an account and checks that its program can work with it. Only a person's choice comes
+/// here, so it may bind a sign-in again that was withdrawn.
+fn Setup.connect(s: Setup, choice: model.AccountChoice, door: std.sync.Semaphore) -> str needs { Host } fails { Failure } {
+    if choice.executable.is_empty() { fail setup(.MissingTool(choice.provider)) }
+    if !choice.is_valid() { fail setup(.KeyAccount) }
+    let o = s.owner_with(choice.provider, choice.tools, door)?
+    let device = o.endpoint.device_id.clone()
+    let known = s.files.settings_for(device)?.accounts.find({ a => a.provider == choice.provider.id() && !a.key })
+    let account = o.connect(choice, if known is .Some(a) { a.id } else { "" })?
+    o.inspect(choice.provider, account, !choice.is_subscription())?
+    let settings = s.files.settings_for(device)?
+    settings.remember_account(account, choice)?
+    s.files.save(settings)?
+    account
+}
+
+/// Only an instance that this app started, that still runs and that stands in the way.
+fn Setup.stoppable(s: Setup, f: Failure) -> str needs { Host } {
+    if f != problem(.Configuration) && f != setup(.OldServer) { return "" }
+    let found = try {
+        let p = Profile.new(s.profile)?
+        if p.discover()? is .Ready(e) && p.owns(e)? { e.instance_id.clone() } else { "" }
+    }
+    if found is .Ok(id) { id } else { "" }
+}
+fn Setup.stop_server(s: Setup, instance: str, tools: Vec<model.ToolPath>, door: std.sync.Semaphore) needs { Host } fails { Failure } {
+    let p = Profile.new(s.profile)?
+    let .Ready(e) = p.discover()? else { fail problem(.Changed) }
+    if e.instance_id != instance { fail problem(.Changed) }
+    let settings = s.files.settings_for(e.device_id)?
+    let before = settings.clone()
+    settings.use_tools(tools)
+    door.with_permit(1) { =>
+        s.files.save(settings)?
+        if (try p.stop(e)) is .Err(f) {
+            s.files.save(before)?
+            fail f.clone()
+        }
+    }
 }

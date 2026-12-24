@@ -52,7 +52,7 @@ test "an unconfirmed message can only be retried" {
 test "a new conversation needs an account" {
     let w = in_state("completed")?
     assert !w.show(WindowScope {}, 0).can_send
-    w.accounts = [AccountRecord { account_id: "a", name: "Work", agent: "codex", auth: "subscription", credential_status: "localLogin" }]
+    w.accounts = [AccountRecord { account_id: "a", name: "Work", agent: "codex", provider: "openai", auth: "subscription", credential_status: "localLogin" }]
     let s = w.show(WindowScope { account: "a" }, 0)
     assert s.can_send && s.provider == "Codex" && s.subscription && !s.accounts[0].needs_connection
     // Another account's conversation is only a title until the window moves there.

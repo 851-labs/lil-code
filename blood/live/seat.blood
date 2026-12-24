@@ -19,8 +19,12 @@ struct Seat {
     moving: Option<Move> = .None
     /// The person is choosing a folder, or the server is taking it in. Only the text can change.
     choosing: bool = false
-    /// The project to go to once the list has it.
-    arriving: str = ""
+    /// The provider whose sign-in is being connected.
+    connecting: Option<model.LocalProvider> = .None
+    /// Where to go once the lists have it.
+    arriving: Option<Arrival> = .None
+    /// Why the last provider couldn't be connected.
+    trouble: Option<Trouble> = .None
     /// Unfinished messages that no window shows.
     others: Vec<str> = []
 }
@@ -35,6 +39,7 @@ struct Move {
 }
 
 fn Seat.is_moving(s: Seat) -> bool { s.moving is .Some(_) || s.bound is .None }
+fn Seat.is_waiting(s: Seat) -> bool { s.choosing || s.connecting is .Some(_) }
 fn Seat.goes_to(s: Seat, project: str, account: str) -> bool { s.project == project && s.account == account }
 fn Seat.scope(s: Seat, app: model.App) -> WindowScope {
     let selected = app.drafts.value.selected
@@ -71,6 +76,14 @@ pub fn Desk.show(mut d: Desk, window: u64, app: model.App, now: u64) -> (model.C
     } else if seat.choosing {
         state.choosing_project = true
         state.locked = true
+    } else if seat.connecting is .Some(provider) {
+        state.connecting_to = provider.title()
+        state.locked = true
+        state.can_send = false
+    } else if seat.trouble is .Some(trouble) && state.recovery != Option.Some(model.Recovery.Reconnect) {
+        let (text, recovery) = trouble.notice()
+        state.notice = text
+        state.recovery = .Some(recovery)
     } else if app.drafts.problem {
         state.notice = "Draft not saved · Try again"
         state.recovery = .Some(.Refresh)
@@ -84,7 +97,7 @@ pub fn Desk.show(mut d: Desk, window: u64, app: model.App, now: u64) -> (model.C
 priv fn Desk.settle_in(mut d: Desk, i: u64) -> Vec<Errand> {
     if d.view.device_id.is_empty() || d.view.generation == 0 || !(d.view.phase is .Ready) { return [] }
     if d.windows[i].account.is_empty() && d.windows[i].moving is .None && d.windows[i].selected.is_empty() {
-        let first = d.view.accounts.find({ a => !a.connected().needs_connection })
+        let first = d.view.accounts.find({ a => !d.view.connected(a).needs_connection })
         if first is .None { first = d.view.accounts.get_cloned(0) }
         if first is .Some(a) {
             d.windows[i].account = a.account_id.clone()

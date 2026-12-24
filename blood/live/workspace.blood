@@ -27,6 +27,7 @@ pub struct Workspace {
     /// The folders of the projects that this app added.
     pub folders: Vec<KnownFolder> = []
     pub accounts: Vec<AccountRecord> = []
+    pub agents: Vec<AgentRecord> = []
     pub threads: Vec<ThreadRecord> = []
     pub sidebar: SidebarRecord = SidebarRecord { group_by: "none", pinned_thread_ids: [], sections: [] }
     /// The conversations that are open in a window.
@@ -67,6 +68,7 @@ fn Workspace.read(w: Workspace, a: Api, shown: Vec<str>, need: Need) -> Workspac
         next.projects = a.projects()?
         next.folders = a.files.known_folders(w.device_id)?
         next.accounts = a.accounts()?
+        next.agents = a.agents()?
         next.threads = a.threads()?
         next.sidebar = a.sidebar()?
     }

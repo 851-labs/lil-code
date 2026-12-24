@@ -27,7 +27,7 @@ pub fn Workspace.show(w: Workspace, scope: WindowScope, now: u64) -> model.Conne
         provider: if record is .Some(a) { agent_title(a.agent) } else if open is .Some(t) { agent_title(t.agent) } else { "" }
         account_name: if record is .Some(a) { a.name.clone() } else { "" }
         projects: [model.Project { id: p.project_id.clone(), name: p.name.clone(), path: p.path.clone() ?? "" } for p in w.projects if w.can_use(p)]
-        accounts: [a.connected() for a in w.accounts], directory: .Some(w.directory())
+        accounts: [w.connected(a) for a in w.accounts], harnesses: w.harnesses(), directory: .Some(w.directory())
         selected: scope.selected.clone(), branches: if project.is_empty() { [] } else { ["HEAD"] }
         can_request_approval: !project.is_empty() && w.offers(APPROVE), authorization_id: w.client_id.clone()
     }
@@ -56,7 +56,7 @@ priv fn Workspace.add_elsewhere(w: Workspace, mut s: model.ConnectedState, now: 
     let here = s.threads.len()
     for t in w.threads {
         if s.threads.find_index({ r => r.id == t.thread_id }) is .Some(_) { continue }
-        let owner = if w.accounts.find({ a => a.account_id == (t.account_id ?? "") }) is .Some(a) { a.connected() } else {
+        let owner = if w.accounts.find({ a => a.account_id == (t.account_id ?? "") }) is .Some(a) { w.connected(a) } else {
             model.ConnectedAccount { id: t.account_id.clone() ?? "", name: "Unavailable account", provider: agent_title(t.agent) }
         }
         s.threads.push(model.ConversationRow {
@@ -74,11 +74,22 @@ fn Workspace.project_name(w: Workspace, id: str) -> str {
     if w.projects.find({ p => p.project_id == id }) is .Some(p) { p.name.clone() } else { "Unavailable Project" }
 }
 
-fn AccountRecord.connected(a: AccountRecord) -> model.ConnectedAccount {
+/// Which providers' programs the server can run.
+fn Workspace.harnesses(w: Workspace) -> Vec<model.Harness> {
+    let out: Vec<model.Harness> = []
+    for provider in model.LocalProvider.all() {
+        let Option.Some(a) = w.agents.find({ a => a.agent == provider.id() && a.requires_account }) else { continue }
+        let setup = if !a.available { model.HarnessSetup.Install } else if provider.supports_subscription() { model.HarnessSetup.Subscription } else { model.HarnessSetup.Key }
+        out.push(model.Harness { id: provider.id(), name: provider.title(), setup })
+    }
+    out
+}
+fn Workspace.connected(w: Workspace, a: AccountRecord) -> model.ConnectedAccount {
     let subscription = a.auth == "subscription"
+    let runs = !(w.harnesses().find({ h => h.id == a.agent }) is .Some(h) && h.setup is .Install)
     model.ConnectedAccount {
         id: a.account_id.clone(), name: a.name.clone(), provider: agent_title(a.agent), subscription
-        needs_connection: a.credential_status != (if subscription { "localLogin" } else { "apiKey" })
+        needs_connection: !runs || a.credential_status != (if subscription { "localLogin" } else { "apiKey" })
     }
 }
 

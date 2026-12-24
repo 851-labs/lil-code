@@ -1,10 +1,10 @@
 /// Windows at the desk, without AppKit and without a server.
 namespace live
 
-priv fn account(id: str) -> AccountRecord { AccountRecord { account_id: id.clone(), name: id.clone(), agent: "codex", auth: "subscription", credential_status: "localLogin" } }
+priv fn account(id: str) -> AccountRecord { AccountRecord { account_id: id.clone(), name: id.clone(), agent: "codex", provider: "openai", auth: "subscription", credential_status: "localLogin" } }
 
 /// Two accounts, and one finished conversation `t` that belongs to the second.
-priv fn workspace() -> Workspace fails { std.json.Bad } {
+fn workspace() -> Workspace fails { std.json.Bad } {
     let p = page(1, 2, .Some(1), "a")?
     p.thread.status = "completed"
     p.thread.turn_id = "u2"
@@ -20,7 +20,7 @@ priv fn at(account: str) -> DraftScope { DraftScope { device: "d", client: "c", 
 struct Played { app: model.App, errands: Vec<Errand> = [] }
 
 /// Shows the window, and gives it `drafts` if it asks for any.
-priv fn Desk.play(mut d: Desk, window: u64, mut p: Played, drafts: Vec<model.SavedWindow>) {
+fn Desk.play(mut d: Desk, window: u64, mut p: Played, drafts: Vec<model.SavedWindow>) {
     for _ in 0..2 {
         let (state, errands) = d.show(window, p.app, 0)
         let _ = p.app.apply(move state)
@@ -34,7 +34,7 @@ priv fn Desk.play(mut d: Desk, window: u64, mut p: Played, drafts: Vec<model.Sav
     }
 }
 /// Sends an action and carries out what the desk can. Returns the jobs for the server.
-priv fn Desk.act(mut d: Desk, window: u64, mut p: Played, move action: model.Action) -> Vec<Job> {
+fn Desk.act(mut d: Desk, window: u64, mut p: Played, move action: model.Action) -> Vec<Job> {
     let todo = p.app.perform(move action)
     let jobs: Vec<Job> = []
     while !todo.is_empty() {
@@ -54,7 +54,7 @@ priv fn Desk.act(mut d: Desk, window: u64, mut p: Played, move action: model.Act
     }
     jobs
 }
-priv fn seated(drafts: Vec<model.SavedWindow>) -> (Desk, u64, Played) fails { std.json.Bad } {
+fn seated(drafts: Vec<model.SavedWindow>) -> (Desk, u64, Played) fails { std.json.Bad } {
     let d = Desk {}
     let window = d.open(0)
     let _ = d.hear(.Snapshot(workspace()?))
@@ -200,7 +200,7 @@ test "a folder the server refuses leaves the window where it was, with the reaso
     let _ = d.handle(window, mut p.app, .Send(.AddProject), 0)
     let errands = d.picked(window, "/")
     let ticket = if errands.len() == 1 && errands[0] is .Arrange { ticket, .. } { ticket } else { 0 }
-    let (told, _) = d.hear(.Setup { ticket, answer: .Failed(setup(.InvalidProject)) })
+    let (told, _) = d.hear(.Setup { ticket, answer: .Failed { failure: setup(.InvalidProject), stop: "" } })
     assert told.view_of().any({ t => t is .Notice { window: to, text } && to == window && text.starts_with("Choose an accessible") })
     d.play(window, mut p, [])
     assert !p.app.state.locked && p.app.state.project_id.is_empty()

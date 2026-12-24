@@ -3,6 +3,7 @@
 set -eu
 root=$(cd "$(dirname "$0")" && pwd)
 sh "$root/scripts/toolchain.sh"
+person=$HOME
 export HOME="$(cd "$root/.toolchain" && pwd -P)/home" BLOOD_TOOLCHAIN=local
 blood="$root/.toolchain/0.0.21/blood"
 cd "$root"
@@ -12,6 +13,8 @@ app | pixelbook)
     mkdir -p build
     sh "$root/scripts/artwork.sh"
     "$blood" build "$name.main" -o "build/$name" ${BLOOD_FLAGS:-}
+    # The compiler has a home of its own. The app looks for programs in the person's.
+    if [ "$name" = app ]; then export HOME="$person"; fi
     exec "build/$name" "$@"
     ;;
 *) exec "$blood" "$@" ;;

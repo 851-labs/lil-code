@@ -11,7 +11,7 @@ priv struct ProjectReceipt { project_id: str }
 @std.Json(rename_all: "camelCase")
 priv struct Trust { request_id: str, @std.Json(omit_empty: true) project_id: str, path: str, trusted: bool }
 
-priv fn Owner.call<T: std.Json>(o: Owner, method: str, body: str) -> T needs { Host } fails { Failure } { decode<T>(o.profile.call(o.endpoint, method, body)?)? }
+fn Owner.call<T: std.Json>(o: Owner, method: str, body: str) -> T needs { Host } fails { Failure } { decode<T>(o.profile.call(o.endpoint, method, body)?)? }
 
 /// Before anything is registered with a server that is too old.
 fn Owner.check(o: Owner) needs { Host } fails { Failure } {

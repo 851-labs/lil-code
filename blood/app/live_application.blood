@@ -9,6 +9,8 @@ struct LiveState {
     desk: live.Desk
     application: client.Application
     windows: Vec<OpenWindow> = []
+    /// The accounts panel, while it is open.
+    panel: Option<client.AccountSetupPanel> = .None
 }
 @derive(Copy) struct OpenWindow { id: u64, conversations: client.ConversationModel, shown: client.ConversationWindow }
 
@@ -68,6 +70,7 @@ fn LiveApplication.save(a: LiveApplication, window: OpenWindow) needs { mac.UI }
 fn LiveApplication.close(a: LiveApplication, window: OpenWindow) needs { mac.UI } {
     let errands = window.conversations.read { app => a.me().edit { s => s.desk.close(window.id, app) } }
     a.do_errands(errands)
+    if a.me().read({ s => s.desk.accounts_window() }) == window.id { a.close_panel() }
     let left = [w for w in a.windows() if w.id != window.id]
     a.me().edit { s => s.windows = left.clone() }
     a.me().read({ s => s.asks }).forget(window.conversations)
@@ -98,9 +101,12 @@ fn LiveApplication.hear(a: LiveApplication) needs { mac.UI } {
 }
 fn LiveApplication.deliver(a: LiveApplication, deliveries: Vec<live.Delivery>) needs { mac.UI } {
     for delivery in deliveries {
+        if delivery is .Panel(order) { a.order(order) }
         for window in a.windows() {
             match delivery {
                 .Everyone => a.show(window)
+                .Panel(_) => ()
+                .Accounts { window: to, provider, api } => if to == window.id { a.open_accounts(window, provider, api) }
                 .Act { window: to, action } => if to == window.id {
                     window.conversations.perform(action)
                     a.show(window)
@@ -138,9 +144,7 @@ fn LiveApplication.present(a: LiveApplication, window: OpenWindow, effect: model
             a.show(window)
         }
         .Send(.AddProject) => a.choose_project(window)
-        .Send(_) => {
-            window.shown.show_notice("This app can’t add accounts yet. Use the lil-code command.")
-        }
+
         _ => ()
     }
 }

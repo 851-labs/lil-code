@@ -3,7 +3,7 @@ namespace live
 
 @derive(std.Json, Copy, Eq, Show)
 pub struct FileIdentity { pub device: u64, pub inode: u64 }
-priv fn FileIdentity.of(s: std.sys.Stat) -> FileIdentity { FileIdentity { device: s.dev, inode: s.inode } }
+fn FileIdentity.of(s: std.sys.Stat) -> FileIdentity { FileIdentity { device: s.dev, inode: s.inode } }
 /// Tells one folder from another in a draft's scope.
 pub fn FileIdentity.text(i: FileIdentity) -> str { "${i.device}:${i.inode}" }
 

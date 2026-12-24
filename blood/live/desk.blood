@@ -12,6 +12,9 @@ pub enum Errand {
     Load { ticket: u64, scope: DraftScope }
     Save { ticket: u64, scope: DraftScope, window: model.SavedWindow }
     Arrange { ticket: u64, job: SetupJob }
+    /// An empty path means the program in use.
+    SignIn { ticket: u64, provider: model.LocalProvider, program: str }
+    CancelSignIn { ticket: u64 }
 }
 pub fn Link.run(l: Link, errands: Vec<Errand>) {
     for errand in errands {
@@ -23,6 +26,8 @@ pub fn Link.run(l: Link, errands: Vec<Errand>) {
             .Load { ticket, scope } => l.load_drafts(ticket, scope)
             .Save { ticket, scope, window } => l.save_draft(ticket, scope, window)
             .Arrange { ticket, job } => l.arrange(ticket, job)
+            .SignIn { ticket, provider, program } => l.sign_in(ticket, provider, program)
+            .CancelSignIn { ticket } => l.cancel_sign_in(ticket)
         }
     }
 }
@@ -34,7 +39,9 @@ pub enum Delivery {
     Act { window: u64, action: model.Action }
     /// A few words at the bottom of the sidebar.
     Notice { window: u64, text: str }
-
+    /// The accounts panel, for the provider that needs attention.
+    Accounts { window: u64, provider: Option<model.LocalProvider>, api: bool }
+    Panel(PanelOrder)
     /// The window's new drafts are here. Call `bind`.
     Drafts { window: u64, drafts: LoadedDrafts }
 }
@@ -44,12 +51,14 @@ pub struct Desk {
     priv windows: Vec<Seat> = []
     priv waiting: Vec<Waiting> = []
     priv edits: Vec<PendingEdit> = []
+    /// What the accounts panel is doing, while it is open.
+    priv accounts: Option<AccountsFlow> = .None
     priv opened: Vec<str> = []
     priv made: u64 = 0
 }
 pub fn Desk.new() -> Desk { Desk {} }
 @derive(Copy) struct Waiting { ticket: u64, window: u64, purpose: Purpose }
-@derive(Copy, Eq) enum Purpose { Request(u64), Save, Load, Project }
+@derive(Copy, Eq) enum Purpose { Request(u64), Save, Load, Project, Account, SignIn, Panel }
 
 fn Desk.next(mut d: Desk) -> u64 {
     d.made += 1
@@ -132,6 +141,7 @@ pub fn Desk.hear(mut d: Desk, update: Update) -> (Vec<Delivery>, Vec<Errand>) {
             ([.Act { window: w.window, action: .Reply { ticket: asked, result: result.clone() } }], [.Refresh])
         }
         .Setup { ticket, answer } => (d.arranged_setup(ticket, answer), [])
+        .SignIn { ticket, end } => d.signed_in(ticket, end)
         .Answer(.Sidebar { ticket, section, failure }) => d.arranged(ticket, section, failure.is_none())
     }
 }
@@ -172,8 +182,15 @@ priv fn Desk.refuse(mut d: Desk, own: u64, ticket: u64, failure: model.Conversat
 }
 
 priv fn Desk.intend(mut d: Desk, i: u64, mut app: model.App, intent: model.WindowIntent) -> Handled {
-    if d.windows[i].is_moving() || d.windows[i].choosing { return Handled {} }
+    if intent is .Recover(.CancelSignIn) { return d.cancel_sign_in(i) }
+    // Also for a window that is waiting for its server, which the panel may put right.
+    if intent is .Recover(.Setup) | .AddAccount { return Handled { deliveries: [.Accounts { window: d.windows[i].id, provider: d.windows[i].troubled(), api: false }] } }
+    if d.windows[i].is_moving() || d.windows[i].is_waiting() { return Handled {} }
     match intent {
+        .ChooseHarness(id) => return d.choose_harness(i, model.LocalProvider.find(id))
+        .ChooseAccount(id) if d.needs_repair(id) => return d.repair(i, id)
+        .Recover(.SignIn) => return d.start_sign_in(i)
+
         .AddProject => {
             d.windows[i].choosing = true
             return Handled { deliveries: [.Everyone], rest: .Some(.Send(.AddProject)) }
@@ -195,7 +212,10 @@ priv fn Desk.intend(mut d: Desk, i: u64, mut app: model.App, intent: model.Windo
             d.windows[i].leave(app, project, account, thread)
         }
         .ChooseProject(project) => d.windows[i].leave(app, project, d.windows[i].account.clone(), "")
-        .ChooseAccount(account) => d.windows[i].leave(app, d.windows[i].project.clone(), account, "")
+        .ChooseAccount(account) => {
+            d.windows[i].trouble = .None
+            d.windows[i].leave(app, d.windows[i].project.clone(), account, "")
+        }
         other => return Handled { rest: .Some(.Send(other.clone())) }
     }
     Handled { deliveries: [.Everyone], errands: d.save_before_leaving(i, app) }

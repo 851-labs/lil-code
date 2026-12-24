@@ -153,10 +153,11 @@ priv fn Profile.remember(p: Profile, e: Endpoint) needs { Secrets } fails { Fail
     Secrets.save(p.device_key(), std.json.encode(Registration { device_id: e.device_id.clone(), launched_instance: launched }))?
 }
 
+/// Whether this app started exactly this instance. Nobody else's is ever stopped from here.
+fn Profile.owns(p: Profile, e: Endpoint) -> bool needs { Secrets } fails { Failure } { p.registration()? is .Some(known) && known.launched_instance == .Some(e.instance_id.clone()) }
 /// Stops only the exact idle instance this app started.
 pub fn Profile.stop(p: Profile, e: Endpoint) needs { Helper, Secrets, std.sys.Fs, std.sys.Random } fails { Failure } {
-    let known = p.registration()? ?? fail problem(.Denied)
-    if known.launched_instance != .Some(e.instance_id.clone()) { fail problem(.Denied) }
+    if !p.owns(e)? { fail problem(.Denied) }
     let args: Vec<str> = ["stop", "--profile", p.path.clone(), "--instance", e.instance_id.clone()]
     if Report.read(Helper.invoke(args, p.control_line()?)?)?.state != "stopped" { fail .Unconfirmed }
 }

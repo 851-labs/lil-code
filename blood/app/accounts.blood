@@ -1,0 +1,76 @@
+/// The accounts panel of the live app. It only carries out what the desk decides.
+namespace app
+
+/// Shows the panel as a sheet of the window that asked, or brings back the open one.
+fn LiveApplication.open_accounts(a: LiveApplication, window: OpenWindow, provider: Option<model.LocalProvider>, api: bool) needs { mac.UI } {
+    if a.panel() is .Some(panel) {
+        let owner = a.me().read { s => s.desk.accounts_window() }
+        if a.window(owner) is .Some(own) { panel.show(.Some(own.shown.window.window)) }
+        return
+    }
+    a.do_errands(a.me().edit { s => s.desk.open_accounts(window.id, provider, api) })
+}
+fn LiveApplication.panel(a: LiveApplication) -> Option<client.AccountSetupPanel> needs { mac.UI } { a.me().read { s => s.panel } }
+priv fn LiveApplication.window(a: LiveApplication, id: u64) -> Option<OpenWindow> needs { mac.UI } { a.windows().find({ w => w.id == id }) }
+
+/// Something for the panel to do. Without one, only opening it counts.
+fn LiveApplication.order(a: LiveApplication, order: live.PanelOrder) needs { mac.UI } {
+    if order is .Open { setup, error } { a.make_panel(setup, error); return }
+    let .Some(panel) = a.panel() else { return }
+    let .Some(setup) = panel.setup() else { return }
+    match order {
+        .Open { .. } => ()
+        .Act(action) => setup.send(action.clone())
+        .Found { ticket, provider, path } => setup.found(ticket, provider, path)
+        .SignedIn { ticket, result } => {
+            let kept = result is .Cancelled(_) && a.has_text(a.me().read { s => s.desk.accounts_window() })
+            setup.signed_in(ticket, if kept { .Cancelled { draft_preserved: true } } else { result.clone() })
+        }
+        .AskForKey { name } => panel.ask_for_key(name, mac.Do.object() { key => a.panel_did(a.me().edit { s => s.desk.panel_key(mac.text(key)) }) })
+        .Guide { url } => if mac.NSURL.url_with_string(url) is .Some(page) { let _ = mac.NSWorkspace.shared_workspace().open_url(page) }
+        .Error(error) => panel.show_error(error)
+        .OfferStop { message } => panel.offer_stop(message, mac.Do.run() { => a.stop_server() })
+        .Stopped => panel.stopped()
+        .Close => a.close_panel()
+    }
+}
+priv fn LiveApplication.make_panel(a: LiveApplication, state: model.AccountSetup, error: str) needs { mac.UI } {
+    let .Some(window) = a.window(a.me().read { s => s.desk.accounts_window() }) else {
+        a.do_errands(a.me().edit { s => s.desk.close_accounts() })
+        return
+    }
+    let setup = client.AccountSetupModel.new(state.clone())
+    let panel = client.AccountSetupPanel.new(setup)
+    a.host.own(panel.host)
+    setup.on_work(mac.Do.run() { => a.work_for_panel() })
+    panel.on_cancel(mac.Do.run() { => a.close_panel() })
+    a.me().edit { s => s.panel = .Some(panel) }
+    if !error.is_empty() { panel.show_error(model.SetupError { message: error.clone() }) }
+    panel.show(.Some(window.shown.window.window))
+}
+priv fn LiveApplication.work_for_panel(a: LiveApplication) needs { mac.UI } {
+    let .Some(panel) = a.panel() else { return }
+    let .Some(setup) = panel.setup() else { return }
+    for work in setup.take_work() { a.panel_did(a.me().edit { s => s.desk.panel_work(work.ticket, work.effect) }) }
+}
+priv fn LiveApplication.panel_did(a: LiveApplication, done: (Vec<live.PanelOrder>, Vec<live.Errand>)) needs { mac.UI } {
+    a.do_errands(done.1)
+    for order in done.0 { a.order(order) }
+}
+
+/// Every window uses this server, so all drafts are saved before it goes.
+priv fn LiveApplication.stop_server(a: LiveApplication) needs { mac.UI } {
+    let .Some(panel) = a.panel() else { return }
+    panel.begin_stop()
+    for window in a.windows() { a.save(window) }
+    a.do_errands(a.me().edit { s => s.desk.panel_stop() })
+}
+/// Also runs when the person closed the panel. Its own callback may still be on the way out.
+fn LiveApplication.close_panel(a: LiveApplication) needs { mac.UI } {
+    let .Some(panel) = a.panel() else { return }
+    a.me().edit { s => s.panel = .None }
+    a.do_errands(a.me().edit { s => s.desk.close_accounts() })
+    panel.close()
+    a.host.later(mac.Do.run() { => a.host.disown(panel.host) })
+}
+priv fn LiveApplication.has_text(a: LiveApplication, id: u64) -> bool needs { mac.UI } { a.window(id) is .Some(w) && !w.shown.input().is_empty() }

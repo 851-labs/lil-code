@@ -1,0 +1,125 @@
+/// Connecting a provider from a window, and what the accounts panel is told.
+namespace live
+
+const CODEX: AgentRecord = AgentRecord { agent: "codex", available: true, requires_account: true }
+
+priv fn ticket_in(errands: Vec<Errand>) -> u64 {
+    if errands.len() != 1 { return 0 }
+    match errands[0] { .Arrange { ticket, .. } | .SignIn { ticket, .. } => ticket, _ => 0 }
+}
+priv fn show_agents(mut d: Desk, available: bool) fails { std.json.Bad } {
+    let _ = d.hear(.Snapshot(Workspace { agents: [AgentRecord { available, ..CODEX }], ..workspace()? }))
+}
+
+test "choosing a provider that is ready connects it in the window, which then goes to its account" {
+    let (d, window, p) = seated([])?
+    show_agents(mut d, true)?
+    let _ = p.app.perform(.Write("unsent"))
+    let asked = d.handle(window, mut p.app, .Send(.ChooseHarness("codex")), 0)
+    assert asked.errands.len() == 1 && asked.errands[0] is .Arrange { job: .ConnectTool(.Codex), .. }
+    d.play(window, mut p, [])
+    assert p.app.state.connecting_to == "Codex" && p.app.state.accepts_draft_edits() && !p.app.state.can_send
+    let _ = d.hear(.Setup { ticket: ticket_in(asked.errands), answer: .Connected("home") })
+    d.play(window, mut p, [])
+    assert p.app.state.account_id == "home" && !p.app.state.connecting() && p.app.drafts.input("").text == "unsent"
+}
+
+test "a provider that isn’t installed opens the accounts panel" {
+    let (d, window, p) = seated([])?
+    show_agents(mut d, false)?
+    let asked = d.handle(window, mut p.app, .Send(.ChooseHarness("codex")), 0)
+    assert asked.errands.is_empty() && asked.deliveries[0] is .Accounts { provider: .Some(.Codex), api: false, .. }
+    // Every account of it needs attention too.
+    d.play(window, mut p, [])
+    assert p.app.state.harnesses[0].setup is .Install && p.app.state.accounts[0].needs_connection
+}
+
+test "an account that lost its key is billed again only after a review" {
+    let (d, window, p) = seated([])?
+    let lost = AccountRecord { account_id: "k", name: "Codex API 1", agent: "codex", provider: "openai", auth: "apiKey", credential_status: "reauthenticationRequired" }
+    let _ = d.hear(.Snapshot(Workspace { agents: [CODEX], accounts: [lost], ..workspace()? }))
+    let asked = d.handle(window, mut p.app, .Send(.ChooseAccount("k")), 0)
+    assert asked.errands.is_empty() && asked.deliveries[0] is .Accounts { provider: .Some(.Codex), api: true, .. }
+}
+
+test "a window offers the sign-in, and only a button starts, cancels or repeats it" {
+    let (d, window, p) = seated([])?
+    show_agents(mut d, true)?
+    let asked = d.handle(window, mut p.app, .Send(.ChooseHarness("codex")), 0)
+    let _ = d.hear(.Setup { ticket: ticket_in(asked.errands), answer: .Failed { failure: setup(.SignInRequired(.Codex)), stop: "" } })
+    d.play(window, mut p, [])
+    assert p.app.state.notice == "Sign In to ChatGPT" && p.app.state.recovery == .Some(.SignIn) && !p.app.state.locked
+
+    let started = d.handle(window, mut p.app, .Send(.Recover(.SignIn)), 0)
+    d.play(window, mut p, [])
+    assert started.errands[0] is .SignIn { provider: .Codex, .. } && p.app.state.recovery == .Some(.CancelSignIn)
+    assert d.handle(window, mut p.app, .Send(.Recover(.CancelSignIn)), 0).errands[0] is .CancelSignIn(_)
+    let _ = d.hear(.SignIn { ticket: ticket_in(started.errands), end: .Cancelled })
+    d.play(window, mut p, [])
+    assert p.app.state.notice == "Sign-in canceled · Sign In"
+
+    let again = d.handle(window, mut p.app, .Send(.Recover(.SignIn)), 0)
+    let (_, next) = d.hear(.SignIn { ticket: ticket_in(again.errands), end: .SignedIn })
+    // Signing in proves nothing by itself.
+    assert next.len() == 1 && next[0] is .Arrange { job: .ConnectTool(.Codex), .. }
+    let _ = d.hear(.Setup { ticket: ticket_in(next), answer: .Failed { failure: .Offline, stop: "" } })
+    d.play(window, mut p, [])
+    assert p.app.state.notice == "Reconnect Codex in Accounts" && p.app.state.recovery == .Some(.Setup)
+}
+
+/// A panel on the first window, with its survey answered.
+priv fn with_panel() -> (Desk, u64) fails { std.json.Bad } {
+    let (d, window, _) = seated([])?
+    let ticket = ticket_in(d.open_accounts(window, .None, false))
+    let tools: Vec<model.ToolPath> = [model.ToolPath { provider: .Codex, path: "/codex" }]
+    let (told, _) = d.hear(.Setup { ticket, answer: .Survey { tools, choice: .None, readable: true } })
+    assert told[0] is .Panel(.Open { setup: form, error: "" }) && form.executable() == "/codex"
+    (d, window)
+}
+
+test "a new key is named by the app, saved once and never shown again" {
+    let (d, _) = with_panel()?
+    let (_, asked) = d.panel_work(1, .AddAccount { provider: .Codex, tools: [] })
+    let (named, _) = d.hear(.Setup { ticket: ticket_in(asked), answer: .KeyName("Codex API 1") })
+    assert named[1] is .Panel(.AskForKey { name: "Codex API 1" })
+    let (_, saving) = d.panel_key("inert-test-value")
+    assert saving[0] is .Arrange { job: .SaveKey { name: "Codex API 1", key: "inert-test-value", .. }, .. }
+    let (unsure, _) = d.hear(.Setup { ticket: ticket_in(saving), answer: .Failed { failure: setup(.KeyNotSaved), stop: "" } })
+    assert unsure[0] is .Panel(.Error(e)) && e.message.starts_with("Couldn’t confirm the save")
+    // Cancelling the sheet only shows the accounts again.
+    assert d.panel_key("").1[0] is .Arrange { job: .LoadKeys { .. }, .. }
+}
+
+test "the panel offers to stop a server only when that is possible" {
+    let (d, _) = with_panel()?
+    let choice = model.AccountChoice { provider: .Codex, executable: "/codex", tools: [model.ToolPath { provider: .Codex, path: "/codex" }] }
+    let (_, first) = d.panel_work(1, .Connect(choice.clone()))
+    let (foreign, _) = d.hear(.Setup { ticket: ticket_in(first), answer: .Failed { failure: problem(.Configuration), stop: "" } })
+    assert foreign[0] is .Panel(.Error(e)) && e.message.contains("Ask its owner") && d.panel_stop().is_empty()
+    let (_, second) = d.panel_work(1, .Connect(choice))
+    let (own, _) = d.hear(.Setup { ticket: ticket_in(second), answer: .Failed { failure: problem(.Configuration), stop: "one" } })
+    assert own[0] is .Panel(.OfferStop(_))
+    // The first answer is stale by now.
+    assert d.hear(.Setup { ticket: ticket_in(first), answer: .Connected("x") }).0.is_empty()
+    let stop = d.panel_stop()
+    assert stop[0] is .Arrange { job: .StopServer { instance: "one", tools }, .. } && tools.len() == 1
+    assert d.hear(.Setup { ticket: ticket_in(stop), answer: .Stopped }).0[0] is .Panel(.Stopped)
+}
+
+test "a panel that closes ends its sign-in, and leaves windows with an account alone" {
+    let (d, window) = with_panel()?
+    let choice = model.AccountChoice { provider: .Codex, executable: "/codex", tools: [model.ToolPath { provider: .Codex, path: "/codex" }] }
+    let (_, signing) = d.panel_work(7, .SignIn(choice.clone()))
+    assert signing[0] is .SignIn { program: "/codex", .. }
+    let ended = d.hear(.SignIn { ticket: ticket_in(signing), end: .Cancelled }).0
+    assert ended[0] is .Panel(.SignedIn { ticket: 7, result: .Cancelled(_) })
+    let _ = d.panel_work(8, .SignIn(choice.clone()))
+    assert d.close_accounts()[0] is .CancelSignIn(_) && d.accounts_window() == 0
+
+    let _ = d.open_accounts(window, .None, false)
+    let (_, asked) = d.panel_work(1, .Connect(choice))
+    let _ = d.hear(.Setup { ticket: ticket_in(asked), answer: .Connected("home") })
+    let p = Played { app: new_app() }
+    d.play(window, mut p, [])
+    assert p.app.state.account_id == "work"
+}
