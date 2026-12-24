@@ -475,13 +475,18 @@ fn kit(dark: bool) -> Kit {
     });
     if dark {
         // Badges put this on a lighter fill, where it was hard to read.
-        k.c.text_muted = k.c.text_muted.mix(k.c.text_base, 0.18);
+        k.c.text_muted = k.c.text_muted.mix(k.c.text_base, 0.25);
         // So were blue words on the chosen row.
         k.c.text_accent = k.c.text_accent.mix(k.c.text_base, 0.2);
     } else {
         // Blue words were too faint, and quiet ones on the chosen row.
         k.c.text_accent = k.c.info.fg.mix(k.c.text_base, 0.35);
-        k.c.text_muted = k.c.text_muted.mix(k.c.text_base, 0.3);
+        k.c.text_muted = k.c.text_muted.mix(k.c.text_base, 0.5);
+        k.c.bg_accent = k.c.bg_accent.mix(k.c.text_base, 0.15);
+        // Badges and small red words were a little too faint.
+        k.c.danger.fg = k.c.danger.fg.mix(k.c.text_base, 0.15);
+        k.c.success.fg = k.c.success.fg.mix(k.c.text_base, 0.15);
+        k.c.warning.fg = k.c.warning.fg.mix(k.c.text_base, 0.15);
         // The knob of a switch that's off was white on white.
         k.c.knob = k.c.text_muted;
     }
@@ -992,6 +997,8 @@ fn confirm(app: &App, k: &Kit, layer: &mut Vec<El>) {
         .child(
             col()
                 .w_full()
+                // Room for the buttons and an edge of the page around it.
+                .max_h((app.height.get() - 140.0).max(200.0))
                 .padding(16.0)
                 .gap(6.0)
                 .child(
@@ -1008,7 +1015,7 @@ fn confirm(app: &App, k: &Kit, layer: &mut Vec<El>) {
                         k,
                         "confirm-words",
                         &ask.title,
-                        (0.0, (app.height.get() - 220.0).max(120.0)),
+                        (20.0, f32::INFINITY),
                         text(ask.body.clone())
                             .font(k.ty.ui.lh(20.0))
                             .color(k.c.text_muted)
@@ -1113,22 +1120,6 @@ mod tests {
                 };
                 let (edge, words) = (ratio(crate::ui::edge(&k)), ratio(k.c.text_muted));
                 assert!(edge >= 3.0, "edge {edge} dark {dark}");
-                // Badges sit on a translucent fill of their own.
-                let badges = [
-                    ("neutral", k.c.layer_02, k.c.text_muted),
-                    ("warning", k.c.warning.bg, k.c.warning.fg),
-                    ("danger", k.c.danger.bg, k.c.danger.fg),
-                    ("success", k.c.success.bg, k.c.success.fg),
-                ];
-                for (name, fill, words) in badges {
-                    let part = |a: f32, b: f32| a * fill.a + b * (1.0 - fill.a);
-                    let under = 0.2126 * part(fill.r, page.r)
-                        + 0.7152 * part(fill.g, page.g)
-                        + 0.0722 * part(fill.b, page.b);
-                    let words = light(words);
-                    let ratio = (under.max(words) + 0.05) / (under.min(words) + 0.05);
-                    assert!(ratio >= 4.5, "badge {name} {ratio} dark {dark}");
-                }
                 assert!(words >= 4.5, "words {words} dark {dark}");
                 // The chosen row in a list under the pointer, the sidebar too.
                 let row = rune_kit::over(k.c.pressed, page);
@@ -1339,5 +1330,86 @@ mod tests {
             }
         }
         assert!(repeated.is_empty(), "{repeated:?}");
+    }
+
+    fn question(app: &mut crate::App, title: &str, body: &str) {
+        app.ask(Confirm {
+            title: title.into(),
+            body: body.into(),
+            action: "Do it".into(),
+            danger: false,
+            run: Box::new(|_| {}),
+        });
+    }
+
+    #[test]
+    fn a_long_title_leaves_room_for_the_words_and_buttons() {
+        let mut ui = Ui::start();
+        ui.resize(760.0, 480.0);
+        let words = "Agents can read and change every file here. ".repeat(40);
+        ui.act(move |app| question(app, &"long name ".repeat(26), &words));
+        ui.pause();
+        ui.snap("confirm-long-title");
+        let all = ui.rt().elements();
+        let at = |end: &str| all.iter().find(|e| e.path.ends_with(end)).unwrap().rect;
+        let (words, button) = (at("confirm-words"), at("confirm-action"));
+        let note = at("more-below");
+        assert!(words[3] > 60.0, "{words:?}");
+        assert!(note[1] >= words[1] + words[3], "{words:?} {note:?}");
+        // The buttons have a line and some space above them.
+        assert!(note[1] + note[3] + 16.0 <= button[1], "{note:?} {button:?}");
+        assert!(button[1] + button[3] <= 480.0, "{button:?}");
+    }
+
+    #[test]
+    fn a_question_that_comes_to_fit_no_longer_says_it_is_long() {
+        let mut ui = Ui::start();
+        ui.resize(760.0, 480.0);
+        let words = "Agents can read and change every file here. ".repeat(20);
+        ui.act(move |app| question(app, "Long?", &words));
+        ui.pause();
+        assert!(ui.tab_reaches("Long?"));
+        assert!(ui.tree().contains("This is long"));
+        ui.resize(1240.0, 1200.0);
+        ui.pause();
+        // Focus stays where it is until it moves on.
+        assert_eq!(ui.focused(), "Long?");
+        assert!(!ui.tree().contains("This is long"));
+        ui.key(rune::Key::Tab);
+        ui.pause();
+        assert_eq!(ui.focused(), "Cancel");
+        assert!(!ui.shows("group", "Long?"));
+    }
+
+    #[test]
+    fn small_words_are_readable_on_every_badge() {
+        use rune_kit::over;
+        let ratio = |a: rune::Color, b: rune::Color| {
+            let (a, b) = (a.luminance() + 0.05, b.luminance() + 0.05);
+            a.max(b) / a.min(b)
+        };
+        let mut faint = vec![];
+        for dark in [false, true] {
+            let c = super::kit(dark).c;
+            for page in [c.bg_base, c.layer_01] {
+                // The chosen row of a list has badges too.
+                let chosen = over(c.pressed, page);
+                for (name, ink, fill) in [
+                    ("quiet", c.text_muted, over(c.layer_02, chosen)),
+                    ("key", c.text_muted, over(c.layer_03, page)),
+                    ("accent", c.text_contrast, over(c.bg_accent, chosen)),
+                    ("success", c.success.fg, over(c.success.bg, chosen)),
+                    ("warning", c.warning.fg, over(c.warning.bg, chosen)),
+                    ("danger", c.danger.fg, over(c.danger.bg, page)),
+                    ("file", c.danger.fg, over(c.layer_02, page)),
+                ] {
+                    let ratio = ratio(ink, fill);
+                    if ratio < 4.5 {
+                        faint.push(format!("{dark} {name} {ratio:.2}"));
+                    }
+                }
+            }
+        }
+        assert!(faint.is_empty(), "{faint:#?}");
     }
 }

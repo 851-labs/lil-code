@@ -2539,3 +2539,28 @@ fn the_newest_queued_prompts_stay_ours() {
         assert_eq!(ours.last().map(String::as_str), Some("000"));
     });
 }
+
+/// A long question a person really meets, then any other one.
+#[test]
+fn the_next_question_starts_at_cancel() {
+    let mut ui = start();
+    ui.rt().poll = crate::shell::spec().poll;
+    let id = converse(&mut ui, "question");
+    until_status(&mut ui, "waiting");
+    ui.fill("Message", "deploy to staging");
+    enter(&mut ui, Mods::default());
+    ui.press("button", "Edit prompt 1");
+    ui.fill("Queued prompt 1", " x");
+    let long: Vec<_> = (1..=80).map(|n| format!("Step {n}: go")).collect();
+    change_elsewhere(&mut ui, &id, &long.join("\n"));
+    ui.space("button", "Save prompt 1");
+    ui.pause();
+    ui.press("button", "Cancel");
+    ui.pause();
+    change_elsewhere(&mut ui, &id, "deploy nothing");
+    ui.space("button", "Save prompt 1");
+    ui.pause();
+    ui.snap("next-question");
+    assert_eq!(ui.focused(), "Cancel");
+    assert!(!ui.tree().contains("This is long"));
+}

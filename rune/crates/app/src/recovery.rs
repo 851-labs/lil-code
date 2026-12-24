@@ -118,6 +118,7 @@ pub(crate) enum Act {
 pub(crate) struct Tap {
     pub(crate) url: String,
     rule: Arc<Mutex<(&'static str, Act)>>,
+    lost: Arc<AtomicU8>,
     _net: tokio::runtime::Runtime,
 }
 
@@ -128,13 +129,14 @@ impl Tap {
         let listener = net.block_on(TcpListener::bind("127.0.0.1:0")).unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let rule = Arc::new(Mutex::new(("", Act::Pass)));
-        let now = rule.clone();
+        let lost = Arc::new(AtomicU8::new(0));
+        let (now, count) = (rule.clone(), lost.clone());
         net.spawn(async move {
             while let Ok((app, _)) = listener.accept().await {
-                let (target, now) = (target.clone(), now.clone());
+                let (target, now, count) = (target.clone(), now.clone(), count.clone());
                 tokio::spawn(async move {
                     if let Ok(server) = TcpStream::connect(target).await {
-                        tap(app, server, &now).await;
+                        tap(app, server, &now, &count).await;
                     }
                 });
             }
@@ -142,6 +144,7 @@ impl Tap {
         Self {
             url,
             rule,
+            lost,
             _net: net,
         }
     }
@@ -153,9 +156,24 @@ impl Tap {
     pub(crate) fn pass(&self) {
         self.set("", Act::Pass);
     }
+
+    /// Wait until something was lost. One that was held isn't at once.
+    #[track_caller]
+    pub(crate) fn lost(&self) {
+        let start = std::time::Instant::now();
+        while self.lost.load(Ordering::SeqCst) == 0 {
+            assert!(start.elapsed().as_secs() < 10, "nothing was lost");
+            std::thread::sleep(Duration::from_millis(3));
+        }
+    }
 }
 
-async fn tap(mut app: TcpStream, mut server: TcpStream, rule: &Mutex<(&'static str, Act)>) {
+async fn tap(
+    mut app: TcpStream,
+    mut server: TcpStream,
+    rule: &Mutex<(&'static str, Act)>,
+    lost: &AtomicU8,
+) {
     let (mut asked, mut told) = (vec![0; 1 << 20], vec![0; 65536]);
     let mut request = Vec::<u8>::new();
     let act = |request: &[u8]| {
@@ -180,7 +198,11 @@ async fn tap(mut app: TcpStream, mut server: TcpStream, rule: &Mutex<(&'static s
         while act(&request) == hold {
             tokio::time::sleep(Duration::from_millis(3)).await;
         }
-        if bytes.is_empty() || act(&request) == lose || to.write_all(bytes).await.is_err() {
+        if act(&request) == lose && !bytes.is_empty() {
+            lost.fetch_add(1, Ordering::SeqCst);
+            return;
+        }
+        if bytes.is_empty() || to.write_all(bytes).await.is_err() {
             return;
         }
     }

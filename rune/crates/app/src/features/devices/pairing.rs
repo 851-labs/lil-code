@@ -397,7 +397,7 @@ fn doubt(state: &State, shown: &Shown) -> Option<&'static str> {
         .is_some_and(|(group, before)| group.revoked.iter().any(|id| !before.contains(id)));
     if removed {
         Some(
-            "A device was removed elsewhere. If that was after this code was made, the code no longer works. Replace it to be sure.",
+            "A device was removed. If that was after this code was made, the code no longer works. Replace it to be sure.",
         )
     } else if shown.heard {
         Some(
@@ -537,7 +537,11 @@ fn remove(app: &mut App, id: String) {
                     state.invitation = None;
                     app.notify(format!("Device {name} removed"));
                 }
-                Err(failure) => state.remove_failure = Some(failure),
+                Err(failure) => {
+                    state.remove_failure = Some(failure);
+                    // An invitation may still be where the button to make one was.
+                    app.follow = Some(("settings-tab-Devices".into(), &["devices-list"]));
+                }
             }
             load(app);
         },

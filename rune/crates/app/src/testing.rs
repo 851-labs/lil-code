@@ -260,6 +260,11 @@ impl Ui {
                 break;
             }
         }
+        assert!(
+            self.shows(role, name),
+            "{role} “{name}” went\n{}",
+            self.stuck()
+        );
         self.rt().click_by_role(role, name);
         self.settle();
     }

@@ -1267,3 +1267,38 @@ fn a_stopped_tool_is_never_said_to_have_finished() {
         "{said:?}"
     );
 }
+
+/// A tool whose input holds an object that may be null.
+#[test]
+fn a_mistake_inside_json_is_shown() {
+    let mut ui = Ui::start();
+    ui.project("Sample");
+    let path = program(&ui);
+    let body = include_str!("peer.mjs").replace(
+        "extra: { anyOf: [{ type: \"string\" }, { type: \"null\" }] }",
+        "filter: { type: [\"object\", \"null\"], required: [\"name\"], properties: { name: { type: \"string\" } } }",
+    );
+    assert!(body.contains("filter:"));
+    fs::write(&path, body).unwrap();
+    open(&mut ui, "Sample");
+    approve(&mut ui, &path, false, &["echo"]);
+    ui.press("button", "Use echo");
+    fill(&mut ui, "message", "hello");
+    fill(&mut ui, "filter as JSON", "{\"nam\": \"x\"}");
+    ui.act(|app| {
+        app.say.clear();
+    });
+    ui.said();
+    press(&mut ui, "button", "Run…");
+    ui.snap("tool-json");
+    assert!(ui.tree().contains("Check the marked input"));
+    ui.until_says("“name” is required.");
+    ui.rt().focus_by_role("textbox", "filter as JSON");
+    ui.settle();
+    assert!(ui.described().contains("“name” is required."));
+    // Typing there answers it.
+    ui.rt().paste(" ");
+    ui.settle();
+    assert!(!ui.tree().contains("is required."));
+    assert!(!ui.tree().contains("Check the marked input"));
+}

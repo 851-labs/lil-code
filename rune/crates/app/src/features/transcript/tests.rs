@@ -2310,3 +2310,44 @@ fn a_link_keeps_focus_when_its_table_is_written_another_way() {
         assert_eq!(ui.focused(), "issue3", "panel open: {open}");
     }
 }
+
+#[test]
+fn a_too_long_answer_is_said() {
+    let mut ui = Ui::start();
+    ui.resize(760.0, 480.0);
+    let owner = device(&mut ui);
+    let snapshot = json!({"seq": 1, "thread": thread(&owner, "waiting"),
+        "turns": [turn(1, "waiting")], "pending": [], "before": null, "items": []});
+    let activity = json!({"seq": 1, "threadId": "t", "turnId": "u1", "ownerId": owner,
+        "events": [], "pending": {"threadId": "t", "turnId": "u1", "questionId": "q",
+        "expiresAt": now() + 60_000, "fields": [
+            {"fieldId": "a", "header": "Name", "question": "What should it be called?",
+             "options": [], "allowText": true}]}});
+    show(&mut ui, snapshot, Some(activity));
+    ui.until_shown("textbox", "What should it be called?");
+    ui.rt()
+        .focus_by_role("textbox", "What should it be called?");
+    ui.settle();
+    ui.said();
+    ui.rt().paste("word ".repeat(1000));
+    ui.settle();
+    ui.pause();
+    assert!(ui.tree().contains("This is too long"));
+    ui.snap("answer-long");
+    let told = ui.described().contains("too long");
+    assert!(told, "nothing says why Send answer is off");
+}
+
+#[test]
+fn expiry_is_said() {
+    let mut ui = Ui::start();
+    let owner = device(&mut ui);
+    show(&mut ui, waiting(&owner, command(), now() + 1_500), None);
+    ui.until_shown("button", "Deny");
+    ui.rt().focus_by_role("button", "Deny");
+    ui.settle();
+    ui.until_shown(
+        "status",
+        "This request expired. Unless someone answered it elsewhere, it wasn’t allowed.",
+    );
+}

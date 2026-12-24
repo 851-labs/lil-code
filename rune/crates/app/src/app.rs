@@ -248,6 +248,8 @@ pub struct App {
     pub clipped: bool,
     /// Other parts whose words don't fit, so they scroll, by key.
     pub overflow: HashSet<&'static str>,
+    /// The one of them that has focus. It keeps that even if it comes to fit.
+    pub scrolling: Option<&'static str>,
     /// Whether the keyboard is on those words.
     pub reading: bool,
     /// What a screen reader says next.
@@ -345,6 +347,7 @@ impl App {
             noticed: None,
             clipped: false,
             overflow: HashSet::new(),
+            scrolling: None,
             reading: false,
             say: vec![],
             notices: vec![],
@@ -1220,6 +1223,9 @@ impl App {
 
     pub fn ask(&mut self, confirm: Confirm) {
         self.asked += 1;
+        // The last question's words may have been longer.
+        self.overflow.remove("confirm-words");
+        self.scrolling = None;
         self.confirm = Some(confirm);
     }
 }

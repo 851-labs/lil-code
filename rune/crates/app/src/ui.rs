@@ -167,9 +167,7 @@ pub fn overflowing(
         .scroll(ScrollSpec::default())
         .scroll_margin(ROOM)
         .on_scroll_offset_state(move |app: &mut App, at: rune::ScrollPos, tx| {
-            // It keeps focus even when it comes to fit.
-            let clipped = at.max[1] > 0.5 || tx.focus_within(key);
-            let changed = if clipped {
+            let changed = if at.max[1] > 0.5 {
                 app.overflow.insert(key)
             } else {
                 app.overflow.remove(key)
@@ -178,8 +176,15 @@ pub fn overflowing(
                 tx.live_only();
             }
         })
+        .on_focus_within_change(move |app: &mut App, within, _: &mut rune::Tx| {
+            if within {
+                app.scrolling = Some(key);
+            } else if app.scrolling == Some(key) {
+                app.scrolling = None;
+            }
+        })
         .child(words);
-    if app.overflow.contains(key) {
+    if app.overflow.contains(key) || app.scrolling == Some(key) {
         part = part
             .label(label.to_owned())
             .role("group")

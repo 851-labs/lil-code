@@ -578,7 +578,8 @@ fn corrected(at: &str) -> impl Fn(&mut App, &mut Tx) + 'static {
 
 fn fixed(app: &mut App, at: &str) {
     if let Some(draft) = &mut state(app).draft {
-        draft.errors.remove(at);
+        let inside = join(at, "");
+        (draft.errors).retain(|spot, _| spot != at && !spot.starts_with(&inside));
     }
 }
 
@@ -624,7 +625,8 @@ impl Form<'_> {
             view = view.child(text::said(k, &text::line(says, 600)).key("says"));
         }
         let hint = field.node.hint();
-        let mistaken = self.draft.errors.get(&at);
+        let mistaken = self.mistaken(&field.node, &at);
+        let mistaken = mistaken.as_ref();
         let input = self.input(&field.node, field.required, &path, &at, &said, layer);
         view = view.child(input.append_control_description(mistaken.unwrap_or(&hint)));
         if !hint.is_empty() {
@@ -634,6 +636,26 @@ impl Form<'_> {
             view = view.child(mistake(k, message).key("mistake"));
         }
         view
+    }
+
+    /// What's wrong with an input. One for JSON answers for all that's in it.
+    fn mistaken(&self, node: &Node, at: &str) -> Option<String> {
+        let errors = &self.draft.errors;
+        if let Some(message) = errors.get(at) {
+            return Some(message.clone());
+        }
+        if !matches!(node.kind, Kind::Json { .. }) {
+            return None;
+        }
+        let inside = join(at, "");
+        let mut all = errors.iter();
+        let (spot, message) = all.find(|(spot, _)| spot.starts_with(&inside))?;
+        let spot = &spot[inside.len()..];
+        // “name” is required says where it is already.
+        if message.contains(&format!("“{spot}”")) {
+            return Some(message.clone());
+        }
+        Some(located(spot, message))
     }
 
     fn input(
@@ -647,7 +669,7 @@ impl Form<'_> {
     ) -> El {
         let (k, off) = (self.k, self.off);
         let values = &self.draft.values;
-        let wrong = self.draft.errors.contains_key(at);
+        let wrong = self.mistaken(node, at).is_some();
         let key = text::key("mcp-in", path);
         let blank = TextEdit::default();
         let edit = values.text.get(path).unwrap_or(&blank);
@@ -825,7 +847,9 @@ impl Form<'_> {
                 },
             )
             .label(format!("Remove {name}"));
+            let mistaken = self.mistaken(item, &spot);
             let input = self.input(item, true, &inner, &spot, &name, layer);
+            let input = input.append_control_description(mistaken.as_deref().unwrap_or(""));
             let mut entry = col().w_full().gap(4.0).child(
                 row()
                     .w_full()
@@ -834,7 +858,7 @@ impl Form<'_> {
                     .child(col().grow(1.0).shrink().min_w(0.0).child(input))
                     .child(remove),
             );
-            if let Some(message) = self.draft.errors.get(&spot) {
+            if let Some(message) = &mistaken {
                 entry = entry.child(mistake(k, message).key("mistake"));
             }
             view = view.child(entry.key(text::key("mcp-item", &inner)));

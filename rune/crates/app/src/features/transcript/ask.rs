@@ -297,10 +297,9 @@ pub fn approval(app: &App, chat: &Chat, id: &str, k: &Kit, now: u64) -> El {
         return card.child(ui::note(k, "Your answer was sent."));
     }
     if expired && !sending {
-        return card.child(ui::note(
-            k,
-            "This request expired. Unless someone answered it elsewhere, it wasn’t allowed.",
-        ));
+        let words =
+            "This request expired. Unless someone answered it elsewhere, it wasn’t allowed.";
+        return card.child(ui::note(k, words).role("status"));
     }
     if !allowed {
         return card.child(ui::note(k, "This connection can’t answer requests."));
@@ -861,10 +860,8 @@ pub fn question(app: &App, chat: &Chat, k: &Kit, now: u64) -> El {
         return card.child(ui::note(k, "Your answer was sent."));
     }
     if expired && !sending {
-        return card.child(ui::note(
-            k,
-            "This question expired. The agent continues without an answer.",
-        ));
+        let words = "This question expired. The agent continues without an answer.";
+        return card.child(ui::note(k, words).role("status"));
     }
     let may_skip = app.allows(QUESTION_DISMISS, project);
     if !may_answer && !may_skip {
@@ -980,9 +977,12 @@ fn answering(draft: &Draft, at: usize, field: &QuestionField, ready: bool, k: &K
         } else {
             format!("Your answer to: {}", ui::visible(&field.question))
         };
+        let long = given.words.text.trim().len() > ANSWER;
+        let words = "This is too long. Keep it under 4,096 bytes.";
         body = body.child(ui::area(
             TextArea::new(&given.words)
                 .label(label)
+                .invalid(long)
                 .placeholder("Type an answer")
                 .auto_grow(2, 6)
                 .width(None)
@@ -997,11 +997,12 @@ fn answering(draft: &Draft, at: usize, field: &QuestionField, ready: bool, k: &K
                     let fields = &mut app.features.transcript.draft.fields;
                     fields.get_mut(at).map(|given| &mut given.words)
                 })
-                .build(k),
+                .build(k)
+                .append_control_description(if long { words } else { "" }),
             format!("answer-{at}"),
         ));
-        if given.words.text.trim().len() > ANSWER {
-            body = body.child(ui::note(k, "This is too long. Keep it under 4,096 bytes."));
+        if long {
+            body = body.child(ui::note(k, words).color(k.c.danger.fg).role("alert"));
         }
     }
     body

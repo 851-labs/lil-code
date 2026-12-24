@@ -729,7 +729,7 @@ fn progress(app: &App, k: &Kit, session: &Session) -> El {
             .gap(8.0)
             .items_start()
             .role("status")
-            .label(format!("Sign-in: {name}"))
+            .label(format!("Sign-in: {name}. {detail}"))
             .child(Badge::new(name).variant(look).build(k))
             .child(
                 text(detail)

@@ -929,7 +929,7 @@ fn a_paired_computer_reports_why_it_cannot_sign_in() {
     bring(&mut ui, "login-start");
     ui.snap("login-choose");
     reach(&mut ui, "login-start", "Start sign-in");
-    ui.until_shown("status", "Sign-in: Didn’t work");
+    ui.until_says("Sign-in: Didn’t work.");
     assert!(ui.sent("remote.login.start") && ui.sent("remote.login.read"));
     ui.audit();
     bring(&mut ui, "login-start");
@@ -972,7 +972,7 @@ fn a_sign_in_still_starting_can_be_canceled() {
     let _silent = std::net::TcpListener::bind(address.trim_end_matches('/')).unwrap();
     reach(&mut ui, "login-start", "Start sign-in");
     reach(&mut ui, "login-cancel", "Cancel sign-in");
-    ui.until_shown("status", "Sign-in: Canceled");
+    ui.until_says("Sign-in: Canceled.");
     assert!(ui.sent("remote.login.cancel"));
 }
 
@@ -1013,7 +1013,7 @@ fn the_sign_in_link_opens_only_on_a_press_and_is_never_shown() {
             .any(|c| c.method == "remote.login.cancel" && c.failure.is_some())
     });
     ui.act(|app| login::age(app, 0));
-    ui.until_shown("status", "Sign-in: Expired");
+    ui.until_says("Sign-in: Expired.");
     assert!(!ui.shows("button", "Open sign-in page"));
 
     ui.act(|app| login::arrange(app, "waiting", Some("http://localhost:1455/login/x")));
@@ -1025,11 +1025,11 @@ fn the_sign_in_link_opens_only_on_a_press_and_is_never_shown() {
 
     ui.act(|app| login::arrange(app, "waiting", Some(LINK)));
     ui.act(|app| login::age(app, 6 * 60 * 1000));
-    ui.until_shown("status", "Sign-in: Expired");
+    ui.until_says("Sign-in: Expired.");
     assert!(!ui.shows("button", "Open sign-in page"));
 
     ui.act(|app| login::arrange(app, "somethingNew", Some(LINK)));
-    assert!(ui.shows("status", "Sign-in: Unknown (somethingNew)"));
+    assert!(ui.tree().contains("Sign-in: Unknown (somethingNew)."));
     assert!(ui.shows("button", "Cancel sign-in") && !ui.shows("button", "Open sign-in page"));
 
     ui.act(|app| login::arrange(app, "waiting", Some(LINK)));
@@ -1172,7 +1172,7 @@ fn a_remote_sign_in_keeps_focus_with_its_buttons() {
     ui.space("button", "Start sign-in");
     ui.until_focused("Cancel sign-in");
     ui.space("button", "Cancel sign-in");
-    ui.until_shown("status", "Sign-in: Canceled");
+    ui.until_says("Sign-in: Canceled.");
     ui.until_focused("Start sign-in");
 }
 
@@ -1223,7 +1223,7 @@ fn reconnecting_goes_on_with_a_sign_in() {
             > before + 1
     });
     ui.press("button", "Cancel sign-in");
-    ui.until_shown("status", "Sign-in: Canceled");
+    ui.until_says("Sign-in: Canceled.");
 }
 
 #[test]
@@ -1271,6 +1271,7 @@ fn a_sign_in_that_starts_over_a_reconnection_goes_on() {
         assert!(!ui.shows("button", "Starting…"));
         if lost {
             tap.set("remote.login.start", Act::LoseReply);
+            tap.lost();
             ui.until("the loss", |app| app.unresolved.len() == 1);
             tap.pass();
             ui.until_shown("button", "Retry same request");
@@ -1470,4 +1471,18 @@ fn a_sign_in_that_ended_while_away_is_not_called_expired() {
         "the server says {report}, the app says it expired: {}",
         tree.contains("Sign-in: Expired")
     );
+}
+
+#[test]
+fn why_a_sign_in_failed_is_heard() {
+    let mut ui = accounts();
+    save(&ui, "codex", "subscription", "Work");
+    ui.until("the account", |app| app.shared.accounts.len() == 1);
+    let _host = pair(&mut ui);
+    ui.act(|app| login::arrange(app, "failed", None));
+    // A screen reader says only the name of what changed.
+    let tree = ui.tree();
+    let name = tree.split("Sign-in: Didn’t work. ").nth(1);
+    let reason = name.and_then(|rest| rest.split('"').next());
+    assert!(reason.is_some_and(|words| words.len() > 20), "{tree}");
 }

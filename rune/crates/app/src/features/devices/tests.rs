@@ -860,19 +860,19 @@ fn a_removal_from_elsewhere_puts_the_invitation_in_doubt() {
     join(&mut b, &first);
     a.until("the new device", |app| peers(app) == 2);
     invite(&mut a);
-    assert!(!a.tree().contains("was removed elsewhere"));
+    assert!(!a.tree().contains("was removed. If"));
     let peer = id(&mut b);
     a.call(
         "device.revoke",
         json!({"requestId": "other-window", "deviceId": peer}),
     );
     a.until("the removal by sync", |app| peers(app) == 1);
-    assert!(a.tree().contains("A device was removed elsewhere"));
+    assert!(a.tree().contains("A device was removed. If"));
     // A new one isn't in doubt.
     press(&mut a, "button", "Replace");
     a.until("the new code", |app| !app.features.devices.pairing.inviting);
     a.settle();
-    assert!(!a.tree().contains("was removed elsewhere"));
+    assert!(!a.tree().contains("was removed. If"));
 }
 
 #[test]
@@ -955,7 +955,7 @@ fn a_retried_invitation_ended_elsewhere_is_in_doubt() {
     a.until("the answer", |app| app.unresolved.is_empty());
     a.settle();
     assert!(code(a.app()).is_some());
-    assert!(a.tree().contains("A device was removed elsewhere"));
+    assert!(a.tree().contains("A device was removed. If"));
 }
 
 #[test]
@@ -1011,7 +1011,7 @@ fn an_invitation_retried_from_another_page_is_in_doubt_after_a_removal() {
     );
     a.until("the removal by sync", |app| peers(app) == 1);
     a.settle();
-    assert!(a.tree().contains("A device was removed elsewhere"));
+    assert!(a.tree().contains("A device was removed. If"));
 }
 
 #[test]
@@ -1087,4 +1087,39 @@ fn a_code_used_after_a_lost_welcome_is_in_doubt() {
         a.act(super::pairing::load);
     }
     a.until_says("in contact now. If it used this code");
+}
+
+/// Remove a device by keyboard while an invitation is on screen.
+#[test]
+fn focus_after_a_removal() {
+    use crate::recovery::{Act, tapped};
+    for lose in [false, true] {
+        let (mut a, tap) = tapped(Server::with(&["--peer-bind", "127.0.0.1:0"]));
+        a.rt().poll = crate::shell::spec().poll;
+        a.resize(760.0, 480.0);
+        devices(&mut a);
+        let first = invite(&mut a);
+        let mut b = device();
+        devices(&mut b);
+        join(&mut b, &first);
+        a.until("the new device", |app| peers(app) == 2);
+        invite(&mut a);
+        let peer = id(&mut b);
+        if lose {
+            tap.set("device.revoke", Act::LoseReply);
+        }
+        a.act(|app| app.notices.clear());
+        a.space("button", &format!("Remove Device {}", &peer[..8]));
+        a.pause();
+        a.snap(&format!("remove-ask-{lose}"));
+        a.space("button", "Remove device");
+        a.until("the answer", |app| {
+            app.features.devices.pairing.removing.is_none()
+        });
+        a.pause();
+        a.pause();
+        println!("P26 lost={lose} focus {:?}", a.focused());
+        let place = if lose { "Devices" } else { "Create invitation" };
+        assert_eq!(a.focused(), place);
+    }
 }
