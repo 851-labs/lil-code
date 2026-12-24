@@ -406,6 +406,8 @@ pub fn may_quit(app: &mut App) -> bool {
 
 fn kit(dark: bool) -> Kit {
     let mut k = Kit::neutral(dark);
+    // Escape closes a calendar from its own buttons too.
+    k.popover_escape = true;
     // The built-in close button is too small to hit comfortably, and a dark
     // dialog needs an edge to stand out from the page.
     k.metrics.dialog = Some(DialogMetrics {
@@ -420,8 +422,8 @@ fn kit(dark: bool) -> Kit {
         k.c.text_accent = k.c.text_accent.mix(k.c.text_base, 0.2);
     } else {
         // Blue words were too faint, and quiet ones on the chosen row.
-        k.c.text_accent = k.c.info.fg.mix(k.c.text_base, 0.2);
-        k.c.text_muted = k.c.text_muted.mix(k.c.text_base, 0.15);
+        k.c.text_accent = k.c.info.fg.mix(k.c.text_base, 0.35);
+        k.c.text_muted = k.c.text_muted.mix(k.c.text_base, 0.3);
         // The knob of a switch that's off was white on white.
         k.c.knob = k.c.text_muted;
     }
@@ -471,6 +473,8 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         _ => cx.system_dark(),
     };
     let k = &kit(dark);
+    // Rune's own ring is too faint to follow.
+    cx.focus_ring(2.0, 0.0, k.c.border_focus);
     let mut layer = vec![];
     let body = if app.api.is_some() {
         window(app, k, cx, &mut layer)
@@ -501,7 +505,10 @@ fn window(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
         Route::New => ("New conversation", composer::new_thread(app, k, cx, layer)),
         Route::Thread(_) => (
             app.thread().map_or("Conversation", |t| t.title.as_str()),
+            // Its own key keeps it, its place and its focus when a notice
+            // comes or goes above it.
             col()
+                .key("conversation")
                 .w_full()
                 .h_full()
                 .child(
@@ -522,7 +529,10 @@ fn window(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
                         .child(composer::view(app, k, cx, layer)),
                 ),
         ),
-        Route::Settings(section) => ("Settings", settings(app, *section, k, cx, layer)),
+        Route::Settings(section) => (
+            "Settings",
+            settings(app, *section, k, cx, layer).key("settings-page"),
+        ),
     };
     let main = col()
         .w_full()
@@ -810,40 +820,48 @@ fn recovery(app: &App, k: &Kit, height: f32) -> Option<El> {
             )
             .description(ui::visible(&entry.item.label)),
         );
-        let mut actions = Some(actions.key("actions"));
-        let mut note = Callout::warning();
-        if !alone {
-            note = note.children(actions.take());
-        }
-        let note = note
+        let title = format!(
+            "{}: {}",
+            if entry.item.confirmed {
+                "Not shown yet"
+            } else {
+                "Not confirmed"
+            },
+            ui::visible(&entry.item.label)
+        );
+        let note = Callout::warning()
             .wrap_anywhere()
-            .says(
-                format!(
-                    "{}: {}",
-                    if entry.item.confirmed {
-                        "Not shown yet"
-                    } else {
-                        "Not confirmed"
-                    },
-                    ui::visible(&entry.item.label)
-                ),
-                format!("{words} {next}"),
-            )
+            .says(title.clone(), format!("{words} {next}"))
             .build(k)
-            .key(format!("unresolved-{id}"))
+            .key("note")
             .role("alert");
-        list = if alone {
-            // Its words may scroll, but its buttons are always in sight.
-            let words = col()
-                .key("unresolved-words")
-                .w_full()
+        let mut words = col().key("words").w_full().child(note);
+        // The same parts in the same places, so that another notice coming or
+        // going leaves focus on these buttons.
+        let mut card = col().key(format!("unresolved-{id}")).w_full().gap(8.0);
+        if alone {
+            // The words may scroll, but the buttons are always in sight.
+            card = card.shrink().min_h(0.0);
+            words = words
                 .shrink()
                 .min_h(0.0)
-                .scroll(rune::ScrollSpec::default());
-            list.child(words.child(note)).children(actions)
-        } else {
-            list.child(note)
-        };
+                .scroll(rune::ScrollSpec::default())
+                .on_scroll_offset_state(|app: &mut App, at: rune::ScrollPos, tx| {
+                    let clipped = at.max[1] > 0.5;
+                    if std::mem::replace(&mut app.clipped, clipped) == clipped {
+                        tx.live_only();
+                    }
+                });
+            if app.clipped {
+                // Something to scroll needs a way there from the keyboard.
+                words = words.label(title).role("group").focusable(true).focus_ring(
+                    2.0,
+                    1.0,
+                    k.c.border_focus,
+                );
+            }
+        }
+        list = list.child(card.child(words).child(actions.key("actions")));
     }
     Some(list)
 }
@@ -991,12 +1009,9 @@ mod tests {
                     assert!(ratio >= 4.5, "badge {name} {ratio} dark {dark}");
                 }
                 assert!(words >= 4.5, "words {words} dark {dark}");
-                // The chosen row in a list, in the sidebar too.
-                let row = k.c.pressed;
-                let part = |a: f32, b: f32| a * row.a + b * (1.0 - row.a);
-                let under = 0.2126 * part(row.r, page.r)
-                    + 0.7152 * part(row.g, page.g)
-                    + 0.0722 * part(row.b, page.b);
+                // The chosen row in a list under the pointer, the sidebar too.
+                let row = rune_kit::over(k.c.pressed, page);
+                let under = light(rune_kit::over(k.c.hover, row));
                 for (name, words) in [("quiet", k.c.text_muted), ("blue", k.c.text_accent)] {
                     let words = light(words);
                     let ratio = (under.max(words) + 0.05) / (under.min(words) + 0.05);

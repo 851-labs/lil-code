@@ -198,10 +198,10 @@ pub struct App {
     pub asked: u64,
     /// Where keyboard focus goes next, for work that finishes without a press.
     pub focus: Option<String>,
-    /// The same for a reply: the control, and the parts of the page that end
-    /// with it. Focus moves only from there, never from someone who moved on.
     /// A branch of the open conversation that's ready to be opened.
     pub branch: Option<transcript::Branch>,
+    /// The same for a reply: the control, and the parts of the page that end
+    /// with it. Focus moves only from there, never from someone who moved on.
     pub follow: Option<(String, &'static [&'static str])>,
     /// The same, for something that happened by itself. It moves only keyboard
     /// focus that is on one of these controls, about to go away.
@@ -227,6 +227,8 @@ pub struct App {
     /// A part whose size just changed. If a control there has focus, it's
     /// kept in view.
     pub keep: Option<&'static str>,
+    /// The words of the one unconfirmed action don't fit, so they scroll.
+    pub clipped: bool,
     /// What a screen reader says next.
     pub say: Vec<String>,
     pub notices: Vec<Notice>,
@@ -312,6 +314,7 @@ impl App {
             above: (0, false),
             reveal: None,
             keep: None,
+            clipped: false,
             say: vec![],
             notices: vec![],
             next_notice: 0,

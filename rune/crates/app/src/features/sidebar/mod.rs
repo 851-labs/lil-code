@@ -1,6 +1,6 @@
 //! The conversation list, sections, search and projects.
 
-mod actions;
+pub(crate) mod actions;
 mod column;
 mod load;
 mod menu;

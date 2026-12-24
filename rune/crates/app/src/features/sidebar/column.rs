@@ -448,6 +448,7 @@ fn conversation(
         .on_select(move |app: &mut App, _| app.open_thread(open.clone()))
         .build(k)
         .key(id.clone())
+        .focus_ring(2.0, -2.0, k.c.border_focus)
         .description(if ago == "now" {
             "Updated just now".to_owned()
         } else {
@@ -515,6 +516,8 @@ fn trail(k: &Kit, thread: &Thread, group: &Group, ago: &str, actions: bool, sele
             &format!("Actions for {}", visible(&thread.title)),
             target,
         )
+        // The row draws its own.
+        .no_focus_ring()
         .absolute(20.0, 0.0)
         .group_opacity(0.0, 1.0),
     );
@@ -565,7 +568,11 @@ fn heading(
     };
     if let Some(id) = &section {
         let label = format!("Actions for section {title}");
-        line = line.action(more(k, &label, Target::Section(id.clone())).group_opacity(0.0, 1.0));
+        line = line.action(
+            more(k, &label, Target::Section(id.clone()))
+                .no_focus_ring()
+                .group_opacity(0.0, 1.0),
+        );
     }
     if let Some(closed) = closed {
         let group = group.clone();
@@ -581,6 +588,7 @@ fn heading(
             n => format!("{n} conversations"),
         })
         .h(HEADING)
+        .focus_ring(2.0, -2.0, k.c.border_focus)
         .hover_group();
     if let Some(closed) = closed {
         let group = group.clone();

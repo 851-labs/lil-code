@@ -415,3 +415,39 @@ fn a_saved_name_or_folder_gives_focus_back() {
     ui.until_shown("button", "Rename till");
     ui.until_focused("Add project");
 }
+
+/// Pictures of where focus is drawn in the sidebar.
+#[test]
+fn the_sidebar_shows_which_row_has_focus() {
+    let mut ui = Ui::start();
+    for name in ["one", "two"] {
+        ui.call(
+            "thread.start",
+            json!({"requestId": name, "agent": "fake", "access": "none", "prompt": name}),
+        );
+    }
+    ui.call("section.create", json!({"requestId": "s", "name": "Work"}));
+    ui.act(|app| app.refresh(&crate::Hint::Everything));
+    ui.until("both", |app| app.shared.threads.len() == 2);
+    ui.resize(900.0, 540.0);
+    let to = |ui: &mut Ui, name: &str| {
+        for _ in 0..40 {
+            if ui.focused().starts_with(name) {
+                return;
+            }
+            ui.key(Key::Tab);
+        }
+        panic!("Tab never reaches {name}");
+    };
+    to(&mut ui, "Work");
+    ui.key(Key::End);
+    ui.snap("focus-row");
+    ui.key(Key::Enter);
+    ui.until("the conversation", |app| app.thread_id().is_some());
+    ui.until_shown("textbox", "Message");
+    let open = ui.app().thread().unwrap().title.clone();
+    to(&mut ui, &open);
+    ui.snap("focus-open-row");
+    ui.key(Key::Home);
+    ui.snap("focus-heading");
+}

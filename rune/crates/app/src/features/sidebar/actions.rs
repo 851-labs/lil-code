@@ -118,7 +118,9 @@ pub fn thread<'a>(app: &'a App, id: &str) -> Option<&'a Thread> {
 /// Show the result, and read the lists either way: a refusal usually means
 /// something moved.
 fn settle<T>(app: &mut App, result: Result<T, Failure>) {
-    app.features.sidebar.problem = result.err();
+    // One that isn't confirmed has its own notice.
+    let failed = result.err().filter(|failure| !failure.uncertain());
+    app.features.sidebar.problem = failed;
     load::reload(app);
 }
 
@@ -665,7 +667,7 @@ fn saved<T>(app: &mut App, id: &str, result: Result<T, Failure>) {
             }
         }
         Err(failure) => {
-            if !open {
+            if !open && !failure.uncertain() {
                 state.problem = Some(failure.clone());
             }
             let edit = match parked {

@@ -1242,6 +1242,14 @@ fn the_calendar_closes_when_focus_leaves_it() {
     }
     assert!(!ui.shows("button", "Next month"));
     ui.until_focused("Choose date");
+    // Escape works from its own buttons as well as from a day.
+    ui.space("button", "Choose date");
+    ui.until_shown("button", "Next month");
+    ui.rt().focus_by_role("button", "Next month");
+    ui.settle();
+    ui.key(rune::Key::Escape);
+    ui.until_focused("Choose date");
+    assert!(!ui.shows("button", "Next month"));
     // A restart closes it too, and leads back to its button.
     ui.space("button", "Choose date");
     ui.until_shown("button", "Next month");

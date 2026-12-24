@@ -4,6 +4,7 @@
 
 mod elsewhere;
 mod late;
+mod notices;
 
 use crate::{App, Hint, Route, Section, testing::Ui};
 use lil_rune_core::{
