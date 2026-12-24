@@ -1832,3 +1832,175 @@ fn an_emptied_section_name_isnt_suggested() {
     let said: Vec<String> = ui.app().notices.iter().map(|n| n.text.clone()).collect();
     assert!(!said.iter().any(|words| words.contains("“”")), "{said:?}");
 }
+
+#[test]
+fn a_section_is_managed_by_keyboard() {
+    let mut ui = Ui::start();
+    let a = done(&ui, "Alpha");
+    until_rows(&mut ui, &["Alpha"]);
+    let one = make_section(&ui, "One");
+    make_section(&ui, "Two");
+    put_in(&ui, &a, &one);
+    until_rows(&mut ui, &["# One", "Alpha", "# Two"]);
+    ui.rt().focus_by_role("button", "One");
+    ui.settle();
+    let at = ui.focused();
+    let hint = ui.described();
+    ui.rt().key(KeyEvent {
+        key: Key::ContextMenu,
+        mods: Mods {
+            shift: true,
+            ..Mods::default()
+        },
+    });
+    ui.settle();
+    ui.pause();
+    ui.snap("section-menu");
+    assert!(
+        ui.shows("menuitem", "Rename section"),
+        "focus {at:?} {hint:?}"
+    );
+    ui.space("menuitem", "Move down");
+    ui.pause();
+    let moved = ui.focused();
+    ui.rt().focus_by_role("button", "One");
+    ui.rt().key(KeyEvent {
+        key: Key::ContextMenu,
+        mods: Mods {
+            shift: true,
+            ..Mods::default()
+        },
+    });
+    ui.settle();
+    ui.space("menuitem", "Delete section…");
+    ui.space("button", "Delete section");
+    ui.until("the end", |app| app.features.sidebar.problem.is_none());
+    until_rows(&mut ui, &["# Two", "# Conversations", "Alpha"]);
+    ui.pause();
+    let deleted = ui.focused();
+    assert!(
+        !moved.is_empty() && !deleted.is_empty(),
+        "moved {moved:?}, deleted {deleted:?}; hint {hint:?}"
+    );
+}
+
+#[test]
+fn a_search_says_what_it_found() {
+    let mut ui = Ui::start();
+    done(&ui, "Alpha");
+    done(&ui, "Beta");
+    until_rows(&mut ui, &["Beta", "Alpha"]);
+    ui.said();
+    ui.fill("Search conversations", "Alp");
+    until_rows(&mut ui, &["Alpha"]);
+    ui.hears("Found 1 conversation");
+}
+
+fn row_menu(ui: &mut Ui, name: &str) {
+    let all = ui.rt().elements();
+    let row = all
+        .iter()
+        .find(|e| e.role == "listitem" && e.label.as_deref().is_some_and(|l| l.starts_with(name)));
+    let label = row.and_then(|e| e.label.clone()).expect("the row");
+    ui.rt().focus_by_role("listitem", &label);
+    ui.settle();
+    key(ui, Key::ContextMenu);
+    ui.pause();
+}
+
+#[test]
+fn rows_are_moved_by_keyboard() {
+    let mut ui = Ui::start();
+    done(&ui, "Alpha");
+    done(&ui, "Beta");
+    done(&ui, "Gamma");
+    make_section(&ui, "One");
+    until_rows(
+        &mut ui,
+        &["# One", "# Conversations", "Gamma", "Beta", "Alpha"],
+    );
+    let mut seen = vec![];
+    row_menu(&mut ui, "Beta");
+    ui.space("menuitem", "Pin");
+    until_rows(
+        &mut ui,
+        &[
+            "# Pinned",
+            "Beta",
+            "# One",
+            "# Conversations",
+            "Gamma",
+            "Alpha",
+        ],
+    );
+    ui.pause();
+    seen.push(("pin", ui.focused()));
+    row_menu(&mut ui, "Beta");
+    ui.space("menuitem", "Unpin");
+    until_rows(
+        &mut ui,
+        &["# One", "# Conversations", "Gamma", "Beta", "Alpha"],
+    );
+    ui.pause();
+    seen.push(("unpin", ui.focused()));
+    row_menu(&mut ui, "Alpha");
+    ui.space("menuitem", "Move to section");
+    ui.pause();
+    ui.space("menuitemradio", "One");
+    until_rows(
+        &mut ui,
+        &["# One", "Alpha", "# Conversations", "Gamma", "Beta"],
+    );
+    ui.pause();
+    seen.push(("section", ui.focused()));
+    row_menu(&mut ui, "Alpha");
+    ui.space("menuitem", "Rename");
+    ui.pause();
+    seen.push(("rename", ui.focused()));
+    ui.rt().paste("Alphabet");
+    key(&mut ui, Key::Enter);
+    until_rows(
+        &mut ui,
+        &["# One", "Alphabet", "# Conversations", "Gamma", "Beta"],
+    );
+    ui.pause();
+    seen.push(("renamed", ui.focused()));
+    ui.space("button", "Organize conversations");
+    ui.space("menuitemradio", "Project");
+    ui.pause();
+    seen.push(("group", ui.focused()));
+    assert!(seen.iter().all(|(_, at)| !at.is_empty()), "{seen:?}");
+}
+
+#[test]
+fn an_archived_conversation_is_restored_by_keyboard() {
+    let mut ui = Ui::start();
+    let a = done(&ui, "Alpha");
+    done(&ui, "Beta");
+    update(&ui, &a, json!({"archived": true}));
+    until_rows(&mut ui, &["Beta", "# Archived"]);
+    let heads: Vec<_> = ui
+        .rt()
+        .elements()
+        .iter()
+        .filter(|e| e.role == "button")
+        .filter_map(|e| e.label.clone())
+        .collect();
+    let head = heads
+        .iter()
+        .find(|l| l.starts_with("Archived"))
+        .unwrap_or_else(|| panic!("{heads:?}"))
+        .clone();
+    ui.space("button", &head);
+    ui.pause();
+    let opened = ui.focused();
+    row_menu(&mut ui, "Alpha");
+    ui.space("menuitem", "Restore");
+    until_rows(&mut ui, &["Beta", "Alpha"]);
+    ui.pause();
+    let after = ui.focused();
+    assert!(
+        !opened.is_empty() && !after.is_empty(),
+        "opened {opened:?}, restored {after:?}"
+    );
+}

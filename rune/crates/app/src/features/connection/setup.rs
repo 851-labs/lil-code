@@ -185,6 +185,13 @@ fn connecting(app: &App, page: Page, k: &Kit) -> El {
             true,
             |app, _| {
                 let page = app.features.connection.setup.page;
+                app.focus = Some(
+                    match page {
+                        Page::Mac => "start-server",
+                        _ => "connect",
+                    }
+                    .into(),
+                );
                 connect::cancel(app);
                 // A server may have started anyway, so look again.
                 if page == Page::Mac {
@@ -211,9 +218,10 @@ fn mac(app: &App, k: &Kit) -> El {
             "Lil Code runs a private server under your account. Only this computer can reach it unless you pair a device.",
         ))
         .child(server(app, k))
-        .children(parts::problem(app, k))
         .children(installed(app, running, k))
-        .child(options(app, running, k).key("server-options"));
+        .child(options(app, running, k).key("server-options"))
+        // Beside the button that was pressed, so it's in sight there.
+        .children(parts::problem(app, k));
     let ready = setup.found.is_some() && !matches!(setup.service, Some(ServiceState::Occupied));
     page = page.child(
         row()
@@ -308,7 +316,8 @@ fn server(app: &App, k: &Kit) -> El {
             None => ("Not found yet", "Choose the lil-code program".into()),
         },
     };
-    let mut program = row().w_full().gap(8.0).center_y().child(
+    // Its own key, because the lines above it come and go.
+    let mut program = row().key("program").w_full().gap(8.0).center_y().child(
         col()
             .grow(1.0)
             .shrink()
@@ -342,7 +351,10 @@ fn server(app: &App, k: &Kit) -> El {
             "Use included",
             ButtonVariant::Ghost,
             setup.busy.is_none(),
-            |app, _| connect::pick_program(app, None),
+            |app, _| {
+                app.focus = Some("pick-program".into());
+                connect::pick_program(app, None);
+            },
         ));
     }
     program = program.child(ui::button(
@@ -350,7 +362,8 @@ fn server(app: &App, k: &Kit) -> El {
         "pick-program",
         "Choose…",
         ButtonVariant::Neutral,
-        setup.busy.is_none(),
+        // Choosing during a check starts another one.
+        true,
         |_, tx| parts::pick_program(tx),
     ));
     card.child(rune_kit::Divider::horizontal().build(k))
@@ -407,7 +420,11 @@ fn installed(app: &App, running: bool, k: &Kit) -> Option<El> {
                 },
                 ButtonVariant::Neutral,
                 setup.busy.is_none(),
-                |app, _| connect::use_installed(app),
+                |app, _| {
+                    // They're filled in there.
+                    app.focus = Some("options-trigger".into());
+                    connect::use_installed(app);
+                },
             )))
             .build(k)
             .key("installed"),
@@ -587,7 +604,10 @@ fn address(app: &App, k: &Kit) -> El {
             "Forget saved token",
             ButtonVariant::Ghost,
             true,
-            |app, _| connect::forget_token(app),
+            |app, _| {
+                app.focus = Some("token".into());
+                connect::forget_token(app);
+            },
         ));
     }
     col()
@@ -599,7 +619,6 @@ fn address(app: &App, k: &Kit) -> El {
             "Connect to a server",
             "Use a server that someone started on this computer. They control when it stops and updates.",
         ))
-        .children(parts::problem(app, k))
         .child(
             ui::Field::new("Address", input(
                     k,
@@ -628,6 +647,7 @@ fn address(app: &App, k: &Kit) -> El {
                 )).hint("Disconnect if the server has another ID. It sees the token first.")
                 .build(k),
         )
+        .children(parts::problem(app, k))
         .child(actions)
 }
 

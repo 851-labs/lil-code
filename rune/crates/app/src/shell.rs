@@ -393,7 +393,10 @@ fn on_key(app: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
                 settle(app, tx);
             }
         }
-        Some(accounts::Action::Settings) => app.go(Route::Settings(Section::General)),
+        Some(accounts::Action::Settings) => {
+            app.go(Route::Settings(Section::General));
+            settle(app, tx);
+        }
         Some(accounts::Action::Sidebar) if app.crowded() => app.inspector.set_open(false),
         Some(accounts::Action::Sidebar) => app.sidebar_pane.toggle(),
         Some(accounts::Action::Panel) if app.inspector.is_open() => app.inspector.set_open(false),

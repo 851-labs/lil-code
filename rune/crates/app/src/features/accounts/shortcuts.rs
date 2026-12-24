@@ -2,6 +2,7 @@
 //! another app's actions and spellings are shown and left alone.
 
 use super::{change, effective};
+use crate::ui::Says as _;
 use crate::{App, ui};
 use lil_rune_core::protocol::methods::PREFERENCES_SET;
 use rune::{El, KeyEvent, Shortcut, ShortcutError, col, row, text};
@@ -252,6 +253,9 @@ pub(super) fn view(app: &App, k: &Kit, shared: &BTreeMap<String, String>) -> El 
             match error {
                 ShortcutError::Conflict => format!("{chord} is already used for “{clash}”."),
                 ShortcutError::Unsupported => format!("{chord} can’t be used as a shortcut."),
+                ShortcutError::InvalidAccelerator(_) => {
+                    format!("{chord} needs ⌘, ⌃ or ⌥ with it.")
+                }
                 _ => format!("{chord} couldn’t be saved."),
             }
         })
@@ -316,13 +320,16 @@ pub(super) fn view(app: &App, k: &Kit, shared: &BTreeMap<String, String>) -> El 
             list = list.child(
                 Callout::warning()
                     .wrap_anywhere()
-                    .title(format!("{} does two things", mine.menu_display()))
-                    .description(format!(
-                        "“{}” and “{}” share it, so only the first works. Change one of them.",
-                        action.name(),
-                        twin.name()
-                    ))
+                    .says(
+                        format!("{} does two things", mine.menu_display()),
+                        format!(
+                            "“{}” and “{}” share it, so only the first works. Change one of them.",
+                            action.name(),
+                            twin.name()
+                        ),
+                    )
                     .build(k)
+                    .role("status")
                     .key(format!("shortcut-twin-{index}")),
             );
         }

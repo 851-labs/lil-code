@@ -3241,3 +3241,33 @@ fn a_stopped_rebase_in_a_small_window() {
     assert!(!has(&mut ui, "Not on a branch"));
     ui.snap("changes-rebase-small");
 }
+
+#[test]
+fn a_shortened_turn_leaves_room_for_its_diff() {
+    let mut ui = Ui::start();
+    let project = ui.project("sample");
+    let thread = edited(&ui, &project, |at| {
+        for n in 1..=8 {
+            let line = format!("let value_{n} = \"some ordinary generated line of code\";\n");
+            fs::write(at.join(format!("part{n}.rs")), line.repeat(1500)).unwrap();
+        }
+    });
+    show(&mut ui, &thread);
+    until_text(&mut ui, "There may be more changed files");
+    ui.resize(760.0, 480.0);
+    ui.pause();
+    ui.snap("turn-small");
+    let (mut w, mut found) = (0.0, vec![]);
+    for e in ui.rt().elements() {
+        if matches!(
+            e.key.as_deref(),
+            Some("turn-diff" | "turn-files" | "about" | "shortened")
+        ) {
+            found.push((e.key.clone().unwrap(), e.rect));
+        }
+        if e.key.as_deref() == Some("turn-diff") {
+            w = e.rect[3].min(480.0 - e.rect[1]);
+        }
+    }
+    assert!(w > 80.0, "{found:?}");
+}

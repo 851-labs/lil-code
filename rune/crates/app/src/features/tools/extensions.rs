@@ -275,7 +275,10 @@ fn enable(app: &mut App) {
                     state.review.outdated = true;
                     app.follow = Some(("ext-current".into(), &["ext-review"]));
                 }
-                Err(failure) => state.change_failure = Some(failure),
+                Err(failure) => {
+                    state.change_failure = Some(failure);
+                    app.reveal = Some("ext-change-problem".into());
+                }
             }
             load(app);
         },
@@ -330,7 +333,10 @@ fn revoke(app: &mut App, path: String, name: String) {
                     // The button that was pressed goes away.
                     app.follow = Some(("ext-refresh".into(), &["extensions"]));
                 }
-                Err(failure) => state.change_failure = Some(failure),
+                Err(failure) => {
+                    state.change_failure = Some(failure);
+                    app.reveal = Some("ext-change-problem".into());
+                }
             }
             load(app);
         },
@@ -467,6 +473,7 @@ fn card(app: &App, entry: &Entry, stale: bool, k: &Kit) -> El {
         .w_full()
         .items_center()
         .gap(10.0)
+        .flex_wrap()
         .child(
             words(name.clone())
                 .font(k.ty.body_medium)
@@ -584,7 +591,10 @@ fn loose(app: &App, k: &Kit) -> El {
                 "Close",
                 ButtonVariant::Neutral,
                 true,
-                |app, _| close(app),
+                |app, _| {
+                    app.focus = Some("ext-find-trigger".into());
+                    close(app);
+                },
             )
             .label(format!("Close {path}")),
         );
@@ -612,7 +622,10 @@ fn review(app: &App, k: &Kit) -> El {
                 "Inspect again",
                 ButtonVariant::Neutral,
                 true,
-                move |app, _| inspect(app, again.clone()),
+                move |app, _| {
+                    inspect(app, again.clone());
+                    app.focus = Some(closer(app));
+                },
             )));
     }
     let Some(content) = &review.content else {

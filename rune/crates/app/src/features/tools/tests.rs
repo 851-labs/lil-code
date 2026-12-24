@@ -1302,3 +1302,68 @@ fn a_mistake_inside_json_is_shown() {
     assert!(!ui.tree().contains("is required."));
     assert!(!ui.tree().contains("Check the marked input"));
 }
+
+/// Open the review of a file the list doesn't have.
+fn loose(ui: &mut Ui) {
+    ui.project("Sample");
+    let folder = root(ui, "Sample");
+    write(&folder, SKILL, "no frontmatter");
+    open(ui, "Sample");
+    press(ui, "button", "Don’t see one?");
+    fill(ui, "Path in the project", SKILL);
+    press(ui, "button", "Inspect path");
+    ui.until_shown("label", "This can’t be read as an extension");
+}
+
+#[test]
+fn inspecting_again_keeps_focus() {
+    let mut ui = Ui::start();
+    loose(&mut ui);
+    ui.space("button", "Inspect again");
+    ui.until_shown("label", "This can’t be read as an extension");
+    ui.pause();
+    assert_ne!(ui.focused(), "", "focus is lost; said {:?}", ui.said());
+}
+
+#[test]
+fn closing_a_loose_review_keeps_focus() {
+    let mut ui = Ui::start();
+    loose(&mut ui);
+    ui.space("button", &format!("Close {SKILL}"));
+    ui.pause();
+    assert_ne!(ui.focused(), "", "focus is lost; said {:?}", ui.said());
+}
+
+#[test]
+fn a_changed_extension_keeps_its_name_in_a_small_window() {
+    let mut ui = Ui::start();
+    ui.project("Sample");
+    let folder = root(&ui, "Sample");
+    let skill = ".agents/skills/review-changes/SKILL.md";
+    write(
+        &folder,
+        skill,
+        &BODY.replace("name: review", "name: review-changes"),
+    );
+    open(&mut ui, "Sample");
+    press(&mut ui, "button", "Inspect review-changes");
+    press(&mut ui, "button", "Enable this version");
+    ui.until_shown("label", "This version is enabled.");
+    write(
+        &folder,
+        skill,
+        &BODY
+            .replace("name: review", "name: review-changes")
+            .replace("Review the diff.", "Other."),
+    );
+    press(&mut ui, "button", "Check for changes");
+    until_text(&mut ui, "Changed since enabled");
+    press(&mut ui, "button", "Close review-changes");
+    ui.resize(760.0, 480.0);
+    ui.act(|app| app.notices.clear());
+    ui.pause();
+    show(&mut ui, "button", "Inspect review-changes");
+    ui.snap("extension-small");
+    let at = ui.rt().find_all_by_role("label", "review-changes")[0].rect;
+    assert!(at[2] > 60.0, "the name has {at:?}");
+}

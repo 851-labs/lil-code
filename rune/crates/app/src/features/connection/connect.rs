@@ -232,11 +232,13 @@ pub fn check(app: &mut App) {
                     state.service = Some(ServiceState::Occupied);
                     state.problem =
                         Some((ServiceProblem::Occupied.into(), Doing::Connecting(Way::Mac)));
+                    app.reveal = Some("problem".into());
                 }
                 Ok(service) => state.service = Some(service),
                 Err(failure) => {
                     state.service = None;
                     state.problem = Some((failure, Doing::Connecting(Way::Mac)));
+                    app.reveal = Some("problem".into());
                 }
             }
         },
@@ -320,6 +322,13 @@ pub fn join_running(app: &mut App) {
     let saved = &mut app.features.connection.saved;
     saved.launch = launch;
     saved.any_options = true;
+    // The button that was pressed goes away with the problem.
+    let next = if app.api.is_some() {
+        "cancel-reconnect"
+    } else {
+        "cancel-connect"
+    };
+    app.focus = Some(next.into());
     connect_mac(app);
 }
 

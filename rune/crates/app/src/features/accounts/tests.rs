@@ -68,6 +68,8 @@ fn choose(ui: &mut Ui, select: &str, option: &str) {
 /// Scroll to a control below the fold, then press it.
 fn reach(ui: &mut Ui, key: &str, name: &str) {
     ui.until_shown("button", name);
+    // What loads above it would move it again.
+    ui.until("the agents", |app| !app.shared.agents.is_empty());
     bring(ui, key);
     ui.press("button", name);
 }
@@ -1523,4 +1525,103 @@ fn a_chosen_agent_isnt_dropped_without_a_word() {
         now["defaultAgent"],
         now["defaultModel"],
     );
+}
+
+fn named(ui: &mut Ui, role: &str) -> Vec<String> {
+    let update = ui.rt().accessibility_tree();
+    let nodes = update.nodes.iter();
+    nodes
+        .filter(|(_, n)| format!("{:?}", n.role()).to_lowercase() == role)
+        .map(|(_, n)| n.label().unwrap_or_default().to_string())
+        .collect()
+}
+
+#[test]
+fn checking_a_sign_in_keeps_focus() {
+    let mut ui = accounts();
+    save(&ui, "codex", "subscription", "Work");
+    ui.until("the account", |app| app.shared.accounts.len() == 1);
+    let _host = pair(&mut ui);
+    ui.act(|app| login::arrange(app, "waiting", Some(LINK)));
+    ui.rt().focus_by_role("button", "Open sign-in page");
+    ui.settle();
+    assert_eq!(ui.focused(), "Open sign-in page");
+    ui.act(|app| login::arrange(app, "verifying", Some(LINK)));
+    ui.snap("verifying");
+    let during = ui.focused();
+    let status = named(&mut ui, "status");
+    ui.key(rune::Key::Tab);
+    let next = ui.focused();
+    ui.act(|app| login::arrange(app, "succeeded", None));
+    let end = ui.focused();
+    assert!(
+        !during.is_empty(),
+        "focus is lost while checking; status {status:?}, Tab goes to {next:?}, at the end {end:?}"
+    );
+}
+
+#[test]
+fn a_key_without_a_modifier_says_what_to_add() {
+    let mut ui = general_on(Ui::start());
+    ui.press("button", "Shortcut: New conversation");
+    chord(&mut ui, PhysicalKeyCode::KeyJ, Mods::default());
+    ui.snap("no-modifier");
+    let alerts = named(&mut ui, "alert");
+    let tree = ui.tree();
+    let words = tree.split("couldn’t be saved").next().unwrap();
+    let from = words.len().saturating_sub(80);
+    assert!(
+        !tree.contains("couldn’t be saved"),
+        "alerts {alerts:?}: …{}couldn’t be saved",
+        &words[words.ceil_char_boundary(from)..]
+    );
+}
+
+fn hit(ui: &mut Ui, c: char, shift: bool) {
+    let mods = Mods {
+        cmd: true,
+        logo: true,
+        shift,
+        ..Mods::default()
+    };
+    ui.rt().update(move |app, tx| {
+        let on_key = crate::shell::spec().on_key.unwrap();
+        on_key(
+            app,
+            &KeyEvent {
+                key: rune::Key::Command(c),
+                mods,
+            },
+            tx,
+        );
+    });
+    ui.settle();
+    ui.pause();
+}
+
+#[test]
+fn the_settings_shortcut_says_where_it_led() {
+    let mut ui = general_on(Ui::start());
+    ui.act(|app| app.go(Route::New));
+    ui.until_shown("textbox", "Message");
+    ui.rt().focus_by_role("textbox", "Message");
+    ui.settle();
+    ui.said();
+    hit(&mut ui, ',', false);
+    assert_eq!(ui.app().route, Route::Settings(Section::General));
+    let (focus, said) = (ui.focused(), ui.said());
+    assert!(
+        !focus.is_empty() && !said.is_empty(),
+        "focus {focus:?}, said {said:?}"
+    );
+}
+
+#[test]
+fn defaults_that_clash_are_heard() {
+    let mut ui = general_on(Ui::start());
+    set(&ui, "shortcut.settings", json!("cmd+n"));
+    ui.until_says("does two things");
+    let (alerts, status) = (named(&mut ui, "alert"), named(&mut ui, "status"));
+    let all = format!("{alerts:?} {status:?}");
+    assert!(all.contains("only the first works"), "{all}");
 }

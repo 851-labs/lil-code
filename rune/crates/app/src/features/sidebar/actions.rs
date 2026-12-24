@@ -21,6 +21,7 @@ use lil_rune_core::{
     },
 };
 use rune::{TextEdit, Tx};
+use std::{collections::HashSet, time::Duration};
 
 /// The longest names the server takes, in bytes.
 const TITLE: usize = 200;
@@ -806,8 +807,35 @@ pub fn dropped(app: &mut App, action: Drop) {
 
 /// Search as the person types.
 pub fn searched(app: &mut App) {
-    app.features.sidebar.mark = None;
+    let state = &mut app.features.sidebar;
+    state.mark = None;
+    state.asked += 1;
+    let (asked, words) = (state.asked, state.search.text.trim().to_owned());
     arrange(app);
+    if words.is_empty() {
+        return;
+    }
+    // Say what it found once they stop typing. Finding nothing is said there.
+    let pause = async { tokio::time::sleep(Duration::from_millis(600)).await };
+    app.link.run(pause, move |app, ()| {
+        let state = &app.features.sidebar;
+        if state.asked != asked || state.search.text.trim() != words {
+            return;
+        }
+        let found: HashSet<_> = state
+            .rows
+            .iter()
+            .filter_map(|row| match row {
+                Row::Thread { id, .. } => Some(id),
+                Row::Heading { .. } => None,
+            })
+            .collect();
+        match found.len() {
+            0 => {}
+            1 => app.say.push("Found 1 conversation".into()),
+            count => app.say.push(format!("Found {count} conversations")),
+        }
+    });
 }
 
 pub fn clear_search(app: &mut App) {

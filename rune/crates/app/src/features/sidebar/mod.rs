@@ -57,6 +57,8 @@ pub struct State {
     /// A lost reply was just settled. The lists that show what happened are
     /// still being read.
     settling: bool,
+    /// Counts changes of the search, so only the last one is answered.
+    asked: u64,
     /// Where a drag would land.
     mark: Option<Mark>,
     /// The last action that didn't work.

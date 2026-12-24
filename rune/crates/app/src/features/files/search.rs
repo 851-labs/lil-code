@@ -229,6 +229,14 @@ pub fn run(app: &mut App) {
 impl Search {
     fn show(&mut self, query: String, matches: Matches) {
         let cursor = self.hits.cursor().map(str::to_owned);
+        // The same question again leaves closed files closed.
+        let same = self.found.as_ref().is_some_and(|f| f.query == query);
+        let closed: Vec<String> = self
+            .hits
+            .children(None)
+            .filter(|id| same && !self.hits.is_expanded(id))
+            .map(str::to_owned)
+            .collect();
         self.hits.clear();
         let length = query.chars().count();
         for found in &matches.matches {
@@ -259,6 +267,11 @@ impl Search {
             );
         }
         self.hits.expand_all();
+        for id in &closed {
+            if self.hits.contains(id) {
+                self.hits.set_expanded(id, false);
+            }
+        }
         if let Some(cursor) = cursor.filter(|id| self.hits.contains(id)) {
             self.hits.select(&cursor);
         }

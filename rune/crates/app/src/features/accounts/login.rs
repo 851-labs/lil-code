@@ -747,6 +747,7 @@ fn progress(app: &App, k: &Kit, session: &Session) -> El {
     if !session.pending() {
         return body;
     }
+    let checking = session.state.known() == Some(LoginState::Verifying);
     let mut actions = row().key("login-buttons").w_full().gap(8.0).flex_wrap();
     match &session.address {
         Address::Ready(_) => {
@@ -777,23 +778,32 @@ fn progress(app: &App, k: &Kit, session: &Session) -> El {
                 ));
             }
         }
+        // It stays in place while it can't be pressed, so focus does too.
+        Address::None if checking || session.trouble.is_some() => {
+            actions = actions.child(ui::button(
+                k,
+                "login-open",
+                "Open sign-in page",
+                ButtonVariant::Contrast,
+                false,
+                open,
+            ));
+        }
         Address::Unfamiliar | Address::None => {}
     }
-    // Once the browser has answered, the server no longer accepts a cancel.
-    if session.state.known() != Some(LoginState::Verifying) {
-        actions = actions.child(ui::button(
-            k,
-            "login-cancel",
-            if session.cancelling {
-                "Canceling…"
-            } else {
-                "Cancel sign-in"
-            },
-            ButtonVariant::Ghost,
-            !session.cancelling && app.allows(REMOTE_LOGIN_CANCEL, None),
-            |app, _| cancel(app),
-        ));
-    }
+    actions = actions.child(ui::button(
+        k,
+        "login-cancel",
+        if session.cancelling {
+            "Canceling…"
+        } else {
+            "Cancel sign-in"
+        },
+        ButtonVariant::Ghost,
+        // Once the browser has answered, the server accepts no cancel.
+        !checking && !session.cancelling && app.allows(REMOTE_LOGIN_CANCEL, None),
+        |app, _| cancel(app),
+    ));
     body.child(actions)
 }
 

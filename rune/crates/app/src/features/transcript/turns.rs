@@ -380,6 +380,7 @@ pub fn end(app: &App, chat: &Chat, turn_id: &str, k: &Kit) -> El {
     }
     if branchable(app, chat, turn) {
         let more = format!("actions-{turn_id}");
+        let first = Branching::Retry.key(turn_id);
         if latest || state.open.contains(&more) {
             for kind in [Branching::Retry, Branching::Fork, Branching::Rewind] {
                 actions = actions.child(offer(app, chat, turn_id, kind, &about, k));
@@ -391,7 +392,10 @@ pub fn end(app: &App, chat: &Chat, turn_id: &str, k: &Kit) -> El {
                 "More",
                 true,
                 &about,
-                move |app, _| app.features.transcript.toggle(&more),
+                move |app, _| {
+                    app.focus = Some(first.clone());
+                    app.features.transcript.toggle(&more);
+                },
             ));
         }
     }
@@ -705,6 +709,8 @@ fn branched(
                     "This conversation had new messages, so nothing was done. It’s up to date \
                      now. Check the latest turn, then try again.",
                 );
+                // Its turn is an earlier one now, which hides these buttons.
+                app.pass(key, "transcript-news-close");
             } else {
                 state.refused.insert(key, failure);
             }

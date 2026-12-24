@@ -1565,3 +1565,170 @@ fn renewing_says_what_it_costs() {
     ui.act(super::parts::ask_renew);
     assert!(ui.tree().contains(cost));
 }
+
+/// The name of the first element with this role, as a screen reader says it.
+fn named(ui: &mut Ui, role: &str) -> String {
+    let update = ui.rt().accessibility_tree();
+    let mut nodes = update.nodes.iter();
+    let node = nodes.find(|(_, n)| format!("{:?}", n.role()).to_lowercase() == role);
+    node.and_then(|(_, n)| n.label()).unwrap_or_default().into()
+}
+
+fn offered() -> Ui {
+    let mut ui = Ui::unconnected(Server::start());
+    let disk = ui.server.dir.path().join("disk");
+    let bin = disk.join("opt/homebrew/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    for name in ["codex", "gh"] {
+        std::fs::copy("/usr/bin/true", bin.join(name)).unwrap();
+    }
+    let places = crate::features::connection::helper::Places::under(&disk);
+    ui.act(move |app| app.features.connection.setup.places = places);
+    choose_mac(&mut ui);
+    ui
+}
+
+#[test]
+fn a_setup_problem_says_what_to_do() {
+    let mut ui = Ui::unconnected(Server::start());
+    choose_address(&mut ui, "http://127.0.0.1:9", "a-token-that-is-wrong");
+    refused(&mut ui);
+    let said = named(&mut ui, "alert");
+    let tree = ui.tree();
+    assert!(said.len() > 60, "alert says only {said:?}\n{tree}");
+}
+
+#[test]
+fn forgetting_a_token_keeps_focus() {
+    let mut ui = Ui::unconnected(Server::start());
+    ui.act(|app| {
+        app.features.connection.setup.page = Page::Address;
+        app.features.connection.setup.fields.url = TextEdit::new("http://127.0.0.1:9");
+        app.features.connection.saved.url = "http://127.0.0.1:9".into();
+        app.features.connection.saved.token_kept = true;
+    });
+    ui.space("button", "Forget saved token");
+    ui.pause();
+    assert_ne!(ui.focused(), "", "focus is lost; said {:?}", ui.said());
+}
+
+#[test]
+fn adding_found_tools_keeps_focus() {
+    let mut ui = offered();
+    ui.space("button", "Add them");
+    ui.pause();
+    assert_ne!(ui.focused(), "", "focus is lost; said {:?}", ui.said());
+}
+
+#[test]
+fn using_the_included_program_keeps_focus() {
+    let mut ui = offered();
+    ui.space("button", "Use included");
+    ui.until("the look", |app| {
+        app.features.connection.setup.busy.is_none()
+    });
+    ui.pause();
+    assert_ne!(ui.focused(), "", "focus is lost; said {:?}", ui.said());
+}
+
+#[test]
+fn canceling_a_connection_keeps_focus() {
+    let mut ui = Ui::unconnected(Server::start());
+    // A listener that never answers.
+    let quiet = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", quiet.local_addr().unwrap());
+    choose_address(&mut ui, &url, "some-token");
+    ui.space("button", "Connect");
+    ui.until_focused("Cancel");
+    ui.space("button", "Cancel");
+    ui.pause();
+    assert!(ui.shows("button", "Connect"));
+    assert_ne!(ui.focused(), "", "focus is lost; said {:?}", ui.said());
+}
+
+#[test]
+fn joining_with_its_options_keeps_focus() {
+    let mut ui = Ui::unconnected(Server::start());
+    let _running = start_mac(&mut ui);
+    settings(&mut ui, "Server");
+    press(&mut ui, "button", "Disconnect…");
+    press(&mut ui, "button", "Disconnect");
+    ui.until("the running server", |app| {
+        matches!(
+            app.features.connection.setup.service,
+            Some(ServiceState::Ready(_))
+        )
+    });
+    press(&mut ui, "button", "Server options");
+    press(&mut ui, "checkbox", "Let agents use the network");
+    ui.space("button", "Connect");
+    ui.until("the mismatch", |app| {
+        app.features.connection.setup.problem.is_some()
+    });
+    ui.resize(760.0, 480.0);
+    ui.pause();
+    ui.snap("options-differ-small");
+    ui.space("button", "Connect with its options");
+    ui.rt().frame(1.0 / 60.0);
+    let during = ui.focused();
+    ui.until("the running server's options", |app| app.live);
+    ui.pause();
+    let then = ui.focused();
+    assert!(
+        !during.is_empty() && !then.is_empty(),
+        "during {during:?}, then {then:?}"
+    );
+}
+
+#[test]
+fn a_failure_is_in_sight_in_the_smallest_window() {
+    let mut ui = offered();
+    ui.resize(760.0, 480.0);
+    press(&mut ui, "button", "Server options");
+    ui.fill("Codex path", "/no/such/codex");
+    ui.space("button", "Start server");
+    ui.until("the named option", |app| {
+        app.features.connection.setup.problem.is_some()
+    });
+    ui.pause();
+    ui.snap("failure-small");
+    let name = named(&mut ui, "alert");
+    let at = ui.rt().find_all_by_role("alert", &name)[0].rect;
+    assert!(
+        at[1] >= 0.0 && at[1] + at[3] <= 480.0,
+        "alert {name:?} at {at:?}, focus {:?}",
+        ui.focused()
+    );
+}
+
+#[test]
+fn a_failure_is_in_sight_at_the_usual_size() {
+    let mut ui = offered();
+    press(&mut ui, "button", "Server options");
+    ui.fill("GitHub CLI path", "/no/such/gh");
+    ui.space("button", "Start server");
+    ui.until("the named option", |app| {
+        app.features.connection.setup.problem.is_some()
+    });
+    ui.pause();
+    ui.snap("failure-usual");
+    let name = named(&mut ui, "alert");
+    let at = ui.rt().find_all_by_role("alert", &name)[0].rect;
+    assert!(
+        at[1] >= 0.0 && at[1] + at[3] <= 800.0,
+        "alert {name:?} at {at:?}"
+    );
+}
+
+#[test]
+fn canceling_a_reconnection_keeps_focus() {
+    let mut ui = Ui::unconnected(Server::start());
+    let _running = start_mac(&mut ui);
+    settings(&mut ui, "Server");
+    // As it stands while an attempt is on its way.
+    ui.act(|app| app.features.connection.setup.busy = Some(connect::Busy::Connecting));
+    ui.space("button", "Cancel");
+    ui.pause();
+    assert!(ui.shows("button", "Reconnect…"));
+    assert_ne!(ui.focused(), "", "focus is lost");
+}

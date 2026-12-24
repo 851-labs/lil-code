@@ -244,7 +244,10 @@ fn identity(app: &App, api: &Arc<Api>, k: &Kit) -> El {
             "Cancel",
             ButtonVariant::Ghost,
             true,
-            |app, _| connect::cancel(app),
+            |app, _| {
+                app.focus = Some("reconnect".into());
+                connect::cancel(app);
+            },
         ));
     }
     if managed {

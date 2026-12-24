@@ -1544,3 +1544,85 @@ fn continue_says_that_unconfirmed_saves_cant_be_retried() {
     let cost = "Unconfirmed actions in this project can’t be retried after that.";
     assert!(files.contains(cost), "nobody said so before Continue");
 }
+
+#[test]
+fn showing_more_items_keeps_the_place() {
+    let mut desk = Desk::with(Ui::start(), "sample", |root| {
+        fs::create_dir_all(root.join("many")).unwrap();
+        for n in 0..620 {
+            fs::write(root.join(format!("many/f{n:03}.txt")), "").unwrap();
+        }
+    });
+    desk.press("treeitem", "many");
+    let rows = |app: &App| {
+        app.features
+            .files
+            .browse
+            .tree
+            .children(Some("many"))
+            .count()
+    };
+    desk.until("the first items", |app| rows(app) == 201);
+    desk.rt().focus_by_role("tree", "Files");
+    desk.settle();
+    desk.key(Key::End);
+    while desk.app().features.files.browse.tree.cursor() != Some("many//more") {
+        desk.key(Key::Up);
+    }
+    let at = desk
+        .app()
+        .features
+        .files
+        .browse
+        .tree
+        .cursor()
+        .map(str::to_owned);
+    desk.key(Key::Enter);
+    desk.until("the most items", |app| rows(app) == 501);
+    desk.pause();
+    let now = desk
+        .app()
+        .features
+        .files
+        .browse
+        .tree
+        .cursor()
+        .map(str::to_owned);
+    let focus = desk.focused();
+    desk.key(Key::Down);
+    let next = desk
+        .app()
+        .features
+        .files
+        .browse
+        .tree
+        .cursor()
+        .map(str::to_owned);
+    assert!(
+        now.is_some(),
+        "pressed {at:?}, then the cursor is {now:?}, focus {focus:?}; Down goes to {next:?}"
+    );
+}
+
+#[test]
+fn a_closed_result_stays_closed() {
+    let mut desk = Desk::with(Ui::start(), "sample", |root| {
+        for n in 0..4 {
+            fs::write(root.join(format!("n{n}.txt")), "needle here\n").unwrap();
+        }
+    });
+    desk.until_shown("treeitem", "n0.txt");
+    desk.fill("Search in files", "needle");
+    let count = |app: &App| app.features.files.search.found.as_ref().map(|f| f.count);
+    desk.until("four", |app| count(app) == Some(4));
+    let open = |app: &App| app.features.files.search.hits.is_expanded("n0.txt");
+    desk.press("treeitem", "n0.txt");
+    assert!(!open(desk.app()), "it closes");
+    desk.write("other.txt", "nothing to see\n");
+    let before = desk.calls("file.search");
+    desk.rt().update(|app, _| super::search::again(app));
+    desk.until("another search", |app| !app.features.files.search.busy());
+    assert!(desk.calls("file.search") > before);
+    desk.settle();
+    assert!(!open(desk.app()), "a change elsewhere opened it again");
+}

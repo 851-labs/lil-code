@@ -2414,3 +2414,84 @@ fn a_lost_reply_isnt_called_a_failure_from_another_conversation() {
     }
     assert!(wrong.is_empty(), "these worked: {wrong:#?}");
 }
+
+fn two(ui: &mut Ui) -> String {
+    let (id, _) = begin(ui, "first");
+    finish(ui, &id);
+    follow_up(ui, &id, "second");
+    finish(ui, &id);
+    let source = id.clone();
+    ui.act(move |app| app.open_thread(source));
+    ui.until("the conversation", idle);
+    ui.pause();
+    id
+}
+
+#[test]
+fn more_actions_keep_focus() {
+    let mut ui = Ui::start();
+    two(&mut ui);
+    ui.space("button", "More");
+    ui.pause();
+    let now = ui.focused();
+    ui.key(rune::Key::Tab);
+    assert_ne!(now, "", "focus is lost; Tab goes to {:?}", ui.focused());
+}
+
+#[test]
+fn a_fork_refused_as_stale_keeps_focus() {
+    let mut ui = Ui::start();
+    let id = two(&mut ui);
+    ui.space("button", "Fork here");
+    follow_up(&ui, &id, "third");
+    finish(&ui, &id);
+    ui.space("button", "Fork");
+    ui.until("the explanation", |app| {
+        app.features.transcript.news.is_some()
+    });
+    ui.pause();
+    assert_ne!(ui.focused(), "", "said {:?}", ui.said());
+}
+
+/// Where Tab goes after More, deep in a long conversation.
+#[test]
+fn more_deep_in_a_conversation() {
+    let mut ui = Ui::start();
+    let (id, _) = begin(&ui, "prompt 1");
+    finish(&ui, &id);
+    for n in 2..=14 {
+        follow_up(&ui, &id, &format!("prompt {n}"));
+        finish(&ui, &id);
+    }
+    ui.act(move |app| app.open_thread(id));
+    ui.until("the conversation", idle);
+    ui.pause();
+    // Tab back from the message box, as a person would, to a turn near the end.
+    ui.rt().focus_by_role("textbox", "Message");
+    ui.settle();
+    let mut steps = 0;
+    while !(ui.focused() == "More" && ui.described() == "For “prompt 12”") {
+        ui.rt().key(rune::KeyEvent {
+            key: rune::Key::Tab,
+            mods: rune::Mods {
+                shift: true,
+                ..rune::Mods::default()
+            },
+        });
+        ui.settle();
+        ui.pause();
+        steps += 1;
+        assert!(steps < 40, "{:?} {:?}", ui.focused(), ui.described());
+    }
+    ui.key(rune::Key::Text(" ".into()));
+    ui.pause();
+    ui.snap("more-deep");
+    let now = ui.focused();
+    let mut path = vec![];
+    for _ in 0..4 {
+        ui.key(rune::Key::Tab);
+        ui.pause();
+        path.push((ui.focused(), ui.described()));
+    }
+    assert!(!now.is_empty(), "lost, then Tab: {path:?}");
+}

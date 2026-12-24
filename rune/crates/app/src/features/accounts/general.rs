@@ -3,6 +3,7 @@
 
 use super::{Entry, agent_name, agents, change, effective, inspect, shortcuts};
 use crate::ui::Marked as _;
+use crate::ui::Says as _;
 use crate::{App, app::Hint, ui};
 use lil_rune_core::protocol::{
     AccountAuth, Preferences,
@@ -269,8 +270,7 @@ fn defaults(
         card = card.child(
             Callout::warning()
                 .wrap_anywhere()
-                .title("These defaults don’t work together")
-                .description(words)
+                .says("These defaults don’t work together", words)
                 .child(row().child(ui::button(
                     k,
                     "fix-defaults",
@@ -283,6 +283,7 @@ fn defaults(
                     },
                 )))
                 .build(k)
+                .role("status")
                 .key("defaults-mismatch"),
         );
     }

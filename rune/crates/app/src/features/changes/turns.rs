@@ -57,7 +57,8 @@ pub(super) struct Turns {
     saved: Option<Saved>,
     patch_failure: Option<Failure>,
     pub(super) files: Files,
-    folded: bool,
+    /// `None` until someone folds or unfolds the list.
+    folded: Option<bool>,
     pub(super) restore: Option<Restore>,
 }
 
@@ -428,8 +429,7 @@ fn finished(app: &App, thread: &Thread, state: &Turns, saved: &Saved, k: &Kit) -
         page = page.child(
             col().key("omitted").px(12.0).pb(8.0).child(
                 Callout::warning().wrap_anywhere()
-                    .title("Some changes aren’t listed")
-                    .description("Private or unsupported files changed too. Their names are left out on purpose.")
+                    .says("Some changes aren’t listed", "Private or unsupported files changed too. Their names are left out on purpose.")
                     .build(k),
             ),
         );
@@ -489,17 +489,18 @@ fn finished(app: &App, thread: &Thread, state: &Turns, saved: &Saved, k: &Kit) -
             .pb(6.0)
             .wrap(),
     );
+    // A long list would leave no room for the diff in a small window.
+    let folded = state
+        .folded
+        .unwrap_or(app.height.get() < 640.0 && files.entries.len() > 3);
     page = page.child(patch::summary(
         k,
         "turn-files",
         files,
-        !state.folded,
-        |app, _| {
-            let state = turns(app);
-            state.folded = !state.folded;
-        },
+        !folded,
+        move |app, _| turns(app).folded = Some(!folded),
     ));
-    if !state.folded {
+    if !folded {
         let before = saved.preexisting.clone();
         page = page.child(
             patch::list(

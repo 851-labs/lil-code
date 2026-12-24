@@ -179,12 +179,23 @@ impl Browse {
     /// The tree model can't remove rows, so build it again from the listings.
     fn rebuild(&mut self) {
         let cursor = self.tree.cursor().map(str::to_owned);
+        // Rows like “Show more” give their place to what they brought.
+        let place = cursor.as_ref().and_then(|id| {
+            let (dir, _) = id.rsplit_once("//")?;
+            let parent = (dir != ROOT).then_some(dir);
+            let at = self.tree.children(parent).position(|row| row == id)?;
+            Some((parent.map(str::to_owned), at))
+        });
         let mut tree = TreeModel::new().key("files-tree");
         self.fill(&mut tree, ROOT);
         for dir in &self.open {
             tree.set_expanded(dir, true);
         }
-        if let Some(cursor) = cursor.filter(|id| tree.contains(id)) {
+        let instead = place.and_then(|(parent, at)| {
+            let row = tree.children(parent.as_deref()).nth(at);
+            row.map(str::to_owned)
+        });
+        if let Some(cursor) = cursor.filter(|id| tree.contains(id)).or(instead) {
             tree.select(&cursor);
         }
         self.tree = tree;

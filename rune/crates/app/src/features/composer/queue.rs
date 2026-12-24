@@ -24,6 +24,8 @@ pub struct State {
     gate: Gate,
     failure: Option<Failure>,
     pub(super) change_failure: Option<Failure>,
+    /// The prompt that shows all its words.
+    whole: Option<String>,
 }
 
 /// `queue.list`, keeping a steering status this build doesn't know.
@@ -580,13 +582,27 @@ fn line(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, count: usize) -> 
     // Only one change is ever sent at a time.
     let edit = mine && app.allows(QUEUE_UPDATE, project);
     let remove = mine && !busy(app) && app.allows(QUEUE_REMOVE, project);
-    let mut words = col().grow(1.0).shrink().min_w(0.0).gap(1.0).child(
-        text(first_line(&item.prompt))
+    let whole = app.features.composer.open.queue.whole.as_ref() == Some(&id);
+    let first = first_line(&item.prompt);
+    // One line may still be too long for the panel.
+    let long = whole || first.ends_with('…') || first.chars().count() > 30;
+    let prompt = if whole {
+        let all = text(ui::visible(item.prompt.trim()))
             .font(k.ty.ui)
             .color(k.c.text_base)
             .w_full()
-            .truncate(),
-    );
+            .wrap_anywhere()
+            .selectable(true);
+        let label = format!("All of prompt {position}");
+        ui::overflowing(app, k, "queue-whole", &label, (20.0, 140.0), all)
+    } else {
+        text(first.clone())
+            .font(k.ty.ui)
+            .color(k.c.text_base)
+            .w_full()
+            .truncate()
+    };
+    let mut words = col().grow(1.0).shrink().min_w(0.0).gap(1.0).child(prompt);
     let mut notes = vec![];
     match item.attachment_ids.len() {
         0 => {}
@@ -602,7 +618,7 @@ fn line(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, count: usize) -> 
                 .font(k.ty.small)
                 .color(k.c.text_muted)
                 .w_full()
-                .truncate(),
+                .wrap(),
         );
     }
     let shift = |to: usize| {
@@ -635,6 +651,25 @@ fn line(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, count: usize) -> 
     let (files_thread, files_id) = (thread.thread_id.clone(), id.clone());
     let files = !item.attachment_ids.is_empty();
     let mut actions = row().items_center().gap(2.0);
+    if long {
+        let (glyph, label) = if whole {
+            (&glyphs::EYE_OFF, "Show less of prompt")
+        } else {
+            (&glyphs::EYE, "Show all of prompt")
+        };
+        let shown = id.clone();
+        actions = actions.child(parts::tool(
+            k,
+            &key("whole"),
+            glyph,
+            &format!("{label} {position}"),
+            true,
+            move |app, _| {
+                let queue = &mut app.features.composer.open.queue;
+                queue.whole = (!whole).then(|| shown.clone());
+            },
+        ));
+    }
     if count > 1 {
         actions = actions
             .child(parts::tool(
@@ -715,7 +750,7 @@ fn line(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, count: usize) -> 
         .gap(6.0)
         .items_center()
         .role("group")
-        .label(format!("Prompt {position}: {}", first_line(&item.prompt)))
+        .label(format!("Prompt {position}: {first}"))
         .child(number)
         .child(words)
         .child(actions.key("actions"))
@@ -1096,5 +1131,6 @@ fn first_line(prompt: &str) -> String {
         .find(|line| !line.trim().is_empty())
         .unwrap_or_default();
     let line: String = line.trim().chars().take(200).collect();
-    ui::visible(&line)
+    let more = if line == prompt.trim() { "" } else { " …" };
+    ui::visible(&line) + more
 }

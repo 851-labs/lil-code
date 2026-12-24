@@ -2609,3 +2609,44 @@ fn a_delivered_steer_isnt_called_lost_after_a_later_one() {
         "kept before opening: {kept}"
     );
 }
+
+/// Someone without the owner's access sees a prompt that waits, in a small
+/// window with the panel open.
+#[test]
+fn a_queued_prompt_can_be_read_whole() {
+    let server = Server::start();
+    let net = tokio::runtime::Runtime::new().unwrap();
+    let project = net.block_on(server.project("website"));
+    let begin = json!({"requestId":"begin","agent":"fake","projectId":project,"access":"read","prompt":"question"});
+    let id = net.block_on(server.call("thread.start", begin))["threadId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let scope = project.clone();
+    let mut ui = Ui::with(server, move |server| {
+        Box::pin(async move { server.scoped(&["read", "run"], Some(&scope)).await })
+    });
+    let thread = id.clone();
+    ui.act(move |app| app.open_thread(thread));
+    until_status(&mut ui, "waiting");
+    let turn = read(&ui, &id)["thread"]["turnId"].clone();
+    ui.call(
+        "queue.add",
+        json!({"requestId":"q","threadId":id,"turnId":turn,
+            "prompt":"Tidy the readme.\nThen delete the old branches."}),
+    );
+    ui.until_shown("button", "Remove prompt 1");
+    ui.resize(760.0, 480.0);
+    ui.act(|app| app.show_pane(crate::app::Pane::Files));
+    ui.pause();
+    ui.snap("queue-narrow");
+    assert!(ui.tree().contains("Tidy the readme. …"));
+    ui.space("button", "Show all of prompt 1");
+    ui.snap("queue-whole");
+    assert_eq!(ui.focused(), "Show less of prompt 1");
+    let tree = ui.tree();
+    assert!(
+        tree.contains("delete the old branches"),
+        "the second line can’t be read anywhere"
+    );
+}
