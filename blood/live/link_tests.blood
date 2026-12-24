@@ -97,7 +97,7 @@ priv fn use_link(l: Link) needs { Bell } fails { Failure } {
     assert last.thread(thread) is .Some(_) && last.transcripts.get_cloned(thread) is .Some(t) && t.turns.len() == 2
 }
 
-test "real server: a link connects, follows and commands without the UI thread waiting" {
+test "real server: a link connects, follows and commands without the UI thread waiting, and starts a stopped server again" {
     provide { std.sys.Host, http.TlsNone, std.tasks.PoolTasks, Doorbell } {
         let program = server_program()
         if program.is_empty() { return }
@@ -110,7 +110,15 @@ test "real server: a link connects, follows and commands without the UI thread w
             let result = scope {
                 let work = fork { serve(line, setup) }
                 defer std.tasks.Task.cancel(move work)
-                try use_link(near)
+                try {
+                    use_link(near)?
+                    let .Ready(first) = p.discover()? else { fail Failure.Offline }
+                    p.stop(first)?
+                    let _ = near.until() { w => w.phase is .Retrying }?
+                    near.connect()
+                    let _ = near.until() { w => w.phase is .Ready }?
+                    assert p.discover()? is .Ready(second) && second.instance_id != first.instance_id
+                }
             }
             near.close(move line)
             let .Ready(e) = p.discover()? else { fail Failure.Offline }
