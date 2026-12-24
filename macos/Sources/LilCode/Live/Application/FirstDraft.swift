@@ -75,7 +75,7 @@ extension LiveApplication {
     }
 
     @discardableResult
-    func startDraft(after previous: ConnectedWindow? = nil, welcome: LocalSetupPanel? = nil) -> FirstDraft {
+    func startDraft(after previous: ConnectedWindow? = nil, welcome: AccountSetupPanel? = nil) -> FirstDraft {
         let draft = FirstDraft(
             preferences: displayPreferences, updates: updates, isPrimary: previous == nil)
         draftWindows[draft.id] = draft

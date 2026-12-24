@@ -1,6 +1,7 @@
 import AppKit
 import Testing
 
+@testable import LilCodeClient
 @testable import LilCodeLive
 
 @MainActor struct CodexAccountTests {
@@ -43,20 +44,22 @@ import Testing
     @Test func savingAnAPIKeyRequiresBothChoicesAndDoesNotSelectItForBilling() throws {
         _ = NSApplication.shared
         let codex = URL(filePath: "/Example/native/codex")
-        let panel = LocalSetupPanel(
-            detected: [.codex: codex], onLoadAccounts: { _ in Issue.record("Unexpected load") },
-            onConnect: { _ in Issue.record("Unexpected connection") })
-        defer { panel.close() }
         var saves = 0
-        panel.onAddAccount = { [weak panel] launch in
-            #expect(launch.codex == codex && launch.providerNetwork)
-            panel?.setBusy("Waiting for confirmation…")
-            panel?.askForKey(name: "Codex API 1") { [weak panel] data in
-                #expect(data == Data("inert-test-value".utf8))
-                saves += 1
-                panel?.showAccounts([.init(id: "fixture", name: "Codex API 1")])
-            }
-        }
+        weak var owner: AccountSetupPanel?
+        let panel = fixtureAccountPanel(
+            detected: [.codex: codex],
+            addAccount: { request in
+                let launch = ServiceLaunch(tools: request.tools)
+                #expect(request.provider == .codex && launch.codex == codex && launch.providerNetwork)
+                owner?.setBusy("Waiting for confirmation…")
+                owner?.askForKey(name: "Codex API 1") { data in
+                    #expect(data == Data("inert-test-value".utf8))
+                    saves += 1
+                    owner?.showAccounts([.init(id: "fixture", name: "Codex API 1")])
+                }
+            })
+        owner = panel
+        defer { panel.close() }
         let form = panel.form
         form.send(.apiBilling)
         form.addAccount.performClick(nil)
@@ -75,7 +78,7 @@ import Testing
 
     @Test func invalidKeyOrClosingParentCannotCreateAnAccount() throws {
         _ = NSApplication.shared
-        let panel = LocalSetupPanel(detected: [:], onLoadAccounts: { _ in }, onConnect: { _ in })
+        let panel = fixtureAccountPanel(detected: [:])
         defer { panel.close() }
         var calls = 0
         panel.askForKey(name: "Codex API 1") { _ in calls += 1 }

@@ -10,8 +10,9 @@ package struct AccountSetupState: Sendable {
         case checkAgain
         case installGuide
         case signIn
+        case signInRequired(LocalProvider)
         case cancelSignIn
-        case finishedSignIn
+        case finishedSignIn(AccountChoice)
         case found(LocalProvider, URL?)
         case loadAccounts
         case addAccount
@@ -26,23 +27,25 @@ package struct AccountSetupState: Sendable {
         case stopped
     }
 
-    package enum Effect {
+    enum Effect {
         case detect(LocalProvider)
         case installGuide(LocalProvider)
         case signIn(AccountChoice)
         case cancelSignIn
-        case loadAccounts([LocalProvider: URL])
-        case addAccount([LocalProvider: URL])
+        case loadAccounts(AccountSetupClient.Request)
+        case addAccount(AccountSetupClient.Request)
         case connect(AccountChoice)
     }
 
     private var detected: [LocalProvider: URL]
     private var choices: [LocalProvider: URL]
     private var loadingAccounts = false
-    private var checkingTool = false
+    private(set) var checkingTool = false
+    var canChooseProvider: Bool { checkingTool || (progress == nil && !needsSignIn) }
     private enum SignIn { case ready, waiting, cancelling }
     private var signIn: SignIn?
     package var needsSignIn: Bool { signIn != nil }
+    var showsLoginHint: Bool { needsSignIn && error == nil && progress == nil }
     package var signingIn: Bool { signIn == .waiting || signIn == .cancelling }
     package var canCancelSignIn: Bool { signIn == .waiting }
     package private(set) var provider: LocalProvider
@@ -88,6 +91,8 @@ package struct AccountSetupState: Sendable {
     }
 
     private mutating func choose(_ next: LocalProvider, api: Bool = false) {
+        checkingTool = false
+        progress = nil
         provider = next
         usesAPI = api || !next.supportsSubscription
         model = ""
@@ -108,20 +113,28 @@ package struct AccountSetupState: Sendable {
         return .connect(selection)
     }
 
-    package mutating func apply(_ action: Action) -> Effect? {
+    mutating func apply(_ action: Action) -> Effect? {
         switch action {
         case .busy(let message):
             progress = message
+            error = nil
+        case .signInRequired(let requested):
+            guard requested == provider, !usesAPI, executable != nil, !signingIn else { return nil }
+            signIn = .ready
+            progress = nil
             error = nil
         case .cancelSignIn:
             guard canCancelSignIn else { return nil }
             signIn = .cancelling
             progress = "Cancelling sign-in…"
             return .cancelSignIn
-        case .finishedSignIn:
-            guard signIn == .waiting else { return nil }
+        case .finishedSignIn(let choice):
+            guard signIn == .waiting, choice.provider == provider, choice.isSubscription,
+                choice.tools == choices
+            else { return nil }
             signIn = .ready
             progress = "Connecting to \(provider.title)…"
+            return .connect(choice)
         case .error(let message, let available, let missingTool, let loginProvider):
             loadingAccounts = false
             checkingTool = false
@@ -135,6 +148,8 @@ package struct AccountSetupState: Sendable {
             canStop = available
             signIn = loginProvider == provider && !usesAPI && executable != nil ? .ready : nil
         case .stopped:
+            checkingTool = false
+            loadingAccounts = false
             progress = nil
             clearAccounts()
             notice =
@@ -160,6 +175,14 @@ package struct AccountSetupState: Sendable {
             } else {
                 error = "Couldn’t find \(provider.title). Install it or choose its native executable."
             }
+        // Switching providers can supersede a passive search. Account
+        // changes and interactive sign-in must finish or cancel first.
+        case .provider(let next):
+            guard canChooseProvider, provider != next || (usesAPI && next.supportsSubscription) else { return nil }
+            choose(next)
+        case .apiBilling:
+            guard canChooseProvider, !usesAPI || provider != .codex else { return nil }
+            choose(.codex, api: true)
         case _ where progress != nil:
             break
         case .back:
@@ -174,12 +197,6 @@ package struct AccountSetupState: Sendable {
             return .signIn(selection)
         case _ where needsSignIn:
             break
-        case .provider(let next):
-            guard usesAPI || provider != next else { return nil }
-            choose(next)
-        case .apiBilling:
-            guard !usesAPI || provider != .codex else { return nil }
-            choose(.codex, api: true)
         case .executable(let forProvider, let url):
             guard provider == forProvider else { return nil }
             choices[provider] = url
@@ -198,10 +215,10 @@ package struct AccountSetupState: Sendable {
             loadingAccounts = true
             if case .addAccount = action {
                 progress = "Checking the local server…"
-                return .addAccount(choices)
+                return .addAccount(.init(provider: provider, tools: choices))
             }
             progress = "Loading \(provider.title) API accounts…"
-            return .loadAccounts(choices)
+            return .loadAccounts(.init(provider: provider, tools: choices))
         case .account(let id):
             guard usesAPI else { return nil }
             accountID = accounts.first { $0.id == id }?.id

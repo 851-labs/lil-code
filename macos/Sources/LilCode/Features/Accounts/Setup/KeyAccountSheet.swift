@@ -1,5 +1,4 @@
 import AppKit
-import LilCodeClient
 import LilCodeUI
 
 /// The secure field is the only editor for a portable key. Nothing is bound

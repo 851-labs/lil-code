@@ -23,7 +23,7 @@ import LilCodeSDK
     var updates: (any UpdateCommands)?
     var windows: [UUID: LiveWindow] = [:]
     var savedEditors: [DraftScope: Set<UUID>] = [:]
-    var panel: LocalSetupPanel?
+    var panel: AccountSetupPanel?
     var draftWindows: [UUID: FirstDraft] = [:]
     var repairs: [UUID: LocalSelection] = [:]
     var signingIn: [UUID: Task<Void, Never>] = [:]
@@ -185,6 +185,7 @@ import LilCodeSDK
         sidebarUpdates?.cancel()
         sidebarChanges.clear()
         for task in signingIn.values { task.cancel() }
+        panel?.close()
         opening?.cancel()
         for task in reconnecting.values { task.cancel() }
         for task in switching.values { task.cancel() }

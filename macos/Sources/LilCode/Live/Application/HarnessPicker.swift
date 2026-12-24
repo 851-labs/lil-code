@@ -36,7 +36,7 @@ extension LiveApplication {
     }
 
     func connectSaved(_ account: String, in draft: FirstDraft, thread: String? = nil) {
-        guard opening == nil, signingIn[draft.id] == nil else { return }
+        guard opening == nil, panel?.isSigningIn != true, signingIn[draft.id] == nil else { return }
         let attempt = UUID()
         openingID = attempt
         opening = Task { [weak self, setup, weak draft] in

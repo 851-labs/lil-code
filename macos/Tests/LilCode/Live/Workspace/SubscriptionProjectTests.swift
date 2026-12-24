@@ -97,7 +97,7 @@ struct SubscriptionProjectTests {
         #expect(await server.decisions.isEmpty)
     }
 
-    private func connect(_ app: LiveApplication, _ fixture: ProviderFixture) async throws -> LocalSetupForm {
+    private func connect(_ app: LiveApplication, _ fixture: ProviderFixture) async throws -> AccountSetupForm {
         let provider = fixture.selection.provider
         app.detectProviders = { [provider: fixture.selection.executable] }
         app.presentSetup(restoring: true)

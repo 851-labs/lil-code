@@ -1,8 +1,7 @@
 import AppKit
-import LilCodeClient
 import Testing
 
-@testable import LilCodeLive
+@testable import LilCodeClient
 
 @MainActor struct SignInPanelTests {
     private let codex = URL(filePath: "/Example/bin/codex")
@@ -18,30 +17,45 @@ import Testing
     }
 
     @Test(arguments: LocalProvider.subscriptions)
-    func onlyAnExplicitSignInStartsTheChosenLogin(_ provider: LocalProvider) throws {
+    func onlyAnExplicitSignInStartsTheChosenLogin(_ provider: LocalProvider) async throws {
         _ = NSApplication.shared
-        var signIns = [LocalSelection]()
-        var checks = [LocalSelection]()
+        var signIns = [AccountChoice]()
+        var checks = [AccountChoice]()
         var cancels = 0
         let tools: [LocalProvider: URL] = [.codex: codex, .claude: claude]
-        let panel = LocalSetupPanel(
-            detected: tools, onLoadAccounts: { _ in Issue.record("Unexpected API access") },
-            onConnect: { checks.append($0) }, onCancel: { Issue.record("Unexpected dismissal") })
-        defer { panel.close() }
-        panel.onSignIn = { signIns.append($0) }
-        panel.onCancelSignIn = { cancels += 1 }
+        var pending: CheckedContinuation<AccountSetupClient.SignIn, Never>?
+        let panel = makeSetupPanel(
+            detected: tools,
+            signIn: { choice in
+                signIns.append(choice)
+                let result = await withCheckedContinuation { pending = $0 }
+                if Task.isCancelled { cancels += 1 }
+                return result
+            },
+            connect: { checks.append($0) }, onCancel: { Issue.record("Unexpected dismissal") })
+        defer {
+            panel.close()
+            pending?.resume(returning: .cancelled())
+        }
+        func complete(_ result: AccountSetupClient.SignIn) async throws {
+            let request = try #require(pending)
+            pending = nil
+            request.resume(returning: result)
+            await panel.model?.operation?.value
+        }
         let form = panel.form
         form.send(.signIn)
         panel.form.send(.provider(provider))
         panel.form.connect.performClick(nil)
         let selection = try #require(checks.first)
         #expect(selection.provider == provider && selection.isSubscription)
-        panel.showError(LocalSetupError.signInRequired(provider).localizedDescription, signIn: provider)
+        panel.requireSignIn(provider)
         #expect(panel.window.firstResponder === form.signIn)
         #expect(form.signIn.isEnabled && form.cancelSignIn.isHidden && signIns.isEmpty)
         #expect(form.signIn.accessibilityLabel()?.contains("browser") == true)
 
         form.signIn.performClick(nil)
+        try await eventually { pending != nil }
         form.send(.signIn)
         panel.setBusy("Finish signing in using your browser.")
         form.send(.connect)
@@ -52,20 +66,26 @@ import Testing
         #expect(!form.signIn.isEnabled && !form.copyLogin.isEnabled && !form.connect.isEnabled)
         form.cancelSignIn.performClick(nil)
         try escape(in: panel.window)
-        #expect(cancels == 1 && !form.cancelSignIn.isEnabled && !form.connect.isEnabled)
-        panel.showError("Sign-in cancelled.", signIn: provider)
+        #expect(panel.model?.operation?.isCancelled == true)
+        #expect(!form.cancelSignIn.isEnabled && !form.connect.isEnabled)
+        try await complete(.signedIn)
+        #expect(cancels == 1)
         #expect(form.signIn.isEnabled && form.copyLogin.isEnabled && form.connect.isEnabled)
-        #expect(form.status.stringValue == "Sign-in cancelled.")
+        #expect(form.status.stringValue == "Sign-in canceled.")
         form.connect.performClick(nil)
         #expect(checks == [selection, selection] && signIns == [selection])
 
         panel.showError("Try signing in again.", signIn: provider)
         form.signIn.performClick(nil)
+        try await eventually { pending != nil }
         try escape(in: panel.window)
-        #expect(cancels == 2)
-        panel.showError("Retry when ready.", signIn: provider)
+        #expect(panel.model?.operation?.isCancelled == true)
+        try await complete(.cancelled(draftPreserved: true))
+        #expect(cancels == 2 && form.status.stringValue.contains("draft is still here"))
         form.signIn.performClick(nil)
-        panel.finishedSignIn()
+        try await eventually { pending != nil }
+        try await complete(.signedIn)
+        #expect(checks == [selection, selection, selection])
         form.send(.cancelSignIn)
         #expect(form.cancelSignIn.isHidden && !form.signIn.isEnabled)
         #expect(cancels == 2 && signIns == [selection, selection, selection])
@@ -74,11 +94,10 @@ import Testing
 
     @Test func apiAccountsNeverOfferSubscriptionLogin() {
         _ = NSApplication.shared
-        let paid = LocalSelection(provider: .codex, executable: codex, keyAccountID: "paid")
-        let panel = LocalSetupPanel(
-            detected: [:], selection: paid, onLoadAccounts: { _ in }, onConnect: { _ in })
+        let paid = AccountChoice(provider: .codex, executable: codex, keyAccountID: "paid")
+        let panel = makeSetupPanel(
+            detected: [:], selection: paid)
         defer { panel.close() }
-        panel.onSignIn = { _ in Issue.record("Unexpected subscription login") }
         panel.showError("Reload API accounts.", signIn: .codex)
         #expect(panel.form.signIn.isHidden && panel.form.copyLogin.isHidden && !panel.form.accounts.isHidden)
         panel.form.send(.signIn)
@@ -88,15 +107,13 @@ import Testing
     func missingToolOpensOnlyAnExplicitOfficialGuide(_ provider: LocalProvider) throws {
         _ = NSApplication.shared
         var opened = [URL]()
-        let panel = LocalSetupPanel(
-            detected: [:], onLoadAccounts: { _ in Issue.record("Unexpected account load") },
-            onConnect: { _ in Issue.record("Unexpected connection") })
+        let panel = makeSetupPanel(
+            detected: [:],
+            openGuide: { url in
+                opened.append(url)
+                return false
+            })
         defer { panel.close() }
-        panel.openInstallationGuide = {
-            opened.append($0)
-            return false
-        }
-        panel.onSignIn = { _ in Issue.record("Unexpected sign-in") }
         panel.form.send(.provider(provider))
         let form = panel.form
         #expect(opened.isEmpty && form.installGuide.isEnabled && !form.installGuide.isHidden)
@@ -116,8 +133,7 @@ import Testing
 
     @Test func departureKeepsTheEditorInteractiveAndNeverCoversAnotherWindow() async throws {
         _ = NSApplication.shared
-        let panel = LocalSetupPanel(
-            detected: [:], onGetStarted: {}, onLoadAccounts: { _ in }, onConnect: { _ in })
+        let panel = AccountSetupPanel(onGetStarted: {})
         let editor = ConnectedWindow(
             state: ConnectedState(
                 project: "No project", provider: "Codex", accountID: "first", accountName: "Codex"))
@@ -148,8 +164,7 @@ import Testing
         try await Task.sleep(for: .milliseconds(260))
         #expect(!panel.window.isVisible && editor.input == "A")
 
-        let reduced = LocalSetupPanel(
-            detected: [:], onGetStarted: {}, onLoadAccounts: { _ in }, onConnect: { _ in })
+        let reduced = AccountSetupPanel(onGetStarted: {})
         reduced.window.level = editor.window.level
         reduced.window.orderBack(nil)
         reduced.depart(over: editor.window, reduceMotion: true)
@@ -159,8 +174,8 @@ import Testing
     @Test func accountSettingsHonorCloseVetoDuringRecovery() throws {
         _ = NSApplication.shared
         var confirmations = 0
-        let panel = LocalSetupPanel(
-            detected: [.codex: codex], onLoadAccounts: { _ in }, onConnect: { _ in },
+        let panel = makeSetupPanel(
+            detected: [.codex: codex],
             onCancel: { Issue.record("The draft is still open") })
         panel.shouldDismiss = {
             confirmations += 1

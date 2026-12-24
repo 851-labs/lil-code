@@ -1,7 +1,7 @@
 import Foundation
-import LilCodeClient
 import Testing
 
+@testable import LilCodeClient
 @testable import LilCodeLive
 
 struct SubscriptionChoiceTests {

@@ -1,5 +1,4 @@
 import AppKit
-import LilCodeClient
 import LilCodeUI
 
 private final class SetupWindow: NSWindow {
@@ -42,31 +41,25 @@ private final class SetupWindow: NSWindow {
 }
 
 @MainActor
-package final class LocalSetupPanel: NSObject, NSWindowDelegate {
+package final class AccountSetupPanel: NSObject, NSWindowDelegate {
     package let window: NSWindow
     package private(set) lazy var welcome = WelcomeView()
-    let showsWelcome: Bool
-    private(set) lazy var form: LocalSetupForm = {
-        let form = LocalSetupForm()
-        form.send = { [weak self] in self?.send($0) }
+    package var showsWelcome: Bool { model == nil }
+    package var isSigningIn: Bool { model?.state.signingIn == true }
+    let model: AccountSetupModel?
+    var provider: LocalProvider? { model?.state.provider }
+    private(set) lazy var form: AccountSetupForm = {
+        let form = AccountSetupForm()
+        form.send = { [weak model] in model?.send($0) }
         form.pick = { [weak self] in self?.pick($0) }
         form.stop.invoke = { [weak self] in self?.confirmStop() }
         return form
     }()
-    private var state: AccountSetupState
-    var provider: LocalProvider { state.provider }
-    private let detectProviders: @Sendable () -> [LocalProvider: URL]
-    private let onLoadAccounts: @MainActor (ServiceLaunch) -> Void
-    private let onConnect: @MainActor (LocalSelection) -> Void
     private let onCancel: @MainActor () -> Void
     private var closed = false
     private var departure: UUID?
     private(set) var accountSheet: KeyAccountSheet?
     var shouldDismiss: @MainActor () -> Bool = { true }
-    var onAddAccount: @MainActor (ServiceLaunch) -> Void = { _ in }
-    var onSignIn: @MainActor (LocalSelection) -> Void = { _ in }
-    var onCancelSignIn: @MainActor () -> Void = {}
-    var openInstallationGuide: @MainActor (URL) -> Bool = { NSWorkspace.shared.open($0) }
     private var onStop: (@MainActor () -> Void)?
     private var stopID: UUID?
     private var stopping = false {
@@ -76,23 +69,25 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
         alert.beginSheetModal(for: window) { reply($0 == .alertSecondButtonReturn) }
     }
 
-    package init(
-        detected: [LocalProvider: URL], selection: LocalSelection? = nil,
-        onGetStarted: (@MainActor () -> Void)? = nil,
-        detectProviders: @escaping @Sendable () -> [LocalProvider: URL] = { LocalSetup().detect() },
-        onLoadAccounts: @escaping @MainActor (ServiceLaunch) -> Void,
-        onConnect: @escaping @MainActor (LocalSelection) -> Void,
-        onCancel: @escaping @MainActor () -> Void = {}
+    package convenience init(model: AccountSetupModel, onCancel: @escaping @MainActor () -> Void = {}) {
+        self.init(model: model, onGetStarted: nil, onCancel: onCancel)
+    }
+
+    package convenience init(
+        onGetStarted: @escaping @MainActor () -> Void, onCancel: @escaping @MainActor () -> Void = {}
     ) {
-        showsWelcome = onGetStarted != nil
-        state = AccountSetupState(detected: detected, selection: selection?.accountChoice)
-        self.detectProviders = detectProviders
-        self.onLoadAccounts = onLoadAccounts
-        self.onConnect = onConnect
+        self.init(model: nil, onGetStarted: onGetStarted, onCancel: onCancel)
+    }
+
+    private init(
+        model: AccountSetupModel?, onGetStarted: (@MainActor () -> Void)?,
+        onCancel: @escaping @MainActor () -> Void
+    ) {
+        self.model = model
         self.onCancel = onCancel
         let panel = SetupWindow(
             contentRect: NSRect(
-                origin: .zero, size: showsWelcome ? WelcomeView.size : NSSize(width: 500, height: 500)),
+                origin: .zero, size: model == nil ? WelcomeView.size : NSSize(width: 500, height: 500)),
             styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
         window = panel
         super.init()
@@ -111,6 +106,8 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
             welcome.onGetStarted = onGetStarted
             welcome.start.keyEquivalent = "\r"
         }
+        model?.changed = { [weak self] in self?.render() }
+        model?.dismiss = { [weak self] in self?.window.performClose(nil) }
         render()
         window.center()
     }
@@ -128,7 +125,7 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
 
     /// The editor already owns the keyboard. Keep the departing welcome
     /// directly over that window without raising it above other apps.
-    func depart(
+    package func depart(
         over editor: NSWindow, reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     ) {
         guard !closed, departure == nil else { return }
@@ -187,10 +184,10 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
 
     private func escape() {
         guard !closed, !stopping else { return }
-        if state.signingIn {
-            send(.cancelSignIn)
-        } else if !showsWelcome, state.progress == nil {
-            send(.back)
+        if let model, model.state.signingIn {
+            model.send(.cancelSignIn)
+        } else if let model, model.state.progress == nil {
+            model.send(.back)
         } else {
             window.performClose(nil)
         }
@@ -199,6 +196,7 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
     package func close() {
         guard !closed else { return }
         closed = true
+        model?.close()
         departure = nil
         stopObservingEditor()
         accountSheet?.cancel()
@@ -212,40 +210,44 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
     package func windowWillClose(_ notification: Notification) {
         guard !closed else { return }
         closed = true
+        model?.close()
         departure = nil
         stopObservingEditor()
         accountSheet?.cancel()
         onCancel()
     }
 
-    package func setBusy(_ message: String) { send(.busy(message)) }
-    func finishedSignIn() { send(.finishedSignIn) }
-    package func showAccounts(_ accounts: [LocalKeyAccount]) { send(.accounts(accounts)) }
+    package func requireSignIn(_ provider: LocalProvider) { model?.send(.signInRequired(provider)) }
+    package func setBusy(_ message: String) { model?.send(.busy(message)) }
+    package func showAccounts(_ accounts: [LocalKeyAccount]) { model?.send(.accounts(accounts)) }
+
     package func showError(
         _ message: String, missingTool: LocalProvider? = nil, signIn: LocalProvider? = nil
     ) {
+        guard !closed else { return }
         stopping = false
-        send(.error(message, missingTool: missingTool, signIn: signIn))
+        restoreWindow()
+        model?.send(.error(message, missingTool: missingTool, signIn: signIn))
     }
 
-    func offerStop(_ message: String, action: @escaping @MainActor () -> Void) {
+    package func offerStop(_ message: String, action: @escaping @MainActor () -> Void) {
         onStop = action
         stopID = UUID()
-        send(.error(message, canStop: true))
+        model?.send(.error(message, canStop: true))
     }
 
-    func beginStop() {
+    package func beginStop() {
         stopping = true
         setBusy("Saving drafts and checking for active work…")
     }
 
-    func stopped() {
+    package func stopped() {
         stopping = false
-        send(.stopped)
+        model?.send(.stopped)
     }
 
     private func confirmStop() {
-        guard !closed, state.canStop, window.attachedSheet == nil, let id = stopID else { return }
+        guard !closed, model?.state.canStop == true, window.attachedSheet == nil, let id = stopID else { return }
         let alert = NSAlert()
         alert.messageText = "Stop the local server?"
         alert.informativeText =
@@ -253,14 +255,14 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
         alert.addButton(withTitle: "Stop Local Server").hasDestructiveAction = true
         presentStop(alert, window) { [weak self] confirmed in
-            guard let self, confirmed, !closed, state.canStop, stopID == id else { return }
+            guard let self, confirmed, !closed, model?.state.canStop == true, stopID == id else { return }
             onStop?()
         }
     }
 
-    func askForKey(name: String, reply: @escaping @MainActor (Data?) -> Void) {
-        guard !closed, accountSheet == nil else { return }
-        let sheet = KeyAccountSheet(provider: state.provider, name: name) { [weak self] key in
+    package func askForKey(name: String, reply: @escaping @MainActor (Data?) -> Void) {
+        guard !closed, let model, accountSheet == nil else { return }
+        let sheet = KeyAccountSheet(provider: model.state.provider, name: name) { [weak self] key in
             guard let self else { return }
             accountSheet = nil
             if !closed { reply(key) }
@@ -275,8 +277,15 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
         let changed = previous !== target
         if changed { window.contentView = target }
         window.title = showsWelcome ? "Welcome to \(AppEdition.current.name)" : "Settings – Accounts"
-        if !showsWelcome { form.render(state) }
-        if changed || ((state.progress == nil || state.canCancelSignIn) && window.firstResponder === window) {
+        if let state = model?.state {
+            if !state.canStop {
+                onStop = nil
+                stopID = nil
+            }
+            form.render(state)
+        }
+        let canFocus = model?.state.progress == nil || model?.state.canCancelSignIn == true
+        if changed || (canFocus && window.firstResponder === window) {
             let first: NSView = showsWelcome ? welcome.start : form.initialFirstResponder
             window.initialFirstResponder = first
             window.makeFirstResponder(first)
@@ -284,47 +293,8 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
         if changed { target.fadeIn() }
     }
 
-    private func send(_ action: AccountSetupState.Action) {
-        guard !closed, !showsWelcome else { return }
-        if case .back = action, state.progress == nil && !state.needsSignIn {
-            window.performClose(nil)
-            return
-        }
-        if case .error = action { restoreWindow() }
-        let effect = state.apply(action)
-        if !state.canStop {
-            onStop = nil
-            stopID = nil
-        }
-        render()
-        switch effect {
-        case .detect(let provider):
-            Task { [weak self, detectProviders] in
-                let url = await Task.detached { detectProviders()[provider] }.value
-                self?.send(.found(provider, url))
-            }
-        case .signIn(let selection): onSignIn(LocalSelection(selection))
-        case .cancelSignIn: onCancelSignIn()
-        case .installGuide(let provider):
-            let page =
-                switch provider {
-                case .codex: "https://learn.chatgpt.com/docs/codex/cli"
-                case .claude: "https://code.claude.com/docs/en/quickstart"
-                case .opencode: "https://opencode.ai/docs/"
-                }
-            guard let url = URL(string: page), openInstallationGuide(url) else {
-                showError("Couldn’t open the installation guide. Check your default browser and try again.")
-                return
-            }
-        case .addAccount(let tools): onAddAccount(ServiceLaunch(tools: tools))
-        case .loadAccounts(let tools): onLoadAccounts(ServiceLaunch(tools: tools))
-        case .connect(let selection): onConnect(LocalSelection(selection))
-        case nil: break
-        }
-    }
-
     private func pick(_ provider: LocalProvider) {
-        guard !closed, !showsWelcome, state.progress == nil, window.attachedSheet == nil else { return }
+        guard !closed, let model, model.state.progress == nil, window.attachedSheet == nil else { return }
         let picker = NSOpenPanel()
         picker.prompt = "Choose"
         picker.allowsMultipleSelection = false
@@ -334,9 +304,9 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
         picker.canCreateDirectories = false
         picker.treatsFilePackagesAsDirectories = true
         picker.showsHiddenFiles = true
-        picker.beginSheetModal(for: window) { [weak self] result in
+        picker.beginSheetModal(for: window) { [weak model] result in
             guard result == .OK, let url = picker.url else { return }
-            self?.send(.executable(provider, url))
+            model?.send(.executable(provider, url))
         }
     }
 }

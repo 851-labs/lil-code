@@ -42,7 +42,13 @@ struct ProviderSearch {
                 candidates[provider]?.append(folder.appending(path: provider.rawValue))
             }
         }
-        return candidates.compactMapValues { $0.first { FileIdentity.executable($0) != nil } }
+        return candidates.compactMapValues { urls in
+            for url in urls {
+                guard !Task.isCancelled else { return nil }
+                if FileIdentity.executable(url) != nil { return url }
+            }
+            return nil
+        }
     }
 }
 

@@ -8,7 +8,7 @@ import Testing
 @MainActor
 @Suite(.enabled(if: RustWorkspace.enabled), .serialized, .dependencies(workspaceDependencies))
 struct SetupRecoveryTests {
-    private func attempt(_ app: LiveApplication, with fixture: ProviderFixture) async throws -> LocalSetupPanel {
+    private func attempt(_ app: LiveApplication, with fixture: ProviderFixture) async throws -> AccountSetupPanel {
         app.detectProviders = { [.codex: fixture.selection.executable] }
         app.presentSetup(restoring: false)
         try await eventually("Open setup") { app.panel != nil }

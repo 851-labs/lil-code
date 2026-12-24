@@ -2,6 +2,7 @@ import AppKit
 import Synchronization
 import Testing
 
+@testable import LilCodeClient
 @testable import LilCodeLive
 
 @MainActor
@@ -79,9 +80,9 @@ struct SettingsKeychainTests {
         parent.animationBehavior = .none
         defer { parent.close() }
         var cancellations = 0
-        let panel = LocalSetupPanel(
+        let panel = fixtureAccountPanel(
             detected: [.codex: URL(filePath: "/fixture/codex")],
-            onLoadAccounts: { _ in }, onConnect: { _ in }, onCancel: { cancellations += 1 })
+            onCancel: { cancellations += 1 })
         defer { panel.close() }
         let sheet = panel.window
         sheet.alphaValue = 0
@@ -117,8 +118,8 @@ struct SettingsKeychainTests {
         _ = NSApplication.shared
         let fixture = try SetupFixture()
         defer { fixture.remove() }
-        let panel = LocalSetupPanel(
-            detected: try fixture.selection().launch.tools, onLoadAccounts: { _ in }, onConnect: { _ in })
+        let panel = fixtureAccountPanel(
+            detected: try fixture.selection().launch.tools, loadAccounts: { _ in }, connect: { _ in })
         defer { panel.close() }
         let form = panel.form
         form.send(.apiBilling)

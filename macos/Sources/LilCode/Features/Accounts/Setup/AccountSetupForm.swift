@@ -1,10 +1,9 @@
 import AppKit
-import LilCodeClient
 import LilCodeUI
 
 /// The companion to WelcomeView. Only shown for manual setup, API billing
 /// or a local server that needs an explicit idle stop.
-final class LocalSetupForm: Surface, NSTextFieldDelegate {
+final class AccountSetupForm: Surface, NSTextFieldDelegate {
     var send: (AccountSetupState.Action) -> Void = { _ in }
     var pick: (LocalProvider) -> Void = { _ in }
     let providers = NSSegmentedControl(
@@ -216,7 +215,7 @@ final class LocalSetupForm: Surface, NSTextFieldDelegate {
         updateAccounts(state)
         providers.selectedSegment =
             api ? (codex ? 2 : 3) : LocalProvider.subscriptions.firstIndex(of: state.provider) ?? -1
-        providers.isEnabled = editing
+        providers.isEnabled = state.canChooseProvider
         executable.update(state)
         back.isEnabled = editing
         installGuide.isHidden = state.executable != nil || state.canStop
@@ -264,7 +263,7 @@ final class LocalSetupForm: Surface, NSTextFieldDelegate {
             hint = ""
         }
         let missing = "After installing \(provider), choose Check Again or select the native executable."
-        let manual = repair && state.error == LocalSetupError.signInRequired(state.provider).localizedDescription
+        let manual = state.showsLoginHint
         let message =
             manual
             ? "Or run \(loginCommand) in Terminal, then choose Retry."

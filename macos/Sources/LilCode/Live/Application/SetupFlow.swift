@@ -36,9 +36,8 @@ extension LiveApplication {
                 }
                 discoverTools()
             } else {
-                let panel = LocalSetupPanel(
-                    detected: [:], onGetStarted: { [weak self] in self?.getStarted() },
-                    onLoadAccounts: { _ in }, onConnect: { _ in },
+                let panel = AccountSetupPanel(
+                    onGetStarted: { [weak self] in self?.getStarted() },
                     onCancel: { [weak self] in self?.dismissSetup() })
                 if previous { panel.welcome.showReconnectNotice() }
                 self.panel = panel
@@ -101,18 +100,13 @@ extension LiveApplication {
             guard let self, id == openingID, !Task.isCancelled, !quitting else { return }
             opening = nil
             guard windowID == nil || surface(windowID) != nil else { return }
-            let panel = LocalSetupPanel(
-                detected: detected, selection: try? saved.get(), detectProviders: detectProviders,
-                onLoadAccounts: { [weak self] in self?.loadAccounts($0) },
-                onConnect: { [weak self] choice in self?.connect(choice) },
-                onCancel: { [weak self] in self?.dismissSetup() })
-            panel.onAddAccount = { [weak self] in self?.addAccount($0) }
-            panel.onSignIn = { [weak self] choice in self?.beginSignIn(choice) }
-            panel.onCancelSignIn = { [weak self] in self?.opening?.cancel() }
-            self.panel = panel
+            let model = AccountSetupModel(
+                detected: detected, selection: try? saved.get()?.accountChoice, client: accountSetupClient())
             if let provider {
-                panel.form.send(apiBilling && provider == .codex ? .apiBilling : .provider(provider))
+                model.send(apiBilling && provider == .codex ? .apiBilling : .provider(provider))
             }
+            let panel = AccountSetupPanel(model: model, onCancel: { [weak self] in self?.dismissSetup() })
+            self.panel = panel
             if saved.failed { panel.showError("Review the account before reconnecting.") }
             if presentWindows { panel.show(in: surface(windowID)?.window) }
         }
@@ -143,8 +137,10 @@ extension LiveApplication {
         return current
     }
 
-    private func loadAccounts(_ launch: ServiceLaunch) {
-        guard opening == nil, let provider = panel?.provider, !quitting, !safety.frozen else { return }
+    func loadAccounts(_ request: AccountSetupClient.Request) {
+        guard opening == nil, panel != nil, !quitting, !safety.frozen else { return }
+        let launch = ServiceLaunch(tools: request.tools)
+        let provider = request.provider
         let id = UUID()
         openingID = id
         opening = Task { [weak self, setup, service = controller(launch)] in
@@ -161,7 +157,7 @@ extension LiveApplication {
         _ selection: LocalSelection, restoring: Bool = false, in targetID: UUID? = nil,
         account: String? = nil, thread: String? = nil
     ) {
-        guard opening == nil, !quitting, !safety.frozen else { return }
+        guard opening == nil, panel?.isSigningIn != true, !quitting, !safety.frozen else { return }
         let target = targetID ?? setupWindowID
         let initial = target.flatMap { draftWindows[$0] }
         guard target == nil || surface(target) != nil else { return }
@@ -236,8 +232,10 @@ extension LiveApplication {
         }
     }
 
-    private func addAccount(_ launch: ServiceLaunch) {
-        guard opening == nil, let provider = panel?.provider, !quitting, !safety.frozen else { return }
+    func addAccount(_ request: AccountSetupClient.Request) {
+        guard opening == nil, panel != nil, !quitting, !safety.frozen else { return }
+        let launch = ServiceLaunch(tools: request.tools)
+        let provider = request.provider
         let id = UUID()
         openingID = id
         opening = Task { [weak self, service = controller(launch)] in
@@ -249,7 +247,7 @@ extension LiveApplication {
                 panel?.askForKey(name: destination.name) { [weak self] key in
                     guard let self, openingID == id, !quitting, !safety.frozen else { return }
                     guard let key else {
-                        loadAccounts(launch)
+                        loadAccounts(request)
                         return
                     }
                     panel?.setBusy("Saving the account on the local server…")
@@ -258,7 +256,7 @@ extension LiveApplication {
                             _ = try await service.addKeyAccount(destination, key: key)
                             guard let self, openingID == id, !Task.isCancelled, !quitting else { return }
                             opening = nil
-                            loadAccounts(launch)
+                            loadAccounts(request)
                         } catch {
                             guard let self, openingID == id, !Task.isCancelled, !quitting else { return }
                             opening = nil
@@ -290,7 +288,7 @@ extension LiveApplication {
             case LocalSetupError.missingTool(let provider):
                 panel?.showError(Self.reason(for: error), missingTool: provider)
             case LocalSetupError.signInRequired(let provider):
-                panel?.showError(Self.reason(for: error), signIn: provider)
+                panel?.requireSignIn(provider)
             case ServiceFailure.configurationMismatch, LocalSetupError.conversationAccessUnsupported:
                 panel?.showError(
                     "Lil Code can’t verify this server for an idle stop. Ask its owner to stop it, then retry.")
