@@ -731,7 +731,7 @@ fn screen(
     }
     let back = session.screen.back(fits);
     if back != 0 || above < session.screen.hidden(fits) {
-        area = area.child(thumb(k, session, fits, cell.1));
+        area = area.child(thumb(k, id, session, fits, cell.1));
     }
     if back > 0 {
         area = area.child(latest(k, id));
@@ -762,7 +762,7 @@ fn screen(
 }
 
 /// Where the view is in the scrollback, shown only while away from the end.
-fn thumb(k: &Kit, session: &Session, fits: Option<Size>, cell: f32) -> El {
+fn thumb(k: &Kit, id: &str, session: &Session, fits: Option<Size>, cell: f32) -> El {
     let rows = session.screen.size().rows;
     let shown = f32::from(fits.map_or(rows, |fits| fits.rows.min(rows)));
     let hidden = f32::from(session.screen.hidden(fits));
@@ -772,11 +772,22 @@ fn thumb(k: &Kit, session: &Session, fits: Option<Size>, cell: f32) -> El {
     let track = shown * cell;
     let length = (track * shown / total).max(16.0);
     let top = (track - length) * above / (total - shown).max(1.0);
-    el().key("term-thumb")
+    let (id, way) = (id.to_owned(), (track - length, total - shown));
+    // Easier to hit than it looks.
+    row()
+        .key("term-thumb")
         .pin(None, Some(top), Some(0.0), None)
-        .size(4.0, length)
-        .radius(2.0)
-        .fill(k.c.border_strong)
+        .size(14.0, length)
+        .justify_end()
+        .on_drag(move |app: &mut App, event: &mut Drag, _: &mut Tx| {
+            input::thumb(app, &id, way, event);
+        })
+        .child(
+            el().key("bar")
+                .size(4.0, length)
+                .radius(2.0)
+                .fill(k.c.border_strong),
+        )
         .a11y_hidden()
 }
 

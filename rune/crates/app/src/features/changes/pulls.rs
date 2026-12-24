@@ -125,6 +125,9 @@ pub(super) struct Pulls {
     asked: Option<(String, Option<String>)>,
     failure: Option<Failure>,
     only_branch: bool,
+    /// The repository of the pull request on screen. The list can move on to
+    /// another one.
+    source: String,
     detail_gate: Gate,
     details: Option<PullDetails>,
     detail_failure: Option<Failure>,
@@ -321,8 +324,10 @@ fn load(app: &mut App) {
                     remember(app, &place, repository);
                 }
                 Err(failure) => {
+                    if !matches!(failure, Failure::Offline) {
+                        state.list = None;
+                    }
                     state.failure = Some(failure);
-                    state.list = None;
                     state.tell = false;
                 }
             }
@@ -347,8 +352,9 @@ fn remember(app: &mut App, place: &Place, repository: String) {
     }
 }
 
-fn open(app: &mut App, number: u32) {
+fn open(app: &mut App, repository: String, number: u32) {
     let state = pulls(app);
+    state.source = repository;
     state.page = Page::Read(number);
     state.details = None;
     state.detail_failure = None;
@@ -362,9 +368,7 @@ fn read(app: &mut App, number: u32) {
         return;
     };
     let state = pulls(app);
-    let Some((repository, _)) = state.asked.clone() else {
-        return;
-    };
+    let repository = state.source.clone();
     let Some(ticket) = state.detail_gate.begin() else {
         return;
     };
@@ -396,8 +400,10 @@ fn read(app: &mut App, number: u32) {
                     }
                 }
                 Err(failure) => {
+                    if !matches!(failure, Failure::Offline) {
+                        state.details = None;
+                    }
                     state.detail_failure = Some(failure);
-                    state.details = None;
                     state.tell = false;
                 }
             }
@@ -422,7 +428,9 @@ struct Plan {
 
 impl Pulls {
     fn lists(&self, number: u32) -> bool {
-        let list = self.list.as_ref();
+        let listed = self.asked.as_ref();
+        let same = listed.is_some_and(|(repository, _)| *repository == self.source);
+        let list = self.list.as_ref().filter(|_| same);
         list.is_some_and(|list| list.pulls.iter().any(|pull| pull.number == number))
     }
 }
@@ -652,7 +660,7 @@ fn published(app: &mut App, sent: &CreatePull, made: PublishedPull) {
     state.asked = Some((sent.repository.clone(), None));
     state.only_branch = false;
     state.list = None;
-    open(app, made.pull.number);
+    open(app, sent.repository.clone(), made.pull.number);
     load(app);
     app.follow = Some(("pull-back".into(), &["pull-create", "recovery"]));
 }
@@ -805,7 +813,8 @@ fn list(app: &App, k: &Kit) -> El {
         },
     ));
     page = page.child(tools.key("tools"));
-    if let Some(failure) = &state.failure {
+    let known = |failure: &&Failure| state.list.is_some() && app.bannered(failure);
+    if let Some(failure) = state.failure.as_ref().filter(|f| !known(f)) {
         page = page.child(words::trouble(k, failure));
     }
     let shown = state.asked.as_ref().map(|(repository, _)| repository);
@@ -900,8 +909,11 @@ fn pull_row(k: &Kit, pull: &Pull) -> El {
             .wrap_anywhere(),
         )
         .on_press(move |app: &mut App, tx: &mut Tx| {
-            pulls(app).moved = None;
-            open(app, number);
+            let state = pulls(app);
+            state.moved = None;
+            if let Some((repository, _)) = state.asked.clone() {
+                open(app, repository, number);
+            }
             tx.focus_when_shown("pull-back", tx.by_keys());
         })
 }
@@ -1032,7 +1044,8 @@ fn details(app: &App, number: u32, k: &Kit) -> El {
                 .role("alert"),
         );
     }
-    if let Some(failure) = &state.detail_failure {
+    let known = |failure: &&Failure| state.details.is_some() && app.bannered(failure);
+    if let Some(failure) = state.detail_failure.as_ref().filter(|f| !known(f)) {
         page = page.child(words::trouble(k, failure)).child(ui::button(
             k,
             "pull-retry",
@@ -1432,7 +1445,7 @@ fn unknown(k: &Kit, lost: &Lost) -> El {
     let mut actions = row().w_full().pt(6.0).gap(6.0).flex_wrap();
     let found_now = lost.found.iter().flatten();
     for pull in found_now.flat_map(|found| &found.pulls) {
-        let number = pull.number;
+        let (repository, number) = (lost.repository.clone(), pull.number);
         actions = actions.child(ui::button(
             k,
             &format!("found-{number}"),
@@ -1441,12 +1454,7 @@ fn unknown(k: &Kit, lost: &Lost) -> El {
             true,
             move |app, tx| {
                 tx.focus_when_shown("pull-back", tx.by_keys());
-                let state = pulls(app);
-                if let Some(lost) = &state.lost {
-                    state.asked = Some((lost.repository.clone(), None));
-                }
-                state.list = None;
-                open(app, number);
+                open(app, repository.clone(), number);
             },
         ));
     }

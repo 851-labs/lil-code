@@ -215,7 +215,7 @@ fn browser(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
             |app, _| super::reload(app),
         ));
     let body = if let Some(failure) = &state.halted {
-        halted(k, failure)
+        halted(app, k, failure)
     } else if state.search.active() {
         results(app, k, layer)
     } else {
@@ -257,7 +257,9 @@ fn whereabouts(app: &App, k: &Kit) -> El {
     )
 }
 
-fn halted(k: &Kit, failure: &Failure) -> El {
+fn halted(app: &App, k: &Kit, failure: &Failure) -> El {
+    let project = (app.features.files.checkout.as_ref()).map(|at| at.project.as_str());
+    let cost = project.map_or("", |project| app.renewal_cost(project));
     let resume = ui::button(
         k,
         "files-resume",
@@ -269,7 +271,7 @@ fn halted(k: &Kit, failure: &Failure) -> El {
     col().w_full().padding(10.0).child(
         Callout::danger().wrap_anywhere()
 .says("File access ended", format!(
-                "{failure}. The project’s folder or trust may have changed. Check it, then continue."
+                "{failure}. The project’s folder or trust may have changed. Check it, then continue.{cost}"
             ))
             .child(row().child(resume))
             .build(k)
@@ -482,7 +484,7 @@ fn file(app: &App, doc: &Doc, wide: bool, k: &Kit) -> El {
         // editor's focus or scroll position.
         .child(header(app, doc, wide, writable, k).key("files-head"))
         .child(Divider::horizontal().build(k).key("files-rule"))
-        .children(ended.map(|failure| halted(k, failure).key("files-halted")))
+        .children(ended.map(|failure| halted(app, k, failure).key("files-halted")))
         .children(banner(app, doc, writable, k).map(|el| el.key("files-notice")))
         .child(
             col()

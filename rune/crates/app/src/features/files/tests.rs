@@ -1488,3 +1488,59 @@ fn a_long_comparison_scrolls_by_keyboard() {
     desk.ui.key(Key::Home);
     assert!(desk.scrolled("files-diff/scroll-scroll-area/scroll") < 1.0);
 }
+
+/// Changes says that a renewed token can't repeat what the old one sent. Files
+/// has the same button and the same cost.
+#[test]
+fn continue_says_that_unconfirmed_saves_cant_be_retried() {
+    let mut mac = Mac::new();
+    mac.open_files();
+    let project = mac.project.clone();
+    // What a lost reply leaves behind.
+    let input = lil_rune_core::protocol::WriteFile {
+        request_id: fresh_id(),
+        project_id: project.clone(),
+        thread_id: None,
+        path: "README.md".into(),
+        version: "0".into(),
+        text: "x".into(),
+    };
+    let api = mac.api.clone();
+    let item = api
+        .prepare(
+            methods::FILE_WRITE,
+            &input,
+            Some(&project),
+            "Save README.md",
+        )
+        .unwrap();
+    mac.ui.act(move |app| {
+        app.unresolved.push(crate::app::Unresolved {
+            item,
+            failure: None,
+            retrying: false,
+        });
+    });
+    for trusted in [false, true] {
+        mac.owner(
+            methods::PROJECT_BIND,
+            json!({"projectId": project, "path": mac.root, "trusted": trusted}),
+        );
+    }
+    mac.ui.until("File access ended", |app| {
+        app.features.files.halted.is_some()
+    });
+    let files = mac.ui.tree();
+    assert!(files.contains("File access ended"));
+    mac.ui
+        .until("the trusted project", |app| app.shared.projects[0].trusted);
+    mac.ui.press("button", "Continue");
+    mac.ui.until("the files again", |app| {
+        app.features.files.halted.is_none() && app.features.files.browse.loaded()
+    });
+    mac.ui.until_says(
+        "Access was renewed since, so it can’t be retried safely. Check what happened.",
+    );
+    let cost = "Unconfirmed actions in this project can’t be retried after that.";
+    assert!(files.contains(cost), "nobody said so before Continue");
+}

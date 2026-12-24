@@ -182,6 +182,8 @@ pub struct App {
     pub inspector: PaneState,
     /// The window's width when it was last drawn.
     pub window: Cell<f32>,
+    /// How high it is.
+    pub height: Cell<f32>,
     /// The person chose to quit and lose unsaved edits.
     pub quitting: bool,
     /// A link the person agreed to open.
@@ -244,6 +246,8 @@ pub struct App {
     pub noticed: Option<String>,
     /// The words of the one unconfirmed action don't fit, so they scroll.
     pub clipped: bool,
+    /// Other parts whose words don't fit, so they scroll, by key.
+    pub overflow: HashSet<&'static str>,
     /// Whether the keyboard is on those words.
     pub reading: bool,
     /// What a screen reader says next.
@@ -312,6 +316,7 @@ impl App {
             sidebar_pane: PaneState::new(264.0).range(200.0, 420.0),
             inspector: PaneState::new(440.0).range(PANEL_MIN, 900.0).collapsed(),
             window: Cell::new(0.0),
+            height: Cell::new(0.0),
             quitting: false,
             open_link: None,
             shared: Shared::default(),
@@ -339,6 +344,7 @@ impl App {
             turned: false,
             noticed: None,
             clipped: false,
+            overflow: HashSet::new(),
             reading: false,
             say: vec![],
             notices: vec![],
@@ -1143,6 +1149,17 @@ impl App {
     /// would be sent to an agent.
     pub fn after_notice(&mut self, notice: impl Into<String>) {
         self.give_back.push(notice.into());
+    }
+
+    /// What new access to a project costs, since a renewed token can't repeat
+    /// what the old one sent.
+    pub fn renewal_cost(&self, project: &str) -> &'static str {
+        let of = lil_rune_core::Authority::Project(project.to_owned());
+        if (self.unresolved.iter()).any(|entry| entry.item.authority == of) {
+            " Unconfirmed actions in this project can’t be retried after that."
+        } else {
+            ""
+        }
     }
 
     /// Whether the banner above the page says this already. Saying it again in

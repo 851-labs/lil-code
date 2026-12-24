@@ -393,9 +393,14 @@ pub fn ask_enable(app: &mut App) {
     });
     if overdue > 0 {
         body.push_str(&match overdue {
-            1 => " One is past its start time and will run right away.".to_owned(),
-            count => format!(" {count} are past their start time and will run right away."),
+            1 => " One is past its start time, so it’s due right away.".to_owned(),
+            count => format!(" {count} are past their start time, so they’re due right away."),
         });
+        body.push_str(" A task starts only when nothing else is running in its project. ");
+        body.push_str(MISSED);
+        if active.iter().any(|task| task.overdue() && once(task)) {
+            body.push_str(" A task that was set for one time won’t run again.");
+        }
     }
     app.ask(Confirm {
         title: "Let tasks run on their own?".into(),
@@ -424,16 +429,31 @@ pub fn configure(app: &mut App, enabled: bool) {
     });
 }
 
+/// What happens to a run that comes due while its project is in use.
+const MISSED: &str = "Otherwise that run is skipped and still counts.";
+
+/// Whether this runs at one time only.
+fn once(task: &Task) -> bool {
+    matches!(
+        task.trigger,
+        Kept::Known(TaskTrigger::Schedule { repeat: None, .. })
+    )
+}
+
 pub fn resume(app: &mut App, task: &Task) {
     if !task.overdue() {
         return pause(app, task, false);
     }
     let copy = task.clone();
+    let mut body = format!(
+        "This task’s start time has passed. If tasks are on, it’s due as soon as you resume it, but it starts only when nothing else is running in its project. {MISSED}"
+    );
+    if once(task) {
+        body.push_str(" It’s set for one time, so it won’t run again.");
+    }
     app.ask(Confirm {
         title: "Resume and run now?".into(),
-        body:
-            "This task’s start time has passed. If tasks are on, it runs as soon as you resume it."
-                .into(),
+        body,
         action: "Resume".into(),
         danger: false,
         run: Box::new(move |app| pause(app, &copy, false)),

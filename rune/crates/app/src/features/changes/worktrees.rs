@@ -98,8 +98,11 @@ pub(super) fn load(app: &mut App) {
                     compare(state);
                 }
                 Err(failure) => {
+                    // A lost removal is judged only by a new list.
+                    if !matches!(failure, Failure::Offline) || state.lost.is_some() {
+                        state.list = None;
+                    }
                     state.failure = Some(failure);
-                    state.list = None;
                 }
             }
             if again {
@@ -209,6 +212,7 @@ fn check(app: &mut App, thread: String) {
                 // The list shows why it can't be removed any more.
                 _ => {
                     app.notify("This worktree can’t be removed now. Nothing was removed.");
+                    app.follow = Some(("worktrees-refresh".into(), &["worktrees"]));
                     load(app);
                 }
             }
@@ -290,7 +294,11 @@ fn remove(app: &mut App, project_id: String, thread: String, expected: String) {
             state.busy = None;
             state.removing = false;
             match result {
-                Ok(_) => {}
+                Ok(_) => {
+                    if let Some(list) = &mut state.list {
+                        list.retain(|tree| tree.thread_id != thread);
+                    }
+                }
                 Err(failure) if failure.uncertain() => {
                     state.lost = Some(Lost {
                         request: request_id,
@@ -357,7 +365,8 @@ pub(super) fn view(app: &App, thread: Option<&Thread>, k: &Kit) -> El {
     if state.busy.is_none() && waiting.as_ref().is_some_and(|waiting| waiting.sending) {
         page = page.child(ui::note(k, "A worktree is being removed.").key("elsewhere"));
     }
-    if let Some(failure) = &state.failure {
+    let known = |failure: &&Failure| state.list.is_some() && app.bannered(failure);
+    if let Some(failure) = state.failure.as_ref().filter(|f| !known(f)) {
         page = page.child(words::trouble(k, failure).key("unread"));
     }
     page = match &state.list {
@@ -400,15 +409,15 @@ fn card(
         "clean" => ("Clean".to_owned(), "The server won’t remove it right now."),
         "busy" => (
             "In use".to_owned(),
-            "An agent or terminal is running in it.",
+            "An agent or terminal is using it, or prompts are waiting in its queue.",
         ),
         "changed" => (
             "Has changes".to_owned(),
-            "It has edits or commits made since it was created, so this app won’t remove it.",
+            "It has edits, new commits or other files, such as build output, so this app won’t remove it.",
         ),
         "unavailable" => (
             "Can’t be checked".to_owned(),
-            "Its folder is missing, moved or can’t be read.",
+            "Its folder is missing, moved or can’t be read, or checking took too long. Refresh to try again.",
         ),
         other => (
             format!("Unknown ({})", words::name(other)),
@@ -508,8 +517,10 @@ fn checked(app: &App, k: &Kit, lost: &Lost, reading: bool) -> El {
             "The removal wasn’t confirmed.".to_owned(),
         ),
         Some(Found::Gone) => (
-            "It looks removed",
-            format!("The worktree of “{name}” isn’t listed any more."),
+            "It isn’t listed any more",
+            format!(
+                "The server let go of the worktree of “{name}”. That usually means its folder was removed, but Git can fail halfway, so look for the folder before you settle this."
+            ),
         ),
         Some(Found::Untouched) => (
             "Nothing was removed",

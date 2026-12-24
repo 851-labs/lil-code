@@ -76,7 +76,7 @@ pub(super) fn explain(failure: &Failure) -> Option<(&'static str, &'static str)>
         ),
         "worktree_changed" => (
             "The worktree changed",
-            "It has edits or commits that removing it would lose. Nothing was removed.",
+            "It has edits, new commits or other files that removing it would lose. Nothing was removed.",
         ),
         "worktree_unavailable" => (
             "The worktree can’t be checked",

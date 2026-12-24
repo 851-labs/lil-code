@@ -432,7 +432,9 @@ fn save_name(app: &mut App) {
         state.naming.failure = Some(Failure::Invalid(problem.into()));
         return;
     }
-    if app.project(&id).is_some_and(|p| p.name == name) {
+    // Right after a save the list can still have the name before it.
+    let same = state.naming.before.trim() == name;
+    if same && app.project(&id).is_some_and(|p| p.name == name) {
         renamed(app);
         return;
     }

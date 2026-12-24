@@ -2372,7 +2372,7 @@ fn change_elsewhere(ui: &mut Ui, thread: &str, words: &str) {
     let item = queue["items"][0]["queueId"].clone();
     ui.call(
         "queue.update",
-        json!({"requestId": words, "threadId": thread, "queueId": item, "prompt": words}),
+        json!({"requestId": lil_rune_core::fresh_id(), "threadId": thread, "queueId": item, "prompt": words}),
     );
     let words = words.to_owned();
     ui.until("the newer words", move |app| {
@@ -2425,4 +2425,67 @@ fn an_edit_never_replaces_newer_words_unseen() {
         app.features.composer.drafts.edits.is_empty() && !queue::busy(app)
     });
     assert_eq!(prompt(&ui), mine);
+}
+
+/// Replacing newer words by keyboard, as the window runs it.
+#[test]
+fn replacing_newer_words_keeps_the_place() {
+    let mut ui = start();
+    ui.rt().poll = crate::shell::spec().poll;
+    let id = converse(&mut ui, "question");
+    until_status(&mut ui, "waiting");
+    ui.fill("Message", "deploy to staging");
+    enter(&mut ui, Mods::default());
+    ui.until_shown("button", "Edit prompt 1");
+    ui.space("button", "Edit prompt 1");
+    ui.until_focused("Queued prompt 1");
+    ui.type_out(" x");
+    change_elsewhere(&mut ui, &id, "deploy nothing");
+    ui.space("button", "Save prompt 1");
+    ui.pause();
+    ui.space("button", "Replace");
+    ui.until("the save", |app| {
+        app.features.composer.drafts.edits.is_empty() && !queue::busy(app)
+    });
+    ui.until_focused("Edit prompt 1");
+}
+
+/// The question exists to show those words, so all of them can be read.
+#[test]
+fn a_long_newer_prompt_can_be_read_and_answered() {
+    let mut ui = start();
+    let id = converse(&mut ui, "question");
+    until_status(&mut ui, "waiting");
+    ui.fill("Message", "deploy to staging");
+    enter(&mut ui, Mods::default());
+    ui.press("button", "Edit prompt 1");
+    ui.fill("Queued prompt 1", " x");
+    let long: Vec<_> = (1..=80)
+        .map(|n| format!("Step {n}: do it carefully"))
+        .collect();
+    change_elsewhere(&mut ui, &id, &long.join("\n"));
+    for (w, h) in [(1240.0, 800.0), (760.0, 480.0)] {
+        ui.resize(w, h);
+        ui.press("button", "Save prompt 1");
+        ui.pause();
+        ui.snap(&format!("confirm-long-{w}"));
+        let place = |ui: &mut Ui, end: &str| {
+            let all = ui.rt().elements();
+            let found = all.iter().find(|e| e.path.ends_with(end));
+            found.unwrap_or_else(|| panic!("no {end}")).rect
+        };
+        let (words, button) = (
+            place(&mut ui, "confirm-words"),
+            place(&mut ui, "confirm-action"),
+        );
+        assert!(words[1] + words[3] <= button[1], "{words:?} {button:?}");
+        assert!(button[1] + button[3] <= h, "{button:?}");
+        assert!(ui.tab_reaches("Replace the newer words?"));
+        for _ in 0..20 {
+            ui.key(Key::PageDown);
+        }
+        assert!(ui.scrolled("confirm-words") > 100.0);
+        ui.audit();
+        ui.press("button", "Cancel");
+    }
 }

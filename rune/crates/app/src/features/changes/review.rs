@@ -258,7 +258,15 @@ pub(super) fn view(app: &App, k: &Kit) -> El {
     }
     let mut page = col().w_full().h_full().child(head);
     if !notes.is_empty() {
-        page = page.child(tree::notices(notes));
+        // They give way to the patch and the button, which stay in sight.
+        page = page.child(ui::overflowing(
+            app,
+            k,
+            "review-notes",
+            "Before you commit",
+            (56.0, f32::INFINITY),
+            tree::notices(notes),
+        ));
     }
     let body = if review.reading {
         ui::loading(k, "Reading the patch")
@@ -271,6 +279,7 @@ pub(super) fn view(app: &App, k: &Kit) -> El {
     } else {
         patch::diff(app, k, "staged-diff", shown, shown_mut, |_, _, _| vec![])
     };
+    let small = app.height.get() < 640.0;
     let ready = !moved
         && !review.reading
         && !review.status.truncated
@@ -284,7 +293,8 @@ pub(super) fn view(app: &App, k: &Kit) -> El {
             .w_full()
             .grow(1.0)
             .shrink()
-            .min_h(0.0),
+            .flex_basis(0.0)
+            .min_h(if small { 72.0 } else { 140.0 }),
     )
     .child(Divider::horizontal().build(k).key("line"))
     .child(form(app, review, ready, k).key("commit-form"))
@@ -320,7 +330,7 @@ fn form(app: &App, review: &Review, ready: bool, k: &Kit) -> El {
                     .label("Commit message")
                     .placeholder("Commit message")
                     .width(None)
-                    .auto_grow(2, 6)
+                    .auto_grow(2, if app.height.get() < 640.0 { 3 } else { 6 })
                     .return_inserts_newline(true)
                     .on_edit(|app: &mut App| &mut tree(app).draft.message)
                     .on_submit(move |app: &mut App, _: &mut Tx| {

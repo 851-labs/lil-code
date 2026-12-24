@@ -24,7 +24,7 @@ use screen::Size;
 use session::{Session, Shell, Shells};
 use std::collections::{HashMap, HashSet};
 
-pub use input::{WINDOW, on_ime};
+pub use input::{WINDOW, on_ime, pull};
 pub use view::pane;
 
 /// Every method this feature owns, each reachable from its views.
@@ -76,6 +76,8 @@ pub struct State {
     option_is_meta: bool,
     /// What an input method is composing.
     composing: String,
+    /// A selection being dragged past an edge.
+    pull: Option<input::Pull>,
     /// Wheel travel that hasn't made a whole line yet.
     wheel: f32,
 }

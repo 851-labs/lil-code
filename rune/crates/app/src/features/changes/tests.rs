@@ -908,7 +908,7 @@ fn only_clean_worktrees_can_be_removed_and_only_after_a_fresh_look() {
     ui.until("the answer", |app| attempted(app, "worktree.remove") == 1);
     until_text(
         &mut ui,
-        "It has edits or commits that removing it would lose.",
+        "It has edits, new commits or other files that removing it would lose.",
     );
     assert!(clean_at.join("new.txt").exists());
     assert!(ui.app().unresolved.is_empty());
@@ -944,7 +944,7 @@ fn a_lost_removal_is_checked_against_the_list() {
     press(&mut ui, "Remove worktree");
     ui.until("the lost reply", |app| app.unresolved.len() == 1);
     proxy.lose_replies(false);
-    until_text(&mut ui, "It looks removed");
+    until_text(&mut ui, "It isn’t listed any more");
     ui.snap("changes-worktree-lost");
     assert!(!at.exists());
     assert_eq!(attempted(ui.app(), "worktree.remove"), 1);
@@ -1914,7 +1914,7 @@ fn an_unconfirmed_removal_stops_another_after_leaving() {
         }
         show(&mut ui, &two);
         view(&mut ui, View::Worktrees);
-        until_text(&mut ui, "It looks removed");
+        until_text(&mut ui, "It isn’t listed any more");
         ui.until_shown("button", "Remove the worktree of second");
         assert!(!enabled(&mut ui, "button", "Remove the worktree of second"));
     }
@@ -2922,4 +2922,322 @@ fn many_warnings_leave_room_for_the_diff() {
     assert!(ui.scrolled("cautions") > 0.0);
     ui.audit();
     ui.snap("changes-many-warnings");
+}
+
+fn tree() -> Value {
+    json!({"kind": "newWorktree", "base": "HEAD"})
+}
+
+/// Git can fail halfway through deleting a folder. The server stops tracking
+/// the worktree either way, so an empty list proves nothing.
+#[test]
+fn a_folder_still_on_disk_is_not_called_removed() {
+    let mut ui = Ui::start();
+    let project = ui.project("sample");
+    let (thread, at) = start(&ui, &project, tree());
+    finish(&ui, &thread);
+    show(&mut ui, &thread);
+    view(&mut ui, View::Worktrees);
+    fs::set_permissions(at.join("src"), fs::Permissions::from_mode(0o555)).unwrap();
+    press(&mut ui, "Remove the worktree of wait");
+    ui.until("the question", |app| app.confirm.is_some());
+    press(&mut ui, "Remove worktree");
+    ui.until("the answer", |app| {
+        attempted(app, "worktree.remove") == 1 && !app.unresolved.is_empty()
+    });
+    ui.hold();
+    let left = at.join("src/main.rs").exists();
+    let said = texts(&mut ui).join("\n");
+    fs::set_permissions(at.join("src"), fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(left, "the folder is still there");
+    assert!(!said.contains("looks removed"), "{said}");
+    assert!(said.contains("look for the folder"), "{said}");
+}
+
+#[test]
+fn waiting_prompts_are_not_called_a_running_agent() {
+    let mut ui = Ui::start();
+    let project = ui.project("sample");
+    let (thread, _) = start(&ui, &project, tree());
+    let turn = ui.call("thread.read", json!({"threadId": thread}))["thread"]["turnId"].clone();
+    ui.call(
+        "queue.add",
+        json!({"requestId": id(), "threadId": thread, "turnId": turn, "prompt": "later"}),
+    );
+    finish(&ui, &thread);
+    let queue = ui.call("queue.list", json!({"threadId": thread}));
+    assert_eq!(queue["items"].as_array().unwrap().len(), 1, "{queue}");
+    show(&mut ui, &thread);
+    view(&mut ui, View::Worktrees);
+    until_text(&mut ui, "In use");
+    let status = ui.call("thread.read", json!({"threadId": thread}))["thread"]["status"].clone();
+    assert_eq!(status, "cancelled", "nothing runs");
+    assert!(!has(&mut ui, "An agent or terminal is running in it."));
+}
+
+#[test]
+fn ignored_output_is_not_called_an_edit() {
+    let mut ui = Ui::start();
+    let project = ui.project("sample");
+    let repo = root(&ui, "sample");
+    fs::write(repo.join(".gitignore"), "out/\n").unwrap();
+    git(&repo, &["add", ".gitignore"]);
+    git(&repo, &["commit", "-qm", "Ignore"]);
+    let (thread, at) = start(&ui, &project, tree());
+    fs::create_dir(at.join("out")).unwrap();
+    fs::write(at.join("out/log.txt"), "built\n").unwrap();
+    finish(&ui, &thread);
+    assert_eq!(git(&at, &["status", "--porcelain"]), "", "Git sees no edit");
+    show(&mut ui, &thread);
+    view(&mut ui, View::Worktrees);
+    until_text(&mut ui, "Has changes");
+    assert!(!has(
+        &mut ui,
+        "It has edits or commits made since it was created"
+    ));
+}
+
+/// The details of a pull request stay about the repository it's in.
+#[test]
+fn refreshing_details_keeps_their_repository() {
+    use crate::recovery::{LOSE_REPLY, PASS};
+    let github = GitHub::new();
+    let script = GH.replace(
+        r#"repo = {"nameWithOwner": "example/sample", "id": "repo-id"}"#,
+        r#"repo = {"nameWithOwner": v.get("owner", "example") + "/" + v.get("repo", "sample"), "id": "repo-id"}"#,
+    );
+    assert_ne!(script, GH);
+    fs::write(github.path("gh"), script).unwrap();
+    let (mut ui, relay) = relayed(github.server());
+    github.ready(&mut ui);
+    compose(&mut ui);
+    press(&mut ui, "Publish…");
+    relay.set(LOSE_REPLY);
+    press(&mut ui, "Publish");
+    ui.until("the loss", |app| app.unresolved.len() == 1);
+    relay.set(PASS);
+    ui.until("the stream", |app| app.live);
+    // Look at another repository meanwhile.
+    press(&mut ui, "Back to pull requests");
+    ui.act(|app| {
+        (app.features.changes.pulls).name_repository("example/other");
+    });
+    press(&mut ui, "Retry same request");
+    ui.until("the answer", |app| app.unresolved.is_empty());
+    ui.until_shown("heading", "Pull request #8");
+    until_text(&mut ui, "example/sample · ");
+    ui.hold();
+    // Nobody pressed anything. The page read itself again.
+    let said = texts(&mut ui).join("\n");
+    assert!(!said.contains("different repository"), "{said}");
+}
+
+/// "Switch anyway" either switches or says that it didn't.
+#[test]
+fn switch_anyway_never_does_nothing_in_silence() {
+    let mut ui = Ui::start();
+    let project = ui.project("sample");
+    let repo = root(&ui, "sample");
+    let thread = edited(&ui, &project, |_| {});
+    let other = edited(&ui, &project, |_| {});
+    git(&repo, &["checkout", "-q", "--detach"]);
+    git(&repo, &["commit", "-q", "--allow-empty", "-m", "Work"]);
+    show(&mut ui, &thread);
+    view(&mut ui, View::Tree);
+    ready(&mut ui);
+    ui.until("the branches", |app| {
+        app.features.changes.tree.knows("main")
+    });
+    ui.press("combobox", "Branch");
+    ui.press("option", "main");
+    ui.until("the question", |app| app.confirm.is_some());
+    // Someone gives the commit a branch while the question is open.
+    git(&repo, &["branch", "keep"]);
+    ui.call(
+        "thread.update",
+        json!({"requestId": id(), "threadId": other, "title": "Renamed"}),
+    );
+    ui.until("the new branch", |app| {
+        app.features.changes.tree.knows("keep")
+    });
+    ui.act(|app| app.notices.clear());
+    ui.said();
+    press(&mut ui, "Switch anyway");
+    until_text(&mut ui, "so nothing was switched");
+    ui.hold();
+    assert!(!try_git(&repo, &["symbolic-ref", "--short", "HEAD"]).0);
+}
+
+/// Ask to remove a worktree that was edited meanwhile, by keyboard.
+#[test]
+fn a_refused_removal_keeps_the_place() {
+    let mut ui = Ui::start();
+    ui.rt().poll = crate::shell::spec().poll;
+    let project = ui.project("sample");
+    let (thread, at) = start(
+        &ui,
+        &project,
+        json!({"kind": "newWorktree", "base": "HEAD"}),
+    );
+    finish(&ui, &thread);
+    show(&mut ui, &thread);
+    view(&mut ui, View::Worktrees);
+    until_text(&mut ui, "It’s safe to remove.");
+    fs::write(at.join("new.txt"), "new\n").unwrap();
+    ui.space("button", "Remove the worktree of wait");
+    ui.until("the refusal", |app| {
+        app.notices
+            .iter()
+            .any(|n| n.text.contains("Nothing was removed"))
+    });
+    until_text(&mut ui, "Has changes");
+    ui.pause();
+    assert_eq!(ui.focused(), "Refresh");
+}
+
+/// The worktrees and pull requests that were on screen when the server goes.
+#[test]
+fn lists_stay_offline() {
+    let github = GitHub::new();
+    let mut ui = Ui::with(github.server(), |server| Box::pin(server.owner()));
+    github.ready(&mut ui);
+    press(&mut ui, "Show");
+    until_text(&mut ui, "Make the greeting friendlier");
+    view(&mut ui, View::Worktrees);
+    loaded(&mut ui);
+    let before = has(&mut ui, "No worktrees");
+    ui.server.stop();
+    ui.until("the stream to drop", |app| {
+        !app.live && app.stream_failure.is_some()
+    });
+    ui.act(|app| app.refresh(&Hint::Everything));
+    for _ in 0..60 {
+        ui.settle();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    ui.snap("worktrees-offline");
+    let worktrees = (
+        before,
+        has(&mut ui, "No worktrees"),
+        has(&mut ui, "reachable"),
+    );
+    view(&mut ui, View::Pulls);
+    ui.act(|app| app.refresh(&Hint::Everything));
+    for _ in 0..60 {
+        ui.settle();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    ui.snap("pulls-offline");
+    let pulls = (
+        has(&mut ui, "Make the greeting friendlier"),
+        has(&mut ui, "reachable"),
+    );
+    assert!(!worktrees.2 && !pulls.1);
+}
+
+/// Every button and field that isn't wholly inside the window.
+fn outside(ui: &mut Ui, w: f64, h: f64) -> Vec<String> {
+    fn go(node: &Value, w: f64, h: f64, scrolls: bool, out: &mut Vec<String>) {
+        let states = node["states"].to_string();
+        let scrolls = scrolls || states.contains("scroll");
+        if matches!(
+            node["role"].as_str(),
+            Some("button" | "textbox" | "checkbox" | "combobox")
+        ) {
+            let at = |i: usize| node["bounds"][i].as_f64().unwrap_or(0.0);
+            if at(0) + at(2) > w + 0.5 || at(1) + at(3) > h + 0.5 || at(1) < -0.5 {
+                out.push(format!(
+                    "{} {} {:?} scroller={scrolls}",
+                    node["role"], node["name"], node["bounds"]
+                ));
+            }
+        }
+        for child in node["children"].as_array().into_iter().flatten() {
+            go(child, w, h, scrolls, out);
+        }
+    }
+    let tree: Value = serde_json::from_str(&ui.tree()).unwrap();
+    let mut out = vec![];
+    go(&tree, w, h, false, &mut out);
+    out
+}
+
+/// Hidden characters in the message leave the commit allowed. Can it be reached?
+#[test]
+fn commit_with_hidden_characters_in_a_small_window() {
+    let mut ui = Ui::start();
+    let project = ui.project("sample");
+    let repo = root(&ui, "sample");
+    let thread = edited(&ui, &project, |_| {});
+    git(&repo, &["checkout", "-q", "--detach"]);
+    fs::write(repo.join("README.md"), "# Sample\n\nBetter.\n").unwrap();
+    git(&repo, &["add", "."]);
+    show(&mut ui, &thread);
+    view(&mut ui, View::Tree);
+    ui.act(|app| app.inspector.set_width(crate::shell::PANEL_MIN));
+    ui.resize(760.0, 480.0);
+    ready(&mut ui);
+    press(&mut ui, "Review and commit");
+    until_text(&mut ui, "Write a commit message.");
+    ui.fill("Author name", NAME);
+    ui.fill("Author email", EMAIL);
+    ui.fill("Commit message", "Improve\u{200b} the readme");
+    ui.fill(
+        "Commit message",
+        "Improve\u{200b} the readme\n\n- one\n- two\n- three\n- four",
+    );
+    ui.pause();
+    for height in [480.0, 540.0, 720.0] {
+        ui.resize(760.0, height);
+        ui.pause();
+        ui.snap(&format!("commit-notes-{height}"));
+        let out = outside(&mut ui, 760.0, height.into());
+        assert!(out.is_empty(), "{height}: {out:#?}");
+        let all = ui.rt().elements();
+        let diff = all
+            .iter()
+            .find(|e| e.path.ends_with("review-body"))
+            .unwrap();
+        assert!(diff.rect[3] >= 70.0, "{height}: {:?}", diff.rect);
+        assert!(enabled(&mut ui, "button", "Commit without a branch"));
+    }
+    ui.resize(760.0, 480.0);
+    assert!(ui.tab_reaches("Before you commit"));
+    ui.audit();
+    // Even when it can't be committed any more.
+    fs::write(repo.join("other.txt"), "x\n").unwrap();
+    ui.act(|app| app.refresh(&Hint::Everything));
+    until_text(&mut ui, "This isn’t the latest");
+    ui.pause();
+    let out = outside(&mut ui, 760.0, 480.0);
+    let out: Vec<_> = out.iter().filter(|o| !o.contains("Show latest")).collect();
+    assert!(out.is_empty(), "{out:#?}");
+    // A long message scrolls inside its field.
+    ui.act(|app| {
+        app.features.changes.tree.draft.message = rune::TextEdit::new("Improve\u{200b} it")
+    });
+    ui.tabs_in_sight();
+}
+
+/// A rebase that stopped at a conflict isn't on a branch either.
+#[test]
+fn a_stopped_rebase_in_a_small_window() {
+    let mut ui = Ui::start();
+    let project = ui.project("sample");
+    let repo = root(&ui, "sample");
+    let thread = edited(&ui, &project, |_| {});
+    git(&repo, &["checkout", "-qb", "side"]);
+    fs::write(repo.join("README.md"), "side\n").unwrap();
+    git(&repo, &["commit", "-qam", "Side"]);
+    git(&repo, &["checkout", "-q", "main"]);
+    fs::write(repo.join("README.md"), "main\n").unwrap();
+    git(&repo, &["commit", "-qam", "Main"]);
+    git(&repo, &["checkout", "-q", "side"]);
+    assert!(!try_git(&repo, &["rebase", "main"]).0);
+    show(&mut ui, &thread);
+    view(&mut ui, View::Tree);
+    ui.resize(760.0, 480.0);
+    until_text(&mut ui, "Resolve the conflicts first");
+    assert!(!has(&mut ui, "Not on a branch"));
+    ui.snap("changes-rebase-small");
 }

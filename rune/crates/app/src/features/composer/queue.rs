@@ -280,6 +280,7 @@ fn save_edit(app: &mut App, thread: &str, item: &str) {
         edit.maybe_saved = true;
         edit.sent = Some(words.clone());
     }
+    drafts::touch(app);
     let input = QueueUpdate {
         request_id: request.clone(),
         thread_id: thread.to_owned(),
@@ -304,12 +305,20 @@ fn save_edit(app: &mut App, thread: &str, item: &str) {
             }
             Some(failure) if failure.uncertain() => {}
             _ => {
+                // The editor stays, so go on there.
+                let within: &[&str] = &["composer-box"];
+                app.follow = Some((format!("queue-editor-{item}"), within));
+                let drafts = &mut app.features.composer.drafts;
+                let Some(edit) = drafts.edit(&thread, &item) else {
+                    return;
+                };
                 edit.request = None;
                 edit.maybe_saved = false;
                 let sent = edit.sent.take();
                 if let Some(sent) = sent.filter(|_| failure.is_none()) {
                     edit.from = sent;
                 }
+                drafts::touch(app);
             }
         }
     };
@@ -333,6 +342,9 @@ fn ask_replace(app: &mut App, thread: &str, item: &str, now: String) {
                 edit.from = now;
             }
             save_edit(app, &thread, &item);
+            // Saving hands focus on only from the editor, and it's still in
+            // the question.
+            app.focus = Some(format!("queue-start-edit-{item}"));
         }),
     });
 }

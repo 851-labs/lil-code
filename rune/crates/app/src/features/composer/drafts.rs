@@ -314,6 +314,8 @@ struct Book {
     edits: BTreeMap<String, BTreeMap<String, String>>,
     /// The words each of those started from.
     originals: BTreeMap<String, BTreeMap<String, String>>,
+    /// The words last saved from each, to know them again in the queue.
+    sent: BTreeMap<String, BTreeMap<String, String>>,
     steers: BTreeMap<String, Vec<Steer>>,
 }
 
@@ -410,11 +412,14 @@ impl Drafts {
     }
 
     /// Words of every changed edit, by conversation and queued prompt.
-    fn typed(&self, words: fn(&Edit) -> &String) -> BTreeMap<String, BTreeMap<String, String>> {
+    fn typed(
+        &self,
+        words: fn(&Edit) -> Option<&String>,
+    ) -> BTreeMap<String, BTreeMap<String, String>> {
         let within = |edits: &BTreeMap<String, Edit>| {
             let typed = edits.iter().filter(|(_, edit)| edit.typed);
             typed
-                .map(|(item, edit)| (item.clone(), words(edit).clone()))
+                .filter_map(|(item, edit)| Some((item.clone(), words(edit)?.clone())))
                 .collect::<BTreeMap<_, _>>()
         };
         let all = self.edits.iter();
@@ -435,8 +440,9 @@ impl Drafts {
                 .map(|(id, draft)| (id.clone(), draft.save()))
                 .collect(),
             queued: self.queued.clone(),
-            edits: self.typed(|edit| &edit.edit.text),
-            originals: self.typed(|edit| &edit.from),
+            edits: self.typed(|edit| Some(&edit.edit.text)),
+            originals: self.typed(|edit| Some(&edit.from)),
+            sent: self.typed(|edit| edit.sent.as_ref()),
             steers: self.steers.clone(),
         }
     }
@@ -513,16 +519,17 @@ impl Drafts {
             .map(|(id, saved)| (id, Draft::restore(saved)))
             .collect();
         self.queued = book.queued;
-        let mut originals = book.originals;
+        let (mut originals, mut sent) = (book.originals, book.sent);
         self.edits = book
             .edits
             .into_iter()
             .map(|(id, edits)| {
                 let mut from = originals.remove(&id).unwrap_or_default();
+                let mut sent = sent.remove(&id).unwrap_or_default();
                 let restore = |(item, words): (String, String)| {
                     let edit = Edit {
                         from: from.remove(&item).unwrap_or_default(),
-                        sent: None,
+                        sent: sent.remove(&item),
                         edit: TextEdit::new(words),
                         typed: true,
                         maybe_saved: true,

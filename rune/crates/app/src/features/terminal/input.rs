@@ -12,6 +12,7 @@ use alacritty_terminal::{
     term::TermMode,
 };
 use rune::{Drag, Ime, Key, KeyEvent, Phase, PointerButton, PointerPress, Tx, WheelEvent};
+use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
 /// The button that opens the terminal’s menu.
@@ -231,19 +232,87 @@ pub fn drag(app: &mut App, id: &str, cell: (f32, f32), event: &Drag, tx: &mut Tx
             // Past an edge, bring more of the scrollback into view.
             let top = f32::from(session.screen.above(fits)) * cell.1;
             let end = fits.map_or(event.h, |fits| top + f32::from(fits.rows) * cell.1);
-            if event.y < top {
-                session.screen.scroll(1, fits);
+            let lines = if event.y < top {
+                1
             } else if event.y > end.min(event.h) {
-                session.screen.scroll(-1, fits);
+                -1
+            } else {
+                0
+            };
+            if lines == 0 {
+                app.features.terminal.pull = None;
+                let (point, side): (Point, Side) = session.screen.at(event.x, event.y, cell);
+                session.screen.extend(point, side);
+                return;
             }
-            let (point, side): (Point, Side) = session.screen.at(event.x, event.y, cell);
-            session.screen.extend(point, side);
+            let since = app.features.terminal.pull.as_ref().map(|pull| pull.since);
+            app.features.terminal.pull = Some(Pull {
+                id: id.to_owned(),
+                lines,
+                at: (event.x, event.y),
+                cell,
+                // Moving about there doesn't make it any faster.
+                since: since.unwrap_or_else(|| Instant::now() - PULL),
+            });
+            pull(app, tx);
         }
         Phase::Up => {
+            app.features.terminal.pull = None;
             if session.screen.selected().is_none() {
                 session.screen.deselect();
             }
         }
+    }
+}
+
+/// A selection that goes on past an edge while the pointer is held there.
+pub struct Pull {
+    id: String,
+    lines: i32,
+    at: (f32, f32),
+    cell: (f32, f32),
+    /// When it last moved a line.
+    since: Instant,
+}
+
+/// How long each line takes then.
+const PULL: Duration = Duration::from_millis(40);
+
+/// Take the next line, when it's time. Returns whether anything moved.
+pub fn pull(app: &mut App, tx: &mut Tx) -> bool {
+    let state = &mut app.features.terminal;
+    let Some(pull) = &mut state.pull else {
+        return false;
+    };
+    let Some(session) = state.sessions.get_mut(&pull.id) else {
+        state.pull = None;
+        return false;
+    };
+    let steps = (pull.since.elapsed().as_millis() / PULL.as_millis()).min(5);
+    if steps > 0 {
+        pull.since = Instant::now();
+        let lines = pull.lines * i32::try_from(steps).unwrap_or(1);
+        session.screen.scroll(lines, state.size);
+        let (point, side): (Point, Side) = session.screen.at(pull.at.0, pull.at.1, pull.cell);
+        session.screen.extend(point, side);
+    }
+    tx.wake_after(PULL);
+    steps > 0
+}
+
+/// Drag the bar that shows where the view is. `run` is how far it can go, and
+/// `lines` how many lines that is.
+pub fn thumb(app: &mut App, id: &str, (run, lines): (f32, f32), event: &mut Drag) {
+    let fits = app.features.terminal.size;
+    let Some(session) = app.features.terminal.sessions.get_mut(id) else {
+        return;
+    };
+    let back = session.screen.back(fits);
+    if event.phase == Phase::Down {
+        event.data = back as f32;
+    } else if run > 0.0 {
+        let wanted = event.data - event.dy / run * lines;
+        session.screen.scroll(wanted.round() as i32 - back, fits);
     }
 }
 

@@ -1281,3 +1281,89 @@ fn an_old_result_never_scrolls_the_agents_back() {
         assert!(!ui.app().features.work.agents.landed);
     }
 }
+
+fn once(ui: &Ui, project: &str, prompt: &str, due: u64, paused: bool) -> String {
+    let task = ui.call(
+        "task.create",
+        json!({"requestId": fresh_id(), "projectId": project, "agent": "fake",
+            "prompt": prompt, "paused": paused, "trigger": {"kind": "schedule", "dueAt": due}}),
+    );
+    task["taskId"].as_str().unwrap().into()
+}
+
+fn asked(ui: &mut Ui) -> String {
+    let question = ui.app().confirm.as_ref().unwrap();
+    format!("{}\n{}", question.title, question.body)
+}
+
+/// A one-time task that can't start uses up its only run. The question before
+/// it says that it runs.
+#[test]
+fn resuming_into_a_busy_project_warns_that_the_run_is_lost() {
+    let mut ui = Ui::start();
+    let project = ui.project("Website");
+    enable(&ui);
+    let holder = start_thread(&ui, Some(&project), "none", "wait");
+    let task = once(&ui, &project, "only once", 1000, true);
+    open_tasks(&mut ui);
+    let known = ui
+        .app()
+        .shared
+        .threads
+        .iter()
+        .any(|t| t.thread_id == holder && t.status.activity() != Activity::Finished);
+    assert!(known, "the app knows that the project is in use");
+    tap(&mut ui, "button", "Resume: only once");
+    let words = asked(&mut ui);
+    tap(&mut ui, "button", "Resume");
+    let run = latest(&mut ui, &task, "failed");
+    assert_eq!(run["error"], "busy");
+    let list = ui.call("task.list", json!({}));
+    assert_eq!(list["tasks"][0]["nextDueAt"], Value::Null, "none left");
+    assert!(
+        !words.contains("it runs as soon as you resume it"),
+        "it never ran, and never will: {words}"
+    );
+}
+
+#[test]
+fn turning_tasks_on_doesnt_promise_runs_that_cant_happen() {
+    let mut ui = Ui::start();
+    let project = ui.project("Website");
+    enable(&ui);
+    let first = once(&ui, &project, "wait", 1000, true);
+    let second = once(&ui, &project, "wait", 1000, true);
+    ui.call(
+        "task.configure",
+        json!({"requestId": fresh_id(), "enabled": false}),
+    );
+    for task in [&first, &second] {
+        ui.call(
+            "task.pause",
+            json!({"requestId": fresh_id(), "taskId": task, "paused": false}),
+        );
+    }
+    open_tasks(&mut ui);
+    tap(&mut ui, "switch", "Run tasks on this computer");
+    let words = asked(&mut ui);
+    tap(&mut ui, "button", "Turn on tasks");
+    let ended = |ui: &Ui, task: &str| {
+        let page = ui.call("task.runs", json!({"taskId": task}));
+        page["runs"][0].clone()
+    };
+    let mut runs = vec![];
+    for _ in 0..500 {
+        ui.settle();
+        runs = vec![ended(&ui, &first), ended(&ui, &second)];
+        if runs.iter().all(|run| !run.is_null()) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let failed = runs.iter().filter(|run| run["error"] == "busy").count();
+    assert_eq!(failed, 1, "{runs:?}");
+    assert!(
+        !words.contains("2 are past their start time and will run right away"),
+        "one never ran, and never will: {words}"
+    );
+}

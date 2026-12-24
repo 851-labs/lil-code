@@ -68,14 +68,7 @@ pub(super) fn view(app: &App, k: &Kit) -> Option<El> {
         return None;
     }
     let mut words = "The server stopped accepting this app’s access to the project. Its folder or trust may have changed. Check it, then continue. Anything you typed here is kept.".to_owned();
-    // A renewed token can't repeat what the old one sent.
-    if app
-        .unresolved
-        .iter()
-        .any(|entry| entry.item.authority == lil_rune_core::Authority::Project(project.clone()))
-    {
-        words.push_str(" Unconfirmed actions in this project can’t be retried after that.");
-    }
+    words.push_str(app.renewal_cost(&project));
     let resume = ui::button(
         k,
         "changes-resume",

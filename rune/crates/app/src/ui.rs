@@ -148,6 +148,48 @@ impl Aside for El {
     }
 }
 
+/// Words that scroll when they don't fit, by keyboard too. `least` and `most`
+/// are how high they may be.
+pub fn overflowing(
+    app: &App,
+    k: &Kit,
+    key: &'static str,
+    label: &str,
+    (least, most): (f32, f32),
+    words: El,
+) -> El {
+    let mut part = col()
+        .key(key)
+        .w_full()
+        .shrink()
+        .min_h(least)
+        .max_h(most)
+        .scroll(ScrollSpec::default())
+        .scroll_margin(ROOM)
+        .on_scroll_offset_state(move |app: &mut App, at: rune::ScrollPos, tx| {
+            // It keeps focus even when it comes to fit.
+            let clipped = at.max[1] > 0.5 || tx.focus_within(key);
+            let changed = if clipped {
+                app.overflow.insert(key)
+            } else {
+                app.overflow.remove(key)
+            };
+            if !changed {
+                tx.live_only();
+            }
+        })
+        .child(words);
+    if app.overflow.contains(key) {
+        part = part
+            .label(label.to_owned())
+            .role("group")
+            .focusable(true)
+            .focus_ring(2.0, -2.0, k.c.border_focus);
+    }
+    // This wraps the part, so nothing can be added after it.
+    part.scroll_bar(k)
+}
+
 /// A box the keyboard can scroll around a diff, which scrolls inside where
 /// Rune's own keys don't reach. The diff's own edge would cut off its ring.
 /// `rows` is the end of the path of what scrolls.

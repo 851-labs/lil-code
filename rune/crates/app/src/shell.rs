@@ -308,6 +308,7 @@ const TAB: Duration = Duration::from_millis(50);
 
 pub fn poll(app: &mut App, now: f64, tx: &mut Tx) -> bool {
     let mut changed = app.poll();
+    changed |= terminal::pull(app, tx);
     pass_on(app, tx);
     if app.heir.is_some() && changed {
         // Look again once the change is drawn.
@@ -521,6 +522,7 @@ fn kit(dark: bool) -> Kit {
 
 pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     app.window.set(cx.window_width());
+    app.height.set(cx.window_height());
     // When a control goes away, whatever comes next must not get the press
     // meant for it. Work that ends says where focus goes, through `follow`.
     cx.no_focus_rescue();
@@ -1000,12 +1002,21 @@ fn confirm(app: &App, k: &Kit, layer: &mut Vec<El>) {
                         .w_full(),
                 )
                 .child(
-                    text(ask.body.clone())
-                        .font(k.ty.ui.lh(20.0))
-                        .color(k.c.text_muted)
-                        .wrap_anywhere()
-                        .w_full(),
-                ),
+                    // The buttons are in sight however long the words are.
+                    ui::overflowing(
+                        app,
+                        k,
+                        "confirm-words",
+                        &ask.title,
+                        (0.0, (app.height.get() - 220.0).max(120.0)),
+                        text(ask.body.clone())
+                            .font(k.ty.ui.lh(20.0))
+                            .color(k.c.text_muted)
+                            .wrap_anywhere()
+                            .w_full(),
+                    ),
+                )
+                .children(app.overflow.contains("confirm-words").then(|| ui::more(k))),
         )
         .footer(footer)
         .width(420.0)

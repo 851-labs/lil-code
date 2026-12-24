@@ -2353,3 +2353,123 @@ fn leaving_a_terminal_offline_isnt_typing() {
     ui.pause();
     assert!(!ui.tree().contains("Input may not have arrived"));
 }
+
+fn grid(ui: &mut Ui) -> [f32; 4] {
+    let id = id(ui);
+    let name = format!("term-screen-{id}");
+    let elements = ui.rt().elements();
+    elements
+        .iter()
+        .find(|e| e.key.as_deref() == Some(&*name))
+        .unwrap()
+        .rect
+}
+
+/// Select by dragging past the top, holding still there.
+#[test]
+fn dragging_past_the_edge() {
+    let (mut ui, ..) = shell();
+    ui.rt().poll = crate::shell::spec().poll;
+    run(&mut ui, "clear; seq 1000 1300");
+    until(&mut ui, "rows", |app| shows(app, "1300"));
+    ui.pause();
+    let [x, y, _, h] = grid(&mut ui);
+    let (cx, cy) = (x + 30.0, y + h / 2.0);
+    ui.rt().pointer_move(cx, cy);
+    ui.rt().pointer_down(cx, cy);
+    ui.rt().pointer_move(cx, y - 20.0);
+    ui.settle();
+    let offset = |ui: &mut Ui| {
+        let (_, session) = ui.app().features.terminal.current().unwrap();
+        session.screen.offset()
+    };
+    let first = offset(&mut ui);
+    until(&mut ui, "more lines", |app| {
+        app.features.terminal.current().unwrap().1.screen.offset() > first + 10
+    });
+    ui.snap("terminal-drag-past");
+    // Back inside, it stays.
+    ui.rt().pointer_move(cx, y + 40.0);
+    ui.settle();
+    let stopped = offset(&mut ui);
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    ui.pause();
+    assert_eq!(offset(&mut ui), stopped);
+    ui.rt().pointer_up(cx, y + 40.0);
+    ui.settle();
+    let words = ui
+        .app()
+        .features
+        .terminal
+        .current()
+        .unwrap()
+        .1
+        .screen
+        .selected();
+    assert!(words.unwrap().lines().count() > 10);
+}
+
+/// Drag the thumb of the scrollback.
+#[test]
+fn dragging_the_thumb() {
+    let (mut ui, ..) = shell();
+    run(&mut ui, "clear; seq 1000 1300");
+    until(&mut ui, "rows", |app| shows(app, "1300"));
+    let id = id(&mut ui);
+    ui.act(move |app| {
+        let fits = app.features.terminal.size;
+        app.features
+            .terminal
+            .sessions
+            .get_mut(&id)
+            .unwrap()
+            .screen
+            .scroll(100, fits);
+    });
+    ui.pause();
+    ui.snap("thumb");
+    let all = ui.rt().elements();
+    let [x, y, w, h] = all
+        .iter()
+        .find(|e| e.path.ends_with("term-thumb"))
+        .unwrap()
+        .rect;
+    let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+    let before = ui
+        .app()
+        .features
+        .terminal
+        .current()
+        .unwrap()
+        .1
+        .screen
+        .offset();
+    ui.rt().pointer_move(cx, cy);
+    ui.rt().pointer_down(cx, cy);
+    for n in 0..20 {
+        ui.rt().pointer_move(cx, cy - n as f32 * 4.0);
+        ui.rt().frame(1.0 / 60.0);
+    }
+    ui.rt().pointer_up(cx, cy - 80.0);
+    ui.settle();
+    let after = ui
+        .app()
+        .features
+        .terminal
+        .current()
+        .unwrap()
+        .1
+        .screen
+        .offset();
+    let selected = ui
+        .app()
+        .features
+        .terminal
+        .current()
+        .unwrap()
+        .1
+        .screen
+        .selected();
+    assert!(selected.is_none(), "it selected text");
+    assert!(after > before + 20, "{before} {after}");
+}

@@ -456,6 +456,10 @@ fn switch(app: &mut App, name: String) {
             // What was read may have changed while the question was open.
             if stranded(app).as_ref() == Some(&head) {
                 branch(app, name, false);
+            } else {
+                app.notify(
+                    "The checkout changed while the question was open, so nothing was switched. Choose the branch again.",
+                );
             }
         }),
     });
@@ -882,7 +886,7 @@ pub(super) fn notes(
             )
         });
     }
-    if status.branch.is_none() && status.head.is_some() {
+    if status.branch.is_none() && status.head.is_some() && !status.blocked {
         notes.push(warn(
             "Not on a branch",
             if !status.files.is_empty() {
