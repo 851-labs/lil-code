@@ -1,14 +1,14 @@
 namespace live
 
 /// A turn that waits for one command, in a project the person lets it edit.
-priv fn waiting(action: str) -> Transcript fails { std.json.Bad } {
+fn waiting(action: str) -> Transcript fails { std.json.Bad } {
     let t = page(1, 1, .None, "")?
     t.thread = ThreadRecord { project_id: .Some("p"), agent: "codex", access: "edit", status: "waiting", turn_id: "u1", path: .Some("/code"), ..t.thread.clone() }
     t.turns[0] = TurnRecord { access: "edit", status: "waiting", ..t.turns[0].clone() }
     t.pending = [ApprovalRecord { thread_id: "t", turn_id: "u1", approval_id: "a", agent: "codex", cwd: "/code", action: action.clone(), scope: "once", choices: ["allowOnce", "deny"], expires_at: 2000 }]
     t
 }
-priv fn command(text: str, extra: str) -> str {
+fn command(text: str, extra: str) -> str {
     "{\"kind\":\"command\",\"cwd\":\"/code\",\"command\":${std.json.encode(text)},\"isolatedCopy\":true,\"network\":false$extra}"
 }
 
@@ -61,4 +61,34 @@ test "a file change stays inside the checkout" {
     assert waiting(change.replace("PATH", "src/a").replace("null", "\"b\""))?.review(true, 1000).summary == "Change one file"
     assert waiting(change.replace("PATH", "../a"))?.review(true, 1000).approval.is_none()
     assert waiting(change.replace("PATH", "/etc/a"))?.review(true, 1000).approval.is_none()
+}
+
+/// Allows what `details` says while the server has `page`. Returns what the owner then asks of it.
+priv fn allow(details: str, page: Transcript) -> Vec<str> needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Env, std.tasks.Tasks } fails { Failure, std.sys.IoError } {
+    let folder = std.r#test.TempDir.with_prefix("lil-live")?
+    defer std.r#test.TempDir.close_quiet(move folder)
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+    defer std.sys.Net.close(move listener) ?? ()
+    provide { http.TlsNone, Secrets.Memory, Helper.Peer } {
+        let a = connected(folder.path())?
+        a.reader = Client.new("http://127.0.0.1:${std.sys.Net.local_port(listener)?}", "t")?
+        a.hello.max_request_bytes = 1000
+        a.methods = [read("thread.read"), Method { grant: "approve", ..run_turns("approval.respond") }]
+        scope {
+            let server = fork { let _ = try answer_once(listener, "\"t\"}", http_reply("200 OK", std.json.encode(page))) }
+            let _ = a.perform(.Decide { ticket: 1, thread: "t", details: details.clone(), allow: true, subscription: true })
+            std.tasks.Task.join_ok(move server)
+        }
+        Stage.look().methods()
+    }
+}
+test "nothing is sent when the server has another action under the same ID by now" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let page = waiting(command("make test", ""))?
+        page.pending[0].expires_at = 9_999_999_999_999
+        let details = page.review(true, 1000).details
+        assert allow(details, page)? == ["approval.respond"]
+        page.pending[0].action = command("rm -rf .", "")
+        assert allow(details, page)?.is_empty()
+    }
 }

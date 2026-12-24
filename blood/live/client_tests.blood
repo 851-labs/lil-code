@@ -1,11 +1,11 @@
 namespace live
 
-/// Answers one connection with fixed bytes and returns what it was sent.
-priv fn answer_once(listener: std.os.Fd, reply: str) -> str needs { std.sys.Net } fails { std.sys.IoError } {
+/// Answers one connection, whose request ends with `end`, with fixed bytes. Returns the request.
+fn answer_once(listener: std.os.Fd, end: str, reply: str) -> str needs { std.sys.Net } fails { std.sys.IoError } {
     let socket = std.sys.Net.accept(listener)?
     defer std.sys.Net.close(move socket) ?? ()
     let seen = std.bytes.Bytes.new()
-    while !(seen.to_str() ?? "").contains("\"end\"}") {
+    while !(seen.to_str() ?? "").contains(end) {
         if std.sys.Net.recv_upto(socket, mut seen, 4096)? == 0 { break }
     }
     std.sys.Net.send(socket, std.bytes.of_str(reply))?
@@ -18,7 +18,7 @@ priv fn exchange(reply: str) -> (Result<str, Failure>, str) needs { Web, std.tas
     defer std.sys.Net.close(move listener) ?? ()
     let c = Client.new("http://127.0.0.1:${std.sys.Net.local_port(listener)?}", "secret-token")?
     scope {
-        let server = fork { answer_once(listener, reply) ?? "" }
+        let server = fork { answer_once(listener, "\"end\"}", reply) ?? "" }
         let result = try c.call("thread.list", "{\"last\":\"end\"}")
         (result, std.tasks.Task.join_ok(move server))
     }
@@ -30,7 +30,7 @@ priv fn closed_port() -> u16 needs { std.sys.Net } fails { std.sys.IoError } {
     defer std.sys.Net.close(move listener) ?? ()
     std.sys.Net.local_port(listener)?
 }
-priv fn http_reply(status: str, body: str) -> str { "HTTP/1.1 $status\r\nContent-Type: application/json\r\nContent-Length: ${body.len()}\r\n\r\n$body" }
+fn http_reply(status: str, body: str) -> str { "HTTP/1.1 $status\r\nContent-Type: application/json\r\nContent-Length: ${body.len()}\r\n\r\n$body" }
 
 test "a call sends the token and the exact body" {
     provide { std.sys.Host, std.tasks.PoolTasks, http.TlsNone } {
