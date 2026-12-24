@@ -163,7 +163,7 @@ fn Application.run_command(a: Application, command: WindowCommand, index: i64) n
     let c = w.content
     let p = c.parts()
     match command {
-        .Settings => w.open_settings(-1)
+        .Settings => w.open_settings(.None)
         .NewWindow => w.conversations.send(.NewWindow)
         .ReopenDraft => w.conversations.send(.ReopenDraft)
         .LoadOlder => w.conversations.send(.LoadOlder(w.conversations.read({ app => app.selected.clone() }).clone()))

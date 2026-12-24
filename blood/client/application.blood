@@ -36,7 +36,7 @@ pub fn Application.open(a: Application, conversations: ConversationModel, width:
     let _ = host.put(WindowHost { app: a, shown })
     window.window.set_delegate(.Some(host))
     window.window.set_tabbing_mode(mac.NSWindowTabbingModeDisallowed)
-    content.on_open_settings(mac.Do.index() { page => shown.open_settings(page) })
+    content.on_open_settings(mac.Do.index() { page => shown.open_settings(section_numbered(page)) })
     content.on_model_change(mac.Do.run() { => shown.refresh_settings() })
     a.delegate.own(host)
     a.me().edit { s =>

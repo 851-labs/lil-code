@@ -61,12 +61,10 @@ fn ConversationWindow.can_reopen_draft(w: ConversationWindow) -> bool needs { ma
 // Settings.
 
 fn ConversationWindow.is_connected(w: ConversationWindow) -> bool needs { mac.UI } { w.conversations.read { app => app.connected } }
-/// Opens Settings at a section's index, or where it was. A workspace has a window of its own for it.
-pub fn ConversationWindow.open_settings(w: ConversationWindow, page: i64) needs { mac.UI } {
+/// Opens Settings at a section, or where it was. A workspace has a window of its own for it.
+pub fn ConversationWindow.open_settings(w: ConversationWindow, section: Option<SettingsSection>) needs { mac.UI } {
     w.content.parts().palette.dismiss()
     if w.is_connected() { w.conversations.send(.Recover(.Setup)); return }
-    let sections = SettingsSection.all()
-    let section: Option<SettingsSection> = if page >= 0 && page.to_u64() < sections.len() { .Some(sections[page.to_u64()]) } else { .None }
     (w.settings() ?? w.make_settings()).open(section, .Some(w.window.window))
 }
 priv fn ConversationWindow.settings(w: ConversationWindow) -> Option<SettingsPresenter> needs { mac.UI } { w.me().get().settings }

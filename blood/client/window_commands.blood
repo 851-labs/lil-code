@@ -9,12 +9,12 @@ pub fn Content.toggle_commands(c: Content) needs { mac.UI } {
     palette.present(c.palette_actions(), "")
 }
 
-priv fn command(icon: str, title: str, hint: str, keywords: str, run: mac.Call) -> kit.PaletteAction {
-    kit.PaletteAction { title: title.clone(), icon: icon.clone(), hint: hint.clone(), keywords: keywords.clone(), run }
+priv fn command(icon: str, title: str, hint: str, keywords: str, move run: objc.ObjcBlock<fn() -> ()>) -> kit.PaletteAction needs { mac.UI } {
+    kit.PaletteAction { title: title.clone(), icon: icon.clone(), hint: hint.clone(), keywords: keywords.clone(), run: mac.new_call(move run) }
 }
 fn Content.palette_actions(c: Content) -> Vec<kit.PaletteAction> needs { mac.UI } {
     let p = c.parts()
-    let actions = [command("square.and.pencil", "New thread", Shortcut.NewThread.hint(), "create conversation", mac.new_call(mac.Do.run() { => c.start_draft() }))]
+    let actions = [command("square.and.pencil", "New thread", Shortcut.NewThread.hint(), "create conversation", mac.Do.run() { => c.start_draft() })]
     actions.append_move(c.turn_actions(p))
     actions.append_move(c.window_actions(p))
     actions.append_move(draft_actions(p))
@@ -29,11 +29,11 @@ priv fn Content.turn_actions(c: Content, p: ContentParts) -> Vec<kit.PaletteActi
     c.view.set_extra(c"commandThread", .Some(thread))
     let (stops, retries, waits) = m.read { app => (app.can_stop(), app.can_retry(), app.phase().needs_person()) }
     let actions: Vec<kit.PaletteAction> = []
-    if stops { actions.push(command("stop.circle", "Stop current turn", Shortcut.Stop.hint(), "", mac.new_call(mac.Do.run() { => c.stop_shown_thread() }))) }
-    if retries { actions.push(command("arrow.clockwise", "Retry failed turn", "", "", mac.new_call(mac.Do.run() { => m.perform(.Retry(c.command_thread())) }))) }
-    if waits { actions.push(command("checkmark.shield", "Review request", Shortcut.Review.hint(), "", mac.new_call(mac.Do.run() { => c.review_request() }))) }
+    if stops { actions.push(command("stop.circle", "Stop current turn", Shortcut.Stop.hint(), "", mac.Do.run() { => c.stop_shown_thread() })) }
+    if retries { actions.push(command("arrow.clockwise", "Retry failed turn", "", "", mac.Do.run() { => m.perform(.Retry(c.command_thread())) })) }
+    if waits { actions.push(command("checkmark.shield", "Review request", Shortcut.Review.hint(), "", mac.Do.run() { => c.review_request() })) }
     let title = if c.panes().reviewing { "Hide inspector" } else { "Show inspector" }
-    actions.push(command("sidebar.right", title, Shortcut.Inspector.hint(), "review changes diff files patch", mac.new_call(mac.Do.run() { => c.toggle_changes() })))
+    actions.push(command("sidebar.right", title, Shortcut.Inspector.hint(), "review changes diff files patch", mac.Do.run() { => c.toggle_changes() }))
     actions
 }
 /// The conversation that was open when the palette was. A command must not reach another one.
@@ -46,11 +46,11 @@ priv fn Content.stop_shown_thread(c: Content) needs { mac.UI } {
 priv fn Content.window_actions(c: Content, p: ContentParts) -> Vec<kit.PaletteAction> needs { mac.UI } {
     let title = if p.motion.target().x == 0.0 { "Show sidebar" } else { "Hide sidebar" }
     let actions = [
-        command("gearshape", "Settings…", Shortcut.Settings.hint(), "preferences general shortcuts", mac.new_call(mac.Do.run() { => c.open_settings(.Some(.General)) }))
-        command("person.crop.circle", "Manage accounts", "", "host connections provider", mac.new_call(mac.Do.run() { => c.open_settings(.Some(.Accounts)) }))
-        command("sidebar.left", title, Shortcut.Sidebar.hint(), "", mac.new_call(mac.Do.run() { => c.toggle_sidebar() }))
+        command("gearshape", "Settings…", Shortcut.Settings.hint(), "preferences general shortcuts", mac.Do.run() { => c.open_settings(.Some(.General)) })
+        command("person.crop.circle", "Manage accounts", "", "host connections provider", mac.Do.run() { => c.open_settings(.Some(.Accounts)) })
+        command("sidebar.left", title, Shortcut.Sidebar.hint(), "", mac.Do.run() { => c.toggle_sidebar() })
     ]
-    if !c.is_new() { actions.push(command("arrow.down.to.line", "Jump to latest message", "", "", mac.new_call(mac.Do.run() { => c.parts().transcript.to_latest() }))) }
+    if !c.is_new() { actions.push(command("arrow.down.to.line", "Jump to latest message", "", "", mac.Do.run() { => c.parts().transcript.to_latest() })) }
     actions
 }
 /// Choices for the next message.
@@ -60,7 +60,7 @@ priv fn draft_actions(p: ContentParts) -> Vec<kit.PaletteAction> needs { mac.UI 
     let (chooses_place, is_local) = m.read { app => (app.can_choose_location(), app.draft().location == model.Location.Local) }
     if chooses_place {
         let place = if is_local { model.Location.Worktree } else { model.Location.Local }
-        actions.push(command("arrow.triangle.branch", "Use ${place.name()}", "", "location checkout", mac.new_call(mac.Do.run() { => m.perform(.Location(place)) })))
+        actions.push(command("arrow.triangle.branch", "Use ${place.name()}", "", "location checkout", mac.Do.run() { => m.perform(.Location(place)) }))
     }
     for access in m.read({ app => app.other_access() }) { actions.push(access_action(m, access)) }
     actions
@@ -71,15 +71,15 @@ priv fn model.App.other_access(app: model.App) -> Vec<model.Access> {
     [access for access in app.access_options() if access != now]
 }
 priv fn access_action(m: ConversationModel, access: model.Access) -> kit.PaletteAction needs { mac.UI } {
-    command("checkmark.shield", access.name(), "Access", "", mac.new_call(mac.Do.run() { => m.perform(.Access(access)) }))
+    command("checkmark.shield", access.name(), "Access", "", mac.Do.run() { => m.perform(.Access(access)) })
 }
 priv fn Content.history_actions(c: Content, p: ContentParts) -> Vec<kit.PaletteAction> needs { mac.UI } {
     let actions: Vec<kit.PaletteAction> = []
-    if c.can_go_back() { actions.push(command("chevron.backward", "Back", Shortcut.Back.hint(), "history previous", mac.new_call(mac.Do.run() { => c.navigate(false) }))) }
-    if c.can_go_forward() { actions.push(command("chevron.forward", "Forward", Shortcut.Forward.hint(), "history next", mac.new_call(mac.Do.run() { => c.navigate(true) }))) }
+    if c.can_go_back() { actions.push(command("chevron.backward", "Back", Shortcut.Back.hint(), "history previous", mac.Do.run() { => c.navigate(false) })) }
+    if c.can_go_forward() { actions.push(command("chevron.forward", "Forward", Shortcut.Forward.hint(), "history next", mac.Do.run() { => c.navigate(true) })) }
     if !p.sidebar.visible_threads().is_empty() {
-        actions.push(command("arrow.up", "Previous sidebar item", Shortcut.PreviousItem.hint(), "thread", mac.new_call(mac.Do.run() { => p.sidebar.advance(false) })))
-        actions.push(command("arrow.down", "Next sidebar item", Shortcut.NextItem.hint(), "thread", mac.new_call(mac.Do.run() { => p.sidebar.advance(true) })))
+        actions.push(command("arrow.up", "Previous sidebar item", Shortcut.PreviousItem.hint(), "thread", mac.Do.run() { => p.sidebar.advance(false) }))
+        actions.push(command("arrow.down", "Next sidebar item", Shortcut.NextItem.hint(), "thread", mac.Do.run() { => p.sidebar.advance(true) }))
     }
     actions
 }

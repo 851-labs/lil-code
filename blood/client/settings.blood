@@ -10,6 +10,9 @@ priv fn SettingsSection.symbol(s: SettingsSection) -> str { match s { .General =
 /// A row's ID is the title of its section.
 priv fn section_titled(title: str) -> SettingsSection { SettingsSection.all()[SettingsSection.all().find_index({ s => s.title() == title }) ?? 0] }
 fn SettingsSection.index(s: SettingsSection) -> u64 { SettingsSection.all().find_index({ other => other == s }) ?? 0 }
+/// A callback carries a section as its index, and -1 for the one that was open last.
+fn section_number(section: Option<SettingsSection>) -> i64 { if section is .Some(s) { s.index().to_i64() } else { -1 } }
+fn section_numbered(number: i64) -> Option<SettingsSection> { SettingsSection.all().find { s => section_number(.Some(s)) == number } }
 /// The next or previous section, around the ends.
 fn SettingsSection.moved(s: SettingsSection, delta: i64) -> SettingsSection {
     let count = SettingsSection.all().len().to_i64()
