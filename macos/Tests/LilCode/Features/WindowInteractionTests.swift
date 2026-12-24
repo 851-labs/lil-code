@@ -263,14 +263,19 @@ struct WindowInteractionTests {
         _ = NSApplication.shared
         let model = ConversationModel(client: MockClient())
         let root = Content(model: model)
-        let window = try #require(makeWindow(content: root, size: .init(width: 1220, height: 830)) as? AppWindow)
+        let size = CGSize(width: 1220, height: 830)
+        let window = try #require(makeWindow(content: root, size: size) as? AppWindow)
         defer { window.close() }
         model.perform(.select(model.threads[0].id))
         root.toggleChanges()
         let inspector = try #require(root.changes)
         window.alphaValue = 0
         window.orderBack(nil)
+        // Ordering can shrink a window to the screen width. Restore the test
+        // size so both panels have room for the full 30-point drag.
+        window.setContentSize(size)
         window.layoutIfNeeded()
+        try #require(root.bounds.width == size.width)
         let top = ToolbarLayout(in: window).height
         let frame = try #require(root.superview)
         let original = window.frame

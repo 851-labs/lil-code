@@ -35,6 +35,10 @@ package class AppWindow: NSWindow {
             addTitlebarAccessoryViewController(routing)
         }
         isMovableByWindowBackground = false
+        if let (actions, sidebar) = navigation {
+            layoutIfNeeded()
+            bar.alignNavigation(actions, sidebar: sidebar)
+        }
     }
 
     package func showToolbarPicker(_ picker: ToolbarPicker?) {
@@ -171,6 +175,7 @@ private final class SidebarSlot: NSView {
 private final class NavigationToolbar: NSToolbar, NSToolbarDelegate {
     private var leading: [NSToolbarItem] = []
     private var slotWidth: NSLayoutConstraint?
+    private var actionsInset: CGFloat = 0
     private static let midpoint = NSToolbarItem.Identifier("PageMidpoint")
     private static let pickerID = NSToolbarItem.Identifier("PagePicker")
     private var picker: ToolbarPicker?
@@ -193,16 +198,10 @@ private final class NavigationToolbar: NSToolbar, NSToolbarDelegate {
     }
 
     private func addNavigation(_ actions: NSView, sidebar: AppWindow.ToolbarLeadingItem) {
-        // AppKit applies four points on either side of a custom toolbar view.
-        // Size the first item to place the trailing group without replacing either control.
         let slot = SidebarSlot(frame: NSRect(x: 0, y: 0, width: 44, height: 36))
-        switch sidebar {
-        case .toggle(let button):
+        if case .toggle(let button) = sidebar {
             button.removeFromSuperview()
             slot.addSubview(button)
-            button.setFrameOrigin(NSPoint(x: 4, y: 0))
-        case .fixed(let width):
-            slot.setFrameSize(NSSize(width: width + 12 - Self.leadingInset, height: 36))
         }
         slot.setAccessibilityElement(false)
         let width = slot.widthAnchor.constraint(equalToConstant: slot.frame.width)
@@ -214,11 +213,23 @@ private final class NavigationToolbar: NSToolbar, NSToolbarDelegate {
         leading = [first, trailing]
     }
 
-    private static let leadingInset: CGFloat = 96
+    // AppKit varies both the leading margin and the gap between toolbar items.
+    // Measure them once the views are in the window, before the sidebar starts moving.
+    func alignNavigation(_ actions: NSView, sidebar: AppWindow.ToolbarLeadingItem) {
+        guard let slot = leading.first?.view, slot.window != nil, actions.window === slot.window else { return }
+        actionsInset = actions.convert(actions.bounds, to: nil).minX - slot.frame.width
+        switch sidebar {
+        case .toggle(let button):
+            let origin = slot.convert(slot.bounds, to: nil).minX
+            button.setFrameOrigin(NSPoint(x: 96 - origin, y: 0))
+            positionActions(at: 140)
+        case .fixed(let width):
+            positionActions(at: width + 8)
+        }
+    }
 
     func positionActions(at x: CGFloat) {
-        // Account for AppKit's inset on the unbordered trailing item.
-        let width = x - Self.leadingInset + 4
+        let width = x - actionsInset
         if let slotWidth, slotWidth.constant != width { slotWidth.constant = width }
     }
 
