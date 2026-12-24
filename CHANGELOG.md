@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Switch providers in Accounts while Lil Code checks for tools on your Mac.
+- Build an early desktop client drawn with Rune from the `rune` folder. It isn’t part of the release yet.
 
 ## [0.2.0](https://github.com/851-labs/lil-code/releases/tag/v0.2.0) · 2026-12-24
 
