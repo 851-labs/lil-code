@@ -122,7 +122,7 @@ pub fn ConnectedState.show_archived_conversation(mut s: ConnectedState) {
 }
 
 /// Whose unsent text the editor holds. A new grant starts a new editor.
-@derive(Eq) pub struct EditorScope {
+@derive(Eq, Hash) pub struct EditorScope {
     pub authorization_id: str = ""
     pub account_id: str = ""
     pub project_id: str = ""

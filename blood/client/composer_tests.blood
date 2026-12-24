@@ -103,10 +103,10 @@ test "A disconnected sample asks the host for accounts" {
 
 test "Undo follows a draft to another account, but not to a new grant" {
     let app = workspace()
-    let before = draft_key(app)
+    let before = app.draft_key()
     app.state.account_id = "b"
-    assert draft_key(app).continues_draft(before)
+    assert app.draft_key().continues_draft(before)
     app.state.account_id = "a"
     app.state.authorization_id = "next"
-    assert draft_key(app) != before && !draft_key(app).continues_draft(before)
+    assert app.draft_key() != before && !app.draft_key().continues_draft(before)
 }

@@ -42,6 +42,20 @@ priv fn input_methods_finish_before_anything_is_sent() -> bool needs { mac.UI } 
     w.write("日本")
     !editor.has_marked_text() && w.draft() == "日本"
 }
+/// A new conversation opens when the server has its first message, unless someone is in the middle
+/// of a word by then.
+priv fn opens_its_conversation(composes: bool) -> bool needs { mac.UI } {
+    let w = ComposerWindow.new(workspace())
+    w.model.apply(model.ConnectedState { can_send: true, ..workspace_state() })
+    w.write("First message")
+    w.composer.send()
+    let ticket: u64 = 0
+    for effect in w.model.take_effects() { if effect is .Request { ticket: asked, .. } { ticket = asked } }
+    assert ticket > 0
+    if composes { w.composer.editor().set_marked_text_selected_range_replacement_range(mac.ns("に"), mac.range(1, 0), anywhere()) }
+    w.model.perform(.Reply { ticket, result: .Ok(model.ConversationReceipt { thread: "new" }) })
+    w.model.take_effects().any { effect => effect is .Send(.Select(_)) }
+}
 priv fn return_sends_a_grown_message() -> bool needs { mac.UI } {
     let w = ComposerWindow.new(model.App.sample(model.MockClient {}))
     let text = "日本"
@@ -96,6 +110,7 @@ priv fn a_narrow_composer_keeps_its_controls_apart() -> bool needs { mac.UI } {
 }
 
 test "An input method finishes before anything is sent" { provide { std.Unsafe } { provide { mac.Live } { assert input_methods_finish_before_anything_is_sent() } } }
+test "A receipt waits for an input method" { provide { std.Unsafe } { provide { mac.Live } { assert opens_its_conversation(false) && !opens_its_conversation(true) } } }
 test "Return sends a message that grew, and the composer rests again" { provide { std.Unsafe } { provide { mac.Live } { assert return_sends_a_grown_message() } } }
 test "Undo and the selection stay with their draft" { provide { std.Unsafe } { provide { mac.Live } { assert undo_stays_with_its_draft() } } }
 test "A draft that moves to another folder keeps its undo" { provide { std.Unsafe } { provide { mac.Live } { assert a_moved_draft_keeps_its_undo() } } }

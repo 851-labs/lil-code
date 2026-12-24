@@ -11,6 +11,7 @@ struct SharedApp {
     changed: mac.Call = mac.Call {}
     output: mac.CallObject = mac.CallObject {}
     serve: mac.Call = mac.Call {}
+    prepare: mac.Call = mac.Call {}
 }
 
 /// Keep the model for as long as its views live, with `view.own(model.owner())`.
@@ -47,8 +48,15 @@ pub fn ConversationModel.take_effects(m: ConversationModel) -> Vec<model.Effect>
     m.me().edit { s => std.mem.take(mut s.effects) }
 }
 
+/// Runs before each action, so that `view` can `edit` in what only it knows. Ends with the view.
+pub fn ConversationModel.before_action(m: ConversationModel, view: mac.Obj, move b: objc.ObjcBlock<fn() -> ()>) needs { mac.UI } {
+    let call = m.host.call_for(view, move b)
+    m.me().edit { s => s.prepare = call }
+}
+
 /// Sends an action. The views have drawn the result when this returns.
 pub fn ConversationModel.perform(m: ConversationModel, action: model.Action) needs { mac.UI } {
+    m.me().read({ s => s.prepare }).run()
     let now = mac.NSDate.date().time_interval_since1970().to_u64()
     m.carry_out(m.me().edit { s =>
         s.app.now = now

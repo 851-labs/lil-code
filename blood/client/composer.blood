@@ -28,11 +28,11 @@ struct ComposerState {
     notice: Option<ComposerNotice> = .None
     choices: Option<ComposerChoices> = .None
     /// The draft in the editor.
-    key: Option<DraftKey> = .None
+    key: Option<model.DraftKey> = .None
     fresh_identity: str = ""
-    selections: Map<DraftKey, mac.NSRange> = Map.new()
+    selections: Map<model.DraftKey, mac.NSRange> = Map.new()
     /// The view owns the managers.
-    undo: Map<DraftKey, mac.Obj> = Map.new()
+    undo: Map<model.DraftKey, mac.Obj> = Map.new()
     height: f64 = RESTING_HEIGHT
     open_accounts: mac.Call = mac.Call {}
     height_changed: mac.Call = mac.Call {}
@@ -54,6 +54,7 @@ pub fn Composer.new(model: ConversationModel) -> Composer needs { mac.UI } {
     c
 }
 priv fn Composer.connect(c: Composer, p: ComposerParts, model: ConversationModel) needs { mac.UI } {
+    model.before_action(c.view, mac.Do.run() { => c.note_composition() })
     p.access.on_select(mac.Do.object() { id => if access_named(mac.text(id)) is .Some(level) { model.perform(.Access(level)) } })
     p.engine.on_select(mac.Do.object() { id => model.perform(.Model(mac.text(id))) })
     p.identity.on_select(mac.Do.object() { id => c.choose_harness(mac.text(id)) })
@@ -130,7 +131,7 @@ priv fn Composer.press_primary(c: Composer) needs { mac.UI } {
 }
 /// A menu or notice left over from another draft does nothing.
 priv fn Composer.shows_current_draft(c: Composer) -> bool needs { mac.UI } {
-    let key = c.model().read { app => draft_key(app) }
+    let key = c.model().read { app => app.draft_key() }
     c.me().read { s => s.key == .Some(key.clone()) }
 }
 priv fn Composer.choose_harness(c: Composer, id: str) needs { mac.UI } {

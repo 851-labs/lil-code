@@ -12,8 +12,24 @@ test "going somewhere new forgets the way forward" {
     assert h.forward() == Option.Some(key("a"))
     h.visit(key("c"))
     assert !h.can_go_forward() && h.entries.len() == 3
-    h.replace_current(key("d"))
-    assert h.current() == key("d")
+}
+
+test "a refresh before the workspace answers keeps the way forward" {
+    let h = NavigationHistory.new(key("a"))
+    h.follow(key("b"), key("a"), true)
+    let _ = h.back()
+    h.follow(key("b"), key("b"), true)
+    h.follow(key("a"), key("b"), true)
+    assert h.current() == key("a") && h.forward() == Option.Some(key("b"))
+}
+
+test "a conversation stays one place when its project gets another name" {
+    let h = NavigationHistory.new(key("a"))
+    let renamed = DraftKey { project: "Notes", ..key("a") }
+    h.follow(renamed, key("a"), true)
+    assert h.entries == [renamed.clone()]
+    h.follow(key("a"), renamed, false)
+    assert h.entries.len() == 2
 }
 
 test "undo follows a draft to another account but not to a new grant" {

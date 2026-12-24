@@ -58,20 +58,18 @@ priv fn model.App.agent(app: model.App) -> str {
     "${identity.provider} · $account on ${identity.host.name()}"
 }
 
-/// Back and Forward only make sense for one reader and one workspace.
+/// Back and Forward, and the files on show in the inspector, belong to one reader. A window
+/// without a reader keeps them for as long as it stays with one account and project.
 priv fn Content.follow_history(c: Content, next: WindowView, previous: Option<model.DraftKey>, same_reader: bool) needs { mac.UI } {
-    let continues = c.me().read { s => s.reader == next.reader } && previous is .Some(before) && before.scope == next.key.scope
+    let continues = c.me().read { s => s.reader == next.reader } && previous is .Some(before) && (same_reader || before.scope == next.key.scope)
     if !continues { c.parts().selection.me<ChangesSelection>().set(ChangesSelection {}) }
     c.me().edit { s =>
-        let history = s.history.clone() ?? model.NavigationHistory.new(next.key)
-        if !continues {
-            history = model.NavigationHistory.new(next.key)
-        } else if (same_reader || next.key.thread.is_empty()) && history.current().thread == next.key.thread {
-            history.replace_current(next.key)
+        if continues && s.history.clone() is .Some(history) && previous is .Some(before) {
+            history.follow(next.key, before, same_reader)
+            s.history = .Some(history)
         } else {
-            history.visit(next.key)
+            s.history = .Some(model.NavigationHistory.new(next.key))
         }
-        s.history = .Some(history)
         s.shown = .Some(next.key.clone())
         s.reader = next.reader.clone()
     }
@@ -131,14 +129,7 @@ priv fn Content.slide_composer(c: Content, p: ContentParts, moves: bool) needs {
     for view in [p.composer.view, p.context.view] {
         if !view.is_hidden() && view.layer_() is .Some(layer) { layer.add_animation_for_key(slide, "slide") }
     }
-    if !p.heading.is_hidden() { fade_in(p.heading) }
-}
-priv fn fade_in(view: mac.Obj) needs { mac.UI } {
-    let fade = mac.CABasicAnimation.animation_with_key_path("opacity")
-    fade.set_from_value(.Some(mac.number(0.3)))
-    fade.set_to_value(.Some(mac.number(1.0)))
-    fade.set_duration(0.16)
-    if view.layer_() is .Some(layer) { layer.add_animation_for_key(fade, "reveal") }
+    if !p.heading.is_hidden() { kit.fade_in(p.heading) }
 }
 
 /// Follows the choices from Settings and the sidebar's menu.
