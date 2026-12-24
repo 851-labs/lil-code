@@ -16,6 +16,14 @@ pub const TRANSCRIPT_WIDTH: f64 = 736.0
 /// Keeps a visible row in place when the rows above it change height.
 pub struct TranscriptAnchor { pub id: model.NodeId, pub offset: f64, pub piece: Option<Bookmark> = .None }
 
+/// The end of a streaming conversation. It costs the same however long the conversation is.
+struct TranscriptTail { thread: str, entry_count: u64, work_revision: u64, entry: model.Entry }
+fn transcript_tail(c: model.Conversation) -> Option<TranscriptTail> {
+    let count = c.entries.len()
+    if count == 0 || !(c.phase is .Streaming) { return .None }
+    .Some(TranscriptTail { thread: c.id.clone(), entry_count: count, work_revision: c.work_revision, entry: c.entries[count - 1].clone() })
+}
+
 /// A row's view and what it shows.
 @derive(Copy) struct RowSlot {
     view: Option<RowView> = .None
@@ -129,7 +137,7 @@ pub fn Transcript.show(t: Transcript, item: Option<model.Conversation>, agent: s
     }
 }
 priv fn Transcript.show_snapshot(t: Transcript, next: model.Conversation, agent: str, available: bool) needs { mac.UI } {
-    if t.show_tail(next) { return }
+    if transcript_tail(next) is .Some(tail) && t.show_tail(tail) { return }
     let restore: Option<TranscriptAnchor> = if t.follows() { .None } else { t.anchor() }
     let switched = t.me().read { s => s.thread != next.id }
     if switched {
@@ -150,11 +158,10 @@ priv fn Transcript.show_snapshot(t: Transcript, next: model.Conversation, agent:
     if switched { t.set_aside([]) }
 }
 /// Grows the last reply. False when anything else changed too.
-priv fn Transcript.show_tail(t: Transcript, next: model.Conversation) -> bool needs { mac.UI } {
+fn Transcript.show_tail(t: Transcript, next: TranscriptTail) -> bool needs { mac.UI } {
     let grown = t.me().edit { s =>
-        let last = next.entries.len()
-        let same = s.streaming && s.thread == next.id && next.phase is .Streaming && s.entry_count == last && s.work_revision == next.work_revision
-        same && last > 0 && s.grow_tail(next.entries[last - 1])
+        let same = s.streaming && s.thread == next.thread && s.entry_count == next.entry_count && s.work_revision == next.work_revision
+        same && s.grow_tail(next.entry)
     }
     if grown { t.position() }
     grown
