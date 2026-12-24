@@ -99,7 +99,7 @@ fn a_task_is_set_up_run_stopped_and_deleted() {
     assert!(ui.tree().contains("No tasks yet"));
 
     // Nothing may run until the person agrees to it.
-    tap(&mut ui, "button", "New task");
+    ui.refuse("button", "New task");
     assert!(!ui.app().features.work.tasks.draft.open);
     tap(&mut ui, "switch", "Run tasks on this computer");
     ui.snap("work-consent");
@@ -154,7 +154,7 @@ fn a_task_is_set_up_run_stopped_and_deleted() {
     ui.until_shown("button", "Resume: wait");
     assert_eq!(ui.call("task.list", json!({}))["tasks"][0]["paused"], true);
     // A paused task can't be started.
-    tap(&mut ui, "button", "Run now: wait");
+    ui.refuse("button", "Run now: wait");
     assert_eq!(ui.call("task.list", json!({}))["tasks"][0]["runCount"], 1);
     tap(&mut ui, "button", "Resume: wait");
     ui.until_shown("button", "Pause: wait");
@@ -429,7 +429,7 @@ fn a_lost_reply_never_makes_a_second_task() {
     let draft = &ui.app().features.work.tasks.draft;
     assert!(draft.open && draft.prompt.text == "hello" && !draft.sending);
     ui.snap("work-unconfirmed");
-    tap(&mut ui, "button", "Create task");
+    ui.refuse("button", "Create task");
     tap(&mut ui, "button", "Retry same request");
     ui.until("the original receipt", |app| app.unresolved.is_empty());
     let list = ui.call("task.list", json!({}));

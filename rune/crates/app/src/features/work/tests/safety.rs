@@ -91,7 +91,7 @@ fn a_lost_start_cant_run_the_agent_twice() {
     assert_eq!(value(&mut ui, AGENT).as_deref(), Some("wait"));
 
     // A fresh request would be a second agent, by mouse or by keyboard.
-    ui.press("button", "Start agent");
+    ui.refuse("button", "Start agent");
     ui.act(agents::start);
     linger(&mut ui);
     assert_eq!(children(&ui, &parent), 1);
@@ -138,7 +138,7 @@ fn a_lost_run_cant_run_the_task_twice() {
     ui.press("button", "Show runs: wait");
     ui.press("button", "Stop run 1");
     latest(&mut ui, &task, "cancelled");
-    ui.press("button", "Run now: wait");
+    ui.refuse("button", "Run now: wait");
     linger(&mut ui);
     assert_eq!(runs(&ui, &task), 1);
     assert!(says(&mut ui, "settle the notice at the top"));

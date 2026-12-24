@@ -733,11 +733,11 @@ fn a_read_only_connection_shows_everything_and_changes_nothing() {
         "Use this computer’s sign-in for Work",
         "Check Work",
     ] {
-        ui.press("button", name);
+        ui.refuse("button", name);
     }
     settings(&mut ui, Section::General);
     assert!(ui.tree().contains("but not change them"));
-    ui.press("radio", "Dark");
+    ui.refuse("radio", "Dark");
     ui.audit();
     assert!(ui.app().confirm.is_none() && !ui.app().features.accounts.form.open());
     for method in [

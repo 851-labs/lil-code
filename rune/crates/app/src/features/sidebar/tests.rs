@@ -875,7 +875,7 @@ fn a_project_is_added_with_an_explicit_trust_choice() {
     ui.fill("Folder path", "shop");
     // Nothing happens until the person decides about trust.
     assert!(ui.tree().contains("Decide whether you trust it first."));
-    ui.press("button", "Add project");
+    ui.refuse("button", "Add project");
     assert!(!ui.sent("project.register"));
     ui.press("radio", "Don’t trust it yet");
     ui.press("button", "Add project");
@@ -1162,7 +1162,7 @@ fn a_project_is_not_added_twice_after_a_lost_reply() {
     ui.until("the lost reply", |app| app.unresolved.len() == 1);
     proxy.lose_replies(false);
 
-    ui.press("button", "Add project");
+    ui.refuse("button", "Add project");
     ui.rt().focus_by_role("textbox", "Folder path");
     ui.settle();
     key(&mut ui, Key::Enter);
@@ -1203,7 +1203,7 @@ fn a_create_that_never_happened_can_be_sent_again() {
             retrying: false,
         });
     });
-    ui.press("button", "Add project");
+    ui.refuse("button", "Add project");
     assert_eq!(attempts(&mut ui, "project.register"), 0);
     ui.press("button", "I checked it");
     ui.press("button", "Add project");

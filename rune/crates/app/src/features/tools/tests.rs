@@ -236,7 +236,7 @@ fn only_reviewed_and_selected_tools_are_approved() {
     discover(&mut ui, &path, false);
     press(&mut ui, "checkbox", "echo");
     assert!(ui.tree().contains("That name is taken"));
-    press(&mut ui, "button", "Approve 1 tool");
+    ui.refuse("button", "Approve 1 tool");
     assert_eq!(calls(&mut ui, "mcp.register"), 1);
     press(&mut ui, "button", "Cancel");
 
@@ -647,7 +647,7 @@ fn an_untrusted_project_is_explained() {
     open(&mut ui, "Elsewhere");
     ui.until_shown("label", "This project isn’t trusted");
     ui.until_shown("label", "No connections in this project.");
-    press(&mut ui, "button", "Add connection");
+    ui.refuse("button", "Add connection");
     assert!(!ui.shows("textbox", "Program"));
     audit(&mut ui);
     ui.snap("tools-untrusted");

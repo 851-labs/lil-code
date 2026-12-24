@@ -203,17 +203,36 @@ impl Ui {
     #[track_caller]
     pub fn press(&mut self, role: &str, name: &str) {
         self.until_shown(role, name);
+        // A disabled control ignores a click without a word.
+        let start = Instant::now();
+        while self.disabled(role, name) {
+            if start.elapsed() > Duration::from_secs(10) {
+                panic!("{role} “{name}” stays disabled\n{}", self.tree());
+            }
+            std::thread::sleep(Duration::from_millis(10));
+            self.settle();
+        }
         // Something that loads meanwhile can push it away again, so go on
         // until scrolling no longer moves it.
         for _ in 0..10 {
             // A smooth scroll takes a few frames.
             self.scroll_to(role, name, 40);
-            let place = self.places(name);
+            let place = self.places(role, name);
             self.scroll_to(role, name, 3);
-            if self.places(name) == place {
+            if self.places(role, name) == place {
                 break;
             }
         }
+        self.rt().click_by_role(role, name);
+        self.settle();
+    }
+
+    /// Click a control that must be disabled, to show that nothing comes of it.
+    #[track_caller]
+    pub fn refuse(&mut self, role: &str, name: &str) {
+        self.until_shown(role, name);
+        assert!(self.disabled(role, name), "{role} “{name}” isn’t disabled");
+        self.scroll_to(role, name, 40);
         self.rt().click_by_role(role, name);
         self.settle();
     }
@@ -228,17 +247,16 @@ impl Ui {
         }
     }
 
-    /// Where everything with this name is drawn.
-    fn places(&mut self, name: &str) -> Vec<rune::rune_json::Value> {
-        let mut left = vec![self.rt().accessibility_json()];
-        let mut places = vec![];
-        while let Some(node) = left.pop() {
-            if node["name"] == name {
-                places.push(node["bounds"].clone());
-            }
-            left.extend(node["children"].as_array().into_iter().flatten().cloned());
-        }
-        places
+    /// Where the matching controls are drawn.
+    fn places(&mut self, role: &str, name: &str) -> Vec<[f32; 4]> {
+        let found = self.rt().find_all_by_role(role, name);
+        found.iter().map(|control| control.rect).collect()
+    }
+
+    /// Whether every matching control is disabled.
+    fn disabled(&mut self, role: &str, name: &str) -> bool {
+        let found = self.rt().find_all_by_role(role, name);
+        found.iter().all(|control| control.disabled)
     }
 
     /// Focus a text field by name and paste into it.

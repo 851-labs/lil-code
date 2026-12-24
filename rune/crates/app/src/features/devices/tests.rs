@@ -282,7 +282,7 @@ fn a_server_started_offline_says_so() {
     );
     look(ui, "devices-offline");
     // The button is off, so pressing it sends nothing.
-    press(ui, "button", "Create invitation");
+    ui.refuse("button", "Create invitation");
     assert_eq!(attempts(ui, "device.invite"), 0);
     press(ui, "button", "Connection settings");
     assert!(ui.app().route == Route::Settings(Section::Connection));
@@ -403,7 +403,7 @@ fn a_reviewed_codex_session_is_copied_once() {
     assert!(!tree.contains("secret thoughts") && !tree.contains("Bearer"));
     look(&mut demo.ui, "import-preview");
     // Nothing is shared until it's been reviewed.
-    press(&mut demo.ui, "button", "Import history");
+    demo.ui.refuse("button", "Import history");
     assert_eq!(attempts(&mut demo.ui, "session.import"), 0);
     assert!(demo.threads().is_empty());
     demo.approve();
