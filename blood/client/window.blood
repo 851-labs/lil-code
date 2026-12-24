@@ -167,3 +167,7 @@ pub fn make_window(content: Content, width: f64, height: f64) -> AppWindow needs
     content.view.layout_subtree_if_needed()
     shown
 }
+/// Adds a view above the panes, such as the gallery's drawing of window buttons.
+pub fn Content.add_below_palette(c: Content, view: mac.Obj) needs { mac.UI } {
+    c.view.add_subview_positioned_relative_to(view, mac.NSWindowBelow, .Some(c.parts().palette.view))
+}
