@@ -1106,7 +1106,10 @@ fn details(app: &App, number: u32, k: &Kit) -> El {
                 "Refresh",
                 ButtonVariant::Ghost,
                 true,
-                move |app, _| read(app, number),
+                move |app, _| {
+                    pulls(app).tell = true;
+                    read(app, number);
+                },
             )),
     );
     if details.truncated {

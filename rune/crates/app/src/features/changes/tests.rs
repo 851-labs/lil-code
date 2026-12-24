@@ -3252,9 +3252,9 @@ fn a_shortened_turn_leaves_room_for_its_diff() {
             fs::write(at.join(format!("part{n}.rs")), line.repeat(1500)).unwrap();
         }
     });
+    ui.resize(760.0, 480.0);
     show(&mut ui, &thread);
     until_text(&mut ui, "There may be more changed files");
-    ui.resize(760.0, 480.0);
     ui.pause();
     ui.snap("turn-small");
     let (mut w, mut found) = (0.0, vec![]);
@@ -3293,4 +3293,73 @@ fn an_author_email_the_server_refuses_is_explained_first() {
     assert!(!offered, "the server refuses that email");
     assert!(ui.tree().contains("Enter a full email address"));
     ui.snap("commit-email");
+}
+
+#[test]
+fn refreshing_a_pull_request_says_something() {
+    let github = GitHub::new();
+    let mut ui = Ui::with(github.server(), |server| Box::pin(server.owner()));
+    github.ready(&mut ui);
+    ui.space("button", "Show");
+    ui.until_says("#7 ");
+    ui.rt().focus_by_role("textbox", "GitHub repository");
+    assert!(ui.tab_reaches("#7 "));
+    ui.key(rune::Key::Text(" ".into()));
+    ui.until_focused("Back to pull requests");
+    ui.until_shown("button", "Refresh");
+    loaded(&mut ui);
+    ui.snap("pull");
+    ui.said();
+    ui.space("button", "Refresh");
+    loaded(&mut ui);
+    for _ in 0..200 {
+        ui.settle();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let said = ui.said();
+    assert!(!said.is_empty());
+}
+
+#[test]
+fn folding_the_file_list_keeps_focus() {
+    let mut ui = Ui::start();
+    let project = ui.project("sample");
+    let thread = edited(&ui, &project, |at| {
+        for n in 1..=8 {
+            fs::write(at.join(format!("part{n}.rs")), "let a = 1;\n").unwrap();
+        }
+    });
+    show(&mut ui, &thread);
+    until_text(&mut ui, "part3.rs");
+    ui.resize(1240.0, 800.0);
+    ui.pause();
+    assert!(ui.tab_reaches("part3.rs"));
+    ui.resize(1240.0, 600.0);
+    for _ in 0..50 {
+        ui.settle();
+    }
+    ui.pause();
+    ui.snap("folded");
+    assert!(!ui.focused().is_empty());
+}
+
+#[test]
+fn a_note_above_keeps_focus_on_review() {
+    let mut ui = Ui::start();
+    ui.rt().poll = crate::shell::spec().poll;
+    let project = ui.project("sample");
+    let repo = root(&ui, "sample");
+    let thread = edited(&ui, &project, |_| {});
+    fs::write(repo.join("README.md"), "# Sample\n\nBetter.\n").unwrap();
+    git(&repo, &["add", "README.md"]);
+    show(&mut ui, &thread);
+    view(&mut ui, View::Tree);
+    ready(&mut ui);
+    ui.rt().focus_by_role("button", "Review and commit");
+    ui.settle();
+    git(&repo, &["checkout", "-q", "--detach"]);
+    ui.act(|app| app.refresh(&Hint::Everything));
+    until_text(&mut ui, "Not on a branch");
+    ui.pause();
+    assert_eq!(ui.focused(), "Review and commit");
 }

@@ -408,7 +408,10 @@ fn revoke(app: &mut App, id: String) {
                     app.follow = Some(("client-id".into(), &["revoke"]));
                     server::load(app);
                 }
-                Err(failure) => tokens(app).revoke_failure = Some(failure),
+                Err(failure) => {
+                    tokens(app).revoke_failure = Some(failure);
+                    app.reveal = Some("revoke-failure".into());
+                }
             }
         },
     );
@@ -728,9 +731,10 @@ fn revoke_card(app: &App, api: &Api, k: &Kit) -> El {
             Callout::neutral().wrap_anywhere()
 .says("No client has this ID", "Check it against the ID shown when the token was issued. The owner’s own token can’t be revoked. It changes when the server restarts.")
                 .build(k)
+                .key("revoke-failure")
                 .role("alert")
         } else {
-            ui::failure(k, failure)
+            ui::failure(k, failure).key("revoke-failure")
         });
     }
     card
@@ -800,6 +804,7 @@ pub fn reveal(app: &App, k: &Kit, layer: &mut Vec<El>) {
             "Paste it into the other app’s private settings. Keep it out of commands, logs and shared files. The copy is cleared from the clipboard after 90 seconds.",
         ));
     let footer = row()
+        .key("dismiss-token-row")
         .gap(8.0)
         .child(ui::button(
             k,

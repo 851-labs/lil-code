@@ -16,7 +16,7 @@ pub fn problem(app: &App, k: &Kit) -> Option<El> {
     let Advice { title, words, fix } = advice(failure, *doing);
     let mut callout = Callout::danger().wrap_anywhere().says(title, words);
     if let Some(fix) = fix {
-        callout = callout.child(row().child(ui::button(
+        callout = callout.child(row().key("problem-fix-row").child(ui::button(
             k,
             "problem-fix",
             fix.label(),
@@ -44,6 +44,7 @@ pub fn stuck(app: &App, k: &Kit) -> Option<El> {
     }
     let Advice { title, words, .. } = advice(failure, *doing);
     let actions = row()
+        .key("stuck-again-row")
         .w_full()
         .flex_wrap()
         .gap(8.0)

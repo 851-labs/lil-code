@@ -257,18 +257,24 @@ fn start(app: &App, thread: &Thread, k: &Kit) -> El {
             .key("unconfirmed"),
         );
     }
-    form.child(row().w_full().justify_end().child(ui::button(
-        k,
-        "agents-start-button",
-        if sending {
-            "Starting…"
-        } else {
-            "Start agent"
-        },
-        ButtonVariant::Contrast,
-        ready,
-        |app, _| agents::start(app),
-    )))
+    form.child(
+        row()
+            .key("agents-start-button-row")
+            .w_full()
+            .justify_end()
+            .child(ui::button(
+                k,
+                "agents-start-button",
+                if sending {
+                    "Starting…"
+                } else {
+                    "Start agent"
+                },
+                ButtonVariant::Contrast,
+                ready,
+                |app, _| agents::start(app),
+            )),
+    )
 }
 
 fn card(

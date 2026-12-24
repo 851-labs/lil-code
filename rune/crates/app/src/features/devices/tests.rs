@@ -1123,3 +1123,83 @@ fn focus_after_a_removal() {
         assert_eq!(a.focused(), place);
     }
 }
+
+fn tapped_window() -> (Ui, crate::recovery::Tap) {
+    let (mut a, tap) = crate::recovery::tapped(Server::with(&["--peer-bind", "127.0.0.1:0"]));
+    a.rt().poll = crate::shell::spec().poll;
+    devices(&mut a);
+    (a, tap)
+}
+
+#[test]
+fn an_invitation_that_fails_keeps_focus() {
+    for replace in [false, true] {
+        for act in [
+            crate::recovery::Act::LoseRequest,
+            crate::recovery::Act::LoseReply,
+        ] {
+            let (mut a, tap) = tapped_window();
+            if replace {
+                a.space("button", "Create invitation");
+                a.until_focused("Copy code");
+            }
+            tap.set("device.invite", act);
+            a.space(
+                "button",
+                if replace {
+                    "Replace"
+                } else {
+                    "Create invitation"
+                },
+            );
+            a.until("the answer", |app| !app.features.devices.pairing.inviting);
+            a.pause();
+            a.settle();
+            a.snap(&format!("invite-{replace}"));
+            assert!(!a.focused().is_empty(), "replace {replace}");
+        }
+    }
+}
+
+#[test]
+fn doubt_about_a_code_keeps_focus() {
+    let mut a = device();
+    devices(&mut a);
+    let first = invite(&mut a);
+    let mut b = device();
+    devices(&mut b);
+    join(&mut b, &first);
+    a.until("the new device", |app| peers(app) == 2);
+    a.act(|app| app.notices.clear());
+    a.space("button", "Create invitation");
+    a.until_focused("Copy code");
+    let peer = id(&mut b);
+    a.call(
+        "device.revoke",
+        json!({"requestId": "other-window", "deviceId": peer}),
+    );
+    a.until("the removal by sync", |app| peers(app) == 1);
+    a.pause();
+    a.snap("doubt");
+    assert_eq!(a.focused(), "Copy code");
+}
+
+#[test]
+fn a_session_that_changed_keeps_focus() {
+    let mut demo = Demo::new();
+    demo.codex(&[]);
+    demo.ui.resize(760.0, 480.0);
+    demo.preview("one.jsonl");
+    let consent = "I’ve read this text and it’s fine to share";
+    press(&mut demo.ui, "checkbox", consent);
+    demo.codex(&[event("agent_message", "One more thing.")]);
+    demo.ui.space("button", "Import history");
+    demo.ui.until("the new review", |app| {
+        app.features.devices.import.changed && app.features.devices.import.review.is_some()
+    });
+    demo.ui.pause();
+    demo.ui.settle();
+    demo.ui.snap("import-changed");
+    assert_eq!(demo.ui.focused(), "Preview again");
+    demo.ui.tabs_in_sight();
+}

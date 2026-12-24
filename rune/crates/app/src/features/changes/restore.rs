@@ -556,7 +556,7 @@ fn lost(k: &Kit, lost: &Lost, checking: bool) -> El {
     Callout::warning()
         .wrap_anywhere()
         .says(title, words)
-        .child(row().pt(6.0).child(ui::button(
+        .child(row().key("restore-checked-row").pt(6.0).child(ui::button(
             k,
             "restore-checked",
             "I checked it",

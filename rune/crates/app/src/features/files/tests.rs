@@ -1652,3 +1652,34 @@ fn pasted_windows_lines_in_a_plain_file() {
     desk.until("the save", |app| !doc(app).dirty());
     assert_eq!(desk.disk("README.md"), "a\nb\none\ntwo\n");
 }
+
+#[test]
+fn discarding_edits_to_a_deleted_file_keeps_focus() {
+    let mut desk = Desk::new();
+    desk.open("README.md");
+    desk.type_text("mine ");
+    fs::remove_file(desk.root.join("README.md")).unwrap();
+    desk.until_text("Deleted on disk");
+    desk.space("button", "Discard edits");
+    desk.until("the question", |app| app.confirm.is_some());
+    desk.space("button", "Discard edits");
+    desk.wait(1500);
+    let at = desk.focused();
+    desk.snap("gone");
+    assert!(!at.is_empty());
+}
+
+#[test]
+fn discarding_says_when_the_text_is_the_last_copy() {
+    let mut desk = Desk::new();
+    desk.open("README.md");
+    desk.type_text("mine ");
+    fs::remove_file(desk.root.join("README.md")).unwrap();
+    desk.until_text("Deleted on disk");
+    desk.space("button", "Discard edits");
+    let body = desk.app().confirm.as_ref().unwrap().body.clone();
+    desk.snap("gone-ask");
+    desk.space("button", "Discard edits");
+    desk.wait(800);
+    assert!(body.contains("the only copy"), "{body}");
+}

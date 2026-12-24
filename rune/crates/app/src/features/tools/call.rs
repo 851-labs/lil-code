@@ -446,14 +446,19 @@ pub fn panel(
                 panel.child(mistake(k, "Check the marked input, then run it.").key("mcp-check"));
         }
     }
-    let mut actions = row().w_full().gap(8.0).items_center().child(ui::button(
-        k,
-        "mcp-run",
-        if running { "Running…" } else { "Run…" },
-        ButtonVariant::Contrast,
-        usable && !running,
-        |app, _| ask(app),
-    ));
+    let mut actions = row()
+        .key("mcp-run-row")
+        .w_full()
+        .gap(8.0)
+        .items_center()
+        .child(ui::button(
+            k,
+            "mcp-run",
+            if running { "Running…" } else { "Run…" },
+            ButtonVariant::Contrast,
+            usable && !running,
+            |app, _| ask(app),
+        ));
     // JSON would show a secret as it's typed.
     if !matches!(draft.node.kind, Kind::Json { .. }) && !draft.node.has_secret() {
         let json = draft.raw.is_some();
@@ -1039,7 +1044,7 @@ fn unanswered(k: &Kit, failure: &Failure) -> El {
         .wrap_anywhere()
         .says(title, body)
         .children(failure.revoked().then(|| {
-            row().child(ui::button(
+            row().key("mcp-continue-row").child(ui::button(
                 k,
                 "mcp-continue",
                 "Continue",

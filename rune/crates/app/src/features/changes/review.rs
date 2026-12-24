@@ -249,7 +249,7 @@ pub(super) fn view(app: &App, k: &Kit) -> El {
                 } else {
                     "The checkout changed after you opened this. Your message is kept. Look at the latest changes before committing."
                 })
-                .child(row().pt(6.0).child(ui::button(
+                .child(row().key("review-latest-row").pt(6.0).child(ui::button(
                     k,
                     "review-latest",
                     "Show latest",

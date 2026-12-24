@@ -633,7 +633,7 @@ pub fn remote(app: &App, chat: &Chat, k: &Kit) -> El {
             &format!("{device} may be waiting for an answer. Answer it there."),
         );
     }
-    let check = row().child(ui::button(
+    let check = row().key("remote-check-row").child(ui::button(
         k,
         "remote-check",
         "Check again",
@@ -898,19 +898,26 @@ pub fn question(app: &App, chat: &Chat, k: &Kit, now: u64) -> El {
                     leave(tx);
                 },
             ))
-            .child(ui::button(
-                k,
-                "question-send",
-                "Send answer",
-                ButtonVariant::Contrast,
-                ready && may_answer && complete,
-                move |app, tx| {
-                    if clock(tx) < answer.expires_at {
-                        respond_question(app, &answer);
-                        leave(tx);
-                    }
-                },
-            )),
+            .child(
+                ui::button(
+                    k,
+                    "question-send",
+                    "Send answer",
+                    ButtonVariant::Contrast,
+                    ready && may_answer && complete,
+                    move |app, tx| {
+                        if clock(tx) < answer.expires_at {
+                            respond_question(app, &answer);
+                            leave(tx);
+                        }
+                    },
+                )
+                .append_control_description(if complete {
+                    ""
+                } else {
+                    "Answer every question first."
+                }),
+            ),
     )
 }
 
@@ -925,7 +932,7 @@ fn answering(draft: &Draft, at: usize, field: &QuestionField, ready: bool, k: &K
                 .font(k.ty.small_medium)
                 .color(k.c.text_muted)
                 .w_full()
-                .wrap(),
+                .wrap_anywhere(),
         );
     }
     body = body.child(
@@ -933,7 +940,7 @@ fn answering(draft: &Draft, at: usize, field: &QuestionField, ready: bool, k: &K
             .font(k.ty.body)
             .color(k.c.text_base)
             .w_full()
-            .wrap(),
+            .wrap_anywhere(),
     );
     if !field.options.is_empty() {
         let mut group = RadioGroup::new()
@@ -948,17 +955,26 @@ fn answering(draft: &Draft, at: usize, field: &QuestionField, ready: bool, k: &K
             )
             .key(format!("option-{at}-{n}"))
             .on_select(move |app: &mut App| choose(app, at, Choice::Option(n)));
-            item = if option.description.trim().is_empty() {
-                // Tall enough to press without another line below it.
-                let label = ui::visible(&option.label);
-                item.label_with(move |style, color| {
-                    col()
-                        .min_h(24.0)
-                        .child(text(label).font(style).color(color).wrap())
-                })
-            } else {
-                item.description(ui::visible(&option.description))
-            };
+            // Rune's own words wrap only at spaces, which cuts off a long path.
+            let (label, about) = (
+                ui::visible(&option.label),
+                ui::visible(option.description.trim()),
+            );
+            let (small, quiet) = (k.ty.small, k.c.text_muted);
+            if !about.is_empty() {
+                item = item.description(about.clone()).hide_description();
+            }
+            item = item.label_with(move |style, color| {
+                let mut words = col()
+                    // Tall enough to press without another line below it.
+                    .min_h(24.0)
+                    .gap(2.0)
+                    .child(text(label).font(style).color(color).wrap_anywhere());
+                if !about.is_empty() {
+                    words = words.child(text(about).font(small).color(quiet).wrap_anywhere());
+                }
+                words
+            });
             group = group.item(item);
         }
         if field.allow_text {

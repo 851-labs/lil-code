@@ -669,7 +669,7 @@ fn setup(app: &App, k: &Kit, layer: &mut Vec<El>, draft: &Draft, choice: &Choice
             .w_full()
             .gap(6.0)
             .child(typed)
-            .child(row().child(ui::button(
+            .child(row().key("new-check-models-row").child(ui::button(
                 k,
                 "new-check-models",
                 if busy { "Checking…" } else { "Check models" },

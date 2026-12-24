@@ -102,6 +102,7 @@ pub fn form(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
     }
     form.child(
         row()
+            .key("task-cancel-row")
             .w_full()
             .gap(8.0)
             .justify_end()

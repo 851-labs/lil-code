@@ -541,7 +541,7 @@ fn checked(app: &App, k: &Kit, lost: &Lost, reading: bool) -> El {
     Callout::warning()
         .wrap_anywhere()
         .says(title, words)
-        .child(row().pt(6.0).child(ui::button(
+        .child(row().key("worktree-checked-row").pt(6.0).child(ui::button(
             k,
             "worktree-checked",
             "I checked it",

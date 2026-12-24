@@ -958,6 +958,7 @@ fn confirm(app: &App, k: &Kit, layer: &mut Vec<El>) {
         ButtonVariant::Contrast
     };
     let footer = row()
+        .key("confirm-cancel-row")
         .gap(8.0)
         .child(ui::button(
             k,

@@ -435,7 +435,7 @@ pub fn problems(app: &App, k: &Kit, place: &Place, draft: &Draft) -> Vec<El> {
                     },
                     draft.refused.join("\n"),
                 )
-                .child(row().child(ui::button(
+                .child(row().key("composer-refused-close-row").child(ui::button(
                     k,
                     "composer-refused-close",
                     "OK",
@@ -507,7 +507,7 @@ pub fn problems(app: &App, k: &Kit, place: &Place, draft: &Draft) -> Vec<El> {
         if listed.is_none() {
             // The recovery list has its own buttons for the ones it holds.
             let place = place.clone();
-            callout = callout.child(row().child(ui::button(
+            callout = callout.child(row().key("composer-checked-row").child(ui::button(
                 k,
                 "composer-checked",
                 "I checked it",

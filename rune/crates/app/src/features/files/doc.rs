@@ -784,10 +784,19 @@ pub fn revert(app: &mut App) {
     let Some(doc) = app.features.files.doc.as_ref().filter(|doc| doc.dirty()) else {
         return;
     };
-    let mount = doc.mount;
+    let (mount, name) = (doc.mount, doc.title());
+    let body = match &doc.disk {
+        Some(Disk::Deleted) => format!(
+            "{name} was deleted, so this is the only copy of its text. It can’t be brought back. To keep it, cancel and copy it first."
+        ),
+        Some(Disk::Unreadable(_)) => format!(
+            "{name} can’t be read any more, so this may be the only copy of its text. It can’t be brought back. To keep it, cancel and copy it first."
+        ),
+        Some(Disk::Changed { .. }) | None => format!("{name} goes back to the text on disk."),
+    };
     app.ask(Confirm {
         title: "Discard your edits?".into(),
-        body: format!("{} goes back to the text on disk.", doc.title()),
+        body,
         action: "Discard edits".into(),
         danger: true,
         run: Box::new(move |app| {
@@ -799,6 +808,7 @@ pub fn revert(app: &mut App) {
                 return app
                     .notify("The file is still being saved, so nothing was discarded. Try again.");
             }
+            let mut next = doc.editor();
             match doc.disk.take() {
                 Some(Disk::Changed { text, version }) => doc.adopt(text, version),
                 other => {
@@ -807,10 +817,11 @@ pub fn revert(app: &mut App) {
                     if other.is_some() {
                         // It's gone or unreadable. Say which.
                         doc.view = View::Loading;
+                        next = "files-close".into();
                     }
                 }
             }
-            app.focus = app.features.files.doc.as_ref().map(Doc::editor);
+            app.focus = Some(next);
             read(app);
         }),
     });

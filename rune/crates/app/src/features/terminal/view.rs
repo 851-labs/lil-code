@@ -261,7 +261,7 @@ fn consent(app: &App, k: &Kit, name: &str) -> El {
     } else {
         "Show terminals"
     };
-    card = card.child(row().child(ui::button(
+    card = card.child(row().key("term-consent-row").child(ui::button(
         k,
         "term-consent",
         label,
@@ -401,7 +401,7 @@ fn terminals(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
                         .gap(8.0)
                         .child(ui::failure(k, failure))
                         .children(failure.revoked().then(|| {
-                            row().child(ui::button(
+                            row().key("term-resume-row").child(ui::button(
                                 k,
                                 "term-resume",
                                 "Continue",
@@ -513,26 +513,31 @@ fn alerts(app: &App, k: &Kit, id: &str, session: &Session) -> Option<El> {
                 ))
                 .child(actions.key("actions"))
                 .build(k)
+                .key("term-unsure")
                 .role("alert"),
         );
     }
     if let Some(failure) = &session.input_failure {
-        list.push(ui::failure(k, failure));
+        list.push(ui::failure(k, failure).key("term-input-failure"));
     }
     let known = |failure: &&Failure| session.retrying && app.bannered(failure);
     if let Some(failure) = session.failure.as_ref().filter(|f| !known(f)) {
-        let mut box_ = col().w_full().gap(8.0).child(ui::failure(k, failure));
+        let mut box_ = col()
+            .key("term-failure")
+            .w_full()
+            .gap(8.0)
+            .child(ui::failure(k, failure));
         if session.retrying {
             box_ = box_.child(ui::note(k, "Trying again by itself."));
         } else if failure.revoked() {
-            box_ = box_.child(row().child(act(
+            box_ = box_.child(row().key("term-reread-row").child(act(
                 "term-reread",
                 "Continue",
                 ButtonVariant::Neutral,
                 |app, _| super::resume(app),
             )));
         } else if !failure.is("not_found") {
-            box_ = box_.child(row().child(act(
+            box_ = box_.child(row().key("term-reread-row").child(act(
                 "term-reread",
                 "Reload output",
                 ButtonVariant::Neutral,
@@ -549,13 +554,14 @@ fn alerts(app: &App, k: &Kit, id: &str, session: &Session) -> Option<El> {
                     "The size didn’t change",
                     "The program still draws for the old size.",
                 )
-                .child(row().child(act(
+                .child(row().key("term-resize-row").child(act(
                     "term-resize",
                     "Try again",
                     ButtonVariant::Neutral,
                     session::retry_resize,
                 )))
                 .build(k)
+                .key("term-size")
                 .role("status"),
         );
     }

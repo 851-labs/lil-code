@@ -616,7 +616,7 @@ fn review(app: &App, k: &Kit) -> El {
         return view
             .key("ext-review-failed")
             .child(inspect_problem(k, failure))
-            .child(row().gap(8.0).child(ui::button(
+            .child(row().key("ext-again-row").gap(8.0).child(ui::button(
                 k,
                 "ext-again",
                 "Inspect again",
@@ -809,7 +809,7 @@ fn footer(app: &App, k: &Kit) -> El {
     col()
         .w_full()
         .gap(8.0)
-        .child(row().child(ui::button(
+        .child(row().key("ext-refresh-row").child(ui::button(
             k,
             "ext-refresh",
             "Check for changes",

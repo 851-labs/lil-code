@@ -59,6 +59,9 @@ pub(super) struct Turns {
     pub(super) files: Files,
     /// `None` until someone folds or unfolds the list.
     folded: Option<bool>,
+    /// Whether the list starts folded. Decided once for a turn, so that it
+    /// doesn't fold under someone who is in it.
+    brief: bool,
     pub(super) restore: Option<Restore>,
 }
 
@@ -243,6 +246,7 @@ fn load_patch(app: &mut App) {
                 if app.features.changes.generation != generation {
                     return;
                 }
+                let small = app.height.get() < 640.0;
                 let state = turns(app);
                 let Some(again) = state.patch_gate.finish(ticket) else {
                     return;
@@ -250,6 +254,11 @@ fn load_patch(app: &mut App) {
                 match result {
                     Ok((patch, files)) => {
                         state.files = Files::new(files);
+                        // A long list would leave a small window no room for
+                        // the diff.
+                        if state.saved.as_ref().is_none_or(|s| s.turn != patch.turn_id) {
+                            state.brief = small && state.files.entries.len() > 3;
+                        }
                         state.saved = Some(Saved {
                             turn: patch.turn_id,
                             available: patch.available,
@@ -489,10 +498,7 @@ fn finished(app: &App, thread: &Thread, state: &Turns, saved: &Saved, k: &Kit) -
             .pb(6.0)
             .wrap(),
     );
-    // A long list would leave no room for the diff in a small window.
-    let folded = state
-        .folded
-        .unwrap_or(app.height.get() < 640.0 && files.entries.len() > 3);
+    let folded = state.folded.unwrap_or(state.brief);
     page = page.child(patch::summary(
         k,
         "turn-files",

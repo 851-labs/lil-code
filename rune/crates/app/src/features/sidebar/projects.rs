@@ -983,6 +983,7 @@ fn form(app: &App, k: &Kit, project: Option<&ProjectView>) -> El {
         (Some(_), true) => "Changing…",
     };
     let mut actions = row()
+        .key("project-submit-row")
         .w_full()
         .gap(8.0)
         .center_y()

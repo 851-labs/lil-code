@@ -350,7 +350,7 @@ fn access(app: &App, api: &Arc<Api>, k: &Kit) -> El {
                 k,
                 "This is the token the app reads with. Project tools use a separate token for each project. Turns, approvals and settings go through the server’s private owner channel on this computer.",
             ))
-            .child(row().child(ui::button(
+            .child(row().key("renew-row").child(ui::button(
                 k,
                 "renew",
                 "Renew access…",

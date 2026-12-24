@@ -2650,3 +2650,56 @@ fn a_queued_prompt_can_be_read_whole() {
         "the second line can’t be read anywhere"
     );
 }
+
+fn queued_prompts(prompts: &[String]) -> Ui {
+    let mut ui = start();
+    let id = converse(&mut ui, "question");
+    until_status(&mut ui, "waiting");
+    let turn = read(&ui, &id)["thread"]["turnId"].clone();
+    for (n, prompt) in prompts.iter().enumerate() {
+        ui.call(
+            "queue.add",
+            json!({"requestId":format!("q{n}"),"threadId":id,"turnId":turn,"prompt":prompt}),
+        );
+    }
+    ui.until_shown("button", &format!("Remove prompt {}", prompts.len()));
+    ui
+}
+
+#[test]
+fn a_short_prompt_can_be_read_whole_too() {
+    let mut ui = queued_prompts(&["Drop the old staging table".into(), "Then tidy up".into()]);
+    ui.resize(760.0, 480.0);
+    ui.act(|app| app.show_pane(crate::app::Pane::Files));
+    ui.pause();
+    ui.snap("queue-short");
+    assert!(ui.shows("button", "Show all of prompt 1"));
+}
+
+#[test]
+fn a_long_prompt_shown_whole_stays_reachable() {
+    let long: String = (0..60)
+        .map(|n| format!("Line {n} says do step {n} of the long migration.\n"))
+        .collect();
+    let mut ui = queued_prompts(&[long, "Then tidy up".into()]);
+    for (w, h, pane) in [
+        (1240.0, 800.0, false),
+        (760.0, 480.0, false),
+        (760.0, 480.0, true),
+    ] {
+        ui.resize(w, h);
+        ui.act(move |app| {
+            if pane {
+                app.show_pane(crate::app::Pane::Files)
+            }
+        });
+        ui.pause();
+        if ui.shows("button", "Show all of prompt 1") {
+            ui.space("button", "Show all of prompt 1");
+        }
+        ui.pause();
+        ui.snap(&format!("whole-{w}-{pane}"));
+        ui.tabs_in_sight();
+        assert!(ui.tab_reaches("All of prompt 1"));
+    }
+}

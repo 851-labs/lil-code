@@ -638,6 +638,7 @@ pub(super) fn view(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let staged = words::count(groups.staged.len(), "file staged", "files staged");
     page.child(Divider::horizontal().build(k)).child(
         row()
+            .key("review-row")
             .w_full()
             .px(12.0)
             .py(10.0)
@@ -950,7 +951,7 @@ fn checked(k: &Kit, state: &Tree, check: &Check, now: &GitStatus) -> El {
     Callout::warning()
         .wrap_anywhere()
         .says(title, words)
-        .child(row().pt(6.0).child(ui::button(
+        .child(row().key("tree-checked-row").pt(6.0).child(ui::button(
             k,
             "tree-checked",
             "I checked it",

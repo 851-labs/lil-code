@@ -256,6 +256,7 @@ fn import(app: &mut App) {
                     state.reset();
                     state.changed = true;
                     self::review(app, selection);
+                    app.pass("import-approve", "import-preview");
                 }
                 Err(failure) => {
                     state.failure = Some(failure);
@@ -311,7 +312,7 @@ pub(super) fn view(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
                     "A session belongs to the project folder it ran in. Add that folder as a \
                      trusted project, then come back.",
                 )
-                .child(row().py(4.0).child(ui::button(
+                .child(row().key("import-projects-row").py(4.0).child(ui::button(
                     k,
                     "import-projects",
                     "Open projects",
@@ -442,7 +443,7 @@ fn form(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
                     ),
                 )),
         ))
-        .child(row().child(ui::button(
+        .child(row().key("import-preview-row").child(ui::button(
             k,
             "import-preview",
             if state.review.is_some() {
@@ -518,7 +519,7 @@ fn reviewed(app: &App, review: &Review, k: &Kit) -> El {
                 .wrap_anywhere()
                 .title(title)
                 .description(words)
-                .child(row().py(4.0).child(ui::button(
+                .child(row().key("import-earlier-row").py(4.0).child(ui::button(
                     k,
                     "import-earlier",
                     "Open it",
@@ -705,7 +706,7 @@ fn approve(app: &App, k: &Kit) -> El {
                 .build(k)
                 .key("import-confirm"),
         )
-        .child(row().child(ui::button(
+        .child(row().key("import-send-row").child(ui::button(
             k,
             "import-send",
             if state.importing {

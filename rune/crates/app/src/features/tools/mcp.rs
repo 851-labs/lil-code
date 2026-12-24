@@ -478,7 +478,7 @@ pub fn view(app: &App, project: &ProjectView, k: &Kit, layer: &mut Vec<El>) -> E
     if state.adding {
         return body.child(review(app, project, k));
     }
-    body.child(row().child(ui::button(
+    body.child(row().key("mcp-add-row").child(ui::button(
         k,
         "mcp-add",
         "Add connection",
@@ -683,18 +683,23 @@ fn review(app: &App, project: &ProjectView, k: &Kit) -> El {
                 .on_select(|app: &mut App| self::state(app).review.access = McpAccess::ProjectRead),
         )
         .build(k);
-    let mut actions = row().w_full().gap(8.0).items_center().child(ui::button(
-        k,
-        "mcp-discover",
-        if busy {
-            "Inspecting…"
-        } else {
-            "Inspect tools"
-        },
-        ButtonVariant::Contrast,
-        !busy && !review.executable.text.trim().is_empty(),
-        |app, _| ask_discover(app),
-    ));
+    let mut actions = row()
+        .key("mcp-discover-row")
+        .w_full()
+        .gap(8.0)
+        .items_center()
+        .child(ui::button(
+            k,
+            "mcp-discover",
+            if busy {
+                "Inspecting…"
+            } else {
+                "Inspect tools"
+            },
+            ButtonVariant::Contrast,
+            !busy && !review.executable.text.trim().is_empty(),
+            |app, _| ask_discover(app),
+        ));
     actions = actions.child(cancel);
     card.child(ui::heading(
         k,
@@ -878,6 +883,7 @@ fn decision(state: &State, cancel: El, k: &Kit) -> El {
         ))
         .child(
             row()
+                .key("mcp-approve-row")
                 .w_full()
                 .gap(8.0)
                 .flex_wrap()

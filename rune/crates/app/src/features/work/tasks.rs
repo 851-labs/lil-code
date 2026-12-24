@@ -92,6 +92,8 @@ pub struct History {
     pub failure: Option<Failure>,
     gate: Gate,
     pub loading_earlier: bool,
+    /// Why the earlier runs didn't load, for beside their button.
+    pub earlier_failure: Option<Failure>,
 }
 
 #[derive(Default)]
@@ -307,6 +309,7 @@ pub fn load_earlier(app: &mut App) {
     if std::mem::replace(&mut open.loading_earlier, true) {
         return;
     }
+    open.earlier_failure = None;
     let id = open.task_id.clone();
     let query = TaskRunsQuery {
         task_id: id.clone(),
@@ -328,19 +331,28 @@ pub fn load_earlier(app: &mut App) {
                 Ok(earlier) => {
                     if let Some(page) = &mut open.page {
                         if page.before == Some(before) {
-                            let next = earlier.runs.first().map(|run| run.run_number);
+                            // One that never started has nothing to open.
+                            let mut opens = earlier.runs.iter().filter(|r| r.thread_id.is_some());
+                            let next = opens.next().map(|run| run.run_number);
                             page.runs.extend(earlier.runs);
                             page.before = earlier.before;
                             // The button goes away with the last page.
-                            if let (None, Some(next)) = (page.before, next) {
-                                app.follow = Some((format!("run-open-{next}"), &["runs-earlier"]));
+                            if page.before.is_none() {
+                                let next = next.map_or_else(
+                                    || format!("task-history-{id}"),
+                                    |next| format!("run-open-{next}"),
+                                );
+                                app.follow = Some((next, &["runs-earlier"]));
                             }
                         } else {
                             load_earlier(app);
                         }
                     }
                 }
-                Err(failure) => open.failure = Some(failure),
+                Err(failure) => {
+                    open.earlier_failure = Some(failure);
+                    app.keep = Some("runs-earlier");
+                }
             }
         },
     );
@@ -525,7 +537,13 @@ pub fn ask_delete(app: &mut App, task: &Task) {
         action: "Delete task".into(),
         danger: true,
         run: Box::new(move |app| {
-            app.focus = Some("task-new".into());
+            // The form takes the place of “New task”.
+            let next = if state(app).draft.open {
+                "task-prompt"
+            } else {
+                "task-new"
+            };
+            app.focus = Some(next.into());
             delete(app, &copy);
         }),
     });

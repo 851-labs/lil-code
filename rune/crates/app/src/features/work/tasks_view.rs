@@ -555,7 +555,10 @@ fn history(app: &App, task: &Task, open: &History, k: &Kit, h24: bool) -> El {
     }
     list = list.children(page.runs.iter().map(|run| run_row(app, task, run, k, h24)));
     if page.before.is_some() {
-        list = list.child(row().child(ui::button(
+        if let Some(failure) = &open.earlier_failure {
+            list = list.child(ui::failure(k, failure).key("earlier-failure"));
+        }
+        list = list.child(row().key("runs-earlier-row").child(ui::button(
             k,
             "runs-earlier",
             if open.loading_earlier {

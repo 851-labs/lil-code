@@ -1367,3 +1367,95 @@ fn turning_tasks_on_doesnt_promise_runs_that_cant_happen() {
         "one never ran, and never will: {words}"
     );
 }
+
+fn focus_after(ui: &mut Ui) -> String {
+    for _ in 0..200 {
+        ui.settle();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    ui.focused()
+}
+
+#[test]
+fn deleting_with_the_form_open_keeps_focus() {
+    let mut ui = Ui::start();
+    let project = ui.project("Website");
+    enable(&ui);
+    event_task(&ui, &project, "hello");
+    open_tasks(&mut ui);
+    ui.space("button", "New task");
+    ui.until_focused("Prompt");
+    ui.fill("Prompt", "half written");
+    ui.space("button", "Delete: hello");
+    ui.space("button", "Delete task");
+    ui.until("the task to go", |app| {
+        (app.features.work.tasks.list.as_ref()).is_some_and(|list| list.tasks.is_empty())
+    });
+    let at = focus_after(&mut ui);
+    assert!(!at.is_empty());
+}
+
+#[test]
+fn earlier_runs_that_fail_say_so_in_sight() {
+    let mut ui = Ui::start();
+    let project = ui.project("Website");
+    enable(&ui);
+    let task = event_task(&ui, &project, "hello");
+    for n in 1..=22 {
+        ui.call(
+            "task.trigger",
+            json!({"requestId": fresh_id(), "taskId": task,
+            "eventType": "build.done", "eventId": format!("build-{n}")}),
+        );
+        latest(&mut ui, &task, "completed");
+    }
+    open_tasks(&mut ui);
+    ui.resize(760.0, 480.0);
+    ui.space("button", "Show runs: hello");
+    ui.until_shown("button", "Show earlier runs");
+    ui.rt().focus_by_role("button", "Show earlier runs");
+    ui.settle();
+    ui.pause();
+    assert!(ui.tab_reaches("Show earlier runs"));
+    ui.pause();
+    ui.server.stop();
+    ui.until("offline", |app| !app.live);
+    ui.pause();
+    ui.key(rune::Key::Text(" ".into()));
+    ui.until("the refusal", |app| {
+        app.features
+            .work
+            .tasks
+            .history
+            .as_ref()
+            .is_some_and(|open| open.earlier_failure.is_some())
+    });
+    ui.pause();
+    ui.snap("earlier-failed");
+    assert_eq!(ui.focused(), "Show earlier runs");
+    let alerts = ui.rt().elements();
+    let alert = alerts
+        .iter()
+        .find(|e| e.key.as_deref() == Some("earlier-failure"));
+    assert!(alert.is_some_and(|e| e.rect[1] > 0.0 && e.rect[1] + e.rect[3] < 480.0));
+}
+
+#[test]
+fn a_lost_agent_keeps_focus() {
+    use crate::recovery::{Act, tapped};
+    let (mut ui, tap) = tapped(Server::start());
+    ui.rt().poll = crate::shell::spec().poll;
+    let project = ui.project("Website");
+    let parent = start_thread(&ui, Some(&project), "read", "wait");
+    thread_is(&mut ui, &parent, "running");
+    open_agents(&mut ui, &parent);
+    ui.until_shown("button", "Start agent");
+    ui.fill("What should the agent do?", "hello");
+    tap.set("subagent.start", Act::LoseReply);
+    ui.space("button", "Start agent");
+    ui.until("the loss", |app| app.unresolved.len() == 1);
+    ui.pause();
+    ui.settle();
+    ui.snap("agent-lost");
+    assert!(!ui.focused().is_empty());
+}

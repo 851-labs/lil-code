@@ -60,7 +60,7 @@ fn revoked(app: &App, k: &Kit) -> Option<El> {
     callout = match app.features.connection.saved.way {
         Some(Way::Mac) => callout
             .says("Access was removed", "The server stopped accepting this app’s token, so everything it had loaded was cleared. Renew access to reconnect.")
-            .child(row().child(ui::button(
+            .child(row().key("renew-row").child(ui::button(
                 k,
                 "renew",
                 "Renew access…",
@@ -154,7 +154,7 @@ fn choice(k: &Kit) -> El {
 }
 
 fn back(k: &Kit) -> El {
-    row().child(ui::button(
+    row().key("back-row").child(ui::button(
         k,
         "back",
         "Back",
@@ -410,7 +410,7 @@ fn installed(app: &App, running: bool, k: &Kit) -> Option<El> {
                 "{are} off until you add {them} to the server’s options.\n{}",
                 paths.join("\n")
             ))
-            .child(row().child(ui::button(
+            .child(row().key("use-installed-row").child(ui::button(
                 k,
                 "use-installed",
                 if names.len() == 1 {

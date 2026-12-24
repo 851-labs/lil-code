@@ -232,17 +232,24 @@ pub fn check(app: &mut App) {
                     state.service = Some(ServiceState::Occupied);
                     state.problem =
                         Some((ServiceProblem::Occupied.into(), Doing::Connecting(Way::Mac)));
-                    app.reveal = Some("problem".into());
+                    show_problem(app);
                 }
                 Ok(service) => state.service = Some(service),
                 Err(failure) => {
                     state.service = None;
                     state.problem = Some((failure, Doing::Connecting(Way::Mac)));
-                    app.reveal = Some("problem".into());
+                    show_problem(app);
                 }
             }
         },
     );
+}
+
+/// Bring the problem into view, unless someone may be typing in the options.
+fn show_problem(app: &mut App) {
+    if !setup(app).options_open {
+        app.reveal = Some("problem".into());
+    }
 }
 
 /// Fill in the tools found on this computer, except where a path is typed.

@@ -49,19 +49,19 @@ pub(super) fn view(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         let known =
             |failure: &&lil_rune_core::Failure| state.accounts.loaded && app.bannered(failure);
         if let Some(failure) = state.accounts.failure.as_ref().filter(|f| !known(f)) {
-            page = page
-                .child(ui::failure(k, failure))
-                .child(row().child(ui::button(
-                    k,
-                    "accounts-retry",
-                    "Try again",
-                    ButtonVariant::Neutral,
-                    true,
-                    |app, _| {
-                        app.pass("accounts-retry", "settings-tab-Accounts");
-                        super::refresh(app, &Hint::Everything);
-                    },
-                )));
+            page =
+                page.child(ui::failure(k, failure))
+                    .child(row().key("accounts-retry-row").child(ui::button(
+                        k,
+                        "accounts-retry",
+                        "Try again",
+                        ButtonVariant::Neutral,
+                        true,
+                        |app, _| {
+                            app.pass("accounts-retry", "settings-tab-Accounts");
+                            super::refresh(app, &Hint::Everything);
+                        },
+                    )));
         }
         if !state.accounts.loaded && state.accounts.failure.is_none() {
             page = page.child(ui::loading(k, "Loading accounts").key("loading"));

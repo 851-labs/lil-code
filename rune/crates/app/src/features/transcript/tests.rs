@@ -2495,3 +2495,38 @@ fn more_deep_in_a_conversation() {
     }
     assert!(!now.is_empty(), "lost, then Tab: {path:?}");
 }
+
+#[test]
+fn long_words_in_a_question_show_whole() {
+    let mut ui = Ui::start();
+    let owner = device(&mut ui);
+    let snapshot = json!({"seq": 1, "thread": thread(&owner, "waiting"),
+        "turns": [turn(1, "waiting")], "pending": [], "before": null, "items": []});
+    let path = "/srv/projects/work/production/services/billing/migrations/20261224_drop_old_invoices_and_customers_tables_for_good_without_backup.sql";
+    let field = json!({"fieldId": "1", "question": format!("Run {path}?"), "allowText": false,
+        "header": "Migration",
+        "options": [{"label": path, "description": path}, {"label": "No", "description": ""}]});
+    let activity = json!({"seq": 1, "threadId": "t", "turnId": "u1", "ownerId": owner,
+        "events": [], "pending": {"threadId": "t", "turnId": "u1", "questionId": "q",
+            "expiresAt": now() + 60_000, "fields": [field]}});
+    show(&mut ui, snapshot, Some(activity));
+    for (w, h, pane) in [
+        (1240.0, 800.0, false),
+        (760.0, 480.0, false),
+        (760.0, 480.0, true),
+    ] {
+        ui.resize(w, h);
+        if pane {
+            ui.act(|app| app.show_pane(crate::Pane::Files));
+        }
+        ui.pause();
+        ui.snap(&format!("question-{w}-{pane}"));
+    }
+    // 140 characters can't fit on one line of 414 points.
+    let all = ui.rt().elements();
+    let option = all
+        .iter()
+        .find(|e| e.key.as_deref() == Some("option-0-0"))
+        .unwrap();
+    assert!(option.rect[3] > 60.0, "one line each: {:?}", option.rect);
+}

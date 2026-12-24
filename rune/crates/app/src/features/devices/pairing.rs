@@ -572,7 +572,7 @@ pub(super) fn view(app: &App, k: &Kit) -> El {
                 .w_full()
                 .gap(8.0)
                 .child(ui::failure(k, failure))
-                .child(row().child(ui::button(
+                .child(row().key("devices-reload-row").child(ui::button(
                     k,
                     "devices-reload",
                     "Try again",
@@ -629,14 +629,19 @@ fn reach(app: &App, group: &Group, k: &Kit) -> Option<El> {
         Callout::warning()
             .wrap_anywhere()
             .says(title, words)
-            .child(row().py(4.0).child(ui::button(
-                k,
-                "devices-connection",
-                "Connection settings",
-                ButtonVariant::Neutral,
-                true,
-                |app, _| app.open_settings(Section::Connection),
-            )))
+            .child(
+                row()
+                    .key("devices-connection-row")
+                    .py(4.0)
+                    .child(ui::button(
+                        k,
+                        "devices-connection",
+                        "Connection settings",
+                        ButtonVariant::Neutral,
+                        true,
+                        |app, _| app.open_settings(Section::Connection),
+                    )),
+            )
             .build(k)
             .key("devices-reach")
             .role("status"),
@@ -662,6 +667,7 @@ fn members(app: &App, group: &Group, k: &Kit) -> El {
         list = list.child(member(app, group, device, k));
     }
     col()
+        .key("devices-members")
         .w_full()
         .gap(8.0)
         .child(list)
@@ -792,7 +798,7 @@ fn inviting(app: &App, group: &Group, k: &Kit) -> El {
          instead. Repositories and Codex or Claude sign-ins stay on each computer.",
     ))
     .children(state.invite_failure.as_ref().map(|f| ui::failure(k, f)))
-    .child(row().child(ui::button(
+    .child(row().key("device-invite-row").child(ui::button(
         k,
         "device-invite",
         if state.inviting {
@@ -872,6 +878,7 @@ fn invitation(app: &App, shown: &Shown, k: &Kit) -> El {
                 .w_full()
                 .gap(8.0)
                 .flex_wrap()
+                .key("invitation-buttons")
                 .child(ui::button(
                     k,
                     "invitation-copy",

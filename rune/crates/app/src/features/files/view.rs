@@ -290,7 +290,7 @@ fn folders(app: &App, k: &Kit) -> El {
             .padding(12.0)
             .gap(10.0)
             .child(ui::failure(k, failure))
-            .child(row().child(ui::button(
+            .child(row().key("files-again-row").child(ui::button(
                 k,
                 "files-again",
                 "Try again",

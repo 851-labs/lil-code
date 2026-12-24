@@ -149,7 +149,7 @@ pub(super) fn view(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
                 .w_full()
                 .gap(12.0)
                 .child(ui::failure(k, failure))
-                .child(row().child(ui::button(
+                .child(row().key("general-retry-row").child(ui::button(
                     k,
                     "general-retry",
                     "Try again",
@@ -271,7 +271,7 @@ fn defaults(
             Callout::warning()
                 .wrap_anywhere()
                 .says("These defaults don’t work together", words)
-                .child(row().child(ui::button(
+                .child(row().key("fix-defaults-row").child(ui::button(
                     k,
                     "fix-defaults",
                     &label,

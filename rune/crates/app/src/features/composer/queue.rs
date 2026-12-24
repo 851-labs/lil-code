@@ -585,7 +585,7 @@ fn line(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, count: usize) -> 
     let whole = app.features.composer.open.queue.whole.as_ref() == Some(&id);
     let first = first_line(&item.prompt);
     // One line may still be too long for the panel.
-    let long = whole || first.ends_with('…') || first.chars().count() > 30;
+    let long = whole || first.ends_with('…') || first.chars().count() > 12;
     let prompt = if whole {
         let all = text(ui::visible(item.prompt.trim()))
             .font(k.ty.ui)
@@ -594,7 +594,19 @@ fn line(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, count: usize) -> 
             .wrap_anywhere()
             .selectable(true);
         let label = format!("All of prompt {position}");
-        ui::overflowing(app, k, "queue-whole", &label, (20.0, 140.0), all)
+        let more = app.overflow.contains("queue-whole");
+        col()
+            .w_full()
+            .gap(4.0)
+            .child(ui::overflowing(
+                app,
+                k,
+                "queue-whole",
+                &label,
+                (20.0, 140.0),
+                all,
+            ))
+            .children(more.then(|| ui::more(k)))
     } else {
         text(first.clone())
             .font(k.ty.ui)
@@ -665,6 +677,7 @@ fn line(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, count: usize) -> 
             &format!("{label} {position}"),
             true,
             move |app, _| {
+                app.overflow.remove("queue-whole");
                 let queue = &mut app.features.composer.open.queue;
                 queue.whole = (!whole).then(|| shown.clone());
             },
