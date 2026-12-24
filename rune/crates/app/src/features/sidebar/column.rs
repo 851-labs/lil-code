@@ -276,8 +276,9 @@ fn notes(app: &App, k: &Kit) -> Vec<El> {
             ),
         );
     }
-    let stale = loads.failure.as_ref().filter(|_| loads.ready);
-    if let Some(failure) = stale.or(loads.sidebar_failure.as_ref()) {
+    // Until there's a list, `body` says what went wrong.
+    let stale = loads.failure.as_ref().or(loads.sidebar_failure.as_ref());
+    if let Some(failure) = stale.filter(|_| loads.ready) {
         say(
             "stale-list",
             format!("The list may be out of date. {failure}"),

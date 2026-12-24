@@ -981,6 +981,22 @@ fn a_failed_reload_keeps_the_list_and_offers_a_retry() {
 }
 
 #[test]
+fn a_list_that_never_loaded_says_so_once() {
+    let mut ui = Ui::start();
+    ui.server.stop();
+    ui.act(|app| {
+        app.features.sidebar = Default::default();
+        super::load::reload(app);
+    });
+    ui.until("both failures", |app| {
+        let loads = &app.features.sidebar.loads;
+        loads.failure.is_some() && loads.sidebar_failure.is_some()
+    });
+    assert_eq!(ui.rt().find_all_by_role("button", "Try again").len(), 1);
+    assert!(!ui.tree().contains("The list may be out of date."));
+}
+
+#[test]
 fn a_full_column_looks_right() {
     let mut ui = Ui::start();
     let api = ui.project("api");
