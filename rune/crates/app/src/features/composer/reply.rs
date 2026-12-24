@@ -476,10 +476,16 @@ fn footer(app: &App, k: &Kit, thread: &Thread, action: Option<&str>) -> El {
         facts.push(parts::device_name(&thread.owner_id));
     }
     let project = thread.project_id.as_deref().and_then(|id| app.project(id));
-    if let Some(path) = &thread.path {
-        facts.push(ui::visible(path));
-    } else if let Some(project) = project {
-        facts.push(ui::visible(&project.name));
+    let folder = |path: &String| path.rsplit('/').next().map(ui::visible);
+    match (project, &thread.path) {
+        (Some(project), path) => {
+            facts.push(ui::visible(&project.name));
+            if path.is_some() && project.path.is_some() && *path != project.path {
+                facts.push("Its own worktree".into());
+            }
+        }
+        (None, Some(path)) => facts.extend(folder(path)),
+        (None, None) => {}
     }
     // The keys matter least here, and the button beside them says the same.
     let hint = action.filter(|_| room(app) >= HINT_MIN).map(|action| {

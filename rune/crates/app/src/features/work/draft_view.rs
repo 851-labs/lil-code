@@ -327,12 +327,12 @@ fn access(draft: &Draft, k: &Kit) -> El {
         ),
         (
             Access::Read,
-            "Read files",
+            "Read only",
             "The agent can look at the project but not change it.",
         ),
         (
             Access::Edit,
-            "Edit files",
+            "Edit and run",
             "The agent asks before each edit or command. A run waits until you answer, and holds the project meanwhile.",
         ),
     ] {

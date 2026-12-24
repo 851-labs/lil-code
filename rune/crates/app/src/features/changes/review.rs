@@ -105,8 +105,8 @@ pub(super) fn commit(app: &mut App) {
             if let Ok(made) = &result {
                 app.notify(format!("Committed {}", words::sha(&made.commit)));
                 typed(app, &place, |draft, _| draft.committed(&message));
-                if super::at(app, &place) {
-                    tree(app).review = None;
+                if super::at(app, &place) && tree(app).review.take().is_some() {
+                    app.focus = Some("tree-refresh".into());
                 }
             }
             tree::wrote(
@@ -121,16 +121,28 @@ pub(super) fn commit(app: &mut App) {
     );
 }
 
-/// What's missing from the form, if anything.
-fn problem(message: &str, name: &str, email: &str) -> Option<&'static str> {
+#[derive(Clone, Copy, PartialEq)]
+enum Part {
+    Message,
+    Author,
+}
+
+/// What's missing from the form, if anything, and where.
+fn problem(message: &str, name: &str, email: &str) -> Option<(Part, &'static str)> {
     if message.is_empty() {
-        Some("Write a commit message.")
+        Some((Part::Message, "Write a commit message."))
     } else if message.len() > MESSAGE_BYTES {
-        Some("That message is too long. Keep it under 16 KB.")
+        Some((
+            Part::Message,
+            "That message is too long. Keep it under 16 KB.",
+        ))
     } else if name.is_empty() || email.is_empty() {
-        Some("Add the author’s name and email.")
+        Some((Part::Author, "Add the author’s name and email."))
     } else if [name, email].iter().any(|v| v.contains(['<', '>', '\n'])) {
-        Some("The name and email can’t contain angle brackets.")
+        Some((
+            Part::Author,
+            "The name and email can’t contain angle brackets.",
+        ))
     } else {
         None
     }
@@ -154,9 +166,10 @@ pub(super) fn view(app: &App, k: &Kit) -> El {
             "review-back",
             &rune_kit::glyphs::CHEVRON_LEFT,
             "Back to files",
-            |app: &mut App, _: &mut Tx| {
+            |app: &mut App, tx: &mut Tx| {
                 tree(app).review = None;
                 tree(app).trouble = None;
+                tx.focus_when_shown("review", tx.by_keys());
             },
         ))
         .child(
@@ -265,6 +278,11 @@ fn form(app: &App, review: &Review, ready: bool, k: &Kit) -> El {
         draft.name.text.trim(),
         draft.email.text.trim(),
     );
+    // Drawn once, beside the button, and read with the field it's about.
+    let told = |part: Part, control: El| match problem {
+        Some((place, words)) if place == part => control.append_control_description(words),
+        _ => control,
+    };
     let action = match &review.status.branch {
         _ if state.busy => "Committing…".to_owned(),
         Some(branch) => format!("Commit to {}", words::brief(branch, SHOWN)),
@@ -275,7 +293,8 @@ fn form(app: &App, review: &Review, ready: bool, k: &Kit) -> El {
         .w_full()
         .padding(12.0)
         .gap(8.0)
-        .child(
+        .child(told(
+            Part::Message,
             TextArea::new(&draft.message)
                 .label("Commit message")
                 .placeholder("Commit message")
@@ -290,12 +309,13 @@ fn form(app: &App, review: &Review, ready: bool, k: &Kit) -> El {
                 })
                 .build(k)
                 .key("commit-message"),
-        )
+        ))
         .child(
             row()
                 .w_full()
                 .gap(8.0)
-                .child(half(
+                .child(half(told(
+                    Part::Author,
                     TextInput::new(&draft.name)
                         .label("Author name")
                         .placeholder("Author name")
@@ -303,8 +323,9 @@ fn form(app: &App, review: &Review, ready: bool, k: &Kit) -> El {
                         .on_edit(|app: &mut App| &mut tree(app).draft.name)
                         .build(k)
                         .key("author-name"),
-                ))
-                .child(half(
+                )))
+                .child(half(told(
+                    Part::Author,
                     TextInput::new(&draft.email)
                         .label("Author email")
                         .placeholder("Author email")
@@ -312,7 +333,7 @@ fn form(app: &App, review: &Review, ready: bool, k: &Kit) -> El {
                         .on_edit(|app: &mut App| &mut tree(app).draft.email)
                         .build(k)
                         .key("author-email"),
-                )),
+                ))),
         )
         .child(
             row()
@@ -320,7 +341,7 @@ fn form(app: &App, review: &Review, ready: bool, k: &Kit) -> El {
                 .gap(8.0)
                 .items_center()
                 .child(
-                    text(problem.unwrap_or_default())
+                    text(problem.map_or("", |(_, words)| words))
                         .font(k.ty.small)
                         .color(k.c.text_muted)
                         .grow(1.0)
@@ -328,14 +349,21 @@ fn form(app: &App, review: &Review, ready: bool, k: &Kit) -> El {
                         .min_w(0.0)
                         .wrap(),
                 )
-                .child(ui::button(
-                    k,
-                    "commit",
-                    &action,
-                    ButtonVariant::Contrast,
-                    ready && problem.is_none(),
-                    |app, _| commit(app),
-                )),
+                .child(
+                    ui::button(
+                        k,
+                        "commit",
+                        &action,
+                        ButtonVariant::Contrast,
+                        ready && problem.is_none(),
+                        |app, tx| {
+                            // The button is off until this is answered.
+                            tx.focus("commit-message", tx.by_keys());
+                            commit(app);
+                        },
+                    )
+                    .append_control_description(problem.map_or("", |(_, words)| words)),
+                ),
         )
 }
 

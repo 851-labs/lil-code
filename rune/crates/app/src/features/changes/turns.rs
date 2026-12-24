@@ -496,8 +496,9 @@ fn finished(app: &App, thread: &Thread, state: &Turns, saved: &Saved, k: &Kit) -
                     "restore",
                     &restore::ICON,
                     &format!("Restore {}", entry.name()),
-                    move |app: &mut App, _: &mut Tx| {
+                    move |app: &mut App, tx: &mut Tx| {
                         restore::open(app, turn.clone(), path.clone());
+                        tx.focus_when_shown("restore-back", tx.by_keys());
                     },
                 )]
             },

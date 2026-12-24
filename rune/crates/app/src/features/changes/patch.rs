@@ -413,6 +413,8 @@ pub(super) fn list(
             .items_center()
             .radius(k.radius.sm)
             .hover_fill(k.c.hover)
+            .focusable(true)
+            .focus_ring(2.0, -2.0, k.c.border_focus)
             .child(letter(k, &entry.status))
             .child(
                 text(name)
@@ -462,6 +464,8 @@ pub(super) fn summary(
         .gap(6.0)
         .items_center()
         .hover_fill(k.c.hover)
+        .focusable(true)
+        .focus_ring(2.0, -2.0, k.c.border_focus)
         .child(
             rune::icon(
                 if open {

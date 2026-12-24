@@ -33,6 +33,7 @@ pub(super) struct Worktrees {
     failure: Option<Failure>,
     /// Being checked or removed.
     busy: Option<String>,
+    removing: bool,
     trouble: Option<Failure>,
     lost: Option<Lost>,
 }
@@ -148,6 +149,19 @@ fn title(app: &App, id: &str) -> String {
     }
 }
 
+/// The title, with part of the ID when another worktree has the same one.
+fn distinct(app: &App, id: &str) -> String {
+    let name = title(app, id);
+    let list = app.features.changes.worktrees.list.iter().flatten();
+    let twins = list.filter(|tree| title(app, &tree.thread_id) == name);
+    if twins.count() > 1 {
+        let start: String = id.chars().take(8).collect();
+        format!("{name} ({start})")
+    } else {
+        name
+    }
+}
+
 /// Look again right before asking, so the question is about what's there now.
 fn check(app: &mut App, thread: String) {
     let Some(project_id) = project(app) else {
@@ -210,7 +224,7 @@ fn ask(app: &mut App, project: String, tree: ManagedTree) {
         .affected_thread_ids
         .iter()
         .take(5)
-        .map(|id| format!("• {}", title(app, id)))
+        .map(|id| format!("• {}", distinct(app, id)))
         .collect();
     let more = tree.affected_thread_ids.len().saturating_sub(names.len());
     if more > 0 {
@@ -228,7 +242,10 @@ fn ask(app: &mut App, project: String, tree: ManagedTree) {
         ),
         action: "Remove worktree".into(),
         danger: true,
-        run: Box::new(move |app| remove(app, project, thread, state)),
+        run: Box::new(move |app| {
+            app.focus = Some("worktrees-refresh".into());
+            remove(app, project, thread, state);
+        }),
     });
 }
 
@@ -242,6 +259,7 @@ fn remove(app: &mut App, project_id: String, thread: String, expected: String) {
     let request_id = fresh_id();
     let name = title(app, &thread);
     state(app).busy = Some(thread.clone());
+    state(app).removing = true;
     let input = RemoveTree {
         request_id: request_id.clone(),
         project_id: project_id.clone(),
@@ -265,6 +283,7 @@ fn remove(app: &mut App, project_id: String, thread: String, expected: String) {
             }
             let state = state(app);
             state.busy = None;
+            state.removing = false;
             match result {
                 Ok(_) => {}
                 Err(failure) if failure.uncertain() => {
@@ -365,7 +384,7 @@ fn card(
     free: bool,
     k: &Kit,
 ) -> El {
-    let name = title(app, &tree.thread_id);
+    let name = distinct(app, &tree.thread_id);
     let working = state.busy.as_ref() == Some(&tree.thread_id);
     let (words, detail) = match tree.state.as_str() {
         "clean" if tree.expected_state.is_some() => (
@@ -428,13 +447,18 @@ fn card(
         let id = tree.thread_id.clone();
         let ready = free && app.allows(methods::WORKTREE_REMOVE, app.on_project());
         actions = actions.child(
-            rune_kit::Button::new(if working { "Checking…" } else { "Remove…" })
-                .variant(ButtonVariant::Neutral)
-                .disabled(!ready)
-                .on_press(move |app: &mut App, _: &mut Tx| check(app, id.clone()))
-                .build(k)
-                .label(format!("Remove the worktree of {name}"))
-                .key("remove"),
+            rune_kit::Button::new(match (working, state.removing) {
+                (true, true) => "Removing…",
+                (true, false) => "Checking…",
+                _ => "Remove…",
+            })
+            .variant(ButtonVariant::Neutral)
+            // On while it looks, so it keeps the keyboard focus.
+            .disabled(!(ready || working && !state.removing))
+            .on_press(move |app: &mut App, _: &mut Tx| check(app, id.clone()))
+            .build(k)
+            .label(format!("Remove the worktree of {name}"))
+            .key("remove"),
         );
     }
     let mut card = ui::card(k)

@@ -267,7 +267,10 @@ fn ask(app: &mut App) {
             "Restore file".into()
         },
         danger: true,
-        run: Box::new(move |app| send(app, turn, path, state)),
+        run: Box::new(move |app| {
+            app.focus = Some("restore-back".into());
+            send(app, turn, path, state);
+        }),
     });
 }
 
@@ -311,7 +314,10 @@ fn send(app: &mut App, turn: String, path: String, state: String) {
             };
             page.sending = false;
             match result {
-                Ok(_) => app.features.changes.turns.restore = None,
+                Ok(_) => {
+                    app.features.changes.turns.restore = None;
+                    app.focus = Some("turn-files".into());
+                }
                 Err(failure) if failure.uncertain() => {
                     page.lost = Some(Lost {
                         request: request_id,
@@ -348,7 +354,10 @@ pub(super) fn view(app: &App, k: &Kit) -> El {
                 "restore-back",
                 &rune_kit::glyphs::CHEVRON_LEFT,
                 "Back to changes",
-                |app: &mut App, _: &mut Tx| app.features.changes.turns.restore = None,
+                |app: &mut App, tx: &mut Tx| {
+                    app.features.changes.turns.restore = None;
+                    tx.focus_when_shown("turn-files", tx.by_keys());
+                },
             ))
             .child(
                 text(format!("Restore {}", words::name(&page.path)))

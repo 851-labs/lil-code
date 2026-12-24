@@ -516,6 +516,10 @@ fn confirm(app: &App, k: &Kit, layer: &mut Vec<El>) {
                     if let Some(ask) = app.confirm.take() {
                         (ask.run)(app);
                     }
+                    // Asked for now, or the closing dialog would hand focus back.
+                    if let Some(key) = app.focus.take() {
+                        tx.focus_when_shown(key, tx.by_keys());
+                    }
                     if app.quitting {
                         tx.quit();
                     }

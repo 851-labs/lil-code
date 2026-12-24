@@ -174,6 +174,13 @@ fn line(k: &Kit, words: &str) -> El {
         .wrap()
 }
 
+/// When a file takes the list's place, the way back is the first thing there.
+fn follow(app: &App, tx: &mut Tx) {
+    if app.inspector.shown_width() < WIDE && app.features.files.doc.is_some() {
+        tx.focus_when_shown("files-close", tx.by_keys());
+    }
+}
+
 // Browsing
 
 fn browser(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
@@ -186,7 +193,8 @@ fn browser(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .on_change(|app: &mut App, _| search::edited(app))
         .on_submit(|app: &mut App, _: &mut Tx| search::run(app));
     if !state.search.edit.text.is_empty() {
-        field = field.clear_button().on_action(|app: &mut App, _| {
+        field = field.clear_button().on_action(|app: &mut App, tx| {
+            tx.focus("files-search", tx.by_keys());
             app.features.files.search.edit.replace_text("");
             search::edited(app);
         });
@@ -329,7 +337,10 @@ fn folders(app: &App, k: &Kit) -> El {
         }
     })
     .open_on_click(true)
-    .on_open(|app: &mut App, id, _| browse::pressed(app, id))
+    .on_open(|app: &mut App, id, tx| {
+        browse::pressed(app, id);
+        follow(app, tx);
+    })
     .on_toggle(|app: &mut App, id, open, _| browse::toggled(app, id, open))
     .scroll_bar(true)
     .build(app, k);
@@ -427,7 +438,10 @@ fn found(app: &App, k: &Kit) -> El {
             .badge(spot.line.to_string()),
     })
     .open_on_click(true)
-    .on_open(|app: &mut App, id, _| search::pressed(app, id))
+    .on_open(|app: &mut App, id, tx| {
+        search::pressed(app, id);
+        follow(app, tx);
+    })
     .scroll_bar(true)
     .build(app, k);
     col().w_full().gap(6.0).child(status).child(
@@ -534,7 +548,13 @@ fn header(app: &App, doc: &Doc, wide: bool, writable: bool, k: &Kit) -> El {
                 ButtonVariant::Neutral
             },
             ready,
-            |app, _| doc::save(app),
+            |app, tx| {
+                // Saving turns this button off.
+                if let Some(doc) = &app.features.files.doc {
+                    tx.focus(doc.editor(), tx.by_keys());
+                }
+                doc::save(app);
+            },
         ));
     }
     head.children(after)
@@ -542,7 +562,7 @@ fn header(app: &App, doc: &Doc, wide: bool, writable: bool, k: &Kit) -> El {
 
 fn editor(doc: &Doc, room: f32, writable: bool, k: &Kit) -> El {
     let editor = CodeEditor::new(&doc.edit)
-        .key(format!("files-editor-{}", doc.mount))
+        .key(doc.editor())
         .language_opt(doc.language.map(str::to_owned))
         .label(format!("Contents of {}", doc.title()))
         .plain()

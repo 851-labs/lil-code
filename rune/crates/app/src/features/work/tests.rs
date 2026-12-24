@@ -209,7 +209,7 @@ fn a_schedule_is_checked_previewed_and_kept_exactly() {
     );
     tap(&mut ui, "combobox", "Agent");
     tap(&mut ui, "option", "Test agent");
-    tap(&mut ui, "radio", "Read files");
+    tap(&mut ui, "radio", "Read only");
     tap(&mut ui, "switch", "Repeat");
     ui.act(|app| {
         tasks::state(app).draft.every = Default::default();

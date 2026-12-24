@@ -343,46 +343,72 @@ struct Plan {
     draft: bool,
 }
 
+impl Pulls {
+    fn lists(&self, number: u32) -> bool {
+        let list = self.list.as_ref();
+        list.is_some_and(|list| list.pulls.iter().any(|pull| pull.number == number))
+    }
+}
+
+/// Where in the form something is missing.
+#[derive(Clone, Copy, PartialEq)]
+enum Part {
+    Checkout,
+    Repository,
+    Base,
+    Title,
+    Body,
+}
+
 /// What would be published, or what's missing.
-fn plan(app: &App) -> Result<Plan, &'static str> {
-    let place = place(app).ok_or("The checkout hasn’t loaded yet.")?;
+fn plan(app: &App) -> Result<Plan, (Part, &'static str)> {
+    let place = place(app).ok_or((Part::Checkout, "The checkout hasn’t loaded yet."))?;
     let state = &app.features.changes;
     let draft = &state.pulls.draft;
-    let repository =
-        repository(&draft.repository.text).ok_or("Enter the repository as owner/name.")?;
+    let repository = repository(&draft.repository.text)
+        .ok_or((Part::Repository, "Enter the repository as owner/name."))?;
     let status = state
         .tree
         .status
         .as_ref()
-        .ok_or("The checkout hasn’t loaded yet.")?;
-    let head = status
-        .branch
-        .clone()
-        .ok_or("The checkout isn’t on a branch. Switch to one first.")?;
+        .ok_or((Part::Checkout, "The checkout hasn’t loaded yet."))?;
+    let head = status.branch.clone().ok_or((
+        Part::Checkout,
+        "The checkout isn’t on a branch. Switch to one first.",
+    ))?;
     let commit = status
         .head
         .clone()
-        .ok_or("This branch has no commits yet.")?;
+        .ok_or((Part::Checkout, "This branch has no commits yet."))?;
     let base = draft.base.text.trim().to_owned();
     if base.is_empty() {
-        return Err("Enter the branch to merge into.");
+        return Err((Part::Base, "Enter the branch to merge into."));
     }
     if base == head {
-        return Err("Create a branch for your work first. It can’t merge into itself.");
+        return Err((
+            Part::Base,
+            "Create a branch for your work first. It can’t merge into itself.",
+        ));
     }
     let ascii = |name: &str| name.is_ascii() && name.len() <= 250;
     if !ascii(&base) || !ascii(&head) {
-        return Err("A pull request branch can only use plain letters, numbers and symbols.");
+        return Err((
+            Part::Base,
+            "A pull request branch can only use plain letters, numbers and symbols.",
+        ));
     }
     let title = draft.title.text.trim().to_owned();
     if title.is_empty() {
-        return Err("Write a title.");
+        return Err((Part::Title, "Write a title."));
     }
     if title.len() > TITLE_BYTES || title.contains(char::is_control) {
-        return Err("Keep the title to one line, under 256 bytes.");
+        return Err((Part::Title, "Keep the title to one line, under 256 bytes."));
     }
     if draft.body.text.len() > BODY_BYTES {
-        return Err("The description is too long. Keep it under 64 KB.");
+        return Err((
+            Part::Body,
+            "The description is too long. Keep it under 64 KB.",
+        ));
     }
     let body = draft.body.text.trim_end();
     Ok(Plan {
@@ -429,7 +455,11 @@ fn ask(app: &mut App) {
         ),
         action: "Publish".into(),
         danger: false,
-        run: Box::new(move |app| publish(app, plan)),
+        run: Box::new(move |app| {
+            // The button that asked is off until GitHub answers.
+            app.focus = Some("pulls-back".into());
+            publish(app, plan);
+        }),
     });
 }
 
@@ -631,11 +661,12 @@ fn list(app: &App, k: &Kit) -> El {
         "New pull request",
         ButtonVariant::Contrast,
         named.is_some() && may,
-        |app, _| {
+        |app, tx| {
             let state = pulls(app);
             state.page = Page::Create;
             state.trouble = None;
             tree::refresh(app, true);
+            tx.focus_when_shown("pull-title", tx.by_keys());
         },
     ));
     page = page.child(tools.key("tools"));
@@ -705,6 +736,8 @@ fn pull_row(k: &Kit, pull: &Pull) -> El {
         .gap(4.0)
         .radius(k.radius.sm)
         .hover_fill(k.c.hover)
+        .focusable(true)
+        .focus_ring(2.0, -2.0, k.c.border_focus)
         .child(
             row()
                 .w_full()
@@ -731,9 +764,10 @@ fn pull_row(k: &Kit, pull: &Pull) -> El {
             .w_full()
             .wrap_anywhere(),
         )
-        .on_press(move |app: &mut App, _: &mut Tx| {
+        .on_press(move |app: &mut App, tx: &mut Tx| {
             pulls(app).moved = None;
             open(app, number);
+            tx.focus_when_shown("pulls-back", tx.by_keys());
         })
 }
 
@@ -796,8 +830,15 @@ fn back(k: &Kit, title: &str) -> El {
             "pulls-back",
             &rune_kit::glyphs::CHEVRON_LEFT,
             "Back to pull requests",
-            |app: &mut App, _: &mut Tx| {
+            |app: &mut App, tx: &mut Tx| {
                 let state = pulls(app);
+                // Back to the control that led here.
+                let from = match state.page {
+                    Page::Read(number) if state.lists(number) => format!("pull-{number}"),
+                    Page::Read(_) => "repository".into(),
+                    _ => "pull-new".into(),
+                };
+                tx.focus_when_shown(from, tx.by_keys());
                 state.page = Page::List;
                 state.trouble = None;
                 if state.list.is_none() {
@@ -1082,6 +1123,12 @@ fn create(app: &App, k: &Kit) -> El {
     let draft = &state.draft;
     let status = app.features.changes.tree.status.as_ref();
     let plan = plan(app);
+    let missing = plan.as_ref().err().copied();
+    // Drawn once, beside the button, and read with the field it's about.
+    let told = |part: Part, control: El| match missing {
+        Some((where_, words)) if where_ == part => control.append_control_description(words),
+        _ => control,
+    };
     let mut page = col().child(back(k, "New pull request"));
     if let Some(lost) = &state.lost {
         page = page.child(unknown(k, lost).key("lost"));
@@ -1121,7 +1168,7 @@ fn create(app: &App, k: &Kit) -> El {
     };
     let dirty = status.is_some_and(|status| !status.files.is_empty());
     page = page
-        .child(field(k, "repository-field", "Repository", repository_field(app, k)))
+        .child(field(k, "repository-field", "Repository", told(Part::Repository, repository_field(app, k))))
         .child(field(k, "from-field", "From",
             text(from)
                 .font(k.ty.ui)
@@ -1130,30 +1177,30 @@ fn create(app: &App, k: &Kit) -> El {
                 .wrap_anywhere(),
         ))
         .child(field(k, "into-field", "Into",
-            TextInput::new(&draft.base)
+            told(Part::Base, TextInput::new(&draft.base)
                 .label("Into")
                 .width(None)
                 .on_edit(|app: &mut App| &mut pulls(app).draft.base)
                 .build(k)
-                .key("pull-base"),
+                .key("pull-base")),
         ))
         .child(field(k, "title-field", "Title",
-            TextInput::new(&draft.title)
+            told(Part::Title, TextInput::new(&draft.title)
                 .label("Title")
                 .width(None)
                 .on_edit(|app: &mut App| &mut pulls(app).draft.title)
                 .build(k)
-                .key("pull-title"),
+                .key("pull-title")),
         ))
         .child(field(k, "body-field", "Description",
-            TextArea::new(&draft.body)
+            told(Part::Body, TextArea::new(&draft.body)
                 .label("Description")
                 .width(None)
                 .auto_grow(4, 12)
                 .return_inserts_newline(true)
                 .on_edit(|app: &mut App| &mut pulls(app).draft.body)
                 .build(k)
-                .key("pull-body"),
+                .key("pull-body")),
         ))
         .child(
             Checkbox::new(draft.draft)
@@ -1181,23 +1228,26 @@ fn create(app: &App, k: &Kit) -> El {
             .gap(8.0)
             .items_center()
             .child(
-                small(k, plan.as_ref().err().copied().unwrap_or_default())
+                small(k, missing.map_or("", |(_, words)| words))
                     .grow(1.0)
                     .shrink()
                     .min_w(0.0),
             )
-            .child(ui::button(
-                k,
-                "pull-publish",
-                if publishing {
-                    "Publishing…"
-                } else {
-                    "Publish…"
-                },
-                ButtonVariant::Contrast,
-                ready,
-                |app, _| ask(app),
-            )),
+            .child(
+                ui::button(
+                    k,
+                    "pull-publish",
+                    if publishing {
+                        "Publishing…"
+                    } else {
+                        "Publish…"
+                    },
+                    ButtonVariant::Contrast,
+                    ready,
+                    |app, _| ask(app),
+                )
+                .append_control_description(missing.map_or("", |(_, words)| words)),
+            ),
     );
     scrolled(k, "pull-create", page)
 }

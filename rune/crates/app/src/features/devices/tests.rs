@@ -584,3 +584,16 @@ fn both_views_fit_the_smallest_window() {
     demo.ui.act(App::disconnect);
     assert!(demo.ui.app().features.devices.import.review.is_none());
 }
+
+#[test]
+fn an_invitation_is_made_and_replaced_by_keyboard() {
+    let mut ui = device();
+    devices(&mut ui);
+    ui.space("button", "Create invitation");
+    ui.until_focused("Copy code");
+    ui.space("button", "Replace");
+    ui.until_focused("Copy code");
+    ui.until_shown("button", "Replace");
+    ui.space("button", "Dismiss");
+    ui.until_focused("Create invitation");
+}

@@ -421,7 +421,10 @@ fn form(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
                 ButtonVariant::Contrast
             },
             ready && !state.gate.busy(),
-            |app, _| preview(app),
+            |app, tx| {
+                preview(app);
+                tx.focus_when_shown("import-preview", tx.by_keys());
+            },
         )))
 }
 
@@ -648,7 +651,10 @@ fn approve(app: &App, k: &Kit) -> El {
             },
             ButtonVariant::Contrast,
             state.confirmed && !state.importing,
-            |app, _| import(app),
+            |app, tx| {
+                import(app);
+                tx.focus_when_shown("composer-text", tx.by_keys());
+            },
         )))
 }
 

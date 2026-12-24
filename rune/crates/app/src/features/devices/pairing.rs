@@ -228,6 +228,9 @@ fn invite(app: &mut App) {
                 }
                 Err(failure) => {
                     state.invite_failure = Some(failure);
+                    if state.invitation.is_none() {
+                        app.focus = Some("device-invite".into());
+                    }
                     load(app);
                 }
             }
@@ -272,7 +275,11 @@ fn ask_join(app: &mut App) {
             .into(),
         action: "Join group".into(),
         danger: false,
-        run: Box::new(join),
+        run: Box::new(|app| {
+            // Shown again if it's refused. Otherwise the list below takes over.
+            app.focus = Some("join-code".into());
+            join(app);
+        }),
     });
 }
 
@@ -297,7 +304,10 @@ fn join(app: &mut App) {
             let state = self::state(app);
             state.joining = false;
             match result {
-                Ok(_) => app.notify("This device joined the group"),
+                Ok(_) => {
+                    app.notify("This device joined the group");
+                    app.focus = Some("device-invite".into());
+                }
                 Err(failure) => {
                     state.join_failure = Some(failure);
                     app.reveal = Some("devices-join/failure".into());
@@ -606,7 +616,10 @@ fn inviting(app: &App, group: &Group, k: &Kit) -> El {
         },
         ButtonVariant::Contrast,
         !state.inviting && listens(app) && app.allows(DEVICE_INVITE, None),
-        |app, _| invite(app),
+        |app, tx| {
+            invite(app);
+            tx.focus_when_shown("invitation-copy", tx.by_keys());
+        },
     )))
 }
 
@@ -701,7 +714,10 @@ fn invitation(app: &App, shown: &Shown, k: &Kit) -> El {
                     },
                     ButtonVariant::Neutral,
                     !state.inviting && app.allows(DEVICE_INVITE, None),
-                    |app, _| invite(app),
+                    |app, tx| {
+                        invite(app);
+                        tx.focus_when_shown("invitation-copy", tx.by_keys());
+                    },
                 ))
                 .child(ui::button(
                     k,
@@ -709,8 +725,9 @@ fn invitation(app: &App, shown: &Shown, k: &Kit) -> El {
                     "Dismiss",
                     ButtonVariant::Ghost,
                     true,
-                    |app, _| {
+                    |app, tx| {
                         self::state(app).invitation = None;
+                        tx.focus_when_shown("device-invite", tx.by_keys());
                     },
                 )),
         )

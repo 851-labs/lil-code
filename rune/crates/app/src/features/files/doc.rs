@@ -187,6 +187,11 @@ impl Doc {
         self.view == View::Text && self.edit.text != self.base
     }
 
+    #[cfg(test)]
+    pub fn pretend_saving(&mut self, saving: bool) {
+        self.saving = saving.then(|| "pretend".into());
+    }
+
     pub fn saving(&self) -> bool {
         self.saving.is_some()
     }
@@ -360,8 +365,15 @@ pub fn open(app: &mut App, path: String, size: Option<u64>, spot: Option<Spot>) 
 
 pub fn close(app: &mut App) {
     leave(app, |app| {
-        app.features.files.reads.reset();
-        app.features.files.doc = None;
+        let state = &mut app.features.files;
+        state.reads.reset();
+        state.doc = None;
+        let list = if state.search.active() {
+            "files-hits"
+        } else {
+            "files-tree"
+        };
+        app.focus = Some(list.into());
     });
 }
 
@@ -759,6 +771,13 @@ pub fn checked(app: &mut App) {
     read(app);
 }
 
+impl Doc {
+    /// The key of its editor.
+    pub fn editor(&self) -> String {
+        format!("files-editor-{}", self.mount)
+    }
+}
+
 /// Go back to the text the edits started from.
 pub fn revert(app: &mut App) {
     let Some(doc) = app.features.files.doc.as_ref().filter(|doc| doc.dirty()) else {
@@ -772,9 +791,13 @@ pub fn revert(app: &mut App) {
         danger: true,
         run: Box::new(move |app| {
             let doc = app.features.files.doc.as_mut();
-            let Some(doc) = doc.filter(|doc| doc.mount == mount && !doc.saving()) else {
+            let Some(doc) = doc.filter(|doc| doc.mount == mount) else {
                 return;
             };
+            if doc.saving() {
+                return app
+                    .notify("The file is still being saved, so nothing was discarded. Try again.");
+            }
             match doc.disk.take() {
                 Some(Disk::Changed { text, version }) => doc.adopt(text, version),
                 other => {
@@ -786,6 +809,7 @@ pub fn revert(app: &mut App) {
                     }
                 }
             }
+            app.focus = app.features.files.doc.as_ref().map(Doc::editor);
             read(app);
         }),
     });
@@ -827,6 +851,7 @@ pub fn compare(app: &mut App) {
 pub fn keep_editing(app: &mut App) {
     if let Some(doc) = &mut app.features.files.doc {
         doc.compare = None;
+        app.focus = Some(doc.editor());
     }
 }
 
@@ -847,6 +872,7 @@ pub fn save_mine(app: &mut App) {
     };
     doc.base = text;
     doc.version = version;
+    app.focus = Some(doc.editor());
     doc.compare = None;
     send(app);
 }

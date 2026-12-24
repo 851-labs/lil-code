@@ -575,7 +575,10 @@ pub(super) fn view(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
                 "Review and commit",
                 ButtonVariant::Contrast,
                 !state.busy && state.check.is_none(),
-                |app, _| review::open(app),
+                |app, tx| {
+                    review::open(app);
+                    tx.focus_when_shown("commit-message", tx.by_keys());
+                },
             )),
     )
 }
@@ -628,13 +631,16 @@ fn branch_bar(app: &App, state: &Tree, status: &GitStatus, k: &Kit, layer: &mut 
         .max_height(320.0)
         .current(status.branch.as_deref())
         .current_label(Some(shown))
-        .disabled(!writable || head.is_none() || branches.is_none())
+        // On while a choice is being made, so it keeps the keyboard focus.
+        .disabled(!(writable || state.busy) || head.is_none() || branches.is_none())
         .open_state(&state.menu, |app: &mut App| {
             &mut app.features.changes.tree.menu
         })
         .on_choose(|app: &mut App, name: &str, _: &mut Tx| {
             let now = tree(app).status.as_ref().and_then(|s| s.branch.clone());
-            if now.as_deref() != Some(name) {
+            if tree(app).busy {
+                app.notify("Another change is on its way, so nothing was done. Try again.");
+            } else if now.as_deref() != Some(name) {
                 branch(app, name.to_owned(), false);
             }
         })
@@ -662,7 +668,7 @@ fn branch_bar(app: &App, state: &Tree, status: &GitStatus, k: &Kit, layer: &mut 
         let name = naming.text.trim().to_owned();
         let problem = name_problem(&name, branches).filter(|_| !name.is_empty());
         let ready = writable && !name.is_empty() && problem.is_none();
-        let submit = move |app: &mut App, _: &mut Tx| {
+        let submit = move |app: &mut App, tx: &mut Tx| {
             let state = tree(app);
             let name = state
                 .draft
@@ -674,7 +680,17 @@ fn branch_bar(app: &App, state: &Tree, status: &GitStatus, k: &Kit, layer: &mut 
             };
             if let Some(name) = name.filter(fits) {
                 branch(app, name, true);
+                // Shown until the server agrees, then the form goes away.
+                tx.focus("tree-refresh", tx.by_keys());
             }
+        };
+        let hint = match (problem, &branch_name, &head) {
+            (Some(problem), ..) => problem.to_owned(),
+            (None, Some(branch), _) => {
+                format!("Starts at the last commit on {branch}. You stay on {branch}.")
+            }
+            (None, None, Some(head)) => format!("Starts at {head}. The checkout stays there."),
+            (None, None, None) => String::new(),
         };
         bar = bar.child(
             row()
@@ -683,6 +699,7 @@ fn branch_bar(app: &App, state: &Tree, status: &GitStatus, k: &Kit, layer: &mut 
                 .items_center()
                 .child(
                     TextInput::new(naming)
+                        .invalid(problem.is_some())
                         .label("New branch name")
                         .placeholder("Branch name")
                         .width(None)
@@ -692,6 +709,7 @@ fn branch_bar(app: &App, state: &Tree, status: &GitStatus, k: &Kit, layer: &mut 
                         .on_submit(submit)
                         .build(k)
                         .key("branch-name")
+                        .append_control_description(&hint)
                         .grow(1.0)
                         .shrink()
                         .min_w(0.0),
@@ -702,7 +720,10 @@ fn branch_bar(app: &App, state: &Tree, status: &GitStatus, k: &Kit, layer: &mut 
                     "Cancel",
                     ButtonVariant::Ghost,
                     true,
-                    |app, _| tree(app).draft.branch = None,
+                    |app, tx| {
+                        tree(app).draft.branch = None;
+                        tx.focus_when_shown("new-branch", tx.by_keys());
+                    },
                 ))
                 .child(ui::button(
                     k,
@@ -713,21 +734,16 @@ fn branch_bar(app: &App, state: &Tree, status: &GitStatus, k: &Kit, layer: &mut 
                     submit,
                 )),
         );
-        let hint = match (problem, &branch_name, &head) {
-            (Some(problem), ..) => problem.to_owned(),
-            (None, Some(branch), _) => {
-                format!("Starts at the last commit on {branch}. You stay on {branch}.")
-            }
-            (None, None, Some(head)) => format!("Starts at {head}. The checkout stays there."),
-            (None, None, None) => String::new(),
-        };
-        bar = bar.child(
-            text(hint)
-                .font(k.ty.small)
-                .color(k.c.text_muted)
-                .w_full()
-                .wrap_anywhere(),
-        );
+        let line = text(hint)
+            .font(k.ty.small)
+            .w_full()
+            .wrap_anywhere()
+            .key("branch-hint");
+        bar = bar.child(if problem.is_some() {
+            rune_kit::headless::TextField::error_live_region(line.color(k.c.danger.fg))
+        } else {
+            line.color(k.c.text_muted).a11y_hidden()
+        });
     }
     bar
 }
@@ -977,19 +993,39 @@ fn section(k: &Kit, title: &str, files: &[(&str, &str)], ready: bool, act: Act) 
                 .variant(ButtonVariant::GhostMuted)
                 .control_size(ControlSize::Regular)
                 .disabled(!ready)
-                .on_press(move |app: &mut App, _: &mut Tx| act.run(app, paths.clone()))
+                .on_press(move |app: &mut App, tx: &mut Tx| {
+                    act.run(app, paths.clone());
+                    let next = if act == Act::Stage {
+                        "review"
+                    } else {
+                        "tree-refresh"
+                    };
+                    tx.focus_when_shown(next, tx.by_keys());
+                })
                 .build(k)
                 .label(name)
                 .key(format!("{key}-all")),
         );
     }
-    let rows = files
-        .iter()
-        .map(|(path, mark)| file_row(k, &key, path, mark, ready, act));
+    let rows = files.iter().enumerate().map(|(index, (path, mark))| {
+        // Acting on a file moves it away, so focus goes to a neighbor.
+        let near = files
+            .get(index + 1)
+            .or(index.checked_sub(1).map(|at| &files[at]));
+        let next = near.map(|(path, _)| format!("{key}/{path}"));
+        file_row(k, &key, path, mark, ready, (act, next))
+    });
     Some(col().key(key.clone()).w_full().child(head).children(rows))
 }
 
-fn file_row(k: &Kit, key: &str, path: &str, mark: &str, ready: bool, act: Act) -> El {
+fn file_row(
+    k: &Kit,
+    key: &str,
+    path: &str,
+    mark: &str,
+    ready: bool,
+    (act, next): (Act, Option<String>),
+) -> El {
     let (_, words, _) = patch::mark(k, mark);
     // Raw for the request and the clipboard, spelled out for reading.
     let (raw, shown) = (path.to_owned(), words::name(path));
@@ -1037,7 +1073,14 @@ fn file_row(k: &Kit, key: &str, path: &str, mark: &str, ready: bool, act: Act) -
                 .variant(rune_kit::IconButtonVariant::GhostMuted)
                 .label(format!("{} {shown}", act.words()))
                 .disabled(!ready)
-                .on_press(move |app: &mut App, _: &mut Tx| act.run(app, vec![name.clone()]))
+                .on_press(move |app: &mut App, tx: &mut Tx| {
+                    act.run(app, vec![name.clone()]);
+                    match &next {
+                        Some(row) => tx.focus_when_shown_in(row.clone(), "act", tx.by_keys()),
+                        None if act == Act::Stage => tx.focus_when_shown("review", tx.by_keys()),
+                        None => tx.focus("tree-refresh", tx.by_keys()),
+                    }
+                })
                 .build(k)
                 .key("act"),
         );

@@ -1358,3 +1358,38 @@ fn a_change_during_a_search_searches_again() {
         .update(|app, _| super::search::within(app, Some("src".into())));
     assert_eq!(count(desk.app()), None);
 }
+
+#[test]
+fn files_open_close_and_reset_without_losing_the_place() {
+    let mut desk = Desk::new();
+    desk.until_shown("treeitem", "README.md");
+    desk.rt().focus_by_role("tree", "Files");
+    desk.settle();
+    desk.key(Key::End);
+    desk.key(Key::Enter);
+    desk.until("the file", |app| app.features.files.doc.is_some());
+    desk.until_focused("Back to files");
+    desk.key(Key::Text(" ".into()));
+    desk.until("the list", |app| app.features.files.doc.is_none());
+    desk.settle();
+    assert!(["Files", "README.md"].contains(&desk.focused().as_str()));
+    desk.open("README.md");
+    desk.type_text("mine ");
+    desk.space("button", "Save");
+    desk.until_focused("Contents of README.md");
+    desk.until("the save", |app| !doc(app).saving());
+    desk.type_text("more ");
+    // Discarding would race the save, so it waits for the person to retry.
+    desk.space("button", "Discard edits");
+    desk.act(|app| {
+        doc_mut(app).pretend_saving(true);
+        let ask = app.confirm.take().expect("the question");
+        (ask.run)(app);
+        doc_mut(app).pretend_saving(false);
+    });
+    assert!(desk.tree().contains("still being saved"));
+    desk.space("button", "Discard edits");
+    desk.until("the question", |app| app.confirm.is_some());
+    desk.space("button", "Discard edits");
+    desk.until_focused("Contents of README.md");
+}

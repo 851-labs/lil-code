@@ -247,7 +247,7 @@ fn a_new_task_survives_other_views_and_lost_access() {
     ui.fill("Prompt", "hello");
     ui.press("combobox", "Agent");
     ui.press("option", "Test agent");
-    ui.press("radio", "Read files");
+    ui.press("radio", "Read only");
     ui.press("radio", "On an event");
     ui.fill("Event name", "build.done");
 

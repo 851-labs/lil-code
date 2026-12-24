@@ -342,6 +342,52 @@ impl Ui {
         self.settle();
     }
 
+    /// Wait for keyboard focus to reach a control. Some work finishes first.
+    #[track_caller]
+    pub fn until_focused(&mut self, name: &str) {
+        let start = Instant::now();
+        loop {
+            let now = self.focused();
+            if now == name {
+                return;
+            }
+            let late = start.elapsed() > Duration::from_secs(10);
+            assert!(!late, "focus is on “{now}”, not “{name}”");
+            std::thread::sleep(Duration::from_millis(10));
+            self.settle();
+        }
+    }
+
+    /// Press a key once.
+    pub fn key(&mut self, key: rune::Key) {
+        let event = || rune::KeyEvent {
+            key: key.clone(),
+            mods: rune::Mods::default(),
+        };
+        self.rt().key(event());
+        self.rt().frame(1.0 / 60.0);
+        self.rt().key_up(event());
+        self.settle();
+    }
+
+    /// Whether Tab reaches a control whose name has these words.
+    pub fn tab_reaches(&mut self, words: &str) -> bool {
+        (0..90).any(|_| {
+            self.key(rune::Key::Tab);
+            self.focused().contains(words)
+        })
+    }
+
+    /// What's read after the name of the control in focus.
+    pub fn described(&mut self) -> String {
+        let update = self.rt().accessibility_tree();
+        let mut nodes = update.nodes.iter();
+        let node = nodes.find(|(id, _)| *id == update.focus);
+        node.and_then(|(_, node)| node.description())
+            .unwrap_or_default()
+            .into()
+    }
+
     /// Everything said to a screen reader since the last call.
     pub fn said(&mut self) -> Vec<String> {
         let said = self.rt().take_announcements();

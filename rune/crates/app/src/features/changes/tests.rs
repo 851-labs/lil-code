@@ -879,21 +879,17 @@ fn only_clean_worktrees_can_be_removed_and_only_after_a_fresh_look() {
     view(&mut ui, View::Tree);
     ui.until_shown("button", "Stage README.md");
 
+    let remove = format!("Remove the worktree of wait ({})", &clean[..8]);
     view(&mut ui, View::Worktrees);
     until_text(&mut ui, "Has changes");
     assert!(has(&mut ui, "In use") && has(&mut ui, "It’s safe to remove."));
-    assert_eq!(
-        ui.rt()
-            .find_all_by_role("button", "Remove the worktree of wait")
-            .len(),
-        1
-    );
+    assert_eq!(ui.rt().find_all_by_role("button", &remove).len(), 1);
     ui.audit();
     ui.snap("changes-worktrees");
 
     // Edited since the list loaded: the fresh look stops it.
     fs::write(clean_at.join("new.txt"), "new\n").unwrap();
-    press(&mut ui, "Remove the worktree of wait");
+    press(&mut ui, &remove);
     ui.until("the refusal", |app| {
         app.notices
             .iter()
@@ -904,7 +900,7 @@ fn only_clean_worktrees_can_be_removed_and_only_after_a_fresh_look() {
 
     // Edited while the question is open: the server stops it.
     press(&mut ui, "Refresh");
-    press(&mut ui, "Remove the worktree of wait");
+    press(&mut ui, &remove);
     ui.until("the question", |app| app.confirm.is_some());
     ui.snap("changes-worktree-confirm");
     fs::write(clean_at.join("new.txt"), "new\n").unwrap();
@@ -919,7 +915,7 @@ fn only_clean_worktrees_can_be_removed_and_only_after_a_fresh_look() {
     fs::remove_file(clean_at.join("new.txt")).unwrap();
 
     press(&mut ui, "Refresh");
-    press(&mut ui, "Remove the worktree of wait");
+    press(&mut ui, &remove);
     ui.until("the question", |app| app.confirm.is_some());
     press(&mut ui, "Remove worktree");
     ui.until("the removal", |app| {
@@ -2067,4 +2063,160 @@ fn earlier_turns_arrive_even_during_a_refresh() {
     ui.hold();
     ui.press("combobox", "Turn");
     ui.until_shown("option", "Turn 1 · wait");
+}
+
+// By keyboard
+
+#[test]
+fn staging_and_committing_by_keyboard_never_loses_the_place() {
+    let mut ui = Ui::start();
+    let project = ui.project("sample");
+    let repo = root(&ui, "sample");
+    let thread = edited(&ui, &project, |_| {});
+    fs::write(repo.join("README.md"), "# Sample\n\nBetter.\n").unwrap();
+    fs::write(repo.join("notes.txt"), "notes\n").unwrap();
+    show(&mut ui, &thread);
+    view(&mut ui, View::Tree);
+    ready(&mut ui);
+    ui.space("button", "Stage README.md");
+    // Nothing else is left in that list, so on to the next step.
+    ui.until_focused("Review and commit");
+    ready(&mut ui);
+    ui.space("button", "Stage notes.txt");
+    ui.until_focused("Review and commit");
+    ready(&mut ui);
+    ui.space("button", "Unstage README.md");
+    ui.until_focused("Unstage notes.txt");
+    ready(&mut ui);
+    ui.space("button", "Review and commit");
+    ui.until_focused("Commit message");
+    assert!(ui.described().contains("Write a commit message."));
+    ui.space("button", "Back to files");
+    ui.until_focused("Review and commit");
+    ui.space("button", "Review and commit");
+    ui.fill("Commit message", "Add notes");
+    ui.fill("Author name", NAME);
+    ui.fill("Author email", EMAIL);
+    ui.space("button", "Commit to main");
+    ui.until_focused("Refresh");
+}
+
+#[test]
+fn branches_are_made_and_chosen_by_keyboard() {
+    let mut ui = Ui::start();
+    let project = ui.project("sample");
+    let thread = edited(&ui, &project, |_| {});
+    show(&mut ui, &thread);
+    view(&mut ui, View::Tree);
+    ready(&mut ui);
+    ui.space("button", "New branch");
+    ui.until_focused("New branch name");
+    ui.said();
+    ui.rt().paste("bad name!");
+    ui.settle();
+    assert!(
+        !ui.described().is_empty(),
+        "the problem is read with the field"
+    );
+    ui.audit();
+    ui.snap("changes-branch-problem");
+    ui.space("button", "Cancel");
+    ui.until_focused("New branch");
+    ui.space("button", "New branch");
+    ui.rt().paste("feature/one");
+    ui.settle();
+    ui.key(rune::Key::Enter);
+    ui.until_focused("Refresh");
+    ui.until("the branch", |app| {
+        app.features.changes.tree.knows("feature/one")
+    });
+    ready(&mut ui);
+    ui.space("combobox", "Branch");
+    ui.key(rune::Key::Up);
+    ui.key(rune::Key::Enter);
+    ui.until_says("Switched to feature/one");
+    ready(&mut ui);
+    ui.settle();
+    assert_eq!(ui.focused(), "Branch");
+}
+
+#[test]
+fn changed_files_and_restoring_work_by_keyboard() {
+    let mut ui = Ui::start();
+    let project = ui.project("sample");
+    let thread = edited(&ui, &project, |at| {
+        fs::write(at.join("README.md"), "a line\n".repeat(50)).unwrap();
+        fs::write(at.join("extra.txt"), "extra\n").unwrap();
+    });
+    show(&mut ui, &thread);
+    ui.until_shown("button", "Restore README.md");
+    assert!(ui.tab_reaches("2 files, "));
+    assert!(ui.tab_reaches("extra.txt, "));
+    ui.space("button", "Restore README.md");
+    ui.until_focused("Back to changes");
+    ui.key(rune::Key::Text(" ".into()));
+    ui.until("the changes", |app| {
+        app.features.changes.turns.restore.is_none()
+    });
+    ui.settle();
+    assert!(ui.focused().starts_with("2 files, "));
+    ui.space("button", "Restore README.md");
+    press(&mut ui, "Restore file…");
+    ui.space("button", "Restore file");
+    ui.until("the changes", |app| {
+        app.features.changes.turns.restore.is_none()
+    });
+    ui.settle();
+    assert!(ui.focused().starts_with("2 files, "));
+}
+
+#[test]
+fn pull_requests_work_by_keyboard() {
+    let github = GitHub::new();
+    let mut ui = Ui::with(github.server(), |server| Box::pin(server.owner()));
+    github.ready(&mut ui);
+    ui.space("button", "Show");
+    ui.until_says("#7 ");
+    ui.rt().focus_by_role("textbox", "GitHub repository");
+    ui.settle();
+    assert!(ui.tab_reaches("#7 "), "Tab reaches a pull request");
+    let row = ui.focused();
+    ui.key(rune::Key::Text(" ".into()));
+    ui.until_focused("Back to pull requests");
+    ui.key(rune::Key::Text(" ".into()));
+    ui.until_focused(&row);
+    ui.space("button", "New pull request");
+    ui.until_focused("Title");
+    assert!(ui.described().contains("Write a title."));
+    ui.space("button", "Back to pull requests");
+    ui.until_focused("New pull request");
+}
+
+#[test]
+fn worktrees_with_the_same_title_are_told_apart() {
+    let mut ui = Ui::start();
+    let project = ui.project("sample");
+    let tree = || json!({"kind": "newWorktree", "base": "HEAD"});
+    let threads = [(); 2].map(|()| {
+        let (thread, _) = start(&ui, &project, tree());
+        finish(&ui, &thread);
+        thread
+    });
+    show(&mut ui, &threads[0]);
+    view(&mut ui, View::Worktrees);
+    let name = |id: &str| format!("Remove the worktree of wait ({})", &id[..8]);
+    ui.until_shown("button", &name(&threads[0]));
+    ui.space("button", &name(&threads[1]));
+    ui.until("the question", |app| app.confirm.is_some());
+    assert!(
+        ui.tree()
+            .contains(&format!("• wait ({})", &threads[1][..8]))
+    );
+    ui.space("button", "Cancel");
+    ui.until_focused(&name(&threads[1]));
+    ui.key(rune::Key::Text(" ".into()));
+    ui.until("the question", |app| app.confirm.is_some());
+    ui.space("button", "Remove worktree");
+    ui.until_focused("Refresh");
+    ui.until_shown("button", "Remove the worktree of wait");
 }

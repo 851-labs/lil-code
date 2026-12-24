@@ -306,11 +306,18 @@ pub(super) fn view(app: &App, k: &Kit, layer: &mut Vec<El>) {
     let ready = !form.sending && (!form.takes_key() || (form.billing && form.sharing));
     // In a small window the second box can be scrolled out of view.
     let hint = (form.takes_key() && !(form.billing && form.sharing)).then(|| {
-        ui::note(k, "Tick both boxes to continue.")
-            .grow(1.0)
-            .shrink()
-            .min_w(0.0)
-            .key("form-hint")
+        ui::note(
+            k,
+            if form.billing || form.sharing {
+                "Tick the other box to continue."
+            } else {
+                "Tick both boxes to continue."
+            },
+        )
+        .grow(1.0)
+        .shrink()
+        .min_w(0.0)
+        .key("form-hint")
     });
     let footer = row()
         .w_full()
