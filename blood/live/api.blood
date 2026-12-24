@@ -67,6 +67,12 @@ fn decode<T: std.Json>(text: str) -> T fails { Failure } { std.json.decode<T>(te
 /// Whether the running server describes the method as this build expects.
 pub fn Api.permits(a: Api, m: Method) -> bool { a.methods.contains(m) }
 
+/// The commands of this client that the server offers.
+fn Api.commands(a: Api) -> Vec<Method> {
+    let approve = Method { grant: "approve", ..run_turns(APPROVE) }
+    [m.clone() for m in [run_turns("thread.start"), run_turns("turn.start"), run_turns("turn.steer"), run_turns("turn.cancel"), approve] if a.permits(m)]
+}
+
 /// Reads with the narrowest authority. A read changes nothing, so a lost reply is only a lost
 /// connection.
 fn Api.read<T: std.Json>(a: Api, m: Method, body: str) -> T needs { Host } fails { Failure } {

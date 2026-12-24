@@ -29,8 +29,6 @@ pub struct Workspace {
     pub sidebar: SidebarRecord = SidebarRecord { group_by: "none", pinned_thread_ids: [], sections: [] }
     /// The conversations that are open in a window.
     pub transcripts: Map<str, Transcript> = Map.new()
-    /// What an earlier attempt left without an answer. `Link.resend` tries one again.
-    pub unresolved: Vec<Prepared> = []
 }
 
 pub fn Workspace.thread(w: Workspace, id: str) -> Option<ThreadRecord> { w.threads.find({ t => t.thread_id == id }) }
@@ -70,7 +68,6 @@ fn Workspace.read(w: Workspace, a: Api, shown: Vec<str>, need: Need) -> Workspac
         let page: Option<Transcript> = if old is .None || need.covers(id, project) { a.open_transcript(id, old, need.older.contains(id))? } else { old }
         if page is .Some(p) { next.transcripts.insert(id.clone(), p.clone()) }
     }
-    next.unresolved = a.outbox.unresolved()
     next.phase = .Ready
     next.failure = .None
     next

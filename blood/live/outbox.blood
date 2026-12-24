@@ -37,6 +37,8 @@ pub fn Outbox.save(o: Outbox, p: Prepared) needs { std.sys.Fs } fails { Failure 
 
 pub fn Outbox.holds(o: Outbox, request_id: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(o.path(request_id)) ?? false }
 
+pub fn Outbox.find(o: Outbox, request_id: str) -> Option<Prepared> needs { std.sys.Fs } { read_saved(o.path(request_id)) }
+
 /// The outcome is known, or the person chose to stop tracking it.
 pub fn Outbox.resolve(o: Outbox, request_id: str) needs { std.sys.Fs } { std.sys.Fs.remove(o.path(request_id)) ?? () }
 
@@ -46,8 +48,7 @@ pub fn Outbox.unresolved(o: Outbox) -> Vec<Prepared> needs { std.sys.Fs } {
     for entry in std.sys.Fs.list(o.folder) ?? [] {
         if entry.name.contains(".") { continue }
         let path = std.path.join(o.folder, entry.name)
-        let read: Option<Prepared> = try { std.json.decode<Prepared>(std.sys.Fs.read_text(path)?)? }
-        let .Some(item) = read else { continue }
+        let .Some(item) = read_saved(path) else { continue }
         let .Ok(file) = try std.sys.Fs.stat(path) else { continue }
         found.push((file.modified, move item))
     }
@@ -55,4 +56,8 @@ pub fn Outbox.unresolved(o: Outbox) -> Vec<Prepared> needs { std.sys.Fs } {
     found.map() { f => f.1.clone() }
 }
 
+priv fn read_saved(path: str) -> Option<Prepared> needs { std.sys.Fs } {
+    let read: Option<Prepared> = try { std.json.decode<Prepared>(std.sys.Fs.read_text(path)?)? }
+    read
+}
 priv fn Outbox.path(o: Outbox, request_id: str) -> str { std.path.join(o.folder, sha256_hex(request_id)) }

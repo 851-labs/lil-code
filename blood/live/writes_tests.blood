@@ -66,13 +66,13 @@ test "real server: turns are steered, stopped, approved and never doubled" {
 
             let thread = first.thread_id
             let _ = a.wait(thread, .Running)?
-            let _ = a.send(a.steer(fresh_id()?, thread, first.turn_id, "faster")?)?
+            let _ = a.send(a.steer(fresh_id()?, first, "faster")?)?
             let done = a.wait(thread, .Completed)?
             assert done.items.view_of().any({ i => i.text.contains("faster") })
 
             // A reply to what the person saw. The same reply after someone else's is stale.
             let next = a.command<Receipt>(a.reply(fresh_id()?, thread, first.turn_id, .None, "wait")?)?
-            let _ = a.send(a.stop_turn(fresh_id()?, thread, next.turn_id)?)?
+            let _ = a.send(a.stop_turn(fresh_id()?, next)?)?
             let _ = a.wait(thread, .Cancelled)?
             let late = try a.send(a.reply(fresh_id()?, thread, first.turn_id, .None, "again")?)
             assert late is .Err(f) && f.is_code("stale_turn")

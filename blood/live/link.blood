@@ -1,0 +1,199 @@
+/// The app's connection to its server, seen from the thread that draws.
+///
+/// Everything slow runs on background tasks. They put what happened in a queue and ring
+/// `Wake`. The app answers by calling `take` on its own thread:
+///
+///     let (link, line) = live.link()
+///     scope {
+///         let work = fork { live.serve(line, setup) }
+///         defer std.tasks.Task.cancel(move work)
+///         open_windows(link)
+///         app.run()
+///     }
+///     link.close(move line)
+///
+/// A `Link` is a plain number, so any callback can keep it. Use it only on the thread that made
+/// it, and not after `close`. Blood lets only the body of a `scope`, not a function it
+/// calls with a closure, use what belongs to one thread, such as AppKit. That's why the app
+/// writes the scope itself.
+namespace live
+
+/// Tells the app's thread that `Link.take` has something. It is called from other threads.
+pub shareable service Wake { fn ring() }
+
+/// For a caller that looks by itself, on a timer or in a test.
+pub layer Wake.Silent: Wake { fn ring() {} }
+
+pub enum Update {
+    /// Replaces the last one. Snapshots nobody took yet are skipped.
+    Snapshot { workspace: Workspace }
+    Answer { answer: Answer }
+}
+
+/// What to connect to.
+pub struct Setup {
+    /// The server's private profile, a full path.
+    pub profile: str
+    pub launch: Launch = Launch {}
+    /// This app's own private folder, for commands that wait for an answer.
+    pub folder: str
+    /// How often the person asked for new access. Keep it between launches.
+    pub generation: u64 = 0
+}
+
+@derive(Copy, Eq) pub struct Link { priv ends: u64 }
+priv linear struct Ends { notes: std.sync.Sink<Note>, jobs: std.sync.Sink<Job>, inbox: Shared<Mutex<Vec<Update>>> }
+
+/// The background end of a link, on its way to the task that serves it. A task can't take a
+/// linear value from outside, except through a channel.
+pub linear struct FarEnds { priv notes: std.sync.Channel<Note>, priv jobs: std.sync.Channel<Job>, priv inbox: Shared<Mutex<Vec<Update>>> }
+
+/// Both ends of a new link.
+pub fn link() -> (Link, std.sync.Channel<FarEnds>) {
+    let notes = std.sync.Channel.unbounded<Note>()
+    let jobs = std.sync.Channel.unbounded<Job>()
+    let inbox: Shared<Mutex<Vec<Update>>> = Shared.new_mutex<Vec<Update>>(Vec.new())
+    let near = Link.hold(Ends { notes: notes.sink(), jobs: jobs.sink(), inbox: inbox.share() })
+    let line = std.sync.Channel.unbounded<FarEnds>()
+    match line.try_send(FarEnds { notes: move notes, jobs: move jobs, inbox: move inbox }) {
+        .Ok(_) => ()
+        .Err(.Full { item } | .Closed { item }) => hang_up(move item)
+    }
+    (near, move line)
+}
+
+/// Starts or finds the server and keeps the link up to date until the task is cancelled or the
+/// link is closed. It connects again when the server moved or the person asks for it. The
+/// server keeps running.
+pub fn serve(line: std.sync.Channel<FarEnds>, setup: Setup) needs { Host, Wake, std.tasks.Tasks } {
+    let ends = line.recv() ?? return
+    keep(setup, ends.notes, ends.jobs, ends.inbox)
+    hang_up(move ends)
+}
+priv fn hang_up(move ends: FarEnds) {
+    let FarEnds { notes, jobs, inbox } = move ends
+    std.sync.Channel.release(move notes)
+    std.sync.Channel.release(move jobs)
+    Shared.release_mutex(move inbox)
+}
+
+/// Ends the connection. The link traps from then on.
+pub fn Link.close(l: Link, move line: std.sync.Channel<FarEnds>) {
+    close(std.hot.box_into_inner<Ends>(l.ends))
+    std.sync.Channel.close_drain(move line) { move ends => hang_up(move ends) }
+}
+/// Which conversations are open in the app's windows. They are read now and kept up to date.
+pub fn Link.open(l: Link, threads: Vec<str>) { l.note(.Opened(threads.clone())) }
+/// Loads the page before what is shown of an open conversation.
+pub fn Link.older(l: Link, thread: str) { l.note(.Older(thread.clone())) }
+/// Reads everything again, or connects again after a failure.
+pub fn Link.refresh(l: Link) { l.note(.Refresh) }
+/// Queues a command. The answer comes back as an `Update` with the job's ticket.
+pub fn Link.send(l: Link, move job: Job) {
+    let ends = std.hot.box_take<Ends>(l.ends)
+    let _ = ends.jobs.try_send(move job)
+    std.hot.box_put<Ends>(l.ends, move ends)
+}
+/// Everything that happened since the last call.
+pub fn Link.take(l: Link) -> Vec<Update> {
+    let ends = std.hot.box_take<Ends>(l.ends)
+    let updates = ends.inbox.with_mutex() { q => std.mem.take(mut q) }
+    std.hot.box_put<Ends>(l.ends, move ends)
+    updates
+}
+
+priv fn Link.note(l: Link, move note: Note) {
+    let ends = std.hot.box_take<Ends>(l.ends)
+    let _ = ends.notes.try_send(move note)
+    std.hot.box_put<Ends>(l.ends, move ends)
+}
+/// `box_new` refuses a value that has to be closed. `try_box_new` takes one, and hands it back
+/// when there is no room. The first use of the link then traps.
+priv fn Link.hold(move ends: Ends) -> Link {
+    match std.hot.try_box_new<Ends>(move ends) {
+        .Ok(raw) => Link { ends: raw }
+        .Err(back) => {
+            close(move back)
+            Link { ends: 0 }
+        }
+    }
+}
+priv fn close(move ends: Ends) {
+    let Ends { notes, jobs, inbox } = move ends
+    std.sync.Sink.release(move notes)
+    std.sync.Sink.release(move jobs)
+    Shared.release_mutex(move inbox)
+}
+
+/// Puts an update where the app finds it. A new snapshot takes the place of one nobody took.
+priv fn post(inbox: Shared<Mutex<Vec<Update>>>, update: Update) needs { Wake } {
+    inbox.with_mutex() { q =>
+        if update is .Snapshot(_) { q.retain { u => !(u is .Snapshot(_)) } }
+        q.push(update.clone())
+    }
+    Wake.ring()
+}
+
+priv fn keep(setup: Setup, notes: std.sync.Channel<Note>, jobs: std.sync.Channel<Job>, inbox: Shared<Mutex<Vec<Update>>>) needs { Host, Wake, std.tasks.Tasks } {
+    let r = Reader { view: Workspace {}, shown: [] }
+    loop {
+        r = Reader { view: Workspace { phase: .Connecting, ..r.view.clone() }, shown: r.shown.clone() }
+        r.publish(inbox)
+        match try connection(setup, mut r, notes, jobs, inbox) {
+            .Ok(.Closed) => return
+            .Ok(.Moved) => continue
+            .Ok(.Denied) => { r.view.phase = .Denied }
+            .Err(f) => {
+                r.view.phase = .Failed
+                r.view.failure = .Some(f.clone())
+            }
+        }
+        r.publish(inbox)
+        turn_away(jobs, inbox)
+        if !asked_again(notes, mut r.shown) { return }
+    }
+}
+
+priv fn connection(setup: Setup, mut r: Reader, notes: std.sync.Channel<Note>, jobs: std.sync.Channel<Job>, inbox: Shared<Mutex<Vec<Update>>>) -> Ending needs { Host, Wake, std.tasks.Tasks } fails { Failure } {
+    let p = Profile.new(setup.profile)?
+    let e = p.ensure(setup.launch)?
+    let a = Api.connect(p, e, setup.generation, setup.folder)?
+    r.view.device_id = a.hello.device_id.clone()
+    r.view.client_id = a.current()?.client_id
+    r.view.commands = [m.name.clone() for m in a.commands()]
+    session(a, mut r, notes, jobs, inbox)
+}
+
+/// One connection: a task that listens, a task that writes in order, and the reader.
+priv fn session(a: Api, mut r: Reader, notes: std.sync.Channel<Note>, jobs: std.sync.Channel<Job>, inbox: Shared<Mutex<Vec<Update>>>) -> Ending needs { Host, Wake, std.tasks.Tasks } {
+    scope {
+        let feed = fork { a.follow() { pulse => { let _ = notes.try_send(.Heard(pulse.clone())) } } }
+        defer std.tasks.Task.cancel(move feed)
+        let writer = fork { while (try jobs.recv()) is .Ok(job) { post(inbox, .Answer(a.perform(job))) } }
+        defer std.tasks.Task.cancel(move writer)
+        r.run(a, notes) { view => {
+            view.generation += 1
+            post(inbox, .Snapshot(view.clone()))
+        } }
+    }
+}
+
+priv fn Reader.publish(mut r: Reader, inbox: Shared<Mutex<Vec<Update>>>) needs { Wake } {
+    r.view.generation += 1
+    post(inbox, .Snapshot(r.view.clone()))
+}
+
+/// Answers what was queued for a connection that is gone. Nothing was sent, but an earlier
+/// attempt may have been, so each keeps its request ID.
+priv fn turn_away(jobs: std.sync.Channel<Job>, inbox: Shared<Mutex<Vec<Update>>>) needs { Wake } {
+    while jobs.try_recv() is .Ok(job) { post(inbox, .Answer(job.unsent())) }
+}
+
+/// Waits for the person. Windows may still open conversations meanwhile.
+priv fn asked_again(notes: std.sync.Channel<Note>, mut shown: Vec<str>) -> bool {
+    while (try notes.recv()) is .Ok(note) {
+        if note is .Refresh { return true }
+        if note is .Opened(threads) { shown = threads.clone() }
+    }
+    false
+}
