@@ -22,5 +22,18 @@ priv fn an_answered_key_sheet_goes_away() -> bool needs { mac.UI } {
     }
     gone && panel.me().get().key_sheet.is_none()
 }
+/// A running turn keeps the model after the window has closed.
+priv fn a_model_outlives_its_view() -> bool needs { mac.UI } {
+    let (conversations, draws) = (ConversationModel.new(model.App.sample(model.MockClient {})), mac.Ref.new(0i64))
+    conversations.owner().hold(draws)
+    mac.pooled { =>
+        conversations.on_change(kit.surface(), mac.Do.run() { => draws.set(draws.get() + 1) })
+        conversations.perform(.NewThread)
+    }
+    let before = draws.get()
+    conversations.perform(.Select(conversations.read({ app => app.threads[0].id.clone() }).clone()))
+    before > 0 && draws.get() == before
+}
 
 test "An answered key sheet goes away" { provide { std.Unsafe } { provide { mac.Live } { assert an_answered_key_sheet_goes_away() } } }
+test "A model draws nothing once its view is gone" { provide { std.Unsafe } { provide { mac.Live } { assert a_model_outlives_its_view() } } }

@@ -11,7 +11,7 @@ priv fn ComposerWindow.new(move app: model.App) -> ComposerWindow needs { mac.UI
     window.set_released_when_closed(false)
     if window.content_view() is .Some(content) { content.add_subview(composer.view) }
     let w = ComposerWindow { window, composer, model: conversations }
-    conversations.on_change(mac.Do.run() { => composer.refresh() })
+    conversations.on_change(composer.view, mac.Do.run() { => composer.refresh() })
     composer.on_height_change(mac.Do.run() { => w.fit() })
     composer.refresh()
     w.fit()

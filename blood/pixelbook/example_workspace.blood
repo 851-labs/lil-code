@@ -45,7 +45,6 @@ pub fn ExampleWorkspace.attach(w: ExampleWorkspace, example: Example) needs { ma
 }
 pub fn ExampleWorkspace.stop(w: ExampleWorkspace) needs { mac.UI } {
     w.me().edit { s => s.did_change = mac.CallObject {} }
-    w.model.on_change(mac.Do.run() { => () })
     w.model.on_effects(mac.Do.run() { => () })
 }
 

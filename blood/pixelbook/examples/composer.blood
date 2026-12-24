@@ -58,13 +58,12 @@ priv fn disconnected_composer() -> Example needs { mac.UI } {
     example.view.own(settings.owner())
     e.composer.on_open_accounts(mac.Do.run() { => settings.open(.Some(.Accounts), e.view.window()) })
     // Connecting the account there has to show in both windows.
-    conversations.on_change(mac.Do.run() { =>
+    conversations.on_change(example.view, mac.Do.run() { =>
         settings.content().refresh()
         e.refresh(example)
     })
     let stop = example.view.call(mac.Do.run() { =>
         settings.close()
-        conversations.on_change(mac.Do.run() { => () })
         conversations.perform(.Stop)
     })
     example.info().edit { i => i.stop = stop }
@@ -89,7 +88,7 @@ fn composer_parts(conversations: client.ConversationModel, bar: Option<client.Co
     example.measured(mac.Do.measure() { width, _h => e.height(width) })
     kit.on_layout(view, mac.Do.object() { this => e.arrange(this.bounds().size) })
     e.composer.on_height_change(mac.Do.run() { => example.resized() })
-    conversations.on_change(mac.Do.run() { => e.refresh(example) })
+    conversations.on_change(view, mac.Do.run() { => e.refresh(example) })
     e.footer.on_decision(mac.Do.flag() { allow => e.decide(allow) })
     e.footer.on_retry(mac.Do.run() { => conversations.perform(.Retry(e.selected())) })
     e.refresh(example)

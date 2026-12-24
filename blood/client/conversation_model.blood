@@ -26,14 +26,16 @@ priv fn ConversationModel.me(m: ConversationModel) -> mac.Ref<SharedApp> needs {
 pub fn ConversationModel.read<R>(m: ConversationModel, f: model.App -> R from { f }) -> R needs { mac.UI } {
     m.me().read { s => f(s.app) }
 }
-/// Runs when the window should draw everything again. Replaces an earlier one.
-pub fn ConversationModel.on_change(m: ConversationModel, move b: objc.ObjcBlock<fn() -> ()>) needs { mac.UI } {
-    let call = m.host.call(move b)
-    m.me().edit { s => s.changed = call }
+/// Runs when `view` should draw everything again. Replaces an earlier one. A running turn keeps the
+/// model after its window has closed, so this ends with the view.
+pub fn ConversationModel.on_change(m: ConversationModel, view: mac.Obj, move b: objc.ObjcBlock<fn() -> ()>) needs { mac.UI } {
+    let call = m.host.call_for(view, move b)
+    let old = m.me().edit { s => std.mem.replace(mut s.changed, call) }
+    if old.block is .Some(block) { m.host.disown(block) }
 }
 /// Runs with a thread's ID, as an `NSString`, when only the end of its transcript changed.
-pub fn ConversationModel.on_output(m: ConversationModel, move b: objc.ObjcBlock<fn(mac.Obj) -> ()>) needs { mac.UI } {
-    let call = m.host.call_object(move b)
+pub fn ConversationModel.on_output(m: ConversationModel, view: mac.Obj, move b: objc.ObjcBlock<fn(mac.Obj) -> ()>) needs { mac.UI } {
+    let call = m.host.call_object_for(view, move b)
     m.me().edit { s => s.output = call }
 }
 /// Runs when `take_effects` has work for the simulated client or the workspace.

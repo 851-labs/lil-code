@@ -19,7 +19,7 @@ fn present_sidebar(sidebar: client.Sidebar, conversations: client.ConversationMo
     let root = PanelExample.new(sidebar.view, sidebar.toggle(), true)
     let result = Example.new(root.view, ExampleInfo { min_width: 220.0, max_width: 390.0, resettable: true })
     result.measured(mac.Do.measure() { _width, height => height.max(390.0) })
-    conversations.on_change(mac.Do.run() { =>
+    conversations.on_change(root.view, mac.Do.run() { =>
         sidebar.update()
         result.changed(open_title(conversations))
     })

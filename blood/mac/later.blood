@@ -49,6 +49,22 @@ priv fn guarded_index(o: Obj, inner: Obj) -> Obj needs { UI } {
     tie(outer, inner, memory)
     outer
 }
+/// Keeps a callback with `o` that belongs to `view`, and does nothing once `view` is gone. For
+/// whatever can outlive the views that listen to it.
+pub fn Obj.call_for(o: Obj, view: Obj, move b: objc.ObjcBlock<fn() -> ()>) -> Call needs { UI } {
+    let block = guarded(view, block_object(move b))
+    o.own(block)
+    Kit.release(block)
+    Call { block: .Some(block) }
+}
+pub fn Obj.call_object_for(o: Obj, view: Obj, move b: objc.ObjcBlock<fn(Obj) -> ()>) -> CallObject needs { UI } {
+    let (inner, memory) = (block_object(move b), weak(view))
+    let block = block_object(Do.object() { x => if still(memory).is_some() { CallObject { block: .Some(inner) }.run(x) } })
+    tie(block, inner, memory)
+    o.own(block)
+    Kit.release(block)
+    CallObject { block: .Some(block) }
+}
 priv fn dispatch_later(seconds: f64, block: Obj) needs { UI } {
     Kit.dispatch_after(Kit.dispatch_time(0, (seconds * 1.0e9).to_i64()), Kit.main_queue().raw(), block)
     Kit.release(block)

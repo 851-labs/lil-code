@@ -15,7 +15,7 @@ fn accounts_example(variant: u64) -> Example needs { mac.UI } {
     if variant == 2 { conversations.perform(.Host(.Mini)) }
     let accounts = client.AccountsView.new(conversations)
     let example = Example.fixed(accounts.view, client.ACCOUNTS_HEIGHT, ExampleInfo { min_width: 456.0, max_width: 720.0, resettable: true })
-    conversations.on_change(mac.Do.run() { =>
+    conversations.on_change(accounts.view, mac.Do.run() { =>
         accounts.refresh(false)
         example.changed("Connection changed")
     })

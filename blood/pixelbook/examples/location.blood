@@ -20,7 +20,7 @@ fn location_example(variant: u64) -> Example needs { mac.UI } {
 priv fn present_bar(conversations: client.ConversationModel) -> Example needs { mac.UI } {
     let bar = client.ContextBar.new(conversations, client.DisplayPreferences.new(.None))
     let example = Example.fixed(bar.view, 30.0, ExampleInfo { min_width: 380.0, max_width: 760.0, resettable: true })
-    conversations.on_change(mac.Do.run() { =>
+    conversations.on_change(bar.view, mac.Do.run() { =>
         bar.refresh()
         example.changed(place_of(conversations))
     })
