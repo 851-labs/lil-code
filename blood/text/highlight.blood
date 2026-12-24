@@ -79,7 +79,12 @@ priv fn paint_lines(mut p: Painter, source: str, language: str) {
             let word = bytes[start + t.start..start + t.end]
             let role = role_of(t.tone)
             if is_shell { role = commands.role(word, role, byte_at(bytes, start + t.end)) }
-            if role == .Plain && is_python && is_python_type(word) { role = .Type }
+            if role == .Plain && is_python {
+                let next = byte_at(bytes, start + t.end)
+                if is_python_type(word) { role = .Type }
+                // The "f" of f"…" belongs to its string.
+                if (next == '"' || next == '\'') && is_name(byte_at(word, 0)) { role = .String }
+            }
             paint(mut p, word, role)
         }
         if end < bytes.len() { paint(mut p, bytes[end..end + 1], .Plain) }

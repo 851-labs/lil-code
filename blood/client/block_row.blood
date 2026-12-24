@@ -1,0 +1,198 @@
+/// One item of a transcript: a prompt bubble, a plain reply, a code listing, tool activity or a notice.
+namespace client
+
+@derive(Eq) pub enum RowContent {
+    Prompt(str)
+    /// Text as it arrived, with colors only inside its code fences. `MarkdownReply` shows formatting.
+    Reply(str)
+    /// `language` is a fence's tag. Without one, the file name decides.
+    Code { file: str, source: str, language: Option<str> }
+    /// `summary` is a button that shows and hides `detail`.
+    Activity { summary: str, detail: str }
+    /// A quiet line, such as "Stopped".
+    Status(str)
+}
+
+@derive(Copy) pub struct BlockRow { pub view: mac.Obj }
+struct BlockRowState {
+    body: Reading
+    panel: mac.Obj
+    code: Option<CodeControls> = .None
+    summary: Option<mac.Obj> = .None
+    content: Option<RowContent> = .None
+    text: mac.Obj
+    expanded: bool = false
+    wrapped: bool = false
+    /// The last width and its height.
+    measured: Option<(f64, f64)> = .None
+}
+priv fn BlockRow.me(r: BlockRow) -> mac.Ref<BlockRowState> needs { mac.UI } { r.view.me<BlockRowState>() }
+
+pub fn BlockRow.new() -> BlockRow needs { mac.UI } {
+    let view = kit.surface()
+    let panel = mac.make_view(mac.NSBox.class_())
+    panel.set_title_position(mac.NSNoTitle)
+    panel.set_box_type(mac.NSBoxCustom)
+    // An alpha on its own resolves the color at once. This one follows a reused row to its next window.
+    panel.set_fill_color(.Some(mac.dynamic_color(mac.Do.event() { _appearance => .Some(mac.NSColor.label_color().color_with_alpha_component(0.05)) })))
+    panel.set_border_width(0.0)
+    let body = Reading.new(false)
+    let _ = view.put(BlockRowState { body, panel, text: mac.NSAttributedString.make() })
+    kit.add(view, [panel, body.view])
+    BlockRow { view }
+}
+/// Runs with the row's view when its summary is clicked.
+pub fn BlockRow.on_toggle(r: BlockRow, move b: objc.ObjcBlock<fn(mac.Obj) -> ()>) needs { mac.UI } { r.view.set_extra(c"toggle", .Some(mac.keep_object(move b))) }
+/// Runs with the row's view when its wrap button is clicked.
+pub fn BlockRow.on_wrap(r: BlockRow, move b: objc.ObjcBlock<fn(mac.Obj) -> ()>) needs { mac.UI } { r.view.set_extra(c"wrap", .Some(mac.keep_object(move b))) }
+pub fn BlockRow.body(r: BlockRow) -> Reading needs { mac.UI } { r.me().read { s => s.body } }
+
+pub fn BlockRow.wrapped(r: BlockRow) -> bool needs { mac.UI } { r.me().read { s => s.wrapped } }
+/// Wraps long lines of code, instead of scrolling sideways.
+pub fn BlockRow.set_wrapped(r: BlockRow, wrapped: bool) needs { mac.UI } {
+    if r.wrapped() == wrapped { return }
+    r.me().edit { s =>
+        s.wrapped = wrapped
+        s.measured = .None
+    }
+    if r.me().read({ s => s.code }) is .Some(code) { code.set_wrapped(wrapped) }
+}
+
+/// Shows `content`. `expanded` matters only to an activity. Unchanged content keeps its selection.
+pub fn BlockRow.show(r: BlockRow, content: RowContent, expanded: bool) needs { mac.UI } {
+    let me = r.me()
+    let now = me.get()
+    if now.expanded == expanded && now.content == .Some(content.clone()) { return }
+    if now.summary is .Some(summary) { summary.set_hidden(!(content is .Activity { .. })) }
+    if now.code is .Some(code) && now.content is .Some(.Code { .. }) && !(content is .Code { .. }) { code.hide(r.view, now.body) }
+    let text = match content {
+        .Prompt(text) => Typeset.body(text)
+        .Reply(text) => Typeset.reply(text)
+        .Code { file, source, language } => Typeset.code(source, tag_of(file, language))
+        .Activity { detail, .. } => Typeset.mono(detail, mac.NSColor.secondary_label_color())
+        .Status(text) => Typeset.text(text, mac.NSColor.secondary_label_color())
+    }
+    now.panel.set_hidden(!(content is .Prompt(_) || content is .Code { .. }))
+    now.body.view.set_hidden(content is .Activity { .. } && !expanded)
+    if content is .Code { file, .. } { r.code_controls().show(file, now.body) }
+    if content is .Activity { summary, .. } { r.show_summary(summary, expanded) }
+    me.edit { s =>
+        s.content = .Some(content.clone())
+        s.expanded = expanded
+        s.text = text
+        s.measured = .None
+    }
+    now.body.display(text, false, [])
+}
+priv fn tag_of(file: str, language: Option<str>) -> str { language.clone() ?? text.language_for_filename(file) ?? "" }
+priv fn BlockRow.code_controls(r: BlockRow) -> CodeControls needs { mac.UI } {
+    let now = r.me().get()
+    if now.code is .Some(code) { return code }
+    let code = make_code_controls(r.view, now.body)
+    code.set_wrapped(now.wrapped)
+    now.panel.set_corner_radius(20.0)
+    r.me().edit { s => s.code = .Some(code) }
+    code
+}
+priv fn BlockRow.show_summary(r: BlockRow, title: str, expanded: bool) needs { mac.UI } {
+    let button = r.summary_button()
+    button.set_title(title)
+    button.set_image(mac.NSImage.image_with_system_symbol_name_accessibility_description(if expanded { "chevron.down" } else { "chevron.right" }, ""))
+    button.set_accessibility_label(if expanded { "Collapse $title" } else { "Expand $title" })
+    button.set_accessibility_expanded(expanded)
+    button.set_tool_tip(if expanded { "Hide activity details" } else { "Show activity details" })
+}
+priv fn BlockRow.summary_button(r: BlockRow) -> mac.Obj needs { mac.UI } {
+    if r.me().read({ s => s.summary }) is .Some(button) { return button }
+    let row = r.view
+    let button = mac.make_view(mac.NSButton.class_())
+    button.set_bordered(false)
+    button.set_image_position(mac.NSImageLeading)
+    button.set_alignment(mac.NSTextAlignmentLeft)
+    button.set_line_break_mode(mac.NSLineBreakByTruncatingTail)
+    button.on_action(mac.Do.object() { _sender => if row.extra(c"toggle") is .Some(k) { mac.run_object(k, row) } })
+    row.add_subview(button)
+    r.me().edit { s => s.summary = .Some(button) }
+    button
+}
+
+pub fn BlockRow.expanded(r: BlockRow) -> bool needs { mac.UI } { r.me().read { s => s.expanded } }
+/// Shows or hides the detail of an activity.
+pub fn BlockRow.toggle(r: BlockRow) needs { mac.UI } {
+    let now = r.me().get()
+    if now.content is .Some(content) { r.show(content, !now.expanded) }
+}
+
+/// Lays out the row at `width` and returns its height.
+pub fn BlockRow.arrange(r: BlockRow, width: f64) -> f64 needs { mac.UI } {
+    let now = r.me().get()
+    if now.measured is .Some(last) && last.0 == width { return last.1 }
+    let height = match now.content {
+        .Some(.Prompt(_)) => arrange_bubble(now, width)
+        .Some(.Code { .. }) => r.code_controls().arrange(now.body, now.panel, now.text, now.wrapped, width)
+        .Some(.Activity { .. }) => arrange_activity(now, r.summary_button(), width)
+        _ => {
+            let height = now.body.measure(width)
+            kit.place(now.body.view, 0.0, 0.0, width, height)
+            height
+        }
+    }
+    r.me().edit { s => s.measured = .Some((width, height)) }
+    height
+}
+/// A bubble as wide as its text, at the trailing edge.
+priv fn arrange_bubble(now: BlockRowState, width: f64) -> f64 needs { mac.UI } {
+    let widest = (0.9 * width).min((0.7 * width).max((width - 40.0).min(412.0))).floor()
+    let maximum = (widest - 32.0).max(1.0)
+    let text_width = maximum.min(Typeset.size(now.text, maximum).width)
+    let font = ReplyFont.body()
+    let height = now.body.measure(text_width).max((font.ascender() - font.descender() + font.leading()).ceil())
+    // The last line already includes its share of the padding.
+    let padding = 20.0 - REPLY_LINE_SPACING
+    kit.place(now.panel, width - text_width - 32.0, 0.0, text_width + 32.0, height + padding)
+    // Opposite arcs of an `NSBox` cross when the radius is more than half its side.
+    now.panel.set_corner_radius(((height + padding) / 2.0).min((text_width + 32.0) / 2.0).min(22.0))
+    kit.place(now.body.view, width - text_width - 16.0, (padding / 2.0).floor(), text_width, height)
+    height + padding
+}
+priv fn arrange_activity(now: BlockRowState, summary: mac.Obj, width: f64) -> f64 needs { mac.UI } {
+    kit.place(summary, 0.0, 0.0, width.min(summary.fitting_size().width + 6.0), 26.0)
+    if !now.expanded { return 26.0 }
+    let height = Typeset.size(now.text, width - 24.0).height
+    kit.place(now.body.view, 22.0, 30.0, width - 24.0, height)
+    height + 30.0
+}
+
+/// Clears a prompt for another conversation. False while the reader has it in use.
+pub fn BlockRow.prepare_prompt_for_reuse(r: BlockRow) -> bool needs { mac.UI } {
+    let now = r.me().get()
+    if !(now.content is .Some(.Prompt(_))) || !now.body.prepare_for_reuse() { return false }
+    r.forget()
+    true
+}
+/// Drops the text of a short prompt that waits offscreen. False when it is too long to keep.
+pub fn BlockRow.clear_prompt(r: BlockRow) -> bool needs { mac.UI } {
+    let now = r.me().get()
+    if now.text.length() > 4096 { return false }
+    let empty = mac.NSAttributedString.make()
+    r.me().edit { s => s.text = empty }
+    now.body.display(empty, false, [])
+    true
+}
+/// Clears a listing for another reply. False while the reader has it in use.
+pub fn BlockRow.prepare_fence_for_reuse(r: BlockRow) -> bool needs { mac.UI } {
+    let now = r.me().get()
+    let .Some(code) = now.code else { return false }
+    if !(now.content is .Some(.Code { .. })) || code.is_in_use() || !now.body.prepare_for_reuse() { return false }
+    r.forget()
+    true
+}
+priv fn BlockRow.forget(r: BlockRow) needs { mac.UI } {
+    r.me().edit { s => s.content = .None }
+    r.view.set_extra(c"toggle", .None)
+    r.view.set_extra(c"wrap", .None)
+}
+fn CodeControls.is_in_use(c: CodeControls) -> bool needs { mac.UI } {
+    let pressed = c.copy.view.is_highlighted() || c.wrap.view.is_highlighted()
+    pressed || c.copy.icon() != "doc.on.doc" || is_focused(c.copy.view) || is_focused(c.wrap.view) || c.scroll.document_visible_rect().origin.x != 0.0
+}

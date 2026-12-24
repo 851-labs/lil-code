@@ -1,0 +1,16 @@
+namespace pixelbook
+
+fn prompt_story() -> Story {
+    Story {
+        id: "prompt", title: "User Message", symbol: "person.bubble"
+        help: "Check the bubble width, line breaks and text selection."
+        variants: ["Short", "Long", "Multilingual"], keywords: []
+    }
+}
+fn prompt_example(variant: u64) -> Example needs { mac.UI } {
+    block_example(.Prompt(match variant {
+        0 => "Can we keep the sidebar open?"
+        1 => "Preserve the draft when I switch projects. Keep the cursor in the same place when I return, even if the composer has changed width."
+        _ => "Can we test these labels?\n日本語 · 新しい会話\nالعربية · محادثة جديدة\nRomână · Conversație nouă"
+    }), false)
+}

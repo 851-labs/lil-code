@@ -46,6 +46,35 @@ pub fn Typeset.mono(string: str, color: mac.Obj) -> mac.Obj needs { mac.UI } {
     style.set_minimum_line_height(20.0)
     mac.NSMutableAttributedString.init_with_string_attributes(string, .Some(text_attributes(ReplyFont.code(), color, style)))
 }
+/// Source with colors for its language. A language we don't know stays plain.
+pub fn Typeset.code(source: str, language: str) -> mac.Obj needs { mac.UI } {
+    let result = Typeset.mono(source, mac.NSColor.text_color())
+    color_code(result, text.highlight(source, language))
+    result
+}
+/// A raw reply, with colors only inside its code fences.
+pub fn Typeset.reply(source: str) -> mac.Obj needs { mac.UI } {
+    let result = Typeset.body(source)
+    color_code(result, text.highlight_fences(source))
+    result
+}
+priv fn color_code(result: mac.Obj, spans: Vec<text.Highlight>) needs { mac.UI } {
+    if spans.len() == 0 { return }
+    result.begin_editing()
+    for span in spans {
+        let color = match span.role {
+            .Plain => continue
+            .Keyword => mac.NSColor.system_pink_color()
+            .String => mac.NSColor.system_red_color()
+            .Number => mac.NSColor.system_blue_color()
+            .Type => mac.NSColor.system_teal_color()
+            .Call => mac.NSColor.system_purple_color()
+            .Comment => mac.NSColor.secondary_label_color()
+        }
+        result.add_attribute_value_range(mac.NSForegroundColorAttributeName(), color, mac.range(span.range.start, span.range.length))
+    }
+    result.end_editing()
+}
 /// The size `value` needs when it wraps at `width`.
 pub fn Typeset.size(value: mac.Obj, width: f64) -> objc.CgSize needs { mac.UI } {
     let options = mac.NSStringDrawingUsesLineFragmentOrigin | mac.NSStringDrawingUsesFontLeading

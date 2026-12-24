@@ -1,0 +1,20 @@
+namespace pixelbook
+
+fn code_story() -> Story {
+    Story {
+        id: "code", title: "Code Block", symbol: "chevron.left.forwardslash.chevron.right"
+        help: "Select a range or copy the complete snippet."
+        variants: ["Swift", "Shell", "Python", "Long lines"], keywords: []
+    }
+}
+const THREAD_LIST: str = "func orderedThreads(_ threads: [Thread]) -> [Thread] {\n    let pinned = threads.filter(\\.pinned)\n    let other = threads.filter { !$$0.pinned }\n\n    return pinned + other\n}"
+
+fn code_example(variant: u64) -> Example needs { mac.UI } {
+    let sample = match variant {
+        0 => ("ThreadList.swift", THREAD_LIST)
+        1 => ("Build.sh", "swift build --product lil-code\nswift test --filter NavigationTests")
+        2 => ("greeting.py", "def greet(name: str) -> str:\n    # Keep the original spelling\n    return f\"Hello, {name}! 🌊\"\n\nprint(greet(\"東京\"))")
+        _ => ("Selection.swift", "let highlights = model.threads.filter { thread in thread.project == activeProject && (thread.pinned || thread.unread || !thread.draft.text.isEmpty) }")
+    }
+    block_example(.Code { file: sample.0.clone(), source: sample.1.clone(), language: .None }, false)
+}

@@ -1,18 +1,11 @@
 /// Links by pointer and keyboard, and what copying a selection writes.
 namespace client
 
-/// Whether the pointer reaches this view. TextKit tracking areas also fire when a picker covers the text.
-priv fn is_hit(view: mac.Obj, in_window: objc.CgPoint) -> bool needs { mac.UI } {
-    let .Some(window) = view.window() else { return false }
-    let .Some(content) = window.content_view() else { return false }
-    let .Some(frame) = content.superview() else { return false }
-    let .Some(target) = frame.hit_test(frame.convert_point_from_view(in_window, .None)) else { return false }
-    target.is_descendant_of(view)
-}
-priv fn receives_hover(view: mac.Obj, event: mac.Obj) -> bool needs { mac.UI } { is_hit(view, event.location_in_window()) }
+/// TextKit tracking areas also fire when a picker covers the text.
+priv fn receives_hover(view: mac.Obj, event: mac.Obj) -> bool needs { mac.UI } { kit.receives_hover(view, event.location_in_window()) }
 priv fn pointer_is_over(view: mac.Obj) -> bool needs { mac.UI } {
     let .Some(window) = view.window() else { return false }
-    is_hit(view, window.mouse_location_outside_of_event_stream())
+    kit.receives_hover(view, window.mouse_location_outside_of_event_stream())
 }
 
 /// Removes the underline from the link under the pointer.

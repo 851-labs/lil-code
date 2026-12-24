@@ -12,6 +12,9 @@ pub fn stories() -> Vec<Story> {
         tooltips_story(),
         grouped_form_story(),
         surfaces_story(),
+        prompt_story(),
+        reply_story(),
+        code_story(),
         navigation_list_story(),
         symbols_story(),
         colors_story(),
@@ -27,6 +30,9 @@ pub fn example(id: str, variant: u64) -> Option<Example> needs { mac.UI } {
         "segmented-controls" => .Some(segmented_example(variant))
         "tooltips" => .Some(tooltips_example(variant))
         "grouped-form" => .Some(grouped_form_example(variant))
+        "prompt" => .Some(prompt_example(variant))
+        "reply" => .Some(reply_example(variant))
+        "code" => .Some(code_example(variant))
         "surfaces" => .Some(surfaces_example(variant))
         "navigation-list" => .Some(navigation_list_example(variant))
         "symbols" => .Some(symbols_example(variant))
