@@ -57,8 +57,8 @@ fn project_pickers() -> Example needs { mac.UI } {
     let root = kit.surface()
     let host = host_box()
     let branch = branch_box(kit.PopperPlacement { alignment: kit.PopperAlignment.Trailing })
-    host.update(sample_hosts(), "This Mac")
-    branch.update(sample_branches(), "main")
+    show_host(host, "This Mac")
+    show_branch(branch, "main")
     kit.add(root, [host.view, branch.view])
     kit.on_layout(root, mac.Do.object() { this =>
         let size = this.bounds().size
@@ -71,12 +71,12 @@ fn project_pickers() -> Example needs { mac.UI } {
     let note = "Host aligns to its leading edge and Branch to its trailing edge. Scroll the page with a menu open."
     let result = Example.fixed(root, 30.0, ExampleInfo { min_width: 380.0, max_width: 760.0, resettable: true, note: note })
     host.on_select(mac.Do.object() { id =>
-        host.update(sample_hosts(), mac.text(id))
+        show_host(host, mac.text(id))
         root.set_needs_layout(true)
         result.changed("${branch.view.title()} · ${host.view.title()}")
     })
     branch.on_select(mac.Do.object() { id =>
-        branch.update(sample_branches(), mac.text(id))
+        show_branch(branch, mac.text(id))
         root.set_needs_layout(true)
         result.changed("${branch.view.title()} · ${host.view.title()}")
     })
@@ -86,6 +86,14 @@ fn project_pickers() -> Example needs { mac.UI } {
     })
     result.info().edit { i => i.stop = stop }
     result
+}
+priv fn show_host(host: kit.ComboBox, name: str) needs { mac.UI } {
+    host.update(sample_hosts(), name)
+    host.view.set_tool_tip("Choose a sample host")
+}
+priv fn show_branch(branch: kit.ComboBox, name: str) needs { mac.UI } {
+    branch.update(sample_branches(), name)
+    branch.view.set_tool_tip("Base revision — $name")
 }
 
 fn alignment_pickers() -> Example needs { mac.UI } {
