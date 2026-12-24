@@ -27,8 +27,6 @@ package final class AccountSetupModel {
         if operation != nil && !state.signingIn && !state.checkingTool {
             invalidate()
         }
-        changed()
-        guard !closed else { return }
         switch effect {
         case .detect(let provider):
             let ticket = generation
@@ -60,6 +58,9 @@ package final class AccountSetupModel {
         case .connect(let choice): client.connect(choice)
         case nil: break
         }
+        // A host can cancel or switch providers from the first progress update.
+        // Give it a task to cancel before publishing that state.
+        if !closed { changed() }
     }
 
     private func finishSignIn(_ result: AccountSetupClient.SignIn, choice: AccountChoice) {

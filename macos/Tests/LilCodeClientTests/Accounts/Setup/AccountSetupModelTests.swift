@@ -46,6 +46,42 @@ struct AccountSetupModelTests {
         }
     }
 
+    @Test func cancellingOnFirstProgressUpdateNeverLaunchesSignIn() async throws {
+        _ = NSApplication.shared
+        let panel = makeSetupPanel(detected: [.codex: URL(filePath: "/Example/bin/codex")])
+        defer { panel.close() }
+        let model = try #require(panel.model)
+        model.send(.signInRequired(.codex))
+        model.changed = { [weak model] in
+            guard let model, model.state.canCancelSignIn else { return }
+            model.send(.cancelSignIn)
+        }
+        model.send(.signIn)
+        let task = try #require(model.operation)
+        await task.value
+        #expect(task.isCancelled && model.operation == nil)
+        #expect(model.state.needsSignIn && !model.state.signingIn)
+        #expect(model.state.error == "Sign-in canceled.")
+    }
+
+    @Test func switchingOnFirstProgressUpdateNeverLaunchesTheOldSearch() async throws {
+        _ = NSApplication.shared
+        let panel = makeSetupPanel(detected: [:])
+        defer { panel.close() }
+        let model = try #require(panel.model)
+        var search: Task<Void, Never>?
+        model.changed = { [weak model] in
+            guard let model, model.state.checkingTool else { return }
+            search = model.operation
+            model.send(.provider(.claude))
+        }
+        model.send(.checkAgain)
+        let task = try #require(search)
+        await task.value
+        #expect(task.isCancelled && model.operation == nil)
+        #expect(model.state.provider == .claude && model.state.progress == nil)
+    }
+
     @Test func closingDuringDetectionCancelsWorkAndIgnoresItsLateReply() async throws {
         _ = NSApplication.shared
         let search = Search()
