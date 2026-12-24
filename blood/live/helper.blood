@@ -23,7 +23,7 @@ priv fn check_program(path: str) needs { std.sys.Fs } fails { Failure } {
     let safe = try {
         let file = std.sys.Fs.stat(path)?
         let folder = std.sys.Fs.stat(std.path.parent(path) ?? "/")?
-        path.starts_with("/") && file.kind is .File && file.mode & 0x49 != 0 && file.mode & 0x12 == 0 && !(folder.kind is .Symlink)
+        path.starts_with("/") && file.kind is .File && file.mode & 0x49 != 0 && file.mode & 0x12 == 0 && folder.kind is .Dir && folder.mode & 0x12 == 0
     } catch { std.sys.IoError { .. } => false }
     if !safe { fail problem(.Helper) }
 }

@@ -42,3 +42,15 @@ test "a program gets its input and nothing of this app’s environment" {
         provide { Helper.Program(path) } { assert Helper.invoke(["api", "call"], "private\n")? == "private,,/,service api call\n" }
     }
 }
+
+test "a program in a folder where others can write isn’t started" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let path = script(folder, "echo done")?
+        restrict("0777", folder.path())?
+        provide { Helper.Program(path.clone()) } { assert (try Helper.invoke(["api"], "")) is .Err(f) && f == problem(.Helper) }
+        restrict("0700", folder.path())?
+        provide { Helper.Program(path) } { assert Helper.invoke(["api"], "")? == "done\n" }
+    }
+}
