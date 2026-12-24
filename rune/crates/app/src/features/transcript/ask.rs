@@ -945,6 +945,10 @@ fn answering(draft: &Draft, at: usize, field: &QuestionField, ready: bool, k: &K
                 .return_inserts_newline(true)
                 // Still there to read and copy once the question ends.
                 .read_only(!ready)
+                // Leaving the field here would drop whatever is typed next.
+                .on_key(|_: &mut App, key: &rune::KeyEvent, _: &mut Tx| {
+                    key.key == rune::Key::Escape
+                })
                 .on_edit_opt(move |app: &mut App| {
                     let fields = &mut app.features.transcript.draft.fields;
                     fields.get_mut(at).map(|given| &mut given.words)

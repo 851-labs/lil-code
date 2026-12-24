@@ -2,7 +2,7 @@
 //! Every step is a separate command. A failure at any step keeps the draft.
 
 use super::{
-    drafts::{self, Draft, Pending, Place, Sending},
+    drafts::{self, Draft, Pending, Place},
     files::{self, File, Progress},
     load, parts, queue,
 };
@@ -137,6 +137,7 @@ fn begin(app: &mut App, plan: Plan) {
     let draft = app.features.composer.drafts.at(&plan.place);
     draft.failure = None;
     draft.refused.clear();
+    draft.begin();
     step(app, plan);
 }
 
@@ -157,10 +158,9 @@ fn step(app: &mut App, plan: Plan) {
     } else {
         format!("Uploading {} of {total}…", at + 1)
     };
-    draft.sending = Some(Sending {
-        step: words,
-        message: None,
-    });
+    if let Some(sending) = &mut draft.sending {
+        sending.step = words;
+    }
     let file = &mut draft.files[at];
     file.progress = Progress::Uploading;
     let request_id = fresh_id();
@@ -175,7 +175,7 @@ fn step(app: &mut App, plan: Plan) {
         move |app, result| {
             let draft = app.features.composer.drafts.at(&plan.place);
             let Some(file) = draft.files.iter_mut().find(|file| file.id == id) else {
-                draft.sending = None;
+                draft.stop();
                 return;
             };
             match result {
@@ -199,7 +199,7 @@ fn step(app: &mut App, plan: Plan) {
                         None
                     };
                     file.progress = Progress::Failed(failure);
-                    draft.sending = None;
+                    draft.stop();
                     if let Some(request) = earlier {
                         app.dismiss(&request);
                     }
@@ -224,7 +224,10 @@ fn deliver(app: &mut App, plan: Plan) {
                 .collect()
         })
         .unwrap_or_default();
-    let prompt = draft.edit.text.clone();
+    let Some(sending) = &mut draft.sending else {
+        return;
+    };
+    let prompt = sending.text.clone();
     let pending = Pending {
         request_id: request_id.clone(),
         label: plan.label.clone(),
@@ -232,10 +235,8 @@ fn deliver(app: &mut App, plan: Plan) {
         files: ids.clone(),
         tracked: false,
     };
-    draft.sending = Some(Sending {
-        step: "Sending…".into(),
-        message: Some(pending),
-    });
+    sending.step = "Sending…".into();
+    sending.message = Some(pending);
     drafts::touch(app);
     drafts::save(app);
     let (project, label) = (plan.project.clone(), plan.label.clone());
@@ -331,17 +332,17 @@ fn deliver(app: &mut App, plan: Plan) {
             );
         }
         // Only a new conversation has no thread, and only `Start` begins one.
-        (_, Place::New) => app.features.composer.drafts.new.sending = None,
+        (_, Place::New) => drop(app.features.composer.drafts.new.stop()),
     }
 }
 
 /// Clear the draft on success and keep it otherwise.
 fn finish<T>(app: &mut App, plan: &Plan, result: Result<T, Failure>) -> Option<T> {
     let draft = app.features.composer.drafts.at(&plan.place);
-    let sending = draft.sending.take().and_then(|sending| sending.message);
     let value = match result {
         Ok(value) => {
-            if let Some(message) = &sending {
+            let sending = draft.sending.take();
+            if let Some(message) = &sending.and_then(|sending| sending.message) {
                 draft.sent(message);
                 // Spending on a key is chosen again for each conversation.
                 let billed = |id: &String| {
@@ -355,6 +356,7 @@ fn finish<T>(app: &mut App, plan: &Plan, result: Result<T, Failure>) -> Option<T
             Some(value)
         }
         Err(failure) => {
+            let sending = draft.stop();
             if failure.uncertain() {
                 draft.pending = sending.map(|sent| Pending {
                     tracked: true,
@@ -376,9 +378,12 @@ fn started(app: &mut App, thread: String, turn: String, remote: bool) {
         app.notify("Started on the other device. It appears here once it syncs.");
     }
     if app.route == Route::New {
+        // What was written meanwhile goes on there.
+        super::carry(app, &Place::New, &thread);
         app.open_thread(thread);
         app.features.transcript.expect(turn);
-        app.follow = Some(("composer-text".into(), &["main"]));
+        // Typing meant for another field mustn't end up in a message.
+        app.follow = Some(("composer-text".into(), &["composer-box"]));
     } else if !remote {
         app.notify("The conversation started.");
     }

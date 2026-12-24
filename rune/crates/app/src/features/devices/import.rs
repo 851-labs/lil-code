@@ -289,7 +289,7 @@ pub(super) fn view(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
                     "Open projects",
                     ButtonVariant::Neutral,
                     true,
-                    |app, _| app.go(Route::Settings(Section::Projects)),
+                    |app, _| app.open_settings(Section::Projects),
                 )))
                 .build(k),
         );

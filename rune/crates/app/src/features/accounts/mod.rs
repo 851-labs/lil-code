@@ -170,6 +170,11 @@ impl State {
     }
 }
 
+/// Whether the form for an account is open.
+pub fn editing(app: &App) -> bool {
+    app.features.accounts.form.is_open()
+}
+
 /// Something may have changed. Reload only what's visible or shared.
 pub fn refresh(app: &mut App, hint: &Hint) {
     // Accounts and preferences belong to no project.

@@ -222,7 +222,7 @@ fn untrusted(k: &Kit, project: &ProjectView) -> Option<El> {
                 "Open Projects",
                 ButtonVariant::Neutral,
                 true,
-                |app, _| app.go(Route::Settings(Section::Projects)),
+                |app, _| app.open_settings(Section::Projects),
             ))
             .build(k)
             .key("tools-untrusted")

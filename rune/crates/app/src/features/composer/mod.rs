@@ -11,7 +11,8 @@ mod send;
 mod tests;
 
 use crate::{App, Hint, Route, app::EMPTY};
-use drafts::{Draft, Drafts, Pending, Place};
+pub use drafts::Place;
+use drafts::{Draft, Drafts, Pending};
 use lil_rune_core::{
     Failure, Gate, Prepared,
     model::{Snapshot, Thread},
@@ -265,12 +266,13 @@ pub fn settled(app: &mut App, request_id: &str, value: &Value) -> bool {
     let Some(message) = draft.pending.take() else {
         return false;
     };
-    draft.sent(&message);
+    draft.confirmed(&message);
     drafts::touch(app);
     let id = |name: &str| value.get(name).and_then(Value::as_str).map(str::to_owned);
     match place {
         Place::New => {
             if let Some(thread) = id("threadId").filter(|_| app.route == Route::New) {
+                carry(app, &Place::New, &thread);
                 app.open_thread(thread);
             }
         }
@@ -283,6 +285,24 @@ pub fn settled(app: &mut App, request_id: &str, value: &Value) -> bool {
         }
     }
     true
+}
+
+/// Move what was typed to another conversation, unless it has a draft.
+pub fn carry(app: &mut App, from: &Place, to: &str) {
+    let drafts = &mut app.features.composer.drafts;
+    let draft = drafts.at(from);
+    if draft.edit.text.is_empty() || draft.pending.is_some() || draft.sending.is_some() {
+        return;
+    }
+    let edit = std::mem::take(&mut draft.edit);
+    let place = Place::Thread(to.to_owned());
+    let next = drafts.at(&place);
+    if next.edit.text.is_empty() {
+        next.edit = edit;
+    } else {
+        drafts.at(from).edit = edit;
+    }
+    drafts::touch(app);
 }
 
 /// Recognize a message whose draft wasn't saved again after it was sent. The

@@ -134,6 +134,11 @@ fn visible(app: &App) -> bool {
     app.api.is_some() && app.route == Route::Settings(Section::Connection)
 }
 
+/// The request whose token is on screen.
+pub fn shown(app: &App) -> Option<&String> {
+    app.features.connection.tokens.shown()
+}
+
 /// Whether a new token could be shown right now.
 pub fn shows_tokens(app: &App) -> bool {
     visible(app) && app.features.connection.tokens.can_show()

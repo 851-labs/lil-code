@@ -45,6 +45,9 @@ const CLIPBOARD: Duration = Duration::from_secs(90);
 
 /// A new token while its one-time dialog is open.
 struct Shown {
+    request: String,
+    /// It was copied or made visible.
+    seen: bool,
     client_id: String,
     token: SecretInput,
     copied: bool,
@@ -90,6 +93,11 @@ impl Tokens {
             .zip(self.chosen)
             .filter_map(|(scope, on)| on.then_some(scope))
             .collect()
+    }
+
+    /// The request whose token is on screen.
+    pub fn shown(&self) -> Option<&String> {
+        self.shown.as_ref().map(|shown| &shown.request)
     }
 
     /// The one on screen may not have been copied yet.
@@ -160,6 +168,7 @@ fn issue(app: &mut App) {
     };
     state.issuing = true;
     state.issue_failure = None;
+    let id = input.request_id.clone();
     app.send(
         CLIENT_ISSUE,
         input,
@@ -167,12 +176,12 @@ fn issue(app: &mut App) {
         "Issue a client token",
         move |app, result| {
             let scopes = scopes.iter().map(|s| s.as_str().into()).collect();
-            issued(app, scopes, result)
+            issued(app, &id, scopes, result)
         },
     );
 }
 
-fn issued(app: &mut App, scopes: Vec<String>, result: Outcome<Issued>) {
+fn issued(app: &mut App, id: &str, scopes: Vec<String>, result: Outcome<Issued>) {
     let state = tokens(app);
     state.issuing = false;
     match result {
@@ -183,15 +192,17 @@ fn issued(app: &mut App, scopes: Vec<String>, result: Outcome<Issued>) {
             list(app, made.client_id.clone(), scopes);
             // Otherwise the app lists it until someone asks to see it.
             if super::shows_tokens(app) {
-                show(app, made, false);
+                show(app, id, made, false);
             }
         }
         Err(failure) => state.issue_failure = Some(failure),
     }
 }
 
-fn show(app: &mut App, made: Issued, late: bool) {
+fn show(app: &mut App, id: &str, made: Issued, late: bool) {
     tokens(app).shown = Some(Shown {
+        request: id.to_owned(),
+        seen: false,
         client_id: made.client_id,
         token: SecretInput::new(made.token),
         copied: false,
@@ -202,7 +213,10 @@ fn show(app: &mut App, made: Issued, late: bool) {
 /// An issue whose reply was lost. The server may have made the token.
 fn lost(app: &App) -> Option<&Unresolved> {
     let mut all = app.unresolved.iter();
-    all.find(|entry| entry.item.method == CLIENT_ISSUE.name())
+    let shown = app.features.connection.tokens.shown();
+    all.find(|entry| {
+        entry.item.method == CLIENT_ISSUE.name() && shown != Some(&entry.item.request_id)
+    })
 }
 
 /// Client IDs are short. A pasted token must never reach a label or a file.
@@ -318,9 +332,8 @@ fn recover(app: &mut App, item: &Prepared, scopes: Vec<String>, made: Issued) {
                     ));
                 }
                 Ok((made, false)) if super::shows_tokens(app) => {
-                    app.seen(&id);
                     tokens(app).issue_failure = None;
-                    show(app, made, true);
+                    show(app, &id, made, true);
                 }
                 Ok(_) | Err(_) => {}
             }
@@ -335,7 +348,7 @@ pub(super) fn resumed(app: &mut App, item: &Prepared, value: &Value) {
         let scopes = scopes.iter().map(|s| s.as_str().into()).collect();
         return match Issued::deserialize(value) {
             Ok(made) => recover(app, item, scopes, made),
-            Err(_) => issued(app, scopes, Err(Failure::Unreadable)),
+            Err(_) => issued(app, &item.request_id, scopes, Err(Failure::Unreadable)),
         };
     }
     if item.method != CLIENT_REVOKE.name() {
@@ -706,7 +719,12 @@ pub fn reveal(app: &App, k: &Kit, layer: &mut Vec<El>) {
         return;
     };
     let close = |app: &mut App| {
-        tokens(app).shown = None;
+        // One that nobody copied or looked at can still be fetched.
+        if let Some(shown) = tokens(app).shown.take()
+            && shown.seen
+        {
+            app.seen(&shown.request);
+        }
     };
     let visible = shown.token.is_revealed();
     // A secure field keeps the value out of the accessibility tree and undo.
@@ -746,6 +764,7 @@ pub fn reveal(app: &App, k: &Kit, layer: &mut Vec<El>) {
                     |app, _| {
                         if let Some(shown) = &mut tokens(app).shown {
                             shown.token.toggle_visibility();
+                            shown.seen = true;
                         }
                     },
                 )),
@@ -777,6 +796,7 @@ pub fn reveal(app: &App, k: &Kit, layer: &mut Vec<El>) {
                         .token
                         .expose_secret(|token| drop(tx.copy_secret(token, CLIPBOARD)));
                     shown.copied = true;
+                    shown.seen = true;
                 }
             },
         ));

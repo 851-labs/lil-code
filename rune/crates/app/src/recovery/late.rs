@@ -456,6 +456,12 @@ fn a_token_waits_until_its_seen() {
     ui.press("button", "Show it");
     ui.until("the token", |app| shown_client(app).is_some());
     ui.until_says("Copy this token now");
+    // Closing it unseen loses nothing.
+    ui.key(Key::Escape);
+    ui.press("button", "Show it");
+    ui.until_shown("button", "Copy token");
+    ui.press("button", "Copy token");
+    ui.press("button", "Done");
     assert!(ui.app().unresolved.is_empty());
     reconnect(&mut ui, &relay);
     ui.settle();
@@ -627,4 +633,56 @@ fn a_folder_here_never_blocks_work_elsewhere() {
     ui.act(|app| app.refresh(&Hint::Everything));
     ui.until_says("folder as it is on that device now");
     assert!(ui.shows("button", "Retry same request"));
+}
+
+/// Many notices scroll, so the page and all their buttons stay reachable.
+#[test]
+fn many_unconfirmed_actions_leave_room_for_the_page() {
+    let (mut ui, relay) = through();
+    let made = ui.call(
+        "thread.start",
+        json!({"requestId": "s", "agent": "fake", "access": "none", "prompt": "hello"}),
+    );
+    idle(&ui);
+    relay.set(LOSE_REPLY);
+    for n in 0..8 {
+        let input: lil_rune_core::protocol::CreateSection =
+            serde_json::from_value(json!({"requestId": fresh_id(), "name": format!("S{n}")}))
+                .unwrap();
+        ui.act(move |app| {
+            app.send(
+                methods::SECTION_CREATE,
+                input,
+                None,
+                format!("Create section S{n}"),
+                |_, _| {},
+            );
+        });
+    }
+    ui.until("the losses", |app| app.unresolved.len() == 8);
+    relay.set(PASS);
+    ui.until("the stream", |app| app.live);
+    let id = made["threadId"].as_str().unwrap().to_owned();
+    ui.act(move |app| app.open_thread(id));
+    ui.until_shown("button", "Copy answer");
+    for (width, height) in [(760.0, 480.0), (1240.0, 800.0)] {
+        ui.resize(width, height);
+        ui.hold();
+        ui.snap(&format!("recovery-many-{width}"));
+        let inside = |at: [f32; 4]| at[1] >= 0.0 && at[1] + at[3] <= height;
+        let message = ui.rt().find_all_by_role("textbox", "Message")[0].rect;
+        assert!(inside(message), "{message:?}");
+        for n in [7, 2] {
+            // Tab to it from the one before.
+            let id = &ui.app().unresolved[n - 1].item.request_id;
+            let card = format!("unresolved-{id}");
+            ui.rt().focus_by_role_in(&card, "button", "I checked it");
+            ui.key(Key::Tab);
+            ui.hold();
+            assert_eq!(ui.focused(), "Retry same request");
+            let at = ui.rt().find_all_by_role("button", "Retry same request")[n].rect;
+            assert!(inside(at), "{n} {at:?}");
+        }
+        ui.audit();
+    }
 }

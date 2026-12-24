@@ -12,6 +12,8 @@ mod turns;
 #[cfg(test)]
 mod tests;
 
+pub use turns::{Branch, enter};
+
 use crate::{App, Hint, ui};
 use activity::Recorded;
 use attachments::File;
@@ -42,12 +44,20 @@ pub const METHODS: &[&str] = &[
     "remote.approval.respond",
 ];
 
+/// Whether the open conversation waits for an answer.
+pub fn asks(app: &App) -> bool {
+    let mut rows = app.features.transcript.rows.iter();
+    rows.any(|row| matches!(row, Row::Approval(_) | Row::Question | Row::Remote))
+}
+
 /// The widest a line of the conversation gets.
 const WIDTH: f32 = 760.0;
 /// Start loading earlier messages before the reader reaches the top.
 const NEAR_TOP: f32 = 600.0;
 
 pub struct State {
+    /// A person pressed for the earlier messages on their way.
+    asked_older: bool,
     /// The conversation everything below belongs to.
     thread_id: Option<String>,
     /// Bumped whenever the subject changes, for work outside a [`Gate`].
@@ -102,6 +112,7 @@ pub struct State {
 impl Default for State {
     fn default() -> Self {
         Self {
+            asked_older: false,
             thread_id: None,
             visit: 0,
             newest: Gate::default(),

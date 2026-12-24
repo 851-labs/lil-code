@@ -341,6 +341,25 @@ fn things_that_share_a_name_are_told_apart() {
     ui.until_shown("button", "Remove Work, Claude Code, Subscription");
 }
 
+/// A shortcut mustn't close a form with words in it.
+#[test]
+fn shortcuts_wait_for_an_open_form() {
+    let mut ui = Ui::start();
+    section(&mut ui, Section::Accounts);
+    ui.press("button", "Add account");
+    ui.fill("Name", "Work");
+    ui.rt().key(rune::KeyEvent {
+        key: Key::Text("n".into()),
+        mods: rune::Mods {
+            cmd: true,
+            ..rune::Mods::default()
+        },
+    });
+    ui.settle();
+    assert_eq!(ui.app().route, Route::Settings(Section::Accounts));
+    assert!(ui.shows("textbox", "Name"));
+}
+
 #[test]
 fn starting_a_conversation_leaves_focus_where_the_reply_goes() {
     let mut ui = Ui::start();

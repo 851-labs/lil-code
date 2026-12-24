@@ -90,6 +90,11 @@ fn setup(app: &mut App, waker: Waker) {
 
 /// Do what finished work asked of the window.
 pub fn pass_on(app: &mut App, tx: &mut Tx) {
+    if let Some(branch) = app.branch.take() {
+        let near = ["composer-box", "recovery", branch.from.as_str()];
+        let near = tx.focused().is_none() || near.iter().any(|part| tx.focus_within(part));
+        transcript::enter(app, branch, near);
+    }
     if let Some(key) = app.focus.take() {
         tx.focus_when_shown(key, true);
     }
@@ -130,6 +135,10 @@ pub fn pass_on(app: &mut App, tx: &mut Tx) {
         tx.announce(words, LiveRegion::Polite);
     }
 }
+
+/// The least of a conversation that stays in view, and of one that asks.
+const LOG: f32 = 96.0;
+const ASK: f32 = 244.0;
 
 /// How long a Tab may take to land before it goes on elsewhere.
 const TAB: Duration = Duration::from_millis(50);
@@ -183,6 +192,10 @@ fn on_key(app: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
         app.tabbed = Some((key.mods.shift, Instant::now()));
         tx.wake_after(TAB);
         return true;
+    }
+    // A dialog has words or a token in it that these would lose.
+    if accounts::editing(app) || connection::shown(app).is_some() {
+        return false;
     }
     let action = accounts::command(app, key);
     if action.is_none() {
@@ -371,9 +384,18 @@ fn window(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
                     transcript::view(app, k, cx, layer)
                         .grow(1.0)
                         .shrink()
-                        .min_h(0.0),
+                        // What waits for an answer has to be seen first.
+                        .min_h(if transcript::asks(app) { ASK } else { LOG }),
                 )
-                .child(col().w_full().child(composer::view(app, k, cx, layer))),
+                .child(
+                    col()
+                        .key("composer-room")
+                        .w_full()
+                        .shrink()
+                        .min_h(0.0)
+                        .scroll(rune::ScrollSpec::default())
+                        .child(composer::view(app, k, cx, layer)),
+                ),
         ),
         Route::Settings(section) => ("Settings", settings(app, *section, k, cx, layer)),
     };
@@ -381,7 +403,7 @@ fn window(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
         .w_full()
         .h_full()
         .children(banner(app, k))
-        .children(recovery(app, k))
+        .children(recovery(app, k, cx.window_height()))
         .child(main.grow(1.0).shrink().min_h(0.0));
     // Settings remembers its list and its page apart.
     let main = match app.route {
@@ -559,19 +581,25 @@ fn banner(app: &App, k: &Kit) -> Option<El> {
 }
 
 /// Actions whose outcome isn't known, oldest first.
-fn recovery(app: &App, k: &Kit) -> Option<El> {
-    if app.unresolved.is_empty() {
-        return None;
-    }
+fn recovery(app: &App, k: &Kit, height: f32) -> Option<El> {
+    let shown = connection::shown(app);
+    let mut entries = app.unresolved.iter();
+    entries.find(|entry| shown != Some(&entry.item.request_id))?;
     let mut list = col()
         .key("recovery")
         .w_full()
         .padding(12.0)
         .gap(8.0)
+        // Many of them mustn't push the page out of the window.
+        .max_h((height * 0.3).max(136.0))
+        .scroll(rune::ScrollSpec::default())
         .label("Unconfirmed actions")
         .role("group");
     for entry in &app.unresolved {
         let id = &entry.item.request_id;
+        if shown == Some(id) {
+            continue;
+        }
         let (retry, dismiss) = (id.clone(), id.clone());
         let mut words = entry.failure.as_ref().map_or_else(
             || match entry.item.confirmed {

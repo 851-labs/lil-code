@@ -200,6 +200,8 @@ pub struct App {
     pub focus: Option<String>,
     /// The same for a reply: the control, and the parts of the page that end
     /// with it. Focus moves only from there, never from someone who moved on.
+    /// A branch of the open conversation that's ready to be opened.
+    pub branch: Option<transcript::Branch>,
     pub follow: Option<(String, &'static [&'static str])>,
     /// The same, for something that happened by itself. It moves only keyboard
     /// focus that is on one of these controls, about to go away.
@@ -277,6 +279,7 @@ impl App {
             confirm: None,
             asked: 0,
             focus: None,
+            branch: None,
             follow: None,
             leave: vec![],
             heir: None,
@@ -485,6 +488,12 @@ impl App {
         self.go(Route::Thread(id.into()));
     }
 
+    /// Open a page of the settings from a link elsewhere.
+    pub fn open_settings(&mut self, section: Section) {
+        self.go(Route::Settings(section));
+        self.focus = Some(format!("settings-tab-{section:?}"));
+    }
+
     /// The pressed control goes away because of its press.
     /// It may take a reply, so this holds until focus goes elsewhere.
     pub fn pass(&mut self, from: impl Into<String>, to: impl Into<String>) {
@@ -682,7 +691,8 @@ impl App {
                 let result = result.map(|(output, _)| output);
                 if result.is_ok() {
                     app.choose(&item);
-                    if item.method == CLIENT_ISSUE.name() && !connection::shows_tokens(app) {
+                    // It's only seen once it was copied or shown.
+                    if item.method == CLIENT_ISSUE.name() {
                         app.hold(&item);
                     }
                 }

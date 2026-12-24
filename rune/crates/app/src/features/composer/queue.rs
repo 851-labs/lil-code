@@ -71,8 +71,9 @@ pub fn load(app: &mut App) {
         match result {
             Ok(view) => {
                 state.failure = None;
-                state.view = Some(view);
+                let before = state.view.replace(view);
                 reconcile(app, &id);
+                left(app, &id, before);
             }
             // A reader without run access can't see this queue at all.
             Err(failure) if failure.is("forbidden") => {
@@ -809,6 +810,25 @@ fn choices(
                 drop(app);
             },
         ))
+}
+
+/// Say so when a prompt leaves the queue while someone edits it.
+fn left(app: &mut App, thread: &str, before: Option<View>) {
+    let state = &app.features.composer;
+    let (Some(before), Some(now)) = (before, &state.open.queue.view) else {
+        return;
+    };
+    let edits = state.drafts.edits.get(thread);
+    let gone = |item: &&QueueItem| {
+        edits
+            .and_then(|edits| edits.get(&item.queue_id))
+            .is_some_and(|edit| edit.typed)
+            && !now.items.iter().any(|left| left.queue_id == item.queue_id)
+    };
+    if before.items.iter().any(|item| gone(&item)) {
+        let words = "That prompt left the queue. Your edit is kept above the message.";
+        app.say.push(words.into());
+    }
 }
 
 /// Edits whose prompt already started or was removed. The words are worth

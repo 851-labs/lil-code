@@ -7,7 +7,7 @@ use super::{
     words,
 };
 use crate::{
-    App, Route, Section,
+    App, Section,
     app::now_ms,
     ui::{self, visible},
 };
@@ -309,7 +309,7 @@ fn missing(k: &Kit, label: &str, words: &str, action: &str, section: Section) ->
                 action,
                 ButtonVariant::Neutral,
                 true,
-                move |app, _| app.go(Route::Settings(section)),
+                move |app, _| app.open_settings(section),
             )),
     )
 }

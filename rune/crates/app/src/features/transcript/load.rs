@@ -118,6 +118,9 @@ pub fn older(app: &mut App) -> bool {
                         chat.prepend(before, page);
                     }
                     state.arrange();
+                    if std::mem::take(&mut state.asked_older) {
+                        app.say.push("Earlier messages loaded.".into());
+                    }
                     past_activity(app);
                 }
                 Err(failure) => state.older_failure = Some(failure),

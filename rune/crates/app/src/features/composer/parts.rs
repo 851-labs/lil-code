@@ -202,7 +202,10 @@ pub fn editor(app: &App, k: &Kit, it: Editor) -> El {
         .scroll_bar(true)
         .label(it.label)
         .placeholder(it.placeholder)
-        .read_only(frozen)
+        .on_key(|_: &mut App, key: &rune::KeyEvent, _: &mut Tx| {
+            // Leaving the box here would drop whatever is typed next.
+            key.key == rune::Key::Escape
+        })
         .on_edit(move |app: &mut App| &mut app.features.composer.drafts.at(&edit).edit)
         .on_change(|app: &mut App, _: &mut Tx| drafts::touch(app))
         .on_submit(move |app: &mut App, _: &mut Tx| {

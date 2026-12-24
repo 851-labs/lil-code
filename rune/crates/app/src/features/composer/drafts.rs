@@ -66,6 +66,9 @@ pub struct Pending {
     pub tracked: bool,
 }
 
+/// Between a message that came back and what was written meanwhile.
+const GAP: &str = "\n\n";
+
 #[derive(Clone, Default)]
 pub struct Draft {
     pub edit: TextEdit,
@@ -83,13 +86,61 @@ pub struct Draft {
 #[derive(Clone, Debug)]
 pub struct Sending {
     pub step: String,
+    /// The words on their way. The box is empty for the next ones.
+    pub text: String,
     /// Set once the message itself, not an upload, is on its way.
     pub message: Option<Pending>,
 }
 
 impl Draft {
     pub fn is_empty(&self) -> bool {
-        self.edit.text.trim().is_empty() && self.files.is_empty()
+        self.whole().trim().is_empty() && self.files.is_empty()
+    }
+
+    /// The words on their way, then those written since.
+    fn whole(&self) -> String {
+        let since = &self.edit.text;
+        match &self.sending {
+            Some(sending) if since.trim().is_empty() => sending.text.clone(),
+            Some(sending) if !sending.text.is_empty() => format!("{}{GAP}{since}", sending.text),
+            _ => since.clone(),
+        }
+    }
+
+    /// Take the words out of the box to send them.
+    pub fn begin(&mut self) {
+        let text = self.edit.text.clone();
+        self.edit.replace_text("");
+        self.sending = Some(Sending {
+            step: "Sending…".into(),
+            text,
+            message: None,
+        });
+    }
+
+    /// Nothing is on its way any more. Put the words back before those written
+    /// since, and return the message if it had left.
+    pub fn stop(&mut self) -> Option<Pending> {
+        let whole = self.whole();
+        let sending = self.sending.take()?;
+        self.edit.replace_text(whole);
+        self.edit.set_caret(self.edit.text.len());
+        sending.message
+    }
+
+    /// The server has a message whose words are still in the box. What was
+    /// written after them stays.
+    pub fn confirmed(&mut self, message: &Pending) {
+        if self.edit.text == message.text {
+            self.edit.replace_text("");
+        } else if let Some(since) = self.edit.text.strip_prefix(&message.text)
+            && let Some(since) = since.strip_prefix(GAP)
+        {
+            let since = since.to_owned();
+            self.edit.replace_text(since);
+            self.edit.set_caret(self.edit.text.len());
+        }
+        self.sent(message);
     }
 
     /// The server has this message. Keep the choices, and return access to
@@ -98,9 +149,6 @@ impl Draft {
         self.pending = None;
         self.sending = None;
         self.failure = None;
-        if self.edit.text == message.text {
-            self.edit.replace_text("");
-        }
         self.files.retain(|file| {
             let id = file.uploaded.as_ref().map(|uploaded| &uploaded.id);
             id.is_none_or(|id| !message.files.contains(id))
@@ -115,7 +163,7 @@ impl Draft {
     fn save(&self) -> Saved {
         let words = |edit: &TextEdit| Some(edit.text.clone()).filter(|text| !text.is_empty());
         Saved {
-            text: self.edit.text.clone(),
+            text: self.whole(),
             files: self.files.clone(),
             access: self.access,
             project: self.start.project.clone(),
@@ -294,10 +342,8 @@ impl Drafts {
             for file in &mut draft.files {
                 file.progress = super::files::Progress::Idle;
             }
-            if let Some(sending) = draft.sending.take()
-                && sending.message.is_some()
-            {
-                draft.pending = sending.message;
+            if let Some(message) = draft.stop() {
+                draft.pending = Some(message);
             }
             if let Some(pending) = &mut draft.pending {
                 pending.tracked = false;

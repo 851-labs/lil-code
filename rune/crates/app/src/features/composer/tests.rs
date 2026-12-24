@@ -1871,3 +1871,209 @@ fn stopping_another_devices_turn_gives_focus_back() {
     until_status(&mut ui, "running");
     ui.leads("Stop", "Message");
 }
+
+/// Type one key at a time, as a person does.
+fn typed(ui: &mut Ui, words: &str) {
+    for letter in words.chars() {
+        ui.key(Key::Text(letter.to_string()));
+    }
+}
+
+fn tall(ui: &mut Ui, role: &str, name: &str) -> [f32; 4] {
+    ui.rt().find_all_by_role(role, name)[0].rect
+}
+
+/// What waits for an answer is seen before the queue and a long message.
+#[test]
+fn an_approval_stays_in_sight_in_a_small_window() {
+    for (width, height) in [(760.0, 480.0), (1000.0, 600.0)] {
+        let mut ui = start();
+        let project = ui.project("shop");
+        lists(&mut ui);
+        let made = ui.call(
+            "thread.start",
+            json!({"requestId": "s", "agent": "fake", "access": "edit", "projectId": project,
+                "prompt": "ask"}),
+        );
+        let id = made["threadId"].as_str().unwrap().to_owned();
+        server_until(&ui, &id, "waiting");
+        for n in 0..5 {
+            ui.call(
+                "queue.add",
+                json!({"requestId": format!("q{n}"), "threadId": id, "turnId": made["turnId"],
+                    "prompt": format!("next {n}")}),
+            );
+        }
+        ui.act(|app| app.refresh(&crate::Hint::Everything));
+        let open = id.clone();
+        ui.act(move |app| app.open_thread(open));
+        ui.resize(width, height);
+        ui.until_shown("button", "Edit prompt 1");
+        ui.fill("Message", &["a line of words"; 8].join("\n"));
+        ui.until_shown("button", "Allow once");
+        ui.snap(&format!("composer-small-approval-{width}"));
+        let log = tall(&mut ui, "log", "Conversation");
+        assert!(log[3] >= 200.0, "{log:?}");
+        for name in ["Allow once", "Edit prompt 5", "Edit prompt 1"] {
+            ui.rt().focus_by_role("button", name);
+            // Go on and come back, as the keyboard would.
+            for shift in [false, true] {
+                ui.rt().key(KeyEvent {
+                    key: Key::Tab,
+                    mods: Mods {
+                        shift,
+                        ..Mods::default()
+                    },
+                });
+                ui.settle();
+            }
+            ui.hold();
+            assert_eq!(ui.focused(), name);
+            let at = tall(&mut ui, "button", name);
+            assert!(at[1] >= 0.0 && at[1] + at[3] <= height, "{name} {at:?}");
+        }
+        ui.rt().focus_by_role("textbox", "Message");
+        ui.hold();
+        typed(&mut ui, "x");
+        ui.hold();
+        ui.snap(&format!("composer-small-message-{width}"));
+        ui.audit();
+    }
+}
+
+/// Words typed while a message is on its way start the next one.
+#[test]
+fn typing_goes_on_while_a_message_is_sent() {
+    use crate::recovery::{HOLD_REPLY, RELEASE};
+    let (mut ui, relay) = crate::recovery::through();
+    ui.until("agents", |app| !app.shared.agents.is_empty());
+    ui.until_shown("textbox", "Message");
+    ui.fill("Message", "hello");
+    relay.set(HOLD_REPLY);
+    enter(&mut ui, Mods::default());
+    typed(&mut ui, "do not ");
+    assert_eq!(draft(ui.app(), &Place::New).edit.text, "do not ");
+    relay.set(RELEASE);
+    ui.until("the conversation", |app| app.thread_id().is_some());
+    ui.until_focused("Message");
+    typed(&mut ui, "delete it");
+    let id = ui.app().thread_id().unwrap().to_owned();
+    assert_eq!(super::words(ui.app(), &id), "do not delete it");
+    assert_eq!(draft(ui.app(), &Place::New).edit.text, "");
+    until_status(&mut ui, "completed");
+
+    relay.set(HOLD_REPLY);
+    enter(&mut ui, Mods::default());
+    typed(&mut ui, "do not ");
+    relay.set(RELEASE);
+    let place = Place::Thread(id.clone());
+    let sent = place.clone();
+    ui.until("the reply", move |app| draft(app, &sent).sending.is_none());
+    typed(&mut ui, "ever");
+    assert_eq!(draft(ui.app(), &place).edit.text, "do not ever");
+    assert_eq!(prompts(&read(&ui, &id)), ["hello", "do not delete it"]);
+}
+
+/// Without an answer, the message comes back before what was typed since.
+#[test]
+fn a_lost_message_comes_back_before_newer_words() {
+    use crate::recovery::{HOLD, LOSE_REQUEST, PASS};
+    let (mut ui, relay) = crate::recovery::through();
+    ui.until("agents", |app| !app.shared.agents.is_empty());
+    let id = converse(&mut ui, "hello");
+    until_status(&mut ui, "completed");
+    ui.fill("Message", "one");
+    relay.set(HOLD);
+    enter(&mut ui, Mods::default());
+    typed(&mut ui, "two");
+    std::thread::sleep(Duration::from_millis(300));
+    relay.set(LOSE_REQUEST);
+    ui.until("the loss", |app| app.unresolved.len() == 1);
+    assert_eq!(super::words(ui.app(), &id), "one\n\ntwo");
+    relay.set(PASS);
+    ui.until("the stream", |app| app.live);
+    ui.press("button", "Retry same request");
+    ui.until("the answer", |app| app.unresolved.is_empty());
+    assert_eq!(super::words(ui.app(), &id), "two");
+    assert_eq!(prompts(&read(&ui, &id)), ["hello", "one"]);
+}
+
+/// The Model field goes away, and a message is no place for its name.
+#[test]
+fn words_for_another_field_never_reach_the_message() {
+    use crate::recovery::{HOLD_REPLY, RELEASE};
+    let (mut ui, relay) = crate::recovery::through();
+    ui.until("agents", |app| !app.shared.agents.is_empty());
+    ui.until_shown("textbox", "Message");
+    ui.fill("Message", "hello");
+    relay.set(HOLD_REPLY);
+    enter(&mut ui, Mods::default());
+    ui.rt().focus_by_role("textbox", "Model");
+    ui.settle();
+    relay.set(RELEASE);
+    ui.until("the conversation", |app| app.thread_id().is_some());
+    ui.hold();
+    typed(&mut ui, "model");
+    let id = ui.app().thread_id().unwrap().to_owned();
+    assert_eq!(super::words(ui.app(), &id), "");
+}
+
+/// A fork that takes a while never moves someone who went on elsewhere.
+#[test]
+fn a_slow_fork_never_splits_what_is_typed_elsewhere() {
+    use crate::recovery::{HOLD_REPLY, RELEASE};
+    let (mut ui, relay) = crate::recovery::through();
+    ui.until("agents", |app| !app.shared.agents.is_empty());
+    let id = converse(&mut ui, "wait");
+    until_status(&mut ui, "running");
+    ui.fill("Message", "one");
+    ui.press("button", "Add to queue");
+    ui.until_shown("button", "Edit prompt 1");
+    ui.space("button", "Stop");
+    until_status(&mut ui, "cancelled");
+    ui.until_shown("button", "Fork here");
+    ui.until_shown("button", "Resume queue");
+    ui.space("button", "Fork here");
+    relay.set(HOLD_REPLY);
+    ui.space("button", "Fork");
+    ui.space("button", "Edit prompt 1");
+    ui.until_focused("Queued prompt 1");
+    typed(&mut ui, " do not ");
+    relay.set(RELEASE);
+    ui.until_says("This one stayed open because you’re working in it.");
+    typed(&mut ui, "delete it");
+    assert_eq!(ui.app().thread_id(), Some(&*id));
+    let edits = &ui.app().features.composer.drafts.edits[&id];
+    let edits: Vec<_> = edits.values().map(|edit| &*edit.edit.text).collect();
+    assert_eq!(edits, ["one do not delete it"]);
+}
+
+#[test]
+fn a_draft_goes_along_when_its_conversation_is_rewound() {
+    let mut ui = start();
+    let id = converse(&mut ui, "hello");
+    until_status(&mut ui, "completed");
+    ui.until_shown("button", "Rewind to here");
+    ui.fill("Message", "my long draft");
+    ui.space("button", "Rewind to here");
+    ui.space("button", "Rewind");
+    let old = id.clone();
+    ui.until("the copy", move |app| {
+        app.thread_id().is_some_and(|id| *id != old)
+    });
+    let new = ui.app().thread_id().unwrap().to_owned();
+    assert_eq!(super::words(ui.app(), &new), "my long draft");
+    assert_eq!(super::words(ui.app(), &id), "");
+}
+
+#[test]
+fn escape_never_drops_what_is_typed_next() {
+    let mut ui = start();
+    converse(&mut ui, "hello");
+    until_status(&mut ui, "completed");
+    ui.fill("Message", "typed");
+    ui.key(Key::Escape);
+    typed(&mut ui, " words");
+    let id = ui.app().thread_id().unwrap().to_owned();
+    assert_eq!(super::words(ui.app(), &id), "typed words");
+}

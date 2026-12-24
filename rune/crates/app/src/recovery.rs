@@ -30,7 +30,7 @@ pub(crate) const PASS: u8 = 0;
 pub(crate) const LOSE_REPLY: u8 = 1;
 pub(crate) const LOSE_REQUEST: u8 = 2;
 /// Requests wait on their way. They're lost once the mode is `LOSE_REQUEST`.
-const HOLD: u8 = 3;
+pub(crate) const HOLD: u8 = 3;
 /// Replies wait on their way until the mode is `RELEASE`, whatever connects
 /// meanwhile.
 pub(crate) const HOLD_REPLY: u8 = 4;
@@ -889,7 +889,8 @@ fn a_token_confirmed_late_is_still_shown() {
         std::thread::sleep(Duration::from_millis(500));
         answered_late(&mut ui, &relay, again);
         ui.press("button", "Show it");
-        ui.until_shown("button", "Copy token");
+        ui.press("button", "Copy token");
+        ui.press("button", "Done");
         assert!(ui.app().unresolved.is_empty());
     }
 }

@@ -48,6 +48,10 @@ pub(super) struct Form {
 }
 
 impl Form {
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+
     fn takes_key(&self) -> bool {
         self.purpose != Purpose::Rename && self.auth == Some(AccountAuth::ApiKey)
     }

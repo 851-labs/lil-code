@@ -755,6 +755,7 @@ fn a_token_lost_in_transit_is_recovered_with_the_same_request() {
     proxy.lose_replies(false);
     press(&mut ui, "button", "Get that token");
     let (client, token) = shown_token(&mut ui);
+    press(&mut ui, "button", "Done");
     assert!(ui.app().unresolved.is_empty());
     // The same request made one token, not two.
     let again = ui.call("client.issue", json!({"requestId": id, "scopes": ["read"], "allowHostShell": false, "projectId": null, "accountId": null}));
@@ -886,7 +887,7 @@ fn a_lost_token_retried_from_the_shared_list_is_kept() {
     let id = ui.app().unresolved[0].item.request_id.clone();
     proxy.lose_replies(false);
     press(&mut ui, "button", "Retry same request");
-    ui.until("the receipt", |app| app.unresolved.is_empty());
+    ui.until_shown("button", "Copy token");
     let made = ui.call("client.issue", json!({"requestId": id, "scopes": ["read"], "allowHostShell": false, "projectId": null, "accountId": null}));
     let client = made["clientId"].as_str().unwrap().to_owned();
     let kept = ui
