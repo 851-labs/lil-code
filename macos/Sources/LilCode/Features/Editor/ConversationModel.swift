@@ -67,7 +67,7 @@ enum Command {
         threads = history ?? client.history
         accounts = client.accounts
         project = client.projects.first ?? ""
-        conversations.bind(.streaming(client, updates: updates))
+        conversations.replaceClient(.streaming(client, updates: updates))
         conversations.changed = { [weak self] in
             self?.observeUpdates()
             self?.changed()

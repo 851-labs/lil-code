@@ -17,6 +17,36 @@ struct ConversationFeatureTests {
         return state
     }
 
+    @Test func swappingThePixelbookClientRetainsTheDraftAndItsValidationRules() throws {
+        let sample = ExampleWorkspace(project: ExampleWorkspace.fieldbook)
+        let model = sample.model
+        let feature = model.conversations
+        let original = try #require(feature.client)
+        model.perform(.access(.ask))
+        model.draft.text = "Review"
+        let before = sample.drafts.value
+        var inputs: [SavedDraft] = []
+        let invalid = ConversationClient { request in
+            guard case .submit(let draft) = request.action else { throw Failure.unavailable }
+            inputs.append(draft)
+            throw ConversationFailure.invalid
+        }
+        feature.replaceClient(invalid)
+        model.perform(.send)
+        #expect(inputs.count == 1 && inputs.first?.text == "Review" && inputs.first?.access == .edit)
+        #expect(sample.drafts.value == before && before.fresh.requestID == nil)
+        #expect(model.selected == nil && !feature.busy)
+
+        feature.replaceClient(original)
+        model.perform(.send)
+        let id = try #require(model.selected)
+        guard case .waiting(let approval) = model.current?.phase else { throw Failure.unavailable }
+        model.draft.text = "Follow-up"
+        model.perform(.respond(id, approval, false))
+        #expect(model.current?.phase == .idle && model.draft.text == "Follow-up")
+        #expect(model.current?.entries.map(\.block) == [.prompt("Review"), .status("Declined")])
+    }
+
     @Test func replacingAPrivateStreamPreservesPartialOutputAndRejectsLateEvents() async throws {
         let first = ControlledClient()
         let next = ControlledClient()
@@ -28,7 +58,7 @@ struct ConversationFeatureTests {
         stream.yield(.delta("Partial"))
         try await eventually { model.current?.entries.last?.block == .reply("Partial") }
         model.draft.text = "Next draft"
-        model.conversations.bind(.streaming(next, updates: nil))
+        model.conversations.replaceClient(.streaming(next, updates: nil))
         #expect(model.canRetry)
         model.perform(.retry(id))
         let replacement = try #require(next.streams.first)
@@ -83,7 +113,7 @@ struct ConversationFeatureTests {
         #expect(!feature.reviewOpen)
         model.perform(.respond(id, current, true))
         let retired = try #require(confirmation)
-        feature.bind(client, drafts: drafts)
+        feature.replaceClient(client)
         retired(true)
         #expect(answers.isEmpty && !feature.busy)
         model.perform(.respond(id, current, false))

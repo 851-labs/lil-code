@@ -40,20 +40,34 @@ package struct WindowNotice: Equatable {
 
     deinit { action?.cancel() }
 
-    package func bind(_ client: ConversationClient, drafts: WindowDrafts? = nil) {
-        disconnect()
-        self.client = client
+    /// A workspace change also replaces the writer and its request history.
+    package func bind(_ client: ConversationClient, drafts: WindowDrafts) {
+        retireClient()
         self.drafts = drafts
+        self.client = client
+    }
+
+    /// Swap transport in the same workspace. Pending request IDs and the
+    /// durable writer stay with the editor.
+    package func replaceClient(_ client: ConversationClient) {
+        let wasBusy = busy
+        retireClient()
+        self.client = client
+        if wasBusy { changed() }
     }
 
     package func disconnect() {
+        retireClient()
+        drafts = nil
+    }
+
+    private func retireClient() {
         navigation &+= 1
         review = nil
         action?.cancel()
         action = nil
         let retired = streams.cancelAll()
         client = nil
-        drafts = nil
         notice = nil
         for id in retired {
             var position: Int?
@@ -73,7 +87,11 @@ package struct WindowNotice: Equatable {
     func perform(_ context: TurnContext) {
         guard let editor, let client, !busy else { return }
         let id = context.threadID
-        guard drafts == nil || drafts?.value.selected == id else { return }
+        if let drafts {
+            guard drafts.value.selected == id else { return }
+        } else if editor.connection != nil {
+            return
+        }
         func prepare(_ action: ConversationRequest.Action) throws -> ConversationOperation {
             try client.prepare(.init(threadID: id, action: action))
         }

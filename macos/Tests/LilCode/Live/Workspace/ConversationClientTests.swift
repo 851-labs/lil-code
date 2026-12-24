@@ -41,7 +41,7 @@ struct ConversationClientTests {
                     throw Probe.missingReceipt
                 }
             }
-            feature.bind(interrupted, drafts: window.drafts)
+            feature.replaceClient(interrupted)
             editor.insertText("First message 🪶", replacementRange: .init(location: 0, length: 0))
             content.composer.send()
             content.composer.send()
@@ -52,7 +52,7 @@ struct ConversationClientTests {
             #expect(window.surface.input == "First message 🪶")
             content.composer.send()
             #expect(attempts == 1)
-            feature.bind(live, drafts: window.drafts)
+            feature.replaceClient(live)
             let retry = try #require(
                 content.composer.controls.subviews.compactMap { $0 as? NSButton }.first {
                     $0.title == window.display.notice && !$0.isHidden && $0.isEnabled
@@ -106,7 +106,7 @@ struct ConversationClientTests {
                     return try await send()
                 }
             }
-            feature.bind(racing, drafts: window.drafts)
+            feature.replaceClient(racing)
             content.model.perform(.access(.ask))
             content.model.draft.text = "My unsent reply"
             content.model.perform(.send)
