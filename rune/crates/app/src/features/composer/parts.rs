@@ -479,16 +479,21 @@ pub fn problems(app: &App, k: &Kit, place: &Place, draft: &Draft) -> Vec<El> {
         && unsure
         && draft.sending.is_none()
     {
-        let mut callout = Callout::warning()
-            .title("This may already have been sent")
-            .description(
+        let mut entries = app.unresolved.iter();
+        let listed = entries.find(|entry| entry.item.request_id == pending.request_id);
+        let (title, words) = if listed.is_some_and(|entry| entry.item.confirmed) {
+            (
+                "This was already sent",
+                "Settle the notice at the top instead of sending it again.",
+            )
+        } else {
+            (
+                "This may already have been sent",
                 "The server didn’t confirm it. Your message is still here. Check the conversation before sending it again.",
-            );
-        let listed = app
-            .unresolved
-            .iter()
-            .any(|entry| entry.item.request_id == pending.request_id);
-        if !listed {
+            )
+        };
+        let mut callout = Callout::warning().title(title).description(words);
+        if listed.is_none() {
             // The recovery list has its own buttons for the ones it holds.
             let place = place.clone();
             callout = callout.child(row().child(ui::button(

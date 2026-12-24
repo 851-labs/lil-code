@@ -22,6 +22,8 @@ A native desktop client for Lil Code, drawn entirely with [Rune](https://github.
 - Reply with `expectedHeadTurnId`. On `stale_turn`, keep the draft, reload and ask again.
 - Events are hints. Subscribe, then load. A change during a load causes one more load. Drop late replies for an older selection.
 - Discard cached state when a token stops working.
+- An answer can come after its connection ended. Count it, show what it brought, and never offer the same work again as if it hadn't happened.
+- A saved request that acts wherever its project points can't be retried after that folder changed.
 - Never write secrets or keystrokes to disk, logs or errors.
 - Ask for a project's access again only when this app changed the project, or a person presses Continue. A command sent with the old access is never sent again.
 - After the managed server stops answering, check that it's still the same one before sending it a token.
@@ -68,6 +70,7 @@ Reads use one narrow token. Project tools use a token for that project with only
 - Ask `app.allows(METHOD, project)` before enabling a control. Say why a control is off when it isn't obvious.
 - Load only what's visible. Guard each resource with a `Gate` and reset it when its subject changes.
 - Every control has a stable `.key()`, a role and a clear name.
+- When a pressed control goes away, say where keyboard focus goes: `App::focus` for the press itself, `follow` for a reply, `leave` for something that happened by itself. Never move it from someone who went elsewhere. Say a result aloud when nothing visible has focus.
 - Copy is short, plain and in sentence case. Say what happened and what to do next.
 - Keep files focused. Split a feature into modules when one file covers several jobs.
 - Test behavior through the window with `Ui`. Prefer pressing controls to changing state.

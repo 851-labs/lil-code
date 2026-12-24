@@ -711,7 +711,9 @@ fn a_message_confirmed_late_isnt_sent_twice() {
         answered_late(&mut ui, &relay, again);
         if !again {
             ui.until_says("Not shown yet: ");
-            ui.until_says("Retrying shows it, and doesn’t do it again.");
+            ui.until_says("Showing it doesn’t do it again.");
+            ui.until_says("This was already sent");
+            assert!(ui.shows("button", "Show it") && !ui.tree().contains("didn’t confirm"));
             ui.audit();
             ui.snap("recovery-not-shown");
             retry(&mut ui, 0);

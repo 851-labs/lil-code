@@ -581,7 +581,7 @@ fn recovery(app: &App, k: &Kit) -> Option<El> {
                 .as_ref()
                 .is_some_and(|api| api.repeatable(&entry.item));
         let next = if repeatable && entry.item.confirmed {
-            "Retrying shows it, and doesn’t do it again."
+            "Showing it doesn’t do it again."
         } else if repeatable {
             "Check what happened before retrying."
         } else if overtaken && !moved {
@@ -595,10 +595,10 @@ fn recovery(app: &App, k: &Kit) -> Option<El> {
             ui::button(
                 k,
                 &format!("retry-{id}"),
-                if entry.retrying {
-                    "Retrying…"
-                } else {
-                    "Retry same request"
+                match (entry.retrying, entry.item.confirmed) {
+                    (true, _) => "Retrying…",
+                    (false, true) => "Show it",
+                    (false, false) => "Retry same request",
                 },
                 ButtonVariant::Neutral,
                 !entry.retrying && app.placed(&entry.item),
