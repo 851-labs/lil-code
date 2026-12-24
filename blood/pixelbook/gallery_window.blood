@@ -1,21 +1,28 @@
 /// A window with a gallery in it, for the app and for review.
 namespace pixelbook
 
-@derive(Copy) struct GalleryWindow { window: mac.Obj, gallery: Gallery }
+@derive(Copy) struct GalleryWindow { app_window: client.AppWindow, gallery: Gallery }
 
 /// The caller keeps the window.
 fn GalleryWindow.new(size: objc.CgSize, story: Story) -> GalleryWindow needs { mac.UI } {
     let style = mac.NSWindowStyleMaskTitled | mac.NSWindowStyleMaskClosable | mac.NSWindowStyleMaskMiniaturizable | mac.NSWindowStyleMaskResizable | mac.NSWindowStyleMaskFullSizeContentView
-    let window = mac.NSWindow.init_with_content_rect_style_mask_backing_defer(mac.rect(0.0, 0.0, size.width, size.height), style, mac.NSBackingStoreBuffered, false)
-    window.set_released_when_closed(false)
+    let app_window = client.AppWindow.new(size.width, size.height, style)
+    let window = app_window.window
     window.set_min_size(mac.size(820.0, 550.0))
     let gallery = Gallery.new()
+    let p = gallery.parts()
+    // AppKit mirrors insertions and removals across toolbars with the same
+    // identifier. Each window owns its own page-specific picker.
+    app_window.configure_toolbar(client.ToolbarSetup {
+        identifier: "Pixelbook.${mac.NSProcessInfo.process_info().globally_unique_string()}", title: p.title.title, backdrops: [p.backdrop, p.inspector.backdrop]
+    })
     window.set_content_view(.Some(gallery.view))
+    app_window.set_toolbar_controls([p.toggle.view, p.inspector_toggle.view, p.sidebar_divider.view, p.inspector_divider.view])
+    app_window.set_overlay(p.palette.view, mac.Do.run() { => p.palette.dismiss() })
     gallery.view.set_needs_layout(true)
     gallery.view.layout_subtree_if_needed()
     gallery.choose(story, 0)
     gallery.view.layout_subtree_if_needed()
-    let p = gallery.parts()
     window.set_initial_first_responder(.Some(if gallery.widths().left == 0.0 { p.inspector.list.view } else { p.navigator.list().view }))
-    GalleryWindow { window, gallery }
+    GalleryWindow { app_window, gallery }
 }

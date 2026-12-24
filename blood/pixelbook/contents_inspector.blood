@@ -2,13 +2,15 @@
 /// scroll changes the selection without activating a row or moving keyboard focus.
 namespace pixelbook
 
-@derive(Copy) struct ContentsInspector { pane: kit.MaterialPane, list: kit.NavigationList }
+@derive(Copy) struct ContentsInspector { pane: kit.MaterialPane, list: kit.NavigationList, backdrop: kit.ToolbarBackdrop }
 
 fn ContentsInspector.new() -> ContentsInspector needs { mac.UI } {
     let pane = kit.MaterialPane.new(kit.PaneRole.Inspector)
     let list = kit.NavigationList.new("Table of Contents", kit.NavigationStyle.Sidebar)
-    pane.content.add_subview(list.view)
-    let inspector = ContentsInspector { pane, list }
+    let backdrop = kit.ToolbarBackdrop.new()
+    kit.add(pane.content, [list.view, backdrop.view])
+    backdrop.track(.Some(list.view))
+    let inspector = ContentsInspector { pane, list, backdrop }
     kit.on_layout(pane.view, mac.Do.object() { _this => inspector.arrange() })
     inspector
 }
@@ -36,5 +38,6 @@ priv fn ContentsInspector.arrange(c: ContentsInspector) needs { mac.UI } {
     let resized = c.list.view.frame().size.height != bounds.size.height
     c.list.set_top_padding(bar.height + 4.0)
     c.list.view.set_frame(bounds)
+    kit.place(c.backdrop.view, 0.0, 0.0, bounds.size.width, bar.height)
     if resized { c.list.reveal(c.list.selected_id()) }
 }

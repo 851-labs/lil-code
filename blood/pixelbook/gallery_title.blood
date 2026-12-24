@@ -1,0 +1,50 @@
+/// The page's name and the inspector's heading in the toolbar.
+namespace pixelbook
+
+@derive(Copy) struct GalleryTitle { title: client.ToolbarTitle, group: mac.Obj, arrow: mac.Obj, name: mac.Obj, inspector: mac.Obj }
+
+fn GalleryTitle.new() -> GalleryTitle needs { mac.UI } {
+    let arrow = mac.make_view(mac.NSImageView.class_())
+    let weight = mac.NSImageSymbolConfiguration.configuration_with_point_size_weight(10.0, mac.NSFontWeightSemibold())
+    if kit.symbol("chevron.right", 10.0) is .Some(image) { arrow.set_image(image.image_with_symbol_configuration(weight)) }
+    let t = GalleryTitle {
+        title: client.ToolbarTitle.new()
+        group: kit.label("", 13.0, mac.NSColor.secondary_label_color(), mac.NSFontWeightMedium())
+        arrow
+        name: heading("")
+        inspector: heading("Table of Contents")
+    }
+    kit.add(t.title.view, [t.group, t.arrow, t.name, t.inspector])
+    t
+}
+priv fn heading(text: str) -> mac.Obj needs { mac.UI } { kit.label(text, 14.0, mac.NSColor.label_color(), mac.NSFontWeightSemibold()) }
+
+/// Names the story and the item above it in the outline.
+fn GalleryTitle.show(t: GalleryTitle, story: Story) needs { mac.UI } {
+    let path = catalog_path(story.id, catalog())
+    t.group.set_string_value(if path.len() > 1 { path[path.len() - 2].title.clone() } else { "" })
+    t.name.set_string_value(story.title)
+    t.title.view.set_needs_layout(true)
+}
+/// `right` is the width of the inspector.
+fn GalleryTitle.arrange(t: GalleryTitle, right: f64, has_contents: bool) needs { mac.UI } {
+    let area = t.title.area()
+    let mid = area.origin.y + area.size.height / 2.0
+    let end = area.origin.x + area.size.width
+    // The labels share a baseline. Center the symbol in their capitals
+    // and preserve half-point spacing on Retina displays.
+    let group = mac.rect(area.origin.x, mid - 9.0, t.group.fitting_size().width, 20.0)
+    t.group.set_frame(group)
+    let capitals = match t.group.font() { .Some(f) => f.cap_height(), .None => 0.0 }
+    let symbol = t.arrow.fitting_size()
+    let y = group.origin.y + t.group.first_baseline_offset_from_top() - (capitals + symbol.height) / 2.0
+    let arrow = mac.rect(group.origin.x + group.size.width + 10.0, y, symbol.width, symbol.height)
+    let options = mac.NSAlignMinXNearest | mac.NSAlignMinYOutward | mac.NSAlignWidthNearest | mac.NSAlignHeightNearest
+    t.arrow.set_frame(t.title.view.backing_aligned_rect_options(arrow, options))
+    let name_x = t.arrow.frame().origin.x + t.arrow.frame().size.width + 10.0
+    let split = end - right
+    let name_end = (split - 14.0).min(end - if has_contents { 60.0 } else { 27.0 })
+    kit.place(t.name, name_x, mid - 10.0, name_end - name_x, 21.0)
+    t.inspector.set_hidden(right <= 76.0)
+    kit.place(t.inspector, split + 16.0, mid - 10.0, right - 76.0, 21.0)
+}

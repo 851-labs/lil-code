@@ -11,8 +11,9 @@ fn run_app(story: Story) needs { mac.UI } {
     let menus = make_menus(shown.gallery)
     app.set_main_menu(.Some(menus.bar))
     app.set_windows_menu(.Some(menus.windows))
-    shown.window.center()
-    shown.window.make_key_and_order_front(.None)
+    let window = shown.app_window.window
+    window.center()
+    window.make_key_and_order_front(.None)
     app.activate()
     app.run()
 }

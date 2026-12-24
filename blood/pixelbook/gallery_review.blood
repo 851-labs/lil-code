@@ -31,12 +31,17 @@ priv fn review_story(gallery: Gallery, story: Story) needs { mac.UI, std.sys.Std
 }
 /// Draws the first example with its code open.
 priv fn review_source(gallery: Gallery, story: Story) needs { mac.UI, std.sys.Stdio } {
+    gallery.toggle_inspector()
     let first = gallery.stage().sections()[0].parts()
     if first.code is .Some(code) && code.parts().toggle is .Some(toggle) { toggle.view.perform_click(.None) }
     save(gallery, "${story.id}-source")
+    gallery.toggle_inspector()
 }
 priv fn save(gallery: Gallery, name: str) needs { mac.UI, std.sys.Stdio } {
-    if !mac.capture(gallery.view, "$REVIEW_FOLDER/$name.png") { std.sys.Stdio.eprintln("could not draw $name") }
+    let navigator = gallery.parts().navigator
+    let list = navigator.list()
+    let sidebar = client.SnapshotSidebar { pane: navigator.pane, list: list.view, top_padding: list.top_padding() }
+    if !client.snapshot(gallery.view.superview() ?? gallery.view, .Some(sidebar), "$REVIEW_FOLDER/$name.png") { std.sys.Stdio.eprintln("could not draw $name") }
 }
 /// Stories whose every state is drawn, not only the top of the page.
 priv fn captures_states(id: str) -> bool {

@@ -88,16 +88,10 @@ priv fn SymbolBrowser.set_weight(b: SymbolBrowser, index: u64) needs { mac.UI } 
     }
 }
 /// The gallery shows this in its toolbar.
-priv fn SymbolBrowser.weight_picker(b: SymbolBrowser) -> mac.Obj needs { mac.UI } {
-    let picker = mac.NSPopUpButton.init_with_frame_pulls_down(mac.rect(0.0, 0.0, 0.0, 0.0), false)
-    for (name, _) in symbol_weights() { picker.add_item_with_title(name) }
-    picker.select_item_at_index(REGULAR_WEIGHT.to_i64())
-    picker.set_accessibility_label("Weight")
-    picker.on_action(mac.Do.object() { sender =>
-        let index = sender.index_of_selected_item()
-        if index >= 0 { b.set_weight(index.to_u64()) }
-    })
-    b.view.own(picker)
+priv fn SymbolBrowser.weight_picker(b: SymbolBrowser) -> kit.ToolbarPicker needs { mac.UI } {
+    let picker = kit.ToolbarPicker.new([name.clone() for (name, _) in symbol_weights()], REGULAR_WEIGHT, "Weight")
+    picker.on_change(mac.Do.index() { index => b.set_weight(index.to_u64()) })
+    b.view.own(picker.view)
     picker
 }
 priv fn arrange_symbols(view: mac.Obj) needs { mac.UI } {

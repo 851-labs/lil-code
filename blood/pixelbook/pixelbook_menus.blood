@@ -22,6 +22,7 @@ fn make_menus(gallery: Gallery) -> PixelbookMenus needs { mac.UI } {
 priv fn view_menu(bar: mac.Obj, gallery: Gallery) -> mac.Obj needs { mac.UI } {
     let menu = client.add_menu(bar, "View")
     let _ = client.bind(menu, .Find, "", mac.Do.object() { _item => gallery.focus_search() })
+    let _ = client.bind(menu, .Palette, "", mac.Do.object() { _item => gallery.open_palette() })
     let _ = client.bind(menu, .PreviousExample, "", mac.Do.object() { _item => gallery.navigate(-1) })
     let _ = client.bind(menu, .NextExample, "", mac.Do.object() { _item => gallery.navigate(1) })
     menu.add_item(mac.NSMenuItem.separator_item())
@@ -46,7 +47,8 @@ priv fn view_menu_class() -> mac.Obj needs { mac.UI } {
     c.done()
 }
 priv fn update_items(items: ViewMenuItems) needs { mac.UI } {
+    let covered = items.gallery.parts().palette.is_open()
     items.inspector.set_title(items.gallery.inspector_action())
-    items.inspector.set_enabled(items.gallery.has_contents())
-    items.reset.set_enabled(items.gallery.stage().reset_target().is_some())
+    items.inspector.set_enabled(!covered && items.gallery.has_contents())
+    items.reset.set_enabled(!covered && items.gallery.stage().reset_target().is_some())
 }
