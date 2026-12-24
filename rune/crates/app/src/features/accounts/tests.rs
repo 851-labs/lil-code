@@ -369,6 +369,7 @@ fn a_key_whose_reply_was_lost_is_never_saved_to_disk() {
 #[test]
 fn unfamiliar_accounts_are_shown_but_not_changed() {
     let mut ui = accounts();
+    ui.hold();
     ui.act(|app| {
         show_accounts(
             app,

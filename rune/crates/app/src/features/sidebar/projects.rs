@@ -658,7 +658,7 @@ fn card(app: &App, k: &Kit, project: &ProjectView) -> El {
         return card.child(form(app, k, Some(project)));
     }
 
-    let mut actions = row().w_full().gap(8.0).wrap();
+    let mut actions = row().w_full().gap(8.0).flex_wrap();
     let named = |button: El, action: &str| button.label(format!("{action} {name}"));
     let mut any = false;
     if can_rename && !renaming {

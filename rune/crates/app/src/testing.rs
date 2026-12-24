@@ -271,11 +271,13 @@ impl Ui {
         assert!(issues.is_empty(), "accessibility: {issues:#?}");
     }
 
-    /// Write `<name>.png` when `LIL_RUNE_SNAP` is set.
+    /// Audit the screen, and write `<name>.png` when `LIL_RUNE_SNAP` is set.
+    #[track_caller]
     pub fn snap(&mut self, name: &str) {
         for _ in 0..40 {
             self.rt().frame(1.0 / 60.0);
         }
+        self.audit();
         let Driver::Drawn(stepper, dir) = &mut self.driver else {
             return;
         };

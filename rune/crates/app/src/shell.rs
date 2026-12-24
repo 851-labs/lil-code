@@ -10,10 +10,10 @@ use crate::{
     keychain::Keychain,
     ui,
 };
-use rune::{AppSpec, Cx, El, KeyEvent, QuitResponse, Tx, Waker, col, row};
+use rune::{AppSpec, Cx, El, KeyEvent, QuitResponse, Tx, Waker, col, row, text};
 use rune_kit::{
-    Button, ButtonVariant, Callout, ControlSize, Dialog, IconButton, IconButtonVariant, Kit,
-    SegmentedControl, Toast, ToastRegion,
+    Button, ButtonVariant, Callout, ControlSize, Dialog, DialogMetrics, IconButton,
+    IconButtonVariant, Kit, SegmentedControl, Toast, ToastRegion,
     shell::{self, SidebarRow, SidebarToggle, SplitView, Toolbar},
 };
 use std::{path::PathBuf, sync::Arc};
@@ -137,6 +137,18 @@ pub fn may_quit(app: &mut App) -> bool {
     false
 }
 
+fn kit(dark: bool) -> Kit {
+    let mut k = Kit::neutral(dark);
+    // The built-in close button is too small to hit comfortably, and a dark
+    // dialog needs an edge to stand out from the page.
+    k.metrics.dialog = Some(DialogMetrics {
+        close_button_size: Some(ControlSize::Regular),
+        border_width: 1.0,
+        ..DialogMetrics::kit(&k)
+    });
+    k
+}
+
 pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     app.window.set(cx.window_width());
     let dark = match app.shared.preferences.as_ref().map(|p| p.theme.as_str()) {
@@ -144,7 +156,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         Some("light") => false,
         _ => cx.system_dark(),
     };
-    let k = &Kit::neutral(dark);
+    let k = &kit(dark);
     let mut layer = vec![];
     let body = if app.api.is_some() {
         window(app, k, cx, &mut layer)
@@ -435,8 +447,29 @@ fn confirm(app: &App, k: &Kit, layer: &mut Vec<El>) {
     Dialog::alert("confirm", ask.title.clone())
         .open(true)
         .description(ask.body.clone())
+        // The built-in header lets a long path run out of the dialog.
+        .header(false)
+        .child(
+            col()
+                .w_full()
+                .padding(16.0)
+                .gap(6.0)
+                .child(
+                    text(ask.title.clone())
+                        .font(k.ty.ui_medium)
+                        .color(k.c.text_base)
+                        .wrap_anywhere()
+                        .w_full(),
+                )
+                .child(
+                    text(ask.body.clone())
+                        .font(k.ty.ui.lh(20.0))
+                        .color(k.c.text_muted)
+                        .wrap_anywhere()
+                        .w_full(),
+                ),
+        )
         .footer(footer)
-        .close_button(false)
         .width(420.0)
         .fit()
         .on_close(|app: &mut App| app.confirm = None)
@@ -492,6 +525,26 @@ mod tests {
         ui.snap("confirm");
         ui.press("button", "Remove");
         assert_eq!(ui.app().notices[0].text, "Removed");
+    }
+
+    #[test]
+    fn a_confirmation_shows_a_long_path_whole() {
+        let mut ui = Ui::start();
+        let path = format!("/{}/end", "verylongfoldername".repeat(12));
+        ui.act(move |app| {
+            app.ask(Confirm {
+                title: format!("Trust “{}”?", "name".repeat(30)),
+                body: format!("Agents can read and change {path}"),
+                action: "Trust folder".into(),
+                danger: false,
+                run: Box::new(|_| {}),
+            });
+        });
+        ui.snap("confirm-long");
+        // The dialog still says it all to assistive tools.
+        assert!(ui.tree().contains("foldername/end"));
+        assert!(ui.shows("alertdialog", &format!("Trust “{}”?", "name".repeat(30))));
+        ui.press("button", "Cancel");
     }
 
     #[test]
