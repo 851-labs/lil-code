@@ -86,7 +86,7 @@ priv fn Content.history_actions(c: Content, p: ContentParts) -> Vec<kit.PaletteA
 
 /// Moves the keyboard to the request that waits for an answer.
 pub fn Content.review_request(c: Content) needs { mac.UI } {}
-priv fn Content.show_latest(c: Content) needs { mac.UI } {}
+fn Content.show_latest(c: Content) needs { mac.UI } {}
 /// Answers it, as the buttons at the end of the transcript do.
 fn Content.answer_request(c: Content, allow: bool) needs { mac.UI } {
     let p = c.parts()

@@ -1,8 +1,6 @@
 /// Where a window's panes and controls go, and how the panes move.
 namespace client
 
-const ACTIONS_WIDTH: f64 = 66.0
-
 /// The sizes of one layout pass.
 @derive(Copy) struct ContentSizes { width: f64, height: f64, left: f64, right: f64, bar: kit.ToolbarLayout }
 
@@ -48,10 +46,10 @@ priv fn Content.lay_out_toolbar(c: Content, p: ContentParts, z: ContentSizes) ne
     // Without a toolbar of its own, as in the gallery, the content holds these controls.
     if p.actions.superview() == .Some(c.view) {
         z.bar.position(p.sidebar.toggle().view, 96.0, 36.0)
-        z.bar.position(p.actions, c.actions_x(), ACTIONS_WIDTH)
+        z.bar.position(p.actions, c.actions_x(), SIDEBAR_ACTIONS_WIDTH)
     }
     z.bar.position(p.inspector_toggle.view, z.width - 48.0, 36.0)
-    let x = (z.left + 14.0).max(c.actions_x() + ACTIONS_WIDTH + 12.0)
+    let x = (z.left + 14.0).max(c.actions_x() + SIDEBAR_ACTIONS_WIDTH + 12.0)
     p.titles.bar.position(mac.rect(x, z.bar.mid_y() - 10.0, (z.width - x).max(0.0), 22.0), c.view)
     p.backdrop.separator.set_ends_at_splitter(z.right > 0.0)
     kit.place(p.backdrop.view, z.left, 0.0, z.width - z.left - z.right, z.bar.height)
@@ -75,7 +73,7 @@ priv fn lay_out_conversation(p: ContentParts, z: ContentSizes, is_new: bool) nee
     }
 }
 /// Stops beside the sidebar's button when there is no room for the trailing inset.
-priv fn Content.actions_x(c: Content) -> f64 needs { mac.UI } { (c.parts().motion.value().x.round() - 8.0 - ACTIONS_WIDTH).max(140.0) }
+priv fn Content.actions_x(c: Content) -> f64 needs { mac.UI } { (c.parts().motion.value().x.round() - 8.0 - SIDEBAR_ACTIONS_WIDTH).max(140.0) }
 
 /// Runs when the toolbar arranges its title.
 fn Content.lay_out_titles(c: Content) needs { mac.UI } {

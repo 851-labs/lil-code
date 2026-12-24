@@ -106,6 +106,7 @@ priv fn Content.show_thread(c: Content, p: ContentParts, thread: Option<model.Co
     c.update_inspector(thread)
     p.sidebar.update()
     p.composer.refresh()
+    p.context.refresh()
 }
 
 /// The composer moves between the middle of a new conversation and the end of an open one.
@@ -136,6 +137,7 @@ priv fn fade_in(view: mac.Obj) needs { mac.UI } {
 fn Content.apply_preferences(c: Content) needs { mac.UI } {
     let p = c.parts()
     let animated = p.preferences.panel_animations()
+    p.context.refresh()
     p.sidebar.parts().list.set_animations_enabled(animated)
     p.sidebar.set_shows_timestamps(p.preferences.show_timestamps())
     if c.changes() is .Some(changes) { changes.list.set_animations_enabled(animated) }
@@ -152,11 +154,7 @@ fn Content.schedule_output(c: Content, thread: str) needs { mac.UI } {
     c.me().edit { s => s.output_pending = true }
     let visible = match c.view.window() { .Some(window) => window.is_visible(), .None => false }
     if visible { p.output_clock.start(); return }
-    let _ = mac.Kit.retain(c.view)
-    mac.later(mac.Do.run() { =>
-        c.show_output()
-        mac.Kit.release(c.view)
-    })
+    mac.after_keeping([c.view], 0.0, mac.Do.run() { => c.show_output() })
 }
 fn Content.show_output(c: Content) needs { mac.UI } {
     if !c.me().read({ s => s.output_pending }) { return }

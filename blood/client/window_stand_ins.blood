@@ -12,6 +12,3 @@ fn TranscriptStandIn.new() -> TranscriptStandIn needs { mac.UI } {
     kit.on_layout(view, mac.Do.object() { this => scroll.set_frame(this.bounds()) })
     TranscriptStandIn { view, scroll }
 }
-
-@derive(Copy) struct ContextBarStandIn { view: mac.Obj }
-fn ContextBarStandIn.new() -> ContextBarStandIn needs { mac.UI } { ContextBarStandIn { view: kit.surface() } }

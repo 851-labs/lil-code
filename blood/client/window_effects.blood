@@ -62,10 +62,5 @@ priv fn ConversationModel.carry_out_effects(m: ConversationModel, link: Option<W
 }
 /// Typing saves once it pauses, not with every letter.
 priv fn ConversationModel.save_later(m: ConversationModel, revision: u64) needs { mac.UI } {
-    let owner = m.owner()
-    let _ = mac.Kit.retain(owner)
-    mac.after(0.25, mac.Do.run() { =>
-        m.perform(.SaveDue { revision })
-        mac.Kit.release(owner)
-    })
+    mac.after_keeping([m.owner()], 0.25, mac.Do.run() { => m.perform(.SaveDue { revision }) })
 }
