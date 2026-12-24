@@ -13,6 +13,12 @@ export const macReleases: readonly MacRelease[] = [
     size: 18_232_924,
     sha256: '33077edd698892ebca8e89edacbff171806e64b3eaa251b7760b628cbacfff04',
   },
+  {
+    version: '0.2.0',
+    build: 9,
+    size: 19_706_688,
+    sha256: '2c799333da55c2e58eee787edd774586b08deae9f617a956abdd60ea9f615e13',
+  },
 ]
 
 // Advance separately, only after verifying the image at its public URL.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.2.0](https://github.com/851-labs/lil-code/releases/tag/v0.2.0) · 2026-12-24
+
 - Start typing as soon as you open the app. Connect your accounts once and choose Codex or Claude Code in the composer.
 - Choose a project in New Thread or start without one. Set file access for each message.
 - See conversations from connected accounts in one sidebar. Pin threads, drag them into sections, or group them by project or host.
