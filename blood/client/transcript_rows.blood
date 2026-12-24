@@ -13,7 +13,7 @@ fn Transcript.render(t: Transcript, i: u64, width: f64, viewport: Viewport) -> f
             reply.arrange(width)
         }
         .Message(block) => {
-            let view = t.block_at(i, block is .Prompt(_))
+            let view = t.block_at(i, block)
             let (wrapped, open) = t.me().read { s => (s.choices.wrapped.contains(row.id), s.choices.open.lookup(row.id) ?? false) }
             view.set_wrapped(wrapped)
             view.show(row_content(block), open)
@@ -71,9 +71,15 @@ priv fn Transcript.reply_at(t: Transcript, i: u64) -> MarkdownReply needs { mac.
     t.mount(i, .Reply(reply))
     reply
 }
-priv fn Transcript.block_at(t: Transcript, i: u64, is_prompt: bool) -> BlockRow needs { mac.UI } {
+priv fn Transcript.block_at(t: Transcript, i: u64, block: model.Block) -> BlockRow needs { mac.UI } {
     if t.view_at(i) is .Some(.Block(row)) { return row }
-    let spare = t.me().edit { s => if is_prompt { s.spare.prompts.try_pop() } else { Option<BlockRow>.None } }
+    let spare = t.me().edit { s =>
+        match block {
+            .Prompt(_) => s.spare.prompts.try_pop()
+            .Code { .. } => s.spare.listings.try_pop()
+            _ => Option<BlockRow>.None
+        }
+    }
     let row = spare ?? BlockRow.new()
     row.on_toggle(mac.Do.object() { view => t.toggle_activity(view) })
     row.on_wrap(mac.Do.object() { view => t.toggle_wrap(view, .None) })

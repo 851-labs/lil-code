@@ -20,10 +20,12 @@ fn RowView.view(r: RowView) -> mac.Obj {
     }
 }
 
-/// Rows of the last conversation, to show again in place of new ones. At most one small viewport
-/// of empty views waits between conversations.
+/// Rows that scrolled away or showed the last conversation, to use again in place of new ones.
+/// AppKit holds on to a removed text view for seconds, so a fast scroll that made a new one for
+/// every row would get slower and slower. At most one small viewport of empty views waits here.
 @derive(std.Default) struct SpareRows {
     prompts: Vec<BlockRow> = []
+    listings: Vec<BlockRow> = []
     replies: Vec<MarkdownReply> = []
     actions: Vec<AnswerActions> = []
 }
@@ -32,7 +34,10 @@ const MOST_SPARE_ROWS: u64 = 8
 /// Clears a row and keeps it, or removes one that the reader is using.
 fn SpareRows.keep(mut s: SpareRows, row: RowView) needs { mac.UI } {
     match row {
-        .Block(v) => if v.prepare_prompt_for_reuse() { s.prompts.push(v); return }
+        .Block(v) => {
+            if v.prepare_prompt_for_reuse() { s.prompts.push(v); return }
+            if v.prepare_fence_for_reuse() { s.listings.push(v); return }
+        }
         .Reply(v) => if v.prepare_for_reuse() { s.replies.push(v); return }
         .Actions(v) => if v.prepare_for_reuse() { s.actions.push(v); return }
         _ => {}
@@ -43,12 +48,15 @@ fn SpareRows.keep(mut s: SpareRows, row: RowView) needs { mac.UI } {
 /// until a row is mounted again, because no superview does.
 fn SpareRows.detach(mut s: SpareRows, owner: mac.Obj) needs { mac.UI } {
     s.prompts = [v for v in s.prompts if detach(owner, v.view, { => v.clear_prompt() })]
+    s.listings = [v for v in s.listings if detach(owner, v.view, { => v.clear_prompt() })]
     s.replies = [v for v in s.replies if detach(owner, v.view, { => v.clear_prose() })]
     s.actions = [v for v in s.actions if detach(owner, v.view, { => true })]
     for i in MOST_SPARE_ROWS..s.prompts.len() { owner.disown(s.prompts[i].view) }
+    for i in MOST_SPARE_ROWS..s.listings.len() { owner.disown(s.listings[i].view) }
     for i in MOST_SPARE_ROWS..s.replies.len() { owner.disown(s.replies[i].view) }
     for i in MOST_SPARE_ROWS..s.actions.len() { owner.disown(s.actions[i].view) }
     s.prompts.truncate(MOST_SPARE_ROWS)
+    s.listings.truncate(MOST_SPARE_ROWS)
     s.replies.truncate(MOST_SPARE_ROWS)
     s.actions.truncate(MOST_SPARE_ROWS)
 }

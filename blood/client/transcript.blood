@@ -123,10 +123,12 @@ pub fn Transcript.follows(t: Transcript) -> bool needs { mac.UI } { t.me().read 
 
 /// Shows a snapshot of a conversation. `available` is false while nothing could carry out an answer.
 pub fn Transcript.show(t: Transcript, item: Option<model.Conversation>, agent: str, available: bool) needs { mac.UI } {
-    let next = match item {
-        .Some(c) => c.clone()
-        .None => model.Conversation { id: "", project: "", title: "" }
+    match item {
+        .Some(next) => t.show_snapshot(next, agent, available)
+        .None => t.show_snapshot(model.Conversation { id: "", project: "", title: "" }, agent, available)
     }
+}
+priv fn Transcript.show_snapshot(t: Transcript, next: model.Conversation, agent: str, available: bool) needs { mac.UI } {
     if t.show_tail(next) { return }
     let restore: Option<TranscriptAnchor> = if t.follows() { .None } else { t.anchor() }
     let switched = t.me().read { s => s.thread != next.id }
@@ -145,7 +147,7 @@ pub fn Transcript.show(t: Transcript, item: Option<model.Conversation>, agent: s
     }
     t.footer.show(if live { model.Phase.Idle } else { next.phase.clone() }, agent, available)
     t.rebuild(restore)
-    if switched { t.detach_spares() }
+    if switched { t.set_aside([]) }
 }
 /// Grows the last reply. False when anything else changed too.
 priv fn Transcript.show_tail(t: Transcript, next: model.Conversation) -> bool needs { mac.UI } {
@@ -169,6 +171,7 @@ priv fn TranscriptState.grow_tail(mut s: TranscriptState, entry: model.Entry) ->
 /// Remembers the place in the last conversation, and returns the one in the next.
 priv fn Transcript.switch_to(t: Transcript, next: str, place: Option<TranscriptAnchor>) -> Option<TranscriptAnchor> needs { mac.UI } {
     let me = t.me()
+    // These rows stay in the transcript until the next ones have taken what they can use.
     let spare = me.edit { s => std.mem.take(mut s.spare) }
     for slot in me.read({ s => s.slots.clone() }) { if slot.view is .Some(row) { spare.keep(row) } }
     me.edit { s =>
@@ -186,8 +189,10 @@ priv fn Transcript.switch_to(t: Transcript, next: str, place: Option<TranscriptA
         s.anchors.lookup(next)
     }
 }
-priv fn Transcript.detach_spares(t: Transcript) needs { mac.UI } {
+/// Takes rows out of the transcript, and keeps a few for others to use.
+fn Transcript.set_aside(t: Transcript, rows: Vec<RowView>) needs { mac.UI } {
     let spare = t.me().edit { s => std.mem.take(mut s.spare) }
+    for row in rows { spare.keep(row) }
     spare.detach(t.view)
     t.me().edit { s => s.spare = spare.clone() }
 }

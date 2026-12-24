@@ -141,7 +141,8 @@ priv fn Transcript.place_rows(t: Transcript, pane: TranscriptPane, reach: Transc
         let (view, top, height) = me.read { s => (s.slots[i].view, s.heights.top(i), s.heights.height(i) - gap_after(s.rows, i)) }
         if view is .Some(row) { kit.place(row.view(), left, pane.toolbar + TRANSCRIPT_TOP + top, pane.column, height) }
     }
-    for row in me.edit({ s => s.leave_rows(reach) }) { row.view().remove_from_superview() }
+    let gone = me.edit { s => s.leave_rows(reach) }
+    if !gone.is_empty() { t.set_aside(gone) }
 
     let bottom = TRANSCRIPT_TOP + me.read({ s => s.heights.total() })
     let footer = t.footer.height(pane.column)

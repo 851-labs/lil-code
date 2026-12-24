@@ -1,0 +1,179 @@
+/// A transcript in a window that never comes on screen.
+namespace client
+
+priv fn test_transcript(width: f64, height: f64) -> (Transcript, mac.Obj) needs { mac.UI } {
+    let window = mac.Kit.autorelease(mac.Kit.init_window(mac.Kit.alloc(mac.NSWindow.class_()), mac.rect(0.0, 0.0, width, height), mac.NSWindowStyleMaskTitled, mac.NSBackingStoreBuffered, true))
+    window.set_released_when_closed(false)
+    let transcript = Transcript.new()
+    window.set_content_view(.Some(transcript.view))
+    window.layout_if_needed()
+    (transcript, window)
+}
+priv fn reply_history(count: u64) -> model.Conversation {
+    model.Conversation {
+        id: "history", project: "Sample", title: "History"
+        entries: [model.Entry { id: "reply-$i", block: .Reply("Result $i ${"Example output. ".repeat(i % 12 + 1)}") } for i in 0..count]
+    }
+}
+priv fn show_chat(t: Transcript, c: model.Conversation) needs { mac.UI } { t.show(.Some(c.clone()), "Agent", true) }
+priv fn scroll_chat(t: Transcript, y: f64) needs { mac.UI } { if t.scroll.content_view() is .Some(clip) { clip.scroll_to_point(mac.point(0.0, y)) } }
+priv fn visible_top(t: Transcript) -> f64 needs { mac.UI } { t.scroll.document_visible_rect().origin.y }
+priv fn at_end(t: Transcript) -> bool needs { mac.UI } {
+    let visible = t.scroll.document_visible_rect()
+    (visible.origin.y + visible.size.height - t.canvas.frame().size.height).abs() < 1.0
+}
+priv fn mounted_rows(t: Transcript) -> u64 needs { mac.UI } { t.canvas.subviews().count() - 1 }
+/// The entry at the top of the window, and how far it has scrolled out.
+priv fn reading_place(t: Transcript) -> (str, f64) needs { mac.UI } {
+    let .Some(anchor) = t.anchor() else { return ("", 0.0) }
+    (anchor.id.entry.clone(), anchor.offset)
+}
+priv fn row_view(t: Transcript, i: u64) -> Option<RowView> needs { mac.UI } { t.me().read { s => s.slots[i].view } }
+/// The view of a row that has to have one.
+priv fn frame_view(t: Transcript, i: u64) -> mac.Obj needs { mac.UI } {
+    let .Some(row) = row_view(t, i) else { assert false; return t.canvas }
+    row.view()
+}
+priv fn press_line(t: Transcript, i: u64) needs { mac.UI } { if row_view(t, i) is .Some(.Tool(line)) { line.header().view.perform_click(.None) } }
+priv fn row_count(t: Transcript) -> u64 needs { mac.UI } { t.me().read { s => s.rows.len() } }
+
+priv fn follows_until_the_reader_scrolls_up() needs { mac.UI } {
+    let (t, _) = test_transcript(840.0, 520.0)
+    let chat = reply_history(60)
+    show_chat(t, chat)
+    let start = visible_top(t)
+    assert t.follows() && at_end(t)
+    scroll_chat(t, start - 2.0)
+    assert !t.follows() && !t.latest.view.is_hidden()
+    assert (visible_top(t) - start + 2.0).abs() < 0.5
+    let before = reading_place(t)
+    chat.entries.push(model.Entry { id: "more", block: .Reply("One more response") })
+    show_chat(t, chat)
+    assert !t.follows() && reading_place(t) == before
+    scroll_chat(t, t.canvas.frame().size.height - t.scroll.content_size().height)
+    assert t.follows() && t.latest.view.is_hidden()
+}
+priv fn stays_put_while_reading() needs { mac.UI } {
+    let (t, window) = test_transcript(1000.0, 780.0)
+    let chat = reply_history(10000)
+    show_chat(t, chat)
+    assert t.follows() && at_end(t) && mounted_rows(t) < 30
+    scroll_chat(t, 12000.0)
+    assert !t.follows() && mounted_rows(t) < 30
+    let before = reading_place(t)
+    let i = t.me().read { s => s.mounted.first + 3 }
+    let .Some(.Reply(reply)) = row_view(t, i) else { assert false; return }
+    let .Some(text) = reply.piece(0) else { assert false; return }
+    assert window.make_first_responder(.Some(text))
+    text.set_selected_range(mac.NSRange { location: 0, length: 4 })
+    chat.entries.push(model.Entry { id: "fresh", block: .Reply("Fresh text") })
+    show_chat(t, chat)
+    assert reading_place(t) == before && window.first_responder() == .Some(text) && text.selected_range().length == 4
+    window.set_content_size(mac.size(700.0, 634.0))
+    window.layout_if_needed()
+    assert reading_place(t) == before && text.selected_range().length == 4
+    let older = [model.Entry { id: "older", block: .Reply("Older message") }].to_vec()
+    older.append_move(chat.entries.clone())
+    chat.entries = older
+    show_chat(t, chat)
+    assert reading_place(t) == before
+    t.to_latest()
+    assert t.follows() && at_end(t)
+}
+priv fn grows_the_last_reply_in_place() needs { mac.UI } {
+    let (t, _) = test_transcript(840.0, 520.0)
+    let chat = reply_history(60)
+    chat.phase = .Streaming
+    chat.entries.push(model.Entry { id: "live", block: .Reply("One") })
+    show_chat(t, chat)
+    let view = frame_view(t, 60)
+    for words in ["One two", "One two\n\nThree", "One two\n\nThree\n\n- four\n- five"] {
+        chat.entries[60].block = .Reply(words.clone())
+        show_chat(t, chat)
+        assert frame_view(t, 60) == view && at_end(t)
+    }
+}
+priv fn unfolds_work_below_its_line() needs { mac.UI } {
+    let (t, window) = test_transcript(804.0, 940.0)
+    let entries = [
+        model.Entry { id: "prompt", block: .Prompt("Compare the routes."), turn: .Some(model.TurnRecord { outcome: .Completed, elapsed: .Some(45) }) },
+        model.Entry { id: "progress", block: .Work(.Progress("I’ll compare them.")) },
+    ].to_vec()
+    for i in 1..10 { entries.push(model.Entry { id: "search-$i", block: .Work(.Call(model.ToolCall { kind: .SearchWeb("Query $i"), detail: "Search $i" })) }) }
+    entries.push(model.Entry { id: "answer", block: .Reply("The path passes through the **forest**.\n\n".repeat(32)) })
+    let chat = model.Conversation { id: "trails", project: "Sample", title: "Trails", entries, draft: model.sample_history()[0].draft.clone() }
+    show_chat(t, chat)
+    t.start(model.TranscriptChoices {}, t.me().read({ s => Option.Some(s.rows[0].id.clone()) }))
+    let answer = frame_view(t, 2)
+    let start = answer.frame().origin.y
+    let line = frame_view(t, 1)
+    let line_top = line.frame().origin.y - visible_top(t)
+    press_line(t, 1)
+    // The progress paragraph and the folded searches each take their height and a gap of 15.
+    let moved = frame_view(t, 2).frame().size.height + 15.0 + 23.0 + 15.0
+    assert answer.frame().origin.y - start == moved
+    press_line(t, 3)
+    assert answer.frame().origin.y - start == moved + 9.0 * 33.0
+    assert line.frame().origin.y - visible_top(t) == line_top
+    let .Some(.Tool(search)) = row_view(t, 4) else { assert false; return }
+    assert window.make_first_responder(.Some(search.header().view))
+    press_line(t, 1)
+    // The focused search folded away.
+    let .Some(.Tool(work)) = row_view(t, 1) else { assert false; return }
+    assert window.first_responder() == .Some(work.header().view)
+    assert answer.frame().origin.y == start && row_count(t) == 4 && mounted_rows(t) < 5
+    press_line(t, 1)
+    show_chat(t, chat)
+    assert t.me().read({ s => s.rows[3].expanded }) == .Some(true)
+    let (other, _) = test_transcript(804.0, 940.0)
+    show_chat(other, chat)
+    assert row_count(other) == 4
+}
+priv fn remembers_each_conversation() needs { mac.UI } {
+    let (t, _) = test_transcript(840.0, 520.0)
+    let first = reply_history(200)
+    let second = model.Conversation { id: "second", ..reply_history(30) }
+    show_chat(t, first)
+    scroll_chat(t, 3000.0)
+    let before = reading_place(t)
+    show_chat(t, second)
+    assert t.follows() && at_end(t) && mounted_rows(t) < 30
+    show_chat(t, first)
+    assert !t.follows() && reading_place(t) == before
+    first.phase = .Waiting(model.sample_review())
+    show_chat(t, second)
+    show_chat(t, first)
+    assert t.follows() && !t.footer.view.is_hidden()
+    t.show(.None, "", false)
+    assert row_count(t) == 0 && mounted_rows(t) == 0
+}
+
+test "small upward scrolls stop following until the reader returns to the end" { provide { std.Unsafe } { provide { mac.Live } { follows_until_the_reader_scrolls_up() } } }
+test "the place and the selection stay put while reading" { provide { std.Unsafe } { provide { mac.Live } { stays_put_while_reading() } } }
+test "a streaming reply keeps its view" { provide { std.Unsafe } { provide { mac.Live } { grows_the_last_reply_in_place() } } }
+test "work unfolds below its line and gives the focus back" { provide { std.Unsafe } { provide { mac.Live } { unfolds_work_below_its_line() } } }
+test "each conversation keeps its place" { provide { std.Unsafe } { provide { mac.Live } { remembers_each_conversation() } } }
+priv fn uses_rows_again_while_scrolling() needs { mac.UI } {
+    let (t, _) = test_transcript(840.0, 520.0)
+    let chat = reply_history(400)
+    for i in 0..400 { if i % 5 == 0 { chat.entries[i].block = .Code { file: "Sample.swift", source: "let i = $i" } } }
+    show_chat(t, chat)
+    let seen: Set<u64> = Set.new()
+    for _ in 0..200 {
+        mac.pooled() { =>
+            scroll_chat(t, visible_top(t) - 300.0)
+            for view in mac.list(t.canvas.subviews()) { let _ = seen.insert(view.address()) }
+        }
+        mac.pooled() { => mac.pump(0.0) }
+    }
+    assert seen.len() < 60
+    // What came back shows its own text.
+    let i = t.me().read { s =>
+        let i = s.mounted.first
+        while i % 5 != 0 { i += 1 }
+        i
+    }
+    let .Some(.Block(row)) = row_view(t, i) else { assert false; return }
+    assert row.body().string() == "let i = $i"
+}
+test "rows that scroll away are used again" { provide { std.Unsafe } { provide { mac.Live } { uses_rows_again_while_scrolling() } } }
