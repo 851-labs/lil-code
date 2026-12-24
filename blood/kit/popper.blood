@@ -267,7 +267,7 @@ priv fn Popper.fade_out(p: Popper, presentation: u64) needs { mac.UI } {
     })
 }
 
-priv fn popper_class() -> mac.Obj needs { mac.UI } {
+fn popper_class() -> mac.Obj needs { mac.UI } {
     if mac.known(c"LCPopper") is .Some(k) { return k }
     let c = mac.define(c"LCPopper", mac.NSView.class_())
     let own = c.own

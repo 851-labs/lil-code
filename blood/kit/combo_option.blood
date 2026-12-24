@@ -35,6 +35,7 @@ fn option_index(options: Vec<ComboOption>, id: str) -> u64 {
     for i in 0..options.len() { if options[i].id == id { return i } }
     0
 }
+fn has_option(options: Vec<ComboOption>, id: str) -> bool { options.any { o => o.id == id } }
 
 fn option_row_id(id: str) -> str { "option:$id" }
 /// The option behind a row, or nothing for a heading.
