@@ -98,8 +98,6 @@ pub fn ChangesView.choose(v: ChangesView, id: str) needs { mac.UI } {
     now.select(id)
     v.display_selection()
 }
-/// The patch on screen.
-pub fn ChangesView.displayed_patch(v: ChangesView) -> str needs { mac.UI } { v.diff.string() }
 
 priv fn ChangesState.select(s: ChangesState, id: str) { s.selection.edit { all => all.file_by_thread.insert(s.thread.clone(), id.clone()) } }
 /// The remembered file, or the first when it is gone.
