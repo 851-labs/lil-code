@@ -5,7 +5,7 @@ A native desktop client for Lil Code, drawn entirely with [Rune](https://github.
 ## Definition of done
 
 1. Every method in `lil-code api export`, plus the event stream, is owned by one feature and reachable from its views.
-2. A test drives those views against a real server and shows the app sent each method. Where a method needs an outside account, a second device or a provider, the test shows the control, the exact request and the handled rejection. Those gaps are listed by name in the test, never hidden.
+2. A test drives those views against a real server and shows the app sent each method. Where a method needs an outside account, a second device or a provider, the test shows the control, the exact request and the handled rejection. A test keeps a list of methods without that, by name. It's empty now.
 3. The protocol rules below have tests.
 4. The accessibility audit passes on every screen.
 5. No web view, no other UI toolkit and no unsafe code.
@@ -81,6 +81,9 @@ Rune is pinned to the parent of `02cee232`. That commit rewrote node storage and
 ## Known limits
 
 - No test signs in to a real provider, runs a real agent or reaches GitHub. Pull requests run against a stand-in `gh`.
+- This app never signs in to a subscription on this computer. It shows the command to run in a terminal, then connects the result.
+- Agents are looked for in the usual folders and turned on by hand. Antigravity's program has to be chosen.
+- A row's "Collapse file" button in a diff is Rune's own and can't be reached with Tab. The list of files above it can.
 - A connection by address reconnects by itself with the saved token. It can't tell whether another program took over a stopped server's port.
 - A program in the terminal can turn off the warning for pasting several lines, as in other terminals.
 - Freed memory can hold a typed key until something reuses it.
