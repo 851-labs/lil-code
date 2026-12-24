@@ -600,6 +600,8 @@ fn lossy() -> (Ui, LossyProxy, tokio::runtime::Runtime) {
 #[test]
 fn agents_that_never_loaded_are_not_called_missing() {
     let (mut ui, proxy, _net) = lossy();
+    // Forgetting while a read is due would take its late answer as new.
+    ui.until("the lists", |app| accounts::known(app) == Some(true));
     proxy.lose_replies(true);
     ui.act(|app| {
         app.features.accounts.forget();
