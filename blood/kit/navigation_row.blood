@@ -274,7 +274,7 @@ priv fn NavigationRow.update_highlight(r: NavigationRow) needs { mac.UI } {
     } else if s.selected { mac.NSColor.system_fill_color() }
     else if s.hovered && !s.item.is_heading() { mac.NSColor.tertiary_system_fill_color() }
     else { mac.NSColor.clear_color() }
-    set_layer_color(s.parts.highlight, fill)
+    set_layer_color(s.parts.highlight, fill, r.view)
 }
 fn NavigationRow.set_hovered(r: NavigationRow, flag: bool) needs { mac.UI } {
     let now = r.me().read { s => flag && !s.retiring && !s.item.is_label() }
