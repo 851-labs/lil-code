@@ -1,7 +1,7 @@
 //! The folder tree. Each folder loads when it's opened, one at a time.
 
 use super::{halt, ready};
-use crate::App;
+use crate::{App, ui::visible};
 use lil_rune_core::{
     Failure, Gate,
     model::Open,
@@ -203,7 +203,7 @@ impl Browse {
         }
         for entry in &folder.entries {
             let node = |kind| Node {
-                name: name(&entry.path).into(),
+                name: visible(name(&entry.path)),
                 path: entry.path.clone(),
                 kind,
             };

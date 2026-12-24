@@ -126,7 +126,8 @@ fn blocked(app: &App, k: &Kit, block: &Block) -> El {
         ),
         Block::Unknown(kind) => {
             let words = format!(
-                "This build doesn’t know the location “{kind}”. Update Lil Code to see its files."
+                "This build doesn’t know the location “{}”. Update Lil Code to see its files.",
+                ui::visible(kind)
             );
             return message(app, k, "Unknown location", &words, None);
         }
@@ -136,7 +137,10 @@ fn blocked(app: &App, k: &Kit, block: &Block) -> El {
 
 fn message(app: &App, k: &Kit, title: &str, detail: &str, action: Option<El>) -> El {
     let kept = super::edited(app).first().map(|path| {
-        let words = format!("Your unsaved edits to {} are kept.", browse::name(path));
+        let words = format!(
+            "Your unsaved edits to {} are kept.",
+            ui::visible(browse::name(path))
+        );
         line(k, &words).role("status")
     });
     col()
@@ -223,7 +227,7 @@ fn whereabouts(app: &App, k: &Kit) -> El {
     let project = app.thread().and_then(|t| t.project_id.as_deref());
     let name = project
         .and_then(|id| app.project(id))
-        .map_or("Project", |p| p.name.as_str());
+        .map_or("Project".into(), |p| ui::visible(&p.name));
     let state = &app.features.files;
     let worktree = state.checkout.as_ref().is_some_and(|c| c.thread.is_some());
     let words = if worktree {
@@ -231,7 +235,7 @@ fn whereabouts(app: &App, k: &Kit) -> El {
     } else if app.thread().is_some_and(|thread| !app.owns(thread)) {
         format!("{name}, the copy on this device")
     } else {
-        name.to_owned()
+        name
     };
     row().w_full().px(14.0).child(
         text(words.clone())
@@ -251,10 +255,7 @@ fn halted(k: &Kit, failure: &Failure) -> El {
         "Continue",
         ButtonVariant::Neutral,
         true,
-        |app, _| {
-            app.features.files.halted = None;
-            super::reload(app);
-        },
+        |app, _| super::resume(app),
     );
     col().w_full().padding(10.0).child(
         Callout::danger()
@@ -386,7 +387,7 @@ fn results(app: &App, k: &Kit) -> El {
             TreeItem::new(hit.label.clone())
                 .icon(file_icon(&hit.label))
                 .trailing(
-                    text(folder.to_owned())
+                    text(ui::visible(folder))
                         .font(mono)
                         .color(c.text_faint)
                         .max_w(140.0)
@@ -450,23 +451,23 @@ fn file(app: &App, doc: &Doc, wide: bool, k: &Kit) -> El {
 }
 
 fn header(app: &App, doc: &Doc, wide: bool, writable: bool, k: &Kit) -> El {
-    let folder = doc.path.rsplit_once('/').map_or("", |(dir, _)| dir);
+    let path = ui::visible(&doc.path);
     let mut title = col().grow(1.0).shrink().min_w(0.0).child(
-        text(doc.name().to_owned())
+        text(doc.title())
             .font(k.ty.ui_medium)
             .color(k.c.text_base)
             .w_full()
             .truncate_middle()
-            .help_when_truncated(doc.path.clone()),
+            .help_when_truncated(path.clone()),
     );
-    if !folder.is_empty() {
+    if let Some(folder) = doc.folder() {
         title = title.child(
-            text(folder.to_owned())
+            text(folder)
                 .font(k.ty.small)
                 .color(k.c.text_muted)
                 .w_full()
                 .truncate_head()
-                .help_when_truncated(doc.path.clone()),
+                .help_when_truncated(path),
         );
     }
     let (glyph, words) = if wide {
@@ -516,13 +517,18 @@ fn editor(doc: &Doc, room: f32, writable: bool, k: &Kit) -> El {
     let editor = CodeEditor::new(&doc.edit)
         .key(format!("files-editor-{}", doc.mount))
         .language_opt(doc.language.map(str::to_owned))
-        .label(format!("Contents of {}", doc.name()))
+        .label(format!("Contents of {}", doc.title()))
         .plain()
         .height(room.max(120.0))
         .scroll_bar(true)
         .reveal_caret_on_focus(true)
         .read_only(!writable)
         .on_edit_opt(|app: &mut App| app.features.files.doc.as_mut().map(|doc| &mut doc.edit))
+        .on_change(|app: &mut App, _: &mut Tx| {
+            if let Some(doc) = &mut app.features.files.doc {
+                doc.scan();
+            }
+        })
         .on_key(|app: &mut App, key: &KeyEvent, _| {
             let save = key.is_command('s') && !key.mods.shift && !key.mods.alt;
             if save {
@@ -556,14 +562,34 @@ fn footer(app: &App, doc: &Doc, writable: bool, k: &Kit) -> El {
     } else {
         "Saved"
     };
-    row().w_full().px(12.0).py(5.0).role("status").child(
+    let line = |words: String| {
         text(words)
             .font(k.ty.small)
             .color(k.c.text_muted)
-            .shrink()
-            .min_w(0.0)
-            .wrap(),
-    )
+            .w_full()
+            .wrap()
+    };
+    // The editor shows text as it's drawn, which these can change.
+    let theirs = doc.compare.as_ref().and_then(|compare| compare.hidden);
+    let hidden = match (doc.hidden, theirs) {
+        (Some(at), _) => Some(("This text", at)),
+        (None, Some(at)) => Some(("The version on disk", at)),
+        (None, None) => None,
+    };
+    let hidden = hidden.map(|(whose, at)| {
+        line(format!(
+            "{whose} has hidden or direction-changing characters, first on line {at}. It may not read the way it looks."
+        ))
+        .key("files-hidden")
+    });
+    col()
+        .w_full()
+        .px(12.0)
+        .py(5.0)
+        .gap(2.0)
+        .role("status")
+        .children(hidden)
+        .child(line(words.into()).key("files-state"))
 }
 
 /// What the person has to know before saving, most serious first.
@@ -578,10 +604,7 @@ fn banner(app: &App, doc: &Doc, writable: bool, k: &Kit) -> Option<El> {
     };
     let mut actions = vec![];
     let callout = if doc.unsure(app) {
-        let folder = doc
-            .path
-            .rsplit_once('/')
-            .map_or("the project folder", |(dir, _)| dir);
+        let folder = doc.folder().unwrap_or("the project folder".into());
         let backup = format!(
             "Look in {folder} for a hidden file that starts with .lil-code- and keep anything you need from it."
         );
@@ -603,7 +626,7 @@ fn banner(app: &App, doc: &Doc, writable: bool, k: &Kit) -> Option<El> {
         actions.push(action(
             "files-checked",
             "I checked both files",
-            doc.looked && !app.features.files.reads.reading(),
+            doc.looked,
             doc::checked,
         ));
         Callout::warning()

@@ -4,7 +4,11 @@
 //! the person's text stays and the new text waits beside it in [`Disk`].
 
 use super::{Checkout, State, Timer, arm, browse, halt, ready, search::Spot};
-use crate::{App, app::Confirm};
+use crate::{
+    App,
+    app::{Confirm, Unresolved},
+    ui::visible,
+};
 use lil_rune_core::{
     Failure, Gate, fresh_id,
     protocol::{
@@ -69,6 +73,8 @@ pub struct Compare {
     seq: u64,
     /// Whether [`Sheet`] holds this comparison yet.
     pub ready: bool,
+    /// The first line on disk with characters that don't show.
+    pub hidden: Option<usize>,
 }
 
 /// The comparison on screen. The view needs it to exist at all times.
@@ -97,12 +103,19 @@ pub struct Doc {
     crlf: bool,
     pub disk: Option<Disk>,
     pub compare: Option<Compare>,
-    saving: bool,
+    /// The request ID of the save in progress.
+    saving: Option<String>,
     pub failure: Option<Failure>,
     /// A save whose outcome isn't known.
     unsure: Option<String>,
+    /// The connection ended since, so [`track`] has to look for that save.
+    away: bool,
+    /// This connection can't see that save, so only the person settles it.
+    alone: bool,
     /// Whether the disk was read after that save. Until then nothing is known.
     pub looked: bool,
+    /// The first line with characters that hide or change direction.
+    pub hidden: Option<usize>,
     spot: Option<Spot>,
 }
 
@@ -149,16 +162,25 @@ impl Doc {
             crlf: false,
             disk: None,
             compare: None,
-            saving: false,
+            saving: None,
             failure: None,
             unsure: None,
+            away: false,
+            alone: false,
             looked: false,
+            hidden: None,
             spot: None,
         }
     }
 
-    pub fn name(&self) -> &str {
-        browse::name(&self.path)
+    /// The file's name for a person. The repository chose it.
+    pub fn title(&self) -> String {
+        visible(browse::name(&self.path))
+    }
+
+    /// The folder it's in, for a person. `None` at the top.
+    pub fn folder(&self) -> Option<String> {
+        self.path.rsplit_once('/').map(|(dir, _)| visible(dir))
     }
 
     pub fn dirty(&self) -> bool {
@@ -166,15 +188,42 @@ impl Doc {
     }
 
     pub fn saving(&self) -> bool {
-        self.saving
+        self.saving.is_some()
+    }
+
+    /// Whether dropping it would lose something only this window knows.
+    pub fn held(&self) -> bool {
+        self.dirty() || self.saving() || self.unsure.is_some()
+    }
+
+    /// The connection ended. Keep the edits and what they started from, and
+    /// drop the rest. Returns whether there's anything to keep.
+    pub fn part(&mut self) -> bool {
+        if let Some(id) = self.saving.take() {
+            // Its reply can't arrive any more.
+            self.unsure = Some(id);
+            self.alone = false;
+        }
+        self.away = true;
+        self.looked = false;
+        self.disk = None;
+        self.compare = None;
+        self.failure = None;
+        self.spot = None;
+        // Look for changes since the text these edits started from.
+        self.seen = Some(self.version.clone());
+        self.held()
+    }
+
+    /// Look for hidden characters again after the text changed.
+    pub fn scan(&mut self) {
+        self.hidden = hidden(&self.edit.text);
     }
 
     /// Whether an earlier save still has to be looked at by the person.
     pub fn unsure(&self, app: &App) -> bool {
-        self.unsure.as_ref().is_some_and(|id| {
-            let mut open = app.unresolved.iter();
-            open.any(|entry| entry.item.request_id == *id)
-        })
+        let unsure = self.unsure.as_ref();
+        unsure.is_some_and(|id| self.away || self.alone || listed(&app.unresolved, id))
     }
 
     /// The editor's text with the file's own line endings.
@@ -204,6 +253,7 @@ impl Doc {
         self.disk = None;
         self.compare = None;
         self.failure = None;
+        self.scan();
         self.jump();
     }
 
@@ -227,6 +277,41 @@ impl Doc {
         // Focus is what scrolls the caret into view.
         self.edit.focused = true;
     }
+}
+
+fn listed(unresolved: &[Unresolved], id: &str) -> bool {
+    unresolved.iter().any(|entry| entry.item.request_id == id)
+}
+
+/// Follow what the app knows about unconfirmed saves. The recovery list
+/// settles them, except after a gap: a connection with another token starts
+/// its own list, and a save missing from that one is still unconfirmed.
+pub fn track(app: &mut App) {
+    if app.api.is_none() {
+        return;
+    }
+    let state = &mut app.features.files;
+    for doc in state.doc.iter_mut().chain(state.parked.values_mut()) {
+        let away = std::mem::take(&mut doc.away);
+        if let Some(id) = &doc.unsure
+            && !listed(&app.unresolved, id)
+        {
+            if away {
+                doc.alone = true;
+            } else if !doc.alone {
+                doc.unsure = None;
+            }
+        }
+    }
+}
+
+/// The first line, from one, that [`visible`] would spell out.
+fn hidden(text: &str) -> Option<usize> {
+    // This runs on every edit, and most lines are plain.
+    let plain = |line: &str| line.bytes().all(|b| matches!(b, b'\t' | b' '..=b'~'));
+    let mut lines = text.lines();
+    let line = lines.position(|line| !plain(line) && visible(line) != line);
+    line.map(|index| index + 1)
 }
 
 /// Lines in the editor use LF. Mixed endings stay exactly as they are.
@@ -287,7 +372,7 @@ fn leave(app: &mut App, then: impl FnOnce(&mut App) + 'static) {
     };
     let body = format!(
         "Your edits to {} aren’t saved. Cancel to go back and save them.",
-        doc.name()
+        doc.title()
     );
     app.ask(Confirm {
         title: "Discard unsaved edits?".into(),
@@ -483,6 +568,7 @@ fn watchable(app: &App) -> bool {
 
 /// Compare the file with the last version seen.
 fn look(app: &mut App) {
+    track(app);
     if !watchable(app) {
         return;
     }
@@ -491,7 +577,7 @@ fn look(app: &mut App) {
         return;
     };
     state.reads.timer = None;
-    if doc.saving {
+    if doc.saving() {
         // The save itself changes the file. Its reply has the new version.
         return watch(app);
     }
@@ -551,7 +637,7 @@ pub fn save(app: &mut App) {
     if app.features.files.halted.is_some() {
         return;
     }
-    if !doc.dirty() || doc.saving || doc.compare.is_some() || doc.unsure(app) || !can_write(app) {
+    if !doc.dirty() || doc.saving() || doc.compare.is_some() || doc.unsure(app) || !can_write(app) {
         return;
     }
     match doc.disk {
@@ -595,8 +681,8 @@ fn send(app: &mut App) {
         text,
     };
     doc.failure = None;
-    doc.saving = true;
-    let (mount, label) = (doc.mount, format!("Save {}", doc.path));
+    doc.saving = Some(request_id.clone());
+    let (mount, label) = (doc.mount, format!("Save {}", visible(&doc.path)));
     // A reply that started before this save would describe the old file.
     state.reads.reset();
     let project = checkout.project.clone();
@@ -634,7 +720,7 @@ pub fn saved(
         }
         return;
     };
-    doc.saving = false;
+    doc.saving = None;
     match result {
         Ok(saved) => {
             doc.base = sent;
@@ -648,6 +734,7 @@ pub fn saved(
         Err(failure) => {
             if failure.uncertain() {
                 doc.unsure = Some(request_id);
+                doc.alone = false;
                 doc.looked = false;
             }
             doc.failure = Some(failure.clone());
@@ -665,6 +752,7 @@ pub fn checked(app: &mut App) {
         return;
     };
     doc.failure = None;
+    doc.alone = false;
     if let Some(id) = doc.unsure.take() {
         app.dismiss(&id);
     }
@@ -679,12 +767,12 @@ pub fn revert(app: &mut App) {
     let mount = doc.mount;
     app.ask(Confirm {
         title: "Discard your edits?".into(),
-        body: format!("{} goes back to the text on disk.", doc.name()),
+        body: format!("{} goes back to the text on disk.", doc.title()),
         action: "Discard edits".into(),
         danger: true,
         run: Box::new(move |app| {
             let doc = app.features.files.doc.as_mut();
-            let Some(doc) = doc.filter(|doc| doc.mount == mount && !doc.saving) else {
+            let Some(doc) = doc.filter(|doc| doc.mount == mount && !doc.saving()) else {
                 return;
             };
             match doc.disk.take() {
@@ -714,19 +802,24 @@ pub fn compare(app: &mut App) {
     let Some(Disk::Changed { text, .. }) = &doc.disk else {
         return;
     };
-    let (path, theirs, mine) = (doc.path.clone(), text.clone(), doc.edit.text.clone());
-    doc.compare = Some(Compare { seq, ready: false });
+    let (path, theirs, mine) = (visible(&doc.path), text.clone(), doc.edit.text.clone());
+    doc.compare = Some(Compare {
+        seq,
+        ready: false,
+        hidden: None,
+    });
     // Large texts take a while to compare, so keep that off the window.
     let work = app
         .link
         .runtime()
-        .spawn_blocking(move || FileDiff::from_texts(path, &theirs, &mine));
+        .spawn_blocking(move || (hidden(&theirs), FileDiff::from_texts(path, &theirs, &mine)));
     app.link.run(work, move |app, diff| {
         let state = &mut app.features.files;
         let open = state.doc.as_mut().and_then(|doc| doc.compare.as_mut());
-        if let (Some(open), Ok(diff)) = (open.filter(|open| open.seq == seq), diff) {
+        if let (Some(open), Ok((hidden, diff))) = (open.filter(|open| open.seq == seq), diff) {
             state.sheet = Sheet(DiffState::new(vec![diff]));
             open.ready = true;
+            open.hidden = hidden;
         }
     });
 }
@@ -741,7 +834,7 @@ pub fn keep_editing(app: &mut App) {
 /// if the disk moved on again.
 pub fn save_mine(app: &mut App) {
     let blocked = app.features.files.doc.as_ref().is_none_or(|doc| {
-        doc.saving || doc.unsure(app) || doc.compare.as_ref().is_none_or(|compare| !compare.ready)
+        doc.saving() || doc.unsure(app) || doc.compare.as_ref().is_none_or(|compare| !compare.ready)
     });
     if blocked || !can_write(app) {
         return;

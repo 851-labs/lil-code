@@ -66,7 +66,7 @@ pub struct State {
     doc: Option<doc::Doc>,
     reads: doc::Reads,
     sheet: doc::Sheet,
-    /// Unsaved edits left in other checkouts.
+    /// Unsaved edits left in other checkouts, or in any when access ended.
     parked: HashMap<Checkout, doc::Doc>,
     refresh: Option<Timer>,
     /// How tall the editor's area is. The editor scrolls inside itself.
@@ -75,19 +75,32 @@ pub struct State {
 }
 
 impl State {
-    /// Drop everything loaded from a server.
+    /// Drop everything loaded from a server. Unsaved edits wait with the
+    /// checkout they were typed in.
     pub fn forget(&mut self) {
-        // The clock keeps counting so an old timer never matches a new one.
+        let mut parked = std::mem::take(&mut self.parked);
+        if let (Some(checkout), Some(doc)) = (self.checkout.take(), self.doc.take()) {
+            parked.insert(checkout, doc);
+        }
+        parked.retain(|_, doc| doc.part());
         *self = Self {
-            clock: self.clock,
-            room: self.room,
-            ..Self::default()
+            parked,
+            ..self.blank()
         };
     }
 
-    /// Drop what was typed for the last server.
+    /// Drop what was typed for the last server too.
     pub fn leave(&mut self) {
-        self.forget();
+        *self = self.blank();
+    }
+
+    fn blank(&self) -> Self {
+        // The clock keeps counting so an old timer never matches a new one.
+        Self {
+            clock: self.clock,
+            room: self.room,
+            ..Self::default()
+        }
     }
 
     fn tick(&mut self) -> u64 {
@@ -107,7 +120,7 @@ pub fn edited(app: &App) -> Vec<&str> {
 
 /// Typed text that only this window holds.
 pub fn unsaved(app: &App) -> Vec<String> {
-    let name = |path: &str| crate::ui::visible(path.rsplit('/').next().unwrap_or(path));
+    let name = |path: &str| crate::ui::visible(browse::name(path));
     let files = match edited(app).as_slice() {
         [] => return vec![],
         [one] => name(one),
@@ -119,6 +132,7 @@ pub fn unsaved(app: &App) -> Vec<String> {
 
 /// Something may have changed. Reload only what's visible or shared.
 pub fn refresh(app: &mut App, hint: &Hint) {
+    doc::track(app);
     let project = app.thread().and_then(|thread| thread.project_id.as_deref());
     if !app.pane_visible(Pane::Files) || !hint.touches(project) {
         return;
@@ -181,13 +195,14 @@ fn settle(app: &mut App) {
         return;
     }
     let Ok(checkout) = place(app) else { return };
+    doc::track(app);
     let state = &mut app.features.files;
     if state.checkout.as_ref() != Some(&checkout) {
-        let kept = state.doc.take().filter(|doc| doc.dirty() || doc.saving());
+        let kept = state.doc.take().filter(doc::Doc::held);
         let notice = kept.as_ref().filter(|doc| doc.dirty()).map(|doc| {
             format!(
                 "Your unsaved edits to {} are kept with that folder.",
-                doc.name()
+                doc.title()
             )
         });
         if let (Some(doc), Some(from)) = (kept, state.checkout.take()) {
@@ -236,6 +251,18 @@ fn halt(app: &mut App, failure: &Failure) -> bool {
         doc::unwatch(app);
     }
     failure.revoked()
+}
+
+/// The person chose to go on after access ended. The server deletes a
+/// project's tokens when its folder or trust changes, so asking again with
+/// the old ones can't work.
+fn resume(app: &mut App) {
+    let state = &mut app.features.files;
+    state.halted = None;
+    if let Some(checkout) = state.checkout.clone() {
+        app.renew_project(&checkout.project);
+    }
+    reload(app);
 }
 
 /// Work scheduled for later. Dropping it cancels it.

@@ -3,15 +3,20 @@
 use super::{Checkout, doc::View};
 use crate::{App, Pane, Route, shell, testing::Ui};
 use lil_rune_core::{
-    Failure, connect_direct, fresh_id, model,
-    protocol::Projects,
-    testing::{LossyProxy, Server},
+    Api, Authority, Failure, Launch, Prepared, connect_direct, connect_managed, fresh_id, model,
+    protocol::{
+        Projects,
+        methods::{self, Method},
+    },
+    testing::{LossyProxy, Server, binary},
 };
 use rune::{Key, KeyEvent, Mods};
+use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::{
     fs,
     path::{Path, PathBuf},
+    sync::Arc,
     time::{Duration, Instant},
 };
 use zeroize::Zeroizing;
@@ -139,7 +144,7 @@ impl Desk {
 
     /// Type at the start of the open file.
     fn type_text(&mut self, words: &str) {
-        let name = format!("Contents of {}", doc(self.ui.app()).name());
+        let name = format!("Contents of {}", doc(self.ui.app()).title());
         self.ui.act(|app| doc_mut(app).edit.set_selection(0, 0));
         self.ui.fill(&name, words);
     }
@@ -872,6 +877,408 @@ fn a_revoked_token_stops_the_panel_until_the_person_continues() {
     desk.press("button", "Continue");
     desk.until("the watch", |app| app.features.files.reads.watching());
     assert!(desk.text().starts_with("mine"));
+}
+
+/// The app on its own managed server, set up by pressing what a person would.
+struct Mac {
+    ui: Ui,
+    api: Arc<Api>,
+    other: Arc<Api>,
+    project: String,
+    root: PathBuf,
+}
+
+impl Mac {
+    fn new() -> Self {
+        let mut ui = Ui::unconnected(Server::start());
+        ui.press("button", "Use this Mac");
+        ui.until_shown("button", "Choose program…");
+        ui.press("button", "Choose program…");
+        let program = binary().canonicalize().unwrap();
+        ui.rt().resolve_file_dialog(Some(program)).unwrap();
+        ui.until_shown("label", "Not running");
+        ui.press("button", "Start server");
+        ui.until("the managed server", |app| app.live);
+        let api = ui.app().api.clone().unwrap();
+        let root = ui.server.repository("sample");
+        let elsewhere = ui.server.dir.path().join("elsewhere");
+        fs::create_dir(&elsewhere).unwrap();
+        let profile = api.profile().unwrap().clone();
+        let join = connect_managed(profile, Launch::default(), &elsewhere, 1000);
+        let other = ui.tokio.block_on(join).unwrap();
+        let mut mac = Self {
+            ui,
+            api,
+            other,
+            project: String::new(),
+            root,
+        };
+        let made = mac.owner(
+            methods::PROJECT_REGISTER,
+            json!({"path": mac.root, "name": "sample", "trusted": true}),
+        );
+        mac.project = made["projectId"].as_str().unwrap().into();
+        mac
+    }
+
+    /// Do something as the owner from outside the app, as another program
+    /// would. The app's own connection learns of it only from the server.
+    fn owner<I: Serialize + DeserializeOwned, O>(
+        &self,
+        method: Method<I, O>,
+        input: Value,
+    ) -> Value {
+        let mut input = input;
+        input["requestId"] = json!(fresh_id());
+        let input: I = serde_json::from_value(input).unwrap();
+        let item = Prepared::new(method, &input, Authority::Owner, "Arrange").unwrap();
+        let sent = self.ui.tokio.block_on(self.other.send(&item));
+        sent.unwrap_or_else(|failure| panic!("{}: {failure}", item.method))
+    }
+
+    /// Start a conversation and open its files from the sidebar's lists.
+    fn open_files(&mut self) -> String {
+        let made = self.owner(
+            methods::THREAD_START,
+            json!({"projectId": self.project, "agent": "fake",
+                "access": "none", "prompt": "hello"}),
+        );
+        let id = made["threadId"].as_str().unwrap().to_owned();
+        self.return_to(&id);
+        id
+    }
+
+    fn return_to(&mut self, id: &str) {
+        let (thread, project) = (id.to_owned(), self.project.clone());
+        self.ui.until("the lists", move |app| {
+            app.project(&project).is_some()
+                && app.shared.threads.iter().any(|t| t.thread_id == thread)
+        });
+        let id = id.to_owned();
+        self.ui.act(|app| {
+            app.open_thread(id);
+            app.show_pane(Pane::Files);
+        });
+    }
+
+    fn edit(&mut self, words: &str) {
+        self.ui.press("treeitem", "README.md");
+        self.ui.until_shown("textbox", "Contents of README.md");
+        self.ui.act(|app| doc_mut(app).edit.set_selection(0, 0));
+        self.ui.fill("Contents of README.md", words);
+    }
+
+    /// End the app's access, then renew it from the setup screen.
+    fn revoke_and_renew(&mut self, meanwhile: impl FnOnce(&mut Self)) {
+        let own = self.api.grant.as_ref().unwrap().client_id.clone();
+        self.owner(methods::CLIENT_REVOKE, json!({"clientId": own}));
+        self.ui.until("the end of access", |app| app.revoked);
+        meanwhile(self);
+        self.ui.press("button", "Renew access…");
+        self.ui.press("button", "Renew access");
+        self.ui.until("new access", |app| app.live);
+        self.api = self.ui.app().api.clone().unwrap();
+    }
+
+    fn disk(&self) -> String {
+        fs::read_to_string(self.root.join("README.md")).unwrap()
+    }
+}
+
+impl Drop for Mac {
+    /// It outlives the app by design, so a failed test would leave it running.
+    fn drop(&mut self) {
+        let (profile, endpoint) = (
+            self.api.profile().unwrap().clone(),
+            self.api.endpoint().unwrap().clone(),
+        );
+        self.ui
+            .tokio
+            .block_on(async move { profile.stop(&endpoint).await })
+            .ok();
+    }
+}
+
+#[test]
+fn edits_survive_lost_access_and_save_after_it_is_renewed() {
+    let mut mac = Mac::new();
+    let thread = mac.open_files();
+    mac.edit("mine ");
+    mac.revoke_and_renew(|mac| {
+        let files = &mac.ui.app().features.files;
+        // Only the edited file stays. Nothing else loaded does.
+        assert!(files.doc.is_none() && files.checkout.is_none());
+        assert!(files.browse.untouched() && files.parked.len() == 1);
+        assert_eq!(super::unsaved(mac.ui.app()), ["unsaved edits to README.md"]);
+        assert!(!mac.ui.tree().contains("mine"));
+    });
+    mac.return_to(&thread);
+    assert!(doc(mac.ui.app()).edit.text.starts_with("mine # Sample"));
+    assert_eq!(mac.disk(), "# Sample\n\nHello.\n");
+    mac.ui.press("button", "Save");
+    mac.ui.until("the save", |app| !doc(app).dirty());
+    assert!(mac.disk().starts_with("mine # Sample"));
+    assert!(super::unsaved(mac.ui.app()).is_empty());
+}
+
+#[test]
+fn a_file_changed_while_access_was_lost_shows_the_conflict() {
+    let mut mac = Mac::new();
+    let thread = mac.open_files();
+    mac.edit("mine ");
+    mac.revoke_and_renew(|mac| fs::write(mac.root.join("README.md"), "theirs\n").unwrap());
+    mac.return_to(&thread);
+    mac.ui.until("the conflict", |app| {
+        matches!(doc(app).disk, Some(super::doc::Disk::Changed { .. }))
+    });
+    assert!(mac.ui.tree().contains("Changed on disk"));
+    mac.ui.press("button", "Save");
+    mac.ui.until_shown("button", "Save my version");
+    assert_eq!(mac.disk(), "theirs\n");
+    mac.ui.until("the diff", |app| {
+        doc(app).compare.as_ref().is_some_and(|c| c.ready)
+    });
+    mac.ui.press("button", "Save my version");
+    mac.ui.until("the save", |app| !doc(app).dirty());
+    assert!(mac.disk().starts_with("mine # Sample"));
+}
+
+#[test]
+fn continue_gets_new_project_tokens() {
+    let mut mac = Mac::new();
+    mac.open_files();
+    mac.edit("mine ");
+    // Someone else changes the project's trust, which deletes its tokens.
+    for trusted in [false, true] {
+        mac.owner(
+            methods::PROJECT_BIND,
+            json!({"projectId": mac.project, "path": mac.root,
+                "trusted": trusted}),
+        );
+    }
+    let ended = "File access ended";
+    mac.ui
+        .until(ended, |app| app.features.files.halted.is_some());
+    assert!(mac.ui.tree().contains(ended));
+    mac.ui
+        .until("the trusted project", |app| app.shared.projects[0].trusted);
+    mac.ui.press("button", "Continue");
+    mac.ui.until("the files again", |app| {
+        app.features.files.halted.is_none() && app.features.files.reads.watching()
+    });
+    // Long enough for a refused request to say so.
+    let until = Instant::now() + Duration::from_millis(2500);
+    while Instant::now() < until {
+        mac.ui.settle();
+        assert!(mac.ui.app().features.files.halted.is_none());
+    }
+    mac.ui.press("button", "Save");
+    mac.ui.until("the save", |app| !doc(app).dirty());
+    assert!(mac.disk().starts_with("mine # Sample"));
+}
+
+#[test]
+fn edits_wait_by_checkout_and_only_for_the_same_server() {
+    let mut desk = Desk::new();
+    desk.open("README.md");
+    desk.type_text("first ");
+    // Another project's file has the same path.
+    let other = desk.ui.project("other");
+    let id = desk.start(json!({"projectId": other}));
+    desk.show(&id);
+    desk.open("README.md");
+    desk.type_text("second ");
+    let first = desk.thread.clone();
+    let again = |desk: &mut Desk| {
+        let api = desk.tokio.block_on(desk.server.owner()).unwrap();
+        desk.act(move |app| app.connected(api));
+        desk.until("the stream", |app| app.live);
+    };
+    desk.act(App::disconnect);
+    assert_eq!(
+        super::edited(desk.app()),
+        ["README.md", "README.md"],
+        "both files"
+    );
+    again(&mut desk);
+    desk.show(&first);
+    assert!(desk.text().starts_with("first # Sample"));
+    desk.show(&id);
+    assert!(desk.text().starts_with("second # Sample"));
+    // A file without edits is only loaded data.
+    let third = desk.ui.project("third");
+    let third = desk.start(json!({"projectId": third}));
+    desk.show(&third);
+    desk.open("README.md");
+    desk.act(App::disconnect);
+    assert_eq!(super::edited(desk.app()).len(), 2);
+    assert_eq!(desk.app().features.files.parked.len(), 2);
+    // Another server never sees them.
+    let stranger = Server::start();
+    let api = desk.tokio.block_on(stranger.owner()).unwrap();
+    desk.act(move |app| app.connected(api));
+    assert!(desk.app().features.files.parked.is_empty());
+    assert!(super::unsaved(desk.app()).is_empty());
+}
+
+#[test]
+fn an_unconfirmed_save_stays_unconfirmed_after_reconnecting() {
+    let server = Server::start();
+    let net = tokio::runtime::Runtime::new().unwrap();
+    let proxy = net.block_on(LossyProxy::start(&server));
+    let (url, token) = (proxy.url.clone(), Zeroizing::new(server.token.clone()));
+    let ui = Ui::with(server, move |server| {
+        Box::pin(async move { connect_direct(&url, token, None, Some(server.dir.path())).await })
+    });
+    let mut desk = Desk::with(ui, "sample", |_| {});
+    desk.open("README.md");
+    desk.type_text("mine ");
+    proxy.lose_replies(true);
+    desk.save();
+    desk.until("the lost reply", |app| app.unresolved.len() == 1);
+    desk.type_text("more ");
+    // A new token has its own recovery list, which can't know about the save.
+    let project = desk.project.clone();
+    let scopes = &["read", "fileRead", "fileWrite"];
+    let api = desk
+        .tokio
+        .block_on(desk.server.scoped(scopes, Some(&project)))
+        .unwrap();
+    desk.act(move |app| app.connected(api));
+    desk.until("the stream", |app| app.live);
+    assert!(desk.app().unresolved.is_empty());
+    let thread = desk.thread.clone();
+    desk.show(&thread);
+    assert!(desk.text().starts_with("more mine # Sample"));
+    desk.until_text("This save wasn’t confirmed");
+    desk.save();
+    desk.wait(200);
+    assert_eq!(desk.calls("file.write"), 0, "saved before the check");
+    desk.until_text("The file on disk has different text");
+    desk.until("a quiet moment", |app| !app.features.files.reads.reading());
+    // A refresh in the background doesn't swallow the press.
+    desk.rt().update(|app, _| {
+        super::doc::read(app);
+        assert!(app.features.files.reads.reading());
+    });
+    desk.press("button", "I checked both files");
+    desk.until_text("Something else changed this file");
+    desk.press("button", "Save");
+    desk.until_shown("button", "Save my version");
+    desk.until("the diff", |app| {
+        doc(app).compare.as_ref().is_some_and(|c| c.ready)
+    });
+    desk.press("button", "Save my version");
+    desk.until("the save", |app| !doc(app).dirty());
+    assert!(desk.disk("README.md").starts_with("more mine # Sample"));
+}
+
+#[test]
+fn a_save_cut_off_by_a_disconnect_is_unconfirmed() {
+    let mut desk = Desk::new();
+    desk.open("README.md");
+    desk.type_text("mine ");
+    let api = desk.tokio.block_on(desk.server.owner()).unwrap();
+    // The connection ends before the reply can be delivered.
+    desk.rt().update(|app, _| {
+        super::doc::save(app);
+        assert!(doc(app).saving());
+        app.connected(api);
+    });
+    desk.until("the stream", |app| app.live);
+    let thread = desk.thread.clone();
+    desk.show(&thread);
+    desk.until_text("This save wasn’t confirmed");
+    assert!(!doc(desk.app()).saving());
+    // The server still carries it out, maybe after the first look at the disk.
+    desk.until("the save to show up on disk", |app| {
+        doc(app).looked && !doc(app).dirty() && !app.features.files.reads.reading()
+    });
+    desk.until_text("The file on disk matches your text");
+    assert!(desk.text().starts_with("mine # Sample"));
+    desk.press("button", "I checked both files");
+    desk.type_text("later ");
+    desk.save();
+    desk.until("a new save", |app| !doc(app).dirty());
+    assert!(desk.disk("README.md").starts_with("later mine # Sample"));
+}
+
+/// Every name and description in a tree, but not what an editor holds.
+fn read_out(node: &Value) -> String {
+    let own = ["name", "description", "placeholder"].map(|key| node[key].as_str());
+    let mut words: String = own.into_iter().flatten().flat_map(|w| [w, "\n"]).collect();
+    for child in node["children"].as_array().into_iter().flatten() {
+        words += &read_out(child);
+    }
+    words
+}
+
+#[test]
+fn names_and_text_from_the_repository_show_what_they_hide() {
+    // Drawn as is, this one reads “photoexe.txt”.
+    let raw = "photo\u{202E}txt.exe";
+    let seen = "photo\\u{202E}txt.exe";
+    let folder = "do\u{200B}cs";
+    let mut desk = Desk::with(Ui::start(), "sample", |root| {
+        fs::create_dir(root.join(folder)).unwrap();
+        fs::write(root.join(folder).join(raw), "plain\nneedle\u{2066}\n").unwrap();
+        fs::write(root.join("mixed.txt"), "one\r\ntwo\nthree\r\n").unwrap();
+    });
+    // Keys hold the real path, but nobody reads those.
+    let shows = |desk: &mut Desk, words: &str| {
+        let tree: Value = serde_json::from_str(&desk.tree()).unwrap();
+        let read = read_out(&tree);
+        assert!(!read.contains(['\u{202E}', '\u{200B}']), "{read}");
+        assert!(read.contains(words), "{words}\n{read}");
+    };
+    desk.fill("Search in files", "needle");
+    desk.until_shown("treeitem", seen);
+    desk.until_shown("treeitem", "needle\\u{2066}");
+    shows(&mut desk, "do\\u{200B}cs");
+    desk.press("button", "Clear");
+    // Mixed line endings are ordinary.
+    desk.open("mixed.txt");
+    assert!(!desk.shows_text("direction-changing"));
+    desk.press("button", "Back to files");
+    desk.press("treeitem", "do\\u{200B}cs");
+    desk.open(seen);
+    assert_eq!(doc(desk.app()).path, format!("{folder}/{raw}"));
+    shows(
+        &mut desk,
+        "hidden or direction-changing characters, first on line 2",
+    );
+    desk.audit();
+    desk.snap("files-hidden");
+
+    desk.type_text("mine ");
+    desk.press("button", "Back to files");
+    shows(&mut desk, &format!("Your edits to {seen} aren’t saved"));
+    desk.press("button", "Cancel");
+    desk.press("button", "Discard edits");
+    shows(&mut desk, &format!("{seen} goes back"));
+    desk.press("button", "Cancel");
+    desk.act(|app| assert!(!shell::may_quit(app)));
+    shows(&mut desk, &format!("unsaved edits to {seen}"));
+    desk.press("button", "Cancel");
+
+    fs::write(desk.root.join(folder).join(raw), "theirs\u{202A}\n").unwrap();
+    desk.until_text("Changed on disk");
+    desk.press("button", "Compare");
+    desk.until("the diff", |app| {
+        doc(app).compare.as_ref().is_some_and(|c| c.ready)
+    });
+    shows(&mut desk, &format!("do\\u{{200B}}cs/{seen}"));
+    desk.press("button", "Save my version");
+    // The real path was sent, so the real file changed.
+    desk.until("the save", |app| !doc(app).dirty());
+    let saved = fs::read_to_string(desk.root.join(folder).join(raw)).unwrap();
+    assert_eq!(saved, "mine plain\nneedle\u{2066}\n");
+
+    // The note follows the text.
+    desk.act(|app| doc_mut(app).edit.set_selection(0, usize::MAX));
+    desk.fill(&format!("Contents of {seen}"), "clean");
+    assert_eq!(desk.text(), "clean");
+    assert!(!desk.shows_text("direction-changing"));
 }
 
 #[test]

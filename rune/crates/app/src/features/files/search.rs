@@ -3,7 +3,7 @@
 //! by name.
 
 use super::{Timer, arm, browse::name, halt, ready};
-use crate::App;
+use crate::{App, ui::visible};
 use lil_rune_core::{
     Failure, Gate,
     protocol::{SearchFiles, methods::FILE_SEARCH},
@@ -198,7 +198,7 @@ impl Search {
                 None,
                 found.path.as_str(),
                 Hit {
-                    label: name(&found.path).into(),
+                    label: visible(name(&found.path)),
                     path: found.path.clone(),
                     spot: None,
                 },
@@ -207,7 +207,7 @@ impl Search {
                 Some(&found.path),
                 format!("{}//{}", found.path, found.line),
                 Hit {
-                    label: found.preview.trim().into(),
+                    label: visible(found.preview.trim()),
                     path: found.path.clone(),
                     spot: Some(Spot {
                         line: found.line,
