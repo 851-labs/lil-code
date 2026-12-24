@@ -1,0 +1,53 @@
+/// What links in a transcript may open.
+namespace client
+
+/// A provider grants access to individual previews. Markdown alone cannot
+/// cause a network request or a read from the local file system.
+pub struct TranscriptAssets {
+    /// Changes with the contents, so that a reply knows when to look at its links again.
+    pub revision: u64 = 0
+    priv images: Map<str, mac.CallGet> = Map.new()
+    priv files: Map<str, str> = Map.new()
+}
+@derive(Eq, Show) pub enum Destination {
+    Web(str)
+    Image(str)
+    File(str)
+}
+
+/// Adds a text file under the name that links use.
+pub fn TranscriptAssets.add_file(mut a: TranscriptAssets, name: str, source: str) {
+    a.files.insert(name.clone(), source.clone())
+    a.revision += 1
+}
+/// Adds an image, which `load` makes when something shows it. It gets the ID as an `NSString`.
+/// Keep the callback with a view that lives as long as these assets: `view.call_get(…)`.
+pub fn TranscriptAssets.add_image(mut a: TranscriptAssets, id: str, load: mac.CallGet) {
+    a.images.insert(id.clone(), load)
+    a.revision += 1
+}
+pub fn TranscriptAssets.file(a: TranscriptAssets, name: str) -> Option<str> { a.files.lookup(name) }
+pub fn TranscriptAssets.has_file(a: TranscriptAssets, name: str) -> bool { a.files.contains(name) }
+pub fn TranscriptAssets.image(a: TranscriptAssets, id: str) -> Option<mac.Obj> needs { mac.UI } {
+    let .Some(load) = a.images.lookup(id) else { return .None }
+    load.run(mac.ns(id))
+}
+
+/// Nothing when the link leads somewhere that the transcript may not go.
+pub fn TranscriptAssets.destination(a: TranscriptAssets, link: str) -> Option<Destination> needs { mac.UI } {
+    if link.starts_with("document:") {
+        let name = link[9..].clone()
+        return if a.files.contains(name) { .Some(.File(name)) } else { .None }
+    }
+    if link.starts_with("asset:") {
+        let id = link[6..].clone()
+        return if a.images.contains(id) { .Some(.Image(id)) } else { .None }
+    }
+    if is_web(link) { .Some(.Web(link.clone())) } else { .None }
+}
+/// A web address with a host, and without a name or password that could disguise it.
+priv fn is_web(link: str) -> bool needs { mac.UI } {
+    let .Some(url) = mac.NSURL.url_with_string_encoding_invalid_characters(link, false) else { return false }
+    let scheme = std.text.lower(url.scheme())
+    scheme is "http" | "https" && !url.host().is_empty() && url.user().is_empty() && url.password().is_empty()
+}
