@@ -24,20 +24,26 @@ pub struct Workspace {
     /// Commands the running server offers as this build knows them.
     pub commands: Vec<str> = []
     pub projects: Vec<ProjectRecord> = []
-    /// The folders of the projects that this app added.
-    pub folders: Vec<KnownFolder> = []
+    /// What this app set up itself.
+    pub known: Known = Known {}
     pub accounts: Vec<AccountRecord> = []
     pub agents: Vec<AgentRecord> = []
     pub threads: Vec<ThreadRecord> = []
     pub sidebar: SidebarRecord = SidebarRecord { group_by: "none", pinned_thread_ids: [], sections: [] }
     /// The conversations that are open in a window.
     pub transcripts: Map<str, Transcript> = Map.new()
+    /// The changed files of those that have a review.
+    pub changes: Map<str, PatchRecord> = Map.new()
+    /// The branches of each project that a window shows.
+    pub branches: Map<str, Vec<str>> = Map.new()
 }
+/// What the windows show. Only this is read in full.
+@derive(Eq) pub struct Shown { pub threads: Vec<str> = [], pub projects: Vec<str> = [] }
 
 pub fn Workspace.thread(w: Workspace, id: str) -> Option<ThreadRecord> { w.threads.find({ t => t.thread_id == id }) }
 /// Trusted by the server, and still the folder that was added.
 fn Workspace.can_use(w: Workspace, p: ProjectRecord) -> bool { p.trusted && !(w.folder(p.project_id) is .Some(f) && !f.is_current) }
-fn Workspace.folder(w: Workspace, project: str) -> Option<KnownFolder> { w.folders.find({ f => f.project == project }) }
+fn Workspace.folder(w: Workspace, project: str) -> Option<KnownFolder> { w.known.folders.find({ f => f.project == project }) }
 /// Which folder a project was when it was added. Empty for one that this app didn't add.
 fn Workspace.binding(w: Workspace, project: str) -> str { if w.folder(project) is .Some(f) { f.binding.clone() } else { "" } }
 
@@ -53,35 +59,54 @@ struct Need {
     threads: Vec<str> = []
     /// Conversations whose next older page someone scrolled to.
     older: Vec<str> = []
+    /// A project whose branches weren't read yet.
+    branches: bool = false
 }
-fn Need.is_empty(n: Need) -> bool { !n.everything && n.projects.is_empty() && n.threads.is_empty() && n.older.is_empty() }
+fn Need.is_empty(n: Need) -> bool { !n.everything && !n.branches && n.projects.is_empty() && n.threads.is_empty() && n.older.is_empty() }
 
 priv fn Need.covers(n: Need, t: str, project: Option<str>) -> bool {
     n.everything || n.threads.contains(t) || n.older.contains(t) || project is .Some(p) && n.projects.contains(p)
 }
 
-/// One pass over the server. `shown` are the conversations open in a window. Only a complete
-/// pass becomes a snapshot.
-fn Workspace.read(w: Workspace, a: Api, shown: Vec<str>, need: Need) -> Workspace needs { Host } fails { Failure } {
+/// One pass over the server. Only a complete pass becomes a snapshot.
+fn Workspace.read(w: Workspace, a: Api, shown: Shown, need: Need) -> Workspace needs { Host } fails { Failure } {
     let next = w.clone()
     if need.everything || !need.projects.is_empty() {
         next.projects = a.projects()?
-        next.folders = a.files.known_folders(w.device_id)?
+        next.known = a.files.known(w.device_id)?
         next.accounts = a.accounts()?
         next.agents = a.agents()?
         next.threads = a.threads()?
         next.sidebar = a.sidebar()?
     }
     next.transcripts = Map.new()
-    for id in shown {
+    next.changes = Map.new()
+    for id in shown.threads {
         let old = w.transcripts.get_cloned(id)
         let project: Option<str> = if next.thread(id) is .Some(t) { t.project_id.clone() } else { .None }
         let page: Option<Transcript> = if old is .None || need.covers(id, project) { a.open_transcript(id, old, need.older.contains(id))? } else { old }
-        if page is .Some(p) { next.transcripts.insert(id.clone(), p.clone()) }
+        let .Some(p) = page else { continue }
+        next.transcripts.insert(id.clone(), p.clone())
+        if a.review(p, w.changes.get_cloned(id)) is .Some(patch) { next.changes.insert(id.clone(), patch) }
+    }
+    next.branches = Map.new()
+    for id in shown.projects {
+        let old = if need.everything { Option<Vec<str>>.None } else { w.branches.get_cloned(id) }
+        next.branches.insert(id.clone(), old ?? a.branches(id))
     }
     next.phase = .Ready
     next.failure = .None
     next
+}
+
+/// The files that the last turn changed, once it has ended. A saved review never changes.
+priv fn Api.review(a: Api, page: Transcript, old: Option<PatchRecord>) -> Option<PatchRecord> needs { Host } {
+    let t = page.thread
+    let last = page.turns.get_cloned(page.turns.len() - std.num.min(page.turns.len(), 1)) ?? return .None
+    if t.project_id is .None || t.is_active() || !(t.access == "read" || t.access == "edit") { return .None }
+    if last.turn_id != t.turn_id || last.access != t.access { return .None }
+    if old is .Some(o) && o.turn_id == t.turn_id && o.available { return .Some(o.clone()) }
+    a.changes(t)
 }
 
 /// Nothing when the conversation is gone. The newest page is always read last, so that an older

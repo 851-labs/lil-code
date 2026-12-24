@@ -110,7 +110,7 @@ test "opening another account’s conversation moves the window and leaves the d
     assert p.errands.view_of().any({ e => e is .Save { scope, window: w, .. } && scope == at("work") && w.fresh.text == "unsent" })
     d.play(window, mut p, [])
     assert p.app.selected == "t" && p.app.state.account_id == "home" && p.app.drafts.input("").text.is_empty()
-    assert p.errands.view_of().any({ e => e is .Open(threads) && threads == ["t"] })
+    assert p.errands.view_of().any({ e => e is .Open(shown) && shown.threads == ["t"] })
 }
 
 test "changing the account of a new conversation brings its text, without its access" {
@@ -189,7 +189,7 @@ test "a window waits while a folder is added, then goes there with its text" {
     let _ = d.hear(.Setup { ticket, answer: .Project { id: "p" } })
     d.play(window, mut p, [])
     assert p.app.state.choosing_project
-    let _ = d.hear(.Snapshot(Workspace { projects: [ProjectRecord { project_id: "p", name: "code", path: .Some("/code"), trusted: true }], folders: [KnownFolder { project: "p", binding: "1:2", is_current: true }], ..workspace()? }))
+    let _ = d.hear(.Snapshot(Workspace { projects: [ProjectRecord { project_id: "p", name: "code", path: .Some("/code"), trusted: true }], known: Known { folders: [KnownFolder { project: "p", binding: "1:2", is_current: true }] }, ..workspace()? }))
     d.play(window, mut p, [])
     assert p.app.state.project_id == "p" && p.app.state.project_available && p.app.state.project_binding == "1:2"
     assert !p.app.state.choosing_project && p.app.drafts.input("").text == "unsent"
@@ -208,7 +208,21 @@ test "a folder the server refuses leaves the window where it was, with the reaso
 
 test "a replaced folder can’t be worked in" {
     let folders: Vec<KnownFolder> = [KnownFolder { project: "p", binding: "1:2", is_current: false }]
-    let w = Workspace { projects: [ProjectRecord { project_id: "p", name: "code", path: .Some("/code"), trusted: true }], folders: folders, ..workspace()? }
+    let w = Workspace { projects: [ProjectRecord { project_id: "p", name: "code", path: .Some("/code"), trusted: true }], known: Known { folders }, ..workspace()? }
     let shown = w.show(WindowScope { project: "p", account: "work" }, 0)
     assert !shown.project_available && shown.projects.is_empty()
+}
+
+test "the first window opens where a window went last, and later moves are remembered" {
+    let known = Known { last: Place { project: "p", account: "home" }, folders: [KnownFolder { project: "p", binding: "1:2", is_current: true }] }
+    let d = Desk {}
+    let window = d.open(0)
+    let _ = d.hear(.Snapshot(Workspace { projects: [ProjectRecord { project_id: "p", name: "code", path: .Some("/code"), trusted: true }], known, ..workspace()? }))
+    let p = Played { app: new_app() }
+    d.play(window, mut p, [])
+    assert p.app.state.project_id == "p" && p.app.state.account_id == "home"
+    assert !p.errands.view_of().any({ e => e is .Arrange { .. } }) && p.errands.view_of().any({ e => e is .Open(shown) && shown.projects == ["p"] })
+    let _ = d.handle(window, mut p.app, .Send(.ChooseProject("")), 0)
+    d.play(window, mut p, [])
+    assert p.errands.view_of().any({ e => e is .Arrange { job: .Remember { place, .. }, .. } && place == Place { account: "home" } })
 }

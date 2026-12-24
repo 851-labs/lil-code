@@ -5,7 +5,7 @@ namespace live
 
 /// Something the link has to do.
 pub enum Errand {
-    Open(Vec<str>)
+    Open(Shown)
     Older(str)
     Refresh
     Send(Job)
@@ -19,7 +19,7 @@ pub enum Errand {
 pub fn Link.run(l: Link, errands: Vec<Errand>) {
     for errand in errands {
         match errand {
-            .Open(threads) => l.open(threads)
+            .Open(shown) => l.open(shown)
             .Older(thread) => l.older(thread)
             .Refresh => l.refresh()
             .Send(job) => l.send(job.clone())
@@ -53,7 +53,9 @@ pub struct Desk {
     priv edits: Vec<PendingEdit> = []
     /// What the accounts panel is doing, while it is open.
     priv accounts: Option<AccountsFlow> = .None
-    priv opened: Vec<str> = []
+    priv opened: Shown = Shown {}
+    /// Where a window went last, as it is saved.
+    priv last: Option<Place> = .None
     priv made: u64 = 0
 }
 pub fn Desk.new() -> Desk { Desk {} }
@@ -116,10 +118,13 @@ pub fn Desk.close(mut d: Desk, window: u64, app: model.App) -> Vec<Errand> {
 }
 fn Desk.index(d: Desk, window: u64) -> Option<u64> { d.windows.find_index { s => s.id == window } }
 
-/// Which conversations the reader has to follow, when that changed.
+/// What the reader has to follow, when that changed.
 fn Desk.reopened(mut d: Desk) -> Vec<Errand> {
-    let open: Vec<str> = []
-    for s in d.windows { if !s.selected.is_empty() && !open.contains(s.selected) { open.push(s.selected.clone()) } }
+    let open = Shown {}
+    for s in d.windows {
+        if !s.selected.is_empty() && !open.threads.contains(s.selected) { open.threads.push(s.selected.clone()) }
+        if !s.project.is_empty() && !open.projects.contains(s.project) { open.projects.push(s.project.clone()) }
+    }
     if open == d.opened { return [] }
     d.opened = open.clone()
     [.Open(move open)]

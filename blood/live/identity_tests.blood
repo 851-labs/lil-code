@@ -26,7 +26,7 @@ test "another folder at the same path isn’t the project any more" {
         let real = std.sys.Fs.resolve(home.path())?
         let files = LocalFiles { folder: "$real/app", home: real.clone() }
         std.sys.Fs.make_dir_all("$real/code")?
-        assert files.settings()? is .None && files.known_folders("d")?.is_empty()
+        assert files.settings()? is .None && files.known("d")?.folders.is_empty()
 
         let folder = project_folder("$real/code", real)?
         let settings = files.settings_for("d")?
@@ -35,12 +35,12 @@ test "another folder at the same path isn’t the project any more" {
         files.save(settings)?
         assert files.settings()? is .Some(s) && s.projects.len() == 1 && s.project("p") is .Some(_)
         files.verify_project("d", "p")?
-        assert files.known_folders("d")?[0].binding == folder.identity.text()
+        assert files.known("d")?.folders[0].binding == folder.identity.text()
 
         std.sys.Fs.rename("$real/code", "$real/moved")?
         std.sys.Fs.make_dir_all("$real/code")?
         assert problem_of(try files.verify_project("d", "p")) == .Some(.TrustRequired)
-        assert !files.known_folders("d")?[0].is_current
+        assert !files.known("d")?.folders[0].is_current
         // The server knows projects that this app didn't add. Those stay its business.
         files.verify_project("d", "other")?
         assert (try files.settings_for("another")) is .Err(f) && f == problem(.Changed)

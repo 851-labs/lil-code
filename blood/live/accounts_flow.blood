@@ -139,7 +139,7 @@ fn Desk.panel_answer(mut d: Desk, ticket: u64, answer: SetupAnswer) -> Vec<Panel
             d.accounts = .Some(AccountsFlow { stop: stop.clone(), ..flow })
             [if stop.is_empty() { panel_failure(failure) } else { PanelOrder.OfferStop { message: failure.setup_message() } }]
         }
-        .Project(_) => []
+        .Project(_) | .Remembered => []
     }
 }
 priv fn panel_failure(f: Failure) -> PanelOrder {

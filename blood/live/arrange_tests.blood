@@ -38,8 +38,8 @@ priv fn replace_a_folder(l: Link, home: str) needs { std.sys.Fs, Bell } fails { 
     l.arrange(2, .AddProject("$code/"))
     assert l.arranged()? is .Project(again) && again == id
     l.refresh()
-    let added = l.until() { w => w.projects.len() == 1 && w.folders.len() == 1 }?
-    assert added.projects[0].trusted && added.projects[0].project_id == id && added.folders[0].is_current
+    let added = l.until() { w => w.projects.len() == 1 && w.known.folders.len() == 1 }?
+    assert added.projects[0].trusted && added.projects[0].project_id == id && added.known.folders[0].is_current
 
     l.arrange(3, .AddProject(home.clone()))
     assert l.arranged()? is .Failed { failure, .. } && failure == setup(.InvalidProject)
@@ -47,7 +47,7 @@ priv fn replace_a_folder(l: Link, home: str) needs { std.sys.Fs, Bell } fails { 
     std.sys.Fs.rename(code, "$home/moved") ?? fail .Offline
     make(code)?
     l.refresh()
-    let replaced = l.until() { w => w.folders.len() == 1 && !w.folders[0].is_current }?
+    let replaced = l.until() { w => w.known.folders.len() == 1 && !w.known.folders[0].is_current }?
     assert replaced.show(WindowScope {}, 0).projects.is_empty()
     l.send(.Start { ticket: 4, id: "blood-1", start: ThreadStart { agent: "fake", project: id.clone() }, access: .None, prompt: "hello" })
     assert l.answer()? is .Conversation { result: .Err(.TrustRequired), .. }
@@ -56,7 +56,7 @@ priv fn replace_a_folder(l: Link, home: str) needs { std.sys.Fs, Bell } fails { 
     l.arrange(5, .AddProject(code.clone()))
     assert l.arranged()? is .Project(same) && same == id
     l.refresh()
-    let _ = l.until() { w => w.folders.len() == 1 && w.folders[0].is_current }?
+    let _ = l.until() { w => w.known.folders.len() == 1 && w.known.folders[0].is_current }?
 }
 test "real server: a folder is added once, and noticed when it is replaced" {
     provide { std.sys.Host, http.TlsNone, std.tasks.PoolTasks, Doorbell, Secrets.Memory } {
@@ -96,5 +96,45 @@ test "real server: a key is saved after the server was started again with its pr
         let program = server_program()
         if program.is_empty() { return }
         provide { Helper.Program(program) } { on_new_server() { l, home => try add_a_key(l, home) }? }
+    }
+}
+
+priv fn git(folder: str, line: str) needs { std.sys.Process } fails { Failure } {
+    let all: Vec<str> = ["-C", folder.clone(), "-c", "user.name=Example", "-c", "user.email=example@example.invalid"]
+    for a in line.split(" ") { all.push(a.clone()) }
+    let done = std.sys.Process.run(std.sys.Command { args: move all, ..std.sys.command("/usr/bin/git") }) ?? fail .Offline
+    if !(done.status is .Code { code: 0 }) { fail .Unreadable }
+}
+
+/// A turn waits while a file changes, then ends.
+priv fn change_a_file(l: Link, home: str) needs { std.sys.Fs, std.sys.Process, Bell } fails { Failure } {
+    let code = "$home/code"
+    make(code)?
+    write_private(code, "notes", "one\n") ?? fail .Offline
+    for line in ["init -q -b main", "add notes", "commit -q -m First", "branch topic"] { git(code, line)? }
+    l.arrange(1, .AddProject(code.clone()))
+    let .Project(id) = l.arranged()? else { fail .Unreadable }
+    l.open(Shown { projects: [id.clone()] })
+    let there = l.until() { w => w.branches.get_cloned(id) is .Some(b) && !b.is_empty() }?
+    assert there.show(WindowScope { project: id.clone() }, 0).branches == ["HEAD", "main", "topic"]
+
+    l.send(.Start { ticket: 2, id: "blood-1", start: ThreadStart { agent: "fake", project: id.clone() }, access: .ReadOnly, prompt: "wait" })
+    let .Conversation { result: .Ok(receipt), .. } = l.answer()? else { fail .Unreadable }
+    let thread = receipt.thread
+    l.open(Shown { threads: [thread.clone()], projects: [id.clone()] })
+    let running = l.until() { w => w.transcripts.get_cloned(thread) is .Some(t) && t.items.len() > 1 }?
+    write_private(code, "notes", "two\n") ?? fail .Offline
+    let turn = if running.thread(thread) is .Some(t) { t.turn_id.clone() } else { "" }
+    l.send(.Stop { ticket: 3, turn: Receipt { thread_id: thread.clone(), turn_id: turn } })
+    assert l.answer()? is .Conversation { result: .Ok(_), .. }
+    let done = l.until() { w => w.changes.contains(thread) }?
+    let row = done.show(WindowScope { project: id.clone(), selected: thread.clone() }, 0).threads[0].clone()
+    assert row.files.len() == 1 && row.files[0].path == "notes" && row.files[0].patch.contains("+two") && row.review_notice.is_empty()
+}
+test "real server: branches are listed, and the files of a turn are kept for review" {
+    provide { std.sys.Host, http.TlsNone, std.tasks.PoolTasks, Doorbell, Secrets.Memory } {
+        let program = server_program()
+        if program.is_empty() { return }
+        provide { Helper.Program(program) } { on_new_server() { l, home => try change_a_file(l, home) }? }
     }
 }

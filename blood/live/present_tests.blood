@@ -66,3 +66,26 @@ test "conversations of other devices are readable only" {
     assert !s.can_send && s.browsing
     assert w.directory().entries[0].host == "Host 1" && !w.directory().entries[0].can_resume
 }
+
+test "changed files come with what is known about them" {
+    let w = in_state("completed")?
+    let patch = PatchRecord {
+        thread_id: "t", turn_id: "u2", owner_id: "d", preexisting: ["c", "c"], omitted: true, available: true
+        files: [FilePatch { path: "a", status: "modified", patch: "+x", truncated: true }, FilePatch { path: "b", status: "deleted", patch: "", truncated: false }, FilePatch { path: "a", status: "", patch: "", truncated: false }]
+    }
+    assert w.show(open(), 0).threads[0].review_notice == "Review unavailable"
+    w.changes.insert("t", patch.clone())
+    let row = w.show(open(), 0).threads[0].clone()
+    assert row.review_notice == "Some changes omitted" && row.files.len() == 3 && row.files[2].before
+    assert row.files[0].patch == "+x\n[Patch truncated]" && row.files[1].patch == "No patch · deleted"
+    w.changes.insert("t", PatchRecord { available: false, ..patch })
+    assert w.show(open(), 0).threads[0].files.is_empty()
+}
+
+test "a new conversation starts with the branches of its project and the model of its account" {
+    let w = in_state("completed")?
+    w.branches.insert("p", ["main"])
+    w.known.accounts = [SavedAccount { id: "a", provider: "opencode", key: true, model: "openai/example" }]
+    let s = w.show(WindowScope { project: "p", account: "a" }, 0)
+    assert s.branches == ["HEAD", "main"] && s.initial_model == "openai/example" && w.show(WindowScope {}, 0).branches.is_empty()
+}

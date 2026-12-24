@@ -18,6 +18,8 @@ pub enum SetupJob {
     ConnectTool { provider: model.LocalProvider }
     /// Stops the server so that the next one starts with these programs.
     StopServer { instance: str, tools: Vec<model.ToolPath> }
+    /// Where a window went, for the next start. Nobody waits for the answer.
+    Remember { device: str, place: Place }
 }
 pub enum SetupAnswer {
     Project { id: str }
@@ -28,6 +30,7 @@ pub enum SetupAnswer {
     KeyName(str)
     Connected { account: str }
     Stopped
+    Remembered
     /// `stop` is the instance in the way, if this app started it and may stop it.
     Failed { failure: Failure, stop: str }
 }
@@ -64,6 +67,10 @@ priv fn Setup.perform(s: Setup, job: SetupJob, door: std.sync.Semaphore) -> Setu
         .StopServer { instance, tools } => {
             s.stop_server(instance, tools, door)?
             .Stopped
+        }
+        .Remember { device, place } => {
+            s.files.remember_place(device, place)?
+            .Remembered
         }
     }
 }

@@ -1,20 +1,20 @@
 /// The reader's rules, and a whole session with a real server.
 namespace live
 
-priv fn reader() -> Reader { Reader { view: Workspace { phase: .Ready }, shown: ["a"], listening: true } }
+priv fn reader() -> Reader { Reader { view: Workspace { phase: .Ready }, shown: Shown { threads: ["a"] }, listening: true } }
 
 test "a burst of hints is one read, and opening a conversation doesn’t wait" {
     let r = reader()
     assert r.take(.Heard(.Changed(.Some("p"))), 100).is_none() && r.take(.Heard(.Changed(.Some("q"))), 120).is_none()
     assert r.due == 100 + GATHER_MS && r.need.projects == ["p", "q"] && !r.need.everything
-    let _ = r.take(.Opened(["b"]), 125)
-    assert r.due == 125 && r.need.threads == ["b"] && r.shown == ["b"]
+    let _ = r.take(.Opened(Shown { threads: ["b"] }), 125)
+    assert r.due == 125 && r.need.threads == ["b"] && r.shown.threads == ["b"]
 }
 
 test "nothing is read while the stream is gone, and everything after it returns" {
     let r = reader()
     let _ = r.take(.Heard(.Lost(.Offline)), 0)
-    let _ = r.take(.Opened(["b"]), 0)
+    let _ = r.take(.Opened(Shown { threads: ["b"] }), 0)
     assert !r.wants() && r.view.phase == .Retrying
     let _ = r.take(.Heard(.Ready), 0)
     assert r.wants() && r.need.everything
@@ -58,7 +58,7 @@ priv fn use_link(l: Link) needs { Bell } fails { Failure } {
     l.send(.Start { ticket: 1, id: "blood-1", start: ThreadStart { agent: "fake" }, access: .None, prompt: "hello" })
     let .Conversation { ticket: 1, result: .Ok(receipt) } = l.answer()? else { fail .Unreadable }
     let thread = receipt.thread
-    l.open([thread.clone()])
+    l.open(Shown { threads: [thread.clone()] })
     let done = l.until() { w => w.transcripts.get_cloned(thread) is .Some(t) && t.thread.state() is .Completed && w.thread(thread) is .Some(r) && r.status == "completed" }?
 
     let scope = WindowScope { selected: thread.clone() }

@@ -96,11 +96,14 @@ pub fn Desk.show(mut d: Desk, window: u64, app: model.App, now: u64) -> (model.C
 /// Picks an account for a window that has none, and asks for the drafts of where it goes.
 priv fn Desk.settle_in(mut d: Desk, i: u64) -> Vec<Errand> {
     if d.view.device_id.is_empty() || d.view.generation == 0 || !(d.view.phase is .Ready) { return [] }
+    if d.windows[i].first && d.windows[i].bound is .None && d.windows[i].project.is_empty() && d.windows[i].moving is .None {
+        let last = d.view.known.last.project
+        if d.view.projects.find({ p => p.project_id == last && d.view.can_use(p) }) is .Some(_) { d.windows[i].project = last.clone() }
+    }
     if d.windows[i].account.is_empty() && d.windows[i].moving is .None && d.windows[i].selected.is_empty() {
-        let first = d.view.accounts.find({ a => !d.view.connected(a).needs_connection })
-        if first is .None { first = d.view.accounts.get_cloned(0) }
-        if first is .Some(a) {
-            d.windows[i].account = a.account_id.clone()
+        let first = d.view.first_account()
+        if !first.is_empty() {
+            d.windows[i].account = first
             if d.windows[i].bound is .Some(_) { d.windows[i].moving = .Some(Move {}) }
         }
     }
@@ -112,6 +115,17 @@ priv fn Desk.settle_in(mut d: Desk, i: u64) -> Vec<Errand> {
     d.windows[i].moving = .Some(move next)
     let window = d.windows[i].id
     [.Load { ticket: d.wait(window, .Load), scope }]
+}
+
+/// The account used last, then the newest connection, then any that works.
+priv fn Workspace.first_account(w: Workspace) -> str {
+    let wanted: Vec<str> = [w.known.last.account.clone()]
+    for a in w.known.accounts { wanted.push(a.id.clone()) }
+    for a in w.accounts { wanted.push(a.account_id.clone()) }
+    for id in wanted {
+        if w.accounts.find({ a => a.account_id == id }) is .Some(a) && !w.connected(a).needs_connection { return id.clone() }
+    }
+    if w.accounts.get_cloned(0) is .Some(a) { a.account_id.clone() } else { "" }
 }
 
 /// Puts the window's drafts in its editor. Only drafts for where it goes now count.
@@ -141,10 +155,18 @@ pub fn Desk.bind(mut d: Desk, window: u64, mut app: model.App, loaded: LoadedDra
     }
     d.windows[i].bound = .Some(loaded.scope.clone())
     d.windows[i].moving = .None
+    errands.append_move(d.remember(loaded.scope))
     app.bind(loaded.editor(move value))
     app.drafts.problem = loaded.unreadable
     if !d.windows[i].others.is_empty() && app.notice is .None { app.notice = .Some(model.WindowNotice { text: "Reopen Saved Draft", action: .Some(.ReopenDraft) }) }
     errands
+}
+
+priv fn Desk.remember(mut d: Desk, scope: DraftScope) -> Vec<Errand> {
+    let place = Place { project: scope.project.clone(), account: scope.account.clone() }
+    if d.last == .Some(place.clone()) || d.last is .None && d.view.known.last == place { return [] }
+    d.last = .Some(place.clone())
+    [.Arrange { ticket: d.next(), job: .Remember { device: scope.device.clone(), place } }]
 }
 
 /// This window's own drafts if it has some. The first window takes what was unfinished.

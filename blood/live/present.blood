@@ -28,7 +28,8 @@ pub fn Workspace.show(w: Workspace, scope: WindowScope, now: u64) -> model.Conne
         account_name: if record is .Some(a) { a.name.clone() } else { "" }
         projects: [model.Project { id: p.project_id.clone(), name: p.name.clone(), path: p.path.clone() ?? "" } for p in w.projects if w.can_use(p)]
         accounts: [w.connected(a) for a in w.accounts], harnesses: w.harnesses(), directory: .Some(w.directory())
-        selected: scope.selected.clone(), branches: if project.is_empty() { [] } else { ["HEAD"] }
+        selected: scope.selected.clone(), branches: w.branch_choices(project)
+        initial_model: if w.known.accounts.find({ a => a.id == account }) is .Some(a) { a.model.clone() } else { "" }
         can_request_approval: !project.is_empty() && w.offers(APPROVE), authorization_id: w.client_id.clone()
     }
     if w.projects.find({ p => p.project_id == project }) is .Some(p) {
@@ -48,6 +49,14 @@ pub fn Workspace.show(w: Workspace, scope: WindowScope, now: u64) -> model.Conne
     }
     w.permit(mut s, scope, now)
     s
+}
+
+/// `HEAD` is whatever the project's folder has checked out.
+priv fn Workspace.branch_choices(w: Workspace, project: str) -> Vec<str> {
+    if project.is_empty() { return [] }
+    let out: Vec<str> = ["HEAD"]
+    for name in w.branches.get_cloned(project) ?? [] { out.push(name.clone()) }
+    out
 }
 
 /// Conversations of other projects and accounts: only a title and a destination. Selecting one
@@ -101,7 +110,7 @@ priv fn Workspace.row(w: Workspace, t: ThreadRecord, selected: str, subscription
     let page = w.transcripts.get_cloned(t.thread_id)
     let row = model.ConversationRow {
         id: t.thread_id.clone(), title: t.title.clone(), model: t.model.clone() ?? "Default", pinned: t.pinned, age: age(t.updated_at, now)
-        updated_at: t.updated_at, head_turn_id: t.turn_id.clone(), review_notice: "Review unavailable"
+        updated_at: t.updated_at, head_turn_id: t.turn_id.clone()
         input: model.Input { worktree: t.location.kind == "newWorktree", base: t.location.base.clone() ?? "HEAD" }
     }
     match t.state() {
@@ -117,7 +126,29 @@ priv fn Workspace.row(w: Workspace, t: ThreadRecord, selected: str, subscription
         _ => ()
     }
     if selected == t.thread_id && page is .Some(p) { row.messages = p.messages() }
+    row.show_changes(w.changes.get_cloned(t.thread_id))
     row
+}
+
+priv fn model.ConversationRow.show_changes(mut row: model.ConversationRow, patch: Option<PatchRecord>) {
+    row.review_notice = "Review unavailable"
+    let .Some(p) = patch else { return }
+    if !p.available { return }
+    row.review_notice = if p.omitted { "Some changes omitted" } else { "" }
+    let paths: Vec<str> = []
+    for f in p.files {
+        if paths.contains(f.path) { continue }
+        paths.push(f.path.clone())
+        let shown = if f.patch.is_empty() { "No patch · ${f.status}" } else { f.patch.clone() }
+        if f.truncated { shown.push("\n[Patch truncated]") }
+        row.files.push(model.RowFile { path: f.path.clone(), patch: shown })
+    }
+    paths = []
+    for path in p.preexisting {
+        if paths.contains(path) { continue }
+        paths.push(path.clone())
+        row.files.push(model.RowFile { path: path.clone(), patch: "Present before this turn. No patch was saved.", before: true })
+    }
 }
 
 /// What the window may do now, and the notice that explains why not.
