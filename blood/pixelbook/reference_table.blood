@@ -42,7 +42,7 @@ fn ReferenceTable.new(name: str, titles: Vec<str>, move rows: ReferenceRows, row
     table.set_delegate(.Some(view))
     ReferenceTable { view }
 }
-priv fn plain_table(name: str, row_height: f64) -> mac.Obj needs { mac.UI } {
+fn plain_table(name: str, row_height: f64) -> mac.Obj needs { mac.UI } {
     let table = mac.make_view(mac.NSTableView.class_())
     table.set_style(mac.NSTableViewStylePlain)
     table.set_background_color(.Some(mac.NSColor.clear_color()))

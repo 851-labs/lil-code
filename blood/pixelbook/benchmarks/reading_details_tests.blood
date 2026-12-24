@@ -1,0 +1,67 @@
+namespace pixelbook
+
+priv fn sample_environment() -> ReadingEnvironment {
+    ReadingEnvironment {
+        hardware: "Test", memory_gi_b: 8, system: "26", hz: 120, scale: 2.0, width: 1512.0, height: 982.0, debug: false
+        low_power: false, power: "AC Power", reduced_motion: false, font: 13.0, locale: "en_US"
+    }
+}
+priv fn sample_result(kind: VisitKind, values: Vec<(str, f64)>, failures: Vec<str>) -> ReadingResult {
+    let r = ReadingResult { scenario: .Code, kind, failures: failures.clone() }
+    for pair in values { r.set(pair.0, pair.1) }
+    r
+}
+priv fn sample_archive(id: str, date: f64, hash: str, results: Vec<ReadingResult>) -> ReadingArchive {
+    ReadingArchive {
+        id: id.clone(), date, mode: .Baseline, environment: sample_environment(), builds: [ReadingBuild { version: "a123457", digest: "one" }]
+        records: [ReadingRecord { build: 0, round: 1, hash: hash.clone(), folder: "fixture", result: r.clone() } for r in results], complete: true
+    }
+}
+priv fn scrub_run(id: str, fps: f64, hash: str) -> ReadingArchive {
+    let values = [("scrubFPS", fps), ("scrubSent", 500.0), ("scrubGapCount", 485.0), ("scrubWrong", 1.0), ("resizeSent", 32.0), ("resizeLatencyMax", 294.0)]
+    sample_archive(id, fps, hash, [sample_result(.Primary, values.to_vec(), [])])
+}
+
+test "saved history separates incompatible runs" {
+    let runs = [scrub_run("old", 90.0, "changed"), scrub_run("previous", 95.0, "stable"), scrub_run("current", 117.0, "stable")]
+    let reports: Vec<(str, str)> = [(run.id.clone(), std.json.encode(run)) for run in runs]
+    reports.push(("damaged", "{"))
+    reports.push(("moved", std.json.encode(runs[0])))
+    let history = readable_archives(reports)
+    assert [h.id.clone() for h in history] == ["current", "previous", "old"]
+    assert !history[0].matches(history[2], .Code, .Primary)
+    assert history[0].matches(history[1], .Code, .Primary)
+    let details = ReadingDetails { scenario: .Code, kind: .Primary, run: history[0].clone(), history: history.clone(), pinned: "previous" }
+    assert details.timeline("scrubFPS").contains("95.0 → 117.0")
+    assert details.timeline("scrubFPS").contains("+23.2% vs pinned")
+    assert !details.timeline("scrubFPS").contains("90.0")
+    let summary = details.describe(true)
+    for part in ["1 wrong in 500 checks", "Too few gaps", "worst 294.0 ms"] { assert summary.contains(part) }
+}
+test "failures stay visible next to fast scrolling" {
+    let motion = sample_result(.Primary, [("scrubFPS", 119.8), ("wheelTravel", 0.0), ("wheelRequested", 1800.0)], ["No visible wheel movement"])
+    let back = sample_result(.Reopen, [("selectedLine1", 4999.0), ("returnedLine1", 9987.0)], ["Return changed the visible code line"])
+    let details = ReadingDetails { scenario: .Code, kind: .Primary, run: sample_archive("test", 1.0, "example", [motion, back]), history: [], pinned: "" }
+    let summary = details.describe(true)
+    let overview = details.describe(false)
+    assert summary.contains("Moved 0 of 1800 pt") && !overview.contains("Moved 0 of 1800 pt")
+    for text in [summary, overview] {
+        for part in ["4999 → 9987", "No visible wheel movement", "Return changed the visible code line"] { assert text.contains(part) }
+    }
+}
+test "different compiled examples can't count as a matched pair" {
+    let run = sample_archive("test", 1.0, "example", [])
+    let other = ReadingBuild { version: "b123456", digest: "two", examples: .Some("changed") }
+    run.builds = [ReadingBuild { version: "a123456", digest: "one", examples: .Some("stable") }, other]
+    assert run.can_pair(.Code) && !run.can_pair(.Tools)
+    run.builds[1].examples = .Some("stable")
+    assert run.can_pair(.Tools)
+    run.builds[1] = ReadingBuild { version: "c123456", digest: "three" }
+    assert !run.can_pair(.Tools)
+}
+test "a run that the Swift Pixelbook saved can be read" {
+    let text = r#"{"builds":[{"digest":"d","examples":"e","toolchain":"t","version":"v"}],"complete":true,"date":819447414.870542,"environment":{"debug":false,"font":13,"hardware":"Apple M4 Max","height":982,"hz":120,"locale":"en_US","lowPower":false,"memoryGiB":36,"power":"AC Power","reducedMotion":false,"scale":2,"system":"Version 27","width":1512},"id":"run","mode":"baseline","records":[{"build":0,"folder":"f","hash":"h","round":1,"result":{"failures":[],"invalid":[],"kind":"delayed1000","scenario":"longLine","values":{"scrubFPS":119.5,"cold":414},"warnings":[]}}],"version":1}"#
+    let run = std.json.decode<ReadingArchive>(text)?
+    assert run.environment.memory_gi_b == 36 && !run.environment.low_power
+    assert run.metric("cold", .LongLine, .Delayed1000, 0) == .Some(414.0)
+}

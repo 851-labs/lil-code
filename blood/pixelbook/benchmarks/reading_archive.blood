@@ -1,0 +1,104 @@
+/// Saved runs. The Swift Pixelbook writes the same format to the same folder, so each app shows
+/// the other's runs.
+namespace pixelbook
+
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+struct ReadingBuild {
+    version: str
+    digest: str
+    toolchain: Option<str> = .None
+    /// A digest of the tool samples, which two builds must share to be compared.
+    examples: Option<str> = .None
+}
+fn ReadingBuild.shares_examples(b: ReadingBuild, other: ReadingBuild) -> bool {
+    b.digest == other.digest || b.examples.is_some() && b.examples == other.examples
+}
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct ReadingRecord { build: u64, round: u64, hash: str, folder: str, result: ReadingResult }
+
+/// Numbers from different machines or settings are never compared.
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+struct ReadingEnvironment {
+    hardware: str
+    memory_gi_b: u64
+    system: str
+    hz: u64
+    scale: f64
+    width: f64
+    height: f64
+    debug: bool
+    low_power: bool
+    power: str
+    reduced_motion: bool
+    font: f64
+    locale: str
+}
+const ARCHIVE_FORMAT: u64 = 1
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct ReadingArchive {
+    version: u64 = ARCHIVE_FORMAT
+    id: str
+    /// Seconds since 2001, as Foundation saves dates.
+    date: f64
+    mode: ReadingMode
+    environment: ReadingEnvironment
+    /// This build, and the one it's compared with.
+    builds: Vec<ReadingBuild>
+    records: Vec<ReadingRecord> = []
+    complete: bool = false
+}
+
+/// The runs saved in `folder`, newest first.
+fn recent_archives(folder: str) -> Vec<ReadingArchive> needs { mac.UI } {
+    let files = mac.NSFileManager.default_manager()
+    let .Some(paths) = files.subpaths_at_path(folder) else { return [] }
+    let reports: Vec<(str, str)> = []
+    for item in mac.list(paths) {
+        let path = mac.text(item)
+        let parts = path.split("/")
+        // Each visit also keeps files of its own, deeper inside.
+        if parts.len() != 2 || parts[1] != "report.json" { continue }
+        if mac.NSString.string_with_contents_of_file("$folder/$path") is .Some(text) { reports.push((parts[0].clone(), mac.text(text))) }
+    }
+    readable_archives(reports)
+}
+/// Takes a folder's name and its report. Leaves out damaged reports and those in another format.
+fn readable_archives(reports: Vec<(str, str)>) -> Vec<ReadingArchive> {
+    let found: Vec<ReadingArchive> = []
+    for report in reports {
+        let read: Option<ReadingArchive> = try { std.json.decode<ReadingArchive>(report.1)? }
+        if read is .Some(run) {
+            if run.version == ARCHIVE_FORMAT && run.id == report.0 && !run.builds.is_empty() { found.push(run.clone()) }
+        }
+    }
+    found.sort_by { a, b => compare_numbers(b.date, a.date) }
+    found
+}
+
+fn ReadingArchive.samples(a: ReadingArchive, scenario: ReadingCase, kind: VisitKind, build: u64) -> Vec<ReadingRecord> {
+    a.records.filter { r => r.result.scenario == scenario && r.result.kind == kind && r.build == build }
+}
+/// Whether both runs read the same input on the same machine, in the same way.
+fn ReadingArchive.matches(a: ReadingArchive, other: ReadingArchive, scenario: ReadingCase, kind: VisitKind) -> bool {
+    if a.builds.is_empty() || other.builds.is_empty() { return false }
+    if scenario == .Tools && !a.builds[0].shares_examples(other.builds[0]) { return false }
+    if a.version != other.version || a.environment != other.environment || a.mode != other.mode { return false }
+    if a.builds[0].toolchain != other.builds[0].toolchain { return false }
+    let mine = a.samples(scenario, kind, 0)
+    let theirs = other.samples(scenario, kind, 0)
+    !mine.is_empty() && !theirs.is_empty() && mine[0].hash == theirs[0].hash
+}
+/// The median of a number over the visits that can be trusted.
+fn ReadingArchive.metric(a: ReadingArchive, key: str, scenario: ReadingCase, kind: VisitKind, build: u64) -> Option<f64> {
+    let values: Vec<f64> = []
+    for r in a.records {
+        if r.result.scenario != scenario || r.result.kind != kind || r.build != build || !r.result.invalid.is_empty() { continue }
+        if r.result.value(key) is .Some(v) { values.push(v) }
+    }
+    median(values)
+}

@@ -1,0 +1,119 @@
+/// Shows how smoothly the transcript read in the saved runs. Measuring needs the Swift Pixelbook.
+namespace pixelbook
+
+@derive(Copy) struct BenchmarksPage { view: mac.Obj }
+@derive(Copy)
+struct BenchmarkParts {
+    modes: mac.Obj
+    run: kit.ActionButton
+    replay: kit.ActionButton
+    compare: kit.ActionButton
+    progress: mac.Obj
+    table: ReadingTable
+    selection: mac.Obj
+    expand: kit.ActionButton
+    detail: mac.Obj
+    metric: mac.Obj
+    trend: mac.Obj
+    separator: mac.Obj
+    saved: mac.Obj
+    pin: kit.ActionButton
+    folder: kit.ActionButton
+    machine: mac.Obj
+}
+struct BenchmarkState {
+    parts: BenchmarkParts
+    /// Where the runs are saved.
+    root: str
+    history: Vec<ReadingArchive> = []
+    /// The run on screen, by its place in `history`.
+    shown: Option<u64> = .None
+    expanded: bool = false
+    resized: mac.Call = mac.Call {}
+}
+fn BenchmarksPage.me(p: BenchmarksPage) -> mac.Ref<BenchmarkState> needs { mac.UI } { p.view.me<BenchmarkState>() }
+fn BenchmarksPage.parts(p: BenchmarksPage) -> BenchmarkParts needs { mac.UI } { p.me().read { s => s.parts } }
+fn BenchmarksPage.on_resize(p: BenchmarksPage, move b: objc.ObjcBlock<fn() -> ()>) needs { mac.UI } {
+    let call = p.view.call(move b)
+    p.me().edit { s => s.resized = call }
+}
+
+fn BenchmarksPage.new(root: str) -> BenchmarksPage needs { mac.UI } {
+    let parts = BenchmarkParts {
+        modes: page_popup("Run type"), saved: page_popup("Past runs"), metric: page_popup("History metric")
+        run: kit.ActionButton.new(kit.ButtonLook { text: "Run", role: kit.ButtonRole.Primary })
+        replay: page_button("Replay row", "Run the selected case in a new process.")
+        compare: page_button("Compare…", "Alternate this build with another trusted local copy of Pixelbook.")
+        pin: page_button("Pin", "Use this run as the reference for this run type."), folder: page_button("Show files", "")
+        expand: page_button("More details", ""), table: ReadingTable.new(), separator: kit.separator()
+        progress: page_label(""), trend: page_label(""), machine: page_label(""), detail: paragraph("", 12.0)
+        selection: kit.label("", 14.0, mac.NSColor.label_color(), mac.NSFontWeightSemibold())
+    }
+    let p = BenchmarksPage { view: kit.surface() }
+    let _ = p.view.put(BenchmarkState { parts, root: root.clone() })
+    parts.expand.view.set_bezel_style(mac.NSBezelStyleInline)
+    parts.expand.view.set_control_size(mac.NSControlSizeSmall)
+    parts.modes.add_items_with_titles(mac.array([mac.ns(m.title()) for m in reading_modes()]))
+    kit.add(p.view, [
+        parts.modes, parts.run.view, parts.replay.view, parts.compare.view, parts.progress, parts.table.view, parts.selection, parts.expand.view
+        parts.detail, parts.metric, parts.trend, parts.separator, parts.saved, parts.pin.view, parts.folder.view, parts.machine
+    ])
+    p.connect(parts)
+    kit.on_layout(p.view, mac.Do.object() { _view => p.arrange() })
+    p.reload(mac.NSUserDefaults.standard_user_defaults().string_for_key(pin_key(.Baseline)))
+    p
+}
+priv fn page_popup(name: str) -> mac.Obj needs { mac.UI } {
+    let view = mac.NSPopUpButton.init_with_frame_pulls_down(mac.rect(0.0, 0.0, 0.0, 0.0), false)
+    view.set_accessibility_label(name)
+    view
+}
+priv fn page_button(text: str, tip: str) -> kit.ActionButton needs { mac.UI } { kit.ActionButton.new(kit.ButtonLook { text: text.clone(), tip: tip.clone() }) }
+priv fn page_label(text: str) -> mac.Obj needs { mac.UI } { kit.label(text, 12.0, mac.NSColor.secondary_label_color(), mac.NSFontWeightRegular()) }
+
+priv fn BenchmarksPage.connect(p: BenchmarksPage, parts: BenchmarkParts) needs { mac.UI } {
+    parts.modes.on_action(mac.Do.object() { _sender => p.choose_mode() })
+    parts.saved.on_action(mac.Do.object() { _sender => p.choose_run() })
+    parts.metric.on_action(mac.Do.object() { _sender => p.describe() })
+    for button in [parts.run, parts.replay, parts.compare] {
+        button.view.set_enabled(false)
+        button.view.set_tool_tip("Only the Swift Pixelbook can measure so far.")
+    }
+    parts.pin.on_press(mac.Do.object() { _sender => p.toggle_pin() })
+    parts.folder.on_press(mac.Do.object() { _sender => p.show_files() })
+    parts.expand.on_press(mac.Do.object() { _sender =>
+        p.me().edit { s => s.expanded = !s.expanded }
+        p.describe()
+    })
+    parts.table.on_select(mac.Do.run() { => p.select_case() })
+}
+
+fn BenchmarksPage.height(p: BenchmarksPage, width: f64) -> f64 needs { mac.UI } {
+    let parts = p.parts()
+    parts.detail.set_preferred_max_layout_width(width)
+    parts.table.height() + 224.0 + parts.detail.fitting_size().height.ceil()
+}
+priv fn BenchmarksPage.arrange(p: BenchmarksPage) needs { mac.UI } {
+    let w = p.view.bounds().size.width
+    if w < 390.0 { return }
+    let parts = p.parts()
+    let mode_width = (w - 272.0).min(152.0)
+    kit.place(parts.modes, 0.0, 0.0, mode_width, 28.0)
+    kit.place(parts.run.view, mode_width + 6.0, 0.0, 66.0, 28.0)
+    kit.place(parts.replay.view, mode_width + 77.0, 0.0, 98.0, 28.0)
+    kit.place(parts.compare.view, w - 94.0, 0.0, 94.0, 28.0)
+    kit.place(parts.progress, 2.0, 35.0, w - 4.0, 19.0)
+    let table_height = parts.table.height()
+    kit.place(parts.table.view, 0.0, 64.0, w, table_height)
+    let y = 82.0 + table_height
+    kit.place(parts.selection, 2.0, y, w - 110.0, 20.0)
+    kit.place(parts.expand.view, w - 100.0, y, 100.0, 20.0)
+    let bottom = y + 24.0 + place_paragraph(parts.detail, y + 24.0, w)
+    kit.place(parts.metric, 0.0, bottom + 9.0, 148.0, 26.0)
+    kit.place(parts.trend, 158.0, bottom + 12.0, w - 162.0, 20.0)
+    kit.place(parts.separator, 0.0, bottom + 49.0, w, 1.0)
+    kit.place(parts.saved, 0.0, bottom + 62.0, w - 173.0, 28.0)
+    kit.place(parts.pin.view, w - 167.0, bottom + 62.0, 67.0, 28.0)
+    kit.place(parts.folder.view, w - 96.0, bottom + 62.0, 96.0, 28.0)
+    kit.place(parts.machine, 2.0, bottom + 96.0, w - 4.0, 18.0)
+}
