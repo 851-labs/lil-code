@@ -1,0 +1,85 @@
+/// A window's conversations, as all of its views share them.
+///
+/// Views read the app and send it actions. Whoever plays the simulated turns
+/// or talks to a workspace gets the remaining effects from `on_effects`.
+namespace client
+
+@derive(Copy) pub struct ConversationModel { host: mac.Obj }
+struct SharedApp {
+    app: model.App
+    effects: Vec<model.Effect> = []
+    changed: mac.Call = mac.Call {}
+    output: mac.CallObject = mac.CallObject {}
+    serve: mac.Call = mac.Call {}
+}
+
+/// Keep the model for as long as its views live, with `view.own(model.owner())`.
+pub fn ConversationModel.new(move app: model.App) -> ConversationModel needs { mac.UI } {
+    let host = mac.make(mac.NSObject.class_())
+    let _ = host.put(SharedApp { app: move app })
+    ConversationModel { host }
+}
+pub fn ConversationModel.owner(m: ConversationModel) -> mac.Obj { m.host }
+priv fn ConversationModel.me(m: ConversationModel) -> mac.Ref<SharedApp> needs { mac.UI } { m.host.me<SharedApp>() }
+
+/// Reads the app. Keep the closure to plain Blood, as with `Ref.read`.
+pub fn ConversationModel.read<R>(m: ConversationModel, f: model.App -> R from { f }) -> R needs { mac.UI } {
+    m.me().read { s => f(s.app) }
+}
+/// Runs when the window should draw everything again. Replaces an earlier one.
+pub fn ConversationModel.on_change(m: ConversationModel, move b: objc.ObjcBlock<fn() -> ()>) needs { mac.UI } {
+    let call = m.host.call(move b)
+    m.me().edit { s => s.changed = call }
+}
+/// Runs with a thread's ID, as an `NSString`, when only the end of its transcript changed.
+pub fn ConversationModel.on_output(m: ConversationModel, move b: objc.ObjcBlock<fn(mac.Obj) -> ()>) needs { mac.UI } {
+    let call = m.host.call_object(move b)
+    m.me().edit { s => s.output = call }
+}
+/// Runs when `take_effects` has work for the simulated client or the workspace.
+pub fn ConversationModel.on_effects(m: ConversationModel, move b: objc.ObjcBlock<fn() -> ()>) needs { mac.UI } {
+    let call = m.host.call(move b)
+    m.me().edit { s => s.serve = call }
+}
+pub fn ConversationModel.take_effects(m: ConversationModel) -> Vec<model.Effect> needs { mac.UI } {
+    m.me().edit { s => std.mem.take(mut s.effects) }
+}
+
+/// Sends an action. The views have drawn the result when this returns.
+pub fn ConversationModel.perform(m: ConversationModel, action: model.Action) needs { mac.UI } {
+    let now = mac.NSDate.date().time_interval_since1970().to_u64()
+    m.carry_out(m.me().edit { s =>
+        s.app.now = now
+        s.app.perform(action.clone())
+    })
+}
+/// Shows a workspace's new snapshot.
+pub fn ConversationModel.apply(m: ConversationModel, state: model.ConnectedState) needs { mac.UI } {
+    m.carry_out(m.me().edit { s => s.app.apply(state.clone()) })
+}
+/// Changes the app outside its actions, such as its drafts. Draws nothing.
+pub fn ConversationModel.edit<R>(m: ConversationModel, f: (mut model.App) -> R from { f }) -> R needs { mac.UI } {
+    m.me().edit { s => f(mut s.app) }
+}
+
+/// The app has changed already, so a callback may send the next action.
+priv fn ConversationModel.carry_out(m: ConversationModel, move effects: Vec<model.Effect>) needs { mac.UI } {
+    let changed = false
+    let threads: Vec<str> = []
+    let rest: Vec<model.Effect> = []
+    for effect in move effects {
+        match move effect {
+            .Changed => changed = true
+            .Output { thread } => threads.push(move thread)
+            other => rest.push(move other)
+        }
+    }
+    let calls = m.me().edit { s =>
+        let waiting = !rest.is_empty()
+        s.effects.append_cloned(rest)
+        (s.changed, s.output, if waiting { s.serve } else { mac.Call {} })
+    }
+    for thread in threads { calls.1.run(mac.ns(thread)) }
+    if changed { calls.0.run() }
+    calls.2.run()
+}

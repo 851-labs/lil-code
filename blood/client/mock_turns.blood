@@ -1,0 +1,46 @@
+/// Plays the simulated client's turns in a window.
+namespace client
+
+/// Answers a sample model's turns, one event at a time. Nothing leaves the window.
+pub fn ConversationModel.simulate(m: ConversationModel) needs { mac.UI } {
+    m.on_effects(mac.Do.run() { => m.play_turns() })
+}
+priv fn ConversationModel.play_turns(m: ConversationModel) needs { mac.UI } {
+    for effect in m.take_effects() {
+        if effect is .Run(turn) {
+            let play = mac.Ref.new(Playback { thread: turn.thread.clone(), run: turn.run, steps: model.MockClient.run(turn) })
+            m.schedule(play)
+        }
+    }
+}
+
+struct Playback { thread: str, run: u64, steps: Vec<model.Step>, next: u64 = 0 }
+
+priv fn ConversationModel.schedule(m: ConversationModel, play: mac.Ref<Playback>) needs { mac.UI } {
+    let delay = play.read { p => if p.next < p.steps.len() { Option.Some(p.steps[p.next].delay) } else { Option.None } }
+    let .Some(milliseconds) = delay else {
+        play.drop()
+        return
+    }
+    // Hold the model until the turn ends, even if the window closes first.
+    let owner = m.owner()
+    let _ = mac.Kit.retain(owner)
+    mac.after(milliseconds.to_f64() / 1000.0, mac.Do.run() { =>
+        m.play_next(play)
+        mac.Kit.release(owner)
+    })
+}
+priv fn ConversationModel.play_next(m: ConversationModel, play: mac.Ref<Playback>) needs { mac.UI } {
+    let (thread, run) = play.read { p => (p.thread.clone(), p.run) }
+    // Stopping, or a retry, ends this playback.
+    if !m.read({ app => app.is_running(thread, run) }) {
+        play.drop()
+        return
+    }
+    let event = play.edit { p =>
+        p.next += 1
+        p.steps[p.next - 1].event.clone()
+    }
+    m.perform(.Receive { thread, run, event })
+    m.schedule(play)
+}
