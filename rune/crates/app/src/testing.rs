@@ -318,6 +318,10 @@ impl Ui {
 
     /// The name of what has keyboard focus.
     pub fn focused(&mut self) -> String {
+        // The window itself stands in when no control has focus.
+        if !self.rt().has_focus() {
+            return String::new();
+        }
         let update = self.rt().accessibility_tree();
         let mut nodes = update.nodes.iter();
         let node = nodes.find(|(id, _)| *id == update.focus);
