@@ -1,0 +1,796 @@
+use super::{agents, tasks};
+use crate::{Pane, Route, Section, testing::Ui};
+use lil_rune_core::{
+    connect_direct, fresh_id,
+    model::{self, Activity, Open, Threads},
+    protocol::{Projects, Status},
+    testing::{LossyProxy, Server},
+};
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+use zeroize::Zeroizing;
+
+mod safety;
+
+fn read<T: DeserializeOwned>(value: Value) -> T {
+    model::read(&value).unwrap()
+}
+
+/// Wait until the lists other features load have caught up with the server.
+/// Placing them by hand would race with those features' own replies.
+#[track_caller]
+fn share(ui: &mut Ui) {
+    let threads: Threads = read(ui.call("thread.list", json!({"includeArchived": true})));
+    let projects: Projects = read(ui.call("project.list", json!({})));
+    ui.until("the shared lists", |app| {
+        let shared = &app.shared;
+        let threads = threads.threads.iter().all(|thread| {
+            let mut mine = shared.threads.iter();
+            mine.any(|t| t.thread_id == thread.thread_id)
+        });
+        let projects = projects.projects.iter().all(|project| {
+            let mut mine = shared.projects.iter();
+            mine.any(|p| p.project_id == project.project_id)
+        });
+        threads && projects && !shared.agents.is_empty()
+    });
+}
+
+/// Press a control that may be below the fold, scrolling to it first.
+#[track_caller]
+fn tap(ui: &mut Ui, role: &str, name: &str) {
+    ui.until_shown(role, name);
+    let key = ui.rt().find_all_by_role(role, name)[0].key.clone();
+    if let Some(key) = key {
+        ui.rt().update(move |_, tx| tx.scroll_into_view(key));
+    }
+    for _ in 0..90 {
+        ui.rt().frame(1.0 / 60.0);
+    }
+    ui.press(role, name);
+}
+
+fn open_tasks(ui: &mut Ui) {
+    share(ui);
+    ui.act(|app| app.go(Route::Settings(Section::Tasks)));
+    ui.until("the task list", |app| {
+        app.features.work.tasks.list.is_some()
+    });
+}
+
+fn enable(ui: &Ui) {
+    ui.call(
+        "task.configure",
+        json!({"requestId": fresh_id(), "enabled": true}),
+    );
+}
+
+fn event_task(ui: &Ui, project: &str, prompt: &str) -> String {
+    let task = ui.call(
+        "task.create",
+        json!({"requestId": fresh_id(), "projectId": project, "agent": "fake", "prompt": prompt,
+            "trigger": {"kind": "event", "eventType": "build.done"}}),
+    );
+    task["taskId"].as_str().unwrap().into()
+}
+
+/// Wait for the newest run of a task to reach a status on the server.
+#[track_caller]
+fn latest(ui: &mut Ui, task: &str, status: &str) -> Value {
+    for _ in 0..500 {
+        ui.settle();
+        let page = ui.call("task.runs", json!({"taskId": task}));
+        if page["runs"][0]["status"] == status {
+            return page["runs"][0].clone();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    panic!("the run never became {status}\n{}", ui.tree());
+}
+
+#[test]
+fn a_task_is_set_up_run_stopped_and_deleted() {
+    let mut ui = Ui::start();
+    let project = ui.project("Website");
+    open_tasks(&mut ui);
+    ui.until_shown("switch", "Run tasks on this computer");
+    ui.audit();
+    ui.snap("work-off");
+    assert!(ui.tree().contains("No tasks yet"));
+
+    // Nothing may run until the person agrees to it.
+    tap(&mut ui, "button", "New task");
+    assert!(!ui.app().features.work.tasks.draft.open);
+    tap(&mut ui, "switch", "Run tasks on this computer");
+    ui.snap("work-consent");
+    assert!(ui.app().confirm.is_some() && !ui.sent("task.configure"));
+    tap(&mut ui, "button", "Turn on tasks");
+    ui.until("tasks to be on", |app| {
+        (app.features.work.tasks.list.as_ref()).is_some_and(|list| list.enabled)
+    });
+    assert!(ui.sent("task.configure"));
+
+    tap(&mut ui, "button", "New task");
+    tap(&mut ui, "button", "Create task");
+    assert!(ui.tree().contains("Say what the agent should do."));
+    assert!(!ui.sent("task.create"));
+    ui.fill("Prompt", "wait");
+    tap(&mut ui, "combobox", "Agent");
+    tap(&mut ui, "option", "Test agent");
+    tap(&mut ui, "radio", "On an event");
+    tap(&mut ui, "button", "Create task");
+    assert!(ui.tree().contains("Use up to 96 letters"));
+    ui.fill("Event name", "build.done");
+    ui.audit();
+    ui.snap("work-form-event");
+    tap(&mut ui, "button", "Create task");
+    ui.until_shown("button", "Run now: wait");
+    let list = ui.call("task.list", json!({}));
+    let task = list["tasks"][0]["taskId"].as_str().unwrap().to_owned();
+    assert_eq!(list["tasks"][0]["projectId"], project);
+    assert_eq!(list["tasks"][0]["access"], "none");
+    assert_eq!(list["tasks"][0]["trigger"]["eventType"], "build.done");
+
+    tap(&mut ui, "button", "Run now: wait");
+    let run = latest(&mut ui, &task, "running");
+    tap(&mut ui, "button", "Show runs: wait");
+    ui.until_shown("button", "Stop run 1");
+    ui.act(|app| app.notices.clear());
+    ui.audit();
+    ui.snap("work-running");
+    tap(&mut ui, "button", "Stop run 1");
+    let stopped = latest(&mut ui, &task, "cancelled");
+    assert_eq!(stopped["turnId"], run["turnId"]);
+    ui.until("the stopped run on screen", |app| {
+        let tasks = &app.features.work.tasks;
+        (tasks.latest.values()).any(|run| run.status.activity() == Activity::Finished)
+    });
+    assert!(ui.tree().contains("Canceled"));
+    for method in ["task.create", "task.trigger", "task.runs", "task.cancel"] {
+        assert!(ui.sent(method), "{method}");
+    }
+
+    tap(&mut ui, "button", "Pause: wait");
+    ui.until_shown("button", "Resume: wait");
+    assert_eq!(ui.call("task.list", json!({}))["tasks"][0]["paused"], true);
+    // A paused task can't be started.
+    tap(&mut ui, "button", "Run now: wait");
+    assert_eq!(ui.call("task.list", json!({}))["tasks"][0]["runCount"], 1);
+    tap(&mut ui, "button", "Resume: wait");
+    ui.until_shown("button", "Pause: wait");
+
+    tap(&mut ui, "button", "Delete: wait");
+    tap(&mut ui, "button", "Cancel");
+    assert!(!ui.sent("task.delete"));
+    tap(&mut ui, "button", "Delete: wait");
+    tap(&mut ui, "button", "Delete task");
+    ui.until("the task to go", |app| {
+        (app.features.work.tasks.list.as_ref()).is_some_and(|list| list.tasks.is_empty())
+    });
+    assert!(ui.sent("task.delete") && ui.sent("task.pause"));
+
+    tap(&mut ui, "switch", "Run tasks on this computer");
+    ui.until("tasks to be off", |app| {
+        (app.features.work.tasks.list.as_ref()).is_some_and(|list| !list.enabled)
+    });
+}
+
+#[test]
+fn a_failed_run_explains_itself_and_opens_its_conversation() {
+    let mut ui = Ui::start();
+    let project = ui.project("Website");
+    enable(&ui);
+    let task = event_task(&ui, &project, "crash");
+    open_tasks(&mut ui);
+    tap(&mut ui, "button", "Run now: crash");
+    let run = latest(&mut ui, &task, "failed");
+    tap(&mut ui, "button", "Show runs: crash");
+    ui.until_shown("listitem", "Run 1, Failed");
+    assert!(ui.tree().contains("The agent stopped unexpectedly."));
+    // The notice belongs to the shell.
+    ui.act(|app| app.notices.clear());
+    ui.audit();
+    ui.snap("work-failed");
+    tap(&mut ui, "button", "Open the conversation from run 1");
+    let thread = run["threadId"].as_str().unwrap();
+    assert_eq!(ui.app().route, Route::Thread(thread.into()));
+}
+
+#[test]
+fn a_schedule_is_checked_previewed_and_kept_exactly() {
+    let mut ui = Ui::start();
+    ui.project("Website");
+    enable(&ui);
+    open_tasks(&mut ui);
+    tap(&mut ui, "button", "New task");
+    ui.fill(
+        "Prompt",
+        "Summarize what changed since yesterday\nKeep it short.",
+    );
+    tap(&mut ui, "combobox", "Agent");
+    tap(&mut ui, "option", "Test agent");
+    tap(&mut ui, "radio", "Read files");
+    tap(&mut ui, "switch", "Repeat");
+    ui.act(|app| {
+        tasks::state(app).draft.every = Default::default();
+        tasks::state(app).draft.runs = Default::default();
+    });
+    ui.fill("Repeat every", "0");
+    ui.fill("Total runs", "1001");
+    tap(&mut ui, "button", "Create task");
+    let tree = ui.tree();
+    assert!(tree.contains("Enter a whole number") && tree.contains("from 2 to 1000"));
+    ui.snap("work-form-errors");
+    ui.act(|app| {
+        tasks::state(app).draft.every = Default::default();
+        tasks::state(app).draft.runs = Default::default();
+    });
+    ui.fill("Repeat every", "2");
+    ui.fill("Total runs", "3");
+    tap(&mut ui, "combobox", "Unit");
+    tap(&mut ui, "option", "Hours");
+    assert!(
+        ui.tree()
+            .contains("then every 2 hours. The last of 3 runs is")
+    );
+    ui.audit();
+    ui.snap("work-form");
+    let due = ui.app().features.work.tasks.draft.start.value().unwrap();
+    let due = super::words::instant(due).unwrap();
+    tap(&mut ui, "button", "Create task");
+    ui.until("the new task", |app| {
+        (app.features.work.tasks.list.as_ref()).is_some_and(|list| list.tasks.len() == 1)
+    });
+    let task = ui.call("task.list", json!({}))["tasks"][0].clone();
+    assert_eq!(
+        task["trigger"],
+        json!({"kind": "schedule", "dueAt": due, "repeat": {"intervalSeconds": 7200, "maxRuns": 3}})
+    );
+    assert_eq!(
+        (&task["access"], &task["nextDueAt"]),
+        (&json!("read"), &json!(due))
+    );
+    assert!(
+        ui.tree().contains(&super::words::at(due, true))
+            || ui.tree().contains(&super::words::at(due, false))
+    );
+    // The server starts schedules. The app doesn't pretend otherwise.
+    assert!(!ui.tree().contains("Run now"));
+    tap(
+        &mut ui,
+        "button",
+        "Show runs: Summarize what changed since yesterday",
+    );
+    ui.until("no runs", |app| {
+        let open = app.features.work.tasks.history.as_ref();
+        open.is_some_and(|open| open.page.is_some())
+    });
+    ui.act(|app| app.notices.clear());
+    ui.audit();
+    ui.snap("work-schedule");
+}
+
+#[test]
+fn a_due_task_runs_alone_and_a_blocked_one_says_why() {
+    let mut ui = Ui::start();
+    let project = ui.project("Website");
+    enable(&ui);
+    let holder = ui.call(
+        "thread.start",
+        json!({"requestId": fresh_id(), "projectId": project, "location": {"kind": "local"},
+            "agent": "fake", "access": "none", "prompt": "wait"}),
+    );
+    let make = |ui: &Ui, prompt: &str| -> String {
+        let task = ui.call(
+            "task.create",
+            json!({"requestId": fresh_id(), "projectId": project, "agent": "fake",
+                "prompt": prompt, "paused": true, "trigger": {"kind": "schedule", "dueAt": 1000}}),
+        );
+        task["taskId"].as_str().unwrap().into()
+    };
+    let blocked = make(&ui, "blocked");
+    open_tasks(&mut ui);
+    // Its time has passed, so resuming starts it. Say so first.
+    tap(&mut ui, "button", "Resume: blocked");
+    tap(&mut ui, "button", "Resume");
+    let run = latest(&mut ui, &blocked, "failed");
+    assert_eq!(
+        (&run["error"], &run["threadId"]),
+        (&json!("busy"), &Value::Null)
+    );
+    ui.until("the finished schedule", |app| {
+        !app.features.work.tasks.latest.is_empty()
+    });
+    tap(&mut ui, "button", "Show runs: blocked");
+    ui.until_shown("listitem", "Run 1, Failed");
+    let tree = ui.tree();
+    assert!(tree.contains("Another conversation was using this project."));
+    assert!(tree.contains("there is no conversation") && tree.contains("Finished"));
+    ui.snap("work-blocked");
+
+    ui.call(
+        "turn.cancel",
+        json!({"requestId": fresh_id(), "threadId": holder["threadId"], "turnId": holder["turnId"]}),
+    );
+    for _ in 0..200 {
+        let list = ui.call("thread.list", json!({}));
+        if list["threads"][0]["status"] == "cancelled" {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let free = make(&ui, "hello");
+    tap(&mut ui, "button", "Resume: hello");
+    tap(&mut ui, "button", "Resume");
+    latest(&mut ui, &free, "completed");
+    // The change arrives without anyone asking.
+    ui.until("the result on screen", |app| {
+        let run = app.features.work.tasks.latest.get(&free);
+        run.is_some_and(|run| run.status.activity() == Activity::Finished)
+    });
+}
+
+#[test]
+fn long_histories_load_in_pages() {
+    let mut ui = Ui::start();
+    let project = ui.project("Website");
+    enable(&ui);
+    let task = event_task(&ui, &project, "hello");
+    for n in 1..=23 {
+        ui.call(
+            "task.trigger",
+            json!({"requestId": fresh_id(), "taskId": task, "eventType": "build.done",
+                "eventId": format!("build-{n}")}),
+        );
+        latest(&mut ui, &task, "completed");
+    }
+    open_tasks(&mut ui);
+    tap(&mut ui, "button", "Show runs: hello");
+    let shown = |app: &crate::App| {
+        let open = app.features.work.tasks.history.as_ref();
+        open.and_then(|open| open.page.as_ref())
+            .map_or(0, |page| page.runs.len())
+    };
+    ui.until("the first page", |app| shown(app) == 20);
+    assert!(ui.tree().contains("event build-23"));
+    tap(&mut ui, "button", "Show earlier runs");
+    ui.until("every run", |app| shown(app) == 23);
+    assert!(!ui.shows("button", "Show earlier runs"));
+    // A refresh keeps the pages already open.
+    ui.act(|app| app.refresh(&crate::Hint::Everything));
+    ui.until("the refresh", |app| {
+        app.api
+            .as_ref()
+            .is_some_and(|api| api.log().iter().filter(|c| c.method == "task.runs").count() >= 4)
+    });
+    assert_eq!(shown(ui.app()), 23);
+}
+
+#[test]
+fn unfamiliar_schedules_and_results_stay_unknown() {
+    let mut ui = Ui::start();
+    let project = ui.project("Website");
+    enable(&ui);
+    open_tasks(&mut ui);
+    let list = json!({"enabled": true, "later": 1, "tasks": [{
+        "taskId": "k", "projectId": project, "agent": "robot", "accountId": null, "model": null,
+        "access": "root", "prompt": "Odd", "trigger": {"kind": "lunar", "phase": 3},
+        "paused": false, "nextDueAt": null, "runCount": 1
+    }]});
+    let run = json!({"taskId": "k", "runNumber": 1, "startedAt": 1000, "eventId": null, "dueAt": null,
+        "threadId": "t", "turnId": "u", "status": "hibernating", "error": "solar_flare"});
+    let (list, run): (tasks::TaskList, tasks::Run) = (read(list), read(run));
+    ui.hold();
+    ui.act(move |app| {
+        let state = tasks::state(app);
+        state.latest.insert("k".into(), run);
+        state.list = Some(list);
+    });
+    let tree = ui.tree();
+    for words in [
+        "Unknown schedule (lunar)",
+        "Unknown access (root)",
+        "Unknown (hibernating)",
+        "robot",
+    ] {
+        assert!(tree.contains(words), "{words}\n{tree}");
+    }
+    assert!(!tree.contains("Run now") && !tree.contains("Finished"));
+    ui.audit();
+    ui.snap("work-unknown");
+}
+
+/// A window whose server's replies can be lost. Keep the runtime alive.
+fn lossy() -> (Ui, LossyProxy, tokio::runtime::Runtime) {
+    let server = Server::start();
+    let net = tokio::runtime::Runtime::new().unwrap();
+    let proxy = net.block_on(LossyProxy::start(&server));
+    let (url, token) = (proxy.url.clone(), Zeroizing::new(server.token.clone()));
+    let ui = Ui::with(server, move |server| {
+        Box::pin(async move { connect_direct(&url, token, None, Some(server.dir.path())).await })
+    });
+    (ui, proxy, net)
+}
+
+#[test]
+fn a_lost_reply_never_makes_a_second_task() {
+    let (mut ui, proxy, _net) = lossy();
+    ui.project("Website");
+    enable(&ui);
+    open_tasks(&mut ui);
+    tap(&mut ui, "button", "New task");
+    ui.fill("Prompt", "hello");
+    tap(&mut ui, "combobox", "Agent");
+    tap(&mut ui, "option", "Test agent");
+    proxy.lose_replies(true);
+    tap(&mut ui, "button", "Create task");
+    ui.until("the lost reply", |app| app.unresolved.len() == 1);
+    proxy.lose_replies(false);
+    let draft = &ui.app().features.work.tasks.draft;
+    assert!(draft.open && draft.prompt.text == "hello" && !draft.sending);
+    ui.snap("work-unconfirmed");
+    tap(&mut ui, "button", "Create task");
+    tap(&mut ui, "button", "Retry same request");
+    ui.until("the original receipt", |app| app.unresolved.is_empty());
+    let list = ui.call("task.list", json!({}));
+    assert_eq!(list["tasks"].as_array().unwrap().len(), 1);
+    let draft = &ui.app().features.work.tasks.draft;
+    assert!(!draft.open && draft.prompt.text.is_empty());
+}
+
+#[test]
+fn a_narrow_token_sees_why_tasks_are_closed() {
+    let mut ui = Ui::with(Server::start(), |server| {
+        Box::pin(server.scoped(&["read", "run"], None))
+    });
+    ui.act(|app| app.go(Route::Settings(Section::Tasks)));
+    assert!(ui.tree().contains("Tasks need owner access"));
+    assert!(!ui.sent("task.list"));
+    ui.audit();
+    ui.snap("work-denied");
+}
+
+// Agents
+
+fn start_thread(ui: &Ui, project: Option<&str>, access: &str, prompt: &str) -> String {
+    let receipt = ui.call(
+        "thread.start",
+        json!({"requestId": fresh_id(), "projectId": project, "location": {"kind": "local"},
+            "agent": "fake", "access": access, "prompt": prompt}),
+    );
+    receipt["threadId"].as_str().unwrap().into()
+}
+
+/// Wait on the server for a conversation's status, then for the window to show it.
+#[track_caller]
+fn thread_is(ui: &mut Ui, id: &str, status: &str) {
+    for _ in 0..500 {
+        let list = ui.call("thread.list", json!({}));
+        let found = list["threads"].as_array().unwrap().iter();
+        if found
+            .clone()
+            .any(|t| t["threadId"] == id && t["status"] == status)
+        {
+            let status: Open<Status> = serde_json::from_value(json!(status)).unwrap();
+            return ui.until("the window to show it", |app| {
+                let mut mine = app.shared.threads.iter();
+                mine.any(|t| t.thread_id == id && t.status == status)
+            });
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    panic!("the conversation never became {status}");
+}
+
+fn open_agents(ui: &mut Ui, id: &str) {
+    share(ui);
+    let id = id.to_owned();
+    ui.act(move |app| {
+        app.open_thread(id);
+        app.show_pane(Pane::Agents);
+    });
+}
+
+fn delegate(ui: &mut Ui, prompt: &str) {
+    ui.fill("What should the agent do?", prompt);
+    let before = ui.app().features.work.agents.list.as_ref();
+    let before = before.map_or(0, |list| list.children.len());
+    tap(ui, "button", "Start agent");
+    ui.until("the new agent", |app| {
+        let list = app.features.work.agents.list.as_ref();
+        list.is_some_and(|list| list.children.len() == before + 1)
+    });
+}
+
+fn waits(ui: &mut Ui) -> usize {
+    let api = ui.app().api.clone().unwrap();
+    let log = api.log();
+    log.iter().filter(|c| c.method == "subagent.wait").count()
+}
+
+#[test]
+fn agents_start_report_stop_and_reach_their_limit() {
+    let mut ui = Ui::start();
+    let project = ui.project("Website");
+    let parent = start_thread(&ui, Some(&project), "read", "wait");
+    thread_is(&mut ui, &parent, "running");
+    open_agents(&mut ui, &parent);
+    ui.until_shown("button", "Start agent");
+    ui.audit();
+    ui.snap("work-agents-empty");
+    assert!(ui.tree().contains("never change them"));
+    // Nothing is running, so nothing waits.
+    assert!(!ui.app().features.work.agents.waiting());
+
+    delegate(&mut ui, "wait");
+    ui.until("a bounded wait", |app| app.features.work.agents.waiting());
+    delegate(&mut ui, "crash");
+    delegate(&mut ui, &"long answer ".repeat(1000));
+    share(&mut ui);
+    ui.until("two results", |app| {
+        let list = app.features.work.agents.list.as_ref();
+        list.is_some_and(|list| {
+            let done = |c: &&agents::Child| c.status.activity() == Activity::Finished;
+            list.children.iter().filter(done).count() == 2
+        })
+    });
+    let tree = ui.tree();
+    assert!(tree.contains("Failed") && tree.contains("The result is cut short here"));
+    tap(&mut ui, "button", "Show all of the result from agent 3");
+    tap(&mut ui, "button", "Show less of the result from agent 3");
+    ui.audit();
+    ui.snap("work-agents");
+
+    delegate(&mut ui, "hello");
+    ui.until_shown(
+        "status",
+        "This turn has started all 4 agents it can. Finished ones count too.",
+    );
+    assert!(!ui.shows("button", "Start agent"));
+
+    // The wait ends when the last one does.
+    tap(&mut ui, "button", "Stop agent 1");
+    ui.until("everything to finish", |app| {
+        let agents = &app.features.work.agents;
+        !agents.waiting() && agents.list.as_ref().is_some_and(|list| list.complete)
+    });
+    for method in [
+        "subagent.start",
+        "subagent.list",
+        "subagent.wait",
+        "subagent.cancel",
+    ] {
+        assert!(ui.sent(method), "{method}");
+    }
+    assert!(waits(&mut ui) <= 3, "waits must not spin");
+    let children = ui.app().features.work.agents.list.clone().unwrap().children;
+    let child = children[0].thread_id.clone();
+    share(&mut ui);
+    let access = |ui: &Ui, id: &str| {
+        let list = ui.call("thread.list", json!({}));
+        let found = list["threads"].as_array().unwrap().iter();
+        found.clone().find(|t| t["threadId"] == id).unwrap()["access"].clone()
+    };
+    assert_eq!(access(&ui, &child), "read");
+
+    // A delegated conversation links back and offers nothing more.
+    tap(&mut ui, "button", "Open conversation of agent 1");
+    assert_eq!(ui.app().route, Route::Thread(child));
+    ui.until_shown("button", "Open parent conversation");
+    assert!(!ui.shows("button", "Start agent"));
+    ui.audit();
+    ui.snap("work-agents-child");
+    tap(&mut ui, "button", "Open parent conversation");
+    assert_eq!(ui.app().route, Route::Thread(parent));
+}
+
+#[test]
+fn a_wait_ends_with_its_subject_or_its_panel() {
+    let mut ui = Ui::start();
+    let first = start_thread(&ui, None, "none", "wait");
+    let second = start_thread(&ui, None, "none", "wait");
+    thread_is(&mut ui, &first, "running");
+    thread_is(&mut ui, &second, "running");
+    open_agents(&mut ui, &first);
+    ui.until_shown("button", "Start agent");
+    delegate(&mut ui, "wait");
+    ui.until("the wait", |app| app.features.work.agents.waiting());
+    ui.fill("What should the agent do?", "only for the first");
+
+    // Another conversation gets neither the wait, the list nor the words.
+    let id = second.clone();
+    ui.act(move |app| app.open_thread(id));
+    ui.until("the second list", |app| {
+        app.features.work.agents.list.is_some()
+    });
+    let agents = &ui.app().features.work.agents;
+    assert!(!agents.waiting() && !agents.has_words(&second));
+    assert!(agents.list.as_ref().unwrap().children.is_empty());
+
+    let id = first.clone();
+    ui.act(move |app| app.open_thread(id));
+    ui.until("the wait again", |app| app.features.work.agents.waiting());
+    assert!(ui.tree().contains("only for the first"));
+    // Hiding the panel ends it, whichever control hides it.
+    tap(&mut ui, "button", "Hide panel");
+    assert!(!ui.app().features.work.agents.waiting());
+    tap(&mut ui, "button", "Show panel");
+    ui.until("the wait after showing", |app| {
+        app.features.work.agents.waiting()
+    });
+    ui.act(|app| app.show_pane(Pane::Files));
+    assert!(!ui.app().features.work.agents.waiting());
+    ui.act(|app| app.show_pane(Pane::Agents));
+    ui.until("the wait once more", |app| {
+        app.features.work.agents.waiting()
+    });
+    // Until the list is known, neither is the limit.
+    ui.act(|app| agents::state(app).list = None);
+    assert!(!ui.shows("button", "Start agent") && ui.tree().contains("Loading agents"));
+    ui.act(|app| app.go(Route::New));
+    assert!(!ui.app().features.work.agents.waiting());
+    assert_eq!(waits(&mut ui), 0, "abandoned waits leave no reply");
+}
+
+#[test]
+fn earlier_turns_keep_their_agents_in_reach() {
+    let mut ui = Ui::start();
+    let parent = start_thread(&ui, None, "none", "wait");
+    thread_is(&mut ui, &parent, "running");
+    open_agents(&mut ui, &parent);
+    ui.until_shown("button", "Start agent");
+    delegate(&mut ui, "wait");
+    // The parent finishes on its own and starts another turn. Its agent runs on.
+    let turn = ui.app().thread().unwrap().turn_id.clone();
+    ui.call(
+        "turn.steer",
+        json!({"requestId": fresh_id(), "threadId": parent, "turnId": turn, "prompt": "go on"}),
+    );
+    thread_is(&mut ui, &parent, "completed");
+    assert!(ui.tree().contains("while this conversation is working"));
+    ui.call(
+        "turn.start",
+        json!({"requestId": fresh_id(), "threadId": parent, "prompt": "wait", "access": "none",
+            "expectedHeadTurnId": turn}),
+    );
+    thread_is(&mut ui, &parent, "running");
+    ui.until("the new turn's list", |app| {
+        let list = app.features.work.agents.list.as_ref();
+        list.is_some_and(|list| list.children.is_empty())
+    });
+    // The shared list, which the sidebar loads on its own time, names it.
+    ui.until_shown("heading", "From earlier turns");
+    ui.audit();
+    ui.snap("work-agents-earlier");
+    tap(&mut ui, "button", "Stop “wait”");
+    ui.until("the stop", |app| {
+        app.features.work.agents.stopping.is_empty()
+    });
+    assert!(ui.sent("subagent.cancel"));
+}
+
+#[test]
+fn remote_and_read_only_conversations_offer_no_controls() {
+    let server = Server::start();
+    let mut ui = Ui::with(server, |server| Box::pin(server.scoped(&["read"], None)));
+    let parent = start_thread(&ui, None, "none", "wait");
+    thread_is(&mut ui, &parent, "running");
+    open_agents(&mut ui, &parent);
+    ui.until("the list", |app| app.features.work.agents.list.is_some());
+    assert!(ui.tree().contains("can’t start agents"));
+    ui.audit();
+    ui.hold();
+    ui.act(|app| {
+        for thread in &mut app.shared.threads {
+            thread.owner_id = "elsewhere".into();
+        }
+    });
+    ui.act(agents::sync);
+    assert!(ui.tree().contains("runs on another device"));
+    assert!(ui.app().features.work.agents.list.is_none());
+    ui.audit();
+}
+
+/// Leave the main column as wide as it is in the smallest window.
+fn squeeze(ui: &mut Ui, sidebar: f32, panel: f32) {
+    ui.act(move |app| {
+        let pane = |width: f32| rune_kit::PaneState::new(width).range(200.0, 900.0);
+        app.sidebar_pane = pane(sidebar);
+        let open = app.inspector.is_open();
+        app.inspector = pane(panel);
+        app.inspector.set_open(open);
+    });
+}
+
+#[test]
+fn long_names_fit_the_smallest_window() {
+    let mut ui = Ui::start();
+    let long = "An unreasonably long project name that keeps going well past any sensible width";
+    let project = ui.project(long);
+    enable(&ui);
+    let prompt = "Averyveryveryveryveryveryveryveryveryveryverylongwordwithoutspaces and then a sentence that also goes on for quite some time";
+    let task = event_task(&ui, &project, prompt);
+    open_tasks(&mut ui);
+    squeeze(&mut ui, 744.0, 440.0);
+    let name = super::words::brief(prompt);
+    tap(&mut ui, "button", &format!("Run now: {name}"));
+    latest(&mut ui, &task, "completed");
+    tap(&mut ui, "button", &format!("Show runs: {name}"));
+    ui.until_shown("button", "Open the conversation from run 1");
+    ui.act(|app| app.notices.clear());
+    ui.audit();
+    ui.snap("work-narrow");
+    tap(&mut ui, "button", "New task");
+    ui.audit();
+    ui.snap("work-narrow-form");
+
+    let parent = start_thread(&ui, Some(&project), "edit", "wait");
+    thread_is(&mut ui, &parent, "running");
+    open_agents(&mut ui, &parent);
+    squeeze(&mut ui, 264.0, 320.0);
+    ui.until_shown("button", "Start agent");
+    ui.audit();
+    delegate(&mut ui, prompt);
+    delegate(&mut ui, "wait");
+    share(&mut ui);
+    ui.until("the answer", |app| {
+        let list = app.features.work.agents.list.as_ref();
+        list.is_some_and(|list| list.children[0].result.is_some())
+    });
+    ui.audit();
+    ui.snap("work-agents-narrow");
+}
+
+/// Tests have no provider key, so the server must refuse the made-up account.
+#[test]
+fn an_account_task_needs_a_key_and_a_refusal_keeps_the_draft() {
+    let mut ui = Ui::start();
+    ui.project("Website");
+    enable(&ui);
+    open_tasks(&mut ui);
+    ui.hold();
+    ui.act(|app| {
+        let mut codex = app.shared.agents[0].clone();
+        codex.agent = "codex".into();
+        codex.available = true;
+        app.shared.agents = vec![codex];
+        app.shared.accounts = read(json!([
+            {"accountId": "0b8f4c1e-6d2a-4f3b-9c57-1a2b3c4d5e6f", "name": "Work key", "agent": "codex", "provider": "openai",
+                "auth": "apiKey", "credentialStatus": "apiKey"},
+            {"accountId": "plan", "name": "My plan", "agent": "codex", "provider": "openai",
+                "auth": "subscription", "credentialStatus": "localLogin"},
+        ]));
+    });
+    tap(&mut ui, "button", "New task");
+    ui.fill("Prompt", "hello");
+    if ui.app().features.work.tasks.draft.agent.is_none() {
+        tap(&mut ui, "combobox", "Agent");
+        tap(&mut ui, "option", "Codex");
+    }
+    tap(&mut ui, "button", "Create task");
+    assert!(ui.tree().contains("Choose an account with an API key."));
+    assert!(!ui.sent("task.create"));
+    tap(&mut ui, "combobox", "Account");
+    assert!(!ui.shows("option", "My plan"));
+    tap(&mut ui, "option", "Work key");
+    ui.fill("Model", "some-model");
+    let app = ui.app();
+    let request = app.features.work.tasks.draft.input(app, 0).ok().unwrap();
+    assert_eq!(
+        request.account_id.as_deref(),
+        Some("0b8f4c1e-6d2a-4f3b-9c57-1a2b3c4d5e6f")
+    );
+    assert_eq!(request.model.as_deref(), Some("some-model"));
+    tap(&mut ui, "button", "Create task");
+    ui.until("the refusal", |app| {
+        app.features.work.tasks.draft.failure.is_some()
+    });
+    let log = ui.app().api.clone().unwrap().log();
+    let call = log.iter().find(|call| call.method == "task.create");
+    assert!(call.unwrap().failure.is_some());
+    let draft = &ui.app().features.work.tasks.draft;
+    assert!(draft.open && draft.prompt.text == "hello" && !draft.sending);
+    assert!(ui.app().unresolved.is_empty());
+    ui.audit();
+    ui.snap("work-form-refused");
+}
