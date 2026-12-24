@@ -91,7 +91,7 @@ fn GuideSection.stop(s: GuideSection) needs { mac.UI } {
 priv fn GuideSection.report(s: GuideSection, text: str) needs { mac.UI } {
     s.stop_timer()
     s.show_feedback(text)
-    s.view.set_extra(c"timeout", .Some(mac.every(2.5, mac.Do.object() { timer =>
+    s.view.set_extra(c"timeout", .Some(s.view.every(2.5, mac.Do.object() { timer =>
         timer.invalidate()
         s.show_feedback("")
     })))

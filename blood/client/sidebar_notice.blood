@@ -11,9 +11,8 @@ pub fn Sidebar.show_notice(s: Sidebar, message: str) needs { mac.UI } {
     s.me().edit { m => m.notice = .Some(field) }
     s.parts().pane.view.set_needs_layout(true)
     announce(s.view, message)
-    mac.after_keeping([s.view, field], NOTICE_SECONDS, mac.Do.run() { =>
-        if s.me().read({ m => m.notice }) == Option.Some(field) { s.clear_notice() }
-    })
+    // A newer notice or a closed window takes the label away, and its timer with it.
+    field.after(NOTICE_SECONDS, mac.Do.run() { => s.clear_notice() })
 }
 priv fn Sidebar.clear_notice(s: Sidebar) needs { mac.UI } {
     if s.me().read({ m => m.notice }) is .Some(field) { field.remove_from_superview() }

@@ -31,7 +31,7 @@ pub fn hero_is_settled() -> bool needs { mac.UI } { hero_state().get() is .Ready
 /// Runs in the background. The parts travel to the main thread in an array that stays retained.
 priv fn make_hero() needs { mac.UI } {
     let parts = mac.Kit.retain(mac.array(hero_parts()))
-    mac.later(mac.Do.run() { =>
+    mac.on_main(mac.Do.run() { =>
         receive_hero(parts)
         mac.Kit.release(parts)
     })

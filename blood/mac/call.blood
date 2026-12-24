@@ -124,33 +124,6 @@ pub fn Obj.on_action(o: Obj, move b: objc.ObjcBlock<fn(Obj) -> ()>) needs { UI }
     o.set_action(.Some(sel(c"fire:")))
 }
 
-/// Runs `b` on the main queue, after the current event. Safe from any thread.
-pub fn later(move b: objc.ObjcBlock<fn() -> ()>) needs { UI } {
-    let block = block_object(move b)
-    Kit.dispatch_async(Kit.main_queue().raw(), block)
-    Kit.release(block)
-}
-/// Runs `b` on the main queue after `seconds`.
-pub fn after(seconds: f64, move b: objc.ObjcBlock<fn() -> ()>) needs { UI } {
-    let block = block_object(move b)
-    Kit.dispatch_after(Kit.dispatch_time(0, (seconds * 1.0e9).to_i64()), Kit.main_queue().raw(), block)
-    Kit.release(block)
-}
-/// Like `after`, and keeps `objects` alive until then.
-pub fn after_keeping(objects: Vec<Obj>, seconds: f64, move b: objc.ObjcBlock<fn() -> ()>) needs { UI } {
-    let block = block_object(move b)
-    for o in objects { block.own(o) }
-    Kit.dispatch_after(Kit.dispatch_time(0, (seconds * 1.0e9).to_i64()), Kit.main_queue().raw(), block)
-    Kit.release(block)
-}
-/// A repeating timer that also runs while menus and scrolling track. Stop it with `invalidate`.
-pub fn every(seconds: f64, move b: objc.ObjcBlock<fn(Obj) -> ()>) -> Obj needs { UI } {
-    let block = block_object(move b)
-    let t = Kit.timer(NSTimer.class_(), seconds, true, block)
-    Kit.release(block)
-    Kit.add_timer(NSRunLoop.main_run_loop(), t, ns(NSRunLoopCommonModes()))
-    t
-}
 /// Starts a display link, also while menus and scrolling track. Core Foundation knows the common
 /// modes by the address of their constant, so a copy of its text would add the link to no mode at all.
 pub fn Obj.start_link(link: Obj) needs { UI } { Kit.add_link(link, NSRunLoop.main_run_loop(), Kit.d_NSRunLoopCommonModes().read()) }
@@ -167,27 +140,12 @@ pub fn animate(seconds: f64, timing: Obj, move changes: objc.ObjcBlock<fn(Obj) -
     Kit.animation_group(NSAnimationContext.class_(), outer, finish)
     for b in [inner, finish, outer] { Kit.release(b) }
 }
-/// Runs `done` when the animations that the current `CATransaction` adds from now on have ended.
-/// Keeps `objects` alive until then.
-pub fn after_animations(objects: Vec<Obj>, move done: objc.ObjcBlock<fn() -> ()>) needs { UI } {
-    let block = block_object(move done)
-    for o in objects { block.own(o) }
-    Kit.completion_block(CATransaction.class_(), block)
-    Kit.release(block)
-}
 /// An image that draws itself for each scale and appearance. The callback gets the image's rectangle.
 pub fn drawn_image(size: objc.CgSize, move draw: objc.ObjcBlock<fn(move objc.CgRect) -> bool>) -> Obj needs { UI } {
     let block = block_object(move draw)
     let image = Kit.drawn_image(NSImage.class_(), size, false, block)
     Kit.release(block)
     image
-}
-/// Watches local events. The callback returns the event, or nothing to swallow it.
-pub fn watch_events(mask: u64, move b: objc.ObjcBlock<fn(Obj) -> Option<Obj>>) -> Option<Obj> needs { UI } {
-    let block = block_object(move b)
-    let m = Kit.event_monitor(NSEvent.class_(), mask, block)
-    Kit.release(block)
-    m
 }
 /// Observes a notification for as long as `o` lives.
 pub fn Obj.on_notification(o: Obj, name: str, sender: Option<Obj>, move b: objc.ObjcBlock<fn(Obj) -> ()>) needs { UI } {
@@ -227,12 +185,6 @@ pub fn keep<Sig>(move b: objc.ObjcBlock<Sig>) -> Obj needs { UI } { Kit.autorele
 /// An autoreleased block to keep with `set_extra`, and the way to run it.
 pub fn keep_object(move b: objc.ObjcBlock<fn(Obj) -> ()>) -> Obj needs { UI } { Kit.autorelease(block_object(move b)) }
 pub fn run_object(block: Obj, o: Obj) needs { UI } { CallObject { block: .Some(block) }.run(o) }
-/// Opens `sheet` on a window. `done` gets the response when it closes.
-pub fn Obj.begin_sheet(window: Obj, sheet: Obj, move done: objc.ObjcBlock<fn(i64) -> ()>) needs { UI } {
-    let block = block_object(move done)
-    Kit.begin_sheet(window, sheet, block)
-    Kit.release(block)
-}
 /// Like `drawn_image`, with the origin at the top, which text needs to stand upright in a flipped view.
 pub fn flipped_image(size: objc.CgSize, move draw: objc.ObjcBlock<fn(move objc.CgRect) -> bool>) -> Obj needs { UI } {
     let block = block_object(move draw)

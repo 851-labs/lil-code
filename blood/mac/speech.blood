@@ -32,7 +32,7 @@ priv fn listener_class() -> Obj needs { UI } {
 /// The voice reports from its own thread. `stop` can come before the main queue gets there.
 priv fn finish_later(listener: Obj) needs { UI } {
     let kept = Kit.retain(listener)
-    later(Do.run() { =>
+    on_main(Do.run() { =>
         if kept.extra(c"done") is .Some(done) { Call { block: .Some(done) }.run() }
         Kit.release(kept)
     })

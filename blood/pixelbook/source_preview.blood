@@ -151,7 +151,7 @@ fn SourcePreview.copy_to(p: SourcePreview, board: mac.Obj) needs { mac.UI } {
     button.view.set_tool_tip("Copied")
     if p.view.window() is .Some(window) { window.announce("${state.copy_name} copied") }
     p.stop_timer()
-    p.view.set_extra(c"confirmation", .Some(mac.every(1.3, mac.Do.object() { timer =>
+    p.view.set_extra(c"confirmation", .Some(p.view.every(1.3, mac.Do.object() { timer =>
         timer.invalidate()
         button.set_icon("doc.on.doc")
         button.view.set_tool_tip("Copy ${p.me().get().copy_name}")

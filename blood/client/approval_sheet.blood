@@ -2,8 +2,8 @@
 namespace client
 
 /// Shows the complete request as plain text that can be selected. Opening the sheet, closing it
-/// or pressing Return on the default button does nothing to the action.
-pub fn confirm_approval(window: mac.Obj, details: str, allow: bool, move done: objc.ObjcBlock<fn(bool) -> ()>) needs { mac.UI } {
+/// or pressing Return on the default button does nothing to the action. `done` belongs to `owner`.
+pub fn confirm_approval(owner: mac.Obj, window: mac.Obj, details: str, allow: bool, move done: objc.ObjcBlock<fn(bool) -> ()>) needs { mac.UI } {
     let alert = mac.NSAlert.make()
     let answer = alert.call_flag(move done)
     alert.set_message_text(if allow { "Allow this action once?" } else { "Decline this action?" })
@@ -11,7 +11,7 @@ pub fn confirm_approval(window: mac.Obj, details: str, allow: bool, move done: o
     let _ = alert.add_button_with_title("Cancel")
     let _ = alert.add_button_with_title(if allow { "Allow Once" } else { "Decline" })
     alert.set_accessory_view(.Some(request_text(details)))
-    alert.begin_sheet_for(window, mac.Do.index() { response => answer.run(response == mac.NSAlertSecondButtonReturn) })
+    owner.begin_panel(window, alert, mac.Do.index() { response => answer.run(response == mac.NSAlertSecondButtonReturn) })
 }
 priv fn request_text(details: str) -> mac.Obj needs { mac.UI } {
     let area = mac.NSScrollView.init_with_frame(mac.rect(0.0, 0.0, 480.0, 280.0))

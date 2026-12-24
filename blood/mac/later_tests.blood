@@ -1,0 +1,29 @@
+/// Delayed work whose owner has gone. AppKit's own queue isn't running here, so timers fire by hand.
+namespace mac
+
+priv fn a_weak_memory_lets_go() -> bool needs { UI } {
+    let memory = pooled { =>
+        let o = NSObject.make()
+        let memory = weak(o)
+        if still(memory) == .Some(o) { Option.Some(Kit.retain(memory)) } else { Option<Obj>.None }
+    }
+    let .Some(m) = memory else { return false }
+    defer Kit.release(m)
+    pooled { => still(m).is_none() }
+}
+priv fn a_timer_stops_with_its_owner() -> bool needs { UI } {
+    let (runs, keeper) = (Ref.new(0i64), NSObject.make())
+    keeper.hold(runs)
+    let timer = pooled { =>
+        let o = NSObject.make()
+        let timer = Kit.retain(o.every(60.0, Do.object() { _timer => runs.set(runs.get() + 1) }))
+        timer.fire()
+        timer
+    }
+    defer Kit.release(timer)
+    pooled { => timer.fire() }
+    !timer.is_valid() && runs.get() == 1
+}
+
+test "A weak memory lets go of its object" { provide { std.Unsafe } { provide { Live } { assert a_weak_memory_lets_go() } } }
+test "A timer stops once its owner is gone" { provide { std.Unsafe } { provide { Live } { assert a_timer_stops_with_its_owner() } } }

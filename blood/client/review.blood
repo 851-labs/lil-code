@@ -25,65 +25,75 @@ priv fn Review.act(r: Review, action: model.Action) needs { mac.UI } { r.shown.c
 priv fn Review.open_thread(r: Review, index: u64) needs { mac.UI } { r.act(.Select(r.shown.conversations.read({ app => app.threads[index].id.clone() }).clone())) }
 priv fn Review.resize(r: Review, width: f64, height: f64) needs { mac.UI } { r.shown.window.window.set_content_size(mac.size(width, height)) }
 
+/// Changes something and draws the result. The pool then frees what the change let go of, as the
+/// end of an event does in the running app.
+priv fn Review.step(r: Review, name: str, change: () -> () from { change }) needs { mac.UI } {
+    mac.pooled() { =>
+        change()
+        r.capture(name)
+    }
+}
+priv fn Review.settings_step(r: Review, name: str, change: () -> () from { change }) needs { mac.UI } {
+    mac.pooled() { =>
+        change()
+        r.capture_window(r.settings_window.window, name)
+    }
+}
+
 priv fn Review.draw_panes(r: Review) needs { mac.UI } {
     let c = r.shown.content
-    r.capture("new-thread")
-    r.open_thread(0)
-    r.capture("conversation")
-    c.toggle_changes()
-    r.capture("changes")
-    c.resize_inspector(465.0)
-    r.capture("wide-inspector")
-    c.reset_inspector()
-    c.toggle_changes()
-    c.toggle_commands()
-    r.capture("commands")
-    c.toggle_commands()
+    r.step("new-thread") { => {} }
+    r.step("conversation") { => r.open_thread(0) }
+    r.step("changes") { => c.toggle_changes() }
+    r.step("wide-inspector") { => c.resize_inspector(465.0) }
+    r.step("commands") { =>
+        c.reset_inspector()
+        c.toggle_changes()
+        c.toggle_commands()
+    }
+    mac.pooled() { => c.toggle_commands() }
 }
 priv fn Review.draw_settings(r: Review) needs { mac.UI } {
-    let window = r.settings_window.window
     // The window doesn't tell this content about changes, as an open Settings would hear.
-    r.settings.refresh()
-    r.capture_window(window, "settings")
-    r.settings.select(.Accounts)
-    r.capture_window(window, "accounts")
-    r.settings.select(.Shortcuts)
-    r.capture_window(window, "shortcuts")
+    r.settings_step("settings") { => r.settings.refresh() }
+    r.settings_step("accounts") { => r.settings.select(.Accounts) }
+    r.settings_step("shortcuts") { => r.settings.select(.Shortcuts) }
 }
 priv fn Review.draw_turns(r: Review) needs { mac.UI } {
-    r.shown.content.toggle_sidebar()
-    r.capture("no-sidebar")
-    r.shown.content.toggle_sidebar()
-    r.open_thread(2)
-    r.capture("approval")
-    r.open_thread(7)
-    r.capture("failure")
+    r.step("no-sidebar") { => r.shown.content.toggle_sidebar() }
+    r.step("approval") { =>
+        r.shown.content.toggle_sidebar()
+        r.open_thread(2)
+    }
+    r.step("failure") { => r.open_thread(7) }
 }
 priv fn Review.draw_compact(r: Review) needs { mac.UI } {
-    r.resize(760.0, 560.0)
-    for action in [model.Action.NewThread, .ChooseProject("lil-code"), .Location(.Worktree), .Host(.Mini)] { r.act(action) }
-    r.capture("compact-disconnected")
-    r.act(.Account("personal"))
-    r.act(.Access(.ReadOnly))
-    let editor = r.shown.content.parts().composer.editor()
-    editor.insert_text_replacement_range(mac.ns("Please review the keyboard shortcuts and the sidebar focus behavior."), mac.range(0, 0))
-    r.capture("compact-draft")
-    r.open_thread(0)
-    r.capture("compact-conversation")
-    r.shown.content.toggle_changes()
-    r.capture("compact-changes")
-    r.settings_window.window.set_content_size(mac.size(700.0, 484.0))
-    r.settings.select(.Accounts)
-    r.capture_window(r.settings_window.window, "compact-accounts")
-    r.shown.content.toggle_changes()
+    r.step("compact-disconnected") { =>
+        r.resize(760.0, 560.0)
+        for action in [model.Action.NewThread, .ChooseProject("lil-code"), .Location(.Worktree), .Host(.Mini)] { r.act(action) }
+    }
+    r.step("compact-draft") { =>
+        r.act(.Account("personal"))
+        r.act(.Access(.ReadOnly))
+        let editor = r.shown.content.parts().composer.editor()
+        editor.insert_text_replacement_range(mac.ns("Please review the keyboard shortcuts and the sidebar focus behavior."), mac.range(0, 0))
+    }
+    r.step("compact-conversation") { => r.open_thread(0) }
+    r.step("compact-changes") { => r.shown.content.toggle_changes() }
+    r.settings_step("compact-accounts") { =>
+        r.settings_window.window.set_content_size(mac.size(700.0, 484.0))
+        r.settings.select(.Accounts)
+    }
+    mac.pooled() { => r.shown.content.toggle_changes() }
 }
 priv fn Review.draw_streaming(r: Review) needs { mac.UI } {
-    r.act(.NewThread)
-    r.act(.ChooseProject("lil-code"))
-    r.resize(1220.0, 840.0)
-    r.shown.content.parts().composer.send()
-    r.capture("streaming")
-    r.act(.Stop)
+    r.step("streaming") { =>
+        r.act(.NewThread)
+        r.act(.ChooseProject("lil-code"))
+        r.resize(1220.0, 840.0)
+        r.shown.content.parts().composer.send()
+    }
+    mac.pooled() { => r.act(.Stop) }
 }
 
 priv fn Review.capture(r: Review, name: str) needs { mac.UI } { r.capture_window(r.shown.window.window, name) }

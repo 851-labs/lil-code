@@ -164,7 +164,7 @@ priv fn StressCanvas.drag(c: StressCanvas, p: objc.CgPoint) needs { mac.UI } {
     c.extend(p)
     if p.y >= 0.0 && p.y <= c.view.bounds().size.height { c.stop_drag_timer(); return }
     if c.view.extra(c"drag").is_some() { return }
-    c.view.set_extra(c"drag", .Some(mac.every(1.0 / 60.0, mac.Do.object() { _timer => c.scroll_while_dragging() })))
+    c.view.set_extra(c"drag", .Some(c.view.every(1.0 / 60.0, mac.Do.object() { _timer => c.scroll_while_dragging() })))
 }
 priv fn StressCanvas.scroll_while_dragging(c: StressCanvas) needs { mac.UI } {
     let p = c.me().read { s => s.drag_point }

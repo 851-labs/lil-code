@@ -56,7 +56,7 @@ priv fn present(name: str, content: mac.Obj, sender: mac.Obj) needs { mac.UI } {
     kit.add(root, [heading, done.view, content])
     panel.set_content_view(.Some(root))
     panel.set_extra(c"sender", .Some(sender))
-    window.begin_sheet(panel, mac.Do.index() { _response =>
+    window.begin_sheet(window, panel, mac.Do.index() { _response =>
         // The row may have scrolled away while the sheet was open.
         if sender.window() == .Some(window) { let _ = window.make_first_responder(.Some(sender)) }
     })

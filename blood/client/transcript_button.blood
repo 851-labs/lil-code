@@ -38,12 +38,8 @@ pub fn TranscriptButton.copy_text(b: TranscriptButton, text: str, name: str) nee
     if !board.set_string_for_type(text, mac.NSPasteboardTypeString()) { return }
     b.set_icon("checkmark", "Copied")
     b.view.set_extra(c"name", .Some(mac.ns(name)))
-    // The block doesn't keep the button, which can leave the transcript before the second is over.
-    let view = mac.Kit.retain(b.view)
-    mac.after(1.0, mac.Do.run() {
-        if view.extra(c"name") is .Some(after) { TranscriptButton { view }.set_icon("doc.on.doc", mac.text(after)) }
-        mac.Kit.release(view)
-    })
+    // The button can leave the transcript before the second is over.
+    b.view.after(1.0, mac.Do.run() { => if b.view.extra(c"name") is .Some(after) { b.set_icon("doc.on.doc", mac.text(after)) } })
 }
 
 priv fn button_class() -> mac.Obj needs { mac.UI } {

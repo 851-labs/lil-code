@@ -20,7 +20,7 @@ struct PopperState {
     /// Owns the observers, the anchor and the earlier focus while the popper is open.
     session: Option<PopperSession> = .None
 }
-@derive(Copy) struct PopperSession { owner: mac.Obj, anchor: mac.Obj, original: Option<mac.Obj>, monitor: Option<mac.Obj> }
+@derive(Copy) struct PopperSession { owner: mac.Obj, anchor: mac.Obj, original: Option<mac.Obj> }
 
 priv fn popper(view: mac.Obj) -> Popper { Popper { view } }
 priv fn Popper.me(p: Popper) -> mac.Ref<PopperState> needs { mac.UI } { p.view.me<PopperState>() }
@@ -108,9 +108,8 @@ priv fn Popper.track(p: Popper, trigger: mac.Obj, original: Option<mac.Obj>, win
         owner.on_notification(name, .Some(window), mac.Do.object() { _n => p.dismiss_now() })
     }
     let mask = mac.NSEventMaskLeftMouseDown | mac.NSEventMaskRightMouseDown | mac.NSEventMaskOtherMouseDown | mac.NSEventMaskKeyDown
-    let monitor = mac.watch_events(mask, mac.Do.event() { event => p.handle(event) })
-    if monitor is .Some(m) { owner.own(m) }
-    p.me().edit { s => s.session = .Some(PopperSession { owner, anchor: trigger, original, monitor }) }
+    owner.watch_events(mask, mac.Do.event() { event => p.handle(event) })
+    p.me().edit { s => s.session = .Some(PopperSession { owner, anchor: trigger, original }) }
 }
 priv fn Popper.stop_tracking(p: Popper) needs { mac.UI } {
     let session = p.me().get().session
@@ -120,7 +119,7 @@ priv fn Popper.stop_tracking(p: Popper) needs { mac.UI } {
     }
     hide_overlay(p.view)
     let .Some(s) = session else { return }
-    if s.monitor is .Some(m) { mac.NSEvent.remove_monitor(m) }
+    s.owner.stop_watching()
     // One of its own observers can be running, so let the owner go after this event.
     let _ = mac.Kit.autorelease(mac.Kit.retain(s.owner))
     p.view.set_extra(c"session", .None)
@@ -260,11 +259,9 @@ priv fn Popper.fade_out(p: Popper, presentation: u64) needs { mac.UI } {
     p.view.set_alpha_value(0.0)
     if p.view.layer_() is .Some(layer) { layer.add_animation_for_key(fade, "dismiss") }
     mac.CATransaction.commit()
-    let view = mac.Kit.retain(p.view)
-    mac.after(0.24, mac.Do.run() { =>
+    p.view.after(0.24, mac.Do.run() { =>
         let now = p.me().get()
         if now.presentation == presentation && !now.presented { p.put_away() }
-        mac.Kit.release(view)
     })
 }
 

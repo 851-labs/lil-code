@@ -78,7 +78,7 @@ priv fn leave_welcome(root: mac.Obj, example: Example) needs { mac.UI } {
 }
 /// The first page is built just before the window opens. An offscreen drawing keeps the finished picture.
 priv fn play_when_shown(welcome: client.WelcomeView) needs { mac.UI } {
-    mac.later(mac.Do.run() { =>
+    welcome.view.later(mac.Do.run() { =>
         if welcome.view.window() is .Some(window) { if window.is_visible() { welcome.animate_in() } }
     })
 }

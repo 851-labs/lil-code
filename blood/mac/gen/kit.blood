@@ -36,6 +36,11 @@ pub extern service Kit {
     fn imp_of(b: Obj) -> u64 = "imp_implementationWithBlock"
     fn dispatch_async(queue: u64, b: Obj) = "dispatch_async"
     fn dispatch_after(when: u64, queue: u64, b: Obj) = "dispatch_after"
+    fn calloc(count: u64, size: u64) -> u64 = "calloc"
+    fn free(cell: u64) = "free"
+    fn init_weak(cell: u64, o: Obj) = "objc_initWeakOrNil"
+    fn load_weak(cell: u64) -> Option<Obj> = "objc_loadWeak"
+    fn destroy_weak(cell: u64) = "objc_destroyWeak"
     fn dispatch_time(base: u64, delta: i64) -> u64 = "dispatch_time"
     @c_symbol("_dispatch_main_q") fn main_queue() -> std.ffi.Ptr<u8>
     fn now() -> f64 = "CACurrentMediaTime"

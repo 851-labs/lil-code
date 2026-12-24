@@ -73,7 +73,7 @@ pub fn AccountSetupPanel.show(p: AccountSetupPanel, parent: Option<mac.Obj>) nee
         window.make_key_and_order_front(.None)
         welcome.animate_in()
     } else if parent is .Some(editor) {
-        if window.sheet_parent().is_none() { editor.begin_sheet(window, mac.Do.index() { _response => {} }) }
+        if window.sheet_parent().is_none() { p.host.begin_sheet(editor, window, mac.Do.index() { _response => {} }) }
     } else {
         window.make_key_and_order_front(.None)
     }

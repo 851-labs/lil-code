@@ -106,7 +106,7 @@ priv fn StressScene.arrange(s: StressScene, size: objc.CgSize) needs { mac.UI } 
 /// The picture arrives after the first layout, as a real one would.
 priv fn StressScene.load_image(s: StressScene) needs { mac.UI } {
     let canvas = s.parts().canvas
-    mac.after_keeping([s.view], 0.4, mac.Do.run() { =>
+    s.view.after(0.4, mac.Do.run() { =>
         let image = mac.app().application_icon_image()
         canvas.view.own(image)
         canvas.me().edit { c => c.renderer.set_image(image) }
@@ -129,7 +129,7 @@ priv fn StressScene.toggle_run(s: StressScene) needs { mac.UI } {
         m.source.start(now)
     }
     p.start.caption("Stop")
-    let timer = mac.every(1.0 / STREAM_RATE, mac.Do.object() { _timer => s.tick() })
+    let timer = s.view.every(1.0 / STREAM_RATE, mac.Do.object() { _timer => s.tick() })
     s.view.set_extra(c"timer", .Some(timer))
 }
 priv fn StressScene.tick(s: StressScene) needs { mac.UI } {

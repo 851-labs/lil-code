@@ -144,6 +144,6 @@ fn LiveApplication.present(a: LiveApplication, window: OpenWindow, effect: model
     }
 }
 fn LiveApplication.confirm(a: LiveApplication, window: OpenWindow, ticket: u64, approval: model.Approval, allow: bool) needs { mac.UI } {
-    client.confirm_approval(window.shown.window.window, approval.details, allow, mac.Do.flag() { accepted => window.conversations.perform(.Confirmed { ticket, accepted }) })
+    client.confirm_approval(window.conversations.owner(), window.shown.window.window, approval.details, allow, mac.Do.flag() { accepted => window.conversations.perform(.Confirmed { ticket, accepted }) })
 }
 priv fn now_in_millis() -> u64 needs { mac.UI } { (mac.NSDate.date().time_interval_since1970() * 1000.0).to_u64() }

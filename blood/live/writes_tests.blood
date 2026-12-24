@@ -41,7 +41,7 @@ test "only a one-time approval can be allowed" {
 }
 
 /// Reads until the conversation's latest turn is in `state`.
-fn Api.wait(a: Api, thread: str, state: Status) -> Transcript needs { Host } fails { Failure } {
+priv fn Api.wait(a: Api, thread: str, state: Status) -> Transcript needs { Host } fails { Failure } {
     for _ in 0..2000 {
         let page = a.transcript(thread, .None)?
         if page.thread.state() == state { return page }

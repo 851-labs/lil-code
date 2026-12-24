@@ -20,14 +20,10 @@ pub fn ServerAccessView.send(v: ServerAccessView, move action: model.AccessActio
     // A canceled request may still be answered. Its old ticket gives it away.
     if move effect is .Some(.Run { ticket, request, report }) { v.ask(ticket, request, report) }
 }
-/// The view stays around until the answer is in, so that the timer never meets a freed one.
+/// The view stays around until the answer is in.
 priv fn ServerAccessView.ask(v: ServerAccessView, ticket: u64, request: model.AccessRequest, report: model.ServerReport) needs { mac.UI } {
     let question = mac.Ref.new((ticket, request.clone(), report.clone()))
-    let _ = mac.Kit.retain(v.view)
-    mac.after(ANSWER_DELAY, mac.Do.run() { =>
-        v.answer(question)
-        mac.Kit.release(v.view)
-    })
+    mac.after_keeping([v.view], ANSWER_DELAY, mac.Do.run() { => v.answer(question) })
 }
 priv fn ServerAccessView.answer(v: ServerAccessView, question: mac.Ref<(u64, model.AccessRequest, model.ServerReport)>) needs { mac.UI } {
     let asked = question.get()

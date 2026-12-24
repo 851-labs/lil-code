@@ -54,8 +54,7 @@ priv fn SetupExample.carry_out(e: SetupExample, sample: mac.Ref<SetupSample>, wo
 }
 /// Finding a tool and the browser's answer arrive after the current event, as they would in the app.
 priv fn SetupExample.later_answer(e: SetupExample, ticket: u64, sample: mac.Ref<SetupSample>) needs { mac.UI } {
-    let _ = mac.Kit.retain(e.view)
-    mac.later(mac.Do.run() { =>
+    e.view.later(mac.Do.run() { =>
         let state = e.setup.state()
         if state.checking_tool {
             e.setup.found(ticket, state.provider, sample_tool(state.provider))
@@ -64,7 +63,6 @@ priv fn SetupExample.later_answer(e: SetupExample, ticket: u64, sample: mac.Ref<
             if finished { sample.edit { s => s.signed_in = true } }
             e.setup.signed_in(ticket, if finished { .SignedIn } else { .Cancelled { draft_preserved: false } })
         }
-        mac.Kit.release(e.view)
     })
 }
 priv fn SetupExample.load(e: SetupExample, sample: mac.Ref<SetupSample>, provider: model.LocalProvider) needs { mac.UI } {

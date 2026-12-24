@@ -10,7 +10,7 @@ namespace client
 ///     link.on_ask(mac.Do.run() { => for ask in link.take() { … } })
 ///
 /// `on_ask` runs on the main thread and must not wait. Do the work elsewhere, come back with
-/// `mac.later`, and answer through the window that asked:
+/// `mac.on_main`, and answer through the window that asked:
 ///
 /// | Effect | Answer |
 /// |---|---|

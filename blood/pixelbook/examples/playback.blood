@@ -46,7 +46,7 @@ priv fn stream_reply(example: Example, transcript: client.Transcript, thread: mo
     let stream = mac.Ref.new(ReplyStream { thread: thread.clone(), words: STREAMED_REPLY.split(" ") })
     transcript.view.hold(stream)
     let start = transcript.view.call(mac.Do.run() { =>
-        let timer = mac.every(0.135, mac.Do.object() { _timer => add_word(example, transcript, stream) })
+        let timer = transcript.view.every(0.135, mac.Do.object() { _timer => add_word(example, transcript, stream) })
         stream.edit { s => s.timer = .Some(timer) }
     })
     let stop = transcript.view.call(mac.Do.run() { => stop_stream(stream) })

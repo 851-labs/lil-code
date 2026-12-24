@@ -1,0 +1,133 @@
+/// Work that runs later: timers, delays, sheets and watched events.
+///
+/// A block doesn't retain what it captures, so by the time it runs its views can be gone. Everything
+/// here takes the `owner` that the block belongs to, and does nothing once that owner is gone.
+namespace mac
+
+const WEAK_CELL: u64 = 0x4c43_0004
+
+/// An object that remembers `o` without keeping it alive. Ask it with `still`.
+pub fn weak(o: Obj) -> Obj needs { UI } {
+    let memory = make(weak_class())
+    let cell = Kit.calloc(1, 8)
+    Kit.init_weak(cell, o)
+    Kit.associate(memory, WEAK_CELL, Kit.number(NSNumber.class_(), cell), 1)
+    memory
+}
+/// What `weak` remembers, kept alive for the current event. None once it is gone, or on its way out.
+pub fn still(memory: Obj) -> Option<Obj> needs { UI } {
+    match Kit.associated(memory, WEAK_CELL) { .Some(cell) => Kit.load_weak(Kit.number_value(cell)), .None => .None }
+}
+priv fn weak_class() -> Obj needs { UI } {
+    if known(c"LCWeak") is .Some(k) { return k }
+    let c = define(c"LCWeak", NSObject.class_())
+    let own = c.own
+    c.on(c"dealloc", On.run() { this =>
+        if Kit.associated(this, WEAK_CELL) is .Some(cell) {
+            Kit.destroy_weak(Kit.number_value(cell))
+            Kit.free(Kit.number_value(cell))
+        }
+        Super.dealloc(this, own)
+    })
+    c.done()
+}
+/// Gives `outer` what it captures: the block it runs and the memory of its owner.
+priv fn tie(outer: Obj, inner: Obj, memory: Obj) needs { UI } {
+    outer.own(inner)
+    outer.own(memory)
+    Kit.release(inner)
+}
+priv fn guarded(o: Obj, inner: Obj) -> Obj needs { UI } {
+    let memory = weak(o)
+    let outer = block_object(Do.run() { => if still(memory).is_some() { Call { block: .Some(inner) }.run() } })
+    tie(outer, inner, memory)
+    outer
+}
+priv fn guarded_index(o: Obj, inner: Obj) -> Obj needs { UI } {
+    let memory = weak(o)
+    let outer = block_object(Do.index() { i => if still(memory).is_some() { CallIndex { block: .Some(inner) }.run(i) } })
+    tie(outer, inner, memory)
+    outer
+}
+priv fn dispatch_later(seconds: f64, block: Obj) needs { UI } {
+    Kit.dispatch_after(Kit.dispatch_time(0, (seconds * 1.0e9).to_i64()), Kit.main_queue().raw(), block)
+    Kit.release(block)
+}
+
+/// Runs `b` after the current event, unless `o` is gone by then.
+pub fn Obj.later(o: Obj, move b: objc.ObjcBlock<fn() -> ()>) needs { UI } {
+    let block = guarded(o, block_object(move b))
+    Kit.dispatch_async(Kit.main_queue().raw(), block)
+    Kit.release(block)
+}
+/// Runs `b` after `seconds`, unless `o` is gone by then.
+pub fn Obj.after(o: Obj, seconds: f64, move b: objc.ObjcBlock<fn() -> ()>) needs { UI } { dispatch_later(seconds, guarded(o, block_object(move b))) }
+/// Runs `b` after `seconds` in any case, and keeps `objects` alive until then. For work that has
+/// to finish even if nobody waits for it, such as a save.
+pub fn after_keeping(objects: Vec<Obj>, seconds: f64, move b: objc.ObjcBlock<fn() -> ()>) needs { UI } {
+    let block = block_object(move b)
+    for o in objects { block.own(o) }
+    dispatch_later(seconds, block)
+}
+/// Hands work from any thread to the main one. `b` may only capture what it retained itself.
+pub fn on_main(move b: objc.ObjcBlock<fn() -> ()>) needs { UI } {
+    let block = block_object(move b)
+    Kit.dispatch_async(Kit.main_queue().raw(), block)
+    Kit.release(block)
+}
+/// A repeating timer that also runs while menus and scrolling track. Stop it with `invalidate`.
+/// It stops by itself once `o` is gone.
+pub fn Obj.every(o: Obj, seconds: f64, move b: objc.ObjcBlock<fn(Obj) -> ()>) -> Obj needs { UI } {
+    let inner = block_object(move b)
+    let memory = weak(o)
+    let block = block_object(Do.object() { timer =>
+        if still(memory).is_some() { CallObject { block: .Some(inner) }.run(timer) } else { timer.invalidate() }
+    })
+    tie(block, inner, memory)
+    let t = Kit.timer(NSTimer.class_(), seconds, true, block)
+    Kit.release(block)
+    Kit.add_timer(NSRunLoop.main_run_loop(), t, ns(NSRunLoopCommonModes()))
+    t
+}
+/// Runs `done` when the animations that the current `CATransaction` adds from now on have ended.
+/// Keeps `objects` alive until then.
+pub fn after_animations(objects: Vec<Obj>, move done: objc.ObjcBlock<fn() -> ()>) needs { UI } {
+    let block = block_object(move done)
+    for o in objects { block.own(o) }
+    Kit.completion_block(CATransaction.class_(), block)
+    Kit.release(block)
+}
+/// Opens `sheet` on a window. `done` gets the response when it closes, unless `o` is gone by then.
+pub fn Obj.begin_sheet(o: Obj, window: Obj, sheet: Obj, move done: objc.ObjcBlock<fn(i64) -> ()>) needs { UI } {
+    let block = guarded_index(o, block_object(move done))
+    Kit.begin_sheet(window, sheet, block)
+    Kit.release(block)
+}
+/// Like `begin_sheet`, for an alert or a file panel. The response is one such as `NSModalResponseOK`.
+pub fn Obj.begin_panel(o: Obj, window: Obj, panel: Obj, move done: objc.ObjcBlock<fn(i64) -> ()>) needs { UI } {
+    let block = guarded_index(o, block_object(move done))
+    Kit.begin_sheet_for(panel, window, block)
+    Kit.release(block)
+}
+
+/// Watches local events until `stop_watching`, or until `o` is gone. The callback returns the
+/// event, or nothing to swallow it. A new one replaces the last.
+pub fn Obj.watch_events(o: Obj, mask: u64, move b: objc.ObjcBlock<fn(Obj) -> Option<Obj>>) needs { UI } {
+    let block = block_object(move b)
+    let watcher = make(watcher_class())
+    watcher.set_extra(c"monitor", Kit.event_monitor(NSEvent.class_(), mask, block))
+    Kit.release(block)
+    o.set_extra(c"events", .Some(watcher))
+}
+pub fn Obj.stop_watching(o: Obj) needs { UI } { o.set_extra(c"events", .None) }
+/// Ends its monitor when it goes away.
+priv fn watcher_class() -> Obj needs { UI } {
+    if known(c"LCEventWatcher") is .Some(k) { return k }
+    let c = define(c"LCEventWatcher", NSObject.class_())
+    let own = c.own
+    c.on(c"dealloc", On.run() { this =>
+        if this.extra(c"monitor") is .Some(monitor) { NSEvent.remove_monitor(monitor) }
+        Super.dealloc(this, own)
+    })
+    c.done()
+}

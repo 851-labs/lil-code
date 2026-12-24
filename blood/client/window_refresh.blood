@@ -162,7 +162,7 @@ fn Content.schedule_output(c: Content, thread: str) needs { mac.UI } {
     c.me().edit { s => s.output_pending = true }
     let visible = match c.view.window() { .Some(window) => window.is_visible(), .None => false }
     if visible { p.output_clock.start(); return }
-    mac.after_keeping([c.view], 0.0, mac.Do.run() { => c.show_output() })
+    c.view.later(mac.Do.run() { => c.show_output() })
 }
 fn Content.show_output(c: Content) needs { mac.UI } {
     if !c.me().read({ s => s.output_pending }) { return }

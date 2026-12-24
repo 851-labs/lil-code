@@ -41,7 +41,6 @@ pub fn stories() -> Vec<Story> {
         palette_story(),
         welcome_story(),
         stress_story(),
-        benchmarks_story(),
         changes_story(),
     ]
 }
@@ -80,7 +79,6 @@ pub fn example(id: str, variant: u64) -> Option<Example> needs { mac.UI } {
         "typography" => .Some(typography_example(variant))
         "palette" => .Some(palette_example(variant))
         "transcript-stress" => .Some(stress_example(variant))
-        "benchmarks" => .Some(benchmarks_example(variant))
         "welcome" => .Some(welcome_example(variant))
         "changes" => .Some(changes_example(variant))
         "settings" => .Some(settings_example(variant))
