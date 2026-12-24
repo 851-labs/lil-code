@@ -3,7 +3,7 @@ namespace model
 
 /// An unsent message. With a request ID it was sent but never confirmed, and
 /// has to be reconciled before an explicit retry.
-@derive(Eq) pub struct SavedDraft {
+@derive(Eq, std.Json) pub struct SavedDraft {
     pub text: str = ""
     pub worktree: bool = false
     pub access: Access = Access.None
@@ -12,7 +12,7 @@ namespace model
 }
 
 /// What a retry must repeat, even if another window has moved the thread forward.
-@derive(Eq) pub struct SavedRequest {
+@derive(Eq, std.Json) pub struct SavedRequest {
     pub id: str
     /// The turn this message replies to. Empty for a new conversation.
     pub head_turn_id: str = ""
@@ -36,7 +36,7 @@ priv fn SavedDraft.for_recovery(d: SavedDraft) -> SavedDraft {
     if d.request is .Some(_) || has_message(d.text) { d.clone() } else { SavedDraft { text: d.text.clone() } }
 }
 
-pub struct SavedWindow {
+@derive(std.Json) pub struct SavedWindow {
     pub id: str = ""
     /// The open conversation, or empty for a new one.
     pub selected: str = ""

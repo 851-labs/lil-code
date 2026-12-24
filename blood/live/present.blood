@@ -40,6 +40,7 @@ pub fn Workspace.show(w: Workspace, scope: WindowScope, now: u64) -> model.Conne
         if t.archived && t.thread_id != scope.selected || t.owner_id != w.device_id || (t.project_id.clone() ?? "") != project { continue }
         if (t.account_id ?? "") == account && t.agent == agent { s.threads.push(w.row(t, scope.selected, subscription, now)) }
     }
+    w.add_elsewhere(mut s, now)
     // Never turn the draft of a missing conversation into a new prompt.
     if !scope.selected.is_empty() && s.threads.find_index({ r => r.id == scope.selected }) is .None {
         s.threads.insert(0, model.ConversationRow { id: scope.selected.clone(), title: "Saved conversation", model: "Default" }) ?? ()
@@ -48,12 +49,31 @@ pub fn Workspace.show(w: Workspace, scope: WindowScope, now: u64) -> model.Conne
     s
 }
 
+/// Conversations of other projects and accounts: only a title and a destination. Selecting one
+/// moves the window there.
+priv fn Workspace.add_elsewhere(w: Workspace, mut s: model.ConnectedState, now: u64) {
+    let here = s.threads.len()
+    for t in w.threads {
+        if s.threads.find_index({ r => r.id == t.thread_id }) is .Some(_) { continue }
+        let owner = if w.accounts.find({ a => a.account_id == (t.account_id ?? "") }) is .Some(a) { a.connected() } else {
+            model.ConnectedAccount { id: t.account_id.clone() ?? "", name: "Unavailable account", provider: agent_title(t.agent) }
+        }
+        s.threads.push(model.ConversationRow {
+            id: t.thread_id.clone(), title: t.title.clone(), model: t.model.clone() ?? "Default", pinned: t.pinned, age: age(t.updated_at, now)
+            updated_at: t.updated_at, owner: .Some(owner), needs_review: t.state() is .Waiting
+            input: model.Input { worktree: t.location.kind == "newWorktree" }
+            status: if t.state() is .Running | .Stopping { .Working } else { .Idle }
+        })
+    }
+    if s.threads.len() > here { s.threads.sort_by() { a, b => if a.updated_at == b.updated_at { a.id.cmp(b.id) } else { b.updated_at.cmp(a.updated_at) } } }
+}
+
 fn Workspace.project_name(w: Workspace, id: str) -> str {
     if id.is_empty() { return "No project" }
     if w.projects.find({ p => p.project_id == id }) is .Some(p) { p.name.clone() } else { "Unavailable Project" }
 }
 
-priv fn AccountRecord.connected(a: AccountRecord) -> model.ConnectedAccount {
+fn AccountRecord.connected(a: AccountRecord) -> model.ConnectedAccount {
     let subscription = a.auth == "subscription"
     model.ConnectedAccount {
         id: a.account_id.clone(), name: a.name.clone(), provider: agent_title(a.agent), subscription
@@ -99,7 +119,7 @@ priv fn Workspace.permit(w: Workspace, mut s: model.ConnectedState, scope: Windo
             if !s.project_available { ("Project unavailable · Review setup", .Some(.Setup)) }
             else if scope.selected.is_empty() {
                 s.can_send = !s.account_id.is_empty() && w.offers("thread.start")
-                ("", .None)
+                if s.account_id.is_empty() { ("Add an account to start a conversation", .Some(.Setup)) } else { ("", .None) }
             } else { w.permit_open(mut s, scope.selected, now) }
         }
     }

@@ -55,8 +55,8 @@ test "a new conversation needs an account" {
     w.accounts = [AccountRecord { account_id: "a", name: "Work", agent: "codex", auth: "subscription", credential_status: "localLogin" }]
     let s = w.show(WindowScope { account: "a" }, 0)
     assert s.can_send && s.provider == "Codex" && s.subscription && !s.accounts[0].needs_connection
-    // Its list holds only conversations of that account.
-    assert s.threads.is_empty() && s.directory is .Some(d) && d.entries.len() == 1
+    // Another account's conversation is only a title until the window moves there.
+    assert s.threads[0].owner is .Some(_) && s.threads[0].messages.is_empty() && s.directory is .Some(d) && d.entries.len() == 1
 }
 
 test "conversations of other devices are readable only" {

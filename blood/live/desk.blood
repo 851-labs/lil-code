@@ -1,0 +1,193 @@
+/// All windows on one server: what each one shows, whose drafts it holds and which answers it
+/// waits for. It only decides. The app carries out what it returns, so a test can play every
+/// step without a window or a server.
+namespace live
+
+/// Something the link has to do.
+pub enum Errand {
+    Open(Vec<str>)
+    Older(str)
+    Refresh
+    Send(Job)
+    Load { ticket: u64, scope: DraftScope }
+    Save { ticket: u64, scope: DraftScope, window: model.SavedWindow }
+}
+pub fn Link.run(l: Link, errands: Vec<Errand>) {
+    for errand in errands {
+        match errand {
+            .Open(threads) => l.open(threads)
+            .Older(thread) => l.older(thread)
+            .Refresh => l.refresh()
+            .Send(job) => l.send(job.clone())
+            .Load { ticket, scope } => l.load_drafts(ticket, scope)
+            .Save { ticket, scope, window } => l.save_draft(ticket, scope, window)
+        }
+    }
+}
+
+/// What reaches a window.
+pub enum Delivery {
+    /// Every window shows the workspace again.
+    Everyone
+    Act { window: u64, action: model.Action }
+    /// The window's new drafts are here. Call `bind`.
+    Drafts { window: u64, drafts: LoadedDrafts }
+}
+
+pub struct Desk {
+    pub view: Workspace = Workspace {}
+    priv windows: Vec<Seat> = []
+    priv waiting: Vec<Waiting> = []
+    priv edits: Vec<PendingEdit> = []
+    priv opened: Vec<str> = []
+    priv made: u64 = 0
+}
+@derive(Copy) struct Waiting { ticket: u64, window: u64, purpose: Purpose }
+@derive(Copy, Eq) enum Purpose { Request(u64), Save, Load }
+
+fn Desk.next(mut d: Desk) -> u64 {
+    d.made += 1
+    d.made
+}
+fn Desk.wait(mut d: Desk, window: u64, purpose: Purpose) -> u64 {
+    let ticket = d.next()
+    d.waiting.push(Waiting { ticket, window, purpose })
+    ticket
+}
+priv fn Desk.answered(mut d: Desk, ticket: u64) -> Option<Waiting> {
+    let i = d.waiting.find_index({ w => w.ticket == ticket }) ?? return .None
+    d.waiting.try_remove(i)
+}
+
+/// The model of a window that has nothing to show yet. Its editor opens once `bind` gives it drafts.
+pub fn new_app() -> model.App {
+    let app = model.App.connect(model.ConnectedState { locked: true }, model.WindowDrafts.new(model.SavedWindow {}, false))
+    app.reviews_decisions = true
+    app
+}
+
+/// Adds a window for new conversations, like the window it was opened from.
+pub fn Desk.open(mut d: Desk, beside: u64) -> u64 {
+    let id = d.next()
+    let seat = Seat { id, first: d.windows.is_empty() }
+    if d.index(beside) is .Some(i) {
+        seat.project = d.windows[i].project.clone()
+        seat.account = d.windows[i].account.clone()
+    }
+    d.windows.push(move seat)
+    id
+}
+/// A window that continues an unfinished message of `beside`'s, or nothing when there is none.
+pub fn Desk.reopen(mut d: Desk, beside: u64) -> Option<u64> {
+    let i = d.index(beside) ?? return .None
+    let saved = d.windows[i].others.pop() ?? return .None
+    let id = d.open(beside)
+    let at = d.windows.len() - 1
+    d.windows[at].saved = saved
+    .Some(id)
+}
+pub fn Desk.close(mut d: Desk, window: u64) -> Vec<Errand> {
+    d.windows.retain { s => s.id != window }
+    d.waiting.retain { w => w.window != window }
+    d.reopened()
+}
+fn Desk.index(d: Desk, window: u64) -> Option<u64> { d.windows.find_index { s => s.id == window } }
+
+/// Which conversations the reader has to follow, when that changed.
+fn Desk.reopened(mut d: Desk) -> Vec<Errand> {
+    let open: Vec<str> = []
+    for s in d.windows { if !s.selected.is_empty() && !open.contains(s.selected) { open.push(s.selected.clone()) } }
+    if open == d.opened { return [] }
+    d.opened = open.clone()
+    [.Open(move open)]
+}
+
+/// Takes in what the link reports.
+pub fn Desk.hear(mut d: Desk, update: Update) -> (Vec<Delivery>, Vec<Errand>) {
+    match update {
+        .Snapshot(workspace) => {
+            d.view = workspace.clone()
+            d.edits.retain { e => !e.done }
+            ([.Everyone], [])
+        }
+        .Saved { ticket, ok } => (if d.answered(ticket) is .Some(w) { [.Act { window: w.window, action: .Saved { ok } }] } else { [] }, [])
+        .Drafts { ticket, drafts } => (if d.answered(ticket) is .Some(w) { [.Drafts { window: w.window, drafts: drafts.clone() }] } else { [] }, [])
+        .Answer(.Conversation { ticket, result }) => {
+            let .Some(w) = d.answered(ticket) else { return ([], []) }
+            let .Request(asked) = w.purpose else { return ([], []) }
+            ([.Act { window: w.window, action: .Reply { ticket: asked, result: result.clone() } }], [.Refresh])
+        }
+        .Answer(.Sidebar { ticket, section, failure }) => ([.Everyone], d.arranged(ticket, section, failure.is_none()))
+    }
+}
+
+/// Carries out what a window's model asks of the workspace. Returns what the window has to do
+/// next, and hands back an effect that only the app can carry out, such as a sheet.
+pub fn Desk.handle(mut d: Desk, window: u64, mut app: model.App, effect: model.Effect, now: u64) -> Handled {
+    let .Some(i) = d.index(window) else { return Handled {} }
+    match effect {
+        .Save { window: drafts, .. } => {
+            let .Some(scope) = d.windows[i].bound.clone() else { return Handled { deliveries: [.Act { window, action: .Saved { ok: false } }] } }
+            let ticket = d.wait(window, .Save)
+            Handled { errands: [.Save { ticket, scope, window: drafts.clone() }] }
+        }
+        .Request { ticket, request } => {
+            let own = d.wait(window, .Request(ticket))
+            let ready = !d.windows[i].is_moving()
+            match try d.view.job(own, request, d.windows[i].scope(app), now) {
+                .Ok(job) if ready => Handled { errands: [.Send(job.clone())] }
+                .Ok(_) => d.refuse(own, ticket, .Changed)
+                .Err(f) => d.refuse(own, ticket, f)
+            }
+        }
+        .Send(intent) => d.intend(i, mut app, intent)
+        other => Handled { rest: .Some(other.clone()) }
+    }
+}
+pub struct Handled {
+    pub deliveries: Vec<Delivery> = []
+    pub errands: Vec<Errand> = []
+    /// What the window's model wants after its drafts changed.
+    pub effects: Vec<model.Effect> = []
+    pub rest: Option<model.Effect> = .None
+}
+priv fn Desk.refuse(mut d: Desk, own: u64, ticket: u64, failure: model.ConversationFailure) -> Handled {
+    let .Some(w) = d.answered(own) else { return Handled {} }
+    Handled { deliveries: [.Act { window: w.window, action: .Reply { ticket, result: .Err(failure) } }] }
+}
+
+priv fn Desk.intend(mut d: Desk, i: u64, mut app: model.App, intent: model.WindowIntent) -> Handled {
+    if d.windows[i].is_moving() { return Handled {} }
+    match intent {
+        .Organize(edit) => return d.organize(mut app, edit)
+        .LoadOlder(thread) => return Handled { errands: [.Older(thread.clone())] }
+        .Recover(.Refresh) if app.drafts.problem => return Handled { effects: app.drafts.flush() }
+        .Recover(.Refresh | .Reconnect) => {
+            app.notice = .None
+            return Handled { deliveries: [.Everyone], errands: [.Refresh] }
+        }
+        .Select(thread) => {
+            let (project, account) = d.home(d.windows[i], thread)
+            let same = d.windows[i].goes_to(project, account)
+            if same {
+                app.drafts.select(thread)
+                return Handled { deliveries: [.Everyone], effects: app.drafts.save_soon() }
+            }
+            d.windows[i].leave(app, project, account, thread)
+        }
+        .ChooseProject(project) => d.windows[i].leave(app, project, d.windows[i].account.clone(), "")
+        .ChooseAccount(account) => d.windows[i].leave(app, d.windows[i].project.clone(), account, "")
+        other => return Handled { rest: .Some(.Send(other.clone())) }
+    }
+    Handled { deliveries: [.Everyone], errands: d.save_before_leaving(i, app) }
+}
+
+/// Where a conversation belongs. A new one, or one that isn't in the list yet, stays here.
+priv fn Desk.home(d: Desk, seat: Seat, thread: str) -> (str, str) {
+    if d.view.thread(thread) is .Some(t) { (t.project_id.clone() ?? "", t.account_id.clone() ?? "") } else { (seat.project.clone(), seat.account.clone()) }
+}
+/// The debounce that would have saved the last letters belongs to the old drafts, so save now.
+priv fn Desk.save_before_leaving(mut d: Desk, i: u64, app: model.App) -> Vec<Errand> {
+    let .Some(scope) = d.windows[i].bound.clone() else { return [] }
+    [.Save { ticket: d.next(), scope, window: app.drafts.value.clone() }]
+}

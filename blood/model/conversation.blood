@@ -6,7 +6,7 @@ pub fn Location.all() -> Vec<Location> { [.Local, .Worktree] }
 pub fn Location.name(l: Location) -> str { if l == Location.Local { "Local" } else { "New Worktree" } }
 
 /// What one message may do in the project.
-@derive(Copy, Eq) pub enum Access { None, ReadOnly, Ask }
+@derive(Copy, Eq, std.Json) pub enum Access { None, ReadOnly, Ask }
 pub fn Access.all() -> Vec<Access> { [.None, .ReadOnly, .Ask] }
 pub fn Access.name(a: Access) -> str {
     match a {

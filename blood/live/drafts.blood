@@ -1,0 +1,63 @@
+/// The unsent messages of all windows, on disk. A message is saved before it is sent, so that
+/// after a crash it can go again under the same request ID.
+namespace live
+
+/// Whose drafts these are, by the server's own IDs. Another account or project never sees them.
+@derive(std.Json, Eq)
+pub struct DraftScope { pub device: str, pub client: str, pub project: str = "", pub account: str = "" }
+
+@derive(std.Json)
+struct DraftArchive { version: u64, scope: DraftScope, windows: Vec<model.SavedWindow> }
+const DRAFT_VERSION: u64 = 1
+
+/// What the keeper of the drafts is asked for.
+enum DraftNote {
+    Load { ticket: u64, scope: DraftScope }
+    Save { ticket: u64, scope: DraftScope, window: model.SavedWindow }
+    Settle
+}
+
+/// What a window starts with after it moved to `scope`.
+pub struct LoadedDrafts {
+    pub scope: DraftScope
+    pub windows: Vec<model.SavedWindow> = []
+    /// Starts the request IDs of the window that gets these drafts. A window counts its requests
+    /// from 1 each time, and the server remembers IDs for good, so no two may share this.
+    pub session: str
+    /// The drafts can't be read. They are left alone and nothing new is saved over them.
+    pub unreadable: bool = false
+}
+
+/// The window's drafts as the model keeps them, in the place of `value`.
+pub fn LoadedDrafts.editor(l: LoadedDrafts, move value: model.SavedWindow) -> model.WindowDrafts { model.WindowDrafts.lasting(move value, l.session.clone()) }
+
+fn load_drafts(folder: str, scope: DraftScope) -> LoadedDrafts needs { std.sys.Fs, std.sys.Random } fails { Failure } {
+    let session = "${fresh_id()?}-"
+    match try read_drafts(folder, scope) {
+        .Ok(windows) => LoadedDrafts { scope: scope.clone(), windows: [w.for_recovery() for w in windows], session }
+        .Err(_) => LoadedDrafts { scope: scope.clone(), session, unreadable: true }
+    }
+}
+
+/// Replaces one window's drafts and keeps the others.
+fn save_draft(folder: str, scope: DraftScope, window: model.SavedWindow) needs { std.sys.Fs } fails { Failure } {
+    let windows = read_drafts(folder, scope)?
+    let kept = window.for_recovery()
+    if windows.find_index({ w => w.id == window.id }) is .Some(i) { windows[i] = move kept } else { windows.push(move kept) }
+    // An editor without text has nothing to come back to.
+    windows.retain { w => w.id == window.id || w.reopening_draft() is .Some(_) }
+    let archive = DraftArchive { version: DRAFT_VERSION, scope: scope.clone(), windows: move windows }
+    write_private(folder, scope.file(), std.json.encode(archive)) ?? fail .Invalid("The draft can’t be saved.")
+}
+
+fn DraftScope.file(s: DraftScope) -> str { "${sha256_hex(std.json.encode(s))}.drafts" }
+
+/// Fails for a file that is damaged or made by another version, so that nobody writes over it.
+priv fn read_drafts(folder: str, scope: DraftScope) -> Vec<model.SavedWindow> needs { std.sys.Fs } fails { Failure } {
+    let path = std.path.join(folder, scope.file())
+    if !(std.sys.Fs.exists(path) ?? fail .Unreadable) { return [] }
+    let text = std.sys.Fs.read_text(path) ?? fail .Unreadable
+    let archive = std.json.decode<DraftArchive>(text) ?? fail .Unreadable
+    if archive.version != DRAFT_VERSION || archive.scope != scope { fail .Unreadable }
+    archive.windows
+}

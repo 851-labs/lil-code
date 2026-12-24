@@ -28,6 +28,9 @@ pub enum Update {
     /// Replaces the last one. Snapshots nobody took yet are skipped.
     Snapshot { workspace: Workspace }
     Answer { answer: Answer }
+    /// What `load_drafts` asked for.
+    Drafts { ticket: u64, drafts: LoadedDrafts }
+    Saved { ticket: u64, ok: bool }
 }
 
 /// What to connect to.
@@ -35,27 +38,42 @@ pub struct Setup {
     /// The server's private profile, a full path.
     pub profile: str
     pub launch: Launch = Launch {}
-    /// This app's own private folder, for commands that wait for an answer.
+    /// This app's own private folder, for drafts and for commands that wait for an answer.
     pub folder: str
     /// How often the person asked for new access. Keep it between launches.
     pub generation: u64 = 0
 }
 
 @derive(Copy, Eq) pub struct Link { priv ends: u64 }
-priv linear struct Ends { notes: std.sync.Sink<Note>, jobs: std.sync.Sink<Job>, inbox: Shared<Mutex<Vec<Update>>> }
+priv linear struct Ends {
+    notes: std.sync.Sink<Note>
+    jobs: std.sync.Sink<Job>
+    drafts: std.sync.Sink<DraftNote>
+    settled: std.sync.Channel<u64>
+    inbox: Shared<Mutex<Vec<Update>>>
+}
 
 /// The background end of a link, on its way to the task that serves it. A task can't take a
 /// linear value from outside, except through a channel.
-pub linear struct FarEnds { priv notes: std.sync.Channel<Note>, priv jobs: std.sync.Channel<Job>, priv inbox: Shared<Mutex<Vec<Update>>> }
+pub linear struct FarEnds {
+    priv notes: std.sync.Channel<Note>
+    priv jobs: std.sync.Channel<Job>
+    priv drafts: std.sync.Channel<DraftNote>
+    priv settled: std.sync.Sink<u64>
+    priv inbox: Shared<Mutex<Vec<Update>>>
+}
 
 /// Both ends of a new link.
 pub fn link() -> (Link, std.sync.Channel<FarEnds>) {
     let notes = std.sync.Channel.unbounded<Note>()
     let jobs = std.sync.Channel.unbounded<Job>()
     let inbox: Shared<Mutex<Vec<Update>>> = Shared.new_mutex<Vec<Update>>(Vec.new())
-    let near = Link.hold(Ends { notes: notes.sink(), jobs: jobs.sink(), inbox: inbox.share() })
+    let drafts = std.sync.Channel.unbounded<DraftNote>()
+    let settled = std.sync.Channel.unbounded<u64>()
+    let done = settled.sink()
+    let near = Link.hold(Ends { notes: notes.sink(), jobs: jobs.sink(), drafts: drafts.sink(), settled: move settled, inbox: inbox.share() })
     let line = std.sync.Channel.unbounded<FarEnds>()
-    match line.try_send(FarEnds { notes: move notes, jobs: move jobs, inbox: move inbox }) {
+    match line.try_send(FarEnds { notes: move notes, jobs: move jobs, drafts: move drafts, settled: move done, inbox: move inbox }) {
         .Ok(_) => ()
         .Err(.Full { item } | .Closed { item }) => hang_up(move item)
     }
@@ -67,13 +85,21 @@ pub fn link() -> (Link, std.sync.Channel<FarEnds>) {
 /// server keeps running.
 pub fn serve(line: std.sync.Channel<FarEnds>, setup: Setup) needs { Host, Wake, std.tasks.Tasks } {
     let ends = line.recv() ?? return
-    keep(setup, ends.notes, ends.jobs, ends.inbox)
-    hang_up(move ends)
+    let FarEnds { notes, jobs, drafts, settled, inbox } = move ends
+    scope {
+        // Drafts are kept even while there is no server.
+        let keeper = fork { keep_drafts(setup.folder, drafts, settled, inbox) }
+        keep(setup, notes, jobs, inbox)
+        std.tasks.Task.join_ok(move keeper)
+    }
+    hang_up(FarEnds { notes: move notes, jobs: move jobs, drafts: move drafts, settled: move settled, inbox: move inbox })
 }
 priv fn hang_up(move ends: FarEnds) {
-    let FarEnds { notes, jobs, inbox } = move ends
+    let FarEnds { notes, jobs, drafts, settled, inbox } = move ends
     std.sync.Channel.release(move notes)
     std.sync.Channel.release(move jobs)
+    std.sync.Channel.release(move drafts)
+    std.sync.Sink.release(move settled)
     Shared.release_mutex(move inbox)
 }
 
@@ -94,6 +120,19 @@ pub fn Link.send(l: Link, move job: Job) {
     let _ = ends.jobs.try_send(move job)
     std.hot.box_put<Ends>(l.ends, move ends)
 }
+/// Reads the drafts of a scope. They come back as an `Update` with this ticket.
+pub fn Link.load_drafts(l: Link, ticket: u64, scope: DraftScope) { l.draft(.Load { ticket, scope: scope.clone() }) }
+/// Saves one window's drafts. Saves happen in the order of the calls.
+pub fn Link.save_draft(l: Link, ticket: u64, scope: DraftScope, window: model.SavedWindow) { l.draft(.Save { ticket, scope: scope.clone(), window: window.clone() }) }
+/// Waits until every save so far is on the disk, for an app that is about to quit. Gives up
+/// after two seconds and returns false.
+pub fn Link.settle(l: Link) -> bool {
+    l.draft(.Settle)
+    let ends = std.hot.box_take<Ends>(l.ends)
+    let done = ends.settled.recv_timeout(2_000_000_000)
+    std.hot.box_put<Ends>(l.ends, move ends)
+    done is .Ok(_)
+}
 /// Everything that happened since the last call.
 pub fn Link.take(l: Link) -> Vec<Update> {
     let ends = std.hot.box_take<Ends>(l.ends)
@@ -105,6 +144,11 @@ pub fn Link.take(l: Link) -> Vec<Update> {
 priv fn Link.note(l: Link, move note: Note) {
     let ends = std.hot.box_take<Ends>(l.ends)
     let _ = ends.notes.try_send(move note)
+    std.hot.box_put<Ends>(l.ends, move ends)
+}
+priv fn Link.draft(l: Link, move note: DraftNote) {
+    let ends = std.hot.box_take<Ends>(l.ends)
+    let _ = ends.drafts.try_send(move note)
     std.hot.box_put<Ends>(l.ends, move ends)
 }
 /// `box_new` refuses a value that has to be closed. `try_box_new` takes one, and hands it back
@@ -119,9 +163,11 @@ priv fn Link.hold(move ends: Ends) -> Link {
     }
 }
 priv fn close(move ends: Ends) {
-    let Ends { notes, jobs, inbox } = move ends
+    let Ends { notes, jobs, drafts, settled, inbox } = move ends
     std.sync.Sink.release(move notes)
     std.sync.Sink.release(move jobs)
+    std.sync.Sink.release(move drafts)
+    std.sync.Channel.release(move settled)
     Shared.release_mutex(move inbox)
 }
 
@@ -132,6 +178,18 @@ priv fn post(inbox: Shared<Mutex<Vec<Update>>>, update: Update) needs { Wake } {
         q.push(update.clone())
     }
     Wake.ring()
+}
+
+/// The only task that touches the drafts, so that two windows can't write one file at once.
+priv fn keep_drafts(folder: str, drafts: std.sync.Channel<DraftNote>, settled: std.sync.Sink<u64>, inbox: Shared<Mutex<Vec<Update>>>) needs { Host, Wake } {
+    let place = std.path.join(folder, "drafts")
+    while (try drafts.recv()) is .Ok(note) {
+        match note {
+            .Load { ticket, scope } => if (try load_drafts(place, scope)) is .Ok(found) { post(inbox, .Drafts { ticket, drafts: found.clone() }) }
+            .Save { ticket, scope, window } => post(inbox, .Saved { ticket, ok: (try save_draft(place, scope, window)) is .Ok(_) })
+            .Settle => { let _ = settled.try_send(1) }
+        }
+    }
 }
 
 priv fn keep(setup: Setup, notes: std.sync.Channel<Note>, jobs: std.sync.Channel<Job>, inbox: Shared<Mutex<Vec<Update>>>) needs { Host, Wake, std.tasks.Tasks } {

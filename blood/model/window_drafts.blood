@@ -25,6 +25,12 @@ pub struct WindowDrafts {
 /// one also sets `session`.
 pub fn WindowDrafts.new(move value: SavedWindow, persistent: bool) -> WindowDrafts { WindowDrafts { value: move value, persistent } }
 
+/// Drafts that outlive the app. `session` has to be new each time: requests are counted from 1
+/// again, and the server takes an ID it has seen for the message it came with.
+pub fn WindowDrafts.lasting(move value: SavedWindow, move session: str) -> WindowDrafts {
+    WindowDrafts { value: move value, persistent: true, session: move session }
+}
+
 /// What the workspace lets this window ask for.
 @derive(Copy) pub struct Grant { pub project: bool = false, pub approvals: bool = false }
 
