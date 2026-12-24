@@ -69,12 +69,14 @@ pub fn CommandPalette.present(p: CommandPalette, actions: Vec<PaletteAction>, qu
     p.me().edit { s => s.actions = actions.clone() }
     p.view.set_hidden(false)
     p.filter(query)
+    show_overlay(p.view)
     if window is .Some(w) { let _ = w.make_first_responder(.Some(p.parts().surface.field)) }
 }
 pub fn CommandPalette.dismiss(p: CommandPalette) needs { mac.UI } {
     if !p.is_open() { return }
     p.stop_slide()
     p.view.set_hidden(true)
+    hide_overlay(p.view)
     if p.view.window() is .Some(w) { let _ = w.make_first_responder(p.view.extra(c"original")) }
     p.view.set_extra(c"original", .None)
     p.view.set_extra(c"calls", .None)
@@ -181,6 +183,16 @@ priv fn CommandPalette.stop_slide(p: CommandPalette) needs { mac.UI } {
 priv fn palette_class() -> mac.Obj needs { mac.UI } {
     if mac.known(c"LCCommandPalette") is .Some(k) { return k }
     let c = surface_def(c"LCCommandPalette")
+    let own = c.own
+    c.on(c"viewWillMoveToWindow:", mac.On.maybe() { this, next =>
+        if this.window() != next { hide_overlay(this) }
+        mac.Super.view_will_move_to_window(this, own, next)
+    })
+    c.on(c"viewDidMoveToWindow", mac.On.run() { this =>
+        mac.Super.view_did_move_to_window(this, own)
+        // Does nothing while the palette is closed.
+        show_overlay(this)
+    })
     c.on(c"mouseDownCanMoveWindow", mac.On.ask() { _this => false })
     c.on(c"mouseDown:", mac.On.object() { this, event => command_palette(this).clicked(event) })
     c.on(c"layout", mac.On.run() { this => command_palette(this).lay_out() })
