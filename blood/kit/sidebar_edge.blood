@@ -31,10 +31,3 @@ priv fn sidebar_edge_class() -> mac.Obj needs { mac.UI } {
     })
     c.done()
 }
-/// Changes layers without their implicit animations.
-pub fn without_actions(change: () -> () from { change }) needs { mac.UI } {
-    mac.CATransaction.begin()
-    mac.CATransaction.set_disable_actions(true)
-    change()
-    mac.CATransaction.commit()
-}

@@ -234,8 +234,7 @@ priv fn combo_class() -> mac.Obj needs { mac.UI } {
 /// Return, Enter and the vertical arrows open the menu, as in a pop-up button.
 priv fn opens_menu(event: mac.Obj) -> bool needs { mac.UI } {
     let modifiers = event.modifier_flags() & (mac.NSEventModifierFlagControl | mac.NSEventModifierFlagCommand)
-    let keys: Vec<u16> = [36, 76, 125, 126]
-    keys.contains(event.key_code()) && modifiers == 0
+    event.key_code() is mac.KEY_RETURN | mac.KEY_ENTER | mac.KEY_DOWN | mac.KEY_UP && modifiers == 0
 }
 priv fn ComboBox.put_away(b: ComboBox) needs { mac.UI } {
     let .Some(menu) = b.me().read({ s => s.menu }) else { return }

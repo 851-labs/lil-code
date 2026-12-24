@@ -30,8 +30,8 @@ pub fn ToolbarBackdrop.new() -> ToolbarBackdrop needs { mac.UI } {
     let _ = view.put(state)
     view.set_accessibility_element(false)
     set_separator_color(view)
-    let options = mac.NSTrackingInVisibleRect | mac.NSTrackingMouseEnteredAndExited | mac.NSTrackingCursorUpdate | mac.NSTrackingActiveInKeyWindow
-    view.add_tracking_area(mac.NSTrackingArea.init_with_rect_options_owner_user_info(mac.rect(0.0, 0.0, 0.0, 0.0), options, .Some(view), .None))
+    let options = mac.NSTrackingMouseEnteredAndExited | mac.NSTrackingCursorUpdate | mac.NSTrackingActiveInKeyWindow
+    track_pointer(view, options)
     mac.NSWorkspace.shared_workspace().notification_center().add_observer_selector_name_object(
         view, mac.sel(c"updateMaterial:"), mac.NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification(), .None)
     update_material(view)

@@ -19,6 +19,12 @@ pub fn FrameClock.can_animate(view: mac.Obj) -> bool needs { mac.UI } {
     let .Some(window) = view.window() else { return false }
     window.is_visible() && !view.in_live_resize() && !mac.reduces_motion()
 }
+/// How long the display of `view` shows one frame.
+pub fn FrameClock.frame_seconds(view: mac.Obj) -> f64 needs { mac.UI } {
+    let .Some(window) = view.window() else { return 1.0 / 60.0 }
+    let .Some(screen) = window.screen() else { return 1.0 / 60.0 }
+    1.0 / screen.maximum_frames_per_second().to_f64().max(60.0)
+}
 /// Slows down towards the end. `t` runs from 0 to 1.
 pub fn FrameClock.ease_out(t: f64) -> f64 {
     let left = 1.0 - t.max(0.0).min(1.0)

@@ -11,13 +11,8 @@ pub fn NavigationList.apply(l: NavigationList, items: Vec<NavigationItem>, selec
 pub fn NavigationList.apply_revealing(l: NavigationList, items: Vec<NavigationItem>, selected: str, reveal: str, animated: bool) needs { mac.UI } {
     let animates = animated && items.len() > 0 && l.me().read({ s => s.options.animations && s.items.len() > 0 })
         && l.view.content_size().height > 0.0 && FrameClock.can_animate(l.view)
-    l.update(items, selected, reveal, if animates { .Some(mac.Kit.now()) } else { .None }, l.frame_seconds())
+    l.update(items, selected, reveal, if animates { .Some(mac.Kit.now()) } else { .None }, FrameClock.frame_seconds(l.view))
     if l.me().read({ s => s.start.is_some() }) { l.options().clock.start() }
-}
-priv fn NavigationList.frame_seconds(l: NavigationList) -> f64 needs { mac.UI } {
-    let .Some(window) = l.view.window() else { return 1.0 / 60.0 }
-    let .Some(screen) = window.screen() else { return 1.0 / 60.0 }
-    1.0 / screen.maximum_frames_per_second().to_f64().max(60.0)
 }
 /// `time` is when the change happens, or nothing to skip the movement.
 fn NavigationList.update(l: NavigationList, items: Vec<NavigationItem>, selected: str, reveal: str, time: Option<f64>, frame: f64) needs { mac.UI } {

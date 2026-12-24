@@ -31,8 +31,8 @@ pub fn Popper.new(content: mac.Obj, placement: PopperPlacement) -> Popper needs 
     view.set_wants_layer(true)
     view.set_accessibility_element(false)
     view.add_subview(content)
-    let options = mac.NSTrackingActiveInKeyWindow | mac.NSTrackingInVisibleRect | mac.NSTrackingCursorUpdate
-    view.add_tracking_area(mac.NSTrackingArea.init_with_rect_options_owner_user_info(mac.rect(0.0, 0.0, 0.0, 0.0), options, .Some(view), .None))
+    let options = mac.NSTrackingActiveInKeyWindow | mac.NSTrackingCursorUpdate
+    track_pointer(view, options)
     Popper { view }
 }
 /// Fits scrollable content into the available space. Other views use their fitting size.
@@ -148,12 +148,9 @@ pub fn Popper.reposition(p: Popper) needs { mac.UI } {
         p.dismiss_now()
         return
     }
-    if same_rect(p.view.frame(), rect) { return }
+    if p.view.frame() == rect { return }
     p.view.set_frame(rect)
     show_overlay(p.view)
-}
-priv fn same_rect(a: objc.CgRect, b: objc.CgRect) -> bool {
-    a.origin.x == b.origin.x && a.origin.y == b.origin.y && a.size.width == b.size.width && a.size.height == b.size.height
 }
 
 /// The view that is being edited, rather than the window's shared field editor.
@@ -182,7 +179,7 @@ priv fn Popper.handle(p: Popper, event: mac.Obj) -> Option<mac.Obj> needs { mac.
     let .Some(window) = p.view.window() else { return .Some(event) }
     let inside = event.window() == .Some(window)
     if event.type_().to_u64() == mac.NSEventTypeKeyDown {
-        if !inside || event.key_code() != 53 || is_composing(window) { return .Some(event) }
+        if !inside || event.key_code() != mac.KEY_ESCAPE || is_composing(window) { return .Some(event) }
         p.dismiss()
         return .None
     }
@@ -249,16 +246,10 @@ priv fn Popper.put_away(p: Popper) needs { mac.UI } {
 /// A local NSMenu appears at full opacity, passes half opacity
 /// about 65 ms after cancellation and disappears around 240 ms.
 priv fn Popper.fade_out(p: Popper, presentation: u64) needs { mac.UI } {
-    let fade = mac.CABasicAnimation.animation_with_key_path("opacity")
-    fade.set_from_value(.Some(mac.NSNumber.number_with_double(1.0)))
-    fade.set_to_value(.Some(mac.NSNumber.number_with_double(0.0)))
-    fade.set_duration(0.24)
-    fade.set_timing_function(.Some(mac.CAMediaTimingFunction.function_with_name(mac.kCAMediaTimingFunctionDefault())))
-    mac.CATransaction.begin()
-    mac.CATransaction.set_disable_actions(true)
-    p.view.set_alpha_value(0.0)
-    if p.view.layer_() is .Some(layer) { layer.add_animation_for_key(fade, "dismiss") }
-    mac.CATransaction.commit()
+    without_actions() { =>
+        p.view.set_alpha_value(0.0)
+        if p.view.layer_() is .Some(layer) { layer.add_animation_for_key(opacity_fade(1.0, 0.0, 0.24, mac.kCAMediaTimingFunctionDefault()), "dismiss") }
+    }
     p.view.after(0.24, mac.Do.run() { =>
         let now = p.me().get()
         if now.presentation == presentation && !now.presented { p.put_away() }

@@ -1,0 +1,18 @@
+/// The codes that `key_code` gives for keys without a character of their own.
+namespace mac
+
+pub const KEY_RETURN: u16 = 36
+pub const KEY_TAB: u16 = 48
+pub const KEY_SPACE: u16 = 49
+pub const KEY_ESCAPE: u16 = 53
+/// On the number pad.
+pub const KEY_ENTER: u16 = 76
+pub const KEY_F10: u16 = 109
+pub const KEY_HOME: u16 = 115
+pub const KEY_PAGE_UP: u16 = 116
+pub const KEY_END: u16 = 119
+pub const KEY_PAGE_DOWN: u16 = 121
+pub const KEY_LEFT: u16 = 123
+pub const KEY_RIGHT: u16 = 124
+pub const KEY_DOWN: u16 = 125
+pub const KEY_UP: u16 = 126

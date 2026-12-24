@@ -78,7 +78,7 @@ pub fn CommandPalette.dismiss(p: CommandPalette) needs { mac.UI } {
     p.view.set_hidden(true)
     hide_overlay(p.view)
     let original = if p.view.extra(c"original") is .Some(memory) { mac.still(memory) } else { Option<mac.Obj>.None }
-    if p.view.window() is .Some(w) { let _ = w.make_first_responder(original) }
+    if p.view.window() is .Some(w) { let _ = w.make_first_responder(in_window(original, w)) }
     p.view.set_extra(c"original", .None)
     p.view.set_extra(c"calls", .None)
     p.me().edit { s =>

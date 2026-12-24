@@ -52,14 +52,6 @@ fn fade_duration(trigger: FrostTrigger, active: bool, native: bool) -> f64 {
 }
 /// The opacity on screen right now, in the middle of an animation or not.
 priv fn shown_opacity(layer: mac.Obj) -> f64 needs { mac.UI } { (layer.presentation_layer() ?? layer).opacity().to_f64() }
-fn opacity_fade(from: f64, to: f64, duration: f64, timing: str) -> mac.Obj needs { mac.UI } {
-    let fade = mac.CABasicAnimation.animation_with_key_path("opacity")
-    fade.set_from_value(.Some(mac.number(from)))
-    fade.set_to_value(.Some(mac.number(to)))
-    fade.set_duration(duration)
-    fade.set_timing_function(.Some(mac.CAMediaTimingFunction.function_with_name(timing)))
-    fade
-}
 
 /// Fades only the system edge, including its rule of one backing pixel.
 priv fn animate_scroll_edge(this: mac.Obj, fade: mac.Obj, showing: bool) needs { mac.UI } {

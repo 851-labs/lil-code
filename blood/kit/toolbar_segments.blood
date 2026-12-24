@@ -39,8 +39,8 @@ pub fn ToolbarSegments.new(name: str, items: Vec<ToolbarSegment>, width: f64) ->
     let palette = mac.NSImageSymbolConfiguration.configuration_with_palette_colors(mac.array([mac.NSColor.text_color()]))
     let look = toolbar_symbol().configuration_by_applying_configuration(palette)
     for i in 0..items.len() { add_segment(view, i.to_i64(), items[i], look, width / items.len().to_f64()) }
-    let options = mac.NSTrackingMouseEnteredAndExited | mac.NSTrackingMouseMoved | mac.NSTrackingActiveInKeyWindow | mac.NSTrackingEnabledDuringMouseDrag | mac.NSTrackingInVisibleRect
-    view.add_tracking_area(mac.NSTrackingArea.init_with_rect_options_owner_user_info(mac.rect(0.0, 0.0, 0.0, 0.0), options, .Some(view), .None))
+    let options = mac.NSTrackingMouseEnteredAndExited | mac.NSTrackingMouseMoved | mac.NSTrackingActiveInKeyWindow | mac.NSTrackingEnabledDuringMouseDrag
+    track_pointer(view, options)
     view.on_action(mac.Do.object() { sender => activate_segment(sender) })
     on_cancel_hover(view, mac.Do.object() { this => ToolbarSegments { view: this }.cancel_hover() })
     ToolbarSegments { view }

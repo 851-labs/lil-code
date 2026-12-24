@@ -195,11 +195,10 @@ fn SourcePreview.arrange(p: SourcePreview, width: f64) -> f64 needs { mac.UI } {
 }
 /// Moves the fade at once, without the layer's own animation.
 priv fn place_fade(fade: mac.Obj, width: f64, height: f64) needs { mac.UI } {
-    mac.CATransaction.begin()
-    mac.CATransaction.set_disable_actions(true)
-    fade.set_frame(mac.rect(0.0, 0.0, width, height))
-    fade.set_start_point(mac.point(0.5, 1.0 - EXCERPT_HEIGHT / height))
-    mac.CATransaction.commit()
+    kit.without_actions() { =>
+        fade.set_frame(mac.rect(0.0, 0.0, width, height))
+        fade.set_start_point(mac.point(0.5, 1.0 - EXCERPT_HEIGHT / height))
+    }
 }
 
 priv fn source_preview_class() -> mac.Obj needs { mac.UI } {

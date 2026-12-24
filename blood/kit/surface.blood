@@ -19,10 +19,7 @@ pub fn add(parent: mac.Obj, views: Vec<mac.Obj>) needs { mac.UI } { for v in vie
 /// Puts `view` on whole points. Skips an unchanged frame, so `layout` can call it freely.
 pub fn place(view: mac.Obj, x: f64, y: f64, w: f64, h: f64) needs { mac.UI } {
     let next = mac.rect(x.round(), y.round(), w.round().max(0.0), h.round().max(0.0))
-    let now = view.frame()
-    if now.origin.x != next.origin.x || now.origin.y != next.origin.y || now.size.width != next.size.width || now.size.height != next.size.height {
-        view.set_frame(next)
-    }
+    if view.frame() != next { view.set_frame(next) }
 }
 
 /// A system symbol or a harness mark at a point size.
@@ -53,6 +50,11 @@ pub fn set_fill(surface: mac.Obj, color: Option<mac.Obj>) needs { mac.UI } {
     surface.set_extra(c"fill", color)
     surface.set_needs_display(true)
 }
+/// Whether a view currently draws in the dark appearance.
+pub fn is_dark(view: mac.Obj) -> bool needs { mac.UI } {
+    let names = mac.array([mac.ns(mac.NSAppearanceNameDarkAqua()), mac.ns(mac.NSAppearanceNameAqua())])
+    view.effective_appearance().best_match_from_appearances_with_names(names) == mac.NSAppearanceNameDarkAqua()
+}
 /// A new view of a surface class.
 pub fn make_surface(class: mac.Obj) -> mac.Obj needs { mac.UI } {
     let v = mac.make_view(class)
@@ -68,26 +70,4 @@ pub fn surface() -> mac.Obj needs { mac.UI } {
 pub fn on_layout(surface: mac.Obj, move arrange: objc.ObjcBlock<fn(mac.Obj) -> ()>) needs { mac.UI } {
     surface.set_extra(c"layout", .Some(mac.keep_object(move arrange)))
     surface.set_needs_layout(true)
-}
-/// Colors a view's layer at once, without a fade. Call it again when the appearance of `owner`
-/// changes. A view inside `owner` still has its old appearance at that moment.
-pub fn set_layer_color(view: mac.Obj, color: mac.Obj, owner: mac.Obj) needs { mac.UI } {
-    let .Some(layer) = view.layer_() else { return }
-    let before = mac.NSAppearance.current_appearance()
-    mac.NSAppearance.set_current_appearance(.Some(owner.effective_appearance()))
-    mac.CATransaction.begin()
-    mac.CATransaction.set_disable_actions(true)
-    layer.set_background_color(.Some(color.cg_color()))
-    mac.CATransaction.commit()
-    mac.NSAppearance.set_current_appearance(.Some(before))
-}
-/// Lets new contents appear softly. Does nothing offscreen or with Reduce Motion.
-pub fn fade_in(view: mac.Obj) needs { mac.UI } {
-    let .Some(window) = view.window() else { return }
-    if !window.is_visible() || mac.reduces_motion() { return }
-    let fade = mac.CABasicAnimation.animation_with_key_path("opacity")
-    fade.set_from_value(.Some(mac.number(0.3)))
-    fade.set_to_value(.Some(mac.number(1.0)))
-    fade.set_duration(0.16)
-    if view.layer_() is .Some(layer) { layer.add_animation_for_key(fade, "reveal") }
 }

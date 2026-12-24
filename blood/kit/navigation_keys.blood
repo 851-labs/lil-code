@@ -1,27 +1,17 @@
 /// The keyboard in a navigation list: arrows, paging, Return, and typing the start of a title.
 namespace kit
 
-priv const KEY_LEFT: u16 = 123
-priv const KEY_RIGHT: u16 = 124
-priv const KEY_DOWN: u16 = 125
-priv const KEY_UP: u16 = 126
-priv const KEY_HOME: u16 = 115
-priv const KEY_END: u16 = 119
-priv const KEY_PAGE_UP: u16 = 116
-priv const KEY_PAGE_DOWN: u16 = 121
-priv const KEY_F10: u16 = 109
-
 /// Whether the list used the key.
 fn NavigationList.handle_key(l: NavigationList, event: mac.Obj) -> bool needs { mac.UI } {
     if !l.options().keyboard_focus { return false }
     let code = event.key_code()
     let flags = event.modifier_flags()
-    if code == KEY_F10 && flags & mac.NSEventModifierFlagShift != 0 && l.view.accessibility_perform_show_menu() { return true }
+    if code == mac.KEY_F10 && flags & mac.NSEventModifierFlagShift != 0 && l.view.accessibility_perform_show_menu() { return true }
     if flags & (mac.NSEventModifierFlagCommand | mac.NSEventModifierFlagControl | mac.NSEventModifierFlagOption) != 0 { return false }
     match code {
-        KEY_DOWN | KEY_UP | KEY_HOME | KEY_END | KEY_PAGE_UP | KEY_PAGE_DOWN => l.move_vertically(code)
-        KEY_LEFT | KEY_RIGHT => l.move_sideways(code == KEY_RIGHT)
-        36 | 49 | 76 => if l.current_item() is .Some(item) { l.activate_by(item.id, NAVIGATION_BY_KEYBOARD) }
+        mac.KEY_DOWN | mac.KEY_UP | mac.KEY_HOME | mac.KEY_END | mac.KEY_PAGE_UP | mac.KEY_PAGE_DOWN => l.move_vertically(code)
+        mac.KEY_LEFT | mac.KEY_RIGHT => l.move_sideways(code == mac.KEY_RIGHT)
+        mac.KEY_RETURN | mac.KEY_SPACE | mac.KEY_ENTER => if l.current_item() is .Some(item) { l.activate_by(item.id, NAVIGATION_BY_KEYBOARD) }
         _ => return l.type_ahead(event.characters(), event.timestamp())
     }
     true
@@ -29,14 +19,14 @@ fn NavigationList.handle_key(l: NavigationList, event: mac.Obj) -> bool needs { 
 fn NavigationList.current_item(l: NavigationList) -> Option<NavigationItem> needs { mac.UI } { l.item(l.me().read { s => s.active_id() }) }
 
 priv fn NavigationList.move_vertically(l: NavigationList, code: u16) needs { mac.UI } {
-    let page = if code == KEY_PAGE_UP || code == KEY_PAGE_DOWN { l.view.content_size().height - l.top_padding() } else { 0.0 }
-    let forward = code == KEY_DOWN || code == KEY_HOME || code == KEY_PAGE_DOWN
+    let page = if code == mac.KEY_PAGE_UP || code == mac.KEY_PAGE_DOWN { l.view.content_size().height - l.top_padding() } else { 0.0 }
+    let forward = code == mac.KEY_DOWN || code == mac.KEY_HOME || code == mac.KEY_PAGE_DOWN
     let target = l.me().read { s =>
         let count = s.items.len().to_i64()
         let step: i64 = if forward { 1 } else { -1 }
         let from = match code {
-            KEY_HOME => 0
-            KEY_END => count - 1
+            mac.KEY_HOME => 0
+            mac.KEY_END => count - 1
             _ => (s.position(s.active_id()) ?? (if forward { -1 } else { count })) + step
         }
         s.item_from(from, step, page)

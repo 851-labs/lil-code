@@ -72,8 +72,13 @@ pub fn Obj.call_get(o: Obj, move b: objc.ObjcBlock<fn(Obj) -> Option<Obj>>) -> C
 pub fn Obj.call_measure(o: Obj, move b: objc.ObjcBlock<fn(f64, f64) -> f64>) -> CallMeasure needs { UI } { CallMeasure { block: owned(o, move b) } }
 pub fn Obj.call_size(o: Obj, move b: objc.ObjcBlock<fn(f64, f64) -> objc.CgSize>) -> CallSize needs { UI } { CallSize { block: owned(o, move b) } }
 
+/// An autoreleased block to keep with `set_extra`. Run it with the matching `Call…` struct.
+pub fn keep<Sig>(move b: objc.ObjcBlock<Sig>) -> Obj needs { UI } { Kit.autorelease(block_object(move b)) }
+/// `keep` for a block that takes one object, which `run_object` runs.
+pub fn keep_object(move b: objc.ObjcBlock<fn(Obj) -> ()>) -> Obj needs { UI } { keep(move b) }
+pub fn run_object(block: Obj, o: Obj) needs { UI } { CallObject { block: .Some(block) }.run(o) }
 /// A callback without an owner yet. Whoever wants it beyond this event has to `own` its block.
-pub fn new_call(move b: objc.ObjcBlock<fn() -> ()>) -> Call needs { UI } { Call { block: .Some(Kit.autorelease(block_object(move b))) } }
+pub fn new_call(move b: objc.ObjcBlock<fn() -> ()>) -> Call needs { UI } { Call { block: .Some(keep(move b)) } }
 
 /// Keeps the block while it runs, since the callback may drop its owner.
 pub fn Call.run(c: Call) needs { UI } { if c.block is .Some(b) { let k = Kit.retain(b); Fire.run(block_code(k), k); Kit.release(k) } }
@@ -115,10 +120,7 @@ const TARGET_BLOCK: u64 = 0x4c43_0003
 
 /// Runs `b` with the sender when a control or menu item is used. Replaces an earlier `on_action`.
 pub fn Obj.on_action(o: Obj, move b: objc.ObjcBlock<fn(Obj) -> ()>) needs { UI } {
-    let target = make(target_class())
-    let block = block_object(move b)
-    Kit.associate(target, TARGET_BLOCK, block, 1)
-    Kit.release(block)
+    let target = target_for(move b)
     Kit.associate(o, TARGET_KEY, target, 1)
     o.set_target(.Some(target))
     o.set_action(.Some(sel(c"fire:")))
@@ -127,6 +129,7 @@ pub fn Obj.on_action(o: Obj, move b: objc.ObjcBlock<fn(Obj) -> ()>) needs { UI }
 /// Starts a display link, also while menus and scrolling track. Core Foundation knows the common
 /// modes by the address of their constant, so a copy of its text would add the link to no mode at all.
 pub fn Obj.start_link(link: Obj) needs { UI } { Kit.add_link(link, NSRunLoop.main_run_loop(), Kit.d_NSRunLoopCommonModes().read()) }
+
 /// Runs `changes` inside an animation group, then `done`. Change views through `animator()`.
 /// `timing` is a `CAMediaTimingFunction`.
 pub fn animate(seconds: f64, timing: Obj, move changes: objc.ObjcBlock<fn(Obj) -> ()>, move done: objc.ObjcBlock<fn() -> ()>) needs { UI } {
@@ -140,23 +143,19 @@ pub fn animate(seconds: f64, timing: Obj, move changes: objc.ObjcBlock<fn(Obj) -
     Kit.animation_group(NSAnimationContext.class_(), outer, finish)
     for b in [inner, finish, outer] { Kit.release(b) }
 }
-/// An image that draws itself for each scale and appearance. The callback gets the image's rectangle.
-pub fn drawn_image(size: objc.CgSize, move draw: objc.ObjcBlock<fn(move objc.CgRect) -> bool>) -> Obj needs { UI } {
-    let block = block_object(move draw)
-    let image = Kit.drawn_image(NSImage.class_(), size, false, block)
-    Kit.release(block)
-    image
-}
-/// Observes a notification for as long as `o` lives.
+/// Observes a notification for as long as `o` lives. The center forgets an observer that is gone.
 pub fn Obj.on_notification(o: Obj, name: str, sender: Option<Obj>, move b: objc.ObjcBlock<fn(Obj) -> ()>) needs { UI } {
-    let observer = make(observer_class())
-    let block = block_object(move b)
-    Kit.associate(observer, TARGET_BLOCK, block, 1)
-    Kit.release(block)
-    NSNotificationCenter.default_center().add_observer_selector_name_object(observer, sel(c"note:"), name, sender)
+    let observer = target_for(move b)
+    NSNotificationCenter.default_center().add_observer_selector_name_object(observer, sel(c"fire:"), name, sender)
     o.own(observer)
 }
 
+/// An object whose `fire:` runs `b` with the sender or the notification.
+priv fn target_for(move b: objc.ObjcBlock<fn(Obj) -> ()>) -> Obj needs { UI } {
+    let target = make(target_class())
+    Kit.associate(target, TARGET_BLOCK, keep(move b), 1)
+    target
+}
 priv fn target_class() -> Obj needs { UI } {
     if known(c"LCTarget") is .Some(k) { return k }
     let c = define(c"LCTarget", NSObject.class_())
@@ -165,30 +164,4 @@ priv fn target_class() -> Obj needs { UI } {
     })
     c.on(c"validateMenuItem:", On.ask_object() { _this, item => item.is_enabled() })
     c.done()
-}
-priv fn observer_class() -> Obj needs { UI } {
-    if known(c"LCObserver") is .Some(k) { return k }
-    let c = define(c"LCObserver", NSObject.class_())
-    let own = c.own
-    c.on(c"note:", On.object() { this, note =>
-        if Kit.associated(this, TARGET_BLOCK) is .Some(k) { CallObject { block: .Some(k) }.run(note) }
-    })
-    c.on(c"dealloc", On.run() { this =>
-        NSNotificationCenter.default_center().remove_observer(this)
-        Super.dealloc(this, own)
-    })
-    c.done()
-}
-
-/// An autoreleased block of any kind to keep with `set_extra`. Run it with the matching `Call…` struct.
-pub fn keep<Sig>(move b: objc.ObjcBlock<Sig>) -> Obj needs { UI } { Kit.autorelease(block_object(move b)) }
-/// An autoreleased block to keep with `set_extra`, and the way to run it.
-pub fn keep_object(move b: objc.ObjcBlock<fn(Obj) -> ()>) -> Obj needs { UI } { Kit.autorelease(block_object(move b)) }
-pub fn run_object(block: Obj, o: Obj) needs { UI } { CallObject { block: .Some(block) }.run(o) }
-/// Like `drawn_image`, with the origin at the top, which text needs to stand upright in a flipped view.
-pub fn flipped_image(size: objc.CgSize, move draw: objc.ObjcBlock<fn(move objc.CgRect) -> bool>) -> Obj needs { UI } {
-    let block = block_object(move draw)
-    let image = Kit.drawn_image(NSImage.class_(), size, true, block)
-    Kit.release(block)
-    image
 }

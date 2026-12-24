@@ -1,0 +1,19 @@
+/// Questions about rectangles.
+namespace kit
+
+pub fn contains(r: objc.CgRect, p: objc.CgPoint) -> bool {
+    p.x >= r.origin.x && p.y >= r.origin.y && p.x < r.origin.x + r.size.width && p.y < r.origin.y + r.size.height
+}
+/// Whether two rects share an area. An empty one never does.
+fn overlaps(a: objc.CgRect, b: objc.CgRect) -> bool {
+    let common = intersection(a, b)
+    common.size.width > 0.0 && common.size.height > 0.0
+}
+/// The area two rects share, or a rect without a size.
+fn intersection(a: objc.CgRect, b: objc.CgRect) -> objc.CgRect {
+    let x = a.origin.x.max(b.origin.x)
+    let y = a.origin.y.max(b.origin.y)
+    let right = (a.origin.x + a.size.width).min(b.origin.x + b.size.width)
+    let top = (a.origin.y + a.size.height).min(b.origin.y + b.size.height)
+    objc.CgRect.new(x, y, (right - x).max(0.0), (top - y).max(0.0))
+}

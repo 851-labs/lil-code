@@ -1,0 +1,11 @@
+/// Images that draw themselves for each scale and appearance.
+namespace mac
+
+/// The callback gets the image's rectangle, with the origin at the bottom.
+pub fn drawn_image(size: objc.CgSize, move draw: objc.ObjcBlock<fn(move objc.CgRect) -> bool>) -> Obj needs { UI } {
+    Kit.drawn_image(NSImage.class_(), size, false, keep(move draw))
+}
+/// The same with the origin at the top, which text needs to stand upright in a flipped view.
+pub fn flipped_image(size: objc.CgSize, move draw: objc.ObjcBlock<fn(move objc.CgRect) -> bool>) -> Obj needs { UI } {
+    Kit.drawn_image(NSImage.class_(), size, true, keep(move draw))
+}

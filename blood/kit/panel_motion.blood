@@ -55,15 +55,10 @@ pub fn PanelMotion.move_to(m: PanelMotion, destination: objc.CgPoint, animated: 
     // Commit the first frame with the click. Waiting for the display would leave the old
     // geometry in the click's transaction.
     let now = mac.Kit.now()
-    let slide = PanelSlide { from: s.value, to: destination, start: now, first_frame: 1.0 / frame_rate(s.view) }
+    let slide = PanelSlide { from: s.value, to: destination, start: now, first_frame: FrameClock.frame_seconds(s.view) }
     m.state().edit { s => s.slide = .Some(slide) }
     m.advance(now)
     s.clock.start()
-}
-priv fn frame_rate(view: mac.Obj) -> f64 needs { mac.UI } {
-    let .Some(window) = view.window() else { return 60.0 }
-    let .Some(screen) = window.screen() else { return 60.0 }
-    screen.maximum_frames_per_second().to_f64().max(60.0)
 }
 priv fn PanelMotion.advance(m: PanelMotion, time: f64) needs { mac.UI } {
     let s = m.state().get()

@@ -256,8 +256,7 @@ priv fn NavigationList.display_slot(l: NavigationList, slot: NavigationSlot, sel
     let o = l.options()
     let row = l.me().read({ s => s.mounted.lookup(slot.key) }) ?? l.mount(slot)
     let to = l.slot_frame(slot.origin, slot.bottom())
-    let now = row.view.frame()
-    if now.origin.y != to.origin.y || now.size.width != to.size.width || now.size.height != to.size.height { row.view.set_frame(to) }
+    if row.view.frame() != to { row.view.set_frame(to) }
     if o.style == NavigationStyle.Menu {
         // Filtering may leave space below the last result. Only round the row that actually
         // meets the bottom of the menu.
