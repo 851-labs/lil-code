@@ -1,0 +1,175 @@
+/// Keeps a window's views in step with its model.
+namespace client
+
+/// Shows what the model says now. The model calls it after every action that changed something.
+pub fn Content.refresh(c: Content) needs { mac.UI } {
+    let p = c.parts()
+    c.cancel_output()
+    let next = p.conversations.read { app => app.view_of_window() }
+    let previous = c.me().read({ s => s.shown.clone() })
+    let same_reader = !next.reader.is_empty() && c.me().read { s => s.reader == next.reader }
+    c.follow_history(next, previous.clone(), same_reader)
+    c.show_titles(p, next)
+    c.show_thread(p, next.thread.clone())
+    c.view.set_needs_layout(true)
+    if previous is .Some(before) && before == next.key { return }
+    let before = if previous is .Some(k) { k.thread.clone() } else { "" }
+    // Loading more of the same conversation must not take the keyboard from an arrow-key
+    // selection or from a control that someone reached in the meantime.
+    if same_reader && !next.key.thread.is_empty() && before == next.key.thread { return }
+    c.slide_composer(p, before.is_empty() != next.key.thread.is_empty())
+    p.composer.focus()
+}
+
+/// One reading of the model, so that a refresh never mixes two states.
+struct WindowView {
+    key: model.DraftKey
+    reader: str
+    thread: Option<model.Conversation>
+    project: str
+    path: str
+    agent: str
+    /// Whether the transcript's buttons can be used.
+    available: bool
+}
+priv fn model.App.view_of_window(app: model.App) -> WindowView {
+    WindowView {
+        key: app.draft_key()
+        reader: app.reader()
+        thread: open_thread(app)
+        project: if app.has_project() { app.project.clone() } else { "" }
+        path: if app.connected && app.has_project() { app.state.project_path.clone() } else { "" }
+        agent: app.agent()
+        available: if app.phase() is .Failed(_) { app.can_retry() } else if app.connected { app.state.can_decide } else { app.available() }
+    }
+}
+fn open_thread(app: model.App) -> Option<model.Conversation> {
+    let .Some(c) = app.current() else { return .None }
+    .Some(c.to_owned())
+}
+/// Whose conversations a connected window shows.
+priv fn model.App.reader(app: model.App) -> str { if app.state.directory is .Some(d) { "${d.device_id}/${d.reader_id}" } else { "" } }
+/// Who answers, for the transcript's spoken description.
+priv fn model.App.agent(app: model.App) -> str {
+    if app.connected && app.state.subscription { return "${app.state.subscription_name()} on this Mac" }
+    let submitted: Option<model.Draft> = if app.current() is .Some(c) { c.submitted.clone() } else { .None }
+    let identity = (submitted ?? app.draft()).identity
+    let account = if app.account() is .Some(a) { a.name.clone() } else { "Unknown account" }
+    "${identity.provider} · $account on ${identity.host.name()}"
+}
+
+/// Back and Forward only make sense for one reader and one workspace.
+priv fn Content.follow_history(c: Content, next: WindowView, previous: Option<model.DraftKey>, same_reader: bool) needs { mac.UI } {
+    let continues = c.me().read { s => s.reader == next.reader } && previous is .Some(before) && before.scope == next.key.scope
+    if !continues { c.parts().selection.me<ChangesSelection>().set(ChangesSelection {}) }
+    c.me().edit { s =>
+        let history = s.history.clone() ?? model.NavigationHistory.new(next.key)
+        if !continues {
+            history = model.NavigationHistory.new(next.key)
+        } else if (same_reader || next.key.thread.is_empty()) && history.current().thread == next.key.thread {
+            history.replace_current(next.key)
+        } else {
+            history.visit(next.key)
+        }
+        s.history = .Some(history)
+        s.shown = .Some(next.key.clone())
+        s.reader = next.reader.clone()
+    }
+}
+pub fn Content.can_go_back(c: Content) -> bool needs { mac.UI } { c.me().read { s => s.history is .Some(h) && h.can_go_back() } }
+pub fn Content.can_go_forward(c: Content) -> bool needs { mac.UI } { c.me().read { s => s.history is .Some(h) && h.can_go_forward() } }
+pub fn Content.navigate(c: Content, forward: bool) needs { mac.UI } {
+    let target = c.me().edit { s =>
+        let .Some(history) = s.history.clone() else { return Option<model.DraftKey>.None }
+        let target = if forward { history.forward() } else { history.back() }
+        s.history = .Some(history)
+        target
+    }
+    let .Some(key) = target else { return }
+    let p = c.parts()
+    p.conversations.perform(if key.thread.is_empty() { .NewThread } else { .Select(key.thread.clone()) })
+    p.composer.focus()
+}
+
+priv fn Content.show_titles(c: Content, p: ContentParts, next: WindowView) needs { mac.UI } {
+    let title = if next.thread is .Some(t) { t.title.clone() } else { "" }
+    p.titles.show(next.project, next.path, title, c.me().read({ s => s.note.clone() }))
+    if c.app_window() is .Some(shown) {
+        let name = p.titles.window_title()
+        if shown.window.title() != name { shown.window.set_title(name) }
+    }
+    p.titles.bar.view.set_needs_layout(true)
+}
+priv fn Content.show_thread(c: Content, p: ContentParts, thread: Option<model.Conversation>) needs { mac.UI } {
+    p.heading.set_hidden(thread is .Some(_))
+    p.context.view.set_hidden(thread is .Some(_))
+    c.update_inspector(thread)
+    p.sidebar.update()
+    p.composer.refresh()
+}
+
+/// The composer moves between the middle of a new conversation and the end of an open one.
+priv fn Content.slide_composer(c: Content, p: ContentParts, moves: bool) needs { mac.UI } {
+    let from = p.composer.view.frame()
+    c.view.layout_subtree_if_needed()
+    if !moves || !kit.FrameClock.can_animate(c.view) { return }
+    let to = p.composer.view.frame()
+    let slide = mac.CABasicAnimation.animation_with_key_path("transform.translation.y")
+    slide.set_from_value(.Some(mac.number(from.origin.y + from.size.height / 2.0 - to.origin.y - to.size.height / 2.0)))
+    slide.set_to_value(.Some(mac.number(0.0)))
+    slide.set_timing_function(.Some(mac.CAMediaTimingFunction.function_with_name(mac.kCAMediaTimingFunctionEaseOut())))
+    slide.set_duration(0.19)
+    for view in [p.composer.view, p.context.view] {
+        if !view.is_hidden() && view.layer_() is .Some(layer) { layer.add_animation_for_key(slide, "slide") }
+    }
+    if !p.heading.is_hidden() { fade_in(p.heading) }
+}
+priv fn fade_in(view: mac.Obj) needs { mac.UI } {
+    let fade = mac.CABasicAnimation.animation_with_key_path("opacity")
+    fade.set_from_value(.Some(mac.number(0.3)))
+    fade.set_to_value(.Some(mac.number(1.0)))
+    fade.set_duration(0.16)
+    if view.layer_() is .Some(layer) { layer.add_animation_for_key(fade, "reveal") }
+}
+
+/// Follows the choices from Settings and the sidebar's menu.
+fn Content.apply_preferences(c: Content) needs { mac.UI } {
+    let p = c.parts()
+    let animated = p.preferences.panel_animations()
+    p.sidebar.parts().list.set_animations_enabled(animated)
+    p.sidebar.set_shows_timestamps(p.preferences.show_timestamps())
+    if c.changes() is .Some(changes) { changes.list.set_animations_enabled(animated) }
+    if !animated { p.motion.finish() }
+}
+
+// Streaming output.
+
+/// Draws the latest output once, at the next display update, however often it arrives. A window
+/// off screen has no display clock, so it waits for the current event to end instead.
+fn Content.schedule_output(c: Content, thread: str) needs { mac.UI } {
+    let p = c.parts()
+    if p.conversations.read({ app => app.selected != thread }) || c.me().read({ s => s.output_pending }) { return }
+    c.me().edit { s => s.output_pending = true }
+    let visible = match c.view.window() { .Some(window) => window.is_visible(), .None => false }
+    if visible { p.output_clock.start(); return }
+    let _ = mac.Kit.retain(c.view)
+    mac.later(mac.Do.run() { =>
+        c.show_output()
+        mac.Kit.release(c.view)
+    })
+}
+fn Content.show_output(c: Content) needs { mac.UI } {
+    if !c.me().read({ s => s.output_pending }) { return }
+    c.cancel_output()
+}
+priv fn Content.cancel_output(c: Content) needs { mac.UI } {
+    c.parts().output_clock.stop()
+    c.me().edit { s => s.output_pending = false }
+}
+
+pub fn Content.start_draft(c: Content) needs { mac.UI } {
+    let p = c.parts()
+    p.palette.dismiss()
+    p.conversations.perform(.NewThread)
+    p.composer.focus()
+}

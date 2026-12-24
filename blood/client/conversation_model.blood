@@ -4,7 +4,7 @@
 /// or talks to a workspace gets the remaining effects from `on_effects`.
 namespace client
 
-@derive(Copy) pub struct ConversationModel { host: mac.Obj }
+@derive(Copy, Eq) pub struct ConversationModel { host: mac.Obj }
 struct SharedApp {
     app: model.App
     effects: Vec<model.Effect> = []

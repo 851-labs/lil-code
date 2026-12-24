@@ -1,35 +1,15 @@
+/// Starts the app. Until the live connection lands, every window works with samples.
 namespace app
 
-/// Until the client lands here: a window with one button.
-fn window() -> mac.Obj needs { mac.UI } {
-    let style = mac.NSWindowStyleMaskTitled | mac.NSWindowStyleMaskClosable | mac.NSWindowStyleMaskResizable
-    let w = mac.NSWindow.init_with_content_rect_style_mask_backing_defer(mac.rect(0.0, 0.0, 420.0, 240.0), style, mac.NSBackingStoreBuffered, false)
-    w.set_title("Lil Code")
-    let root = kit.surface()
-    kit.set_fill(root, .Some(mac.NSColor.window_background_color()))
-    let clicks = mac.Ref.new(0u64)
-    let button = kit.ActionButton.new(kit.ButtonLook { icon: "hammer", text: "Built with Blood", size: mac.NSControlSizeLarge })
-    button.on_press(mac.Do.object() { _sender =>
-        clicks.edit { n => n += 1 }
-        button.caption("Pressed ${clicks.get()}")
-    })
-    root.add_subview(button.view)
-    w.set_content_view(.Some(root))
-    kit.place(button.view, 120.0, 100.0, button.fitted(), 32.0)
-    w
-}
-fn start(review: bool) needs { mac.UI } {
-    let app = mac.app()
-    let _ = app.set_activation_policy(if review { mac.NSApplicationActivationPolicyProhibited } else { mac.NSApplicationActivationPolicyRegular })
-    let w = window()
+priv fn start(review: bool) needs { mac.UI } {
     if review {
-        let _ = mac.capture(w.content_view() ?? w, "build/review.png")
+        let _ = mac.app().set_activation_policy(mac.NSApplicationActivationPolicyProhibited)
+        client.review("build/review")
         return
     }
-    w.center()
-    w.make_key_and_order_front(.None)
-    app.activate()
-    app.run()
+    let preferences = client.DisplayPreferences.new(.Some(mac.NSUserDefaults.init_with_suite_name(client.DEFAULTS_DOMAIN)))
+    let conversations = client.ConversationModel.new(model.App.sample(model.MockClient {}))
+    client.Application.new(preferences, .None).run(conversations)
 }
 pub fn main() needs { std.sys.Env } {
     let review = std.os.args().contains("--review")

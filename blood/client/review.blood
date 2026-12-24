@@ -1,0 +1,82 @@
+/// Draws the app's main states into PNG files, from a window that is never on screen.
+namespace client
+
+struct Review { shown: ConversationWindow, folder: str }
+
+/// Nothing here is saved, activated or sent. The drawings are named after the Swift app's.
+pub fn review(folder: str) needs { mac.UI } {
+    // Compare with drawings of the same appearance, whatever this Mac uses.
+    mac.app().set_appearance(mac.NSAppearance.appearance_named(mac.NSAppearanceNameDarkAqua()))
+    let _ = mac.NSFileManager.default_manager().create_directory_at_path(folder)
+    let conversations = ConversationModel.new(model.App.sample(model.MockClient {}))
+    conversations.perform(.NewThread)
+    let app = Application.new(DisplayPreferences.new(.None), .None)
+    let r = Review { shown: app.open(conversations, 1220.0, 840.0), folder: folder.clone() }
+    r.draw_panes()
+    r.draw_settings()
+    r.draw_turns()
+    r.draw_compact()
+    r.draw_streaming()
+}
+priv fn Review.act(r: Review, action: model.Action) needs { mac.UI } { r.shown.conversations.perform(action) }
+priv fn Review.open_thread(r: Review, index: u64) needs { mac.UI } { r.act(.Select(r.shown.conversations.read({ app => app.threads[index].id.clone() }).clone())) }
+priv fn Review.resize(r: Review, width: f64, height: f64) needs { mac.UI } { r.shown.window.window.set_content_size(mac.size(width, height)) }
+
+priv fn Review.draw_panes(r: Review) needs { mac.UI } {
+    let c = r.shown.content
+    r.capture("new-thread")
+    r.open_thread(0)
+    r.capture("conversation")
+    c.toggle_changes()
+    r.capture("changes")
+    c.resize_inspector(465.0)
+    r.capture("wide-inspector")
+    c.reset_inspector()
+    c.toggle_changes()
+    c.toggle_commands()
+    r.capture("commands")
+    c.toggle_commands()
+}
+priv fn Review.draw_settings(r: Review) needs { mac.UI } {}
+priv fn Review.draw_turns(r: Review) needs { mac.UI } {
+    r.shown.content.toggle_sidebar()
+    r.capture("no-sidebar")
+    r.shown.content.toggle_sidebar()
+    r.open_thread(2)
+    r.capture("approval")
+    r.open_thread(7)
+    r.capture("failure")
+}
+priv fn Review.draw_compact(r: Review) needs { mac.UI } {
+    r.resize(760.0, 560.0)
+    for action in [model.Action.NewThread, .ChooseProject("lil-code"), .Location(.Worktree), .Host(.Mini)] { r.act(action) }
+    r.capture("compact-disconnected")
+    r.act(.Account("personal"))
+    r.act(.Access(.ReadOnly))
+    let editor = r.shown.content.parts().composer.editor()
+    editor.insert_text_replacement_range(mac.ns("Please review the keyboard shortcuts and the sidebar focus behavior."), mac.range(0, 0))
+    r.capture("compact-draft")
+    r.open_thread(0)
+    r.capture("compact-conversation")
+    r.shown.content.toggle_changes()
+    r.capture("compact-changes")
+    r.shown.content.toggle_changes()
+}
+priv fn Review.draw_streaming(r: Review) needs { mac.UI } {
+    r.act(.NewThread)
+    r.act(.ChooseProject("lil-code"))
+    r.resize(1220.0, 840.0)
+    r.shown.content.parts().composer.send()
+    r.capture("streaming")
+    r.act(.Stop)
+}
+
+priv fn Review.capture(r: Review, name: str) needs { mac.UI } { r.capture_window(r.shown.window.window, name) }
+priv fn Review.capture_window(r: Review, window: mac.Obj, name: str) needs { mac.UI } {
+    let sidebar = r.shown.content.parts().sidebar.parts()
+    window.layout_if_needed()
+    r.shown.content.view.layout_subtree_if_needed()
+    let .Some(content) = window.content_view() else { return }
+    let path = "${r.folder}/$name.png"
+    assert snapshot(content.superview() ?? content, .Some(SnapshotSidebar { pane: sidebar.pane, list: sidebar.list.view, top_padding: sidebar.list.top_padding() }), path)
+}

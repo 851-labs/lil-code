@@ -1,0 +1,130 @@
+/// The app: its windows, its menus and what they share.
+namespace client
+
+/// The delegate of `NSApp`. The caller keeps `delegate` while the app runs.
+@derive(Copy, Eq) pub struct Application { pub delegate: mac.Obj }
+/// One conversation window. `host` is its delegate and keeps everything else alive.
+@derive(Copy, Eq) pub struct ConversationWindow { host: mac.Obj, pub window: AppWindow, pub content: Content, pub conversations: ConversationModel }
+struct ApplicationState {
+    preferences: DisplayPreferences
+    link: Option<WorkspaceLink>
+    windows: Vec<ConversationWindow> = []
+    /// The window that commands go to, also while Settings is in front.
+    front: Option<ConversationWindow> = .None
+}
+@derive(Copy) struct WindowHost { app: Application, shown: ConversationWindow }
+
+/// Review and the gallery pass no `link`, and preferences without a defaults domain.
+pub fn Application.new(preferences: DisplayPreferences, link: Option<WorkspaceLink>) -> Application needs { mac.UI } {
+    let app = Application { delegate: mac.make(application_class()) }
+    app.delegate.own(preferences.owner())
+    let _ = app.delegate.put(ApplicationState { preferences, link })
+    app
+}
+priv fn Application.me(a: Application) -> mac.Ref<ApplicationState> needs { mac.UI } { a.delegate.me<ApplicationState>() }
+pub fn Application.windows(a: Application) -> Vec<ConversationWindow> needs { mac.UI } { a.me().read { s => s.windows.clone() } }
+/// The window that commands go to.
+pub fn Application.front(a: Application) -> Option<ConversationWindow> needs { mac.UI } { a.me().read { s => s.front } }
+
+/// Makes a window for `conversations`. It isn't on screen yet.
+pub fn Application.open(a: Application, conversations: ConversationModel, width: f64, height: f64) -> ConversationWindow needs { mac.UI } {
+    let (preferences, link) = a.me().read { s => (s.preferences, s.link) }
+    conversations.serve(link)
+    let content = Content.new(conversations, preferences)
+    let window = make_window(content, width, height)
+    let host = mac.make(window_host_class())
+    let shown = ConversationWindow { host, window, content, conversations }
+    host.own(window.window)
+    host.own(conversations.owner())
+    let _ = host.put(WindowHost { app: a, shown })
+    window.window.set_delegate(.Some(host))
+    window.window.set_tabbing_mode(mac.NSWindowTabbingModeDisallowed)
+    content.on_open_settings(mac.Do.index() { page => shown.open_settings(page) })
+    content.on_model_change(mac.Do.run() { => shown.refresh_settings() })
+    a.delegate.own(host)
+    a.me().edit { s =>
+        s.windows.push(shown)
+        s.front = .Some(shown)
+    }
+    shown
+}
+/// Puts a window on screen, beside `after` when there is one.
+pub fn ConversationWindow.show(w: ConversationWindow, after: Option<ConversationWindow>) needs { mac.UI } {
+    let window = w.window.window
+    if after is .Some(other) {
+        let frame = other.window.window.frame()
+        let _ = window.cascade_top_left_from_point(other.window.window.cascade_top_left_from_point(mac.point(frame.origin.x, frame.origin.y + frame.size.height)))
+    } else {
+        window.center()
+    }
+    window.make_key_and_order_front(.None)
+    w.content.parts().composer.focus()
+}
+/// The size of a new window: comfortable, and smaller than the screen.
+pub fn window_size() -> objc.CgSize needs { mac.UI } {
+    let screen = match mac.NSScreen.main_screen() { .Some(s) => s.visible_frame().size, .None => mac.size(1440.0, 900.0) }
+    mac.size((screen.width - 60.0).min(1240.0), (screen.height - 50.0).min(860.0))
+}
+
+/// Runs the app until it quits, with one window for `conversations`.
+pub fn Application.run(a: Application, conversations: ConversationModel) needs { mac.UI } {
+    let app = mac.app()
+    let _ = app.set_activation_policy(mac.NSApplicationActivationPolicyRegular)
+    app.set_delegate(.Some(a.delegate))
+    let size = window_size()
+    let first = a.open(conversations, size.width, size.height)
+    let menus = a.make_menus()
+    app.set_main_menu(.Some(menus.bar))
+    app.set_windows_menu(.Some(menus.windows))
+    first.show(.None)
+    app.activate()
+    app.run()
+}
+
+// Settings.
+
+fn ConversationWindow.is_connected(w: ConversationWindow) -> bool needs { mac.UI } { w.conversations.read { app => app.connected } }
+/// Opens Settings at a section's index, or where it was. A workspace has a window of its own for it.
+pub fn ConversationWindow.open_settings(w: ConversationWindow, page: i64) needs { mac.UI } {
+    w.content.parts().palette.dismiss()
+    if w.is_connected() { w.conversations.send(.Recover(.Setup)) }
+}
+priv fn ConversationWindow.refresh_settings(w: ConversationWindow) needs { mac.UI } {}
+priv fn ConversationWindow.close_settings(w: ConversationWindow) needs { mac.UI } {}
+/// Whether Settings has the keyboard. The window's own commands wait then.
+fn ConversationWindow.settings_in_front(w: ConversationWindow) -> bool needs { mac.UI } { false }
+
+// Closing.
+
+priv fn ConversationWindow.closed(w: ConversationWindow, a: Application) needs { mac.UI } {
+    w.content.close()
+    w.close_settings()
+    let left = [other for other in a.windows() if other != w]
+    let front: Option<ConversationWindow> = if a.front() != .Some(w) { a.front() } else if left.is_empty() { .None } else { .Some(left[left.len() - 1]) }
+    a.me().edit { s =>
+        s.windows = left.clone()
+        s.front = front
+    }
+}
+
+priv fn application_class() -> mac.Obj needs { mac.UI } {
+    if mac.known(c"LCApplication") is .Some(k) { return k }
+    let c = mac.define(c"LCApplication", mac.NSObject.class_())
+    c.adopt(c"NSApplicationDelegate")
+    c.on(c"applicationShouldTerminateAfterLastWindowClosed:", mac.On.ask_object() { _this, _app => true })
+    c.done()
+}
+priv fn window_host_class() -> mac.Obj needs { mac.UI } {
+    if mac.known(c"LCWindowHost") is .Some(k) { return k }
+    let c = mac.define(c"LCWindowHost", mac.NSObject.class_())
+    c.adopt(c"NSWindowDelegate")
+    c.on(c"windowDidBecomeMain:", mac.On.object() { this, _note =>
+        let host = this.me<WindowHost>().get()
+        host.app.me().edit { s => s.front = .Some(host.shown) }
+    })
+    c.on(c"windowWillClose:", mac.On.object() { this, _note =>
+        let host = this.me<WindowHost>().get()
+        host.shown.closed(host.app)
+    })
+    c.done()
+}

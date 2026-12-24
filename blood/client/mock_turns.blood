@@ -6,12 +6,11 @@ pub fn ConversationModel.simulate(m: ConversationModel) needs { mac.UI } {
     m.on_effects(mac.Do.run() { => m.play_turns() })
 }
 priv fn ConversationModel.play_turns(m: ConversationModel) needs { mac.UI } {
-    for effect in m.take_effects() {
-        if effect is .Run(turn) {
-            let play = mac.Ref.new(Playback { thread: turn.thread.clone(), run: turn.run, steps: model.MockClient.run(turn) })
-            m.schedule(play)
-        }
-    }
+    for effect in m.take_effects() { if effect is .Run(turn) { m.play(turn) } }
+}
+/// Plays one turn. Stopping it, or a retry, ends the playback early.
+fn ConversationModel.play(m: ConversationModel, turn: model.Turn) needs { mac.UI } {
+    m.schedule(mac.Ref.new(Playback { thread: turn.thread.clone(), run: turn.run, steps: model.MockClient.run(turn) }))
 }
 
 struct Playback { thread: str, run: u64, steps: Vec<model.Step>, next: u64 = 0 }

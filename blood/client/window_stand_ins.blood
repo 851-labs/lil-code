@@ -1,0 +1,20 @@
+/// Holds the places of views that haven't been ported yet.
+namespace client
+
+const TRANSCRIPT_WIDTH: f64 = 736.0
+
+/// An empty page. The toolbar still needs its scroll view.
+@derive(Copy) struct TranscriptStandIn { view: mac.Obj, scroll: mac.Obj }
+fn TranscriptStandIn.new() -> TranscriptStandIn needs { mac.UI } {
+    let view = kit.surface()
+    let scroll = kit.scroll_view(kit.surface(), true)
+    view.add_subview(scroll)
+    kit.on_layout(view, mac.Do.object() { this => scroll.set_frame(this.bounds()) })
+    TranscriptStandIn { view, scroll }
+}
+
+@derive(Copy) struct ContextBarStandIn { view: mac.Obj }
+fn ContextBarStandIn.new() -> ContextBarStandIn needs { mac.UI } { ContextBarStandIn { view: kit.surface() } }
+
+/// The pages of Settings. Delete this when `settings.blood` arrives with the real one.
+@derive(Copy, Eq) pub enum SettingsSection { General, Accounts, Shortcuts }

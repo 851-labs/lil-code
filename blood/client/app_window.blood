@@ -1,7 +1,7 @@
 /// A window whose toolbar owns the titles, and whose content view owns the movable panes.
 namespace client
 
-@derive(Copy) pub struct AppWindow { pub window: mac.Obj }
+@derive(Copy, Eq) pub struct AppWindow { pub window: mac.Obj }
 struct WindowState {
     toolbar_controls: Vec<mac.Obj>
     toolbar: Option<NavigationToolbar> = .None

@@ -19,6 +19,7 @@
     fn cf_string(alloc: u64, bytes: [u8], encoding: u32, external: bool) -> Obj = "CFStringCreateWithBytes"
     fn associate(o: Obj, key: u64, value: Obj, policy: u64) = "objc_setAssociatedObject"
     fn associated(o: Obj, key: u64) -> Option<Obj> = "objc_getAssociatedObject"
+    fn dissociate(o: Obj, key: u64, nothing: Option<Obj>, policy: u64) = "objc_setAssociatedObject"
     fn find_class(name: std.ffi.CStr) -> Option<Obj> = "objc_getClass"
     fn allocate_class(parent: Obj, name: std.ffi.CStr, extra: u64) -> Obj = "objc_allocateClassPair"
     fn register_class(c: Obj) = "objc_registerClassPair"

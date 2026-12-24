@@ -1,0 +1,98 @@
+/// What a window's command palette offers.
+namespace client
+
+/// Opens the palette, or closes an open one.
+pub fn Content.toggle_commands(c: Content) needs { mac.UI } {
+    let palette = c.parts().palette
+    if palette.is_open() { palette.dismiss(); return }
+    c.view.layout_subtree_if_needed()
+    palette.present(c.palette_actions(), "")
+}
+
+priv fn command(icon: str, title: str, hint: str, keywords: str, run: mac.Call) -> kit.PaletteAction {
+    kit.PaletteAction { title: title.clone(), icon: icon.clone(), hint: hint.clone(), keywords: keywords.clone(), run }
+}
+fn Content.palette_actions(c: Content) -> Vec<kit.PaletteAction> needs { mac.UI } {
+    let p = c.parts()
+    let actions = [command("square.and.pencil", "New thread", Shortcut.NewThread.hint(), "create conversation", mac.new_call(mac.Do.run() { => c.start_draft() }))]
+    actions.append_move(c.turn_actions(p))
+    actions.append_move(c.window_actions(p))
+    actions.append_move(draft_actions(p))
+    actions.append_move(c.history_actions(p))
+    actions
+}
+/// What the open conversation's latest turn allows, then its inspector.
+priv fn Content.turn_actions(c: Content, p: ContentParts) -> Vec<kit.PaletteAction> needs { mac.UI } {
+    let m = p.conversations
+    let thread = mac.ns(m.read({ app => app.selected.clone() }).clone())
+    if thread.length() == 0 { return [] }
+    c.view.set_extra(c"commandThread", .Some(thread))
+    let (stops, retries, waits) = m.read { app => (app.can_stop(), app.can_retry(), app.phase() is .Waiting(_)) }
+    let actions: Vec<kit.PaletteAction> = []
+    if stops { actions.push(command("stop.circle", "Stop current turn", Shortcut.Stop.hint(), "", mac.new_call(mac.Do.run() { => c.stop_shown_thread() }))) }
+    if retries { actions.push(command("arrow.clockwise", "Retry failed turn", "", "", mac.new_call(mac.Do.run() { => m.perform(.Retry(c.command_thread())) }))) }
+    if waits { actions.push(command("checkmark.shield", "Review approval", Shortcut.Review.hint(), "", mac.new_call(mac.Do.run() { => c.review_request() }))) }
+    let title = if c.panes().reviewing { "Hide inspector" } else { "Show inspector" }
+    actions.push(command("sidebar.right", title, Shortcut.Inspector.hint(), "review changes diff files patch", mac.new_call(mac.Do.run() { => c.toggle_changes() })))
+    actions
+}
+/// The conversation that was open when the palette was. A command must not reach another one.
+priv fn Content.command_thread(c: Content) -> str needs { mac.UI } { mac.text_maybe(c.view.extra(c"commandThread")) }
+priv fn Content.stop_shown_thread(c: Content) needs { mac.UI } {
+    let m = c.parts().conversations
+    let thread = c.command_thread()
+    if m.read({ app => app.selected == thread }) { m.perform(.Stop) }
+}
+priv fn Content.window_actions(c: Content, p: ContentParts) -> Vec<kit.PaletteAction> needs { mac.UI } {
+    let title = if p.motion.target().x == 0.0 { "Show sidebar" } else { "Hide sidebar" }
+    let actions = [
+        command("gearshape", "Settings…", Shortcut.Settings.hint(), "preferences general shortcuts", mac.new_call(mac.Do.run() { => c.open_settings(.Some(.General)) }))
+        command("person.crop.circle", "Manage accounts", "", "host connections provider", mac.new_call(mac.Do.run() { => c.open_settings(.Some(.Accounts)) }))
+        command("sidebar.left", title, Shortcut.Sidebar.hint(), "", mac.new_call(mac.Do.run() { => c.toggle_sidebar() }))
+    ]
+    if !c.is_new() { actions.push(command("arrow.down.to.line", "Jump to latest message", "", "", mac.new_call(mac.Do.run() { => c.show_latest() }))) }
+    actions
+}
+/// Choices for the next message.
+priv fn draft_actions(p: ContentParts) -> Vec<kit.PaletteAction> needs { mac.UI } {
+    let m = p.conversations
+    let actions: Vec<kit.PaletteAction> = []
+    let (chooses_place, is_local) = m.read { app => (app.can_choose_location(), app.draft().location == model.Location.Local) }
+    if chooses_place {
+        let place = if is_local { model.Location.Worktree } else { model.Location.Local }
+        actions.push(command("arrow.triangle.branch", "Use ${place.name()}", "", "location checkout", mac.new_call(mac.Do.run() { => m.perform(.Location(place)) })))
+    }
+    for access in m.read({ app => app.other_access() }) { actions.push(access_action(m, access)) }
+    actions
+}
+priv fn model.App.other_access(app: model.App) -> Vec<model.Access> {
+    if !app.can_choose_access() { return [] }
+    let now = app.draft().access
+    [access for access in app.access_options() if access != now]
+}
+priv fn access_action(m: ConversationModel, access: model.Access) -> kit.PaletteAction needs { mac.UI } {
+    command("checkmark.shield", access.name(), "Access", "", mac.new_call(mac.Do.run() { => m.perform(.Access(access)) }))
+}
+priv fn Content.history_actions(c: Content, p: ContentParts) -> Vec<kit.PaletteAction> needs { mac.UI } {
+    let actions: Vec<kit.PaletteAction> = []
+    if c.can_go_back() { actions.push(command("chevron.backward", "Back", Shortcut.Back.hint(), "history previous", mac.new_call(mac.Do.run() { => c.navigate(false) }))) }
+    if c.can_go_forward() { actions.push(command("chevron.forward", "Forward", Shortcut.Forward.hint(), "history next", mac.new_call(mac.Do.run() { => c.navigate(true) }))) }
+    if !p.sidebar.visible_threads().is_empty() {
+        actions.push(command("arrow.up", "Previous sidebar item", Shortcut.PreviousItem.hint(), "thread", mac.new_call(mac.Do.run() { => p.sidebar.advance(false) })))
+        actions.push(command("arrow.down", "Next sidebar item", Shortcut.NextItem.hint(), "thread", mac.new_call(mac.Do.run() { => p.sidebar.advance(true) })))
+    }
+    actions
+}
+
+/// Moves the keyboard to the request that waits for an answer.
+pub fn Content.review_request(c: Content) needs { mac.UI } {}
+priv fn Content.show_latest(c: Content) needs { mac.UI } {}
+/// Answers it, as the buttons at the end of the transcript do.
+fn Content.answer_request(c: Content, allow: bool) needs { mac.UI } {
+    let p = c.parts()
+    let asked = p.conversations.read { app =>
+        if app.phase() is .Waiting(approval) { Option.Some(model.Action.Respond { thread: app.selected.clone(), approval: approval.clone(), allow }) } else { Option.None }
+    }
+    if asked is .Some(action) { p.conversations.perform(action.clone()) }
+    p.composer.focus()
+}

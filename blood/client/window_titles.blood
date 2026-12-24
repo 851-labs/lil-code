@@ -1,0 +1,59 @@
+/// The project and the conversation, in the toolbar. They follow the moving panes.
+namespace client
+
+@derive(Copy) struct WindowTitles { bar: ToolbarTitle, project: mac.Obj, slash: mac.Obj, thread: mac.Obj }
+
+fn WindowTitles.new() -> WindowTitles needs { mac.UI } {
+    let gray = mac.NSColor.secondary_label_color()
+    let t = WindowTitles {
+        bar: ToolbarTitle.new()
+        project: kit.label("", 14.0, gray, mac.NSFontWeightRegular())
+        slash: kit.label("/", 14.0, gray, mac.NSFontWeightRegular())
+        thread: kit.label("", 14.0, mac.NSColor.label_color(), mac.NSFontWeightMedium())
+    }
+    t.project.set_line_break_mode(mac.NSLineBreakByTruncatingMiddle)
+    t.slash.set_accessibility_element(false)
+    t.thread.set_allows_expansion_tool_tips(true)
+    kit.add(t.bar.view, [t.project, t.slash, t.thread])
+    t
+}
+/// An empty `project` stands for none, and an empty `thread` for a new conversation.
+fn WindowTitles.show(t: WindowTitles, project: str, path: str, thread: str, note: str) needs { mac.UI } {
+    t.project.set_string_value(project)
+    t.project.set_tool_tip(path)
+    t.project.set_accessibility_help(path)
+    t.thread.set_string_value("${if thread.is_empty() { "New Thread" } else { thread }}$note")
+    t.thread.set_text_color(.Some(if thread.is_empty() { mac.NSColor.secondary_label_color() } else { mac.NSColor.label_color() }))
+}
+fn WindowTitles.window_title(t: WindowTitles) -> str needs { mac.UI } {
+    let project = t.project.string_value()
+    let prefix = if project.is_empty() { "" } else { "$project / " }
+    "$prefix${t.thread.string_value()} — $APP_NAME"
+}
+
+/// Arranges the titles before `end`, and says where the area begins.
+fn WindowTitles.arrange(t: WindowTitles, end: f64) needs { mac.UI } {
+    let area = t.bar.area()
+    let gap = 8.0
+    let slash = t.slash.fitting_size().width.ceil()
+    let space = end - area.origin.x - slash - 2.0 * gap
+    let x = area.origin.x
+    let bare = t.project.string_value().is_empty() || space < 72.0
+    t.project.set_hidden(bare)
+    t.slash.set_hidden(bare)
+    if !bare {
+        // Keep more room for the conversation when both names need truncation.
+        let limit = (space * 0.4).floor().max(space - t.thread.fitting_size().width.ceil())
+        let width = t.project.fitting_size().width.ceil().min(limit)
+        place_title(t.project, area, x, width)
+        place_title(t.slash, area, x + width + gap, slash)
+        x += width + slash + 2.0 * gap
+    }
+    place_title(t.thread, area, x, end - x)
+}
+/// The window already aligned this area. Rounding again inside a half-point toolbar
+/// origin would move the labels toward the inspector.
+fn place_title(label: mac.Obj, area: objc.CgRect, x: f64, width: f64) needs { mac.UI } {
+    let next = mac.rect(x, area.origin.y, width.max(0.0), area.size.height)
+    if label.frame() != next { label.set_frame(next) }
+}
