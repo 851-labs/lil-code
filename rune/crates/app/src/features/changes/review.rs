@@ -104,10 +104,7 @@ pub(super) fn commit(app: &mut App) {
         move |app, result: Result<GitCommitted, _>| {
             if let Ok(made) = &result {
                 app.notify(format!("Committed {}", words::sha(&made.commit)));
-                typed(app, &place, |draft, _| draft.committed(&message));
-                if super::at(app, &place) && tree(app).review.take().is_some() {
-                    app.follow = Some(("tree-refresh".into(), &["commit-form", "review-body"]));
-                }
+                committed(app, &place, &message);
             }
             tree::wrote(
                 app,
@@ -119,6 +116,25 @@ pub(super) fn commit(app: &mut App) {
             );
         },
     );
+}
+
+/// The server has this message, so its form is done.
+fn committed(app: &mut App, place: &super::Place, message: &str) {
+    typed(app, place, |draft, _| draft.committed(message));
+    if super::at(app, place) && tree(app).review.take().is_some() {
+        app.follow = Some(("tree-refresh".into(), &["commit-form", "review-body"]));
+    }
+}
+
+/// A commit whose first answer was lost.
+pub(super) fn resumed(app: &mut App, item: &lil_rune_core::Prepared) {
+    if item.method != methods::GIT_COMMIT.name() {
+        return;
+    }
+    let Ok(input) = item.value() else { return };
+    if let (Some(place), Some(message)) = (super::meant(&input), input["message"].as_str()) {
+        committed(app, &place, message);
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]

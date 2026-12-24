@@ -1084,6 +1084,19 @@ impl App {
         self.follow = Some((key, &["recovery"]));
     }
 
+    /// Whether a command like this is on its way, or may have been done.
+    pub fn awaits(&self, method: &str) -> bool {
+        let unclear = self.unresolved.iter().map(|entry| &entry.item);
+        let mut open = unclear.chain(&self.sending);
+        open.any(|item| item.method == method)
+    }
+
+    /// Whether the server did something since that undid this.
+    pub fn ended(&self, item: &Prepared, by: &str) -> bool {
+        let mut chosen = self.chosen.iter().filter(|new| new.method == by);
+        chosen.any(|new| undoes(new, item)) && !self.awaits(by)
+    }
+
     fn unresolved_mut(&mut self, request_id: &str) -> Option<&mut Unresolved> {
         self.unresolved
             .iter_mut()
@@ -1208,6 +1221,15 @@ fn choice(item: &Prepared) -> Option<Choice> {
         }
         // The server keeps one invitation, so a newer one ends the last.
         "device.invite" => ("invitation".into(), all(&["value"])),
+        // It also ends any invitation, but a newer one says nothing about it.
+        "device.revoke" => {
+            let device = format!("device {}", text("deviceId")?);
+            return Some(Choice {
+                thing: "invitation".into(),
+                decides: vec!["value".into(), device],
+                writes: vec![],
+            });
+        }
         "extension.enable" | "extension.revoke" => {
             let (project, path) = (text("projectId")?, text("path")?);
             (format!("extension {project} {path}"), all(&["approval"]))

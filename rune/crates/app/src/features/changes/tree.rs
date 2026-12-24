@@ -46,6 +46,11 @@ impl Draft {
         }
     }
 
+    /// The server has this branch. Another name typed since then stays.
+    fn branched(&mut self, name: &str) {
+        self.branch.take_if(|branch| branch.text.trim() == name);
+    }
+
     pub fn author_typed(&self, saved: &Saved) -> bool {
         let now = (self.name.text.trim(), self.email.text.trim());
         let is = |name: &str, email: &str| now == (name, email);
@@ -480,9 +485,7 @@ fn branch(app: &mut App, name: String, create: bool) {
         if result.is_ok() {
             let shown = words::name(&name);
             if create {
-                typed(app, &place, |draft, _| {
-                    draft.branch.take_if(|branch| branch.text.trim() == name);
-                });
+                typed(app, &place, |draft, _| draft.branched(&name));
                 app.notify(if status.branch.is_none() && !status.files.is_empty() {
                     // Switching needs a clean checkout, and the branch won't
                     // follow a commit made after it.
@@ -496,6 +499,17 @@ fn branch(app: &mut App, name: String, create: bool) {
         }
         wrote(app, &place, request_id, intent, status, result.err());
     });
+}
+
+/// A branch whose first answer was lost.
+pub(super) fn resumed(app: &mut App, item: &lil_rune_core::Prepared) {
+    if item.method != methods::GIT_BRANCH_CREATE.name() {
+        return;
+    }
+    let Ok(input) = item.value() else { return };
+    if let (Some(place), Some(name)) = (super::meant(&input), input["name"].as_str()) {
+        typed(app, &place, |draft, _| draft.branched(name));
+    }
 }
 
 /// Why Git would refuse this name. The server has the final say.

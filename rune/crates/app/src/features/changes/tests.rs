@@ -2570,3 +2570,59 @@ fn reconnecting_goes_on_with_a_pull_request() {
     assert!(ui.shows("textbox", "Description"));
     assert!(ui.tree().contains("Say hello"), "{}", ui.tree());
 }
+
+#[test]
+fn a_commit_confirmed_later_clears_its_message() {
+    use crate::recovery::{LOSE_REPLY, PASS};
+    let (mut ui, relay) = relayed(Server::start());
+    let project = ui.project("sample");
+    let repo = root(&ui, "sample");
+    let thread = edited(&ui, &project, |_| {});
+    fs::write(repo.join("README.md"), "one\n").unwrap();
+    git(&repo, &["add", "README.md"]);
+    show(&mut ui, &thread);
+    view(&mut ui, View::Tree);
+    press(&mut ui, "Review and commit");
+    ui.fill("Commit message", "Only once");
+    ui.fill("Author name", NAME);
+    ui.fill("Author email", EMAIL);
+    ready(&mut ui);
+    ui.until("the patch", |app| {
+        let review = app.features.changes.tree.review.as_ref();
+        review.is_some_and(|review| !review.busy())
+    });
+    relay.set(LOSE_REPLY);
+    press(&mut ui, "Commit to main");
+    ui.until("the loss", |app| app.unresolved.len() == 1);
+    relay.set(PASS);
+    ui.until("the stream", |app| app.live);
+    press(&mut ui, "Retry same request");
+    ui.until("the answer", |app| app.unresolved.is_empty());
+    loaded(&mut ui);
+    assert_eq!(git(&repo, &["rev-list", "--count", "HEAD"]), "2");
+    assert!(ui.app().features.changes.tree.review.is_none());
+    assert!(unsaved(&mut ui).is_empty(), "{:?}", unsaved(&mut ui));
+    assert_eq!(ui.app().features.changes.tree.draft.message.text, "");
+}
+
+#[test]
+fn a_branch_confirmed_later_closes_its_field() {
+    use crate::recovery::{LOSE_REPLY, PASS};
+    let (mut ui, relay) = relayed(Server::start());
+    let project = ui.project("sample");
+    let thread = edited(&ui, &project, |_| {});
+    show(&mut ui, &thread);
+    view(&mut ui, View::Tree);
+    press(&mut ui, "New branch");
+    ui.fill("New branch name", "feature/one");
+    ready(&mut ui);
+    relay.set(LOSE_REPLY);
+    press(&mut ui, "Create");
+    ui.until("the loss", |app| app.unresolved.len() == 1);
+    relay.set(PASS);
+    ui.until("the stream", |app| app.live);
+    press(&mut ui, "Retry same request");
+    ui.until("the answer", |app| app.unresolved.is_empty());
+    loaded(&mut ui);
+    assert!(unsaved(&mut ui).is_empty(), "{:?}", unsaved(&mut ui));
+}

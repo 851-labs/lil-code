@@ -218,9 +218,20 @@ fn typed(app: &mut App, place: &Place, change: impl FnOnce(&mut tree::Draft, &mu
     }
 }
 
+/// The checkout a command was for.
+fn meant(input: &Value) -> Option<Place> {
+    let text = |name: &str| input[name].as_str().map(str::to_owned);
+    Some(Place {
+        project: text("projectId")?,
+        thread: text("threadId"),
+    })
+}
+
 /// The server did this after all. Its first answer was lost.
 pub fn resumed(app: &mut App, item: &Prepared, value: &Value) {
     pulls::resumed(app, item, value);
+    review::resumed(app, item);
+    tree::resumed(app, item);
     restore::resumed(app, item);
 }
 

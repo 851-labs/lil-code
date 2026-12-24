@@ -95,14 +95,14 @@ pub(super) struct State {
     pub failure: Option<Failure>,
 
     pub invitation: Option<Shown>,
-    inviting: bool,
+    pub inviting: bool,
     pub invite_failure: Option<Failure>,
 
     pub code: Code,
     pub joining: bool,
     pub join_failure: Option<Failure>,
 
-    removing: Option<String>,
+    pub removing: Option<String>,
     pub remove_failure: Option<Failure>,
 
     watch: Option<AbortHandle>,
@@ -209,7 +209,27 @@ pub(super) fn watch(app: &mut App) {
 
 // Actions
 
-fn invite(app: &mut App) {
+/// A removal ends every invitation the server has by then. One made before its
+/// answer could be either, so none is made until that's known.
+fn removing(app: &App) -> bool {
+    app.features.devices.pairing.removing.is_some() || app.awaits(DEVICE_REVOKE.name())
+}
+
+/// Why no invitation can be made now.
+fn waits(app: &App, k: &Kit) -> Option<El> {
+    let unclear = app.features.devices.pairing.removing.is_none() && removing(app);
+    unclear.then(|| {
+        ui::note(
+            k,
+            "First settle the unconfirmed removal of a device. It would cancel a new invitation.",
+        )
+    })
+}
+
+pub(super) fn invite(app: &mut App) {
+    if removing(app) {
+        return;
+    }
     let state = state(app);
     if std::mem::replace(&mut state.inviting, true) {
         return;
@@ -260,7 +280,7 @@ pub(super) fn resumed(app: &mut App, item: &Prepared, value: &Value) {
         // The server cancels open invitations with the removal.
         state(app).invitation = None;
     }
-    if item.method != DEVICE_INVITE.name() {
+    if item.method != DEVICE_INVITE.name() || app.ended(item, DEVICE_REVOKE.name()) {
         return;
     }
     if let Ok(made) = Invitation::deserialize(value) {
@@ -605,7 +625,9 @@ fn member(app: &App, group: &Group, device: &Member, k: &Kit) -> El {
             rune_kit::Button::new(if busy { "Removing…" } else { "Remove" })
                 .variant(ButtonVariant::Neutral)
                 .control_size(ControlSize::Regular)
-                .disabled(state.removing.is_some() || !app.allows(DEVICE_REVOKE, None))
+                .disabled(
+                    state.removing.is_some() || state.inviting || !app.allows(DEVICE_REVOKE, None),
+                )
                 .on_press(move |app: &mut App| ask_remove(app, id.clone()))
                 .build(k)
                 .key(format!("remove-{}", device.device_id))
@@ -658,12 +680,13 @@ fn inviting(app: &App, group: &Group, k: &Kit) -> El {
             "Create invitation"
         },
         ButtonVariant::Contrast,
-        !state.inviting && listens(app) && app.allows(DEVICE_INVITE, None),
+        !state.inviting && !removing(app) && listens(app) && app.allows(DEVICE_INVITE, None),
         |app, tx| {
             invite(app);
             tx.focus_when_shown("invitation-copy", tx.by_keys());
         },
     )))
+    .children(waits(app, k))
 }
 
 fn invitation(app: &App, shown: &Shown, k: &Kit) -> El {
@@ -756,7 +779,7 @@ fn invitation(app: &App, shown: &Shown, k: &Kit) -> El {
                         "Replace"
                     },
                     ButtonVariant::Neutral,
-                    !state.inviting && app.allows(DEVICE_INVITE, None),
+                    !state.inviting && !removing(app) && app.allows(DEVICE_INVITE, None),
                     |app, tx| {
                         invite(app);
                         tx.focus_when_shown("invitation-copy", tx.by_keys());
@@ -781,6 +804,7 @@ fn invitation(app: &App, shown: &Shown, k: &Kit) -> El {
                 .w_full()
                 .wrap(),
         )
+        .children(waits(app, k))
 }
 
 fn joining(app: &App, group: &Group, k: &Kit) -> El {

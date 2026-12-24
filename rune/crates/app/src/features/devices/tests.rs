@@ -750,3 +750,77 @@ fn a_removal_confirmed_later_hides_the_invitation_it_ended() {
     a.until("the answer", |app| app.unresolved.is_empty());
     assert_eq!(code(a.app()), None);
 }
+
+/// The removal would end it, or already did. Only its answer says which.
+#[test]
+fn no_invitation_is_made_while_a_removal_is_open() {
+    use crate::recovery::{Act, tapped};
+    let (mut a, tap) = tapped(Server::with(&["--peer-bind", "127.0.0.1:0"]));
+    devices(&mut a);
+    let first = invite(&mut a);
+    let mut b = device();
+    devices(&mut b);
+    join(&mut b, &first);
+    a.until("the new device", |app| peers(app) == 2);
+    let peer = id(&mut b);
+    tap.set("device.revoke", Act::HoldReply);
+    press(&mut a, "button", &format!("Remove Device {}", &peer[..8]));
+    press(&mut a, "button", "Remove device");
+    a.until("the removal, by sync", |app| peers(app) == 1);
+    assert!(ui_off(&mut a));
+    tap.pass();
+    a.until("the answer", |app| {
+        app.features.devices.pairing.removing.is_none()
+    });
+    let code = invite(&mut a);
+    // The same when the answer is lost.
+    let mut c = device();
+    devices(&mut c);
+    join(&mut c, &code);
+    a.until("the third device", |app| peers(app) == 2);
+    // A notice can lie over the button for a moment.
+    a.act(|app| app.notices.clear());
+    let peer = id(&mut c);
+    tap.set("device.revoke", Act::LoseReply);
+    press(&mut a, "button", &format!("Remove Device {}", &peer[..8]));
+    press(&mut a, "button", "Remove device");
+    a.until("the loss", |app| app.unresolved.len() == 1);
+    tap.pass();
+    assert!(ui_off(&mut a));
+    assert!(a.tree().contains("First settle the unconfirmed removal"));
+    press(&mut a, "button", "Retry same request");
+    a.until("the answer", |app| app.unresolved.is_empty());
+    invite(&mut a);
+}
+
+/// Whether pressing "Create invitation" does nothing.
+fn ui_off(ui: &mut Ui) -> bool {
+    ui.act(super::pairing::invite);
+    !ui.app().features.devices.pairing.inviting
+}
+
+#[test]
+fn an_invitation_that_a_removal_ended_is_never_shown() {
+    use crate::recovery::{Act, tapped};
+    let (mut a, tap) = tapped(Server::with(&["--peer-bind", "127.0.0.1:0"]));
+    devices(&mut a);
+    let first = invite(&mut a);
+    let mut b = device();
+    devices(&mut b);
+    join(&mut b, &first);
+    a.until("the new device", |app| peers(app) == 2);
+    let peer = id(&mut b);
+    tap.set("device.invite", Act::LoseReply);
+    press(&mut a, "button", "Create invitation");
+    a.until("the loss", |app| app.unresolved.len() == 1);
+    tap.pass();
+    press(&mut a, "button", &format!("Remove Device {}", &peer[..8]));
+    press(&mut a, "button", "Remove device");
+    a.until("the removal", |app| peers(app) == 1);
+    a.until("the answer", |app| {
+        app.features.devices.pairing.removing.is_none()
+    });
+    // Nothing is left to retry.
+    a.until("the older one to go", |app| app.unresolved.is_empty());
+    assert_eq!(code(a.app()), None);
+}
