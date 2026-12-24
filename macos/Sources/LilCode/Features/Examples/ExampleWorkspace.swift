@@ -293,13 +293,6 @@ import Foundation
             return ConversationOperation(immediate: { try Self.reply(to: request, in: state) })
         }
         feature.bind(client, drafts: drafts)
-        feature.receive = { [weak connection = model.connection] receipt in
-            guard let connection, case .row(let row) = receipt.update else { return }
-            var state = connection.state
-            state.threads.removeAll { $0.id == row.id }
-            state.threads.insert(row, at: 0)
-            connection.state = state
-        }
         feature.selected = { [weak self] in self?.drafts.select($0) }
         feature.changed = { [weak self] in
             guard let self, let state = model.connection?.state else { return }

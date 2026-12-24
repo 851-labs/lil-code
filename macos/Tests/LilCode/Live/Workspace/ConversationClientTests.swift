@@ -53,7 +53,11 @@ struct ConversationClientTests {
             content.composer.send()
             #expect(attempts == 1)
             feature.bind(live, drafts: window.drafts)
-            content.model.perform(.retryPending)
+            let retry = try #require(
+                content.composer.controls.subviews.compactMap { $0 as? NSButton }.first {
+                    $0.title == window.display.notice && !$0.isHidden && $0.isEnabled
+                })
+            #expect(retry.sendAction(retry.action, to: retry.target))
             await window.finishRequest()
             try await eventually("Retry should open the existing conversation") {
                 window.display.selected == id && window.display.canSend && !window.busy

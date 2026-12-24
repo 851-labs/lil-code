@@ -12,9 +12,11 @@
         tasks.removeValue(forKey: key)?.cancel()
     }
 
-    func cancelAll() {
+    func cancelAll() -> [Key] {
+        let keys = Array(tasks.keys)
         for task in tasks.values { task.cancel() }
         tasks.removeAll()
+        return keys
     }
 
     func start(

@@ -26,7 +26,7 @@ enum Command {
         case connected(WindowConnection)
     }
 
-    let conversations = ConversationFeature()
+    private(set) lazy var conversations = ConversationFeature(editor: self)
     private let source: Source
     var connection: WindowConnection? {
         guard case .connected(let connection) = source else { return nil }
@@ -68,11 +68,6 @@ enum Command {
         accounts = client.accounts
         project = client.projects.first ?? ""
         conversations.bind(.streaming(client, updates: updates))
-        conversations.receive = { [weak self] in self?.accept($0) }
-        conversations.rejected = { [weak self] thread in
-            guard let self, let thread, let id = UUID(uuidString: thread), let i = index(id) else { return }
-            threads[i].draft.access = .none
-        }
         conversations.changed = { [weak self] in
             self?.observeUpdates()
             self?.changed()
@@ -84,13 +79,6 @@ enum Command {
         project = connection.state.project
         threads = []
         accounts = []
-        conversations.stillShowing = { [weak self] context in
-            guard let self, !browsing, self.connection?.state.locked == false,
-                let id = selected, id == context.current?.id,
-                case .respond(let approval, _) = context.intent
-            else { return false }
-            return current?.phase == .waiting(approval)
-        }
         apply(connection.state)
     }
 
@@ -389,10 +377,18 @@ enum Command {
         return threads.firstIndex { $0.id == id }
     }
 
-    private func accept(_ receipt: ConversationReceipt) {
-        guard case .stream(let next, let events, let newMessage) = receipt.update else { return }
-        let id = next.id
-        if let i = index(id) {
+    func clearStaleAccess(in thread: String?) {
+        // Connected editors redraw from their own WindowDrafts.
+        guard connection == nil else { return }
+        if let thread, let id = UUID(uuidString: thread), let i = index(id) {
+            threads[i].draft.access = .none
+        } else if thread == nil {
+            fresh.access = .none
+        }
+    }
+
+    func accept(_ next: Conversation, newMessage: Bool) {
+        if let i = index(next.id) {
             if newMessage {
                 threads.remove(at: i)
                 threads.insert(next, at: 0)
@@ -402,25 +398,21 @@ enum Command {
         } else {
             fresh = Draft()
             threads.insert(next, at: 0)
-            selected = id
+            selected = next.id
         }
-        guard let events else {
-            conversations.streams.cancel(id)
-            return
+    }
+
+    func receive(_ event: Event, for id: UUID, position: inout Int?) -> Conversation.Change {
+        guard let i = index(id, hint: position) else { return .ended }
+        position = i
+        let change = threads[i].apply(event)
+        switch change {
+        case .content: outputChanged(id)
+        case .refresh: changed()
+        case .ended:
+            if case .finished = event { threads[i].unread = selected != id }
+            changed()
         }
-        var position: Int?
-        conversations.streams.start(id, events: events) { [weak self] event in
-            guard let self, let i = index(id, hint: position) else { return .ended }
-            position = i
-            let change = threads[i].apply(event)
-            switch change {
-            case .content: outputChanged(id)
-            case .refresh: changed()
-            case .ended:
-                if case .finished = event { threads[i].unread = selected != id }
-                changed()
-            }
-            return change
-        }
+        return change
     }
 }

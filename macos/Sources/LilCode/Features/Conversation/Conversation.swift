@@ -36,6 +36,20 @@ struct Approval: Equatable, Identifiable {
     let folder: String
     var serverID: String?
     var details: String?
+
+    /// Consent applies to the exact bytes shown in the sheet. Swift string
+    /// equality also accepts canonically equivalent spellings.
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        func matches(_ a: String?, _ b: String?) -> Bool {
+            switch (a, b) {
+            case (nil, nil): true
+            case (.some(let a), .some(let b)): a.utf8.elementsEqual(b.utf8)
+            default: false
+            }
+        }
+        return lhs.id == rhs.id && matches(lhs.serverID, rhs.serverID) && matches(lhs.details, rhs.details)
+            && lhs.action.utf8.elementsEqual(rhs.action.utf8) && lhs.folder.utf8.elementsEqual(rhs.folder.utf8)
+    }
 }
 
 enum Block: Equatable {

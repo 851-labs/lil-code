@@ -21,7 +21,8 @@ package struct WindowNotice: Equatable {
     }
 
     private(set) var client: ConversationClient?
-    let streams = TurnStreams<UUID>()
+    private weak var editor: ConversationModel?
+    private let streams = TurnStreams<UUID>()
     private var drafts: WindowDrafts?
     private var action: Task<Void, Never>?
     private var review: UUID?
@@ -32,9 +33,10 @@ package struct WindowNotice: Equatable {
     package var changed: () -> Void = {}
     package var selected: (String) -> Void = { _ in }
     package var composing: () -> Bool = { false }
-    var receive: (ConversationReceipt) -> Void = { _ in }
-    var rejected: (String?) -> Void = { _ in }
-    var stillShowing: (TurnContext) -> Bool = { _ in true }
+
+    init(editor: ConversationModel) {
+        self.editor = editor
+    }
 
     deinit { action?.cancel() }
 
@@ -49,10 +51,14 @@ package struct WindowNotice: Equatable {
         review = nil
         action?.cancel()
         action = nil
-        streams.cancelAll()
+        let retired = streams.cancelAll()
         client = nil
         drafts = nil
         notice = nil
+        for id in retired {
+            var position: Int?
+            _ = editor?.receive(.failed("Connection interrupted"), for: id, position: &position)
+        }
     }
 
     package func navigated() {
@@ -65,7 +71,7 @@ package struct WindowNotice: Equatable {
     }
 
     func perform(_ context: TurnContext) {
-        guard let client, !busy else { return }
+        guard let editor, let client, !busy else { return }
         let id = context.threadID
         guard drafts == nil || drafts?.value.selected == id else { return }
         func prepare(_ action: ConversationRequest.Action) throws -> ConversationOperation {
@@ -112,12 +118,16 @@ package struct WindowNotice: Equatable {
         notice = nil
         if let confirm = operation.confirm {
             let token = UUID()
+            let scope = editor.connection?.state.editorScope
             review = token
             changed()
-            confirm { [weak self] accepted in
+            confirm { [weak self, weak editor] accepted in
                 guard let self, review == token else { return }
                 review = nil
-                guard accepted, stillShowing(context) else {
+                guard accepted, let editor, !editor.browsing, editor.connection?.state.locked != true,
+                    editor.connection?.state.editorScope == scope, editor.selected == context.current?.id,
+                    case .respond(let approval, _) = context.intent, editor.current?.phase == .waiting(approval)
+                else {
                     changed()
                     return
                 }
@@ -192,7 +202,24 @@ package struct WindowNotice: Equatable {
         if let expected = submission?.id, !expected.utf8.elementsEqual(receipt.threadID.utf8) {
             throw ConversationFailure.changed
         }
-        receive(receipt)
+        switch receipt.update {
+        case .workspace:
+            // The workspace feed owns the transcript, including other windows' changes.
+            break
+        case .row(let row):
+            editor?.connection?.replace(row)
+        case .stream(let thread, let events, let newMessage):
+            editor?.accept(thread, newMessage: newMessage)
+            let id = thread.id
+            if let events {
+                var position: Int?
+                streams.start(id, events: events) { [weak editor] event in
+                    editor?.receive(event, for: id, position: &position) ?? .ended
+                }
+            } else {
+                streams.cancel(id)
+            }
+        }
         guard let submission,
             submission.drafts.acknowledge(submission.draft, in: submission.id),
             submission.navigation == navigation, !composing()
@@ -204,7 +231,7 @@ package struct WindowNotice: Equatable {
         switch error {
         case ConversationFailure.staleTurn:
             if let submitted, submitted.drafts.rejectStale(submitted.draft, in: submitted.id) {
-                rejected(submitted.id)
+                editor?.clearStaleAccess(in: submitted.id)
             }
             notice = WindowNotice("New messages arrived · Review the conversation before sending", .refresh)
         case ConversationFailure.invalid:

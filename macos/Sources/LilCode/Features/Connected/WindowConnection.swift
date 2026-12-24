@@ -24,6 +24,13 @@ import Foundation
 
     init(_ state: ConnectedState) { self.state = state }
 
+    func replace(_ row: ConnectedState.Row) {
+        var next = state
+        next.threads.removeAll { $0.id == row.id }
+        next.threads.insert(row, at: 0)
+        state = next
+    }
+
     func projectWindow() -> (
         account: Account, fresh: Draft, threads: [Conversation], sections: [ThreadSection], selected: UUID?
     ) {
