@@ -10,7 +10,7 @@ pub fn Content.refresh(c: Content) needs { mac.UI } {
     let same_reader = !next.reader.is_empty() && c.me().read { s => s.reader == next.reader }
     c.follow_history(next, previous.clone(), same_reader)
     c.show_titles(p, next)
-    c.show_thread(p, next.thread.clone())
+    c.show_thread(p, next)
     c.view.set_needs_layout(true)
     if previous is .Some(before) && before == next.key { return }
     let before = if previous is .Some(k) { k.thread.clone() } else { "" }
@@ -100,13 +100,16 @@ priv fn Content.show_titles(c: Content, p: ContentParts, next: WindowView) needs
     }
     p.titles.bar.view.set_needs_layout(true)
 }
-priv fn Content.show_thread(c: Content, p: ContentParts, thread: Option<model.Conversation>) needs { mac.UI } {
+priv fn Content.show_thread(c: Content, p: ContentParts, next: WindowView) needs { mac.UI } {
+    let thread = next.thread.clone()
     p.heading.set_hidden(thread is .Some(_))
     p.context.view.set_hidden(thread is .Some(_))
-    c.update_inspector(thread)
+    p.transcript.set_empty(thread is .None)
+    c.update_inspector(next.thread.clone())
     p.sidebar.update()
     p.composer.refresh()
     p.context.refresh()
+    p.transcript.show(next.thread.clone(), next.agent, next.available)
 }
 
 /// The composer moves between the middle of a new conversation and the end of an open one.
@@ -159,6 +162,9 @@ fn Content.schedule_output(c: Content, thread: str) needs { mac.UI } {
 fn Content.show_output(c: Content) needs { mac.UI } {
     if !c.me().read({ s => s.output_pending }) { return }
     c.cancel_output()
+    let p = c.parts()
+    let next = p.conversations.read { app => app.view_of_window() }
+    p.transcript.show(next.thread.clone(), next.agent, next.available)
 }
 priv fn Content.cancel_output(c: Content) needs { mac.UI } {
     c.parts().output_clock.stop()

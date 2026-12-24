@@ -60,6 +60,7 @@ priv fn Transcript.view_at(t: Transcript, i: u64) -> Option<RowView> needs { mac
 priv fn Transcript.mount(t: Transcript, i: u64, row: RowView) needs { mac.UI } {
     if t.view_at(i) is .Some(old) { old.view().remove_from_superview() }
     if row.view().superview().is_none() { t.canvas.add_subview(row.view()) }
+    t.view.disown(row.view())
     t.me().edit { s => s.slots[i].view = .Some(row) }
 }
 priv fn Transcript.reply_at(t: Transcript, i: u64) -> MarkdownReply needs { mac.UI } {

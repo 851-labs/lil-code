@@ -24,6 +24,8 @@ fn make_code_controls(row: mac.Obj, body: Reading) -> CodeControls needs { mac.U
     copy.view.set_content_tint_color(.Some(mac.NSColor.label_color()))
     copy.view.on_action(mac.Do.object() { _sender => copy.copy_text(body.string(), "Copy code") })
     wrap.view.on_action(mac.Do.object() { _sender => if row.extra(c"wrap") is .Some(k) { mac.run_object(k, row) } })
+    // It moves between the scroll view and the row, and nothing else keeps it in between.
+    row.own(body.view)
     let scroll = kit.horizontal_scroll_view(body.view)
     let controls = CodeControls { scroll, filename, icon, wrap, copy }
     kit.add(row, controls.views())

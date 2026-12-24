@@ -65,6 +65,7 @@ priv fn lay_out_conversation(p: ContentParts, z: ContentSizes, is_new: bool) nee
     kit.place(p.composer.view, x, y, width, height)
     // Keep the empty transcript's reading height too, so that the next conversation mounts the
     // right number of rows on its first pass, before the composer slides into place.
+    p.transcript.set_toolbar_height(z.bar.height)
     kit.place(p.transcript.view, z.left, 0.0, main, reply_y - 6.0)
     if is_new {
         let below = p.composer.view.frame()

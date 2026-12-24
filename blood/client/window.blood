@@ -13,7 +13,7 @@ namespace client
     motion: kit.PanelMotion
     center: mac.Obj
     sidebar: Sidebar
-    transcript: TranscriptStandIn
+    transcript: Transcript
     backdrop: kit.ToolbarBackdrop
     heading: mac.Obj
     context: ContextBar
@@ -79,7 +79,7 @@ priv fn Content.make_parts(c: Content, conversations: ConversationModel, prefere
     ContentParts {
         conversations, preferences, center, heading, selection
         motion: kit.PanelMotion.new(c.view, mac.Do.run() { => c.panes_moved() })
-        sidebar: Sidebar.new(conversations), transcript: TranscriptStandIn.new(), backdrop: kit.ToolbarBackdrop.new()
+        sidebar: Sidebar.new(conversations), transcript: Transcript.new(), backdrop: kit.ToolbarBackdrop.new()
         context: ContextBar.new(conversations, preferences), composer: Composer.new(conversations), titles: WindowTitles.new()
         divider: kit.PanelDivider.new(kit.PanelEdge.Leading), actions: sidebar_actions(mac.Do.run() { => c.toggle_commands() }, mac.Do.run() { => c.start_draft() }).glass_view(.None), palette: kit.CommandPalette.new(kit.PaletteLook {})
         inspector_toggle: ChangesView.make_toggle()
@@ -92,7 +92,9 @@ priv fn Content.listen(c: Content, p: ContentParts) needs { mac.UI } {
     p.composer.on_height_change(mac.Do.run() { => c.view.set_needs_layout(true) })
     p.sidebar.on_timestamp_change(mac.Do.flag() { on => p.preferences.set_show_timestamps(on) })
     p.sidebar.on_focus_editor(mac.Do.run() { => p.composer.focus() })
-    p.sidebar.on_reveal_request(mac.Do.run() { => c.show_latest() })
+    p.sidebar.on_reveal_request(mac.Do.run() { => p.transcript.to_latest() })
+    p.transcript.on_decision(mac.Do.object_index() { request, allow => c.decide(mac.text(request), allow == 1) })
+    p.transcript.on_retry(mac.Do.run() { => c.retry() })
     p.context.on_focus_editor(mac.Do.run() { => p.composer.focus() })
     p.sidebar.toggle().on_press(mac.Do.object() { _sender => c.toggle_sidebar() })
     p.inspector_toggle.on_press(mac.Do.object() { _sender => c.toggle_changes() })

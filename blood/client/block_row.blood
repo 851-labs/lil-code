@@ -20,6 +20,7 @@ struct BlockRowState {
     code: Option<CodeControls> = .None
     summary: Option<mac.Obj> = .None
     content: Option<RowContent> = .None
+    /// The view keeps it, see `keep_text`.
     text: mac.Obj
     expanded: bool = false
     wrapped: bool = false
@@ -37,9 +38,16 @@ pub fn BlockRow.new() -> BlockRow needs { mac.UI } {
     panel.set_fill_color(.Some(mac.dynamic_color(mac.Do.event() { _appearance => .Some(mac.NSColor.label_color().color_with_alpha_component(0.05)) })))
     panel.set_border_width(0.0)
     let body = Reading.new(false)
-    let _ = view.put(BlockRowState { body, panel, text: mac.NSAttributedString.make() })
+    let empty = mac.NSAttributedString.make()
+    let _ = view.put(BlockRowState { body, panel, text: empty })
     kit.add(view, [panel, body.view])
-    BlockRow { view }
+    let row = BlockRow { view }
+    row.keep_text(empty)
+    row
+}
+priv fn BlockRow.keep_text(r: BlockRow, text: mac.Obj) needs { mac.UI } {
+    r.view.set_extra(c"text", .Some(text))
+    r.me().edit { s => s.text = text }
 }
 /// Runs with the row's view when its summary is clicked.
 pub fn BlockRow.on_toggle(r: BlockRow, move b: objc.ObjcBlock<fn(mac.Obj) -> ()>) needs { mac.UI } { r.view.set_extra(c"toggle", .Some(mac.keep_object(move b))) }
@@ -79,9 +87,9 @@ pub fn BlockRow.show(r: BlockRow, content: RowContent, expanded: bool) needs { m
     me.edit { s =>
         s.content = .Some(content.clone())
         s.expanded = expanded
-        s.text = text
         s.measured = .None
     }
+    r.keep_text(text)
     now.body.display(text, [])
 }
 priv fn tag_of(file: str, language: Option<str>) -> str { language.clone() ?? text.language_for_filename(file) ?? "" }
@@ -175,7 +183,7 @@ pub fn BlockRow.clear_prompt(r: BlockRow) -> bool needs { mac.UI } {
     let now = r.me().get()
     if now.text.length() > 4096 { return false }
     let empty = mac.NSAttributedString.make()
-    r.me().edit { s => s.text = empty }
+    r.keep_text(empty)
     now.body.display(empty, [])
     true
 }

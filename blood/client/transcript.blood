@@ -2,6 +2,9 @@
 /// column. Only the rows near the reader have views.
 namespace client
 
+/// The widest that the column of text gets.
+pub const TRANSCRIPT_WIDTH: f64 = 736.0
+
 @derive(Copy) pub struct Transcript {
     pub view: mac.Obj
     /// Where the window's toolbar looks for what is behind it.
@@ -185,7 +188,7 @@ priv fn Transcript.switch_to(t: Transcript, next: str, place: Option<TranscriptA
 }
 priv fn Transcript.detach_spares(t: Transcript) needs { mac.UI } {
     let spare = t.me().edit { s => std.mem.take(mut s.spare) }
-    spare.detach()
+    spare.detach(t.view)
     t.me().edit { s => s.spare = spare.clone() }
 }
 

@@ -39,18 +39,25 @@ fn SpareRows.keep(mut s: SpareRows, row: RowView) needs { mac.UI } {
     }
     row.view().remove_from_superview()
 }
-/// Takes the rows that nothing used out of the transcript, and empties them.
-fn SpareRows.detach(mut s: SpareRows) needs { mac.UI } {
-    s.prompts = [v for v in s.prompts if detach(v.view, { => v.clear_prompt() })]
-    s.replies = [v for v in s.replies if detach(v.view, { => v.clear_prose() })]
-    s.actions = [v for v in s.actions if detach(v.view, { => true })]
+/// Takes the rows that nothing used out of the transcript, and empties them. `owner` keeps them
+/// until a row is mounted again, because no superview does.
+fn SpareRows.detach(mut s: SpareRows, owner: mac.Obj) needs { mac.UI } {
+    s.prompts = [v for v in s.prompts if detach(owner, v.view, { => v.clear_prompt() })]
+    s.replies = [v for v in s.replies if detach(owner, v.view, { => v.clear_prose() })]
+    s.actions = [v for v in s.actions if detach(owner, v.view, { => true })]
+    for i in MOST_SPARE_ROWS..s.prompts.len() { owner.disown(s.prompts[i].view) }
+    for i in MOST_SPARE_ROWS..s.replies.len() { owner.disown(s.replies[i].view) }
+    for i in MOST_SPARE_ROWS..s.actions.len() { owner.disown(s.actions[i].view) }
     s.prompts.truncate(MOST_SPARE_ROWS)
     s.replies.truncate(MOST_SPARE_ROWS)
     s.actions.truncate(MOST_SPARE_ROWS)
 }
 /// False when the view kept too much to wait offscreen.
-priv fn detach(view: mac.Obj, clear: () -> bool) -> bool needs { mac.UI } {
+priv fn detach(owner: mac.Obj, view: mac.Obj, clear: () -> bool) -> bool needs { mac.UI } {
     if view.superview().is_none() { return true }
+    owner.own(view)
     view.remove_from_superview()
-    clear()
+    let kept = clear()
+    if !kept { owner.disown(view) }
+    kept
 }

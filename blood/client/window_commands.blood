@@ -50,7 +50,7 @@ priv fn Content.window_actions(c: Content, p: ContentParts) -> Vec<kit.PaletteAc
         command("person.crop.circle", "Manage accounts", "", "host connections provider", mac.new_call(mac.Do.run() { => c.open_settings(.Some(.Accounts)) }))
         command("sidebar.left", title, Shortcut.Sidebar.hint(), "", mac.new_call(mac.Do.run() { => c.toggle_sidebar() }))
     ]
-    if !c.is_new() { actions.push(command("arrow.down.to.line", "Jump to latest message", "", "", mac.new_call(mac.Do.run() { => c.show_latest() }))) }
+    if !c.is_new() { actions.push(command("arrow.down.to.line", "Jump to latest message", "", "", mac.new_call(mac.Do.run() { => c.parts().transcript.to_latest() }))) }
     actions
 }
 /// Choices for the next message.
@@ -85,14 +85,20 @@ priv fn Content.history_actions(c: Content, p: ContentParts) -> Vec<kit.PaletteA
 }
 
 /// Moves the keyboard to the request that waits for an answer.
-pub fn Content.review_request(c: Content) needs { mac.UI } {}
-fn Content.show_latest(c: Content) needs { mac.UI } {}
-/// Answers it, as the buttons at the end of the transcript do.
-fn Content.answer_request(c: Content, allow: bool) needs { mac.UI } {
+pub fn Content.review_request(c: Content) needs { mac.UI } { c.parts().transcript.focus_review() }
+/// Answers the request that the person saw. By now the conversation may wait for another one.
+fn Content.decide(c: Content, request: str, allow: bool) needs { mac.UI } {
     let p = c.parts()
-    let asked = p.conversations.read { app =>
-        if app.phase() is .Waiting(approval) { Option.Some(model.Action.Respond { thread: app.selected.clone(), approval: approval.clone(), allow }) } else { Option.None }
+    let answer = p.conversations.read { app =>
+        if app.phase() is .Waiting(approval) && approval.id == request {
+            Option.Some(model.Action.Respond { thread: app.selected.clone(), approval: approval.clone(), allow })
+        } else { Option.None }
     }
-    if asked is .Some(action) { p.conversations.perform(action.clone()) }
+    if answer is .Some(action) { p.conversations.perform(action.clone()) }
+    p.composer.focus()
+}
+fn Content.retry(c: Content) needs { mac.UI } {
+    let p = c.parts()
+    p.conversations.perform(.Retry(c.command_thread()))
     p.composer.focus()
 }
