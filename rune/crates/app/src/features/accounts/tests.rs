@@ -1,0 +1,1000 @@
+use super::*;
+use crate::{Section, testing::Ui};
+use lil_rune_core::{
+    connect_direct,
+    testing::{LossyProxy, Server, binary},
+};
+use rune::{KeyEvent, Mods, PhysicalInput, PhysicalKeyCode};
+use serde_json::json;
+use std::{
+    io::{BufRead, BufReader, Write},
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+};
+use zeroize::Zeroizing;
+
+/// Never a real key. Long enough that finding it anywhere is a leak.
+const SECRET: &str = "sk-test-only-3f9c1d7a5b2e8064";
+const LINK: &str = "http://127.0.0.1:1455/login/4b0b7a52-6f0f-4d3e-9d0a-2f1c3e5a7b9d";
+
+fn settings(ui: &mut Ui, section: Section) {
+    ui.act(move |app| app.go(Route::Settings(section)));
+}
+
+/// The accounts screen of a fresh server.
+fn accounts() -> Ui {
+    accounts_on(Server::start())
+}
+
+fn accounts_on(server: Server) -> Ui {
+    let mut ui = Ui::with(server, |server| Box::pin(server.owner()));
+    settings(&mut ui, Section::Accounts);
+    ui.until_shown("button", "Check Codex");
+    ui
+}
+
+/// The general screen, once everything is loaded.
+fn general_on(mut ui: Ui) -> Ui {
+    settings(&mut ui, Section::General);
+    ui.until("preferences", |app| app.shared.preferences.is_some());
+    ui.until("agents", |app| !app.shared.agents.is_empty());
+    ui
+}
+
+fn save(ui: &Ui, agent: &str, auth: &str, name: &str) -> String {
+    let input = json!({"requestId": fresh_id(), "agent": agent, "auth": auth, "name": name});
+    ui.call("account.save", input)["accountId"]
+        .as_str()
+        .unwrap()
+        .into()
+}
+
+fn set(ui: &Ui, key: &str, value: Value) {
+    ui.call(
+        "preferences.set",
+        json!({"requestId": fresh_id(), "key": key, "value": value}),
+    );
+}
+
+fn choose(ui: &mut Ui, select: &str, option: &str) {
+    ui.press("combobox", select);
+    ui.press("option", option);
+}
+
+/// Scroll to a control below the fold, then press it.
+fn reach(ui: &mut Ui, key: &str, name: &str) {
+    ui.until_shown("button", name);
+    bring(ui, key);
+    ui.press("button", name);
+}
+
+fn bring(ui: &mut Ui, key: &str) {
+    let action = rune::a11y::Action::ScrollIntoView;
+    assert!(ui.rt().accessibility_action(key, action, None));
+    for _ in 0..60 {
+        ui.rt().frame(1.0 / 60.0);
+    }
+}
+
+/// Rune leaves secure fields out of role queries, so this one goes by key.
+fn type_key(ui: &mut Ui, words: &str) {
+    assert!(ui.tree().contains("password-input"), "the field is secure");
+    ui.rt()
+        .update(|_, tx| tx.focus_in("account-key", "input", false));
+    ui.settle();
+    ui.rt().paste(words);
+    ui.settle();
+}
+
+/// The shell's own dialog and notices have a 20 point close button.
+#[track_caller]
+fn audit_beside_shell(ui: &mut Ui) {
+    let issues = ui.rt().a11y_audit();
+    let mine: Vec<_> = issues
+        .iter()
+        .filter(|issue| issue.key.as_deref() != Some("close"))
+        .collect();
+    assert!(mine.is_empty(), "{mine:#?}");
+}
+
+fn attempts(ui: &mut Ui, method: &str) -> usize {
+    let api = ui.app().api.clone().unwrap();
+    api.log().iter().filter(|c| c.method == method).count()
+}
+
+/// Every file below a folder, to look for things that must not be there.
+fn files(dir: &Path) -> Vec<PathBuf> {
+    let mut found = vec![];
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        match entry.file_type() {
+            Ok(kind) if kind.is_dir() => found.extend(files(&entry.path())),
+            Ok(kind) if kind.is_file() => found.push(entry.path()),
+            _ => {}
+        }
+    }
+    found
+}
+
+/// The secret is not drawn, announced, logged or saved.
+#[track_caller]
+fn no_trace(ui: &mut Ui, secret: &str) {
+    assert!(!ui.tree().contains(secret), "in the accessibility tree");
+    let app = ui.app();
+    assert!(app.notices.iter().all(|n| !n.text.contains(secret)));
+    assert!(
+        app.unresolved
+            .iter()
+            .all(|u| !u.item.label.contains(secret))
+    );
+    let log = format!("{:?}", app.api.as_ref().map(|api| api.log()));
+    assert!(!log.contains(secret), "in the log");
+    let mut seen = 0;
+    for file in files(ui.server.dir.path()) {
+        let bytes = std::fs::read(&file).unwrap_or_default();
+        seen += 1;
+        assert!(
+            !bytes
+                .windows(secret.len())
+                .any(|part| part == secret.as_bytes()),
+            "in {}",
+            file.display()
+        );
+    }
+    assert!(seen > 0, "nothing was searched");
+}
+
+#[test]
+fn a_subscription_account_is_added_connected_renamed_and_removed() {
+    let mut ui = accounts();
+    ui.until_shown("button", "Add account");
+    ui.audit();
+    ui.snap("accounts-empty");
+    ui.press("button", "Add account");
+    ui.audit();
+    ui.snap("accounts-add-subscription");
+    ui.press("button", "Add");
+    assert!(ui.tree().contains("Enter a name."));
+    assert_eq!(attempts(&mut ui, "account.save"), 0);
+    ui.fill("Name", "Work");
+    ui.press("button", "Add");
+    ui.until("the account", |app| app.shared.accounts.len() == 1);
+    assert!(!ui.app().features.accounts.form.open());
+    assert!(ui.tree().contains("Not connected here"));
+
+    ui.press("button", "Use this computer’s sign-in for Work");
+    ui.until_shown("button", "Disconnect Work");
+    ui.audit();
+    ui.snap("accounts-connected");
+    let id = ui.app().shared.accounts[0].account_id.clone();
+    let status = |ui: &Ui| ui.call("account.list", json!({}))["accounts"][0].clone();
+    assert_eq!(status(&ui)["credentialStatus"], "localLogin");
+
+    // Only one account can use this computer's sign-in.
+    save(&ui, "codex", "subscription", "Second");
+    ui.press("button", "Use this computer’s sign-in for Second");
+    ui.until("the refusal", |app| {
+        app.features
+            .accounts
+            .failures
+            .values()
+            .any(|f| f.is("login_in_use"))
+    });
+    assert!(ui.tree().contains("Another account already uses"));
+
+    ui.press("button", "Disconnect Work");
+    ui.until_shown("button", "Use this computer’s sign-in for Work");
+    ui.press("button", "Rename Work");
+    ui.fill("Name", "Side projects");
+    ui.press("button", "Rename");
+    ui.until("the new name", |app| {
+        app.shared
+            .accounts
+            .iter()
+            .any(|a| a.name.contains("Side projects"))
+    });
+
+    set(&ui, "defaultAgent", json!("codex"));
+    set(&ui, "defaultAccountId", json!(id));
+    ui.until("the default", |app| {
+        app.shared
+            .preferences
+            .as_ref()
+            .is_some_and(|p| p.default_account_id.is_some())
+    });
+    let name = ui
+        .app()
+        .features
+        .accounts
+        .entry(&id)
+        .map(|entry| entry.name.clone())
+        .unwrap();
+    ui.press("button", &format!("Remove {name}"));
+    let tree = ui.tree();
+    for words in [
+        "can’t continue",
+        "lose their default account",
+        "stays signed in",
+        "can’t be undone",
+    ] {
+        assert!(tree.contains(words), "{words}");
+    }
+    audit_beside_shell(&mut ui);
+    ui.snap("accounts-remove");
+    assert_eq!(attempts(&mut ui, "account.remove"), 0);
+    ui.press("button", "Remove account");
+    ui.until("removal", |app| app.shared.accounts.len() == 1);
+    ui.until("the default to clear", |app| {
+        app.shared
+            .preferences
+            .as_ref()
+            .is_some_and(|p| p.default_account_id.is_none())
+    });
+    for method in [
+        "account.save",
+        "account.bind",
+        "account.remove",
+        "account.list",
+    ] {
+        assert!(ui.sent(method), "{method}");
+    }
+}
+
+#[test]
+fn a_key_needs_consent_and_leaves_no_trace() {
+    let mut ui = accounts();
+    ui.press("button", "Add account");
+    ui.press("radio", "API key");
+    ui.fill("Name", "Metered");
+    type_key(&mut ui, SECRET);
+    no_trace(&mut ui, SECRET);
+    // Nothing goes out without both kinds of consent.
+    ui.act(form::submit_for_test);
+    assert_eq!(attempts(&mut ui, "account.save"), 0);
+    let billing =
+        "Using this key can cost money. It’s billed separately from any ChatGPT subscription.";
+    let sharing =
+        "Share this key with all my paired computers, now and later, so Codex works there too.";
+    ui.press("checkbox", billing);
+    ui.act(form::submit_for_test);
+    assert_eq!(attempts(&mut ui, "account.save"), 0);
+    ui.press("checkbox", sharing);
+    ui.audit();
+    ui.snap("accounts-add-key");
+    ui.press("button", "Add");
+    ui.until("the account", |app| app.shared.accounts.len() == 1);
+    assert!(ui.sent("account.save"));
+    assert!(ui.app().features.accounts.form.key_is_empty());
+    let saved = ui.call("account.list", json!({}));
+    assert_eq!(saved["accounts"][0]["credentialStatus"], "apiKey");
+    assert_eq!(saved["accounts"][0]["auth"], "apiKey");
+    no_trace(&mut ui, SECRET);
+
+    // Replacing it asks for consent again.
+    ui.press("button", "Replace key for Metered");
+    ui.audit();
+    ui.snap("accounts-replace-key");
+    let other = "sk-test-only-replacement-77aa";
+    type_key(&mut ui, other);
+    ui.act(form::submit_for_test);
+    assert_eq!(attempts(&mut ui, "account.save"), 1);
+    ui.press("checkbox", billing);
+    ui.press("checkbox", sharing);
+    ui.press("button", "Save key");
+    ui.until("the form to close", |app| {
+        !app.features.accounts.form.open()
+    });
+    assert_eq!(attempts(&mut ui, "account.save"), 2);
+    no_trace(&mut ui, other);
+
+    // Removing the key keeps the account.
+    ui.press("button", "Remove key for Metered");
+    assert!(ui.tree().contains("every paired computer"));
+    ui.press("button", "Remove key");
+    ui.until_shown("button", "Add key for Metered");
+    assert_eq!(ui.app().shared.accounts.len(), 1);
+}
+
+#[test]
+fn a_refused_key_must_be_typed_again_and_an_abandoned_one_is_wiped() {
+    let mut ui = accounts();
+    save(&ui, "codex", "apiKey", "Taken");
+    ui.until("the first account", |app| app.shared.accounts.len() == 1);
+    let fill = |ui: &mut Ui, key: &str| {
+        ui.press("button", "Add account");
+        ui.press("radio", "API key");
+        ui.fill("Name", "Taken");
+        type_key(ui, key);
+        ui.act(form::consent_for_test);
+    };
+    // A typo is caught here, so the key stays to be fixed.
+    fill(&mut ui, "has a space");
+    ui.press("button", "Add");
+    assert!(ui.tree().contains("can’t contain spaces"));
+    assert_eq!(attempts(&mut ui, "account.save"), 0);
+    assert!(!ui.app().features.accounts.form.key_is_empty());
+    ui.press("button", "Cancel");
+    assert!(ui.app().features.accounts.form.key_is_empty());
+
+    fill(&mut ui, SECRET);
+    ui.press("button", "Add");
+    ui.until("the refusal", |app| app.features.accounts.form.refused());
+    assert!(ui.app().features.accounts.form.key_is_empty());
+    assert!(ui.tree().contains("Enter it again"));
+    ui.snap("accounts-key-refused");
+    no_trace(&mut ui, SECRET);
+    ui.press("button", "Cancel");
+
+    fill(&mut ui, SECRET);
+    settings(&mut ui, Section::General);
+    assert!(ui.app().features.accounts.form.key_is_empty());
+    assert!(!ui.app().features.accounts.form.open());
+    no_trace(&mut ui, SECRET);
+
+    settings(&mut ui, Section::Accounts);
+    fill(&mut ui, SECRET);
+    ui.act(App::disconnect);
+    assert!(ui.app().features.accounts.form.key_is_empty());
+    no_trace(&mut ui, SECRET);
+}
+
+#[test]
+fn a_key_whose_reply_was_lost_is_never_saved_to_disk() {
+    let server = Server::start();
+    let net = tokio::runtime::Runtime::new().unwrap();
+    let proxy = net.block_on(LossyProxy::start(&server));
+    let (url, token) = (proxy.url.clone(), Zeroizing::new(server.token.clone()));
+    let mut ui = Ui::with(server, move |server| {
+        Box::pin(async move { connect_direct(&url, token, None, Some(server.dir.path())).await })
+    });
+    settings(&mut ui, Section::Accounts);
+    ui.until_shown("button", "Check Codex");
+    ui.press("button", "Add account");
+    ui.press("radio", "API key");
+    ui.fill("Name", "Metered");
+    type_key(&mut ui, SECRET);
+    ui.act(form::consent_for_test);
+    proxy.lose_replies(true);
+    ui.press("button", "Add");
+    ui.until("the lost reply", |app| app.unresolved.len() == 1);
+    assert!(!ui.app().features.accounts.form.open());
+    assert!(ui.app().features.accounts.form.key_is_empty());
+    no_trace(&mut ui, SECRET);
+    proxy.lose_replies(false);
+    ui.press("button", "Retry same request");
+    ui.until("the receipt", |app| app.unresolved.is_empty());
+    ui.until("the account", |app| app.shared.accounts.len() == 1);
+    no_trace(&mut ui, SECRET);
+}
+
+#[test]
+fn unfamiliar_accounts_are_shown_but_not_changed() {
+    let mut ui = accounts();
+    ui.act(|app| {
+        show_accounts(
+            app,
+            &[
+                json!({"accountId": "a", "name": "From the future", "agent": "newagent",
+                    "provider": "somewhere", "auth": "passkey", "credentialStatus": "asleep"}),
+                json!({"accountId": "b", "name": "Odd state", "agent": "codex",
+                    "provider": "openai", "auth": "subscription", "credentialStatus": "asleep"}),
+                json!({"name": "No ID"}),
+            ],
+        );
+        app.shared.agents.push(Agent {
+            agent: "newagent".into(),
+            available: true,
+            requires_account: true,
+        });
+    });
+    let tree = ui.tree();
+    for words in [
+        "Unknown (asleep)",
+        "Unknown sign-in (passkey)",
+        "1 more can’t be shown",
+        "doesn’t know this agent",
+    ] {
+        assert!(tree.contains(words), "{words}");
+    }
+    assert!(ui.shows("button", "Remove From the future"));
+    assert!(!ui.shows("button", "Rename From the future"));
+    assert!(ui.shows("button", "Rename Odd state"));
+    // Other features only get accounts they can trust.
+    assert!(ui.app().shared.accounts.is_empty());
+    ui.audit();
+    ui.snap("accounts-unknown");
+}
+
+#[test]
+fn preferences_are_changed_reset_and_followed_from_elsewhere() {
+    let mut ui = general_on(Ui::start());
+    ui.audit();
+    ui.snap("general-empty");
+    ui.press("radio", "Dark");
+    ui.until("dark", |app| {
+        app.shared
+            .preferences
+            .as_ref()
+            .is_some_and(|p| p.theme == "dark")
+    });
+    assert!(ui.sent("preferences.set") && ui.sent("preferences.read"));
+    assert_eq!(ui.call("preferences.read", json!({}))["theme"], "dark");
+
+    // Another app changes things.
+    let codex = save(&ui, "codex", "subscription", "Work");
+    let claude = save(&ui, "claude", "subscription", "Writing");
+    set(&ui, "theme", json!("light"));
+    ui.until("light", |app| {
+        app.shared
+            .preferences
+            .as_ref()
+            .is_some_and(|p| p.theme == "light")
+    });
+    ui.until("both accounts", |app| app.shared.accounts.len() == 2);
+
+    // Only accounts for the chosen agent are offered.
+    choose(&mut ui, "Default agent", "Codex");
+    ui.press("combobox", "Default account");
+    assert!(ui.shows("option", "Work") && !ui.shows("option", "Writing"));
+    ui.press("option", "Work");
+    ui.fill("Default model", "gpt-5");
+    ui.press("button", "Save default model");
+    ui.until("the defaults", |app| {
+        app.features.accounts.changes.queue.is_empty()
+            && app.shared.preferences.as_ref().is_some_and(|p| {
+                p.default_agent.as_deref() == Some("codex")
+                    && p.default_account_id.is_some()
+                    && p.default_model.as_deref() == Some("gpt-5")
+            })
+    });
+    assert_eq!(
+        ui.call("preferences.read", json!({}))["defaultAccountId"],
+        codex.as_str()
+    );
+    ui.audit();
+    ui.snap("general-defaults");
+
+    // Another agent can't keep this account or model.
+    choose(&mut ui, "Default agent", "Claude Code");
+    ui.until("the switch", |app| {
+        app.features.accounts.changes.queue.is_empty()
+    });
+    let now = ui.call("preferences.read", json!({}));
+    assert_eq!(now["defaultAgent"], "claude");
+    assert!(now["defaultAccountId"].is_null() && now["defaultModel"].is_null());
+
+    // Another app can still leave a pair that doesn't work.
+    set(&ui, "defaultAccountId", json!(claude));
+    set(&ui, "defaultAgent", json!("codex"));
+    ui.until_shown("button", "Clear the account");
+    assert!(
+        ui.tree()
+            .contains("“Writing” is for Claude Code, not Codex.")
+    );
+    ui.audit();
+    ui.snap("general-mismatch");
+    ui.press("button", "Clear the account");
+    ui.until("the fix", |app| {
+        app.shared
+            .preferences
+            .as_ref()
+            .is_some_and(|p| p.default_account_id.is_none())
+    });
+
+    choose(&mut ui, "Default agent", "No default");
+    ui.until("the reset", |app| {
+        app.shared
+            .preferences
+            .as_ref()
+            .is_some_and(|p| p.default_agent.is_none())
+    });
+    assert!(ui.call("preferences.read", json!({}))["defaultAgent"].is_null());
+}
+
+#[test]
+fn a_model_being_typed_survives_changes_from_elsewhere_and_failures() {
+    let mut ui = general_on(Ui::start());
+    choose(&mut ui, "Default agent", "Codex");
+    ui.until("the agent", |app| {
+        app.features.accounts.changes.queue.is_empty()
+    });
+    ui.fill("Default model", "two words");
+    ui.press("button", "Save default model");
+    assert!(ui.tree().contains("can’t contain spaces"));
+    set(&ui, "defaultModel", json!("other"));
+    ui.until("the other model", |app| {
+        app.shared
+            .preferences
+            .as_ref()
+            .is_some_and(|p| p.default_model.is_some())
+    });
+    assert_eq!(ui.app().features.accounts.general.typed(), "two words");
+
+    ui.server.stop();
+    ui.until("the stream to drop", |app| !app.live);
+    ui.press("radio", "Light");
+    ui.until("the failure", |app| {
+        app.features.accounts.changes.failure.is_some()
+    });
+    assert!(ui.tree().contains("Can’t reach the server"));
+    assert_eq!(
+        ui.app().shared.preferences.as_ref().unwrap().theme,
+        "system"
+    );
+    assert_eq!(ui.app().features.accounts.general.typed(), "two words");
+}
+
+fn chord(ui: &mut Ui, key: PhysicalKeyCode, mods: Mods) {
+    for pressed in [true, false] {
+        ui.rt().physical_input(PhysicalInput::Key {
+            key,
+            mods,
+            pressed,
+            repeat: false,
+            text: None,
+            consumed_mods: Mods::default(),
+        });
+        ui.settle();
+    }
+}
+
+#[test]
+fn shortcuts_are_recorded_refused_reset_and_followed() {
+    let mut ui = general_on(Ui::start());
+    let command = Mods {
+        cmd: true,
+        logo: true,
+        ..Mods::default()
+    };
+    ui.press("button", "Shortcut: New conversation");
+    chord(&mut ui, PhysicalKeyCode::Comma, command);
+    assert!(
+        ui.tree().contains("already used for “Open settings”"),
+        "{}",
+        ui.tree()
+    );
+    ui.snap("general-shortcut-conflict");
+    assert_eq!(attempts(&mut ui, "preferences.set"), 0);
+
+    chord(&mut ui, PhysicalKeyCode::Escape, Mods::default());
+    ui.press("button", "Shortcut: New conversation");
+    chord(&mut ui, PhysicalKeyCode::KeyJ, command);
+    ui.until("the shortcut", |app| {
+        app.shared
+            .preferences
+            .as_ref()
+            .is_some_and(|p| !p.shortcuts.is_empty())
+    });
+    let stored = ui.call("preferences.read", json!({}));
+    assert_eq!(stored["shortcuts"]["newThread"], "cmd+j");
+    let press = |c| KeyEvent {
+        key: rune::Key::Command(c),
+        mods: command,
+    };
+    assert_eq!(
+        super::command(ui.app(), &press('j')),
+        Some(Action::NewThread)
+    );
+    assert_eq!(super::command(ui.app(), &press('n')), None);
+    assert_eq!(
+        super::command(ui.app(), &press(',')),
+        Some(Action::Settings)
+    );
+
+    // The window itself obeys them.
+    let hit = |ui: &mut Ui, c| {
+        ui.rt().update(move |app, tx| {
+            let on_key = crate::shell::spec().on_key.unwrap();
+            on_key(app, &press(c), tx);
+        });
+        ui.settle();
+    };
+    hit(&mut ui, 'n');
+    assert_eq!(ui.app().route, Route::Settings(Section::General));
+    hit(&mut ui, 'j');
+    assert_eq!(ui.app().route, Route::New);
+    hit(&mut ui, ',');
+    assert_eq!(ui.app().route, Route::Settings(Section::General));
+
+    ui.press("button", "Reset New conversation");
+    ui.until("the reset", |app| {
+        app.shared
+            .preferences
+            .as_ref()
+            .is_some_and(|p| p.shortcuts.is_empty())
+    });
+    assert_eq!(
+        super::command(ui.app(), &press('n')),
+        Some(Action::NewThread)
+    );
+
+    // Another app's choices: a clash, an unknown action and nonsense.
+    set(&ui, "shortcut.settings", json!("Command-N"));
+    set(&ui, "shortcut.send", json!("Command-Return"));
+    set(&ui, "shortcut.sidebar", json!("the red button"));
+    ui.until("three shortcuts", |app| {
+        app.shared
+            .preferences
+            .as_ref()
+            .is_some_and(|p| p.shortcuts.len() == 3)
+    });
+    let tree = ui.tree();
+    for words in [
+        "does two things",
+        "Other apps use these",
+        "which this app can’t read",
+    ] {
+        assert!(tree.contains(words), "{words}");
+    }
+    ui.audit();
+    ui.act(|app| app.go(Route::New));
+    settings(&mut ui, Section::General);
+    bring(&mut ui, "shortcut-reset-send");
+    ui.snap("general-shortcuts-foreign");
+}
+
+#[test]
+fn a_narrow_connection_sees_no_accounts_and_asks_for_nothing_it_lacks() {
+    let mut ui = Ui::with(Server::start(), |server| {
+        Box::pin(async move {
+            let project = server.project("sample").await;
+            server.scoped(&["read"], Some(&project)).await
+        })
+    });
+    settings(&mut ui, Section::General);
+    assert!(ui.tree().contains("limited to some projects"));
+    ui.audit();
+    ui.snap("general-narrow");
+    settings(&mut ui, Section::Accounts);
+    ui.until("agents", |app| !app.shared.agents.is_empty());
+    assert!(ui.tree().contains("limited to some projects"));
+    assert!(!ui.shows("button", "Add account"));
+    ui.audit();
+    ui.snap("accounts-narrow");
+    for method in ["account.list", "preferences.read", "device.list"] {
+        assert_eq!(attempts(&mut ui, method), 0, "{method}");
+    }
+}
+
+#[test]
+fn a_read_only_connection_shows_everything_and_changes_nothing() {
+    let mut ui = Ui::with(Server::start(), |server| {
+        Box::pin(async move {
+            let input = json!({"requestId": fresh_id(), "agent": "codex",
+                "auth": "subscription", "name": "Work"});
+            server.call("account.save", input).await;
+            server.scoped(&["read"], None).await
+        })
+    });
+    ui.until("the account", |app| app.shared.accounts.len() == 1);
+    settings(&mut ui, Section::Accounts);
+    for name in [
+        "Add account",
+        "Rename Work",
+        "Remove Work",
+        "Use this computer’s sign-in for Work",
+        "Check Work",
+    ] {
+        ui.press("button", name);
+    }
+    settings(&mut ui, Section::General);
+    assert!(ui.tree().contains("but not change them"));
+    ui.press("radio", "Dark");
+    ui.audit();
+    assert!(ui.app().confirm.is_none() && !ui.app().features.accounts.form.open());
+    for method in [
+        "account.save",
+        "account.bind",
+        "account.remove",
+        "preferences.set",
+        "agent.inspect",
+    ] {
+        assert_eq!(attempts(&mut ui, method), 0, "{method}");
+    }
+}
+
+/// A server with its own empty home folder, so provider programs can never
+/// find the person's sign-in. Its provider is the server's own test peer.
+struct Homed {
+    child: Child,
+    url: String,
+    token: String,
+}
+
+impl Homed {
+    fn start(dir: &Path) -> Self {
+        use std::os::unix::fs::PermissionsExt;
+        let private = |path: &Path, mode| {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        let root = dir.canonicalize().unwrap().join("homed");
+        let login = root.join("home/.codex");
+        std::fs::create_dir_all(&login).unwrap();
+        for path in [&root, &root.join("home"), &login] {
+            private(path, 0o700);
+        }
+        std::fs::write(login.join("auth.json"), "{}").unwrap();
+        private(&login.join("auth.json"), 0o600);
+        let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../server/crates/cli/tests/inspect/peer.rs");
+        let peer = root.join("cli");
+        let built = Command::new("rustc")
+            .args(["--edition=2024", "-o"])
+            .args([&peer, &source])
+            .stderr(Stdio::null())
+            .status()
+            .unwrap();
+        assert!(built.success(), "build the stand-in provider");
+        private(&peer, 0o700);
+        let mut child = Command::new(binary().canonicalize().unwrap())
+            .env_clear()
+            .env("HOME", root.join("home"))
+            .env("TMPDIR", &root)
+            .args(["serve", "--passphrase-stdin", "--print-token", "--profile"])
+            .arg(root.join("profile"))
+            .arg("--provider-network")
+            .arg("--codex")
+            .arg(&peer)
+            .arg("--claude")
+            .arg(&peer)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .as_mut()
+            .unwrap()
+            .write_all(b"disposable test passphrase\n")
+            .unwrap();
+        let mut line = String::new();
+        BufReader::new(child.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        let ready: Value = serde_json::from_str(&line).unwrap();
+        Self {
+            child,
+            url: ready["url"].as_str().unwrap().into(),
+            token: ready["token"].as_str().unwrap().into(),
+        }
+    }
+}
+
+impl Drop for Homed {
+    fn drop(&mut self) {
+        self.child.kill().ok();
+        self.child.wait().ok();
+    }
+}
+
+#[test]
+fn agents_are_checked_only_on_request_and_their_models_are_offered() {
+    let server = Server::start();
+    let homed = Homed::start(server.dir.path());
+    let (url, token) = (homed.url.clone(), Zeroizing::new(homed.token.clone()));
+    let mut ui = Ui::with(server, move |server| {
+        Box::pin(async move { connect_direct(&url, token, None, Some(server.dir.path())).await })
+    });
+    settings(&mut ui, Section::Accounts);
+    ui.until_shown("button", "Check Codex");
+    settings(&mut ui, Section::General);
+    settings(&mut ui, Section::Accounts);
+    assert_eq!(attempts(&mut ui, "agent.inspect"), 0);
+
+    ui.press("button", "Check Codex");
+    ui.until("the check", |app| {
+        app.features.accounts.inspection("codex", None).is_some()
+    });
+    assert!(ui.tree().contains("0.123.4"));
+    assert!(ui.shows("status", "Check result: Installed"));
+
+    ui.press("button", "Add account");
+    ui.fill("Name", "Work");
+    ui.press("button", "Add");
+    ui.press("button", "Use this computer’s sign-in for Work");
+    ui.until_shown("button", "Disconnect Work");
+    ui.press("button", "Check Work");
+    ui.until_shown("status", "Check result: Ready");
+    let id = ui.app().shared.accounts[0].account_id.clone();
+    let models = ui
+        .app()
+        .features
+        .accounts
+        .models("codex", Some(&id))
+        .to_vec();
+    assert_eq!(models[0].id, "gpt-5");
+    assert_eq!(models[0].reasoning_efforts, ["low", "high"]);
+    assert_eq!(models[0].default_reasoning_effort.as_deref(), Some("high"));
+    assert!(!ui.tree().contains("% used"));
+    ui.press("button", "Show limits for Work");
+    ui.until("limits", |app| {
+        app.features
+            .accounts
+            .inspection("codex", Some(&id))
+            .is_some_and(|found| found.limits.len() == 2)
+    });
+    assert!(ui.tree().contains("5-hour limit"));
+    assert!(!ui.tree().contains("forbidden-marker"));
+    ui.audit();
+    ui.snap("accounts-checked");
+
+    // General offers those models for this account.
+    settings(&mut ui, Section::General);
+    choose(&mut ui, "Default agent", "Codex");
+    choose(&mut ui, "Default account", "Work");
+    ui.until_shown("combobox", "Default model");
+    choose(&mut ui, "Default model", "o3");
+    ui.until("the model", |app| {
+        app.shared
+            .preferences
+            .as_ref()
+            .is_some_and(|p| p.default_model.as_deref() == Some("o3"))
+    });
+    ui.audit();
+    ui.snap("general-models");
+
+    // A different sign-in state makes the old result meaningless.
+    settings(&mut ui, Section::Accounts);
+    ui.press("button", "Disconnect Work");
+    let id = ui.app().shared.accounts[0].account_id.clone();
+    ui.until("the result to go", |app| {
+        app.features
+            .accounts
+            .inspection("codex", Some(&id))
+            .is_none()
+    });
+    assert!(ui.sent("agent.inspect") && ui.sent("agent.list"));
+}
+
+/// Pair a second real server and return it.
+fn pair(ui: &mut Ui) -> Server {
+    let host = Server::start();
+    let code = ui.call("device.invite", json!({"requestId": fresh_id()}))["code"].clone();
+    ui.tokio.block_on(host.call(
+        "device.join",
+        json!({"requestId": fresh_id(), "code": code}),
+    ));
+    ui.act(login::load_devices);
+    ui.until_shown("combobox", "Computer to sign in");
+    host
+}
+
+#[test]
+fn a_paired_computer_reports_why_it_cannot_sign_in() {
+    let mut ui = accounts();
+    assert!(ui.tree().contains("No other computers are paired"));
+    save(&ui, "codex", "subscription", "Work");
+    ui.until("the account", |app| app.shared.accounts.len() == 1);
+    let mut host = pair(&mut ui);
+    ui.audit();
+    bring(&mut ui, "login-start");
+    ui.snap("login-choose");
+    reach(&mut ui, "login-start", "Start sign-in");
+    ui.until_shown("status", "Sign-in: Didn’t work");
+    assert!(ui.sent("remote.login.start") && ui.sent("remote.login.read"));
+    ui.audit();
+    bring(&mut ui, "login-start");
+    ui.snap("login-failed");
+
+    host.stop();
+    let before = attempts(&mut ui, "remote.login.start");
+    reach(&mut ui, "login-start", "Start sign-in");
+    ui.until("another start", |app| {
+        let login = &app.features.accounts.login;
+        let api = app.api.as_ref().unwrap();
+        api.log()
+            .iter()
+            .filter(|c| c.method == "remote.login.start")
+            .count()
+            > before
+            && !login.starting()
+    });
+    ui.until("the unreachable computer", |app| {
+        app.features.accounts.login.ended_with() == Some("owner_unavailable")
+    });
+    assert!(ui.tree().contains("can’t be reached"));
+    bring(&mut ui, "login-start");
+    ui.snap("login-unreachable");
+}
+
+#[test]
+fn a_sign_in_still_starting_can_be_canceled() {
+    let mut ui = accounts();
+    save(&ui, "codex", "subscription", "Work");
+    ui.until("the account", |app| app.shared.accounts.len() == 1);
+    let mut host = pair(&mut ui);
+    // Something that accepts connections and never answers holds sign-in open.
+    let address = ui.app().features.accounts.login.address().to_owned();
+    host.stop();
+    let address = address
+        .trim_start_matches("https://")
+        .trim_start_matches("http://")
+        .to_owned();
+    let _silent = std::net::TcpListener::bind(address.trim_end_matches('/')).unwrap();
+    reach(&mut ui, "login-start", "Start sign-in");
+    reach(&mut ui, "login-cancel", "Cancel sign-in");
+    ui.until_shown("status", "Sign-in: Canceled");
+    assert!(ui.sent("remote.login.cancel"));
+}
+
+/// Waiting needs a Linux host and a real provider, so it's arranged here.
+#[test]
+fn the_sign_in_link_opens_only_on_a_press_and_is_never_shown() {
+    let mut ui = accounts();
+    save(&ui, "codex", "subscription", "Work");
+    ui.until("the account", |app| app.shared.accounts.len() == 1);
+    let _host = pair(&mut ui);
+    ui.act(|app| login::arrange(app, "waiting", Some(LINK)));
+    assert!(ui.rt().take_url_requests().is_empty());
+    no_trace(&mut ui, LINK);
+    ui.audit();
+    bring(&mut ui, "login-cancel");
+    ui.snap("login-waiting");
+    reach(&mut ui, "login-open", "Open sign-in page");
+    // Compared without printing it, as the link is a secret.
+    assert!(ui.rt().take_url_requests() == [LINK]);
+    no_trace(&mut ui, LINK);
+
+    assert!(!ui.shows("button", "Copy sign-in link"));
+    ui.act(login::fail_to_open);
+    ui.audit();
+    bring(&mut ui, "login-cancel");
+    ui.snap("login-stuck");
+    reach(&mut ui, "login-copy", "Copy sign-in link");
+    assert!(ui.app().notices.iter().any(|n| n.text.contains("copied")));
+    no_trace(&mut ui, LINK);
+    ui.act(|app| app.notices.clear());
+
+    // The server doesn't know this one, which is how a restart looks.
+    reach(&mut ui, "login-cancel", "Cancel sign-in");
+    ui.until("the rejection", |app| {
+        let api = app.api.as_ref().unwrap();
+        api.log()
+            .iter()
+            .any(|c| c.method == "remote.login.cancel" && c.failure.is_some())
+    });
+    ui.act(|app| login::age(app, 0));
+    ui.until_shown("status", "Sign-in: Expired");
+    assert!(!ui.shows("button", "Open sign-in page"));
+
+    ui.act(|app| login::arrange(app, "waiting", Some("http://localhost:1455/login/x")));
+    assert!(ui.tree().contains("unfamiliar link"));
+    assert!(!ui.shows("button", "Open sign-in page"));
+    ui.audit();
+    bring(&mut ui, "login-cancel");
+    ui.snap("login-unfamiliar");
+
+    ui.act(|app| login::arrange(app, "waiting", Some(LINK)));
+    ui.act(|app| login::age(app, 6 * 60 * 1000));
+    assert!(ui.shows("status", "Sign-in: Expired"));
+    assert!(!ui.shows("button", "Open sign-in page"));
+
+    ui.act(|app| login::arrange(app, "somethingNew", Some(LINK)));
+    assert!(ui.shows("status", "Sign-in: Unknown (somethingNew)"));
+    assert!(ui.shows("button", "Cancel sign-in") && !ui.shows("button", "Open sign-in page"));
+
+    ui.act(|app| login::arrange(app, "waiting", Some(LINK)));
+    ui.act(App::disconnect);
+    assert!(ui.app().features.accounts.login.session.is_none());
+}
+
+#[test]
+fn both_screens_fit_the_smallest_window_with_long_names() {
+    let mut ui = accounts();
+    let long = "A very long account name that someone typed to tell several similar accounts apart";
+    save(&ui, "codex", "subscription", long);
+    save(&ui, "opencode", "apiKey", "Metered");
+    ui.until("both accounts", |app| app.shared.accounts.len() == 2);
+    ui.rt().set_viewport((760.0, 480.0), 2.0);
+    ui.settle();
+    ui.audit();
+    ui.snap("accounts-small");
+    ui.press("button", "Add account");
+    ui.press("radio", "API key");
+    ui.audit();
+    ui.snap("accounts-add-small");
+    ui.press("button", "Cancel");
+    settings(&mut ui, Section::General);
+    ui.audit();
+    ui.snap("general-small");
+}
