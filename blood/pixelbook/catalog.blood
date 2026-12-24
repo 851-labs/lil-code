@@ -19,6 +19,8 @@ pub fn stories() -> Vec<Story> {
         prompt_story(),
         reply_story(),
         code_story(),
+        activity_story(),
+        status_story(),
         markdown_story(),
         approval_story(),
         failure_story(),
@@ -50,6 +52,8 @@ pub fn example(id: str, variant: u64) -> Option<Example> needs { mac.UI } {
         "prompt" => .Some(prompt_example(variant))
         "reply" => .Some(reply_example(variant))
         "code" => .Some(code_example(variant))
+        "activity" => .Some(activity_example(variant))
+        "status" => .Some(status_example(variant))
         "markdown" => .Some(markdown_example(variant))
         "composer" => .Some(composer_example(variant))
         "approval" => .Some(approval_example(variant))

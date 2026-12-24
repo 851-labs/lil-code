@@ -1,0 +1,22 @@
+namespace pixelbook
+
+fn activity_story() -> Story {
+    Story {
+        id: "activity", title: "Tool Activity", symbol: "wrench.and.screwdriver"
+        help: "Click the summary to expand or collapse the output."
+        variants: ["Collapsed", "Expanded", "Long output"], keywords: []
+    }
+}
+fn activity_example(variant: u64) -> Example needs { mac.UI } {
+    let sample = match variant {
+        0 => ("Read 3 files", "Sidebar.swift\nComposer.swift\nConversation.swift")
+        1 => ("Ran 14 tests", "Test Suite ‘NavigationTests’ passed.\nExecuted 14 tests, with 0 failures.")
+        _ => ("Found 60 matches", many_matches())
+    }
+    block_example(.Activity { summary: sample.0.clone(), detail: sample.1.clone() }, variant > 0)
+}
+priv fn many_matches() -> str {
+    let lines: Vec<str> = []
+    for i in 1u64..61u64 { lines.push("Sources/Example$i.swift    ${i * 4} matches") }
+    std.text.join(lines, "\n")
+}
