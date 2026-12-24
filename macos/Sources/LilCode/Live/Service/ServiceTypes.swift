@@ -1,4 +1,5 @@
 import Foundation
+import LilCodeClient
 
 package struct ServiceLaunch: Codable, Equatable, Sendable {
     package let codex: URL?

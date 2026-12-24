@@ -1,4 +1,5 @@
 import Foundation
+import LilCodeClient
 
 package struct LocalSetup: Sendable {
     let settingsURL: URL

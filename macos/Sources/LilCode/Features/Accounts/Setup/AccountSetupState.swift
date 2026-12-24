@@ -1,8 +1,8 @@
 import Foundation
 
 /// Settings never submit a choice until the user explicitly connects.
-struct LocalSetupState: Sendable {
-    enum Action {
+package struct AccountSetupState: Sendable {
+    package enum Action {
         case back
         case provider(LocalProvider)
         case apiBilling
@@ -26,14 +26,14 @@ struct LocalSetupState: Sendable {
         case stopped
     }
 
-    enum Effect {
+    package enum Effect {
         case detect(LocalProvider)
         case installGuide(LocalProvider)
-        case signIn(LocalSelection)
+        case signIn(AccountChoice)
         case cancelSignIn
-        case loadAccounts(ServiceLaunch)
-        case addAccount(ServiceLaunch)
-        case connect(LocalSelection)
+        case loadAccounts([LocalProvider: URL])
+        case addAccount([LocalProvider: URL])
+        case connect(AccountChoice)
     }
 
     private var detected: [LocalProvider: URL]
@@ -42,41 +42,40 @@ struct LocalSetupState: Sendable {
     private var checkingTool = false
     private enum SignIn { case ready, waiting, cancelling }
     private var signIn: SignIn?
-    var needsSignIn: Bool { signIn != nil }
-    var signingIn: Bool { signIn == .waiting || signIn == .cancelling }
-    var canCancelSignIn: Bool { signIn == .waiting }
-    private(set) var provider: LocalProvider
-    private(set) var usesAPI: Bool
-    private(set) var accounts = [LocalKeyAccount]()
-    private(set) var accountID: String?
-    private(set) var model: String
-    private(set) var allowsAPI = false
-    private(set) var progress: String?
-    private(set) var error: String? {
+    package var needsSignIn: Bool { signIn != nil }
+    package var signingIn: Bool { signIn == .waiting || signIn == .cancelling }
+    package var canCancelSignIn: Bool { signIn == .waiting }
+    package private(set) var provider: LocalProvider
+    package private(set) var usesAPI: Bool
+    package private(set) var accounts = [LocalKeyAccount]()
+    package private(set) var accountID: String?
+    package private(set) var model: String
+    package private(set) var allowsAPI = false
+    package private(set) var progress: String?
+    package private(set) var error: String? {
         didSet {
             canStop = false
             notice = nil
         }
     }
-    private(set) var canStop = false
-    private(set) var notice: String?
+    package private(set) var canStop = false
+    package private(set) var notice: String?
 
-    init(detected: [LocalProvider: URL], selection: LocalSelection?) {
+    package init(detected: [LocalProvider: URL], selection: AccountChoice?) {
         self.detected = detected
         choices = detected
         // All tools are launch options. Keep a previous custom installation
         // when switching accounts, without carrying over API billing consent.
-        if let previous = selection?.launch { choices.merge(previous.tools) { _, saved in saved } }
+        if let previous = selection?.tools { choices.merge(previous) { _, saved in saved } }
         provider = selection?.provider ?? LocalProvider.allCases.first { detected[$0] != nil } ?? .codex
         usesAPI = selection?.keyAccountID != nil || !provider.supportsSubscription
         model = selection?.model ?? ""
     }
 
-    var available: Set<LocalProvider> { Set(choices.keys) }
-    var executable: URL? { choices[provider] }
-    var isDetected: Bool { executable != nil && executable == detected[provider] }
-    var modelReady: Bool { provider != .opencode || LocalSelection.isOpenCodeModel(model) }
-    var canConnect: Bool {
+    package var executable: URL? { choices[provider] }
+    package var isDetected: Bool { executable != nil && executable == detected[provider] }
+    package var modelReady: Bool { provider != .opencode || LocalProvider.isOpenCodeModel(model) }
+    package var canConnect: Bool {
         progress == nil && executable != nil && modelReady && (!usesAPI || (accountID != nil && allowsAPI))
     }
 
@@ -95,9 +94,9 @@ struct LocalSetupState: Sendable {
         clearAccounts()
     }
 
-    private var selection: LocalSelection? {
+    private var selection: AccountChoice? {
         guard canConnect, let executable else { return nil }
-        return LocalSelection(
+        return AccountChoice(
             provider: provider, executable: executable, detected: choices, keyAccountID: accountID,
             model: provider == .opencode ? model : nil)
     }
@@ -109,7 +108,7 @@ struct LocalSetupState: Sendable {
         return .connect(selection)
     }
 
-    mutating func apply(_ action: Action) -> Effect? {
+    package mutating func apply(_ action: Action) -> Effect? {
         switch action {
         case .busy(let message):
             progress = message
@@ -197,13 +196,12 @@ struct LocalSetupState: Sendable {
             guard usesAPI, provider.supportsKey, executable != nil else { return nil }
             clearAccounts()
             loadingAccounts = true
-            let launch = ServiceLaunch(tools: choices)
             if case .addAccount = action {
                 progress = "Checking the local server…"
-                return .addAccount(launch)
+                return .addAccount(choices)
             }
             progress = "Loading \(provider.title) API accounts…"
-            return .loadAccounts(launch)
+            return .loadAccounts(choices)
         case .account(let id):
             guard usesAPI else { return nil }
             accountID = accounts.first { $0.id == id }?.id

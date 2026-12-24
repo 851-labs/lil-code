@@ -1,4 +1,5 @@
 import Foundation
+import LilCodeClient
 
 /// The owner channel is used only for setup. Read receipts before creating
 /// anything, including after an interrupted attempt with an uncertain outcome.

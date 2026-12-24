@@ -53,7 +53,7 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
         form.stop.invoke = { [weak self] in self?.confirmStop() }
         return form
     }()
-    private var state: LocalSetupState
+    private var state: AccountSetupState
     var provider: LocalProvider { state.provider }
     private let detectProviders: @Sendable () -> [LocalProvider: URL]
     private let onLoadAccounts: @MainActor (ServiceLaunch) -> Void
@@ -85,7 +85,7 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
         onCancel: @escaping @MainActor () -> Void = {}
     ) {
         showsWelcome = onGetStarted != nil
-        state = LocalSetupState(detected: detected, selection: selection)
+        state = AccountSetupState(detected: detected, selection: selection?.accountChoice)
         self.detectProviders = detectProviders
         self.onLoadAccounts = onLoadAccounts
         self.onConnect = onConnect
@@ -284,7 +284,7 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
         if changed { target.fadeIn() }
     }
 
-    private func send(_ action: LocalSetupState.Action) {
+    private func send(_ action: AccountSetupState.Action) {
         guard !closed, !showsWelcome else { return }
         if case .back = action, state.progress == nil && !state.needsSignIn {
             window.performClose(nil)
@@ -303,7 +303,7 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
                 let url = await Task.detached { detectProviders()[provider] }.value
                 self?.send(.found(provider, url))
             }
-        case .signIn(let selection): onSignIn(selection)
+        case .signIn(let selection): onSignIn(LocalSelection(selection))
         case .cancelSignIn: onCancelSignIn()
         case .installGuide(let provider):
             let page =
@@ -316,9 +316,9 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
                 showError("Couldn’t open the installation guide. Check your default browser and try again.")
                 return
             }
-        case .addAccount(let launch): onAddAccount(launch)
-        case .loadAccounts(let launch): onLoadAccounts(launch)
-        case .connect(let selection): onConnect(selection)
+        case .addAccount(let tools): onAddAccount(ServiceLaunch(tools: tools))
+        case .loadAccounts(let tools): onLoadAccounts(ServiceLaunch(tools: tools))
+        case .connect(let selection): onConnect(LocalSelection(selection))
         case nil: break
         }
     }

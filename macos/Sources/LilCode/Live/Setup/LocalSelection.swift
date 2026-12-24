@@ -1,32 +1,5 @@
 import Foundation
-
-package enum LocalProvider: String, CaseIterable, Codable, Sendable {
-    case codex, claude, opencode
-
-    static let subscriptions = allCases.filter(\.supportsSubscription)
-    var supportsSubscription: Bool { self != .opencode }
-    var supportsKey: Bool { self != .claude }
-    var loginTitle: String { self == .codex ? "ChatGPT" : title }
-
-    package var title: String {
-        switch self {
-        case .codex: "Codex"
-        case .claude: "Claude Code"
-        case .opencode: "OpenCode"
-        }
-    }
-}
-
-/// Only owner-provided public metadata, never a credential or a fingerprint.
-package struct LocalKeyAccount: Identifiable, Equatable, Sendable {
-    package let id: String
-    package let name: String
-
-    package init(id: String, name: String) {
-        self.id = id
-        self.name = name
-    }
-}
+import LilCodeClient
 
 /// A connection describes billing and tool choice. Folder trust and the
 /// access selected in each composer live outside the account record.
@@ -44,35 +17,38 @@ package struct LocalSelection: Codable, Equatable, Sendable {
     // Losing an API account ID must never restore a subscription instead.
     var isValid: Bool {
         guard launch[provider] == executable, launch.providerNetwork else { return false }
-        guard provider == .opencode ? Self.isOpenCodeModel(model) : model == nil else { return false }
+        guard provider == .opencode ? LocalProvider.isOpenCodeModel(model) : model == nil else { return false }
         switch auth {
         case .subscription: return provider.supportsSubscription && keyAccountID == nil
         case .apiKey: return provider.supportsKey && keyAccountID?.isEmpty == false
         }
     }
 
-    static func isOpenCodeModel(_ value: String?) -> Bool {
-        guard let value, value.hasPrefix("openai/"), (8...128).contains(value.utf8.count) else { return false }
-        let name = value.dropFirst(7)
-        return name.first?.isLetter == true && !name.hasPrefix("sk-")
-            && name.utf8.allSatisfy {
-                (48...57).contains($0) || (65...90).contains($0)
-                    || (97...122).contains($0) || [45, 46, 95].contains($0)
-            }
-    }
-
     package init(
         provider: LocalProvider, executable: URL, detected: [LocalProvider: URL] = [:],
         keyAccountID: String? = nil, model: String? = nil
     ) {
-        self.provider = provider
-        self.executable = executable
-        self.keyAccountID = keyAccountID
-        self.model = model
-        auth = keyAccountID == nil ? .subscription : .apiKey
-        var tools = detected
-        tools[provider] = executable
-        launch = ServiceLaunch(tools: tools)
+        self.init(
+            AccountChoice(
+                provider: provider, executable: executable, detected: detected, keyAccountID: keyAccountID,
+                model: model))
+    }
+
+    init(_ choice: AccountChoice) {
+        provider = choice.provider
+        executable = choice.executable
+        keyAccountID = choice.keyAccountID
+        model = choice.model
+        auth = choice.isSubscription ? .subscription : .apiKey
+        launch = ServiceLaunch(tools: choice.tools)
+    }
+
+    /// A malformed saved grant must not silently become a subscription choice.
+    var accountChoice: AccountChoice? {
+        guard isValid else { return nil }
+        return AccountChoice(
+            provider: provider, executable: executable, detected: launch.tools, keyAccountID: keyAccountID,
+            model: model)
     }
 
     /// A second CLI may have been added after this account was saved.

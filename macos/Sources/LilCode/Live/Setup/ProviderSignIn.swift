@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import LilCodeClient
 import Security
 import Synchronization
 

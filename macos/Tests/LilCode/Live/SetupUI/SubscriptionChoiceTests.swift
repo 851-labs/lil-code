@@ -1,4 +1,5 @@
 import Foundation
+import LilCodeClient
 import Testing
 
 @testable import LilCodeLive
@@ -12,7 +13,7 @@ struct SubscriptionChoiceTests {
     func choosingASubscriptionNeverUsesAnAPIAccount(_ provider: LocalProvider) throws {
         let saved = LocalSelection(
             provider: .codex, executable: try #require(tools[.codex]), detected: tools, keyAccountID: "paid")
-        var state = LocalSetupState(detected: tools, selection: saved)
+        var state = AccountSetupState(detected: tools, selection: saved.accountChoice)
         #expect(state.apply(.connect) == nil)
         #expect(state.apply(.provider(provider)) == nil)
         guard case .connect(let selected) = state.apply(.connect) else {
@@ -21,17 +22,35 @@ struct SubscriptionChoiceTests {
         }
         #expect(selected.isSubscription && selected.keyAccountID == nil)
         #expect(selected.provider == provider && selected.executable == tools[provider])
-        #expect(selected.launch == saved.launch)
-        let restored = try JSONDecoder().decode(LocalSelection.self, from: JSONEncoder().encode(selected))
-        #expect(restored == selected)
+        #expect(selected.tools == saved.launch.tools)
+        let restored = try JSONDecoder().decode(
+            LocalSelection.self, from: JSONEncoder().encode(LocalSelection(selected)))
+        #expect(restored.accountChoice == selected)
         #expect(state.apply(.connect) == nil)
     }
 
+    @Test func accountChoicesPreserveOnlyTheSelectedBillingAndAllTools() throws {
+        let tool = URL(filePath: "/Example/custom/codex")
+        let choice = AccountChoice(
+            provider: .codex, executable: tool, detected: tools, keyAccountID: "sample-account")
+        let saved = LocalSelection(choice)
+        #expect(!saved.isSubscription && saved.isValid)
+        #expect(saved.launch[.codex] == tool && saved.launch[.claude] == tools[.claude])
+        #expect(saved.launch.providerNetwork)
+        #expect(saved.accountChoice == choice)
+        #expect(!String(reflecting: choice).contains("sample-account"))
+        #expect(!String(describing: choice).contains("custom"))
+        let openCode = AccountChoice(
+            provider: .opencode, executable: URL(filePath: "/Example/bin/opencode"), detected: tools,
+            keyAccountID: "sample-account", model: "openai/test-1")
+        #expect(LocalSelection(openCode).accountChoice == openCode)
+    }
+
     @Test func switchingBillingOrGoingBackClearsTheSelectedAPIAccount() {
-        var state = LocalSetupState(detected: tools, selection: nil)
+        var state = AccountSetupState(detected: tools, selection: nil)
 
         _ = state.apply(.apiBilling)
-        for action: LocalSetupState.Action in [.provider(.claude), .back] {
+        for action: AccountSetupState.Action in [.provider(.claude), .back] {
             _ = state.apply(.loadAccounts)
             _ = state.apply(.accounts([.init(id: "paid", name: "Team")]))
             _ = state.apply(.account("paid"))
@@ -48,7 +67,7 @@ struct SubscriptionChoiceTests {
     }
 
     @Test func failedDetectionDoesNotConnectOrAcceptLateResults() {
-        var state = LocalSetupState(detected: [:], selection: nil)
+        var state = AccountSetupState(detected: [:], selection: nil)
         #expect(state.apply(.provider(.claude)) == nil)
         #expect(state.provider == .claude && !state.canConnect)
         _ = state.apply(.checkAgain)
@@ -72,6 +91,7 @@ struct SubscriptionChoiceTests {
             #expect(try decode() == saved)
             json["auth"] = key == nil ? "apiKey" : "subscription"
             #expect(try !decode().isValid)
+            #expect(try decode().accountChoice == nil)
             json.removeValue(forKey: "auth")
             #expect(throws: (any Error).self) { try decode() }
         }

@@ -1,10 +1,11 @@
 import AppKit
+import LilCodeClient
 import LilCodeUI
 
 /// The companion to WelcomeView. Only shown for manual setup, API billing
 /// or a local server that needs an explicit idle stop.
 final class LocalSetupForm: Surface, NSTextFieldDelegate {
-    var send: (LocalSetupState.Action) -> Void = { _ in }
+    var send: (AccountSetupState.Action) -> Void = { _ in }
     var pick: (LocalProvider) -> Void = { _ in }
     let providers = NSSegmentedControl(
         labels: ["Codex", "Claude Code", "Codex API", "OpenCode"], trackingMode: .selectOne, target: nil,
@@ -151,7 +152,7 @@ final class LocalSetupForm: Surface, NSTextFieldDelegate {
         send(.model(model.stringValue))
     }
 
-    private func updateAccounts(_ state: LocalSetupState) {
+    private func updateAccounts(_ state: AccountSetupState) {
         if state.accounts != listed {
             listed = state.accounts
             accounts.removeAllItems()
@@ -175,7 +176,7 @@ final class LocalSetupForm: Surface, NSTextFieldDelegate {
         allow.state = state.allowsAPI ? .on : .off
     }
 
-    func render(_ state: LocalSetupState) {
+    func render(_ state: AccountSetupState) {
         let editing = state.progress == nil
         let api = state.usesAPI
         let provider = state.provider.title
@@ -358,7 +359,7 @@ final class SetupPathRow: Surface {
 
     required init?(coder: NSCoder) { nil }
 
-    func update(_ state: LocalSetupState) {
+    func update(_ state: AccountSetupState) {
         let provider = state.provider.title
         let nameText = state.executable == nil ? provider : "\(provider) executable"
         name.stringValue = nameText + (state.isDetected ? " · Detected" : "")

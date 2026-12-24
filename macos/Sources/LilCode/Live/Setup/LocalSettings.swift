@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import LilCodeClient
 
 /// Keep the server's identity and its confirmed bindings together. A helper
 /// restart can change the port and instance without changing these records.

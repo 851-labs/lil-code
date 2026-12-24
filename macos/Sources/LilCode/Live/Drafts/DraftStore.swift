@@ -161,7 +161,7 @@ package actor DraftStore {
         func present(_ id: String) -> Bool { !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         func valid(_ draft: SavedDraft, followUp: Bool) -> Bool {
             if let model = draft.requestModel {
-                guard !followUp, draft.requestID != nil, LocalSelection.isOpenCodeModel(model) else {
+                guard !followUp, draft.requestID != nil, LocalProvider.isOpenCodeModel(model) else {
                     return false
                 }
             }

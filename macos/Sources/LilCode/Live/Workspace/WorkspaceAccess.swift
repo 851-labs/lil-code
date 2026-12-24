@@ -47,7 +47,7 @@ struct WorkspaceAccess: Sendable {
     ) async throws -> Self {
         guard
             agent == "opencode"
-                ? (!isSubscription && LocalSelection.isOpenCodeModel(initialModel)) : initialModel == nil
+                ? (!isSubscription && LocalProvider.isOpenCodeModel(initialModel)) : initialModel == nil
         else { throw ServiceFailure.denied }
         let endpoint = session.endpoint
         let api = try LilCodeAPI(loopback: endpoint.url, token: session.token)

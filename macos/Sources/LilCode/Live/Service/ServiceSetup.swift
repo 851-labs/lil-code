@@ -1,4 +1,5 @@
 import Foundation
+import LilCodeClient
 
 enum ServiceSetup {
     static func validate(_ method: String, body: Data) throws {

@@ -1,6 +1,7 @@
 import CoreFoundation
 import Darwin
 import Foundation
+import LilCodeClient
 
 /// Finder launches usually have only the system PATH. Do not start a shell,
 /// load startup files or run candidates to discover provider installations.

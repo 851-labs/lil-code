@@ -1,4 +1,5 @@
 import Foundation
+import LilCodeClient
 import LilCodeSDK
 
 /// One controller per app profile. Windows may leave independently. Neither
