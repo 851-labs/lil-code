@@ -30,55 +30,22 @@ priv fn open_title(conversations: client.ConversationModel) -> str needs { mac.U
     conversations.read({ app => if app.current() is .Some(c) { c.title.clone() } else { app.project_label() } }).clone()
 }
 
-// A workspace with two accounts. It answers only what the sidebar asks.
-
+/// A connected workspace: a new one, or two conversations that belong to different harnesses.
 priv fn workspace_sidebar(variant: u64) -> Example needs { mac.UI } {
     let by_project = variant == 2
-    let state = if variant == 0 { model.ConnectedState { project: "No project" } } else { shared_workspace(by_project) }
-    let window = model.SavedWindow { selected: if variant > 0 { "map" } else { "" } }
-    let conversations = client.ConversationModel.new(model.App.connect(state, model.WindowDrafts.new(window, false)))
-    conversations.on_effects(mac.Do.run() { => answer(conversations) })
-    let sidebar = client.Sidebar.new(conversations)
+    let workspace = ExampleWorkspace.new(WorkspaceStart {
+        project: if by_project { .Some(sample_folders()[0].clone()) } else { .None }
+        first_run: variant == 0, sample_history: variant > 0
+        second_project: if by_project { .Some(sample_folders()[1].clone()) } else { .None }
+    })
+    let sidebar = client.Sidebar.new(workspace.model)
     if by_project { sidebar.group_by(.Project) }
-    let result = present_sidebar(sidebar, conversations)
+    let result = present_sidebar(sidebar, workspace.model)
     result.info().edit { i => i.note = match variant {
         0 => "New Thread stays at the top, even before the first message."
         2 => "The two Fieldbook folders have different parent folders."
         _ => ""
     } }
+    workspace.attach(result)
     result
-}
-priv fn shared_workspace(by_project: bool) -> model.ConnectedState {
-    let work = model.Project { id: "work", name: "Fieldbook", path: "/Samples/Work/Fieldbook" }
-    let home = model.Project { id: "home", name: "Fieldbook", path: "/Samples/Home/Fieldbook" }
-    let claude = model.ConnectedAccount { id: "claude", name: "Claude Code", provider: "Claude Code", subscription: true }
-    let (first, second) = if by_project { (work.id.clone(), home.id.clone()) } else { ("", "") }
-    let name = if by_project { "Fieldbook" } else { model.NO_PROJECT }
-    model.ConnectedState {
-        project: name.clone(), provider: "Codex", account_id: "codex", account_name: "Codex", can_send: true
-        project_id: first.clone(), project_path: if by_project { work.path.clone() } else { "" }
-        projects: if by_project { [work, home] } else { [] }
-        threads: [
-            model.ConversationRow { id: "map", title: "Plan a trail map", model: "Default", age: "8m", updated_at: 2 }
-            model.ConversationRow { id: "keys", title: "Map shortcuts", model: "Default", age: "1h", updated_at: 1, owner: .Some(claude) }
-        ]
-        directory: .Some(model.ConversationDirectory { device_id: "sample", reader_id: "sample", entries: [
-            model.DirectoryEntry { id: "map", owner_id: "sample", host: "This Mac", project_id: first, project: name.clone(), account_id: "codex", provider: "Codex", title: "Plan a trail map", updated_at: 2 }
-            model.DirectoryEntry { id: "keys", owner_id: "sample", host: "This Mac", project_id: second, project: name, account_id: "claude", provider: "Claude Code", title: "Map shortcuts", updated_at: 1 }
-        ] })
-    }
-}
-priv fn answer(conversations: client.ConversationModel) needs { mac.UI } {
-    let state = conversations.read({ app => app.state.clone() }).clone()
-    for effect in conversations.take_effects() {
-        match effect {
-            .Send(.Organize(edit)) => if state.directory is .Some(d) {
-                let next = d.clone()
-                if next.apply(edit) { state.directory = .Some(move next) }
-            }
-            .Send(.Select(id)) => conversations.edit { app => app.drafts.select(id) }
-            _ => ()
-        }
-    }
-    conversations.apply(state)
 }
