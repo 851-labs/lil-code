@@ -7,6 +7,8 @@
 )]
 
 pub mod app;
+#[cfg(test)]
+mod conformance;
 pub mod features;
 pub mod keychain;
 pub mod shell;
