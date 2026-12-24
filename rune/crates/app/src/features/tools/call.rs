@@ -148,7 +148,7 @@ fn open(app: &mut App, target: Target, node: Node) {
         state.draft = None;
         return;
     }
-    let raw = (node.kind == Kind::Json).then(|| TextEdit::new("{}"));
+    let raw = matches!(node.kind, Kind::Json { .. }).then(|| TextEdit::new("{}"));
     state.draft = Some(Draft {
         target,
         node,
@@ -369,7 +369,7 @@ pub fn panel(
         |app, _| ask(app),
     ));
     // JSON would show a secret as it's typed.
-    if draft.node.kind != Kind::Json && !draft.node.has_secret() {
+    if !matches!(draft.node.kind, Kind::Json { .. }) && !draft.node.has_secret() {
         let json = draft.raw.is_some();
         actions = actions.child(ui::button(
             k,
@@ -437,6 +437,16 @@ fn json_editor(draft: &Draft, raw: &TextEdit, off: bool, k: &Kit) -> El {
         .w_full()
         .gap(10.0)
         .child(ui::field(k, "Input as JSON", editor));
+    if draft.node.has_secret() {
+        view = view.child(
+            ui::note(
+                k,
+                "This tool asks for a secret, and what you type here can be read on screen. \
+                 It’s cleared after each run.",
+            )
+            .key("mcp-secret"),
+        );
+    }
     for (at, message) in draft.errors.iter().take(8) {
         view = view.child(mistake(k, &located(at, message)).key(text::key("mcp-wrong", at)));
     }
@@ -586,7 +596,18 @@ impl Form<'_> {
                 .on_change(corrected(at))
                 .build(k)
                 .key(key),
-            Kind::Json => TextArea::new(edit)
+            Kind::Json { secret: true } => TextInput::new(edit)
+                .label(format!("{said} as JSON"))
+                .placeholder("JSON, cleared after each run")
+                .width(None)
+                .secure()
+                .invalid(wrong)
+                .read_only(off)
+                .on_edit_opt(entered(path))
+                .on_change(corrected(at))
+                .build(k)
+                .key(key),
+            Kind::Json { secret: false } => TextArea::new(edit)
                 .label(format!("{said} as JSON"))
                 .placeholder("JSON")
                 .width(None)

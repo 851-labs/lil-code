@@ -11,13 +11,16 @@ mod send;
 mod tests;
 
 use crate::{App, Hint, Route, app::EMPTY};
-use drafts::{Draft, Drafts, Place};
+use drafts::{Draft, Drafts, Pending, Place};
 use lil_rune_core::{
-    Failure, Gate,
+    Failure, Gate, Prepared,
     model::{Snapshot, Thread},
     protocol::{
         Device, Devices, ThreadQuery,
-        methods::{DEVICE_LIST, REMOTE_THREAD_START, THREAD_READ},
+        methods::{
+            DEVICE_LIST, QUEUE_ADD, REMOTE_THREAD_START, REMOTE_TURN_START, THREAD_READ,
+            THREAD_START, TURN_START, TURN_STEER,
+        },
     },
 };
 use rune::{Cx, El};
@@ -272,13 +275,65 @@ pub fn settled(app: &mut App, request_id: &str, value: &Value) {
     }
 }
 
+/// Recognize a message whose draft wasn't saved again after it was sent. The
+/// command is written first, so a crash in between leaves only that.
+fn adopt(app: &mut App) -> bool {
+    let mut changed = false;
+    for entry in &app.unresolved {
+        let Some((thread, message)) = said(&entry.item) else {
+            continue;
+        };
+        let drafts = &mut app.features.composer.drafts;
+        let draft = match &thread {
+            None => &mut drafts.new,
+            Some(id) => match drafts.threads.get_mut(id) {
+                Some(draft) => draft,
+                None => continue,
+            },
+        };
+        if draft.pending.is_none() && draft.sending.is_none() && draft.edit.text == message.text {
+            draft.pending = Some(message);
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// The conversation and message in a saved command, if it's one of ours.
+fn said(item: &Prepared) -> Option<(Option<String>, Pending)> {
+    let method = item.method.as_str();
+    let remote = [REMOTE_THREAD_START.name(), REMOTE_TURN_START.name()].contains(&method);
+    let here = [
+        THREAD_START.name(),
+        TURN_START.name(),
+        TURN_STEER.name(),
+        QUEUE_ADD.name(),
+    ];
+    if !remote && !here.contains(&method) {
+        return None;
+    }
+    let body: Value = serde_json::from_str(item.body()).ok()?;
+    let input = if remote { &body["command"] } else { &body };
+    let files = input["attachmentIds"].as_array().into_iter().flatten();
+    Some((
+        input["threadId"].as_str().map(Into::into),
+        Pending {
+            request_id: item.request_id.clone(),
+            label: item.label.clone(),
+            text: input["prompt"].as_str()?.into(),
+            files: files.filter_map(Value::as_str).map(Into::into).collect(),
+            tracked: false,
+        },
+    ))
+}
+
 /// Give back drafts whose uncertain message was declined, or that the person
 /// checked. [`settled`] already cleared the confirmed ones.
 fn settle(app: &mut App) {
     if drafts::current(app).is_none() {
         return;
     }
-    let mut changed = false;
+    let mut changed = adopt(app);
     let drafts = &mut app.features.composer.drafts;
     for draft in std::iter::once(&mut drafts.new).chain(drafts.threads.values_mut()) {
         let Some(pending) = &mut draft.pending else {

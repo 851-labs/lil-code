@@ -202,6 +202,12 @@ impl Api {
         self.grant.as_ref().is_some_and(Grant::unrestricted)
     }
 
+    /// Whether it can only see and start work in one project.
+    pub fn one_project(&self) -> bool {
+        let grant = self.grant.as_ref();
+        matches!(self.host, Host::Direct(_)) && grant.is_some_and(|g| g.project_id.is_some())
+    }
+
     /// Read with the narrowest authority.
     pub async fn read<I: Serialize, O: DeserializeOwned>(
         &self,

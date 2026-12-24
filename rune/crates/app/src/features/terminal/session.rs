@@ -385,10 +385,10 @@ fn flush(app: &mut App, id: &str) {
     let count = session.queue.len().min(INPUT);
     let bytes = Zeroizing::new(session.queue[..count].to_vec());
     session.queue = Zeroizing::new(session.queue[count..].to_vec());
-    dispatch(app, id, fresh_id(), bytes);
+    dispatch(app, id, fresh_id(), bytes, false);
 }
 
-fn dispatch(app: &mut App, id: &str, request_id: String, bytes: Zeroizing<Vec<u8>>) {
+fn dispatch(app: &mut App, id: &str, request_id: String, bytes: Zeroizing<Vec<u8>>, again: bool) {
     let Some(session) = session(app, id) else {
         return;
     };
@@ -405,7 +405,7 @@ fn dispatch(app: &mut App, id: &str, request_id: String, bytes: Zeroizing<Vec<u8
         input,
         Some(&project),
         "Send terminal input",
-        move |app, result: Result<Ack, _>| sent(app, &id, request_id, bytes, result),
+        move |app, result: Result<Ack, _>| sent(app, &id, request_id, bytes, again, result),
     );
 }
 
@@ -414,6 +414,7 @@ fn sent(
     id: &str,
     request_id: String,
     bytes: Zeroizing<Vec<u8>>,
+    again: bool,
     result: Result<Ack, Failure>,
 ) {
     // The question belongs beside the output that answers it, and the shared
@@ -446,7 +447,8 @@ fn sent(
             );
             wake(app, id);
         }
-        Err(failure) if failure.uncertain() => {
+        // A repeat that wasn't answered says nothing about the first try.
+        Err(failure) if failure.uncertain() || (again && !failure.answers_command()) => {
             session.held = Some(Held {
                 request_id,
                 bytes,
@@ -475,7 +477,7 @@ pub fn resend(app: &mut App, id: &str) {
         return;
     }
     if let Some(held) = session.held.take() {
-        dispatch(app, id, held.request_id, held.bytes);
+        dispatch(app, id, held.request_id, held.bytes, true);
     }
 }
 

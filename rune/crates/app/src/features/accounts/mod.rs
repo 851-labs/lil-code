@@ -234,7 +234,7 @@ fn sees_accounts(app: &App) -> bool {
         && app.allows(PREFERENCES_READ, None)
 }
 
-/// Whether agents and accounts were read, so that a missing one is really
+/// Whether agents, accounts and defaults were read, so that a missing one is really
 /// missing. `None` while the first answers are due.
 pub fn known(app: &App) -> Option<bool> {
     let state = &app.features.accounts;
@@ -242,6 +242,7 @@ pub fn known(app: &App) -> Option<bool> {
     for (allowed, list) in [
         (app.allows(AGENT_LIST, None), &state.agents),
         (sees_accounts(app), &state.accounts),
+        (sees_accounts(app), &state.preferences),
     ] {
         if allowed && !list.loaded {
             if list.failure.is_some() {

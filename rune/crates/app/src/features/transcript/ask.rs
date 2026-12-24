@@ -268,7 +268,7 @@ pub fn approval(app: &App, chat: &Chat, id: &str, k: &Kit, now: u64) -> El {
     }
     card = card.child(fact(k, "Folder", &approval.cwd));
     card = match &known {
-        Some(action) => card.children(describe(app, action, k)),
+        Some(action) => card.children(describe(app, &approval.approval_id, action, k)),
         None => card.child(ui::note(
             k,
             "This version can’t tell exactly what this would do, so it can’t be allowed here. \
@@ -309,7 +309,9 @@ pub fn approval(app: &App, chat: &Chat, id: &str, k: &Kit, now: u64) -> El {
     if approval.can_deny() {
         actions = actions.child(decide(k, approval, &owner, Decision::Deny, ready));
     }
-    if known.is_some() && approval.can_allow() {
+    // A change can be allowed only beside the diff that shows it.
+    let shown = !matches!(known, Some(Action::Files(_))) || state.diff_for == id;
+    if known.is_some() && shown && approval.can_allow() {
         actions = actions.child(decide(k, approval, &owner, Decision::AllowOnce, ready));
     }
     if sending {
@@ -376,7 +378,7 @@ fn fact(k: &Kit, name: &str, value: &str) -> El {
         )
 }
 
-fn describe(app: &App, action: &Action, k: &Kit) -> Vec<El> {
+fn describe(app: &App, id: &str, action: &Action, k: &Kit) -> Vec<El> {
     match action {
         Action::Demo(words) => vec![message::block(k, "approval-action", words)],
         Action::Command { command, isolated } => vec![
@@ -402,6 +404,14 @@ fn describe(app: &App, action: &Action, k: &Kit) -> Vec<El> {
                     fact(k, name, &change.path)
                 })
                 .collect();
+            // The drawn diff belongs to one request. Never show it for another.
+            if app.features.transcript.diff_for != id {
+                parts.push(ui::note(
+                    k,
+                    "Answer the request before this one to see its changes.",
+                ));
+                return parts;
+            }
             let lines: usize = app
                 .features
                 .transcript

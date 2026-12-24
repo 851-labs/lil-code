@@ -31,6 +31,8 @@ struct Choice<'a> {
     agent: Option<String>,
     needs_account: bool,
     account: Option<&'a Account>,
+    /// The chosen account isn't listed any more. No other one replaces it.
+    gone: bool,
     model: Option<String>,
     effort: Option<ReasoningEffort>,
     host: Host<'a>,
@@ -110,14 +112,18 @@ fn choice<'a>(app: &'a App, draft: &'a Draft) -> Choice<'a> {
     };
     // An account that bills separately is only ever used by choosing it. The
     // server doesn't fall back to one either, but can't tell who chose.
-    let account = find(start.account.as_deref()).or_else(|| {
+    let gone = start.account.as_ref().is_some_and(|id| {
+        !matching.is_empty() && !app.shared.accounts.iter().any(|a| a.account_id == *id)
+    });
+    let usual = || {
         find(preferences.and_then(|p| p.default_account_id.as_deref()))
             .or(match matching[..] {
                 [only] => Some(only),
                 _ => None,
             })
             .filter(|account| !parts::billed(account))
-    });
+    };
+    let account = find(start.account.as_deref()).or_else(|| (!gone).then(usual).flatten());
     let typed = start.model.text.trim();
     let model = if typed.is_empty() {
         default_model(app, agent.as_deref()).map(str::to_owned)
@@ -132,6 +138,7 @@ fn choice<'a>(app: &'a App, draft: &'a Draft) -> Choice<'a> {
         agent,
         needs_account,
         account,
+        gone,
         model,
         effort,
         host,
@@ -255,6 +262,12 @@ fn problem(app: &App, draft: &Draft, choice: &Choice) -> Option<String> {
     if !allowed {
         return Some("This connection can’t start conversations here.".into());
     }
+    if choice.host == Host::Here
+        && project.is_none()
+        && app.api.as_ref().is_some_and(|api| api.one_project())
+    {
+        return Some("This connection is limited to one project. Choose it.".into());
+    }
     let Some(agent) = choice.agent.as_deref() else {
         return Some(
             unread(app)
@@ -272,7 +285,16 @@ fn problem(app: &App, draft: &Draft, choice: &Choice) -> Option<String> {
     if let Some(words) = send::problem(draft, Some(agent), model, project) {
         return Some(words);
     }
+    // The usual agent isn't known, so don't quietly start another.
+    if draft.start.agent.is_none()
+        && let Some(words) = unread(app)
+    {
+        return Some(words.into());
+    }
     let name = parts::agent_name(agent);
+    if choice.gone {
+        return Some("The account you chose was removed. Choose another.".into());
+    }
     if choice.needs_account && choice.account.is_none() {
         let any = app.shared.accounts.iter().any(|a| a.agent == agent);
         if let Some(words) = unread(app).filter(|_| !any) {

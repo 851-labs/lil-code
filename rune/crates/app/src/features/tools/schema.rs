@@ -31,13 +31,20 @@ const COMPOSED: &[&str] = &[
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
-    Text { secret: bool },
-    Number { whole: bool },
+    Text {
+        secret: bool,
+    },
+    Number {
+        whole: bool,
+    },
     Flag,
     Choice(Vec<Value>),
     List(Box<Node>),
     Group(Vec<Field>),
-    Json,
+    /// `secret` when some part of it is, wherever that is.
+    Json {
+        secret: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -59,9 +66,84 @@ pub fn plan(schema: &BTreeMap<String, Value>) -> Node {
     let mut budget = MAX_FIELDS;
     let mut node = node(&schema, 0, &mut budget);
     if budget == 0 {
-        node.kind = Kind::Json;
+        node.kind = Kind::Json { secret: false };
     }
+    // A reference names a definition elsewhere, so any secret there counts.
+    let shared = ["$defs", "definitions"];
+    let shared = shared
+        .iter()
+        .any(|key| schema.get(key).is_some_and(private));
+    mark(&mut node, shared);
     node
+}
+
+/// Say which JSON fields hold a secret, so they're masked and forgotten too.
+fn mark(node: &mut Node, shared: bool) {
+    let schema = &node.schema;
+    match &mut node.kind {
+        Kind::Json { secret } => *secret = private(schema) || (shared && refers(schema)),
+        Kind::Group(fields) => fields.iter_mut().for_each(|f| mark(&mut f.node, shared)),
+        Kind::List(item) => mark(item, shared),
+        _ => {}
+    }
+}
+
+fn is_secret(map: &Map<String, Value>) -> bool {
+    map.get("format").is_some_and(|f| f == "password")
+        || map.get("writeOnly").is_some_and(|w| w == true)
+}
+
+/// Whether anything inside matches.
+fn any(schema: &Value, test: &dyn Fn(&Map<String, Value>) -> bool) -> bool {
+    match schema {
+        Value::Object(map) => test(map) || map.values().any(|value| any(value, test)),
+        Value::Array(list) => list.iter().any(|value| any(value, test)),
+        _ => false,
+    }
+}
+
+fn private(schema: &Value) -> bool {
+    any(schema, &is_secret)
+}
+
+fn refers(schema: &Value) -> bool {
+    any(schema, &|map| {
+        map.contains_key("$ref") || map.contains_key("$dynamicRef")
+    })
+}
+
+/// What an optional field accepts besides null. Only when leaving it out means
+/// null, or when it's a secret, which JSON would show less well.
+fn besides_null(schema: &Value) -> Option<Value> {
+    let map = schema.as_object()?;
+    if map.get("default") != Some(&Value::Null) && !private(schema) {
+        return None;
+    }
+    if let Some(Value::Array(types)) = map.get("type") {
+        let rest: Vec<_> = types.iter().filter(|name| *name != "null").collect();
+        let [only] = rest[..] else { return None };
+        let mut map = map.clone();
+        map.insert("type".into(), only.clone());
+        return Some(map.into());
+    }
+    let key = ["anyOf", "oneOf"]
+        .into_iter()
+        .find(|key| map.contains_key(*key))?;
+    let other = COMPOSED
+        .iter()
+        .any(|word| *word != key && map.contains_key(*word));
+    let options = map[key].as_array()?;
+    let null = |option: &&Value| option.get("type").is_some_and(|name| name == "null");
+    let rest: Vec<_> = options.iter().filter(|option| !null(option)).collect();
+    let [only] = rest[..] else { return None };
+    if other || options.len() != 2 || map.contains_key("type") {
+        return None;
+    }
+    let mut merged = only.as_object()?.clone();
+    for (word, value) in map.iter().filter(|(word, _)| *word != key) {
+        merged.insert(word.clone(), value.clone());
+    }
+    Some(merged.into())
 }
 
 fn node(schema: &Value, depth: usize, budget: &mut usize) -> Node {
@@ -73,15 +155,15 @@ fn node(schema: &Value, depth: usize, budget: &mut usize) -> Node {
 
 fn kind(schema: &Value, depth: usize, budget: &mut usize) -> Kind {
     let Some(map) = schema.as_object() else {
-        return Kind::Json;
+        return Kind::Json { secret: false };
     };
     if depth > MAX_DEPTH || COMPOSED.iter().any(|key| map.contains_key(*key)) {
-        return Kind::Json;
+        return Kind::Json { secret: false };
     }
     if let Some(options) = map.get("enum") {
         return match options.as_array() {
             Some(options) if (1..=200).contains(&options.len()) => Kind::Choice(options.clone()),
-            _ => Kind::Json,
+            _ => Kind::Json { secret: false },
         };
     }
     if let Some(only) = map.get("const") {
@@ -89,18 +171,17 @@ fn kind(schema: &Value, depth: usize, budget: &mut usize) -> Kind {
     }
     match map.get("type").and_then(Value::as_str) {
         Some("string") => Kind::Text {
-            secret: map.get("format").is_some_and(|f| f == "password")
-                || map.get("writeOnly").is_some_and(|w| w == true),
+            secret: is_secret(map),
         },
         Some("number") => Kind::Number { whole: false },
         Some("integer") => Kind::Number { whole: true },
         Some("boolean") => Kind::Flag,
         Some("array") => match map.get("items") {
             Some(items @ Value::Object(_)) => Kind::List(Box::new(node(items, depth + 1, budget))),
-            _ => Kind::Json,
+            _ => Kind::Json { secret: false },
         },
         Some("object") => group(map, depth, budget),
-        _ => Kind::Json,
+        _ => Kind::Json { secret: false },
     }
 }
 
@@ -108,7 +189,7 @@ fn group(map: &Map<String, Value>, depth: usize, budget: &mut usize) -> Kind {
     let properties = match map.get("properties") {
         Some(Value::Object(properties)) => properties.clone(),
         None => Map::new(),
-        Some(_) => return Kind::Json,
+        Some(_) => return Kind::Json { secret: false },
     };
     let needed: BTreeSet<&str> = map
         .get("required")
@@ -123,7 +204,7 @@ fn group(map: &Map<String, Value>, depth: usize, budget: &mut usize) -> Kind {
             && depth > 0
             && map.get("additionalProperties") != Some(&Value::Bool(false)))
     {
-        return Kind::Json;
+        return Kind::Json { secret: false };
     }
     let mut fields = vec![];
     for (name, schema) in &properties {
@@ -131,10 +212,12 @@ fn group(map: &Map<String, Value>, depth: usize, budget: &mut usize) -> Kind {
             break;
         }
         *budget -= 1;
+        let required = needed.contains(name.as_str());
+        let rest = (!required).then(|| besides_null(schema)).flatten();
         fields.push(Field {
             name: name.clone(),
-            required: needed.contains(name.as_str()),
-            node: node(schema, depth + 1, budget),
+            required,
+            node: node(rest.as_ref().unwrap_or(schema), depth + 1, budget),
         });
     }
     fields.sort_by_key(|field| !field.required);
@@ -178,7 +261,7 @@ impl Node {
 
     fn secrets(&self, path: &str, values: &mut Values) -> bool {
         match &self.kind {
-            Kind::Text { secret: true } => {
+            Kind::Text { secret: true } | Kind::Json { secret: true } => {
                 if let Some(edit) = values.text.get_mut(path) {
                     // Overwrites the old allocation, unlike assigning.
                     edit.replace_text("");
@@ -206,7 +289,7 @@ impl Node {
 
     pub fn has_secret(&self) -> bool {
         match &self.kind {
-            Kind::Text { secret } => *secret,
+            Kind::Text { secret } | Kind::Json { secret } => *secret,
             Kind::Group(fields) => fields.iter().any(|field| field.node.has_secret()),
             Kind::List(item) => item.has_secret(),
             _ => false,
@@ -320,7 +403,7 @@ fn collect(
     match &node.kind {
         Kind::Text { .. } if typed.is_empty() && required => fail("Enter a value."),
         Kind::Text { .. } => (!typed.is_empty()).then(|| typed.into()),
-        Kind::Number { .. } | Kind::Json if typed.trim().is_empty() => {
+        Kind::Number { .. } | Kind::Json { .. } if typed.trim().is_empty() => {
             if required {
                 fail("Enter a value.")
             } else {
@@ -337,7 +420,7 @@ fn collect(
                 _ => fail("Enter a number, such as 2.5."),
             }
         }
-        Kind::Json => match serde_json::from_str(typed) {
+        Kind::Json { .. } => match serde_json::from_str(typed) {
             Ok(value) => Some(value),
             Err(_) => fail("This isn’t valid JSON."),
         },
@@ -541,12 +624,15 @@ mod tests {
             "d":{"type":"array"}, "e":true, "f":{"type":"string","$ref":"#/x"},
             "g":{"type":"string"}}}));
         for (name, kind) in kinds(&node) {
-            assert_eq!(*kind == Kind::Json, name != "g", "{name}");
+            assert_eq!(matches!(kind, Kind::Json { .. }), name != "g", "{name}");
         }
-        assert_eq!(form(json!({"type":"object","oneOf":[]})).kind, Kind::Json);
+        assert_eq!(
+            form(json!({"type":"object","oneOf":[]})).kind,
+            Kind::Json { secret: false }
+        );
         assert_eq!(
             form(json!({"type":"object","required":["ghost"]})).kind,
-            Kind::Json
+            Kind::Json { secret: false }
         );
         let mut many = Map::new();
         for i in 0..200 {
@@ -554,7 +640,7 @@ mod tests {
         }
         assert_eq!(
             form(json!({"type":"object","properties":many})).kind,
-            Kind::Json
+            Kind::Json { secret: false }
         );
         let mut deep = json!({"type":"string"});
         for _ in 0..50 {
@@ -636,5 +722,51 @@ mod tests {
         values.text.insert("/note".into(), TextEdit::new("keep"));
         assert!(values.clear_secrets(&node));
         assert!(!values.text.contains_key("/key") && values.text.contains_key("/note"));
+    }
+
+    #[test]
+    fn a_secret_is_found_however_it_is_described() {
+        let text = |schema: Value| {
+            let node = form(json!({"type":"object","properties":{"key":schema},
+                "$defs":{"Key":{"type":"string","format":"password"}}}));
+            let Kind::Group(fields) = &node.kind else {
+                panic!("not a form");
+            };
+            let kind = fields[0].node.kind.clone();
+            assert!(node.has_secret(), "{kind:?}");
+            let mut values = Values::default();
+            values.text.insert("/key".into(), TextEdit::new("hunter2"));
+            assert!(values.clear_secrets(&node) && values.text.is_empty());
+            kind
+        };
+        let secret = Kind::Text { secret: true };
+        let password = json!({"type":"string","format":"password"});
+        assert_eq!(text(json!({"anyOf":[password,{"type":"null"}]})), secret);
+        assert_eq!(text(json!({"oneOf":[{"type":"null"},password]})), secret);
+        assert_eq!(
+            text(json!({"type":["string","null"],"writeOnly":true})),
+            secret
+        );
+        let raw = Kind::Json { secret: true };
+        assert_eq!(text(json!({"anyOf":[password,{"type":"integer"}]})), raw);
+        assert_eq!(text(json!({"$ref":"#/$defs/Key"})), raw);
+        // A whole form that is only JSON.
+        let node = form(json!({"type":"object","oneOf":[{"properties":{"key":password}}]}));
+        assert_eq!(node.kind, raw);
+        assert!(Values::default().clear_secrets(&node));
+    }
+
+    #[test]
+    fn a_field_that_may_be_null_is_a_plain_field() {
+        let node = form(json!({"type":"object","required":["b"],"properties":{
+            "a":{"anyOf":[{"type":"integer","maximum":5},{"type":"null"}],"default":null},
+            "b":{"type":["integer","null"]}}}));
+        let Kind::Group(fields) = &node.kind else {
+            panic!("not a form");
+        };
+        // A required one may need null itself, which only JSON can say.
+        assert_eq!(fields[0].node.kind, Kind::Json { secret: false });
+        assert_eq!(fields[1].node.kind, Kind::Number { whole: true });
+        assert_eq!(fields[1].node.hint(), "At most 5. Default: null.");
     }
 }

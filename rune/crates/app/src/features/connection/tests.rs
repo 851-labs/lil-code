@@ -855,3 +855,35 @@ fn every_problem_reads_well_on_the_setup_screen() {
         ui.audit();
     }
 }
+
+#[test]
+fn a_lost_token_retried_from_the_shared_list_is_kept() {
+    let server = Server::start();
+    let net = tokio::runtime::Runtime::new().unwrap();
+    let proxy = net.block_on(LossyProxy::start(&server));
+    let (url, token) = (proxy.url.clone(), Zeroizing::new(server.token.clone()));
+    let mut ui = Ui::with(server, move |server| {
+        Box::pin(async move { connect_direct(&url, token, None, Some(server.dir.path())).await })
+    });
+    settings(&mut ui, "Tokens");
+    press(&mut ui, "checkbox", "Read");
+    proxy.lose_replies(true);
+    press(&mut ui, "button", "Issue token");
+    ui.until("the lost reply", |app| app.unresolved.len() == 1);
+    let id = ui.app().unresolved[0].item.request_id.clone();
+    proxy.lose_replies(false);
+    press(&mut ui, "button", "Retry same request");
+    ui.until("the receipt", |app| app.unresolved.is_empty());
+    let made = ui.call("client.issue", json!({"requestId": id, "scopes": ["read"], "allowHostShell": false, "projectId": null, "accountId": null}));
+    let client = made["clientId"].as_str().unwrap().to_owned();
+    let kept = ui
+        .app()
+        .features
+        .connection
+        .saved
+        .clients
+        .iter()
+        .any(|c| c.client_id == client);
+    let shown = ui.tree().contains(&client);
+    assert!(kept && shown, "a working token nobody can revoke");
+}

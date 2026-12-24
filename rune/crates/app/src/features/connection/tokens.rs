@@ -7,7 +7,7 @@ use super::{
     server,
 };
 use crate::{
-    App,
+    App, Route, Section,
     app::{Confirm, Outcome, Unresolved, now_ms},
     ui,
 };
@@ -192,6 +192,9 @@ fn issued(app: &mut App, scopes: Vec<String>, result: Outcome<Issued>) {
                 });
                 connect::save(app);
             }
+            if app.route != Route::Settings(Section::Connection) {
+                app.notify("The token is ready to copy in Settings, under Connection, Tokens.");
+            }
         }
         Err(failure) => state.issue_failure = Some(failure),
     }
@@ -203,14 +206,13 @@ fn lost(app: &App) -> Option<&Unresolved> {
     all.find(|entry| entry.item.method == CLIENT_ISSUE.name())
 }
 
-/// Resend the exact saved request and show the token it returns. The shared
-/// recovery list confirms a retry but can't show a result.
-fn recover(app: &mut App) {
+/// Resend the exact saved request and show the token it returns.
+pub fn recover(app: &mut App, id: &str) {
     let Some(api) = app.api.clone() else { return };
     let Some(entry) = app
         .unresolved
         .iter_mut()
-        .find(|entry| entry.item.method == CLIENT_ISSUE.name() && !entry.retrying)
+        .find(|entry| entry.item.request_id == id && !entry.retrying)
     else {
         return;
     };
@@ -459,17 +461,18 @@ fn issue_card(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         );
 
     if let Some(entry) = lost(app) {
+        let id = entry.item.request_id.clone();
         card = card.child(
             Callout::warning()
                 .title("A token may already exist")
-                .description("The server didn’t confirm the last request. Get the token here. Retrying it elsewhere confirms it without showing the token.")
+                .description("The server didn’t confirm the last request. Getting it doesn’t make another one.")
                 .child(row().child(ui::button(
                     k,
                     "recover-token",
                     "Get that token",
                     ButtonVariant::Neutral,
                     !entry.retrying && !state.issuing,
-                    |app, _| recover(app),
+                    move |app, _| recover(app, &id),
                 )))
                 .build(k)
                 .key("lost-token"),

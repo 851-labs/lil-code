@@ -1434,3 +1434,57 @@ fn a_changed_project_keeps_its_terminals_closed_until_the_person_continues() {
     ui.act(App::disconnect);
     ui.tokio.block_on(managed.profile.stop(&endpoint)).unwrap();
 }
+
+#[test]
+fn a_retry_that_never_arrives_keeps_the_question() {
+    let (mut ui, folder, proxy, net) = lossy();
+    let log = folder.join("log");
+    let lines = || {
+        std::fs::read_to_string(&log)
+            .unwrap_or_default()
+            .lines()
+            .count()
+    };
+    write(&mut ui, "echo ran >> log");
+    until(&mut ui, "the command", |app| {
+        text(app).contains("echo ran >> log")
+    });
+    proxy.lose_replies(true);
+    key(&mut ui, Key::Enter, NONE);
+    until(&mut ui, "the lost reply", held);
+    assert_eq!(lines(), 1);
+    // The way to the server is gone for a moment, as when a tunnel drops.
+    let port = proxy.url.trim_start_matches("http://").to_owned();
+    net.shutdown_background();
+    std::thread::sleep(Duration::from_millis(300));
+    ui.press("button", "Retry same input");
+    until(&mut ui, "an answer", |app| {
+        !app.features.terminal.current().unwrap().1.busy()
+    });
+    let kept = held(ui.app());
+    // The way comes back.
+    let target = ui.server.url.trim_start_matches("http://").to_owned();
+    let net = tokio::runtime::Runtime::new().unwrap();
+    net.spawn(async move {
+        let listener = tokio::net::TcpListener::bind(port).await.unwrap();
+        while let Ok((mut inbound, _)) = listener.accept().await {
+            let mut outbound = tokio::net::TcpStream::connect(&target).await.unwrap();
+            tokio::spawn(async move {
+                tokio::io::copy_bidirectional(&mut inbound, &mut outbound)
+                    .await
+                    .ok();
+            });
+        }
+    });
+    until(&mut ui, "the connection", |app| {
+        app.features.terminal.current().unwrap().1.failure.is_none()
+    });
+    if !kept {
+        focus(&mut ui);
+        write(&mut ui, "echo ran >> log");
+        key(&mut ui, Key::Enter, NONE);
+        std::thread::sleep(Duration::from_millis(1500));
+        ui.settle();
+    }
+    assert!(kept, "the app forgot that the first input may have run");
+}

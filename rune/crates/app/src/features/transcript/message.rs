@@ -78,14 +78,16 @@ fn reply(chat: &Chat, item: &Item, k: &Kit) -> El {
         .child(markdown(k, &item.item_id, &item.text, streaming))
 }
 
-/// More brackets or bytes than this take the parser seconds, during which the
-/// window can't respond.
+/// More brackets, lines or bytes than this take the parser seconds, during
+/// which the window can't respond.
 const BRACKETS: usize = 4000;
+const LINES: usize = 4000;
 const BYTES: usize = 1024 * 1024;
 
 /// Agent text. Nothing in it can load, run or open anything by itself.
 fn markdown(k: &Kit, id: &str, source: &str, streaming: bool) -> El {
-    if source.len() > BYTES || source.bytes().filter(|b| *b == b'[').count() > BRACKETS {
+    let count = |byte: u8| source.bytes().filter(|b| *b == byte).count();
+    if source.len() > BYTES || count(b'[') > BRACKETS || count(b'\n') > LINES {
         return col()
             .key(format!("plain-{id}"))
             .w_full()
@@ -147,7 +149,7 @@ fn follow(app: &mut App, item: &str, url: &str, tx: &mut Tx) {
     let url = url.to_owned();
     app.ask(Confirm {
         title: "Open this link?".into(),
-        body: format!("Its words may suggest another place. It goes to {cut}{end}."),
+        body: format!("It goes to {cut}{end}."),
         action: "Open link".into(),
         danger: false,
         run: Box::new(move |app| app.open_link = Some(url)),
@@ -162,33 +164,22 @@ fn host(url: &str) -> &str {
     site.rsplit_once('@').map_or(site, |(_, site)| site)
 }
 
-/// Whether nothing about how this link is written suggests another place.
-/// Anything this can't follow, such as a reference link, counts as unclear.
+/// Whether this link can only be a bare address, which shows where it goes. A
+/// link with words of its own may show another place, and guessing what the
+/// parser draws from its source isn't safe.
 pub fn plain(source: &str, url: &str) -> bool {
-    // Browsers read these as dots too.
-    let source = &source.replace(['。', '．', '｡'], ".");
-    let here = host(url).to_ascii_lowercase();
-    let mut found = false;
-    for (at, _) in source.match_indices(url) {
-        found = true;
-        let before = source[..at].trim_end_matches('<');
-        if before.trim_end().ends_with("]:") {
-            return false;
-        }
-        let Some(before) = before.strip_suffix("](") else {
-            continue;
-        };
-        let words = &before[before.rfind('[').map_or(0, |open| open + 1)..];
-        let suggests = words
-            .split(|c: char| c.is_whitespace() || "*_`()<>\"'“”‘’,".contains(c))
-            .filter(|word| word.trim_matches('.').contains('.') || word.contains("://"))
-            .map(|word| host(word.trim_matches(['.', ':', ';', '!', '?'])).to_ascii_lowercase())
-            .any(|word| word != here && format!("www.{word}") != here);
-        if suggests {
-            return false;
-        }
+    let written = source.contains("](") || source.contains("]:");
+    // The same address can also be spelled with entities or escapes.
+    if written && source.contains(['&', '\\']) {
+        return false;
     }
-    found
+    let mut all = source.match_indices(url).peekable();
+    all.peek().is_some()
+        && all.all(|(at, _)| {
+            let before =
+                source[..at].trim_end_matches(|c: char| c.is_whitespace() || "<>".contains(c));
+            !before.ends_with("](") && !before.ends_with("]:")
+        })
 }
 
 /// A tool's output, one line until it's opened.

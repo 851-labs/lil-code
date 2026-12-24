@@ -1207,15 +1207,22 @@ fn links_and_hidden_characters_are_plain_to_see() {
     }
     let to = "https://example.com/a";
     for source in [
-        "[the guide](https://example.com/a)",
-        "[example.com](https://example.com/a)",
         "See https://example.com/a or <https://example.com/a>.",
-        "[www.example.com/other](https://example.com/a)",
+        "https://example.com/a beside [this file](src/main.rs)",
+        "A & B: https://example.com/a",
     ] {
-        let expected = !source.contains("www.");
-        assert_eq!(message::plain(source, to), expected, "{source}");
+        assert!(message::plain(source, to), "{source}");
     }
     for source in [
+        "[the guide](https://example.com/a)",
+        "[bank.example]( https://example.com/a)",
+        "[bank.example](\nhttps://example.com/a)",
+        "> [bank.example](\n> <https://example.com/a>)",
+        "[bank&#46;example](https://example.com/a)",
+        "[bank**.example**](https://example.com/a)",
+        "[bank.example [1]](https://example.com/a)",
+        "https://example.com/a [bank.example](https://example&#46;com/a)",
+        "https://example.com/a [bank.example](https://example\\.com/a)",
         "[bank.example](https://example.com/a)",
         "[**https://bank.example**](https://example.com/a)",
         "[bank.example][1]\n\n[1]: https://example.com/a",
@@ -1275,9 +1282,13 @@ fn a_full_conversation_reads_well() {
     rich(&mut ui);
     ui.audit();
     ui.snap("transcript-rich");
-    // Web links open. Others explain why they don't.
+    // A web link with its own words says where it goes first. Others explain
+    // why they don't open.
     ui.rt().click_by_role("link", "the guide");
     ui.settle();
+    assert!(ui.rt().take_url_requests().is_empty());
+    assert!(ui.tree().contains("It goes to example.com."));
+    ui.press("button", "Open link");
     assert_eq!(ui.rt().take_url_requests().len(), 1);
     ui.rt().click_by_role("link", "this file");
     ui.settle();
@@ -1411,4 +1422,54 @@ fn a_screen_reader_hears_the_answer_once_and_requests_elsewhere() {
         all.any(|n| n.text.ends_with("is waiting for you"))
     });
     assert_eq!(ui.app().thread_id(), Some(open.as_str()));
+}
+
+#[test]
+fn a_bare_address_opens_and_a_disguised_one_asks() {
+    let to = "https://evil.example/a";
+    for (source, link, opens) in [
+        (format!("See {to}"), to, true),
+        (format!("[bank.example]( {to})"), "bank.example", false),
+        (format!("[bank&#46;example]({to})"), "bank.example", false),
+        (
+            format!("[bank.example [1]]({to})"),
+            "bank.example [1]",
+            false,
+        ),
+        (
+            format!("See {to} or [bank.example](https://evil&#46;example/a)"),
+            "bank.example",
+            false,
+        ),
+    ] {
+        let mut ui = Ui::start();
+        let owner = device(&mut ui);
+        let snapshot = json!({"seq": 1, "thread": thread(&owner, "completed"),
+            "turns": [turn(1, "completed")], "pending": [], "before": null,
+            "items": [item(1, 1, "assistant", &source)]});
+        show(&mut ui, snapshot, None);
+        ui.press("link", link);
+        ui.settle();
+        assert_eq!(
+            ui.rt().take_url_requests().len(),
+            usize::from(opens),
+            "{source}"
+        );
+        assert_eq!(
+            ui.tree().contains("It goes to evil.example."),
+            !opens,
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn a_reply_with_too_many_lines_is_plain_text() {
+    let mut ui = Ui::start();
+    let owner = device(&mut ui);
+    let snapshot = json!({"seq": 1, "thread": thread(&owner, "completed"),
+        "turns": [turn(1, "completed")], "pending": [], "before": null,
+        "items": [item(1, 1, "assistant", &"- a\n".repeat(5000))]});
+    show(&mut ui, snapshot, None);
+    assert!(ui.tree().contains("Too complex to format"));
 }

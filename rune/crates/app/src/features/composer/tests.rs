@@ -1547,3 +1547,115 @@ fn editing_the_queue_keeps_the_keyboard_on_its_row() {
     ui.until("the move", idle);
     assert!(ui.focused().starts_with("Move prompt"));
 }
+
+fn account(ui: &Ui, name: &str, agent: &str, auth: &str) -> String {
+    let input = json!({"requestId": name, "name": name, "agent": agent, "auth": auth});
+    ui.call("account.save", input)["accountId"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn a_removed_account_is_not_swapped() {
+    let mut ui = start();
+    let first = account(&ui, "First", "fake", "none");
+    let second = account(&ui, "Second", "fake", "none");
+    lists(&mut ui);
+    ui.fill("Message", "for the first account");
+    choose(&mut ui, "Account", "First");
+    assert_eq!(
+        draft(ui.app(), &Place::New).start.account.as_ref(),
+        Some(&first)
+    );
+    ui.call(
+        "account.remove",
+        json!({"requestId": "gone", "accountId": first}),
+    );
+    ui.until("the removal", |app| app.shared.accounts.len() == 1);
+    assert!(ui.tree().contains("The account you chose was removed."));
+    enter(&mut ui, Mods::default());
+    assert_eq!(calls(&mut ui, "thread.start"), 0);
+    choose(&mut ui, "Account", "Second");
+    ui.press("button", "Start");
+    let id = opened_thread(&mut ui);
+    assert_eq!(read(&ui, &id)["thread"]["accountId"], second.as_str());
+}
+
+/// The state a crash leaves when the command was saved and the draft wasn't.
+#[test]
+fn a_crash_before_the_draft_is_saved_still_warns() {
+    let (mut ui, proxy, _net) = lossy();
+    ui.fill("Message", "only once");
+    let device = ui.app().api.as_ref().unwrap().device_id().to_owned();
+    let path = drafts::path(&ui.app().data.clone(), &device);
+    ui.until("the draft on disk", |_| {
+        std::fs::read_to_string(&path).is_ok_and(|text| text.contains("only once"))
+    });
+    let before = std::fs::read(&path).unwrap();
+    assert!(!String::from_utf8_lossy(&before).contains("\"pending\":{"));
+    proxy.lose_replies(true);
+    ui.press("button", "Start");
+    ui.until("the uncertain result", |app| !app.unresolved.is_empty());
+    proxy.lose_replies(false);
+    relaunch(&mut ui, |ui| {
+        std::fs::write(&path, &before).unwrap();
+        owner(ui)
+    });
+    lists(&mut ui);
+    ui.until_shown("textbox", "Message");
+    assert_eq!(ui.app().unresolved.len(), 1);
+    let warned = ui.tree().contains("This may already have been sent");
+    ui.press("button", "Start");
+    ui.settle();
+    let asked = ui.shows("button", "Send again");
+    if !asked {
+        opened_thread(&mut ui);
+    }
+    let made = ui.call("thread.list", json!({}))["threads"]
+        .as_array()
+        .unwrap()
+        .len();
+    assert!(warned && asked && made == 1);
+}
+
+#[test]
+fn a_token_for_one_project_must_choose_it() {
+    let server = Server::start();
+    let net = tokio::runtime::Runtime::new().unwrap();
+    let project = net.block_on(server.project("website"));
+    let mut ui = Ui::with(server, move |server| {
+        Box::pin(async move { server.scoped(&["read", "run"], Some(&project)).await })
+    });
+    ui.until_shown("textbox", "Message");
+    std::thread::sleep(Duration::from_millis(500));
+    ui.settle();
+    ui.fill("Message", "hello");
+    enter(&mut ui, Mods::default());
+    assert_eq!(calls(&mut ui, "thread.start"), 0);
+    assert!(ui.tree().contains("Choose it."));
+}
+
+#[test]
+fn a_retry_after_that_crash_clears_the_draft() {
+    let (mut ui, proxy, _net) = lossy();
+    ui.fill("Message", "only once");
+    let device = ui.app().api.as_ref().unwrap().device_id().to_owned();
+    let path = drafts::path(&ui.app().data.clone(), &device);
+    ui.until("the draft on disk", |_| {
+        std::fs::read_to_string(&path).is_ok_and(|text| text.contains("only once"))
+    });
+    let before = std::fs::read(&path).unwrap();
+    proxy.lose_replies(true);
+    ui.press("button", "Start");
+    ui.until("the uncertain result", |app| !app.unresolved.is_empty());
+    proxy.lose_replies(false);
+    relaunch(&mut ui, |ui| {
+        std::fs::write(&path, &before).unwrap();
+        owner(ui)
+    });
+    lists(&mut ui);
+    ui.press("button", "Retry same request");
+    ui.until("the receipt", |app| app.unresolved.is_empty());
+    assert_eq!(words(&mut ui), "");
+}

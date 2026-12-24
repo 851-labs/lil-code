@@ -9,7 +9,10 @@ use crate::{
 use lil_rune_core::{
     Api, Failure, Inbox, Link, Prepared, Pulse, SecretStore, follow, link,
     model::{self, Thread},
-    protocol::{Account, Agent, Empty, Preferences, ProjectView, Sidebar, methods::Method},
+    protocol::{
+        Account, Agent, Empty, Preferences, ProjectView, Sidebar,
+        methods::{CLIENT_ISSUE, Method},
+    },
 };
 use rune_kit::shell::PaneState;
 use serde::{Serialize, de::DeserializeOwned};
@@ -537,6 +540,10 @@ impl App {
         let Some(entry) = self.unresolved_mut(request_id) else {
             return;
         };
+        if entry.item.method == CLIENT_ISSUE.name() {
+            // Its answer holds a token, which only that page can show.
+            return connection::recover_token(self, request_id);
+        }
         if std::mem::replace(&mut entry.retrying, true) {
             return;
         }

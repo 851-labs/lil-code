@@ -894,3 +894,32 @@ fn blank_lines_cant_hide_a_skills_instructions() {
     ui.until_shown("button", "Enable this version");
     assert!(ui.tree().contains("blank lines⟩"));
 }
+
+#[test]
+fn an_optional_secret_is_masked_and_forgotten_too() {
+    let mut ui = Ui::start();
+    ui.project("Sample");
+    let path = program(&ui);
+    // How Pydantic describes `SecretStr | None`. It’s required here.
+    let source = fs::read_to_string(&path).unwrap();
+    let changed = source.replace(
+        "{ type: \"string\", format: \"password\" }",
+        "{ anyOf: [{ type: \"string\", format: \"password\", writeOnly: true }, { type: \"null\" }] }",
+    );
+    assert_ne!(source, changed, "fixture");
+    fs::write(&path, changed).unwrap();
+    open(&mut ui, "Sample");
+    approve(&mut ui, &path, false, &["unlock"]);
+    press(&mut ui, "button", "Use unlock");
+    ui.rt()
+        .update(|_, tx| tx.focus_in("mcp-in›key", "input", false));
+    ui.settle();
+    ui.rt().paste("\"hunter2\"");
+    ui.settle();
+    let masked = !ui.tree().contains("hunter2");
+    run_tool(&mut ui, "Run tool");
+    ui.until_shown("group", "Result");
+    assert!(ui.tree().contains("Got 7 characters"));
+    let forgotten = !ui.tree().contains("hunter2");
+    assert!(masked && forgotten);
+}
