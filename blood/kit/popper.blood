@@ -185,10 +185,10 @@ priv fn Popper.handle(p: Popper, event: mac.Obj) -> Option<mac.Obj> needs { mac.
     }
     if inside {
         let point = event.location_in_window()
-        if holds(p.view.bounds(), p.view.convert_point_from_view(point, .None)) { return .Some(event) }
+        if contains(p.view.bounds(), p.view.convert_point_from_view(point, .None)) { return .Some(event) }
         // Let the button's own action toggle this menu closed.
         let visible = intersection(session.anchor.bounds(), session.anchor.visible_rect())
-        if event.type_().to_u64() == mac.NSEventTypeLeftMouseDown && holds(visible, session.anchor.convert_point_from_view(point, .None)) { return .Some(event) }
+        if event.type_().to_u64() == mac.NSEventTypeLeftMouseDown && contains(visible, session.anchor.convert_point_from_view(point, .None)) { return .Some(event) }
     }
     // Dismiss before dispatch so the same click can focus another field
     // or open a second picker.
@@ -198,9 +198,6 @@ priv fn Popper.handle(p: Popper, event: mac.Obj) -> Option<mac.Obj> needs { mac.
 priv fn is_composing(window: mac.Obj) -> bool needs { mac.UI } {
     let .Some(r) = window.first_responder() else { return false }
     r.is_a(mac.NSTextView.class_()) && r.has_marked_text()
-}
-fn holds(r: objc.CgRect, p: objc.CgPoint) -> bool {
-    p.x >= r.origin.x && p.y >= r.origin.y && p.x < r.origin.x + r.size.width && p.y < r.origin.y + r.size.height
 }
 
 pub fn Popper.dismiss(p: Popper) needs { mac.UI } {
