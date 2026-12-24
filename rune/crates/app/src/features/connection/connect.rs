@@ -59,6 +59,8 @@ pub struct Setup {
     pub page: Page,
     pub busy: Option<Busy>,
     pub problem: Option<(Failure, Doing)>,
+    /// A field that has to be filled in first, and why. Shown while it's empty.
+    pub missing: Option<(&'static str, &'static str)>,
     pub fields: Fields,
     pub found: Option<Found>,
     /// Where to look for agents and tools, and which are there. In the order
@@ -123,6 +125,7 @@ fn begin<T: Send + 'static>(
     let attempt = state.attempt;
     state.busy = Some(busy);
     state.problem = None;
+    state.missing = None;
     let handle = app.link.run(work, move |app, output| {
         let state = setup(app);
         if state.attempt == attempt {
@@ -305,6 +308,7 @@ pub fn connect_mac(app: &mut App) {
                     state.service = service;
                 }
                 state.problem = Some((failure, Doing::Connecting(Way::Mac)));
+                app.follow = Some(("start-server", &["cancel-connect"]));
             }
         },
     );
@@ -365,15 +369,11 @@ pub fn connect_address(app: &mut App) {
     let typed = fields
         .token
         .expose_secret(|token| Zeroizing::new(token.trim().to_owned()));
-    let refuse = |app: &mut App, words: &str| {
-        let failure = Failure::Invalid(words.into());
-        setup(app).problem = Some((failure, Doing::Connecting(Way::Address)));
-    };
     if url.is_empty() {
-        return refuse(app, "Enter the server’s address.");
+        return refuse(app, "url", "Enter the server’s address.");
     }
     if typed.is_empty() && !kept {
-        return refuse(app, "Enter the token for this server.");
+        return refuse(app, "token", "Enter the token for this server.");
     }
     let (data, secrets) = (app.data.clone(), app.secrets.clone());
     let (address, new) = (url.clone(), !typed.is_empty());
@@ -416,11 +416,23 @@ pub fn connect_address(app: &mut App) {
                     // The keychain has nothing for this address after all.
                     app.features.connection.saved.token_kept = false;
                     save(app);
+                    if app.api.is_none() {
+                        return refuse(app, "token", "Enter the token for this server.");
+                    }
                 }
+                app.follow = Some(("connect", &["cancel-connect"]));
                 setup(app).problem = Some((failure, Doing::Connecting(Way::Address)));
             }
         }
     });
+}
+
+/// Say what's missing beside its field, and go there.
+fn refuse(app: &mut App, field: &'static str, words: &'static str) {
+    let state = setup(app);
+    state.problem = None;
+    state.missing = Some((field, words));
+    app.focus = Some(field.into());
 }
 
 /// The saved token, if it was saved for this address. The file beside it can
@@ -493,6 +505,7 @@ fn arrived(app: &mut App, api: Arc<Api>, way: Way) {
     // Reconnecting from Settings should leave the person there.
     let route = app.route.clone();
     app.connected(api);
+    app.follow = Some(("composer-text", &["cancel-connect"]));
     if route == Route::Settings(Section::Connection) {
         app.go(route);
     }
@@ -523,9 +536,17 @@ pub fn leave(app: &mut App) {
 pub fn show(app: &mut App, page: Page) {
     cancel(app);
     let state = setup(app);
-    state.page = page;
+    let from = std::mem::replace(&mut state.page, page);
     state.problem = None;
+    state.missing = None;
     state.fields.token.clear();
+    let first = match (page, from) {
+        (Page::Mac, _) => "start-server",
+        (Page::Address, _) => "url",
+        (Page::Choice, Page::Address) => "use-address",
+        (Page::Choice, _) => "use-mac",
+    };
+    app.focus = Some(first.into());
     if page == Page::Mac {
         check(app);
     }

@@ -227,7 +227,10 @@ fn mac(app: &App, k: &Kit) -> El {
                 },
                 ButtonVariant::Contrast,
                 ready && !checking,
-                |app, _| connect::connect_mac(app),
+                |app, _| {
+                    app.focus = Some("cancel-connect".into());
+                    connect::connect_mac(app);
+                },
             ))
             .child(ui::button(
                 k,
@@ -549,17 +552,30 @@ fn address(app: &App, k: &Kit) -> El {
                 .token
                 .as_secure_edit_mut()
         })
-        .on_submit(|app: &mut App, _| connect::connect_address(app))
+        .on_submit(|app: &mut App, _| connect_address(app))
         .build(k)
         .key("token");
-    let mut actions = row().w_full().gap(8.0).child(ui::button(
-        k,
-        "connect",
-        "Connect",
-        ButtonVariant::Contrast,
-        true,
-        |app, _| connect::connect_address(app),
-    ));
+    let missing = |field, empty: bool| {
+        let found = app
+            .features
+            .connection
+            .setup
+            .missing
+            .filter(|(at, _)| empty && *at == field);
+        found.map(|(_, words)| words)
+    };
+    let mut actions = row()
+        .w_full()
+        .gap(8.0)
+        .child(ui::button(
+            k,
+            "connect",
+            "Connect",
+            ButtonVariant::Contrast,
+            true,
+            |app, _| connect_address(app),
+        ))
+        .key("address-actions");
     if kept {
         actions = actions.child(ui::button(
             k,
@@ -589,10 +605,12 @@ fn address(app: &App, k: &Kit) -> El {
                     &fields.url,
                     |app| &mut app.features.connection.setup.fields.url,
                 )).hint("The server prints this when it starts. Only addresses on this computer work.")
+                .error(missing("url", fields.url.text.is_empty()))
                 .build(k),
         )
         .child(
             ui::Field::new("Token", token).hint("The app does only what this token allows. It’s kept in your keychain.")
+                .error(missing("token", fields.token.is_empty()))
                 .build(k),
         )
         .child(
@@ -607,4 +625,9 @@ fn address(app: &App, k: &Kit) -> El {
                 .build(k),
         )
         .child(actions)
+}
+
+fn connect_address(app: &mut App) {
+    app.focus = Some("cancel-connect".into());
+    connect::connect_address(app);
 }

@@ -89,7 +89,6 @@ pub fn section(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El 
 
 /// Whether tasks may start at all, and what that means.
 fn consent(app: &App, list: &TaskList, k: &Kit) -> El {
-    let busy = app.features.work.tasks.busy.contains("configure");
     let enabled = list.enabled;
     ui::card(k)
         .key("tasks-consent")
@@ -99,7 +98,8 @@ fn consent(app: &App, list: &TaskList, k: &Kit) -> El {
             "Run tasks on this computer",
             "",
             enabled,
-            !busy && app.allows(TASK_CONFIGURE, None),
+            // Still on while it works, so it keeps focus. A second press waits.
+            app.allows(TASK_CONFIGURE, None),
             move |app| {
                 if enabled {
                     tasks::configure(app, false);
@@ -194,6 +194,17 @@ fn card(app: &App, list: &TaskList, task: &Task, k: &Kit, h24: bool) -> El {
     let project = app
         .project(&task.project_id)
         .map_or_else(|| "Unknown project".into(), |p| visible(&p.name));
+    // Only the name is heard on a button, and prompts can be the same.
+    let twins = list.tasks.iter();
+    let name = if twins
+        .filter(|other| words::brief(&other.prompt) == name)
+        .count()
+        > 1
+    {
+        format!("{name}, {project}, {}", words::schedule(&task.trigger, h24))
+    } else {
+        name
+    };
     let (badge, variant) = match () {
         () if task.paused => ("Paused", BadgeVariant::Neutral),
         () if task.finished() => ("Finished", BadgeVariant::Neutral),
@@ -237,7 +248,7 @@ fn card(app: &App, list: &TaskList, task: &Task, k: &Kit, h24: bool) -> El {
                 )),
         )
         .child(facts(app, list, task, k, h24))
-        .child(actions(app, list, task, &name, open.is_some(), k));
+        .child(actions(app, list, task, &name, open.is_some(), k).key("actions"));
     if tasks::unconfirmed(app, id) {
         body = body.child(
             ui::note(
@@ -383,7 +394,10 @@ fn actions(app: &App, list: &TaskList, task: &Task, name: &str, open: bool, k: &
                 "Copy task ID",
                 ButtonVariant::Ghost,
                 true,
-                move |_, tx| tx.copy(copied.clone()),
+                move |app, tx| {
+                    tx.copy(copied.clone());
+                    app.notify("Task ID copied");
+                },
             )
             .label(format!("Copy task ID: {name}")),
         );

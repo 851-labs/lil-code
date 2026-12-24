@@ -15,8 +15,10 @@ use alacritty_terminal::{
 use rune::{Drag, Ime, Key, KeyEvent, Phase, PointerButton, PointerPress, Tx, WheelEvent};
 use zeroize::Zeroizing;
 
-/// The control that leaving the terminal by keyboard goes to.
+/// The button that opens the terminal’s menu.
 pub const MENU: &str = "term-menu-button";
+/// Everything in the window, for moving focus out of the grid.
+const WINDOW: &str = "kit-root";
 
 /// Copy, paste and select all use Command on a Mac. Elsewhere Control belongs
 /// to the shell, so they need Shift too.
@@ -52,9 +54,14 @@ pub fn key(app: &mut App, id: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
     if mods.logo || (cfg!(target_os = "macos") && mods.cmd) {
         return false;
     }
-    // Tab belongs to the shell, so there has to be another way out.
+    // Tab belongs to the shell, so there has to be another way out. It goes
+    // the way Tab would, and from the last control back to the first.
     if event.key == Key::Tab && mods.ctrl {
-        tx.focus(MENU, true);
+        if mods.shift {
+            tx.focus_previous_in(WINDOW, true);
+        } else {
+            tx.focus_next_in(WINDOW, true);
+        }
         return true;
     }
     if mods.shift && !mods.ctrl && !mods.alt && !session.screen.alternate() {

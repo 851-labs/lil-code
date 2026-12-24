@@ -356,6 +356,9 @@ fn end<T>(app: &mut App, action: &str, task_id: &str, result: Result<T, Failure>
 
 /// Turning tasks on affects every saved task, so say exactly which start.
 pub fn ask_enable(app: &mut App) {
+    if state(app).busy.contains("configure") {
+        return;
+    }
     let list = state(app).list.as_ref();
     let active: Vec<_> = list
         .iter()
@@ -433,9 +436,15 @@ pub fn pause(app: &mut App, task: &Task, paused: bool) {
         paused,
     };
     let verb = if paused { "Pause" } else { "Resume" };
-    let label = format!("{verb} “{}”", words::brief(&task.prompt));
+    let title = words::brief(&task.prompt);
+    let label = format!("{verb} “{title}”");
     app.send(TASK_PAUSE, input, None, label, move |app, result| {
-        end(app, &action, &id, result);
+        if end(app, &action, &id, result).is_some() {
+            app.notify(format!(
+                "{} “{title}”",
+                if paused { "Paused" } else { "Resumed" }
+            ));
+        }
     });
 }
 

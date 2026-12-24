@@ -291,6 +291,15 @@ pub fn failure(k: &Kit, failure: &Failure) -> El {
         .key("failure")
 }
 
+/// Tie a problem to the field it's about, so it's read again there. Only the
+/// app's own checks are about one field.
+pub fn explained(control: El, failure: Option<&Failure>) -> El {
+    match failure {
+        Some(Failure::Invalid(words)) => control.append_control_description(words),
+        _ => control,
+    }
+}
+
 /// A status in words and color. Unknown ones keep the server's own name.
 pub fn status(k: &Kit, status: &Open<Status>) -> (String, Color) {
     let c = &k.c;

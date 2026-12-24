@@ -496,7 +496,7 @@ fn alerts(k: &Kit, id: &str, session: &Session) -> Option<El> {
                 .description(format!(
                     "{detail} Typing is paused, because typing it again could run a command twice. Check the output below. Retrying is safe: the server won’t run the same input twice."
                 ))
-                .child(actions)
+                .child(actions.key("actions"))
                 .build(k)
                 .role("alert"),
         );

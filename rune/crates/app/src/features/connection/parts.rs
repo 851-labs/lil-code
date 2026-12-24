@@ -69,7 +69,7 @@ pub fn stuck(app: &App, k: &Kit) -> Option<El> {
             .description(format!(
                 "{words} What you see may be out of date. What you’ve typed is kept."
             ))
-            .child(actions)
+            .child(actions.key("actions"))
             .build(k)
             .key("stale")
             .role("alert"),

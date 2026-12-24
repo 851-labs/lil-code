@@ -235,3 +235,108 @@ fn conversations_are_walked_and_revisited_from_the_keyboard() {
         assert!(!app.back() && !app.forward());
     });
 }
+
+#[test]
+fn confirming_leaves_focus_near_what_was_confirmed() {
+    let mut ui = Ui::start();
+    section(&mut ui, Section::Tasks);
+    ui.space("switch", "Run tasks on this computer");
+    focused(&mut ui, "Cancel");
+    ui.space("button", "Turn on tasks");
+    ui.until_shown("button", "New task");
+    focused(&mut ui, "Run tasks on this computer");
+
+    let dir = ui.server.repository("site");
+    ui.call(
+        "project.register",
+        json!({"requestId": fresh_id(), "path": dir, "trusted": false}),
+    );
+    section(&mut ui, Section::Projects);
+    ui.space("button", "Trust site");
+    ui.space("button", "Trust folder");
+    ui.until_shown("button", "Stop trusting site");
+    focused(&mut ui, "Stop trusting site");
+
+    section(&mut ui, Section::Connection);
+    ui.press("radio", "Tokens");
+    ui.space("checkbox", "Read");
+    ui.space("button", "Issue token");
+    ui.space("button", "Done");
+    let tree = ui.tree();
+    let id = tree.split("Revoke client ").nth(1).unwrap();
+    let id = id.split('"').next().unwrap().to_owned();
+    ui.space("button", &format!("Revoke client {id}"));
+    ui.space("button", "Revoke");
+    focused(&mut ui, "Client ID");
+}
+
+/// A button that turns off while it works would hand the next press to
+/// whatever comes after it.
+#[test]
+fn a_busy_button_keeps_focus() {
+    let mut ui = Ui::start();
+    section(&mut ui, Section::Accounts);
+    for _ in 0..2 {
+        ui.space("button", "Check Test agent");
+        focused(&mut ui, "Check Test agent");
+    }
+    section(&mut ui, Section::Connection);
+    ui.space("button", "Verify again");
+    focused(&mut ui, "Verify again");
+}
+
+#[test]
+fn setup_moves_focus_with_its_pages() {
+    let mut ui = Ui::unconnected(lil_rune_core::testing::Server::start());
+    ui.space("button", "Connect to a server");
+    focused(&mut ui, "Address");
+    ui.space("button", "Connect");
+    focused(&mut ui, "Address");
+    assert_eq!(ui.described(), "Enter the server’s address.");
+    // Nothing answers there, so there's nothing to fill in.
+    ui.fill("Address", "http://127.0.0.1:9");
+    ui.space("button", "Connect");
+    focused(&mut ui, "Token");
+    ui.rt().paste("secret");
+    ui.settle();
+    ui.space("button", "Connect");
+    ui.until_says("Nothing is answering at this address");
+    focused(&mut ui, "Connect");
+    ui.space("button", "Back");
+    focused(&mut ui, "Connect to a server");
+    ui.space("button", "Use this Mac");
+    focused(&mut ui, "Start server");
+}
+
+/// Hearing only a button's name should be enough to know what it changes.
+#[test]
+fn things_that_share_a_name_are_told_apart() {
+    let mut ui = Ui::start();
+    let mut paths = vec![];
+    for place in ["one", "two"] {
+        let dir = ui.server.dir.path().canonicalize().unwrap();
+        let dir = dir.join(place).join("site");
+        std::fs::create_dir_all(&dir).unwrap();
+        ui.call(
+            "project.register",
+            json!({"requestId": fresh_id(), "path": dir, "trusted": true}),
+        );
+        paths.push(dir.to_str().unwrap().to_owned());
+    }
+    for agent in ["codex", "claude"] {
+        ui.call(
+            "account.save",
+            json!({"requestId": fresh_id(), "agent": agent, "auth": "subscription", "name": "Work"}),
+        );
+    }
+    section(&mut ui, Section::Projects);
+    for path in &paths {
+        ui.until_shown("button", &format!("Stop trusting site, {path}"));
+    }
+    ui.press("button", &format!("Stop trusting site, {}", paths[1]));
+    assert!(ui.app().confirm.as_ref().unwrap().body.contains(&paths[1]));
+    ui.press("button", "Cancel");
+    section(&mut ui, Section::Accounts);
+    ui.until_shown("button", "Remove Work, Codex, Subscription");
+    ui.until_shown("button", "Remove Work, Claude Code, Subscription");
+}

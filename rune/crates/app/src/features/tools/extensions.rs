@@ -298,7 +298,11 @@ fn revoke(app: &mut App, path: String, name: String) {
             let state = self::state(app);
             state.saving = false;
             match result {
-                Ok(_) => app.notify(format!("Revoked “{name}”")),
+                Ok(_) => {
+                    app.notify(format!("Revoked “{name}”"));
+                    // The button that was pressed goes away.
+                    app.follow = Some(("ext-refresh", &["extensions"]));
+                }
                 Err(failure) => state.change_failure = Some(failure),
             }
             load(app);
@@ -446,7 +450,7 @@ fn card(app: &App, entry: &Entry, stale: bool, k: &Kit) -> El {
         )
         .child(badge(k, entry, stale))
         .child(col().grow(1.0))
-        .child(actions);
+        .child(actions.key("actions"));
     let mut card = ui::card(k)
         .key(text::key("ext-", &entry.path))
         .role("group")
@@ -489,7 +493,7 @@ fn revoke_button(app: &App, path: &str, name: &str, k: &Kit) -> Option<El> {
         Button::new("Revoke")
             .variant(ButtonVariant::GhostMuted)
             .control_size(ControlSize::Regular)
-            .disabled(app.features.tools.extensions.saving)
+            .aria_disabled(app.features.tools.extensions.saving)
             .on_press(move |app: &mut App| ask_revoke(app, target.clone(), title.clone()))
             .build(k)
             .key(text::key("ext-revoke-", path))

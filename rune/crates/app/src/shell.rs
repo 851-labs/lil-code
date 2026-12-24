@@ -555,7 +555,7 @@ fn recovery(app: &App, k: &Kit) -> Option<El> {
             Callout::warning()
                 .title(format!("Not confirmed: {}", ui::visible(&entry.item.label)))
                 .description(format!("{words} {next}"))
-                .child(actions)
+                .child(actions.key("actions"))
                 .build(k)
                 .key(format!("unresolved-{id}"))
                 .role("alert"),

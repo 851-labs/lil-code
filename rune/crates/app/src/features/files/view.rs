@@ -740,7 +740,7 @@ fn banner(app: &App, doc: &Doc, writable: bool, k: &Kit) -> Option<El> {
     Some(
         col().w_full().padding(10.0).child(
             callout
-                .child(buttons)
+                .child(buttons.key("buttons"))
                 .build(k)
                 .key("files-banner")
                 .role("alert"),

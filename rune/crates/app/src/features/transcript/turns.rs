@@ -47,7 +47,7 @@ pub fn quiet(
         Button::new(label.to_owned())
             .variant(ButtonVariant::GhostMuted)
             .control_size(ControlSize::Regular)
-            .disabled(!enabled)
+            .aria_disabled(!enabled)
             .on_press(press)
             .build(k)
             .key(key.to_owned()),
@@ -367,7 +367,7 @@ pub fn end(app: &App, chat: &Chat, turn_id: &str, k: &Kit) -> El {
             );
         }
     }
-    body.child(actions)
+    body.child(actions.key("actions"))
 }
 
 /// Say how a turn ended unless it simply finished.
@@ -589,7 +589,10 @@ fn branched(app: &mut App, source: &str, key: String, reply: Result<HistoryRecei
     app.features.transcript.sending.remove(&key);
     let here = app.thread_id() == Some(source);
     match reply {
-        Ok(receipt) if here => app.open_thread(receipt.thread_id),
+        Ok(receipt) if here => {
+            app.open_thread(receipt.thread_id);
+            app.follow = Some(("composer-text", &["main"]));
+        }
         // Don't pull the person away from where they've gone since.
         Ok(_) => app.notify("Your new conversation is ready in the sidebar."),
         Err(failure) if !here => app.notify(format!("That didn’t work: {failure}")),

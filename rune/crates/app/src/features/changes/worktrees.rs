@@ -489,7 +489,7 @@ fn card(
                 .wrap(),
         );
     if safe(tree) || here || known {
-        card = card.child(actions);
+        card = card.child(actions.key("actions"));
     }
     card
 }

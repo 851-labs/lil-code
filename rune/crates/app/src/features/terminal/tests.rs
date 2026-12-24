@@ -1173,7 +1173,10 @@ fn everything_fits_the_smallest_window() {
     ui.rt().set_viewport((760.0, 480.0), 2.0);
     let project = ui.project("app");
     beside(&mut ui, Some(&project));
-    ui.act(|app| app.inspector = PaneState::new(320.0).range(320.0, 900.0));
+    ui.act(|app| {
+        app.inspector =
+            PaneState::new(crate::shell::PANEL_MIN).range(crate::shell::PANEL_MIN, 900.0)
+    });
     ui.until_shown("button", "Open terminal");
     audit(&mut ui);
     ui.snap("terminal-consent-small");
@@ -1219,7 +1222,10 @@ fn the_panel_works_at_its_narrowest() {
     let mut ui = Ui::start();
     let project = ui.project("a-project-with-quite-a-long-name-for-a-narrow-panel");
     beside(&mut ui, Some(&project));
-    ui.act(|app| app.inspector = PaneState::new(320.0).range(320.0, 900.0));
+    ui.act(|app| {
+        app.inspector =
+            PaneState::new(crate::shell::PANEL_MIN).range(crate::shell::PANEL_MIN, 900.0)
+    });
     ui.until_shown("button", "Open terminal");
     audit(&mut ui);
     ui.snap("terminal-consent-narrow");

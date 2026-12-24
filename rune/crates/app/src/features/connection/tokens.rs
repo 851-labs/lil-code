@@ -319,6 +319,8 @@ fn revoke(app: &mut App, id: String) {
                         state.client.clear();
                     }
                     app.notify("Client revoked");
+                    // Its row, and the button that was pressed, go away.
+                    app.follow = Some(("client-id", &["revoke"]));
                     server::load(app);
                 }
                 Err(failure) => tokens(app).revoke_failure = Some(failure),
@@ -561,7 +563,7 @@ fn revoke_card(app: &App, api: &Api, k: &Kit) -> El {
                 .child(
                     rune_kit::Button::new("Revoke…")
                         .variant(ButtonVariant::Danger)
-                        .disabled(state.revoking)
+                        .aria_disabled(state.revoking)
                         .on_press({
                             let id = id.clone();
                             move |app: &mut App| ask_revoke(app, id.clone())
@@ -576,25 +578,28 @@ fn revoke_card(app: &App, api: &Api, k: &Kit) -> El {
         card = card.child(list);
     }
     let typed = state.client.text.trim();
+    let mut input = parts::input(
+        k,
+        "client-id",
+        "Client ID",
+        "The ID shown when the token was issued",
+        &state.client,
+        |app| &mut tokens(app).client,
+    );
+    if state
+        .revoke_failure
+        .as_ref()
+        .is_some_and(|f| f.is("not_found"))
+    {
+        input = input.append_control_description("No client has this ID");
+    }
     card = card.child(ui::field(
         k,
         "Client ID",
         row()
             .w_full()
             .gap(8.0)
-            .child(
-                parts::input(
-                    k,
-                    "client-id",
-                    "Client ID",
-                    "The ID shown when the token was issued",
-                    &state.client,
-                    |app| &mut tokens(app).client,
-                )
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0),
-            )
+            .child(input.grow(1.0).shrink().min_w(0.0))
             .child(ui::button(
                 k,
                 "revoke-client",

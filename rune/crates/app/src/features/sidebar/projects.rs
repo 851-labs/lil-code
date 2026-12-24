@@ -487,8 +487,10 @@ fn set_trust(app: &mut App, project: &ProjectView, trusted: bool) {
     } else {
         (
             format!("Stop trusting “{name}”?"),
-            "Its open terminals close, and access tokens for this project stop working. No files are deleted."
-                .into(),
+            format!(
+                "Terminals open in {} close, and access tokens for this project stop working. No files are deleted.",
+                one_line(&path)
+            ),
             "Stop trusting",
         )
     };
@@ -665,16 +667,15 @@ fn card(app: &App, k: &Kit, project: &ProjectView) -> El {
         ));
     }
     if let Some((_, failure)) = state.problem.as_ref().filter(|(at, _)| at == id) {
-        card = card
-            .child(ui::failure(k, failure))
-            .children(busy(k, failure));
+        card = card.child(trouble(k, failure));
     }
     if can_bind && state.editing == Some(Editing::Move(id.to_owned())) {
         return card.child(form(app, k, Some(project)));
     }
 
     let mut actions = row().w_full().gap(8.0).flex_wrap();
-    let named = |button: El, action: &str| button.label(format!("{action} {name}"));
+    let called = called(app, project);
+    let named = |button: El, action: &str| button.label(format!("{action} {called}"));
     let mut any = false;
     if can_rename && !renaming {
         let (id, name) = (id.to_owned(), project.name.clone());
@@ -733,17 +734,45 @@ fn card(app: &App, k: &Kit, project: &ProjectView) -> El {
             ));
         }
     }
-    if any { card.child(actions) } else { card }
+    if any {
+        card.child(actions.key("actions"))
+    } else {
+        card
+    }
 }
 
-/// The server refuses while work may be using the folder. Say what to do.
-fn busy(k: &Kit, failure: &Failure) -> Option<El> {
-    failure.is("busy").then(|| {
-        ui::note(
-            k,
-            "A conversation in this project is still working. Let it finish or stop it, then try again.",
-        )
-    })
+/// Why a folder or its trust didn't change, and what to do.
+fn trouble(k: &Kit, failure: &Failure) -> El {
+    let (title, words) = match failure.code() {
+        Some("busy") => (
+            "The project is in use",
+            "A conversation in it is still working. Let it finish or stop it, then try again.",
+        ),
+        Some("already_registered") => (
+            "This folder is already a project",
+            "Find it in the list to change its name, folder or trust.",
+        ),
+        _ => return ui::failure(k, failure),
+    };
+    Callout::danger()
+        .title(title)
+        .description(words)
+        .build(k)
+        .role("alert")
+        .key("failure")
+}
+
+/// What to call a project where only its name is heard. Folders often share one.
+fn called(app: &App, project: &ProjectView) -> String {
+    let name = visible(&project.name);
+    let twins = app.shared.projects.iter();
+    if twins.filter(|other| visible(&other.name) == name).count() < 2 {
+        return name;
+    }
+    match &project.path {
+        Some(path) => format!("{name}, {}", one_line(path)),
+        None => format!("{name}, no folder here"),
+    }
 }
 
 fn rename(app: &App, k: &Kit) -> El {
@@ -798,6 +827,25 @@ fn rename(app: &App, k: &Kit) -> El {
         ))
 }
 
+fn cancel(app: &mut App) {
+    let state = state(app);
+    let opener = match &state.editing {
+        Some(Editing::Move(id)) => format!("project-move-{id}"),
+        _ => "project-add".into(),
+    };
+    state.close();
+    app.focus = Some(opener);
+}
+
+/// Escape closes the form, once its reply no longer needs it.
+fn closes(app: &mut App, key: &KeyEvent, _: &mut Tx) -> bool {
+    let close = key.key == Key::Escape;
+    if close && !state(app).form.saving {
+        cancel(app);
+    }
+    close
+}
+
 /// Pick a folder and decide about trust, for a new project or a move.
 fn form(app: &App, k: &Kit, project: Option<&ProjectView>) -> El {
     let state = &app.features.sidebar.projects.form;
@@ -807,8 +855,10 @@ fn form(app: &App, k: &Kit, project: Option<&ProjectView>) -> El {
         .width(None)
         .on_edit(|app: &mut App| &mut app.features.sidebar.projects.form.path)
         .on_submit(|app: &mut App, _: &mut Tx| submit(app))
+        .on_key(closes)
         .build(k)
         .key("project-path");
+    let path = ui::explained(path, state.failure.as_ref());
     let folder = row()
         .w_full()
         .gap(8.0)
@@ -830,7 +880,7 @@ fn form(app: &App, k: &Kit, project: Option<&ProjectView>) -> El {
             RadioItem::new("Trust this folder", state.trusted == Some(true))
                 .key("trust-yes")
                 .description(
-                    "Tasks, terminals, pull requests and conversations you give access to can use its files. You still choose access for each message.",
+                    "Tasks, terminals, pull requests and the conversations you choose can use its files.",
                 )
                 .on_select(|app: &mut App| self::state(app).form.trusted = Some(true)),
         )
@@ -873,6 +923,7 @@ fn form(app: &App, k: &Kit, project: Option<&ProjectView>) -> El {
             .width(None)
             .on_edit(|app: &mut App| &mut app.features.sidebar.projects.form.name)
             .on_submit(|app: &mut App, _: &mut Tx| submit(app))
+            .on_key(closes)
             .build(k)
             .key("project-new-name");
         form = form.child(ui::field(k, "Name", name));
@@ -885,18 +936,7 @@ fn form(app: &App, k: &Kit, project: Option<&ProjectView>) -> El {
         ));
     }
     if let Some(failure) = &state.failure {
-        form = form
-            .child(if failure.is("already_registered") {
-                Callout::danger()
-                    .title("This folder is already a project")
-                    .description("Find it in the list to change its name, folder or trust.")
-                    .build(k)
-                    .role("alert")
-                    .key("failure")
-            } else {
-                ui::failure(k, failure)
-            })
-            .children(busy(k, failure));
+        form = form.child(trouble(k, failure));
     }
     if blocked {
         form = form.child(ui::note(
@@ -928,15 +968,7 @@ fn form(app: &App, k: &Kit, project: Option<&ProjectView>) -> El {
             "Cancel",
             ButtonVariant::Ghost,
             !state.saving,
-            |app, _| {
-                let state = self::state(app);
-                let opener = match &state.editing {
-                    Some(Editing::Move(id)) => format!("project-move-{id}"),
-                    _ => "project-add".into(),
-                };
-                state.close();
-                app.focus = Some(opener);
-            },
+            |app, _| cancel(app),
         ));
     // Say why the button is off.
     if !decided && !state.saving {
@@ -953,5 +985,5 @@ fn form(app: &App, k: &Kit, project: Option<&ProjectView>) -> El {
                 .min_w(0.0),
         );
     }
-    form.child(actions)
+    form.child(actions.key("actions"))
 }

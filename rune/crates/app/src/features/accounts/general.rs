@@ -416,6 +416,10 @@ fn model(
             .on_edit(|app: &mut App| &mut app.features.accounts.general.typed)
             .on_submit(|app: &mut App, _: &mut Tx| save_model(app))
             .build(k);
+        let input = match form.problem {
+            Some(words) => input.append_control_description(words),
+            None => input,
+        };
         body = body.child(
             row()
                 .w_full()

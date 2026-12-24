@@ -540,7 +540,7 @@ fn connection(app: &App, item: &Connection, usable: bool, k: &Kit, layer: &mut V
                 .items_start()
                 .gap(12.0)
                 .child(about)
-                .child(actions),
+                .child(actions.key("actions")),
         );
         card = card.children(call::panel(app, item, tool, usable, k, layer));
     }
@@ -557,7 +557,7 @@ fn revoke_button(
     Button::new("Revoke")
         .variant(ButtonVariant::GhostMuted)
         .control_size(ControlSize::Regular)
-        .disabled(!enabled)
+        .aria_disabled(!enabled)
         .on_press(press)
         .build(k)
         .key(key)
@@ -609,6 +609,7 @@ fn review(app: &App, project: &ProjectView, k: &Kit) -> El {
         })
         .build(k)
         .key("mcp-program");
+    let path = ui::explained(path, review.failure.as_ref());
     let choose = ui::button(
         k,
         "mcp-choose",

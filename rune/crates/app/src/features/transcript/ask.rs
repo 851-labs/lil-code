@@ -317,7 +317,7 @@ pub fn approval(app: &App, chat: &Chat, id: &str, k: &Kit, now: u64) -> El {
     if sending {
         actions = actions.child(text("Sending…").font(k.ty.ui).color(k.c.text_muted));
     }
-    card.child(actions)
+    card.child(actions.key("actions"))
 }
 
 /// The frame around anything waiting for an answer.

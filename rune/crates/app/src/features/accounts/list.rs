@@ -222,11 +222,14 @@ fn account(app: &App, k: &Kit, entry: &Entry) -> El {
                         "Copy command",
                         ButtonVariant::Neutral,
                         true,
-                        move |_, tx| tx.copy(copied.clone()),
+                        move |app, tx| {
+                            tx.copy(copied.clone());
+                            app.notify("Command copied");
+                        },
                     )
                     .label(format!(
                         "Copy the sign-in command for {}",
-                        ui::visible(&entry.name)
+                        called(app, entry)
                     )),
                 ),
         );
@@ -288,9 +291,7 @@ fn actions(app: &App, k: &Kit, entry: &Entry, busy: Option<&'static str>) -> El 
         .known()
         .is_some_and(|auth| super::methods_for(&entry.agent).contains(&auth));
     let mut line = row().w_full().gap(8.0).flex_wrap();
-    if let Some(busy) = busy {
-        line = line.role("status").label(busy);
-    }
+    let called = called(app, entry);
     let named = |key: &str, label: &str, verb: &str, variant, enabled, press: Press| {
         ui::button(
             k,
@@ -300,7 +301,7 @@ fn actions(app: &App, k: &Kit, entry: &Entry, busy: Option<&'static str>) -> El 
             enabled,
             move |app, _| press(app),
         )
-        .label(format!("{verb} {}", ui::visible(&entry.name)))
+        .label(format!("{verb} {called}"))
     };
     if familiar && entry.is(AccountAuth::Subscription) {
         let may = idle && app.allows(ACCOUNT_BIND, None);
@@ -362,7 +363,7 @@ fn actions(app: &App, k: &Kit, entry: &Entry, busy: Option<&'static str>) -> El 
                 app,
                 k,
                 &entry.agent,
-                Some((id, &entry.name)),
+                Some((id, &called)),
                 idle,
             ));
         }
@@ -385,6 +386,31 @@ fn actions(app: &App, k: &Kit, entry: &Entry, busy: Option<&'static str>) -> El 
         idle && app.allows(ACCOUNT_REMOVE, None),
         Box::new(move |app| ask_remove(app, &account)),
     ))
+    .children(busy.map(|words| {
+        row()
+            .key("busy")
+            .h(24.0)
+            .center_y()
+            .role("status")
+            .label(words)
+            .child(ui::note(k, words).a11y_hidden())
+    }))
+}
+
+/// What to call an account where only its name is heard. Two agents can each
+/// have an account with the same name.
+fn called(app: &App, entry: &Entry) -> String {
+    let name = ui::visible(&entry.name);
+    let twins = app.features.accounts.entries.iter();
+    if twins
+        .filter(|other| ui::visible(&other.name) == name)
+        .count()
+        < 2
+    {
+        return name;
+    }
+    let (agent, method) = (agent_name(&entry.agent), method_name(&entry.auth));
+    format!("{name}, {agent}, {method}")
 }
 
 type Press = Box<dyn Fn(&mut App)>;

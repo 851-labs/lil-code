@@ -1329,7 +1329,7 @@ fn unknown(k: &Kit, lost: &Lost) -> El {
                 settled_elsewhere(app);
             },
         ));
-    note.child(actions).build(k).role("alert")
+    note.child(actions.key("actions")).build(k).role("alert")
 }
 
 #[cfg(test)]

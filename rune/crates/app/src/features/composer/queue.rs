@@ -615,7 +615,7 @@ fn line(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, count: usize) -> 
         .label(format!("Prompt {position}: {}", first_line(&item.prompt)))
         .child(number)
         .child(words)
-        .child(actions)
+        .child(actions.key("actions"))
 }
 
 /// The words stay in the queue without what was attached to them.

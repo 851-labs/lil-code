@@ -497,13 +497,21 @@ fn a_direct_connection_is_typed_saved_and_restored() {
     ui.act(|app| {
         app.features.connection.setup.fields.url = TextEdit::new("http://127.0.0.1:9");
     });
-    assert!(matches!(refused(&mut ui), Failure::Invalid(words) if words.contains("token")));
+    let missing = |ui: &mut Ui| {
+        press(ui, "button", "Connect");
+        ui.until("the missing field", |app| {
+            app.features.connection.setup.missing.is_some()
+        });
+        assert_eq!(ui.focused(), "Token");
+        assert_eq!(ui.described(), "Enter the token for this server.");
+    };
+    missing(&mut ui);
     ui.act(move |app| app.features.connection.setup.fields.url = TextEdit::new(url));
     press(&mut ui, "button", "Forget saved token");
     ui.until("an empty entry", move |_| {
         secrets.load(TOKEN).unwrap().is_none()
     });
-    assert!(matches!(refused(&mut ui), Failure::Invalid(_)));
+    missing(&mut ui);
 }
 
 #[test]

@@ -258,7 +258,7 @@ pub(super) fn check_button(
 ) -> El {
     let id = account.map(|(id, _)| id);
     let busy = app.features.accounts.inspecting(agent, id);
-    let subject = account.map_or_else(|| agent_name(agent).into(), |(_, name)| ui::visible(name));
+    let subject = account.map_or_else(|| agent_name(agent).into(), |(_, name)| name.to_owned());
     let (agent, id) = (agent.to_owned(), id.map(str::to_owned));
     ui::button(
         k,
