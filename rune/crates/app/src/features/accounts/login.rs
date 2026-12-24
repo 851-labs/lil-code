@@ -705,7 +705,7 @@ fn progress(app: &App, k: &Kit, session: &Session) -> El {
             |app, _| cancel(app),
         ));
     }
-    body.child(actions.key("actions"))
+    body.child(actions)
 }
 
 #[cfg(test)]

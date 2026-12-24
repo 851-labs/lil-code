@@ -15,6 +15,8 @@ A native desktop client for Lil Code, drawn entirely with [Rune](https://github.
 - Verify the server, its methods and the actual grant before enabling an action. Never assume owner access.
 - Each new intention gets a fresh request ID. The exact command is saved privately before it's sent. A retry sends the same bytes and only follows a press.
 - When an outcome isn't known, keep the draft and show it as unconfirmed. Inspect before retrying.
+- A newer choice about the same thing, confirmed or not, ends the offer to retry an older one.
+- A tool that may have started is never run again without a press.
 - Keep unknown statuses, events and actions. Show them as unknown. Never read them as finished or allowed.
 - Send access with every turn. New conversations and blank replies start at none. Changing the project resets access to none.
 - Reply with `expectedHeadTurnId`. On `stale_turn`, keep the draft, reload and ask again.
@@ -84,6 +86,7 @@ Rune is pinned to the parent of `02cee232`. That commit rewrote node storage and
 - This app never signs in to a subscription on this computer. It shows the command to run in a terminal, then connects the result.
 - Agents are looked for in the usual folders and turned on by hand. Antigravity's program has to be chosen.
 - A row's "Collapse file" button in a diff is Rune's own and can't be reached with Tab. The list of files above it can.
+- When this Mac's own server comes back with other options, the app says so and waits for a press on Reconnect.
 - A connection by address reconnects by itself with the saved token. It can't tell whether another program took over a stopped server's port.
 - A program in the terminal can turn off the warning for pasting several lines, as in other terminals.
 - Freed memory can hold a typed key until something reuses it.

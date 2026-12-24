@@ -845,7 +845,12 @@ pub fn question(app: &App, chat: &Chat, k: &Kit, now: u64) -> El {
     }
     let complete = state.draft.answers(question).is_some();
     let (answer, skip) = (question.clone(), question.clone());
-    let mut actions = row().w_full().gap(8.0).justify_end().flex_wrap();
+    let mut actions = row()
+        .key("actions")
+        .w_full()
+        .gap(8.0)
+        .justify_end()
+        .flex_wrap();
     if sending {
         actions = actions.child(text("Sending…").font(k.ty.ui).color(k.c.text_muted));
     }
