@@ -1,6 +1,7 @@
 //! Unsent words, files and choices. There is one draft per conversation and
 //! one for a new conversation, kept in memory and in a private file for each
 //! server. A draft is cleared only when the server confirms it was accepted.
+//! Edits to queued prompts and steers the agent may not have are kept too.
 //!
 //! Drafts belong to the server they were written for. Reconnecting to it
 //! shows them again. Connecting anywhere else saves and unloads them first,
@@ -57,6 +58,9 @@ pub struct Pending {
     pub label: String,
     /// What was sent, to notice edits made since.
     pub text: String,
+    /// The uploads it carried. Files attached since aren't among them.
+    #[serde(default)]
+    pub files: Vec<String>,
     /// Seen in the app's recovery list. Leaving it settles this.
     #[serde(skip)]
     pub tracked: bool,
@@ -88,20 +92,24 @@ impl Draft {
         self.edit.text.trim().is_empty() && self.files.is_empty()
     }
 
-    /// The server has it. Keep the choices, and return access to none.
-    /// Words written since then are a new draft and stay.
-    pub fn sent(&mut self, text: &str) {
+    /// The server has this message. Keep the choices, and return access to
+    /// none. Words written and files attached since then are a new draft.
+    pub fn sent(&mut self, message: &Pending) {
         self.pending = None;
         self.sending = None;
         self.failure = None;
-        if self.edit.text != text {
-            return;
+        if self.edit.text == message.text {
+            self.edit.replace_text("");
         }
-        self.edit.replace_text("");
-        self.files.clear();
+        self.files.retain(|file| {
+            let id = file.uploaded.as_ref().map(|uploaded| &uploaded.id);
+            id.is_none_or(|id| !message.files.contains(id))
+        });
         self.access = Access::None;
         self.start.worktree = false;
-        self.refused.clear();
+        if self.is_empty() {
+            self.refused.clear();
+        }
     }
 
     fn save(&self) -> Saved {
@@ -148,6 +156,32 @@ impl Draft {
     }
 }
 
+/// A changed copy of a queued prompt, kept until the queue has it or the
+/// person drops it.
+#[derive(Clone, Default)]
+pub struct Edit {
+    pub edit: TextEdit,
+    /// The person changed it. Until then it only repeats the server's words.
+    pub typed: bool,
+    /// A save was sent, or may have been before a relaunch. Finding the same
+    /// words in the queue settles it.
+    pub maybe_saved: bool,
+    /// The last save's request, while its outcome isn't known.
+    pub request: Option<String>,
+}
+
+/// A steer the server took. Its words stay until the agent has them, because
+/// taking one isn't delivering it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Steer {
+    pub id: String,
+    pub text: String,
+    /// The server was asked about it since.
+    #[serde(skip)]
+    pub checked: bool,
+}
+
 #[derive(Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct Saved {
@@ -173,6 +207,9 @@ struct Book {
     /// Prompts this app queued. Only their sender or the owner may change
     /// them, and the server doesn't say who sent one.
     queued: BTreeSet<String>,
+    /// By conversation, then by queued prompt.
+    edits: BTreeMap<String, BTreeMap<String, String>>,
+    steers: BTreeMap<String, Vec<Steer>>,
 }
 
 type Job = Box<dyn FnOnce() + Send>;
@@ -187,6 +224,9 @@ pub struct Drafts {
     pub new: Draft,
     pub threads: BTreeMap<String, Draft>,
     pub queued: BTreeSet<String>,
+    /// By conversation, then by queued prompt.
+    pub edits: BTreeMap<String, BTreeMap<String, Edit>>,
+    pub steers: BTreeMap<String, Vec<Steer>>,
     /// Counts changes. The file holds the one in `written`.
     revision: u64,
     written: Arc<Mutex<u64>>,
@@ -212,8 +252,44 @@ impl Drafts {
         }
     }
 
-    /// The connection ended. Replies to anything in flight won't arrive.
+    /// The edit under way for a queued prompt.
+    pub fn edit(&mut self, thread: &str, item: &str) -> Option<&mut Edit> {
+        self.edits.get_mut(thread)?.get_mut(item)
+    }
+
+    pub fn drop_edit(&mut self, thread: &str, item: &str) -> Option<Edit> {
+        let edits = self.edits.get_mut(thread)?;
+        let edit = edits.remove(item);
+        if edits.is_empty() {
+            self.edits.remove(thread);
+        }
+        edit
+    }
+
+    /// Stop keeping the steers that match. Returns whether there were any.
+    pub fn drop_steers(&mut self, thread: &str, matches: impl Fn(&Steer) -> bool) -> bool {
+        let Some(steers) = self.steers.get_mut(thread) else {
+            return false;
+        };
+        let before = steers.len();
+        steers.retain(|steer| !matches(steer));
+        let changed = steers.len() != before;
+        if steers.is_empty() {
+            self.steers.remove(thread);
+        }
+        changed
+    }
+
+    /// The connection ended. Replies to anything in flight won't arrive, and
+    /// words that are only the server's go.
     pub fn interrupt(&mut self) {
+        self.edits.retain(|_, edits| {
+            edits.retain(|_, edit| edit.typed);
+            !edits.is_empty()
+        });
+        for steer in self.steers.values_mut().flatten() {
+            steer.checked = false;
+        }
         for draft in std::iter::once(&mut self.new).chain(self.threads.values_mut()) {
             for file in &mut draft.files {
                 file.progress = super::files::Progress::Idle;
@@ -242,7 +318,62 @@ impl Drafts {
                 .map(|(id, draft)| (id.clone(), draft.save()))
                 .collect(),
             queued: self.queued.clone(),
+            edits: self
+                .edits
+                .iter()
+                .map(|(id, edits)| {
+                    let typed = edits.iter().filter(|(_, edit)| edit.typed);
+                    let words = typed.map(|(item, edit)| (item.clone(), edit.edit.text.clone()));
+                    (id.clone(), words.collect())
+                })
+                .filter(|(_, edits): &(_, BTreeMap<_, _>)| !edits.is_empty())
+                .collect(),
+            steers: self.steers.clone(),
         }
+    }
+
+    /// Unload these, writing them first if the disk is behind. The disk worker
+    /// stays, so a later read of the same file comes after that.
+    pub fn leave(&mut self) {
+        let last = self.snapshot();
+        let disk = self.disk.take();
+        // The snapshot covers these, so dropping them needn't write.
+        self.loaded = false;
+        *self = Self::default();
+        self.disk = disk;
+        if let (Some(write), Some(disk)) = (last, &self.disk) {
+            disk.send(Box::new(move || {
+                write().ok();
+            }))
+            .ok();
+        }
+    }
+
+    /// What was typed and can't be found on disk again, in words.
+    ///
+    /// This writes on the calling thread. It runs when the window is about to
+    /// close, which is the last chance to save and the time to say it failed.
+    pub fn unsaved(&self) -> Vec<String> {
+        let mut all = vec![];
+        if !self.new.is_empty() {
+            all.push("a message for a new conversation".to_owned());
+        }
+        match self.threads.values().filter(|d| !d.is_empty()).count() {
+            0 => {}
+            1 => all.push("a reply".into()),
+            count => all.push(format!("{count} replies")),
+        }
+        let edits = self.edits.values().flat_map(BTreeMap::values);
+        match edits.filter(|edit| edit.typed).count() {
+            0 => {}
+            1 => all.push("an edit to a queued prompt".into()),
+            count => all.push(format!("{count} edits to queued prompts")),
+        }
+        if !self.steers.is_empty() {
+            all.push("a steer the agent may not have".into());
+        }
+        let saved = all.is_empty() || self.snapshot().is_some_and(|write| write().is_ok());
+        if saved { vec![] } else { all }
     }
 
     /// Everything needed to write the current drafts from another thread.
@@ -273,6 +404,23 @@ impl Drafts {
             .map(|(id, saved)| (id, Draft::restore(saved)))
             .collect();
         self.queued = book.queued;
+        self.edits = book
+            .edits
+            .into_iter()
+            .map(|(id, edits)| {
+                let restore = |(item, words)| {
+                    let edit = Edit {
+                        edit: TextEdit::new(words),
+                        typed: true,
+                        maybe_saved: true,
+                        request: None,
+                    };
+                    (item, edit)
+                };
+                (id, edits.into_iter().map(restore).collect())
+            })
+            .collect();
+        self.steers = book.steers;
         self.loaded = true;
     }
 }
@@ -303,19 +451,9 @@ pub fn open(app: &mut App) {
     if drafts.server.as_ref() == Some(&server) {
         return;
     }
-    let last = drafts.snapshot();
-    let disk = drafts.disk.take();
-    // The snapshot covers the old drafts, so dropping them needn't write.
-    drafts.loaded = false;
-    *drafts = Drafts::default();
+    drafts.leave();
     drafts.server = Some(server.clone());
     drafts.path = Some(path.clone());
-    drafts.disk = disk;
-    if let Some(write) = last {
-        queue(app, move || {
-            write().ok();
-        });
-    }
     let link = app.link.clone();
     queue(app, move || {
         let book = read(&path);
@@ -326,9 +464,15 @@ pub fn open(app: &mut App) {
             }
             match book {
                 Ok(book) => drafts.fill(book),
-                Err(words) => {
+                Err(trouble) => {
                     drafts.fill(Book::default());
-                    app.notify(words);
+                    if trouble.blocked {
+                        // Writing now would destroy what couldn't be moved.
+                        drafts.path = None;
+                        drafts.problem = Some(trouble.words);
+                    } else {
+                        app.notify(trouble.words);
+                    }
                 }
             }
             super::settle(app);
@@ -404,17 +548,42 @@ pub fn path(data: &Path, server: &str) -> PathBuf {
     data.join("drafts").join(format!("{name}.json"))
 }
 
-fn read(path: &Path) -> Result<Book, String> {
+/// Why saved drafts didn't load.
+struct Trouble {
+    words: String,
+    /// The file is still in the way, so nothing may be written there.
+    blocked: bool,
+}
+
+fn read(path: &Path) -> Result<Book, Trouble> {
     let data = match fs::read(path) {
         Ok(data) => data,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Book::default()),
-        Err(_) => return Err("Saved drafts can’t be read.".into()),
+        Err(_) => return Err(set_aside(path, "unreadable", "can’t be read")),
     };
-    serde_json::from_slice(&data).map_err(|_| {
-        // Leave the damaged file for someone to look at.
-        fs::rename(path, path.with_extension("damaged")).ok();
-        "Saved drafts are damaged. The file was set aside.".into()
-    })
+    serde_json::from_slice(&data).map_err(|_| set_aside(path, "damaged", "are damaged"))
+}
+
+/// Move a file that can't be used to a free name, for someone to look at.
+fn set_aside(path: &Path, kind: &str, what: &str) -> Trouble {
+    let free = (1..100)
+        .map(|n| match n {
+            1 => path.with_extension(kind),
+            _ => path.with_extension(format!("{kind}-{n}")),
+        })
+        .find(|to| fs::symlink_metadata(to).is_err());
+    let moved = free.filter(|to| fs::rename(path, to).is_ok());
+    let blocked = moved.is_none();
+    let words = match moved {
+        Some(to) => format!(
+            "Your saved drafts {what}. The file was kept as {}.",
+            to.display()
+        ),
+        None => format!(
+            "Your saved drafts {what}, and the file couldn’t be moved. It’s untouched, so new drafts aren’t being saved."
+        ),
+    };
+    Trouble { words, blocked }
 }
 
 fn write(path: &Path, book: &Book) -> std::io::Result<()> {

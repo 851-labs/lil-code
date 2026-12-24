@@ -141,11 +141,19 @@ fn overtake(ui: &mut Ui, thread: &str) {
                 && head.status.known() == Some(lil_rune_core::protocol::Status::Completed)
         })
     });
-    // Press before anything else is polled, or a late reload could catch up.
-    ui.rt()
-        .update(|app, _| app.features.composer.open.head = before);
-    ui.rt().click_by_role("button", "Send");
-    ui.settle();
+    // Let every read finish, or a late one could catch up before the press.
+    ui.hold();
+    ui.act(|app| app.features.composer.open.head = before);
+    ui.press("button", "Send");
+}
+
+/// Wait until the window shows the server's latest turn.
+#[track_caller]
+fn caught_up(ui: &mut Ui, thread: &str) {
+    let turn = read(ui, thread)["thread"]["turnId"].clone();
+    ui.until("the latest turn", |app| {
+        head(app).is_some_and(|head| turn == head.turn_id.as_str())
+    });
 }
 
 fn calls(ui: &mut Ui, method: &str) -> usize {
@@ -323,7 +331,7 @@ fn a_reply_answers_the_turn_on_screen() {
     });
     assert_eq!(words(&mut ui), "my reply");
     assert!(ui.tree().contains("The conversation moved on"));
-    until_status(&mut ui, "completed");
+    caught_up(&mut ui, &id);
     ui.snap("composer-stale");
     ui.audit();
     // Nothing resends by itself. A person's next press uses the new head.
@@ -388,8 +396,8 @@ fn a_running_turn_takes_a_steer() {
     assert!(found.to_string().contains("go left"), "{found}");
     assert!(ui.sent("turn.steer") && ui.sent("queue.list"));
     ui.until("delivery", |app| {
-        let queue = &app.features.composer.open.queue;
-        queue.steered.is_none() && queue.view.is_some()
+        let state = &app.features.composer;
+        state.drafts.steers.is_empty() && state.open.queue.view.is_some()
     });
 }
 
@@ -440,13 +448,13 @@ fn queued_prompts_can_be_edited_moved_removed_and_resumed() {
     ui.press("button", "Move prompt 3 up");
     until(&mut ui, &["one", "three", "two"]);
     ui.press("button", "Edit prompt 2");
-    ui.fill("Queued prompt", " times");
+    ui.fill("Queued prompt 2", " times");
     ui.snap("composer-queue-edit");
     ui.audit();
     small(&mut ui);
     ui.snap("composer-queue-small");
     resize(&mut ui, 1240.0, 800.0);
-    ui.press("button", "Save");
+    ui.press("button", "Save prompt 2");
     until(&mut ui, &["one", "three times", "two"]);
     ui.press("button", "Remove prompt 1");
     // Nothing leaves the queue before the person confirms.
@@ -555,7 +563,7 @@ fn sending_again_never_uploads_again() {
     ui.until("the refusal", |app| draft(app, &place).failure.is_some());
     let kept = draft(ui.app(), &place);
     assert!(kept.files[0].uploaded_to(&project).is_some());
-    until_status(&mut ui, "completed");
+    caught_up(&mut ui, &id);
     ui.press("button", "Send");
     ui.until("the reply", |app| draft(app, &place).is_empty());
     assert_eq!(calls(&mut ui, "attachment.upload"), 1);
@@ -879,4 +887,552 @@ fn a_paired_device_runs_replies_and_stops() {
         .block_on(host.call("thread.read", json!({"threadId": id})));
     assert_eq!(prompts(&found), ["wait", "carry on"]);
     assert_eq!(calls(&mut ui, "queue.list"), 0);
+}
+
+/// Where a keyed element is drawn.
+#[track_caller]
+fn bounds(ui: &mut Ui, key: &str) -> [f64; 4] {
+    fn search(node: &Value, key: &str) -> Option<[f64; 4]> {
+        if node["key"] == key {
+            return serde_json::from_value(node["bounds"].clone()).ok();
+        }
+        node["children"]
+            .as_array()?
+            .iter()
+            .find_map(|child| search(child, key))
+    }
+    let tree: Value = serde_json::from_str(&ui.tree()).unwrap();
+    search(&tree, key).unwrap_or_else(|| panic!("no {key}: {tree}"))
+}
+
+fn reconnect(ui: &mut Ui) {
+    let api = owner(ui);
+    ui.act(move |app| app.connected(api));
+    ui.until("the drafts", |app| {
+        app.live && drafts::current(app).is_some()
+    });
+}
+
+fn open(ui: &mut Ui, id: &str) {
+    let id = id.to_owned();
+    ui.act(move |app| app.open_thread(id));
+    ui.until("the conversation", |app| {
+        drafts::current(app).is_some() && app.features.composer.open.queue.view.is_some()
+    });
+}
+
+#[test]
+fn a_draft_for_another_device_never_starts_here() {
+    let other = Server::start();
+    let mut ui = start();
+    let project = ui.project("website");
+    let invite = ui.call("device.invite", json!({"requestId":"invite"}));
+    let join = json!({"requestId":"join","code":invite["code"]});
+    ui.tokio.block_on(other.call("device.join", join));
+    let found = ui.tokio.block_on(other.call("device.list", json!({})));
+    let there = found["deviceId"].as_str().unwrap().to_owned();
+    lists(&mut ui);
+    ui.act(|app| app.refresh(&Hint::Everything));
+    ui.until("the device", |app| {
+        !app.features.composer.devices.is_empty()
+    });
+    choose(&mut ui, "Project", "website");
+    let name = parts::device_name(&there);
+    choose(&mut ui, "Runs on", &name);
+    ui.press("radio", "Edit and run");
+    ui.fill("Message", "only over there");
+    assert!(ui.shows("button", "Start with edit access"));
+
+    let refused = |ui: &mut Ui, why: &str| {
+        assert!(ui.tree().contains(why), "{}", ui.tree());
+        ui.rt().focus_by_role("textbox", "Message");
+        enter(ui, Mods::default());
+        ui.rt().click_by_role("button", "Start with edit access");
+        ui.settle();
+        assert_eq!(
+            calls(ui, "thread.start") + calls(ui, "remote.thread.start"),
+            0
+        );
+    };
+    // Not known yet, as in the moment after launching.
+    ui.hold();
+    ui.act(|app| {
+        let state = &mut app.features.composer;
+        state.devices.clear();
+        state.devices_listed = false;
+    });
+    refused(&mut ui, &format!("Checking that {name} is still paired."));
+
+    // Removed while the app was closed.
+    ui.call(
+        "device.revoke",
+        json!({"requestId":"remove","deviceId":there}),
+    );
+    relaunch(&mut ui, owner);
+    lists(&mut ui);
+    ui.until("the list", |app| app.features.composer.devices_listed);
+    ui.until_shown("textbox", "Message");
+    assert_eq!(draft(ui.app(), &Place::New).access, Access::Edit);
+    refused(
+        &mut ui,
+        &format!("{name} isn’t paired any more. Choose where this runs."),
+    );
+    ui.snap("composer-new-missing");
+    ui.audit();
+
+    // Running it here is a new decision, so access starts over.
+    choose(&mut ui, "Runs on", "This device");
+    assert_eq!(draft(ui.app(), &Place::New).access, Access::None);
+    ui.press("button", "Start");
+    let id = opened_thread(&mut ui);
+    let thread = &server_until(&ui, &id, "completed")["thread"];
+    assert_eq!(thread["access"], "none");
+    assert_eq!(thread["projectId"], project);
+}
+
+#[test]
+fn a_steers_words_stay_until_the_agent_has_them() {
+    let mut ui = start();
+    let first = converse(&mut ui, "hello");
+    until_status(&mut ui, "completed");
+    let second = converse(&mut ui, "another");
+    until_status(&mut ui, "completed");
+    open(&mut ui, &first);
+    // The server took this one, then never delivered it.
+    let thread = first.clone();
+    ui.act(|app| queue::steered(app, thread, "lost".into(), "go left".into()));
+    ui.until_shown("button", "Put it back");
+    assert!(
+        ui.tree()
+            .contains("Your steer may not have reached the agent")
+    );
+    ui.snap("composer-steer-lost");
+    ui.audit();
+    // It belongs to one conversation, and outlives leaving it, losing the
+    // connection and quitting.
+    open(&mut ui, &second);
+    assert!(!ui.tree().contains("go left"));
+    reconnect(&mut ui);
+    open(&mut ui, &first);
+    ui.until_shown("button", "Put it back");
+    relaunch(&mut ui, owner);
+    open(&mut ui, &first);
+    ui.until_shown("button", "Put it back");
+    ui.fill("Message", "Also this.");
+    ui.press("button", "Put it back");
+    assert_eq!(words(&mut ui), "Also this.\n\ngo left");
+    assert!(!ui.shows("button", "Put it back"));
+    relaunch(&mut ui, owner);
+    open(&mut ui, &first);
+    assert_eq!(words(&mut ui), "Also this.\n\ngo left");
+    assert!(!ui.shows("button", "Put it back"));
+}
+
+#[test]
+fn a_steer_says_how_it_ended() {
+    let mut ui = start();
+    let id = converse(&mut ui, "hello");
+    until_status(&mut ui, "completed");
+    let thread = id.clone();
+    ui.act(|app| queue::steered(app, thread, "mine".into(), "go left".into()));
+    ui.until_shown("button", "Put it back");
+    ui.hold();
+    let turn = head(ui.app()).unwrap().turn_id.clone();
+    for (status, words, back) in [
+        ("sending", "The agent hasn’t taken your message yet.", false),
+        ("rejected", "The agent didn’t take your steer", true),
+        ("interrupted", "may not have reached the agent", true),
+        ("teleported", "unknown status (teleported)", true),
+    ] {
+        let view = json!({
+            "turnId": turn, "items": [], "pausedReason": null,
+            "steering": {"steerId": "mine", "turnId": turn, "status": status},
+        });
+        let view = serde_json::from_value(view).unwrap();
+        ui.act(|app| app.features.composer.open.queue.view = Some(view));
+        assert!(ui.tree().contains(words), "{status}: {}", ui.tree());
+        assert_eq!(ui.shows("button", "Put it back"), back, "{status}");
+    }
+    ui.press("button", "Discard steer");
+    assert!(ui.app().features.composer.drafts.steers.is_empty());
+}
+
+#[test]
+fn a_steer_delivered_out_of_sight_is_let_go() {
+    let (mut ui, proxy, _net) = lossy();
+    let id = converse(&mut ui, "wait");
+    ui.until_shown("button", "Steer");
+    ui.fill("Message", "go left");
+    proxy.lose_replies(true);
+    enter(&mut ui, Mods::default());
+    ui.until("the uncertain result", |app| !app.unresolved.is_empty());
+    assert_eq!(words(&mut ui), "go left");
+    proxy.lose_replies(false);
+    server_until(&ui, &id, "completed");
+    ui.act(|app| app.go(Route::New));
+    ui.press("button", "Retry same request");
+    let place = Place::Thread(id.clone());
+    ui.until("the confirmation", |app| draft(app, &place).is_empty());
+    // Accepted isn't delivered, so the words wait for proof.
+    let kept = &ui.app().features.composer.drafts.steers[&id];
+    assert_eq!(kept[0].text, "go left");
+    open(&mut ui, &id);
+    ui.until("the proof", |app| {
+        app.features.composer.drafts.steers.is_empty()
+    });
+    assert!(!ui.shows("button", "Put it back"));
+
+    // The queue only knows the latest steer, so the conversation is proof too.
+    let items = read(&ui, &id)["items"].clone();
+    let items = items.as_array().unwrap();
+    let said = items
+        .iter()
+        .find(|item| item.to_string().contains("go left"));
+    let steer = said.unwrap()["itemId"].as_str().unwrap().to_owned();
+    ui.act(|app| {
+        let state = &mut app.features.composer;
+        state.open.queue.stall();
+        let kept = drafts::Steer {
+            id: steer,
+            text: "go left".into(),
+            checked: true,
+        };
+        state.drafts.steers.insert(id, vec![kept]);
+        load(app);
+    });
+    ui.until("the conversation's proof", |app| {
+        app.features.composer.drafts.steers.is_empty()
+    });
+}
+
+#[test]
+fn edits_to_queued_prompts_stay_with_them() {
+    let mut ui = start();
+    let id = converse(&mut ui, "question");
+    until_status(&mut ui, "waiting");
+    for (at, prompt) in ["one", "two"].into_iter().enumerate() {
+        ui.fill("Message", prompt);
+        enter(&mut ui, Mods::default());
+        ui.until_shown("button", &format!("Remove prompt {}", at + 1));
+    }
+    let second = converse(&mut ui, "another");
+    until_status(&mut ui, "completed");
+    open(&mut ui, &id);
+    ui.press("button", "Edit prompt 1");
+    ui.fill("Queued prompt 1", " and a half");
+    ui.press("button", "Edit prompt 2");
+    ui.fill("Queued prompt 2", " again");
+    ui.snap("composer-queue-edits");
+    ui.audit();
+    let shown = |ui: &mut Ui| {
+        ui.until_shown("textbox", "Queued prompt 1");
+        let tree = ui.tree();
+        assert!(tree.contains("one and a half") && tree.contains("two again"));
+    };
+    open(&mut ui, &second);
+    assert!(!ui.tree().contains("and a half"));
+    open(&mut ui, &id);
+    shown(&mut ui);
+    // Access ends, and the same server comes back.
+    ui.act(App::disconnect);
+    reconnect(&mut ui);
+    open(&mut ui, &id);
+    shown(&mut ui);
+    // Another server never sees them.
+    let other = Server::start();
+    let api = ui.tokio.block_on(other.owner()).unwrap();
+    ui.act(move |app| app.connected(api));
+    ui.until("its drafts", |app| drafts::current(app).is_some());
+    assert!(ui.app().features.composer.drafts.edits.is_empty());
+    relaunch(&mut ui, owner);
+    open(&mut ui, &id);
+    shown(&mut ui);
+
+    ui.press("button", "Save prompt 1");
+    ui.until("the save", |app| {
+        app.features.composer.drafts.edits[&id].len() == 1
+    });
+    let queue = ui.call("queue.list", json!({"threadId":id}));
+    assert_eq!(queue["items"][0]["prompt"], "one and a half");
+    let item = queue["items"][1]["queueId"].clone();
+    ui.call(
+        "queue.remove",
+        json!({"requestId":"gone","threadId":id,"queueId":item}),
+    );
+    ui.until_shown("button", "Move to draft");
+    ui.snap("composer-queue-orphan");
+    ui.audit();
+    ui.press("button", "Move to draft");
+    assert_eq!(words(&mut ui), "two again");
+    assert!(ui.app().features.composer.drafts.edits.is_empty());
+}
+
+#[test]
+fn a_saved_edit_closes_even_when_its_reply_is_lost() {
+    let (mut ui, proxy, _net) = lossy();
+    let id = converse(&mut ui, "question");
+    until_status(&mut ui, "waiting");
+    ui.fill("Message", "one");
+    enter(&mut ui, Mods::default());
+    ui.press("button", "Edit prompt 1");
+    ui.fill("Queued prompt 1", " more");
+    proxy.lose_replies(true);
+    ui.press("button", "Save prompt 1");
+    ui.until("the uncertain result", |app| !app.unresolved.is_empty());
+    // Nothing else arrives until the next save.
+    ui.hold();
+    assert!(ui.shows("textbox", "Queued prompt 1"));
+    proxy.lose_replies(false);
+    // Typing on makes it a new edit. Its save replaces the first one, which
+    // can't be retried over it.
+    ui.fill("Queued prompt 1", " words");
+    ui.until("no change under way", |app| {
+        !app.features.composer.open.queue.is_busy()
+    });
+    ui.press("button", "Save prompt 1");
+    ui.until("the save", |app| {
+        app.features.composer.drafts.edits.is_empty()
+    });
+    assert!(ui.app().unresolved.is_empty());
+    let queue = ui.call("queue.list", json!({"threadId":id}));
+    assert_eq!(queue["items"][0]["prompt"], "one more words");
+
+    // Left alone, the queue itself shows that the save arrived.
+    ui.until("the new words", |app| {
+        let view = app.features.composer.open.queue.view.as_ref();
+        view.is_some_and(|view| view.items[0].prompt == "one more words")
+    });
+    ui.press("button", "Edit prompt 1");
+    ui.fill("Queued prompt 1", " again");
+    proxy.lose_replies(true);
+    ui.press("button", "Save prompt 1");
+    ui.until("the uncertain result", |app| !app.unresolved.is_empty());
+    proxy.lose_replies(false);
+    ui.act(load);
+    ui.until("the proof", |app| {
+        app.features.composer.drafts.edits.is_empty() && app.unresolved.is_empty()
+    });
+    let queue = ui.call("queue.list", json!({"threadId":id}));
+    assert_eq!(queue["items"][0]["prompt"], "one more words again");
+}
+
+fn chmod(path: &std::path::Path, mode: u32) {
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+#[test]
+fn quitting_lists_only_what_the_disk_lacks() {
+    let mut ui = start();
+    let id = converse(&mut ui, "question");
+    until_status(&mut ui, "waiting");
+    ui.fill("Message", "one");
+    enter(&mut ui, Mods::default());
+    ui.press("button", "Edit prompt 1");
+    // Nothing typed yet, so nothing to lose.
+    ui.act(|app| assert!(unsaved(app).is_empty()));
+    let device = ui.app().api.as_ref().unwrap().device_id().to_owned();
+    let path = drafts::path(&ui.app().data.clone(), &device);
+    let dir = path.parent().unwrap().to_owned();
+    ui.act(drafts::save);
+    ui.until("the file", |_| path.exists());
+
+    chmod(&dir, 0o500);
+    ui.fill("Queued prompt 1", " more");
+    ui.act(|app| {
+        assert_eq!(unsaved(app), ["an edit to a queued prompt"]);
+        assert!(!crate::shell::may_quit(app));
+    });
+    assert!(ui.tree().contains("lose an edit to a queued prompt"));
+    ui.press("button", "Cancel");
+    ui.fill("Message", "half a reply");
+    ui.act(|app| assert_eq!(unsaved(app), ["a reply", "an edit to a queued prompt"]));
+
+    // Asking saves it when the disk works, without waiting for the timer.
+    chmod(&dir, 0o700);
+    ui.act(|app| assert!(crate::shell::may_quit(app)));
+    let saved = std::fs::read_to_string(&path).unwrap();
+    assert!(saved.contains("one more") && saved.contains("half a reply"));
+    assert!(saved.contains(&id));
+}
+
+#[test]
+fn an_unreadable_draft_file_is_kept() {
+    let mut ui = start();
+    let device = ui.app().api.as_ref().unwrap().device_id().to_owned();
+    let path = drafts::path(&ui.app().data.clone(), &device);
+    ui.fill("Message", "from before");
+    ui.until("the file", |_| {
+        std::fs::read_to_string(&path).is_ok_and(|text| text.contains("from before"))
+    });
+    let locked = path.clone();
+    relaunch(&mut ui, move |ui| {
+        chmod(&locked, 0o000);
+        owner(ui)
+    });
+    ui.until("the notice", |app| {
+        let aside = path.with_extension("unreadable");
+        let name = aside.display().to_string();
+        app.notices
+            .iter()
+            .any(|n| n.text.contains("can’t be read") && n.text.contains(&name))
+    });
+    ui.until_shown("textbox", "Message");
+    assert_eq!(words(&mut ui), "");
+    ui.fill("Message", "after");
+    ui.until("the new file", |_| {
+        std::fs::read_to_string(&path).is_ok_and(|text| text.contains("after"))
+    });
+    let aside = path.with_extension("unreadable");
+    chmod(&aside, 0o600);
+    assert!(
+        std::fs::read_to_string(&aside)
+            .unwrap()
+            .contains("from before")
+    );
+
+    // When even moving it fails, nothing is written over it.
+    let dir = path.parent().unwrap().to_owned();
+    let locked = path.clone();
+    let shut = dir.clone();
+    relaunch(&mut ui, move |ui| {
+        chmod(&locked, 0o000);
+        chmod(&shut, 0o500);
+        owner(ui)
+    });
+    ui.until_shown("textbox", "Message");
+    chmod(&dir, 0o700);
+    ui.fill("Message", "nowhere to go");
+    assert!(ui.tree().contains("new drafts aren’t being saved"));
+    ui.act(|app| assert_eq!(unsaved(app), ["a message for a new conversation"]));
+    std::thread::sleep(Duration::from_millis(600));
+    ui.settle();
+    assert!(ui.tree().contains("new drafts aren’t being saved"));
+    chmod(&path, 0o600);
+    assert!(std::fs::read_to_string(&path).unwrap().contains("after"));
+}
+
+#[test]
+fn files_attached_after_sending_stay() {
+    let (mut ui, proxy, _net) = lossy();
+    ui.project("website");
+    lists(&mut ui);
+    choose(&mut ui, "Project", "website");
+    ui.press("radio", "Read only");
+    let attach = |ui: &mut Ui, name: &str| {
+        let file = files::File::new(name, name.into());
+        ui.act(|app| send::take(app, &Place::New, vec![file]));
+    };
+    attach(&mut ui, "first.txt");
+    ui.fill("Message", "look at this");
+    // Upload it first, so only the message's reply is lost.
+    ui.act(|app| {
+        app.features.composer.drafts.new.files[0].uploaded = None;
+    });
+    ui.press("button", "Start");
+    opened_thread(&mut ui);
+    ui.act(|app| app.go(Route::New));
+    choose(&mut ui, "Project", "website");
+    ui.fill("Message", "look again");
+    proxy.lose_replies(true);
+    ui.press("button", "Start");
+    ui.until("the uncertain result", |app| !app.unresolved.is_empty());
+    proxy.lose_replies(false);
+    attach(&mut ui, "second.txt");
+    ui.press("button", "Retry same request");
+    ui.until("the conversation", |app| app.thread_id().is_some());
+    ui.act(|app| app.go(Route::New));
+    ui.until_shown("button", "Remove second.txt");
+    assert!(!ui.shows("button", "Remove first.txt"));
+    let left = draft(ui.app(), &Place::New);
+    assert!(left.edit.text.is_empty() && left.access == Access::None);
+}
+
+#[test]
+fn sending_again_replaces_the_first_attempt() {
+    let (mut ui, proxy, _net) = lossy();
+    ui.fill("Message", "once");
+    proxy.lose_replies(true);
+    ui.press("button", "Start");
+    ui.until_shown("button", "Retry same request");
+    proxy.lose_replies(false);
+    ui.press("button", "Start");
+    ui.press("button", "Send again");
+    ui.until("the conversation", |app| app.thread_id().is_some());
+    assert!(!ui.shows("button", "Retry same request"));
+    let api = ui.app().api.clone().unwrap();
+    assert!(ui.app().unresolved.is_empty() && api.outbox.unresolved().is_empty());
+}
+
+#[test]
+fn a_narrow_reply_box_keeps_its_buttons_inside() {
+    let mut ui = start();
+    ui.project("website");
+    lists(&mut ui);
+    choose(&mut ui, "Project", "website");
+    ui.press("radio", "Read only");
+    ui.fill("Message", "hello");
+    ui.press("button", "Start");
+    opened_thread(&mut ui);
+    until_status(&mut ui, "completed");
+    ui.act(|app| {
+        app.inspector.set_width(900.0);
+        app.show_pane(crate::Pane::Files);
+    });
+    ui.resize(1240.0, 800.0);
+    ui.fill("Message", "hello again");
+    let inside = |ui: &mut Ui, keys: &[&str]| {
+        let [left, _, width, _] = bounds(ui, "composer");
+        assert!(width < 300.0, "{width}");
+        let right = left + width - 16.0;
+        let mut last = left + 16.0;
+        for key in keys {
+            let [x, _, width, _] = bounds(ui, key);
+            assert!(width >= 24.0, "{key} is {width} wide");
+            assert!(x >= last && x + width <= right, "{key} leaves the box");
+            last = x + width;
+        }
+    };
+    for access in ["No project access", "Edit and run"] {
+        if access != "No project access" {
+            choose(&mut ui, "Access", access);
+        }
+        let menu = "composer-access-trigger";
+        inside(&mut ui, &["composer-attach", menu, "composer-send"]);
+        assert!(ui.tree().contains(&format!("\"value\":\"{access}\"")));
+    }
+    ui.snap("composer-reply-narrowest");
+    choose(&mut ui, "Access", "No project access");
+    ui.snap("composer-reply-narrowest-none");
+    ui.audit();
+}
+
+#[test]
+fn the_footer_always_names_the_agent() {
+    let mut ui = start();
+    ui.project("a-project-with-quite-a-long-name");
+    lists(&mut ui);
+    choose(&mut ui, "Project", "a-project-with-quite-a-long-name");
+    ui.press("radio", "Read only");
+    // A waiting turn has the longest hint.
+    ui.fill("Message", "question");
+    ui.press("button", "Start");
+    opened_thread(&mut ui);
+    until_status(&mut ui, "waiting");
+    let full = bounds(&mut ui, "composer-agent")[2];
+    assert!(full > 40.0);
+    assert!(ui.tree().contains("Return adds to the queue"));
+    ui.act(|app| {
+        app.inspector.set_width(900.0);
+        app.show_pane(crate::Pane::Files);
+    });
+    for (width, height) in [(1240.0, 800.0), (760.0, 480.0)] {
+        ui.resize(width, height);
+        // Panels take a moment to reach their width.
+        ui.snap(&format!("composer-footer-{width}"));
+        let [left, _, room, _] = bounds(&mut ui, "composer-footer");
+        assert!(room < 320.0, "{room}");
+        assert_eq!(bounds(&mut ui, "composer-agent")[2], full);
+        let [x, _, facts, _] = bounds(&mut ui, "composer-facts");
+        assert!(facts > 60.0 && x + facts <= left + room, "{facts}");
+    }
 }

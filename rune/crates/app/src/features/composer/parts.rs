@@ -151,7 +151,13 @@ pub fn pick(
             .control_size(ControlSize::Large)
             .fill()
     };
-    select.build(k, layer)
+    let menu = select.build(k, layer);
+    if pick.inline {
+        // It sits beside buttons, which need their room more.
+        menu.shrink().min_w(0.0)
+    } else {
+        menu
+    }
 }
 
 pub struct Editor<'a> {

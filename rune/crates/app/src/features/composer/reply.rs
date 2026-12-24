@@ -21,6 +21,8 @@ use rune::{Cx, El, col, row, text};
 use rune_kit::{ButtonVariant, Kit, SelectOption};
 
 const MAX_QUEUE: usize = 32;
+/// The narrowest conversation that also has room to say what Return does.
+const HINT_MIN: f32 = 480.0;
 
 /// What the box can do now.
 #[derive(Default)]
@@ -378,6 +380,9 @@ fn access_control(
                 .font(k.ty.small_medium)
                 .color(k.c.text_muted)
                 .px(6.0)
+                .shrink()
+                .min_w(0.0)
+                .truncate()
                 .key("composer-access-fixed")
                 .help("Only the owner can change this conversation’s access"),
         ];
@@ -431,23 +436,36 @@ fn stop(app: &App, k: &Kit, thread: &Thread) -> Option<El> {
     ))
 }
 
+/// The conversation's width when its panel and the sidebar have theirs.
+fn room(app: &App) -> f32 {
+    let mut room = app.window.get();
+    if app.sidebar_pane.is_open() && !app.crowded() {
+        room -= app.sidebar_pane.width();
+    }
+    if app.inspector.is_open() {
+        room -= app.panel_width();
+    }
+    room
+}
+
 /// Who works where, and what Return does.
 fn footer(app: &App, k: &Kit, thread: &Thread, action: Option<&str>) -> El {
-    let mut facts = vec![parts::agent_name(&thread.agent)];
+    let mut facts = vec![];
     if let Some(id) = &thread.account_id {
         let account = app.shared.accounts.iter().find(|a| a.account_id == *id);
-        facts.extend(account.map(|account| account.name.clone()));
+        facts.extend(account.map(|account| ui::visible(&account.name)));
     }
     if !app.owns(thread) {
         facts.push(parts::device_name(&thread.owner_id));
     }
     let project = thread.project_id.as_deref().and_then(|id| app.project(id));
     if let Some(path) = &thread.path {
-        facts.push(path.clone());
+        facts.push(ui::visible(path));
     } else if let Some(project) = project {
-        facts.push(project.name.clone());
+        facts.push(ui::visible(&project.name));
     }
-    let hint = action.map(|action| {
+    // The keys matter least here, and the button beside them says the same.
+    let hint = action.filter(|_| room(app) >= HINT_MIN).map(|action| {
         let does = match action {
             "Steer" => "Return steers",
             "Add to queue" => "Return adds to the queue",
@@ -456,20 +474,29 @@ fn footer(app: &App, k: &Kit, thread: &Thread, action: Option<&str>) -> El {
         text(format!("{does}, Shift-Return adds a line"))
             .font(k.ty.small)
             .color(k.c.text_faint)
+            .key("composer-hint")
     });
+    let fact = |words: String| {
+        text(words)
+            .font(k.ty.small)
+            .color(k.c.text_faint)
+            .truncate()
+    };
+    let who = fact(ui::visible(&parts::agent_name(&thread.agent)));
+    let rest = facts.iter().map(|fact| format!("· {fact}"));
+    let rest = rest.collect::<Vec<_>>().join(" ");
     row()
         .key("composer-footer")
         .w_full()
         .px(4.0)
-        .gap(12.0)
+        .gap(4.0)
+        .child(who.max_w(180.0).key("composer-agent"))
         .child(
-            text(facts.join(" · "))
-                .font(k.ty.small)
-                .color(k.c.text_faint)
+            fact(rest)
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .truncate(),
+                .key("composer-facts"),
         )
         .children(hint)
 }

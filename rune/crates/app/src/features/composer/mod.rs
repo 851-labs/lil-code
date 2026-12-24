@@ -46,6 +46,9 @@ pub struct State {
     open: Open,
     thread_gate: Gate,
     devices: Vec<Device>,
+    /// Whether `devices` came from this server yet, and why not.
+    devices_listed: bool,
+    devices_failure: Option<Failure>,
     device_gate: Gate,
     menus: Menus,
     /// Files are being dragged over the composer.
@@ -77,12 +80,23 @@ struct Menus {
 }
 
 impl State {
-    /// Drop everything loaded from a server. Unsent drafts stay in memory
-    /// under that server's name, and [`drafts::open`] shows them only when
-    /// the same server is back.
+    /// Drop everything loaded from a server. Drafts, edits to queued prompts
+    /// and undelivered steers stay in memory under that server's name, and
+    /// [`drafts::open`] shows them only when the same server is back.
     pub fn forget(&mut self) {
         let mut drafts = std::mem::take(&mut self.drafts);
         drafts.interrupt();
+        *self = Self {
+            drafts,
+            ..Self::default()
+        };
+    }
+
+    /// Drop what was typed for the last server from memory. Its file keeps it
+    /// for when that server is back.
+    pub fn leave(&mut self) {
+        let mut drafts = std::mem::take(&mut self.drafts);
+        drafts.leave();
         *self = Self {
             drafts,
             ..Self::default()
@@ -163,9 +177,16 @@ fn load(app: &mut App) {
             return;
         };
         match result {
-            Ok(Snapshot { thread, .. }) => {
+            Ok(Snapshot { thread, items, .. }) => {
+                // A delivered steer becomes an item with the same ID, even
+                // when a later steer hides its status.
+                let had = |steer: &drafts::Steer| items.iter().any(|i| i.item_id == steer.id);
+                let changed = state.drafts.drop_steers(&thread.thread_id, had);
                 state.open.head = Some(thread);
                 state.open.failure = None;
+                if changed {
+                    drafts::touch(app);
+                }
             }
             Err(failure) => state.open.failure = Some(failure),
         }
@@ -189,15 +210,19 @@ fn load_devices(app: &mut App) {
         let Some(again) = state.device_gate.finish(ticket) else {
             return;
         };
-        // Without the list, only this device is offered.
-        if let Ok(Devices {
-            device_id, devices, ..
-        }) = result
-        {
-            state.devices = devices
-                .into_iter()
-                .filter(|device| device.device_id != device_id)
-                .collect();
+        match result {
+            Ok(Devices {
+                device_id, devices, ..
+            }) => {
+                state.devices = devices
+                    .into_iter()
+                    .filter(|device| device.device_id != device_id)
+                    .collect();
+                state.devices_listed = true;
+                state.devices_failure = None;
+            }
+            // Without the list, only this device is offered.
+            Err(failure) => state.devices_failure = Some(failure),
         }
         if again {
             load_devices(app);
@@ -212,24 +237,37 @@ pub fn settled(app: &mut App, request_id: &str, value: &Value) {
         return;
     }
     let drafts = &mut app.features.composer.drafts;
-    let sent = |draft: &mut Draft| {
+    let ours = |draft: &Draft| {
         let pending = draft.pending.as_ref();
-        let text = pending
-            .filter(|p| p.request_id == request_id)
-            .map(|p| p.text.clone());
-        text.is_some_and(|text| {
-            draft.sent(&text);
-            true
-        })
+        pending.is_some_and(|pending| pending.request_id == request_id)
     };
-    let began = sent(&mut drafts.new);
-    if !began && !drafts.threads.values_mut().any(sent) {
+    let place = if ours(&drafts.new) {
+        Place::New
+    } else if let Some((id, _)) = drafts.threads.iter().find(|(_, draft)| ours(draft)) {
+        Place::Thread(id.clone())
+    } else {
         return;
-    }
+    };
+    let draft = drafts.at(&place);
+    let Some(message) = draft.pending.take() else {
+        return;
+    };
+    draft.sent(&message);
     drafts::touch(app);
-    let thread = value.get("threadId").and_then(Value::as_str);
-    if let Some(thread) = thread.filter(|_| began && app.route == Route::New) {
-        app.open_thread(thread.to_owned());
+    let id = |name: &str| value.get(name).and_then(Value::as_str).map(str::to_owned);
+    match place {
+        Place::New => {
+            if let Some(thread) = id("threadId").filter(|_| app.route == Route::New) {
+                app.open_thread(thread);
+            }
+        }
+        Place::Thread(thread) => {
+            if let Some(steer) = id("steerId") {
+                queue::steered(app, thread, steer, message.text);
+            } else if let Some(queued) = id("queueId") {
+                drafts::queued(app, queued);
+            }
+        }
     }
 }
 
@@ -272,14 +310,8 @@ pub fn view(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
     reply::view(app, k, cx, layer)
 }
 
-impl State {
-    /// Drop what was typed for the last server.
-    pub fn leave(&mut self) {
-        self.forget();
-    }
-}
-
-/// Typed text that only this window holds.
-pub fn unsaved(_app: &App) -> Vec<String> {
-    vec![]
+/// Typed text that only this window holds. Usually none, since drafts are
+/// saved as they're written.
+pub fn unsaved(app: &App) -> Vec<String> {
+    app.features.composer.drafts.unsaved()
 }

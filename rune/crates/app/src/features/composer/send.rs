@@ -4,7 +4,7 @@
 use super::{
     drafts::{self, Draft, Pending, Place, Sending},
     files::{self, File, Progress},
-    load,
+    load, queue,
 };
 use crate::{App, Route, app::Confirm};
 use lil_rune_core::{
@@ -84,19 +84,41 @@ pub fn press(app: &mut App, plan: Plan) {
     if draft.sending.is_some() {
         return;
     }
-    if draft.pending.is_none() {
+    let Some(first) = draft.pending.as_ref().map(|p| p.request_id.clone()) else {
         return begin(app, plan);
-    }
+    };
     app.ask(Confirm {
         title: "Send this again?".into(),
         body: "The last attempt may have worked. Check the conversation first. Sending again could do the same work twice.".into(),
         action: "Send again".into(),
         danger: false,
-        run: Box::new(|app| {
-            app.features.composer.drafts.at(&plan.place).pending = None;
-            begin(app, plan);
+        run: Box::new(move |app| {
+            let draft = app.features.composer.drafts.at(&plan.place);
+            // It may have been confirmed while the question was open.
+            if draft.pending.as_ref().is_none_or(|p| p.request_id != first) {
+                return app.notify("The first attempt was settled. Check it before sending again.");
+            }
+            if supersede(app, &first) {
+                app.features.composer.drafts.at(&plan.place).pending = None;
+                begin(app, plan);
+            }
         }),
     });
+}
+
+/// Give up an earlier attempt before a new one replaces it. Otherwise both
+/// could be sent. Returns false while that attempt is being retried.
+pub fn supersede(app: &mut App, request_id: &str) -> bool {
+    let retrying = app
+        .unresolved
+        .iter()
+        .any(|entry| entry.item.request_id == request_id && entry.retrying);
+    if retrying {
+        app.notify("The first attempt is being retried. Wait for its result.");
+    } else {
+        app.dismiss(request_id);
+    }
+    !retrying
 }
 
 fn begin(app: &mut App, plan: Plan) {
@@ -195,6 +217,7 @@ fn deliver(app: &mut App, plan: Plan) {
         request_id: request_id.clone(),
         label: plan.label.clone(),
         text: prompt.clone(),
+        files: ids.clone(),
         tracked: false,
     };
     draft.sending = Some(Sending {
@@ -256,6 +279,7 @@ fn deliver(app: &mut App, plan: Plan) {
         }
         (Act::Steer { turn }, Place::Thread(thread_id)) => {
             let words = prompt.clone();
+            let thread = thread_id.clone();
             let input = SteerTurn {
                 request_id,
                 thread_id,
@@ -269,9 +293,7 @@ fn deliver(app: &mut App, plan: Plan) {
                 label,
                 move |app, result: Result<SteerReceipt, _>| {
                     if let Some(receipt) = finish(app, &plan, result) {
-                        // Acceptance isn't delivery. Keep the words until the
-                        // agent takes them.
-                        app.features.composer.open.queue.steered = Some((receipt.steer_id, words));
+                        queue::steered(app, thread, receipt.steer_id, words);
                     }
                 },
             );
@@ -307,8 +329,9 @@ fn finish<T>(app: &mut App, plan: &Plan, result: Result<T, Failure>) -> Option<T
     let sending = draft.sending.take().and_then(|sending| sending.message);
     let value = match result {
         Ok(value) => {
-            let text = sending.map(|sent| sent.text).unwrap_or_default();
-            draft.sent(&text);
+            if let Some(message) = &sending {
+                draft.sent(message);
+            }
             Some(value)
         }
         Err(failure) => {
@@ -399,7 +422,8 @@ pub fn attach(app: &mut App, place: Place, paths: Vec<PathBuf>) {
 pub fn take(app: &mut App, place: &Place, found: Vec<Result<File, String>>) {
     let draft = app.features.composer.drafts.at(place);
     if draft.sending.is_some() {
-        return;
+        // They weren't on screen when Send was pressed.
+        return app.notify("Files weren’t attached, because the message was already being sent.");
     }
     draft.refused = found
         .into_iter()

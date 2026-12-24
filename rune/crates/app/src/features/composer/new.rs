@@ -9,7 +9,7 @@ use super::{
 use crate::{App, ui};
 use lil_rune_core::protocol::{
     Access, Account, Location, ReasoningEffort, StartThread,
-    methods::{REMOTE_THREAD_START, THREAD_START},
+    methods::{DEVICE_LIST, REMOTE_THREAD_START, THREAD_START},
 };
 use rune::{Cx, El, TextEdit, Tx, col, row, text};
 use rune_kit::{
@@ -28,7 +28,26 @@ struct Choice<'a> {
     account: Option<&'a Account>,
     model: Option<String>,
     effort: Option<ReasoningEffort>,
-    host: Option<&'a str>,
+    host: Host<'a>,
+}
+
+/// Where the conversation runs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Host<'a> {
+    Here,
+    Device(&'a str),
+    /// Chosen before, but not known to be paired now. Nothing starts until
+    /// it is, because access was given for that device.
+    Missing(&'a str),
+}
+
+impl<'a> Host<'a> {
+    fn id(self) -> Option<&'a str> {
+        match self {
+            Self::Here => None,
+            Self::Device(id) | Self::Missing(id) => Some(id),
+        }
+    }
 }
 
 /// Agents by name, with whether this device can run each and whether it
@@ -55,13 +74,12 @@ fn choice<'a>(app: &'a App, draft: &'a Draft) -> Choice<'a> {
     let preferences = app.shared.preferences.as_ref();
     let known = |name: &&str| agents.iter().any(|(agent, ..)| agent == name);
     let preferred = preferences.and_then(|p| p.default_agent.as_deref());
-    let host = start.host.as_deref().filter(|host| {
-        app.features
-            .composer
-            .devices
-            .iter()
-            .any(|device| device.device_id == **host)
-    });
+    let devices = &app.features.composer.devices;
+    let host = match start.host.as_deref() {
+        None => Host::Here,
+        Some(id) if devices.iter().any(|device| device.device_id == id) => Host::Device(id),
+        Some(id) => Host::Missing(id),
+    };
     let agent = start
         .agent
         .as_deref()
@@ -165,12 +183,28 @@ fn choose_host(draft: &mut Draft, id: &str) {
     }
 }
 
+/// Why the chosen device can't be used, and what to do.
+fn missing(app: &App, host: &str) -> String {
+    let device = parts::device_name(host);
+    let state = &app.features.composer;
+    if !app.allows(REMOTE_THREAD_START, None) || !app.allows(DEVICE_LIST, None) {
+        format!("This connection can’t start conversations on {device}. Choose where this runs.")
+    } else if state.devices_listed {
+        format!("{device} isn’t paired any more. Choose where this runs.")
+    } else if state.devices_failure.is_some() {
+        format!("Can’t check that {device} is still paired. Wait, or choose where this runs.")
+    } else {
+        format!("Checking that {device} is still paired.")
+    }
+}
+
 /// Why this can't start yet. Empty when there's simply nothing written.
 fn problem(app: &App, draft: &Draft, choice: &Choice) -> Option<String> {
     let project = draft.start.project.as_deref();
     let allowed = match choice.host {
-        Some(_) => app.allows(REMOTE_THREAD_START, None),
-        None => app.allows(THREAD_START, project),
+        Host::Missing(host) => return Some(missing(app, host)),
+        Host::Device(_) => app.allows(REMOTE_THREAD_START, None),
+        Host::Here => app.allows(THREAD_START, project),
     };
     if !allowed {
         return Some("This connection can’t start conversations here.".into());
@@ -190,8 +224,13 @@ fn problem(app: &App, draft: &Draft, choice: &Choice) -> Option<String> {
             format!("Add a {name} account in Settings first.")
         });
     }
-    if draft.access != Access::None && choice.host.is_none() {
+    if draft.access != Access::None && choice.host == Host::Here {
         let known = project.and_then(|id| app.project(id));
+        if project.is_some() && known.is_none() {
+            return Some(
+                "This project isn’t listed here. Choose another, or wait a moment.".into(),
+            );
+        }
         if known.is_some_and(|project| !project.trusted || project.path.is_none()) {
             return Some(
                 "This project has no trusted folder on this device. Set it up in Settings, or choose no project access."
@@ -214,7 +253,13 @@ fn problem(app: &App, draft: &Draft, choice: &Choice) -> Option<String> {
     }
 }
 
-fn plan(draft: &Draft, choice: &Choice) -> Plan {
+/// `None` while the chosen device isn't known to be paired.
+fn plan(draft: &Draft, choice: &Choice) -> Option<Plan> {
+    let host = match choice.host {
+        Host::Here => None,
+        Host::Device(id) => Some(id.to_owned()),
+        Host::Missing(_) => return None,
+    };
     let base = draft.start.base.text.trim();
     let input = StartThread {
         request_id: String::new(),
@@ -234,15 +279,15 @@ fn plan(draft: &Draft, choice: &Choice) -> Plan {
         prompt: String::new(),
         attachment_ids: vec![],
     };
-    Plan {
+    Some(Plan {
         place: Place::New,
         project: draft.start.project.clone(),
         label: "Start a conversation".into(),
         act: Act::Start {
             input: Box::new(input),
-            host: choice.host.map(str::to_owned),
+            host,
         },
-    }
+    })
 }
 
 pub fn page(app: &App, k: &Kit, _: &mut Cx<App>, layer: &mut Vec<El>) -> El {
@@ -252,7 +297,8 @@ pub fn page(app: &App, k: &Kit, _: &mut Cx<App>, layer: &mut Vec<El>) -> El {
     let draft = &drafts.new;
     let choice = choice(app, draft);
     let problem = problem(app, draft, &choice);
-    let submit = problem.is_none().then(|| parts::plan(plan(draft, &choice)));
+    let ready = problem.is_none().then(|| plan(draft, &choice)).flatten();
+    let submit = ready.map(parts::plan);
     let (name, variant) = if draft.access == Access::Edit {
         ("Start with edit access", ButtonVariant::Warning)
     } else {
@@ -331,12 +377,12 @@ fn setup(app: &App, k: &Kit, layer: &mut Vec<El>, draft: &Draft, choice: &Choice
 
     let mut projects = vec![SelectOption::new(NOBODY, "No project")];
     projects.extend(app.shared.projects.iter().map(|project| {
-        let detail = match &project.path {
-            Some(path) if project.trusted => path.clone(),
+        let detail = match project.path.as_deref().map(ui::visible) {
+            Some(path) if project.trusted => path,
             Some(path) => format!("{path} · Not trusted"),
             None => "No folder on this device".into(),
         };
-        SelectOption::new(&project.project_id, &project.name).detail(detail)
+        SelectOption::new(&project.project_id, ui::visible(&project.name)).detail(detail)
     }));
     let project = Pick {
         key: "new-project",
@@ -357,18 +403,26 @@ fn setup(app: &App, k: &Kit, layer: &mut Vec<El>, draft: &Draft, choice: &Choice
     );
 
     let devices = &app.features.composer.devices;
-    let host = (!devices.is_empty()).then(|| {
+    let host = (!devices.is_empty() || choice.host != Host::Here).then(|| {
         let mut options = vec![SelectOption::new(HERE, "This device")];
         options.extend(devices.iter().map(|device| {
             SelectOption::new(&device.device_id, parts::device_name(&device.device_id))
                 .detail(device.address.clone())
         }));
+        if let Host::Missing(id) = choice.host {
+            // Show the choice as it stands, so changing it is deliberate.
+            options.push(
+                SelectOption::new(id, parts::device_name(id))
+                    .detail("Not available")
+                    .disabled(true),
+            );
+        }
         let host = Pick {
             key: "new-host",
             label: "Runs on",
             placeholder: "Choose a device",
             options,
-            current: Some(choice.host.unwrap_or(HERE)),
+            current: Some(choice.host.id().unwrap_or(HERE)),
             enabled,
             inline: false,
         };
@@ -386,7 +440,7 @@ fn setup(app: &App, k: &Kit, layer: &mut Vec<El>, draft: &Draft, choice: &Choice
     let options = agents(app).into_iter().map(|(name, available, _)| {
         let option = SelectOption::new(&name, parts::agent_name(&name));
         // Another device has its own agents.
-        if available || choice.host.is_some() {
+        if available || choice.host != Host::Here {
             option
         } else {
             option.detail("Not installed").disabled(true)
@@ -577,7 +631,7 @@ fn place(app: &App, draft: &Draft, choice: &Choice) -> String {
         .project
         .as_deref()
         .and_then(|id| app.project(id));
-    let name = project.map_or("the project", |project| project.name.as_str());
+    let name = project.map_or_else(|| "the project".into(), |p| ui::visible(&p.name));
     let who = choice
         .account
         .map_or_else(
@@ -585,7 +639,10 @@ fn place(app: &App, draft: &Draft, choice: &Choice) -> String {
             |account| Some(account.name.clone()),
         )
         .unwrap_or_else(|| "The agent".into());
-    match (choice.host, project.and_then(|p| p.path.as_deref())) {
+    match (
+        choice.host.id(),
+        project.and_then(|p| p.path.as_deref().map(ui::visible)),
+    ) {
         (Some(host), _) => format!(
             "{who} works in {name}’s folder on {}. That device decides whether it’s trusted.",
             parts::device_name(host)

@@ -1,8 +1,8 @@
 //! Prompts waiting behind the current turn, and what became of a steer.
 
 use super::{
-    drafts::{self, Place},
-    head, parts,
+    drafts::{self, Edit, Place, Steer},
+    head, parts, send,
 };
 use crate::{App, app::Confirm, ui};
 use lil_rune_core::{
@@ -22,17 +22,9 @@ pub struct State {
     pub view: Option<View>,
     gate: Gate,
     failure: Option<Failure>,
-    editing: Option<Editing>,
     /// One change at a time, since each depends on the order before it.
     busy: bool,
     change_failure: Option<Failure>,
-    /// The last steer sent from here, kept until the agent takes it.
-    pub steered: Option<(String, String)>,
-}
-
-struct Editing {
-    id: String,
-    edit: TextEdit,
 }
 
 /// `queue.list`, keeping a steering status this build doesn't know.
@@ -78,13 +70,19 @@ pub fn load(app: &mut App) {
         };
         match result {
             Ok(view) => {
-                state.take(view);
                 state.failure = None;
+                state.view = Some(view);
+                reconcile(app, &id);
             }
             // A reader without run access can't see this queue at all.
             Err(failure) if failure.is("forbidden") => {
                 state.view = None;
                 state.failure = None;
+                // Nor say what became of a steer.
+                let steers = app.features.composer.drafts.steers.get_mut(&id);
+                for steer in steers.into_iter().flatten() {
+                    steer.checked = true;
+                }
             }
             Err(failure) => state.failure = Some(failure),
         }
@@ -94,24 +92,74 @@ pub fn load(app: &mut App) {
     });
 }
 
-impl State {
-    fn take(&mut self, view: View) {
-        let applied = view.steering.as_ref().is_some_and(|steering| {
-            matches!(steering.status, Open::Known(SteerStatus::Applied))
-                && self
-                    .steered
-                    .as_ref()
-                    .is_some_and(|(id, _)| *id == steering.steer_id)
-        });
-        if applied {
-            self.steered = None;
+/// Let go of edits and steers that the queue shows have arrived.
+fn reconcile(app: &mut App, thread: &str) {
+    let state = &mut app.features.composer;
+    let Some(view) = &state.open.queue.view else {
+        return;
+    };
+    let mut changed = false;
+    let mut proven = vec![];
+    for item in &view.items {
+        let landed = state
+            .drafts
+            .edit(thread, &item.queue_id)
+            .is_some_and(|edit| edit.maybe_saved && edit.edit.text == item.prompt);
+        if landed {
+            let edit = state.drafts.drop_edit(thread, &item.queue_id);
+            proven.extend(edit.and_then(|edit| edit.request));
+            changed = true;
         }
-        self.view = Some(view);
     }
+    let applied = view
+        .steering
+        .as_ref()
+        .filter(|steering| steering.status == Open::Known(SteerStatus::Applied));
+    if let Some(applied) = applied {
+        changed |= state
+            .drafts
+            .drop_steers(thread, |steer| steer.id == applied.steer_id);
+    }
+    for steer in state.drafts.steers.get_mut(thread).into_iter().flatten() {
+        steer.checked = true;
+    }
+    // Its reply may be lost, but the queue shows it happened.
+    for request in proven {
+        app.dismiss(&request);
+    }
+    if changed {
+        drafts::touch(app);
+    }
+}
 
+/// The server took a steer. Keep its words until the agent has them.
+pub fn steered(app: &mut App, thread: String, id: String, text: String) {
+    let state = &mut app.features.composer;
+    if state.open.id.as_ref() == Some(&thread) {
+        // A read already under way can't know about it.
+        state.open.queue.gate.reset();
+    }
+    state.drafts.steers.entry(thread).or_default().push(Steer {
+        id,
+        text,
+        checked: false,
+    });
+    drafts::touch(app);
+    super::load(app);
+}
+
+impl State {
     #[cfg(test)]
     pub fn is_busy(&self) -> bool {
         self.busy
+    }
+
+    /// Forget what the queue said, and let nothing replace it.
+    #[cfg(test)]
+    pub fn stall(&mut self) {
+        self.gate.reset();
+        assert!(self.gate.begin().is_some());
+        self.view = None;
     }
 
     pub fn waiting(&self) -> usize {
@@ -119,13 +167,14 @@ impl State {
     }
 }
 
-/// Make one change to the queue, then read it again whatever happened.
+/// Make one change to the queue, then read it again whatever happened. `done`
+/// runs even when another conversation is open by then.
 fn change<I, O>(
     app: &mut App,
     method: Method<I, O>,
     input: I,
     label: &str,
-    done: impl FnOnce(&mut App) + Send + 'static,
+    done: impl FnOnce(&mut App, Option<&Failure>) + Send + 'static,
 ) where
     I: Serialize + Send + Sync + 'static,
     O: DeserializeOwned + Send + 'static,
@@ -145,44 +194,85 @@ fn change<I, O>(
         project.as_deref(),
         label,
         move |app, result: Result<O, Failure>| {
+            done(app, result.as_ref().err());
             let open = &mut app.features.composer.open;
             if open.id != Some(id) {
                 return;
             }
             open.queue.busy = false;
-            match result {
-                Ok(_) => done(app),
-                Err(failure) => open.queue.change_failure = Some(failure),
-            }
+            open.queue.change_failure = result.err();
             super::load(app);
         },
     );
 }
 
-fn update(app: &mut App, input: QueueUpdate, label: &str, close: bool) {
-    change::<_, Ack>(app, QUEUE_UPDATE, input, label, move |app| {
-        if close {
-            app.features.composer.open.queue.editing = None;
-        }
+fn start_edit(app: &mut App, thread: &str, item: &str, words: &str) {
+    let edits = &mut app.features.composer.drafts.edits;
+    let edits = edits.entry(thread.to_owned()).or_default();
+    edits.entry(item.to_owned()).or_insert_with(|| Edit {
+        edit: TextEdit::new(words),
+        ..Edit::default()
     });
 }
 
-fn save_edit(app: &mut App, thread_id: String) {
-    let Some(editing) = &app.features.composer.open.queue.editing else {
-        return;
-    };
-    if editing.edit.text.trim().is_empty() {
+fn drop_edit(app: &mut App, thread: &str, item: &str) -> Option<Edit> {
+    let edit = app.features.composer.drafts.drop_edit(thread, item);
+    drafts::touch(app);
+    edit
+}
+
+fn save_edit(app: &mut App, thread: &str, item: &str) {
+    let state = &mut app.features.composer;
+    if state.open.queue.busy {
         return;
     }
+    let Some(edit) = state.drafts.edit(thread, item) else {
+        return;
+    };
+    let words = edit.edit.text.clone();
+    if words.trim().is_empty() {
+        return;
+    }
+    // Retrying an older save later would undo this one.
+    let earlier = edit.request.clone();
+    if earlier.is_some_and(|request| !send::supersede(app, &request)) {
+        return;
+    }
+    let request = fresh_id();
+    if let Some(edit) = app.features.composer.drafts.edit(thread, item) {
+        edit.request = Some(request.clone());
+        edit.maybe_saved = true;
+    }
     let input = QueueUpdate {
-        request_id: fresh_id(),
-        thread_id,
-        queue_id: editing.id.clone(),
-        prompt: Some(editing.edit.text.clone()),
+        request_id: request.clone(),
+        thread_id: thread.to_owned(),
+        queue_id: item.to_owned(),
+        prompt: Some(words.clone()),
         attachment_ids: None,
         position: None,
     };
-    update(app, input, "Edit a queued prompt", true);
+    let (thread, item) = (thread.to_owned(), item.to_owned());
+    let done = move |app: &mut App, failure: Option<&Failure>| {
+        let drafts = &mut app.features.composer.drafts;
+        let Some(edit) = drafts.edit(&thread, &item) else {
+            return;
+        };
+        if edit.request.as_ref() != Some(&request) {
+            return;
+        }
+        match failure {
+            // Words typed since then are still an edit.
+            None if edit.edit.text == words => {
+                drop_edit(app, &thread, &item);
+            }
+            Some(failure) if failure.uncertain() => {}
+            _ => {
+                edit.request = None;
+                edit.maybe_saved = false;
+            }
+        }
+    };
+    change::<_, Ack>(app, QUEUE_UPDATE, input, "Edit a queued prompt", done);
 }
 
 /// Return words to the draft, after anything already there.
@@ -218,7 +308,7 @@ pub fn view(app: &App, k: &Kit, thread: &Thread) -> Option<El> {
     let state = &app.features.composer.open.queue;
     let mut all = col().key("queue").w_full().gap(8.0);
     let mut any = false;
-    if let Some(steer) = steering(app, k, thread) {
+    for steer in steering(app, k, thread) {
         all = all.child(steer);
         any = true;
     }
@@ -226,7 +316,7 @@ pub fn view(app: &App, k: &Kit, thread: &Thread) -> Option<El> {
         all = all.child(list(app, k, thread, view));
         any = true;
     }
-    if let Some(orphan) = orphan(app, k, thread) {
+    for orphan in orphans(app, k, thread) {
         all = all.child(orphan);
         any = true;
     }
@@ -330,7 +420,7 @@ fn resume(app: &App, k: &Kit, thread: &Thread, view: &View) -> El {
                 turn_id,
                 queue_id,
             };
-            change::<_, Receipt>(app, QUEUE_RESUME, input, "Resume the queue", |_| {});
+            change::<_, Receipt>(app, QUEUE_RESUME, input, "Resume the queue", |_, _| {});
         },
     )
 }
@@ -344,7 +434,8 @@ fn line(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, count: usize) -> 
         .font(k.ty.small_medium)
         .color(k.c.text_faint)
         .w(18.0);
-    if let Some(editing) = state.editing.as_ref().filter(|edit| edit.id == id) {
+    let editing = app.features.composer.drafts.edits.get(&thread.thread_id);
+    if let Some(edit) = editing.and_then(|edits| edits.get(&id)) {
         return row()
             .key(key("edit"))
             .w_full()
@@ -352,7 +443,7 @@ fn line(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, count: usize) -> 
             .gap(6.0)
             .items_start()
             .child(number.pt(8.0))
-            .child(editor(app, k, thread, editing));
+            .child(editor(app, k, thread, item, edit));
     }
     let project = thread.project_id.as_deref();
     let mine = may_change(app, item);
@@ -394,10 +485,11 @@ fn line(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, count: usize) -> 
                 attachment_ids: None,
                 position: Some(to),
             };
-            update(app, input, "Move a queued prompt", false);
+            change::<_, Ack>(app, QUEUE_UPDATE, input, "Move a queued prompt", |_, _| {});
         }
     };
-    let (start_id, start_text) = (id.clone(), item.prompt.clone());
+    let (start_thread, start_id) = (thread.thread_id.clone(), id.clone());
+    let start_text = item.prompt.clone();
     let (remove_thread, remove_id) = (thread.thread_id.clone(), id.clone());
     let mut actions = row().items_center().gap(2.0);
     if count > 1 {
@@ -426,12 +518,7 @@ fn line(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, count: usize) -> 
             &parts::PENCIL,
             &format!("Edit prompt {position}"),
             edit,
-            move |app, _| {
-                app.features.composer.open.queue.editing = Some(Editing {
-                    id: start_id.clone(),
-                    edit: TextEdit::new(start_text.clone()),
-                });
-            },
+            move |app, _| start_edit(app, &start_thread, &start_id, &start_text),
         ))
         .child(parts::tool(
             k,
@@ -457,7 +544,7 @@ fn line(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, count: usize) -> 
                             QUEUE_REMOVE,
                             input,
                             "Remove a queued prompt",
-                            |_| {},
+                            |_, _| {},
                         );
                     }),
                 });
@@ -477,156 +564,278 @@ fn line(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, count: usize) -> 
         .child(actions)
 }
 
-fn editor(app: &App, k: &Kit, thread: &Thread, editing: &Editing) -> El {
+fn editor(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, edit: &Edit) -> El {
     let state = &app.features.composer.open.queue;
-    let (submit, save) = (thread.thread_id.clone(), thread.thread_id.clone());
-    let ready = !state.busy && !editing.edit.text.trim().is_empty();
+    let position = item.position;
+    let ready = !state.busy
+        && !edit.edit.text.trim().is_empty()
+        && may_change(app, item)
+        && app.allows(QUEUE_UPDATE, thread.project_id.as_deref());
+    let at = (thread.thread_id.clone(), item.queue_id.clone());
+    let (typing, typed, submit, save, cancel) =
+        (at.clone(), at.clone(), at.clone(), at.clone(), at);
+    let id = &item.queue_id;
     col()
         .grow(1.0)
         .shrink()
         .min_w(0.0)
         .gap(6.0)
         .child(
-            TextArea::new(&editing.edit)
+            TextArea::new(&edit.edit)
                 .auto_grow(1, 4)
                 .width(None)
-                .label("Queued prompt")
+                .label(format!("Queued prompt {position}"))
                 .read_only(state.busy)
-                .on_edit_opt(|app: &mut App| {
-                    let editing = app.features.composer.open.queue.editing.as_mut()?;
-                    Some(&mut editing.edit)
+                .on_edit_opt(move |app: &mut App| {
+                    let edit = app.features.composer.drafts.edit(&typing.0, &typing.1)?;
+                    Some(&mut edit.edit)
                 })
-                .on_submit(move |app: &mut App, _: &mut rune::Tx| save_edit(app, submit.clone()))
+                .on_change(move |app: &mut App, _: &mut rune::Tx| {
+                    if let Some(edit) = app.features.composer.drafts.edit(&typed.0, &typed.1) {
+                        edit.typed = true;
+                        edit.maybe_saved = false;
+                    }
+                    drafts::touch(app);
+                })
+                .on_submit(move |app: &mut App, _: &mut rune::Tx| {
+                    if ready {
+                        save_edit(app, &submit.0, &submit.1);
+                    }
+                })
                 .build(k)
-                .key("queue-editor")
+                .key(format!("queue-editor-{id}"))
                 .w_full(),
         )
         .child(
             row()
                 .gap(6.0)
-                .child(ui::button(
-                    k,
-                    "queue-save",
-                    "Save",
-                    ButtonVariant::Neutral,
-                    ready,
-                    move |app, _| save_edit(app, save.clone()),
-                ))
-                .child(ui::button(
-                    k,
-                    "queue-cancel",
-                    "Cancel",
-                    ButtonVariant::Ghost,
-                    !state.busy,
-                    |app, _| app.features.composer.open.queue.editing = None,
-                )),
+                .child(
+                    ui::button(
+                        k,
+                        &format!("queue-save-{id}"),
+                        "Save",
+                        ButtonVariant::Neutral,
+                        ready,
+                        move |app, _| save_edit(app, &save.0, &save.1),
+                    )
+                    .label(format!("Save prompt {position}")),
+                )
+                .child(
+                    ui::button(
+                        k,
+                        &format!("queue-cancel-{id}"),
+                        "Cancel",
+                        ButtonVariant::Ghost,
+                        !state.busy,
+                        move |app, _| {
+                            drop_edit(app, &cancel.0, &cancel.1);
+                        },
+                    )
+                    .label(format!("Cancel editing prompt {position}")),
+                ),
         )
 }
 
-/// An edit whose prompt already started. Its words are worth keeping.
-fn orphan(app: &App, k: &Kit, thread: &Thread) -> Option<El> {
-    let state = &app.features.composer.open.queue;
-    let editing = state.editing.as_ref()?;
-    let view = state.view.as_ref()?;
-    if view.items.iter().any(|item| item.queue_id == editing.id) {
-        return None;
-    }
-    let thread = thread.thread_id.clone();
-    Some(
-        Callout::info()
-            .title("That prompt left the queue")
-            .description("Your edit wasn’t saved. Move it to your draft to use it.")
-            .child(
-                row()
-                    .gap(8.0)
-                    .child(ui::button(
-                        k,
-                        "queue-orphan-keep",
-                        "Move to draft",
-                        ButtonVariant::Neutral,
-                        true,
-                        move |app, _| {
-                            if let Some(editing) = app.features.composer.open.queue.editing.take() {
-                                put_back(app, thread.clone(), &editing.edit.text);
-                            }
-                        },
-                    ))
-                    .child(ui::button(
-                        k,
-                        "queue-orphan-drop",
-                        "Discard edit",
-                        ButtonVariant::Ghost,
-                        true,
-                        |app, _| app.features.composer.open.queue.editing = None,
-                    )),
-            )
-            .build(k)
-            .key("queue-orphan"),
-    )
+/// Whether words can go back to this conversation's draft now.
+fn draft_open(app: &App, thread: &str) -> bool {
+    let draft = app.features.composer.drafts.threads.get(thread);
+    draft.is_none_or(|draft| draft.sending.is_none())
 }
 
-/// What became of the last steer. Accepting one doesn't mean the agent saw it.
-fn steering(app: &App, k: &Kit, thread: &Thread) -> Option<El> {
-    let state = &app.features.composer.open.queue;
-    let steer = state.view.as_ref()?.steering.as_ref()?;
-    if steer.turn_id != thread.turn_id {
-        return None;
-    }
-    let active = thread.status.activity() == Activity::Active;
-    let words = match &steer.status {
-        Open::Known(SteerStatus::Pending | SteerStatus::Sending) => {
-            "Steering. The agent hasn’t taken your message yet.".to_owned()
-        }
-        Open::Known(SteerStatus::Applied) if active => "The agent has your last steer.".into(),
-        Open::Known(SteerStatus::Applied) => return None,
-        Open::Known(SteerStatus::Rejected) => {
-            "The agent didn’t take your last steer. Send it again or queue it.".into()
-        }
-        Open::Known(SteerStatus::Interrupted) => {
-            "Your last steer may not have reached the agent. Check the reply before repeating it."
-                .into()
-        }
-        Open::Unknown(name) => format!("Your last steer has an unknown status ({name})."),
-    };
-    let mut line = row()
-        .key("steering")
-        .w_full()
+/// Two choices for words that didn't get where they were going.
+fn choices(
+    k: &Kit,
+    keep: (&str, &str, bool, impl Fn(&mut App) + 'static),
+    drop: (&str, &str, impl Fn(&mut App) + 'static),
+) -> El {
+    let (keep_key, keep_name, enabled, keep) = keep;
+    let (drop_key, drop_name, drop) = drop;
+    row()
         .gap(8.0)
-        .items_center()
-        .child(
-            text(words)
-                .font(k.ty.small)
-                .color(k.c.text_muted)
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0)
-                .wrap()
-                .role("status"),
-        );
-    let lost = matches!(
-        steer.status,
-        Open::Known(SteerStatus::Rejected | SteerStatus::Interrupted)
-    );
-    let ours = state
-        .steered
-        .as_ref()
-        .is_some_and(|(id, _)| *id == steer.steer_id);
-    if lost && ours {
-        let thread = thread.thread_id.clone();
-        line = line.child(ui::button(
+        .child(ui::button(
             k,
-            "steer-back",
-            "Put it back",
+            keep_key,
+            keep_name,
+            ButtonVariant::Neutral,
+            enabled,
+            move |app, _| keep(app),
+        ))
+        .child(ui::button(
+            k,
+            drop_key,
+            drop_name,
             ButtonVariant::Ghost,
             true,
-            move |app, _| {
-                if let Some((_, words)) = app.features.composer.open.queue.steered.take() {
-                    put_back(app, thread.clone(), &words);
-                }
-            },
-        ));
+            move |app, _| drop(app),
+        ))
+}
+
+/// Edits whose prompt already started or was removed. The words are worth
+/// keeping.
+fn orphans(app: &App, k: &Kit, thread: &Thread) -> Vec<El> {
+    let state = &app.features.composer;
+    let (Some(view), Some(edits)) = (
+        &state.open.queue.view,
+        state.drafts.edits.get(&thread.thread_id),
+    ) else {
+        return vec![];
+    };
+    let gone = edits
+        .iter()
+        .filter(|(id, edit)| edit.typed && !view.items.iter().any(|item| item.queue_id == **id));
+    gone.map(|(id, edit)| {
+        let (keep, drop) = (
+            (thread.thread_id.clone(), id.clone()),
+            (thread.thread_id.clone(), id.clone()),
+        );
+        let why = if edit.maybe_saved {
+            "Your edit may not have been saved in time:"
+        } else {
+            "Your edit wasn’t saved:"
+        };
+        Callout::info()
+            .title("That prompt left the queue")
+            .description(format!("{why} “{}”", first_line(&edit.edit.text)))
+            .child(choices(
+                k,
+                (
+                    &format!("queue-orphan-keep-{id}"),
+                    "Move to draft",
+                    draft_open(app, &thread.thread_id),
+                    move |app| {
+                        if let Some(edit) = drop_edit(app, &keep.0, &keep.1) {
+                            put_back(app, keep.0.clone(), &edit.edit.text);
+                        }
+                    },
+                ),
+                (
+                    &format!("queue-orphan-drop-{id}"),
+                    "Discard edit",
+                    move |app| {
+                        drop_edit(app, &drop.0, &drop.1);
+                    },
+                ),
+            ))
+            .build(k)
+            .key(format!("queue-orphan-{id}"))
+            .role("status")
+    })
+    .collect()
+}
+
+/// What became of each steer sent from here, and of the last one by anyone.
+fn steering(app: &App, k: &Kit, thread: &Thread) -> Vec<El> {
+    let state = &app.features.composer;
+    let last = state.open.queue.view.as_ref();
+    let last = last.and_then(|view| view.steering.as_ref());
+    let kept = state.drafts.steers.get(&thread.thread_id);
+    let kept: &[Steer] = kept.map_or(&[], Vec::as_slice);
+    let mut all = vec![];
+    for steer in kept {
+        let status = last.filter(|last| last.steer_id == steer.id);
+        let line = match status.map(|last| &last.status) {
+            Some(Open::Known(
+                SteerStatus::Pending | SteerStatus::Sending | SteerStatus::Applied,
+            )) => progress(k, "Steering. The agent hasn’t taken your message yet."),
+            _ if !steer.checked => progress(k, "Checking whether the agent has your steer."),
+            Some(Open::Known(SteerStatus::Rejected)) => {
+                undelivered(app, k, thread, steer, "The agent didn’t take your steer")
+            }
+            Some(Open::Known(SteerStatus::Interrupted)) | None => undelivered(
+                app,
+                k,
+                thread,
+                steer,
+                "Your steer may not have reached the agent",
+            ),
+            Some(Open::Unknown(name)) => undelivered(
+                app,
+                k,
+                thread,
+                steer,
+                &format!("Your steer has an unknown status ({})", ui::visible(name)),
+            ),
+        };
+        all.push(line.key(format!("steering-{}", steer.id)));
     }
-    Some(line)
+    let Some(last) = last else { return all };
+    if last.turn_id != thread.turn_id || kept.iter().any(|steer| steer.id == last.steer_id) {
+        return all;
+    }
+    // Someone else's, or one of ours that arrived.
+    let words = match &last.status {
+        Open::Known(SteerStatus::Pending | SteerStatus::Sending) => {
+            "Steering. The agent hasn’t taken the message yet.".to_owned()
+        }
+        Open::Known(SteerStatus::Applied) => {
+            if thread.status.activity() != Activity::Active {
+                return all;
+            }
+            "The agent has the last steer.".into()
+        }
+        Open::Known(SteerStatus::Rejected) => "The agent didn’t take the last steer.".into(),
+        Open::Known(SteerStatus::Interrupted) => {
+            "The last steer may not have reached the agent.".into()
+        }
+        Open::Unknown(name) => format!(
+            "The last steer has an unknown status ({}).",
+            ui::visible(name)
+        ),
+    };
+    all.push(progress(k, &words).key("steering"));
+    all
+}
+
+fn progress(k: &Kit, words: &str) -> El {
+    text(words.to_owned())
+        .font(k.ty.small)
+        .color(k.c.text_muted)
+        .w_full()
+        .wrap()
+        .role("status")
+}
+
+/// A steer to send again or drop. It's never sent again by itself.
+fn undelivered(app: &App, k: &Kit, thread: &Thread, steer: &Steer, title: &str) -> El {
+    let (keep, drop) = (
+        (thread.thread_id.clone(), steer.id.clone()),
+        (thread.thread_id.clone(), steer.id.clone()),
+    );
+    let words = steer.text.clone();
+    let forget = |app: &mut App, thread: &str, id: &str| {
+        let drafts = &mut app.features.composer.drafts;
+        let had = drafts.drop_steers(thread, |steer| steer.id == id);
+        drafts::touch(app);
+        had
+    };
+    Callout::warning()
+        .title(title)
+        .description(format!(
+            "Check the conversation before repeating it: “{}”",
+            first_line(&steer.text)
+        ))
+        .child(choices(
+            k,
+            (
+                &format!("steer-back-{}", steer.id),
+                "Put it back",
+                draft_open(app, &thread.thread_id),
+                move |app| {
+                    if forget(app, &keep.0, &keep.1) {
+                        put_back(app, keep.0.clone(), &words);
+                    }
+                },
+            ),
+            (
+                &format!("steer-drop-{}", steer.id),
+                "Discard steer",
+                move |app| {
+                    forget(app, &drop.0, &drop.1);
+                },
+            ),
+        ))
+        .build(k)
+        .role("status")
 }
 
 fn first_line(prompt: &str) -> String {
@@ -634,5 +843,6 @@ fn first_line(prompt: &str) -> String {
         .lines()
         .find(|line| !line.trim().is_empty())
         .unwrap_or_default();
-    line.trim().chars().take(200).collect()
+    let line: String = line.trim().chars().take(200).collect();
+    ui::visible(&line)
 }
