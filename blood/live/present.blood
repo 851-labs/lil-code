@@ -1,0 +1,177 @@
+/// From what the server says to what one window shows.
+namespace live
+
+/// What a window is looking at.
+@derive(Eq)
+pub struct WindowScope {
+    /// The project and account of a new conversation. Empty means none.
+    pub project: str = ""
+    pub account: str = ""
+    /// The open conversation, which brings its own project and account.
+    pub selected: str = ""
+    /// The open draft was sent and never confirmed.
+    pub unconfirmed: bool = false
+}
+
+const APPROVE: str = "approval.respond"
+
+/// `now` is in Unix milliseconds.
+pub fn Workspace.show(w: Workspace, scope: WindowScope, now: u64) -> model.ConnectedState {
+    let open = w.thread(scope.selected)
+    let project = if open is .Some(t) { t.project_id.clone() ?? "" } else { scope.project.clone() }
+    let account = if open is .Some(t) { t.account_id.clone() ?? "" } else { scope.account.clone() }
+    let record = w.accounts.find({ a => a.account_id == account })
+    let subscription = record is .Some(a) && a.auth == "subscription"
+    let s = model.ConnectedState {
+        project: w.project_name(project), project_id: project.clone(), account_id: account.clone(), subscription
+        provider: if record is .Some(a) { agent_title(a.agent) } else if open is .Some(t) { agent_title(t.agent) } else { "" }
+        account_name: if record is .Some(a) { a.name.clone() } else { "" }
+        projects: [model.Project { id: p.project_id.clone(), name: p.name.clone(), path: p.path.clone() ?? "" } for p in w.projects if p.trusted]
+        accounts: [a.connected() for a in w.accounts], directory: .Some(w.directory())
+        selected: scope.selected.clone(), branches: if project.is_empty() { [] } else { ["HEAD"] }
+        can_request_approval: !project.is_empty() && w.offers(APPROVE), authorization_id: w.client_id.clone()
+    }
+    if w.projects.find({ p => p.project_id == project }) is .Some(p) {
+        s.project_path = p.path.clone() ?? ""
+        s.project_available = w.phase is .Ready && p.trusted
+    } else { s.project_available = project.is_empty() }
+    let agent = if open is .Some(t) { t.agent.clone() } else if record is .Some(a) { a.agent.clone() } else { "" }
+    for t in w.threads {
+        if t.archived && t.thread_id != scope.selected || t.owner_id != w.device_id || (t.project_id.clone() ?? "") != project { continue }
+        if (t.account_id ?? "") == account && t.agent == agent { s.threads.push(w.row(t, scope.selected, subscription, now)) }
+    }
+    // Never turn the draft of a missing conversation into a new prompt.
+    if !scope.selected.is_empty() && s.threads.find_index({ r => r.id == scope.selected }) is .None {
+        s.threads.insert(0, model.ConversationRow { id: scope.selected.clone(), title: "Saved conversation", model: "Default" }) ?? ()
+    }
+    w.permit(mut s, scope, now)
+    s
+}
+
+fn Workspace.project_name(w: Workspace, id: str) -> str {
+    if id.is_empty() { return "No project" }
+    if w.projects.find({ p => p.project_id == id }) is .Some(p) { p.name.clone() } else { "Unavailable Project" }
+}
+
+priv fn AccountRecord.connected(a: AccountRecord) -> model.ConnectedAccount {
+    let subscription = a.auth == "subscription"
+    model.ConnectedAccount {
+        id: a.account_id.clone(), name: a.name.clone(), provider: agent_title(a.agent), subscription
+        needs_connection: a.credential_status != (if subscription { "localLogin" } else { "apiKey" })
+    }
+}
+
+pub fn agent_title(agent: str) -> str {
+    match agent { "codex" => "Codex", "claude" => "Claude Code", "opencode" => "OpenCode", _ => agent.clone() }
+}
+
+priv fn Workspace.row(w: Workspace, t: ThreadRecord, selected: str, subscription: bool, now: u64) -> model.ConversationRow {
+    let page = w.transcripts.get_cloned(t.thread_id)
+    let row = model.ConversationRow {
+        id: t.thread_id.clone(), title: t.title.clone(), model: t.model.clone() ?? "Default", pinned: t.pinned, age: age(t.updated_at, now)
+        updated_at: t.updated_at, head_turn_id: t.turn_id.clone(), review_notice: "Review unavailable"
+        input: model.Input { worktree: t.location.kind == "newWorktree", base: t.location.base.clone() ?? "HEAD" }
+    }
+    match t.state() {
+        .Running | .Stopping => { row.status = .Working }
+        .Waiting => {
+            let shown = if page is .Some(p) { p.review(subscription, now) } else { ApprovalReview { details: "Open the conversation to review it." } }
+            let item = shown.approval.clone()
+            row.status = .Approval {
+                id: if item is .Some(a) { a.approval_id.clone() } else { "" }, summary: shown.summary.clone()
+                folder: if item is .Some(a) { a.cwd.clone() } else { shown.details.clone() }, details: shown.details.clone()
+            }
+        }
+        _ => ()
+    }
+    if selected == t.thread_id && page is .Some(p) { row.messages = p.messages() }
+    row
+}
+
+/// What the window may do now, and the notice that explains why not.
+priv fn Workspace.permit(w: Workspace, mut s: model.ConnectedState, scope: WindowScope, now: u64) {
+    let (text, recovery): (str, Option<model.Recovery>) = match w.phase {
+        .Connecting => ("Connecting to the local server…", .None)
+        .Retrying => ("Connection interrupted · Reconnect", .Some(.Reconnect))
+        .Denied => ("Access denied · Check your account", .Some(.Setup))
+        .Failed => (if w.failure is .Some(f) { f.message() } else { "The local server stopped." }, .Some(.Reconnect))
+        .Ready => {
+            if !s.project_available { ("Project unavailable · Review setup", .Some(.Setup)) }
+            else if scope.selected.is_empty() {
+                s.can_send = !s.account_id.is_empty() && w.offers("thread.start")
+                ("", .None)
+            } else { w.permit_open(mut s, scope.selected, now) }
+        }
+    }
+    s.notice = text.clone()
+    s.recovery = recovery
+    if s.notice.is_empty() && scope.unconfirmed {
+        s.notice = "Message unconfirmed · Retry the same request"
+        s.recovery = .Some(.Retry)
+        s.can_send = false
+    }
+}
+
+priv fn Workspace.permit_open(w: Workspace, mut s: model.ConnectedState, id: str, now: u64) -> (str, Option<model.Recovery>) {
+    let .Some(t) = w.thread(id) else { return ("Conversation unavailable · Refresh", .Some(.Refresh)) }
+    let .Some(page) = w.transcripts.get_cloned(id) else { return ("Loading messages…", .Some(.Refresh)) }
+    s.has_older = page.before.is_some()
+    if t.archived {
+        s.show_archived_conversation()
+        return (s.notice.clone(), .None)
+    }
+    if t.owner_id != w.device_id || t.imported != "null" {
+        s.browsing = true
+        return ("This conversation is read-only", .None)
+    }
+    // The list and the page were read at different moments. Act only on a state both agree on.
+    if page.thread.turn_id != t.turn_id || page.thread.status != t.status { return ("Loading messages…", .Some(.Refresh)) }
+    match t.state() {
+        .Running => { s.can_stop = w.offers("turn.cancel") }
+        .Stopping => return ("Stopping…", .None)
+        .Unknown => return ("Unrecognized server state", .Some(.Refresh))
+        .Waiting => {
+            s.can_stop = w.offers("turn.cancel")
+            let shown = page.review(s.subscription, now)
+            if !shown.refusal.is_empty() { return (shown.refusal.clone(), .Some(.Refresh)) }
+            s.can_decide = s.can_request_approval
+        }
+        .Completed | .Failed | .Cancelled | .Interrupted => { s.can_send = w.offers("turn.start") }
+    }
+    ("", .None)
+}
+
+/// The transcript as messages, with how each turn ended.
+priv fn Transcript.messages(p: Transcript) -> Vec<model.Message> {
+    let out: Vec<model.Message> = []
+    for turn in p.turns {
+        for item in p.items {
+            if item.turn_id != turn.turn_id { continue }
+            let text = item.text.clone()
+            for file in item.attachments { text.push("\nAttachment · ${file.name}") }
+            let id = item.item_id.clone()
+            out.push(match item.role {
+                "user" => model.Message.Prompt { id, text }
+                "assistant" => .Reply { id, text }
+                "tool" => .Tool { id, text }
+                _ => .Notice { id: "item/$id", text: "Unsupported message" }
+            })
+        }
+        let outcome = match turn.state() {
+            .Cancelled => "Stopped"
+            .Interrupted => "Interrupted"
+            .Failed => "The turn failed. Send a follow-up to continue."
+            .Unknown => "Unknown turn status"
+            .Running | .Waiting | .Stopping | .Completed => ""
+        }
+        if !outcome.is_empty() { out.push(.Notice { id: "turn/${turn.turn_id}", text: outcome }) }
+    }
+    out
+}
+
+fn age(then: u64, now: u64) -> str {
+    let seconds = if now > then { (now - then) / 1000 } else { 0 }
+    if seconds < 60 { return "now" }
+    if seconds < 3600 { return "${seconds / 60}m" }
+    if seconds < 86400 { "${seconds / 3600}h" } else { "${seconds / 86400}d" }
+}

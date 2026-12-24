@@ -1,0 +1,96 @@
+/// Everything this app has read from its server. Windows share one snapshot and each shows
+/// its part of it.
+namespace live
+
+@derive(Copy, Eq, Show)
+pub enum Phase {
+    Connecting
+    Ready
+    /// Shown as last read while the connection is tried again.
+    Retrying
+    /// The server refused this app's token.
+    Denied
+    /// The server couldn't be started or used. `failure` says why.
+    Failed
+}
+
+pub struct Workspace {
+    /// Orders the snapshots of one connection.
+    pub generation: u64 = 0
+    pub phase: Phase = Phase.Connecting
+    pub failure: Option<Failure> = .None
+    pub device_id: str = ""
+    pub client_id: str = ""
+    /// Commands the running server offers as this build knows them.
+    pub commands: Vec<str> = []
+    pub projects: Vec<ProjectRecord> = []
+    pub accounts: Vec<AccountRecord> = []
+    pub threads: Vec<ThreadRecord> = []
+    pub sidebar: SidebarRecord = SidebarRecord { group_by: "none", pinned_thread_ids: [], sections: [] }
+    /// The conversations that are open in a window.
+    pub transcripts: Map<str, Transcript> = Map.new()
+    /// What an earlier attempt left without an answer. `Link.resend` tries one again.
+    pub unresolved: Vec<Prepared> = []
+}
+
+pub fn Workspace.thread(w: Workspace, id: str) -> Option<ThreadRecord> { w.threads.find({ t => t.thread_id == id }) }
+pub fn Workspace.offers(w: Workspace, command: str) -> bool { w.commands.contains(command) }
+
+/// What the next read has to cover.
+struct Need {
+    /// Everything that is visible: the lists and each open conversation.
+    everything: bool = false
+    /// Conversations of these projects, besides the lists.
+    projects: Vec<str> = []
+    /// Conversations that were just opened.
+    threads: Vec<str> = []
+    /// Conversations whose next older page someone scrolled to.
+    older: Vec<str> = []
+}
+fn Need.is_empty(n: Need) -> bool { !n.everything && n.projects.is_empty() && n.threads.is_empty() && n.older.is_empty() }
+
+priv fn Need.covers(n: Need, t: str, project: Option<str>) -> bool {
+    n.everything || n.threads.contains(t) || n.older.contains(t) || project is .Some(p) && n.projects.contains(p)
+}
+
+/// One pass over the server. `shown` are the conversations open in a window. Only a complete
+/// pass becomes a snapshot.
+fn Workspace.read(w: Workspace, a: Api, shown: Vec<str>, need: Need) -> Workspace needs { Host } fails { Failure } {
+    let next = w.clone()
+    if need.everything || !need.projects.is_empty() {
+        next.projects = a.projects()?
+        next.accounts = a.accounts()?
+        next.threads = a.threads()?
+        next.sidebar = a.sidebar()?
+    }
+    next.transcripts = Map.new()
+    for id in shown {
+        let old = w.transcripts.get_cloned(id)
+        let project: Option<str> = if next.thread(id) is .Some(t) { t.project_id.clone() } else { .None }
+        let page: Option<Transcript> = if old is .None || need.covers(id, project) { a.open_transcript(id, old, need.older.contains(id))? } else { old }
+        if page is .Some(p) { next.transcripts.insert(id.clone(), p.clone()) }
+    }
+    next.unresolved = a.outbox.unresolved()
+    next.phase = .Ready
+    next.failure = .None
+    next
+}
+
+/// Nothing when the conversation is gone. The newest page is always read last, so that an older
+/// page can't bring back an earlier head.
+priv fn Api.open_transcript(a: Api, id: str, old: Option<Transcript>, older: bool) -> Option<Transcript> needs { Host } fails { Failure } {
+    let known = old.clone()
+    if older && old is .Some(o) && o.before is .Some(cursor) {
+        let page = a.transcript(id, .Some(cursor))?
+        if !page.thread.is_same(o.thread) || page.sequence < o.sequence { fail .Unreadable }
+        known = .Some(page.before_history(o))
+    }
+    let head = match try a.transcript(id, .None) {
+        .Ok(page) => page.clone()
+        .Err(f) => if f.is_code("not_found") { return .None } else { fail f.clone() }
+    }
+    // A conversation that was moved to another account or project starts afresh.
+    if known is .Some(k) && !head.thread.is_same(k.thread) { return .Some(head) }
+    if known is .Some(k) && head.sequence < k.sequence { fail .Unreadable }
+    .Some(head.after(known))
+}
