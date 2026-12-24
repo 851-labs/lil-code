@@ -373,3 +373,85 @@ fn forms_open_where_they_can_be_seen() {
     ui.hold();
     assert!(ui.in_sight() > 0.9, "{}", ui.in_sight());
 }
+
+/// A server started offline refuses before it asks the other device, which
+/// holds the answer.
+#[test]
+fn a_retry_offline_never_settles_work_on_another_device() {
+    let host = Server::start();
+    let (mut ui, tap) = tapped(Server::start());
+    let (there, _) = ui.pair(&host, "website");
+    ready(&mut ui);
+    ui.act(|app| app.refresh(&Hint::Everything));
+    ui.until("the project", |app| app.shared.projects.len() == 1);
+    ui.until_shown("combobox", "Runs on");
+    let name: String = there.chars().take(8).collect();
+    choose(&mut ui, "Runs on", &format!("Device {name}"));
+    ui.fill("Message", "Delete the old invoices");
+    tap.set("remote.thread.start", Act::LoseReply);
+    ui.press("button", "Start");
+    ui.until("the loss", |app| app.unresolved.len() == 1);
+    tap.pass();
+    let made = |ui: &Ui| {
+        let list = ui.tokio.block_on(host.call("thread.list", json!({})));
+        list["threads"].as_array().unwrap().len()
+    };
+    assert_eq!(made(&ui), 1);
+    for (flags, open) in [(&["--offline"][..], 1), (&[][..], 0)] {
+        ui.server.reopen(flags);
+        let api = ui.tokio.block_on(ui.server.owner()).unwrap();
+        ui.act(move |app| app.connected(api));
+        ui.until("the stream", |app| app.live);
+        ready(&mut ui);
+        ui.settle();
+        let start = std::time::Instant::now();
+        // The devices find each other again a moment after a restart.
+        while ui.app().unresolved.len() == 1 && start.elapsed() < Duration::from_secs(10) {
+            retry(&mut ui, 0);
+            ui.until("an answer", |app| {
+                app.unresolved.first().is_none_or(|entry| !entry.retrying)
+            });
+            if open == 1 {
+                break;
+            }
+        }
+        assert_eq!(ui.app().unresolved.len(), open, "{:?}", labels(&mut ui));
+    }
+    assert_eq!(made(&ui), 1, "it ran twice");
+}
+
+#[test]
+fn settling_one_action_keeps_the_doubt_about_another() {
+    let (mut ui, tap) = tapped(Server::start());
+    ui.call(
+        "account.save",
+        json!({"requestId": "a", "accountId": null, "name": "Work", "agent": "codex",
+            "auth": "apiKey", "credential": "sk-first"}),
+    );
+    ui.act(|app| app.refresh(&Hint::Everything));
+    ui.until("the account", |app| app.shared.accounts.len() == 1);
+    ui.act(|app| app.go(Route::Settings(Section::Accounts)));
+    tap.set("account.save", Act::LoseRequest);
+    ui.press("button", "Remove key for Work");
+    ui.press("button", "Remove key");
+    ui.until("the loss", |app| app.unresolved.len() == 1);
+    ui.settle();
+    let doubts = |ui: &mut Ui| ui.tree().matches("didn’t confirm this").count();
+    let before = doubts(&mut ui);
+    tap.set("preferences.set", Act::LoseReply);
+    ui.act(|app| {
+        let input = json!({"requestId": fresh_id(), "key": "theme", "value": "dark"});
+        let input = serde_json::from_value(input).unwrap();
+        app.send(methods::PREFERENCES_SET, input, None, "Theme", |_, _| {});
+    });
+    ui.until("the loss", |app| app.unresolved.len() == 2);
+    tap.pass();
+    retry(&mut ui, 1);
+    ui.until("the answer", |app| app.unresolved.len() == 1);
+    ui.settle();
+    assert_eq!(doubts(&mut ui), before);
+    // Checking it says it for the card too.
+    ui.press("button", "I checked it");
+    ui.settle();
+    assert_eq!(doubts(&mut ui), 0);
+}

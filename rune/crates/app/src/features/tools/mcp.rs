@@ -87,9 +87,9 @@ impl State {
     /// Inspecting a program isn't listed with the unconfirmed actions, so only
     /// its page says that the program may have run.
     pub fn settled(&mut self, method: &str) {
-        if method == MCP_REVOKE.name() {
-            crate::features::clear(&mut self.revoke_failure);
-        } else if method == MCP_REGISTER.name() {
+        crate::features::clear(&mut self.revoke_failure);
+        // Otherwise it can be about a program that may have been run.
+        if method == MCP_REGISTER.name() {
             crate::features::clear(&mut self.review.failure);
         }
     }

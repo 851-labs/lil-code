@@ -37,21 +37,11 @@ pub const METHODS: &[&str] = &[
 
 #[derive(Default)]
 pub struct State {
-    tasks: tasks::Tasks,
-    agents: agents::Agents,
+    pub(super) tasks: tasks::Tasks,
+    pub(super) agents: agents::Agents,
 }
 
 impl State {
-    pub fn settled(&mut self, method: &str) {
-        if method == TASK_CREATE.name() {
-            super::clear(&mut self.tasks.draft.failure);
-        }
-        super::clear(&mut self.agents.problem);
-        self.tasks
-            .problem
-            .take_if(|(_, failure)| failure.uncertain());
-    }
-
     /// Drop everything loaded from a server. Dropping a wait aborts it.
     /// A new task and each conversation's agent prompt stay.
     pub fn forget(&mut self) {

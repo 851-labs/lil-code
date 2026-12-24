@@ -112,6 +112,11 @@ pub struct Tasks {
 }
 
 impl Tasks {
+    pub fn settled(&mut self) {
+        crate::features::clear(&mut self.draft.failure);
+        self.problem.take_if(|(_, failure)| failure.uncertain());
+    }
+
     /// Drop what the server sent. A new task being written stays.
     pub fn forget(&mut self) {
         let mut draft = std::mem::take(&mut self.draft);

@@ -125,10 +125,11 @@ impl Failure {
     }
 
     /// On a retry: the server looked this command up and declined it. It
-    /// refuses as busy or stopping before looking, which settles nothing.
+    /// refuses as busy, stopping or offline before looking, which settles
+    /// nothing.
     pub fn answers_command(&self) -> bool {
         matches!(self, Self::Rejected { status, code, .. }
-            if !matches!(status, 401 | 403) && !matches!(code.as_str(), "busy" | "stopping"))
+            if !matches!(status, 401 | 403) && !matches!(code.as_str(), "busy" | "stopping" | "offline"))
             && !self.uncertain()
     }
 
@@ -211,6 +212,7 @@ mod tests {
         for (status, code) in [
             (409, "busy"),
             (409, "stopping"),
+            (409, "offline"),
             (409, "stale_group"),
             (401, "unauthorized"),
             (403, "forbidden"),

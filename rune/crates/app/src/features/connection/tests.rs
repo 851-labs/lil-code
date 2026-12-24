@@ -144,6 +144,20 @@ impl SecretStore for Watched {
 struct Running(Profile, Endpoint);
 
 impl Running {
+    /// Start it again. The server gives itself seconds to answer, which a busy
+    /// computer can miss, so look again like a person would.
+    fn again(&self, ui: &Ui, launch: lil_rune_core::Launch, data: &std::path::Path) -> Endpoint {
+        for _ in 0..5 {
+            let start = lil_rune_core::connect_managed;
+            let work = start(self.0.clone(), launch.clone(), data, 0);
+            match ui.tokio.block_on(work) {
+                Err(Failure::Unconfirmed) => {}
+                api => return api.unwrap().endpoint().unwrap().clone(),
+            }
+        }
+        panic!("the server didn’t start");
+    }
+
     fn of(ui: &mut Ui) -> Self {
         let api = ui.app().api.clone().unwrap();
         Self(
@@ -1050,10 +1064,7 @@ fn a_restart_with_other_options_says_so_and_offers_a_way_back() {
     ui.until_shown("textbox", "Message");
     ui.fill("Message", "half a thought");
     let first = running.1.clone();
-    let start = |ui: &mut Ui, launch: lil_rune_core::Launch| {
-        let work = lil_rune_core::connect_managed(running.0.clone(), launch, &data, 0);
-        ui.tokio.block_on(work).unwrap().endpoint().unwrap().clone()
-    };
+    let start = |ui: &mut Ui, launch: lil_rune_core::Launch| running.again(ui, launch, &data);
     // On a busy Mac the answer can come late. The gap shows it stopped.
     ui.tokio.block_on(running.0.stop(&first)).ok();
     ui.until("the gap", |app| !app.live);
@@ -1153,17 +1164,7 @@ fn a_restart_leaves_the_person_in_their_conversation() {
     ui.settle();
     ui.tokio.block_on(running.0.stop(&running.1)).ok();
     ui.until("the gap", |app| !app.live);
-    // A slow start isn't confirmed at once on a busy computer, so look again.
-    let api = (0..5).find_map(|_| {
-        let start = lil_rune_core::connect_managed;
-        let work = start(running.0.clone(), Default::default(), &data, 0);
-        match ui.tokio.block_on(work) {
-            Err(Failure::Unconfirmed) => None,
-            result => Some(result.unwrap()),
-        }
-    });
-    let api = api.unwrap();
-    let second = api.endpoint().unwrap().clone();
+    let second = running.again(&ui, lil_rune_core::Launch::default(), &data);
     let run = second.instance_id.clone();
     ui.until("the new run", move |app| {
         let api = app.api.as_ref().filter(|_| app.live);

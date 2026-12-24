@@ -4,7 +4,7 @@
 
 use crate::{
     features::{
-        self, FEATURES, accounts, changes, composer, connection, devices, transcript, work,
+        self, FEATURES, accounts, area, changes, composer, connection, devices, transcript, work,
     },
     shell::{FRAME, MAIN_MIN, PANEL_MIN},
 };
@@ -819,7 +819,6 @@ impl App {
     /// don't say which action they mean, so another one like it that's still
     /// open keeps their word.
     fn settle(&mut self, item: &Prepared) {
-        let area = |method: &str| method.split('.').next().map(str::to_owned);
         let mut rest = self.unresolved.iter().map(|entry| &entry.item);
         let open = rest.any(|other| {
             other.request_id != item.request_id && area(&other.method) == area(&item.method)

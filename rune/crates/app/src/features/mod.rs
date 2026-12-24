@@ -138,19 +138,33 @@ fn clear(failure: &mut Option<Failure>) {
     failure.take_if(|failure| failure.uncertain());
 }
 
+/// The part of the window that says how a command like this ended.
+pub fn area(method: &str) -> &str {
+    if method.starts_with("remote.login") {
+        return "accounts";
+    }
+    match method.split('.').next().unwrap_or_default() {
+        "account" | "preferences" => "accounts",
+        "device" | "session" => "devices",
+        "project" | "section" | "sidebar" | "thread" => "sidebar",
+        "queue" | "remote" => "composer",
+        other => other,
+    }
+}
+
 impl States {
     /// What became of a command like this was found out. Its page may still
     /// say that it wasn't confirmed, next to the button that repeats it.
     pub fn settled(&mut self, method: &str) {
-        let (area, _) = method.split_once('.').unwrap_or_default();
-        match area {
-            "account" | "preferences" => self.accounts.settled(),
-            "device" | "session" => self.devices.settled(),
-            "extension" | "mcp" => self.tools.settled(method),
-            "project" | "section" | "sidebar" | "thread" => self.sidebar.settled(),
-            "remote" if method.starts_with("remote.login") => self.accounts.settled(),
-            "queue" | "remote" => self.composer.settled(),
-            "subagent" | "task" => self.work.settled(method),
+        match area(method) {
+            "accounts" => self.accounts.settled(),
+            "devices" => self.devices.settled(),
+            "extension" => self.tools.extensions.settled(),
+            "mcp" => self.tools.mcp.settled(method),
+            "sidebar" => self.sidebar.settled(),
+            "composer" => self.composer.settled(),
+            "subagent" => self.work.agents.settled(),
+            "task" => self.work.tasks.settled(),
             "client" => self.connection.settled(),
             _ => {}
         }

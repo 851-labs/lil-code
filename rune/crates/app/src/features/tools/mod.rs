@@ -40,17 +40,12 @@ pub struct State {
     /// Grants belong to a project, so nothing loads until one is picked.
     project: Option<String>,
     picker: SelectState,
-    mcp: mcp::State,
+    pub(super) mcp: mcp::State,
     call: call::State,
-    extensions: extensions::State,
+    pub(super) extensions: extensions::State,
 }
 
 impl State {
-    pub fn settled(&mut self, method: &str) {
-        self.mcp.settled(method);
-        self.extensions.settled();
-    }
-
     /// Drop everything loaded from a server. What was typed stays, and so does
     /// a run whose end isn't known.
     pub fn forget(&mut self) {

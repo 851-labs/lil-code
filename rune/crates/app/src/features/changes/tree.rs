@@ -313,7 +313,11 @@ fn compare(state: &mut Tree) {
         Intent::Stage(paths) => paths
             .iter()
             .all(|path| find(path).is_none_or(|file| file.worktree.is_none()))
-            .then(|| "Those files are staged.".to_owned()),
+            // One that isn't listed has no change at all any more.
+            .then(|| match paths.iter().all(|path| find(path).is_some()) {
+                true => "Those files are staged.".to_owned(),
+                false => "Those files have nothing left to stage.".to_owned(),
+            }),
         Intent::Unstage(paths) => paths
             .iter()
             .all(|path| find(path).is_none_or(|file| file.index.is_none()))

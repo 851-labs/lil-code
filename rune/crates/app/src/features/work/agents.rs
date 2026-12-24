@@ -95,6 +95,10 @@ pub struct Agents {
 }
 
 impl Agents {
+    pub fn settled(&mut self) {
+        crate::features::clear(&mut self.problem);
+    }
+
     #[cfg(test)]
     pub fn waiting(&self) -> bool {
         self.waiting.is_some()
