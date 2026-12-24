@@ -17,7 +17,7 @@ layer Helper.Flaky: Helper {
 }
 
 /// An owner connection that skips the handshake.
-priv fn connected(folder: str) -> Api needs { std.sys.Fs, Secrets } fails { Failure } {
+fn connected(folder: str) -> Api needs { std.sys.Fs, Secrets } fails { Failure } {
     let p = Profile.new("/profiles/a")?
     Secrets.save(sha256_hex(p.path), "{\"controlKey\":\"k\"}")?
     Api {

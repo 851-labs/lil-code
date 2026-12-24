@@ -2,9 +2,9 @@
 /// Without it they pass without checking anything. Every profile is new and disposable.
 namespace live
 
-priv fn server_program() -> str needs { std.sys.Env } { std.sys.Env.var("LIL_CODE_BIN") ?? "" }
+fn server_program() -> str needs { std.sys.Env } { std.sys.Env.var("LIL_CODE_BIN") ?? "" }
 
-priv fn new_profile(folder: std.r#test.TempDir) -> Profile needs { std.sys.Fs } fails { Failure } {
+fn new_profile(folder: std.r#test.TempDir) -> Profile needs { std.sys.Fs } fails { Failure } {
     Profile.new("${std.sys.Fs.resolve(folder.path()) ?? ""}/profile")?
 }
 

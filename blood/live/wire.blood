@@ -25,7 +25,7 @@ pub struct ThreadRecord {
     @std.Json(raw: true) pub imported: str = "null"
 }
 @derive(std.Json, Eq)
-pub struct ThreadLocation { pub kind: str, pub base: Option<str> }
+pub struct ThreadLocation { pub kind: str, @std.Json(omit_empty: true) pub base: Option<str> }
 
 @derive(std.Json, Eq)
 @std.Json(rename_all: "camelCase")
