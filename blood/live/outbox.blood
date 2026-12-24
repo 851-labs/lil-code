@@ -20,6 +20,9 @@ pub fn fresh_id() -> str needs { std.sys.Random } fails { Failure } {
     "blood-${(std.Uuid.v4() ?? fail .Invalid("This action can’t be prepared.")).text()}"
 }
 
+/// More than any server accepts in one request.
+const COMMAND_LIMIT: u64 = 67_108_864
+
 /// Unresolved commands for one server and one client identity.
 pub struct Outbox { priv folder: str }
 
@@ -57,7 +60,7 @@ pub fn Outbox.unresolved(o: Outbox) -> Vec<Prepared> needs { std.sys.Fs } {
 }
 
 priv fn read_saved(path: str) -> Option<Prepared> needs { std.sys.Fs } {
-    let read: Option<Prepared> = try { std.json.decode<Prepared>(std.sys.Fs.read_text(path)?)? }
-    read
+    let text = (read_private(path, COMMAND_LIMIT) ?? return .None) ?? return .None
+    try std.json.decode<Prepared>(text)
 }
 priv fn Outbox.path(o: Outbox, request_id: str) -> str { std.path.join(o.folder, sha256_hex(request_id)) }

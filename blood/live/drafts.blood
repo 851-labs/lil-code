@@ -10,6 +10,7 @@ pub struct DraftScope { pub device: str, pub client: str, pub project: str = "",
 @derive(std.Json)
 struct DraftArchive { version: u64, scope: DraftScope, windows: Vec<model.SavedWindow> }
 const DRAFT_VERSION: u64 = 1
+const DRAFTS_LIMIT: u64 = 67_108_864
 
 /// What the keeper of the drafts is asked for.
 enum DraftNote {
@@ -56,8 +57,7 @@ fn DraftScope.file(s: DraftScope) -> str { "${sha256_hex(std.json.encode(s))}.dr
 /// Fails for a file that is damaged or made by another version, so that nobody writes over it.
 priv fn read_drafts(folder: str, scope: DraftScope) -> Vec<model.SavedWindow> needs { std.sys.Fs } fails { Failure } {
     let path = std.path.join(folder, scope.file())
-    if !(std.sys.Fs.exists(path) ?? fail .Unreadable) { return [] }
-    let text = std.sys.Fs.read_text(path) ?? fail .Unreadable
+    let text = (read_private(path, DRAFTS_LIMIT) ?? fail .Unreadable) ?? return []
     let archive = std.json.decode<DraftArchive>(text) ?? fail .Unreadable
     if archive.version != DRAFT_VERSION || archive.scope != scope { fail .Unreadable }
     archive.windows
