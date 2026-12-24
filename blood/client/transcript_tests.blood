@@ -177,3 +177,25 @@ priv fn uses_rows_again_while_scrolling() needs { mac.UI } {
     assert row.body().string() == "let i = $i"
 }
 test "rows that scroll away are used again" { provide { std.Unsafe } { provide { mac.Live } { uses_rows_again_while_scrolling() } } }
+priv fn keeps_the_offset_of_images() needs { mac.UI } {
+    let (t, _) = test_transcript(804.0, 440.0)
+    let images = [model.ViewedImage { id: "image-$i", name: "Frame $i", width: 180, height: 120 } for i in 0..48]
+    let entries = [
+        model.Entry { id: "prompt", block: .Prompt("Compare them."), turn: .Some(model.TurnRecord { outcome: .Running }) },
+        model.Entry { id: "images", block: .Work(.Call(model.ToolCall { kind: .Images(images) })) },
+    ].to_vec()
+    let chat = model.Conversation { id: "photos", project: "Sample", title: "Photos", entries, phase: .Streaming, draft: model.sample_history()[0].draft.clone() }
+    show_chat(t, chat)
+    // Structured work says on its own that the turn runs.
+    assert t.footer.view.is_hidden() && row_count(t) == 3
+    let .Some(.Images(strip)) = row_view(t, 2) else { assert false; return }
+    assert strip.tile(47).is_none()
+    strip.focus(47)
+    assert strip.tile(47).is_some() && strip.tile(0).is_none()
+    press_line(t, 1)
+    assert row_count(t) == 2
+    press_line(t, 1)
+    let .Some(.Images(again)) = row_view(t, 2) else { assert false; return }
+    assert again.tile(47).is_some() && again.tile(0).is_none()
+}
+test "an image strip opens again where the reader left it" { provide { std.Unsafe } { provide { mac.Live } { keeps_the_offset_of_images() } } }

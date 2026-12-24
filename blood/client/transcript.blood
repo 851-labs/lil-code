@@ -97,7 +97,7 @@ pub fn Transcript.set_assets(t: Transcript, assets: TranscriptAssets) needs { ma
     let changed = t.me().edit { s =>
         let changed = s.assets.revision != assets.revision
         s.assets = assets.clone()
-        if changed { for i in 0..s.slots.len() { s.slots[i].is_current = false } }
+        if changed { for slot in mut s.slots { slot.is_current = false } }
         changed
     }
     if changed { t.position() }
