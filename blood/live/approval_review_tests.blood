@@ -35,6 +35,26 @@ test "anything unverified is refused" {
     assert read_only.review(true, 1000).approval.is_none()
 }
 
+test "nothing in an action can hide" {
+    // An Arabic number sign and a language tag have no shape of their own.
+    for hidden in ["\u{600}", "\u{e0041}"] { assert waiting(command("make${hidden}x", ""))?.review(true, 1000).approval.is_none() }
+    let change = r#"{"kind":"fileChange","cwd":"/code","changes":[{"type":"diff","path":"a","oldText":OLD,"newText":"NEW"}]}"#
+    assert waiting(change.replace("OLD", "null").replace("NEW", "a\u{e0041}"))?.review(true, 1000).details.contains(r"a\uDB40\uDC41")
+    for old in ["{}", "3", r#""b\u0000""#, r#""\u0061""#] { assert waiting(change.replace("OLD", old).replace("NEW", "a"))?.review(true, 1000).approval.is_none() }
+}
+
+test "an answer is bound to the account, project and owner it was shown with" {
+    let before = waiting(command("make test", ""))?
+    let details = before.review(true, 1000).details
+    assert before.review(true, 1000).still_shows(details, 1000)
+    let moved = waiting(command("make test", ""))?
+    moved.thread.account_id = .Some("another")
+    assert moved.review(true, 1000).approval.is_some() && !moved.review(true, 1000).still_shows(details, 1000)
+    let foreign = waiting(command("make test", ""))?
+    foreign.turns[0].thread_id = "elsewhere"
+    assert foreign.review(true, 1000).approval.is_none()
+}
+
 test "a file change stays inside the checkout" {
     let change = r#"{"kind":"fileChange","cwd":"/code","changes":[{"type":"diff","path":"PATH","oldText":null,"newText":"a"}]}"#
     assert waiting(change.replace("PATH", "src/a"))?.review(true, 1000).summary == "Create one file"
