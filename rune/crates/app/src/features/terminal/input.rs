@@ -99,7 +99,14 @@ pub fn on_ime(app: &mut App, event: &Ime, _: &mut Tx) -> bool {
         return false;
     };
     match event {
-        Ime::Preedit(text, ..) => state.composing.clone_from(text),
+        Ime::Preedit(text, ..) => {
+            state.composing.clone_from(text);
+            // It's drawn at the caret, so bring that into sight as typing does.
+            let session = state.sessions.get_mut(&id);
+            if let Some(session) = session.filter(|_| !text.is_empty()) {
+                session.screen.latest();
+            }
+        }
         Ime::Commit(text) => {
             state.composing.clear();
             session::send(app, &id, text.as_bytes());
@@ -183,7 +190,7 @@ pub fn drag(app: &mut App, id: &str, cell: (f32, f32), event: &Drag, tx: &mut Tx
     let (point, side) = session.screen.at(event.x, event.y, cell);
     let (mode, mods, button) = (session.screen.mode(), tx.mods(), tx.button());
     // Shift takes the pointer back from the program, as terminals agree.
-    if mode.intersects(TermMode::MOUSE_MODE) && !mods.shift {
+    if mode.intersects(TermMode::MOUSE_MODE) && !mods.shift && session.shell.running {
         let press = match event.phase {
             Phase::Down => Press::Down,
             Phase::Move => Press::Drag,
@@ -220,8 +227,7 @@ pub fn drag(app: &mut App, id: &str, cell: (f32, f32), event: &Drag, tx: &mut Tx
         }
         Phase::Move => {
             // Past an edge, bring more of the scrollback into view.
-            let above = session.screen.hidden(fits) - session.screen.lifted(fits);
-            let top = f32::from(above) * cell.1;
+            let top = f32::from(session.screen.above(fits)) * cell.1;
             let end = fits.map_or(event.h, |fits| top + f32::from(fits.rows) * cell.1);
             if event.y < top {
                 session.screen.scroll(1, fits);
@@ -240,6 +246,7 @@ pub fn drag(app: &mut App, id: &str, cell: (f32, f32), event: &Drag, tx: &mut Tx
 }
 
 pub fn wheel(app: &mut App, id: &str, cell: (f32, f32), event: WheelEvent) -> bool {
+    let live = app.live;
     let State {
         sessions,
         wheel,
@@ -264,13 +271,15 @@ pub fn wheel(app: &mut App, id: &str, cell: (f32, f32), event: WheelEvent) -> bo
     }
     let mode = session.screen.mode();
     let count = lines.unsigned_abs() as usize;
-    if mode.intersects(TermMode::MOUSE_MODE) && !event.mods.shift {
+    // Nobody else is there to scroll what a shorter panel hides.
+    let live = live && session.shell.running;
+    if live && mode.intersects(TermMode::MOUSE_MODE) && !event.mods.shift {
         let (point, _) = session.screen.at(event.x, event.y, cell);
         let code = if lines > 0 { 64 } else { 65 };
         if let Some(step) = keys::mouse(code, Press::Down, point, event.mods, mode) {
             session::send(app, id, &step.repeat(count.min(20)));
         }
-    } else if session.screen.alternate() {
+    } else if live && session.screen.alternate() {
         if mode.contains(TermMode::ALTERNATE_SCROLL) {
             let letter = if lines > 0 { 'A' } else { 'B' };
             let lead = if mode.contains(TermMode::APP_CURSOR) {

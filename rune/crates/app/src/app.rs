@@ -235,9 +235,9 @@ pub struct App {
     pub before: Option<(String, String)>,
     /// The notice that a press on it ended, by its part of the page. Give
     /// focus back.
-    pub give_back: Option<String>,
-    /// The unconfirmed action whose retry was pressed last.
-    pressed: Option<String>,
+    pub give_back: Vec<String>,
+    /// The unconfirmed actions whose retry was pressed.
+    pressed: Vec<String>,
     /// The page just changed, so what has focus may be on its way out.
     pub turned: bool,
     /// The notice that focus was last seen in.
@@ -334,8 +334,8 @@ impl App {
             reveal: None,
             keep: None,
             before: None,
-            give_back: None,
-            pressed: None,
+            give_back: vec![],
+            pressed: vec![],
             turned: false,
             noticed: None,
             clipped: false,
@@ -1009,7 +1009,7 @@ impl App {
             return;
         }
         let (item, epoch) = (entry.item.clone(), self.epoch);
-        self.pressed = Some(request_id.to_owned());
+        self.pressed.push(request_id.to_owned());
         let Place::At(project, _) = item.place.clone() else {
             return self.resend(api, item);
         };
@@ -1129,8 +1129,8 @@ impl App {
     fn unlist(&mut self, request_id: &str) {
         self.unresolved
             .retain(|entry| entry.item.request_id != request_id);
-        if self.pressed.as_deref() == Some(request_id) {
-            self.pressed = None;
+        if self.pressed.iter().any(|id| id == request_id) {
+            self.pressed.retain(|id| id != request_id);
             self.after_notice(format!("unresolved-{request_id}"));
         }
     }
@@ -1140,7 +1140,15 @@ impl App {
     /// nowhere to go back to it's let go: in the message box, what's typed next
     /// would be sent to an agent.
     pub fn after_notice(&mut self, notice: impl Into<String>) {
-        self.give_back = Some(notice.into());
+        self.give_back.push(notice.into());
+    }
+
+    /// Whether the banner above the page says this already. Saying it again in
+    /// every panel would leave a small window no room for anything else.
+    pub fn bannered(&self, failure: &Failure) -> bool {
+        let stream = self.stream_failure.as_ref();
+        let banner = !self.live && stream.is_some_and(|failure| !failure.is("forbidden"));
+        banner && matches!(failure, Failure::Offline)
     }
 
     /// The open section's name in the settings.

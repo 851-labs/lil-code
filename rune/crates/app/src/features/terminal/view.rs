@@ -385,7 +385,10 @@ fn terminals(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
             state
                 .refused
                 .as_ref()
-                .or(state.failure.as_ref())
+                .or(state
+                    .failure
+                    .as_ref()
+                    .filter(|failure| !app.bannered(failure)))
                 // The terminal below already says so, with the same way on.
                 .filter(|failure| !(failure.revoked() && ended))
                 .map(|failure| {
@@ -411,7 +414,7 @@ fn terminals(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
         );
     match state.current() {
         Some((id, session)) => page
-            .children(alerts(k, id, session))
+            .children(alerts(app, k, id, session))
             .child(screen(app, k, cx, layer, id, session))
             .child(footer(
                 k,
@@ -477,7 +480,7 @@ fn footer(k: &Kit, session: &Session, thread: Option<&str>, typing: bool) -> El 
 }
 
 /// Things that need attention, above the output they're about.
-fn alerts(k: &Kit, id: &str, session: &Session) -> Option<El> {
+fn alerts(app: &App, k: &Kit, id: &str, session: &Session) -> Option<El> {
     let act = |key: &str, label: &str, variant, run: fn(&mut App, &str)| {
         let id = id.to_owned();
         ui::button(k, key, label, variant, true, move |app, _| run(app, &id))
@@ -516,7 +519,8 @@ fn alerts(k: &Kit, id: &str, session: &Session) -> Option<El> {
     if let Some(failure) = &session.input_failure {
         list.push(ui::failure(k, failure));
     }
-    if let Some(failure) = &session.failure {
+    let known = |failure: &&Failure| session.retrying && app.bannered(failure);
+    if let Some(failure) = session.failure.as_ref().filter(|f| !known(f)) {
         let mut box_ = col().w_full().gap(8.0).child(ui::failure(k, failure));
         if session.retrying {
             box_ = box_.child(ui::note(k, "Trying again by itself."));
@@ -612,10 +616,10 @@ fn screen(
     let name = state.name(id);
 
     // While it can't be resized, as when disconnected, more rows than fit may be
-    // drawn. Show the ones that end at the caret, which are the newest.
+    // drawn.
     let size = session.screen.size();
     let fits = state.size;
-    let above = session.screen.hidden(fits) - session.screen.lifted(fits);
+    let above = session.screen.above(fits);
     let top = -f32::from(above) * cell.1;
 
     let mut surface = grid(columns, cell.0, cell.1, rows)
@@ -648,7 +652,7 @@ fn screen(
                 }
             }
         });
-    surface = if above > 0 {
+    surface = if session.screen.hidden(fits) > 0 {
         surface.h(f32::from(size.rows) * cell.1)
     } else {
         surface.h_full()
@@ -723,11 +727,12 @@ fn screen(
             );
         }
     }
-    let up = session.screen.offset() + usize::from(session.screen.lifted(fits));
-    if up > 0 {
-        area = area
-            .child(thumb(k, session, up, fits, cell.1))
-            .child(latest(k, id));
+    let back = session.screen.back(fits);
+    if back != 0 || above < session.screen.hidden(fits) {
+        area = area.child(thumb(k, session, fits, cell.1));
+    }
+    if back > 0 {
+        area = area.child(latest(k, id));
     }
     let edge = if focused {
         k.c.border_strong
@@ -755,12 +760,13 @@ fn screen(
 }
 
 /// Where the view is in the scrollback, shown only while away from the end.
-fn thumb(k: &Kit, session: &Session, up: usize, fits: Option<Size>, cell: f32) -> El {
+fn thumb(k: &Kit, session: &Session, fits: Option<Size>, cell: f32) -> El {
     let rows = session.screen.size().rows;
     let shown = f32::from(fits.map_or(rows, |fits| fits.rows.min(rows)));
     let hidden = f32::from(session.screen.hidden(fits));
-    let total = session.screen.history() as f32 + hidden + shown;
-    let above = total - shown - up as f32;
+    let history = session.screen.history() as f32;
+    let total = history + hidden + shown;
+    let above = history - session.screen.offset() as f32 + f32::from(session.screen.above(fits));
     let track = shown * cell;
     let length = (track * shown / total).max(16.0);
     let top = (track - length) * above / (total - shown).max(1.0);

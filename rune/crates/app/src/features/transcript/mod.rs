@@ -75,7 +75,7 @@ pub struct State {
     remote: ask::Remote,
 
     chat: Option<Chat>,
-    failure: Option<Failure>,
+    pub failure: Option<Failure>,
     older_failure: Option<Failure>,
     activity: HashMap<String, Recorded>,
     files: HashMap<String, File>,
@@ -335,7 +335,8 @@ pub fn view(app: &App, k: &Kit, cx: &mut Cx<App>, _layer: &mut Vec<El>) -> El {
         .w_full()
         .h_full()
         .children(turns::heading(app, chat, k));
-    if let Some(failure) = &state.failure {
+    let failure = state.failure.as_ref();
+    if let Some(failure) = failure.filter(|failure| !app.bannered(failure)) {
         page = page.child(strip("transcript-failure", ui::failure(k, failure)));
     }
     if let Some(news) = state.news {

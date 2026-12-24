@@ -73,8 +73,9 @@ pub struct Screen {
     quiet: Quiet,
     /// Changes whenever the picture may have.
     pub stamp: u64,
-    /// Rows a shorter panel hides, scrolled into sight past the oldest line.
-    lift: u16,
+    /// Rows a shorter panel hides, scrolled into sight past the oldest line, or
+    /// past the caret when negative.
+    lift: i32,
     pub rows: super::draw::Cache,
 }
 
@@ -152,6 +153,29 @@ impl Screen {
         self.stamp += 1;
     }
 
+    /// The program ended, so nobody draws here any more and long lines can wrap
+    /// where the panel ends. A full-screen program's lines don't wrap.
+    pub fn wrap(&mut self, size: Size) {
+        let rows = self.used();
+        let wanted = Size {
+            rows: rows.max(size.rows),
+            ..size
+        };
+        let now = self.size();
+        if self.alternate() || (now.columns, now.rows) == (wanted.columns, wanted.rows) {
+            return;
+        }
+        // Without the empty rows below, or they'd stay and push the first lines
+        // out of sight. Rows with text are never taken, since the ones below
+        // the caret would be lost.
+        self.resize(Size {
+            columns: now.columns,
+            rows,
+        });
+        self.resize(Size { rows, ..size });
+        self.resize(wanted);
+    }
+
     pub fn mode(&self) -> TermMode {
         *self.term.mode()
     }
@@ -162,44 +186,69 @@ impl Screen {
 
     // Scrollback
 
-    /// Rows from the top through the caret, or through the last text when the
-    /// caret is hidden. The same however far back the view is.
-    pub fn used(&self) -> u16 {
-        let grid = self.term.grid();
-        if self.mode().contains(TermMode::SHOW_CURSOR) {
-            return grid.cursor.point.line.0.max(0) as u16 + 1;
-        }
+    /// Rows from the top through the last text or the caret, whichever is lower.
+    /// The same however far back the view is.
+    fn used(&self) -> u16 {
         let blank = |line: i32| {
-            let cells = &grid[Line(line)][..];
+            let cells = &self.term.grid()[Line(line)][..];
             cells.iter().all(|cell| matches!(cell.c, ' ' | '\0'))
         };
         let rows = self.term.screen_lines() as i32;
         let last = (0..rows).rev().find(|line| !blank(*line));
-        last.map_or(rows, |line| line + 1) as u16
+        match self.caret() {
+            Some(caret) => caret.max(last.unwrap_or(0) as u16) + 1,
+            None => last.map_or(rows, |line| line + 1) as u16,
+        }
     }
 
-    /// Rows at the top that a shorter panel leaves out of sight.
+    /// The caret's row, unless it's hidden.
+    fn caret(&self) -> Option<u16> {
+        let shown = self.mode().contains(TermMode::SHOW_CURSOR);
+        shown.then(|| self.term.grid().cursor.point.line.0.max(0) as u16)
+    }
+
+    /// Rows that a shorter panel leaves out of sight, above and below.
     pub fn hidden(&self, fits: Option<Size>) -> u16 {
-        fits.map_or(0, |fits| self.used().saturating_sub(fits.rows))
+        let fits = fits.map_or(u16::MAX, |fits| fits.rows);
+        if fits >= self.size().rows {
+            return 0;
+        }
+        self.used().saturating_sub(fits)
     }
 
-    /// How many of those are in sight again, scrolled past the oldest line.
-    pub fn lifted(&self, fits: Option<Size>) -> u16 {
-        self.lift.min(self.hidden(fits))
+    /// How many of those are above when nobody scrolled: as many as leave the
+    /// caret in sight.
+    fn rest(&self, fits: Option<Size>) -> u16 {
+        let hidden = self.hidden(fits);
+        self.caret().map_or(hidden, |caret| hidden.min(caret))
+    }
+
+    /// How many of those are above now.
+    pub fn above(&self, fits: Option<Size>) -> u16 {
+        (i32::from(self.rest(fits)) - self.lifted(fits)) as u16
+    }
+
+    /// Rows brought into sight from above, or from below when negative.
+    fn lifted(&self, fits: Option<Size>) -> i32 {
+        let (hidden, rest) = (i32::from(self.hidden(fits)), i32::from(self.rest(fits)));
+        self.lift.clamp(rest - hidden, rest)
+    }
+
+    /// Lines the view is back from where typing goes on.
+    pub fn back(&self, fits: Option<Size>) -> i32 {
+        self.offset() as i32 + self.lifted(fits)
     }
 
     /// Lines back in time, or forward when negative. A panel that's shorter
     /// than the screen goes through every line all the same.
     pub fn scroll(&mut self, lines: i32, fits: Option<Size>) {
-        let (hidden, lift) = (i32::from(self.hidden(fits)), i32::from(self.lifted(fits)));
-        let (moved, lift) = if lines > 0 {
-            let moved = lines.min((self.history() - self.offset()) as i32);
-            (moved, (lift + lines - moved).min(hidden))
-        } else {
-            let moved = lines.saturating_add(lift).min(0);
-            (moved, (lift + lines - moved).max(0))
-        };
-        self.lift = lift as u16;
+        let (hidden, rest) = (i32::from(self.hidden(fits)), i32::from(self.rest(fits)));
+        let history = self.history() as i32;
+        let back = self.back(fits).saturating_add(lines);
+        let back = back.clamp(rest - hidden, history + rest);
+        let offset = back.clamp(0, history);
+        self.lift = back - offset;
+        let moved = offset - self.offset() as i32;
         self.term.scroll_display(Scroll::Delta(moved));
         self.stamp += 1;
     }

@@ -281,7 +281,8 @@ fn received(app: &mut App, id: &str, asked: u64, stamp: u64, result: Result<Outp
         // The size as of a read that began after any resize is the real one.
         session.resize.unclear = false;
         session.shell = output.terminal;
-        if session.screen.size() != session.shell.size() {
+        let live = behind || session.shell.running;
+        if live && session.screen.size() != session.shell.size() {
             session.screen.resize(session.shell.size());
         }
     } else {
@@ -513,6 +514,9 @@ pub fn resize(app: &mut App, id: &str) {
     let Some(session) = session(app, id) else {
         return;
     };
+    if session.drained() {
+        session.screen.wrap(size);
+    }
     let state = &mut session.resize;
     if state.refused.is_some_and(|refused| refused != size) {
         (state.refused, state.failures) = (None, 0);

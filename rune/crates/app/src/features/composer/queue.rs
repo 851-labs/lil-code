@@ -361,9 +361,11 @@ pub fn view(app: &App, k: &Kit, thread: &Thread, tall: bool) -> Option<El> {
         all = all.child(orphan);
         any = true;
     }
+    let list = state.failure.as_ref();
+    let list = list.filter(|failure| !app.bannered(failure));
     for (key, failure) in [
-        ("queue-failure", &state.failure),
-        ("queue-change-failure", &state.change_failure),
+        ("queue-failure", list),
+        ("queue-change-failure", state.change_failure.as_ref()),
     ] {
         let Some(failure) = failure else { continue };
         all = all.child(ui::failure(k, failure).key(key));

@@ -95,6 +95,7 @@ fn unread(app: &App, k: &Kit, place: Place, draft: &Draft) -> El {
             )
             .role("status"),
         ),
+        Some(failure) if app.bannered(failure) => body,
         Some(failure) => body.child(ui::failure(k, failure)),
         None => body,
     };

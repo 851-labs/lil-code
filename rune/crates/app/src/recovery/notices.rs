@@ -295,3 +295,19 @@ fn a_retry_settled_elsewhere_or_refused_gives_focus_back() {
     frames(&mut ui, 60);
     assert_eq!(ui.focused(), "Search conversations");
 }
+
+#[test]
+fn the_first_of_two_retries_gives_focus_back_too() {
+    let (mut ui, relay) = drafting(2);
+    ui.rt().focus_by_role("textbox", "Search conversations");
+    frames(&mut ui, 5);
+    waiting(&mut ui, &relay);
+    focus(&mut ui, "retry", 1);
+    ui.key(Key::Text(" ".into()));
+    frames(&mut ui, 5);
+    focus(&mut ui, "retry", 0);
+    relay.set(RELEASE);
+    ui.until("both", |app| app.unresolved.is_empty());
+    frames(&mut ui, 60);
+    assert_eq!(ui.focused(), "Search conversations");
+}

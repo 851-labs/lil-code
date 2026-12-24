@@ -42,6 +42,25 @@ fn dim(fore: Color, back: Color) -> Color {
         .unwrap_or(fore)
 }
 
+/// The same color, lighter or darker where it can't be read on `back`. Programs
+/// don't know the theme, or what's behind their words. Exactly the same color
+/// is how they hide something, so that stays.
+fn readable(fore: Color, back: Color) -> Color {
+    if fore == back || contrast(fore, back) >= READABLE {
+        return fore;
+    }
+    let (black, white) = (Color::srgb(0), Color::srgb(0xffffff));
+    let end = if contrast(black, back) > contrast(white, back) {
+        black
+    } else {
+        white
+    };
+    let steps = [0.2, 0.4, 0.6, 0.8];
+    let mut all = steps.into_iter().map(|part| fore.mix(end, part));
+    all.find(|color| contrast(*color, back) >= READABLE)
+        .unwrap_or(end)
+}
+
 /// The sixteen colors programs name. The kit has no equivalents, and each
 /// must stay readable on the terminal's background.
 const DARK: [u32; 16] = [
@@ -280,6 +299,7 @@ fn build(
     let mut decorations = vec![];
     let mut shape = Shape::new();
     let mut art = false;
+    let mut known = None;
     for (column, cell) in cells.iter().enumerate() {
         let at = column as u16;
         // A wide character's second cell takes the first one's look.
@@ -299,6 +319,13 @@ fn build(
                 .map_or(look.caret, |Rgb { r, g, b }| Color::srgb_u8(r, g, b));
             fore = look.back;
         }
+        // Shapes keep their exact color, since pictures are made of them.
+        let exact = fore;
+        fore = match known {
+            Some((pair, color)) if pair == (fore, back) => color,
+            _ => readable(fore, back),
+        };
+        known = Some(((exact, back), fore));
         if under || inverse || cell.bg != Code::Named(NamedColor::Background) {
             match fills.last_mut() {
                 Some((_, end, color)) if *end == at && *color == back => *end = at + 1,
@@ -323,7 +350,7 @@ fn build(
                 w: look.cell.0,
                 h: look.cell.1,
                 px: look.px,
-                color: fore,
+                color: exact,
             };
             if lines::draw(&mut shape, cell.c, &place).is_some() {
                 art = true;
@@ -459,6 +486,49 @@ mod tests {
                 assert!(contrast(color, look.back) >= READABLE, "{dark} {index}");
             }
             assert!(contrast(dim(look.fore, look.back), look.back) >= READABLE);
+        }
+    }
+
+    #[test]
+    fn words_on_any_color_can_be_read() {
+        use crate::features::terminal::{Size, screen::Screen};
+        let draw = |code: &str, letter: char, look: &Look| {
+            let size = Size {
+                columns: 9,
+                rows: 2,
+            };
+            let mut screen = Screen::new(size);
+            screen.feed(format!("\x1b[{code}m{letter}").as_bytes(), false);
+            let row = &rows(&screen, look, false).0[0];
+            let back = row.fills.first().map_or(look.back, |fill| fill.color);
+            (row.spans()[0].color.unwrap(), back)
+        };
+        for dark in [true, false] {
+            let look = Look::new(&Kit::neutral(dark), 2.0);
+            for code in [
+                "37;41",
+                "97;41",
+                "1;97;41",
+                "97;44",
+                "37;42",
+                "30;42",
+                "30;43",
+                "39;41",
+                "37;40",
+                "7;31",
+                "2;37;41",
+                "38;5;236",
+                "38;5;231",
+                "38;2;250;250;200",
+                "30",
+                "97",
+            ] {
+                let (fore, back) = draw(code, 'X', &look);
+                assert!(contrast(fore, back) >= READABLE, "{code} dark {dark}");
+            }
+            // What a program hides stays hidden.
+            let (fore, back) = draw("31;41", 'X', &look);
+            assert!(fore == back);
         }
     }
 }

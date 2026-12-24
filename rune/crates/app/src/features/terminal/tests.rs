@@ -751,7 +751,10 @@ fn stopping_the_server_ends_its_shells() {
     until(&mut ui, "the failure", |app| {
         app.features.terminal.current().unwrap().1.failure.is_some()
     });
-    assert!(ui.tree().contains("Trying again by itself"));
+    // The banner says it once, for every panel.
+    until(&mut ui, "the banner", |app| app.stream_failure.is_some());
+    assert!(ui.tree().contains("Reconnecting"));
+    assert!(!ui.tree().contains("Trying again by itself"));
     audit(&mut ui);
 }
 
@@ -1941,7 +1944,7 @@ fn in_sight(app: &App) -> Vec<String> {
     let state = &app.features.terminal;
     let screen = &state.current().unwrap().1.screen;
     let (rows, fits) = (screen.size().rows, state.size.unwrap().rows);
-    let above = screen.hidden(state.size) - screen.lifted(state.size);
+    let above = screen.above(state.size);
     let row = |row: u16| {
         let line = Line(i32::from(row) - screen.offset() as i32);
         let end = Column(screen.term.columns() - 1);
@@ -2023,4 +2026,139 @@ fn a_shorter_panel_scrolls_through_every_line() {
     assert_eq!(numbers(&mut ui).first(), Some(&1));
     key(&mut ui, Key::End, shift);
     assert_eq!(numbers(&mut ui), newest);
+}
+
+#[test]
+fn an_ended_terminals_long_lines_wrap_in_a_narrower_panel() {
+    let wide = |ui: &mut Ui, width: f32| {
+        ui.act(move |app| app.inspector = PaneState::new(width).range(320.0, 900.0));
+        ui.pause();
+    };
+    let (mut ui, ..) = shell();
+    ui.resize(1600.0, 900.0);
+    wide(&mut ui, 900.0);
+    until(&mut ui, "the fit", fits);
+    let line = "error: deploy failed because the bucket name is already taken by ANOTHER-ACCOUNT";
+    run(&mut ui, &format!("clear; echo '{line}'; exit 3"));
+    until(&mut ui, "the end", |app| {
+        !app.features.terminal.current().unwrap().1.shell.running
+    });
+    wide(&mut ui, 380.0);
+    ui.resize(1000.0, 700.0);
+    ui.pause();
+    let solid = |words: &str| words.replace(' ', "");
+    ui.snap("terminal-ended-narrow");
+    let rows = in_sight(ui.app());
+    assert!(solid(&rows.concat()).contains(&solid(line)), "{rows:#?}");
+    ui.resize(1600.0, 900.0);
+    wide(&mut ui, 900.0);
+    assert!(in_sight(ui.app()).iter().any(|row| row == line));
+}
+
+#[test]
+fn a_shorter_panel_reaches_text_below_the_caret() {
+    let shift = Mods {
+        shift: true,
+        ..NONE
+    };
+    for start in ["", r"\033[?1049h"] {
+        let (mut ui, ..) = shell();
+        ui.resize(1240.0, 900.0);
+        until(&mut ui, "the fit", fits);
+        run(
+            &mut ui,
+            &format!(
+                r"stty -echo; printf '{start}\033[2J\033[H'; seq 101 130; printf '\033[3;1H'; cat"
+            ),
+        );
+        until(&mut ui, "the rows", |app| shows(app, "130"));
+        ui.server.stop();
+        ui.until("the drop", |app| !app.live && app.stream_failure.is_some());
+        ui.resize(1240.0, 480.0);
+        ui.pause();
+        focus(&mut ui);
+        let first = in_sight(ui.app());
+        assert!(first.contains(&"103".to_owned()), "the caret: {first:?}");
+        let mut seen = std::collections::BTreeSet::from_iter(first.clone());
+        for step in [Key::PageDown, Key::PageDown, Key::PageDown] {
+            key(&mut ui, step, shift);
+            seen.extend(in_sight(ui.app()));
+        }
+        for step in [Key::PageUp, Key::PageUp, Key::PageUp] {
+            key(&mut ui, step, shift);
+            seen.extend(in_sight(ui.app()));
+        }
+        for row in 101..=130 {
+            assert!(seen.contains(&row.to_string()), "{start} {row}: {seen:?}");
+        }
+        ui.snap("terminal-caret-above");
+    }
+}
+
+#[test]
+fn the_wheel_scrolls_an_ended_full_screen_program() {
+    let (mut ui, ..) = shell();
+    ui.resize(1240.0, 900.0);
+    until(&mut ui, "the fit", fits);
+    run(
+        &mut ui,
+        r"printf '\033[?1049h\033[?1000h\033[2J\033[H'; seq 101 130; exit 1",
+    );
+    until(&mut ui, "the end", |app| {
+        !app.features.terminal.current().unwrap().1.shell.running
+    });
+    ui.resize(1240.0, 480.0);
+    ui.pause();
+    assert!(!in_sight(ui.app()).contains(&"101".to_owned()));
+    let (x, y) = middle(&mut ui);
+    let mut wheel = WheelEvent::default();
+    (wheel.x, wheel.y, wheel.dy, wheel.precise) = (x, y, 900.0, true);
+    ui.rt().wheel_event(wheel);
+    ui.pause();
+    assert!(in_sight(ui.app()).contains(&"101".to_owned()));
+}
+
+#[test]
+fn composing_shows_after_scrolling_back() {
+    let (mut ui, ..) = shell();
+    expect(&mut ui, "seq 1 200", "200");
+    focus(&mut ui);
+    let shift = Mods {
+        shift: true,
+        ..NONE
+    };
+    key(&mut ui, Key::PageUp, shift);
+    ui.pause();
+    ui.rt().update(|app, tx| {
+        let composing = Ime::Preedit("にほん".into(), None, vec![]);
+        assert!(super::input::on_ime(app, &composing, tx));
+    });
+    ui.settle();
+    assert!(ui.tree().contains("にほん"));
+}
+
+/// Offline, one banner says so, and leaves room for everything else.
+#[test]
+fn a_small_window_keeps_its_room_offline() {
+    let (mut ui, ..) = shell();
+    ui.resize(760.0, 480.0);
+    until(&mut ui, "the fit", fits);
+    ui.server.stop();
+    ui.until("the drop", |app| !app.live && app.stream_failure.is_some());
+    ui.act(|app| app.refresh(&crate::Hint::Everything));
+    until(&mut ui, "both failures", |app| {
+        let session = app.features.terminal.current().unwrap().1;
+        session.failure.is_some() && app.features.transcript.failure.is_some()
+    });
+    ui.pause();
+    let all = ui.rt().elements();
+    let tall = |key: &str| {
+        let found = all.iter().find(|e| e.key.as_deref() == Some(key));
+        found.unwrap().rect[3]
+    };
+    ui.snap("terminal-offline-small");
+    assert!(tall("transcript-list") >= 100.0);
+    assert!(tall("term-area") >= 200.0);
+    assert!(!ui.tree().contains("reachable"));
+    ui.audit();
 }

@@ -107,7 +107,8 @@ pub fn pass_on(app: &mut App, tx: &mut Tx) {
     }
     // By its path, since a notice that was just closed still has focus here.
     let noticed = tx.focused_path().and_then(notice_at);
-    let ended = app.give_back.take();
+    let ended = std::mem::take(&mut app.give_back);
+    let ended = |app: &App| app.noticed.as_ref().is_some_and(|at| ended.contains(at));
     match tx.focused_path() {
         Some(_) if noticed.is_some() => app.noticed = noticed,
         Some(_) if app.turned => {}
@@ -118,7 +119,7 @@ pub fn pass_on(app: &mut App, tx: &mut Tx) {
         // The page is only being rebuilt.
         None if app.back.is_some() => {}
         // The notice that had it just ended.
-        None if ended.is_some() && app.noticed == ended => {}
+        None if ended(app) => {}
         // They let go of it, or it went without a press.
         None => {
             app.before = None;
@@ -127,7 +128,7 @@ pub fn pass_on(app: &mut App, tx: &mut Tx) {
     }
     app.turned = false;
     // Only from that notice. Someone who's on another one stays there.
-    if ended.is_some() && app.noticed == ended {
+    if ended(app) {
         app.noticed = None;
         if let Some((path, key)) = app.before.clone() {
             focus_at(tx, &path, key);
