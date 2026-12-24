@@ -1,7 +1,7 @@
 //! The project's managed worktrees. One can only be removed while the server
 //! says it's clean and unused, and never by force.
 
-use super::words;
+use super::{access, words, writes};
 use crate::{App, app::Confirm, ui};
 use lil_rune_core::{
     Failure, Gate, fresh_id,
@@ -63,12 +63,10 @@ pub(super) fn load(app: &mut App) {
     if !app.allows(methods::WORKTREE_LIST, Some(&project_id)) {
         return;
     }
-    if let Some(lost) = &app.features.changes.worktrees.lost {
-        let waiting = |entry: &crate::app::Unresolved| entry.item.request_id == lost.request;
-        if !app.unresolved.iter().any(waiting) {
-            state(app).lost = None;
-        }
+    if access::ended(app, &project_id) {
+        return;
     }
+    settled_elsewhere(app, &project_id);
     let Some(ticket) = state(app).gate.begin() else {
         return;
     };
@@ -76,10 +74,11 @@ pub(super) fn load(app: &mut App) {
         project_id: project_id.clone(),
         thread_id: None,
     };
-    app.read(
+    access::read(
+        app,
         methods::WORKTREE_LIST,
         query,
-        Some(&project_id),
+        &project_id,
         move |app, result: Result<ManagedList, _>| {
             let state = state(app);
             let Some(again) = state.gate.finish(ticket) else {
@@ -101,6 +100,27 @@ pub(super) fn load(app: &mut App) {
             }
         },
     );
+}
+
+/// The recovery list in the main view can also settle a lost removal. One
+/// still unconfirmed is taken up again, even after a restart.
+fn settled_elsewhere(app: &mut App, project: &str) {
+    if let Some(lost) = &app.features.changes.worktrees.lost {
+        if writes::unconfirmed(app, &lost.request) {
+            return;
+        }
+        state(app).lost = None;
+    }
+    let waiting = writes::removal(app, project).filter(|waiting| !waiting.sending);
+    if let Some(write) = waiting.map(|waiting| waiting.write) {
+        let text = |name| write.text(name).unwrap_or_default().to_owned();
+        state(app).lost = Some(Lost {
+            thread: text("threadId"),
+            state: text("expectedState"),
+            found: None,
+            request: write.request,
+        });
+    }
 }
 
 fn compare(state: &mut Worktrees) {
@@ -128,8 +148,9 @@ fn check(app: &mut App, thread: String) {
     let Some(project_id) = project(app) else {
         return;
     };
+    let waiting = access::ended(app, &project_id) || writes::removal(app, &project_id).is_some();
     let worktrees = state(app);
-    if worktrees.busy.is_some() || worktrees.lost.is_some() {
+    if waiting || worktrees.busy.is_some() || worktrees.lost.is_some() {
         return;
     }
     worktrees.busy = Some(thread.clone());
@@ -139,12 +160,13 @@ fn check(app: &mut App, thread: String) {
         thread_id: Some(thread.clone()),
     };
     let project_scope = project_id.clone();
-    app.read(
+    access::read(
+        app,
         methods::WORKTREE_LIST,
         query,
-        Some(&project_scope),
+        &project_scope,
         move |app, result: Result<ManagedList, _>| {
-            if project(app).as_ref() != Some(&project_id) {
+            if project(app).as_ref() != Some(&project_id) || access::ended(app, &project_id) {
                 return;
             }
             state(app).busy = None;
@@ -203,6 +225,9 @@ fn remove(app: &mut App, project_id: String, thread: String, expected: String) {
     if project(app).as_ref() != Some(&project_id) || state(app).busy.is_some() {
         return;
     }
+    if writes::removal(app, &project_id).is_some() {
+        return writes::refused(app);
+    }
     let request_id = fresh_id();
     let name = title(app, &thread);
     state(app).busy = Some(thread.clone());
@@ -214,16 +239,17 @@ fn remove(app: &mut App, project_id: String, thread: String, expected: String) {
     };
     let label = format!("Remove the worktree of “{name}”");
     let scope = project_id.clone();
-    app.send(
+    writes::send(
+        app,
         methods::WORKTREE_REMOVE,
         input,
-        Some(&scope),
+        &scope,
         label,
         move |app, result| {
             if result.is_ok() {
                 app.notify("Worktree removed");
             }
-            if project(app).as_ref() != Some(&project_id) {
+            if project(app).as_ref() != Some(&project_id) || access::ended(app, &project_id) {
                 return;
             }
             let state = state(app);
@@ -292,6 +318,10 @@ pub(super) fn view(app: &App, thread: &Thread, k: &Kit) -> El {
     } else if let Some(failure) = &state.trouble {
         page = page.child(words::trouble(k, failure));
     }
+    let waiting = writes::removal(app, project);
+    if state.busy.is_none() && waiting.as_ref().is_some_and(|waiting| waiting.sending) {
+        page = page.child(ui::note(k, "A worktree is being removed.").key("elsewhere"));
+    }
     if let Some(failure) = &state.failure {
         page = page.child(words::trouble(k, failure).key("unread"));
     }
@@ -303,14 +333,27 @@ pub(super) fn view(app: &App, thread: &Thread, k: &Kit) -> El {
             "No worktrees",
             "Start a conversation in a new worktree to keep its edits apart from your own.",
         )),
-        Some(list) => page.children(list.iter().map(|tree| card(app, state, thread, tree, k))),
+        Some(list) => {
+            let free = waiting.is_none() && state.busy.is_none() && state.lost.is_none();
+            page.children(
+                list.iter()
+                    .map(|tree| card(app, state, thread, tree, free, k)),
+            )
+        }
     };
     page.key("worktrees")
         .scroll(rune::ScrollSpec::default())
         .scroll_bar(k)
 }
 
-fn card(app: &App, state: &Worktrees, open: &Thread, tree: &ManagedTree, k: &Kit) -> El {
+fn card(
+    app: &App,
+    state: &Worktrees,
+    open: &Thread,
+    tree: &ManagedTree,
+    free: bool,
+    k: &Kit,
+) -> El {
     let name = title(app, &tree.thread_id);
     let working = state.busy.as_ref() == Some(&tree.thread_id);
     let (words, detail) = match tree.state.as_str() {
@@ -332,7 +375,7 @@ fn card(app: &App, state: &Worktrees, open: &Thread, tree: &ManagedTree, k: &Kit
             "Its folder is missing, moved or can’t be read.",
         ),
         other => (
-            format!("Unknown ({other})"),
+            format!("Unknown ({})", words::name(other)),
             "This app doesn’t know this state, so it won’t offer to remove it.",
         ),
     };
@@ -372,9 +415,7 @@ fn card(app: &App, state: &Worktrees, open: &Thread, tree: &ManagedTree, k: &Kit
     actions = actions.child(row().grow(1.0));
     if safe(tree) {
         let id = tree.thread_id.clone();
-        let ready = state.busy.is_none()
-            && state.lost.is_none()
-            && app.allows(methods::WORKTREE_REMOVE, open.project_id.as_deref());
+        let ready = free && app.allows(methods::WORKTREE_REMOVE, open.project_id.as_deref());
         actions = actions.child(
             rune_kit::Button::new(if working { "Checking…" } else { "Remove…" })
                 .variant(ButtonVariant::Neutral)
@@ -396,7 +437,7 @@ fn card(app: &App, state: &Worktrees, open: &Thread, tree: &ManagedTree, k: &Kit
                 .font(k.ty.ui_medium)
                 .color(k.c.text_base)
                 .w_full()
-                .wrap(),
+                .wrap_anywhere(),
         )
         .child(
             text(facts)

@@ -136,12 +136,52 @@ pub(super) fn message(k: &Kit, title: &str, detail: &str, action: El) -> El {
         .child(action)
 }
 
-/// The first line, short enough for a menu.
+/// A path, branch or other name from a repository or GitHub, on one line with
+/// nothing hidden. Only ever for reading. What's sent keeps the original.
+pub(super) fn name(words: &str) -> String {
+    ui::visible(words)
+        .replace('\n', "\\u{A}")
+        .replace('\t', "\\u{9}")
+}
+
+/// Warns that words about to be sent hold characters a text field can't show,
+/// and spells out the first place they appear.
+pub(super) fn hidden(k: &Kit, what: &str, words: &str) -> Option<El> {
+    // Windows line endings come along with pasted text and do no harm.
+    let words = words.replace("\r\n", "\n");
+    let line = words
+        .lines()
+        .find(|line| name(line) != line.replace('\t', "\\u{9}"))?;
+    let shown = ui::visible(line);
+    let same = line.chars().zip(shown.chars()).take_while(|(a, b)| a == b);
+    let at = same.count();
+    let around: String = shown
+        .chars()
+        .skip(at.saturating_sub(40))
+        .take(120)
+        .collect();
+    Some(
+        Callout::warning()
+            .title(format!("{what} has hidden characters"))
+            .description("They’ll be sent as they are. Spelled out, it reads:")
+            .child(
+                text(around)
+                    .font(k.ty.mono)
+                    .color(k.c.text_base)
+                    .w_full()
+                    .wrap_anywhere(),
+            )
+            .build(k)
+            .role("alert"),
+    )
+}
+
+/// The first line, short enough for a menu, with nothing hidden.
 pub(super) fn brief(words: &str, limit: usize) -> String {
-    let line = words.lines().find(|line| !line.trim().is_empty());
-    let line = line.unwrap_or_default().trim();
+    let mut lines = words.lines().filter(|line| !line.trim().is_empty());
+    let line = name(lines.next().unwrap_or_default().trim());
     let mut short: String = line.chars().take(limit).collect();
-    if short.len() < line.len() {
+    if short.len() < line.len() || lines.next().is_some() {
         short.truncate(short.trim_end().len());
         short.push('…');
     }
@@ -149,7 +189,7 @@ pub(super) fn brief(words: &str, limit: usize) -> String {
 }
 
 pub(super) fn sha(commit: &str) -> String {
-    commit.chars().take(7).collect()
+    name(&commit.chars().take(7).collect::<String>())
 }
 
 pub(super) fn count(n: usize, one: &str, many: &str) -> String {

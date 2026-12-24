@@ -83,8 +83,8 @@ fn turns(app: &mut App) -> &mut Turns {
 /// watch on the conversation catches a new or finished turn, so only a full
 /// refresh reads the turns again.
 pub(super) fn refresh(app: &mut App, everything: bool) {
-    let state = turns(app);
-    if everything || !state.loaded {
+    restore::settled_elsewhere(app);
+    if everything || !turns(app).loaded {
         load(app, None);
     }
 }
@@ -424,13 +424,9 @@ fn finished(app: &App, thread: &Thread, state: &Turns, saved: &Saved, k: &Kit) -
                 "turn-file",
                 files,
                 move |entry| {
-                    if entry.cut {
-                        Some("cut short")
-                    } else {
-                        before
-                            .contains(&entry.path)
-                            .then_some("edited before this turn")
-                    }
+                    before
+                        .contains(&entry.path)
+                        .then_some("edited before this turn")
                 },
                 |app, index, tx| turns(app).files.show(index, tx),
             )
@@ -458,7 +454,7 @@ fn finished(app: &App, thread: &Thread, state: &Turns, saved: &Saved, k: &Kit) -
                     k,
                     "restore",
                     &restore::ICON,
-                    &format!("Restore {path}"),
+                    &format!("Restore {}", entry.name()),
                     move |app: &mut App, _: &mut Tx| {
                         restore::open(app, turn.clone(), path.clone());
                     },

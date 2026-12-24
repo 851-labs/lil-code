@@ -5,7 +5,7 @@
 use super::{
     patch::{self, Files},
     tree::{self, Intent, tree},
-    words,
+    typed, words, writes,
 };
 use crate::{App, ui};
 use lil_rune_core::{
@@ -16,6 +16,8 @@ use rune::{El, Tx, col, row, text};
 use rune_kit::{ButtonVariant, Callout, Divider, Kit, TextArea, TextInput};
 
 const MESSAGE_BYTES: usize = 16 * 1024;
+/// How much of a branch's name fits on the button.
+const SHOWN: usize = 24;
 
 pub(super) struct Review {
     /// The checkout exactly as shown on this page.
@@ -60,7 +62,7 @@ pub(super) fn open(app: &mut App) {
     });
 }
 
-fn commit(app: &mut App) {
+pub(super) fn commit(app: &mut App) {
     let state = tree(app);
     let same = match (&state.review, &state.status) {
         (Some(review), Some(now)) => review.status.state == now.state,
@@ -93,20 +95,18 @@ fn commit(app: &mut App) {
     };
     let label = format!("Commit “{}”", words::brief(&message, 50));
     let project = place.project.clone();
-    app.send(
+    writes::send(
+        app,
         methods::GIT_COMMIT,
         input,
-        Some(&project),
+        &project,
         label,
         move |app, result: Result<GitCommitted, _>| {
             if let Ok(made) = &result {
                 app.notify(format!("Committed {}", words::sha(&made.commit)));
+                typed(app, &place, |draft, _| draft.committed(&message));
                 if super::at(app, &place) {
-                    let state = tree(app);
-                    state.draft.message.clear();
-                    state.review = None;
-                } else if let Some((draft, _)) = app.features.changes.drafts.get_mut(&place) {
-                    draft.message.clear();
+                    tree(app).review = None;
                 }
             }
             tree::wrote(
@@ -208,6 +208,13 @@ pub(super) fn view(app: &App, k: &Kit) -> El {
                 .role("alert"),
         );
     }
+    notes.extend(words::hidden(k, "Your message", &state.draft.message.text));
+    if let Some(branch) = &review.status.branch
+        && words::brief(branch, SHOWN) != *branch
+    {
+        // The button has no room for all of it.
+        notes.push(ui::note(k, &format!("Commits to {}", words::name(branch))).wrap_anywhere());
+    }
     if review.status.truncated {
         notes.push(
             Callout::warning()
@@ -260,7 +267,7 @@ fn form(app: &App, review: &Review, ready: bool, k: &Kit) -> El {
     );
     let action = match &review.status.branch {
         _ if state.busy => "Committing…".to_owned(),
-        Some(branch) => format!("Commit to {}", words::brief(branch, 24)),
+        Some(branch) => format!("Commit to {}", words::brief(branch, SHOWN)),
         None => "Commit without a branch".into(),
     };
     let half = |field: El| field.grow(1.0).shrink().flex_basis(0.0).min_w(0.0);
@@ -350,5 +357,17 @@ fn shown_mut(app: &mut App) -> &mut Files {
 impl Review {
     pub fn busy(&self) -> bool {
         self.reading
+    }
+
+    pub fn entries(&self) -> &[patch::Entry] {
+        &self.files.entries
+    }
+
+    pub fn wraps(&self) -> bool {
+        self.files.diff.wrap()
+    }
+
+    pub fn line(&self, entry: usize, line: u32) -> Option<&str> {
+        self.files.new_line(entry, line)
     }
 }

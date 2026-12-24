@@ -5,6 +5,7 @@
 //! "Worktrees" lists the project's managed checkouts. "Pull requests" talks to
 //! GitHub through the server.
 
+mod access;
 mod patch;
 mod prefs;
 mod pulls;
@@ -14,6 +15,7 @@ mod tree;
 mod turns;
 mod words;
 mod worktrees;
+mod writes;
 
 #[cfg(test)]
 mod tests;
@@ -22,7 +24,7 @@ use crate::{App, Hint, Pane, ui};
 use lil_rune_core::{model::Thread, protocol::methods};
 use rune::{Cx, El, Tx, col, row};
 use rune_kit::{ControlSize, Kit, SegmentedControl, Select, SelectOption, SelectState};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub const METHODS: &[&str] = &[
     "changes.diff",
@@ -103,16 +105,53 @@ pub struct State {
     worktrees: worktrees::Worktrees,
     pulls: pulls::Pulls,
     prefs: prefs::Prefs,
-    /// Unsent words, kept per checkout while another conversation is open.
+    /// Unsent words, kept per checkout while it isn't the open one.
     drafts: HashMap<Place, (tree::Draft, pulls::Draft)>,
+    /// Projects whose access ended, until the person continues.
+    halted: HashSet<String>,
+    /// Changes asked for and not answered yet, whatever is on screen.
+    sending: Vec<writes::Write>,
 }
 
 impl State {
+    /// Drop everything the server sent. What the person typed stays, and
+    /// comes back only in the checkout it was typed for.
     pub fn forget(&mut self) {
+        self.stash();
+        *self = Self {
+            generation: self.generation + 1,
+            drafts: std::mem::take(&mut self.drafts),
+            ..Self::default()
+        };
+    }
+
+    /// Drop what was typed for the last server.
+    pub fn leave(&mut self) {
         *self = Self {
             generation: self.generation + 1,
             ..Self::default()
         };
+    }
+
+    /// Put away the open checkout and what was typed for it.
+    fn stash(&mut self) {
+        let (tree, commit) = self.tree.next();
+        let (pulls, request) = self.pulls.next();
+        self.tree = tree;
+        self.pulls = pulls;
+        self.worktrees = self.worktrees.next();
+        if let Some(place) = self.subject.take().and_then(|subject| subject.place) {
+            self.drafts.insert(place, (commit, request));
+        }
+    }
+
+    /// Drop what the open checkout showed, but stay in it.
+    fn unload(&mut self) {
+        let (tree, commit) = self.tree.next();
+        self.tree = tree;
+        self.tree.draft = commit;
+        self.worktrees = self.worktrees.next();
+        self.turns.restore = None;
     }
 }
 
@@ -134,27 +173,30 @@ fn follow(app: &mut App) -> bool {
     if next.is_none() || state.subject == next {
         return next.is_some();
     }
-    let old = std::mem::replace(&mut state.subject, next);
-    let (old_place, new_place) = (
-        old.and_then(|subject| subject.place),
-        state.subject.as_ref().and_then(|s| s.place.clone()),
-    );
+    let place = |subject: &Option<Subject>| subject.as_ref().and_then(|s| s.place.clone());
+    let (old, new) = (place(&state.subject), place(&next));
     state.turns = state.turns.next();
-    if old_place != new_place {
-        let (tree, commit) = state.tree.next();
-        let (pulls, request) = state.pulls.next();
-        state.tree = tree;
-        state.pulls = pulls;
-        state.worktrees = state.worktrees.next();
-        if let Some(place) = old_place {
-            state.drafts.insert(place, (commit, request));
-        }
-        if let Some((commit, request)) = new_place.and_then(|place| state.drafts.remove(&place)) {
+    if old != new {
+        state.stash();
+        if let Some((commit, request)) = new.and_then(|place| state.drafts.remove(&place)) {
             state.tree.draft = commit;
             state.pulls.draft = request;
         }
+        state.tree.prefill(&state.prefs.saved);
     }
+    state.subject = next;
     true
+}
+
+/// Change what was typed for a checkout, on screen or put away.
+fn typed(app: &mut App, place: &Place, change: impl FnOnce(&mut tree::Draft, &mut pulls::Draft)) {
+    let here = at(app, place);
+    let state = &mut app.features.changes;
+    if here {
+        change(&mut state.tree.draft, &mut state.pulls.draft);
+    } else if let Some((commit, request)) = state.drafts.get_mut(place) {
+        change(commit, request);
+    }
 }
 
 pub fn refresh(app: &mut App, hint: &Hint) {
@@ -232,6 +274,7 @@ pub fn pane(app: &App, k: &Kit, _cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
             })
             .build(k, layer)
     };
+    let mut ended = access::view(app, k);
     let body = if state.subject.as_ref().map(|s| &s.thread) != Some(&thread.thread_id) {
         ui::loading(k, "Loading changes")
     } else {
@@ -239,8 +282,10 @@ pub fn pane(app: &App, k: &Kit, _cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
             View::Conversation => turns::view(app, thread, k, layer),
             View::Tree => match unavailable(app, thread) {
                 Some((title, detail)) => ui::empty(k, title, detail),
+                None if ended.is_some() => col(),
                 None => tree::view(app, k, layer),
             },
+            View::Worktrees if ended.is_some() => col(),
             View::Worktrees => worktrees::view(app, thread, k),
             View::Pulls => match unavailable(app, thread) {
                 Some((title, detail)) => ui::empty(k, title, detail),
@@ -248,6 +293,9 @@ pub fn pane(app: &App, k: &Kit, _cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
             },
         }
     };
+    if thread.imported.is_some() || !app.owns(thread) {
+        ended = None;
+    }
     // The conversation list belongs to another feature and can arrive or move
     // on after this panel opened. A new key mounts again and reloads.
     let status = ui::status(k, &thread.status).0;
@@ -264,6 +312,7 @@ pub fn pane(app: &App, k: &Kit, _cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
                 .a11y_hidden()
                 .on_mount(|app: &mut App, _: &mut Tx| opened(app)),
         )
+        .children(ended.map(|note| note.key("ended")))
         .child(
             body.key(format!("view-{:?}", state.view))
                 .w_full()
@@ -303,14 +352,35 @@ fn unavailable(app: &App, thread: &Thread) -> Option<(&'static str, &'static str
     None
 }
 
-impl State {
-    /// Drop what was typed for the last server.
-    pub fn leave(&mut self) {
-        self.forget();
-    }
-}
-
 /// Typed text that only this window holds.
-pub fn unsaved(_app: &App) -> Vec<String> {
-    vec![]
+pub fn unsaved(app: &App) -> Vec<String> {
+    let state = &app.features.changes;
+    let here = (&state.tree.draft, &state.pulls.draft);
+    let away = state
+        .drafts
+        .values()
+        .map(|(commit, request)| (commit, request));
+    let mut counts = [
+        (0, "a commit message", "commit messages"),
+        (0, "a commit author", "commit authors"),
+        (0, "a branch name", "branch names"),
+        (0, "a pull request", "pull requests"),
+    ];
+    for (commit, request) in std::iter::once(here).chain(away) {
+        let typed = [
+            !commit.message.text.trim().is_empty(),
+            commit.author_typed(&state.prefs.saved),
+            commit.branch_typed(),
+            request.typed(),
+        ];
+        for (count, typed) in counts.iter_mut().zip(typed) {
+            count.0 += usize::from(typed);
+        }
+    }
+    let words = |(count, one, many): (usize, &str, &str)| match count {
+        0 => None,
+        1 => Some(one.to_owned()),
+        more => Some(format!("{more} {many}")),
+    };
+    counts.into_iter().filter_map(words).collect()
 }

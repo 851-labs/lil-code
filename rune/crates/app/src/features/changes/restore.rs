@@ -2,8 +2,9 @@
 //! would undo, and refuses if the file has changed since.
 
 use super::{
+    access,
     patch::{self, Files},
-    words,
+    words, writes,
 };
 use crate::{App, app::Confirm, ui};
 use lil_rune_core::{
@@ -33,6 +34,8 @@ struct Lost {
 
 /// What the file looks like now, compared with the preview.
 enum Outcome {
+    /// It was a restore from another turn, so this preview can't tell.
+    Elsewhere,
     /// Waiting for a fresh look.
     Checking,
     /// Still exactly as previewed, so nothing happened.
@@ -62,7 +65,7 @@ impl Restore {
 /// Whether this conversation's files can be restored from here at all.
 pub(super) fn possible(app: &App, thread: &Thread) -> bool {
     let project = thread.project_id.as_deref();
-    project.is_some()
+    project.is_some_and(|project| !access::ended(app, project))
         && thread.imported.is_none()
         && thread.access == Open::Known(Access::Edit)
         && thread.status.activity() == Activity::Finished
@@ -91,7 +94,54 @@ pub(super) fn open(app: &mut App, turn: String, path: String) {
         sending: false,
         lost: None,
     });
+    adopt(app);
     preview(app);
+}
+
+/// Take up an earlier restore of this file that was never confirmed, even
+/// one sent before leaving the page or restarting the app.
+fn adopt(app: &mut App) {
+    let Some(page) = &app.features.changes.turns.restore else {
+        return;
+    };
+    let Some(waiting) = writes::restore(app, &page.path).filter(|waiting| !waiting.sending) else {
+        return;
+    };
+    let here = waiting.write.text("turnId") == Some(&page.turn);
+    let lost = Lost {
+        state: waiting
+            .write
+            .text("expectedState")
+            .unwrap_or_default()
+            .to_owned(),
+        conflict: waiting
+            .failure
+            .is_some_and(|failure| failure.is("restore_conflict")),
+        outcome: if here {
+            Outcome::Checking
+        } else {
+            Outcome::Elsewhere
+        },
+        request: waiting.write.request,
+    };
+    if let Some(page) = current(app) {
+        page.lost = Some(lost);
+    }
+}
+
+/// The recovery list in the main view can also settle a lost restore.
+pub(super) fn settled_elsewhere(app: &mut App) {
+    let page = app.features.changes.turns.restore.as_ref();
+    let Some(lost) = page.and_then(|page| page.lost.as_ref()) else {
+        return;
+    };
+    if !writes::unconfirmed(app, &lost.request) {
+        if let Some(page) = current(app) {
+            page.lost = None;
+        }
+        adopt(app);
+        preview(app);
+    }
 }
 
 fn target(app: &App) -> Option<(String, String)> {
@@ -117,10 +167,11 @@ fn preview(app: &mut App) {
         turn_id: turn.clone(),
         path: path.clone(),
     };
-    app.read(
+    access::read(
+        app,
         methods::CHANGES_PREVIEW,
         query,
-        Some(&project_id),
+        &project_id,
         move |app, result| {
             let work = async move {
                 result.map(|preview: RestorePreview| {
@@ -151,14 +202,16 @@ fn settle(page: &mut Restore, result: Result<(String, String, patch::Parsed), Fa
     let before = page.preview.take();
     match result {
         Ok((action, state, files)) => {
-            if let Some(lost) = &mut page.lost {
+            if let Some(lost) = &mut page.lost
+                && !matches!(lost.outcome, Outcome::Elsewhere)
+            {
                 lost.outcome = if lost.state == state {
                     Outcome::Untouched
                 } else {
                     Outcome::Moved
                 };
-                page.failure = None;
             }
+            page.failure = None;
             page.files = Files::new(files);
             page.preview = Some((action, state));
         }
@@ -167,7 +220,9 @@ fn settle(page: &mut Restore, result: Result<(String, String, patch::Parsed), Fa
             if let Some(Lost { outcome, .. }) = &mut page.lost
                 && failure.is("stale_state")
             {
-                *outcome = Outcome::Moved;
+                if !matches!(outcome, Outcome::Elsewhere) {
+                    *outcome = Outcome::Moved;
+                }
                 page.failure = None;
             } else {
                 page.failure = Some(failure);
@@ -178,6 +233,7 @@ fn settle(page: &mut Restore, result: Result<(String, String, patch::Parsed), Fa
 
 /// What restoring does, in words. `None` when this build can't tell.
 fn plan(action: &str, path: &str) -> Option<String> {
+    let path = words::name(path);
     Some(match action {
         "replace" => format!("Puts {path} back to how it was before this turn."),
         "recreate" => format!("Brings back {path}, which this turn deleted."),
@@ -219,6 +275,9 @@ fn send(app: &mut App, turn: String, path: String, state: String) {
     let Some((thread_id, project_id)) = target(app) else {
         return;
     };
+    if writes::restore(app, &path).is_some() {
+        return writes::refused(app);
+    }
     let request_id = fresh_id();
     let Some(page) = same(app, &turn, &path) else {
         return;
@@ -236,15 +295,16 @@ fn send(app: &mut App, turn: String, path: String, state: String) {
         path: path.clone(),
         expected_state: state,
     };
-    let label = format!("Restore {path}");
-    app.send(
+    let label = format!("Restore {}", words::name(&path));
+    writes::send(
+        app,
         methods::CHANGES_RESTORE,
         input,
-        Some(&project_id),
+        &project_id,
         label,
         move |app, result| {
             if result.is_ok() {
-                app.notify(format!("Restored {path}"));
+                app.notify(format!("Restored {}", words::name(&path)));
             }
             let Some(page) = same(app, &turn, &path) else {
                 return;
@@ -291,7 +351,7 @@ pub(super) fn view(app: &App, k: &Kit) -> El {
                 |app: &mut App, _: &mut Tx| app.features.changes.turns.restore = None,
             ))
             .child(
-                text(format!("Restore {}", page.path))
+                text(format!("Restore {}", words::name(&page.path)))
                     .font(k.ty.ui_medium)
                     .color(k.c.text_base)
                     .truncate_head()
@@ -301,6 +361,12 @@ pub(super) fn view(app: &App, k: &Kit) -> El {
                     .level(2),
             ),
     );
+    // Asked for from another visit to this page, and not answered yet.
+    let elsewhere =
+        !page.sending && writes::restore(app, &page.path).is_some_and(|waiting| waiting.sending);
+    if elsewhere {
+        head = head.child(ui::note(k, "This file is already being restored.").key("elsewhere"));
+    }
     if let Some(item) = &page.lost {
         head = head.child(lost(k, item, page.gate.busy()).key("lost"));
     } else if let Some(failure) = &page.failure {
@@ -321,14 +387,15 @@ pub(super) fn view(app: &App, k: &Kit) -> El {
             head = head.child(ui::note(
                 k,
                 &format!("{plan} The changes below are undone. Anything already staged stays as it is."),
-            ).key("plan"));
+            ).wrap_anywhere().key("plan"));
         }
         Some((action, None)) => {
             head = head.child(
                 Callout::warning()
                     .title("This build can’t do this restore")
                     .description(format!(
-                        "The server described it as “{action}”, which this app doesn’t know. Update the app first."
+                        "The server described it as “{}”, which this app doesn’t know. Update the app first.",
+                        words::name(action)
                     ))
                     .build(k),
             );
@@ -337,6 +404,7 @@ pub(super) fn view(app: &App, k: &Kit) -> El {
     }
     let thread = app.thread();
     let ready = page.lost.is_none()
+        && writes::restore(app, &page.path).is_none()
         && !page.sending
         && !page.gate.busy()
         && page.failure.is_none()
@@ -440,6 +508,10 @@ fn lost(k: &Kit, lost: &Lost, checking: bool) -> El {
             "The file changed while it was being restored",
             "Both versions were kept. Look beside it for hidden files that start with .lil-restore- and compare them before doing anything else.",
         ),
+        Outcome::Elsewhere => (
+            "An earlier restore isn’t confirmed",
+            "It put this file back to before a different turn. Open the file to see what happened before restoring it again.",
+        ),
         Outcome::Checking => (
             "The restore wasn’t confirmed",
             "The file couldn’t be checked either. Open it, and look beside it for hidden files that start with .lil-restore-, before trying again.",
@@ -469,6 +541,7 @@ fn lost(k: &Kit, lost: &Lost, checking: bool) -> El {
                     page.lost = None;
                     page.failure = None;
                 }
+                adopt(app);
                 preview(app);
             },
         )))

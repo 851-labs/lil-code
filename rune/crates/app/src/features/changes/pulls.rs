@@ -3,7 +3,7 @@
 //! with the exact repository, branches and title. When its outcome is lost,
 //! the only next step is to look at GitHub.
 
-use super::{Place, at, place, tree, words};
+use super::{Place, access, at, place, tree, typed, words, writes};
 use crate::{App, app::Confirm, ui};
 use lil_rune_core::{
     Failure, Gate, fresh_id,
@@ -18,12 +18,16 @@ use rune_kit::{
     TextInput,
 };
 
+/// Where most pull requests go, filled in to start with.
+const BASE: &str = "main";
 const TITLE_BYTES: usize = 256;
 const BODY_BYTES: usize = 64 * 1024;
 
-/// Unsent words that outlive a visit to another conversation.
+/// Unsent words. They belong to one checkout and outlive the connection.
 pub(super) struct Draft {
     repository: TextEdit,
+    /// The repository filled in or saved for next time.
+    given: String,
     title: TextEdit,
     body: TextEdit,
     base: TextEdit,
@@ -34,11 +38,35 @@ impl Default for Draft {
     fn default() -> Self {
         Self {
             repository: TextEdit::default(),
+            given: String::new(),
             title: TextEdit::default(),
             body: TextEdit::default(),
-            base: TextEdit::new("main"),
+            base: TextEdit::new(BASE),
             draft: true,
         }
+    }
+}
+
+impl Draft {
+    /// GitHub has these words. Any written since then stay.
+    fn published(&mut self, title: &str, body: Option<&str>) {
+        if self.title.text.trim() == title {
+            self.title.clear();
+        }
+        if self.body.text.trim_end() == body.unwrap_or_default() {
+            self.body.clear();
+        }
+    }
+
+    pub fn typed(&self) -> bool {
+        let differs = |edit: &TextEdit, given: &str| {
+            let words = edit.text.trim();
+            !words.is_empty() && words != given
+        };
+        differs(&self.title, "")
+            || differs(&self.body, "")
+            || differs(&self.base, BASE)
+            || differs(&self.repository, &self.given)
     }
 }
 
@@ -73,7 +101,6 @@ pub(super) struct Pulls {
     detail_failure: Option<Failure>,
     /// GitHub took a different commit than the one reviewed.
     moved: Option<String>,
-    publishing: bool,
     trouble: Option<Failure>,
     lost: Option<Lost>,
     pub draft: Draft,
@@ -106,6 +133,7 @@ pub(super) fn prefill(app: &mut App) {
         && let Some(saved) = state.prefs.saved.repositories.get(&place.project)
     {
         state.pulls.draft.repository = TextEdit::new(saved.clone());
+        state.pulls.draft.given.clone_from(saved);
         if state.view == super::View::Pulls {
             load(app);
         }
@@ -115,6 +143,7 @@ pub(super) fn prefill(app: &mut App) {
 pub(super) fn opened(app: &mut App) {
     tree::refresh(app, true);
     prefill(app);
+    settled_elsewhere(app);
     let state = pulls(app);
     if state.list.is_none() {
         load(app);
@@ -131,15 +160,32 @@ pub(super) fn refresh(app: &mut App) {
     }
 }
 
+/// The recovery list in the main view can also settle a lost publication.
+/// One still unconfirmed is taken up again, even after a restart.
 fn settled_elsewhere(app: &mut App) {
-    let Some(lost) = &app.features.changes.pulls.lost else {
-        return;
-    };
-    let waiting = |entry: &crate::app::Unresolved| entry.item.request_id == lost.request;
-    if !app.unresolved.iter().any(waiting) {
+    if let Some(lost) = &app.features.changes.pulls.lost {
+        if writes::unconfirmed(app, &lost.request) {
+            return;
+        }
         pulls(app).lost = None;
         load(app);
     }
+    let waiting = writes::publication(app).filter(|waiting| !waiting.sending);
+    let Some(write) = waiting.map(|waiting| waiting.write) else {
+        return;
+    };
+    if !writes::from_here(app, &write) {
+        return;
+    }
+    let text = |name| write.text(name).unwrap_or_default().to_owned();
+    pulls(app).lost = Some(Lost {
+        repository: text("repository"),
+        head: text("head"),
+        title: text("title"),
+        found: None,
+        request: write.request,
+    });
+    look(app);
 }
 
 /// `owner/name`, or nothing if it doesn't look like one.
@@ -189,10 +235,12 @@ fn load(app: &mut App) {
         repository: repository.clone(),
         head,
     };
-    app.read(
+    let project = place.project.clone();
+    access::read(
+        app,
         methods::PULL_LIST,
         query,
-        Some(&place.project.clone()),
+        &project,
         move |app, result| {
             let state = pulls(app);
             let Some(again) = state.gate.finish(ticket) else {
@@ -218,6 +266,11 @@ fn load(app: &mut App) {
 
 /// Save a repository once GitHub has answered for it.
 fn remember(app: &mut App, place: &Place, repository: String) {
+    typed(app, place, |_, draft| {
+        if self::repository(&draft.repository.text).as_ref() == Some(&repository) {
+            draft.given = draft.repository.text.trim().to_owned();
+        }
+    });
     let saved = &mut app.features.changes.prefs.saved.repositories;
     if saved.get(&place.project) != Some(&repository) {
         saved.insert(place.project.clone(), repository);
@@ -251,10 +304,11 @@ fn read(app: &mut App, number: u32) {
         repository,
         number,
     };
-    app.read(
+    access::read(
+        app,
         methods::PULL_READ,
         query,
-        Some(&place.project),
+        &place.project,
         move |app, result| {
             let state = pulls(app);
             let Some(again) = state.detail_gate.finish(ticket) else {
@@ -279,6 +333,7 @@ fn read(app: &mut App, number: u32) {
 
 /// Exactly what would be published.
 struct Plan {
+    place: Place,
     repository: String,
     head: String,
     base: String,
@@ -290,6 +345,7 @@ struct Plan {
 
 /// What would be published, or what's missing.
 fn plan(app: &App) -> Result<Plan, &'static str> {
+    let place = place(app).ok_or("The checkout hasn’t loaded yet.")?;
     let state = &app.features.changes;
     let draft = &state.pulls.draft;
     let repository =
@@ -330,6 +386,7 @@ fn plan(app: &App) -> Result<Plan, &'static str> {
     }
     let body = draft.body.text.trim_end();
     Ok(Plan {
+        place,
         repository,
         head,
         base,
@@ -340,13 +397,9 @@ fn plan(app: &App) -> Result<Plan, &'static str> {
     })
 }
 
-/// Whether some publication is still unaccounted for, in any conversation.
+/// Whether some publication is on its way or unaccounted for, from anywhere.
 fn unsettled(app: &App) -> bool {
-    app.features.changes.pulls.lost.is_some()
-        || app
-            .unresolved
-            .iter()
-            .any(|entry| entry.item.method == methods::PULL_CREATE.name())
+    app.features.changes.pulls.lost.is_some() || writes::publication(app).is_some()
 }
 
 fn ask(app: &mut App) {
@@ -364,12 +417,15 @@ fn ask(app: &mut App) {
     app.ask(Confirm {
         title: "Publish this pull request?".into(),
         body: format!(
-            "Repository: {}\nFrom: {} at {}\nInto: {}\nTitle: {}\nKind: {kind}\n\nEveryone who can see the repository will see it, and GitHub may notify them. It can be closed later but not unpublished.",
-            plan.repository,
-            plan.head,
+            "Repository: {}\nFrom: {} at {}\nInto: {}\nTitle: {}\nDescription: {}\nKind: {kind}\n\nEveryone who can see the repository will see it, and GitHub may notify them. It can be closed later but not unpublished.",
+            words::name(&plan.repository),
+            words::name(&plan.head),
             words::sha(&plan.commit),
-            plan.base,
-            plan.title,
+            words::name(&plan.base),
+            words::name(&plan.title),
+            plan.body
+                .as_deref()
+                .map_or_else(|| "None".into(), |body| words::brief(body, 120)),
         ),
         action: "Publish".into(),
         danger: false,
@@ -378,11 +434,9 @@ fn ask(app: &mut App) {
 }
 
 fn publish(app: &mut App, plan: Plan) {
-    let Some(place) = place(app) else {
-        return;
-    };
-    if unsettled(app) || std::mem::replace(&mut pulls(app).publishing, true) {
-        return;
+    let place = plan.place;
+    if unsettled(app) || !at(app, &place) {
+        return writes::refused(app);
     }
     pulls(app).trouble = None;
     let request_id = fresh_id();
@@ -395,34 +449,35 @@ fn publish(app: &mut App, plan: Plan) {
         base: plan.base,
         expected_head: plan.commit.clone(),
         title: plan.title.clone(),
-        body: plan.body,
+        body: plan.body.clone(),
         draft: plan.draft,
         publish: true,
     };
     let label = format!(
         "Publish “{}” to {}",
         words::brief(&plan.title, 50),
-        plan.repository
+        words::name(&plan.repository)
     );
     let project = place.project.clone();
-    app.send(
+    writes::send(
+        app,
         methods::PULL_CREATE,
         input,
-        Some(&project),
+        &project,
         label,
         move |app, result: Result<PublishedPull, _>| {
             if let Ok(made) = &result {
                 app.notify(format!("Published pull request #{}", made.pull.number));
+                typed(app, &place, |_, draft| {
+                    draft.published(&plan.title, plan.body.as_deref());
+                });
             }
             if !at(app, &place) {
                 return;
             }
             let state = pulls(app);
-            state.publishing = false;
             match result {
                 Ok(made) => {
-                    state.draft.title.clear();
-                    state.draft.body.clear();
                     state.moved = (!made.head_matches).then(|| {
                         format!(
                             "The branch moved while this was being published. It starts at {}, not {} which you reviewed.",
@@ -471,10 +526,11 @@ fn look(app: &mut App) {
         repository: lost.repository.clone(),
         head: Some(lost.head.clone()),
     };
-    app.read(
+    access::read(
+        app,
         methods::PULL_LIST,
         query,
-        Some(&place.project),
+        &place.project,
         move |app, result: Result<PullList, _>| {
             if let Some(lost) = &mut pulls(app).lost
                 && lost.request == request
@@ -603,7 +659,10 @@ fn rows(k: &Kit, state: &Pulls, list: &PullList, mut page: El) -> El {
     if list.pulls.is_empty() {
         let filter = state.asked.as_ref().and_then(|(_, head)| head.as_ref());
         let detail = match filter {
-            Some(branch) => format!("GitHub has no open pull request from {branch}."),
+            Some(branch) => format!(
+                "GitHub has no open pull request from {}.",
+                words::name(branch)
+            ),
             None => "GitHub has no open pull requests in this repository.".into(),
         };
         return page.child(ui::empty(k, "None open", &detail));
@@ -633,10 +692,10 @@ fn pull_row(k: &Kit, pull: &Pull) -> El {
         .role("button")
         .label(format!(
             "#{number} {}, {}, {} into {}",
-            pull.title,
+            words::name(&pull.title),
             standing(pull),
-            pull.head,
-            pull.base
+            words::name(&pull.head),
+            words::name(&pull.base)
         ))
         .w_full()
         .px(8.0)
@@ -649,22 +708,26 @@ fn pull_row(k: &Kit, pull: &Pull) -> El {
                 .w_full()
                 .gap(8.0)
                 .child(
-                    text(pull.title.clone())
+                    text(words::name(&pull.title))
                         .font(k.ty.ui_medium)
                         .color(k.c.text_base)
                         .grow(1.0)
                         .shrink()
                         .min_w(0.0)
-                        .wrap(),
+                        .wrap_anywhere(),
                 )
                 .child(badge(k, pull)),
         )
         .child(
-            text(format!("#{number} · {} → {}", pull.head, pull.base))
-                .font(k.ty.small)
-                .color(k.c.text_muted)
-                .w_full()
-                .wrap(),
+            text(format!(
+                "#{number} · {} → {}",
+                words::name(&pull.head),
+                words::name(&pull.base)
+            ))
+            .font(k.ty.small)
+            .color(k.c.text_muted)
+            .w_full()
+            .wrap_anywhere(),
         )
         .on_press(move |app: &mut App, _: &mut Tx| {
             pulls(app).moved = None;
@@ -674,7 +737,7 @@ fn pull_row(k: &Kit, pull: &Pull) -> El {
 
 /// GitHub's word for it, in plain case. An unfamiliar one is kept.
 fn plain(word: &str) -> String {
-    let words = word.replace('_', " ").to_lowercase();
+    let words = words::name(&word.replace('_', " ").to_lowercase());
     let mut letters = words.chars();
     letters.next().map_or_else(String::new, |first| {
         first.to_uppercase().chain(letters).collect()
@@ -701,7 +764,7 @@ fn badge(k: &Kit, pull: &Pull) -> El {
 
 /// Only a GitHub address is ever opened, whatever the server sent.
 fn safe_url(url: &str) -> bool {
-    url.starts_with("https://github.com/") && !url.contains(char::is_whitespace)
+    url.starts_with("https://github.com/") && url.chars().all(|c| c.is_ascii_graphic())
 }
 
 fn github_button(k: &Kit, key: &str, url: &str) -> El {
@@ -756,7 +819,7 @@ fn small(k: &Kit, words: impl Into<String>) -> El {
         .font(k.ty.small)
         .color(k.c.text_muted)
         .w_full()
-        .wrap()
+        .wrap_anywhere()
 }
 
 fn subhead(k: &Kit, words: &str) -> El {
@@ -802,13 +865,13 @@ fn details(app: &App, number: u32, k: &Kit) -> El {
                 .w_full()
                 .gap(8.0)
                 .child(
-                    text(pull.title.clone())
+                    text(words::name(&pull.title))
                         .font(k.ty.body_medium)
                         .color(k.c.text_base)
                         .grow(1.0)
                         .shrink()
                         .min_w(0.0)
-                        .wrap(),
+                        .wrap_anywhere(),
                 )
                 .child(badge(k, pull)),
         )
@@ -852,12 +915,12 @@ fn details(app: &App, number: u32, k: &Kit) -> El {
     let body = if details.body.trim().is_empty() {
         small(k, "No description.")
     } else {
-        text(details.body.clone())
+        text(ui::visible(&details.body))
             .font(k.ty.ui)
             .color(k.c.text_base)
             .selectable(true)
             .w_full()
-            .wrap()
+            .wrap_anywhere()
     };
     page = page.child(Divider::horizontal().build(k)).child(body);
     page = page
@@ -871,15 +934,15 @@ fn details(app: &App, number: u32, k: &Kit) -> El {
 fn origin(pull: &Pull) -> String {
     let from = match &pull.head_repository {
         Some(other) if !other.eq_ignore_ascii_case(&pull.repository) => {
-            format!("{other}:{}", pull.head)
+            words::name(&format!("{other}:{}", pull.head))
         }
-        Some(_) => pull.head.clone(),
-        None => format!("{} (its repository was deleted)", pull.head),
+        Some(_) => words::name(&pull.head),
+        None => format!("{} (its repository was deleted)", words::name(&pull.head)),
     };
     format!(
         "{} · {from} → {} · {}",
-        pull.repository,
-        pull.base,
+        words::name(&pull.repository),
+        words::name(&pull.base),
         words::sha(&pull.head_oid)
     )
 }
@@ -912,13 +975,13 @@ fn checks(k: &Kit, details: &PullDetails) -> El {
                 .w_full()
                 .gap(8.0)
                 .child(
-                    text(check.name.clone())
+                    text(words::name(&check.name))
                         .font(k.ty.small)
                         .color(k.c.text_base)
                         .grow(1.0)
                         .shrink()
                         .min_w(0.0)
-                        .wrap(),
+                        .wrap_anywhere(),
                 )
                 .child(text(plain(result)).font(k.ty.small).color(color)),
         );
@@ -955,7 +1018,7 @@ fn reviews(k: &Kit, details: &PullDetails) -> El {
 }
 
 fn review(k: &Kit, thread: &ReviewThread) -> El {
-    let mut place = thread.path.clone();
+    let mut place = words::name(&thread.path);
     if let Some(line) = thread.line {
         place.push_str(&format!(":{line}"));
     }
@@ -979,17 +1042,17 @@ fn review(k: &Kit, thread: &ReviewThread) -> El {
                 .w_full()
                 .gap(2.0)
                 .child(
-                    text(author.to_owned())
+                    text(words::name(author))
                         .font(k.ty.small)
                         .color(k.c.text_muted),
                 )
                 .child(
-                    text(comment.body.clone())
+                    text(ui::visible(&comment.body))
                         .font(k.ty.ui)
                         .color(k.c.text_base)
                         .selectable(true)
                         .w_full()
-                        .wrap(),
+                        .wrap_anywhere(),
                 ),
         );
     }
@@ -1020,22 +1083,37 @@ fn create(app: &App, k: &Kit) -> El {
     let mut page = col().child(back(k, "New pull request"));
     if let Some(lost) = &state.lost {
         page = page.child(unknown(k, lost).key("lost"));
-    } else if unsettled(app) {
-        page = page.child(
+    } else if let Some(waiting) = writes::publication(app) {
+        let elsewhere = !writes::from_here(app, &waiting.write);
+        let title = "Another pull request isn’t confirmed";
+        page = page.children((elsewhere || !waiting.sending).then(|| {
             Callout::warning()
-                .title("Another pull request isn’t confirmed")
-                .description("Check GitHub, then settle it in the list above the conversation before publishing again.")
-                .build(k),
-        );
+                .title(if waiting.sending { "Another pull request is being published" } else { title })
+                .description(if waiting.sending {
+                    "Wait for it to finish before publishing this one."
+                } else {
+                    "Check GitHub, then settle it in the list above the conversation before publishing again."
+                })
+                .build(k)
+        }));
     }
     if let Some(failure) = &state.trouble {
         page = page.child(words::trouble(k, failure));
     }
+    page = page
+        .children(
+            words::hidden(k, "The title", &draft.title.text).map(|note| note.key("odd-title")),
+        )
+        .children(
+            words::hidden(k, "The description", &draft.body.text).map(|note| note.key("odd-body")),
+        );
     let from = match status {
         None => "Reading the checkout…".to_owned(),
         Some(status) => match (&status.branch, &status.head) {
-            (Some(branch), Some(head)) => format!("{branch} at {}", words::sha(head)),
-            (Some(branch), None) => format!("{branch}, no commits yet"),
+            (Some(branch), Some(head)) => {
+                format!("{} at {}", words::name(branch), words::sha(head))
+            }
+            (Some(branch), None) => format!("{}, no commits yet", words::name(branch)),
             (None, _) => "Not on a branch".into(),
         },
     };
@@ -1092,7 +1170,9 @@ fn create(app: &App, k: &Kit) -> El {
     if dirty {
         page = page.child(small(k, "Uncommitted changes won’t be part of it."));
     }
-    let ready = plan.is_ok() && !state.publishing && !unsettled(app);
+    let publishing = writes::publication(app)
+        .is_some_and(|waiting| waiting.sending && writes::from_here(app, &waiting.write));
+    let ready = plan.is_ok() && !unsettled(app);
     page = page.child(
         row()
             .w_full()
@@ -1107,7 +1187,7 @@ fn create(app: &App, k: &Kit) -> El {
             .child(ui::button(
                 k,
                 "pull-publish",
-                if state.publishing {
+                if publishing {
                     "Publishing…"
                 } else {
                     "Publish…"
@@ -1126,18 +1206,18 @@ fn unknown(k: &Kit, lost: &Lost) -> El {
     let about = format!("“{}” may already be public.", words::brief(&lost.title, 60));
     let mut actions = row().w_full().pt(6.0).gap(6.0).flex_wrap();
     note = match &lost.found {
-        None => note.description(format!("{about} Asking GitHub what it has for {}.", lost.head)),
+        None => note.description(format!("{about} Asking GitHub what it has for {}.", words::name(&lost.head))),
         Some(Err(failure)) => {
             let why = words::explain(failure)
                 .map_or_else(|| failure.to_string(), |(title, _)| format!("{title}."));
             note.description(format!(
                 "{about} {why} Look at {} on GitHub yourself.",
-                lost.repository
+                words::name(&lost.repository)
             ))
         }
         Some(Ok(found)) if found.is_empty() => note.description(format!(
             "{about} GitHub shows no open pull request from {} right now. It can take a moment to appear.",
-            lost.head
+            words::name(&lost.head)
         )),
         Some(Ok(found)) => {
             for pull in found {
@@ -1161,7 +1241,7 @@ fn unknown(k: &Kit, lost: &Lost) -> El {
             note.description(format!(
                 "{about} GitHub shows {} open from {}.",
                 words::count(found.len(), "pull request", "pull requests"),
-                lost.head
+                words::name(&lost.head)
             ))
         }
     };
@@ -1194,8 +1274,7 @@ fn unknown(k: &Kit, lost: &Lost) -> El {
             lost.found.is_some(),
             move |app, _| {
                 app.dismiss(&request);
-                pulls(app).lost = None;
-                load(app);
+                settled_elsewhere(app);
             },
         ));
     note.child(actions).build(k).role("alert")
