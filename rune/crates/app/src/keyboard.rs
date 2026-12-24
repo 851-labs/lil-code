@@ -130,3 +130,108 @@ fn forms_take_focus_and_give_it_back() {
     ui.space("button", "Cancel");
     focused(&mut ui, "Add connection");
 }
+
+#[track_caller]
+fn on(ui: &mut Ui, thread: &str) {
+    assert_eq!(ui.app().thread_id(), Some(thread));
+}
+
+#[test]
+fn conversations_are_walked_and_revisited_from_the_keyboard() {
+    let mut ui = Ui::start();
+    let start = |prompt: &str| {
+        let made = ui.call(
+            "thread.start",
+            json!({"requestId": prompt, "agent": "fake", "access": "none", "prompt": prompt}),
+        );
+        made["threadId"].as_str().unwrap().to_owned()
+    };
+    for prompt in ["one", "two", "three"] {
+        start(prompt);
+    }
+    // Finishing a turn moves its conversation, so wait for them all.
+    ui.until("the list", |app| {
+        let done = |t: &lil_rune_core::model::Thread| {
+            t.status.activity() == lil_rune_core::model::Activity::Finished
+        };
+        crate::features::sidebar::listed(app).count() == 3 && app.shared.threads.iter().all(done)
+    });
+    let ids: Vec<String> = crate::features::sidebar::listed(ui.app())
+        .map(str::to_owned)
+        .collect();
+    let press = |ui: &mut Ui, key: char, shift: bool| {
+        ui.rt().key(KeyEvent {
+            key: Key::Command(key),
+            mods: Mods {
+                cmd: true,
+                logo: true,
+                shift,
+                ..Mods::default()
+            },
+        });
+        ui.settle();
+    };
+
+    // Typed text and its keyboard focus don't get in the way.
+    ui.fill("Message", "half a thought");
+    press(&mut ui, ']', true);
+    on(&mut ui, &ids[0]);
+    focused(&mut ui, "Message");
+    press(&mut ui, ']', true);
+    on(&mut ui, &ids[1]);
+    press(&mut ui, '3', false);
+    on(&mut ui, &ids[2]);
+    // The ends stop, and a place with nothing in it does nothing.
+    press(&mut ui, ']', true);
+    press(&mut ui, '9', false);
+    on(&mut ui, &ids[2]);
+    press(&mut ui, '[', true);
+    on(&mut ui, &ids[1]);
+
+    press(&mut ui, '[', false);
+    on(&mut ui, &ids[2]);
+    press(&mut ui, '[', false);
+    press(&mut ui, '[', false);
+    on(&mut ui, &ids[0]);
+    press(&mut ui, '[', false);
+    assert_eq!(ui.app().route, Route::New);
+    assert!(ui.tree().contains("half a thought"));
+    press(&mut ui, '[', false);
+    assert_eq!(ui.app().route, Route::New);
+    press(&mut ui, ']', false);
+    on(&mut ui, &ids[0]);
+
+    // Going somewhere new forgets the way forward.
+    section(&mut ui, Section::Tasks);
+    press(&mut ui, ']', false);
+    assert_eq!(ui.app().route, Route::Settings(Section::Tasks));
+    press(&mut ui, '[', false);
+    on(&mut ui, &ids[0]);
+    press(&mut ui, ']', false);
+    // Announcements take turns.
+    let mut said = vec![];
+    for _ in 0..60 {
+        said.append(&mut ui.said());
+        ui.settle();
+    }
+    assert!(said.iter().any(|w| w == "Tasks settings"), "{said:?}");
+    focused(&mut ui, "Tasks");
+
+    // Nothing moves behind a question, or after the server is gone.
+    ui.act(|app| {
+        app.ask(crate::app::Confirm {
+            title: "Sure?".into(),
+            body: "Really.".into(),
+            action: "Yes".into(),
+            danger: false,
+            run: Box::new(|_| {}),
+        });
+    });
+    press(&mut ui, '[', false);
+    assert_eq!(ui.app().route, Route::Settings(Section::Tasks));
+    ui.act(|app| {
+        app.confirm = None;
+        app.disconnect();
+        assert!(!app.back() && !app.forward());
+    });
+}

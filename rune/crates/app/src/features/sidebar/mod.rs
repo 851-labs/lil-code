@@ -12,6 +12,7 @@ mod tests;
 
 use crate::{App, Hint, Route, Section};
 use actions::{Edit, Mark, Subject};
+pub use column::listed;
 use lil_rune_core::Failure;
 use order::{Group, Row};
 use rune::{Cx, El, TextEdit};

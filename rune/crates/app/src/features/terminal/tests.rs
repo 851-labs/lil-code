@@ -5,7 +5,7 @@ use super::{
     screen::{Screen, Size},
     session::Gap,
 };
-use crate::{App, Pane, shell, testing::Ui};
+use crate::{App, Pane, testing::Ui};
 use alacritty_terminal::term::TermMode;
 use lil_rune_core::{
     Api, connect_direct, fresh_id, model,
@@ -840,7 +840,6 @@ fn a_conversation_with_its_own_checkout_gets_shells_there() {
 #[test]
 fn window_shortcuts_pass_through_and_the_rest_reaches_the_program() {
     let (mut ui, ..) = shell();
-    ui.rt().on_key = shell::spec().on_key;
     let sent = attempts(&mut ui, "terminal.input");
     let mods = Mods { alt: true, ..CMD };
     key(&mut ui, Key::Command('i'), mods);

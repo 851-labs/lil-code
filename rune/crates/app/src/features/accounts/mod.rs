@@ -29,7 +29,7 @@ use serde_json::Value;
 use std::collections::{BTreeMap, VecDeque};
 
 pub use agents::{InspectedModel, Inspection, inspect};
-pub use shortcuts::{Action, command};
+pub use shortcuts::{Action, command, place};
 
 /// Every method this feature owns, each reachable from its views.
 pub const METHODS: &[&str] = &[

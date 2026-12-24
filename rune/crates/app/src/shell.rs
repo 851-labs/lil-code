@@ -117,10 +117,34 @@ fn on_key(app: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
     if app.api.is_none() || app.confirm.is_some() {
         return false;
     }
-    match accounts::command(app, key) {
+    let action = accounts::command(app, key);
+    if action.is_none() {
+        let id = accounts::place(app, key).and_then(|place| sidebar::listed(app).nth(place));
+        return match id.map(str::to_owned) {
+            Some(id) => {
+                app.open_thread(id);
+                settle(app, tx);
+                true
+            }
+            None => false,
+        };
+    }
+    match action {
         Some(accounts::Action::NewThread) => {
             app.go(Route::New);
             tx.focus_when_shown("composer-text", false);
+        }
+        Some(accounts::Action::Next) => step(app, true, tx),
+        Some(accounts::Action::Previous) => step(app, false, tx),
+        Some(accounts::Action::Back) => {
+            if app.back() {
+                settle(app, tx);
+            }
+        }
+        Some(accounts::Action::Forward) => {
+            if app.forward() {
+                settle(app, tx);
+            }
         }
         Some(accounts::Action::Settings) => app.go(Route::Settings(Section::General)),
         Some(accounts::Action::Sidebar) if app.crowded() => app.inspector.set_open(false),
@@ -130,6 +154,41 @@ fn on_key(app: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
         None => return false,
     }
     true
+}
+
+/// Open the conversation below or above the open one, as listed.
+fn step(app: &mut App, down: bool, tx: &mut Tx) {
+    let ids: Vec<_> = sidebar::listed(app).collect();
+    let here = ids.iter().position(|id| Some(*id) == app.thread_id());
+    let next = match (here, down) {
+        (Some(here), true) => ids.get(here + 1),
+        (Some(here), false) => here.checked_sub(1).and_then(|place| ids.get(place)),
+        (None, true) => ids.first(),
+        (None, false) => ids.last(),
+    };
+    if let Some(id) = next.map(|id| (*id).to_owned()) {
+        app.open_thread(id);
+        settle(app, tx);
+    }
+}
+
+/// After moving by keyboard, say where that led and put the keyboard there.
+fn settle(app: &mut App, tx: &mut Tx) {
+    let (name, key) = match &app.route {
+        Route::New => ("New conversation".into(), "composer-text".into()),
+        Route::Thread(_) => (
+            app.thread()
+                .map_or_else(|| "Conversation".into(), |t| ui::visible(&t.title)),
+            "composer-text".into(),
+        ),
+        Route::Settings(section) => {
+            let name = Section::ALL.iter().find(|(item, _)| item == section);
+            let name = name.map_or("Settings", |(_, name)| name);
+            (format!("{name} settings"), format!("settings-tab-{name}"))
+        }
+    };
+    app.say.push(name);
+    tx.focus_when_shown(key, tx.by_keys());
 }
 
 /// Asked when the window closes or the app quits.

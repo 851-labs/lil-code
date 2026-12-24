@@ -217,10 +217,19 @@ fn search(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
 
 /// The first conversation in the list as drawn.
 fn first(app: &App) -> Option<String> {
-    app.features.sidebar.rows.iter().find_map(|row| match row {
-        Row::Thread { id, .. } => Some(id.clone()),
-        Row::Heading { .. } => None,
-    })
+    listed(app).next().map(str::to_owned)
+}
+
+/// The conversations on show, from the top. Closed groups are left out.
+pub fn listed(app: &App) -> impl Iterator<Item = &str> {
+    app.features
+        .sidebar
+        .rows
+        .iter()
+        .filter_map(|row| match row {
+            Row::Thread { id, .. } => Some(id.as_str()),
+            Row::Heading { .. } => None,
+        })
 }
 
 /// What couldn't be read or shown. Hiding it would look like data loss.

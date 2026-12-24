@@ -12,18 +12,38 @@ use std::collections::BTreeMap;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     NewThread,
+    Next,
+    Previous,
+    Back,
+    Forward,
     Settings,
     Sidebar,
     Panel,
 }
 
+/// How many actions can be given other keys.
+const COUNT: usize = 8;
+
 impl Action {
-    pub const ALL: [Self; 4] = [Self::NewThread, Self::Settings, Self::Sidebar, Self::Panel];
+    pub const ALL: [Self; COUNT] = [
+        Self::NewThread,
+        Self::Next,
+        Self::Previous,
+        Self::Back,
+        Self::Forward,
+        Self::Settings,
+        Self::Sidebar,
+        Self::Panel,
+    ];
 
     /// The shared name after `shortcut.`.
     fn key(self) -> &'static str {
         match self {
             Self::NewThread => "newThread",
+            Self::Next => "nextItem",
+            Self::Previous => "previousItem",
+            Self::Back => "back",
+            Self::Forward => "forward",
             Self::Settings => "settings",
             Self::Sidebar => "sidebar",
             Self::Panel => "inspector",
@@ -33,6 +53,10 @@ impl Action {
     fn name(self) -> &'static str {
         match self {
             Self::NewThread => "New conversation",
+            Self::Next => "Next conversation",
+            Self::Previous => "Previous conversation",
+            Self::Back => "Go back",
+            Self::Forward => "Go forward",
             Self::Settings => "Open settings",
             Self::Sidebar => "Show or hide the sidebar",
             Self::Panel => "Show or hide the panel",
@@ -42,6 +66,10 @@ impl Action {
     fn usual(self) -> &'static str {
         match self {
             Self::NewThread => "cmd+n",
+            Self::Next => "cmd+shift+]",
+            Self::Previous => "cmd+shift+[",
+            Self::Back => "cmd+[",
+            Self::Forward => "cmd+]",
             Self::Settings => "cmd+,",
             Self::Sidebar => "cmd+shift+b",
             Self::Panel => "cmd+alt+i",
@@ -72,9 +100,29 @@ const RESERVED: [(&str, &str); 13] = [
 
 #[derive(Default)]
 pub(super) struct Recorders {
-    states: [ShortcutRecorderState; 4],
+    states: [ShortcutRecorderState; COUNT],
     /// What the last refused chord already does.
     clash: Option<String>,
+}
+
+/// Which conversation ⌘1 to ⌘9 opens, counted down the list from zero. These
+/// can't be reassigned, and a shared shortcut on the same keys wins.
+pub fn place(app: &App, key: &KeyEvent) -> Option<usize> {
+    if recording(app) {
+        return None;
+    }
+    (1..=9usize).find_map(|n| {
+        parse(&format!("cmd+{n}"))?
+            .to_chord()
+            .matches(key)
+            .then_some(n - 1)
+    })
+}
+
+/// While recording, the chord belongs to the recorder.
+fn recording(app: &App) -> bool {
+    let states = &app.features.accounts.recorders.states;
+    states.iter().any(ShortcutRecorderState::is_recording)
 }
 
 /// Read a stored value. Other apps may write `Command-N`.
@@ -107,15 +155,7 @@ fn keys(shared: Option<&BTreeMap<String, String>>, action: Action) -> Option<Sho
 
 /// The action a key press should run, using the shared shortcuts.
 pub fn command(app: &App, key: &KeyEvent) -> Option<Action> {
-    // While recording, the chord belongs to the recorder.
-    if app
-        .features
-        .accounts
-        .recorders
-        .states
-        .iter()
-        .any(ShortcutRecorderState::is_recording)
-    {
+    if recording(app) {
         return None;
     }
     let shared = app.shared.preferences.as_ref().map(|p| &p.shortcuts);
@@ -141,6 +181,10 @@ fn conflict(
         .find(|(keys, _)| parse(keys).as_ref() == Some(wanted))
     {
         return Some((*what).into());
+    }
+    let digit = |n: u8| parse(&format!("cmd+{n}")).as_ref() == Some(wanted);
+    if (1..=9).any(digit) {
+        return Some("Open a conversation by its place in the list".into());
     }
     if let Some(other) = Action::ALL
         .into_iter()
@@ -278,6 +322,10 @@ pub(super) fn view(app: &App, k: &Kit, shared: &BTreeMap<String, String>) -> El 
             );
         }
     }
+    list = list.child(ui::note(
+        k,
+        "⌘1 to ⌘9 open the first nine conversations in the list.",
+    ));
     let foreign: Vec<_> = shared
         .iter()
         .filter(|(name, _)| Action::ALL.iter().all(|known| known.key() != *name))
@@ -362,6 +410,7 @@ mod tests {
         };
         assert_eq!(find(&[], "cmd+,").as_deref(), Some("Open settings"));
         assert_eq!(find(&[], "cmd+c").as_deref(), Some("Copy"));
+        assert!(find(&[], "cmd+4").is_some() && find(&[], "cmd+0").is_none());
         assert_eq!(
             find(&[("send", "Command-Return")], "cmd+enter").as_deref(),
             Some("send in another app")

@@ -73,12 +73,12 @@ impl Ui {
                 let app = rune::App::new_with(spec, move || app);
                 Driver::Drawn(Box::new(app.headless_stepper(config).unwrap()), dir.into())
             }
-            None => Driver::Plain(Box::new(Runtime::new(
-                app,
-                shell::view,
-                SIZE,
-                Env::new(true, 2.0),
-            ))),
+            None => {
+                let mut rt = Runtime::new(app, shell::view, SIZE, Env::new(true, 2.0));
+                // The window's own shortcuts, as in the real app.
+                rt.on_key = shell::spec().on_key;
+                Driver::Plain(Box::new(rt))
+            }
         };
         let mut ui = Self {
             driver,

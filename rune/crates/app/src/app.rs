@@ -20,6 +20,9 @@ use serde_json::Value;
 use std::{cell::Cell, path::PathBuf, sync::Arc, time::SystemTime};
 use tokio::{runtime::Runtime, task::AbortHandle};
 
+/// How many places Back remembers.
+const TRAIL: usize = 50;
+
 /// What the main area shows.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Route {
@@ -156,6 +159,9 @@ pub struct App {
     pub revoked: bool,
 
     pub route: Route,
+    /// Where Back and Forward lead, nearest last.
+    behind: Vec<Route>,
+    ahead: Vec<Route>,
     pub pane: Pane,
     pub sidebar_pane: PaneState,
     pub inspector: PaneState,
@@ -222,6 +228,8 @@ impl App {
             stream_failure: None,
             revoked: false,
             route: Route::New,
+            behind: vec![],
+            ahead: vec![],
             pane: Pane::default(),
             sidebar_pane: PaneState::new(264.0).range(200.0, 420.0),
             inspector: PaneState::new(440.0).range(PANEL_MIN, 900.0).collapsed(),
@@ -298,6 +306,8 @@ impl App {
         self.live = false;
         self.stream_failure = None;
         self.route = Route::New;
+        self.behind.clear();
+        self.ahead.clear();
         self.shared = Shared::default();
         self.unresolved.clear();
         self.confirm = None;
@@ -353,7 +363,38 @@ impl App {
         if self.route == route {
             return;
         }
-        self.route = route;
+        self.ahead.clear();
+        let from = std::mem::replace(&mut self.route, route);
+        self.behind.push(from);
+        if self.behind.len() > TRAIL {
+            self.behind.remove(0);
+        }
+        self.arrived();
+    }
+
+    /// Return to where the person was. False when there's nowhere to go.
+    pub fn back(&mut self) -> bool {
+        let Some(route) = self.behind.pop() else {
+            return false;
+        };
+        let from = std::mem::replace(&mut self.route, route);
+        self.ahead.push(from);
+        self.arrived();
+        true
+    }
+
+    /// Undo `back`.
+    pub fn forward(&mut self) -> bool {
+        let Some(route) = self.ahead.pop() else {
+            return false;
+        };
+        let from = std::mem::replace(&mut self.route, route);
+        self.behind.push(from);
+        self.arrived();
+        true
+    }
+
+    fn arrived(&mut self) {
         for feature in FEATURES {
             (feature.opened)(self);
         }
