@@ -8,6 +8,7 @@ fn stress_story() -> Story {
         id: STRESS_ID, title: "Transcript Stress Test", symbol: "speedometer"
         help: "Start the streams, type a draft and scroll. Click a tool to expand it. Latest returns to live output."
         variants: [model.counted(n, "stream") for n in STREAM_COUNTS], keywords: []
+        style: PreviewStyle.Page
     }
 }
 fn stress_example(variant: u64) -> Example needs { mac.UI } {

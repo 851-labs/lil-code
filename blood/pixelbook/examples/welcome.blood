@@ -6,6 +6,7 @@ fn welcome_story() -> Story {
         help: "Open a new chat and start typing. You can try the harness picker with sample accounts."
         variants: ["Get Started", "First thread", "Shared history"]
         keywords: ["onboarding", "first run", "subscription", "Codex", "ChatGPT", "Claude", "sign in"]
+        style: PreviewStyle.Window
     }
 }
 fn welcome_example(variant: u64) -> Example needs { mac.UI } {

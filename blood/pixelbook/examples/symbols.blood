@@ -11,7 +11,7 @@ fn symbols_story() -> Story {
     Story {
         id: "symbols", title: "Symbols", symbol: "square.grid.2x2"
         help: "Compare harness artwork at different sizes and weights. Select a resource name to copy it."
-        variants: ["Harnesses"], keywords
+        variants: ["Harnesses"], keywords, style: PreviewStyle.Page
     }
 }
 fn symbols_example(_variant: u64) -> Example needs { mac.UI } {

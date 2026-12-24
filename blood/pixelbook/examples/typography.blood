@@ -9,6 +9,7 @@ fn typography_story() -> Story {
             "NSFont", "markdown", "lists", "size", "weight", "font", "footer", "heading", "subheading", "caption"
             "title", "monospace"
         ]
+        style: PreviewStyle.Page
     }
 }
 fn typography_example(variant: u64) -> Example needs { mac.UI } {

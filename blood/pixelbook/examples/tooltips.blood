@@ -5,7 +5,7 @@ fn tooltips_story() -> Story {
         id: "tooltips", title: "Tooltips", symbol: "text.bubble"
         help: "Rest the pointer on a button to see its tooltip. Click the button to read it immediately."
         variants: ["Actions", "Shortcuts", "Long text"], keywords: []
-    }
+    }.with_code(tooltips_source)
 }
 struct TipSample { icon: str, label: str, shortcut: str, description: str }
 

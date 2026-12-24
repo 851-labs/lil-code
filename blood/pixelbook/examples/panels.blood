@@ -5,6 +5,7 @@ fn panels_story() -> Story {
         id: "panels", title: "Window Panels", symbol: "rectangle.split.3x1"
         help: "Drag either divider to resize, double-click to reset, or toggle the panels while they slide."
         variants: ["Sidebar", "Inspector", "No motion"], keywords: []
+        style: PreviewStyle.Window
     }
 }
 /// A whole conversation window, without the window.

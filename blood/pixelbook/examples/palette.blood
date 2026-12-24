@@ -5,7 +5,7 @@ fn palette_story() -> Story {
         id: "palette", title: "Command Palette", symbol: "command"
         help: "Search the sample commands below. Use ↑ and ↓ to choose, Return to run, or Esc to dismiss. Press ⌘K to find a Pixelbook page."
         variants: ["All commands", "Filtered", "No results"], keywords: []
-    }
+    }.with_code(palette_source)
 }
 fn palette_example(variant: u64) -> Example needs { mac.UI } {
     let root = kit.surface()

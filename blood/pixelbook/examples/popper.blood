@@ -5,7 +5,7 @@ fn popper_story() -> Story {
         id: "popper", title: "Popper", symbol: "rectangle.on.rectangle"
         help: "Anchor a view to a control. Scroll or resize the window to see the panel follow its button."
         variants: ["Below", "Above"], keywords: ["overlay", "position", "glass", "popup", "attachment"]
-    }
+    }.with_code(popper_source)
 }
 fn popper_example(variant: u64) -> Example needs { mac.UI } {
     let below = variant == 0

@@ -6,6 +6,7 @@ fn benchmarks_story() -> Story {
         help: "Each refresh at 120 Hz takes 8.33 ms. Aim for 119 estimated FPS with 99% of gaps under 10 ms. Times are in ms and memory is in MiB."
         variants: ["Default"]
         keywords: ["transcript", "scrub", "FPS", "120 Hz", "memory", "resize", "latency", "baseline"]
+        style: PreviewStyle.Page
     }
 }
 fn benchmarks_example(_variant: u64) -> Example needs { mac.UI } {

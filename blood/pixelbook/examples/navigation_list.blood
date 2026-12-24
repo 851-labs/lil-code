@@ -5,7 +5,7 @@ fn navigation_list_story() -> Story {
         id: "navigation-list", title: "Navigation List", symbol: "list.bullet.indent"
         help: "Select a row or collapse the group. The arrow keys move between visible items."
         variants: ["Disclosure and selection"], keywords: ["sidebar", "rows", "tree", "keyboard"]
-    }
+    }.with_code(navigation_source)
 }
 struct FoldersState { expanded: bool, selected: str }
 

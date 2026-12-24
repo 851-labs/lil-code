@@ -71,9 +71,9 @@ fn Stage.mount(s: Stage, story: Story, section: u64) needs { mac.UI } {
     s.start_visible_examples()
 }
 priv fn Stage.add_section(s: Stage, story: Story, variant: u64) needs { mac.UI } {
-    let .Some(live) = example(story.id, variant) else { return }
+    let live = example(story.id, variant)
     let name = if story.variants[variant] == "Default" { "" } else { story.variants[variant].clone() }
-    let section = GuideSection.new(name, live, preview_style(story.id), control_source(story.id, story.variants[variant]))
+    let section = GuideSection.new(name, live, story.style, story.excerpt(variant))
     s.watch(live)
     if section.parts().reset is .Some(button) {
         button.on_press(mac.Do.object() { _sender => s.reset(section, variant) })
@@ -85,7 +85,7 @@ priv fn Stage.add_section(s: Stage, story: Story, variant: u64) needs { mac.UI }
 priv fn Stage.add_stress(s: Stage, story: Story, variant: u64) needs { mac.UI } {
     let live = stress_example(variant)
     let scene = StressScene { view: live.view }
-    let section = GuideSection.new("", live, preview_style(story.id), .None)
+    let section = GuideSection.new("", live, story.style, .None)
     s.watch(live)
     s.me().edit { m => m.sections.push(section) }
     let now = s.me().get()
@@ -103,7 +103,7 @@ priv fn Stage.watch(s: Stage, live: Example) needs { mac.UI } {
 /// Rebuilds one example and keeps the page where it is.
 priv fn Stage.reset(s: Stage, section: GuideSection, variant: u64) needs { mac.UI } {
     let now = s.me().get()
-    let .Some(fresh) = example(now.story, variant) else { return }
+    let fresh = example(now.story, variant)
     let y = now.scroll.document_visible_rect().origin.y
     s.watch(fresh)
     section.replace(fresh)

@@ -1,5 +1,6 @@
 namespace pixelbook
 
+fn navigation_source(_variant: str) -> str { NAVIGATION_SOURCE }
 const NAVIGATION_SOURCE: str = """
     let list = kit.NavigationList.new("Folders", kit.NavigationStyle.Sidebar)
     let open = mac.Ref.new(true)

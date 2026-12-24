@@ -1,11 +1,40 @@
-/// How the navigator orders the stories, and how its search finds them.
+/// The stories, arranged the way the navigator lists them.
 namespace pixelbook
 
+/// One page of the gallery: a component with an example for each variant.
+pub struct Story {
+    pub id: str
+    pub title: str
+    pub symbol: str
+    pub help: str
+    pub variants: Vec<str>
+    /// Extra words that the search finds it by.
+    pub keywords: Vec<str>
+    pub style: PreviewStyle = PreviewStyle.Card
+    /// The code that the page shows under each variant.
+    pub excerpts: Vec<str> = []
+}
+/// Adds a small, copyable usage example for each variant. The gallery's measurement, sample data
+/// and feedback stay out of it. `scripts/check-excerpts.py` checks that it compiles.
+fn Story.with_code(move s: Story, source: fn(str) -> str) -> Story {
+    let excerpts = [source(v) for v in s.variants]
+    Story { excerpts, ..s }
+}
+fn Story.excerpt(s: Story, variant: u64) -> Option<ExampleSource> {
+    let code = s.excerpts.get_cloned(variant) ?? ""
+    if code.len() == 0 { .None } else { .Some(ExampleSource { code }) }
+}
+
 /// The same item can have a live preview and disclosure children.
-struct CatalogItem { title: str, story: Option<Story>, children: Vec<CatalogItem> }
+pub struct CatalogItem { title: str, story: Option<Story>, children: Vec<CatalogItem> }
 
 fn CatalogItem.id(item: CatalogItem) -> str {
     match item.story { .Some(s) => s.id.clone(), .None => item.title.clone() }
+}
+fn section(title: str, move items: Vec<CatalogItem>) -> CatalogItem { CatalogItem { title: title.clone(), story: .None, children: items } }
+fn page(story: Story) -> CatalogItem { group(story, []) }
+fn group(story: Story, move children: Vec<CatalogItem>) -> CatalogItem {
+    CatalogItem { title: story.title.clone(), story: .Some(story.clone()), children }
 }
 /// The stories below this item, in the order they are listed.
 fn CatalogItem.leaves(item: CatalogItem) -> Vec<Story> {
@@ -18,74 +47,6 @@ fn leaves(items: Vec<CatalogItem>) -> Vec<Story> {
     let found: Vec<Story> = []
     for item in items { found.append_move(item.leaves()) }
     found
-}
-
-/// Sections in order. An indented ID is a child of the one above it.
-const OUTLINE: str = """
-    # Conversation
-    transcript
-     prompt
-     reply
-     code
-     activity
-     status
-     approval
-     question
-     failure
-     working
-     playback
-     benchmarks
-    welcome
-    composer
-    context
-    # Performance
-    transcript-stress
-    # Navigation
-    panels
-    sidebar
-     sections
-    changes
-    settings
-    accounts
-     server-access
-    # Primitives
-    toolbar
-    buttons
-    segmented-controls
-    tooltips
-    combobox
-    popper
-    menus
-    palette
-    grouped-form
-    navigation-list
-    divider
-    # Foundations
-    symbols
-    colors
-    typography
-    markdown
-    surfaces
-    """
-
-/// The whole catalog. Stories that are not in the port yet are left out.
-fn catalog() -> Vec<CatalogItem> { arrange_catalog(stories()) }
-fn arrange_catalog(all: Vec<Story>) -> Vec<CatalogItem> {
-    let sections: Vec<CatalogItem> = []
-    for line in OUTLINE.lines() {
-        if line.starts_with("# ") {
-            sections.push(CatalogItem { title: line[2..].clone(), story: .None, children: [] })
-            continue
-        }
-        let id = line.trim()
-        let .Some(i) = all.find_index({ s => s.id == id }) else { continue }
-        let item = CatalogItem { title: all[i].title.clone(), story: .Some(all[i].clone()), children: [] }
-        let at = sections.len() - 1
-        let last = sections[at].children.len()
-        if line.starts_with(" ") && last > 0 { sections[at].children[last - 1].children.push(move item) } else { sections[at].children.push(move item) }
-    }
-    sections.retain { s => !s.children.is_empty() }
-    sections
 }
 
 /// Names from the Swift app's older commands still open the right story.
@@ -111,13 +72,6 @@ fn catalog_path(id: str, items: Vec<CatalogItem>) -> Vec<CatalogItem> {
     []
 }
 
-fn preview_style(id: str) -> PreviewStyle {
-    match id {
-        "panels" | "settings" | "welcome" | "divider" | "surfaces" => PreviewStyle.Window
-        "benchmarks" | "transcript-stress" | "symbols" | "colors" | "typography" => PreviewStyle.Page
-        _ => PreviewStyle.Card
-    }
-}
 /// Whether the table of contents has something to list.
 fn Story.has_contents(s: Story) -> bool { s.variants.len() > 1 && s.id != STRESS_ID }
 fn story_called(id: str) -> Option<Story> {

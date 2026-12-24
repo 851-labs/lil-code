@@ -4,30 +4,29 @@ priv fn sample(id: str, title: str, variants: Vec<str>, keywords: Vec<str>) -> S
     Story { id: id.clone(), title: title.clone(), symbol: "", help: "", variants: variants.clone(), keywords: keywords.clone() }
 }
 priv fn samples() -> Vec<CatalogItem> {
-    arrange_catalog([
-        sample("transcript", "Transcript", ["Work open", "Stopped"], ["codex"])
-        sample("code", "Code Block", ["Default"], [])
-        sample("combobox", "Combobox", ["Host", "Branch"], ["combo box", "combo-box"])
-        sample("buttons", "Buttons", ["Ghost", "Icon buttons"], ["delete"])
-    ])
+    let transcript = sample("transcript", "Transcript", ["Work open", "Stopped"], ["codex"])
+    [
+        section("Conversation", [group(transcript, [page(sample("code", "Code Block", ["Default"], []))])])
+        section("Primitives", [
+            page(sample("buttons", "Buttons", ["Ghost", "Icon buttons"], ["delete"]))
+            page(sample("combobox", "Combobox", ["Host", "Branch"], ["combo box", "combo-box"]))
+        ])
+    ]
 }
 
-test "The outline orders stories and drops empty sections" {
-    let items = samples()
-    assert items.len() == 2
-    assert items[0].title == "Conversation"
-    assert leaves(items).len() == 4
-    assert leaves(items)[2].id == "buttons"
-}
 test "A path names every parent" {
     let path = catalog_path("code", samples())
     assert path.len() == 3
     assert path[1].id() == "transcript"
     assert catalog_path("missing", samples()).is_empty()
 }
-test "Every story is in the outline once" {
-    let all = stories()
-    assert leaves(arrange_catalog(all)).len() == all.len()
+test "Every story has an ID of its own, variants and an excerpt for each if it has any" {
+    let all = leaves(catalog())
+    for i in 0..all.len() {
+        assert all.find_index({ s => s.id == all[i].id }) == .Some(i)
+        assert !all[i].variants.is_empty()
+        for code in all[i].excerpts { assert code.len() > 0 }
+    }
 }
 test "Search looks at titles, IDs, variants and keywords" {
     let items = samples()

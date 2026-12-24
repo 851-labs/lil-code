@@ -9,7 +9,7 @@ fn segmented_story() -> Story {
             "Disabled segments", "Control sizes", "AppKit styles", "Border shapes"
         ]
         keywords: ["picker", "segments", "capsule", "separated", "rounded", "textured"]
-    }
+    }.with_code(segments_source)
 }
 
 /// Centers a single control, or aligns the labels in a comparison at the

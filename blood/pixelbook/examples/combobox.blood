@@ -6,7 +6,7 @@ fn combobox_story() -> Story {
         help: "Type to filter. Use ↑ and ↓ to move, Return to choose a result and Esc to close the menu."
         variants: ["Pickers", "Alignment", "Branches", "Filtered", "No results"]
         keywords: ["button", "host", "combo-box", "popper", "placement"]
-    }
+    }.with_code(combobox_source)
 }
 fn combobox_example(variant: u64) -> Example needs { mac.UI } {
     match variant {

@@ -5,7 +5,7 @@ fn menus_story() -> Story {
         id: "menus", title: "Menus", symbol: "chevron.up.chevron.down"
         help: "Choose a value to change the checkmark and button label."
         variants: ["Access", "Host", "Project"], keywords: []
-    }
+    }.with_code(menus_source)
 }
 fn menus_example(variant: u64) -> Example needs { mac.UI } {
     let choices: Vec<str> = match variant {

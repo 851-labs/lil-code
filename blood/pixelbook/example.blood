@@ -18,7 +18,7 @@ pub struct ExampleInfo {
     /// Set when rebuilding the example restores something the user can change.
     pub resettable: bool = false
     pub note: str = ""
-    /// Leave it out to use the story's excerpt from `control_source.blood`.
+    /// Leave it out to use the story's own excerpt.
     pub source: Option<ExampleSource> = .None
     /// A pop-up button for the gallery's toolbar.
     pub toolbar_picker: Option<kit.ToolbarPicker> = .None

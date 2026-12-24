@@ -5,7 +5,7 @@ fn grouped_form_story() -> Story {
         id: "grouped-form", title: "Grouped Form", symbol: "list.bullet.rectangle"
         help: "Combine switches, actions and values in the same sections used by Settings."
         variants: ["Sections", "Read-only rows"], keywords: ["grouped list", "header", "footer", "switch", "form"]
-    }
+    }.with_code(form_source)
 }
 fn grouped_form_example(variant: u64) -> Example needs { mac.UI } {
     let form = kit.GroupedForm.new(if variant == 0 { preference_sections() } else { shortcut_sections() })

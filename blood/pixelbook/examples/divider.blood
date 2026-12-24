@@ -5,7 +5,8 @@ fn divider_story() -> Story {
         id: "divider", title: "Split Divider", symbol: "rectangle.split.2x1"
         help: "Drag the divider or double-click to restore the default width."
         variants: ["Default"], keywords: []
-    }
+        style: PreviewStyle.Window
+    }.with_code(divider_source)
 }
 fn divider_example(_variant: u64) -> Example needs { mac.UI } {
     let root = kit.surface()

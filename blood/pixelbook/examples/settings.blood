@@ -5,6 +5,7 @@ fn settings_story() -> Story {
         id: "settings", title: "Settings", symbol: "gearshape"
         help: "Select a section or try the switches. Preferences stay local to this example."
         variants: [s.title() for s in client.SettingsSection.all()], keywords: []
+        style: PreviewStyle.Window
     }
 }
 fn settings_example(variant: u64) -> Example needs { mac.UI } {

@@ -5,6 +5,7 @@ fn colors_story() -> Story {
         id: "colors", title: "Colors", symbol: "paintpalette"
         help: "Click a row to copy its current sRGB value. Translucent colors include the alpha channel."
         variants: ["Default"], keywords: ["NSColor", "appearance", "hex", "table"]
+        style: PreviewStyle.Page
     }
 }
 fn colors_example(_variant: u64) -> Example needs { mac.UI } {

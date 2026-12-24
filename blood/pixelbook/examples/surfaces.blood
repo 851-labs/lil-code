@@ -5,7 +5,8 @@ fn surfaces_story() -> Story {
         id: "surfaces", title: "Surfaces", symbol: "square.on.square"
         help: "Compare AppKit materials in the current appearance."
         variants: ["Behind window", "Within window"], keywords: []
-    }
+        style: PreviewStyle.Window
+    }.with_code(surfaces_source)
 }
 fn surfaces_example(variant: u64) -> Example needs { mac.UI } {
     let root = kit.surface()

@@ -6,7 +6,7 @@ fn buttons_story() -> Story {
         help: "Try a primary action, undo a deletion, or compare text and symbol buttons. Each example keeps its own state."
         variants: ["Primary", "Destructive", "Ghost", "Liquid Glass", "Actions", "Icon buttons", "Disabled buttons"]
         keywords: ["icons", "accent", "red", "blue", "delete", "ghost", "hover"]
-    }
+    }.with_code(buttons_source)
 }
 fn buttons_example(variant: u64) -> Example needs { mac.UI } {
     match variant {
