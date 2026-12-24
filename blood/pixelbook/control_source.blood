@@ -5,6 +5,10 @@ namespace pixelbook
 fn control_source(id: str, variant: str) -> Option<ExampleSource> {
     let code = match id {
         "buttons" => buttons_source(variant)
+        "combobox" => combobox_source(variant)
+        "popper" => popper_source(variant)
+        "menus" => menus_source(variant)
+        "palette" => palette_source(variant)
         _ => ""
     }
     if code.len() == 0 { .None } else { .Some(ExampleSource { code }) }

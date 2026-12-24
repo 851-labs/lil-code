@@ -6,6 +6,8 @@ pub struct Story { pub id: str, pub title: str, pub symbol: str, pub help: str, 
 pub fn stories() -> Vec<Story> {
     [
         buttons_story(),
+        combobox_story(),
+        popper_story(),
         menus_story(),
         divider_story(),
         segmented_story(),
@@ -19,12 +21,15 @@ pub fn stories() -> Vec<Story> {
         symbols_story(),
         colors_story(),
         typography_story(),
+        palette_story(),
     ]
 }
 /// A fresh, independent example of one variant.
 pub fn example(id: str, variant: u64) -> Option<Example> needs { mac.UI } {
     match id {
         "buttons" => .Some(buttons_example(variant))
+        "combobox" => .Some(combobox_example(variant))
+        "popper" => .Some(popper_example(variant))
         "menus" => .Some(menus_example(variant))
         "divider" => .Some(divider_example(variant))
         "segmented-controls" => .Some(segmented_example(variant))
@@ -38,6 +43,7 @@ pub fn example(id: str, variant: u64) -> Option<Example> needs { mac.UI } {
         "symbols" => .Some(symbols_example(variant))
         "colors" => .Some(colors_example(variant))
         "typography" => .Some(typography_example(variant))
+        "palette" => .Some(palette_example(variant))
         _ => .None
     }
 }

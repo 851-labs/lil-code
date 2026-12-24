@@ -1,0 +1,17 @@
+namespace pixelbook
+
+fn menus_source(variant: str) -> str {
+    let titles = match variant {
+        "Access" => r#"["No project access", "Read only", "Ask before edits and commands"]"#
+        "Host" => r#"["This Mac", "Mac mini"]"#
+        _ => r#"["lil-code", "lil-mux", "atlas", "inkwell", "website"]"#
+    }
+    """
+    let menu = mac.NSPopUpButton.init_with_frame_pulls_down(mac.rect(0.0, 0.0, 0.0, 0.0), false)
+    let titles: Vec<str> = $titles
+    menu.add_items_with_titles(mac.array(titles.map { t => mac.ns(t) }))
+    menu.set_accessibility_label("$variant")
+    menu.select_item_at_index(0)
+    print(menu.title_of_selected_item())
+    """
+}

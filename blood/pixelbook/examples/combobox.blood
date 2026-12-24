@@ -1,0 +1,147 @@
+namespace pixelbook
+
+fn combobox_story() -> Story {
+    Story {
+        id: "combobox", title: "Combobox", symbol: "magnifyingglass"
+        help: "Type to filter. Use ↑ and ↓ to move, Return to choose a result and Esc to close the menu."
+        variants: ["Pickers", "Alignment", "Branches", "Filtered", "No results"]
+        keywords: ["button", "host", "combo-box", "popper", "placement"]
+    }
+}
+fn combobox_example(variant: u64) -> Example needs { mac.UI } {
+    match variant {
+        0 => project_pickers()
+        1 => alignment_pickers()
+        2 => {
+            let note = "Move the highlight to another branch. The checkmark stays on the current branch until you choose a new one."
+            embedded_panel(branch_box(kit.PopperPlacement {}), sample_branches(), "main", "", note)
+        }
+        3 => {
+            let box = kit.ComboBox.new(kit.ComboLook { label: "Project", placeholder: "Search projects…", maximum_menu_width: 420.0 })
+            let note = "Clear the search to bring back every project. The field stays in place as the results change."
+            embedded_panel(box, sample_projects(), "folder:lil-code", "lil", note)
+        }
+        _ => {
+            let note = "Search for a host or press Esc to clear the query. Return leaves the current choice alone."
+            embedded_panel(host_box(), sample_hosts(), "This Mac", "offline", note)
+        }
+    }
+}
+
+priv fn branch_options(names: Vec<str>) -> Vec<kit.ComboOption> {
+    names.map { n => kit.ComboOption { id: n.clone(), title: n.clone(), symbol: "arrow.triangle.branch", section: "Branches" } }
+}
+priv fn sample_branches() -> Vec<kit.ComboOption> {
+    branch_options([
+        "main", "release", "fix/keyboard-focus", "feature/sidebar-sections", "feature/inline-review", "feature/searchable-pickers"
+        "fix/editor-selection", "fix/window-restoration", "test/streaming-replay"
+    ])
+}
+priv fn sample_hosts() -> Vec<kit.ComboOption> {
+    [kit.ComboOption.new("This Mac", "This Mac", "laptopcomputer"), kit.ComboOption.new("Mac mini", "Mac mini", "macmini")]
+}
+priv fn sample_projects() -> Vec<kit.ComboOption> {
+    let options = [kit.ComboOption.new("none", "No Project", "minus.circle")]
+    for name in ["lil-code", "lil-mux", "atlas", "inkwell", "website"] { options.push(kit.ComboOption.new("folder:$name", name, "folder")) }
+    options
+}
+priv fn branch_box(placement: kit.PopperPlacement) -> kit.ComboBox needs { mac.UI } {
+    kit.ComboBox.new(kit.ComboLook { label: "Branch", placeholder: "Search branches…", placement, keeps_menu_in_window: true })
+}
+priv fn host_box() -> kit.ComboBox needs { mac.UI } {
+    kit.ComboBox.new(kit.ComboLook { label: "Host", placeholder: "Search hosts…", keeps_menu_in_window: true })
+}
+
+/// Two pickers of the project bar, which also exercise menu placement, dismissal and focus restoration.
+fn project_pickers() -> Example needs { mac.UI } {
+    let root = kit.surface()
+    let host = host_box()
+    let branch = branch_box(kit.PopperPlacement { alignment: kit.PopperAlignment.Trailing })
+    host.update(sample_hosts(), "This Mac")
+    branch.update(sample_branches(), "main")
+    kit.add(root, [host.view, branch.view])
+    kit.on_layout(root, mac.Do.object() { this =>
+        let size = this.bounds().size
+        let host_width = host.view.fitting_size().width.ceil()
+        let width = branch.view.fitting_size().width.ceil().min(size.width - host_width - 12.0)
+        let x = (size.width - width - host_width - 12.0) / 2.0
+        kit.place(host.view, x, 2.0, host_width, 26.0)
+        kit.place(branch.view, x + host_width + 12.0, 2.0, width, 26.0)
+    })
+    let note = "Host aligns to its leading edge and Branch to its trailing edge. Scroll the page with a menu open."
+    let result = Example.fixed(root, 30.0, ExampleInfo { min_width: 380.0, max_width: 760.0, resettable: true, note: note })
+    host.on_select(mac.Do.object() { id =>
+        host.update(sample_hosts(), mac.text(id))
+        root.set_needs_layout(true)
+        result.changed("${branch.view.title()} · ${host.view.title()}")
+    })
+    branch.on_select(mac.Do.object() { id =>
+        branch.update(sample_branches(), mac.text(id))
+        root.set_needs_layout(true)
+        result.changed("${branch.view.title()} · ${host.view.title()}")
+    })
+    let stop = root.call(mac.Do.run() { =>
+        host.dismiss()
+        branch.dismiss()
+    })
+    result.info().edit { i => i.stop = stop }
+    result
+}
+
+fn alignment_pickers() -> Example needs { mac.UI } {
+    let root = kit.surface()
+    let note = "Open each menu to compare its position. If there’s too little room below, the menu opens above."
+    let result = Example.fixed(root, 30.0, ExampleInfo { min_width: 340.0, max_width: 590.0, resettable: true, note: note })
+    let leading = alignment_picker(result, "Leading", kit.PopperAlignment.Leading)
+    let center = alignment_picker(result, "Center", kit.PopperAlignment.Center)
+    let trailing = alignment_picker(result, "Trailing", kit.PopperAlignment.Trailing)
+    kit.add(root, [leading.view, center.view, trailing.view])
+    kit.on_layout(root, mac.Do.object() { this =>
+        let x = 0.0
+        for view in mac.list(this.subviews()) {
+            let width = view.fitting_size().width.ceil()
+            kit.place(view, (this.bounds().size.width - width) * x / 2.0, 2.0, width, 26.0)
+            x += 1.0
+        }
+    })
+    let stop = root.call(mac.Do.run() { =>
+        leading.dismiss()
+        center.dismiss()
+        trailing.dismiss()
+    })
+    result.info().edit { i => i.stop = stop }
+    result
+}
+priv fn alignment_picker(result: Example, title: str, alignment: kit.PopperAlignment) -> kit.ComboBox needs { mac.UI } {
+    let box = kit.ComboBox.new(kit.ComboLook { label: title.clone(), placeholder: "Search branches…", placement: kit.PopperPlacement { alignment } })
+    box.update(alignment_choices(), "main")
+    box.view.set_title(title)
+    box.on_select(mac.Do.object() { id =>
+        // The accessibility label keeps the name that `update` replaces in the title.
+        let name = box.view.accessibility_label()
+        box.update(alignment_choices(), mac.text(id))
+        box.view.set_title(name)
+        result.changed("$name · ${mac.text(id)}")
+    })
+    box
+}
+priv fn alignment_choices() -> Vec<kit.ComboOption> { branch_options(["main", "feature/searchable-pickers", "release"]) }
+
+/// A picker's panel on the page itself, already searching.
+priv fn embedded_panel(box: kit.ComboBox, options: Vec<kit.ComboOption>, selected: str, query: str, note: str) -> Example needs { mac.UI } {
+    let root = kit.surface()
+    box.update(options, selected)
+    let panel = box.panel()
+    panel.set_query(query)
+    root.own(box.view)
+    root.add_subview(panel.view)
+    kit.on_layout(root, mac.Do.object() { this => panel.view.set_frame(this.bounds()) })
+    let size = panel.size()
+    let result = Example.fixed(root, size.height, ExampleInfo { min_width: size.width, max_width: size.width, resettable: true, note: note.clone() })
+    panel.on_dismiss(mac.Do.run() { => panel.set_query("") })
+    box.on_select(mac.Do.object() { id =>
+        box.update(box.options(), mac.text(id))
+        result.changed(box.view.title())
+    })
+    result
+}

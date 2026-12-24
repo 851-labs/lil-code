@@ -1,0 +1,50 @@
+namespace pixelbook
+
+fn palette_story() -> Story {
+    Story {
+        id: "palette", title: "Command Palette", symbol: "command"
+        help: "Search the sample commands below. Use ↑ and ↓ to choose, Return to run, or Esc to dismiss. Press ⌘K to find a Pixelbook page."
+        variants: ["All commands", "Filtered", "No results"], keywords: []
+    }
+}
+fn palette_example(variant: u64) -> Example needs { mac.UI } {
+    let root = kit.surface()
+    let open = kit.ActionButton.new(kit.ButtonLook { icon: "command", text: "Open command palette", tip: "Open this example" })
+    let palette = kit.CommandPalette.new(kit.PaletteLook {})
+    kit.add(root, [open.view, palette.view])
+    kit.on_layout(root, mac.Do.object() { this =>
+        let size = this.bounds().size
+        kit.place(open.view, (size.width - 194.0) / 2.0, (size.height - 36.0) / 2.0, 194.0, 36.0)
+        palette.view.set_frame(this.bounds())
+    })
+    let result = Example.fixed(root, 330.0, ExampleInfo { min_width: 365.0, resettable: true })
+    open.on_press(mac.Do.object() { _s => reveal_palette(palette, result, variant) })
+    // Prepare the embedded list while it has no window. Only opening
+    // the palette explicitly should take focus from another section.
+    reveal_palette(palette, result, variant)
+    result
+}
+priv fn reveal_palette(palette: kit.CommandPalette, result: Example, variant: u64) needs { mac.UI } {
+    let query = match variant { 0 => "", 1 => "lil", _ => "no-matches" }
+    palette.present(sample_actions(result), query)
+}
+/// The commands of a new thread in the app.
+priv fn sample_actions(result: Example) -> Vec<kit.PaletteAction> needs { mac.UI } {
+    [
+        sample_action(result, "New thread", "square.and.pencil", "⌘N", "create conversation")
+        sample_action(result, "Settings…", "gearshape", "⌘.", "preferences general shortcuts")
+        sample_action(result, "Manage accounts", "person.crop.circle", "", "host connections provider")
+        sample_action(result, "Show sidebar", "sidebar.left", "⌃⌘S", "")
+        sample_action(result, "Use New Worktree", "arrow.triangle.branch", "", "location checkout")
+        sample_action(result, "Read only", "checkmark.shield", "Access", "")
+        sample_action(result, "Ask before edits and commands", "checkmark.shield", "Access", "")
+        sample_action(result, "Previous sidebar item", "arrow.up", "⇧⌘[", "thread")
+        sample_action(result, "Next sidebar item", "arrow.down", "⇧⌘]", "thread")
+    ]
+}
+priv fn sample_action(result: Example, title: str, icon: str, hint: str, keywords: str) -> kit.PaletteAction needs { mac.UI } {
+    let name = mac.ns(title)
+    let run = mac.new_call(mac.Do.run() { => result.changed(mac.text(name)) })
+    if run.block is .Some(b) { b.own(name) }
+    kit.PaletteAction { title: title.clone(), icon: icon.clone(), hint: hint.clone(), keywords: keywords.clone(), run }
+}
