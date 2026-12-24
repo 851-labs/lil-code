@@ -2,6 +2,8 @@
 
 #![allow(clippy::unwrap_used)]
 
+mod late;
+
 use crate::{App, Hint, Route, Section, testing::Ui};
 use lil_rune_core::{
     Prepared, connect_direct,

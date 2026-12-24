@@ -38,5 +38,5 @@ pub use outbox::{Outbox, Prepared, fresh_id};
 pub use reply::decode;
 pub use secrets::{MemorySecrets, SecretStore};
 pub use service::{
-    Endpoint, Helper, Launch, Profile, ServiceState, connect_direct, connect_managed,
+    Endpoint, Helper, Launch, Profile, ServiceState, connect_direct, connect_managed, refuses,
 };

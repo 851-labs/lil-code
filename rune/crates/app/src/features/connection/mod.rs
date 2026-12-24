@@ -21,6 +21,12 @@ use rune::{Cx, El, col, row};
 use rune_kit::{Kit, SegmentedControl};
 use serde_json::Value;
 
+/// The client whose new token is on screen.
+#[cfg(test)]
+pub fn shown_client(app: &App) -> Option<String> {
+    app.features.connection.tokens.shown_client()
+}
+
 /// Every method this feature owns, each reachable from its views.
 pub const METHODS: &[&str] = &[
     "server.hello",

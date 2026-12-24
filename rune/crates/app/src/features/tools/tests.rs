@@ -1027,11 +1027,10 @@ fn revoked_tools_stay_revoked() {
     press(&mut ui, "button", "Revoke");
     ui.until_says("You made a newer choice about this");
     assert!(!ui.shows("button", "Retry same request"));
-    let saved = ui.app().api.as_ref().unwrap().outbox.unresolved();
-    assert!(
-        saved.len() == 1 && saved[0].outdated,
-        "it isn't offered after a restart"
-    );
+    ui.until("it not to be offered after a restart", |app| {
+        let saved = app.api.as_ref().unwrap().outbox.unresolved();
+        saved.len() == 1 && saved[0].outdated
+    });
 }
 
 #[test]

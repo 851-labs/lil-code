@@ -12,8 +12,9 @@ use lil_rune_core::{
     protocol::{
         Account, Agent, Empty, Preferences, ProjectView, Sidebar,
         methods::{
-            CLIENT_ISSUE, DEVICE_INVITE, Method, QUEUE_ADD, SUBAGENT_START, TASK_CREATE,
-            THREAD_FORK, THREAD_REWIND, THREAD_START, TURN_RETRY, TURN_START, TURN_STEER,
+            CLIENT_ISSUE, DEVICE_INVITE, Method, QUEUE_ADD, REMOTE_LOGIN_START,
+            REMOTE_THREAD_START, REMOTE_TURN_START, SUBAGENT_START, TASK_CREATE, THREAD_FORK,
+            THREAD_REWIND, THREAD_START, TURN_RETRY, TURN_START, TURN_STEER,
         },
     },
 };
@@ -22,6 +23,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::{
     cell::Cell,
+    collections::HashSet,
     path::PathBuf,
     sync::Arc,
     time::{Instant, SystemTime},
@@ -184,6 +186,10 @@ pub struct App {
     /// The newest confirmed choice about each thing, so an older one that's
     /// still unconfirmed can't undo it.
     chosen: Vec<Prepared>,
+    /// Commands on their way for the first time.
+    sending: Vec<Prepared>,
+    /// Requests whose answer was shown. Another copy of it changes nothing.
+    shown: HashSet<String>,
     pub confirm: Option<Confirm>,
     /// Counts questions. Each is a new dialog, so focus never carries over
     /// from another one's button.
@@ -264,6 +270,8 @@ impl App {
             shared: Shared::default(),
             unresolved: vec![],
             chosen: vec![],
+            sending: vec![],
+            shown: HashSet::new(),
             confirm: None,
             asked: 0,
             focus: None,
@@ -310,6 +318,9 @@ impl App {
             .partition(|entry| same && api.repeatable(&entry.item));
         self.unresolved = lost;
         let chosen = std::mem::take(&mut self.chosen);
+        if !same {
+            self.sending.clear();
+        }
         self.disconnect();
         if same {
             // Those kept above still mustn't undo a newer choice.
@@ -653,11 +664,14 @@ impl App {
             Err(failure) => return done(self, Err(failure)),
         };
         item.folder = self.place(&item).flatten();
+        self.sending.push(item.clone());
         let epoch = self.epoch;
         let (sent, then) = (item.clone(), api.clone());
         let work = async move { api.answer::<O>(&sent).await };
         self.link
             .run(work, move |app, result: Outcome<(O, Value)>| {
+                app.sending
+                    .retain(|sent| sent.request_id != item.request_id);
                 if app.epoch != epoch {
                     let result = result.map(|(_, value)| value);
                     return app.late(&then, &item, true, result);
@@ -683,6 +697,9 @@ impl App {
     /// An answer that came after its connection ended.
     fn late(&mut self, then: &Api, item: &Prepared, first: bool, result: Outcome<Value>) {
         let id = &item.request_id;
+        if self.shown.contains(id) {
+            return;
+        }
         // An earlier try may have worked, whatever this one says.
         let only = first && self.unresolved_mut(id).is_none_or(|e| e.failure.is_none());
         let known = match &result {
@@ -691,7 +708,12 @@ impl App {
             Err(failure) => failure.answers_command(),
         };
         let here = |api: &Arc<Api>| api.device_id() == then.device_id() && api.repeatable(item);
-        let back = self.api.as_ref().is_some_and(here);
+        // Until the drafts are read, nothing can be cleared from them.
+        let ready = composer::ready(self) || !shows(item);
+        let back = ready && self.api.as_ref().is_some_and(here);
+        // The same device through another token shares its drafts.
+        let device = self.api.as_ref().map(|api| api.device_id());
+        let shared = ready && device == Some(then.device_id());
         // Terminals show what became of theirs.
         let quiet = item.method.starts_with("terminal.");
         match result {
@@ -701,6 +723,12 @@ impl App {
                     self.after_notice();
                     self.confirmed(item, &value);
                     return self.refresh(&Hint::Everything);
+                }
+                if shared && !quiet {
+                    self.notify(format!("Confirmed: {}", item.label));
+                    if composer::settled(self, id, &value) {
+                        return;
+                    }
                 }
                 if shows(item) {
                     let mut item = item.clone();
@@ -712,14 +740,20 @@ impl App {
                     }
                     return;
                 }
-                if !quiet {
+                if !quiet && !shared {
                     self.notify(format!("Confirmed: {}", item.label));
                 }
             }
             Err(failure) if known && !quiet => {
                 self.notify(format!("{}: {failure}", item.label));
             }
-            Err(_) if first && item.unsaved() && !quiet => self.unconfirmed(item),
+            Err(_) if first && item.unsaved() && !quiet => {
+                self.unconfirmed(item);
+                // It may have worked, so nothing older may undo it.
+                if back {
+                    self.chosen.push(item.clone());
+                }
+            }
             Err(_) => {}
         }
         if known {
@@ -733,6 +767,7 @@ impl App {
     /// had come.
     fn confirmed(&mut self, item: &Prepared, value: &Value) {
         let id = &item.request_id;
+        self.shown.insert(id.clone());
         self.unresolved.retain(|entry| entry.item.request_id != *id);
         self.choose(item);
         composer::settled(self, id, value);
@@ -774,16 +809,28 @@ impl App {
     /// Repeating this one could undo it.
     pub fn overtaken(&self, item: &Prepared) -> bool {
         let waiting = self.unresolved.iter().map(|entry| &entry.item);
-        item.outdated || waiting.chain(&self.chosen).any(|new| undoes(new, item))
+        let made = waiting.chain(&self.chosen).chain(&self.sending);
+        item.outdated || made.into_iter().any(|new| undoes(new, item))
     }
 
     /// The project's folder now, for work that goes wherever that is. `None`
     /// for anything else.
     fn place(&self, item: &Prepared) -> Option<Option<String>> {
-        let method = item.method.as_str();
-        let goes = [THREAD_START.name(), TASK_CREATE.name(), CLIENT_ISSUE.name()];
-        let input = item.value().ok().filter(|_| goes.contains(&method))?;
-        let project = input["projectId"].as_str()?;
+        let input = item.value().ok()?;
+        let project = match item.method.as_str() {
+            // These are about the project itself.
+            method if method.starts_with("project.") => return None,
+            method if method == CLIENT_ISSUE.name() && !tied(&input) => return None,
+            // A conversation's first turn with access settles where it works.
+            method if method == TURN_START.name() => {
+                let id = input["threadId"].as_str();
+                let id = id.filter(|_| input["access"] != "none")?;
+                let mut threads = self.shared.threads.iter();
+                let thread = threads.find(|thread| thread.thread_id == id)?;
+                thread.project_id.as_deref()?
+            }
+            _ => input["projectId"].as_str()?,
+        };
         Some(self.project(project).and_then(|p| p.path.clone()))
     }
 
@@ -941,6 +988,14 @@ struct Choice {
     writes: Vec<String>,
 }
 
+/// Whether a new token would end when its project's folder or trust changes.
+/// The server keeps those that never touch files.
+fn tied(input: &Value) -> bool {
+    let free = ["read", "organize", "run", "approve"];
+    let mut scopes = input["scopes"].as_array().into_iter().flatten();
+    scopes.any(|scope| scope.as_str().is_none_or(|scope| !free.contains(&scope)))
+}
+
 /// Commands whose answer opens or shows something, or clears what was typed.
 fn shows(item: &Prepared) -> bool {
     [
@@ -953,6 +1008,9 @@ fn shows(item: &Prepared) -> bool {
         TURN_RETRY.name(),
         THREAD_FORK.name(),
         THREAD_REWIND.name(),
+        REMOTE_THREAD_START.name(),
+        REMOTE_TURN_START.name(),
+        REMOTE_LOGIN_START.name(),
         CLIENT_ISSUE.name(),
         DEVICE_INVITE.name(),
     ]
@@ -1006,7 +1064,9 @@ fn choice(item: &Prepared) -> Option<Choice> {
         }
         // Changing the project's folder or trust ends its tokens.
         "client.issue" => {
-            also.push("folder".into());
+            if tied(&input) {
+                also.push("folder".into());
+            }
             let token = format!("token {}", item.request_id);
             (format!("project {}", text("projectId")?), vec![token])
         }

@@ -25,7 +25,7 @@ use rune_kit::{
 };
 use serde::Deserialize;
 use serde_json::Value;
-use std::time::Duration;
+use std::{collections::VecDeque, time::Duration};
 
 const SCOPES: [Scope; 10] = [
     Scope::Read,
@@ -48,6 +48,8 @@ struct Shown {
     client_id: String,
     token: SecretInput,
     copied: bool,
+    /// Its answer came late, so it isn't the one asked for last.
+    late: bool,
 }
 
 #[derive(Default)]
@@ -61,6 +63,8 @@ pub struct Tokens {
     issuing: bool,
     issue_failure: Option<Failure>,
     shown: Option<Shown>,
+    /// More to show once that one is closed.
+    others: VecDeque<Shown>,
     client: TextEdit,
     revoking: bool,
     revoke_failure: Option<Failure>,
@@ -159,41 +163,34 @@ fn issue(app: &mut App) {
         None,
         "Issue a client token",
         move |app, result| {
-            issued(
-                app,
-                scopes.iter().map(|s| s.as_str().into()).collect(),
-                result,
-            )
+            let scopes = scopes.iter().map(|s| s.as_str().into()).collect();
+            issued(app, scopes, false, result)
         },
     );
 }
 
-fn issued(app: &mut App, scopes: Vec<String>, result: Outcome<Issued>) {
-    let device_id = app.api.as_ref().map(|api| api.device_id().to_owned());
+fn issued(app: &mut App, scopes: Vec<String>, late: bool, result: Outcome<Issued>) {
     let state = tokens(app);
     state.issuing = false;
     match result {
         Ok(Issued { client_id, token }) => {
-            state.chosen = Default::default();
-            state.host_shell = false;
+            if !late {
+                state.chosen = Default::default();
+                state.host_shell = false;
+            }
             state.issue_failure = None;
-            state.shown = Some(Shown {
+            let made = Shown {
                 client_id: client_id.clone(),
                 token: SecretInput::new(token),
                 copied: false,
-            });
-            let clients = &mut app.features.connection.saved.clients;
-            if let Some(device_id) = device_id
-                && !clients.iter().any(|client| client.client_id == client_id)
-            {
-                clients.push(Client {
-                    device_id,
-                    client_id,
-                    scopes,
-                    issued_at: now_ms(),
-                });
-                connect::save(app);
+                late,
+            };
+            // The one on screen may not have been copied yet.
+            match &state.shown {
+                Some(_) => state.others.push_back(made),
+                None => state.shown = Some(made),
             }
+            list(app, client_id, scopes);
             if app.route != Route::Settings(Section::Connection) {
                 app.notify("The token is ready to copy in Settings, under Connection, Tokens.");
             }
@@ -262,14 +259,61 @@ fn forget(app: &mut App, id: &str) {
     }
 }
 
+/// Remember a new client, so it can be revoked. The server lists none.
+fn list(app: &mut App, client_id: String, scopes: Vec<String>) {
+    let Some(device_id) = app.api.as_ref().map(|api| api.device_id().to_owned()) else {
+        return;
+    };
+    let clients = &mut app.features.connection.saved.clients;
+    if clients.iter().all(|client| client.client_id != client_id) {
+        clients.push(Client {
+            device_id,
+            client_id,
+            scopes,
+            issued_at: now_ms(),
+        });
+        connect::save(app);
+    }
+}
+
+/// Show a token from an earlier request, unless it has ended since.
+fn check(app: &mut App, scopes: Vec<String>, made: Issued) {
+    let Some(api) = app.api.clone() else {
+        return issued(app, scopes, true, Ok(made));
+    };
+    tokens(app).issuing = true;
+    // Whatever happens next, someone can revoke it.
+    list(app, made.client_id.clone(), scopes.clone());
+    let work = async move {
+        let ended = lil_rune_core::refuses(api.url(), &made.token).await;
+        Ok::<_, Failure>((made, ended))
+    };
+    app.link
+        .run(work, move |app, result: Outcome<(Issued, bool)>| {
+            if let Ok((made, true)) = &result {
+                forget(app, &made.client_id);
+            }
+            let result = result.and_then(|(made, ended)| match ended {
+                false => Ok(made),
+                true => Err(Failure::Invalid(
+                    "The token from the last request doesn’t work any more. Issue a new one."
+                        .into(),
+                )),
+            });
+            issued(app, scopes, true, result);
+        });
+}
+
 /// The server did this after all. Its first answer was lost.
 pub(super) fn resumed(app: &mut App, item: &Prepared, value: &Value) {
     if item.method == CLIENT_ISSUE.name() {
         let input = serde_json::from_str::<Issue>(item.body());
         let scopes = input.map(|input| input.scopes).unwrap_or_default();
         let scopes = scopes.iter().map(|s| s.as_str().into()).collect();
-        let made = Issued::deserialize(value).map_err(|_| Failure::Unreadable);
-        return issued(app, scopes, made);
+        return match Issued::deserialize(value) {
+            Ok(made) => check(app, scopes, made),
+            Err(_) => issued(app, scopes, true, Err(Failure::Unreadable)),
+        };
     }
     if item.method != CLIENT_REVOKE.name() {
         return;
@@ -634,7 +678,10 @@ pub fn reveal(app: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(shown) = &app.features.connection.tokens.shown else {
         return;
     };
-    let close = |app: &mut App| tokens(app).shown = None;
+    let close = |app: &mut App| {
+        let state = tokens(app);
+        state.shown = state.others.pop_front();
+    };
     let visible = shown.token.is_revealed();
     // A secure field keeps the value out of the accessibility tree and undo.
     let field = TextInput::new(shown.token.as_secure_edit())
@@ -707,9 +754,13 @@ pub fn reveal(app: &App, k: &Kit, layer: &mut Vec<El>) {
                 }
             },
         ));
-    Dialog::new("token", "Copy this token now")
+    Dialog::new(format!("token-{}", shown.client_id), "Copy this token now")
         .open(true)
-        .description("It’s shown only once. Anyone who has it can use this access.")
+        .description(if shown.late {
+            "This is from an earlier request. It’s shown only once. Anyone who has it can use this access."
+        } else {
+            "It’s shown only once. Anyone who has it can use this access."
+        })
         .child(body)
         .footer(footer)
         .width(480.0)

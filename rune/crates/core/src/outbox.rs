@@ -172,8 +172,12 @@ impl Outbox {
 
     /// Bring back a command whose answer came when nothing could show it.
     pub fn keep(&self, item: &Prepared) {
+        let mut item = item.clone();
+        let mut known = self.unresolved().into_iter();
+        // A newer choice may have been confirmed in the meantime.
+        item.outdated |= known.any(|old| old.request_id == item.request_id && old.outdated);
         // Without it the work is still done, only not shown.
-        self.save(item).ok();
+        self.save(&item).ok();
     }
 
     /// Save what's now known about a command that's already here.

@@ -244,10 +244,10 @@ pub fn project(app: &App) -> Option<&str> {
 }
 
 /// The recovery list confirmed this request. Clear the draft it came from, and
-/// open the conversation if it began one.
-pub fn settled(app: &mut App, request_id: &str, value: &Value) {
+/// open the conversation if it began one. Returns whether there was one.
+pub fn settled(app: &mut App, request_id: &str, value: &Value) -> bool {
     if drafts::current(app).is_none() {
-        return;
+        return false;
     }
     let drafts = &mut app.features.composer.drafts;
     let ours = |draft: &Draft| {
@@ -259,11 +259,11 @@ pub fn settled(app: &mut App, request_id: &str, value: &Value) {
     } else if let Some((id, _)) = drafts.threads.iter().find(|(_, draft)| ours(draft)) {
         Place::Thread(id.clone())
     } else {
-        return;
+        return false;
     };
     let draft = drafts.at(&place);
     let Some(message) = draft.pending.take() else {
-        return;
+        return false;
     };
     draft.sent(&message);
     drafts::touch(app);
@@ -282,6 +282,7 @@ pub fn settled(app: &mut App, request_id: &str, value: &Value) {
             }
         }
     }
+    true
 }
 
 /// Recognize a message whose draft wasn't saved again after it was sent. The
@@ -363,6 +364,11 @@ fn settle(app: &mut App) {
     if changed {
         drafts::touch(app);
     }
+}
+
+/// Whether the connected server's drafts are read.
+pub fn ready(app: &App) -> bool {
+    drafts::current(app).is_some()
 }
 
 /// The words typed for a conversation and not sent.

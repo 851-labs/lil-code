@@ -4,6 +4,7 @@
 use crate::{Api, Failure, Host, Outbox, SecretStore, failure::ServiceProblem, outbox::hex};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use lil_code_client::Client;
+use lil_code_protocol::{Empty, methods::CLIENT_CURRENT};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
@@ -504,6 +505,16 @@ pub async fn connect_direct(
         None => Outbox::memory(),
     };
     Api::connect(Host::Direct(client), url, device_id, outbox).await
+}
+
+/// Whether the server says that this token isn't valid. `false` when it can't
+/// be asked.
+pub async fn refuses(url: &str, token: &str) -> bool {
+    let Ok(client) = Client::new(url, token.to_owned()) else {
+        return false;
+    };
+    let answer = client.request(CLIENT_CURRENT, &Empty {}).await;
+    answer.is_err_and(|error| Failure::from(error).revoked())
 }
 
 /// `client.issue` input for a deterministic grant, so an uncertain issue
