@@ -378,6 +378,7 @@ pub(super) fn view(app: &App, thread: Option<&Thread>, k: &Kit) -> El {
     };
     page.key("worktrees")
         .scroll(rune::ScrollSpec::default())
+        .scroll_margin(ui::ROOM)
         .scroll_bar(k)
 }
 

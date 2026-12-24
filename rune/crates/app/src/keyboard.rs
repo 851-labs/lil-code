@@ -451,3 +451,126 @@ fn the_sidebar_shows_which_row_has_focus() {
     ui.key(Key::Home);
     ui.snap("focus-heading");
 }
+
+/// Start a conversation and wait for its answer.
+fn answered(ui: &mut Ui) {
+    let made = ui.call(
+        "thread.start",
+        json!({"requestId": "s", "agent": "fake", "access": "none", "prompt": "hello"}),
+    );
+    let id = made["threadId"].as_str().unwrap().to_owned();
+    ui.act(|app| app.open_thread(id));
+    ui.until_shown("button", "Copy answer");
+    ui.act(|app| app.notices.clear());
+}
+
+#[test]
+fn a_notice_waits_for_whoever_is_on_it() {
+    let mut ui = Ui::start();
+    answered(&mut ui);
+    ui.rt().poll = crate::shell::spec().poll;
+    let pass = |ui: &mut Ui, seconds: u32| {
+        for _ in 0..seconds * 10 {
+            ui.rt().frame(0.1);
+        }
+    };
+    ui.act(|app| app.notify("First notice"));
+    ui.act(|app| app.notify("Second notice"));
+    ui.settle();
+    assert!(ui.tab_reaches("Close notice"));
+    pass(&mut ui, 20);
+    assert_eq!(ui.app().notices.len(), 1, "only the one in use stays");
+    // Closing one goes on to the next, and the last leads back to the page.
+    ui.act(|app| app.notify("Third notice"));
+    ui.settle();
+    ui.key(Key::Text(" ".into()));
+    ui.until_focused("Close notice");
+    assert_eq!(ui.app().notices.len(), 1);
+    ui.key(Key::Text(" ".into()));
+    ui.until_focused("Message");
+    assert!(ui.app().notices.is_empty());
+    // The pointer holds one too.
+    ui.act(|app| app.notify("Fourth notice"));
+    pass(&mut ui, 1);
+    let [x, y, ..] = ui.rt().find_all_by_role("status", "Fourth notice")[0].rect;
+    ui.rt().pointer_move(x + 20.0, y + 10.0);
+    pass(&mut ui, 20);
+    assert_eq!(ui.app().notices.len(), 1);
+    ui.rt().pointer_move(300.0, 200.0);
+    pass(&mut ui, 20);
+    assert!(ui.app().notices.is_empty());
+}
+
+#[test]
+fn grouping_the_sidebar_is_said() {
+    let mut ui = Ui::start();
+    ui.project("Website");
+    ui.act(|app| app.go(Route::New));
+    ui.until("the project", |app| app.shared.projects.len() == 1);
+    ui.space("button", "Organize conversations");
+    ui.key(Key::Down);
+    ui.snap("focus-menu");
+    ui.key(Key::Enter);
+    ui.hears("Grouped by project");
+    ui.space("combobox", "Project");
+    ui.key(Key::Down);
+    ui.snap("focus-select");
+    ui.key(Key::Escape);
+    answered(&mut ui);
+    assert!(ui.tab_reaches("Send"));
+    ui.snap("focus-off");
+}
+
+/// A focus ring needs room at the edges of what scrolls.
+#[test]
+fn pages_scroll_far_enough_to_show_the_ring() {
+    let mut ui = Ui::start();
+    ui.project("Website");
+    ui.resize(760.0, 480.0);
+    let mut cut = vec![];
+    for (place, name) in Section::ALL {
+        section(&mut ui, place);
+        // Wait for what the page loads.
+        for _ in 0..40 {
+            ui.settle();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let mut seen = vec![];
+        for _ in 0..80 {
+            ui.key(Key::Tab);
+            for _ in 0..40 {
+                ui.rt().frame(1.0 / 60.0);
+            }
+            let mut path = String::new();
+            ui.rt().update(|_, tx| {
+                path = tx.focused_path().unwrap_or_default().to_owned();
+            });
+            if seen.contains(&path) {
+                break;
+            }
+            seen.push(path.clone());
+            let page = format!("settings-{place:?}");
+            let all = ui.rt().elements();
+            let find = |wanted: &dyn Fn(&str) -> bool| {
+                let mut all = all.iter();
+                all.find(|e| wanted(&e.path)).map(|e| e.rect)
+            };
+            let (Some([_, y, _, high]), Some([_, top, _, tall])) = (
+                find(&|p| p == path),
+                find(&|p| p.ends_with(&page) && path.starts_with(p)),
+            ) else {
+                continue;
+            };
+            if high < tall && (y < top + 2.0 || y + high + 2.0 > top + tall) {
+                cut.push(format!("{name}: {}", ui.focused()));
+            }
+        }
+        assert!(
+            seen.iter()
+                .any(|path| path.contains(&format!("settings-{place:?}/"))),
+            "{name}"
+        );
+    }
+    ui.snap("focus-edge");
+    assert!(cut.is_empty(), "{cut:#?}");
+}

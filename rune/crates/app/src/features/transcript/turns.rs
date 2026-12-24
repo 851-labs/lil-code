@@ -1,6 +1,7 @@
 //! How a turn stands, and what can be done with it: stop, retry, fork, rewind.
 
 use super::{State, WIDTH, ask, chat::Chat, load};
+use crate::ui::Off as _;
 use crate::{
     App,
     app::Confirm,
@@ -64,9 +65,8 @@ fn quiet_about(
 ) -> El {
     row().key(format!("{key}-place")).child(
         Button::new(label.to_owned())
-            .variant(ButtonVariant::GhostMuted)
+            .off(k, ButtonVariant::GhostMuted, !enabled)
             .control_size(ControlSize::Regular)
-            .aria_disabled(!enabled)
             .on_press(press)
             .build(k)
             .description(about.to_owned())

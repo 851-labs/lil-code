@@ -5,7 +5,10 @@ use super::{
     actions::{self, Subject},
     order::Group,
 };
-use crate::{App, ui::visible};
+use crate::{
+    App,
+    ui::{self, visible},
+};
 use lil_rune_core::{
     model::Thread,
     protocol::{Grouping, Placement},
@@ -69,7 +72,7 @@ pub fn organize(app: &App, k: &Kit, button: El, layer: &mut Vec<El>) -> El {
         .open(open.is_some_and(|open| open.target == Target::List))
         .min_width(196.0)
         .on_close(close);
-    list(menu, app).build(k, layer)
+    list(menu, k, app).build(k, layer)
 }
 
 /// Draw a row's open menu, if any, and return its anchor for the layout.
@@ -81,25 +84,31 @@ pub fn view(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .on_close(close);
     let menu = match open.map(|open| (&open.target, open.sections)) {
         Some((Target::Thread(id, group), sections)) => match actions::thread(app, id) {
-            Some(thread) => conversation(menu, app, thread, group, sections),
+            Some(thread) => conversation(menu, k, app, thread, group, sections),
             // It was removed while the menu was open.
-            None => menu
-                .label("Conversation")
-                .item(MenuItem::new("No longer here").aria_disabled(true)),
+            None => menu.label("Conversation").item(
+                MenuItem::new("No longer here")
+                    .lead(ui::mark(k))
+                    .aria_disabled(true),
+            ),
         },
-        Some((Target::Section(id), _)) => section(menu, app, id),
+        Some((Target::Section(id), _)) => section(menu, k, app, id),
         Some((Target::List, _)) | None => menu,
     };
     menu.build(k, layer)
 }
 
 fn item(
+    k: &Kit,
     key: &str,
     label: &str,
     enabled: bool,
     act: impl Fn(&mut App, &mut Tx) + 'static,
 ) -> MenuItem {
-    let row = MenuItem::new(label).key(key).aria_disabled(!enabled);
+    let row = MenuItem::new(label)
+        .key(key)
+        .lead(ui::mark(k))
+        .aria_disabled(!enabled);
     if !enabled {
         return row;
     }
@@ -111,6 +120,7 @@ fn item(
 
 fn conversation(
     menu: Menu,
+    k: &Kit,
     app: &App,
     thread: &Thread,
     group: &Group,
@@ -125,15 +135,22 @@ fn conversation(
     let rename = id.clone();
     let mut menu = menu
         .label(format!("Actions for {}", visible(&thread.title)))
-        .item(item("menu-rename", "Rename", can, move |app, tx| {
+        .item(item(k, "menu-rename", "Rename", can, move |app, tx| {
             actions::edit(app, Subject::Thread(rename.clone()), tx);
         }));
     if thread.archived {
         // The server places only conversations that aren't archived.
-        return menu.item(item("menu-restore", "Restore", can, own(actions::restore)));
+        return menu.item(item(
+            k,
+            "menu-restore",
+            "Restore",
+            can,
+            own(actions::restore),
+        ));
     }
     menu = menu.item(if *group == Group::Pinned {
         item(
+            k,
             "menu-unpin",
             "Unpin",
             can,
@@ -141,6 +158,7 @@ fn conversation(
         )
     } else {
         item(
+            k,
             "menu-pin",
             "Pin",
             can,
@@ -155,7 +173,7 @@ fn conversation(
             ] {
                 let to = actions::nudged(app, &id, group, up);
                 let id = id.clone();
-                menu = menu.item(item(key, label, to.is_some(), move |app, _| {
+                menu = menu.item(item(k, key, label, to.is_some(), move |app, _| {
                     if let Some(to) = to.clone() {
                         actions::place(app, &id, to);
                     }
@@ -164,8 +182,9 @@ fn conversation(
         }
         menu = menu.item(
             MenuItem::new("Move to section")
+                .lead(ui::mark(k))
                 .key("menu-sections")
-                .submenu(destinations(app, &id, group), sections_open)
+                .submenu(destinations(k, app, &id, group), sections_open)
                 .on_submenu(|app: &mut App, open| {
                     if let Some(menu) = &mut app.features.sidebar.menu {
                         menu.sections = open;
@@ -173,16 +192,22 @@ fn conversation(
                 }),
         );
     }
-    menu.separator()
-        .item(item("menu-archive", "Archive", can, own(actions::archive)))
+    menu.separator().item(item(
+        k,
+        "menu-archive",
+        "Archive",
+        can,
+        own(actions::archive),
+    ))
 }
 
-fn destinations(app: &App, id: &str, group: &Group) -> Vec<MenuEntry> {
+fn destinations(k: &Kit, app: &App, id: &str, group: &Group) -> Vec<MenuEntry> {
     let mut entries = vec![];
     for section in actions::sections(app) {
         let here = *group == Group::Section(section.section_id.clone());
         let (id, to) = (id.to_owned(), section.section_id.clone());
         let row = item(
+            k,
             &format!("menu-to-{to}"),
             &visible(&section.name),
             true,
@@ -202,7 +227,7 @@ fn destinations(app: &App, id: &str, group: &Group) -> Vec<MenuEntry> {
     let placed = matches!(group, Group::Section(_));
     let out = id.to_owned();
     entries.push(MenuEntry::item(
-        item("menu-to-none", "No section", true, move |app, _| {
+        item(k, "menu-to-none", "No section", true, move |app, _| {
             if placed {
                 actions::place(app, &out, Placement::Default {});
             }
@@ -214,6 +239,7 @@ fn destinations(app: &App, id: &str, group: &Group) -> Vec<MenuEntry> {
         let id = id.to_owned();
         entries.push(MenuEntry::Separator);
         entries.push(MenuEntry::item(item(
+            k,
             "menu-to-new",
             "New section…",
             true,
@@ -223,13 +249,14 @@ fn destinations(app: &App, id: &str, group: &Group) -> Vec<MenuEntry> {
     entries
 }
 
-fn section(menu: Menu, app: &App, id: &str) -> Menu {
+fn section(menu: Menu, k: &Kit, app: &App, id: &str) -> Menu {
     let name = actions::sections(app)
         .iter()
         .find(|s| s.section_id == id)
         .map_or_else(|| "section".into(), |s| visible(&s.name));
     let rename = id.to_owned();
     let mut menu = menu.label(format!("Actions for section {name}")).item(item(
+        k,
         "menu-rename",
         "Rename section",
         actions::can_rename_section(app),
@@ -242,7 +269,7 @@ fn section(menu: Menu, app: &App, id: &str) -> Menu {
         let to = actions::section_step(app, id, up);
         let enabled = to.is_some() && actions::can_move_section(app);
         let id = id.to_owned();
-        menu = menu.item(item(key, label, enabled, move |app, _| {
+        menu = menu.item(item(k, key, label, enabled, move |app, _| {
             if let Some(to) = to.clone() {
                 actions::move_section(app, &id, to);
             }
@@ -250,6 +277,7 @@ fn section(menu: Menu, app: &App, id: &str) -> Menu {
     }
     let delete = id.to_owned();
     menu.item(item(
+        k,
         "menu-new",
         "New section…",
         actions::can_create(app),
@@ -258,6 +286,7 @@ fn section(menu: Menu, app: &App, id: &str) -> Menu {
     .separator()
     .item(
         item(
+            k,
             "menu-delete",
             "Delete section…",
             actions::can_delete(app),
@@ -267,7 +296,7 @@ fn section(menu: Menu, app: &App, id: &str) -> Menu {
     )
 }
 
-fn list(menu: Menu, app: &App) -> Menu {
+fn list(menu: Menu, k: &Kit, app: &App) -> Menu {
     let state = &app.features.sidebar;
     // With a grouping this build doesn't know, none of these is chosen.
     let now = app
@@ -286,7 +315,7 @@ fn list(menu: Menu, app: &App) -> Menu {
         let here =
             now.is_some_and(|now| std::mem::discriminant(&now) == std::mem::discriminant(&by));
         menu = menu.item(
-            item(key, label, can, move |app, _| {
+            item(k, key, label, can, move |app, _| {
                 if !here {
                     actions::group_by(app, by);
                 }
@@ -295,6 +324,7 @@ fn list(menu: Menu, app: &App) -> Menu {
         );
     }
     menu.separator().item(item(
+        k,
         "menu-new",
         "New section…",
         actions::can_create(app),

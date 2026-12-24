@@ -45,6 +45,7 @@ pub fn view(app: &App, k: &Kit, cx: &mut Cx<App>) -> El {
         .min_h(0.0)
         .items_center()
         .scroll(ScrollSpec::default())
+        .scroll_margin(ui::ROOM)
         .child(page)
 }
 

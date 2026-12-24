@@ -310,7 +310,23 @@ pub fn group_by(app: &mut App, group_by: Grouping) {
         request_id: fresh_id(),
         group_by,
     };
-    app.send(SIDEBAR_GROUP, input, None, "Change grouping", settle);
+    app.send(
+        SIDEBAR_GROUP,
+        input,
+        None,
+        "Change grouping",
+        move |app, result| {
+            if result.is_ok() {
+                let words = match group_by {
+                    Grouping::Project => "Grouped by project",
+                    Grouping::Host => "Grouped by computer",
+                    _ => "Not grouped",
+                };
+                app.say.push(words.into());
+            }
+            settle(app, result);
+        },
+    );
 }
 
 /// The section to move before, one step up or down.

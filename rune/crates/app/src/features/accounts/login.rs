@@ -5,7 +5,7 @@
 //! is never drawn, and is dropped as soon as sign-in stops waiting.
 
 use super::{Entry, agent_name};
-use crate::ui::Says as _;
+use crate::ui::{Marked as _, Says as _};
 use crate::{
     App, Route, Section,
     app::{EMPTY, Outcome, now_ms},
@@ -583,6 +583,7 @@ pub(super) fn view(app: &App, k: &Kit, layer: &mut Vec<El>) -> Option<El> {
                 k,
                 "Computer",
                 Select::options("login-host", hosts)
+                    .marked(k)
                     .current(device.map(|device| device.device_id.as_str()))
                     .placeholder("Choose a computer")
                     .open_state(&login.host_picker, |app: &mut App| {
@@ -603,6 +604,7 @@ pub(super) fn view(app: &App, k: &Kit, layer: &mut Vec<El>) -> Option<El> {
                 k,
                 "Account",
                 Select::options("login-account", accounts)
+                    .marked(k)
                     .current(account.map(|entry| entry.account_id.as_str()))
                     .placeholder("Choose an account")
                     .open_state(&login.account_picker, |app: &mut App| {

@@ -5,7 +5,7 @@ use super::{
     files::{File, Media, Progress},
     send,
 };
-use crate::ui::Says as _;
+use crate::ui::{Marked as _, Off as _, Says as _};
 use crate::{
     App,
     features::connection::{self, Missing},
@@ -117,8 +117,7 @@ pub fn tool(
     IconButton::new(glyph)
         .variant(IconButtonVariant::GhostMuted)
         .label(label.to_owned())
-        // Focus stays on one that turns off, as in `ui::button`.
-        .aria_disabled(!enabled)
+        .off(k, ButtonVariant::GhostMuted, !enabled)
         .on_press(press)
         .build(k)
         .key(key.to_owned())
@@ -144,6 +143,7 @@ pub fn pick(
     choose: impl Fn(&mut App, &str) + Clone + 'static,
 ) -> El {
     let mut select = Select::options(pick.key, pick.options)
+        .marked(k)
         .current(pick.current)
         .label(pick.label)
         .placeholder(pick.placeholder)
@@ -293,7 +293,7 @@ pub fn editor(app: &App, k: &Kit, it: Editor) -> El {
                 } else {
                     "Attach text, PNG or JPEG"
                 })
-                .aria_disabled(!files || frozen)
+                .off(k, ButtonVariant::GhostMuted, !files || frozen)
                 .on_press(move |_: &mut App, tx: &mut Tx| choose_files(attach.clone(), tx))
                 .build(k)
                 .key("composer-attach"),
@@ -603,10 +603,10 @@ pub fn primary(
         .sending
         .as_ref()
         .map_or(label, |sending| sending.step.as_str());
+    let off = press.is_none() || draft.sending.is_some();
     Button::new(label.to_owned())
-        .variant(variant)
+        .off(k, variant, off)
         .control_size(ControlSize::Regular)
-        .aria_disabled(press.is_none() || draft.sending.is_some())
         .on_press(move |app: &mut App, _: &mut Tx| {
             if let Some(press) = &press {
                 press(app);

@@ -1114,6 +1114,7 @@ fn pull_requests_are_read_and_published_after_naming_exactly_what() {
     let mut ui = Ui::with(github.server(), |server| Box::pin(server.owner()));
     let (_, repo) = github.ready(&mut ui);
     press(&mut ui, "Show");
+    ui.hears("open pull request");
     until_text(&mut ui, "Make the greeting friendlier");
     ui.audit();
     ui.snap("changes-pulls");
@@ -1186,6 +1187,7 @@ fn an_unknown_publication_must_be_checked_on_github_first() {
     press(&mut ui, "Publish");
     until_text(&mut ui, "Check GitHub before publishing again");
     until_text(&mut ui, "1 pull request open from feature/one");
+    ui.hears("1 pull request open from feature/one");
     ui.audit();
     ui.snap("changes-pull-unknown");
     assert!(

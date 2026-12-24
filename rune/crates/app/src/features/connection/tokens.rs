@@ -6,7 +6,7 @@ use super::{
     saved::Client,
     server,
 };
-use crate::ui::Says as _;
+use crate::ui::{Marked as _, Off as _, Says as _};
 use crate::{
     App,
     app::{Confirm, Outcome, Unresolved, now_ms},
@@ -504,6 +504,7 @@ fn issue_card(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
             .detail(ui::visible(&account.agent))
     }));
     let project = Select::options("token-project", projects)
+        .marked(k)
         .label("Project")
         .appearance(SelectAppearance::Field)
         .fill()
@@ -516,6 +517,7 @@ fn issue_card(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         })
         .build(k, layer);
     let account = Select::options("token-account", accounts)
+        .marked(k)
         .label("Account")
         .appearance(SelectAppearance::Field)
         .fill()
@@ -658,8 +660,7 @@ fn revoke_card(app: &App, api: &Api, k: &Kit) -> El {
                 )
                 .child(
                     rune_kit::Button::new("Revoke…")
-                        .variant(ButtonVariant::Danger)
-                        .aria_disabled(state.revoking)
+                        .off(k, ButtonVariant::Danger, state.revoking)
                         .on_press({
                             let id = id.clone();
                             move |app: &mut App| ask_revoke(app, id.clone())

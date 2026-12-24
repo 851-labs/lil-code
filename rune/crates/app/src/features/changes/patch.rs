@@ -443,6 +443,7 @@ pub(super) fn list(
     }
     rows.key(format!("{key}-list"))
         .scroll(rune::ScrollSpec::default())
+        .scroll_margin(ui::ROOM)
         .max_h(120.0)
         .scroll_bar(k)
 }
@@ -797,6 +798,7 @@ fn whole(k: &Kit, files: &Files, get_mut: fn(&mut App) -> &mut Files) -> Option<
     let children = page
         .key("whole-lines")
         .scroll(rune::ScrollSpec::default())
+        .scroll_margin(ui::ROOM)
         .scroll_bar(k)
         .grow(1.0)
         .shrink()

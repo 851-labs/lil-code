@@ -482,16 +482,14 @@ fn details(app: &App, task: &Task, k: &Kit) -> El {
     let mut body = col().w_full().gap(8.0);
     // The card's title already is a one-line prompt, unless it was cut.
     if task.prompt.trim() != words::brief(&task.prompt) {
-        body = body.child(
-            text(visible(&task.prompt))
-                .key("prompt")
-                .font(k.ty.ui)
-                .color(k.c.text_base)
-                .w_full()
-                .wrap_anywhere()
-                .max_lines(12)
-                .selectable(true),
-        );
+        body = body.child(ui::block(
+            k,
+            "prompt",
+            "Prompt",
+            ui::exact(&task.prompt),
+            260.0,
+            k.c.bg_deep,
+        ));
     }
     body.child(ui::note(k, &words))
 }

@@ -6,6 +6,7 @@ use super::{
     restore::{self, Restore},
     words,
 };
+use crate::ui::Marked as _;
 use crate::{
     App,
     features::composer::access_name,
@@ -372,6 +373,7 @@ fn picker(state: &Turns, k: &Kit, layer: &mut Vec<El>) -> El {
     }
     let current = state.turn().map(|turn| turn.id.as_str());
     let select = Select::options("turn", options)
+        .marked(k)
         .label("Turn")
         .appearance(SelectAppearance::Field)
         .control_size(ControlSize::Regular)

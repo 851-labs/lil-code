@@ -2,10 +2,11 @@
 
 use crate::App;
 use lil_rune_core::{Failure, Recovery, model::Open, protocol::Status};
-use rune::{Color, El, Icon, Tx, col, row, text};
+use rune::{Color, El, Icon, ScrollSpec, Tx, col, el, row, text};
 use rune_kit::headless::{FieldGroup, TextField};
 use rune_kit::{
-    Button, ButtonVariant, Callout, ControlSize, IconButton, IconButtonVariant, Kit, Spinner,
+    Button, ButtonSkin, ButtonVariant, Callout, ControlSize, IconButton, IconButtonVariant, Kit,
+    ScrollBar, Select, Spinner,
 };
 use std::hash::{DefaultHasher, Hash, Hasher};
 
@@ -87,10 +88,129 @@ pub fn exact(words: &str) -> String {
     out
 }
 
-/// Whether a short block can't show all of these words at once.
-pub fn scrolls(words: &str) -> bool {
-    let lines = words.lines().map(|line| 1 + line.chars().count() / 60);
+/// Whether more than a short block's lines are needed at this many letters each.
+fn scrolls(words: &str, wide: usize) -> bool {
+    let lines = words.lines().map(|line| 1 + line.chars().count() / wide);
     lines.take(12).sum::<usize>() > 11
+}
+
+/// Exact words in a box that scrolls when there are many. The keyboard can
+/// scroll it too, since people decide by what it says.
+pub fn block(k: &Kit, key: &str, label: &str, words: String, height: f32, fill: Color) -> El {
+    let more = scrolls(&words, 60);
+    // The box can be narrow, so allow for lines that wrap sooner.
+    let stop = scrolls(&words, 24);
+    let mut area = col()
+        .key(key.to_owned())
+        .w_full()
+        .max_h(height)
+        .padding(12.0)
+        .radius(k.radius.sm)
+        .fill(fill)
+        .border(1.0, k.c.border_weak)
+        .role("group")
+        .label(label.to_owned())
+        .scroll(ScrollSpec::default())
+        .child(
+            text(words)
+                .font(k.ty.mono)
+                .color(k.c.text_base)
+                .w_full()
+                .wrap_anywhere()
+                .selectable(true),
+        );
+    if stop {
+        area = area.focusable(true).focus_ring(2.0, -1.0, k.c.border_focus);
+    }
+    // This wraps the area, so nothing can be added after it.
+    let area = area.scroll_bar(k);
+    if !more {
+        return area;
+    }
+    col()
+        .key(format!("{key}-long"))
+        .w_full()
+        .gap(6.0)
+        .child(area)
+        .child(self::more(k))
+}
+
+/// The room to leave around what has focus when a page scrolls to it, so that
+/// its ring isn't cut off.
+pub const ROOM: f32 = 6.0;
+
+/// The colors of a button that is off. Fading the whole button would also fade
+/// the ring that shows it still has focus.
+fn faded(k: &Kit, variant: ButtonVariant) -> ButtonSkin {
+    let mut skin = ButtonSkin::for_variant(k, variant);
+    let left = std::mem::replace(&mut skin.disabled_opacity, 1.0);
+    let fade = |color: Color| Color {
+        a: color.a * left,
+        ..color
+    };
+    for shadow in &mut skin.shadows {
+        shadow.color = fade(shadow.color);
+    }
+    skin.sheen = skin.sheen.map(|sheen| sheen.map(fade));
+    skin.ring = skin.ring.map(|(width, color)| (width, fade(color)));
+    skin.fill = fade(skin.fill);
+    if variant != ButtonVariant::Contrast {
+        // On a filled button the words stay easier to read as they are.
+        skin.ink = fade(skin.ink);
+        skin.icon = fade(skin.icon);
+    }
+    skin
+}
+
+/// Turning a button off without taking focus from it. Hard-disabling it would
+/// hand focus, and the next press, to some other action.
+pub trait Off {
+    fn off(self, k: &Kit, variant: ButtonVariant, off: bool) -> Self;
+}
+
+impl Off for Button {
+    fn off(self, k: &Kit, variant: ButtonVariant, off: bool) -> Self {
+        let button = self.variant(variant).aria_disabled(off);
+        if off {
+            button.skin(faded(k, variant))
+        } else {
+            button
+        }
+    }
+}
+
+impl Off for IconButton {
+    fn off(self, k: &Kit, variant: ButtonVariant, off: bool) -> Self {
+        let button = self.aria_disabled(off);
+        if off {
+            button.skin(faded(k, variant))
+        } else {
+            button
+        }
+    }
+}
+
+/// A bar at the start of a menu's row while the keyboard is on it. The fill by
+/// itself is too faint to find.
+pub fn mark(k: &Kit) -> El {
+    el().w(3.0)
+        .h(16.0)
+        .ml(-8.0)
+        .mr(-6.0)
+        .radius(1.5)
+        .focus_fill(k.c.border_focus)
+}
+
+/// The same for the rows of a select.
+pub trait Marked {
+    fn marked(self, k: &Kit) -> Self;
+}
+
+impl Marked for Select {
+    fn marked(self, k: &Kit) -> Self {
+        let k = k.clone();
+        self.option_leading(move |_| Some(mark(&k)))
+    }
 }
 
 /// Says that a block goes on below what it shows.
@@ -207,11 +327,8 @@ pub fn button(
     press: impl Fn(&mut App, &mut Tx) + 'static,
 ) -> El {
     Button::new(label.to_owned())
-        .variant(variant)
+        .off(k, variant, !enabled)
         .control_size(ControlSize::Regular)
-        // Focus stays on a button that turns off while it works. Hard-disabling
-        // it would hand focus, and the next press, to some other action.
-        .aria_disabled(!enabled)
         .on_press(press)
         .build(k)
         .key(key.to_owned())
@@ -468,7 +585,7 @@ mod tests {
         }
         let padded = format!("a\n{}\n:b", "\u{a0}".repeat(6000));
         assert_eq!(exact(&padded), "a\n⟨blank line⟩\n:b");
-        assert!(scrolls(&"x\n".repeat(12)) && scrolls(&"x".repeat(900)));
-        assert!(!scrolls("npm run build"));
+        assert!(scrolls(&"x\n".repeat(12), 60) && scrolls(&"x".repeat(900), 60));
+        assert!(!scrolls("npm run build", 60));
     }
 }

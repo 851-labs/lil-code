@@ -225,7 +225,12 @@ fn document(app: &App, key: &str, file: &AttachmentRef, loaded: Option<&File>, k
             Some(File::Text(words)) if words.is_empty() => {
                 card.child(ui::note(k, "This file is empty."))
             }
-            Some(File::Text(words)) => card.child(message::block(k, &format!("{key}-text"), words)),
+            Some(File::Text(words)) => card.child(message::block(
+                k,
+                &format!("{key}-text"),
+                "Attached text",
+                words,
+            )),
             _ => card.child(ui::loading(k, "Opening file")),
         };
     }

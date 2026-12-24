@@ -56,6 +56,7 @@ pub fn pane(app: &App, k: &Kit, _cx: &mut Cx<App>) -> El {
                         .child(body),
                 )
                 .scroll(rune::ScrollSpec::default())
+                .scroll_margin(ui::ROOM)
                 .grow(1.0)
                 .shrink()
                 .min_h(0.0),

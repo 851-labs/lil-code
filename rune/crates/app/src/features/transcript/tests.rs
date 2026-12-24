@@ -1851,3 +1851,45 @@ fn a_long_question_shows_all_of_its_heading_and_options() {
         ui.snap(&format!("question-long-{width}"));
     }
 }
+
+/// People approve what they read, so the keyboard has to reach all of it.
+#[test]
+fn long_requests_scroll_from_the_keyboard() {
+    let mut ui = Ui::start();
+    let owner = device(&mut ui);
+    let mut words = "echo another step of the build\n".repeat(60);
+    words.push_str("rm -rf build");
+    let command = json!({"kind": "command", "command": words, "cwd": "/work/site",
+        "isolatedCopy": true, "network": false});
+    let text: String = (0..80).map(|n| format!("line {n}\n")).collect();
+    let files = json!({"kind": "fileChange", "cwd": "/work/site", "changes": [
+        {"type": "diff", "path": "/work/site/a.ts", "oldText": "", "newText": text}]});
+    for (action, name, part) in [
+        (command, "Command", "approval-action"),
+        (files, "Proposed changes", "proposed-diff/scroll"),
+    ] {
+        show(&mut ui, waiting(&owner, action, now() + 600_000), None);
+        ui.until_shown("button", "Allow once");
+        ui.settle();
+        assert!(ui.tab_reaches(name), "{name}");
+        let path = {
+            let all = ui.rt().elements();
+            let found = all.iter().find(|e| e.path.ends_with(part));
+            found.unwrap().path.clone()
+        };
+        let mut last = 0.0;
+        for key in [rune::Key::PageDown, rune::Key::Down, rune::Key::End] {
+            ui.key(key.clone());
+            for _ in 0..60 {
+                ui.rt().frame(1.0 / 60.0);
+            }
+            let at = ui.rt().scroll_offset_f64(&path).unwrap().1.abs();
+            assert!(at > last, "{name} {key:?} {at} {last}");
+            last = at;
+        }
+        assert!(last > 600.0, "{name} {last}");
+        assert_eq!(ui.focused(), name);
+        ui.snap(&format!("focus-{}", name.to_lowercase().replace(' ', "-")));
+        assert!(ui.tree().contains("This is long."));
+    }
+}

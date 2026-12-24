@@ -5,6 +5,7 @@
 //! written to disk, and may stay in freed memory until something reuses it.
 
 use super::{Entry, agent_name, method_name, methods_for, settled};
+use crate::ui::Marked as _;
 use crate::{App, app::Outcome, ui};
 use lil_rune_core::{
     Failure, fresh_id,
@@ -410,6 +411,7 @@ fn agent_picker(app: &App, k: &Kit, form: &Form, layer: &mut Vec<El>) -> El {
         k,
         "Agent",
         Select::options("account-agent", options)
+            .marked(k)
             .current(Some(&form.agent))
             .open_state(&form.picker, |app: &mut App| {
                 &mut app.features.accounts.form.picker

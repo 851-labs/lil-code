@@ -375,7 +375,7 @@ pub fn activity(api: &Api, k: &Kit) -> El {
                         .w_full()
                         .shrink()
                         .min_h(0.0)
-                        .scroll(ScrollSpec::default())
+                        .scroll(ScrollSpec::default()).scroll_margin(ui::ROOM)
                         .child(list),
                 ),
         )

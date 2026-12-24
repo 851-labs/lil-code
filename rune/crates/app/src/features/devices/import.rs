@@ -2,7 +2,7 @@
 //! reads the file, so the app only names it. An import must carry the digest
 //! of the exact text that was reviewed.
 
-use crate::ui::Says as _;
+use crate::ui::{Marked as _, Says as _};
 use crate::{App, Route, Section, app::Outcome, ui};
 use lil_rune_core::{
     Failure, Gate, fresh_id,
@@ -365,6 +365,7 @@ fn form(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .map(|(id, name, path)| SelectOption::new(*id, *name).detail(*path));
     let chosen = project(app);
     let picker = Select::options("import-project", options)
+        .marked(k)
         .appearance(SelectAppearance::Field)
         .fill()
         .label("Project")

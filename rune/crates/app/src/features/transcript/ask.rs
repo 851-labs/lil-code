@@ -21,7 +21,7 @@ use lil_rune_core::{
         },
     },
 };
-use rune::{Cx, El, TextEdit, Tx, col, row, text};
+use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx, col, row, text};
 use rune_kit::{
     ButtonVariant, Callout, Collapsible, Kit, RadioGroup, RadioItem, TextArea,
     diff::{DiffState, DiffView, FileDiff},
@@ -382,11 +382,31 @@ fn fact(k: &Kit, name: &str, value: &str) -> El {
         )
 }
 
+const DIFF: &str = "proposed-diff";
+
+/// The diff scrolls inside what has focus, where Rune's own keys don't reach.
+fn scroll_diff(_: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
+    let rows = format!("{DIFF}/scroll");
+    if key.mods.ctrl || key.mods.alt || key.mods.cmd {
+        return false;
+    }
+    match key.key {
+        Key::PageDown => tx.scroll_page(rows, 1),
+        Key::PageUp => tx.scroll_page(rows, -1),
+        Key::Down => tx.scroll_by_f64(rows, None, Some(40.0)),
+        Key::Up => tx.scroll_by_f64(rows, None, Some(-40.0)),
+        Key::Home => tx.scroll_to_y(rows, 0.0),
+        Key::End => tx.scroll_to_bottom_instant(rows),
+        _ => return false,
+    }
+    true
+}
+
 fn describe(app: &App, id: &str, action: &Action, k: &Kit) -> Vec<El> {
     match action {
-        Action::Demo(words) => vec![message::block(k, "approval-action", words)],
+        Action::Demo(words) => vec![message::block(k, "approval-action", "What it asks", words)],
         Action::Command { command, isolated } => vec![
-            message::block(k, "approval-action", command),
+            message::block(k, "approval-action", "Command", command),
             ui::note(
                 k,
                 if *isolated {
@@ -425,26 +445,41 @@ fn describe(app: &App, id: &str, action: &Action, k: &Kit) -> Vec<El> {
                 .flat_map(|file| &file.hunks)
                 .map(|hunk| hunk.lines.len() + 1)
                 .sum();
-            let height = (lines as f32 * 20.0 + changes.len() as f32 * 40.0).clamp(80.0, 360.0);
+            let height = lines as f32 * 20.0 + changes.len() as f32 * 40.0;
             parts.push(
+                // The ring is on a box of its own, since the diff's rounded edge
+                // would cut it off.
                 col()
                     .key("approval-diff")
                     .w_full()
-                    .h(height)
                     .radius(k.radius.sm)
-                    .border(1.0, k.c.border_weak)
-                    .clip_rounded(k.radius.sm)
-                    .role("group")
+                    .role("document")
                     .label("Proposed changes")
+                    // Lines can wrap, so how tall it is can't be told from here.
+                    .focusable(true)
+                    .focus_ring(2.0, 1.0, k.c.border_focus)
+                    .on_key(scroll_diff)
                     .child(
-                        DiffView::new(
-                            |app: &App| &app.features.transcript.diff,
-                            |app: &mut App| &mut app.features.transcript.diff,
-                        )
-                        .key("diff")
-                        .build(app, k),
+                        col()
+                            .key("edge")
+                            .w_full()
+                            .h(height.clamp(80.0, 360.0))
+                            .radius(k.radius.sm)
+                            .border(1.0, k.c.border_weak)
+                            .clip_rounded(k.radius.sm)
+                            .child(
+                                DiffView::new(
+                                    |app: &App| &app.features.transcript.diff,
+                                    |app: &mut App| &mut app.features.transcript.diff,
+                                )
+                                .key(DIFF)
+                                .build(app, k),
+                            ),
                     ),
             );
+            if height > 360.0 {
+                parts.push(ui::more(k));
+            }
             if app.features.transcript.diff_differs {
                 parts.push(ui::note(
                     k,
@@ -462,7 +497,11 @@ fn request(state: &State, approval: &Approval, unfamiliar: bool, k: &Kit) -> El 
     let raw = serde_json::to_string_pretty(&approval.action).unwrap_or_default();
     // Never let a summary stand in for details it doesn't mention.
     if unfamiliar || action::detailed(approval) || state.diff_differs {
-        return ui::field(k, "Full request", message::block(k, "approval-raw", &raw));
+        return ui::field(
+            k,
+            "Full request",
+            message::block(k, "approval-raw", "Full request", &raw),
+        );
     }
     let key = format!("raw-{}", approval.approval_id);
     let open = state.open.contains(&key);
@@ -472,7 +511,7 @@ fn request(state: &State, approval: &Approval, unfamiliar: bool, k: &Kit) -> El 
         .ghost()
         .arrow_always()
         .on_toggle(move |app: &mut App| app.features.transcript.toggle(&toggled))
-        .child(message::block(k, "approval-raw", &raw))
+        .child(message::block(k, "approval-raw", "Full request", &raw))
         .build(k)
 }
 
@@ -812,7 +851,12 @@ pub fn question(app: &App, chat: &Chat, k: &Kit, now: u64) -> El {
                     k,
                     "This version can’t answer it. Stop the turn, or let the question expire.",
                 ))
-                .child(message::block(k, "question-raw", &raw.unwrap_or_default()));
+                .child(message::block(
+                    k,
+                    "question-raw",
+                    "Full question",
+                    &raw.unwrap_or_default(),
+                ));
         }
     };
     let id = &question.question_id;

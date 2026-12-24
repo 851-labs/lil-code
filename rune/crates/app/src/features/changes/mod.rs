@@ -20,6 +20,7 @@ mod writes;
 #[cfg(test)]
 mod tests;
 
+use crate::ui::Marked as _;
 use crate::{App, Hint, Pane, ui};
 use lil_rune_core::{Prepared, model::Thread, protocol::methods};
 use rune::{Cx, El, Tx, col, row};
@@ -302,6 +303,7 @@ pub fn pane(app: &App, k: &Kit, _cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
             .map(|(index, (_, name))| SelectOption::new(index.to_string(), *name));
         let current = selected.unwrap_or_default().to_string();
         Select::options("changes-view", options)
+            .marked(k)
             .label("Changes view")
             .control_size(ControlSize::Regular)
             .current(Some(&current))

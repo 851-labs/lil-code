@@ -8,7 +8,7 @@ use super::{
     place,
     search::{self, Hit},
 };
-use crate::ui::Says as _;
+use crate::ui::{Marked as _, Says as _};
 use crate::{App, Section, ui};
 use lil_rune_core::Failure;
 use rune::{Align, Cx, El, Icon, KeyEvent, Tx, col, el, row, text};
@@ -374,6 +374,7 @@ fn results(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         page = page.child(
             row().w_full().px(10.0).child(
                 Select::options("files-within", options)
+                    .marked(k)
                     .label("Look in")
                     .appearance(SelectAppearance::Field)
                     .fill()

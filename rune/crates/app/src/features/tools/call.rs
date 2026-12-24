@@ -9,7 +9,7 @@ use super::{
     schema::{self, Errors, Kind, Node, Values, join},
     text, visible,
 };
-use crate::ui::Says as _;
+use crate::ui::{Marked as _, Says as _};
 use crate::{App, app::Confirm, ui};
 use lil_rune_core::{
     Failure,
@@ -761,6 +761,7 @@ impl Form<'_> {
         let current = picked.as_deref().or((!required).then_some("unset"));
         let (toggled, chosen, spot) = (path.to_owned(), path.to_owned(), at.to_owned());
         Select::options(text::key("mcp-in", path), items)
+            .marked(self.k)
             .label(said.to_owned())
             .placeholder("Choose one")
             .appearance(SelectAppearance::Field)

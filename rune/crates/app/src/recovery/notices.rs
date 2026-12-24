@@ -152,6 +152,11 @@ fn the_hidden_words_of_a_notice_can_be_read_by_keyboard() {
     assert!(place(&mut ui) < before - 20.0);
     ui.snap("recovery-words-end");
     ui.audit();
+    // A bigger window shows them all, and doesn't take focus away.
+    window(&mut ui, 1600.0, 1100.0);
+    frames(&mut ui, 40);
+    assert!(!ui.app().clipped);
+    assert!(ui.focused().starts_with("Not confirmed"));
     // Short words fit, and add no Tab stop.
     ui.press("button", "I checked it");
     ui.resize(1240.0, 800.0);

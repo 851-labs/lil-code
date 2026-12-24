@@ -275,6 +275,7 @@ fn consent(app: &App, k: &Kit, name: &str) -> El {
         .padding(16.0)
         .child(card)
         .scroll(rune::ScrollSpec::default())
+        .scroll_margin(ui::ROOM)
         .min_h(0.0)
 }
 
@@ -342,6 +343,7 @@ fn terminals(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
         app.features.terminal.menu = Some(Menu::Button);
     });
     let more = actions(
+        k,
         state,
         Popup::new("term-menu")
             .label("Terminal actions")
@@ -665,7 +667,7 @@ fn screen(
     };
     // Beside the grid, not around it, so the grid keeps filling the panel.
     let corner = el().absolute(0.0, 0.0).size(0.0, 0.0);
-    let popup = actions(state, context_menu("term-context", corner, point)).build(k, layer);
+    let popup = actions(k, state, context_menu("term-context", corner, point)).build(k, layer);
 
     let measured = own();
     let fit = look.clone();
@@ -773,7 +775,7 @@ fn latest(k: &Kit, id: &str) -> El {
         ))
 }
 
-fn actions(state: &State, menu: Popup) -> Popup {
+fn actions(k: &Kit, state: &State, menu: Popup) -> Popup {
     let menu = menu.on_close(|app: &mut App| app.features.terminal.menu = None);
     let Some((id, session)) = state.current() else {
         return menu;
@@ -781,12 +783,14 @@ fn actions(state: &State, menu: Popup) -> Popup {
     let live = session.shell.running && session.held.is_none();
     let item = |key: &str, label: &str, on: bool, run: fn(&mut App, &str, &mut Tx)| {
         let id = id.to_owned();
-        MenuItem::new(label).key(key).disabled(!on).on_select_tx(
-            move |app: &mut App, tx: &mut Tx| {
+        MenuItem::new(label)
+            .key(key)
+            .lead(ui::mark(k))
+            .disabled(!on)
+            .on_select_tx(move |app: &mut App, tx: &mut Tx| {
                 app.features.terminal.menu = None;
                 run(app, &id, tx);
-            },
-        )
+            })
     };
     let keys = if cfg!(target_os = "macos") {
         ["⌘C", "⌘V", "⌘A"]

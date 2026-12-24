@@ -13,7 +13,7 @@ mod schema;
 mod tests;
 mod text;
 
-use crate::ui::Says as _;
+use crate::ui::{Marked as _, Says as _};
 use crate::{App, Hint, Route, Section, ui};
 use lil_rune_core::{
     Failure,
@@ -207,6 +207,7 @@ fn picker(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         SelectOption::new(project.project_id.clone(), text::line(&project.name, 60)).detail(detail)
     });
     let select = Select::options("tools-project", options)
+        .marked(k)
         .label("Project")
         .placeholder("Choose a project")
         .appearance(SelectAppearance::Field)

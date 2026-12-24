@@ -2,7 +2,7 @@
 //! version with clients. It never runs anything.
 
 use super::{blocked, no_access, part, problem, text, unread, visible};
-use crate::ui::Says as _;
+use crate::ui::{Off as _, Says as _};
 use crate::{App, app::Confirm, ui};
 use lil_rune_core::{
     Failure, Gate, Recovery, fresh_id,
@@ -518,9 +518,12 @@ fn revoke_button(app: &App, path: &str, name: &str, k: &Kit) -> Option<El> {
     let (target, title) = (path.to_owned(), name.to_owned());
     Some(
         Button::new("Revoke")
-            .variant(ButtonVariant::GhostMuted)
+            .off(
+                k,
+                ButtonVariant::GhostMuted,
+                app.features.tools.extensions.saving,
+            )
             .control_size(ControlSize::Regular)
-            .aria_disabled(app.features.tools.extensions.saving)
             .on_press(move |app: &mut App| ask_revoke(app, target.clone(), title.clone()))
             .build(k)
             .key(text::key("ext-revoke-", path))

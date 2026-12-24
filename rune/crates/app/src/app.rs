@@ -138,6 +138,9 @@ pub struct Notice {
     pub text: String,
     /// When to remove it, on the window's clock.
     pub until: Option<f64>,
+    /// It stays while the pointer or focus is on it.
+    pub pointed: bool,
+    pub focused: bool,
 }
 
 /// A command whose outcome isn't known. It stays until the person resolves it.
@@ -229,6 +232,8 @@ pub struct App {
     pub keep: Option<&'static str>,
     /// The words of the one unconfirmed action don't fit, so they scroll.
     pub clipped: bool,
+    /// Whether the keyboard is on those words.
+    pub reading: bool,
     /// What a screen reader says next.
     pub say: Vec<String>,
     pub notices: Vec<Notice>,
@@ -315,6 +320,7 @@ impl App {
             reveal: None,
             keep: None,
             clipped: false,
+            reading: false,
             say: vec![],
             notices: vec![],
             next_notice: 0,
@@ -1102,11 +1108,15 @@ impl App {
     /// The pressed notice is gone, so keyboard focus needs a place to go. It
     /// stays with anyone who went elsewhere while they waited.
     pub fn after_notice(&mut self) {
-        let key = match self.route {
+        self.follow = Some((self.page_key(), &["recovery"]));
+    }
+
+    /// Where focus goes on this page when nothing nearer is left.
+    pub fn page_key(&self) -> String {
+        match self.route {
             Route::Settings(section) => format!("settings-tab-{section:?}"),
             _ => "composer-text".into(),
-        };
-        self.follow = Some((key, &["recovery"]));
+        }
     }
 
     /// Whether a command like this is on its way, or may have been done.
@@ -1136,6 +1146,8 @@ impl App {
             id: self.next_notice,
             text: text.into(),
             until: None,
+            pointed: false,
+            focused: false,
         });
         if self.notices.len() > 4 {
             self.notices.remove(0);

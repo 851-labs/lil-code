@@ -429,17 +429,21 @@ fn list(app: &App, k: &Kit, thread: &Thread, view: &View, tall: bool) -> El {
         // in the nearest scroller.
         return card.child(rows);
     }
-    card.child(rows.max_h(176.0).scroll(rune::ScrollSpec::default()))
-        .on_focus_within_change(|_: &mut App, within, tx: &mut rune::Tx| {
-            if within {
-                // The card in the page, and the control in the card.
-                let here = tx.focused().map(str::to_owned);
-                tx.scroll_into_view("queue-card");
-                if let Some(here) = here {
-                    tx.scroll_into_view(here);
-                }
+    card.child(
+        rows.max_h(176.0)
+            .scroll(rune::ScrollSpec::default())
+            .scroll_margin(ui::ROOM),
+    )
+    .on_focus_within_change(|_: &mut App, within, tx: &mut rune::Tx| {
+        if within {
+            // The card in the page, and the control in the card.
+            let here = tx.focused().map(str::to_owned);
+            tx.scroll_into_view("queue-card");
+            if let Some(here) = here {
+                tx.scroll_into_view(here);
             }
-        })
+        }
+    })
 }
 
 /// The sender of a queued prompt or the owner may change it.

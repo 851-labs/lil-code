@@ -2,8 +2,8 @@
 //! with characters that could hide or reorder words made visible.
 
 use crate::{App, ui};
-use rune::{El, ScrollSpec, col, row, text};
-use rune_kit::{ButtonVariant, Kit, ScrollBar};
+use rune::{El, col, row, text};
+use rune_kit::{ButtonVariant, Kit};
 use serde_json::Value;
 
 /// How much of one block to draw. Copy still takes all of it.
@@ -46,30 +46,7 @@ pub fn block(k: &Kit, key: &str, label: &str, words: &str) -> El {
         end -= 1;
     }
     let shown = ui::exact(&words[..end]);
-    let more = ui::scrolls(&shown);
-    let body = text(shown)
-        .font(k.ty.mono)
-        .color(k.c.text_base)
-        .w_full()
-        .wrap_anywhere()
-        .selectable(true);
-    let area = col()
-        .key(key.to_owned())
-        .w_full()
-        .max_h(260.0)
-        .padding(12.0)
-        .radius(k.radius.sm)
-        .fill(k.c.bg_deep)
-        .border(1.0, k.c.border_weak)
-        .role("region")
-        .label(label.to_owned())
-        .child(body)
-        .scroll(ScrollSpec::default())
-        .scroll_bar(k);
-    if !more {
-        return area;
-    }
-    let area = col().w_full().gap(6.0).child(area).child(ui::more(k));
+    let area = ui::block(k, key, label, shown, 260.0, k.c.bg_deep);
     if end == words.len() {
         return area;
     }

@@ -3,8 +3,8 @@
 use super::{attachments, chat::Chat, turns};
 use crate::{App, app::Confirm, ui};
 use lil_rune_core::model::{Activity, Item};
-use rune::{El, ScrollSpec, Tx, col, row, text};
-use rune_kit::{Collapsible, CopyButton, Kit, Markdown, ScrollBar};
+use rune::{El, Tx, col, row, text};
+use rune_kit::{Collapsible, CopyButton, Kit, Markdown};
 
 /// Longer prompts start folded to this many lines.
 const PROMPT_LINES: usize = 16;
@@ -93,7 +93,7 @@ fn markdown(k: &Kit, id: &str, source: &str, streaming: bool) -> El {
             .w_full()
             .gap(6.0)
             .child(ui::note(k, "Too complex to format, so this is plain text."))
-            .child(block(k, &format!("plain-{id}-text"), source));
+            .child(block(k, &format!("plain-{id}-text"), "Exact text", source));
     }
     let (kit, item) = (k.clone(), id.to_owned());
     Markdown::new(source.to_owned())
@@ -117,7 +117,7 @@ fn markdown(k: &Kit, id: &str, source: &str, streaming: bool) -> El {
                         &kit,
                         "This has hidden characters, and copying keeps them. Spelled out:",
                     ))
-                    .child(block(&kit, "spelled", code.source))
+                    .child(block(&kit, "spelled", "Code", code.source))
             });
             col()
                 .key(format!("code-{}", code.index))
@@ -236,7 +236,7 @@ fn result(app: &App, item: &Item, k: &Kit) -> El {
         .a11y_label(format!("Tool result: {title}"))
         .arrow_always()
         .on_toggle(move |app: &mut App| app.features.transcript.toggle(&toggled))
-        .child(block(k, &format!("{key}-text"), &item.text))
+        .child(block(k, &format!("{key}-text"), "Tool result", &item.text))
         .build(k)
 }
 
@@ -249,41 +249,8 @@ fn summary(line: &str) -> String {
 }
 
 /// Preformatted text that scrolls when it's long.
-pub fn block(k: &Kit, key: &str, words: &str) -> El {
-    let words = ui::exact(words);
-    let more = ui::scrolls(&words);
-    let area = area(k, key, words);
-    if !more {
-        return area;
-    }
-    col()
-        .key(format!("{key}-long"))
-        .w_full()
-        .gap(6.0)
-        .child(area)
-        .child(ui::more(k))
-}
-
-fn area(k: &Kit, key: &str, words: String) -> El {
-    col()
-        .key(key.to_owned())
-        .w_full()
-        .max_h(320.0)
-        .padding(12.0)
-        .radius(k.radius.sm)
-        .fill(k.c.layer_01)
-        .border(1.0, k.c.border_weak)
-        .scroll(ScrollSpec::default())
-        .child(
-            text(words)
-                .font(k.ty.mono)
-                .color(k.c.text_base)
-                .w_full()
-                .wrap_anywhere()
-                .selectable(true),
-        )
-        // This wraps the area, so nothing can be added after it.
-        .scroll_bar(k)
+pub fn block(k: &Kit, key: &str, label: &str, words: &str) -> El {
+    ui::block(k, key, label, ui::exact(words), 320.0, k.c.layer_01)
 }
 
 fn unfamiliar(item: &Item, role: &str, k: &Kit) -> El {
@@ -302,5 +269,10 @@ fn unfamiliar(item: &Item, role: &str, k: &Kit) -> El {
             .w_full()
             .wrap(),
         )
-        .child(block(k, &format!("raw-{}", item.item_id), &item.text))
+        .child(block(
+            k,
+            &format!("raw-{}", item.item_id),
+            "Message",
+            &item.text,
+        ))
 }

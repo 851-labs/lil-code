@@ -449,6 +449,7 @@ pub fn page(app: &App, k: &Kit, _: &mut Cx<App>, layer: &mut Vec<El>) -> El {
                 .child(body.grow(1.0).shrink().min_w(0.0)),
         )
         .scroll(rune::ScrollSpec::default())
+        .scroll_margin(ui::ROOM)
 }
 
 /// Two fields side by side, or stacked when there's no room.

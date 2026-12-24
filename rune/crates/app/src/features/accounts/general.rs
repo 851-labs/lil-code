@@ -2,6 +2,7 @@
 //! All of it is shared with the person's other apps and computers.
 
 use super::{Entry, agent_name, agents, change, effective, inspect, shortcuts};
+use crate::ui::Marked as _;
 use crate::{App, app::Hint, ui};
 use lil_rune_core::protocol::{
     AccountAuth, Preferences,
@@ -304,6 +305,7 @@ fn defaults(
             k,
             "Agent",
             Select::options("default-agent", agents)
+                .marked(k)
                 .current(Some(agent.unwrap_or_default()))
                 .open_state(&state.general.agent, |app: &mut App| {
                     &mut app.features.accounts.general.agent
@@ -349,6 +351,7 @@ fn defaults(
                 k,
                 "Account",
                 Select::options("default-account", options)
+                    .marked(k)
                     .current(Some(account.map_or("", |entry| entry.account_id.as_str())))
                     .open_state(&state.general.account, |app: &mut App| {
                         &mut app.features.accounts.general.account
@@ -492,6 +495,7 @@ fn model(
         }
         body = body.child(
             Select::options("default-model", options)
+                .marked(k)
                 .current(Some(current.unwrap_or_default()))
                 .open_state(&state.general.model, |app: &mut App| {
                     &mut app.features.accounts.general.model

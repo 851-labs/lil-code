@@ -8,7 +8,7 @@ use super::{
     review::{self, Review},
     typed, words, writes,
 };
-use crate::ui::Says as _;
+use crate::ui::{Marked as _, Says as _};
 use crate::{App, app::Confirm, ui};
 use lil_rune_core::{
     Failure, Gate, fresh_id,
@@ -611,6 +611,7 @@ pub(super) fn view(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         lists
             .key("tree-files")
             .scroll(rune::ScrollSpec::default())
+            .scroll_margin(ui::ROOM)
             .scroll_bar(k)
             .grow(1.0)
             .shrink()
@@ -686,6 +687,7 @@ fn branch_bar(app: &App, state: &Tree, status: &GitStatus, k: &Kit, layer: &mut 
         (None, None) => "No branch".into(),
     };
     let choose = Select::options("branch", options)
+        .marked(k)
         .label("Branch")
         .appearance(SelectAppearance::Field)
         .control_size(ControlSize::Regular)

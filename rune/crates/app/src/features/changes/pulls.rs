@@ -109,6 +109,8 @@ pub(super) struct Pulls {
     moved: Option<String>,
     trouble: Option<Failure>,
     lost: Option<Lost>,
+    /// Someone asked for what comes next, so say what it is.
+    tell: bool,
     pub draft: Draft,
 }
 
@@ -268,12 +270,18 @@ fn load(app: &mut App) {
             match result {
                 Ok(list) => {
                     state.failure = None;
+                    let count = usize::try_from(list.total_count).unwrap_or(usize::MAX);
                     state.list = Some(list);
+                    if std::mem::take(&mut state.tell) && state.page == Page::List {
+                        let words = words::count(count, "open pull request", "open pull requests");
+                        app.say.push(words);
+                    }
                     remember(app, &place, repository);
                 }
                 Err(failure) => {
                     state.failure = Some(failure);
                     state.list = None;
+                    state.tell = false;
                 }
             }
             if again {
@@ -303,6 +311,7 @@ fn open(app: &mut App, number: u32) {
     state.details = None;
     state.detail_failure = None;
     state.detail_gate.reset();
+    state.tell = true;
     read(app, number);
 }
 
@@ -335,12 +344,19 @@ fn read(app: &mut App, number: u32) {
             };
             match result {
                 Ok(details) => {
+                    let pull = &details.pull;
+                    let name = words::brief(&pull.title, 80);
+                    let words = format!("Pull request {number}, {name}, {}", standing(pull));
                     state.details = Some(details);
                     state.detail_failure = None;
+                    if std::mem::take(&mut state.tell) {
+                        app.say.push(words);
+                    }
                 }
                 Err(failure) => {
                     state.detail_failure = Some(failure);
                     state.details = None;
+                    state.tell = false;
                 }
             }
             if again {
@@ -636,6 +652,8 @@ fn look(app: &mut App) {
                 && lost.request == request
             {
                 lost.found = Some(result.map(|list| list.pulls));
+                let words = found(lost);
+                app.say.push(words);
             }
         },
     );
@@ -660,12 +678,13 @@ pub(super) fn view(app: &App, k: &Kit, _layer: &mut Vec<El>) -> El {
 fn scrolled(k: &Kit, key: &str, page: El) -> El {
     page.w_full()
         .px(12.0)
-        // Room for the outline of a field at the top.
-        .pt(1.0)
+        // Room for the focus ring of what's at the top.
+        .pt(4.0)
         .pb(12.0)
         .gap(10.0)
         .key(key.to_owned())
         .scroll(rune::ScrollSpec::default())
+        .scroll_margin(ui::ROOM)
         .scroll_bar(k)
 }
 
@@ -701,7 +720,10 @@ fn list(app: &App, k: &Kit) -> El {
                 },
                 ButtonVariant::Neutral,
                 named.is_some(),
-                |app, _| load(app),
+                |app, _| {
+                    pulls(app).tell = true;
+                    load(app);
+                },
             )),
     );
     if let Some(lost) = &state.lost {
@@ -715,6 +737,7 @@ fn list(app: &App, k: &Kit) -> El {
                 .on_toggle(|app: &mut App| {
                     let state = pulls(app);
                     state.only_branch = !state.only_branch;
+                    state.tell = true;
                     load(app);
                 })
                 .build(k)
@@ -1326,54 +1349,51 @@ fn create(app: &App, k: &Kit) -> El {
     scrolled(k, "pull-create", page)
 }
 
-/// A publication that wasn't confirmed, next to what GitHub shows now.
-fn unknown(k: &Kit, lost: &Lost) -> El {
-    let mut note = Callout::warning()
-        .wrap_anywhere()
-        .title("Check GitHub before publishing again");
+/// What GitHub has for a publication that wasn't confirmed.
+fn found(lost: &Lost) -> String {
     let about = format!("“{}” may already be public.", words::brief(&lost.title, 60));
-    let mut actions = row().w_full().pt(6.0).gap(6.0).flex_wrap();
-    note = match &lost.found {
-        None => note.description(format!("{about} Asking GitHub what it has for {}.", words::name(&lost.head))),
+    let head = words::name(&lost.head);
+    match &lost.found {
+        None => format!("{about} Asking GitHub what it has for {head}."),
         Some(Err(failure)) => {
             let why = words::explain(failure)
                 .map_or_else(|| failure.to_string(), |(title, _)| format!("{title}."));
-            note.description(format!(
-                "{about} {why} Look at {} on GitHub yourself.",
-                words::name(&lost.repository)
-            ))
+            let place = words::name(&lost.repository);
+            format!("{about} {why} Look at {place} on GitHub yourself.")
         }
-        Some(Ok(found)) if found.is_empty() => note.description(format!(
-            "{about} GitHub shows no open pull request from {} right now. It can take a moment to appear.",
-            words::name(&lost.head)
-        )),
-        Some(Ok(found)) => {
-            for pull in found {
-                let number = pull.number;
-                actions = actions.child(ui::button(
-                    k,
-                    &format!("found-{number}"),
-                    &format!("See #{number}"),
-                    ButtonVariant::Neutral,
-                    true,
-                    move |app, tx| {
-                        tx.focus_when_shown("pull-back", tx.by_keys());
-                        let state = pulls(app);
-                        if let Some(lost) = &state.lost {
-                            state.asked = Some((lost.repository.clone(), None));
-                        }
-                        state.list = None;
-                        open(app, number);
-                    },
-                ));
-            }
-            note.description(format!(
-                "{about} GitHub shows {} open from {}.",
-                words::count(found.len(), "pull request", "pull requests"),
-                words::name(&lost.head)
-            ))
-        }
-    };
+        Some(Ok(found)) if found.is_empty() => format!(
+            "{about} GitHub shows no open pull request from {head} right now. It can take a moment to appear."
+        ),
+        Some(Ok(found)) => format!(
+            "{about} GitHub shows {} open from {head}.",
+            words::count(found.len(), "pull request", "pull requests"),
+        ),
+    }
+}
+
+/// A publication that wasn't confirmed, next to what GitHub shows now.
+fn unknown(k: &Kit, lost: &Lost) -> El {
+    let title = "Check GitHub before publishing again";
+    let mut actions = row().w_full().pt(6.0).gap(6.0).flex_wrap();
+    for pull in lost.found.iter().flatten().flatten() {
+        let number = pull.number;
+        actions = actions.child(ui::button(
+            k,
+            &format!("found-{number}"),
+            &format!("See #{number}"),
+            ButtonVariant::Neutral,
+            true,
+            move |app, tx| {
+                tx.focus_when_shown("pull-back", tx.by_keys());
+                let state = pulls(app);
+                if let Some(lost) = &state.lost {
+                    state.asked = Some((lost.repository.clone(), None));
+                }
+                state.list = None;
+                open(app, number);
+            },
+        ));
+    }
     let request = lost.request.clone();
     let url = format!("https://github.com/{}/pulls", lost.repository);
     actions = actions
@@ -1407,7 +1427,12 @@ fn unknown(k: &Kit, lost: &Lost) -> El {
                 settled_elsewhere(app);
             },
         ));
-    note.child(actions.key("actions")).build(k).role("alert")
+    Callout::warning()
+        .wrap_anywhere()
+        .says(title, found(lost))
+        .child(actions.key("actions"))
+        .build(k)
+        .role("alert")
 }
 
 #[cfg(test)]

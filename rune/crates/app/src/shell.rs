@@ -3,7 +3,7 @@
 use crate::ui::Says as _;
 use crate::{
     App, Pane, Route, Section,
-    app::Confirm,
+    app::{Confirm, Notice},
     features::{
         self, accounts, changes, composer, connection, devices, files, sidebar, terminal, tools,
         transcript, work,
@@ -260,7 +260,10 @@ pub fn poll(app: &mut App, now: f64, tx: &mut Tx) -> bool {
         tx.wake_after(TAB);
     }
     for notice in &mut app.notices {
-        if notice.until.is_none() {
+        if notice.pointed || notice.focused {
+            // Someone is reading it or about to close it.
+            notice.until = None;
+        } else if notice.until.is_none() {
             notice.until = Some(now + NOTICE_SECONDS);
             tx.wake_after(Duration::from_secs_f64(NOTICE_SECONDS));
         }
@@ -526,6 +529,7 @@ fn window(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
                         .shrink()
                         .min_h(0.0)
                         .scroll(rune::ScrollSpec::default())
+                        .scroll_margin(ui::ROOM)
                         .child(composer::view(app, k, cx, layer)),
                 ),
         ),
@@ -649,7 +653,8 @@ fn settings(app: &App, section: Section, k: &Kit, cx: &mut Cx<App>, layer: &mut 
         .h_full()
         .py(20.0)
         .gap(2.0)
-        .scroll(rune::ScrollSpec::default());
+        .scroll(rune::ScrollSpec::default())
+        .scroll_margin(ui::ROOM);
     for (item, name) in Section::ALL {
         let selected = item == section;
         nav = nav.child(
@@ -658,7 +663,8 @@ fn settings(app: &App, section: Section, k: &Kit, cx: &mut Cx<App>, layer: &mut 
                 .selected(selected)
                 .on_select(move |app: &mut App, _| app.go(Route::Settings(item)))
                 .build(k)
-                .key(format!("settings-tab-{name}")),
+                .key(format!("settings-tab-{name}"))
+                .focus_ring(2.0, -2.0, k.c.border_focus),
         );
     }
     let body = match section {
@@ -678,6 +684,7 @@ fn settings(app: &App, section: Section, k: &Kit, cx: &mut Cx<App>, layer: &mut 
             .items_center()
             .child(page)
             .scroll(rune::ScrollSpec::default())
+            .scroll_margin(ui::ROOM)
             .grow(1.0)
             .shrink()
             .min_w(0.0),
@@ -744,7 +751,9 @@ fn recovery(app: &App, k: &Kit, height: f32) -> Option<El> {
         .label("Unconfirmed actions")
         .role("group");
     if !alone {
-        list = list.scroll(rune::ScrollSpec::default());
+        list = list
+            .scroll(rune::ScrollSpec::default())
+            .scroll_margin(ui::ROOM);
     }
     for entry in &app.unresolved {
         let id = &entry.item.request_id;
@@ -846,13 +855,18 @@ fn recovery(app: &App, k: &Kit, height: f32) -> Option<El> {
                 .shrink()
                 .min_h(0.0)
                 .scroll(rune::ScrollSpec::default())
+                .scroll_margin(ui::ROOM)
                 .on_scroll_offset_state(|app: &mut App, at: rune::ScrollPos, tx| {
                     let clipped = at.max[1] > 0.5;
                     if std::mem::replace(&mut app.clipped, clipped) == clipped {
                         tx.live_only();
                     }
                 });
-            if app.clipped {
+            words = words.on_focus_within_change(|app: &mut App, within, _: &mut Tx| {
+                app.reading = within;
+            });
+            // They keep focus even when the window grows enough to show all.
+            if app.clipped || app.reading {
                 // Something to scroll needs a way there from the keyboard.
                 words = words.label(title).role("group").focusable(true).focus_ring(
                     2.0,
@@ -940,6 +954,26 @@ fn confirm(app: &App, k: &Kit, layer: &mut Vec<El>) {
         .build(k, layer);
 }
 
+fn hold_notice(app: &mut App, id: u64, change: impl FnOnce(&mut Notice)) {
+    if let Some(notice) = app.notices.iter_mut().find(|notice| notice.id == id) {
+        change(notice);
+    }
+}
+
+/// Close one, and give focus to the next or to the page.
+fn close_notice(app: &mut App, id: u64, tx: &mut Tx) {
+    let within = tx.focus_within(format!("notice-{id}").as_str());
+    app.notices.retain(|notice| notice.id != id);
+    if !within {
+        return;
+    }
+    if let Some(next) = app.notices.last() {
+        tx.focus_when_shown(format!("notice-close-{}", next.id), tx.by_keys());
+    } else {
+        app.focus = Some(app.page_key());
+    }
+}
+
 fn notices(app: &App, k: &Kit, layer: &mut Vec<El>) {
     if app.notices.is_empty() {
         return;
@@ -957,8 +991,19 @@ fn notices(app: &App, k: &Kit, layer: &mut Vec<El>) {
         region = region.toast(
             Toast::custom(format!("notice-{id}"), words)
                 // The toast's own close button is smaller than a comfortable target.
-                .action(k, "Close notice", false, move |app: &mut App, _| {
-                    app.notices.retain(|n| n.id != id);
+                .child(row().child(ui::button(
+                    k,
+                    &format!("notice-close-{id}"),
+                    "Close notice",
+                    ButtonVariant::Ghost,
+                    true,
+                    move |app, tx| close_notice(app, id, tx),
+                )))
+                .on_hover_change(move |app: &mut App, over, _| {
+                    hold_notice(app, id, |notice| notice.pointed = over);
+                })
+                .on_focus_within_change(move |app: &mut App, within, _| {
+                    hold_notice(app, id, |notice| notice.focused = within);
                 })
                 .build(k)
                 .label(notice.text.clone())

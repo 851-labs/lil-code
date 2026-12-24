@@ -6,6 +6,7 @@ use super::{
     tasks_view::toggle,
     words,
 };
+use crate::ui::Marked as _;
 use crate::{
     App, Section,
     app::now_ms,
@@ -139,6 +140,7 @@ fn menu(
     choose: fn(&mut App, &str),
 ) -> El {
     Select::options(key, options)
+        .marked(k)
         .label(label)
         .placeholder(placeholder)
         .current(current)
@@ -443,6 +445,7 @@ fn repeat(draft: &Draft, k: &Kit, layer: &mut Vec<El>, problems: &Problems) -> E
     };
     let units = UNITS.map(|(id, label, _)| SelectOption::new(id, label));
     let unit = Select::options("task-unit", units)
+        .marked(k)
         .label("Unit")
         .current(Some(&draft.unit))
         .appearance(SelectAppearance::Field)

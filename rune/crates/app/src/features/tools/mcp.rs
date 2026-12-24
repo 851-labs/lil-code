@@ -1,7 +1,7 @@
 //! Review a local MCP program, approve chosen tools and revoke them.
 
 use super::{blocked, call, no_access, part, problem, text, unread, visible};
-use crate::ui::Says as _;
+use crate::ui::{Off as _, Says as _};
 use crate::{App, app::Confirm, ui};
 use lil_rune_core::{
     Failure, Gate, Recovery, fresh_id,
@@ -593,9 +593,8 @@ fn revoke_button(
     press: impl Fn(&mut App) + 'static,
 ) -> El {
     Button::new("Revoke")
-        .variant(ButtonVariant::GhostMuted)
+        .off(k, ButtonVariant::GhostMuted, !enabled)
         .control_size(ControlSize::Regular)
-        .aria_disabled(!enabled)
         .on_press(press)
         .build(k)
         .key(key)
