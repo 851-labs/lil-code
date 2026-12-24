@@ -95,6 +95,9 @@ pub fn every(seconds: f64, move b: objc.ObjcBlock<fn(Obj) -> ()>) -> Obj needs {
     Kit.add_timer(NSRunLoop.main_run_loop(), t, ns(NSRunLoopCommonModes()))
     t
 }
+/// Starts a display link, also while menus and scrolling track. Core Foundation knows the common
+/// modes by the address of their constant, so a copy of its text would add the link to no mode at all.
+pub fn Obj.start_link(link: Obj) needs { UI } { Kit.add_link(link, NSRunLoop.main_run_loop(), Kit.d_NSRunLoopCommonModes().read()) }
 /// Runs `changes` inside an animation group, then `done`. Change views through `animator()`.
 pub fn animate(seconds: f64, timing: str, move changes: objc.ObjcBlock<fn(Obj) -> ()>, move done: objc.ObjcBlock<fn() -> ()>) needs { UI } {
     let inner = block_object(move changes)

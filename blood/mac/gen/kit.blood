@@ -46,6 +46,7 @@ pub extern service Kit {
     fn associate_maybe(o: Obj, key: objc.ObjcSel, value: Option<Obj>, policy: u64) = "objc_setAssociatedObject"
     fn associated_named(o: Obj, key: objc.ObjcSel) -> Option<Obj> = "objc_getAssociatedObject"
     @objc("createDirectoryAtPath:withIntermediateDirectories:attributes:error:") fn make_folder(o: Obj, path: Obj, parents: bool, attributes: Option<Obj>, error: u64) -> bool
+    @objc("addToRunLoop:forMode:") fn add_link(o: Obj, loop_: Obj, mode: Obj)
     @objc_class("CAAnimation") fn c_CAAnimation() -> Obj
     @objc_class("CAAnimationGroup") fn c_CAAnimationGroup() -> Obj
     @objc_class("CABasicAnimation") fn c_CABasicAnimation() -> Obj
