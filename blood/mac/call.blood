@@ -202,6 +202,8 @@ priv fn observer_class() -> Obj needs { UI } {
     c.done()
 }
 
+/// An autoreleased block of any kind to keep with `set_extra`. Run it with the matching `Call…` struct.
+pub fn keep<Sig>(move b: objc.ObjcBlock<Sig>) -> Obj needs { UI } { Kit.autorelease(block_object(move b)) }
 /// An autoreleased block to keep with `set_extra`, and the way to run it.
 pub fn keep_object(move b: objc.ObjcBlock<fn(Obj) -> ()>) -> Obj needs { UI } { Kit.autorelease(block_object(move b)) }
 pub fn run_object(block: Obj, o: Obj) needs { UI } { CallObject { block: .Some(block) }.run(o) }

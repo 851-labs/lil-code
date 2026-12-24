@@ -82,7 +82,7 @@ pub fn BlockRow.show(r: BlockRow, content: RowContent, expanded: bool) needs { m
         s.text = text
         s.measured = .None
     }
-    now.body.display(text, false, [])
+    now.body.display(text, [])
 }
 priv fn tag_of(file: str, language: Option<str>) -> str { language.clone() ?? text.language_for_filename(file) ?? "" }
 priv fn BlockRow.code_controls(r: BlockRow) -> CodeControls needs { mac.UI } {
@@ -176,7 +176,7 @@ pub fn BlockRow.clear_prompt(r: BlockRow) -> bool needs { mac.UI } {
     if now.text.length() > 4096 { return false }
     let empty = mac.NSAttributedString.make()
     r.me().edit { s => s.text = empty }
-    now.body.display(empty, false, [])
+    now.body.display(empty, [])
     true
 }
 /// Clears a listing for another reply. False while the reader has it in use.

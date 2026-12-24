@@ -1,0 +1,302 @@
+/// A formatted reply. It can be much longer than the window, so only the prose and the code
+/// listings near the reader have views.
+namespace client
+
+/// A place in a reply that stays put while the text around it changes size.
+@derive(Copy, Eq) pub struct Bookmark { pub index: u64, pub offset: f64 }
+/// The part of the reply that the reader can see.
+@derive(Copy) pub enum Viewport {
+    /// Everything, for a reply on its own.
+    All
+    /// This many points at the end.
+    Bottom(f64)
+    /// From `y`, or from the bookmark when there is one.
+    Reading { y: f64, height: f64, bookmark: Option<Bookmark> }
+}
+
+@derive(Copy) pub struct MarkdownReply { pub view: mac.Obj }
+struct ReplyState {
+    /// What `show` got last.
+    source: Option<str> = .None
+    text: MarkdownText
+    pieces: Vec<PieceSlot> = []
+    heights: RowHeights = RowHeights {}
+    width: f64 = 0.0
+    /// The code listings that wrap their lines.
+    wraps: Vec<u64> = []
+    viewport: Viewport = Viewport.All
+    adjustment: f64 = 0.0
+    /// Views of an earlier reply. They wait here only until the next `arrange`.
+    spare_prose: Vec<Reading> = []
+    spare_fences: Vec<BlockRow> = []
+}
+@derive(Copy) enum PieceView { Prose(Reading), Fence(BlockRow) }
+@derive(Copy) struct PieceSlot {
+    piece: MarkdownPiece
+    view: Option<PieceView> = .None
+    /// The view shows the current text.
+    is_current: bool = false
+    is_measured: bool = false
+}
+const PIECE_GAP: f64 = 18.0
+/// The height of a reply without text.
+const EMPTY_REPLY: f64 = 23.0
+
+priv fn PieceView.view(p: PieceView) -> mac.Obj { match p { .Prose(r) => r.view, .Fence(r) => r.view } }
+priv fn MarkdownReply.me(r: MarkdownReply) -> mac.Ref<ReplyState> needs { mac.UI } { r.view.me<ReplyState>() }
+priv fn MarkdownReply.slot(r: MarkdownReply, i: u64) -> PieceSlot needs { mac.UI } { r.me().read { s => s.pieces[i] } }
+
+pub fn MarkdownReply.new() -> MarkdownReply needs { mac.UI } {
+    let view = kit.surface()
+    let _ = view.put(ReplyState { text: MarkdownText { document: text.MarkdownDocument.parse(""), assets: TranscriptAssets {} } })
+    MarkdownReply { view }
+}
+/// Runs with the destination, as an `NSString`, when a link is clicked.
+pub fn MarkdownReply.on_open(r: MarkdownReply, move b: objc.ObjcBlock<fn(mac.Obj) -> ()>) needs { mac.UI } { r.view.set_extra(c"open", .Some(mac.keep(move b))) }
+/// Runs with the index of a code listing when its wrap button is clicked. Answer with new `wraps` for `show`.
+pub fn MarkdownReply.on_wrap(r: MarkdownReply, move b: objc.ObjcBlock<fn(i64) -> ()>) needs { mac.UI } { r.view.set_extra(c"wrap", .Some(mac.keep(move b))) }
+
+/// The part to give views to in the next `arrange`.
+pub fn MarkdownReply.set_viewport(r: MarkdownReply, viewport: Viewport) needs { mac.UI } { r.me().edit { s => s.viewport = viewport } }
+/// How far the reader has to scroll to stay at their bookmark, after `arrange`.
+pub fn MarkdownReply.adjustment(r: MarkdownReply) -> f64 needs { mac.UI } { r.me().read { s => s.adjustment } }
+pub fn MarkdownReply.piece_count(r: MarkdownReply) -> u64 needs { mac.UI } { r.me().read { s => s.pieces.len() } }
+/// The view of a piece, when it is near enough to have one.
+pub fn MarkdownReply.piece(r: MarkdownReply, i: u64) -> Option<mac.Obj> needs { mac.UI } {
+    if i >= r.piece_count() { return .None }
+    match r.slot(i).view { .Some(p) => .Some(p.view()), .None => .None }
+}
+pub fn MarkdownReply.bookmark(r: MarkdownReply, y: f64) -> Option<Bookmark> needs { mac.UI } {
+    r.me().read { s =>
+        if s.pieces.len() == 0 || y < 0.0 { Option<Bookmark>.None } else {
+            let index = std.num.min(s.heights.index(y), s.pieces.len() - 1)
+            .Some(Bookmark { index, offset: y - s.heights.top(index) })
+        }
+    }
+}
+
+/// Shows a snapshot of a reply. While it streams, call this with all the text so far: the pieces
+/// before the first change keep their views, heights and selection.
+pub fn MarkdownReply.show(r: MarkdownReply, source: str, assets: TranscriptAssets, wraps: Vec<u64>) needs { mac.UI } {
+    r.set_wraps(wraps)
+    let me = r.me()
+    if me.read({ s => s.source == .Some(source.clone()) && s.text.assets.revision == assets.revision }) { return }
+    let document = text.MarkdownDocument.parse(source)
+    let pieces = markdown_pieces(document)
+    let same = me.read { s => if s.text.assets.revision == assets.revision { document.shared_prefix(s.text.document).blocks } else { 0 } }
+    let dropped = me.edit { s =>
+        let old = s.pieces.clone()
+        let heights = RowHeights {}
+        let slots: Vec<PieceSlot> = []
+        for i in 0..pieces.len() {
+            let kept = i < old.len() && pieces[i].end <= same && old[i].piece.first == pieces[i].first && old[i].piece.end == pieces[i].end
+            if kept {
+                slots.push(old[i])
+                heights.append(s.heights.top(i + 1) - s.heights.top(i))
+            } else {
+                slots.push(PieceSlot { piece: pieces[i], view: if i < old.len() { old[i].view } else { .None } })
+                heights.append(pieces[i].estimate + PIECE_GAP)
+            }
+        }
+        s.source = .Some(source.clone())
+        s.text = MarkdownText { document: document.clone(), assets: assets.clone() }
+        s.pieces = move slots
+        s.heights = move heights
+        old
+    }
+    for i in pieces.len()..dropped.len() { remove(dropped[i].view) }
+}
+priv fn MarkdownReply.set_wraps(r: MarkdownReply, wraps: Vec<u64>) needs { mac.UI } {
+    let before = r.me().read { s => s.wraps.clone() }
+    if before == wraps { return }
+    r.me().edit { s => s.wraps = wraps.clone() }
+    for i in 0..r.piece_count() {
+        if before.contains(i) == wraps.contains(i) { continue }
+        if r.slot(i).view is .Some(.Fence(row)) { row.set_wrapped(wraps.contains(i)) }
+        r.me().edit { s => s.pieces[i].is_measured = false }
+    }
+}
+priv fn remove(view: Option<PieceView>) needs { mac.UI } { if view is .Some(p) { p.view().remove_from_superview() } }
+
+/// Lays out the pieces in the viewport at `width`, and returns the height of the whole reply.
+/// Pieces that were never shown count with an estimate.
+pub fn MarkdownReply.arrange(r: MarkdownReply, width: f64) -> f64 needs { mac.UI } {
+    let me = r.me()
+    let count = r.piece_count()
+    let resized = me.read { s => s.width != width }
+    me.edit { s =>
+        s.adjustment = 0.0
+        s.width = width
+        if resized { for i in 0..count { s.pieces[i].is_measured = false } }
+    }
+    let reach = r.reach()
+    let first = reach.pivot
+    let above: f64 = 0.0
+    while first > 0 && above < reach.above {
+        first -= 1
+        above += r.measure(first, width)
+    }
+    let end = reach.pivot
+    let below: f64 = 0.0
+    while end < count && below < reach.below {
+        below += r.measure(end, width)
+        end += 1
+    }
+    me.edit { s => if s.viewport is .Reading { y, .. } && count > 0 { s.adjustment = s.heights.top(reach.pivot) + reach.offset - y } }
+    r.keep_only(first, end)
+    for i in first..end { r.place_piece(i, width) }
+    if count == 0 { EMPTY_REPLY } else { EMPTY_REPLY.max(me.read({ s => s.heights.total() }) - PIECE_GAP) }
+}
+/// Where to start measuring, and how far to go from there.
+struct Reach { pivot: u64, offset: f64 = 0.0, above: f64 = 0.0, below: f64 = 0.0 }
+priv fn MarkdownReply.reach(r: MarkdownReply) -> Reach needs { mac.UI } {
+    let count = r.piece_count()
+    match r.me().read({ s => s.viewport }) {
+        .All => Reach { pivot: 0, below: std.f64.MAX }
+        .Bottom(height) => Reach { pivot: count, above: height + PIECE_GAP }
+        .Reading { y, height, bookmark } => {
+            let point = bookmark ?? r.bookmark(y) ?? Bookmark { index: 0, offset: y }
+            let pivot = if count == 0 { 0 } else { std.num.min(point.index, count - 1) }
+            Reach { pivot, offset: point.offset, above: (120.0 - point.offset).max(0.0), below: (height + point.offset).max(0.0) }
+        }
+    }
+}
+priv fn MarkdownReply.measure(r: MarkdownReply, i: u64, width: f64) -> f64 needs { mac.UI } {
+    let view = r.mount(i, width)
+    if r.slot(i).is_measured { return r.me().read { s => s.heights.top(i + 1) - s.heights.top(i) } }
+    let height = PIECE_GAP + match view { .Prose(reading) => reading.measure(width), .Fence(row) => row.arrange(width) }
+    r.me().edit { s =>
+        s.pieces[i].is_measured = true
+        s.heights.set(height, i)
+    }
+    height
+}
+priv fn MarkdownReply.place_piece(r: MarkdownReply, i: u64, width: f64) needs { mac.UI } {
+    let .Some(p) = r.slot(i).view else { return }
+    let span = r.me().read { s => (s.heights.top(i), s.heights.top(i + 1)) }
+    kit.place(p.view(), 0.0, span.0, width, span.1 - span.0 - PIECE_GAP)
+}
+
+/// Gives a piece a view with its current text.
+priv fn MarkdownReply.mount(r: MarkdownReply, i: u64, width: f64) -> PieceView needs { mac.UI } {
+    let slot = r.slot(i)
+    if slot.is_current && slot.view is .Some(view) { return view }
+    let view = match r.me().read({ s => s.text.part(s.pieces[i].piece) }) {
+        .Prose(value, tables) => {
+            let reading = if slot.view is .Some(.Prose(old)) { old } else { r.new_prose() }
+            // At no width TextKit would lay out one glyph per line before it learns the real one.
+            let size = reading.view.frame().size
+            if size.width != width { reading.view.set_frame_size(mac.size(width, size.height)) }
+            reading.display(value, tables.clone())
+            PieceView.Prose(reading)
+        }
+        .Fence { tag, source } => {
+            let row = if slot.view is .Some(.Fence(old)) { old } else { r.new_fence() }
+            r.connect_wrap(row, i)
+            row.set_wrapped(r.me().read({ s => s.wraps.contains(i) }))
+            row.show(.Code { file: fence_title(tag), source: source.clone(), language: .Some(std.text.lower(tag)) }, false)
+            PieceView.Fence(row)
+        }
+    }
+    if slot.view is .Some(old) && old.view() != view.view() { old.view().remove_from_superview() }
+    r.me().edit { s =>
+        s.pieces[i].view = .Some(view)
+        s.pieces[i].is_current = true
+    }
+    view
+}
+priv fn take_last<T: std.Copy>(mut spare: Vec<T>) -> Option<T> {
+    if spare.len() == 0 { return .None }
+    let last = spare[spare.len() - 1].clone()
+    spare.truncate(spare.len() - 1)
+    .Some(last)
+}
+priv fn MarkdownReply.new_prose(r: MarkdownReply) -> Reading needs { mac.UI } {
+    let reading = r.me().edit({ s => take_last(mut s.spare_prose) }) ?? Reading.new(true)
+    let owner = r.view
+    reading.on_link(mac.Do.object() { link => if owner.extra(c"open") is .Some(k) { mac.run_object(k, link) } })
+    if reading.view.superview().is_none() { owner.add_subview(reading.view) }
+    reading
+}
+priv fn MarkdownReply.new_fence(r: MarkdownReply) -> BlockRow needs { mac.UI } {
+    let row = r.me().edit({ s => take_last(mut s.spare_fences) }) ?? BlockRow.new()
+    // Everything in a listing stays inside it, so AppKit can skip its buttons while they are offscreen.
+    row.view.set_clips_to_bounds(true)
+    if row.view.superview().is_none() { r.view.add_subview(row.view) }
+    row
+}
+priv fn MarkdownReply.connect_wrap(r: MarkdownReply, row: BlockRow, i: u64) needs { mac.UI } {
+    let owner = r.view
+    row.on_wrap(mac.Do.object() { _row => mac.CallIndex { block: owner.extra(c"wrap") }.run(i.to_i64()) })
+}
+/// The name above a code listing.
+priv fn fence_title(tag: str) -> str needs { mac.UI } {
+    let language = std.text.lower(tag)
+    match language {
+        "" | "plain" | "txt" | "text" | "plaintext" => "Plain text"
+        "js" | "javascript" => "JavaScript"
+        "ts" | "typescript" => "TypeScript"
+        "json" | "css" | "html" | "sql" => std.text.upper(language)
+        _ => mac.ns(tag).capitalized_string()
+    }
+}
+
+/// Removes the views outside `first..end`, and the spare ones.
+priv fn MarkdownReply.keep_only(r: MarkdownReply, first: u64, end: u64) needs { mac.UI } {
+    let gone = r.me().edit { s =>
+        let gone: Vec<mac.Obj> = []
+        for p in s.spare_prose { gone.push(p.view) }
+        for p in s.spare_fences { gone.push(p.view) }
+        s.spare_prose = []
+        s.spare_fences = []
+        for i in 0..s.pieces.len() {
+            if i >= first && i < end { continue }
+            if s.pieces[i].view is .Some(p) { gone.push(p.view()) }
+            s.pieces[i] = PieceSlot { piece: s.pieces[i].piece }
+        }
+        gone
+    }
+    for view in gone { view.remove_from_superview() }
+}
+
+/// Clears the reply for another one, whose pieces may use the same views. False when there is
+/// nothing to reuse, or the reader is using it.
+pub fn MarkdownReply.prepare_for_reuse(r: MarkdownReply) -> bool needs { mac.UI } {
+    let prose: Vec<Reading> = []
+    let fences: Vec<BlockRow> = []
+    for i in 0..r.piece_count() {
+        let view = r.slot(i).view
+        if view is .Some(.Prose(p)) && p.prepare_for_reuse() {
+            prose.push(p)
+        } else if view is .Some(.Fence(p)) && p.prepare_fence_for_reuse() {
+            fences.push(p)
+        } else {
+            remove(view)
+        }
+        r.me().edit { s => s.pieces[i] = PieceSlot { piece: s.pieces[i].piece } }
+    }
+    if prose.len() + fences.len() == 0 { return false }
+    r.view.set_extra(c"open", .None)
+    r.view.set_extra(c"wrap", .None)
+    let nothing = text.MarkdownDocument.parse("")
+    r.me().edit { s =>
+        s.source = .None
+        s.text = MarkdownText { document: nothing.clone(), assets: TranscriptAssets {} }
+        s.pieces = []
+        s.heights = RowHeights {}
+        s.wraps = []
+        s.spare_prose = prose.clone()
+        s.spare_fences = fences.clone()
+    }
+    true
+}
+/// Empties the one short prose view that a cleared reply kept, so that it can wait offscreen.
+/// False when the reply kept more than that.
+pub fn MarkdownReply.clear_prose(r: MarkdownReply) -> bool needs { mac.UI } {
+    let spare = r.me().read { s => if s.spare_fences.len() == 0 { s.spare_prose.clone() } else { Vec<Reading>.new() } }
+    if spare.len() != 1 { return false }
+    let reading = spare[0]
+    if reading.string().len() > 4096 { return false }
+    reading.display(mac.NSAttributedString.make(), [])
+    true
+}

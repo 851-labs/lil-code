@@ -64,11 +64,11 @@ pub fn Reading.on_link(r: Reading, move open: objc.ObjcBlock<fn(mac.Obj) -> ()>)
 /// The text on screen.
 pub fn Reading.string(r: Reading) -> str needs { mac.UI } { text_parts(r.view).storage.string() }
 
-/// Shows `text`. Unchanged text keeps its layout and selection.
+/// Shows `text`, and `tables`, the tables in it.
 ///
-/// `keep_prefix` promises that the view already shows the start of `text` as it should look, so
-/// only the rest is added and laid out. Use it while a reply streams.
-pub fn Reading.display(r: Reading, text: mac.Obj, keep_prefix: bool, move tables: Vec<TableLayout>) needs { mac.UI } {
+/// Only what follows the unchanged start is replaced and laid out again, so a reply can stream in
+/// without disturbing the lines or the selection above.
+pub fn Reading.display(r: Reading, text: mac.Obj, move tables: Vec<TableLayout>) needs { mac.UI } {
     let storage = text_parts(r.view).storage
     let shown = storage.length()
     let length = text.length()
@@ -78,12 +78,22 @@ pub fn Reading.display(r: Reading, text: mac.Obj, keep_prefix: bool, move tables
     let now = r.view.frame().size.width
     for table in tables { table.fit(if now > 0.0 { now } else { COLUMN_WIDTH }) }
     r.me().edit { s => s.tables = tables.clone() }
-    if keep_prefix && shown < length {
-        storage.append_attributed_string(text.attributed_substring_from_range(mac.range(shown, length - shown)))
-    } else {
-        storage.set_attributed_string(.Some(text))
-    }
+    let same = shared_start(storage, text)
+    let rest = text.attributed_substring_from_range(mac.range(same, length - same))
+    storage.replace_characters_in_range_with_attributed_string(mac.range(same, shown - same), rest)
     if selection.end() <= length { r.view.set_selected_range(selection) }
+}
+/// How far two styled texts are the same. Every table has cells of its own, so this ends before the first one.
+priv fn shared_start(a: mac.Obj, b: mac.Obj) -> u64 needs { mac.UI } {
+    let same = text.shared_length(a.string(), b.string())
+    let at: u64 = 0
+    while at < same {
+        let x = a.attributes_run(at)
+        let y = b.attributes_run(at)
+        if !x.values.is_equal_to_dictionary(y.values) { return at }
+        at = std.num.min(x.range.end(), y.range.end())
+    }
+    same
 }
 /// The height at `width`, from the container that draws: wrapping, list indents and paragraph gaps included.
 pub fn Reading.measure(r: Reading, width: f64) -> f64 needs { mac.UI } {

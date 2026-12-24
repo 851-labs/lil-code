@@ -49,7 +49,7 @@ pub extern service Kit {
     @objc("initWithFrame:textContainer:") fn init_text_view(o: Obj, move r: objc.CgRect, container: Obj) -> Obj
     @objc("attribute:atIndex:effectiveRange:") fn attribute(o: Obj, name: Obj, at: u64, effective: u64) -> Option<Obj>
     @objc("attribute:atIndex:longestEffectiveRange:inRange:") fn attribute_run(o: Obj, name: Obj, at: u64, mut run: NSRange, move within: NSRange) -> Option<Obj>
-    @objc("attributesAtIndex:effectiveRange:") fn attributes(o: Obj, at: u64, effective: u64) -> Obj
+    @objc("attributesAtIndex:effectiveRange:") fn attributes(o: Obj, at: u64, mut effective: NSRange) -> Obj
     @objc("characterRangeForGlyphRange:actualGlyphRange:") fn characters_for_glyphs(o: Obj, move glyphs: NSRange, actual: u64) -> NSRange
     @objc("glyphRangeForCharacterRange:actualCharacterRange:") fn glyphs_for_characters(o: Obj, move characters: NSRange, actual: u64) -> NSRange
     @objc("lineFragmentRectForGlyphAtIndex:effectiveRange:") fn line_fragment(o: Obj, glyph: u64, mut glyphs: NSRange) -> objc.CgRect

@@ -1,0 +1,85 @@
+/// Every Markdown element that a reply can show.
+namespace pixelbook
+
+fn markdown_story() -> Story {
+    let titles: Vec<str> = []
+    for sample in markdown_samples() { titles.push(sample.title.clone()) }
+    Story {
+        id: "markdown", title: "Markdown", symbol: "text.alignleft"
+        help: "Compare each reply with the Markdown below it. Select text to copy it or click a link to open it."
+        variants: move titles
+        keywords: ["md", "formatting", "subheading", "checklist", "horizontal rule", "fences"]
+    }
+}
+
+struct MarkdownDemo {
+    source: str
+    assets: client.TranscriptAssets
+    /// The code listings that wrap their lines.
+    wraps: Vec<u64> = []
+}
+fn markdown_example(variant: u64) -> Example needs { mac.UI } {
+    let source = markdown_samples()[variant].source.clone()
+    let reply = client.MarkdownReply.new()
+    reply.view.set_accessibility_label("Rendered reply")
+    let demo = mac.Ref.new(MarkdownDemo { source: source.clone(), assets: sample_assets(reply.view) })
+    reply.view.hold(demo)
+    show_demo(reply, demo)
+
+    let info = ExampleInfo { source: .Some(ExampleSource { code: move source, language: "Markdown", collapsible: false }) }
+    let example = Example.new(reply.view, move info)
+    example.measured(mac.Do.measure() { width, _height => reply.arrange(width) })
+    reply.on_wrap(mac.Do.index() { index =>
+        demo.edit { d => toggle(mut d.wraps, index.to_u64()) }
+        show_demo(reply, demo)
+        example.resized()
+    })
+    reply.on_open(mac.Do.object() { link => open_demo_link(example, mac.text(link)) })
+    example
+}
+priv fn show_demo(reply: client.MarkdownReply, demo: mac.Ref<MarkdownDemo>) needs { mac.UI } {
+    let now = demo.get()
+    reply.show(now.source, now.assets, now.wraps)
+}
+priv fn toggle(mut wraps: Vec<u64>, index: u64) {
+    let others: Vec<u64> = []
+    for w in wraps { if w != index { others.push(w) } }
+    if others.len() == wraps.len() { others.push(index) }
+    wraps = others
+}
+priv fn sample_assets(owner: mac.Obj) -> client.TranscriptAssets needs { mac.UI } {
+    let assets = client.TranscriptAssets {}
+    assets.add_file("notes", "Field notes\n\nFollow the lower path from the footbridge to the old mill.")
+    assets.add_image("map", owner.call_get(mac.Do.event() { _id => mac.NSImage.image_with_system_symbol_name_accessibility_description("map", "Trail map") }))
+    assets
+}
+priv fn open_demo_link(example: Example, link: str) needs { mac.UI } {
+    if mac.NSURL.url_with_string(link) is .Some(url) && link.starts_with("http") {
+        let _ = mac.NSWorkspace.shared_workspace().open_url(url)
+    } else {
+        example.changed(link)
+    }
+}
+
+priv struct MarkdownSample { title: str, source: str }
+priv fn markdown_sample(title: str, source: str) -> MarkdownSample { MarkdownSample { title: title.clone(), source: source.clone() } }
+priv fn markdown_samples() -> Vec<MarkdownSample> {
+    [
+        markdown_sample("Headings", "# Field notes\n\n## A walk by the river\n\n### Along the bank\n\n#### Tracks in the mud\n\n##### Birds and insects\n\n###### Further reading"),
+        markdown_sample("Paragraphs and line breaks", "Wrapped lines join\nwithin a paragraph. By the time we reached the river, the first light\nhad caught the top of the trees. A heron stood still in the shallows\nwhile the rest of the flock flew upstream.\n\nAt the footbridge\\\njust after sunrise."),
+        markdown_sample("Inline styles", "*Emphasis*, **strong**, ***both***.\n\n~~East~~ West along `river.path`."),
+        markdown_sample("Bullet list", "- Water bottle\n- Pocket notebook\n- Binoculars"),
+        markdown_sample("Numbered list", "3. Cross the bridge.\n4. Follow the lower path.\n5. Turn left at the oak."),
+        markdown_sample("Nested lists", "1. Pack a bag\n   - Lunch\n     - Apples\n     - Rye bread\n   - Raincoat\n2. Meet at the station"),
+        markdown_sample("Task list", "- [x] Download the map\n- [x] Check the forecast\n- [ ] Charge the camera"),
+        markdown_sample("Block quotes", "> The stream was perfectly still.\n>\n> > Even the reeds were quiet."),
+        markdown_sample("Tables", "| Stop                  | Time  | Miles |\n| :-------------------- | :---: | ----: |\n| Bridge                | 07:10 | 1.4   |\n| Wildflower meadow     | 08:20 | 3.2   |\n| Mill                  | 09:00 | 4.5   |\n\n| Landmark | Location | What to look for |\n| --- | --- | --- |\n| Observation deck | Beside the pond | Ducks feeding near the edge of the water |\n| Footbridge | West path | Herons in the shallows |\n| Old mill | End of the trail | Swallows nesting under the eaves |"),
+        markdown_sample("Thematic break", "Outbound journey\n\n---\n\nReturn journey"),
+        markdown_sample("Links and attachments", "[Route guide](https://example.org)\n\n[Notes.md](document:notes) and\n[Trail map](asset:map)"),
+        markdown_sample("Reference links and automatic links", "Consult the [index][guide].\n\n[guide]: https://example.org/guide\n\nhttps://example.org/river"),
+        markdown_sample("Images and alternative text", "![A heron in the reeds](heron.jpg)"),
+        markdown_sample("Escapes and literal HTML", "\\*Star\\* &amp; \\_underscore\\_\n\n<em>Plain text</em>"),
+        markdown_sample("Fenced code", "```swift\nlet miles = [1.4, 3.2, 4.5]\nlet stops = miles.count\n```"),
+        markdown_sample("Indented code", "    Trail/\n      Route.swift\n      Notes.md"),
+    ]
+}

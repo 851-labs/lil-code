@@ -39,7 +39,13 @@ pub fn Obj.attribute_spans(o: Obj, name: str, within: NSRange) -> Vec<AttributeR
     }
     out
 }
-pub fn Obj.attributes_at(o: Obj, at: u64) -> Obj needs { Kit } { Kit.attributes(o, at, 0) }
+/// All attributes at a place, over a stretch where none of them changes.
+@derive(Copy) pub struct AttributesRun { pub values: Obj, pub range: NSRange }
+pub fn Obj.attributes_run(o: Obj, at: u64) -> AttributesRun needs { Kit } {
+    let run = range(at, 0)
+    let values = Kit.attributes(o, at, mut run)
+    AttributesRun { values, range: run }
+}
 pub fn whole(o: Obj) -> NSRange needs { Kit } { range(0, o.length()) }
 
 /// One line of laid-out text and the glyphs on it.
