@@ -43,7 +43,7 @@ fn composer_example(variant: u64) -> Example needs { mac.UI } {
 /// A composer with its project bar, answered by a sample workspace.
 fn workspace_composer(workspace: ExampleWorkspace) -> Example needs { mac.UI } {
     let bar = client.ContextBar.new(workspace.model, client.DisplayPreferences.new(.None))
-    let example = present_composer(workspace.model, .Some(bar))
+    let (example, _) = composer_parts(workspace.model, .Some(bar))
     workspace.attach(example)
     example
 }
@@ -53,8 +53,17 @@ priv fn disconnected_composer() -> Example needs { mac.UI } {
     conversations.simulate()
     conversations.perform(.Host(.Mini))
     conversations.perform(.Write("Review my changes."))
-    let example = present_composer(conversations, .None)
+    let (example, e) = composer_parts(conversations, .None)
+    let settings = client.SettingsPresenter.new(conversations, client.DisplayPreferences.new(.None))
+    example.view.own(settings.owner())
+    e.composer.on_open_accounts(mac.Do.run() { => settings.open(.Some(.Accounts), e.view.window()) })
+    // Connecting the account there has to show in both windows.
+    conversations.on_change(mac.Do.run() { =>
+        settings.content().refresh()
+        e.refresh(example)
+    })
     let stop = example.view.call(mac.Do.run() { =>
+        settings.close()
         conversations.on_change(mac.Do.run() { => () })
         conversations.perform(.Stop)
     })
@@ -71,10 +80,6 @@ priv fn disconnected_composer() -> Example needs { mac.UI } {
     model: client.ConversationModel
 }
 
-priv fn present_composer(conversations: client.ConversationModel, bar: Option<client.ContextBar>) -> Example needs { mac.UI } {
-    let (example, _) = composer_parts(conversations, bar)
-    example
-}
 fn composer_parts(conversations: client.ConversationModel, bar: Option<client.ContextBar>) -> (Example, ComposerExample) needs { mac.UI } {
     let view = kit.surface()
     let e = ComposerExample { view, composer: client.Composer.new(conversations), footer: client.TurnFooter.new(), bar, model: conversations }
