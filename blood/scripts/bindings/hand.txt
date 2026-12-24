@@ -66,3 +66,4 @@
     fn data_provider(data: Obj) -> Option<Obj> = "CGDataProviderCreateWithCFData"
     fn image_create(width: u64, height: u64, bits: u64, pixel_bits: u64, row_bytes: u64, space: Obj, format: u32, provider: Obj, decode: u64, interpolate: bool, intent: i32) -> Option<Obj> = "CGImageCreate"
     @objc("initWithColors:atLocations:colorSpace:") fn init_gradient(o: Obj, colors: Obj, @ptr locations: [f64], space: Obj) -> Option<Obj>
+    @objc("beginSheetModalForWindow:completionHandler:") fn begin_sheet_for(o: Obj, window: Obj, done: Obj)

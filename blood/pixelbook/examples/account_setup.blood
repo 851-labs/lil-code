@@ -1,0 +1,88 @@
+/// One simulated workspace per example. Looking for tools, the browser,
+/// billing and the file picker never leave the gallery.
+namespace pixelbook
+
+@derive(Copy) struct SetupExample { view: mac.Obj, setup: client.AccountSetupModel, form: client.AccountSetupForm, result: mac.Obj, example: Example }
+struct SetupSample { signed_in: bool = false, added: Vec<model.LocalProvider> = [] }
+
+priv fn sample_tool(provider: model.LocalProvider) -> str { "/Sample/bin/${provider.id()}" }
+
+fn account_setup_example() -> Example needs { mac.UI } {
+    let found = [model.ToolPath { provider: p, path: sample_tool(p) } for p in [model.LocalProvider.Codex, model.LocalProvider.OpenCode]]
+    let setup = client.AccountSetupModel.new(model.AccountSetup.new(found, .None))
+    let view = kit.surface()
+    let form = client.AccountSetupForm.new(setup)
+    let result = kit.label("", 14.0, mac.NSColor.secondary_label_color(), mac.NSFontWeightMedium())
+    result.set_alignment(mac.NSTextAlignmentCenter)
+    result.set_hidden(true)
+    kit.add(view, [form.view, result])
+    kit.on_layout(view, mac.Do.object() { this =>
+        let size = this.bounds().size
+        kit.place(form.view, 0.0, 0.0, size.width, size.height)
+        kit.place(result, 12.0, size.height / 2.0 - 12.0, size.width - 24.0, 24.0)
+    })
+    let note = "Try Connect, then sign in with a sample account. All tools, sign-ins and billing are simulated."
+    let example = Example.fixed(view, client.SETUP_SIZE, ExampleInfo { min_width: client.SETUP_SIZE, max_width: client.SETUP_SIZE, resettable: true, note })
+    let e = SetupExample { view, setup, form, result, example }
+    let sample = mac.Ref.new(SetupSample {})
+    view.hold(sample)
+    setup.on_change(mac.Do.run() { => form.render() })
+    setup.on_work(mac.Do.run() { => for work in setup.take_work() { e.carry_out(sample, work) } })
+    setup.on_dismiss(mac.Do.run() { => e.finish("Setup dismissed") })
+    form.on_pick(mac.Do.run() { =>
+        let provider = setup.state().provider
+        setup.send(.Executable { provider, path: sample_tool(provider) })
+    })
+    let stop = view.call(mac.Do.run() { => setup.close() })
+    example.info().edit { i => i.stop = stop }
+    example
+}
+priv fn SetupExample.carry_out(e: SetupExample, sample: mac.Ref<SetupSample>, work: client.SetupWork) needs { mac.UI } {
+    let ticket = work.ticket
+    match work.effect {
+        .Detect(_) => e.later_answer(ticket, sample)
+        .SignIn(_) => e.later_answer(ticket, sample)
+        .InstallGuide(_) => e.example.changed("Sample guide · Choose Check Again to find the tool")
+        .LoadAccounts { provider, .. } => e.load(sample, provider)
+        .AddAccount { provider, .. } => {
+            sample.edit { s => s.added.push(provider) }
+            e.load(sample, provider)
+        }
+        .Connect(choice) => e.connect(sample, choice)
+        _ => ()
+    }
+}
+/// Finding a tool and the browser's answer arrive after the current event, as they would in the app.
+priv fn SetupExample.later_answer(e: SetupExample, ticket: u64, sample: mac.Ref<SetupSample>) needs { mac.UI } {
+    let _ = mac.Kit.retain(e.view)
+    mac.later(mac.Do.run() { =>
+        let state = e.setup.state()
+        if state.checking_tool {
+            e.setup.found(ticket, state.provider, sample_tool(state.provider))
+        } else if e.setup.waits_for(ticket) {
+            let finished = state.can_cancel_sign_in()
+            if finished { sample.edit { s => s.signed_in = true } }
+            e.setup.signed_in(ticket, if finished { .SignedIn } else { .Cancelled { draft_preserved: false } })
+        }
+        mac.Kit.release(e.view)
+    })
+}
+priv fn SetupExample.load(e: SetupExample, sample: mac.Ref<SetupSample>, provider: model.LocalProvider) needs { mac.UI } {
+    let accounts: Vec<model.LocalKeyAccount> = [model.LocalKeyAccount { id: "personal", name: "${provider.title()} API 1" }]
+    if sample.read({ s => s.added.contains(provider) }) { accounts.push(model.LocalKeyAccount { id: "team", name: "${provider.title()} API 2" }) }
+    e.setup.send(.Accounts(accounts))
+}
+priv fn SetupExample.connect(e: SetupExample, sample: mac.Ref<SetupSample>, choice: model.AccountChoice) needs { mac.UI } {
+    if choice.is_subscription() && !sample.read({ s => s.signed_in }) {
+        e.setup.send(.SignInRequired(choice.provider))
+        return
+    }
+    e.finish("Connected to the sample ${choice.provider.title()} ${if choice.is_subscription() { "subscription" } else { "API account" }}")
+}
+priv fn SetupExample.finish(e: SetupExample, message: str) needs { mac.UI } {
+    e.setup.close()
+    e.form.view.set_hidden(true)
+    e.result.set_string_value(message)
+    e.result.set_hidden(false)
+    e.example.changed(message)
+}

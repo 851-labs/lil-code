@@ -29,3 +29,10 @@ fn segmented_control(labels: Vec<str>, name: str) -> mac.Obj needs { mac.UI } {
     view.set_accessibility_label(name)
     view
 }
+/// Button and pop-up bezels use different frame insets across AppKit versions,
+/// so this puts what a person sees at `x`, not the frame.
+fn align_control(control: mac.Obj, x: f64, midpoint: f64, width: f64) needs { mac.UI } {
+    let insets = control.alignment_rect_insets()
+    let height = control.fitting_size().height
+    kit.place(control, x - insets.left, midpoint - (height + insets.top - insets.bottom) / 2.0, width + insets.left + insets.right, height)
+}

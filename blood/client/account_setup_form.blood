@@ -1,0 +1,186 @@
+/// Choosing a provider, its executable and who pays. The companion to the welcome window:
+/// only shown for manual setup, API billing or a local server that has to be stopped.
+namespace client
+
+@derive(Copy) pub struct AccountSetupForm { pub view: mac.Obj }
+struct FormState {
+    setup: AccountSetupModel
+    parts: FormParts
+    listed: Vec<model.LocalKeyAccount> = []
+    /// The command to sign in with while a sign-in is needed, or empty.
+    login: str = ""
+    pick: mac.Call = mac.Call {}
+}
+@derive(Copy) struct FormParts {
+    material: mac.Obj
+    heading: mac.Obj
+    providers: mac.Obj
+    source: mac.Obj
+    box: mac.Obj
+    executable: SetupPathRow
+    section: mac.Obj
+    instruction: mac.Obj
+    command: mac.Obj
+    accounts: mac.Obj
+    model: mac.Obj
+    load: kit.ActionButton
+    add_account: kit.ActionButton
+    allow: mac.Obj
+    indicator: mac.Obj
+    spinner: mac.Obj
+    status: mac.Obj
+    back: kit.ActionButton
+    stop: kit.ActionButton
+    connect: kit.ActionButton
+    mark: mac.Obj
+    sign_in: kit.ActionButton
+    cancel_sign_in: kit.ActionButton
+    copy_login: kit.ActionButton
+    install_guide: kit.ActionButton
+}
+pub const SETUP_SIZE: f64 = 500.0
+
+pub fn AccountSetupForm.new(setup: AccountSetupModel) -> AccountSetupForm needs { mac.UI } {
+    let f = AccountSetupForm { view: kit.make_surface(setup_form_class()) }
+    let p = make_parts()
+    let _ = f.view.put(FormState { setup, parts: p })
+    f.view.own(setup.owner())
+    p.box.set_content_view(.Some(p.executable.view))
+    kit.add(f.view, [
+        p.material, p.heading, p.providers, p.source, p.box, p.section, p.instruction, p.command, p.accounts, p.load.view, p.add_account.view
+        p.allow, p.indicator, p.spinner, p.status, p.back.view, p.stop.view, p.connect.view, p.mark, p.sign_in.view, p.cancel_sign_in.view
+        p.copy_login.view, p.install_guide.view, p.model
+    ])
+    f.listen(p)
+    f.render()
+    kit.on_layout(f.view, mac.Do.object() { this => AccountSetupForm { view: this }.arrange() })
+    f
+}
+fn AccountSetupForm.me(f: AccountSetupForm) -> mac.Ref<FormState> needs { mac.UI } { f.view.me<FormState>() }
+fn AccountSetupForm.parts(f: AccountSetupForm) -> FormParts needs { mac.UI } { f.me().get().parts }
+
+/// Runs when a person wants to choose the executable of the shown provider.
+pub fn AccountSetupForm.on_pick(f: AccountSetupForm, move b: objc.ObjcBlock<fn() -> ()>) needs { mac.UI } {
+    let call = f.view.call(move b)
+    f.me().edit { s => s.pick = call }
+}
+/// Runs when a person wants to stop the local server.
+pub fn AccountSetupForm.on_stop(f: AccountSetupForm, move b: objc.ObjcBlock<fn(mac.Obj) -> ()>) needs { mac.UI } { f.parts().stop.on_press(move b) }
+
+/// Where the keyboard starts.
+pub fn AccountSetupForm.first_responder(f: AccountSetupForm) -> mac.Obj needs { mac.UI } {
+    let p = f.parts()
+    if p.cancel_sign_in.view.is_enabled() { return p.cancel_sign_in.view }
+    if !f.me().get().login.is_empty() { return p.sign_in.view }
+    if p.accounts.is_enabled() && p.accounts.index_of_selected_item() == 0 { return p.accounts }
+    p.providers
+}
+
+priv fn large(text: str, icon: str, role: kit.ButtonRole) -> kit.ActionButton needs { mac.UI } {
+    kit.ActionButton.new(kit.ButtonLook { text: text.clone(), icon: icon.clone(), role, size: mac.NSControlSizeLarge })
+}
+priv fn make_parts() -> FormParts needs { mac.UI } {
+    let gray = mac.NSColor.secondary_label_color()
+    let p = FormParts {
+        material: backdrop()
+        heading: kit.label("Accounts", 25.0, mac.NSColor.label_color(), mac.NSFontWeightBold())
+        providers: segmented_control([m.title() for m in model.SetupMethod.all()], "Provider and billing")
+        source: mac.NSTextField.wrapping_label_with_string("")
+        box: group_box()
+        executable: SetupPathRow.new()
+        section: kit.label("", 14.0, mac.NSColor.label_color(), mac.NSFontWeightSemibold())
+        instruction: kit.label("", 13.0, gray, mac.NSFontWeightRegular())
+        command: kit.label("", 13.0, mac.NSColor.label_color(), mac.NSFontWeightRegular())
+        accounts: mac.make_view(mac.NSPopUpButton.class_())
+        model: mac.make_view(mac.NSTextField.class_())
+        load: kit.ActionButton.new(kit.ButtonLook { text: "Load Accounts" })
+        add_account: kit.ActionButton.new(kit.ButtonLook { text: "Add Account…", tip: "Add Codex API Account…" })
+        allow: kit.checkbox("Use this separately billed API account.")
+        indicator: mac.make_view(mac.NSImageView.class_())
+        spinner: mac.make_view(mac.NSProgressIndicator.class_())
+        status: mac.NSTextField.wrapping_label_with_string("")
+        back: large("Done", "", .Standard)
+        stop: kit.ActionButton.new(kit.ButtonLook { text: "Stop Local Server…", role: .Destructive })
+        connect: large("Connect", "", .Primary)
+        mark: mac.make_view(mac.NSImageView.class_())
+        sign_in: large("Sign In", "safari", .Primary)
+        cancel_sign_in: large("Cancel Sign-In", "", .Standard)
+        copy_login: kit.ActionButton.new(kit.ButtonLook { text: "Copy Command", icon: "doc.on.doc" })
+        install_guide: large("Installation Guide", "arrow.up.right.square", .Standard)
+    }
+    let methods = model.SetupMethod.all()
+    p.providers.set_segment_distribution(mac.NSSegmentDistributionFillEqually)
+    for i in 0..methods.len() {
+        let harness = kit.HarnessSymbol.for_provider(methods[i].provider.id())
+        let name = if methods[i].uses_api { "key" } else if harness is .Some(symbol) { symbol.resource() } else { "" }
+        p.providers.set_image_for_segment(kit.symbol_image(name), i.to_i64())
+        p.providers.set_image_scaling_for_segment(mac.NSImageScaleProportionallyDown, i.to_i64())
+    }
+    p.source.set_text_color(.Some(gray))
+    p.command.set_font(.Some(mac.NSFont.monospaced_system_font_of_size_weight(13.0, mac.NSFontWeightMedium())))
+    p.command.set_selectable(true)
+    p.mark.set_symbol_configuration(.Some(mac.NSImageSymbolConfiguration.configuration_with_point_size_weight(48.0, mac.NSFontWeightMedium())))
+    p.mark.set_accessibility_element(false)
+    p.model.set_placeholder_string("openai/model-id")
+    p.model.set_accessibility_label("OpenCode model, starting with openai slash")
+    p.accounts.set_accessibility_label("Codex API account")
+    p.indicator.set_accessibility_element(false)
+    p.spinner.set_style(mac.NSProgressIndicatorStyleSpinning.to_i64())
+    p.spinner.set_control_size(mac.NSControlSizeSmall)
+    p.spinner.set_displayed_when_stopped(false)
+    p
+}
+priv fn backdrop() -> mac.Obj needs { mac.UI } {
+    let view = mac.make_view(mac.NSVisualEffectView.class_())
+    view.set_material(mac.NSVisualEffectMaterialWindowBackground)
+    view.set_blending_mode(mac.NSVisualEffectBlendingModeBehindWindow)
+    view.set_state(mac.NSVisualEffectStateActive)
+    view
+}
+priv fn setup_form_class() -> mac.Obj needs { mac.UI } {
+    if mac.known(c"LCAccountSetupForm") is .Some(k) { return k }
+    let c = kit.surface_def(c"LCAccountSetupForm")
+    c.adopt(c"NSTextFieldDelegate")
+    c.on(c"controlTextDidChange:", mac.On.object() { this, _note =>
+        let f = AccountSetupForm { view: this }
+        f.me().get().setup.send(.Model(f.parts().model.string_value()))
+    })
+    c.done()
+}
+
+priv fn AccountSetupForm.listen(f: AccountSetupForm, p: FormParts) needs { mac.UI } {
+    let setup = f.me().get().setup
+    let row = p.executable.parts()
+    p.model.set_delegate(.Some(f.view))
+    p.providers.on_action(mac.Do.object() { sender =>
+        let chosen = sender.selected_segment()
+        if chosen >= 0 { setup.send(model.SetupMethod.all()[chosen.to_u64()].action()) }
+    })
+    p.accounts.on_action(mac.Do.object() { sender =>
+        let chosen = sender.index_of_selected_item()
+        setup.send(.Account(if chosen < 1 { "" } else { f.me().get().listed[chosen.to_u64() - 1].id.clone() }))
+    })
+    p.allow.on_action(mac.Do.object() { sender => setup.send(.Allow(sender.state() == mac.NSControlStateValueOn)) })
+    row.choose.on_press(mac.Do.object() { _sender => f.me().get().pick.run() })
+    row.check.on_press(mac.Do.object() { _sender => setup.send(.CheckAgain) })
+    p.load.on_press(mac.Do.object() { _sender => setup.send(.LoadAccounts) })
+    p.add_account.on_press(mac.Do.object() { _sender => setup.send(.AddAccount) })
+    p.sign_in.on_press(mac.Do.object() { _sender => setup.send(.SignIn) })
+    p.cancel_sign_in.on_press(mac.Do.object() { _sender => setup.send(.CancelSignIn) })
+    p.install_guide.on_press(mac.Do.object() { _sender => setup.send(.InstallGuide) })
+    p.back.on_press(mac.Do.object() { _sender => setup.send(.Back) })
+    p.connect.on_press(mac.Do.object() { _sender => setup.send(.Connect) })
+    p.copy_login.on_press(mac.Do.object() { _sender => f.copy_command() })
+}
+priv fn AccountSetupForm.copy_command(f: AccountSetupForm) needs { mac.UI } {
+    let login = f.me().get().login
+    if login.is_empty() { return }
+    let board = mac.NSPasteboard.general_pasteboard()
+    let _ = board.clear_contents()
+    let copied = board.set_string_for_type(login, mac.NSPasteboardTypeString())
+    let result = if copied { "Command Copied" } else { "Couldn’t Copy" }
+    let button = f.parts().copy_login
+    button.set_icon(if copied { "checkmark" } else { "exclamationmark.triangle" })
+    button.caption_spoken(result, "$result. Copy $login")
+    if f.view.window() is .Some(window) { window.announce(result) }
+}

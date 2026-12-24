@@ -4,12 +4,13 @@ fn accounts_story() -> Story {
     Story {
         id: "accounts", title: "Accounts", symbol: "person.crop.circle"
         help: "Switch saved accounts in the composer or try a simulated host connection. No credentials are used."
-        variants: ["Saved accounts", "This Mac", "Mac mini"]
+        variants: ["Saved accounts", "This Mac", "Mac mini", "Account setup"]
         keywords: []
     }
 }
 fn accounts_example(variant: u64) -> Example needs { mac.UI } {
     if variant == 0 { return saved_accounts() }
+    if variant == 3 { return account_setup_example() }
     let conversations = client.ConversationModel.new(model.App.sample(model.MockClient {}))
     if variant == 2 { conversations.perform(.Host(.Mini)) }
     let accounts = client.AccountsView.new(conversations)

@@ -1,0 +1,18 @@
+/// System sheets, and what VoiceOver says without moving its cursor.
+namespace mac
+
+/// Shows an alert or a file panel as a window's sheet. `done` gets the response, such as `NSModalResponseOK`.
+pub fn Obj.begin_sheet_for(panel: Obj, window: Obj, move done: objc.ObjcBlock<fn(i64) -> ()>) needs { UI } {
+    let block = block_object(move done)
+    Kit.begin_sheet_for(panel, window, block)
+    Kit.release(block)
+}
+/// Speaks a message at once, if the window is on screen.
+pub fn Obj.announce(window: Obj, message: str) needs { UI } {
+    if !window.is_visible() || message.is_empty() { return }
+    let info = dict([
+        (ns(NSAccessibilityAnnouncementKey()), ns(message))
+        (ns(NSAccessibilityPriorityKey()), NSNumber.number_with_integer(NSAccessibilityPriorityHigh))
+    ])
+    Kit.accessibility_post_with(window, ns(NSAccessibilityAnnouncementRequestedNotification()), info)
+}
