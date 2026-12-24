@@ -1,5 +1,0 @@
-/// Text that doesn't know how it will be drawn.
-namespace text
-
-/// Whether a message has something to send. Whitespace alone doesn't count.
-pub fn has_message(s: str) -> bool { s.trim_view().len() > 0 }

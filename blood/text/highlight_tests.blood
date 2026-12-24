@@ -66,5 +66,7 @@ test "a raw reply colors only its fences" {
     let reply = "Use `let`:\n```swift\nlet a = 1\n```\nlet b\n~~~~sh\necho 1\n~~~\n"
     assert painted(reply, highlight_fences(reply))[0..3].to_vec() == ["Keyword let", "Keyword =", "Number 1"]
     assert highlight_fences("no fence\nlet a = 1").len() == 0
+    let inline = "```let``` is a keyword\n```swift\tfile\nlet a\n```"
+    assert painted(inline, highlight_fences(inline)) == ["Keyword let"]
     assert painted("🌊\n```swift\nlet a", highlight_fences("🌊\n```swift\nlet a")) == ["Keyword let"]
 }

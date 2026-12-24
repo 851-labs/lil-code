@@ -106,7 +106,7 @@ priv fn Builder.code(mut b: Builder, info: [u8], text: [u8]) {
     let end = if text.len() > 0 && text[text.len() - 1] == '\n' { text.len() - 1 } else { text.len() }
     b.append_bytes(text[0..end])
     let all = std.text.from_utf8_lossy(info).trim()
-    let words = all.split(" ")
+    let words = std.text.split_whitespace(all)
     b.end(.Code { language: if words.len() > 0 { words[0].clone() } else { "" }, info: move all })
 }
 /// Replies never run HTML. Show it as the text it is, one paragraph per run of lines.

@@ -66,6 +66,7 @@ test "code keeps its whitespace and info string" {
     assert d.blocks[1].kind == BlockKind.Code { language: "python", info: "python" }
     assert d.blocks[2].kind == BlockKind.Code { language: "", info: "" }
     assert d.inlines.len() == 0
+    assert MarkdownDocument.parse("```sh\tlogin\nls").blocks[0].kind == BlockKind.Code { language: "sh", info: "sh\tlogin" }
 }
 
 test "an unfinished reply" {

@@ -29,7 +29,7 @@ pub fn language_for_filename(path: str) -> Option<str> {
     if highlights_language(tag) { .Some(tag) } else { .None }
 }
 priv fn first_word(language: str) -> str {
-    let words = language.trim().split(" ")
+    let words = std.text.split_whitespace(language)
     if words.len() > 0 { std.text.lower(words[0]) } else { "" }
 }
 
@@ -166,5 +166,7 @@ priv fn fence_mark(line: str) -> Option<Fence> {
     let end = at
     while end < bytes.len() && bytes[end] == bytes[at] { end += 1 }
     if end - at < 3 { return .None }
+    // Backticks later in the line make it inline code, such as ```let```.
+    if bytes[at] == '`' && line[end..].contains("`") { return .None }
     .Some(Fence { byte: bytes[at], width: end - at, info: first_word(line[end..]) })
 }
