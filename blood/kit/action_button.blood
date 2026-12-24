@@ -68,12 +68,34 @@ pub fn ActionButton.set_icon(b: ActionButton, icon: str) needs { mac.UI } {
     b.view.set_image(image)
     b.view.set_image_position(if image.is_none() { mac.NSNoImage } else if b.view.title().len() == 0 { mac.NSImageOnly } else { mac.NSImageLeading })
 }
+pub fn ActionButton.icon(b: ActionButton) -> str needs { mac.UI } { b.me().get().icon }
+pub fn ActionButton.set_icon_size(b: ActionButton, points: f64) needs { mac.UI } {
+    b.view.set_symbol_configuration(.Some(mac.NSImageSymbolConfiguration.configuration_with_point_size_weight(points, mac.NSFontWeightRegular())))
+}
 /// Renames the button and its spoken name.
-pub fn ActionButton.caption(b: ActionButton, name: str) needs { mac.UI } {
+pub fn ActionButton.caption(b: ActionButton, name: str) needs { mac.UI } { b.caption_spoken(name, name) }
+/// Renames the button, with a different spoken name. A tooltip of its own stays as it is.
+pub fn ActionButton.caption_spoken(b: ActionButton, name: str, spoken: str) needs { mac.UI } {
+    let tip = b.view.tool_tip()
+    if tip.len() == 0 || tip == b.view.title() { b.view.set_tool_tip(spoken) }
     b.view.set_title(name)
-    b.view.set_tool_tip(name)
-    b.view.set_accessibility_label(name)
-    b.set_icon(b.me().get().icon)
+    b.view.set_accessibility_label(spoken)
+    b.set_icon(b.icon())
+}
+/// Opens a menu below the button and waits. `select` gets the chosen value as an `NSString`.
+pub fn ActionButton.choose(b: ActionButton, values: Vec<str>, current: str, move select: objc.ObjcBlock<fn(mac.Obj) -> ()>) needs { mac.UI } {
+    let menu = mac.NSMenu.make()
+    let chosen = menu.call_object(move select)
+    for value in values {
+        let item = mac.NSMenuItem.init_with_title_action_key_equivalent(value, .None, "")
+        item.set_state(if value == current { mac.NSControlStateValueOn } else { mac.NSControlStateValueOff })
+        item.on_action(mac.Do.object() { sender => chosen.run(mac.ns(sender.title())) })
+        menu.add_item(item)
+    }
+    let below = if b.view.is_flipped() { b.view.bounds().size.height + 4.0 } else { -4.0 }
+    let _ = menu.pop_up_menu_positioning_item_at_location_in_view(.None, mac.point(0.0, below), .Some(b.view))
 }
 /// The width that shows the whole title.
 pub fn ActionButton.fitted(b: ActionButton) -> f64 needs { mac.UI } { b.view.fitting_size().width.ceil() }
+/// A native checkbox. Listen with `on_action` and read `state()`.
+pub fn checkbox(title: str) -> mac.Obj needs { mac.UI } { mac.NSButton.checkbox_with_title_target_action(title, .None, .None) }
