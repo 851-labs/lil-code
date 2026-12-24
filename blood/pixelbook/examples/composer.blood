@@ -62,35 +62,57 @@ priv fn disconnected_composer() -> Example needs { mac.UI } {
     example
 }
 
-@derive(Copy) struct ComposerExample { view: mac.Obj, composer: client.Composer, bar: Option<client.ContextBar>, model: client.ConversationModel }
+@derive(Copy) struct ComposerExample {
+    view: mac.Obj
+    composer: client.Composer
+    /// What the sent turn waits for, above the composer.
+    footer: client.TurnFooter
+    bar: Option<client.ContextBar>
+    model: client.ConversationModel
+}
 
 priv fn present_composer(conversations: client.ConversationModel, bar: Option<client.ContextBar>) -> Example needs { mac.UI } {
+    let (example, _) = composer_parts(conversations, bar)
+    example
+}
+fn composer_parts(conversations: client.ConversationModel, bar: Option<client.ContextBar>) -> (Example, ComposerExample) needs { mac.UI } {
     let view = kit.surface()
-    let e = ComposerExample { view, composer: client.Composer.new(conversations), bar, model: conversations }
-    view.add_subview(e.composer.view)
+    let e = ComposerExample { view, composer: client.Composer.new(conversations), footer: client.TurnFooter.new(), bar, model: conversations }
+    kit.add(view, [e.composer.view, e.footer.view])
     if bar is .Some(b) { view.add_subview(b.view) }
     let example = Example.new(view, ExampleInfo { min_width: 440.0, max_width: 760.0, resettable: true })
-    example.measured(mac.Do.measure() { _w, _h => e.height() })
+    example.measured(mac.Do.measure() { width, _h => e.height(width) })
     kit.on_layout(view, mac.Do.object() { this => e.arrange(this.bounds().size) })
     e.composer.on_height_change(mac.Do.run() { => example.resized() })
     conversations.on_change(mac.Do.run() { => e.refresh(example) })
+    e.footer.on_decision(mac.Do.flag() { allow => e.decide(allow) })
+    e.footer.on_retry(mac.Do.run() { => conversations.perform(.Retry(e.selected())) })
     e.refresh(example)
-    example
+    (example, e)
+}
+priv fn ComposerExample.selected(e: ComposerExample) -> str needs { mac.UI } { e.model.read({ app => app.selected.clone() }).clone() }
+fn ComposerExample.decide(e: ComposerExample, allow: bool) needs { mac.UI } {
+    let .Some(approval) = e.footer.approval() else { return }
+    e.model.perform(.Respond { thread: e.selected(), approval, allow })
 }
 /// The bar goes away once a conversation is open.
-priv fn ComposerExample.height(e: ComposerExample) -> f64 needs { mac.UI } {
-    e.composer.height() + (if e.bar is .Some(b) && !b.view.is_hidden() { 36.0 } else { 0.0 })
+fn ComposerExample.height(e: ComposerExample, width: f64) -> f64 needs { mac.UI } {
+    let footer = if e.footer.view.is_hidden() { 0.0 } else { e.footer.height(width) + 16.0 }
+    e.composer.height() + footer + (if e.bar is .Some(b) && !b.view.is_hidden() { 36.0 } else { 0.0 })
 }
 priv fn ComposerExample.arrange(e: ComposerExample, size: objc.CgSize) needs { mac.UI } {
     let height = e.composer.height()
+    kit.place(e.footer.view, 0.0, 0.0, size.width, e.footer.height(size.width))
     if e.bar is .Some(b) { kit.place(b.view, 0.0, 0.0, size.width, 29.0) }
     kit.place(e.composer.view, 0.0, size.height - height, size.width, height)
 }
 priv fn ComposerExample.refresh(e: ComposerExample, example: Example) needs { mac.UI } {
     e.composer.refresh()
     if e.bar is .Some(b) { b.refresh() }
-    let (open, phase) = e.model.read { app => (!app.selected.is_empty(), app.phase()) }
-    if open {
+    let phase = e.model.read({ app => app.phase() }).clone()
+    let agent = e.model.read({ app => app.draft().identity.provider.clone() })
+    e.footer.show(phase, agent, e.model.read { app => app.available() })
+    if !e.selected().is_empty() {
         example.changed(match phase {
             .Streaming => "Sending…"
             .Waiting(_) => "Waiting for approval"

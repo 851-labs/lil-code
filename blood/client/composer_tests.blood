@@ -1,7 +1,7 @@
 namespace client
 
-priv fn workspace() -> model.App { model.App.connect(workspace_state(), model.WindowDrafts.new(model.SavedWindow {}, false)) }
-priv fn workspace_state() -> model.ConnectedState {
+fn workspace() -> model.App { model.App.connect(workspace_state(), model.WindowDrafts.new(model.SavedWindow {}, false)) }
+fn workspace_state() -> model.ConnectedState {
     model.ConnectedState {
         project: "Notes", provider: "Codex", account_id: "a", account_name: "Personal"
         project_id: "one", project_path: "/work/left/Notes"

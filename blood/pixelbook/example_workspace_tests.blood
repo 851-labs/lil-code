@@ -108,3 +108,19 @@ test "Text that another draft pushes out can be reopened" {
     w.perform(.ChooseProject("work"))
     assert w.app.draft().text == "Second"
 }
+
+priv fn a_sent_request_waits_above_the_composer() -> bool needs { mac.UI } {
+    let start = WorkspaceStart { project: .Some(fieldbook()), input: model.Input { text: "Run the tests.", access: .Ask } }
+    let workspace = ExampleWorkspace.new(start)
+    let bar = client.ContextBar.new(workspace.model, client.DisplayPreferences.new(.None))
+    let (example, e) = composer_parts(workspace.model, .Some(bar))
+    workspace.attach(example)
+    if bar.view.is_hidden() || !e.footer.view.is_hidden() || e.height(600.0) != 140.0 { return false }
+    e.composer.send()
+    if e.footer.approval().is_none() || !bar.view.is_hidden() || e.height(600.0) != 264.0 { return false }
+    e.decide(true)
+    e.footer.view.is_hidden() && e.height(600.0) == 104.0
+}
+test "A sent request waits above the composer until it is answered" {
+    provide { std.Unsafe } { provide { mac.Live } { assert a_sent_request_waits_above_the_composer() } }
+}

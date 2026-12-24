@@ -123,7 +123,9 @@ priv fn SampleWorkspace.select(mut w: SampleWorkspace, id: str, state: model.Con
 priv fn SampleWorkspace.reopen(mut w: SampleWorkspace, state: model.ConnectedState, window: model.SavedWindow) -> SampleAnswer {
     let scope = scope_of(state)
     let waiting = w.displaced.get_cloned(scope) ?? []
-    let draft = waiting.pop() catch { _ => return .Nothing }
+    if waiting.is_empty() { return .Nothing }
+    let draft = waiting[waiting.len() - 1].clone()
+    waiting.truncate(waiting.len() - 1)
     let next = window.for_recovery()
     if next.adopt(draft) is .Some(previous) { waiting.push(previous.fresh.clone()) }
     w.displaced.insert(scope, waiting)
