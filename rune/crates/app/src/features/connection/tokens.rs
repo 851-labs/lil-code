@@ -85,6 +85,11 @@ fn tokens(app: &mut App) -> &mut Tokens {
 }
 
 impl Tokens {
+    pub fn settled(&mut self) {
+        crate::features::clear(&mut self.issue_failure);
+        crate::features::clear(&mut self.revoke_failure);
+    }
+
     /// Keep the form, but not the consent or anything the server answered.
     pub fn forget(&mut self) {
         *self = Self {

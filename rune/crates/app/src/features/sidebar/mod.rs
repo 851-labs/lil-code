@@ -65,6 +65,13 @@ pub struct State {
 }
 
 impl State {
+    pub fn settled(&mut self) {
+        super::clear(&mut self.problem);
+        self.projects
+            .problem
+            .take_if(|(_, failure)| failure.uncertain());
+    }
+
     /// Whether the first list of conversations is on its way.
     pub fn reading(&self) -> bool {
         !self.loads.ready && self.loads.failure.is_none()

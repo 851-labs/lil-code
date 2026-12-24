@@ -109,6 +109,11 @@ pub fn waiting(app: &App) -> usize {
 }
 
 impl State {
+    pub fn settled(&mut self) {
+        super::clear(&mut self.open.queue.change_failure);
+        super::clear(&mut self.open.stop_failure);
+    }
+
     /// Drop everything loaded from a server. Drafts, edits to queued prompts
     /// and undelivered steers stay in memory under that server's name, and
     /// [`drafts::open`] shows them only when the same server is back.

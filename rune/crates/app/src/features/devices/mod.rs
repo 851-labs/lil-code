@@ -28,6 +28,11 @@ pub struct State {
 }
 
 impl State {
+    pub fn settled(&mut self) {
+        self.pairing.settled();
+        super::clear(&mut self.import.failure);
+    }
+
     /// Drop everything loaded from a server. An invitation keeps working, so
     /// it stays in sight.
     pub fn forget(&mut self) {
@@ -63,6 +68,11 @@ pub fn refresh(app: &mut App, hint: &Hint) {
 /// A repeated command got its answer.
 pub fn resumed(app: &mut App, item: &Prepared, value: &Value) {
     pairing::resumed(app, item, value);
+}
+
+/// A person looked at what became of this.
+pub fn checked(app: &mut App, item: &Prepared) {
+    pairing::checked(app, item);
 }
 
 /// The route or panel changed.

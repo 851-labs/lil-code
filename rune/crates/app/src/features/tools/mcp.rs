@@ -83,6 +83,11 @@ pub struct State {
 }
 
 impl State {
+    pub fn settled(&mut self) {
+        crate::features::clear(&mut self.revoke_failure);
+        crate::features::clear(&mut self.review.failure);
+    }
+
     pub fn reset(&mut self) {
         // Late replies carry an older ticket and are dropped.
         self.gate.reset();

@@ -75,6 +75,10 @@ pub struct State {
 }
 
 impl State {
+    pub fn settled(&mut self) {
+        self.tokens.settled();
+    }
+
     /// Drop everything loaded from a server.
     pub fn forget(&mut self) {
         self.server = server::Seen::default();

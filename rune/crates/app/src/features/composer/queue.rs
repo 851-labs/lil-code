@@ -22,7 +22,7 @@ pub struct State {
     pub view: Option<View>,
     gate: Gate,
     failure: Option<Failure>,
-    change_failure: Option<Failure>,
+    pub(super) change_failure: Option<Failure>,
 }
 
 /// `queue.list`, keeping a steering status this build doesn't know.

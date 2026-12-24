@@ -1,6 +1,7 @@
 //! One directory per feature. Each owns its methods, state, views and tests.
 
 use crate::{App, Hint};
+use lil_rune_core::Failure;
 
 pub mod accounts;
 pub mod changes;
@@ -132,7 +133,28 @@ pub fn unsaved(app: &App) -> Option<String> {
     })
 }
 
+/// An unclear outcome is known now, so stop saying it isn't.
+fn clear(failure: &mut Option<Failure>) {
+    failure.take_if(|failure| failure.uncertain());
+}
+
 impl States {
+    /// What became of a command like this was found out. Its page may still
+    /// say that it wasn't confirmed, next to the button that repeats it.
+    pub fn settled(&mut self, method: &str) {
+        let (area, _) = method.split_once('.').unwrap_or_default();
+        match area {
+            "account" | "preferences" => self.accounts.settled(),
+            "device" | "session" => self.devices.settled(),
+            "extension" | "mcp" => self.tools.settled(),
+            "project" | "section" | "sidebar" | "thread" => self.sidebar.settled(),
+            "queue" | "remote" => self.composer.settled(),
+            "subagent" | "task" => self.work.settled(),
+            "client" => self.connection.settled(),
+            _ => {}
+        }
+    }
+
     /// A different server. What was typed for the last one doesn't follow.
     pub fn leave(&mut self) {
         self.connection.leave();

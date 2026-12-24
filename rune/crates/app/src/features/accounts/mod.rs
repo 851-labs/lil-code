@@ -160,6 +160,11 @@ pub struct State {
 }
 
 impl State {
+    pub fn settled(&mut self) {
+        super::clear(&mut self.changes.failure);
+        self.failures.retain(|_, failure| !failure.uncertain());
+    }
+
     /// Drop everything loaded from a server. Typed keys are wiped, and other
     /// words stay.
     pub fn forget(&mut self) {

@@ -824,3 +824,52 @@ fn an_invitation_that_a_removal_ended_is_never_shown() {
     a.until("the older one to go", |app| app.unresolved.is_empty());
     assert_eq!(code(a.app()), None);
 }
+
+#[test]
+fn a_checked_removal_hides_the_invitation_it_ended() {
+    use crate::recovery::{Act, tapped};
+    let (mut a, tap) = tapped(Server::with(&["--peer-bind", "127.0.0.1:0"]));
+    devices(&mut a);
+    let first = invite(&mut a);
+    let mut b = device();
+    devices(&mut b);
+    join(&mut b, &first);
+    a.until("the new device", |app| peers(app) == 2);
+    invite(&mut a);
+    let peer = id(&mut b);
+    tap.set("device.revoke", Act::LoseReply);
+    press(&mut a, "button", &format!("Remove Device {}", &peer[..8]));
+    press(&mut a, "button", "Remove device");
+    a.until("the loss", |app| app.unresolved.len() == 1);
+    tap.pass();
+    a.until("the removal by sync", |app| peers(app) == 1);
+    press(&mut a, "button", "I checked it");
+    a.until("settled", |app| app.unresolved.is_empty());
+    assert_eq!(code(a.app()), None);
+    assert!(a.app().features.devices.pairing.remove_failure.is_none());
+}
+
+#[test]
+fn a_removal_from_elsewhere_puts_the_invitation_in_doubt() {
+    let mut a = device();
+    devices(&mut a);
+    let first = invite(&mut a);
+    let mut b = device();
+    devices(&mut b);
+    join(&mut b, &first);
+    a.until("the new device", |app| peers(app) == 2);
+    invite(&mut a);
+    assert!(!a.tree().contains("was removed elsewhere"));
+    let peer = id(&mut b);
+    a.call(
+        "device.revoke",
+        json!({"requestId": "other-window", "deviceId": peer}),
+    );
+    a.until("the removal by sync", |app| peers(app) == 1);
+    assert!(a.tree().contains("A device was removed elsewhere"));
+    // A new one isn't in doubt.
+    press(&mut a, "button", "Replace");
+    a.until("the new code", |app| !app.features.devices.pairing.inviting);
+    a.settle();
+    assert!(!a.tree().contains("was removed elsewhere"));
+}

@@ -86,6 +86,8 @@ pub(super) struct Shown {
     /// Who was in the group when it was made, to notice when it's used. None
     /// until the group is first read.
     members: Option<Vec<String>>,
+    /// Who had been removed by then, to notice another removal.
+    revoked: Option<Vec<String>>,
 }
 
 #[derive(Default)]
@@ -118,6 +120,16 @@ impl Default for Code {
 }
 
 impl State {
+    pub fn settled(&mut self) {
+        for failure in [
+            &mut self.invite_failure,
+            &mut self.join_failure,
+            &mut self.remove_failure,
+        ] {
+            crate::features::clear(failure);
+        }
+    }
+
     pub fn forget(&mut self) {
         self.stop();
         *self = Self {
@@ -269,6 +281,7 @@ fn offer(app: &mut App, id: String, mut made: Invitation) {
         expires_at: made.expires_at,
         revealed: false,
         members: state.group.as_ref().map(Group::ids),
+        revoked: state.group.as_ref().map(|group| group.revoked.clone()),
     });
     tick(app, id);
 }
@@ -294,6 +307,29 @@ pub(super) fn resumed(app: &mut App, item: &Prepared, value: &Value) {
             app.notify("The invitation is in Settings, under Devices");
         }
     }
+}
+
+/// A removal that worked ended the invitation shown, since none can be made
+/// while one is open.
+pub(super) fn checked(app: &mut App, item: &Prepared) {
+    let Ok(input) = item.value() else { return };
+    let state = state(app);
+    let gone = |group: &Group| {
+        let mut revoked = group.revoked.iter();
+        revoked.any(|id| input["deviceId"] == **id)
+    };
+    if item.method == DEVICE_REVOKE.name() && state.group.as_ref().is_some_and(gone) {
+        state.invitation = None;
+    }
+}
+
+/// Whether a device was removed about when this was made, or since. A removal
+/// from elsewhere doesn't say which.
+fn doubtful(state: &State, shown: &Shown) -> bool {
+    let (Some(group), Some(before)) = (&state.group, &shown.revoked) else {
+        return false;
+    };
+    group.revoked.iter().any(|id| !before.contains(id))
 }
 
 /// Count down once a second, then forget the code.
@@ -727,6 +763,14 @@ fn invitation(app: &App, shown: &Shown, k: &Kit) -> El {
                 )
                 .build(k),
         )
+        .children(doubtful(state, shown).then(|| {
+            ui::note(
+                k,
+                "A device was removed elsewhere. If that was after this code was made, the code no longer works. Replace it to be sure.",
+            )
+            .key("invitation-doubt")
+            .role("status")
+        }))
         .child(
             col()
                 .w_full()

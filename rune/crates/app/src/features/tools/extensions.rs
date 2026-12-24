@@ -80,6 +80,10 @@ pub struct State {
 }
 
 impl State {
+    pub fn settled(&mut self) {
+        crate::features::clear(&mut self.change_failure);
+    }
+
     pub fn reset(&mut self) {
         self.gate.reset();
         self.review.gate.reset();

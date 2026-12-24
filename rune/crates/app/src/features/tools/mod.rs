@@ -45,6 +45,11 @@ pub struct State {
 }
 
 impl State {
+    pub fn settled(&mut self) {
+        self.mcp.settled();
+        self.extensions.settled();
+    }
+
     /// Drop everything loaded from a server. What was typed stays, and so does
     /// a run whose end isn't known.
     pub fn forget(&mut self) {

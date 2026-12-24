@@ -42,6 +42,13 @@ pub struct State {
 }
 
 impl State {
+    pub fn settled(&mut self) {
+        super::clear(&mut self.agents.problem);
+        self.tasks
+            .problem
+            .take_if(|(_, failure)| failure.uncertain());
+    }
+
     /// Drop everything loaded from a server. Dropping a wait aborts it.
     /// A new task and each conversation's agent prompt stay.
     pub fn forget(&mut self) {
@@ -117,9 +124,12 @@ pub fn settled(app: &mut App, item: &Prepared) {
     let work = &mut app.features.work;
     if item.method == SUBAGENT_START.name() {
         work.agents.sent(text("parentThreadId"), text("prompt"));
-    } else if item.method == TASK_CREATE.name()
-        && work.tasks.draft.prompt.text.trim() == text("prompt").trim()
-    {
-        work.tasks.draft = draft::Draft::default();
+    } else if item.method == TASK_CREATE.name() {
+        let draft = &mut work.tasks.draft;
+        if draft.sent.as_ref() == Some(&draft.choices()) {
+            *draft = draft::Draft::default();
+        } else if draft.sent.take().is_some() && draft.open {
+            app.notify("The task was created as it was when you chose Create. Your later changes are still in the form and aren’t part of it.");
+        }
     }
 }

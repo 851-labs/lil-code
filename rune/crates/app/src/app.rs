@@ -804,6 +804,7 @@ impl App {
             Err(_) => {}
         }
         if known {
+            self.features.settled(&item.method);
             // One that's on its way again waits for that answer.
             self.unresolved
                 .retain(|entry| entry.retrying || entry.item.request_id != item.request_id);
@@ -818,6 +819,7 @@ impl App {
             self.shown.insert(id.clone());
         }
         self.unresolved.retain(|entry| entry.item.request_id != *id);
+        self.features.settled(&item.method);
         self.choose(item);
         composer::settled(self, item, value);
         work::settled(self, item);
@@ -1026,6 +1028,7 @@ impl App {
                 }
                 Err(failure) if failure.answers_command() => {
                     app.unresolved.retain(|entry| entry.item.request_id != id);
+                    app.features.settled(&sent.method);
                     app.notify(format!("{label}: {failure}"));
                 }
                 Err(failure) => {
@@ -1047,6 +1050,8 @@ impl App {
         if let Some(item) = entry.map(|entry| entry.item.clone()) {
             self.dismiss(request_id);
             self.choose(&item);
+            self.features.settled(&item.method);
+            devices::checked(self, &item);
         }
     }
 

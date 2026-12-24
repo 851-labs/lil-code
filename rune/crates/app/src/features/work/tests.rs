@@ -1022,3 +1022,51 @@ fn a_restart_goes_on_with_the_prompt_for_an_agent() {
     ui.type_out("two");
     assert!(ui.tree().contains("one two"), "{}", ui.tree());
 }
+
+#[test]
+fn a_confirmed_run_is_no_longer_called_unconfirmed() {
+    let (mut ui, proxy, _net) = lossy();
+    let project = ui.project("Website");
+    enable(&ui);
+    let _task = event_task(&ui, &project, "hello");
+    open_tasks(&mut ui);
+    proxy.lose_replies(true);
+    ui.act(|app| {
+        let task = app.features.work.tasks.list.as_ref().unwrap().tasks[0].clone();
+        tasks::trigger(app, &task);
+    });
+    ui.until("the lost reply", |app| app.unresolved.len() == 1);
+    proxy.lose_replies(false);
+    tap(&mut ui, "button", "Retry same request");
+    ui.until("the receipt", |app| app.unresolved.is_empty());
+    assert!(ui.app().features.work.tasks.problem.is_none());
+    ui.settle();
+    assert!(!ui.tree().contains("Not confirmed"));
+}
+
+#[test]
+fn changes_made_after_a_lost_reply_stay_in_the_form() {
+    let (mut ui, proxy, _net) = lossy();
+    ui.project("Website");
+    enable(&ui);
+    open_tasks(&mut ui);
+    tap(&mut ui, "button", "New task");
+    ui.fill("Prompt", "hello");
+    tap(&mut ui, "combobox", "Agent");
+    tap(&mut ui, "option", "Test agent");
+    proxy.lose_replies(true);
+    tap(&mut ui, "button", "Create task");
+    ui.until("the lost reply", |app| app.unresolved.len() == 1);
+    proxy.lose_replies(false);
+    tap(&mut ui, "switch", "Create it paused");
+    ui.act(|app| {
+        let draft = &mut app.features.work.tasks.draft;
+        draft.model.insert("another-model");
+    });
+    tap(&mut ui, "button", "Retry same request");
+    ui.until("the original receipt", |app| app.unresolved.is_empty());
+    let draft = &ui.app().features.work.tasks.draft;
+    assert!(draft.open && draft.paused && draft.model.text == "another-model");
+    let mut notices = ui.app().notices.iter();
+    assert!(notices.any(|notice| notice.text.contains("later changes are still in the form")));
+}

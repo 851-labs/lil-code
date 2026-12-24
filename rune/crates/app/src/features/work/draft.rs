@@ -58,6 +58,8 @@ pub struct Draft {
     pub tried: bool,
     pub sending: bool,
     pub failure: Option<Failure>,
+    /// What was chosen when this was last sent.
+    pub sent: Option<String>,
 }
 
 /// What's wrong with each part of a draft.
@@ -164,6 +166,26 @@ pub fn needs_account(agent: &str) -> bool {
 }
 
 impl Draft {
+    /// Everything chosen, to tell whether any of it changed.
+    pub fn choices(&self) -> String {
+        let words = [
+            &self.prompt,
+            &self.model,
+            &self.every,
+            &self.runs,
+            &self.event,
+        ];
+        format!(
+            "{:?}",
+            (
+                words.map(|edit| edit.text.trim()),
+                (&self.project, &self.agent, &self.account, self.access),
+                (self.kind, self.start.value(), self.repeat, &self.unit),
+                self.paused,
+            )
+        )
+    }
+
     /// Whether it holds words that would have to be typed again.
     pub fn typed(&self) -> bool {
         let words = [&self.prompt, &self.model, &self.event];
@@ -365,6 +387,7 @@ pub fn create(app: &mut App) {
         }
     };
     draft.sending = true;
+    draft.sent = Some(draft.choices());
     draft.failure = None;
     let label = format!("Create the task “{}”", words::brief(&input.prompt));
     app.send(TASK_CREATE, input, None, label, |app, result| {
