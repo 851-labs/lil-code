@@ -38,7 +38,6 @@ fn LiveApplication.run(a: LiveApplication, is_new: bool) needs { mac.UI } {
     app.set_delegate(.Some(application.delegate))
     application.show_menus()
     if is_new && !a.did_get_started() { a.welcome() } else { let _ = a.start() }
-    app.activate()
     app.run()
 }
 /// Connects, and opens the first window without waiting for that.

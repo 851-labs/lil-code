@@ -74,7 +74,6 @@ pub fn Application.run(a: Application, conversations: ConversationModel, note: s
     first.content.set_note(note)
     a.show_menus()
     first.show(.None)
-    app.activate()
     app.run()
 }
 
@@ -82,6 +81,7 @@ priv fn application_class() -> mac.Obj needs { mac.UI } {
     if mac.known(c"LCApplication") is .Some(k) { return k }
     let c = mac.define(c"LCApplication", mac.NSObject.class_())
     c.adopt(c"NSApplicationDelegate")
+    c.on(c"applicationDidFinishLaunching:", mac.On.object() { _this, _note => mac.app().activate() })
     c.on(c"applicationShouldTerminateAfterLastWindowClosed:", mac.On.ask_object() { _this, _app => true })
     c.on(c"applicationShouldTerminate:", mac.On.count() { this, _app =>
         let quits = this.me<ApplicationState>().read({ s => s.may_quit }).run(true)
