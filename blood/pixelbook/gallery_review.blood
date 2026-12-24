@@ -7,12 +7,10 @@ const REVIEW_FOLDER: str = "build/pixelbook-review"
 fn review(ids: Vec<str>) needs { mac.UI, std.sys.Stdio } {
     let _ = mac.NSFileManager.default_manager().create_directory_at_path(REVIEW_FOLDER)
     set_appearance(mac.NSAppearanceNameAqua())
-    let window = mac.NSWindow.init_with_content_rect_style_mask_backing_defer(mac.rect(0.0, 0.0, 1420.0, 870.0), mac.NSWindowStyleMaskBorderless, mac.NSBackingStoreBuffered, false)
-    let gallery = Gallery.new()
-    window.set_content_view(.Some(gallery.view))
-    for story in leaves(catalog()) {
-        if ids.is_empty() || ids.contains(story.id) { mac.pooled() { => review_story(gallery, story) } }
-    }
+    let stories = leaves(catalog()).filter { s => ids.is_empty() || ids.contains(s.id) }
+    if stories.is_empty() { std.sys.Stdio.eprintln("no such component"); return }
+    let gallery = GalleryWindow.new(mac.size(1420.0, 870.0), stories[0]).gallery
+    for story in stories { mac.pooled() { => review_story(gallery, story) } }
     gallery.stage().clear()
 }
 priv fn set_appearance(name: str) needs { mac.UI } { mac.app().set_appearance(mac.NSAppearance.appearance_named(name)) }

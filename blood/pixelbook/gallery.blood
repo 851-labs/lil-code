@@ -61,7 +61,7 @@ priv fn Gallery.set_panes(g: Gallery, panes: PanePreferences) needs { mac.UI } {
     g.view.set_needs_layout(true)
 }
 fn Gallery.toggle_sidebar(g: Gallery) needs { mac.UI } {
-    g.set_panes(g.panes().toggling_sidebar(g.widths()))
+    g.set_panes(g.panes().toggling_sidebar(g.width(), g.has_contents()))
     g.adjust_panes()
 }
 fn Gallery.toggle_inspector(g: Gallery) needs { mac.UI } {
@@ -118,6 +118,8 @@ fn Gallery.navigate(g: Gallery, step: i64) needs { mac.UI } {
     let i = match stories.find_index({ s => s.id == open }) { .Some(i) => i.to_i64(), .None => if step > 0 { -1 } else { 0 } }
     g.choose(stories[((i + step + count) % count).to_u64()], 0)
 }
+/// Resets the example that shows most, or the one with the keyboard.
+fn Gallery.reset_example(g: Gallery) needs { mac.UI } { if g.stage().reset_target() is .Some(button) { button.view.perform_click(.None) } }
 fn Gallery.focus_search(g: Gallery) needs { mac.UI } {
     if g.widths().left == 0.0 { g.toggle_sidebar() }
     let navigator = g.parts().navigator

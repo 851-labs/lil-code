@@ -1,0 +1,21 @@
+/// A window with a gallery in it, for the app and for review.
+namespace pixelbook
+
+@derive(Copy) struct GalleryWindow { window: mac.Obj, gallery: Gallery }
+
+/// The caller keeps the window.
+fn GalleryWindow.new(size: objc.CgSize, story: Story) -> GalleryWindow needs { mac.UI } {
+    let style = mac.NSWindowStyleMaskTitled | mac.NSWindowStyleMaskClosable | mac.NSWindowStyleMaskMiniaturizable | mac.NSWindowStyleMaskResizable | mac.NSWindowStyleMaskFullSizeContentView
+    let window = mac.NSWindow.init_with_content_rect_style_mask_backing_defer(mac.rect(0.0, 0.0, size.width, size.height), style, mac.NSBackingStoreBuffered, false)
+    window.set_released_when_closed(false)
+    window.set_min_size(mac.size(820.0, 550.0))
+    let gallery = Gallery.new()
+    window.set_content_view(.Some(gallery.view))
+    gallery.view.set_needs_layout(true)
+    gallery.view.layout_subtree_if_needed()
+    gallery.choose(story, 0)
+    gallery.view.layout_subtree_if_needed()
+    let p = gallery.parts()
+    window.set_initial_first_responder(.Some(if gallery.widths().left == 0.0 { p.inspector.list.view } else { p.navigator.list().view }))
+    GalleryWindow { window, gallery }
+}

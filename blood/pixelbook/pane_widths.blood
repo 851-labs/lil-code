@@ -25,9 +25,10 @@ fn PanePreferences.widths(p: PanePreferences, window: f64, has_contents: bool) -
     PaneWidths { left: if p.sidebar && room >= NARROWEST_PANE { p.sidebar_width.min(room) } else { 0.0 }, right }
 }
 /// Showing a sidebar that doesn't fit closes the inspector.
-fn PanePreferences.toggling_sidebar(p: PanePreferences, now: PaneWidths) -> PanePreferences {
-    let show = now.left == 0.0
-    PanePreferences { sidebar: show, inspector: p.inspector && !(show && now.right > 0.0), ..p }
+fn PanePreferences.toggling_sidebar(p: PanePreferences, window: f64, has_contents: bool) -> PanePreferences {
+    let next = PanePreferences { sidebar: p.widths(window, has_contents).left == 0.0, ..p }
+    let fits = next.widths(window, has_contents).left > 0.0
+    PanePreferences { inspector: p.inspector && (fits || !next.sidebar), ..next }
 }
 fn PanePreferences.with_sidebar(p: PanePreferences, requested: f64, now: PaneWidths, window: f64) -> PanePreferences {
     PanePreferences { sidebar_width: requested.max(NARROWEST_PANE).min(available_for_panes(window) - now.right).min(344.0), ..p }
@@ -42,13 +43,14 @@ test "A compact window shows one pane at a time" {
     assert p.widths(1230.0, false) == PaneWidths { left: 255.0, right: 0.0 }
     let compact = p.widths(820.0, true)
     assert compact == PaneWidths { left: 0.0, right: 260.0 }
-    let swapped = p.toggling_sidebar(compact)
+    let swapped = p.toggling_sidebar(820.0, true)
     assert swapped.widths(820.0, true) == PaneWidths { left: 255.0, right: 0.0 }
 }
-test "Hiding the sidebar keeps the inspector" {
+test "The sidebar leaves an inspector that fits alone" {
     let p = PanePreferences {}
-    let hidden = p.toggling_sidebar(p.widths(1230.0, true))
+    let hidden = p.toggling_sidebar(1230.0, true)
     assert hidden.widths(1230.0, true) == PaneWidths { left: 0.0, right: 260.0 }
+    assert hidden.toggling_sidebar(1230.0, true) == p
 }
 test "A divider stops at the pane's limits" {
     let p = PanePreferences {}
