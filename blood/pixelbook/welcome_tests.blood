@@ -1,0 +1,30 @@
+namespace pixelbook
+
+priv fn find_button(view: mac.Obj, title: str) -> Option<mac.Obj> needs { mac.UI } {
+    for v in mac.list(view.subviews()) {
+        if v.is_a(mac.NSButton.class_()) && v.title() == title { return .Some(v) }
+        if find_button(v, title) is .Some(found) { return .Some(found) }
+    }
+    .None
+}
+/// The page starts an example when it first comes in sight, which can be after the welcome screen
+/// has already gone.
+priv fn the_first_page_outlives_its_welcome() -> bool needs { mac.UI } {
+    let (example, block) = mac.pooled { =>
+        let example = welcome_example(0)
+        let _ = mac.Kit.retain(example.view)
+        (example, mac.Kit.retain(mac.weak(example.info().get().on_first_display.block ?? example.view)))
+    }
+    defer {
+        mac.Kit.release(block)
+        mac.Kit.release(example.view)
+    }
+    mac.pooled { => if find_button(example.view, "Get Started") is .Some(start) { start.perform_click(.None) } }
+    mac.pooled { =>
+        if find_button(example.view, "Get Started").is_some() || mac.still(block).is_none() { return false }
+        example.info().get().on_first_display.run()
+        example.info().get().stop.run()
+        true
+    }
+}
+test "The first page outlives its welcome screen" { provide { std.Unsafe } { provide { mac.Live } { assert the_first_page_outlives_its_welcome() } } }
