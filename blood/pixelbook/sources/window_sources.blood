@@ -1,0 +1,46 @@
+namespace pixelbook
+
+fn toolbar_source(variant: str) -> str {
+    if variant == "History" { return HISTORY_SOURCE }
+    TOOLBAR_SOURCE.replace("ENABLED", if variant == "Enabled" { "true" } else { "false" })
+}
+const TOOLBAR_SOURCE: str = """
+    let sidebar = kit.ToolbarPanelButton.new("sidebar.left", "Toggle sidebar")
+    let actions = kit.ToolbarSegments.new("Thread actions", [
+        kit.ToolbarSegment { icon: "magnifyingglass", help: "Open command palette" }
+        kit.ToolbarSegment { icon: "square.and.pencil", help: "New thread" }
+    ], 66.0)
+    let group = actions.glass_view(.None)
+    let inspector = kit.ToolbarPanelButton.new("sidebar.right", "Toggle inspector")
+    for control in [sidebar.view, actions.view, inspector.view] {
+        control.set_enabled(ENABLED)
+    }
+    """
+const HISTORY_SOURCE: str = """
+    let history = kit.ToolbarHistoryButtons.new("Navigation", "Back", "Forward")
+    let page = mac.Ref.new(1i64)
+    history.view.hold(page)
+    history.update(true, true)
+    history.on_navigate(mac.Do.index() { step =>
+        page.edit { p => p += step }
+        history.update(page.get() > 0, page.get() < 2)
+    })
+    """
+const DIVIDER_SOURCE: str = """
+    let divider = kit.PanelDivider.new(kit.PanelEdge.Leading)
+    let left = kit.MaterialPane.new(kit.PaneRole.Sidebar)
+    let root = kit.surface()
+    kit.add(root, [left.view, divider.view])
+    let split = mac.Ref.new(254.0)
+    root.hold(split)
+    kit.on_layout(root, mac.Do.object() { this =>
+        let height = this.bounds().size.height
+        kit.place(left.view, 0.0, 0.0, split.get(), height)
+        kit.place(divider.view, split.get() - 4.0, 0.0, 8.0, height)
+    })
+    divider.on_resize(mac.Do.number() { width =>
+        split.set(width.max(84.0))
+        root.set_needs_layout(true)
+    })
+    divider.on_reset(mac.Do.run() { => divider.resize(254.0) })
+    """

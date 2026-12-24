@@ -9,6 +9,8 @@ fn control_source(id: str, variant: str) -> Option<ExampleSource> {
         "popper" => popper_source(variant)
         "menus" => menus_source(variant)
         "palette" => palette_source(variant)
+        "toolbar" => toolbar_source(variant)
+        "divider" => DIVIDER_SOURCE
         _ => ""
     }
     if code.len() == 0 { .None } else { .Some(ExampleSource { code }) }

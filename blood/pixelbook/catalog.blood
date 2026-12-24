@@ -10,6 +10,7 @@ pub fn stories() -> Vec<Story> {
         popper_story(),
         menus_story(),
         divider_story(),
+        toolbar_story(),
         segmented_story(),
         tooltips_story(),
         grouped_form_story(),
@@ -32,6 +33,7 @@ pub fn example(id: str, variant: u64) -> Option<Example> needs { mac.UI } {
         "popper" => .Some(popper_example(variant))
         "menus" => .Some(menus_example(variant))
         "divider" => .Some(divider_example(variant))
+        "toolbar" => .Some(toolbar_example(variant))
         "segmented-controls" => .Some(segmented_example(variant))
         "tooltips" => .Some(tooltips_example(variant))
         "grouped-form" => .Some(grouped_form_example(variant))
