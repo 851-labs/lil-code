@@ -1,0 +1,87 @@
+/// The General and Shortcuts pages. The first shows preferences and the current thread, the
+/// second only describes keyboard equivalents: menus and views own the actions.
+namespace client
+
+@derive(Copy) struct SettingsPage { view: mac.Obj, form: kit.GroupedForm }
+
+/// Puts a form on a page, with the margins that every page has.
+fn SettingsPage.new(form: kit.GroupedForm) -> SettingsPage needs { mac.UI } {
+    let p = SettingsPage { view: kit.surface(), form }
+    p.view.add_subview(form.view)
+    kit.on_layout(p.view, mac.Do.object() { this =>
+        let width = this.bounds().size.width - 40.0
+        kit.place(form.view, 20.0, 19.0, width, form.height(width))
+        form.view.set_needs_layout(true)
+    })
+    p
+}
+fn SettingsPage.height(p: SettingsPage, width: f64) -> f64 needs { mac.UI } { 40.0 + p.form.height(width - 40.0) }
+
+fn shortcuts_page() -> SettingsPage needs { mac.UI } {
+    let all = shortcuts()
+    let groups = [ShortcutGroup.Navigation, .Threads, .Window, .Settings, .Pixelbook, .Common, .Editing]
+    SettingsPage.new(kit.GroupedForm.new([
+        kit.FormSection.new(g.title(), [kit.FormRow.value(d.title, d.description()) for d in all if d.group == g], "") for g in groups
+    ]))
+}
+
+@derive(Copy) struct SettingsGeneral { page: SettingsPage, parts: GeneralParts }
+@derive(Copy) struct GeneralParts { animations: mac.Obj, timestamps: mac.Obj, context: kit.FormSection, project: mac.Obj, host: mac.Obj, account: kit.ActionButton }
+
+fn SettingsGeneral.new(preferences: DisplayPreferences) -> SettingsGeneral needs { mac.UI } {
+    let animations = preference_switch("Animate sidebar and inspector")
+    let timestamps = preference_switch("Show thread timestamps")
+    let project = context_value()
+    let host = context_value()
+    let account = kit.ActionButton.new(kit.ButtonLook { tip: "Manage accounts" })
+    account.view.set_image(kit.symbol_image("chevron.forward"))
+    account.view.set_image_position(mac.NSImageTrailing)
+    let appearance = kit.FormSection.new("Appearance", [
+        kit.FormRow.new("Animate sidebar and inspector", animations)
+        kit.FormRow.new("Show thread timestamps", timestamps)
+    ], "Animations also follow the Reduce Motion setting in macOS.")
+    let context = kit.FormSection.new("Current thread", [
+        kit.FormRow.new("Project", project)
+        kit.FormRow.new("Host", host)
+        kit.FormRow.new("Account", account.view)
+    ], "")
+    let page = SettingsPage.new(kit.GroupedForm.new([appearance, context]))
+    page.view.own(preferences.owner())
+    animations.on_action(mac.Do.object() { sender => preferences.set_panel_animations(sender.state() == mac.NSControlStateValueOn) })
+    timestamps.on_action(mac.Do.object() { sender => preferences.set_show_timestamps(sender.state() == mac.NSControlStateValueOn) })
+    SettingsGeneral { page, parts: GeneralParts { animations, timestamps, context, project, host, account } }
+}
+priv fn preference_switch(name: str) -> mac.Obj needs { mac.UI } {
+    let view = mac.make_view(mac.NSSwitch.class_())
+    view.set_control_size(mac.NSControlSizeSmall)
+    view.set_accessibility_label(name)
+    view.set_tool_tip(name)
+    view
+}
+priv fn context_value() -> mac.Obj needs { mac.UI } {
+    let field = kit.label("", 13.0, mac.NSColor.secondary_label_color(), mac.NSFontWeightRegular())
+    field.set_alignment(mac.NSTextAlignmentRight)
+    field
+}
+/// Shows the switches as the preferences are.
+fn SettingsGeneral.show_preferences(g: SettingsGeneral, preferences: DisplayPreferences) needs { mac.UI } {
+    g.parts.animations.set_state(if preferences.panel_animations() { mac.NSControlStateValueOn } else { mac.NSControlStateValueOff })
+    g.parts.timestamps.set_state(if preferences.show_timestamps() { mac.NSControlStateValueOn } else { mac.NSControlStateValueOff })
+}
+/// What the page says about the thread that the window shows.
+@derive(Eq) struct ThreadContext { fresh: bool, project: str, host: str, account: str, provider: str }
+
+fn thread_context(app: model.App) -> ThreadContext {
+    let identity = app.draft().identity
+    let account = if app.account() is .Some(a) { a.name.clone() } else { "Unavailable" }
+    ThreadContext { fresh: app.selected.is_empty(), project: app.project.clone(), host: identity.host.name(), account, provider: identity.provider.clone() }
+}
+fn SettingsGeneral.refresh(g: SettingsGeneral, context: ThreadContext) needs { mac.UI } {
+    let p = g.parts
+    p.context.set_header(if context.fresh { "New thread" } else { "Current thread" })
+    p.project.set_string_value(context.project)
+    p.host.set_string_value(context.host)
+    p.account.view.set_title("${context.account} · ${context.provider}")
+    p.account.view.set_accessibility_label("Manage ${context.account} in Accounts")
+    g.page.view.set_needs_layout(true)
+}

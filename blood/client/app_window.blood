@@ -18,9 +18,11 @@ pub struct ToolbarSetup {
 }
 
 /// A window of this content size. The caller keeps it.
-pub fn AppWindow.new(width: f64, height: f64, style: u64) -> AppWindow needs { mac.UI } {
+pub fn AppWindow.new(width: f64, height: f64, style: u64) -> AppWindow needs { mac.UI } { AppWindow.of_class(app_window_class(), width, height, style) }
+/// `class` is `app_window_class()` or a subclass of it.
+fn AppWindow.of_class(class: mac.Obj, width: f64, height: f64, style: u64) -> AppWindow needs { mac.UI } {
     let frame = mac.rect(0.0, 0.0, width, height)
-    let window = mac.Kit.autorelease(mac.Kit.init_window(mac.Kit.alloc(app_window_class()), frame, style, mac.NSBackingStoreBuffered, false))
+    let window = mac.Kit.autorelease(mac.Kit.init_window(mac.Kit.alloc(class), frame, style, mac.NSBackingStoreBuffered, false))
     window.set_released_when_closed(false)
     let _ = window.put(WindowState { toolbar_controls: [] })
     AppWindow { window }
@@ -70,7 +72,7 @@ pub fn AppWindow.position_actions(w: AppWindow, x: f64) needs { mac.UI } {
     if w.window.me<WindowState>().get().toolbar is .Some(t) { t.position_actions(x) }
 }
 
-priv fn app_window_class() -> mac.Obj needs { mac.UI } {
+fn app_window_class() -> mac.Obj needs { mac.UI } {
     if mac.known(c"LCAppWindow") is .Some(k) { return k }
     let c = mac.define(c"LCAppWindow", mac.NSWindow.class_())
     let own = c.own

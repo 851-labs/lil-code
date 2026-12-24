@@ -15,6 +15,3 @@ fn TranscriptStandIn.new() -> TranscriptStandIn needs { mac.UI } {
 
 @derive(Copy) struct ContextBarStandIn { view: mac.Obj }
 fn ContextBarStandIn.new() -> ContextBarStandIn needs { mac.UI } { ContextBarStandIn { view: kit.surface() } }
-
-/// The pages of Settings. Delete this when `settings.blood` arrives with the real one.
-@derive(Copy, Eq) pub enum SettingsSection { General, Accounts, Shortcuts }
