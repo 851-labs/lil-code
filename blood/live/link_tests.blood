@@ -28,7 +28,7 @@ test "a refused token or another instance ends the connection" {
 }
 
 /// Lets the test's thread wait for the background tasks.
-service Bell { fn wait() }
+shareable service Bell { fn wait() }
 layer Doorbell: Wake, Bell {
     let rung: std.sync.Semaphore = std.sync.Semaphore.new(0)
     fn ring() { rung.release(1) }
@@ -36,14 +36,14 @@ layer Doorbell: Wake, Bell {
 }
 
 /// Takes updates until a snapshot satisfies `enough`.
-priv fn Link.until(l: Link, enough: Workspace -> bool from { enough }) -> Workspace needs { Bell } fails { Failure } {
+fn Link.until(l: Link, enough: Workspace -> bool from { enough }) -> Workspace needs { Bell } fails { Failure } {
     for _ in 0..200 {
         for u in l.take() { if u is .Snapshot(w) && enough(w) { return w.clone() } }
         Bell.wait()
     }
     fail .Unconfirmed
 }
-priv fn Link.answer(l: Link) -> Answer needs { Bell } fails { Failure } {
+fn Link.answer(l: Link) -> Answer needs { Bell } fails { Failure } {
     for _ in 0..200 {
         for u in l.take() { if u is .Answer(a) { return a.clone() } }
         Bell.wait()
@@ -89,7 +89,7 @@ test "real server: a link connects, follows and commands without the UI thread w
         provide { Helper.Program(program), Secrets.Memory } {
             let p = new_profile(folder)?
             let (near, line) = link()
-            let setup = Setup { profile: p.path.clone(), folder: folder.path() }
+            let setup = Setup { profile: p.path.clone(), files: LocalFiles { folder: folder.path() } }
             let result = scope {
                 let work = fork { serve(line, setup) }
                 defer std.tasks.Task.cancel(move work)
@@ -109,7 +109,7 @@ test "a link says why it can’t connect and tries again when asked" {
         defer std.r#test.TempDir.close_quiet(move folder)
         provide { Helper.Program("/nowhere/lil-code"), Secrets.Memory } {
             let (near, line) = link()
-            let setup = Setup { profile: "/nowhere/profile", folder: folder.path() }
+            let setup = Setup { profile: "/nowhere/profile", files: LocalFiles { folder: folder.path() } }
             scope {
                 let work = fork { serve(line, setup) }
                 defer std.tasks.Task.cancel(move work)

@@ -15,4 +15,7 @@ fn helper_path(executable: str) -> str needs { std.sys.Env, std.sys.Fs } {
     if std.sys.Fs.exists(beside) ?? false { return beside }
     std.sys.Env.var_non_empty("LIL_CODE_HELPER") ?? beside
 }
-fn setup(folder: str) -> live.Setup { live.Setup { profile: std.path.join(folder, "server"), folder: folder.clone() } }
+fn setup(folder: str) -> live.Setup needs { std.sys.Env } {
+    let home = std.sys.Env.var_non_empty("HOME") ?? "/"
+    live.Setup { profile: std.path.join(folder, "server"), files: live.LocalFiles { folder: folder.clone(), home } }
+}

@@ -169,3 +169,46 @@ test "a closed window’s unsent text can be reopened once" {
     d.play(third, mut again, [left])
     assert third != 0 && again.app.drafts.input("").text == "left behind" && !d.can_reopen(first)
 }
+
+test "a window waits while a folder is added, then goes there with its text" {
+    let (d, window, p) = seated([])?
+    let _ = p.app.perform(.Write("unsent"))
+    let asked = d.handle(window, mut p.app, .Send(.AddProject), 0)
+    assert asked.rest is .Some(.Send(.AddProject))
+    d.play(window, mut p, [])
+    assert p.app.state.choosing_project && p.app.state.locked
+    // A second picker can't open, and a cancelled one changes nothing.
+    assert d.handle(window, mut p.app, .Send(.AddProject), 0).rest is .None
+    assert d.picked(window, "").is_empty()
+    d.play(window, mut p, [])
+    assert !p.app.state.locked && !p.app.state.choosing_project
+
+    let _ = d.handle(window, mut p.app, .Send(.AddProject), 0)
+    let errands = d.picked(window, "/code")
+    let ticket = if errands.len() == 1 && errands[0] is .Arrange { ticket, job: .AddProject("/code") } { ticket } else { 0 }
+    let _ = d.hear(.Setup { ticket, answer: .Project { id: "p" } })
+    d.play(window, mut p, [])
+    assert p.app.state.choosing_project
+    let _ = d.hear(.Snapshot(Workspace { projects: [ProjectRecord { project_id: "p", name: "code", path: .Some("/code"), trusted: true }], folders: [KnownFolder { project: "p", binding: "1:2", is_current: true }], ..workspace()? }))
+    d.play(window, mut p, [])
+    assert p.app.state.project_id == "p" && p.app.state.project_available && p.app.state.project_binding == "1:2"
+    assert !p.app.state.choosing_project && p.app.drafts.input("").text == "unsent"
+}
+
+test "a folder the server refuses leaves the window where it was, with the reason" {
+    let (d, window, p) = seated([])?
+    let _ = d.handle(window, mut p.app, .Send(.AddProject), 0)
+    let errands = d.picked(window, "/")
+    let ticket = if errands.len() == 1 && errands[0] is .Arrange { ticket, .. } { ticket } else { 0 }
+    let (told, _) = d.hear(.Setup { ticket, answer: .Failed(setup(.InvalidProject)) })
+    assert told.view_of().any({ t => t is .Notice { window: to, text } && to == window && text.starts_with("Choose an accessible") })
+    d.play(window, mut p, [])
+    assert !p.app.state.locked && p.app.state.project_id.is_empty()
+}
+
+test "a replaced folder can’t be worked in" {
+    let folders: Vec<KnownFolder> = [KnownFolder { project: "p", binding: "1:2", is_current: false }]
+    let w = Workspace { projects: [ProjectRecord { project_id: "p", name: "code", path: .Some("/code"), trusted: true }], folders: folders, ..workspace()? }
+    let shown = w.show(WindowScope { project: "p", account: "work" }, 0)
+    assert !shown.project_available && shown.projects.is_empty()
+}

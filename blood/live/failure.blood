@@ -23,6 +23,8 @@ pub enum Failure {
     Superseded
     /// Refused here before anything was sent.
     Invalid { reason: str }
+    /// An account, tool or folder on this Mac isn't as it was, or not usable yet.
+    Setup { problem: SetupProblem }
 }
 
 @derive(Copy, Eq, Show)
@@ -47,6 +49,20 @@ pub enum Recovery {
     Reconnect
 }
 
+/// What stands between this Mac and a conversation.
+@derive(Copy, Eq, Show)
+pub enum SetupProblem {
+    /// The folder is protected, gone or not a folder.
+    InvalidProject
+    /// Another folder is at the project's path, or the server no longer trusts it.
+    TrustRequired
+    /// The running server is too old to choose access for each conversation.
+    OldServer
+    /// The saved accounts and projects can't be read or written.
+    Settings
+}
+fn setup(p: SetupProblem) -> Failure { .Setup(p) }
+
 pub fn problem(p: ServiceProblem) -> Failure { .Service(p) }
 
 pub fn Failure.message(f: Failure) -> str {
@@ -61,6 +77,7 @@ pub fn Failure.message(f: Failure) -> str {
         .Service(p) => p.message()
         .Superseded => "Access was renewed after this was sent, so it can’t be sent again safely."
         .Invalid(reason) => reason.clone()
+        .Setup(p) => p.message()
     }
 }
 
@@ -77,6 +94,15 @@ pub fn ServiceProblem.message(p: ServiceProblem) -> str {
     }
 }
 
+pub fn SetupProblem.message(p: SetupProblem) -> str {
+    match p {
+        .InvalidProject => "Choose an accessible project folder outside protected directories."
+        .TrustRequired => "The project folder changed. Use Add Project to choose it again."
+        .OldServer => "Update the local server to choose access for each conversation."
+        .Settings => "Couldn’t open saved accounts and projects. Check access to Application Support."
+    }
+}
+
 /// Whether the server answered with exactly this code.
 pub fn Failure.is_code(f: Failure, expected: str) -> bool { f is .Rejected { code, .. } && code == expected }
 
@@ -89,7 +115,7 @@ pub fn Failure.recovery(f: Failure) -> Recovery {
         .Unsupported(_) | .Missing(_) => .Rediscover
         .NotPermitted(_) => .Access
         .Service(p) => if p is .Busy { .Refresh } else { .Reconnect }
-        .Invalid(_) => .Edit
+        .Invalid(_) | .Setup(_) => .Edit
     }
 }
 

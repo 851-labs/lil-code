@@ -138,6 +138,12 @@ pub fn Profile.ensure(p: Profile, launch: Launch) -> Endpoint needs { Helper, Se
     e
 }
 
+/// Joins the running server, whatever it was started with, or starts one with `launch`.
+pub fn Profile.attach(p: Profile, launch: Launch) -> Endpoint needs { Helper, Secrets, std.sys.Fs, std.sys.Random } fails { Failure } {
+    let running = p.discover()? is .Ready(_) | .Starting
+    p.ensure(if running { Launch {} } else { launch.clone() })?
+}
+
 priv fn Profile.remember(p: Profile, e: Endpoint) needs { Secrets } fails { Failure } {
     if p.registration()? is .Some(known) {
         if known.device_id != e.device_id { fail problem(.Changed) }

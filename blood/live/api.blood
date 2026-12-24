@@ -16,6 +16,7 @@ pub struct Api {
     /// The server stopped answering. Check that it is still the one at this address before
     /// sending it a token again.
     doubted: std.sync.Atomic<bool>
+    pub files: LocalFiles
 }
 
 @derive(std.Json, Eq, Show)
@@ -42,7 +43,7 @@ fn grant_request(device: str, generation: u64) -> str {
 }
 
 /// Issues a narrow token through the owner, then checks who answers with it.
-pub fn Api.connect(profile: Profile, endpoint: Endpoint, generation: u64, folder: str) -> Api needs { Host } fails { Failure } {
+pub fn Api.connect(profile: Profile, endpoint: Endpoint, generation: u64, move files: LocalFiles) -> Api needs { Host } fails { Failure } {
     let issued = decode<Issued>(profile.call(endpoint, "client.issue", grant_request(endpoint.device_id, generation))?)?
     let reader = Client.new(endpoint.url, issued.token)?
     let hello = decode<Hello>(reader.call("server.hello", "{}")?)?
@@ -56,8 +57,9 @@ pub fn Api.connect(profile: Profile, endpoint: Endpoint, generation: u64, folder
         reader: move reader
         hello: move hello
         methods: catalog.methods.clone()
-        outbox: Outbox.open(folder, "${endpoint.device_id}/managed")?
+        outbox: Outbox.open(files.folder, "${endpoint.device_id}/managed")?
         doubted: std.sync.Atomic.new(false)
+        files: move files
     }
 }
 

@@ -1,0 +1,67 @@
+/// Setting up through a real server. Nothing here is anyone's provider, account or key.
+namespace live
+
+fn Link.arranged(l: Link) -> SetupAnswer needs { Bell } fails { Failure } {
+    for _ in 0..200 {
+        for u in l.take() { if u is .Setup { answer, .. } { return answer.clone() } }
+        Bell.wait()
+    }
+    fail .Unconfirmed
+}
+
+/// Runs `body` against a new server, with `home` as the person's home folder.
+fn on_new_server(body: |Link, str| -> Result<(), Failure> from { body }) needs { Host, std.sys.Env, std.tasks.Tasks, Bell, Wake } fails { Failure, std.sys.IoError } {
+    let folder = std.r#test.TempDir.with_prefix("lil-live")?
+    defer std.r#test.TempDir.close_quiet(move folder)
+    let home = std.sys.Fs.resolve(folder.path())?
+    let p = new_profile(folder)?
+    let (near, line) = link()
+    let setup = Setup { profile: p.path.clone(), files: LocalFiles { folder: "$home/app", home: home.clone() } }
+    let result = scope {
+        let work = fork { serve(line, setup) }
+        defer std.tasks.Task.cancel(move work)
+        body(near, home)
+    }
+    near.close(move line)
+    if p.discover()? is .Ready(e) { p.stop(e)? }
+    result?
+}
+
+priv fn make(path: str) needs { std.sys.Fs } fails { Failure } { std.sys.Fs.make_dir_all(path) ?? fail .Offline }
+
+priv fn replace_a_folder(l: Link, home: str) needs { std.sys.Fs, Bell } fails { Failure } {
+    let code = "$home/code"
+    make(code)?
+    // Asked before the connection stands: both tasks start the server, and only one makes its keys.
+    l.arrange(1, .AddProject(code.clone()))
+    let .Project(id) = l.arranged()? else { fail .Unreadable }
+    l.arrange(2, .AddProject("$code/"))
+    assert l.arranged()? is .Project(again) && again == id
+    l.refresh()
+    let added = l.until() { w => w.projects.len() == 1 && w.folders.len() == 1 }?
+    assert added.projects[0].trusted && added.projects[0].project_id == id && added.folders[0].is_current
+
+    l.arrange(3, .AddProject(home.clone()))
+    assert l.arranged()? is .Failed(f) && f == setup(.InvalidProject)
+
+    std.sys.Fs.rename(code, "$home/moved") ?? fail .Offline
+    make(code)?
+    l.refresh()
+    let replaced = l.until() { w => w.folders.len() == 1 && !w.folders[0].is_current }?
+    assert replaced.show(WindowScope {}, 0).projects.is_empty()
+    l.send(.Start { ticket: 4, id: "blood-1", start: ThreadStart { agent: "fake", project: id.clone() }, access: .None, prompt: "hello" })
+    assert l.answer()? is .Conversation { result: .Err(.TrustRequired), .. }
+
+    // Choosing it again trusts the new folder as the same project.
+    l.arrange(5, .AddProject(code.clone()))
+    assert l.arranged()? is .Project(same) && same == id
+    l.refresh()
+    let _ = l.until() { w => w.folders.len() == 1 && w.folders[0].is_current }?
+}
+test "real server: a folder is added once, and noticed when it is replaced" {
+    provide { std.sys.Host, http.TlsNone, std.tasks.PoolTasks, Doorbell, Secrets.Memory } {
+        let program = server_program()
+        if program.is_empty() { return }
+        provide { Helper.Program(program) } { on_new_server() { l, home => try replace_a_folder(l, home) }? }
+    }
+}

@@ -2,9 +2,10 @@
 /// after a crash it can go again under the same request ID.
 namespace live
 
-/// Whose drafts these are, by the server's own IDs. Another account or project never sees them.
+/// Whose drafts these are, by the server's own IDs. Another account or project never sees them,
+/// nor does another folder that took the project's place.
 @derive(std.Json, Eq)
-pub struct DraftScope { pub device: str, pub client: str, pub project: str = "", pub account: str = "" }
+pub struct DraftScope { pub device: str, pub client: str, pub project: str = "", pub account: str = "", pub binding: str = "" }
 
 @derive(std.Json)
 struct DraftArchive { version: u64, scope: DraftScope, windows: Vec<model.SavedWindow> }

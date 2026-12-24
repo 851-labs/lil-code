@@ -24,6 +24,8 @@ pub struct Workspace {
     /// Commands the running server offers as this build knows them.
     pub commands: Vec<str> = []
     pub projects: Vec<ProjectRecord> = []
+    /// The folders of the projects that this app added.
+    pub folders: Vec<KnownFolder> = []
     pub accounts: Vec<AccountRecord> = []
     pub threads: Vec<ThreadRecord> = []
     pub sidebar: SidebarRecord = SidebarRecord { group_by: "none", pinned_thread_ids: [], sections: [] }
@@ -32,6 +34,12 @@ pub struct Workspace {
 }
 
 pub fn Workspace.thread(w: Workspace, id: str) -> Option<ThreadRecord> { w.threads.find({ t => t.thread_id == id }) }
+/// Trusted by the server, and still the folder that was added.
+fn Workspace.can_use(w: Workspace, p: ProjectRecord) -> bool { p.trusted && !(w.folder(p.project_id) is .Some(f) && !f.is_current) }
+fn Workspace.folder(w: Workspace, project: str) -> Option<KnownFolder> { w.folders.find({ f => f.project == project }) }
+/// Which folder a project was when it was added. Empty for one that this app didn't add.
+fn Workspace.binding(w: Workspace, project: str) -> str { if w.folder(project) is .Some(f) { f.binding.clone() } else { "" } }
+
 pub fn Workspace.offers(w: Workspace, command: str) -> bool { w.commands.contains(command) }
 
 /// What the next read has to cover.
@@ -57,6 +65,7 @@ fn Workspace.read(w: Workspace, a: Api, shown: Vec<str>, need: Need) -> Workspac
     let next = w.clone()
     if need.everything || !need.projects.is_empty() {
         next.projects = a.projects()?
+        next.folders = a.files.known_folders(w.device_id)?
         next.accounts = a.accounts()?
         next.threads = a.threads()?
         next.sidebar = a.sidebar()?

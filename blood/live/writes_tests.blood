@@ -59,7 +59,7 @@ test "real server: turns are steered, stopped, approved and never doubled" {
             let p = new_profile(folder)?
             let e = p.ensure(Launch {})?
             defer { p.stop(e) ?? () }
-            let a = Api.connect(p, e, 0, folder.path())?
+            let a = Api.connect(p, e, 0, LocalFiles { folder: folder.path() })?
             let start = a.start_thread(fresh_id()?, ThreadStart { agent: "fake" }, .None, "wait")?
             let first = a.command<Receipt>(start)?
             assert a.command<Receipt>(start)? == first
@@ -96,7 +96,7 @@ test "real server: the sidebar takes each kind of edit" {
             let p = new_profile(folder)?
             let e = p.ensure(Launch {})?
             defer { p.stop(e) ?? () }
-            let a = Api.connect(p, e, 0, folder.path())?
+            let a = Api.connect(p, e, 0, LocalFiles { folder: folder.path() })?
             let thread = a.command<Receipt>(a.start_thread(fresh_id()?, ThreadStart { agent: "fake" }, .None, "hi")?)?.thread_id
             let work = a.command<NewSection>(a.arrange(fresh_id()?, .Create { id: "", name: "Work" })?)?.section_id
             let home = a.command<NewSection>(a.arrange(fresh_id()?, .Create { id: "", name: "Home" })?)?.section_id

@@ -26,14 +26,15 @@ pub fn Workspace.show(w: Workspace, scope: WindowScope, now: u64) -> model.Conne
         project: w.project_name(project), project_id: project.clone(), account_id: account.clone(), subscription
         provider: if record is .Some(a) { agent_title(a.agent) } else if open is .Some(t) { agent_title(t.agent) } else { "" }
         account_name: if record is .Some(a) { a.name.clone() } else { "" }
-        projects: [model.Project { id: p.project_id.clone(), name: p.name.clone(), path: p.path.clone() ?? "" } for p in w.projects if p.trusted]
+        projects: [model.Project { id: p.project_id.clone(), name: p.name.clone(), path: p.path.clone() ?? "" } for p in w.projects if w.can_use(p)]
         accounts: [a.connected() for a in w.accounts], directory: .Some(w.directory())
         selected: scope.selected.clone(), branches: if project.is_empty() { [] } else { ["HEAD"] }
         can_request_approval: !project.is_empty() && w.offers(APPROVE), authorization_id: w.client_id.clone()
     }
     if w.projects.find({ p => p.project_id == project }) is .Some(p) {
         s.project_path = p.path.clone() ?? ""
-        s.project_available = w.phase is .Ready && p.trusted
+        s.project_available = w.phase is .Ready && w.can_use(p)
+        s.project_binding = w.binding(project)
     } else { s.project_available = project.is_empty() }
     let agent = if open is .Some(t) { t.agent.clone() } else if record is .Some(a) { a.agent.clone() } else { "" }
     for t in w.threads {

@@ -11,6 +11,7 @@ pub enum Errand {
     Send(Job)
     Load { ticket: u64, scope: DraftScope }
     Save { ticket: u64, scope: DraftScope, window: model.SavedWindow }
+    Arrange { ticket: u64, job: SetupJob }
 }
 pub fn Link.run(l: Link, errands: Vec<Errand>) {
     for errand in errands {
@@ -21,6 +22,7 @@ pub fn Link.run(l: Link, errands: Vec<Errand>) {
             .Send(job) => l.send(job.clone())
             .Load { ticket, scope } => l.load_drafts(ticket, scope)
             .Save { ticket, scope, window } => l.save_draft(ticket, scope, window)
+            .Arrange { ticket, job } => l.arrange(ticket, job)
         }
     }
 }
@@ -32,6 +34,7 @@ pub enum Delivery {
     Act { window: u64, action: model.Action }
     /// A few words at the bottom of the sidebar.
     Notice { window: u64, text: str }
+
     /// The window's new drafts are here. Call `bind`.
     Drafts { window: u64, drafts: LoadedDrafts }
 }
@@ -46,7 +49,7 @@ pub struct Desk {
 }
 pub fn Desk.new() -> Desk { Desk {} }
 @derive(Copy) struct Waiting { ticket: u64, window: u64, purpose: Purpose }
-@derive(Copy, Eq) enum Purpose { Request(u64), Save, Load }
+@derive(Copy, Eq) enum Purpose { Request(u64), Save, Load, Project }
 
 fn Desk.next(mut d: Desk) -> u64 {
     d.made += 1
@@ -57,7 +60,7 @@ fn Desk.wait(mut d: Desk, window: u64, purpose: Purpose) -> u64 {
     d.waiting.push(Waiting { ticket, window, purpose })
     ticket
 }
-priv fn Desk.answered(mut d: Desk, ticket: u64) -> Option<Waiting> {
+fn Desk.answered(mut d: Desk, ticket: u64) -> Option<Waiting> {
     let i = d.waiting.find_index({ w => w.ticket == ticket }) ?? return .None
     d.waiting.try_remove(i)
 }
@@ -128,6 +131,7 @@ pub fn Desk.hear(mut d: Desk, update: Update) -> (Vec<Delivery>, Vec<Errand>) {
             let .Request(asked) = w.purpose else { return ([], []) }
             ([.Act { window: w.window, action: .Reply { ticket: asked, result: result.clone() } }], [.Refresh])
         }
+        .Setup { ticket, answer } => (d.arranged_setup(ticket, answer), [])
         .Answer(.Sidebar { ticket, section, failure }) => d.arranged(ticket, section, failure.is_none())
     }
 }
@@ -168,8 +172,12 @@ priv fn Desk.refuse(mut d: Desk, own: u64, ticket: u64, failure: model.Conversat
 }
 
 priv fn Desk.intend(mut d: Desk, i: u64, mut app: model.App, intent: model.WindowIntent) -> Handled {
-    if d.windows[i].is_moving() { return Handled {} }
+    if d.windows[i].is_moving() || d.windows[i].choosing { return Handled {} }
     match intent {
+        .AddProject => {
+            d.windows[i].choosing = true
+            return Handled { deliveries: [.Everyone], rest: .Some(.Send(.AddProject)) }
+        }
         .Organize(edit) => return d.organize(d.windows[i].id, edit)
         .LoadOlder(thread) => return Handled { errands: [.Older(thread.clone())] }
         .Recover(.Refresh) if app.drafts.problem => return Handled { effects: app.drafts.flush() }
@@ -198,7 +206,7 @@ priv fn Desk.home(d: Desk, seat: Seat, thread: str) -> (str, str) {
     if d.view.thread(thread) is .Some(t) { (t.project_id.clone() ?? "", t.account_id.clone() ?? "") } else { (seat.project.clone(), seat.account.clone()) }
 }
 /// The debounce that would have saved the last letters belongs to the old drafts, so save now.
-priv fn Desk.save_before_leaving(mut d: Desk, i: u64, app: model.App) -> Vec<Errand> {
+fn Desk.save_before_leaving(mut d: Desk, i: u64, app: model.App) -> Vec<Errand> {
     let .Some(scope) = d.windows[i].bound.clone() else { return [] }
     [.Save { ticket: d.next(), scope, window: app.drafts.value.clone() }]
 }

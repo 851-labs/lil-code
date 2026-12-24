@@ -61,13 +61,13 @@ test "real server: a message that was saved but never sent goes out later as it 
             let p = new_profile(folder)?
             let e = p.ensure(Launch {})?
             defer { p.stop(e) ?? () }
-            let before = Api.connect(p, e, 0, folder.path())?
+            let before = Api.connect(p, e, 0, LocalFiles { folder: folder.path() })?
             let start = ThreadStart { agent: "fake" }
             let kept = before.start_thread("kept-request-1", start, .None, "first")?
             before.outbox.save(kept)?
 
             // A new launch. Even different input can't change what this ID means.
-            let after = Api.connect(p, e, 0, folder.path())?
+            let after = Api.connect(p, e, 0, LocalFiles { folder: folder.path() })?
             assert after.current()?.client_id == before.current()?.client_id
             assert after.outbox.find("kept-request-1") is .Some(found) && found.body == kept.body
             let first = after.perform(.Start { ticket: 1, id: "kept-request-1", start: start.clone(), access: .None, prompt: "changed" })

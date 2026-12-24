@@ -4,7 +4,7 @@ namespace live
 /// `ticket` is the window's own number for the request. It comes back with the answer.
 pub enum Job {
     Start { ticket: u64, id: str, start: ThreadStart, access: model.Access, prompt: str }
-    Reply { ticket: u64, id: str, thread: str, head: str, access: model.Access, prompt: str }
+    Reply { ticket: u64, id: str, project: str, thread: str, head: str, access: model.Access, prompt: str }
     Stop { ticket: u64, turn: Receipt }
     Decide { ticket: u64, thread: str, details: str, allow: bool, subscription: bool }
     Arrange { ticket: u64, edit: model.SidebarEdit }
@@ -43,7 +43,8 @@ priv fn Workspace.submission(w: Workspace, ticket: u64, thread: str, draft: mode
     let (id, access, prompt) = (request.id.clone(), draft.access, draft.text.clone())
     if !thread.is_empty() {
         if request.head_turn_id.is_empty() { fail .Changed }
-        return .Reply { ticket, id, thread: thread.clone(), head: request.head_turn_id.clone(), access, prompt }
+        let project = if w.thread(thread) is .Some(t) { t.project_id.clone() ?? "" } else { "" }
+        return .Reply { ticket, id, project, thread: thread.clone(), head: request.head_turn_id.clone(), access, prompt }
     }
     let .Some(account) = w.accounts.find({ a => a.account_id == scope.account }) else { fail .Denied }
     if scope.project.is_empty() && access != .None { fail .Invalid }
@@ -61,8 +62,8 @@ pub enum Answer {
 /// Runs one job to its end.
 fn Api.perform(a: Api, job: Job) -> Answer needs { Host } {
     match job {
-        .Start { ticket, id, start, access, prompt } => answer(ticket, try a.deliver(id, try a.start_thread(id, start, access, prompt)))
-        .Reply { ticket, id, thread, head, access, prompt } => answer(ticket, try a.deliver(id, try a.reply(id, thread, head, access, prompt)))
+        .Start { ticket, id, start, access, prompt } => answer(ticket, try a.deliver(id, start.project, try a.start_thread(id, start, access, prompt)))
+        .Reply { ticket, id, project, thread, head, access, prompt } => answer(ticket, try a.deliver(id, project, try a.reply(id, thread, head, access, prompt)))
         .Stop { ticket, turn } => answer(ticket, try a.stop_now(turn))
         .Decide { ticket, thread, details, allow, subscription } => answer(ticket, try a.decide_now(thread, details, allow, subscription))
         .Arrange { ticket, edit } => match try a.arrange_now(edit) {
@@ -88,9 +89,10 @@ priv fn answer(ticket: u64, result: Result<Receipt, Failure>) -> Answer {
 }
 
 /// What an unconfirmed message left in the outbox goes again as it was. A draft is never
-/// encoded a second time under the same ID.
-priv fn Api.deliver(a: Api, id: str, fresh: Result<Prepared, Failure>) -> Receipt needs { Host } fails { Failure } {
+/// encoded a second time under the same ID. A new one checks the project's folder first.
+priv fn Api.deliver(a: Api, id: str, project: str, fresh: Result<Prepared, Failure>) -> Receipt needs { Host } fails { Failure } {
     let saved = a.outbox.find(id)
+    if saved is .None { a.files.verify_project(a.endpoint.device_id, project)? }
     let p = if saved is .Some(s) { s.clone() } else { fresh.clone()? }
     a.command<Receipt>(p)?
 }
@@ -137,6 +139,7 @@ pub fn Failure.conversation(f: Failure) -> model.ConversationFailure {
         .Service(p) => if p is .Changed { .Changed } else if p is .Incompatible { .Unsupported } else { .Denied }
         .Superseded => .Changed
         .Invalid(_) => .Invalid
+        .Setup(p) => if p is .TrustRequired { .TrustRequired } else { .Denied }
     }
 }
 

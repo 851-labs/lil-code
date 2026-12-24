@@ -137,13 +137,20 @@ fn LiveApplication.present(a: LiveApplication, window: OpenWindow, effect: model
             if a.me().edit({ s => s.desk.reopen(window.id) }) is .Some(id) { a.open(id) }
             a.show(window)
         }
+        .Send(.AddProject) => a.choose_project(window)
         .Send(_) => {
-            window.shown.show_notice("This app can’t add accounts or projects yet. Use the lil-code command.")
+            window.shown.show_notice("This app can’t add accounts yet. Use the lil-code command.")
         }
         _ => ()
     }
 }
 fn LiveApplication.confirm(a: LiveApplication, window: OpenWindow, ticket: u64, approval: model.Approval, allow: bool) needs { mac.UI } {
     client.confirm_approval(window.conversations.owner(), window.shown.window.window, approval.details, allow, mac.Do.flag() { accepted => window.conversations.perform(.Confirmed { ticket, accepted }) })
+}
+fn LiveApplication.choose_project(a: LiveApplication, window: OpenWindow) needs { mac.UI } {
+    client.choose_project(window.conversations.owner(), window.shown.window.window, mac.Do.object() { path =>
+        a.do_errands(a.me().edit { s => s.desk.picked(window.id, mac.text(path)) })
+        a.show(window)
+    })
 }
 priv fn now_in_millis() -> u64 needs { mac.UI } { (mac.NSDate.date().time_interval_since1970() * 1000.0).to_u64() }

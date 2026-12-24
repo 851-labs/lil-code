@@ -21,6 +21,7 @@ fn connected(folder: str) -> Api needs { std.sys.Fs, Secrets } fails { Failure }
     let p = Profile.new("/profiles/a")?
     Secrets.save(sha256_hex(p.path), "{\"controlKey\":\"k\"}")?
     Api {
+        files: LocalFiles { folder: "/" }
         profile: move p
         endpoint: Endpoint { url: "http://127.0.0.1:1", device_id: "d", instance_id: "i" }
         generation: 0

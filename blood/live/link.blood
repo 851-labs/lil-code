@@ -31,6 +31,8 @@ pub enum Update {
     /// What `load_drafts` asked for.
     Drafts { ticket: u64, drafts: LoadedDrafts }
     Saved { ticket: u64, ok: bool }
+    /// What an `arrange` came to.
+    Setup { ticket: u64, answer: SetupAnswer }
 }
 
 /// What to connect to.
@@ -38,8 +40,8 @@ pub struct Setup {
     /// The server's private profile, a full path.
     pub profile: str
     pub launch: Launch = Launch {}
-    /// This app's own private folder, for drafts and for commands that wait for an answer.
-    pub folder: str
+    /// This app's own private folder: drafts, projects and commands that wait for an answer.
+    pub files: LocalFiles
     /// How often the person asked for new access. Keep it between launches.
     pub generation: u64 = 0
 }
@@ -49,6 +51,7 @@ priv linear struct Ends {
     notes: std.sync.Sink<Note>
     jobs: std.sync.Sink<Job>
     drafts: std.sync.Sink<DraftNote>
+    setups: std.sync.Sink<SetupNote>
     settled: std.sync.Channel<u64>
     inbox: Shared<Mutex<Vec<Update>>>
 }
@@ -59,6 +62,7 @@ pub linear struct FarEnds {
     priv notes: std.sync.Channel<Note>
     priv jobs: std.sync.Channel<Job>
     priv drafts: std.sync.Channel<DraftNote>
+    priv setups: std.sync.Channel<SetupNote>
     priv settled: std.sync.Sink<u64>
     priv inbox: Shared<Mutex<Vec<Update>>>
 }
@@ -69,11 +73,12 @@ pub fn link() -> (Link, std.sync.Channel<FarEnds>) {
     let jobs = std.sync.Channel.unbounded<Job>()
     let inbox: Shared<Mutex<Vec<Update>>> = Shared.new_mutex<Vec<Update>>(Vec.new())
     let drafts = std.sync.Channel.unbounded<DraftNote>()
+    let setups = std.sync.Channel.unbounded<SetupNote>()
     let settled = std.sync.Channel.unbounded<u64>()
     let done = settled.sink()
-    let near = Link.hold(Ends { notes: notes.sink(), jobs: jobs.sink(), drafts: drafts.sink(), settled: move settled, inbox: inbox.share() })
+    let near = Link.hold(Ends { notes: notes.sink(), jobs: jobs.sink(), drafts: drafts.sink(), setups: setups.sink(), settled: move settled, inbox: inbox.share() })
     let line = std.sync.Channel.unbounded<FarEnds>()
-    match line.try_send(FarEnds { notes: move notes, jobs: move jobs, drafts: move drafts, settled: move done, inbox: move inbox }) {
+    match line.try_send(FarEnds { notes: move notes, jobs: move jobs, drafts: move drafts, setups: move setups, settled: move done, inbox: move inbox }) {
         .Ok(_) => ()
         .Err(.Full { item } | .Closed { item }) => hang_up(move item)
     }
@@ -85,17 +90,21 @@ pub fn link() -> (Link, std.sync.Channel<FarEnds>) {
 /// server keeps running.
 pub fn serve(line: std.sync.Channel<FarEnds>, setup: Setup) needs { Host, Wake, std.tasks.Tasks } {
     let ends = line.recv() ?? return
-    let FarEnds { notes, jobs, drafts, settled, inbox } = move ends
+    let FarEnds { notes, jobs, drafts, setups, settled, inbox } = move ends
+    let door = std.sync.Semaphore.new(1)
     scope {
         // Drafts are kept even while there is no server.
-        let keeper = fork { keep_drafts(setup.folder, drafts, settled, inbox) }
-        keep(setup, notes, jobs, inbox)
+        let keeper = fork { keep_drafts(setup.files.folder, drafts, settled, inbox) }
+        let arranger = fork { setup.arrange(setups, notes, door, inbox) }
+        keep(setup, notes, jobs, door, inbox)
+        std.tasks.Task.join_ok(move arranger)
         std.tasks.Task.join_ok(move keeper)
     }
-    hang_up(FarEnds { notes: move notes, jobs: move jobs, drafts: move drafts, settled: move settled, inbox: move inbox })
+    hang_up(FarEnds { notes: move notes, jobs: move jobs, drafts: move drafts, setups: move setups, settled: move settled, inbox: move inbox })
 }
 priv fn hang_up(move ends: FarEnds) {
-    let FarEnds { notes, jobs, drafts, settled, inbox } = move ends
+    let FarEnds { notes, jobs, drafts, setups, settled, inbox } = move ends
+    std.sync.Channel.release(move setups)
     std.sync.Channel.release(move notes)
     std.sync.Channel.release(move jobs)
     std.sync.Channel.release(move drafts)
@@ -118,6 +127,12 @@ pub fn Link.refresh(l: Link) { l.note(.Refresh) }
 pub fn Link.send(l: Link, move job: Job) {
     let ends = std.hot.box_take<Ends>(l.ends)
     let _ = ends.jobs.try_send(move job)
+    std.hot.box_put<Ends>(l.ends, move ends)
+}
+/// Sets something up. The answer comes back as an `Update` with this ticket.
+pub fn Link.arrange(l: Link, ticket: u64, job: SetupJob) {
+    let ends = std.hot.box_take<Ends>(l.ends)
+    let _ = ends.setups.try_send(SetupNote { ticket, job: job.clone() })
     std.hot.box_put<Ends>(l.ends, move ends)
 }
 /// Reads the drafts of a scope. They come back as an `Update` with this ticket.
@@ -163,7 +178,8 @@ priv fn Link.hold(move ends: Ends) -> Link {
     }
 }
 priv fn close(move ends: Ends) {
-    let Ends { notes, jobs, drafts, settled, inbox } = move ends
+    let Ends { notes, jobs, drafts, setups, settled, inbox } = move ends
+    std.sync.Sink.release(move setups)
     std.sync.Sink.release(move notes)
     std.sync.Sink.release(move jobs)
     std.sync.Sink.release(move drafts)
@@ -192,12 +208,12 @@ priv fn keep_drafts(folder: str, drafts: std.sync.Channel<DraftNote>, settled: s
     }
 }
 
-priv fn keep(setup: Setup, notes: std.sync.Channel<Note>, jobs: std.sync.Channel<Job>, inbox: Shared<Mutex<Vec<Update>>>) needs { Host, Wake, std.tasks.Tasks } {
+priv fn keep(setup: Setup, notes: std.sync.Channel<Note>, jobs: std.sync.Channel<Job>, door: std.sync.Semaphore, inbox: Shared<Mutex<Vec<Update>>>) needs { Host, Wake, std.tasks.Tasks } {
     let r = Reader { view: Workspace {}, shown: [] }
     loop {
         r = Reader { view: Workspace { phase: .Connecting, ..r.view.clone() }, shown: r.shown.clone() }
         r.publish(inbox)
-        match try connection(setup, mut r, notes, jobs, inbox) {
+        match try connection(setup, mut r, notes, jobs, door, inbox) {
             .Ok(.Closed) => return
             .Ok(.Moved) => continue
             .Ok(.Denied) => { r.view.phase = .Denied }
@@ -212,10 +228,10 @@ priv fn keep(setup: Setup, notes: std.sync.Channel<Note>, jobs: std.sync.Channel
     }
 }
 
-priv fn connection(setup: Setup, mut r: Reader, notes: std.sync.Channel<Note>, jobs: std.sync.Channel<Job>, inbox: Shared<Mutex<Vec<Update>>>) -> Ending needs { Host, Wake, std.tasks.Tasks } fails { Failure } {
+priv fn connection(setup: Setup, mut r: Reader, notes: std.sync.Channel<Note>, jobs: std.sync.Channel<Job>, door: std.sync.Semaphore, inbox: Shared<Mutex<Vec<Update>>>) -> Ending needs { Host, Wake, std.tasks.Tasks } fails { Failure } {
     let p = Profile.new(setup.profile)?
-    let e = p.ensure(setup.launch)?
-    let a = Api.connect(p, e, setup.generation, setup.folder)?
+    let e = setup.enter(door)?
+    let a = Api.connect(p, e, setup.generation, setup.files.clone())?
     r.view.device_id = a.hello.device_id.clone()
     r.view.client_id = a.current()?.client_id
     r.view.commands = [m.name.clone() for m in a.commands()]

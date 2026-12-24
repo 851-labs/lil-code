@@ -17,6 +17,10 @@ struct Seat {
     /// Whose drafts the editor holds now.
     bound: Option<DraftScope> = .None
     moving: Option<Move> = .None
+    /// The person is choosing a folder, or the server is taking it in. Only the text can change.
+    choosing: bool = false
+    /// The project to go to once the list has it.
+    arriving: str = ""
     /// Unfinished messages that no window shows.
     others: Vec<str> = []
 }
@@ -54,7 +58,8 @@ fn Seat.leave(mut s: Seat, app: model.App, project: str, account: str, thread: s
 /// What the window shows of the workspace, and what the link has to do for it.
 pub fn Desk.show(mut d: Desk, window: u64, app: model.App, now: u64) -> (model.ConnectedState, Vec<Errand>) {
     let .Some(i) = d.index(window) else { return (model.ConnectedState { locked: true }, []) }
-    let errands = d.settle_in(i)
+    let errands = d.arrive(i, app)
+    errands.append_move(d.settle_in(i))
     let seat = d.windows[i].clone()
     let scope = if seat.is_moving() { WindowScope { project: seat.project.clone(), account: seat.account.clone() } } else { seat.scope(app) }
     if app.busy() { scope.unconfirmed = false }
@@ -63,6 +68,9 @@ pub fn Desk.show(mut d: Desk, window: u64, app: model.App, now: u64) -> (model.C
     if seat.is_moving() {
         state.locked = true
         state.can_send = false
+    } else if seat.choosing {
+        state.choosing_project = true
+        state.locked = true
     } else if app.drafts.problem {
         state.notice = "Draft not saved · Try again"
         state.recovery = .Some(.Refresh)
@@ -84,7 +92,7 @@ priv fn Desk.settle_in(mut d: Desk, i: u64) -> Vec<Errand> {
         }
     }
     if !d.windows[i].is_moving() { return [] }
-    let scope = DraftScope { device: d.view.device_id.clone(), client: d.view.client_id.clone(), project: d.windows[i].project.clone(), account: d.windows[i].account.clone() }
+    let scope = DraftScope { device: d.view.device_id.clone(), client: d.view.client_id.clone(), project: d.windows[i].project.clone(), account: d.windows[i].account.clone(), binding: d.view.binding(d.windows[i].project) }
     let next = d.windows[i].moving.clone() ?? Move {}
     if next.asked == .Some(scope.clone()) { return [] }
     next.asked = .Some(scope.clone())

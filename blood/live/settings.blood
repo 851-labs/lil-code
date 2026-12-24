@@ -1,0 +1,72 @@
+/// The projects this app has set up on its server, and the folder each one was. The server's
+/// port and instance change with every start. These records don't.
+namespace live
+
+@derive(std.Json, Eq)
+pub struct LocalSettings {
+    /// The server these records belong to.
+    pub device: str
+    pub projects: Vec<SavedProject> = []
+}
+@derive(std.Json, Eq) pub struct SavedProject { pub id: str, pub folder: ProjectFolder }
+
+/// Where this app keeps its own things, and the home folder of the person it works for.
+pub struct LocalFiles { pub folder: str, pub home: str = "/" }
+const SETTINGS_NAME: str = "Accounts.json"
+const SETTINGS_LIMIT: u64 = 65_536
+
+/// Nothing before the first save. A link, or a file that others can open, isn't trusted: these
+/// records decide which program runs and which folder an agent works in.
+pub fn LocalFiles.settings(f: LocalFiles) -> Option<LocalSettings> needs { std.sys.Fs } fails { Failure } {
+    let path = std.path.join(f.folder, SETTINGS_NAME)
+    if !(std.sys.Fs.exists(path) ?? fail setup(.Settings)) { return .None }
+    let file = std.sys.Fs.stat(path) ?? fail setup(.Settings)
+    if !(file.kind is .File) || file.mode & 0x3f != 0 { fail setup(.Settings) }
+    let bytes = std.sys.Fs.read_regular_bounded_nofollow(path, SETTINGS_LIMIT) ?? fail setup(.Settings)
+    let text = bytes.to_str() ?? fail setup(.Settings)
+    let settings = std.json.decode<LocalSettings>(text) ?? fail setup(.Settings)
+    if !settings.is_valid() { fail setup(.Settings) }
+    .Some(settings)
+}
+/// The records for this server, empty at first. Another server's are never mixed in.
+fn LocalFiles.settings_for(f: LocalFiles, device: str) -> LocalSettings needs { std.sys.Fs } fails { Failure } {
+    let settings = f.settings()? ?? LocalSettings { device: device.clone() }
+    if settings.device != device { fail problem(.Changed) }
+    settings
+}
+fn LocalFiles.save(f: LocalFiles, settings: LocalSettings) needs { std.sys.Fs } fails { Failure } {
+    let text = std.json.encode(settings)
+    if !settings.is_valid() || text.len() > SETTINGS_LIMIT { fail setup(.Settings) }
+    write_private(f.folder, SETTINGS_NAME, text) ?? fail setup(.Settings)
+}
+
+priv fn LocalSettings.is_valid(s: LocalSettings) -> bool {
+    let ids: Vec<str> = []
+    let paths: Vec<str> = []
+    for p in s.projects {
+        if p.id.is_empty() || ids.contains(p.id) || paths.contains(p.folder.path) { return false }
+        ids.push(p.id.clone())
+        paths.push(p.folder.path.clone())
+    }
+    !s.device.is_empty()
+}
+
+pub fn LocalSettings.project(s: LocalSettings, id: str) -> Option<SavedProject> { s.projects.find({ p => p.id == id }) }
+/// The newest choice wins over an older record of the same project or the same path.
+fn LocalSettings.remember_project(mut s: LocalSettings, project: SavedProject) {
+    s.projects.retain { p => p.id != project.id && p.folder.path != project.folder.path }
+    s.projects.push(project.clone())
+}
+
+/// What became of a project's folder since it was added.
+pub struct KnownFolder { pub project: str, pub binding: str, pub is_current: bool }
+
+/// Fails when the folder of a project was replaced. The server can't be asked: it only looks once
+/// a turn starts, and reports what it finds as a lost checkout.
+fn LocalFiles.verify_project(f: LocalFiles, device: str, project: str) needs { std.sys.Fs } fails { Failure } {
+    if f.settings_for(device)?.project(project) is .Some(p) { p.folder.verify(f.home)? }
+}
+fn LocalFiles.known_folders(f: LocalFiles, device: str) -> Vec<KnownFolder> needs { std.sys.Fs } fails { Failure } {
+    let settings = f.settings_for(device)?
+    [KnownFolder { project: p.id.clone(), binding: p.folder.identity.text(), is_current: (try p.folder.verify(f.home)) is .Ok(_) } for p in settings.projects]
+}

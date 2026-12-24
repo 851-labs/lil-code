@@ -1,0 +1,49 @@
+/// How accounts and projects that are being set up reach a window at the desk.
+namespace live
+
+/// The folder picker closed. An empty path means that nothing was chosen.
+pub fn Desk.picked(mut d: Desk, window: u64, path: str) -> Vec<Errand> {
+    let .Some(i) = d.index(window) else { return [] }
+    if path.is_empty() || !d.windows[i].choosing {
+        d.windows[i].choosing = false
+        return []
+    }
+    [.Arrange { ticket: d.wait(window, .Project), job: .AddProject(path.clone()) }]
+}
+
+fn Desk.arranged_setup(mut d: Desk, ticket: u64, answer: SetupAnswer) -> Vec<Delivery> {
+    let .Some(w) = d.answered(ticket) else { return [] }
+    let .Some(i) = d.index(w.window) else { return [] }
+    match answer {
+        .Project(id) => {
+            d.windows[i].arriving = id.clone()
+            [.Everyone]
+        }
+        .Failed(f) => {
+            d.windows[i].choosing = false
+            [.Everyone, .Notice { window: w.window, text: f.setup_message() }]
+        }
+    }
+}
+
+/// Moves a window to the project it added, with its unsent text, once the workspace lists it. A
+/// connection that breaks in between leaves it where it was. The project is in the menu later.
+fn Desk.arrive(mut d: Desk, i: u64, app: model.App) -> Vec<Errand> {
+    let project = d.windows[i].arriving.clone()
+    let listed = d.view.projects.find({ p => p.project_id == project }) is .Some(_)
+    if project.is_empty() || !listed && d.view.phase is .Ready { return [] }
+    d.windows[i].arriving = ""
+    d.windows[i].choosing = false
+    if !listed || d.windows[i].project == project { return [] }
+    d.windows[i].leave(app, project, d.windows[i].account.clone(), "")
+    d.save_before_leaving(i, app)
+}
+
+/// Setting up shows only what the person can act on.
+pub fn Failure.setup_message(f: Failure) -> str {
+    match f {
+        .Service(_) | .Setup(_) | .Invalid(_) => f.message()
+        .Rejected { status, .. } if status == 401 || status == 403 => "The server denied this account. Review the account and its permissions."
+        _ => "Couldn’t confirm the server or account. Check the local service and try again."
+    }
+}

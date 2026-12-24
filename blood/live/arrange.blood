@@ -1,0 +1,55 @@
+/// Setting up accounts and projects. One task does it, apart from the one that sends messages, so
+/// that a slow sign-in check never holds back a conversation.
+namespace live
+
+pub enum SetupJob {
+    /// Accepting the folder picker is what trusts the folder.
+    AddProject { path: str }
+}
+pub enum SetupAnswer {
+    Project { id: str }
+    Failed(Failure)
+}
+struct SetupNote { ticket: u64, job: SetupJob }
+
+/// Does jobs in their order until the link is closed.
+fn Setup.arrange(s: Setup, jobs: std.sync.Channel<SetupNote>, notes: std.sync.Channel<Note>, door: std.sync.Semaphore, inbox: Shared<Mutex<Vec<Update>>>) needs { Host, Wake } {
+    while (try jobs.recv()) is .Ok(note) {
+        let answer = match try s.perform(note.job, door) {
+            .Ok(done) => done.clone()
+            .Err(f) => SetupAnswer.Failed(f.clone())
+        }
+        if !(answer is .Failed(_)) { let _ = notes.try_send(.Refresh) }
+        post(inbox, .Setup { ticket: note.ticket, answer })
+    }
+}
+priv fn Setup.perform(s: Setup, job: SetupJob, door: std.sync.Semaphore) -> SetupAnswer needs { Host } fails { Failure } {
+    match job {
+        .AddProject(path) => .Project(s.add_project(s.owner(door)?, path)?)
+    }
+}
+
+/// The running server, or a new one. Two tasks must not make a new profile's credentials at once.
+fn Setup.enter(s: Setup, door: std.sync.Semaphore) -> Endpoint needs { Host } fails { Failure } {
+    let profile = Profile.new(s.profile)?
+    door.with_permit(1) { => profile.attach(s.launch)? }
+}
+priv fn Setup.owner(s: Setup, door: std.sync.Semaphore) -> Owner needs { Host } fails { Failure } {
+    let o = Owner { profile: Profile.new(s.profile)?, endpoint: s.enter(door)? }
+    o.check()?
+    o
+}
+
+/// The folder is looked at before the server is asked and again right before it is trusted.
+fn Setup.add_project(s: Setup, o: Owner, path: str) -> str needs { Host } fails { Failure } {
+    let folder = project_folder(path, s.files.home)?
+    let known = o.project(folder.path)?
+    folder.verify(s.files.home)?
+    let id = o.trust(folder.path, known)?
+    if o.project(folder.path)? != id { fail setup(.TrustRequired) }
+    folder.verify(s.files.home)?
+    let settings = s.files.settings_for(o.endpoint.device_id)?
+    settings.remember_project(SavedProject { id: id.clone(), folder: folder.clone() })
+    s.files.save(settings)?
+    id
+}
