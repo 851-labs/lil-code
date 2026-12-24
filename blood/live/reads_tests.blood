@@ -5,7 +5,7 @@ const THREAD: str = r#"{"threadId":"t","projectId":null,"ownerId":"d","title":"T
 priv fn thread_json(status: str) -> str { THREAD.replace("STATUS", status) }
 
 /// A page of numbered turns with one item each.
-priv fn page(first: u64, last: u64, before: Option<u64>, text: str) -> Transcript fails { std.json.Bad } {
+fn page(first: u64, last: u64, before: Option<u64>, text: str) -> Transcript fails { std.json.Bad } {
     let p = Transcript { sequence: 9, thread: std.json.decode<ThreadRecord>(thread_json("running"))?, turns: [], items: [], pending: [], before }
     for n in first..=last {
         p.turns.push(TurnRecord { thread_id: "t", owner_id: "d", turn_id: "u$n", access: "none", status: "completed" })

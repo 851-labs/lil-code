@@ -1,0 +1,117 @@
+/// What a waiting turn wants to do, in words a person can check. It is a preview, never a grant.
+/// Anything this build can't fully verify is refused: the turn can only be stopped or left to
+/// expire.
+namespace live
+
+@derive(Eq)
+pub struct ApprovalReview {
+    /// Set only when the action may be answered.
+    pub approval: Option<ApprovalRecord> = .None
+    pub summary: str = "Approval unavailable"
+    pub details: str
+    pub refusal: str = ""
+}
+
+priv fn refuse(reason: str) -> ApprovalReview { ApprovalReview { details: reason.clone(), refusal: reason.clone() } }
+
+/// `now` is in Unix milliseconds, like the server's expiry.
+pub fn Transcript.review(t: Transcript, subscription: bool, now: u64) -> ApprovalReview {
+    if t.pending.len() != 1 { return refuse("Refresh the conversation to check which action is still pending.") }
+    let item = t.pending[0]
+    let thread = t.thread
+    let turn = t.turns.get_cloned(t.turns.len() - std.num.min(t.turns.len(), 1))
+    if thread.project_id is .None || thread.access != "edit" || !(turn is .Some(last) && last.access == "edit") {
+        return refuse("This turn has no permission to request edits or commands.")
+    }
+    let current = turn is .Some(last) && last.state() is .Waiting && last.turn_id == thread.turn_id && last.owner_id == thread.owner_id
+    let matches = thread.state() is .Waiting && !thread.archived && thread.imported == "null" && item.thread_id == thread.thread_id
+        && item.turn_id == thread.turn_id && item.agent == thread.agent && thread.path == .Some(item.cwd.clone()) && is_id(item.approval_id)
+    if !current || !matches { return refuse("This action does not match the current conversation and waiting turn.") }
+    if item.expires_at <= now { return refuse("This approval has expired.") }
+    let once = item.choices.len() == 2 && item.offers(true) && item.offers(false)
+    let shown: Option<Preview> = if once { preview(item, subscription) } else { .None }
+    let .Some(p) = shown else { return refuse("Lil Code cannot verify this one-time action. Stop the turn or let it expire.") }
+    ApprovalReview { approval: .Some(item.clone()), summary: p.summary.clone(), details: p.details(item, subscription) }
+}
+
+/// Whether the person's answer is still about what they saw.
+pub fn ApprovalReview.still_shows(r: ApprovalReview, details: str, now: u64) -> bool {
+    r.approval is .Some(a) && a.expires_at > now && r.details == details
+}
+
+priv struct Preview { summary: str, target: str, explanation: str = "" }
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase", deny_unknown_fields: true)
+priv struct CommandAction { kind: str, cwd: str, command: str, isolated_copy: bool, network: bool }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase", deny_unknown_fields: true)
+priv struct FileAction { kind: str, cwd: str, changes: Vec<FileDiff> }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase", deny_unknown_fields: true)
+priv struct FileDiff { r#type: str, path: str, @std.Json(raw: true) old_text: str, new_text: str }
+
+const LARGEST_ACTION: u64 = 131_072
+const LONGEST_COMMAND: u64 = 4096
+
+/// Only the exact shapes this build knows. An extra field could change what an action means.
+priv fn preview(item: ApprovalRecord, subscription: bool) -> Option<Preview> {
+    if item.action.len() > LARGEST_ACTION || !item.cwd.starts_with("/") || !is_plain_path(item.cwd[1..].clone()) { return .None }
+    if !(item.agent == "codex" || item.agent == "claude" && subscription) { return .None }
+    let command = try std.json.decode<CommandAction>(item.action)
+    if command is .Ok(c) {
+        let known = c.kind == "command" && c.cwd == item.cwd && c.isolated_copy && !c.network
+        if !known || !is_line(c.command) || c.command.len() > LONGEST_COMMAND || c.command.starts_with("-") || c.command.trim() != c.command { return .None }
+        return .Some(Preview {
+            summary: "Run a command in a temporary offline copy", target: "Command  ${quoted(c.command)}"
+            explanation: "Files this command creates or changes won’t be written back to your checkout.\n\n"
+        })
+    }
+    let edit = try std.json.decode<FileAction>(item.action)
+    let .Ok(e) = edit else { return .None }
+    if e.kind != "fileChange" || e.cwd != item.cwd || e.changes.len() != 1 { return .None }
+    let change = e.changes[0]
+    if change.r#type != "diff" || !is_line(change.path) || !is_plain_path(change.path) || change.old_text == std.json.encode(change.new_text) { return .None }
+    .Some(Preview {
+        summary: if change.old_text == "null" { "Create one file" } else { "Change one file" }, target: "File  ${quoted(change.path)}"
+        explanation: "This change will be saved in the selected checkout. Review the entire file below.\n\n"
+    })
+}
+
+priv fn Preview.details(p: Preview, item: ApprovalRecord, subscription: bool) -> str {
+    let billing = if subscription { "Subscription" } else { "API key · billed separately" }
+    let expires = std.time.Timestamp { ns: item.expires_at.to_i64() * 1_000_000 }
+    let lines: Vec<str> = [
+        p.summary.clone(), "Folder  ${quoted(item.cwd)}", "${p.target}\n"
+        "${p.explanation}Agent  ${quoted(item.agent)}", "Billing  $billing", "Access  Ask before edits and commands"
+        "Thread  ${quoted(item.thread_id)}", "Turn  ${quoted(item.turn_id)}", "Approval  ${quoted(item.approval_id)}"
+        "Scope  once", "Expires  ${std.time.format_rfc3339(expires)}\n", "Complete action", visible(item.action)
+    ]
+    std.text.join(lines, "\n")
+}
+
+/// No empty, `.` or `..` part. The server checks the checkout and its links again when it acts.
+priv fn is_plain_path(path: str) -> bool {
+    for part in path.split("/") { if part.is_empty() || part == "." || part == ".." { return false } }
+    true
+}
+priv fn is_line(text: str) -> bool { !text.trim().is_empty() && visible(text) == text && !text.contains("\n") }
+priv fn quoted(text: str) -> str { visible("\"${text.replace("\\", "\\\\").replace("\"", "\\\"")}\"") }
+
+/// Shows characters that hide or reorder text, such as bidirectional overrides, as escapes.
+priv fn visible(text: str) -> str {
+    let out = ""
+    for c in text.chars() {
+        if c != '\n' && hides(c) { out.push(escape(c)) } else { out.push_char(c) }
+    }
+    out
+}
+priv fn escape(c: u32) -> str {
+    let digits = std.bytes.Bytes.new()
+    digits.push_hex(c.to_u64(), 4, .Upper)
+    "\\u${digits.to_str() ?? ""}"
+}
+priv fn hides(c: u32) -> bool {
+    c < 32 || c >= 127 && c < 160 || c == 0xad || c == 0x61c || c == 0x180e || c >= 0x200b && c <= 0x200f || c >= 0x2028 && c <= 0x202e
+        || c >= 0x2060 && c <= 0x206f || c == 0xfeff || c >= 0xfff9 && c <= 0xfffb || c >= 0xe0000 && c <= 0xe007f
+}
