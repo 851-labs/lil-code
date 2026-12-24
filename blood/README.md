@@ -5,7 +5,8 @@ A proof of concept: the macOS client written in [Blood](https://github.com/anoma
 ```sh
 cd blood
 ./b check                 # type-check everything
-./b app                   # build and run the app
+./b app --simulate        # run the app with sample conversations
+./b app                   # run it on its own local server (see below)
 ./b pixelbook             # build and run the component gallery
 ```
 
@@ -25,3 +26,18 @@ Projects, drafts, keys and the server's data stay in that folder. A subscription
 `b` installs the pinned compiler into `blood/.toolchain` the first time. Building needs Xcode's command line tools and Apple silicon.
 
 [PLAN.md](PLAN.md) explains the packages and how to write a view. `objc/` is Blood's own Objective-C package, vendored under its MIT license because only a local package may read the receiver of a method. `mac/gen` is written by `scripts/bindings.sh` from the macOS SDK headers.
+
+## How it compares
+
+Debug builds on an M4 Max on 23 December 2026, while other work was running. An edit adds one function.
+
+| | Blood | Swift | Rune |
+|---|---|---|---|
+| Clean build | 10.8 s | 45.5 s | 81 to 100 s |
+| Type check after an edit | 0.8 s | | 0.7 s |
+| Build after editing a view | 1.2 s | 4.2 s | 1.9 s |
+| Build after editing a shared control or the core | 1.2 s | 4.5 s | 2.0 s |
+
+The builds don't do equal work. Swift compiles its highlighting grammars and Rune compiles its whole renderer, and each app covers slightly different features. `scripts/measure.py` repeats the Blood column.
+
+Every state that `./b app --review` draws is identical to the Swift app's drawing.
