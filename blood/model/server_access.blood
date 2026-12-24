@@ -30,6 +30,9 @@ pub enum AccessEffect {
 }
 pub fn AccessState.new(report: ServerReport) -> AccessState { AccessState { report: report.clone() } }
 
+/// Whether an answer to this `Run` still counts.
+pub fn AccessState.waits_for(s: AccessState, ticket: u64) -> bool { s.pending.is_some() && s.generation == ticket }
+
 pub fn AccessState.perform(mut s: AccessState, move action: AccessAction) -> Option<AccessEffect> {
     match move action {
         .Request(request) => {
@@ -40,7 +43,7 @@ pub fn AccessState.perform(mut s: AccessState, move action: AccessAction) -> Opt
             .Some(.Run { ticket: s.generation, request, report: s.report.clone() })
         }
         .Result { ticket, report, confirmed } => {
-            if ticket != s.generation || report.host != s.report.host { return .None }
+            if !s.waits_for(ticket) || report.host != s.report.host { return .None }
             let .Some(request) = s.pending.clone() else { return .None }
             s.pending = .None
             s.report = move report

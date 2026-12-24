@@ -29,6 +29,7 @@ pub fn stories() -> Vec<Story> {
         navigation_list_story(),
         sidebar_story(),
         sections_story(),
+        server_access_story(),
         symbols_story(),
         colors_story(),
         typography_story(),
@@ -68,6 +69,7 @@ pub fn example(id: str, variant: u64) -> Option<Example> needs { mac.UI } {
         "typography" => .Some(typography_example(variant))
         "palette" => .Some(palette_example(variant))
         "changes" => .Some(changes_example(variant))
+        "server-access" => .Some(server_access_example(variant))
         _ => .None
     }
 }
