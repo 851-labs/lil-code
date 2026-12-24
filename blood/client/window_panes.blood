@@ -1,0 +1,67 @@
+/// How wide a window's sidebar and inspector are.
+namespace client
+
+/// What the person chose. A pane that doesn't fit keeps its width until there is room again.
+@derive(Copy, Eq) struct WindowPanes {
+    sidebar: bool = true
+    inspector: bool = false
+    sidebar_width: f64 = DEFAULT_SIDEBAR
+    /// Unset, the inspector follows the window's width.
+    inspector_width: Option<f64> = .None
+}
+@derive(Copy, Eq) struct ShownPanes { sidebar: f64, inspector: f64 }
+
+const DEFAULT_SIDEBAR: f64 = 254.0
+priv const WIDEST_SIDEBAR: f64 = 390.0
+priv const NARROWEST_INSPECTOR: f64 = 280.0
+/// What the conversation keeps, beside a sidebar and without one.
+priv const BESIDE_SIDEBAR: f64 = 478.0
+priv const WITHOUT_SIDEBAR: f64 = 460.0
+
+/// Reserves space for a readable editor. In a compact window the two panes swap.
+fn WindowPanes.shown(p: WindowPanes, window: f64) -> ShownPanes {
+    let room = window - if p.inspector { 300.0 } else { 0.0 }
+    let sidebar = if p.sidebar && room >= 698.0 { p.sidebar_width.min(room - BESIDE_SIDEBAR) } else { 0.0 }
+    let ideal = p.inspector_width ?? (window * 0.3).round().min(408.0).max(300.0)
+    ShownPanes { sidebar, inspector: if p.inspector { ideal.min(room_for_inspector(window, sidebar)).max(NARROWEST_INSPECTOR) } else { 0.0 } }
+}
+priv fn room_for_inspector(window: f64, sidebar: f64) -> f64 { window - sidebar - if sidebar == 0.0 { WITHOUT_SIDEBAR } else { BESIDE_SIDEBAR } }
+
+/// Showing a sidebar that doesn't fit closes the inspector.
+fn WindowPanes.toggling_sidebar(p: WindowPanes, window: f64) -> WindowPanes {
+    let next = WindowPanes { sidebar: p.shown(window).sidebar == 0.0, ..p }
+    let blocked = next.sidebar && next.shown(window).sidebar == 0.0
+    WindowPanes { inspector: p.inspector && !blocked, ..next }
+}
+fn WindowPanes.dragging_sidebar(p: WindowPanes, width: f64, window: f64) -> WindowPanes {
+    let room = window - p.shown(window).inspector - BESIDE_SIDEBAR
+    WindowPanes { sidebar_width: width.min(room).max(220.0).min(WIDEST_SIDEBAR), ..p }
+}
+fn WindowPanes.dragging_inspector(p: WindowPanes, width: f64, window: f64) -> WindowPanes {
+    let room = room_for_inspector(window, p.shown(window).sidebar)
+    WindowPanes { inspector_width: .Some(width.min(room).max(NARROWEST_INSPECTOR)), ..p }
+}
+
+test "A wide window shows both panes and a compact one swaps them" {
+    let p = WindowPanes { inspector: true }
+    assert p.shown(1220.0) == ShownPanes { sidebar: 254.0, inspector: 366.0 }
+    assert p.shown(1000.0) == ShownPanes { sidebar: 222.0, inspector: 300.0 }
+    assert p.shown(760.0) == ShownPanes { sidebar: 0.0, inspector: 300.0 }
+    let swapped = p.toggling_sidebar(760.0)
+    assert swapped.shown(760.0) == ShownPanes { sidebar: 254.0, inspector: 0.0 }
+}
+test "Hiding the sidebar leaves the inspector open" {
+    let p = WindowPanes { inspector: true }
+    let hidden = p.toggling_sidebar(1220.0)
+    assert hidden.shown(1220.0) == ShownPanes { sidebar: 0.0, inspector: 366.0 }
+    assert hidden.toggling_sidebar(1220.0) == p
+}
+test "A divider stops where the conversation would become too narrow" {
+    let p = WindowPanes { inspector: true }
+    assert p.dragging_inspector(465.0, 1220.0).shown(1220.0).inspector == 465.0
+    assert p.dragging_inspector(900.0, 1220.0).shown(1220.0).inspector == 488.0
+    assert p.dragging_inspector(100.0, 1220.0).shown(1220.0).inspector == 280.0
+    assert p.dragging_sidebar(100.0, 1220.0).sidebar_width == 220.0
+    assert p.dragging_sidebar(900.0, 1220.0).sidebar_width == 376.0
+    assert (WindowPanes {}).dragging_sidebar(900.0, 1220.0).sidebar_width == 390.0
+}
