@@ -220,6 +220,8 @@ pub fn editor(app: &App, k: &Kit, it: Editor) -> El {
                 ui::edge(k)
             },
         )
+        .focus_ring_for("composer-text", 1.0, -1.0, k.c.border_focus)
+        .focus_ring_always()
         .child(
             row()
                 .key("composer-area")

@@ -384,6 +384,7 @@ fn list(app: &App, k: &Kit, thread: &Thread, view: &View) -> El {
     }
     card.child(
         rows.max_h(176.0)
+            .px(1.0)
             .scroll(rune::ScrollSpec::default())
             .label("Queued prompts"),
     )

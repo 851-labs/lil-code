@@ -537,12 +537,14 @@ impl Form<'_> {
         if let Some(says) = field.node.description() {
             view = view.child(text::said(k, &text::line(says, 600)).key("says"));
         }
-        view = view.child(self.input(&field.node, field.required, &path, &at, &said, layer));
         let hint = field.node.hint();
+        let mistaken = self.draft.errors.get(&at);
+        let input = self.input(&field.node, field.required, &path, &at, &said, layer);
+        view = view.child(input.append_control_description(mistaken.unwrap_or(&hint)));
         if !hint.is_empty() {
             view = view.child(ui::note(k, &hint).key("hint"));
         }
-        if let Some(message) = self.draft.errors.get(&at) {
+        if let Some(message) = mistaken {
             view = view.child(mistake(k, message).key("mistake"));
         }
         view

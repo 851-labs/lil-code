@@ -78,7 +78,7 @@ pub(super) fn explain(failure: &Failure) -> Option<(&'static str, &'static str)>
         ),
         "github_disabled" => (
             "GitHub isn’t set up",
-            "Start the server with --gh and --provider-network to use pull requests.",
+            "Stop the server, open Server options where you connect, choose the GitHub CLI, turn on “Let agents use the network”, then start it again.",
         ),
         "github_unavailable" => (
             "Can’t read from GitHub",

@@ -142,7 +142,6 @@ pub fn toggle(
     let switch = Switch::new(on)
         .label(label.to_owned())
         .hide_label()
-        .standard()
         .key(key.to_owned())
         .disabled(!enabled)
         .on_toggle(press);
@@ -197,7 +196,7 @@ fn card(app: &App, list: &TaskList, task: &Task, k: &Kit, h24: bool) -> El {
         .map_or_else(|| "Unknown project".into(), |p| visible(&p.name));
     let (badge, variant) = match () {
         () if task.paused => ("Paused", BadgeVariant::Neutral),
-        () if task.finished() => ("Finished", BadgeVariant::Subtle),
+        () if task.finished() => ("Finished", BadgeVariant::Neutral),
         () if task.trigger.known().is_none() => ("Unknown", BadgeVariant::Warning),
         () if !list.enabled => ("Off", BadgeVariant::Neutral),
         () => ("Active", BadgeVariant::Success),

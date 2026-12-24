@@ -561,6 +561,7 @@ impl App {
                     composer::settled(app, &id, &value);
                     work::settled(app, &sent);
                     accounts::resumed(app, &sent, &value);
+                    app.after_notice();
                     app.notify(format!("Confirmed: {label}"));
                 }
                 Err(failure) if failure.answers_command() => {
@@ -585,6 +586,14 @@ impl App {
         }
         self.unresolved
             .retain(|entry| entry.item.request_id != request_id);
+    }
+
+    /// The pressed notice is gone, so keyboard focus needs a place to go.
+    pub fn after_notice(&mut self) {
+        self.focus = match self.route {
+            Route::Settings(_) => None,
+            _ => Some("composer-text".into()),
+        };
     }
 
     fn unresolved_mut(&mut self, request_id: &str) -> Option<&mut Unresolved> {

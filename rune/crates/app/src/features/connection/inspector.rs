@@ -155,7 +155,7 @@ fn permission(api: &Api, info: &Info) -> (&'static str, BadgeVariant) {
     match may(api, info) {
         May::Yes => ("Allowed", BadgeVariant::Success),
         May::Limited => ("Within limits", BadgeVariant::Accent),
-        May::No => ("Not allowed", BadgeVariant::Subtle),
+        May::No => ("Not allowed", BadgeVariant::Neutral),
         May::Unknown => ("Unknown", BadgeVariant::Warning),
     }
 }

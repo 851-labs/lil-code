@@ -10,6 +10,8 @@ pub mod app;
 #[cfg(test)]
 mod conformance;
 pub mod features;
+#[cfg(test)]
+mod keyboard;
 pub mod keychain;
 pub mod shell;
 #[cfg(test)]

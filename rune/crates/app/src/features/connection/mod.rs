@@ -16,7 +16,7 @@ pub use connect::reconnect;
 pub use tokens::recover as recover_token;
 
 use crate::{App, Hint, Route, Section, ui};
-use rune::{Cx, El, col};
+use rune::{Cx, El, col, row};
 use rune_kit::{Kit, SegmentedControl};
 
 /// Every method this feature owns, each reachable from its views.
@@ -108,6 +108,7 @@ pub fn section(app: &App, k: &Kit, _cx: &mut Cx<App>, layer: &mut Vec<El>) -> El
     let selected = Tab::ALL.iter().position(|(tab, _)| *tab == state.tab);
     let tabs = SegmentedControl::new(&Tab::ALL.map(|(_, name)| name), selected)
         .label("Connection")
+        .width(None)
         .on_pick(|app: &mut App, index: usize, _: &mut rune::Tx| {
             app.features.connection.tab = Tab::ALL[index].0;
         })
@@ -124,6 +125,6 @@ pub fn section(app: &App, k: &Kit, _cx: &mut Cx<App>, layer: &mut Vec<El>) -> El
         .key("connection")
         .w_full()
         .gap(20.0)
-        .child(tabs.w_full().max_w(420.0))
+        .child(row().w_full().max_w(420.0).child(tabs.w_full()))
         .child(body)
 }

@@ -419,7 +419,8 @@ fn reach(app: &App, group: &Group, k: &Kit) -> Option<El> {
         (
             "Only this computer can connect",
             "This server listens on a local address, and a paired server keeps its address. To \
-             pair other computers, start a new profile with a private network address.",
+             pair other computers, connect to a server with a new data folder and a private network \
+             address.",
         )
     } else if group.local_only() {
         (
@@ -486,14 +487,14 @@ fn member(app: &App, group: &Group, device: &Member, k: &Kit) -> El {
         (None, BadgeVariant::Neutral)
     } else {
         match device.last_sync {
-            None => (Some("No contact yet".to_owned()), BadgeVariant::Subtle),
+            None => (Some("No contact yet".to_owned()), BadgeVariant::Neutral),
             Some(then) => {
                 let now = now_ms();
                 match now.saturating_sub(then) {
                     0..RECENT_MS => (Some("In contact".into()), BadgeVariant::Success),
                     _ => (
                         Some(format!("Last contact {} ago", ui::ago(then, now))),
-                        BadgeVariant::Subtle,
+                        BadgeVariant::Neutral,
                     ),
                 }
             }
@@ -519,7 +520,15 @@ fn member(app: &App, group: &Group, device: &Member, k: &Kit) -> El {
         )
         .child(ui::note(k, detail))
         .child(
-            text(format!("{}  ·  {}", device.device_id, device.address))
+            text(device.device_id.clone())
+                .font(k.ty.small)
+                .color(k.c.text_muted)
+                .w_full()
+                .truncate_middle()
+                .selectable(true),
+        )
+        .child(
+            text(device.address.clone())
                 .font(k.ty.small)
                 .color(k.c.text_muted)
                 .w_full()
@@ -649,8 +658,8 @@ fn invitation(app: &App, shown: &Shown, k: &Kit) -> El {
         )
         .child(ui::note(
             k,
-            "On the other computer, open Settings › Devices in a new profile and paste it under \
-             Join a group. It works once.",
+            "On the other computer, open Settings › Devices on a server that hasn’t been paired and \
+             paste it under Join a group. It works once.",
         ))
         .children(state.invite_failure.as_ref().map(|f| ui::failure(k, f)))
         .child(
@@ -722,7 +731,7 @@ fn joining(app: &App, group: &Group, k: &Kit) -> El {
     if group.paired() {
         return card.child(ui::note(
             k,
-            "This server already belongs to a group. To join a different one, start a new profile.",
+            "This server belongs to a group for good. To join a different one, start another server with an empty data folder and connect to it by address.",
         ));
     }
     let ready = !state.joining && listens(app) && app.allows(DEVICE_JOIN, None);
@@ -742,7 +751,7 @@ fn joining(app: &App, group: &Group, k: &Kit) -> El {
         k,
         "Paste an invitation from the group’s founder. Both ways, the devices share accounts, API \
          keys, conversations, attachments and projects, and can start work on each other. Joining \
-         is permanent for this profile, so use a new one.",
+         is permanent for this server.",
     ))
     .child(ui::field(k, "Invitation", field))
     .children(state.join_failure.as_ref().map(|f| refused(k, f)))
@@ -768,7 +777,7 @@ fn refused(k: &Kit, failure: &Failure) -> El {
         }
         Some("already_paired") => {
             "This server is in a group or made an invitation in the last five minutes. Wait for \
-             that to expire, or use a new profile."
+             that to expire. A server that joined a group can’t leave it for another."
         }
         _ => return ui::failure(k, failure),
     };
@@ -800,7 +809,11 @@ fn removed(group: &Group, k: &Kit) -> El {
                         .font(k.ty.ui)
                         .color(k.c.text_muted),
                 )
-                .child(Badge::new("Removed").variant(BadgeVariant::Subtle).build(k)),
+                .child(
+                    Badge::new("Removed")
+                        .variant(BadgeVariant::Neutral)
+                        .build(k),
+                ),
         );
     }
     col()

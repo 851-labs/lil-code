@@ -73,6 +73,25 @@ pub struct Problems {
     pub event: Option<String>,
 }
 
+impl Problems {
+    /// The first field to fix, by its key.
+    fn first(&self) -> Option<&'static str> {
+        let fields = [
+            (&self.prompt, "task-prompt"),
+            (&self.project, "task-project"),
+            (&self.agent, "task-agent"),
+            (&self.account, "task-account"),
+            (&self.model, "task-model"),
+            (&self.event, "task-event"),
+            (&self.start, "task-start"),
+            (&self.every, "task-every"),
+            (&self.runs, "task-runs"),
+        ];
+        let first = fields.into_iter().find(|(problem, _)| problem.is_some());
+        first.map(|(_, key)| key)
+    }
+}
+
 pub fn open(app: &mut App) {
     let projects = usable_projects(app);
     let project = match projects.as_slice() {
@@ -93,6 +112,12 @@ pub fn open(app: &mut App) {
         runs: typed("7"),
         ..Draft::default()
     };
+    app.focus = Some("task-prompt".into());
+}
+
+pub fn cancel(app: &mut App) {
+    tasks::state(app).draft = Draft::default();
+    app.focus = Some("task-new".into());
 }
 
 fn typed(words: &str) -> TextEdit {
@@ -326,8 +351,16 @@ pub fn create(app: &mut App) {
     let input = draft.input(app, now_ms());
     let draft = &mut tasks::state(app).draft;
     draft.tried = true;
-    let Ok(input) = input else {
-        return;
+    let input = match input {
+        Ok(input) => input,
+        Err(problems) => {
+            // The problem may be far above the button.
+            if let Some(first) = problems.first() {
+                app.focus = Some(first.into());
+                app.reveal = Some(first.into());
+            }
+            return;
+        }
     };
     draft.sending = true;
     draft.failure = None;
@@ -338,6 +371,7 @@ pub fn create(app: &mut App) {
         match result {
             Ok(_) => {
                 *draft = Draft::default();
+                app.focus = Some("task-new".into());
                 app.notify("Task created");
             }
             Err(failure) => draft.failure = Some(failure),

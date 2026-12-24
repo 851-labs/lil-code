@@ -560,6 +560,8 @@ pub(super) fn view(app: &App, k: &Kit, _layer: &mut Vec<El>) -> El {
 fn scrolled(k: &Kit, key: &str, page: El) -> El {
     page.w_full()
         .px(12.0)
+        // Room for the outline of a field at the top.
+        .pt(1.0)
         .pb(12.0)
         .gap(10.0)
         .key(key.to_owned())

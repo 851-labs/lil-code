@@ -107,7 +107,7 @@ pub fn form(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
                 "Cancel",
                 ButtonVariant::Ghost,
                 !draft.sending,
-                |app, _| *edit(app) = Draft::default(),
+                |app, _| draft::cancel(app),
             ))
             .child(ui::button(
                 k,
@@ -407,14 +407,15 @@ fn repeat(draft: &Draft, k: &Kit, layer: &mut Vec<El>, problems: &Problems) -> E
     let number = |edit_: &rune::TextEdit,
                   key: &str,
                   label: &str,
-                  bad: bool,
+                  problem: &Option<String>,
                   access: fn(&mut App) -> &mut rune::TextEdit| {
         TextInput::new(edit_)
             .label(label)
             .width(Some(72.0))
-            .invalid(bad)
+            .invalid(problem.is_some())
             .on_edit(access)
             .build(k)
+            .append_control_description(problem.as_deref().unwrap_or_default())
             .key(key.to_owned())
     };
     let units = UNITS.map(|(id, label, _)| SelectOption::new(id, label));
@@ -438,7 +439,7 @@ fn repeat(draft: &Draft, k: &Kit, layer: &mut Vec<El>, problems: &Problems) -> E
                         &draft.every,
                         "task-every",
                         "Repeat every",
-                        problems.every.is_some(),
+                        &problems.every,
                         |app| &mut edit(app).every,
                     ))
                     .child(unit),
@@ -454,7 +455,7 @@ fn repeat(draft: &Draft, k: &Kit, layer: &mut Vec<El>, problems: &Problems) -> E
                     &draft.runs,
                     "task-runs",
                     "Total runs",
-                    problems.runs.is_some(),
+                    &problems.runs,
                     |app| &mut edit(app).runs,
                 )),
             )

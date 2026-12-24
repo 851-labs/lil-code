@@ -190,6 +190,8 @@ pub(super) fn view(app: &App, k: &Kit, shared: &BTreeMap<String, String>) -> El 
     let allowed = app.allows(PREFERENCES_SET, None);
     let state = &app.features.accounts.recorders;
     let mut list = col().w_full().gap(14.0);
+    let mut edged = k.clone();
+    edged.c.border_base = ui::edge(k);
     for (index, action) in Action::ALL.into_iter().enumerate() {
         let clash = state.clash.clone().unwrap_or_default();
         let recorder = ShortcutRecorder::new(
@@ -209,7 +211,7 @@ pub(super) fn view(app: &App, k: &Kit, shared: &BTreeMap<String, String>) -> El 
                 _ => format!("{chord} couldn’t be saved."),
             }
         })
-        .build(k);
+        .build(&edged);
         let stored = shared.get(action.key());
         // Level with the first line of the keys beside it.
         // In a narrow window the keys go below the name.

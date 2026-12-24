@@ -167,10 +167,13 @@ fn kit(dark: bool) -> Kit {
     });
     if dark {
         // Badges put this on a lighter fill, where it was hard to read.
-        k.c.text_muted = k.c.text_muted.mix(k.c.text_base, 0.15);
+        k.c.text_muted = k.c.text_muted.mix(k.c.text_base, 0.18);
     }
+    // Diffs write file modes and line ranges in this.
+    k.c.text_faint = k.c.text_muted;
     // Controls that are off need an edge that's easy to see in both themes.
     k.metrics.checkbox = Some(CheckboxColors {
+        border: k.c.text_muted,
         unchecked_border: Some(k.c.text_muted),
         ..CheckboxColors::kit(&k)
     });
@@ -447,7 +450,10 @@ fn recovery(app: &App, k: &Kit) -> Option<El> {
                 "I checked it",
                 ButtonVariant::Ghost,
                 !entry.retrying,
-                move |app, _| app.dismiss(&dismiss),
+                move |app, _| {
+                    app.dismiss(&dismiss);
+                    app.after_notice();
+                },
             )
             .description(entry.item.label.clone()),
         );
@@ -548,7 +554,9 @@ fn notices(app: &App, k: &Kit, layer: &mut Vec<El>) {
                 .action(k, "Close notice", false, move |app: &mut App, _| {
                     app.notices.retain(|n| n.id != id);
                 })
-                .build(k),
+                .build(k)
+                // Without this, a click reaches whatever the notice covers.
+                .on_press(|_: &mut App| {}),
         );
     }
     layer.push(region.build(k));
@@ -577,6 +585,22 @@ mod tests {
                 };
                 let (edge, words) = (ratio(crate::ui::edge(&k)), ratio(k.c.text_muted));
                 assert!(edge >= 3.0, "edge {edge} dark {dark}");
+                // Badges sit on a translucent fill of their own.
+                let badges = [
+                    ("neutral", k.c.layer_02, k.c.text_muted),
+                    ("warning", k.c.warning.bg, k.c.warning.fg),
+                    ("danger", k.c.danger.bg, k.c.danger.fg),
+                    ("success", k.c.success.bg, k.c.success.fg),
+                ];
+                for (name, fill, words) in badges {
+                    let part = |a: f32, b: f32| a * fill.a + b * (1.0 - fill.a);
+                    let under = 0.2126 * part(fill.r, page.r)
+                        + 0.7152 * part(fill.g, page.g)
+                        + 0.0722 * part(fill.b, page.b);
+                    let words = light(words);
+                    let ratio = (under.max(words) + 0.05) / (under.min(words) + 0.05);
+                    assert!(ratio >= 4.5, "badge {name} {ratio} dark {dark}");
+                }
                 assert!(words >= 4.5, "words {words} dark {dark}");
             }
         }

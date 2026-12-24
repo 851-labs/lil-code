@@ -243,10 +243,7 @@ pub fn failure(k: &Kit, failure: &Failure) -> El {
             "This server is different",
             "The app and server don’t agree about this action. Update whichever is older.",
         ),
-        Recovery::Confirm => (
-            "Not confirmed",
-            "It may have worked. Check the current state before retrying.",
-        ),
+        Recovery::Confirm => ("Not confirmed", "Check the current state before retrying."),
         Recovery::Inspect => (
             "Needs a check",
             "It may be partly done. Look at the result before doing anything else.",
@@ -329,12 +326,12 @@ impl Field {
         let error = self.error.filter(|words| !words.trim().is_empty());
         let hint = Some(self.hint).filter(|words| error.is_none() && !words.is_empty());
         let mut control = self.control;
-        if let Some(words) = &error {
-            control = control.map(|el| FieldGroup::attach_error(el, words));
+        // On the control itself, where it's read along with the name.
+        if let Some(words) = error.as_ref().or(hint.as_ref()) {
+            control = control.map(|el| el.append_control_description(words));
         }
         FieldGroup::new(col().w_full().gap(6.0).items_start())
             .label(self.label.clone())
-            .description_opt(hint.as_deref())
             .build()
             .child(
                 text(self.label)

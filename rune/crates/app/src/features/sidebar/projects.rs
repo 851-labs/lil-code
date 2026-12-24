@@ -776,7 +776,15 @@ fn rename(app: &App, k: &Kit) -> El {
             "Cancel",
             ButtonVariant::Ghost,
             !state.naming.saving,
-            |app, _| self::state(app).close_rename(),
+            |app, _| {
+                let state = self::state(app);
+                let opener = state
+                    .renaming
+                    .as_ref()
+                    .map(|id| format!("project-rename-{id}"));
+                state.close_rename();
+                app.focus = opener;
+            },
         ))
 }
 
@@ -901,7 +909,15 @@ fn form(app: &App, k: &Kit, project: Option<&ProjectView>) -> El {
             "Cancel",
             ButtonVariant::Ghost,
             !state.saving,
-            |app, _| self::state(app).close(),
+            |app, _| {
+                let state = self::state(app);
+                let opener = match &state.editing {
+                    Some(Editing::Move(id)) => format!("project-move-{id}"),
+                    _ => "project-add".into(),
+                };
+                state.close();
+                app.focus = Some(opener);
+            },
         ));
     // Say why the button is off.
     if !decided && !state.saving {

@@ -325,6 +325,7 @@ fn register(app: &mut App) {
                         gate: state.review.gate.clone(),
                         ..Review::default()
                     };
+                    app.focus = Some("mcp-add".into());
                     app.notify(format!("Approved “{name}”"));
                 }
                 // Keep the whole review. The list shows whether it worked.
@@ -451,7 +452,10 @@ pub fn view(app: &App, project: &ProjectView, k: &Kit, layer: &mut Vec<El>) -> E
         "Add connection",
         ButtonVariant::Neutral,
         usable && blocked(app, MCP_DISCOVER, &project.project_id).is_none(),
-        |app, _| self::state(app).adding = true,
+        |app, tx| {
+            self::state(app).adding = true;
+            tx.focus_when_shown("mcp-program", false);
+        },
     )))
 }
 
@@ -580,6 +584,7 @@ fn review(app: &App, project: &ProjectView, k: &Kit) -> El {
             let state = self::state(app);
             state.discard_review();
             state.adding = false;
+            app.focus = Some("mcp-add".into());
         },
     );
     let failure = review
