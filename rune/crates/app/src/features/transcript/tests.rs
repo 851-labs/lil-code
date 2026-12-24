@@ -1619,6 +1619,21 @@ fn how_a_turn_ended_is_said() {
     }
 }
 
+/// Nobody waits for an answer that a restart ended.
+#[test]
+fn a_turn_that_a_restart_ends_is_said() {
+    let mut ui = Ui::start();
+    start(&mut ui, "wait");
+    ui.until_shown("button", "Stop");
+    ui.fill("Message", "half");
+    ui.said();
+    ui.server.stop();
+    ui.until("the gap", |app| !app.live);
+    ui.server.reopen(&[]);
+    ui.come_back();
+    ui.hears("Test agent was interrupted");
+}
+
 #[test]
 fn opening_the_original_takes_focus_there() {
     let mut ui = Ui::start();
@@ -1816,4 +1831,23 @@ fn the_way_down_never_covers_an_answer_being_typed() {
     ui.settle();
     ui.act(|app| app.features.transcript.away = true);
     assert!(ui.shows("button", down));
+}
+
+#[test]
+fn a_long_question_shows_all_of_its_heading_and_options() {
+    let mut ui = Ui::start();
+    let owner = device(&mut ui);
+    let snapshot = json!({"seq": 1, "thread": thread(&owner, "waiting"),
+        "turns": [turn(1, "waiting")], "pending": [], "before": null, "items": []});
+    let field = json!({"fieldId": "1", "question": "Which one?", "allowText": false,
+        "header": "Where should the production database migration run, and who needs to approve it before the agent goes on with deleting the old tables",
+        "options": [{"label": "Staging", "description": ""}, {"label": "Production", "description": ""}]});
+    let activity = json!({"seq": 1, "threadId": "t", "turnId": "u1", "ownerId": owner,
+        "events": [], "pending": {"threadId": "t", "turnId": "u1", "questionId": "q",
+            "expiresAt": now() + 60_000, "fields": [field]}});
+    show(&mut ui, snapshot, Some(activity));
+    for (width, height) in [(1240.0, 800.0), (760.0, 900.0)] {
+        ui.resize(width, height);
+        ui.snap(&format!("question-long-{width}"));
+    }
 }

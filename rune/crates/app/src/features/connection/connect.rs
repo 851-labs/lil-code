@@ -71,6 +71,8 @@ pub struct Setup {
     pub options_open: bool,
     work: Option<AbortHandle>,
     attempt: u64,
+    /// The server moved, so nobody pressed anything for this attempt.
+    alone: bool,
 }
 
 fn words(edit: &TextEdit) -> Option<String> {
@@ -124,6 +126,7 @@ fn begin<T: Send + 'static>(
     let state = setup(app);
     let attempt = state.attempt;
     state.busy = Some(busy);
+    state.alone = false;
     state.problem = None;
     state.missing = None;
     let handle = app.link.run(work, move |app, output| {
@@ -507,9 +510,14 @@ fn arrived(app: &mut App, api: Arc<Api>, way: Way) {
     state.saved.reconnect = true;
     state.setup.page = way.into();
     state.setup.service = None;
+    let alone = std::mem::take(&mut state.setup.alone);
     save(app);
     enter(app, api);
-    app.follow = Some(("composer-text".into(), &["cancel-connect"]));
+    // Focus that's nowhere may have been in a shell. What's typed next mustn't
+    // go to an agent.
+    if !alone {
+        app.follow = Some(("composer-text".into(), &["cancel-connect"]));
+    }
 }
 
 /// Go on with a verified server. Coming back to the same one leaves the person
@@ -518,6 +526,7 @@ pub fn enter(app: &mut App, api: Arc<Api>) {
     let (route, held) = (app.route.clone(), app.paneled());
     let same = app.device.as_deref() == Some(api.device_id());
     let open = app.api.is_some();
+    let asked = app.confirm.as_ref().map(|ask| ask.title.clone());
     app.connected(api);
     if same || route == Route::Settings(Section::Connection) {
         app.go(route);
@@ -525,7 +534,25 @@ pub fn enter(app: &mut App, api: Arc<Api>) {
     if same && open {
         app.held = held;
         app.back = Some(Back::default());
+        if let Some(title) = asked {
+            app.notify(format!(
+                "The connection ended before you answered “{title}” Nothing was done."
+            ));
+        }
     }
+}
+
+/// The server moved. Follow it.
+pub fn moved(app: &mut App) {
+    reconnect(app);
+    setup(app).alone = true;
+}
+
+/// The same with a server at hand.
+#[cfg(test)]
+pub fn followed(app: &mut App, api: Arc<Api>) {
+    setup(app).alone = true;
+    arrived(app, api, Way::Address);
 }
 
 /// Connect again the same way.

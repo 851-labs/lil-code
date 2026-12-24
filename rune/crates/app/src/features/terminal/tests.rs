@@ -1783,6 +1783,27 @@ fn a_restart_never_sends_a_command_to_the_agent() {
     assert!(!ui.sent("turn.start"));
 }
 
+/// A server that moved brings its follow along, and can move again before
+/// anything is pressed.
+#[test]
+fn a_second_restart_never_sends_a_command_to_the_agent() {
+    let (mut ui, ..) = shell();
+    ui.until_shown("textbox", "Message");
+    focus(&mut ui);
+    for words in ["rm -r ", "build"] {
+        write(&mut ui, words);
+        ui.moved();
+        ui.until("live", |app| app.live);
+        ui.until_shown("textbox", "Message");
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_millis(500) {
+            ui.settle();
+        }
+    }
+    write(&mut ui, "now");
+    assert_eq!(message(&mut ui), "");
+}
+
 /// The same when the project goes away beside a new conversation.
 #[test]
 fn a_removed_project_never_moves_typing_into_the_message() {

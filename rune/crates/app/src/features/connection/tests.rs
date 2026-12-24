@@ -1220,6 +1220,9 @@ fn the_server_page_says_its_state_beside_the_button() {
         let words = place(&tree, "Reconnecting. What you see may be out of date.").unwrap();
         let button = place(&tree, "Refresh now").unwrap();
         assert!(words[0] + words[2] <= button[0], "{words:?} {button:?}");
+        // One line needs about 290 points, and more lines must show the rest.
+        assert!(words[2] > 280.0 || words[3] > 30.0, "{words:?}");
+        ui.snap(&format!("connection-stale-{width}"));
     }
 }
 
@@ -1263,6 +1266,48 @@ fn a_restart_gives_focus_back() {
         assert!(ui.tree().contains("one two"), "{field}: {}", ui.tree());
         ui.until("the stream", |app| app.live);
     }
+}
+
+/// What was open closes, so focus goes to what opens it.
+#[test]
+fn a_restart_goes_back_to_what_opens_a_closed_part() {
+    let mut ui = Ui::start();
+    let project = ui.project("shop");
+    let made = ui.call(
+        "thread.start",
+        json!({"requestId": fresh_id(), "agent": "fake", "access": "none",
+            "projectId": project, "prompt": "wait"}),
+    );
+    let id = made["threadId"].as_str().unwrap().to_owned();
+    ui.call(
+        "queue.add",
+        json!({"requestId": fresh_id(), "threadId": id, "turnId": made["turnId"], "prompt": "next"}),
+    );
+    ui.act(|app| app.go(Route::New));
+    for (role, name) in [
+        ("combobox", "Agent"),
+        ("button", "Organize conversations"),
+        ("button", "Edit prompt 1"),
+    ] {
+        if name == "Edit prompt 1" {
+            let id = id.clone();
+            ui.act(move |app| app.open_thread(id));
+        }
+        ui.until_shown(role, name);
+        ui.space(role, name);
+        ui.settle();
+        assert_ne!(ui.focused(), name);
+        ui.come_back();
+        ui.until_focused(name);
+        ui.until("the stream", |app| app.live);
+    }
+    ui.act(|app| app.go(Route::Settings(Section::Projects)));
+    ui.space("button", "Stop trusting shop");
+    ui.until("the question", |app| app.confirm.is_some());
+    ui.come_back();
+    assert!(ui.app().confirm.is_none());
+    let mut notices = ui.app().notices.iter();
+    assert!(notices.any(|notice| notice.text.ends_with("Nothing was done.")));
 }
 
 /// Someone who went on elsewhere stays there.

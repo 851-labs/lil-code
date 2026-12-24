@@ -61,6 +61,21 @@ struct Draft {
 }
 
 impl Draft {
+    /// The connection ended. Say so when it took something typed.
+    fn forget(&mut self) {
+        let typed = |draft: &Self| {
+            let fields = draft.values.text.values();
+            let raw = draft.raw.as_ref().map(|raw| raw.text.clone());
+            (fields.filter(|edit| !edit.text.is_empty()).count(), raw)
+        };
+        let before = typed(self);
+        self.wipe();
+        if typed(self) != before {
+            let words = "The connection ended, so secrets were cleared. Enter them again.";
+            self.errors = Errors::from([(String::new(), words.into())]);
+        }
+    }
+
     /// Secrets are used once and never kept for another run.
     fn wipe(&mut self) {
         if self.values.clear_secrets(&self.node)
@@ -99,7 +114,7 @@ impl State {
     pub fn forget(&mut self) {
         self.menu = None;
         if let Some(draft) = &mut self.draft {
-            draft.wipe();
+            draft.forget();
         }
         self.run = self.run.take().and_then(|run| {
             let failure = match run.outcome {

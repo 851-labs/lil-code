@@ -129,6 +129,8 @@ fn markdown(k: &Kit, id: &str, source: &str, streaming: bool) -> El {
                         .label("Copy code")
                         .build(&kit)
                         .key("copy")
+                        // It can lie over the end of a long line.
+                        .fill(kit.c.layer_02)
                         .pin(None, Some(6.0), Some(6.0), None),
                 )
         })

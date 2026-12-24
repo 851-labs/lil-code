@@ -905,7 +905,9 @@ fn answering(draft: &Draft, at: usize, field: &QuestionField, ready: bool, k: &K
         body = body.child(
             text(ui::visible(&field.header))
                 .font(k.ty.small_medium)
-                .color(k.c.text_muted),
+                .color(k.c.text_muted)
+                .w_full()
+                .wrap(),
         );
     }
     body = body.child(
@@ -928,9 +930,17 @@ fn answering(draft: &Draft, at: usize, field: &QuestionField, ready: bool, k: &K
             )
             .key(format!("option-{at}-{n}"))
             .on_select(move |app: &mut App| choose(app, at, Choice::Option(n)));
-            if !option.description.trim().is_empty() {
-                item = item.description(ui::visible(&option.description));
-            }
+            item = if option.description.trim().is_empty() {
+                // Tall enough to press without another line below it.
+                let label = ui::visible(&option.label);
+                item.label_with(move |style, color| {
+                    col()
+                        .min_h(24.0)
+                        .child(text(label).font(style).color(color).wrap())
+                })
+            } else {
+                item.description(ui::visible(&option.description))
+            };
             group = group.item(item);
         }
         if field.allow_text {

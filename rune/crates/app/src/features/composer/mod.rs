@@ -452,6 +452,12 @@ pub fn ready(app: &App) -> bool {
     drafts::current(app).is_some()
 }
 
+/// Whether this queued prompt is being edited.
+pub fn edits(app: &App, prompt: &str) -> bool {
+    let mut edits = app.features.composer.drafts.edits.values();
+    edits.any(|edits| edits.contains_key(prompt))
+}
+
 /// The words typed for a conversation and not sent.
 pub fn words(app: &App, thread_id: &str) -> String {
     let draft = app.features.composer.drafts.threads.get(thread_id);

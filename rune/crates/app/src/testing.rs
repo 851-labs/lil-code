@@ -402,6 +402,14 @@ impl Ui {
         self.settle();
     }
 
+    /// The server moved, and the app followed it by itself.
+    pub fn moved(&mut self) {
+        let api = self.tokio.block_on(self.server.owner()).unwrap();
+        let link = self.app().link.clone();
+        link.post(move |app| crate::features::connection::followed(app, api));
+        self.settle();
+    }
+
     /// Type letter by letter.
     pub fn type_out(&mut self, words: &str) {
         for letter in words.chars() {

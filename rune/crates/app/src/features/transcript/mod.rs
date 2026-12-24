@@ -112,6 +112,9 @@ pub struct State {
     latest: Option<String>,
     /// A finished answer for a screen reader.
     answer: Option<String>,
+    /// The conversation, `latest` and `running` when the connection ended, to
+    /// say how a turn ended meanwhile.
+    was: Option<(String, Option<String>, Option<String>)>,
 }
 
 impl Default for State {
@@ -148,6 +151,7 @@ impl Default for State {
             running: None,
             latest: None,
             answer: None,
+            was: None,
         }
     }
 }
@@ -156,13 +160,19 @@ impl State {
     /// Drop everything loaded from a server. Typed answers stay, and so does
     /// which request was about what, in case its outcome is still open.
     pub fn forget(&mut self) {
+        let turns = (self.latest.clone(), self.running.clone());
+        let was = self.thread_id.clone().map(|id| (id, turns.0, turns.1));
         self.show(None);
+        self.was = was;
         self.sending.clear();
     }
 
     /// Change the subject. Replies about the previous one are ignored.
     fn show(&mut self, thread_id: Option<String>) {
         ask::set_aside(self);
+        let was = self.was.take();
+        let was = was.filter(|(id, ..)| Some(id) == thread_id.as_ref());
+        let (latest, running) = was.map_or((None, None), |(_, latest, running)| (latest, running));
         for gate in [
             &mut self.newest,
             &mut self.older,
@@ -174,6 +184,8 @@ impl State {
         }
         *self = Self {
             thread_id,
+            latest,
+            running,
             visit: self.visit + 1,
             newest: self.newest.clone(),
             older: self.older.clone(),
@@ -513,6 +525,7 @@ impl State {
     /// Drop what was typed for the last server.
     pub fn leave(&mut self) {
         self.forget();
+        self.was = None;
         self.requests.clear();
         self.answered.clear();
         self.kept.clear();

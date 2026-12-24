@@ -1241,6 +1241,17 @@ fn reconnecting_keeps_the_form_but_not_the_key() {
     assert!(form.key_is_empty() && !form.agreed());
 }
 
+#[test]
+fn a_key_cleared_by_a_reconnection_says_so() {
+    let mut ui = accounts();
+    ui.press("button", "Add account");
+    ui.press("radio", "API key");
+    type_key(&mut ui, "sk-first-half-");
+    ui.come_back();
+    ui.until_focused("API key");
+    assert!(ui.described().contains("so the key was cleared"));
+}
+
 /// Its answer used to find nobody waiting, and the button stayed "Starting…".
 #[test]
 fn a_sign_in_that_starts_over_a_reconnection_goes_on() {

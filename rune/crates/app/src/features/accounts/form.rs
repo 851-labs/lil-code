@@ -56,6 +56,10 @@ impl Form {
             *self = Self::default();
             return;
         }
+        if !self.key.is_empty() {
+            self.key_problem =
+                Some("The connection ended, so the key was cleared. Enter it and agree again.");
+        }
         self.key.clear_and_hide();
         self.billing = false;
         self.sharing = false;

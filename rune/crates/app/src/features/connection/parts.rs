@@ -163,7 +163,8 @@ pub fn state(k: &Kit, color: Color, words: &str) -> El {
                 .font(k.ty.ui)
                 .color(k.c.text_base)
                 .shrink()
-                .min_w(0.0),
+                .min_w(0.0)
+                .wrap(),
         )
 }
 

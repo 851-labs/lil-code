@@ -423,7 +423,7 @@ impl App {
                 let hint = hint.project_id.map_or(Hint::Everything, Hint::Project);
                 self.refresh(&hint);
             }
-            Pulse::Moved => connection::reconnect(self),
+            Pulse::Moved => connection::moved(self),
             Pulse::Lost(failure) => {
                 self.live = false;
                 if failure.revoked() {

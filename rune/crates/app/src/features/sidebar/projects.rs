@@ -996,7 +996,8 @@ fn form(app: &App, k: &Kit, project: Option<&ProjectView>) -> El {
                 .font(k.ty.small)
                 .color(k.c.text_muted)
                 .shrink()
-                .min_w(0.0),
+                .min_w(0.0)
+                .wrap(),
         );
     }
     form.child(actions.key("actions"))

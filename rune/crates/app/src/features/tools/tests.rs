@@ -1183,4 +1183,5 @@ fn reconnecting_drops_secrets_and_results() {
         let values = app.features.tools.call.values().unwrap();
         assert!(values.text.values().all(|edit| edit.text != "hunter2"));
     });
+    assert!(ui.tree().contains("so secrets were cleared"));
 }

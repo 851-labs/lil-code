@@ -161,7 +161,7 @@ fn come_back(app: &mut App, tx: &mut Tx) {
     let Some(back) = &mut app.back else { return };
     let since = *back.since.get_or_insert_with(Instant::now);
     let here = tx.focused_path();
-    let Some((path, key)) = &back.to else {
+    let Some((path, key)) = back.to.clone() else {
         back.to = here.zip(tx.focused()).map(|(p, k)| (p.into(), k.into()));
         if back.to.is_some() {
             tx.wake_after(TAB);
@@ -171,6 +171,8 @@ fn come_back(app: &mut App, tx: &mut Tx) {
         return;
     };
     let over = since.elapsed() >= BACK;
+    let opener = opener(app, &path);
+    let Some(back) = &mut app.back else { return };
     match here {
         Some(here) if here == path => {
             if back.gone || over {
@@ -190,12 +192,32 @@ fn come_back(app: &mut App, tx: &mut Tx) {
         }
         None => {
             back.gone = true;
+            if let Some(opener) = opener {
+                app.back = None;
+                ui::land(tx, opener, true);
+                return;
+            }
             // Keys repeat, so ask for the one in the same place.
             let place = path.rsplit_once('/').map_or("", |(place, _)| place);
             tx.focus_in_path(place, key.clone(), true);
         }
     }
     tx.wake_after(TAB);
+}
+
+/// What opens this again, if it closed with the connection.
+fn opener(app: &App, path: &str) -> Option<String> {
+    let mut parts = path.split('/').skip(1);
+    let layer = parts.next()?;
+    if layer == "organize-menu-menu" {
+        return Some("sidebar-organize".into());
+    }
+    if let Some(select) = layer.strip_suffix("-content") {
+        return Some(select.into());
+    }
+    // An edit nobody changed isn't kept.
+    let prompt = parts.find_map(|part| part.strip_prefix("queue-editor-"))?;
+    (!composer::edits(app, prompt)).then(|| format!("queue-start-edit-{prompt}"))
 }
 
 /// The least of a conversation that stays in view, and of one that asks.

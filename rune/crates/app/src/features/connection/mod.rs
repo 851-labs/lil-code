@@ -12,7 +12,9 @@ mod setup;
 mod tests;
 mod tokens;
 
-pub use connect::{enter, reconnect};
+#[cfg(test)]
+pub use connect::followed;
+pub use connect::{enter, moved, reconnect};
 pub use parts::stuck;
 
 use crate::{App, Hint, Route, Section, ui};
