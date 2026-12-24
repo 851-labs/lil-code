@@ -49,12 +49,14 @@ fn Content.update_inspector(c: Content, thread: Option<model.Conversation>) need
     }
     if button.superview().is_none() || button.is_hidden() { return }
     button.set_hidden(true)
-    if c.changes() is .Some(changes) {
-        for view in [changes.title, changes.divider.view, changes.view] { view.remove_from_superview() }
-    }
+    let old = c.changes()
+    // Forget the views first. Taking one out frees it, and AppKit can ask for a layout meanwhile.
     c.me().edit { s =>
         s.changes = .None
         s.panes.reviewing = false
+    }
+    if old is .Some(changes) {
+        for view in [changes.title, changes.divider.view, changes.view] { view.remove_from_superview() }
     }
     c.update_toolbar_controls()
     c.move_panes(false)

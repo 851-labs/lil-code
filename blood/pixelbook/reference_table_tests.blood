@@ -1,0 +1,16 @@
+namespace pixelbook
+
+/// Cells are made whenever the table reloads, long after the event that made the rows.
+priv fn a_table_keeps_its_fonts() -> bool needs { mac.UI } {
+    let (table, memory) = mac.pooled { =>
+        let font = mac.NSObject.make()
+        let row = TypeRow { name: "Body", font, token: "", weight: "", size: "" }
+        let table = ReferenceTable.new("Fonts", ["Name"], .Fonts([row]), 20.0)
+        (mac.Kit.retain(table.view), mac.Kit.retain(mac.weak(font)))
+    }
+    defer mac.Kit.release(memory)
+    let kept = mac.pooled { => mac.still(memory).is_some() }
+    mac.Kit.release(table)
+    kept && mac.pooled { => mac.still(memory).is_none() }
+}
+test "A reference table keeps the fonts of its rows" { provide { std.Unsafe } { provide { mac.Live } { assert a_table_keeps_its_fonts() } } }

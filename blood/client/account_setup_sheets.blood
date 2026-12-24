@@ -71,10 +71,17 @@ pub fn AccountSetupPanel.ask_for_key(p: AccountSetupPanel, name: str, move reply
     let .Some(setup) = p.setup() else { return }
     if p.is_closed() || p.me().get().key_sheet.is_some() { return }
     let sheet = KeyAccountSheet.new(setup.state().provider, name, mac.Do.object() { key =>
-        p.me().edit { s => s.key_sheet = .None }
+        p.drop_key_sheet()
         if !p.is_closed() { answer.run(key) }
     })
     p.host.own(sheet.host)
     p.me().edit { s => s.key_sheet = .Some(sheet) }
     if p.window().is_visible() { p.host.begin_sheet(p.window(), sheet.window(), mac.Do.index() { _response => {} }) }
+}
+priv fn AccountSetupPanel.drop_key_sheet(p: AccountSetupPanel) needs { mac.UI } {
+    let .Some(sheet) = p.me().get().key_sheet else { return }
+    p.me().edit { s => s.key_sheet = .None }
+    // Its button is still handling the click.
+    let _ = mac.Kit.autorelease(mac.Kit.retain(sheet.host))
+    p.host.disown(sheet.host)
 }

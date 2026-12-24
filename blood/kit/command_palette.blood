@@ -160,7 +160,8 @@ priv fn CommandPalette.align_rows(p: CommandPalette) needs { mac.UI } {
         p.scroll_rows(to)
         return
     }
-    p.me().edit { s => s.slide = .Some(RowSlide { from, to, start: mac.Kit.now() }) }
+    let start = mac.Kit.now()
+    p.me().edit { s => s.slide = .Some(RowSlide { from, to, start }) }
     p.parts().clock.start()
 }
 priv fn CommandPalette.slide_rows(p: CommandPalette, time: f64) needs { mac.UI } {

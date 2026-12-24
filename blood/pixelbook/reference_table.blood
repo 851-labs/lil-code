@@ -34,6 +34,8 @@ fn ReferenceTable.new(name: str, titles: Vec<str>, move rows: ReferenceRows, row
     }
     if fields.len() > 0 { fields[fields.len() - 1].set_alignment(mac.NSTextAlignmentRight) }
     kit.add(view, [table, rule])
+    // A row only names its font, and cells are made again whenever the table reloads.
+    if rows is .Fonts(styles) { for style in styles { view.own(style.font) } }
     let _ = view.put(ReferenceState { table, titles: move fields, rule, rows: move rows, copied: mac.CallObject {} })
     kit.on_layout(view, mac.Do.object() { this => ReferenceTable { view: this }.arrange() })
     table.on_action(mac.Do.object() { sender => ReferenceTable { view }.copy_row(if sender.clicked_row() >= 0 { sender.clicked_row() } else { sender.selected_row() }) })

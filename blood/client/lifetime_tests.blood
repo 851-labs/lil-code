@@ -1,0 +1,26 @@
+/// Views and windows that have to go away once nobody shows them.
+namespace client
+
+/// Whether what `make` returns is gone after the event that made it.
+priv fn goes_away(make: () -> mac.Obj from { make }) -> bool needs { mac.UI } {
+    let memory = mac.pooled { => mac.Kit.retain(mac.weak(make())) }
+    defer mac.Kit.release(memory)
+    mac.pooled { => mac.still(memory).is_none() }
+}
+priv fn an_answered_key_sheet_goes_away() -> bool needs { mac.UI } {
+    let panel = mac.pooled { =>
+        let panel = AccountSetupPanel.new(AccountSetupModel.new(model.AccountSetup.new([], .None)))
+        let _ = mac.Kit.retain(panel.host)
+        panel
+    }
+    defer mac.Kit.release(panel.host)
+    let gone = goes_away() { =>
+        panel.ask_for_key("Key", mac.Do.object() { _key => {} })
+        let sheet = panel.me().get().key_sheet
+        if sheet is .Some(s) { s.cancel() }
+        if sheet is .Some(s) { s.host } else { panel.host }
+    }
+    gone && panel.me().get().key_sheet.is_none()
+}
+
+test "An answered key sheet goes away" { provide { std.Unsafe } { provide { mac.Live } { assert an_answered_key_sheet_goes_away() } } }
