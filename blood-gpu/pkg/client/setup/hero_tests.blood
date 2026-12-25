@@ -1,0 +1,48 @@
+/// The welcome film in a window: it draws while it plays, and nothing after that.
+namespace client.hero_tests
+
+priv enum Msg { None }
+priv struct Film { hero: client.Hero = client.Hero {}, look: ui.Look }
+priv struct Bench { w: ui.Scene<Msg>, sh: ui.FakeShell = ui.FakeShell {}, text: ui.OutlineText = ui.OutlineText {}, film: Film, now: u64 = 1_000_000_000 }
+
+priv fn draw(f: Film, mut v: ui.View<Msg>) { client.hero(mut v, "hero", f.hero, client.HERO_SIZE, kit.palette_of(f.look)) }
+priv fn on(mut f: Film, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> { move cmds }
+
+priv fn bench(look: ui.Look) -> Bench {
+    let b = Bench { w: ui.Scene.open<Msg>(64, 500.0, 324.0), film: Film { look } }
+    b.frames(4)
+    b.film.hero.play(b.now, look.reduce_motion)
+    b.w.invalidate()
+    b.frames(1)
+    b
+}
+/// How many of `n` turns at 120 Hz drew something.
+priv fn Bench.frames(mut b: Bench, n: u64) -> u64 {
+    let from = b.sh.presented
+    for _ in 0..n {
+        b.now += 8_333_333
+        b.w.input_with(mut b.film, .Tick { now_ns: b.now }, draw, on)
+        let _ = b.w.step_with(b.film, mut b.sh, b.text, draw)
+    }
+    b.sh.presented - from
+}
+
+test "The film draws every frame until it settles, and none after that" {
+    let b = bench(ui.Look.standard(false))
+    assert b.frames(400) == 400
+    let _ = b.frames(120)
+    assert b.frames(60) == 0
+    b.film.hero.connect(true, b.now, false)
+    b.w.invalidate()
+    assert b.frames(20) == 20
+    let _ = b.frames(10)
+    assert b.frames(60) == 0
+}
+test "Behind another window the film holds, and draws nothing" {
+    let b = bench(ui.Look { key: false, ..ui.Look.standard(true) })
+    assert b.frames(60) == 0
+}
+test "With Reduce Motion there is one still picture" {
+    let b = bench(ui.Look { reduce_motion: true, ..ui.Look.standard(false) })
+    assert b.frames(60) == 0
+}
