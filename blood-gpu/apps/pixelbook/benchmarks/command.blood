@@ -66,14 +66,17 @@ fn run_command(args: Vec<str>) -> u8
     }
     let s = move s
     while !s.over() {
-        if s.advance(ui.ProbeHost.clock()) && s.line != "" { std.sys.Stdio.write_out("${s.line}\n") catch { _ => {} } }
-        else { std.sys.Clock.sleep(std.time.millis(50)) }
+        if s.advance(ui.ProbeHost.clock()) && s.line != "" {
+            replay.tools.print("${s.line}\n")
+        } else {
+            std.sys.Clock.sleep(std.time.millis(50))
+        }
     }
     if s.problem != "" {
         std.sys.Stdio.eprintln("pixelbook: ${s.problem}")
         return 1
     }
-    std.sys.Stdio.write_out("Saved ${s.folder()}\n") catch { _ => {} }
+    replay.tools.print("Saved ${s.folder()}\n")
     for r in s.run.records { if !r.result.failures.is_empty() || !r.result.invalid.is_empty() { return 2 } }
     0
 }

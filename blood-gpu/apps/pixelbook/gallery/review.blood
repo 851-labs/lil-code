@@ -62,7 +62,7 @@ fn State.review_next(mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>)
     if !s.tools.photographed() { return }
     s.tools.folder = REVIEW_FOLDER.clone()
     if s.review.next > 0 && s.review.poses[s.review.next - 1] is .Shot(name) {
-        std.sys.Stdio.write_out("$name.png\n") catch { _ => {} }
+        replay.tools.print("$name.png\n")
     }
     while s.review.next < s.review.poses.len() {
         let i = s.review.next

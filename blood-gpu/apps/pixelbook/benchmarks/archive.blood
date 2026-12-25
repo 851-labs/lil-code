@@ -33,10 +33,11 @@ fn home() -> str needs { std.sys.Env } {
 /// version can read are left out: they stay on disk, and the rest still show.
 fn recent(root: str) -> Vec<Run> needs { std.sys.Fs } {
     let all: Vec<Run> = []
-    let found = std.sys.Fs.list(root) catch { _ => return all }
+    // There is no folder before the first run.
+    let found = std.sys.Fs.list(root) ?? return all
     for entry in found {
-        let text = std.sys.Fs.read_text("$root/${entry.name}/report.json") catch { _ => continue }
-        let run = std.json.decode<Run>(text) catch { _ => continue }
+        let text = std.sys.Fs.read_text("$root/${entry.name}/report.json") ?? continue
+        let run = std.json.decode<Run>(text) ?? continue
         if run.version == FORMAT && run.id == entry.name && !run.builds.is_empty() && Mode.named(run.mode) is .Some(_) {
             all.push(move run)
         }
@@ -55,18 +56,13 @@ fn recent(root: str) -> Vec<Run> needs { std.sys.Fs } {
 
 /// Written after every visit, so that a crash can't take the earlier ones along.
 fn Run.save(r: Run, folder: str) -> bool needs { std.sys.Fs } {
-    if !keep("$folder/report.json", std.json.format_pretty(std.json.encode(r)) catch { _ => return false }) {
-        return false
-    }
-    keep("$folder/summary.csv", r.table())
+    let report = std.json.format_pretty(std.json.encode(r)) ?? return false
+    keep("$folder/report.json", report) && keep("$folder/summary.csv", r.table())
 }
 /// Puts a file in place at once: whoever reads it sees the old one or the new one.
 priv fn keep(path: str, text: str) -> bool needs { std.sys.Fs } {
-    try {
-        std.sys.write_text("$path.new", text)?
-        std.sys.Fs.rename("$path.new", path)?
-        true
-    } catch { _ => false }
+    let written = try std.sys.write_text("$path.new", text)
+    written is .Ok(_) && (try std.sys.Fs.rename("$path.new", path)) is .Ok(_)
 }
 
 fn Run.table(r: Run) -> str {

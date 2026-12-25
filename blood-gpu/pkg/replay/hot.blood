@@ -65,7 +65,8 @@ pub fn run(folder: str, entry: std.ffi.CStr, first: u64) needs { Images, std.mem
     let kept = first
     let n: u64 = 1
     while kept != 0 {
-        let path = std.ffi.CStr.from_str("$folder/$n.dylib") catch { _ => return }
+        // A path from the command line can't have the zero byte that this refuses.
+        let path = std.ffi.CStr.from_str("$folder/$n.dylib") ?? return
         let image = Images.open(path, NOW)
         let start = if image == 0 { 0 } else { Images.find(image, entry) }
         if start == 0 { return }

@@ -2,121 +2,6 @@
 /// See docs/STORIES.md for writing one, and docs/TOOLS.md for --shot, --script, --bench and --review.
 namespace pixelbook
 
-@derive(Copy, Eq) pub enum Pane { Side, Info }
-
-enum Msg {
-    Start
-    Size(f32)
-    /// The two lists, the palette, and the search field.
-    Components(kit.navigation.Msg), Contents(kit.navigation.Msg), Palette(kit.PaletteMsg)
-    Filter(str), OpenFirst, EndSearch, Find
-    /// For a section of the page with this number.
-    Section(u64, u64, SectionMsg)
-    /// The toolbar's choice: its menu, and one of its options.
-    Pick, PickAt(u64)
-    Toggle(Pane), Drag(Pane, ui.DragEvent), Usual(Pane), Nudge(Pane, f32)
-    Tip(kit.TipMsg)
-    Open(str), Reveal(u64), ShowPalette, Step(i64), ResetExample
-    /// What the window noticed about the frame on screen.
-    Seen(Seen), First(u64, u64), Follow(f32), TakeKeys
-    ToggleHud
-    /// For the settings window of an example, and the window that has the keyboard now.
-    Settings(SettingsKey, client.settings.Msg), Front(WinId)
-    ShowGallery, CloseGallery, ShowSettings
-}
-
-/// The windows of the app: the gallery, and one for the settings of every example that opened them.
-@derive(Copy, Eq) enum WinId { Gallery, Settings(SettingsKey) }
-
-struct State {
-    page: Page
-    pages: u64 = 1
-    /// Follows the Mac unless told otherwise.
-    look: ui.Appearance = .System
-    wide: f32 = 1490.0
-    panes: PanePreferences = PanePreferences {}
-    /// Whether the panes move to their widths. Only showing and hiding one does that: a drag, a new window size
-    /// and another page have them there at once.
-    slides: bool = false
-    /// How wide a pane was when its divider was taken.
-    dragged: f32 = 0.0
-    all: Vec<CatalogItem>
-    nav: Navigator
-    toc: kit.navigation.State = kit.navigation.State { name: "Table of Contents", top: CONTENTS_TOP }
-    palette: kit.CommandPalette = kit.CommandPalette {}
-    actions: Vec<kit.PaletteAction> = []
-    tips: kit.Tips = kit.Tips {}
-    seen: Seen = Seen {}
-    /// Where the keyboard was before the palette opened.
-    focus: ui.Id = ui.Id.none()
-    /// What gets the keyboard once it is on screen.
-    wanted: Option<ui.Id> = .None
-    /// The section whose code is folding, so that its button can stay in view.
-    folding: Option<u64> = .None
-    /// For the window to do after the frame.
-    announced: Vec<str> = []
-    urls: Vec<str> = []
-    reading: Option<Reading> = .None
-    /// The section whose text the voice reads.
-    reader: Option<u64> = .None
-    bench: pixelbook.benchmarks.Desk = pixelbook.benchmarks.Desk {}
-    desks: SettingsDesks = SettingsDesks {}
-    bar: str = ""
-    /// The gallery has its window, and how often it was asked for.
-    gallery: bool = true
-    asked: u64 = 0
-    front: WinId = .Gallery
-    review: Review = Review {}
-    tools: replay.tools.Tools = replay.tools.Tools {}
-}
-
-fn State.open(id: str) -> State {
-    let all = catalog()
-    let story = story_called(id) ?? first_story()
-    State { page: Page.of(story, 0, 1), nav: Navigator { shown: all.clone() }, all: move all }
-}
-
-fn draw(s: State, mut v: ui.View<Msg>) { gallery(s, s.tools.palette(v.look()), mut v) }
-
-/// The gallery with the frame HUD over it.
-fn framed(s: State, mut v: ui.View<Msg>) {
-    v.key(.Char { ch: 'p' }, ui.Mods { cmd: true, ctrl: true }, .ToggleHud)
-    v.stack("window", ui.Box { h: .Fill }) { mut v =>
-        draw(s, mut v)
-        if s.tools.hud { kit.hud(s.tools.log, mut v) }
-    }
-}
-
-/// The windows that the app has now. It ends without any.
-fn windows(s: State, mut sh: ui.app.Shell<WinId, Msg>) {
-    if s.gallery {
-        let size = if s.review.on { ui.Size { w: REVIEW_SIZE.0, h: REVIEW_SIZE.1 } } else { SIZE }
-        let spec = replay.window.spec("Pixelbook", size, s.look)
-        spec.faces = kit.code_faces()
-        sh.window(.Gallery, "${s.page.story.title} — Pixelbook", move spec, .CloseGallery)
-        sh.on_open(.Start)
-        sh.on_key(.Front(.Gallery))
-        sh.raised(s.asked)
-    }
-    for k in s.desks.all {
-        if !k.open { continue }
-        sh.window(.Settings(k.key), "Settings", client.settings.window(s.look), .Settings(k.key, .Close))
-        sh.on_open(.Settings(k.key, .Starts))
-        sh.on_key(.Front(.Settings(k.key)))
-        sh.raised(k.asked)
-        sh.shows(s.settings_revision(k))
-    }
-}
-
-fn draw_window(id: WinId, s: State, mut v: ui.View<Msg>) {
-    match id {
-        .Gallery => framed(s, mut v)
-        .Settings(key) => s.draw_settings(key, mut v)
-    }
-}
-
-const SIZE: ui.Size = ui.Size { w: 1490.0, h: 890.0 }
-
 const USAGE: str = """
 Usage: pixelbook [component]
        pixelbook --list
@@ -132,20 +17,27 @@ Use ⇧⌘D to show the table of contents on pages with multiple examples.
 --light, --dark, --hud, --shot, --script and --bench are explained in docs/TOOLS.md.
 """
 
-priv fn print(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out(text) catch { _ => {} } }
-
 pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost, ui.ProbeHost, std.os.Libc } {
         let args = std.os.args()
-        if args.contains("--help") || args.contains("-h") { print(USAGE); return 0 }
-        if args.contains("--list") {
-            for s in leaves(catalog()) { print(list_line(s)) }
+        if args.contains("--help") || args.contains("-h") {
+            replay.tools.print(USAGE)
             return 0
         }
-        if args.contains("--transcript") { return provide { pixelbook.benchmarks.Mac } { pixelbook.benchmarks.run_command(args) } }
+        if args.contains("--list") {
+            for s in leaves(catalog()) { replay.tools.print(list_line(s)) }
+            return 0
+        }
+        if args.contains("--transcript") {
+            return provide { pixelbook.benchmarks.Mac } { pixelbook.benchmarks.run_command(args) }
+        }
         if args.contains("--transcript-visit") {
             provide { pixelbook.benchmarks.Mac } {
-                let a = pixelbook.benchmarks.read_visit(args) ?? return 1
+                let .Some(a) = pixelbook.benchmarks.read_visit(args) else {
+                    std.sys.Stdio.eprintln("pixelbook: --transcript-visit is for the benchmarks to start")
+                    return 1
+                }
+                let a = move a
                 let sh = pixelbook.benchmarks.open_visit(mut a)
                 let scene = ui.Scene.new<pixelbook.benchmarks.SceneMsg>(
                     pixelbook.benchmarks.WIDE, pixelbook.benchmarks.TALL

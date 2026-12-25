@@ -28,7 +28,7 @@ fn configure(mut s: State, args: [str]) -> str needs { std.sys.Fs } {
         bench = name.clone()
     }
     let path = "apps/miso-ui/bench/$bench.txt"
-    let script = if o.bench { std.sys.Fs.read_text(path) catch { _ => return "can't read $path" } } else { "" }
+    let script = if o.bench { std.sys.Fs.read_text(path) ?? return "can't read $path" } else { "" }
     match try o.start(mut s.tools, bench, script) {
         .Ok(_) => ""
         .Err(problem) => problem.line()

@@ -24,7 +24,7 @@ extern service Mac {
 
 const MIB: f64 = 1_048_576.0
 
-priv fn text_from(b: [u8]) -> str { std.text.from_utf8_slice(b) catch { _ => "" } }
+priv fn text_from(b: [u8]) -> str { std.text.from_utf8_lossy(b) }
 fn program() -> str needs { Mac } {
     let b: [u8; 4096] = [0u8; 4096]
     let n = Mac.program(mut b)

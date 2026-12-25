@@ -1,0 +1,43 @@
+/// The windows of the app: the gallery, and one for the settings of every example that opened them.
+namespace pixelbook
+
+const SIZE: ui.Size = ui.Size { w: 1490.0, h: 890.0 }
+
+fn draw(s: State, mut v: ui.View<Msg>) { gallery(s, s.tools.palette(v.look()), mut v) }
+
+/// The gallery with the frame HUD over it.
+fn framed(s: State, mut v: ui.View<Msg>) {
+    v.key(.Char { ch: 'p' }, ui.Mods { cmd: true, ctrl: true }, .ToggleHud)
+    v.stack("window", ui.Box { h: .Fill }) { mut v =>
+        draw(s, mut v)
+        if s.tools.hud { kit.hud(s.tools.log, mut v) }
+    }
+}
+
+/// The windows that the app has now. It ends without any.
+fn windows(s: State, mut sh: ui.app.Shell<WinId, Msg>) {
+    if s.gallery {
+        let size = if s.review.on { ui.Size { w: REVIEW_SIZE.0, h: REVIEW_SIZE.1 } } else { SIZE }
+        let spec = replay.window.spec("Pixelbook", size, s.look)
+        spec.faces = kit.code_faces()
+        sh.window(.Gallery, "${s.page.story.title} — Pixelbook", move spec, .CloseGallery)
+        sh.on_open(.Start)
+        sh.on_key(.Front(.Gallery))
+        sh.raised(s.asked)
+    }
+    for k in s.desks.all {
+        if !k.open { continue }
+        sh.window(.Settings(k.key), "Settings", client.settings.window(s.look), .Settings(k.key, .Close))
+        sh.on_open(.Settings(k.key, .Starts))
+        sh.on_key(.Front(.Settings(k.key)))
+        sh.raised(k.asked)
+        sh.shows(s.settings_revision(k))
+    }
+}
+
+fn draw_window(id: WinId, s: State, mut v: ui.View<Msg>) {
+    match id {
+        .Gallery => framed(s, mut v)
+        .Settings(key) => s.draw_settings(key, mut v)
+    }
+}

@@ -1,11 +1,4 @@
 {
-  "apps/miso-ui": {
-    "lint": 1
-  },
-  "apps/pixelbook": {
-    "lint": 13,
-    "params": 1
-  },
   "pkg/client": {
     "long": 2
   },
@@ -13,8 +6,5 @@
     "lint": 15,
     "long": 393,
     "params": 12
-  },
-  "pkg/replay": {
-    "lint": 2
   }
 }

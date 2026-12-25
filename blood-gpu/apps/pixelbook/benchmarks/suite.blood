@@ -72,7 +72,7 @@ fn Suite.begin(plan: Plan, root: str, version: str = "") -> Result<Suite, str> n
         version: FORMAT, id, date: now, stamp: date(now), mode: plan.mode.id().clone(), machine: Machine.read(), builds
     }
     let s = Suite { root: root.clone(), run, programs, quick: plan.mode is .Quick, jobs }
-    std.sys.Fs.make_dir_all(s.folder()) catch { _ => return .Err("Could not make a folder for the run.") }
+    std.sys.Fs.make_dir_all(s.folder()) ?? return .Err("Could not make a folder for the run.")
     if !s.run.save(s.folder()) { return .Err("Could not write to the folder of the run.") }
     .Ok(s)
 }
@@ -95,8 +95,8 @@ fn Suite.advance(mut s: Suite, clock: u64) -> bool needs { Mac, std.sys.Fs } {
         w.ending = now
     }
     else {
-        // The worker counts up in this file for as long as its window answers.
-        let beat = std.sys.Fs.read_text("${w.folder}/pulse") catch { _ => "" }
+        // The worker counts up in this file for as long as its window answers. It isn't there at first.
+        let beat = std.sys.Fs.read_text("${w.folder}/pulse") ?? ""
         w.last = std.num.max<f64>(w.last, (std.num.parse_u64(beat) ?? 0).to_f64() / 1.0e9)
         if now - w.last > QUIET_S {
             w.problem = "Timed out after 30 seconds without progress"
@@ -115,11 +115,7 @@ priv fn Suite.launch(mut s: Suite, clock: u64) -> bool needs { Mac, std.sys.Fs }
     let ready = false
     if s.made is .Some((made, _)) { ready = made == c }
     if !ready {
-        let done = try {
-            std.sys.write_text(input, std.json.encode(Input.of(c)))?
-            true
-        } catch { _ => false }
-        if !done {
+        if (try std.sys.write_text(input, std.json.encode(Input.of(c)))) is .Err(_) {
             s.problem = "Could not write the sample conversation."
             return true
         }
@@ -130,11 +126,7 @@ priv fn Suite.launch(mut s: Suite, clock: u64) -> bool needs { Mac, std.sys.Fs }
     }
     let name = "${job.round}-${job.build}-${c.id()}-${job.kind.id()}"
     let folder = "${s.folder()}/$name"
-    let made = try {
-        std.sys.Fs.make_dir_all(folder)?
-        true
-    } catch { _ => false }
-    if !made {
+    if (try std.sys.Fs.make_dir_all(folder)) is .Err(_) {
         s.problem = "Could not make a folder for the visit."
         return true
     }
@@ -157,7 +149,8 @@ priv fn Suite.say(mut s: Suite, job: Job) {
 }
 
 priv fn Suite.finish(mut s: Suite, w: Worker, status: i64) needs { Mac, std.sys.Fs } {
-    std.sys.Fs.remove("${w.folder}/pulse") catch { _ => {} }
+    // Nobody reads it any more, and a worker that never got a window left none.
+    std.sys.Fs.remove("${w.folder}/pulse") ?? ()
     if s.stopping {
         s.line = "Stopped. Completed visits are saved."
         return
@@ -165,11 +158,13 @@ priv fn Suite.finish(mut s: Suite, w: Worker, status: i64) needs { Mac, std.sys.
     let job = s.jobs[s.next]
     let result = Outcome { scenario: job.scene.id().clone(), kind: job.kind.id().clone() }
     if w.problem != "" { result.failures.push(w.problem.clone()) } else {
-        let read = try {
-            std.json.decode<Outcome>(std.sys.Fs.read_text("${w.folder}/result.json")?)?
-        } catch { _ => Outcome { scenario: "", kind: "" } }
-        if status == 0 && read.scenario == result.scenario && read.kind == result.kind { result = move read }
-        else { result.failures.push("Worker exited $status without a complete report") }
+        let text = std.sys.Fs.read_text("${w.folder}/result.json") ?? ""
+        let read = try std.json.decode<Outcome>(text)
+        if status == 0 && read is .Ok(o) && o.scenario == result.scenario && o.kind == result.kind {
+            result = o.clone()
+        } else {
+            result.failures.push("Worker exited $status without a complete report")
+        }
     }
     let hash = if s.made is .Some((_, digest)) { digest.clone() } else { "" }
     s.line = "${job.scene.title()} · ${result.status()} · ${result.brief()}"

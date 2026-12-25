@@ -169,7 +169,8 @@ fn step_on(mut a: App, mut sh: ui.Window, mut w: ui.Scene<SceneMsg>, t: ui.Turn)
     }
     if now - a.visit.beat > 2_000_000_000 {
         a.visit.beat = now
-        std.sys.write_text("${a.visit.folder}/pulse", "$now") catch { _ => {} }
+        // One missed beat is no trouble. Without any, the suite ends this process and says so.
+        std.sys.write_text("${a.visit.folder}/pulse", "$now") ?? ()
         if Mac.covered(sh.host_handle()) && a.visit.at > 0 { a.visit.out.void("Window was obscured") }
         if Mac.hot() { a.visit.out.void("System under thermal pressure") }
     }
@@ -276,12 +277,9 @@ priv fn Visit.finish(mut v: Visit) needs { Mac, std.sys.Fs } {
     let peak: u64 = 0
     for r in v.trace.memory { peak = std.num.max(peak, r.bytes) }
     v.out.set("peakMiB", peak.to_f64() / MIB)
-    let done = try {
-        std.sys.write_text("${v.folder}/trace.json", std.json.encode(v.trace))?
-        std.sys.write_text("${v.folder}/result.json", std.json.encode(v.out))?
-        true
-    } catch { _ => false }
-    if !done { v.problem = true }
+    let trace = try std.sys.write_text("${v.folder}/trace.json", std.json.encode(v.trace))
+    let result = try std.sys.write_text("${v.folder}/result.json", std.json.encode(v.out))
+    if trace is .Err(_) || result is .Err(_) { v.problem = true }
 }
 
 /// The process the suite starts: --transcript-visit CASE KIND quick|full INPUT FOLDER START.
@@ -290,7 +288,8 @@ fn read_visit(args: Vec<str>) -> Option<App> needs { Mac, ui.ProbeHost, std.sys.
     let .Some(c) = Case.named(args[1]) else { return .None }
     let .Some(kind) = Kind.named(args[2]) else { return .None }
     Mac.sample()
-    let input = try { std.json.decode<Input>(std.sys.Fs.read_text(args[4])?)? } catch { _ => return .None }
+    let text = std.sys.Fs.read_text(args[4]) ?? return .None
+    let input = std.json.decode<Input>(text) ?? return .None
     if input.scenario != c.id() { return .None }
     let quick = args[3] == "quick"
     let stage = Stage.of(input, !(kind is .Reopen | .Retention))

@@ -119,6 +119,8 @@ priv fn Tools.pace<Msg>(mut k: Tools, mut w: ui.Scene<Msg>) needs { ui.ProbeHost
     k.slowed = now
 }
 
+/// Writes to the terminal. A reader that went away, like `head`, doesn't stop the app.
+pub fn print(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out(text) ?? () }
 priv fn say(line: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(line) }
 
 /// Whether nothing has moved for a moment. Gives up after a while: some pages never rest.
@@ -135,12 +137,15 @@ priv fn shoot(mut k: Tools, host: u64, name: str)
     // The frame that was just presented needs a moment to reach the screen.
     std.sys.Clock.sleep(std.time.millis(34))
     let path = "${k.folder}/$name.png"
-    std.sys.Fs.make_dir_all(k.folder) catch { _ => {} }
+    if (try std.sys.Fs.make_dir_all(k.folder)) is .Err(_) { say("replay: could not make the folder ${k.folder}") }
     let c = std.sys.command("/usr/sbin/screencapture")
     c.args = ["-x", "-o", "-l", "${ui.ProbeHost.window_number(host)}", path.clone()]
     // macOS updates a window that others cover only when somebody looks at it. The first capture gets
     // the frame before and makes it catch up, the second one gets this frame.
-    for _ in 0..2 { try { let _ = std.sys.Process.run(c)? } catch { _ => say("replay: could not capture $path") } }
+    for _ in 0..2 {
+        let ran: Option<std.sys.Output> = try std.sys.Process.run(c)
+        if !(ran is .Some(out) && out.status is .Code { code: 0 }) { say("replay: could not capture $path") }
+    }
     let took = ui.ProbeHost.clock() - from
     ui.ProbeHost.hide_time(took)
     k.started += took
@@ -257,7 +262,7 @@ priv fn measure_idle(mut k: Tools, sh: ui.Window) -> u64 needs { ui.WindowHost, 
     let json = replay.report.json(
         k.bench, k.log, ui.ProbeHost.refresh_hz(sh.host_handle()), k.ran_ns, k.cut_short, idle
     )
-    std.sys.Stdio.write_out(json) catch { _ => {} }
+    print(json)
     let _ = sh.post_event(ui.engine.EV_QUIT, ui.QUIT_APP, 0, 0)
     k.bench = ""
     0

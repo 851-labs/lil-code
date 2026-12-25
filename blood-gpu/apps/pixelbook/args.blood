@@ -33,7 +33,8 @@ fn configure(mut s: State, args: [str]) -> str needs { std.sys.Fs } {
     }
     let id = s.page.story.id.clone()
     let script = if o.bench {
-        std.sys.Fs.read_text("apps/pixelbook/bench/$id.txt") catch { _ => replay.script.EVERY_PAGE.clone() }
+        // Most stories have no script of their own.
+        std.sys.Fs.read_text("apps/pixelbook/bench/$id.txt") ?? replay.script.EVERY_PAGE.clone()
     } else {
         ""
     }

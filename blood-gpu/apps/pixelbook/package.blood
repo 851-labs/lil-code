@@ -11,7 +11,7 @@ Package {
     ffi: Ffi {
         symbols: ["pixelbook_hot", "pixelbook_voice_*", "pixelbook_bench_*"]
         macos: Link {
-            c_sources: ["voice.m", "stress/icon.m", "benchmarks/host.m"], c_flags: ["-std=c23", "-fobjc-arc"]
+            c_sources: ["gallery/voice.m", "stress/icon.m", "benchmarks/host.m"], c_flags: ["-std=c23", "-fobjc-arc"]
             frameworks: ["AppKit", "AVFAudio", "Foundation", "IOKit"]
         }
     }

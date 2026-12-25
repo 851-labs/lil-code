@@ -1,0 +1,76 @@
+/// What the gallery remembers and what can happen to it.
+namespace pixelbook
+
+@derive(Copy, Eq) pub enum Pane { Side, Info }
+
+enum Msg {
+    Start
+    Size(f32)
+    /// The two lists, the palette, and the search field.
+    Components(kit.navigation.Msg), Contents(kit.navigation.Msg), Palette(kit.PaletteMsg)
+    Filter(str), OpenFirst, EndSearch, Find
+    /// For a section of the page with this number.
+    Section(u64, u64, SectionMsg)
+    /// The toolbar's choice: its menu, and one of its options.
+    Pick, PickAt(u64)
+    Toggle(Pane), Drag(Pane, ui.DragEvent), Usual(Pane), Nudge(Pane, f32)
+    Tip(kit.TipMsg)
+    Open(str), Reveal(u64), ShowPalette, Step(i64), ResetExample
+    /// What the window noticed about the frame on screen.
+    Seen(Seen), First(u64, u64), Follow(f32), TakeKeys
+    ToggleHud
+    /// For the settings window of an example, and the window that has the keyboard now.
+    Settings(SettingsKey, client.settings.Msg), Front(WinId)
+    ShowGallery, CloseGallery, ShowSettings
+}
+
+/// The windows of the app: the gallery, and one for the settings of every example that opened them.
+@derive(Copy, Eq) enum WinId { Gallery, Settings(SettingsKey) }
+
+struct State {
+    page: Page
+    pages: u64 = 1
+    /// Follows the Mac unless told otherwise.
+    look: ui.Appearance = .System
+    wide: f32 = 1490.0
+    panes: PanePreferences = PanePreferences {}
+    /// Whether the panes move to their widths. Only showing and hiding one does that: a drag, a new window size
+    /// and another page have them there at once.
+    slides: bool = false
+    /// How wide a pane was when its divider was taken.
+    dragged: f32 = 0.0
+    all: Vec<CatalogItem>
+    nav: Navigator
+    toc: kit.navigation.State = kit.navigation.State { name: "Table of Contents", top: CONTENTS_TOP }
+    palette: kit.CommandPalette = kit.CommandPalette {}
+    actions: Vec<kit.PaletteAction> = []
+    tips: kit.Tips = kit.Tips {}
+    seen: Seen = Seen {}
+    /// Where the keyboard was before the palette opened.
+    focus: ui.Id = ui.Id.none()
+    /// What gets the keyboard once it is on screen.
+    wanted: Option<ui.Id> = .None
+    /// The section whose code is folding, so that its button can stay in view.
+    folding: Option<u64> = .None
+    /// For the window to do after the frame.
+    announced: Vec<str> = []
+    urls: Vec<str> = []
+    reading: Option<Reading> = .None
+    /// The section whose text the voice reads.
+    reader: Option<u64> = .None
+    bench: pixelbook.benchmarks.Desk = pixelbook.benchmarks.Desk {}
+    desks: SettingsDesks = SettingsDesks {}
+    bar: str = ""
+    /// The gallery has its window, and how often it was asked for.
+    gallery: bool = true
+    asked: u64 = 0
+    front: WinId = .Gallery
+    review: Review = Review {}
+    tools: replay.tools.Tools = replay.tools.Tools {}
+}
+
+fn State.open(id: str) -> State {
+    let all = catalog()
+    let story = story_called(id) ?? first_story()
+    State { page: Page.of(story, 0, 1), nav: Navigator { shown: all.clone() }, all: move all }
+}

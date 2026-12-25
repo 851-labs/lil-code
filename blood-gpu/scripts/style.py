@@ -90,13 +90,13 @@ def split(source):
 
 
 def parameters(code):
-    """Each function with its line and how many parameters it takes."""
+    """Each function with its line and how many parameters it takes. The ones of a closure type don't count."""
     for m in re.finditer(r"^[ \t]*(?:@\w+(?:\([^)\n]*\))? )*(?:pub |priv )?fn ([\w.]+)", code, re.M):
         i, angle = m.end(), 0
         while i < len(code) and (angle > 0 or code[i] != "("):
             angle += {"<": 1, ">": -1}.get(code[i], 0)
             i += 1
-        depth, count, start = 0, 0, True
+        depth, count, start, closure = 0, 0, True, False
         while i < len(code):
             c = code[i]
             if c in "([{":
@@ -105,7 +105,11 @@ def parameters(code):
                 depth -= 1
                 if depth == 0:
                     break
-            if depth == 1 and c in ",\n(":
+            if c == "|" and depth == 1:
+                closure = not closure
+            if closure:
+                pass
+            elif depth == 1 and c in ",\n(":
                 start = True
             elif start and depth == 1 and not c.isspace():
                 count += 1
