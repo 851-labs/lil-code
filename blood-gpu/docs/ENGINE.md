@@ -26,6 +26,55 @@ What we left out of v0.0.23:
 - Everything for Linux, Windows, Android, iOS, the web and terminals, and the parts of shared tests that read those sources.
 - The tests of `ui.kit`, `ui.app`, the examples, the live export, the inbox and the desktop package, which we don't hold. `kit_fixture_tests.blood` has the few controls of `ui.kit` that engine tests need.
 
+## Files that only we have
+
+Upstream has none of these, so a merge never touches them. Tests beside them are left out here.
+
+Blood, in `pkg/ui`:
+
+| File | What it does |
+| --- | --- |
+| `anchor.blood` | keeps a panel beside a control while that moves, and tells it of a press elsewhere |
+| `drop.blood` | files and pictures that are dropped on a node, pasted, or dragged out |
+| `look.blood` | how the Mac looks now: appearance, accent, accessibility options, system colors |
+| `menu_host.blood` | the menu bar, context menus, alerts and file panels as data |
+| `native.blood` | glass and materials that macOS draws, declared as views |
+| `picture.blood` | pictures by name, which the renderer paints and keeps |
+| `touch.blood` | which control is pressed, held, dragged or focused, for `draw` |
+| `walk.blood` | a row of buttons that is one stop for Tab, with the arrow keys inside it |
+| `field/area.blood` | the editor of many lines |
+| `field/text_input.blood` | tells input methods and the clipboard about an editor that the app draws itself |
+| `inspect/access_lint.blood` | finds controls that a screen reader can't name |
+| `motion/roll.blood` | how scrolled content moves by itself, with AppKit's numbers |
+| `routing/scroll_input.blood` | wheels, trackpads and keys on scroll views |
+| `routing/scrollers.blood` | scrollers: their size, fade, and drags on them |
+| `routing/scroll_hold.blood` | keeps the reading position when a scroll view changes its size |
+| `slab/fold.blood` | rows that open and close on one spring with the rows around them |
+| `slab/lift.blood` | boxes that rise above their neighbours, with a shadow, on the way to a new place |
+| `text/flow.blood` | wrapped text for editors: every line's start and every letter's place |
+| `text/rich.blood` | paragraphs that mix fonts |
+| `window/probe.blood` | times every frame, for the HUD, benches and replays |
+| `window/runner.blood` | the loop over all windows of the app |
+
+C, in `pkg/ui/mac`. An `.inc` is a part of `shell_mac.m`, `metal_mac.m` or another file, which includes it:
+
+| File | What it does |
+| --- | --- |
+| `caret_mac.inc` | the caret in a layer that Core Animation blinks |
+| `cover_mac.inc` | leaves out the frames of a window that nobody can see |
+| `drag_mac.inc` | the clipboard and drags, for `drop.blood` |
+| `layer_ring_mac.inc` | shows Metal's pixels as layer contents, in one transaction with the panes |
+| `look_mac.inc` | reads the system for `look.blood` |
+| `menu_mac.inc` | AppKit's menus, alerts and panels, for `menu_host.blood` |
+| `native_mac.inc` | the views behind `native.blood` |
+| `outlines_mac.inc`, `ui_outlines.h` | symbols that a package brings along as outlines; `pkg/brand` does |
+| `overlay_mac.inc` | draws the layer over the panes only when it changed |
+| `pictures_mac.inc`, `ui_pictures.h` | paints and keeps the pictures of `picture.blood`; programs register painters |
+| `place_mac.inc` | puts a window where the last one of its kind was |
+| `probe_mac.h`, `probe_mac.m` | the frame records behind `window/probe.blood` |
+| `probe_shell_mac.inc` | what a capture needs to know about a window |
+| `uploads_mac.inc` | draws new glyphs and icons into the atlases, which takes less memory than copying |
+
 ## What we do differently
 
 What macOS does decides. We keep our side of a conflict in these places.

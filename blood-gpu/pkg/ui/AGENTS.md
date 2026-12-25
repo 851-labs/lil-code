@@ -1,3 +1,5 @@
+> Our copy of Blood's `pkg/ui`. `ui.kit`, `examples/` and the hosts for other systems, which this page mentions, are not here. Run the compiler as `./b`. [docs/ENGINE.md](../../docs/ENGINE.md) says what we changed.
+
 # pkg/ui — the one frame engine (`ui` / `ui.engine`): layout, motion, accessibility, theming.
 
 ## The first check
