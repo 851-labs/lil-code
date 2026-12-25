@@ -69,7 +69,16 @@ fn paint_chevron_down(mut c: ui.canvas.Ctx, press: f32, scale: f32, ink: ui.Colo
     elbow(mut c, ui.canvas.Pt.new(5.0 - 3.1 * scale, top), ui.canvas.Pt.new(5.0, top + 3.1 * scale), ui.canvas.Pt.new(5.0 + 3.1 * scale, top), ui.canvas.StrokeStyle { width: 1.45, ink, caps: ui.CAP_ROUND })
 }
 
-pub struct Search { w: f32 = 200.0, size: Size = .Large, prompt: str = "Search", use: Use = Use {} }
+pub struct Search {
+    w: f32 = 200.0
+    size: Size = .Large
+    prompt: str = "Search"
+    /// What VoiceOver calls it. The prompt, without one.
+    name: str = ""
+    /// Escape clears the text. Without this the owner handles it.
+    escape: bool = true
+    use: Use = Use {}
+}
 
 /// A search field. The engine edits the text; the clear button springs in with the first letter.
 /// Escape clears it too. The caret stays.
@@ -88,7 +97,8 @@ pub fn search<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, value: str, o: Sear
         if u.enabled {
             let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), color: .Some(if value == "" { p.secondary } else { p.label }), caret_ink: .Some(p.accent), font: ui.Font.sized(BODY, ui.FACE_REGULAR), pad: ui.Insets { left: lead, top: (h - 16.0) / 2.0, right: 24.0, bottom: (h - 16.0) / 2.0 } })
             v.field("field", o.prompt, value, ui.FieldSpec { w: .Fill, h: .Fill, style: st }, send)
-            if value != "" { v.on_key(.Escape, ui.Mods {}, send("")) }
+            if o.name != "" { v.describe_name(o.name) }
+            if value != "" && o.escape { v.on_key(.Escape, ui.Mods {}, send("")) }
         } else {
             v.stack("field", ui.Box { h: .Fill }) { mut v =>
                 line(mut v, if value == "" { o.prompt } else { value }, lead, w - lead - 8.0, ui.Font.sized(BODY, ui.FACE_REGULAR), p.ink(DIM))

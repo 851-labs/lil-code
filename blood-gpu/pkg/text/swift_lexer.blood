@@ -188,8 +188,9 @@ priv fn SwiftLexer.name(mut l: SwiftLexer, s: [u8], member: bool) -> HighlightRo
     }
     if declares { return .Call }
     if !member && std.bytes.eq(word, b"nil") { return .Number }
-    if word.len() > 0 && word[0] >= 'A' && word[0] <= 'Z' { return .Type }
-    if member || byte_at(s, l.at) == '(' { .Call } else { .Plain }
+    // A member and the start of a call look alike, whether they name a type or not.
+    if member || byte_at(s, l.at) == '(' { return .Call }
+    if word.len() > 0 && word[0] >= 'A' && word[0] <= 'Z' { .Type } else { .Plain }
 }
 priv fn is_swift_keyword(word: [u8]) -> bool {
     for k in SWIFT_KEYWORDS { if std.bytes.eq(word, k) { return true } }

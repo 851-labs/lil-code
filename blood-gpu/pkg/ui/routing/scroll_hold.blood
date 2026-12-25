@@ -1,0 +1,37 @@
+/// Keeping the reading position while a scroll view changes its size and what is in it reflows.
+namespace ui.engine
+
+/// `node` stands `below` points under the top of `view`, which is `w` by `h`.
+@derive(Copy, Eq) pub struct ScrollHold { view: ui.Id, node: ui.Id, below: f32, w: f32, h: f32 }
+
+/// After a layout that gave the view another size, scrolls it so that the held node is back in its
+/// place in the same frame. True when the scroll changed.
+@budget(max_heap_allocs: 0)
+fn keep_held<Msg>(mut w: ui.Scene<Msg>) -> bool {
+    let .Some(hold) = w.eph.scroll_hold else { return false }
+    let d = w.slab.v.decl
+    let .Some(view) = d.find(hold.view) else { return false }
+    let .Some(node) = d.find(hold.node) else { return false }
+    let i = view.to_u64()
+    let box = w.slab.laid.target[i]
+    if (box.w - hold.w).abs() < 0.01 && (box.h - hold.h).abs() < 0.01 { return false }
+    let range = laid_scroll_range(d, w.slab.laid, i, hold.view)
+    let to = clamp(w.slab.laid.target[node.to_u64()].y - box.y - hold.below, range.most)
+    w.eph.scroll_hold = .Some(ScrollHold { w: box.w, h: box.h, ..hold })
+    w.eph.scroll_set(hold.view, .Y, .Rest { at: to }, w.now_ns)
+}
+
+namespace ui
+
+/// From now on `node`, which scrolls in `view`, stays where it is on the screen whenever `view`
+/// changes its size: when a pane beside it slides, or with the window. Call it after every frame with
+/// what the person is reading. It holds one view at a time, and nothing after `Scene.drop_scroll_hold`.
+@budget(max_heap_allocs: 0)
+pub fn Scene.hold_scroll<Msg>(mut w: ui.Scene<Msg>, view: ui.Id, node: ui.Id) {
+    let .Some(box) = w.rect_of(view) else { return }
+    let .Some(at) = w.rect_of(node) else { return }
+    w.eph.scroll_hold = .Some(ui.engine.ScrollHold { view, node, below: at.y - box.y, w: box.w, h: box.h })
+}
+
+@budget(max_heap_allocs: 0)
+pub fn Scene.drop_scroll_hold<Msg>(mut w: ui.Scene<Msg>) { w.eph.scroll_hold = .None }

@@ -185,6 +185,8 @@ pub struct Ephemera {
     bar_jumps: bool = false
     /// Every `Cmds.scroll` that waits for the next layout.
     scroll_asks: Vec<ui.engine.ScrollAsk> = []
+    /// What stays in its place when its scroll view changes size (`Scene.hold_scroll`).
+    scroll_hold: Option<ui.engine.ScrollHold> = .None
     /// The window's size: scrollers keep clear of its corners.
     win_w: f32 = 0.0
     win_h: f32 = 0.0

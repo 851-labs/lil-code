@@ -33,7 +33,9 @@ test "a slot keeps kind, group and id apart" {
     assert ui.Pane.Glass.slot(0x1_0007) == GLASS
     assert ui.engine.is_pane(ui.Pane.Inspector.slot(3))
     assert !ui.engine.is_pane(7)
-    assert !ui.engine.is_pane(0x0500_0000)
+    assert ui.Pane.Material(.PopoverBehind).slot(9) == 0x0504_0009
+    assert ui.engine.is_pane(ui.Pane.Material(.Sidebar).slot(9))
+    assert !ui.engine.is_pane(0x0600_0000)
 }
 
 test "the host gets the panel's place, corner, opacity and tint" {

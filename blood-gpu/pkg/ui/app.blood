@@ -36,6 +36,8 @@ pub enum ScrollGoal {
     /// The key is any node: every scroll view around it moves just enough to show it whole,
     /// inside the padding of that scroll view.
     Reveal
+    /// The top of `node`, which scrolls in the view, comes to stand `below` points under the view's top.
+    Node { node: ui.Id, below: f32 }
 }
 
 /// Transform the message carried by `Send` or `After` through `wrap`, preserving all other effects.

@@ -957,7 +957,8 @@ priv fn emit_surface(shown: ui.engine.Shown, theme: ui.tokens.Theme, i: u64, is_
         let grad_border = gradient_border(shown.style[i], state)
         let rim_w: f32 = if grad_border is .Some(_) { 0.0 } else { border_w }
         let rim_a: f32 = if grad_border is .Some(_) { 0.0 } else { g.rim_alpha }
-        let q = ui.engine.gradient_quad(at, clip, flags, eff_radius, g.from, g.to, g.vertical, rim_w, rim_a, alpha)
+        let ramp = ui.engine.gradient_quad(at, clip, flags, eff_radius, g.from, g.to, g.vertical, rim_w, rim_a, alpha)
+        let q = if g.dots { ui.engine.dotted_quad(ramp) } else { ramp }
         let q2 = if asym { q.with_radii(eff_radii[0u64], eff_radii[1u64], eff_radii[2u64], eff_radii[3u64]) } else { q }
         let q3 = if frost > 0.0 { ui.engine.frosted(q2, frost) } else { q2 }
         if has_visible_shadow(shown.style[i], alpha) {

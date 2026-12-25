@@ -38,7 +38,7 @@ pub fn State.draw_with(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h:
 }
 
 /// While a drag goes on, its end is wherever the pointer is now, also when the page moves under it.
-priv fn live_selection(plan: Plan, mut v: ui.View<Msg>, s: State, h: f32) -> Option<(Pos, Pos)> {
+fn live_selection(plan: Plan, mut v: ui.View<Msg>, s: State, h: f32) -> Option<(Pos, Pos)> {
     let .Some(chosen) = s.selection else { return .None }
     let now = chosen
     if s.drag is .Some((x, y)) && s.moved {
@@ -47,7 +47,7 @@ priv fn live_selection(plan: Plan, mut v: ui.View<Msg>, s: State, h: f32) -> Opt
     if now.is_empty() { .None } else { .Some(now.ends()) }
 }
 
-priv fn reply(s: State, move e: ui.InputEvent, hit: Option<Hit>, at: Place, thumb: Option<Thumb>) -> ui.Reply<Msg> {
+fn reply(s: State, move e: ui.InputEvent, hit: Option<Hit>, at: Place, thumb: Option<Thumb>) -> ui.Reply<Msg> {
     let h = at.h
     match e.kind {
         .Wheel { dx, dy, precise, phase, momentum } => {
@@ -101,7 +101,7 @@ priv fn State.over_bar(s: State) -> bool { match s.bar { .Some(b) => b.over, .No
 /// How far a page turns.
 priv fn page_of(s: State, at: Place) -> f32 { at.h - s.top - s.bottom - 60.0 }
 
-priv fn key_reply(s: State, key: ui.KeyIn, mods: ui.Mods, at: Place) -> ui.Reply<Msg> {
+fn key_reply(s: State, key: ui.KeyIn, mods: ui.Mods, at: Place) -> ui.Reply<Msg> {
     let page = page_of(s, at)
     match key {
         .Char { ch } => {
@@ -144,7 +144,7 @@ priv fn draw_rows(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan) {
     }
 }
 
-priv fn draw_row(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, shown: Shown) {
+fn draw_row(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, shown: Shown) {
     let row = s.rows[shown.row]
     let doc = shown.doc(s)
     let x = plan.f.x

@@ -259,6 +259,7 @@ priv fn Reader.code(mut r: Reader, range: text.Range, language: str) {
     let source = r.doc.text[start..end].clone()
     r.doc.push_piece(start, end, code_spans(source, language))
 }
+/// Code in its font, with the colors for `language`.
 fn code_spans(source: str, language: str) -> Vec<ui.RichSpan> {
     let units = Units.of(source)
     let spans: Vec<ui.RichSpan> = []

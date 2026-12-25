@@ -388,6 +388,15 @@ fragment QuadFOut quad_fs(
     // border.x + shadow.y optional inner rim.
     if (q.kind == 5u) {
         if (fill_cov <= 0.0005f) discard_fragment();
+        // A dotted surface: 1.6 pt dots every 18 pt, none within 5 pt of the right and the bottom.
+        if (float(q.shadow.z) > 0.5f) {
+            float2 at = pt - q.rect.xy;
+            float2 dot_c = floor(at / 18.0f) * 18.0f + 9.0f;
+            if (any(dot_c > q.rect.zw - 5.0f)) discard_fragment();
+            float cov = clamp(0.5f - (length(at - dot_c) - 0.8f) / (2.0f * aa), 0.0f, 1.0f) * clip_cov;
+            if (cov <= 0.0005f) discard_fragment();
+            return quad_over(fill * cov);
+        }
         float t = (float(q.shadow.x) > 0.5f)
             ? clamp((pt.y - q.rect.y) / max(q.rect.w, 1.0f), 0.0f, 1.0f)
             : clamp((pt.x - q.rect.x) / max(q.rect.z, 1.0f), 0.0f, 1.0f);

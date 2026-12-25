@@ -347,7 +347,7 @@ priv fn lay_lines<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, doc: Doc
 }
 
 /// Lays out one row. Its place in the window comes later.
-priv fn lay_row<Msg>(mut v: ui.View<Msg>, s: State, f: Frame, index: u64) -> Shown {
+fn lay_row<Msg>(mut v: ui.View<Msg>, s: State, f: Frame, index: u64) -> Shown {
     let row = s.rows[index]
     let gap = if index == 0 { s.page.top + s.top } else { gap_above(mut v, s, index) }
     let shown = Shown { row: index, gap }
@@ -527,7 +527,7 @@ priv fn Plan.drop_hidden<Msg>(mut plan: Plan, mut v: ui.View<Msg>, h: f32) {
     plan.rows = move kept
 }
 
-priv fn Shown.give_back<Msg>(move shown: Shown, mut v: ui.View<Msg>) {
+fn Shown.give_back<Msg>(move shown: Shown, mut v: ui.View<Msg>) {
     let Shown { bodies, .. } = move shown
     for b in move bodies { let Body { key, text, .. } = move b; v.keep_rich(key, move text) }
 }

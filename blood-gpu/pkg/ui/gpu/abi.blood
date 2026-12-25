@@ -312,6 +312,8 @@ pub struct Gradient {
     to: ui.Color
     vertical: bool = false
     rim_alpha: f32 = 0.0
+    /// Metal only: a grid of 1.6 pt dots in `from`, 18 pt apart, instead of a ramp.
+    dots: bool = false
 }
 
 /// The light a glass quad catches: its inner rim line's width in points, how far its Fresnel edge
@@ -969,6 +971,10 @@ pub fn gradient_quad(rect: ui.Rect, clip: ui.Rect, flags: u32, radius: f32, from
         shadow: half4(if vertical { 1.0 } else { 0.0 }, rim_alpha * alpha_mul, 0.0, 0.0)
     }
 }
+
+/// `Gradient.dots` for a gradient quad.
+@budget(max_heap_allocs: 0)
+pub fn dotted_quad(q: ui.engine.QuadInst) -> ui.engine.QuadInst { ui.engine.QuadInst { shadow: half4(0.0, 0.0, 1.0, 0.0), ..q } }
 
 /// Radial Gaussian glow (`QUAD_GLOW`) centered at `(cx, cy)` with half-extents `(rx, ry)` in
 /// points, peak color `fill` scaled by `alpha_mul`, and normalized `sigma` (`<= 0.01` defaults to `0.45`).

@@ -3,8 +3,9 @@
 // pointer through, so the Metal view keeps all input.
 //
 // slot = kind << 24 | group << 16 | id. Sidebar and inspector lie under the Metal view, glass over
-// it. What belongs on glass is drawn in the overlay Metal layer, above every pane.
-enum { UI_PANE_SIDEBAR = 1u, UI_PANE_INSPECTOR = 2u, UI_PANE_GLASS = 3u, UI_PANE_GLASS_CLEAR = 4u };
+// it. A material lies under it anywhere in the window; its group byte says which one, and its tint
+// which corners are round. What belongs on glass is drawn in the overlay Metal layer, above every pane.
+enum { UI_PANE_SIDEBAR = 1u, UI_PANE_INSPECTOR = 2u, UI_PANE_GLASS = 3u, UI_PANE_GLASS_CLEAR = 4u, UI_PANE_MATERIAL = 5u };
 
 typedef struct NativePane {
     uint32_t slot;
@@ -107,7 +108,12 @@ static UiNativePane *make_native_pane(uint32_t slot, NSRect frame) {
     pane.wantsLayer = YES;
     uint32_t kind = slot >> 24;
     NSRect inside = NSMakeRect(0, 0, frame.size.width, frame.size.height);
-    if (kind == UI_PANE_SIDEBAR || kind == UI_PANE_INSPECTOR) {
+    uint32_t which = pane_group_of(slot);
+    if (kind == UI_PANE_MATERIAL && which >= 2u) {
+        static const NSVisualEffectMaterial materials[3] = { NSVisualEffectMaterialSidebar, NSVisualEffectMaterialWindowBackground, NSVisualEffectMaterialPopover };
+        pane.material = make_blur(inside, materials[(which - 2u) % 3u], which < 5u ? NSVisualEffectBlendingModeBehindWindow : NSVisualEffectBlendingModeWithinWindow);
+    } else if (kind == UI_PANE_SIDEBAR || kind == UI_PANE_INSPECTOR || kind == UI_PANE_MATERIAL) {
+        if (kind == UI_PANE_MATERIAL) kind = which == 0u ? UI_PANE_SIDEBAR : UI_PANE_INSPECTOR;
         if (glass_fallback_forced()) {
             pane.material = make_blur(inside, NSVisualEffectMaterialSidebar, NSVisualEffectBlendingModeBehindWindow);
         } else {
@@ -174,6 +180,19 @@ static void place_pane(UiNativePane *pane, const NativePane *p, CGFloat sc) {
     CGFloat alpha = clamp01(p->alpha);
     if (pane.alphaValue != alpha) pane.alphaValue = alpha;
     CGFloat r = MIN(p->radius * sc, MIN(f.size.width, f.size.height) / 2);
+    bool material = (p->slot >> 24) == UI_PANE_MATERIAL;
+    if (material && (pane.radius != r || pane.tint != p->tint)) {
+        CALayer *layer = pane.material.layer;
+        layer.cornerRadius = r;
+        layer.cornerCurve = kCACornerCurveContinuous;
+        layer.masksToBounds = r > 0;
+        // The layer's larger y is the top, whatever the view says.
+        layer.maskedCorners = (p->tint & 1u ? kCALayerMinXMaxYCorner : 0) | (p->tint & 2u ? kCALayerMaxXMaxYCorner : 0)
+            | (p->tint & 4u ? kCALayerMinXMinYCorner : 0) | (p->tint & 8u ? kCALayerMaxXMinYCorner : 0);
+        pane.radius = r;
+        pane.tint = p->tint;
+    }
+    if (material) return;
     if (pane.radius != r) {
         pane.radius = r;
         if (pane.nativeGlass) set_glass_kvc_safe(pane.material, @(r), @"cornerRadius", @"setCornerRadius:");
@@ -204,8 +223,8 @@ uint64_t blood_ui_place_panes(uint64_t host, const NativePane *panes, uint64_t c
         for (uint64_t i = 0; i < count; i++) {
             const NativePane *p = &panes[i];
             uint32_t kind = p->slot >> 24;
-            if (kind < UI_PANE_SIDEBAR || kind > UI_PANE_GLASS_CLEAR || !(p->w > 0.0f) || !(p->h > 0.0f)) continue;
-            int side = kind >= UI_PANE_GLASS;
+            if (kind < UI_PANE_SIDEBAR || kind > UI_PANE_MATERIAL || !(p->w > 0.0f) || !(p->h > 0.0f)) continue;
+            int side = kind == UI_PANE_GLASS || kind == UI_PANE_GLASS_CLEAR;
             UiPaneHost *h = sides[side] ? sides[side] : (sides[side] = pane_host(s, side == 1, true));
             UiNativePane *pane = h.panes[@(p->slot)];
             if (!pane) {

@@ -23,12 +23,14 @@ pub struct Row {
     open: Option<bool> = Option.None
     /// Whether what is under it shows, for VoiceOver, where no chevron says so.
     folds: Option<bool> = Option.None
+    /// A height other than the usual ones.
+    tall: f32 = 0.0
     use: Use = Use {}
 }
 
 pub const ROW_H: f32 = 27.0
 
-pub fn Row.height(r: Row) -> f32 { if r.heading { 32.0 } else if r.subtitle != "" { 41.0 } else { ROW_H } }
+pub fn Row.height(r: Row) -> f32 { if r.tall > 0.0 { r.tall } else if r.heading { 32.0 } else if r.subtitle != "" { 41.0 } else { ROW_H } }
 const ROW_INSET: f32 = 10.0
 /// AppKit keeps this much room on either side of a label's words.
 const CELL: f32 = 2.0

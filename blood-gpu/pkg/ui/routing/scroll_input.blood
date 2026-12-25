@@ -354,6 +354,11 @@ fn scroll_to<Msg>(mut w: ui.Scene<Msg>, key: ui.Id, goal: ui.ScrollGoal, animate
     if goal is .Reveal { return reveal(mut w, i, animated) }
     if !(w.slab.v.decl.kind[i] is .Scroll) { return false }
     let s = laid_scroll_range(w.slab.v.decl, w.slab.laid, i, key)
+    if goal is .Node { node, below } {
+        let .Some(at) = w.slab.v.decl.find(node) else { return false }
+        let y = w.slab.laid.target[at.to_u64()].y - w.slab.laid.target[i].y - below
+        return glide_to(mut w, key, .Y, clamp(y, s.most), animated)
+    }
     let (y, x): (f32, f32) = match goal { .End => (s.most, w.eph.roll_of(key, .X).target()), .To { y, x } => (y, x), _ => (0.0, 0.0) }
     let down = glide_to(mut w, key, .Y, clamp(y, s.most), animated)
     let across = glide_to(mut w, key, .X, clamp(x, s.most_x), animated)

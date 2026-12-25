@@ -16,6 +16,8 @@ pub struct Button {
     h: f32 = 0.0
     /// What VoiceOver says when the title alone isn't clear: "Connect Work on This Mac".
     name: str = ""
+    /// At least this wide.
+    min_w: f32 = 0.0
     use: Use = Use {}
 }
 
@@ -36,7 +38,7 @@ fn button_ink(role: Role, f: Feel, enabled: bool, p: Palette) -> ui.Color {
 pub fn button_width<Msg>(mut v: ui.View<Msg>, label: str, b: Button) -> f32 {
     if b.w > 0.0 { return b.w }
     let text = v.measure_text(label, ui.Font.sized(b.size.type_size(), ui.FACE_REGULAR))
-    half_up(text) + (b.size.pad() * 2.0 + if b.symbol != "" { b.symbol_w + SYMBOL_GAP } else { 0.0 })
+    std.num.max<f32>(b.min_w, half_up(text) + (b.size.pad() * 2.0 + if b.symbol != "" { b.symbol_w + SYMBOL_GAP } else { 0.0 }))
 }
 const SYMBOL_BOX: f32 = 13.0
 const SYMBOL_GAP: f32 = 3.0
