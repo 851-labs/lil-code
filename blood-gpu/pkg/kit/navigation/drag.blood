@@ -7,6 +7,16 @@ const DRAG_FROM: f32 = 4.0
 const EDGE: f32 = 28.0
 const TURN_MS: i64 = 16
 
+/// How a row is dragged: where it was in the window, where in it the hand took it, and how far that went.
+@derive(Copy) struct Pull {
+    row: ui.Rect
+    grab: f32
+    dx: f32
+    dy: f32
+    /// The pointer is to the left or the right of the row's place.
+    out: bool
+}
+
 /// Where a drop would go, and where the line that says so is, in the list's own box.
 @derive(Eq) struct Landing { group: str, before: str, line: f32 }
 struct Drag {
@@ -37,33 +47,36 @@ fn State.carries(s: State) -> bool { match s.drag { .Some(d) => d.home is .None,
 /// The row under the hand, or "".
 pub fn State.carried(s: State) -> str { if s.carries() && s.drag is .Some(d) { d.id.clone() } else { "" } }
 
-fn State.drag_to(mut s: State, id: str, row: ui.Rect, grab: f32, dx: f32, dy: f32, wide: f32, now: u64, mut cmds: ui.Cmds<Msg>) {
+fn State.drag_to(mut s: State, id: str, by: Pull, now: u64, mut cmds: ui.Cmds<Msg>) {
     if !s.drags { return }
     if !s.carries() {
         s.finish()
         let .Some(r) = s.rect(id, now) else { return }
-        s.drag = .Some(Drag { id: id.clone(), x: row.x, top: row.y - r.y, w: row.w, from_y: r.y + grab, grab })
+        let from_y = r.y + by.grab
+        s.drag = .Some(Drag { id: id.clone(), x: by.row.x, top: by.row.y - r.y, w: by.row.w, from_y, grab: by.grab })
     }
     let .Some(d) = std.mem.replace(mut s.drag, .None) else { return }
-    d.dx = dx
-    d.dy = dy
-    d.out = wide != 0.0 || d.y() < s.top || d.y() > s.held.view
+    d.dx = by.dx
+    d.dy = by.dy
+    d.out = by.out || d.y() < s.top || d.y() > s.held.view
     let still = d.pull == 0.0
-    d.pull = if d.out { 0.0 } else { std.f32.max(0.0, EDGE - (s.held.view - d.y())) - std.f32.max(0.0, EDGE - (d.y() - s.top)) }
+    let above = std.f32.max(0.0, EDGE - (d.y() - s.top))
+    let below = std.f32.max(0.0, EDGE - (s.held.view - d.y()))
+    d.pull = if d.out { 0.0 } else { below - above }
     if d.pull == 0.0 && !still { d.turn += 1 }
     let begins = still && d.pull != 0.0
     let turn = d.turn
     s.drag = .Some(move d)
-    if begins { s.pull(turn, now, mut cmds) } else { s.aim(now) }
+    if begins { s.scroll_on(turn, now, mut cmds) } else { s.aim(now) }
 }
 
 /// Scrolls one step while the row is held near an edge.
-fn State.pull(mut s: State, turn: u64, now: u64, mut cmds: ui.Cmds<Msg>) {
+fn State.scroll_on(mut s: State, turn: u64, now: u64, mut cmds: ui.Cmds<Msg>) {
     let .Some(d) = s.drag else { return }
     if d.turn != turn || d.pull == 0.0 { return }
     let from = s.held.at(now)
     s.held.put(from + d.pull * 24.0 * TURN_MS.to_f32() / 1000.0)
-    if (s.held.at(now) - from).abs() > 0.01 { cmds.after(std.time.millis(TURN_MS), .Pull(turn)) }
+    if (s.held.at(now) - from).abs() > 0.01 { cmds.after(std.time.millis(TURN_MS), .Turn(turn)) }
     s.aim(now)
 }
 priv fn State.aim(mut s: State, now: u64) {
@@ -88,14 +101,21 @@ priv fn State.landing(s: State, now: u64) -> Option<Landing> {
     let group = if heads { slot.item.id.clone() } else { slot.item.parent.clone() }
     let after = heads || y >= middle
     let line = std.num.clamp((if after { slot.bottom() } else { slot.origin }) + shift - 1.0, s.top, s.held.view - 2.0)
-    let drops = if group.is_empty() { Drops.Among } else { match s.item(group) { .Some(item) => item.drops, .None => Drops.Nowhere } }
+    let drops = if group.is_empty() {
+        Drops.Among
+    } else {
+        match s.item(group) { .Some(item) => item.drops, .None => Drops.Nowhere }
+    }
     if drops is .Nowhere { return .None }
     let before = ""
     if drops is .Among {
         for i in r.start + (if after { 1 } else { 0 })..s.layout.slots.len() {
             let next = s.layout.slots[i].item
             if next.parent != group || !(next.role is .Item) { break }
-            if next.id != d.id { before = next.id.clone(); break }
+            if next.id != d.id {
+                before = next.id.clone()
+                break
+            }
         }
     }
     .Some(Landing { group: move group, before: move before, line })
@@ -127,7 +147,8 @@ fn State.fly_back(mut s: State, now: u64) {
 /// The line where a dragged row would land.
 fn State.draw_line(s: State, mut v: ui.View<Msg>, p: kit.Palette, w: f32) {
     if s.drag is .Some(d) && d.to is .Some(to) {
-        kit.ornament(mut v, "line", ui.Rect.new(12.0, to.line, w - 24.0, 2.0), ui.Style { bg: .Some(p.accent), radius: 1.0 }) { mut _v => }
+        let style = ui.Style { bg: .Some(p.accent), radius: 1.0 }
+        kit.ornament(mut v, "line", ui.Rect.new(12.0, to.line, w - 24.0, 2.0), style) { mut _v => }
     }
 }
 
@@ -146,10 +167,12 @@ pub fn State.draw_carried(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
         x = d.x + d.dx * left
         y = home.y + (y - home.y) * left
     }
-    let item = s.layout.slots[i].item
+    let item: view Item = s.layout.slots[i].item
     let m = s.layout.slots[i].target
-    let l = Look { item: item.clone(), m, w: d.w, selected: item.id == s.active() }
-    let sky = v.open_stack("sky", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) })
+    let l = Look { item, m, w: d.w, selected: item.id == s.active() }
+    let sky = v.open_stack(
+        "sky", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) },
+    )
     kit.ornament(mut v, "row", ui.Rect.new(x, y + d.top, d.w, m.height), ui.Style { opacity: 0.8 }) { mut v =>
         s.draw_fill(mut v, p, l)
         let face = v.open_stack("face", ui.Box { w: .Fixed(d.w), h: .Fixed(m.height) })

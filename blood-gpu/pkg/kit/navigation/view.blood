@@ -11,22 +11,40 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32)
     let box = v.scope_id().child("list")
     if s.box != box || s.held.view != h || s.calm != calm { v.tell(.Sized { box, h, calm }) }
     if s.start.is_some() { if s.clock(now) >= 1.0 { v.tell(.Settled) } else { v.keep_moving() } }
-    if s.drag is .Some(d) && d.home is .Some(since) { if now >= since + FOLD_NS { v.tell(.Landed) } else { v.keep_moving() } }
+    if s.drag is .Some(d) && d.home is .Some(since) {
+        if now >= since + FOLD_NS { v.tell(.Landed) } else { v.keep_moving() }
+    }
     if s.held.busy(now) || !s.mixes.is_empty() && now < s.mixed_at + MIX_NS { v.keep_moving() }
-    let raw = if !s.pending.is_empty() && s.layout.index.lookup(s.pending) is .Some(i) { s.shown_at(i, 0.0, h) } else { s.offset_in(now, h) }
+    let raw = if !s.pending.is_empty() && s.layout.index.lookup(s.pending) is .Some(i) {
+        s.shown_at(i, 0.0, h)
+    } else {
+        s.offset_in(now, h)
+    }
     let at = ui.engine.on_pixels(raw)
     let low = at - s.top - BEYOND
     let high = at - s.top + h + BEYOND
-    let rows = if s.start.is_some() { s.layout.placed(if calm { 1.0 } else { s.clock(now) }, low, high) } else { s.layout.resting(low, high) }
-    let g = v.open_stack("list", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { clip_children: true }) })
+    let rows = if s.start.is_some() {
+        s.layout.placed(if calm { 1.0 } else { s.clock(now) }, low, high)
+    } else {
+        s.layout.resting(low, high)
+    }
+    let g = v.open_stack(
+        "list", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { clip_children: true }) },
+    )
     let first = if rows.is_empty() { 0 } else { rows[0].slot }
     let y0 = if rows.is_empty() { 0.0 } else { ui.engine.on_pixels(rows[0].y) }
-    v.list("rows", ui.Box { w: .Fill, h: .Fill }, ui.ListAt { first, end: first + rows.len(), anchor: first, top: y0 - at + s.top, sticky: .None, count: s.layout.slots.len() }) { mut v =>
-        for row in rows { s.draw_row(mut v, p, row, w, now, calm) }
+    let shown = ui.ListAt {
+        first, end: first + rows.len(), anchor: first, top: y0 - at + s.top, sticky: .None, count: s.layout.slots.len()
+    }
+    v.list("rows", ui.Box { w: .Fill, h: .Fill }, shown) { mut v =>
+        for row in rows { s.draw_row(mut v, p, row, Frame { w, now, calm }) }
     }
     v.describe_name(s.name)
     v.on_input { move e => s.reply(move e, now) }
-    if s.style is .Menu { v.skip_tab(); v.keep_focus() }
+    if s.style is .Menu {
+        v.skip_tab()
+        v.keep_focus()
+    }
     s.draw_editor(mut v, p, w, now)
     if s.top > 0.0 {
         // What has scrolled under the toolbar can't be pressed there.
@@ -38,7 +56,9 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32)
         v.decorative()
     }
     s.draw_line(mut v, p, w)
-    if s.held.knob(ui.Rect.new(0.0, s.top, w, h - s.top), s.extent(now), at, now, v.scrollers_take_room) is .Some(k) { s.held.draw_knob(mut v, k, p, |m: kit.scroll.HeldMsg| -> Msg { .Roll(m) }) }
+    if s.held.knob(ui.Rect.new(0.0, s.top, w, h - s.top), s.extent(now), at, now, v.scrollers_take_room) is .Some(k) {
+        s.held.draw_knob(mut v, k, p, |m: kit.scroll.HeldMsg| -> Msg { .Roll(m) })
+    }
     v.end(move g)
 }
 
@@ -46,15 +66,27 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32)
 fn State.row_at(s: State, y: f32, now: u64) -> str {
     if y < s.top { return "" }
     let to = y - s.top + s.offset(now)
-    let rows = if s.start.is_some() { s.layout.placed(s.progress(now), to, to + 0.01) } else { s.layout.resting(to, to + 0.01) }
-    if rows.is_empty() || s.layout.slots[rows[0].slot].retiring() { "" } else { s.layout.slots[rows[0].slot].item.id.clone() }
+    let rows = if s.start.is_some() {
+        s.layout.placed(s.progress(now), to, to + 0.01)
+    } else {
+        s.layout.resting(to, to + 0.01)
+    }
+    if rows.is_empty() || s.layout.slots[rows[0].slot].retiring() {
+        ""
+    } else {
+        s.layout.slots[rows[0].slot].item.id.clone()
+    }
 }
 
 fn State.reply(s: State, move e: ui.InputEvent, now: u64) -> ui.Reply<Msg> {
-    if s.held.input(e) is .Some(r) { return match r { .Send(m) => .Send(.Roll(m)), .Menu(m) => .Menu(.Roll(m)), .Take => .Take, .Pass => .Pass } }
+    if s.held.input(e) is .Some(r) {
+        return match r { .Send(m) => .Send(.Roll(m)), .Menu(m) => .Menu(.Roll(m)), .Take => .Take, .Pass => .Pass }
+    }
     match e.kind {
         .Down { button, .. } => {
-            if button is .Right || button is .Left && e.mods.ctrl { return .Menu(.Menu { id: s.row_at(e.y, now), keys: false }) }
+            if button is .Right || button is .Left && e.mods.ctrl {
+                return .Menu(.Menu { id: s.row_at(e.y, now), keys: false })
+            }
             if s.style is .Menu { .Pass } else { .Take }
         }
         .Move => {
@@ -62,12 +94,18 @@ fn State.reply(s: State, move e: ui.InputEvent, now: u64) -> ui.Reply<Msg> {
             let id = s.row_at(e.y, now)
             if id.is_empty() || id == s.selection { return .Pass }
             // A few points of a row can lie past the edge. Its middle has to show.
-            if s.rect(id, now) is .Some(r) { let mid = r.y + r.h / 2.0; if mid < s.top || mid > s.held.view { return .Pass } }
-            match s.item(id) { .Some(item) => if item.role is .Item { .Send(.Point(move id)) } else { .Pass }, .None => .Pass }
+            if s.rect(id, now) is .Some(r) {
+                let mid = r.y + r.h / 2.0
+                if mid < s.top || mid > s.held.view { return .Pass }
+            }
+            let chooses = match s.item(id) { .Some(item) => item.role is .Item, .None => false }
+            if chooses { .Send(.Point(move id)) } else { .Pass }
         }
         .Key { key, .. } => {
             if s.style is .Menu { return .Pass }
-            if key is .F { n } && n == 10 && e.mods.shift || key is .Enter && e.mods.ctrl { return .Menu(.Menu { id: s.active().to_owned(), keys: true }) }
+            if key is .F { n } && n == 10 && e.mods.shift || key is .Enter && e.mods.ctrl {
+                return .Menu(.Menu { id: s.active().to_owned(), keys: true })
+            }
             if e.mods.cmd || e.mods.ctrl || e.mods.opt { return .Pass }
             match key {
                 .Down | .Up | .Home | .End | .PageUp | .PageDown | .Left | .Right | .Enter | .Space => .Send(.Key(key))
@@ -85,4 +123,6 @@ fn State.reply(s: State, move e: ui.InputEvent, now: u64) -> ui.Reply<Msg> {
 }
 
 /// Whether typing `text` can start a search by title.
-priv fn starts_word(text: str) -> bool { match std.text.Char.check(std.text.scalar_at(text, 0)) { .Some(c) => std.text.is_alphanumeric(c), .None => false } }
+priv fn starts_word(text: str) -> bool {
+    match std.text.Char.check(std.text.scalar_at(text, 0)) { .Some(c) => std.text.is_alphanumeric(c), .None => false }
+}

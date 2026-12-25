@@ -7,7 +7,12 @@ const H: f32 = 330.0
 struct Model { list: State, events: Vec<Event> = [], folder: bool = true, folds: bool = false }
 struct Desk { scene: ui.Scene<Msg>, m: Model, shell: ui.FakeShell = ui.FakeShell {} }
 
-fn show_list(m: Model, mut v: ui.View<Msg>) { v.stack("page", ui.Box { w: .Fill, h: .Fill }) { mut v => m.list.draw(kit.palette(true), mut v, W, H); m.list.draw_carried(kit.palette(true), mut v) } }
+fn show_list(m: Model, mut v: ui.View<Msg>) {
+    v.stack("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        m.list.draw(kit.palette(true), mut v, W, H)
+        m.list.draw_carried(kit.palette(true), mut v)
+    }
+}
 fn take(mut m: Model, move msg: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     if m.list.on(move msg, mut c) is .Some(e) {
         if m.folds && e is .Toggled(_) {
@@ -23,16 +28,37 @@ fn Desk.of(move list: State) -> Desk {
     d.wait(2)
     move d
 }
-fn Desk.send(mut d: Desk, e: ui.Input) { d.scene.input_with(mut d.m, e, show_list, take); let _ = d.scene.step_with(d.m, mut d.shell, ui.OutlineText {}, show_list) }
-fn Desk.wait(mut d: Desk, frames: u64) { for _ in 0..frames { let now = d.scene.now_ns + 8_333_333; d.send(.Tick { now_ns: now }) } }
-fn Desk.click(mut d: Desk, x: f32, y: f32) { d.send(.Move { x, y }); d.send(.Down { x, y }); d.send(.Up { x, y }) }
+fn Desk.send(mut d: Desk, e: ui.Input) {
+    d.scene.input_with(mut d.m, e, show_list, take)
+    let _ = d.scene.step_with(d.m, mut d.shell, ui.OutlineText {}, show_list)
+}
+fn Desk.wait(mut d: Desk, frames: u64) {
+    for _ in 0..frames {
+        let now = d.scene.now_ns + 8_333_333
+        d.send(.Tick { now_ns: now })
+    }
+}
+fn Desk.click(mut d: Desk, x: f32, y: f32) {
+    d.send(.Move { x, y })
+    d.send(.Down { x, y })
+    d.send(.Up { x, y })
+}
 fn Desk.right_click(mut d: Desk, x: f32, y: f32) {
-    let e = ui.engine.HostEvent { kind: ui.engine.EV_DOWN, mods: 1u32 << ui.engine.BUTTON_SHIFT, a: (x * 16.0).to_i32(), b: (y * 16.0).to_i32(), t_ns: d.scene.now_ns }
+    let e = ui.engine.HostEvent {
+        kind: ui.engine.EV_DOWN, mods: 1u32 << ui.engine.BUTTON_SHIFT, t_ns: d.scene.now_ns
+        a: (x * 16.0).to_i32(), b: (y * 16.0).to_i32()
+    }
     let _ = ui.engine.dispatch_host_event_with(e, mut d.scene, mut d.m, show_list, take)
 }
 /// New rows, as a message of the app would bring them.
-fn Desk.apply(mut d: Desk, move items: Vec<Item>, selected: str) { d.m.list.apply(move items, selected, "", d.scene.now_ns); d.scene.invalidate() }
-fn Desk.reveal(mut d: Desk, id: str) { d.m.list.reveal(id, d.scene.now_ns); d.scene.invalidate() }
+fn Desk.apply(mut d: Desk, move items: Vec<Item>, selected: str) {
+    d.m.list.apply(move items, selected, "", d.scene.now_ns)
+    d.scene.invalidate()
+}
+fn Desk.reveal(mut d: Desk, id: str) {
+    d.m.list.reveal(id, d.scene.now_ns)
+    d.scene.invalidate()
+}
 fn Desk.edit(mut d: Desk, id: str, text: str) {
     d.m.list.rename = .Some(Rename { id: id.clone(), text: text.clone() })
     d.scene.invalidate()
@@ -41,15 +67,22 @@ fn Desk.edit(mut d: Desk, id: str, text: str) {
     d.wait(2)
 }
 fn Desk.key(mut d: Desk, key: ui.KeyIn) { d.send(.Key { key }) }
-fn Desk.top_of(d: Desk, id: str) -> f32 { match d.m.list.rect(id, d.scene.now_ns) { .Some(r) => r.y, .None => -1000.0 } }
+fn Desk.top_of(d: Desk, id: str) -> f32 {
+    match d.m.list.rect(id, d.scene.now_ns) { .Some(r) => r.y, .None => -1000.0 }
+}
 fn Desk.rows(d: Desk) -> ui.Id { d.m.list.focus_id() }
-fn Desk.row(d: Desk, id: str) -> ui.Id { d.rows().child("row${d.m.list.layout.slots[d.m.list.layout.index.lookup(id) ?? 0].key}") }
+fn Desk.row(d: Desk, id: str) -> ui.Id {
+    d.rows().child("row${d.m.list.layout.slots[d.m.list.layout.index.lookup(id) ?? 0].key}")
+}
 /// How many rows the last frame drew, and how many of them were cut off.
 fn Desk.drawn(d: Desk) -> (u64, u64) {
     let all: u64 = 0
     let cut: u64 = 0
     for slot in d.m.list.layout.slots {
-        if d.scene.rect_of(d.rows().child("row${slot.key}")) is .Some(r) { all += 1; if r.h != 27.0 { cut += 1 } }
+        if d.scene.rect_of(d.rows().child("row${slot.key}")) is .Some(r) {
+            all += 1
+            if r.h != 27.0 { cut += 1 }
+        }
     }
     (all, cut)
 }
@@ -66,8 +99,15 @@ fn listed(move items: Vec<Item>, selected: str) -> State {
     s
 }
 fn folders(open: bool) -> Vec<Item> {
-    let out = [Item.heading("top", "Folders"), Item { role: .Group, expanded: .Some(open), ..Item.new("projects", "Projects", "folder") }]
-    if open { for t in ["Notes", "Calendar"] { out.push(Item { parent: "projects", ..Item.new(std.text.lower(t), t, "doc") }) } }
+    let out = [
+        Item.heading("top", "Folders"),
+        Item { role: .Group, expanded: .Some(open), ..Item.new("projects", "Projects", "folder") },
+    ]
+    if open {
+        for t in ["Notes", "Calendar"] {
+            out.push(Item { parent: "projects", ..Item.new(std.text.lower(t), t, "doc") })
+        }
+    }
     out.push(Item.new("archive", "Archive", "archivebox"))
     out
 }
@@ -118,7 +158,10 @@ test "a large list draws what shows and keeps rows in place" {
     let fewer: Vec<Item> = []
     for i in 80..5000 { fewer.push(items[i].clone()) }
     d.apply(move fewer, "4999")
-    for _ in 0..30 { d.wait(1); assert (d.top_of("100") - base).abs() <= 1.0 }
+    for _ in 0..30 {
+        d.wait(1)
+        assert (d.top_of("100") - base).abs() <= 1.0
+    }
     d.apply([], "")
     d.wait(2)
     assert d.m.list.offset(d.scene.now_ns) == 0.0
@@ -178,7 +221,10 @@ test "typing goes to the first title that starts so" {
 }
 
 test "folding, choosing and a row's buttons are apart" {
-    let thread = Item { expanded: .Some(true), indentation: 14.0, actions: [Action { symbol: "pin", label: "Pin" }], ..Item.new("0", "Thread", "folder") }
+    let thread = Item {
+        expanded: .Some(true), indentation: 14.0, actions: [Action { symbol: "pin", label: "Pin" }]
+        ..Item.new("0", "Thread", "folder")
+    }
     let d = Desk.of(listed([thread.clone(), Item { parent: "0", ..Item.new("1", "Here", "") }], ""))
     d.click(21.0, 13.0)
     d.click(112.0, 13.0)

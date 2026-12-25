@@ -1,0 +1,175 @@
+/// The words and the symbols of a row.
+namespace kit.navigation
+
+/// What the chevron of a heading takes at its end.
+const HEADING_CHEVRON: f32 = 22.0
+/// The side of a symbol at the end of a row, and what it takes with the gap before it.
+const END_SYMBOL: f32 = 16.0
+const TRAILING_STEP: f32 = 23.0
+const INDICATOR_STEP: f32 = 21.0
+
+/// The end of a row is laid out first, from right to left, and the title gets the rest. Words are painted
+/// into the open container, which only works before it has children: symbols come last.
+fn State.draw_face(s: State, mut v: ui.View<Msg>, p: kit.Palette, l: Look, now: u64) {
+    let item = l.item
+    let menu = s.style is .Menu
+    let heading = item.role is .Heading
+    let chosen: Option<ui.Color> = if menu && l.selected { .Some(p.on_accent) } else { .None }
+    let quiet = chosen ?? p.secondary
+    let k = s.marks(item, l.m, l.w)
+    // AppKit starts a label's words on a whole point. The symbols beside them can be half a point off.
+    let line = std.f32.ceil(k.mid)
+    // What the row showed a moment ago is mixed out.
+    let old = s.old_of(item.id, now)
+    let was: view Item = match old { .Some(i) => s.mixes[i], .None => item }
+    let t = if old.is_some() { ui.clamp01(since(s.mixed_at, now) / MIX_NS.to_f32()) } else { 1.0 }
+
+    let opens = item.is_branch() || l.hovered && item.expanded.is_some()
+    let end = k.end
+    if opens && heading { end -= HEADING_CHEVRON }
+    if l.acting { end -= ACTION_STEP * item.actions.len().to_f32() }
+    let trailing_x = end - END_SYMBOL
+    let trails = !item.trailing_symbol.is_empty() && !l.acting
+    if trails { end -= TRAILING_STEP }
+    let indicator_x = end - END_SYMBOL
+    let indicates = !(item.indicator is .None) && !l.acting
+    if indicates { end -= INDICATOR_STEP }
+
+    let font = if heading {
+        ui.Font.sized(kit.CAPTION, ui.FACE_SEMIBOLD)
+    } else {
+        ui.Font.sized(kit.BODY, ui.FACE_REGULAR)
+    }
+    let small = ui.Font.sized(kit.CAPTION, ui.FACE_REGULAR)
+    let start = s.title_x(item, k)
+    if !item.detail.is_empty() && !l.acting {
+        let full = std.f32.ceil(v.measure_text(item.detail, small)) + kit.CELL * 4.0
+        let wide = if menu { std.f32.min(full, std.f32.max(0.0, (end - start) * 0.55)) } else { full }
+        // A symbol at the end says enough when the title needs the room.
+        let fits = !trails || v.measure_text(item.title, font) + kit.CELL * 2.0 <= end - start - wide - 7.0
+        if fits {
+            let turned = was.detail != item.detail
+            let at = Words { x: end - kit.CELL, y: line - 8.5, h: 14.0, font: small, ink: quiet, side: .End }
+            at.faded(if turned { t } else { 1.0 }).write(mut v, item.detail, wide - kit.CELL * 2.0, .End)
+            if turned { at.faded(1.0 - t).write(mut v, was.detail, 1.0e9, .End) }
+            end -= wide + 7.0
+        }
+    }
+
+    let room = end - start - kit.CELL * 2.0
+    let tall: f32 = if heading { 14.0 } else { 16.0 }
+    let title = Words {
+        x: start + kit.CELL, y: line - tall / 2.0 - l.m.subtitle * 8.0 - if heading { 0.5 } else { 0.0 }
+        h: tall, font, ink: chosen ?? if heading || item.secondary { p.secondary } else { p.label }
+    }
+    // A heading has to be legible in the first frame.
+    let turned = !heading && was.title != item.title
+    title.faded(if turned { t } else { 1.0 }).write(mut v, item.title, room, item.cut())
+    if turned { title.faded(1.0 - t).write(mut v, was.title, room, was.cut()) }
+    if l.m.subtitle > 0.0 {
+        let words: view str = if item.subtitle.is_empty() { was.subtitle } else { item.subtitle }
+        let mixes = was.subtitle != item.subtitle && !was.subtitle.is_empty() && !item.subtitle.is_empty()
+        let at = Words { x: start + kit.CELL, y: line + 0.5, h: 14.0, font: small, ink: quiet }
+        at.faded(l.m.subtitle * if mixes { t } else { 1.0 }).write(mut v, words, room, .End)
+    }
+
+    let spot = Mark { x: trailing_x, mid: k.mid, box: END_SYMBOL, pt: 12.0, ink: quiet }
+    if trails { spot.draw(mut v, "trailing", item.trailing_symbol) }
+    if indicates {
+        let ink = chosen ?? item.indicator.ink().color(p)
+        Mark {
+            x: indicator_x, pt: item.indicator.size(), ink, ..spot
+        }.draw(mut v, "indicator", item.indicator.symbol())
+    }
+    if !item.symbol.is_empty() && !(opens && item.role is .Group) {
+        let ink = chosen ?? item.symbol_color ?? p.secondary
+        let room: f32 = if item.symbol_size == kit.BODY { 2.0 } else { 8.0 }
+        Mark { x: k.x, mid: k.mid, box: 18.0, pt: item.symbol_size, ink, room }.draw(mut v, "icon", item.symbol)
+    }
+    if opens {
+        let x = if heading { k.end - 16.0 } else if item.is_branch() { k.x - 17.0 } else { k.x + 1.0 }
+        kit.ornament(mut v, "chevron", ui.Rect.new(x, k.mid - 8.0, 16.0, 16.0), ui.Style {}) { mut v =>
+            chevron(mut v, l.m.disclosure, quiet)
+        }
+    }
+}
+/// Where the title starts.
+fn State.title_x(s: State, item: Item, k: Marks) -> f32 {
+    if item.role is .Heading { return s.pad() + 12.0 }
+    k.x + if item.symbol.is_empty() { 0.0 } else { 25.0 }
+}
+/// The old content of a row while it is mixed out.
+priv fn State.old_of(s: State, id: str, now: u64) -> Option<u64> {
+    if now >= s.mixed_at + MIX_NS || id.is_empty() { return .None }
+    for i in 0..s.mixes.len() { if s.mixes[i].id == id { return .Some(i) } }
+    .None
+}
+priv fn since(start: u64, now: u64) -> f32 { if now > start { (now - start).to_f32() } else { 0.0 } }
+
+/// `chevron.right` at 10 points, turned `turn` quarters clockwise. It is lighter than the ones of buttons.
+priv fn chevron(mut v: ui.View<Msg>, turn: f32, ink: ui.Color) {
+    v.canvas("chevron", ui.Size { w: 16.0, h: 16.0 }) { mut c, _ =>
+        let mid = ui.canvas.Pt.new(8.0, 8.0)
+        let a = turn * ui.motion.TAU / 4.0
+        // The symbol sits half a point off the middle that it turns around.
+        let tip = ui.canvas.Pt.new(10.4, 7.75).rotate(mid, a)
+        let st = ui.canvas.StrokeStyle { width: 1.05, ink, caps: ui.CAP_ROUND }
+        kit.elbow(
+            mut c, ui.canvas.Pt.new(6.6, 4.05).rotate(mid, a), tip, ui.canvas.Pt.new(6.6, 11.45).rotate(mid, a), st,
+        )
+    }
+    v.decorative()
+}
+
+/// A symbol in a square of `box`, around the middle `mid` of the row's words.
+@derive(Copy) priv struct Mark { x: f32, mid: f32, box: f32, pt: f32, ink: ui.Color, room: f32 = 2.0 }
+priv fn Mark.draw(m: Mark, mut v: ui.View<Msg>, key: str, symbol: str) {
+    // The host keeps a margin of 4 % on every side of a symbol, which must not make it smaller.
+    let side = std.f32.min(m.box + m.room, m.mid * 2.0)
+    let r = ui.Rect.new(m.x + (m.box - side) / 2.0, m.mid - side / 2.0, side, side)
+    kit.ornament(mut v, key, r, ui.Style {}) { mut v =>
+        v.system_symbol("image", symbol, side, m.pt, 0u8, .Color { color: m.ink })
+    }
+}
+
+/// Where words that don't fit lose some.
+@derive(Copy, Eq) enum Cut { End, Middle }
+priv fn Item.cut(i: Item) -> Cut { if i.truncates_middle { .Middle } else { .End } }
+
+/// One line of words. `x` is where it starts, or where it ends for a `side` of `.End`.
+@derive(Copy) priv struct Words { x: f32, y: f32, h: f32, font: ui.Font, ink: ui.Color, side: Side = .Start }
+@derive(Copy) priv enum Side { Start, End }
+priv fn Words.faded(w: Words, alpha: f32) -> Words { Words { ink: w.ink.scale_alpha(alpha), ..w } }
+
+/// Paints `words`, cut with an ellipsis if they need more than `room`.
+priv fn Words.write(w: Words, mut v: ui.View<Msg>, words: str, room: f32, cut: Cut) {
+    if w.ink.a <= 0.0 || words.is_empty() { return }
+    let wide = v.measure_text(words, w.font)
+    if wide <= room {
+        w.paint(mut v, words, wide)
+        return
+    }
+    let short = shortened(mut v, words, w.font, room, cut)
+    let left = v.measure_text(short, w.font)
+    w.paint(mut v, short, left)
+}
+priv fn Words.paint(w: Words, mut v: ui.View<Msg>, words: str, wide: f32) {
+    let x = if w.side is .End { w.x - wide } else { w.x }
+    let _ = v.paint_text(words, ui.PaintText { at: ui.Rect.new(x, w.y, wide + 6.0, w.h), color: w.ink, font: w.font })
+}
+
+/// `words`, too wide for `room`, with an ellipsis for what is left out.
+priv fn shortened(mut v: ui.View<Msg>, words: str, font: ui.Font, room: f32, cut: Cut) -> str {
+    let left = room - v.measure_text("…", font)
+    if left <= 0.0 { return "" }
+    let spans = [ui.RichSpan { end: words.len().to_u32(), font }]
+    let whole = v.wrap_rich(words, spans, 100_000.0)
+    let line = whole.lines[0]
+    let front = if cut is .Middle { left / 2.0 } else { left }
+    let a = words.floor_char_boundary(v.rich_offset(whole, words, spans, line, front).to_u64())
+    // The nearest place can be past the end.
+    while a > 0 && v.measure_text(words[0..a], font) > front { a = words.floor_char_boundary(a - 1) }
+    if cut is .End { return "${words[0..a]}…" }
+    let z = words.floor_char_boundary(v.rich_offset(whole, words, spans, line, line.w - front).to_u64())
+    "${words[0..a]}…${words[std.num.max(a, z)..]}"
+}

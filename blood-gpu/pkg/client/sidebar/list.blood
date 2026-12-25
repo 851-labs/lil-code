@@ -14,8 +14,14 @@ fn item_of(r: model.SidebarRow, parent: str, edits: bool) -> kit.navigation.Item
         return look
     }
     look.symbol = r.harness.symbol_or("bubble.left")
-    look.indicator = r.symbol.clone()
-    look.indicator_ink = match r.status { .Streaming | .Unread => .Accent, .Approval | .Question => .Orange, .Failure => .Red, _ => .Quiet }
+    let ink: kit.navigation.Ink = match r.status {
+        .Streaming | .Unread => .Accent
+        .Approval | .Question => .Orange
+        .Failure => .Red
+        _ => .Quiet
+    }
+    if r.status is .Unread { look.indicator = .Dot(ink) }
+    else if !r.symbol.is_empty() { look.indicator = .Symbol { name: r.symbol.clone(), ink } }
     if r.subtitle.is_empty() { look.detail = r.detail.clone() } else { look.subtitle = if r.detail.is_empty() { r.subtitle.clone() } else { "${r.subtitle} · ${r.detail}" } }
     look.trailing_symbol = if r.host.is_empty() { "" } else { model.host_symbol(r.host) }
     look.parent = parent.clone()

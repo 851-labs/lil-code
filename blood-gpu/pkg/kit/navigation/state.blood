@@ -96,11 +96,16 @@ pub fn State.height(s: State) -> f32 { s.held.view }
 pub fn State.above(s: State, now: u64) -> f32 { s.offset(now) }
 
 /// Everything the list scrolls over, in this moment.
-fn State.extent(s: State, now: u64) -> f32 { s.top + std.f32.ceil(if s.start.is_some() { s.layout.height_at(s.progress(now)) } else { s.layout.height() }) + s.pad() }
+fn State.extent(s: State, now: u64) -> f32 {
+    let rows = if s.start.is_some() { s.layout.height_at(s.progress(now)) } else { s.layout.height() }
+    s.top + std.f32.ceil(rows) + s.pad()
+}
 /// How far the rows are scrolled up in a window `h` tall.
 fn State.offset_in(s: State, now: u64, h: f32) -> f32 {
     let most = std.f32.max(0.0, s.extent(now) - h)
-    if s.slide is .Some((from, to)) && s.start.is_some() { return std.num.clamp(mix(from, to, s.progress(now)), 0.0, most) }
+    if s.slide is .Some((from, to)) && s.start.is_some() {
+        return std.num.clamp(mix(from, to, s.progress(now)), 0.0, most)
+    }
     let at = s.held.at(now)
     // A window past its end stretches only under fingers and in a bounce.
     if s.held.roll is .Rest { .. } | .Glide { .. } { std.num.clamp(at, 0.0, most) } else { at }
@@ -112,9 +117,9 @@ pub fn State.items(s: State) -> [Item] { s.items.view_of() }
 pub fn State.selected(s: State) -> view str { if s.layout.index.contains(s.selection) { s.selection[0..] } else { "" } }
 /// The row the keyboard is on.
 pub fn State.active(s: State) -> view str { if s.focus_group.is_empty() { s.selected() } else { s.focus_group[0..] } }
-fn State.item(s: State, id: str) -> Option<Item> {
+fn State.item(s: State, id: str) -> Option<view Item> {
     let .Some(i) = s.layout.index.lookup(id) else { return .None }
-    .Some(s.layout.slots[i].item.clone())
+    .Some(s.layout.slots[i].item)
 }
 /// Where a row is in the list's own box, for something that points at it.
 pub fn State.rect(s: State, id: str, now: u64) -> Option<ui.Rect> {
@@ -127,13 +132,19 @@ pub fn State.rect(s: State, id: str, now: u64) -> Option<ui.Rect> {
 
 /// Shows `items`, with `selected` chosen and `reveal` scrolled into view. "" is no row. Rows fold, move
 /// and grow to their new places from wherever they are.
-pub fn State.apply(mut s: State, move items: Vec<Item>, selected: str, reveal: str, now: u64) { s.change(move items, selected, reveal, now, !s.still) }
+pub fn State.apply(mut s: State, move items: Vec<Item>, selected: str, reveal: str, now: u64) {
+    s.change(move items, selected, reveal, now, if s.still { .AtOnce } else { .Moving })
+}
 /// The same at once.
-pub fn State.apply_now(mut s: State, move items: Vec<Item>, selected: str, reveal: str, now: u64) { s.change(move items, selected, reveal, now, false) }
+pub fn State.apply_now(mut s: State, move items: Vec<Item>, selected: str, reveal: str, now: u64) {
+    s.change(move items, selected, reveal, now, .AtOnce)
+}
 
-priv fn State.change(mut s: State, move items: Vec<Item>, selected: str, reveal: str, now: u64, wants: bool) {
+/// How rows get to their new places.
+@derive(Copy) priv enum Pace { Moving, AtOnce }
+priv fn State.change(mut s: State, move items: Vec<Item>, selected: str, reveal: str, now: u64, pace: Pace) {
     s.settle(now)
-    let animated = wants && !s.items.is_empty() && !items.is_empty() && s.held.view > 0.0
+    let animated = pace is .Moving && !s.items.is_empty() && !items.is_empty() && s.held.view > 0.0
     if s.selection != selected { s.focus_group = "" }
     if items != s.items {
         let at = s.offset(now)
@@ -143,17 +154,25 @@ priv fn State.change(mut s: State, move items: Vec<Item>, selected: str, reveal:
         if animated { s.keep_old(items, now) } else { s.mixes = [] }
         s.items = move items
         s.layout.set(s.items, animated, at, view)
-        s.start = if animated && s.layout.is_moving() { .Some(if now > LEAD_NS { now - LEAD_NS } else { 0 }) } else { .None }
+        s.start = if animated && s.layout.is_moving() {
+            .Some(if now > LEAD_NS { now - LEAD_NS } else { 0 })
+        } else {
+            .None
+        }
         s.slide = .None
         s.held.all = s.end()
-        if s.start.is_some() && at > 0.0 && anchor is .Some((id, key, origin)) && s.layout.index.lookup(id) is .Some(next) && s.layout.slots[next].key == key {
+        if s.start.is_some() && at > 0.0 && anchor is .Some((id, key, origin))
+            && s.layout.index.lookup(id) is .Some(next) && s.layout.slots[next].key == key {
             let by = s.layout.target_origin(next) - origin
-            if by != 0.0 { s.held.roll = .Rest { at }; s.slide = .Some((at, at + by)) }
+            if by != 0.0 {
+                s.held.roll = .Rest { at }
+                s.slide = .Some((at, at + by))
+            }
         }
         if s.start is .None && s.held.roll is .Rest { .. } { s.held.put(at) }
         if s.drag is .Some(d) && !s.layout.index.contains(d.id) { s.drag = .None }
         if s.rename is .Some(r) && !s.layout.index.contains(r.id) { s.rename = .None }
-    } else if !wants { s.finish() }
+    } else if pace is .AtOnce { s.finish() }
     s.selection = selected.clone()
     if !s.layout.index.contains(s.focus_group) { s.focus_group = "" }
     if !reveal.is_empty() { s.reveal(reveal, now) }
@@ -161,7 +180,11 @@ priv fn State.change(mut s: State, move items: Vec<Item>, selected: str, reveal:
 /// The first row in sight that stays: its id, slot and place.
 priv fn State.anchor(s: State, top: f32, view: f32) -> Option<(str, u64, f32)> {
     let r = s.layout.visible(top, top + view)
-    for i in r.start..r.end { if !s.layout.slots[i].retiring() { return .Some((s.layout.slots[i].item.id.clone(), s.layout.slots[i].key, s.layout.slots[i].origin)) } }
+    for i in r.start..r.end {
+        if !s.layout.slots[i].retiring() {
+            return .Some((s.layout.slots[i].item.id.clone(), s.layout.slots[i].key, s.layout.slots[i].origin))
+        }
+    }
     .None
 }
 /// The scrolled height once everything has settled.
@@ -174,9 +197,15 @@ priv fn State.keep_old(mut s: State, items: Vec<Item>, now: u64) {
     for item in items {
         let .Some(i) = s.layout.index.lookup(item.id) else { continue }
         let was = s.layout.slots[i].item
-        if was.title != item.title || was.subtitle != item.subtitle || was.detail != item.detail || was.symbol != item.symbol || was.trailing_symbol != item.trailing_symbol || was.indicator != item.indicator { old.push(was.clone()) }
+        let same = was.title == item.title && was.subtitle == item.subtitle && was.detail == item.detail
+            && was.symbol == item.symbol && was.trailing_symbol == item.trailing_symbol
+            && was.indicator == item.indicator
+        if !same { old.push(was.clone()) }
     }
-    if !old.is_empty() { s.mixes = move old; s.mixed_at = now }
+    if !old.is_empty() {
+        s.mixes = move old
+        s.mixed_at = now
+    }
 }
 
 /// Ends a fold that has run out. Call it before anything that reads the layout.
@@ -187,20 +216,34 @@ pub fn State.finish(mut s: State) {
     s.start = .None
     s.layout.advance(1.0)
     s.held.all = s.end()
-    if s.slide is .Some((_, to)) { s.held.put(to); s.slide = .None } else if s.held.roll is .Rest { at } { s.held.put(at) }
+    if s.slide is .Some((_, to)) {
+        s.held.put(to)
+        s.slide = .None
+    } else if s.held.roll is .Rest { at } {
+        s.held.put(at)
+    }
 }
 
 /// Scrolls to the first row, at once.
-pub fn State.scroll_to_top(mut s: State) { s.finish(); s.held.put(0.0) }
+pub fn State.scroll_to_top(mut s: State) {
+    s.finish()
+    s.held.put(0.0)
+}
 /// Scrolls just far enough to show a row.
 pub fn State.reveal(mut s: State, id: str, now: u64) {
     let .Some(i) = s.layout.index.lookup(id) else { return }
-    if s.held.view <= s.top { s.pending = id.clone(); return }
+    if s.held.view <= s.top {
+        s.pending = id.clone()
+        return
+    }
     s.pending = ""
     let from = s.offset(now)
     let desired = if s.slide is .Some((_, to)) { to } else { from }
     let to = s.shown_at(i, desired, s.held.view)
-    if s.start is .None { if to != from { s.held.put(to) }; return }
+    if s.start is .None {
+        if to != from { s.held.put(to) }
+        return
+    }
     // The scroll joins the fold where it is.
     let p = s.progress(now)
     s.slide = if to == from { .None } else { .Some((if p < 0.99 { (from - to * p) / (1.0 - p) } else { from }, to)) }
@@ -216,7 +259,10 @@ fn State.shown_at(s: State, i: u64, from: f32, h: f32) -> f32 {
 pub fn State.focus_id(s: State) -> ui.Id { s.box.child("rows") }
 /// A row's node, or the whole list for "".
 pub fn State.row_id(s: State, id: str) -> ui.Id {
-    match s.layout.index.lookup(id) { .Some(i) => s.focus_id().child("row${s.layout.slots[i].key}"), .None => s.focus_id() }
+    match s.layout.index.lookup(id) {
+        .Some(i) => s.focus_id().child("row${s.layout.slots[i].key}")
+        .None => s.focus_id()
+    }
 }
 /// The rows in sight that have a tooltip, and what it says. The owner shows them.
 pub fn State.tips(s: State, now: u64) -> Vec<(ui.Id, str)> {
@@ -225,7 +271,9 @@ pub fn State.tips(s: State, now: u64) -> Vec<(ui.Id, str)> {
     let r = s.layout.visible(from, from + s.held.view - s.top)
     for i in r.start..r.end {
         let item = s.layout.slots[i].item
-        if !item.tool_tip.is_empty() && !s.layout.slots[i].retiring() { out.push((s.row_id(item.id), item.tool_tip.clone())) }
+        if !item.tool_tip.is_empty() && !s.layout.slots[i].retiring() {
+            out.push((s.row_id(item.id), item.tool_tip.clone()))
+        }
     }
     out
 }

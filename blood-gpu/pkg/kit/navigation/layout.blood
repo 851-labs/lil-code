@@ -249,7 +249,13 @@ fn Layout.visible(l: Layout, top: f32, bottom: f32) -> SlotRange {
 @derive(Copy) struct Placed { slot: u64, y: f32, m: Metrics }
 
 fn Slot.at(s: Slot, progress: f32) -> Metrics {
-    if progress <= s.begins { s.from } else if progress >= s.ends { s.target } else { s.from.toward(s.target, (progress - s.begins) / (s.ends - s.begins)) }
+    if progress <= s.begins {
+        s.from
+    } else if progress >= s.ends {
+        s.target
+    } else {
+        s.from.toward(s.target, (progress - s.begins) / (s.ends - s.begins))
+    }
 }
 /// The slots that touch `top..bottom` at `progress`, without moving anything: `draw` can't change state.
 fn Layout.placed(l: Layout, progress: f32, top: f32, bottom: f32) -> Vec<Placed> {

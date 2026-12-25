@@ -3,9 +3,9 @@ namespace kit.navigation
 
 /// Edits the title of a row. Return and a click elsewhere keep the new one, Escape doesn't.
 pub fn State.begin_rename(mut s: State, id: str, mut cmds: ui.Cmds<Msg>) {
-    let .Some(item) = s.item(id) else { return }
+    let text = match s.item(id) { .Some(item) => item.title.clone(), .None => return }
     s.reveal(id, cmds.now())
-    s.rename = .Some(Rename { id: id.clone(), text: item.title.clone() })
+    s.rename = .Some(Rename { id: id.clone(), text: move text })
     cmds.focus(s.box.child("rename").child("field"))
 }
 
@@ -24,17 +24,25 @@ fn State.draw_editor(s: State, mut v: ui.View<Msg>, p: kit.Palette, w: f32, now:
     let .Some(r) = s.rename else { return }
     let .Some(at) = s.rect(r.id, now) else { return }
     let .Some(item) = s.item(r.id) else { return }
-    let k = s.marks(Look { item: item.clone(), m: Metrics.of(item), w })
-    let x = if item.role is .Heading { s.pad() + 12.0 } else { k.x + if item.symbol.is_empty() { 0.0 } else { 25.0 } } - 3.0
+    let k = s.marks(item, Metrics.of(item), w)
+    let x = s.title_x(item, k) - 3.0
     let y = at.y + k.mid - 10.0
     if y < s.top - 20.0 { return }
-    let hold = v.open_stack("rename", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: std.f32.max(0.0, y) } })
+    let hold = v.open_stack(
+        "rename", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: std.f32.max(0.0, y) } },
+    )
     let style = v.style(ui.Style {
-        bg: .Some(p.content), hover_bg: .Some(p.content), pressed_bg: .Some(p.content), color: .Some(p.label), caret_ink: .Some(p.accent)
-        font: ui.Font.sized(kit.BODY, ui.FACE_REGULAR), radius: 5.0, border_w: 1.0, border: .Some(p.accent), pad: ui.Insets { left: 5.0, top: 2.0, right: 5.0, bottom: 2.0 }
+        bg: .Some(p.content), hover_bg: .Some(p.content), pressed_bg: .Some(p.content)
+        color: .Some(p.label), caret_ink: .Some(p.accent), font: ui.Font.sized(kit.BODY, ui.FACE_REGULAR)
+        radius: 5.0, border_w: 1.0, border: .Some(p.accent)
+        pad: ui.Insets { left: 5.0, top: 2.0, right: 5.0, bottom: 2.0 }
     })
     let id = v.scope_id().child("field")
-    v.field("field", "Name", r.text, ui.FieldSpec { w: .Fixed(std.f32.max(40.0, k.end - x + 2.0)), h: .Fixed(20.0), style }, |move text: str| -> Msg { .Edit(move text) })
+    v.field(
+        "field", "Name", r.text,
+        ui.FieldSpec { w: .Fixed(std.f32.max(40.0, k.end - x + 2.0)), h: .Fixed(20.0), style },
+        |move text: str| -> Msg { .Edit(move text) },
+    )
     v.on_key(.Enter, ui.Mods {}, .EditDone(true))
     v.on_key(.Escape, ui.Mods {}, .EditDone(false))
     let here = v.is_focused(id)
