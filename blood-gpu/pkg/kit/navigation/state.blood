@@ -90,6 +90,11 @@ fn State.clock(s: State, now: u64) -> f32 {
 }
 fn State.progress(s: State, now: u64) -> f32 { if s.calm { 1.0 } else { s.clock(now) } }
 
+/// How tall the list is drawn.
+pub fn State.height(s: State) -> f32 { s.held.view }
+/// How much of the list is out of sight above, for the edge of what lies over it.
+pub fn State.above(s: State, now: u64) -> f32 { s.offset(now) }
+
 /// Everything the list scrolls over, in this moment.
 fn State.extent(s: State, now: u64) -> f32 { s.top + std.f32.ceil(if s.start.is_some() { s.layout.height_at(s.progress(now)) } else { s.layout.height() }) + s.pad() }
 /// How far the rows are scrolled up in a window `h` tall.
@@ -106,7 +111,7 @@ pub fn State.items(s: State) -> [Item] { s.items.view_of() }
 /// The selected row, or "" while it is folded away.
 pub fn State.selected(s: State) -> view str { if s.layout.index.contains(s.selection) { s.selection[0..] } else { "" } }
 /// The row the keyboard is on.
-fn State.active(s: State) -> view str { if s.focus_group.is_empty() { s.selected() } else { s.focus_group[0..] } }
+pub fn State.active(s: State) -> view str { if s.focus_group.is_empty() { s.selected() } else { s.focus_group[0..] } }
 fn State.item(s: State, id: str) -> Option<Item> {
     let .Some(i) = s.layout.index.lookup(id) else { return .None }
     .Some(s.layout.slots[i].item.clone())

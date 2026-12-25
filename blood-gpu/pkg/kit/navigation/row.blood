@@ -40,7 +40,12 @@ fn State.draw_row(s: State, mut v: ui.View<Msg>, p: kit.Palette, row: Placed, w:
     v.end(move g)
     if !live { v.decorative(); return }
     v.describe_name(item.spoken())
-    if item.is_label() { v.describe_role(.Heading); return }
+    if item.is_label() {
+        v.describe_role(.Heading)
+        // The pointer has to find it for its tooltip.
+        if !item.tool_tip.is_empty() { v.on_input(|move _e| -> ui.Reply<Msg> { .Pass }); v.skip_tab() }
+        return
+    }
     let open: u8 = if item.expanded == .Some(true) { ui.EXPANDED } else { 0 }
     v.describe(open | if l.selected { ui.SELECTED } else { 0 }, "")
     if editing { return }
@@ -80,7 +85,7 @@ fn State.draw_face(s: State, mut v: ui.View<Msg>, p: kit.Palette, l: Look, now: 
     let marks: Vec<Mark> = []
     if !item.trailing_symbol.is_empty() && !l.acting { marks.push(Mark { key: "trailing", symbol: item.trailing_symbol.clone(), x: end - 16.0, box: 16.0, pt: 12.0, ink: quiet }); end -= 23.0 }
     if !item.indicator.is_empty() && !l.acting {
-        marks.push(Mark { key: "indicator", symbol: item.indicator.clone(), x: end - 16.0, box: 16.0, pt: if item.indicator == "circle.fill" { 7.0 } else { 12.0 }, ink: chosen ?? item.indicator_color ?? p.secondary })
+        marks.push(Mark { key: "indicator", symbol: item.indicator.clone(), x: end - 16.0, box: 16.0, pt: if item.indicator == "circle.fill" { 7.0 } else { 12.0 }, ink: chosen ?? item.indicator_ink.color(p) })
         end -= 21.0
     }
     let heading = item.role is .Heading
@@ -171,6 +176,8 @@ fn fitted<Msg>(mut v: ui.View<Msg>, words: str, font: ui.Font, room: f32, middle
     let line = whole.lines[0]
     let front = if middle { left / 2.0 } else { left }
     let a = words.floor_char_boundary(v.rich_offset(whole, words, spans, line, front).to_u64())
+    // The nearest place can be past the end.
+    while a > 0 && v.measure_text(words[0..a], font) > front { a = words.floor_char_boundary(a - 1) }
     if !middle { return "${words[0..a]}…" }
     let z = words.floor_char_boundary(v.rich_offset(whole, words, spans, line, line.w - front).to_u64())
     "${words[0..a]}…${words[std.num.max(a, z)..]}"

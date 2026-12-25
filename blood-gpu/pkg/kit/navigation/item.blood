@@ -11,6 +11,10 @@ namespace kit.navigation
 /// Where a dragged row can land in a group: nowhere, at a place among its rows, or only somewhere in it.
 @derive(Copy, Eq) pub enum Drops { Nowhere, Among, Into }
 
+/// The color of an indicator, in whatever look the list is drawn.
+@derive(Copy, Eq) pub enum Ink { Quiet, Accent, Orange, Red }
+fn Ink.color(k: Ink, p: kit.Palette) -> ui.Color { match k { .Quiet => p.secondary, .Accent => p.accent, .Orange => p.orange, .Red => p.red } }
+
 /// Fields left out keep the plain look. An `expanded` of `.None` means the row can't be opened.
 @derive(Eq) pub struct Item {
     pub id: str
@@ -22,8 +26,7 @@ namespace kit.navigation
     pub detail: str = ""
     pub trailing_symbol: str = ""
     pub indicator: str = ""
-    /// `.None` is the secondary label color, here and in `symbol_color`.
-    pub indicator_color: Option<ui.Color> = .None
+    pub indicator_ink: Ink = Ink.Quiet
     /// What a tooltip says after a moment over the row. See `State.tips`.
     pub tool_tip: str = ""
     /// Spoken name. Falls back to `title`.
@@ -33,6 +36,7 @@ namespace kit.navigation
     pub indentation: f32 = 0.0
     pub secondary: bool = false
     pub truncates_middle: bool = false
+    /// `.None` is the secondary label color.
     pub symbol_color: Option<ui.Color> = .None
     pub symbol_size: f32 = kit.BODY
     pub actions: Vec<Action> = []

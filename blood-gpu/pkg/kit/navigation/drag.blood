@@ -34,6 +34,9 @@ fn Drag.y(d: Drag) -> f32 { d.from_y + d.dy }
 /// A row is under the hand.
 fn State.carries(s: State) -> bool { match s.drag { .Some(d) => d.home is .None, .None => false } }
 
+/// The row under the hand, or "".
+pub fn State.carried(s: State) -> str { if s.carries() && s.drag is .Some(d) { d.id.clone() } else { "" } }
+
 fn State.drag_to(mut s: State, id: str, row: ui.Rect, grab: f32, dx: f32, dy: f32, wide: f32, now: u64, mut cmds: ui.Cmds<Msg>) {
     if !s.drags { return }
     if !s.carries() {

@@ -79,6 +79,14 @@ pub fn over<Msg>(mut v: ui.View<Msg>, key: str, h: f32, above: f32, p: kit.Palet
     if shown <= 0.0 { return }
     edge(mut v, key, h, edge_tint(p), p, true, shown)
 }
+/// The same on the material of a pane, where no line ends it.
+pub fn over_pane<Msg>(mut v: ui.View<Msg>, key: str, h: f32, above: f32) {
+    let shown = std.f32.smoothstep(0.0, 16.0, above)
+    if shown <= 0.0 { return }
+    let g = v.open_col(key, ui.Box { h: .Fill, style: v.style(ui.Style { opacity: shown }) })
+    v.rect("blur", ui.Box { h: .Fixed(h), style: v.style(ui.Style { bg: .Some(ui.Color.clear()), frost: 1.0 }) })
+    v.end(move g)
+}
 
 /// The blur under a bar and the hairline past it. The engine shows both once content is under them.
 fn edge<Msg>(mut v: ui.View<Msg>, key: str, h: f32, tint: ui.Color, p: kit.Palette, top: bool, shown: f32) {
