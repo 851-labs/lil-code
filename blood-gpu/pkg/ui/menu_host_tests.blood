@@ -2,7 +2,7 @@
 namespace ui.menu_host_tests
 
 @derive(Eq, Show)
-priv enum Msg { Row(u64), Chose(str), Click, PopUp, Files, Asked, Alert, Deleted, Bar, Bad, Dismiss }
+priv enum Msg { Row(u64), Chose(str), Click, PopUp, Files, Asked, Alert, Deleted, Bar, LongBar, Bad, Dismiss }
 
 priv struct State {
     log: Vec<str> = []
@@ -21,7 +21,7 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
             v.on_menu(.Row(i))
         }
         v.button_box("model", "Model", .Fixed(200.0), .Fixed(40.0), ui.StyleId.none(), .PopUp)
-        v.opens_menu(.PopUp)
+        v.opens_menu(.PopUp, .PopUp)
         v.field("draft", "Draft", s.text, ui.FieldSpec {}, |move t: str| -> Msg { .Chose(move t) })
         // A page in a scope of its own, as the gallery has them.
         v.scope("page", |move m: str| -> Msg { .Chose(move m) }) { mut v =>
@@ -72,6 +72,11 @@ priv fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
         .Bar => {
             let m = ui.Menu.new<Msg>()
             m.menu("File") { mut f => f.item("Open…", .Files); f.key(ui.cmd("o")) }
+            cmds.menu_bar(move m)
+        }
+        .LongBar => {
+            let m = ui.Menu.new<Msg>()
+            m.menu("File") { mut f => f.item("Delete", .Deleted); f.item("Open…", .Files); f.key(ui.cmd("o")) }
             cmds.menu_bar(move m)
         }
         .Dismiss => cmds.dismiss_menu()
@@ -217,6 +222,34 @@ test "VoiceOver's menu command opens the menu of its control" {
     assert d.w.menus.owner == row_id(1)
 }
 
+priv fn Desk.voice(mut d: Desk, action: u32, id: ui.Id) {
+    d.host(ui.engine.EV_A11Y_ACTION, action, (id.bits & 0xFFFF_FFFFu64).to_u32().to_i32(), (id.bits >> 32).to_u32().to_i32())
+}
+
+test "VoiceOver's press opens the menu on its button, wherever the focus is" {
+    for typing in [false, true] {
+        let d = Desk.open()
+        if typing {
+            d.host(ui.engine.EV_DOWN, 0u32, 30 * 16, 130 * 16)
+            d.host(ui.engine.EV_UP, 0u32, 30 * 16, 130 * 16)
+            assert d.w.focused() == ui.key("root").child("draft")
+        }
+        let model = ui.key("root").child("model")
+        d.voice(ui.engine.A11Y_ACT_PRESS, model)
+        assert d.w.menus.owner == model
+        let pointer = match d.w.menus.errands[0] { .Popup { pointer, .. } => pointer, _ => Option<(f32, f32)>.Some((0.0, 0.0)) }
+        assert pointer is .None
+        assert d.w.menus.trigger is .None
+    }
+}
+
+test "a screen reader hears which controls open a menu" {
+    let d = Desk.open()
+    assert std.text.ends_with(d.w.a11y.speak(row_id(0)), ", has a menu")
+    assert std.text.ends_with(d.w.a11y.speak(ui.key("root").child("model")), ", pop-up")
+    assert !std.text.contains(d.w.a11y.speak(ui.key("root").child("draft")), "menu")
+}
+
 test "an alert answers with its button's message, once" {
     let d = Desk.open()
     d.send(.Alert)
@@ -252,8 +285,29 @@ test "a damaged answer stops at the last whole path" {
 test "the menu bar answers every time" {
     let d = Desk.open()
     d.send(.Bar)
-    for _ in 0..2u64 { d.answer(ui.engine.ANSWER_BAR, 1, 0u32) }
+    for _ in 0..2u64 { d.answer(ui.engine.ANSWER_BAR, 1, d.w.menus.bar_token) }
     assert d.w.menus.dialogs.len() == 2
+}
+
+test "a choice from a menu bar that has changed sends nothing" {
+    let d = Desk.open()
+    d.send(.Bar)
+    let old = d.w.menus.bar_token
+    d.send(.LongBar)
+    d.answer(ui.engine.ANSWER_BAR, 1, old)
+    assert d.s.log.is_empty() && d.w.menus.dialogs.is_empty()
+    d.answer(ui.engine.ANSWER_BAR, 1, d.w.menus.bar_token)
+    assert d.s.log == ["deleted"]
+}
+
+test "the same menu bar again keeps its shortcuts" {
+    let d = Desk.open()
+    d.send(.Bar)
+    let old = d.w.menus.bar_token
+    d.send(.Bar)
+    assert d.w.menus.bar_token == old
+    d.answer(ui.engine.ANSWER_BAR, 1, old)
+    assert d.w.menus.dialogs.len() == 1
 }
 
 test "menus open at the pointer, under a control or over it" {

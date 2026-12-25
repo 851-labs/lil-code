@@ -100,7 +100,8 @@ pub fn Cmds.pull_down<Msg>(mut c: ui.Cmds<Msg>, move menu: ui.Menu<Msg>) { c.ask
 pub fn Cmds.pop_up<Msg>(mut c: ui.Cmds<Msg>, move menu: ui.Menu<Msg>) { c.ask_menu(.Popup(.PopUp), move menu) }
 
 /// Makes `menu` the app's menu bar. Every node at its top level is a submenu, the app's own first.
-/// Send it again when a title, a check mark or an enabled state changes.
+/// Send it again when a title, a check mark or an enabled state changes. While a sheet is open only
+/// the standard commands work, and a shortcut pressed as the bar changes does nothing.
 pub fn Cmds.menu_bar<Msg>(mut c: ui.Cmds<Msg>, move menu: ui.Menu<Msg>) { c.ask_menu(.Bar, move menu) }
 
 /// Closes the open menu.
@@ -136,14 +137,18 @@ pub fn Cmds.paths<Msg>(c: ui.Cmds<Msg>) -> [str] { c.answers.view_of() }
 /// Sends `msg` when the person asks for the context menu of the node just closed: a right click, a
 /// Control-click, or Shift-F10, Control-Return or the menu key while it has the keyboard's focus. The
 /// focus stays where it was. Answer with `Cmds.context_menu`.
-pub fn View.on_menu<Msg>(mut v: ui.View<Msg>, move msg: Msg) { v.take_menu_input(false, move msg) }
+pub fn View.on_menu<Msg>(mut v: ui.View<Msg>, move msg: Msg) { v.take_menu_input(.Context, move msg) }
 
-/// Makes the button just closed open a menu, as a pop-up button does: on the press rather than the
-/// release, and with the up and down arrows. Give the button the same `msg`, for Space and Return.
-pub fn View.opens_menu<Msg>(mut v: ui.View<Msg>, move msg: Msg) { v.take_menu_input(true, move msg) }
+/// Makes the button just closed open a menu on the press rather than the release, and with the up and
+/// down arrows. Give the button the same `msg`, for Space and Return. `style` is the one the menu opens
+/// with, so a screen reader can say what kind of button it is.
+pub fn View.opens_menu<Msg>(mut v: ui.View<Msg>, style: ui.MenuStyle, move msg: Msg) { v.take_menu_input(style, move msg) }
 
-priv fn View.take_menu_input<Msg>(mut v: ui.View<Msg>, press: bool, move msg: Msg) {
+priv fn View.take_menu_input<Msg>(mut v: ui.View<Msg>, style: ui.MenuStyle, move msg: Msg) {
     if !ui.engine.mark_input_last(mut v) { return }
+    let flags: u8 = match style { .Context => ui.HAS_MENU, .PullDown => ui.MENU_BUTTON, .PopUp => ui.HAS_MENU | ui.MENU_BUTTON }
+    ui.engine.insert_mark_sorted(mut v.decl, ui.engine.Mark { node: v.last_closed, flags, value_at: 0u32, value_len: 0u32 })
+    let press = !(style is .Context)
     let .Some(ev) = ui.engine.take_input_event(mut v) else { return }
     if ui.engine.asks_for_menu(ev, press) {
         v.reply = .Some(move msg)
@@ -256,10 +261,12 @@ struct MenuDesk<Msg> {
     errands: Vec<ui.engine.Errand> = []
     token: u32 = 0u32
     popup_token: u32 = 0u32
+    bar_token: u32 = 0u32
+    bar_wire: std.bytes.Bytes
     answers: Vec<str> = []
 }
 
-fn MenuDesk.new<Msg>() -> MenuDesk<Msg> { MenuDesk<Msg> {} }
+fn MenuDesk.new<Msg>() -> MenuDesk<Msg> { MenuDesk<Msg> { bar_wire: std.bytes.Bytes.new() } }
 
 fn asks_for_menu(ev: ui.InputEvent, press: bool) -> bool {
     match ev.kind {
@@ -350,8 +357,13 @@ fn take_asks<Msg>(mut w: ui.Scene<Msg>, mut sink: ui.Cmds<Msg>) {
                 w.eph.input_grip = .None
             }
             .Bar => {
+                // The same menus again keep their number, so a shortcut on its way still counts.
+                if !(w.menus.bar is .Some(_)) || w.menus.bar_wire.view_of() != wire.view_of() {
+                    w.menus.bar_token = token
+                    w.menus.bar_wire = wire.clone()
+                }
                 w.menus.bar = .Some(move offer)
-                w.menus.errands.push(.Ask { kind: ASK_BAR, token, wire: move wire })
+                w.menus.errands.push(.Ask { kind: ASK_BAR, token: w.menus.bar_token, wire: move wire })
             }
             .Alert => {
                 w.menus.dialogs.push(Dialog<Msg> { token, files: false, offer: move offer })
@@ -387,6 +399,8 @@ fn menu_answer<Msg: std.Clone>(mut w: ui.Scene<Msg>, ev: HostEvent) -> Option<Ms
         }
         ANSWER_BAR => {
             let .Some(m) = w.menus.bar else { return .None }
+            // Chosen in a bar that has since changed: its numbers mean other commands now.
+            if token != w.menus.bar_token { return .None }
             m.message(id)
         }
         ANSWER_DIALOG => {

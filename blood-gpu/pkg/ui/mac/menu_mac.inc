@@ -235,6 +235,11 @@ static struct { NSMenu *menu; uint64_t host; uint32_t token; bool wanted, answer
 
 static void paint_menu_item(NSMenuItem *item, UiMenuPick *pick, bool red);
 
+static NSWindow *host_window(uint64_t host) {
+    BORROW_SHELL(s, host);
+    return s ? s->window : nil;
+}
+
 @interface UiMenuTarget : NSObject <NSMenuDelegate, NSMenuItemValidation>
 @end
 @implementation UiMenuTarget
@@ -248,7 +253,9 @@ static void paint_menu_item(NSMenuItem *item, UiMenuPick *pick, bool red);
 }
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
     UiMenuPick *pick = item.representedObject;
-    return ![pick isKindOfClass:[UiMenuPick class]] || pick.enabled;
+    if (![pick isKindOfClass:[UiMenuPick class]]) return YES;
+    // A sheet has to be answered before the app does anything else.
+    return pick.enabled && !(pick.kind == UI_ANSWER_BAR && host_window(pick.host).attachedSheet);
 }
 // Red would be hard to read on the selection, so the chosen row takes the menu's own color.
 - (void)menu:(NSMenu *)menu willHighlightItem:(NSMenuItem *)item {
@@ -290,6 +297,7 @@ static NSString *menu_key(uint32_t code) {
 }
 
 static NSString *g_app_title;
+enum { kServicesTag = -17 };
 
 static NSMenuItem *standard_item(uint32_t command) {
     static const struct { const char *title, *action, *key; bool shift, option, control, names_app; } all[] = {
@@ -299,6 +307,7 @@ static NSMenuItem *standard_item(uint32_t command) {
         { "Show All", "unhideAllApplications:", "" }, { "Quit ", "cmdQuit:", "q", .names_app = true },
         { "Close", "performClose:", "w" }, { "Minimize", "performMiniaturize:", "m" }, { "Zoom", "performZoom:", "" },
         { "Enter Full Screen", "toggleFullScreen:", "f", .control = true }, { "Bring All to Front", "arrangeInFront:", "" },
+        { "About ", "orderFrontStandardAboutPanel:", "", .names_app = true }, { "Services", "submenuAction:", "" },
     };
     if (command == 0 || command > sizeof all / sizeof *all) return nil;
     typeof(all[0]) row = all[command - 1];
@@ -308,6 +317,10 @@ static NSMenuItem *standard_item(uint32_t command) {
     item.keyEquivalentModifierMask = NSEventModifierFlagCommand | (row.shift ? NSEventModifierFlagShift : 0)
         | (row.option ? NSEventModifierFlagOption : 0) | (row.control ? NSEventModifierFlagControl : 0);
     if (command == 10) item.target = g_app_delegate;
+    if (command == 17) {
+        item.submenu = [[NSMenu alloc] initWithTitle:title];
+        item.tag = kServicesTag;
+    }
     return item;
 }
 
@@ -357,6 +370,7 @@ static NSMenu *read_menu(Wire *w, NSString *title, uint64_t host, uint32_t kind,
 static NSMenu *menu_from_wire(NSData *data, uint64_t host, uint32_t kind, uint32_t token) {
     Wire w = { .at = data.bytes, .end = (const uint8_t *)data.bytes + data.length };
     if (wire_number(&w, 1) != 2) return nil;  // MENU_WIRE_VERSION
+    if (!g_app_title) g_app_title = NSApp.mainMenu.itemArray.firstObject.submenu.title;
     NSMenu *menu = read_menu(&w, @"", host, kind, token);
     return w.bad ? nil : menu;
 }
@@ -373,21 +387,53 @@ static NSMenuItem *find_item(NSMenu *menu, uint32_t number) {
 
 // ---- Errands: sheets and the menu bar, for the start of the next poll
 
-static NSMutableArray<void (^)(void)> *g_errands;
+@interface UiErrand : NSObject
+@property uint64_t sheet;  // The window that a dialog opens on, or 0 for the menu bar.
+@property (copy) void (^run)(void);
+@end
+@implementation UiErrand
+@end
+
+static NSMutableArray<UiErrand *> *g_errands;
+static NSMutableSet<NSNumber *> *g_sheets;  // Windows with a dialog that has not answered.
 static void (^g_open_popup)(void);
 
-static void add_errand(void (^errand)(void)) {
+static void add_errand(uint64_t sheet, void (^run)(void)) {
     if (!g_errands) g_errands = [NSMutableArray array];
+    UiErrand *errand = [[UiErrand alloc] init];
+    errand.sheet = sheet;
+    errand.run = run;
     [g_errands addObject:errand];
 }
 
-// Runs what `ask` left behind. An open menu keeps it waiting.
+// A window shows one sheet at a time. AppKit drops a file panel asked for under another sheet.
+static bool sheet_must_wait(uint64_t host) {
+    NSWindow *window = host ? host_window(host) : nil;
+    return window && (window.attachedSheet || [g_sheets containsObject:@(host)]);
+}
+
+static void sheet_opens(uint64_t host) {
+    static id watcher;
+    // The answer comes before the sheet is gone, so the next dialog waits for this.
+    if (!watcher) watcher = [NSNotificationCenter.defaultCenter addObserverForName:NSWindowDidEndSheetNotification object:nil queue:nil
+        usingBlock:^(NSNotification *n) { (void)n; if (g_errands.count) post_wakeup_event(); }];
+    if (!g_sheets) g_sheets = [NSMutableSet set];
+    [g_sheets addObject:@(host)];
+}
+
+static void sheet_answers(uint64_t host, uint32_t id, uint32_t token) {
+    [g_sheets removeObject:@(host)];
+    push_answer(host, UI_ANSWER_DIALOG, id, token);
+}
+
+// Runs what `ask` left behind. An open menu keeps it waiting, and an open sheet the next one.
 static void run_host_errands(void) {
-    while (g_errands.count > 0 && !g_appkit.busy) {
+    for (NSUInteger i = 0; i < g_errands.count && !g_appkit.busy;) {
         @autoreleasepool {
-            void (^errand)(void) = g_errands.firstObject;
-            [g_errands removeObjectAtIndex:0];
-            errand();
+            UiErrand *errand = g_errands[i];
+            if (sheet_must_wait(errand.sheet)) { i++; continue; }
+            [g_errands removeObjectAtIndex:i];
+            errand.run();
         }
     }
 }
@@ -475,34 +521,47 @@ static void end_menu_tracking(void) {
 
 // ---- The menu bar
 
+// The items whose keys belong to the text that Metal draws. The app's own items beside them do not.
+static bool is_editing_item(NSMenuItem *item) {
+    SEL a = item.action;
+    return a == @selector(undo:) || a == @selector(redo:) || a == @selector(cut:) || a == @selector(copy:)
+        || a == @selector(paste:) || a == @selector(selectAll:);
+}
+
 static void set_menu_bar(uint64_t host, uint32_t token, NSData *wire) {
-    if (!g_app_title) g_app_title = NSApp.mainMenu.itemArray.firstObject.submenu.title;
+    static uint64_t shown_host;
+    static uint32_t shown_token;
+    if (host == shown_host && token == shown_token) return;
     NSMenu *bar = menu_from_wire(wire, host, UI_ANSWER_BAR, token);
     if (!bar) return;
+    shown_host = host;
+    shown_token = token;
     g_edit_menu = nil;
+    g_edit_app_items = nil;
     g_close_menu_item = nil;
-    NSMenu *windows = nil;
+    NSMenu *windows = nil, *services = nil;
     for (NSMenuItem *top in bar.itemArray) {
         for (NSMenuItem *item in top.submenu.itemArray) {
             if (item.action == @selector(copy:)) g_edit_menu = top.submenu;
             if (item.action == @selector(performClose:)) g_close_menu_item = item;
             if (item.action == @selector(performMiniaturize:)) windows = top.submenu;
+            if (item.submenu && item.tag == kServicesTag) services = item.submenu;
         }
+    }
+    if (g_edit_menu) {
+        g_edit_app_items = [[NSMenu alloc] initWithTitle:g_edit_menu.title];
+        for (NSMenuItem *item in g_edit_menu.itemArray) if (!is_editing_item(item)) [g_edit_app_items addItem:[item copy]];
     }
     g_close_menu_tabbed = false;
     g_close_menu_desired = false;
     NSApp.mainMenu = bar;
     if (windows) NSApp.windowsMenu = windows;
+    if (services) NSApp.servicesMenu = services;
 }
 
 // ---- Alerts and file panels
 
 static NSMutableDictionary<NSNumber *, NSData *> *g_answers;
-
-static NSWindow *sheet_parent(uint64_t host) {
-    BORROW_SHELL(s, host);
-    return s ? s->window : nil;
-}
 
 static void open_alert(uint64_t host, uint32_t token, NSData *wire) {
     Wire w = { .at = wire.bytes, .end = (const uint8_t *)wire.bytes + wire.length };
@@ -516,11 +575,12 @@ static void open_alert(uint64_t host, uint32_t token, NSData *wire) {
         if (role == 1) button.keyEquivalent = @"\033";
         button.hasDestructiveAction = role == 2;
     }
-    NSWindow *window = sheet_parent(host);
+    NSWindow *window = host_window(host);
     if (w.bad || !window) { push_answer(host, UI_ANSWER_DIALOG, 0, token); return; }
     alert.window.appearance = window.effectiveAppearance;
+    sheet_opens(host);
     [alert beginSheetModalForWindow:window completionHandler:^(NSModalResponse code) {
-        push_answer(host, UI_ANSWER_DIALOG, code >= NSAlertFirstButtonReturn ? (uint32_t)(code - NSAlertFirstButtonReturn + 1) : 0, token);
+        sheet_answers(host, code >= NSAlertFirstButtonReturn ? (uint32_t)(code - NSAlertFirstButtonReturn + 1) : 0, token);
     }];
 }
 
@@ -533,7 +593,7 @@ static void open_files(uint64_t host, uint32_t token, NSData *wire) {
         UTType *type = [UTType typeWithFilenameExtension:wire_text(&w, 4)];
         if (type) [types addObject:type];
     }
-    NSWindow *window = sheet_parent(host);
+    NSWindow *window = host_window(host);
     if (w.bad || !window) { push_answer(host, UI_ANSWER_DIALOG, 0, token); return; }
     NSSavePanel *panel = (flags & 1) ? [NSSavePanel savePanel] : [NSOpenPanel openPanel];
     if (!(flags & 1)) {
@@ -548,6 +608,7 @@ static void open_files(uint64_t host, uint32_t token, NSData *wire) {
     if (name.length) panel.nameFieldStringValue = name;
     if (types.count) panel.allowedContentTypes = types;
     panel.appearance = window.effectiveAppearance;
+    sheet_opens(host);
     [panel beginSheetModalForWindow:window completionHandler:^(NSModalResponse code) {
         if (code == NSModalResponseOK) {
             NSArray<NSURL *> *urls = [panel isKindOfClass:[NSOpenPanel class]] ? ((NSOpenPanel *)panel).URLs : panel.URL ? @[ panel.URL ] : @[];
@@ -561,7 +622,7 @@ static void open_files(uint64_t host, uint32_t token, NSData *wire) {
             if (!g_answers) g_answers = [NSMutableDictionary dictionary];
             g_answers[@(token)] = paths;
         }
-        push_answer(host, UI_ANSWER_DIALOG, code == NSModalResponseOK, token);
+        sheet_answers(host, code == NSModalResponseOK, token);
     }];
 }
 
@@ -572,7 +633,7 @@ uint64_t blood_ui_ask(uint64_t host, uint64_t kind, uint64_t token, const uint8_
     }
     watch_menu_tracking();
     NSData *wire = [NSData dataWithBytes:bytes length:len];
-    add_errand(^{
+    add_errand(kind == UI_ASK_BAR ? 0 : host, ^{
         if (kind == UI_ASK_BAR) set_menu_bar(host, (uint32_t)token, wire);
         else if (kind == UI_ASK_ALERT) open_alert(host, (uint32_t)token, wire);
         else if (kind == UI_ASK_FILES) open_files(host, (uint32_t)token, wire);

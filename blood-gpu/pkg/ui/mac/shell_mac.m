@@ -215,6 +215,7 @@ typedef struct MacShell {
 static UiHostTable     g_shells = UI_HOST_TABLE_INIT;
 static UiAppDelegate  *g_app_delegate = nil;
 static NSMenu         *g_edit_menu = nil;
+static NSMenu         *g_edit_app_items = nil;  // What the app added to it (menu_mac.inc).
 static NSMenuItem     *g_close_menu_item = nil;
 static bool            g_close_menu_tabbed = false;
 static bool            g_close_menu_desired = false;
@@ -2199,7 +2200,7 @@ static bool event_is_close_key(NSEvent *e) {
     return e.keyCode == 13; // kVK_ANSI_W: covers non-Latin layouts where AppKit falls back to ANSI keyCode.
 }
 
-// Dispatches a Cmd key equivalent through the main menu bar, skipping the Edit submenu when a
+// Dispatches a Cmd key equivalent through the main menu bar, skipping the standard Edit items when a
 // Blood view (or an active Blood overlay) owns the key so Cmd+Z/X/C/V/A stay routed to Blood
 // fields rather than being swallowed by AppKit or an obscured hosted sibling view. When
 // `skip_close_key` is true (a Cmd chord addressed to a non-key tabbed window), skips the Window
@@ -2211,7 +2212,8 @@ static bool menu_bar_perform_key(NSEvent *e, bool skip_close_key) {
         ? g_close_menu_item.menu : nil;
     for (NSMenuItem *top in bar.itemArray) {
         NSMenu *sub = top.submenu;
-        if (!sub || sub == g_edit_menu || sub == skip_menu) continue;
+        if (sub == g_edit_menu) sub = g_edit_app_items;
+        if (!sub || sub == skip_menu) continue;
         if ([sub performKeyEquivalent:e]) return true;
     }
     return false;

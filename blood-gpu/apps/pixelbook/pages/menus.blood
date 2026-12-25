@@ -9,6 +9,7 @@ pub enum Msg {
     ListMenu, Group(u64), Show(u64), NewSection
     ModelMenu, Model(u64)
     NewMenu, NewThread, NewWindow
+    Settings, Find
     Discard, Discarded, Kept
     AddProject, ProjectAdded, Save, Saved
     Finish
@@ -71,9 +72,9 @@ pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
                     text(mut v, "Menus under a control", kit.CAPTION, ui.FACE_SEMIBOLD, p.secondary)
                     v.row("buttons", ui.Box { gap: 10.0 }) { mut v =>
                         control("model", MODELS[s.model], "", "chevron.up.chevron.down", 168.0, p, .ModelMenu, mut v)
-                        v.opens_menu(.ModelMenu)
+                        v.opens_menu(.PopUp, .ModelMenu)
                         control("new", "New", "plus", "chevron.down", 88.0, p, .NewMenu, mut v)
-                        v.opens_menu(.NewMenu)
+                        v.opens_menu(.PullDown, .NewMenu)
                     }
                 }
                 v.col("dialogs", ui.Box { gap: 10.0 }) { mut v =>
@@ -132,25 +133,29 @@ fn thread_menu(s: State, i: u64) -> ui.Menu<Msg> {
     m.item("Rename…", .Rename(i)); m.symbol("pencil")
     m.item(if t.pinned { "Unpin" } else { "Pin" }, .Pin(i)); m.symbol(if t.pinned { "pin.slash" } else { "pin" })
     m.menu_with("Move to Section", "folder") { mut sub =>
-        for n in 0..SECTIONS.len() { sub.item(SECTIONS[n], .Move(i, n)); sub.checked(t.section == n) }
+        for n in 0..SECTIONS.len() { sub.item(SECTIONS[n], .Move(i, n)); sub.checked(!t.pinned && t.section == n) }
         sub.line()
         sub.item("New Section…", .NewSection); sub.symbol("folder.badge.plus")
     }
-    m.line()
     m.item("Move Up", .Shift(i, true)); m.symbol("arrow.up"); m.enabled(i > 0)
     m.item("Move Down", .Shift(i, false)); m.symbol("arrow.down"); m.enabled(i + 1 < s.threads.len())
+    m.item("Archive", .Archive(i)); m.symbol("archivebox"); m.enabled(!t.running)
     m.line()
-    m.item("Archive", .Archive(i)); m.symbol("archivebox"); m.destructive()
+    list_items(s, mut m)
     m
 }
 
 fn list_menu(s: State) -> ui.Menu<Msg> {
     let m = ui.Menu.new<Msg>()
+    list_items(s, mut m)
+    m
+}
+
+fn list_items(s: State, mut m: ui.Menu<Msg>) {
     m.item("New Section…", .NewSection); m.symbol("folder.badge.plus")
     m.line()
     group_menu(s, mut m)
     property_menu(s, mut m)
-    m
 }
 
 fn group_menu(s: State, mut m: ui.Menu<Msg>) {
@@ -184,13 +189,23 @@ fn new_menu() -> ui.Menu<Msg> {
     m.item("New Window", .NewWindow); m.key(ui.cmd_shift("n")); m.symbol("macwindow.badge.plus")
     m.line()
     m.item("New Section…", .NewSection); m.symbol("folder.badge.plus")
+    m.line()
+    m.item("Discard Draft…", .Discard); m.symbol("trash"); m.destructive()
     m
 }
 
 /// The bar shares its menus with the page, so a check mark is right in both.
 fn menu_bar(s: State) -> ui.Menu<Msg> {
     let m = ui.Menu.new<Msg>()
-    m.menu("Pixelbook") { mut a => a.standard(.Hide); a.standard(.HideOthers); a.standard(.ShowAll); a.line(); a.standard(.Quit) }
+    m.menu("Pixelbook") { mut a =>
+        a.standard(.About)
+        a.line()
+        a.item("Settings…", .Settings); a.key(ui.cmd(",")); a.symbol("gear")
+        a.line()
+        a.standard(.Services)
+        a.line()
+        a.standard(.Hide); a.standard(.HideOthers); a.standard(.ShowAll); a.line(); a.standard(.Quit)
+    }
     m.menu("File") { mut f =>
         f.item("New Thread", .NewThread); f.key(ui.cmd("n")); f.symbol("square.and.pencil")
         f.item("Add Project…", .AddProject); f.key(ui.cmd("o")); f.symbol("folder.badge.plus")
@@ -199,7 +214,11 @@ fn menu_bar(s: State) -> ui.Menu<Msg> {
         f.line()
         f.standard(.Close)
     }
-    m.menu("Edit") { mut e => e.standard(.Undo); e.standard(.Redo); e.line(); e.standard(.Cut); e.standard(.Copy); e.standard(.Paste); e.standard(.SelectAll) }
+    m.menu("Edit") { mut e =>
+        e.standard(.Undo); e.standard(.Redo); e.line(); e.standard(.Cut); e.standard(.Copy); e.standard(.Paste); e.standard(.SelectAll)
+        e.line()
+        e.item("Find…", .Find); e.key(ui.cmd("f")); e.symbol("magnifyingglass")
+    }
     m.menu("View") { mut w =>
         group_menu(s, mut w)
         property_menu(s, mut w)
@@ -242,6 +261,8 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .NewSection => { s.last = "New Section…" }
         .Model(n) => { s.model = n; s.last = MODELS[n].clone() }
         .NewThread => { s.last = "New Thread" }
+        .Settings => { s.last = "Settings…" }
+        .Find => { s.last = "Find…" }
         .NewWindow => { s.last = "New Window" }
         .Discard => {
             let a = ui.Alert.new<Msg>("Discard your draft?", "Your account isn’t connected yet. This message is only in this window.")

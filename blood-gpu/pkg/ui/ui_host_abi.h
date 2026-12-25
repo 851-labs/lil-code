@@ -132,6 +132,9 @@
 #define UI_A11Y_FLAG_DISABLED 8u
 #define UI_A11Y_FLAG_SELECTABLE 16u
 #define UI_A11Y_FLAG_READ_ONLY 32u
+// HAS_MENU alone is a context menu, MENU_BUTTON alone a pull-down button, and both a pop-up button.
+#define UI_A11Y_FLAG_HAS_MENU 64u
+#define UI_A11Y_FLAG_MENU_BUTTON 128u
 
 // Per-window UTF-8 IME preedit/commit staging buffer capacity in bytes (matches pkg/ui/ui_ime.h).
 #ifndef UI_IME_BUF_CAP

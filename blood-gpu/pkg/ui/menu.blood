@@ -237,8 +237,12 @@ pub enum MenuCommand {
     Undo, Redo, Cut, Copy, Paste, SelectAll
     Hide, HideOthers, ShowAll, Quit
     Close, Minimize, Zoom, FullScreen, BringAllToFront
+    /// The panel with the app's name, icon and version.
+    About
+    /// The submenu that macOS fills with the services of other apps.
+    Services
 }
-const MENU_COMMANDS: [ui.MenuCommand; 15] = [.Undo, .Redo, .Cut, .Copy, .Paste, .SelectAll, .Hide, .HideOthers, .ShowAll, .Quit, .Close, .Minimize, .Zoom, .FullScreen, .BringAllToFront]
+const MENU_COMMANDS: [ui.MenuCommand; 17] = [.Undo, .Redo, .Cut, .Copy, .Paste, .SelectAll, .Hide, .HideOthers, .ShowAll, .Quit, .Close, .Minimize, .Zoom, .FullScreen, .BringAllToFront, .About, .Services]
 
 /// The command's number on the wire, starting at 1.
 pub fn MenuCommand.raw(c: ui.MenuCommand) -> u8 {

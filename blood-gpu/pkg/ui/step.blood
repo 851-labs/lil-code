@@ -2668,7 +2668,8 @@ fn InputDriver.begin_input_with_meta<Msg: std.Clone>(mut w: ui.Scene<Msg>, ev: u
     w.input_pending_msg.clear()
     w.input_pending_grip = .None
     if ev is ui.Input.Key { .. } { w.key_handled = false }
-    w.menus.trigger = .None
+    // A press through accessibility names its control, which need not have the focus.
+    w.menus.trigger = match ev { ui.Input.Activate { id } => if w.control(id) is .Some(_) { .Some(id) } else { .None }, _ => .None }
     let pointer_lifted = w.eph.follow_pointer(ev, serial)
     if pointer_lifted && w.eph.hover_to(ui.Id.none()) {
         ui.clear_hover_only_paint(mut w)
