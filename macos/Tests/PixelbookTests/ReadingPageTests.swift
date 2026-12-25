@@ -1,7 +1,7 @@
 import AppKit
 import Testing
 
-@testable import LilCodeClient
+@testable import MisoClient
 @testable import Pixelbook
 
 @MainActor struct ReadingPageTests {

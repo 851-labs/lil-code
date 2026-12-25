@@ -5,7 +5,7 @@ use super::{
     native_configuration_valid, requested_model, validate_frame,
 };
 use crate::Provider;
-use lil_code_protocol::{Access, ReasoningEffort};
+use miso_protocol::{Access, ReasoningEffort};
 use serde_json::{Value, json};
 use std::path::Path;
 use tokio::process::Command;
@@ -113,7 +113,7 @@ fn model_selection_requires_visibility_and_every_requested_capability() {
         prompt: "hello".into(),
         image_urls: vec![],
         cwd: "/empty".into(),
-        access: lil_code_protocol::Access::None,
+        access: miso_protocol::Access::None,
         session: None,
         model: None,
         effort: None,

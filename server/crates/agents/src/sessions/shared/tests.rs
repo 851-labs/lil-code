@@ -1,6 +1,6 @@
 use super::*;
 use crate::{Provider, sessions::FileIdentity, uid};
-use lil_code_protocol::Access;
+use miso_protocol::Access;
 use std::{
     mem::discriminant,
     path::{Path, PathBuf},

@@ -1,7 +1,7 @@
 import AppKit
-import LilCodeClient
-import LilCodeFixtures
-import LilCodeUI
+import MisoClient
+import MisoFixtures
+import MisoMacUI
 
 private enum WelcomeSample: String, CaseIterable {
     case ready = "Get Started"

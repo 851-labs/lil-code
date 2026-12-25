@@ -1,5 +1,5 @@
 //! Bind the public methods to their handlers in discovery order.
-//! Signatures, permissions and examples live in lil_code_protocol::methods.
+//! Signatures, permissions and examples live in miso_protocol::methods.
 
 use super::{
     access, discovery,
@@ -13,7 +13,7 @@ use crate::{
     error::{Error, Result},
     projects, tasks, terminal, threads,
 };
-use lil_code_protocol::methods;
+use miso_protocol::methods;
 use std::sync::LazyLock;
 
 pub(super) fn method_by_name(name: &str) -> Result<&'static Route> {

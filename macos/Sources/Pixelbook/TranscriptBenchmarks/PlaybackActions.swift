@@ -1,5 +1,5 @@
 import AppKit
-import LilCodeClient
+import MisoClient
 
 extension TranscriptPlayback {
     static var toolExamples: [Conversation] {
@@ -12,10 +12,10 @@ extension TranscriptPlayback {
         return [
             CodexExample.studies(SampleImages.landscapes), CodexExample.live(SampleImages.windows),
             Conversation(
-                project: "lil-code", title: "Review the change", entries: work,
+                project: "miso", title: "Review the change", entries: work,
                 phase: .waiting(MockClient.review), changes: [patch]),
             Conversation(
-                project: "lil-code", title: "Interrupted run", entries: work,
+                project: "miso", title: "Interrupted run", entries: work,
                 phase: .failed("The run was interrupted.")),
         ]
     }

@@ -1,4 +1,4 @@
-"""Rehearse two ad hoc Lil Code packages in a private, temporary installation."""
+"""Rehearse two ad hoc Miso packages in a private, temporary installation."""
 
 import argparse
 import base64
@@ -235,7 +235,7 @@ def prepare(root, package, original, public_key):
         require(metadata[field] == original[field], "Unexpected change to " + field)
     folder = root / "download"
     folder.mkdir()
-    image = folder / f'Lil-Code-{metadata["version"]}-{metadata["build"]}-arm64.dmg'
+    image = folder / f'Miso-{metadata["version"]}-{metadata["build"]}-arm64.dmg'
     notary.create_dmg(app.parent, image)
     manifest = dict(metadata, diskImage=image.name, diskImageSHA256=bundle.sha256(image))
     (folder / "manifest.json").write_text(json.dumps(manifest))
@@ -323,7 +323,7 @@ def install(home, image, expected):
 def rehearse(first, second, sparkle_bin):
     a, b = bundle.verify_package(first), bundle.verify_package(second)
     validate_pair(a, b)
-    with tempfile.TemporaryDirectory(prefix="lil-code-rehearse-", dir="/tmp") as directory:
+    with tempfile.TemporaryDirectory(prefix="miso-rehearse-", dir="/tmp") as directory:
         home = Path(directory).resolve()
         seed, key = appcast.test_keys()
         password = secrets.token_urlsafe(32)

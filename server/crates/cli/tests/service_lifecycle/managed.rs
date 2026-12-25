@@ -1,7 +1,7 @@
 //! The controller only sees an instance ID and a secret control key. The
 //! second client only receives a project-scoped HTTP bearer.
 use super::{LIMIT, Profile};
-use lil_code_client::Client;
+use miso_client::Client;
 use serde_json::{Value, json};
 use std::{fs, time::Duration};
 use tokio::time::{sleep, timeout};

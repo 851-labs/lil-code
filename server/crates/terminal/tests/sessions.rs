@@ -1,7 +1,7 @@
 //! Real PTYs with isolated working directories. Exercise only the public API.
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use lil_code_terminal::{Error, Input, Origin, Registry, Size};
+use miso_terminal::{Error, Input, Origin, Registry, Size};
 use std::{
     fs,
     os::unix::fs::MetadataExt,

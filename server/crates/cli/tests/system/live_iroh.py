@@ -282,7 +282,7 @@ def main():
     parser.add_argument("--agent", required=True, choices=("codex", "claude"))
     parser.add_argument("--bind", type=ipaddress.IPv4Address, required=True)
     parser.add_argument("--executable", type=Path, help="Trusted provider binary on the owner only")
-    parser.add_argument("--binary", type=Path, default=Path("target/debug/lil-code"))
+    parser.add_argument("--binary", type=Path, default=Path("target/debug/miso"))
     parser.add_argument("--project", action="store_true", help="Use a disposable trusted Git project")
     parser.add_argument("--authorize", action="store_true",
                         help="Authorize a fresh Linux user from this test controller's browser")
@@ -297,7 +297,7 @@ def main():
             if sys.platform != "linux":
                 parser.error("Remote authorization currently requires a Linux execution owner")
             location = (".codex/auth.json" if args.agent == "codex"
-                        else ".local/share/lil-code/claude/.credentials.json")
+                        else ".local/share/miso/claude/.credentials.json")
             if os.path.lexists(Path.home() / location):
                 parser.error("Use a disposable Linux user without a native login")
         if not args.executable or not args.executable.is_absolute():
@@ -308,7 +308,7 @@ def main():
     elif args.executable:
         parser.error("The controller does not need a provider")
     os.umask(0o077)
-    with tempfile.TemporaryDirectory(prefix="lil-iroh-") as folder:
+    with tempfile.TemporaryDirectory(prefix="miso-iroh-") as folder:
         root = Path(folder).resolve()
         password = secrets.token_urlsafe(32).encode()
         with managed["instance"](args.binary.resolve(strict=True), root, password, flags) as (call, _):

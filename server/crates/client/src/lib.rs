@@ -1,4 +1,4 @@
-//! A loopback-only client for the [Lil Code v1 API](https://code.lil.tech/protocol).
+//! A loopback-only client for the [Miso v1 API](https://code.lil.tech/protocol).
 //!
 //! The caller supplies a session token. The client never reads environment
 //! variables, follows redirects, uses proxies or retries a command. Reuse the
@@ -7,8 +7,8 @@
 //! sending it with a null or default value.
 //!
 //! ```no_run
-//! use lil_code_client::{Client, Result};
-//! use lil_code_protocol::{Receipt, StartTurn, methods::TURN_START};
+//! use miso_client::{Client, Result};
+//! use miso_protocol::{Receipt, StartTurn, methods::TURN_START};
 //!
 //! async fn follow_up(
 //!     client: &Client,
@@ -40,7 +40,7 @@ pub use discovery::Discovery;
 pub use error::{Error, Result};
 pub use events::{Event, EventBytes, Events};
 
-use lil_code_protocol::{
+use miso_protocol::{
     Failure, HTTP_VERSION,
     methods::{Method, SERVER_HELLO},
 };

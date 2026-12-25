@@ -68,7 +68,7 @@ impl Profile {
     }
 
     async fn run(&self, command: &str, args: &[&str], input: &str) -> Result<Value, String> {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_lil-code"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_miso"))
             .env_clear()
             .env("HOME", self.home.path())
             .env("XDG_RUNTIME_DIR", self.home.path())

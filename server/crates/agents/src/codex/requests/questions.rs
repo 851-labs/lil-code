@@ -1,6 +1,6 @@
-//! Only ordinary, non-secret questions may use Lil Code's answer channel.
+//! Only ordinary, non-secret questions may use Miso's answer channel.
 use super::{Peer, Pending};
-use lil_code_protocol::{QuestionField, QuestionOption};
+use miso_protocol::{QuestionField, QuestionOption};
 use serde::Deserialize;
 use serde_json::{Value, json};
 

@@ -1,6 +1,6 @@
 //! Claude Code owns a separate Linux login. The unmodified binary must be
 //! able to replace refreshed credentials atomically. A read-only copy can
-//! invalidate an active session. No Lil Code process reads the login file.
+//! invalidate an active session. No Miso process reads the login file.
 
 use super::native_binary;
 use crate::{overlaps, paths::Paths, private_dir};
@@ -12,27 +12,30 @@ use std::{
 };
 use tokio::process::Command;
 
-const DIRECTORY: &str = ".local/share/lil-code/claude";
-const MOUNT: &str = "/run/lil-code-claude";
+const DIRECTORY: &str = ".local/share/miso/claude";
+// Sign-ins from before the rename to Miso remain here.
+const OLD_DIRECTORY: &str = ".local/share/lil-code/claude";
+const MOUNT: &str = "/run/miso-claude";
 
 #[cfg(test)]
 mod tests;
 
 // Ignore ambient provider variables, including CLAUDE_CONFIG_DIR.
-fn login_directory() -> Result<PathBuf> {
-    let home = std::env::home_dir()
+fn home() -> Result<PathBuf> {
+    Ok(std::env::home_dir()
         .context("reauth_required")?
-        .canonicalize()?;
-    Ok(home.join(DIRECTORY))
+        .canonicalize()?)
 }
 
 /// Protect the dedicated sign-in and its parents from project and profile
 /// access, even before the first sign-in or creation of a new profile.
 pub fn overlaps_login(path: &Path) -> bool {
-    let Ok(login) = login_directory() else {
+    let Ok(home) = home() else {
         return false;
     };
-    protected(path, &login).unwrap_or(true)
+    [DIRECTORY, OLD_DIRECTORY]
+        .iter()
+        .any(|login| protected(path, &home.join(login)).unwrap_or(true))
 }
 
 fn protected(path: &Path, login: &Path) -> io::Result<bool> {
@@ -59,7 +62,7 @@ fn protected(path: &Path, login: &Path) -> io::Result<bool> {
 
 pub(super) fn grant(cmd: &mut Command, paths: &Paths) -> Result<()> {
     native_binary(&paths.executable).context("Expected a trusted native Claude Code executable")?;
-    let source = login_directory()?;
+    let source = home()?.join(DIRECTORY);
     check_directory(&source).context("reauth_required")?;
     mount(cmd, paths, &source)
 }

@@ -1,4 +1,4 @@
-# Rehearse a Lil Code upgrade
+# Rehearse a Miso upgrade
 
 Run from the repository root on Apple silicon with an active macOS session.
 Use the [packaging prerequisites](README.md) and reviewed source revisions.
@@ -8,7 +8,7 @@ alone cannot establish who produced a package.
 **The rehearsal performs a local bundle swap.** The script waits for an
 authenticated idle stop, then moves the verified second app into the temporary
 installation path. It never asks Sparkle to install. The
-[app entry point](../macos/Sources/LilCodeApp/main.swift) leaves updates
+[app entry point](../macos/Sources/MisoApp/main.swift) leaves updates
 off in review mode. Regular launches check the live workspace before
 installing an update.
 
@@ -30,7 +30,7 @@ credentials are needed.
     trap 'rm -rf "$work"' EXIT
     python3 -B release/tools.py --output "$work/sparkle"
     export SPARKLE_BIN="$work/sparkle/bin"
-    LIL_CODE_TEST_DMG=1 python3 -B -m unittest discover -s release
+    MISO_TEST_DMG=1 python3 -B -m unittest discover -s release
     python3 -B release/Probe/check.py --sparkle-bin "$SPARKLE_BIN"
     python3 -B release/package.py --revision "$first" --version 0.1.0 \
         --build 1 --previous-build 0 --output "$work/one"
@@ -39,8 +39,8 @@ credentials are needed.
     python3 -B release/check_client.py --revision "$next" --package "$work/two"
     python3 -B release/rehearse.py --first "$work/one" --second "$work/two" \
         --sparkle-bin "$SPARKLE_BIN"
-    older="$work/one/Lil Code.app/Contents/Helpers/lil-code"
-    current="$work/two/Lil Code.app/Contents/Helpers/lil-code"
+    older="$work/one/Miso.app/Contents/Helpers/miso"
+    current="$work/two/Miso.app/Contents/Helpers/miso"
     if ! cmp -s "$older" "$current"
     then
         python3 -IB server/crates/cli/tests/system/mac_upgrade.py \
@@ -59,7 +59,7 @@ The appcast stage receives the private seed through a pipe. No feed is published
    a temporary Applications directory. Launch the installed app in offscreen
    `--review` mode. The sandbox blocks outbound IP and writes under the
    real home directory during this app check.
-2. Start the installed helper from `Contents/Helpers/lil-code`. Compare
+2. Start the installed helper from `Contents/Helpers/miso`. Compare
    `service discover`, authenticated reuse and `server.hello`. While this
    instance is running, flip one byte in a copy of the new download. The
    upstream Sparkle verifier must accept the signed feed and intact image,
@@ -91,8 +91,8 @@ with their exact bundled helpers.
 
 ```sh
 python3 -B release/check_profiles.py \
-    --older "$old_app/Contents/Helpers/lil-code" \
-    --current "$new_app/Contents/Helpers/lil-code"
+    --older "$old_app/Contents/Helpers/miso" \
+    --current "$new_app/Contents/Helpers/miso"
 ```
 
 The check creates two temporary homes. It exercises active work, a pending
@@ -114,8 +114,8 @@ commit so it requires the tests available for that build.
 The check verifies the ad hoc signatures, manifest and reviewed commit.
 It exports that revision into a temporary directory, requires both Swift
 lockfiles and runs the tests serially with a private home. SwiftPM can fetch
-the pinned dependencies. `LilCodeLiveTests` receives `LIL_CODE_TEST_HELPER`
-set to the absolute path of the package's `Contents/Helpers/lil-code`.
+the pinned dependencies. `MisoLiveTests` receives `MISO_TEST_HELPER`
+set to the absolute path of the package's `Contents/Helpers/miso`.
 Disposable profiles, in-memory credentials and local provider fixtures
 exercise service reuse, reconnect, cancellation, approvals and permission
 changes without a real account or provider request. Get Started must open
@@ -155,7 +155,7 @@ update menu, shared reconnect and the last-window quit guard. It also
 selects a fixture account in Settings, edits a disposable project and
 reopens the saved thread and draft without repeating the turn.
 
-The required `InstallationTests` check that Lil Code and Lil Code Dev have
+The required `InstallationTests` check that Miso and Miso Dev have
 separate profiles, menus, defaults, selections, drafts and service credentials.
 They also check that the new production profile leaves the 0.1.0 profile
 intact and that returning users see the reconnect notice only on first launch.
@@ -163,10 +163,10 @@ Two instances of the packaged helper must reconnect and restart independently.
 Each isolated Dev preview must have its own profile. The Dev app must
 never construct an updater.
 
-`LilCodeClientTests` checks native text selection, line spacing, streaming
+`MisoClientTests` checks native text selection, line spacing, streaming
 tables, scrolling and New Thread. It runs without an attached helper.
 
-`LilCodeUpdatesTests` runs separately with a fake updater. It requires
+`MisoUpdatesTests` runs separately with a fake updater. It requires
 unconfigured builds, Dev and Pixelbook to stay offline. It also covers busy
 and late vetoes, quit, releasing prepared windows after cancellation and
 an explicit retry.
@@ -189,11 +189,11 @@ recheck and rejection of unsafe feeds. This check never installs an archive.
 
 On an Apple silicon Mac with macOS 27.2.1 and Xcode 27.3, the commands
 above passed for Lil Code 0.1.0 builds 1 and 2 at
-[`23ffd06`](https://github.com/851-labs/lil-code/commit/23ffd06d51a9e27edb65b691d735c564ef4e802d).
+[`23ffd06`](https://github.com/851-labs/miso/commit/23ffd06d51a9e27edb65b691d735c564ef4e802d).
 To repeat it, use a separate checkout of that commit and its own release
 scripts. It predates the distribution build flag and live client tests.
 For that historical run only, use the mock tests and
-`swift test --package-path macos/Packages/LilCodeUpdates --force-resolved-versions --no-parallel`
+`swift test --package-path macos/Packages/MisoUpdates --force-resolved-versions --no-parallel`
 in place of `check_client.py`.
 
 Both copies launched offscreen from their mounted-image installs. The two
@@ -225,7 +225,7 @@ Sparkle signatures. Keep the candidate feed private during installation tests.
    A direct `hdiutil attach` can skip that check. Copy the app to Applications
    and launch normally. Confirm Gatekeeper permits it without an override
    and the installed app starts
-   its own `Contents/Helpers/lil-code` on a fresh profile. Check the installed
+   its own `Contents/Helpers/miso` on a fresh profile. Check the installed
    app and helper signatures, team and executable hashes against the manifest.
    A guest with assessments disabled can test functionality only.
 4. Record the revision, build, macOS version, image digest and results.

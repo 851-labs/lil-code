@@ -1,5 +1,5 @@
 import Foundation
-import LilCodeClient
+import MisoClient
 
 extension CodexExample {
     private static func progress(_ value: String) -> Entry { Entry(.work(.progress(value))) }

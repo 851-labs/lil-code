@@ -1,11 +1,11 @@
-r"""Benchmark a real Lil Code service with the offline stdio peer, never a model.
+r"""Benchmark a real Miso service with the offline stdio peer, never a model.
 
-From server/ after building lil-code, run
+From server/ after building miso, run
 
     bench=crates/cli/tests/system/bench
     lab=$(mktemp -d)
     "$bench/peers/build.sh" "$lab/peer"
-    python3 -IB "$bench/run.py" --binary target/release/lil-code --agent codex \
+    python3 -IB "$bench/run.py" --binary target/release/miso --agent codex \
         --executable "$lab/peer" --count 8 --rounds 3 --repeats 5 --idle 1
 
 Repeat with opencode. For claude on Linux, use an unprivileged test user and
@@ -13,7 +13,7 @@ a loopback-only namespace. The fixture never opens sockets. Claude needs the
 subscription admission flag and a private, synthetic login placeholder.
 
     bwrap --unshare-net --unshare-pid --ro-bind / / --dev /dev --proc /proc --bind "$lab" "$lab" --setenv TMPDIR "$lab" \
-        -- python3 -IB "$bench/run.py" --binary target/release/lil-code \
+        -- python3 -IB "$bench/run.py" --binary target/release/miso \
         --agent claude --executable "$lab/peer" --count 4
 
 Each repeat creates N chats in sequence. One cold chat is followed by N−1
@@ -50,7 +50,7 @@ from urllib.parse import urlsplit
 
 http = runpy.run_path(str(Path(__file__).with_name("http_bench.py")))
 KEY = "local-synthetic-test-key"
-MARKER = b"lil-code-bench-peer-v1\n"
+MARKER = b"miso-bench-peer-v1\n"
 
 
 @contextmanager
@@ -241,7 +241,7 @@ def exercise(options, root, samples, usage):
     home = root / "home"
     home.mkdir(mode=0o700)
     if options.agent == "claude":
-        login = home / ".local/share/lil-code/claude/.credentials.json"
+        login = home / ".local/share/miso/claude/.credentials.json"
         login.parent.mkdir(mode=0o700, parents=True)
         login.write_bytes(b"{}")
         login.chmod(0o600)
@@ -324,7 +324,7 @@ def main():
     os.umask(0o077)
     binary_hash = digest(options.binary)
     peer_hash = digest(options.executable, fixture=True)
-    with tempfile.TemporaryDirectory(prefix="lil-peer-") as home:
+    with tempfile.TemporaryDirectory(prefix="miso-peer-") as home:
         marker = subprocess.run([options.executable, "--bench-fixture"], env={"HOME": home},
                                 cwd=home, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.DEVNULL, timeout=10)
@@ -333,7 +333,7 @@ def main():
     samples = defaultdict(list)
     usage = defaultdict(list)
     for _ in range(options.repeats):
-        with tempfile.TemporaryDirectory(prefix="lil-bench-") as directory:
+        with tempfile.TemporaryDirectory(prefix="miso-bench-") as directory:
             exercise(options, Path(directory).resolve(), samples, usage)
     print(json.dumps(dict(agent=options.agent, platform=sys.platform, count=options.count,
                           binarySha256=binary_hash, peerSha256=peer_hash,

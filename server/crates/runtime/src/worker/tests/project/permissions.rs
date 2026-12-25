@@ -6,8 +6,8 @@ use crate::{
     uid,
     worker::{Review, Sink, Transcript, provider_task},
 };
-use lil_code_agents::{Event, Interrupted, Outcome, ProjectTool, Runtime};
-use lil_code_protocol::{Access, AccountAuth, ToolOutcome};
+use miso_agents::{Event, Interrupted, Outcome, ProjectTool, Runtime};
+use miso_protocol::{Access, AccountAuth, ToolOutcome};
 use serde_json::{Value, json};
 use std::{fs, time::Duration};
 use tokio::time::timeout;
@@ -212,8 +212,8 @@ async fn key_rotation_and_key_bearing_previews_cannot_authorize_a_save() {
     let file = test.sink.folder.join("demo.txt");
     fs::write(&file, TEST_KEY).unwrap();
     let folder = &test.sink.folder;
-    let identity = lil_code_projects::identity(folder).unwrap();
-    let version = lil_code_projects::Checkout::open(folder.clone(), identity)
+    let identity = miso_projects::identity(folder).unwrap();
+    let version = miso_projects::Checkout::open(folder.clone(), identity)
         .unwrap()
         .read_file("demo.txt")
         .unwrap()

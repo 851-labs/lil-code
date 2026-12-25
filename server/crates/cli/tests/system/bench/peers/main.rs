@@ -99,10 +99,10 @@ fn main() {
     std::panic::set_hook(Box::new(|_| {}));
     let args: Vec<_> = env::args().skip(1).collect();
     if args == ["--bench-fixture"] {
-        return println!("lil-code-bench-peer-v1");
+        return println!("miso-bench-peer-v1");
     }
     for key in [
-        "LIL_CODE_TOKEN",
+        "MISO_TOKEN",
         "ANTHROPIC_API_KEY",
         "CLAUDE_CODE_OAUTH_TOKEN",
         "CODEX_API_KEY",

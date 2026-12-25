@@ -7,11 +7,11 @@ use crate::{
     api::MAX_BODY,
     error::{Error, Result},
 };
-use lil_code_sync::Error as SyncError;
+use miso_sync::Error as SyncError;
 use std::{net::SocketAddr, sync::Arc};
 
-pub(super) type Request = lil_code_sync::Request<sync::Page, remote::Packet>;
-pub(super) type Reply = lil_code_sync::Reply<sync::Page, remote::Reply>;
+pub(super) type Request = miso_sync::Request<sync::Page, remote::Packet>;
+pub(super) type Reply = miso_sync::Reply<sync::Page, remote::Reply>;
 
 impl App {
     pub(super) async fn exchange(

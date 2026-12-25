@@ -65,7 +65,7 @@ test "a file change stays inside the checkout" {
 
 /// Allows what `details` says while the server has `page`. Returns what the owner then asks of it.
 priv fn allow(details: str, page: Transcript) -> Vec<str> needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Env, std.tasks.Tasks } fails { Failure, std.sys.IoError } {
-    let folder = std.r#test.TempDir.with_prefix("lil-live")?
+    let folder = std.r#test.TempDir.with_prefix("miso-live")?
     defer std.r#test.TempDir.close_quiet(move folder)
     let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
     defer std.sys.Net.close(move listener) ?? ()

@@ -1,9 +1,9 @@
 import AppKit
 import QuartzCore
 
-@testable import LilCodeClient
-@testable import LilCodeLive
-@testable import LilCodeUI
+@testable import MisoClient
+@testable import MisoLive
+@testable import MisoMacUI
 @testable import Pixelbook
 
 /// The same native views as a connected draft. Keep the responses entirely

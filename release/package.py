@@ -1,4 +1,4 @@
-"""Create a versioned ad hoc Lil Code.app from one immutable source snapshot."""
+"""Create a versioned ad hoc Miso.app from one immutable source snapshot."""
 
 import argparse
 import json
@@ -31,15 +31,15 @@ def package(revision: str, version: str, build: str, previous_build: str, output
         bundle.validate_key(public_ed_key)
     # Keep the staged copy outside the build tree and invisible at the output
     # path until both executables pass without access to SwiftPM resources.
-    with tempfile.TemporaryDirectory(prefix=".lil-code-", dir=output.parent) as stage:
-        with tempfile.TemporaryDirectory(prefix="lil-code-package-") as scratch:
+    with tempfile.TemporaryDirectory(prefix=".miso-", dir=output.parent) as stage:
+        with tempfile.TemporaryDirectory(prefix="miso-package-") as scratch:
             root = Path(scratch).resolve()
             helper.export_source(revision, root)
             macos = root / "macos"
             verify_pin(macos)
             env = helper.build_env(root)
             executable, helper_version = helper.build(root, env)
-            subprocess.run([macos / "Scripts/build-app", "lil-code", "--distribution"],
+            subprocess.run([macos / "Scripts/build-app", "miso", "--distribution"],
                            cwd=macos, env=env, check=True)
             verify_pin(macos)
             source = macos / ".build" / bundle.APP
@@ -58,7 +58,7 @@ def package(revision: str, version: str, build: str, previous_build: str, output
         helper.smoke(app / bundle.HELPER, helper_version)
         require(bundle.verify_package(product) == manifest, "Smoke checks changed the package")
         product.rename(bundle.check_output(output))
-    print(f"Verified Lil Code {version} ({build}), helper {helper_version}, revision {revision}")
+    print(f"Verified Miso {version} ({build}), helper {helper_version}, revision {revision}")
 
 
 if __name__ == "__main__":

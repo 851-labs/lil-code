@@ -3,7 +3,7 @@
 use super::super::Session;
 use crate::{Event, Peer, Provider, Runtime, Task};
 use anyhow::Result;
-use lil_code_protocol::Access;
+use miso_protocol::Access;
 use serde_json::{Value, json};
 use std::{
     io::{BufRead, BufReader, PipeReader, Write, pipe},

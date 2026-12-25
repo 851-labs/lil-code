@@ -4,8 +4,8 @@ use crate::{
     App, Change, Error, Result,
     db::{Db, ReceiptKey},
 };
-use lil_code_projects::Error as ProjectError;
-use lil_code_protocol::{
+use miso_projects::Error as ProjectError;
+use miso_protocol::{
     FileList, FileMatches, FileSaved, FileState, FileText, Grant, ListFiles, ReadFile, SearchFiles,
     WatchFile, WriteFile,
 };
@@ -73,7 +73,7 @@ pub(crate) fn uncertain() -> Error {
 mod tests {
     use super::*;
     use crate::{Providers, open};
-    use lil_code_store::testing::Faults;
+    use miso_store::testing::Faults;
     use serde_json::json;
     use std::fs;
     use tempfile::tempdir;

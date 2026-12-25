@@ -1,7 +1,7 @@
 //! A synthetic public-client request. The HTTP client never follows a
 //! redirect or contacts the provider. Only the local handoff is exercised.
 
-use lil_code_agents::login::{Agent, Browser, Error};
+use miso_agents::login::{Agent, Browser, Error};
 use reqwest::{Client, StatusCode, redirect::Policy};
 use std::net::{Ipv4Addr, TcpListener};
 use tokio::time::{Duration, timeout};

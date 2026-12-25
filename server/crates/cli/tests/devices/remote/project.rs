@@ -25,7 +25,7 @@ fn fixture(root: &Path, agent: &str) -> PathBuf {
     fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
     let login = match agent {
         "codex" => root.join(".codex/auth.json"),
-        "claude" => root.join(".local/share/lil-code/claude/.credentials.json"),
+        "claude" => root.join(".local/share/miso/claude/.credentials.json"),
         _ => unreachable!(),
     };
     let dir = login.parent().unwrap();

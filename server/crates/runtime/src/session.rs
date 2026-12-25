@@ -3,7 +3,7 @@
 //! accidentally keep the profile open after the last handle is dropped.
 
 use crate::{App, Change, Error, Result, api};
-use lil_code_protocol::{Grant, Refresh};
+use miso_protocol::{Grant, Refresh};
 use serde_json::Value;
 use std::sync::{Arc, Weak};
 use tokio::{

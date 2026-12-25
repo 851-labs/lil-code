@@ -1,5 +1,5 @@
 [package]
-name = "lil-code-sessions"
+name = "miso-sessions"
 description = "Bounded lifetimes for private agent workers"
 version.workspace = true
 edition.workspace = true

@@ -196,7 +196,7 @@ fn failed_write_cleans_only_unmodified_staging_bytes() {
     use std::io::{Seek, SeekFrom};
     for (prefix, takeover) in [("", false), ("before", false), ("before", true)] {
         let f = Fixture::new(Some(BEFORE), Some(AFTER));
-        let temp = ".lil-restore-write";
+        let temp = ".miso-restore-write";
         let path = f.root.path().join("src").join(temp);
         fs::write(&path, prefix).unwrap();
         // Start at the end of a partial write. Read-only forces a real

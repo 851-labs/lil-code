@@ -108,7 +108,7 @@ fn row_states(mut v: ui.View<Msg>, p: kit.Palette) {
 fn rows(s: State, mut v: ui.View<Msg>, p: kit.Palette) {
     v.col("rows", ui.Box { w: .Fixed(240.0), h: .Hug }) { mut v =>
         kit.sidebar_row(mut v, "h", kit.Row { title: "Projects", heading: true, open: .Some(s.open) }, 240.0, p, .Opened, .None)
-        kit.sidebar_row(mut v, "0", kit.Row { title: "lil-code", symbol: "folder", indent: 17.0, open: .Some(s.open), selected: s.row == 0 }, 240.0, p, .Row(0), .Some(.Opened))
+        kit.sidebar_row(mut v, "0", kit.Row { title: "miso", symbol: "folder", indent: 17.0, open: .Some(s.open), selected: s.row == 0 }, 240.0, p, .Row(0), .Some(.Opened))
         kit.sidebar_row(mut v, "1", kit.Row { title: "Draw every control with Metal", symbol: "bubble.left", detail: "2m", indent: 17.0, selected: s.row == 1 }, 240.0, p, .Row(1), .None)
         kit.sidebar_row(mut v, "2", kit.Row { title: "Fix the scroll jump", symbol: "bubble.left", indent: 17.0, unread: true, selected: s.row == 2 }, 240.0, p, .Row(2), .None)
         kit.sidebar_row_with(mut v, "4", kit.Row { title: "Speed up the build", subtitle: "Codex · 4h", symbol: "bubble.left", trailing: "desktopcomputer", indent: 17.0, selected: s.row == 4 }, 240.0, p, .Row(4), .None, 2) { mut v =>

@@ -1,7 +1,7 @@
 //! A host-local table. A shell being opened reserves a slot, but only
 //! published sessions can be discovered by a client.
 use crate::{Error, Origin, Result, Session, Size};
-use lil_code_protocol::Terminal;
+use miso_protocol::Terminal;
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex, MutexGuard, Weak},

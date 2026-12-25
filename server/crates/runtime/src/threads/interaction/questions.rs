@@ -4,7 +4,7 @@
 
 use std::{collections::BTreeSet, time::Duration};
 
-use lil_code_protocol::{InteractionEvent, Question, QuestionAnswer, QuestionField, Status};
+use miso_protocol::{InteractionEvent, Question, QuestionAnswer, QuestionField, Status};
 use tokio::{sync::broadcast, time::timeout};
 use zeroize::Zeroizing;
 

@@ -36,11 +36,11 @@ def main():
     providers = {name: path.resolve(strict=True) for name in ("codex", "claude")
                  if (path := getattr(args, name))}
     flags = [arg for name, path in providers.items() for arg in ("--" + name, path)]
-    root = home / ".local/lib/lil-code"
-    unit = home / ".config/systemd/user/lil-code.service"
-    runtime = Path(os.environ["XDG_RUNTIME_DIR"]) / "lil-code"
+    root = home / ".local/lib/miso"
+    unit = home / ".config/systemd/user/miso.service"
+    runtime = Path(os.environ["XDG_RUNTIME_DIR"]) / "miso"
     if any(os.path.lexists(path) for path in (root, unit, runtime)):
-        parser.error("Use a fresh disposable account with no Lil Code service files")
+        parser.error("Use a fresh disposable account with no Miso service files")
 
     env = {"PATH": "/usr/bin:/bin", "HOME": str(home),
            "XDG_RUNTIME_DIR": str(runtime.parent), "LANG": "C"}
@@ -68,7 +68,7 @@ def main():
             print("Verified restricted journal access")
             return
         for _ in range(20):
-            if b"Lil Code is listening on loopback" in cli("logs").splitlines():
+            if b"Miso is listening on loopback" in cli("logs").splitlines():
                 print("Verified service readiness in the user journal")
                 return
             time.sleep(0.1)
@@ -83,7 +83,7 @@ def main():
                                   start_new_session=True) as child:
                 try:
                     seen = bytearray()
-                    for marker in [b"Ctrl-] to detach", b"lil-code service terminal attach "]:
+                    for marker in [b"Ctrl-] to detach", b"miso service terminal attach "]:
                         while marker not in seen:
                             assert len(seen) < 65536 and select.select([master], [], [], 10)[0]
                             seen.extend(os.read(master, 4096))
@@ -182,21 +182,21 @@ def main():
             image = scratch / "new"
             image.write_text("#!/bin/sh\nexec " + shlex.quote(str(binary)) + ' "$@"\n')
             cli("upgrade", "--artifact", image, "--sha256", digest(image))
-            assert digest(root / "lil-code") == digest(image)
+            assert digest(root / "miso") == digest(image)
             assert healthy() == identity
             check_providers()
             cli("rollback")
-            assert digest(root / "lil-code") == digest(binary)
+            assert digest(root / "miso") == digest(binary)
             assert healthy() == identity
 
             # A compatible executable which intentionally fails during startup.
             broken = scratch / "broken"
             broken.write_text("#!/bin/sh\n"
                               'test "$*" = "service compatibility" || exit 1\n'
-                              'echo "lil-code service/1 profile/1 api/1"\n')
+                              'echo "miso service/1 profile/1 api/1"\n')
             response = cli("upgrade", "--artifact", broken, "--sha256", digest(broken), fail=True)
             assert b"restored and healthy" in response
-            assert digest(root / "lil-code") == digest(binary)
+            assert digest(root / "miso") == digest(binary)
             assert healthy() == identity
             cli("stop")
             assert not (runtime / "ready.json").exists()

@@ -23,7 +23,7 @@ priv fn Setup.choice(s: Setup, provider: model.LocalProvider) -> model.AccountCh
 
 test "a first connection makes the account, binds it and checks the program" {
     provide { std.sys.Host, http.TlsNone, Helper.Peer, Secrets.Memory } {
-        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let s = new_setup(folder.path())?
         let door = std.sync.Semaphore.new(1)
@@ -43,7 +43,7 @@ test "a first connection makes the account, binds it and checks the program" {
 
 test "a program that isn’t signed in connects nothing, and the retry continues with the same account" {
     provide { std.sys.Host, http.TlsNone, Helper.Peer, Secrets.Memory } {
-        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let s = new_setup(folder.path())?
         let door = std.sync.Semaphore.new(1)
@@ -59,7 +59,7 @@ test "a program that isn’t signed in connects nothing, and the retry continues
 
 test "billing follows the choice and never falls back" {
     provide { std.sys.Host, http.TlsNone, Helper.Peer, Secrets.Memory } {
-        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let s = new_setup(folder.path())?
         let door = std.sync.Semaphore.new(1)
@@ -84,7 +84,7 @@ test "billing follows the choice and never falls back" {
 
 test "a server with other programs is stopped only when this app started it" {
     provide { std.sys.Host, http.TlsNone, Helper.Peer, Secrets.Memory } {
-        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let s = new_setup(folder.path())?
         let door = std.sync.Semaphore.new(1)
@@ -109,7 +109,7 @@ test "a server with other programs is stopped only when this app started it" {
 
 test "an old server is turned down before anything changes" {
     provide { std.sys.Host, http.TlsNone, Helper.Peer, Secrets.Memory } {
-        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let s = new_setup(folder.path())?
         Stage.set(Peer { capabilities: "" })

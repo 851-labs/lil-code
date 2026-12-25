@@ -1,11 +1,11 @@
 //! Resolve device-local checkout authority for both workers and public APIs.
 //! A replicated project or thread never carries a usable host path.
 use crate::{Error, Result, db::Db, sandbox, terminal, threads::busy};
-use lil_code_protocol::{Access as ThreadAccess, Binding, Grant, Location, Project, Thread};
+use miso_protocol::{Access as ThreadAccess, Binding, Grant, Location, Project, Thread};
 use std::path::{Path, PathBuf};
 
-pub(crate) use lil_code_projects::identity;
-use lil_code_projects::{Checkout, Error as ProjectError, Identity};
+pub(crate) use miso_projects::identity;
+use miso_projects::{Checkout, Error as ProjectError, Identity};
 
 /// Authority for one local checkout operation under the profile lock.
 /// The registry lets writers exclude overlapping live terminals.
@@ -75,6 +75,7 @@ pub(crate) fn root(db: &Db, project: &str) -> Result<(PathBuf, Identity)> {
                     | ".opencode"
                     | ".gemini"
                     | ".antigravity"
+                    | ".miso"
                     | ".lil-code"
                     | "keychains"
             )

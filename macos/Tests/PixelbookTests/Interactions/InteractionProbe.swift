@@ -1,16 +1,16 @@
 import AppKit
 import DependenciesTestSupport
-import LilCodeUI
+import MisoMacUI
 import QuartzCore
 import Testing
 
-@testable import LilCodeClient
+@testable import MisoClient
 @testable import Pixelbook
 
 /// Deliberately opt in only. Opening windows during a normal test run distorts
 /// measurements and must never touch a real Mac app, account or checkout.
 @MainActor
-@Test(.enabled(if: ProcessInfo.processInfo.environment["LIL_BENCH"] != nil), .dependency(\.uuid, .incrementing))
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MISO_BENCH"] != nil), .dependency(\.uuid, .incrementing))
 func nativeInteractions() async throws {
     NSApplication.shared.setActivationPolicy(.accessory)
     // Let AppKit own a real event loop while the test task is suspended.
@@ -45,10 +45,10 @@ func nativeInteractions() async throws {
 @MainActor
 private func runInteractions() async throws {
     let env = ProcessInfo.processInfo.environment
-    guard let path = env["LIL_BENCH"], path.hasPrefix("/"),
+    guard let path = env["MISO_BENCH"], path.hasPrefix("/"),
         !FileManager.default.fileExists(atPath: path),
-        let agents = env["LIL_AGENTS"].flatMap(Int.init), [0, 500].contains(agents),
-        let rounds = env["LIL_ROUNDS"].flatMap(Int.init), (1...100).contains(rounds)
+        let agents = env["MISO_AGENTS"].flatMap(Int.init), [0, 500].contains(agents),
+        let rounds = env["MISO_ROUNDS"].flatMap(Int.init), (1...100).contains(rounds)
     else {
         throw ReadingError.message("Expected a new output file, 0 or 500 agents and 1...100 rounds.")
     }
@@ -92,7 +92,7 @@ private func runInteractions() async throws {
     feed.cancel()
     let audit = await feed.value
     let report = try await connected.meter.report(
-        agents: agents, rounds: rounds, audit: audit, revision: env["LIL_REVISION"] ?? "unknown",
+        agents: agents, rounds: rounds, audit: audit, revision: env["MISO_REVISION"] ?? "unknown",
         including: meter)
     try await fixture.verify(audit, model: model)
     try report.save(to: URL(fileURLWithPath: path))

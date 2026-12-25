@@ -31,7 +31,7 @@ pub use history::HistoryPage;
 pub use receipts::{Lookup, ReceiptKey};
 
 use iroh_base::SecretKey;
-use lil_code_protocol::error::{Error, Result};
+use miso_protocol::error::{Error, Result};
 use profile::ProfileLock;
 use rusqlite::Connection;
 use std::path::{Path, PathBuf};

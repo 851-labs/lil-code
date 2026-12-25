@@ -15,7 +15,7 @@ use tokio::{
     time::{sleep, timeout},
 };
 
-const BIN: &str = env!("CARGO_BIN_EXE_lil-code");
+const BIN: &str = env!("CARGO_BIN_EXE_miso");
 const LIMIT: Duration = Duration::from_secs(15);
 
 impl Server {
@@ -231,7 +231,7 @@ async fn four_children_are_bound_to_one_parent_and_cancel_together() {
         sleep(Duration::from_millis(60)).await;
         s.stop(&parent).await
     });
-    let typed: lil_code_protocol::Subagents = serde_json::from_value(finished.clone()).unwrap();
+    let typed: miso_protocol::Subagents = serde_json::from_value(finished.clone()).unwrap();
     assert!(typed.complete);
     assert_eq!(outcome(&finished, &one)["status"], "cancelled");
     assert_eq!(outcome(&finished, &two)["status"], "cancelled");
@@ -408,8 +408,8 @@ async fn restart_retains_results_and_interrupts_pending_work_without_relaunch() 
     // The CLI, a granted agent client and a native app read the same shape.
     let cli = Command::new(BIN)
         .env_clear()
-        .env("LIL_CODE_TOKEN", &s.owner)
-        .env("LIL_CODE_URL", &s.base)
+        .env("MISO_TOKEN", &s.owner)
+        .env("MISO_URL", &s.base)
         .args(["api", "call", "subagent.wait", &target(&parent).to_string()])
         .output()
         .await

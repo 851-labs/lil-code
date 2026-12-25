@@ -1,4 +1,4 @@
-"""Shared validation for Lil Code packaging, signing and update staging."""
+"""Shared validation for Miso packaging, signing and update staging."""
 
 import base64
 import hashlib
@@ -13,8 +13,8 @@ from urllib.parse import urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[1]
-APP = "Lil Code.app"
-BUNDLE_ID = "com.dylanplayer.lil-code"
+APP = "Miso.app"
+BUNDLE_ID = "com.dylanplayer.miso"
 HELPER_ID = BUNDLE_ID + ".helper"
 SPARKLE = "2.11.0"
 MINIMUM = "15.0"
@@ -105,14 +105,14 @@ def distribution_info(app: Path) -> dict:
     require(app.name == APP and app.is_dir() and not app.is_symlink()
             and not contents.is_symlink() and not path.is_symlink()
             and path.is_file() and path.stat().st_nlink == 1,
-            "Expected a standalone Lil Code.app distribution bundle")
+            "Expected a standalone Miso.app distribution bundle")
     info = read_plist(path)
     require(info.get("CFBundleIdentifier") == BUNDLE_ID
-            and info.get("CFBundleName") == info.get("CFBundleDisplayName") == "Lil Code"
-            and info.get("CFBundleExecutable") == "lil-code"
+            and info.get("CFBundleName") == info.get("CFBundleDisplayName") == "Miso"
+            and info.get("CFBundleExecutable") == "miso"
             and info.get("CFBundlePackageType") == "APPL"
             and info.get("LSMinimumSystemVersion") == MINIMUM,
-            "Expected the Lil Code distribution identity for macOS 15")
+            "Expected the Miso distribution identity for macOS 15")
     return info
 
 
@@ -163,7 +163,7 @@ def inspect_binary(path: Path, *, client=False, sparkle=False) -> str:
         paths = re.findall(r"^\s*path (.+?) \(offset \d+\)$", commands, re.MULTILINE)
         require(framework in linked and "@executable_path/../Frameworks" in paths,
                 "Client must link the embedded Sparkle framework")
-        require(int(field("sdk").split(".")[0]) >= 26, "Build Lil Code with SDK 26 or newer")
+        require(int(field("sdk").split(".")[0]) >= 26, "Build Miso with SDK 26 or newer")
     return field("uuid")
 
 
@@ -171,8 +171,8 @@ def inspect_binary(path: Path, *, client=False, sparkle=False) -> str:
 FRAMEWORK = Path("Contents/Frameworks/Sparkle.framework")
 SPARKLE_B = FRAMEWORK / "Versions/B"
 LICENSE_SHA256 = "389a4e4e9a32f059775b13a06e25a591445ba229d2838d26dd3e7c0c45127cfe"
-CLIENT = Path("Contents/MacOS/lil-code")
-HELPER = Path("Contents/Helpers/lil-code")
+CLIENT = Path("Contents/MacOS/miso")
+HELPER = Path("Contents/Helpers/miso")
 
 
 def components(app: Path):
@@ -210,7 +210,7 @@ def check_layout(app: Path) -> dict:
                 ("Versions/Current", "Sparkle", "Resources", "Autoupdate", "Updater.app", "XPCServices")),
             "Broken Sparkle framework layout")
     require(all(binary.is_file() for binary in binaries), "Missing nested executable")
-    require({p.name for p in (app / "Contents/Helpers").iterdir()} == {"lil-code"},
+    require({p.name for p in (app / "Contents/Helpers").iterdir()} == {"miso"},
             "Expected only the matching Rust helper")
     require(any(p.is_file() and sha256(p) == LICENSE_SHA256
                 for p in (app / "Contents/Resources").glob("Sparkle*")),
@@ -297,12 +297,12 @@ def verify_signature(item: Path, identifier: str, team_id: str = None) -> None:
 def verify(app: Path, team_id: str = None) -> dict:
     """Inspect code without executing it, including in the credentialed signing job."""
     info = check_layout(app)
-    revision = info.get("LilCodeSourceRevision")
+    revision = info.get("MisoSourceRevision")
     version = info.get("CFBundleShortVersionString")
     build = info.get("CFBundleVersion")
-    previous = info.get("LilCodePreviousBuild")
+    previous = info.get("MisoPreviousBuild")
     validate_version(revision, version, build, previous)
-    helper_version = info.get("LilCodeHelperVersion")
+    helper_version = info.get("MisoHelperVersion")
     require(isinstance(helper_version, str) and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", helper_version),
             "Missing helper version")
     feed, key = info.get("SUFeedURL"), info.get("SUPublicEDKey")
@@ -319,7 +319,7 @@ def verify(app: Path, team_id: str = None) -> dict:
         verify_signature(item, identifier, team_id)
         uuids[identifier] = inspect_binary(binary, client=identifier == BUNDLE_ID,
                                            sparkle=identifier.startswith("org.sparkle-project."))
-    require(uuids[HELPER_ID] == info.get("LilCodeHelperUUID"), "Mismatched helper build")
+    require(uuids[HELPER_ID] == info.get("MisoHelperUUID"), "Mismatched helper build")
     subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", app],
                    check=True, capture_output=True)
     return {
@@ -356,8 +356,8 @@ def assemble(app: Path, executable: Path, helper_version: str, revision: str,
     shutil.copy(executable, target)
     require(sha256(target) == sha256(executable), "Helper copy differs from its build")
     info.update(CFBundleShortVersionString=version, CFBundleVersion=build,
-                LilCodeSourceRevision=revision, LilCodePreviousBuild=previous_build,
-                LilCodeHelperVersion=helper_version, LilCodeHelperUUID=helper_uuid,
+                MisoSourceRevision=revision, MisoPreviousBuild=previous_build,
+                MisoHelperVersion=helper_version, MisoHelperUUID=helper_uuid,
                 **update_settings(feed_url, public_ed_key))
     info_path.write_bytes(plistlib.dumps(info))
     sign(app)

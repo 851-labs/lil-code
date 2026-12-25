@@ -17,12 +17,12 @@ rm -f "$out/sheet.png"
 if [ ! -x build/contact-sheet ] || [ scripts/contact-sheet.swift -nt build/contact-sheet ]; then
     swiftc -O scripts/contact-sheet.swift -o build/contact-sheet &
 fi
-export LIL_BACKGROUND=1
+export MISO_BACKGROUND=1
 # Each window quits by itself. The alarm ends one that doesn't. xargs would stop at a window that was
 # killed, so every one counts as a success here; the pictures tell.
 capture='
 name="$1-$2"; rm -f "build/review/$name.png"
-case $2 in *fallback) export LIL_GLASS_FALLBACK=1 ;; esac
+case $2 in *fallback) export MISO_GLASS_FALLBACK=1 ;; esac
 case $2 in light*) theme=--light ;; *) theme=--dark ;; esac
 perl -e "alarm 20; exec @ARGV" build/playground --page "$1" "$theme" --shot "$name" --out build/review || echo "$name: the gallery ended with $?" >&2
 exit 0'

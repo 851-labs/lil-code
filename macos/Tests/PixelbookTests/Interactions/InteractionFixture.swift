@@ -1,7 +1,7 @@
 import AppKit
 import QuartzCore
 
-@testable import LilCodeClient
+@testable import MisoClient
 @testable import Pixelbook
 
 /// Use the same list and two cached foreground transcripts in both runs.

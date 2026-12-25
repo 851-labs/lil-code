@@ -4,8 +4,8 @@
 mod shared;
 
 use crate::{Outcome, Provider, Providers, Runtime, Task, process::Worker};
-use lil_code_protocol::{Access, ReasoningEffort, Thread};
-use lil_code_sessions::{Footprint, Lease, Limits, Manager, Refusal};
+use miso_protocol::{Access, ReasoningEffort, Thread};
+use miso_sessions::{Footprint, Lease, Limits, Manager, Refusal};
 use std::{
     fs,
     mem::{Discriminant, discriminant},
@@ -299,7 +299,7 @@ impl Identity {
             #[cfg(target_os = "linux")]
             Provider::ClaudeLogin | Provider::ClaudeProject if p.network => {
                 Some(FileIdentity::read(
-                    &std::env::home_dir()?.join(".local/share/lil-code/claude/.credentials.json"),
+                    &std::env::home_dir()?.join(".local/share/miso/claude/.credentials.json"),
                 )?)
             }
             _ => None,

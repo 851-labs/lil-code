@@ -4,12 +4,12 @@
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use iroh_base::SecretKey;
-use lil_code_sync::{Error, Group, PendingInvite, PullPlan, Redemption, Signed, listen_address};
+use miso_sync::{Error, Group, PendingInvite, PullPlan, Redemption, Signed, listen_address};
 use serde::{Serialize, de::DeserializeOwned};
 use std::net::SocketAddr;
 
-type Request = lil_code_sync::Request<(), ()>;
-type Reply = lil_code_sync::Reply<(), ()>;
+type Request = miso_sync::Request<(), ()>;
+type Reply = miso_sync::Reply<(), ()>;
 
 fn roundtrip<T: Serialize + DeserializeOwned>(value: &T) -> T {
     serde_json::from_slice(&serde_json::to_vec(value).unwrap()).unwrap()
@@ -102,10 +102,7 @@ fn malformed_codes_are_rejected_before_dialing() {
     let guest = Device::new(12002);
     let token = B64.encode([1; 32]);
     let (code, _) = host.fresh().invite(&[1; 32], 50).unwrap();
-    assert_eq!(
-        code,
-        format!("lil-code:1:{}:{}:{token}", host.id, host.address)
-    );
+    assert_eq!(code, format!("miso:1:{}:{}:{token}", host.id, host.address));
     let padded = format!(" {code}\n");
     assert_eq!(
         guest.redeem(&padded).destination(),
@@ -116,7 +113,7 @@ fn malformed_codes_are_rejected_before_dialing() {
         Some(Error::PairingFailed)
     );
     for bad in [
-        code.replace("lil-code:1:", "lil-code:2:"),
+        code.replace("miso:1:", "miso:2:"),
         code.replace(&host.id, "unparseable"),
         code.replace("127.0.0.1", "0.0.0.0"),
         code.replace(":12001:", ":0:"),

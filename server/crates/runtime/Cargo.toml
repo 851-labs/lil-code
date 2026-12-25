@@ -1,5 +1,5 @@
 [package]
-name = "lil-code-runtime"
+name = "miso-runtime"
 description = "Local command execution, turn ownership and change notifications"
 version.workspace = true
 edition.workspace = true
@@ -10,14 +10,14 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-lil-code-agents.workspace = true
-lil-code-projects.workspace = true
-lil-code-protocol.workspace = true
-lil-code-sandbox.workspace = true
-lil-code-store.workspace = true
-lil-code-sync.workspace = true
-lil-code-terminal.workspace = true
-lil-code-transport.workspace = true
+miso-agents.workspace = true
+miso-projects.workspace = true
+miso-protocol.workspace = true
+miso-sandbox.workspace = true
+miso-store.workspace = true
+miso-sync.workspace = true
+miso-terminal.workspace = true
+miso-transport.workspace = true
 
 anyhow.workspace = true
 base64.workspace = true
@@ -44,5 +44,5 @@ zune-jpeg.workspace = true
 [dev-dependencies]
 iroh.workspace = true
 iroh-base.workspace = true
-lil-code-store = { workspace = true, features = ["test-support"] }
+miso-store = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["test-util"] }

@@ -24,14 +24,14 @@ def seal(stage: Path, output: Path, password: bytes):
             "Unsafe staged content")
     manifest = json.loads((stage / "manifest.json").read_bytes())
     name = manifest["diskImage"]
-    require(re.fullmatch(r"Lil-Code-[0-9]+\.[0-9]+\.[0-9]+-[0-9]+-arm64\.dmg", name)
+    require(re.fullmatch(r"Miso-[0-9]+\.[0-9]+\.[0-9]+-[0-9]+-arm64\.dmg", name)
             and {p.name for p in stage.iterdir()} == {name, "candidate.xml", "manifest.json"}
             and bundle.sha256(stage / name) == manifest["diskImageSHA256"],
             "Only the verified image, manifest and signed candidate may be transferred")
     with tempfile.TemporaryDirectory(dir=output.parent) as scratch:
         image = Path(scratch) / "preview.dmg"
         hdiutil = "/usr/bin/hdiutil"
-        subprocess.run([hdiutil, "create", "-srcfolder", stage, "-volname", "Lil Code Handoff",
+        subprocess.run([hdiutil, "create", "-srcfolder", stage, "-volname", "Miso Handoff",
                         "-fs", "HFS+", "-format", "UDZO", "-encryption", "AES-256", "-stdinpass",
                         "-nospotlight", image], input=password, check=True, capture_output=True)
         info = plistlib.loads(subprocess.check_output([hdiutil, "isencrypted", "-plist", image]))

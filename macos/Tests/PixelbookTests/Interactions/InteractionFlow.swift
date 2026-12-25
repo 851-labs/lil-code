@@ -1,7 +1,7 @@
 import AppKit
 import QuartzCore
 
-@testable import LilCodeClient
+@testable import MisoClient
 @testable import Pixelbook
 
 extension InteractionTour {
@@ -13,7 +13,7 @@ extension InteractionTour {
         let editor = root.composer.editor
         transcript.toLatest()
         var lastStart: Double?
-        let sustained = ProcessInfo.processInfo.environment["LIL_SUSTAINED"] == "1"
+        let sustained = ProcessInfo.processInfo.environment["MISO_SUSTAINED"] == "1"
         for i in 0..<(sustained ? 7_200 : 120) {
             let type = i.isMultiple(of: 6)
             // Reverse every half second of inputs without drifting into the top edge.

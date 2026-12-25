@@ -4,7 +4,7 @@
 use super::invalid;
 use crate::error::Result;
 use base64::{Engine, engine::general_purpose::STANDARD};
-use lil_code_protocol::AttachmentMediaType as Media;
+use miso_protocol::AttachmentMediaType as Media;
 use std::io::Cursor;
 use zeroize::Zeroizing;
 use zune_jpeg::{JpegDecoder, zune_core::options::DecoderOptions};

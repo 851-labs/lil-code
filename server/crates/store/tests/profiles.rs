@@ -1,7 +1,7 @@
 //! Exercise the public profile and transaction contract on disposable data.
 
-use lil_code_protocol::error::Kind;
-use lil_code_store::{Db, Lookup, ReceiptKey};
+use miso_protocol::error::Kind;
+use miso_store::{Db, Lookup, ReceiptKey};
 use serde_json::{Value, json};
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};

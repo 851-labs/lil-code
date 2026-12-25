@@ -4,7 +4,7 @@ use crate::{
     Provider, Task,
     acp::{Session, Worker},
 };
-use lil_code_protocol::{Access, ReasoningEffort};
+use miso_protocol::{Access, ReasoningEffort};
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
 

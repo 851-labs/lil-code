@@ -77,7 +77,7 @@ fn one_executable_and_public_tests_beside_each_crate() {
             package.name
         );
     }
-    assert_eq!(binaries, ["lil-code"]);
+    assert_eq!(binaries, ["miso"]);
 }
 
 #[test]
@@ -86,21 +86,21 @@ fn production_dependencies_keep_storage_networking_and_the_cli_separate() {
         for dependency in package.dependencies.iter().filter(|d| d.kind.is_none()) {
             // The executable may start the HTTP server and use the public
             // client. It should not reach around either to operate a profile.
-            if package.name == "lil-code" && dependency.name.starts_with("lil-code-") {
+            if package.name == "miso" && dependency.name.starts_with("miso-") {
                 assert!(
                     matches!(
                         dependency.name.as_str(),
-                        "lil-code-client" | "lil-code-server" | "lil-code-protocol"
+                        "miso-client" | "miso-server" | "miso-protocol"
                     ),
                     "CLI bypasses the public API through {}",
                     dependency.name
                 );
             }
             let owner = match dependency.name.as_str() {
-                "rusqlite" => "lil-code-store",
-                "iroh" => "lil-code-transport",
-                "axum" | "lil-code-runtime" => "lil-code-server",
-                "lil-code-client" | "lil-code-server" => "lil-code",
+                "rusqlite" => "miso-store",
+                "iroh" => "miso-transport",
+                "axum" | "miso-runtime" => "miso-server",
+                "miso-client" | "miso-server" => "miso",
                 _ => continue,
             };
             assert_eq!(

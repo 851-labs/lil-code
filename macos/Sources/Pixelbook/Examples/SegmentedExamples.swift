@@ -1,5 +1,5 @@
 import AppKit
-import LilCodeUI
+import MisoMacUI
 
 extension ComponentStory {
     static let segmented = ComponentStory(

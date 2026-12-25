@@ -7,7 +7,7 @@ use crate::{
     peer::Pipes,
 };
 use futures_util::future::BoxFuture;
-use lil_code_protocol::{Access, ToolOutcome};
+use miso_protocol::{Access, ToolOutcome};
 use zeroize::Zeroizing;
 
 #[derive(Clone)]

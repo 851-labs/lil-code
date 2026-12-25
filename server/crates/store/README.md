@@ -1,4 +1,4 @@
-# lil-code-store
+# miso-store
 
 Locks each local profile and stores its history, settings and request receipts in an encrypted SQLite database. It also signs records for replication.
 

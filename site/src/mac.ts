@@ -45,7 +45,7 @@ export const macPreview: Guide = {
       id: 'build',
       title: 'Build a local copy',
       blocks: [
-        'To try source changes, [build Lil Code Dev with its helper](/mac-dev#build). You can [run both apps side by side](/mac-dev#side-by-side) with separate settings and drafts. Check the folder and account if you use the same project in both.',
+        'To try source changes, [build Miso Dev with its helper](/mac-dev#build). You can [run both apps side by side](/mac-dev#side-by-side) with separate settings and drafts. Check the folder and account if you use the same project in both.',
         'To look around without a provider account or a live project, follow the [simulated app tour](/mac-app).',
       ],
     },
@@ -53,7 +53,7 @@ export const macPreview: Guide = {
       id: 'setup',
       title: 'Mac setup and first launch',
       blocks: [
-        'In **Set Up Lil Code** on build 8, choose how you want to work. Install the provider’s command-line tool separately. You can change your choice later in **Settings…** in the app menu. Building from source? See [Lil Code Dev](/mac-dev).',
+        'In **Set Up Lil Code** on build 8, choose how you want to work. Install the provider’s command-line tool separately. You can change your choice later in **Settings…** in the app menu. Building from source? See [Miso Dev](/mac-dev).',
         {
           caption: 'Choose how to work',
           columns: ['Mode', 'Account and access'],
@@ -107,7 +107,7 @@ export const macPreview: Guide = {
       id: 'updates',
       title: 'Check for updates',
       blocks: [
-        '**Local builds.** [Lil Code Dev](/mac-dev#side-by-side) has no update feed and omits **Check for Updates…**. Older local copies of **Lil Code.app** can show the command disabled. Pixelbook and the app’s simulation and review modes skip updates.',
+        '**Local builds.** [Miso Dev](/mac-dev#side-by-side) has no update feed and omits **Check for Updates…**. Older local copies of **Lil Code.app** can show the command disabled. Pixelbook and the app’s simulation and review modes skip updates.',
         '**Configured builds.** Choose **Lil Code → Check for Updates…** while you work or give Sparkle permission to check one signed preview feed periodically. Review the update and choose **Install and Relaunch** to confirm. Lil Code saves your drafts and checks for unfinished work first.',
         {
           caption: 'Why an installation may wait',

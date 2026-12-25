@@ -8,7 +8,7 @@ use crate::{
     error::{Error, Result},
     threads::{self, PreparedTurn, require_owner},
 };
-use lil_code_protocol::{Status, Thread};
+use miso_protocol::{Status, Thread};
 use std::sync::Arc;
 
 // Always run as the original submitting client. Reuse the ordinary turn

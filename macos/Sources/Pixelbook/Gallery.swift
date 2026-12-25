@@ -1,6 +1,6 @@
 import AppKit
-import LilCodeClient
-import LilCodeUI
+import MisoClient
+import MisoMacUI
 
 final class Gallery: Surface {
     let navigator = Navigator()

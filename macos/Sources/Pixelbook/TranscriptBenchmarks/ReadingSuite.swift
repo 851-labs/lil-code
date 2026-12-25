@@ -53,7 +53,7 @@ struct ReadingOptions: Sendable {
         if let path = options.against {
             guard path.pathExtension == "app", let bundle = Bundle(url: path), let other = bundle.executableURL,
                 other.lastPathComponent == "pixelbook",
-                bundle.bundleIdentifier == "com.dylanplayer.lil-code.pixelbook"
+                bundle.bundleIdentifier == "com.dylanplayer.miso.pixelbook"
             else { throw ReadingError.message("Choose a locally built Pixelbook.app") }
             programs.append(other)
         }

@@ -10,7 +10,7 @@ use crate::{
     threads::delegation,
     worker::Worktree,
 };
-use lil_code_protocol::{Access, Location, Thread};
+use miso_protocol::{Access, Location, Thread};
 use std::path::{Path, PathBuf};
 
 const MAX_ACTIVE: usize = 16;

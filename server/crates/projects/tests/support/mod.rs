@@ -1,5 +1,5 @@
 //! A synthetic history without user configuration, hooks, signing or network.
-use lil_code_projects::{Checkout, identity};
+use miso_projects::{Checkout, identity};
 use std::{
     fs,
     path::PathBuf,

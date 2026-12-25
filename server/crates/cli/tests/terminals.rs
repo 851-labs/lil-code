@@ -40,13 +40,13 @@ impl Server {
     async fn start(dir: &Path) -> Self {
         let startup = dir.join(".profile");
         fs::write(&startup, "echo startup-file-was-read > unexpected\n").unwrap();
-        let mut child = Command::new(env!("CARGO_BIN_EXE_lil-code"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_miso"))
             .env_clear()
             .current_dir(dir)
             .env("HOME", dir)
             .env("ENV", &startup)
             .env("BASH_ENV", &startup)
-            .env("LIL_CODE_TOKEN", SAMPLE)
+            .env("MISO_TOKEN", SAMPLE)
             .env("OPENAI_API_KEY", SAMPLE)
             .args(["serve", "--profile"])
             .arg(dir.join("profile"))

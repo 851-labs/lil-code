@@ -10,7 +10,7 @@ use super::{
 };
 use crate::{serve::Launch, service::files::uid};
 use anyhow::{Context, Result, ensure};
-use lil_code::{Control, Loopback};
+use miso::{Control, Loopback};
 use rustix::io::{FdFlags, fcntl_setfd};
 use std::{
     env,
@@ -85,7 +85,7 @@ pub(in crate::service) async fn host() -> Result<()> {
     let password = credentials
         .passphrase
         .context("Missing launch passphrase")?;
-    let (router, token, control) = lil_code::open(
+    let (router, token, control) = miso::open(
         &env::current_dir()?,
         &password,
         launch.providers(),

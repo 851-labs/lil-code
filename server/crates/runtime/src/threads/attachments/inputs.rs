@@ -3,7 +3,7 @@
 
 use super::invalid;
 use crate::error::{Error, Result};
-use lil_code_protocol::{Attachment, AttachmentMediaType as Media, AttachmentRef};
+use miso_protocol::{Attachment, AttachmentMediaType as Media, AttachmentRef};
 
 #[derive(Default)]
 pub(crate) struct Inputs {

@@ -27,7 +27,7 @@ use tokio::{
 
 // Version 2 carries explicit account authentication and per-turn access.
 // An older peer must never reinterpret a file permission or billing choice.
-const ALPN: &[u8] = b"lil-code/device/2";
+const ALPN: &[u8] = b"miso/device/2";
 const MAX_FRAME: usize = 10 * 1024 * 1024;
 const MAX_CONNECTIONS: usize = 8;
 const HANDSHAKE: Duration = Duration::from_secs(5);

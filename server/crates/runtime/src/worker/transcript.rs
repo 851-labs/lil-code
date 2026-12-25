@@ -8,8 +8,8 @@ use futures_util::{
     future::BoxFuture,
     stream::{self, BoxStream},
 };
-use lil_code_agents::{Delivery, Event, ProjectResult, ProjectTool, Runtime};
-use lil_code_protocol::{Access, Item, QuestionAnswer, QuestionField};
+use miso_agents::{Delivery, Event, ProjectResult, ProjectTool, Runtime};
+use miso_protocol::{Access, Item, QuestionAnswer, QuestionField};
 use serde_json::Value;
 
 const TURN_BYTES: usize = 2 * 1024 * 1024;

@@ -2,7 +2,7 @@
 //! Never fetch turns, messages or credentials while building a list.
 
 use crate::{Db, Error, Result, SqlResult};
-use lil_code_protocol::{Access, Grant, Thread, ThreadsQuery};
+use miso_protocol::{Access, Grant, Thread, ThreadsQuery};
 use rusqlite::params;
 use zeroize::Zeroizing;
 

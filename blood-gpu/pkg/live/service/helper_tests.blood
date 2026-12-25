@@ -12,7 +12,7 @@ priv fn script(folder: std.r#test.TempDir, lines: str) -> str needs { std.sys.Fs
 
 test "a program that stops listening is heard, and its closed pipe doesn’t end the app" {
     provide { std.sys.Host } {
-        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let path = script(folder, "exec 0<&-\necho 'Error: Service busy' >&2\nexit 1")?
         provide { Helper.Program(path) } {
@@ -25,7 +25,7 @@ test "a program that stops listening is heard, and its closed pipe doesn’t end
 
 test "a program that dies leaves the outcome open, and one that can’t start doesn’t" {
     provide { std.sys.Host } {
-        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let path = script(folder, r#"read line; kill -9 $$"#)?
         let gone = "$path-gone"
@@ -36,7 +36,7 @@ test "a program that dies leaves the outcome open, and one that can’t start do
 
 test "a program gets its input and nothing of this app’s environment" {
     provide { std.sys.Host } {
-        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let path = script(folder, r#"read line; echo "$line,$HOME,$(pwd),$*""#)?
         provide { Helper.Program(path) } { assert Helper.invoke(["api", "call"], "private\n")? == "private,,/,service api call\n" }
@@ -45,7 +45,7 @@ test "a program gets its input and nothing of this app’s environment" {
 
 test "a program in a folder where others can write isn’t started" {
     provide { std.sys.Host } {
-        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let path = script(folder, "echo done")?
         restrict("0777", folder.path())?

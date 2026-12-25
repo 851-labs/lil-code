@@ -8,7 +8,7 @@ import { createInterface } from "node:readline"
 
 assert.equal(process.argv[2], "app-server")
 assert.ok(process.argv.includes('cli_auth_credentials_store="ephemeral"'))
-for (const name of ["OPENAI_API_KEY", "CODEX_API_KEY", "LIL_CODE_TOKEN"]) {
+for (const name of ["OPENAI_API_KEY", "CODEX_API_KEY", "MISO_TOKEN"]) {
   assert.equal(process.env[name], undefined)
 }
 const config = {features:{}}

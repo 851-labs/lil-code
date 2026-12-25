@@ -10,7 +10,7 @@ use std::{
 use tempfile::TempDir;
 
 const PREFIX: &str = "command-";
-const MARKER: &str = ".lil-code-command";
+const MARKER: &str = ".miso-command";
 
 pub(super) fn create(profile: &Path) -> Result<TempDir> {
     let name = format!("{PREFIX}{}", crate::uid());
@@ -36,7 +36,7 @@ pub(crate) fn recover(profile: &Path) -> Result<()> {
             continue;
         }
         let root = entry.path();
-        if lil_code_sandbox::private_dir(&root).is_err() {
+        if miso_sandbox::private_dir(&root).is_err() {
             continue;
         }
         let Ok(marker) = root.join(MARKER).symlink_metadata() else {

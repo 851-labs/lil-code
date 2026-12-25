@@ -2,7 +2,7 @@
 //! stop a service or gain access to its local service manager.
 use super::Control;
 use anyhow::{Result, anyhow, ensure};
-use lil_code_protocol::Thread;
+use miso_protocol::Thread;
 
 impl Control {
     /// Serialize idle shutdown with dispatch. An accepted turn has a durable

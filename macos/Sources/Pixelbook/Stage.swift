@@ -1,5 +1,5 @@
 import AppKit
-import LilCodeUI
+import MisoMacUI
 
 /// Component guides have one reading position. The stress test keeps one
 /// live scene while the number of local streams changes.

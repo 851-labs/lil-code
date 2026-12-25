@@ -34,7 +34,7 @@ pub enum Error {
     InvalidState,
 }
 
-impl From<Error> for lil_code_protocol::error::Error {
+impl From<Error> for miso_protocol::error::Error {
     fn from(error: Error) -> Self {
         match error {
             Error::Forbidden => Self::forbidden(),

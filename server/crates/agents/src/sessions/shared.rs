@@ -9,7 +9,7 @@ use super::{Footprint, Identity, Scope, footprint};
 
 use crate::{Interrupted, Provider, Runtime, Task};
 use anyhow::{Context, Result, ensure};
-use lil_code_protocol::Access;
+use miso_protocol::Access;
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex, MutexGuard, Weak},

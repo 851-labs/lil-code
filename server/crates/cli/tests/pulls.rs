@@ -24,7 +24,7 @@ root = Path(os.environ["HOME"])
 assert root == Path(__file__).parent
 assert os.getcwd() == "/"
 assert sys.argv[1:] == ["api", "graphql", "--hostname", "github.com", "--method", "POST", "--input", "-"]
-for name in ("GH_TOKEN", "GH_DEBUG", "GITHUB_TOKEN", "LIL_CODE_TOKEN", "GH_HOST", "GH_REPO"):
+for name in ("GH_TOKEN", "GH_DEBUG", "GITHUB_TOKEN", "MISO_TOKEN", "GH_HOST", "GH_REPO"):
     assert name not in os.environ
 assert os.environ["GH_PROMPT_DISABLED"] == "1"
 request = json.load(sys.stdin)
@@ -54,11 +54,11 @@ def respond(data):
 
 if q.startswith("query"):
     assert v["owner"] == "example" and v["repo"] == "sample"
-if q.startswith("query LilCodeList"):
+if q.startswith("query MisoList"):
     assert v["head"] == "feature/one"
     repo["pullRequests"] = {"totalCount": 1, "nodes":[pr]}
     respond({"repository":repo})
-if q.startswith("query LilCodeRead"):
+if q.startswith("query MisoRead"):
     assert v["number"] == 7
     if mode == "errors":
         print(json.dumps({"data": {}, "errors":[{"message":"private-probe-diagnostic"}]}))
@@ -78,7 +78,7 @@ if q.startswith("query LilCodeRead"):
     pr["reviewDecision"] = "CHANGES_REQUESTED"
     repo["pullRequest"] = pr
     respond({"repository":repo})
-if q.startswith("query LilCodeVerify"):
+if q.startswith("query MisoVerify"):
     assert v["head"] == "refs/heads/feature/one" and v["base"] == "refs/heads/main"
     if mode == "hold-verify":
         hold()
@@ -88,7 +88,7 @@ if q.startswith("query LilCodeVerify"):
     if mode == "renamed":
         repo["nameWithOwner"] = "Else/Where"
     respond({"repository":repo})
-assert q.startswith("mutation LilCodeCreate")
+assert q.startswith("mutation MisoCreate")
 if mode == "hold-create":
     hold()
 if mode == "ambiguous":
@@ -202,7 +202,7 @@ impl Sample {
         let mut cmd = Server::command(&self.root.join("profile"));
         cmd.current_dir(&self.root)
             .env("HOME", &self.root)
-            .env("LIL_CODE_TOKEN", "do-not-forward")
+            .env("MISO_TOKEN", "do-not-forward")
             .env("GH_TOKEN", "do-not-forward")
             .env("GITHUB_TOKEN", "do-not-forward")
             .env("GH_HOST", "sample.invalid")
@@ -459,10 +459,7 @@ async fn one_explicit_publication_reserves_its_id_before_remote_io_and_replays_a
     server.stop().await;
     let server = sample.start(true).await;
     assert_eq!(server.ok("pull.create", request).await, published);
-    assert_eq!(
-        sample.log(),
-        "query LilCodeVerify\nmutation LilCodeCreate\n"
-    );
+    assert_eq!(sample.log(), "query MisoVerify\nmutation MisoCreate\n");
     server.stop().await;
 }
 

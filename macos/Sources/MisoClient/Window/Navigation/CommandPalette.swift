@@ -1,0 +1,115 @@
+import AppKit
+import MisoMacUI
+
+extension Content {
+    func toggleCommands() {
+        if palette.isHidden {
+            layoutSubtreeIfNeeded()
+            palette.present(paletteActions())
+        } else {
+            palette.dismiss()
+        }
+    }
+
+    package func paletteActions() -> [PaletteAction] {
+        var items: [PaletteAction] = [
+            PaletteAction(
+                "New thread", icon: "square.and.pencil", hint: Shortcut.newThread.hint,
+                keywords: "create conversation"
+            ) {
+                [weak self] in self?.startDraft()
+            },
+            PaletteAction(
+                "Settings…", icon: "gearshape", hint: Shortcut.settings.hint,
+                keywords: "preferences general shortcuts"
+            ) {
+                [weak self] in
+                self?.openSettings(.general)
+            },
+            PaletteAction("Manage accounts", icon: "person.crop.circle", keywords: "host connections provider") {
+                [weak self] in
+                self?.openSettings(.accounts)
+            },
+            PaletteAction(
+                motion.target.x == 0 ? "Show sidebar" : "Hide sidebar", icon: "sidebar.left",
+                hint: Shortcut.sidebar.hint
+            ) {
+                [weak self] in
+                self?.toggleSidebar()
+            },
+        ]
+        if let thread = model.current {
+            items.insert(
+                PaletteAction(
+                    reviewing ? "Hide inspector" : "Show inspector", icon: "sidebar.right",
+                    hint: Shortcut.inspector.hint,
+                    keywords: "review changes diff files patch"
+                ) { [weak self] in
+                    self?.toggleChanges()
+                }, at: 1)
+            let id = thread.id
+            items.append(
+                PaletteAction("Jump to latest message", icon: "arrow.down.to.line") { [weak self] in
+                    self?.transcript.toLatest()
+                })
+            if case .waiting = thread.phase {
+                items.insert(
+                    PaletteAction("Review approval", icon: "checkmark.shield", hint: Shortcut.review.hint) {
+                        [weak self] in
+                        self?.transcript.focusReview()
+                    }, at: 1)
+            }
+            if model.canRetry {
+                items.insert(
+                    PaletteAction("Retry failed turn", icon: "arrow.clockwise") { [weak model] in
+                        model?.perform(.retry(id))
+                    }, at: 1)
+            }
+            if model.canStop {
+                items.insert(
+                    PaletteAction("Stop current turn", icon: "stop.circle", hint: Shortcut.stop.hint) {
+                        [weak model] in
+                        if model?.selected == id { model?.perform(.stop) }
+                    }, at: 1)
+            }
+        } else if model.canChooseLocation {
+            let place: Location = model.draft.location == .local ? .worktree : .local
+            items.append(
+                PaletteAction(
+                    "Use \(place.rawValue)", icon: "arrow.triangle.branch", keywords: "location checkout"
+                ) { [weak model] in
+                    model?.perform(.location(place))
+                })
+        }
+        for access in model.accessOptions where model.canChooseAccess && model.draft.access != access {
+            let title = access.rawValue
+            items.append(
+                PaletteAction(title, icon: "checkmark.shield", hint: "Access") { [weak model] in
+                    model?.perform(.access(access))
+                })
+        }
+        if history.canGoBack {
+            items.append(
+                PaletteAction(
+                    "Back", icon: "chevron.backward", hint: Shortcut.back.hint, keywords: "history previous"
+                ) { [weak self] in self?.navigate(-1) })
+        }
+        if history.canGoForward {
+            items.append(
+                PaletteAction(
+                    "Forward", icon: "chevron.forward", hint: Shortcut.forward.hint, keywords: "history next"
+                ) { [weak self] in self?.navigate(1) })
+        }
+        if !sidebar.visibleThreads.isEmpty {
+            items.append(
+                PaletteAction(
+                    "Previous sidebar item", icon: "arrow.up", hint: Shortcut.previousItem.hint, keywords: "thread"
+                ) { [weak self] in self?.sidebar.advance(-1) })
+            items.append(
+                PaletteAction(
+                    "Next sidebar item", icon: "arrow.down", hint: Shortcut.nextItem.hint, keywords: "thread"
+                ) { [weak self] in self?.sidebar.advance(1) })
+        }
+        return items
+    }
+}

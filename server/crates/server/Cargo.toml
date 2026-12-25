@@ -1,6 +1,6 @@
 [package]
-name = "lil-code-server"
-description = "Lil Code authenticated HTTP and server-sent events"
+name = "miso-server"
+description = "Miso authenticated HTTP and server-sent events"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,8 +10,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-lil-code-protocol.workspace = true
-lil-code-runtime.workspace = true
+miso-protocol.workspace = true
+miso-runtime.workspace = true
 
 anyhow.workspace = true
 async-stream.workspace = true

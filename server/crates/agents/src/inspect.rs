@@ -8,7 +8,7 @@ mod process;
 #[cfg(test)]
 mod tests;
 
-use lil_code_protocol::{AgentInspection, InspectionStatus as Status};
+use miso_protocol::{AgentInspection, InspectionStatus as Status};
 use std::{
     path::{Path, PathBuf},
     time::Duration,

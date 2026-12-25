@@ -10,7 +10,7 @@ use crate::{
     error::{Error, Result},
     projects::checkout::Access,
 };
-use lil_code_protocol::{Description, Grant, Info, Remote, methods::Method};
+use miso_protocol::{Description, Grant, Info, Remote, methods::Method};
 use schemars::{JsonSchema, schema_for};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;

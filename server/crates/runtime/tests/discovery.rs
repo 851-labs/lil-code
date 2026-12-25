@@ -1,6 +1,6 @@
 //! Validate the offline catalog and sample responses without starting a profile.
-use lil_code_protocol::{Failure, Patch, Projects, Receipt, Refresh, Snapshot};
-use lil_code_runtime::api_reference;
+use miso_protocol::{Failure, Patch, Projects, Receipt, Refresh, Snapshot};
+use miso_runtime::api_reference;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 

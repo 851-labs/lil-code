@@ -4,8 +4,8 @@ import assert from "node:assert/strict"
 import { existsSync, openSync, writeFileSync } from "node:fs"
 import { createInterface } from "node:readline"
 import { setTimeout as wait } from "node:timers/promises"
-assert.equal(process.env.LIL_CODE_TEST_SECRET, undefined)
-assert.equal(process.env.LIL_CODE_TOKEN, undefined)
+assert.equal(process.env.MISO_TEST_SECRET, undefined)
+assert.equal(process.env.MISO_TOKEN, undefined)
 assert.equal(process.env.OPENAI_API_KEY, undefined)
 assert.throws(() => openSync(process.env.HOME + "/../../state.sqlite", "r"))
 assert.throws(() => writeFileSync("./forbidden", "a"))

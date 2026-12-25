@@ -41,7 +41,7 @@ class RehearsalTests(unittest.TestCase):
             shutil.copyfile(tools / "sign_update", signer)
             self.assertEqual(bundle.sha256(signer), appcast.SIGN_UPDATE_SHA256)
             signer.chmod(0o700)
-            candidate = root / "Lil-Code-0.1.0-2-arm64.dmg"
+            candidate = root / "Miso-0.1.0-2-arm64.dmg"
             candidate.write_bytes(b"fixture A")
             damaged = root / "damaged.dmg"
             damaged.write_bytes(b"fixture B")

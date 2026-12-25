@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
-import LilCodeTranscript
 @preconcurrency import Metal
+import MisoTranscript
 
 struct TranscriptTexture: @unchecked Sendable {
     let texture: any MTLTexture

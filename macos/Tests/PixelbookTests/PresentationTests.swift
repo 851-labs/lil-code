@@ -1,5 +1,5 @@
 import AppKit
-import LilCodeTranscript
+import MisoTranscript
 import Testing
 
 @testable import Pixelbook

@@ -1,0 +1,5 @@
+/// Miso's one addition to the vendored package.
+namespace objc
+
+/// Takes the block out of its linear holder. The caller owns the reference.
+pub fn block_into_raw<Sig>(move b: ObjcBlock<Sig>) -> u64 { let ObjcBlock { raw } = b; raw }

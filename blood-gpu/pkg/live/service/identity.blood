@@ -12,7 +12,7 @@ pub fn FileIdentity.text(i: FileIdentity) -> str { "${i.device}:${i.inode}" }
 pub struct ProjectFolder { pub path: str, pub identity: FileIdentity }
 
 /// Nothing in these folders is ever a project. The server refuses them too.
-priv fn protected() -> Vec<str> { [".git", ".svn", ".hg", ".ssh", ".gnupg", ".aws", ".kube", ".codex", ".claude", ".opencode", ".lil-code", "keychains"] }
+priv fn protected() -> Vec<str> { [".git", ".svn", ".hg", ".ssh", ".gnupg", ".aws", ".kube", ".codex", ".claude", ".opencode", ".miso", ".lil-code", "keychains"] }
 
 /// Follows links to the folder itself. The home folder and what contains it are too much for a project.
 pub fn project_folder(path: str, home: str) -> ProjectFolder needs { std.sys.Fs } fails { Failure } {

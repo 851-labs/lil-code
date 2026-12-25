@@ -3,7 +3,7 @@ use axum::{
     Json, Router,
     http::{StatusCode, Uri},
 };
-use lil_code_protocol::methods::{CLIENT_CURRENT, THREAD_LIST, THREAD_READ};
+use miso_protocol::methods::{CLIENT_CURRENT, THREAD_LIST, THREAD_READ};
 use serde_json::{Value, json};
 use std::{
     process::Stdio,
@@ -49,7 +49,7 @@ async fn refused(action: &str, steps: Vec<Step>) -> String {
     let stub = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
 
     let home = tempfile::tempdir().unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_lil-code"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_miso"))
         .args(["service", action, "--external"])
         .env_clear()
         .env("HOME", home.path())

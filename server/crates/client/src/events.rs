@@ -2,7 +2,7 @@
 
 use super::{Client, Error, Result, body};
 use bytes::Bytes;
-use lil_code_protocol::Refresh;
+use miso_protocol::Refresh;
 use reqwest::{Method, Response, header::CONTENT_TYPE};
 
 const MAX_EVENT: usize = 16 * 1024;
@@ -43,7 +43,7 @@ impl Client {
         })
     }
 
-    /// Relay raw server-sent events, as in `lil-code api events`.
+    /// Relay raw server-sent events, as in `miso api events`.
     pub async fn event_bytes(&self) -> Result<EventBytes> {
         let response = self.endpoint(Method::GET, "events").send().await?;
         let status = response.status();

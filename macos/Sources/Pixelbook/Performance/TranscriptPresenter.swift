@@ -1,6 +1,6 @@
 import AppKit
-import LilCodeTranscript
 @preconcurrency import Metal
+import MisoTranscript
 @preconcurrency import QuartzCore
 
 enum PresentationError: Error {

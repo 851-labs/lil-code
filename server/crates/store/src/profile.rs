@@ -145,7 +145,7 @@ fn unlock(profile: &Path, passphrase: &str) -> anyhow::Result<Connection> {
     // either value could give a conversation powers its owner never granted.
     ensure!(
         schema <= PROFILE_VERSION,
-        "This profile needs a newer version of Lil Code"
+        "This profile needs a newer version of Miso"
     );
     ensure!(
         schema == PROFILE_VERSION || (schema == 0 && objects == 0),

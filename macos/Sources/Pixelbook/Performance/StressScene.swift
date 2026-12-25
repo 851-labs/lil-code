@@ -1,6 +1,6 @@
 import AppKit
-import LilCodeTranscript
-import LilCodeUI
+import MisoMacUI
+import MisoTranscript
 import QuartzCore
 
 extension ComponentStory {

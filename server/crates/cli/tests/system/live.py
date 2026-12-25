@@ -142,7 +142,7 @@ def wait_for_reply(call, event, receipt, expected):
 def check(binary, agent, executable, model, inspect_only, *, managed=False):
     password = secrets.token_urlsafe(32).encode()
     text = "OK_" + secrets.token_hex(4)
-    with tempfile.TemporaryDirectory(prefix="lil-live-") as directory:
+    with tempfile.TemporaryDirectory(prefix="miso-live-") as directory:
         root = Path(directory).resolve()
         with server(binary, agent, executable, root, password, managed=managed) as (call, event):
             if call("account.list")["accounts"] or call("project.list")["projects"]:
@@ -220,7 +220,7 @@ def check(binary, agent, executable, model, inspect_only, *, managed=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--binary", type=Path, default=Path("target/debug/lil-code"))
+    parser.add_argument("--binary", type=Path, default=Path("target/debug/miso"))
     parser.add_argument("--agent", choices=("codex", "claude"), required=True)
     parser.add_argument("--executable", type=Path, required=True)
     parser.add_argument("--model")

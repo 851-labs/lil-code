@@ -13,7 +13,7 @@ download needs network access. The probe uses only that pinned distribution.
 )
 ```
 
-Omit `--ui` for a headless check. Both modes compile the actual `LilCodeUpdates`
+Omit `--ui` for a headless check. Both modes compile the actual `MisoUpdates`
 sources into a temporary ad hoc AppKit host, generate disposable keys and
 check five feeds with the [release signing code](../appcast.py). The archive
 is inert data. No credentials or keychain entries are needed.

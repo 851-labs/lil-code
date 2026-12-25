@@ -3,7 +3,7 @@ import CryptoKit
 import DependenciesTestSupport
 import Testing
 
-@testable import LilCodeClient
+@testable import MisoClient
 @testable import Pixelbook
 
 @MainActor struct ReadingFixtureTests {

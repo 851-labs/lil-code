@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use lil_code_protocol::{Grant, Issue, Scope};
+use miso_protocol::{Grant, Issue, Scope};
 use serde_json::{from_value, json, to_value};
 
 #[test]

@@ -3,8 +3,8 @@
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
-use lil_code_client::Client;
-use lil_code_protocol::{
+use miso_client::Client;
+use miso_protocol::{
     CancelLogin, Empty, LoginId, LoginState, StartLogin,
     methods::{REMOTE_LOGIN_CANCEL, REMOTE_LOGIN_READ, REMOTE_LOGIN_START, SERVER_HELLO},
 };

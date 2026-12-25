@@ -4,7 +4,7 @@
 use crate::{Event, Peer, Provider, Runtime, uid};
 use anyhow::{Context, Result, ensure};
 use futures_util::future::BoxFuture;
-use lil_code_protocol::{Access, InteractionEvent, ToolKind, ToolOutcome};
+use miso_protocol::{Access, InteractionEvent, ToolKind, ToolOutcome};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};

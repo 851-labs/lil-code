@@ -2,7 +2,7 @@
 //! used by the device service. No account, host path or network is required.
 
 use super::{Authority, BTreeSet, Db, RULES, apply, export_allowed};
-use lil_code_protocol::{Grouping, Placement};
+use miso_protocol::{Grouping, Placement};
 use serde_json::{Value, json};
 
 fn transfer(from: &Db, to: &Db, roster: &Authority<'_>) {

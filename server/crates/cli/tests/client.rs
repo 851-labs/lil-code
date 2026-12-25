@@ -4,11 +4,11 @@ mod support;
 #[path = "client/v1.rs"]
 mod v1;
 
-use lil_code::protocol::{
+use miso::protocol::{
     Empty, Register,
     methods::{PROJECT_LIST, PROJECT_REGISTER, SERVER_HELLO},
 };
-use lil_code::{
+use miso::{
     Client,
     client::{Error, Event},
 };
@@ -169,10 +169,10 @@ async fn cli_passes_through_discovery_fields_from_newer_servers() {
         (vec!["describe", "test.query", "--json"], Some(detail)),
         (vec!["list"], None),
     ] {
-        let out = Command::new(env!("CARGO_BIN_EXE_lil-code"))
+        let out = Command::new(env!("CARGO_BIN_EXE_miso"))
             .env_clear()
-            .env("LIL_CODE_URL", &url)
-            .env("LIL_CODE_TOKEN", "client-fixture")
+            .env("MISO_URL", &url)
+            .env("MISO_TOKEN", "client-fixture")
             .arg("api")
             .args(&args)
             .output()

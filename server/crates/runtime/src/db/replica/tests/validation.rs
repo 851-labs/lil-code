@@ -2,8 +2,8 @@
 
 use super::{active, change, edit, export_allowed, incoming, open, preference, rows};
 use crate::db::replica::RULES;
-use lil_code_protocol::{Item, Patch};
-use lil_code_store::replica::Validators;
+use miso_protocol::{Item, Patch};
+use miso_store::replica::Validators;
 use serde_json::{Value, json};
 
 #[test]
@@ -76,7 +76,7 @@ fn legacy_private_patches_cannot_be_sent_or_forwarded_and_do_not_stall_sync() {
         safe_patch: |_, patch| Ok(patch.turn_id == "old"),
         ..RULES
     };
-    let old_page = lil_code_store::replica::export_allowed(&a, 0, &allowed, &old_rules).unwrap();
+    let old_page = miso_store::replica::export_allowed(&a, 0, &allowed, &old_rules).unwrap();
     let legacy = rows(&old_page).remove(0);
     let root = temp.path().join("checkout");
     std::fs::create_dir(&root).unwrap();

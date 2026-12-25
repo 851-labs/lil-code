@@ -17,7 +17,7 @@ pub fn start(variant: u64) -> State {
     let request = if variant == 2 {
         model.Approval {
             id: "snapshots", action: "Update test snapshots for the sidebar and inspector"
-            folder: "~/Worktrees/lil-code/Tests/Workspace/Inspector/Review/Fixtures/Conversation/Examples"
+            folder: "~/Worktrees/miso/Tests/Workspace/Inspector/Review/Fixtures/Conversation/Examples"
         }
     } else { model.sample_review() }
     State { turn: pixelbook.turn.start(.Waiting(request), pixelbook.turn.THIS_MAC, variant != 1) }

@@ -4,7 +4,7 @@ use super::{
     access::{Target, ensure_named, entry, io, snapshot, visible, within_bounds},
 };
 use crate::Result;
-use lil_code_protocol::{EntryKind, FileEntry, FileList, FileMatch, FileMatches, FileText};
+use miso_protocol::{EntryKind, FileEntry, FileList, FileMatch, FileMatches, FileText};
 use rustix::fs::{Dir, FileType};
 
 impl Checkout {

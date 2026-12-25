@@ -10,7 +10,7 @@ use crate::{
     error::{Error, Kind, Result},
     threads,
 };
-use lil_code_protocol::{
+use miso_protocol::{
     Ack, Approval, Cancel, Grant, ListApprovals, LiveApprovals, Receipt, Respond, StartThread,
     StartTurn, Thread,
 };

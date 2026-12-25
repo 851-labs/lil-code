@@ -1,7 +1,7 @@
 //! Typed boundary between one adapter and its execution owner.
 use anyhow::Result;
 use futures_util::{future::BoxFuture, stream::BoxStream};
-use lil_code_protocol::{InteractionEvent, QuestionAnswer, QuestionField};
+use miso_protocol::{InteractionEvent, QuestionAnswer, QuestionField};
 use serde_json::Value;
 
 /// One claimed steering instruction for the current turn only.

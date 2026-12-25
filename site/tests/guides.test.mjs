@@ -10,7 +10,7 @@ import { publicMethods } from '../scripts/import-api.mjs'
 import { clientSource, examples, serviceExamples } from '../src/examples.ts'
 
 const externalGuides = new Set([
-  'https://github.com/851-labs/lil-code',
+  'https://github.com/851-labs/miso',
   'https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/app-server/README.md#isolated-dynamic-tools-experimental',
   'https://learn.chatgpt.com/docs/auth',
   'https://code.claude.com/docs/en/authentication',
@@ -83,7 +83,7 @@ test('subscription sign-in instructions keep build 5 and both provider logins fi
   assert.match(access.join(' '), /denial or interruption.*own project.*after restart/)
   assert.ok(access.join(' ').includes('](/mac-preview#build-eight)'))
   const reconnect = guide.sections.find(s => s.id === 'reconnect').blocks.join(' ')
-  assert.match(reconnect, /Claude Code.*reauth_required.*text-only request.*new turn in Lil Code/)
+  assert.match(reconnect, /Claude Code.*reauth_required.*text-only request.*new turn in Miso/)
   const billing = guide.sections.find(s => s.id === 'build-five').blocks.find(block => block.rows)
   assert.deepEqual(billing.rows.map(([mode]) => mode), ['Local Chat', 'Project Coding'])
   assert.match(billing.rows[0][1], /can’t read your checkout/)
@@ -289,7 +289,7 @@ test('the Mac tour starts in simulation even in a build with live accounts', () 
   const tour = guides.find(g => g.path === '/mac-app')
   assert.equal(tour.badge, 'Simulated')
   const commands = tour.sections.flatMap(s => s.blocks).filter(block => block.language === 'Shell')
-  assert.deepEqual(commands.map(block => block.code), ['cd macos\nswift run lil-code --simulate'])
+  assert.deepEqual(commands.map(block => block.code), ['cd macos\nswift run miso --simulate'])
 })
 
 test('the Mac preview links to the Dev build and keeps the update exercise offline', () => {
@@ -378,10 +378,10 @@ test('Mac data paths separate the signed preview from regular and isolated Dev b
   const dev = guides.find(g => g.path === '/mac-dev')
   const { blocks } = dev.sections.find(s => s.id === 'account-files')
   assert.deepEqual(blocks.find(b => b.rows).rows.map(([, file]) => file), [
-    'Lil Code Dev/Accounts.json', 'Lil Code Preview <UUID>/Accounts.json', 'Lil Code/Workspace.json',
+    'Miso Dev/Accounts.json', 'Miso Preview <UUID>/Accounts.json', 'Lil Code/Workspace.json',
   ])
   const prose = blocks.join(' ')
-  assert.ok(prose.includes('~/Library/Application Support/Lil Code Dev/'))
+  assert.ok(prose.includes('~/Library/Application Support/Miso Dev/'))
   assert.ok(prose.includes('Local Service/state.sqlite'))
   assert.ok(prose.includes('~/.codex/auth.json'))
   assert.match(prose, /Accounts\.json.*primaryEditorID.*main editor.*access choices.*Drafts\//)
@@ -399,16 +399,16 @@ test('the Dev guide checks app identity and keeps the build separate from distri
   const blocks = id => guide.sections.find(s => s.id === id).blocks
   const command = id => blocks(id).find(b => b.language === 'Shell').code
   const joined = id => command(id).replace(/ \\\n +/g, ' ')
-  const build = ['cd server &&', 'cargo build --locked -p lil-code &&',
-    'helper="$PWD/target/debug/lil-code" &&', 'cd ../macos &&']
+  const build = ['cd server &&', 'cargo build --locked -p miso &&',
+    'helper="$PWD/target/debug/miso" &&', 'cd ../macos &&']
   assert.equal(joined('build'), [...build,
-    'Scripts/build-preview "$helper" "$HOME/Downloads/Lil Code Test"',
+    'Scripts/build-preview "$helper" "$HOME/Downloads/Miso Test"',
   ].join('\n'))
   assert.equal(joined('regular-dev'), [...build,
-    'Scripts/build-app lil-code-dev --local-helper "$helper"',
+    'Scripts/build-app miso-dev --local-helper "$helper"',
   ].join('\n'))
   assert.match(blocks('build').join(' '), /new folder.*Reopen this same copy.*old profile/)
-  assert.match(blocks('regular-dev').join(' '), /`Scripts\/build-app lil-code` also builds \*\*Lil Code Dev\.app/)
+  assert.match(blocks('regular-dev').join(' '), /`Scripts\/build-app miso` also builds \*\*Miso Dev\.app/)
   assert.match(blocks('side-by-side').join(' '), /\*\*DEV\*\* badge/)
   assert.match(blocks('older-builds').join(' '), /production identifier shares.*even if its name/)
   assert.equal(joined('older-builds'), [
@@ -426,8 +426,8 @@ test('the Dev guide checks app identity and keeps the build separate from distri
   }
   assert.match(blocks('shared-projects').join(' '), /same checkout.*same subscription/)
   for (const [query, hash] of [
-    ['Lil Code Dev', undefined], ['side by side', 'side-by-side'],
-    ['build-preview', 'build'], ['lil-code-dev', 'regular-dev'], ['bundle identifier', 'older-builds'],
+    ['Miso Dev', undefined], ['side by side', 'side-by-side'],
+    ['build-preview', 'build'], ['miso-dev', 'regular-dev'], ['bundle identifier', 'older-builds'],
   ]) {
     const [first] = searchGuides(query)
     assert.equal(first.path, '/mac-dev', query)
@@ -459,7 +459,7 @@ test('the Mac download follows the published feed and stays separate from Dev', 
     assert.ok(prose('install').includes('](/mac-preview#' + target + ')'))
   }
   assert.match(prose('install'), /first preview manually/)
-  assert.match(prose('updates'), /Lil Code Dev.*omits \*\*Check for Updates…/)
+  assert.match(prose('updates'), /Miso Dev.*omits \*\*Check for Updates…/)
   assert.match(prose('updates'), /Lil Code → Check for Updates….*Install and Relaunch/s)
 })
 
@@ -522,7 +522,7 @@ test('the server update walkthrough reconnects without writing or approving work
   assert.equal(searchGuides('server lifecycle')[0].path, guide.path)
   const update = guide.sections.find(section => section.id === 'update-during-a-turn')
   const commands = update.blocks.filter(block => block.language === 'Shell').map(block => block.code)
-  assert.deepEqual(commands, ['lil-code api call server.hello\n' + examples.read.code])
+  assert.deepEqual(commands, ['miso api call server.hello\n' + examples.read.code])
   const helper = guide.sections.find(section => section.id === 'mac-helper')
   assert.equal(searchGuides('Mac helper')[0].hash, helper.id)
   const links = helper.blocks.join('\n')
@@ -579,19 +579,19 @@ test('the compatibility guide distinguishes development builds, profiles and liv
   assert.equal(result.hash, 'offline')
   const offline = guide.sections.find(section => section.id === 'offline')
   assert.deepEqual(offline.blocks.filter(block => block.language === 'Shell').map(block => block.code),
-    ['lil-code api openapi', 'lil-code api export'])
+    ['miso api openapi', 'miso api export'])
 })
 
 test('development walkthroughs start in new directories and distinguish the installed preview', () => {
   for (const { code } of [examples.serve, examples.servePeer, serviceExamples.discover]) {
-    assert.match(code, /^profile=\$\(mktemp -d .*\) &&\nlil-code .*--profile "\$profile"$/)
+    assert.match(code, /^profile=\$\(mktemp -d .*\) &&\nmiso .*--profile "\$profile"$/)
     assert.doesNotMatch(code, /\.local\/share|Application Support/)
   }
   const preview = guides.find(g => g.path === '/mac-preview')
   assert.match(preview.lead, /0\.1\.0 \(8\)/)
   const instructions = preview.sections.find(s => s.id === 'setup').blocks.join(' ')
   assert.match(instructions, /Set Up Lil Code\*\* on build 8/)
-  assert.doesNotMatch(instructions, /Set Up Lil Code Dev/)
+  assert.doesNotMatch(instructions, /Set Up Miso Dev/)
   assert.deepEqual(preview.sections.find(s => s.id === 'setup').blocks.find(b => b.rows).rows.map(row => row[0]),
     ['Local Chat', 'Project Coding'])
 })
@@ -601,8 +601,8 @@ test('the compatibility walkthrough checks the steering contract without startin
   const discovery = guide.sections.find(section => section.id === 'discovery')
   const calls = discovery.blocks.filter(block => block.language === 'Shell').flatMap(block => block.code.split('\n'))
   assert.deepEqual(calls, [
-    'lil-code api call server.hello', 'lil-code api list --json',
-    'lil-code api describe turn.steer --json', 'lil-code api call client.current',
+    'miso api call server.hello', 'miso api list --json',
+    'miso api describe turn.steer --json', 'miso api call client.current',
   ])
   const steer = catalog.find(method => method.name === 'turn.steer')
   assert.equal(steer.grant, 'run')
@@ -615,7 +615,7 @@ test('CLI calls have valid JSON and each mutation has its own request ID', () =>
   const blocks = guides.flatMap(guide => guide.sections.flatMap(section => section.blocks))
   for (const block of blocks) {
     if (typeof block === 'string' || block.language !== 'Shell') continue
-    for (const [, name, json] of block.code.matchAll(/lil-code api call ([\w.]+) '([^']+)'/g)) {
+    for (const [, name, json] of block.code.matchAll(/miso api call ([\w.]+) '([^']+)'/g)) {
       const params = JSON.parse(json)
       const method = assertInput(name, params)
       if (!method.mutation) continue
@@ -702,7 +702,7 @@ test('the reader, optional reviewer and MCP bridge request separate project gran
     const guide = guides.find(g => g.download === file ||
       g.sections.some(section => section.blocks.some(block => block.download === file)))
     const section = guide.sections.find(s => s.blocks.some(block => block.download === file)) ?? guide.sections[0]
-    const issue = section.blocks.find(block => block.code?.startsWith('lil-code api call client.issue '))
+    const issue = section.blocks.find(block => block.code?.startsWith('miso api call client.issue '))
     const issued = JSON.parse(issue.code.split("'")[1])
     assert.equal(issued.projectId, 'p1')
     assert.deepEqual(issued.scopes, scopes, file)

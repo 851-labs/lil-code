@@ -52,7 +52,7 @@ def worker(binary, address, mode="foreground", *provider):
                 or agent not in ("codex", "claude") or not Path(executable).is_absolute()):
             raise RuntimeError("Expected explicit consent and a trusted Linux executable")
         flags = ["--provider-network", "--" + agent, executable]
-    with tempfile.TemporaryDirectory(prefix="lil-compare-") as folder:
+    with tempfile.TemporaryDirectory(prefix="miso-compare-") as folder:
         root = Path(folder)
         (root / "compare.c").write_text(BROKEN)
         (root / "check.c").write_text(CHECK)

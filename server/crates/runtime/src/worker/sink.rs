@@ -9,7 +9,7 @@ use crate::{
     projects::checkout::{absent, bound, identity},
     threads::{queue, set_status, stale},
 };
-use lil_code_protocol::{Access, Location, Status, Thread, Turn};
+use miso_protocol::{Access, Location, Status, Thread, Turn};
 use std::{path::PathBuf, sync::Arc, time::Duration};
 use tokio::time::sleep;
 
@@ -65,10 +65,7 @@ impl Sink {
 
     // Resolve the binding and the live turn together. Cancellation can
     // commit while a worker is waiting for the profile lock.
-    pub(super) fn worktree_source(
-        &self,
-        root: PathBuf,
-    ) -> Result<Option<lil_code_projects::Checkout>> {
+    pub(super) fn worktree_source(&self, root: PathBuf) -> Result<Option<miso_projects::Checkout>> {
         let db = self.app.lock()?;
         let (thread, _) = self.current(&db)?;
         if thread.status == Status::Stopping {

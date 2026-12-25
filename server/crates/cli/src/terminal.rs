@@ -6,8 +6,8 @@ mod tty;
 
 use anyhow::Result;
 use clap::Subcommand;
-use lil_code_client::Client;
-use lil_code_protocol::Terminal;
+use miso_client::Client;
+use miso_protocol::Terminal;
 use session::{Frame, Session};
 use std::time::Duration;
 use tty::{Event, Tty};

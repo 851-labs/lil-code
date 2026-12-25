@@ -1,6 +1,6 @@
 [package]
-name = "lil-code-client"
-description = "Typed HTTP and server-sent event client for a local Lil Code server"
+name = "miso-client"
+description = "Typed HTTP and server-sent event client for a local Miso server"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,7 +10,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-lil-code-protocol.workspace = true
+miso-protocol.workspace = true
 
 bytes.workspace = true
 reqwest.workspace = true

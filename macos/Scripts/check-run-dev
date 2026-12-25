@@ -4,7 +4,7 @@ set -Eeuo pipefail
 trap 'echo "check-run-dev failed at line $LINENO" >&2' ERR
 umask 077
 cd "$(dirname "$0")/.."
-scratch=$(mktemp -d "${TMPDIR:-/tmp}/lil-code-run.XXXXXX")
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/miso-run.XXXXXX")
 scratch=$(cd "$scratch" && pwd -P)
 trap 'rm -r "$scratch"' EXIT
 export HOME="$scratch/home" CFFIXED_USER_HOME="$scratch/home" TMPDIR="$scratch/tmp/"
@@ -64,24 +64,24 @@ SH
 cat > Scripts/build-app <<'SH'
 #!/bin/bash
 set -euo pipefail
-[[ $# == 5 && $1 == lil-code-dev && $2 == --local-helper && $4 == --output && $5 == "$HOME/"* ]]
-app="$5/Lil Code Dev.app"
+[[ $# == 5 && $1 == miso-dev && $2 == --local-helper && $4 == --output && $5 == "$HOME/"* ]]
+app="$5/Miso Dev.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Frameworks"
 cp -R Fixture.framework "$app/Contents/Frameworks/"
-cp client "$app/Contents/MacOS/lil-code"
-cp "$3" "$app/Contents/Helpers/lil-code"
+cp client "$app/Contents/MacOS/miso"
+cp "$3" "$app/Contents/Helpers/miso"
 plist="$app/Contents/Info.plist"
 plutil -create xml1 "$plist"
-plutil -insert CFBundleIdentifier -string com.dylanplayer.lil-code.dev "$plist"
-plutil -insert CFBundleExecutable -string lil-code "$plist"
+plutil -insert CFBundleIdentifier -string com.dylanplayer.miso.dev "$plist"
+plutil -insert CFBundleExecutable -string miso "$plist"
 plutil -insert CFBundlePackageType -string APPL "$plist"
 plutil -insert CFBundleVersion -string "$BUILD_NUMBER" "$plist"
 codesign --force --sign - "$app"
 SH
 chmod +x bin/open Scripts/build-app
 
-root="$HOME/Library/Application Support/Lil Code Previews"
-name="Lil Code Dev.app"
+root="$HOME/Library/Application Support/Miso Previews"
+name="Miso Dev.app"
 app="$root/Current/$name"
 plist="$app/Contents/Info.plist"
 run() {
@@ -107,7 +107,7 @@ reject() {
 export BUILD_NUMBER=1
 run
 id=$(plutil -extract CFBundleIdentifier raw "$plist")
-[[ $id == com.dylanplayer.lil-code.dev.preview.* ]]
+[[ $id == com.dylanplayer.miso.dev.preview.* ]]
 export BUILD_NUMBER=2
 run
 [[ $(plutil -extract CFBundleIdentifier raw "$plist") == "$id" ]]
@@ -162,7 +162,7 @@ rm "$pin"
 codesign --force --sign - --identifier test.changed-helper helper
 run
 [[ $(stat -f %i "$app") != "$inode" ]]
-cmp helper "$app/Contents/Helpers/lil-code"
+cmp helper "$app/Contents/Helpers/miso"
 [[ $(plutil -extract CFBundleIdentifier raw "$plist") == "$id" ]]
 
 mkdir "$root/Previous" "$root/Production" "$HOME/Outside"
@@ -173,11 +173,11 @@ cp -R "$previous" "$root/Production/"
 export BUILD_NUMBER=3
 production="$root/Production/$name"
 plutil -replace CFBundleVersion -string 0 "$production/Contents/Info.plist"
-reject 'verified Lil Code Dev preview' --continue-from "$production"
-plutil -replace CFBundleIdentifier -string com.dylanplayer.lil-code "$production/Contents/Info.plist"
+reject 'verified Miso Dev preview' --continue-from "$production"
+plutil -replace CFBundleIdentifier -string com.dylanplayer.miso "$production/Contents/Info.plist"
 codesign --force --sign - "$production"
-reject 'verified Lil Code Dev preview' --continue-from "$production"
-reject 'Lil Code Previews directory' --continue-from "$HOME/Outside/$name"
+reject 'verified Miso Dev preview' --continue-from "$production"
+reject 'Miso Previews directory' --continue-from "$HOME/Outside/$name"
 mkdir "$root/Current/.updating"
 reject 'Another Dev update'
 rmdir "$root/Current/.updating"

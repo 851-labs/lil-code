@@ -15,13 +15,13 @@ mod transcript;
 mod workspace;
 
 use crate::App;
-use lil_code_protocol::{Access, Thread};
+use miso_protocol::{Access, Thread};
 use std::{path::PathBuf, sync::Arc, time::Duration};
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
-pub(crate) use lil_code_agents::{Interrupted, Provider};
-use lil_code_agents::{Outcome, Task};
+pub(crate) use miso_agents::{Interrupted, Provider};
+use miso_agents::{Outcome, Task};
 pub(crate) use sink::Sink;
 use transcript::Transcript;
 use workspace::{Preparation, Review};
@@ -124,7 +124,7 @@ async fn run(job: Job, sink: &Sink) -> Outcome {
         network: false,
         ..providers.clone()
     };
-    let scope = lil_code_agents::Scope {
+    let scope = miso_agents::Scope {
         providers,
         profile: &profile,
         caller: &sink.client_id,
@@ -201,7 +201,7 @@ fn replay_prompt(sink: &Sink, prompt: &str) -> Result<String, Outcome> {
             &thread,
             inherited,
             current.number,
-            lil_code_agents::CLAUDE_HISTORY_LIMIT,
+            miso_agents::CLAUDE_HISTORY_LIMIT,
         )
         .map_err(|_| Outcome::Interrupted)?
     };
@@ -213,6 +213,6 @@ fn replay_prompt(sink: &Sink, prompt: &str) -> Result<String, Outcome> {
     }) {
         return Err(Outcome::Failed("worker_failed"));
     }
-    lil_code_agents::claude_prompt(prompt, &page.turns, &page.items, page.before.is_some())
+    miso_agents::claude_prompt(prompt, &page.turns, &page.items, page.before.is_some())
         .map_err(|_| Outcome::Failed("worker_failed"))
 }

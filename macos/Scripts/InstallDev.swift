@@ -8,17 +8,17 @@ private func fail(_ message: String) -> Never {
 
 let args = CommandLine.arguments
 guard args.count == 5, ["install", "update", "reopen"].contains(args[1]) else {
-    fail("Use Scripts/run-dev to update Lil Code Dev.")
+    fail("Use Scripts/run-dev to update Miso Dev.")
 }
 let mode = args[1]
 let stage = URL(fileURLWithPath: args[2], isDirectory: true).standardizedFileURL
 let identifier = args[3]
 let original = args[4]
-let previews = URL.applicationSupportDirectory.appending(path: "Lil Code Previews").standardizedFileURL
+let previews = URL.applicationSupportDirectory.appending(path: "Miso Previews").standardizedFileURL
 let directory = previews.appending(path: "Current")
-let current = directory.appending(path: "Lil Code Dev.app")
+let current = directory.appending(path: "Miso Dev.app")
 let staged = stage.appending(path: current.lastPathComponent)
-let prefix = "com.dylanplayer.lil-code.dev.preview."
+let prefix = "com.dylanplayer.miso.dev.preview."
 
 func isPreview(_ id: String) -> Bool {
     let suffix = String(id.dropFirst(prefix.count))
@@ -35,10 +35,10 @@ func verify(_ url: URL) {
     check.executableURL = URL(filePath: "/usr/bin/codesign")
     check.arguments = ["--verify", "--deep", "--strict", "-R=identifier \"\(identifier)\"", url.path]
     guard url.resolvingSymlinksInPath().path == url.path, (try? check.run()) != nil else {
-        fail("Could not verify Lil Code Dev.")
+        fail("Could not verify Miso Dev.")
     }
     check.waitUntilExit()
-    guard check.terminationStatus == 0 else { fail("Lil Code Dev failed verification.") }
+    guard check.terminationStatus == 0 else { fail("Miso Dev failed verification.") }
 }
 
 func checkInstallation() {
@@ -71,7 +71,7 @@ func previousCopies() -> [NSRunningApplication] {
         guard bundle.lastPathComponent == current.lastPathComponent,
             bundle.deletingLastPathComponent().deletingLastPathComponent().path == previews.path,
             let executable = app.executableURL?.resolvingSymlinksInPath(),
-            executable.path == bundle.appending(path: "Contents/MacOS/lil-code").path
+            executable.path == bundle.appending(path: "Contents/MacOS/miso").path
         else {
             if id == identifier { fail("Quit the other copy using this Dev profile, then try again.") }
             return false
@@ -85,12 +85,12 @@ func previousCopies() -> [NSRunningApplication] {
 checkInstallation()
 let previous = previousCopies()
 for app in previous where stillRunning(app) {
-    guard app.terminate() || !stillRunning(app) else { fail("Lil Code Dev declined to quit. Nothing replaced.") }
+    guard app.terminate() || !stillRunning(app) else { fail("Miso Dev declined to quit. Nothing replaced.") }
 }
 let deadline = ProcessInfo.processInfo.systemUptime + 20
 while previous.contains(where: stillRunning) {
     guard ProcessInfo.processInfo.systemUptime < deadline else {
-        fail("Lil Code Dev is still open. Check for unsaved work or a cancelled quit. Nothing replaced.")
+        fail("Miso Dev is still open. Check for unsaved work or a cancelled quit. Nothing replaced.")
     }
     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
 }

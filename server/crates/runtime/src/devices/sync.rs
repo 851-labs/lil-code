@@ -15,21 +15,21 @@ use crate::{
     error::{Error, Result},
     now,
 };
-use lil_code_sync::{Error as SyncError, Group, PullPlan, Signed};
+use miso_sync::{Error as SyncError, Group, PullPlan, Signed};
 use serde::{Deserialize, Serialize};
 use std::{net::SocketAddr, sync::Arc};
 
 const MAX_ROUNDS: usize = 16;
 const LAST_SYNC_INTERVAL_MS: u64 = 30_000;
 
-type Progress = lil_code_sync::Progress<Page, remote::Packet>;
+type Progress = miso_sync::Progress<Page, remote::Packet>;
 
 /// Adapt the store's signed records without changing a byte on the wire.
 #[derive(Serialize, Deserialize)]
 #[serde(transparent)]
 pub(super) struct Page(pub(super) Batch);
 
-impl lil_code_sync::Page for Page {
+impl miso_sync::Page for Page {
     fn through(&self) -> i64 {
         self.0.through
     }

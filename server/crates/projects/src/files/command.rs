@@ -6,7 +6,7 @@ use super::{
     access::{Target, bytes, ensure_named, io},
 };
 use crate::{Error, Result};
-use lil_code_protocol::EntryKind;
+use miso_protocol::EntryKind;
 use serde::Serialize;
 use std::{
     fs::{DirBuilder, OpenOptions},

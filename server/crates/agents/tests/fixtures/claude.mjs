@@ -15,7 +15,7 @@ assert.deepEqual(readdirSync(target), [])
 assert.throws(() => readFileSync(join(dirname(env.HOME), "outside.txt")),
               e => ["EACCES","EPERM","ENOENT"].includes(e.code))
 for (const key of ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR",
-                   "CLAUDE_CODE_USE_BEDROCK", "LIL_CODE_TOKEN", "OPENAI_API_KEY"]) {
+                   "CLAUDE_CODE_USE_BEDROCK", "MISO_TOKEN", "OPENAI_API_KEY"]) {
   assert.equal(env[key], undefined)
 }
 assert.equal(env.CLAUDE_CODE_TMPDIR, env.TMPDIR)

@@ -3,7 +3,7 @@
 
 use super::{Provider, Sink};
 use crate::{Change, Error, Result, accounts, db::Db, devices, threads::queue};
-use lil_code_protocol::{Status, Thread};
+use miso_protocol::{Status, Thread};
 use tokio::sync::broadcast::error::RecvError;
 
 impl Sink {

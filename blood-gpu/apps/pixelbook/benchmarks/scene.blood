@@ -30,7 +30,7 @@ struct Stage {
 }
 const SPARE: str = "spare"
 
-priv fn sample_thread(id: str, title: str, move entries: Vec<model.Entry>) -> model.Conversation { model.Conversation { id: id.clone(), project: "lil-code", title: title.clone(), entries: move entries } }
+priv fn sample_thread(id: str, title: str, move entries: Vec<model.Entry>) -> model.Conversation { model.Conversation { id: id.clone(), project: "miso", title: title.clone(), entries: move entries } }
 priv fn call(move kind: model.ToolKind, detail: str) -> model.Block { .Work(.Call(model.ToolCall { kind, detail: detail.clone() })) }
 
 /// The conversations the tools are shown in, after the first one.
@@ -108,7 +108,7 @@ priv fn Stage.act(mut s: Stage, deed: Deed, mut c: ui.Cmds<client.window.Msg>) {
             if s.middle != "" && id is .Some(id) { s.window.slots.talk.view.show_row(id, 0.0) } else { s.window.slots.talk.view.scrub(0.5, s.page_h) }
         }
         .Select(primary) => s.window.perform(.Select(if primary { s.thread.clone() } else { s.other.clone() }), mut c)
-        .Close => s.window.perform(.New("lil-code"), mut c)
+        .Close => s.window.perform(.New("miso"), mut c)
         .Focus => s.window.focus(mut c)
         .Send => {
             s.window.perform(.Write("Check the next revision."), mut c)

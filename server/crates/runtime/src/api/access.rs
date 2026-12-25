@@ -9,7 +9,7 @@ use crate::{
     projects::checkout,
     token, uid,
 };
-use lil_code_protocol::{Ack, Grant, Issue, Issued, Project, Revoke, Scope};
+use miso_protocol::{Ack, Grant, Issue, Issued, Project, Revoke, Scope};
 use subtle::ConstantTimeEq;
 
 pub(crate) fn owner_grant() -> Grant {

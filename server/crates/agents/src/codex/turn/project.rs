@@ -4,7 +4,7 @@
 use super::{Peer, id, native_codex};
 use crate::{Interrupted, project::Calls};
 use anyhow::{Context, Result, ensure};
-use lil_code_protocol::{Access, ToolOutcome};
+use miso_protocol::{Access, ToolOutcome};
 use serde_json::{Value, json};
 use std::collections::{HashSet, VecDeque};
 

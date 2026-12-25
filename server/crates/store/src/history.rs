@@ -2,7 +2,7 @@
 //! bound the data returned to clients and to parent turns.
 
 use crate::{Db, Error, Result, SqlResult};
-use lil_code_protocol::{AttachmentRef, Item, Thread, Turn};
+use miso_protocol::{AttachmentRef, Item, Thread, Turn};
 use rusqlite::{OptionalExtension, params};
 
 /// A bounded slice of one execution owner's conversation.

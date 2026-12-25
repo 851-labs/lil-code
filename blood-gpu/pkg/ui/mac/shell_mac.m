@@ -2431,7 +2431,7 @@ static void ensure_app_initialized(NSString *title) {
     NSWindow.allowsAutomaticWindowTabbing = NO;
     // A program without a bundle comes to the front when it finishes launching, even as an accessory.
     // Only a prohibited one leaves the person's app in front, and its windows still show.
-    [NSApp setActivationPolicy:getenv("LIL_BACKGROUND") ? NSApplicationActivationPolicyProhibited : NSApplicationActivationPolicyRegular];
+    [NSApp setActivationPolicy:getenv("MISO_BACKGROUND") ? NSApplicationActivationPolicyProhibited : NSApplicationActivationPolicyRegular];
     g_app_delegate = [[UiAppDelegate alloc] init];
     [NSApp setDelegate:g_app_delegate];
     build_native_menus(g_app_delegate, title);
@@ -2604,7 +2604,7 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti
                                      NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable |
                                      NSWindowStyleMaskFullSizeContentView;
             if (auxiliary) mask &= ~NSWindowStyleMaskMiniaturizable;
-            win = [[getenv("LIL_BACKGROUND") ? UiCaptureWindow.class : NSWindow.class alloc] initWithContentRect:rect styleMask:mask backing:NSBackingStoreBuffered defer:NO];
+            win = [[getenv("MISO_BACKGROUND") ? UiCaptureWindow.class : NSWindow.class alloc] initWithContentRect:rect styleMask:mask backing:NSBackingStoreBuffered defer:NO];
             win.collectionBehavior |= NSWindowCollectionBehaviorFullScreenPrimary;
             if (auxiliary) win.tabbingMode = NSWindowTabbingModeDisallowed;
             win.titlebarAppearsTransparent = YES;
@@ -2749,7 +2749,7 @@ uint64_t blood_ui_set_visible(uint64_t host, uint64_t visible) {
         } else if (s->is_panel && !s->activating) {
             [s->window orderFrontRegardless];
             [s->window makeKeyWindow];
-        } else if (getenv("LIL_BACKGROUND")) {
+        } else if (getenv("MISO_BACKGROUND")) {
             // For captures: behind every other window, without taking the keyboard.
             // Without the opening zoom, which a picture could catch halfway.
             s->window.animationBehavior = NSWindowAnimationBehaviorNone;

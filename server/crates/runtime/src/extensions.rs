@@ -6,7 +6,7 @@ mod manifest;
 
 use crate::{App, Change, Error, Result, commit::Pending, projects::checkout};
 use access::Local;
-use lil_code_protocol::{
+use miso_protocol::{
     Ack, ExtensionContent, ExtensionEnable, ExtensionInspect, ExtensionList, ExtensionRevoke,
     Extensions, Grant,
 };

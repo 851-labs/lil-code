@@ -1,7 +1,7 @@
 //! Race an authenticated turn against a separate manager process on a fresh profile.
 use super::Managed;
 use anyhow::{Context, Result, bail, ensure};
-use lil_code_client::{Client, Error};
+use miso_client::{Client, Error};
 use serde_json::{Value, json};
 use tokio::time::{Duration, sleep, timeout};
 

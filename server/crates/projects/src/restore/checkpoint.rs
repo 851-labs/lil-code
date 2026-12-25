@@ -10,7 +10,7 @@ use crate::{
     git::{checked, git, head, repository},
 };
 use file::{Image, Mark, Target, identity, open_root};
-use lil_code_protocol::{FileChange, PreviewRestore, RestorePreview};
+use miso_protocol::{FileChange, PreviewRestore, RestorePreview};
 use rustix::fs::Dir;
 use serde::{Deserialize, Serialize};
 use std::{

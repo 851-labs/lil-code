@@ -108,7 +108,7 @@ async fn incompatible_device_cannot_start_or_replicate_and_local_work_continues(
                     ..
                 },
             ..
-        }) = exchange(&client, &target, b"lil-code/device/1", frame).await
+        }) = exchange(&client, &target, b"miso/device/1", frame).await
         else {
             panic!("expected the peer to reject protocol negotiation");
         };
@@ -130,7 +130,7 @@ async fn incompatible_device_cannot_start_or_replicate_and_local_work_continues(
     snapshot(&host, &local, "completed").await;
 
     // The same paired key, socket and payloads must work under v2.
-    let Reply::Remote(Ok(receipt)) = exchange(&client, &target, b"lil-code/device/2", &remote)
+    let Reply::Remote(Ok(receipt)) = exchange(&client, &target, b"miso/device/2", &remote)
         .await
         .unwrap()
     else {
@@ -139,7 +139,7 @@ async fn incompatible_device_cannot_start_or_replicate_and_local_work_continues(
     assert_ne!(receipt["threadId"], local["threadId"]);
     snapshot(&host, &receipt, "completed").await;
     assert!(matches!(
-        exchange(&client, &target, b"lil-code/device/2", &push)
+        exchange(&client, &target, b"miso/device/2", &push)
             .await
             .unwrap(),
         Reply::Stored

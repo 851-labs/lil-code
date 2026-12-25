@@ -1,9 +1,9 @@
 import AppKit
-import LilCodeUI
+import MisoMacUI
 
-@testable import LilCodeClient
-@testable import LilCodeLive
-@testable import LilCodeSDK
+@testable import MisoClient
+@testable import MisoLive
+@testable import MisoSDK
 @testable import Pixelbook
 
 /// Real directory projection, read-only selection, caching and AppKit surface.
@@ -24,7 +24,7 @@ final class InteractionHistory {
             let id = "t\(i)"
             let title = "Review \(i)"
             let updated = UInt64(501 - i)
-            catalog.history[id] = LilCodeAPI.ThreadRecord(
+            catalog.history[id] = MisoAPI.ThreadRecord(
                 threadID: id, projectID: folder.id, ownerID: "local", title: title,
                 agent: "codex", accountID: account.id, model: nil, effort: nil,
                 location: .init(kind: "local", base: nil), baseCommit: nil, access: "none",
@@ -47,8 +47,8 @@ final class InteractionHistory {
     }
 
     private func page(_ target: ConversationTarget) -> ConversationBrowser.Cached {
-        var turns = [LilCodeAPI.Turn]()
-        var items = [LilCodeAPI.Item]()
+        var turns = [MisoAPI.Turn]()
+        var items = [MisoAPI.Item]()
         for i in 0..<8 {
             let turn = "turn\(i)"
             turns.append(

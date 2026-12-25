@@ -11,7 +11,7 @@ pub enum Error {
     #[error("Expected a loopback HTTP URL with a nonzero port")]
     InvalidEndpoint,
     /// A session token must be a nonempty printable string without whitespace.
-    #[error("Invalid Lil Code session token")]
+    #[error("Invalid Miso session token")]
     InvalidToken,
     /// The method contains a path separator, whitespace or an empty component.
     #[error("Invalid API method name")]

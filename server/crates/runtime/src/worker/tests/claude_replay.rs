@@ -278,7 +278,7 @@ async fn failed_attempts_do_not_displace_completed_history() {
     let s = Server::open(tmp.path()).await;
     let thread = s.start(tmp.path());
     let first = s.check(&thread, "completed", FIRST, &[]).await;
-    for _ in 0..lil_code_agents::CLAUDE_HISTORY_LIMIT {
+    for _ in 0..miso_agents::CLAUDE_HISTORY_LIMIT {
         let failed = s.next(&thread, "fail-me");
         s.observe(&failed, "failed").await;
     }

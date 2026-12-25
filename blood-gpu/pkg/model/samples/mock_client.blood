@@ -5,7 +5,7 @@ namespace model
 pub struct Step { pub delay: u64 = 0, pub event: Event }
 
 pub struct MockClient {
-    pub projects: Vec<str> = ["lil-code", "lil-mux", "atlas", "inkwell", "website"]
+    pub projects: Vec<str> = ["miso", "lil-mux", "atlas", "inkwell", "website"]
     pub accounts: Vec<Account> = sample_accounts()
     pub history: Vec<Conversation> = sample_history()
 }
@@ -18,7 +18,7 @@ priv fn sample_accounts() -> Vec<Account> { [
 
 pub fn sample_branches(project: str) -> Vec<str> {
     let branches: Vec<str> = ["main", "release", "fix/keyboard-focus"]
-    if project == "lil-code" {
+    if project == "miso" {
         branches.append_move([
             "feature/sidebar-sections", "feature/inline-review", "feature/searchable-pickers"
             "fix/editor-selection", "fix/window-restoration", "test/streaming-replay"

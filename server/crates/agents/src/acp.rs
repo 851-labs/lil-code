@@ -16,7 +16,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail, ensure};
-use lil_code_protocol::Access;
+use miso_protocol::Access;
 use serde_json::{Value, json};
 
 use crate::{Event, Interrupted, Peer, Provider, Task, opencode::OpenCode};
@@ -244,7 +244,7 @@ async fn handshake(rpc: &mut Rpc<'_>) -> Result<Handshake> {
             "initialize",
             json!({
                 "protocolVersion": 1,
-                "clientInfo": {"name":"lil-code","version":env!("CARGO_PKG_VERSION")},
+                "clientInfo": {"name":"miso","version":env!("CARGO_PKG_VERSION")},
                 "clientCapabilities": {}
             }),
             None,

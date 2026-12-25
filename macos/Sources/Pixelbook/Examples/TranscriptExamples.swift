@@ -1,6 +1,6 @@
 import AppKit
-import LilCodeClient
-import LilCodeUI
+import MisoClient
+import MisoMacUI
 
 // This switch deliberately has no default. A new transcript block needs a
 // dedicated example, even when no sample conversation happens to contain one.
@@ -147,7 +147,7 @@ extension ComponentStory {
                     "Shell",
                     .code(
                         file: "Build.sh",
-                        source: "swift build --product lil-code\nswift test --filter NavigationTests")
+                        source: "swift build --product miso\nswift test --filter NavigationTests")
                 ),
                 (
                     "Python",

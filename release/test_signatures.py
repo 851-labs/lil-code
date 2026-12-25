@@ -64,7 +64,7 @@ class SigningTests(unittest.TestCase):
             signed = [call.args[0] for call in run.call_args_list]
             self.assertEqual([args[-1].name for args in signed],
                              ["Installer.xpc", "Downloader.xpc", "Autoupdate", "Updater.app",
-                              "Sparkle.framework", "lil-code", "test.app"])
+                              "Sparkle.framework", "miso", "test.app"])
             for args in signed:
                 self.assertIn("--timestamp", args)
                 self.assertIn("runtime", args)
@@ -93,8 +93,8 @@ class SignedBundle(unittest.TestCase):
             (app / "Contents/Frameworks").mkdir()
             bundle.copy_bundle(framework, app / bundle.FRAMEWORK)
             shutil.copyfile(distribution / "LICENSE", app / "Contents/Resources/Sparkle-LICENSE")
-            info = dict(CFBundleName="Lil Code", CFBundleDisplayName="Lil Code", CFBundlePackageType="APPL",
-                        CFBundleIdentifier=bundle.BUNDLE_ID, CFBundleExecutable="lil-code",
+            info = dict(CFBundleName="Miso", CFBundleDisplayName="Miso", CFBundlePackageType="APPL",
+                        CFBundleIdentifier=bundle.BUNDLE_ID, CFBundleExecutable="miso",
                         LSMinimumSystemVersion=bundle.MINIMUM)
             (app / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
             compile_c = ["xcrun", "--sdk", "macosx", "clang", "-x", "c", "-mmacosx-version-min=15.0"]

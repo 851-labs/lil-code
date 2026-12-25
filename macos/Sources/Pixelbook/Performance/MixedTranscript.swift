@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 import ImageIO
-import LilCodeTranscript
+import MisoTranscript
 
 /// The app and Pixelbook share the syntax engine. The experimental
 /// renderer, Markdown parser and this fixture are specific to Pixelbook.

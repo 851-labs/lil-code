@@ -15,7 +15,7 @@ COMMAND = "printf fixture_tool"
 # Each test has its own network namespace. The bridge must work even when
 # the sandbox gives the CLI an empty directory and never mounts /work.
 ENDPOINT = ("127.0.0.1", 18183)
-PROGRAM = "/usr/libexec/lil-code-fixture"
+PROGRAM = "/usr/libexec/miso-fixture"
 EDIT_TOOLS = {"list_files", "read_file", "search_files", "create_file", "write_file", "run_command"}
 
 
@@ -296,7 +296,7 @@ def check_recovery(backend, password, thread, failure, expected):
         assert before["turns"][-1]["error"] == expected, before["turns"][-1]["error"]
 
     # A CLI can internally retry a rejected HTTP request. Count successful
-    # requests only after the endpoint recovers and Lil Code restarts.
+    # requests only after the endpoint recovers and Miso restarts.
     backend.failure = None
     count = len(backend.requests)
     with server(backend.agent, password) as call:
@@ -421,7 +421,7 @@ def namespace(binary, path):
     if not binary.is_file() or not path.is_file():
         raise ValueError("Expected individual files for the server and agent")
     # An outer namespace guards the entire test, including the local fixture.
-    # The actual Lil Code worker still gets its own nested sandbox.
+    # The actual Miso worker still gets its own nested sandbox.
     cmd = [
         "/usr/bin/bwrap",
         "--die-with-parent",
@@ -450,7 +450,7 @@ def namespace(binary, path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--binary", type=Path, default=Path("target/debug/lil-code"))
+    parser.add_argument("--binary", type=Path, default=Path("target/debug/miso"))
     parser.add_argument("--codex", type=Path)
     parser.add_argument("--opencode", type=Path)
     args = parser.parse_args()

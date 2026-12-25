@@ -101,7 +101,7 @@ test "real server: a link connects, follows and commands without the UI thread w
     provide { std.sys.Host, http.TlsNone, std.tasks.PoolTasks, Doorbell } {
         let program = server_program()
         if program.is_empty() { return }
-        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         provide { Helper.Program(program), Secrets.Memory } {
             let p = new_profile(folder)?
@@ -130,9 +130,9 @@ test "real server: a link connects, follows and commands without the UI thread w
 
 test "a link connects only when asked, and says why it can’t" {
     provide { std.sys.Host, http.TlsNone, std.tasks.PoolTasks, Doorbell } {
-        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
-        provide { Helper.Program("/nowhere/lil-code"), Secrets.Memory } {
+        provide { Helper.Program("/nowhere/miso"), Secrets.Memory } {
             let (near, line) = link()
             let setup = Setup { profile: "/nowhere/profile", files: LocalFiles { folder: folder.path() } }
             scope {

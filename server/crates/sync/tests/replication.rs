@@ -1,5 +1,5 @@
 use iroh_base::SecretKey;
-use lil_code_sync::{Error, Group, Page, Progress, PullPlan, Redemption, Reply, Request};
+use miso_sync::{Error, Group, Page, Progress, PullPlan, Redemption, Reply, Request};
 use serde::{Deserialize, Serialize};
 
 /// A toy store. Filtered rows still advance its local sequence.

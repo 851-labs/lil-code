@@ -1,5 +1,5 @@
 import AppKit
-import LilCodeClient
+import MisoClient
 
 /// Exercise the real controls offscreen, without activating the app or reading
 /// the user's screen. Optional IDs limit review to particular components.

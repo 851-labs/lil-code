@@ -79,7 +79,7 @@ impl Device {
     }
 
     async fn configured(root: &Path, name: &str, options: &[&str]) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_lil-code"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_miso"))
             .env_clear()
             .env("HOME", root)
             .args(["serve", "--profile"])
@@ -573,10 +573,10 @@ async fn pair_cli_accepts_private_stdin_and_replaces_an_unused_invite() {
     let b = Device::start(temp.path(), "guest").await;
     let old = a.invite("superseded").await;
     let cli = |device: &Device| {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_lil-code"));
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_miso"));
         cmd.env_clear()
-            .env("LIL_CODE_URL", &device.base)
-            .env("LIL_CODE_TOKEN", &device.token)
+            .env("MISO_URL", &device.base)
+            .env("MISO_TOKEN", &device.token)
             .arg("pair")
             .kill_on_drop(true);
         cmd

@@ -15,7 +15,7 @@ use crate::{
     now,
     threads::Scope,
 };
-use lil_code_protocol::{
+use miso_protocol::{
     Ack, Cancel, CancelTask, ConfigureTasks, CreateTask, DeleteTask, PauseTask, TaskId, TaskInfo,
     TaskReceipt, TaskRuns, TaskRunsQuery, Tasks, TriggerTask,
 };

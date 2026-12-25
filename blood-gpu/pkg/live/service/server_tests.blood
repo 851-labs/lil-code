@@ -1,8 +1,8 @@
-/// Tests against a real server. `scripts/test-live.sh` names the program to run in `LIL_CODE_BIN`.
+/// Tests against a real server. `scripts/test-live.sh` names the program to run in `MISO_BIN`.
 /// Without it they pass without checking anything. Every profile is new and disposable.
 namespace live
 
-fn server_program() -> str needs { std.sys.Env } { std.sys.Env.var("LIL_CODE_BIN") ?? "" }
+fn server_program() -> str needs { std.sys.Env } { std.sys.Env.var("MISO_BIN") ?? "" }
 
 fn new_profile(folder: std.r#test.TempDir) -> Profile needs { std.sys.Fs } fails { Failure } {
     Profile.new("${std.sys.Fs.resolve(folder.path()) ?? ""}/profile")?
@@ -12,7 +12,7 @@ test "real server: a private profile starts, answers its owner and stops" {
     provide { std.sys.Host } {
         let program = server_program()
         if program.is_empty() { return }
-        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         provide { Helper.Program(program), Secrets.Memory } {
             let p = new_profile(folder)?
@@ -31,7 +31,7 @@ test "real server: a narrow token reads and organizes, and never runs a turn" {
     provide { std.sys.Host, http.TlsNone } {
         let program = server_program()
         if program.is_empty() { return }
-        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         provide { Helper.Program(program), Secrets.Memory } {
             let p = new_profile(folder)?
@@ -61,7 +61,7 @@ test "real server: a conversation is started, listed and read" {
     provide { std.sys.Host, http.TlsNone } {
         let program = server_program()
         if program.is_empty() { return }
-        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         provide { Helper.Program(program), Secrets.Memory } {
             let p = new_profile(folder)?
@@ -87,7 +87,7 @@ test "real server: the stream says when to read again and when the server is gon
     provide { std.sys.Host, http.TlsNone, std.tasks.PoolTasks } {
         let program = server_program()
         if program.is_empty() { return }
-        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         provide { Helper.Program(program), Secrets.Memory } {
             let p = new_profile(folder)?

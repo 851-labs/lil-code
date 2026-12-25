@@ -1,7 +1,7 @@
 import AppKit
-import LilCodeClient
-import LilCodeFixtures
-import LilCodeUI
+import MisoClient
+import MisoFixtures
+import MisoMacUI
 
 private enum SidebarSample: String, CaseIterable {
     case empty = "Empty"
@@ -114,7 +114,7 @@ extension ComponentStory {
                     example?.didChange(item.title)
                 }
             }
-            palette.present(actions, query: ["", "lil", "no-matches"][variant])
+            palette.present(actions, query: ["", "miso", "no-matches"][variant])
         }
         open.invoke = reveal
         // Prepare the embedded list while it has no window. Only opening

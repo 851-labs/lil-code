@@ -1,6 +1,6 @@
 //! Translate live ACP updates into visible text, plan steps and tool activity.
 use anyhow::{Context, Result, bail};
-use lil_code_protocol::{PlanStatus, PlanStep, ToolKind, ToolOutcome, ToolProgress};
+use miso_protocol::{PlanStatus, PlanStep, ToolKind, ToolOutcome, ToolProgress};
 use serde_json::Value;
 
 use crate::tools::Tools;

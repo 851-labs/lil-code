@@ -54,10 +54,10 @@ static uint32_t pane_group_of(uint32_t slot) { return (slot >> 16) & 0xFFu; }
 - (NSArray *)accessibilityChildren { return @[]; }
 @end
 
-// LIL_GLASS_FALLBACK=1 shows what macOS 15 gets.
+// MISO_GLASS_FALLBACK=1 shows what macOS 15 gets.
 static bool glass_fallback_forced(void) {
     static int forced = -1;
-    if (forced < 0) { const char *v = getenv("LIL_GLASS_FALLBACK"); forced = v && v[0] == '1'; }
+    if (forced < 0) { const char *v = getenv("MISO_GLASS_FALLBACK"); forced = v && v[0] == '1'; }
     return forced == 1;
 }
 
@@ -81,7 +81,7 @@ static NSVisualEffectView *make_blur(NSRect frame, NSVisualEffectMaterial materi
     NSVisualEffectView *v = [[NSVisualEffectView alloc] initWithFrame:frame];
     v.material = material;
     v.blendingMode = mode;
-    v.state = getenv("LIL_BACKGROUND") ? NSVisualEffectStateActive : NSVisualEffectStateFollowsWindowActiveState;
+    v.state = getenv("MISO_BACKGROUND") ? NSVisualEffectStateActive : NSVisualEffectStateFollowsWindowActiveState;
     v.wantsLayer = YES;
     return v;
 }

@@ -4,16 +4,16 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then
     cat <<'HELP'
-Usage: Scripts/build-app [lil-code-dev|lil-code|pixelbook|both]
-       Scripts/build-app lil-code-dev --local-helper /absolute/path/to/lil-code [--output /staging/directory]
-       Scripts/build-app lil-code --distribution
+Usage: Scripts/build-app [miso-dev|miso|pixelbook|both]
+       Scripts/build-app miso-dev --local-helper /absolute/path/to/miso [--output /staging/directory]
+       Scripts/build-app miso --distribution
        Scripts/build-app pixelbook --developer-id
 
-The default builds Lil Code Dev.app and Pixelbook.app, signed ad hoc in .build/.
-Both lil-code and lil-code-dev select Dev for local builds. The optional helper
+The default builds Miso Dev.app and Pixelbook.app, signed ad hoc in .build/.
+Both miso and miso-dev select Dev for local builds. The optional helper
 must be a trusted arm64 binary built from this checkout. Only Dev can stage it.
-Building an app never launches it. Only lil-code --distribution produces the
-ad hoc Lil Code.app for release/README.md and release/NOTARIZATION.md.
+Building an app never launches it. Only miso --distribution produces the
+ad hoc Miso.app for release/README.md and release/NOTARIZATION.md.
 For Pixelbook Developer ID builds, set APPLE_TEAM_ID and APPLE_CODESIGN_IDENTITY.
 Use the complete identity name or certificate fingerprint. Notarization is separate.
 HELP
@@ -24,19 +24,19 @@ usage() {
     exit 64
 }
 output="$PWD/.build"
-if [[ $# == 5 && $1 == lil-code-dev && $2 == --local-helper && $4 == --output ]]; then
+if [[ $# == 5 && $1 == miso-dev && $2 == --local-helper && $4 == --output ]]; then
     [[ $5 == /* && -d $5 && ! -L $5 && -O $5 ]] || usage
     output=$5
     set -- "$1" "$2" "$3"
 fi
 [[ $# -le 3 ]] || usage
-if [[ ${1:-} == --local-helper ]]; then set -- lil-code-dev "$@"; fi
+if [[ ${1:-} == --local-helper ]]; then set -- miso-dev "$@"; fi
 target=${1:-both}
 mode=${2:-local}
-case "$target" in lil-code|lil-code-dev|pixelbook|both) ;; *) usage ;; esac
+case "$target" in miso|miso-dev|pixelbook|both) ;; *) usage ;; esac
 helper=
 if [[ $mode == --local-helper ]]; then
-    [[ ( $target == lil-code || $target == lil-code-dev ) && $# == 3 ]] || usage
+    [[ ( $target == miso || $target == miso-dev ) && $# == 3 ]] || usage
     helper=$3
     if [[ $helper != /* || ! -f $helper || -L $helper || ! -x $helper ]] ||
         [[ $(stat -f %u "$helper") != "$UID" ]] || (( (8#$(stat -f %Lp "$helper") & 022) != 0 )) ||
@@ -50,17 +50,17 @@ else
 fi
 case "$mode" in
     --distribution)
-        [[ $target == lil-code && $# == 2 ]] || usage
+        [[ $target == miso && $# == 2 ]] || usage
         ;;
     local|--developer-id) ;;
     *) usage ;;
 esac
 
-base_id=com.dylanplayer.lil-code
+base_id=com.dylanplayer.miso
 sign_args=(--force --sign -)
 if [[ $mode == --developer-id ]]; then
     if [[ $target != pixelbook ]]; then
-        echo "Lil Code requires inside-out signing of Sparkle, its services and the bundled helper." >&2
+        echo "Miso requires inside-out signing of Sparkle, its services and the bundled helper." >&2
         echo "Use the release pipeline in release/README.md and release/NOTARIZATION.md." >&2
         echo "To sign Pixelbook separately, run Scripts/build-app pixelbook --developer-id." >&2
         exit 64
@@ -90,7 +90,7 @@ fi
 
 # File providers can add Finder metadata inside Documents. Sign in a private
 # temporary directory and verify again after moving each app into place.
-scratch=$(mktemp -d "${TMPDIR:-/tmp}/lil-code-build.XXXXXX")
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/miso-build.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 bin=$(swift build --configuration release --show-bin-path)
 
@@ -125,7 +125,7 @@ bundle() {
     fi
     printf '%s linked with macOS SDK %s, minimum %s\n' "$product" "$linked_sdk" "$minimum"
     cp "$bin/$product" "$app/Contents/MacOS/"
-    local ui="LilCodeUI_LilCodeUI.bundle"
+    local ui="MisoMacUI_MisoMacUI.bundle"
     local contents="$app/Contents/Resources/$ui/Contents"
     local resources="$contents/Resources"
     if [[ -d "$bin/$ui/Contents/Resources" ]]; then
@@ -136,22 +136,22 @@ bundle() {
         mkdir -p "$contents"
         ditto --noextattr --norsrc "$bin/$ui" "$resources"
         plutil -create xml1 "$contents/Info.plist"
-        plutil -insert CFBundleIdentifier -string lilcodeui.LilCodeUI.resources "$contents/Info.plist"
+        plutil -insert CFBundleIdentifier -string misomacui.MisoMacUI.resources "$contents/Info.plist"
         plutil -insert CFBundlePackageType -string BNDL "$contents/Info.plist"
     fi
     # Swift Build processes asset catalogs. Older SwiftPM toolchains only copy them.
     if [[ ! -f "$resources/Assets.car" ]]; then
         xcrun actool --platform macosx --minimum-deployment-target 15.0 --compile "$resources" \
-            Packages/LilCodeUI/Sources/LilCodeUI/Resources/Harness.xcassets
+            Packages/MisoMacUI/Sources/MisoMacUI/Resources/Harness.xcassets
     fi
     test -f "$resources/Assets.car"
     test -f "$resources/Harness-Licenses.txt"
     swift -swift-version 6 Scripts/CheckArtwork.swift "$app/Contents/Resources/$ui" \
-        Packages/LilCodeUI/Sources/LilCodeUI/Resources/Harness.xcassets/*.symbolset
+        Packages/MisoMacUI/Sources/MisoMacUI/Resources/Harness.xcassets/*.symbolset
     ditto Packages/SourceHighlights/Licenses "$app/Contents/Resources/SourceHighlights"
     cp Packages/MarkdownBlocks/Sources/CMD4C/LICENSE.md "$app/Contents/Resources/MD4C-LICENSE.md"
     cp PointFree-Licenses.txt "$app/Contents/Resources/"
-    if [[ $product == lil-code ]]; then
+    if [[ $product == miso ]]; then
         local framework="$app/Contents/Frameworks/Sparkle.framework"
         mkdir -p "$app/Contents/Frameworks"
         ditto --noextattr --norsrc "$bin/Sparkle.framework" "$framework"
@@ -160,9 +160,9 @@ bundle() {
         cp .build/artifacts/sparkle/Sparkle/LICENSE "$app/Contents/Resources/Sparkle-LICENSE"
         if [[ -n $helper ]]; then
             mkdir -p "$app/Contents/Helpers"
-            /usr/bin/install -m 755 "$helper" "$app/Contents/Helpers/lil-code"
-            codesign --verify --strict "$app/Contents/Helpers/lil-code"
-            cmp "$helper" "$app/Contents/Helpers/lil-code"
+            /usr/bin/install -m 755 "$helper" "$app/Contents/Helpers/miso"
+            codesign --verify --strict "$app/Contents/Helpers/miso"
+            cmp "$helper" "$app/Contents/Helpers/miso"
         fi
     fi
     if [[ -f ../LICENSE ]]; then cp ../LICENSE "$app/Contents/Resources/LICENSE"; fi
@@ -196,13 +196,10 @@ PLIST
         fi
         compiler=$(swiftc --version | sed -n '/Swift version/{p;q;}')
         /usr/bin/plutil -insert PixelbookToolchain -string "$compiler / SDK $linked_sdk" "$app/Contents/Info.plist"
-        # Keep the original module paths in the checksum records so older benchmarks stay comparable.
         examples=$(/usr/bin/shasum -a 256 \
             Sources/Pixelbook/Examples/{CodexExamples,WorkExamples,SampleImages}.swift \
             Sources/Pixelbook/TranscriptBenchmarks/PlaybackActions.swift \
-            Sources/LilCodeClient/Conversation/MockClient.swift |
-            sed -e 's|Sources/Pixelbook/Examples/|Sources/LilCodeClient/Examples/|' \
-                -e 's|Sources/Pixelbook/TranscriptBenchmarks/|Sources/LilCodeClient/Examples/|' |
+            Sources/MisoClient/Conversation/MockClient.swift |
             /usr/bin/shasum -a 256 | cut -d ' ' -f 1)
         /usr/bin/plutil -insert PixelbookExamples -string "$examples" "$app/Contents/Info.plist"
     fi
@@ -220,9 +217,9 @@ PLIST
 }
 
 if [[ $mode == --distribution ]]; then
-    bundle lil-code "Lil Code" "$base_id" lil-code
+    bundle miso "Miso" "$base_id" miso
 elif [[ $target != pixelbook ]]; then
-    bundle lil-code "Lil Code Dev" "$base_id.dev" lil-code-dev
+    bundle miso "Miso Dev" "$base_id.dev" miso-dev
 fi
 if [[ $target == pixelbook || $target == both ]]; then
     bundle pixelbook "Pixelbook" "$base_id.pixelbook" pixelbook

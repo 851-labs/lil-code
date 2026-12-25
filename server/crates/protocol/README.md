@@ -1,4 +1,4 @@
-# lil-code-protocol
+# miso-protocol
 
 Defines the requests, responses, permissions and errors shared by clients and the server. These types work without a running server.
 

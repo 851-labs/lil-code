@@ -2,7 +2,7 @@
 r"""Check native tool refusal separately from the installed ACP timings.
 
     python3 -IB crates/cli/tests/system/bench/extra/denial.py \
-        --binary target/release/lil-code --gemini /path/to/bundle/gemini.js \
+        --binary target/release/miso --gemini /path/to/bundle/gemini.js \
         --antigravity /path/to/antigravity
 
 Uses installed.py's loopback-only namespace, read-only empty workspace and
@@ -29,7 +29,7 @@ OBSERVED = ".offline-cancelled"
 
 # Antigravity can finish a turn before its failed tool summary arrives. Record
 # the ACP cancellation itself in the worker home, without retaining frames.
-if __name__ == "__main__" and HERE == Path("/usr/libexec/lil-code-fixture"):
+if __name__ == "__main__" and HERE == Path("/usr/libexec/miso-fixture"):
     with subprocess.Popen(["/usr/libexec/antigravity", *sys.argv[1:]],
                           stdin=subprocess.PIPE) as child:
         for line in sys.stdin.buffer:

@@ -130,7 +130,7 @@ fn main() {
 fn linux_claude(args: &[String]) {
     use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf};
     let location = PathBuf::from(env::var_os("CLAUDE_CONFIG_DIR").unwrap());
-    assert_eq!(location, PathBuf::from("/run/lil-code-claude"));
+    assert_eq!(location, PathBuf::from("/run/miso-claude"));
     let home = PathBuf::from(env::var_os("HOME").unwrap());
     assert!(!home.join(".claude").exists());
     assert!(!home.join(".codex/auth.json").exists());

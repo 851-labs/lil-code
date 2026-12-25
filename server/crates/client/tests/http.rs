@@ -3,8 +3,8 @@
 
 mod support;
 
-use lil_code_client::{Client, Error, Event};
-use lil_code_protocol::{
+use miso_client::{Client, Error, Event};
+use miso_protocol::{
     Empty, StartTurn,
     methods::{SERVER_HELLO, TURN_START},
 };
@@ -55,7 +55,7 @@ fn destination_must_be_a_numeric_loopback_socket() {
 async fn typed_request_ties_input_and_result_to_the_wire_name() {
     let (client, server) = peer("200 OK", "", r#"{"threadId":"t","turnId":"second"}"#).await;
     let input = StartTurn {
-        access: Some(lil_code_protocol::Access::None),
+        access: Some(miso_protocol::Access::None),
         expected_head_turn_id: Some("first".into()),
         thread_id: "t".into(),
         request_id: "stable".into(),
@@ -243,7 +243,7 @@ async fn stream_rejections_report_safe_errors_and_hide_unsafe_diagnostics() {
 
 #[tokio::test]
 async fn ignoring_additions_preserves_duplicate_field_and_trailing_data_checks() {
-    use lil_code_protocol::methods::CLIENT_CURRENT;
+    use miso_protocol::methods::CLIENT_CURRENT;
     for body in [
         r#"{"clientId":"c","extra":0,"scopes":["read"],"sco\u0070es":["admin"]}"#,
         r#"{"clientId":"c","scopes":["read"],"extra":1} {}"#,

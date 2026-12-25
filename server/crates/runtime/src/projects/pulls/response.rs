@@ -1,5 +1,5 @@
 //! Validate untrusted GitHub responses and expose only the public pull fields.
-use lil_code_protocol::{
+use miso_protocol::{
     CreatePull, ListPulls, PublishedPull, Pull, PullCheck, PullDetails, PullList, ReadPull,
     ReviewComment, ReviewThread,
 };

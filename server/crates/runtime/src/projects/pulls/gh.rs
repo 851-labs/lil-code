@@ -6,7 +6,7 @@ use std::{
     time::Instant,
 };
 
-use lil_code_protocol::{Binding, CreatePull, Project, PublishedPull};
+use miso_protocol::{Binding, CreatePull, Project, PublishedPull};
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
@@ -15,7 +15,7 @@ use crate::{App, Error, Result, db::Db, sandbox};
 
 const LIMIT: usize = 2 * 1024 * 1024;
 
-const LIST: &str = r#"query LilCodeList($owner: String!, $repo: String!, $head: String) {
+const LIST: &str = r#"query MisoList($owner: String!, $repo: String!, $head: String) {
   repository(owner: $owner, name: $repo) {
     nameWithOwner
     pullRequests(first: 20, states: [OPEN], headRefName: $head, orderBy: {field: UPDATED_AT, direction: DESC}) {
@@ -28,7 +28,7 @@ const LIST: &str = r#"query LilCodeList($owner: String!, $repo: String!, $head: 
   }
 }"#;
 
-const READ: &str = r#"query LilCodeRead($owner: String!, $repo: String!, $number: Int!) {
+const READ: &str = r#"query MisoRead($owner: String!, $repo: String!, $number: Int!) {
   repository(owner: $owner, name: $repo) {
     nameWithOwner
     pullRequest(number: $number) {
@@ -50,7 +50,7 @@ const READ: &str = r#"query LilCodeRead($owner: String!, $repo: String!, $number
   }
 }"#;
 
-const VERIFY: &str = r#"query LilCodeVerify($owner: String!, $repo: String!, $head: String!, $base: String!) {
+const VERIFY: &str = r#"query MisoVerify($owner: String!, $repo: String!, $head: String!, $base: String!) {
   repository(owner: $owner, name: $repo) {
     id nameWithOwner viewerPermission
     head: ref(qualifiedName: $head) { target { oid } }
@@ -58,7 +58,7 @@ const VERIFY: &str = r#"query LilCodeVerify($owner: String!, $repo: String!, $he
   }
 }"#;
 
-const PUBLISH: &str = r#"mutation LilCodeCreate($input: CreatePullRequestInput!) {
+const PUBLISH: &str = r#"mutation MisoCreate($input: CreatePullRequestInput!) {
   createPullRequest(input: $input) {
     clientMutationId
     pullRequest {
@@ -135,8 +135,8 @@ fn graphql(program: &Path, query: &str, variables: Value, deadline: Instant) -> 
     let input = Zeroizing::new(serde_json::to_vec(
         &json!({"query":query,"variables":variables}),
     )?);
-    let output = lil_code_projects::run_helper(&mut cmd, &input, LIMIT, deadline)
-        .map_err(|_| unavailable())?;
+    let output =
+        miso_projects::run_helper(&mut cmd, &input, LIMIT, deadline).map_err(|_| unavailable())?;
     let mut value: Value = serde_json::from_slice(&output).map_err(|_| unavailable())?;
     if value
         .get("errors")

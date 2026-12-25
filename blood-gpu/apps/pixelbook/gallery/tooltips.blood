@@ -44,6 +44,6 @@ priv fn Page.tips(g: Page, mut all: Vec<(ui.Id, str)>, mut around: Vec<(ui.Id, s
         let code = own.child("frame").child("in").child("code")
         if resets { all.push((code.child("bar").child("reset").child("at").child("button").child("touch"), RESET_TIP.clone())) }
         all.push((code.child("bar").child("copy").child("at").child("button").child("touch"), if c.copied { "Copied" } else { c.copy_name() }))
-        if c.open { around.push((code.child("well").child("text"), if c.source.language is .Swift { "Swift · AppKit and LilCodeUI" } else { "Markdown source" })) }
+        if c.open { around.push((code.child("well").child("text"), if c.source.language is .Swift { "Swift · AppKit and MisoMacUI" } else { "Markdown source" })) }
     }
 }

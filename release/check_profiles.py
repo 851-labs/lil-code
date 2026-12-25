@@ -48,7 +48,7 @@ def check_one(home, binary, other, reason):
 
 
 def check(older, current):
-    with tempfile.TemporaryDirectory(prefix="lil-code-profiles-") as directory:
+    with tempfile.TemporaryDirectory(prefix="miso-profiles-") as directory:
         root = Path(directory).resolve()
         old_device = check_one(root / "previous", older, current, b"earlier data format")
         new_device = check_one(root / "current", current, older, b"needs a newer version")

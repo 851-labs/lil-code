@@ -1,4 +1,4 @@
-# lil-code-agents
+# miso-agents
 
 Runs sandboxed [Codex](src/codex.rs), [Claude Code](src/claude.rs) and [ACP](src/acp.rs) clients. OpenCode, Gemini CLI and Antigravity share the ACP transport. Each turn gets its own output, tools and approval decisions.
 

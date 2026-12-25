@@ -8,7 +8,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail, ensure};
-use lil_code_protocol::{Access, ReasoningEffort};
+use miso_protocol::{Access, ReasoningEffort};
 use tokio::{io::AsyncReadExt, process::Command, time::timeout};
 use zeroize::Zeroizing;
 

@@ -1,7 +1,7 @@
 //! Portable keys replicate separately from profile names. All reads of key
 //! material and validation of key records are confined to this module.
 
-use lil_code_protocol::{AccountAuth, SaveAccount};
+use miso_protocol::{AccountAuth, SaveAccount};
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, Zeroizing};
 

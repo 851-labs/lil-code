@@ -11,8 +11,8 @@ use axum::{
     },
     routing::{get, post},
 };
-use lil_code_protocol::{Failure, Problem};
-use lil_code_runtime::{Error, Kind, MAX_BODY, Runtime};
+use miso_protocol::{Failure, Problem};
+use miso_runtime::{Error, Kind, MAX_BODY, Runtime};
 use serde_json::Value;
 use std::convert::Infallible;
 

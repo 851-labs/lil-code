@@ -5,7 +5,7 @@ use crate::{
     Error, Result,
     protection::{Checked, sensitive},
 };
-use lil_code_protocol::FileChange;
+use miso_protocol::FileChange;
 use std::{
     collections::BTreeMap,
     io::ErrorKind,

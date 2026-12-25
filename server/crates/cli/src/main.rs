@@ -15,12 +15,12 @@ mod terminal;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
-use lil_code_client::Client;
+use miso_client::Client;
 
 #[derive(Parser)]
 #[command(
     version,
-    about = "Local Lil Code server and public API client",
+    about = "Local Miso server and public API client",
     after_help = "Connect a Codex or Claude Code account once. No project is required to chat.
 Choose none, read or edit per conversation. Each edit or command needs approval.
 Use login to authorize the provider CLI on a paired Linux device.
@@ -47,17 +47,15 @@ enum Command {
     Pair(pair::Pair),
     /// Open the browser here to authorize a paired Linux provider CLI
     Login(login::Options),
-    /// Inspect the local API or connect using LIL_CODE_URL and LIL_CODE_TOKEN
+    /// Inspect the local API or connect using MISO_URL and MISO_TOKEN
     #[command(subcommand)]
     Api(api::Command),
 }
 
 fn connect() -> Result<Client> {
-    let url =
-        std::env::var("LIL_CODE_URL").context("Set LIL_CODE_URL to the running server's URL")?;
+    let url = std::env::var("MISO_URL").context("Set MISO_URL to the running server's URL")?;
     // VarError::NotUnicode contains the input. Never put a bearer in an error chain.
-    let token =
-        std::env::var("LIL_CODE_TOKEN").map_err(|_| anyhow::anyhow!("Set LIL_CODE_TOKEN"))?;
+    let token = std::env::var("MISO_TOKEN").map_err(|_| anyhow::anyhow!("Set MISO_TOKEN"))?;
     Ok(Client::new(&url, token)?)
 }
 
@@ -68,7 +66,7 @@ async fn main() -> Result<()> {
     match Cli::parse().command {
         Command::Service(action) => service::execute(action).await,
         Command::Serve(options) => options.execute().await,
-        Command::Terminal(command) => command.execute(connect()?, "lil-code").await,
+        Command::Terminal(command) => command.execute(connect()?, "miso").await,
         Command::Pair(command) => command.execute(connect()?).await,
         Command::Login(options) => options.execute(connect()?).await,
         Command::Api(api::Command::Export) => api::export(),

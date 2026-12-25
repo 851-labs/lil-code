@@ -7,7 +7,7 @@ use std::{
     time::Duration,
 };
 
-use lil_code_protocol::{Item, Status, Turn};
+use miso_protocol::{Item, Status, Turn};
 use serde_json::json;
 use tokio::time::timeout;
 
@@ -20,7 +20,7 @@ async fn execute(
     scratch: &Scratch,
     network: bool,
     model: Option<&str>,
-    effort: Option<lil_code_protocol::ReasoningEffort>,
+    effort: Option<miso_protocol::ReasoningEffort>,
     prompt: &str,
     emit: impl FnMut(String) -> anyhow::Result<()>,
 ) -> anyhow::Result<()> {
@@ -30,7 +30,7 @@ async fn execute(
         network,
         model,
         effort,
-        lil_code_protocol::Access::None,
+        miso_protocol::Access::None,
         None,
     )
     .await?;
@@ -72,7 +72,7 @@ fn turn(number: u64, status: Status) -> Turn {
         turn_id: number.to_string(),
         number,
         status,
-        access: lil_code_protocol::Access::None,
+        access: miso_protocol::Access::None,
         error: None,
     }
 }
@@ -166,7 +166,7 @@ async fn private_cli_stream_and_follow_up() {
             &scratch,
             false,
             Some("haiku"),
-            Some(lil_code_protocol::ReasoningEffort::Low),
+            Some(miso_protocol::ReasoningEffort::Low),
             prompt,
             |chunk| {
                 chunks.push(chunk);

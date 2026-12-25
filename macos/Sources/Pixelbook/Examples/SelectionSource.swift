@@ -155,11 +155,11 @@ extension ControlSource {
         case 3:
             return """
                 let panel = ComboPanel(placeholder: "Search projects…")
-                let projects = ["lil-code", "lil-mux", "atlas", "inkwell", "website"].map {
+                let projects = ["miso", "lil-mux", "atlas", "inkwell", "website"].map {
                     ComboOption($0, $0, symbol: "folder", section: "Projects")
                 }
-                panel.update(projects, selected: "lil-code")
-                panel.query = "lil"
+                panel.update(projects, selected: "miso")
+                panel.query = "m"
                 panel.onSelect = { [weak panel] in panel?.update(projects, selected: $0) }
                 """
         default:

@@ -1,4 +1,4 @@
-# lil-code-transport
+# miso-transport
 
 Connects devices directly over QUIC and authenticates their keys. Each connection carries one size-limited exchange.
 

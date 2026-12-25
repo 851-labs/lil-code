@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 export function publicMethods({ version, methods, descriptions }) {
-  equal(version, 1, 'Expected Lil Code protocol v1')
+  equal(version, 1, 'Expected Miso protocol v1')
   ok(methods.length > 0)
   equal(new Set(methods.map(m => m.name)).size, methods.length, 'Duplicate method')
   deepStrictEqual(descriptions.map(d => d.method), methods, 'Discovery and descriptions disagree')

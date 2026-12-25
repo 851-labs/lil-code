@@ -2,11 +2,11 @@
 use super::{TIMEOUT, TerminalCommand};
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
-use lil_code_client::Client;
-use lil_code_protocol::methods::{
+use miso_client::Client;
+use miso_protocol::methods::{
     Method, TERMINAL_INPUT, TERMINAL_OPEN, TERMINAL_READ, TERMINAL_RESIZE,
 };
-use lil_code_protocol::{
+use miso_protocol::{
     OpenTerminal, ReadTerminal, ResizeTerminal, Terminal, TerminalInput, TerminalOutput,
 };
 use serde::{Serialize, de::DeserializeOwned};
@@ -42,8 +42,8 @@ async fn call<I: Serialize, O: DeserializeOwned>(
         .request(method, params)
         .await
         .map_err(|error| match error {
-            lil_code_client::Error::Rejected { status, .. }
-            | lil_code_client::Error::InvalidResponse(status) => {
+            miso_client::Error::Rejected { status, .. }
+            | miso_client::Error::InvalidResponse(status) => {
                 anyhow::anyhow!("{name} failed (HTTP {status})")
             }
             _ => anyhow::anyhow!("Could not complete {name}"),

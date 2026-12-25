@@ -5,7 +5,7 @@ use super::{
     manifest::{ManifestPath, ROOTS, package_name},
 };
 use crate::{App, Error, Result, projects::checkout};
-use lil_code_protocol::{Extension, ExtensionContent, Extensions, Grant};
+use miso_protocol::{Extension, ExtensionContent, Extensions, Grant};
 use rustix::fs::{Dir, Mode, OFlags, open, openat};
 use std::{fs::File, io::Read, os::unix::fs::MetadataExt, sync::Arc};
 
@@ -221,7 +221,7 @@ impl Local {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lil_code_protocol::Issued;
+    use miso_protocol::Issued;
     use serde_json::json;
     use std::fs;
 

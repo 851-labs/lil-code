@@ -6,7 +6,7 @@ use crate::{
 };
 use anyhow::Result;
 use futures_util::future::BoxFuture;
-use lil_code_protocol::{Access, ReasoningEffort, ToolOutcome};
+use miso_protocol::{Access, ReasoningEffort, ToolOutcome};
 use serde_json::json;
 use std::{
     fs,

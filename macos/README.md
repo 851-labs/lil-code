@@ -1,8 +1,8 @@
-# Lil Code for Mac
+# Miso for Mac
 
-Run these commands from `macos/`. A normal Lil Code launch uses the bundled
+Run these commands from `macos/`. A normal Miso launch uses the bundled
 Rust server. See [Testing and bundling](#testing-and-bundling) to build a
-development copy with that helper. Pixelbook and Lil Code’s explicit
+development copy with that helper. Pixelbook and Miso’s explicit
 simulation and review modes use sample data and never start the server.
 
 ## Set up one Mac
@@ -12,15 +12,15 @@ On first launch, choose **Get Started** and start typing. You can use the first 
 add a project before connecting an account or installing any tools. Future
 launches go straight to the editor, even if you never connected an account.
 
-In the composer, open **Choose Harness**. Lil Code checks which supported
+In the composer, open **Choose Harness**. Miso checks which supported
 tools are installed on this Mac. Choose **Codex** to use your ChatGPT
 subscription or **Claude Code** to use your Claude subscription. If the
 tool needs a login, choose **Sign In** to start its normal browser flow.
-Lil Code checks again when the tool finishes. For missing tools, use
+Miso checks again when the tool finishes. For missing tools, use
 **Installation Guide** and **Check Again** in Accounts.
 
 Keep typing while the account connects. Send becomes available when the
-account is ready. Lil Code never submits the draft for you. Messages count
+account is ready. Miso never submits the draft for you. Messages count
 toward the selected plan. Choose **Manage Accounts…** or open **Settings**
 to add accounts and review billing.
 
@@ -90,7 +90,7 @@ Saving does not test the key with OpenAI or start a turn. Select the
 account to bill and confirm the billing choice. Switching to a subscription
 requires choosing that account explicitly.
 
-Lil Code keeps the local service credentials and device registration in
+Miso keeps the local service credentials and device registration in
 Keychain. The app keeps scoped client tokens in memory. On relaunch the
 authenticated service returns the original token for the same device,
 account, project and permissions. A revoked token stays revoked.
@@ -104,12 +104,12 @@ Use **Load Earlier Messages** for older turns.
 An earlier version of the local server can keep running after you quit.
 If setup reports different provider settings or missing conversation access
 support, choose **Stop Local Server…** and confirm **Stop Local Server**.
-Lil Code offers this only for the exact instance it started. It saves open
+Miso offers this only for the exact instance it started. It saves open
 drafts and refuses to interrupt active work. Choose **Connect** to start
 the bundled server. For API billing, reload and select the account first.
 
 Quitting leaves the service and running agents alone. Before connecting
-an account, a draft lives only in its editor. Lil Code asks before
+an account, a draft lives only in its editor. Miso asks before
 discarding it. Once connected, the private `Accounts.json` index remembers
 the primary editor ID. Drafts and selection are stored per window and
 grant under `Drafts/` in Application Support. These files are checksummed
@@ -123,14 +123,14 @@ available. Press **⌘N** for drafts without a folder. To restore a project
 conversation, select its title directly in the sidebar.
 
 Configured builds require explicit approval before installing updates.
-Lil Code saves drafts and checks for busy turns, approvals and terminals
+Miso saves drafts and checks for busy turns, approvals and terminals
 before requesting an idle stop of its own instance. Dev never starts the
 updater or shows the update command, even if a feed is present.
 
 ## Explore with sample data
 
 ```sh
-swift run lil-code --simulate
+swift run miso --simulate
 swift run pixelbook transcript
 ```
 
@@ -144,7 +144,7 @@ Select a heading or use the Up and Down
 keys to move between examples. The selection follows the page as you scroll.
 In a narrow window the inspector temporarily replaces the sidebar.
 
-**Transcript** uses the same AppKit views as Lil Code. Try these seven
+**Transcript** uses the same AppKit views as Miso. Try these seven
 [local examples](Sources/Pixelbook/Examples/CodexExamples.swift) in order.
 
 | Example | Try it |
@@ -177,7 +177,7 @@ withdraws permission during a decision. Reset restores just that sample.
 
 In **Primitives**, choose **Show code** to expand a Swift usage example below
 the running control. The copy button copies the entire snippet even when
-collapsed. The snippets use AppKit and LilCodeUI on the main actor. They
+collapsed. The snippets use AppKit and MisoMacUI on the main actor. They
 omit gallery layout and sample feedback. Try **Grouped Form** for the
 same sections, headers, footers and trailing controls used in Settings.
 **Foundations → Colors** shows the system colors for the current appearance.
@@ -207,8 +207,8 @@ Pixelbook using the included content.
 
 In Pixelbook, choose **Foundations → Symbols** or run `swift run pixelbook symbols`.
 Compare the harness marks at four sizes, change the weight or select a resource
-name to copy it. [HarnessSymbol](Packages/LilCodeUI/Sources/LilCodeUI/Controls/HarnessSymbol.swift)
-maps provider names to [custom SF Symbols](Packages/LilCodeUI/Sources/LilCodeUI/Resources/Harness.xcassets/).
+name to copy it. [HarnessSymbol](Packages/MisoMacUI/Sources/MisoMacUI/Controls/HarnessSymbol.swift)
+maps provider names to [custom SF Symbols](Packages/MisoMacUI/Sources/MisoMacUI/Resources/Harness.xcassets/).
 The catalog includes artwork for future harnesses. Adding a symbol does not
 enable a provider or create an account.
 
@@ -268,10 +268,10 @@ windows visible and let the test cancel its own menus and folder chooser.
 Choose a new output directory for each run.
 
 ```sh
-Scripts/measure-interactions /tmp/lil-code-first-pass 3
-Scripts/measure-interactions /tmp/lil-code-20-rounds 20
-Scripts/measure-interactions --burst /tmp/lil-code-rapid 20
-Scripts/measure-interactions --sustained /tmp/lil-code-sustained 1
+Scripts/measure-interactions /tmp/miso-first-pass 3
+Scripts/measure-interactions /tmp/miso-20-rounds 20
+Scripts/measure-interactions --burst /tmp/miso-rapid 20
+Scripts/measure-interactions --sustained /tmp/miso-sustained 1
 ```
 
 The Release build opens two test windows in sequence. The first exercises
@@ -312,52 +312,52 @@ runs, missing interactions and lost output always fail.
 ## Where the code lives
 
 [Sources](Sources/) has one folder per Swift target. Both apps use the views in
-`LilCodeClient`. [Package.swift](Package.swift) connects Lil Code to
-`LilCodeLive` and gives Pixelbook and the tests an in-memory workspace
-through `LilCodeFixtures`.
+`MisoClient`. [Package.swift](Package.swift) connects Miso to
+`MisoLive` and gives Pixelbook and the tests an in-memory workspace
+through `MisoFixtures`.
 
 | Source | Swift target | What to change here |
 | --- | --- | --- |
-| [LilCodeApp/main.swift](Sources/LilCodeApp/main.swift) | `LilCodeApp` | Handle normal startup and the `--simulate` and `--review` flags. |
-| [LilCodeClient](Sources/LilCodeClient/) | `LilCodeClient` | Edit the [sidebar](Sources/LilCodeClient/Sidebar/), [composer](Sources/LilCodeClient/Conversation/Composer/) or [settings](Sources/LilCodeClient/Settings/). |
-| [LilCodeLive](Sources/LilCodeLive/) | `LilCodeLive` | Connect to the [local server](Sources/LilCodeLive/Service/) or [save and restore drafts](Sources/LilCodeLive/Drafts/). |
+| [MisoApp/main.swift](Sources/MisoApp/main.swift) | `MisoApp` | Handle normal startup and the `--simulate` and `--review` flags. |
+| [MisoClient](Sources/MisoClient/) | `MisoClient` | Edit the [sidebar](Sources/MisoClient/Sidebar/), [composer](Sources/MisoClient/Conversation/Composer/) or [settings](Sources/MisoClient/Settings/). |
+| [MisoLive](Sources/MisoLive/) | `MisoLive` | Connect to the [local server](Sources/MisoLive/Service/) or [save and restore drafts](Sources/MisoLive/Drafts/). |
 | [Pixelbook](Sources/Pixelbook/) | `Pixelbook` | Edit [examples](Sources/Pixelbook/Examples/), the [catalog](Sources/Pixelbook/Catalog.swift) or the [transcript benchmarks](Sources/Pixelbook/TranscriptBenchmarks/). |
-| [LilCodeFixtures](Sources/LilCodeFixtures/) | `LilCodeFixtures` | Change the sample workspace shared by Pixelbook and tests. |
+| [MisoFixtures](Sources/MisoFixtures/) | `MisoFixtures` | Change the sample workspace shared by Pixelbook and tests. |
 
-The [composer](Sources/LilCodeClient/Conversation/Composer/) renders choices from
-[ConversationModel](Sources/LilCodeClient/Conversation/ConversationModel.swift).
-[Account setup](Sources/LilCodeClient/Accounts/Setup/) uses the same model and
-form with the [live client](Sources/LilCodeLive/Accounts/LiveAccountSetupClient.swift)
+The [composer](Sources/MisoClient/Conversation/Composer/) renders choices from
+[ConversationModel](Sources/MisoClient/Conversation/ConversationModel.swift).
+[Account setup](Sources/MisoClient/Accounts/Setup/) uses the same model and
+form with the [live client](Sources/MisoLive/Accounts/LiveAccountSetupClient.swift)
 and the [Pixelbook example](Sources/Pixelbook/Examples/AccountSetupExample.swift).
 The [tests](Tests/) mirror the Swift targets. Put
 libraries you can build and test independently in [Packages](Packages/).
-For example, [LilCodeUI](Packages/LilCodeUI/Sources/LilCodeUI/) provides
-[ToolbarHistoryButtons](Packages/LilCodeUI/Sources/LilCodeUI/Toolbar/ToolbarHistoryButtons.swift)
-for Back and Forward. [Settings](Sources/LilCodeClient/Settings/Settings.swift)
+For example, [MisoMacUI](Packages/MisoMacUI/Sources/MisoMacUI/) provides
+[ToolbarHistoryButtons](Packages/MisoMacUI/Sources/MisoMacUI/Toolbar/ToolbarHistoryButtons.swift)
+for Back and Forward. [Settings](Sources/MisoClient/Settings/Settings.swift)
 decides which section to show when you click one.
 
 [SourceHighlights](Packages/SourceHighlights/) colors source code.
 Pixelbook’s [stress test](Sources/Pixelbook/Performance/) uses
-[LilCodeTranscript](Packages/LilCodeTranscript/) to lay out and draw replies.
+[MisoTranscript](Packages/MisoTranscript/) to lay out and draw replies.
 [MarkdownBlocks](Packages/MarkdownBlocks/) parses replies for the stress test
-and the [native transcript](Sources/LilCodeClient/Conversation/Transcript/) shared by
-Lil Code and Pixelbook.
+and the [native transcript](Sources/MisoClient/Conversation/Transcript/) shared by
+Miso and Pixelbook.
 
 Feature timers use [Swift Dependencies](https://github.com/pointfreeco/swift-dependencies)
 and [Clocks](https://github.com/pointfreeco/swift-clocks). Override
 `continuousClock` and `uuid` when constructing a feature to control delivery,
-save delays and request IDs in tests. [WindowDraftTimingTests](Tests/LilCodeLiveTests/Workspace/WindowDraftTimingTests.swift)
+save delays and request IDs in tests. [WindowDraftTimingTests](Tests/MisoLiveTests/Workspace/WindowDraftTimingTests.swift)
 advances a test clock without waiting for real time. Tests that use the Rust
 helper keep a continuous clock and start a new request sequence per test.
 Keep credentials, grants and storage bound to the verified workspace.
 
 ### Who owns what
 
-- Each running app owns one [DisplayPreferences](Sources/LilCodeClient/Settings/DisplayPreferences.swift).
+- Each running app owns one [DisplayPreferences](Sources/MisoClient/Settings/DisplayPreferences.swift).
   Native Observation updates the open sidebars, inspectors and Settings switches.
   Only the app supplies its defaults domain. Pixelbook uses in-memory settings.
 - Windows on the same authorized account, project and device share one
-  [WorkspaceFeed](Sources/LilCodeLive/Workspace/Feed/WorkspaceFeed.swift). A change of
+  [WorkspaceFeed](Sources/MisoLive/Workspace/Feed/WorkspaceFeed.swift). A change of
   grant or verified folder creates a different scope.
 - Each window owns its drafts, selected conversation and navigation history.
   AppKit keeps the editor, undo stack, marked text and scroll position.
@@ -365,24 +365,24 @@ Keep credentials, grants and storage bound to the verified workspace.
 
 ### Following an editor action
 
-1. Start in [ConversationModel](Sources/LilCodeClient/Conversation/ConversationModel.swift).
+1. Start in [ConversationModel](Sources/MisoClient/Conversation/ConversationModel.swift).
    The composer, menu and command palette use its checks for sending, stopping,
    project access and approval. An accepted action can start a scripted turn or
-   go through [WindowConnection](Sources/LilCodeClient/Window/Workspace/WindowConnection.swift),
+   go through [WindowConnection](Sources/MisoClient/Window/Workspace/WindowConnection.swift),
    which maps between window IDs and server IDs. Changing the account, verified
    folder or grant invalidates the mapping and isolates undo history.
-2. [WindowDrafts](Sources/LilCodeClient/Conversation/Drafts/WindowDrafts.swift) owns
+2. [WindowDrafts](Sources/MisoClient/Conversation/Drafts/WindowDrafts.swift) owns
    edits, selection, request identity and acknowledgement for a connected
    editor. A retry keeps the original model and previous turn. A stale
    response leaves the text for review. A late receipt clears only the exact
    draft that was submitted, including its UTF-8 bytes. Views observe save
    failures and recovery without redrawing on each keystroke.
-3. [LiveWindow](Sources/LilCodeLive/Workspace/LiveWindow.swift) checks the
+3. [LiveWindow](Sources/MisoLive/Workspace/LiveWindow.swift) checks the
    active grant, prepares the SDK request and flushes the draft before sending.
-   Its [writer](Sources/LilCodeLive/Drafts/DraftStore.swift) is bound to one
+   Its [writer](Sources/MisoLive/Drafts/DraftStore.swift) is bound to one
    verified scope. Normal edits save after 250 ms. Sending, quitting and
    installing an update wait for any earlier save.
-4. [Pixelbook](Sources/LilCodeFixtures/ExampleWorkspace.swift)
+4. [Pixelbook](Sources/MisoFixtures/ExampleWorkspace.swift)
    uses the same editor with an in-memory writer and scripted responses.
    Reopening a displaced draft swaps it into the example’s single window.
    The app can open a separate window. The standalone simulation also
@@ -392,7 +392,7 @@ Keep credentials, grants and storage bound to the verified workspace.
 
 Run `swift test --no-parallel --filter 'EditorCommandTests|WindowDraftsTests'`
 to check the shared decisions and inject a suspended or failing writer.
-Include the [live tests](Tests/LilCodeLiveTests/Workspace/) when changing grants,
+Include the [live tests](Tests/MisoLiveTests/Workspace/) when changing grants,
 transport or persistence.
 
 ## Adding an example
@@ -424,7 +424,7 @@ contents open and the first code sample expanded.
 
 ## Positioning a menu
 
-[ComboBox](Packages/LilCodeUI/Sources/LilCodeUI/Overlays/ComboBox.swift) opens below
+[ComboBox](Packages/MisoMacUI/Sources/MisoMacUI/Overlays/ComboBox.swift) opens below
 the button and aligns the leading edges by default. For a picker at the
 bottom right of the composer, use the opposite corner.
 
@@ -436,11 +436,11 @@ let model = ComboBox(
 ```
 
 Set `model.placement.alignment` to `.leading`, `.center` or `.trailing`
-even while the menu is open. The [Popper](Packages/LilCodeUI/Sources/LilCodeUI/Overlays/Popper.swift)
+even while the menu is open. The [Popper](Packages/MisoMacUI/Sources/MisoMacUI/Overlays/Popper.swift)
 positions any AppKit view inside the window. It leaves a 4 pt gap by
 default and keeps 8 pt clear at the window edges. If the menu won’t fit,
 it flips to the side with more room. Adjust `gap` and `inset` on
-[Placement](Packages/LilCodeUI/Sources/LilCodeUI/Overlays/PopperPlacement.swift)
+[Placement](Packages/MisoMacUI/Sources/MisoMacUI/Overlays/PopperPlacement.swift)
 to change those distances. The popper keeps clicks and scrolling inside
 its bounds, including in the gaps around controls. A combo box scrolls
 only when its filtered results exceed the available height.
@@ -449,7 +449,7 @@ the window.
 
 ## Shared mock updates
 
-[MockWorkspace](Sources/LilCodeClient/Conversation/Updates/MockWorkspace.swift) owns the sample
+[MockWorkspace](Sources/MisoClient/Conversation/Updates/MockWorkspace.swift) owns the sample
 turns and shares one subscription per server, account and grant. The feed
 subscribes before reading, combines changes during a read and queues one
 delivery of the latest state on the main actor. Each window keeps its own
@@ -470,7 +470,7 @@ available**. Choose **Try update** to simulate replacing the local instance.
 Work in progress and pending approvals prevent an update. Resolving a request
 never starts an update by itself.
 
-[MockHelper](Sources/LilCodeClient/ServerAccess/MockHelper.swift) models one
+[MockHelper](Sources/MisoClient/ServerAccess/MockHelper.swift) models one
 profile in memory. Discovery observes it. Ensure reuses a compatible local
 server and only simulates a start for a confirmed vacancy. Uncertain profiles
 wait for another check. Stop requires separate management authority and
@@ -479,18 +479,18 @@ control or service credentials.
 
 After building Dev and Pixelbook without a helper, run
 `Scripts/check-helper-layout`. It checks the
-signed products, stages inert markers at `Contents/Helpers/lil-code` in two
+signed products, stages inert markers at `Contents/Helpers/miso` in two
 temporary copies and verifies that each client resolves its own marker.
 Run this on default ad hoc builds before staging a development helper.
-The [local service controller](Sources/LilCodeLive/Service/) resolves the
+The [local service controller](Sources/MisoLive/Service/) resolves the
 bundled executable and checks the profile and service identity. It reuses
 the same request ID for each scope so a restart can recover the original
 grant without a separate Keychain item for each account and project.
 
 ## Standalone SDK
 
-[Packages/LilCodeSDK](Packages/LilCodeSDK) checks the offline HTTP registry
-with Apple Swift OpenAPI Generator. Lil Code uses its loopback transport.
+[Packages/MisoSDK](Packages/MisoSDK) checks the offline HTTP registry
+with Apple Swift OpenAPI Generator. Miso uses its loopback transport.
 The SDK has its own build and tests. Pixelbook uses the mock workspace
 and does not link the SDK, local service controller or Sparkle.
 
@@ -498,35 +498,35 @@ and does not link the SDK, local service controller or Sparkle.
 
 Run `swift test --no-parallel` for the client, local logic and Pixelbook. The AppKit tests
 share the application event loop. Run a package’s tests from
-its directory or use `swift test --package-path Packages/LilCodeUI`.
+its directory or use `swift test --package-path Packages/MisoMacUI`.
 
-[Scripts/build-app](Scripts/build-app) builds **Lil Code Dev.app** and
+[Scripts/build-app](Scripts/build-app) builds **Miso Dev.app** and
 **Pixelbook.app** in `.build/` with ad hoc signatures by default.
 It links against the macOS 26 SDK or
 later and targets macOS 15 and later.
 
 The mint **DEV** badge identifies the development app. Both
-`Scripts/build-app lil-code-dev` and `Scripts/build-app lil-code` build only
+`Scripts/build-app miso-dev` and `Scripts/build-app miso` build only
 Dev. The two editions can run at the same time. They use separate defaults,
 Keychain services, server profiles and endpoints. Each keeps its own setup,
 thread selection and drafts under Application Support.
 
 | Edition | Bundle identifier | Application Support folder |
 | --- | --- | --- |
-| Lil Code | `com.dylanplayer.lil-code` | `Lil Code Profile 2` |
-| Lil Code Dev | `com.dylanplayer.lil-code.dev` | `Lil Code Dev` |
+| Miso | `com.dylanplayer.miso` | `Miso` |
+| Miso Dev | `com.dylanplayer.miso.dev` | `Miso Dev` |
 
 ### Running the development app
 
 From `macos/`, build the matching local helper and run the app.
 
 ```sh
-(cd ../server && cargo build --locked -p lil-code)
-Scripts/run-dev "$PWD/../server/target/debug/lil-code"
+(cd ../server && cargo build --locked -p miso)
+Scripts/run-dev "$PWD/../server/target/debug/miso"
 ```
 
 [Scripts/run-dev](Scripts/run-dev) keeps one copy at
-`~/Library/Application Support/Lil Code Previews/Current/Lil Code Dev.app`.
+`~/Library/Application Support/Miso Previews/Current/Miso Dev.app`.
 Pin that copy in the Dock. Reopen it from Finder or repeat the command after
 editing the client. Its preview identifier stays the same, so it keeps your
 projects, accounts, conversations and drafts. Each project still needs to
@@ -546,9 +546,9 @@ signing change, macOS may ask for access to items saved by the previous
 build. Declining leaves the profile intact. Verified folders appear in the
 project picker under the New Thread composer.
 
-On the first run only, you can append `--continue-from "/absolute/path/to/Lil Code Dev.app"`
+On the first run only, you can append `--continue-from "/absolute/path/to/Miso Dev.app"`
 to use a previous copy’s profile. Choose a signed Dev preview in a direct
-subfolder of `~/Library/Application Support/Lil Code Previews/`.
+subfolder of `~/Library/Application Support/Miso Previews/`.
 The command leaves the old bundles and separate profiles in place.
 
 The command verifies the staged build before asking older Dev previews in
@@ -564,8 +564,8 @@ To try a new build without opening an existing profile, use
 first, then supply a new directory outside synced folders.
 
 ```sh
-(cd ../server && cargo build --locked -p lil-code)
-Scripts/build-preview "$PWD/../server/target/debug/lil-code" "$HOME/Downloads/Lil Code Preview"
+(cd ../server && cargo build --locked -p miso)
+Scripts/build-preview "$PWD/../server/target/debug/miso" "$HOME/Downloads/Miso Preview"
 ```
 
 Open the copy in that directory. Each build gets a unique bundle ID,
@@ -580,11 +580,11 @@ executable. The tests below start disposable servers with in-memory
 credentials and inert agents. No existing provider session is needed.
 
 ```sh
-(cd ../server && cargo build --locked -p lil-code)
-Scripts/build-app lil-code-dev --local-helper "$PWD/../server/target/debug/lil-code"
-LIL_CODE_TEST_HELPER="$PWD/.build/Lil Code Dev.app/Contents/Helpers/lil-code" \
-    swift test --force-resolved-versions --no-parallel --filter LilCodeLiveTests
-swift test --package-path Packages/LilCodeUpdates --force-resolved-versions --no-parallel
+(cd ../server && cargo build --locked -p miso)
+Scripts/build-app miso-dev --local-helper "$PWD/../server/target/debug/miso"
+MISO_TEST_HELPER="$PWD/.build/Miso Dev.app/Contents/Helpers/miso" \
+    swift test --force-resolved-versions --no-parallel --filter MisoLiveTests
+swift test --package-path Packages/MisoUpdates --force-resolved-versions --no-parallel
 ```
 
 In Pixelbook, open **Conversation → Welcome** or run
@@ -616,17 +616,17 @@ unsigned Claude fixture before sign-in. A separate
 `claudeCodeTrustedProjectWithScriptedServer` test exercises the successful
 Mac flow with scripted responses. Neither test uses a real Claude account.
 
-To rehearse setup recovery, set `LIL_CODE_TEST_PREVIOUS_HELPER` to the
+To rehearse setup recovery, set `MISO_TEST_PREVIOUS_HELPER` to the
 absolute path of a trusted helper predating conversation access alongside
-`LIL_CODE_TEST_HELPER` and run `--filter SetupRecoveryTests`. Without the
+`MISO_TEST_HELPER` and run `--filter SetupRecoveryTests`. Without the
 older binary, the test removes the new capabilities from a fixture response.
 
-Only `Scripts/build-app lil-code --distribution` creates the ad hoc
-**Lil Code.app** for packaging. For distribution follow the [release build](../release/README.md)
+Only `Scripts/build-app miso --distribution` creates the ad hoc
+**Miso.app** for packaging. For distribution follow the [release build](../release/README.md)
 and [Developer ID and notarization](../release/NOTARIZATION.md) instructions.
 The release pipeline signs the nested Sparkle components, framework and
 service before signing the outer bundle. The local script refuses
-`--developer-id` for either Lil Code target and `both` to avoid an incomplete
+`--developer-id` for either Miso target and `both` to avoid an incomplete
 signature. Pixelbook can still be signed separately with
 `Scripts/build-app pixelbook --developer-id` using the team and identity
 variables listed in `Scripts/build-app --help`.

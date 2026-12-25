@@ -10,7 +10,7 @@ priv fn is_refused(path: str, limit: u64) -> bool needs { std.sys.Fs } {
 
 test "a private file is replaced whole, and one that others could reach isn’t trusted" {
     provide { std.sys.Host } {
-        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let dir = "${std.sys.Fs.resolve(folder.path())?}/private"
         assert read_private("$dir/note", 100)?.is_none()
@@ -28,7 +28,7 @@ test "a private file is replaced whole, and one that others could reach isn’t 
 
 test "a folder where others can write is no place for private files" {
     provide { std.sys.Host } {
-        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let root = std.sys.Fs.resolve(folder.path())?
         private_folder("$root/shared/deep")?

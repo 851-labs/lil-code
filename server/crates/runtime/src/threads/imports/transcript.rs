@@ -3,7 +3,7 @@
 
 use super::{format_error, project_error};
 use crate::{Error, Result};
-use lil_code_protocol::{SessionMessage, SessionSource};
+use miso_protocol::{SessionMessage, SessionSource};
 use serde_json::Value;
 use std::collections::HashMap;
 use uuid::Uuid;

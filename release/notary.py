@@ -47,7 +47,7 @@ def create_dmg(source: Path, image: Path):
     """Write a read-only compressed image from a prepared volume root."""
     if image.suffix != ".dmg" or image.exists() or image.is_symlink():
         raise ValueError("Choose a new .dmg path")
-    _run("/usr/bin/hdiutil", "create", "-srcfolder", source, "-volname", "Lil Code",
+    _run("/usr/bin/hdiutil", "create", "-srcfolder", source, "-volname", "Miso",
          "-fs", "HFS+", "-format", "UDZO", "-nospotlight", image)
     _run("/usr/bin/hdiutil", "verify", image)
 
@@ -57,7 +57,7 @@ def mounted(image: Path):
     """Read a local image without opening Finder or touching /Applications."""
     if image.is_symlink() or not image.is_file():
         raise ValueError("Expected a local disk image")
-    with TemporaryDirectory(prefix="lil-code-mount-") as temp:
+    with TemporaryDirectory(prefix="miso-mount-") as temp:
         root = Path(temp).resolve() / "volume"
         root.mkdir()
         try:
@@ -131,7 +131,7 @@ def verify_dmg(image: Path, team_id: str) -> dict:
     with mounted(image) as root:
         app = root / APP
         if app.is_symlink() or not app.is_dir():
-            raise ValueError("The disk image must contain the Lil Code app")
+            raise ValueError("The disk image must contain the Miso app")
         manifest = bundle.verify(app, team_id)
         _assess(app, "execute")
         return manifest
@@ -211,7 +211,7 @@ def _keychain(certificate, password, identity, team_id):
     require(os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted",
             "Temporary signing keychains require a GitHub-hosted runner")
     original = _search_list()
-    with TemporaryDirectory(prefix="lil-code-identity-") as temp:
+    with TemporaryDirectory(prefix="miso-identity-") as temp:
         keychain = Path(temp).resolve() / "signing.keychain-db"
         p12 = Path(temp) / "identity.p12"
         unlock = secrets.token_hex(32)
@@ -261,7 +261,7 @@ def _credentials():
 
 
 def _notarize(image, key, key_id, issuer):
-    with TemporaryDirectory(prefix="lil-code-notary-") as temp:
+    with TemporaryDirectory(prefix="miso-notary-") as temp:
         key_path = Path(temp) / "AuthKey.p8"
         _private_file(key_path, key)
         result = _run("/usr/bin/xcrun", "notarytool", "submit", image, "--key", key_path,
@@ -281,11 +281,11 @@ def _authorize(revision, team_id, identity):
     expected = {
         "GITHUB_ACTIONS": "true",
         "GITHUB_EVENT_NAME": "workflow_dispatch",
-        "GITHUB_REPOSITORY": "851-labs/lil-code",
+        "GITHUB_REPOSITORY": "851-labs/miso",
         "GITHUB_REF": "refs/heads/main",
         "GITHUB_REF_PROTECTED": "true",
         "GITHUB_SHA": revision,
-        "GITHUB_WORKFLOW_REF": "851-labs/lil-code/.github/workflows/mac-preview.yml@refs/heads/main",
+        "GITHUB_WORKFLOW_REF": "851-labs/miso/.github/workflows/mac-preview.yml@refs/heads/main",
         "GITHUB_WORKFLOW_SHA": revision,
         "RUNNER_ENVIRONMENT": "github-hosted",
     }
@@ -312,7 +312,7 @@ def stage(package: Path, output: Path, team_id: str, identity: str, revision: st
             "Package does not match the preview feed and public key")
     require_gatekeeper()
 
-    with TemporaryDirectory(prefix=".lil-code-sign-", dir=output.parent) as temp:
+    with TemporaryDirectory(prefix=".miso-sign-", dir=output.parent) as temp:
         volume = Path(temp) / "volume"
         volume.mkdir()
         app = volume / APP
@@ -321,7 +321,7 @@ def stage(package: Path, output: Path, team_id: str, identity: str, revision: st
         (volume / "Applications").symlink_to("/Applications")
         product = Path(temp) / "product"
         product.mkdir()
-        image = product / f'Lil-Code-{before["version"]}-{before["build"]}-arm64.dmg'
+        image = product / f'Miso-{before["version"]}-{before["build"]}-arm64.dmg'
         with _keychain(certificate, password, identity, team_id) as keychain:
             bundle.sign(app, identity, keychain)
             signed = bundle.verify(app, team_id)

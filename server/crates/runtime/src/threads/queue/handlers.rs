@@ -11,7 +11,7 @@ use crate::{
     threads::{Scope, delegation},
     uid,
 };
-use lil_code_protocol::{
+use miso_protocol::{
     Ack, QueueAdd, QueueItem, QueueQuery, QueueReceipt, QueueRemove, QueueResume, QueueUpdate,
     QueueView, Receipt, Status,
 };

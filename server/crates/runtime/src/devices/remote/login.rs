@@ -8,7 +8,7 @@ mod host;
 pub(crate) use controller::{Action, cancel, read, start};
 
 use crate::{App, Error, Result, accounts, db::Db, devices};
-use lil_code_agents::login::{Agent, Answer, Error as LoginError};
+use miso_agents::login::{Agent, Answer, Error as LoginError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
@@ -85,7 +85,7 @@ struct Pin {
 
 fn provider(db: &Db, id: &str) -> Result<Agent> {
     let agent = accounts::agent(db, id)?;
-    if accounts::auth(db, id)? != lil_code_protocol::AccountAuth::Subscription {
+    if accounts::auth(db, id)? != miso_protocol::AccountAuth::Subscription {
         return Err(mismatch());
     }
     match agent.as_str() {

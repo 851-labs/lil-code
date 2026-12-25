@@ -1,4 +1,4 @@
-# lil-code-sessions
+# miso-sessions
 
 Reserves one slot per active conversation. Only successful turns can return reusable handles. The cache counts each shared process once against its estimated memory budget. Expiry, capacity pressure, revocation and shutdown release handles.
 

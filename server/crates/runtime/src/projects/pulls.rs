@@ -6,9 +6,7 @@ mod receipt;
 mod repository;
 mod response;
 
-use lil_code_protocol::{
-    CreatePull, Grant, ListPulls, PublishedPull, PullDetails, PullList, ReadPull,
-};
+use miso_protocol::{CreatePull, Grant, ListPulls, PublishedPull, PullDetails, PullList, ReadPull};
 use serde_json::Value;
 use std::{
     sync::{Arc, MutexGuard},
@@ -32,11 +30,11 @@ fn unavailable() -> Error {
 }
 
 fn stale() -> Error {
-    lil_code_projects::Error::StaleHead.into()
+    miso_projects::Error::StaleHead.into()
 }
 
 fn wrong_repo() -> Error {
-    lil_code_projects::Error::RepositoryMismatch.into()
+    miso_projects::Error::RepositoryMismatch.into()
 }
 
 pub(crate) fn uncertain() -> Error {

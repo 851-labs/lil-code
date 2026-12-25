@@ -15,7 +15,7 @@ use crate::{
     error::{Error, Result},
     terminal, uid,
 };
-use lil_code_protocol::{
+use miso_protocol::{
     Bind, Binding, Empty, Grant, Project, ProjectId, ProjectUpdate, ProjectView, Projects, Register,
 };
 use std::path::Path;

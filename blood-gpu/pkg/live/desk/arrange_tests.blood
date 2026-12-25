@@ -11,7 +11,7 @@ fn Link.arranged(l: Link) -> SetupAnswer needs { Bell } fails { Failure } {
 
 /// Runs `body` against a new server, with `home` as the person's home folder.
 fn on_new_server(body: |Link, str| -> Result<(), Failure> from { body }) needs { Host, std.sys.Env, std.sys.Process, std.tasks.Tasks, Wake } fails { Failure, std.sys.IoError } {
-    let folder = std.r#test.TempDir.with_prefix("lil-live")?
+    let folder = std.r#test.TempDir.with_prefix("miso-live")?
     defer std.r#test.TempDir.close_quiet(move folder)
     let home = std.sys.Fs.resolve(folder.path())?
     let p = new_profile(folder)?

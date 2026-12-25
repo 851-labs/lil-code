@@ -2,7 +2,7 @@ use super::{next, scenario};
 
 fn control(id: u32, message: &str) -> String {
     println!(
-        r#"{{"type":"control_request","request_id":"req-{id}","request":{{"subtype":"mcp_message","server_name":"lilcode","message":{message}}}}}"#
+        r#"{{"type":"control_request","request_id":"req-{id}","request":{{"subtype":"mcp_message","server_name":"miso","message":{message}}}}}"#
     );
     let reply = next();
     assert!(reply.contains(&format!(r#""request_id":"req-{id}""#)));
@@ -75,7 +75,7 @@ fn initialize(args: &[String]) -> String {
     assert!(args.windows(2).any(|a| a
         == [
             "--mcp-config",
-            r#"{"mcpServers":{"lilcode":{"name":"lilcode","type":"sdk"}}}"#
+            r#"{"mcpServers":{"miso":{"name":"miso","type":"sdk"}}}"#
         ]));
     assert!(next().contains(r#""subtype":"initialize""#));
     control(
@@ -83,7 +83,7 @@ fn initialize(args: &[String]) -> String {
         r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}"#,
     );
     println!(
-        r#"{{"type":"control_response","response":{{"request_id":"lil-init","subtype":"success","response":{{"current_permission_mode":"dontAsk"}}}}}}"#
+        r#"{{"type":"control_response","response":{{"request_id":"miso-init","subtype":"success","response":{{"current_permission_mode":"dontAsk"}}}}}}"#
     );
     control(
         1,
@@ -107,14 +107,14 @@ fn advertise(args: &[String], list: &str, prompt: &str, session: &str) {
     .filter_map(|operation| {
         let allowed = edit || matches!(operation, "read_file" | "list_files" | "search_files");
         assert_eq!(list.contains(&format!(r#""name":"{operation}""#)), allowed);
-        let name = format!("mcp__lilcode__{operation}");
+        let name = format!("mcp__miso__{operation}");
         assert_eq!(args.contains(&name), allowed);
         allowed.then(|| format!("{name:?}"))
     })
     .collect();
     let tools = names.join(",");
     println!(
-        r#"{{"type":"system","subtype":"init","permissionMode":"dontAsk","session_id":"{session}","mcp_servers":[{{"name":"lilcode","source":"sdk","status":"connected"}}],"tools":[{tools}]}}"#
+        r#"{{"type":"system","subtype":"init","permissionMode":"dontAsk","session_id":"{session}","mcp_servers":[{{"name":"miso","source":"sdk","status":"connected"}}],"tools":[{tools}]}}"#
     );
     println!(
         r#"{{"type":"stream_event","session_id":"{session}","event":{{"type":"content_block_delta","delta":{{"type":"text_delta","text":"Working "}}}}}}"#
@@ -134,7 +134,7 @@ fn finish(session: &str, text: &str) {
 }
 
 fn call(session: &str, n: u32, name: &str, args: &str, ok: bool) -> String {
-    let tool = format!(r#""type":"tool_use","id":"t{n}","name":"mcp__lilcode__{name}""#);
+    let tool = format!(r#""type":"tool_use","id":"t{n}","name":"mcp__miso__{name}""#);
     println!(
         r#"{{"type":"stream_event","session_id":"{session}","event":{{"type":"content_block_start","content_block":{{{tool},"input":{{}}}}}}}}"#
     );

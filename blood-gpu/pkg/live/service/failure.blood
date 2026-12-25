@@ -94,14 +94,14 @@ pub fn Failure.message(f: Failure) -> str {
 
 pub fn ServiceProblem.message(p: ServiceProblem) -> str {
     match p {
-        .Helper => "This copy of Lil Code is missing its local helper."
-        .Credentials => "Lil Code couldn’t access the saved credentials for this profile."
+        .Helper => "This copy of Miso is missing its local helper."
+        .Credentials => "Miso couldn’t access the saved credentials for this profile."
         .Occupied => "Another server is using this profile. Connect to it with an external session."
         .Denied => "The local server denied access."
         .Changed => "The server identity or instance changed. Reconnect before continuing."
         .Busy => "Let active work finish before stopping the local server."
         .Configuration => "The running server has different provider settings. Stop it when idle first."
-        .Incompatible => "This server does not support the required version of the Lil Code API."
+        .Incompatible => "This server does not support the required version of the Miso API."
     }
 }
 

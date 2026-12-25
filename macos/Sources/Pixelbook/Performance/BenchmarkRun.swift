@@ -61,7 +61,7 @@ import QuartzCore
         panel.isExcludedFromWindowsMenu = true
         panel.level = .normal
         panel.collectionBehavior = [.transient, .ignoresCycle]
-        panel.title = "Lil Code transcript measurement"
+        panel.title = "Miso transcript measurement"
         let view = StressScene(agents: options.agents, measured: true, caching: options.caching)
         panel.contentView = view
         panel.setFrame(rect, display: false)

@@ -7,7 +7,7 @@ use crate::{
     error::{Error, Result},
     now,
 };
-use lil_code_protocol::{TaskInfo, TaskRepeat, TaskTrigger};
+use miso_protocol::{TaskInfo, TaskRepeat, TaskTrigger};
 use std::{sync::Arc, time::Duration};
 
 const MAX_TIME: u64 = (1 << 53) - 1;

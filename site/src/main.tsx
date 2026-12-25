@@ -16,7 +16,7 @@ function Page({ guide }: { guide: Guide }) {
     if (hash && document.getElementById(hash) === null) setQuery('')
   }, [hash])
   useEffect(() => {
-    document.title = guide.title + ' · Lil Code Docs'
+    document.title = guide.title + ' · Miso Docs'
   }, [guide])
   return (
     <>
@@ -36,7 +36,7 @@ function Page({ guide }: { guide: Guide }) {
 
 const rootRoute = createRootRoute({
   notFoundComponent: () => (
-    <main className="not-found"><h1>Page not found</h1><Link to="/">Back to Lil Code Docs</Link></main>
+    <main className="not-found"><h1>Page not found</h1><Link to="/">Back to Miso Docs</Link></main>
   ),
 })
 

@@ -1,5 +1,5 @@
 import AppKit
-import LilCodeTranscript
+import MisoTranscript
 @preconcurrency import QuartzCore
 
 /// The display link and encoder can keep moving the current strip while

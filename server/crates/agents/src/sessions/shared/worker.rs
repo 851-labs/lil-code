@@ -8,7 +8,7 @@ use crate::{
     process::{self, Adapter, Connection},
 };
 use anyhow::{Context, Result, bail};
-use lil_code_protocol::Access;
+use miso_protocol::Access;
 use std::path::PathBuf;
 use tokio::io::BufReader;
 

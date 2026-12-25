@@ -7,8 +7,8 @@ use super::{
     accounts, cancelled, expired, failure,
 };
 use crate::Change;
-use lil_code_agents::login::{Answer, Session, Verified};
-use lil_code_protocol::BindAccount;
+use miso_agents::login::{Answer, Session, Verified};
+use miso_protocol::BindAccount;
 use std::sync::Mutex;
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;

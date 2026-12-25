@@ -1,6 +1,6 @@
 use super::{StoredTask, enabled, storage};
 use crate::{Providers, db::Db, open};
-use lil_code_store::testing::Faults;
+use miso_store::testing::Faults;
 use serde_json::{Value, json};
 
 // Seed the previous private format explicitly so a type or key rename cannot

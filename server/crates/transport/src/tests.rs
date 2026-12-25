@@ -118,7 +118,7 @@ async fn unknown_device_protocol_fails_before_the_application_sees_a_request() {
 
     // An HTTP v1 client says nothing about the paired device protocol.
     // Reject both an obsolete peer and an unknown future version.
-    for version in [b"lil-code/device/1", b"lil-code/device/3"] {
+    for version in [b"miso/device/1", b"miso/device/3"] {
         let connection = timeout(HANDSHAKE, origin.endpoint.connect(peer.clone(), version))
             .await
             .expect("the endpoint should reject the handshake");

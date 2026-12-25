@@ -3,12 +3,12 @@ use super::*;
 
 fn init() -> Value {
     json!({"type":"system","subtype":"init","session_id":"s","permissionMode":"dontAsk",
-        "tools":names(Access::Edit),"mcp_servers":[{"name":"lilcode","source":"sdk","status":"connected"}]})
+        "tools":names(Access::Edit),"mcp_servers":[{"name":"miso","source":"sdk","status":"connected"}]})
 }
 
 fn announce() -> Value {
     json!({"type":"assistant","session_id":"s","message":{"role":"assistant","content":[
-        {"id":"t","type":"tool_use","name":"mcp__lilcode__read_file","input":{"path":"x"}}
+        {"id":"t","type":"tool_use","name":"mcp__miso__read_file","input":{"path":"x"}}
     ]}})
 }
 
@@ -18,7 +18,7 @@ fn request(id: u8, method: &str, params: Value) -> Value {
         message["id"] = id.into();
     }
     json!({"type":"control_request","request_id":format!("req-{id}"),
-        "request":{"subtype":"mcp_message","server_name":"lilcode","message":message}})
+        "request":{"subtype":"mcp_message","server_name":"miso","message":message}})
 }
 
 fn call(id: u8) -> Value {
@@ -42,7 +42,7 @@ fn handshake(tools: &mut Tools) -> Bridge {
     }
     assert!(!bridge.ready());
     let response = json!({"type":"control_response","response":{"subtype":"success",
-        "request_id":"lil-init","response":{"current_permission_mode":"dontAsk"}}});
+        "request_id":"miso-init","response":{"current_permission_mode":"dontAsk"}}});
     assert!(matches!(
         bridge.receive(tools, &response),
         Ok(Next::Confirmed)
@@ -55,9 +55,9 @@ fn handshake(tools: &mut Tools) -> Bridge {
 fn read_only_has_exact_tools_in_the_cli_mcp_and_callback_paths() {
     let mut tools = Tools::new(Access::Read);
     let expected = [
-        "mcp__lilcode__list_files",
-        "mcp__lilcode__read_file",
-        "mcp__lilcode__search_files",
+        "mcp__miso__list_files",
+        "mcp__miso__read_file",
+        "mcp__miso__search_files",
     ];
     let mut cmd = Command::new("fixture");
     configure(&mut cmd, Access::Read);
@@ -127,7 +127,7 @@ fn only_a_connected_private_sdk_server_with_the_exact_tools_is_accepted() {
         call(0),
         request(1, "tools/list", json!({})),
         request(2, "initialize", json!({"protocolVersion":"future"})),
-        json!({"type":"control_response","response":{"subtype":"success","request_id":"lil-init",
+        json!({"type":"control_response","response":{"subtype":"success","request_id":"miso-init",
             "response":{"current_permission_mode":"bypassPermissions"}}}),
     ] {
         assert!(bridge.receive(&mut tools, &frame).is_err());
@@ -198,7 +198,7 @@ fn a_different_session_or_changed_streamed_input_cannot_announce_an_operation() 
         assert!(receive(&frame).is_err());
     }
     let start = json!({"type":"stream_event","session_id":"s","event":{"type":"content_block_start",
-        "content_block":{"type":"tool_use","id":"t","name":"mcp__lilcode__read_file"}}});
+        "content_block":{"type":"tool_use","id":"t","name":"mcp__miso__read_file"}}});
     let delta = json!({"type":"stream_event","session_id":"s","event":{"type":"content_block_delta",
         "delta":{"type":"input_json_delta","partial_json":"{\"path\":\"y\"}"}}});
     assert!(!receive(&start).unwrap());

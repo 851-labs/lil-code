@@ -16,7 +16,7 @@ fn next() -> String {
 }
 
 fn main() {
-    for name in ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "LIL_CODE_TOKEN"] {
+    for name in ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "MISO_TOKEN"] {
         assert!(env::var_os(name).is_none());
     }
     assert!(

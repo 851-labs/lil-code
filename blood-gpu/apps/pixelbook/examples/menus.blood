@@ -19,7 +19,7 @@ pub fn start(variant: u64) -> State {
     let choices: Vec<str> = match variant {
         0 => ["No project access", "Read only", "Ask before edits and commands"]
         1 => ["This Mac", "Mac mini"]
-        _ => ["lil-code", "lil-mux", "atlas", "inkwell", "website"]
+        _ => ["miso", "lil-mux", "atlas", "inkwell", "website"]
     }
     State { name: NAMES[variant].clone(), choices }
 }

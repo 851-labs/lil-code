@@ -65,7 +65,7 @@ impl Server {
         let placeholder = login.join("auth.json");
         fs::write(&placeholder, b"{}").unwrap();
         fs::set_permissions(placeholder, Permissions::from_mode(0o600)).unwrap();
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_lil-code"));
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_miso"));
         cmd.env_clear()
             .env("HOME", &home)
             .env("TMPDIR", temp.path())

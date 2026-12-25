@@ -7,8 +7,8 @@ use crate::{
     error::{Error, Result},
     projects::{checkout, protection},
 };
-use lil_code_projects::{Baseline, Checkpoint};
-use lil_code_protocol::{Access, Patch, Thread};
+use miso_projects::{Baseline, Checkpoint};
+use miso_protocol::{Access, Patch, Thread};
 use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
 

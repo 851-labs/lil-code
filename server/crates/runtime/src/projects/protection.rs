@@ -1,7 +1,7 @@
 //! Only the owner can resolve a signed review to a local checkout.
 use crate::{Result, db::Db};
-use lil_code_projects::Checkout;
-use lil_code_protocol::Patch;
+use miso_projects::Checkout;
+use miso_protocol::Patch;
 use std::path::PathBuf;
 
 /// Validate both reviewed and preexisting paths before serving a saved patch.
@@ -27,7 +27,7 @@ pub(crate) fn safe_patch(db: &Db, patch: &Patch) -> Result<bool> {
             _ => return Ok(false),
         }
     }
-    Ok(lil_code_projects::safe_patch(root.as_ref(), patch))
+    Ok(miso_projects::safe_patch(root.as_ref(), patch))
 }
 
 /// Keep the review identity while withholding every file and path.

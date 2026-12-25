@@ -5,7 +5,7 @@ use super::{
     files::{Paths, UNIT_TEXT, check_dir, publish, regular},
 };
 use anyhow::{Context, Result, ensure};
-use lil_code_client::Client;
+use miso_client::Client;
 use serde_json::{Value, json};
 use std::{
     fs::{self, DirBuilder},
@@ -134,7 +134,7 @@ impl Service {
         let _lock = self.paths.prepare(true)?;
         ensure!(
             !self.state().await?.installed,
-            "A lil-code.service unit already exists"
+            "A miso.service unit already exists"
         );
         config.prepare_profile(&self.paths)?;
         let encrypted = self.encrypt(&password).await?;

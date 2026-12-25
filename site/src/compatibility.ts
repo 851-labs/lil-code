@@ -7,13 +7,13 @@ export const compatibility: Guide = {
   title: 'API compatibility',
   group: 'Developers',
   icon: Cable,
-  lead: 'Lil Code is in early development. The API and database schema can change between builds, even when both servers report HTTP v1.',
+  lead: 'Miso is in early development. The API and database schema can change between builds, even when both servers report HTTP v1.',
   sections: [
     {
       id: 'guarantees',
       title: 'Use matching builds',
       blocks: [
-        'Use the [Mac preview](/mac-preview#install) with its bundled server. For [Lil Code Dev](/mac-dev#build), build the app and helper from the same checkout. For an independent client, generate or check its types against the server you intend to run.',
+        'Use the [Mac preview](/mac-preview#install) with its bundled server. For [Miso Dev](/mac-dev#build), build the app and helper from the same checkout. For an independent client, generate or check its types against the server you intend to run.',
         'There’s no guarantee of backward compatibility or database migration. Test each development revision with a [fresh, disposable profile](/server#profile). Keep your everyday data with the build that created it.',
         'The current [HTTP API](/protocol) accepts JSON at `POST /v1/<method>`. Check each method’s schema, your grant and the server’s capabilities before using it. The server authorizes each request.',
       ],
@@ -39,11 +39,11 @@ export const compatibility: Guide = {
       title: 'Check support for steering',
       blocks: [
         '[Steering](/turns#queue-and-steer) adds instructions to a running turn. Use a [connected CLI](/server#connect) to inspect the server without changing the turn.',
-        shell('lil-code api call server.hello', 'lil-code api list --json'),
+        shell('miso api call server.hello', 'miso api list --json'),
         'Check that `server.hello` reports `version` 1 and the expected `deviceId`. Look for `turnSteer` in `capabilities`. If the method list includes `turn.steer`, inspect its schema.',
-        shell('lil-code api describe turn.steer --json'),
+        shell('miso api describe turn.steer --json'),
         'Expect a mutation with the `run` grant. Check `inputSchema` for `threadId`, `turnId`, `prompt` and `requestId`. If the catalog also lists `client.current`, check your own access.',
-        shell('lil-code api call client.current'),
+        shell('miso api call client.current'),
         'Check your [grant](/access#client-grants), project and account restrictions. The server still checks the turn. Today it must be running with Codex or the test agent.',
         'If you can’t confirm a required permission, leave that action disabled. Never assume owner access.',
       ],
@@ -53,10 +53,10 @@ export const compatibility: Guide = {
       title: 'Offline exports and OpenAPI',
       blocks: [
         'When building a client, use the installed CLI to write an OpenAPI 3.1 document to standard output. You can redirect it to a new JSON file for your code generator.',
-        shell('lil-code api openapi'),
+        shell('miso api openapi'),
         'The document describes one POST per method, `GET /v1/events`, bearer authentication, grants and errors. For example, `turn.start` has operation ID `turnStart` and schemas `TurnStartInput` and `TurnStartResult`.',
         'For the native discovery format used by the [API reference](/api), export the version, method list and matching descriptions.',
-        shell('lil-code api export'),
+        shell('miso api export'),
         'Both commands read the installed binary’s registry without a running server, profile or credentials. Your server may run a different build. [Check it at connection time](/compatibility#discovery) before enabling an action.',
       ],
     },
@@ -92,7 +92,7 @@ export const compatibility: Guide = {
       id: 'device-and-profile-versions',
       title: 'Device and profile versions',
       blocks: [
-        'The [HTTP API](/protocol) connects a client to its local server. [Paired devices](/pairing#run-on-a-paired-machine) use a separate protocol, `lil-code/device/1`. An incompatible peer cannot establish that connection. Local work remains available. Remote commands require a live owner and never queue for an offline peer.',
+        'The [HTTP API](/protocol) connects a client to its local server. [Paired devices](/pairing#run-on-a-paired-machine) use a separate protocol, `miso/device/2`. An incompatible peer cannot establish that connection. Local work remains available. Remote commands require a live owner and never queue for an offline peer.',
         'The [profile format](/server-lifecycle#profile) has its own version. The current development server and preview build 8 each refuse the other’s profile. Device identity keys, checkout paths and request receipts stay on their own machines.',
       ],
     },

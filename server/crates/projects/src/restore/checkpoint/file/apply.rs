@@ -94,7 +94,7 @@ impl Target {
         entry: &'a Entry,
         restored: &str,
     ) -> Result<Pending<'a>> {
-        let temp = format!(".lil-restore-{}", uuid::Uuid::new_v4());
+        let temp = format!(".miso-restore-{}", uuid::Uuid::new_v4());
         let staged = entry
             .before
             .as_ref()

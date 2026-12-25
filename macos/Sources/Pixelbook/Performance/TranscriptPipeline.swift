@@ -1,6 +1,6 @@
 import CoreGraphics
 import Foundation
-import LilCodeTranscript
+import MisoTranscript
 import QuartzCore
 
 struct RenderSettings: Sendable {

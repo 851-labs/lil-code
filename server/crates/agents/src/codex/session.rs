@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{Interrupted, Provider};
 use anyhow::{Context, Result, bail, ensure};
-use lil_code_protocol::Access;
+use miso_protocol::Access;
 use serde_json::json;
 use std::{
     collections::{HashSet, VecDeque},
@@ -101,8 +101,8 @@ impl Worker {
             "initialize",
             json!({
                 "clientInfo": {
-                    "name": "lil_code",
-                    "title": "Lil Code",
+                    "name": "miso",
+                    "title": "Miso",
                     "version": env!("CARGO_PKG_VERSION")
                 },
                 "capabilities": {"experimentalApi": true}

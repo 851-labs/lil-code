@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 assert.deepEqual(process.argv.slice(2), ['acp'])
 assert.equal(process.env.OPENCODE_DISABLE_PROJECT_CONFIG, '1')
 assert.equal(process.env.OPENCODE_DISABLE_CLAUDE_CODE, '1')
-assert.equal(process.env.LIL_CODE_TOKEN, undefined)
+assert.equal(process.env.MISO_TOKEN, undefined)
 assert.ok(process.env.OPENAI_API_KEY === 'local-synthetic-test-key')
 const policy = JSON.parse(process.env.OPENCODE_CONFIG_CONTENT)
 assert.equal(policy.agents.title.disabled, true)

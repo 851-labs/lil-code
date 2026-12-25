@@ -35,7 +35,7 @@ fn connected(folder: str) -> Api needs { std.sys.Fs, Secrets } fails { Failure }
 
 test "a command stays saved, unchanged, until a real answer" {
     provide { std.sys.Host, http.TlsNone, Helper.Flaky, Secrets.Memory } {
-        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let a = connected(folder.path())?
         let p = a.prepare(steer(), "r1", STEER, "Steer")?
@@ -51,7 +51,7 @@ test "a command stays saved, unchanged, until a real answer" {
 
 test "a retry goes out from its saved copy when nothing new can be saved" {
     provide { std.sys.Host, http.TlsNone, Helper.Flaky, Secrets.Memory } {
-        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let a = connected(folder.path())?
         let p = a.prepare(steer(), "r1", STEER, "Steer")?
@@ -66,7 +66,7 @@ test "a retry goes out from its saved copy when nothing new can be saved" {
 
 test "what the server can’t take is refused here" {
     provide { std.sys.Host, http.TlsNone, Helper.Flaky, Secrets.Memory } {
-        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let a = connected(folder.path())?
         let other = Method { grant: "read", ..steer() }
@@ -80,7 +80,7 @@ test "what the server can’t take is refused here" {
 
 test "saved commands are private to the user and to one identity" {
     provide { std.sys.Host } {
-        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let o = Outbox.open(folder.path(), "d/one")?
         let p = Prepared { method: steer(), request_id: "r1", label: "Steer", authority: .Owner, body: STEER, issue: "owner" }

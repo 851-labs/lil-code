@@ -1,6 +1,6 @@
 import AppKit
 
-@testable import LilCodeClient
+@testable import MisoClient
 @testable import Pixelbook
 
 extension InteractionTour {

@@ -4,8 +4,8 @@ mod permissions;
 
 use super::{App, Providers, Sink, register};
 use crate::{api::owner_grant, threads::pending, uid, worker::Transcript};
-use lil_code_agents::{Interrupted, ProjectResult, ProjectTool, Provider, Runtime};
-use lil_code_protocol::{Access, AccountAuth, Approval, ToolOutcome};
+use miso_agents::{Interrupted, ProjectResult, ProjectTool, Provider, Runtime};
+use miso_protocol::{Access, AccountAuth, Approval, ToolOutcome};
 use serde_json::{Value, json};
 use std::{fs, os::unix::fs::symlink, path::Path, sync::Arc, time::Duration};
 use tokio::{task::JoinHandle, time::timeout};
@@ -142,7 +142,7 @@ async fn claude_project_runs_node_tests_without_a_network_or_login_grant() {
     let folder = &test.sink.folder;
     fs::write(folder.join("demo.txt"), "initial\n").unwrap();
     fs::copy(fixtures.join("demo.test.mjs"), folder.join("demo.test.mjs")).unwrap();
-    let task = lil_code_agents::Task {
+    let task = miso_agents::Task {
         provider: Provider::ClaudeProject,
         prompt: "make change".into(),
         image_urls: vec![],
@@ -160,7 +160,7 @@ async fn claude_project_runs_node_tests_without_a_network_or_login_grant() {
     let transcript = Transcript::new(test.sink.clone());
     let profile = root.join("profile");
     let id = &test.sink.thread.thread_id;
-    let worker = lil_code_agents::run(&providers, &profile, id, task, transcript);
+    let worker = miso_agents::run(&providers, &profile, id, task, transcript);
     tokio::pin!(worker);
     // An early fixture exit must report the adapter outcome immediately,
     // instead of waiting for an approval that can no longer arrive.
@@ -177,7 +177,7 @@ async fn claude_project_runs_node_tests_without_a_network_or_login_grant() {
         test.answer(&proposal, decision);
     }
     let outcome = timeout(Duration::from_secs(18), worker).await.unwrap();
-    assert_eq!(outcome, lil_code_agents::Outcome::Completed);
+    assert_eq!(outcome, miso_agents::Outcome::Completed);
     assert_eq!(
         fs::read_to_string(folder.join("demo.txt")).unwrap(),
         "fixed\n"
@@ -316,7 +316,7 @@ async fn commands_need_approval_and_only_see_a_private_source_copy() {
         assert!(!reply.text.contains("private input"));
     }
     let script = format!(
-        r#"test "$(cat demo.txt)" = original && test ! -e alias && test ! -e hard && test ! -e .env && test -z "$OPENAI_API_KEY$ANTHROPIC_API_KEY$LIL_CODE_TOKEN$SSH_AUTH_SOCK" && ! cat '{}' && ! cat "$HOME/.codex/auth.json" && echo temporary > demo.txt && echo TEST_OK"#,
+        r#"test "$(cat demo.txt)" = original && test ! -e alias && test ! -e hard && test ! -e .env && test -z "$OPENAI_API_KEY$ANTHROPIC_API_KEY$MISO_TOKEN$SSH_AUTH_SOCK" && ! cat '{}' && ! cat "$HOME/.codex/auth.json" && echo temporary > demo.txt && echo TEST_OK"#,
         outside.display()
     );
     let run = || ProjectTool::RunCommand {
@@ -372,7 +372,7 @@ async fn tests_use_snapshot_dependencies_and_never_connect_to_a_host_listener() 
         strict.equal(process.env.CLAUDE_CONFIG_DIR, undefined)
         strict.equal(process.env.ANTHROPIC_API_KEY, undefined)
         strict.equal(process.env.OPENAI_API_KEY, undefined)
-        strict.equal(process.env.LIL_CODE_TOKEN, undefined)
+        strict.equal(process.env.MISO_TOKEN, undefined)
         const socket = require('node:net').connect(PORT, '127.0.0.1')
         socket.once('connect', () => process.exit(1))
         socket.once('error', () => console.log('verified offline'))

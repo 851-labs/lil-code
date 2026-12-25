@@ -1,6 +1,6 @@
 //! Public history helpers work without a running provider or a sandbox.
-use lil_code_agents::{Provider, claude_prompt};
-use lil_code_protocol::{FileChange, Item, Patch, Status, Turn};
+use miso_agents::{Provider, claude_prompt};
+use miso_protocol::{FileChange, Item, Patch, Status, Turn};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use zeroize::Zeroizing;
@@ -19,7 +19,7 @@ fn only_whole_completed_turns_are_replayed_in_order() {
         turn_id: number.to_string(),
         number,
         status,
-        access: lil_code_protocol::Access::None,
+        access: miso_protocol::Access::None,
         error: None,
     });
     let oversized = "a".repeat(192_000);

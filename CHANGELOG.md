@@ -2,12 +2,13 @@
 
 ## Unreleased
 
-- Switch providers in Accounts while Lil Code checks for tools on your Mac.
+- Lil Code is now Miso. It installs as a separate app with a fresh profile. Lil Code won’t update to it, and its chats and settings stay where they are.
+- Switch providers in Accounts while Miso checks for tools on your Mac.
 - Start a prototype of the Mac app that draws its content with Metal, in the `blood-gpu` folder. It isn’t part of the release.
 - Add Miso UI, a window in the Metal prototype with every control of the UI kit on one page.
 - Open Settings in its own window from the examples of the Metal prototype’s gallery.
 
-## [0.2.0](https://github.com/851-labs/lil-code/releases/tag/v0.2.0) · 2026-12-24
+## [0.2.0](https://github.com/851-labs/miso/releases/tag/v0.2.0) · 2026-12-24
 
 - Start typing as soon as you open the app. Connect your accounts once and choose Codex or Claude Code in the composer.
 - Choose a project in New Thread or start without one. Set file access for each message.
@@ -15,7 +16,7 @@
 - Scroll long replies while typing. Markdown tables now wrap text, and selection highlights line up with the text.
 - **Breaking change** — The app starts with a fresh profile. Reconnect accounts and add projects again.
 
-## [0.1.0](https://github.com/851-labs/lil-code/releases/tag/v0.1.0) · 2026-12-19
+## [0.1.0](https://github.com/851-labs/miso/releases/tag/v0.1.0) · 2026-12-19
 
 - Released the first Apple silicon preview with a bundled local server and signed updates.
 - Chat with Codex or Claude Code, review proposed edits and commands, and reopen saved drafts.

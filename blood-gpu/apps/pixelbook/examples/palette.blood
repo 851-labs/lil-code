@@ -19,7 +19,7 @@ pub struct State {
     tips: kit.Tips = kit.Tips {}
 }
 
-const QUERIES: [str; 3] = ["", "lil", "no-matches"]
+const QUERIES: [str; 3] = ["", "miso", "no-matches"]
 
 pub fn start(variant: u64) -> State {
     // Its glass is never drawn.
@@ -82,7 +82,7 @@ palette.frame = host.bounds
 palette.autoresizingMask = [.width, .height]
 let actions = [
     PaletteAction("New Thread", icon: "square.and.pencil") { print("New") },
-    PaletteAction("lil-code", icon: "folder", hint: "Project") { print("Open") },
+    PaletteAction("miso", icon: "folder", hint: "Project") { print("Open") },
 ]
 palette.present(actions, query: "QUERY")
 """

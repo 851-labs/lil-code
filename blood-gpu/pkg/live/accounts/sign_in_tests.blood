@@ -5,7 +5,7 @@ priv fn stand_in(path: str, arguments: Vec<str>) -> Login { Login { program: pat
 
 test "only the vendor’s own program may sign in" {
     provide { std.sys.Host } {
-        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let files = LocalFiles { folder: folder.path() }
         assert login_of(.OpenCode, "/usr/bin/true") is .None
@@ -21,11 +21,11 @@ test "only the vendor’s own program may sign in" {
 
 test "a sign-in gets a private folder, no input and nothing of this app’s environment" {
     provide { std.sys.Host } {
-        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let files = LocalFiles { folder: folder.path(), home: "/", user: "someone" }
         // `printenv` fails for a variable that isn't there.
-        for (name, end) in [("TMPDIR", SignInEnd.SignedIn), ("USER", .SignedIn), ("LIL_CODE_BIN", .Failed), ("SHELL", .Failed)] {
+        for (name, end) in [("TMPDIR", SignInEnd.SignedIn), ("USER", .SignedIn), ("MISO_BIN", .Failed), ("SHELL", .Failed)] {
             assert stand_in("/usr/bin/printenv", [name.clone()]).run(files, 10_000) { => false } == end
         }
         assert stand_in("/bin/test", ["-t", "0"]).run(files, 10_000) { => false } == .Failed
@@ -35,7 +35,7 @@ test "a sign-in gets a private folder, no input and nothing of this app’s envi
 
 test "a sign-in ends when it is cancelled or takes too long" {
     provide { std.sys.Host } {
-        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let files = LocalFiles { folder: folder.path() }
         assert stand_in("/bin/sleep", ["60"]).run(files, 300) { => false } == .Failed

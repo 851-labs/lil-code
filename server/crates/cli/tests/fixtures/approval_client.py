@@ -8,10 +8,10 @@ import sys
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-url = urlsplit(os.environ["LIL_CODE_URL"])
+url = urlsplit(os.environ["MISO_URL"])
 if not __debug__ or url.hostname != "127.0.0.1" or not url.port:
     sys.exit("Expected a local test server with assertions enabled")
-headers = {"Authorization": "Bearer " + os.environ["LIL_CODE_TOKEN"], "Content-Type": "application/json"}
+headers = {"Authorization": "Bearer " + os.environ["MISO_TOKEN"], "Content-Type": "application/json"}
 thread = sys.argv[1]
 
 

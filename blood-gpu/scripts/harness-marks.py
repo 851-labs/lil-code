@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SETS = ROOT / "macos/Packages/LilCodeUI/Sources/LilCodeUI/Resources/Harness.xcassets"
+SETS = ROOT / "macos/Packages/MisoMacUI/Sources/MisoMacUI/Resources/Harness.xcassets"
 OUT = ROOT / "blood-gpu/pkg/ui/mac/harness_outlines_mac.inc"
 WIDTHS = ROOT / "blood-gpu/pkg/kit/symbols/harness_widths.blood"
 # How far a drawing may be off the straight line, in units of a hundredth of a point.

@@ -8,7 +8,7 @@ use crate::{
     uid,
 };
 use anyhow::{Result, ensure};
-use lil_code_protocol::{Access, Approval, Status};
+use miso_protocol::{Access, Approval, Status};
 use serde_json::Value;
 use std::time::Duration;
 use tokio::time::timeout;

@@ -1,5 +1,5 @@
 import AppKit
-import LilCodeUpdates
+import MisoUpdates
 import Sparkle
 
 func finish(_ status: Int32, _ message: String) -> Never {
@@ -12,7 +12,7 @@ func finish(_ status: Int32, _ message: String) -> Never {
 // is launched outside its temporary home.
 let home = URL(fileURLWithPath: NSHomeDirectory()).resolvingSymlinksInPath()
 let root = Bundle.main.bundleURL.deletingLastPathComponent().resolvingSymlinksInPath()
-guard root.lastPathComponent.hasPrefix("lil-code-update-probe."),
+guard root.lastPathComponent.hasPrefix("miso-update-probe."),
     home.deletingLastPathComponent().path == root.path, CommandLine.arguments.count > 1
 else { finish(7, "Home isolation unavailable") }
 let mode = CommandLine.arguments[1]
@@ -75,7 +75,7 @@ final class FixtureProtocol: URLProtocol {
         guard mode == "valid", item?.signingValidationStatus == .succeeded, item?.versionString == "2",
             item?.displayVersionString == "0.2.0", item?.minimumSystemVersion == "15.0",
             item?.hardwareRequirements.contains("arm64") == true, item?.channel == nil,
-            item?.fileURL?.lastPathComponent == "Lil-Code-0.2.0-2-arm64.dmg"
+            item?.fileURL?.lastPathComponent == "Miso-0.2.0-2-arm64.dmg"
         else {
             finish(11, "Unexpected accepted item")
         }

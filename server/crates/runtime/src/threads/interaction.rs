@@ -12,7 +12,7 @@ use crate::{
     error::{Error, Result},
     threads::{queue, require_owner, set_status},
 };
-use lil_code_protocol::{
+use miso_protocol::{
     Ack, AnswerQuestion, DismissQuestion, InteractionEvent, InteractionQuery, InteractionSnapshot,
     QuestionAnswer, Status, Turn,
 };

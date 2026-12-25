@@ -102,11 +102,11 @@ impl Error {
             Self::FileChanged => ("file_changed", "Read the file again before saving"),
             Self::FileRecovery => (
                 "file_recovery",
-                "Concurrent save. Inspect the file and hidden .lil-code backup",
+                "Concurrent save. Inspect the file and hidden .miso backup",
             ),
             Self::FileUncertain => (
                 "file_uncertain",
-                "Save may have changed the file. Read it again and inspect any .lil-code backup before saving",
+                "Save may have changed the file. Read it again and inspect any .miso backup before saving",
             ),
             Self::ProtectedFile => ("protected_file", "Review protected paths locally"),
             Self::GitUnavailable => ("git_unavailable", "Could not inspect this checkout safely"),
@@ -169,7 +169,7 @@ impl Error {
             ),
             Self::RestoreConflict => (
                 "restore_conflict",
-                "Check the file and any retained .lil-restore copy before continuing",
+                "Check the file and any retained .miso-restore copy before continuing",
             ),
             Self::RepositoryMismatch => {
                 ("repository_mismatch", "Expected one matching GitHub origin")
@@ -196,7 +196,7 @@ impl From<serde_json::Error> for Error {
     }
 }
 
-impl From<Error> for lil_code_protocol::error::Error {
+impl From<Error> for miso_protocol::error::Error {
     fn from(error: Error) -> Self {
         match error {
             Error::Invalid(message) => Self::invalid(message),

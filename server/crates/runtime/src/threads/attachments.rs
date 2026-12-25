@@ -16,7 +16,7 @@ use crate::{
     db::Db,
     error::{Error, Result},
 };
-use lil_code_protocol::{
+use miso_protocol::{
     Attachment, AttachmentMediaType as Media, AttachmentRef, Item, Project, ReadAttachment, Thread,
     UploadAttachment,
 };

@@ -1,5 +1,5 @@
 import AppKit
-import LilCodeUI
+import MisoMacUI
 
 /// Expand in the page, keeping the running control and its state in place.
 final class SourcePreview: Surface {
@@ -40,7 +40,7 @@ final class SourcePreview: Surface {
         clip.layer?.masksToBounds = true
         let description = example.language == .swift ? "Swift example" : "Markdown source"
         example.text.setAccessibilityLabel(name.isEmpty ? description : "\(description) for \(name)")
-        example.text.toolTip = example.language == .swift ? "Swift · AppKit and LilCodeUI" : description
+        example.text.toolTip = example.language == .swift ? "Swift · AppKit and MisoMacUI" : description
         copyButton.invoke = { [weak self] in self?.copy(to: .general) }
         // Always-visible source uses the live TextKit view from the first
         // layout. It doesn't need a bitmap, blur, button or animation.

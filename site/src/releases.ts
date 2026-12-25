@@ -30,7 +30,8 @@ export const signedFeed: SignedFeed | null = {
 }
 
 export const previewPrefix = '/updates/macos/preview/'
+// Builds up to 9 shipped as Lil Code. Signed feeds and immutable releases contain those file names.
 export const imageName = (release: MacRelease) =>
-  `Lil-Code-${release.version}-${release.build}-arm64.dmg`
+  `${release.build > 9 ? 'Miso' : 'Lil-Code'}-${release.version}-${release.build}-arm64.dmg`
 export const imagePath = (release: MacRelease) =>
   `${previewPrefix}downloads/${release.sha256}/${imageName(release)}`

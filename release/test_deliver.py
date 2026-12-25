@@ -24,7 +24,7 @@ import deliver
 SHA = "a" * 40
 SOURCE = "b" * 40
 IMAGE = b"encrypted disk image fixture"
-DMG = "Lil-Code-0.1.0-8-arm64.dmg"
+DMG = "Miso-0.1.0-8-arm64.dmg"
 INPUTS = dict(revision=SHA, source_revision=SOURCE, run_id="11", attempt="1", artifact_id="22",
               version="0.1.0", build="8", previous_build="0", archive_sha256="0" * 64,
               image_sha256=hashlib.sha256(IMAGE).hexdigest())

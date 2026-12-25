@@ -1,4 +1,4 @@
-"""Follow a Lil Code turn and optionally review one-time actions. Python 3.9+."""
+"""Follow a Miso turn and optionally review one-time actions. Python 3.9+."""
 
 import argparse
 from contextlib import closing

@@ -4,8 +4,8 @@
 mod tests;
 
 use crate::{Change, Error, Result, commit::HostWrite, projects::checkout};
-use lil_code_projects::GitCheckout;
-use lil_code_protocol::{
+use miso_projects::GitCheckout;
+use miso_protocol::{
     Ack, GitBranchChange, GitBranches, GitCommit, GitCommitted, GitQuery, GitSelection, GitStatus,
 };
 
@@ -77,5 +77,5 @@ impl checkout::Access<'_> {
 }
 
 pub(crate) fn uncertain() -> Error {
-    lil_code_projects::Error::GitUncertain.into()
+    miso_projects::Error::GitUncertain.into()
 }

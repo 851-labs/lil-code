@@ -12,7 +12,7 @@ fn main() {
     let home = PathBuf::from(env::var_os("CLAUDE_CONFIG_DIR").unwrap());
     let file = home.join(".credentials.json");
     let args: Vec<_> = env::args().skip(1).collect();
-    assert!(env::var_os("LIL_CODE_TOKEN").is_none());
+    assert!(env::var_os("MISO_TOKEN").is_none());
     assert!(env::var_os("ANTHROPIC_API_KEY").is_none());
     assert_eq!(fs::read_dir(".").unwrap().count(), 0);
     if args == ["auth", "status", "--json"] {

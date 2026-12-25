@@ -2,7 +2,7 @@
 //! catalog and optional usage summaries. No login or turn is started.
 
 use anyhow::{Context, ensure};
-use lil_code_protocol::{AgentInspection, AgentLimit, AgentModel, AgentUsage};
+use miso_protocol::{AgentInspection, AgentLimit, AgentModel, AgentUsage};
 use serde_json::{Value, json};
 use std::{path::Path, process::Stdio, time::Duration};
 use tokio::{
@@ -92,8 +92,8 @@ impl Rpc {
     async fn authenticated(&mut self, cwd: &Path) -> anyhow::Result<bool> {
         let params = json!({
             "clientInfo": {
-                "name": "lil_code",
-                "title": "Lil Code",
+                "name": "miso",
+                "title": "Miso",
                 "version": env!("CARGO_PKG_VERSION")
             },
             "capabilities": {"experimentalApi": true}

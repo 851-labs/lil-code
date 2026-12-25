@@ -1,6 +1,6 @@
 [package]
-name = "lil-code-protocol"
-description = "Version 1 messages and schemas shared by Lil Code clients and servers"
+name = "miso-protocol"
+description = "Version 1 messages and schemas shared by Miso clients and servers"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

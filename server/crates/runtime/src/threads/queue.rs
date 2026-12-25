@@ -18,7 +18,7 @@ use crate::{
     error::{Error, Result},
     threads::{check_prompt, require_owner},
 };
-use lil_code_protocol::{Access, Grant, Thread};
+use miso_protocol::{Access, Grant, Thread};
 use serde::{Deserialize, Serialize};
 
 #[derive(Default, Serialize, Deserialize)]

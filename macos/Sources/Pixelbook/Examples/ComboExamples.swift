@@ -1,6 +1,6 @@
 import AppKit
-import LilCodeClient
-import LilCodeUI
+import MisoClient
+import MisoMacUI
 
 extension ComponentStory {
     static let combo = ComponentStory(
@@ -47,7 +47,7 @@ extension ComponentStory {
         let preview = variant - 2
         let control = [bar.branch, bar.project, bar.host][preview]
         let panel = control.panel
-        panel.query = ["", "lil", "offline"][preview]
+        panel.query = ["", "m", "offline"][preview]
         root.addSubview(panel)
         root.arrange = { panel.frame = CGRect(origin: .zero, size: $0) }
         let size = panel.intrinsicContentSize

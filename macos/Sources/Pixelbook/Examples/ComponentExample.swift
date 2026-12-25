@@ -1,7 +1,7 @@
 import AppKit
-import LilCodeClient
-import LilCodeFixtures
-import LilCodeUI
+import MisoClient
+import MisoFixtures
+import MisoMacUI
 
 /// An example owns one instance of a real view. No app-global selection or
 /// fixture state is needed, even if a developer opens two Pixelbook windows.

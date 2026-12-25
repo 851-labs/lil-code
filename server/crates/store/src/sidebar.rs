@@ -6,7 +6,7 @@ mod order;
 mod rows;
 
 use crate::{Db, Error, Result};
-use lil_code_protocol::{Grouping, Placement, Section, Sidebar, valid_label};
+use miso_protocol::{Grouping, Placement, Section, Sidebar, valid_label};
 use order::place;
 
 impl Db {

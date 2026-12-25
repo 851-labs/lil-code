@@ -1,4 +1,4 @@
-# lil-code-client
+# miso-client
 
 Sends typed requests and reads server-sent events over loopback HTTP. The caller supplies a token and decides when to reconnect or retry.
 

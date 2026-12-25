@@ -1,4 +1,4 @@
-# lil-code-sandbox
+# miso-sandbox
 
 Sets the filesystem and network restrictions for child processes on macOS and Linux. The restrictions also apply to tools those processes launch.
 

@@ -1,8 +1,8 @@
 //! The small v1 conversation contract over a real loopback connection.
 
 use super::{Client, Error, Event, LIMIT, Server};
-use lil_code::client::Events;
-use lil_code_protocol::{
+use miso::client::Events;
+use miso_protocol::{
     Cancel, Decision, Describe, Empty, Respond, Snapshot, StartTurn, Status, ThreadQuery,
     ThreadsQuery,
     methods::{

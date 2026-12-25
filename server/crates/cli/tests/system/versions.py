@@ -95,7 +95,8 @@ def api(binary, url, token, *arguments, reject=None, body=None):
     with tempfile.TemporaryDirectory() as home:
         result = subprocess.run(
             [binary, "api", *arguments], cwd=home,
-            env=dict(environment(home), LIL_CODE_URL=url, LIL_CODE_TOKEN=token),
+            # Builds before the rename to Miso read the LIL_CODE names.
+            env=dict(environment(home), MISO_URL=url, MISO_TOKEN=token, LIL_CODE_URL=url, LIL_CODE_TOKEN=token),
             input=json.dumps(body).encode() if body is not None else b"",
             capture_output=True,
             timeout=20,
@@ -330,7 +331,7 @@ def main():
     parser.add_argument("--older", type=Path, help=f"Strict catalog build from {OLDER}")
     parser.add_argument("--before-accounts", type=Path, help=f"Build before explicit account billing ({BEFORE_ACCOUNTS})")
     parser.add_argument("--before-composer", type=Path, help=f"Build before per-conversation access ({BEFORE_COMPOSER})")
-    parser.add_argument("--current", type=Path, default=Path("target/debug/lil-code"))
+    parser.add_argument("--current", type=Path, default=Path("target/debug/miso"))
     parser.add_argument("--before-steering", type=Path, help=f"Additional v1 build from {PRE_STEER}")
     parser.add_argument("--first", type=Path, help=f"Original 27-method v1 build from {FIRST}")
     args = parser.parse_args()

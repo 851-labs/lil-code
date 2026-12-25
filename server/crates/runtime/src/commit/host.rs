@@ -6,7 +6,7 @@ use crate::{
     App, Change, Error, Result,
     db::{Db, ReceiptKey},
 };
-use lil_code_projects::Error as ProjectError;
+use miso_projects::Error as ProjectError;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -26,8 +26,8 @@ impl From<ProjectError> for HostFailure {
     }
 }
 
-impl From<lil_code_terminal::Error> for HostFailure {
-    fn from(error: lil_code_terminal::Error) -> Self {
+impl From<miso_terminal::Error> for HostFailure {
+    fn from(error: miso_terminal::Error) -> Self {
         Self::Rejected(error.into())
     }
 }

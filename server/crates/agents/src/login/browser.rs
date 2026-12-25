@@ -64,9 +64,9 @@ fn returned() -> Reply {
     let mut response = page(
         StatusCode::OK,
         concat!(
-            "<!doctype html><meta charset=utf-8><title>Lil Code</title>",
+            "<!doctype html><meta charset=utf-8><title>Miso</title>",
             "<script>history.replaceState(null,'','/complete')</script>",
-            "<p>Return to Lil Code to check sign-in. You can close this tab.</p>"
+            "<p>Return to Miso to check sign-in. You can close this tab.</p>"
         ),
     );
     response.headers_mut().insert(

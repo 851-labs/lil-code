@@ -9,10 +9,8 @@ use crate::{
     projects::checkout,
     threads::busy,
 };
-use lil_code_projects::{Checkout, Cleanup, CleanupScope, Error as ProjectError};
-use lil_code_protocol::{
-    Ack, Location, ManagedList, ManagedQuery, ManagedTree, RemoveTree, Thread,
-};
+use miso_projects::{Checkout, Cleanup, CleanupScope, Error as ProjectError};
+use miso_protocol::{Ack, Location, ManagedList, ManagedQuery, ManagedTree, RemoveTree, Thread};
 use std::{
     path::PathBuf,
     time::{Duration, Instant},

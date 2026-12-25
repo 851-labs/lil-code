@@ -233,7 +233,7 @@ pub(super) async fn execute(action: Action) -> Result<()> {
         Action::Api { command, .. } => command.execute(service.client().await?).await?,
         Action::Terminal { command } => {
             command
-                .execute(service.client().await?, "lil-code service")
+                .execute(service.client().await?, "miso service")
                 .await?
         }
         Action::Pair { command, .. } => command.execute(service.client().await?).await?,

@@ -1,7 +1,7 @@
 import AppKit
 import QuartzCore
 
-@testable import LilCodeClient
+@testable import MisoClient
 @testable import Pixelbook
 
 extension InteractionTour {

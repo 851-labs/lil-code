@@ -13,7 +13,7 @@ use tokio::{
     time::timeout,
 };
 
-const BINARY: &str = env!("CARGO_BIN_EXE_lil-code");
+const BINARY: &str = env!("CARGO_BIN_EXE_miso");
 const PASSPHRASE: &str = "isolated integration profile secret";
 const LIMIT: Duration = Duration::from_secs(15);
 
@@ -161,8 +161,8 @@ impl Server {
 
     async fn cli_as(&self, token: &str, args: &[&str], stdin: Option<&str>) -> Value {
         let mut client = binary()
-            .env("LIL_CODE_URL", &self.base)
-            .env("LIL_CODE_TOKEN", token)
+            .env("MISO_URL", &self.base)
+            .env("MISO_TOKEN", token)
             .arg("api")
             .args(args)
             .spawn()
@@ -198,8 +198,8 @@ async fn private_arguments_are_rejected_before_connecting() {
         let output = timeout(
             LIMIT,
             binary()
-                .env("LIL_CODE_URL", &url)
-                .env("LIL_CODE_TOKEN", "test-client")
+                .env("MISO_URL", &url)
+                .env("MISO_TOKEN", "test-client")
                 .args(["api", "call", method, &payload])
                 .output(),
         )
@@ -259,7 +259,7 @@ async fn cli_and_http_agree_across_a_crash_and_retries() {
             .ok("api.describe", json!({"method":"turn.start"}))
             .await
     );
-    let export = std::process::Command::new(env!("CARGO_BIN_EXE_lil-code"))
+    let export = std::process::Command::new(env!("CARGO_BIN_EXE_miso"))
         .env_clear()
         .args(["api", "export"])
         .output()
@@ -533,8 +533,8 @@ async fn reject_unauthorized_and_invalid_commands() {
         assert_eq!(error["error"]["code"], "invalid_params");
     }
     let cli_failure = binary()
-        .env("LIL_CODE_URL", &server.base)
-        .env("LIL_CODE_TOKEN", &server.token)
+        .env("MISO_URL", &server.base)
+        .env("MISO_TOKEN", &server.token)
         .args(["api", "call", "unknown.method"])
         .spawn()
         .unwrap();
@@ -1062,8 +1062,8 @@ async fn cli_exits_python_reconnects_and_cli_reads_the_same_review() {
         let mut cli = Command::new("python3");
         cli.env_clear()
             .env("PATH", "/usr/bin:/bin:/opt/homebrew/bin")
-            .env("LIL_CODE_URL", &server.base)
-            .env("LIL_CODE_TOKEN", issued["token"].as_str().unwrap())
+            .env("MISO_URL", &server.base)
+            .env("MISO_TOKEN", issued["token"].as_str().unwrap())
             .args(["-I", "-S", "-B"])
             .arg(&script)
             .arg(thread_id)

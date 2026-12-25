@@ -5,8 +5,8 @@ mod schemas;
 
 use crate::{api_reference, http::status};
 use anyhow::{Result, ensure};
-use lil_code_protocol::{Empty, Failure, Refresh};
-use lil_code_runtime::{Kind, MAX_BODY};
+use miso_protocol::{Empty, Failure, Refresh};
+use miso_runtime::{Kind, MAX_BODY};
 use schemars::schema_for;
 use schemas::Schemas;
 use serde_json::{Map, Value, json};
@@ -38,8 +38,8 @@ pub fn openapi() -> Result<Value> {
         paths.insert(path, json!({"post": {
             "operationId": id,
             "summary": method.summary,
-            "x-lil-code-grant": method.grant,
-            "x-lil-code-mutation": method.mutation,
+            "x-miso-grant": method.grant,
+            "x-miso-mutation": method.mutation,
             "requestBody": {
                 "required": true,
                 "content": {"application/json": {"schema": input, "example": description.example}}
@@ -52,25 +52,25 @@ pub fn openapi() -> Result<Value> {
     let stream = json!({
         "description": "Server-sent events with JSON data. On ready, including after reconnect, reload visible state. On changed, reload the named project or all visible state if projectId is absent.",
         "content": {"text/event-stream": {"schema": {"type": "string", "format": "binary"}}},
-        "x-lil-code-events": {"ready": ready, "changed": changed}
+        "x-miso-events": {"ready": ready, "changed": changed}
     });
     paths.insert(
         format!("/v{}/events", reference.version),
         json!({"get": {
             "operationId": "events",
             "summary": "Subscribe to refresh hints",
-            "x-lil-code-grant": "read",
+            "x-miso-grant": "read",
             "responses": responses(&errors, stream)
         }}),
     );
     Ok(json!({
         "openapi": "3.1.0",
         "info": {
-            "title": "Lil Code",
+            "title": "Miso",
             "version": reference.version.to_string(),
             "description": "Use the local loopback endpoint and a private bearer token. Check server.hello, api.list and client.current before using optional features. Retry a mutation with the same client, method, requestId and complete original JSON input."
         },
-        "x-lil-code-max-request-bytes": MAX_BODY,
+        "x-miso-max-request-bytes": MAX_BODY,
         "security": [{"BearerAuth": []}],
         "paths": paths,
         "components": {

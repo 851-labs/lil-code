@@ -19,66 +19,66 @@ let appLinkerSettings: [LinkerSetting] = {
     ]
 }()
 
-let ui = Target.Dependency.product(name: "LilCodeUI", package: "LilCodeUI")
-let sdk = Target.Dependency.product(name: "LilCodeSDK", package: "LilCodeSDK")
+let ui = Target.Dependency.product(name: "MisoMacUI", package: "MisoMacUI")
+let sdk = Target.Dependency.product(name: "MisoSDK", package: "MisoSDK")
 let dependencies = Target.Dependency.product(name: "Dependencies", package: "swift-dependencies")
 let clocks = Target.Dependency.product(name: "Clocks", package: "swift-clocks")
 let testSupport = Target.Dependency.product(name: "DependenciesTestSupport", package: "swift-dependencies")
 
-let transcript = Target.Dependency.product(name: "LilCodeTranscript", package: "LilCodeTranscript")
+let transcript = Target.Dependency.product(name: "MisoTranscript", package: "MisoTranscript")
 
 let package = Package(
-    name: "lil-code",
+    name: "miso",
     platforms: [.macOS(minimumMacOS)],
     products: [
-        .executable(name: "lil-code", targets: ["LilCodeApp"]),
+        .executable(name: "miso", targets: ["MisoApp"]),
         .executable(name: "pixelbook", targets: ["Pixelbook"]),
     ],
     dependencies: [
-        .package(path: "Packages/LilCodeUI"),
-        .package(path: "Packages/LilCodeTranscript"),
+        .package(path: "Packages/MisoMacUI"),
+        .package(path: "Packages/MisoTranscript"),
         .package(path: "Packages/MarkdownBlocks"),
         .package(path: "Packages/SourceHighlights"),
-        .package(path: "Packages/LilCodeUpdates"),
-        .package(path: "Packages/LilCodeSDK"),
+        .package(path: "Packages/MisoUpdates"),
+        .package(path: "Packages/MisoSDK"),
         .package(url: "https://github.com/pointfreeco/swift-dependencies", exact: "1.12.0"),
         .package(url: "https://github.com/pointfreeco/swift-clocks", exact: "1.0.6"),
     ],
     targets: [
         .target(
-            name: "LilCodeClient",
+            name: "MisoClient",
             dependencies: [
                 ui, dependencies, .product(name: "MarkdownBlocks", package: "MarkdownBlocks"),
                 .product(name: "SourceHighlights", package: "SourceHighlights"),
             ]),
         .target(
-            name: "LilCodeLive", dependencies: ["LilCodeClient", ui, sdk, dependencies]),
+            name: "MisoLive", dependencies: ["MisoClient", ui, sdk, dependencies]),
         .executableTarget(
-            name: "LilCodeApp",
+            name: "MisoApp",
             dependencies: [
-                "LilCodeClient", "LilCodeLive", .product(name: "LilCodeUpdates", package: "LilCodeUpdates"),
+                "MisoClient", "MisoLive", .product(name: "MisoUpdates", package: "MisoUpdates"),
             ],
             linkerSettings: appLinkerSettings + [
                 .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])
             ]),
         .target(
-            name: "LilCodeFixtures", dependencies: ["LilCodeClient"]),
+            name: "MisoFixtures", dependencies: ["MisoClient"]),
         .executableTarget(
-            name: "Pixelbook", dependencies: ["LilCodeClient", "LilCodeFixtures", ui, transcript],
+            name: "Pixelbook", dependencies: ["MisoClient", "MisoFixtures", ui, transcript],
             linkerSettings: appLinkerSettings
         ),
         .testTarget(
-            name: "LilCodeClientTests",
-            dependencies: ["LilCodeClient", "LilCodeFixtures", ui, dependencies, clocks, testSupport]),
+            name: "MisoClientTests",
+            dependencies: ["MisoClient", "MisoFixtures", ui, dependencies, clocks, testSupport]),
         .testTarget(
-            name: "LilCodeLiveTests",
+            name: "MisoLiveTests",
             dependencies: [
-                "LilCodeLive", "LilCodeClient", "LilCodeFixtures", ui, sdk, dependencies, clocks, testSupport,
+                "MisoLive", "MisoClient", "MisoFixtures", ui, sdk, dependencies, clocks, testSupport,
             ]),
         .testTarget(
             name: "PixelbookTests",
             dependencies: [
-                "Pixelbook", "LilCodeClient", "LilCodeFixtures", "LilCodeLive", ui, sdk, transcript,
+                "Pixelbook", "MisoClient", "MisoFixtures", "MisoLive", ui, sdk, transcript,
                 dependencies, clocks, testSupport,
             ]),
     ]

@@ -3,10 +3,10 @@
 use super::{Sink, declined, failure};
 use crate::worker::scratch;
 use anyhow::{Context, Result, ensure};
-use lil_code_agents::{Interrupted, ProjectResult};
-use lil_code_projects::{Checkout, CommandSources};
-use lil_code_protocol::ToolOutcome;
-use lil_code_sandbox::{Launch, command};
+use miso_agents::{Interrupted, ProjectResult};
+use miso_projects::{Checkout, CommandSources};
+use miso_protocol::ToolOutcome;
+use miso_sandbox::{Launch, command};
 use serde_json::json;
 use std::{
     fs::DirBuilder,
@@ -113,7 +113,7 @@ impl Scratch {
             cmd.spawn()?
         };
         #[cfg(target_os = "macos")]
-        let _group = lil_code_agents::Group::watch(child.id().context("Missing command process")?)?;
+        let _group = miso_agents::Group::watch(child.id().context("Missing command process")?)?;
         let stdout = child.stdout.take().context("Missing stdout")?;
         let stderr = child.stderr.take().context("Missing stderr")?;
         let (out, err, status) =

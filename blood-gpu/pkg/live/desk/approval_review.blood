@@ -30,7 +30,7 @@ pub fn Transcript.review(t: Transcript, subscription: bool, now: u64) -> Approva
     if item.expires_at <= now { return refuse("This approval has expired.") }
     let once = item.choices.len() == 2 && item.offers(true) && item.offers(false)
     let shown: Option<Preview> = if once { preview(item, subscription) } else { .None }
-    let .Some(p) = shown else { return refuse("Lil Code cannot verify this one-time action. Stop the turn or let it expire.") }
+    let .Some(p) = shown else { return refuse("Miso cannot verify this one-time action. Stop the turn or let it expire.") }
     ApprovalReview { approval: .Some(item.clone()), summary: p.summary.clone(), details: p.details(item, thread, subscription) }
 }
 

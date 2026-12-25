@@ -4,7 +4,7 @@ import MarkdownBlocks
 import Testing
 
 /// Measures complete reply parsing including UTF-16 ranges, independently of UI and syntax highlighting.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["LIL_CODE_PERF"] == "1"))
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MISO_PERF"] == "1"))
 func replayMarkdownSnapshots() {
     let fragment = """
         ## Changes

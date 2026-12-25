@@ -100,10 +100,10 @@ static void *g_look_context = &g_look_context;
 
 static const char g_look_observer_key;
 
-// LIL_LOOK forces options for captures and tests, separated by commas: contrast, reduce-motion,
+// MISO_LOOK forces options for captures and tests, separated by commas: contrast, reduce-motion,
 // reduce-transparency, legacy-scrollers, inactive. System colors keep their real values.
 static bool look_forced(const char *word) {
-    const char *all = getenv("LIL_LOOK");
+    const char *all = getenv("MISO_LOOK");
     size_t n = strlen(word);
     for (const char *p = all; p && (p = strstr(p, word)); p += n) {
         if ((p == all || p[-1] == ',') && (p[n] == ',' || p[n] == '\0')) return true;
@@ -151,7 +151,7 @@ uint64_t blood_ui_look(uint64_t host, float *out, uint64_t count) {
             }
         }
         // A window opened for captures stays behind and never has the keyboard. It shows as if it did.
-        bool front = !win || (getenv("LIL_BACKGROUND") != NULL);
+        bool front = !win || (getenv("MISO_BACKGROUND") != NULL);
         if (look_forced("inactive")) front = false;
         else {
             if (win.isKeyWindow) flags |= LOOK_KEY;

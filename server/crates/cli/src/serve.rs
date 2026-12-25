@@ -2,7 +2,7 @@
 
 use anyhow::{Result, ensure};
 use clap::Args;
-use lil_code::{Control, Loopback, Providers};
+use miso::{Control, Loopback, Providers};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
@@ -118,7 +118,7 @@ impl Options {
         );
         resolve_executables([&mut self.launch.gemini, &mut self.launch.antigravity])?;
         let passphrase = passphrase(self.passphrase_stdin)?;
-        let (router, token, control) = lil_code::open(
+        let (router, token, control) = miso::open(
             &self.profile,
             &passphrase,
             self.launch.providers(),
@@ -161,10 +161,7 @@ fn announce(address: SocketAddr, token: String, as_json: bool) -> Result<()> {
         writeln!(out, "{}", json!({"url": url, "token": token.as_str()}))?;
         out.flush()?;
     } else {
-        eprintln!(
-            "Lil Code at {url}\nSession token (private): {}",
-            token.as_str()
-        );
+        eprintln!("Miso at {url}\nSession token (private): {}", token.as_str());
     }
     Ok(())
 }

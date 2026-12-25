@@ -2,7 +2,7 @@ import AppKit
 import DependenciesTestSupport
 import Testing
 
-@testable import LilCodeClient
+@testable import MisoClient
 @testable import Pixelbook
 
 @MainActor

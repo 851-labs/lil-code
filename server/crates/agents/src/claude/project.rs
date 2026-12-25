@@ -11,7 +11,7 @@ use crate::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use bridge::{Address, Bridge, Next, Request};
-use lil_code_protocol::{Access, ToolOutcome};
+use miso_protocol::{Access, ToolOutcome};
 use serde_json::{Value, json};
 use std::{
     collections::{HashSet, VecDeque},
@@ -19,7 +19,7 @@ use std::{
 };
 use tokio::{process::Command, time::timeout};
 
-const PREFIX: &str = "mcp__lilcode__";
+const PREFIX: &str = "mcp__miso__";
 const SETUP_TIMEOUT: Duration = Duration::from_secs(25);
 
 fn names(access: Access) -> Vec<String> {
@@ -32,7 +32,7 @@ fn names(access: Access) -> Vec<String> {
 }
 
 pub(super) fn configure(cmd: &mut Command, access: Access) {
-    let config = json!({"mcpServers":{"lilcode":{"type":"sdk","name":"lilcode"}}});
+    let config = json!({"mcpServers":{"miso":{"type":"sdk","name":"miso"}}});
     cmd.arg("--allowedTools")
         .args(names(access))
         .arg("--mcp-config")
@@ -75,7 +75,7 @@ impl Tools {
         ensure!(
             actual == names(self.calls.access())
                 && servers.len() == 1
-                && servers[0]["name"] == "lilcode"
+                && servers[0]["name"] == "miso"
                 && servers[0]["source"] == "sdk"
                 && servers[0]["status"] == "connected",
             "sandbox_unavailable"

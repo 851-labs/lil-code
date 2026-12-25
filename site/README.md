@@ -1,6 +1,6 @@
-# Lil Code Docs
+# Miso Docs
 
-The [Lil Code docs](https://code.lil.tech) use React, TypeScript, TanStack Router and Vite. The site runs independently of the Mac app, Rust server, CLI and any accounts. Fonts, icons, illustrations and search are local.
+The [Miso docs](https://code.lil.tech) use React, TypeScript, TanStack Router and Vite. The site runs independently of the Mac app, Rust server, CLI and any accounts. Fonts, icons, illustrations and search are local.
 
 ## Run
 
@@ -29,16 +29,16 @@ When changing a standalone download, run `python3 -I -S -B tests/test_examples.p
 
 ## Refresh the API reference
 
-Use a local `lil-code` executable from the same revision as the server you are documenting. The offline export needs no profile, token, account or running server. From `site/`, check the existing reference first.
+Use a local `miso` executable from the same revision as the server you are documenting. The offline export needs no profile, token, account or running server. From `site/`, check the existing reference first.
 
 ```sh
-lil-code api export | npm run import:api -- --check
+miso api export | npm run import:api -- --check
 ```
 
 To update it, run the importer without `--check`, review the content changes and test the site.
 
 ```sh
-lil-code api export | npm run import:api
+miso api export | npm run import:api
 npm run check
 ```
 
@@ -56,7 +56,7 @@ Cloudflare stores the Git connection and deployment credentials. To review the c
 
 | Setting | Value |
 | --- | --- |
-| GitHub repository | `851-labs/lil-code` |
+| GitHub repository | `851-labs/miso` |
 | Production branch | `main` |
 | Root directory | `/site` |
 | Build command | `npm run check` |
@@ -72,7 +72,7 @@ Only `/updates/macos/preview/*` runs [the Worker first](https://developers.cloud
 
 Use `npm run deploy:check` to stage and dry-run the full deployment. Then run `npx wrangler dev --local` and check direct GET and HEAD requests on the printed loopback URL. Vite preview skips the Worker.
 
-1. After the release owner publishes the immutable `851-labs/lil-code` GitHub release, append its verified version, build, byte count and SHA-256 to `macReleases` in `src/releases.ts`. Keep all earlier entries. The tag is `v<version>` and the asset is `Lil-Code-<version>-<build>-arm64.dmg`. Leave the feed and guide unchanged for this deployment.
+1. After the release owner publishes the immutable `851-labs/miso` GitHub release, append its verified version, build, byte count and SHA-256 to `macReleases` in `src/releases.ts`. Keep all earlier entries. The tag is `v<version>` and the asset is `Miso-<version>-<build>-arm64.dmg`. Leave the feed and guide unchanged for this deployment.
 2. Verify the direct `https://code.lil.tech/updates/macos/preview/downloads/<sha256>/<filename>` response against the approved bytes. The release owner must complete the [signed handoff](../release/APPCAST.md) against this URL before the feed changes.
 3. Copy only the final public `appcast.xml` into `site/release/appcast.xml`. Pin its build, exact byte count and SHA-256 in `signedFeed`. Deploy and compare the live feed byte for byte before adding the download link to the guide. Leave the previous feed in place until this handoff is complete.
 

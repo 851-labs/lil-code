@@ -2,7 +2,7 @@
 //! Only a successful provider may flush unresolved prefixes as plain text.
 
 use super::Event;
-use lil_code_protocol::Patch;
+use miso_protocol::Patch;
 use serde_json::Value;
 use zeroize::Zeroizing;
 

@@ -13,8 +13,8 @@ import helper
 REVISION = "a" * 40
 KEY = base64.b64encode(bytes(range(32))).decode()
 FEED = "https://updates.invalid/preview/appcast.xml"
-DISTRIBUTION = dict(CFBundleIdentifier=bundle.BUNDLE_ID, CFBundleExecutable="lil-code",
-                    CFBundleName="Lil Code", CFBundleDisplayName="Lil Code",
+DISTRIBUTION = dict(CFBundleIdentifier=bundle.BUNDLE_ID, CFBundleExecutable="miso",
+                    CFBundleName="Miso", CFBundleDisplayName="Miso",
                     CFBundlePackageType="APPL", LSMinimumSystemVersion=bundle.MINIMUM)
 
 
@@ -61,12 +61,12 @@ class InputTests(unittest.TestCase):
             keychain = base / "unused"
             keychain.touch()
             for name, changes in [
-                    ("Lil Code Dev.app", {}),
+                    ("Miso Dev.app", {}),
                     (bundle.APP, dict(CFBundleIdentifier=bundle.BUNDLE_ID + ".dev")),
                     (bundle.APP, dict(CFBundleIdentifier=bundle.BUNDLE_ID + ".pixelbook")),
-                    (bundle.APP, dict(CFBundleName="Lil Code Dev")),
-                    (bundle.APP, dict(CFBundleDisplayName="Lil Code Dev")),
-                    (bundle.APP, dict(CFBundleExecutable="lil-code-dev")),
+                    (bundle.APP, dict(CFBundleName="Miso Dev")),
+                    (bundle.APP, dict(CFBundleDisplayName="Miso Dev")),
+                    (bundle.APP, dict(CFBundleExecutable="miso-dev")),
                     (bundle.APP, dict(CFBundlePackageType="BNDL")),
                     (bundle.APP, dict(LSMinimumSystemVersion="16.0"))]:
                 app = base / name
@@ -148,7 +148,7 @@ class InputTests(unittest.TestCase):
 
     def test_bad_binary_stops_before_smoke(self):
         with tempfile.TemporaryDirectory() as directory:
-            binary = Path(directory) / "lil-code"
+            binary = Path(directory) / "miso"
             binary.symlink_to("/usr/bin/true")
             with self.assertRaises(ValueError):
                 bundle.inspect_binary(binary)

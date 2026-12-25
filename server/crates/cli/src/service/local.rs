@@ -10,8 +10,8 @@ use anyhow::{Context, Result, anyhow, bail, ensure};
 use channel::{Action, Credentials, Greeting, Reply, Request};
 use clap::Args;
 pub(super) use host::host;
-use lil_code_client::{Client, Error};
-use lil_code_protocol::{
+use miso_client::{Client, Error};
+use miso_protocol::{
     Hello,
     methods::{CLIENT_CURRENT, THREAD_LIST, THREAD_READ},
 };

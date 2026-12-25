@@ -11,10 +11,8 @@ use crate::{
     error::{Error, Result},
     now,
 };
-use lil_code_protocol::{Ack, Grant, Invitation, Invite, Join};
-use lil_code_sync::{
-    Error as SyncError, Group, Join as PeerJoin, PendingInvite, Redemption, Signed,
-};
+use miso_protocol::{Ack, Grant, Invitation, Invite, Join};
+use miso_sync::{Error as SyncError, Group, Join as PeerJoin, PendingInvite, Redemption, Signed};
 use qrcode::{QrCode, render::svg};
 use std::sync::{Arc, MutexGuard};
 use zeroize::Zeroizing;

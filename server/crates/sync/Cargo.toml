@@ -1,6 +1,6 @@
 [package]
-name = "lil-code-sync"
-description = "Device membership, pairing and direct replication rules for Lil Code"
+name = "miso-sync"
+description = "Device membership, pairing and direct replication rules for Miso"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,7 +10,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-lil-code-protocol.workspace = true
+miso-protocol.workspace = true
 
 base64.workspace = true
 blake3.workspace = true

@@ -1,6 +1,6 @@
-# Lil Code
+# Miso
 
-Lil Code is a local-first development environment for working with coding agents across projects. Start a thread in the [Mac preview](https://code.lil.tech/mac-preview#install), the [CLI](https://code.lil.tech/cli) or a client you build yourself. The Rust server manages threads, accounts and agent runs. Third-party clients can use its public HTTP API and subscribe to live updates.
+Miso is a local-first development environment for working with coding agents across projects. Start a thread in the [Mac preview](https://code.lil.tech/mac-preview#install), the [CLI](https://code.lil.tech/cli) or a client you build yourself. The Rust server manages threads, accounts and agent runs. Third-party clients can use its public HTTP API and subscribe to live updates.
 
 ## Get started with Mac preview 0.1.0 (8)
 
@@ -10,7 +10,7 @@ Lil Code is a local-first development environment for working with coding agents
 
 ## Try the development build
 
-[Build Lil Code Dev with a fresh profile](https://code.lil.tech/mac-dev#build) and open the copy in the new folder. It has its own settings, drafts, Keychain entries and server data. The installed preview still uses the setup above.
+[Build Miso Dev with a fresh profile](https://code.lil.tech/mac-dev#build) and open the copy in the new folder. It has its own settings, drafts, Keychain entries and server data. The installed preview still uses the setup above.
 
 1. Click [Get Started](https://code.lil.tech/mac-dev#first-run) and type in **New Thread**. You can start without a folder or an account.
 2. [Choose a harness](https://code.lil.tech/mac-dev#accounts) in the composer. Codex and Claude Code share a [sidebar you can organize by project, host or section](https://code.lil.tech/mac-dev#organize). Each thread keeps its original account and billing. [API keys](https://code.lil.tech/mac-dev#settings) use separate billing.
@@ -25,13 +25,13 @@ To explore the interface without a server or account, use the [simulated Mac app
 Clone the repository, then choose a component.
 
 ```sh
-git clone https://github.com/851-labs/lil-code.git
-cd lil-code
+git clone https://github.com/851-labs/miso.git
+cd miso
 ```
 
 | Directory | What you’ll need | Run from that directory |
 | --- | --- | --- |
-| [Mac app and Pixelbook](macos/) | macOS 15 or later and Swift 6 | `swift run lil-code --simulate` or `swift run pixelbook` |
+| [Mac app and Pixelbook](macos/) | macOS 15 or later and Swift 6 | `swift run miso --simulate` or `swift run pixelbook` |
 | [Server and CLI](server/) | [Rust build tools](server/README.md#development) | `cargo run --locked -- --help` |
 | [Documentation site](site/) | Node.js 24 or later and npm | `npm ci && npm run dev` |
 

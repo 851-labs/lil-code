@@ -37,8 +37,8 @@ pub use project::{ProjectResult, ProjectTool};
 pub use runtime::{Delivery, Event, Interrupted, Outcome, Runtime};
 pub use sessions::{Reservation, Scope, Sessions};
 
-use lil_code_protocol::{Access, Patch, ReasoningEffort};
-use lil_code_sandbox as sandbox;
+use miso_protocol::{Access, Patch, ReasoningEffort};
+use miso_sandbox as sandbox;
 use peer::Peer;
 use std::{
     path::{Path, PathBuf},

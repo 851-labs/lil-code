@@ -1,5 +1,5 @@
 // `HeroScene.swift` has the same scene, word for word but for the names of the two functions.
-// Lil Code welcome film. One full-screen triangle, no textures or frame history.
+// Miso welcome film. One full-screen triangle, no textures or frame history.
 // Render to BGRA8Unorm. The fragment outputs opaque sRGB presentation values.
 // params = (pixel width, pixel height, elapsed seconds, focus progress).
 // At 4.2 seconds all movement stops. Focus can interrupt the film at any time.

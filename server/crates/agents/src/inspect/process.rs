@@ -12,7 +12,7 @@ use std::{
 
 use crate::sandbox;
 use anyhow::{Context, ensure};
-use lil_code_protocol::InspectionStatus as Status;
+use miso_protocol::InspectionStatus as Status;
 use tokio::{
     io::AsyncReadExt,
     process::{Child, Command},

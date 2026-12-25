@@ -1,8 +1,8 @@
 import AppKit
 import Testing
 
-@testable import LilCodeClient
-@testable import LilCodeUI
+@testable import MisoClient
+@testable import MisoMacUI
 @testable import Pixelbook
 
 @MainActor
@@ -178,7 +178,7 @@ struct GalleryTests {
             #expect(box.selectedID == "release" && box.title == label)
         }
         let cases = [
-            ("", "searchable", "feature/searchable-pickers"), ("lil", "mux", "lil-mux"),
+            ("", "searchable", "feature/searchable-pickers"), ("m", "mux", "lil-mux"),
             ("offline", "mini", Host.mini.rawValue),
         ]
         var previousHeight = CGFloat.greatestFiniteMagnitude

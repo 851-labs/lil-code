@@ -17,61 +17,61 @@ from rehearse import environment
 # Swift exits successfully when an opt-in test is skipped. Require the named
 # scenarios without freezing the total number of tests in any target.
 CLIENT = {
-    "LilCodeClientTests.MarkdownReplyTests.nativeSelectionCentersEachLineWithoutRaisingCopiedText()",
-    "LilCodeClientTests.MarkdownReplyTests.wrappedLinesHardBreaksAndListItemsShareOneBaselineInterval()",
-    "LilCodeClientTests.MarkdownTableTests.labelsAndHorizontalRulesSpanTheReadingColumn()",
-    "LilCodeClientTests.MarkdownTableTests.widerStreamedCellsKeepSelectionStylesAndClipboardColumns()",
-    "LilCodeClientTests.TranscriptTests.scrollAndSelectionStayPutWhileReading()",
-    "LilCodeClientTests.SidebarTests.groupingPreservesServerOrderAndDistinctProjectAndHostIdentities()",
-    "LilCodeClientTests.SidebarTests.newThreadStaysAboveScrollingThreadsAndReturnsFocusToComposer()",
+    "MisoClientTests.MarkdownReplyTests.nativeSelectionCentersEachLineWithoutRaisingCopiedText()",
+    "MisoClientTests.MarkdownReplyTests.wrappedLinesHardBreaksAndListItemsShareOneBaselineInterval()",
+    "MisoClientTests.MarkdownTableTests.labelsAndHorizontalRulesSpanTheReadingColumn()",
+    "MisoClientTests.MarkdownTableTests.widerStreamedCellsKeepSelectionStylesAndClipboardColumns()",
+    "MisoClientTests.TranscriptTests.scrollAndSelectionStayPutWhileReading()",
+    "MisoClientTests.SidebarTests.groupingPreservesServerOrderAndDistinctProjectAndHostIdentities()",
+    "MisoClientTests.SidebarTests.newThreadStaysAboveScrollingThreadsAndReturnsFocusToComposer()",
 }
 LIVE = {
-    "LilCodeLiveTests.ServiceIntegrationTests.rustControllerSharesOneGrantAndSurvivesTheClient()",
-    "LilCodeLiveTests.RustConversationTests.eventReconnectRefreshesTheMissedTurn()",
-    "LilCodeLiveTests.RustConversationTests.cleanupSurvivesCancellationDuringAnActiveTurn()",
-    "LilCodeLiveTests.RustConversationTests.scopedTurnsApprovalsAndSavedReview()",
-    "LilCodeLiveTests.RustConversationTests.projectChoiceAloneNeverGrantsAccess()",
-    "LilCodeLiveTests.RustConversationTests.accessDowngradeSurvivesRetriesAndStaleWindows()",
-    "LilCodeLiveTests.NativeIntegrationTests.subscriptionRequiresSignInAndResumesTheOriginalThread()",
-    "LilCodeLiveTests.NativeIntegrationTests.subscriptionChangesAccessOnlyForTheSelectedProject()",
-    "LilCodeLiveTests.ProviderSignInTests.cancellationReapsOnlyTheOwnedChildAndRemovesItsScratchDirectory()",
-    "LilCodeLiveTests.ProviderSignInTests.writableAndScriptExecutablesCannotLaunch()",
-    "LilCodeLiveTests.ProjectAccessTests.selectedFolderCannotBeReplacedBeforeRegistration()",
-    "LilCodeLiveTests.InstallationTests.previewBundlesArePrivateToTheirOwnInstallation()",
-    "LilCodeLiveTests.FirstLaunchTests.getStartedNeedsNoToolsOrAccountsAndOnlyExplicitNewWindowAddsAnEditor()",
-    "LilCodeLiveTests.SharedSidebarTests.readOnlyDirectoryFindsToolsProjectsAndRoutesToTheOriginalGrant()",
-    "LilCodeLiveTests.SharedSidebarTests.typingWhileSwitchingAccountsStaysInOneProjectWithoutSubmitting()",
-    "LilCodeLiveTests.SharedSidebarTests.projectBeforeFirstAccountRestoresMixedHistoryAndReplyAfterRestart()",
-    "LilCodeLiveTests.SharedSidebarTests.sidebarEditsReachBothWindowsImmediatelyAndPersistWithTheOriginalGrants()",
-    "LilCodeLiveTests.SharedSidebarTests.restoredRowsAcceptTheFirstClickBeforeTheSidebarStreamStarts()",
-    "LilCodeLiveTests.DraftWindowTests.earlyTypingDuringRestoreKeepsBothDraftsThroughAnotherLaunch()",
-    "LilCodeLiveTests.NativeIntegrationTests.twoLiveChatsKeepTheirOwnSessionAndContinuedTurn()",
-    "LilCodeLiveTests.SubscriptionAppTests.firstSendRequiresSignInAndPreservesSubscriptionScope()",
-    "LilCodeLiveTests.SubscriptionAppTests.oneClickOpensChatsAndIsolatesProjectDraftsAcrossWindows()",
-    "LilCodeLiveTests.NativeIntegrationTests.managedServerEditsOnlyWithAnExplicitAPIAccount()",
-    "LilCodeLiveTests.SubscriptionProjectTests.codexChatGPTTrustedProjectWithBundledHelper()",
-    "LilCodeLiveTests.SubscriptionProjectTests.codexChatGPTNewWorktreeWithBundledHelper()",
-    "LilCodeLiveTests.SubscriptionProjectTests.claudeCodeTrustedProjectWithBundledHelper()",
-    "LilCodeLiveTests.SubscriptionProjectTests.claudeCodeTrustedProjectWithScriptedServer()",
-    "LilCodeLiveTests.devNeverConstructsTheUpdateController()",
-    "LilCodeLiveTests.InstallationTests.onlyTheDistributionIDSelectsTheProductionProfile()",
-    "LilCodeLiveTests.InstallationTests.productionUpgradePreservesThePreviousProfile()",
-    "LilCodeLiveTests.InstallationTests.existingUsersSeeTheReconnectNoticeOnlyOnFirstRun()",
-    "LilCodeLiveTests.InstallationTests.independentMenusAndDefaults()",
-    "LilCodeLiveTests.InstallationTests.bothInstallationsRestoreTheirOwnSelectionsAndDraftsForTheSameScope()",
-    "LilCodeLiveTests.InstallationTests.simultaneousBundledHelpersReconnectAndRestartIndependently()",
-    "LilCodeLiveTests.WindowFlowTests.editorSendsServerIDsAndRestoresSelectionAcrossRestart()",
-    "LilCodeLiveTests.WindowFlowTests.worktreeAndTypingDuringSubmissionKeepNewerInput()",
-    "LilCodeLiveTests.InstallSafetyTests.ordinaryQuitPreservesTurnsAndApprovalsWhileUpdatesWait()",
-    "LilCodeLiveTests.InstallSafetyTests.atomicStopRefusesAnotherClientsTerminalThenSavesAllWindows()",
-    "LilCodeLiveTests.InstallSafetyTests.externalSessionNeverStopsTheOwnerAndRevocationRetainsInput()",
-    "LilCodeLiveTests.ApplicationFlowTests.menuWindowsReconnectTogetherAndRespectLastWindowVeto()",
-    "LilCodeLiveTests.ApplicationFlowTests.explicitAPIAccountReopensTrustedProjectThreadAndDraft()",
+    "MisoLiveTests.ServiceIntegrationTests.rustControllerSharesOneGrantAndSurvivesTheClient()",
+    "MisoLiveTests.RustConversationTests.eventReconnectRefreshesTheMissedTurn()",
+    "MisoLiveTests.RustConversationTests.cleanupSurvivesCancellationDuringAnActiveTurn()",
+    "MisoLiveTests.RustConversationTests.scopedTurnsApprovalsAndSavedReview()",
+    "MisoLiveTests.RustConversationTests.projectChoiceAloneNeverGrantsAccess()",
+    "MisoLiveTests.RustConversationTests.accessDowngradeSurvivesRetriesAndStaleWindows()",
+    "MisoLiveTests.NativeIntegrationTests.subscriptionRequiresSignInAndResumesTheOriginalThread()",
+    "MisoLiveTests.NativeIntegrationTests.subscriptionChangesAccessOnlyForTheSelectedProject()",
+    "MisoLiveTests.ProviderSignInTests.cancellationReapsOnlyTheOwnedChildAndRemovesItsScratchDirectory()",
+    "MisoLiveTests.ProviderSignInTests.writableAndScriptExecutablesCannotLaunch()",
+    "MisoLiveTests.ProjectAccessTests.selectedFolderCannotBeReplacedBeforeRegistration()",
+    "MisoLiveTests.InstallationTests.previewBundlesArePrivateToTheirOwnInstallation()",
+    "MisoLiveTests.FirstLaunchTests.getStartedNeedsNoToolsOrAccountsAndOnlyExplicitNewWindowAddsAnEditor()",
+    "MisoLiveTests.SharedSidebarTests.readOnlyDirectoryFindsToolsProjectsAndRoutesToTheOriginalGrant()",
+    "MisoLiveTests.SharedSidebarTests.typingWhileSwitchingAccountsStaysInOneProjectWithoutSubmitting()",
+    "MisoLiveTests.SharedSidebarTests.projectBeforeFirstAccountRestoresMixedHistoryAndReplyAfterRestart()",
+    "MisoLiveTests.SharedSidebarTests.sidebarEditsReachBothWindowsImmediatelyAndPersistWithTheOriginalGrants()",
+    "MisoLiveTests.SharedSidebarTests.restoredRowsAcceptTheFirstClickBeforeTheSidebarStreamStarts()",
+    "MisoLiveTests.DraftWindowTests.earlyTypingDuringRestoreKeepsBothDraftsThroughAnotherLaunch()",
+    "MisoLiveTests.NativeIntegrationTests.twoLiveChatsKeepTheirOwnSessionAndContinuedTurn()",
+    "MisoLiveTests.SubscriptionAppTests.firstSendRequiresSignInAndPreservesSubscriptionScope()",
+    "MisoLiveTests.SubscriptionAppTests.oneClickOpensChatsAndIsolatesProjectDraftsAcrossWindows()",
+    "MisoLiveTests.NativeIntegrationTests.managedServerEditsOnlyWithAnExplicitAPIAccount()",
+    "MisoLiveTests.SubscriptionProjectTests.codexChatGPTTrustedProjectWithBundledHelper()",
+    "MisoLiveTests.SubscriptionProjectTests.codexChatGPTNewWorktreeWithBundledHelper()",
+    "MisoLiveTests.SubscriptionProjectTests.claudeCodeTrustedProjectWithBundledHelper()",
+    "MisoLiveTests.SubscriptionProjectTests.claudeCodeTrustedProjectWithScriptedServer()",
+    "MisoLiveTests.devNeverConstructsTheUpdateController()",
+    "MisoLiveTests.InstallationTests.onlyTheDistributionIDSelectsTheProductionProfile()",
+    "MisoLiveTests.InstallationTests.productionUpgradePreservesThePreviousProfile()",
+    "MisoLiveTests.InstallationTests.existingUsersSeeTheReconnectNoticeOnlyOnFirstRun()",
+    "MisoLiveTests.InstallationTests.independentMenusAndDefaults()",
+    "MisoLiveTests.InstallationTests.bothInstallationsRestoreTheirOwnSelectionsAndDraftsForTheSameScope()",
+    "MisoLiveTests.InstallationTests.simultaneousBundledHelpersReconnectAndRestartIndependently()",
+    "MisoLiveTests.WindowFlowTests.editorSendsServerIDsAndRestoresSelectionAcrossRestart()",
+    "MisoLiveTests.WindowFlowTests.worktreeAndTypingDuringSubmissionKeepNewerInput()",
+    "MisoLiveTests.InstallSafetyTests.ordinaryQuitPreservesTurnsAndApprovalsWhileUpdatesWait()",
+    "MisoLiveTests.InstallSafetyTests.atomicStopRefusesAnotherClientsTerminalThenSavesAllWindows()",
+    "MisoLiveTests.InstallSafetyTests.externalSessionNeverStopsTheOwnerAndRevocationRetainsInput()",
+    "MisoLiveTests.ApplicationFlowTests.menuWindowsReconnectTogetherAndRespectLastWindowVeto()",
+    "MisoLiveTests.ApplicationFlowTests.explicitAPIAccountReopensTrustedProjectThreadAndDraft()",
 }
 UPDATES = {
-    "LilCodeUpdatesTests.unconfiguredBuildsDevAndPixelbookStayOffline()",
-    "LilCodeUpdatesTests.busyVetoCancelsReadyOrResumedInstallerAndAllowsExplicitRetry(reason:)",
-    "LilCodeUpdatesTests.abortedInstallReleasesEachPreparedWorkspaceExactlyOnce()",
+    "MisoUpdatesTests.unconfiguredBuildsDevAndPixelbookStayOffline()",
+    "MisoUpdatesTests.busyVetoCancelsReadyOrResumedInstallerAndAllowsExplicitRetry(reason:)",
+    "MisoUpdatesTests.abortedInstallReleasesEachPreparedWorkspaceExactlyOnce()",
 }
 
 
@@ -88,7 +88,7 @@ def failure_locations(events):
                     continue
                 source = issue["sourceLocation"]
                 file_id, line = source["fileID"], source["line"]
-                if (re.fullmatch(r"LilCode(?:Client|Live|Updates)Tests/[A-Za-z0-9_]+\.swift", file_id)
+                if (re.fullmatch(r"Miso(?:Client|Live|Updates)Tests/[A-Za-z0-9_]+\.swift", file_id)
                         and type(line) is int and 0 < line < 1_000_000):
                     locations.add(f"{file_id}:{line}")
             except (ValueError, TypeError, KeyError, AttributeError):
@@ -138,7 +138,7 @@ def check(package: Path, revision: str):
     require(manifest["feedURL"] is None and manifest["publicEDKey"] is None,
             "Use an unconfigured rehearsal build")
     executable = (package / bundle.APP / bundle.HELPER).resolve(strict=True)
-    with tempfile.TemporaryDirectory(prefix="lil-code-client-") as directory:
+    with tempfile.TemporaryDirectory(prefix="miso-client-") as directory:
         root = Path(directory).resolve()
         helper.export_source(revision, root)
         home = root / "home"
@@ -149,9 +149,9 @@ def check(package: Path, revision: str):
         if "DEVELOPER_DIR" in build:
             env["DEVELOPER_DIR"] = build["DEVELOPER_DIR"]
         macos = root / "macos"
-        run_suite(macos, "LilCodeClientTests", CLIENT, env)
-        run_suite(macos, "LilCodeLiveTests", LIVE, dict(env, LIL_CODE_TEST_HELPER=str(executable)))
-        run_suite(macos / "Packages/LilCodeUpdates", "LilCodeUpdatesTests", UPDATES, env)
+        run_suite(macos, "MisoClientTests", CLIENT, env)
+        run_suite(macos, "MisoLiveTests", LIVE, dict(env, MISO_TEST_HELPER=str(executable)))
+        run_suite(macos / "Packages/MisoUpdates", "MisoUpdatesTests", UPDATES, env)
 
 
 if __name__ == "__main__":

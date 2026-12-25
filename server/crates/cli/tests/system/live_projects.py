@@ -101,7 +101,7 @@ class Project:
     def __init__(self, stack, binary, agent, executable, composer):
         self.agent = agent
         self.composer = composer
-        temp = stack.enter_context(tempfile.TemporaryDirectory(prefix="lil-project-"))
+        temp = stack.enter_context(tempfile.TemporaryDirectory(prefix="miso-project-"))
         self.base = Path(temp).resolve()
         self.folder = self.base / "sample"
         self.before = "initial-" + secrets.token_hex(6) + "\n"

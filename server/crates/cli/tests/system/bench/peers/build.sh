@@ -9,7 +9,7 @@ case "$#" in
 esac
 umask 077
 here=$(CDPATH='' cd "$(dirname "$0")" && pwd)
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/lil-code-peer.XXXXXXXX")
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/miso-peer.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/src"
 cp "$here"/*.rs "$tmp/src/"

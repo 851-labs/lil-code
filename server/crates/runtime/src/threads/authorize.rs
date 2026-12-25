@@ -7,7 +7,7 @@ use crate::{
     threads::Turns,
     worker::Provider,
 };
-use lil_code_protocol::{Access, AccountAuth, ReasoningEffort, Thread};
+use miso_protocol::{Access, AccountAuth, ReasoningEffort, Thread};
 use std::sync::Arc;
 
 impl Turns<'_> {
@@ -59,7 +59,7 @@ impl Turns<'_> {
             && !thread
                 .model
                 .as_deref()
-                .is_some_and(lil_code_agents::gemini_model)
+                .is_some_and(miso_agents::gemini_model)
         {
             return Err(Error::invalid("Choose an explicit Gemini model"));
         }
@@ -155,7 +155,7 @@ impl Turns<'_> {
 #[test]
 fn paired_devices_and_delegates_cannot_spend_an_opt_in_acp_account() {
     use crate::{App, Providers, api::owner_grant, db::Db};
-    use lil_code_protocol::{Grant, StartSubagent};
+    use miso_protocol::{Grant, StartSubagent};
     use serde_json::json;
 
     let root = tempfile::tempdir().unwrap();

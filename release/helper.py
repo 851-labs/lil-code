@@ -48,26 +48,26 @@ def build(root: Path, env: dict) -> tuple:
     server = root / "server"
     target = "aarch64-apple-darwin"
     command = ["cargo", "build", "--locked", "--release", "--target", target,
-               "--bin", "lil-code"]
+               "--bin", "miso"]
     subprocess.run(command, check=True, env=env, cwd=server)
-    executable = server / "target" / target / "release/lil-code"
+    executable = server / "target" / target / "release/miso"
     bundle.inspect_binary(executable)
     metadata = json.loads(subprocess.check_output(
         ["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"],
         cwd=server, env=env))
-    versions = [entry["version"] for entry in metadata["packages"] if entry["name"] == "lil-code"]
-    bundle.require(len(versions) == 1, "Expected a single lil-code CLI package")
+    versions = [entry["version"] for entry in metadata["packages"] if entry["name"] == "miso"]
+    bundle.require(len(versions) == 1, "Expected a single miso CLI package")
     return executable, versions[0]
 
 
 def smoke(executable: Path, expected_version: str) -> None:
     """Start only the newly built executable. Keep tokens off argv, stderr and disk."""
     bundle.require(not executable.is_symlink() and executable.is_file(), "Expected the built helper")
-    with tempfile.TemporaryDirectory(prefix="lil-code-smoke-") as base:
+    with tempfile.TemporaryDirectory(prefix="miso-smoke-") as base:
         env = {"HOME": base, "TMPDIR": base, "PATH": "/usr/bin:/bin"}
         version = subprocess.check_output([executable, "--version"], env=env,
                                           cwd=base, text=True, timeout=15)
-        bundle.require(version.strip() == "lil-code " + expected_version, "Wrong helper version")
+        bundle.require(version.strip() == "miso " + expected_version, "Wrong helper version")
         command = [executable, "serve", "--profile", Path(base) / "profile", "--port", "0",
                    "--passphrase-stdin", "--print-token"]
         with subprocess.Popen(command, env=env, cwd=base, stdin=subprocess.PIPE,
@@ -108,9 +108,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--revision", required=True)
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix="lil-code-helper-") as directory:
+    with tempfile.TemporaryDirectory(prefix="miso-helper-") as directory:
         source = Path(directory).resolve()
         export_source(args.revision, source)
         binary, version = build(source, build_env(source))
         smoke(binary, version)
-        print(f"Verified lil-code {version} from {args.revision} (arm64, macOS {bundle.MINIMUM})")
+        print(f"Verified miso {version} from {args.revision} (arm64, macOS {bundle.MINIMUM})")

@@ -36,7 +36,7 @@ async function mcp(method, params) {
   const request_id = "callback-" + ++sequence
   const message = {jsonrpc:"2.0", method, params}
   if (!method.startsWith("notifications/")) message.id = sequence
-  send({type:"control_request", request_id, request:{subtype:"mcp_message", server_name:"lilcode", message}})
+  send({type:"control_request", request_id, request:{subtype:"mcp_message", server_name:"miso", message}})
   const {response} = await next()
   assert.equal(response.request_id, request_id)
   assert.equal(response.subtype, "success")
@@ -52,9 +52,9 @@ if (args.includes("--mcp-config")) {
     response:{current_permission_mode:"dontAsk"}}})
   await mcp("initialize", {protocolVersion:"2025-11-25"})
   await mcp("notifications/initialized", {})
-  tools = (await mcp("tools/list", {})).tools.map(t => "mcp__lilcode__" + t.name).sort()
+  tools = (await mcp("tools/list", {})).tools.map(t => "mcp__miso__" + t.name).sort()
   assert.deepEqual(tools, args.slice(args.indexOf("--allowedTools")+1, args.indexOf("--mcp-config")))
-  mcp_servers = [{name:"lilcode", source:"sdk", status:"connected"}]
+  mcp_servers = [{name:"miso", source:"sdk", status:"connected"}]
 }
 for (let turn=1; ; turn++) {
   const request = await next()
@@ -71,7 +71,7 @@ for (let turn=1; ; turn++) {
     const id = prompt === "replayed" ? "t1" : "t"+turn
     const name = ["pending","allow","deny"].includes(prompt) ? "create_file" : "read_file"
     const input = name === "create_file" ? {path:"note",text:"draft"} : {path:"note"}
-    const call = {id, type:"tool_use", name:"mcp__lilcode__"+name, input}
+    const call = {id, type:"tool_use", name:"mcp__miso__"+name, input}
     frame({type:"assistant", message:{role:"assistant",content:[call]}})
     const result = await mcp("tools/call", {name, arguments:input, _meta:{"claudecode/toolUseId":id}})
     assert.equal(result.isError, prompt === "deny")

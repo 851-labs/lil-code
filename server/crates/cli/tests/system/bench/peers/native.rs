@@ -11,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const PROGRAM: &str = "/usr/libexec/lil-code-fixture";
+const PROGRAM: &str = "/usr/libexec/miso-fixture";
 const SAMPLE: &str = "local-only-synthetic-credential";
 const URL: &str = "http://127.0.0.1:18183/v1";
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -104,7 +104,7 @@ fn run() -> Result<()> {
     }
     require(args == ["acp"] || args.first().is_some_and(|arg| arg == "app-server"))?;
     for key in [
-        "LIL_CODE_TOKEN",
+        "MISO_TOKEN",
         "CODEX_API_KEY",
         "ANTHROPIC_API_KEY",
         "CLAUDE_CODE_OAUTH_TOKEN",

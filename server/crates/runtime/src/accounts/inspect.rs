@@ -4,8 +4,8 @@
 #[cfg(test)]
 mod tests;
 
-use lil_code_agents::inspect::{self, LoginCheck};
-use lil_code_protocol::{
+use miso_agents::inspect::{self, LoginCheck};
+use miso_protocol::{
     Agent, AgentInspection, Agents, CredentialStatus, Grant, InspectAgent,
     InspectionStatus as Status,
 };

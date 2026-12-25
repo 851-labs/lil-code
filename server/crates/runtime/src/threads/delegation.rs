@@ -7,7 +7,7 @@ use crate::{
     error::{Error, Result},
     threads::require_owner,
 };
-use lil_code_protocol::{
+use miso_protocol::{
     Access, Ack, Cancel, CancelSubagent, ListSubagents, Location, Receipt, StartSubagent,
     StartThread, Status, SubagentOutcome, Subagents, Thread, Turn, WaitSubagents,
 };

@@ -1,8 +1,8 @@
 //! Git reviews, selected writes and bounded helpers through the public API.
 mod support;
 
-use lil_code_projects::{Error, run_helper};
-use lil_code_protocol::{GitBranchChange, GitCommit, GitSelection};
+use miso_projects::{Error, run_helper};
+use miso_protocol::{GitBranchChange, GitCommit, GitSelection};
 use std::{
     fs,
     process::Command,

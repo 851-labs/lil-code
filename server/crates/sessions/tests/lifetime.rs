@@ -1,4 +1,4 @@
-use lil_code_sessions::{Footprint, Limits, Manager, Refusal};
+use miso_sessions::{Footprint, Limits, Manager, Refusal};
 use std::{sync::Arc, time::Duration};
 use tokio::time::advance;
 

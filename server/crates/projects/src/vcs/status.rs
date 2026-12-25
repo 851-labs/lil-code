@@ -7,7 +7,7 @@ use crate::{
     identity,
     protection::{Checked, Contents},
 };
-use lil_code_protocol::{GitBranches, GitFile, GitStatus};
+use miso_protocol::{GitBranches, GitFile, GitStatus};
 use std::{collections::BTreeMap, time::Instant};
 
 struct StatusRows {

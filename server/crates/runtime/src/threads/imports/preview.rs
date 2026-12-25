@@ -3,7 +3,7 @@
 
 use super::{format_error, transcript};
 use crate::{Error, Result};
-use lil_code_protocol::{ImportOrigin, PreviewSession, SessionPreview};
+use miso_protocol::{ImportOrigin, PreviewSession, SessionPreview};
 use std::path::Path;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -51,7 +51,7 @@ pub(super) fn build(
     ))?)
     .to_string();
     let preview_digest = blake3::hash(&serde_json::to_vec(&(
-        "lil-code/preview/1",
+        "miso/preview/1",
         &fingerprint,
         &messages,
         redacted_messages,
@@ -130,6 +130,7 @@ const SENSITIVE_MARKERS: &[&str] = &[
     "session_token",
     "setenv ",
     "-----end",
+    "miso:1:",
     "lil-code:1:",
     "<system>",
     "<environment_details>",

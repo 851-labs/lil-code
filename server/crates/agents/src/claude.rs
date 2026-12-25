@@ -10,7 +10,7 @@ mod tests;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
-use lil_code_protocol::{Access, Item, ReasoningEffort, Status, Turn};
+use miso_protocol::{Access, Item, ReasoningEffort, Status, Turn};
 use serde_json::json;
 
 use super::{Event, Peer, Provider, Providers, Runtime, Task, peer::Pipes};

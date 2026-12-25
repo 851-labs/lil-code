@@ -34,7 +34,7 @@ pub struct Thread {
     draft: kit.composer.State = kit.composer.State {}
 }
 
-const PROJECTS: [str; 5] = ["lil-code", "lil-mux", "atlas", "inkwell", "website"]
+const PROJECTS: [str; 5] = ["miso", "lil-mux", "atlas", "inkwell", "website"]
 
 priv fn talk(prompt: str, answer: str) -> kit.transcript.State {
     let s = blank()

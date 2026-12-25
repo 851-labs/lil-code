@@ -1,7 +1,7 @@
 //! Query projections can be consumed without server implementation types.
 
-use lil_code_protocol::{Access, AttachmentRef, Grant, Status, Thread, ThreadsQuery, Turn};
-use lil_code_store::Db;
+use miso_protocol::{Access, AttachmentRef, Grant, Status, Thread, ThreadsQuery, Turn};
+use miso_store::Db;
 use serde::Deserialize;
 use serde_json::json;
 

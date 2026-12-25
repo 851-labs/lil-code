@@ -7,7 +7,7 @@ mod save;
 use crate::{Checkout, Error, Result};
 use access::directory_path;
 pub use command::CommandSources;
-use lil_code_protocol::{FileList, FileMatches, FileSaved, FileState, FileText};
+use miso_protocol::{FileList, FileMatches, FileSaved, FileState, FileText};
 
 const MAX_TEXT: usize = 256 * 1024;
 const MAX_SEARCH: usize = 8 * 1024 * 1024;

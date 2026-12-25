@@ -21,7 +21,7 @@ directory = Path(__file__).resolve().parent
 linux = SimpleNamespace(**runpy.run_path(str(directory / "live_linux.py")))
 hosts, live = linux.hosts, linux.live
 PROMPT = (
-    "Use only the lilcheckout MCP tool linux_check once to test a signed integer comparison on Linux. "
+    "Use only the misocheckout MCP tool linux_check once to test a signed integer comparison on Linux. "
     "Choose the implementation which avoids integer overflow. Reply with just the exact pass marker "
     "from the tool, no other text. If the tool is unavailable reply UNAVAILABLE."
 )
@@ -33,7 +33,7 @@ def worker(binary, mode="foreground"):
     bridge = hosts.WORKSPACE.parent / "site/public/examples/mcp_stdio.py"
     if not bridge.is_file():
         raise RuntimeError("Use a full repository checkout on the Linux host for the docs bridge")
-    with tempfile.TemporaryDirectory(prefix="lil-check-") as folder:
+    with tempfile.TemporaryDirectory(prefix="miso-check-") as folder:
         root = Path(folder)
         project = root / "demo"
         project.mkdir(mode=0o700)
@@ -49,11 +49,11 @@ def worker(binary, mode="foreground"):
             scope = dict(projectId=pid, access="projectRead", executable=str(exe))
             catalog = call("mcp.discover", **scope)
             assert [t["name"] for t in catalog["tools"]] == ["linux_check"]
-            approved = call("mcp.register", requestId="approve", name="lilcheckout", **scope, **catalog)
+            approved = call("mcp.register", requestId="approve", name="misocheckout", **scope, **catalog)
             grant = call("client.issue", requestId="grant", projectId=pid, scopes=["mcp"])
             subprocess.run([sys.executable, "-ISB", bridge,
                             pid, approved["serverId"], "linux_check"], cwd=root, timeout=120, check=True,
-                           env=dict(LIL_CODE_URL=url, LIL_CODE_MCP_TOKEN=grant["token"]))
+                           env=dict(MISO_URL=url, MISO_MCP_TOKEN=grant["token"]))
 
 
 def transport(args):
@@ -87,18 +87,18 @@ def codex(spec):
     server = dict(spec, enabled_tools=["linux_check"], required=True, startup_timeout_sec=20)
     server["tools.linux_check.approval_mode"] = "approve"
     for key, value in server.items():
-        settings["mcp_servers.lilcheckout." + key] = value
+        settings["mcp_servers.misocheckout." + key] = value
     for key, value in settings.items():
         command.extend(["-c", key + "=" + json.dumps(value)])
     return command
 
 
 def claude(spec):
-    config = dict(mcpServers=dict(lilcheckout=dict(type="stdio", **spec)))
+    config = dict(mcpServers=dict(misocheckout=dict(type="stdio", **spec)))
     return ["--restricted", "--strict-mcp-config", "-p", "--no-chrome", "--no-session-persistence",
             "--disable-slash-commands", "--permission-mode", "dontAsk", "--permission-prompts", "none",
             "--tools", "", "--output-format", "stream-json", "--verbose",
-            "--allowedTools", "mcp__lilcheckout__linux_check", "--mcp-config", json.dumps(config),
+            "--allowedTools", "mcp__misocheckout__linux_check", "--mcp-config", json.dumps(config),
             "--system-prompt", "Use only the approved read-only Linux test runner."]
 
 
@@ -106,13 +106,13 @@ def verify(agent, frames):
     if agent == "codex":
         items = [f["item"] for f in frames if f["type"] == "item.completed"]
         calls = [i for i in items if i["type"] == "mcp_tool_call"]
-        assert [(i["server"], i["tool"]) for i in calls] == [("lilcheckout", "linux_check")]
+        assert [(i["server"], i["tool"]) for i in calls] == [("misocheckout", "linux_check")]
         results = [calls[0]["result"]["content"]]
         replies = [i["text"] for i in items if i["type"] == "agent_message"]
     else:
         content = [i for f in frames if f["type"] in ("assistant", "user") for i in f["message"]["content"]]
         calls = [i for i in content if i["type"] == "tool_use"]
-        assert [i["name"] for i in calls] == ["mcp__lilcheckout__linux_check"]
+        assert [i["name"] for i in calls] == ["mcp__misocheckout__linux_check"]
         results = [i["content"] for i in content if i["type"] == "tool_result"
                    and i["tool_use_id"] == calls[0]["id"] and not i.get("is_error")]
         replies = [f["result"] for f in frames if f["type"] == "result" and not f.get("is_error")]
@@ -138,7 +138,7 @@ def main():
         command.extend(["--model", args.model])
     if args.agent == "codex":
         command.append("-")
-    with tempfile.TemporaryDirectory(prefix="lil-tool-") as folder:
+    with tempfile.TemporaryDirectory(prefix="miso-tool-") as folder:
         env["TMPDIR"] = str(Path(folder).resolve()) + "/"
         # Keep all CLI frames in memory. Do not print provider diagnostics or account metadata.
         try:

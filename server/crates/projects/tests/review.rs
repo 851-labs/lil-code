@@ -1,8 +1,8 @@
 //! Exercise patch privacy, saved undo and cleanup across checkout lifetimes.
 mod support;
 
-use lil_code_projects::{Checkout, Checkpoint, CleanupScope, Error, identity};
-use lil_code_protocol::PreviewRestore;
+use miso_projects::{Checkout, Checkpoint, CleanupScope, Error, identity};
+use miso_protocol::PreviewRestore;
 use std::{
     fs,
     os::unix::fs::symlink,

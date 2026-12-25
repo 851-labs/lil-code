@@ -1,6 +1,6 @@
 import AppKit
-import LilCodeClient
-import LilCodeTranscript
+import MisoClient
+import MisoTranscript
 import Testing
 
 @testable import Pixelbook

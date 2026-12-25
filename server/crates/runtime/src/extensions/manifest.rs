@@ -2,7 +2,7 @@
 //! references from skill instructions or plugin settings.
 use super::invalid;
 use crate::{Error, Result};
-use lil_code_protocol::{Extension, ExtensionContent, ExtensionKind};
+use miso_protocol::{Extension, ExtensionContent, ExtensionKind};
 use serde::{Deserialize, de::IgnoredAny};
 use std::collections::BTreeMap;
 
@@ -14,10 +14,10 @@ const PLUGINS: &[&str] = &[
 ];
 pub(super) const ROOTS: &[(&str, &[&str])] = &[
     (".agents/skills", &[SKILL]),
-    (".lil-code/skills", &[SKILL]),
+    (".miso/skills", &[SKILL]),
     (".claude/skills", &[SKILL]),
     ("skills", &[SKILL]),
-    (".lil-code/plugins", PLUGINS),
+    (".miso/plugins", PLUGINS),
     ("plugins", PLUGINS),
 ];
 

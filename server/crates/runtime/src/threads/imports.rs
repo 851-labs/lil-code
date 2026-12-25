@@ -9,7 +9,7 @@ mod transcript;
 pub(crate) use source::{Draft, select};
 
 use crate::{Change, Error, Result, commit::Pending, db::Db, now, uid};
-use lil_code_protocol::{
+use miso_protocol::{
     Access, ImportOrigin, ImportSession, Item, Location, PreviewSession, SessionImported,
     SessionMessage, SessionPreview, SessionSource, Status, Thread, Turn,
 };

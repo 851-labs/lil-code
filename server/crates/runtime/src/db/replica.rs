@@ -10,8 +10,8 @@ use crate::{
     projects::protection,
     threads::{attachments, interaction::History},
 };
-use lil_code_store::replica::{self, InteractionLinks, Validators};
-pub(crate) use lil_code_store::replica::{Authority, Batch, freeze, prune};
+use miso_store::replica::{self, InteractionLinks, Validators};
+pub(crate) use miso_store::replica::{Authority, Batch, freeze, prune};
 
 const RULES: Validators = Validators {
     settings: accounts::validate_record,

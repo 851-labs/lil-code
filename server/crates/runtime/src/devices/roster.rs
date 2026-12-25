@@ -7,8 +7,8 @@ use crate::{
     db::{Db, replica},
     error::{Error, Result},
 };
-use lil_code_protocol::{Ack, Device, Devices, RemoveDevice};
-use lil_code_sync::{Group, Signed, listen_address};
+use miso_protocol::{Ack, Device, Devices, RemoveDevice};
+use miso_sync::{Group, Signed, listen_address};
 use std::net::SocketAddr;
 
 pub(super) fn load(db: &Db) -> Result<Group> {

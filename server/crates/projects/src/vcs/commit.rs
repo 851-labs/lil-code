@@ -2,7 +2,7 @@
 //! commit editor, a signer or an implicit stage.
 use super::{Review, repository::output_oid, stale};
 use crate::{Error, Result, git::checked};
-use lil_code_protocol::{GitCommit, GitCommitted};
+use miso_protocol::{GitCommit, GitCommitted};
 use std::process::Command;
 
 impl Review<'_> {
@@ -81,7 +81,7 @@ impl Review<'_> {
             "update-ref",
             "--no-deref",
             "-m",
-            "Lil Code commit",
+            "Miso commit",
             &reference,
             commit,
             &expected,

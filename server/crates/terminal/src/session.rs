@@ -5,7 +5,7 @@ use crate::{
     history::History,
     pty::{Shell, Window},
 };
-use lil_code_protocol::{Terminal, TerminalOutput};
+use miso_protocol::{Terminal, TerminalOutput};
 use std::{
     collections::VecDeque,
     io,
@@ -94,7 +94,7 @@ impl Session {
             .map_err(|_| Error::Unavailable)?;
         let io = shared.clone();
         let task = thread::Builder::new()
-            .name("lil-code-pty".into())
+            .name("miso-pty".into())
             .spawn(move || io.serve(shell))
             .map_err(|_| Error::Unavailable)?;
         Ok((

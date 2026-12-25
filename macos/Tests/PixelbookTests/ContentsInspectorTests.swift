@@ -1,8 +1,8 @@
 import AppKit
 import Testing
 
-@testable import LilCodeClient
-@testable import LilCodeUI
+@testable import MisoClient
+@testable import MisoMacUI
 @testable import Pixelbook
 
 @MainActor

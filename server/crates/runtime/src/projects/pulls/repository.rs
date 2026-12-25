@@ -1,10 +1,10 @@
 //! Resolve the owner's trusted checkout and verify local Git state without remote access.
 use std::{sync::Arc, time::Instant};
 
-use lil_code_protocol::{CreatePull, Grant};
+use miso_protocol::{CreatePull, Grant};
 
 use crate::{App, Error, Result, db::Db, projects::checkout};
-use lil_code_projects::Checkout as Root;
+use miso_projects::Checkout as Root;
 
 pub(super) fn parts(repository: &str) -> Result<(&str, &str)> {
     let valid = |s: &str, extra: &str| {

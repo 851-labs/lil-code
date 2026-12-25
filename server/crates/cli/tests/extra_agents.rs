@@ -19,7 +19,7 @@ async fn boot(root: &Path, enabled: bool) -> Server {
     let mut command = Server::command(&root.join("profile"));
     command
         .env("HOME", root)
-        .env("LIL_CODE_TOKEN", "synthetic-owner")
+        .env("MISO_TOKEN", "synthetic-owner")
         .env("GEMINI_API_KEY", "synthetic-host")
         .env("GOOGLE_API_KEY", "synthetic-host")
         .env("OPENAI_API_KEY", "synthetic-host");
@@ -281,7 +281,7 @@ import readline from "node:readline";
 const gemini = process.argv[1].endsWith("/gemini.mjs");
 const args = process.argv.slice(2);
 const key = process.env.GEMINI_API_KEY;
-for (const name of ["LIL_CODE_TOKEN","OPENAI_API_KEY","GOOGLE_API_KEY"]) assert(!process.env[name]);
+for (const name of ["MISO_TOKEN","OPENAI_API_KEY","GOOGLE_API_KEY"]) assert(!process.env[name]);
 assert.deepEqual(fs.readdirSync("."), []);
 assert.throws(() => fs.writeFileSync("./unexpected","forbidden"));
 assert.throws(() => fs.readFileSync(new URL("outside",import.meta.url)));

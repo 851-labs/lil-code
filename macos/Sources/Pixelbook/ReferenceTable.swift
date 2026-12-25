@@ -1,5 +1,5 @@
 import AppKit
-import LilCodeUI
+import MisoMacUI
 
 /// Foundation reference tables share the guide's scroll view. A width of
 /// zero removes an optional column without changing row selection.

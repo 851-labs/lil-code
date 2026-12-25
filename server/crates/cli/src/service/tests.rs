@@ -47,12 +47,12 @@ fn setup() -> (TempDir, Service) {
             echo "$3" >>"$HOME/actions"
             case "$3" in
               show)
-                if ! test -f "$HOME/.config/systemd/user/lil-code.service"; then
+                if ! test -f "$HOME/.config/systemd/user/miso.service"; then
                     echo LoadState=not-found; echo ActiveState=inactive; exit 4
                 fi
                 echo LoadState=loaded
                 echo UnitFileState=enabled
-                if test -f "$XDG_RUNTIME_DIR/lil-code/ready.json"; then
+                if test -f "$XDG_RUNTIME_DIR/miso/ready.json"; then
                     echo ActiveState=active; echo "MainPID=$(cat "$HOME/pid")"
                 else
                     echo ActiveState=inactive; echo MainPID=0
@@ -60,17 +60,17 @@ fn setup() -> (TempDir, Service) {
               start)
                 test ! -e "$HOME/fail"
                 if test -e "$HOME/relaunch"; then
-                    if grep -q FAILED-BOOT "$HOME/.local/lib/lil-code/lil-code"; then exit 1; fi
+                    if grep -q FAILED-BOOT "$HOME/.local/lib/miso/miso"; then exit 1; fi
                     touch "$HOME/start"
                     n=0
-                    while ! test -e "$XDG_RUNTIME_DIR/lil-code/ready.json"; do
+                    while ! test -e "$XDG_RUNTIME_DIR/miso/ready.json"; do
                         n=$((n+1)); test "$n" -lt 300; sleep 0.03
                     done
                 fi ;;
               reset-failed)
                 test "$#" = 4
-                test "$4" = lil-code.service
-                test ! -e "$XDG_RUNTIME_DIR/lil-code/ready.json"
+                test "$4" = miso.service
+                test ! -e "$XDG_RUNTIME_DIR/miso/ready.json"
                 touch "$HOME/reset-stopped-unit" ;;
               daemon-reload|enable|disable|stop) ;;
               *) exit 4 ;;
@@ -80,12 +80,12 @@ fn setup() -> (TempDir, Service) {
             &home,
             "credential",
             r#"
-            test -z "${LIL_CODE_TOKEN:-}"
+            test -z "${MISO_TOKEN:-}"
             case "$*" in
-            "--user --name=lil-code.passphrase encrypt - -")
+            "--user --name=miso.passphrase encrypt - -")
                 test "$(wc -c | tr -d ' ')" = 31
                 printf fixture-encrypted ;;
-            "--user --name=lil-code.passphrase decrypt - -")
+            "--user --name=miso.passphrase decrypt - -")
                 test "$(cat)" = fixture-encrypted
                 printf '%s' 'synthetic-unlock-fixture' ;;
             *) exit 1 ;;
@@ -96,9 +96,9 @@ fn setup() -> (TempDir, Service) {
             "journal",
             r#"
             test "$1" = --user
-            echo "Lil Code is starting"
+            echo "Miso is starting"
             echo "unexpected private provider data"
-            echo "Lil Code is listening on loopback"
+            echo "Miso is listening on loopback"
         "#,
         ),
     };
@@ -210,7 +210,7 @@ async fn service_install_authenticated_status_and_uninstall_preserve_profile() {
     );
     assert_eq!(
         s.logs(50).await.unwrap(),
-        ["Lil Code is starting", "Lil Code is listening on loopback"]
+        ["Miso is starting", "Miso is listening on loopback"]
     );
     for path in [
         p.unit.clone(),

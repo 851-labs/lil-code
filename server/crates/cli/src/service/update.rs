@@ -18,7 +18,7 @@ use std::{
 use tempfile::{NamedTempFile, TempPath};
 use tokio::{process::Command, time::timeout};
 
-pub(super) const COMPATIBILITY: &str = "lil-code service/1 profile/1 api/1";
+pub(super) const COMPATIBILITY: &str = "miso service/1 profile/1 api/1";
 const PRIOR: &str = "previous";
 const HASH: &str = "previous.sha256";
 

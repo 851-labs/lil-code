@@ -4,7 +4,7 @@
 
 use super::Scope;
 use crate::{Change, Error, Result, commit::Pending, db::Db, uid};
-use lil_code_protocol::{
+use miso_protocol::{
     Ack, CreateSection, DeleteSection, GroupThreads, MoveSection, RenameSection, SectionId, Sidebar,
 };
 

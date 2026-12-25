@@ -1,6 +1,6 @@
 import AppKit
-import LilCodeClient
-import LilCodeUI
+import MisoClient
+import MisoMacUI
 
 /// One simulated workspace per example. Provider discovery, the browser,
 /// billing and the file picker never leave the gallery.

@@ -39,7 +39,7 @@ class PackageInputs(unittest.TestCase):
 
     def test_build_requires_distribution_and_rejects_renamed_dev_before_copying(self):
         def build_app(command, *, cwd, env, check):
-            self.assertEqual(command, [cwd / "Scripts/build-app", "lil-code", "--distribution"])
+            self.assertEqual(command, [cwd / "Scripts/build-app", "miso", "--distribution"])
             self.assertTrue(check)
             path = cwd / ".build" / bundle.APP / "Contents/Info.plist"
             path.parent.mkdir(parents=True)

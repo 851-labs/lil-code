@@ -7,7 +7,7 @@ import { appendFileSync, existsSync, readFileSync, readdirSync, writeFileSync } 
 import { createInterface } from 'node:readline'
 
 assert.deepEqual(process.argv.slice(2), ['acp'])
-assert.equal(process.env.LIL_CODE_TOKEN, undefined)
+assert.equal(process.env.MISO_TOKEN, undefined)
 for (const name of ['PROJECT_CONFIG', 'CLAUDE_CODE', 'AUTOUPDATE', 'MODELS_FETCH']) {
   assert.equal(process.env['OPENCODE_DISABLE_' + name], '1')
 }

@@ -8,7 +8,7 @@ use crate::{
     db::Db,
     error::{Error, Result},
 };
-use lil_code_protocol::{
+use miso_protocol::{
     Access, Ack, Grant, Patch, Review, Snapshot, Thread, ThreadQuery, ThreadUpdate, Threads,
     ThreadsQuery,
 };
@@ -60,7 +60,7 @@ impl super::Scope<'_> {
         // Keep presentation separate from the execution owner's signed
         // thread. A later turn can update the head without undoing a rename.
         if let Some(title) = input.title {
-            if !lil_code_protocol::valid_label(&title, 200)
+            if !miso_protocol::valid_label(&title, 200)
                 || self.db.contains_credential(&title, None)?
             {
                 return Err(Error::invalid("Choose a valid conversation title"));

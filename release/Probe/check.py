@@ -27,8 +27,8 @@ def fixtures(root, app, sparkle_bin):
     args = SimpleNamespace(public_key=public, feed_url=FEED, download_prefix=DOWNLOADS)
     bundle.validate_url(FEED, rehearsal=True)
     bundle.validate_url(DOWNLOADS, rehearsal=True, prefix=True)
-    info = dict(CFBundleName="Lil Code Probe", CFBundlePackageType="APPL",
-                CFBundleIdentifier=bundle.BUNDLE_ID, CFBundleExecutable="lil-code",
+    info = dict(CFBundleName="Miso Probe", CFBundlePackageType="APPL",
+                CFBundleIdentifier=bundle.BUNDLE_ID, CFBundleExecutable="miso",
                 CFBundleShortVersionString="0.1.0", CFBundleVersion="1",
                 LSMinimumSystemVersion=bundle.MINIMUM, SUDefaultsDomain=f"org.example.probe.{uuid4()}",
                 **bundle.update_settings(FEED, public))
@@ -67,7 +67,7 @@ def fixtures(root, app, sparkle_bin):
 def compile_host(root, app, sparkle_bin):
     # Compile the package sources in isolation, without fetching dependencies or
     # writing build products into the checkout.
-    sources = bundle.ROOT / "macos/Packages/LilCodeUpdates/Sources/LilCodeUpdates"
+    sources = bundle.ROOT / "macos/Packages/MisoUpdates/Sources/MisoUpdates"
     framework = sparkle_bin.parent / "Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework"
     destination = app / bundle.FRAMEWORK
     bundle.copy_bundle(framework, destination)
@@ -76,9 +76,9 @@ def compile_host(root, app, sparkle_bin):
     swiftc = ["/usr/bin/xcrun", "--sdk", "macosx", "swiftc", "-swift-version", "6", "-O",
               "-target", "arm64-apple-macos15.0", "-F", destination.parent]
     subprocess.run([*swiftc, "-parse-as-library", "-emit-module", "-emit-library", "-static",
-                    "-module-name", "LilCodeUpdates", "-emit-module-path", root / "LilCodeUpdates.swiftmodule",
-                    "-o", root / "libLilCodeUpdates.a", *sorted(sources.glob("*.swift"))], check=True)
-    subprocess.run([*swiftc, "-I", root, "-L", root, "-lLilCodeUpdates", "-framework", "Sparkle",
+                    "-module-name", "MisoUpdates", "-emit-module-path", root / "MisoUpdates.swiftmodule",
+                    "-o", root / "libMisoUpdates.a", *sorted(sources.glob("*.swift"))], check=True)
+    subprocess.run([*swiftc, "-I", root, "-L", root, "-lMisoUpdates", "-framework", "Sparkle",
                     "-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks",
                     "-o", app / bundle.CLIENT, HERE / "main.swift"], check=True)
     subprocess.run(["/usr/bin/codesign", "--sign", "-", app], check=True)
@@ -93,7 +93,7 @@ def main():
     args = parser.parse_args()
     sparkle_bin = args.sparkle_bin.resolve(strict=True)
     original_home = Path.home().resolve()
-    with tempfile.TemporaryDirectory(prefix="lil-code-update-probe.", dir="/tmp") as temp:
+    with tempfile.TemporaryDirectory(prefix="miso-update-probe.", dir="/tmp") as temp:
         root = Path(temp).resolve()
         app = root / "Probe.app"
         for folder in ("Resources", "MacOS", "Frameworks"):

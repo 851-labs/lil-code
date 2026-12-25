@@ -7,7 +7,7 @@ mod linux;
 mod macos;
 
 use anyhow::Result;
-use lil_code_sandbox::{
+use miso_sandbox::{
     Checkout, ClaudeLogin, Launch, Network, command, contains, overlaps, private_dir,
 };
 use std::{
@@ -167,7 +167,7 @@ async fn only_granted_paths_are_available_to_the_process_tree() {
                 r#"
             set -eu
             test "$(cat fixture)" = data
-            test -z "${LIL_CODE_TOKEN:-}"
+            test -z "${MISO_TOKEN:-}"
             test -z "${CARGO_MANIFEST_DIR:-}"
             /bin/sh -c 'echo isolated > "$TMPDIR/marker"'
             if cat outside; then exit 51; fi

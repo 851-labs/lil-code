@@ -25,7 +25,7 @@ export const subscriptions: Guide = {
             ['Run a command', 'Review each command. It runs offline in a temporary project copy. The output can reach the provider. Changes in that copy disappear.'],
           ],
         },
-        'The sign-in stays with the isolated CLI. Lil Code handles [file and command requests](/subscriptions#review). Check plan limits and paid credits before sending.',
+        'The sign-in stays with the isolated CLI. Miso handles [file and command requests](/subscriptions#review). Check plan limits and paid credits before sending.',
         '**Subscription checks.** We ran six turns with the signed [Mac 0.1.0 (8) helper](/mac-preview#build-eight). Codex and Claude Code each made an approved edit and ran an offline Node test. Neither wrote files after a denial or interruption. Each profile could read only its own project, and saved reviews matched after restart.',
       ],
     },
@@ -51,7 +51,7 @@ export const subscriptions: Guide = {
       blocks: [
         'Install the native Codex CLI. Run `codex login` and choose **Sign in with ChatGPT**. Use `codex login status` to check the sign-in method.',
         'For project work, use a CLI that confirms support for [isolated dynamic tools](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/app-server/README.md#isolated-dynamic-tools-experimental). This feature is experimental in Codex 0.179.0. A working chat alone can’t confirm project support. If the CLI can’t isolate the tools, update Codex before trying again.',
-        'Lil Code requires the default private `~/.codex/auth.json` file. Only its owner should have access. A symlink, a different Codex home or a login kept only in Keychain won’t work. Check [OpenAI’s credential storage options](https://learn.chatgpt.com/docs/auth) and follow your organization’s policy.',
+        'Miso requires the default private `~/.codex/auth.json` file. Only its owner should have access. A symlink, a different Codex home or a login kept only in Keychain won’t work. Check [OpenAI’s credential storage options](https://learn.chatgpt.com/docs/auth) and follow your organization’s policy.',
         'Choose **Codex · ChatGPT** in [Mac preview build 8](/mac-preview#setup), or **Codex** in build 5. For a development server, [bind the sign-in](/accounts#using-a-local-sign-in) with `agent` set to `codex`.',
       ],
     },
@@ -60,9 +60,9 @@ export const subscriptions: Guide = {
       title: 'Sign in with Claude.ai',
       blocks: [
         'Install the official Claude Code CLI. On macOS, use the signed native executable and unlock the login Keychain. On Linux, first set the [dedicated configuration directory](/linux#providers-and-pairing) as the service user.',
-        'For project work, the CLI must support [restricted mode](https://code.claude.com/docs/en/cli-reference) and accept tools from Lil Code. The built-in shell and file tools stay disabled.',
+        'For project work, the CLI must support [restricted mode](https://code.claude.com/docs/en/cli-reference) and accept tools from Miso. The built-in shell and file tools stay disabled.',
         'Run `claude auth login --claudeai` and complete [Anthropic’s sign-in](https://code.claude.com/docs/en/authentication) in the browser. Check the account with `claude auth status --text`. A Console login uses API billing.',
-        'Choose **Claude Code** in [Mac preview build 8](/mac-preview#setup). For a development server, [bind the sign-in](/accounts#using-a-local-sign-in) with `agent` set to `claude`. Use [your own account with the unmodified CLI](https://code.claude.com/docs/en/legal-and-compliance). Never paste session tokens into Lil Code.',
+        'Choose **Claude Code** in [Mac preview build 8](/mac-preview#setup). For a development server, [bind the sign-in](/accounts#using-a-local-sign-in) with `agent` set to `claude`. Use [your own account with the unmodified CLI](https://code.claude.com/docs/en/legal-and-compliance). Never paste session tokens into Miso.',
       ],
     },
     {
@@ -78,7 +78,7 @@ export const subscriptions: Guide = {
       title: 'Reconnect a sign-in',
       blocks: [
         'If [Mac preview build 8](/mac-preview#setup) asks you to update the server for Project Coding, an older server may still be running. [Restart it from setup](/mac-preview#stop-local-server) when idle. You can keep using the same subscription.',
-        '**Claude Code shows you’re signed in.** If Lil Code still reports `reauth_required`, try a short text-only request in the official Claude Code CLI on the same computer. For example, ask “Reply with OK.” This uses your plan. Once it replies, start a new turn in Lil Code. This worked in our Mac test.',
+        '**Claude Code shows you’re signed in.** If Miso still reports `reauth_required`, try a short text-only request in the official Claude Code CLI on the same computer. For example, ask “Reply with OK.” This uses your plan. Once it replies, start a new turn in Miso. This worked in our Mac test.',
         'If the error persists or your sign-in expired, sign in again through the same CLI on the computer running the thread. Confirm the intended account and [check readiness](/accounts#checking-agent-readiness) there. A binding follows the current CLI login, even if you switch users.',
         'An existing thread keeps its billing method. To switch accounts, start a new thread. On the development server, you can [change access between turns](/protocol#start-a-thread) in the same project. Check the last reply before [retrying a message](/compatibility#retry).',
       ],
@@ -88,8 +88,8 @@ export const subscriptions: Guide = {
       title: 'Use a subscription in a development client',
       blocks: [
         'As owner, [bind the subscription](/accounts#using-a-local-sign-in) where the turn runs. An issued client token can’t spend a subscription or approve its actions. Check for `conversationAccess` and inspect both methods before sending.',
-        shell('lil-code api call server.hello', 'lil-code api describe thread.start --json', 'lil-code api describe turn.start --json'),
-        'Choose one example. Replace `a1` with your bound account ID and use a fresh request ID. Pass the JSON to `lil-code api call thread.start -` on standard input. **Sending a prompt uses your plan.** For an offline exercise, use the [test agent](/cli#account).',
+        shell('miso api call server.hello', 'miso api describe thread.start --json', 'miso api describe turn.start --json'),
+        'Choose one example. Replace `a1` with your bound account ID and use a fresh request ID. Pass the JSON to `miso api call thread.start -` on standard input. **Sending a prompt uses your plan.** For an offline exercise, use the [test agent](/cli#account).',
         '**Chat without a folder.** The account chooses the agent. No project or file access is needed.',
         {
           language: 'JSON',
@@ -115,9 +115,9 @@ export const subscriptions: Guide = {
       title: 'Review changes and tests',
       blocks: [
         'Check pending actions in `thread.read`. Review the path and contents of a `fileChange` or the exact `command`. [Approve once or decline](/turns#approve-continue-or-stop) each request. If a file changed while you were reviewing it, ask the agent to read it again.',
-        'If an edit leaves the text unchanged, Lil Code skips the write and the approval prompt. It rejects paths and commands with line breaks, control characters or hidden formatting before review.',
+        'If an edit leaves the text unchanged, Miso skips the write and the approval prompt. It rejects paths and commands with line breaks, control characters or hidden formatting before review.',
         'For a command, `cwd` identifies the source checkout. Look for `isolatedCopy: true` and `network: false`. Check [what’s in the test copy](/subscriptions#offline-tests) before relying on the result.',
-        'If the controlling device is revoked or the account is disconnected in Lil Code, the project turn is interrupted. Pending approvals disappear. Refresh the thread before deciding what to do next.',
+        'If the controlling device is revoked or the account is disconnected in Miso, the project turn is interrupted. Pending approvals disappear. Refresh the thread before deciding what to do next.',
         'Check the [saved patch](/project-tools#review-a-saved-patch) after the turn. Stopping a turn leaves earlier saves in place. If a reply is lost, [check before retrying](/compatibility#retry).',
         'Continue with `turn.start` or `remote.turn.start` using the thread ID. Project follow-ups include text from up to 32 completed turns in this branch, limited to 96 KiB of history. Restate important details from older messages.',
       ],
@@ -127,7 +127,7 @@ export const subscriptions: Guide = {
       title: 'What an offline test can use',
       blocks: [
         'Each approved command runs in a fresh copy. Use a system-installed runner such as `node --test` or a project script such as `./check`. Text scripts keep the owner’s execute permission. A New Worktree needs its own installed dependencies.',
-        'Lil Code prepares the copy before asking for approval. It discards the copy when the command finishes or if you decline or cancel. After a crash, Lil Code checks for abandoned copies the next time the [server profile](/server-lifecycle#profile) unlocks.',
+        'Miso prepares the copy before asking for approval. It discards the copy when the command finishes or if you decline or cancel. After a crash, Miso checks for abandoned copies the next time the [server profile](/server-lifecycle#profile) unlocks.',
         {
           caption: 'Limits for subscription project commands',
           columns: ['Item', 'Limit'],

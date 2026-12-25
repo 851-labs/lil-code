@@ -11,7 +11,7 @@
 mod http;
 mod openapi;
 
-pub use lil_code_runtime::{ApiReference, Control, Providers, api_reference};
+pub use miso_runtime::{ApiReference, Control, Providers, api_reference};
 pub use openapi::openapi;
 use std::{
     io,
@@ -31,7 +31,7 @@ pub async fn open(
     offline: bool,
 ) -> anyhow::Result<(axum::Router, String, Control)> {
     let (runtime, token, control) =
-        lil_code_runtime::open(profile, passphrase, providers, peer_bind, offline).await?;
+        miso_runtime::open(profile, passphrase, providers, peer_bind, offline).await?;
     Ok((http::router(runtime), token, control))
 }
 

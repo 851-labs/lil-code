@@ -6,7 +6,7 @@ import { createInterface } from "node:readline"
 
 assert.equal(process.argv[2], "app-server")
 assert.ok(process.argv.slice(3).includes('cli_auth_credentials_store="ephemeral"'))
-for (const key of ["OPENAI_API_KEY", "CODEX_API_KEY", "LIL_CODE_TOKEN"]) {
+for (const key of ["OPENAI_API_KEY", "CODEX_API_KEY", "MISO_TOKEN"]) {
   assert.equal(process.env[key], undefined)
 }
 

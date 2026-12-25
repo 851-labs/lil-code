@@ -1,8 +1,8 @@
-# Signed Lil Code preview feed
+# Signed Miso preview feed
 
 One HTTPS feed serves the default Sparkle channel. It advertises one complete
 Apple silicon DMG for macOS 15 or later. The feed binds the update to
-`com.dylanplayer.lil-code`, the configured URL and the preceding build number.
+`com.dylanplayer.miso`, the configured URL and the preceding build number.
 Sparkle signs both the final DMG and the XML. No command here publishes files.
 
 ## Keys and trust
@@ -64,6 +64,10 @@ the signed live feed must exactly match the previous build recorded in the
 app. Compare that number with the release archive before dispatch.
 Never reset the sequence to recover from a missing feed.
 
+Miso needs its own feed URL and starts there with `--first`. The feed of Lil Code
+stays at its address, byte for byte. Those apps reject a feed for another bundle ID.
+Build numbers continue from Lil Code. The first Miso build is 10 or later.
+
 Staging validates the disk image, Developer ID team, mounted app and manifest.
 The app must already contain the expected Sparkle public key, feed URL and
 strict update settings. It checks both signatures against that public key and
@@ -75,7 +79,7 @@ for [local verification](README.md#retrieve-the-handoff).
 
 1. Keep `candidate.xml` private. Once the local checks pass, the release
    operator can place the inner DMG at the signed URL. Its path is
-   `<prefix><sha256>/Lil-Code-<version>-<build>-arm64.dmg`. Refuse overwrites.
+   `<prefix><sha256>/Miso-<version>-<build>-arm64.dmg`. Refuse overwrites.
 2. Run the following read-only network check with the configured public settings.
    It fetches the signed URL, verifies length, SHA-256 and Ed25519 signature,
    then checks the live feed again to catch concurrent releases.

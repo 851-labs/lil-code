@@ -10,10 +10,8 @@ use crate::{
     threads::{self, Scope, require_owner},
     uid,
 };
-use lil_code_agents::Delivery;
-use lil_code_protocol::{
-    Access, Item, Status, SteerReceipt, SteerStatus, SteerTurn, Steering, Thread,
-};
+use miso_agents::Delivery;
+use miso_protocol::{Access, Item, Status, SteerReceipt, SteerStatus, SteerTurn, Steering, Thread};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tokio::sync::broadcast;

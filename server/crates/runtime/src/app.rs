@@ -10,7 +10,7 @@ use crate::{
     error::{Error, Result},
     tasks, terminal, threads, token,
 };
-use lil_code_transport::Transport;
+use miso_transport::Transport;
 use std::{
     collections::HashMap,
     net::SocketAddr,
@@ -36,7 +36,7 @@ pub(crate) enum Change {
 
 impl Change {
     /// Filter before publishing a refresh hint, including folderless work.
-    pub(crate) fn thread(thread: &lil_code_protocol::Thread) -> Self {
+    pub(crate) fn thread(thread: &miso_protocol::Thread) -> Self {
         Self::Thread {
             project: thread.project_id.clone(),
             account: thread.account_id.clone(),
@@ -57,7 +57,7 @@ pub(crate) struct App {
     pub(crate) terminals: terminal::Registry,
     pub(crate) mcp_slots: Semaphore,
     pub(crate) providers: Providers,
-    pub(crate) sessions: lil_code_agents::Sessions,
+    pub(crate) sessions: miso_agents::Sessions,
     pub(crate) running: Mutex<HashMap<String, CancellationToken>>,
     pub(crate) owner: [u8; 32],
     pub(crate) bus: broadcast::Sender<Change>,
@@ -163,7 +163,7 @@ pub async fn open(
         "Keep the profile separate from the Claude Code login"
     );
     let db = Db::open(profile, passphrase)?;
-    lil_code_agents::recover_codex_logins(db.profile())?;
+    miso_agents::recover_codex_logins(db.profile())?;
     crate::worker::scratch::recover(db.profile())?;
     threads::recover(&db).map_err(|_| anyhow::anyhow!("Profile recovery failed"))?;
     let address = devices::address(&db, peer_bind)

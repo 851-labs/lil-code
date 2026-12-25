@@ -1,15 +1,15 @@
 #!/usr/bin/python3 -IS
-r"""Replay Google GenerateContent locally through Lil Code's real ACP workers.
+r"""Replay Google GenerateContent locally through Miso's real ACP workers.
 
     python3 -IB crates/cli/tests/system/bench/extra/installed.py \
-        --binary target/release/lil-code --gemini /path/to/bundle/gemini.js \
+        --binary target/release/miso --gemini /path/to/bundle/gemini.js \
         --antigravity /path/to/antigravity --sessions 2 --turns 3
 
 Run unprivileged on Linux with nested Bubblewrap, Python 3.11+ and /usr/bin/node
 20+. Supply either or both trusted releases. Use the dedicated extracted
 gemini-cli-bundle.zip directory (v0.74.0) and the native CLI (1.5.32).
 The test never downloads or signs in. A private namespace hosts a loopback
-fixture. The actual worker still runs in Lil Code's own nested sandbox.
+fixture. The actual worker still runs in Miso's own nested sandbox.
 The last sample per conversation follows a clean service restart. Timings
 include the bridge, CLI, loopback model and HTTP/SSE refresh, excluding boot.
 Warm means a follow-up before restart. Launch counts measure actual process reuse.

@@ -1,4 +1,4 @@
-/// Running `lil-code service …`. Private values travel only through its standard input.
+/// Running `miso service …`. Private values travel only through its standard input.
 namespace live
 
 /// Runs one short controller command. The server it starts looks after itself.
@@ -8,7 +8,7 @@ pub shareable service Helper {
 
 const HELPER_DEADLINE_NS: u64 = 75_000_000_000
 
-/// The `lil-code` program that came with this app.
+/// The `miso` program that came with this app.
 pub layer Helper.Program(move path: str): Helper needs { std.sys.Fs, std.sys.Process } {
     fn invoke(args: Vec<str>, input: str) -> str fails { Failure } {
         check_program(path)?

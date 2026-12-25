@@ -2,7 +2,7 @@
 //! deserializing a command, and run history survives task deletion.
 
 use crate::{Db, Error, Result, SqlResult};
-use lil_code_protocol::{TaskRun, TaskRuns};
+use miso_protocol::{TaskRun, TaskRuns};
 use rusqlite::{OptionalExtension, params};
 use serde::de::DeserializeOwned;
 

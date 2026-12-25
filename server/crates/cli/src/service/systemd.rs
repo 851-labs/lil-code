@@ -82,7 +82,7 @@ impl Service {
             "User credential operation failed. Check systemd 256+ and systemd-creds --user support";
         let mut child = self
             .command(&self.tools.credentials)
-            .args(["--user", "--name=lil-code.passphrase", operation, "-", "-"])
+            .args(["--user", "--name=miso.passphrase", operation, "-", "-"])
             .stdin(Stdio::piped())
             .spawn()
             .context(ERROR)?;
@@ -155,7 +155,7 @@ impl Service {
             .context(MANAGER_ERROR)?;
         ensure!(
             status.success(),
-            "systemctl --user {action} failed. Run lil-code service logs and diagnostics"
+            "systemctl --user {action} failed. Run miso service logs and diagnostics"
         );
         Ok(())
     }

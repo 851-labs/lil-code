@@ -9,7 +9,7 @@ use crate::{
     threads::PreparedTurn,
     uid,
 };
-use lil_code_protocol::{
+use miso_protocol::{
     Binding, CreateTask, Grant, Location, Project, StartThread, TaskInfo, TaskTrigger, TriggerTask,
 };
 use std::path::Path;
@@ -65,10 +65,10 @@ impl StoredTask {
 
         // No owner token, native session or permission to answer approvals.
         let mut scopes = vec!["run".into()];
-        if task.access != lil_code_protocol::Access::None {
+        if task.access != miso_protocol::Access::None {
             scopes.push("fileRead".into());
         }
-        if task.access == lil_code_protocol::Access::Edit {
+        if task.access == miso_protocol::Access::Edit {
             scopes.push("fileWrite".into());
         }
         let grant = Grant {

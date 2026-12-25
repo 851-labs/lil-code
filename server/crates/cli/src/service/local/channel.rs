@@ -5,7 +5,7 @@ use super::MAX_INPUT;
 use crate::serve::Launch;
 use anyhow::{Context, Result, anyhow, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use lil_code_protocol::HTTP_VERSION;
+use miso_protocol::HTTP_VERSION;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::net::{Ipv4Addr, SocketAddrV4};
 use tokio::{

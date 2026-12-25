@@ -20,7 +20,7 @@ from uuid import uuid4
 HERE = Path(__file__).resolve().parent
 HTTP = runpy.run_path(str(HERE / "live.py"))
 wait = runpy.run_path(str(HERE / "versions.py"))["wait"]
-HELPER = Path("Contents/Helpers/lil-code")
+HELPER = Path("Contents/Helpers/miso")
 
 
 class Busy(RuntimeError):
@@ -44,8 +44,8 @@ class App:
 
     def __init__(self, root):
         self.root = root
-        self.bundle = root / "Applications/Lil Code.app"
-        self.profile = root / "Library/Application Support/Lil Code/Local Server/profile"
+        self.bundle = root / "Applications/Miso.app"
+        self.profile = root / "Library/Application Support/Miso/Local Server/profile"
         self.env = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": str(root), "TMPDIR": str(root)}
         self.auth = dict(controlKey=secrets.token_urlsafe(32))
         self.launch = dict(self.auth, passphrase=secrets.token_urlsafe(32))
@@ -208,13 +208,13 @@ def exercise_work(app, project, shell_project, reader, *, replacement):
             assert not done["pending"] and reply["ok"]
             receipt, pending = pending, None
 
-        command = b64encode(b"printf '%s%s\\n' lil- survived\n").decode()
+        command = b64encode(b"printf '%s%s\\n' miso- survived\n").decode()
         app.owner("terminal.input", requestId="send", terminalId=terminal, dataBase64=command)
         deadline = time.monotonic() + 5
         while True:
             frame = app.owner("terminal.read", terminalId=terminal, cursor=0)
             assert frame["terminal"]["running"]
-            if b"lil-survived" in b64decode(frame["dataBase64"]).splitlines():
+            if b"miso-survived" in b64decode(frame["dataBase64"]).splitlines():
                 break
             if time.monotonic() > deadline:
                 raise RuntimeError("no output from surviving terminal")
@@ -232,7 +232,7 @@ def exercise_work(app, project, shell_project, reader, *, replacement):
 
 def check(root, older, current, *, planned):
     app = App(root)
-    update = root / "Update/Lil Code.app"
+    update = root / "Update/Miso.app"
     stage(app.bundle, older)
     stage(update, current)
     with app.running():
@@ -271,10 +271,10 @@ def check(root, older, current, *, planned):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--older", type=Path, required=True)
-    parser.add_argument("--current", type=Path, default=Path("target/debug/lil-code"))
+    parser.add_argument("--current", type=Path, default=Path("target/debug/miso"))
     args = parser.parse_args()
     if not __debug__ or filecmp.cmp(args.older, args.current, shallow=False):
         parser.error("Use two distinct trusted helper builds with Python assertions enabled")
     for planned in (True, False):
-        with tempfile.TemporaryDirectory(prefix="lil-code-upgrade-") as home:
+        with tempfile.TemporaryDirectory(prefix="miso-upgrade-") as home:
             check(Path(home).resolve(), args.older, args.current, planned=planned)

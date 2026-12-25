@@ -14,15 +14,15 @@ import check_client
 
 class ClientTests(unittest.TestCase):
     def test_dev_isolation_and_update_safeguards_must_run(self):
-        self.assertIn("LilCodeLiveTests.devNeverConstructsTheUpdateController()", check_client.LIVE)
+        self.assertIn("MisoLiveTests.devNeverConstructsTheUpdateController()", check_client.LIVE)
         for name in ("onlyTheDistributionIDSelectsTheProductionProfile()",
                      "productionUpgradePreservesThePreviousProfile()",
                      "existingUsersSeeTheReconnectNoticeOnlyOnFirstRun()",
                      "independentMenusAndDefaults()",
                      "bothInstallationsRestoreTheirOwnSelectionsAndDraftsForTheSameScope()",
                      "simultaneousBundledHelpersReconnectAndRestartIndependently()"):
-            self.assertIn("LilCodeLiveTests.InstallationTests." + name, check_client.LIVE)
-        self.assertIn("LilCodeUpdatesTests.unconfiguredBuildsDevAndPixelbookStayOffline()",
+            self.assertIn("MisoLiveTests.InstallationTests." + name, check_client.LIVE)
+        self.assertIn("MisoUpdatesTests.unconfiguredBuildsDevAndPixelbookStayOffline()",
                       check_client.UPDATES)
 
     def test_each_subscription_project_case_must_run(self):
@@ -47,7 +47,7 @@ class ClientTests(unittest.TestCase):
             "SubscriptionAppTests.oneClickOpensChatsAndIsolatesProjectDraftsAcrossWindows()",
             "ApplicationFlowTests.explicitAPIAccountReopensTrustedProjectThreadAndDraft()",
         ):
-            self.assertIn("LilCodeLiveTests." + case, check_client.LIVE)
+            self.assertIn("MisoLiveTests." + case, check_client.LIVE)
 
         cases = {}
         for test in check_client.LIVE:
@@ -60,7 +60,7 @@ class ClientTests(unittest.TestCase):
                      "codexChatGPTNewWorktreeWithBundledHelper()",
                      "claudeCodeTrustedProjectWithBundledHelper()",
                      "claudeCodeTrustedProjectWithScriptedServer()"):
-            self.assertIn("LilCodeLiveTests.SubscriptionProjectTests." + name, cases)
+            self.assertIn("MisoLiveTests.SubscriptionProjectTests." + name, cases)
         for required in sorted(check_client.LIVE):
             others = "".join(row for test, row in cases.items() if test != required)
             for outcome in ("missing", "skipped", "failure"):
@@ -97,11 +97,11 @@ class ClientTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             events = Path(directory) / "events.jsonl"
             events.write_text("\n".join([
-                event("LilCodeClientTests/TitleTests.swift", 34),
-                event("LilCodeClientTests/TitleTests.swift", 34),
-                event("LilCodeClientTests/../private.swift", 9),
-                event("LilCodeClientTests/TitleTests.swift", "private"),
-                event("LilCodeClientTests/Other.swift", 1, False),
+                event("MisoClientTests/TitleTests.swift", 34),
+                event("MisoClientTests/TitleTests.swift", 34),
+                event("MisoClientTests/../private.swift", 9),
+                event("MisoClientTests/TitleTests.swift", "private"),
+                event("MisoClientTests/Other.swift", 1, False),
                 '{"payload":{}}', 'truncated private',
             ]))
             report = StringIO('<testsuite><testcase classname="A" name="one()">'
@@ -110,7 +110,7 @@ class ClientTests(unittest.TestCase):
             with self.assertRaises(ValueError) as error:
                 check_client.check_results(report, set(), events)
             self.assertEqual(str(error.exception),
-                             "Failed Swift tests A.one(), B.two(), LilCodeClientTests/TitleTests.swift:34")
+                             "Failed Swift tests A.one(), B.two(), MisoClientTests/TitleTests.swift:34")
 
     @patch("check_client.helper.export_source")
     @patch("check_client.bundle.verify_package")
@@ -131,7 +131,7 @@ class ClientTests(unittest.TestCase):
         revision = "a" * 40
         verify.return_value = dict(revision=revision, feedURL=None, publicEDKey=None)
         with tempfile.TemporaryDirectory() as directory, patch.dict(
-                os.environ, LIL_CODE_TEST_HELPER="wrong", PROVIDER_TOKEN="private"):
+                os.environ, MISO_TEST_HELPER="wrong", PROVIDER_TOKEN="private"):
             package = Path(directory)
             binary = package / bundle.APP / bundle.HELPER
             binary.parent.mkdir(parents=True)
@@ -140,13 +140,13 @@ class ClientTests(unittest.TestCase):
             root = export.call_args.args[1]
             export.assert_called_once_with(revision, root)
             client, live, updates = run.call_args_list
-            self.assertEqual(client.args[1:3], ("LilCodeClientTests", check_client.CLIENT))
-            self.assertIn("LilCodeClientTests.MarkdownReplyTests.nativeSelectionCentersEachLineWithoutRaisingCopiedText()",
+            self.assertEqual(client.args[1:3], ("MisoClientTests", check_client.CLIENT))
+            self.assertIn("MisoClientTests.MarkdownReplyTests.nativeSelectionCentersEachLineWithoutRaisingCopiedText()",
                           check_client.CLIENT)
-            self.assertNotIn("LIL_CODE_TEST_HELPER", client.args[-1])
-            self.assertEqual(live.args[1:3], ("LilCodeLiveTests", check_client.LIVE))
-            self.assertEqual(live.args[-1]["LIL_CODE_TEST_HELPER"], str(binary.resolve()))
-            self.assertNotIn("LIL_CODE_TEST_HELPER", updates.args[-1])
+            self.assertNotIn("MISO_TEST_HELPER", client.args[-1])
+            self.assertEqual(live.args[1:3], ("MisoLiveTests", check_client.LIVE))
+            self.assertEqual(live.args[-1]["MISO_TEST_HELPER"], str(binary.resolve()))
+            self.assertNotIn("MISO_TEST_HELPER", updates.args[-1])
             for call in (client, live, updates):
                 self.assertNotIn("PROVIDER_TOKEN", call.args[-1])
                 self.assertEqual(Path(call.args[-1]["HOME"]).parent, root)

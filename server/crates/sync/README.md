@@ -1,4 +1,4 @@
-# lil-code-sync
+# miso-sync
 
 Handles pairing invitations, signed device membership and the rules for exchanging changes between paired devices.
 

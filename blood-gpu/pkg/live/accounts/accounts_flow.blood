@@ -146,7 +146,7 @@ priv fn panel_failure(f: Failure) -> PanelOrder {
     match f {
         .Setup(.SignInRequired(provider)) => .Act(.SignInRequired(provider))
         .Setup(.MissingTool(provider)) => .Error(model.SetupError { message: f.message(), missing_tool: .Some(provider) })
-        .Setup(.OldServer) | .Service(.Configuration) => .Error(model.SetupError { message: "Lil Code can’t verify this server for an idle stop. Ask its owner to stop it, then retry." })
+        .Setup(.OldServer) | .Service(.Configuration) => .Error(model.SetupError { message: "Miso can’t verify this server for an idle stop. Ask its owner to stop it, then retry." })
         _ => .Error(model.SetupError { message: f.setup_message() })
     }
 }

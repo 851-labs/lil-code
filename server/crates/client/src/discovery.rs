@@ -1,7 +1,7 @@
 //! Explicit HTTP discovery for one connection and one bearer token.
 
 use crate::{Client, Error, Result};
-use lil_code_protocol::{
+use miso_protocol::{
     Catalog, Empty, Grant, Hello,
     methods::{API_LIST, CLIENT_CURRENT, Method, SERVER_HELLO},
 };

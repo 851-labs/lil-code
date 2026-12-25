@@ -34,7 +34,7 @@ class HandoffTests(unittest.TestCase):
         self.payload = b"image"
         self.stage = self.root / "actual"
         self.stage.mkdir()
-        self.image = self.stage / "Lil-Code-0.1.0-7-arm64.dmg"
+        self.image = self.stage / "Miso-0.1.0-7-arm64.dmg"
         self.image.write_bytes(self.payload)
         self.update = appcast.Update("0.1.0", 7, 0, bundle.sha256(self.image), len(self.payload), "A" * 86 + "==")
         self.manifest = dict(self.actual, diskImage=self.image.name, diskImageSHA256=self.update.sha256,

@@ -19,7 +19,7 @@ mod validate;
 mod wire;
 
 use crate::{Db, Error, Result, SqlResult};
-use lil_code_protocol::{Patch, Thread};
+use miso_protocol::{Patch, Thread};
 use rusqlite::params;
 use std::collections::BTreeSet;
 

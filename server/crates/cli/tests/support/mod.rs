@@ -18,7 +18,7 @@ pub(crate) struct Server {
 
 impl Server {
     pub(crate) fn command(profile: &Path) -> Command {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_lil-code"));
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_miso"));
         cmd.env_clear()
             .args(["serve", "--profile"])
             .arg(profile)
@@ -32,7 +32,7 @@ impl Server {
             .stdout(Stdio::piped())
             .kill_on_drop(true)
             .spawn()
-            .expect("start isolated lil-code server");
+            .expect("start isolated miso server");
         child
             .stdin
             .take()

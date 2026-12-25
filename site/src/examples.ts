@@ -73,7 +73,7 @@ export const clientSource = readClient + '\n\n' + watchClient + '\n'
 // Keep the command and JSON together. Long arguments use shell-safe multiline
 // quoting so copying a wrapped example preserves the exact request.
 export function call(method: string, params: Record<string, unknown> = {}) {
-  const command = 'lil-code api call ' + method
+  const command = 'miso api call ' + method
   const compact = JSON.stringify(params)
   const json = command.length + compact.length <= 36 ? compact : JSON.stringify(params, null, 2)
   return command + " '" + json.replaceAll("'", "'\\''") + "'"
@@ -83,12 +83,12 @@ export function shell(...lines: string[]): Example {
   return { language: 'Shell', code: lines.join('\n') }
 }
 
-const freshProfile = 'profile=$(mktemp -d "${TMPDIR:-/tmp}/lil-code-dev.XXXXXXXX") &&'
+const freshProfile = 'profile=$(mktemp -d "${TMPDIR:-/tmp}/miso-dev.XXXXXXXX") &&'
 
 export const serviceExamples = {
   discover: shell(
     freshProfile,
-    'lil-code service discover --profile "$profile"',
+    'miso service discover --profile "$profile"',
   ),
   ensure: {
     language: 'Python',
@@ -100,7 +100,7 @@ def service(args, *records):
         json.dumps(r) + "\\n" for r in records
     )
     result = run(
-        ["lil-code", "service", *args],
+        ["miso", "service", *args],
         input=data, text=True,
         capture_output=True, check=True,
     )
@@ -153,23 +153,23 @@ def ensure(profile, key, passphrase=None):
 
 export const examples = {
   build: shell('cd server', 'cargo build --locked', 'export PATH="$PWD/target/debug:$PATH"'),
-  serve: shell(freshProfile, 'lil-code serve --profile "$profile"'),
-  servePeer: shell(freshProfile, 'lil-code serve --peer-bind 192.168.1.20:47890 --profile "$profile"'),
+  serve: shell(freshProfile, 'miso serve --profile "$profile"'),
+  servePeer: shell(freshProfile, 'miso serve --peer-bind 192.168.1.20:47890 --profile "$profile"'),
   inspect: {
     language: 'Shell',
     code: `{
   printf 'Local URL: '
-  read -r LIL_CODE_URL
+  read -r MISO_URL
   printf 'Session token: '
-  read -rs LIL_CODE_TOKEN
+  read -rs MISO_TOKEN
   printf '\\n'
-  export LIL_CODE_URL LIL_CODE_TOKEN
-  lil-code api call server.hello '{}'
-  lil-code api describe project.list
+  export MISO_URL MISO_TOKEN
+  miso api call server.hello '{}'
+  miso api describe project.list
 }`,
   },
-  discover: shell('lil-code api list'),
-  describeTurn: { language: 'Shell', code: 'lil-code api describe turn.start' },
+  discover: shell('miso api list'),
+  describeTurn: { language: 'Shell', code: 'miso api describe turn.start' },
   sidebar: shell(
     call('client.current'),
     call('agent.list'),

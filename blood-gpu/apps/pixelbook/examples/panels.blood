@@ -1,4 +1,4 @@
-/// Window Panels: the whole Lil Code window on the simulated client.
+/// Window Panels: the whole Miso window on the simulated client.
 namespace pixelbook.examples.panels
 
 pub fn story() -> pixelbook.Story {

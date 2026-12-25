@@ -1,7 +1,7 @@
 //! This device's private binding maps one agent to one profile ID.
 //! No native login file or provider token is stored or copied here.
 
-use lil_code_protocol::{Account, AccountAuth, BindAccount};
+use miso_protocol::{Account, AccountAuth, BindAccount};
 
 use super::{Profile, account_mismatch, account_view, key_agent, profile};
 use crate::{

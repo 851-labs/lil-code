@@ -7,7 +7,7 @@ use super::{
     },
 };
 use crate::{Error, Result};
-use lil_code_protocol::FileSaved;
+use miso_protocol::FileSaved;
 use rustix::fs::{AtFlags, Mode, OFlags, RenameFlags, openat, renameat_with, unlinkat};
 use std::{
     fs::{File, Permissions},
@@ -156,7 +156,7 @@ struct Staged<'a> {
 
 impl<'a> Staged<'a> {
     fn new(parent: &'a File) -> Result<Self> {
-        let name = format!(".lil-code-{}", uuid::Uuid::new_v4());
+        let name = format!(".miso-{}", uuid::Uuid::new_v4());
         let flags =
             OFlags::RDWR | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
         let file = openat(parent, &name, flags, Mode::RUSR | Mode::WUSR).map_err(io)?;

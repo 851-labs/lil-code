@@ -1,4 +1,4 @@
-# lil-code-server
+# miso-server
 
 Listens on loopback, accepts HTTP requests and streams change notifications to clients. It translates application errors into HTTP responses.
 

@@ -2,7 +2,7 @@
 //! the stream as UTF-8. A PTY can emit arbitrary bytes, including NULs.
 use crate::{Error, Result};
 use base64::{Engine, engine::general_purpose::STANDARD};
-use lil_code_protocol::{Terminal, TerminalOutput};
+use miso_protocol::{Terminal, TerminalOutput};
 use zeroize::Zeroizing;
 
 const HISTORY: usize = 256 * 1024;

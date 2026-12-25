@@ -77,11 +77,7 @@ impl Group {
         }
         let address = self.members().get(self.founder()).ok_or(Error::Forbidden)?;
         let secret = Zeroizing::new(B64.encode(entropy));
-        let code = format!(
-            "lil-code:1:{}:{address}:{}",
-            self.founder(),
-            secret.as_str()
-        );
+        let code = format!("miso:1:{}:{address}:{}", self.founder(), secret.as_str());
         let pending = PendingInvite {
             digest: *blake3::hash(secret.as_bytes()).as_bytes(),
             expires: now.checked_add(LIFETIME_MS).ok_or(Error::InvalidState)?,
@@ -147,7 +143,7 @@ impl<'a> Redemption<'a> {
             return Err(Error::PairingFailed);
         }
         let parts: Vec<_> = code.trim().split(':').collect();
-        let ["lil-code", "1", founder, ip, port, secret] = parts.as_slice() else {
+        let ["miso", "1", founder, ip, port, secret] = parts.as_slice() else {
             return Err(Error::PairingFailed);
         };
         if *founder == local || device_key(founder).is_none() || secret.len() != SECRET_LENGTH {

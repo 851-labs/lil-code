@@ -9,7 +9,7 @@ use super::{
 };
 use anyhow::{Context, Result, ensure};
 use futures_util::future::BoxFuture;
-use lil_code_protocol::{InteractionEvent, PlanStep};
+use miso_protocol::{InteractionEvent, PlanStep};
 use serde_json::Value;
 use std::io::{self, ErrorKind};
 use tokio::{
@@ -20,7 +20,7 @@ use zeroize::Zeroizing;
 
 pub(super) struct Peer {
     pub(super) provider: Provider,
-    pub(super) access: lil_code_protocol::Access,
+    pub(super) access: miso_protocol::Access,
     pub(super) filter: Filter,
     pub(super) metadata: MetadataGuard,
     pub(super) pipes: Pipes,

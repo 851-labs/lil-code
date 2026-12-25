@@ -5,9 +5,9 @@ use super::{
     files::{Paths, check_dir, publish, read_private, uid},
 };
 use anyhow::{Context, Result, ensure};
-use lil_code::{Control, Loopback};
-use lil_code_client::Client;
-use lil_code_protocol::{Empty, methods::SERVER_HELLO};
+use miso::{Control, Loopback};
+use miso_client::Client;
+use miso_protocol::{Empty, methods::SERVER_HELLO};
 use serde::{Deserialize, Serialize};
 use std::{env, fs, time::Duration};
 use subtle::ConstantTimeEq;
@@ -19,12 +19,12 @@ use tokio::{
 };
 use zeroize::Zeroizing;
 
-const START: &str = "Lil Code is starting";
-const READY: &str = "Lil Code is listening on loopback";
-const EXIT: &str = "Lil Code stopped";
-const BUSY: &str = "Lil Code refused to stop during active work";
+const START: &str = "Miso is starting";
+const READY: &str = "Miso is listening on loopback";
+const EXIT: &str = "Miso stopped";
+const BUSY: &str = "Miso refused to stop during active work";
 const ERROR: &str =
-    "Lil Code startup failed. Check profile access, encrypted credential and peer address";
+    "Miso startup failed. Check profile access, encrypted credential and peer address";
 pub(super) const MESSAGES: &[&str] = &[START, READY, EXIT, BUSY, ERROR];
 
 #[derive(Deserialize, Serialize)]
@@ -110,10 +110,10 @@ impl Paths {
     ) -> Result<()> {
         check_dir(&self.runtime, true)?;
         crate::serve::resolve_executables([&mut config.gemini, &mut config.antigravity])?;
-        let (router, token, control) = lil_code::open(
+        let (router, token, control) = miso::open(
             &config.profile,
             &password,
-            lil_code::Providers {
+            miso::Providers {
                 claude: config.claude,
                 gh: config.gh,
                 codex: config.codex,

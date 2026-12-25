@@ -2,8 +2,8 @@
 
 use anyhow::{Result, ensure};
 use clap::Subcommand;
-use lil_code_client::Client;
-use lil_code_protocol::{
+use miso_client::Client;
+use miso_protocol::{
     Invite, Join,
     methods::{DEVICE_INVITE, DEVICE_JOIN},
 };

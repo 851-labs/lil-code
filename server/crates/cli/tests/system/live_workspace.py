@@ -177,7 +177,7 @@ def main():
     parser.add_argument("--allow-inference", action="store_true", required=True)
     args = parser.parse_args()
     try:
-        with tempfile.TemporaryDirectory(prefix="lil-workspace-") as directory:
+        with tempfile.TemporaryDirectory(prefix="miso-workspace-") as directory:
             root = Path(directory).resolve()
             folder = root / "project"
             marker = "READ_" + secrets.token_hex(6)

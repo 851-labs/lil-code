@@ -1,8 +1,8 @@
 //! The public router served directly, without a CLI or a provider.
 #![forbid(unsafe_code)]
 
-use lil_code_protocol::{Devices, Failure, Hello, Issued};
-use lil_code_server::{Control, Loopback};
+use miso_protocol::{Devices, Failure, Hello, Issued};
+use miso_server::{Control, Loopback};
 use reqwest::{Client, RequestBuilder, Response, StatusCode, header};
 use serde_json::json;
 use std::{
@@ -28,7 +28,7 @@ impl Server {
     }
 
     async fn open(root: TempDir, peer_bind: Option<SocketAddr>, offline: bool) -> Self {
-        let (router, owner, control) = lil_code_server::open(
+        let (router, owner, control) = miso_server::open(
             &root.path().join("profile"),
             "isolated http tests",
             Default::default(),

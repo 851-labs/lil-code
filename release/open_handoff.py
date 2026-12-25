@@ -76,7 +76,7 @@ def verify(args, password):
     require(not args.image.is_symlink() and args.image.is_file()
             and 0 < args.image.stat().st_size <= 2 * appcast.MAX_IMAGE, "Expected a local disk image")
     output = bundle.check_output(args.output)
-    with tempfile.TemporaryDirectory(prefix=".lil-code-unseal-", dir=output.parent) as tmp:
+    with tempfile.TemporaryDirectory(prefix=".miso-unseal-", dir=output.parent) as tmp:
         root = Path(tmp)
         image = root / "handoff.dmg"
         shutil.copyfile(args.image, image)
@@ -84,7 +84,7 @@ def verify(args, password):
             require(bundle.sha256(image) == args.image_sha256, "Unexpected encrypted image SHA-256")
         stage = root / "stage"
         stage.mkdir(mode=0o700)
-        name = f"Lil-Code-{args.version}-{args.build}-arm64.dmg"
+        name = f"Miso-{args.version}-{args.build}-arm64.dmg"
         _extract(image, stage, name, password)
         update = _verify(stage, args)
         stage.rename(bundle.check_output(output))
@@ -108,7 +108,7 @@ def main():
     require(not sys.stdin.isatty(), "Pass the handoff password via stdin")
     password = sys.stdin.buffer.read(66).removesuffix(b"\n")
     update = verify(args, password)
-    print(f"Verified Lil Code {update.version} ({update.build}), {update.size} bytes, SHA-256 {update.sha256}")
+    print(f"Verified Miso {update.version} ({update.build}), {update.size} bytes, SHA-256 {update.sha256}")
     print(f"Signed enclosure URL {update.url(args)}")
 
 

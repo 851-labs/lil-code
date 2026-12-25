@@ -1,7 +1,7 @@
 use super::{Inbox, Queue, advance, authorize_run, settle, steering};
 use crate::{App, Providers, db::Db};
 use futures_util::FutureExt;
-use lil_code_protocol::{Access, Grant, Status, Thread};
+use miso_protocol::{Access, Grant, Status, Thread};
 use serde_json::{Value, json};
 
 fn fixture(owner: &str) -> Thread {

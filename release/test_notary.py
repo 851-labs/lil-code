@@ -53,9 +53,9 @@ class SigningTests(unittest.TestCase):
         self.output = self.root / "signed"
         self.env = dict(
             GITHUB_ACTIONS="true", GITHUB_EVENT_NAME="workflow_dispatch",
-            GITHUB_REPOSITORY="851-labs/lil-code", GITHUB_REF="refs/heads/main",
+            GITHUB_REPOSITORY="851-labs/miso", GITHUB_REF="refs/heads/main",
             GITHUB_REF_PROTECTED="true", GITHUB_SHA=REVISION, GITHUB_WORKFLOW_SHA=REVISION,
-            GITHUB_WORKFLOW_REF="851-labs/lil-code/.github/workflows/mac-preview.yml@refs/heads/main",
+            GITHUB_WORKFLOW_REF="851-labs/miso/.github/workflows/mac-preview.yml@refs/heads/main",
             RUNNER_ENVIRONMENT="github-hosted",
             APPLE_CERTIFICATE_BASE64=encoded(CERT), APPLE_CERTIFICATE_PASSWORD=PASSWORD,
             APPLE_API_KEY_BASE64=encoded(API_KEY), APPLE_API_KEY_ID="TESTKEY001",
@@ -210,7 +210,7 @@ class SigningTests(unittest.TestCase):
     def test_dispatch_and_secrets_checked_before_running_tools(self):
         for env in [
             {"GITHUB_REF": "refs/heads/feature"}, {"GITHUB_REF_PROTECTED": "false"},
-            {"GITHUB_REPOSITORY": "fork/lil-code"}, {"GITHUB_SHA": "f" * 40},
+            {"GITHUB_REPOSITORY": "fork/miso"}, {"GITHUB_SHA": "f" * 40},
             {"GITHUB_EVENT_NAME": "push"}, {"GITHUB_EVENT_NAME": "pull_request"},
             {"GITHUB_WORKFLOW_REF": "another-workflow"}, {"GITHUB_WORKFLOW_SHA": "f" * 40},
             {"RUNNER_ENVIRONMENT": "self-hosted"},
@@ -351,7 +351,7 @@ class SigningTests(unittest.TestCase):
     def test_artifacts_bound_to_final_stapled_image(self):
         self.stage()
         manifest = json.loads((self.output / "manifest.json").read_text())
-        image = self.output / "Lil-Code-1.2.3-4-arm64.dmg"
+        image = self.output / "Miso-1.2.3-4-arm64.dmg"
         self.assertEqual(set(self.output.iterdir()), {image, self.output / "manifest.json"})
         self.assertEqual(image.read_bytes(), b"stapled")
         self.assertEqual(manifest, dict(self.signed, teamID=TEAM, diskImage=image.name,
@@ -360,8 +360,8 @@ class SigningTests(unittest.TestCase):
         self.assertTrue(all(not path.parent.exists() for path in self.private))
 
 
-@unittest.skipUnless(sys.platform == "darwin" and os.getenv("LIL_CODE_TEST_DMG") == "1",
-                     "Set LIL_CODE_TEST_DMG=1 on macOS for a real local image")
+@unittest.skipUnless(sys.platform == "darwin" and os.getenv("MISO_TEST_DMG") == "1",
+                     "Set MISO_TEST_DMG=1 on macOS for a real local image")
 class ImageTests(unittest.TestCase):
     def test_report_runner_gatekeeper_status(self):
         state = "enabled" if notary.gatekeeper_enabled() else "disabled"

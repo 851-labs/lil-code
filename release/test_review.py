@@ -80,10 +80,10 @@ class ReviewTests(unittest.TestCase):
 
     def test_ci_rejects_untrusted_context(self):
         dispatch = dict(GITHUB_ACTIONS="true", RUNNER_ENVIRONMENT="github-hosted",
-                        GITHUB_REPOSITORY="851-labs/lil-code", GITHUB_EVENT_NAME="workflow_dispatch",
+                        GITHUB_REPOSITORY="851-labs/miso", GITHUB_EVENT_NAME="workflow_dispatch",
                         GITHUB_REF="refs/heads/main", GITHUB_REF_PROTECTED="true", GITHUB_SHA=REVISION,
                         GITHUB_WORKFLOW_SHA=REVISION,
-                        GITHUB_WORKFLOW_REF="851-labs/lil-code/.github/workflows/mac-preview.yml@refs/heads/main")
+                        GITHUB_WORKFLOW_REF="851-labs/miso/.github/workflows/mac-preview.yml@refs/heads/main")
         with patch.dict(os.environ, dispatch), patch("subprocess.run", self.run_command):
             review.smoke(APP, REVISION)
         for key in dispatch:

@@ -35,7 +35,7 @@ def setup(root, agent):
     provider.chmod(0o700)
     home = root / "home"
     login = home / (".codex/auth.json" if agent == "codex"
-                    else ".local/share/lil-code/claude/.credentials.json")
+                    else ".local/share/miso/claude/.credentials.json")
     login.parent.mkdir(parents=True)
     login.write_bytes(b"{}")
     project = root / "demo"
@@ -236,7 +236,7 @@ def main():
     parser.add_argument("role", choices=("owner", "controller"))
     parser.add_argument("--bind", type=ipaddress.IPv4Address, required=True)
     parser.add_argument("--agent", required=True, choices=("codex", "claude"))
-    parser.add_argument("--binary", type=Path, default=Path("target/debug/lil-code"))
+    parser.add_argument("--binary", type=Path, default=Path("target/debug/miso"))
     args = parser.parse_args()
     networks = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
     if not any(args.bind in ipaddress.IPv4Network(s) for s in networks):
@@ -244,7 +244,7 @@ def main():
     flags = ["--peer-bind", f"{args.bind}:0"]
     binary = args.binary.resolve(strict=True)
     os.umask(0o077)
-    with tempfile.TemporaryDirectory(prefix="lil-test-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="miso-test-") as tmp:
         root = Path(tmp).resolve()
         if args.role == "owner":
             if args.agent == "claude" and sys.platform != "linux":

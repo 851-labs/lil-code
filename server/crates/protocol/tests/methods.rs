@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use lil_code_protocol::{
+use miso_protocol::{
     Access, Account, Ack, Catalog, Decision, Empty, Location, Receipt, Remote, Respond,
     SaveAccount, StartThread, StartTurn,
     methods::{

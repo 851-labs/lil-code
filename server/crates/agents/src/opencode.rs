@@ -7,7 +7,7 @@ mod tests;
 use std::path::Path;
 
 use anyhow::Result;
-use lil_code_protocol::Access;
+use miso_protocol::Access;
 use serde_json::{Value, json};
 
 use crate::{Peer, Task, acp};
@@ -43,7 +43,7 @@ pub(super) fn configure(command: &mut tokio::process::Command, access: Access, k
         .env(
             "OPENCODE_CONFIG_CONTENT",
             json!({
-                // Lil Code already keeps the thread summary. A separate OpenCode
+                // Miso already keeps the thread summary. A separate OpenCode
                 // title request could send the prompt to another, unselected model.
                 "agents":{"title":{"disabled":true}},
                 "automations":false,"snapshots":false,"permissions":rules

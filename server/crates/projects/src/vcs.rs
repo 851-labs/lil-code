@@ -9,9 +9,7 @@ mod status;
 mod tests;
 
 use crate::{Checkout, Error, Identity, Result};
-use lil_code_protocol::{
-    GitBranch, GitBranchChange, GitCommit, GitCommitted, GitSelection, GitStatus,
-};
+use miso_protocol::{GitBranch, GitBranchChange, GitCommit, GitCommitted, GitSelection, GitStatus};
 use std::{collections::BTreeMap, path::PathBuf, process::Command, time::Instant};
 
 const CONTENT_LIMIT: u64 = 32 * 1024 * 1024;

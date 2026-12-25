@@ -1,4 +1,4 @@
-"""Expose selected Lil Code tools to one MCP stdio client. Python 3.9+, stdlib only."""
+"""Expose selected Miso tools to one MCP stdio client. Python 3.9+, stdlib only."""
 
 from contextlib import closing
 from http.client import HTTPConnection, HTTPException
@@ -82,7 +82,7 @@ def serve():
                 response = {"result": {
                     "protocolVersion": version,
                     "capabilities": {"tools": {}},
-                    "serverInfo": {"name": "lil-code-project", "version": "1"},
+                    "serverInfo": {"name": "miso-project", "version": "1"},
                 }}
             elif not ready:
                 response = error(-32600, "Complete initialization first")
@@ -109,12 +109,12 @@ def serve():
 
 
 if __name__ == "__main__":
-    url = re.fullmatch(r"http://127\.0\.0\.1:([1-9][0-9]{0,4})/?", os.getenv("LIL_CODE_URL", ""))
-    if "LIL_CODE_TOKEN" in os.environ:
-        sys.exit("Launch in a clean environment without LIL_CODE_TOKEN")
-    token = os.environ.pop("LIL_CODE_MCP_TOKEN", "")
+    url = re.fullmatch(r"http://127\.0\.0\.1:([1-9][0-9]{0,4})/?", os.getenv("MISO_URL", ""))
+    if "MISO_TOKEN" in os.environ:
+        sys.exit("Launch in a clean environment without MISO_TOKEN")
+    token = os.environ.pop("MISO_MCP_TOKEN", "")
     if not url or int(url[1]) > 65535 or not re.fullmatch(r"[\w.-]{1,256}", token, re.ASCII):
-        sys.exit("Supply a loopback LIL_CODE_URL and a private LIL_CODE_MCP_TOKEN")
+        sys.exit("Supply a loopback MISO_URL and a private MISO_MCP_TOKEN")
     if not 4 <= len(sys.argv) <= 67 or not all(
         re.fullmatch(r"[\w.-]{1,128}", arg, re.ASCII) for arg in sys.argv[1:]
     ):

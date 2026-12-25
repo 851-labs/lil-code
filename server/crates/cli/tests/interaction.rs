@@ -114,7 +114,7 @@ impl Server {
                 let state = snapshot["thread"]["status"].as_str().unwrap();
                 if state == desired {
                     let interaction = self.ok("interaction.read", turn.clone()).await;
-                    let _: lil_code_protocol::InteractionSnapshot =
+                    let _: miso_protocol::InteractionSnapshot =
                         serde_json::from_value(interaction.clone()).unwrap();
                     return (snapshot, interaction);
                 }

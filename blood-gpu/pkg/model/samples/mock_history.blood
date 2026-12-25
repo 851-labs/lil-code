@@ -3,7 +3,7 @@ namespace model
 
 /// The approval that "Cover sidebar shortcuts" waits for.
 pub fn sample_review() -> Approval {
-    Approval { id: "sidebar-tests", action: "Update Tests/SidebarTests.swift", folder: "~/Projects/lil-code" }
+    Approval { id: "sidebar-tests", action: "Update Tests/SidebarTests.swift", folder: "~/Projects/miso" }
 }
 
 pub const SNIPPET: str = """
@@ -25,8 +25,8 @@ pub fn sample_history() -> Vec<Conversation> { [
         ])
     }
     sidebar_shortcuts()
-    exchange("composer", "lil-code", "Simplify the composer", "26m", "Keep the text view mounted while switching between compact and expanded layouts.")
-    exchange("keyboard-focus", "lil-code", "Review keyboard focus", "2h", "After selecting a conversation, return focus to its editor and restore the saved selection.")
+    exchange("composer", "miso", "Simplify the composer", "26m", "Keep the text view mounted while switching between compact and expanded layouts.")
+    exchange("keyboard-focus", "miso", "Review keyboard focus", "2h", "After selecting a conversation, return focus to its editor and restore the saved selection.")
     Conversation {
         unread: true
         ..exchange("launch-time", "lil-mux", "Measure launch time", "3h", "Measure from process start to the first painted frame, then record when the terminal accepts input.")
@@ -43,7 +43,7 @@ pub fn sample_history() -> Vec<Conversation> { [
     exchange("markdown-export", "inkwell", "Markdown export", "2d", "Preserve the authored heading levels during export.")
     exchange("release-notes", "website", "Release notes", "3d", "Lead with the new shortcuts and include a short example for each.")
     exchange("changelog", "website", "Update the changelog", "4d", "Group fixes by release date.")
-    Conversation { archived: true, ..exchange("window-shortcuts", "lil-code", "Window shortcuts", "6d", "Added shortcuts to the Window menu.") }
+    Conversation { archived: true, ..exchange("window-shortcuts", "miso", "Window shortcuts", "6d", "Added shortcuts to the Window menu.") }
     Conversation { archived: true, ..exchange("pane-focus", "lil-mux", "Split pane focus", "8d", "Restore focus to the most recently used pane.") }
 ] }
 
@@ -62,7 +62,7 @@ priv fn remote(move c: Conversation) -> Conversation {
 
 priv fn pinned_threads() -> Conversation {
     let c = Conversation {
-        id: "pinned-threads", project: "lil-code", title: "Keep pinned threads first", age: "8m", pinned: true
+        id: "pinned-threads", project: "miso", title: "Keep pinned threads first", age: "8m", pinned: true
         entries: entries([
             .Prompt("Can we put pinned threads first and keep the rest in their original order?")
             .Work(.Progress("I’ll check how the sidebar orders threads and where it reads each thread’s pinned state."))
@@ -80,7 +80,7 @@ priv fn pinned_threads() -> Conversation {
 
 priv fn sidebar_shortcuts() -> Conversation {
     Conversation {
-        id: "sidebar-shortcuts", project: "lil-code", title: "Cover sidebar shortcuts", age: "4m"
+        id: "sidebar-shortcuts", project: "miso", title: "Cover sidebar shortcuts", age: "4m"
         entries: entries([
             .Prompt("Add a regression test for the new thread shortcut.")
             .Work(.Call(ToolCall { kind: .Read("SidebarTests.swift"), detail: "Found 6 tests for keyboard navigation." }))

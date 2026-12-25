@@ -1,4 +1,4 @@
-/// The Morph page: Lil Code's whole window. What is typed in the glass composer becomes the bubble in the
+/// The Morph page: Miso's whole window. What is typed in the glass composer becomes the bubble in the
 /// conversation, as one object, while everything around it makes room. Nothing here waits for anything
 /// else: send again, call the message back, close both panes or switch threads in the middle of it.
 namespace playground.morph
@@ -88,7 +88,7 @@ const ACCOUNTS: [str; 2] = ["Work", "Personal"]
 const HARNESSES: [str; 2] = ["Codex", "Claude Code"]
 const MARKS: [str; 2] = ["HarnessCodex", "HarnessClaudeCode"]
 const MODELS: [str; 2] = ["Standard", "Fast"]
-const CONTEXT: [[str; 5]; 4] = [["This Mac", "Mac mini", "", "", ""], ["lil-code", "lil-mux", "atlas", "inkwell", "website"], ["Local", "Worktree", "", "", ""], ["main", "release", "fix/keyboard-focus", "", ""]]
+const CONTEXT: [[str; 5]; 4] = [["This Mac", "Mac mini", "", "", ""], ["miso", "lil-mux", "atlas", "inkwell", "website"], ["Local", "Worktree", "", "", ""], ["main", "release", "fix/keyboard-focus", "", ""]]
 const CONTEXT_NAMES: [str; 4] = ["Host", "Project", "Location", "Branch"]
 
 fn context_symbol(which: u64, i: u64) -> str { match which { 0 => if i == 0 { "laptopcomputer" } else { "macmini" }, 1 => "folder", 2 => if i == 0 { "folder" } else { "square.stack.3d.up" }, _ => "arrow.triangle.branch" } }

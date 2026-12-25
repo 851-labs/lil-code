@@ -1,7 +1,7 @@
 //! Exercise the same two-device interface used by the runtime.
 
 use iroh::SecretKey;
-use lil_code_transport::Transport;
+use miso_transport::Transport;
 use std::{
     net::SocketAddr,
     sync::{

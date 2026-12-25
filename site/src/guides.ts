@@ -70,7 +70,7 @@ const whatSyncs: Guide = {
       blocks: [
         'Every fully paired computer automatically receives all supported accounts, including any you add later. Saved API keys travel with them. Pair only computers you trust to use those keys.',
         'A subscription can appear in the list before you sign in. To run Codex or Claude Code on the second computer, sign in there and [connect the existing account](/accounts#using-a-local-sign-in). The provider login and its [link to this device](/accounts#storage) stay local.',
-        'In [Lil Code Dev](/mac-dev#threads), right-click the [sidebar](/mac-dev#organize) and choose **Grouping → Host** to see which computer started each thread. Threads from another computer open read-only here. Return to the original computer to send a reply.',
+        'In [Miso Dev](/mac-dev#threads), right-click the [sidebar](/mac-dev#organize) and choose **Grouping → Host** to see which computer started each thread. Threads from another computer open read-only here. Return to the original computer to send a reply.',
         'Syncing a project, a saved patch or a transcript won’t copy the repository or move an active terminal. Check out the repository separately on each computer. See [pair devices](/pairing) for setup and local binding.',
       ],
     },
@@ -91,7 +91,7 @@ export const guides: Guide[] = [
     title: 'Introduction',
     group: 'Guides',
     icon: BookOpen,
-    lead: 'Lil Code runs coding agents on your computer. Work in the Mac app, use the CLI or follow a thread from a client you build yourself.',
+    lead: 'Miso runs coding agents on your computer. Work in the Mac app, use the CLI or follow a thread from a client you build yourself.',
     sections: [
       {
         id: 'first-thread',
@@ -99,7 +99,7 @@ export const guides: Guide[] = [
         blocks: [
           'A **thread** keeps a conversation together. Your prompt and the agent’s response make up one **turn**. To work with files, choose a folder as your **project** and decide [what the agent can do](/projects-and-threads#access).',
           'Ask a follow-up in the same thread to keep the investigation together. [Download the Mac preview](/mac-preview#install) to try it in your project, or explore an approval with sample data in the [Mac app tour](/mac-app).',
-          'Building from source? [Open Lil Code Dev](/mac-dev#first-run) and start typing. Choose a harness in the composer and add a project when you need one.',
+          'Building from source? [Open Miso Dev](/mac-dev#first-run) and start typing. Choose a harness in the composer and add a project when you need one.',
         ],
       },
       {
@@ -131,9 +131,9 @@ export const guides: Guide[] = [
         id: 'start',
         title: 'Try a prompt',
         blocks: [
-          'On macOS 15 or later with Swift 6, run this from the root of the [Lil Code repository](https://github.com/851-labs/lil-code). The `--simulate` flag opens the app with sample data.',
-          shell('cd macos', 'swift run lil-code --simulate'),
-          'In Lil Code, press **⌘N** and select the **lil-code** project. Leave the location on **Local**. Choose **Read only**, type “Which test covers the new thread shortcut?” and press Return.',
+          'On macOS 15 or later with Swift 6, run this from the root of the [Miso repository](https://github.com/851-labs/miso). The `--simulate` flag opens the app with sample data.',
+          shell('cd macos', 'swift run miso --simulate'),
+          'In Miso, press **⌘N** and select the **miso** project. Leave the location on **Local**. Choose **Read only**, type “Which test covers the new thread shortcut?” and press Return.',
           'Let the sample reply finish. Type a follow-up without sending it. Select another thread in the sidebar, then press **⌘[** to return. Your draft stays in the thread while the app is open.',
         ],
       },
@@ -141,7 +141,7 @@ export const guides: Guide[] = [
         id: 'approve',
         title: 'Review an edit',
         blocks: [
-          'Under **lil-code**, open **Cover sidebar shortcuts** and press **⇧⌘R**. Check the requested change to `Tests/SidebarTests.swift` and the folder shown under it.',
+          'Under **miso**, open **Cover sidebar shortcuts** and press **⇧⌘R**. Check the requested change to `Tests/SidebarTests.swift` and the folder shown under it.',
           {
             caption: 'Simulated approval outcomes',
             columns: ['Choice', 'What happens'],
@@ -176,7 +176,7 @@ export const guides: Guide[] = [
         id: 'access',
         title: 'Choose project permissions',
         blocks: [
-          '**Development builds.** A new thread starts with no project access, even after you [add a folder in Lil Code Dev](/mac-dev#add-project). Choose what the agent may do before sending. The [Mac preview 0.1.0 (8)](/mac-preview#setup) uses Local Chat and Project Coding.',
+          '**Development builds.** A new thread starts with no project access, even after you [add a folder in Miso Dev](/mac-dev#add-project). Choose what the agent may do before sending. The [Mac preview 0.1.0 (8)](/mac-preview#setup) uses Local Chat and Project Coding.',
           {
             caption: 'Project access on the development server',
             columns: ['Permission', 'What the agent can do'],
@@ -194,7 +194,7 @@ export const guides: Guide[] = [
         id: 'choose',
         title: 'Choose where edits go',
         blocks: [
-          'In [Lil Code Dev](/mac-dev#add-project), choose **Read only** or **Ask before edits and commands** in a new thread to see the location picker. **Project folder** means **Local**. The [Mac app tour](/mac-app) uses sample files.',
+          'In [Miso Dev](/mac-dev#add-project), choose **Read only** or **Ask before edits and commands** in a new thread to see the location picker. **Project folder** means **Local**. The [Mac app tour](/mac-app) uses sample files.',
           {
             caption: 'Where a new thread will run',
             columns: ['Location', 'Files available with access'],
@@ -245,9 +245,9 @@ export const guides: Guide[] = [
         id: 'connect',
         title: 'Start a private session',
         blocks: [
-          'This walkthrough uses a [foreground server](/server). If your launcher started a [managed profile](/server-lifecycle#service-api), use its private session instead. For the foreground setup, open a second private Bash or Zsh shell with `lil-code` on its path and enter the URL and owner token at the prompts.',
+          'This walkthrough uses a [foreground server](/server). If your launcher started a [managed profile](/server-lifecycle#service-api), use its private session instead. For the foreground setup, open a second private Bash or Zsh shell with `miso` on its path and enter the URL and owner token at the prompts.',
           examples.inspect,
-          'For the [Linux service](/linux), replace `lil-code api` with `lil-code service api` and skip exporting the owner token.',
+          'For the [Linux service](/linux), replace `miso api` with `miso service api` and skip exporting the owner token.',
         ],
       },
       {
@@ -319,7 +319,7 @@ export const guides: Guide[] = [
           examples.followUp,
           'Omitting `access` on a follow-up keeps the current permission. Sending `none` explicitly turns off checkout access. If another window has sent a message, `expectedHeadTurnId` lets the server reject your stale request. Refresh and check the folder and access before sending again.',
           'Read the thread to see the test agent echo `hello`. If a submission reply is lost, [check the thread before retrying](/compatibility#retry). Use the same server profile, client, method, request ID and parameters. A new request ID could start a second turn.',
-          'Keep the server open to [try the Python client](/build-a-client). When you finish, unset `LIL_CODE_TOKEN` and `LIL_CODE_URL` in the client terminal. For a foreground test server, wait until it’s idle and press Control-C in its terminal. [Managed profiles and Linux services](/server-lifecycle#safe-stop) have separate stop commands.',
+          'Keep the server open to [try the Python client](/build-a-client). When you finish, unset `MISO_TOKEN` and `MISO_URL` in the client terminal. For a foreground test server, wait until it’s idle and press Control-C in its terminal. [Managed profiles and Linux services](/server-lifecycle#safe-stop) have separate stop commands.',
         ],
       },
     ],

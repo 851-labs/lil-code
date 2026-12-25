@@ -1,4 +1,4 @@
-/// Every part of Lil Code on a page of its own, drawn by Metal: the same pages as the Swift Pixelbook.
+/// Every part of Miso on a page of its own, drawn by Metal: the same pages as the Swift Pixelbook.
 Package {
     name: "pixelbook"
     entry: "pixelbook.main"

@@ -3,7 +3,7 @@
 
 use super::{format_error, preview, project_error, stale};
 use crate::{Error, Result, db::Db, projects::checkout::identity};
-use lil_code_protocol::{
+use miso_protocol::{
     Binding, ImportSession, PreviewSession, Project, SessionPreview, SessionSource,
 };
 use rustix::fs::{Mode, OFlags, open, openat};

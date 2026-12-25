@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use lil_code_protocol::{InteractionEvent, ToolOutcome, Turn};
+use miso_protocol::{InteractionEvent, ToolOutcome, Turn};
 use serde::{Deserialize, Serialize};
 
 use super::{invalid, questions, valid_text};

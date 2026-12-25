@@ -1,5 +1,5 @@
 import AppKit
-import LilCodeClient
+import MisoClient
 
 @MainActor
 func galleryWindow(size: CGSize, story: ComponentStory) -> (NSWindow, Gallery) {

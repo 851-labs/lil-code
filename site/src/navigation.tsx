@@ -132,8 +132,8 @@ export function Header({ guide }: { guide: Guide }) {
         <button className="icon menu-button" onClick={() => setPanel('menu')} aria-label="Open navigation">
           <Menu size={21} />
         </button>
-        <Link className="brand" to="/" aria-label="Lil Code Docs home">
-          <img width="32" height="29" src="/cat.svg" alt="" />Lil Code<span>Docs</span>
+        <Link className="brand" to="/" aria-label="Miso Docs home">
+          <img width="32" height="29" src="/cat.svg" alt="" />Miso<span>Docs</span>
         </Link>
         <button className="search-button" aria-label="Search docs" onClick={() => setPanel('search')}>
           <Search size={17} /><span>Search docs</span><kbd>{/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl '}K</kbd>

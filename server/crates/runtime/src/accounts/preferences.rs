@@ -1,7 +1,7 @@
 //! Each preference is a separate shared record. A reset tombstones just
 //! that key, so unrelated edits on offline devices remain independent.
 
-use lil_code_protocol::{Preferences, SetPreference};
+use miso_protocol::{Preferences, SetPreference};
 use serde::{Deserialize, Serialize};
 
 use super::{PREFERENCE, agent_supported, invalid_record, label, profile, valid_id};

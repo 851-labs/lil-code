@@ -1,7 +1,7 @@
 //! Local ChatGPT login for a trusted, native Codex binary. No checkout,
 //! environment executors, keychain, login RPC, user config or shell. The only
 //! grant outside a private thread home is a read-only view of Codex's own
-//! default login file. Lil Code never opens or serializes that file.
+//! default login file. Miso never opens or serializes that file.
 //!
 //! Protocol baseline: openai/codex rust-v0.178.0, app-server-protocol/src/
 //! protocol/v2/{thread,turn}.rs. An empty environments list disables execution.
@@ -177,7 +177,7 @@ fn allowed_item(item: &Value, project: bool) -> bool {
 pub(super) fn validate_frame(
     frame: &Value,
     provider: &super::Provider,
-    turn: Option<lil_code_protocol::Access>,
+    turn: Option<miso_protocol::Access>,
 ) -> Result<()> {
     let native = provider.native();
     let project = turn.is_some_and(|access| provider.project(access));

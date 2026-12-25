@@ -105,9 +105,9 @@ pub(super) async fn exercise() {
         if case.starts_with("project") {
             task.provider = Provider::CodexProject;
             task.access = if case.starts_with("project-read") {
-                lil_code_protocol::Access::Read
+                miso_protocol::Access::Read
             } else {
-                lil_code_protocol::Access::Edit
+                miso_protocol::Access::Edit
             };
             if case == "project-follow-up" {
                 task.session = Some("codex-project-replay-v1".into());
@@ -217,7 +217,7 @@ impl Runtime for Capture {
         Box::pin(async {
             Ok(crate::ProjectResult {
                 text: "owner reply".into(),
-                outcome: lil_code_protocol::ToolOutcome::Completed,
+                outcome: miso_protocol::ToolOutcome::Completed,
                 summary: "Read demo.txt".into(),
             })
         })
@@ -229,7 +229,7 @@ fn seed_turn(cwd: &Path, case: &str, session: Option<String>) -> Task {
         prompt: "test message".into(),
         session,
         cwd: cwd.to_owned(),
-        access: lil_code_protocol::Access::None,
+        access: miso_protocol::Access::None,
         provider: Provider::CodexLogin,
         effort: None,
         image_urls: vec![],
@@ -250,7 +250,7 @@ async fn start_peer(mut command: Command, case: &str, capture: Capture) -> (Chil
             "--nocapture",
             "--test-threads=1",
         ])
-        .env("LIL_TEST_SCENARIO", case)
+        .env("MISO_TEST_SCENARIO", case)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
@@ -274,7 +274,7 @@ async fn start_peer(mut command: Command, case: &str, capture: Capture) -> (Chil
     .unwrap();
     let peer = Peer {
         provider: Provider::CodexLogin,
-        access: lil_code_protocol::Access::None,
+        access: miso_protocol::Access::None,
         filter: Default::default(),
         metadata: Default::default(),
         pipes: crate::peer::Pipes::Direct {

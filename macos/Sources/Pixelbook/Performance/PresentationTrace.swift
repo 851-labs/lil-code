@@ -1,5 +1,5 @@
 import Foundation
-import LilCodeTranscript
+import MisoTranscript
 import QuartzCore
 
 /// All timestamps are in the Core Animation host time domain. A nil presentation

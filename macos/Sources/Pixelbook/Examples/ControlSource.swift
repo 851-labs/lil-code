@@ -1,5 +1,5 @@
 import AppKit
-import LilCodeUI
+import MisoMacUI
 
 /// Small, copyable usage examples of the public API. Keep the gallery's
 /// measurement, mock store and "last action" feedback out of the snippets.
@@ -53,7 +53,7 @@ enum ControlSource {
     }
 
     private static func palette(_ i: Int) -> String {
-        let query = ["", "lil", "no-matches"][i]
+        let query = ["", "miso", "no-matches"][i]
         return """
             let palette = CommandPalette()
             let host = Surface()
@@ -62,7 +62,7 @@ enum ControlSource {
             palette.autoresizingMask = [.width, .height]
             let actions = [
                 PaletteAction("New Thread", icon: "square.and.pencil") { print("New") },
-                PaletteAction("lil-code", icon: "folder", hint: "Project") { print("Open") },
+                PaletteAction("miso", icon: "folder", hint: "Project") { print("Open") },
             ]
             palette.present(actions, query: "\(query)")
             """

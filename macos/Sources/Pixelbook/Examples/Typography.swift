@@ -1,12 +1,12 @@
 import AppKit
-import LilCodeClient
-import LilCodeUI
+import MisoClient
+import MisoMacUI
 
 extension ComponentStory {
     static let typography = ComponentStory(
         "typography", "Typography", "textformat",
         "Each style name uses its own font. Click a row to copy the Swift expression for that font.",
-        variants: ["System text styles", "Lil Code"],
+        variants: ["System text styles", "Miso"],
         keywords: [
             "NSFont", "markdown", "lists", "size", "weight", "font", "footer", "heading", "subheading", "caption",
             "title", "monospace",
@@ -14,7 +14,7 @@ extension ComponentStory {
     ) { index in
         index == 0
             ? TypeTable.example("System text styles", rows: TypeRow.preferred)
-            : TypeTable.example("Lil Code", rows: TypeRow.application)
+            : TypeTable.example("Miso", rows: TypeRow.application)
     }
 }
 

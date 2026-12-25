@@ -1,7 +1,7 @@
 //! Authorize host shells and coordinate them with local checkout writers.
 //! Never include shell environments, input or output in receipts or events.
 
-pub(crate) use lil_code_terminal::Registry;
+pub(crate) use miso_terminal::Registry;
 
 #[cfg(test)]
 mod tests;
@@ -12,13 +12,11 @@ use crate::{
     projects::checkout,
     sandbox, threads, uid,
 };
-use lil_code_protocol::{
+use miso_protocol::{
     Access, Ack, CloseTerminal, ListTerminals, OpenTerminal, ReadTerminal, ResizeTerminal,
     Terminal, TerminalInput, TerminalOutput, Terminals, Thread,
 };
-use lil_code_terminal::{
-    Error as TerminalError, Input, Opening, Origin, PendingInput, Session, Size,
-};
+use miso_terminal::{Error as TerminalError, Input, Opening, Origin, PendingInput, Session, Size};
 use std::{path::Path, sync::Arc};
 
 // Only publish the new session, deliver input or invalidate shells after

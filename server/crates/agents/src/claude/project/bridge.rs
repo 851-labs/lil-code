@@ -7,8 +7,8 @@ use anyhow::{Result, bail, ensure};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
-const INITIALIZE: &str = "lil-init";
-const SERVER: &str = "lilcode";
+const INITIALIZE: &str = "miso-init";
+const SERVER: &str = "miso";
 
 pub(super) fn initialize() -> Value {
     json!({"type":"control_request","request_id":INITIALIZE,"request":{"subtype":"initialize"}})

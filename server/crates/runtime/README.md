@@ -1,4 +1,4 @@
-# lil-code-runtime
+# miso-runtime
 
 Checks permissions, routes commands and coordinates turns, approvals and background work. It notifies clients after changes are committed.
 

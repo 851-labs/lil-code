@@ -1,19 +1,19 @@
 [package]
-name = "lil-code"
-description = "Local Lil Code server and command line client"
+name = "miso"
+description = "Local Miso server and command line client"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-default-run = "lil-code"
+default-run = "miso"
 
 [lints]
 workspace = true
 
 [dependencies]
-lil-code-client.workspace = true
-lil-code-protocol.workspace = true
-lil-code-server.workspace = true
+miso-client.workspace = true
+miso-protocol.workspace = true
+miso-server.workspace = true
 
 anyhow.workspace = true
 base64.workspace = true

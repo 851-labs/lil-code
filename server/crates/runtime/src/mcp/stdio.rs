@@ -2,7 +2,7 @@
 //! paged tool discovery and a single read-only invocation are supported.
 use super::{Context, MAX_TOOLS, changed, validate_tools};
 use crate::{App, Change, Error, Result, sandbox};
-use lil_code_protocol::{Grant, McpAccess, McpCall, McpCatalog, McpResult, McpTool};
+use miso_protocol::{Grant, McpAccess, McpCall, McpCatalog, McpResult, McpTool};
 use serde_json::{Value, json};
 use std::{
     fs::{File, OpenOptions},
@@ -142,7 +142,7 @@ pub(super) fn run(
             .map_err(|_| failed())?;
         #[cfg(target_os = "macos")]
         let _group =
-            lil_code_agents::Group::watch(child.id().ok_or_else(failed)?).map_err(|_| failed())?;
+            miso_agents::Group::watch(child.id().ok_or_else(failed)?).map_err(|_| failed())?;
         let mut peer = Peer {
             input: child.stdin.take().ok_or_else(failed)?,
             output: BufReader::new(child.stdout.take().ok_or_else(failed)?),
@@ -259,7 +259,7 @@ impl Peer {
                 "initialize",
                 json!({
                     "protocolVersion":VERSION,"capabilities":{},
-                    "clientInfo":{"name":"lil-code","version":env!("CARGO_PKG_VERSION")}
+                    "clientInfo":{"name":"miso","version":env!("CARGO_PKG_VERSION")}
                 }),
             )
             .await?;

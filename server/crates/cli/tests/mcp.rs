@@ -319,8 +319,8 @@ async fn external_agent_uses_only_the_selected_tools_via_stdio() {
         let mut command = Command::new("python3");
         command
             .env_clear()
-            .env("LIL_CODE_URL", url)
-            .env("LIL_CODE_MCP_TOKEN", token)
+            .env("MISO_URL", url)
+            .env("MISO_MCP_TOKEN", token)
             .env("HTTP_PROXY", "http://127.0.0.1:1")
             .args(["-I", "-S", "-B"])
             .arg(&bridge)
@@ -345,7 +345,7 @@ async fn external_agent_uses_only_the_selected_tools_via_stdio() {
         assert!(!String::from_utf8_lossy(&output.stderr).contains(denied));
     }
     let ambient = launch(token, &app.base, id)
-        .env("LIL_CODE_TOKEN", "unrelated-token")
+        .env("MISO_TOKEN", "unrelated-token")
         .output()
         .await
         .unwrap();

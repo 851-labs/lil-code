@@ -3,7 +3,7 @@ namespace live
 
 /// A connection that offers every command and never sends one.
 priv fn offering() -> Api needs { std.sys.Fs, Secrets, std.sys.Env } fails { Failure, std.sys.IoError } {
-    let folder = std.r#test.TempDir.with_prefix("lil-live")?
+    let folder = std.r#test.TempDir.with_prefix("miso-live")?
     defer std.r#test.TempDir.close_quiet(move folder)
     let a = connected(folder.path())?
     a.hello.max_request_bytes = 1000
@@ -53,7 +53,7 @@ test "real server: turns are steered, stopped, approved and never doubled" {
     provide { std.sys.Host, http.TlsNone } {
         let program = server_program()
         if program.is_empty() { return }
-        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         provide { Helper.Program(program), Secrets.Memory } {
             let p = new_profile(folder)?
@@ -90,7 +90,7 @@ test "real server: the sidebar takes each kind of edit" {
     provide { std.sys.Host, http.TlsNone } {
         let program = server_program()
         if program.is_empty() { return }
-        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         provide { Helper.Program(program), Secrets.Memory } {
             let p = new_profile(folder)?

@@ -42,7 +42,7 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-impl From<Error> for lil_code_protocol::error::Error {
+impl From<Error> for miso_protocol::error::Error {
     fn from(error: Error) -> Self {
         use Error::*;
         let message = error.message();

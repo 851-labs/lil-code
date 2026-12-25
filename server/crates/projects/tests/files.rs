@@ -1,6 +1,6 @@
 //! No server, profile or Git repository is needed for the file API.
-use lil_code_projects::{Checkout, Error, identity, safe_patch};
-use lil_code_protocol::Patch;
+use miso_projects::{Checkout, Error, identity, safe_patch};
+use miso_protocol::Patch;
 use std::{
     fs,
     os::unix::fs::{PermissionsExt, symlink},

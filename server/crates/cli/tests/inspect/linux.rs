@@ -18,7 +18,7 @@ async fn claude_replaces_its_own_login_without_making_it_a_checkout() {
     let cli = peer(temp.path());
     let server = Server::boot(&cli, &cli, None, true).await;
     let home = server._temp.path().join("home");
-    let directory = home.join(".local/share/lil-code/claude");
+    let directory = home.join(".local/share/miso/claude");
     DirBuilder::new()
         .recursive(true)
         .mode(0o700)

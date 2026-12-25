@@ -8,7 +8,7 @@ use std::{fs, os::unix::fs::symlink, path::Path};
 use support::Server;
 
 const SKILL: &str = ".agents/skills/review/SKILL.md";
-const PLUGIN: &str = ".lil-code/plugins/sample/plugin.json";
+const PLUGIN: &str = ".miso/plugins/sample/plugin.json";
 const CONTENT: &str = "---\nname: review\ndescription: >-\n  Summarize the\n  selected changes.\ncompatibility: Git\nallowed-tools: [Read, Search]\n---\nReview the diff.\n";
 
 fn write(root: &Path, path: &str, body: &str) {

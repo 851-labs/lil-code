@@ -1,4 +1,4 @@
-//! Version 1 client messages for Lil Code.
+//! Version 1 client messages for Miso.
 //!
 //! This crate performs no I/O and does not depend on a running server, SQLite
 //! or provider binaries. Wire types are available at the crate root.

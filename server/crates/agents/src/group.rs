@@ -28,7 +28,7 @@ impl Group {
             .args([
                 "-c",
                 r#"IFS= read -r stop || kill -KILL -- "-$1""#,
-                "lil-code-lease",
+                "miso-lease",
             ])
             .arg(id.to_string())
             .env_clear()

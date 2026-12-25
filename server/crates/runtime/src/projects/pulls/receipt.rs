@@ -6,7 +6,7 @@ use crate::{
     App, Error, Result,
     db::{Db, Lookup, ReceiptKey},
 };
-use lil_code_protocol::PublishedPull;
+use miso_protocol::PublishedPull;
 
 // A competing request may have claimed this ID during preflight. Recheck
 // under the profile lock and commit the reservation before contacting GitHub.

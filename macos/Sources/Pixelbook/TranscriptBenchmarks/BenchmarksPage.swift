@@ -1,5 +1,5 @@
 import AppKit
-import LilCodeUI
+import MisoMacUI
 import UniformTypeIdentifiers
 
 extension ComponentStory {

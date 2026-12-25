@@ -9,13 +9,13 @@ usage() {
     exit 2
 }
 strict=0
-export LIL_BURST=0
-export LIL_SUSTAINED=0
+export MISO_BURST=0
+export MISO_SUSTAINED=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --check) strict=1 ;;
-        --burst) LIL_BURST=1 ;;
-        --sustained) LIL_SUSTAINED=1 ;;
+        --burst) MISO_BURST=1 ;;
+        --sustained) MISO_SUSTAINED=1 ;;
         --) shift; break ;;
         -*) usage ;;
         *) break ;;
@@ -27,19 +27,19 @@ rounds=${2:-20}
 [[ "$rounds" =~ ^[1-9][0-9]?$ || "$rounds" == 100 ]] || usage
 mkdir -- "$1"
 out=$(cd -- "$1" && pwd -P)
-unset LIL_BENCH LIL_AGENTS
+unset MISO_BENCH MISO_AGENTS
 cd "$(dirname "$0")/.."
-export LIL_ROUNDS="$rounds"
-export LIL_CHIP="$(sysctl -n machdep.cpu.brand_string)"
-export LIL_REVISION="$(git rev-parse HEAD)"
+export MISO_ROUNDS="$rounds"
+export MISO_CHIP="$(sysctl -n machdep.cpu.brand_string)"
+export MISO_REVISION="$(git rev-parse HEAD)"
 if [[ -n "$(git status --porcelain --untracked-files=normal -- .)" ]]; then
-    LIL_REVISION="$LIL_REVISION-dirty"
+    MISO_REVISION="$MISO_REVISION-dirty"
 fi
 
 swift test -c release -j 4 --force-resolved-versions --no-parallel --filter interactionMetricsKeepCold
 for agents in 0 500; do
     result="$out/agents-$agents.json"
-    LIL_BENCH="$result" LIL_AGENTS="$agents" \
+    MISO_BENCH="$result" MISO_AGENTS="$agents" \
         swift test --skip-build -c release --no-parallel --filter nativeInteractions
     [[ -s "$result" ]] || { echo "Missing timing data for $agents agents" >&2; exit 1; }
 done
@@ -52,7 +52,7 @@ import sys
 
 directory = pathlib.Path(sys.argv[1])
 misses = False
-cycles = 60 if os.environ["LIL_SUSTAINED"] == "1" else 1
+cycles = 60 if os.environ["MISO_SUSTAINED"] == "1" else 1
 for agents in (0, 500):
     path = directory / f"agents-{agents}.json"
     data = json.loads(path.read_text())
@@ -72,8 +72,8 @@ for agents in (0, 500):
     for grouping in ("Project", "Host"):
         required.update({f"group.{grouping}.collapse", f"group.{grouping}.expand"})
     if (data["occluded"] or data["hot"] or data["screenHz"] < 120
-            or data["revision"] != os.environ["LIL_REVISION"]
-            or data["burst"] != (os.environ["LIL_BURST"] == "1")
+            or data["revision"] != os.environ["MISO_REVISION"]
+            or data["burst"] != (os.environ["MISO_BURST"] == "1")
             or any(data["groups"].get(key, {}).get("layout", {}).get("count", 0) < data["rounds"] for key in required)
             or data["groups"]["continuous.scroll"]["layout"]["count"] != 100 * cycles
             or data["groups"]["continuous.scrollAndType"]["layout"]["count"] != 20 * cycles

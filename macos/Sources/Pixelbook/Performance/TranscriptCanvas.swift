@@ -1,6 +1,6 @@
 import AppKit
-import LilCodeTranscript
-import LilCodeUI
+import MisoMacUI
+import MisoTranscript
 
 /// The only scroll owner for all block types. Geometry, the visible strip and
 /// hit testing all refer to the same document offsets. An input event can move

@@ -31,7 +31,7 @@ Pixelbook takes `--page`, `--light`, `--dark`, `--hud`, `--script`, `--shot`, `-
 
 `--light` and `--dark` hold that look. Without them the gallery follows the Mac.
 
-`--bench`, `--script` and `--shot` open the window behind the others and leave the keyboard and the front app alone (`LIL_BACKGROUND=1`). The window still looks active. Captures need the Screen Recording permission for the terminal.
+`--bench`, `--script` and `--shot` open the window behind the others and leave the keyboard and the front app alone (`MISO_BACKGROUND=1`). The window still looks active. Captures need the Screen Recording permission for the terminal.
 
 ## HUD
 

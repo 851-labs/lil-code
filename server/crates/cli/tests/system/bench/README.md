@@ -15,7 +15,7 @@ With `--sections`, the newer binary then assigns every active, unpinned conversa
 
 ### Conversation refresh results
 
-Build [before](https://github.com/851-labs/lil-code/commit/7565a9ae845111cea799c1036fb3f1703192ff97) and [after](https://github.com/851-labs/lil-code/commit/127eb6c593a93aae1588fbc2d155daa3aea87d21) separately with `cargo build --locked --release -p lil-code` from each checkout’s `server/`. Set `BEFORE` and `AFTER` to the two executable paths. The command above ran on Apple silicon with Rust 1.100.1. Times are milliseconds over 80 requests per case per build.
+Build [before](https://github.com/851-labs/miso/commit/7565a9ae845111cea799c1036fb3f1703192ff97) and [after](https://github.com/851-labs/miso/commit/127eb6c593a93aae1588fbc2d155daa3aea87d21) separately with `cargo build --locked --release -p lil-code` from each checkout’s `server/`. Set `BEFORE` and `AFTER` to the two executable paths. The command above ran on Apple silicon with Rust 1.100.1. Times are milliseconds over 80 requests per case per build.
 
 | Read | Before median | After median | Before p95 | After p95 |
 | --- | ---: | ---: | ---: | ---: |
@@ -34,7 +34,7 @@ The benchmark runners use disposable profiles and the public HTTP API. First tex
 
 ### Reference run
 
-The [original server](https://github.com/851-labs/lil-code/commit/9ee51cbdecc1fc6170f6f5c5e3d1303f787e719a) and [worker changes](https://github.com/851-labs/lil-code/commit/4ae3bd2a6edc118743a769ef9628bb208789ddef) used Rust 1.100.1 release builds. [The launcher](https://github.com/851-labs/lil-code/commit/64bed00fa544e74892846dc1c0d55e9caf84ce69) runs inside the test sandbox. Measurements used a Debian 13 arm64 VM with six CPUs and 8 GiB of RAM.
+The [original server](https://github.com/851-labs/miso/commit/9ee51cbdecc1fc6170f6f5c5e3d1303f787e719a) and [worker changes](https://github.com/851-labs/miso/commit/4ae3bd2a6edc118743a769ef9628bb208789ddef) used Rust 1.100.1 release builds. [The launcher](https://github.com/851-labs/miso/commit/64bed00fa544e74892846dc1c0d55e9caf84ce69) runs inside the test sandbox. Measurements used a Debian 13 arm64 VM with six CPUs and 8 GiB of RAM.
 
 Six measured pairs alternated build order after an excluded warm-up pair. Each trial sent six messages to each of four chats. Serial first-text percentiles use nearest ranks over 6 first chats, 18 additional chats and 120 follow-ups per build and agent. The installed CLIs used compiled launchers and local model replay. These runs exclude live inference and external network latency.
 
@@ -82,7 +82,7 @@ git -C .. archive 9ee51cb:server | tar -xf - -C "$lab"
 cargo build --release --locked --manifest-path "$lab/Cargo.toml" --target-dir "$lab/old"
 cargo build --release --locked --target-dir "$lab/new"
 before="$lab/old/release/lil-code"
-after="$lab/new/release/lil-code"
+after="$lab/new/release/miso"
 ```
 
 ### Installed CLIs with local replay
@@ -119,9 +119,10 @@ python3 -IB "$bench/extra/denial.py" --binary "$after" --gemini "$GEMINI_JS" \
 ```sh
 "$bench/peers/build.sh" "$lab/peer"
 for version in old new; do
+    if [ "$version" = old ]; then binary=$before; else binary=$after; fi
     for agent in codex opencode; do
         for count in 1 4 8 32; do
-            python3 -IB "$bench/run.py" --binary "$lab/$version/release/lil-code" \
+            python3 -IB "$bench/run.py" --binary "$binary" \
                 --agent "$agent" --executable "$lab/peer" --count "$count" \
                 --rounds 3 --repeats 3 --idle 0.2 > "$lab/$agent-$count-$version.json"
         done

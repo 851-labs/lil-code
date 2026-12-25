@@ -40,7 +40,7 @@ on:
         type: string
         required: true
       image_sha256:
-        description: SHA-256 of the encrypted Lil-Code-Handoff.dmg
+        description: SHA-256 of the encrypted Miso-Handoff.dmg
         type: string
         required: true
 
@@ -54,7 +54,7 @@ jobs:
     # loads the administrator's environment variables.
     if: >-
       github.event_name == 'workflow_dispatch' &&
-      github.repository == '851-labs/lil-code' &&
+      github.repository == '851-labs/miso' &&
       github.ref == 'refs/heads/main' &&
       github.ref_protected &&
       inputs.revision == github.sha &&
@@ -93,10 +93,10 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: encrypted-mac-delivery-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/Lil-Code-Delivery.tar.gpg
+          path: ${{ runner.temp }}/Miso-Delivery.tar.gpg
           retention-days: 1
           if-no-files-found: error
           compression-level: 0
       - name: Remove temporary encrypted files
         if: always()
-        run: rm -f "$RUNNER_TEMP/Lil-Code-Handoff.dmg" "$RUNNER_TEMP/Lil-Code-Delivery.tar.gpg"
+        run: rm -f "$RUNNER_TEMP/Miso-Handoff.dmg" "$RUNNER_TEMP/Miso-Delivery.tar.gpg"

@@ -1,5 +1,5 @@
 [package]
-name = "lil-code-projects"
+name = "miso-projects"
 description = "Bounded file and Git operations on trusted local checkouts"
 version.workspace = true
 edition.workspace = true
@@ -10,7 +10,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-lil-code-protocol.workspace = true
+miso-protocol.workspace = true
 
 blake3.workspace = true
 libc.workspace = true

@@ -2,7 +2,7 @@
 //! status command may use the system login.
 
 use anyhow::{Context, ensure};
-use lil_code_protocol::{AgentInspection, AgentModel};
+use miso_protocol::{AgentInspection, AgentModel};
 use serde_json::Value;
 use std::{path::Path, process::Stdio};
 

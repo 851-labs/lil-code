@@ -3,8 +3,8 @@
 #[path = "replication/sidebar.rs"]
 mod sidebar;
 
-use lil_code_protocol::error::Error;
-use lil_code_store::{
+use miso_protocol::error::Error;
+use miso_store::{
     Db,
     replica::{Authority, Validators, apply, export_allowed, freeze},
 };

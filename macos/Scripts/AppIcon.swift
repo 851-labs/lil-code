@@ -40,7 +40,7 @@ import AppKit
         slash.lineWidth = 78
         color(165, 143, 255).setStroke()
         slash.stroke()
-        if product == "lil-code-dev" {
+        if product == "miso-dev" {
             // Keep the badge distinct even at small Dock and Finder sizes.
             let badge = NSRect(x: 270, y: 91, width: 484, height: 188)
             let pill = NSBezierPath(roundedRect: badge, xRadius: 82, yRadius: 82)

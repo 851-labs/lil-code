@@ -1,5 +1,5 @@
 import AppKit
-import LilCodeClient
+import MisoClient
 
 /// A local source feeding the same event reducer and display refresh used by the client.
 /// Only the example owns the continuation. A preview can never submit a real turn.
@@ -69,9 +69,9 @@ struct PlaybackTurn: Codable, Sendable {
             tools
             ? CodexExample.walk
             : Conversation(
-                id: Self.id(entries.count), project: "lil-code", title: "Review the examples", entries: entries)
+                id: Self.id(entries.count), project: "miso", title: "Review the examples", entries: entries)
         let spare = Conversation(
-            project: "lil-code", title: "Release notes",
+            project: "miso", title: "Release notes",
             entries: [
                 Entry(.prompt("Ready?")), Entry(.reply("All checks passed.")),
             ])

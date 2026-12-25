@@ -1,0 +1,24 @@
+[Unit]
+Description=Miso local server
+StartLimitIntervalSec=90
+StartLimitBurst=3
+
+[Service]
+Type=exec
+ExecStart=%h/.local/lib/miso/miso service run
+ExecStartPost=%h/.local/lib/miso/miso service probe
+RuntimeDirectory=miso
+RuntimeDirectoryMode=0700
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=yes
+StandardInput=null
+StandardOutput=null
+StandardError=journal
+TimeoutStartSec=40s
+TimeoutStopSec=50s
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=default.target

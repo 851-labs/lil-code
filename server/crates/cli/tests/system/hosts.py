@@ -1,4 +1,4 @@
-"""Opt-in two-host server check. Both machines need Python, Git and a Lil Code binary."""
+"""Opt-in two-host server check. Both machines need Python, Git and a Miso binary."""
 
 import argparse
 import contextlib
@@ -38,7 +38,7 @@ def scratch():
 def worker(binary, bind):
     # Only the authenticated QUIC endpoint leaves loopback. Keep profile secrets
     # on this machine, including when the controller runs through SSH.
-    with tempfile.TemporaryDirectory(prefix="lil-code-peer-") as directory:
+    with tempfile.TemporaryDirectory(prefix="miso-peer-") as directory:
         root = Path(directory)
         password = secrets.token_urlsafe(24).encode() + b"\n"
         child = None
@@ -223,12 +223,12 @@ def scenario(owner, forwarder, replica, folder):
 def arguments(description, allow_local=False, *, provider=False, stdio_only=False, linux_provider=False):
     """Consistent peer selection for all headless device tests."""
     parser = argparse.ArgumentParser(description=description)
-    parser.add_argument("--binary", type=Path, default=Path("target/debug/lil-code"))
+    parser.add_argument("--binary", type=Path, default=Path("target/debug/miso"))
     if not stdio_only:
         parser.add_argument("--local", default="127.0.0.1")
         parser.add_argument("--peer", default="127.0.0.1")
     parser.add_argument("--peer-dir", type=Path, help="Absolute server directory on the peer")
-    parser.add_argument("--peer-binary", type=Path, default=Path("target/debug/lil-code"))
+    parser.add_argument("--peer-binary", type=Path, default=Path("target/debug/miso"))
     transport = parser.add_mutually_exclusive_group()
     transport.add_argument("--ssh-config")
     transport.add_argument("--lima", action="store_true", help="Use a local Lima instance as host")
@@ -300,7 +300,7 @@ def main():
         owner = stack.enter_context(Peer(local, args.local))
         forwarder = stack.enter_context(Peer(remote, args.peer))
         replica = stack.enter_context(Peer(local, args.local))
-        with tempfile.TemporaryDirectory(prefix="lil-checkout-") as folder:
+        with tempfile.TemporaryDirectory(prefix="miso-checkout-") as folder:
             scenario(owner, forwarder, replica, folder)
 
 

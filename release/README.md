@@ -1,4 +1,4 @@
-# Lil Code preview packaging
+# Miso preview packaging
 
 Use an Apple silicon Mac, stable Rust and Python 3.9 or later. From the repository
 root, run `bash release/check-xcode.sh` to check your toolchain against CI.
@@ -15,15 +15,15 @@ cat "$work/preview/manifest.json"
 python3 -B release/check_client.py --revision "$revision" --package "$work/preview"
 ```
 
-The result is an ad hoc signed `Lil Code.app` and a manifest in a new
+The result is an ad hoc signed `Miso.app` and a manifest in a new
 directory outside the checkout. Choose an unsynced location such as the
 temporary directory above. Do not distribute this app. Remove the temporary
 directory once you've finished testing.
 
 The command exports the named Git commit once. It uses that snapshot's
-`server/Cargo.lock`, `macos/Package.resolved` and `macos/Scripts/build-app lil-code --distribution`.
-It builds only Lil Code, checks for Sparkle 2.11.0 at the expected revision,
-embeds the Rust helper at `Contents/Helpers/lil-code`, and deletes the build
+`server/Cargo.lock`, `macos/Package.resolved` and `macos/Scripts/build-app miso --distribution`.
+It builds only Miso, checks for Sparkle 2.11.0 at the expected revision,
+embeds the Rust helper at `Contents/Helpers/miso`, and deletes the build
 tree before launching the staged app. The offscreen `--review` check requires
 fresh, distinct, nonblank PNGs for all 17 required AppKit views. It runs with
 a temporary home and outbound IP blocked. No screen capture permission is
@@ -32,7 +32,7 @@ profile. Both checks must pass before Developer ID signing. The final
 command runs the [live client and updater tests](REHEARSAL.md#check-the-live-client)
 against the same revision with the packaged executable.
 
-Only `Lil Code.app` with the distribution identity `com.dylanplayer.lil-code`
+Only `Miso.app` with the distribution identity `com.dylanplayer.miso`
 can be packaged, signed or configured for updates. The build command has no
 fallback to the local Dev target. To reproduce an older commit that predates
 `--distribution`, use its own release scripts in a separate checkout.
@@ -49,7 +49,7 @@ public updater settings. Preserve it with its build for troubleshooting.
 A normal local package omits all Sparkle settings. Only the staged release
 path supplies `--feed-url` and `--public-ed-key` together. It enables
 [signature checks before extraction](https://sparkle-project.org/documentation/customization/#security-settings)
-and requires a signed feed identifying `com.dylanplayer.lil-code`. An
+and requires a signed feed identifying `com.dylanplayer.miso`. An
 unconfigured app cannot enter the signing stage. See [Developer ID and
 notarization](NOTARIZATION.md) and [signed update handoff](APPCAST.md).
 
@@ -71,7 +71,7 @@ python3 -B release/helper.py --revision "$(git rev-parse HEAD)"
 ```
 
 The helper command exports the commit into a temporary directory and builds
-`lil-code` with the pinned Cargo lockfile and macOS 15.0 deployment target.
+`miso` with the pinned Cargo lockfile and macOS 15.0 deployment target.
 It checks for a native arm64 executable and system-only dependencies, then
 starts the executable with a disposable profile and fresh passphrase. It makes
 an authenticated `server.hello` request over loopback and waits for shutdown.
@@ -152,13 +152,13 @@ Intermediate files stay on this one temporary runner.
 
 GitHub [workflow artifacts](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts)
 are readable by people with repository read access. This repository is
-public. Only the **encrypted** outer `Lil-Code-Handoff.dmg` is retained,
+public. Only the **encrypted** outer `Miso-Handoff.dmg` is retained,
 for one day. The workflow verifies AES-256 disk image creation and checks
 that the password opens it. Keep the password private even after expiration.
 
 Download the encrypted artifact from the successful run. Verify the
 downloaded ZIP against the [Actions artifact digest](https://github.com/actions/upload-artifact#outputs)
-before extracting `Lil-Code-Handoff.dmg`. Use a private directory outside the checkout on a
+before extracting `Miso-Handoff.dmg`. Use a private directory outside the checkout on a
 trusted Mac with Gatekeeper enabled. Supply the same public settings and
 revision, version and build numbers as the dispatch. Pipe the handoff
 password directly from the secret manager to standard input. The example
@@ -212,10 +212,10 @@ offline checks. Only the disposable key test skips without GnuPG.
    SHA-256 digests of the original Actions ZIP (`archive_sha256`) and encrypted
    DMG (`image_sha256`). The original signing workflow must still match main.
    The job repeats handoff verification and streams a flat tar into GnuPG.
-   Only `Lil-Code-Delivery.tar.gpg` is retained for one day.
+   Only `Miso-Delivery.tar.gpg` is retained for one day.
 4. Verify the delivery run and its own ZIP digest before extracting the
    encrypted archive. In the same private key home, decrypt with
-   `gpg --output "$private/delivery.tar" --decrypt "$private/Lil-Code-Delivery.tar.gpg"`
+   `gpg --output "$private/delivery.tar" --decrypt "$private/Miso-Delivery.tar.gpg"`
    to a fresh private path. Require a successful integrity check before
    opening the tar. Accept exactly three regular files at its root — the
    signed DMG, `manifest.json` and `candidate.xml`. Match the manifest, build

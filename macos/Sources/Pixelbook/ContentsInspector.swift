@@ -1,5 +1,5 @@
 import AppKit
-import LilCodeUI
+import MisoMacUI
 
 /// The rows point at the mounted sections. Following a scroll updates the
 /// selection without activating a row or moving keyboard focus.

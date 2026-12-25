@@ -12,7 +12,7 @@ priv fn submitted(loaded: LoadedDrafts) -> model.WindowDrafts {
 
 test "every window and every launch starts its request IDs with something new" {
     provide { std.sys.Host } {
-        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let (first, second) = (load_drafts(folder.path(), HERE)?, load_drafts(folder.path(), HERE)?)
         assert first.session != second.session && first.session.len() > 32
@@ -23,7 +23,7 @@ test "every window and every launch starts its request IDs with something new" {
 
 test "an unconfirmed message comes back after a restart with its first request ID" {
     provide { std.sys.Host } {
-        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let before = submitted(load_drafts(folder.path(), HERE)?)
         save_draft(folder.path(), HERE, before.value)?
@@ -38,7 +38,7 @@ test "an unconfirmed message comes back after a restart with its first request I
 
 test "windows save beside each other, and nothing is written over a damaged file" {
     provide { std.sys.Host } {
-        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         for id in ["one", "two"] { save_draft(folder.path(), HERE, model.SavedWindow { id: id.clone(), fresh: model.SavedDraft { text: id.clone() } })? }
         save_draft(folder.path(), HERE, model.SavedWindow { id: "one" })?
@@ -55,7 +55,7 @@ test "real server: a message that was saved but never sent goes out later as it 
     provide { std.sys.Host, http.TlsNone, std.tasks.PoolTasks } {
         let program = server_program()
         if program.is_empty() { return }
-        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         provide { Helper.Program(program), Secrets.Memory } {
             let p = new_profile(folder)?

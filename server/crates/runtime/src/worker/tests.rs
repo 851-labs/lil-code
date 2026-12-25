@@ -6,7 +6,7 @@ mod recovery;
 
 use super::{App, Outcome, Sink};
 use crate::{Providers, uid};
-use lil_code_protocol::{Status, Thread};
+use miso_protocol::{Status, Thread};
 use serde_json::{Value, json};
 use std::{path::Path, sync::Arc};
 

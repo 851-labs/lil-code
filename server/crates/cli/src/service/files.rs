@@ -9,8 +9,8 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
-pub(super) const UNIT: &str = "lil-code.service";
-pub(super) const UNIT_TEXT: &str = include_str!("lil-code.service");
+pub(super) const UNIT: &str = "miso.service";
+pub(super) const UNIT_TEXT: &str = include_str!("miso.service");
 
 pub(super) fn uid() -> u32 {
     rustix::process::geteuid().as_raw()
@@ -53,23 +53,20 @@ impl Paths {
         check_dir(&home, false)?;
         check_dir(&run, true)?;
         Ok(Self {
-            root: home.join(".local/lib/lil-code"),
+            root: home.join(".local/lib/miso"),
             unit: home.join(".config/systemd/user").join(UNIT),
             home,
-            runtime: run.join("lil-code"),
+            runtime: run.join("miso"),
             runtime_root: run,
         })
     }
 
     pub(super) fn binary(&self) -> PathBuf {
-        self.root.join("lil-code")
+        self.root.join("miso")
     }
 
     pub(super) fn prepare(&self, create: bool) -> Result<Guard> {
-        for chain in [
-            [".local", "lib", "lil-code"],
-            [".config", "systemd", "user"],
-        ] {
+        for chain in [[".local", "lib", "miso"], [".config", "systemd", "user"]] {
             let mut path = self.home.clone();
             for part in chain {
                 path.push(part);

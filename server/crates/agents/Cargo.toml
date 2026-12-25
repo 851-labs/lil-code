@@ -1,6 +1,6 @@
 [package]
-name = "lil-code-agents"
-description = "Sandboxed Codex, Claude Code and ACP adapters for Lil Code"
+name = "miso-agents"
+description = "Sandboxed Codex, Claude Code and ACP adapters for Miso"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,9 +10,9 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-lil-code-protocol.workspace = true
-lil-code-sandbox.workspace = true
-lil-code-sessions.workspace = true
+miso-protocol.workspace = true
+miso-sandbox.workspace = true
+miso-sessions.workspace = true
 
 anyhow.workspace = true
 futures-util.workspace = true

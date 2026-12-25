@@ -1,4 +1,4 @@
-/// Lil Code's parts drawn by Metal, one page each, to play with.
+/// Miso's parts drawn by Metal, one page each, to play with.
 Package {
     name: "playground"
     entry: "playground.main"

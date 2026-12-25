@@ -5,7 +5,7 @@ use crate::{
     Error, Result,
     git::{self, checked, unavailable},
 };
-use lil_code_protocol::{GitBranch, GitBranches};
+use miso_protocol::{GitBranch, GitBranches};
 
 impl GitCheckout {
     /// Read local branches and the selected branch or detached head.

@@ -1,7 +1,7 @@
 import AppKit
-import LilCodeClient
-import LilCodeFixtures
-import LilCodeUI
+import MisoClient
+import MisoFixtures
+import MisoMacUI
 
 private enum ComposerSample: String, CaseIterable {
     case empty = "No project"
@@ -51,7 +51,7 @@ extension ComponentStory {
             variant == 2
             ? Approval(
                 action: "Update test snapshots for the sidebar and inspector",
-                folder: "~/Worktrees/lil-code/Tests/Workspace/Inspector/Review/Fixtures/Conversation/Examples")
+                folder: "~/Worktrees/miso/Tests/Workspace/Inspector/Review/Fixtures/Conversation/Examples")
             : MockClient.review
         return turn(.waiting(request), connected: variant != 1)
     }

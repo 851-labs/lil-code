@@ -1,6 +1,6 @@
 [package]
-name = "lil-code-transport"
-description = "Authenticated direct device transport for Lil Code"
+name = "miso-transport"
+description = "Authenticated direct device transport for Miso"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

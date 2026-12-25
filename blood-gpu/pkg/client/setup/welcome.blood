@@ -29,11 +29,11 @@ pub fn welcome<Msg>(mut v: ui.View<Msg>, key: str, w: Welcome, size: ui.Size, p:
     // The notice takes a second line.
     let extra: f32 = if w.reconnect { 18.0 } else { 0.0 }
     let said: Vec<str> = if w.reconnect {
-        ["Reconnect your accounts to use this new profile.", "Your chats and drafts are still available in Lil Code 0.1.0."]
+        ["Reconnect your accounts to use this new profile.", "Your chats and drafts are still available in Miso 0.1.0."]
     } else { ["Start a conversation. Add a project anytime."] }
     v.stack(key, ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: v.style(ui.Style { bg: .Some(p.window) }) }) { mut v =>
         place(mut v, "artwork", 0.0, top) { mut v => hero(mut v, "hero", w.hero, ui.Size { w: size.w, h: HERO_SIZE.h }, p) }
-        centered(mut v, "heading", "Welcome to Lil Code", size.w, top + 161.0 - extra / 2.0, ui.Font.sized(30.0, ui.FACE_BOLD), p.label)
+        centered(mut v, "heading", "Welcome to Miso", size.w, top + 161.0 - extra / 2.0, ui.Font.sized(30.0, ui.FACE_BOLD), p.label)
         for i in 0..said.len() {
             centered(mut v, "detail $i", said[i], size.w, top + 201.0 - extra / 2.0 + i.to_f32() * 19.0, ui.Font.sized(15.0, ui.FACE_REGULAR), p.secondary)
         }

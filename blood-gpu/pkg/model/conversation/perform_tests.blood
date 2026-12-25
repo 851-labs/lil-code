@@ -40,14 +40,14 @@ test "a project's draft becomes a worktree conversation" {
     let _ = app.perform(.New("lil-mux"))
     assert app.draft() == Draft {}
     let _ = app.perform(.Write("other draft"))
-    let _ = app.perform(.New("lil-code"))
+    let _ = app.perform(.New("miso"))
     assert app.draft().text == "add coverage" && app.draft().location == Location.Worktree
     let _ = app.perform(.Send)
     assert app.current() is .Some(c) && c.title == "add coverage" && c.draft.text == ""
     let _ = app.perform(.Location(.Local))
     assert app.draft().location == Location.Worktree
     let _ = app.perform(.Stop)
-    let _ = app.perform(.New("lil-code"))
+    let _ = app.perform(.New("miso"))
     assert app.draft() == Draft {}
     let _ = app.perform(.New("lil-mux"))
     assert app.draft().text == "other draft"

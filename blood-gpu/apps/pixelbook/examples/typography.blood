@@ -5,7 +5,7 @@ pub fn story() -> pixelbook.Story {
     pixelbook.Story {
         id: "typography", title: "Typography", symbol: "textformat"
         help: "Each style name uses its own font. Click a row to copy the Swift expression for that font."
-        variants: ["System text styles", "Lil Code"]
+        variants: ["System text styles", "Miso"]
         keywords: ["NSFont", "markdown", "lists", "size", "weight", "font", "footer", "heading", "subheading", "caption", "title", "monospace"]
         style: .Page
     }
@@ -66,7 +66,7 @@ fn entries(variant: u64) -> Vec<Entry> {
     ]
 }
 
-const TITLES: [str; 2] = ["System text styles", "Lil Code"]
+const TITLES: [str; 2] = ["System text styles", "Miso"]
 /// Large Title needs taller rows.
 const ROWS: [f32; 2] = [42.0, 37.0]
 

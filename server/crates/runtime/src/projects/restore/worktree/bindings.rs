@@ -5,7 +5,7 @@
 mod tests;
 
 use crate::{Result, db::Db};
-use lil_code_projects::{Error, Identity};
+use miso_projects::{Error, Identity};
 use std::path::Path;
 
 struct Alias {
@@ -17,8 +17,8 @@ pub(super) fn remove(
     db: &Db,
     path: &Path,
     users: Vec<String>,
-    remove: impl FnOnce() -> lil_code_projects::Result<()>,
-) -> lil_code_projects::Result<()> {
+    remove: impl FnOnce() -> miso_projects::Result<()>,
+) -> miso_projects::Result<()> {
     let aliases = detach(db, path, users).map_err(|_| Error::Internal)?;
     match remove() {
         Ok(()) => Ok(()),

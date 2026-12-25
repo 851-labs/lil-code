@@ -1,5 +1,5 @@
 import AppKit
-import LilCodeUI
+import MisoMacUI
 
 /// A section owns a live example. The heading and its result stay together
 /// while controls in other sections are edited, expanded or reset.

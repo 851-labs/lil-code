@@ -17,7 +17,7 @@ export const protocol: Guide = {
         'Start a [foreground server](/server) or [Linux user service](/linux). For a native client, use the loopback URL and a [scoped token](/access). Omit `Origin`. The server rejects browser-origin requests. Disable redirects and proxies to keep credentials local.',
         'Send a JSON object to `POST /v1/<method>` with `Content-Type: application/json` and `Authorization: Bearer <token>`. The response body is the result object. Send the same authorization header on the event stream.',
         'Start with `server.hello` and `{}`. Check `version` is 1 and inspect `deviceId`, `capabilities` and `maxRequestBytes`. If the server reports a major version you don’t support, pause live commands. See [API compatibility](/compatibility) for checks within v1.',
-        shell('lil-code api call server.hello', 'lil-code api list --json', 'lil-code api describe turn.start --json'),
+        shell('miso api call server.hello', 'miso api list --json', 'miso api describe turn.start --json'),
       ],
     },
     {
@@ -25,8 +25,8 @@ export const protocol: Guide = {
       title: 'Inspect a method',
       blocks: [
         '`api.list` returns method names, summaries, required grants and mutation flags. Use `client.current` to [check your own grant](/compatibility#discovery). The [API reference](/api) is a snapshot. Use `api.describe` against the running server for the current schema and example.',
-        'For the installed binary, `lil-code api export` returns `version`, the `methods` catalog and the corresponding `descriptions` in the same order. Use [the offline OpenAPI export](/compatibility#offline) for code generation.',
-        'The HTTP equivalent of `lil-code api describe project.list` is shown below. Your HTTP library should set the host and content length.',
+        'For the installed binary, `miso api export` returns `version`, the `methods` catalog and the corresponding `descriptions` in the same order. Use [the offline OpenAPI export](/compatibility#offline) for code generation.',
+        'The HTTP equivalent of `miso api describe project.list` is shown below. Your HTTP library should set the host and content length.',
         examples.describe,
         'Read `method`, `inputSchema`, `resultSchema` and `example` from the JSON response. Examples contain placeholder IDs. To list projects, send `{}` to `POST /v1/project.list`. A synced project may have a null path until the owner binds a local folder.',
       ],
@@ -73,7 +73,7 @@ export const protocol: Guide = {
           ],
         },
         'Send `access` explicitly. Use `none` for no checkout access, `read` to inspect files and `edit` to request approval for edits and commands. Display the account and exact [folder or worktree](/projects-and-threads#choose) before increasing access.',
-        '[Lil Code Dev](/mac-dev#next-message) sends the composer’s choice on every message. A blank reply starts with `none`. A saved draft can restore its own choice.',
+        '[Miso Dev](/mac-dev#next-message) sends the composer’s choice on every message. A blank reply starts with `none`. A saved draft can restore its own choice.',
         'The receipt contains a `threadId` for the conversation and a `turnId` for this run. Use `thread.read` to check `thread.access` and each turn’s `access`. A thread without a project has a null `projectId`. Don’t infer a folder from the currently open sidebar item.',
         'The server stores an accepted prompt before replying. A receipt does not guarantee provider completion. Look for `running`, `waiting` or `stopping` while work is active. A finished turn reports `completed`, `cancelled`, `failed` or `interrupted`.',
         'Read [Manage turns](/turns) for attachments, questions and approvals. The owner runs each thread. On another computer, [ask the live owner](/pairing#respond-on-another-device) for any pending approval.',
@@ -100,7 +100,7 @@ export const protocol: Guide = {
       id: 'events',
       title: 'Watch and reconnect',
       blocks: [
-        'With `read` access, open `GET /v1/events` or run `lil-code api events`. Each server-sent event is a refresh signal. Load text, actions and tool output from snapshots.',
+        'With `read` access, open `GET /v1/events` or run `miso api events`. Each server-sent event is a refresh signal. Load text, actions and tool output from snapshots.',
         examples.events,
         {
           caption: 'What to refresh after a server-sent event',

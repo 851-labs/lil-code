@@ -1,7 +1,7 @@
 import AppKit
-import LilCodeClient
-import LilCodeTranscript
 import Metal
+import MisoClient
+import MisoTranscript
 import QuartzCore
 import Testing
 

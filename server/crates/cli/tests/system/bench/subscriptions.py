@@ -84,7 +84,7 @@ def children(pid):
 
 
 def trial(binary, agent, executable, observe):
-    with tempfile.TemporaryDirectory(prefix="lil-subscription-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="miso-subscription-") as tmp:
         root = Path(tmp).resolve()
         with server(binary, agent, executable, root, secrets.token_urlsafe(32).encode()) as (call, event):
             check(not call("project.list")["projects"] and not call("account.list")["accounts"],

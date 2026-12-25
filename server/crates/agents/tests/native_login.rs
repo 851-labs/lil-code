@@ -2,7 +2,7 @@
 //! The test runner never reads or mutates credentials in its own home.
 #![cfg(target_os = "linux")]
 
-use lil_code_agents::{
+use miso_agents::{
     Providers,
     login::{Agent, Answer, Error, Session, Verified},
 };
@@ -10,7 +10,7 @@ use std::{env, fs, os::unix::fs::PermissionsExt, path::PathBuf, process::Command
 
 #[test]
 fn subscription_is_activated_only_after_verification_and_commit() {
-    if env::var_os("LIL_CODE_FIXTURE_CHILD").is_some() {
+    if env::var_os("MISO_FIXTURE_CHILD").is_some() {
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -34,8 +34,8 @@ fn subscription_is_activated_only_after_verification_and_commit() {
         Command::new(env::current_exe().unwrap())
             .env_clear()
             .env("HOME", root.path())
-            .env("LIL_CODE_FIXTURE_CHILD", "1")
-            .env("LIL_CODE_TOKEN", "synthetic")
+            .env("MISO_FIXTURE_CHILD", "1")
+            .env("MISO_TOKEN", "synthetic")
             .env("ANTHROPIC_API_KEY", "synthetic")
             .status()
             .unwrap()
@@ -58,7 +58,7 @@ async fn authorize(providers: &Providers) -> Verified {
 
 async fn exercise() {
     let home = PathBuf::from(env::var_os("HOME").unwrap());
-    let root = home.join(".local/share/lil-code/claude");
+    let root = home.join(".local/share/miso/claude");
     let login = root.join(".credentials.json");
     let mut providers = Providers {
         claude: Some(home.join("fixture")),
@@ -88,7 +88,7 @@ async fn exercise() {
     assert_eq!(fs::read(&login).unwrap(), b"synthetic");
     drop(installed);
     assert!(!login.exists());
-    // A separate native login that does not take Lil Code's lock can win
+    // A separate native login that does not take Miso's lock can win
     // during verification. Publication must still never replace its file.
     let racing = authorize(&providers).await;
     fs::write(&login, b"external").unwrap();

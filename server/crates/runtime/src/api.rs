@@ -20,7 +20,7 @@ use crate::{
     projects::checkout,
     threads::{self, imports::Draft},
 };
-use lil_code_protocol::Grant;
+use miso_protocol::Grant;
 use registry::method_by_name;
 use route::Handler;
 use serde::de::DeserializeOwned;

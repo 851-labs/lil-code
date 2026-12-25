@@ -18,7 +18,7 @@ class TransferTests(unittest.TestCase):
         self.root = Path(scratch.name)
         self.stage = self.root / "candidate"
         self.stage.mkdir()
-        image = self.stage / "Lil-Code-0.1.0-1-arm64.dmg"
+        image = self.stage / "Miso-0.1.0-1-arm64.dmg"
         image.write_bytes(b"stand-in for the final notarized download")
         self.manifest = {"diskImage": image.name, "diskImageSHA256": bundle.sha256(image)}
         (self.stage / "manifest.json").write_text(json.dumps(self.manifest))
@@ -34,7 +34,7 @@ class TransferTests(unittest.TestCase):
             seal.seal(self.stage, self.output, self.password)
         self.assertFalse(self.output.exists())
 
-    @unittest.skipUnless(os.getenv("LIL_CODE_TEST_DMG") == "1", "Set LIL_CODE_TEST_DMG=1 on macOS")
+    @unittest.skipUnless(os.getenv("MISO_TEST_DMG") == "1", "Set MISO_TEST_DMG=1 on macOS")
     def test_real_handoff_requires_the_supplied_password(self):
         seal.seal(self.stage, self.output, self.password)
         verify = ["/usr/bin/hdiutil", "verify", "-stdinpass", self.output]

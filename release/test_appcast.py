@@ -100,7 +100,7 @@ class SigningTests(unittest.TestCase):
         self.prepare(1, 0)
 
     def prepare(self, build, previous):
-        self.image = self.package / f"Lil-Code-0.1.0-{build}-arm64.dmg"
+        self.image = self.package / f"Miso-0.1.0-{build}-arm64.dmg"
         self.image.write_bytes(f"image {build}".encode())
         self.app = dict(revision="1" * 40, version="0.1.0", build=build, previousBuild=previous,
                         bundleIdentifier=bundle.BUNDLE_ID, sparkleVersion=bundle.SPARKLE,

@@ -21,11 +21,11 @@ import bundle
 import open_handoff
 from bundle import require
 
-REPO = "851-labs/lil-code"
+REPO = "851-labs/miso"
 REPO_ID = 1501584152
 WORKFLOW = ".github/workflows/mac-preview.yml"
-HANDOFF = "Lil-Code-Handoff.dmg"
-DELIVERY = "Lil-Code-Delivery.tar.gpg"
+HANDOFF = "Miso-Handoff.dmg"
+DELIVERY = "Miso-Delivery.tar.gpg"
 
 
 def dispatch(env):

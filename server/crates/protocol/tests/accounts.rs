@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use lil_code_protocol::{Account, AccountAuth, SaveAccount, SetPreference};
+use miso_protocol::{Account, AccountAuth, SaveAccount, SetPreference};
 use serde_json::{from_value, json, to_value};
 
 #[test]

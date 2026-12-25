@@ -11,8 +11,8 @@ use crate::{
     projects::checkout,
     threads::{self, busy},
 };
-use lil_code_projects::{Checkpoint, Error as ProjectError, RestorePlan};
-use lil_code_protocol::{
+use miso_projects::{Checkpoint, Error as ProjectError, RestorePlan};
+use miso_protocol::{
     Access, Ack, Grant, PreviewRestore, RestoreFile, RestorePreview, Review, Thread, Turn,
 };
 use std::sync::{Arc, MutexGuard};
@@ -118,7 +118,7 @@ pub(crate) fn restore_file(
 pub(crate) fn uncertain() -> Error {
     Error::conflict(
         "restore_uncertain",
-        "Undo may have changed the file. Refresh it and inspect any .lil-restore copy before trying again",
+        "Undo may have changed the file. Refresh it and inspect any .miso-restore copy before trying again",
     )
 }
 

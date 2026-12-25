@@ -9,7 +9,7 @@ mod preferences;
 #[cfg(test)]
 mod tests;
 
-use lil_code_protocol::{
+use miso_protocol::{
     Account, AccountAuth, Accounts, Ack, BindAccount, CredentialStatus, Grant, Preferences,
     RemoveAccount, SaveAccount, SetPreference, valid_label as label,
 };

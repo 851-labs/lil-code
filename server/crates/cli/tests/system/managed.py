@@ -101,7 +101,7 @@ def instance(binary, path, password, flags=()):
 
 def worker(binary, address, flags=()):
     """Run a disposable Linux or Mac peer over hosts.Peer's private pipe."""
-    with tempfile.TemporaryDirectory(prefix="lil-managed-") as directory, ExitStack() as stack:
+    with tempfile.TemporaryDirectory(prefix="miso-managed-") as directory, ExitStack() as stack:
         password = secrets.token_urlsafe(32).encode()
         owner = None
         for line in sys.stdin:

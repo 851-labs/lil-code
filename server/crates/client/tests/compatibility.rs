@@ -4,8 +4,8 @@
 
 mod support;
 
-use lil_code_client::{Client, Error};
-use lil_code_protocol::{
+use miso_client::{Client, Error};
+use miso_protocol::{
     Catalog, Empty, Location, Respond, StartTurn, Status, ThreadQuery,
     methods::{
         API_LIST, APPROVAL_RESPOND, CLIENT_CURRENT, PREFERENCES_READ, SERVER_HELLO, THREAD_READ,

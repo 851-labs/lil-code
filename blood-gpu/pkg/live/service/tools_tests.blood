@@ -3,7 +3,7 @@ namespace live
 
 test "programs are found in the usual places without running them" {
     provide { std.sys.Host } {
-        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let root = std.sys.Fs.resolve(folder.path())?
         let search = ToolSearch { home: "$root/home", root: root.clone(), path: "relative:$root/extra" }
@@ -22,7 +22,7 @@ test "programs are found in the usual places without running them" {
 
 test "scripts, folders and programs that others can change don’t count" {
     provide { std.sys.Host } {
-        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let root = std.sys.Fs.resolve(folder.path())?
         install("$root/tool")?

@@ -1,5 +1,5 @@
 import AppKit
-import LilCodeClient
+import MisoClient
 
 let args = Array(CommandLine.arguments.dropFirst())
 let app = NSApplication.shared

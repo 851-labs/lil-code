@@ -14,8 +14,8 @@ use crate::{
     },
     uid,
 };
-use lil_code_agents::login::{Browser, Error as LoginError};
-use lil_code_protocol::{Ack, CancelLogin, LoginId, LoginState as State, LoginStatus, StartLogin};
+use miso_agents::login::{Browser, Error as LoginError};
+use miso_protocol::{Ack, CancelLogin, LoginId, LoginState as State, LoginStatus, StartLogin};
 use std::{
     collections::VecDeque,
     sync::{Arc, Mutex, MutexGuard},

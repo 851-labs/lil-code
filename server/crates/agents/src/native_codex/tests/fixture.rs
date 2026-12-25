@@ -28,7 +28,7 @@ fn check_sandbox(cwd: &Path) {
 }
 
 pub(super) fn run() {
-    let Ok(case) = std::env::var("LIL_TEST_SCENARIO") else {
+    let Ok(case) = std::env::var("MISO_TEST_SCENARIO") else {
         return;
     };
     let cwd = std::env::current_dir().unwrap();

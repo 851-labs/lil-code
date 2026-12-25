@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage a single signed Lil Code update, then verify its download before handoff."""
+"""Stage a single signed Miso update, then verify its download before handoff."""
 
 import argparse
 import base64
@@ -22,7 +22,7 @@ import bundle
 import notary
 
 SPARKLE = "http://www.andymatuschak.org/xml-namespaces/sparkle"
-PREVIEW = "urn:com.dylanplayer.lil-code:preview"
+PREVIEW = "urn:com.dylanplayer.miso:preview"
 # bin/sign_update from the checksum-verified Sparkle 2.11.0 SwiftPM archive.
 SIGN_UPDATE_SHA256 = "43c249771bafc3aa581228abae00731a012d324691b8292860896635050be76b"
 MAX_FEED = 64 * 1024
@@ -101,7 +101,7 @@ class Update:
 
     @property
     def filename(self):
-        return f"Lil-Code-{self.version}-{self.build}-arm64.dmg"
+        return f"Miso-{self.version}-{self.build}-arm64.dmg"
 
     def url(self, args):
         return f"{args.download_prefix}{self.sha256}/{self.filename}"
@@ -121,18 +121,18 @@ class Update:
             notice += """      <description sparkle:format="plain-text">This update starts a fresh profile. Reconnect your accounts and add your projects again.</description>
 """
         return f"""<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0" xmlns:sparkle="{SPARKLE}" xmlns:lil="{PREVIEW}">
+<rss version="2.0" xmlns:sparkle="{SPARKLE}" xmlns:miso="{PREVIEW}">
   <channel>
-    <title>Lil Code Preview</title>
+    <title>Miso Preview</title>
     <link>{args.feed_url}</link>
     <sparkle:bundleIdentifier>{bundle.BUNDLE_ID}</sparkle:bundleIdentifier>
     <item>
-      <title>Lil Code {self.version} ({self.build})</title>
+      <title>Miso {self.version} ({self.build})</title>
       <sparkle:version>{self.build}</sparkle:version>
       <sparkle:shortVersionString>{self.version}</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>{bundle.MINIMUM}</sparkle:minimumSystemVersion>
       <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-{notice}      <lil:previousBuild>{self.previous}</lil:previousBuild>
+{notice}      <miso:previousBuild>{self.previous}</miso:previousBuild>
       <enclosure url="{self.url(args)}" length="{self.size}" type="application/octet-stream"
                  sparkle:edSignature="{self.signature}" />
     </item>
@@ -150,7 +150,7 @@ def verify_feed(data, args):
         raise ValueError("Missing or malformed Sparkle feed signature")
     verify_signature(args.public_key, match[1].decode("ascii"), content)
     channel = ET.fromstring(content).find("channel")
-    ns = {"sparkle": SPARKLE, "lil": PREVIEW}
+    ns = {"sparkle": SPARKLE, "miso": PREVIEW}
     if channel is None or channel.findtext("sparkle:bundleIdentifier", namespaces=ns) != bundle.BUNDLE_ID:
         raise ValueError("Unexpected feed bundle identifier")
     item = channel.find("item")
@@ -160,7 +160,7 @@ def verify_feed(data, args):
     update = Update(
         item.findtext("sparkle:shortVersionString", "", ns),
         int(item.findtext("sparkle:version", "", ns)),
-        int(item.findtext("lil:previousBuild", "", ns)),
+        int(item.findtext("miso:previousBuild", "", ns)),
         enclosure.get("url", "").rpartition("/")[0].rpartition("/")[2],
         int(enclosure.get("length", "")),
         enclosure.get(f"{{{SPARKLE}}}edSignature", ""),
@@ -234,7 +234,7 @@ def stage(args, scratch, output):
         check_previous(args, previous)
 
     name = manifest["diskImage"]
-    if name != f"Lil-Code-{manifest['version']}-{build}-arm64.dmg":
+    if name != f"Miso-{manifest['version']}-{build}-arm64.dmg":
         raise ValueError("Disk image filename must match the version and build")
     source = args.package / name
     if source.is_symlink() or not source.is_file() or not 0 < source.stat().st_size <= MAX_IMAGE:

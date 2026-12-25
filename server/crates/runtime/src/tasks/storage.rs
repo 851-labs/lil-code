@@ -6,7 +6,7 @@ use crate::{
     error::{Error, Result},
     uid,
 };
-use lil_code_protocol::{
+use miso_protocol::{
     Receipt, Status, TaskReceipt, TaskRun, TaskRuns, TaskRunsQuery, Tasks, TriggerTask, Turn,
 };
 

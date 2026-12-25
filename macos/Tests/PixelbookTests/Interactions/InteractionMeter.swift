@@ -1,7 +1,7 @@
 import AppKit
 import QuartzCore
 
-@testable import LilCodeClient
+@testable import MisoClient
 @testable import Pixelbook
 
 /// The independent display link records *all* callbacks, including those
@@ -10,7 +10,7 @@ import QuartzCore
 final class InteractionMeter: NSObject {
     private let clock: ReadingClock
     private let window: NSWindow
-    private let burst = ProcessInfo.processInfo.environment["LIL_BURST"] == "1"
+    private let burst = ProcessInfo.processInfo.environment["MISO_BURST"] == "1"
     private var link: CADisplayLink?
     private var dates: [Double] = []
     private var waiter: CheckedContinuation<Void, Error>?
@@ -240,7 +240,7 @@ final class InteractionMeter: NSObject {
         let separate = first.surfaces.merging(surfaces, uniquingKeysWith: +)
         return InteractionReport(
             budgetMS: FrameDistribution.budget, burst: burst,
-            chip: ProcessInfo.processInfo.environment["LIL_CHIP"] ?? "Unknown",
+            chip: ProcessInfo.processInfo.environment["MISO_CHIP"] ?? "Unknown",
             os: ProcessInfo.processInfo.operatingSystemVersionString,
             revision: revision, screenHz: window.screen?.maximumFramesPerSecond ?? 0,
             scale: window.backingScaleFactor,

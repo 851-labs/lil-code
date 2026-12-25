@@ -10,7 +10,7 @@ use crate::{
     threads::{busy, check_prompt, require_owner},
     uid,
 };
-use lil_code_protocol::{
+use miso_protocol::{
     Access, BranchKind, ForkThread, HistoryOrigin, HistoryReceipt, Item, Patch, Project,
     ProviderContext, RetryTurn, RewindThread, Thread, Turn,
 };

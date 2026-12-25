@@ -1,5 +1,5 @@
 import AppKit
-import LilCodeClient
+import MisoClient
 
 extension ComponentStory {
     static let transcript = ComponentStory(

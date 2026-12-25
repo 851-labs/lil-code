@@ -6,7 +6,7 @@ use std::{path::Path, time::Duration};
 impl Server {
     pub(super) async fn new(profile: &Path) -> Self {
         let mut command = Self::command(profile);
-        command.env("LIL_CODE_TEST_SECRET", "test-parent-environment");
+        command.env("MISO_TEST_SECRET", "test-parent-environment");
         Self::spawn(
             command,
             "disposable tooling profile",

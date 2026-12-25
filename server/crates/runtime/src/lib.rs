@@ -1,4 +1,4 @@
-//! The per-user Lil Code runtime. Embedders call [`open`] once per profile.
+//! The per-user Miso runtime. Embedders call [`open`] once per profile.
 //!
 //! Local clients and paired devices use a single dispatcher. Commands,
 //! execution, device membership and durable receipts share a profile lifetime.
@@ -26,15 +26,15 @@ mod worker;
 
 pub use api::{ApiReference, MAX_BODY, api_reference};
 pub use app::{Control, open};
-pub use lil_code_agents::Providers;
+pub use miso_agents::Providers;
 pub use session::{Runtime, Subscription};
 
 use app::{App, Change};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
-use lil_code_protocol::error;
-pub use lil_code_protocol::error::{Error, Kind, Result};
-use lil_code_sandbox as sandbox;
-use lil_code_transport as transport;
+use miso_protocol::error;
+pub use miso_protocol::error::{Error, Kind, Result};
+use miso_sandbox as sandbox;
+use miso_transport as transport;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 fn token() -> String {

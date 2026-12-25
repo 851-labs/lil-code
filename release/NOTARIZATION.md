@@ -1,4 +1,4 @@
-# Developer ID signing for Lil Code
+# Developer ID signing for Miso
 
 Dispatching `sign-and-stage` in the manual Mac preview workflow starts
 signing and submission to Apple once automated checks pass. There is no
@@ -16,7 +16,7 @@ None of these checks change the Mac's security settings.
 ## Configure the protected environment
 
 Use a fresh GitHub-hosted Mac. Choose the [Developer ID Application certificate](https://developer.apple.com/help/account/certificates/create-developer-id-certificates)
-for the team distributing Lil Code. Export that single identity with its private
+for the team distributing Miso. Export that single identity with its private
 key as a password-protected PKCS#12 file. Verify its fingerprint independently
 in Keychain Access before dispatching the first build or rotating the identity.
 
@@ -83,7 +83,7 @@ qualifies an image for handoff.
 Run from the repository root on macOS with Xcode selected.
 
 ```sh
-LIL_CODE_TEST_DMG=1 python3 -B release/test_notary.py -v
+MISO_TEST_DMG=1 python3 -B release/test_notary.py -v
 ```
 
 This creates, verifies, signs ad hoc, mounts read-only and detaches a small

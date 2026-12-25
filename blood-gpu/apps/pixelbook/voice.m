@@ -29,7 +29,7 @@ void pixelbook_voice_read(const unsigned char *words, uint64_t len) {
     NSString *text = [[NSString alloc] initWithBytes:words length:len encoding:NSUTF8StringEncoding];
     if (!text) return;
     AVSpeechUtterance *said = [AVSpeechUtterance speechUtteranceWithString:text];
-    const char *background = getenv("LIL_BACKGROUND");
+    const char *background = getenv("MISO_BACKGROUND");
     if (background && background[0] == '1') said.volume = 0;
     if (!listener) listener = [PixelbookVoice new];
     voice = [AVSpeechSynthesizer new];

@@ -6,9 +6,9 @@ use super::Sink;
 use crate::{db::Db, projects::checkout};
 use anyhow::{Result, ensure};
 use icu_properties::{CodePointMapData, props::GeneralCategory};
-use lil_code_agents::{Interrupted, ProjectResult, ProjectTool};
-use lil_code_projects::{Checkout, Error as FileError};
-use lil_code_protocol::{FileSaved, Status, ToolOutcome};
+use miso_agents::{Interrupted, ProjectResult, ProjectTool};
+use miso_projects::{Checkout, Error as FileError};
+use miso_protocol::{FileSaved, Status, ToolOutcome};
 use serde::Serialize;
 use serde_json::json;
 use tokio::task::spawn_blocking;
@@ -48,7 +48,7 @@ fn declined() -> ProjectResult {
     }
 }
 
-fn result<T: Serialize>(value: lil_code_projects::Result<T>, summary: String) -> ProjectResult {
+fn result<T: Serialize>(value: miso_projects::Result<T>, summary: String) -> ProjectResult {
     match value {
         Ok(value) => match serde_json::to_string(&value) {
             Ok(text) if text.len() <= MAX_REPLY => ProjectResult {

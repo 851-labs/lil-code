@@ -33,8 +33,8 @@ int64_t pixelbook_bench_spawn(const uint8_t *words, uint64_t len) {
         char **argv = calloc(parts.count + 1, sizeof(char *));
         for (NSUInteger i = 0; i < parts.count; i++) argv[i] = strdup(parts[i].UTF8String);
         NSMutableDictionary<NSString *, NSString *> *env = [NSProcessInfo.processInfo.environment mutableCopy];
-        env[@"PIXELBOOK_BENCH_FRONT"] = getenv("LIL_BACKGROUND") ? nil : @"1";
-        env[@"LIL_BACKGROUND"] = @"1";
+        env[@"PIXELBOOK_BENCH_FRONT"] = getenv("MISO_BACKGROUND") ? nil : @"1";
+        env[@"MISO_BACKGROUND"] = @"1";
         char **envp = calloc(env.count + 1, sizeof(char *));
         NSUInteger n = 0;
         for (NSString *key in env) envp[n++] = strdup([NSString stringWithFormat:@"%@=%@", key, env[key]].UTF8String);
@@ -188,7 +188,7 @@ uint64_t pixelbook_bench_machine(uint8_t *out, uint64_t cap) {
             @(screen.frame.size.width).stringValue, @(screen.frame.size.height).stringValue,
             info.lowPowerModeEnabled ? @"1" : @"0", power ?: @"Unknown",
             NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion ? @"1" : @"0",
-            @([NSFont preferredFontForTextStyle:NSFontTextStyleBody options:@{}].pointSize).stringValue, NSLocale.currentLocale.localeIdentifier, built, getenv("LIL_BACKGROUND") ? @"1" : @"0"
+            @([NSFont preferredFontForTextStyle:NSFontTextStyleBody options:@{}].pointSize).stringValue, NSLocale.currentLocale.localeIdentifier, built, getenv("MISO_BACKGROUND") ? @"1" : @"0"
         ] componentsJoinedByString:@"\n"];
         if (sources) CFRelease(sources);
         return copy_out(all, out, cap);

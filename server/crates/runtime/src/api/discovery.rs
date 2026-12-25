@@ -6,7 +6,7 @@ use super::{
     route::Route,
 };
 use crate::error::Result;
-use lil_code_protocol::{Catalog, Describe, Description, HTTP_VERSION, Hello, Info};
+use miso_protocol::{Catalog, Describe, Description, HTTP_VERSION, Hello, Info};
 use serde::Serialize;
 
 /// Offline reference for the methods compiled into this server binary.

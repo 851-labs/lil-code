@@ -2,8 +2,8 @@
 
 use anyhow::{Result, bail, ensure};
 use clap::Subcommand;
-use lil_code_client::Client;
-use lil_code_protocol::{
+use miso_client::Client;
+use miso_protocol::{
     Describe, Empty,
     methods::{API_DESCRIBE, API_LIST},
 };
@@ -51,11 +51,11 @@ pub(crate) enum Api {
 }
 
 pub(crate) fn export() -> Result<()> {
-    print_json(&lil_code::api_reference(), true)
+    print_json(&miso::api_reference(), true)
 }
 
 pub(crate) fn openapi() -> Result<()> {
-    print_json(&lil_code_server::openapi()?, true)
+    print_json(&miso_server::openapi()?, true)
 }
 
 fn print_json(value: &impl Serialize, pretty: bool) -> Result<()> {

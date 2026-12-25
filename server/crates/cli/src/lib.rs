@@ -1,4 +1,4 @@
-//! Lil Code's local server and API reference.
+//! Miso's local server and API reference.
 //!
 //! [`open`] unlocks a profile. Use the [HTTP API](https://code.lil.tech/protocol)
 //! to control it from the CLI or another client.
@@ -11,7 +11,7 @@
     deny(clippy::expect_used, clippy::panic, clippy::unwrap_used)
 )]
 
-pub use lil_code_client as client;
-pub use lil_code_client::Client;
-pub use lil_code_protocol as protocol;
-pub use lil_code_server::{ApiReference, Control, Loopback, Providers, api_reference, open};
+pub use miso_client as client;
+pub use miso_client::Client;
+pub use miso_protocol as protocol;
+pub use miso_server::{ApiReference, Control, Loopback, Providers, api_reference, open};

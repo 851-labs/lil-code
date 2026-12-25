@@ -5,8 +5,8 @@ use super::{
 };
 use crate::{Providers, open};
 use crate::{db::Db, now};
-use lil_code_store::testing::Faults;
-use lil_code_sync::{Group, Redemption, Signed};
+use miso_store::testing::Faults;
+use miso_sync::{Group, Redemption, Signed};
 use std::net::SocketAddr;
 
 fn admitted(db: &Db, peer: &str, address: SocketAddr) -> Group {

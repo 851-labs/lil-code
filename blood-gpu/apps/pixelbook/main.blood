@@ -1,4 +1,4 @@
-/// Pixelbook: every part of Lil Code on a page of its own. ./b pixelbook [story] [--light | --dark]
+/// Pixelbook: every part of Miso on a page of its own. ./b pixelbook [story] [--light | --dark]
 /// See docs/STORIES.md for writing one, and docs/TOOLS.md for --shot, --script, --bench and --review.
 namespace pixelbook
 

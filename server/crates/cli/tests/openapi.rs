@@ -6,7 +6,7 @@ use tempfile::tempdir;
 
 fn export(format: &str) -> Vec<u8> {
     let home = tempdir().unwrap();
-    let result = Command::new(env!("CARGO_BIN_EXE_lil-code"))
+    let result = Command::new(env!("CARGO_BIN_EXE_miso"))
         .env_clear()
         .current_dir(home.path())
         .env("HOME", home.path())
@@ -103,8 +103,8 @@ fn every_registered_method_has_a_lossless_deterministic_operation() {
             assert_eq!(id, "turnStart");
         }
         assert_eq!(op["summary"], method["summary"]);
-        assert_eq!(op["x-lil-code-grant"], method["grant"]);
-        assert_eq!(op["x-lil-code-mutation"], method["mutation"]);
+        assert_eq!(op["x-miso-grant"], method["grant"]);
+        assert_eq!(op["x-miso-mutation"], method["mutation"]);
         assert_eq!(op["requestBody"]["required"], true);
         let input = &op["requestBody"]["content"]["application/json"];
         assert_eq!(input["example"], row["example"]);
@@ -134,10 +134,10 @@ fn every_registered_method_has_a_lossless_deterministic_operation() {
     }
     let events = &paths["/v1/events"]["get"];
     assert_eq!(events["operationId"], "events");
-    assert_eq!(events["x-lil-code-grant"], "read");
+    assert_eq!(events["x-miso-grant"], "read");
     let stream = &events["responses"]["200"];
     assert!(stream["content"]["text/event-stream"].is_object());
-    let data = &stream["x-lil-code-events"];
+    let data = &stream["x-miso-events"];
     assert_eq!(resolve(&doc, &data["ready"])["type"], "object");
     assert!(resolve(&doc, &data["changed"])["properties"]["projectId"].is_object());
 }

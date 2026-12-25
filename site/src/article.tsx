@@ -150,7 +150,7 @@ function MethodRow({ method, selected }: { method: Method, selected: boolean }) 
               </div>
             ))}
         </dl>
-        <Snippet example={shell('lil-code api describe ' + method.name + ' --json')} />
+        <Snippet example={shell('miso api describe ' + method.name + ' --json')} />
         <a className="method-link" href={'#' + id}><Link2 size={14} aria-hidden="true" />Link to {method.name}</a>
       </div>}
     </details>

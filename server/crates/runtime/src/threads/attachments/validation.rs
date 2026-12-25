@@ -3,7 +3,7 @@
 
 use super::{invalid, media};
 use crate::error::{Error, Result};
-use lil_code_protocol::{
+use miso_protocol::{
     Attachment, AttachmentMediaType as Media, AttachmentRef, Item, UploadAttachment,
 };
 use uuid::Uuid;

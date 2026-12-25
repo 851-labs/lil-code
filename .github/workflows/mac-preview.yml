@@ -44,7 +44,7 @@ jobs:
   check:
     if: >-
       github.event_name == 'workflow_dispatch' &&
-      github.repository == '851-labs/lil-code' &&
+      github.repository == '851-labs/miso' &&
       github.ref == 'refs/heads/main'
     runs-on: xcode-27
     timeout-minutes: 45
@@ -66,7 +66,7 @@ jobs:
           fi
           test "$(git rev-parse HEAD)" = "$REVIEWED_REVISION"
           python3 -B release/tools.py --output "$RUNNER_TEMP/sparkle"
-          export SPARKLE_BIN="$RUNNER_TEMP/sparkle/bin" LIL_CODE_TEST_DMG=1
+          export SPARKLE_BIN="$RUNNER_TEMP/sparkle/bin" MISO_TEST_DMG=1
           python3 -B -m unittest discover -s release -v
       - name: Build and smoke-test an unconfigured ad hoc package
         shell: bash
@@ -87,7 +87,7 @@ jobs:
     if: >-
       inputs.mode == 'sign-and-stage' &&
       github.event_name == 'workflow_dispatch' &&
-      github.repository == '851-labs/lil-code' &&
+      github.repository == '851-labs/miso' &&
       github.ref == 'refs/heads/main' &&
       github.ref_protected &&
       inputs.revision == github.sha
@@ -154,12 +154,12 @@ jobs:
           set -euo pipefail
           printf '%s' "$PREVIEW_ARTIFACT_PASSWORD" | env -u PREVIEW_ARTIFACT_PASSWORD \
             python3 -B release/seal.py --stage "$RUNNER_TEMP/candidate" \
-              --output "$RUNNER_TEMP/Lil-Code-Handoff.dmg"
+              --output "$RUNNER_TEMP/Miso-Handoff.dmg"
       - name: Retain only the encrypted handoff for one day
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: encrypted-mac-preview-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/Lil-Code-Handoff.dmg
+          path: ${{ runner.temp }}/Miso-Handoff.dmg
           retention-days: 1
           if-no-files-found: error
           compression-level: 0

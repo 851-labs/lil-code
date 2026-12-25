@@ -157,10 +157,12 @@ def claude_fixture():
     # The prompt goes to the installed binary with its original restrictions.
     fixture.isolated()
     home = Path("/tmp/home")
-    login = home / ".local/share/lil-code/claude"
-    login.mkdir(mode=0o700, parents=True)
-    (login / ".fixture").touch()
-    (login / ".credentials.json").write_text("{}")
+    # The baseline can be a build from before the rename to Miso.
+    for name in ("miso", "lil-code"):
+        login = home / ".local/share" / name / "claude"
+        login.mkdir(mode=0o700, parents=True)
+        (login / ".fixture").touch()
+        (login / ".credentials.json").write_text("{}")
     driver = "/tmp/bridge"
     source = r"""
 #include <net/if.h>
@@ -172,8 +174,11 @@ int main(int argc, char **argv) {
     const char *dir = getenv("CLAUDE_CONFIG_DIR");
     struct if_nameindex *ifs = if_nameindex();
     if (!ifs || ifs[0].if_index != 1 || strcmp(ifs[0].if_name, "lo") || ifs[1].if_index ||
-        !geteuid() || !dir || strcmp(dir, "/run/lil-code-claude") ||
-        access("/run/lil-code-claude/.fixture", F_OK)) return 1;
+        !geteuid() || !dir ||
+        (strcmp(dir, "/run/miso-claude") && strcmp(dir, "/run/lil-code-claude"))) return 1;
+    char marker[64];
+    snprintf(marker, sizeof marker, "%s/.fixture", dir);
+    if (access(marker, F_OK)) return 1;
     if (argc < 6 || strcmp(argv[1], "--restricted") || strcmp(argv[2], "--strict-mcp-config") ||
         strcmp(argv[3], "--setting-sources") || strcmp(argv[4], "")) return 1;
     if (argc == 8 && !strcmp(argv[5], "auth") && !strcmp(argv[6], "status") && !strcmp(argv[7], "--json")) {
@@ -182,7 +187,7 @@ int main(int argc, char **argv) {
     }
     if (strcmp(argv[5], "-p") || setenv("ANTHROPIC_BASE_URL", BASE, 1) ||
         setenv("ANTHROPIC_API_KEY", KEY, 1)) return 1;
-    char marker[] = "/run/lil-code-claude/.bench-launch-XXXXXX";
+    snprintf(marker, sizeof marker, "%s/.bench-launch-XXXXXX", dir);
     if (!mkdtemp(marker)) return 1;
     argv[0] = PROGRAM;
     execv(PROGRAM, argv);

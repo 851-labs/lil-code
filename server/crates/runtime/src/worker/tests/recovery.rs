@@ -1,7 +1,7 @@
 //! Exercise the supervisor with the deterministic provider and real storage.
 use super::{App, Outcome, Sink, Thread, json, offline, register};
 use crate::worker::{PROVIDER_TIMEOUT, Review};
-use lil_code_protocol::{Status, Turn};
+use miso_protocol::{Status, Turn};
 use serde_json::Value;
 use std::{sync::Arc, time::Duration};
 use tokio::time;
@@ -21,14 +21,10 @@ async fn only_an_unlocked_profile_reclaims_its_own_private_test_copies() {
     let alias = profile.join(format!("command-{}", crate::uid()));
     symlink(&other, &alias).unwrap();
     let unmarked = scratch::create(&profile).unwrap().keep();
-    fs::remove_file(unmarked.join(".lil-code-command")).unwrap();
+    fs::remove_file(unmarked.join(".miso-command")).unwrap();
     let forged = scratch::create(&profile).unwrap().keep();
-    fs::remove_file(forged.join(".lil-code-command")).unwrap();
-    symlink(
-        other.join(".lil-code-command"),
-        forged.join(".lil-code-command"),
-    )
-    .unwrap();
+    fs::remove_file(forged.join(".miso-command")).unwrap();
+    symlink(other.join(".miso-command"), forged.join(".miso-command")).unwrap();
 
     let open = |key| {
         crate::open(

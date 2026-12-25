@@ -159,7 +159,7 @@ def main():
     if args.after:
         versions.append(("after", args.after.resolve(strict=True)))
     results = {label: {} for label, _ in versions}
-    with tempfile.TemporaryDirectory(prefix="lil-list-") as directory:
+    with tempfile.TemporaryDirectory(prefix="miso-list-") as directory:
         root = Path(directory).resolve()
         password = secrets.token_urlsafe(32).encode()
         data = seed(versions[0][1], root, password, args.threads)

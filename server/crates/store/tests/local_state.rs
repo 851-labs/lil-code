@@ -1,6 +1,6 @@
 //! Local thread bindings, pending decisions and session recovery.
 
-use lil_code_store::Db;
+use miso_store::Db;
 use std::path::Path;
 
 #[test]

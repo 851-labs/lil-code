@@ -3,7 +3,7 @@
 mod grants;
 
 use crate::{App, Change, Providers, open};
-use lil_code_store::testing::Faults;
+use miso_store::testing::Faults;
 use serde_json::{Value, json};
 use std::{
     fs,

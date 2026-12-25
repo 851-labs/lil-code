@@ -94,7 +94,7 @@ impl Server {
             git(&root, &["fast-import", "--quiet", "--done"]);
             git(&root, &["reset", "--hard", "-q", "HEAD"]);
         }
-        let (router, token, _) = lil_code_server::open(
+        let (router, token, _) = miso_server::open(
             &dir.join("profile"),
             "temporary fixture profile",
             Default::default(),
@@ -611,7 +611,7 @@ async fn protected_working_paths_never_enter_git_and_an_unsafe_index_blocks_comm
     let private = [
         ".env.local",
         "auth.json",
-        ".lil-restore-temp",
+        ".miso-restore-temp",
         "id_ed25519",
         "session.json",
     ];
@@ -727,7 +727,7 @@ async fn selected_blobs_preserve_modes_links_literal_paths_and_git_text_conversi
 #[tokio::test]
 async fn durable_review_rechecks_links_and_suppresses_new_private_content() {
     let s = Server::launch(false).await;
-    for name in ["tracked.txt", ".lil-code-recovery"] {
+    for name in ["tracked.txt", ".miso-recovery"] {
         let receipt = s
             .ok(
                 "thread.start",

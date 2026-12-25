@@ -16,8 +16,8 @@
 //!
 //! ```
 //! use std::path::PathBuf;
-//! use lil_code_projects::{Checkout, Identity, Result};
-//! use lil_code_protocol::GitStatus;
+//! use miso_projects::{Checkout, Identity, Result};
+//! use miso_protocol::GitStatus;
 //!
 //! fn inspect(project: &str, path: PathBuf, binding: Identity) -> Result<GitStatus> {
 //!     let checkout = Checkout::open(path, binding)?;

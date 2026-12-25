@@ -23,7 +23,7 @@ use crate::{
     error::{Error, Result},
     now,
 };
-use lil_code_protocol::{Ack, Approval, Cancel, Decision, Grant, Respond, Status, Thread, Turn};
+use miso_protocol::{Ack, Approval, Cancel, Decision, Grant, Respond, Status, Thread, Turn};
 
 /// Access to the current transaction under an authenticated client's grant.
 /// The grant may belong to a queued prompt's author or an unattended task.

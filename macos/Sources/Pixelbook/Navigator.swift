@@ -1,6 +1,6 @@
 import AppKit
-import LilCodeClient
-import LilCodeUI
+import MisoClient
+import MisoMacUI
 
 final class Navigator: MaterialPane, NSSearchFieldDelegate {
     let list = NavigationList<String>("Components")

@@ -7,7 +7,7 @@ mod stdio;
 use crate::{
     App, Change, Error, Result, commit::Pending, db::Db, projects::checkout, threads, uid,
 };
-use lil_code_protocol::{
+use miso_protocol::{
     Ack, Grant, McpCall, McpCatalog, McpDiscover, McpList, McpRegister, McpResult, McpRevoke,
     McpServer, McpServers, McpTool,
 };

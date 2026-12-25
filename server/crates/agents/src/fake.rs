@@ -5,7 +5,7 @@ use super::{Delivery, Event, Runtime};
 use crate::tools::Tools;
 use anyhow::{Context, Result};
 use futures_util::StreamExt;
-use lil_code_protocol::{
+use miso_protocol::{
     InteractionEvent, PlanStatus, PlanStep, QuestionField, QuestionOption, ToolKind, ToolOutcome,
     ToolProgress,
 };

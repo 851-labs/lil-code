@@ -1,6 +1,6 @@
 """Exercise the interactive CLI using a real outer PTY and an isolated server.
 
-Run python3 crates/cli/tests/system/terminal_cli.py target/debug/lil-code after cargo build.
+Run python3 crates/cli/tests/system/terminal_cli.py target/debug/miso after cargo build.
 No server credentials, user shell settings or external network required.
 """
 
@@ -54,7 +54,7 @@ def host(root):
         ready = json.loads(process.stdout.readline())
         url = urlsplit(ready["url"])
         assert url.hostname == "127.0.0.1"
-        env = {"LIL_CODE_URL": ready["url"], "LIL_CODE_TOKEN": ready["token"]}
+        env = {"MISO_URL": ready["url"], "MISO_TOKEN": ready["token"]}
 
         def api(method, **params):
             if method not in ("terminal.list", "terminal.read", "thread.read"):
@@ -110,7 +110,7 @@ class Outer:
                 continue
             self.output.extend(os.read(self.master, 8192))
             assert len(self.output) < 512 * 1024
-            assert self.env["LIL_CODE_TOKEN"].encode() not in self.output
+            assert self.env["MISO_TOKEN"].encode() not in self.output
 
     def interactive(self):
         self.until(b"Ctrl-] to detach")
@@ -142,7 +142,7 @@ def reject_redirects(env, project):
             )
             assert result.returncode != 0
             assert not result.stdout
-            assert env["LIL_CODE_TOKEN"].encode() not in result.stderr
+            assert env["MISO_TOKEN"].encode() not in result.stderr
             assert termios.tcgetattr(slave) == before
     finally:
         for fd in (master, slave, other_master, other_slave):
@@ -251,6 +251,6 @@ def exercise(root):
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory(prefix="lil-code-terminal-cli-") as temp:
+    with tempfile.TemporaryDirectory(prefix="miso-terminal-cli-") as temp:
         exercise(Path(temp).resolve())
     print("Nested terminal CLI checks passed.")

@@ -2,7 +2,7 @@
 # Build a local-only copy which stays on its own profile across Finder launches.
 set -euo pipefail
 if [[ $# != 2 || $1 != /* || $2 != /* ]]; then
-    echo 'Usage: Scripts/build-preview /absolute/path/to/lil-code /absolute/path/to/new-directory' >&2
+    echo 'Usage: Scripts/build-preview /absolute/path/to/miso /absolute/path/to/new-directory' >&2
     exit 64
 fi
 cd "$(dirname "$0")/.."
@@ -11,15 +11,15 @@ if [[ -e "$destination" || -L "$destination" ]]; then
     echo 'Choose a new preview directory. No files have been replaced.' >&2
     exit 64
 fi
-Scripts/build-app lil-code-dev --local-helper "$1"
+Scripts/build-app miso-dev --local-helper "$1"
 umask 077
 mkdir "$destination"
-app="$destination/Lil Code Dev.app"
-identifier="com.dylanplayer.lil-code.dev.preview.$(uuidgen | tr '[:upper:]' '[:lower:]')"
-ditto --noextattr --norsrc '.build/Lil Code Dev.app' "$app"
+app="$destination/Miso Dev.app"
+identifier="com.dylanplayer.miso.dev.preview.$(uuidgen | tr '[:upper:]' '[:lower:]')"
+ditto --noextattr --norsrc '.build/Miso Dev.app' "$app"
 plutil -replace CFBundleIdentifier -string "$identifier" "$app/Contents/Info.plist"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
-cmp "$1" "$app/Contents/Helpers/lil-code"
+cmp "$1" "$app/Contents/Helpers/miso"
 [[ $(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist") == "$identifier" ]]
 printf 'Isolated Dev preview %s\n%s\n' "$identifier" "$app"

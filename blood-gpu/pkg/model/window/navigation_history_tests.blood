@@ -1,6 +1,6 @@
 namespace model
 
-priv fn key(thread: str) -> DraftKey { DraftKey { project: "lil-code", thread: thread.clone() } }
+priv fn key(thread: str) -> DraftKey { DraftKey { project: "miso", thread: thread.clone() } }
 
 test "going somewhere new forgets the way forward" {
     let h = NavigationHistory.new(key(""))

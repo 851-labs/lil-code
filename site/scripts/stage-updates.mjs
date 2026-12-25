@@ -28,7 +28,7 @@ export function checkManifest(releases, feed) {
 }
 
 async function fetchImage(release, get) {
-  const source = 'https://github.com/851-labs/lil-code/releases/download/v' + release.version + '/' + imageName(release)
+  const source = 'https://github.com/851-labs/miso/releases/download/v' + release.version + '/' + imageName(release)
   const options = {
     redirect: 'manual', cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(60_000),
     headers: { 'Accept-Encoding': 'identity', Accept: 'application/octet-stream' },
@@ -37,7 +37,7 @@ async function fetchImage(release, get) {
   if (response.status === 302) {
     await response.body?.cancel()
     const cdn = new URL(response.headers.get('location'))
-    // GitHub's public repository ID for 851-labs/lil-code. Never log the temporary CDN query.
+    // GitHub's public repository ID for 851-labs/miso. Never log the temporary CDN query.
     if (cdn.origin !== 'https://release-assets.githubusercontent.com' || cdn.username || cdn.password
       || !/^\/github-production-release-asset\/1501584152\/[a-f0-9-]+$/.test(cdn.pathname)) {
       throw new Error('Unexpected GitHub release redirect')

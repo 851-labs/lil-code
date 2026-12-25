@@ -32,7 +32,7 @@ def build(implementation):
 
 
 if __name__ == "__main__":
-    if sys.platform != "linux" or {"LIL_CODE_TOKEN", "LIL_CODE_MCP_TOKEN", "OPENAI_API_KEY",
+    if sys.platform != "linux" or {"MISO_TOKEN", "MISO_MCP_TOKEN", "OPENAI_API_KEY",
                                    "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"} & os.environ.keys():
         raise SystemExit(1)
     for line in sys.stdin:

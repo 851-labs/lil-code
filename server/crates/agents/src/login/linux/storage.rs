@@ -1,6 +1,6 @@
 //! Keep the provider's output in a disposable home on the destination
 //! filesystem. Publish only its regular, private login file, by rename.
-//! Lil Code does not read, serialize, overwrite or copy the credential.
+//! Miso does not read, serialize, overwrite or copy the credential.
 
 use super::{Agent, Error};
 use rustix::fs::{CWD, RenameFlags, renameat_with};
@@ -48,14 +48,14 @@ fn destination(agent: Agent) -> io::Result<PathBuf> {
     trusted(&path)?;
     let (parts, name) = match agent {
         Agent::Codex => (".codex", "auth.json"),
-        Agent::Claude => (".local/share/lil-code/claude", ".credentials.json"),
+        Agent::Claude => (".local/share/miso/claude", ".credentials.json"),
     };
     for part in parts.split('/') {
         path.push(part);
         ensure_directory(&path)?;
     }
     if agent == Agent::Claude {
-        lil_code_sandbox::private_dir(&path).map_err(|_| io::ErrorKind::PermissionDenied)?;
+        miso_sandbox::private_dir(&path).map_err(|_| io::ErrorKind::PermissionDenied)?;
     }
     Ok(path.join(name))
 }

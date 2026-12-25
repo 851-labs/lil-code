@@ -179,7 +179,7 @@ export const operations: Guide[] = [
         title: 'Restore a file or clean up a worktree',
         blocks: [
           'On the execution owner with `git`, call `changes.preview` with project, thread and turn IDs and an exact path. Review the forward patch and reversal action (`replace`, `recreate` or `remove`). Confirm before sending the same selection, returned `expectedState` and fresh request ID to `changes.restore`.',
-          'Restore preserves the index. It requires matching checkout, file and index state, a complete patch, compatible text up to 96 KiB and a local checkpoint. Only 128 nonempty checkpoints are kept. Refresh after `stale_state`. Inspect retained `.lil-restore-` files on `restore_conflict`.',
+          'Restore preserves the index. It requires matching checkout, file and index state, a complete patch, compatible text up to 96 KiB and a local checkpoint. Only 128 nonempty checkpoints are kept. Refresh after `stale_state`. Inspect retained `.miso-restore-` files on `restore_conflict`.',
           'Inspect `worktree.list` and `affectedThreadIds`. Only clean, idle, detached managed worktrees at their original commit get `expectedState`. Queues, ignored or untracked files, commits and unsupported Git state can block cleanup.',
           'Stop outside edits. Send the project and thread IDs, fresh state and new request ID to `worktree.remove`. Threads lose local paths and keep history.',
         ],
@@ -215,8 +215,8 @@ export const operations: Guide[] = [
         blocks: [
           '**A terminal can run arbitrary commands as the host user, even outside the project.** The project sets the starting directory for `/bin/sh` and coordinates edits. The owner can open a shell or issue a separate [token](/access) with `terminal`, `projectId` and `allowHostShell: true`. Only the creator and owner have access.',
           'In an interactive terminal, substitute your project ID for `p1`. Append `--thread-id t1` with your thread ID for its checkout.',
-          shell('lil-code terminal open p1'),
-          '**Ctrl-]** detaches without stopping the shell. Use the printed `lil-code terminal attach TERMINAL_ID --cursor N` to reconnect while the server lives. **Ctrl-C** reaches the foreground job. The [Linux service](/linux) supports `lil-code service terminal open p1` and `lil-code service terminal attach TERMINAL_ID`.',
+          shell('miso terminal open p1'),
+          '**Ctrl-]** detaches without stopping the shell. Use the printed `miso terminal attach TERMINAL_ID --cursor N` to reconnect while the server lives. **Ctrl-C** reaches the foreground job. The [Linux service](/linux) supports `miso service terminal open p1` and `miso service terminal attach TERMINAL_ID`.',
         ],
       },
       {
@@ -226,7 +226,7 @@ export const operations: Guide[] = [
           'Call `terminal.open` with a fresh request ID, project ID and optional thread ID. Set `columns` and `rows` at creation or via `terminal.resize`. Replace `pt1` with a session ID from `terminal.list`.',
           shell(call('terminal.list'), call('terminal.read', { terminalId: 'pt1', cursor: 0 })),
           'Decode `dataBase64` as untrusted bytes, including control sequences. Poll with `nextCursor` for up to 64 KiB per read. The buffer retains 256 KiB. If `truncated` is true, output before `startCursor` expired.',
-          'Use private stdin with `lil-code api call terminal.input -`. Pass `requestId`, `terminalId` and `dataBase64` with 1–16,384 bytes in standard padded base64. An acknowledgement confirms queuing. Check output to see what ran.',
+          'Use private stdin with `miso api call terminal.input -`. Pass `requestId`, `terminalId` and `dataBase64` with 1–16,384 bytes in standard padded base64. An acknowledgement confirms queuing. Check output to see what ran.',
         ],
       },
       {

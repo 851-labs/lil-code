@@ -44,16 +44,16 @@ print(checked)
 def smoke(app: Path, revision: str):
     if "GITHUB_ACTIONS" in os.environ or "RUNNER_ENVIRONMENT" in os.environ:
         expected = dict(GITHUB_ACTIONS="true", RUNNER_ENVIRONMENT="github-hosted",
-                        GITHUB_REPOSITORY="851-labs/lil-code", GITHUB_EVENT_NAME="workflow_dispatch",
+                        GITHUB_REPOSITORY="851-labs/miso", GITHUB_EVENT_NAME="workflow_dispatch",
                         GITHUB_REF="refs/heads/main", GITHUB_REF_PROTECTED="true", GITHUB_SHA=revision,
                         GITHUB_WORKFLOW_SHA=revision,
-                        GITHUB_WORKFLOW_REF="851-labs/lil-code/.github/workflows/mac-preview.yml@refs/heads/main")
+                        GITHUB_WORKFLOW_REF="851-labs/miso/.github/workflows/mac-preview.yml@refs/heads/main")
         require(all(os.environ.get(k) == v for k, v in expected.items()),
                 "CI app review requires the protected Mac preview dispatch")
     policy = """(version 1)(allow default)
         (deny network-outbound (remote ip "*:*"))
         (deny file-write* (subpath (param "REAL_HOME")))"""
-    with tempfile.TemporaryDirectory(prefix="lil-code-review-", dir="/private/tmp") as directory:
+    with tempfile.TemporaryDirectory(prefix="miso-review-", dir="/private/tmp") as directory:
         home = Path(directory)
         env = {"HOME": directory, "CFFIXED_USER_HOME": directory, "TMPDIR": directory,
                "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"}

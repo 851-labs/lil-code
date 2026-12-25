@@ -1,10 +1,10 @@
 import AppKit
 import DependenciesTestSupport
-import LilCodeFixtures
-import LilCodeUI
+import MisoFixtures
+import MisoMacUI
 import Testing
 
-@testable import LilCodeClient
+@testable import MisoClient
 @testable import Pixelbook
 
 @MainActor @Suite(.dependency(\.uuid, .incrementing))

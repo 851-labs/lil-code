@@ -1,6 +1,6 @@
 //! Exercise real Git writes with receipt failures isolated to one offline profile.
 use crate::{App, Change, Control, Kind, Providers, Runtime, open};
-use lil_code_store::testing::Faults;
+use miso_store::testing::Faults;
 use serde_json::{Value, json};
 use std::{
     fs,

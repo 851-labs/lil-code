@@ -14,8 +14,8 @@ test "the sample sidebar shows pinned conversations, the others and a folded arc
     assert titles[0] == "Pinned" && titles[1] == "Keep pinned threads first" && titles[3] == "Threads"
     assert titles[titles.len() - 1] == "Archived"
     let waiting = sidebar_row(SidebarLayout {}, app, "sidebar-shortcuts")
-    assert waiting.subtitle == "Needs approval · lil-code" && waiting.detail == "" && !waiting.can_archive()
-    assert waiting.help() == "Cover sidebar shortcuts, Codex, Needs approval · lil-code, This Mac"
+    assert waiting.subtitle == "Needs approval · miso" && waiting.detail == "" && !waiting.can_archive()
+    assert waiting.help() == "Cover sidebar shortcuts, Codex, Needs approval · miso, This Mac"
     let pinned = sidebar_row(SidebarLayout {}, app, "split-panes")
     assert pinned.subtitle == "lil-mux" && pinned.detail == "1h" && pinned.height() == 41.0
 }
@@ -23,13 +23,13 @@ test "the sample sidebar shows pinned conversations, the others and a folded arc
 test "a folded folder keeps its approvals in sight" {
     let app = sample()
     let l = SidebarLayout { grouping: .Project }
-    l.toggle_group(.Project("lil-code"))
+    l.toggle_group(.Project("miso"))
     let titles = row_titles(l, app)
     assert titles.contains("Cover sidebar shortcuts") && !titles.contains("Review keyboard focus")
     let row = sidebar_row(l, app, "sidebar-shortcuts")
     assert row.indented && row.subtitle == "Needs approval"
     l.toggle_group(.Main)
-    assert !row_titles(l, app).contains("lil-code")
+    assert !row_titles(l, app).contains("miso")
 }
 
 test "revealing a conversation opens its folder and the main section" {

@@ -52,6 +52,7 @@ fn sensitive_component(component: &str) -> bool {
 }
 
 const PRIVATE_PREFIXES: &[&str] = &[
+    ".miso-",
     ".lil-code-",
     ".lil-restore-",
     ".lil-save-",
@@ -75,6 +76,7 @@ const PRIVATE_NAMES: &[&str] = &[
     ".opencode",
     ".gemini",
     ".antigravity",
+    ".miso",
     ".lil-code",
     ".pypirc",
     ".npmrc",
@@ -155,6 +157,9 @@ mod tests {
             ".session.backup",
             "sub/access_token.json",
             "data/.lil-code-abcd",
+            "data/.miso-abcd",
+            ".miso/plugins/a.json",
+            ".miso-restore-1234",
             ".lil-restore-1234",
             "backup.ID.PEM",
             "private_key.txt",
@@ -196,6 +201,7 @@ mod tests {
             "src/.secret.js",
             ".env.rs",
             "id_rsa.ts",
+            ".miso-save-1234.rs",
             ".lil-save-1234.rs",
             "config.db-wal.old",
             "src/auth/file.rs",

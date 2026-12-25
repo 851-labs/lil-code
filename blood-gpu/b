@@ -18,7 +18,7 @@ pixelbook | miso-ui | playground)
     "$blood" build "$app.main" -o "build/$app" ${BLOOD_FLAGS:-} >&2
     # Replays stay out of the way: behind every window, without the keyboard.
     for argument in "$@"; do
-        case "$argument" in --bench | --script | --shot | --review) export LIL_BACKGROUND=1 ;; esac
+        case "$argument" in --bench | --script | --shot | --review) export MISO_BACKGROUND=1 ;; esac
     done
     exec "build/$app" "$@"
     ;;

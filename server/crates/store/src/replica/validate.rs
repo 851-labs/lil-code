@@ -4,7 +4,7 @@
 
 use super::wire::{Ownership, Page, Record, valid_id};
 use crate::{Db, Error, Result, SqlResult};
-use lil_code_protocol::{Access, Item, Location, Patch, Project, Thread, Turn, error::Kind};
+use miso_protocol::{Access, Item, Location, Patch, Project, Thread, Turn, error::Kind};
 use rusqlite::OptionalExtension;
 
 /// Required application checks for record formats owned outside the store.
@@ -54,7 +54,7 @@ impl Record {
                 if self.id != "sidebar" || !self.body.trim_start().starts_with('"') {
                     return Err(invalid());
                 }
-                self.parse::<lil_code_protocol::Grouping>().map(|_| ())
+                self.parse::<miso_protocol::Grouping>().map(|_| ())
             }
             // Settings above have additional key rules.
             _ if self.body == "null" && self.ownership() == Ownership::AnyMember => Ok(()),
@@ -71,7 +71,7 @@ impl Record {
             "pin" | "organization" => self.parse::<bool>().map(|_| ()),
             "title" | "section" => {
                 let limit = if self.kind == "title" { 200 } else { 120 };
-                if !lil_code_protocol::valid_label(&self.parse::<String>()?, limit) {
+                if !miso_protocol::valid_label(&self.parse::<String>()?, limit) {
                     return Err(invalid());
                 }
                 Ok(())

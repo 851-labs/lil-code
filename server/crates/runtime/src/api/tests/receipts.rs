@@ -1,7 +1,7 @@
 //! Receipt insertion is the final fallible write before a local turn commits.
 
 use crate::{App, Change, Control, Providers, Runtime, open};
-use lil_code_store::testing::Faults;
+use miso_store::testing::Faults;
 use serde_json::{Value, json};
 use std::{path::Path, sync::Arc};
 
@@ -244,7 +244,7 @@ async fn an_interrupted_git_process_keeps_its_reservation_and_requests_a_refresh
         let write = HostWrite::new(&app, &db, &key, vcs::uncertain);
         let error = write
             .apply::<()>(Some(Change::Project(project.clone())), || {
-                Err(lil_code_projects::Error::GitUncertain.into())
+                Err(miso_projects::Error::GitUncertain.into())
             })
             .unwrap_err();
         assert_eq!(error.code, "git_uncertain");

@@ -17,7 +17,7 @@ fn play(provider: str, access: model.Access, allow: bool) -> Vec<model.Conversat
     let _ = c.add(.Prompt("Add a test"))
     c.phase = .Streaming
     let out: Vec<model.Conversation> = [c.clone()]
-    let turn = model.Turn { thread: "played", run: 1, project: "lil-code", input: model.Draft { text: "Add a test", identity: c.draft.identity.clone(), access } }
+    let turn = model.Turn { thread: "played", run: 1, project: "miso", input: model.Draft { text: "Add a test", identity: c.draft.identity.clone(), access } }
     for step in model.MockClient.run(turn) { let _ = c.receive(step.event.clone(), 5); out.push(c.clone()) }
     if c.phase is .Waiting(request) {
         let next = model.Turn { decision: .Some(model.Decision { approval: request.clone(), allow }), ..turn.clone() }

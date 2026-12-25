@@ -1,4 +1,4 @@
-/// The state behind one Lil Code window, and what carries out its effects.
+/// The state behind one Miso window, and what carries out its effects.
 ///
 /// A view reads `w.app` and changes it with `perform`. Turns of the simulated client play on
 /// timers of the window, so give `cmds` the scope that brings `Msg` back here:

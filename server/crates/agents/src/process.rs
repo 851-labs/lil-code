@@ -7,7 +7,7 @@ pub(crate) use worker::{Connection, Worker};
 use super::{Peer, Provider, Providers, Runtime, Task, claude, codex, native_codex, opencode};
 use crate::sandbox::{self, Checkout, Launch, Network};
 use anyhow::{Context, Result, bail, ensure};
-use lil_code_protocol::Access;
+use miso_protocol::Access;
 use std::{
     path::{Path, PathBuf},
     process::Stdio,

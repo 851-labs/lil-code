@@ -8,7 +8,7 @@ pub(crate) use checked::{Checked, Contents};
 pub(crate) use names::sensitive;
 
 use crate::Checkout;
-use lil_code_protocol::Patch;
+use miso_protocol::Patch;
 
 /// Check every reviewed and preexisting path, including filesystem aliases
 /// when a local checkout exists. Use `None` only for absent or remote roots.

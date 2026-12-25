@@ -1,9 +1,9 @@
 //! Stable, user-visible terminal errors contain no shell or host details.
-use lil_code_protocol::error::{
+use miso_protocol::error::{
     Error,
     Kind::{Conflict, Invalid},
 };
-use lil_code_terminal::Error::*;
+use miso_terminal::Error::*;
 
 #[test]
 fn terminal_errors_preserve_public_codes() {

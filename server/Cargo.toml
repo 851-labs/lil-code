@@ -39,18 +39,18 @@ undocumented_unsafe_blocks = "deny"
 unimplemented = "deny"
 
 [workspace.dependencies]
-lil-code-agents = { path = "crates/agents" }
-lil-code-client = { path = "crates/client" }
-lil-code-projects = { path = "crates/projects" }
-lil-code-protocol = { path = "crates/protocol" }
-lil-code-runtime = { path = "crates/runtime" }
-lil-code-sandbox = { path = "crates/sandbox" }
-lil-code-server = { path = "crates/server" }
-lil-code-sessions = { path = "crates/sessions" }
-lil-code-store = { path = "crates/store" }
-lil-code-sync = { path = "crates/sync" }
-lil-code-terminal = { path = "crates/terminal" }
-lil-code-transport = { path = "crates/transport" }
+miso-agents = { path = "crates/agents" }
+miso-client = { path = "crates/client" }
+miso-projects = { path = "crates/projects" }
+miso-protocol = { path = "crates/protocol" }
+miso-runtime = { path = "crates/runtime" }
+miso-sandbox = { path = "crates/sandbox" }
+miso-server = { path = "crates/server" }
+miso-sessions = { path = "crates/sessions" }
+miso-store = { path = "crates/store" }
+miso-sync = { path = "crates/sync" }
+miso-terminal = { path = "crates/terminal" }
+miso-transport = { path = "crates/transport" }
 
 anyhow = "1"
 async-stream = "0.3"

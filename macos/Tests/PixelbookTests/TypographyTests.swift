@@ -1,7 +1,7 @@
 import AppKit
 import Testing
 
-@testable import LilCodeClient
+@testable import MisoClient
 @testable import Pixelbook
 
 @MainActor
@@ -16,7 +16,7 @@ struct TypographyTests {
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
         let sections = gallery.stage.sections
-        #expect(sections.map { $0.heading.stringValue } == ["System text styles", "Lil Code"])
+        #expect(sections.map { $0.heading.stringValue } == ["System text styles", "Miso"])
         #expect(sections.allSatisfy { $0.resetButton == nil })
         let system = try #require(sections[0].example.view as? TypeTable)
         let client = try #require(sections[1].example.view as? TypeTable)

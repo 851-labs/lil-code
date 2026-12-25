@@ -14,7 +14,7 @@ use crate::{
     threads::PreparedTurn,
     worker::Job,
 };
-use lil_code_protocol::Receipt;
+use miso_protocol::Receipt;
 use serde::Serialize;
 use serde_json::Value;
 use std::sync::Arc;

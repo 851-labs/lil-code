@@ -1,8 +1,8 @@
-# Lil Code server
+# Miso server
 
 [Run the server](https://code.lil.tech/server) · [CLI](https://code.lil.tech/cli) · [HTTP protocol](https://code.lil.tech/protocol) · [API reference](https://code.lil.tech/api) · [Build a client](https://code.lil.tech/build-a-client)
 
-The Cargo workspace builds one executable, `lil-code`. The CLI, Mac app and third-party clients use the same HTTP API.
+The Cargo workspace builds one executable, `miso`. The CLI, Mac app and third-party clients use the same HTTP API.
 
 | Crate | Responsibility |
 | --- | --- |
@@ -41,9 +41,9 @@ To install the executable locally, run `cargo install --locked --path crates/cli
 2. The [dispatcher](crates/runtime/src/api.rs) checks access and looks up prior requests. The [registry](crates/runtime/src/api/registry.rs) connects each [protocol definition](crates/protocol/src/methods.rs) to a handler. The [route](crates/runtime/src/api/route.rs) uses the same Rust types for the handler and the published schemas.
 3. A [local write](crates/runtime/src/commit.rs) saves its result with the database changes before launching work or notifying clients. [Git edits, worktree removal and terminal resizing](crates/runtime/src/commit/host.rs) reserve the request ID first. After an uncertain result, refresh the affected state. The server keeps the request ID reserved across restarts.
 
-Check the published descriptions against the built binary with `target/debug/lil-code api export | node ../site/scripts/import-api.mjs --check`.
+Check the published descriptions against the built binary with `target/debug/miso api export | node ../site/scripts/import-api.mjs --check`.
 
-Run `target/debug/lil-code api openapi` to write OpenAPI 3.1 JSON to stdout. Both exports run offline. The [contract test](crates/cli/tests/openapi.rs) compares every operation, example and schema with the registry. Method names determine the generated names, so `turn.start` becomes `turnStart` with `TurnStartInput` and `TurnStartResult`. The document preserves nullable fields and unsigned ranges. Keep language-specific conversions in the consuming client.
+Run `target/debug/miso api openapi` to write OpenAPI 3.1 JSON to stdout. Both exports run offline. The [contract test](crates/cli/tests/openapi.rs) compares every operation, example and schema with the registry. Method names determine the generated names, so `turn.start` becomes `turnStart` with `TurnStartInput` and `TurnStartResult`. The document preserves nullable fields and unsigned ranges. Keep language-specific conversions in the consuming client.
 
 ## Accounts and conversation access
 
@@ -81,7 +81,7 @@ The [layout](crates/protocol/src/sidebar.rs) and summaries are separate snapshot
 
 For a specific position, add `beforeThreadId` inside the placement with the ID of a visible neighbor in the destination section or pins. Use `beforeSectionId` with `section.move` to reorder sections. Omission appends.
 
-Retry the exact request after uncertain delivery. On `stale_placement` or a missing section, refresh before submitting a new move with a new ID. Paired devices sync layout changes using the same signed records as preferences. Use matching builds for paired tests. Discover available methods and example inputs with `lil-code api list` and `lil-code api describe section.move`.
+Retry the exact request after uncertain delivery. On `stale_placement` or a missing section, refresh before submitting a new move with a new ID. Paired devices sync layout changes using the same signed records as preferences. Use matching builds for paired tests. Discover available methods and example inputs with `miso api list` and `miso api describe section.move`.
 
 ### Discovery and storage
 
@@ -105,13 +105,13 @@ The [benchmarks](crates/cli/tests/system/bench/) measure conversation refreshes,
 
 Each crate owns its tests. Keep checks of private details in a `#[cfg(test)]` module under `src/`. Exercise public behavior in named integration tests under `tests/`, such as [peer connections](crates/transport/tests/peers.rs) and [turns without HTTP](crates/runtime/tests/turns.rs).
 
-Run one suite with `cargo test --locked -p lil-code-transport --test peers`. The [Cargo workspace tests](crates/cli/tests/workspace.rs) check for an integration target in each crate and a single executable. The CLI can depend on the client, protocol and server crates. The runtime owns the rest of the application.
+Run one suite with `cargo test --locked -p miso-transport --test peers`. The [Cargo workspace tests](crates/cli/tests/workspace.rs) check for an integration target in each crate and a single executable. The CLI can depend on the client, protocol and server crates. The runtime owns the rest of the application.
 
 The [CLI integration tests](crates/cli/tests/) run the executable with temporary profiles and scripted providers. Install Python 3.9+ and Node.js. Provider tests use `sandbox-exec` on macOS or Bubblewrap with unprivileged user namespaces on Linux. The [MCP bridge test](crates/cli/tests/mcp.rs) exercises the [public download](https://code.lil.tech/examples/mcp_stdio.py) from a full repository checkout.
 
 [System tests](crates/cli/tests/system/) cover terminal attachment, pairing, remote execution and live providers. Run two-host checks from `server/` with the same source revision on both hosts. Live inference requires `--allow-inference` and can incur charges.
 
-For subscription project QA without a login, run `cargo test --locked -p lil-code --test devices subscription_project_across`. An offline CLI fixture requests real operations on a temporary worktree. The test denies a creation, approves an edit and runs `node --test` in a disposable copy. It also checks the patch, restart, cancellation and revocation.
+For subscription project QA without a login, run `cargo test --locked -p miso --test devices subscription_project_across`. An offline CLI fixture requests real operations on a temporary worktree. The test denies a creation, approves an edit and runs `node --test` in a disposable copy. It also checks the patch, restart, cancellation and revocation.
 
 For [two-machine project QA](crates/cli/tests/system/project_iroh.py), build the CLI on both hosts. Run the owner on Linux with Rust, Node.js and Bubblewrap. Enter its one-time invitation privately on the controller. The controller runs a temporary managed service without a provider. Both HTTP endpoints stay on loopback. Only the authenticated Iroh link crosses machines. The test switches one worktree from edit to read to no access, rejects stale messages and restores editing only on explicit request.
 
@@ -122,7 +122,7 @@ python3 -IB crates/cli/tests/system/project_iroh.py owner --bind "$HOST_IP" --ag
 python3 -IB crates/cli/tests/system/project_iroh.py controller --bind "$CONTROLLER_IP" --agent codex
 ```
 
-Repeat with `--agent claude` on both sides. Linux uses a private, synthetic login directory. On macOS only the official signed Claude binary can receive a Keychain grant. Run `cargo test --locked -p lil-code-runtime claude_project_runs_node_tests` to check the actual adapter and approvals with networking and login access disabled.
+Repeat with `--agent claude` on both sides. Linux uses a private, synthetic login directory. On macOS only the official signed Claude binary can receive a Keychain grant. Run `cargo test --locked -p miso-runtime claude_project_runs_node_tests` to check the actual adapter and approvals with networking and login access disabled.
 
 To check the API key path on Linux without a real key, use `python3 -IB crates/cli/tests/system/installed.py --codex /path/to/codex --opencode /path/to/opencode2`. The harness uses synthetic credentials and a loopback model in a separate network namespace. It covers an approved command, a folderless conversation, restart, sign-in failure, quota and retry. Tested with Codex 0.179.0 and OpenCode 2.6.5. A provider that omits the tool name cannot receive approval.
 
@@ -132,7 +132,7 @@ The [Codex and Claude check](crates/cli/tests/system/live_workspace.py) uses six
 
 ```sh
 python3 -IB crates/cli/tests/system/live_workspace.py \
-  --binary target/debug/lil-code \
+  --binary target/debug/miso \
   --codex "$(command -v codex)" --claude "$(command -v claude)" \
   --allow-inference
 ```
@@ -141,7 +141,7 @@ For the [packaged subscription check](crates/cli/tests/system/live_projects.py),
 
 ```sh
 python3 -IB crates/cli/tests/system/live_projects.py \
-  --binary "$APP/Contents/Helpers/lil-code" \
+  --binary "$APP/Contents/Helpers/miso" \
   --codex "$(command -v codex)" --claude "$(command -v claude)" \
   --allow-inference
 ```
@@ -159,7 +159,7 @@ python3 -IB crates/cli/tests/system/live_iroh.py controller --bind "$CONTROLLER_
 
 Repeat with `claude` and its executable for Claude Code. Both services use disposable profiles. The default chat check covers a reply, a follow-up that needs the first answer, duplicate requests, cancellation and revocation.
 
-To verify approved file edits and commands, add `--project` to **both** commands. The execution host needs Git, Node.js and a native subscription sign-in. The controller can use a packaged helper via `--binary "$APP/Contents/Helpers/lil-code"`. Use only the invitation from the temporary test owner.
+To verify approved file edits and commands, add `--project` to **both** commands. The execution host needs Git, Node.js and a native subscription sign-in. The controller can use a packaged helper via `--binary "$APP/Contents/Helpers/miso"`. Use only the invitation from the temporary test owner.
 
 For a fresh Linux guest, add `--authorize` on **both** sides. This checks cancellation and replay, opens the provider's own approval page in the Mac browser and verifies that another attempt cannot replace the login. Use a disposable Linux OS user. The provider's native sign-in outlives a temporary server profile. Sign out the test user or discard the guest afterward.
 
@@ -175,11 +175,11 @@ Run these checks from `server/` in a checkout with Git history. The [version tes
 
 ```sh
 cargo build --locked
-cargo test --locked -p lil-code-client --test compatibility
-cargo test --locked -p lil-code-transport unknown_device_protocol
-cargo test --locked -p lil-code-runtime incompatible_device
-cargo test --locked -p lil-code-store incompatible_profile
-cargo test --locked -p lil-code --test service_lifecycle
+cargo test --locked -p miso-client --test compatibility
+cargo test --locked -p miso-transport unknown_device_protocol
+cargo test --locked -p miso-runtime incompatible_device
+cargo test --locked -p miso-store incompatible_profile
+cargo test --locked -p miso --test service_lifecycle
 lab=$(mktemp -d)
 for rev in 50882560 7f48b8cc 5662e7ba a7f16b0 a54c710; do
   mkdir "$lab/$rev"
@@ -197,7 +197,7 @@ python3 -IB crates/cli/tests/system/versions.py \
 - **HTTP clients** can call [`Client::discover`](crates/client/src/discovery.rs) to check the API major, features, methods and available grant. Older servers may omit `client.current`. Inspect optional inputs through `api.describe`. The [v1 checks](crates/runtime/tests/discovery.rs) cover discovery, project and thread lists, thread reads, basic starts, cancellation and approval decisions.
 - **Typed responses** tolerate added fields on structs. Unknown enum values and malformed states fail decoding. Tagged enum payloads keep their own validation. Raw JSON preserves unfamiliar data. After an unreadable success, refresh before retrying. Keep the original client, method, request ID and complete input, including explicit nulls.
 - **Profiles** use schema 3 to record the account’s billing method and each turn’s permissions. The version test verifies restart and receipt replay on the current build. The store refuses incompatible profiles without migrating them. Shut down the original build cleanly before copying a profile. Use a separate profile for development.
-- **Paired servers** use a separate `lil-code/device/2` connection. Tests reject earlier and unknown versions during the handshake. HTTP discovery alone cannot establish peer compatibility.
+- **Paired servers** use a separate `miso/device/2` connection. Tests reject earlier and unknown versions during the handshake. HTTP discovery alone cannot establish peer compatibility.
 - **Earlier servers** can be checked with `service discover --external` or reused with `service ensure --external`. Pipe one private JSON line with a trusted loopback `url`, scoped `token` and expected `deviceId`. Both commands check HTTP v1, thread methods and read permission when available. Neither starts, registers or stops a process. The version test repeats these probes while an approval is pending.
 
 ### Local process tests
@@ -207,7 +207,7 @@ The [lifecycle suite](crates/cli/tests/service_lifecycle.rs) runs real CLI proce
 - `service discover --profile PATH` inspects an absolute path without creating files. It reports `vacant`, `stale`, `occupied`, `starting` or `ready`. An occupied profile can belong to a foreground or systemd server. Use an explicit external session for those servers.
 - `service ensure --profile PATH` takes a private JSON line on stdin. Keep a fresh random 32-byte `controlKey` per profile in the caller’s secret store and send it as unpadded base64url. Include a separate `passphrase` to permit launch. A running instance only receives the control key. A successful command returns `started`, `instanceId`, `deviceId`, `version`, `url` and `state`. On an uncertain outcome, rediscover.
 - For a subscription, add `--codex /absolute/path/to/codex` or `--claude /absolute/path/to/claude` and `--provider-network` to each launch. You can supply both. Bind the [local sign-in](https://code.lil.tech/accounts#using-a-local-sign-in) to the matching account. A fresh profile defaults to loopback device transport. Use `--peer-bind ADDRESS:PORT` for a private device network. The profile remembers the device endpoint. The HTTP API always stays on loopback.
-- Linux uses the native Codex and Claude Code binaries. Codex keeps its usual `~/.codex/auth.json`. Only Claude Code manages its [separate sign-in directory](https://code.claude.com/docs/en/authentication) at `~/.local/share/lil-code/claude`. Keep it private and outside every profile and project. The ordinary `~/.claude` directory stays outside the sandbox.
+- Linux uses the native Codex and Claude Code binaries. Codex keeps its usual `~/.codex/auth.json`. Only Claude Code manages its [separate sign-in directory](https://code.claude.com/docs/en/authentication) at `~/.local/share/miso/claude`. Keep it private and outside every profile and project. The ordinary `~/.claude` directory stays outside the sandbox.
 - To reattach, omit launch options or supply the same set. The service checks requested settings after authentication. A mismatch leaves the running instance unchanged. Stop the idle instance explicitly before changing settings. The caller retains the options across restarts.
 - If the owner omits both `agent` and `accountId`, the server can use a default subscription. An API-key default returns `invalid_params` until the caller explicitly supplies its `accountId`. With no selection or defaults the server runs the offline test agent.
 - A full member can use the execution machine’s bound subscription. From the controlling owner session call `remote.thread.start` with `ownerId` and the ordinary thread inputs. Use `remote.turn.start` or `remote.turn.cancel` for subsequent turns. Both servers must be reachable over Iroh. The execution machine keeps its sign-in.
@@ -218,14 +218,14 @@ The [lifecycle suite](crates/cli/tests/service_lifecycle.rs) runs real CLI proce
 
 ### Paired Linux sign-in
 
-Start with configured, reachable servers. A Linux provisioner can feed a private, single-use Mac invitation to `lil-code service pair join --code-stdin`. For a managed profile, put `--profile PATH --instance ID` after `pair` and pipe the private control line before the invitation. The reverse direction also works. Pair only machines you trust with the entire group.
+Start with configured, reachable servers. A Linux provisioner can feed a private, single-use Mac invitation to `miso service pair join --code-stdin`. For a managed profile, put `--profile PATH --instance ID` after `pair` and pipe the private control line before the invitation. The reverse direction also works. Pair only machines you trust with the entire group.
 
 On the Mac, select the Linux `deviceId` from `device.list` and a named subscription account from `account.list`. Run once per provider with the local owner session.
 
 ```sh
-lil-code login --owner "$LINUX_DEVICE_ID" --account "$ACCOUNT_ID"
+miso login --owner "$LINUX_DEVICE_ID" --account "$ACCOUNT_ID"
 # Managed profile, with the private control line on stdin
-lil-code service login --profile "$PROFILE" --instance "$INSTANCE" --owner "$LINUX_DEVICE_ID" --account "$ACCOUNT_ID"
+miso service login --profile "$PROFILE" --instance "$INSTANCE" --owner "$LINUX_DEVICE_ID" --account "$ACCOUNT_ID"
 ```
 
 Clients check `remoteLogin` and call `remote.login.start` with `ownerId`, `accountId` and `requestId`. Poll `remote.login.read` with the returned `loginId`. Open the one-use loopback `launchUrl` once while `waiting`. Only `connected` confirms success. Use `remote.login.cancel` with a fresh `requestId` and the same `loginId` before verification starts. Attempts expire after five minutes. A server restart invalidates pending links. Never log them.
@@ -244,11 +244,11 @@ The server prepares the copy in a private profile directory before asking for ap
 
 The owner copies visible text and small PNG, JPEG, GIF and WebP files, preserving the owner execute bit on scripts. The budget is 8,192 entries and 32 MiB with a 256 KiB file limit. Local `node_modules` can supply regular JS, CJS, MJS and JSON files up to 2 MiB each within a separate 8,192-entry, 16 MiB budget. Exceeding that budget leaves those dependencies out. No links, native add-ons, Git metadata, home directory caches or project build products in `target` are mounted. A fresh worktree needs its own dependencies. Use a system-installed runner. A command has 120 seconds and 32 KiB each for stdout and stderr.
 
-Run `cargo test --locked -p lil-code-runtime worker::tests::project` and `cargo test --locked -p lil-code-projects --test files` to check the copy, network isolation and approvals. These tests require no provider sign-in.
+Run `cargo test --locked -p miso-runtime worker::tests::project` and `cargo test --locked -p miso-projects --test files` to check the copy, network isolation and approvals. These tests require no provider sign-in.
 
 ### Mac helper upgrades
 
-1. Resolve `Contents/Helpers/lil-code` inside the current bundle on each launch. Use a private profile in Application Support. Run `discover` first. For `ready`, run `ensure` with just the control key and compare the device and instance IDs. Include the passphrase only to start an app-managed profile. Rediscover after a timeout or a change of instance. An authentication or compatibility failure never warrants replacing the service.
+1. Resolve `Contents/Helpers/miso` inside the current bundle on each launch. Use a private profile in Application Support. Run `discover` first. For `ready`, run `ensure` with just the control key and compare the device and instance IDs. Include the passphrase only to start an app-managed profile. Rediscover after a timeout or a change of instance. An authentication or compatibility failure never warrants replacing the service.
 2. Keep the control key and passphrase in the controller’s Keychain. To issue a reader, run `service api --profile PATH --instance ID call client.issue -`. Pipe the control line, a newline, then `{"requestId":"unique-id","scopes":["read"]}`. Add `projectId` to limit the reader to one project. Save the returned client ID and token privately. Use the bearer for HTTP and events. Check `server.hello`, `api.list` and `client.current` before loading data. Refresh the lists and open thread after each stream reconnect.
 3. On ordinary quit leave the service running. On relaunch reconnect to the compatible instance, even if the bundle changed. `version` is the HTTP major. Save the profile, device and instance IDs when `started` is true. A successful attach proves control-key access but leaves the original launcher unknown.
 4. For **Install and Relaunch**, recheck the saved IDs. Only request a stop for the same owned instance. The service checks for work atomically. Wait for a confirmed stop before replacing a managed helper. Defer the install if the instance is busy, changed or uncertain. Leave external and remote services running.
@@ -260,8 +260,8 @@ To exercise replacement on one revision, compile the CLI twice with different op
 ```sh
 cargo build --locked
 lab=$(mktemp -d)
-cp target/debug/lil-code "$lab/older"
-cargo build --locked --config 'profile.dev.package.lil-code.opt-level=1'
+cp target/debug/miso "$lab/older"
+cargo build --locked --config 'profile.dev.package.miso.opt-level=1'
 python3 -IB crates/cli/tests/system/mac_upgrade.py --older "$lab/older"
 rm "$lab/older"
 rmdir "$lab"

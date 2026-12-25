@@ -6,7 +6,7 @@ use super::{
     run, run_with_input, unavailable,
 };
 use crate::{Result, protection::Checked};
-use lil_code_protocol::FileChange;
+use miso_protocol::FileChange;
 use std::{
     collections::BTreeMap,
     path::{Component, Path},

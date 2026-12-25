@@ -1,7 +1,7 @@
 //! Resize calls update the PTY outside SQLite. A stale repeat must never
 //! overwrite a later window size, even after the first reply was lost.
 use crate::{Providers, open};
-use lil_code_store::testing::Faults;
+use miso_store::testing::Faults;
 use serde_json::json;
 
 #[tokio::test]

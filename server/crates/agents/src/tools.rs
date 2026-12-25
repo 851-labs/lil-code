@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use anyhow::{Result, ensure};
-use lil_code_protocol::{InteractionEvent, ToolKind, ToolOutcome, ToolProgress};
+use miso_protocol::{InteractionEvent, ToolKind, ToolOutcome, ToolProgress};
 
 use crate::{Event, Runtime, uid};
 

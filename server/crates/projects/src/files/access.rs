@@ -3,7 +3,7 @@
 //! the held descriptors before returning bytes or publishing a replacement.
 use super::Checkout;
 use crate::{Error, Result};
-use lil_code_protocol::FileText;
+use miso_protocol::FileText;
 use rustix::fs::{AtFlags, CWD, FileType, Mode, OFlags, Stat, fstat, openat, statat};
 use std::{
     fs::{File, Metadata},

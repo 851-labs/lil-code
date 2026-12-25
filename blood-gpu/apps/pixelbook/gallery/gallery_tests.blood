@@ -279,7 +279,7 @@ test "the parts of the window have the tooltips of the Swift gallery" {
     assert d.tip_at(well) == ""
     d.click("Show code")
     d.wait(60)
-    assert d.tip_at(well) == "Swift · AppKit and LilCodeUI"
+    assert d.tip_at(well) == "Swift · AppKit and MisoMacUI"
 }
 test "what an example says has a tooltip for as long as it shows" {
     let d = Desk.make("buttons")
