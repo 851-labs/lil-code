@@ -1,0 +1,84 @@
+/// The window around the pages: the sidebar, the toolbar and the scrolling page.
+namespace client.settings
+
+const SIDE: f32 = 188.0
+const BAR: f32 = kit.TOOLBAR_HEIGHT
+
+/// Draws it `w` by `h` in the open stack.
+pub fn Settings.draw(s: Settings, app: model.App, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg>) {
+    let section = s.section()
+    let main = w - SIDE
+    v.stack("settings", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+        client.place.put(mut v, "side", ui.Rect.new(0.0, 0.0, SIDE, h)) { mut v =>
+            if s.corners > 0.0 { v.material("material", .Sidebar, s.glass, ui.CornerRadii { tl: s.corners, bl: s.corners }) } else { v.pane("material", .Sidebar, s.glass, .Fill, .Fill, 0.0) }
+            v.scope("sections", |move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut v => s.list.draw(p.on_glass(), mut v, SIDE, h) }
+        }
+        client.place.put(mut v, "edge", ui.Rect.new(SIDE - 0.5, 0.0, 0.5, h)) { mut v => v.rect("line", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(p.separator) }) }) }
+        v.decorative()
+        client.place.put(mut v, "main", ui.Rect.new(SIDE, 0.0, main, h)) { mut v =>
+            v.rect("ground", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(p.window) }) })
+            v.decorative()
+            // Every section has a scroll view of its own, so it starts at the top.
+            let key = "page ${section.name()}"
+            let id = v.scope_id().child(key)
+            kit.scroll.area(mut v, key, p, ui.Box { h: .Fill }, kit.scroll.Spec { over_top: BAR, edge: .Opaque }) { mut v =>
+                let room = if v.scrollers_take_room { main - ui.engine.BAR_ZONE } else { main }
+                match section {
+                    .General => s.general(app, p, room, mut v)
+                    .Accounts => v.stack("accounts", ui.Box { w: .Fixed(room), h: .Fixed(420.0) }) { mut v =>
+                        v.scope("view", |move m: client.accounts.Msg| -> Msg { .Accounts(move m) }) { mut v => s.accounts.draw(app, p, room, mut v) }
+                    }
+                    .Shortcuts => shortcut_list(p, room, mut v)
+                }
+            }
+            v.describe_name(section.name())
+            let inside = v.focus_within(id)
+            if inside != s.inside { v.tell(.Inside(inside)) }
+            backdrop(p, main, mut v)
+        }
+        v.stack("bar", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v => s.toolbar(p, w, mut v) }
+    }
+}
+
+/// The toolbar over the page. It shows a hint of itself while the pointer is there, and what went under it can't
+/// be pressed or scrolled.
+priv fn backdrop(p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
+    let id = v.scope_id().child("backdrop").child("at").child("bar")
+    let shown = ui.clamp01(v.spring("over", if v.is_hovered(id) { 1.0 } else { 0.0 }, HINT))
+    client.place.put(mut v, "backdrop", ui.Rect.new(0.0, 0.0, w, BAR)) { mut v =>
+        v.rect("bar", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.srgb(255u8, 255u8, 255u8, 0.036 * shown)) }) })
+        v.on_input(|move e| -> ui.Reply<Msg> { match e.kind { .Down { .. } | .Wheel { .. } => .Take, _ => .Pass } })
+        v.skip_tab()
+        v.keep_focus()
+        v.decorative()
+    }
+    if shown > 0.0 {
+        client.place.put(mut v, "hint", ui.Rect.new(0.0, BAR, w, 0.5)) { mut v => v.rect("line", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(if p.dark { p.ink(0.07) } else { p.separator }), opacity: shown, blocks_input: false }) }) }
+        v.decorative()
+    }
+}
+const HINT: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.22, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.35, bounce: 0.0 } }
+
+priv fn Settings.toolbar(s: Settings, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
+    if s.lights {
+        for i in 0..3u64 {
+            client.place.put(mut v, "light $i", ui.Rect.new(19.0 + 23.0 * i.to_f32(), 19.0, 14.0, 14.0)) { mut v => v.rect("light", ui.Box { h: .Fill, style: v.style(ui.Style { corners: .Circle, bg: .Some(p.fill), border_w: 0.5, border: .Some(p.ink(0.12)), blocks_input: false }) }) }
+            v.decorative()
+        }
+    }
+    client.place.put(mut v, "history", ui.Rect.new(SIDE + 8.0, (BAR - kit.TOOLBAR_CONTROL) / 2.0, kit.HISTORY_WIDTH, kit.TOOLBAR_CONTROL)) { mut v =>
+        let names: [str; 2] = [kit.tip_text("Back", "⌘["), kit.tip_text("Forward", "⌘]")]
+        kit.toolbar_history(mut v, "group", "Settings history", kit.History { id: s.glass + 1, back: names[0].clone(), forward: names[1].clone(), can_back: s.can_go(-1), can_forward: s.can_go(1) }, p) { by => .Go(by) }
+        let on = v.scope_id().child("group").child("on")
+        for i in 0..2u64 { kit.tip_for(mut v, on.child("action-$i").child("face").child("touch"), s.tips, names[i]) { move m => .Tip(move m) } }
+    }
+    let x = SIDE + 8.0 + kit.HISTORY_WIDTH + 10.0
+    client.place.words(mut v, "title", s.section().name(), ui.Rect.new(x, (BAR - 18.0) / 2.0 - 0.5, w - x - 20.0, 18.0), ui.Font.sized(15.0, ui.FACE_SEMIBOLD), p.label)
+    v.describe_role(.Heading)
+}
+
+/// The tooltip that is due. Draw it at the end of the root of the Mac's window.
+pub fn Settings.draw_over(s: Settings, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.scope("accounts tips", |move m: client.accounts.Msg| -> Msg { .Accounts(move m) }) { mut v => s.accounts.draw_over(p, mut v) }
+    kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) }
+}

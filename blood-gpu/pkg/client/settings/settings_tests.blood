@@ -1,0 +1,87 @@
+/// The settings, driven with the clicks and keys a person makes.
+namespace client.settings
+
+struct Page { app: model.App, s: Settings, changes: u64 = 0 }
+struct Desk { scene: ui.Scene<Msg>, page: Page, shell: ui.FakeShell = ui.FakeShell {} }
+
+fn show(page: Page, mut v: ui.View<Msg>) {
+    v.stack("window", ui.Box { h: .Fill }) { mut v => page.s.draw(page.app, kit.palette(false), 820.0, 540.0, mut v) }
+}
+fn take(mut page: Page, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    if page.s.on(move m, mut page.app, mut c) { page.changes += 1 }
+    move c
+}
+fn Desk.make() -> Desk {
+    let app = model.App.sample(model.MockClient {})
+    let s = Settings.new(app, 1)
+    let d = Desk { scene: ui.Scene.new<Msg>(820.0, 540.0), page: Page { app: move app, s: move s } }
+    d.wait()
+    move d
+}
+fn Desk.send(mut d: Desk, e: ui.Input) {
+    d.scene.input_with(mut d.page, e, show, take)
+    let _ = d.scene.step_with(d.page, mut d.shell, ui.OutlineText {}, show)
+}
+fn Desk.wait(mut d: Desk) { for _ in 0..20 { let now = d.scene.now_ns + 16_000_000; d.send(.Tick { now_ns: now }) } }
+fn Desk.click(mut d: Desk, x: f32, y: f32) {
+    d.send(.Move { x, y })
+    d.send(.Down { x, y })
+    d.send(.Up { x, y })
+    d.wait()
+}
+fn Desk.key(mut d: Desk, key: ui.KeyIn) { d.send(.Key { key }); d.wait() }
+fn Desk.back(mut d: Desk) { d.click(214.0, 26.0) }
+fn Desk.forward(mut d: Desk) { d.click(250.0, 26.0) }
+
+test "the sidebar changes the section, and the history goes back and forward" {
+    let d = Desk.make()
+    d.back()
+    assert d.page.s.section() == Section.General
+    d.click(80.0, 106.0)
+    d.click(80.0, 138.0)
+    assert d.page.s.section() == Section.Shortcuts
+    d.back()
+    assert d.page.s.section() == Section.Accounts && d.page.s.list.selected() == "Accounts"
+    d.back()
+    d.forward()
+    assert d.page.s.section() == Section.Accounts
+    // Another way from here drops what was ahead.
+    d.click(80.0, 74.0)
+    d.forward()
+    assert d.page.s.section() == Section.General && d.page.s.trail.len() == 3
+}
+
+test "the switches change the preferences" {
+    let d = Desk.make()
+    d.click(780.0, 117.0)
+    assert !d.page.s.preferences.animations && d.page.s.list.still && d.page.changes == 1
+    d.click(780.0, 155.0)
+    assert !d.page.s.preferences.timestamps && d.page.changes == 2
+    d.click(780.0, 117.0)
+    assert d.page.s.preferences.animations && !d.page.s.list.still
+}
+
+test "the account's button opens Accounts on the Mac of the draft" {
+    let d = Desk.make()
+    let _ = d.page.app.perform(.Host(.Mini))
+    d.wait()
+    d.click(740.0, 346.0)
+    assert d.page.s.section() == Section.Accounts && d.page.s.accounts.host == model.Host.Mini
+    assert d.page.changes == 0
+}
+
+test "the keyboard goes to the sidebar when its control leaves with the page" {
+    let d = Desk.make()
+    d.click(80.0, 74.0)
+    let list = d.page.s.list.focus_id()
+    assert d.scene.focused() == list
+    for _ in 0..8 { if !d.page.s.inside { d.key(.Tab) } }
+    assert d.page.s.inside && d.scene.focused() != list
+    d.click(80.0, 106.0)
+    assert d.scene.focused() == list && !d.page.s.inside
+}
+
+test "every section names its shortcuts" {
+    assert GROUPS.len == 7
+    for g in 0..7u64 { assert !shortcuts(g).is_empty() }
+}

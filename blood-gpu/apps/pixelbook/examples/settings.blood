@@ -10,14 +10,31 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Nothing }
+pub enum Msg { Settings(client.settings.Msg) }
 
-pub struct State { variant: u64 }
+pub struct State { app: model.App, settings: client.settings.Settings }
 
-pub fn start(variant: u64) -> State { State { variant } }
+pub fn start(variant: u64) -> State {
+    let app = model.App.sample(model.MockClient {})
+    let settings = client.settings.Settings.new(app, pixelbook.NATIVE + variant.to_u32() * client.settings.PANES)
+    settings.lights = true
+    settings.corners = 12.0
+    settings.select(client.settings.SECTIONS[variant], app, 0)
+    State { app: move app, settings: move settings }
+}
 
 pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { min_w: 700.0, max_w: 980.0, resettable: true, height: .Room { least: 484.0, most: 612.0 } } }
 
-pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) { pixelbook.not_built(p, area, mut v) }
+pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
+    v.scope("settings", |move m: client.settings.Msg| -> Msg { .Settings(move m) }) { mut v => s.settings.draw(s.app, p, area.w, area.h, mut v) }
+}
 
-pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) { match move m { .Nothing => {} } }
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.scope("settings", |move m: client.settings.Msg| -> Msg { .Settings(move m) }) { mut v => s.settings.draw_over(p, mut v) }
+}
+
+pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
+    let .Settings(m) = move m
+    let changed = c.scope(|move m: client.settings.Msg| -> Msg { .Settings(move m) }) { mut c => s.settings.on(move m, mut s.app, mut c) }
+    if changed { host.report("Example preferences changed") }
+}
