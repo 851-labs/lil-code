@@ -354,14 +354,14 @@ test "scrollers that always show take room, and a click can jump" {
 
 test "a press on a scroller counts even when it brings the window forward" {
     let r = rig(App {})
-    r.w.prefer_scrollers(true, true)
-    r.wait(16)
+    r.scene.prefer_scrollers(true, true)
+    r.tick(16 * MS)
     let press = ui.engine.HostEvent {
-        kind: ui.engine.EV_DOWN, mods: ui.engine.FIRST_PRESS, a: 392 * 16, b: 150 * 16, t_ns: r.now
+        kind: ui.engine.EV_DOWN, mods: ui.engine.FIRST_PRESS, a: 392 * 16, b: 150 * 16, t_ns: r.scene.now_ns
     }
-    let _ = ui.engine.dispatch_host_event_with(press, mut r.w, mut r.app, draw, on)
-    r.wait(16)
-    assert r.y() > 700.0
+    r.host(press)
+    r.tick(16 * MS)
+    assert top(r) > 700.0
 }
 
 test "content stays out from under scrollers with room of their own" {

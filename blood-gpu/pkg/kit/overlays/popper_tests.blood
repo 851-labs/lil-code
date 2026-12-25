@@ -113,8 +113,8 @@ test "a click opens the menu beside the button and types into its search" {
 
 test "a screen reader hears a menu's rows once, with their place" {
     let d = desk()
-    d.open()
-    let said = [d.w.a11y.speak(id) for id in d.w.slab.v.decl.id]
+    open(mut d)
+    let said = [d.scene.a11y.speak(id) for id in d.scene.slab.v.decl.id]
     let rows = [s.clone() for s in said if s.contains(" of 3")]
     assert rows.len() == 3 && rows.all { r => r.contains(", button") }
     assert !said.any { s => s == "Main, text" || s == "Release, text" || s == "Café, text" }
