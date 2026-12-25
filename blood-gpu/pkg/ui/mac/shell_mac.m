@@ -199,6 +199,7 @@ typedef struct MacShell {
     _Atomic uint32_t   cursor_kind;
     UiMacA11y         *a11y;
     UiImeCursor        ime_cursor;
+    bool               secure_input;
     char               ime_preedit[UI_IME_BUF_CAP];
     uint32_t           ime_preedit_len;
     uint32_t           ime_preedit_sel_start;
@@ -304,6 +305,21 @@ static inline void shell_borrow_cleanup(MacShell **sp) {
 
 #define BORROW_SHELL(var, host) \
     MacShell *var __attribute__((cleanup(shell_borrow_cleanup))) = borrow_shell(host)
+
+// `ui.SECRET_INPUT`: the editor with the keyboard holds a secret.
+#define UI_IME_SECRET 0xFFFFFFFFu
+
+// Keeps typed keys from other apps while a secret has the keyboard of the key window. macOS counts the
+// calls, so each window asks once. Main thread only.
+static void sync_secure_input(MacShell *s, bool key) {
+    pthread_mutex_lock(&s->mu);
+    bool want = key && !s->headless && s->ime_cursor.active != 0u && s->ime_cursor.pad == UI_IME_SECRET;
+    bool change = want != s->secure_input;
+    s->secure_input = want;
+    pthread_mutex_unlock(&s->mu);
+    if (!change) return;
+    if (want) EnableSecureEventInput(); else DisableSecureEventInput();
+}
 
 static bool mac_live_enter(uint64_t host) {
     BORROW_SHELL(s, host);
@@ -2119,6 +2135,7 @@ static void notify_fullscreen_transition_failed(uint64_t handle, NSWindow *windo
             s->pointer_on_sibling = false;
             win = s->window;
             resync = s->tabbed || g_close_menu_tabbed || g_close_menu_desired;
+            sync_secure_input(s, false);
             inbox_push(s, (HostEvent){ .kind = UI_EV_BLUR, .t_ns = shell_now_ns(s) });
             post_wakeup_event();
         }
@@ -2134,6 +2151,7 @@ static void notify_fullscreen_transition_failed(uint64_t handle, NSWindow *windo
         if (s) {
             have = true;
             tabbed = s->tabbed;
+            sync_secure_input(s, true);
             inbox_push(s, (HostEvent){ .kind = UI_EV_FOCUS, .t_ns = shell_now_ns(s) });
             post_wakeup_event();
         }
@@ -2218,6 +2236,7 @@ static void notify_fullscreen_transition_failed(uint64_t handle, NSWindow *windo
 // only when it is assigned, and free(s) assigns nothing, so each one goes to nil here first.
 // Leaves the singleton NSApp delegate intact for any other open or future windows.
 static void detach_appkit(MacShell *s) {
+    sync_secure_input(s, false);
     if (s->display_link) {
         if (@available(macOS 14.0, *)) {
             CADisplayLink *dl = (CADisplayLink *)s->display_link;
@@ -4555,6 +4574,7 @@ uint64_t blood_ui_set_ime_cursor(uint64_t host, const UiImeCursor *cursor, uint6
         s->ime_key_repeat = false;
     }
     pthread_mutex_unlock(&s->mu);
+    if (!s->headless) sync_secure_input(s, s->window.isKeyWindow);
     if (deactivated && !s->headless && s->metal_view) {
         @autoreleasepool {
             [s->metal_view.inputContext discardMarkedText];

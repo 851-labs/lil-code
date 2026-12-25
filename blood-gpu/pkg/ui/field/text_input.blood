@@ -112,6 +112,10 @@ fn text_input_key<Msg>(mut w: ui.Scene<Msg>, key: ui.KeyIn, mods: ui.Mods, repea
 
 namespace ui
 
+/// As the `epoch` of `View.text_input`: while this editor has the keyboard, macOS keeps what is typed
+/// from every other app, as for a password.
+pub const SECRET_INPUT: u32 = 0xFFFF_FFFFu32
+
 /// Tells the system about the text editor just closed: its caret `at` in the node's own points,
 /// its selection in UTF-16 units and as text. Call beside `View.on_input`, which then gets marked
 /// text as `Composing`, and Command-V as `Paste`. Change `epoch` to drop the input method's
