@@ -1,0 +1,68 @@
+/// The Command Palette page: the list follows what the commands do.
+namespace pixelbook
+
+priv struct Runs { s: pixelbook.examples.palette.State, host: Host = Host {}, waits: u64 = 0 }
+priv fn Runs.titles(r: Runs) -> str { std.text.join(r.s.actions().map { a => a.title.clone() }, "|") }
+priv fn Runs.run(mut r: Runs, title: str) {
+    r.s.palette.present("")
+    let .Some(i) = r.s.actions().find_index({ a => a.title == title }) else { assert title == ""; return }
+    let cmds = ui.Cmds.new<pixelbook.examples.palette.Msg>()
+    pixelbook.examples.palette.on(mut r.s, .Palette(.Pick(i)), mut cmds, mut r.host)
+    cmds.drain() { move e => if e is .After { .. } { r.waits += 1 } }
+    assert !r.s.palette.open
+    assert (r.host.said ?? "") == title
+}
+
+test "the commands are those of the Swift palette after each choice" {
+    let r = Runs { s: pixelbook.examples.palette.start(0) }
+    assert r.titles() == "New thread|Settings…|Manage accounts|Show sidebar|Use New Worktree|Read only|Ask before edits and commands|Previous sidebar item|Next sidebar item"
+    r.run("Settings…")
+    r.run("Show sidebar")
+    r.run("Use New Worktree")
+    r.run("Read only")
+    assert r.titles() == "New thread|Settings…|Manage accounts|Show sidebar|Use Local|No project access|Ask before edits and commands|Previous sidebar item|Next sidebar item"
+    r.run("No project access")
+    assert r.titles() == "New thread|Settings…|Manage accounts|Show sidebar|Use New Worktree|Read only|Ask before edits and commands|Previous sidebar item|Next sidebar item"
+    r.run("Next sidebar item")
+    let beside = "Settings…|Manage accounts|Show sidebar|Jump to latest message|Read only|Ask before edits and commands|Back|Previous sidebar item|Next sidebar item"
+    assert r.titles() == "New thread|Show inspector|$beside"
+    r.run("Show inspector")
+    assert r.titles() == "New thread|Hide inspector|$beside"
+    r.run("Show sidebar")
+    assert r.titles() == "New thread|Show inspector|$beside"
+    r.run("Next sidebar item")
+    r.run("Next sidebar item")
+    assert r.titles() == "New thread|Stop current turn|Review approval|Show inspector|$beside"
+    r.run("Stop current turn")
+    assert r.titles() == "New thread|Show inspector|$beside"
+    for _ in 0..5 { r.run("Next sidebar item") }
+    assert r.titles() == "New thread|Retry failed turn|Show inspector|$beside"
+    r.run("Retry failed turn")
+    assert r.titles() == "New thread|Stop current turn|Show inspector|$beside"
+    // The turn goes on by itself.
+    assert r.waits > 0
+    r.run("Back")
+    assert r.titles().contains("|Back|Forward|")
+    r.run("New thread")
+    assert r.titles() == "New thread|Settings…|Manage accounts|Show sidebar|Back|Previous sidebar item|Next sidebar item"
+}
+test "a palette in the page leaves the keyboard alone, and its button brings it back" {
+    let d = Desk.make("palette")
+    assert d.scene.focused() == list_keys()
+    assert d.scene.place_named("New thread, ⌘N") is .Some(_)
+    // The keyboard is still in the sidebar, so Escape closes nothing here.
+    d.press(.Escape)
+    d.wait(30)
+    assert d.scene.place_named("New thread, ⌘N") is .Some(_)
+    d.click("Manage accounts")
+    assert d.s.page.sections[0].said == "Manage accounts"
+    d.wait(30)
+    assert d.scene.place_named("New thread, ⌘N") is .None
+    d.click("Open this example")
+    d.kind("sidebar item")
+    d.press(.Down)
+    d.press(.Enter)
+    assert d.s.page.sections[0].said == "Next sidebar item"
+    d.click("Open this example")
+    assert d.scene.place_named("Jump to latest message") is .Some(_)
+}

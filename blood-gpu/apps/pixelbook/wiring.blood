@@ -288,6 +288,7 @@ fn Live.draw_over(l: Live, p: kit.Palette, mut v: ui.View<LiveMsg>) {
         .Sidebar(s) => v.scope(LIVE, |move m: pixelbook.examples.side_pane.Msg| -> LiveMsg { .Sidebar(move m) }) { mut v => pixelbook.examples.sidebar.draw_over(s, p, mut v) }
         .Sections(s) => v.scope(LIVE, |move m: pixelbook.examples.side_pane.Msg| -> LiveMsg { .Sections(move m) }) { mut v => pixelbook.examples.sections.draw_over(s, p, mut v) }
         .Changes(s) => v.scope(LIVE, |move m: pixelbook.examples.changes.Msg| -> LiveMsg { .Changes(move m) }) { mut v => pixelbook.examples.changes.draw_over(s, p, mut v) }
+        .Palette(s) => v.scope(LIVE, |move m: pixelbook.examples.palette.Msg| -> LiveMsg { .Palette(move m) }) { mut v => pixelbook.examples.palette.draw_over(s, p, mut v) }
         _ => {}
     }
 }

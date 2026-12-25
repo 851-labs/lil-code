@@ -1,4 +1,5 @@
-/// Command Palette. See docs/STORIES.md for how a story is written.
+/// Command Palette: a search over the commands of a sample window. The window itself doesn't show, but it
+/// follows every command, so the list changes as it would in the app.
 namespace pixelbook.examples.palette
 
 pub fn story() -> pixelbook.Story {
@@ -9,14 +10,79 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Nothing }
+pub enum Msg { Open, Palette(kit.PaletteMsg), Window(client.window.Msg), Tip(kit.TipMsg) }
 
-pub struct State { variant: u64 }
+pub struct State {
+    variant: u64
+    palette: kit.CommandPalette
+    window: client.window.Window
+    tips: kit.Tips = kit.Tips {}
+}
 
-pub fn start(variant: u64) -> State { State { variant } }
+const QUERIES: [str; 3] = ["", "lil", "no-matches"]
 
-pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { min_w: 365.0, height: .Is(330.0), resettable: true } }
+pub fn start(variant: u64) -> State {
+    // Its glass is never drawn.
+    let window = client.window.Window.new(client.workspace.Workspace.mock(), pixelbook.NATIVE)
+    // Without any width there is no room for its panes.
+    let nothing = ui.Cmds.new<client.window.Msg>()
+    let _ = window.on(.Here { id: ui.Id.none(), w: 0.0 }, mut nothing)
+    State { variant, palette: kit.CommandPalette.embedded(QUERIES[variant]), window: move window }
+}
 
-pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) { pixelbook.not_built(p, area, mut v) }
+pub fn example(s: State) -> pixelbook.Example<Msg> {
+    pixelbook.Example { min_w: 365.0, height: .Is(330.0), resettable: true, source: .Some(pixelbook.Source { text: std.text.replace(SOURCE, "QUERY", QUERIES[s.variant]) }) }
+}
 
-pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) { match move m { .Nothing => {} } }
+fn State.actions(s: State) -> Vec<kit.PaletteAction> {
+    let out: Vec<kit.PaletteAction> = []
+    for c in s.window.commands() { out.push(kit.PaletteAction { title: c.title.clone(), icon: c.icon.clone(), hint: c.hint.clone(), keywords: c.keywords.clone() }) }
+    out
+}
+
+pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
+    pixelbook.put(mut v, "opener", ui.Rect.new((area.w - 194.0) / 2.0, (area.h - 36.0) / 2.0, 194.0, 36.0), ui.Style {}) { mut v =>
+        kit.button(mut v, "open", "Open command palette", kit.Button { symbol: "command", w: 194.0, h: 36.0, name: "Open this example" }, p, .Open)
+        kit.tip(mut v, "open", s.tips, "Open this example") { move m => .Tip(move m) }
+    }
+    kit.command_palette(mut v, "palette", s.palette, s.actions(), kit.PaletteLook { glass: pixelbook.NATIVE + s.variant.to_u32() }, area, p) { move m => .Palette(move m) }
+}
+
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) { kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) } }
+
+pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
+    match move m {
+        .Open => s.palette.present(QUERIES[s.variant])
+        .Tip(m) => s.tips.on(move m, mut c) { move m => .Tip(move m) }
+        .Window(m) => s.follow(move m, mut c)
+        .Palette(m) => {
+            let actions = s.actions()
+            let .Some(i) = s.palette.on(move m, actions, false, mut c, |move m: kit.PaletteMsg| -> Msg { .Palette(move m) }) else { return }
+            let commands = s.window.commands()
+            s.follow(commands[i].msg.clone(), mut c)
+            host.report(actions[i].title)
+        }
+    }
+}
+
+/// Has the window do it. Only its timers matter here: nothing of it is there to scroll or to focus.
+priv fn State.follow(mut s: State, move m: client.window.Msg, mut c: ui.Cmds<Msg>) {
+    let asks = ui.Cmds.new<client.window.Msg>()
+    let _ = s.window.on(move m, mut asks)
+    asks.drain() { move e =>
+        if move e is .After { delay_ns, msg } { c.after(std.time.nanos(delay_ns), .Window(move msg)) }
+    }
+}
+
+const SOURCE: str = """
+let palette = CommandPalette()
+let host = Surface()
+host.addSubview(palette)
+palette.frame = host.bounds
+palette.autoresizingMask = [.width, .height]
+let actions = [
+    PaletteAction("New Thread", icon: "square.and.pencil") { print("New") },
+    PaletteAction("lil-code", icon: "folder", hint: "Project") { print("Open") },
+]
+palette.present(actions, query: "QUERY")
+"""
