@@ -21,9 +21,10 @@ fn catalog() -> Vec<Section> {
         Section { group: "Window", id: "navigation", title: "Navigation List", symbol: "sidebar.left", note: "Rows that fold, move and can be renamed, with one stop for the keyboard.", words: "sidebar list tree" }
         Section { group: "Window", id: "panes", title: "Dividers and Panes", symbol: "rectangle.split.2x1", note: "Drag a divider or double-click it. The arrow keys move it too.", words: "split resize inspector" }
         Section { group: "Window", id: "scrolling", title: "Scroll Views", symbol: "scroll", note: "Scrollers, soft edges and bounces, inside a page that scrolls itself.", words: "scrollbar overflow" }
+        Section { group: "Window", id: "materials", title: "Glass and Materials", symbol: "square.on.square.dashed", note: "What macOS draws under and over the content.", words: "liquid glass vibrancy blur" }
     ]
 }
-fn catalog_size() -> u64 { 15 }
+fn catalog_size() -> u64 { 16 }
 fn section_called(id: str) -> Option<u64> { let all = catalog(); all.find_index({ c => c.id == id }) }
 
 struct Live {
@@ -42,6 +43,7 @@ struct Live {
     navigation: navigation.State = navigation.start()
     panes: panes.State = panes.start()
     scrolling: scrolling.State = scrolling.State {}
+    materials: materials.State = materials.State {}
 }
 
 enum LiveMsg {
@@ -60,6 +62,7 @@ enum LiveMsg {
     Navigation(navigation.Msg)
     Panes(panes.Msg)
     Scrolling(scrolling.Msg)
+    Materials(materials.Msg)
 }
 
 fn Live.draw(l: Live, id: str, w: f32, p: kit.Palette, mut v: ui.View<LiveMsg>) {
@@ -79,6 +82,7 @@ fn Live.draw(l: Live, id: str, w: f32, p: kit.Palette, mut v: ui.View<LiveMsg>) 
         "navigation" => v.scope("navigation", |move m: navigation.Msg| -> LiveMsg { .Navigation(move m) }) { mut v => navigation.draw(l.navigation, w, p, mut v) }
         "panes" => v.scope("panes", |move m: panes.Msg| -> LiveMsg { .Panes(move m) }) { mut v => panes.draw(l.panes, w, p, mut v) }
         "scrolling" => v.scope("scrolling", |move m: scrolling.Msg| -> LiveMsg { .Scrolling(move m) }) { mut v => scrolling.draw(l.scrolling, w, p, mut v) }
+        "materials" => v.scope("materials", |move m: materials.Msg| -> LiveMsg { .Materials(move m) }) { mut v => materials.draw(l.materials, w, p, mut v) }
         _ => {}
     }
 }
@@ -109,5 +113,6 @@ fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
         .Navigation(m) => cmds.scope(|move m: navigation.Msg| -> LiveMsg { .Navigation(move m) }) { mut c => navigation.on(mut l.navigation, move m, mut c) }
         .Panes(m) => cmds.scope(|move m: panes.Msg| -> LiveMsg { .Panes(move m) }) { mut c => panes.on(mut l.panes, move m, mut c) }
         .Scrolling(m) => cmds.scope(|move m: scrolling.Msg| -> LiveMsg { .Scrolling(move m) }) { mut c => scrolling.on(mut l.scrolling, move m, mut c) }
+        .Materials(m) => cmds.scope(|move m: materials.Msg| -> LiveMsg { .Materials(move m) }) { mut c => materials.on(mut l.materials, move m, mut c) }
     }
 }
