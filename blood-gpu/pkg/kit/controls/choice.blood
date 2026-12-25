@@ -80,9 +80,9 @@ fn paint_mark(mut c: ui.canvas.Ctx, check: f32, dash: f32, ink: ui.Color) {
     let bend: f32 = 0.32
     let down = ui.clamp01(check / bend)
     let up = ui.clamp01((check - bend) / (1.0 - bend))
-    if down > 0.0 { c.line(a, ui.canvas.Pt.new(lerp(a.x, b.x, down), lerp(a.y, b.y, down)), st) }
-    if up > 0.0 { c.line(b, ui.canvas.Pt.new(lerp(b.x, d.x, up), lerp(b.y, d.y, up)), st) }
-    if dash > 0.0 { c.line(ui.canvas.Pt.new(8.0 - 3.6 * dash, 8.0), ui.canvas.Pt.new(8.0 + 3.6 * dash, 8.0), st) }
+    let on_way = ui.canvas.Pt.new(lerp(a.x, b.x, down), lerp(a.y, b.y, down))
+    if up > 0.0 { elbow(mut c, a, b, ui.canvas.Pt.new(lerp(b.x, d.x, up), lerp(b.y, d.y, up)), st) } else if down > 0.0 { c.line(a, on_way, st) }
+    if dash > 0.0 { c.line(ui.canvas.Pt.new(8.0 - 2.4 * dash, 8.0), ui.canvas.Pt.new(8.0 + 2.4 * dash, 8.0), st) }
 }
 
 /// One choice of several, with its title beside it.

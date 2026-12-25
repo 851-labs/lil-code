@@ -8,7 +8,7 @@ pub fn popup<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, value: s
     let font = ui.Font.sized(o.size.type_size(), ui.FACE_REGULAR)
     let h = o.size.height()
     let pad = o.size.pad()
-    let w = if o.w > 0.0 { o.w } else { std.f32.ceil(v.measure_text(value, font) + pad + 30.0) }
+    let w = if o.w > 0.0 { o.w } else { std.f32.ceil(v.measure_text(value, font) + pad + 35.0) }
     let id = v.scope_id().child(key).child("touch")
     let u = o.use
     let f = feel(mut v, id, u)
@@ -32,12 +32,11 @@ pub fn popup<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, value: s
 }
 
 fn paint_chevrons(mut c: ui.canvas.Ctx, press: f32, ink: ui.Color) {
-    let st = ui.canvas.StrokeStyle { width: 1.5, ink, caps: ui.CAP_ROUND }
+    let st = ui.canvas.StrokeStyle { width: 1.45, ink, caps: ui.CAP_ROUND }
     for up in [true, false] {
         let s: f32 = if up { -1.0 } else { 1.0 }
-        let tip = ui.canvas.Pt.new(5.0, 7.0 + s * (4.5 + press))
-        c.line(ui.canvas.Pt.new(2.0, 7.0 + s * (1.8 + press)), tip, st)
-        c.line(tip, ui.canvas.Pt.new(8.0, 7.0 + s * (1.8 + press)), st)
+        let foot = 7.0 + s * (1.7 + press)
+        elbow(mut c, ui.canvas.Pt.new(2.1, foot), ui.canvas.Pt.new(5.0, 7.0 + s * (4.3 + press)), ui.canvas.Pt.new(7.9, foot), st)
     }
 }
 
@@ -57,12 +56,12 @@ pub fn search<Msg>(mut v: ui.View<Msg>, key: str, value: str, o: Search, p: Pale
         pinned_ring(mut v, f, r, h, p)
         let lead: f32 = if o.size is .Large { 28.0 } else { 24.0 }
         if u.enabled {
-            let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), color: .Some(p.label), font: ui.Font.sized(BODY, ui.FACE_REGULAR), pad: ui.Insets { left: lead, top: (h - 16.0) / 2.0, right: 24.0, bottom: (h - 16.0) / 2.0 } })
+            let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), color: .Some(if value == "" { p.secondary } else { p.label }), caret_ink: .Some(p.accent), font: ui.Font.sized(BODY, ui.FACE_REGULAR), pad: ui.Insets { left: lead, top: (h - 16.0) / 2.0, right: 24.0, bottom: (h - 16.0) / 2.0 } })
             v.field("field", o.prompt, value, ui.FieldSpec { w: .Fill, h: .Fill, style: st }, send)
         } else {
             line(mut v, if value == "" { o.prompt } else { value }, lead, w - lead - 8.0, ui.Font.sized(BODY, ui.FACE_REGULAR), p.ink(DIM))
         }
-        at(mut v, "glass", ui.Rect.new(lead - 18.0, (h - 16.0) / 2.0, 16.0, 16.0), ui.Style {}) { mut v => v.system_symbol("image", "magnifyingglass", 16.0, 12.0, 1u8, .Color { color: if u.enabled { p.label } else { p.ink(DIM) } }) }
+        at(mut v, "glass", ui.Rect.new(lead - 18.0, (h - 16.0) / 2.0, 16.0, 16.0), ui.Style {}) { mut v => v.system_symbol("image", "magnifyingglass", 16.0, 13.0, 0u8, .Color { color: if u.enabled { p.secondary } else { p.ink(DIM) } }) }
         let shown = v.spring("clear", flag(value != "" && u.enabled), ui.motion.POP)
         if value != "" && u.enabled || shown > 0.01 {
             let hold = v.style(ui.Style { pad: ui.Insets { left: w - 22.0 + 6.0 * (1.0 - shown), top: (h - 18.0) / 2.0, right: 0.0, bottom: 0.0 }, opacity: ui.clamp01(shown) })

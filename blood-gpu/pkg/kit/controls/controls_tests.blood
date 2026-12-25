@@ -122,7 +122,6 @@ test "a switch flips on a click, on Space and as a drag crosses its middle" {
     assert b.s.sync && b.s.flips == 3
 }
 
-/// The largest jump between frames that isn't the start of a move.
 test "a thumb turned around midway keeps its speed" {
     let b = bench(Prefs {})
     b.click(150.0, 92.0)
@@ -141,7 +140,7 @@ test "a thumb turned around midway keeps its speed" {
     assert on > 0.0 && on < speed
     b.send(.Up { x: 10.0, y: 92.0 })
     b.frame(150)
-    assert b.plate("2", "tabs", 1).x == 1.0 + 0.0
+    assert b.plate("2", "tabs", 1).x == 1.5
 }
 
 test "the thumb stretches on its way and lands on its title" {

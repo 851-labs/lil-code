@@ -77,8 +77,7 @@ fn chevron<Msg>(mut v: ui.View<Msg>, turn: f32, side: f32, ink: ui.Color) {
         let a = turn * ui.motion.TAU / 4.0
         let st = ui.canvas.StrokeStyle { width: 1.6, ink, caps: ui.CAP_ROUND }
         let tip = ui.canvas.Pt.new(mid.x + 1.7, mid.y).rotate(mid, a)
-        c.line(ui.canvas.Pt.new(mid.x - 1.6, mid.y - 3.3).rotate(mid, a), tip, st)
-        c.line(tip, ui.canvas.Pt.new(mid.x - 1.6, mid.y + 3.3).rotate(mid, a), st)
+        elbow(mut c, ui.canvas.Pt.new(mid.x - 1.6, mid.y - 3.3).rotate(mid, a), tip, ui.canvas.Pt.new(mid.x - 1.6, mid.y + 3.3).rotate(mid, a), st)
     }
     v.decorative()
 }

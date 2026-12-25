@@ -2,7 +2,7 @@
 namespace kit
 
 const EDGE: f32 = 2.0
-const BETWEEN: f32 = 5.5
+const BETWEEN: f32 = 5.0
 
 @derive(Copy) pub struct Segments {
     size: Size = .Large
@@ -86,7 +86,7 @@ fn segment_choice<Msg>(mut v: ui.View<Msg>, label: str, i: u64, on: bool, r: ui.
 /// Bright at its rim and quieter in the middle, with a hairline of shade around it.
 fn thumb_plates<Msg>(mut v: ui.View<Msg>, r: ui.Rect, on_glass: bool, p: Palette) {
     let round = r.h / 2.0
-    stroke(mut v, r.inset(-1.0), round + 1.0, 1.0, black(if p.dark { 0.14 } else { 0.08 }))
+    stroke(mut v, r.inset(-0.5), round + 0.5, 0.5, black(if p.dark { 0.2 } else { 0.12 }))
     if p.dark {
         plate(mut v, r, round, white(if on_glass { 0.16 } else { 0.13 }))
         stroke(mut v, r, round, 0.75, white(0.16))

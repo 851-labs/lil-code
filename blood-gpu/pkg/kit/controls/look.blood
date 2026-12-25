@@ -105,6 +105,15 @@ fn at<Msg>(mut v: ui.View<Msg>, key: str, r: ui.Rect, st: ui.Style, body: |mut u
     v.end(move outer)
 }
 
+/// Two strokes that meet at `tip`. A clear ink would show twice where they overlap, so the second
+/// starts a little later.
+fn elbow(mut c: ui.canvas.Ctx, a: ui.canvas.Pt, tip: ui.canvas.Pt, b: ui.canvas.Pt, st: ui.canvas.StrokeStyle) {
+    c.line(a, tip, st)
+    let len = tip.dist(b)
+    let skip = if st.ink.a < 0.99 { st.width * 0.7 } else { 0.0 }
+    if len > skip { c.line(ui.canvas.Pt.new(lerp(tip.x, b.x, skip / len), lerp(tip.y, b.y, skip / len)), b, st) }
+}
+
 /// A white capsule with the two soft shadows of a macOS thumb.
 fn knob<Msg>(mut v: ui.View<Msg>, r: ui.Rect, enabled: bool, p: Palette) {
     let s: f32 = if enabled { 1.0 } else { 0.4 }

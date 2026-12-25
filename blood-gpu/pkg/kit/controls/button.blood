@@ -20,7 +20,7 @@ fn button_fill(role: Role, f: Feel, press: f32, enabled: bool, p: Palette) -> ui
 }
 
 fn button_ink(role: Role, f: Feel, enabled: bool, p: Palette) -> ui.Color {
-    if role is .Primary | .Destructive && f.front { return white(if enabled { 1.0 } else { 0.5 }) }
+    if role is .Primary | .Destructive && f.front { return white(if enabled { 1.0 } else { 0.15 }) }
     p.words(enabled)
 }
 
@@ -30,7 +30,7 @@ pub fn button_width<Msg>(mut v: ui.View<Msg>, label: str, b: Button) -> f32 {
     std.f32.ceil(text + b.size.pad() * 2.0 + if b.symbol != "" { SYMBOL_BOX + SYMBOL_GAP } else { 0.0 })
 }
 const SYMBOL_BOX: f32 = 13.0
-const SYMBOL_GAP: f32 = 5.0
+const SYMBOL_GAP: f32 = 3.0
 
 /// A capsule with a title. It swells a little under the pointer and settles back with a bounce.
 pub fn button<Msg>(mut v: ui.View<Msg>, key: str, label: str, b: Button, p: Palette, move msg: Msg) {
@@ -46,8 +46,10 @@ pub fn button<Msg>(mut v: ui.View<Msg>, key: str, label: str, b: Button, p: Pale
         let ink = button_ink(b.role, f, b.use.enabled, p)
         let lead = if b.symbol != "" { SYMBOL_BOX + SYMBOL_GAP } else { 0.0 }
         let pad = b.size.pad()
-        let font = ui.Font.aligned(b.size.type_size(), ui.FACE_REGULAR, .Center)
-        line(mut v, label, pad + lead - 4.0, w - pad * 2.0 - lead + 8.0, font, ink)
+        let font = ui.Font.sized(b.size.type_size(), ui.FACE_REGULAR)
+        let text = v.measure_text(label, font)
+        // AppKit puts a centered title on the nearest pixel.
+        line(mut v, label, std.f32.round(w - text + lead) / 2.0, text + 4.0, font, ink)
         touch(mut v, label, b.use, move msg)
         if b.symbol != "" {
             at(mut v, "symbol", ui.Rect.new(pad, (h - SYMBOL_BOX) / 2.0, SYMBOL_BOX, SYMBOL_BOX), ui.Style {}) { mut v =>
