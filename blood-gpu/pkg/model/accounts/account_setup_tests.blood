@@ -13,7 +13,7 @@ test "sign-in checks the same selection again before it connects" {
     does(mut s, .Provider(.Claude))
     assert s.provider == LocalProvider.Codex
     assert s.finish_sign_in(.SignedIn, choice.clone()) == Option.Some(SetupEffect.Connect(choice.clone()))
-    assert s.progress == "Connecting to Codex…"
+    assert s.progress() == .Some("Connecting to Codex…")
     assert s.finish_sign_in(.SignedIn, choice.clone()).is_none()
 }
 
@@ -33,7 +33,7 @@ test "a search answers only for the provider still shown" {
     assert s.perform(.CheckAgain) == Option.Some(SetupEffect.Detect(.Codex))
     assert s.can_choose_provider() && !s.can_connect()
     does(mut s, .Provider(.Claude))
-    assert s.progress == "" && s.provider == LocalProvider.Claude
+    assert s.progress().is_none() && s.provider == LocalProvider.Claude
     does(mut s, .Found { provider: .Codex, path: "/Example/old/codex" })
     assert !s.has_tool()
     does(mut s, .CheckAgain)
@@ -98,4 +98,46 @@ test "OpenCode needs an OpenAI model, and new consent when it changes" {
 test "a key is one word of visible ASCII" {
     assert is_api_key("sample-key") && !is_api_key("")
     for bad in ["two words", "line\nbreak", "tab\tbed", "naïve"] { assert !is_api_key(bad) }
+}
+
+/// Any action, whether or not the form offers it now.
+priv fn any_action(mut t: std.Tape) -> SetupAction {
+    let who = LocalProvider.all()[t.pick(LocalProvider.all().len())]
+    match t.pick(16) {
+        0 => .Back
+        1 => .Provider(who)
+        2 => .ApiBilling
+        3 => .CheckAgain
+        4 => .SignIn
+        5 => .SignInRequired(who)
+        6 => .CancelSignIn
+        7 => .Found { provider: who, path: "/bin/tool" }
+        8 => .LoadAccounts
+        9 => .Accounts([LocalKeyAccount { id: "own", name: "Own" }])
+        10 => .Connect
+        11 => .Error(SetupError { message: "no", sign_in: .Some(who) })
+        12 => .Stopped
+        13 => .Account("own")
+        14 => .Allow(true)
+        _ => .Loading(.SavingKey)
+    }
+}
+test "whatever happens, the form does one thing and says which" (seed: u64, mut t: std.Tape) {
+    let s = ready(.Codex)
+    for _ in 0..t.pick(12) {
+        does(mut s, any_action(mut t))
+        assert s.progress().is_none() == s.is_ready()
+        assert !(s.work is .Searching) || (s.can_choose_provider() && s.status_message().starts_with("Looking for"))
+        // Signing in is for subscriptions, with a tool that is there.
+        assert !s.needs_sign_in() || (!s.uses_api && s.has_tool() && !s.can_choose_provider())
+        assert !s.can_connect() || (s.is_ready() && (!s.uses_api || s.allows_api))
+    }
+}
+test "a sign-in that is asked for ends the search" {
+    let s = ready(.Codex)
+    does(mut s, .CheckAgain)
+    does(mut s, .SignInRequired(.Codex))
+    assert s.needs_sign_in() && !s.can_choose_provider()
+    does(mut s, .Found { provider: .Codex, path: "/Example/late/codex" })
+    assert s.needs_sign_in() && s.executable() == "/Example/bin/codex"
 }

@@ -22,7 +22,8 @@ pub enum SetupAction {
     Model(str)
     Allow(bool)
     Connect
-    Busy(str)
+    /// How far adding or loading accounts got.
+    Loading(AccountsStep)
     Error(SetupError)
     Stopped
 }
@@ -49,7 +50,18 @@ pub enum SetupAction {
     Dismiss
 }
 
-@derive(Copy, Eq) pub enum SignInStep { None, Ready, Waiting, Cancelling }
+/// What the form waits for. It does one thing at a time.
+@derive(Copy, Eq) pub enum Work {
+    Idle
+    /// Looking for the provider's tool.
+    Searching
+    LoadingAccounts(AccountsStep)
+    Connecting
+    SignIn(SignInStep)
+}
+@derive(Copy, Eq) pub enum AccountsStep { Loading, CheckingServer, NamingKey, SavingKey }
+/// `Offered` waits for the person, the others for the browser or the server.
+@derive(Copy, Eq) pub enum SignInStep { Offered, Waiting, Cancelling, Connecting }
 
 /// How the browser sign-in ended.
 @derive(Eq) pub enum SignInResult {
@@ -66,16 +78,13 @@ pub struct AccountSetup {
     pub account_id: str = ""
     pub model: str = ""
     pub allows_api: bool = false
-    pub progress: str = ""
     pub error: str = ""
     pub notice: str = ""
     pub can_stop: bool = false
-    pub checking_tool: bool = false
-    pub sign_in: SignInStep = SignInStep.None
+    pub work: Work = Work.Idle
     /// What was found on this Mac, and what will be used.
     priv detected: Vec<ToolPath> = []
     priv choices: Vec<ToolPath> = []
-    priv loading_accounts: bool = false
 }
 
 /// Starts from the tools on this Mac and the current account. A custom
@@ -101,24 +110,24 @@ pub fn AccountSetup.has_tool(s: AccountSetup) -> bool { !s.executable().is_empty
 pub fn AccountSetup.is_detected(s: AccountSetup) -> bool {
     s.has_tool() && s.executable() == tool_path(s.detected, s.provider)
 }
-pub fn AccountSetup.needs_sign_in(s: AccountSetup) -> bool { s.sign_in != SignInStep.None }
-pub fn AccountSetup.signing_in(s: AccountSetup) -> bool { s.sign_in is .Waiting | .Cancelling }
-pub fn AccountSetup.can_cancel_sign_in(s: AccountSetup) -> bool { s.sign_in == SignInStep.Waiting }
-pub fn AccountSetup.can_choose_provider(s: AccountSetup) -> bool {
-    s.checking_tool || (s.progress.is_empty() && !s.needs_sign_in())
-}
+pub fn AccountSetup.needs_sign_in(s: AccountSetup) -> bool { s.work is .SignIn(_) }
+pub fn AccountSetup.signing_in(s: AccountSetup) -> bool { s.work is .SignIn(.Waiting | .Cancelling) }
+pub fn AccountSetup.can_cancel_sign_in(s: AccountSetup) -> bool { s.work is .SignIn(.Waiting) }
+pub fn AccountSetup.can_choose_provider(s: AccountSetup) -> bool { s.work is .Idle | .Searching }
+/// Nothing is running, so the person can act.
+pub fn AccountSetup.is_ready(s: AccountSetup) -> bool { s.work is .Idle | .SignIn(.Offered) }
 fn AccountSetup.model_ready(s: AccountSetup) -> bool {
     s.provider != LocalProvider.OpenCode || is_opencode_model(s.model)
 }
 pub fn AccountSetup.can_connect(s: AccountSetup) -> bool {
-    s.progress.is_empty() && s.has_tool() && s.model_ready()
+    s.is_ready() && s.has_tool() && s.model_ready()
         && (!s.uses_api || (!s.account_id.is_empty() && s.allows_api))
 }
 pub fn AccountSetup.can_load_accounts(s: AccountSetup) -> bool {
-    s.uses_api && s.provider.supports_key() && s.progress.is_empty() && s.has_tool()
+    s.uses_api && s.provider.supports_key() && s.is_ready() && s.has_tool()
 }
 pub fn AccountSetup.can_allow_billing(s: AccountSetup) -> bool {
-    s.uses_api && s.progress.is_empty() && !s.account_id.is_empty() && s.model_ready()
+    s.uses_api && s.is_ready() && !s.account_id.is_empty() && s.model_ready()
 }
 
 /// What Connect would submit.
@@ -133,9 +142,11 @@ pub fn AccountSetup.selection(s: AccountSetup) -> Option<AccountChoice> {
 pub fn AccountSetup.perform(mut s: AccountSetup, move action: SetupAction) -> Option<SetupEffect> {
     match move action {
         // Reports from the workspace.
-        .Busy(message) => {
-            s.progress = message
-            s.clear_error()
+        .Loading(step) => {
+            if s.work is .LoadingAccounts(_) {
+                s.work = .LoadingAccounts(step)
+                s.clear_error()
+            }
             .None
         }
         .Found { provider, path } => {
@@ -148,18 +159,16 @@ pub fn AccountSetup.perform(mut s: AccountSetup, move action: SetupAction) -> Op
         }
         .SignInRequired(provider) => {
             if provider != s.provider || s.uses_api || !s.has_tool() || s.signing_in() { return .None }
-            s.sign_in = .Ready
-            s.progress = ""
+            s.work = .SignIn(.Offered)
             s.clear_error()
             .None
         }
         .FinishedSignIn(choice) => {
-            if s.sign_in != SignInStep.Waiting || choice.provider != s.provider || !choice.is_subscription()
+            if !s.can_cancel_sign_in() || choice.provider != s.provider || !choice.is_subscription()
                 || choice.tools != s.choices {
                 return .None
             }
-            s.sign_in = .Ready
-            s.progress = "Connecting to ${s.provider.title()}…"
+            s.work = .SignIn(.Connecting)
             .Some(.Connect(choice))
         }
         .Error(error) => {
@@ -183,12 +192,11 @@ pub fn AccountSetup.perform(mut s: AccountSetup, move action: SetupAction) -> Op
             .None
         }
         .CancelSignIn => {
-            if s.sign_in != SignInStep.Waiting { return .None }
-            s.sign_in = .Cancelling
-            s.progress = "Cancelling sign-in…"
+            if !s.can_cancel_sign_in() { return .None }
+            s.work = .SignIn(.Cancelling)
             .Some(.CancelSignIn)
         }
-        other => if s.progress.is_empty() { s.perform_idle(move other) } else { .None }
+        other => if s.is_ready() { s.perform_idle(move other) } else { .None }
     }
 }
 
@@ -203,15 +211,14 @@ priv fn AccountSetup.perform_idle(mut s: AccountSetup, move action: SetupAction)
         }
         .Connect => {
             let .Some(choice) = s.selection() else { return .None }
-            s.progress = "Connecting to ${s.provider.title()}…"
+            s.work = if s.needs_sign_in() { .SignIn(.Connecting) } else { .Connecting }
             s.clear_error()
             .Some(.Connect(choice))
         }
         .SignIn => {
             let .Some(choice) = s.selection() else { return .None }
-            if s.sign_in != SignInStep.Ready || !choice.is_subscription() { return .None }
-            s.sign_in = .Waiting
-            s.progress = "Finish signing in using your browser."
+            if !s.needs_sign_in() || !choice.is_subscription() { return .None }
+            s.work = .SignIn(.Waiting)
             s.clear_error()
             .Some(.SignIn(choice))
         }
@@ -231,22 +238,19 @@ priv fn AccountSetup.edit(mut s: AccountSetup, move action: SetupAction) -> Opti
         .InstallGuide => if s.has_tool() { .None } else { .Some(.InstallGuide(s.provider)) }
         .CheckAgain => {
             s.clear_accounts()
-            s.checking_tool = true
-            s.progress = "Looking for ${s.provider.title()}…"
+            s.work = .Searching
             .Some(.Detect(s.provider))
         }
         .LoadAccounts => {
             if !s.can_load_accounts() { return .None }
             s.clear_accounts()
-            s.loading_accounts = true
-            s.progress = "Loading ${s.provider.title()} API accounts…"
+            s.work = .LoadingAccounts(.Loading)
             .Some(.LoadAccounts { provider: s.provider, tools: s.choices.clone() })
         }
         .AddAccount => {
             if !s.can_load_accounts() { return .None }
             s.clear_accounts()
-            s.loading_accounts = true
-            s.progress = "Checking the local server…"
+            s.work = .LoadingAccounts(.CheckingServer)
             .Some(.AddAccount { provider: s.provider, tools: s.choices.clone() })
         }
         .Account(id) => {
@@ -271,9 +275,8 @@ priv fn AccountSetup.edit(mut s: AccountSetup, move action: SetupAction) -> Opti
 }
 
 priv fn AccountSetup.found(mut s: AccountSetup, provider: LocalProvider, path: str) {
-    if !s.checking_tool || s.provider != provider { return }
-    s.checking_tool = false
-    s.progress = ""
+    if !(s.work is .Searching) || s.provider != provider { return }
+    s.work = .Idle
     let title = provider.title()
     if path.is_empty() {
         s.show_error("Couldn’t find $title. Install it or choose its native executable.")
@@ -285,17 +288,13 @@ priv fn AccountSetup.found(mut s: AccountSetup, provider: LocalProvider, path: s
 }
 
 priv fn AccountSetup.loaded(mut s: AccountSetup, move accounts: Vec<LocalKeyAccount>) {
-    if !s.loading_accounts { return }
-    s.loading_accounts = false
-    s.progress = ""
+    if !(s.work is .LoadingAccounts(_)) { return }
+    s.work = .Idle
     if accounts.is_empty() { s.notice = "No ${s.provider.title()} API accounts found. Choose Add Account to save a key." }
     s.accounts = move accounts
 }
 
 priv fn AccountSetup.fail(mut s: AccountSetup, error: SetupError) {
-    s.loading_accounts = false
-    s.checking_tool = false
-    s.progress = ""
     if error.missing_tool == Option.Some(s.provider) {
         set_tool(mut s.choices, s.provider, "")
         s.clear_accounts()
@@ -303,27 +302,24 @@ priv fn AccountSetup.fail(mut s: AccountSetup, error: SetupError) {
     s.allows_api = false
     s.show_error(error.message)
     s.can_stop = error.can_stop
-    s.sign_in = if error.sign_in == Option.Some(s.provider) && !s.uses_api && s.has_tool() { .Ready } else { .None }
+    let offers_sign_in = error.sign_in == Option.Some(s.provider) && !s.uses_api && s.has_tool()
+    s.work = if offers_sign_in { .SignIn(.Offered) } else { .Idle }
 }
 
 priv fn AccountSetup.stopped(mut s: AccountSetup) {
-    s.checking_tool = false
-    s.loading_accounts = false
-    s.progress = ""
+    s.work = .Idle
     s.clear_accounts()
     s.notice = if s.uses_api { "Server stopped. Load accounts again, then choose Connect." } else { "Server stopped. Choose Connect to start the bundled server." }
 }
 
 priv fn AccountSetup.choose(mut s: AccountSetup, next: LocalProvider, api: bool) {
-    s.checking_tool = false
-    s.progress = ""
+    s.work = .Idle
     s.provider = next
     s.uses_api = api || !next.supports_subscription()
     s.model = ""
     s.clear_accounts()
 }
 priv fn AccountSetup.clear_accounts(mut s: AccountSetup) {
-    s.sign_in = .None
     s.accounts = []
     s.account_id = ""
     s.allows_api = false

@@ -97,7 +97,7 @@ pub fn Desk.panel_key(mut d: Desk, move key: str) -> (Vec<PanelOrder>, Vec<Erran
     let job = live.accounts.SetupJob.SaveKey {
         provider: flow.about, tools: flow.tools, name: flow.key_name, key: move key
     }
-    ([.Act(.Busy("Saving the account on the local server…"))], [d.arrange_for_panel(move job)])
+    ([.Act(.Loading(.SavingKey))], [d.arrange_for_panel(move job)])
 }
 /// The person confirmed the offer. The next server starts with the programs in the form.
 pub fn Desk.panel_stop(mut d: Desk) -> Vec<Errand> {
@@ -134,7 +134,7 @@ fn Desk.panel_answer(mut d: Desk, ticket: u64, answer: live.accounts.SetupAnswer
         .Keys(accounts) => [.Act(.Accounts(accounts.clone()))]
         .KeyName(name) => {
             d.accounts = .Some(AccountsFlow { key_name: name.clone(), ..flow })
-            [.Act(.Busy("Waiting for account confirmation…")), .AskForKey { name: name.clone() }]
+            [.Act(.Loading(.NamingKey)), .AskForKey { name: name.clone() }]
         }
         .Connected(account) => {
             d.use_in_panel_window(flow.window, account)

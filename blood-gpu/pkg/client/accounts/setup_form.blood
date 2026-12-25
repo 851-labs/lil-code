@@ -93,7 +93,7 @@ priv fn Setup.tool(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>) {
     let state = s.state
     let provider = state.provider.title()
     let found = state.has_tool()
-    let use = kit.Use { enabled: state.progress.is_empty() }
+    let use = kit.Use { enabled: state.is_ready() }
     let check: f32 = if found { 30.0 } else { 115.0 }
     let panel = ui.Box {
         h: .Fixed(64.0), gap: kit.SPACE_M, align: .Center, pad: ui.Insets.xy(INSET, 0.0)
@@ -138,7 +138,7 @@ priv fn Setup.section(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>
             client.chrome.line(mut v, "title", state.section_title(), title, p.label)
         }
         if state.provider == model.accounts.LocalProvider.OpenCode {
-            let use = kit.Use { enabled: state.progress.is_empty() }
+            let use = kit.Use { enabled: state.is_ready() }
             let look = kit.Field { w: w / 2.0, h: 25.0, prompt: "openai/model-id", use }
             let name = "OpenCode model, starting with openai slash"
             kit.text_field(mut v, "model", name, state.model, look, p) { move t => .Do(.Model(move t)) }
@@ -167,7 +167,7 @@ priv fn Setup.billing(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>
     let load = kit.Use { enabled: state.can_load_accounts() }
     v.row("account", ui.Box { h: .Hug, gap: kit.SPACE_S }) { mut v =>
         let chosen = s.chosen_account()
-        let any = kit.Use { enabled: state.progress.is_empty() && !state.accounts.is_empty() }
+        let any = kit.Use { enabled: state.is_ready() && !state.accounts.is_empty() }
         let look = kit.Popup { w: w - LOAD - ADD - kit.SPACE_S * 2.0, use: any }
         kit.popup(mut v, "accounts", state.section_title(), chosen, look, p, .OpenAccounts)
         kit.tip(mut v, "accounts", s.tips, chosen) { move m => .Tip(move m) }
@@ -200,7 +200,7 @@ priv fn Setup.status(s: Setup, p: kit.Palette, mut v: ui.View<SetupMsg>) {
     v.col("status", room) { mut v =>
         if words.is_empty() { return }
         v.row("line", ui.Box { h: .Hug, max_h: kit.Text.Callout.line() * 4.0, gap: kit.SPACE_S }) { mut v =>
-            if !s.state.progress.is_empty() {
+            if !s.state.is_ready() {
                 kit.spinner(mut v, "busy", words, MARK, p)
             } else {
                 let mark: kit.Symbol = if failed { .ExclamationmarkTriangleFill } else { .InfoCircle }
@@ -218,7 +218,7 @@ priv fn Setup.status(s: Setup, p: kit.Palette, mut v: ui.View<SetupMsg>) {
 /// The page after a tool answered that nobody is signed in.
 priv fn Setup.sign_in(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>) {
     let state = s.state
-    let use = kit.Use { enabled: state.progress.is_empty() }
+    let use = kit.Use { enabled: state.is_ready() }
     let codex = state.provider == model.accounts.LocalProvider.Codex
     v.col("page", ui.Box { h: .Hug, gap: kit.SPACE_S, align: .Center, pad: ui.Insets { top: kit.SPACE_XS } }) { mut v =>
         v.col("whom", ui.Box { h: .Hug, gap: kit.SPACE_XXS, align: .Center }) { mut v =>
@@ -247,7 +247,7 @@ priv fn Setup.sign_in(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>
         }
         // The spinner has its room also while nothing is going on.
         v.stack("busy", ui.Box { w: .Fixed(MARK), h: .Fixed(MARK) }) { mut v =>
-            if !state.progress.is_empty() { kit.spinner(mut v, "spinner", state.progress, MARK, p) }
+            if state.progress() is .Some(progress) { kit.spinner(mut v, "spinner", progress, MARK, p) }
         }
         s.sign_in_status(p, w - 36.0, mut v)
         s.sign_in_step(use, p, mut v)
@@ -313,7 +313,7 @@ priv const STATUS: ui.Font = kit.Text.Title3.font()
 /// Done on the left, and what to do next on the right.
 priv fn Setup.foot(s: Setup, p: kit.Palette, mut v: ui.View<SetupMsg>) {
     let state = s.state
-    let use = kit.Use { enabled: state.progress.is_empty() }
+    let use = kit.Use { enabled: state.is_ready() }
     v.row("foot", ui.Box { h: .Hug, gap: kit.SPACE_M, align: .Center }) { mut v =>
         let back = Push { b: kit.Button { size: .Large, w: 90.0, use } }
         s.push("back", if state.needs_sign_in() { "Back" } else { "Done" }, back, p, .Do(.Back), mut v)

@@ -26,7 +26,7 @@ pub fn AccountSetup.subscription_name(s: AccountSetup) -> str {
 pub fn AccountSetup.login_command(s: AccountSetup) -> str { if s.provider == LocalProvider.Codex { "codex login" } else { "claude auth login --claudeai" } }
 pub fn AccountSetup.offers_installation_guide(s: AccountSetup) -> bool { !s.has_tool() && !s.can_stop }
 fn AccountSetup.shows_login_hint(s: AccountSetup) -> bool {
-    s.needs_sign_in() && s.error.is_empty() && s.progress.is_empty()
+    s.work is .SignIn(.Offered) && s.error.is_empty()
 }
 pub fn AccountSetup.connect_title(s: AccountSetup) -> str {
     let failed = !s.error.is_empty() && (!s.uses_api || !s.account_id.is_empty())
@@ -52,8 +52,27 @@ pub fn AccountSetup.instruction(s: AccountSetup) -> str {
     if s.has_tool() { "Run this command in Terminal, then choose Connect." } else { "Use the installation guide to get the native Apple silicon tool." }
 }
 
+/// What runs now, or nothing while the person can act.
+pub fn AccountSetup.progress(s: AccountSetup) -> Option<str> {
+    let title = s.provider.title()
+    match s.work {
+        .Idle | .SignIn(.Offered) => .None
+        .Searching => .Some("Looking for $title…")
+        .LoadingAccounts(step) => .Some(match step {
+            .Loading => "Loading $title API accounts…"
+            .CheckingServer => "Checking the local server…"
+            .NamingKey => "Waiting for account confirmation…"
+            .SavingKey => "Saving the account on the local server…"
+        })
+        .Connecting | .SignIn(.Connecting) => .Some("Connecting to $title…")
+        .SignIn(.Waiting) => .Some("Finish signing in using your browser.")
+        .SignIn(.Cancelling) => .Some("Cancelling sign-in…")
+    }
+}
+
 pub fn AccountSetup.status_message(s: AccountSetup) -> str {
-    for message in [s.progress.clone(), s.error.clone(), s.notice.clone()] {
+    if s.progress() is .Some(message) { return message }
+    for message in [s.error.clone(), s.notice.clone()] {
         if !message.is_empty() { return message.clone() }
     }
     if s.shows_login_hint() { return "Or run ${s.login_command()} in Terminal, then choose Retry." }
