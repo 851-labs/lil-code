@@ -87,15 +87,16 @@ pub struct BarGrab { id: ui.Id, axis: ScrollAxis, grip: f32, paging: bool = fals
 @derive(Copy)
 pub struct ScrollAsk { key: ui.Id, goal: ui.ScrollGoal, animated: bool }
 
-/// One trackpad gesture with its momentum. It keeps the view and the axis it began with.
+/// One trackpad gesture with its momentum. It keeps the view and the axis it settles on.
 @derive(Copy)
 pub struct Swipe {
     id: ui.Id = ui.Id.none()
     axis: ScrollAxis = .Y
     /// Fingers are on the trackpad.
     down: bool = false
-    /// The first movement chose the view and the axis.
-    picked: bool = false
+    /// How far it went after its first movement. Until that is `LOCK_WAY` every movement picks the
+    /// view and the axis anew.
+    way: f32 = 0.0
     /// The content reached an end by itself, so what is left of the momentum does nothing.
     spent: bool = false
     /// The hand's speed in points a second, and when it last moved.

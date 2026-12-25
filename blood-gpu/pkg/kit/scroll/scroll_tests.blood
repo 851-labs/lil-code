@@ -92,6 +92,58 @@ test "stretched content comes back along AppKit's curve" {
     assert r.y() == 0.0 && !r.w.eph.scroll_busy(r.now)
 }
 
+/// Goes `steps` down the trackpad 8 ms apart, rests for `rest`, lets go, and answers the farthest pull.
+fn farthest(steps: Vec<f32>, rest: u64) -> f32 {
+    let r = rig(App {})
+    r.pad(100.0, 100.0, 0.0, 1.0, .Began, .None)
+    for d in steps { r.wait(8); r.pad(100.0, 100.0, 0.0, d, .Changed, .None) }
+    r.wait(rest)
+    r.pad(100.0, 100.0, 0.0, 0.0, .Ended, .None)
+    let far = 0.0 - r.y()
+    for _ in 0..40 { r.wait(4); far = std.f32.max(far, 0.0 - r.y()) }
+    far
+}
+fn steps(n: u64, d: f32, m: u64, e: f32) -> Vec<f32> {
+    let all: Vec<f32> = []
+    for _ in 0..n { all.push(d) }
+    for _ in 0..m { all.push(e) }
+    move all
+}
+
+/// The farthest point of AppKit's curve, let go at `v` after a pull of `pull`.
+fn peak(pull: f32, v: f32) -> f32 {
+    let q = v * ui.engine.BOUNCE_PUSH / ui.engine.BOUNCE_RATE
+    q * std.f32.exp(ui.engine.rubber(pull, 300.0) / q - 1.0)
+}
+
+test "letting go carries the speed NSScrollView gives it" {
+    // The speeds are fitted to its recordings.
+    assert near(farthest(steps(15, 20.0, 0, 0.0), 8), peak(301.0, 2350.0), 1.0)
+    // One slow event at the end hardly slows it, and one fast event hardly speeds it up.
+    assert near(farthest(steps(15, 20.0, 1, 4.0), 8), peak(305.0, 1975.0), 1.0)
+    assert near(farthest(steps(15, 20.0, 4, 4.0), 8), peak(317.0, 1200.0), 1.0)
+    assert near(farthest(steps(15, 4.0, 4, 20.0), 8), peak(141.0, 1660.0), 1.0)
+    // A rest keeps the speed for 200 ms.
+    assert near(farthest(steps(15, 20.0, 0, 0.0), 190), peak(301.0, 2350.0), 1.0)
+    assert near(farthest(steps(15, 20.0, 0, 0.0), 212), ui.engine.rubber(301.0, 300.0), 0.1)
+    // Fingers that turned back leave none.
+    assert near(farthest(steps(30, 20.0, 1, 0.0 - 4.0), 8), ui.engine.rubber(597.0, 300.0), 0.1)
+}
+
+test "a gesture settles on its axis after eight points" {
+    // Points gone after the first event, a rest, and whether the other axis still gets its turn.
+    let cases: [(u64, u64, bool); 5] = [(1, 8, true), (7, 8, true), (8, 8, false), (12, 500, false), (12, 600, true)]
+    for (n, rest, turns) in cases {
+        let r = rig(App { axes: .Both })
+        r.pad(100.0, 100.0, 0.0, 0.0 - 1.0, .Began, .None)
+        for _ in 0..n { r.wait(8); r.pad(100.0, 100.0, 0.0, 0.0 - 1.0, .Changed, .None) }
+        r.wait(rest)
+        r.pad(100.0, 100.0, 0.0 - 5.0, 0.0, .Changed, .None)
+        assert r.y() == n.to_f32() + 1.0
+        assert r.w.eph.scroll_x_at(page(), r.now).x == if turns { 5.0 } else { 0.0 }
+    }
+}
+
 test "momentum runs into the top and bounces" {
     let r = rig(App {})
     r.send(.Key { key: .PageDown })
@@ -157,7 +209,9 @@ test "a gesture keeps its view, its axis and passes over what cannot scroll that
     r.wait(900)
     assert r.w.eph.scroll_at(list(), r.now).x == 300.0
     // On the wide code: sideways it pans, and drifting down does not turn the pan.
-    r.pad(100.0, 230.0, 0.0 - 30.0, 0.0 - 4.0, .Began, .None)
+    r.pad(100.0, 230.0, 0.0 - 20.0, 0.0 - 4.0, .Began, .None)
+    r.wait(8)
+    r.pad(100.0, 230.0, 0.0 - 10.0, 0.0 - 4.0, .Changed, .None)
     r.wait(8)
     r.pad(100.0, 230.0, 0.0 - 3.0, 0.0 - 40.0, .Changed, .None)
     assert r.w.eph.scroll_x_at(code(), r.now).x == 33.0 && r.y() == 0.0

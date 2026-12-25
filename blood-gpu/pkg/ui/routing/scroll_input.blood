@@ -2,12 +2,15 @@
 ///
 /// macOS sends the momentum of a trackpad itself, as more wheel events after the fingers lift.
 /// This file adds what `NSScrollView` does around it: a gesture keeps the view and the axis it
-/// began with, content pulled past an end resists and comes back, and momentum that hits an end
+/// settles on, content pulled past an end resists and comes back, and momentum that hits an end
 /// turns into a bounce with the speed it had.
 namespace ui.engine
 
-/// A hand that rested this long before it let go had no speed left.
-pub const STALE_NS: u64 = 100_000_000
+/// A hand that rested longer than this has no speed left.
+pub const STALE_NS: u64 = 200_000_000
+/// A gesture keeps its axis once it went this far after its first movement, until it rests for `UNLOCK_NS`.
+const LOCK_WAY: f32 = 8.0
+const UNLOCK_NS: u64 = 575_000_000
 /// Wheel steps closer together than this belong to the view the first one moved.
 const NOTCHES_NS: u64 = 400_000_000
 /// How often a spinner is drawn: enough to look smooth, and a quarter of the frames of a fast display.
@@ -104,14 +107,14 @@ fn on_swipe<Msg>(mut w: ui.Scene<Msg>, x: f32, y: f32, dx: f32, dy: f32, phase: 
                 if !w.eph.swipe.id.is_none() { show_bar(mut w, w.eph.swipe.id, w.eph.swipe.axis, true) }
                 return paints(caught)
             }
-            paints(pull(mut w, x, y, dx, dy) || caught)
+            paints(pull(mut w, x, y, dx, dy, true) || caught)
         }
         .Changed | .Stationary => {
             w.eph.swipe.down = true
-            paints(pull(mut w, x, y, dx, dy))
+            paints(pull(mut w, x, y, dx, dy, false))
         }
         .Ended | .Cancelled => {
-            let moved = pull(mut w, x, y, dx, dy)
+            let moved = pull(mut w, x, y, dx, dy, false)
             paints(release(mut w) || moved)
         }
         .None => match momentum {
@@ -140,32 +143,38 @@ fn catch_swipe<Msg>(mut w: ui.Scene<Msg>, x: f32, y: f32) -> bool {
     roll_to(mut w, s.id, s.axis, if at == end { Roll.Rest { at } } else { Roll.Held { at, end } })
 }
 
-/// Keeps the hand's speed: a running mean over a few events, so one late event doesn't throw it.
+/// Keeps the speed of a gesture or of its momentum. Momentum is smooth, so a short mean does. For
+/// fingers it is `NSScrollView`'s own rule: a mean that starts at nothing and takes a fifth of every
+/// movement, however far apart they are, and starts over when they turn around.
 @budget(max_heap_allocs: 0)
 pub fn note_speed(mut s: Swipe, d: f32, now: u64) {
-    let dt = if now > s.at_ns && s.at_ns != 0 { ((now - s.at_ns).to_f64() / 1_000_000_000.0).to_f32() } else { 0.0 }
-    if dt > 0.1 { s.v = 0.0 }
-    else if dt > 0.0005 {
-        let v = d / dt
-        s.v = if s.v == 0.0 { v } else { s.v * 0.4 + v * 0.6 }
+    let gap = if now > s.at_ns && s.at_ns != 0 { now - s.at_ns } else { 0 }
+    if gap > STALE_NS { s.v = 0.0 }
+    else if gap > 500_000 {
+        let v = d / (gap.to_f64() / 1_000_000_000.0).to_f32()
+        if s.down { s.v = (if s.v * v < 0.0 { 0.0 } else { s.v * 0.8 }) + v * 0.2 }
+        else { s.v = if s.v == 0.0 { v } else { s.v * 0.4 + v * 0.6 } }
     }
     if now > s.at_ns { s.at_ns = now }
 }
 
-/// Fingers moved the content by `(dx, dy)`.
+/// Fingers moved the content by `(dx, dy)`, for the first time in this gesture or again.
 @budget(max_heap_allocs: 0)
-fn pull<Msg>(mut w: ui.Scene<Msg>, x: f32, y: f32, dx: f32, dy: f32) -> bool {
+fn pull<Msg>(mut w: ui.Scene<Msg>, x: f32, y: f32, dx: f32, dy: f32, first: bool) -> bool {
     if dx == 0.0 && dy == 0.0 { return false }
-    if w.eph.swipe.id.is_none() || !w.eph.swipe.picked {
-        // The first movement decides the axis for the whole gesture. Down and up win a tie.
+    if w.eph.input_ns > w.eph.swipe.at_ns && w.eph.input_ns - w.eph.swipe.at_ns > UNLOCK_NS { w.eph.swipe.way = 0.0 }
+    if w.eph.swipe.id.is_none() || w.eph.swipe.way < LOCK_WAY {
+        // The first points of a gesture often lean the wrong way. Down and up win a tie.
         let axis: ScrollAxis = if dy.abs() >= dx.abs() { .Y } else { .X }
         let shown = w.eph.swipe.id
         let id = swipe_target(w, x, y, axis)
         // Resting fingers showed the scroller of the view they were on.
         if !shown.is_none() && (shown != id || axis != w.eph.swipe.axis) { show_bar(mut w, shown, w.eph.swipe.axis, false) }
+        // Speed along the other axis is not for this one.
+        if axis != w.eph.swipe.axis { w.eph.swipe.v = 0.0 }
         w.eph.swipe.id = id
         w.eph.swipe.axis = axis
-        w.eph.swipe.picked = true
+        if !first { w.eph.swipe.way += std.f32.max(dx.abs(), dy.abs()) }
     }
     let s = w.eph.swipe
     if s.id.is_none() { return false }
