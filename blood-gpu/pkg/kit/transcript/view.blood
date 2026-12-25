@@ -98,11 +98,11 @@ fn draw_row(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, shown: Shown) 
     if s.in_flight(row.id, g.full) { v.end(move group); return }
     if row.shape is .Prompt {
         let b = shown.bubble
-        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + b.x, y, b.w, b.h), fill: g.p.tone(FILL), radius: std.f32.min(22.0, b.h / 2.0) })
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + b.x, y, b.w, b.h), fill: g.p.ink(FILL), radius: std.f32.min(22.0, b.h / 2.0) })
     }
     if !(row.shape is .Work) {
         for m in shown.marks { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + m.x, y + m.y, m.w, m.h), fill: if m.faint { ui.Color.over_srgb(g.p.content, ui.Color.from_rgb(0x808080, 1.0), 0.12) } else { g.p.tone(SEPARATOR) } }) }
-        for panel in shown.panels { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y + panel.y, plan.f.column, panel.h), fill: g.p.tone(FILL), radius: 20.0 }) }
+        for panel in shown.panels { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y + panel.y, plan.f.column, panel.h), fill: g.p.ink(FILL), radius: 20.0 }) }
         draw_margins(mut v, g, doc, shown, x, y)
         for b in shown.bodies { if !b.clip { paint_body(mut v, g, s, row, shown.row, doc, b, x + b.x, y + b.y, low, high) } }
         for panel in shown.panels { if panel.h > 0.0 && y + panel.y < high && y + panel.y + panel.h > low { draw_panel(mut v, g, s, plan, shown, doc, panel, x, y, low, high) } }
@@ -149,7 +149,7 @@ fn draw_links(mut v: ui.View<Msg>, g: Ground, row: u64, doc: Doc, index: u64, b:
             if top + b.line_tall(l) < low || top > high { continue }
             let at = open_at(mut v, "link$index-$link", x + b.inset(l) + first.x, top)
             if doc.links[link.to_u64()].starts_with("asset:") {
-                symbol_at(mut v, "icon", "photo", 0.0, b.base(l) - b.line_top(l) - 11.0, 12.0, kit.BODY, g.p.link)
+                draw_photo(mut v, -0.4, b.base(l) - b.line_top(l) - 11.0, g.p)
             }
             let me = v.scope_id().child("button")
             unseen_button(mut v, link_words(doc, piece, link), end - first.x, b.line_tall(l), .Follow { row, link, me })

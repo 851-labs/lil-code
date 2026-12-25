@@ -5,7 +5,7 @@ namespace kit.transcript
 /// The kit's symbol button, at a place in the open stack.
 fn icon_button(mut v: ui.View<Msg>, g: Ground, key: str, label: str, symbol: str, x: f32, y: f32, size: f32, tint: ui.Color, menu: bool, move msg: Msg) {
     let at = open_at(mut v, key, x, y)
-    kit.icon_button(mut v, "button", label, symbol, kit.IconButton { role: .Ghost, side: size, corner: 7.0, menu }, kit.Palette { label: tint, ..g.p }, move msg)
+    kit.icon_button(mut v, "button", label, symbol, kit.IconButton { role: .Ghost, side: size, corner: 7.0, menu, bare: true }, kit.Palette { label: tint, ..g.p }, move msg)
     kit.tip(mut v, "button", g.tips, label) { move m => .Tip(move m) }
     v.end(move at)
 }
@@ -67,14 +67,14 @@ fn draw_jump(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan) {
     let at = open_at(mut v, "jump", std.f32.round(plan.f.w / 2.0 - 16.0), y)
     let style = v.style(ui.Style {
         radius: 16.0, corners: .Circle, bg: .Some(g.p.content), border_w: 1.0, border: .Some(g.p.tone(SEPARATOR))
-        hover_bg: .Some(g.p.tone(0.06)), pressed_bg: .Some(g.p.tone(0.12))
-        shadow_blur: 10.0, shadow_dy: 2.0, shadow_alpha: 0.12, opacity: there
+        opacity: there, focus_for: v.scope_id().child("button")
     })
     let button = v.open_stack("button", ui.Box { w: .Fixed(size), h: .Fixed(size), style, align: .Center, justify: .Center })
     name_it(mut v, "Jump to latest")
-    v.system_symbol_styled("arrow", "arrow.down", size, 15.0, 0, .StyleInk, v.style(ui.Style { color: .Some(g.p.tone(0.85)) }))
+    v.system_symbol_styled("arrow", "arrow.down", size, 17.0, 0, .StyleInk, v.style(ui.Style { color: .Some(g.p.tone(0.85)), pressed_color: .Some(g.p.tone(0.94)), inherit_hover: true }))
     v.decorative()
     v.end(move button)
     v.on_click(to_end(plan.down, plan.f.h))
+    tip(mut v, g, "button", "Jump to latest")
     v.end(move at)
 }

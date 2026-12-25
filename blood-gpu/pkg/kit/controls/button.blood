@@ -79,6 +79,8 @@ pub struct IconButton {
     on: bool = false
     /// Opens a menu as it goes down. Answer `msg` with `Cmds.pull_down`.
     menu: bool = false
+    /// Only the symbol shows, also under the pointer. A press makes it a little stronger.
+    bare: bool = false
     /// Tab stops here. Not for a button inside another control.
     tab: bool = true
     use: Use = Use {}
@@ -94,7 +96,7 @@ pub fn icon_button<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, sy
         let press = v.spring("press", flag(f.press || b.menu && v.menu_open(id)), PRESS)
         let on = v.spring("on", flag(b.on), ui.motion.SNAP)
         let r = ui.Rect.new(0.0, 0.0, side, side)
-        plate(mut v, r.inset(-press), round, button_fill(b.role, f, ui.clamp01(press), b.use.enabled, p))
+        if !b.bare { plate(mut v, r.inset(-press), round, button_fill(b.role, f, ui.clamp01(press), b.use.enabled, p)) }
         if on > 0.0 { plate(mut v, r.inset(-press), round, p.ink(CONTROL * on)) }
         pinned_ring(mut v, f, r, round, p)
         let asks = msg.clone()
@@ -103,6 +105,7 @@ pub fn icon_button<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, sy
         if !b.tab { v.skip_tab() }
         if b.on { v.describe(ui.CHECKED, "") }
         let ink = button_ink(b.role, f, b.use.enabled, p)
+        if b.bare && f.press { ink = ui.Color.over_srgb(ink, p.ink(1.0), 0.24) }
         symbol_at(mut v, "symbol", symbol, side / 2.0, side / 2.0, b.size, 0u8, ink)
     }
 }
