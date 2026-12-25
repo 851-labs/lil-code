@@ -70,8 +70,10 @@ priv fn SwiftLexer.token(mut l: SwiftLexer, s: [u8]) -> HighlightRole {
         return l.string(s, SwiftString { quotes, signs })
     }
     if b == '#' || b == '@' {
+        let start = l.at
         l.at += 1
         l.skip_name(s)
+        if std.bytes.eq(s[start..l.at], b"#available") { return .Plain }
         return if b == '@' { .Call } else { .Keyword }
     }
     if b == '$' {

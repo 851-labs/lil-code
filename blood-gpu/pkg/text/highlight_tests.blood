@@ -52,6 +52,10 @@ test "shell commands and Python types" {
     assert colors("f\"Hi {name}!\"", "py") == ["String f\"Hi ", "Comment {", "String name", "Comment }", "String !\""]
     assert colors("f\"{{a}}\" + \"{b}\"", "py") == ["String f\"{{a}}\"", "Keyword +", "String \"{b}\""]
 }
+test "Swift's availability check is plain, and other directives are keywords" {
+    assert colors("if #available(macOS 26, *)", "swift")[0..2].to_vec() == ["Keyword if", "Comment ("]
+    assert colors("#if DEBUG", "swift")[0] == "Keyword #if"
+}
 test "unknown languages and long sources stay plain" {
     for tag in ["", "txt", "adoc", "marko"] { assert highlight("foo(1) // a", tag).len() == 0 }
     assert highlight(std.text.repeat("1", MAXIMUM_SOURCE_BYTES + 1), "swift").len() == 0
