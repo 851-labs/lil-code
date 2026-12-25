@@ -16,6 +16,7 @@ pub fn State.draw_under(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h
     let first = plan.rows.len()
     v.stack("transcript", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
         if first > 0 { draw_rows(mut v, g, s, plan) }
+        if s.top > 0.0 { kit.scroll.over(mut v, "top edge", s.top, plan.up, p) }
         draw_thumb(mut v, g, s, plan)
         draw_jump(mut v, g, s, plan)
         draw_flights(mut v, g, s, plan)
@@ -421,8 +422,8 @@ priv fn shortened(mut v: ui.View<Msg>, value: str, font: ui.Font, room: f32) -> 
 priv fn draw_actions(mut v: ui.View<Msg>, g: Ground, s: State, row: u64, x: f32, y: f32) {
     let done = s.copied == s.rows[row].id
     icon_button(mut v, g, "copy", "Copy", if done { "checkmark" } else { "doc.on.doc" }, x - 4.0, y, 26.0, Ink.Secondary.color(g.p), false, .CopyAnswer(row))
-    icon_button(mut v, g, "speak", "Read aloud", "speaker.wave.2", x + 24.0, y, 26.0, Ink.Secondary.color(g.p), false, .Speak(row))
-    icon_button(mut v, g, "more", "More", "ellipsis", x + 52.0, y, 26.0, Ink.Secondary.color(g.p), true, .More(row))
+    if s.speaks { icon_button(mut v, g, "speak", "Read aloud", "speaker.wave.2", x + 24.0, y, 26.0, Ink.Secondary.color(g.p), false, .Speak(row)) }
+    icon_button(mut v, g, "more", "More", "ellipsis", x + if s.speaks { 52.0 } else { 24.0 }, y, 26.0, Ink.Secondary.color(g.p), true, .More(row))
 }
 
 /// The line under an answer that is on its way.

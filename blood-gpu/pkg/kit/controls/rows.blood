@@ -21,6 +21,8 @@ pub struct Row {
     secondary: bool = false
     /// A branch and whether it is open.
     open: Option<bool> = Option.None
+    /// Whether what is under it shows, for VoiceOver, where no chevron says so.
+    folds: Option<bool> = Option.None
     use: Use = Use {}
 }
 
@@ -46,7 +48,8 @@ pub fn row_action<Msg: std.Clone>(mut v: ui.View<Msg>, label: str, symbol: str, 
 @inline
 pub fn sidebar_row_with<Msg>(mut v: ui.View<Msg>, key: str, r: Row, w: f32, p: Palette, move msg: Msg, move toggle: Option<Msg>, n: u64, actions: |mut ui.View<Msg>| -> ()) {
     let within = v.hover_within(v.scope_id().child(key)) && r.use.pose is .Live && r.use.enabled
-    let g = open_row(mut v, key, r, w, p, within, within && n > 0, move msg, move toggle)
+    let g = open_row(mut v, key, r, w, p, within, move msg)
+    fill_row(mut v, r, w, p, within && n > 0, move toggle)
     if within && n > 0 {
         let x = w - ROW_INSET - 6.0 - 24.0 * n.to_f32()
         let hold = v.style(ui.Style { pad: ui.Insets { left: x, top: (r.height() - 1.0) / 2.0 - 11.0, right: 0.0, bottom: 0.0 } })
@@ -57,24 +60,43 @@ pub fn sidebar_row_with<Msg>(mut v: ui.View<Msg>, key: str, r: Row, w: f32, p: P
     v.end(move g)
 }
 
-fn open_row<Msg>(mut v: ui.View<Msg>, key: str, r: Row, w: f32, p: Palette, within: bool, acting: bool, move msg: Msg, move toggle: Option<Msg>) -> ui.Group {
+/// `sidebar_row` in a list that arrow keys walk. `keys` runs on the part that takes the keyboard: give
+/// it an `on_input`, and `skip_tab` for all rows but one.
+@inline
+pub fn sidebar_row_keyed<Msg>(mut v: ui.View<Msg>, key: str, r: Row, w: f32, p: Palette, move msg: Msg, keys: |mut ui.View<Msg>| -> ()) {
+    let within = v.hover_within(v.scope_id().child(key)) && r.use.pose is .Live && r.use.enabled
+    let g = open_row(mut v, key, r, w, p, within, move msg)
+    keys(mut v)
+    fill_row(mut v, r, w, p, false, .None)
+    v.end(move g)
+}
+
+/// The keyboard target of the row declared as `key` in the scope `at`.
+pub fn row_focus(at: ui.Id, key: str) -> ui.Id { at.child(key).child("touch") }
+
+fn open_row<Msg>(mut v: ui.View<Msg>, key: str, r: Row, w: f32, p: Palette, within: bool, move msg: Msg) -> ui.Group {
     let id = v.scope_id().child(key).child("touch")
     let f = feel(mut v, id, r.use, p)
     let h = r.height()
     let g = v.open_stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h) })
     {
         let hover = v.spring("hover", flag((f.hover || within) && !r.heading), HIGHLIGHT)
-        let picked = v.spring("picked", flag(r.selected), HIGHLIGHT)
-        let mid = if r.heading { h - 12.0 } else { (h - 1.0) / 2.0 }
-        let fill = p.ink(std.num.max<f32>(ROW_FILL * ui.clamp01(picked), ROW_HOVER * ui.clamp01(hover)))
+        // As in a Mac list, a selection is in one place only: it moves at once.
+        let picked = flag(r.selected)
+        let fill = p.ink(std.num.max<f32>(ROW_FILL * picked, ROW_HOVER * ui.clamp01(hover)))
         let box = ui.Rect.new(ROW_INSET, 0.0, w - ROW_INSET * 2.0, h - 1.0)
         at(mut v, "fill", box, ui.Style { radius: 8.0, squircle: true, bg: .Some(fill), focus_for: id }) { mut v => pinned_ring(mut v, f, ui.Rect.new(0.0, 0.0, box.w, box.h), 8.0, p) }
         touch(mut v, r.title, r.use, move msg)
-        v.describe(if r.selected { ui.SELECTED } else { 0u8 }, r.facts())
-        row_face(mut v, r, w, mid, acting, p)
-        if r.open is .Some(open) { row_chevron(mut v, r, w, mid, open, p, move toggle) }
+        let shut: u8 = if r.folds == .Some(true) { ui.EXPANDED } else { 0u8 }
+        v.describe(if r.selected { ui.SELECTED | shut } else { shut }, r.facts())
     }
     move g
+}
+
+fn fill_row<Msg>(mut v: ui.View<Msg>, r: Row, w: f32, p: Palette, acting: bool, move toggle: Option<Msg>) {
+    let mid = if r.heading { r.height() - 12.0 } else { (r.height() - 1.0) / 2.0 }
+    row_face(mut v, r, w, mid, acting, p)
+    if r.open is .Some(open) { row_chevron(mut v, r, w, mid, open, p, move toggle) }
 }
 
 /// What VoiceOver says after the title.

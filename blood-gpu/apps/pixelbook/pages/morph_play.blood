@@ -11,10 +11,51 @@ priv fn after(ms: i64, move msg: Msg, mut cmds: ui.Cmds<Msg>) { cmds.after(std.t
 /// Where the composer is among the nodes of the gallery.
 const COMPOSER: [str; 8] = ["window", "morph", "window", "panes", "main", "composer", "at", "live"]
 
-priv fn focus(mut cmds: ui.Cmds<Msg>) {
+fn node(names: [str]) -> ui.Id {
     let id = ui.Id.root()
-    for name in COMPOSER { id = id.child(name) }
-    cmds.focus(kit.composer.focus_id(id, "composer"))
+    for name in names { id = id.child(name) }
+    id
+}
+fn focus(mut cmds: ui.Cmds<Msg>) { cmds.focus(kit.composer.focus_id(node(COMPOSER), "composer")) }
+
+/// Brings `to` to the front, with the draft it had. The keyboard stays where it is.
+fn State.turn_to(mut s: State, to: Option<u32>, mut cmds: ui.Cmds<Msg>) {
+    if s.open == to { return }
+    let next = kit.composer.State {}
+    match to {
+        .Some(id) => { let i = s.at(id) ?? return; next = std.mem.replace(mut s.threads[i].draft, kit.composer.State {}) }
+        .None => { next = std.mem.replace(mut s.unsent, kit.composer.State {}) }
+    }
+    let nowhere = kit.transcript.Launch { x: 0.0, y: 0.0, w: 100.0 }
+    cmds.scope(|move m: ui.AreaMsg| -> Msg { .Compose(.Edit(move m), nowhere) }) { mut c => next.editor.take_over(mut s.composer.editor, mut c) }
+    let old = std.mem.replace(mut s.composer, move next)
+    let left = s.front()
+    match left { .Some(i) => { s.threads[i].draft = move old }, .None => { s.unsent = move old } }
+    s.open = to
+    // Nothing shows the message coming back any more, so it is there.
+    if left is .Some(i) && s.threads[i].is_leaving() { s.dissolve(i) }
+    if s.front() is .Some(i) && s.threads[i].status is .Unread { s.threads[i].status = .Idle }
+}
+
+/// A thread whose only message was called back goes away. Its words are the draft of the next new one.
+priv fn State.dissolve(mut s: State, i: u64) {
+    let id = s.threads[i].id
+    if s.open == .Some(id) { s.open = .None } else {
+        let words = s.threads[i].draft.editor.text.clone()
+        if s.open is .None { join(mut s.composer, words) } else { join(mut s.unsent, words) }
+    }
+    s.threads.retain { t => t.id != id }
+}
+priv fn join(mut c: kit.composer.State, words: str) {
+    if words.is_empty() { return }
+    c.editor.reset(if c.editor.text.is_empty() { words.clone() } else { "${c.editor.text}\n\n$words" })
+}
+
+/// Shows a few words over the composer.
+priv fn State.tell(mut s: State, words: str, mut cmds: ui.Cmds<Msg>) {
+    s.notice = words.clone()
+    s.notices += 1
+    after(3000, .Quiet(s.notices), mut cmds)
 }
 /// The first line of a message, as the name of its thread.
 pub fn title_of(text: str) -> str {
@@ -138,7 +179,7 @@ priv fn State.turn(mut s: State, id: u32, run: u64, mut cmds: ui.Cmds<Msg>) {
 }
 
 /// The menus of the page. macOS draws them.
-priv fn State.commands(s: State) -> ui.Menu<Msg> {
+fn State.commands(s: State) -> ui.Menu<Msg> {
     let m = ui.Menu.new<Msg>()
     m.item("New Thread", .New); m.symbol("square.and.pencil")
     m.item("Toggle Sidebar", .Toggle(.Side)); m.symbol("sidebar.left")
@@ -230,8 +271,14 @@ priv fn State.kind(mut s: State, text: str, mut cmds: ui.Cmds<Msg>) {
 }
 
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    act(mut s, move msg, mut cmds)
+    // Messages of a turn also come while the gallery shows another page.
+    if s.here { s.show_bar(mut cmds) }
+}
+
+priv fn act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
-        .Start => focus(mut cmds)
+        .Start => { s.here = true; s.bar = ""; focus(mut cmds) }
         .Compose(m, from) => {
             let set = s.setup()
             let out = cmds.scope(|move m: kit.composer.Msg| -> Msg { .Compose(move m, from) }) { mut c => kit.composer.on(mut s.composer, set, move m, mut c) }
@@ -246,23 +293,29 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             let i = s.at(id) ?? return
             let ask: Option<kit.transcript.Ask> = cmds.scope(|move m: kit.transcript.Msg| -> Msg { .View(id, move m) }) { mut c => s.threads[i].view.on(move m, mut c) }
             // The text has been in the composer since it was called back. Now it shows there.
-            if ask is .Some(.Returned(_)) && s.threads[i].view.rows.is_empty() {
-                if s.open == .Some(id) { s.open = .None }
-                s.threads.retain { t => t.id != id }
+            match ask {
+                .Some(.Returned(_)) => if s.threads[i].view.rows.is_empty() { s.dissolve(i) }
+                .Some(.File(path)) => {
+                    let name = path.split("/")
+                    let last = name[name.len() - 1]
+                    let found = false
+                    for k in 0..s.threads[i].files.len() { if s.threads[i].files[k].path.ends_with(last) { found = true; s.threads[i].file = k } }
+                    if found { if !s.info.open { s.toggle(.Info) } } else { s.tell("$last didn’t change in this thread", mut cmds) }
+                }
+                .Some(.Open(_)) => s.tell("Links don’t open in the gallery", mut cmds)
+                _ => {}
             }
         }
-        .New => { s.open = .None; focus(mut cmds) }
-        .Open(id) => {
-            s.open = .Some(id)
-            if s.at(id) is .Some(i) && s.threads[i].status is .Unread { s.threads[i].status = .Idle }
-            focus(mut cmds)
-        }
+        .New => { if !s.is_fresh() { s.turn_to(.None, mut cmds) }; focus(mut cmds) }
+        .Open(id) => { s.turn_to(.Some(id), mut cmds); s.cursor = .Some(.Thread(id)); focus(mut cmds) }
         .Fold(i) => { s.folded[i] = !s.folded[i] }
         .File(k) => if s.front() is .Some(i) { s.threads[i].file = k }
-        .Toggle(.Side) => { s.side.open = !s.side.open }
-        .Toggle(.Info) => { s.info.open = !s.info.open }
-        .Drag(.Side, e, shown) => s.side.drag(e, shown, 1.0)
-        .Drag(.Info, e, shown) => s.info.drag(e, shown, -1.0)
+        .Toggle(pane) => s.toggle(pane)
+        .Drag(pane, e, shown) => {
+            let (side, info) = fit(s.wide, s.side, s.info)
+            if pane is .Side { s.side.max = side.max; s.side.drag(e, shown, 1.0) } else { s.info.max = info.max; s.info.drag(e, shown, -1.0) }
+        }
+        .Wide(w) => { s.wide = w }
         .Reset(.Side) => s.side.reset()
         .Reset(.Info) => s.info.reset()
         .Nudge(.Side, by) => s.side.nudge(by)
@@ -277,15 +330,22 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .Pick(which, i) => { s.context[which] = i }
         .Commands => cmds.pull_down(s.commands())
+        .Palette => cmds.pull_down_at(node(FIND), s.commands())
+        .SendNow => { s.sending = kit.composer.has_message(s.composer.editor.text) && !s.composer.editor.composing() }
+        .Walk(from, key) => s.walk(from, key, mut cmds)
+        .Find(letters) => s.find(letters, mut cmds)
+        .Beside(by) => s.beside(by, mut cmds)
+        .Nth(n) => { let all = s.listed(); if n < all.len() { cmds.send(.Open(all[n])) } }
+        .Quiet(n) => if n == s.notices { s.notice = "" }
         .ThreadMenu(id) => cmds.context_menu(s.thread_menu(id))
         .Pin(id) => if s.at(id) is .Some(i) { s.threads[i].pinned = !s.threads[i].pinned }
         .Archive(id) => if s.at(id) is .Some(i) {
             s.threads[i].archived = !s.threads[i].archived
-            if s.threads[i].archived && s.open == .Some(id) { s.open = .None }
+            if s.threads[i].archived && s.open == .Some(id) { s.turn_to(.None, mut cmds) }
         }
         .Slow => { s.slow = !s.slow }
         .Calm => { s.calm = !s.calm }
-        .Leave => { s.leave = true; s.slow = false; s.calm = false }
+        .Leave => { s.leave = true; s.here = false; s.slow = false; s.calm = false }
         .Launch(from) => if s.sending { s.sending = false; if kit.composer.has_message(s.composer.editor.text) { s.send(from, mut cmds) } }
         .Play(scene, beat) => s.play(scene, beat, mut cmds)
     }

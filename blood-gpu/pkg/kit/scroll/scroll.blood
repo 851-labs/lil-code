@@ -55,8 +55,8 @@ pub fn area<Msg>(mut v: ui.View<Msg>, key: str, p: kit.Palette, size: ui.Box, sp
 fn parts<Msg>(mut v: ui.View<Msg>, p: kit.Palette, spec: Spec, right: f32, under: f32) {
     if !(spec.edge is .None) {
         let tint = if spec.edge is .Opaque { edge_tint(p) } else { ui.Color.clear() }
-        if spec.over_top > 0.0 { edge(mut v, ui.engine.EDGE_TOP_KEY, spec.over_top, tint, p, true) }
-        if spec.over_bottom > 0.0 { edge(mut v, ui.engine.EDGE_BOTTOM_KEY, spec.over_bottom, tint, p, false) }
+        if spec.over_top > 0.0 { edge(mut v, ui.engine.EDGE_TOP_KEY, spec.over_top, tint, p, true, 0.0) }
+        if spec.over_bottom > 0.0 { edge(mut v, ui.engine.EDGE_BOTTOM_KEY, spec.over_bottom, tint, p, false, 0.0) }
     }
     // Two scrollers leave each other the corner.
     let both: f32 = if spec.axes is .Both { ui.engine.BAR_ZONE } else { 0.0 }
@@ -64,9 +64,17 @@ fn parts<Msg>(mut v: ui.View<Msg>, p: kit.Palette, spec: Spec, right: f32, under
     if !(spec.axes is .Down) { scroller(mut v, p, false, ui.Insets { left: 0.0, top: 0.0, right: std.f32.max(right, both), bottom: spec.over_bottom }) }
 }
 
+/// The soft edge under a bar `h` tall, for a list that scrolls itself and has `above` points out of sight there.
+/// What is on the bar has to be on the overlay, as in an `area`.
+pub fn over<Msg>(mut v: ui.View<Msg>, key: str, h: f32, above: f32, p: kit.Palette) {
+    let shown = std.f32.smoothstep(0.0, 16.0, above)
+    if shown <= 0.0 { return }
+    edge(mut v, key, h, edge_tint(p), p, true, shown)
+}
+
 /// The blur under a bar and the hairline past it. The engine shows both once content is under them.
-fn edge<Msg>(mut v: ui.View<Msg>, key: str, h: f32, tint: ui.Color, p: kit.Palette, top: bool) {
-    let hidden = v.style(ui.Style { opacity: 0.0 })
+fn edge<Msg>(mut v: ui.View<Msg>, key: str, h: f32, tint: ui.Color, p: kit.Palette, top: bool, shown: f32) {
+    let hidden = v.style(ui.Style { opacity: shown })
     let line = p.ink(if p.dark { 0.07 } else { 0.1 })
     let g = v.open_col(key, ui.Box { h: .Fill, justify: if top { .Start } else { .End }, style: hidden })
     if !top { v.rect("line", ui.Box { h: .Fixed(0.5), style: v.style(ui.Style { bg: .Some(line) }) }) }

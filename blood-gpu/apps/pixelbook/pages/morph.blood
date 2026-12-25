@@ -24,7 +24,18 @@ pub enum Msg {
     Turn { thread: u32, run: u64 }
     Stop
     Choose(kit.composer.Picker, u64), Context(u64), Pick(u64, u64)
-    Commands, Slow, Calm, Leave
+    /// `Palette` opens the same menu as `Commands`, from the menu bar.
+    Commands, Palette, Slow, Calm, Leave
+    /// Sends what is in the composer, from the menu bar.
+    SendNow
+    /// The window has another width.
+    Wide(f32)
+    /// A key in the sidebar, at one of its rows.
+    Walk(Place, ui.KeyIn), Find(str)
+    /// The next or the previous thread of the sidebar, and one by its place there.
+    Beside(i64), Nth(u64)
+    /// The words over the composer have been there long enough.
+    Quiet(u64)
     Play(Scene, u64)
     /// A scene sends the message from where the composer is drawn.
     Launch(kit.transcript.Launch)
@@ -39,7 +50,20 @@ pub struct State {
     open: Option<u32> = .Some(1)
     /// Pinned, Projects, each project, and Archived.
     folded: [bool; 8] = [false, false, false, false, true, true, true, true]
+    /// What is typed here. Each thread keeps its own while another is in front, and so does a new one.
     composer: kit.composer.State = kit.composer.State {}
+    unsent: kit.composer.State = kit.composer.State {}
+    /// Where the keyboard is in the sidebar, and what was typed there last.
+    cursor: Option<Place> = .None
+    typed: str = ""
+    typed_at: u64 = 0
+    wide: f32 = 1200.0
+    /// Whether this page is the one in the window, and the menu bar it gave macOS.
+    here: bool = false
+    bar: str = ""
+    /// Words over the composer, for a moment.
+    notice: str = ""
+    notices: u64 = 0
     access: u64 = 2
     harness: u64 = 0
     model: u64 = 0
@@ -78,8 +102,10 @@ pub fn State.front(s: State) -> Option<u64> { match s.open { .Some(id) => s.at(i
 /// Whether the window shows a new conversation. One whose first message is flying back already does.
 pub fn State.is_fresh(s: State) -> bool {
     let .Some(i) = s.front() else { return true }
-    s.threads[i].view.returning() && s.threads[i].view.rows[0].shape is .Prompt && s.threads[i].view.rows.len() <= 2
+    s.threads[i].is_leaving()
 }
+/// Whether the only message of the thread is on its way back into the composer.
+fn Thread.is_leaving(t: Thread) -> bool { t.view.returning() && t.view.rows[0].shape is .Prompt && t.view.rows.len() <= 2 }
 
 fn State.setup(s: State) -> kit.composer.Setup {
     let running = false
@@ -90,23 +116,41 @@ fn State.setup(s: State) -> kit.composer.Setup {
         access: .Some(pick(ACCESS[s.access], ACCESS_SYMBOLS[s.access]))
         harness: pick(HARNESSES[s.harness], MARKS[s.harness]), model: .Some(pick(MODELS[s.model], "")), attach: false
         primary: if running { .Stop } else { .Send }, ghost
+        notice: if s.notice == "" { .None } else { .Some(kit.composer.Notice { title: s.notice.clone(), inline: true }) }
     }
 }
 
 /// Where everything is in this frame. The panes, the conversation and the composer read the same numbers.
 @derive(Copy) struct Spots { w: f32, h: f32, side: f32, info: f32, main: f32, fresh: f32, fade: f32, x: f32, y: f32, column: f32, tall: f32 }
 
-/// The widths the panes get. A readable conversation comes first.
+/// The narrowest conversation, with the sidebar beside it and without.
+const BESIDE: f32 = 478.0
+const ALONE: f32 = 460.0
+
+/// The panes as a window `w` wide shows them. A readable conversation comes first: the inspector gives
+/// way to it, and the sidebar gives way to both.
 pub fn fit(w: f32, side: kit.PaneWidth, info: kit.PaneWidth) -> (kit.PaneWidth, kit.PaneWidth) {
-    let left = side.target()
-    let room = std.num.max<f32>(info.min, w - left - 440.0)
-    (side, kit.PaneWidth { size: std.num.min<f32>(info.size, room), ..info })
+    let room = w - if info.open { 300.0 } else { 0.0 }
+    let shown = side.open && room >= side.min + BESIDE
+    let left = if shown { std.num.min<f32>(side.size, room - BESIDE) } else { 0.0 }
+    let rest = w - left - if shown { BESIDE } else { ALONE }
+    let right = std.num.max<f32>(info.min, std.num.min<f32>(info.size, rest))
+    let widest = std.num.min<f32>(390.0, std.num.max<f32>(side.min, w - BESIDE - if info.open { right } else { 0.0 }))
+    (kit.PaneWidth { open: shown, size: if shown { left } else { side.size }, max: widest, ..side }, kit.PaneWidth { size: right, max: std.num.max<f32>(info.min, rest), ..info })
+}
+
+/// Shows or hides a pane. The sidebar can't open beside the inspector in a narrow window, so the inspector closes.
+fn State.toggle(mut s: State, pane: Pane) {
+    if pane is .Info { s.info.open = !s.info.open; return }
+    s.side.open = !fit(s.wide, s.side, s.info).0.open
+    if s.side.open && !fit(s.wide, s.side, s.info).0.open { s.info.open = false }
 }
 
 pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     let w = v.vw
     let h = v.vh
     let m = kit.Motion {}
+    if s.wide != w { v.tell(.Wide(w)) }
     let (side_w, info_w) = fit(w, s.side, s.info)
     let side = kit.pane_width(mut v, "side", side_w, m)
     let info = kit.pane_width(mut v, "info", info_w, m)
@@ -131,16 +175,19 @@ pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
                     v.stack("content", ui.Box { w: .Fixed(whole), h: .Fill }) { mut v => sidebar(s, p.on_glass(), whole, mut v) }
                 }
             }
+            v.describe_name("Sidebar")
             v.stack("main", ui.Box { w: .Fixed(main), h: .Fill, style: v.style(ui.Style { bg: .Some(p.content), clip_children: true }) }) { mut v => conversation(s, p, spots, setup, scroll, mut v) }
+            v.describe_name("Conversation")
             v.stack("info", ui.Box { w: .Fixed(info), h: .Fill, style: clip }) { mut v =>
                 v.pane("material", .Inspector, 2, .Fill, .Fill, 0.0)
                 let whole = std.num.max<f32>(info, info_w.size)
                 v.stack("content", ui.Box { w: .Fixed(whole), h: .Fill }) { mut v => inspector(s, p.on_glass(), whole, h, mut v) }
             }
+            v.describe_name("Inspector")
         }
-        divider("side edge", "Resize sidebar", .Side, side, side, p, mut v)
-        divider("info edge", "Resize inspector", .Info, w - info, info, p, mut v)
-        toolbar(s, p, spots, mut v)
+        divider("side edge", "Resize sidebar", .Side, side, side, h, p, mut v)
+        divider("info edge", "Resize inspector", .Info, w - info, info, h, p, mut v)
+        v.stack("bar", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v => toolbar(s, p, spots, side_w.open, mut v) }
     }
 }
 
@@ -157,6 +204,11 @@ priv fn keys(s: State, mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'd' }, ui.Mods { cmd: true, shift: true }, .Toggle(.Info))
     v.key(.Char { ch: '.' }, ui.Mods { cmd: true, ctrl: true }, .Stop)
     v.key(.Escape, ui.Mods {}, .Stop)
+    v.key(.Enter, ui.Mods { cmd: true }, .SendNow)
+    v.key(.Char { ch: 'k' }, ui.Mods { cmd: true }, .Palette)
+    for i in 0..9u64 { v.key(.Char { ch: '1' + i.to_u32() }, ui.Mods { cmd: true }, .Nth(i)) }
+    v.key(.Up, ui.Mods { cmd: true, opt: true }, .Beside(-1))
+    v.key(.Down, ui.Mods { cmd: true, opt: true }, .Beside(1))
     v.key(.F { n: 12u8 }, ui.Mods {}, .Play(.Everything, 0))
 }
 
@@ -176,10 +228,9 @@ fn label(mut v: ui.View<Msg>, key: str, text: str, x: f32, y: f32, w: f32, font:
 }
 
 fn conversation(s: State, p: kit.Palette, a: Spots, setup: kit.composer.Setup, scroll: f32, mut v: ui.View<Msg>) {
-    let above: f32 = 0.0
     if s.front() is .Some(i) {
         let id = s.threads[i].id
-        v.scope("thread $id", |move m: kit.transcript.Msg| -> Msg { .View(id, move m) }) { mut v => above = s.threads[i].view.draw_under(p, mut v, a.main, a.h, a.tall + UNDER + CLEAR) }
+        v.scope("thread $id", |move m: kit.transcript.Msg| -> Msg { .View(id, move m) }) { mut v => let _ = s.threads[i].view.draw_under(p, mut v, a.main, a.h, a.tall + UNDER + CLEAR) }
     }
     // Rows go behind the glass, and are gone below it.
     if a.fresh < 0.99 {
@@ -188,9 +239,6 @@ fn conversation(s: State, p: kit.Palette, a: Spots, setup: kit.composer.Setup, s
         put(mut v, "veil", ui.Rect.new(0.0, from, a.main, 46.0), ui.Style { gradient: .Some(veil) }) { mut v => }
         put(mut v, "floor", ui.Rect.new(0.0, from + 46.0, a.main, a.h - from - 46.0), ui.Style { bg: .Some(p.content) }) { mut v => }
     }
-    put(mut v, "bar", ui.Rect.new(0.0, 0.0, a.main, BAR), ui.Style { bg: .Some(p.content) }) { mut v => }
-    let line = v.spring("line", if above > 0.5 { 1.0 } else { 0.0 }, ui.motion.SNAP)
-    if line > 0.0 { put(mut v, "line", ui.Rect.new(0.0, BAR - 1.0, a.main, 1.0), ui.Style { bg: .Some(if p.dark { p.ink(0.07) } else { p.separator }), opacity: ui.clamp01(line) }) { mut v => } }
     if a.fade > 0.0 {
         let font = ui.Font.sized(29.0, ui.FACE_SEMIBOLD)
         let words = "What should we work on?"
@@ -237,16 +285,17 @@ fn context(s: State, p: kit.Palette, room: f32, mut v: ui.View<Msg>) {
 
 /// The hairline of a pane, with room around it to take hold of. A press from the keyboard or VoiceOver
 /// opens or closes the pane.
-priv fn divider(key: str, name: str, pane: Pane, x: f32, width: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+priv fn divider(key: str, name: str, pane: Pane, x: f32, width: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let shown = ui.clamp01(width / 12.0)
     let dir: f32 = if pane is .Side { 1.0 } else { -1.0 }
     if width < 0.5 { return }
-    put(mut v, "$key line", ui.Rect.new(if pane is .Side { x - 1.0 } else { x }, 0.0, 1.0, 1.0e4), ui.Style { bg: .Some(if p.dark { p.ink(0.09) } else { p.separator }), opacity: shown }) { mut v => }
-    put(mut v, key, ui.Rect.new(x - 4.0, BAR, 8.0, 1.0e4), ui.Style {}) { mut v =>
+    put(mut v, "$key line", ui.Rect.new(if pane is .Side { x - 1.0 } else { x }, 0.0, 1.0, h), ui.Style { bg: .Some(if p.dark { p.ink(0.09) } else { p.separator }), opacity: shown }) { mut v => }
+    put(mut v, key, ui.Rect.new(x - 4.0, BAR, 8.0, h - BAR), ui.Style {}) { mut v =>
         let grip = v.scope_id().child("grip")
         if v.is_hovered(grip) || v.is_held(grip) { v.pointer(.ResizeEW) }
         v.button_box("grip", name, .Fill, .Fill, v.style(ui.Style { color: .Some(ui.Color.clear()), bg: .Some(ui.Color.clear()) }), .Toggle(pane))
         v.keep_focus()
+        v.describe_role(.Splitter)
         v.describe_u64(0u8, width.to_u64())
         v.on_drag(|e| -> Option<Msg> { .Some(.Drag(pane, e, width)) })
         v.on_input(|move e| -> ui.Reply<Msg> { if e.kind is .Down { clicks: 2, .. } { .Send(.Reset(pane)) } else { .Pass } })
@@ -255,7 +304,7 @@ priv fn divider(key: str, name: str, pane: Pane, x: f32, width: f32, p: kit.Pale
     }
 }
 
-priv fn toolbar(s: State, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
+priv fn toolbar(s: State, p: kit.Palette, a: Spots, beside: bool, mut v: ui.View<Msg>) {
     let y = BAR / 2.0 - 18.0
     let actions = std.num.max<f32>(140.0, a.side - 8.0 - 66.0)
     let from = std.num.max<f32>(a.side + 14.0, actions + 66.0 + 12.0)
@@ -277,7 +326,7 @@ priv fn toolbar(s: State, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
         label(mut v, "title", t.title, x, 17.0, std.num.min<f32>(end - x, std.f32.ceil(v.measure_text(t.title, font)) + 3.0), font, p.label)
     } else { label(mut v, "title", "New Thread", from, 17.0, end - from, font, p.secondary) }
     if a.info > 76.0 { label(mut v, "changes", "Changes", a.w - a.info + 16.0, 17.0, a.info - 76.0, ui.Font.sized(14.0, ui.FACE_SEMIBOLD), p.label) }
-    round("sidebar", GLASS + 1, if s.side.open { "Hide sidebar" } else { "Show sidebar" }, "sidebar.left", ui.Rect.new(96.0, y, 36.0, 36.0), p, mut v, .Toggle(.Side))
+    round("sidebar", GLASS + 1, if beside { "Hide sidebar" } else { "Show sidebar" }, "sidebar.left", ui.Rect.new(96.0, y, 36.0, 36.0), p, mut v, .Toggle(.Side))
     put(mut v, "actions", ui.Rect.new(actions, y, 66.0, 36.0), ui.Style {}) { mut v =>
         v.glass_panel("glass", GLASS + 2, ui.Box { w: .Fixed(66.0), h: .Fixed(36.0) }, 18.0) { mut v => v.stack("buttons", ui.Box { h: .Fill }) { mut v =>
             put(mut v, "find", ui.Rect.new(2.0, 2.0, 32.0, 32.0), ui.Style {}) { mut v => kit.icon_button(mut v, "press", "Commands", "magnifyingglass", kit.IconButton { role: .Ghost, side: 32.0, size: 16.0, menu: true }, p, .Commands) }

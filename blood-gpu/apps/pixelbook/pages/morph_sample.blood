@@ -30,6 +30,8 @@ pub struct Thread {
     /// The turn that is running, and how far it is. 0 is none.
     run: u64 = 0
     sent: u64 = 0
+    /// What was typed here and not sent, while another thread is in front.
+    draft: kit.composer.State = kit.composer.State {}
 }
 
 const PROJECTS: [str; 5] = ["lil-code", "lil-mux", "atlas", "inkwell", "website"]
@@ -43,7 +45,7 @@ priv fn talk(prompt: str, answer: str) -> kit.transcript.State {
     move s
 }
 /// An empty conversation with room for the toolbar and the composer at rest.
-pub fn blank() -> kit.transcript.State { kit.transcript.State { top: kit.TOOLBAR_HEIGHT, bottom: kit.composer.REST + UNDER + CLEAR } }
+pub fn blank() -> kit.transcript.State { kit.transcript.State { speaks: false, top: kit.TOOLBAR_HEIGHT, bottom: kit.composer.REST + UNDER + CLEAR } }
 
 priv fn step(title: str, file: str, detail: str) -> kit.transcript.Step { kit.transcript.Step { title: title.clone(), symbol: "book", file: file.clone(), detail: detail.clone() } }
 

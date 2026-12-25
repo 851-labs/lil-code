@@ -166,6 +166,22 @@ pub fn TextArea.reset(mut a: TextArea, text: str) {
     a.grip = .None
 }
 
+/// Puts this editor in the place of `from`, where the same node draws it: another draft in the same
+/// field. It has the keyboard if `from` had it. An unfinished text of the input method stays in `from`.
+pub fn TextArea.take_over(mut a: TextArea, mut from: TextArea, mut cmds: ui.Cmds<AreaMsg>) {
+    from.take_marked()
+    a.epoch = from.epoch
+    a.beat = std.num.max(a.beat, from.beat)
+    a.bar_n = std.num.max(a.bar_n, from.bar_n) + 1u64
+    a.bar = false
+    a.focused = from.focused
+    a.grip = .None
+    from.focused = false
+    from.grip = .None
+    from.lit = false
+    a.wake(mut cmds)
+}
+
 priv fn TextArea.remember(mut a: TextArea, run: AreaRun) {
     if a.run == run && !(run is .None) { return }
     a.past.push(AreaPast { text: a.text.clone(), anchor: a.anchor, head: a.head })
@@ -477,7 +493,8 @@ priv fn area_key(key: ui.KeyIn, m: ui.Mods) -> AreaKey {
         if c == 'k' { return .Erase { go: .ParaEnd, run: .Kill } }
         return .None
     }
-    if m.ctrl { return .None }
+    // Command and Option together with an arrow belong to the app, as in a Mac text view.
+    if m.ctrl || m.cmd && m.opt { return .None }
     match key {
         .Left => go(if m.cmd { .LineStart } else if m.opt { .WordLeft } else { .Left })
         .Right => go(if m.cmd { .LineEnd } else if m.opt { .WordRight } else { .Right })
