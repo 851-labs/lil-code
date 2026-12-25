@@ -207,16 +207,6 @@ priv fn State.thread_menu(s: State, id: u32) -> ui.Menu<Msg> {
     m.item(if kept { "Archive" } else { "Restore" }, .Archive(id)); m.symbol(if kept { "archivebox" } else { "arrow.uturn.backward" })
     m
 }
-priv fn State.picker(s: State, which: kit.composer.Picker) -> ui.Menu<Msg> {
-    let m = ui.Menu.new<Msg>()
-    match which {
-        .Access => for i in 0..ACCESS.len { m.item(ACCESS[i], .Choose(which, i)); m.symbol(ACCESS_SYMBOLS[i]); m.checked(i == s.access) }
-        .Harness => for i in 0..HARNESSES.len { m.item(ACCOUNTS[i], .Choose(which, i)); m.symbol(MARKS[i]); m.checked(i == s.harness) }
-        .Model => for i in 0..MODELS.len { m.item(MODELS[i], .Choose(which, i)); m.checked(i == s.model) }
-    }
-    m
-}
-
 const FIRST: str = "Make the sidebar slide as smoothly as the panes in Finder, and keep every title sharp on the way."
 const SECOND: str = "Does the order stay the same when I unpin them?"
 const THIRD: str = "And with a few thousand threads, does it still scroll without a hitch when every folder is open and an answer is coming in at the same time?"
@@ -285,7 +275,7 @@ priv fn act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             match out {
                 .Send => s.send(from, mut cmds)
                 .Stop => s.stop(mut cmds)
-                .Open(which) => cmds.pop_up(s.picker(which))
+                .Chose { which, id } => { let i = std.num.parse_u64(id) ?? 0; match which { .Access => { s.access = i }, .Harness => { s.harness = i }, .Model => { s.model = i } } }
                 _ => ()
             }
         }
@@ -322,7 +312,6 @@ priv fn act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Nudge(.Info, by) => s.info.nudge(by)
         .Turn { thread, run } => s.turn(thread, run, mut cmds)
         .Stop => s.stop(mut cmds)
-        .Choose(which, i) => match which { .Access => { s.access = i }, .Harness => { s.harness = i }, .Model => { s.model = i } }
         .Context(which) => {
             let m = ui.Menu.new<Msg>()
             for i in 0..5 { if CONTEXT[which][i] != "" { m.item(CONTEXT[which][i], .Pick(which, i)); m.symbol(context_symbol(which, i)); m.checked(s.context[which] == i) } }

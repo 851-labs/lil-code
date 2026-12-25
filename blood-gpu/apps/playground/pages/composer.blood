@@ -2,7 +2,7 @@
 /// F12, or --demo, plays a script that types, wraps, selects, sends and stops.
 namespace playground.composer
 
-pub enum Msg { Live(kit.composer.Msg), Still(kit.composer.Msg), Demo(u64), Choose(kit.composer.Picker, u64) }
+pub enum Msg { Live(kit.composer.Msg), Still(kit.composer.Msg), Demo(u64) }
 
 pub struct State {
     live: kit.composer.State = kit.composer.State {}
@@ -21,6 +21,7 @@ const ACCESS: [str; 3] = ["No project access", "Read only", "Ask before edits an
 const ACCESS_SYMBOLS: [str; 3] = ["lock", "eye", "checkmark.shield"]
 const HARNESSES: [str; 2] = ["Claude Code · Subscription", "Codex · Subscription"]
 const HARNESS_NAMES: [str; 2] = ["Claude Code", "Codex"]
+const MARKS: [str; 2] = ["HarnessClaudeCode", "HarnessCodex"]
 const MODELS: [str; 3] = ["Opus 4.5", "Sonnet 4.5", "Haiku 4.5"]
 
 fn pick(title: str, short: str, symbol: str) -> kit.composer.Pick { kit.composer.Pick { title: title.clone(), short: short.clone(), symbol: symbol.clone() } }
@@ -51,7 +52,7 @@ pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
             v.col("narrow", ui.Box { w: .Hug, gap: 20.0 }) { mut v =>
                 sample(mut v, "running", 104u32, 356.0, still(""), kit.composer.Setup { prompt: "Ask a follow-up…", primary: .Stop, model: .None, harness: pick("Codex · Subscription", "Codex", "terminal"), ..setup() }, p)
                 sample(mut v, "no project", 105u32, 356.0, still("Two lines,\nthe second one here."), kit.composer.Setup { access: .None, model: .None, harness: kit.composer.Pick { title: "Choose Harness", symbol: "chevron.up.chevron.down" }, attach: false, ..setup() }, p)
-                sample(mut v, "open", 106u32, 356.0, still("The menu is open"), kit.composer.Setup { open: .Some(.Access), model: .None, harness: pick("Codex · Subscription", "Codex", "terminal"), ..setup() }, p)
+                sample(mut v, "marked", 106u32, 356.0, still("A harness with its mark"), kit.composer.Setup { model: .None, harness: pick("Codex · Subscription", "Codex", "HarnessCodex"), ..setup() }, p)
             }
         }
         v.col("live", ui.Box { h: .Fill, justify: .End, align: .Center, gap: 14.0, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 20.0 } }) { mut v =>
@@ -62,22 +63,20 @@ pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 }
 
 fn live_setup(s: State) -> kit.composer.Setup { kit.composer.Setup { 
-        primary: s.primary, harness: pick(HARNESSES[s.harness], HARNESS_NAMES[s.harness], "terminal"), model: .Some(pick("Anthropic · ${MODELS[s.model]}", MODELS[s.model], "cpu"))
-        access: .Some(pick(ACCESS[s.access], if s.access == 2 { "Ask to edit or run" } else { "" }, ACCESS_SYMBOLS[s.access])), ..setup()
+        primary: s.primary, harness: with(pick(HARNESSES[s.harness], HARNESS_NAMES[s.harness], MARKS[s.harness]), menu(HARNESSES[..], MARKS[..], "", s.harness))
+        model: .Some(with(pick("Anthropic · ${MODELS[s.model]}", MODELS[s.model], "cpu"), menu(MODELS[..], ["cpu"], "Anthropic", s.model)))
+        access: .Some(with(pick(ACCESS[s.access], if s.access == 2 { "Ask to edit or run" } else { "" }, ACCESS_SYMBOLS[s.access]), menu(ACCESS[..], ACCESS_SYMBOLS[..], "", s.access))), ..setup()
      } }
 
-/// The menu of a picker. macOS draws it.
-fn menu(s: State, which: kit.composer.Picker) -> ui.Menu<Msg> {
-    let m = ui.Menu.new<Msg>()
-    match which {
-        .Access => for i in 0..ACCESS.len() { m.item(ACCESS[i], .Choose(which, i)); m.symbol(ACCESS_SYMBOLS[i]); m.checked(i == s.access) }
-        .Harness => for i in 0..HARNESSES.len() { m.item(HARNESSES[i], .Choose(which, i)); m.symbol("terminal"); m.checked(i == s.harness) }
-        .Model => {
-            m.header("Anthropic")
-            for i in 0..MODELS.len() { m.item(MODELS[i], .Choose(which, i)); m.checked(i == s.model) }
-        }
-    }
-    m
+/// A menu whose rows are known by their place.
+fn menu(titles: [str], symbols: [str], section: str, chosen: u64) -> kit.ComboMenu {
+    kit.ComboMenu { selected: "$chosen", options: [kit.ComboOption { id: "$i", title: titles[i].clone(), symbol: symbols[i % symbols.len].clone(), section: section.clone() } for i in 0..titles.len] }
+}
+fn with(move p: kit.composer.Pick, move menu: kit.ComboMenu) -> kit.composer.Pick { p.menu = move menu; p }
+
+/// Draws the live composer's menus, at the end of the window's root.
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.scope("live", |move m: kit.composer.Msg| -> Msg { .Live(move m) }) { mut v => kit.composer.draw_over(s.live, live_setup(s), p, 110u32, mut v) }
 }
 
 fn act(mut s: State, move a: ui.AreaAct, mut cmds: ui.Cmds<Msg>) {
@@ -108,11 +107,10 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             match out {
                 .Send => { s.last = kit.composer.sent(mut s.live); s.primary = .Stop }
                 .Stop => { s.primary = .Send }
-                .Open(which) => cmds.pop_up(menu(s, which))
+                .Chose { which, id } => { let i = std.num.parse_u64(id) ?? 0; match which { .Access => { s.access = i }, .Harness => { s.harness = i }, .Model => { s.model = i } } }
                 _ => ()
             }
         }
-        .Choose(which, i) => match which { .Access => { s.access = i }, .Harness => { s.harness = i }, .Model => { s.model = i } }
         .Still(_) => ()
         .Demo(n) => {
             let wait = play(mut s, n, mut cmds)

@@ -3,7 +3,10 @@ namespace kit.composer_tests
 
 struct S { c: kit.composer.State = kit.composer.State {}, set: kit.composer.Setup = kit.composer.Setup {}, outs: Vec<kit.composer.Out> = [], w: f32 = 640.0 }
 
-fn draw(s: S, mut v: ui.View<kit.composer.Msg>) { let _ = kit.composer.draw(s.c, s.set, kit.palette(true), "c", 1u32, s.w, mut v) }
+fn draw(s: S, mut v: ui.View<kit.composer.Msg>) {
+    let _ = kit.composer.draw(s.c, s.set, kit.palette(true), "c", 1u32, s.w, mut v)
+    v.stack("over", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v => kit.composer.draw_over(s.c, s.set, kit.palette(true), 2, mut v) }
+}
 
 fn on(mut s: S, move m: kit.composer.Msg, move c: ui.Cmds<kit.composer.Msg>) -> ui.Cmds<kit.composer.Msg> {
     let out = kit.composer.on(mut s.c, s.set, move m, mut c)
@@ -22,14 +25,15 @@ fn rig(move s: S) -> Rig {
 
 fn Rig.frame(mut r: Rig) { r.w.invalidate(); let _ = r.w.step_with(r.s, mut r.sh, ui.OutlineText {}, draw) }
 fn Rig.input(mut r: Rig, ev: ui.Input) { r.w.input_with(mut r.s, ev, draw, on); r.frame() }
+fn Rig.wait(mut r: Rig, frames: u64) { for _ in 0..frames { r.input(.Tick { now_ns: r.w.now_ns + 16_000_000 }) } }
 fn Rig.kind(mut r: Rig, text: str) { r.input(.Commit { text: text.clone() }) }
 fn Rig.enter(mut r: Rig, mods: ui.Mods) { r.input(.Key { key: .Enter, mods }) }
 fn Rig.click(mut r: Rig, x: f32, y: f32) { r.input(.Down { x, y }); r.input(.Up { x, y }) }
-fn Rig.last(r: Rig) -> kit.composer.Out { if r.s.outs.is_empty() { .Nothing } else { r.s.outs[r.s.outs.len() - 1u64] } }
+fn Rig.last(r: Rig) -> kit.composer.Out { if r.s.outs.is_empty() { .Nothing } else { r.s.outs[r.s.outs.len() - 1u64].clone() } }
 
 fn full() -> kit.composer.Setup {
     kit.composer.Setup {
-        access: .Some(kit.composer.Pick { title: "Ask", symbol: "eye" }), harness: kit.composer.Pick { title: "Codex", symbol: "terminal" }
+        access: .Some(kit.composer.Pick { title: "Ask", symbol: "eye", menu: kit.ComboMenu { selected: "ask", options: [kit.ComboOption { id: "none", title: "No access" }, kit.ComboOption { id: "ask", title: "Ask" }] } }), harness: kit.composer.Pick { title: "Codex", symbol: "terminal" }
         model: .Some(kit.composer.Pick { title: "Model", symbol: "cpu" })
     }
 }
@@ -112,20 +116,26 @@ test "marked text is not sent by the button" {
     assert r.last() != .Send
 }
 
-test "the pickers and the attach button say which was clicked" {
+test "the pickers search their menus, and say what was chosen" {
     let r = rig(S { set: full() })
     r.click(25.0, 78.0)
     assert r.last() == .Attach
     r.click(60.0, 78.0)
-    assert r.last() == .Open(.Access)
+    r.wait(4)
+    assert r.s.c.access.is_open()
+    r.kind("no")
+    r.enter(ui.Mods {})
+    assert r.last() == .Chose { which: .Access, id: "none" } && !r.s.c.access.is_open()
     r.click(570.0, 78.0)
-    assert r.last() == .Open(.Model)
+    assert r.s.c.model.is_open()
 }
 
 test "clicking a picker leaves the text ready to type in" {
     let r = rig(S { set: full() })
     r.kind("a")
     r.click(60.0, 78.0)
+    r.wait(4)
+    r.input(.Key { key: .Escape })
     r.kind("b")
     assert r.s.c.editor.text == "ab"
 }

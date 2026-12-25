@@ -112,9 +112,10 @@ priv fn Window.ground(s: Window, pane: Pane, mut v: ui.View<Msg>) {
     } else if r > 0.0 { v.material("material", .Inspector, s.glass + 5, ui.CornerRadii { tr: r, br: r }) } else { v.pane("material", .Inspector, s.glass + 5, .Fill, .Fill, 0.0) }
 }
 
-/// Draws what goes over the page the window is in: the open sheet and the tooltip that is due. It belongs
-/// at the end of the root of the Mac's window, in every draw, with the same message.
+/// Draws what goes over the page the window is in: the composer's open menu, the open sheet and the tooltip
+/// that is due. It belongs at the end of the root of the Mac's window, in every draw, with the same message.
 pub fn Window.draw_over(s: Window, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.scope("composer over", |move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut v => s.composer.draw_over(s.work.app, p, s.glass + 8, mut v) }
     v.scope("sheet", |move m: SlotMsg| -> Msg { .Slot(move m) }) { mut v => s.slots.draw_sheet(p, v.vw, v.vh, mut v) }
     kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) }
 }

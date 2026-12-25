@@ -1,5 +1,6 @@
 /// The message composer: a glass panel with an editor that grows, pickers for access, harness and
-/// model, and a round button that sends or stops. Sizes and colors are the Mac app's own.
+/// model, and a round button that sends or stops. Sizes and colors are the Mac app's own. `draw_over` draws
+/// its open menu and its tips, at the end of the window's root.
 namespace kit.composer
 
 pub const RADIUS: f32 = 24.0
@@ -16,7 +17,8 @@ const AROUND: f32 = 64.0
 @derive(Copy, Eq, Show) pub enum Picker { Access, Harness, Model }
 
 /// What a picker shows. `short` replaces `title` where space is tight.
-pub struct Pick { title: str, short: str = "", symbol: str = "", enabled: bool = true, help: str = "" }
+/// `help` is its tip. `menu` is what it offers, and `value` its choice in full for VoiceOver, if that isn't `title`.
+pub struct Pick { title: str, short: str = "", symbol: str = "", enabled: bool = true, help: str = "", value: str = "", menu: kit.ComboMenu = kit.ComboMenu { options: [] } }
 
 /// A line above the controls. `inline` fits the panel at rest; otherwise the panel makes room.
 pub struct Notice { title: str, inline: bool = false, action: bool = false }
@@ -39,18 +41,22 @@ pub struct Setup {
     /// The text shows and can be copied, but not changed.
     read_only: bool = false
     attach: bool = true
-    /// Draws this picker as if its menu were open, for the gallery.
-    open: Option<Picker> = .None
     /// The text is still on its way back into the panel: it has its room and takes keys, but doesn't show.
     ghost: bool = false
 }
 
-pub struct State { editor: ui.TextArea = ui.TextArea {} }
+pub struct State {
+    editor: ui.TextArea = ui.TextArea {}
+    access: kit.ComboBox = kit.ComboBox {}
+    harness: kit.ComboBox = kit.ComboBox {}
+    model: kit.ComboBox = kit.ComboBox {}
+    tips: kit.Tips = kit.Tips {}
+}
 
-pub enum Msg { Edit(ui.AreaMsg), Press, Attach, Open(Picker), Notice }
+pub enum Msg { Edit(ui.AreaMsg), Press, Attach, Menu(Picker, kit.ComboMsg), Tip(kit.TipMsg), Notice }
 
 /// What the owner has to do about a message.
-@derive(Copy, Eq, Show) pub enum Out { Nothing, Edited, Send, Stop, Attach, Open(Picker), Notice }
+@derive(Eq, Show) pub enum Out { Nothing, Edited, Send, Stop, Attach, Chose { which: Picker, id: str }, Notice }
 
 /// Whether there is anything to send.
 pub fn has_message(text: str) -> bool {
@@ -91,7 +97,8 @@ pub fn on(mut s: State, setup: Setup, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Ou
         // Stop always works. Send waits until an input method is done with its text.
         .Press => if !ready(s, setup) { .Nothing } else if setup.primary is .Stop { .Stop } else if s.editor.composing() { .Nothing } else { .Send }
         .Attach => .Attach
-        .Open(p) => if picks(setup, p) { .Open(p) } else { .Nothing }
+        .Menu(which, m) => s.choose(setup, which, move m, mut cmds)
+        .Tip(m) => { s.tips.on(move m, mut cmds) { move m => .Tip(move m) }; .Nothing }
         .Notice => .Notice
     }
 }
@@ -135,28 +142,6 @@ fn arrange(w: f32, attach: bool, access: f32, harness: f32, model: f32) -> Row {
     Row { attach: 12.0, access: from, access_w: access, harness: edge - hw, harness_w: hw, model: mx, model_w: mw, send, compact }
 }
 
-/// The ink width of the symbols the pickers use, at 13 points.
-fn symbol_w(symbol: str) -> f32 {
-    if symbol == "" { return 0.0 }
-    if symbol == "eye" { return 18.0 }
-    if symbol == "terminal" { return 15.0 }
-    if symbol == "HarnessCodex" { return 14.0 }
-    if symbol == "HarnessClaudeCode" { return 16.0 }
-    if symbol == "lock" { return 10.0 }
-    if symbol == "checkmark.shield" { return 11.0 }
-    if symbol == "chevron.up.chevron.down" { return 9.0 }
-    13.0
-}
-
-const FACE_PAD: f32 = 13.0
-const FACE_GAP: f32 = 3.5
-const FACE: ui.Font = ui.Font { size_pt: 13.0, face: ui.FACE_REGULAR }
-
-fn face_w<Msg>(mut v: ui.View<Msg>, title: str, symbol: str) -> f32 {
-    let icon = symbol_w(symbol)
-    std.f32.ceil(FACE_PAD * 2.0 - 0.5 + v.measure_text(title, FACE) + icon + (if icon > 0.0 { FACE_GAP } else { 0.0 }))
-}
-
 /// The colors of the panel's quiet controls, measured from AppKit on glass.
 @derive(Copy) struct Tones { rest: ui.Color, full: ui.Color, off: ui.Color, plate: ui.Color, plate_off: ui.Color, down: ui.Color }
 
@@ -198,37 +183,8 @@ pub fn shorten<Msg>(mut v: ui.View<Msg>, text: str, font: ui.Font, w: f32) -> st
     move best
 }
 
-/// A picker at rest shows only its words. The pointer brings its capsule out, as in a toolbar.
-/// `name` and `value` are for VoiceOver: what is picked here, and the choice in full.
-fn face(mut v: ui.View<Msg>, key: str, name: str, value: str, title: str, symbol: str, x: f32, y: f32, w: f32, setup: Setup, t: Tones, which: Picker) {
-    if w < 1.0 { return }
-    let on = picks(setup, which)
-    let hold = v.open_col(key, ui.Box { h: .Fill, pad: ui.Insets { left: x, top: std.num.max<f32>(y, 0.0), right: 0.0, bottom: 0.0 } })
-    let open = setup.open == .Some(which) || on && v.menu_open(v.scope_id().child("at"))
-    let bg = if open { t.down } else { ui.Color.clear() }
-    let st = v.style(ui.Style { corners: .Capsule, clip_children: true, bg: .Some(bg), hover_bg: if on { .Some(if open { t.down } else { t.plate }) } else { .None }, pressed_bg: if on { .Some(t.down) } else { .None }, animate: false })
-    let words = if open { t.full } else if on { t.rest } else { t.off }
-    let bright = if on { t.full } else { t.off }
-    let text = v.style(ui.Style { font: FACE, color: .Some(words), hover_color: .Some(bright), pressed_color: .Some(bright), inherit_hover: true })
-    v.stack("at", ui.Box { w: .Fixed(w), h: .Fixed(26.0), style: st }) { mut v =>
-        if on { v.on_click(.Open(which)) }
-        v.describe_role(.PopUp)
-        v.describe_name(name)
-        v.describe(if open { ui.EXPANDED } else if on { 0u8 } else { ui.DISABLED }, value)
-        let icon = symbol_w(symbol)
-        if icon > 0.0 {
-            at(mut v, "icon", ui.Rect.new(FACE_PAD + icon / 2.0 - 10.0, 3.0, 20.0, 20.0), ui.StyleId.none()) { mut v => v.system_symbol_styled("s", symbol, 20.0, 13.0, 0u8, .StyleInk, text) }
-        }
-        let lead = FACE_PAD + icon + (if icon > 0.0 { FACE_GAP } else { 0.0 })
-        at(mut v, "title", ui.Rect.new(lead, 5.0, w - lead - FACE_PAD + 2.0, LINE), ui.StyleId.none()) { mut v => v.text_box("t", title, .Fill, .Fixed(LINE), text) }
-    }
-    // macOS draws the menu, over the picker, as soon as the button goes down.
-    if on { v.opens_menu(.PopUp, .Open(which)) }
-    v.end(move hold)
-}
-
 /// The arrow leaves upward as the square grows in its place, and comes back as it shrinks.
-fn primary(mut v: ui.View<Msg>, x: f32, y: f32, setup: Setup, on: bool, t: Tones) {
+fn primary(mut v: ui.View<Msg>, x: f32, y: f32, setup: Setup, on: bool, t: Tones, tips: kit.Tips) {
     let stop = v.spring("stop", if setup.primary is .Stop { 1.0 } else { 0.0 }, kit.SWAP)
     let lit = ui.clamp01(v.spring("lit", if on { 1.0 } else { 0.0 }, ui.motion.SNAP))
     let fill = ui.Color.mix_srgb(t.plate_off, t.plate, lit)
@@ -239,6 +195,9 @@ fn primary(mut v: ui.View<Msg>, x: f32, y: f32, setup: Setup, on: bool, t: Tones
         v.describe_role(.Button)
         v.describe_name(if setup.primary is .Stop { "Stop" } else { "Send" })
         v.describe(if on { 0u8 } else { ui.DISABLED }, "")
+        let tip = match setup.primary { .Send => "Send  ⌘↩   or   ↩", .Stop => "Stop  ⌃⌘.", .Waiting => "Respond to the pending request first" }
+        let me = v.scope_id()
+        kit.tip_for(mut v, me, tips, tip) { move m => .Tip(move m) }
         if stop > 0.01 {
             let side = 10.5 * stop
             let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, side, side), pin_x: .Center, pin_y: .Center, radius: 1.5 + 3.0 * (1.0 - ui.clamp01(stop)), fill: mark.scale_alpha(ui.clamp01(stop * 1.6)) })
@@ -284,7 +243,6 @@ pub fn draw(s: State, setup: Setup, p: kit.Palette, key: str, pane: u32, w: f32,
     let access: Pick = match setup.access { .Some(a) => a.clone(), .None => Pick { title: "No project access", symbol: "lock" } }
     let access_title = if access.short != "" && (tight || setup.model is .Some(_) && w < 560.0) { access.short.clone() } else { access.title.clone() }
     let model_title: str = match setup.model { .Some(m) => if tight && m.short != "" { m.short.clone() } else { m.title.clone() }, .None => "" }
-    let model_full: str = match setup.model { .Some(m) => m.title.clone(), .None => "" }
     let model_symbol: str = match setup.model { .Some(m) => m.symbol.clone(), .None => "" }
     let waiting = setup.connecting != ""
     let label = ui.Font { size_pt: 12.0, face: ui.FACE_MEDIUM }
@@ -316,6 +274,7 @@ pub fn draw(s: State, setup: Setup, p: kit.Palette, key: str, pane: u32, w: f32,
     let harness_title = shorten(mut v, harness_name, FACE, r.harness_w - FACE_PAD * 2.0 - harness_icon - (if harness_icon > 0.0 { FACE_GAP } else { 0.0 }) + 1.0)
     let hint = ui.clamp01(v.spring("${key} hint", if s.editor.shown().len == 0u64 { 1.0 } else { 0.0 }, ui.motion.SETTLE))
 
+    // The tips and the menus go over everything: `draw_over` draws them.
     v.glass_panel(key, pane, ui.Box { w: .Fixed(w), h: .Fixed(h) }, RADIUS) { mut v =>
         let g = v.open_stack("edit", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 } })
         // The hint goes at once, as text takes its place, and fades back in.
@@ -333,11 +292,11 @@ pub fn draw(s: State, setup: Setup, p: kit.Palette, key: str, pane: u32, w: f32,
             }
         }
         if setup.access is .Some(_) {
-            face(mut v, "access", "Access", access.title, access_title, access.symbol, r.access, y - 13.0, v.spring("access w", r.access_w, ui.motion.SETTLE), setup, t, .Access)
+            face(mut v, s, .Access, access, access_title, r.access, y - 13.0, v.spring("access w", r.access_w, ui.motion.SETTLE), t)
         } else {
             let quiet = v.style(ui.Style { color: .Some(p.secondary), font: label })
             at(mut v, "lock", ui.Rect.new(r.access + 4.0, y - 8.0, 16.0, 16.0), ui.StyleId.none()) { mut v => v.system_symbol("s", "lock", 16.0, 13.0, 0u8, .Color { color: p.secondary }) }
-            at(mut v, "lock title", ui.Rect.new(r.access + 24.0, y - 8.0, r.access_w, LINE), ui.StyleId.none()) { mut v => v.text_box("t", access_title, .Fill, .Fixed(LINE), quiet) }
+            at(mut v, "lock title", ui.Rect.new(r.access + 24.0, y - 8.0, r.access_w, LINE), ui.StyleId.none()) { mut v => tipped(mut v, s.tips, access_title, "Choose a project below the New Thread composer to set file access.", quiet) }
         }
         // Measured from the trailing edge, where these belong: a panel that gets wider or narrower takes them along.
         let hw = v.spring("harness w", r.harness_w, ui.motion.SETTLE)
@@ -345,15 +304,15 @@ pub fn draw(s: State, setup: Setup, p: kit.Palette, key: str, pane: u32, w: f32,
         if waiting {
             let quiet = v.style(ui.Style { color: .Some(p.secondary), font: label })
             at(mut v, "spinner", ui.Rect.new(r.harness - 8.0, y - 8.0, 16.0, 16.0), v.style(ui.Style { fade_enter: true, fade_exit: true })) { mut v => kit.spinner(mut v, "spin", "Connecting", 16.0, p) }
-            at(mut v, "connecting", ui.Rect.new(r.harness + 14.0, y - 8.0, r.harness_w - 20.0, LINE), ui.StyleId.none()) { mut v => v.text_box("t", "Connecting to ${setup.connecting}…", .Fill, .Fixed(LINE), quiet) }
+            at(mut v, "connecting", ui.Rect.new(r.harness + 14.0, y - 8.0, r.harness_w - 20.0, LINE), ui.StyleId.none()) { mut v => tipped(mut v, s.tips, "Connecting to ${setup.connecting}…", "You can type now. Send when the account is ready.", quiet) }
         } else {
-            face(mut v, "harness", "Choose Harness", setup.harness.title, harness_title, setup.harness.symbol, hx, y - 13.0, hw, setup, t, .Harness)
+            face(mut v, s, .Harness, setup.harness, harness_title, hx, y - 13.0, hw, t)
         }
-        if setup.model is .Some(_) {
+        if setup.model is .Some(m) {
             let mw = v.spring("model w", r.model_w, ui.motion.SETTLE)
-            face(mut v, "model", "Model", model_full, model_title, model_symbol, w - v.spring("model end", w - r.model - r.model_w, ui.motion.SETTLE) - mw, y - 13.0, mw, setup, t, .Model)
+            face(mut v, s, .Model, m, model_title, w - v.spring("model end", w - r.model - r.model_w, ui.motion.SETTLE) - mw, y - 13.0, mw, t)
         }
-        primary(mut v, r.send, y - 15.0, setup, ready(s, setup), t)
+        primary(mut v, r.send, y - 15.0, setup, ready(s, setup), t, s.tips)
         if setup.notice is .Some(n) {
             let st = v.style(ui.Style { corners: .Capsule, fade_enter: true, fade_exit: true, hover_bg: if n.action { .Some(ui.Color.mix_srgb(t.plate, t.down, 0.45)) } else { .None }, pressed_bg: if n.action { .Some(t.down) } else { .None }, bg: .Some(if n.action { t.plate } else { ui.Color.clear() }) })
             let words = v.style(ui.Style { font: FACE, color: .Some(if n.action { t.full } else { t.off }), hover_color: .Some(if n.action { t.full } else { t.off }), inherit_hover: true })

@@ -1,6 +1,6 @@
 # Writing a Pixelbook story
 
-`./b pixelbook` has the same 38 pages as the Swift Pixelbook in `macos/Sources/Pixelbook`. Each page is a story, and each story is one file: `apps/pixelbook/examples/<id>.blood`, with `_` for every `-`. To build a story, edit that file and add files of your own beside it. Nothing central has to change: `wiring.blood` already joins all 38 to the window.
+`./b pixelbook` has the same 38 pages as the Swift Pixelbook in `macos/Sources/Pixelbook`. Each page is a story, and each story is one file: `apps/pixelbook/examples/<id>.blood`, with `_` for every `-`. To build a story, edit that file and add files of your own beside it. Nothing central has to change: `wiring.blood` already joins all 38 to the window. Only `draw_over` needs a line there, in `Live.draw_over`.
 
 ## What a story file has
 
@@ -15,6 +15,7 @@ Every file is `namespace pixelbook.examples.<name>` and has these public names.
 | `example(s) -> pixelbook.Example<Msg>` | how the example sits on the page: widths, height, note, source, reset |
 | `draw(s, p, area, mut v)` | draws into an open stack that is `area.w` wide. `area.h` is 0 when the content decides the height. |
 | `on(mut s, move m, mut c, mut host)` | handles a message |
+| `draw_over(s, p, mut v)` | optional: draws over the whole window, for menus, poppers and tips |
 
 A page shows all variants at once. Each has a `State` of its own, so nothing one does reaches another.
 

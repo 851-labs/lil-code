@@ -5,7 +5,7 @@ namespace client.composer
 /// The bar's height, and the space between it and the panel.
 pub const BAR: f32 = 29.0
 
-struct Face { place: Place, name: str, title: str, symbol: str, value: str, on: bool, turn: u64, w: f32 = 0.0 }
+struct Face { place: Place, name: str, title: str, symbol: str, value: str, tip: str, on: bool, turn: u64, w: f32 = 0.0 }
 
 fn faces(c: ContextChoices) -> Vec<Face> {
     let options = c.project.options()
@@ -15,36 +15,16 @@ fn faces(c: ContextChoices) -> Vec<Face> {
         .None => (c.project.name.clone(), "folder")
     }
     let out = [
-        Face { place: .Host, name: "Host", title: c.host.name(), symbol: c.host.symbol(), value: c.host.name(), on: !c.locked, turn: 3 }
-        Face { place: .Project, name: "Project", title: title.clone(), symbol, value: if c.project.path.is_empty() { title } else { c.project.path.clone() }, on: !c.locked, turn: 0 }
+        Face { place: .Host, name: "Host", title: c.host.name(), symbol: c.host.symbol(), value: c.host.name(), tip: c.host_help(), on: !c.locked, turn: 3 }
+        Face { place: .Project, name: "Project", title: title.clone(), symbol, value: if c.project.path.is_empty() { title } else { c.project.path.clone() }, tip: if c.project.path.is_empty() { "Choose a project" } else { c.project.path.clone() }, on: !c.locked, turn: 0 }
     ]
     if !c.project.id.is_empty() {
         let name = c.location.name()
         let shown = match c.locations().find({ o => o.id == name }) { .Some(o) => o.clone(), .None => Choice.new(name, name, "folder") }
-        out.push(Face { place: .Location, name: "Location", title: shown.title.clone(), symbol: shown.symbol.clone(), value: shown.title.clone(), on: c.can_choose_location, turn: 2 })
+        out.push(Face { place: .Location, name: "Location", title: shown.title.clone(), symbol: shown.symbol.clone(), value: shown.title.clone(), tip: c.location_help(), on: c.can_choose_location, turn: 2 })
     }
-    if c.shows_branch() { out.push(Face { place: .Branch, name: "Branch", title: c.branch.clone(), symbol: "arrow.triangle.branch", value: c.branch.clone(), on: c.can_choose_branch(), turn: 1 }) }
+    if c.shows_branch() { out.push(Face { place: .Branch, name: "Branch", title: c.branch.clone(), symbol: "arrow.triangle.branch", value: c.branch.clone(), tip: "Base revision — ${c.branch}", on: c.can_choose_branch(), turn: 1 }) }
     out
-}
-
-fn place_menu(c: ContextChoices, place: Place) -> ui.Menu<Msg> {
-    let m = ui.Menu.new<Msg>()
-    match place {
-        .Host => choice_items(c.hosts(), c.host.name(), |name| -> Msg { if host_named(name) is .Some(h) { .Pick(.Host(h)) } else { .Focus } }, mut m)
-        .Location => choice_items(c.locations(), c.location.name(), |name| -> Msg { if location_named(name) is .Some(l) { .Pick(.Location(l)) } else { .Focus } }, mut m)
-        .Branch => choice_items(branch_choices(c.branches), c.branch, |name| -> Msg { .Pick(.Branch(name.clone())) }, mut m)
-        .Project => {
-            let rows = c.project.options()
-            rows.retain { r => r.id != "manage" }
-            choice_items(rows, c.project.selection(), |id| -> Msg { .Project { id: id.clone(), shown: c.clone() } }, mut m)
-            if c.project.management() is .Some(all) {
-                m.menu_with("Manage Projects…", "slider.horizontal.3") { mut sub =>
-                    choice_items(all, "", |id| -> Msg { if id == "add" { .Project { id: id.clone(), shown: c.clone() } } else { .Toggle { id: id.clone(), shown: c.clone() } } }, mut sub)
-                }
-            }
-        }
-    }
-    m
 }
 
 /// Narrows the pickers until they fit, one after the other as `turn` ranks them. Nobody gets less than
@@ -68,8 +48,8 @@ const PAD: f32 = 13.0
 const END: f32 = 11.5
 priv fn icon_w(symbol: str) -> f32 { match symbol { "laptopcomputer" => 19.0, "folder" => 15.5, _ => 13.5 } }
 
-/// Draws the bar in a box `w` wide, or nothing once a conversation has its place.
-pub fn Composer.draw_context(c: Composer, app: model.App, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
+/// Draws the bar `h` tall in a box `w` wide, or nothing once a conversation has its place.
+pub fn Composer.draw_context(c: Composer, app: model.App, p: kit.Palette, w: f32, mut v: ui.View<Msg>, h: f32 = BAR) {
     let .Some(shown) = context_choices(app, c.hidden) else { return }
     let all = faces(shown)
     for i in 0..all.len() { all[i].w = std.f32.ceil(PAD + END + icon_w(all[i].symbol) + 3.5 + v.measure_text(all[i].title, FONT)) }
@@ -79,32 +59,31 @@ pub fn Composer.draw_context(c: Composer, app: model.App, p: kit.Palette, w: f32
     let wide = spare
     for f in all { wide += f.w }
     let line = ui.Style { corners: .Capsule, bg: .Some(p.fill_strong), border_w: 0.5, border: .Some(p.separator) }
-    let g = v.open_stack("context", ui.Box { w: .Fixed(std.num.min<f32>(wide, w)), h: .Fixed(BAR), style: v.style(line) })
+    let g = v.open_stack("context", ui.Box { w: .Fixed(std.num.min<f32>(wide, w)), h: .Fixed(h), style: v.style(line) })
     let x: f32 = 2.0
     // The lines go on the capsule itself, so they come before the first picker.
     for i in 0..all.len() {
-        if i > 0 { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(std.f32.floor(x - gap / 2.0), 7.0, 1.0, 15.0), fill: p.separator }) }
+        if i > 0 { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(std.f32.floor(x - gap / 2.0), std.f32.floor(h / 2.0 - 7.0), 1.0, 15.0), fill: p.separator }) }
         x += all[i].w + gap
     }
     x = 2.0
     for f in all {
-        picker(f, x, p, mut v)
+        picker(c.bar, f, x, h / 2.0 - 13.0, p, mut v)
         x += f.w + gap
     }
     v.end(move g)
 }
 
-priv fn picker(f: Face, x: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let hold = v.open_col(f.name, ui.Box { h: .Fill, pad: ui.Insets { left: x, top: 1.5 } })
-    let open = f.on && v.menu_open(v.scope_id().child("at"))
+priv fn picker(bar: Bar, f: Face, x: f32, y: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let hold = v.open_col(f.name, ui.Box { h: .Fill, pad: ui.Insets { left: x, top: y } })
     let (rest, full) = if f.on { (p.secondary, p.label) } else { (p.tertiary, p.tertiary) }
-    let words = v.style(ui.Style { font: FONT, color: .Some(if open { full } else { rest }), hover_color: .Some(full), pressed_color: .Some(full), inherit_hover: true })
-    let back = v.style(ui.Style { corners: .Capsule, clip_children: true, animate: false, bg: .Some(if open { p.press } else { ui.Color.clear() }), hover_bg: if f.on { .Some(p.hover) } else { .None }, pressed_bg: if f.on { .Some(p.press) } else { .None } })
+    let words = v.style(ui.Style { font: FONT, color: .Some(rest), hover_color: .Some(full), pressed_color: .Some(full), inherit_hover: true })
+    let back = v.style(ui.Style { corners: .Capsule, clip_children: true, animate: false, bg: .Some(ui.Color.clear()), hover_bg: if f.on { .Some(p.hover) } else { .None }, pressed_bg: if f.on { .Some(p.press) } else { .None } })
+    let place = f.place
     v.stack("at", ui.Box { w: .Fixed(f.w), h: .Fixed(26.0), style: back }) { mut v =>
-        if f.on { v.on_click(.Open(f.place)) }
-        v.describe_role(.PopUp)
-        v.describe_name(f.name)
-        v.describe(if open { ui.EXPANDED } else if f.on { 0u8 } else { ui.DISABLED }, f.value)
+        let me = v.scope_id()
+        kit.combo_opens(mut v, bar.box(place), f.name, f.value, f.on) { move m => .Place(place, move m) }
+        kit.tip_for(mut v, me, bar.tips, f.tip) { move m => .Tip(move m) }
         let iw = icon_w(f.symbol)
         let icon = v.open_col("icon", ui.Box { h: .Fill, pad: ui.Insets { left: PAD + iw / 2.0 - 13.0, top: 0.0 } })
         v.system_symbol_styled("s", f.symbol, 26.0, 13.0, 0u8, .StyleInk, words)
@@ -113,11 +92,10 @@ priv fn picker(f: Face, x: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         let title = v.open_col("title", ui.Box { h: .Fill, pad: ui.Insets { left: lead, top: 5.0 } })
         let room = std.num.max<f32>(1.0, f.w - lead - END + 2.0)
         // Folders are told apart by both ends of their name.
-        let name = if f.place is .Project { kit.composer.shorten(mut v, f.title, FONT, room) } else { f.title.clone() }
+        let name = if place is .Project { kit.composer.shorten(mut v, f.title, FONT, room) } else { f.title.clone() }
         v.text_box("t", name, .Fixed(room), .Fixed(16.0), words)
         v.end(move title)
     }
-    if f.on { v.opens_menu(.PopUp, .Open(f.place)) }
     v.end(move hold)
 }
 

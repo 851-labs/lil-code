@@ -5,14 +5,15 @@
 ///     match c.on(msg, mut w, mut cmds) { .Accounts => .., _ => () }
 ///     c.sync(w.app, mut cmds)                    // after anything else changed the workspace
 ///     c.draw(w.app, p, 7, width, mut v)
+///     c.draw_over(w.app, p, 8, mut v)            // at the end of the window's root, in the same scope
 namespace client.composer
 
 pub enum Msg {
     Box(kit.composer.Msg)
-    Pick(model.Action)
-    Harness { id: str, shown: HarnessMenu }
-    /// The bar's pickers.
-    Open(Place), Project { id: str, shown: ContextChoices }, Toggle { id: str, shown: ContextChoices }
+    /// The bar's pickers and tips.
+    Place(Place, kit.ComboMsg), Tip(kit.TipMsg)
+    /// Changes the workspace and leaves the keyboard in the editor.
+    Do(model.Action)
     Focus
     /// Where the panel is drawn. `draw` reports it.
     At(ui.Id)
@@ -35,6 +36,9 @@ pub struct Composer {
     fresh: str
     kept: Vec<Kept> = []
     at: ui.Id = ui.Id.none()
+    bar: Bar = Bar {}
+    /// The accounts and tools that the harness picker offers.
+    offered: Vec<Choice> = []
     /// Projects that the picker leaves out.
     pub hidden: Vec<str> = []
 }
@@ -58,8 +62,10 @@ pub fn Composer.sync(mut c: Composer, app: model.App, mut cmds: ui.Cmds<Msg>) {
     let fresh = fresh_of(app)
     let same = c.field.editor.text == text
     // A draft that moves to another account or folder is still the same one.
+    if key != c.key { c.close_menus(mut cmds) }
     if same && !fresh.is_empty() && fresh == c.fresh && key.continues_draft(c.key) { c.key = key.clone() }
     c.fresh = fresh
+    c.settle(app, mut cmds)
     if key == c.key {
         if !same && !c.field.editor.composing() { c.field.editor.reset(text) }
         return
@@ -73,6 +79,23 @@ pub fn Composer.sync(mut c: Composer, app: model.App, mut cmds: ui.Cmds<Msg>) {
     if c.kept.len() > KEPT { let _ = c.kept.try_remove(0) }
 }
 
+priv fn Composer.close_menus(mut c: Composer, mut cmds: ui.Cmds<Msg>) {
+    cmds.scope(|move m: kit.composer.Msg| -> Msg { .Box(move m) }) { mut b => c.field.dismiss(mut b) }
+    c.bar.dismiss(mut cmds)
+}
+/// Closes menus that no longer say what choosing in them does.
+priv fn Composer.settle(mut c: Composer, app: model.App, mut cmds: ui.Cmds<Msg>) {
+    let setup = c.setup(app)
+    let now = composer_choices(app).harness.options()
+    cmds.scope(|move m: kit.composer.Msg| -> Msg { .Box(move m) }) { mut b =>
+        // Never change which account Return will choose in an open menu.
+        if now != c.offered { c.field.dismiss_one(.Harness, mut b) }
+        c.field.settle(setup, mut b)
+    }
+    c.offered = move now
+    if !(context_choices(app, c.hidden) is .Some(shown) && !shown.locked) { c.bar.dismiss(mut cmds) }
+}
+
 /// What the panel shows for `app`.
 pub fn Composer.setup(c: Composer, app: model.App) -> kit.composer.Setup {
     let choices = composer_choices(app)
@@ -84,9 +107,9 @@ pub fn Composer.setup(c: Composer, app: model.App) -> kit.composer.Setup {
     }
     kit.composer.Setup {
         prompt: if app.selected.is_empty() { "Ask anything…" } else { "Ask a follow-up…" }
-        access: match choices.access { .Some(a) => .Some(kit.composer.Pick { title: a.title(false), short: a.title(true), symbol: access_symbol(a.selected), enabled: a.enabled, help: a.help() }), .None => .None }
-        harness: kit.composer.Pick { title: h.title() ?? "Choose Harness", symbol: h.icon(), enabled: h.enabled, help: h.tool_tip() }
-        model: match choices.engine { .Some(e) => .Some(kit.composer.Pick { title: e.title(false), short: e.title(true), symbol: provider_symbol(e.provider, "cpu"), enabled: e.enabled, help: e.help() }), .None => .None }
+        access: match choices.access { .Some(a) => .Some(kit.composer.Pick { title: a.title(false), short: a.title(true), symbol: access_symbol(a.selected), enabled: a.enabled, help: a.help(), value: a.selected.name(), menu: menu_of(a.options(), a.selected.name()) }), .None => .None }
+        harness: kit.composer.Pick { title: h.title() ?? "Choose Harness", symbol: h.icon(), enabled: h.enabled, help: h.tool_tip(), value: h.description(), menu: menu_of(h.options(), h.selected) }
+        model: match choices.engine { .Some(e) => .Some(kit.composer.Pick { title: e.title(false), short: e.title(true), symbol: provider_symbol(e.provider, "cpu"), enabled: e.enabled, help: e.help(), value: e.selected.clone(), menu: menu_of(e.options(), e.selected) }), .None => .None }
         connecting: h.connecting_to.clone()
         notice: match composer_notice(app) { .Some(n) => .Some(kit.composer.Notice { title: n.title.clone(), inline: n.inline, action: n.action.is_some() }), .None => .None }
         primary, allowed, read_only: !editable(app), attach: false
@@ -106,19 +129,9 @@ fn Composer.request(mut c: Composer, move intent: model.WindowIntent, mut w: cli
 pub fn Composer.on(mut c: Composer, move msg: Msg, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>) -> Out {
     match move msg {
         .Box(m) => return c.on_box(move m, mut w, mut cmds)
-        .Pick(action) => { c.ask(move action, mut w, mut cmds); c.focus(mut cmds) }
-        .Harness { id, shown } => match harness_action(w.app, id, shown) {
-            .Some(.Account(account)) => c.ask(.Account(account.clone()), mut w, mut cmds)
-            .Some(.Harness(harness)) => c.request(.ChooseHarness(harness.clone()), mut w, mut cmds)
-            .Some(.Manage) => if w.app.connected { c.ask(.AddAccount, mut w, mut cmds) } else { return .Accounts }
-            .None => ()
-        }
-        .Open(place) => if context_choices(w.app, c.hidden) is .Some(shown) { cmds.pop_up(place_menu(shown, place)) }
-        .Project { id, shown } => {
-            if project_action(w.app, id, shown, c.hidden) is .Some(action) { c.ask(action, mut w, mut cmds) }
-            c.focus(mut cmds)
-        }
-        .Toggle { id, shown } => { c.hidden = toggled_projects(w.app, id, shown, c.hidden) }
+        .Place(place, m) => c.on_place(place, move m, mut w, mut cmds)
+        .Tip(m) => c.bar.tips.on(move m, mut cmds) { move m => .Tip(move m) }
+        .Do(action) => { c.ask(move action, mut w, mut cmds); c.focus(mut cmds) }
         .Focus => c.focus(mut cmds)
         .At(id) => { c.at = id }
         .Work(m) => {
@@ -137,7 +150,7 @@ fn Composer.on_box(mut c: Composer, move m: kit.composer.Msg, mut w: client.work
         .Edited => c.ask(.Write(c.field.editor.text.clone()), mut w, mut cmds)
         .Send => return c.send(mut w, mut cmds)
         .Stop => c.ask(.Stop, mut w, mut cmds)
-        .Open(which) => c.open(which, w.app, mut cmds)
+        .Chose { which, id } => return c.chose(which, id, mut w, mut cmds)
         .Notice => if composer_notice(w.app) is .Some(n) {
             match follow_notice(w.app, n) {
                 .Ignore => ()
@@ -164,13 +177,17 @@ pub fn Composer.send(mut c: Composer, mut w: client.workspace.Workspace, mut cmd
     if went { .Sent } else { .Nothing }
 }
 
-fn Composer.open(c: Composer, which: kit.composer.Picker, app: model.App, mut cmds: ui.Cmds<Msg>) {
-    let choices = composer_choices(app)
-    let m = ui.Menu.new<Msg>()
+/// Does what was picked in one of the panel's menus.
+fn Composer.chose(mut c: Composer, which: kit.composer.Picker, id: str, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>) -> Out {
     match which {
-        .Access => if choices.access is .Some(a) { choice_items(a.options(), a.selected.name(), |name| -> Msg { if access_named(name) is .Some(to) { .Pick(.Access(to)) } else { .Focus } }, mut m) }
-        .Harness => choice_items(choices.harness.options(), choices.harness.selected, |id| -> Msg { .Harness { id: id.clone(), shown: choices.harness.clone() } }, mut m)
-        .Model => if choices.engine is .Some(e) { choice_items(e.options(), e.selected, |name| -> Msg { .Pick(.Model(name.clone())) }, mut m) }
+        .Access => if access_named(id) is .Some(to) { c.ask(.Access(to), mut w, mut cmds) }
+        .Model => c.ask(.Model(id.clone()), mut w, mut cmds)
+        .Harness => match harness_action(w.app, id, composer_choices(w.app).harness) {
+            .Some(.Account(account)) => c.ask(.Account(account.clone()), mut w, mut cmds)
+            .Some(.Harness(harness)) => c.request(.ChooseHarness(harness.clone()), mut w, mut cmds)
+            .Some(.Manage) => if w.app.connected { c.ask(.AddAccount, mut w, mut cmds) } else { return .Accounts }
+            .None => ()
+        }
     }
-    cmds.pop_up(m)
+    .Nothing
 }

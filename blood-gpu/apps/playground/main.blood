@@ -66,6 +66,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                 .Scrolling => v.scope("scrolling", |move m: playground.scrolling.Msg| -> Msg { .Scrolling(move m) }) { mut v => playground.scrolling.draw(s.scrolling, p, mut v) }
             }
         }
+        if s.page is .Composer { v.scope("composer over", |move m: playground.composer.Msg| -> Msg { .Composer(move m) }) { mut v => playground.composer.draw_over(s.composer, p, mut v) } }
     }
 }
 

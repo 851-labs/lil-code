@@ -119,6 +119,22 @@ pub fn combo_button<Msg>(mut v: ui.View<Msg>, key: str, s: ComboBox, menu: Combo
     v.end(move g)
 }
 
+/// Makes the open container a `combo_button` that its owner draws. Call it before the container's contents,
+/// and draw the `combo_menu` as usual. `value` is for VoiceOver.
+pub fn combo_opens<Msg>(mut v: ui.View<Msg>, s: ComboBox, name: str, value: str, enabled: bool, send: |move ComboMsg| -> Msg) {
+    let me = v.scope_id()
+    let open = s.pop.open && s.pop.anchor == me
+    let toggle = PopMsg.Toggle(me)
+    if enabled {
+        v.on_click(send(.Pop { to: toggle, list: ui.Id.none() }))
+        v.keep_focus()
+        for k in [ui.KeyIn.Enter, ui.KeyIn.Up, ui.KeyIn.Down] { v.on_key(k, ui.Mods {}, send(.Pop { to: toggle, list: ui.Id.none() })) }
+    } else if open { v.tell(send(.Pop { to: .Dismiss { restore: true }, list: ui.Id.none() })) }
+    v.describe_role(.PopUp)
+    v.describe_name(name)
+    v.describe(if !enabled { ui.DISABLED } else if open { ui.EXPANDED } else { 0u8 }, value)
+}
+
 /// The menu of a `combo_button`, beside it while it is open.
 pub fn combo_menu<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, s: ComboBox, menu: ComboMenu, o: Combo, p: Palette, send: |move ComboMsg| -> Msg) {
     let look = ComboPanel { glass: o.glass, prompt: o.prompt.clone(), max_w: o.max_w }

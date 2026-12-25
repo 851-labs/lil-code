@@ -25,7 +25,7 @@ pub enum Msg {
     /// The next beat of a turn.
     Turn { thread: u32, run: u64 }
     Stop
-    Choose(kit.composer.Picker, u64), Context(u64), Pick(u64, u64)
+    Context(u64), Pick(u64, u64)
     /// `Palette` opens the same menu as `Commands`, from the menu bar.
     Commands, Palette, Slow, Calm, Leave
     /// Sends what is in the composer, from the menu bar.
@@ -95,6 +95,11 @@ fn context_symbol(which: u64, i: u64) -> str { match which { 0 => if i == 0 { "l
 
 fn pick(title: str, symbol: str) -> kit.composer.Pick { kit.composer.Pick { title: title.clone(), symbol: symbol.clone() } }
 
+/// A menu whose rows are known by their place.
+fn offer(titles: [str], symbols: [str], chosen: u64) -> kit.ComboMenu {
+    kit.ComboMenu { selected: "$chosen", options: [kit.ComboOption { id: "$i", title: titles[i].clone(), symbol: symbols[i % symbols.len].clone() } for i in 0..titles.len] }
+}
+
 fn State.at(s: State, id: u32) -> Option<u64> {
     for i in 0..s.threads.len() { if s.threads[i].id == id { return .Some(i) } }
     .None
@@ -116,9 +121,9 @@ fn State.setup(s: State) -> kit.composer.Setup {
     if s.front() is .Some(i) { ghost = s.threads[i].view.returning(); running = s.threads[i].run != 0 && !ghost }
     kit.composer.Setup {
         prompt: if s.is_fresh() { "Ask anything…" } else { "Ask a follow-up…" }
-        access: .Some(pick(ACCESS[s.access], ACCESS_SYMBOLS[s.access]))
-        harness: pick(ACCOUNTS[s.harness], "")
-        model: .Some(kit.composer.Pick { title: "${HARNESSES[s.harness]} · ${MODELS[s.model]}", short: MODELS[s.model], symbol: MARKS[s.harness] }), attach: false
+        access: .Some(kit.composer.Pick { menu: offer(ACCESS[..], ACCESS_SYMBOLS[..], s.access), ..pick(ACCESS[s.access], ACCESS_SYMBOLS[s.access]) })
+        harness: kit.composer.Pick { menu: offer(ACCOUNTS[..], MARKS[..], s.harness), ..pick(ACCOUNTS[s.harness], "") }
+        model: .Some(kit.composer.Pick { title: "${HARNESSES[s.harness]} · ${MODELS[s.model]}", short: MODELS[s.model], symbol: MARKS[s.harness], menu: offer(MODELS[..], [MARKS[s.harness]], s.model) }), attach: false
         primary: if running { .Stop } else { .Send }, ghost
         notice: if s.notice == "" { .None } else { .Some(kit.composer.Notice { title: s.notice.clone(), inline: true }) }
     }
@@ -197,6 +202,8 @@ pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
         divider("side edge", "Resize sidebar", .Side, side, side, h, p, mut v)
         divider("info edge", "Resize inspector", .Info, w - info, info, h, p, mut v)
         v.stack("bar", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v => toolbar(s, p, spots, side_w.open, mut v) }
+        let nowhere = kit.transcript.Launch { x: 0.0, y: 0.0, w: 100.0 }
+        v.scope("composer over", |move m: kit.composer.Msg| -> Msg { .Compose(move m, nowhere) }) { mut v => kit.composer.draw_over(s.composer, setup, p, GLASS + 10, mut v) }
     }
 }
 

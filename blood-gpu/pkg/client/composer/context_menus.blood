@@ -1,0 +1,72 @@
+/// The menus of the bar's pickers, and what choosing in them does.
+namespace client.composer
+
+struct Bar { host: kit.ComboBox = kit.ComboBox {}, project: kit.ComboBox = kit.ComboBox {}, location: kit.ComboBox = kit.ComboBox {}, branch: kit.ComboBox = kit.ComboBox {}, tips: kit.Tips = kit.Tips {} }
+
+/// So many panes of glass `draw_over` numbers, from the one it is given.
+pub const MENUS: u32 = kit.composer.MENUS + 4
+
+fn Bar.box(b: Bar, place: Place) -> kit.ComboBox {
+    match place { .Host => b.host.clone(), .Project => b.project.clone(), .Location => b.location.clone(), .Branch => b.branch.clone() }
+}
+fn Bar.dismiss(mut b: Bar, mut cmds: ui.Cmds<Msg>) {
+    if b.host.is_open() { b.host.dismiss(mut cmds) }
+    if b.project.is_open() { b.project.dismiss(mut cmds) }
+    if b.location.is_open() { b.location.dismiss(mut cmds) }
+    if b.branch.is_open() { b.branch.dismiss(mut cmds) }
+}
+
+fn place_menu(c: ContextChoices, place: Place) -> kit.ComboMenu {
+    match place {
+        .Host => menu_of(c.hosts(), c.host.name())
+        .Location => menu_of(c.locations(), c.location.name())
+        .Branch => menu_of(branch_choices(c.branches), c.branch)
+        .Project => {
+            let menu = menu_of(c.project.options(), c.project.selection())
+            if !c.locked && c.project.management() is .Some(all) { menu.pages.push(kit.ComboPage { id: "manage", title: "Manage Projects", options: options_of(all) }) }
+            menu
+        }
+    }
+}
+
+fn Composer.on_place(mut c: Composer, place: Place, move m: kit.ComboMsg, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>) {
+    let shown = context_choices(w.app, c.hidden) ?? return
+    let menu = place_menu(shown, place)
+    let pick = match place {
+        .Host => c.bar.host.on(move m, menu, mut cmds)
+        .Project => c.bar.project.on(move m, menu, mut cmds)
+        .Location => c.bar.location.on(move m, menu, mut cmds)
+        .Branch => c.bar.branch.on(move m, menu, mut cmds)
+    }
+    let pick = pick ?? return
+    // Hiding and showing keeps the menu open, for the next one.
+    if pick.page != "" && pick.id != "add" { c.hidden = toggled_projects(w.app, pick.id, shown, c.hidden); return }
+    if pick.page != "" { c.bar.project.dismiss(mut cmds) }
+    let action: Option<model.Action> = match place {
+        .Host => if host_named(pick.id) is .Some(h) { .Some(.Host(h)) } else { .None }
+        .Location => if location_named(pick.id) is .Some(l) { .Some(.Location(l)) } else { .None }
+        .Branch => .Some(.Branch(pick.id.clone()))
+        .Project => project_action(w.app, pick.id, shown, c.hidden)
+    }
+    if move action is .Some(a) { c.ask(move a, mut w, mut cmds) }
+    c.focus(mut cmds)
+}
+
+/// Draws the open menu and the tip that is due, of the panel and of the bar. It goes at the end of the
+/// window's root, in every draw. `glass` is the first of `MENUS` numbers.
+pub fn Composer.draw_over(c: Composer, app: model.App, p: kit.Palette, glass: u32, mut v: ui.View<Msg>) {
+    let setup = c.setup(app)
+    v.scope("box over", |move m: kit.composer.Msg| -> Msg { .Box(move m) }) { mut v => kit.composer.draw_over(c.field, setup, p, glass, mut v) }
+    let shown = context_choices(app, c.hidden)
+    let from = glass + kit.composer.MENUS
+    let end = kit.Placement { along: .Trailing }
+    let all: [(Place, str, u32, str, f32, kit.Placement); 4] = [
+        (Place.Host, "host menu", 0, "Search hosts…", 300.0, kit.Placement {}), (Place.Project, "project menu", 1, "Search projects…", 420.0, kit.Placement {})
+        (Place.Location, "location menu", 2, "Search locations…", 300.0, end), (Place.Branch, "branch menu", 3, "Search branches…", 300.0, end)
+    ]
+    for (place, key, i, prompt, max_w, at) in all {
+        let menu = if shown is .Some(s) { place_menu(s, place) } else { kit.ComboMenu { options: [] } }
+        kit.combo_menu(mut v, key, c.bar.box(place), menu, kit.Combo { glass: from + i, prompt: prompt.clone(), at, max_w }, p) { move m => .Place(place, move m) }
+    }
+    kit.tip_layer(mut v, c.bar.tips, p) { move m => .Tip(move m) }
+}

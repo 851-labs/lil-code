@@ -1,0 +1,104 @@
+/// The composer's pickers: how they look at rest, their menus and the tips of the panel.
+namespace kit.composer
+
+/// The ink width of the symbols the pickers use, at 13 points.
+fn symbol_w(symbol: str) -> f32 {
+    if symbol == "" { return 0.0 }
+    if symbol == "eye" { return 18.0 }
+    if symbol == "terminal" { return 15.0 }
+    if symbol == "HarnessCodex" { return 14.0 }
+    if symbol == "HarnessClaudeCode" { return 16.0 }
+    if symbol == "lock" { return 10.0 }
+    if symbol == "checkmark.shield" { return 11.0 }
+    if symbol == "chevron.up.chevron.down" { return 9.0 }
+    13.0
+}
+
+const FACE_PAD: f32 = 13.0
+const FACE_GAP: f32 = 3.5
+const FACE: ui.Font = ui.Font { size_pt: 13.0, face: ui.FACE_REGULAR }
+
+fn face_w<Msg>(mut v: ui.View<Msg>, title: str, symbol: str) -> f32 {
+    let icon = symbol_w(symbol)
+    std.f32.ceil(FACE_PAD * 2.0 - 0.5 + v.measure_text(title, FACE) + icon + (if icon > 0.0 { FACE_GAP } else { 0.0 }))
+}
+
+/// So many panes of glass `draw_over` numbers, from the one it is given.
+pub const MENUS: u32 = 3
+
+fn Picker.key(p: Picker) -> str { match p { .Access => "access", .Harness => "harness", .Model => "model" } }
+fn Picker.name(p: Picker) -> str { match p { .Access => "Access", .Harness => "Choose Harness", .Model => "Model" } }
+fn State.box(s: State, p: Picker) -> kit.ComboBox { match p { .Access => s.access.clone(), .Harness => s.harness.clone(), .Model => s.model.clone() } }
+fn menu_of(setup: Setup, p: Picker) -> kit.ComboMenu {
+    let none = kit.ComboMenu { options: [] }
+    match p {
+        .Access => if setup.access is .Some(a) { a.menu.clone() } else { none }
+        .Harness => setup.harness.menu.clone()
+        .Model => if setup.model is .Some(m) { m.menu.clone() } else { none }
+    }
+}
+
+fn State.choose(mut s: State, setup: Setup, which: Picker, move m: kit.ComboMsg, mut cmds: ui.Cmds<Msg>) -> Out {
+    let menu = menu_of(setup, which)
+    let pick = match which {
+        .Access => s.access.on(move m, menu, mut cmds)
+        .Harness => s.harness.on(move m, menu, mut cmds)
+        .Model => s.model.on(move m, menu, mut cmds)
+    }
+    match pick { .Some(p) => if picks(setup, which) { .Chose { which, id: p.id.clone() } } else { .Nothing }, .None => .Nothing }
+}
+
+/// Closes the menus, as when another draft comes to the panel.
+pub fn State.dismiss(mut s: State, mut cmds: ui.Cmds<Msg>) { for p in [Picker.Access, Picker.Harness, Picker.Model] { s.dismiss_one(p, mut cmds) } }
+pub fn State.dismiss_one(mut s: State, p: Picker, mut cmds: ui.Cmds<Msg>) {
+    match p {
+        .Access => if s.access.is_open() { s.access.dismiss(mut cmds) }
+        .Harness => if s.harness.is_open() { s.harness.dismiss(mut cmds) }
+        .Model => if s.model.is_open() { s.model.dismiss(mut cmds) }
+    }
+}
+/// Closes the menu of a picker that is gone or can't be used now. Call it after `setup` changed.
+pub fn State.settle(mut s: State, setup: Setup, mut cmds: ui.Cmds<Msg>) {
+    for p in [Picker.Access, Picker.Harness, Picker.Model] { if !picks(setup, p) || p is .Harness && setup.connecting != "" { s.dismiss_one(p, mut cmds) } }
+}
+
+/// Draws the open menu and the tip that is due. It goes at the end of the window's root, in every draw, in
+/// a scope of its own for the composer's messages. `glass` is the first of `MENUS` numbers.
+pub fn draw_over(s: State, setup: Setup, p: kit.Palette, glass: u32, mut v: ui.View<Msg>) {
+    let up = kit.Placement { side: .Above }
+    let end = kit.Placement { side: .Above, along: .Trailing }
+    kit.combo_menu(mut v, "access menu", s.access, menu_of(setup, .Access), kit.Combo { glass, prompt: "Search access levels…", at: up }, p) { move m => .Menu(.Access, move m) }
+    kit.combo_menu(mut v, "harness menu", s.harness, menu_of(setup, .Harness), kit.Combo { glass: glass + 1, prompt: "Search harnesses…", at: end, max_w: 440.0 }, p) { move m => .Menu(.Harness, move m) }
+    kit.combo_menu(mut v, "model menu", s.model, menu_of(setup, .Model), kit.Combo { glass: glass + 2, prompt: "Search models…", at: end }, p) { move m => .Menu(.Model, move m) }
+    kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) }
+}
+
+/// Words with a tip.
+fn tipped(mut v: ui.View<Msg>, tips: kit.Tips, text: str, tip: str, st: ui.StyleId) {
+    v.text_box("t", text, .Fill, .Fixed(LINE), st)
+    let me = v.scope_id().child("t")
+    kit.tip_for(mut v, me, tips, tip) { move m => .Tip(move m) }
+}
+
+/// A picker at rest shows only its words. The pointer brings its capsule out, as in a toolbar.
+/// `title` is what fits of the choice.
+fn face(mut v: ui.View<Msg>, s: State, which: Picker, pick: Pick, title: str, x: f32, y: f32, w: f32, t: Tones) {
+    if w < 1.0 { return }
+    let on = pick.enabled
+    let bright = if on { t.full } else { t.off }
+    let hold = v.open_col(which.key(), ui.Box { h: .Fill, pad: ui.Insets { left: x, top: std.num.max<f32>(y, 0.0), right: 0.0, bottom: 0.0 } })
+    let st = v.style(ui.Style { corners: .Capsule, clip_children: true, bg: .Some(ui.Color.clear()), hover_bg: if on { .Some(t.plate) } else { .None }, pressed_bg: if on { .Some(t.down) } else { .None }, animate: false })
+    let text = v.style(ui.Style { font: FACE, color: .Some(if on { t.rest } else { t.off }), hover_color: .Some(bright), pressed_color: .Some(bright), inherit_hover: true })
+    v.stack("at", ui.Box { w: .Fixed(w), h: .Fixed(26.0), style: st }) { mut v =>
+        let me = v.scope_id()
+        kit.combo_opens(mut v, s.box(which), which.name(), if pick.value == "" { pick.title } else { pick.value }, on) { move m => .Menu(which, move m) }
+        if pick.help != "" { kit.tip_for(mut v, me, s.tips, pick.help) { move m => .Tip(move m) } }
+        let icon = symbol_w(pick.symbol)
+        if icon > 0.0 {
+            at(mut v, "icon", ui.Rect.new(FACE_PAD + icon / 2.0 - 10.0, 3.0, 20.0, 20.0), ui.StyleId.none()) { mut v => v.system_symbol_styled("s", pick.symbol, 20.0, 13.0, 0u8, .StyleInk, text) }
+        }
+        let lead = FACE_PAD + icon + (if icon > 0.0 { FACE_GAP } else { 0.0 })
+        at(mut v, "title", ui.Rect.new(lead, 5.0, w - lead - FACE_PAD + 2.0, LINE), ui.StyleId.none()) { mut v => v.text_box("t", title, .Fill, .Fixed(LINE), text) }
+    }
+    v.end(move hold)
+}
