@@ -158,7 +158,7 @@ priv fn Setup.command_line(s: Setup, p: kit.Palette, mut v: ui.View<SetupMsg>) {
         .Command(move c)
     }
     v.skip_tab()
-    v.describe(ui.READ_ONLY | ui.SELECTABLE, s.command.value)
+    v.describe(ui.READ_ONLY, s.command.value)
 }
 
 /// Which API account pays, and the consent to that.

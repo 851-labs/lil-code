@@ -95,7 +95,7 @@ fn draw_rows(mut v: ui.View<Msg>, s: List, hand: Hand, plan: Plan, look: kit.Pal
                     v.rect("tool", ui.Box { w: .Fixed(r.width(w)), h: .Fixed(bottom - top) })
                     v.describe_role(.Button)
                     v.describe_name(r.text)
-                    v.describe(if r.open { ui.EXPANDED } else { 0u8 }, "")
+                    v.describe(if r.open { ui.EXPANDED } else { ui.COLLAPSED }, "")
                     // VoiceOver presses it, and a mouse button opens it on its way down.
                     v.on_click(.Canvas(.Toggle { row, from: place }))
                     v.on_input { move e =>

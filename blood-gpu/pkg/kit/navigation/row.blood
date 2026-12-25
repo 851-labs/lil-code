@@ -73,7 +73,7 @@ fn State.draw_row(s: State, mut v: ui.View<Msg>, p: kit.Palette, row: Placed, f:
         }
         return
     }
-    let open: u8 = if item.expanded == .Some(true) { ui.EXPANDED } else { 0 }
+    let open: u8 = match item.expanded { .Some(true) => ui.EXPANDED, .Some(false) => ui.COLLAPSED, .None => 0 }
     v.describe(open | if l.selected { ui.SELECTED } else { 0 }, "")
     if editing { return }
     v.on_click(.Press(item.id.clone()))
@@ -160,7 +160,7 @@ priv fn draw_toggle(mut v: ui.View<Msg>, label: str, r: ui.Rect, open: bool, mov
     v.end(move area)
     v.describe_role(.Disclosure)
     v.describe_name(label)
-    v.describe(if open { ui.EXPANDED } else { 0u8 }, "")
+    v.describe(if open { ui.EXPANDED } else { ui.COLLAPSED }, "")
     v.on_click(move msg)
     v.skip_tab()
     v.keep_focus()

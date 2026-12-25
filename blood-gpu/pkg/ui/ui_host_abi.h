@@ -146,12 +146,12 @@
 #define UI_A11Y_ROLE_TEXT_AREA   20u
 #define UI_A11Y_ROLE_SPLITTER    21u
 #define UI_A11Y_ROLE_IMAGE       22u
-// UiA11yNode.flags bits matching pkg/ui/a11y.blood's CHECKED/EXPANDED/SELECTED/DISABLED/SELECTABLE/READ_ONLY.
+// UiA11yNode.flags bits matching pkg/ui/a11y.blood's CHECKED/EXPANDED/SELECTED/DISABLED/COLLAPSED/READ_ONLY.
 #define UI_A11Y_FLAG_CHECKED  1u
 #define UI_A11Y_FLAG_EXPANDED 2u
 #define UI_A11Y_FLAG_SELECTED 4u
 #define UI_A11Y_FLAG_DISABLED 8u
-#define UI_A11Y_FLAG_SELECTABLE 16u
+#define UI_A11Y_FLAG_COLLAPSED 16u
 #define UI_A11Y_FLAG_READ_ONLY 32u
 // HAS_MENU alone is a context menu, MENU_BUTTON alone a pull-down button, and both a pop-up button.
 #define UI_A11Y_FLAG_HAS_MENU 64u

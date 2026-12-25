@@ -1,5 +1,13 @@
 // Prints what a11y_mac.m tells VoiceOver, one element a line. pkg/ui/mac_access_tests.blood reads it.
+#import <Cocoa/Cocoa.h>
+static void heard(id element, NSAccessibilityNotificationName name);
+#define NSAccessibilityPostNotification heard
 #include "a11y_mac.m"
+
+static void heard(id element, NSAccessibilityNotificationName name) {
+    if (![element isKindOfClass:UiA11yElement.class]) return;
+    printf("%llu heard %s\n", ((UiA11yElement *)element).nodeId, name.UTF8String);
+}
 
 static uint8_t words[1024];
 static uint32_t used;
@@ -52,6 +60,7 @@ static void print_element(UiA11yElement *el) {
         }
 #pragma clang diagnostic pop
     }
+    if ([el isAccessibilitySelectorAllowed:@selector(isAccessibilityExpanded)]) say(line, @"open", @(el.isAccessibilityExpanded));
     if ([el isAccessibilitySelectorAllowed:@selector(accessibilityIndex)]) say(line, @"index", @(el.accessibilityIndex));
     if ([el isAccessibilitySelectorAllowed:@selector(accessibilityRowCount)]) say(line, @"rows", @(el.accessibilityRowCount));
     puts(line.UTF8String);
@@ -59,7 +68,7 @@ static void print_element(UiA11yElement *el) {
 
 int main(void) {
     @autoreleasepool {
-        const UiA11yNode nodes[] = {
+        UiA11yNode nodes[] = {
             node(1, 0, UI_A11Y_ROLE_LIST, "Threads", "", 0),
             placed(node(2, 1, UI_A11Y_ROLE_LIST_ITEM, "Fix the map", "", 0), 3, 10),
             node(3, 0, UI_A11Y_ROLE_LIST, "Models", "", 0),
@@ -67,11 +76,20 @@ int main(void) {
             placed(node(5, 3, UI_A11Y_ROLE_BUTTON, "Fast", "", UI_A11Y_FLAG_CHECKED), 3, 4),
             placed(node(6, 3, UI_A11Y_ROLE_BUTTON, "Large\x1fSlower", "", UI_A11Y_FLAG_CHECKED), 4, 4),
             leveled(node(7, 0, UI_A11Y_ROLE_HEADING, "Changes", "", 0), 2),
-            node(8, 0, UI_A11Y_ROLE_HEADING, "Today", "", 0),
+            placed(node(8, 0, UI_A11Y_ROLE_HEADING, "Today", "", 0), 1, 5),
+            node(9, 0, UI_A11Y_ROLE_BUTTON, "Worked for 12s", "", UI_A11Y_FLAG_COLLAPSED),
+            node(10, 0, UI_A11Y_ROLE_DISCLOSURE, "Expand Maps", "", UI_A11Y_FLAG_COLLAPSED),
+            node(11, 1, UI_A11Y_ROLE_LIST_ITEM, "Maps", "", UI_A11Y_FLAG_COLLAPSED),
         };
-        UiMacA11y *a = ui_mac_a11y_create(NULL, NULL, NULL);
-        if (!ui_mac_a11y_update(a, nodes, sizeof(nodes) / sizeof(nodes[0]), NULL, 0, words, used, 0, false)) return 1;
+        const uint64_t count = sizeof(nodes) / sizeof(nodes[0]);
+        NSView *view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 100, 100)];
+        UiMacA11y *a = ui_mac_a11y_create((__bridge void *)view, NULL, NULL);
+        if (!ui_mac_a11y_update(a, nodes, count, NULL, 0, words, used, 0, false)) return 1;
         for (UiA11yElement *el in store_of(a).order) print_element(el);
+        for (uint64_t i = 0; i < count; i++) {
+            if (nodes[i].flags == UI_A11Y_FLAG_COLLAPSED) nodes[i].flags = UI_A11Y_FLAG_EXPANDED;
+        }
+        if (!ui_mac_a11y_update(a, nodes, count, NULL, 0, words, used, 0, false)) return 1;
         ui_mac_a11y_destroy(a);
     }
     return 0;

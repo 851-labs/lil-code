@@ -3212,7 +3212,7 @@ priv fn push_describe_mark<Msg>(mut v: ui.View<Msg>, node: u32, flags: u8, value
 }
 
 /// Tells a screen reader more about the target node (open container, just-closed container, or leaf): its `flags` (`CHECKED`,
-/// `EXPANDED`, `SELECTED`, `DISABLED`, `SELECTABLE`, `READ_ONLY`) and its `value`, such as a field's text.
+/// `EXPANDED`, `COLLAPSED`, `SELECTED`, `DISABLED`, `READ_ONLY`) and its `value`, such as a field's text.
 /// Appends `value` in a single bulk copy into `Decl.bytes`.
 pub fn View.describe<Msg>(mut v: ui.View<Msg>, flags: u8, value: str) {
     let .Some(node) = last_scoped_node(v) else { return }

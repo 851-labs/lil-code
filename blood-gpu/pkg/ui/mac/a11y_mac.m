@@ -187,9 +187,11 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
     return NSAccessibilityRoleDescription(self.accessibilityRole, self.accessibilitySubrole);
 }
 
-// "3 of 10" for a menu's row, which is a button and has no index. A list's row has one.
+- (BOOL)hasPlace { return self.setSize > 0u && self.posInSet > 0u; }
+
+// "3 of 10" for a menu's row, which is a button and has no index. What is in any other list has one.
 - (NSString *)placeText {
-    if (self.setSize == 0u || self.posInSet == 0u || self.roleRaw == UI_A11Y_ROLE_LIST_ITEM) return nil;
+    if (!self.hasPlace || self.roleRaw != UI_A11Y_ROLE_BUTTON) return nil;
     return [NSString stringWithFormat:@"%u of %u", self.posInSet, self.setSize];
 }
 
@@ -290,6 +292,10 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
 
 - (BOOL)isAccessibilitySelected {
     return (self.flagsRaw & UI_A11Y_FLAG_SELECTED) != 0u;
+}
+
+- (BOOL)opens {
+    return (self.flagsRaw & (UI_A11Y_FLAG_EXPANDED | UI_A11Y_FLAG_COLLAPSED)) != 0u;
 }
 
 - (BOOL)isAccessibilityExpanded {
@@ -532,7 +538,8 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
 
 - (BOOL)isAccessibilitySelectorAllowed:(SEL)selector {
     if (selector == @selector(accessibilityPerformShowMenu)) return self.hasMenu;
-    if (selector == @selector(accessibilityIndex)) return self.roleRaw == UI_A11Y_ROLE_LIST_ITEM;
+    if (selector == @selector(isAccessibilityExpanded)) return self.opens;
+    if (selector == @selector(accessibilityIndex)) return self.hasPlace && self.roleRaw != UI_A11Y_ROLE_BUTTON;
     if (selector == @selector(accessibilityRowCount)) return self.roleRaw == UI_A11Y_ROLE_LIST;
     if (selector == @selector(setAccessibilityValue:) || selector == @selector(setAccessibilitySelectedText:) ||
         selector == @selector(setAccessibilitySelectedTextRange:)) return self.editor != nil;
@@ -569,6 +576,14 @@ static uint64_t next_update_seq(UiA11yStore *st) {
         st.updateSeq = 1uLL;
     }
     return st.updateSeq;
+}
+
+// AppKit names one for rows, and a disclosure triangle has its state as its value. WebKit sends the last to
+// VoiceOver for any other element.
+static NSAccessibilityNotificationName opened_notification(UiA11yElement *el) {
+    if (el.roleRaw == UI_A11Y_ROLE_DISCLOSURE) return NSAccessibilityValueChangedNotification;
+    if (el.roleRaw != UI_A11Y_ROLE_LIST_ITEM) return @"AXExpandedChanged";
+    return el.isAccessibilityExpanded ? NSAccessibilityRowExpandedNotification : NSAccessibilityRowCollapsedNotification;
 }
 
 @implementation UiA11yStore
@@ -868,6 +883,7 @@ bool ui_mac_a11y_update(
         NSMutableArray<UiA11yElement *> *title_changed_els = nil;
         NSMutableArray<UiA11yElement *> *value_changed_els = nil;
         NSMutableArray<UiA11yElement *> *selected_els = nil;
+        NSMutableArray<UiA11yElement *> *opened_els = nil;
         uint64_t seq = next_update_seq(st);
         NSUInteger distinct_count = 0;
         bool has_new = false;
@@ -931,6 +947,10 @@ bool ui_mac_a11y_update(
                          n->role == UI_A11Y_ROLE_HEADING) && label_diff) {
                         if (!title_changed_els) title_changed_els = [NSMutableArray array];
                         [title_changed_els addObject:el];
+                    }
+                    if (((el.flagsRaw ^ n->flags) & UI_A11Y_FLAG_EXPANDED) != 0u) {
+                        if (!opened_els) opened_els = [NSMutableArray array];
+                        [opened_els addObject:el];
                     }
                     bool static_text_diff = n->role == UI_A11Y_ROLE_LABEL && label_diff && next_value.length == 0;
                     if (value_diff || checked_diff || static_text_diff) {
@@ -1068,6 +1088,9 @@ bool ui_mac_a11y_update(
             }
             for (UiA11yElement *vel in value_changed_els) {
                 NSAccessibilityPostNotification(vel, NSAccessibilityValueChangedNotification);
+            }
+            for (UiA11yElement *oel in opened_els) {
+                NSAccessibilityPostNotification(oel, opened_notification(oel));
             }
             // The arrow keys of a search move the selection of a list that doesn't have the focus.
             for (UiA11yElement *sel in selected_els) {

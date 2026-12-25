@@ -14,6 +14,7 @@
 - Tell VoiceOver what kind of item a row is as well as its place in the list in the Metal prototype.
 - Give headings their level on macOS 15 too, for VoiceOver in the Metal prototype.
 - Let VoiceOver say what a control is and how it is set while it is off in the Metal prototype.
+- Tell VoiceOver which rows and buttons are collapsed in the Metal prototype.
 - Drop or paste images and text files into the composer of the Metal prototype, and drag or copy images out of it.
 
 ## [0.2.0](https://github.com/851-labs/miso/releases/tag/v0.2.0) · 2026-12-24

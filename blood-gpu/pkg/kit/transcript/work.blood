@@ -173,7 +173,7 @@ priv fn opens(mut v: ui.View<Msg>, g: Ground, r: RowArt, line: Line, spot: Spot)
         v.describe(0, line.title)
         return
     }
-    v.describe(if line.open { ui.EXPANDED } else { 0 }, "")
+    v.describe(if line.open { ui.EXPANDED } else { ui.COLLAPSED }, "")
     v.on_click(.Toggle { row: r.shown.row, line: spot.line, from: g.plan.anchor() })
 }
 

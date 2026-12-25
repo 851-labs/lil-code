@@ -96,7 +96,7 @@ pub fn disclosure<Msg>(mut v: ui.View<Msg>, key: str, label: str, open: bool, u:
         pinned_ring(mut v, f, ui.Rect.new(0.0, 0.0, 16.0, 16.0), 4.0, p)
         touch(mut v, label, u, move msg)
         v.describe_role(.Disclosure)
-        v.describe(if open { ui.EXPANDED } else { 0u8 }, "")
+        v.describe(if open { ui.EXPANDED } else { ui.COLLAPSED }, "")
         chevron(mut v, turn, 16.0, if f.press { p.label } else if f.hover { p.secondary } else { p.tertiary })
     }
 }

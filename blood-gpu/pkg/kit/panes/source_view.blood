@@ -179,7 +179,7 @@ pub fn SourceView.draw(s: SourceView, p: kit.Palette, mut v: ui.View<SourceMsg>,
     v.describe_role(.TextArea)
     v.describe_name(s.name)
     v.describe(
-        ui.READ_ONLY | ui.SELECTABLE,
+        ui.READ_ONLY,
         s.source.text[0..s.source.text.floor_char_boundary(std.num.min(s.source.text.len(), 100_000))]
     )
     let id = v.scope_id().child("words")

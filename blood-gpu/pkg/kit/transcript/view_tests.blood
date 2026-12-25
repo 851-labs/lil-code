@@ -268,7 +268,7 @@ test "a screen reader hears each thing once" {
         if said.contains("button") || said.contains("link") { names.push(move said) }
     }
     assert names == [
-        "the notes, link", "Worked, button", "Copy answer, button", "Read aloud, button",
+        "the notes, link", "Worked, button, collapsed", "Copy answer, button", "Read aloud, button",
         "More actions, button, pull-down",
     ]
 }

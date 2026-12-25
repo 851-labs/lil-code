@@ -110,7 +110,7 @@ priv fn thread(t: Thread, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
         }
         v.row("line", ui.Box { h: .Fixed(27.0), gap: 7.0, align: .Center, style: v.style(line) }) { mut v =>
             v.on_click(.Expand(t.id))
-            v.describe(if t.open { ui.EXPANDED } else { 0u8 }, "")
+            v.describe(if t.open { ui.EXPANDED } else { ui.COLLAPSED }, "")
             v.system_symbol(
                 "open", if t.open { kit.Symbol.ChevronDown.name() } else { kit.Symbol.ChevronRight.name() }, 10.0, 9.0,
                 5u8,

@@ -43,9 +43,21 @@ test "a heading has its own kind and its level on every macOS" {
         // Before macOS 26 the level is the value, as in WebKit.
         let old = heard(td.join("old")?, "-DUI_A11Y_TEST_OLD_HEADINGS")?
         assert old.contains("7: AXHeading kind=heading label=Changes value=2\n")
-        assert old.contains("8: AXHeading kind=heading label=Today\n")
+        assert old.contains("8: AXHeading kind=heading label=Today index=0\n")
         let now = heard(td.join("now")?, "-DUI_A11Y_TEST")?
         assert now.contains("7: AXHeading kind=heading label=Changes level=2\n")
             || now.contains("7: AXHeading kind=heading label=Changes value=2\n")
+    }
+}
+
+test "only what opens says whether it is open, and says when that changes" {
+    if std.os.target_os() != 1u8 { return }
+    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
+        let td = std.r#test.TempDir.with_prefix("ui_mac_access_open")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let out = heard(td.join("probe")?, "-DUI_A11Y_TEST")?
+        assert out.contains("9: AXButton kind=button title=Worked for 12s open=0\n")
+        assert out.contains("10: AXDisclosureTriangle kind=disclosure triangle label=Expand Maps value=0 open=0\n")
+        assert out.contains("9 heard AXExpandedChanged\n10 heard AXValueChanged\n11 heard AXRowExpanded\n")
     }
 }

@@ -316,6 +316,8 @@ test "a screen reader hears a list, headings, what is open and which row it is" 
     assert d.speak("notes") == "Notes, list item, selected, 3 of 5"
     assert d.speak("projects") == "Projects, list item, expanded, 2 of 5"
     assert d.speak("top") == "Folders, heading, 1 of 5"
+    let shut = Desk.of(listed(folders(false), "notes"))
+    assert shut.speak("projects").contains("list item, collapsed")
 }
 
 test "a row under the toolbar can't be pressed there" {
