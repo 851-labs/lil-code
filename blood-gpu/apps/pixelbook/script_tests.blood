@@ -1,0 +1,45 @@
+/// The replay format.
+namespace pixelbook.script_tests
+
+fn steps(text: str) -> Vec<pixelbook.script.Step> { match pixelbook.script.parse(text) { .Ok(s) => s, .Err(_) => [] } }
+fn wrong_line(text: str) -> u64 { match pixelbook.script.parse(text) { .Ok(_) => 0, .Err(n) => n } }
+
+test "a click is a move, a press and a release" {
+    let s = steps("0.5 click 10 20")
+    assert s.len() == 3
+    assert s[0].at_ms == 500 && s[0].act == pixelbook.script.Act.Event { kind: ui.engine.EV_MOVE, mods: 0, a: 160, b: 320 }
+    assert s[1].act == pixelbook.script.Act.Event { kind: ui.engine.EV_DOWN, mods: 0, a: 160, b: 320 }
+    assert s[2].act == pixelbook.script.Act.Event { kind: ui.engine.EV_UP, mods: 0, a: 160, b: 320 }
+}
+
+test "a wheel adds up to its distance, whatever the rounding" {
+    let sum: i32 = 0
+    for s in steps("0 wheel 0 -333 0.5") { match s.act { .Event { b, .. } => { sum += b }, _ => {} } }
+    assert sum == -333 * 16
+}
+
+test "a glide ends on its target" {
+    let s = steps("0 glide 0 0 100 50 0.1")
+    assert s[s.len() - 1].act == pixelbook.script.Act.Event { kind: ui.engine.EV_MOVE, mods: 0, a: 1600, b: 800 }
+    assert s[s.len() - 1].at_ms == 100
+}
+
+test "chords and names" {
+    assert steps("0 key cmd+shift+p")[0].act == pixelbook.script.Act.Event { kind: ui.engine.EV_KEY, mods: 3, a: 112, b: 0 }
+    assert steps("0 press Two words")[0].act == pixelbook.script.Act.Touch { label: "Two words", down: true }
+    assert steps("0 type hé").len() == 2
+}
+
+test "steps are sorted by time and comments are skipped" {
+    let s = steps("# first\n\n2 quit\n1 shot a\n1 settle\n")
+    assert s.len() == 3 && s[0].act == pixelbook.script.Act.Shot { name: "a" } && s[1].act == pixelbook.script.Act.Settle
+}
+
+test "a line that makes no sense is named" {
+    assert wrong_line("0 quit\n0 dance") == 2
+    assert wrong_line("soon quit") == 1
+    assert wrong_line("0 move 10") == 1
+    assert wrong_line("0 shot") == 1
+    assert wrong_line("0 key cmd+nothing") == 1
+    assert steps(pixelbook.script.EVERY_PAGE).len() > 100
+}

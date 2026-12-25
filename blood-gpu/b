@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs the pinned compiler in this workspace: ./b check, ./b test shell, ./b pixelbook
+# Runs the pinned compiler in this workspace: ./b check, ./b test shell, ./b pixelbook, ./b review, ./b hot
 set -eu
 root=$(cd "$(dirname "$0")" && pwd)
 sh "$root/scripts/toolchain.sh"
@@ -10,8 +10,23 @@ case "${1:-}" in
 pixelbook)
     shift
     mkdir -p build
-    "$blood" build pixelbook.main -o build/pixelbook ${BLOOD_FLAGS:-}
+    # The report of --bench has stdout to itself.
+    "$blood" build pixelbook.main -o build/pixelbook ${BLOOD_FLAGS:-} >&2
+    # Replays stay out of the way: behind every window, without the keyboard.
+    for argument in "$@"; do
+        case "$argument" in --bench | --script | --shot) export LIL_BACKGROUND=1 ;; esac
+    done
     exec build/pixelbook "$@"
+    ;;
+review)
+    shift
+    mkdir -p build
+    "$blood" build pixelbook.main -o build/pixelbook ${BLOOD_FLAGS:-}
+    exec sh "$root/scripts/review.sh" "$@"
+    ;;
+hot)
+    shift
+    exec sh "$root/scripts/hot.sh" "$blood" "$@"
     ;;
 *) exec "$blood" "$@" ;;
 esac

@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Times clean and incremental builds on a fresh copy of the sources, in about a minute: scripts/measure.py [runs]
+
+An edit adds a new number to a page, so that the compiler sees new code and not only a new comment.
+"""
+import os, pathlib, shutil, statistics, subprocess, sys, tempfile, time
+
+root = pathlib.Path(__file__).resolve().parent.parent
+runs = int(sys.argv[1]) if len(sys.argv) > 1 else 3
+toolchain = (root / ".toolchain").resolve()
+env = {**os.environ, "HOME": str(toolchain / "home"), "BLOOD_TOOLCHAIN": "local"}
+release = ["build", "pixelbook.main", "-o", "gallery"]
+dev = [*release[:-1], "gallery-dev", "--dev"]
+image = ["build", "pixelbook.hot_reload", "--dev", "--emit", "dylib", "--state-type", "pixelbook.State", "-o", "image.dylib"]
+
+
+def blood(folder, *arguments):
+    start = time.perf_counter()
+    result = subprocess.run([toolchain / "0.0.22/blood", *arguments], cwd=folder, env=env, capture_output=True, text=True)
+    elapsed = time.perf_counter() - start
+    if result.returncode:
+        sys.exit(f"{' '.join(arguments)} failed\n{result.stdout[-2000:]}{result.stderr[-2000:]}")
+    return elapsed
+
+
+def copy(folder):
+    shutil.copytree(root, folder, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".blood", ".toolchain", "build"))
+
+
+def report(name, times):
+    print(f"{name:<36}{statistics.median(times):6.2f} s   ({min(times):.2f} to {max(times):.2f}, {len(times)} runs)", flush=True)
+
+
+def edit(folder, file, number):
+    path = pathlib.Path(folder, file)
+    path.write_text(path.read_text() + f"\npub fn measured_edit_{number}() -> u64 {{ {number} }}\n")
+
+
+print(f"load average {os.getloadavg()[0]:.0f} on {os.cpu_count()} cores")
+times = []
+for _ in range(2):
+    with tempfile.TemporaryDirectory() as folder:
+        copy(folder)
+        times.append(blood(folder, *release))
+report("Clean build", times)
+
+with tempfile.TemporaryDirectory() as folder:
+    copy(folder)
+    for command in [["check"], release, dev, image]:
+        blood(folder, *command)
+    report("Build, nothing changed", [blood(folder, *release) for _ in range(runs)])
+    for file in ["apps/pixelbook/pages/motion.blood", "pkg/kit/hud.blood"]:
+        name = file.split("/")[1]
+        for number, (what, command) in enumerate([("check", ["check"]), ("build", release), ("dev build", dev), ("hot image", image)]):
+            times = []
+            for run in range(runs):
+                edit(folder, file, number * runs + run)
+                times.append(blood(folder, *command))
+            report(f"Edit in {name}, {what}", times)

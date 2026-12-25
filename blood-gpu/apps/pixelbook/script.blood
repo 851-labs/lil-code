@@ -1,0 +1,162 @@
+/// Replays: a text file of moments and what happens at each, sent to the window as real events.
+/// One line is `SECONDS ACTION ...`; `#` starts a comment. Points are in the window, from the top left.
+///
+///     0.2 press Motion              click what VoiceOver calls "Motion"
+///     0.5 move 400 300 | click 400 300 | down 400 300 | up 400 300
+///     0.8 glide 100 100 900 500 0.6    move the pointer for 0.6 s
+///     1.6 drag 300 200 600 200 0.4     the same with the button held
+///     2.2 wheel 0 -600 0.5             scroll as fingers on a trackpad do
+///     2.9 key cmd+shift+p | key escape
+///     3.0 type hello
+///     3.2 settle                    wait until nothing moves, 3 s at most
+///     3.2 shot after-press          capture the window; time stands still meanwhile
+///     3.4 quit                      otherwise it quits half a second after the last line
+namespace pixelbook.script
+
+@derive(Eq) pub enum Act {
+    Event { kind: u32, mods: u32, a: i32, b: i32 }
+    /// Presses or lets go of what a screen reader calls `label`.
+    Touch { label: str, down: bool }
+    Settle
+    Shot { name: str }
+    Quit
+}
+@derive(Eq) pub struct Step { at_ms: u64, act: Act }
+
+/// Events for a movement come at this distance, twice for each frame of a 120 Hz display.
+const EVERY_MS: u64 = 4
+
+priv fn number(word: str) -> f64 fails { std.Malformed } { std.num.parse_f64(word)? }
+priv fn fixed(points: f64) -> i32 { (points * 16.0).round().to_i32() }
+priv fn pointer(kind: u32, x: f64, y: f64) -> Act { .Event { kind, mods: 0, a: fixed(x), b: fixed(y) } }
+
+/// The host's code for a key's name.
+fn key_code(name: str) -> i32 fails { std.Malformed } {
+    match name {
+        "tab" => 9, "enter" => 13, "escape" => 27, "space" => 32, "backspace" => 127
+        "up" => 0xF700, "down" => 0xF701, "left" => 0xF702, "right" => 0xF703
+        "delete" => 0xF728, "home" => 0xF729, "end" => 0xF72B, "pageup" => 0xF72C, "pagedown" => 0xF72D
+        _ => {
+            if name.len != 1 { fail std.Malformed { at: 0 } }
+            name.byte(0).to_i32()
+        }
+    }
+}
+
+priv fn key(chord: str) -> Act fails { std.Malformed } {
+    let mods: u32 = 0
+    let code: i32 = 0
+    for part in chord.split("+") {
+        match part {
+            "cmd" => { mods |= 1 }
+            "shift" => { mods |= 2 }
+            "opt" => { mods |= 4 }
+            "ctrl" => { mods |= 8 }
+            _ => { code = key_code(part)? }
+        }
+    }
+    .Event { kind: ui.engine.EV_KEY, mods, a: code, b: 0 }
+}
+
+/// How far along an eased movement is at `t` from 0 to 1.
+priv fn eased(t: f64) -> f64 { t * t * (3.0 - 2.0 * t) }
+
+priv fn glide(mut out: Vec<Step>, at: u64, from_x: f64, from_y: f64, to_x: f64, to_y: f64, seconds: f64) {
+    let n = (seconds * 1000.0).to_u64() / EVERY_MS
+    for i in 1..n + 1 {
+        let t = eased(i.to_f64() / n.to_f64())
+        out.push(Step { at_ms: at + i * EVERY_MS, act: pointer(ui.engine.EV_MOVE, from_x + (to_x - from_x) * t, from_y + (to_y - from_y) * t) })
+    }
+}
+
+priv fn wheel(mut out: Vec<Step>, at: u64, dx: f64, dy: f64, seconds: f64) {
+    let n = (seconds * 1000.0).to_u64() / EVERY_MS
+    let sent_x: i32 = 0
+    let sent_y: i32 = 0
+    for i in 0..n + 1 {
+        let t = eased(i.to_f64() / n.to_f64())
+        let phase = if i == 0 { ui.engine.WHEEL_PHASE_BEGAN } else if i == n { ui.engine.WHEEL_PHASE_ENDED } else { ui.engine.WHEEL_PHASE_CHANGED }
+        let x = fixed(dx * t)
+        let y = fixed(dy * t)
+        out.push(Step { at_ms: at + i * EVERY_MS, act: .Event { kind: ui.engine.EV_SCROLL, mods: ui.engine.WHEEL_PRECISE | (phase << ui.engine.WHEEL_PHASE_SHIFT), a: x - sent_x, b: y - sent_y } })
+        sent_x = x
+        sent_y = y
+    }
+}
+
+priv fn add_line(mut out: Vec<Step>, line: str) fails { std.Malformed } {
+    let words: Vec<str> = []
+    for w in move line.split(" ") { if w.len > 0 { words.push(move w) } }
+    if words.len() < 2 { fail std.Malformed { at: 0 } }
+    let at = (number(words[0])? * 1000.0).round().to_u64()
+    let after = line[words[0].len..line.len].trim()
+    let rest = after[words[1].len..after.len].trim()
+    let n: Vec<f64> = []
+    let wanted: u64 = match words[1] { "move" | "click" | "down" | "up" => 2, "glide" | "drag" => 5, "wheel" => 3, _ => 0 }
+    if wanted > 0 {
+        if words.len() != wanted + 2 { fail std.Malformed { at: 0 } }
+        for i in 0..wanted { n.push(number(words[i + 2])?) }
+    } else if rest.len == 0 && words[1] != "settle" && words[1] != "quit" { fail std.Malformed { at: 0 } }
+    match words[1] {
+        "move" => out.push(Step { at_ms: at, act: pointer(ui.engine.EV_MOVE, n[0], n[1]) })
+        "down" => out.push(Step { at_ms: at, act: pointer(ui.engine.EV_DOWN, n[0], n[1]) })
+        "up" => out.push(Step { at_ms: at, act: pointer(ui.engine.EV_UP, n[0], n[1]) })
+        "click" => {
+            out.push(Step { at_ms: at, act: pointer(ui.engine.EV_MOVE, n[0], n[1]) })
+            out.push(Step { at_ms: at + 16, act: pointer(ui.engine.EV_DOWN, n[0], n[1]) })
+            out.push(Step { at_ms: at + 80, act: pointer(ui.engine.EV_UP, n[0], n[1]) })
+        }
+        "press" => {
+            out.push(Step { at_ms: at, act: .Touch { label: rest.clone(), down: true } })
+            out.push(Step { at_ms: at + 64, act: .Touch { label: rest.clone(), down: false } })
+        }
+        "glide" => glide(mut out, at, n[0], n[1], n[2], n[3], n[4])
+        "drag" => {
+            out.push(Step { at_ms: at, act: pointer(ui.engine.EV_DOWN, n[0], n[1]) })
+            glide(mut out, at, n[0], n[1], n[2], n[3], n[4])
+            out.push(Step { at_ms: at + (n[4] * 1000.0).to_u64() + EVERY_MS, act: pointer(ui.engine.EV_UP, n[2], n[3]) })
+        }
+        "wheel" => wheel(mut out, at, n[0], n[1], n[2])
+        "key" => out.push(Step { at_ms: at, act: key(rest)? })
+        "type" => {
+            let i: u64 = 0
+            for c in rest.chars() { out.push(Step { at_ms: at + i * 30, act: .Event { kind: ui.engine.EV_TEXT, mods: 0, a: 0, b: c.to_i32() } }); i += 1 }
+        }
+        "settle" => out.push(Step { at_ms: at, act: .Settle })
+        "shot" => out.push(Step { at_ms: at, act: .Shot { name: rest.clone() } })
+        "quit" => out.push(Step { at_ms: at, act: .Quit })
+        _ => fail std.Malformed { at: 0 }
+    }
+}
+
+/// The steps of a script in the order they happen, or the number of the line that makes no sense.
+pub fn parse(text: str) -> Result<Vec<Step>, u64> {
+    let out: Vec<Step> = []
+    let number: u64 = 0
+    for raw in text.lines() {
+        number += 1
+        let line = raw.trim()
+        if line.len == 0 || line.starts_with("#") { continue }
+        try { add_line(mut out, line)? } catch { std.Malformed { .. } => return .Err(number) }
+    }
+    // The sort is stable: lines of the same moment stay in order.
+    out.sort_by { a, b => a.at_ms.cmp(b.at_ms) }
+    .Ok(move out)
+}
+
+/// What the bench does on a page that has no script of its own in `apps/pixelbook/bench`: hover, scroll,
+/// a drag and a few clicks over the whole page.
+pub const EVERY_PAGE: str = """
+    0.0 glide 300 100 1100 700 1.0
+    1.0 glide 1100 700 300 700 0.8
+    1.9 move 700 400
+    2.0 wheel 0 -1200 1.0
+    3.1 wheel 0 1200 1.0
+    4.2 wheel 0 -3000 0.4
+    4.8 wheel 0 3000 0.4
+    5.4 click 700 200
+    5.8 click 700 400
+    6.2 click 700 600
+    6.6 drag 500 300 900 500 0.8
+    7.6 glide 900 500 100 200 0.5
+    """

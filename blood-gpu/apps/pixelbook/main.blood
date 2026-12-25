@@ -1,4 +1,5 @@
-/// The gallery: ./b pixelbook [--page materials] [--light]
+/// The gallery: ./b pixelbook [--page materials] [--light] [--hud]
+/// For review: [--bench] [--script FILE] [--shot NAME] [--out FOLDER] [--list], see docs/TOOLS.md.
 namespace pixelbook
 
 @derive(Copy, Eq) pub enum Page { Materials, Controls, Menus, Composer, Transcript, Motion, Morph }
@@ -10,6 +11,7 @@ fn Page.name(p: Page) -> str {
 
 enum Msg {
     Open(Page)
+    ToggleHud
     Materials(pixelbook.materials.Msg), Controls(pixelbook.controls.Msg), Menus(pixelbook.menus.Msg), Composer(pixelbook.composer.Msg)
     Transcript(pixelbook.transcript.Msg), Motion(pixelbook.motion.Msg), Morph(pixelbook.morph.Msg)
 }
@@ -17,6 +19,7 @@ enum Msg {
 struct State {
     page: Page = .Materials
     dark: bool = true
+    tools: pixelbook.tools.Tools = pixelbook.tools.Tools {}
     materials: pixelbook.materials.State = pixelbook.materials.State {}
     controls: pixelbook.controls.State = pixelbook.controls.State {}
     menus: pixelbook.menus.State = pixelbook.menus.State {}
@@ -28,6 +31,14 @@ struct State {
 
 fn draw(s: State, mut v: ui.View<Msg>) {
     let p = kit.palette(s.dark)
+    v.key(.Char { ch: 'p' }, ui.Mods { cmd: true, ctrl: true }, .ToggleHud)
+    v.stack("window", ui.Box { h: .Fill }) { mut v =>
+        content(s, p, mut v)
+        if s.tools.hud { kit.hud(s.tools.log, mut v) }
+    }
+}
+
+fn content(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     v.row("root", ui.Box { h: .Fill }) { mut v =>
         v.stack("navigator", ui.Box { w: .Fixed(200.0), h: .Fill }) { mut v =>
             v.pane("material", .Sidebar, 1, .Fill, .Fill, 0.0)
@@ -55,6 +66,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
 fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match move msg {
         .Open(page) => { s.page = page }
+        .ToggleHud => s.tools.toggle_hud()
         .Materials(m) => cmds.scope(|move m: pixelbook.materials.Msg| -> Msg { .Materials(move m) }) { mut c => pixelbook.materials.on(mut s.materials, move m, mut c) }
         .Controls(m) => cmds.scope(|move m: pixelbook.controls.Msg| -> Msg { .Controls(move m) }) { mut c => pixelbook.controls.on(mut s.controls, move m, mut c) }
         .Menus(m) => cmds.scope(|move m: pixelbook.menus.Msg| -> Msg { .Menus(move m) }) { mut c => pixelbook.menus.on(mut s.menus, move m, mut c) }
@@ -66,19 +78,77 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     move cmds
 }
 
-pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost, std.os.Libc } {
-        let args = std.os.args()
-        let s = State {}
-        for i in 0..args.len() {
-            if args[i] == "--light" { s.dark = false }
-            if args[i] == "--page" && i + 1 < args.len() { for page in PAGES { if std.text.lower(page.name()) == args[i + 1] { s.page = page } } }
+const CHROME: ui.SurfaceMode = .Standard { unified_toolbar: true, min_w_pt: 800.0, min_h_pt: 500.0 }
+fn theme(dark: bool) -> ui.tokens.Theme { if dark { .Dark } else { .Light } }
+
+/// The page called `name`, or `.None`.
+fn page_named(name: str) -> Option<Page> {
+    for page in PAGES { if std.text.lower(page.name()) == std.text.lower(name) { return .Some(page) } }
+    .None
+}
+
+/// Reads the command line. Gives what is wrong with it, or an empty text.
+priv fn configure(mut s: State, args: Vec<str>) -> str needs { std.sys.Fs } {
+    let script = ""
+    let bench = false
+    for i in 0..args.len() {
+        let value = if i + 1 < args.len() { args[i + 1].clone() } else { "" }
+        match args[i] {
+            "--light" => { s.dark = false }
+            "--dark" => { s.dark = true }
+            "--hud" => { s.tools.hud = true }
+            "--page" => { s.page = page_named(value) ?? return "no page is called \"$value\"" }
+            "--hot" => { s.tools.hot = move value }
+            "--out" => { s.tools.folder = move value }
+            "--shot" => { script = "0 settle\n0 shot $value\n0 quit\n" }
+            "--bench" => {
+                bench = true
+                // The page may follow directly: --bench motion
+                if value.len > 0 && !value.starts_with("--") { s.page = page_named(value) ?? return "no page is called \"$value\"" }
+            }
+            "--script" => { script = std.sys.Fs.read_text(value) catch { _ => return "can't read $value" } }
+            _ => {}
         }
-        let sh = ui.Window.open(1200.0, 780.0, "Pixelbook", if s.dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }, ui.SurfaceMode.Standard { unified_toolbar: true, min_w_pt: 800.0, min_h_pt: 500.0 })
+    }
+    if bench {
+        s.tools.bench = std.text.lower(s.page.name())
+        s.tools.hud = false
+        if script.len == 0 { script = std.sys.Fs.read_text("apps/pixelbook/bench/${s.tools.bench}.txt") catch { _ => pixelbook.script.EVERY_PAGE.clone() } }
+    }
+    if script.len == 0 { return "" }
+    match pixelbook.script.parse(script) {
+        .Ok(steps) => { s.tools.steps = move steps }
+        .Err(line) => return "line $line of the script makes no sense"
+    }
+    let steps = s.tools.steps.len()
+    if bench {
+        if steps > 0 && s.tools.steps[steps - 1].at_ms > 15000 { return "a bench may take 15 seconds at most" }
+    } else if steps > 0 && s.tools.steps[steps - 1].act != pixelbook.script.Act.Quit {
+        s.tools.steps.push(pixelbook.script.Step { at_ms: s.tools.steps[steps - 1].at_ms + 500, act: .Quit })
+    }
+    s.tools.running = true
+    ""
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost, ui.ProbeHost, std.os.Libc } {
+        if std.os.args().contains("--list") {
+            for page in PAGES { std.sys.Stdio.write_out("${std.text.lower(page.name())}\n") catch { _ => {} } }
+            return 0
+        }
+        let s = State {}
+        let problem = configure(mut s, std.os.args())
+        if problem.len > 0 {
+            std.sys.Stdio.eprintln("pixelbook: $problem")
+            return 1
+        }
+        let folder = s.tools.hot.clone()
+        let sh = ui.Window.open(1200.0, 780.0, "Pixelbook", theme(s.dark), CHROME)
         if !sh.is_open() { return 2 }
-        defer sh.close()
         let scene = ui.Scene.new<Msg>(1200.0, 780.0)
-        sh.run_with(mut scene, mut s, 16, draw, on)
+        sh.run_probed(mut scene, mut s, draw, on) { mut s, mut sh, mut w, move t => pixelbook.tools.turn(mut s.tools, mut sh, mut w, t) }
+        let kept = leave(move sh, move s)
+        if kept != 0 { provide { std.Unsafe } { provide { Images, std.mem.Arena } { run_hot(folder, kept) } } }
         0
     }
 }
