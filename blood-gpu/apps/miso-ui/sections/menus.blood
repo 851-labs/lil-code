@@ -1,7 +1,13 @@
-/// The menus macOS draws: under a button, over a value, and where a right click was.
+/// What macOS draws over the window: menus under a button, over a value and where a right click was, an
+/// alert, and the panels for files.
 namespace miso_ui.menus
 
-pub enum Msg { Actions, Mode, Context, Chose(str), Pick(u64), Toggle }
+pub enum Msg {
+    Actions, Mode, Context, Chose(str), Pick(u64), Toggle
+    Discard, Open, Save
+    /// A panel is done. `Cmds.paths` has what was picked.
+    Files
+}
 
 pub struct State { said: str = "", mode: u64 = 0, wraps: bool = true }
 
@@ -23,6 +29,13 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         v.button_box("area", "Area with a menu", .Fixed(wide), .Fixed(72.0), v.style(ui.Style { bg: .Some(p.fill_weak), color: .Some(ui.Color.clear()), radius: kit.RADIUS_PANEL, squircle: true }), .Context)
         v.on_input { move e => match e.kind { .Down { button: .Right, .. } => .Send(.Context), _ => .Pass } }
         miso_ui.put(mut v, "words", ui.Rect.new(16.0, 28.0, wide - 32.0, 16.0), ui.Style { blocks_input: false }) { mut v => miso_ui.say(mut v, "text", if s.wraps { "Right-click here. Lines wrap." } else { "Right-click here. Lines don’t wrap." }, 0.0, kit.Text.Body.font(), p.secondary) }
+    }
+    miso_ui.shelf(mut v, "Dialogs", 24.0, w, p) { mut v =>
+        v.row("buttons", ui.Box { gap: 8.0 }) { mut v =>
+            kit.button(mut v, "discard", "Discard Draft…", kit.Button {}, p, .Discard)
+            kit.button(mut v, "open", "Choose Folder…", kit.Button {}, p, .Open)
+            kit.button(mut v, "save", "Save As…", kit.Button {}, p, .Save)
+        }
     }
     miso_ui.shelf(mut v, "Last", 17.0, w, p) { mut v => miso_ui.say(mut v, "said", if s.said == "" { "Choose something." } else { "Chose ${s.said}." }, 0.0, kit.Text.Body.font(), p.secondary) }
 }
@@ -56,5 +69,14 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Chose(what) => s.said = move what
         .Pick(i) => { s.mode = i; s.said = MODES[i].clone() }
         .Toggle => s.wraps = !s.wraps
+        .Discard => {
+            let a = ui.Alert.new<Msg>("Discard your draft?", "This message is only in this window.")
+            a.button("Keep Draft", .Normal, .Chose("Keep Draft"))
+            a.button("Discard", .Destructive, .Chose("Discard"))
+            cmds.alert(move a)
+        }
+        .Open => cmds.open_files(ui.FilePanel { message: "Nothing in it is read.", prompt: "Choose", files: false, folders: true }, .Files)
+        .Save => cmds.save_file(ui.FilePanel { name: "Transcript.md", types: ["md"] }, .Files)
+        .Files => s.said = if cmds.paths().is_empty() { "Cancel" } else { std.path.file_name(cmds.paths()[0]) ?? "nothing" }
     }
 }

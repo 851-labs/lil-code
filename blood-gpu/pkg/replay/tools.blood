@@ -170,6 +170,7 @@ priv fn play<Msg>(mut k: Tools, mut sh: ui.Window, w: ui.Scene<Msg>) -> u64 need
                     posted = true
                 }
             }
+            .Pick { item } => { let _ = ui.WindowHost.pick_menu_item(host, item.to_u64()); posted = true }
             .Settle => {
                 if posted { return 0 }
                 if !rested(mut k, now) { return 20 }

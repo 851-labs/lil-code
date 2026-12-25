@@ -1,0 +1,73 @@
+/// The two panes while they slide and while a hand has them.
+namespace miso_ui.panes
+
+const FRAME: u64 = 16_000_000
+/// How many frames the longest slide takes.
+const REST: u64 = 60
+
+struct App { inner: State, calm: bool }
+struct Rig { w: ui.Scene<Msg>, sh: ui.FakeShell = ui.FakeShell {}, s: App }
+
+priv fn show(s: App, mut v: ui.View<Msg>) {
+    v.col("page", ui.Box {}) { mut v => draw(s.inner, v.vw, kit.Palette { reduce_motion: s.calm, ..kit.palette_of(v.look()) }, mut v) }
+}
+priv fn take(mut s: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> { on(mut s.inner, move msg, mut cmds); move cmds }
+
+priv fn rig(calm: bool = false) -> Rig {
+    let r = Rig { w: ui.Scene.new<Msg>(900.0, 600.0), s: App { inner: start(), calm } }
+    r.frames(2)
+    move r
+}
+priv fn Rig.input(mut r: Rig, e: ui.Input) { r.w.input_with(mut r.s, e, show, take); let _ = r.w.step_with(r.s, mut r.sh, ui.OutlineText {}, show) }
+priv fn Rig.frames(mut r: Rig, n: u64) { for _ in 0..n { let now = r.w.now_ns + FRAME; r.input(.Tick { now_ns: now }) } }
+priv fn Rig.click(mut r: Rig, name: str) {
+    let .Some(b) = r.w.place_named(name) else { assert false; return }
+    let (x, y) = (b.x + b.w * 0.5, b.y + b.h * 0.5)
+    r.input(.Down { x, y })
+    r.input(.Up { x, y })
+}
+priv fn window() -> ui.Id { ui.key("page").child("Split view").child("shelf").child("window") }
+priv fn Rig.pane(r: Rig, name: str) -> ui.Rect { r.w.rect_of(window().child("panes").child(name)) ?? ui.Rect.zero() }
+
+test "the panes and what is between them touch on every frame" {
+    let r = rig()
+    let whole = r.w.rect_of(window()) ?? ui.Rect.zero()
+    for turn in 0..6u64 {
+        r.click(if turn % 2 == 0 { "Sidebar" } else { "Inspector" })
+        for _ in 0..5 {
+            r.frames(1)
+            let (a, b, c) = (r.pane("left"), r.pane("middle"), r.pane("right"))
+            assert (a.x + a.w - b.x).abs() < 0.01 && (b.x + b.w - c.x).abs() < 0.01
+            assert (a.w + b.w + c.w - whole.w).abs() < 0.01
+        }
+    }
+}
+
+test "a pane caught while it slides stays under the hand" {
+    for wait in 2..9u64 {
+        let r = rig()
+        r.click("Sidebar")
+        r.frames(REST)
+        r.click("Sidebar")
+        r.frames(wait)
+        let from = r.pane("left").w
+        assert from > 0.0
+        let (x, y) = (r.pane("left").x + from, r.pane("left").y + 100.0)
+        r.input(.Down { x, y })
+        // Below the least width it goes there first, and from there it follows.
+        for i in 1..5u64 {
+            r.input(.Move { x: x + i.to_f32() * 4.0, y })
+            r.frames(1)
+            let to = std.num.clamp((from + i.to_f32() * 4.0).round(), LEAST, MOST)
+            assert (r.pane("left").w - to).abs() < 1.2
+        }
+        r.input(.Up { x: x + 16.0, y })
+    }
+}
+
+test "with less motion a pane is gone at once" {
+    let r = rig(true)
+    r.click("Sidebar")
+    r.frames(1)
+    assert r.pane("left").w == 0.0
+}

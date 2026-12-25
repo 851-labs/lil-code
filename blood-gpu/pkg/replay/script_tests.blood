@@ -61,3 +61,8 @@ test "a step can be for the window beside the main one" {
     assert s[3].side && s[3].at_ms == 3000
     assert wrong_line("0 side") == 1 && wrong_line("0 side quit") == 1 && wrong_line("0 side side press A") == 1 && wrong_line("0 size 2 2") == 1
 }
+
+test "an item of a menu is picked by its number" {
+    assert steps("1 pick 2")[0].act == replay.script.Act.Pick { item: 2 }
+    assert wrong_line("1 pick") == 1 && wrong_line("1 pick -1") == 1
+}
