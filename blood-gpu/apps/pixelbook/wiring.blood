@@ -296,6 +296,7 @@ fn Live.draw_over(l: Live, p: kit.Palette, mut v: ui.View<LiveMsg>) {
         .Buttons(s) => v.scope(LIVE, |move m: pixelbook.examples.buttons.Msg| -> LiveMsg { .Buttons(move m) }) { mut v => pixelbook.examples.buttons.draw_over(s, p, mut v) }
         .SegmentedControls(s) => v.scope(LIVE, |move m: pixelbook.examples.segmented_controls.Msg| -> LiveMsg { .SegmentedControls(move m) }) { mut v => pixelbook.examples.segmented_controls.draw_over(s, p, mut v) }
         .Tooltips(s) => v.scope(LIVE, |move m: pixelbook.examples.tooltips.Msg| -> LiveMsg { .Tooltips(move m) }) { mut v => pixelbook.examples.tooltips.draw_over(s, p, mut v) }
+        .Colors(s) => v.scope(LIVE, |move m: pixelbook.examples.colors.Msg| -> LiveMsg { .Colors(move m) }) { mut v => pixelbook.examples.colors.draw_over(s, p, mut v) }
         _ => {}
     }
 }

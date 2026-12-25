@@ -1,4 +1,4 @@
-/// Colors. See docs/STORIES.md for how a story is written.
+/// Colors: the system's colors as they are right now. A click copies one.
 namespace pixelbook.examples.colors
 
 pub fn story() -> pixelbook.Story {
@@ -10,14 +10,74 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Nothing }
+pub enum Msg { Table(pixelbook.TableMsg) }
 
-pub struct State { variant: u64 }
+pub struct State { table: pixelbook.Table = pixelbook.Table {} }
 
-pub fn start(variant: u64) -> State { State { variant } }
+pub fn start(variant: u64) -> State { State {} }
 
-pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example {  } }
+priv struct Entry { name: str, token: str, color: ui.Color }
+priv fn entry(name: str, token: str, color: ui.Color) -> Entry { Entry { name: name.clone(), token: token.clone(), color } }
+priv fn entries(c: ui.SystemColors) -> Vec<Entry> {
+    [
+        entry("Window", "windowBackgroundColor", c.window_background)
+        entry("Control", "controlBackgroundColor", c.control_background)
+        entry("Text field", "textBackgroundColor", c.text_background)
+        entry("Selection", "selectedContentBackgroundColor", c.selected_content_background)
+        entry("Fill", "systemFill", c.system_fill)
+        entry("Primary", "labelColor", c.label)
+        entry("Secondary", "secondaryLabelColor", c.secondary_label)
+        entry("Tertiary", "tertiaryLabelColor", c.tertiary_label)
+        entry("Separator", "separatorColor", c.separator)
+        entry("Accent", "controlAccentColor", c.accent)
+        entry("Orange", "systemOrange", c.orange)
+        entry("Green", "systemGreen", c.green)
+        entry("Red", "systemRed", c.red)
+    ]
+}
+const COUNT: u64 = 13
 
-pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) { pixelbook.not_built(p, area, mut v) }
+/// "#0064E1", with the alpha after it when there is some.
+fn hex(c: ui.Color) -> str {
+    let out = "#"
+    for channel in [c.r, c.g, c.b] { out.push(pair(ui.linear_to_srgb_u8(channel))) }
+    if c.a < 1.0 { out.push(pair(std.f32.round(c.a * 255.0).to_u8())) }
+    out
+}
+priv fn pair(byte: u8) -> str {
+    let digits = "0123456789ABCDEF"
+    let high = (byte / 16).to_u64()
+    let low = (byte % 16).to_u64()
+    "${digits[high..high + 1]}${digits[low..low + 1]}"
+}
 
-pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) { match move m { .Nothing => {} } }
+priv fn look(w: f32) -> pixelbook.TableLook {
+    let compact = w < 520.0
+    let name = if compact { w - 106.0 } else { std.f32.min(230.0, std.f32.floor(w * 0.34)) }
+    pixelbook.TableLook { name: "System colors", titles: ["Color", "NSColor", "sRGB"], columns: [name, if compact { 0.0 } else { w - name - 110.0 }, if compact { 106.0 } else { 110.0 }] }
+}
+
+pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { min_w: 280.0, height: .Is(look(820.0).height(COUNT)) } }
+
+pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
+    let mono = ui.Font.sized(12.0, ui.FACE_MONO)
+    let rows: Vec<pixelbook.TableRow> = []
+    for e in entries(v.look().colors) {
+        let tip = "NSColor.${e.token}"
+        rows.push(pixelbook.TableRow { copies: hex(e.color), cells: [
+            pixelbook.TableCell { text: e.name.clone(), font: ui.Font.sized(kit.BODY, ui.FACE_REGULAR), inset: 38.0, y: .Some(10.0), swatch: .Some(e.color), tip: "Copy ${e.name}" }
+            pixelbook.TableCell { text: e.token.clone(), font: mono, quiet: true, tip: tip.clone() }
+            pixelbook.TableCell { text: hex(e.color), font: mono, end: true, tip }
+        ] })
+    }
+    v.scope("table", |move m: pixelbook.TableMsg| -> Msg { .Table(move m) }) { mut v => pixelbook.table(mut v, s.table, look(area.w), rows, p) }
+}
+
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) { kit.tip_layer(mut v, s.table.tips, p) { move m => .Table(.Tip(move m)) } }
+
+pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
+    let .Table(m) = move m
+    let at = host.at.child("table")
+    let copied = c.scope(|move m: pixelbook.TableMsg| -> Msg { .Table(move m) }) { mut c => s.table.on(move m, mut c, at) }
+    if copied is .Some(text) { host.report("Copied $text") }
+}
