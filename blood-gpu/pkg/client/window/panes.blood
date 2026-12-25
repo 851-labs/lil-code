@@ -1,33 +1,65 @@
 /// How wide the panes are. A readable conversation comes first: the inspector gives way to it, and the
-/// sidebar gives way to both.
+/// sidebar gives way to both. A width that a hand chose comes back when there is room for it again.
 namespace client.window
 
 /// The narrowest conversation, with the sidebar beside it and without.
 const BESIDE: f32 = 478.0
 const ALONE: f32 = 460.0
+/// The narrowest panes, and the widest sidebar.
+const SIDE_MIN: f32 = 220.0
+const SIDE_MAX: f32 = 390.0
+const INFO_MIN: f32 = 280.0
 
-/// The panes as a window `w` wide shows them.
-fn fit(w: f32, side: kit.PaneWidth, info: kit.PaneWidth) -> (kit.PaneWidth, kit.PaneWidth) {
-    let room = w - if info.open { 300.0 } else { 0.0 }
-    let shown = side.open && room >= side.min + BESIDE
-    let left = if shown { std.num.min<f32>(side.size, room - BESIDE) } else { 0.0 }
-    let rest = w - left - if shown { BESIDE } else { ALONE }
-    let right = std.num.max<f32>(info.min, std.num.min<f32>(info.size, rest))
-    let widest = std.num.min<f32>(390.0, std.num.max<f32>(side.min, w - BESIDE - if info.open { right } else { 0.0 }))
-    (kit.PaneWidth { open: shown, size: if shown { left } else { side.size }, max: widest, ..side }, kit.PaneWidth { size: right, max: std.num.max<f32>(info.min, rest), ..info })
+pub struct Panes {
+    /// Whether a person wants them. A narrow window can leave the sidebar out all the same.
+    side: bool = true
+    info: bool = false
+    side_w: f32 = client.sidebar.WIDTH
+    /// Nothing until a hand chose one: it follows the window then.
+    info_w: Option<f32> = .None
+    slide: kit.panes.Slide = kit.panes.Slide.at_rest(kit.panes.Widths { left: client.sidebar.WIDTH })
+    /// The last widths of open panes. What slides away keeps them.
+    open: kit.panes.Widths = kit.panes.Widths { left: client.sidebar.WIDTH, right: 300.0 }
+    side_grip: kit.panes.Divider = kit.panes.Divider {}
+    info_grip: kit.panes.Divider = kit.panes.Divider {}
 }
 
-/// The panes as they show now. A new conversation has no inspector.
-fn Window.panes(w: Window) -> (kit.PaneWidth, kit.PaneWidth) {
-    let usual = std.num.max<f32>(300.0, std.num.min<f32>(408.0, (w.wide * 0.3).round()))
-    let info = kit.PaneWidth { open: w.info.open && !w.is_fresh(), size: if w.sized { w.info.size } else { usual }, usual, ..w.info }
-    fit(w.wide, w.side, info)
+fn rest(left: f32) -> f32 { left + if left == 0.0 { ALONE } else { BESIDE } }
+
+/// The widths in a window `w` wide. A pane that is closed has none.
+fn Panes.sizes(a: Panes, w: f32) -> kit.panes.Widths {
+    let reserve: f32 = if a.info { 300.0 } else { 0.0 }
+    let left = if a.side && w - reserve >= SIDE_MIN + BESIDE { std.num.min<f32>(a.side_w, w - reserve - BESIDE) } else { 0.0 }
+    if !a.info { return kit.panes.Widths { left } }
+    let ideal = a.info_w ?? std.num.max<f32>(300.0, std.num.min<f32>(408.0, (w * 0.3).round()))
+    kit.panes.Widths { left, right: std.num.max<f32>(INFO_MIN, std.num.min<f32>(ideal, w - rest(left))) }
 }
 
-/// Shows or hides a pane. The sidebar can't open beside the inspector in a narrow window, so the
-/// inspector closes.
-fn Window.toggle(mut w: Window, pane: Pane) {
-    if pane is .Info { if !w.is_fresh() { w.info.open = !w.info.open }; return }
-    w.side.open = !w.panes().0.open
-    if w.side.open && !w.panes().0.open { w.info.open = false }
+/// How far a hand can pull the dividers.
+fn Panes.side_max(a: Panes, w: f32) -> f32 { std.num.max<f32>(SIDE_MIN, std.num.min<f32>(SIDE_MAX, w - a.sizes(w).right - BESIDE)) }
+fn Panes.info_max(a: Panes, w: f32) -> f32 { std.num.max<f32>(INFO_MIN, w - rest(a.sizes(w).left)) }
+
+/// Brings the panes to their widths, over time when `now` says when that starts.
+fn Panes.arrange(mut a: Panes, w: f32, now: Option<u64>) {
+    let to = a.sizes(w)
+    if now is .Some(now) { a.slide.go(to, now) } else { a.slide.put(to) }
+    if to.left > 0.0 { a.open.left = to.left }
+    if to.right > 0.0 { a.open.right = to.right }
+}
+
+/// The sidebar can't open beside the inspector in a narrow window, so the inspector closes.
+fn Panes.toggle(mut a: Panes, pane: Pane, w: f32) {
+    if pane is .Info { a.info = !a.info; return }
+    a.side = a.sizes(w).left == 0.0
+    if a.side && a.sizes(w).left == 0.0 { a.info = false }
+}
+
+/// A message of a divider. Answers whether the panes slide to where they belong, or are there at once.
+fn Panes.grip(mut a: Panes, pane: Pane, m: kit.panes.DividerMsg) -> Option<bool> {
+    let did = if pane is .Side { a.side_grip.on(m) } else { a.info_grip.on(m) }
+    match did {
+        .Some(.To(w)) => { if pane is .Side { a.side_w = w } else { a.info_w = .Some(w) }; .Some(false) }
+        .Some(.Reset) => { if pane is .Side { a.side_w = client.sidebar.WIDTH } else { a.info_w = .None }; .Some(true) }
+        .None => .None
+    }
 }

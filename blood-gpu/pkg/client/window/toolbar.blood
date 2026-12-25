@@ -3,54 +3,62 @@ namespace client.window
 
 /// Where the words of the toolbar start.
 const TITLE: f32 = 15.5
-/// The width of the two buttons over the sidebar.
-const ACTIONS: f32 = 66.0
 
-/// The hairline of a pane, with room around it to take hold of. A press from the keyboard or VoiceOver
-/// opens or closes the pane. It starts at `top`: a title bar moves the window and can't be a grip too.
-fn divider(key: str, name: str, pane: Pane, top: f32, x: f32, width: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    if width < 0.5 { return }
-    let shown = ui.clamp01(width / 12.0)
-    let dir: f32 = if pane is .Side { 1.0 } else { -1.0 }
-    put(mut v, "$key line", ui.Rect.new(if pane is .Side { x - 1.0 } else { x }, 0.0, 1.0, h), ui.Style { bg: .Some(if p.dark { p.ink(0.09) } else { p.separator }), opacity: shown }) { mut v => }
-    put(mut v, key, ui.Rect.new(x - 4.0, top, 8.0, h - top), ui.Style {}) { mut v =>
-        let grip = v.scope_id().child("grip")
-        if v.is_hovered(grip) || v.is_held(grip) { v.pointer(.ResizeEW) }
-        v.button_box("grip", name, .Fill, .Fill, v.style(ui.Style { color: .Some(ui.Color.clear()), bg: .Some(ui.Color.clear()) }), .Toggle(pane))
-        v.keep_focus()
-        v.describe_role(.Splitter)
-        v.describe_u64(0u8, width.to_u64())
-        v.on_drag(|e| -> Option<Msg> { .Some(.Drag(pane, e, width)) })
-        v.on_input(|move e| -> ui.Reply<Msg> { if e.kind is .Down { clicks: 2, .. } { .Send(.Reset(pane)) } else { .Pass } })
-        v.on_key(.Left, ui.Mods {}, .Nudge(pane, -10.0 * dir))
-        v.on_key(.Right, ui.Mods {}, .Nudge(pane, 10.0 * dir))
+/// The edges of the panes, to take hold of. They start under a title bar, which moves the window.
+fn Window.dividers(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
+    let top = if s.lights { 0.0 } else { BAR }
+    if a.left > 0.0 { s.divider("side edge", .Side, .Leading, a.left, a.left, SIDE_MIN, s.panes.side_max(a.w), top, a.h, p, mut v) }
+    if a.right > 0.0 { s.divider("info edge", .Info, .Trailing, a.w - a.right, a.right, INFO_MIN, s.panes.info_max(a.w), top, a.h, p, mut v) }
+}
+priv fn Window.divider(s: Window, key: str, pane: Pane, edge: kit.panes.Edge, x: f32, wide: f32, min: f32, max: f32, top: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    if top > 0.0 { put(mut v, "$key line", ui.Rect.new(x - 0.5, 0.0, 0.5, top), ui.Style { bg: .Some(p.separator), blocks_input: false }) { mut v => } }
+    put(mut v, key, ui.Rect.new(x - kit.panes.GRIP / 2.0, top, kit.panes.GRIP, h - top), ui.Style {}) { mut v =>
+        let grip = if pane is .Side { s.panes.side_grip } else { s.panes.info_grip }
+        kit.panes.divider(mut v, "grip", grip, edge, wide, min, max, p) { m => .Grip(pane, m) }
+        kit.tip_for(mut v, v.scope_id().child("grip"), s.tips, edge.tip()) { move m => .Tip(move m) }
     }
 }
 
-/// The hairline under the toolbar, and the shade macOS gives the bar in Dark Mode.
-fn edge(w: f32, shade: bool, p: kit.Palette, mut v: ui.View<Msg>) {
-    if shade && p.dark { put(mut v, "shade", ui.Rect.new(0.0, 0.0, w, BAR), ui.Style { bg: .Some(p.ink(0.035)), blocks_input: false }) { mut v => } }
-    put(mut v, "edge", ui.Rect.new(0.0, BAR, w, 0.5), ui.Style { bg: .Some(if p.dark { p.ink(0.07) } else { p.separator }), blocks_input: false }) { mut v => }
+/// What the toolbar lays over the conversation. Once that is scrolled, `kit.scroll` blurs it there; at
+/// rest a hint shows while the pointer is on the bar.
+fn Window.backdrop(s: Window, p: kit.Palette, w: f32, above: f32, mut v: ui.View<Msg>) {
+    let id = v.scope_id().child("backdrop").child("at")
+    let over = v.spring("over", if v.is_hovered(id) { 1.0 } else { 0.0 }, HINT)
+    let shown = ui.clamp01(over) * (1.0 - std.f32.smoothstep(0.0, 16.0, above))
+    put(mut v, "backdrop", ui.Rect.new(0.0, 0.0, w, BAR), ui.Style { bg: .Some(ui.Color.srgb(255u8, 255u8, 255u8, 0.036 * shown)) }) { mut v =>
+        // What went under the bar can't be pressed there, and the bar doesn't scroll.
+        if s.lights { v.on_input(|move e| -> ui.Reply<Msg> { match e.kind { .Down { .. } | .Wheel { .. } => .Take, _ => .Pass } }) }
+    }
+    if shown > 0.0 { put(mut v, "edge", ui.Rect.new(0.0, BAR, w, 0.5), ui.Style { bg: .Some(if p.dark { p.ink(0.07) } else { p.separator }), opacity: shown, blocks_input: false }) { mut v => } }
 }
+const HINT: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.22, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.35, bounce: 0.0 } }
 
 fn Window.toolbar(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
-    let y = BAR / 2.0 - 18.0
-    let actions = std.num.max<f32>(140.0, a.side - 8.0 - ACTIONS)
-    let from = std.num.max<f32>(a.side + 14.0, actions + ACTIONS + 12.0) + 2.0
-    let end = if s.is_fresh() { a.w - 14.0 } else { std.num.min<f32>(a.w - a.info - 14.0, a.w - 60.0) }
+    let y = (BAR - kit.TOOLBAR_CONTROL) / 2.0
+    let actions = std.num.max<f32>(140.0, a.left - 8.0 - kit.ACTIONS_WIDTH)
+    let from = std.num.max<f32>(a.left + 14.0, actions + kit.ACTIONS_WIDTH + 12.0) + 2.0
+    let end = if s.is_fresh() { a.w - 14.0 } else { std.num.min<f32>(a.w - a.right - 14.0, a.w - 60.0) }
     s.titles(p, from, end, mut v)
-    if a.info > 76.0 { label("changes", "Changes", a.w - a.info + 18.0, TITLE, a.info - 76.0, ui.Font.sized(14.0, ui.FACE_SEMIBOLD), p.label, mut v) }
     if s.lights { for i in 0..3u64 { put(mut v, "light $i", ui.Rect.new(19.0 + 23.0 * i.to_f32(), 19.0, 14.0, 14.0), ui.Style { corners: .Circle, bg: .Some(p.fill), border_w: 0.5, border: .Some(p.ink(0.12)), blocks_input: false }) { mut v => } } }
-    round("sidebar", s.glass + 1, "Toggle sidebar  ⌃⌘S", "sidebar.left", ui.Rect.new(96.0, y, 36.0, 36.0), p, .Toggle(.Side), mut v)
-    put(mut v, "actions", ui.Rect.new(actions, y, ACTIONS, 36.0), ui.Style {}) { mut v =>
-        v.glass_panel("glass", s.glass + 2, ui.Box { w: .Fixed(ACTIONS), h: .Fixed(36.0) }, 18.0) { mut v => v.stack("buttons", ui.Box { h: .Fill }) { mut v =>
-            put(mut v, "find", ui.Rect.new(2.0, 2.0, 32.0, 32.0), ui.Style {}) { mut v => kit.icon_button(mut v, "press", "Open command palette  ⌘K", "magnifyingglass", kit.IconButton { role: .Ghost, side: 32.0, size: 16.0, menu: true }, p, .Commands) }
-            put(mut v, "new", ui.Rect.new(32.0, 2.0, 32.0, 32.0), ui.Style {}) { mut v => kit.icon_button(mut v, "press", "New thread  ⌘N", "square.and.pencil", kit.IconButton { role: .Ghost, side: 32.0, size: 16.0 }, p, .New) }
-        } }
+    s.round("sidebar", s.glass + 1, "Toggle sidebar  ⌃⌘S", "sidebar.left", 96.0, y, p, .Toggle(.Side), mut v)
+    put(mut v, "actions", ui.Rect.new(actions, y, kit.ACTIONS_WIDTH, kit.TOOLBAR_CONTROL), ui.Style {}) { mut v =>
+        let names: [str; 2] = ["Open command palette  ⌘K", "New thread  ⌘N"]
+        let both: [kit.ToolbarAction; 2] = [
+            kit.ToolbarAction { symbol: "magnifyingglass", name: names[0].clone() }
+            kit.ToolbarAction { symbol: "square.and.pencil", name: names[1].clone() }
+        ]
+        kit.toolbar_group(mut v, "group", "Thread actions", both, kit.ToolbarGroup { id: s.glass + 2, w: kit.ACTIONS_WIDTH }, p) { i => if i == 0 { .Commands } else { .New } }
+        let on = v.scope_id().child("group").child("on")
+        for i in 0..2u64 { kit.tip_for(mut v, on.child("action-$i").child("face").child("touch"), s.tips, names[i]) { move m => .Tip(move m) } }
     }
-    v.describe_name("Thread actions")
     // A new conversation has no changes to show.
-    if !s.is_fresh() { round("inspector", s.glass + 3, "Toggle inspector  ⇧⌘D", "sidebar.right", ui.Rect.new(a.w - 48.0, y, 36.0, 36.0), p, .Toggle(.Info), mut v) }
+    if !s.is_fresh() { s.round("inspector", s.glass + 3, "Toggle inspector  ⇧⌘D", "sidebar.right", a.w - 48.0, y, p, .Toggle(.Info), mut v) }
+}
+priv fn Window.round(s: Window, key: str, id: u32, name: str, symbol: str, x: f32, y: f32, p: kit.Palette, move msg: Msg, mut v: ui.View<Msg>) {
+    put(mut v, key, ui.Rect.new(x, y, kit.TOOLBAR_CONTROL, kit.TOOLBAR_CONTROL), ui.Style {}) { mut v =>
+        kit.toolbar_button(mut v, "button", name, symbol, id, kit.Use {}, p, move msg)
+        kit.tip_for(mut v, v.scope_id().child("button").child("on").child("touch"), s.tips, name) { move m => .Tip(move m) }
+    }
 }
 
 /// The project and the conversation. The conversation keeps more room when both are long.
@@ -71,11 +79,4 @@ priv fn Window.titles(s: Window, p: kit.Palette, from: f32, end: f32, mut v: ui.
         x += w + slash + 16.0
     }
     label("title", thread, x, TITLE, std.num.min<f32>(end - x, std.f32.ceil(v.measure_text(thread, font)) + 3.0), font, if s.is_fresh() { p.secondary } else { p.label }, mut v)
-}
-
-/// A round glass button of the toolbar.
-priv fn round(key: str, id: u32, name: str, symbol: str, r: ui.Rect, p: kit.Palette, move msg: Msg, mut v: ui.View<Msg>) {
-    put(mut v, key, r, ui.Style {}) { mut v =>
-        v.glass_panel("glass", id, ui.Box { w: .Fixed(r.w), h: .Fixed(r.h) }, r.h / 2.0) { mut v => kit.icon_button(mut v, "press", name, symbol, kit.IconButton { role: .Ghost, side: r.h, size: 16.0 }, p, move msg) }
-    }
 }

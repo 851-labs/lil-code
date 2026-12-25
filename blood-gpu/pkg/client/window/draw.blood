@@ -7,16 +7,27 @@ const BAR: f32 = kit.TOOLBAR_HEIGHT
 const UNDER: f32 = 20.0
 const CLEAR: f32 = 6.0
 
-@derive(Copy) struct Spots { w: f32, h: f32, side: f32, info: f32, main: f32, fresh: f32, fade: f32, x: f32, y: f32, column: f32, tall: f32 }
+/// `left` and `right` are the edges of the conversation as they show now.
+@derive(Copy) struct Spots { w: f32, h: f32, left: f32, right: f32, main: f32, x: f32, y: f32, column: f32, tall: f32, fade: f32 }
 
-/// The composer's way between the middle of a new conversation and the bottom of one that has begun.
-const GLIDE: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.42, bounce: 0.1 }, exit: ui.motion.Spring { duration: 0.42, bounce: 0.1 } }
-/// The words around a new conversation are out of the way before a message passes them.
-const WORDS: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.5, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.07, bounce: 0.0 } }
-const STILL: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.001, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.001, bounce: 0.0 } }
+/// How long the composer takes between the middle of a new conversation and the bottom of one that has
+/// begun, and how long the question over it takes to appear.
+const GLIDE_NS: f32 = 190_000_000.0
+const FADE_NS: f32 = 160_000_000.0
 
-/// The node of the conversation, for scrolling it.
-fn conversation_id(window: ui.Id) -> ui.Id { window.child("panes").child("main").child("slot") }
+/// Core Animation's ease-out: the cubic Bézier curve through (0, 0) and (0.58, 1).
+fn ease_out(x: f32) -> f32 {
+    let t = x
+    for _ in 0..6 {
+        let far = 1.74 * (1.0 - t) * t * t + t * t * t - x
+        let slope = 3.48 * (1.0 - t) * t - 1.74 * t * t + 3.0 * t * t
+        if slope.abs() > 0.0001 { t = ui.clamp01(t - far / slope) }
+    }
+    3.0 * (1.0 - t) * t * t + t * t * t
+}
+
+/// The scope that draws the conversation.
+fn slot_id(window: ui.Id) -> ui.Id { window.child("panes").child("main").child("slot") }
 
 /// Puts `body` at `r` in the open stack.
 @inline
@@ -32,32 +43,41 @@ fn label<M>(key: str, text: str, x: f32, y: f32, w: f32, font: ui.Font, color: u
     put(mut v, key, ui.Rect.new(x, y, w, std.f32.ceil(font.size_pt * 1.25)), ui.Style {}) { mut v => v.text_box("t", text, .Fill, .Fill, v.style(ui.Style { color: .Some(color), font })) }
 }
 
+/// How far the way that began at `turned` is, from 0 to 1.
+fn Window.turn(s: Window, long: f32, p: kit.Palette, mut v: ui.View<Msg>) -> f32 {
+    let .Some(from) = s.turned else { return 1.0 }
+    if p.reduce_motion || v.now_ns >= from + long.to_u64() { return 1.0 }
+    v.keep_moving()
+    if v.now_ns > from { (v.now_ns - from).to_f32() / long } else { 0.0 }
+}
+
 /// Draws the window `w` by `h` in the open container.
 pub fn Window.draw(s: Window, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg>) {
-    let m = kit.Motion { calm: !s.moves || p.reduce_motion }
     let node = v.scope_id().child("window")
-    if s.wide != w || s.node != node { v.tell(.Here { id: node, w }) }
-    let (side_w, info_w) = s.panes()
-    let side = kit.pane_width(mut v, "side", side_w, m)
-    let info = kit.pane_width(mut v, "info", info_w, m)
-    let main = std.num.max<f32>(w - side - info, 200.0)
+    let fits = s.wide == w
+    if !fits || s.node != node { v.tell(.Here { id: node, w }) }
+    // Under a hand that resizes the window the panes are where they belong at once.
+    let now = if fits { s.panes.slide.widths(mut v, p) } else { s.panes.sizes(w) }
+    let (left, right) = (now.left.round(), now.right.round())
+    let main = std.num.max<f32>(w - left - right, 0.0)
     let column = std.f32.min(kit.COLUMN_WIDTH, std.f32.max(120.0, main - 68.0))
     let app = s.work.app
     let (to, _) = s.composer.settled(app, p, column, mut v)
     let tall = v.spring("tall", to, kit.GROW)
-    let new: f32 = if s.is_fresh() { 1.0 } else { 0.0 }
-    let fresh = v.spring("fresh", new, if p.reduce_motion { STILL } else { GLIDE })
     let low = h - tall - UNDER
     let middle = (h - tall) / 2.0 + 17.0
-    let a = Spots { w, h, side, info, main, fresh, fade: ui.clamp01(v.spring("words", new, WORDS)), x: std.f32.floor((main - column) / 2.0), y: low + (middle - low) * fresh, column, tall }
+    let gone = ease_out(s.turn(GLIDE_NS, p, mut v))
+    let y = if s.is_fresh() { low + (middle - low) * gone } else { middle + (low - middle) * gone }
+    let fade = 0.3 + 0.7 * s.turn(FADE_NS, p, mut v)
+    let a = Spots { w, h, left, right, main, x: std.f32.floor((main - column) / 2.0), y, column, tall, fade }
     s.keys(mut v)
     let clip = v.style(ui.Style { clip_children: true })
     v.stack("window", ui.Box { w: .Fixed(w), h: .Fixed(h), style: clip }) { mut v =>
         v.row("panes", ui.Box { h: .Fill }) { mut v =>
-            v.stack("side", ui.Box { w: .Fixed(side), h: .Fill, style: clip }) { mut v =>
-                v.pane("material", .Sidebar, s.glass + 4, .Fill, .Fill, 0.0)
-                let whole = std.num.max<f32>(side, side_w.size)
+            v.stack("side", ui.Box { w: .Fixed(left), h: .Fill, style: clip }) { mut v =>
+                s.ground(.Side, mut v)
                 // A closing pane slides out whole; its content keeps the width it had.
+                let whole = std.num.max<f32>(left, s.panes.open.left)
                 v.row("slide", ui.Box { h: .Fill, justify: .End }) { mut v =>
                     v.stack("content", ui.Box { w: .Fixed(whole), h: .Fill }) { mut v =>
                         v.scope("list", |move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut v => s.sidebar.draw(app, p, whole, h, BAR, mut v) }
@@ -65,43 +85,55 @@ pub fn Window.draw(s: Window, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg
                 }
             }
             v.describe_name("Sidebar")
-            v.stack("main", ui.Box { w: .Fixed(main), h: .Fill, style: v.style(ui.Style { bg: .Some(p.content), clip_children: true }) }) { mut v => s.conversation(p, a, mut v); edge(main, true, p, mut v) }
+            v.stack("main", ui.Box { w: .Fixed(main), h: .Fill, style: v.style(ui.Style { bg: .Some(p.content), clip_children: true }) }) { mut v => s.conversation(p, a, mut v) }
             v.describe_name("Conversation")
-            v.stack("info", ui.Box { w: .Fixed(info), h: .Fill, style: clip }) { mut v =>
-                v.pane("material", .Inspector, s.glass + 5, .Fill, .Fill, 0.0)
-                let whole = std.num.max<f32>(info, info_w.size)
+            v.stack("info", ui.Box { w: .Fixed(right), h: .Fill, style: clip }) { mut v =>
+                s.ground(.Info, mut v)
+                let whole = std.num.max<f32>(right, s.panes.open.right)
                 // Another conversation brings its own changes at once: two lists never mix.
                 v.stack("content ${app.selected}", ui.Box { w: .Fixed(whole), h: .Fill, style: v.style(ui.Style { transition: .Snap, snap_children: true }) }) { mut v =>
-                    if info > 0.5 { v.scope("slot", |move m: SlotMsg| -> Msg { .Slot(move m) }) { mut v => s.slots.draw_changes(app, p.on_glass(), whole, h, mut v) } }
-                    edge(whole, false, p, mut v)
+                    if right > 0.0 { v.scope("slot", |move m: SlotMsg| -> Msg { .Slot(move m) }) { mut v => s.slots.draw_changes(p.on_glass(), whole, h, right, mut v) } }
                 }
             }
             v.describe_name("Inspector")
         }
-        let top = if s.lights { 0.0 } else { BAR }
-        divider("side edge", "Resize sidebar", .Side, top, side, side, h, p, mut v)
-        divider("info edge", "Resize inspector", .Info, top, w - info, info, h, p, mut v)
+        s.dividers(p, a, mut v)
         v.stack("bar", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v => s.toolbar(p, a, mut v) }
         v.scope("over", |move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut v => s.sidebar.draw_over(app, p, w, h, mut v) }
+        kit.command_palette(mut v, "palette", s.palette, s.palette_actions(), kit.PaletteLook { glass: s.glass + 6 }, ui.Size { w, h }, p) { move m => .Palette(move m) }
     }
+}
+
+/// The material of a pane. One inside a page has the corners of the frame around the window.
+priv fn Window.ground(s: Window, pane: Pane, mut v: ui.View<Msg>) {
+    let r = s.corners
+    if pane is .Side {
+        if r > 0.0 { v.material("material", .Sidebar, s.glass + 4, ui.CornerRadii { tl: r, bl: r }) } else { v.pane("material", .Sidebar, s.glass + 4, .Fill, .Fill, 0.0) }
+    } else if r > 0.0 { v.material("material", .Inspector, s.glass + 5, ui.CornerRadii { tr: r, br: r }) } else { v.pane("material", .Inspector, s.glass + 5, .Fill, .Fill, 0.0) }
+}
+
+/// Draws what goes over the page the window is in: the open sheet and the tooltip that is due. It belongs
+/// at the end of the root of the Mac's window, in every draw, with the same message.
+pub fn Window.draw_over(s: Window, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.scope("sheet", |move m: SlotMsg| -> Msg { .Slot(move m) }) { mut v => s.slots.draw_sheet(p, v.vw, v.vh, mut v) }
+    kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) }
 }
 
 priv fn Window.conversation(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
     let app = s.work.app
-    v.scope("slot", |move m: SlotMsg| -> Msg { .Slot(move m) }) { mut v => s.slots.draw_conversation(app, p, a.main, a.h, a.tall + UNDER + CLEAR, mut v) }
-    // What was said goes behind the glass, and is gone below it.
-    if a.fresh < 0.99 {
-        let from = a.h - a.tall - UNDER - CLEAR
-        let veil = ui.Gradient { from: p.content.with_alpha(0.0), to: p.content, vertical: true }
-        put(mut v, "veil", ui.Rect.new(0.0, from, a.main, 46.0), ui.Style { gradient: .Some(veil), blocks_input: false }) { mut v => }
-        put(mut v, "floor", ui.Rect.new(0.0, from + 46.0, a.main, a.h - from - 46.0), ui.Style { bg: .Some(p.content) }) { mut v => }
-    }
-    if a.fade > 0.0 {
+    let fresh = s.is_fresh()
+    // Its end is over the composer, not behind it.
+    let above: f32 = 0.0
+    v.scope("slot", |move m: SlotMsg| -> Msg { .Slot(move m) }) { mut v => above = s.slots.draw_conversation(app, p, a.main, std.num.max<f32>(a.h - a.tall - UNDER - CLEAR, 1.0), mut v) }
+    s.backdrop(p, a.main, above, mut v)
+    if fresh {
         let font = ui.Font.sized(29.0, ui.FACE_SEMIBOLD)
         let words = "What should we work on?"
         let wide = std.f32.ceil(v.measure_text(words, font)) + 4.0
-        put(mut v, "heading", ui.Rect.new((a.main - wide) / 2.0, a.y - 69.5, wide, 36.0), ui.Style { opacity: a.fade }) { mut v => v.text_box("t", words, .Fill, .Fill, v.style(ui.Style { color: .Some(p.label), font })) }
-        put(mut v, "context", ui.Rect.new(a.x, a.y + a.tall + 7.0, a.column, client.composer.BAR), ui.Style { opacity: a.fade }) { mut v =>
+        // The question stays where the composer goes, and fades in there.
+        let y = (a.h - a.tall) / 2.0 + 17.0
+        put(mut v, "heading", ui.Rect.new((a.main - wide) / 2.0, y - 69.5, wide, 36.0), ui.Style { opacity: a.fade }) { mut v => v.text_box("t", words, .Fill, .Fill, v.style(ui.Style { color: .Some(p.label), font })) }
+        put(mut v, "context", ui.Rect.new(a.x, a.y + a.tall + 7.0, a.column, client.composer.BAR), ui.Style {}) { mut v =>
             v.scope("live", |move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut v => s.composer.draw_context(app, p, a.column, mut v) }
         }
     }

@@ -88,7 +88,10 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> bool {
     false
 }
 /// Draws the inspector in the open container, `w` by `h`. The material behind it is the window's.
-pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32) {
+pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32) { s.draw_with(p, mut v, w, h, w) }
+
+/// The same while only `seen` of it has slid into the window. Its title stays clear of the button there.
+pub fn State.draw_with(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32, seen: f32) {
     let pane = v.open_stack("changes", ui.Box { w: .Fixed(w), h: .Fixed(h) })
     if s.current() is .Some(now) { s.draw_files(now, p, mut v, w, h) } else {
         let font = ui.Font.sized(14.0, ui.FACE_REGULAR)
@@ -99,9 +102,9 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32)
     }
     let font = ui.Font.sized(14.0, ui.FACE_SEMIBOLD)
     let words = if s.files.is_empty() || s.notice.is_empty() { "Changes" } else { s.notice.clone() }
-    let shown = kit.transcript.shorten_middle(mut v, words, font, w - 80.0)
-    let over = v.style(ui.Style { overlay: true, pad: ui.Insets { left: 18.0, top: BAR / 2.0 - 9.0, right: 0.0, bottom: 0.0 } })
-    v.stack("title", ui.Box { w: .Fill, h: .Fixed(BAR), style: over }) { mut v => v.stack("words", ui.Box { w: .Fixed(w - 76.0), h: .Fixed(18.0) }) { mut v => text(mut v, shown, words, font, p.label) } }
+    let shown = kit.transcript.shorten_middle(mut v, words, font, seen - 80.0)
+    let over = v.style(ui.Style { overlay: true, pad: ui.Insets { left: 18.0, top: BAR / 2.0 - 10.5, right: 0.0, bottom: 0.0 } })
+    if seen > 76.0 { v.stack("title", ui.Box { w: .Fill, h: .Fixed(BAR), style: over }) { mut v => v.stack("words", ui.Box { w: .Fixed(seen - 76.0), h: .Fixed(18.0) }) { mut v => text(mut v, shown, words, font, p.label) } } }
     if s.closes {
         let over = v.style(ui.Style { overlay: true, pad: ui.Insets { left: w - 48.0, top: BAR / 2.0 - 18.0, right: 0.0, bottom: 0.0 } })
         v.stack("close", ui.Box { w: .Fill, h: .Fixed(BAR), style: over }) { mut v => kit.icon_button(mut v, "button", "Toggle inspector", "sidebar.right", kit.IconButton { role: .Ghost, side: 36.0, size: 15.0 }, p, .Close) }

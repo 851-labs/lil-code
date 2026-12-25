@@ -15,6 +15,7 @@ fn show(page: Page, mut v: ui.View<PageMsg>) {
         v.stack("a", ui.Box { h: .Fixed(H) }) { mut v => v.scope("one", |move m: Msg| -> PageMsg { .One(move m) }) { mut v => page.one.draw(p, W, H, mut v) } }
         v.stack("b", ui.Box { h: .Fixed(H) }) { mut v => v.scope("two", |move m: Msg| -> PageMsg { .Two(move m) }) { mut v => page.two.draw(p, W, H, mut v) } }
     }
+    v.scope("over", |move m: Msg| -> PageMsg { .One(move m) }) { mut v => page.one.draw_over(p, mut v) }
 }
 fn take(mut page: Page, move m: PageMsg, move c: ui.Cmds<PageMsg>) -> ui.Cmds<PageMsg> {
     match move m {
@@ -27,7 +28,7 @@ fn cmds_one(mut w: Window, move m: Msg, mut c: ui.Cmds<PageMsg>) -> Out { c.scop
 
 fn Desk.make() -> Desk {
     let one = Window.new(client.workspace.Workspace.mock(), 100)
-    let two = Window.new(client.workspace.Workspace.mock(), 110)
+    let two = Window.new(client.workspace.Workspace.mock(), 120)
     two.shortcuts = false
     let d = Desk { scene: ui.Scene.new<PageMsg>(W, H * 2.0), page: Page { one: move one, two: move two } }
     d.wait(3)
@@ -72,8 +73,16 @@ test "an approval is answered in the conversation" {
     let d = Desk.make()
     d.say(.Side(.Pick("thread/sidebar-shortcuts")))
     assert d.page.one.work.app.phase() is .Waiting(_)
-    d.say(.Slot(.Answer(false)))
+    d.wait(60)
+    // Review takes the keyboard to the first button, which declines.
+    d.say(.Review)
+    d.wait(2)
+    assert d.page.one.slots.review_focus(slot_id(d.page.one.node)) is .Some(id) && d.scene.eph.focus == id
+    d.send(.Key { key: .Space })
     assert !(d.page.one.work.app.phase() is .Waiting(_))
+    d.wait(2)
+    d.kind("next")
+    assert d.page.one.composer.text() == "next"
 }
 
 test "Back and Forward return, and the keyboard goes to the composer" {
@@ -93,21 +102,50 @@ test "Back and Forward return, and the keyboard goes to the composer" {
 test "a new conversation closes the inspector" {
     let d = Desk.make()
     d.say(.Toggle(.Info))
-    assert !d.page.one.info.open
+    assert !d.page.one.panes.info
     d.say(.Select("composer"))
     d.say(.Toggle(.Info))
     d.wait(60)
-    assert d.page.one.panes().1.open && d.page.one.panes().1.size == 330.0
+    assert d.page.one.panes.slide.target() == kit.panes.Widths { left: 254.0, right: 330.0 }
     d.say(.New)
-    assert !d.page.one.info.open
+    assert !d.page.one.panes.info
 }
 
 test "the sidebar gives way in a narrow window" {
-    let side = kit.PaneWidth { size: 254.0, usual: 254.0 }
-    let info = kit.PaneWidth { size: 330.0, min: 280.0 }
-    assert fit(760.0, side, info).0.open == false
-    assert fit(760.0, side, kit.PaneWidth { open: false, ..info }).0.size == 254.0
-    assert fit(1100.0, side, info).1.size == 330.0
+    let a = Panes { info: true }
+    assert a.sizes(760.0) == kit.panes.Widths { left: 0.0, right: 300.0 }
+    assert a.sizes(1100.0) == kit.panes.Widths { left: 254.0, right: 330.0 }
+    // The sidebar comes back in place of the inspector.
+    a.toggle(.Side, 760.0)
+    assert a.sizes(760.0) == kit.panes.Widths { left: 254.0, right: 0.0 }
+}
+
+test "a divider resizes its pane, stops at its limits, and a double-click brings the width back" {
+    let d = Desk.make()
+    d.send(.Down { x: 254.0, y: 300.0 })
+    d.send(.Move { x: 300.0, y: 300.0 })
+    assert d.page.one.panes.slide.target().left == 300.0
+    d.send(.Move { x: 20.0, y: 300.0 })
+    d.send(.Up { x: 20.0, y: 300.0 })
+    assert d.page.one.panes.slide.target().left == 220.0
+    d.wait(60)
+    for _ in 0..2 { d.send(.Down { x: 220.0, y: 300.0 }); d.send(.Up { x: 220.0, y: 300.0 }) }
+    assert d.page.one.panes.slide.target().left == 254.0
+}
+
+test "the command palette runs a command and gives the keyboard back" {
+    let d = Desk.make()
+    d.say(.Select("composer"))
+    d.wait(2)
+    d.send(.Key { key: .Char { ch: 'k' }, mods: ui.Mods { cmd: true } })
+    d.wait(3)
+    assert d.page.one.palette.open
+    d.kind("hide side")
+    d.send(.Key { key: .Enter })
+    assert !d.page.one.palette.open && !d.page.one.panes.side
+    d.wait(3)
+    d.kind("back")
+    assert d.page.one.composer.text() == "back"
 }
 
 test "a sample's account button asks for Settings" {
@@ -166,8 +204,8 @@ test "Tab stops at the list once, and the arrow keys walk it" {
     d.say(.Side(.Pick("thread/pinned-threads")))
     d.wait(3)
     let row = client.sidebar.row_id(d.page.one.sidebar.place.id, "thread/pinned-threads")
-    // Past the composer's pickers and New Thread.
-    for _ in 0..4 { d.send(.Key { key: .Tab, mods: ui.Mods { shift: true } }); d.wait(1) }
+    // Past the composer's pickers, the conversation, the divider and New Thread.
+    for _ in 0..12 { if d.scene.eph.focus == row { break }; d.send(.Key { key: .Tab, mods: ui.Mods { shift: true } }); d.wait(1) }
     assert d.scene.eph.focus == row
     d.send(.Key { key: .Down })
     d.wait(2)

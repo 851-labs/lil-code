@@ -11,43 +11,52 @@ namespace client.window
 pub enum Msg {
     Side(client.sidebar.Msg), Compose(client.composer.Msg), Slot(SlotMsg), Work(client.workspace.Msg)
     New, Select(str), Send, Stop, Retry, Review, Latest
-    Toggle(Pane), Drag(Pane, ui.DragEvent, f32), Reset(Pane), Nudge(Pane, f32)
+    Toggle(Pane), Grip(Pane, kit.panes.DividerMsg)
     /// Back and Forward, the neighbor in the sidebar, and one by its place there.
     Go(bool), Beside(bool), Nth(u64)
-    Commands, CommandsAt(ui.Id), Settings(bool), Confirm(bool)
+    /// Opens the command palette, or closes it.
+    Commands, Palette(kit.PaletteMsg), Settings(bool), Confirm(bool)
+    Tip(kit.TipMsg)
     /// How large the window is drawn, and in which node.
     Here { id: ui.Id, w: f32 }
 }
 
 /// What the owner has to do about a message.
-@derive(Copy, Eq, Show) pub enum Out {
+@derive(Eq, Show) pub enum Out {
     Nothing
     /// Open Settings, at Accounts or at General.
     Settings { accounts: bool }
     /// The person shows or hides timestamps, which is a setting.
     Timestamps(bool)
+    /// Open a web page.
+    Open(str)
+    /// Read this aloud and call `hush` at the end, or stop reading.
+    Speak(str), Quiet
 }
 
 pub struct Window {
     pub work: client.workspace.Workspace
     pub sidebar: client.sidebar.Sidebar
     pub composer: client.composer.Composer
-    slots: Slots = Slots {}
-    side: kit.PaneWidth = kit.PaneWidth { size: client.sidebar.WIDTH, usual: client.sidebar.WIDTH }
-    /// Closed until someone asks for it. It has a part of the window until a hand gives it a width.
-    info: kit.PaneWidth = kit.PaneWidth { open: false, size: 300.0, min: 280.0, max: 560.0, usual: 300.0 }
-    sized: bool = false
-    /// Numbers the glass and the materials, which are unique in the Mac's window. A window uses eight.
+    slots: Slots = Slots.new()
+    panes: Panes = Panes {}
+    /// Numbers the glass and the materials, which are unique in the Mac's window. A window uses sixteen.
     glass: u32
     wide: f32 = 1200.0
     node: ui.Id = ui.Id.none()
     shown: model.DraftKey
+    /// When the composer left for its other place.
+    turned: Option<u64> = .None
+    palette: kit.CommandPalette = kit.CommandPalette {}
+    tips: kit.Tips = kit.Tips {}
     /// The sheet that asks about a request is open.
     asking: bool = false
     /// Whether panes slide and rows fold, as Settings has it.
     pub moves: bool = true
     /// Gray window buttons, where this isn't a window of the Mac.
     pub lights: bool = false
+    /// The corners of the frame around such a window.
+    pub corners: f32 = 0.0
     /// Whether the shortcuts of the window work. Only for one that has the Mac's window to itself.
     pub shortcuts: bool = true
     /// Follows the title of the conversation, for a window that isn't what it seems.
@@ -59,7 +68,7 @@ pub fn Window.new(move work: client.workspace.Workspace, glass: u32) -> Window {
     let composer = client.composer.Composer.new(work.app)
     let shown = work.app.draft_key()
     let w = Window { work: move work, sidebar, composer, glass, shown }
-    w.slots.follow(w.work.app)
+    w.slots.follow(w.work.app, 0)
     w
 }
 
@@ -70,13 +79,16 @@ pub fn Window.replaces(mut w: Window, old: Window) {
     w.node = old.node
     w.wide = old.wide
     w.lights = old.lights
+    w.corners = old.corners
     w.shortcuts = old.shortcuts
     w.note = old.note.clone()
     w.prefer(old.moves, old.sidebar.layout.shows(.Timestamp))
 }
 
 /// Opens the inspector from the start.
-pub fn Window.show_changes(mut w: Window) { w.info.open = !w.is_fresh() }
+pub fn Window.show_changes(mut w: Window) { w.panes.info = !w.is_fresh(); w.panes.arrange(w.wide, .None) }
+/// Somebody finished reading aloud.
+pub fn Window.hush(mut w: Window) { w.slots.talk.view.hush() }
 /// Settings: whether panes slide and rows fold, and whether the sidebar shows timestamps.
 pub fn Window.prefer(mut w: Window, moves: bool, timestamps: bool) {
     w.moves = moves
@@ -103,11 +115,15 @@ pub fn Window.perform(mut w: Window, move action: model.Action, mut cmds: ui.Cmd
 fn Window.follow(mut w: Window, focuses: bool, mut cmds: ui.Cmds<Msg>) {
     let key = w.work.app.draft_key()
     let switched = key != w.shown
+    let was = w.shown.thread.clone()
     w.shown = key
     cmds.scope(|move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut c => w.sidebar.sync(w.work.app, "", mut c) }
     cmds.scope(|move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut c => w.composer.sync(w.work.app, mut c) }
-    w.slots.follow(w.work.app)
-    if w.is_fresh() { w.info.open = false }
+    let now = cmds.now()
+    w.slots.follow(w.work.app, now)
+    if switched && was.is_empty() != w.is_fresh() { w.turned = .Some(now) }
+    // A new conversation has no inspector.
+    if w.is_fresh() && w.panes.info { w.panes.info = false; w.panes.arrange(w.wide, .None) }
     if switched && focuses { w.focus(mut cmds) }
     if w.work.review is .Some(r) && !w.asking { w.ask(r.approval, r.allow, mut cmds) }
 }
@@ -127,7 +143,7 @@ pub fn Window.on(mut w: Window, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
             w.follow(false, mut cmds)
             match out {
                 .Compose => w.focus(mut cmds)
-                .Review { compose } => { w.latest(mut cmds); if compose { w.focus(mut cmds) } }
+                .Review { compose } => { w.latest(cmds); if compose { w.focus(mut cmds) } }
                 .Timestamps(on) => return .Timestamps(on)
                 .Nothing => ()
             }
@@ -135,34 +151,36 @@ pub fn Window.on(mut w: Window, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
         .Compose(m) => {
             let out = cmds.scope(|move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut c => w.composer.on(move m, mut w.work, mut c) }
             w.follow(true, mut cmds)
-            if out is .Sent { w.latest(mut cmds) }
+            if out is .Sent { w.latest(cmds) }
             if out is .Accounts { return .Settings { accounts: true } }
         }
-        .Slot(m) => if w.slots.on(move m, w.work.app) is .Do(action) { w.perform(action, mut cmds); w.focus(mut cmds) }
+        .Slot(m) => {
+            let ask = cmds.scope(|move m: SlotMsg| -> Msg { .Slot(move m) }) { mut c => w.slots.on(move m, mut c) }
+            if move ask is .Some(ask) { return w.answer(move ask, mut cmds) }
+        }
         .Work(m) => {
             cmds.scope(|move m: client.workspace.Msg| -> Msg { .Work(move m) }) { mut c => w.work.on(move m, mut c) }
             w.follow(true, mut cmds)
         }
-        .New => { w.perform(.NewThread, mut cmds); w.focus(mut cmds) }
+        .New => { let _ = w.command(.Dismiss, mut cmds); w.perform(.NewThread, mut cmds); w.focus(mut cmds) }
         .Select(id) => { w.perform(.Select(id), mut cmds); w.focus(mut cmds) }
         .Send => {
             let _ = cmds.scope(|move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut c => w.composer.send(mut w.work, mut c) }
             w.follow(true, mut cmds)
-            w.latest(mut cmds)
+            w.latest(cmds)
         }
         .Stop => w.perform(.Stop, mut cmds)
         .Retry => w.perform(.Retry(w.work.app.selected.clone()), mut cmds)
-        .Review | .Latest => w.latest(mut cmds)
-        .Toggle(pane) => w.toggle(pane)
-        .Drag(pane, e, shown) => {
-            let (side, info) = w.panes()
-            if pane is .Side { side.drag(e, shown, 1.0); w.side = side } else { info.drag(e, shown, -1.0); w.info = info; if e.kind is .End { w.sized = true } }
+        .Latest => w.latest(cmds)
+        .Review => {
+            w.latest(cmds)
+            if w.slots.review_focus(slot_id(w.node)) is .Some(id) { cmds.focus(id) }
         }
-        .Reset(pane) => if pane is .Side { w.side.reset() } else { w.info.held = .None; w.sized = false }
-        .Nudge(pane, by) => {
-            let (side, info) = w.panes()
-            if pane is .Side { side.nudge(by); w.side = side } else { info.nudge(by); w.info = info; w.sized = true }
+        .Toggle(pane) => if !(pane is .Info) || !w.is_fresh() {
+            w.panes.toggle(pane, w.wide)
+            w.arrange(true, cmds)
         }
+        .Grip(pane, m) => if w.panes.grip(pane, m) is .Some(slides) { w.arrange(slides, cmds) }
         .Go(forward) => {
             cmds.scope(|move m: client.workspace.Msg| -> Msg { .Work(move m) }) { mut c => w.work.go(forward, mut c) }
             w.follow(true, mut cmds)
@@ -173,18 +191,49 @@ pub fn Window.on(mut w: Window, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
             w.follow(true, mut cmds)
         }
         .Nth(i) => { let ids = w.sidebar.threads(); if i < ids.len() { w.perform(.Select(ids[i].clone()), mut cmds) } }
-        .Commands => cmds.pull_down(w.command_menu())
-        .CommandsAt(id) => cmds.pull_down_at(id, w.command_menu())
+        .Commands => { let _ = w.command(if w.palette.open { .Dismiss } else { .Open }, mut cmds) }
+        .Palette(m) => if w.command(move m, mut cmds) is .Some(i) {
+            let all = w.commands()
+            if all.try_remove(i) is .Some(c) { return w.on(move c.msg, mut cmds) }
+        }
+        .Tip(m) => w.tips.on(move m, mut cmds) { move m => .Tip(move m) }
         .Settings(accounts) => return .Settings { accounts }
         .Confirm(yes) => {
             w.asking = false
             cmds.scope(|move m: client.workspace.Msg| -> Msg { .Work(move m) }) { mut c => w.work.confirm(yes, mut c) }
             w.follow(true, mut cmds)
         }
-        .Here { id, w: wide } => { w.node = id; w.wide = wide }
+        .Here { id, w: wide } => { w.node = id; w.wide = wide; w.panes.arrange(wide, .None) }
     }
     .Nothing
 }
 
-/// Scrolls to the end of the conversation, where a request waits.
-fn Window.latest(w: Window, mut cmds: ui.Cmds<Msg>) { if !w.node.is_none() { cmds.scroll(kit.scroll.content(latest(conversation_id(w.node))), .End, w.moves) } }
+/// Brings the panes to their widths, sliding if Settings lets them.
+fn Window.arrange(mut w: Window, slides: bool, cmds: ui.Cmds<Msg>) { w.panes.arrange(w.wide, if slides && w.moves { .Some(cmds.now()) } else { .None }) }
+
+/// Tells the palette, and answers the place of the command it runs.
+fn Window.command(mut w: Window, move m: kit.PaletteMsg, mut cmds: ui.Cmds<Msg>) -> Option<u64> {
+    let actions = w.palette_actions()
+    w.palette.on(move m, actions, false, mut cmds) { move m => .Palette(move m) }
+}
+
+/// Does what the reader wants from the conversation.
+fn Window.answer(mut w: Window, move ask: client.transcript.Ask, mut cmds: ui.Cmds<Msg>) -> Out {
+    let thread = w.work.app.selected.clone()
+    let action: model.Action = match move ask {
+        .Approve(approval) => .Respond { thread, approval, allow: true }
+        .Deny(approval) => .Respond { thread, approval, allow: false }
+        .Answer { question, answers } => .Answer { thread, question, answers }
+        .Retry => .Retry(thread)
+        .Open(link) => return .Open(link)
+        .Speak(words) => return .Speak(words)
+        .Quiet => return .Quiet
+        .Returned(_) => return .Nothing
+    }
+    w.perform(action, mut cmds)
+    w.focus(mut cmds)
+    .Nothing
+}
+
+/// Goes to the end of the conversation, where a request waits.
+fn Window.latest(mut w: Window, cmds: ui.Cmds<Msg>) { w.slots.talk.view.follow(cmds.now()) }

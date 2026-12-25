@@ -1,101 +1,68 @@
 /// What fills the middle and the right of the window: the conversation, and the files it changed. The
-/// only file that knows the two views, so theirs can take the place of these plain lists.
+/// only file that knows the two views.
 namespace client.window
 
-pub enum SlotMsg {
-    Answer(bool), Retry
-    File(u64)
-}
+pub enum SlotMsg { Talk(client.transcript.Msg), Files(client.changes.Msg) }
 
 /// The state of both views.
-pub struct Slots { thread: str = "", file: u64 = 0 }
+pub struct Slots {
+    talk: client.transcript.State = client.transcript.State {}
+    files: client.changes.State = client.changes.State { closes: false }
+}
 
-/// What the window has to do about a message.
-enum SlotOut { Nothing, Do(model.Action) }
+fn Slots.new() -> Slots {
+    let s = Slots {}
+    s.talk.view.top = BAR
+    s
+}
+
+/// Who works on the conversation, as "Codex is working…" names them.
+fn agent_of(app: model.App) -> str {
+    if app.connected && app.state.subscription { return "${app.state.subscription_name()} on this Mac" }
+    let account = if app.account() is .Some(a) { a.name.clone() } else { "Unknown account" }
+    let identity = if app.current() is .Some(c) && c.submitted is .Some(sent) { sent.identity.clone() } else { app.draft().identity.clone() }
+    "${identity.provider} · $account on ${identity.host.name()}"
+}
+/// Whether what the turn waits for can be answered.
+fn answerable(app: model.App) -> bool {
+    if app.phase() is .Failed(_) { app.can_retry() } else if app.connected { app.state.can_decide } else { app.available() }
+}
 
 /// Follows the conversation in front.
-fn Slots.follow(mut s: Slots, app: model.App) { if s.thread != app.selected { s.thread = app.selected.clone(); s.file = 0 } }
-
-fn Slots.on(mut s: Slots, move m: SlotMsg, app: model.App) -> SlotOut {
-    match m {
-        .Answer(allow) => if app.phase() is .Waiting(approval) { return .Do(.Respond { thread: app.selected.clone(), approval, allow }) }
-        .Retry => return .Do(.Retry(app.selected.clone()))
-        .File(i) => { s.file = i }
-    }
-    .Nothing
-}
-
-/// The end of the conversation, which waits for an answer there.
-fn latest(conversation: ui.Id) -> ui.Id { conversation.child("transcript") }
-
-priv fn words(b: model.Block) -> (str, str) {
-    match b {
-        .Prompt(text) => ("You", text.clone())
-        .Reply(text) => ("Assistant", text.clone())
-        .Code { file, source } => (file.clone(), source.clone())
-        .Activity { summary, detail } => (summary.clone(), detail.clone())
-        .Status(text) => ("", text.clone())
-        .Work(_) => ("", "Worked")
-    }
-}
-
-/// Plain words, `w` wide.
-priv fn paragraph(key: str, text: str, w: f32, p: kit.Palette, mut v: ui.View<SlotMsg>) {
-    let font = ui.Font.sized(14.0, ui.FACE_REGULAR)
-    let lines = v.wrap_rich(text, [ui.RichSpan { end: text.len.to_u32(), font }], w).lines
-    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(lines.len().to_f32() * 21.0) }) { mut v =>
-        v.describe(ui.READ_ONLY, text)
-        for i in 0..lines.len() { let _ = v.paint_text(text[lines[i].start.to_u64()..lines[i].end.to_u64()], ui.PaintText { at: ui.Rect.new(0.0, i.to_f32() * 21.0, w, 18.0), color: p.label, font }) }
-    }
-}
-
-/// Draws the conversation `w` by `h`. `cover` is how much of its bottom lies behind the composer.
-fn Slots.draw_conversation(s: Slots, app: model.App, p: kit.Palette, w: f32, h: f32, cover: f32, mut v: ui.View<SlotMsg>) {
+fn Slots.follow(mut s: Slots, app: model.App, now: u64) {
     let .Some(c) = app.current() else { return }
-    let column = std.f32.min(kit.COLUMN_WIDTH, std.f32.max(120.0, w - 68.0))
-    let side = std.f32.floor((w - column) / 2.0)
-    let spec = kit.scroll.Spec { over_top: kit.TOOLBAR_HEIGHT, edge: .Clear, pad: ui.Insets { bottom: cover } }
-    kit.scroll.area(mut v, "transcript", p, ui.Box { h: .Fill }, spec) { mut v =>
-        let small = v.style(ui.Style { color: .Some(p.secondary), font: ui.Font.sized(kit.CAPTION, ui.FACE_SEMIBOLD) })
-        v.col("entries", ui.Box { gap: 6.0, pad: ui.Insets { left: side, top: 20.0, right: side, bottom: 20.0 } }) { mut v =>
-            for e in c.entries {
-                let (who, text) = words(e.block)
-                if !who.is_empty() { v.text_box("who ${e.id}", who, .Fill, .Fixed(16.0), small) }
-                paragraph("text ${e.id}", text, column, p, mut v)
-            }
-            match c.phase {
-                .Streaming => v.text_box("working", "Working…", .Fill, .Fixed(18.0), small)
-                .Waiting(a) => {
-                    paragraph("asks", a.action, column, p, mut v)
-                    v.row("answer", ui.Box { gap: 8.0, h: .Fixed(28.0) }) { mut v =>
-                        kit.button(mut v, "allow", "Allow", kit.Button { role: .Primary }, p, .Answer(true))
-                        kit.button(mut v, "deny", "Deny", kit.Button {}, p, .Answer(false))
-                    }
-                }
-                .Failed(why) => {
-                    paragraph("failed", why, column, p, mut v)
-                    v.row("again", ui.Box { h: .Fixed(28.0) }) { mut v => kit.button(mut v, "retry", "Retry", kit.Button { use: kit.Use { enabled: app.can_retry() } }, p, .Retry) }
-                }
-                _ => ()
-            }
+    s.talk.agent = agent_of(app)
+    s.talk.available = answerable(app)
+    s.talk.update(c, now)
+    s.files.show(c)
+}
+
+fn Slots.on(mut s: Slots, move m: SlotMsg, mut cmds: ui.Cmds<SlotMsg>) -> Option<client.transcript.Ask> {
+    match move m {
+        .Talk(m) => cmds.scope(|move m: client.transcript.Msg| -> SlotMsg { .Talk(move m) }) { mut c => s.talk.on(move m, mut c) }
+        .Files(m) => {
+            let _ = cmds.scope(|move m: client.changes.Msg| -> SlotMsg { .Files(move m) }) { mut c => s.files.on(move m, mut c) }
+            .None
         }
     }
 }
 
-/// Draws the inspector `w` by `h`, under the toolbar.
-fn Slots.draw_changes(s: Slots, app: model.App, p: kit.Palette, w: f32, h: f32, mut v: ui.View<SlotMsg>) {
-    let .Some(c) = app.current() else { return }
-    if c.changes.is_empty() {
-        let font = ui.Font.sized(14.0, ui.FACE_REGULAR)
-        let empty = "No changes to review"
-        let wide = std.f32.ceil(v.measure_text(empty, font)) + 2.0
-        label("empty", empty, (w - wide) / 2.0, h / 2.0 - 9.0, wide, font, p.secondary, mut v)
-        return
-    }
-    v.col("files", ui.Box { h: .Fill, pad: ui.Insets { top: kit.TOOLBAR_HEIGHT + 4.0 } }) { mut v =>
-        for i in 0..c.changes.len() {
-            let f = c.changes[i]
-            kit.sidebar_row(mut v, "file ${f.id()}", kit.Row { title: f.path.clone(), symbol: "doc.text", detail: "+${f.added()}  −${f.removed()}", selected: i == s.file }, w, p, .File(i), .None)
-        }
-    }
+/// Draws the conversation `w` by `h`. Answers how much of it is out of sight above.
+fn Slots.draw_conversation(s: Slots, app: model.App, p: kit.Palette, w: f32, h: f32, mut v: ui.View<SlotMsg>) -> f32 {
+    if app.selected.is_empty() { return 0.0 }
+    let gone: f32 = 0.0
+    v.scope("talk", |move m: client.transcript.Msg| -> SlotMsg { .Talk(move m) }) { mut v => gone = s.talk.draw_with(p, mut v, w, h, 0.0, .None) }
+    gone
+}
+/// The button of the card at the end of the conversation. `slot` is the scope that draws it.
+fn Slots.review_focus(s: Slots, slot: ui.Id) -> Option<ui.Id> { s.talk.review_focus(slot.child("talk")) }
+
+/// Draws the inspector `w` by `h`, of which `seen` is in the window.
+fn Slots.draw_changes(s: Slots, p: kit.Palette, w: f32, h: f32, seen: f32, mut v: ui.View<SlotMsg>) {
+    v.scope("files", |move m: client.changes.Msg| -> SlotMsg { .Files(move m) }) { mut v => s.files.draw_with(p, mut v, w, h, seen) }
+}
+
+/// What covers the window: a file, an image, or a request in full.
+fn Slots.draw_sheet(s: Slots, p: kit.Palette, w: f32, h: f32, mut v: ui.View<SlotMsg>) {
+    v.scope("talk", |move m: client.transcript.Msg| -> SlotMsg { .Talk(move m) }) { mut v => s.talk.draw_sheet(p, mut v, w, h, .None) }
 }
