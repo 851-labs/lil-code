@@ -1,7 +1,7 @@
 // Owned Metal shaders for ui (libs/ui/mac/shaders.metal.inc):
 // - Instanced 80-byte QuadInst: continuous squircle corners, crisp 1px borders,
 //   Wallace analytical Gaussian box shadows (polynomial erf), rounded clip, Jimenez dither.
-// - Instanced 32-byte GlyphInst: CoreText R8 4-subpixel-bin atlas with linear-premultiplied blend,
+// - Instanced 32-byte GlyphInst: CoreText R8 4-subpixel-bin atlas blended as encoded sRGB,
 //   a run in motion moved between pixels by its fractional origin, BGRA8 color-glyph atlas
 //   (color_glyph_fs), and BGRA8 icon/symbol/emoji atlas (icon_fs) sharing glyph_vs.
 // - Instanced 64-byte StrokeInst: quadratic Bézier and circle-arc distance fields, an arc-length

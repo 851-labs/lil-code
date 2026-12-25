@@ -102,7 +102,7 @@ _Static_assert(MAX_CLIPS == UI_CLIP_CAP, "MAX_CLIPS must match ui_clips.h UI_CLI
 
 // Render targets hold sRGB-encoded color and blend it as it is, the way Core Animation and AppKit
 // do (to_target in shaders.metal.inc). An _sRGB format would blend linear light instead: 10% white
-// over a dark gray comes out twice too bright there.
+// over a dark gray comes out nearly twice too bright there.
 #define UI_TARGET_FORMAT MTLPixelFormatBGRA8Unorm
 // Overlay quads flagged QUAD_FROST that get a frosted backdrop in one frame; the rest draw unfrosted.
 #define MAX_FROSTED      8
@@ -1243,7 +1243,13 @@ static uint16_t txb_size_milli(float size_pt) {
     return (uint16_t)sm;
 }
 
-// CoreText ascent, descent (positive), leading and cap height in points of slot `face` at
+// AppKit's line of text: ascent, descent and leading each on a whole point, so 13 pt text is 16 pt
+// high and its baseline lands on a pixel.
+static CGFloat line_ascent(CTFontRef font) { return round(CTFontGetAscent(font)); }
+static CGFloat line_descent(CTFontRef font) { return round(CTFontGetDescent(font)); }
+static CGFloat line_leading(CTFontRef font) { return round(CTFontGetLeading(font)); }
+
+// Line ascent, descent (positive), leading and cap height in points of slot `face` at
 // exactly `size_pt`, from the same CTFont TextRun drawing uses (unbound FACE_MONO drains its own
 // autorelease pool on a cache miss).
 bool ui_metal_font_metrics(UiMetal *m, float size_pt, uint32_t face, float out[4]) {
@@ -1253,9 +1259,9 @@ bool ui_metal_font_metrics(UiMetal *m, float size_pt, uint32_t face, float out[4
     uint8_t slot = face < FACE_SLOTS ? (uint8_t)face : 0u;
     CTFontRef font = copy_font(m, sm, slot);
     if (!font) return false;
-    out[0] = (float)CTFontGetAscent(font);
-    out[1] = (float)CTFontGetDescent(font);
-    out[2] = (float)CTFontGetLeading(font);
+    out[0] = (float)line_ascent(font);
+    out[1] = (float)line_descent(font);
+    out[2] = (float)line_leading(font);
     out[3] = (float)CTFontGetCapHeight(font);
     CFRelease(font);
     return true;
@@ -3704,8 +3710,8 @@ static bool shape_runs_to_glyphs(
             CTFontSymbolicTraits traits = CTFontGetSymbolicTraits(cur_font);
             cur_is_mono = (traits & kCTFontMonoSpaceTrait) != 0u;
             cur_has_color = (traits & kCTFontColorGlyphsTrait) != 0u;
-            cur_asc = (float)CTFontGetAscent(cur_font);
-            cur_desc = (float)CTFontGetDescent(cur_font);
+            cur_asc = (float)line_ascent(cur_font);
+            cur_desc = (float)line_descent(cur_font);
             cur_cap = (float)CTFontGetCapHeight(cur_font);
         } else if (m->font_id_count == FONT_ID_CAP && m->last_font_id != cur_font_id) {
             cur_font_id = font_id_for_ctfont(m, cur_font);
@@ -3733,9 +3739,9 @@ static bool shape_runs_to_glyphs(
                                                           kCFStringEncodingUTF8, false);
                 if (!str) continue;
                 // Match Blood layout's line box: ascent + descent + leading (1.0x metric
-                // height) with no paragraph spacing. CoreText's natural line height rounds up,
+                // height) with no paragraph spacing. A natural line height could round up,
                 // which would drop trailing lines from an N-line box.
-                CGFloat line_h = CTFontGetAscent(font) + CTFontGetDescent(font) + CTFontGetLeading(font);
+                CGFloat line_h = line_ascent(font) + line_descent(font) + line_leading(font);
                 if (!(line_h > 0.0) || !isfinite(line_h)) line_h = (CGFloat)tr->size_milli / 16.0;
                 CGFloat line_mult = 1.0;
                 CGFloat para_space = 0.0;

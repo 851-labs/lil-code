@@ -1,0 +1,42 @@
+/// What a new look does to a running scene.
+namespace ui.look_tests
+
+@derive(Copy) priv struct Nothing {}
+
+/// A row kept by revision that says which look it was drawn in.
+priv fn draw(_s: Nothing, mut v: ui.View<Nothing>) {
+    let look = v.look()
+    v.col_rev("row", 1, ui.Box {}) { mut v =>
+        v.text("t", if look.dark { "dark" } else { "light" }, v.style(ui.Style { color: .Some(look.colors.label) }))
+    }
+}
+priv fn shows(mut w: ui.Scene<Nothing>, word: str) -> bool {
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(Nothing {}, mut shell, ui.TestText.default_fractional(), draw)
+    std.text.from_utf8_lossy(w.slab.v.decl.bytes.view_of()).contains(word)
+}
+
+test "A new look redraws rows that are kept by revision" {
+    let w = ui.Scene.new<Nothing>(100.0, 40.0)
+    w.set_look(ui.Look.standard(true))
+    assert shows(mut w, "dark") && shows(mut w, "dark")
+    w.set_look(ui.Look.standard(false))
+    assert shows(mut w, "light")
+}
+test "Only a look that differs draws again" {
+    let w = ui.Scene.new<Nothing>(100.0, 40.0)
+    w.set_look(ui.Look.standard(true))
+    assert shows(mut w, "dark")
+    let quiet = w.wants_frame_now()
+    w.set_look(ui.Look.standard(true))
+    assert !quiet && !w.wants_frame_now()
+    w.set_look(ui.Look { active: false, ..ui.Look.standard(true) })
+    assert w.wants_frame_now()
+}
+test "Reduce Motion reaches the engine and comes back" {
+    let w = ui.Scene.new<Nothing>(100.0, 40.0)
+    w.set_look(ui.Look { reduce_motion: true, ..ui.Look.standard(true) })
+    assert w.motion.pref is .Reduced
+    w.set_look(ui.Look.standard(true))
+    assert w.motion.pref is .Full
+}

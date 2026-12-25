@@ -1,0 +1,135 @@
+/// The colors and type held against AppKit itself, and what one pixel of them comes out as.
+namespace kit.tokens_tests
+
+/// The system's own answers, in the order of `ours`.
+priv fn appkit(dark: bool) -> Vec<Vec<f64>> needs { mac.UI } {
+    mac.pooled { =>
+        let name = if dark { mac.NSAppearanceNameDarkAqua() } else { mac.NSAppearanceNameAqua() }
+        mac.NSAppearance.set_current_appearance(mac.NSAppearance.appearance_named(name))
+        let out = Vec.new<Vec<f64>>()
+        for c in [
+            mac.NSColor.label_color(), mac.NSColor.secondary_label_color(), mac.NSColor.tertiary_label_color(), mac.NSColor.quaternary_label_color()
+            mac.NSColor.placeholder_text_color(), mac.NSColor.disabled_control_text_color(), mac.NSColor.link_color()
+            mac.NSColor.text_background_color(), mac.NSColor.window_background_color(), mac.NSColor.under_page_background_color()
+            mac.NSColor.separator_color(), mac.NSColor.tertiary_system_fill_color(), mac.NSColor.system_fill_color(), mac.NSColor.quaternary_system_fill_color()
+            mac.NSColor.control_color(), mac.NSColor.control_accent_color(), mac.NSColor.alternate_selected_control_text_color()
+            mac.NSColor.selected_content_background_color(), mac.NSColor.unemphasized_selected_content_background_color()
+            mac.NSColor.selected_text_background_color(), mac.NSColor.unemphasized_selected_text_background_color()
+            mac.NSColor.keyboard_focus_indicator_color(), mac.NSColor.find_highlight_color()
+            mac.NSColor.system_red_color(), mac.NSColor.system_orange_color(), mac.NSColor.system_yellow_color(), mac.NSColor.system_green_color(), mac.NSColor.system_blue_color()
+        ] {
+            let .Some(s) = c.color_using_color_space(mac.NSColorSpace.extended_srgb_color_space()) else { continue }
+            out.push([s.red_component(), s.green_component(), s.blue_component(), s.alpha_component()])
+        }
+        out
+    }
+}
+priv fn ours(p: kit.Palette) -> Vec<ui.Color> {
+    [
+        p.label, p.secondary, p.tertiary, p.quaternary, p.placeholder, p.disabled, p.link, p.content, p.window, p.under_page
+        p.separator, p.fill, p.fill_strong, p.fill_weak, p.control, p.accent, p.on_accent, p.selected, p.selected_quiet
+        p.text_selection, p.text_selection_quiet, p.focus, p.find, p.red, p.orange, p.yellow, p.green, p.blue
+    ]
+}
+priv fn encoded(l: f32) -> f64 { let x = l.to_f64(); if x <= 0.0031308 { x * 12.92 } else { 1.055 * x.pow(1.0 / 2.4) - 0.055 } }
+priv fn near(a: f64, b: f64, by: f64) -> bool { (a - b).abs() <= by }
+
+priv fn off_by(dark: bool) -> f64 needs { mac.UI, ui.WindowHost } {
+    let sh = ui.Window.open(64.0, 64.0, "look", if dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }, ui.SurfaceMode.Headless {})
+    defer sh.close()
+    let look = sh.look()
+    assert look.dark == dark
+    let (want, got) = (appkit(dark), ours(kit.palette_of(look)))
+    assert want.len() == 28 && got.len() == 28
+    let worst = 0.0
+    for i in 0..got.len() {
+        for (a, b) in [(want[i][0], encoded(got[i].r)), (want[i][1], encoded(got[i].g)), (want[i][2], encoded(got[i].b)), (want[i][3], got[i].a.to_f64())] {
+            if (a - b).abs() > worst { worst = (a - b).abs() }
+        }
+    }
+    worst
+}
+test "The palette is what NSColor resolves to in each appearance" {
+    provide { std.Unsafe } { provide { mac.Live, ui.WindowHost } {
+        assert off_by(true) < 0.0005
+        assert off_by(false) < 0.0005
+    } }
+}
+
+@derive(Copy) priv struct Nothing {}
+/// Three stripes of a translucent color over the content.
+priv fn swatches(_s: Nothing, mut v: ui.View<Nothing>) {
+    let p = kit.palette_of(v.look())
+    v.row("all", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(p.content) }) }) { mut v =>
+        for (key, c) in [("label", p.label), ("separator", p.separator), ("fill", p.fill_strong)] {
+            v.stack(key, ui.Box { w: .Fixed(20.0), h: .Fill, style: v.style(ui.Style { bg: .Some(c) }) }) { mut _v => }
+        }
+    }
+}
+/// Each channel must be `under * (1 - alpha) + over * alpha` of the encoded values, as in AppKit.
+priv fn blends(dark: bool) -> bool needs { ui.WindowHost } {
+    let sh = ui.Window.open(60.0, 20.0, "blend", if dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }, ui.SurfaceMode.Headless { scale: ui.BackingScale.Scale1x })
+    defer sh.close()
+    let w = ui.Scene.new<Nothing>(60.0, 20.0)
+    let look = sh.look()
+    w.set_look(look)
+    let kind = w.step_host_with(Nothing {}, mut sh, swatches)
+    let _ = sh.present_offscreen(mut w, kind, false)
+    let px: buf<u8> = std.buf.filled<u8>(60 * 20 * 4, 0u8)
+    { let dst: [u8] = std.buf.slice_mut<u8>(mut px, 0, 4800); assert sh.read_pixels(mut dst) == 4800 }
+    let p = kit.palette_of(look)
+    for (x, c) in [(10u64, p.label), (30, p.separator), (50, p.fill_strong)] {
+        let a = c.a.to_f64()
+        let want = 255.0 * (encoded(p.content.g) * (1.0 - a) + encoded(c.g) * a)
+        let got = px.get((10 * 60 + x) * 4 + 1).to_f64()
+        if !near(got, want, 1.01) { return false }
+    }
+    true
+}
+test "Translucent system colors blend as they do in AppKit" {
+    provide { ui.WindowHost } {
+        assert blends(true)
+        assert blends(false)
+    }
+}
+
+/// The sizes of AppKit's preferred fonts, and the lines of its system font at those sizes.
+priv fn type_matches() -> bool needs { mac.UI, ui.WindowHost } {
+    let sh = ui.Window.open(64.0, 64.0, "type", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
+    defer sh.close()
+    let layout = mac.NSLayoutManager.make()
+    let none = mac.NSDictionary.make()
+    for (t, name) in [
+        (kit.Text.LargeTitle, mac.NSFontTextStyleLargeTitle()), (kit.Text.Title, mac.NSFontTextStyleTitle1()), (kit.Text.Title2, mac.NSFontTextStyleTitle2())
+        (kit.Text.Title3, mac.NSFontTextStyleTitle3()), (kit.Text.Headline, mac.NSFontTextStyleHeadline()), (kit.Text.Body, mac.NSFontTextStyleBody())
+        (kit.Text.Callout, mac.NSFontTextStyleCallout()), (kit.Text.Subheadline, mac.NSFontTextStyleSubheadline())
+        (kit.Text.Caption, mac.NSFontTextStyleCaption1()), (kit.Text.CaptionStrong, mac.NSFontTextStyleCaption2())
+    ] {
+        let font = mac.NSFont.preferred_font_for_text_style_options(name, none)
+        let line = layout.default_line_height_for_font(mac.NSFont.system_font_of_size(font.point_size()))
+        let .Some(m) = sh.font_metrics(t.size(), t.face()) else { return false }
+        let engine = (m.ascent + m.descent + m.leading).to_f64()
+        if !near(font.point_size(), t.size().to_f64(), 0.01) || !near(line, t.line().to_f64(), 0.01) || !near(engine, line, 0.01) { return false }
+    }
+    true
+}
+test "Text styles have the size and line height of AppKit's" {
+    provide { std.Unsafe } { provide { mac.Live, ui.WindowHost } { assert type_matches() } }
+}
+
+test "A selection is gray unless its list and window have the keyboard" {
+    let p = kit.palette(true)
+    assert p.selection(true).fill == p.selected && p.selection(false).fill == p.selected_quiet
+    let behind = kit.palette_of(ui.Look { key: false, ..ui.Look.standard(true) })
+    assert behind.selection(true).fill == p.selected_quiet && behind.selected_text(true) == p.text_selection_quiet
+}
+test "Controls get an edge only with Increase Contrast" {
+    assert kit.palette(false).outline.a == 0.0
+    assert kit.palette_of(ui.Look { contrast: true, ..ui.Look.standard(false) }).outline.a > 0.0
+}
+test "A Core Animation spring keeps its frequency and damping" {
+    let (down, up) = (kit.ca_spring(540.0, 34.0), kit.ca_spring(540.0, 24.0))
+    assert near(down.duration.to_f64(), kit.LIFT.enter.duration.to_f64(), 0.0005) && near(down.bounce.to_f64(), kit.LIFT.enter.bounce.to_f64(), 0.0005)
+    assert near(up.bounce.to_f64(), kit.LIFT.exit.bounce.to_f64(), 0.0005)
+    assert kit.inner_radius(24.0, 6.0) == 18.0 && kit.inner_radius(4.0, 6.0) == 0.0
+}
