@@ -63,6 +63,9 @@ pub fn Pop.dismiss<Msg>(mut s: Pop, mut c: ui.Cmds<Msg>) {
     s = Pop {}
 }
 
+/// Panels in one `ui.Style.exit_group`: when one opens, the last one is gone at once.
+const POPPERS: u8 = 1
+
 /// Where an open panel is in this draw. `place` is `.None` until the window knows where its anchor is.
 @derive(Copy) struct PopAt { at: Option<ui.Rect> = .None, place: Option<ui.Place> = .None }
 struct PopGroups { holder: ui.Group, inner: Option<(ui.Group, ui.Group, ui.Group)> }
@@ -100,7 +103,7 @@ fn pop_open<Msg>(mut v: ui.View<Msg>, key: str, s: Pop, a: PopAt, o: Popper, p: 
     let side = v.open_col("side", ui.Box { h: .Fill, style: v.style(ui.Style { pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 }, ..under }) })
     // Like a local `NSMenu` it appears at once and is gone 0.24 s after it closes, the engine's usual fade.
     // A transition of its own would make it slide as well.
-    let panel = v.open_stack("panel", ui.Box { w: .Fixed(r.w), h: .Fixed(r.h), style: v.style(ui.Style { radius: o.radius, squircle: true, opacity: if a.place is .None { 0.0 } else { 1.0 }, fade_exit: !p.reduce_motion }) })
+    let panel = v.open_stack("panel", ui.Box { w: .Fixed(r.w), h: .Fixed(r.h), style: v.style(ui.Style { radius: o.radius, squircle: true, opacity: if a.place is .None { 0.0 } else { 1.0 }, fade_exit: !p.reduce_motion, exit_group: if a.place is .None { 0u8 } else { POPPERS } }) })
     if o.shadow { v.rect("shadow", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()), radius: o.radius, squircle: true, shadow_blur: 24.0, shadow_dy: 4.0, shadow_alpha: 0.15 }) }) }
     v.glass("glass", ui.GlassLook { id: o.glass, radius: o.radius }, .Fill, .Fill)
     // Everything on glass shares one layer, so a panel over other glass first clears what is written there.
@@ -130,10 +133,12 @@ fn pop_close<Msg: std.Clone>(mut v: ui.View<Msg>, s: Pop, a: PopAt, move g: PopG
     let PopGroups { holder, inner } = move g
     if move inner is .Some((side, panel, on)) {
         v.end(move on)
-        v.end(move panel)
-        if a.place is .Some(at) { v.pin_to(s.anchor, at) }
+        // The layer that covers the panel hears it. What is under that layer gets no input.
         v.watch_outside(s.anchor)
         v.on_input() { move e => if e.kind is .Outside { .Send(says[0].clone()) } else { .Pass } }
+        v.skip_tab()
+        v.end(move panel)
+        if a.place is .Some(at) { v.pin_to(s.anchor, at) }
         v.end(move side)
         // In a layer of its own it comes before the keys of the page.
         v.col("keys", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v => v.key(.Escape, ui.Mods {}, says[0].clone()) }

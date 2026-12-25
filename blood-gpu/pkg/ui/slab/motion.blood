@@ -1116,6 +1116,16 @@ priv fn snapped_away(prev: ui.engine.Shown, now: ui.engine.IdIndex, decl: ui.eng
     false
 }
 
+/// The `exit_group`s in this draw, one bit each.
+@budget(max_heap_allocs: 0)
+priv fn groups_here(decl: ui.engine.Decl) -> u64 {
+    let out: u64 = 0
+    for s in decl.styles { if s.exit_group > 0u8 && s.exit_group < 64u8 { out = out | (1u64 << s.exit_group.to_u64()) } }
+    out
+}
+@budget(max_heap_allocs: 0)
+priv fn in_groups(here: u64, s: ui.Style) -> bool { here != 0u64 && s.exit_group > 0u8 && s.exit_group < 64u8 && (here >> s.exit_group.to_u64()) & 1u64 == 1u64 }
+
 /// Carries last frame's ghosts until their fades finish, spawns message-frame exit fades, and
 /// retires all tracks (including `.Pinned` explicit animations) for removed nodes.
 @budget(max_heap_allocs: 0)
@@ -1146,7 +1156,9 @@ pub fn keep_ghosts(decl: ui.engine.Decl, prev: ui.engine.Shown, mut t: ui.engine
         && prev.field_text.len() > 0u64
     let track_payload = has_prev_ghost_payload
         || (animate && (prev.fade_texts.len() > 0u64 || prev.fade_icons.len() > 0u64 || prev_preedit_live))
+    let here = groups_here(decl)
     for j in prev_live..prev.id.len() {
+        if in_groups(here, prev.style[j]) { continue }
         let back = t.now.find(decl.id, prev.id[j]) is .Some(_)
         if !back && !t.morph.pending && fold_done(prev, t, prev.id[j], t_ns) {
             for p in FOLD_PROPS { t.drop(prev.id[j], p) }
@@ -1175,7 +1187,7 @@ pub fn keep_ghosts(decl: ui.engine.Decl, prev: ui.engine.Shown, mut t: ui.engine
         let prev_ii: u64 = 0u64
         let prev_fsi: u64 = 0u64
         for j in 0..prev_live {
-            if !prev.style[j].fade_exit { continue }
+            if !prev.style[j].fade_exit || in_groups(here, prev.style[j]) { continue }
             let k = prev.kind[j]
             if !is_ghostable_kind(k) { continue }
             let id = prev.id[j]

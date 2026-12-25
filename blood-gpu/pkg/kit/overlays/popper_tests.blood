@@ -118,8 +118,10 @@ test "the button closes its menu, and a press elsewhere still lands" {
     assert !d.s.box.is_open()
     d.open()
     // The menu is 8 points from the left, so this is beside it.
-    d.click(3.0, 175.0)
-    assert !d.s.box.is_open() && d.s.log == ["other"]
+    d.send(.Down { x: 3.0, y: 175.0 })
+    assert !d.s.box.is_open()
+    d.send(.Up { x: 3.0, y: 175.0 })
+    assert d.s.log == ["other"]
 }
 
 test "a page takes the menu's place and stays open" {
@@ -296,6 +298,20 @@ test "a search changes the rows at once, and a closing menu fades with them" {
     d.key(.Escape)
     let left = d.w.slab.shown
     assert left.id.len() > left.exiting_from.to_u64() + 10
+}
+
+test "a panel that opens after another takes its place at once" {
+    let d = desk()
+    d.open()
+    d.frames(30)
+    let left = d.w.slab.shown
+    assert left.id.len() == left.exiting_from.to_u64()
+    // As VoiceOver does it: there is no press, so the menu learns of it only when the keyboard goes.
+    ui.dispatch_with(mut d.w, mut d.s, .Note(.Toggle(ui.key("root").child("page").child("line").child("pick"))), draw, on)
+    ui.dispatch_with(mut d.w, mut d.s, .Box(.Leave), draw, on)
+    d.frames(3)
+    let now = d.w.slab.shown
+    assert d.s.note.open && !d.s.box.is_open() && now.id.len() == now.exiting_from.to_u64()
 }
 
 test "a control that is off has its tip, and nothing else" {

@@ -419,6 +419,9 @@ pub struct Style {
     fade_enter: bool = false
     /// Opt this node into leaving a fading exit ghost when unmounted. Propagates to descendants unless suppressed by `snap_children` or `transition: .Snap`.
     fade_exit: bool = false
+    /// Of the boxes with the same number, from 1 to 63, one that left goes at once while another is
+    /// here: a menu doesn't fade over the next one. Goes to descendants with `fade_exit`.
+    exit_group: u8 = 0u8
     /// Place direct children at their new positions on the same frame and skip child exit ghosts.
     snap_children: bool = false
     /// What leaves this box while it stays goes at once, but still fades along with the box.

@@ -487,6 +487,7 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
         let snap_fade = shown.style[i].transition is .Snap
         let inherit_ov = false
         let next_fade = if snap_fade { false } else { cur_fade }
+        let group = shown.style[i].exit_group
         // Resolve the layer once, in tree order. Only a declared overlay
         // owns a backdrop or frosts the content underneath it.
         if p_node != ui.NO_NODE {
@@ -496,6 +497,7 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
             }
             if !snap_fade && (cur_fade || shown.style[p_ix].fade_exit) {
                 next_fade = !decl.snaps_children(p_ix)
+                if next_fade && group == 0u8 { group = shown.style[p_ix].exit_group }
             }
         }
         let has_pad = decl.pad[i].specified
@@ -505,7 +507,7 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
             let st = std.buf.slice_mut<ui.Style>(mut shown.style.items, i, i + 1u64)
             st[0u64].clip_children = true
         }
-        if tracked || motion.styling || inherit_ov || next_fade != cur_fade || has_pad {
+        if tracked || motion.styling || inherit_ov || next_fade != cur_fade || group != shown.style[i].exit_group || has_pad {
             let st = std.buf.slice_mut<ui.Style>(mut shown.style.items, i, i + 1u64)
             if tracked {
                 op = motion.opacity(id, op, t_ns).x
@@ -518,6 +520,7 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
                 st[0u64].frost = 0.0
             }
             if next_fade != cur_fade { st[0u64].fade_exit = next_fade }
+            st[0u64].exit_group = group
         }
         let (node_state, alpha, has_fx) = resolve_hover_node(decl, eph, shown.style[i], i, n, op, p_alpha, show_focus, mut hover_ix, mut press_ix)
         if has_fx { any_hover_fx = true }
