@@ -25,6 +25,12 @@ fn focused_text_input<Msg>(w: ui.Scene<Msg>) -> Option<TextInputAt> {
     .None
 }
 
+@budget(max_heap_allocs: 0)
+fn is_text_input<Msg>(w: ui.Scene<Msg>, id: ui.Id) -> bool {
+    for t in w.slab.v.decl.inputs { if t.node.to_u64() < w.slab.v.decl.len() && w.slab.v.decl.id[t.node.to_u64()] == id { return true } }
+    false
+}
+
 /// Whether a press on `id` leaves the keyboard with the editor that has it. On the Mac a button, or
 /// an empty part of the window, never takes the caret out of a text view; only other text does.
 @budget(max_heap_allocs: 0)

@@ -19,7 +19,7 @@ fn pick(title: str, short: str, symbol: str) -> kit.composer.Pick { kit.composer
 
 fn setup() -> kit.composer.Setup {
     kit.composer.Setup {
-        access: .Some(pick("Ask to edit or run", "Ask", "checkmark.shield"))
+        access: .Some(pick("Ask before edits and commands", "Ask to edit or run", "checkmark.shield"))
         harness: pick("Claude Code · Subscription", "", "terminal")
         model: .Some(pick("Anthropic · Opus 4.5", "Opus 4.5", "cpu"))
     }

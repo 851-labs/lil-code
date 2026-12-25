@@ -1666,6 +1666,8 @@ pub enum Button {
 pub enum Reply<Msg> {
     /// Consume the event and dispatch `Msg`.
     Send(Msg)
+    /// Consume a press or key that opens a menu and dispatch `Msg`, which answers with `Cmds.context_menu`.
+    Menu(Msg)
     /// Consume the event without dispatching a message.
     Take
     /// Leave the event for normal routing (shortcuts, focus, clicks, drags, or scrolling).
@@ -1753,6 +1755,10 @@ pub fn View.on_input<Msg>(mut v: ui.View<Msg>, send: |move ui.InputEvent| -> ui.
                 .Send(msg) => {
                     v.reply = .Some(move msg)
                     v.input_reply = ui.engine.INPUT_REPLY_SEND
+                }
+                .Menu(msg) => {
+                    v.reply = .Some(move msg)
+                    v.input_reply = ui.engine.INPUT_REPLY_MENU
                 }
                 .Take => { v.input_reply = ui.engine.INPUT_REPLY_TAKE }
                 .Pass => { v.input_reply = ui.engine.INPUT_REPLY_PASS }
@@ -2963,6 +2969,8 @@ pub struct Mark {
     draggable: bool = false
     input_handler: bool = false
     role: Option<ui.engine.Role> = Option.None
+    /// Where in `Decl.bytes` the name from `View.describe_name` is.
+    name: Option<(u32, u32)> = Option.None
     skips_tab: bool = false
     flags: u8
     value_at: u32
@@ -2997,6 +3005,16 @@ pub fn View.describe_switch<Msg>(mut v: ui.View<Msg>, checked: bool) {
 pub fn View.describe_role<Msg>(mut v: ui.View<Msg>, role: ui.engine.Role) {
     let .Some(node) = last_scoped_node(v) else { return }
     ui.engine.insert_mark_sorted(mut v.decl, ui.engine.Mark { node, role: .Some(role), flags: 0u8, value_at: 0u32, value_len: 0u32 })
+    v.memo_edit(node.to_u64())
+}
+
+/// Tells a screen reader what the target node is called, when no text of its own says so. For a
+/// `TextArea`, what follows a line break is its placeholder.
+pub fn View.describe_name<Msg>(mut v: ui.View<Msg>, name: str) {
+    let .Some(node) = last_scoped_node(v) else { return }
+    let at = v.decl.bytes.len().to_u32()
+    std.buf.push_str(mut v.decl.bytes.items, name)
+    ui.engine.insert_mark_sorted(mut v.decl, ui.engine.Mark { node, name: .Some((at, name.len().to_u32())), flags: 0u8, value_at: 0u32, value_len: 0u32 })
     v.memo_edit(node.to_u64())
 }
 

@@ -162,3 +162,35 @@ test "controls keep apart at every width" {
     let r = kit.composer.arrange(640.0, false, 145.0, 210.0, 167.0)
     assert r.access == 12.0 && r.harness == 205.0 && r.model == 423.0 && r.send == 598.0
 }
+
+test "Stop works while an input method is composing" {
+    let r = rig(S { set: kit.composer.Setup { primary: .Stop } })
+    r.input(.Preedit { text: "に", cursor_start: 3, cursor_end: 3 })
+    r.click(613.0, 78.0)
+    assert r.last() == .Stop
+    assert r.s.c.editor.shown() == "に"
+}
+
+test "every control has a name for VoiceOver" {
+    let set = kit.composer.Setup { model: .Some(kit.composer.Pick { title: "Anthropic · Opus", short: "Opus", symbol: "cpu" }), ..full() }
+    let r = rig(S { set: move set, w: 400.0 })
+    r.kind("hi")
+    assert r.w.spoken(.TextArea, "Message\nAsk anything…") == .Some("hi")
+    assert r.w.spoken(.PopUp, "Access") == .Some("Ask")
+    assert r.w.spoken(.PopUp, "Harness") == .Some("Codex")
+    assert r.w.spoken(.PopUp, "Model") == .Some("Anthropic · Opus")
+    assert r.w.spoken(.Button, "Attach Files") is .Some(_)
+    assert r.w.spoken(.Button, "Send") is .Some(_)
+    r.s.set.primary = .Stop
+    r.frame()
+    assert r.w.spoken(.Button, "Stop") is .Some(_)
+}
+
+test "Control-Tab leaves the editor, and Tab types a tab" {
+    let r = rig(S { set: full() })
+    r.kind("a")
+    r.input(.Key { key: .Tab, mods: ui.Mods {} })
+    assert r.s.c.editor.text == "a\t" && r.s.c.editor.focused
+    r.input(.Key { key: .Tab, mods: ui.Mods { ctrl: true } })
+    assert !r.s.c.editor.focused
+}

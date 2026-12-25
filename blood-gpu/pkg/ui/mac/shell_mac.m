@@ -4368,6 +4368,7 @@ uint64_t blood_ui_set_ime_cursor(uint64_t host, const UiImeCursor *cursor, uint6
     // A new `pad` means the app took the marked text itself, so the input method starts afresh.
     bool taken = s->ime_cursor.active != 0u && next.active != 0u && next.pad != s->ime_cursor.pad;
     deactivated = (s->ime_cursor.active != 0u && next.active == 0u) || taken;
+    bool moved = next.active != 0u && (next.sel_start != s->ime_cursor.sel_start || next.sel_end != s->ime_cursor.sel_end);
     s->ime_cursor = next;
     if (next.active == 0u || taken) {
         s->ime_preedit_len = 0u;
@@ -4382,6 +4383,10 @@ uint64_t blood_ui_set_ime_cursor(uint64_t host, const UiImeCursor *cursor, uint6
         @autoreleasepool {
             [s->metal_view.inputContext discardMarkedText];
         }
+    }
+    if (moved && !s->headless && s->a11y) {
+        id field = (__bridge id)ui_mac_a11y_focused_element(s->a11y);
+        if (field) NSAccessibilityPostNotification(field, NSAccessibilitySelectedTextChangedNotification);
     }
     return 1u;
 }

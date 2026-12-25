@@ -47,6 +47,7 @@ static NSAccessibilityRole ns_role_for(uint8_t role) {
         case UI_A11Y_ROLE_LINK:        return NSAccessibilityLinkRole;
         case UI_A11Y_ROLE_PROGRESS:    return NSAccessibilityProgressIndicatorRole;
         case UI_A11Y_ROLE_DISCLOSURE:  return NSAccessibilityDisclosureTriangleRole;
+        case UI_A11Y_ROLE_TEXT_AREA:   return NSAccessibilityTextAreaRole;
         default:                       return NSAccessibilityGroupRole;
     }
 }
@@ -154,6 +155,8 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
 // labelText/valueText pairs are exposed only once.
 - (NSString *)accessibilityLabel {
     if (self.labelText.length == 0) return nil;
+    // A text area's label carries its placeholder on a second line.
+    if (self.roleRaw == UI_A11Y_ROLE_TEXT_AREA) return [self.labelText componentsSeparatedByString:@"\n"].firstObject;
     if (self.roleRaw == UI_A11Y_ROLE_BUTTON) return nil;
     // A switch speaks its label through accessibilityTitle and its state through the @0/@1 value.
     if (self.roleRaw == UI_A11Y_ROLE_SWITCH) return nil;
@@ -228,9 +231,48 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
     return (NSInteger)self.valueText.length;
 }
 
+- (NSString *)accessibilityPlaceholderValue {
+    NSRange line = [self.labelText rangeOfString:@"\n"];
+    if (self.roleRaw != UI_A11Y_ROLE_TEXT_AREA || line.location == NSNotFound) return nil;
+    return [self.labelText substringFromIndex:NSMaxRange(line)];
+}
+
+// VoiceOver reads the letters and words that the caret passes through these. Its lines are the
+// text's own, without the wrapping.
+- (BOOL)isText { return self.roleRaw == UI_A11Y_ROLE_TEXT_AREA || self.roleRaw == UI_A11Y_ROLE_TEXT_FIELD; }
+- (NSString *)accessibilityStringForRange:(NSRange)range {
+    if (![self isText] || range.location > self.valueText.length) return nil;
+    return [self.valueText substringWithRange:NSMakeRange(range.location, MIN(range.length, self.valueText.length - range.location))];
+}
+- (NSAttributedString *)accessibilityAttributedStringForRange:(NSRange)range {
+    NSString *text = [self accessibilityStringForRange:range];
+    return text ? [[NSAttributedString alloc] initWithString:text] : nil;
+}
+- (NSRange)accessibilityVisibleCharacterRange { return NSMakeRange(0, self.valueText.length); }
+- (NSInteger)accessibilityLineForIndex:(NSInteger)index {
+    NSInteger line = 0;
+    NSUInteger end = MIN((NSUInteger)MAX(index, 0), self.valueText.length);
+    for (NSUInteger i = 0; i < end; i++) if ([self.valueText characterAtIndex:i] == '\n') line++;
+    return line;
+}
+- (NSRange)accessibilityRangeForLine:(NSInteger)line {
+    if (![self isText] || line < 0) return NSMakeRange(NSNotFound, 0);
+    NSUInteger from = 0;
+    for (; line > 0; line--) {
+        NSRange hit = [self.valueText rangeOfString:@"\n" options:0 range:NSMakeRange(from, self.valueText.length - from)];
+        if (hit.location == NSNotFound) return NSMakeRange(NSNotFound, 0);
+        from = NSMaxRange(hit);
+    }
+    return [self.valueText lineRangeForRange:NSMakeRange(from, 0)];
+}
+- (NSInteger)accessibilityInsertionPointLineNumber {
+    NSRange r = [self accessibilitySelectedTextRange];
+    return r.location == NSNotFound ? 0 : [self accessibilityLineForIndex:(NSInteger)r.location];
+}
+
 - (NSRange)accessibilitySelectedTextRange {
     NSView *view = self.store.hostView;
-    if (self.roleRaw != UI_A11Y_ROLE_TEXT_FIELD || !self.isAccessibilityFocused ||
+    if (![self isText] || !self.isAccessibilityFocused ||
         ![view conformsToProtocol:@protocol(NSTextInputClient)]) return NSMakeRange(NSNotFound, 0);
     NSRange r = [(id<NSTextInputClient>)view selectedRange];
     // The host value excludes a marked, provisional replacement.

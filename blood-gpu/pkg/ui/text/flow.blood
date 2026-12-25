@@ -188,6 +188,8 @@ namespace ui
     pub w: f32
     /// Ends with a line break or the end of the text, not a wrap.
     pub hard: bool
+    /// Has tabs this flow placed itself, so the text between them has to be drawn piece by piece.
+    tabs: bool = false
 }
 
 /// `text` wrapped at `width`, with the x of every grapheme.
@@ -297,6 +299,17 @@ priv fn breaks_between(a: u32, b: u32) -> bool {
     is_wide_break(a) || is_wide_break(b)
 }
 
+/// The Mac's text view has twelve tab stops, 28 points apart whatever the font.
+const TAB: f32 = 28.0
+const TAB_LAST: f32 = 336.0
+
+/// The stop a tab at `x` reaches. Past the last one it goes to the next line, as does a tab whose
+/// stop is beyond the edge.
+priv fn tab_stop(x: f32, width: f32) -> Option<f32> {
+    let next = (std.f32.floor((x + 0.01) / TAB) + 1.0) * TAB
+    if next > TAB_LAST + 0.01 || next > width + 0.01 { .None } else { .Some(next) }
+}
+
 /// Puts the paragraph `text[from..to]` into `flow`.
 priv fn flow_paragraph(mut c: ui.engine.TextMeasureCache, mut flow: TextFlow, mut missed: bool, text: [u8], from: u64, to: u64, size_pt: f32, sc: f32, face: u8) {
     let (whole, miss) = c.shape(text[from..to], size_pt, sc, face)
@@ -312,8 +325,11 @@ priv fn flow_paragraph(mut c: ui.engine.TextMeasureCache, mut flow: TextFlow, mu
     let limit = flow.width + 0.01
     let heads: Vec<u32> = Vec.with_capacity<u32>(n)
     let own: [u8] = text[from..to]
+    // Lines with right-to-left letters keep the host's own tabs.
+    let tabs = false
     for i in 0u64..n {
         let (cp, _) = ui.utf8_scalar(own, whole.at[i], own.len)
+        if cp == '\t' && !whole.mixed { tabs = true }
         heads.push(cp)
     }
     let start: u64 = 0u64
@@ -327,6 +343,13 @@ priv fn flow_paragraph(mut c: ui.engine.TextMeasureCache, mut flow: TextFlow, mu
             let step = (whole.xs[i + 1u64] - whole.xs[i]).abs()
             let adv = if whole.mixed { std.num.min<f32>(step, size_pt * 3.0) } else { step }
             if i > start && breaks_between(heads[i - 1u64], heads[i]) { last = i }
+            if tabs && heads[i] == '\t' {
+                let stop_x = tab_stop(used, flow.width)
+                if stop_x is .None && i > start { stop = i; break }
+                used = stop_x ?? std.num.min<f32>(TAB, flow.width)
+                i += 1u64
+                continue
+            }
             if used + adv > limit && i > start && !is_blank(heads[i]) {
                 stop = if last > start { last } else { i }
                 break
@@ -354,6 +377,17 @@ priv fn flow_paragraph(mut c: ui.engine.TextMeasureCache, mut flow: TextFlow, mu
                 flow.xs.push(dx + (if k < xs.len() { xs[k] } else { wide }))
             }
             flow.lines.push(FlowLine { start: from + whole.at[start], end: from + whole.at[stop], first, count: stop - start + 1u64, x: dx, w: wide, hard })
+        } else if tabs {
+            let x: f32 = 0.0
+            let wide: f32 = 0.0
+            for k in start..stop + 1u64 {
+                if k == ink { wide = x }
+                flow.at.push(from + whole.at[k])
+                flow.xs.push(x)
+                if k == stop { break }
+                x = if heads[k] == '\t' { tab_stop(x, flow.width) ?? std.num.min<f32>(TAB, flow.width) } else { x + (whole.xs[k + 1u64] - whole.xs[k]) }
+            }
+            flow.lines.push(FlowLine { start: from + whole.at[start], end: from + whole.at[stop], first, count: stop - start + 1u64, x: 0.0, w: wide, hard, tabs: true })
         } else {
             let base = whole.xs[start]
             for k in start..stop + 1u64 {

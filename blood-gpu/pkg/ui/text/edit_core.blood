@@ -68,39 +68,54 @@ pub fn edit_key_on(key: ui.KeyIn, mods: ui.Mods, mac: bool) -> ui.EditKey {
     }
 }
 
+/// Kanji, the two kana and other letters each make words of their own, which comes close to the
+/// dictionary the Mac uses. A `Sign` such as `+` or `$` is a word by itself; a `Symbol` never is.
 @derive(Eq, Copy)
-enum EditClass { Word, Space, Symbol }
+enum EditClass { Word, Han, Hiragana, Katakana, Space, Sign, Symbol }
 
 @budget(max_heap_allocs: 0)
 fn edit_unit(bytes: [u8], at: u64, limit: u64) -> EditClass {
     let (c, _) = ui.utf8_scalar(bytes, at, limit)
     // `utf8_scalar` yields a valid scalar or U+FFFD, so the `Char` rule always holds.
     if std.text.is_whitespace(std.text.Char(c)) { return .Space }
-    if c < 128u32 { return if std.text.is_ascii_alnum(c.to_u8()) || c == '_' { .Word } else { .Symbol } }
-    if (c >= 0x2000u32 && c <= 0x206fu32) || (c >= 0x2190u32 && c <= 0x2bffu32)
-        || (c >= 0x3000u32 && c <= 0x303fu32) || (c >= 0x1f000u32 && c <= 0x1faffu32) { return .Symbol }
+    if c < 128u32 {
+        if std.text.is_ascii_alnum(c.to_u8()) || c == '_' { return .Word }
+        return if c == '+' || c == '=' || c == '<' || c == '>' || c == '|' || c == '~' || c == '^' || c == '`' || c == '$' { .Sign } else { .Symbol }
+    }
+    if c < 0xC0u32 { return if c == 0xAAu32 || c == 0xB5u32 || c == 0xBAu32 { .Word } else if c == 0xA1u32 || c == 0xA7u32 || c == 0xABu32 || c == 0xB6u32 || c == 0xB7u32 || c == 0xBBu32 || c == 0xBFu32 { .Symbol } else { .Sign } }
+    if c == 0xD7u32 || c == 0xF7u32 || (c >= 0x20A0u32 && c <= 0x20CFu32) { return .Sign }
+    if (c >= 0x3041u32 && c <= 0x309Fu32) { return .Hiragana }
+    if (c >= 0x30A1u32 && c <= 0x30FAu32) || (c >= 0x30FCu32 && c <= 0x30FFu32) || (c >= 0xFF66u32 && c <= 0xFF9Fu32) { return .Katakana }
+    if c == 0x3005u32 || (c >= 0x3400u32 && c <= 0x9FFFu32) || (c >= 0xF900u32 && c <= 0xFAFFu32) || (c >= 0x20000u32 && c <= 0x3FFFDu32) { return .Han }
+    if (c >= 0x2000u32 && c <= 0x206fu32) || (c >= 0x2190u32 && c <= 0x2bffu32) || (c >= 0x3000u32 && c <= 0x303fu32)
+        || c == 0x30FBu32 || (c >= 0xFF01u32 && c <= 0xFF0Fu32) || (c >= 0xFF1Au32 && c <= 0xFF20u32) || (c >= 0xFF3Bu32 && c <= 0xFF40u32)
+        || (c >= 0xFF5Bu32 && c <= 0xFF65u32) || (c >= 0x1f000u32 && c <= 0x1faffu32) { return .Symbol }
     .Word
 }
 
-/// An apostrophe between letters belongs to the word. Punctuation beside a word does not, so
-/// double-clicking "don't," leaves the comma behind.
+/// Marks inside a word belong to it, as Unicode's word rules have it: an apostrophe or a dot
+/// between two letters or two digits, and a comma or semicolon between two digits. So "don't",
+/// "main.rs" and "3.14" are each one word, and "don't," leaves the comma behind.
 @budget(max_heap_allocs: 0)
 fn edit_class(bytes: [u8], base: u64, limit: u64, at: u64) -> EditClass {
     let (cp, _) = ui.utf8_scalar(bytes, at, limit)
-    if at > base && (cp == 39u32 || cp == 0x2019u32) {
+    let any = cp == '.' || cp == 39u32 || cp == 0x2019u32
+    if at > base && (any || cp == ',' || cp == ';') {
         let next = ui.next_utf8_cluster(bytes, at, limit)
-        if next < limit && edit_unit(bytes, ui.prev_utf8_cluster(bytes, base, at), limit) is .Word
-            && edit_unit(bytes, next, limit) is .Word {
-            return .Word
+        let prev = ui.prev_utf8_cluster(bytes, base, at)
+        if next < limit && edit_unit(bytes, prev, limit) is .Word && edit_unit(bytes, next, limit) is .Word && bytes[prev] != 95u8 && bytes[next] != 95u8 {
+            let (a, b) = (is_digit(bytes[prev]), is_digit(bytes[next]))
+            if (a && b) || (any && a == b) { return .Word }
         }
     }
     edit_unit(bytes, at, limit)
 }
 
+@inline
+priv fn is_digit(b: u8) -> bool { b >= 48u8 && b <= 57u8 }
+
 @budget(max_heap_allocs: 0)
-fn edit_is_word(bytes: [u8], base: u64, limit: u64, at: u64) -> bool {
-    edit_class(bytes, base, limit, at) is .Word
-}
+priv fn is_wordy(c: EditClass) -> bool { !(c is .Space || c is .Symbol) }
 
 /// The span's length clamped to `bytes`.
 @budget(max_heap_allocs: 0)
@@ -128,21 +143,21 @@ pub fn edit_step(bytes: [u8], base: u64, len: u64, from: u64, right: bool, unit:
     let p = base + edit_snap(bytes, base, n, from)
     if right {
         if unit is .Grapheme { return ui.next_utf8_cluster(bytes, p, limit) - base }
-        while p < limit && !edit_is_word(bytes, base, limit, p) { p = ui.next_utf8_cluster(bytes, p, limit) }
-        while p < limit && edit_is_word(bytes, base, limit, p) { p = ui.next_utf8_cluster(bytes, p, limit) }
+        while p < limit && !is_wordy(edit_class(bytes, base, limit, p)) { p = ui.next_utf8_cluster(bytes, p, limit) }
+        if p < limit { p = base + edit_run(bytes, base, n, p - base).1 }
     } else {
         if unit is .Grapheme {
             let inside = (if from < n { from } else { n }) > p - base
             return if inside { p - base } else { ui.prev_utf8_cluster(bytes, base, p) - base }
         }
-        while p > base && !edit_is_word(bytes, base, limit, ui.prev_utf8_cluster(bytes, base, p)) { p = ui.prev_utf8_cluster(bytes, base, p) }
-        while p > base && edit_is_word(bytes, base, limit, ui.prev_utf8_cluster(bytes, base, p)) { p = ui.prev_utf8_cluster(bytes, base, p) }
+        while p > base && !is_wordy(edit_class(bytes, base, limit, ui.prev_utf8_cluster(bytes, base, p))) { p = ui.prev_utf8_cluster(bytes, base, p) }
+        if p > base { p = base + edit_run(bytes, base, n, ui.prev_utf8_cluster(bytes, base, p) - base).0 }
     }
     p - base
 }
 
-/// The run of one class (word, spaces or symbols) around `at` that a double-click selects, as
-/// `(start, end)`; at the very end, the run before it.
+/// What a double-click at `at` selects, as `(start, end)`: a word, a run of spaces, or a single
+/// sign or symbol; at the very end, what is before it.
 @budget(max_heap_allocs: 0)
 pub fn edit_run(bytes: [u8], base: u64, len: u64, at: u64) -> (u64, u64) {
     let n = edit_len(bytes, base, len)
@@ -153,6 +168,7 @@ pub fn edit_run(bytes: [u8], base: u64, len: u64, at: u64) -> (u64, u64) {
     let kind = edit_class(bytes, base, limit, start)
     let lo = start
     let hi = ui.next_utf8_cluster(bytes, start, limit)
+    if kind is .Sign || kind is .Symbol { return (lo - base, hi - base) }
     while lo > base {
         let prev = ui.prev_utf8_cluster(bytes, base, lo)
         if edit_class(bytes, base, limit, prev) != kind { break }

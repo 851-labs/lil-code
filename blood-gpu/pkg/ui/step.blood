@@ -2604,7 +2604,9 @@ priv fn accept_input_down<Msg>(mut d: InputDriver, mut w: ui.Scene<Msg>, grip: I
         // A menu borrows the pointer. What was being typed keeps its focus and caret.
         w.menus.trigger = .Some(gid)
         d.need = d.need.join(ui.paint_if(rel))
-    } else {
+    }
+    // The editor that was pressed takes the keyboard, so that its menu acts on it.
+    if !opens_menu || ui.engine.is_text_input(w, gid) {
         ui.clear_pending_focus(mut w)
         let foc = ui.focus_button(mut w.eph, gid)
         w.eph.focus_owner = .Some(grip.owner)
@@ -3855,7 +3857,8 @@ priv fn caret_action<Msg>(mut w: ui.Scene<Msg>, unit: ui.CaretUnit, go_right: bo
 priv fn own_key<Msg: std.Clone>(mut w: ui.Scene<Msg>, key: ui.KeyIn, mods: ui.Mods) -> (ui.engine.FrameKind, InputAction<Msg>) {
     let edit = ui.edit_key(key, mods)
     if !(edit is .Pass) { return own_edit(mut w, edit) }
-    if mods.cmd || mods.ctrl || mods.opt { return (ui.engine.FrameKind.Idle, .Done) }
+    // Control-Tab leaves an editor that types tabs.
+    if mods.cmd || (mods.ctrl && !(key is ui.KeyIn.Tab)) || mods.opt { return (ui.engine.FrameKind.Idle, .Done) }
     match key {
         ui.KeyIn.Tab => {
             clear_pending_focus(mut w)

@@ -6,7 +6,7 @@ struct S { a: ui.TextArea, sent: u64 = 0u64, h: f32 = 64.0 }
 
 fn look() -> ui.AreaLook {
     let c = ui.Color.srgb(0u8, 0u8, 0u8, 1.0)
-    ui.AreaLook { color: c, selection: c, caret: c, bar: c }
+    ui.AreaLook { color: c, selection: c, caret: c, bar: c, label: "Message", hint: "Ask" }
 }
 
 fn draw(s: S, mut v: ui.View<ui.AreaMsg>) {
@@ -206,7 +206,6 @@ test "deleting by letter, word, line and paragraph" {
     erases(.Char { ch: 'd' }, CTRL, 5, "hellobig world\ntwo words")
     erases(.Char { ch: 'k' }, CTRL, 6, "hello \ntwo words")
     erases(.Char { ch: 'k' }, CTRL, 15, "hello big worldtwo words")
-    erases(.Char { ch: 'u' }, CTRL, 13, "hello big ld\ntwo words")
     erases(.Backspace, CMD, 16, "hello big worldtwo words")
 }
 
@@ -556,4 +555,200 @@ test "right-to-left lines hang from the right, and wrap line by line" {
     assert near(f.caret(ui.FlowSpot { at: 7u64 }).0, 45.0)
     assert f.hit(44.0, 4.0).at == 0
     assert f.hit(0.0, 20.0).at == 11
+}
+
+test "deleting, pasting, undoing or composing during a held double or triple click is safe" {
+    for clicks in [1u64, 2u64, 3u64] {
+        for what in 0u64..7u64 {
+            let r = rig("alpha beta")
+            r.kind("s")
+            for _ in 1u64..clicks { r.click(50.0, 24.0) }
+            r.press(50.0, 24.0)
+            r.w.clipboard = "x"
+            if what == 0u64 { r.key(.Backspace, NO) }
+            if what == 1u64 { r.ch('v', CMD) }
+            if what == 2u64 { r.ch('z', CMD) }
+            if what == 3u64 { r.input(.Preedit { text: "に", cursor_start: 3, cursor_end: 3 }) }
+            if what == 4u64 { r.key(.Left, CMD) }
+            if what == 5u64 { r.ch('x', CMD) }
+            if what == 6u64 { r.key(.Enter, SHIFT) }
+            // Cut with nothing selected leaves the press alone.
+            assert r.s.a.grip is .None || (what == 5u64 && clicks == 1u64)
+            let kept = r.s.a.text.clone()
+            r.input(.Move { x: 5.0, y: 8.0 })
+            r.input(.Up { x: 5.0, y: 8.0 })
+            r.frame()
+            assert r.s.a.text == kept
+            assert r.s.a.hi() <= r.s.a.text.len
+        }
+    }
+}
+
+test "a key during a drag acts on what the drag has selected" {
+    let r = rig("abcdef")
+    r.press(8.0, 8.0)
+    r.input(.Move { x: 32.0, y: 8.0 })
+    r.key(.Backspace, NO)
+    assert r.s.a.text == "aef"
+    r.input(.Up { x: 32.0, y: 8.0 })
+    assert r.now() == (1, 1)
+    let q = rig("aa bb cc")
+    q.click(27.0, 8.0)
+    q.press(27.0, 8.0)
+    q.kind("x")
+    q.input(.Up { x: 27.0, y: 8.0 })
+    assert q.s.a.text == "aa x cc"
+}
+
+test "a stale offset lands on a whole letter inside the text" {
+    let r = rig("a👩‍👩‍👧")
+    let c = ui.Cmds.new<ui.AreaMsg>()
+    let _ = r.s.a.on(ui.AreaMsg { act: .Settle { anchor: 3u64, head: 900u64, up: false } }, mut c)
+    r.frame()
+    assert r.now() == (1, 19)
+}
+
+test "control keys follow the system's own table" {
+    moves(.Left, CTRL, 13, 10)
+    moves(.Right, CTRL, 11, 15)
+    erases(.Backspace, ui.Mods { ctrl: true, opt: true }, 9, "hello  world\ntwo words")
+    erases(.Char { ch: 'h' }, ui.Mods { ctrl: true, opt: true }, 9, "hello  world\ntwo words")
+    let r = rig("cafe\u{301}")
+    r.key(.Backspace, CTRL)
+    assert r.s.a.text == "cafe"
+    r.ch('u', CTRL)
+    assert r.s.a.text == "cafe"
+    r.key(.Tab, OPT)
+    r.ch(39u32, CTRL)
+    r.ch(34u32, CTRL)
+    assert r.s.a.text == "cafe\t'\""
+    let q = rig("a\nb\nc\nd\ne\nf\ng\nh")
+    q.key(.Up, CTRL)
+    assert near(q.s.a.scroll, 16.0) && q.now() == (15, 15)
+    q.key(.Down, CTRL)
+    assert near(q.s.a.scroll, 64.0) && q.now() == (15, 15)
+}
+
+/// Every stop of Option-Right from the start and Option-Left from the end.
+fn words(text: str) -> (Vec<u64>, Vec<u64>) {
+    let right: Vec<u64> = []
+    let left: Vec<u64> = []
+    let p: u64 = 0u64
+    while p < text.len { p = ui.edit_step(text, 0u64, text.len, p, true, .Word); right.push(p) }
+    while p > 0u64 { p = ui.edit_step(text, 0u64, text.len, p, false, .Word); left.push(p) }
+    (move right, move left)
+}
+
+// Read from an NSTextView. Offsets are bytes, so a kana or kanji counts three.
+test "option arrows stop where the Mac's text view stops" {
+    assert words("foo.bar baz") == ([7, 11], [8, 0])
+    assert words("3.14 x") == ([4, 6], [5, 0])
+    assert words("1,000 x") == ([5, 7], [6, 0])
+    assert words("don't, stop") == ([5, 11], [7, 0])
+    assert words("foo:bar baz") == ([3, 7, 11], [8, 4, 0])
+    assert words("www.x.com/y z") == ([9, 11, 13], [12, 10, 0])
+    assert words("a.1 b") == ([1, 3, 5], [4, 2, 0]) || words("a.1 b") == ([1, 3, 5], [4, 1, 0])
+    assert words("foo..bar x") == ([3, 8, 10], [9, 5, 0])
+    assert words("v1.2.3 x") == ([6, 8], [7, 0])
+    assert words("1.5kg x") == ([5, 7], [6, 0])
+    assert words("x += y") == ([1, 3, 4, 6], [5, 3, 2, 0])
+    assert words("$5 x") == ([1, 2, 4], [3, 1, 0])
+    assert words("@foo #bar") == ([4, 9], [6, 1, 0])
+    assert words("a & b * c") == ([1, 5, 9], [8, 4, 0])
+    assert words("--flag x") == ([6, 8], [7, 2, 0])
+    assert words("foo.") == ([3, 4], [0])
+    assert words("日本語のテキストを編集する") == ([9, 12, 24, 27, 33, 39], [33, 27, 24, 12, 9, 0])
+    assert words("a日本b") == ([1, 7, 8], [7, 1, 0])
+}
+
+test "a double click takes one word, one sign or a run of spaces" {
+    assert ui.edit_run("foo.bar baz", 0u64, 11u64, 3u64) == (0, 7)
+    assert ui.edit_run("a   b", 0u64, 5u64, 2u64) == (1, 4)
+    assert ui.edit_run("x ... y", 0u64, 7u64, 3u64) == (3, 4)
+    assert ui.edit_run("x += y", 0u64, 6u64, 2u64) == (2, 3)
+}
+
+fn tabbed(text: str, width: f32) -> ui.TextFlow { let r = rig(text); r.s.a.flow(look(), width, mut r.w.slab.v) }
+
+test "tabs stop every 28 points, and past the last stop they start a line" {
+    let f = tabbed("a\tb\tc", 668.0)
+    assert near(f.x_on(0u64, 2u64), 28.0) && near(f.x_on(0u64, 4u64), 56.0)
+    // 7.8 points a letter: fifty of them end at 390, past the last stop at 336.
+    let g = tabbed("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\tand\tthen", 668.0)
+    assert g.lines.len() == 2
+    assert g.lines[0].end == 50 && g.lines[1].tabs
+    assert near(g.x_on(1u64, 51u64), 28.0) && near(g.x_on(1u64, 55u64), 56.0)
+    let many = tabbed("a\ta\ta\ta\ta\ta\ta\ta\ta\ta\ta\ta\ta\ta\ta\ta\tz", 668.0)
+    assert many.lines.len() == 2 && many.lines[0].end == 25
+    assert near(many.x_on(0u64, 24u64), 336.0) && near(many.x_on(1u64, 26u64), 28.0)
+    // A stop beyond the edge starts a line too, and a line too narrow for one still ends.
+    let thin = tabbed("aaaaaaaaaaaaaaaaaaaaaaaaa\t\tx", 200.0)
+    assert thin.lines.len() == 2 && near(thin.x_on(0u64, 26u64), 196.0) && near(thin.x_on(1u64, 27u64), 28.0)
+    assert tabbed("\t\t\t", 10.0).lines.len() == 3
+}
+
+test "tabs never lose their width" {
+    for lead in 0u64..60u64 {
+        let text = ""
+        for _ in 0u64..lead { text.push("w") }
+        text.push("\tand\tthen")
+        let f = tabbed(text, 400.0)
+        for l in f.lines { for i in l.first..l.first + l.count - 1u64 { assert f.xs[i + 1u64] > f.xs[i] } }
+    }
+}
+
+test "VoiceOver finds a named text area with its text" {
+    let r = rig("hi")
+    assert r.w.spoken(.TextArea, "Message\nAsk") == .Some("hi")
+    r.kind("!")
+    assert r.w.spoken(.TextArea, "Message\nAsk") == .Some("hi!")
+}
+
+fn Rig.host(mut r: Rig, kind: u32, mods: u32, a: i32, b: i32) {
+    let _ = ui.engine.dispatch_host_event_with(ui.engine.HostEvent { kind, mods, a, b, t_ns: 0u64 }, mut r.w, mut r.s, draw, on)
+    r.frame()
+}
+fn Rig.right(mut r: Rig, x: i32, y: i32) { r.host(ui.engine.EV_DOWN, 1u32 << ui.engine.BUTTON_SHIFT, x * 16, y * 16) }
+
+/// The commands of the menu that is waiting to open, and whether it opens at the pointer.
+fn menu_of(r: Rig) -> (Vec<ui.MenuNode>, bool) {
+    if r.w.menus.errands.len() != 1u64 { return ([], false) }
+    match r.w.menus.errands[0] {
+        .Popup { wire, pointer, .. } => (ui.decode_menu(wire.view_of()) catch { _ => [] }, pointer is .Some(_))
+        _ => ([], false)
+    }
+}
+
+test "a right click selects the word under it and opens Cut, Copy and Paste there" {
+    let r = rig("hello big")
+    r.right(60, 8)
+    assert r.now() == (6, 9)
+    let (items, there) = menu_of(r)
+    assert there && items == [ui.MenuNode.Standard { command: .Cut }, ui.MenuNode.Standard { command: .Copy }, ui.MenuNode.Standard { command: .Paste }]
+    // The command comes back as the key it stands for.
+    r.host(ui.engine.EV_MENU, ui.engine.ANSWER_POPUP, 0, r.w.menus.popup_token.to_i32())
+    r.ch('x', CMD)
+    assert r.s.a.text == "hello " && r.w.clipboard == "big"
+}
+
+test "a right click on the selection keeps it, and one from elsewhere takes the keyboard" {
+    let r = rig("hello big")
+    r.at(2, 8)
+    r.right(30, 8)
+    assert r.now() == (2, 8)
+    let q = rig("hello big")
+    q.input(.Focus { id: ui.Id.none() })
+    q.right(10, 8)
+    assert q.w.eph.focus == ui.Id.root().child("t") && q.s.a.focused
+}
+
+test "the menu keys open the menu on the selection" {
+    for (key, mods) in [(ui.KeyIn.F { n: 10u8 }, SHIFT), (ui.KeyIn.Enter, CTRL)] {
+        let r = rig("hello big")
+        r.at(1, 4)
+        r.key(key, mods)
+        assert r.now() == (1, 4) && r.s.a.text == "hello big"
+        let (items, there) = menu_of(r)
+        assert items.len() == 3 && !there
+    }
 }

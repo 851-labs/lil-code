@@ -182,13 +182,17 @@ static void push_button(uint64_t host, NSView *view, NSEvent *e, uint32_t kind) 
 - (void)paste:(id)sender { (void)sender; [self pushCommand:'v' shift:false]; }
 - (void)selectAll:(id)sender { (void)sender; [self pushCommand:'a' shift:false]; }
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
-    if (item.action == @selector(copy:) || item.action == @selector(selectAll:)) return YES;
+    if (item.action == @selector(selectAll:)) return YES;
+    if (item.action == @selector(paste:) && ![NSPasteboard.generalPasteboard availableTypeFromArray:@[ NSPasteboardTypeString ]]) return NO;
     BORROW_SHELL(s, self.shellHandle);
     if (!s) return NO;
     pthread_mutex_lock(&s->mu);
     bool editing = s->ime_cursor.active != 0u;
+    bool selected = s->ime_cursor.sel_end != s->ime_cursor.sel_start;
     pthread_mutex_unlock(&s->mu);
-    return editing;
+    // Text outside an editor can be selected too, and only the app knows whether it is.
+    if (item.action == @selector(copy:)) return !editing || selected;
+    return editing && (selected || item.action != @selector(cut:));
 }
 @end
 
