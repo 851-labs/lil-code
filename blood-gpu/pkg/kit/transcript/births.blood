@@ -1,4 +1,10 @@
 /// When each word of an answer appeared, so that new ones can fade in.
+///
+/// A row keeps a short list of births. Each one says that the text from the birth before it up to byte `end`
+/// appeared at `at`, so the list is in order and covers the whole text. An answer comes in lumps: `add_births`
+/// spreads the words of a lump over a moment in the future, and `appeared` keeps back those whose time hasn't
+/// come. Every lump makes the document again from its Markdown, which can also change text above the end, and
+/// `carry` moves the births along so that words already there never fade in twice.
 namespace kit.transcript
 
 const FADE: u64 = 360_000_000
@@ -15,16 +21,23 @@ fn carry(births: Vec<Birth>, a: str, b: str) -> (Vec<Birth>, u64) {
     let i: u64 = 0
     let j: u64 = 0
     while i < x.len && j < y.len {
-        if x[i] == y[j] { i += 1; j += 1 }
-        else if is_markup(x[i]) { i += 1 }
-        else if y[j] == 32 || y[j] == 9 || y[j] == 10 { j += 1 }
-        else {
-            let .Some((a, b)) = meets(x, y, i, j) else { break }
-            i = a
-            j = b
+        if x[i] == y[j] {
+            i += 1
+            j += 1
+        } else if is_markup(x[i]) {
+            i += 1
+        } else if y[j] == ' ' || y[j] == '\t' || y[j] == '\n' {
+            j += 1
+        } else {
+            let .Some((after_x, after_y)) = meets(x, y, i, j) else { break }
+            i = after_x
+            j = after_y
         }
         while next < births.len() && births[next].end.to_u64() <= i {
-            if j.to_u32() > last { last = j.to_u32(); out.push(Birth { end: last, at: births[next].at }) }
+            if j.to_u32() > last {
+                last = j.to_u32()
+                out.push(Birth { end: last, at: births[next].at })
+            }
             next += 1
         }
     }
@@ -47,7 +60,10 @@ priv fn alike(x: [u8], y: [u8], i: u64, j: u64) -> bool {
     true
 }
 fn is_markup(c: u8) -> bool {
-    c == 32 || c == 10 || c == 33 || c == 35 || c == 40 || c == 41 || c == 42 || c == 45 || c == 58 || c == 62 || c == 91 || c == 93 || c == 95 || c == 96 || c == 124 || c == 126
+    match c {
+        ' ' | '\n' | '!' | '#' | '(' | ')' | '*' | '-' | ':' | '>' | '[' | ']' | '_' | '`' | '|' | '~' => true
+        _ => false
+    }
 }
 
 /// Gives every word after byte `kept` its own moment, close together when many came at once.
@@ -68,7 +84,10 @@ fn add_births(mut births: Vec<Birth>, value: str, kept: u64, now: u64) {
     // However much arrives, all of it has appeared soon after.
     let at = if births.is_empty() { now } else { std.num.max(now, births[births.len() - 1].at) }
     let step = std.num.clamp((std.num.max(at, now + CATCH_UP) - at) / ends.len(), 500_000, 30_000_000)
-    for end in ends { at += step; births.push(Birth { end: end.to_u32(), at }) }
+    for end in ends {
+        at += step
+        births.push(Birth { end: end.to_u32(), at })
+    }
 }
 
 test "words stay when a link far above gets its address" {

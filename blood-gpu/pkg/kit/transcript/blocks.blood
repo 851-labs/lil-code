@@ -1,16 +1,24 @@
-/// Lays out the blocks of a document: prose, code and tables.
+/// Lays out the blocks of a document: prose and code. Tables are in `table.blood`.
 namespace kit.transcript
 
-/// The lines of `t` that come out taller: all of them in a heading's font, or those with code in them.
-/// The last line of a text is not one of them, nor is one that another script made taller already.
-fn taller_lines(t: ui.RichText, piece: Piece, heading: bool, ends: bool) -> u64 {
-    let n = t.lines.len()
+/// Where blocks go in a row, and the document they are from. Text past byte `limit` has not appeared.
+struct Column { doc: view Doc, x: f32 = 0.0, w: f32, limit: u32 = std.u32.MAX }
+
+@derive(Copy) enum Weight { Plain, Heading }
+/// Which of the first `count` lines of `t` come out taller: all of them in a heading's font, or those with
+/// code in them. One that another script made taller already is not among them.
+fn taller_lines(t: ui.RichText, piece: Piece, count: u64, weight: Weight) -> u64 {
     let out: u64 = 0
-    for l in 0..std.num.min(64, if ends { n - 1 } else { n }) {
+    // An empty cell of a table has no spans, and no lines to ask about.
+    if piece.spans.is_empty() { return out }
+    let usual = line_height(piece.spans[0].font.size_pt) + 0.01
+    for l in 0..std.num.min(64, count) {
         let line = t.lines[l]
-        if !t.extra.is_empty() && t.extra[l * 2 + 2] - t.extra[l * 2] > line_height(piece.spans[0].font.size_pt) + 0.01 { continue }
-        let on = heading
-        for r in line.first.to_u64()..line.last.to_u64() { if piece.spans[t.runs[r].span.to_u64()].mark & MARK_CHIP != 0 { on = true } }
+        if !t.extra.is_empty() && t.extra[l * 2 + 2] - t.extra[l * 2] > usual { continue }
+        let on = weight is .Heading
+        for r in line.first.to_u64()..line.last.to_u64() {
+            if piece.spans[t.runs[r].span.to_u64()].mark & MARK_CHIP != 0 { on = true }
+        }
         if on { out |= 1u64 << l }
     }
     out
@@ -34,13 +42,15 @@ fn written(t: ui.RichText, start: u32, limit: u32) -> u64 {
     n
 }
 
-/// Lays out blocks `from..to` below `y`, and answers where they end. Text past `limit` has not appeared.
-fn lay_blocks<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, doc: Doc, from: u64, to: u64, x: f32, y: f32, w: f32, limit: u32) -> f32 {
+/// Lays out blocks `from..to` below `y`, and answers where they end.
+fn lay_blocks<Msg>(
+    mut v: ui.View<Msg>, s: State, mut shown: Shown, c: Column, from: u64, to: u64, y: f32,
+) -> f32 {
     let id = s.rows[shown.row].id
     let at = y
     for i in from..to {
-        let b = doc.blocks[i]
-        if i > from && b.first < b.last && doc.pieces[b.first].start >= limit { break }
+        let b = c.doc.blocks[i]
+        if i > from && b.first < b.last && c.doc.pieces[b.first].start >= c.limit { break }
         // Panels start on whole points.
         if b.before == BESIDE_CODE { at = std.f32.ceil(at) }
         if i > from { at += b.before }
@@ -48,36 +58,34 @@ fn lay_blocks<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, doc: Doc, fr
         match b.kind {
             .Prose { size } => {
                 // The text goes on up to the next panel of code.
-                let ends = i + 1 == to || doc.blocks[i + 1].kind is .Code { .. }
-                let (k, t) = text_for(mut v, doc, key, b.first, w - b.indent)
-                let lines = written(t, doc.pieces[b.first].start, limit)
-                let body = Body { block: i, piece: b.first, key: k, x: x + b.indent, y: at, w: w - b.indent, pitch: line_height(size), baseline: prose_baseline(size), tall: taller_lines(t, doc.pieces[b.first], b.heading, ends), more: rounded_more(size), lines, text: move t }
+                let ends = i + 1 == to || c.doc.blocks[i + 1].kind is .Code { .. }
+                let body = prose(mut v, c, i, key, size, ends)
+                body.y = at
                 at += body.height()
                 shown.bodies.push(move body)
             }
             .Detail => {
-                let (k, t) = text_for(mut v, doc, key, b.first, w)
-                let lines = t.lines.len()
-                let body = Body { block: i, piece: b.first, key: k, x, y: at + 3.0, w, pitch: CODE_LINE, baseline: code_baseline(), lines, text: move t }
+                let (k, t) = text_for(mut v, c.doc, key, b.first, c.w)
+                let body = Body {
+                    block: i, piece: b.first, key: k, x: c.x, y: at + 3.0, w: c.w, pitch: CODE_LINE
+                    baseline: code_baseline(), lines: t.lines.len(), text: move t
+                }
                 at += body.height() + 9.0
                 shown.bodies.push(move body)
             }
             .Listing => {
-                let (k, t) = text_for(mut v, doc, key, b.first, w)
-                let small = s.page.small
-                let pitch = if small { SMALL_LINE } else { CODE_LINE }
-                let hang: f32 = if t.lines.len() > 1 && !small { HANG } else { 0.0 }
-                if hang > 0.0 { v.keep_rich(k, move t); let (narrow, parts) = text_for(mut v, doc, key, b.first, w - HANG); k = narrow; t = move parts }
-                let lines = std.num.max(1, t.lines.len())
-                let body = Body { block: i, piece: b.first, key: k, x, y: at, w, pitch, baseline: if small { SMALL_BASE } else { code_baseline() }, hang, lines: t.lines.len(), text: move t }
-                at += lines.to_f32() * pitch
+                let body = listing(mut v, c, i, key, s.page.small)
+                body.y = at
+                at += std.num.max(1, body.lines).to_f32() * body.pitch
                 shown.bodies.push(move body)
             }
-            .Code { .. } => { at = lay_code(mut v, s, mut shown, doc, i, key, x, at, w, limit) }
-            .Table { columns } => { at = lay_table(mut v, mut shown, doc, i, key, columns.view_of(), x, at, w, limit) }
+            .Code { .. } => { at = lay_code(mut v, s, mut shown, c, i, key, at) }
+            .Table { columns } => { at = lay_table(mut v, mut shown, c, i, key, columns.view_of(), at) }
             .Rule => {
                 let line = line_height(kit.BODY)
-                shown.marks.push(Mark { x: x + b.indent, y: std.f32.floor(at + line / 2.0), w: w - b.indent, h: 1.0 })
+                shown.marks.push(Mark {
+                    x: c.x + b.indent, y: std.f32.floor(at + line / 2.0), w: c.w - b.indent, h: 1.0
+                })
                 at += line
             }
         }
@@ -85,111 +93,53 @@ fn lay_blocks<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, doc: Doc, fr
     at
 }
 
-fn lay_code<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, doc: Doc, i: u64, key: u64, x: f32, y: f32, w: f32, limit: u32) -> f32 {
-    let b = doc.blocks[i]
+/// A block of prose. `ends` is whether its last line is the last of the text.
+priv fn prose<Msg>(mut v: ui.View<Msg>, c: Column, i: u64, key: u64, size: f32, ends: bool) -> Body {
+    let b = c.doc.blocks[i]
+    let piece = c.doc.pieces[b.first]
+    let w = c.w - b.indent
+    let (k, t) = text_for(mut v, c.doc, key, b.first, w)
+    let count = t.lines.len() - if ends { 1 } else { 0 }
+    Body {
+        block: i, piece: b.first, key: k, x: c.x + b.indent, y: 0.0, w
+        pitch: line_height(size), baseline: prose_baseline(size), more: rounded_more(size)
+        tall: taller_lines(t, piece, count, if b.heading { .Heading } else { .Plain })
+        lines: written(t, piece.start, c.limit), text: move t
+    }
+}
+/// A block of what a command printed. Lines that go on hang a little further in, unless it is `small`.
+priv fn listing<Msg>(mut v: ui.View<Msg>, c: Column, i: u64, key: u64, small: bool) -> Body {
+    let piece = c.doc.blocks[i].first
+    let (k, t) = text_for(mut v, c.doc, key, piece, c.w)
+    let hang: f32 = if t.lines.len() > 1 && !small { HANG } else { 0.0 }
+    if hang > 0.0 {
+        v.keep_rich(k, move t)
+        let (narrow, parts) = text_for(mut v, c.doc, key, piece, c.w - HANG)
+        k = narrow
+        t = move parts
+    }
+    let (pitch, baseline) = if small { (SMALL_LINE, SMALL_BASE) } else { (CODE_LINE, code_baseline()) }
+    Body { block: i, piece, key: k, x: c.x, y: 0.0, w: c.w, pitch, baseline, hang, lines: t.lines.len(), text: move t }
+}
+
+fn lay_code<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, c: Column, i: u64, key: u64, y: f32) -> f32 {
+    let piece = c.doc.blocks[i].first
     let wrapped = s.wrapped.contains(key)
-    let room = w - 40.0
-    let (k, t) = text_for(mut v, doc, key, b.first, if wrapped { room } else { 1.0e8 })
-    let lines = written(t, doc.pieces[b.first].start, limit)
+    let room = c.w - 40.0
+    let (k, t) = text_for(mut v, c.doc, key, piece, if wrapped { room } else { 1.0e8 })
+    let lines = written(t, c.doc.pieces[piece].start, c.limit)
     let most = std.f32.max(0.0, t.width - room)
     let slide = std.f32.min(most, s.slid.lookup(key) ?? 0.0)
-    let body = Body { block: i, piece: b.first, key: k, x: x + 20.0, y: y + 48.0, w: room, slide, clip: true, pitch: CODE_LINE, baseline: code_baseline(), lines, text: move t }
-    let h = body.height() + 62.0
+    let body = Body {
+        block: i, piece, key: k, x: c.x + 20.0, y: y + PANEL_BAR, w: room, slide, clip: true
+        pitch: CODE_LINE, baseline: code_baseline(), lines, text: move t
+    }
+    let h = body.height() + PANEL_BAR + 14.0
     // Wrapping opens the panel. While the answer is written, the whole row opens instead.
-    let sprung = if !s.still && !s.rows[shown.row].is_fresh(v.now_ns) && (wrapped || most > 0.0) { v.spring("code$key", h, ui.motion.REFLOW) } else { h }
+    let opens = !s.still && !s.rows[shown.row].is_fresh(v.now_ns) && (wrapped || most > 0.0)
+    let sprung = if opens { v.spring("code$key", h, ui.motion.REFLOW) } else { h }
     if (sprung - h).abs() > 0.1 { shown.busy = true }
     shown.panels.push(Panel { block: i, body: shown.bodies.len(), y, h: sprung, key, wrapped, most })
     shown.bodies.push(move body)
     y + sprung
-}
-
-/// The narrowest and the best width of each column, in pairs.
-fn measure_columns<Msg>(mut v: ui.View<Msg>, doc: Doc, b: Block, n: u64) -> ui.RichText {
-    let kept = ui.RichText { extra: Vec.filled(n * 2, 44.0) }
-    for c in 0..n { kept.extra[c * 2 + 1] = 80.0 }
-    for p in b.first..b.last {
-        let c = (p - b.first) % n
-        let piece = doc.pieces[p]
-        let value = doc.piece_text(piece)
-        let line = v.wrap_rich(value, piece.spans, 1.0e8)
-        if !line.exact { kept.exact = false }
-        let wide = std.f32.ceil(line.width) + 1.0
-        kept.extra[c * 2 + 1] = std.f32.max(kept.extra[c * 2 + 1], std.f32.min(COLUMN, wide))
-        let short = wide
-        if p >= b.first + n && value.contains(" ") {
-            // The longest word has to fit.
-            let words = v.wrap_rich(value, piece.spans, 1.0)
-            let longest: f32 = 0.0
-            for word in std.text.split_whitespace(value) { longest = std.f32.max(longest, v.measure_text(word, piece.spans[0].font)) }
-            if !words.exact { kept.exact = false }
-            short = std.f32.ceil(longest) + 2.0
-        }
-        kept.extra[c * 2] = std.f32.max(kept.extra[c * 2], std.f32.min(128.0, short))
-    }
-    move kept
-}
-
-/// Shares `width` between columns: everyone gets its narrowest width first, and what is left goes where
-/// it saves lines. Answers a width and the gap after it, in pairs.
-fn fit_columns(sizes: [f32], width: f32) -> Vec<f32> {
-    let n = sizes.len / 2
-    let spaces = (n - 1).to_f32()
-    let gaps = std.f32.min(22.0 * spaces, std.f32.floor(width * std.f32.min(0.03 * spaces, 0.18)))
-    let room = std.f32.max(1.0, std.f32.floor(width) - gaps)
-    let least: f32 = 0.0
-    let best: f32 = 0.0
-    for c in 0..n { least += sizes[c * 2]; best += sizes[c * 2 + 1] }
-    let out: Vec<f32> = []
-    for c in 0..n {
-        if c + 1 == n { out.push(room); out.push(0.0); break }
-        let left = (n - c).to_f32()
-        let gap = std.f32.ceil(gaps / (left - 1.0))
-        let low = sizes[c * 2]
-        let high = sizes[c * 2 + 1]
-        let size = if room >= best { high + (room - best) / left }
-            else if room <= least { low * room / least }
-            else { low + (high - low) * (room - least) / (best - least) }
-        let given = std.f32.max(1.0, std.f32.floor(size))
-        out.push(given)
-        out.push(gap)
-        gaps -= gap
-        room -= given
-        least -= low
-        best -= high
-    }
-    move out
-}
-
-fn lay_table<Msg>(mut v: ui.View<Msg>, mut shown: Shown, doc: Doc, i: u64, key: u64, columns: [text.CellAlignment], x: f32, y: f32, w: f32, limit: u32) -> f32 {
-    let b = doc.blocks[i]
-    let n = columns.len
-    if n == 0 { return y }
-    let hash = key
-    for p in b.first..b.last { hash = mix(hash, doc.pieces[p].hash) }
-    let sizes = match v.take_rich(hash) { .Some(t) => move t, .None => measure_columns(mut v, doc, b, n) }
-    let fit = fit_columns(sizes.extra.view_of(), w)
-    v.keep_rich(hash, move sizes)
-    let rows = (b.last - b.first) / n
-    let at = y
-    for r in 0..rows {
-        let first = b.first + r * n
-        if r > 0 && doc.pieces[first].start >= limit { break }
-        if r > 0 { at += 8.0 }
-        let left = x
-        let tall = line_height(kit.BODY)
-        for c in 0..n {
-            let width = fit[c * 2]
-            let (k, t) = text_for(mut v, doc, mix(key, first + c), first + c, width)
-            let align: f32 = match columns[c] { .Center => 0.5, .Right => 1.0, _ => 0.0 }
-            let lines = t.lines.len()
-            let body = Body { block: i, piece: first + c, key: k, x: left, y: at, w: width, pitch: line_height(kit.BODY), baseline: prose_baseline(kit.BODY), tall: taller_lines(t, doc.pieces[first + c], r == 0 || c == 0, false), more: rounded_more(kit.BODY), align, lines, text: move t }
-            tall = std.f32.max(tall, body.height())
-            shown.bodies.push(move body)
-            left += width + fit[c * 2 + 1]
-        }
-        at += tall
-        if r > 0 { at += 9.0 }
-        if r + 1 < rows { shown.marks.push(Mark { x, y: at, w, h: 1.0, faint: r > 0 }); at += 1.0 }
-    }
-    at
 }

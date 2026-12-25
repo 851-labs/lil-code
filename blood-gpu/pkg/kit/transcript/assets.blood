@@ -39,7 +39,10 @@ fn is_web(link: str) -> bool {
     let low = std.text.lower(link)
     let from: u64 = if low.starts_with("https://") { 8 } else if low.starts_with("http://") { 7 } else { return false }
     let end = from
-    while end < b.len && b[end] != 47 && b[end] != 63 && b[end] != 35 { if b[end] == 64 { return false }; end += 1 }
+    while end < b.len && b[end] != '/' && b[end] != '?' && b[end] != '#' {
+        if b[end] == '@' { return false }
+        end += 1
+    }
     end > from && b[from] != 58
 }
 
@@ -56,7 +59,9 @@ pub fn Doc.reply(source: str, assets: Assets) -> Doc {
         for p in block.first..block.last {
             for i in 0..d.pieces[p].spans.len() {
                 let mark = d.pieces[p].spans[i].mark
-                if link_of(mark) is .Some(link) && targets[link.to_u64()] is .None { d.pieces[p].spans[i].mark = (mark & 0xF0) | plain.code() }
+                if link_of(mark) is .Some(link) && targets[link.to_u64()] is .None {
+                    d.pieces[p].spans[i].mark = (mark & 0xF0) | plain.code()
+                }
             }
         }
     }
@@ -91,7 +96,11 @@ priv fn Doc.make_room(mut d: Doc, targets: Vec<Option<Target>>) {
     if places.is_empty() { return }
     let out = ""
     let at: u64 = 0
-    for place in places { out.push(d.text[at..place]); out.push(ICON_ROOM); at = place }
+    for place in places {
+        out.push(d.text[at..place])
+        out.push(ICON_ROOM)
+        at = place
+    }
     out.push(d.text[at..])
     d.text = move out
 }
@@ -99,7 +108,9 @@ priv fn Doc.make_room(mut d: Doc, targets: Vec<Option<Target>>) {
 /// A quiet line about the conversation.
 pub fn Doc.note(value: str) -> Doc {
     let d = Doc { text: value.clone() }
-    d.push_piece(0, value.len(), [ui.RichSpan { end: value.len().to_u32(), font: plain_font(), mark: Ink.Secondary.code() }])
+    d.push_piece(
+        0, value.len(), [ui.RichSpan { end: value.len().to_u32(), font: plain_font(), mark: Ink.Secondary.code() }],
+    )
     d.blocks.push(Block { kind: .Prose(kit.BODY), first: 0, last: 1 })
     move d
 }
@@ -118,15 +129,23 @@ test "only granted links open" {
     let _ = a.pictures.insert("lake")
     assert a.target("document:Notes.txt") == .Some(Target.File("Notes.txt")) && a.target("document:Other.txt") is .None
     assert a.target("asset:lake") == .Some(Target.Picture("lake")) && a.target("asset:sea") is .None
-    for link in ["https://example.com", "HTTP://example.com/a?b#c", "https://example.com:8080"] { assert a.target(link) is .Some(.Web(_)) }
-    for link in ["file:///etc/hosts", "javascript:alert(1)", "https://", "https://me@example.com", "https://a:b@example.com/", "https://exa mple.com", "example.com", ""] { assert a.target(link) is .None }
+    for link in ["https://example.com", "HTTP://example.com/a?b#c", "https://example.com:8080"] {
+        assert a.target(link) is .Some(.Web(_))
+    }
+    for link in [
+        "file:///etc/hosts", "javascript:alert(1)", "https://", "https://me@example.com", "https://a:b@example.com/"
+        "https://exa mple.com", "example.com", ""
+    ] {
+        assert a.target(link) is .None
+    }
 }
 
 test "a link nobody granted is plain words, and an image keeps room for its icon" {
     let a = Assets {}
     let _ = a.pictures.insert("lake")
     let d = Doc.reply("See [one](document:no) and [two](asset:lake), then [three](https://example.com).\n\nEnd", a)
-    assert d.text == "See one and ${ICON_ROOM}two, then three.\nEnd" || d.text == "See one and ${ICON_ROOM}two, then three.\n\nEnd"
+    assert d.text == "See one and ${ICON_ROOM}two, then three.\nEnd"
+        || d.text == "See one and ${ICON_ROOM}two, then three.\n\nEnd"
     let links: Vec<u32> = []
     for p in d.pieces {
         assert p.spans[p.spans.len() - 1].end == p.end - p.start

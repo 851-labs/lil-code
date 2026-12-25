@@ -39,7 +39,22 @@ fn Body.base(b: Body, l: u64) -> f32 { std.f32.ceil((b.y + b.exact_base(l)) * 2.
 /// Something that isn't text: a rule, or the line under a table's row.
 @derive(Copy) struct Mark { x: f32, y: f32, w: f32, h: f32, faint: bool = false }
 /// A line of work, and how far its children have opened. `y` is from the section it is in.
-@derive(Copy) struct Spot { line: u64, y: f32, h: f32, inside: f32 = 0.0, natural: f32 = 0.0, open: f32 = 0.0, first: u64 = 0, last: u64 = 0, strip: u64 = 0, most: f32 = 0.0, down: f32 = 0.0 }
+@derive(Copy) struct Spot {
+    line: u64
+    y: f32
+    h: f32
+    /// How far it has opened, how tall its children are, and how much of that shows.
+    open: f32 = 0.0
+    natural: f32 = 0.0
+    inside: f32 = 0.0
+    /// Its text, as bodies of the row.
+    first: u64 = 0
+    last: u64 = 0
+    /// For a strip of images: its key, how far it can move, and its place in the row.
+    strip: u64 = 0
+    most: f32 = 0.0
+    down: f32 = 0.0
+}
 
 struct Shown {
     row: u64
@@ -78,84 +93,11 @@ fn Shown.doc(shown: Shown, s: State) -> view Doc {
 
 fn mix(a: u64, b: u64) -> u64 { std.hash.mix64(a ^ std.hash.mix64(b)) }
 
-/// How much of the row's last line sits under a group, beside its rule, while that folds.
-priv fn Row.tail<Msg>(row: Row, mut v: ui.View<Msg>) -> f32 {
-    let n = row.lines.len()
-    if !(row.shape is .Work) || n < 2 || !row.lines[n - 1].child { return 0.0 }
-    // The last line that shows. One that is closed hides the lines up to its end.
-    let last: u64 = 0
-    let i: u64 = 0
-    while i < n { last = i; i = if row.lines[i].open { i + 1 } else { std.num.max(row.lines[i].end, i + 1) } }
-    let shut = !row.lines[last].child
-    std.num.clamp(v.spring("tail${row.id}", if shut { 0.0 } else { 1.0 }, ui.motion.REFLOW), 0.0, 1.0)
-}
 /// The space between row `index` and the one above it.
 priv fn gap_above<Msg>(mut v: ui.View<Msg>, s: State, index: u64) -> f32 {
     let above = s.rows[index - 1]
     let gap = gap_between(above.shape, s.rows[index].shape)
     if above.shape is .Work && !(s.rows[index].shape is .Prompt) { gap + (10.0 - gap) * above.tail(mut v) } else { gap }
-}
-
-/// Lays out lines of work `from..to` and answers where they end. `after` is how indented the line above is.
-priv fn lay_lines<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, doc: Doc, from: u64, to: u64, base: f32, top: f32, w: f32, first_gap: bool) -> f32 {
-    let row = s.rows[shown.row]
-    let y: f32 = 0.0
-    let i = from
-    // How much of the line above was indented, while it folds.
-    let indented: f32 = if first_gap { -1.0 } else { 0.0 }
-    while i < to {
-        let line = row.lines[i]
-        if line.is_text() {
-            let detail = doc.blocks[line.first].kind is .Detail
-            if !detail { y += if i > from { 15.0 - 5.0 * std.f32.max(0.0, indented) } else if first_gap { 15.0 } else { 0.0 } }
-            let x = if line.leads { 22.0 } else if detail { if line.child { 48.0 } else { 24.0 } } else { 0.0 }
-            let start = shown.bodies.len()
-            let from_y = base + top + y
-            let tall = lay_blocks(mut v, s, mut shown, doc, line.first, line.last, x, from_y + if line.leads { 1.0 } else { 0.0 }, w - x, std.u32.MAX) - from_y - if line.leads { 3.0 } else { 0.0 }
-            let end = y + std.f32.ceil(tall - 0.01)
-            shown.spots.push(Spot { line: i, y, h: end - y, first: start, last: shown.bodies.len() })
-            y = end
-            indented = if line.child { 1.0 } else { 0.0 }
-            i = line.end
-            continue
-        }
-        if line.is_strip() {
-            y += if i > from { 15.0 - 5.0 * std.f32.max(0.0, indented) } else if first_gap { 11.0 } else { 0.0 }
-            shown.spots.push(Spot { line: i, y, h: STRIP_H, down: base + top + y, strip: strip_key(row.id, line, i), most: std.f32.max(0.0, strip_width(line.pictures) - w + STRIP_X), first: shown.bodies.len(), last: shown.bodies.len() })
-            y += STRIP_H
-            indented = 0.0
-            i = line.end
-            continue
-        }
-        if i > from {
-            y += if line.child { 15.0 * (1.0 - std.f32.max(0.0, indented)) } else { 15.0 - 5.0 * std.f32.max(0.0, indented) }
-        } else if first_gap { y += if line.child { 5.0 } else { 15.0 } }
-        let h: f32 = if line.leads { 26.0 } else if line.child { 33.0 } else { 23.0 }
-        let has = line.end > i + 1
-        let open = if s.still { if has && line.open { 1.0 } else { 0.0 } } else if has { v.spring(if line.id != 0 { "open${line.id}" } else { "open${row.id}-$i" }, if line.open { 1.0 } else { 0.0 }, ui.motion.REFLOW) } else { 0.0 }
-        if has && (open - if line.open { 1.0 } else { 0.0 }).abs() > 0.001 { shown.busy = true }
-        let at = shown.spots.len()
-        shown.spots.push(Spot { line: i, y, h, open })
-        y += h
-        if open > 0.002 {
-            let first = shown.bodies.len()
-            let natural = lay_lines(mut v, s, mut shown, doc, i + 1, line.end, base + top, y, w, true)
-            shown.spots[at].inside = natural * open
-            shown.spots[at].natural = natural
-            shown.spots[at].first = first
-            shown.spots[at].last = shown.bodies.len()
-            let until = base + top + y + natural * open
-            for k in first..shown.bodies.len() { if shown.bodies[k].until > until { shown.bodies[k].until = until } }
-            y += natural * open
-            let last = row.lines[line.end - 1]
-            indented = if last.child { open } else { 0.0 }
-        } else {
-            indented = 0.0
-        }
-        if line.child { indented = 1.0 }
-        i = line.end
-    }
-    y
 }
 
 /// Lays out one row. Its place in the window comes later.
@@ -170,10 +112,11 @@ fn lay_row<Msg>(mut v: ui.View<Msg>, s: State, f: Frame, index: u64) -> Shown {
         match row.shape {
             .Prompt => lay_prompt(mut v, s, mut shown, doc, w)
             .Reply | .Note | .Code => {
-                let limit = appeared(row, v.now_ns, v.springs.pref)
-                std.f32.max(23.0, std.f32.ceil(lay_blocks(mut v, s, mut shown, doc, 0, doc.blocks.len(), 0.0, 0.0, w, limit)))
+                let c = Column { doc, w, limit: appeared(row, v.now_ns, v.springs.pref) }
+                let end = lay_blocks(mut v, s, mut shown, c, 0, doc.blocks.len(), 0.0)
+                std.f32.max(TEXT_LINE, std.f32.ceil(end))
             }
-            .Work => lay_lines(mut v, s, mut shown, doc, 0, row.lines.len(), 0.0, 0.0, w, false)
+            .Work => lay_lines(mut v, s, mut shown, Column { doc, w }, 0, row.lines.len(), 0.0)
             .Actions => 26.0
             .Status => 28.0
             .Card => if row.card is .Some(card) { card.height(mut v, w) } else { 0.0 }
@@ -226,7 +169,10 @@ fn appeared(row: Row, now: u64, pref: ui.MotionPref) -> u32 {
     let n = row.births.len()
     if n == 0 || !(pref is .Full) || row.births[n - 1].at <= now { return std.u32.MAX }
     let end: u32 = 0
-    for b in row.births { if b.at > now { break }; end = b.end }
+    for b in row.births {
+        if b.at > now { break }
+        end = b.end
+    }
     std.num.max(end, 1)
 }
 
@@ -242,7 +188,10 @@ priv fn lay_prompt<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, doc: Do
         reach = std.f32.max(reach, line.w + if wraps { v.measure_text(" ", plain_font()) } else { 0.0 })
     }
     let wide = std.f32.min(most, std.f32.ceil(reach) + 1.0)
-    let body = Body { block: 0, piece: 0, key: k, x: w - wide - 16.0, y: 6.0, w: wide + 1.0, pitch: line_height(kit.BODY), baseline: prose_baseline(kit.BODY), lines, text: move t }
+    let body = Body {
+        block: 0, piece: 0, key: k, x: w - wide - 16.0, y: 6.0, w: wide + 1.0
+        pitch: line_height(kit.BODY), baseline: prose_baseline(kit.BODY), lines, text: move t
+    }
     let h = std.f32.ceil(body.height()) + 13.0
     shown.bubble = ui.Rect.new(w - wide - 32.0, 0.0, wide + 32.0, h)
     shown.whole = shown.bubble
@@ -252,5 +201,8 @@ priv fn lay_prompt<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, doc: Do
 
 fn Shown.give_back<Msg>(move shown: Shown, mut v: ui.View<Msg>) {
     let Shown { bodies, .. } = move shown
-    for b in move bodies { let Body { key, text, .. } = move b; v.keep_rich(key, move text) }
+    for b in move bodies {
+        let Body { key, text, .. } = move b
+        v.keep_rich(key, move text)
+    }
 }

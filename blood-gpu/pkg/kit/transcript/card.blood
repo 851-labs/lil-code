@@ -48,7 +48,9 @@ fn draw_card(mut v: ui.View<Msg>, g: Ground, r: RowArt, c: Card) {
     let footer = c.footer(mut v, w)
     let at = kit.open_at(mut v, "card", r.x, r.y)
     let size = ui.Box { w: .Fixed(w), h: .Fixed(h), justify: .SpaceBetween }
-    let card = v.open_col("all", ui.Box { style: v.style(ui.Style { bg: .Some(g.p.ink(0.031)), radius: 12.0 }), ..size })
+    let card = v.open_col(
+        "all", ui.Box { style: v.style(ui.Style { bg: .Some(g.p.ink(0.031)), radius: 12.0 }), ..size },
+    )
     let pad = ui.Insets { left: CARD_PAD, top: CARD_TOP, right: CARD_PAD }
     let ink = g.p.label
     let wide = w - CARD_PAD * 2.0
@@ -68,7 +70,9 @@ fn draw_card(mut v: ui.View<Msg>, g: Ground, r: RowArt, c: Card) {
     let edge = ui.Insets { left: CARD_EDGE, right: CARD_EDGE, bottom: CARD_EDGE }
     let foot = ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_S, pad: edge, justify: .End }
     match footer {
-        .Stacked => v.col("buttons", foot) { mut v => draw_choices(mut v, g, c, w - CARD_EDGE * 2.0, w - CARD_EDGE * 2.0) }
+        .Stacked => v.col("buttons", foot) { mut v =>
+            draw_choices(mut v, g, c, w - CARD_EDGE * 2.0, w - CARD_EDGE * 2.0)
+        }
         .Beside { accept, decline } => v.row("buttons", foot) { mut v => draw_choices(mut v, g, c, accept, decline) }
     }
     v.end(move card)

@@ -1,10 +1,36 @@
 /// What is selected, and what of it is copied.
 namespace kit.transcript
 
+/// A place in the conversation: a byte of a row's text.
+@derive(Copy, Eq, Show) pub struct Pos { pub row: u64, pub at: u32 }
+fn Pos.before(a: Pos, b: Pos) -> bool { a.row < b.row || a.row == b.row && a.at < b.at }
+
+@derive(Copy, Eq, Show) enum Unit { Char, Word, Paragraph }
+/// A press takes `from..to`, which is one place, a word or a paragraph. A drag moves `head` and leaves those
+/// two alone, so it always keeps all of what was pressed, whichever way it goes. `ends` puts them in order.
+/// A row and a byte of its text name a place, so it stays when rows come and go below it or fold.
+@derive(Copy, Eq) pub struct Selection { from: Pos, to: Pos, head: Pos, unit: Unit = .Char }
+
+/// Where the selection starts and ends, in reading order.
+pub fn Selection.ends(s: Selection) -> (Pos, Pos) {
+    if s.head.before(s.from) { (s.head, s.to) } else if s.to.before(s.head) { (s.from, s.head) } else { (s.from, s.to) }
+}
+fn Selection.has(s: Selection, pos: Pos) -> bool {
+    let (a, b) = s.ends()
+    a != b && !pos.before(a) && !b.before(pos)
+}
+pub fn Selection.is_empty(s: Selection) -> bool {
+    let (a, b) = s.ends()
+    a == b
+}
+
 fn State.press(mut s: State, pos: Pos, clicks: u32, extend: bool) {
     s.moved = false
     s.focused = true
-    if extend && s.selection is .Some(chosen) { s.selection = .Some(Selection { head: s.head_for(chosen, pos), ..chosen }); return }
+    if extend && s.selection is .Some(chosen) {
+        s.selection = .Some(Selection { head: s.head_for(chosen, pos), ..chosen })
+        return
+    }
     let unit: Unit = if clicks >= 3 { .Paragraph } else if clicks == 2 { .Word } else { .Char }
     let (a, b) = s.unit_at(pos, unit)
     s.selection = .Some(Selection { from: a, to: b, head: b, unit })
@@ -38,7 +64,11 @@ pub fn State.selected_text(s: State) -> str {
         if row.shape is .Actions | .Status | .Card { continue }
         let from = if i == a.row { a.at.to_u64() } else { 0 }
         let to = if i == b.row { b.at.to_u64() } else { std.u64.MAX }
-        let part = if row.doc is .Some(doc) { row.copied(doc, from, to) } else { row.copied(row.read(s.assets), from, to) }
+        let part = if row.doc is .Some(doc) {
+            row.copied(doc, from, to)
+        } else {
+            row.copied(row.read(s.assets), from, to)
+        }
         if part.is_empty() { continue }
         if !out.is_empty() { out.push("\n\n") }
         out.push(part)
@@ -55,7 +85,10 @@ fn Row.copied(row: Row, doc: Doc, from: u64, to: u64) -> str {
     let i: u64 = 0
     while i < row.lines.len() {
         let line = row.lines[i]
-        if !line.is_text() { i = if line.open { i + 1 } else { line.end }; continue }
+        if !line.is_text() {
+            i = if line.open { i + 1 } else { line.end }
+            continue
+        }
         for b in line.first..line.last {
             for p in doc.blocks[b].first..doc.blocks[b].last {
                 let piece = doc.pieces[p]

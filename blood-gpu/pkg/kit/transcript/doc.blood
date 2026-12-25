@@ -38,9 +38,7 @@ pub struct Doc {
 /// Where UTF-16 units fall in the bytes. Plain ASCII needs no table.
 struct Units { at: Vec<u32> = [] }
 fn Units.of(b: [u8]) -> Units {
-    let plain = true
-    for c in b { if c >= 0x80 { plain = false; break } }
-    if plain { return Units {} }
+    if !has_byte(b, 0x80) { return Units {} }
     let u = Units { at: Vec.with_capacity<u32>(b.len + 1) }
     for i in 0..b.len {
         if b[i] & 0xc0 != 0x80 { u.at.push(i.to_u32()) }
@@ -48,6 +46,11 @@ fn Units.of(b: [u8]) -> Units {
     }
     u.at.push(b.len.to_u32())
     move u
+}
+/// Whether a byte of `b` is `least` or more.
+fn has_byte(b: [u8], least: u8) -> bool {
+    for c in b { if c >= least { return true } }
+    false
 }
 fn Units.byte(u: Units, unit: u64) -> u64 {
     if u.at.is_empty() { return unit }
@@ -74,7 +77,10 @@ pub fn Doc.markdown(source: str) -> Doc {
     let i: u64 = 0
     while i < parsed.blocks.len() {
         let before = space_before(parsed.blocks, i)
-        if parsed.blocks[i].kind is .TableRow { header, cells } { i = r.table(parsed, i, before); continue }
+        if parsed.blocks[i].kind is .TableRow { header, cells } {
+            i = r.table(parsed, i, before)
+            continue
+        }
         r.block(parsed, i, before)
         i += 1
     }
@@ -96,7 +102,10 @@ pub fn Doc.add_detail(mut d: Doc, value: str) {
     let start = d.text.len()
     d.text.push(value)
     let first = d.pieces.len()
-    d.push_piece(start, d.text.len(), [ui.RichSpan { end: value.len().to_u32(), font: code_font(), mark: Ink.Secondary.code() }])
+    d.push_piece(
+        start, d.text.len(),
+        [ui.RichSpan { end: value.len().to_u32(), font: code_font(), mark: Ink.Secondary.code() }],
+    )
     d.blocks.push(Block { kind: .Detail, first, last: first + 1 })
 }
 
@@ -108,10 +117,14 @@ pub fn Doc.add(mut d: Doc, move other: Doc) {
     let links = d.links.len().to_u32()
     d.text.push(other.text)
     for piece in move other.pieces {
-        let spans = [if s.mark >= MARK_LINK { ui.RichSpan { mark: s.mark + links * MARK_LINK, ..s } } else { s } for s in piece.spans]
+        let spans = [if s.mark >= MARK_LINK {
+            ui.RichSpan { mark: s.mark + links * MARK_LINK, ..s }
+        } else { s } for s in piece.spans]
         d.pieces.push(Piece { start: piece.start + shift, end: piece.end + shift, spans, hash: piece.hash })
     }
-    for block in move other.blocks { d.blocks.push(Block { first: block.first + first, last: block.last + first, ..block }) }
+    for block in move other.blocks {
+        d.blocks.push(Block { first: block.first + first, last: block.last + first, ..block })
+    }
     for link in move other.links { d.links.push(link) }
 }
 
@@ -119,7 +132,9 @@ fn Doc.push_piece(mut d: Doc, start: u64, end: u64, move spans: Vec<ui.RichSpan>
     let bytes: [u8] = d.text
     let hash = std.hash.fnv1a_from(std.hash.FNV_BASIS, bytes[start..end])
     for s in spans {
-        hash = std.hash.mix64(hash ^ (s.end.to_u64() << 32) ^ (s.font.face.to_u64() << 24) ^ s.font.size_pt.to_bits().to_u64())
+        hash = std.hash.mix64(
+            hash ^ (s.end.to_u64() << 32) ^ (s.font.face.to_u64() << 24) ^ s.font.size_pt.to_bits().to_u64()
+        )
     }
     d.pieces.push(Piece { start: start.to_u32(), end: end.to_u32(), spans, hash })
 }
@@ -162,7 +177,10 @@ priv fn Reader.block(mut r: Reader, parsed: text.MarkdownDocument, i: u64, befor
             r.doc.blocks.push(move block)
             return
         }
-        .ThematicBreak => { r.doc.blocks.push(move block); return }
+        .ThematicBreak => {
+            r.doc.blocks.push(move block)
+            return
+        }
         .TableRow { .. } => return
     }
     if source.list_depth > 0 {
@@ -190,7 +208,11 @@ priv fn Reader.table(mut r: Reader, parsed: text.MarkdownDocument, from: u64, be
         for c in 0..columns.len() {
             let strong = header || c == 0
             let base = Base { face: if strong { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR } }
-            let range = if c < cells.len() { cells[c].range } else { text.Range { start: parsed.blocks[i].range.end(), length: 0 } }
+            let range = if c < cells.len() {
+                cells[c].range
+            } else {
+                text.Range { start: parsed.blocks[i].range.end(), length: 0 }
+            }
             r.styled(parsed, range, base)
         }
         i += 1
@@ -227,7 +249,9 @@ priv fn Reader.styled(mut r: Reader, parsed: text.MarkdownDocument, range: text.
 }
 
 /// The font and mark at UTF-16 unit `at`, from the inline styles `low..high` that cover it.
-priv fn Reader.style(mut r: Reader, parsed: text.MarkdownDocument, low: u64, high: u64, at: u64, base: Base) -> (ui.Font, u32) {
+priv fn Reader.style(
+    mut r: Reader, parsed: text.MarkdownDocument, low: u64, high: u64, at: u64, base: Base,
+) -> (ui.Font, u32) {
     let strong = false
     let lean = false
     let code = false
@@ -241,14 +265,23 @@ priv fn Reader.style(mut r: Reader, parsed: text.MarkdownDocument, low: u64, hig
             .Code => { code = true }
             .Strikethrough => { mark = mark | MARK_STRIKE }
             .Link { destination } => {
-                if r.linked != .Some(i) { r.linked = .Some(i); r.doc.links.push(destination.clone()) }
+                if r.linked != .Some(i) {
+                    r.linked = .Some(i)
+                    r.doc.links.push(destination.clone())
+                }
                 mark = (mark & 0xF0) | Ink.Link.code() | r.doc.links.len().to_u32() * MARK_LINK
             }
         }
     }
     if code { return (code_font(), mark | MARK_CHIP) }
     let heavy = strong || base.face != ui.FACE_REGULAR
-    let face = if lean { if heavy { ui.FACE_BOLD_ITALIC } else { ui.FACE_ITALIC } } else if strong { ui.FACE_SEMIBOLD } else { base.face }
+    let face = if lean {
+        if heavy { ui.FACE_BOLD_ITALIC } else { ui.FACE_ITALIC }
+    } else if strong {
+        ui.FACE_SEMIBOLD
+    } else {
+        base.face
+    }
     (ui.Font.sized(base.size, face), mark)
 }
 
@@ -275,7 +308,15 @@ fn code_spans(source: str, language: str) -> Vec<ui.RichSpan> {
 }
 
 priv fn role_ink(role: text.HighlightRole) -> Ink {
-    match role { .Plain => .Label, .Keyword => .Keyword, .String => .String, .Number => .Number, .Type => .Type, .Call => .Call, .Comment => .Secondary }
+    match role {
+        .Plain => .Label
+        .Keyword => .Keyword
+        .String => .String
+        .Number => .Number
+        .Type => .Type
+        .Call => .Call
+        .Comment => .Secondary
+    }
 }
 
 fn code_title(language: str) -> str {
@@ -292,4 +333,7 @@ fn code_title(language: str) -> str {
     "$first${name[end..]}"
 }
 /// What to color code as: a file is in the language its name ends with.
-fn code_language(name: str) -> str { let parts = name.split("."); parts[parts.len() - 1].clone() }
+fn code_language(name: str) -> str {
+    let parts = name.split(".")
+    parts[parts.len() - 1].clone()
+}

@@ -17,13 +17,20 @@ test "spans cover each piece and keep to character edges" {
     for p in d.pieces {
         assert p.spans[p.spans.len() - 1].end == p.end - p.start
         let before: u32 = 0
-        for s in p.spans { assert s.end > before; assert d.text.is_char_boundary((p.start + s.end).to_u64()); before = s.end }
+        for s in p.spans {
+            assert s.end > before
+            assert d.text.is_char_boundary((p.start + s.end).to_u64())
+            before = s.end
+        }
     }
 }
 
 test "a cut off reply still reads" {
     let whole: [u8] = SAMPLE
-    for n in 0..whole.len { if SAMPLE.is_char_boundary(n) { let part = SAMPLE[0..n].clone(); assert Doc.markdown(part).text.len() <= n } }
+    for n in 0..whole.len {
+        let part = SAMPLE[0..SAMPLE.floor_char_boundary(n)].clone()
+        assert Doc.markdown(part).text.len() <= n
+    }
 }
 
 test "columns fill the table" {
@@ -71,7 +78,10 @@ test "links side by side stay two links" {
 
 test "a double click follows the shape of words" {
     let t = "He said “hello there” and don't—stop, c’est l'été 3x"
-    for (at, word) in [("hello", "hello"), ("there", "there"), ("don", "don't"), ("stop", "stop"), ("est", "c’est"), ("té", "l'été"), ("3x", "3x"), ("“", "“")] {
+    for (at, word) in [
+        ("hello", "hello"), ("there", "there"), ("don", "don't"), ("stop", "stop"), ("est", "c’est")
+        ("té", "l'été"), ("3x", "3x"), ("“", "“")
+    ] {
         let i = t.find(at) ?? 0
         let (a, b) = unit_range(t, i.to_u32(), .Word)
         assert t[a.to_u64()..b.to_u64()] == word
@@ -86,7 +96,10 @@ fn writing(parts: [str], gap: u64) -> (State, u64) {
     let s = State {}
     s.push(Row.reply(""))
     let now = SECOND
-    for part in parts { s.write(0, part, now); now += gap }
+    for part in parts {
+        s.write(0, part, now)
+        now += gap
+    }
     (move s, now - gap)
 }
 
@@ -112,13 +125,18 @@ test "the times of words cover the text in order" {
     while at < part.len {
         let end = std.num.min(at + 4, part.len)
         s.write(0, SAMPLE[at..end], now)
-        let doc = s.rows[0].doc
-        if doc is .Some(d) {
-            // The births cover the text in order.
-            let last: u32 = 0
-            for b in s.rows[0].births { assert b.end > last; assert d.text.is_char_boundary(b.end.to_u64()); last = b.end }
-            assert last.to_u64() == d.text.len()
+        let .Some(d) = s.rows[0].doc else {
+            assert false
+            return
         }
+        // The births cover the text in order.
+        let last: u32 = 0
+        for b in s.rows[0].births {
+            assert b.end > last
+            assert d.text.is_char_boundary(b.end.to_u64())
+            last = b.end
+        }
+        assert last.to_u64() == d.text.len()
         at = end
         now += 60_000_000
     }
@@ -126,7 +144,10 @@ test "the times of words cover the text in order" {
 
 test "a bold word stays when its stars go" {
     let (s, now) = writing(["Some **bold words", "** and more"], 2 * SECOND)
-    let .Some(d) = s.rows[0].doc else { return }
+    let .Some(d) = s.rows[0].doc else {
+        assert false
+        return
+    }
     assert d.text == "Some bold words and more"
     assert s.rows[0].shade_at(6, now) == 1.0
     assert s.rows[0].shade_at(20, now) == 0.0

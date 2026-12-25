@@ -14,14 +14,28 @@ pub enum Next {
     Row(Row)
 }
 
-pub fn Row.with_id(move row: Row, id: u64) -> Row { row.id = id; move row }
+pub fn Row.with_id(move row: Row, id: u64) -> Row {
+    row.id = id
+    move row
+}
 /// A reply that is still being written.
-pub fn Row.writing(move row: Row) -> Row { row.live = true; move row }
+pub fn Row.writing(move row: Row) -> Row {
+    row.live = true
+    move row
+}
 
 /// What a reader did with one conversation, for when it comes back.
-pub struct Memory { at: Option<(u64, f32)> = .None, opened: Map<u64, bool> = Map.new(), wrapped: Set<u64> = Set.new(), slid: Map<u64, f32> = Map.new() }
+pub struct Memory {
+    at: Option<(u64, f32)> = .None
+    opened: Map<u64, bool> = Map.new()
+    wrapped: Set<u64> = Set.new()
+    slid: Map<u64, f32> = Map.new()
+}
 pub fn State.memory(s: State) -> Memory {
-    let at: Option<(u64, f32)> = match s.at { .End => .None, .Row { row, within } => if row < s.rows.len() { .Some((s.rows[row].id, within)) } else { .None } }
+    let at: Option<(u64, f32)> = match s.at {
+        .Row { row, within } if row < s.rows.len() => .Some((s.rows[row].id, within))
+        _ => .None
+    }
     Memory { at, opened: s.opened.clone(), wrapped: s.wrapped.clone(), slid: s.slid.clone() }
 }
 /// Fills an empty transcript as the reader left it.
@@ -31,21 +45,35 @@ pub fn State.recall_place(mut s: State, move m: Memory, move rows: Vec<Next>, no
     s.wrapped = move wrapped
     s.slid = move slid
     s.sync(move rows, now)
-    if at is .Some((id, within)) && s.row_of(id) is .Some(row) { s.at = .Row { row, within }; s.prepare_near() }
+    if at is .Some((id, within)) && s.row_of(id) is .Some(row) {
+        s.at = .Row { row, within }
+        s.prepare_near()
+    }
 }
-/// Goes to the row with this id. It comes `below` points under the window's bars, and the space above it is out of view.
+/// Goes to the row with this id. It comes `below` points under the window's bars, and the space above it is
+/// out of view.
 pub fn State.show_row(mut s: State, id: u64, below: f32) {
-    if s.row_of(id) is .Some(row) { s.settle(); let gap = if row == 0 { 0.0 } else { gap_between(s.rows[row - 1].shape, s.rows[row].shape) }; s.at = .Row { row, within: gap - s.top - below }; s.prepare_near() }
+    if s.row_of(id) is .Some(row) {
+        s.settle()
+        let gap = if row == 0 { 0.0 } else { gap_between(s.rows[row - 1].shape, s.rows[row].shape) }
+        s.at = .Row { row, within: gap - s.top - below }
+        s.prepare_near()
+    }
 }
 pub fn State.row_of(s: State, id: u64) -> Option<u64> {
     let i = s.rows.len()
-    while i > 0 { i -= 1; if s.rows[i].id == id { return .Some(i) } }
+    while i > 0 {
+        i -= 1
+        if s.rows[i].id == id { return .Some(i) }
+    }
     .None
 }
 /// Opens or closes the step with this id. It counts for rows that come later too.
 pub fn State.fold(mut s: State, id: u64, open: bool) {
     s.opened.insert(id, open)
-    for r in 0..s.rows.len() { for l in 0..s.rows[r].lines.len() { if s.rows[r].lines[l].id == id { s.rows[r].lines[l].open = open } } }
+    for r in 0..s.rows.len() {
+        for l in 0..s.rows[r].lines.len() { if s.rows[r].lines[l].id == id { s.rows[r].lines[l].open = open } }
+    }
 }
 
 /// The ids of the rows and of the steps in them that show, from the top, for a check against the owner.
@@ -89,19 +117,40 @@ pub fn State.sync(mut s: State, move next: Vec<Next>, now: u64) {
     for n in move next {
         let at = place.lookup(n.id())
         let was: Option<Row> = if at is .Some(i) { slots[i].take() } else { .None }
-        if at is .Some(i) && was is .Some(_) { last = i + 1; spare = vacant(stays, feet, last) }
+        if at is .Some(i) && was is .Some(_) {
+            last = i + 1
+            spare = vacant(stays, feet, last)
+        }
         match move n {
             .Keep(_) => if move was is .Some(row) { s.rows.push(move row) }
             .Row(row) => {
                 s.open_lines(mut row)
                 // Its first look doesn't fade: the whole conversation comes up then.
-                if !fresh && row.is_foot() { row.came = if was is .Some(old) && old.shape == row.shape && old.same_phase(row) { old.came } else { now } }
+                if !fresh && row.is_foot() {
+                    row.came = if was is .Some(old) && old.shape == row.shape && old.same_phase(row) {
+                        old.came
+                    } else {
+                        now
+                    }
+                }
                 if move was is .Some(before) {
-                    if before.shape == row.shape { s.rows.push(s.renewed(move before, move row, now)); continue }
+                    if before.shape == row.shape {
+                        s.rows.push(s.renewed(move before, move row, now))
+                        continue
+                    }
                     row.grow_from = before.guess()
-                } else if fresh { s.rows.push(move row); continue }
-                else if spare > 0 { spare -= 1; row.prepare(s.assets); s.rows.push(move row); continue }
-                else if room > 0.0 { row.grow_from = room; room = 0.0 }
+                } else if fresh {
+                    s.rows.push(move row)
+                    continue
+                } else if spare > 0 {
+                    spare -= 1
+                    row.prepare(s.assets)
+                    s.rows.push(move row)
+                    continue
+                } else if room > 0.0 {
+                    row.grow_from = room
+                    room = 0.0
+                }
                 s.start_row(mut row, now)
                 s.rows.push(move row)
             }
@@ -121,12 +170,19 @@ priv fn Next.id(n: Next) -> u64 { match n { .Keep(id) => id, .Row(row) => row.id
 fn Row.is_foot(row: Row) -> bool { row.shape is .Status | .Card }
 /// Whether both are about the same moment of the turn. An account that comes back changes only the buttons.
 priv fn Row.same_phase(a: Row, b: Row) -> bool {
-    if a.card is .Some(x) && b.card is .Some(y) { x.symbol == y.symbol && x.detail == y.detail && x.folder == y.folder } else { true }
+    if a.card is .Some(x) && b.card is .Some(y) {
+        x.symbol == y.symbol && x.detail == y.detail && x.folder == y.folder
+    } else {
+        true
+    }
 }
 priv fn vacant(stays: Vec<bool>, feet: Vec<f32>, from: u64) -> u64 {
     let n: u64 = 0
     let i = from
-    while i < stays.len() && !stays[i] { if feet[i] == 0.0 { n += 1 }; i += 1 }
+    while i < stays.len() && !stays[i] {
+        if feet[i] == 0.0 { n += 1 }
+        i += 1
+    }
     n
 }
 
@@ -141,7 +197,9 @@ priv fn State.start_row(s: State, mut row: Row, now: u64) {
 
 /// Folds follow what the reader chose, wherever a step went.
 priv fn State.open_lines(s: State, mut row: Row) {
-    for i in 0..row.lines.len() { if row.lines[i].id != 0 && s.opened.lookup(row.lines[i].id) is .Some(open) { row.lines[i].open = open } }
+    for i in 0..row.lines.len() {
+        if row.lines[i].id != 0 && s.opened.lookup(row.lines[i].id) is .Some(open) { row.lines[i].open = open }
+    }
 }
 
 /// The new version of a row, with what the old one had on screen.
@@ -167,7 +225,10 @@ priv fn State.renewed(s: State, move before: Row, move row: Row, now: u64) -> Ro
 }
 /// Whether both rows show the same thing.
 priv fn Row.says(a: Row, b: Row) -> bool {
-    if a.shape != b.shape || a.source != b.source || a.title != b.title || a.card != b.card || a.lines.len() != b.lines.len() { return false }
+    if a.shape != b.shape || a.source != b.source || a.title != b.title || a.card != b.card
+        || a.lines.len() != b.lines.len() {
+        return false
+    }
     for i in 0..a.lines.len() { if !a.lines[i].same(b.lines[i]) { return false } }
     if a.shape is .Work && a.doc is .Some(x) && b.doc is .Some(y) { return x.text == y.text }
     true
@@ -177,14 +238,21 @@ priv fn Row.says(a: Row, b: Row) -> bool {
 pub fn State.rewrite(mut s: State, id: u64, source: str, now: u64) -> bool {
     let .Some(i) = s.row_of(id) else { return false }
     if !(s.rows[i].shape is .Reply) { return false }
-    if s.rows[i].source != source { s.rows[i].source = source.clone(); s.reread(i, now) }
+    if s.rows[i].source != source {
+        s.rows[i].source = source.clone()
+        s.reread(i, now)
+    }
     true
 }
 /// Reads a reply again after its source has changed.
 fn State.reread(mut s: State, index: u64, now: u64) {
     s.rows[index].live = true
     let next = Doc.reply(s.rows[index].source, s.assets)
-    let (births, kept): (Vec<Birth>, u64) = if s.rows[index].doc is .Some(d) { carry(s.rows[index].births, d.text, next.text) } else { ([], 0) }
+    let (births, kept): (Vec<Birth>, u64) = if s.rows[index].doc is .Some(d) {
+        carry(s.rows[index].births, d.text, next.text)
+    } else {
+        ([], 0)
+    }
     add_births(mut births, next.text, kept, now)
     s.rows[index].births = move births
     s.rows[index].doc = .Some(move next)
@@ -199,15 +267,24 @@ priv fn State.follow_ids(mut s: State, ids: Vec<u64>) {
         s.at = if i < ids.len() && now.lookup(ids[i]) is .Some(to) { .Row { row: to, within } } else {
             // Its row went into another one. The nearest above that is still there holds the place.
             let found: Option<u64> = .None
-            while i > 0 && found is .None { i -= 1; found = now.lookup(ids[i]) }
+            while i > 0 && found is .None {
+                i -= 1
+                found = now.lookup(ids[i])
+            }
             if found is .Some(to) { .Row { row: to, within: 0.0 } } else { .End }
         }
     }
     if s.selection is .Some(chosen) {
         let end = chosen.to.row == ids.len() - 1 && chosen.to.at == std.u32.MAX
-        s.selection = if chosen.from.moved(ids, now) is .Some(from) && chosen.to.moved(ids, now) is .Some(to) && chosen.head.moved(ids, now) is .Some(head) { .Some(Selection { from, to, head, ..chosen }) }
-            else if end && !s.rows.is_empty() && chosen.from.moved(ids, now) is .Some(from) { let to = Pos { row: s.rows.len() - 1, at: std.u32.MAX }; .Some(Selection { from, to, head: to, ..chosen }) }
-            else { .None }
+        s.selection = if chosen.from.moved(ids, now) is .Some(from) && chosen.to.moved(ids, now) is .Some(to)
+            && chosen.head.moved(ids, now) is .Some(head) {
+            .Some(Selection { from, to, head, ..chosen })
+        } else if end && !s.rows.is_empty() && chosen.from.moved(ids, now) is .Some(from) {
+            let to = Pos { row: s.rows.len() - 1, at: std.u32.MAX }
+            .Some(Selection { from, to, head: to, ..chosen })
+        } else {
+            .None
+        }
     }
 }
 priv fn Pos.moved(p: Pos, ids: Vec<u64>, now: Map<u64, u64>) -> Option<Pos> {

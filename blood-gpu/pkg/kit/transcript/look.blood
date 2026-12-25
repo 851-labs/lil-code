@@ -14,7 +14,9 @@ const HANG: f32 = 24.0
 
 /// The column a transcript is set in. A patch or a file in a panel has less around it.
 /// `small` sets code as an alert shows it.
-@derive(Copy) pub struct Page { pub column: f32 = COLUMN, pub gutter: f32 = GUTTER, pub top: f32 = TOP, pub small: bool = false }
+@derive(Copy) pub struct Page {
+    pub column: f32 = COLUMN, pub gutter: f32 = GUTTER, pub top: f32 = TOP, pub small: bool = false
+}
 
 /// AppKit's metrics for San Francisco, per point of size.
 const ASCENT: f32 = 0.966_796_88
@@ -38,7 +40,18 @@ const MARK_STRIKE: u32 = 32
 const MARK_LINK: u32 = 256
 
 fn Ink.code(i: Ink) -> u32 {
-    match i { .Label => 0, .Secondary => 1, .Link => 2, .Keyword => 3, .String => 4, .Number => 5, .Type => 6, .Call => 7, .Added => 8, .Context => 9 }
+    match i {
+        .Label => 0
+        .Secondary => 1
+        .Link => 2
+        .Keyword => 3
+        .String => 4
+        .Number => 5
+        .Type => 6
+        .Call => 7
+        .Added => 8
+        .Context => 9
+    }
 }
 fn ink_of(mark: u32) -> Ink { INKS[(mark & 15).to_u64()] }
 /// The link in `mark`, as an index into the document's links.
@@ -49,7 +62,13 @@ fn Ink.color(i: Ink, p: kit.Palette) -> ui.Color {
         // Reading text is the full text color, a little stronger than labels.
         .Label => p.ink(1.0)
         .Secondary => p.tone(if p.dark { 0.55 } else { 0.5 })
-        .Link => p.link, .Keyword => p.pink, .String => p.red, .Number => p.blue, .Type => p.cyan, .Call => p.purple, .Added => p.green
+        .Link => p.link
+        .Keyword => p.pink
+        .String => p.red
+        .Number => p.blue
+        .Type => p.cyan
+        .Call => p.purple
+        .Added => p.green
         // The lines of a patch that stay are as strong as labels.
         .Context => p.label
     }
@@ -66,7 +85,9 @@ fn line_height(size: f32) -> f32 { size * (ASCENT + DESCENT) + LEADING }
 fn prose_baseline(size: f32) -> f32 { line_height(size) / 2.0 + size * (CAP + X_HEIGHT) / 4.0 }
 /// How much taller TextKit makes a line with the code font or a heading's font in it: those come without
 /// a leading of their own, and it rounds their height to whole points.
-fn rounded_more(size: f32) -> f32 { std.f32.max(0.0, std.f32.round(size * ASCENT) + std.f32.round(size * DESCENT) - size * (ASCENT + DESCENT)) }
+fn rounded_more(size: f32) -> f32 {
+    std.f32.max(0.0, std.f32.round(size * ASCENT) + std.f32.round(size * DESCENT) - size * (ASCENT + DESCENT))
+}
 /// The baseline of a line of work or a status, in a row `h` tall.
 fn row_baseline(h: f32) -> f32 { h / 2.0 + 4.5 }
 /// Code lines keep their extra space above the glyphs.

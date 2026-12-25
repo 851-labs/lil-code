@@ -35,11 +35,16 @@ fn Flight.moves(f: Flight, now: u64) -> bool { f.rise.is_active(now) || f.swing.
 
 priv fn State.find(s: State, id: u64) -> Option<u64> {
     let i = s.rows.len()
-    while i > 0 { i -= 1; if s.rows[i].id == id { return .Some(i) } }
+    while i > 0 {
+        i -= 1
+        if s.rows[i].id == id { return .Some(i) }
+    }
     .None
 }
 /// Whether the row is still opening or closing.
-priv fn Row.opens(row: Row, now: u64) -> bool { match row.grow { .Some(track) => track.is_active(now), .None => false } }
+priv fn Row.opens(row: Row, now: u64) -> bool {
+    match row.grow { .Some(track) => track.is_active(now), .None => false }
+}
 
 /// Sends what was typed: adds its row and lets the text fly there.
 pub fn State.launch(mut s: State, typed: str, from: Launch, now: u64) {
@@ -66,7 +71,11 @@ pub fn State.fly(mut s: State, typed: str, from: Launch, now: u64) {
 pub fn State.recall(mut s: State, now: u64) -> bool {
     let n = s.rows.len()
     let at = n
-    while at > 0 { at -= 1; if s.rows[at].shape is .Prompt { break }; if !(s.rows[at].shape is .Status) { return false } }
+    while at > 0 {
+        at -= 1
+        if s.rows[at].shape is .Prompt { break }
+        if !(s.rows[at].shape is .Status) { return false }
+    }
     if at >= n || !(s.rows[at].shape is .Prompt) { return false }
     let last = s.landed.take()
     if last is .Some(f) && f.row == s.rows[at].id {
@@ -96,7 +105,10 @@ pub fn State.resend(mut s: State, now: u64) -> bool {
     false
 }
 /// Whether a message is on its way back.
-pub fn State.returning(s: State) -> bool { for f in s.flights { if f.back { return true } }; false }
+pub fn State.returning(s: State) -> bool {
+    for f in s.flights { if f.back { return true } }
+    false
+}
 
 priv fn State.open_from(mut s: State, at: u64, to: f32, now: u64) {
     for i in at..s.rows.len() {

@@ -6,18 +6,22 @@ fn reply(s: State, move e: ui.InputEvent, hit: Option<Hit>, at: Place, thumb: Op
     match e.kind {
         .Wheel { dx, dy, precise, phase, momentum } => {
             if dx.abs() > dy.abs() {
-                if hit is .Some(at) && at.code is .Some((code, most)) { return .Send(.Slide { code, by: dx, most }) }
+                if hit is .Some(spot) && spot.code is .Some((code, most)) { return .Send(.Slide { code, by: dx, most }) }
                 return .Take
             }
             if s.embedded && s.over == 0.0 && (dy <= 0.0 && at.up < 0.5 || dy >= 0.0 && at.down < 0.5) { return .Pass }
             // A step of a mouse wheel eases, and steps add up.
-            if !precise && phase is .None && momentum is .None { return if dy == 0.0 { .Take } else { .Send(scroll(at, dy, true)) } }
-            .Send(.Wheel { from: at.from, up: at.up, down: at.down, by: dy, height: h, phase, momentum, at_ns: e.time_ns })
+            if !precise && phase is .None && momentum is .None {
+                return if dy == 0.0 { .Take } else { .Send(scroll(at, dy, true)) }
+            }
+            .Send(.Wheel(Push {
+                from: at.from, up: at.up, down: at.down, by: dy, height: h, phase, momentum, at_ns: e.time_ns
+            }))
         }
         .Down { button, clicks } => {
             if button is .Right || button is .Left && e.mods.ctrl {
-                let .Some(at) = hit else { return .Pass }
-                return .Menu(.Menu { pos: at.pos, link: at.over.link() })
+                let .Some(spot) = hit else { return .Pass }
+                return .Menu(.Menu { pos: spot.pos, link: spot.over.link() })
             }
             if !(button is .Left) { return .Pass }
             if thumb is .Some(t) && t.has(e.x, e.y) {
@@ -25,11 +29,13 @@ fn reply(s: State, move e: ui.InputEvent, hit: Option<Hit>, at: Place, thumb: Op
                 // Beside the knob, the page turns toward the pointer.
                 return .Send(scroll(at, if e.y < t.y { 0.0 - page_of(s, at) } else { page_of(s, at) }, false))
             }
-            let .Some(at) = hit else { return .Take }
-            .Send(.Press { pos: at.pos, clicks, extend: e.mods.shift, x: e.x, y: e.y })
+            let .Some(spot) = hit else { return .Take }
+            .Send(.Press { pos: spot.pos, clicks, extend: e.mods.shift, x: e.x, y: e.y })
         }
         .Move => {
-            if s.grab is .Some((held, _)) && thumb is .Some(t) { return .Send(.Thumb(std.num.clamp((e.y - held - t.top) / t.way, 0.0, 1.0))) }
+            if s.grab is .Some((held, _)) && thumb is .Some(t) {
+                return .Send(.Thumb(std.num.clamp((e.y - held - t.top) / t.way, 0.0, 1.0)))
+            }
             if s.pressed is .Some((x, y)) {
                 if !s.moved && (e.x - x).abs() < 3.0 && (e.y - y).abs() < 3.0 { return .Take }
                 return .Send(.Drag { x: e.x, y: e.y, from: at.from, height: h })
@@ -39,8 +45,8 @@ fn reply(s: State, move e: ui.InputEvent, hit: Option<Hit>, at: Place, thumb: Op
             if what == s.hover && on_bar == s.over_bar() { .Take } else { .Send(.Over { what, bar: on_bar }) }
         }
         .Up { .. } => {
-            let .Some(at) = hit else { return .Send(.Drop) }
-            .Send(.Release { pos: at.pos, link: at.over.link() })
+            let .Some(spot) = hit else { return .Send(.Drop) }
+            .Send(.Release { pos: spot.pos, link: spot.over.link() })
         }
         .Cancel => .Send(.Drop)
         .Leave => if s.hover is .Nothing && !s.over_bar() { .Pass } else { .Send(.Over { what: .Nothing, bar: false }) }
@@ -79,9 +85,15 @@ fn key_reply(s: State, key: ui.KeyIn, mods: ui.Mods, at: Place) -> ui.Reply<Msg>
 /// every press of a held key gives its whole step.
 fn scroll(at: Place, by: f32, quick: bool) -> Msg {
     let step = std.num.clamp(by, 0.0 - at.rest_up, at.rest_down)
-    let to: Anchor = if at.rest_down - step < 0.5 { .End } else { match at.rest { .End => .End, .Row { row, within } => .Row { row, within: within + step } } }
+    let to: Anchor = if at.rest_down - step < 0.5 {
+        .End
+    } else {
+        match at.rest { .End => .End, .Row { row, within } => .Row { row, within: within + step } }
+    }
     .Go { to, travel: at.offset + step, quick }
 }
 /// From far away, only the last stretch is animated.
 fn to_end(down: f32, h: f32) -> Msg { .Go { to: .End, travel: std.f32.min(down, h * 1.5), quick: false } }
-fn to_start(up: f32, h: f32) -> Msg { .Go { to: .Row { row: 0, within: 0.0 }, travel: 0.0 - std.f32.min(up, h * 1.5), quick: false } }
+fn to_start(up: f32, h: f32) -> Msg {
+    .Go { to: .Row { row: 0, within: 0.0 }, travel: 0.0 - std.f32.min(up, h * 1.5), quick: false }
+}

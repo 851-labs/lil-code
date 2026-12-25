@@ -76,7 +76,10 @@ pub struct State {
     landed: Option<Flight> = .None
 }
 
+/// Rows this near the window have their documents ready.
 const NEAR: u64 = 14
+/// How often a drag past an edge moves the page.
+const DRAG_STEP: std.time.Duration = std.time.millis(16)
 
 pub fn State.push(mut s: State, move row: Row) {
     row.id = s.next_id
@@ -120,7 +123,10 @@ fn State.drift(s: State, now: u64) -> ui.motion.Pose {
 }
 fn State.drifts(s: State, now: u64) -> bool { s.shift.is_active(now) || s.roll.busy(now) }
 /// Stops what is drawn in its place.
-fn State.settle(mut s: State) { s.shift.snap(0.0); s.roll = .Rest { at: 0.0 } }
+fn State.settle(mut s: State) {
+    s.shift.snap(0.0)
+    s.roll = .Rest { at: 0.0 }
+}
 /// Moves what is drawn from `from` to its place.
 priv fn State.slide_from(mut s: State, from: ui.motion.Pose, spring: ui.motion.Spring, now: u64) {
     s.roll = .Rest { at: 0.0 }
@@ -131,7 +137,10 @@ priv fn State.drop_last(mut s: State) {
     s.above.truncate(s.above.len() - 1)
 }
 /// Call after filling a transcript, so that the first frame only has to lay out what it shows.
-pub fn State.ready(mut s: State) { s.at = .End; s.prepare_near() }
+pub fn State.ready(mut s: State) {
+    s.at = .End
+    s.prepare_near()
+}
 
 /// Goes to the end and stays there while rows grow. From elsewhere, the last page slides in.
 pub fn State.follow(mut s: State, now: u64) {
@@ -164,10 +173,17 @@ fn State.prepare_near(mut s: State) {
 pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<Ask> {
     let now = cmds.now()
     match move msg {
-        .Wheel { from, up, down, by, height, phase, momentum, at_ns } => s.wheel(from, up, down, by, height, phase, momentum, at_ns, now)
+        .Wheel(push) => s.wheel(push, now)
         .Landed(id) => if s.land(id) is .Some(typed) { return .Some(.Returned(move typed)) }
         .AtEnd => if s.at is .Row { .. } && s.drag is .None && s.grab is .None { s.at = .End }
-        .Grab { at, share, height } => { s.band = height; s.grab = .Some((at, share)); s.focused = true; s.settle(); s.over = 0.0; s.show_bar(now) }
+        .Grab { at, share, height } => {
+            s.band = height
+            s.grab = .Some((at, share))
+            s.focused = true
+            s.settle()
+            s.over = 0.0
+            s.show_bar(now)
+        }
         .Thumb(share) => if s.grab is .Some((at, _)) {
             s.grab = .Some((at, share))
             s.at = s.place_at(share)
@@ -178,18 +194,23 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
             s.over = 0.0
             // Pressing again on the way adds to the way left, at the speed it has.
             let v = s.drift(now).v
-            s.slide_from(ui.motion.Pose { x: travel, v }, if quick { ui.motion.SWIFT.enter } else { ui.motion.REFLOW.enter }, now)
+            let spring = if quick { ui.motion.SWIFT.enter } else { ui.motion.REFLOW.enter }
+            s.slide_from(ui.motion.Pose { x: travel, v }, spring, now)
             s.show_bar(now)
             s.prepare_near()
         }
         .Slide { code, by, most } => {
             let x = std.num.clamp((s.slid.lookup(code) ?? 0.0) + by, 0.0, most)
             s.slid.insert(code, x)
-            s.side_bar = .Some((code, ui.engine.Bar { id: ui.Id.none(), axis: .X, leave_ns: now + ui.engine.BAR_STAY_NS }))
+            let leave_ns = now + ui.engine.BAR_STAY_NS
+            s.side_bar = .Some((code, ui.engine.Bar { id: ui.Id.none(), axis: .X, leave_ns }))
             s.walking = 0
             s.seeking = .None
         }
-        .Press { pos, clicks, extend, x, y } => { s.pressed = .Some((x, y)); s.press(pos, clicks, extend) }
+        .Press { pos, clicks, extend, x, y } => {
+            s.pressed = .Some((x, y))
+            s.press(pos, clicks, extend)
+        }
         .Drag { x, y, from, height } => {
             s.drag = .Some((x, y))
             s.moved = true
@@ -198,19 +219,27 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
             if pull != 0.0 && s.pull == 0.0 {
                 s.stop_at(from)
                 s.turn += 1
-                cmds.after(std.time.millis(16), .Pull(s.turn))
+                cmds.after(DRAG_STEP, .Pull(s.turn))
             }
             s.pull = pull
         }
-        .Pull { turn } => if turn == s.turn && s.pull != 0.0 && s.drag is .Some(_) {
-            if s.at is .Row { row, within } { s.at = .Row { row, within: within + std.num.clamp(s.pull * 0.4, -40.0, 40.0) } }
+        .Pull(turn) => if turn == s.turn && s.pull != 0.0 && s.drag is .Some(_) {
+            if s.at is .Row { row, within } {
+                s.at = .Row { row, within: within + std.num.clamp(s.pull * 0.4, -40.0, 40.0) }
+            }
             s.show_bar(now)
-            cmds.after(std.time.millis(16), .Pull(turn))
+            cmds.after(DRAG_STEP, .Pull(turn))
         }
         .Release { pos, link } => {
-            if s.grab is .Some(_) { s.grab = .None; s.show_bar(now); return .None }
+            if s.grab is .Some(_) {
+                s.grab = .None
+                s.show_bar(now)
+                return .None
+            }
             let click = !s.moved
-            if s.selection is .Some(chosen) && s.moved { s.selection = .Some(Selection { head: s.head_for(chosen, pos), ..chosen }) }
+            if s.selection is .Some(chosen) && s.moved {
+                s.selection = .Some(Selection { head: s.head_for(chosen, pos), ..chosen })
+            }
             s.drag = .None
             s.pressed = .None
             s.moved = false
@@ -218,22 +247,51 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
             s.turn += 1
             if click && link is .Some(target) { return s.link(target.0, target.1) }
         }
-        .Follow { row, link, me } => { s.opener = me; return s.link(row, link) }
-        .File { row, line, me } => { s.opener = me; return .Some(.File(s.rows[row].lines[line].file.clone())) }
-        .Look { row, line, picture, me } => { s.opener = me; return .Some(.Picture(s.rows[row].lines[line].pictures[picture].id.clone())) }
-        .Walk { to, code, x } => { s.slid.insert(code, x); s.walking = code; s.seeking = .Some(to) }
-        .Found(to) => { s.seeking = .None; cmds.focus(to) }
-        .Unheard => if s.speaking != 0 { s.speaking = 0; return .Some(.Quiet) }
+        .Follow { row, link, me } => {
+            s.opener = me
+            return s.link(row, link)
+        }
+        .File { row, line, me } => {
+            s.opener = me
+            return .Some(.File(s.rows[row].lines[line].file.clone()))
+        }
+        .Look { row, line, picture, me } => {
+            s.opener = me
+            return .Some(.Picture(s.rows[row].lines[line].pictures[picture].id.clone()))
+        }
+        .Walk { to, code, x } => {
+            s.slid.insert(code, x)
+            s.walking = code
+            s.seeking = .Some(to)
+        }
+        .Found(to) => {
+            s.seeking = .None
+            cmds.focus(to)
+        }
+        .Unheard => if s.speaking != 0 {
+            s.speaking = 0
+            return .Some(.Quiet)
+        }
         .Accept => return .Some(.Accept)
         .Decline => return .Some(.Decline)
         .Menu { pos, link } => {
             // A right click outside the selection takes the word under it.
-            let kept = match s.selection { .Some(chosen) => { let (a, b) = chosen.ends(); !pos.before(a) && !b.before(pos) && a != b }, .None => false }
+            let kept = s.selection is .Some(chosen) && chosen.has(pos)
             if !kept { s.press(pos, 2, false) }
             cmds.context_menu(s.text_menu(link))
         }
-        .Drop => { s.grab = .None; s.drag = .None; s.moved = false; s.pull = 0.0; s.pressed = .None; s.turn += 1 }
-        .Over { what, bar } => { s.hover = what; s.point_at_bar(bar, now) }
+        .Drop => {
+            s.grab = .None
+            s.drag = .None
+            s.moved = false
+            s.pull = 0.0
+            s.pressed = .None
+            s.turn += 1
+        }
+        .Over { what, bar } => {
+            s.hover = what
+            s.point_at_bar(bar, now)
+        }
         .Focus(on) => { s.focused = on }
         .Toggle { row, line, from } => {
             let open = !s.rows[row].lines[line].open
@@ -246,11 +304,23 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
             let _ = s.slid.remove(code)
             s.hold(from)
         }
-        .CopyCode { row, block, button } => { cmds.copy_text(s.code_text(row, block)); s.flash(button, mut cmds) }
-        .CopyAnswer(row) => { cmds.copy_text(s.rows[row].source.clone()); s.flash(s.rows[row].id, mut cmds) }
-        .CopyPlain(row) => { cmds.copy_text(Doc.markdown(s.rows[row].source).text.clone()); s.flash(s.rows[row].id, mut cmds) }
+        .CopyCode { row, block, button } => {
+            cmds.copy_text(s.code_text(row, block))
+            s.flash(button, mut cmds)
+        }
+        .CopyAnswer(row) => {
+            cmds.copy_text(s.rows[row].source.clone())
+            s.flash(s.rows[row].id, mut cmds)
+        }
+        .CopyPlain(row) => {
+            cmds.copy_text(Doc.markdown(s.rows[row].source).text.clone())
+            s.flash(s.rows[row].id, mut cmds)
+        }
         .CopyLink { row, link } => if s.link(row, link) is .Some(.Open(to)) { cmds.copy_text(move to) }
-        .CopySelection => { let chosen = s.selected_text(); if !chosen.is_empty() { cmds.copy_text(move chosen) } }
+        .CopySelection => {
+            let chosen = s.selected_text()
+            if !chosen.is_empty() { cmds.copy_text(move chosen) }
+        }
         .SelectAll => s.select_all()
         .Copied(button) => if s.copied == button { s.copied = 0 }
         .Settled(_) => {}
@@ -286,12 +356,17 @@ priv fn State.stop_at(mut s: State, from: Anchor) {
 priv fn State.text_menu(s: State, link: Option<(u64, u32)>) -> ui.Menu<Msg> {
     let m = ui.Menu.new<Msg>()
     if link is .Some((row, link)) {
-        m.item("Open Link", .Follow { row, link, me: ui.Id.none() }); m.symbol("safari")
-        m.item("Copy Link", .CopyLink { row, link }); m.symbol("link")
+        m.item("Open Link", .Follow { row, link, me: ui.Id.none() })
+        m.symbol("safari")
+        m.item("Copy Link", .CopyLink { row, link })
+        m.symbol("link")
         m.line()
     }
-    m.item("Copy", .CopySelection); m.symbol("doc.on.doc"); m.enabled(match s.selection { .Some(chosen) => !chosen.is_empty(), .None => false })
-    m.item("Select All", .SelectAll); m.symbol("selection.pin.in.out")
+    m.item("Copy", .CopySelection)
+    m.symbol("doc.on.doc")
+    m.enabled(match s.selection { .Some(chosen) => !chosen.is_empty(), .None => false })
+    m.item("Select All", .SelectAll)
+    m.symbol("selection.pin.in.out")
     m
 }
 priv fn State.flash(mut s: State, button: u64, mut cmds: ui.Cmds<Msg>) {
@@ -303,7 +378,12 @@ priv fn State.link(s: State, row: u64, link: u32) -> Option<Ask> {
     let .Some(doc) = s.rows[row].doc else { return .None }
     if link.to_u64() >= doc.links.len() { return .None }
     // Asked again, in case what it goes to was taken away.
-    match s.assets.target(doc.links[link.to_u64()]) { .Some(.Web(to)) => .Some(.Open(to)), .Some(.File(key)) => .Some(.File(key)), .Some(.Picture(id)) => .Some(.Picture(id)), .None => .None }
+    match s.assets.target(doc.links[link.to_u64()]) {
+        .Some(.Web(to)) => .Some(.Open(to))
+        .Some(.File(key)) => .Some(.File(key))
+        .Some(.Picture(id)) => .Some(.Picture(id))
+        .None => .None
+    }
 }
 
 priv fn State.code_text(s: State, row: u64, block: u64) -> str {

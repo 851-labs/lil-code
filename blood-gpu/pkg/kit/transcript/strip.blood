@@ -117,7 +117,9 @@ priv fn draw_tile(mut v: ui.View<Msg>, g: Ground, r: RowArt, strip: StripArt, i:
         v.describe(ui.DISABLED, "")
         tip(mut v, g, "tile", "${p.name}, preview unavailable")
     }
-    let keys: [(ui.KeyIn, u64); 4] = [(.Left, i.saturating_sub(1)), (.Right, std.num.min(i + 1, n - 1)), (.Home, 0), (.End, n - 1)]
+    let keys: [(ui.KeyIn, u64); 4] = [
+        (.Left, i.saturating_sub(1)), (.Right, std.num.min(i + 1, n - 1)), (.Home, 0), (.End, n - 1),
+    ]
     for (key, to) in keys {
         v.on_key(key, ui.Mods {}, .Walk { to: tile_id(here, to), code: strip.key, x: strip.showing(to) })
     }

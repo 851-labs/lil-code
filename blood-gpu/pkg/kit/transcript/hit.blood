@@ -48,7 +48,9 @@ fn Plan.hit<Msg>(plan: Plan, mut v: ui.View<Msg>, s: State, x: f32, y: f32) -> O
         for run in line.first.to_u64()..line.last.to_u64() {
             let piece_run = b.text.runs[run]
             if x < left + piece_run.x || x >= left + piece_run.x + piece_run.w { continue }
-            if link_of(piece.spans[piece_run.span.to_u64()].mark) is .Some(link) { over = .Link { row: shown.row, link } }
+            if link_of(piece.spans[piece_run.span.to_u64()].mark) is .Some(link) {
+                over = .Link { row: shown.row, link }
+            }
         }
     }
     let code: Option<(u64, f32)> = .None

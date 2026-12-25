@@ -6,7 +6,11 @@ namespace kit.transcript
 /// scroller goes by, so rows that were never laid out are guessed.
 pub fn State.travel(s: State, h: f32) -> (f32, f32) {
     let range = std.f32.max(0.0, s.guessed(h) - s.room(h))
-    match s.at { .End => (range, range), .Row { row, within } => (std.num.clamp(s.above[std.num.min(row, s.rows.len())] + within, 0.0, range), range) }
+    let at = match s.at {
+        .End => range
+        .Row { row, within } => std.num.clamp(s.above[std.num.min(row, s.rows.len())] + within, 0.0, range)
+    }
+    (at, range)
 }
 /// Goes `share` of the way down at once, as when the scroller is dragged there.
 pub fn State.scrub(mut s: State, share: f32, h: f32) {
@@ -44,16 +48,28 @@ pub fn State.sight<Msg>(s: State, w: ui.Scene<Msg>, at: ui.Id) -> Sight {
     loop {
         let .Some(r) = w.rect_of(page.child("rows").child("row${s.rows[i].id}")) else { break }
         seen.rows += 1
-        if r.bottom() > top && r.y < end { seen.first = .Some(i); seen.blank = false }
-        if r.y <= top + 1.0 { covered = true; break }
-        if i == 0 { covered = true; break }
+        if r.bottom() > top && r.y < end {
+            seen.first = .Some(i)
+            seen.blank = false
+        }
+        if r.y <= top + 1.0 {
+            covered = true
+            break
+        }
+        if i == 0 {
+            covered = true
+            break
+        }
         i -= 1
     }
     i = from + 1
     while i < n {
         let .Some(r) = w.rect_of(page.child("rows").child("row${s.rows[i].id}")) else { break }
         seen.rows += 1
-        if r.bottom() > top && r.y < end { if seen.first is .None { seen.first = .Some(i) }; seen.blank = false }
+        if r.bottom() > top && r.y < end {
+            if seen.first is .None { seen.first = .Some(i) }
+            seen.blank = false
+        }
         i += 1
     }
     seen.wrong = !covered
@@ -79,16 +95,33 @@ pub fn State.tail(s: State, now: u64, pref: ui.MotionPref) -> str {
 pub fn Row.words(row: Row) -> str { if row.doc is .Some(doc) { doc.text.clone() } else { "" } }
 pub fn Row.links(row: Row) -> Vec<str> { if row.doc is .Some(doc) { doc.links.clone() } else { [] } }
 /// How many blocks of code an answer has.
-pub fn Row.code_blocks(row: Row) -> u64 { let n: u64 = 0; if row.doc is .Some(doc) { for b in doc.blocks { if b.kind is .Code { .. } { n += 1 } } }; n }
+pub fn Row.code_blocks(row: Row) -> u64 {
+    let n: u64 = 0
+    if row.doc is .Some(doc) { for b in doc.blocks { if b.kind is .Code { .. } { n += 1 } } }
+    n
+}
 /// Whether some code has more than one color.
 pub fn State.colored(s: State) -> bool {
-    for row in s.rows { if row.doc is .Some(doc) { for b in doc.blocks { if b.kind is .Code { .. } { for i in b.first..b.last { if doc.pieces[i].spans.len() > 1 { return true } } } } } }
+    for row in s.rows {
+        if row.doc is .Some(doc) {
+            for b in doc.blocks {
+                if b.kind is .Code { .. } {
+                    for i in b.first..b.last { if doc.pieces[i].spans.len() > 1 { return true } }
+                }
+            }
+        }
+    }
     false
 }
 /// The words that are selected now.
 pub fn State.selected(s: State) -> str { s.selected_text() }
 /// What Select All and Copy put on the clipboard. Nothing stays selected.
-pub fn State.everything(mut s: State) -> str { s.select_all(); let text = s.selected_text(); s.selection = .None; text }
+pub fn State.everything(mut s: State) -> str {
+    s.select_all()
+    let text = s.selected_text()
+    s.selection = .None
+    text
+}
 
 test "a benchmark can tell where the page is" {
     let s = State {}

@@ -22,10 +22,16 @@ test "momentum that reaches the end bounces" {
     let d = Desk.of(talk(200))
     d.wheel(-100.0)
     d.wait(1)
-    d.coast(60.0); d.wait(1); d.coast(60.0); d.wait(1)
+    d.coast(60.0)
+    d.wait(1)
+    d.coast(60.0)
+    d.wait(1)
     assert d.view.following() && d.view.swipe.spent && d.view.over == 0.0
     let far: f32 = 0.0
-    for _ in 0..120 { d.wait(1); far = std.f32.min(far, d.view.drift(d.scene.now_ns).x) }
+    for _ in 0..120 {
+        d.wait(1)
+        far = std.f32.min(far, d.view.drift(d.scene.now_ns).x)
+    }
     assert far < -4.0 && far > -40.0
     assert !d.view.drifts(d.scene.now_ns)
 }
@@ -33,15 +39,25 @@ test "momentum that reaches the end bounces" {
 test "both ends give as far as NSScrollView and come back" {
     for up in [true, false] {
         let d = Desk.of(talk(200))
-        if up { d.focus(); d.key(.Home); d.wait(120) }
+        if up {
+            d.focus()
+            d.key(.Home)
+            d.wait(120)
+        }
         let sign: f32 = if up { -1.0 } else { 1.0 }
         d.wheel(0.0 - sign * 100.0)
         d.wait(1)
         // 960 points a second into the end.
-        for _ in 0..12 { d.coast(sign * 15.36); d.wait(1) }
+        for _ in 0..12 {
+            d.coast(sign * 15.36)
+            d.wait(1)
+        }
         assert d.view.swipe.spent
         let far: f32 = 0.0
-        for _ in 0..60 { d.wait(1); far = std.f32.max(far, 0.0 - sign * d.view.drift(d.scene.now_ns).x) }
+        for _ in 0..60 {
+            d.wait(1)
+            far = std.f32.max(far, 0.0 - sign * d.view.drift(d.scene.now_ns).x)
+        }
         // The engine's scroll views peak at v * PUSH / (RATE * e), 8.8 points here. A frame can miss the peak.
         assert far > 7.0 && far < 9.5
         assert !d.view.drifts(d.scene.now_ns)
@@ -70,10 +86,16 @@ test "the scroller goes by itself, and widens under the pointer" {
     d.wait(60)
     assert d.thumb() is .None && !d.scene.wants_frame_now()
     d.wheel(-300.0)
-    let .Some(t) = d.thumb() else { assert false; return }
+    let .Some(t) = d.thumb() else {
+        assert false
+        return
+    }
     d.send(.Move { x: W - 6.0, y: t.y + 5.0 })
     d.wait(60)
-    let .Some(wide) = d.thumb() else { assert false; return }
+    let .Some(wide) = d.thumb() else {
+        assert false
+        return
+    }
     assert wide.track.w == ui.engine.BAR_WIDE && t.track.w == ui.engine.BAR_THIN && !d.scene.wants_frame_now()
     let row = d.first()
     d.send(.Down { x: W - 6.0, y: 20.0 })
@@ -94,12 +116,24 @@ test "every press of a held key gives its whole step" {
     fast.focus()
     fast.key(.Home)
     fast.wait(120)
-    for _ in 0..10 { slow.key(.Down); slow.wait(60) }
-    for _ in 0..10 { fast.key(.Down); fast.wait(2) }
+    for _ in 0..10 {
+        slow.key(.Down)
+        slow.wait(60)
+    }
+    for _ in 0..10 {
+        fast.key(.Down)
+        fast.wait(2)
+    }
     fast.wait(120)
     assert slow.top_of(6) is .Some(a) && fast.top_of(6) is .Some(b) && (a - b).abs() < 0.5
-    for _ in 0..3 { slow.key(.PageDown); slow.wait(60) }
-    for _ in 0..3 { fast.key(.PageDown); fast.wait(3) }
+    for _ in 0..3 {
+        slow.key(.PageDown)
+        slow.wait(60)
+    }
+    for _ in 0..3 {
+        fast.key(.PageDown)
+        fast.wait(3)
+    }
     fast.wait(120)
     let row = slow.first() + 2
     assert row > 20
@@ -123,7 +157,10 @@ test "a page that turns keeps moving when a key is pressed again" {
 test "opening work in the middle of a jump keeps the page where it is" {
     let s = State {}
     s.push(work_row())
-    for i in 0..40 { s.push(Row.prompt("Question $i")); s.push(Row.reply("Answer $i has words.")) }
+    for i in 0..40 {
+        s.push(Row.prompt("Question $i"))
+        s.push(Row.reply("Answer $i has words."))
+    }
     s.ready()
     let d = Desk.of(move s)
     d.focus()
@@ -142,7 +179,10 @@ test "opening work in the middle of a jump keeps the page where it is" {
 
 test "folding work at the end follows the end again" {
     let s = State {}
-    for i in 0..40 { s.push(Row.prompt("Question $i")); s.push(Row.reply("Answer $i has words.")) }
+    for i in 0..40 {
+        s.push(Row.prompt("Question $i"))
+        s.push(Row.reply("Answer $i has words."))
+    }
     s.push(work_row())
     s.ready()
     let d = Desk.of(move s)
@@ -155,7 +195,11 @@ test "folding work at the end follows the end again" {
     assert !d.view.rows[80].lines[0].open && d.view.following()
     let row = d.view.rows.len()
     d.view.push_live(Row.reply(""), d.scene.now_ns)
-    for i in 0..30 { d.view.write(row, "More words $i.\n\n", d.scene.now_ns); d.scene.invalidate(); d.wait(2) }
+    for i in 0..30 {
+        d.view.write(row, "More words $i.\n\n", d.scene.now_ns)
+        d.scene.invalidate()
+        d.wait(2)
+    }
     d.wait(60)
     let plan = d.plan()
     assert plan.down < 0.5
@@ -165,7 +209,10 @@ test "folding work at the end follows the end again" {
 test "the scroll thumb can be pulled to both ends" {
     let d = Desk.of(talk(400))
     d.wheel(-300.0)
-    let .Some(t) = d.thumb() else { assert false; return }
+    let .Some(t) = d.thumb() else {
+        assert false
+        return
+    }
     let x = W - 5.0
     d.send(.Move { x, y: t.y + 5.0 })
     d.send(.Down { x, y: t.y + 5.0 })
@@ -188,7 +235,9 @@ test "a sideways wheel moves a strip of images, also by the text of another row"
     d.wait(60)
     let plan = d.plan()
     let y: f32 = -1.0
-    for row in plan.rows { for spot in row.spots { if spot.most > 0.0 { y = row.y + row.gap + spot.down + STRIP_H - 6.0 } } }
+    for row in plan.rows {
+        for spot in row.spots { if spot.most > 0.0 { y = row.y + row.gap + spot.down + STRIP_H - 6.0 } }
+    }
     plan.finish(mut d.scene.slab.v)
     assert y > 0.0
     d.send(.Wheel { x: 500.0, y, dx: -40.0, dy: 0.0, precise: true })
@@ -197,7 +246,10 @@ test "a sideways wheel moves a strip of images, also by the text of another row"
 
 test "the wheel moves the page from the name of a code block too" {
     let s = State {}
-    for i in 0..60 { s.push(Row.prompt("Question $i")); s.push(Row.reply("```swift\nlet a = $i\n```")) }
+    for i in 0..60 {
+        s.push(Row.prompt("Question $i"))
+        s.push(Row.reply("```swift\nlet a = $i\n```"))
+    }
     s.ready()
     let d = Desk.of(move s)
     // Somewhere on the way the pointer is over every part of a block.

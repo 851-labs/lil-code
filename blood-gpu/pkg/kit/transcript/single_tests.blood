@@ -11,9 +11,21 @@ fn Alone.of(move row: Row) -> Alone {
     d.send(.Tick { now_ns: 16_000_000 })
     move d
 }
-fn Alone.send(mut d: Alone, e: ui.Input) { d.scene.input_with(mut d.view, e, show_alone, take); let _ = d.scene.step_with(d.view, mut d.shell, ui.OutlineText {}, show_alone) }
-fn Alone.wait(mut d: Alone, frames: u64) { for _ in 0..frames { let now = d.scene.now_ns + 16_000_000; d.send(.Tick { now_ns: now }) } }
-fn Alone.click(mut d: Alone, x: f32, y: f32) { d.send(.Move { x, y }); d.send(.Down { x, y }); d.send(.Up { x, y }) }
+fn Alone.send(mut d: Alone, e: ui.Input) {
+    d.scene.input_with(mut d.view, e, show_alone, take)
+    let _ = d.scene.step_with(d.view, mut d.shell, ui.OutlineText {}, show_alone)
+}
+fn Alone.wait(mut d: Alone, frames: u64) {
+    for _ in 0..frames {
+        let now = d.scene.now_ns + 16_000_000
+        d.send(.Tick { now_ns: now })
+    }
+}
+fn Alone.click(mut d: Alone, x: f32, y: f32) {
+    d.send(.Move { x, y })
+    d.send(.Down { x, y })
+    d.send(.Up { x, y })
+}
 fn Alone.tall(mut d: Alone) -> f32 { d.view.height_alone(mut d.scene.slab.v, 600.0) }
 
 test "activity opens at once on its own page" {
@@ -48,7 +60,9 @@ test "a plain text keeps its marks" {
 }
 
 test "lines in other scripts are as tall as AppKit makes them" {
-    let d = Alone.of(Row.prompt("Can we test these labels?\n日本語 · 新しい会話\nالعربية · محادثة جديدة\nRomână · Conversație nouă"))
+    let d = Alone.of(
+        Row.prompt("Can we test these labels?\n日本語 · 新しい会話\nالعربية · محادثة جديدة\nRomână · Conversație nouă")
+    )
     let row = lay_row(mut d.scene.slab.v, d.view, Frame { w: 600.0, h: H, x: 0.0, column: 600.0 }, 0)
     let b = row.bodies[0]
     let tops: [f32; 5] = [0.0, 22.310_547, 45.310_547, 68.458_984, 90.769_53]
@@ -60,9 +74,15 @@ test "lines in other scripts are as tall as AppKit makes them" {
 }
 
 test "a card says what its lines and buttons are, and fades in once" {
-    let card = Card { symbol: "checkmark.shield", title: "Codex requests approval", detail: "Update a file", folder: "~/Projects", accept: "Allow once", accepts: false, accept_tip: "Connect the account first", decline: "Decline" }
+    let card = Card {
+        symbol: "checkmark.shield", title: "Codex requests approval", detail: "Update a file", folder: "~/Projects"
+        accept: "Allow once", accepts: false, accept_tip: "Connect the account first", decline: "Decline"
+    }
     let d = Alone.of(Row.card(card))
-    for (x, y, words) in [(80.0f32, 24.0f32, "Codex requests approval"), (80.0, 52.0, "Update a file"), (80.0, 76.0, "~/Projects"), (550.0, 115.0, "Connect the account first"), (460.0, 115.0, "Decline")] {
+    for (x, y, words) in [
+        (80.0f32, 24.0f32, "Codex requests approval"), (80.0, 52.0, "Update a file"), (80.0, 76.0, "~/Projects")
+        (550.0, 115.0, "Connect the account first"), (460.0, 115.0, "Decline")
+    ] {
         d.send(.Move { x, y })
         d.wait(2)
         assert d.view.tips.text == words

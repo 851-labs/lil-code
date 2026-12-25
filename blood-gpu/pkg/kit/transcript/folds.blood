@@ -1,0 +1,122 @@
+/// Lays out lines of work, and the sections in them that open and fold.
+///
+/// Every line that has something in it keeps a clock: a spring of the view, from 0 while it is folded to 1
+/// while it is open. Nothing else remembers a fold in progress. A section is laid out in full whenever its
+/// clock is past 0, and shows only that share of its height. What is below, and the space between lines,
+/// follow from the same number, so all of them move together and a fold can turn around midway.
+namespace kit.transcript
+
+/// How much of the row's last line sits under a group, beside its rule, while that folds.
+fn Row.tail<Msg>(row: Row, mut v: ui.View<Msg>) -> f32 {
+    let n = row.lines.len()
+    if !(row.shape is .Work) || n < 2 || !row.lines[n - 1].child { return 0.0 }
+    // The last line that shows. One that is closed hides the lines up to its end.
+    let last: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        last = i
+        i = if row.lines[i].open { i + 1 } else { std.num.max(row.lines[i].end, i + 1) }
+    }
+    let shut = !row.lines[last].child
+    std.num.clamp(v.spring("tail${row.id}", if shut { 0.0 } else { 1.0 }, ui.motion.REFLOW), 0.0, 1.0)
+}
+/// What is above a line of work: nothing, the title of its section, or a line that sits beside the rule of a
+/// group by this much, which is less than 1 while that group folds.
+@derive(Copy) priv enum Above { Nothing, Title, Line(f32) }
+priv fn Line.space(line: Line, above: Above) -> f32 {
+    match above {
+        .Nothing => 0.0
+        .Title => if line.is_strip() { 11.0 } else if line.child { 5.0 } else { 15.0 }
+        .Line(beside) => if line.child { 15.0 * (1.0 - beside) } else { 15.0 - 5.0 * beside }
+    }
+}
+
+/// Lays out lines `from..to` of a row of work below `top`, and answers how tall they are.
+fn lay_lines<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, c: Column, from: u64, to: u64, top: f32) -> f32 {
+    lay_section(mut v, s, mut shown, c, from..to, top, .Nothing)
+}
+priv fn lay_section<Msg>(
+    mut v: ui.View<Msg>, s: State, mut shown: Shown, c: Column, lines: std.Range, top: f32, start: Above,
+) -> f32 {
+    let row = s.rows[shown.row]
+    let y: f32 = 0.0
+    let above = start
+    let i = lines.cur
+    while i < lines.end {
+        let line = row.lines[i]
+        if line.is_text() {
+            if !(c.doc.blocks[line.first].kind is .Detail) { y += line.space(above) }
+            y += lay_said(mut v, s, mut shown, c, i, y, top)
+            above = .Line(if line.child { 1.0 } else { 0.0 })
+        } else if line.is_strip() {
+            y += line.space(above)
+            let here = shown.bodies.len()
+            shown.spots.push(Spot {
+                line: i, y, h: STRIP_H, down: top + y, strip: strip_key(row.id, line, i)
+                most: std.f32.max(0.0, strip_width(line.pictures) - c.w + STRIP_X), first: here, last: here
+            })
+            y += STRIP_H
+            above = .Line(0.0)
+        } else {
+            y += line.space(above)
+            let h: f32 = if line.leads { 26.0 } else if line.child { 33.0 } else { 23.0 }
+            let open = fold(mut v, s, mut shown, i)
+            let at = shown.spots.len()
+            shown.spots.push(Spot { line: i, y, h, open })
+            y += h
+            let beside: f32 = 0.0
+            if open > 0.002 {
+                let first = shown.bodies.len()
+                let natural = lay_section(mut v, s, mut shown, c, i + 1..line.end, top + y, .Title)
+                let inside = natural * open
+                shown.spots[at].inside = inside
+                shown.spots[at].natural = natural
+                shown.spots[at].first = first
+                shown.spots[at].last = shown.bodies.len()
+                let until = top + y + inside
+                for k in first..shown.bodies.len() {
+                    if shown.bodies[k].until > until { shown.bodies[k].until = until }
+                }
+                y += inside
+                if row.lines[line.end - 1].child { beside = open }
+            }
+            above = .Line(if line.child { 1.0 } else { beside })
+        }
+        i = line.end
+    }
+    y
+}
+
+/// How far line `i` has opened by its clock, 0 to 1.
+priv fn fold<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, i: u64) -> f32 {
+    let row = s.rows[shown.row]
+    let line = row.lines[i]
+    if line.end <= i + 1 { return 0.0 }
+    let goal: f32 = if line.open { 1.0 } else { 0.0 }
+    if s.still { return goal }
+    // A step that lasts keeps its clock while the rows around it change.
+    let clock = if line.id != 0 { "open${line.id}" } else { "open${row.id}-$i" }
+    let open = v.spring(clock, goal, ui.motion.REFLOW)
+    if (open - goal).abs() > 0.001 { shown.busy = true }
+    open
+}
+
+/// Lays out line `i`, which is text, `y` below the `top` of its section, and answers how tall it is.
+priv fn lay_said<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, c: Column, i: u64, y: f32, top: f32) -> f32 {
+    let line = s.rows[shown.row].lines[i]
+    let x: f32 = if line.leads {
+        22.0
+    } else if c.doc.blocks[line.first].kind is .Detail {
+        if line.child { 48.0 } else { 24.0 }
+    } else {
+        0.0
+    }
+    // What an activity printed sits closer to its title.
+    let (lead, trim): (f32, f32) = if line.leads { (1.0, 3.0) } else { (0.0, 0.0) }
+    let first = shown.bodies.len()
+    let place = Column { x, w: c.w - x, ..c }
+    let end = lay_blocks(mut v, s, mut shown, place, line.first, line.last, top + y + lead)
+    let h = std.f32.ceil(end - top - y - trim - 0.01)
+    shown.spots.push(Spot { line: i, y, h, first, last: shown.bodies.len() })
+    h
+}

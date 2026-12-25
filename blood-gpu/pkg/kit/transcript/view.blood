@@ -21,7 +21,7 @@ pub fn State.draw_with(
     s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32, cover: f32,
     paint: Option<fn(mut ui.View<Msg>, str, f32, f32) -> ()>,
 ) -> f32 {
-    let plan = Plan.make(mut v, s, w, h, cover)
+    let plan = Plan.new(mut v, s, w, h, cover)
     let selection = live_selection(plan, mut v, s, h)
     let g = Ground {
         s, plan, p, now: v.now_ns, full: v.springs.pref is .Full, selection, select: p.selected_text(s.focused), paint
@@ -161,7 +161,9 @@ priv fn draw_margins(mut v: ui.View<Msg>, g: Ground, r: RowArt) {
         let block: view Block = r.doc.blocks[b.block]
         let ink = if block.quote > 0 { Ink.Secondary } else { Ink.Label }
         if !block.marker.is_empty() {
-            put_text(mut v, block.marker, r.x + block.marker_x, r.y + b.y + b.base(0), 28.0, plain_font(), ink.color(g.p))
+            put_text(
+                mut v, block.marker, r.x + block.marker_x, r.y + b.y + b.base(0), 28.0, plain_font(), ink.color(g.p),
+            )
         }
         let above: u64 = if b.block > 0 { r.doc.blocks[b.block - 1].quote } else { 0 }
         for q in 0..block.quote {

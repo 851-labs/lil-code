@@ -13,7 +13,10 @@ fn sent(text: str) -> Desk {
     move d
 }
 /// Draws what a test changed by hand.
-fn Desk.redraw(mut d: Desk) { d.scene.invalidate(); d.step() }
+fn Desk.redraw(mut d: Desk) {
+    d.scene.invalidate()
+    d.step()
+}
 fn Desk.pick(d: Desk) -> u64 { d.view.rows.len() - 2 }
 
 test "the bubble starts around the text and ends as the row" {

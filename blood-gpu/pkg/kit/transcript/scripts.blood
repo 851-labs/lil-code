@@ -31,10 +31,8 @@ priv fn borrowed(c: u32) -> Option<Metrics> {
 /// Notes in `t` where each line starts and has its baseline, when they aren't all alike.
 fn even_out(mut t: ui.RichText, value: str, spans: [ui.RichSpan]) {
     if spans.len == 0 || spans[0].font.face == ui.FACE_MONO { return }
-    let bytes: [u8] = value
-    let other = false
-    for b in bytes { if b >= 0xD6 { other = true; break } }
-    if !other { return }
+    // Latin, Greek and Cyrillic are in the font itself, and start with smaller bytes.
+    if !has_byte(value, 0xD6) { return }
     let size = spans[0].font.size_pt
     let n = t.lines.len()
     let top: f32 = 0.0
@@ -46,7 +44,9 @@ fn even_out(mut t: ui.RichText, value: str, spans: [ui.RichSpan]) {
         let descent: f32 = 0.0
         let lent = false
         for c in value[from..t.lines[l].end.to_u64()].chars() {
-            let m = match borrowed(c) { .Some(m) => { lent = true; m }, .None => PLAIN }
+            let other = borrowed(c)
+            if other is .Some(_) { lent = true }
+            let m = other ?? PLAIN
             if first is .None { first = .Some(m) }
             ascent = std.f32.max(ascent, std.f32.round(m.ascent * size))
             descent = std.f32.max(descent, std.f32.round(m.descent * size))
@@ -67,7 +67,11 @@ fn even_out(mut t: ui.RichText, value: str, spans: [ui.RichSpan]) {
 /// Where line `l` starts, below the body's top. The line after the last one starts where it ends.
 fn Body.line_top(b: Body, l: u64) -> f32 {
     let before = if l >= 64 { b.tall } else { b.tall & ((1u64 << l) - 1) }
-    before.popcount().to_f32() * b.more + if b.text.extra.is_empty() { l.to_f32() * b.pitch } else { b.text.extra[l * 2] }
+    before.popcount().to_f32() * b.more + if b.text.extra.is_empty() {
+        l.to_f32() * b.pitch
+    } else {
+        b.text.extra[l * 2]
+    }
 }
 fn Body.line_tall(b: Body, l: u64) -> f32 { b.line_top(l + 1) - b.line_top(l) }
 /// Where the baseline of line `l` is, below that line's top.

@@ -15,8 +15,8 @@ namespace kit.transcript
 pub enum Msg {
     /// The message of the row with this id has arrived.
     Landed(u64)
-    /// Fingers on a trackpad, or the momentum after them. `at_ns` is when they moved, not when the frame is shown.
-    Wheel { from: Anchor, up: f32, down: f32, by: f32, height: f32, phase: ui.ScrollPhase, momentum: ui.ScrollPhase, at_ns: u64 }
+    /// Fingers on a trackpad, or the momentum after them.
+    Wheel(Push)
     /// The end came into view after something folded.
     AtEnd
     /// Moves smoothly to `to`, which is `travel` below what is drawn now. A step of a wheel is `quick`.
@@ -29,7 +29,7 @@ pub enum Msg {
     /// `from` is where the window is, in case the drag has to scroll it.
     Drag { x: f32, y: f32, from: Anchor, height: f32 }
     /// Scrolls while a drag is held past an edge.
-    Pull { turn: u64 }
+    Pull(u64)
     Release { pos: Pos, link: Option<(u64, u32)> }
     /// The press ended somewhere else.
     Drop

@@ -15,31 +15,57 @@ fn guess_answer(source: str) -> f32 {
     let (code, apart): (bool, bool) = (false, true)
     let i: u64 = 0
     while i < b.len {
-        let from = i
         // Quotes and lists begin a little further in.
         while i < b.len && (b[i] == 32 || b[i] == 62 || b[i] == 9) { i += 1 }
         let start = i
         let letters: u64 = 0
-        while i < b.len && b[i] != 10 { if (b[i] & 0xC0) != 0x80 { letters += 1 }; i += 1 }
+        while i < b.len && b[i] != 10 {
+            if (b[i] & 0xC0) != 0x80 { letters += 1 }
+            i += 1
+        }
         let end = i
         i += 1
         let first: u8 = if start < end { b[start] } else { 0 }
         let fence = (first == 96 || first == 126) && start + 2 < end && b[start + 1] == first && b[start + 2] == first
         if code {
-            if fence { code = false; last = .Code } else { y += CODE_LINE }
+            if fence {
+                code = false
+                last = .Code
+            } else {
+                y += CODE_LINE
+            }
             continue
         }
-        if start == end { y += lines_of(run); run = 0; apart = true; continue }
-        let part: Part = if fence { .Code } else if first == 35 { .Heading } else if first == 124 { .Table } else if is_item(b, start, end) { .Item } else { .Text }
+        if start == end {
+            y += lines_of(run)
+            run = 0
+            apart = true
+            continue
+        }
+        let part: Part = if fence {
+            .Code
+        } else if first == 35 {
+            .Heading
+        } else if first == 124 {
+            .Table
+        } else if is_item(b, start, end) {
+            .Item
+        } else {
+            .Text
+        }
         // Lines of one paragraph run on.
-        if part is .Text && !apart && (last is .Text || last is .Item) { run += letters + 1; continue }
+        if part is .Text && !apart && (last is .Text || last is .Item) {
+            run += letters + 1
+            continue
+        }
         y += lines_of(run)
         run = 0
-        if last != .Nothing {
-            y += if part is .Code || last is .Code { BESIDE_CODE } else if part is .Heading { 16.0 } else if part is .Table && last is .Table || part is .Item && last is .Item { 0.0 } else if last is .Heading { 4.0 } else { 14.0 }
-        }
+        y += space_between(last, part)
         match part {
-            .Code => { code = true; y += 62.0 }
+            .Code => {
+                code = true
+                y += 62.0
+            }
             .Table => { y += 36.0 }
             _ => { run = letters }
         }
@@ -48,7 +74,16 @@ fn guess_answer(source: str) -> f32 {
     }
     std.f32.max(TEXT_LINE, y + lines_of(run))
 }
-priv fn lines_of(letters: u64) -> f32 { if letters == 0 { 0.0 } else { ((letters - 1) / ACROSS + 1).to_f32() * TEXT_LINE } }
+priv fn space_between(above: Part, part: Part) -> f32 {
+    if above is .Nothing { return 0.0 }
+    if part is .Code || above is .Code { return BESIDE_CODE }
+    if part is .Heading { return 16.0 }
+    if part == above && part is .Table | .Item { return 0.0 }
+    if above is .Heading { 4.0 } else { 14.0 }
+}
+priv fn lines_of(letters: u64) -> f32 {
+    if letters == 0 { 0.0 } else { ((letters - 1) / ACROSS + 1).to_f32() * TEXT_LINE }
+}
 /// `- `, `* `, `+ ` or a number with a dot begins an item.
 priv fn is_item(b: [u8], start: u64, end: u64) -> bool {
     let i = start
