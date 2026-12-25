@@ -1655,3 +1655,37 @@ test "field_preedit remaps cursor offsets across CRLF, controls, and Unicode sep
     w.input_with(mut app, .Preedit { text: only_ctrl, cursor_start: 0u32, cursor_end: 2u32 }, simple_app_draw, simple_app_on)
     assert w.eph.preedit is .None
 }
+
+priv fn blinking_beat(sh: ui.Window) -> Option<f32> {
+    for q in sh.core.fb.quads {
+        if (q.flags & ui.engine.QUAD_CARET) != 0u32 { return .Some(std.simd.f16x4.to_array(q.shadow)[2u64].to_f32()) }
+    }
+    .None
+}
+
+test "a single-line field's caret blinks by itself, starts over with every change and asks for no frames" {
+    let w = ui.Scene.open<SimpleMsg>(64u64, 360.0, 200.0)
+    let sh = ui.Window.headless(.Dark)
+    let app = SimpleApp { bare: "cat" }
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, simple_app_draw)
+    assert blinking_beat(sh) is .None
+
+    w.input_with(mut app, .Focus { id: ui.key("root").child("bare") }, simple_app_draw, simple_app_on)
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, simple_app_draw)
+    let .Some(shown) = blinking_beat(sh) else { assert false; return }
+
+    w.input_with(mut app, .Key { key: .Char { ch: 's' } }, simple_app_draw, simple_app_on)
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, simple_app_draw)
+    let .Some(typed) = blinking_beat(sh) else { assert false; return }
+    assert app.bare == "cats" && typed != shown
+
+    w.input_with(mut app, .Key { key: .Left }, simple_app_draw, simple_app_on)
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, simple_app_draw)
+    let .Some(moved) = blinking_beat(sh) else { assert false; return }
+    assert moved != typed
+    assert !w.wants_frame_now() && w.next_deadline_ns() is .None
+
+    w.input_with(mut app, .Key { key: .Left, mods: ui.Mods { shift: true } }, simple_app_draw, simple_app_on)
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, simple_app_draw)
+    assert blinking_beat(sh) is .None
+}

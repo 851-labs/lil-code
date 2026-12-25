@@ -169,6 +169,8 @@ typedef struct MacShell {
     bool               covered;
     bool               cover_missed;
     bool               cover_ticks;
+    // Another window has the keyboard now. False in a window that never had it.
+    bool               lost_key;
     bool               in_live_resize;
     bool               in_set_frame_size;
     atomic_bool        sync_next_present;
@@ -2326,6 +2328,8 @@ static void notify_fullscreen_transition_failed(uint64_t handle, NSWindow *windo
             win = s->window;
             resync = s->tabbed || g_close_menu_tabbed || g_close_menu_desired;
             sync_secure_input(s, false);
+            s->lost_key = true;
+            shell_sync_caret(s);
             inbox_push(s, (HostEvent){ .kind = UI_EV_BLUR, .t_ns = shell_now_ns(s) });
             post_wakeup_event();
         }
@@ -2342,6 +2346,8 @@ static void notify_fullscreen_transition_failed(uint64_t handle, NSWindow *windo
             have = true;
             tabbed = s->tabbed;
             sync_secure_input(s, true);
+            s->lost_key = false;
+            shell_sync_caret(s);
             (void)shell_sync_fullscreen_toolbar(s, s->window);
             inbox_push(s, (HostEvent){ .kind = UI_EV_FOCUS, .t_ns = shell_now_ns(s) });
             post_wakeup_event();

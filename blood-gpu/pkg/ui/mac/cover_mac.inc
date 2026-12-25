@@ -39,13 +39,16 @@ static bool shell_leaves_out_frame(MacShell *s, bool active) {
     return true;
 }
 
+// A caret blinks only where typing goes and where someone can see it.
+static void shell_sync_caret(MacShell *s) { ui_metal_hold_caret(s->metal, s->covered || s->lost_key); }
+
 static void shell_sync_covered(uint64_t host) {
     BORROW_SHELL(s, host);
     if (!s || s->headless || !s->window || covered_windows_draw()) return;
     bool covered = (s->window.occlusionState & NSWindowOcclusionStateVisible) == 0;
     if (covered == s->covered) return;
     s->covered = covered;
-    ui_metal_hold_caret(s->metal, covered);
+    shell_sync_caret(s);
     if (covered) { trim_later(s); return; }
     if (!s->cover_missed) return;
     s->cover_missed = false;

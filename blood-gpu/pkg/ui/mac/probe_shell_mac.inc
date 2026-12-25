@@ -9,7 +9,7 @@ uint64_t blood_ui_window_number(uint64_t host) {
     [CATransaction flush];
     dispatch_async(dispatch_get_main_queue(), ^{
         BORROW_SHELL(t, host);
-        if (t) ui_metal_hold_caret(t->metal, t->covered);
+        if (t) shell_sync_caret(t);
     });
     return (uint64_t)s->window.windowNumber;
 }

@@ -11,5 +11,5 @@
 3.05 press Toggle sidebar  ⌃⌘S
 4.0 press Toggle sidebar  ⌃⌘S
 4.05 press Toggle inspector  ⇧⌘D
-# The composer keeps the keyboard, so the rest includes a blinking caret.
+# The composer keeps the keyboard. Its caret blinks by itself, so the rest has no frames.
 6.0 settle
