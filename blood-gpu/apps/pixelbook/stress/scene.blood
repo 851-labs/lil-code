@@ -169,14 +169,16 @@ pub fn Scene.draw(s: Scene, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg>)
     small(mut v, "cache title", "Cache", ui.Rect.new(w - 98.0, 15.0, 44.0, 18.0), p)
     kit.place(mut v, "cache", ui.Rect.new(w - 53.0, 14.0, 44.0, 20.0)) { mut v =>
         kit.switch(
-            mut v, "switch", "Reuse unchanged blocks and visible line layouts", s.list.caching, .Small, kit.Use {}, p,
+            mut v, "switch", "Reuse unchanged blocks and visible line layouts", s.list.caching,
+            kit.Switch { size: .Small }, p,
             |on| -> Msg { .Cache(on) }
         )
     }
     small(mut v, "auto title", "Auto Scroll", ui.Rect.new(w - 128.0, 42.0, 72.0, 18.0), p)
     kit.place(mut v, "auto", ui.Rect.new(w - 53.0, 41.0, 44.0, 20.0)) { mut v =>
         kit.switch(
-            mut v, "switch", "Automatically scroll with live output", s.auto is .Some(_), .Small, kit.Use {}, p,
+            mut v, "switch", "Automatically scroll with live output", s.auto is .Some(_), kit.Switch { size: .Small },
+            p,
             |on| -> Msg { .Auto { on, from } }
         )
     }

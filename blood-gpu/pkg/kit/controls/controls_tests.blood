@@ -27,7 +27,7 @@ priv fn draw(s: Prefs, mut v: ui.View<Msg>) {
     let use = kit.Use { enabled: s.enabled }
     v.col("page", ui.Box { h: .Fill }) { mut v =>
         v.row("0", ui.Box { h: .Fixed(40.0) }) { mut v => kit.button(mut v, "go", "Cancel", kit.Button { use }, p, .Press) }
-        v.row("1", ui.Box { h: .Fixed(40.0) }) { mut v => kit.switch(mut v, "sync", "Sync", s.sync, .Regular, use, p) { on => .Sync(on) } }
+        v.row("1", ui.Box { h: .Fixed(40.0) }) { mut v => kit.switch(mut v, "sync", "Sync", s.sync, kit.Switch { use }, p) { on => .Sync(on) } }
         v.row("2", ui.Box { h: .Fixed(40.0) }) { mut v => kit.segments(mut v, "tabs", "View", NAMES, s.tab, kit.Segments { use }, p) { i => .Tab(i) } }
         v.row("3", ui.Box { h: .Fixed(40.0) }) { mut v => kit.slider(mut v, "level", "Volume", s.level, kit.Slider { w: 220.0, step: 0.1, use }, p) { x => .Level(x) } }
         v.row("4", ui.Box { h: .Fixed(40.0) }) { mut v => kit.checkbox(mut v, "check", "Tests", s.check, use, p, .Check) }
@@ -35,9 +35,9 @@ priv fn draw(s: Prefs, mut v: ui.View<Msg>) {
         v.row("6", ui.Box { h: .Fixed(80.0) }) { mut v => kit.radios(mut v, "theme", "Appearance", THEMES, s.theme, use, p) { i => .Theme(i) } }
         v.row("7", ui.Box { h: .Fixed(40.0) }) { mut v => kit.search(mut v, "find", s.find, kit.Search { use }, p) { move t => .Find(move t) } }
         v.row("8", ui.Box { h: .Fixed(40.0) }) { mut v =>
-            kit.progress(mut v, "some", "Indexing", .Some(0.6), 100.0, use, p)
+            kit.progress(mut v, "some", "Indexing", .Some(0.6), kit.Progress { w: 100.0, use }, p)
             if !s.busy { return }
-            kit.progress(mut v, "none", "Working", .None, 100.0, use, p)
+            kit.progress(mut v, "none", "Working", .None, kit.Progress { w: 100.0, use }, p)
             kit.spinner(mut v, "spin", "Loading", 16.0, p)
         }
     }

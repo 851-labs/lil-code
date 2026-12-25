@@ -9,7 +9,9 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let room = miso_ui.shelf_width(w)
     miso_ui.shelf(mut v, "Progress", 24.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 24.0, gap: 16.0 }
-        f.slot(mut v, 220.0) { mut v => kit.progress(mut v, "bar", "Copying", .Some(s.done), 220.0, kit.Use {}, p) }
+        f.slot(mut v, 220.0) { mut v =>
+            kit.progress(mut v, "bar", "Copying", .Some(s.done), kit.Progress { w: 220.0 }, p)
+        }
         f.slot(mut v, 40.0) { mut v =>
             miso_ui.say(mut v, "share", "${(s.done * 100.0).round().to_u64()}%", 40.0, kit.Text.Body.font(), p.label)
         }
@@ -19,7 +21,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     }
     miso_ui.shelf(mut v, "No telling", 24.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 24.0, gap: 16.0 }
-        f.slot(mut v, 220.0) { mut v => kit.progress(mut v, "bar", "Searching", .None, 220.0, kit.Use {}, p) }
+        f.slot(mut v, 220.0) { mut v => kit.progress(mut v, "bar", "Searching", .None, kit.Progress { w: 220.0 }, p) }
         for side in [12.0f32, 16.0, 24.0] {
             f.slot(mut v, side) { mut v => kit.spinner(mut v, "spinner", "Loading", side, p) }
         }

@@ -48,7 +48,7 @@ priv fn setting(
     mut v: ui.View<Msg>, key: str, title: str, value: bool, first: bool, p: kit.Palette, send: |bool| -> Msg
 ) {
     kit.form_row(mut v, key, title, "", first, p) { mut v =>
-        kit.switch(mut v, "switch", title, value, .Small, kit.Use {}, p, send)
+        kit.switch(mut v, "switch", title, value, kit.Switch { size: .Small }, p, send)
     }
 }
 

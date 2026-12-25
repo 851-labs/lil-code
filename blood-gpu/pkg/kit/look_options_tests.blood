@@ -49,7 +49,7 @@ test "Labels on an opaque pane are the ones for opaque content" {
 priv struct Toggle { on: bool, differentiate: bool }
 priv fn toggle(s: Toggle, mut v: ui.View<bool>) {
     let p = kit.palette_of(ui.Look { differentiate: s.differentiate, ..ui.Look.standard(true) })
-    kit.switch(mut v, "sync", "Sync", s.on, .Regular, kit.Use {}, p) { on => on }
+    kit.switch(mut v, "sync", "Sync", s.on, kit.Switch {}, p) { on => on }
 }
 
 /// The marks on the switch that can be seen: how many plates it paints beyond its two fills, and where.

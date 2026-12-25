@@ -15,6 +15,10 @@ pub struct Button {
     h: f32 = 0.0
     /// What VoiceOver says when the title alone isn't clear: "Connect Work on This Mac".
     name: str = ""
+    /// What VoiceOver adds to the name.
+    help: str = ""
+    /// Its own type, for a main button larger than any size, such as "Get Started".
+    font: Option<ui.Font> = .None
     /// At least this wide.
     min_w: f32 = 0.0
     use: Use = Use {}
@@ -34,10 +38,12 @@ fn button_ink(role: Role, f: Feel, enabled: bool, p: Palette) -> ui.Color {
     p.words(enabled)
 }
 
+fn Button.type_of(b: Button) -> ui.Font { b.font ?? b.size.font() }
+
 /// How wide `button` comes out.
 pub fn button_width<Msg>(mut v: ui.View<Msg>, label: str, b: Button) -> f32 {
     if b.w > 0.0 { return b.w }
-    let text = v.measure_text(label, b.size.font())
+    let text = v.measure_text(label, b.type_of())
     std.num.max<f32>(b.min_w, half_up(text) + (b.size.pad() * 2.0 + b.beside()))
 }
 /// The room for the symbol beside a title.
@@ -57,11 +63,13 @@ pub fn button<Msg>(mut v: ui.View<Msg>, key: str, label: str, b: Button, p: Pale
         let beside = b.beside()
         let lead = if b.symbol_after { 0.0 - beside } else { beside }
         let pad = b.size.pad()
-        let font = b.size.font()
+        let font = b.type_of()
         let text = v.measure_text(label, font)
         // AppKit puts a centered title on the nearest pixel.
         line(mut v, label, std.f32.round(w - text + lead) / 2.0, text + 4.0, font, ink)
-        touch(mut v, if b.name != "" { b.name } else { label }, b.use, move msg)
+        let name = if b.name != "" { b.name } else { label }
+        touch(mut v, name, b.use, move msg)
+        if b.help != "" && b.use.enabled { v.describe_help(name, b.help) }
         if !b.symbol.is_none() {
             let half = (beside - SYMBOL_GAP) / 2.0
             symbol_at(mut v, "symbol", b.symbol, if label == "" { w / 2.0 } else if b.symbol_after { w - pad - half } else { pad + half }, b.size.type_size(), 0u8, ink)

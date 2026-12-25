@@ -3,8 +3,11 @@ namespace kit
 
 const BAR_H: f32 = 8.0
 
+@derive(Copy) pub struct Progress { w: f32 = 100.0, use: Use = Use {} }
+
 /// A bar filled to `value`, or a segment that travels along it when there is no telling.
-pub fn progress<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: Option<f32>, w: f32, u: Use, p: Palette) {
+pub fn progress<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: Option<f32>, o: Progress, p: Palette) {
+    let (w, u) = (o.w, o.use)
     let live = feel(mut v, ui.Id.none(), u, p).front && u.enabled
     let fill = if live { p.accent } else { ui.Color.from_rgb(0xAAAAAA, 1.0) }
     v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(BAR_H) }) { mut v =>

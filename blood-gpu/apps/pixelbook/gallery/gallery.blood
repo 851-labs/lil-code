@@ -158,6 +158,8 @@ priv fn toolbar(s: State, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
 priv struct Round { key: str, id: u32, name: str, symbol: kit.Symbol, x: f32, use: kit.Use = kit.Use {} }
 priv fn round(b: Round, p: kit.Palette, mut v: ui.View<Msg>, move msg: Msg) {
     kit.place(mut v, b.key, ui.Rect.new(b.x, kit.TOOLBAR_HEIGHT / 2.0 - 18.0, 36.0, 36.0)) { mut v =>
-        kit.toolbar_button(mut v, "button", b.name, b.symbol, b.id, b.use, p, move msg)
+        kit.toolbar_button(
+            mut v, "button", b.name, b.symbol, kit.ToolbarButton { id: b.id, use: b.use }, p, move msg,
+        )
     }
 }

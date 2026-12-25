@@ -2,7 +2,7 @@
 ///
 /// ```blood
 /// // The grip lies over the pane's edge: 4 points on either side of it.
-/// kit.panes.divider(mut v, "divider", s.grip, .Leading, width, 210.0, 344.0, p) { m => .Grip(m) }
+/// kit.panes.divider(mut v, "divider", s.grip, kit.panes.Span { edge: .Leading, w: width, min: 210.0, max: 344.0 }, p) { m => .Grip(m) }
 /// // and in `on`:
 /// match s.grip.on(m) { .Some(.To(w)) => s.width = w, .Some(.Reset) => s.width = 255.0, .None => {} }
 /// ```
@@ -36,9 +36,15 @@ pub fn Divider.on(mut d: Divider, m: DividerMsg) -> Option<Resize> {
     .None
 }
 
-/// The grip, `GRIP` wide and as tall as the open container, with a hairline in its middle. `w` is how
-/// wide the pane is now. A double-click brings its usual width back; so does Return.
-pub fn divider<Msg>(mut v: ui.View<Msg>, key: str, d: Divider, edge: Edge, w: f32, min: f32, max: f32, p: kit.Palette, send: |DividerMsg| -> Msg) {
+/// The pane a grip resizes: which side it is on, how wide it is now, and how narrow and wide it gets.
+@derive(Copy) pub struct Span { edge: Edge, w: f32, min: f32, max: f32 }
+
+/// The grip, `GRIP` wide and as tall as the open container, with a hairline in its middle. A
+/// double-click brings the usual width back; so does Return.
+pub fn divider<Msg>(
+    mut v: ui.View<Msg>, key: str, d: Divider, s: Span, p: kit.Palette, send: |DividerMsg| -> Msg
+) {
+    let Span { edge, w, min, max } = s
     let id = v.scope_id().child(key)
     let dir: f32 = if edge is .Leading { 1.0 } else { -1.0 }
     let g = v.open_stack(key, ui.Box { w: .Fixed(GRIP), h: .Fill })

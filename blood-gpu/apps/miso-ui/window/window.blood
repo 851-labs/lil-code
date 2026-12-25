@@ -39,7 +39,8 @@ fn window(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
             "edge", ui.Box { h: .Fill, pad: ui.Insets { left: std.f32.max(0.0, left - kit.panes.GRIP / 2.0) } }
         ) { mut v =>
             kit.panes.divider(
-                mut v, "grip", s.grip, .Leading, left, SIDE_LEAST, side_most(w), p, |m| -> Msg { .Grip(m) }
+                mut v, "grip", s.grip, kit.panes.Span { edge: .Leading, w: left, min: SIDE_LEAST, max: side_most(w) },
+                p, |m| -> Msg { .Grip(m) }
             )
         }
     }
@@ -54,7 +55,9 @@ priv fn toolbar(s: State, left: f32, w: f32, p: kit.Palette, mut v: ui.View<Msg>
     let y = (kit.TOOLBAR_HEIGHT - kit.TOOLBAR_CONTROL) / 2.0
     let x = std.f32.max(140.0, left + 16.0)
     kit.place(mut v, "side", ui.Rect.new(90.0, y, 36.0, 36.0)) { mut v =>
-        kit.toolbar_button(mut v, "button", "Toggle Sidebar", .SidebarLeft, GLASS + 1, kit.Use {}, p, .ToggleSide)
+        kit.toolbar_button(
+            mut v, "button", "Toggle Sidebar", .SidebarLeft, kit.ToolbarButton { id: GLASS + 1 }, p, .ToggleSide
+        )
     }
     let c = catalog()[s.page.sync.current].clone()
     kit.place_styled(
@@ -66,7 +69,7 @@ priv fn toolbar(s: State, left: f32, w: f32, p: kit.Palette, mut v: ui.View<Msg>
     kit.place(mut v, "look", ui.Rect.new(w - 48.0, y, 36.0, 36.0)) { mut v =>
         kit.toolbar_button(
             mut v, "button", if p.dark { "Use Light Appearance" } else { "Use Dark Appearance" },
-            .CircleLefthalfFilled, GLASS + 2, kit.Use {}, p, .Turn
+            .CircleLefthalfFilled, kit.ToolbarButton { id: GLASS + 2 }, p, .Turn
         )
     }
 }

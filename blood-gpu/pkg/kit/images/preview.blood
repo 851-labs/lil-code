@@ -21,9 +21,7 @@ pub fn preview<Msg>(mut v: ui.View<Msg>, i: Image, size: ui.Size, p: kit.Palette
             )
         }
         v.row("done place", ui.Box { justify: .End, pad: ui.Insets { top: 12.0, right: 14.0 } }) { mut v =>
-            kit.sized_button(
-                mut v, "done", "Done", ui.Size { w: 76.0, h: 28.0 }, kit.Text.Body.font(), kit.Use {}, p, move done,
-            )
+            kit.button(mut v, "done", "Done", kit.Button { role: .Primary, w: 76.0, h: 28.0 }, p, move done)
         }
         let pad = ui.Insets { left: EDGE, top: HEAD, right: EDGE, bottom: EDGE }
         v.col("image place", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, pad }) { mut v =>

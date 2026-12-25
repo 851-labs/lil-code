@@ -96,8 +96,16 @@ pub fn glass_icon_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, symbol:
     }
 }
 
+/// `id` is the glass, unique in the window.
+@derive(Copy) pub struct ToolbarButton { id: u32, use: Use = Use {} }
+
 /// A toolbar's round button, 36 wide: `ToolbarPanelButton` in the Swift app.
-pub fn toolbar_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, symbol: Symbol, id: u32, use: Use, p: Palette, move msg: Msg) {
-    glass_icon_button(mut v, key, label, symbol, GlassIcon { id, side: TOOLBAR_CONTROL, size: TOOLBAR_SYMBOL, weight: ui.SYMBOL_MEDIUM | ui.SYMBOL_LARGE, use }, p, move msg)
+pub fn toolbar_button<Msg>(
+    mut v: ui.View<Msg>, key: str, label: str, symbol: Symbol, b: ToolbarButton, p: Palette, move msg: Msg
+) {
+    let look = GlassIcon {
+        id: b.id, side: TOOLBAR_CONTROL, size: TOOLBAR_SYMBOL, weight: ui.SYMBOL_MEDIUM | ui.SYMBOL_LARGE, use: b.use
+    }
+    glass_icon_button(mut v, key, label, symbol, look, p, move msg)
 }
 const TOOLBAR_SYMBOL: f32 = 13.0

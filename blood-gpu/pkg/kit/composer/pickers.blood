@@ -74,9 +74,11 @@ fn face(mut v: ui.View<Msg>, s: State, which: Picker, pick: Pick, title: str, x:
     kit.place_at(mut v, which.key(), x, std.num.max<f32>(y, 0.0)) { mut v =>
         kit.quiet(mut v, "at", w, 26.0, t.quiet(on)) { mut v, words =>
             let me = v.scope_id()
-            let value = if pick.value == "" { pick.title } else { pick.value }
-            let help = if pick.spoken == "" { pick.help } else { pick.spoken }
-            kit.combo_opens(mut v, s.box(which), which.name(), value, help, on) { move m => .Menu(which, move m) }
+            let says = kit.ComboVoice {
+                name: which.name(), value: if pick.value == "" { pick.title.clone() } else { pick.value.clone() }
+                help: if pick.spoken == "" { pick.help.clone() } else { pick.spoken.clone() }, enabled: on
+            }
+            kit.combo_opens(mut v, s.box(which), says) { move m => .Menu(which, move m) }
             if pick.help != "" { kit.tip_for(mut v, me, s.tips, pick.help) { move m => .Tip(move m) } }
             label_of(pick.symbol).draw(mut v, pick.symbol, title, w, 26.0, words)
         }

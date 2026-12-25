@@ -36,7 +36,7 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
         v.row("tip line", ui.Box { h: .Fixed(30.0) }) { mut v =>
             kit.icon_button(mut v, "new", "New", .Plus, kit.IconButton { use: kit.Use { enabled: s.enabled } }, p, .Other)
             kit.tip(mut v, "new", s.tips, kit.tip_text("New", "⌘N")) { move m => .Tip(move m) }
-            kit.toolbar_button(mut v, "side", "Sidebar", .SidebarLeft, 4, kit.Use {}, p, .Other)
+            kit.toolbar_button(mut v, "side", "Sidebar", .SidebarLeft, kit.ToolbarButton { id: 4 }, p, .Other)
             kit.tip(mut v, "side", s.tips, "Sidebar") { move m => .Tip(move m) }
             kit.toolbar_history(mut v, "history", "History", kit.History { id: 5, can_back: true }, p) { _ => .Other }
             kit.group_tips(mut v, "history", s.tips, ["Back", "Forward"]) { move m => .Tip(move m) }

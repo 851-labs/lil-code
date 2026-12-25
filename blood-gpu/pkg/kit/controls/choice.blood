@@ -4,10 +4,19 @@ namespace kit
 /// How far the pointer can slip and still flip a switch.
 const FLIP: f32 = 4.0
 
+@derive(Copy) pub struct Switch { size: Size = .Regular, use: Use = Use {} }
+
 /// `send` gets the value to change to. A click flips it. A drag turns it to the side the pointer is on,
 /// which counts when it is let go. The thumb is a lens while it is held.
-pub fn switch<Msg>(mut v: ui.View<Msg>, key: str, label: str, on: bool, size: Size, u: Use, p: Palette, send: |bool| -> Msg) {
-    let (w, h, kw): (f32, f32, f32) = match size { .Mini => (36.0, 16.0, 20.5), .Small => (44.0, 20.0, 26.0), .Regular => (54.0, 24.0, 32.0), _ => (64.0, 28.0, 38.0) }
+pub fn switch<Msg>(
+    mut v: ui.View<Msg>, key: str, label: str, on: bool, s: Switch, p: Palette, send: |bool| -> Msg
+) {
+    let u = s.use
+    // The track, and how wide the thumb is.
+    let (w, h, kw): (f32, f32, f32) = match s.size {
+        .Mini => (36.0, 16.0, 20.5), .Small => (44.0, 20.0, 26.0), .Regular => (54.0, 24.0, 32.0)
+        _ => (64.0, 28.0, 38.0)
+    }
     let id = touch_id(v.scope_id().child(key))
     let f = feel(mut v, id, u, p)
     v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { corners: .Capsule, focus_for: id }) }) { mut v =>

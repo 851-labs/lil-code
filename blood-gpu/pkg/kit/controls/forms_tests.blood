@@ -35,7 +35,7 @@ priv fn draw(s: Page, mut v: ui.View<Msg>) {
             kit.toolbar_group(mut v, "tools", "Thread actions", two, kit.ToolbarGroup { id: 1, w: kit.ACTIONS_WIDTH, use }, p) { i => .Tool(i) }
         }
         v.row("6", ui.Box { h: .Fixed(40.0) }) { mut v => kit.toolbar_history(mut v, "history", "Navigation", kit.History { id: 2, can_back: s.enabled }, p) { by => .Move(by) } }
-        v.row("7", ui.Box { h: .Fixed(40.0) }) { mut v => kit.toolbar_picker(mut v, "scene", "Scene", "Mixed", 3, 0.0, use, p, .Menu) }
+        v.row("7", ui.Box { h: .Fixed(40.0) }) { mut v => kit.toolbar_picker(mut v, "scene", "Scene", "Mixed", kit.ToolbarPicker { id: 3, use }, p, .Menu) }
         kit.form_group(mut v, "form", "New thread", "", 300.0, p) { mut v => kit.form_value(mut v, "host", "Host", "This Mac", true, p); kit.form_value(mut v, "project", "Project", "Notes", false, p) }
     }
 }

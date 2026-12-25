@@ -15,7 +15,9 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             v.system_symbol("loud", "speaker.wave.3.fill", 22.0, 13.0, 0u8, .Color { color: p.secondary })
             miso_ui.say(mut v, "value", "${(s.volume * 100.0).round().to_u64()}%", 40.0, kit.Text.Body.font(), p.label)
         } }
-        f.slot(mut v, 180.0) { mut v => kit.progress(mut v, "bar", "Volume", .Some(s.volume), 180.0, kit.Use {}, p) }
+        f.slot(mut v, 180.0) { mut v =>
+            kit.progress(mut v, "bar", "Volume", .Some(s.volume), kit.Progress { w: 180.0 }, p)
+        }
     }
     miso_ui.shelf(mut v, "Color", 48.0, w, p) { mut v =>
         v.row("mixer", ui.Box { gap: 16.0, align: .Center }) { mut v =>

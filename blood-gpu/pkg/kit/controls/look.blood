@@ -4,7 +4,9 @@ namespace kit
 /// The state to draw a control in. Apps leave it `.Live`; the gallery pins the others.
 @derive(Copy, Eq) pub enum Pose { Live, Rest, Hovered, Pressed, Focused, Behind }
 
-/// What every control takes besides its own value.
+/// Every control is called the same way: the view, its key, what it says and holds, how it looks, the palette,
+/// and the message it sends. How it looks is a struct with a `use` in it, or only this for a control that
+/// has one size and one look.
 @derive(Copy) pub struct Use {
     enabled: bool = true
     pose: Pose = .Live

@@ -29,10 +29,14 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         }
         kit.form_group(mut v, "notices", "Notifications", "", gw, p) { mut v =>
             kit.form_row(mut v, "sound", "Play a sound", "", true, p) { mut v =>
-                kit.switch(mut v, "switch", "Play a sound", s.sound, .Small, kit.Use {}, p, |on| -> Msg { .Sound(on) })
+                kit.switch(
+                    mut v, "switch", "Play a sound", s.sound, kit.Switch { size: .Small }, p, |on| -> Msg { .Sound(on) }
+                )
             }
             kit.form_row(mut v, "badge", "Show a badge", "Counts conversations that wait for you", false, p) { mut v =>
-                kit.switch(mut v, "switch", "Show a badge", s.badge, .Small, kit.Use {}, p, |on| -> Msg { .Badge(on) })
+                kit.switch(
+                    mut v, "switch", "Show a badge", s.badge, kit.Switch { size: .Small }, p, |on| -> Msg { .Badge(on) }
+                )
             }
         }
     }

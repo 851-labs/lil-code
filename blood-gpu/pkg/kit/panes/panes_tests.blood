@@ -11,7 +11,7 @@ fn show(m: Page, mut v: ui.View<Msg>) {
     let p = kit.palette(true)
     v.col("page", ui.Box { h: .Fill }) { mut v =>
         v.stack("text", ui.Box { h: .Fixed(H) }) { mut v => v.scope("patch", |move m: SourceMsg| -> Msg { .Text(m) }) { mut v => m.view.draw(p, mut v, W, H) } }
-        v.row("panes", ui.Box { h: .Fixed(H), pad: ui.Insets { left: m.wide - 4.0 } }) { mut v => divider(mut v, "grip", m.grip, .Leading, m.wide, 210.0, 344.0, p, |m: DividerMsg| -> Msg { .Grip(m) }) }
+        v.row("panes", ui.Box { h: .Fixed(H), pad: ui.Insets { left: m.wide - 4.0 } }) { mut v => divider(mut v, "grip", m.grip, Span { edge: .Leading, w: m.wide, min: 210.0, max: 344.0 }, p, |m: DividerMsg| -> Msg { .Grip(m) }) }
     }
 }
 fn take(mut m: Page, move msg: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {

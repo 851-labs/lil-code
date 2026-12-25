@@ -48,7 +48,7 @@ priv const ANIMATE: str = "Animate sidebar and inspector"
 priv const STAMP: str = "Show thread timestamps"
 /// The switch at the end of a row, which has the row's title too.
 priv fn Settings.toggle(s: Settings, title: str, on: bool, p: kit.Palette, mut v: ui.View<Msg>, send: |bool| -> Msg) {
-    kit.switch(mut v, "switch", title, on, .Small, kit.Use {}, p, send)
+    kit.switch(mut v, "switch", title, on, kit.Switch { size: .Small }, p, send)
     kit.tip(mut v, "switch", s.tips, title) { move m => .Tip(move m) }
 }
 

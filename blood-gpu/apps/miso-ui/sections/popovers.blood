@@ -45,7 +45,10 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
             ) { mut v =>
                 v.row("sound", ui.Box { justify: .SpaceBetween, align: .Center }) { mut v =>
                     miso_ui.say(mut v, "name", "Play sounds", 0.0, kit.Text.Body.font(), ink.label)
-                    kit.switch(mut v, "switch", "Play sounds", s.loud, .Small, kit.Use {}, p, |on| -> Msg { .Loud(on) })
+                    kit.switch(
+                        mut v, "switch", "Play sounds", s.loud, kit.Switch { size: .Small }, p,
+                        |on| -> Msg { .Loud(on) }
+                    )
                 }
                 kit.slider(
                     mut v, "level", "Level", s.level, kit.Slider { w: 208.0, use: kit.Use { enabled: s.loud } }, p,

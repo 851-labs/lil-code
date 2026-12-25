@@ -111,7 +111,10 @@ priv fn picker(bar: Bar, f: Face, x: f32, y: f32, p: kit.Palette, mut v: ui.View
     v.col(f.name, ui.Box { h: .Fill, pad: ui.Insets { left: x, top: y } }) { mut v =>
         kit.quiet(mut v, "at", f.w, 26.0, p.quiet(f.on)) { mut v, words =>
             let me = v.scope_id()
-            kit.combo_opens(mut v, bar.box(place), f.name, f.value, f.tip, f.on) { move m => .Place(place, move m) }
+            let says = kit.ComboVoice {
+                name: f.name.clone(), value: f.value.clone(), help: f.tip.clone(), enabled: f.on
+            }
+            kit.combo_opens(mut v, bar.box(place), says) { move m => .Place(place, move m) }
             kit.tip_for(mut v, me, bar.tips, f.tip) { move m => .Tip(move m) }
             let label = f.label()
             let title = f.title.clone()

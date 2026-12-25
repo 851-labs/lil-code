@@ -31,7 +31,9 @@ priv fn Window.divider(s: Window, key: str, e: Edge, area: ui.Size, p: kit.Palet
             .Side => (s.panes.side_grip, kit.panes.Edge.Leading)
             .Info => (s.panes.info_grip, kit.panes.Edge.Trailing)
         }
-        kit.panes.divider(mut v, "grip", grip, edge, e.wide, e.min, e.max, p) { m => .Grip(e.pane, m) }
+        kit.panes.divider(
+            mut v, "grip", grip, kit.panes.Span { edge, w: e.wide, min: e.min, max: e.max }, p
+        ) { m => .Grip(e.pane, m) }
         kit.tip_for(mut v, v.scope_id().child("grip"), s.tips, edge.tip()) { move m => .Tip(move m) }
     }
 }
@@ -94,7 +96,7 @@ priv fn Window.actions(s: Window, p: kit.Palette, mut v: ui.View<Msg>) {
 /// The round button that opens and closes a pane. `id` numbers its glass.
 priv struct Round { pane: Pane, id: u32, name: str, symbol: kit.Symbol }
 priv fn Window.round(s: Window, key: str, b: Round, p: kit.Palette, mut v: ui.View<Msg>) {
-    kit.toolbar_button(mut v, key, b.name, b.symbol, b.id, kit.Use {}, p, .Toggle(b.pane))
+    kit.toolbar_button(mut v, key, b.name, b.symbol, kit.ToolbarButton { id: b.id }, p, .Toggle(b.pane))
     kit.tip(mut v, key, s.tips, b.name) { move m => .Tip(move m) }
 }
 

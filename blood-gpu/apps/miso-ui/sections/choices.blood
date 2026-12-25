@@ -23,7 +23,8 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         for i in 0..4 {
             f.slot(mut v, 122.0) { mut v => v.row("named", ui.Box { gap: 8.0, align: .Center }) { mut v =>
                 kit.switch(
-                    mut v, "switch", NAMES[i], s.switches[i], SIZES[i], kit.Use {}, p, |on| -> Msg { .Switch(i, on) }
+                    mut v, "switch", NAMES[i], s.switches[i], kit.Switch { size: SIZES[i] }, p,
+                    |on| -> Msg { .Switch(i, on) }
                 )
                 miso_ui.say(mut v, "name", NAMES[i], 0.0, font, p.label)
             } }
@@ -38,7 +39,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             ("behind", true, kit.Use { pose: .Behind, tab: false })
         ] {
             f.slot(mut v, 54.0) { mut v =>
-                kit.switch(mut v, "switch", "Switch, $key", on, .Regular, use, p, |on| -> Msg { .Switch(0, on) })
+                kit.switch(mut v, "switch", "Switch, $key", on, kit.Switch { use }, p, |on| -> Msg { .Switch(0, on) })
             }
         }
     }
