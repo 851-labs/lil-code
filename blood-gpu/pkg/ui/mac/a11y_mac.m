@@ -176,10 +176,13 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
 - (NSString *)accessibilityRoleDescription {
     if (self.roleRaw == UI_A11Y_ROLE_HEADING) return @"heading";
     if (self.roleRaw == UI_A11Y_ROLE_DIALOG) return @"dialog";
-    if (self.setSize > 0u && self.posInSet > 0u) {
-        return [NSString stringWithFormat:@"%u of %u", self.posInSet, self.setSize];
-    }
     return NSAccessibilityRoleDescription(self.accessibilityRole, self.accessibilitySubrole);
+}
+
+// "3 of 10" for a menu's row, which is a button and has no index. A list's row has one.
+- (NSString *)placeText {
+    if (self.setSize == 0u || self.posInSet == 0u || self.roleRaw == UI_A11Y_ROLE_LIST_ITEM) return nil;
+    return [NSString stringWithFormat:@"%u of %u", self.posInSet, self.setSize];
 }
 
 // Avoid duplicate VoiceOver speech: buttons speak via accessibilityTitle, static text
@@ -229,11 +232,18 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
 }
 #pragma clang diagnostic pop
 
+// The place goes here when the value is taken.
 - (NSString *)accessibilityHelp {
-    return self.helpText;
+    NSString *place = self.ownValue ? self.placeText : nil;
+    if (!place) return self.helpText;
+    return self.helpText.length > 0 ? [NSString stringWithFormat:@"%@, %@", self.helpText, place] : place;
 }
 
 - (id)accessibilityValue {
+    return self.ownValue ?: self.placeText;
+}
+
+- (id)ownValue {
     if (self.labelIsChoice) return self.labelText;
     // A check box value is always an explicit NSNumber: 0 = off, 1 = on, 2 = mixed.
     if (self.roleRaw == UI_A11Y_ROLE_SWITCH || self.roleRaw == UI_A11Y_ROLE_CHECK_BOX) {
@@ -516,6 +526,8 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
 
 - (BOOL)isAccessibilitySelectorAllowed:(SEL)selector {
     if (selector == @selector(accessibilityPerformShowMenu)) return self.hasMenu;
+    if (selector == @selector(accessibilityIndex)) return self.roleRaw == UI_A11Y_ROLE_LIST_ITEM;
+    if (selector == @selector(accessibilityRowCount)) return self.roleRaw == UI_A11Y_ROLE_LIST;
     if (selector == @selector(setAccessibilityValue:) || selector == @selector(setAccessibilitySelectedText:) ||
         selector == @selector(setAccessibilitySelectedTextRange:)) return self.editor != nil;
     return [super isAccessibilitySelectorAllowed:selector];

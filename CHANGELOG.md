@@ -11,6 +11,7 @@
 - Let VoiceOver move between headings, and name every control, in the Metal prototype.
 - Follow Reduce Transparency and Differentiate Without Color in the Metal prototype.
 - Let VoiceOver read finished answers, pin and archive from a row, and step through messages in the Metal prototype.
+- Tell VoiceOver what kind of item a row is as well as its place in the list in the Metal prototype.
 - Drop or paste images and text files into the composer of the Metal prototype, and drag or copy images out of it.
 
 ## [0.2.0](https://github.com/851-labs/miso/releases/tag/v0.2.0) · 2026-12-24

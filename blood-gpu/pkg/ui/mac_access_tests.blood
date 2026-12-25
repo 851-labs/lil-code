@@ -1,0 +1,33 @@
+/// What the Mac tells VoiceOver about a node: `mac/access_probe_mac.m` prints it.
+namespace ui.mac_access_tests
+
+priv fn run(argv: Vec<str>) -> std.sys.Output needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd = std.sys.command(argv[0])
+    for i in 1..argv.len() { std.sys.arg(mut cmd, argv[i]) }
+    std.sys.Process.run_status(cmd)?
+}
+
+priv fn build_probe(bin: str) needs { std.sys.Process } fails { std.sys.IoError } {
+    let built = run([
+        "xcrun", "clang", "-std=c23", "-fobjc-arc", "-mmacosx-version-min=15.0", "-Wall", "-Wextra", "-Werror",
+        "-Ipkg/ui/mac", "-Ipkg/ui", "pkg/ui/mac/access_probe_mac.m", "-framework", "Cocoa", "-o", bin.clone()
+    ])?
+    assert built.status is std.sys.Exit.Code { code: 0 }
+}
+
+test "a row keeps its kind, and its place comes apart from it" {
+    if std.os.target_os() != 1u8 { return }
+    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
+        let td = std.r#test.TempDir.with_prefix("ui_mac_access")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let bin: str = td.join("probe")?
+        build_probe(bin)?
+        let out = run([bin])?.stdout
+        assert out.contains("1: AXList kind=list label=Threads rows=10\n")
+        assert out.contains("2: AXRow sub=AXTableRow kind=table row label=Fix the map index=2\n")
+        // A button has no index. Its value is free unless it is checked, then its help says the place.
+        assert out.contains("4: AXButton kind=button title=Standard value=2 of 4\n")
+        assert out.contains("5: AXButton kind=button title=Fast value=1 help=3 of 4\n")
+        assert out.contains("6: AXButton kind=button title=Large value=1 help=Slower, 4 of 4\n")
+    }
+}

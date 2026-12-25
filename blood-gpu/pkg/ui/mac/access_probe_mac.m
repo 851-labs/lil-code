@@ -1,0 +1,63 @@
+// Prints what a11y_mac.m tells VoiceOver, one element a line. pkg/ui/mac_access_tests.blood reads it.
+#include "a11y_mac.m"
+
+static uint8_t words[1024];
+static uint32_t used;
+
+static uint32_t put(const char *text) {
+    uint32_t len = (uint32_t)strlen(text);
+    if (len > sizeof(words) - used) abort();
+    memcpy(words + used, text, len);
+    used += len;
+    return len;
+}
+
+static UiA11yNode node(uint64_t id, uint64_t parent, uint8_t role, const char *label, const char *value, uint8_t flags) {
+    UiA11yNode n = { .id = id, .parent = parent, .w = 10.0f, .h = 10.0f, .role = role, .flags = flags };
+    n.label_at = used;
+    n.label_len = put(label);
+    n.value_at = used;
+    n.value_len = put(value);
+    return n;
+}
+
+static UiA11yNode placed(UiA11yNode n, uint32_t pos, uint32_t count) {
+    n.pos_in_set = pos;
+    n.set_size = count;
+    return n;
+}
+
+static void say(NSMutableString *line, NSString *name, id value) {
+    if (value) [line appendFormat:@" %@=%@", name, value];
+}
+
+static void print_element(UiA11yElement *el) {
+    NSMutableString *line = [NSMutableString stringWithFormat:@"%llu: %@", el.nodeId, el.accessibilityRole];
+    say(line, @"sub", el.accessibilitySubrole);
+    say(line, @"kind", el.accessibilityRoleDescription);
+    say(line, @"title", el.accessibilityTitle);
+    say(line, @"label", el.accessibilityLabel);
+    say(line, @"value", el.accessibilityValue);
+    say(line, @"help", el.accessibilityHelp);
+    if ([el isAccessibilitySelectorAllowed:@selector(accessibilityIndex)]) say(line, @"index", @(el.accessibilityIndex));
+    if ([el isAccessibilitySelectorAllowed:@selector(accessibilityRowCount)]) say(line, @"rows", @(el.accessibilityRowCount));
+    puts(line.UTF8String);
+}
+
+int main(void) {
+    @autoreleasepool {
+        const UiA11yNode nodes[] = {
+            node(1, 0, UI_A11Y_ROLE_LIST, "Threads", "", 0),
+            placed(node(2, 1, UI_A11Y_ROLE_LIST_ITEM, "Fix the map", "", 0), 3, 10),
+            node(3, 0, UI_A11Y_ROLE_LIST, "Models", "", 0),
+            placed(node(4, 3, UI_A11Y_ROLE_BUTTON, "Standard", "", UI_A11Y_FLAG_SELECTED), 2, 4),
+            placed(node(5, 3, UI_A11Y_ROLE_BUTTON, "Fast", "", UI_A11Y_FLAG_CHECKED), 3, 4),
+            placed(node(6, 3, UI_A11Y_ROLE_BUTTON, "Large\x1fSlower", "", UI_A11Y_FLAG_CHECKED), 4, 4),
+        };
+        UiMacA11y *a = ui_mac_a11y_create(NULL, NULL, NULL);
+        if (!ui_mac_a11y_update(a, nodes, sizeof(nodes) / sizeof(nodes[0]), NULL, 0, words, used, 0, false)) return 1;
+        for (UiA11yElement *el in store_of(a).order) print_element(el);
+        ui_mac_a11y_destroy(a);
+    }
+    return 0;
+}
