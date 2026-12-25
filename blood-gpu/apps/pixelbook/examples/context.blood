@@ -1,4 +1,4 @@
-/// Project Bar. See docs/STORIES.md for how a story is written.
+/// Project Bar: where a new conversation runs.
 namespace pixelbook.examples.context
 
 pub fn story() -> pixelbook.Story {
@@ -10,16 +10,36 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Nothing }
+pub enum Msg { Bar(client.composer.Msg) }
 
-pub struct State { variant: u64 }
+pub struct State { work: client.workspace.Workspace, bar: client.composer.Composer, glass: u32 }
 
-pub fn start(variant: u64) -> State { State { variant } }
+pub fn start(variant: u64) -> State {
+    let work = if variant == 3 { client.workspace.Workspace.mock() } else if variant == 0 { client.workspace.Workspace.example(client.workspace.WorkspaceStart {}) } else {
+        client.workspace.Workspace.example(client.workspace.WorkspaceStart {
+            project: .Some(client.workspace.fieldbook()), input: model.Input { worktree: variant == 2, access: .Ask }
+        })
+    }
+    State { bar: client.composer.Composer.new(work.app), work, glass: pixelbook.NATIVE + variant.to_u32() * client.composer.MENUS }
+}
 
-pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { resettable: true } }
+pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { min_w: 380.0, max_w: 760.0, height: .Is(30.0), resettable: true } }
 
-pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) { pixelbook.not_built(p, area, mut v) }
+pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
+    v.scope("bar", |move m: client.composer.Msg| -> Msg { .Bar(move m) }) { mut v => s.bar.draw_context(s.work.app, p, area.w, mut v, area.h) }
+}
 
-pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {}
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.scope("bar", |move m: client.composer.Msg| -> Msg { .Bar(move m) }) { mut v => s.bar.draw_over(s.work.app, p, s.glass, mut v) }
+}
 
-pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) { match move m { .Nothing => {} } }
+pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
+    let .Bar(m) = move m
+    let revision = s.work.revision
+    let said = s.work.said
+    let _ = c.scope(|move m: client.composer.Msg| -> Msg { .Bar(move m) }) { mut c => s.bar.on(move m, mut s.work, mut c) }
+    if s.work.said != said { host.report(s.work.message) } else if s.work.revision != revision {
+        let d = s.work.app.draft()
+        host.report("${s.work.app.project} · ${d.location.name()} · ${d.branch}")
+    }
+}
