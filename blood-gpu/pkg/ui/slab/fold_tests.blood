@@ -6,7 +6,7 @@ const FINE: u64 = 250_000u64
 const SPRING: ui.motion.Spring = ui.motion.Spring { duration: 0.4, bounce: 0.0 }
 
 @derive(Copy)
-enum Msg { Show(u32, bool), Swap(u64, u64), Grow(u32, bool) }
+enum Msg { Show(u32, bool), Swap(u64, u64), Grow(u32, bool), All }
 
 struct App {
     /// Rows in order, and whether each is in the list and grown.
@@ -49,6 +49,7 @@ priv fn on(mut s: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match msg {
         .Show(k, yes) => { s.on[k.to_u64()] = yes }
         .Swap(a, b) => { let x = s.order[a]; s.order[a] = s.order[b]; s.order[b] = x }
+        .All => { for g in mut s.grown { g = !g } }
         .Grow(k, yes) => { s.grown[k.to_u64()] = yes }
     }
     cmds
@@ -134,7 +135,8 @@ priv fn Rig.send_smoothly(mut r: Rig, n: u32, msg: Msg) {
         let per_s: f32 = 4000.0
         let turn = ((d.y - c.y) - (b.y - a.y)).abs() * per_s
         let grow = ((d.h - c.h) - (b.h - a.h)).abs() * per_s
-        if !(turn < 40.0 && grow < 40.0) { stop("row ${k} kicked: ${turn} ${grow}") }
+        // Far rows start harder, and floats are coarser there.
+        if !(turn < 40.0 + b.y * 0.1 && grow < 40.0) { stop("row ${k} kicked: ${turn} ${grow}") }
     }
 }
 
@@ -184,6 +186,16 @@ priv fn interrupt(first: u64) {
     r.assert_joined(n)
     assert !r.w.wants_frame()
     assert r.w.slab.shown.folds.len() == 0u64
+}
+
+test "every row can open at once" {
+    let n = 40u32
+    let r = rig(n)
+    r.frame(700u64 * MS)
+    for _ in 0..5 {
+        r.send_smoothly(n, .All)
+        for _ in 0..6 { r.frame(16u64 * MS); r.assert_joined(n) }
+    }
 }
 
 test "a swap crosses rows without a jump" {

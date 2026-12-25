@@ -1,0 +1,78 @@
+/// The page the way a hand uses it: everything interrupted halfway.
+namespace pixelbook.motion_tests
+
+const MS: u64 = 1_000_000u64
+
+struct Rig { w: ui.Scene<pixelbook.motion.Msg>, sh: ui.Window, s: pixelbook.motion.State, now: u64 }
+
+priv fn draw(s: pixelbook.motion.State, mut v: ui.View<pixelbook.motion.Msg>) { pixelbook.motion.draw(s, kit.palette(true), mut v) }
+
+priv fn on(mut s: pixelbook.motion.State, move msg: pixelbook.motion.Msg, move cmds: ui.Cmds<pixelbook.motion.Msg>) -> ui.Cmds<pixelbook.motion.Msg> {
+    pixelbook.motion.on(mut s, move msg, mut cmds)
+    cmds
+}
+
+priv fn rig() -> Rig {
+    let r = Rig { w: ui.Scene.new<pixelbook.motion.Msg>(1000.0, 780.0), sh: ui.Window.headless(.Dark), s: pixelbook.motion.State {}, now: 1000u64 * MS }
+    r.frame(0u64)
+    r.frame(900u64 * MS)
+    r
+}
+
+priv fn Rig.frame(mut r: Rig, later: u64) {
+    r.now += later
+    r.w.input_with(mut r.s, .Tick { now_ns: r.now }, draw, on)
+    let _ = r.w.step_with(r.s, mut r.sh, ui.OutlineText {}, draw)
+}
+
+priv fn Rig.send(mut r: Rig, move msg: pixelbook.motion.Msg) {
+    ui.dispatch_with(mut r.w, mut r.s, move msg, draw, on)
+    r.frame(0u64)
+}
+
+priv fn Rig.box(r: Rig, id: ui.Id) -> ui.Rect {
+    match r.w.slab.shown.find(id) { .Some(i) => r.w.slab.shown.presented[i], .None => ui.Rect.zero() }
+}
+
+priv fn list() -> ui.Id { ui.key("motion").child("side").child("threads").child("scroll").child("list") }
+
+priv fn Rig.assert_joined(r: Rig) {
+    let edge = r.box(list()).y + 2.0
+    for t in r.s.threads {
+        let b = r.box(list().index(t.id.to_u64()))
+        let _ = dbg("${t.id} ${b.y} ${b.h} after ${edge}")
+        assert (b.y - edge).abs() < 1.05
+        edge = b.y + b.h
+    }
+}
+
+test "threads open together and stay joined" {
+    let r = rig()
+    r.assert_joined()
+    r.send(.ExpandAll)
+    for _ in 0..40 { r.frame(16u64 * MS); r.assert_joined() }
+}
+
+priv fn Rig.click(mut r: Rig, id: ui.Id) {
+    let b = r.box(id)
+    let (x, y) = (b.x + b.w * 0.5, b.y + b.h * 0.5)
+    r.w.input_with(mut r.s, .Down { x, y }, draw, on)
+    for _ in 0..4 { r.frame(16u64 * MS) }
+    r.w.input_with(mut r.s, .Up { x, y }, draw, on)
+    r.frame(0u64)
+}
+
+test "a button can be clicked where it is seen while it moves" {
+    let r = rig()
+    let all = ui.key("motion").child("side").child("threads").child("scroll").child("below").child("all")
+    for _ in 0..4 {
+        r.click(all)
+        assert r.s.threads[0].open
+        r.frame(60u64 * MS)
+        r.assert_joined()
+        r.click(all)
+        assert !r.s.threads[0].open
+        r.frame(60u64 * MS)
+        r.assert_joined()
+    }
+}

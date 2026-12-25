@@ -49,7 +49,7 @@ pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
         // A closing pane slides out whole; its content keeps the width it had.
         let clip = v.style(ui.Style { clip_children: true })
         v.row("side", ui.Box { w: .Fixed(side), h: .Fill, justify: .End, style: clip }) { mut v =>
-            v.col("threads", ui.Box { w: .Fixed(std.num.max<f32>(side, s.side.size)), h: .Fill }) { mut v => threads(s, p, m, mut v) }
+            v.col("threads", ui.Box { w: .Fixed(std.num.max<f32>(side, s.side.size)), h: .Fill, style: v.style(ui.Style { bg: .Some(p.content) }) }) { mut v => threads(s, p, m, mut v) }
         }
         divider("side-edge", side, p, mut v)
         v.on_drag(|e| -> Option<Msg> { .Some(.Side(e, side)) })
@@ -67,7 +67,7 @@ pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 priv fn divider(key: str, width: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let shown = if width > 0.0 { 1.0 } else { 0.0 }
     v.row(key, ui.Box { w: .Fixed(5.0), h: .Fill, justify: .Center, style: v.style(ui.Style { bg: .Some(p.content) }) }) { mut v =>
-        v.spacer_styled("line", .Fixed(1.0), .Fill, v.style(ui.Style { bg: .Some(p.separator), opacity: shown }))
+        v.rect("line", ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(p.separator), opacity: shown }) })
     }
 }
 
@@ -91,13 +91,16 @@ priv fn threads(s: State, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
             for t in s.threads { thread(t, p, m, mut v) }
         }
         v.col("below", ui.Box { style: v.style(m.glide(ui.Style { pad: ui.Insets.xy(12.0, 8.0) })) }) { mut v =>
-            button("all", "Expand All", false, p, mut v, .ExpandAll)
+            let shut = false
+            for t in s.threads { if !t.open { shut = true } }
+            button("all", if shut { "Expand All" } else { "Collapse All" }, false, p, mut v, .ExpandAll)
         }
     }
 }
 
 priv fn thread(t: Thread, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
-    let g = v.open_col_ix(t.id.to_u64(), ui.Box { style: v.style(m.row(ui.Style {})) })
+    // Opaque, so two rows that cross stay readable.
+    let g = v.open_col_ix(t.id.to_u64(), ui.Box { style: v.style(m.row(ui.Style { bg: .Some(p.content) })) })
     let line = v.style(ui.Style { radius: 6.0, squircle: true, pad: ui.Insets.xy(8.0, 0.0), hover_bg: .Some(p.fill), bg: .Some(ui.Color.clear()) })
     v.row("line", ui.Box { h: .Fixed(27.0), gap: 7.0, align: .Center, style: line }) { mut v =>
         v.on_click(.Expand(t.id))
@@ -110,7 +113,7 @@ priv fn thread(t: Thread, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
         v.col("steps", ui.Box { style: v.style(m.row(ui.Style { pad: ui.Insets { left: 25.0, top: 0.0, right: 8.0, bottom: 4.0 } })) }) { mut v =>
             for i in 0u64..3u64 {
                 let r = v.open_row_ix(i, ui.Box { h: .Fixed(22.0), gap: 6.0, align: .Center })
-                v.spacer_styled("dot", .Fixed(5.0), .Fixed(5.0), v.style(ui.Style { corners: .Circle, bg: .Some(if i == 2u64 { p.accent } else { p.tertiary }) }))
+                v.rect("dot", ui.Box { w: .Fixed(5.0), h: .Fixed(5.0), style: v.style(ui.Style { corners: .Circle, bg: .Some(if i == 2u64 { p.accent } else { p.tertiary }) }) })
                 v.text("step", STEPS[i], v.style(ui.Style { color: .Some(p.secondary), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
                 v.end(move r)
             }
@@ -160,7 +163,7 @@ priv fn tabs(s: State, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
             let g = v.open_stack_ix(i, ui.Box { w: .Fixed(70.0 + 14.0 * i.to_f32()), h: .Fixed(26.0) })
             v.on_click(.Tab(i))
             if on {
-                v.spacer_styled("pill", .Fill, .Fill, v.style(m.shared(ui.Style { corners: .Capsule, bg: .Some(p.fill_strong) })))
+                v.rect("pill", ui.Box { w: .Fill, h: .Fill, style: v.style(m.shared(ui.Style { corners: .Capsule, bg: .Some(p.fill_strong) })) })
                 v.shared("pill")
             }
             v.text_box("label", CARDS[i], .Fill, .Fill, v.style(ui.Style { text_align: .Some(.Center), pad: ui.Insets.xy(4.0, 5.0), color: .Some(if on { p.label } else { p.secondary }), font: ui.Font.sized(12.0, ui.FACE_MEDIUM) }))

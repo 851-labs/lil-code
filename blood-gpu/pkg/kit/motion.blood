@@ -17,8 +17,9 @@ pub const FADE: ui.motion.Spring = ui.motion.Spring { duration: 0.2, bounce: 0.0
 /// The wait between two neighbors of a staggered reveal, and how many wait at most.
 pub const STAGGER: f32 = 0.03
 pub const STAGGER_ROWS: u64 = 8u64
-/// How many times longer everything takes in slow motion.
-pub const SLOW: f32 = 6.0
+/// How many times longer everything takes in slow motion. A spring has to rest within
+/// `ui.motion.MAX_SETTLE`, or the engine gives long ones a quicker spring and rows drift apart.
+pub const SLOW: f32 = 4.0
 
 /// The motion of one view. With `calm`, for Reduce Motion, nothing travels: things fade where they are.
 @derive(Copy, Eq)

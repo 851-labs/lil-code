@@ -4002,6 +4002,9 @@ fn input_tick_need<Msg>(w: ui.Scene<Msg>) -> ui.engine.FrameKind {
     else { paint_if(moving(w)) }
 }
 
+/// How far the pointer may stray between press and release and still count as still, in points.
+priv const CLICK_SLOP: f32 = 4.0
+
 fn input_begin<Msg: std.Clone>(mut w: Scene<Msg>, ev: Input, serial: u64) -> InputPlan<Msg> {
     let prev_hover_only = w.hover_only_paint
     let was_idle = w.pending is ui.engine.FrameKind.Idle
@@ -4032,7 +4035,13 @@ fn input_begin<Msg: std.Clone>(mut w: Scene<Msg>, ev: Input, serial: u64) -> Inp
                 }
                 return .Ready { need: up_need, action: .Done }
             }
-            if held is .Some(down) && w.pick(.Control, x, y) is .Some(up) && down.target == up.target {
+            // A pointer that stayed put still clicks what slid away from under it.
+            let still = (x - w.eph.down_x).abs() <= CLICK_SLOP && (y - w.eph.down_y).abs() <= CLICK_SLOP
+            let over: Option<ui.authority.Pick> = match (still, held) {
+                (true, .Some(down)) => w.control(ui.Id { bits: down.target.owner.key })
+                _ => w.pick(.Control, x, y)
+            }
+            if held is .Some(down) && over is .Some(up) && down.target == up.target {
                 if take_pick_msg(mut w, up) is .Some(msg) {
                     return .Ready { need: .Idle, action: .UpSend { msg: move msg, released } }
                 }
@@ -4095,6 +4104,8 @@ fn input_begin<Msg: std.Clone>(mut w: Scene<Msg>, ev: Input, serial: u64) -> Inp
             let keep = ui.engine.prior_field_sel(w, id)
             w.eph.grip = picked
             w.eph.grip_serial = serial
+            w.eph.down_x = x
+            w.eph.down_y = y
             let pressed = w.eph.press_to(id)
             let was_ptr = w.eph.pointer_focus
             let focused = focus_button(mut w.eph, id)
