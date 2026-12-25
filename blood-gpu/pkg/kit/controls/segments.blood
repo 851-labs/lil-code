@@ -9,6 +9,8 @@ const SEGMENT_RADIUS: f32 = 6.0
     size: Size = .Large
     /// The control sits on a glass panel, which is its track.
     on_glass: bool = false
+    /// Wider than the titles need: the room is shared out evenly.
+    min_w: f32 = 0.0
     use: Use = Use {}
 }
 
@@ -18,10 +20,14 @@ const TAB_SYMBOL: f32 = 19.5
 /// Where the thumb goes for each title, and the control's width.
 fn segment_rects<Msg>(mut v: ui.View<Msg>, labels: [str], s: Segments, lead: f32 = 0.0) -> (Vec<ui.Rect>, f32) {
     let font = ui.Font.sized(BODY, ui.FACE_REGULAR)
+    let widths = [std.f32.ceil(v.measure_text(label, font) * 2.0) / 2.0 + s.size.pad() * 2.0 + lead for label in labels]
+    let all = EDGE * 2.0 - BETWEEN
+    for w in widths { all += w + BETWEEN }
+    let spare = std.f32.max(0.0, s.min_w - all) / labels.len.to_f32()
     let out: Vec<ui.Rect> = []
     let x = EDGE
-    for label in labels {
-        let w = std.f32.ceil(v.measure_text(label, font) * 2.0) / 2.0 + s.size.pad() * 2.0 + lead
+    for one in widths {
+        let w = one + spare
         out.push(ui.Rect.new(x, EDGE, w, s.size.height() - EDGE * 2.0))
         x += w + BETWEEN
     }
