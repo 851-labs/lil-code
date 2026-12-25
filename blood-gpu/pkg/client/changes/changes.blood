@@ -40,7 +40,12 @@ pub enum Msg {
 priv const BAR: f32 = 52.0
 priv const HEADING: f32 = 27.0
 /// From the rule under the list to the patch.
-priv const NAME_H: f32 = 47.0
+priv const NAME_H: f32 = 45.5
+/// Beside the title and the name of the open file.
+priv const EDGE: f32 = 18.0
+/// The button that closes the inspector, which the title keeps clear of.
+priv const CLOSE: f32 = 36.0
+priv const CLOSE_EDGE: f32 = kit.SPACE_M
 priv const EMPTY: str = "No changes to review"
 
 /// Whether rows of the list slide when the files change, as Settings has it.
@@ -148,53 +153,50 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32)
 pub fn State.draw_with(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32, seen: f32) {
     v.stack("changes", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
         if s.current() is .Some(now) { s.draw_files(now, p, mut v, w, h) } else {
-            let font = ui.Font.sized(14.0, ui.FACE_REGULAR)
-            let words = if s.notice.is_empty() { EMPTY.clone() } else { s.notice.clone() }
-            let wide = std.f32.min(std.f32.ceil(v.measure_text(words, font)) + 2.0, w - 28.0)
-            kit.place(mut v, "empty", ui.Rect.new((w - wide) / 2.0, h / 2.0 - 12.5, wide, 18.0)) { mut v =>
-                text(mut v, words, words, font, p.secondary, s.tips, s.notice)
+            // A little above the middle, where it looks centered.
+            let pad = ui.Insets { left: 14.0, right: 14.0, bottom: 7.0 }
+            v.row("empty", ui.Box { h: .Fill, align: .Center, justify: .Center, pad }) { mut v =>
+                let words = if s.notice.is_empty() { EMPTY.clone() } else { s.notice.clone() }
+                client.chrome.line(mut v, "text", words, client.chrome.Line { text: .Large, w: .Hug }, p.secondary)
+                s.tip("text", s.notice, mut v)
             }
         }
-        let font = ui.Font.sized(14.0, ui.FACE_SEMIBOLD)
-        let words = if s.files.is_empty() || s.notice.is_empty() { "Changes" } else { s.notice.clone() }
-        let over = v.style(
-            ui.Style { overlay: true, pad: ui.Insets { left: 18.0, top: BAR / 2.0 - 10.5, right: 0.0, bottom: 0.0 } }
-        )
-        if seen > 76.0 {
-            v.stack("title", ui.Box { w: .Fill, h: .Fixed(BAR), style: over }) { mut v =>
-                v.stack("words", ui.Box { w: .Fixed(seen - 76.0), h: .Fixed(18.0) }) { mut v =>
-                    text(mut v, words, words, font, p.label, s.tips, s.notice, 1)
-                }
+        s.bar(p, w, seen, mut v)
+    }
+}
+/// The title and the button that closes the inspector. Both are in one row over the list: of two such rows, a screen
+/// reader finds only the upper one.
+priv fn State.bar(s: State, p: kit.Palette, w: f32, seen: f32, mut v: ui.View<Msg>) {
+    let over = v.style(ui.Style { overlay: true })
+    let pad = ui.Insets { left: EDGE, right: CLOSE_EDGE }
+    v.row("bar", ui.Box { w: .Fixed(w), h: .Fixed(BAR), align: .Center, style: over, pad }) { mut v =>
+        let room = seen - EDGE - CLOSE - CLOSE_EDGE - 10.0
+        if room > 0.0 {
+            let words = if s.files.is_empty() || s.notice.is_empty() { "Changes" } else { s.notice.clone() }
+            v.col("title", ui.Box { w: .Fixed(room), h: .Hug, pad: ui.Insets { bottom: kit.SPACE_XS } }) { mut v =>
+                let look = client.chrome.Line { text: .Large, face: ui.FACE_SEMIBOLD, heading: 1 }
+                client.chrome.line(mut v, "text", words, look, p.label)
+                s.tip("text", s.notice, mut v)
             }
         }
         if s.closes {
-            let over = v.style(
-                ui.Style {
-                    overlay: true, pad: ui.Insets { left: w - 48.0, top: BAR / 2.0 - 18.0, right: 0.0, bottom: 0.0 }
-                }
+            v.spacer("between", .Fill, .Fixed(0.0))
+            kit.icon_button(
+                mut v, "close", "Toggle inspector", .SidebarRight,
+                kit.IconButton { role: .Ghost, side: CLOSE, size: 15.0 }, kit.Palette { secondary: p.label, ..p },
+                .Close,
             )
-            v.stack("close", ui.Box { w: .Fill, h: .Fixed(BAR), style: over }) { mut v =>
-                kit.icon_button(
-                    mut v, "button", "Toggle inspector", .SidebarRight,
-                    kit.IconButton { role: .Ghost, side: 36.0, size: 15.0 }, kit.Palette { secondary: p.label, ..p },
-                    .Close,
-                )
-            }
         }
     }
 }
 
-/// `words` are what a screen reader says when `shown` had to be cut, and `tip` is what the pointer shows.
-priv fn text(
-    mut v: ui.View<Msg>, shown: str, words: str, font: ui.Font, ink: ui.Color, tips: kit.Tips, tip: str, heading: u8 = 0,
-) {
-    v.text_box("text", shown, .Fill, .Fill, v.style(ui.Style { font, color: .Some(ink) }))
-    if shown != words { v.describe_name(words) }
-    if heading > 0 { v.describe_heading(heading) }
-    if tip == "" { return }
+/// Shows `words` when the pointer rests on the text just drawn as `key`, and has a screen reader say them.
+priv fn State.tip(s: State, key: str, words: str, mut v: ui.View<Msg>) {
+    if words.is_empty() { return }
+    v.describe_name(words)
     v.on_input(|move _e| -> ui.Reply<Msg> { .Pass })
     v.skip_tab()
-    kit.tip_for(mut v, v.scope_id().child("text"), tips, tip) { move m => .Tip(move m) }
+    kit.tip_for(mut v, v.scope_id().child(key), s.tips, words) { move m => .Tip(move m) }
 }
 
 /// The tooltip of what is under the pointer, over the whole window.
@@ -205,27 +207,33 @@ pub fn State.draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 priv fn State.draw_files(s: State, now: u64, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32) {
     let rows: f32 = 8.0
     for item in s.list.items() { rows += item.height }
-    let top = BAR + 4.0 + std.f32.min(rows, std.f32.max(50.0, h * 0.35))
-    kit.place(mut v, "files", ui.Rect.new(1.0, 0.0, w - 1.0, top)) { mut v =>
-        v.scope("list", |move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut v =>
-            s.list.draw(p, mut v, w - 1.0, top)
+    // The list takes a third of the inspector, and the patch gets the rest.
+    let top = BAR + kit.SPACE_XS + std.f32.min(rows, std.f32.max(50.0, h * 0.35))
+    v.col("files", ui.Box { h: .Fill }) { mut v =>
+        v.stack("list at", ui.Box { h: .Fixed(top), pad: ui.Insets { left: 1.0 } }) { mut v =>
+            v.scope("list", |move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut v =>
+                s.list.draw(p, mut v, w - 1.0, top)
+            }
+            kit.scroll.over_pane(mut v, "edge", BAR, s.list.above(v.now_ns), p, true)
+            for (id, words) in s.list.tips(v.now_ns) {
+                kit.tip_for(mut v, id, s.tips, words) { move m => .Tip(move m) }
+            }
         }
-        kit.scroll.over_pane(mut v, "edge", BAR, s.list.above(v.now_ns), p, true)
-        for (id, words) in s.list.tips(v.now_ns) { kit.tip_for(mut v, id, s.tips, words) { move m => .Tip(move m) } }
-    }
-    kit.place(mut v, "rule", ui.Rect.new(0.0, top, w, 1.0)) { mut v =>
-        v.rect("line", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(p.separator) }) })
-    }
-    let f = s.files[now]
-    let font = ui.Font.sized(13.0, ui.FACE_MEDIUM)
-    kit.place(mut v, "name", ui.Rect.new(18.0, top + 14.5, w - 36.0, 17.0)) { mut v =>
-        text(mut v, kit.shorten(mut v, f.path, font, w - 38.0, .Middle), f.path, font, p.label, s.tips, f.path, 2)
-    }
-    let tall = std.f32.max(0.0, h - top - NAME_H - 18.0)
-    kit.place(mut v, "patch", ui.Rect.new(0.0, top + NAME_H - 0.5, w, tall)) { mut v =>
-        v.scope("text", |move m: kit.transcript.Msg| -> Msg { .Patch(move m) }) { mut v =>
-            s.patch.draw(p, mut v, w, tall)
+        v.rect("rule", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(p.separator) }) })
+        v.decorative()
+        let path = s.files[now].path
+        let pad = ui.Insets { left: EDGE, top: 13.5, right: EDGE }
+        v.row("name", ui.Box { h: .Fixed(NAME_H), pad }) { mut v =>
+            let look = client.chrome.Line { face: ui.FACE_MEDIUM, heading: 2 }
+            let short = kit.shorten(mut v, path, look.text.weight(look.face), w - EDGE * 2.0 - kit.CELL, .Middle)
+            client.chrome.line(mut v, "text", short, look, p.label)
+            s.tip("text", path, mut v)
         }
+        v.stack("patch", ui.Box { h: .Fill }) { mut v =>
+            v.scope("text", |move m: kit.transcript.Msg| -> Msg { .Patch(move m) }) { mut v =>
+                s.patch.draw(p, mut v, w, std.f32.max(0.0, h - top - 1.0 - NAME_H - EDGE))
+            }
+        }
+        v.describe_name("File patch")
     }
-    v.describe_name("File patch")
 }

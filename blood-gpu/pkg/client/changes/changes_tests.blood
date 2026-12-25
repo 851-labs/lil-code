@@ -43,7 +43,7 @@ test "an empty thread has nothing to pick" {
 }
 
 impl ui.App<Msg> for State {
-    fn draw(s: State, mut v: ui.View<Msg>) { s.draw(kit.palette(false), mut v, 340.0, 700.0) }
+    fn draw(s: State, mut v: ui.View<Msg>) { s.draw(kit.palette(false), mut v, v.vw, v.vh) }
     fn on(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) { let _ = s.on(msg.clone(), mut cmds) }
 }
 fn desk(files: Vec<model.FileChange>) -> client.testing.Desk<State, Msg> {
@@ -79,4 +79,23 @@ test "a file, a heading and the name of the open file say more after a while" {
         d.frames(100)
         assert d.page.tips.text == words && d.page.tips.due
     }
+}
+
+test "a long path and a long notice stay inside a narrow inspector" {
+    let path = "Sources/Features/Conversation/Transcript/Rendering/TranscriptRowMeasurementsAndPlacement.swift"
+    let notice = "Only the first files of this thread are listed, because it changed too many of them"
+    let c = with_changes([model.FileChange { path: path.clone(), patch: "+one" }])
+    c.review_notice = notice.clone()
+    let s = State {}
+    s.show(c)
+    let d = client.testing.Desk.open(260.0, 500.0, move s)
+    let (name, title, close) = (d.place(path), d.place(notice), d.place("Toggle inspector"))
+    assert name.x == EDGE && name.right() <= 260.0 - EDGE && title.right() < close.x && close.right() <= 260.0
+    // Without files the notice takes the middle.
+    c.changes = []
+    let s = State { closes: false }
+    s.show(c)
+    let d = client.testing.Desk.open(260.0, 500.0, move s)
+    let words = d.place(notice)
+    assert words.x >= 14.0 && words.right() <= 246.0 && words.y > 200.0
 }
