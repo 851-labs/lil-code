@@ -167,7 +167,7 @@ priv fn pages(all: Vec<CatalogItem>) -> Vec<kit.PaletteAction> {
         let path = catalog_path(s.id, all)
         let above = [path[i].title.clone() for i in 0..path.len() - 1]
         out.push(kit.PaletteAction {
-            title: s.title.clone(), icon: s.symbol.clone(), hint: std.text.join(above, " › ")
+            title: s.title.clone(), symbol: s.symbol.clone(), hint: std.text.join(above, " › ")
             keywords: "${s.id} ${std.text.join(s.variants, " ")} ${std.text.join(s.keywords, " ")}"
         })
     }

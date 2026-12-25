@@ -3,7 +3,7 @@ namespace pixelbook.examples.status
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "status", title: "Status", symbol: "info.circle"
+        id: "status", title: "Status", symbol: .InfoCircle
         help: "Compare short notices with a longer status message."
         variants: [name.clone() for (name, _) in SAMPLES]
     }

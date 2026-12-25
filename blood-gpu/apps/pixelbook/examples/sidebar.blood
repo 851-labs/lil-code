@@ -3,7 +3,7 @@ namespace pixelbook.examples.sidebar
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "sidebar", title: "Sidebar", symbol: "sidebar.left"
+        id: "sidebar", title: "Sidebar", symbol: .SidebarLeft
         help: "Open conversations across accounts and projects. Right-click the background to change grouping or create a section."
         variants: ["Empty", "Shared history", "By project", "New Thread", "Needs approval"]
         keywords: ["new thread", "grouping", "host", "pin", "archive", "folders", "no project"]

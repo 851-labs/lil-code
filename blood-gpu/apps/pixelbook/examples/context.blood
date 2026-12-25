@@ -3,7 +3,7 @@ namespace pixelbook.examples.context
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "context", title: "Project Bar", symbol: "arrow.triangle.branch"
+        id: "context", title: "Project Bar", symbol: .ArrowTriangleBranch
         help: "Choose a host and project on New Thread. With project access, choose a folder or a worktree and base branch."
         variants: ["No Project", "Local", "Worktree", "Simulated host"]
         keywords: ["new thread", "add project", "manage projects", "folders", "base branch"]

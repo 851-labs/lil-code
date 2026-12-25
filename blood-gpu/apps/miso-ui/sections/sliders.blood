@@ -10,9 +10,9 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     miso_ui.shelf(mut v, "Live", 24.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 24.0, gap: 16.0 }
         f.slot(mut v, 330.0) { mut v => v.row("volume", ui.Box { gap: 10.0, align: .Center }) { mut v =>
-            v.system_symbol("quiet", "speaker.fill", 18.0, 13.0, 0u8, .Color { color: p.secondary })
+            v.system_symbol("quiet", kit.Symbol.SpeakerFill.name(), 18.0, 13.0, 0u8, .Color { color: p.secondary })
             kit.slider(mut v, "slider", "Volume", s.volume, kit.Slider { w: 220.0 }, p, |x| -> Msg { .Volume(x) })
-            v.system_symbol("loud", "speaker.wave.3.fill", 22.0, 13.0, 0u8, .Color { color: p.secondary })
+            v.system_symbol("loud", kit.Symbol.SpeakerWave3Fill.name(), 22.0, 13.0, 0u8, .Color { color: p.secondary })
             miso_ui.say(mut v, "value", "${(s.volume * 100.0).round().to_u64()}%", 40.0, kit.Text.Body.font(), p.label)
         } }
         f.slot(mut v, 180.0) { mut v =>

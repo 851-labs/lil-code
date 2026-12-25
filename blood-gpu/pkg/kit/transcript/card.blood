@@ -2,7 +2,7 @@
 namespace kit.transcript
 
 @derive(Eq) pub struct Card {
-    pub symbol: str
+    pub symbol: kit.Symbol
     pub title: str
     pub detail: str
     /// Where it would happen, in a line of its own.

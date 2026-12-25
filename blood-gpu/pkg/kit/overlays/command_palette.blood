@@ -243,7 +243,7 @@ fn palette_list<Msg: std.Clone>(
                 menu_row(
                     mut v, "action:${found[i]}",
                     MenuRow {
-                        title: a.title.clone(), symbol: a.icon.clone(), detail: a.hint.clone(), spoken,
+                        title: a.title.clone(), symbol: a.symbol.clone(), detail: a.hint.clone(), spoken,
                         place: .Some((i + 1, found.len())), h: PALETTE_ROW
                     },
                     w, i == s.at, p, send(.Point(i)), send(.Pick(i))

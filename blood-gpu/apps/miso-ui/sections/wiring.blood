@@ -2,145 +2,145 @@
 /// `draw` and `on`; only this file changes when one is added.
 namespace miso_ui
 
-struct Section { group: str, id: str, title: str, symbol: str, note: str, words: str = "" }
+struct Section { group: str, id: str, title: str, symbol: kit.Symbol, note: str, words: str = "" }
 
 fn catalog() -> Vec<Section> {
     [
         Section {
-            group: "Controls", id: "buttons", title: "Buttons", symbol: "button.horizontal"
+            group: "Controls", id: "buttons", title: "Buttons", symbol: .ButtonHorizontal
             note: "Every role in every size, with symbols, on glass and switched off."
             words: "icon role primary destructive ghost glass link"
         }
         Section {
-            group: "Controls", id: "segmented", title: "Segmented Controls", symbol: "rectangle.split.3x1"
+            group: "Controls", id: "segmented", title: "Segmented Controls", symbol: .RectangleSplit3x1
             note: "One choice, any number of them, or buttons in a row. The last kind has a thumb that slides."
             words: "tabs picker segments"
         }
         Section {
-            group: "Controls", id: "choices", title: "Switches and Choices", symbol: "switch.2"
+            group: "Controls", id: "choices", title: "Switches and Choices", symbol: .Switch2
             note: "Switches can be dragged. Radio buttons are one stop for Tab, and the arrow keys choose."
             words: "toggle checkbox radio"
         }
         Section {
-            group: "Controls", id: "sliders", title: "Sliders", symbol: "slider.horizontal.3"
+            group: "Controls", id: "sliders", title: "Sliders", symbol: .SliderHorizontal3
             note: "Drag the thumb, press anywhere on the track, or use the arrow keys."
             words: "range value volume"
         }
         Section {
-            group: "Controls", id: "fields", title: "Text Fields", symbol: "character.cursor.ibeam"
+            group: "Controls", id: "fields", title: "Text Fields", symbol: .CharacterCursorIbeam
             note: "Text, searches and secrets, with everything a Mac field does."
             words: "input search password secure"
         }
         Section {
-            group: "Controls", id: "forms", title: "Forms", symbol: "list.bullet.rectangle"
+            group: "Controls", id: "forms", title: "Forms", symbol: .ListBulletRectangle
             note: "Groups of settings with a control at the end of each row."
             words: "settings preferences rows"
         }
         Section {
-            group: "Panels", id: "combo", title: "Pop-ups and Combo Boxes", symbol: "chevron.up.chevron.down"
+            group: "Panels", id: "combo", title: "Pop-ups and Combo Boxes", symbol: .ChevronUpChevronDown
             note: "Native menus for short lists, a searchable one for long lists."
             words: "popup picker select dropdown"
         }
         Section {
-            group: "Panels", id: "menus", title: "Menus", symbol: "filemenu.and.selection"
+            group: "Panels", id: "menus", title: "Menus", symbol: .FilemenuAndSelection
             note: "macOS draws them. A right click or a button opens one."
             words: "context pull-down submenu"
         }
         Section {
-            group: "Panels", id: "popovers", title: "Popovers", symbol: "bubble.middle.bottom"
+            group: "Panels", id: "popovers", title: "Popovers", symbol: .BubbleMiddleBottom
             note: "A panel of glass beside a control. It follows the page while it scrolls."
             words: "popper panel"
         }
         Section {
-            group: "Panels", id: "tips", title: "Tooltips", symbol: "text.bubble"
+            group: "Panels", id: "tips", title: "Tooltips", symbol: .TextBubble
             note: "Rest the pointer on a control for a moment."
             words: "hover help shortcut"
         }
         Section {
-            group: "Panels", id: "palette", title: "Command Palette", symbol: "command"
+            group: "Panels", id: "palette", title: "Command Palette", symbol: .Command
             note: "A search over everything the app can do."
             words: "commands search"
         }
         Section {
-            group: "Window", id: "toolbar", title: "Toolbar", symbol: "menubar.rectangle"
+            group: "Window", id: "toolbar", title: "Toolbar", symbol: .MenubarRectangle
             note: "Buttons on Liquid Glass for the top of a window."
             words: "glass history picker"
         }
         Section {
-            group: "Window", id: "navigation", title: "Navigation List", symbol: "sidebar.left"
+            group: "Window", id: "navigation", title: "Navigation List", symbol: .SidebarLeft
             note: "Rows that fold, move and can be renamed, with one stop for the keyboard."
             words: "sidebar list tree"
         }
         Section {
-            group: "Window", id: "panes", title: "Dividers and Panes", symbol: "rectangle.split.2x1"
+            group: "Window", id: "panes", title: "Dividers and Panes", symbol: .RectangleSplit2x1
             note: "Drag a divider or double-click it. The arrow keys move it too."
             words: "split resize inspector"
         }
         Section {
-            group: "Window", id: "scrolling", title: "Scroll Views", symbol: "scroll"
+            group: "Window", id: "scrolling", title: "Scroll Views", symbol: .Scroll
             note: "Scrollers, soft edges and bounces, inside a page that scrolls itself."
             words: "scrollbar overflow"
         }
         Section {
-            group: "Window", id: "materials", title: "Glass and Materials", symbol: "square.on.square.dashed"
+            group: "Window", id: "materials", title: "Glass and Materials", symbol: .SquareOnSquareDashed
             note: "What macOS draws under and over the content."
             words: "liquid glass vibrancy blur"
         }
         Section {
-            group: "Window", id: "glass", title: "Glass in Motion", symbol: "circle.square"
+            group: "Window", id: "glass", title: "Glass in Motion", symbol: .CircleSquare
             note: "A panel that changes its shape, its kind and its place. Drag it."
             words: "liquid glass drag merge tint"
         }
         Section {
-            group: "Content", id: "symbols", title: "Symbols", symbol: "star.square.on.square"
+            group: "Content", id: "symbols", title: "Symbols", symbol: .StarSquareOnSquare
             note: "SF Symbols in the sizes the kit uses, and the marks of the harnesses."
             words: "icons logos sf"
         }
         Section {
-            group: "Content", id: "images", title: "Images", symbol: "photo"
+            group: "Content", id: "images", title: "Images", symbol: .Photo
             note: "Thumbnails in a strip, with a preview over the window."
             words: "pictures preview thumbnail"
         }
         Section {
-            group: "Content", id: "composer", title: "Composer", symbol: "square.and.pencil"
+            group: "Content", id: "composer", title: "Composer", symbol: .SquareAndPencil
             note: "The field a message is written in. It grows with the text."
             words: "message prompt send"
         }
         Section {
-            group: "Conversation", id: "transcript", title: "Transcript", symbol: "text.bubble.fill"
+            group: "Conversation", id: "transcript", title: "Transcript", symbol: .TextBubbleFill
             note: "Messages, replies and work, as they appear in a conversation."
             words: "chat message reply activity card"
         }
         Section {
             group: "Conversation", id: "code", title: "Code and Patches",
-            symbol: "chevron.left.forwardslash.chevron.right"
+            symbol: .ChevronLeftForwardslashChevronRight
             note: "Highlighted source, files and changes. Everything can be selected."
             words: "diff source syntax"
         }
         Section {
             group: "Conversation", id: "status", title: "Progress and Status",
-            symbol: "gauge.with.dots.needle.50percent"
+            symbol: .GaugeWithDotsNeedle50percent
             note: "How far something is, how many there are, and whether it works."
             words: "spinner badge dot progress"
         }
         Section {
-            group: "Foundations", id: "typography", title: "Typography", symbol: "textformat"
+            group: "Foundations", id: "typography", title: "Typography", symbol: .Textformat
             note: "The text styles of the Mac."
             words: "font type text"
         }
         Section {
-            group: "Foundations", id: "colors", title: "Colors", symbol: "paintpalette"
+            group: "Foundations", id: "colors", title: "Colors", symbol: .Paintpalette
             note: "Every color follows the appearance, the accent and the contrast of the Mac."
             words: "palette ink accent"
         }
         Section {
             group: "Foundations", id: "motion", title: "Motion",
-            symbol: "point.topleft.down.to.point.bottomright.curvepath"
+            symbol: .PointTopleftDownToPointBottomrightCurvepath
             note: "Springs that can be turned around at any moment. Reduce Motion replaces them."
             words: "spring animation"
         }
         Section {
-            group: "Foundations", id: "changes", title: "Rows and Cards", symbol: "rectangle.stack"
+            group: "Foundations", id: "changes", title: "Rows and Cards", symbol: .RectangleStack
             note: "Rows, cards and results that come and go. Turn them around on their way."
             words: "list reorder expand shared flight stagger"
         }

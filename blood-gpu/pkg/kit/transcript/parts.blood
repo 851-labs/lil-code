@@ -54,7 +54,8 @@ priv fn draw_panel_bar(mut v: ui.View<Msg>, g: Ground, r: RowArt, panel: Panel) 
         v.end(move over)
     }
     // In a box of 28 points, so that it isn’t scaled down to fit.
-    let icon = Glyph { symbol: "chevron.left.forwardslash.chevron.right", side: 25.76, size: 10.75, ink }
+    let code = kit.Symbol.ChevronLeftForwardslashChevronRight
+    let icon = Glyph { symbol: code, side: 25.76, size: 10.75, ink }
     icon.draw(mut v, "icon", r.x + 16.12, top + 11.12)
     let at = kit.open_at(mut v, "tools", r.x, top)
     let pad = ui.Insets { right: 11.0 }
@@ -121,7 +122,7 @@ fn draw_jump(mut v: ui.View<Msg>, g: Ground) {
     let ink = v.style(ui.Style {
         color: .Some(g.p.tone(0.85)), pressed_color: .Some(g.p.tone(0.94)), inherit_hover: true
     })
-    v.system_symbol_styled("arrow", "arrow.down", JUMP, 17.0, 0, .StyleInk, ink)
+    v.system_symbol_styled("arrow", kit.Symbol.ArrowDown.name(), JUMP, 17.0, 0, .StyleInk, ink)
     v.decorative()
     v.end(move button)
     v.on_click(to_end(g.plan.down, f.h))

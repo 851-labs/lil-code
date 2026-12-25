@@ -4,7 +4,7 @@ namespace pixelbook.examples.approval
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "approval", title: "Approval", symbol: "checkmark.shield"
+        id: "approval", title: "Approval", symbol: .CheckmarkShield
         help: "Allow or decline an edit, or answer a question. Reset to try the other action."
         variants: ["Connected", "Disconnected", "Long path", "Server request", "Question"]
         keywords: ["review", "form", "sheet", "answer"]

@@ -7,7 +7,7 @@ pub struct Step {
     /// Names the step for good, so that it stays open while the rows around it change. 0 is none.
     pub id: u64 = 0
     pub title: str = ""
-    pub symbol: str = ""
+    pub symbol: kit.Symbol = .None
     /// The file it read. Its line then says "Read" and the name of the file, which is a link. Give it a
     /// `title` that says the same, for a screen reader.
     pub file: str = ""
@@ -25,7 +25,7 @@ pub struct Step {
 struct Line {
     id: u64 = 0
     title: str
-    symbol: str
+    symbol: kit.Symbol = .None
     file: str = ""
     open: bool = false
     end: u64 = 0
@@ -58,7 +58,7 @@ pub fn Row.work_with(step: Step, assets: Assets) -> Row {
 /// Adds the lines of `step`, and of everything in it. `parent` is the step it belongs to.
 priv fn add_step(mut lines: Vec<Line>, mut doc: Doc, step: Step, parent: Option<view Step>, assets: Assets) {
     // A turn's own steps line up with it. Those of a group sit beside its rule.
-    let (child, led) = match parent { .Some(p) => (!p.symbol.is_empty(), p.leads), .None => (false, false) }
+    let (child, led) = match parent { .Some(p) => (!p.symbol.is_none(), p.leads), .None => (false, false) }
     let me = lines.len()
     // A step without a title is only its text.
     if !step.title.is_empty() {
@@ -70,17 +70,17 @@ priv fn add_step(mut lines: Vec<Line>, mut doc: Doc, step: Step, parent: Option<
     if !step.note.is_empty() {
         let first = doc.blocks.len()
         doc.add(Doc.reply(step.note, assets))
-        lines.push(Line { title: "", symbol: "", end: lines.len() + 1, first, last: doc.blocks.len() })
+        lines.push(Line { title: "", end: lines.len() + 1, first, last: doc.blocks.len() })
     }
     if !step.detail.is_empty() {
         let first = doc.blocks.len()
         doc.add_detail(step.detail)
         let leads = step.leads || led
-        lines.push(Line { title: "", symbol: "", end: lines.len() + 1, child, first, last: first + 1, leads })
+        lines.push(Line { title: "", end: lines.len() + 1, child, first, last: first + 1, leads })
     }
     if !step.pictures.is_empty() {
         let id = strip_id(step.id)
-        lines.push(Line { id, title: "", symbol: "", end: lines.len() + 1, pictures: step.pictures.clone() })
+        lines.push(Line { id, title: "", end: lines.len() + 1, pictures: step.pictures.clone() })
     }
     for next in step.steps { add_step(mut lines, mut doc, next, .Some(step), assets) }
     if !step.title.is_empty() { lines[me].end = lines.len() }

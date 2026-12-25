@@ -3,7 +3,7 @@ namespace pixelbook.examples.markdown
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "markdown", title: "Markdown", symbol: "text.alignleft"
+        id: "markdown", title: "Markdown", symbol: .TextAlignleft
         help: "Compare each reply with the Markdown below it. Select text to copy it or click a link to open it."
         variants: [name.clone() for (name, _) in SAMPLES]
         keywords: ["md", "formatting", "subheading", "checklist", "horizontal rule", "fences"]

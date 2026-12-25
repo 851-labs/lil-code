@@ -35,7 +35,7 @@ fn rows(query: str) -> Vec<kit.navigation.Item> {
                 height: if out.is_empty() { 26.0 } else { 36.0 }, ..kit.navigation.Item.heading("group $group", group)
             })
         }
-        out.push(kit.navigation.Item.new(all[i].id, all[i].title, all[i].symbol))
+        out.push(kit.navigation.Item.new(all[i].id, all[i].title, all[i].symbol.clone()))
     }
     out
 }

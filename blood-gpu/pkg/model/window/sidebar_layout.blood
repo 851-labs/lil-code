@@ -55,10 +55,10 @@ pub fn SidebarLayout.rows(l: SidebarLayout, app: App, drop_targets: bool) -> Vec
         members.push(i)
         list.groups.insert(move group, move members)
     }
-    if drop_targets || list.groups.contains(.Pinned) { list.add(l, app, .Pinned, "Pinned", "") }
-    for section in app.sections { list.add(l, app, .Custom(section.id.clone()), section.name, "") }
+    if drop_targets || list.groups.contains(.Pinned) { list.add(l, app, .Pinned, "Pinned") }
+    for section in app.sections { list.add(l, app, .Custom(section.id.clone()), section.name) }
     if drop_targets || list.groups.contains(.Main) || !subgroups.is_empty() {
-        list.add(l, app, .Main, l.grouping.heading(), "")
+        list.add(l, app, .Main, l.grouping.heading())
     }
     if !l.is_collapsed(.Main) {
         for group in subgroups {
@@ -67,26 +67,25 @@ pub fn SidebarLayout.rows(l: SidebarLayout, app: App, drop_targets: bool) -> Vec
             match group {
                 .Project(id) => list.add(
                     l, app, group, app.folder_title(id, first.project, list.namesakes(app, subgroups, first.project))
-                    "folder"
                 )
                 .Host(_) => {
                     let name = first.host_name()
-                    list.add(l, app, group, name, model.accounts.host_symbol(name))
+                    list.add(l, app, group, name)
                 }
                 _ => ()
             }
         }
     }
-    if list.groups.contains(.Archived) { list.add(l, app, .Archived, "Archived", "") }
+    if list.groups.contains(.Archived) { list.add(l, app, .Archived, "Archived") }
     list.rows
 }
 
 struct RowList { groups: Map<SidebarGroup, Vec<u64>>, rows: Vec<SidebarRow> = [] }
 
-priv fn RowList.add(mut list: RowList, l: SidebarLayout, app: App, group: SidebarGroup, title: str, symbol: str) {
+priv fn RowList.add(mut list: RowList, l: SidebarLayout, app: App, group: SidebarGroup, title: str) {
     let open = !l.is_collapsed(group)
     list.rows.push(SidebarRow {
-        item: .Group(group.clone()), title: title.clone(), symbol: symbol.clone(), expanded: open
+        item: .Group(group.clone()), title: title.clone(), expanded: open
     })
     if !open && group.is_section() { return }
     let members = list.groups.lookup(group) ?? []
@@ -142,17 +141,6 @@ priv fn model.conversation.Conversation.row_state(c: model.conversation.Conversa
         }
     }
 }
-priv fn RowState.symbol(s: RowState) -> str {
-    match s {
-        .Normal => ""
-        .Streaming => "waveform"
-        .Approval => "exclamationmark.bubble"
-        .Question => "questionmark.bubble"
-        .Failure => "exclamationmark.triangle"
-        .Draft => "pencil"
-        .Unread => "circle.fill"
-    }
-}
 
 /// When a conversation was last used, unless something more important is shown there.
 pub fn SidebarLayout.timestamp(l: SidebarLayout, thread: model.conversation.Conversation) -> str {
@@ -177,7 +165,7 @@ priv fn SidebarLayout.row(
     }
     if shows_host && connected && host != model.accounts.Host.Mac.name() { facts.push(host.clone()) }
     SidebarRow {
-        item: .Thread(thread.id.clone()), title: thread.title.clone(), symbol: status.symbol(), status
+        item: .Thread(thread.id.clone()), title: thread.title.clone(), status
         harness: if thread.directory_entry is .Some(e) {
             e.provider.clone()
         } else {

@@ -43,7 +43,7 @@ priv fn step_of(node: model.conversation.TranscriptNode, assets: kit.transcript.
     match node.body {
         .Line(line) => {
             step.title = one_line(line.title)
-            step.symbol = line.symbol.clone()
+            step.symbol = client.symbols.line(line.kind)
             if assets.files.contains(line.file) { step.file = line.file.clone() }
         }
         .Message(.Activity { summary, detail }) => {
@@ -107,7 +107,7 @@ priv fn foot_of(phase: model.conversation.Phase, agent: str, available: bool) ->
         .Waiting(request) => {
             let review = !request.server_id.is_empty()
             kit.transcript.Row.card(kit.transcript.Card {
-                symbol: "checkmark.shield", title: "$agent requests approval", detail: request.action.clone()
+                symbol: .CheckmarkShield, title: "$agent requests approval", detail: request.action.clone()
                 folder: request.folder.clone()
                 accept: if review { "Review and Allow…" } else { "Allow once" }, accepts: available
                 accept_tip: if available { "" } else { CONNECT.clone() }
@@ -116,12 +116,12 @@ priv fn foot_of(phase: model.conversation.Phase, agent: str, available: bool) ->
             })
         }
         .Asking(question) => kit.transcript.Row.card(kit.transcript.Card {
-            symbol: "questionmark.bubble", title: "$agent has a question"
+            symbol: .QuestionmarkBubble, title: "$agent has a question"
             detail: if question.fields.is_empty() { "" } else { question.fields[0].text.clone() }
             accept: "Answer…", accepts: available, accept_tip: if available { "" } else { CONNECT.clone() }
         })
         .Failed(reason) => kit.transcript.Row.card(kit.transcript.Card {
-            symbol: "exclamationmark.triangle", title: "Turn failed", detail: reason.clone(), accept: "Retry"
+            symbol: .ExclamationmarkTriangle, title: "Turn failed", detail: reason.clone(), accept: "Retry"
             accepts: available
             accept_tip: if available { "Retry this turn" } else { "Retry unavailable in this window" }
         })

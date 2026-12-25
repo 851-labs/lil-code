@@ -3,7 +3,7 @@ namespace pixelbook.examples.changes
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "changes", title: "Changes Inspector", symbol: "sidebar.right"
+        id: "changes", title: "Changes Inspector", symbol: .SidebarRight
         help: "Pick a file to inspect its patch. The files are sample data."
         variants: ["Mixed edits", "Approved", "Empty"]
     }

@@ -3,7 +3,7 @@ namespace pixelbook.examples.prompt
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "prompt", title: "User Message", symbol: "person.bubble"
+        id: "prompt", title: "User Message", symbol: .PersonBubble
         help: "Check the bubble width, line breaks and text selection."
         variants: [name.clone() for (name, _) in SAMPLES]
     }

@@ -56,7 +56,7 @@ fn Navigator.rows(n: Navigator) -> Vec<kit.navigation.Item> {
 priv fn Navigator.add(n: Navigator, mut out: Vec<kit.navigation.Item>, item: CatalogItem, parent: str, depth: u64) {
     let id = item.id()
     let open = !n.is_folded(id)
-    let symbol = match item.story { .Some(s) => s.symbol.clone(), .None => "" }
+    let symbol = match item.story { .Some(s) => s.symbol.clone(), .None => kit.Symbol.None }
     let heading = item.story is .None
     out.push(kit.navigation.Item {
         role: if heading { .Heading } else { .Item }, height: if heading { 32.0 } else { 27.0 }
@@ -102,7 +102,7 @@ fn contents(s: Story) -> Vec<kit.navigation.Item> {
     if !s.has_contents() { return [] }
     [
         kit.navigation.Item {
-            height: 29.0, tool_tip: s.variants[i].clone(), ..kit.navigation.Item.new("$i", s.variants[i], "")
+            height: 29.0, tool_tip: s.variants[i].clone(), ..kit.navigation.Item.new("$i", s.variants[i], .None)
         }
         for i in 0..s.variants.len()
     ]

@@ -2,7 +2,7 @@ namespace pixelbook
 
 priv fn sample(id: str, title: str, variants: Vec<str>, keywords: Vec<str>) -> Story {
     Story {
-        id: id.clone(), title: title.clone(), symbol: "", help: "", variants: variants.clone()
+        id: id.clone(), title: title.clone(), symbol: .None, help: "", variants: variants.clone()
         keywords: keywords.clone()
     }
 }

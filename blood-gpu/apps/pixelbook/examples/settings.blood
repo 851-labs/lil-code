@@ -3,7 +3,7 @@ namespace pixelbook.examples.settings
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "settings", title: "Settings", symbol: "gearshape"
+        id: "settings", title: "Settings", symbol: .Gearshape
         help: "Select a section or try the switches. Preferences stay local to this example."
         variants: ["General", "Accounts", "Shortcuts"]
         style: .Window

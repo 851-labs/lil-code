@@ -34,17 +34,21 @@ pub fn Compaction.label(c: Compaction) -> str {
     Other(str)
 }
 
-pub fn ToolKind.symbol(kind: ToolKind) -> str {
+/// What a line of a transcript is about, for the symbol before it. `Plain` has none.
+@derive(Copy, Eq, Show) pub enum LineKind {
+    Plain, Search, Read, Command, Images, Edit, Computer, Integration, Tool, Compaction, Failure
+}
+
+fn ToolKind.line(kind: ToolKind) -> LineKind {
     match kind {
-        .SearchWeb(_) => "magnifyingglass"
-        .SearchFiles(_) => "magnifyingglass"
-        .Read(_) => "book"
-        .Command(_) => "terminal"
-        .Images(_) => "photo.on.rectangle"
-        .Edit(_) => "pencil"
-        .Computer(_) => "display"
-        .Integration(_) => "puzzlepiece"
-        .Other(_) => "wrench"
+        .SearchWeb(_) | .SearchFiles(_) => .Search
+        .Read(_) => .Read
+        .Command(_) => .Command
+        .Images(_) => .Images
+        .Edit(_) => .Edit
+        .Computer(_) => .Computer
+        .Integration(_) => .Integration
+        .Other(_) => .Tool
     }
 }
 

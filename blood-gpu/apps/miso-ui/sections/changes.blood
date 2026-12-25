@@ -26,7 +26,7 @@ const TITLES: [str; 6] = [
 ]
 const STEPS: [str; 3] = ["Read the failing test", "Trace the layout pass", "Write the fix"]
 const CARDS: [str; 4] = ["Overview", "Changes", "Log", "Notes"]
-const ICONS: [str; 4] = ["square.grid.2x2", "plus.forwardslash.minus", "clock", "note.text"]
+const ICONS: [kit.Symbol; 4] = [.SquareGrid2x2, .PlusForwardslashMinus, .Clock, .NoteText]
 /// What ties a small card to the big one it becomes.
 const TAGS: [str; 4] = ["card-0", "card-1", "card-2", "card-3"]
 const FACTS: [str; 4] = ["4 threads are running", "18 files changed", "Last commit 12 minutes ago", "3 open questions"]
@@ -112,7 +112,8 @@ priv fn thread(t: Thread, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
             v.on_click(.Expand(t.id))
             v.describe(if t.open { ui.EXPANDED } else { 0u8 }, "")
             v.system_symbol(
-                "open", if t.open { "chevron.down" } else { "chevron.right" }, 10.0, 9.0, 5u8,
+                "open", if t.open { kit.Symbol.ChevronDown.name() } else { kit.Symbol.ChevronRight.name() }, 10.0, 9.0,
+                5u8,
                 .Color { color: p.tertiary }
             )
             words(mut v, "title", t.title(), 16.0, kit.Text.Body.font(), p.label)
@@ -200,7 +201,7 @@ priv fn card(i: u64, size: Size, p: kit.Palette, m: kit.Motion, mut v: ui.View<M
     v.stack("card", ui.Box { h: .Fill, style: v.style(look) }) { mut v =>
         v.on_click(if size is .Big { .Card(.None) } else { .Card(.Some(i)) })
         v.col("in", ui.Box { h: .Fill, gap: 6.0, pad: ui.Insets.all(13.0) }) { mut v =>
-            v.system_symbol("icon", ICONS[i], 18.0, 15.0, 4u8, .Color { color: p.accent })
+            v.system_symbol("icon", ICONS[i].name(), 18.0, 15.0, 4u8, .Color { color: p.accent })
             words(mut v, "name", CARDS[i], 16.0, kit.Text.Body.weight(ui.FACE_SEMIBOLD), p.label)
             if size is .Big {
                 for k in 0..FACTS.len {
@@ -225,7 +226,7 @@ priv fn results(p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
                 i, ui.Box { h: .Fixed(RESULT), gap: 8.0, align: .Center, style: v.style(m.reveal(i, ui.Style {})) }
             ) { mut v =>
                 let ink = if i + 1 == RESULTS.len { p.accent } else { p.tertiary }
-                v.system_symbol("done", "checkmark.circle.fill", 14.0, 13.0, 4u8, .Color { color: ink })
+                v.system_symbol("done", kit.Symbol.CheckmarkCircleFill.name(), 14.0, 13.0, 4u8, .Color { color: ink })
                 words(mut v, "text", RESULTS[i], 16.0, kit.Text.Body.font(), p.label)
             }
         }

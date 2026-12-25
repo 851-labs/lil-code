@@ -3,7 +3,7 @@ namespace pixelbook.examples.popper
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "popper", title: "Popper", symbol: "rectangle.on.rectangle"
+        id: "popper", title: "Popper", symbol: .RectangleOnRectangle
         help: "Anchor a view to a control. Scroll or resize the window to see the panel follow its button."
         variants: ["Below", "Above"]
         keywords: ["overlay", "position", "glass", "popup", "attachment"]

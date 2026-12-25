@@ -2,7 +2,7 @@ namespace kit.navigation
 
 priv fn numbered(count: u64) -> Vec<Item> {
     let out: Vec<Item> = []
-    for i in 0..count { out.push(Item.new("$i", "Row $i", "")) }
+    for i in 0..count { out.push(Item.new("$i", "Row $i", .None)) }
     out
 }
 priv fn picked(items: Vec<Item>, keep: Vec<u64>) -> Vec<Item> {

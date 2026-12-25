@@ -3,7 +3,7 @@ namespace pixelbook.examples.working
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "working", title: "Working Indicator", symbol: "waveform"
+        id: "working", title: "Working Indicator", symbol: .Waveform
         help: "The native progress indicator runs while a reply is streaming."
         variants: ["This Mac", "Mac mini"]
     }

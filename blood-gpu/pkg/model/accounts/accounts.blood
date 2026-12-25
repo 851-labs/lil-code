@@ -6,11 +6,8 @@ namespace model.accounts
 
 pub fn Host.all() -> Vec<Host> { [.Mac, .Mini] }
 pub fn Host.name(h: Host) -> str { if h == Host.Mac { "This Mac" } else { "Mac mini" } }
-pub fn Host.symbol(h: Host) -> str { host_symbol(h.name()) }
-/// A host from the server is only a name. An unknown one looks like a desktop.
-pub fn host_symbol(name: str) -> str {
-    if name == "This Mac" { "laptopcomputer" } else if name == "Mac mini" { "macmini" } else { "desktopcomputer" }
-}
+/// A host from the server is only a name, which can be one this app doesn't know.
+pub fn Host.find(name: str) -> Option<Host> { Host.all().find({ h => h.name() == name }) }
 
 /// An account the simulated client can send with.
 @derive(Eq) pub struct Account {

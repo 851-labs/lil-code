@@ -3,7 +3,7 @@ namespace pixelbook.examples.code
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "code", title: "Code Block", symbol: "chevron.left.forwardslash.chevron.right"
+        id: "code", title: "Code Block", symbol: .ChevronLeftForwardslashChevronRight
         help: "Select a range or copy the complete snippet."
         variants: [name.clone() for (name, _, _) in SAMPLES]
     }

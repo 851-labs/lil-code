@@ -46,7 +46,7 @@ priv fn under(all: Vec<Story>, id: str, ids: Vec<str>) -> CatalogItem {
 }
 priv fn find(all: Vec<Story>, id: str) -> Story {
     for s in all { if s.id == id { return s.clone() } }
-    Story { id: id.clone(), title: id.clone(), symbol: "", help: "" }
+    Story { id: id.clone(), title: id.clone(), symbol: .None, help: "" }
 }
 
 /// This page shows one of its variants at a time.

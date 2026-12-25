@@ -128,7 +128,7 @@ priv fn draw_name(mut v: ui.View<Msg>, file: ui.Parcel, w: f32, p: kit.Palette) 
     let at = ui.Rect.new(from, 0.0, room, LINE)
     let _ = v.paint_text(name, ui.PaintText { at, color: p.label, font, pin_y: .Center })
     kit.place(mut v, "mark", ui.Rect.new(8.0, 12.0, 20.0, 20.0)) { mut v =>
-        v.system_symbol("s", "doc.text", 20.0, 14.0, 0u8, .Color { color: p.secondary })
+        v.system_symbol("s", kit.Symbol.DocText.name(), 20.0, 14.0, 0u8, .Color { color: p.secondary })
         v.decorative()
     }
 }
@@ -144,7 +144,7 @@ priv fn draw_cross(mut v: ui.View<Msg>, file: ui.Parcel, i: u64, w: f32, p: kit.
         v.describe_name("Remove ${file.name}")
         v.skip_tab()
         v.keep_focus()
-        v.system_symbol("s", "xmark", CROSS, 8.0, ui.SYMBOL_BOLD, .Color { color: kit.white(1.0) })
+        v.system_symbol("s", kit.Symbol.Xmark.name(), CROSS, 8.0, ui.SYMBOL_BOLD, .Color { color: kit.white(1.0) })
     }
 }
 

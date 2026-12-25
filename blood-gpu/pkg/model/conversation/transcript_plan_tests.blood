@@ -59,7 +59,7 @@ test "mixed runs respect images, notices and explicit groups" {
     let first = rows(c)
     assert first.len() == 9
     assert titles(first) == "Read 1 file, ran 2 commands | Viewed 4 images | Searched files, ran 1 command | Compacting context · This can take a few minutes | Ran first | Ran second"
-    assert first[1].body is .Line(line) && line.symbol == "book"
+    assert first[1].body is .Line(line) && line.kind is .Read
     assert first[2].expanded == Option.Some(true) && first[3].body == NodeBody.Images(photos)
     assert first[6].expanded.is_none()
 

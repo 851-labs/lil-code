@@ -3,7 +3,7 @@ namespace pixelbook.examples.typography
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "typography", title: "Typography", symbol: "textformat"
+        id: "typography", title: "Typography", symbol: .Textformat
         help: "Each style name uses its own font. Click a row to copy the Swift expression for that font."
         variants: ["System text styles", "Miso"]
         keywords: [

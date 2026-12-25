@@ -3,7 +3,7 @@ namespace pixelbook.examples.welcome
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "welcome", title: "Welcome", symbol: "chevron.left.forwardslash.chevron.right"
+        id: "welcome", title: "Welcome", symbol: .ChevronLeftForwardslashChevronRight
         help: "Open a new chat and start typing. You can try the harness picker with sample accounts."
         variants: ["Get Started", "First thread", "Shared history"]
         keywords: ["onboarding", "first run", "subscription", "Codex", "ChatGPT", "Claude", "sign in"]

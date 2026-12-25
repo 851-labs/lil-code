@@ -3,7 +3,7 @@ namespace pixelbook.examples.composer
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "composer", title: "Composer", symbol: "square.and.pencil"
+        id: "composer", title: "Composer", symbol: .SquareAndPencil
         help: "Switch sample accounts or change access for a project. Return sends a sample turn. Shift-Return adds a line."
         variants: [
             "No project", "Draft", "Multiline", "Disconnected", "Read only", "Ask before edits and commands"

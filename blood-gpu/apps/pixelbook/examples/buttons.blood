@@ -3,7 +3,7 @@ namespace pixelbook.examples.buttons
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "buttons", title: "Buttons", symbol: "button.horizontal"
+        id: "buttons", title: "Buttons", symbol: .ButtonHorizontal
         help: "Try a primary action, undo a deletion, or compare text and symbol buttons. Each example keeps its own state."
         variants: ["Primary", "Destructive", "Ghost", "Liquid Glass", "Actions", "Icon buttons", "Disabled buttons"]
         keywords: ["icons", "accent", "red", "blue", "delete", "ghost", "hover"]

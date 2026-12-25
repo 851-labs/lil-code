@@ -3,7 +3,7 @@ namespace pixelbook.examples.navigation_list
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "navigation-list", title: "Navigation List", symbol: "list.bullet.indent"
+        id: "navigation-list", title: "Navigation List", symbol: .ListBulletIndent
         help: "Select a row or collapse the group. The arrow keys move between visible items."
         variants: ["Disclosure and selection"]
         keywords: ["sidebar", "rows", "tree", "keyboard"]
@@ -27,17 +27,17 @@ priv fn State.rows(s: State) -> Vec<kit.navigation.Item> {
     let rows: Vec<kit.navigation.Item> = [
         kit.navigation.Item {
             role: .Group, expanded: .Some(s.expanded)
-            ..kit.navigation.Item.new("projects", "Projects", "folder")
+            ..kit.navigation.Item.new("projects", "Projects", .Folder)
         }
     ]
     if s.expanded {
         for name in ["Notes", "Calendar"] {
             rows.push(kit.navigation.Item {
-                parent: "projects", indentation: 18.0, ..kit.navigation.Item.new(name, name, "doc")
+                parent: "projects", indentation: 18.0, ..kit.navigation.Item.new(name, name, .Doc)
             })
         }
     }
-    rows.push(kit.navigation.Item.new("Archive", "Archive", "archivebox"))
+    rows.push(kit.navigation.Item.new("Archive", "Archive", .Archivebox))
     rows
 }
 

@@ -137,7 +137,7 @@ pub fn search<Msg: std.Clone>(
         }
         ornament(mut v, "glass", ui.Rect.new(lead - 18.0, (h - 16.0) / 2.0, 16.0, 16.0), ui.Style {}) { mut v =>
             v.system_symbol(
-                "image", "magnifyingglass", 16.0, 13.0, 0u8,
+                "image", Symbol.Magnifyingglass.name(), 16.0, 13.0, 0u8,
                 .Color { color: if u.enabled { p.secondary } else { p.ink(DIM) } }
             )
         }

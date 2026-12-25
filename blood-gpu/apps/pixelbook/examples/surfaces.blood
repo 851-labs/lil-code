@@ -3,7 +3,7 @@ namespace pixelbook.examples.surfaces
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "surfaces", title: "Surfaces", symbol: "square.on.square"
+        id: "surfaces", title: "Surfaces", symbol: .SquareOnSquare
         help: "Compare AppKit materials in the current appearance."
         variants: ["Behind window", "Within window"]
         style: .Window

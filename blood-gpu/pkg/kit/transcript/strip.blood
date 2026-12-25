@@ -95,7 +95,7 @@ priv fn draw_tile(mut v: ui.View<Msg>, g: Ground, r: RowArt, strip: StripArt, i:
     } else {
         v.stack("missing", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
             let ink = v.style(ui.Style { color: .Some(g.p.label) })
-            v.system_symbol_styled("photo", "photo", 20.0, 15.0, 0, .StyleInk, ink)
+            v.system_symbol_styled("photo", kit.Symbol.Photo.name(), 20.0, 15.0, 0, .StyleInk, ink)
             v.decorative()
         }
     }

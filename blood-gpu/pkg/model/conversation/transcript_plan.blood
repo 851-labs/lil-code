@@ -23,7 +23,7 @@ pub fn NodeId.fence(id: NodeId, offset: u64) -> NodeId { NodeId { part: .Fence(o
 
 @derive(Eq) pub struct TranscriptLine {
     pub title: str
-    pub symbol: str = ""
+    pub kind: LineKind = LineKind.Plain
     /// Indented under a group.
     pub child: bool = false
     /// The path to show an icon for, or empty.
@@ -161,7 +161,7 @@ priv fn TranscriptPlan.add_turn(mut plan: TranscriptPlan, entries: [Entry], phas
     if record.outcome == Outcome.Failed && idle {
         plan.nodes.push(TranscriptNode {
             id: node_id(turn, turn, .Work)
-            body: .Line(TranscriptLine { title: "Turn failed", symbol: "exclamationmark.triangle" })
+            body: .Line(TranscriptLine { title: "Turn failed", kind: .Failure })
         })
     }
     if !completed && !stopped { return }
@@ -216,11 +216,11 @@ priv fn Entry.node(entry: Entry, turn: str) -> Option<TranscriptNode> {
     match entry.block {
         .Work(.Compaction(phase)) => {
             if phase == Compaction.Dismissed { return .None }
-            .Some(TranscriptNode { id, body: .Line(TranscriptLine { title: phase.label(), symbol: "doc.text" }) })
+            .Some(TranscriptNode { id, body: .Line(TranscriptLine { title: phase.label(), kind: .Compaction }) })
         }
         .Work(.Progress(text)) => .Some(TranscriptNode { id, body: .Message(.Reply(text.clone())) })
         .Activity { summary, detail } => .Some(TranscriptNode {
-            id, body: .Line(TranscriptLine { title: summary.clone(), symbol: "wrench" })
+            id, body: .Line(TranscriptLine { title: summary.clone(), kind: .Tool })
             children: detail_node(turn, entry.id, detail, false)
         })
         _ => .Some(TranscriptNode { id, body: .Message(entry.block.clone()) })
@@ -240,7 +240,7 @@ priv fn ToolGroup.nodes(g: ToolGroup, turn: str) -> Vec<TranscriptNode> {
         let kind = ToolKind.Images(images.clone())
         let strip = TranscriptNode { id: NodeId { part: .Images, ..id.clone() }, body: .Images(images) }
         return [TranscriptNode {
-            id, body: .Line(TranscriptLine { title: kind.label(), symbol: kind.symbol() }), children: [strip]
+            id, body: .Line(TranscriptLine { title: kind.label(), kind: kind.line() }), children: [strip]
             initially_open: true
         }]
     }
@@ -249,7 +249,7 @@ priv fn ToolGroup.nodes(g: ToolGroup, turn: str) -> Vec<TranscriptNode> {
     if !several { return calls }
     let summary = g.summary()
     [TranscriptNode {
-        id, body: .Line(TranscriptLine { title: summary.title.clone(), symbol: summary.symbol.clone() })
+        id, body: .Line(TranscriptLine { title: summary.title.clone(), kind: summary.kind })
         children: calls
     }]
 }
@@ -258,7 +258,7 @@ priv fn ToolMember.node(m: ToolMember, turn: str, child: bool) -> TranscriptNode
     TranscriptNode {
         id: node_id(turn, m.id, .Call)
         body: .Line(TranscriptLine {
-            title: m.call.label(), symbol: m.call.kind.symbol(), child
+            title: m.call.label(), kind: m.call.kind.line(), child
             // A title of its own can say anything. Only "Read" and the file's name can link to it.
             file: if m.call.kind is .Read(path) && m.call.title.is_empty() { path.clone() } else { "" }
         })

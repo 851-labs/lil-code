@@ -141,7 +141,7 @@ priv fn State.draw_buttons(s: State, mut v: ui.View<Msg>, p: kit.Palette, l: Loo
         let button = v.open_stack("button", ui.Box { w: .Fixed(ACTION), h: .Fixed(ACTION) })
         if l.acting {
             let color = if v.is_held(id) { p.label } else { p.secondary }
-            v.system_symbol("image", a.symbol, ACTION, 12.0, 0u8, .Color { color })
+            v.system_symbol("image", a.symbol.name(), ACTION, 12.0, 0u8, .Color { color })
         }
         v.end(move button)
         v.describe_name(a.label)

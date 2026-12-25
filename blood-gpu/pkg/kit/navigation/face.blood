@@ -29,7 +29,7 @@ fn State.draw_face(s: State, mut v: ui.View<Msg>, p: kit.Palette, l: Look, now: 
     if opens && heading { end -= HEADING_CHEVRON }
     if l.acting { end -= ACTION_STEP * item.actions.len().to_f32() }
     let trailing_x = end - END_SYMBOL
-    let trails = !item.trailing_symbol.is_empty() && !l.acting
+    let trails = !item.trailing_symbol.is_none() && !l.acting
     if trails { end -= TRAILING_STEP }
     let indicator_x = end - END_SYMBOL
     let indicates = !(item.indicator is .None) && !l.acting
@@ -85,7 +85,7 @@ fn State.draw_face(s: State, mut v: ui.View<Msg>, p: kit.Palette, l: Look, now: 
             x: indicator_x, pt: item.indicator.size(), ink, ..spot
         }.draw(mut v, "indicator", item.indicator.symbol())
     }
-    if !item.symbol.is_empty() && !(opens && item.role is .Group) {
+    if !item.symbol.is_none() && !(opens && item.role is .Group) {
         let ink = chosen ?? item.symbol_color ?? p.secondary
         let room: f32 = if item.symbol_size == kit.BODY { 2.0 } else { 8.0 }
         Mark { x: k.x, mid: k.mid, box: 18.0, pt: item.symbol_size, ink, room }.draw(mut v, "icon", item.symbol)
@@ -100,7 +100,7 @@ fn State.draw_face(s: State, mut v: ui.View<Msg>, p: kit.Palette, l: Look, now: 
 /// Where the title starts.
 fn State.title_x(s: State, item: Item, k: Marks) -> f32 {
     if item.role is .Heading { return s.pad() + 12.0 }
-    k.x + if item.symbol.is_empty() { 0.0 } else { 25.0 }
+    k.x + if item.symbol.is_none() { 0.0 } else { 25.0 }
 }
 /// The old content of a row while it is mixed out.
 priv fn State.old_of(s: State, id: str, now: u64) -> Option<u64> {
@@ -127,12 +127,12 @@ priv fn chevron(mut v: ui.View<Msg>, turn: f32, ink: ui.Color) {
 
 /// A symbol in a square of `box`, around the middle `mid` of the row's words.
 @derive(Copy) priv struct Mark { x: f32, mid: f32, box: f32, pt: f32, ink: ui.Color, room: f32 = 2.0 }
-priv fn Mark.draw(m: Mark, mut v: ui.View<Msg>, key: str, symbol: str) {
+priv fn Mark.draw(m: Mark, mut v: ui.View<Msg>, key: str, symbol: kit.Symbol) {
     // The host keeps a margin of 4 % on every side of a symbol, which must not make it smaller.
     let side = std.f32.min(m.box + m.room, m.mid * 2.0)
     let r = ui.Rect.new(m.x + (m.box - side) / 2.0, m.mid - side / 2.0, side, side)
     kit.ornament(mut v, key, r, ui.Style {}) { mut v =>
-        v.system_symbol("image", symbol, side, m.pt, 0u8, .Color { color: m.ink })
+        v.system_symbol("image", symbol.name(), side, m.pt, 0u8, .Color { color: m.ink })
     }
 }
 

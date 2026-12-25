@@ -3,7 +3,7 @@ namespace pixelbook.examples.combobox
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "combobox", title: "Combobox", symbol: "magnifyingglass"
+        id: "combobox", title: "Combobox", symbol: .Magnifyingglass
         help: "Type to filter. Use ↑ and ↓ to move, Return to choose a result and Esc to close the menu."
         variants: ["Pickers", "Alignment", "Branches", "Filtered", "No results"]
         keywords: ["button", "host", "combo-box", "popper", "placement"]

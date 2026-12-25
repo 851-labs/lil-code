@@ -6,9 +6,10 @@ namespace client.sidebar
 priv fn item_of(r: model.window.SidebarRow, parent: str, edits: bool) -> kit.navigation.Item {
     let look = kit.navigation.Item {
         height: r.height().to_f32(), accessibility_label: r.help()
-        ..kit.navigation.Item.new(r.item.key(), r.title, r.symbol)
+        ..kit.navigation.Item.new(r.item.key(), r.title, .None)
     }
     if r.item is .Group(group) {
+        look.symbol = client.symbols.group(group)
         look.role = if r.is_heading() { .Heading } else { .Group }
         look.expanded = .Some(r.expanded)
         // A conversation is dropped among those that keep an order. No drop changes its project or host.
@@ -16,36 +17,39 @@ priv fn item_of(r: model.window.SidebarRow, parent: str, edits: bool) -> kit.nav
         if !group.is_section() { look.parent = model.window.SidebarItem.Group(.Main).key() }
         return look
     }
-    look.symbol = r.harness.symbol_or("bubble.left")
+    look.symbol = client.symbols.provider(r.harness, .BubbleLeft)
     let ink: kit.navigation.Ink = match r.status {
         .Streaming | .Unread => .Accent
         .Approval | .Question => .Orange
         .Failure => .Red
         _ => .Quiet
     }
-    if r.status is .Unread { look.indicator = .Dot(ink) }
-    else if !r.symbol.is_empty() { look.indicator = .Symbol { name: r.symbol.clone(), ink } }
+    look.indicator = match r.status {
+        .Normal => .None
+        .Unread => .Dot(ink)
+        _ => .Symbol { symbol: client.symbols.row_state(r.status), ink }
+    }
     if r.subtitle.is_empty() {
         look.detail = r.detail.clone()
     } else {
         look.subtitle = if r.detail.is_empty() { r.subtitle.clone() } else { "${r.subtitle} · ${r.detail}" }
     }
-    look.trailing_symbol = if r.host.is_empty() { "" } else { model.accounts.host_symbol(r.host) }
+    if !r.host.is_empty() { look.trailing_symbol = client.symbols.host_named(r.host) }
     look.parent = parent.clone()
     look.indentation = if r.indented { kit.SPACE_S } else { 0.0 }
     look.secondary = r.archived
     look.fixed = r.archived
     if !edits { return look }
     if r.archived {
-        look.actions = [kit.navigation.Action { symbol: "arrow.uturn.backward", label: "Restore ${r.title}" }]
+        look.actions = [kit.navigation.Action { symbol: .ArrowUturnBackward, label: "Restore ${r.title}" }]
         return look
     }
     look.actions = [kit.navigation.Action {
-        symbol: if r.pinned { "pin.slash" } else { "pin" }
+        symbol: if r.pinned { .PinSlash } else { .Pin }
         label: "${if r.pinned { "Unpin" } else { "Pin" }} ${r.title}"
     }]
     if r.can_archive() {
-        look.actions.push(kit.navigation.Action { symbol: "archivebox", label: "Archive ${r.title}" })
+        look.actions.push(kit.navigation.Action { symbol: .Archivebox, label: "Archive ${r.title}" })
     }
     look
 }

@@ -91,7 +91,7 @@ fn Desk.top_of(mut d: Desk, row: u64) -> Option<f32> {
 }
 fn work_row() -> Row {
     Row.work(
-        Step { title: "Worked", steps: [Step { title: "Read a file", symbol: "book", detail: "SECRET output" }] }
+        Step { title: "Worked", steps: [Step { title: "Read a file", symbol: .Book, detail: "SECRET output" }] }
     )
 }
 fn row_at(s: State) -> u64 { match s.at { .End => std.u64.MAX, .Row { row, .. } => row } }
@@ -145,7 +145,7 @@ test "the button goes back to the end" {
 
 test "work opens and folds" {
     let s = State {}
-    s.push(Row.work(Step { title: "Worked", steps: [Step { title: "Read a file", symbol: "book", detail: "text" }] }))
+    s.push(Row.work(Step { title: "Worked", steps: [Step { title: "Read a file", symbol: .Book, detail: "text" }] }))
     s.ready()
     let d = Desk.of(move s)
     d.click(GUTTER + 70.0, TOP + 10.0)
@@ -301,7 +301,7 @@ test "the spinner turns without drawing the page" {
 
 test "a file's name opens the file" {
     let s = State {}
-    s.push(Row.work(Step { title: "Read Trails.swift", symbol: "book", file: "Fieldbook/Trails.swift" }))
+    s.push(Row.work(Step { title: "Read Trails.swift", symbol: .Book, file: "Fieldbook/Trails.swift" }))
     s.ready()
     let sink = ui.Cmds.new<Msg>()
     assert s.on(.File { row: 0, line: 0, me: ui.key("file") }, mut sink) == .Some(.File("Fieldbook/Trails.swift"))

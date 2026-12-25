@@ -3,7 +3,7 @@ namespace pixelbook.examples.activity
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "activity", title: "Tool Activity", symbol: "wrench.and.screwdriver"
+        id: "activity", title: "Tool Activity", symbol: .WrenchAndScrewdriver
         help: "Click the summary to expand or collapse the output."
         variants: ["Collapsed", "Expanded", "Long output"]
     }

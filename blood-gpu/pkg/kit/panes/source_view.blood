@@ -119,8 +119,11 @@ pub fn SourceView.on(mut s: SourceView, m: SourceMsg, mut cmds: ui.Cmds<SourceMs
             if !kept { s.press(at, .Word) }
             s.focused = true
             let menu = ui.Menu.new<SourceMsg>()
-            menu.item("Copy", .Copy); menu.symbol("doc.on.doc"); menu.enabled(!s.selected_text().is_empty())
-            menu.item("Select All", .All); menu.symbol("selection.pin.in.out")
+            menu.item("Copy", .Copy)
+            kit.menu_symbol(mut menu, .DocOnDoc)
+            menu.enabled(!s.selected_text().is_empty())
+            menu.item("Select All", .All)
+            kit.menu_symbol(mut menu, .SelectionPinInOut)
             cmds.context_menu(move menu)
         }
         .Copy => { let words = s.selected_text(); if !words.is_empty() { cmds.copy_text(move words) } }

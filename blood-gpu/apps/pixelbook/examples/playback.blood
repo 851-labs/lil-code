@@ -4,7 +4,7 @@ namespace pixelbook.examples.playback
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "playback", title: "Playback", symbol: "play.rectangle"
+        id: "playback", title: "Playback", symbol: .PlayRectangle
         help: "Select a passage, follow a streaming reply or scroll a long history."
         variants: ["Conversation", "Streaming", "Long history"]
     }

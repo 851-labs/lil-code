@@ -16,8 +16,8 @@ priv fn redraw_cost(mut d: Desk) -> u64 {
 priv fn full_row(i: u64) -> Item {
     Item {
         subtitle: "A subtitle that needs the heap", detail: "3 min", height: 40.0, indicator: .Dot(.Accent)
-        actions: [Action { symbol: "archivebox", label: "Archive this conversation" }]
-        ..Item.new("a conversation with a long id $i", "Title $i", "bubble")
+        actions: [Action { symbol: .Archivebox, label: "Archive this conversation" }]
+        ..Item.new("a conversation with a long id $i", "Title $i", .BubbleLeft)
     }
 }
 

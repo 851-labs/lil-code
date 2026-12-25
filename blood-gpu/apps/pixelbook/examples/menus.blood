@@ -3,7 +3,7 @@ namespace pixelbook.examples.menus
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "menus", title: "Menus", symbol: "chevron.up.chevron.down"
+        id: "menus", title: "Menus", symbol: .ChevronUpChevronDown
         help: "Choose a value to change the checkmark and button label."
         variants: NAMES.to_vec()
     }

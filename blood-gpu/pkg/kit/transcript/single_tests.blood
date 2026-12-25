@@ -75,7 +75,7 @@ test "lines in other scripts are as tall as AppKit makes them" {
 
 test "a card says what its lines and buttons are, and fades in once" {
     let card = Card {
-        symbol: "checkmark.shield", title: "Codex requests approval", detail: "Update a file", folder: "~/Projects"
+        symbol: .CheckmarkShield, title: "Codex requests approval", detail: "Update a file", folder: "~/Projects"
         accept: "Allow once", accepts: false, accept_tip: "Connect the account first", decline: "Decline"
     }
     let d = Alone.of(Row.card(card))

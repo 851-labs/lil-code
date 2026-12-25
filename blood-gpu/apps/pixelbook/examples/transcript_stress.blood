@@ -4,7 +4,7 @@ namespace pixelbook.examples.transcript_stress
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "transcript-stress", title: "Transcript Stress Test", symbol: "speedometer"
+        id: "transcript-stress", title: "Transcript Stress Test", symbol: .Speedometer
         help: "Start the streams, type a draft and scroll. Click a tool to expand it. Latest returns to live output."
         variants: ["500 streams", "5 streams", "1 stream"]
         style: .Page

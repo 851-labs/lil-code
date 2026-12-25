@@ -3,7 +3,7 @@ namespace pixelbook.examples.toolbar
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "toolbar", title: "Toolbar Buttons", symbol: "circle.grid.2x2"
+        id: "toolbar", title: "Toolbar Buttons", symbol: .CircleGrid2x2
         help: "The sidebar toggle, thread actions and inspector use Liquid Glass on macOS 26 and later."
         variants: ["Enabled", "Disabled", "History"]
         keywords: ["back", "forward", "hover", "glass"]

@@ -3,7 +3,7 @@ namespace pixelbook.examples.grouped_form
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "grouped-form", title: "Grouped Form", symbol: "list.bullet.rectangle"
+        id: "grouped-form", title: "Grouped Form", symbol: .ListBulletRectangle
         help: "Combine switches, actions and values in the same sections used by Settings."
         variants: ["Sections", "Read-only rows"]
         keywords: ["grouped list", "header", "footer", "switch", "form"]

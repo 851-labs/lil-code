@@ -142,7 +142,7 @@ priv fn picture(size: ui.Size, p: kit.Palette, mut v: ui.View<Msg>) {
 priv fn beads(s: State, size: ui.Size, clear: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let open = v.spring("spread", if s.beads is .Apart { 1.0 } else { 0.0 }, kit.TURN)
     let apart = BEAD.w + open * SPREAD - OVERLAP
-    let symbols: [str; 3] = ["sidebar.left", "square.and.pencil", "ellipsis"]
+    let symbols: [kit.Symbol; 3] = [.SidebarLeft, .SquareAndPencil, .Ellipsis]
     let first = (size.w - BEAD.w) / 2.0 - apart
     for i in 0..3u64 {
         let at = ui.Rect.new(first + apart * i.to_f32(), 20.0, BEAD.w, BEAD.h)
@@ -152,7 +152,7 @@ priv fn beads(s: State, size: ui.Size, clear: f32, p: kit.Palette, mut v: ui.Vie
             }
             v.glass_box("glass", look, ui.Box { w: .Fixed(BEAD.w), h: .Fixed(BEAD.h) }) { mut v =>
                 v.col("knob", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
-                    v.system_symbol("icon", symbols[i], 20.0, 15.0, 1, .Color { color: p.label })
+                    v.system_symbol("icon", symbols[i].name(), 20.0, 15.0, 1, .Color { color: p.label })
                 }
             }
         }
@@ -219,7 +219,7 @@ priv fn bodies(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     v.stack("bodies", ui.Box { h: .Fill }) { mut v =>
         body(mut v, "chip", s.shape == .Chip) { mut v =>
             v.row("in", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 8.0 }) { mut v =>
-                v.system_symbol("icon", "sparkles", 18.0, 14.0, 1, .Color { color: p.label })
+                v.system_symbol("icon", kit.Symbol.Sparkles.name(), 18.0, 14.0, 1, .Color { color: p.label })
                 miso_ui.say(mut v, "text", "3 changes ready", 0.0, kit.Text.Body.weight(ui.FACE_MEDIUM), p.label)
             }
         }

@@ -4,7 +4,7 @@ namespace pixelbook.examples.palette
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "palette", title: "Command Palette", symbol: "command"
+        id: "palette", title: "Command Palette", symbol: .Command
         help: "Search the sample commands below. Use ↑ and ↓ to choose, Return to run, or Esc to dismiss. Press ⌘K to find a Pixelbook page."
         variants: ["All commands", "Filtered", "No results"]
     }
@@ -37,15 +37,7 @@ pub fn example(s: State) -> pixelbook.Example<Msg> {
     }
 }
 
-fn State.actions(s: State) -> Vec<kit.PaletteAction> {
-    let out: Vec<kit.PaletteAction> = []
-    for c in s.demo.window.commands() {
-        out.push(kit.PaletteAction {
-            title: c.title.clone(), icon: c.icon.clone(), hint: c.hint.clone(), keywords: c.keywords.clone()
-        })
-    }
-    out
-}
+fn State.actions(s: State) -> Vec<kit.PaletteAction> { s.demo.window.palette_actions() }
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     kit.place(mut v, "opener", ui.Rect.new((area.w - 194.0) / 2.0, (area.h - 36.0) / 2.0, 194.0, 36.0)) { mut v =>

@@ -3,7 +3,7 @@ namespace pixelbook.examples.tooltips
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "tooltips", title: "Tooltips", symbol: "text.bubble"
+        id: "tooltips", title: "Tooltips", symbol: .TextBubble
         help: "Rest the pointer on a button to see its tooltip. Click the button to read it immediately."
         variants: ["Actions", "Shortcuts", "Long text"]
     }

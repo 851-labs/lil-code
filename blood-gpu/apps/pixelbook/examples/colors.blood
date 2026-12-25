@@ -3,7 +3,7 @@ namespace pixelbook.examples.colors
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "colors", title: "Colors", symbol: "paintpalette"
+        id: "colors", title: "Colors", symbol: .Paintpalette
         help: "Click a row to copy its current sRGB value. Translucent colors include the alpha channel."
         keywords: ["NSColor", "appearance", "hex", "table"]
         style: .Page

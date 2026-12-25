@@ -274,7 +274,7 @@ fn combo_rows<Msg: std.Clone>(
         if x.detail != "" { spoken.push(", ${x.detail}") }
         if checked { spoken.push(", Current value") }
         let row = MenuRow {
-            title: x.title.clone(), symbol: x.symbol.name().to_owned(), bright: true, detail: x.detail.clone(), checked,
+            title: x.title.clone(), symbol: x.symbol.clone(), bright: true, detail: x.detail.clone(), checked,
             middle: true, spoken, place: .Some((i + 1, found.len)), last: full && i + 1 == found.len
         }
         menu_row(mut v, option_key(x.id), row, w, i == lit, p, send(.Point(x.id.clone())), send(.Pick(x.id.clone())))

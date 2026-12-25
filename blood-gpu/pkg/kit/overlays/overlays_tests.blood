@@ -26,10 +26,10 @@ test "a search needs every word, in any case and without accents" {
 
 priv fn actions() -> Vec<kit.PaletteAction> {
     [
-        kit.PaletteAction { title: "Open Sidebar settings", icon: "gearshape" }
-        kit.PaletteAction { title: "Panels", icon: "sidebar.left", keywords: "sidebar inspector" }
-        kit.PaletteAction { title: "Sidebar sections", icon: "folder" }
-        kit.PaletteAction { title: "Sidebar", icon: "sidebar.left", hint: "⌘S" }
+        kit.PaletteAction { title: "Open Sidebar settings", symbol: .Gearshape }
+        kit.PaletteAction { title: "Panels", symbol: .SidebarLeft, keywords: "sidebar inspector" }
+        kit.PaletteAction { title: "Sidebar sections", symbol: .Folder }
+        kit.PaletteAction { title: "Sidebar", symbol: .SidebarLeft, hint: "⌘S" }
     ]
 }
 

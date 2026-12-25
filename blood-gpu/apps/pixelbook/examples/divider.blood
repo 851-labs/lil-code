@@ -3,7 +3,7 @@ namespace pixelbook.examples.divider
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "divider", title: "Split Divider", symbol: "rectangle.split.2x1"
+        id: "divider", title: "Split Divider", symbol: .RectangleSplit2x1
         help: "Drag the divider or double-click to restore the default width."
         style: .Window
     }

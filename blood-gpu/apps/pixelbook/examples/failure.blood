@@ -3,7 +3,7 @@ namespace pixelbook.examples.failure
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "failure", title: "Failure", symbol: "exclamationmark.triangle"
+        id: "failure", title: "Failure", symbol: .ExclamationmarkTriangle
         help: "Retry a failed turn or check the disconnected state."
         variants: ["Retry", "Disconnected"]
     }

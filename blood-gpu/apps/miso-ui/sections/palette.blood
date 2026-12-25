@@ -7,20 +7,23 @@ pub struct State { palette: kit.CommandPalette = kit.CommandPalette {}, ran: str
 
 const PANES: u32 = miso_ui.NATIVE + 1100
 
+const ACTIONS: [(str, kit.Symbol, str); 12] = [
+    ("New Thread", .SquareAndPencil, "⌘N")
+    ("Open Folder…", .Folder, "⌘O")
+    ("Find in Thread", .Magnifyingglass, "⌘F")
+    ("Toggle Sidebar", .SidebarLeft, "⌃⌘S")
+    ("Toggle Inspector", .SidebarRight, "⌥⌘I")
+    ("Rename Thread", .Pencil, "")
+    ("Copy Last Reply", .DocOnDoc, "⇧⌘C")
+    ("Run Tests", .Play, "⌘U")
+    ("Show Changes", .Plusminus, "")
+    ("Use Dark Appearance", .CircleLefthalfFilled, "")
+    ("Settings…", .Gearshape, "⌘,")
+    ("Close Window", .Xmark, "⌘W")
+]
+
 priv fn actions() -> Vec<kit.PaletteAction> {
-    let all: Vec<kit.PaletteAction> = []
-    for (title, icon, hint) in [
-        ("New Thread", "square.and.pencil", "⌘N"), ("Open Folder…", "folder", "⌘O"), (
-            "Find in Thread", "magnifyingglass", "⌘F"
-        ), ("Toggle Sidebar", "sidebar.left", "⌃⌘S")
-        (
-            "Toggle Inspector", "sidebar.right", "⌥⌘I"
-        ), ("Rename Thread", "pencil", ""), ("Copy Last Reply", "doc.on.doc", "⇧⌘C"), ("Run Tests", "play", "⌘U")
-        ("Show Changes", "plusminus", ""), (
-            "Use Dark Appearance", "circle.lefthalf.filled", ""
-        ), ("Settings…", "gearshape", "⌘,"), ("Close Window", "xmark", "⌘W")
-    ] { all.push(kit.PaletteAction { title: title.clone(), icon: icon.clone(), hint: hint.clone() }) }
-    all
+    [kit.PaletteAction { title: a.0.clone(), symbol: a.1.clone(), hint: a.2.clone() } for a in ACTIONS]
 }
 
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {

@@ -121,7 +121,7 @@ priv fn State.list_files(mut s: State, now: u64) {
         rows.push(kit.navigation.Item {
             detail, tool_tip: "${f.path}  $detail", truncates_middle: true
             accessibility_label: "${f.path}, ${f.added()} additions, ${f.removed()} removals"
-            ..kit.navigation.Item.new(f.id(), f.path, "doc.text")
+            ..kit.navigation.Item.new(f.id(), f.path, .DocText)
         })
     }
     let current = if s.current() is .Some(i) { s.files[i].id() } else { "" }

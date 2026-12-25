@@ -14,7 +14,7 @@ pub struct ComboOption {
 
 /// A command of a palette. `keywords` are searched but never shown.
 @derive(Eq)
-pub struct PaletteAction { title: str, icon: str = "", hint: str = "", keywords: str = "" }
+pub struct PaletteAction { title: str, symbol: Symbol = .None, hint: str = "", keywords: str = "" }
 
 /// Accented letters by the letter under the accent.
 const PLAIN: [(str, str); 19] = [

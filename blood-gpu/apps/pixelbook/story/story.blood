@@ -9,7 +9,7 @@ namespace pixelbook
 pub struct Story {
     pub id: str
     pub title: str
-    pub symbol: str
+    pub symbol: kit.Symbol
     pub help: str
     pub variants: Vec<str> = ["Default"]
     /// More words the search finds it by.

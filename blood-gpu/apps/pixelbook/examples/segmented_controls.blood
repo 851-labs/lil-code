@@ -3,7 +3,7 @@ namespace pixelbook.examples.segmented_controls
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "segmented-controls", title: "Segmented Controls", symbol: "rectangle.split.3x1"
+        id: "segmented-controls", title: "Segmented Controls", symbol: .RectangleSplit3x1
         help: "Each example uses AppKit’s NSSegmentedControl. Try selecting one option, combining several, or running an action."
         variants: [
             "Pane style", "Single selection", "Multiple selection", "Momentary actions", "Disabled segments"

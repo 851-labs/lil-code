@@ -1,17 +1,17 @@
 /// The context menus of the list. macOS draws them.
 namespace client.sidebar
 
-priv fn grouping_symbol(g: model.workspace.SidebarGrouping) -> str {
-    match g { .None => "rectangle.slash", .Project => "folder", .Host => "desktopcomputer" }
+priv fn grouping_symbol(g: model.workspace.SidebarGrouping) -> kit.Symbol {
+    match g { .None => .RectangleSlash, .Project => .Folder, .Host => .Desktopcomputer }
 }
-priv fn property_symbol(p: model.window.SidebarProperty) -> str {
+priv fn property_symbol(p: model.window.SidebarProperty) -> kit.Symbol {
     match p {
-        .Host => "desktopcomputer"
-        .Timestamp => "clock"
-        .Status => "bolt.circle"
-        .Project => "folder"
-        .Branch => "arrow.triangle.branch"
-        .Worktree => "square.stack.3d.up"
+        .Host => .Desktopcomputer
+        .Timestamp => .Clock
+        .Status => .BoltCircle
+        .Project => .Folder
+        .Branch => .ArrowTriangleBranch
+        .Worktree => .SquareStack3dUp
     }
 }
 
@@ -24,7 +24,7 @@ fn Sidebar.menu(s: Sidebar, key: str, app: model.window.App) -> ui.Menu<Msg> {
             if edits && group is .Custom(id) { section_items(app, id, mut m) }
             let shut = s.layout.is_collapsed(group)
             m.item(if shut { "Expand" } else { "Collapse" }, .Fold(key.clone()))
-            m.symbol(if shut { "chevron.right" } else { "chevron.down" })
+            kit.menu_symbol(mut m, if shut { .ChevronRight } else { .ChevronDown })
             m.line()
         }
         .Some(.Thread(id)) => if edits && app.thread(id) is .Some(_) {
@@ -34,7 +34,7 @@ fn Sidebar.menu(s: Sidebar, key: str, app: model.window.App) -> ui.Menu<Msg> {
         .None => ()
     }
     m.item("New Section…", .NameSection { rename: "", moving: "" })
-    m.symbol("folder.badge.plus")
+    kit.menu_symbol(mut m, .FolderBadgePlus)
     m.enabled(edits)
     m.line()
     s.view_items(app, mut m)
@@ -43,19 +43,19 @@ fn Sidebar.menu(s: Sidebar, key: str, app: model.window.App) -> ui.Menu<Msg> {
 
 /// How the list is grouped and what its rows show, also for the View menu.
 priv fn Sidebar.view_items(s: Sidebar, app: model.window.App, mut m: ui.Menu<Msg>) {
-    m.menu_with("Grouping", "rectangle.3.group") { mut g =>
+    kit.submenu(mut m, "Grouping", .Rectangle3Group) { mut g =>
         for mode in model.workspace.SidebarGrouping.all() {
             g.item(mode.name(), .Group(mode))
-            g.symbol(grouping_symbol(mode))
+            kit.menu_symbol(mut g, grouping_symbol(mode))
             g.checked(s.layout.grouping == mode)
             g.enabled(can_organize(app))
         }
     }
-    m.menu_with("Properties", "list.bullet") { mut g =>
+    kit.submenu(mut m, "Properties", .ListBullet) { mut g =>
         for one in model.window.SidebarProperty.all() {
             if one is .Status { g.line() }
             g.item(one.name(), .Show(one))
-            g.symbol(property_symbol(one))
+            kit.menu_symbol(mut g, property_symbol(one))
             g.checked(s.layout.shows(one))
         }
     }
@@ -64,34 +64,34 @@ priv fn Sidebar.view_items(s: Sidebar, app: model.window.App, mut m: ui.Menu<Msg
 priv fn section_items(app: model.window.App, id: str, mut m: ui.Menu<Msg>) {
     let .Some(i) = app.section_index(id) else { return }
     m.item("Rename Section…", .NameSection { rename: id.clone(), moving: "" })
-    m.symbol("pencil")
+    kit.menu_symbol(mut m, .Pencil)
     m.item("Move Up", .Organize { change: .Reorder { section: id.clone(), down: false }, reveal: "" })
-    m.symbol("arrow.up")
+    kit.menu_symbol(mut m, .ArrowUp)
     m.enabled(i > 0)
     m.item("Move Down", .Organize { change: .Reorder { section: id.clone(), down: true }, reveal: "" })
-    m.symbol("arrow.down")
+    kit.menu_symbol(mut m, .ArrowDown)
     m.enabled(i + 1 < app.sections.len())
     m.line()
     m.item("Delete Section", .Organize { change: .Remove(id.clone()), reveal: "" })
-    m.symbol("trash")
+    kit.menu_symbol(mut m, .Trash)
     m.line()
 }
 
 priv fn Sidebar.thread_items(s: Sidebar, app: model.window.App, id: str, mut m: ui.Menu<Msg>) {
     let .Some(t) = app.thread(id) else { return }
     m.item("Rename…", .NameThread(id.clone()))
-    m.symbol("pencil")
+    kit.menu_symbol(mut m, .Pencil)
     if t.archived {
         m.item("Restore", .Organize { change: .Archive { thread: id.clone(), archived: false }, reveal: id.clone() })
-        m.symbol("arrow.uturn.backward")
+        kit.menu_symbol(mut m, .ArrowUturnBackward)
         return
     }
     m.item(
         if t.pinned { "Unpin" } else { "Pin" },
         .Organize { change: .Pin { thread: id.clone(), pinned: !t.pinned }, reveal: id.clone() },
     )
-    m.symbol(if t.pinned { "pin.slash" } else { "pin" })
-    m.menu_with("Move to Section", "folder") { mut g =>
+    kit.menu_symbol(mut m, if t.pinned { .PinSlash } else { .Pin })
+    kit.submenu(mut m, "Move to Section", .Folder) { mut g =>
         g.item(
             "None", .Organize { change: .Move { thread: id.clone(), section: "", before: "" }, reveal: id.clone() },
         )
@@ -107,11 +107,11 @@ priv fn Sidebar.thread_items(s: Sidebar, app: model.window.App, id: str, mut m: 
         }
         g.line()
         g.item("New Section…", .NameSection { rename: "", moving: id.clone() })
-        g.symbol("folder.badge.plus")
+        kit.menu_symbol(mut g, .FolderBadgePlus)
     }
     s.order_items(t, mut m)
     m.item("Archive", .Organize { change: .Archive { thread: id.clone(), archived: true }, reveal: "" })
-    m.symbol("archivebox")
+    kit.menu_symbol(mut m, .Archivebox)
     m.enabled(t.phase.can_send() && !t.needs_review)
 }
 
@@ -142,7 +142,7 @@ priv fn Sidebar.order_items(s: Sidebar, t: model.conversation.Conversation, mut 
             .Move { thread: t.id.clone(), section: t.section_id.clone(), before }
         }
         m.item(if down { "Move Down" } else { "Move Up" }, .Organize { change, reveal: t.id.clone() })
-        m.symbol(if down { "arrow.down" } else { "arrow.up" })
+        kit.menu_symbol(mut m, if down { .ArrowDown } else { .ArrowUp })
         m.enabled(can)
     }
 }

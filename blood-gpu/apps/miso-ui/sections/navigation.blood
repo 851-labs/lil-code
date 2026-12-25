@@ -35,21 +35,21 @@ pub fn start() -> State {
 priv fn State.rows(s: State) -> Vec<kit.navigation.Item> {
     let out: Vec<kit.navigation.Item> = [
         kit.navigation.Item {
-            fixed: true, detail: "⌘N", ..kit.navigation.Item.new("new", "New Thread", "square.and.pencil")
+            fixed: true, detail: "⌘N", ..kit.navigation.Item.new("new", "New Thread", .SquareAndPencil)
         }
         kit.navigation.Item.heading("projects", "Projects")
     ]
     for f in s.folders {
         out.push(kit.navigation.Item {
-            role: .Group, expanded: .Some(f.open), ..kit.navigation.Item.new(f.id, f.title, "folder")
+            role: .Group, expanded: .Some(f.open), ..kit.navigation.Item.new(f.id, f.title, .Folder)
         })
         if !f.open { continue }
         for (id, title) in f.chats {
             out.push(kit.navigation.Item {
                 parent: f.id.clone(), indentation: 18.0, secondary: true
                 detail: if id == "menu" { "3 min" } else { "" }
-                actions: [kit.navigation.Action { symbol: "archivebox", label: "Archive" }]
-                ..kit.navigation.Item.new(id, title, "")
+                actions: [kit.navigation.Action { symbol: .Archivebox, label: "Archive" }]
+                ..kit.navigation.Item.new(id, title, .None)
             })
         }
     }
@@ -126,9 +126,9 @@ priv fn State.answer(mut s: State, move e: kit.navigation.Event, mut cmds: ui.Cm
         .Menu(id) => if s.folder_of(id) is .Some(_) {
             let m = ui.Menu.new<Msg>()
             m.item("Rename…", .Rename(id.clone()))
-            m.symbol("pencil")
+            kit.menu_symbol(mut m, .Pencil)
             m.item("Archive", .Chose(id.clone()))
-            m.symbol("archivebox")
+            kit.menu_symbol(mut m, .Archivebox)
             cmds.context_menu_at(s.list.row_id(id), move m)
         }
         .Dropped { id, group, before } => {

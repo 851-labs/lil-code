@@ -90,7 +90,7 @@ fn Desk.speak(d: Desk, id: str) -> str { d.scene.a11y.speak(d.row(id)) }
 
 fn rows_of(n: u64, height: f32) -> Vec<Item> {
     let out: Vec<Item> = []
-    for i in 0..n { out.push(Item { height, ..Item.new("$i", "Row $i", "") }) }
+    for i in 0..n { out.push(Item { height, ..Item.new("$i", "Row $i", .None) }) }
     out
 }
 fn listed(move items: Vec<Item>, selected: str) -> State {
@@ -101,14 +101,14 @@ fn listed(move items: Vec<Item>, selected: str) -> State {
 fn folders(open: bool) -> Vec<Item> {
     let out = [
         Item.heading("top", "Folders"),
-        Item { role: .Group, expanded: .Some(open), ..Item.new("projects", "Projects", "folder") },
+        Item { role: .Group, expanded: .Some(open), ..Item.new("projects", "Projects", .Folder) },
     ]
     if open {
         for t in ["Notes", "Calendar"] {
-            out.push(Item { parent: "projects", ..Item.new(std.text.lower(t), t, "doc") })
+            out.push(Item { parent: "projects", ..Item.new(std.text.lower(t), t, .Doc) })
         }
     }
-    out.push(Item.new("archive", "Archive", "archivebox"))
+    out.push(Item.new("archive", "Archive", .Archivebox))
     out
 }
 
@@ -222,10 +222,10 @@ test "typing goes to the first title that starts so" {
 
 test "folding, choosing and a row's buttons are apart" {
     let thread = Item {
-        expanded: .Some(true), indentation: 14.0, actions: [Action { symbol: "pin", label: "Pin" }]
-        ..Item.new("0", "Thread", "folder")
+        expanded: .Some(true), indentation: 14.0, actions: [Action { symbol: .Pin, label: "Pin" }]
+        ..Item.new("0", "Thread", .Folder)
     }
-    let d = Desk.of(listed([thread.clone(), Item { parent: "0", ..Item.new("1", "Here", "") }], ""))
+    let d = Desk.of(listed([thread.clone(), Item { parent: "0", ..Item.new("1", "Here", .None) }], ""))
     d.click(21.0, 13.0)
     d.click(112.0, 13.0)
     d.click(224.0, 13.0)
@@ -242,7 +242,7 @@ test "folding, choosing and a row's buttons are apart" {
 }
 
 test "a short slip still clicks, a drag doesn't choose, and a release outside does nothing" {
-    let s = listed([Item.new("a", "A", ""), Item.new("b", "B", ""), Item.new("c", "C", "")], "b")
+    let s = listed([Item.new("a", "A", .None), Item.new("b", "B", .None), Item.new("c", "C", .None)], "b")
     s.drags = true
     let d = Desk.of(move s)
     d.send(.Down { x: 120.0, y: 12.0 })
@@ -282,7 +282,7 @@ test "a row dropped on a folder goes to its start, and beside another row to tha
 }
 
 test "renaming keeps the new title on Return and the old one on Escape" {
-    let d = Desk.of(listed([Item.new("a", "Old", "folder")], "a"))
+    let d = Desk.of(listed([Item.new("a", "Old", .Folder)], "a"))
     d.edit("a", "Old")
     d.send(.Commit { text: "er" })
     d.key(.Enter)
@@ -331,7 +331,7 @@ test "a row under the toolbar can't be pressed there" {
 }
 
 test "Escape ends a drag for as long as the button is down, and the row flies back" {
-    let s = listed([Item.new("a", "A", ""), Item.new("b", "B", ""), Item.new("c", "C", "")], "b")
+    let s = listed([Item.new("a", "A", .None), Item.new("b", "B", .None), Item.new("c", "C", .None)], "b")
     s.drags = true
     let d = Desk.of(move s)
     d.click(120.0, 40.0)

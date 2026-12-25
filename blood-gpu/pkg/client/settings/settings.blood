@@ -14,8 +14,8 @@ pub const SECTIONS: [Section; 3] = [.General, .Accounts, .Shortcuts]
 pub fn Section.name(s: Section) -> str {
     match s { .General => "General", .Accounts => "Accounts", .Shortcuts => "Shortcuts" }
 }
-fn Section.symbol(s: Section) -> str {
-    match s { .General => "gearshape", .Accounts => "person.crop.circle", .Shortcuts => "keyboard" }
+fn Section.symbol(s: Section) -> kit.Symbol {
+    match s { .General => .Gearshape, .Accounts => .PersonCropCircle, .Shortcuts => .Keyboard }
 }
 /// AppKit shrinks the keyboard, which is 19 points wide, to the 18 of its image view.
 priv fn Section.symbol_size(s: Section) -> f32 { if s is .Shortcuts { kit.BODY * 18.0 / 19.0 } else { kit.BODY } }

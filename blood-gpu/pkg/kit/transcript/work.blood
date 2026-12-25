@@ -98,19 +98,19 @@ priv fn draw_head(mut v: ui.View<Msg>, g: Ground, r: RowArt, line: Line, spot: S
     let lit = has && v.is_focused(v.scope_id().child("head"))
     // All of the row is the button, also beside its words.
     let head = v.open_stack("head", ui.Box { w: .Fixed(w), h: .Fixed(spot.h) })
-    let x: f32 = if line.symbol.is_empty() { 0.0 } else { 24.0 }
+    let x: f32 = if line.symbol.is_none() { 0.0 } else { 24.0 }
     let base = row_baseline(spot.h)
     let words = if line.file.is_empty() {
         put_title(mut v, line.title, x, base, w - x - 4.0 - if has { 18.0 } else { 0.0 }, ink)
     } else {
         put_file(mut v, g, line.file, x, base, w)
     }
-    if !line.symbol.is_empty() {
+    if !line.symbol.is_none() {
         // One point to the left, where the image view of the Mac client starts.
         Glyph { symbol: line.symbol, ink }.draw(mut v, "icon", -1.0, spot.h / 2.0 - 8.0)
     }
     if has {
-        let look: Chevron = if lit || line.symbol.is_empty() { .Behind } else { .Quiet }
+        let look: Chevron = if lit || line.symbol.is_none() { .Behind } else { .Quiet }
         look.draw(mut v, spot.open, ink, std.f32.min(w - 13.0, words.1 + 7.5), spot.h / 2.0 - 6.0)
         name_it(mut v, line.title)
     }

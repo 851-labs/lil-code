@@ -70,14 +70,14 @@ priv fn actions(s: State) -> ui.Menu<Msg> {
     let m = ui.Menu.new<Msg>()
     m.header("Conversation")
     m.item("Rename…", .Chose("Rename"))
-    m.symbol("pencil")
+    kit.menu_symbol(mut m, .Pencil)
     m.item("Duplicate", .Chose("Duplicate"))
-    m.symbol("plus.square.on.square")
+    kit.menu_symbol(mut m, .PlusSquareOnSquare)
     m.item("Archive", .Chose("Archive"))
-    m.symbol("archivebox")
+    kit.menu_symbol(mut m, .Archivebox)
     m.enabled(false)
     m.line()
-    m.menu_with("Move To", "folder") { mut m =>
+    kit.submenu(mut m, "Move To", .Folder) { mut m =>
         m.item("Work", .Chose("Work"))
         m.item("Home", .Chose("Home"))
     }
@@ -85,7 +85,7 @@ priv fn actions(s: State) -> ui.Menu<Msg> {
     m.checked(s.wraps)
     m.line()
     m.item("Delete", .Chose("Delete"))
-    m.symbol("trash")
+    kit.menu_symbol(mut m, .Trash)
     m.destructive()
     move m
 }

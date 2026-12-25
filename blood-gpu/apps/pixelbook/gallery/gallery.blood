@@ -132,7 +132,7 @@ priv fn toolbar(s: State, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
         let gw = std.f32.ceil(v.measure_text(above, font)) + 4.0
         label(mut v, "group", above, x + 2.0, mid - 9.5, gw, font, p.secondary)
         kit.place(mut v, "arrow", ui.Rect.new(x + gw + 10.0, mid - 6.0, 8.0, 12.0)) { mut v =>
-            v.system_symbol("image", "chevron.right", 10.0, 10.0, 2u8, .Color { color: p.label })
+            v.system_symbol("image", kit.Symbol.ChevronRight.name(), 10.0, 10.0, 2u8, .Color { color: p.label })
         }
         x += gw + 28.0
     }

@@ -21,14 +21,6 @@ pub fn LocalProvider.title(p: LocalProvider) -> str {
         .OpenCode => "OpenCode"
     }
 }
-/// The name of its mark, for those that have one here.
-pub fn LocalProvider.symbol(p: LocalProvider) -> Option<str> {
-    match p {
-        .Codex => .Some("HarnessCodex")
-        .Claude => .Some("HarnessClaudeCode")
-        .OpenCode => .None
-    }
-}
 /// What the browser's sign-in page is called.
 pub fn LocalProvider.login_title(p: LocalProvider) -> str { if p == LocalProvider.Codex { "ChatGPT" } else { p.title() } }
 pub fn LocalProvider.supports_subscription(p: LocalProvider) -> bool { p != LocalProvider.OpenCode }
@@ -61,15 +53,6 @@ pub fn Provider.title(p: Provider) -> str {
         .Other(name) => name.clone()
     }
 }
-/// Its mark, or `other` when it has none here.
-pub fn Provider.symbol_or(p: Provider, other: str) -> str {
-    let mark: Option<str> = match p {
-        .Tool(tool) => tool.symbol()
-        .Claude => LocalProvider.Claude.symbol()
-        .Other(_) => .None
-    }
-    mark ?? other.clone()
-}
 
 test "a provider this build doesn't know keeps its name" {
     for tool in LocalProvider.all() {
@@ -77,6 +60,5 @@ test "a provider this build doesn't know keeps its name" {
         assert Provider.from_agent(tool.id()).title() == tool.title()
     }
     let later = Provider.from_agent("later-agent")
-    assert later == .Other("later-agent") && later.title() == "later-agent" && later.symbol_or("cpu") == "cpu"
-    assert Provider.Claude.symbol_or("") == Provider.from_agent("claude").symbol_or("")
+    assert later == .Other("later-agent") && later.title() == "later-agent"
 }

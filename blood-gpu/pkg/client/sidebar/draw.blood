@@ -45,7 +45,9 @@ priv fn new_thread(enabled: bool, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
                 v.row("line", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { left: 14.0 } }) { mut v =>
                     // AppKit draws this symbol a point above the middle of the words.
                     v.col("icon", ui.Box { w: .Hug, pad: ui.Insets { right: 0.5, bottom: kit.SPACE_XXS } }) { mut v =>
-                        v.system_symbol_styled("s", "square.and.pencil", 18.0, kit.BODY, 0u8, .StyleInk, words)
+                        v.system_symbol_styled(
+                            "s", kit.Symbol.SquareAndPencil.name(), 18.0, kit.BODY, 0u8, .StyleInk, words
+                        )
                     }
                     v.text_box("title", "New Thread", .Fill, .Fixed(kit.Text.Body.line()), words)
                 }

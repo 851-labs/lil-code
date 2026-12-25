@@ -3,7 +3,7 @@ namespace pixelbook.examples.panels
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "panels", title: "Window Panels", symbol: "rectangle.split.3x1"
+        id: "panels", title: "Window Panels", symbol: .RectangleSplit3x1
         help: "Drag either divider to resize, double-click to reset, or toggle the panels while they slide."
         variants: ["Sidebar", "Inspector", "No motion"]
         style: .Window

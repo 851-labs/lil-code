@@ -3,7 +3,7 @@ namespace pixelbook.examples.server_access
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "server-access", title: "Server Access", symbol: "server.rack"
+        id: "server-access", title: "Server Access", symbol: .ServerRack
         help: "Compare sample servers, try an update or answer a pending approval. All actions stay in this example."
         variants: [
             "Current server", "Older server", "Newer server", "Incompatible API", "Unknown access", "Unknown grant"

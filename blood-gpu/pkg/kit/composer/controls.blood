@@ -140,7 +140,7 @@ fn Desk.attach(d: Desk, mut v: ui.View<Msg>) {
     kit.quiet(mut v, "attach", FACE_H, FACE_H, d.t.quiet(true)) { mut v, mark =>
         kit.quiet_press(mut v, "Attach Files", true, .Attach)
         kit.place(mut v, "icon", ui.Rect.new(3.0, 3.0, 20.0, 20.0)) { mut v =>
-            v.system_symbol_styled("s", "plus", 20.0, 14.0, 0u8, .StyleInk, mark)
+            v.system_symbol_styled("s", kit.Symbol.Plus.name(), 20.0, 14.0, 0u8, .StyleInk, mark)
         }
     }
 }
@@ -153,7 +153,7 @@ fn Desk.access(d: Desk, mut v: ui.View<Msg>) {
     }
     let line = ui.Box { w: .Fixed(d.fit.row.access), h: .Hug, gap: kit.SPACE_XS, pad: ui.Insets { left: kit.SPACE_XS } }
     v.row("no access", line) { mut v =>
-        v.system_symbol("lock", "lock", 16.0, kit.BODY, 0u8, .Color { color: d.p.secondary })
+        v.system_symbol("lock", kit.Symbol.Lock.name(), 16.0, kit.BODY, 0u8, .Color { color: d.p.secondary })
         d.note(mut v, d.fit.access, "Choose a project below the New Thread composer to set file access.")
     }
 }
@@ -259,7 +259,9 @@ pub fn primary(mut v: ui.View<Msg>, does: Primary, on: bool, tips: kit.Tips, p: 
                 w: .Fill, h: .Fill, justify: .End, pad: ui.Insets { left: 5.0, bottom: 5.0 + 20.0 * gone }
                 style: v.style(ui.Style { opacity: 1.0 - ui.clamp01(gone * 1.4) })
             }
-            v.col("arrow", hold) { mut v => v.system_symbol("s", "arrow.up", 20.0, 13.0, 0u8, .Color { color: mark }) }
+            v.col("arrow", hold) { mut v =>
+                v.system_symbol("s", kit.Symbol.ArrowUp.name(), 20.0, 13.0, 0u8, .Color { color: mark })
+            }
         }
     }
 }

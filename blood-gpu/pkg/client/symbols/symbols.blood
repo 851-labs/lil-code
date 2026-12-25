@@ -17,11 +17,52 @@ pub fn provider(p: model.accounts.Provider, move other: kit.Symbol) -> kit.Symbo
     }
 }
 
-test "The sidebar, which takes names, shows the same symbols" {
-    for h in model.accounts.Host.all() { assert host(h).name() == h.symbol() }
-    for tool in model.accounts.LocalProvider.all() {
-        let p = model.accounts.Provider.Tool(tool)
-        assert provider(p, .Cpu).name() == p.symbol_or("cpu")
+/// A host by its name. One that this app doesn't know looks like a desktop.
+pub fn host_named(name: str) -> kit.Symbol {
+    match model.accounts.Host.find(name) { .Some(h) => host(h), .None => .Desktopcomputer }
+}
+
+/// What a conversation in the sidebar waits for or does.
+pub fn row_state(s: model.window.RowState) -> kit.Symbol {
+    match s {
+        .Normal => .None
+        .Streaming => .Waveform
+        .Approval => .ExclamationmarkBubble
+        .Question => .QuestionmarkBubble
+        .Failure => .ExclamationmarkTriangle
+        .Draft => .Pencil
+        .Unread => .CircleFill
     }
-    assert provider(.Claude, .Cpu).name() == model.accounts.Provider.Claude.symbol_or("cpu")
+}
+
+/// A project or a host in the sidebar. The sections have none.
+pub fn group(g: model.window.SidebarGroup) -> kit.Symbol {
+    match g {
+        .Project(_) => .Folder
+        .Host(name) => host_named(name)
+        _ => .None
+    }
+}
+
+/// A line of work in a transcript.
+pub fn line(k: model.conversation.LineKind) -> kit.Symbol {
+    match k {
+        .Plain => .None
+        .Search => .Magnifyingglass
+        .Read => .Book
+        .Command => .Terminal
+        .Images => .PhotoOnRectangle
+        .Edit => .Pencil
+        .Computer => .Display
+        .Integration => .Puzzlepiece
+        .Tool => .Wrench
+        .Compaction => .DocText
+        .Failure => .ExclamationmarkTriangle
+    }
+}
+
+test "a host or a provider this build doesn't know has a symbol too" {
+    assert host_named("This Mac") is .Laptopcomputer && host_named("Mac mini") is .Macmini
+    assert host_named("Studio") is .Desktopcomputer
+    assert provider(.Other("later-agent"), .Cpu) is .Cpu && provider(.Claude, .Cpu) == provider(.Tool(.Claude), .Cpu)
 }

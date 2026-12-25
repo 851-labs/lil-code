@@ -4,7 +4,7 @@ namespace pixelbook.examples.transcript
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "transcript", title: "Transcript", symbol: "text.bubble"
+        id: "transcript", title: "Transcript", symbol: .TextBubble
         help: "Explore seven examples from a Codex conversation. Use the table of contents to move between them."
         variants: ["Completed", "Work open", "Searches open", "Rich answer", "Stopped", "Working", "Mixed calls"]
         keywords: ["Codex", "Worked for", "web searches", "context compaction", "image strip", "tool calls"]

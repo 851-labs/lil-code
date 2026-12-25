@@ -42,18 +42,16 @@ fn fill<Msg>(mut v: ui.View<Msg>, at: ui.Rect, color: ui.Color, radius: f32 = 0.
 }
 
 /// A symbol for the eye only, as an image view `side` wide draws it: at its size, or smaller to fit.
-struct Glyph { symbol: view str, side: f32 = 16.0, size: f32 = kit.BODY, ink: ui.Color }
+struct Glyph { symbol: view kit.Symbol, side: f32 = 16.0, size: f32 = kit.BODY, ink: ui.Color }
 fn Glyph.draw(g: Glyph, mut v: ui.View<Msg>, key: str, x: f32, y: f32) {
     // The engine leaves a margin around a symbol that would fill its box.
-    let box = g.side / 0.92 * appkit_scale(g.symbol)
+    let box = g.side / 0.92 * g.symbol.fill()
     let at = kit.open_at(mut v, key, x + (g.side - box) / 2.0, y + (g.side - box) / 2.0)
     let style = v.style(ui.Style { color: .Some(g.ink) })
-    v.system_symbol_styled("image", g.symbol, box, g.size, 0, .StyleInk, style)
+    v.system_symbol_styled("image", g.symbol.name(), box, g.size, 0, .StyleInk, style)
     v.decorative()
     v.end(move at)
 }
-/// AppKit sets some symbols smaller than their box.
-priv fn appkit_scale(symbol: str) -> f32 { if symbol == "magnifyingglass" { 0.9 } else { 1.0 } }
 
 /// Names the open container for a screen reader, with words nobody sees.
 fn name_it(mut v: ui.View<Msg>, label: str) {

@@ -4,7 +4,7 @@ namespace pixelbook.examples.benchmarks
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "benchmarks", title: "Benchmarks", symbol: "gauge.with.dots.needle.67percent"
+        id: "benchmarks", title: "Benchmarks", symbol: .GaugeWithDotsNeedle67percent
         help: "Each refresh at 120 Hz takes 8.33 ms. Aim for 119 estimated FPS with 99% of gaps under 10 ms. Times are in ms and memory is in MiB."
         keywords: ["transcript", "scrub", "FPS", "120 Hz", "memory", "resize", "latency", "baseline"]
         style: .Page

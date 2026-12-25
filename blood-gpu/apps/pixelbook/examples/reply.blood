@@ -3,7 +3,7 @@ namespace pixelbook.examples.reply
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
-        id: "reply", title: "Assistant Message", symbol: "text.alignleft"
+        id: "reply", title: "Assistant Message", symbol: .TextAlignleft
         help: "Select a passage, then resize the window to see how the text wraps."
         variants: [name.clone() for (name, _) in SAMPLES]
     }

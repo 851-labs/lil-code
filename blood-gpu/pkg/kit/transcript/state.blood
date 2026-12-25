@@ -368,16 +368,16 @@ priv fn State.text_menu(s: State, over: Option<(u64, u32)>) -> ui.Menu<Msg> {
     let m = ui.Menu.new<Msg>()
     if over is .Some((row, link)) {
         m.item("Open Link", .Follow { row, link, me: ui.Id.none() })
-        m.symbol("safari")
+        kit.menu_symbol(mut m, .Safari)
         m.item("Copy Link", .CopyLink { row, link })
-        m.symbol("link")
+        kit.menu_symbol(mut m, .Link)
         m.line()
     }
     m.item("Copy", .CopySelection)
-    m.symbol("doc.on.doc")
+    kit.menu_symbol(mut m, .DocOnDoc)
     m.enabled(match s.selection { .Some(chosen) => !chosen.is_empty(), .None => false })
     m.item("Select All", .SelectAll)
-    m.symbol("selection.pin.in.out")
+    kit.menu_symbol(mut m, .SelectionPinInOut)
     m
 }
 priv fn State.flash(mut s: State, button: u64, mut cmds: ui.Cmds<Msg>) {
