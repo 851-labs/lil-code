@@ -1,0 +1,56 @@
+/// The composer under the transcript: the one of the app, on the simulated client. A message that is
+/// sent plays its turn, with its approval or failure above the panel.
+namespace pixelbook.stress
+
+pub enum WriterMsg { Box(client.composer.Msg), Foot(kit.transcript.Msg) }
+
+struct Writer { work: client.workspace.Workspace, box: client.composer.Composer, foot: Option<kit.transcript.State> = .None, shown: model.Phase = .Idle, glass: u32 }
+
+fn Writer.new(glass: u32) -> Writer {
+    let work = client.workspace.Workspace.mock()
+    Writer { box: client.composer.Composer.new(work.app), work, glass }
+}
+priv fn Writer.follow(mut w: Writer) {
+    let phase = w.work.app.phase()
+    if phase == w.shown { return }
+    w.foot = if phase is .Idle { .None } else { .Some(client.transcript.footer(phase, w.work.app.draft().identity.provider, w.work.app.available())) }
+    w.shown = phase
+}
+
+/// The height of the panel and of the line or card above it.
+fn Writer.height(s: Writer, p: kit.Palette, w: f32, mut v: ui.View<WriterMsg>) -> f32 {
+    let (box, _) = s.box.settled(s.work.app, p, w, mut v)
+    let foot: f32 = 0.0
+    if s.foot is .Some(f) { v.scope("foot", |move m: kit.transcript.Msg| -> WriterMsg { .Foot(move m) }) { mut v => foot = f.height_alone(mut v, w) } }
+    box + if foot > 0.0 { foot + 16.0 } else { 0.0 }
+}
+fn Writer.draw(s: Writer, p: kit.Palette, w: f32, h: f32, mut v: ui.View<WriterMsg>) {
+    if s.foot is .Some(f) { v.scope("foot", |move m: kit.transcript.Msg| -> WriterMsg { .Foot(move m) }) { mut v => let _ = f.draw_alone(p, mut v, "", w) } }
+    let (box, _) = s.box.settled(s.work.app, p, w, mut v)
+    pixelbook.put(mut v, "box", ui.Rect.new(0.0, h - box, w, box), ui.Style {}) { mut v =>
+        v.scope("live", |move m: client.composer.Msg| -> WriterMsg { .Box(move m) }) { mut v => let _ = s.box.draw(s.work.app, p, s.glass, w, mut v, .Some(box)) }
+    }
+}
+/// The composer's open menu or tip, over everything in the window.
+fn Writer.draw_over(s: Writer, p: kit.Palette, mut v: ui.View<WriterMsg>) {
+    v.scope("live", |move m: client.composer.Msg| -> WriterMsg { .Box(move m) }) { mut v => s.box.draw_over(s.work.app, p, s.glass + 1, mut v) }
+}
+fn Writer.on(mut s: Writer, move m: WriterMsg, mut c: ui.Cmds<WriterMsg>) {
+    match move m {
+        .Box(m) => c.scope(|move m: client.composer.Msg| -> WriterMsg { .Box(move m) }) { mut c => let _ = s.box.on(move m, mut s.work, mut c) }
+        .Foot(m) => {
+            let .Some(f) = s.foot else { return }
+            let foot = f.clone()
+            let ask = c.scope(|move m: kit.transcript.Msg| -> WriterMsg { .Foot(move m) }) { mut c => foot.on(move m, mut c) }
+            s.foot = .Some(move foot)
+            let thread = s.work.app.selected.clone()
+            let action: model.Action = match ask {
+                .Some(.Accept) => match s.work.app.phase() { .Waiting(approval) => .Respond { thread, approval, allow: true }, .Failed(_) => .Retry(thread), _ => return }
+                .Some(.Decline) => match s.work.app.phase() { .Waiting(approval) => .Respond { thread, approval, allow: false }, _ => return }
+                _ => return
+            }
+            c.scope(|move m: client.composer.Msg| -> WriterMsg { .Box(move m) }) { mut c => let _ = s.box.on(.Work(.Perform(move action)), mut s.work, mut c) }
+        }
+    }
+    s.follow()
+}

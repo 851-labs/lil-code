@@ -1,0 +1,96 @@
+/// What the pointer does to the rows, and the scroller beside them.
+namespace pixelbook.stress
+
+/// The knob of the scroller, as `NSScroller` draws it over the text.
+@derive(Copy) struct Thumb { zone: ui.Rect, track: ui.Rect, y: f32, h: f32, way: f32, share: f32, alpha: f32, wide: f32 }
+
+fn Hand.over(h: Hand) -> bool { match h.bar { .Some(b) => b.over, .None => false } }
+fn Hand.show_bar(mut h: Hand, now: u64) {
+    let fresh = ui.engine.Bar { id: ui.Id.none(), axis: .Y }
+    let b = match h.bar { .Some(b) => if b.gone(now) { fresh } else { b }, .None => fresh }
+    h.bar = .Some(ui.engine.Bar { leave_ns: if b.over || h.grab is .Some(_) { 0 } else { now + ui.engine.BAR_STAY_NS }, ..b })
+}
+priv fn Hand.point(mut h: Hand, on: bool, now: u64) {
+    let .Some(b) = h.bar else { return }
+    if b.over == on || b.gone(now) { return }
+    h.bar = .Some(ui.engine.Bar { over: on, wide: true, wide_ns: if b.wide { b.wide_ns } else { now }, ..b })
+    h.show_bar(now)
+}
+
+fn Plan.thumb(p: Plan, hand: Hand, now: u64, always: bool) -> Option<Thumb> {
+    let most = p.up + p.down
+    if most < 1.0 { return .None }
+    let bar = match hand.bar { .Some(b) => b, .None => if always { ui.engine.Bar { id: ui.Id.none(), axis: .Y } } else { return .None } }
+    if !always && bar.gone(now) { return .None }
+    let zone = ui.Rect.new(p.w - ui.engine.BAR_ZONE, 0.0, ui.engine.BAR_ZONE, p.h)
+    let w = if always { ui.engine.BAR_WIDE } else { bar.width(now) }
+    let track = ui.engine.bar_track(zone, .Y, w)
+    // Under the hand it stays where the hand is.
+    let share = match hand.grab { .Some((_, held)) => held, .None => p.up / most }
+    let (from, long) = ui.engine.knob(track.h, p.h, most + p.h, share * most, if always { ui.engine.BAR_MIN_LEGACY } else { ui.engine.BAR_MIN })
+    .Some(Thumb { zone, track, y: track.y + from, h: long, way: std.f32.max(1.0, track.h - long), share, alpha: if always { 1.0 } else { bar.alpha(now) }, wide: (w - ui.engine.BAR_THIN) / (ui.engine.BAR_WIDE - ui.engine.BAR_THIN) })
+}
+
+fn draw_thumb(mut v: ui.View<Msg>, hand: Hand, t: Thumb, look: kit.Palette) {
+    if !v.scrollers_take_room && hand.bar is .Some(b) && (b.leave_ns != 0 || b.busy(v.now_ns)) { v.keep_moving() }
+    let over = v.open_stack("scroller", ui.Box { w: .Fill, h: .Fill })
+    v.describe_name("Transcript position")
+    let _ = v.paint_rect(ui.PaintRect { at: t.track, fill: kit.scroll.track_ink(look).scale_alpha(t.alpha * t.wide), radius: t.track.w / 2.0 })
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(t.track.x, t.y, t.track.w, t.h), fill: kit.scroll.knob_ink(look).scale_alpha(t.alpha), radius: t.track.w / 2.0 })
+    v.end(move over)
+}
+
+/// Moves the window from `from` by `by`, as far as there are rows.
+priv fn List.scroll(mut s: List, from: Place, by: f32) {
+    let by = std.num.clamp(by, 0.0 - from.up, from.down)
+    if by >= from.down - 0.25 { s.at = .End; return }
+    // Going far the heights are guesses, as everywhere out of sight.
+    if by.abs() > from.h * 2.0 { s.at = .Row(s.near(s.above[s.piece(from.from)] + from.from.within + by)) }
+    else { s.at = .Row(Spot { within: from.from.within + by, ..from.from }) }
+}
+fn List.hold(mut s: List, from: Place) { s.at = if from.down < 0.5 { .End } else { .Row(from.from) } }
+
+fn List.on(mut s: List, mut hand: Hand, move m: Move, mut c: ui.Cmds<Msg>) {
+    let now = c.now()
+    match move m {
+        .Scroll { from, by } => { s.scroll(from, by); hand.show_bar(now); s.color_near() }
+        .Grab { at, share } => { hand.grab = .Some((at, share)); hand.show_bar(now) }
+        .Thumb { from, share } => if hand.grab is .Some((at, _)) {
+            hand.grab = .Some((at, share))
+            let most = s.height() - from.h
+            s.at = if share >= 1.0 { .End } else { .Row(s.near(share * most)) }
+            s.color_near()
+        }
+        .Over(on) => hand.point(on, now)
+        .Press { at, .. } => {
+            s.selection = match at { .Some(p) => .Some((p, p)), .None => .None }
+            hand.drag = if at is .Some(_) { .Some((0.0, 0.0)) } else { .None }
+            hand.past = 0.0
+        }
+        .Drag { x, y, from, to } => if hand.drag is .Some(_) {
+            hand.drag = .Some((x, y))
+            if to is .Some(at) && s.selection is .Some((a, _)) { s.selection = .Some((a, at)) }
+            let past = if y < 0.0 { y } else if y > from.h { y - from.h } else { 0.0 }
+            if hand.past == 0.0 && past != 0.0 {
+                hand.turn += 1
+                c.after(std.time.millis(16), .Canvas(.Pull(hand.turn)))
+            }
+            hand.past = past
+            if past < 0.0 && s.at is .End { s.at = .Row(from.from) }
+        }
+        .Pull(turn) => if turn == hand.turn && hand.past != 0.0 && hand.drag is .Some(_) {
+            let by = std.num.clamp(hand.past / 3.0, -30.0, 30.0)
+            if s.at is .Row(spot) { s.at = .Row(Spot { within: spot.within + by, ..spot }) }
+            hand.show_bar(now)
+            s.color_near()
+            c.after(std.time.millis(16), .Canvas(.Pull(turn)))
+        }
+        .Reach { to, from, end } => {
+            if s.selection is .Some((a, _)) { s.selection = .Some((a, to)) }
+            s.at = if end { .End } else { .Row(from) }
+        }
+        .Drop => { hand.drag = .None; hand.grab = .None; hand.past = 0.0; hand.turn += 1; if hand.bar is .Some(b) && !b.gone(now) { hand.show_bar(now) } }
+        .Toggle { row, from } => { s.hold(from); s.toggle(row) }
+        .Copy => { let words = s.copied(); if words != "" { c.copy_text(words) } }
+    }
+}

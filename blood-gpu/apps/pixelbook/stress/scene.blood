@@ -1,0 +1,145 @@
+/// The stress test: controls, the rows with a reply that streams into them, and a composer. The story
+/// and the benchmarks both use it, so what is measured is what is on the page.
+namespace pixelbook.stress
+
+pub enum Msg {
+    Begin
+    /// The image has been read. It belongs to the test before a reset with another number.
+    Loaded(u64)
+    Tick(u64)
+    Run, Reset
+    Count(u64)
+    /// 0 is the history, 1 the 10,000 lines, 2 the latest output.
+    Go(u64)
+    Cache(bool)
+    Auto { on: bool, from: Place }
+    Canvas(Move)
+    /// What the frame on screen says about itself.
+    Status(str)
+    Writer(WriterMsg)
+}
+
+pub struct Scene {
+    count: u64
+    list: List
+    source: Source
+    hand: Hand = Hand {}
+    /// When Auto Scroll began.
+    auto: Option<u64> = .None
+    status: str = PREPARING
+    status_ns: u64 = 0
+    generation: u64 = 0
+    writer: Writer
+}
+const PREPARING: str = "Preparing transcript…"
+const IMAGE_MS: i64 = 400
+
+/// `glass` numbers the composer's panes, unique in the window.
+pub fn Scene.new(count: u64, glass: u32) -> Scene {
+    Scene { count, list: List.sample(), source: Source.of(count), writer: Writer.new(glass) }
+}
+
+/// Starts the test over. What is typed stays.
+priv fn Scene.reset(mut s: Scene, mut c: ui.Cmds<Msg>) {
+    let caching = s.list.caching
+    s.list = List.sample()
+    s.list.caching = caching
+    let turn = s.source.turn + 1
+    s.source = Source.of(s.count)
+    s.source.turn = turn
+    s.hand = Hand { turn: s.hand.turn + 1 }
+    s.auto = .None
+    s.status = PREPARING
+    s.generation += 1
+    c.after(std.time.millis(IMAGE_MS), .Loaded(s.generation))
+}
+/// Waits for the next bytes, for as long as there are any.
+priv fn Scene.wait(s: Scene, mut c: ui.Cmds<Msg>) {
+    let now = c.now()
+    let next = s.source.next()
+    c.after(std.time.millis(if next > now { ((next - now) / 1_000_000 + 1).to_i64() } else { 1 }), .Tick(s.source.turn))
+}
+
+pub fn Scene.on(mut s: Scene, move m: Msg, mut c: ui.Cmds<Msg>) {
+    match move m {
+        .Begin => c.after(std.time.millis(IMAGE_MS), .Loaded(s.generation))
+        .Loaded(generation) => if generation == s.generation { s.list.load() }
+        .Run => {
+            s.source.turn += 1
+            s.source.running = !s.source.running
+            s.status_ns = 0
+            if s.source.running { s.source.began = c.now(); s.source.first = s.source.revision; s.wait(mut c) }
+        }
+        .Tick(turn) => if turn == s.source.turn && s.source.running {
+            if s.source.advance(c.now()) { s.list.write(s.source.streams[0].text) }
+            if s.source.revision >= LAST { s.source.running = false } else { s.wait(mut c) }
+        }
+        .Reset => s.reset(mut c)
+        .Count(n) => if n != s.count { s.count = n; s.reset(mut c) }
+        .Go(to) => {
+            s.auto = .None
+            match to { 0 => s.list.jump("log/0", 0), 1 => s.list.jump(FENCE, FENCE_LINES / 2), _ => { s.list.at = .End } }
+            s.list.color_near()
+        }
+        .Cache(on) => { s.list.caching = on; s.list.doc = .None }
+        .Auto { on, from } => if on { s.auto = .Some(c.now()); s.list.at = .End } else { s.hold(from) }
+        .Canvas(m) => {
+            let from: Option<Place> = match m { .Scroll { from, .. } | .Thumb { from, .. } | .Toggle { from, .. } => .Some(from), .Press { from, .. } => .Some(from), _ => .None }
+            if s.auto is .Some(_) && from is .Some(place) { s.hold(place) }
+            s.list.on(mut s.hand, move m, mut c)
+        }
+        .Status(words) => { s.status = words; s.status_ns = c.now() }
+        .Writer(m) => c.scope(|move m: WriterMsg| -> Msg { .Writer(move m) }) { mut c => s.writer.on(move m, mut c) }
+    }
+}
+/// Ends Auto Scroll where it is.
+priv fn Scene.hold(mut s: Scene, from: Place) { s.auto = .None; s.list.hold(from) }
+
+priv fn Scene.says(s: Scene, n: Counts) -> str {
+    let r = s.source.revision
+    let state = if s.source.running { "$r updates" } else if r == 0 { "Ready" } else { "Stopped at $r" }
+    "${s.count} local ${if s.count == 1 { "stream" } else { "streams" }}   ·   $state   ·   ${n.rows} ${if n.rows == 1 { "row" } else { "rows" }}   ·   ${n.lines} lines   ·   ${if n.colored { "SourceHighlights" } else { "Plain text" }}"
+}
+
+pub fn Scene.draw(s: Scene, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg>) {
+    let below = std.f32.min(760.0, w - 28.0)
+    let tall: f32 = 0.0
+    v.scope("writer", |move m: WriterMsg| -> Msg { .Writer(move m) }) { mut v => tall = s.writer.height(p, below, mut v) }
+    let top = h - 12.0 - tall
+    let room = std.f32.max(64.0, top - 76.0)
+    let plan = Plan.make(mut v, s.list, w, room, if s.auto is .Some(_) { 264.0 } else { 108.0 })
+    if s.auto is .Some(began) { plan.swing(mut v, s.list, began) }
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, w, h), fill: p.content })
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 66.0, w, 1.0), fill: p.separator })
+
+    let done = s.source.revision >= LAST
+    let run = if s.source.running { "Stop" } else if s.source.revision == 0 || done { "Start" } else { "Resume" }
+    pixelbook.put(mut v, "run", ui.Rect.new(12.0, 10.0, 77.0, 28.0), ui.Style {}) { mut v => kit.button(mut v, "button", run, kit.Button { role: .Primary, size: .Large, w: 77.0, use: kit.Use { enabled: !done } }, p, .Run) }
+    pixelbook.put(mut v, "reset", ui.Rect.new(95.0, 10.0, 65.0, 28.0), ui.Style {}) { mut v => kit.button(mut v, "button", "Reset", kit.Button { size: .Large, w: 65.0 }, p, .Reset) }
+    let long = std.f32.min(260.0, w - 278.0)
+    pixelbook.put(mut v, "jump", ui.Rect.new(170.0, 12.0, long, 24.0), ui.Style {}) { mut v =>
+        kit.segments(mut v, "segments", "Jump to", ["History", "10k lines", "Latest"], plan.zone(s.list), kit.Segments { size: .Regular, min_w: long }, p, |i| -> Msg { .Go(i) })
+    }
+    let from = plan.place()
+    small(mut v, "cache title", "Cache", ui.Rect.new(w - 98.0, 15.0, 44.0, 18.0), p)
+    pixelbook.put(mut v, "cache", ui.Rect.new(w - 53.0, 14.0, 44.0, 20.0), ui.Style {}) { mut v => kit.switch(mut v, "switch", "Reuse unchanged blocks and visible line layouts", s.list.caching, .Small, kit.Use {}, p, |on| -> Msg { .Cache(on) }) }
+    small(mut v, "auto title", "Auto Scroll", ui.Rect.new(w - 128.0, 42.0, 72.0, 18.0), p)
+    pixelbook.put(mut v, "auto", ui.Rect.new(w - 53.0, 41.0, 44.0, 20.0), ui.Style {}) { mut v => kit.switch(mut v, "switch", "Automatically scroll with live output", s.auto is .Some(_), .Small, kit.Use {}, p, |on| -> Msg { .Auto { on, from } }) }
+    small(mut v, "status", s.status, ui.Rect.new(18.0, 42.0, w - 155.0, 18.0), p)
+
+    pixelbook.put(mut v, "rows", ui.Rect.new(0.0, 67.0, w, room), ui.Style {}) { mut v => draw_rows(mut v, s.list, s.hand, plan, p) }
+    pixelbook.put(mut v, "below", ui.Rect.new((w - below) / 2.0, top, below, tall), ui.Style {}) { mut v =>
+        v.scope("writer", |move m: WriterMsg| -> Msg { .Writer(move m) }) { mut v => s.writer.draw(p, below, tall, mut v) }
+    }
+    let says = s.says(plan.counts(s.list))
+    if says != s.status && (!s.source.running || v.now_ns > s.status_ns + 250_000_000) { v.tell(.Status(says)) }
+    plan.keep(mut v, s.list)
+}
+/// Draws what is open over the whole window. It goes at the end of the window's root.
+pub fn Scene.draw_over(s: Scene, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.scope("writer", |move m: WriterMsg| -> Msg { .Writer(move m) }) { mut v => s.writer.draw_over(p, mut v) }
+}
+priv fn small(mut v: ui.View<Msg>, key: str, words: str, r: ui.Rect, p: kit.Palette) {
+    // AppKit starts the text of a label two points in.
+    pixelbook.put(mut v, key, ui.Rect.new(r.x + 2.0, r.y, r.w, r.h), ui.Style {}) { mut v => v.text_box("words", words, .Fixed(r.w), .Hug, v.style(ui.Style { color: .Some(p.secondary), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })) }
+}

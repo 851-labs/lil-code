@@ -1,0 +1,86 @@
+/// The stress test's page, driven like a window.
+namespace pixelbook
+
+fn Desk.stress(d: Desk) -> pixelbook.stress.Scene {
+    match d.s.page.sections[0].live { .TranscriptStress(s) => s.scene.clone(), _ => pixelbook.stress.Scene.new(0, 0) }
+}
+priv fn Desk.picked(d: Desk) -> (pixelbook.stress.Pos, pixelbook.stress.Pos) {
+    d.stress().list.selection ?? (pixelbook.stress.Pos { row: 0, byte: 0 }, pixelbook.stress.Pos { row: 0, byte: 0 })
+}
+
+test "the streams start, stop and go on, and Reset keeps the draft" {
+    let d = Desk.make("transcript-stress")
+    d.wait(40)
+    assert d.stress().status.starts_with("500 local streams   ·   Ready   ·   ") && d.stress().list.loaded
+    d.click("Start")
+    d.wait(70)
+    let grown = d.stress().source.revision
+    assert grown > 15 && grown < 30 && d.stress().list.reply_n > 10
+    d.click("Stop")
+    d.wait(30)
+    let held = d.stress().source.revision
+    assert d.stress().status.starts_with("500 local streams   ·   Stopped at $held   ·   ")
+    d.click("Resume")
+    d.wait(20)
+    assert d.stress().source.revision > held
+    d.say(.PickAt(2))
+    d.wait(4)
+    assert d.stress().count == 1 && d.stress().source.revision == 0 && !d.stress().source.running
+}
+
+test "Auto Scroll swings, and a scroll takes over where it is" {
+    let d = Desk.make("transcript-stress")
+    d.wait(40)
+    d.click("Automatically scroll with live output")
+    d.wait(18)
+    assert d.stress().auto is .Some(_)
+    d.send(.Wheel { x: 800.0, y: 400.0, dy: -40.0, dx: 0.0, phase: .Changed, momentum_phase: .None, precise: true })
+    d.wait(3)
+    assert d.stress().auto is .None && d.stress().list.at is .Row(_)
+    d.click("Latest")
+    assert d.stress().list.at is .End
+    d.click("10k lines")
+    assert d.stress().status.contains("   ·   1 row   ·   ") && d.stress().status.ends_with("SourceHighlights")
+    d.click("History")
+    d.click("Inspected 1 changes")
+    assert d.stress().list.rows[1].text == "The visible rows and the active selection are unchanged."
+}
+
+test "a drag selects, and past the edge it scrolls on" {
+    let d = Desk.make("transcript-stress")
+    d.wait(40)
+    d.click("History")
+    d.wait(4)
+    let top = d.scene.place_named("Inspected 1 changes") ?? ui.Rect.zero()
+    d.send(.Move { x: top.x + 60.0, y: top.y + 50.0 })
+    d.send(.Down { x: top.x + 60.0, y: top.y + 50.0 })
+    d.send(.Move { x: top.x + 200.0, y: top.y + 110.0 })
+    d.wait(2)
+    let (a, b) = d.picked()
+    assert a.row < b.row && d.stress().list.at is .Row(_)
+    d.send(.Move { x: top.x + 200.0, y: top.y + 650.0 })
+    d.wait(60)
+    let (c, e) = d.picked()
+    assert c == a && e.row > b.row + 30
+    d.send(.Up { x: top.x + 200.0, y: top.y + 650.0 })
+    d.wait(4)
+    let at = d.stress().list.at
+    d.wait(20)
+    assert d.stress().list.at == at
+}
+
+test "a message plays its turn over the panel" {
+    let d = Desk.make("transcript-stress")
+    d.wait(40)
+    d.send(.Move { x: 700.0, y: 762.0 })
+    d.send(.Down { x: 700.0, y: 762.0 })
+    d.send(.Up { x: 700.0, y: 762.0 })
+    d.wait(3)
+    d.kind("Remember the first visible row")
+    assert d.stress().writer.work.app.draft().text == "Remember the first visible row"
+    d.press(.Enter)
+    assert d.stress().writer.shown is .Streaming && d.stress().writer.foot is .Some(_)
+    d.wait(400)
+    let was = d.stress().writer.shown
+    assert was is .Waiting(_) || was is .Idle
+}

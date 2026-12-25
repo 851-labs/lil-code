@@ -5,6 +5,6 @@ Package {
     deps: [Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }, Dep { name: "kit", allow_ffi: true }, Dep { name: "replay" }, Dep { name: "client", allow_ffi: true }, Dep { name: "model" }, Dep { name: "text" }]
     ffi: Ffi {
         symbols: ["dlopen", "dlsym", "@indirect", "pixelbook_hot", "pixelbook_voice_*"]
-        macos: Link { c_sources: ["voice.m"], c_flags: ["-std=c23", "-fobjc-arc"], frameworks: ["AVFAudio", "Foundation"] }
+        macos: Link { c_sources: ["voice.m", "stress/icon.m"], c_flags: ["-std=c23", "-fobjc-arc"], frameworks: ["AppKit", "AVFAudio", "Foundation"] }
     }
 }

@@ -1,0 +1,64 @@
+/// Replies that write themselves, on this Mac and with nothing else involved. Each has its own text and
+/// grows by 64 bytes twenty times a second, also inside a word or a fence. The first one is on screen.
+namespace pixelbook.stress
+
+const CHUNK: u64 = 64
+const RATE: u64 = 20
+const BEAT_NS: u64 = 1_000_000_000 / RATE
+/// A run ends here, so that a gallery left open doesn't fill the memory.
+const LAST: u64 = 6000
+/// After a pause no more than this at once.
+const CATCH_UP: u64 = 8
+
+struct Stream { corpus: str, text: str = "" }
+
+const HEADINGS: [str; 4] = ["Index the visible rows", "Check the scroll position", "Group every update", "Restore the reading position"]
+const LANGUAGES: [str; 4] = ["swift", "typescript", "rust", "python"]
+
+fn Stream.of(id: u64) -> Stream {
+    let snippets: [str; 4] = [
+        "let samples = events.filter { $$0.isReady }\nlet count = samples.count + $id"
+        "const ready = rows.filter(row => row.visible)\nconst name = 'trace-$id'"
+        "let visible = rows.iter().take(24);\nlet trace_id = $id; // stable key"
+        "def collect(rows):\n    return [row for row in rows if row.visible]"
+    ]
+    let all: str = ""
+    for i in 0..4 {
+        let k = (i + id) % 4
+        all.push("### ${HEADINGS[k]}\n\nStream ${id + 1} keeps **visible text** in order while the next batch arrives.\n\n~~~${LANGUAGES[k]}\n${snippets[k]}\n~~~\n\n- Keep the cursor on the same line.\n- Compare the newest revision with the saved text.\n\n> The reader can move independently of this reply.\n\n")
+    }
+    Stream { corpus: all }
+}
+fn Stream.receive(mut s: Stream) {
+    let at = s.text.len() % s.corpus.len()
+    let end = std.num.min(at + CHUNK, s.corpus.len())
+    s.text.push(s.corpus[at..end])
+    s.text.push(s.corpus[0..at + CHUNK - end])
+}
+
+struct Source {
+    streams: Vec<Stream>
+    /// How often every stream has grown.
+    revision: u64 = 0
+    /// When it was started, and the revision it had then.
+    began: u64 = 0
+    first: u64 = 0
+    running: bool = false
+    /// Tells the timer of an earlier start from this one's.
+    turn: u64 = 0
+}
+fn Source.of(count: u64) -> Source { Source { streams: [Stream.of(i) for i in 0..count] } }
+
+/// Everything that is due by `now`. Answers whether anything came.
+fn Source.advance(mut s: Source, now: u64) -> bool {
+    let due = s.first + (now - s.began + 500_000) / BEAT_NS
+    let to = std.num.min(std.num.min(due, LAST), s.revision + CATCH_UP)
+    if to <= s.revision { return false }
+    while s.revision < to {
+        for i in 0..s.streams.len() { s.streams[i].receive() }
+        s.revision += 1
+    }
+    true
+}
+/// When the next bytes are due.
+fn Source.next(s: Source) -> u64 { s.began + (s.revision - s.first + 1) * BEAT_NS }

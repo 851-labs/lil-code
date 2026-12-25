@@ -1,4 +1,5 @@
-/// Transcript Stress Test. See docs/STORIES.md for how a story is written.
+/// Transcript Stress Test: many replies that write themselves at once, into a transcript of 20,000 lines.
+/// The transcript is in `stress/`.
 namespace pixelbook.examples.transcript_stress
 
 pub fn story() -> pixelbook.Story {
@@ -10,19 +11,35 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Streams(u64) }
+const COUNTS: [u64; 3] = [500, 5, 1]
 
-pub struct State { variant: u64 }
+pub enum Msg { Scene(pixelbook.stress.Msg) }
 
-pub fn start(variant: u64) -> State { State { variant } }
+pub struct State { scene: pixelbook.stress.Scene }
 
-/// The page draws the choice over the example.
+pub fn start(variant: u64) -> State { State { scene: pixelbook.stress.Scene.new(COUNTS[variant], pixelbook.NATIVE) } }
+
 pub fn example(s: State) -> pixelbook.Example<Msg> {
-    let picks: Vec<Msg> = [.Streams(0), .Streams(1), .Streams(2)]
-    let streams = pixelbook.Picker { label: "Number of local streams", options: ["500", "5", "1"], selected: s.variant, picks }
-    pixelbook.Example { min_w: 480.0, max_w: 1024.0, resettable: true, height: .Room { least: 416.0, most: 850.0 }, picker: .Some(move streams) }
+    pixelbook.Example {
+        min_w: 480.0, max_w: 1024.0, height: .Room { least: 416.0, most: 850.0 }
+        // Reset keeps what is typed.
+        resettable: true, first: .Some(.Scene(.Begin)), reset: .Some(.Scene(.Reset))
+        picker: .Some(pixelbook.Picker {
+            label: "Local streams", options: ["$n" for n in COUNTS], selected: COUNTS.find_index({ n => n == s.scene.count }) ?? 0
+            picks: [.Scene(.Count(n)) for n in COUNTS]
+        })
+    }
 }
 
-pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) { pixelbook.not_built(p, area, mut v) }
+pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
+    v.scope("scene", |move m: pixelbook.stress.Msg| -> Msg { .Scene(move m) }) { mut v => s.scene.draw(p, area.w, area.h, mut v) }
+}
 
-pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) { match move m { .Streams(i) => { s.variant = i } } }
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.scope("scene", |move m: pixelbook.stress.Msg| -> Msg { .Scene(move m) }) { mut v => s.scene.draw_over(p, mut v) }
+}
+
+pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
+    let .Scene(m) = move m
+    c.scope(|move m: pixelbook.stress.Msg| -> Msg { .Scene(move m) }) { mut c => s.scene.on(move m, mut c) }
+}

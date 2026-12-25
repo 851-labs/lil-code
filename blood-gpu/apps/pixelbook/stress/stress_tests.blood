@@ -1,0 +1,69 @@
+/// The stress test's transcript: what changes while the reader is somewhere, and its controls.
+namespace pixelbook.stress
+
+priv fn written(n: u64) -> Stream {
+    let one = Stream.of(0)
+    for _ in 0..n { one.receive() }
+    one
+}
+/// The reply and what follows it, without the history.
+priv fn List.small() -> List {
+    let s = List {}
+    let after = continuation()
+    for r in move after { s.push(move r) }
+    s.write(PREVIEW)
+    move s
+}
+
+test "a reply that grew says the same as one read at once" {
+    let a = List.small()
+    let one = Stream.of(0)
+    for _ in 0..90 { one.receive(); a.write(one.text) }
+    assert a.settled_rows > 0
+    let b = List.small()
+    b.caching = false
+    b.write(one.text)
+    assert a.reply_n == b.reply_n
+    for i in 0..a.reply_n { assert a.rows[a.reply_at + i].text == b.rows[b.reply_at + i].text && a.rows[a.reply_at + i].key == b.rows[b.reply_at + i].key }
+    assert a.height() == b.height() && a.first == b.first
+}
+
+test "the reader and the selection stay where they are while a reply grows and tools open" {
+    let s = List.sample()
+    let row = s.find("log/9000") ?? 0
+    s.at = .Row(Spot { row, within: 7.0 })
+    s.selection = .Some((Pos { row: row + 1, byte: 0 }, Pos { row: row + 2, byte: 4 }))
+    let words = s.copied()
+    s.write(written(40).text)
+    assert s.at == .Row(Spot { row, within: 7.0 }) && s.copied() == words
+    // A tool above moves both by its row.
+    s.toggle(s.find("log/8000") ?? 0)
+    assert s.at == .Row(Spot { row: row + 1, within: 7.0 }) && s.copied() == words
+    s.toggle(s.find("log/8000") ?? 0)
+    assert s.at == .Row(Spot { row, within: 7.0 })
+    // One that closes over the reader takes its place.
+    let tool = s.find("activity") ?? 0
+    s.at = .Row(Spot { row: tool + 2 })
+    s.toggle(tool)
+    assert s.at == .Row(Spot { row: tool }) && s.find("checks") is .None
+}
+
+test "20,000 lines, and copying across them" {
+    let s = List.sample()
+    let fence = s.find(FENCE) ?? 0
+    assert s.rows[fence].parts.len() == FENCE_LINES
+    assert s.rows[s.reply_at - 1].text == "10000   The last change arrived while you were reading."
+    s.selection = .Some((Pos { row: fence + 1, byte: 4 }, Pos { row: fence - 1, byte: 3 }))
+    assert s.copied().starts_with("10,000 lines of Swift"[3..]) && s.copied().ends_with("reading 10000\nInsp")
+}
+
+test "streams keep their own text and catch up a little at a time" {
+    let s = Source.of(3)
+    s.running = true
+    s.began = 1_000
+    assert !s.advance(1_000) && s.advance(1_000 + BEAT_NS) && s.revision == 1
+    assert s.advance(1_000 + BEAT_NS * 60) && s.revision == 1 + CATCH_UP
+    assert s.streams[0].text.len() == s.revision * CHUNK && s.streams[0].text != s.streams[1].text
+    s.revision = LAST
+    assert !s.advance(std.u64.MAX / 2)
+}

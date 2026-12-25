@@ -173,8 +173,11 @@ test "the stress test starts over with the streams it has" {
     let d = Desk.make("transcript-stress")
     d.click("5")
     assert d.s.page.sections[0].live.example().picker is .Some(k) && k.selected == 1
+    d.click("Start")
+    d.wait(40)
+    assert d.stress().source.revision > 0
     d.click("Reset example")
-    assert d.s.page.sections[0].turn == 1
+    assert d.stress().source.revision == 0 && !d.stress().source.running
     assert d.s.page.sections[0].live.example().picker is .Some(k) && k.selected == 1
 }
 test "a page ends as far under its last example as Swift's" {

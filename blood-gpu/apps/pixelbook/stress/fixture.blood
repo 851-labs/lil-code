@@ -1,0 +1,50 @@
+/// The transcript the streams write into: 10,000 rows with 10,000 lines of Swift between them, a reply,
+/// and the work after it. The text is the one of the Swift Pixelbook.
+namespace pixelbook.stress
+
+const HISTORY: u64 = 10_000
+const FENCE_LINES: u64 = 10_000
+const PREVIEW: str = """
+## Keep the reader in place
+
+Only **visible rows** need text layout. The rest keep their reading positions.
+
+~~~swift
+let title = "Hello, 世界"
+let visible = rows.filter { $$0.isVisible }
+let updated = visible.count + 1
+~~~
+
+> Scroll up while output arrives, then return to the latest line.
+"""
+const SENTENCES: [str; 4] = [
+    "The next update keeps the same selection."
+    "Only the current reply needs syntax highlighting."
+    "A longer line wraps without replacing the editor."
+    "The last change arrived while you were reading."
+]
+/// The rows that the 10k lines button goes to.
+const FENCE: str = "fixture/1"
+
+fn history() -> Vec<Row> {
+    let rows: Vec<Row> = []
+    for i in 0..HISTORY {
+        if i == HISTORY / 2 {
+            let code: str = "## 10,000 lines of Swift\n\n~~~swift\n"
+            for k in 0..FENCE_LINES { code.push("let sample$k = $k // reading ${k + 1}\n") }
+            code.push("~~~")
+            rows.append_move(markdown("fixture", text.MarkdownDocument.parse(code), 0, 0))
+        }
+        if i % 40 == 0 { rows.push(tool("log/$i", "Inspected ${i + 1} changes", [plain("detail/$i", "The visible rows and the active selection are unchanged.")])) }
+        else { rows.push(plain("log/$i", "${i + 1}   ${SENTENCES[i % 4]}")) }
+    }
+    rows
+}
+
+/// Rows that follow the reply and move with it.
+fn continuation() -> Vec<Row> { [
+    tool("activity", "Reviewed 2 changes", [
+        tool("preview", "Read AppIcon.icns", [Row { key: "icon", shape: .Image, text: "Pixelbook icon" }], true)
+        Row { key: "checks", shape: .Checks, text: "3 checks passed" }
+    ], true)
+] }

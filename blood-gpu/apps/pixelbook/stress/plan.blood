@@ -1,0 +1,148 @@
+/// Lays out what is near the window, from where the reader is, in the numbers of the Swift stress test.
+namespace pixelbook.stress
+
+/// A piece on its way to the screen. `y` counts from the top of the window.
+struct Shown { spot: Spot, y: f32, h: f32, spans: Vec<ui.RichSpan> = [], text: ui.RichText = ui.RichText {}, key: u64 = 0 }
+
+struct Plan {
+    w: f32
+    h: f32
+    /// Prepared above and below the window, for the next movement.
+    beyond: f32
+    shown: Vec<Shown> = []
+    /// How far the rows go on above and below the window. Guessed beyond what is prepared.
+    up: f32 = 0.0
+    down: f32 = 0.0
+    /// From the end of the transcript to the last words of the reply, when that is prepared.
+    tail: Option<f32> = .None
+}
+
+/// The far place a message starts from, with the room around it.
+@derive(Copy) struct Place { from: Spot, up: f32, down: f32, h: f32 }
+
+fn Plan.make<Msg>(mut v: ui.View<Msg>, s: List, w: f32, h: f32, beyond: f32) -> Plan {
+    let p = Plan { w, h, beyond }
+    let n = s.above.len() - 1
+    let end = false
+    if s.at is .Row(spot) {
+        let i = s.piece(spot)
+        let y = 0.0 - spot.within
+        let up: Vec<Shown> = []
+        let (k, top) = (i, y)
+        while k > 0 && top > 0.0 - beyond { k -= 1; let one = lay(mut v, s, k, w); top -= one.h; one.y = top; up.push(move one) }
+        up.reverse()
+        p.shown = move up
+        let (k, y) = (i, y)
+        while k < n && y < h + beyond { let one = lay(mut v, s, k, w); one.y = y; y += one.h; p.shown.push(move one); k += 1 }
+        // Nothing comes after the last row, or before the first.
+        end = k == n && y <= h
+        if !end && p.shown[0].y > 0.0 && s.piece(p.shown[0].spot) == 0 {
+            let off = p.shown[0].y
+            for i in 0..p.shown.len() { p.shown[i].y -= off }
+        }
+    }
+    if end || s.at is .End {
+        p.keep(mut v, s)
+        p.shown = []
+        let (k, y) = (n, h)
+        let all: Vec<Shown> = []
+        while k > 0 && y > 0.0 - beyond { k -= 1; let one = lay(mut v, s, k, w); y -= one.h; one.y = y; all.push(move one) }
+        all.reverse()
+        p.shown = move all
+    }
+    let first = p.shown[0]
+    let last = p.shown[p.shown.len() - 1]
+    p.up = std.f32.max(0.0, s.above[s.piece(first.spot)] - first.y)
+    p.down = std.f32.max(0.0, s.height() - s.above[s.piece(last.spot) + 1] + last.y + last.h - h)
+    let words = p.shown.len()
+    while words > 0 {
+        words -= 1
+        let one = p.shown[words]
+        if one.spot.row < s.reply_at { break }
+        if one.spot.row < s.reply_at + s.reply_n && one.text.width > 0.0 {
+            p.tail = .Some(p.down + h - one.y - one.h + if one.spot.part + 1 == s.rows[one.spot.row].parts.len() { s.rows[one.spot.row].shape.below() } else { 0.0 })
+            break
+        }
+    }
+    move p
+}
+
+/// Measures piece `i`. A line that was laid out before is still in the view.
+priv fn lay<Msg>(mut v: ui.View<Msg>, s: List, i: u64, w: f32) -> Shown {
+    let spot = s.spot(i)
+    let r = s.rows[spot.row]
+    let one = Shown { spot, y: 0.0, h: r.guess(spot.part, s.loaded) }
+    if !r.shape.has_text() { return one }
+    let part = r.parts[spot.part]
+    one.spans = r.spans_in(part)
+    let room = r.room(w)
+    one.key = std.hash.mix64(std.hash.mix64(r.id ^ KEYS) ^ (spot.part << 20) ^ room.to_bits().to_u64())
+    let words = r.text[part.start.to_u64()..part.end.to_u64()]
+    let kept: Option<ui.RichText> = if s.caching { v.take_rich(one.key) } else { .None }
+    one.text = match move kept { .Some(t) => t, .None => v.wrap_rich(words, one.spans, room) }
+    one.h += (one.text.lines.len() - 1).to_f32() * r.shape.line()
+    one
+}
+const KEYS: u64 = 0x57_52_45_53_53
+
+/// Gives the laid out lines back to the view.
+fn Plan.keep<Msg>(mut p: Plan, mut v: ui.View<Msg>, s: List) {
+    if !s.caching { return }
+    for i in 0..p.shown.len() { if p.shown[i].key != 0 { v.keep_rich(p.shown[i].key, std.mem.replace(mut p.shown[i].text, ui.RichText {})) } }
+}
+
+/// Moves the window up by `by`, for the swing that follows live output.
+fn Plan.lift(mut p: Plan, by: f32) {
+    for i in 0..p.shown.len() { p.shown[i].y += by }
+    p.up -= by
+    p.down += by
+}
+
+fn Plan.place(p: Plan) -> Place {
+    let from = Spot { row: 0 }
+    for one in p.shown { if one.y <= 0.0 || one.spot == (Spot { row: 0 }) { from = Spot { within: 0.0 - one.y, ..one.spot } } }
+    Place { from, up: p.up, down: p.down, h: p.h }
+}
+
+/// The rows and lines that are prepared, and whether any of them have colors.
+@derive(Copy, Eq) struct Counts { rows: u64 = 0, lines: u64 = 0, colored: bool = false }
+fn Plan.counts(p: Plan, s: List) -> Counts {
+    let c = Counts {}
+    let row: Option<u64> = .None
+    for one in p.shown {
+        if one.y + one.h <= 0.0 - p.beyond || one.y >= p.h + p.beyond { continue }
+        if row != .Some(one.spot.row) { c.rows += 1; row = .Some(one.spot.row) }
+        let shape = s.rows[one.spot.row].shape
+        let y = one.y + if one.spot.part == 0 { shape.above() } else { 0.0 }
+        for l in one.text.lines { if y + shape.line() > 0.0 - p.beyond && y < p.h + p.beyond && l.end > l.start { c.lines += 1 }; y += shape.line() }
+        if !c.colored && shape is .Code { c.colored = one.spans.any({ a => a.mark >= FIRST_ROLE }) }
+    }
+    c
+}
+
+/// Where the reader is: 0 in the history, 1 at the 10,000 lines, 2 with live output.
+fn Plan.zone(p: Plan, s: List) -> u64 {
+    if s.at is .End { return 2 }
+    if p.shown.any({ one => s.rows[one.spot.row].key == FENCE }) { 1 } else { 0 }
+}
+
+/// The place in the text nearest to a point: the nearest line first, then the nearest letter.
+fn Plan.pos<Msg>(p: Plan, mut v: ui.View<Msg>, s: List, x: f32, y: f32) -> Option<Pos> {
+    let best: Option<(u64, u64)> = .None
+    let score: f32 = 1.0e9
+    for i in 0..p.shown.len() {
+        let one = p.shown[i]
+        let shape = s.rows[one.spot.row].shape
+        let mid = one.y + shape.line() / 2.0 + if one.spot.part == 0 { shape.above() } else { 0.0 }
+        for l in 0..one.text.lines.len() {
+            if one.text.width > 0.0 && (mid - y).abs() < score { score = (mid - y).abs(); best = .Some((i, l)) }
+            mid += shape.line()
+        }
+    }
+    let .Some((i, l)) = best else { return .None }
+    let one = p.shown[i]
+    let r = s.rows[one.spot.row]
+    let part = r.parts[one.spot.part]
+    let at = v.rich_offset(one.text, r.text[part.start.to_u64()..part.end.to_u64()], one.spans, one.text.lines[l], x - r.x() - r.lead())
+    .Some(Pos { row: one.spot.row, byte: (part.start + at).to_u64() })
+}

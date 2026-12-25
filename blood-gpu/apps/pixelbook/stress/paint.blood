@@ -1,0 +1,106 @@
+/// Draws the rows of the stress test.
+namespace pixelbook.stress
+
+/// San Francisco's, per point of size.
+const ASCENT: f32 = 0.966_796_88
+const DESCENT: f32 = 0.210_937_5
+
+/// A line of text whose box is `h` tall and starts at `y`.
+priv fn words<Msg>(mut v: ui.View<Msg>, value: str, x: f32, base: f32, w: f32, font: ui.Font, color: ui.Color) {
+    let h = std.f32.ceil(font.size_pt * 1.25)
+    let _ = v.paint_text(value, ui.PaintText { at: ui.Rect.new(x, base - (h + font.size_pt * (ASCENT - DESCENT)) / 2.0, w + 6.0, h), color, font })
+}
+priv fn baseline(y: f32, h: f32, size: f32) -> f32 { y + std.f32.round(h / 2.0 + size * (ASCENT - DESCENT) / 2.0) }
+/// A label in the middle of a row `h` tall. It is cut short at `w`.
+priv fn label<Msg>(mut v: ui.View<Msg>, value: str, x: f32, y: f32, w: f32, h: f32, color: ui.Color, bold: bool) {
+    if w < 1.0 { return }
+    let font = ui.Font.sized(SMALL, if bold { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR })
+    let long = v.measure_text(value, font)
+    if long <= w { words(mut v, value, x, baseline(y, h, SMALL), long, font, color); return }
+    let end = value.len()
+    while end > 0 && v.measure_text("${value[0..end]}…", font) > w { end = value.floor_char_boundary(end - 1) }
+    words(mut v, "${value[0..end]}…", x, baseline(y, h, SMALL), w, font, color)
+}
+priv fn box<Msg>(mut v: ui.View<Msg>, x: f32, y: f32, w: f32, h: f32, fill: ui.Color, radius: f32 = 0.0) {
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y, w, h), fill, radius })
+}
+
+/// Everything but the image, which is a node of its own.
+fn Plan.paint<Msg>(p: Plan, mut v: ui.View<Msg>, s: List, look: kit.Palette) {
+    let panel = look.quaternary
+    for i in 0..p.shown.len() {
+        let one = p.shown[i]
+        let r = s.rows[one.spot.row]
+        let (x, w) = (r.x(), r.width(p.w))
+        if r.shape is .Code && (i == 0 || p.shown[i - 1].spot.row != one.spot.row) {
+            let last = i
+            while last + 1 < p.shown.len() && p.shown[last + 1].spot.row == one.spot.row { last += 1 }
+            let end = p.shown[last]
+            // What isn't prepared goes on out of the window.
+            let top = if one.spot.part == 0 { one.y + 3.0 } else { one.y - 20.0 }
+            let bottom = if end.spot.part + 1 == r.parts.len() { end.y + end.h - 3.0 } else { end.y + end.h + 20.0 }
+            box(mut v, x, top, w, bottom - top, panel, 8.0)
+        }
+        if one.y + one.h < 0.0 || one.y > p.h { continue }
+        match r.shape {
+            .Rule => box(mut v, x, one.y + 5.0, w, 1.0, look.separator)
+            .Tool => {
+                label(mut v, if r.open { "⌄" } else { "›" }, x + 3.0, one.y, w - 6.0, one.h, look.secondary, true)
+                label(mut v, r.text, x + 19.0, one.y, w - 19.0, one.h, look.secondary, true)
+            }
+            .Image => {
+                let side = if s.loaded { one.h - 12.0 } else { std.f32.min(w * 0.55, 40.0) }
+                if !s.loaded { box(mut v, x, one.y + 6.0, side, one.h - 12.0, panel, 8.0) }
+                label(mut v, if s.loaded { r.text } else { "Loading image…" }, x + side + 12.0, one.y + 6.0, w - side - 12.0, one.h - 12.0, look.secondary, false)
+            }
+            .Checks => {
+                box(mut v, x, one.y + 4.0, w, one.h - 8.0, panel, 8.0)
+                label(mut v, "✓", x + 12.0, one.y + 4.0, w - 24.0, one.h - 8.0, look.green, true)
+                label(mut v, r.text, x + 32.0, one.y, w - 44.0, one.h, look.label, true)
+                if w >= 336.0 { label(mut v, "Layout  ·  Selection  ·  Copy", x + w - 184.0, one.y, 174.0, one.h, look.secondary, false) }
+            }
+            _ => paint_text(mut v, s, r, one, x, look)
+        }
+    }
+}
+
+priv fn paint_text<Msg>(mut v: ui.View<Msg>, s: List, r: Row, one: Shown, x: f32, look: kit.Palette) {
+    let part = r.parts[one.spot.part]
+    let line = r.shape.line()
+    let y = one.y + if one.spot.part == 0 { r.shape.above() } else { 0.0 }
+    let left = x + r.lead()
+    if r.quote > 0 {
+        let top = one.y + if one.spot.part == 0 { 3.0 } else { 0.0 }
+        box(mut v, x, top, 2.0, one.y + one.h - top - if one.spot.part + 1 == r.parts.len() { 3.0 } else { 0.0 }, look.separator)
+    }
+    if r.marker != "" && one.spot.part == 0 { label(mut v, r.marker, left - (if r.shape is .Code { 12.0 } else { 0.0 }) - 17.0, y, 17.0, line, look.secondary, false) }
+    let value = r.text[part.start.to_u64()..part.end.to_u64()]
+    let base = baseline(0.0, line, r.shape.font().size_pt)
+    let picked = s.picked(one.spot.row, part)
+    for l in one.text.lines {
+        if picked is .Some((a, b)) && a < l.end && b > l.start {
+            let from = if a <= l.start { 0.0 } else { v.rich_x(one.text, value, one.spans, l, a) }
+            let to = if b >= l.end { l.w } else { v.rich_x(one.text, value, one.spans, l, b) }
+            box(mut v, left + from, y, to - from, line, look.selected_text(true))
+        }
+        for k in l.first.to_u64()..l.last.to_u64() {
+            let run = one.text.runs[k]
+            let span = one.spans[run.span.to_u64()]
+            let color = ink(span.mark, look)
+            words(mut v, value[run.start.to_u64()..run.end.to_u64()], left + run.x, y + base, run.w, span.font, color)
+            if span.mark & STRIKE != 0 { box(mut v, left + run.x, y + base - 4.0, run.w, 1.0, color) }
+        }
+        y += line
+    }
+}
+
+/// The selected bytes of a part, counted from its start.
+priv fn List.picked(s: List, row: u64, part: Part) -> Option<(u32, u32)> {
+    let .Some((a, b)) = s.selection else { return .None }
+    let (from, to) = if b.before(a) { (b, a) } else { (a, b) }
+    if row < from.row || row > to.row { return .None }
+    let start = if row == from.row { from.byte.to_u32() } else { 0 }
+    let end = if row == to.row { to.byte.to_u32() } else { part.end }
+    if end <= part.start || start >= part.end || end <= start { return .None }
+    .Some((if start > part.start { start - part.start } else { 0 }, std.num.min(end, part.end) - part.start))
+}

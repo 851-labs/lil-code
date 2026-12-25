@@ -1,0 +1,9 @@
+# The streams with Auto Scroll, then a scroll through the history and the 10,000 lines.
+0.8 press Start
+1.0 press Automatically scroll with live output
+5.0 move 760 400
+5.0 wheel 0 -3000 1.5
+6.8 press 10k lines
+7.2 wheel 0 2500 1.5
+9.0 press Latest
+9.4 press Stop

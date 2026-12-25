@@ -1,0 +1,222 @@
+/// What the stress test's transcript is made of. A row keeps its text and where its lines start, and
+/// nothing about how it is laid out, so that 20,000 lines cost little until they are seen.
+namespace pixelbook.stress
+
+@derive(Copy, Eq) enum Shape {
+    Text, Heading, Subhead, Code, Rule
+    /// A line that opens and closes the rows inside it.
+    Tool
+    Image, Checks
+}
+
+/// Bytes `start..end` of a row's text: one line of it, or a part of a very long one.
+@derive(Copy) struct Part { start: u32, end: u32 }
+
+struct Row {
+    /// What names the row while the ones around it change.
+    key: str
+    shape: Shape = .Text
+    text: str = ""
+    parts: Vec<Part> = []
+    spans: Vec<ui.RichSpan> = []
+    /// For a code block. Its colors come when it is near the window.
+    language: str = ""
+    colored: bool = true
+    quote: u64 = 0
+    list: u64 = 0
+    marker: str = ""
+    /// How many tools it is inside.
+    depth: u64 = 0
+    open: bool = false
+    inside: Vec<Row> = []
+    /// Tells its laid out lines from those of any other row.
+    id: u64 = 0
+}
+
+const BODY: f32 = 14.0
+const CODE: f32 = 12.5
+const SMALL: f32 = 12.0
+/// Between the window's edge and the rows.
+const MARGIN: f32 = 18.0
+const INDENT: f32 = 15.0
+
+fn Shape.has_text(s: Shape) -> bool { s is .Text | .Heading | .Subhead | .Code }
+fn Shape.line(s: Shape) -> f32 { match s { .Heading => 28.0, .Subhead => 24.0, .Code => 19.0, .Rule => 1.0, _ => 21.0 } }
+fn Shape.above(s: Shape) -> f32 { match s { .Code => 12.0, .Text | .Heading | .Subhead | .Rule => 4.0, _ => 0.0 } }
+fn Shape.below(s: Shape) -> f32 { match s { .Code => 14.0, .Text | .Heading | .Subhead | .Rule => 5.0, _ => 0.0 } }
+fn Shape.font(s: Shape) -> ui.Font {
+    match s {
+        .Heading => ui.Font.sized(18.0, ui.FACE_SEMIBOLD)
+        .Subhead => ui.Font.sized(15.0, ui.FACE_SEMIBOLD)
+        .Code => ui.Font.sized(CODE, ui.FACE_MONO)
+        _ => ui.Font.sized(BODY, ui.FACE_REGULAR)
+    }
+}
+
+fn Row.x(r: Row) -> f32 { MARGIN + std.num.min(r.depth, 5).to_f32() * INDENT }
+fn Row.width(r: Row, w: f32) -> f32 { std.f32.max(60.0, w - r.x() - MARGIN) }
+/// How far in the text starts, from the row's left.
+fn Row.lead(r: Row) -> f32 { std.num.min(r.quote, 4).to_f32() * 14.0 + std.num.min(r.list, 5).to_f32() * 18.0 + if r.shape is .Code { 12.0 } else { 0.0 } }
+/// The room for a line of its text in a window `w` wide.
+fn Row.room(r: Row, w: f32) -> f32 { std.f32.max(1.0, r.width(w) - r.lead() - if r.shape is .Code { 12.0 } else { 0.0 }) }
+
+// A color travels in `RichSpan.mark`, with a flag for a line through the text.
+const LABEL: u32 = 0
+const SECONDARY: u32 = 1
+const LINK: u32 = 2
+const FIRST_ROLE: u32 = 3
+const STRIKE: u32 = 16
+fn role_mark(r: text.HighlightRole) -> u32 {
+    match r { .Plain => LABEL, .Keyword => 3, .String => 4, .Number => 5, .Type => 6, .Call => 7, .Comment => 8 }
+}
+fn ink(mark: u32, p: kit.Palette) -> ui.Color {
+    match mark & 15 { 0 => p.label, 1 | 8 => p.secondary, 2 => p.link, 3 => p.pink, 4 => p.red, 5 => p.blue, 6 => p.cyan, _ => p.purple }
+}
+
+fn plain(key: str, words: str) -> Row {
+    let n = words.len().to_u32()
+    Row { key: key.clone(), text: words.clone(), parts: parts_of(words), spans: [ui.RichSpan { end: n, font: Shape.Text.font() }] }
+}
+fn tool(key: str, title: str, move inside: Vec<Row>, open: bool = false) -> Row { Row { key: key.clone(), shape: .Tool, text: title.clone(), inside, open } }
+
+/// Splits a text into its lines, and a line that never ends into parts at its spaces.
+fn parts_of(words: str) -> Vec<Part> {
+    let b: [u8] = words
+    let out: Vec<Part> = []
+    let start: u64 = 0
+    while start <= b.len {
+        let end = std.bytes.find_byte(b, start, b.len, '\n')
+        let from = start
+        while end - from > LONGEST {
+            let to = words.floor_char_boundary(from + LONGEST)
+            let space = to
+            while space > to - 64 && b[space - 1] != 32 { space -= 1 }
+            if space > to - 64 { to = space }
+            out.push(Part { start: from.to_u32(), end: to.to_u32() })
+            from = to
+        }
+        if from < end || start == end { out.push(Part { start: from.to_u32(), end: end.to_u32() }) }
+        start = end + 1
+    }
+    out
+}
+const LONGEST: u64 = 384
+
+/// Where UTF-16 units, which the Markdown parser counts in, fall in the bytes.
+struct Units { at: Vec<u32> = [] }
+fn Units.of(b: [u8]) -> Units {
+    if !b.any({ c => c >= 0x80 }) { return Units {} }
+    let u = Units { at: Vec.with_capacity<u32>(b.len + 1) }
+    for i in 0..b.len {
+        if b[i] & 0xc0 != 0x80 { u.at.push(i.to_u32()) }
+        if b[i] >= 0xf0 { u.at.push(i.to_u32()) }
+    }
+    u.at.push(b.len.to_u32())
+    move u
+}
+fn Units.byte(u: Units, unit: u64) -> u64 { if u.at.is_empty() { unit } else { u.at[std.num.min(unit, u.at.len() - 1)].to_u64() } }
+
+/// The rows of a parsed reply from block `block` on. Its inline styles before `span` belong to the ones
+/// left out. `before` counts the blocks that were read earlier.
+fn markdown(name: str, doc: text.MarkdownDocument, block: u64, span: u64, before: u64 = 0) -> Vec<Row> {
+    let units = Units.of(doc.text)
+    let low = span
+    let out: Vec<Row> = []
+    for i in block..doc.blocks.len() {
+        let b = doc.blocks[i]
+        let end = b.range.end()
+        let r = Row { key: "$name/${before + i}", text: doc.text[units.byte(b.range.start)..units.byte(end)].clone(), quote: b.quote_depth, list: b.list_depth }
+        let font = Shape.Text.font()
+        match b.kind {
+            .Heading { level } => { r.shape = if level <= 2 { .Heading } else { .Subhead } }
+            .Code { language, .. } => { r.shape = .Code; r.language = language.clone(); r.colored = language.is_empty() }
+            .TableRow { header, .. } => { if header { font = ui.Font.sized(BODY, ui.FACE_SEMIBOLD) } }
+            .ThematicBreak => { r.shape = .Rule }
+            .Paragraph => {}
+        }
+        if !(r.shape is .Text) { font = r.shape.font() }
+        r.marker = match b.task_checked { .Some(done) => if done { "☑" } else { "☐" }, .None => b.list_marker.clone() }
+        let high = low
+        while high < doc.inlines.len() && doc.inlines[high].range.start < end { high += 1 }
+        let base = ui.RichSpan { end: r.text.len().to_u32(), font, mark: if b.quote_depth > 0 { SECONDARY } else { LABEL } }
+        r.spans = styled(doc, units, b.range, low, high, base)
+        low = high
+        r.parts = if r.shape is .Rule { [Part { start: 0, end: 0 }] } else { parts_of(r.text) }
+        out.push(move r)
+    }
+    out
+}
+
+/// `base` cut where the inline styles `low..high` start and end.
+priv fn styled(doc: text.MarkdownDocument, units: Units, range: text.Range, low: u64, high: u64, base: ui.RichSpan) -> Vec<ui.RichSpan> {
+    if low == high { return [base] }
+    let cuts: Vec<u64> = [range.end()]
+    for i in low..high {
+        let s = doc.inlines[i].range
+        if s.start > range.start { cuts.push(s.start) }
+        if s.end() < range.end() { cuts.push(s.end()) }
+    }
+    cuts.sort()
+    let first = units.byte(range.start)
+    let out: Vec<ui.RichSpan> = []
+    let at = range.start
+    for cut in cuts {
+        if cut <= at { continue }
+        let span = ui.RichSpan { end: (units.byte(cut) - first).to_u32(), ..base }
+        let strong = false
+        let lean = false
+        let mono = false
+        for i in low..high {
+            let one = doc.inlines[i]
+            if at < one.range.start || at >= one.range.end() { continue }
+            match one.kind {
+                .Strong => { strong = true }
+                .Emphasis => { lean = true }
+                .Code => { mono = true }
+                .Strikethrough => { span.mark = span.mark | STRIKE }
+                .Link { .. } => { span.mark = (span.mark & STRIKE) | LINK }
+            }
+        }
+        if mono { span.font = Shape.Code.font() }
+        else if strong || lean { span.font = ui.Font.sized(BODY, if lean { if strong { ui.FACE_BOLD_ITALIC } else { ui.FACE_ITALIC } } else { ui.FACE_SEMIBOLD }) }
+        out.push(span)
+        at = cut
+    }
+    out
+}
+
+/// Colors a code block.
+fn Row.color(mut r: Row) {
+    r.colored = true
+    let units = Units.of(r.text)
+    let font = r.shape.font()
+    let out: Vec<ui.RichSpan> = []
+    let at: u64 = 0
+    for h in text.highlight(r.text, r.language) {
+        let start = units.byte(h.range.start)
+        let end = units.byte(h.range.end())
+        if start > at { out.push(ui.RichSpan { end: start.to_u32(), font }) }
+        out.push(ui.RichSpan { end: end.to_u32(), font, mark: role_mark(h.role) })
+        at = end
+    }
+    if at < r.text.len() { out.push(ui.RichSpan { end: r.text.len().to_u32(), font }) }
+    r.spans = move out
+}
+
+/// The spans of one part, counted from its start.
+fn Row.spans_in(r: Row, part: Part) -> Vec<ui.RichSpan> {
+    let low: u64 = 0
+    let high = r.spans.len()
+    while low < high {
+        let mid = (low + high) / 2
+        if r.spans[mid].end <= part.start { low = mid + 1 } else { high = mid }
+    }
+    let out: Vec<ui.RichSpan> = []
+    while low < r.spans.len() {
+        let s = r.spans[low]
+        out.push(ui.RichSpan { end: std.num.min(s.end, part.end) - part.start, ..s })
+        if s.end >= part.end { break }
+        low += 1
+    }
+    out
+}

@@ -1,0 +1,236 @@
+/// The transcript of the stress test: where the reader is, what is selected, and how rows change without
+/// moving what is being read. Heights out of sight are guesses. `plan.blood` lays out what is near.
+namespace pixelbook.stress
+
+/// A place in the rows: `within` points below the top of a part.
+@derive(Copy, Eq) struct Spot { row: u64, part: u64 = 0, within: f32 = 0.0 }
+@derive(Copy, Eq) enum At { End, Row(Spot) }
+
+/// A place in the text of a row.
+@derive(Copy, Eq) struct Pos { row: u64, byte: u64 }
+fn Pos.before(a: Pos, b: Pos) -> bool { a.row < b.row || a.row == b.row && a.byte < b.byte }
+
+struct List {
+    rows: Vec<Row> = []
+    /// The first piece of each row, and one more for the end. A piece is one part of a row.
+    first: Vec<u64> = [0]
+    /// The guessed height above each piece.
+    above: Vec<f32> = [0.0]
+    /// Where the reply starts, and its rows.
+    reply_at: u64 = 0
+    reply_n: u64 = 0
+    doc: Option<text.MarkdownDocument> = .None
+    at: At = .End
+    selection: Option<(Pos, Pos)> = .None
+    next_id: u64 = 1
+    /// The bytes and rows at the start of the reply that nothing can change any more.
+    settled_bytes: u64 = 0
+    settled_rows: u64 = 0
+    /// Whether unchanged blocks and laid out lines are used again.
+    caching: bool = true
+    /// The image has been painted once.
+    loaded: bool = false
+}
+
+fn List.sample() -> List {
+    let s = List {}
+    let rows = history()
+    for r in move rows { s.push(move r) }
+    s.reply_at = s.rows.len()
+    let after = continuation()
+    for r in move after { s.push(move r) }
+    s.write(PREVIEW)
+    move s
+}
+
+fn Row.guess(r: Row, k: u64, loaded: bool) -> f32 {
+    match r.shape {
+        .Tool => 32.0
+        .Checks => 44.0
+        .Image => if loaded { 120.0 } else { 48.0 }
+        _ => r.shape.line() + (if k == 0 { r.shape.above() } else { 0.0 }) + if k + 1 >= r.parts.len() { r.shape.below() } else { 0.0 }
+    }
+}
+fn Row.pieces(r: Row) -> u64 { std.num.max(1, r.parts.len()) }
+
+/// Adds a row, and those inside it when it is open.
+fn List.push(mut s: List, move r: Row) {
+    r.id = s.next_id
+    s.next_id += 1
+    let inside = if r.open { s.inside(r) } else { [] }
+    let n = r.pieces()
+    let last = s.above.len() - 1
+    let y = s.above[last]
+    for k in 0..n { y += r.guess(k, s.loaded); s.above.push(y) }
+    s.first.push(s.first[s.rows.len()] + n)
+    s.rows.push(move r)
+    for c in move inside { s.push(move c) }
+}
+priv fn List.inside(s: List, r: Row) -> Vec<Row> { [Row { depth: r.depth + 1, ..c.clone() } for c in r.inside] }
+
+/// Takes away the rows from `from` on.
+priv fn List.cut(mut s: List, from: u64) -> Vec<Row> {
+    let rest: Vec<Row> = []
+    while s.rows.len() > from { rest.push(try { s.rows.pop()? } catch { std.NotFound { .. } => break }) }
+    rest.reverse()
+    s.first.truncate(from + 1)
+    s.above.truncate(s.first[from] + 1)
+    rest
+}
+/// Puts back rows that were cut, as they are. The ones inside an open tool are among them.
+priv fn List.restore(mut s: List, move rows: Vec<Row>) {
+    for r in move rows {
+        let y = s.above[s.above.len() - 1]
+        for k in 0..r.pieces() { y += r.guess(k, s.loaded); s.above.push(y) }
+        s.first.push(s.first[s.rows.len()] + r.pieces())
+        s.rows.push(move r)
+    }
+}
+
+/// Shows `source` as the reply. Rows that stay the same keep their colors and lines, and what comes
+/// before the last headings can't change any more, so that it isn't read again. Without caching
+/// everything is.
+fn List.write(mut s: List, source: [u8]) {
+    if !s.caching { s.settled_bytes = 0; s.settled_rows = 0; s.doc = .None }
+    let (bytes, blocks) = (s.settled_bytes, s.settled_rows)
+    let doc = text.MarkdownDocument.parse(std.text.from_utf8_lossy(source[bytes..]))
+    let same = if s.doc is .Some(old) { doc.shared_prefix(old) } else { text.SharedPrefix { blocks: 0, spans: 0 } }
+    let tail = s.cut(s.reply_at + s.reply_n)
+    let _ = s.cut(s.reply_at + blocks + same.blocks)
+    let fresh = markdown("live", doc, same.blocks, same.spans, blocks)
+    for r in move fresh { s.push(move r) }
+    let old_end = s.reply_at + s.reply_n
+    s.reply_n = s.rows.len() - s.reply_at
+    s.restore(move tail)
+    // What is under the reply keeps its place in the text.
+    let end = s.reply_at + s.reply_n
+    if s.at is .Row(spot) { s.at = .Row(Spot { row: moved(spot.row, old_end, end), ..spot }) }
+    if s.selection is .Some((a, b)) { s.selection = .Some((Pos { row: moved(a.row, old_end, end), ..a }, Pos { row: moved(b.row, old_end, end), ..b })) }
+    s.doc = .None
+    if s.caching {
+        let (more, n) = settled_in(source[bytes..], doc)
+        if n > 0 { s.settled_bytes = bytes + more; s.settled_rows = blocks + n } else { s.doc = .Some(doc) }
+    }
+    s.keep_inside()
+    s.color_near()
+}
+const SETTLED: u64 = 16
+
+/// How many bytes and blocks come before the last heading, once they are worth leaving out. A `#` inside
+/// a code block is no heading, so what is before it has to read the same by itself.
+priv fn settled_in(source: [u8], doc: text.MarkdownDocument) -> (u64, u64) {
+    if doc.blocks.len() <= SETTLED { return (0, 0) }
+    let at = source.len - 1
+    while at > 0 && !(source[at] == '#' && source[at - 1] == '\n') { at -= 1 }
+    let head = text.MarkdownDocument.parse(std.text.from_utf8_lossy(source[0..at]))
+    let n = head.blocks.len()
+    if n == 0 || n >= doc.blocks.len() || !(doc.blocks[n].kind is .Heading { .. }) || doc.blocks[n - 1].range != head.blocks[n - 1].range { return (0, 0) }
+    (at, n)
+}
+
+/// Where a row is after the reply, which ended at `was`, came to end at `end`.
+priv fn moved(row: u64, was: u64, end: u64) -> u64 { if row >= was { row - was + end } else { std.num.min(row, end) } }
+
+/// Opens or closes a tool.
+fn List.toggle(mut s: List, row: u64) {
+    if row >= s.rows.len() || !(s.rows[row].shape is .Tool) { return }
+    let rest = s.cut(row)
+    let open = !rest[0].open
+    // The rows inside it follow it, and are deeper.
+    let depth = rest[0].depth
+    let n: u64 = 1
+    while n < rest.len() && rest[n].depth > depth { n += 1 }
+    let hidden = n - 1
+    let head = rest[0].clone()
+    head.open = open
+    let before = s.rows.len()
+    s.push(move head)
+    let shown = s.rows.len() - before - 1
+    let left: Vec<Row> = []
+    let i: u64 = 0
+    for r in move rest { if i >= n { left.push(move r) }; i += 1 }
+    s.restore(move left)
+    if row < s.reply_at { s.reply_at = s.reply_at + shown - hidden }
+    if s.at is .Row(spot) {
+        if spot.row > row + hidden { s.at = .Row(Spot { row: spot.row + shown - hidden, ..spot }) }
+        else if spot.row > row { s.at = .Row(Spot { row }) }
+    }
+    if s.selection is .Some((a, b)) { s.selection = .Some((a.past(row, hidden, shown), b.past(row, hidden, shown))) }
+    s.keep_inside()
+}
+
+/// The same place once `hidden` rows after `row` have become `shown`.
+priv fn Pos.past(p: Pos, row: u64, hidden: u64, shown: u64) -> Pos {
+    if p.row > row + hidden { Pos { row: p.row + shown - hidden, ..p } } else if p.row > row { Pos { row, byte: 0 } } else { p }
+}
+
+/// The image is there, and gets its size.
+fn List.load(mut s: List) {
+    s.loaded = true
+    let rest = s.cut(s.reply_at + s.reply_n)
+    s.restore(move rest)
+}
+
+priv fn List.keep_inside(mut s: List) {
+    let last = s.rows.len() - 1
+    if s.at is .Row(spot) {
+        if spot.row > last { s.at = .Row(Spot { row: last }) }
+        else if spot.part >= s.rows[spot.row].pieces() { s.at = .Row(Spot { row: spot.row, part: s.rows[spot.row].pieces() - 1 }) }
+    }
+    if s.selection is .Some((a, b)) {
+        s.selection = .Some((s.fit(a), s.fit(b)))
+    }
+}
+priv fn List.fit(s: List, p: Pos) -> Pos { let row = std.num.min(p.row, s.rows.len() - 1); Pos { row, byte: std.num.min(p.byte, s.rows[row].text.len()) } }
+
+fn List.height(s: List) -> f32 { s.above[s.above.len() - 1] }
+fn List.find(s: List, key: str) -> Option<u64> { s.rows.find_index { r => r.key == key } }
+fn List.piece(s: List, spot: Spot) -> u64 { s.first[spot.row] + spot.part }
+/// The part of a row that piece `i` is.
+fn List.spot(s: List, i: u64) -> Spot {
+    let (low, high): (u64, u64) = (0, s.rows.len())
+    while low + 1 < high {
+        let mid = (low + high) / 2
+        if s.first[mid] <= i { low = mid } else { high = mid }
+    }
+    Spot { row: low, part: i - s.first[low] }
+}
+/// Where the window is once it has moved to `y` of the guessed height.
+fn List.near(s: List, y: f32) -> Spot {
+    let (low, high): (u64, u64) = (0, s.above.len() - 1)
+    while low + 1 < high {
+        let mid = (low + high) / 2
+        if s.above[mid] <= y { low = mid } else { high = mid }
+    }
+    Spot { within: std.f32.max(0.0, y - s.above[low]), ..s.spot(low) }
+}
+
+fn List.jump(mut s: List, key: str, part: u64) {
+    if s.find(key) is .Some(row) { s.at = .Row(Spot { row, part: std.num.min(part, s.rows[row].pieces() - 1) }) }
+    s.color_near()
+}
+
+/// Colors the code that may be drawn soon. A block is colored whole, because a comment can start far above.
+fn List.color_near(mut s: List) {
+    let i = match s.at { .End => s.above.len() - 2, .Row(spot) => s.piece(spot) }
+    let y = s.above[i] + (match s.at { .Row(spot) => spot.within, .End => 0.0 })
+    let row = s.near(std.f32.max(0.0, y - NEAR)).row
+    while row < s.rows.len() && s.above[s.first[row]] < y + NEAR {
+        if !s.rows[row].colored { s.rows[row].color(); s.rows[row].id = s.next_id; s.next_id += 1 }
+        row += 1
+    }
+}
+const NEAR: f32 = 2400.0
+
+/// The selected text, also of rows out of sight.
+fn List.copied(s: List) -> str {
+    let .Some((a, b)) = s.selection else { return "" }
+    let (from, to) = if b.before(a) { (b, a) } else { (a, b) }
+    let out: str = ""
+    for i in from.row..to.row + 1 {
+        let words = s.rows[i].text
+        if i > from.row { out.push("\n") }
+        out.push(words[(if i == from.row { from.byte } else { 0 })..(if i == to.row { to.byte } else { words.len() })])
+    }
+    out
+}
