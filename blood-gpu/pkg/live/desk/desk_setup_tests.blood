@@ -15,10 +15,10 @@ test "choosing a provider that is ready connects it in the window, which then go
     let (d, window, p) = seated([])?
     show_agents(mut d, true)?
     let _ = p.app.perform(.Write("unsent"))
-    let asked = d.handle(window, mut p.app, .Send(.ChooseHarness("codex")), 0)
+    let asked = d.handle(window, mut p.app, .Send(.ChooseHarness(.Codex)), 0)
     assert asked.errands.len() == 1 && asked.errands[0] is .Arrange { job: .ConnectTool(.Codex), .. }
     d.play(window, mut p, [])
-    assert p.app.state.connecting_to == "Codex" && p.app.state.accepts_draft_edits() && !p.app.state.can_send
+    assert p.app.state.connecting_to == .Some(.Codex) && p.app.state.accepts_draft_edits() && !p.app.state.can_send
     let _ = d.hear(.Setup { ticket: ticket_in(asked.errands), answer: .Connected("home") })
     d.play(window, mut p, [])
     assert p.app.state.account_id == "home" && !p.app.state.connecting() && p.app.drafts.input("").text == "unsent"
@@ -27,7 +27,7 @@ test "choosing a provider that is ready connects it in the window, which then go
 test "a provider that isn’t installed opens the accounts panel" {
     let (d, window, p) = seated([])?
     show_agents(mut d, false)?
-    let asked = d.handle(window, mut p.app, .Send(.ChooseHarness("codex")), 0)
+    let asked = d.handle(window, mut p.app, .Send(.ChooseHarness(.Codex)), 0)
     assert asked.errands.is_empty() && asked.deliveries[0] is .Accounts { provider: .Some(.Codex), api: false, .. }
     // Every account of it needs attention too.
     d.play(window, mut p, [])
@@ -45,7 +45,7 @@ test "an account that lost its key is billed again only after a review" {
 test "a window offers the sign-in, and only a button starts, cancels or repeats it" {
     let (d, window, p) = seated([])?
     show_agents(mut d, true)?
-    let asked = d.handle(window, mut p.app, .Send(.ChooseHarness("codex")), 0)
+    let asked = d.handle(window, mut p.app, .Send(.ChooseHarness(.Codex)), 0)
     let _ = d.hear(.Setup { ticket: ticket_in(asked.errands), answer: .Failed { failure: setup(.SignInRequired(.Codex)), stop: "" } })
     d.play(window, mut p, [])
     assert p.app.state.notice == "Sign In to ChatGPT" && p.app.state.recovery == .Some(.SignIn) && !p.app.state.locked

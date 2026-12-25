@@ -81,7 +81,7 @@ pub fn Desk.show(mut d: Desk, window: u64, app: model.App, now: u64) -> (model.C
         state.choosing_project = true
         state.locked = true
     } else if seat.connecting is .Some(provider) {
-        state.connecting_to = provider.title()
+        state.connecting_to = .Some(provider)
         state.locked = true
         state.can_send = false
     } else if seat.trouble is .Some(trouble) && state.recovery != Option.Some(model.Recovery.Reconnect) {

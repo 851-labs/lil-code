@@ -19,7 +19,7 @@ priv fn Writer.follow(mut w: Writer, now: u64) {
     let phase = w.work.app.phase()
     if phase == w.shown { return }
     w.foot = if phase is .Idle { .None } else {
-        let foot = client.transcript.footer(phase, w.work.app.draft().identity.provider, w.work.app.available())
+        let foot = client.transcript.footer(phase, w.work.app.draft().identity.provider.title(), w.work.app.available())
         foot.fade_in(now)
         .Some(move foot)
     }

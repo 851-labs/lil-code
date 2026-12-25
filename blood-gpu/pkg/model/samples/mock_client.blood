@@ -11,9 +11,9 @@ pub struct MockClient {
 }
 
 priv fn sample_accounts() -> Vec<Account> { [
-    Account { id: "work", name: "Work", provider: "Codex", models: ["Standard", "Fast"], connected: [.Mac] }
-    Account { id: "personal", name: "Personal", provider: "Claude", models: ["Balanced", "Quick"], connected: [.Mac, .Mini] }
-    Account { id: "studio", name: "Studio", provider: "Codex", models: ["Standard", "Fast"], connected: [.Mini] }
+    Account { id: "work", name: "Work", provider: .Tool(.Codex), models: ["Standard", "Fast"], connected: [.Mac] }
+    Account { id: "personal", name: "Personal", provider: .Claude, models: ["Balanced", "Quick"], connected: [.Mac, .Mini] }
+    Account { id: "studio", name: "Studio", provider: .Tool(.Codex), models: ["Standard", "Fast"], connected: [.Mini] }
 ] }
 
 pub fn sample_branches(project: str) -> Vec<str> {
@@ -65,7 +65,7 @@ priv fn Script.decided(mut s: Script, decision: Decision) {
 }
 
 priv fn Script.reply(mut s: Script, turn: Turn) {
-    let codex = turn.input.identity.provider == "Codex"
+    let codex = turn.input.identity.provider == .Tool(.Codex)
     let asks = turn.input.access == Access.Ask
     s.look_around(turn.project, codex)
     let words = [word.clone() for word in turn.input.text.replace("\n", " ").replace("\t", " ").split(" ") if !word.is_empty()]

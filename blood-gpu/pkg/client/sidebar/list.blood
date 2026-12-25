@@ -1,10 +1,6 @@
 /// The rows as `kit`'s navigation list shows them, and what the sidebar does when it asks for something.
 namespace client.sidebar
 
-/// The symbol of a harness, or a bubble for one without.
-pub fn harness_symbol(provider: str) -> str {
-    match provider { "Codex" => "HarnessCodex", "Claude" | "Claude Code" => "HarnessClaudeCode", _ => "bubble.left" }
-}
 
 /// A group, or a conversation in the group `parent`. `edits` is whether it can be moved and archived.
 fn item_of(r: model.SidebarRow, parent: str, edits: bool) -> kit.navigation.Item {
@@ -17,7 +13,7 @@ fn item_of(r: model.SidebarRow, parent: str, edits: bool) -> kit.navigation.Item
         if !group.is_section() { look.parent = model.SidebarItem.Group(.Main).key() }
         return look
     }
-    look.symbol = harness_symbol(r.harness)
+    look.symbol = r.harness.symbol_or("bubble.left")
     look.indicator = r.symbol.clone()
     look.indicator_ink = match r.status { .Streaming | .Unread => .Accent, .Approval | .Question => .Orange, .Failure => .Red, _ => .Quiet }
     if r.subtitle.is_empty() { look.detail = r.detail.clone() } else { look.subtitle = if r.detail.is_empty() { r.subtitle.clone() } else { "${r.subtitle} · ${r.detail}" } }

@@ -24,9 +24,10 @@ pub fn Workspace.show(w: Workspace, scope: WindowScope, now: u64) -> model.Conne
     let account = if open is .Some(t) { t.account_id.clone() ?? "" } else { scope.account.clone() }
     let record = w.accounts.find({ a => a.account_id == account })
     let subscription = record is .Some(a) && a.auth == "subscription"
+    let agent = if record is .Some(a) { a.agent.clone() } else if open is .Some(t) { t.agent.clone() } else { "" }
     let s = model.ConnectedState {
         project: w.project_name(project), project_id: project.clone(), account_id: account.clone(), subscription
-        provider: if record is .Some(a) { agent_title(a.agent) } else if open is .Some(t) { agent_title(t.agent) } else { "" }
+        provider: model.Provider.from_agent(agent)
         account_name: if record is .Some(a) { a.name.clone() } else { "" }
         projects: [model.Project { id: p.project_id.clone(), name: p.name.clone(), path: p.path.clone() ?? "" } for p in w.projects if w.can_use(p)]
         accounts: [w.connected(a) for a in w.accounts], harnesses: w.harnesses(), directory: .Some(w.directory())
@@ -39,7 +40,7 @@ pub fn Workspace.show(w: Workspace, scope: WindowScope, now: u64) -> model.Conne
         s.project_available = w.phase is .Ready && w.can_use(p)
         s.project_binding = w.binding(project)
     } else { s.project_available = project.is_empty() }
-    let agent = if open is .Some(t) { t.agent.clone() } else if record is .Some(a) { a.agent.clone() } else { "" }
+    if open is .Some(t) { agent = t.agent.clone() }
     for t in w.threads {
         if t.archived && t.thread_id != scope.selected || t.owner_id != w.device_id || (t.project_id.clone() ?? "") != project { continue }
         if (t.account_id ?? "") == account && t.agent == agent { s.threads.push(w.row(t, scope.selected, subscription, now)) }
@@ -68,7 +69,7 @@ priv fn Workspace.add_elsewhere(w: Workspace, mut s: model.ConnectedState, now: 
     for t in w.threads {
         if s.threads.find_index({ r => r.id == t.thread_id }) is .Some(_) { continue }
         let owner = if w.accounts.find({ a => a.account_id == (t.account_id ?? "") }) is .Some(a) { w.connected(a) } else {
-            model.ConnectedAccount { id: t.account_id.clone() ?? "", name: "Unavailable account", provider: agent_title(t.agent) }
+            model.ConnectedAccount { id: t.account_id.clone() ?? "", name: "Unavailable account", provider: model.Provider.from_agent(t.agent) }
         }
         s.threads.push(model.ConversationRow {
             id: t.thread_id.clone(), title: t.title.clone(), model: t.model.clone() ?? "Default", pinned: t.pinned, age: age(t.updated_at, now)
@@ -91,22 +92,19 @@ fn Workspace.harnesses(w: Workspace) -> Vec<model.Harness> {
     for provider in model.LocalProvider.all() {
         let Option.Some(a) = w.agents.find({ a => a.agent == provider.id() && a.requires_account }) else { continue }
         let setup = if !a.available { model.HarnessSetup.Install } else if provider.supports_subscription() { model.HarnessSetup.Subscription } else { model.HarnessSetup.Key }
-        out.push(model.Harness { id: provider.id(), name: provider.title(), setup })
+        out.push(model.Harness { tool: provider, setup })
     }
     out
 }
 fn Workspace.connected(w: Workspace, a: AccountRecord) -> model.ConnectedAccount {
     let subscription = a.auth == "subscription"
-    let runs = !(w.harnesses().find({ h => h.id == a.agent }) is .Some(h) && h.setup is .Install)
+    let runs = !(w.harnesses().find({ h => h.tool.id() == a.agent }) is .Some(h) && h.setup is .Install)
     model.ConnectedAccount {
-        id: a.account_id.clone(), name: a.name.clone(), provider: agent_title(a.agent), subscription
+        id: a.account_id.clone(), name: a.name.clone(), provider: model.Provider.from_agent(a.agent), subscription
         needs_connection: !runs || a.credential_status != (if subscription { "localLogin" } else { "apiKey" })
     }
 }
 
-pub fn agent_title(agent: str) -> str {
-    match agent { "codex" => "Codex", "claude" => "Claude Code", "opencode" => "OpenCode", _ => agent.clone() }
-}
 
 priv fn Workspace.row(w: Workspace, t: ThreadRecord, selected: str, subscription: bool, now: u64) -> model.ConversationRow {
     let page = w.transcripts.get_cloned(t.thread_id)

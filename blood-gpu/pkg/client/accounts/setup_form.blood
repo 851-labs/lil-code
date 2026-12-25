@@ -62,7 +62,7 @@ priv fn Setup.methods(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>
     let all = model.SetupMethod.all()
     let items: Vec<kit.Segment> = []
     for m in all {
-        let symbol = if m.uses_api { "key" } else if m.provider == model.LocalProvider.Codex { "HarnessCodex" } else { "HarnessClaudeCode" }
+        let symbol = if m.uses_api { "key" } else { model.Provider.Tool(m.provider).symbol_or("key") }
         items.push(kit.Segment { title: m.title(), symbol })
     }
     let look = kit.Segmented { size: .Large, w, use: kit.Use { enabled: s.state.can_choose_provider() } }

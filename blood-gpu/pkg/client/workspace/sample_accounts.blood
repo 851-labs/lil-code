@@ -1,15 +1,15 @@
 /// The accounts, tools and folders of the sample workspaces.
 namespace client.workspace
 
-pub fn codex_account() -> model.ConnectedAccount { model.ConnectedAccount { id: "codex", name: "Codex", provider: "Codex", subscription: true } }
-pub fn claude_account() -> model.ConnectedAccount { model.ConnectedAccount { id: "claude", name: "Claude Code", provider: "Claude Code", subscription: true } }
+pub fn codex_account() -> model.ConnectedAccount { model.ConnectedAccount { id: "codex", name: "Codex", provider: .Tool(.Codex), subscription: true } }
+pub fn claude_account() -> model.ConnectedAccount { model.ConnectedAccount { id: "claude", name: "Claude Code", provider: .Tool(.Claude), subscription: true } }
 /// An account that pays per message.
-pub fn api_account() -> model.ConnectedAccount { model.ConnectedAccount { id: "api", name: "Studio", provider: "Codex" } }
+pub fn api_account() -> model.ConnectedAccount { model.ConnectedAccount { id: "api", name: "Studio", provider: .Tool(.Codex) } }
 
 fn sample_harnesses() -> Vec<model.Harness> { [
-    model.Harness { id: "codex", name: "Codex", setup: .Subscription }
-    model.Harness { id: "claude", name: "Claude Code", setup: .Subscription }
-    model.Harness { id: "opencode", name: "OpenCode", setup: .Key }
+    model.Harness { tool: .Codex, setup: .Subscription }
+    model.Harness { tool: .Claude, setup: .Subscription }
+    model.Harness { tool: .OpenCode, setup: .Key }
 ] }
 
 pub fn fieldbook() -> model.Project { model.Project { id: "work", name: "Fieldbook", path: "/Samples/Work/Fieldbook" } }

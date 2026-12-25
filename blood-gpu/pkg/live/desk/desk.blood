@@ -195,7 +195,7 @@ priv fn Desk.intend(mut d: Desk, i: u64, mut app: model.App, intent: model.Windo
     if intent is .Recover(.Setup) | .AddAccount { return Handled { deliveries: [.Accounts { window: d.windows[i].id, provider: d.windows[i].troubled(), api: false }] } }
     if d.windows[i].is_moving() || d.windows[i].is_waiting() { return Handled {} }
     match intent {
-        .ChooseHarness(id) => return d.choose_harness(i, model.LocalProvider.find(id))
+        .ChooseHarness(id) => return d.choose_harness(i, .Some(id))
         .ChooseAccount(id) if d.needs_repair(id) => return d.repair(i, id)
         .Recover(.SignIn) => return d.start_sign_in(i)
 

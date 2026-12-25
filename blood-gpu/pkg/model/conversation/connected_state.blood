@@ -5,13 +5,13 @@ namespace model
 @derive(Eq) pub struct Project { pub id: str, pub name: str, pub path: str }
 
 /// A supported tool can be chosen before it has an account on this Mac.
-@derive(Eq) pub struct Harness { pub id: str, pub name: str, pub setup: HarnessSetup }
+@derive(Copy, Eq) pub struct Harness { pub tool: LocalProvider, pub setup: HarnessSetup }
 @derive(Copy, Eq) pub enum HarnessSetup { Subscription, Key, Install }
 
 @derive(Eq) pub struct ConnectedAccount {
     pub id: str = ""
     pub name: str = ""
-    pub provider: str = ""
+    pub provider: Provider = Provider.Other("")
     pub subscription: bool = false
     pub needs_connection: bool = false
 }
@@ -64,7 +64,7 @@ pub struct ConversationRow {
 
 pub struct ConnectedState {
     pub project: str = ""
-    pub provider: str = ""
+    pub provider: Provider = Provider.Other("")
     pub account_id: str = ""
     pub account_name: str = ""
     pub subscription: bool = true
@@ -95,21 +95,22 @@ pub struct ConnectedState {
     pub can_decide: bool = false
     pub has_older: bool = false
     /// The provider being verified. Until it is, only the unsent draft can change.
-    pub connecting_to: str = ""
+    pub connecting_to: Option<LocalProvider> = .None
     pub choosing_project: bool = false
     pub locked: bool = false
     pub notice: str = ""
     pub recovery: Option<Recovery> = .None
 }
 
-pub fn ConnectedState.connecting(s: ConnectedState) -> bool { !s.connecting_to.is_empty() }
+pub fn ConnectedState.connecting(s: ConnectedState) -> bool { s.connecting_to is .Some(_) }
 pub fn ConnectedState.has_account(s: ConnectedState) -> bool { !s.account_id.is_empty() && !s.connecting() }
 pub fn ConnectedState.accepts_draft_edits(s: ConnectedState) -> bool { !s.locked || s.connecting() || s.choosing_project }
 pub fn ConnectedState.can_choose_access(s: ConnectedState) -> bool {
     !s.project_id.is_empty() && s.project_available && !s.locked && !s.browsing
 }
 pub fn ConnectedState.subscription_name(s: ConnectedState) -> str {
-    if s.provider == s.account_name { s.provider.clone() } else { "${s.provider} · ${s.account_name}" }
+    let provider = s.provider.title()
+    if provider == s.account_name { provider } else { "$provider · ${s.account_name}" }
 }
 
 pub fn ConnectedState.show_archived_conversation(mut s: ConnectedState) {
@@ -144,7 +145,7 @@ pub fn ConnectedState.editor_scope(s: ConnectedState) -> EditorScope {
     ChooseProject(str)
     AddProject
     ChooseAccount(str)
-    ChooseHarness(str)
+    ChooseHarness(LocalProvider)
     AddAccount
     Select(str)
     LoadOlder(str)

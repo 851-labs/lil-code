@@ -2,7 +2,7 @@ namespace model
 
 /// Nine conversations on two hosts and in two projects called Notes.
 fn directory_state(grouping: SidebarGrouping) -> ConnectedState {
-    let state = ConnectedState { project: "No project", provider: "Codex", account_id: "one", account_name: "Home", projects: [
+    let state = ConnectedState { project: "No project", provider: .Tool(.Codex), account_id: "one", account_name: "Home", projects: [
         Project { id: "one", name: "Notes", path: "/Personal/Clients/Notes" }
         Project { id: "two", name: "Notes", path: "/Work/Clients/Notes" }
         Project { id: "three", name: "Chats", path: "/Work/Chats" }
@@ -16,7 +16,7 @@ fn directory_state(grouping: SidebarGrouping) -> ConnectedState {
             id: "t$i", title: "Thread $i", archived: i == 0
             owner_id: if remote { "remote-id" } else { "mac" }, host: if remote { "Host 1" } else { "This Mac" }
             project_id: if loose { "" } else if remote { "one" } else { "two" }, project: if loose { NO_PROJECT } else { "Notes" }
-            account_id: "one", provider: if remote { "Claude Code" } else { "Codex" }
+            account_id: "one", provider: .Tool(if remote { .Claude } else { .Codex })
         })
     }
     state.directory = .Some(ConversationDirectory { device_id: "mac", reader_id: "reader", grouping, entries, pinned: ["t4", "t1", "t0"], sections: [
@@ -38,7 +38,7 @@ test "grouping keeps the server's order and tells projects and hosts apart" {
     assert rows[rows.len() - 1].title == "Thread 0" && rows[rows.len() - 1].archived
     assert rows.find_index({ r => r.item == SidebarItem.Group(.Host("remote-id")) && r.title == "Host 1" }).is_some()
     assert rows.find_index({ r => r.help().contains("remote-id") }).is_none()
-    assert rows[1].harness == "Claude Code"
+    assert rows[1].harness == .Tool(.Claude)
 }
 
 test "a directory edit fits or changes nothing" {

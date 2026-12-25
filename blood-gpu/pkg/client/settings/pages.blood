@@ -21,7 +21,7 @@ fn Settings.general(s: Settings, app: model.App, p: kit.Palette, w: f32, mut v: 
             kit.form_value(mut v, "project", "Project", app.project, true, p)
             kit.form_value(mut v, "host", "Host", identity.host.name(), false, p)
             kit.form_row(mut v, "account", "Account", "", false, p) { mut v =>
-                kit.button(mut v, "manage", "$account · ${identity.provider}", kit.Button { symbol: "chevron.forward", symbol_after: true, name: "Manage $account in Accounts" }, p, .Manage)
+                kit.button(mut v, "manage", "$account · ${identity.provider.title()}", kit.Button { symbol: "chevron.forward", symbol_after: true, name: "Manage $account in Accounts" }, p, .Manage)
                 kit.tip(mut v, "manage", s.tips, "Manage accounts") { move m => .Tip(move m) }
             }
         }

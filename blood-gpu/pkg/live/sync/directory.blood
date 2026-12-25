@@ -29,7 +29,7 @@ priv fn Workspace.entry(w: Workspace, t: ThreadRecord, hosts: Vec<str>) -> model
     model.DirectoryEntry {
         id: t.thread_id.clone(), owner_id: t.owner_id.clone(), host, project_id: project.clone()
         project: if project.is_empty() { "No Project" } else { w.project_name(project) }
-        account_id: t.account_id.clone() ?? "", provider: agent_title(t.agent), title: t.title.clone(), archived: t.archived
+        account_id: t.account_id.clone() ?? "", provider: model.Provider.from_agent(t.agent), title: t.title.clone(), archived: t.archived
         can_resume: t.owner_id == w.device_id && trusted && known && t.imported == "null" && !t.archived
         updated_at: t.updated_at, working: t.state() is .Running | .Stopping, waiting: t.state() is .Waiting
         worktree: t.location.kind == "newWorktree"

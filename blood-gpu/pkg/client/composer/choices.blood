@@ -31,19 +31,15 @@ fn access_named(name: str) -> Option<model.Access> {
     .None
 }
 
-@derive(Eq) struct ModelMenu { provider: str, models: Vec<str>, selected: str, enabled: bool }
+@derive(Eq) struct ModelMenu { provider: model.Provider, models: Vec<str>, selected: str, enabled: bool }
 
 fn ModelMenu.options(m: ModelMenu) -> Vec<Choice> {
-    let symbol = provider_symbol(m.provider, "cpu")
-    [Choice { section: m.provider.clone(), ..Choice.new(name, name, symbol) } for name in m.models]
+    let symbol = m.provider.symbol_or("cpu")
+    [Choice { section: m.provider.title(), ..Choice.new(name, name, symbol) } for name in m.models]
 }
-fn ModelMenu.help(m: ModelMenu) -> str { "Choose a ${m.provider} model" }
-fn ModelMenu.title(m: ModelMenu, compact: bool) -> str { if compact { m.selected.clone() } else { "${m.provider} · ${m.selected}" } }
+fn ModelMenu.help(m: ModelMenu) -> str { "Choose a ${m.provider.title()} model" }
+fn ModelMenu.title(m: ModelMenu, compact: bool) -> str { if compact { m.selected.clone() } else { "${m.provider.title()} · ${m.selected}" } }
 
-/// A harness's mark, or a system symbol when it has none.
-fn provider_symbol(provider: str, other: str) -> str {
-    match provider { "Codex" => "HarnessCodex", "Claude" | "Claude Code" => "HarnessClaudeCode", _ => other.clone() }
-}
 
 fn composer_choices(app: model.App) -> Choices {
     let draft = app.draft()

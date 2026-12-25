@@ -70,7 +70,7 @@ test "real server: a folder is added once, and noticed when it is replaced" {
 /// The key opens nothing, and the program does nothing.
 priv fn add_a_key(l: Link, home: str) needs { std.sys.Fs, Bell } fails { Failure } {
     let started = l.until() { w => w.phase is .Ready }?
-    assert started.harnesses().find({ h => h.id == "codex" }) is .Some(h) && h.setup is .Install
+    assert started.harnesses().find({ h => h.tool is .Codex }) is .Some(h) && h.setup is .Install
     install("$home/usr/local/bin/codex") ?? fail .Offline
     l.arrange(1, .Survey)
     let .Survey { tools, choice: .None, readable: true } = l.arranged()? else { fail .Unreadable }
@@ -89,7 +89,7 @@ priv fn add_a_key(l: Link, home: str) needs { std.sys.Fs, Bell } fails { Failure
     l.refresh()
     let shown = l.until() { w => w.accounts.len() > started.accounts.len() }?
     let state = shown.show(WindowScope { account: keys[0].id.clone() }, 0)
-    assert state.harnesses.find({ h => h.id == "codex" }) is .Some(h) && h.setup is .Subscription
+    assert state.harnesses.find({ h => h.tool is .Codex }) is .Some(h) && h.setup is .Subscription
     assert state.accounts.find({ a => a.id == keys[0].id }) is .Some(a) && !a.subscription && !a.needs_connection && state.can_send
 }
 test "real server: a key is saved after the server was started again with its program" {

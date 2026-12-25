@@ -4,11 +4,11 @@ namespace client.transcript
 fn stories() -> Vec<model.Conversation> {
     let out = model.sample_history()
     for c in (model.MockClient {}).history { out.push(c.clone()) }
-    for provider in ["Codex", "Claude"] { for access in [model.Access.ReadOnly, .Ask] { for allow in [true, false] { for c in play(provider, access, allow) { out.push(c.clone()) } } } }
+    for provider in [model.Provider.Tool(.Codex), .Claude] { for access in [model.Access.ReadOnly, .Ask] { for allow in [true, false] { for c in play(provider, access, allow) { out.push(c.clone()) } } } }
     out
 }
 /// A turn of the simulated client, as it is after each event.
-fn play(provider: str, access: model.Access, allow: bool) -> Vec<model.Conversation> {
+fn play(provider: model.Provider, access: model.Access, allow: bool) -> Vec<model.Conversation> {
     let c = model.sample_history()[0].clone()
     c.id = "played"
     c.entries = []
@@ -49,7 +49,7 @@ test "every sample conversation shows the rows of its plan" {
 }
 
 test "folding any row shows what the plan shows, and lasts while the model changes" {
-    for provider in ["Codex", "Claude"] {
+    for provider in [model.Provider.Tool(.Codex), .Claude] {
         let s = State { agent: "Codex" }
         let choices = model.TranscriptChoices {}
         let turn: u64 = 0
@@ -72,7 +72,7 @@ test "folding any row shows what the plan shows, and lasts while the model chang
 }
 
 test "an update gives the same rows as opening the conversation again" {
-    for provider in ["Codex", "Claude"] { for allow in [true, false] {
+    for provider in [model.Provider.Tool(.Codex), .Claude] { for allow in [true, false] {
         let s = State { agent: "Codex" }
         let now: u64 = 0
         for c in play(provider, .Ask, allow) {

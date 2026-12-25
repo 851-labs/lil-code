@@ -9,7 +9,7 @@ namespace model
     pub project_id: str = ""
     pub project: str
     pub account_id: str = ""
-    pub provider: str
+    pub provider: Provider
     pub can_resume: bool = true
     pub title: str
     pub archived: bool = false

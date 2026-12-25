@@ -16,7 +16,7 @@ pub fn host_symbol(name: str) -> str {
 @derive(Eq) pub struct Account {
     pub id: str
     pub name: str
-    pub provider: str
+    pub provider: Provider
     pub models: Vec<str>
     pub connected: Vec<Host>
 }
@@ -24,7 +24,7 @@ pub fn host_symbol(name: str) -> str {
 /// The account, host and model a draft will be sent with.
 @derive(Eq) pub struct Identity {
     pub account_id: str = "work"
-    pub provider: str = "Codex"
+    pub provider: Provider = Provider.Tool(.Codex)
     pub host: Host = Host.Mac
     pub model: str = "Standard"
 }

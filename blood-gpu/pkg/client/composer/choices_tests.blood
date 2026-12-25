@@ -4,16 +4,16 @@ namespace client.composer
 fn workspace() -> model.App { model.App.connect(workspace_state(), model.WindowDrafts.new(model.SavedWindow {}, false)) }
 fn workspace_state() -> model.ConnectedState {
     model.ConnectedState {
-        project: "Notes", provider: "Codex", account_id: "a", account_name: "Personal"
+        project: "Notes", provider: .Tool(.Codex), account_id: "a", account_name: "Personal"
         project_id: "one", project_path: "/work/left/Notes"
         accounts: [
-            model.ConnectedAccount { id: "a", name: "Personal", provider: "Codex", subscription: true }
-            model.ConnectedAccount { id: "b", name: "Team", provider: "OpenCode" }
+            model.ConnectedAccount { id: "a", name: "Personal", provider: .Tool(.Codex), subscription: true }
+            model.ConnectedAccount { id: "b", name: "Team", provider: .Tool(.OpenCode) }
         ]
         harnesses: [
-            model.Harness { id: "codex", name: "Codex", setup: .Subscription }
-            model.Harness { id: "opencode", name: "OpenCode", setup: .Key }
-            model.Harness { id: "claude", name: "Claude Code", setup: .Subscription }
+            model.Harness { tool: .Codex, setup: .Subscription }
+            model.Harness { tool: .OpenCode, setup: .Key }
+            model.Harness { tool: .Claude, setup: .Subscription }
         ]
         projects: [
             model.Project { id: "one", name: "Notes", path: "/work/left/Notes" }
@@ -34,7 +34,7 @@ test "Only visible billing sources can be chosen, and stale choices are ignored"
     assert initial.description() == "Codex · Personal · Subscription"
     assert harness_action(app, "harness:codex", initial) is .None
     assert harness_action(app, "harness:opencode", initial) is .None
-    assert harness_action(app, "harness:claude", initial) is .Some(.Harness(id)) && id == "claude"
+    assert harness_action(app, "harness:claude", initial) is .Some(.Harness(.Claude))
     assert harness_action(app, "b", initial) is .Some(.Account(id)) && id == "b"
 
     app.state.accounts[0].needs_connection = true

@@ -1,0 +1,82 @@
+/// Who answers: the tools this app can set up, and any other that a server names.
+namespace model
+
+/// A tool that this app can run and connect.
+@derive(Copy, Eq, Hash, Show) pub enum LocalProvider { Codex, Claude, OpenCode }
+pub fn LocalProvider.all() -> Vec<LocalProvider> { [.Codex, .Claude, .OpenCode] }
+
+/// What the server calls it.
+pub fn LocalProvider.id(p: LocalProvider) -> str {
+    match p {
+        .Codex => "codex"
+        .Claude => "claude"
+        .OpenCode => "opencode"
+    }
+}
+pub fn LocalProvider.find(id: str) -> Option<LocalProvider> { LocalProvider.all().find({ p => p.id() == id }) }
+pub fn LocalProvider.title(p: LocalProvider) -> str {
+    match p {
+        .Codex => "Codex"
+        .Claude => "Claude Code"
+        .OpenCode => "OpenCode"
+    }
+}
+/// The name of its mark, for those that have one here.
+pub fn LocalProvider.symbol(p: LocalProvider) -> Option<str> {
+    match p {
+        .Codex => .Some("HarnessCodex")
+        .Claude => .Some("HarnessClaudeCode")
+        .OpenCode => .None
+    }
+}
+/// What the browser's sign-in page is called.
+pub fn LocalProvider.login_title(p: LocalProvider) -> str { if p == LocalProvider.Codex { "ChatGPT" } else { p.title() } }
+pub fn LocalProvider.supports_subscription(p: LocalProvider) -> bool { p != LocalProvider.OpenCode }
+pub fn LocalProvider.supports_key(p: LocalProvider) -> bool { p != LocalProvider.Claude }
+pub fn LocalProvider.installation_guide(p: LocalProvider) -> str {
+    match p {
+        .Codex => "https://learn.chatgpt.com/docs/codex/cli"
+        .Claude => "https://code.claude.com/docs/en/quickstart"
+        .OpenCode => "https://opencode.ai/docs/"
+    }
+}
+
+/// Who answers a conversation. A server can know more of them than this app does.
+@derive(Eq, Hash, Show) pub enum Provider {
+    Tool(LocalProvider)
+    /// The sample's account with Claude itself, not with its tool.
+    Claude
+    /// Keeps the name it came with. An empty one means none.
+    Other(str)
+}
+
+/// The provider that the server calls `agent`.
+pub fn Provider.from_agent(agent: str) -> Provider {
+    if LocalProvider.find(agent) is .Some(tool) { .Tool(tool) } else { .Other(agent.clone()) }
+}
+pub fn Provider.title(p: Provider) -> str {
+    match p {
+        .Tool(tool) => tool.title()
+        .Claude => "Claude"
+        .Other(name) => name.clone()
+    }
+}
+/// Its mark, or `other` when it has none here.
+pub fn Provider.symbol_or(p: Provider, other: str) -> str {
+    let mark: Option<str> = match p {
+        .Tool(tool) => tool.symbol()
+        .Claude => LocalProvider.Claude.symbol()
+        .Other(_) => .None
+    }
+    mark ?? other.clone()
+}
+
+test "a provider this build doesn't know keeps its name" {
+    for tool in LocalProvider.all() {
+        assert Provider.from_agent(tool.id()) == .Tool(tool)
+        assert Provider.from_agent(tool.id()).title() == tool.title()
+    }
+    let later = Provider.from_agent("later-agent")
+    assert later == .Other("later-agent") && later.title() == "later-agent" && later.symbol_or("cpu") == "cpu"
+    assert Provider.Claude.symbol_or("") == Provider.from_agent("claude").symbol_or("")
+}

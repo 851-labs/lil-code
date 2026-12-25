@@ -23,7 +23,7 @@ fn agent_of(app: model.App) -> str {
     if app.connected && app.state.subscription { return "${app.state.subscription_name()} on this Mac" }
     let account = if app.account() is .Some(a) { a.name.clone() } else { "Unknown account" }
     let identity = if app.current() is .Some(c) && c.submitted is .Some(sent) { sent.identity.clone() } else { app.draft().identity.clone() }
-    "${identity.provider} · $account on ${identity.host.name()}"
+    "${identity.provider.title()} · $account on ${identity.host.name()}"
 }
 /// Whether what the turn waits for can be answered.
 fn answerable(app: model.App) -> bool {

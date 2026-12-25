@@ -56,7 +56,7 @@ test "a new conversation needs an account" {
     assert !w.show(WindowScope {}, 0).can_send
     w.accounts = [AccountRecord { account_id: "a", name: "Work", agent: "codex", provider: "openai", auth: "subscription", credential_status: "localLogin" }]
     let s = w.show(WindowScope { account: "a" }, 0)
-    assert s.can_send && s.provider == "Codex" && s.subscription && !s.accounts[0].needs_connection
+    assert s.can_send && s.provider == .Tool(.Codex) && s.subscription && !s.accounts[0].needs_connection
     // Another account's conversation is only a title until the window moves there.
     assert s.threads[0].owner is .Some(_) && s.threads[0].messages.is_empty() && s.directory is .Some(d) && d.entries.len() == 1
 }

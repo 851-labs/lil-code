@@ -109,8 +109,8 @@ pub fn Composer.setup(c: Composer, app: model.App) -> kit.composer.Setup {
         prompt: if app.selected.is_empty() { "Ask anything…" } else { "Ask a follow-up…" }
         access: match choices.access { .Some(a) => .Some(kit.composer.Pick { title: a.title(false), short: a.title(true), symbol: access_symbol(a.selected), enabled: a.enabled, help: a.help(), value: a.selected.name(), menu: menu_of(a.options(), a.selected.name()) }), .None => .None }
         harness: kit.composer.Pick { title: h.title() ?? "Choose Harness", symbol: h.icon(), enabled: h.enabled, help: h.tool_tip(), spoken: h.help(), value: h.description(), menu: menu_of(h.options(), h.selected) }
-        model: match choices.engine { .Some(e) => .Some(kit.composer.Pick { title: e.title(false), short: e.title(true), symbol: provider_symbol(e.provider, "cpu"), enabled: e.enabled, help: e.help(), value: e.selected.clone(), menu: menu_of(e.options(), e.selected) }), .None => .None }
-        connecting: h.connecting_to.clone()
+        model: match choices.engine { .Some(e) => .Some(kit.composer.Pick { title: e.title(false), short: e.title(true), symbol: e.provider.symbol_or("cpu"), enabled: e.enabled, help: e.help(), value: e.selected.clone(), menu: menu_of(e.options(), e.selected) }), .None => .None }
+        connecting: if h.connecting_to is .Some(tool) { tool.title() } else { "" }
         notice: match composer_notice(app) { .Some(n) => .Some(kit.composer.Notice { title: n.title.clone(), inline: n.inline, action: n.action.is_some() }), .None => .None }
         primary, allowed, read_only: !editable(app), attach: false
     }
@@ -184,7 +184,7 @@ fn Composer.chose(mut c: Composer, which: kit.composer.Picker, id: str, mut w: c
         .Model => c.ask(.Model(id.clone()), mut w, mut cmds)
         .Harness => match harness_action(w.app, id, composer_choices(w.app).harness) {
             .Some(.Account(account)) => c.ask(.Account(account.clone()), mut w, mut cmds)
-            .Some(.Harness(harness)) => c.request(.ChooseHarness(harness.clone()), mut w, mut cmds)
+            .Some(.Harness(harness)) => c.request(.ChooseHarness(harness), mut w, mut cmds)
             .Some(.Manage) => if w.app.connected { c.ask(.AddAccount, mut w, mut cmds) } else { return .Accounts }
             .None => ()
         }

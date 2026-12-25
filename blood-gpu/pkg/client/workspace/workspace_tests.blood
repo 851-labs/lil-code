@@ -145,12 +145,12 @@ test "A sample message asks once, and only for the turn that allowed it" {
 test "Changing the harness keeps the draft" {
     let b = Bench.of(Workspace.example(Start { first_run: true, input: model.Input { text: "Hello" } }))
     assert !b.w.app.can_send("Hello")
-    b.receive(.ChooseHarness("codex"))
-    assert b.w.app.can_send("Hello") && b.w.app.draft().text == "Hello" && b.w.app.state.provider == "Codex"
+    b.receive(.ChooseHarness(.Codex))
+    assert b.w.app.can_send("Hello") && b.w.app.draft().text == "Hello" && b.w.app.state.provider == .Tool(.Codex)
     b.perform(.AddAccount)
     assert b.w.message == "Added Claude Code"
     b.perform(.Account("claude"))
-    assert b.w.app.state.provider == "Claude Code" && b.w.app.draft().text == "Hello"
+    assert b.w.app.state.provider == .Tool(.Claude) && b.w.app.draft().text == "Hello"
 }
 
 test "Shared history opens with its original harness" {

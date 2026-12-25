@@ -42,7 +42,7 @@ pub fn Desk.picked(mut d: Desk, window: u64, path: str) -> Vec<Errand> {
 fn Desk.choose_harness(mut d: Desk, i: u64, provider: Option<model.LocalProvider>) -> Handled {
     let .Some(chosen) = provider else { return Handled {} }
     if d.windows[i].trouble is .Some(.SigningIn { .. }) { return Handled {} }
-    let ready = d.view.harnesses().find({ h => h.id == chosen.id() }) is .Some(h) && h.setup is .Subscription
+    let ready = d.view.harnesses().find({ h => h.tool == chosen }) is .Some(h) && h.setup is .Subscription
     if !ready { return Handled { deliveries: [.Accounts { window: d.windows[i].id, provider: .Some(chosen), api: false }] } }
     Handled { deliveries: [.Everyone], errands: d.connect(i, chosen) }
 }

@@ -88,7 +88,8 @@ fn SampleWorkspace.receive(mut w: SampleWorkspace, intent: model.WindowIntent, s
             w.visit(next, window, SampleVisit { project: missing[0].id.clone(), ..same })
         }
         .ChooseProject(id) => if window.selected.is_empty() { w.visit(next, window, SampleVisit { project: id.clone(), ..same }) } else { .Nothing }
-        .ChooseHarness(id) => {
+        .ChooseHarness(tool) => {
+            let id = tool.id()
             let known = [a.clone() for a in [codex_account(), claude_account()] if a.id == id]
             if known.is_empty() { return .Said("Set up OpenCode with an API key and model in Accounts") }
             next.accounts.push(known[0].clone())

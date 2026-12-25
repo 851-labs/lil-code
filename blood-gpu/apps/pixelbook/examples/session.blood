@@ -92,7 +92,7 @@ priv fn State.follow(mut s: State, now: u64, mut host: pixelbook.Host) {
     let phase = app.phase()
     let available = app.available()
     if phase is .Idle { s.foot = .None } else if !(s.foot is .Some(old) && old.phase == phase && old.available == available) {
-        let view = client.transcript.footer(phase, app.draft().identity.provider, available)
+        let view = client.transcript.footer(phase, app.draft().identity.provider.title(), available)
         if !(s.foot is .Some(old) && old.phase == phase) { view.fade_in(now) }
         s.foot = .Some(Foot { phase: phase.clone(), available, view })
     }
