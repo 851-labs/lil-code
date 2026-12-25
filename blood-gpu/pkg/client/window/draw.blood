@@ -34,7 +34,7 @@ priv fn curve(x: f32, x1: f32, y1: f32, x2: f32, y2: f32) -> f32 {
 priv fn along(t: f32, a: f32, b: f32) -> f32 { 3.0 * (1.0 - t) * t * ((1.0 - t) * a + t * b) + t * t * t }
 
 /// The scope that draws the conversation.
-fn slot_id(window: ui.Id) -> ui.Id { window.child("panes").child("main").child("slot") }
+pub fn slot_id(window: ui.Id) -> ui.Id { window.child("panes").child("main").child("slot") }
 
 /// Puts `body` at `r` in the open stack.
 @inline

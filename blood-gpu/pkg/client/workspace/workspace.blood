@@ -39,6 +39,10 @@ pub struct Workspace {
     /// Answers a connected window made with `example`. The simulated client needs none.
     sample: SampleWorkspace = SampleWorkspace {}
     answers: bool = false
+    /// Whether the owner sends the events of a turn, with `.Perform(.Receive)`. The simulated client is quiet then.
+    pub fed: bool = false
+    /// The conversation and the run that wait for them.
+    pub awaits: Option<(str, u64)> = .None
     shown: model.DraftKey
     reader: str = ""
 }
@@ -125,7 +129,7 @@ fn Workspace.serve(mut w: Workspace, move effects: Vec<model.Effect>, mut cmds: 
         match move effect {
             .Changed => { w.changes += 1; w.follow() }
             .Output { .. } => ()
-            .Run(turn) => w.play(turn, mut cmds)
+            .Run(turn) => if w.fed { w.awaits = .Some((turn.thread.clone(), turn.run)) } else { w.play(turn, mut cmds) }
             .Send(intent) => w.receive(intent, mut cmds)
             .Request { ticket, request } => w.reply(ticket, request, mut cmds)
             .Confirm { ticket, approval, allow } => { w.review = .Some(Review { ticket, approval, allow }) }

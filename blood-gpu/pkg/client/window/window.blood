@@ -38,7 +38,7 @@ pub struct Window {
     pub work: client.workspace.Workspace
     pub sidebar: client.sidebar.Sidebar
     pub composer: client.composer.Composer
-    slots: Slots = Slots.new()
+    pub slots: Slots = Slots.new()
     panes: Panes = Panes {}
     /// Numbers the glass and the materials, which are unique in the Mac's window. A window uses sixteen.
     glass: u32
