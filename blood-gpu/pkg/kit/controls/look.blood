@@ -10,6 +10,8 @@ namespace kit
     pose: Pose = .Live
     /// Tab stops here. Not for a control inside a list that has the keyboard.
     tab: bool = true
+    /// What the control opens and closes is open. VoiceOver says so.
+    expanded: bool = false
 }
 
 @derive(Copy, Eq) pub enum Size { Mini, Small, Regular, Large, ExtraLarge }
@@ -86,7 +88,7 @@ fn touch<Msg>(mut v: ui.View<Msg>, label: str, u: Use, move msg: Msg) {
     // As on the Mac, a click on a control leaves the caret in the text field it was in.
     v.keep_focus()
     if !u.tab { v.skip_tab() }
-    if !u.enabled { v.describe(ui.DISABLED, "") }
+    if !u.enabled || u.expanded { v.describe((if u.enabled { 0u8 } else { ui.DISABLED }) | (if u.expanded { ui.EXPANDED } else { 0u8 }), "") }
 }
 
 /// How far a pointer can slip and still click.

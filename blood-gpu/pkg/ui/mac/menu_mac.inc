@@ -312,7 +312,7 @@ static NSMenuItem *standard_item(uint32_t command) {
         { "Paste", "paste:", "v" }, { "Select All", "selectAll:", "a" },
         { "Hide ", "hide:", "h", .names_app = true }, { "Hide Others", "hideOtherApplications:", "h", .option = true },
         { "Show All", "unhideAllApplications:", "" }, { "Quit ", "cmdQuit:", "q", .names_app = true },
-        { "Close", "performClose:", "w" }, { "Minimize", "performMiniaturize:", "m" }, { "Zoom", "performZoom:", "" },
+        { "Close Window", "performClose:", "w" }, { "Minimize", "performMiniaturize:", "m" }, { "Zoom", "performZoom:", "" },
         { "Enter Full Screen", "toggleFullScreen:", "f", .control = true }, { "Bring All to Front", "arrangeInFront:", "" },
         { "About ", "orderFrontStandardAboutPanel:", "", .names_app = true }, { "Services", "submenuAction:", "" },
     };

@@ -214,7 +214,7 @@ pub fn turn<Msg>(mut k: Tools, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Tu
     }
     if !k.hud && !k.running { return (false, sleep) }
     let now = ui.ProbeHost.clock()
-    if t.seq != 0 || t.moving { k.last_busy = now }
+    if t.seq != 0 || t.moving || w.wants_frame_now() { k.last_busy = now }
     if k.log.cap == 0 && k.log.samples.is_empty() {
         k.log.refresh_ms = 1000.0 / ui.ProbeHost.refresh_hz(sh.host_handle()).to_f64()
         if k.bench.len == 0 { k.log.cap = kit.HUD_FRAMES }
