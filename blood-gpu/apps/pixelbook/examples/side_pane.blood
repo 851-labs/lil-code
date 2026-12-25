@@ -44,7 +44,7 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
         s.pane, move pane, p, area, mut v, |move m: pixelbook.examples.pane.Msg| -> Msg { .Pane(move m) }
     )
     v.scope("over", |move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut v =>
-        s.sidebar.draw_over(s.data.work.app, p, area.w, area.h, mut v)
+        s.sidebar.draw_over(s.data.work.app, p, area.h, mut v)
     }
 }
 

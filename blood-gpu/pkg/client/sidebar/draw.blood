@@ -20,18 +20,19 @@ pub fn Sidebar.draw(s: Sidebar, app: model.App, page: kit.Palette, w: f32, h: f3
             new_thread(!locked(app), p, w, mut v)
         }
         if s.notice != "" {
-            kit.place_styled(
-                mut v, "notice", ui.Rect.new(8.0, h - 50.0, w - 16.0, 42.0),
-                ui.Style { bg: .Some(p.window), fade_enter: true, fade_exit: true },
-            ) { mut v =>
-                v.text_box(
-                    "t", s.notice, .Fill, .Fill,
-                    v.style(ui.Style { color: .Some(p.label), font: ui.Font.aligned(11.0, ui.FACE_REGULAR, .Center) }),
-                )
+            v.col("bottom", ui.Box { h: .Fill, justify: .End, pad: ui.Insets.all(kit.SPACE_S) }) { mut v =>
+                let look = v.style(ui.Style {
+                    bg: .Some(p.window), color: .Some(p.label), font: kit.Text.Subheadline.centered()
+                    fade_enter: true, fade_exit: true
+                })
+                v.text_box("notice", s.notice, .Fill, .Fixed(NOTICE), look)
             }
         }
     }
 }
+
+/// Room for three lines.
+priv const NOTICE: f32 = 42.0
 
 /// The button above the list. It looks like words until the pointer is over it.
 priv fn new_thread(enabled: bool, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
@@ -56,8 +57,8 @@ priv fn new_thread(enabled: bool, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
 
 /// What reaches past the sidebar: the panel that asks for a name. Draw it over everything else of the
 /// window, in the scope of `draw`'s messages and from the same corner.
-pub fn Sidebar.draw_over(s: Sidebar, app: model.App, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg>) {
-    s.draw_name(app, p, w, h, mut v)
+pub fn Sidebar.draw_over(s: Sidebar, app: model.App, p: kit.Palette, h: f32, mut v: ui.View<Msg>) {
+    s.draw_name(app, p, h, mut v)
 }
 
 /// The row under the hand. It belongs at the end of the root of the Mac's window.

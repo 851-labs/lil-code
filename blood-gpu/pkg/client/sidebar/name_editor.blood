@@ -23,6 +23,7 @@ struct NameEditor {
 
 priv const PANEL_W: f32 = 284.0
 priv const PANEL_H: f32 = 126.0
+priv const EDGE: f32 = 14.0
 
 /// The name that would be kept, or nothing if it's no good.
 priv fn NameEditor.valid(e: NameEditor, app: model.App) -> Option<str> {
@@ -127,9 +128,8 @@ fn Sidebar.on_name(mut s: Sidebar, move m: NameMsg, app: model.App, mut cmds: ui
     }
 }
 
-fn Sidebar.draw_name(s: Sidebar, app: model.App, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg>) {
+fn Sidebar.draw_name(s: Sidebar, app: model.App, p: kit.Palette, h: f32, mut v: ui.View<Msg>) {
     let .Some(e) = s.name else { return }
-    let wide = std.num.min<f32>(PANEL_W, w - 16.0)
     let below = e.y + e.row + 4.0
     // Above the row only when there is no room below, and more above.
     let under = h - 8.0 - below
@@ -141,52 +141,53 @@ fn Sidebar.draw_name(s: Sidebar, app: model.App, p: kit.Palette, w: f32, h: f32,
     // Over the words on the glass too, such as New Thread.
     v.stack(
         "name",
-        ui.Box { h: .Fill, pad: ui.Insets { left: 10.0, top: y }, style: v.style(ui.Style { overlay: true }) },
+        ui.Box { h: .Fill, pad: ui.Insets { left: 10.0, top: y, right: 6.0 }, style: v.style(ui.Style { overlay: true }) },
     ) { mut v =>
         let face = ui.Style {
-            radius: 14.0, squircle: true
+            radius: kit.RADIUS_PANEL, squircle: true
             bg: .Some(ui.Color.over_srgb(p.window, p.ink(1.0), if p.dark { 0.06 } else { 0.0 })), shadow_blur: 24.0
             shadow_dy: 4.0, shadow_alpha: 0.2, fade_enter: true, fade_exit: true
         }
-        v.stack("at", ui.Box { w: .Fixed(wide), h: .Fixed(PANEL_H), style: v.style(face) }) { mut v =>
-            e.panel(app, p, wide, v.is_focused(s.list.focus_id()), mut v)
+        v.stack("at", ui.Box { max_w: PANEL_W, h: .Fixed(PANEL_H), style: v.style(face) }) { mut v =>
+            e.panel(app, p, v.is_focused(s.list.focus_id()), mut v)
         }
         v.on_input(|move i| -> ui.Reply<Msg> { if i.kind is .Down { .. } { .Take } else { .Pass } })
     }
 }
 
-priv fn NameEditor.panel(e: NameEditor, app: model.App, p: kit.Palette, w: f32, listed: bool, mut v: ui.View<Msg>) {
+priv fn NameEditor.panel(e: NameEditor, app: model.App, p: kit.Palette, listed: bool, mut v: ui.View<Msg>) {
     let ready = e.accepts(app) is .Some(_)
     let hint = e.hint(app)
-    v.stack("panel", ui.Box { h: .Fill }) { mut v =>
-        kit.place_text(
-            mut v, "heading", e.title, ui.Rect.new(14.0, 10.5, w - 28.0, 16.0), kit.Text.Body.weight(ui.FACE_SEMIBOLD),
-            p.label, 2,
+    let pad = ui.Insets { left: EDGE, top: 10.5, right: EDGE, bottom: EDGE }
+    v.col("panel", ui.Box { h: .Hug, gap: 7.0, pad }) { mut v =>
+        client.chrome.line(
+            mut v, "heading", e.title, client.chrome.Line { face: ui.FACE_SEMIBOLD, heading: 2 }, p.label,
         )
-        let edge = ui.Style { radius: 6.0, bg: .Some(p.content), border_w: 0.5, border: .Some(p.ink(0.2)) }
-        kit.place_styled(mut v, "name field", ui.Rect.new(14.0, 33.0, w - 28.0, 27.0), edge) { mut v =>
-            let ink = if e.field.value.is_empty() { p.placeholder } else { p.label }
-            let st = kit.bare_field(mut v, ink, ui.Insets.xy(7.0, 5.5), p)
-            v.text_field(
-                "field", e.label, e.field, ui.FieldSpec { h: .Fill, style: st }, |move c| -> Msg {
-                    .Name(.Edit(move c))
-                },
-            )
-            if !e.ready { v.tell(.Name(.At { field: v.scope_id().child("field"), listed })) }
-            v.on_key(.Enter, ui.Mods {}, .Name(.Commit))
-            v.on_key(.Escape, ui.Mods {}, .Name(.Cancel))
+        let edge = ui.Style {
+            radius: kit.RADIUS_CONTROL, bg: .Some(p.content), border_w: 0.5, border: .Some(p.ink(0.2))
         }
-        kit.place_text(
-            mut v, "hint", hint, ui.Rect.new(14.0, 63.5, w - 28.0, 13.0), kit.Text.Subheadline.font(), p.secondary,
-        )
-        let label = if e.current.is_empty() { "Create" } else { "Rename" }
-        let b = kit.Button { role: .Primary, size: .Large, min_w: 72.0, use: kit.Use { enabled: ready } }
-        let bw = kit.button_width(mut v, label, b)
-        kit.place(mut v, "submit", ui.Rect.new(w - 14.0 - bw, 84.0, bw, 28.0)) { mut v =>
-            kit.button(mut v, "press", label, b, p, .Name(.Commit))
+        v.col("entry", ui.Box { h: .Hug, gap: 3.5 }) { mut v =>
+            v.stack("name field", ui.Box { h: .Fixed(27.0), style: v.style(edge) }) { mut v =>
+                let ink = if e.field.value.is_empty() { p.placeholder } else { p.label }
+                let st = kit.bare_field(mut v, ink, ui.Insets.xy(7.0, 5.5), p)
+                v.text_field(
+                    "field", e.label, e.field, ui.FieldSpec { h: .Fill, style: st }, |move c| -> Msg {
+                        .Name(.Edit(move c))
+                    },
+                )
+                if !e.ready { v.tell(.Name(.At { field: v.scope_id().child("field"), listed })) }
+                v.on_key(.Enter, ui.Mods {}, .Name(.Commit))
+                v.on_key(.Escape, ui.Mods {}, .Name(.Cancel))
+            }
+            // It keeps its line while there is nothing to say.
+            client.chrome.line(mut v, "hint", hint, client.chrome.Line { text: .Subheadline }, p.secondary)
         }
-        kit.place(mut v, "cancel", ui.Rect.new(w - 14.0 - bw - 75.0, 84.0, 68.0, 28.0)) { mut v =>
-            kit.button(mut v, "press", "Cancel", kit.Button { role: .Ghost, size: .Large }, p, .Name(.Cancel))
+        // Cancel shows no edge, so it stands closer than two capsules would.
+        v.row("buttons", ui.Box { h: .Hug, gap: 5.0, justify: .End }) { mut v =>
+            kit.button(mut v, "cancel", "Cancel", kit.Button { role: .Ghost, size: .Large }, p, .Name(.Cancel))
+            let label = if e.current.is_empty() { "Create" } else { "Rename" }
+            let main = kit.Button { role: .Primary, size: .Large, min_w: 72.0, use: kit.Use { enabled: ready } }
+            kit.button(mut v, "submit", label, main, p, .Name(.Commit))
         }
     }
 }

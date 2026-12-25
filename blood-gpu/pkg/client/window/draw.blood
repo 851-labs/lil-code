@@ -117,7 +117,7 @@ pub fn Window.draw(s: Window, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg
             s.toolbar(p, a, mut v)
         }
         v.scope("over", |move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut v =>
-            s.sidebar.draw_over(app, p, w, h, mut v)
+            s.sidebar.draw_over(app, p, h, mut v)
         }
         // A closed palette says nothing of its commands, and there are many.
         let actions: Vec<kit.PaletteAction> = if s.palette.open { s.palette_actions() } else { [] }

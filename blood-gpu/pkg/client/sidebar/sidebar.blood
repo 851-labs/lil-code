@@ -5,7 +5,7 @@
 ///     match s.on(msg, workspace.app, mut cmds) { .Do { action, .. } => workspace.perform(action, now), .. }
 ///     s.sync(workspace.app, now)
 ///     s.draw(workspace.app, p, w, h, mut v)
-///     s.draw_over(workspace.app, p, w, h, mut v)
+///     s.draw_over(workspace.app, p, h, mut v)
 ///     s.draw_carried(p, mut v)      // at the end of the Mac's window's root
 namespace client.sidebar
 

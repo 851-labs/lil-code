@@ -8,7 +8,7 @@ impl ui.App<Msg> for Page {
         let app = s.data.work.app
         v.stack("window", ui.Box { h: .Fill }) { mut v =>
             v.stack("side", ui.Box { w: .Fixed(WIDTH), h: .Fill }) { mut v => s.s.draw(app, p, WIDTH, v.vh, mut v) }
-            s.s.draw_over(app, p, v.vw, v.vh, mut v)
+            s.s.draw_over(app, p, v.vh, mut v)
             s.s.draw_carried(p, mut v)
         }
     }
@@ -25,9 +25,9 @@ impl ui.App<Msg> for Page {
     }
 }
 
-fn desk(move data: client.samples.Sample) -> client.testing.Desk<Page, Msg> {
+fn desk(move data: client.samples.Sample, w: f32 = 700.0) -> client.testing.Desk<Page, Msg> {
     let s = Sidebar.new(data.work.app)
-    client.testing.Desk.open(700.0, 600.0, Page { data: move data, s })
+    client.testing.Desk.open(w, 600.0, Page { data: move data, s })
 }
 
 /// The middle of a row, by its key.
@@ -160,6 +160,15 @@ test "renaming starts with the old name selected" {
     d.kind("A better name")
     d.key(.Enter)
     assert d.page.data.work.app.thread("composer") is .Some(t) && t.title == "A better name"
+}
+
+test "the panel for a name fits a narrow window, and its button a longer word" {
+    let d = desk(client.samples.mock(), 200.0)
+    d.say(.NameThread("composer"))
+    d.frames(3)
+    let (field, cancel, rename) = (d.place("Thread name"), d.place("Cancel"), d.place("Rename"))
+    assert field.x >= 10.0 && field.right() <= 194.0
+    assert rename.right() == field.right() && cancel.right() < rename.x && cancel.y == rename.y
 }
 
 test "a workspace's sidebar groups through the workspace, and its buttons pin and archive" {
