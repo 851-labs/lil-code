@@ -169,8 +169,8 @@ pub fn Window.on(mut w: Window, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
         }
         .Do(action) => w.perform(move action, mut cmds)
         .Slot(m) => {
-            let ask = cmds.scope(|move m: SlotMsg| -> Msg { .Slot(move m) }) { mut c => w.slots.on(move m, mut c) }
-            if move ask is .Some(ask) { return w.answer(move ask, mut cmds) }
+            let out = cmds.scope(|move m: SlotMsg| -> Msg { .Slot(move m) }) { mut c => w.slots.on(move m, mut c) }
+            return w.answer(move out, mut cmds)
         }
         .New => { let _ = w.command(.Dismiss, mut cmds); w.perform(.NewThread, mut cmds); w.focus(mut cmds) }
         .Select(id) => { w.perform(.Select(id), mut cmds); w.focus(mut cmds) }
@@ -270,21 +270,18 @@ fn Window.command(mut w: Window, move m: kit.PaletteMsg, mut cmds: ui.Cmds<Msg>)
 }
 
 /// Does what the reader wants from the conversation.
-fn Window.answer(mut w: Window, move ask: client.transcript.Ask, mut cmds: ui.Cmds<Msg>) -> Out {
-    let thread = w.work.app.selected.clone()
-    let action: model.Action = match move ask {
-        .Approve(approval) => .Respond { thread, approval, allow: true }
-        .Deny(approval) => .Respond { thread, approval, allow: false }
-        .Answer { question, answers } => .Answer { thread, question, answers }
-        .Retry => .Retry(thread)
-        .Open(link) => return .Open(link)
-        .Speak(words) => return .Speak(words)
-        .Quiet => return .Quiet
-        .Returned(_) => return .Nothing
+fn Window.answer(mut w: Window, move out: client.transcript.Out, mut cmds: ui.Cmds<Msg>) -> Out {
+    match move out {
+        .Do(action) => {
+            w.perform(move action, mut cmds)
+            w.focus(mut cmds)
+            .Nothing
+        }
+        .Open(link) => .Open(link)
+        .Speak(words) => .Speak(words)
+        .Quiet => .Quiet
+        .Nothing => .Nothing
     }
-    w.perform(action, mut cmds)
-    w.focus(mut cmds)
-    .Nothing
 }
 
 /// Goes to the end of the conversation, where a request waits.

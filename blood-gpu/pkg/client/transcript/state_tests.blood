@@ -2,14 +2,17 @@ namespace client.transcript
 
 const W: f32 = 900.0
 const H: f32 = 700.0
-struct Seen { s: State, asks: Vec<Ask> = [] }
+struct Seen { s: State, outs: Vec<Out> = [] }
 impl ui.App<Msg> for Seen {
     fn draw(s: Seen, mut v: ui.View<Msg>) {
         let p = kit.palette(false)
         s.s.draw(p, mut v, W, H)
-        s.s.draw_sheet(p, mut v, W, H, .None)
+        s.s.draw_over(p, mut v, .None)
     }
-    fn on(mut s: Seen, msg: Msg, mut cmds: ui.Cmds<Msg>) { if s.s.on(msg.clone(), mut cmds) is .Some(ask) { s.asks.push(ask) } }
+    fn on(mut s: Seen, msg: Msg, mut cmds: ui.Cmds<Msg>) {
+        let out = s.s.on(msg.clone(), mut cmds)
+        if !(out is .Nothing) { s.outs.push(move out) }
+    }
 }
 fn room(c: model.Conversation) -> client.testing.Desk<Seen, Msg> { client.testing.Desk.open(W, H, Seen { s: State.of(c, "Codex", 0) }) }
 fn heard(r: client.testing.Desk<Seen, Msg>) -> str { std.text.from_utf8_lossy(r.scene.a11y.curr.name_bytes()) }
@@ -26,7 +29,7 @@ test "a simple request is answered by the card's buttons" {
         let r = room(waiting(.Waiting(ask.clone())))
         assert r.tab_to(button)
         r.key(.Space)
-        assert r.page.asks.len() == 1 && r.page.asks[0] == if allow { Ask.Approve(ask.clone()) } else { Ask.Deny(ask.clone()) }
+        assert r.page.outs.len() == 1 && r.page.outs[0] is .Do(.Respond { approval, allow: yes, .. }) && approval == ask && yes == allow
     }
 }
 
@@ -35,12 +38,12 @@ test "a server's request is shown in full before it is allowed" {
     let r = room(waiting(.Waiting(ask.clone())))
     assert r.tab_to("Review and Allow")
     r.key(.Space)
-    assert r.page.asks.is_empty() && heard(r).contains("Allow this action once?")
+    assert r.page.outs.is_empty() && heard(r).contains("Allow this action once?")
     // Return and Space don't confirm by accident: the keyboard starts on Cancel.
     assert r.focus().starts_with("Cancel")
     assert r.tab_to("Allow Once")
     r.key(.Space)
-    assert r.page.asks.len() == 1 && r.page.asks[0] == Ask.Approve(ask.clone()) && !r.page.s.sheet.is_open()
+    assert r.page.outs.len() == 1 && r.page.outs[0] is .Do(.Respond { approval, allow: true, .. }) && approval == ask && !r.page.s.sheet.is_open()
 }
 
 test "a question's form sends an answer only when it is complete" {
@@ -60,7 +63,9 @@ test "a question's form sends an answer only when it is complete" {
     r.kind("Everyone")
     assert r.tab_to("Send Answer")
     r.key(.Space)
-    assert r.page.asks.len() == 1 && r.page.asks[0] == Ask.Answer { question: q.clone(), answers: ["Short", "Everyone"] }
+    assert r.page.outs.len() == 1
+    let .Do(.Answer { question, answers, .. }) = r.page.outs[0] else { assert false; return }
+    assert question == q && answers == ["Short", "Everyone"]
 }
 
 test "Escape closes a form and sends nothing" {
@@ -69,7 +74,7 @@ test "Escape closes a form and sends nothing" {
     r.key(.Space)
     assert r.page.s.sheet.is_open()
     r.key(.Escape)
-    assert !r.page.s.sheet.is_open() && r.page.asks.is_empty()
+    assert !r.page.s.sheet.is_open() && r.page.outs.is_empty()
 }
 
 test "a sheet goes when the turn no longer waits for it" {
@@ -85,7 +90,7 @@ test "a failed turn offers to run again, if the account is there" {
     let r = room(waiting(.Failed("The connection was lost.")))
     assert r.tab_to("Retry")
     r.key(.Space)
-    assert r.page.asks.len() == 1 && r.page.asks[0] == Ask.Retry
+    assert r.page.outs.len() == 1 && r.page.outs[0] is .Do(.Retry(_))
 }
 
 test "each conversation comes back as it was left" {
@@ -158,13 +163,13 @@ test "reading aloud stops when its answer leaves the page" {
     let r = room(all[0])
     assert r.tab_to("Read aloud")
     r.key(.Space)
-    assert r.page.asks.len() == 1 && r.page.asks[0] is .Speak(_)
+    assert r.page.outs.len() == 1 && r.page.outs[0] is .Speak(_)
     assert r.page.s.view.is_speaking()
     // Another conversation comes up.
     r.page.s.update(all[1], r.scene.now_ns)
     r.scene.invalidate()
     r.frames(4)
-    assert r.page.asks.len() == 2 && r.page.asks[1] == Ask.Quiet && !r.page.s.view.is_speaking()
+    assert r.page.outs.len() == 2 && r.page.outs[1] is .Quiet && !r.page.s.view.is_speaking()
 }
 
 test "the card's button takes the keyboard from anywhere in the conversation" {

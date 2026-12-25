@@ -82,21 +82,20 @@ priv fn paint(mut v: ui.View<kit.transcript.Msg>, source: str, w: f32, h: f32) {
 /// A file or an image covers the whole window.
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     v.scope("text", |move m: client.transcript.Msg| -> Msg { .Text(move m) }) { mut v =>
-        s.text.draw_tips(p, mut v)
-        let (w, h) = (v.width(), v.height())
-        s.text.draw_sheet(p, mut v, w, h, .Some(paint))
+        s.text.draw_over(p, mut v, .Some(paint))
     }
 }
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     match move m {
         .Text(m) => {
-            let ask: Option<client.transcript.Ask> = c.scope(|move m: client.transcript.Msg| -> Msg { .Text(move m) }) { mut c => s.text.on(move m, mut c) }
-            match move ask {
-                .Some(.Open(url)) => host.open(url)
-                .Some(.Speak(words)) => { host.read(words); c.after(std.time.millis(pixelbook.LISTEN_MS), .Listen) }
-                .Some(.Quiet) => host.hush()
-                _ => {}
+            let out = c.scope(|move m: client.transcript.Msg| -> Msg { .Text(move m) }) { mut c => s.text.on(move m, mut c) }
+            match move out {
+                .Open(url) => host.open(url)
+                .Speak(words) => { host.read(words); c.after(std.time.millis(pixelbook.LISTEN_MS), .Listen) }
+                .Quiet => host.hush()
+                // Nobody here can be answered.
+                .Do(_) | .Nothing => ()
             }
         }
         .Listen => if s.text.view.is_speaking() {

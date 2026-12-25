@@ -37,56 +37,80 @@ fn Sheet.fits(s: Sheet, phase: model.Phase) -> bool {
 }
 fn Sheet.is_open(s: Sheet) -> bool { !(s is .None) }
 
-fn State.on_sheet(mut s: State, move msg: SheetMsg, mut cmds: ui.Cmds<Msg>) -> Option<Ask> {
+fn State.on_sheet(mut s: State, move msg: SheetMsg, mut cmds: ui.Cmds<Msg>) -> Out {
     match move msg {
         .Text(m) => {
             let sheet = std.mem.replace(mut s.sheet, Sheet.None)
-            match move sheet {
-                .File { name, view } => { let _ = cmds.scope(|move m: kit.transcript.Msg| -> Msg { .Sheet(.Text(move m)) }) { mut c => view.on(move m, mut c) }; s.sheet = .File { name, view } }
-                .Review { request, allow, view } => { let _ = cmds.scope(|move m: kit.transcript.Msg| -> Msg { .Sheet(.Text(move m)) }) { mut c => view.on(move m, mut c) }; s.sheet = .Review { request, allow, view } }
-                other => { s.sheet = move other }
+            s.sheet = match move sheet {
+                .File { name, view } => {
+                    // Text in a sheet can be selected and copied, and asks for nothing else.
+                    let _ = cmds.scope(|move m: kit.transcript.Msg| -> Msg { .Sheet(.Text(move m)) }) { mut c => view.on(move m, mut c) }
+                    .File { name, view }
+                }
+                .Review { request, allow, view } => {
+                    let _ = cmds.scope(|move m: kit.transcript.Msg| -> Msg { .Sheet(.Text(move m)) }) { mut c => view.on(move m, mut c) }
+                    .Review { request, allow, view }
+                }
+                other => move other
             }
-            .None
         }
-        .Shown(id) => { s.placed = true; cmds.focus(id); .None }
+        .Shown(id) => {
+            s.placed = true
+            cmds.focus(id)
+        }
         .Close => {
             // A file or an image gives the keyboard back to what opened it.
             if (s.sheet is .File { .. } || s.sheet is .Picture(_)) && !s.view.opener.is_none() { cmds.focus(s.view.opener) }
             s.sheet = .None
-            .None
         }
-        .Skip => s.close_with(false)
-        .Accept => s.close_with(true)
-        .Pick { field, option } => { if s.sheet is .Question(form) { let next = form.clone(); next.pick(field, option); s.sheet = .Question(move next) }; .None }
+        .Skip => return s.close_with(false)
+        .Accept => return s.close_with(true)
+        .Pick { field, option } => {
+            let sheet = std.mem.replace(mut s.sheet, Sheet.None)
+            s.sheet = match move sheet {
+                .Question(form) => {
+                    form.pick(field, option)
+                    .Question(move form)
+                }
+                other => move other
+            }
+        }
         .Words { field, msg } => {
             let sheet = std.mem.replace(mut s.sheet, Sheet.None)
-            let out = Option<Ask>.None
-            if move sheet is .Question(form) {
-                let done = cmds.scope(|move m: ui.AreaMsg| -> Msg { .Sheet(.Words { field, msg: move m }) }) { mut c => form.type_in(field, move msg, mut c) }
-                s.sheet = .Question(move form)
-                if done { out = s.close_with(true) }
+            let done = false
+            s.sheet = match move sheet {
+                .Question(form) => {
+                    done = cmds.scope(|move m: ui.AreaMsg| -> Msg { .Sheet(.Words { field, msg: move m }) }) { mut c => form.type_in(field, move msg, mut c) }
+                    .Question(move form)
+                }
+                other => move other
             }
-            out
+            if done { return s.close_with(true) }
         }
     }
+    .Nothing
 }
 /// The default button, or the one beside it. A form that is not complete stays open.
-priv fn State.close_with(mut s: State, yes: bool) -> Option<Ask> {
-    let ask: Ask = match s.sheet {
+priv fn State.close_with(mut s: State, yes: bool) -> Out {
+    let thread = s.thread.clone()
+    let action: model.Action = match s.sheet {
         .Question(form) => {
-            if yes && !form.is_complete() { return .None }
-            .Answer { question: form.question.clone(), answers: if yes { form.answers() } else { [] } }
+            if yes && !form.is_complete() { return .Nothing }
+            .Answer { thread, question: form.question.clone(), answers: if yes { form.answers() } else { [] } }
         }
-        .Review { request, allow, .. } => if allow { .Approve(request.clone()) } else { .Deny(request.clone()) }
-        _ => { s.sheet = .None; return .None }
+        .Review { request, allow, .. } => .Respond { thread, approval: request.clone(), allow }
+        _ => {
+            s.sheet = .None
+            return .Nothing
+        }
     }
     s.sheet = .None
-    .Some(ask)
+    .Do(action)
 }
 
-/// Draws the open sheet over the window, `w` by `h`. Call it last. Draws nothing while there is none.
-pub fn State.draw_sheet(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32, paint: Option<fn(mut ui.View<kit.transcript.Msg>, str, f32, f32) -> ()>) {
-    if !s.sheet.is_open() { return }
+/// Draws the open sheet over the window.
+fn State.draw_sheet(s: State, p: kit.Palette, mut v: ui.View<Msg>, paint: Option<fn(mut ui.View<kit.transcript.Msg>, str, f32, f32) -> ()>) {
+    let (w, h) = (v.vw, v.vh)
     let cover = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(ui.Color.srgb(0u8, 0u8, 0u8, if p.dark { 0.35 } else { 0.12 })), fade_enter: true, fade_exit: true })
     let g = v.open_col("sheet cover", ui.Box { w: .Fixed(w), h: .Fixed(h), style: cover, align: .Center, justify: .Center })
     v.scope("sheet", |move m: SheetMsg| -> Msg { .Sheet(move m) }) { mut v =>

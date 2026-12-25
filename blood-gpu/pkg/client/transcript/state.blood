@@ -5,8 +5,8 @@
 /// let s = client.transcript.State { agent: "Codex · Work on This Mac" }
 /// s.update(conversation, now)                    // after every change in the model
 /// s.draw(p, mut v, w, h)                         // the transcript, w by h
-/// s.draw_sheet(p, mut v, v.vw, v.vh)             // last, over the whole window
-/// if s.on(msg, mut cmds) is .Some(ask) { … }     // what the reader wants from the app
+/// s.draw_over(p, mut v, .None)                   // last, over the whole window
+/// match s.on(msg, mut cmds) { … }                // what the owner has to do
 /// ```
 namespace client.transcript
 
@@ -31,21 +31,17 @@ pub struct State {
 
 pub enum Msg { View(kit.transcript.Msg), Sheet(SheetMsg) }
 
-/// What the app has to do. Copying is done already.
-@derive(Eq) pub enum Ask {
-    Approve(model.Approval)
-    Deny(model.Approval)
-    /// Without answers the question is skipped.
-    Answer { question: model.Question, answers: Vec<str> }
-    Retry
-    /// A web page.
+/// What the owner has to do about a message. Copying is done already.
+pub enum Out {
+    Nothing
+    /// Carry this out on the model: the reader answered a request or a question, or tries a turn again.
+    Do(model.Action)
+    /// Open a web page.
     Open(str)
     /// Read this aloud, and call `view.hush()` at the end.
     Speak(str)
     /// Stop reading.
     Quiet
-    /// A message that was called back, as it was typed.
-    Returned(str)
 }
 
 /// A state that shows `c`, with its end in view.
@@ -137,39 +133,49 @@ pub fn State.sent(mut s: State, c: model.Conversation, typed: str, from: kit.tra
     s.view.fly(typed, from, now)
 }
 
-pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<Ask> {
+pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
     match move msg {
         .View(m) => {
             let ask: Option<kit.transcript.Ask> = cmds.scope(|move m: kit.transcript.Msg| -> Msg { .View(move m) }) { mut c => s.view.on(move m, mut c) }
-            if move ask is .Some(ask) { s.answer(move ask) } else { .None }
+            if move ask is .Some(ask) { s.answer(move ask) } else { .Nothing }
         }
         .Sheet(m) => s.on_sheet(move m, mut cmds)
     }
 }
 
-priv fn State.answer(mut s: State, move ask: kit.transcript.Ask) -> Option<Ask> {
+priv fn State.answer(mut s: State, move ask: kit.transcript.Ask) -> Out {
     match move ask {
-        .Open(link) => .Some(.Open(link))
-        .Speak(words) => .Some(.Speak(words))
-        .Quiet => .Some(.Quiet)
-        .Returned(typed) => .Some(.Returned(typed))
-        .File(path) => { if s.view.assets.files.get_cloned(path) is .Some(source) { s.open_sheet(Sheet.file(path, source)) }; .None }
-        .Picture(id) => { s.open_sheet(s.picture(id)); .None }
+        .Open(link) => .Open(link)
+        .Speak(words) => .Speak(words)
+        .Quiet => .Quiet
+        // Nothing in the client calls a sent message back yet.
+        .Returned(_) => .Nothing
+        .File(path) => {
+            if s.view.assets.files.get_cloned(path) is .Some(source) { s.open_sheet(Sheet.file(path, source)) }
+            .Nothing
+        }
+        .Picture(id) => {
+            s.open_sheet(s.picture(id))
+            .Nothing
+        }
         .Accept => s.decide(true)
         .Decline => s.decide(false)
     }
 }
 /// Someone pressed a button of the card. What a server asks is shown in full first.
-priv fn State.decide(mut s: State, allow: bool) -> Option<Ask> {
+priv fn State.decide(mut s: State, allow: bool) -> Out {
     match s.phase.clone() {
-        .Waiting(request) => {
-            if request.server_id.is_empty() { return .Some(if allow { .Approve(request) } else { .Deny(request) }) }
-            s.open_sheet(Sheet.review(request, allow))
-            .None
+        .Waiting(approval) => {
+            if approval.server_id.is_empty() { return .Do(.Respond { thread: s.thread.clone(), approval, allow }) }
+            s.open_sheet(Sheet.review(approval, allow))
+            .Nothing
         }
-        .Asking(question) => { s.open_sheet(Sheet.question(question)); .None }
-        .Failed(_) => .Some(.Retry)
-        _ => .None
+        .Asking(question) => {
+            s.open_sheet(Sheet.question(question))
+            .Nothing
+        }
+        .Failed(_) => .Do(.Retry(s.thread.clone()))
+        _ => .Nothing
     }
 }
 /// The image with this id, under the name a tool gave it, or its id.
@@ -196,9 +202,13 @@ pub fn State.draw_with(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h:
     gone
 }
 
-/// The name of what the pointer rests on. Call it for the whole window, in the scope `draw` runs in.
-pub fn State.draw_tips(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
-    if s.sheet.is_open() { return }
+/// Draws what covers the whole window: the open sheet, or else the name of what the pointer rests on. It
+/// belongs last at the window's root, in the scope `draw` runs in. `paint` draws an image by its id.
+pub fn State.draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>, paint: Option<fn(mut ui.View<kit.transcript.Msg>, str, f32, f32) -> ()>) {
+    if s.sheet.is_open() {
+        s.draw_sheet(p, mut v, paint)
+        return
+    }
     v.scope("transcript", |move m: kit.transcript.Msg| -> Msg { .View(move m) }) { mut v => s.view.draw_tips(p, mut v) }
 }
 

@@ -5,7 +5,7 @@
 /// s.show(conversation)              // after every change in the model
 /// s.draw(p, mut v, w, h)            // over a `v.pane(…, .Inspector, …)`, at the end of the window
 /// s.draw_over(p, mut v)             // at the end of the window's root: the tooltip that is due
-/// s.on(msg, mut cmds)               // true when the reader closed it
+/// match s.on(msg, mut cmds) { … }  // whether the reader closed it
 /// ```
 namespace client.changes
 
@@ -27,6 +27,13 @@ pub enum Msg {
     List(kit.navigation.Msg)
     Patch(kit.transcript.Msg)
     Tip(kit.TipMsg)
+    Close
+}
+
+/// What the owner has to do about a message.
+@derive(Copy, Eq) pub enum Out {
+    Nothing
+    /// The reader closed the inspector.
     Close
 }
 
@@ -93,10 +100,9 @@ priv fn State.list_files(mut s: State, now: u64) {
     s.list.apply(move rows, current, current, now)
 }
 
-/// True when the reader closed the inspector.
-pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> bool {
+pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
     match move msg {
-        .Close => return true
+        .Close => return .Close
         .Patch(m) => { let _ = cmds.scope(|move m: kit.transcript.Msg| -> Msg { .Patch(move m) }) { mut c => s.patch.on(move m, mut c) } }
         .List(m) => {
             let event = cmds.scope(|move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut c => s.list.on(move m, mut c) }
@@ -104,7 +110,7 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> bool {
         }
         .Tip(m) => s.tips.on(move m, mut cmds) { move m => .Tip(move m) }
     }
-    false
+    .Nothing
 }
 /// Draws the inspector in the open container, `w` by `h`. The material behind it is the window's.
 pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32) { s.draw_with(p, mut v, w, h, w) }

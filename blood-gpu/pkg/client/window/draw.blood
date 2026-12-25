@@ -113,7 +113,7 @@ priv fn Window.ground(s: Window, pane: Pane, mut v: ui.View<Msg>) {
 pub fn Window.draw_over(s: Window, p: kit.Palette, mut v: ui.View<Msg>) {
     v.scope("carried", |move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut v => s.sidebar.draw_carried(p, mut v) }
     v.scope("composer over", |move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut v => s.composer.draw_over(s.work.app, p, s.glass + 8, mut v) }
-    v.scope("sheet", |move m: SlotMsg| -> Msg { .Slot(move m) }) { mut v => s.slots.draw_sheet(p, v.vw, v.vh, mut v) }
+    v.scope("sheet", |move m: SlotMsg| -> Msg { .Slot(move m) }) { mut v => s.slots.draw_over(p, mut v) }
     kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) }
 }
 

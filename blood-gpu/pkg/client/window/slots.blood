@@ -39,12 +39,13 @@ fn Slots.follow(mut s: Slots, app: model.App, now: u64) {
     s.files.show(c, now)
 }
 
-fn Slots.on(mut s: Slots, move m: SlotMsg, mut cmds: ui.Cmds<SlotMsg>) -> Option<client.transcript.Ask> {
+fn Slots.on(mut s: Slots, move m: SlotMsg, mut cmds: ui.Cmds<SlotMsg>) -> client.transcript.Out {
     match move m {
         .Talk(m) => cmds.scope(|move m: client.transcript.Msg| -> SlotMsg { .Talk(move m) }) { mut c => s.talk.on(move m, mut c) }
         .Files(m) => {
+            // It can't be closed from inside: the button is in the window's toolbar.
             let _ = cmds.scope(|move m: client.changes.Msg| -> SlotMsg { .Files(move m) }) { mut c => s.files.on(move m, mut c) }
-            .None
+            .Nothing
         }
     }
 }
@@ -65,8 +66,8 @@ fn Slots.draw_changes(s: Slots, p: kit.Palette, w: f32, h: f32, seen: f32, mut v
     v.scope("files", |move m: client.changes.Msg| -> SlotMsg { .Files(move m) }) { mut v => s.files.draw_with(p, mut v, w, h, seen) }
 }
 
-/// What covers the window: a file, an image, or a request in full, and the tooltip of a changed file.
-fn Slots.draw_sheet(s: Slots, p: kit.Palette, w: f32, h: f32, mut v: ui.View<SlotMsg>) {
-    v.scope("talk", |move m: client.transcript.Msg| -> SlotMsg { .Talk(move m) }) { mut v => s.talk.draw_sheet(p, mut v, w, h, .None) }
+/// What covers the window: a file, an image or a request in full, and the tooltips of both views.
+fn Slots.draw_over(s: Slots, p: kit.Palette, mut v: ui.View<SlotMsg>) {
+    v.scope("talk", |move m: client.transcript.Msg| -> SlotMsg { .Talk(move m) }) { mut v => s.talk.draw_over(p, mut v, if s.samples { .Some(paint) } else { .None }) }
     v.scope("files", |move m: client.changes.Msg| -> SlotMsg { .Files(move m) }) { mut v => s.files.draw_over(p, mut v) }
 }
