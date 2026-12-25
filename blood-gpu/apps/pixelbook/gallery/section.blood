@@ -63,10 +63,16 @@ fn Section.draw(s: Section, name: str, style: Style, w: f32, available: f32, bar
     let area = ui.Size { w: lw, h: e.tall(std.f32.max(0.0, available - pad * 2.0)) ?? 0.0 }
     let clip = v.style(ui.Style { radius: if style is .Page { 0.0 } else { 12.0 }, clip_children: style is .Window })
     let frame = v.open_stack("frame", ui.Box { w: .Fixed(fw), style: clip })
-    let parts = v.open_col("in", ui.Box {})
+    let left = ((fw - seen) / 2.0).floor()
     let dots = ui.Gradient { from: p.separator, to: ui.Color.clear(), dots: true }
-    let ground = if style is .Card { v.style(ui.Style { gradient: .Some(dots) }) } else { ui.StyleId.none() }
-    v.col("sample", ui.Box { min_h: if style is .Card { 100.0 } else { 0.0 }, justify: .Center, pad: ui.Insets { left: ((fw - seen) / 2.0).floor(), top: pad, bottom: pad }, style: ground }) { mut v =>
+    let covered = if style is .Card && area.h > 0.0 { s.live.covered(p, area, mut v) } else { Option<ui.Rect>.None }
+    let ground = if style is .Card && covered is .None { v.style(ui.Style { gradient: .Some(dots) }) } else { ui.StyleId.none() }
+    if covered is .Some(c) {
+        let whole = ui.Size { w: fw, h: area.h + pad * 2.0 }
+        dots_around(whole, ui.Rect.new(left + c.x, pad + c.y, c.w, c.h), v.style(ui.Style { gradient: .Some(dots) }), mut v)
+    }
+    let parts = v.open_col("in", ui.Box {})
+    v.col("sample", ui.Box { min_h: if style is .Card { 100.0 } else { 0.0 }, justify: .Center, pad: ui.Insets { left, top: pad, bottom: pad }, style: ground }) { mut v =>
         if e.scrolls() {
             kit.scroll.area(mut v, "wide", p, ui.Box { w: .Fixed(seen), h: if area.h > 0.0 { .Fixed(area.h) } else { .Hug } }, kit.scroll.Spec { axes: .Across }) { mut v => live(s, p, area, mut v) }
         } else { live(s, p, area, mut v) }
@@ -78,6 +84,16 @@ fn Section.draw(s: Section, name: str, style: Style, w: f32, available: f32, bar
     if !(style is .Page) { v.rect("edge", ui.Box { h: .Fill, style: v.style(ui.Style { radius: 12.0, border_w: 1.0, border: .Some(p.separator) }) }) }
     v.end(move frame)
 }
+
+/// The frame's dots, but for the part `c`. macOS draws a material there, under everything of ours.
+/// Every strip is made of whole cells, so that its dots are those of one grid.
+priv fn dots_around(whole: ui.Size, c: ui.Rect, dots: ui.StyleId, mut v: ui.View<SectionMsg>) {
+    let (x0, x1, y0, y1) = (cells(c.x), cells(c.x + c.w), cells(c.y), cells(c.y + c.h))
+    let strips = [ui.Rect.new(0.0, 0.0, whole.w, y0), ui.Rect.new(0.0, y1, whole.w, whole.h - y1), ui.Rect.new(0.0, y0, x0, y1 - y0), ui.Rect.new(x1, y0, whole.w - x1, y1 - y0)]
+    for i in 0u64..4u64 { put(mut v, "dots $i", strips[i], ui.Style {}) { mut v => v.rect("grid", ui.Box { h: .Fill, style: dots }) } }
+}
+/// Where the cells end whose dots, in their middles, come before `x`.
+priv fn cells(x: f32) -> f32 { std.f32.ceil((x - 9.0) / 18.0) * 18.0 }
 
 priv fn live(s: Section, p: kit.Palette, area: ui.Size, mut v: ui.View<SectionMsg>) {
     let turn = s.turn

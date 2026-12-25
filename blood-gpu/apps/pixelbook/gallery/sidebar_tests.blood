@@ -1,0 +1,55 @@
+/// The panes on their own: Sidebar, Sections and Changes Inspector.
+namespace pixelbook
+
+/// The rows of a sidebar on the page, with the one in front in brackets.
+fn Desk.rows(d: Desk, i: u64) -> str {
+    let s = match d.s.page.sections[i].live { .Sidebar(s) => s, _ => return "" }
+    let front = s.work.app.selected.clone()
+    let names: Vec<str> = []
+    for r in s.sidebar.rows { names.push(if r.item is .Thread(id) && id == front { "[${r.title}]" } else { r.title.clone() }) }
+    std.text.join(names, ", ")
+}
+
+test "Sidebar starts with the threads of its five samples" {
+    let d = Desk.make("sidebar")
+    assert d.rows(0) == ""
+    assert d.rows(1) == "Threads, [Plan a trail map], Map shortcuts"
+    assert d.rows(2) == "Projects, Fieldbook · Work, [Plan a trail map], Fieldbook · Home, Map shortcuts"
+    assert d.rows(3).starts_with("Pinned, Keep pinned threads first, Restore split panes, Threads, Cover sidebar shortcuts")
+    assert d.rows(4).contains("[Cover sidebar shortcuts]")
+}
+
+test "a sidebar says what it opens, and starts over" {
+    let d = Desk.make("sidebar")
+    let turn = d.s.page.sections[4].turn
+    d.say(.Section(d.s.page.id, 4, .Live(turn, .Sidebar(.Side(.Pick("thread/pinned-threads"))))))
+    assert d.s.page.sections[4].said == "Keep pinned threads first"
+    assert d.rows(4).starts_with("Pinned, [Keep pinned threads first]")
+    d.say(.Section(d.s.page.id, 4, .Live(turn, .Sidebar(.Side(.New)))))
+    assert d.s.page.sections[4].said == "No Project"
+    d.say(.Section(d.s.page.id, 4, .Reset))
+    assert d.rows(4).contains("[Cover sidebar shortcuts]")
+}
+
+test "the button of a pane slides it out and in" {
+    let d = Desk.make("sidebar")
+    assert d.scene.place_named("Sidebar") is .Some(_)
+    d.click("Toggle sidebar  ⌃⌘S")
+    d.wait(30)
+    let .Sidebar(s) = d.s.page.sections[0].live else { return }
+    assert !s.pane.open
+    d.click("Toggle sidebar  ⌃⌘S")
+    d.wait(30)
+    let .Sidebar(s) = d.s.page.sections[0].live else { return }
+    assert s.pane.open
+}
+
+test "a thread that was clicked takes the keyboard, for there is no composer" {
+    let d = Desk.make("sidebar")
+    let turn = d.s.page.sections[4].turn
+    d.say(.Section(d.s.page.id, 4, .Live(turn, .Sidebar(.Side(.Pick("thread/split-panes"))))))
+    d.wait(3)
+    d.press(.Up)
+    assert d.s.page.story.id == "sidebar"
+    assert d.rows(4).contains("[Keep pinned threads first]")
+}

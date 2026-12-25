@@ -1,4 +1,4 @@
-/// Sidebar. See docs/STORIES.md for how a story is written.
+/// Sidebar: conversations across accounts and projects, in five states.
 namespace pixelbook.examples.sidebar
 
 pub fn story() -> pixelbook.Story {
@@ -10,14 +10,37 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Nothing }
+pub fn start(variant: u64) -> pixelbook.examples.side_pane.State {
+    let folders = client.workspace.sample_folders()
+    match variant {
+        0 => {
+            let work = client.workspace.Workspace.example(client.workspace.WorkspaceStart { first_run: true })
+            let sidebar = client.sidebar.Sidebar.new(work.app)
+            pixelbook.examples.side_pane.State.of(move work, move sidebar, variant, "New Thread stays at the top, even before the first message.")
+        }
+        1 => {
+            let work = client.workspace.Workspace.example(client.workspace.WorkspaceStart { sample_history: true })
+            let sidebar = client.sidebar.Sidebar.new(work.app)
+            pixelbook.examples.side_pane.State.of(move work, move sidebar, variant)
+        }
+        2 => {
+            let work = client.workspace.Workspace.example(client.workspace.WorkspaceStart { project: .Some(client.workspace.fieldbook()), sample_history: true, second_project: .Some(folders[1].clone()), grouping: .Project })
+            let sidebar = client.sidebar.Sidebar.new(work.app)
+            pixelbook.examples.side_pane.State.of(move work, move sidebar, variant, "The two Fieldbook folders have different parent folders.")
+        }
+        _ => {
+            let app = model.App.sample(model.MockClient {})
+            // One starts a new thread, the other opens the first that needs an answer.
+            let waits = app.threads.find_index({ t => t.phase is .Waiting(_) || t.needs_review })
+            let first: model.Action = if variant == 4 && waits is .Some(i) { .Select(app.threads[i].id.clone()) } else { .NewThread }
+            let _ = app.perform(first)
+            let sidebar = client.sidebar.Sidebar.new(app)
+            pixelbook.examples.side_pane.State.of(client.workspace.Workspace.of(move app), move sidebar, variant)
+        }
+    }
+}
 
-pub struct State { variant: u64 }
-
-pub fn start(variant: u64) -> State { State { variant } }
-
-pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { resettable: true } }
-
-pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) { pixelbook.not_built(p, area, mut v) }
-
-pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) { match move m { .Nothing => {} } }
+pub fn example(s: pixelbook.examples.side_pane.State) -> pixelbook.Example<pixelbook.examples.side_pane.Msg> { pixelbook.examples.side_pane.example(s) }
+pub fn draw(s: pixelbook.examples.side_pane.State, p: kit.Palette, area: ui.Size, mut v: ui.View<pixelbook.examples.side_pane.Msg>) { pixelbook.examples.side_pane.draw(s, p, area, mut v) }
+pub fn draw_over(s: pixelbook.examples.side_pane.State, p: kit.Palette, mut v: ui.View<pixelbook.examples.side_pane.Msg>) { pixelbook.examples.side_pane.draw_over(s, p, mut v) }
+pub fn on(mut s: pixelbook.examples.side_pane.State, move m: pixelbook.examples.side_pane.Msg, mut c: ui.Cmds<pixelbook.examples.side_pane.Msg>, mut host: pixelbook.Host) { pixelbook.examples.side_pane.on(mut s, move m, mut c, mut host) }
