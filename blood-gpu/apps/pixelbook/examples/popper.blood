@@ -1,4 +1,4 @@
-/// Popper. See docs/STORIES.md for how a story is written.
+/// Popper: a panel beside a control, which follows it while the page moves.
 namespace pixelbook.examples.popper
 
 pub fn story() -> pixelbook.Story {
@@ -10,14 +10,75 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Nothing }
+pub enum Msg { Menu(kit.ComboMsg), Tip(kit.TipMsg) }
 
-pub struct State { variant: u64 }
+pub struct State { variant: u64, menu: kit.ComboBox = kit.ComboBox {}, chosen: str = "", tips: kit.Tips = kit.Tips {} }
 
 pub fn start(variant: u64) -> State { State { variant } }
 
-pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { min_w: 144.0, max_w: 144.0, height: .Is(32.0), resettable: true } }
+const NOTES: [str; 2] = [
+    "The panel prefers the space below the button. Press Esc to dismiss it."
+    "The panel opens above when there’s room. Click outside to dismiss it."
+]
+const PROMPT: str = "Choose label"
 
-pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) { pixelbook.not_built(p, area, mut v) }
+pub fn example(s: State) -> pixelbook.Example<Msg> {
+    let side = if s.variant == 0 { "below" } else { "above" }
+    pixelbook.Example { min_w: 144.0, max_w: 144.0, height: .Is(32.0), resettable: true, note: NOTES[s.variant].clone(), source: .Some(pixelbook.Source { text: std.text.replace(SOURCE, "SIDE", side) }) }
+}
 
-pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) { match move m { .Nothing => {} } }
+priv fn State.labels(s: State) -> kit.ComboMenu {
+    let names: Vec<str> = ["Design", "Documentation", "Testing"]
+    kit.ComboMenu { options: names.map { n => kit.ComboOption { id: n.clone(), title: n.clone(), symbol: "tag" } }, selected: s.chosen.clone() }
+}
+
+pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
+    let beside = kit.anchor(v, "trigger")
+    let title = if s.chosen == "" { PROMPT } else { s.chosen }
+    kit.button(mut v, "trigger", title, kit.Button { symbol: "tag", w: area.w, h: area.h, name: PROMPT.clone() }, p, .Menu(.Pop { to: .Toggle(beside), list: ui.Id.none() }))
+    kit.tip(mut v, "trigger", s.tips, PROMPT) { move m => .Tip(move m) }
+}
+
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    let at = kit.Placement { side: if s.variant == 0 { .Below } else { .Above }, along: .Center, gap: 6.0 }
+    kit.combo_menu(mut v, "panel", s.menu, s.labels(), kit.Combo { glass: pixelbook.NATIVE + s.variant.to_u32(), prompt: "Search labels…", at }, p) { move m => .Menu(move m) }
+    kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) }
+}
+
+pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
+    match move m {
+        .Tip(m) => s.tips.on(move m, mut c) { move m => .Tip(move m) }
+        .Menu(m) => {
+            let labels = s.labels()
+            let .Some(pick) = s.menu.on(move m, labels, mut c) else { return }
+            host.report(pick.id)
+            s.chosen = move pick.id
+        }
+    }
+}
+
+const SOURCE: str = """
+let trigger = ActionButton("tag", "Choose label")
+let panel = ComboPanel(placeholder: "Search labels…")
+let position = Popper.Placement(side: .SIDE, alignment: .center, gap: 6)
+let popper = Popper(content: panel, placement: position) { _ in panel.intrinsicContentSize }
+let items = ["Design", "Documentation", "Testing"].map {
+    ComboOption($$0, $$0, symbol: "tag")
+}
+panel.update(items, selected: nil)
+trigger.invoke = { [weak trigger] in
+    guard let trigger else { return }
+    if popper.isPresented {
+        popper.dismiss()
+    } else if popper.present(relativeTo: trigger) {
+        panel.focusSearch()
+    }
+}
+panel.onDismiss = { [weak popper] in popper?.dismiss() }
+panel.onSelect = { [weak trigger, weak panel, weak popper] id in
+    panel?.update(items, selected: id)
+    trigger?.title = id
+    popper?.dismiss()
+}
+popper.onDismiss = { [weak panel] in panel?.query = "" }
+"""
