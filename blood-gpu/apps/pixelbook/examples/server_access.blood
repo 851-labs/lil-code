@@ -1,4 +1,4 @@
-/// Server Access. See docs/STORIES.md for how a story is written.
+/// Server Access: what servers of all kinds let this client do.
 namespace pixelbook.examples.server_access
 
 pub fn story() -> pixelbook.Story {
@@ -10,14 +10,35 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Nothing }
+pub enum Msg { Access(client.access.Msg) }
 
-pub struct State { variant: u64 }
+pub struct State { sample: model.AccessSample, access: client.access.Access }
 
-pub fn start(variant: u64) -> State { State { variant } }
+pub fn start(variant: u64) -> State {
+    let sample = model.AccessSample.all()[variant]
+    State { sample, access: client.access.Access.new(sample) }
+}
 
-pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { min_w: 456.0, max_w: 704.0, resettable: true } }
+pub fn example(s: State) -> pixelbook.Example<Msg> {
+    let note = match s.sample {
+        .Revoked => "Try either decision. This sample loses access before the response arrives."
+        .UnfamiliarGrant => "The server grants read access and an unfamiliar permission. Only the known grant applies."
+        .Newer => "Extra methods and features are ignored. An unfamiliar activity state pauses actions."
+        _ => ""
+    }
+    // The room stays as it was at the start, also when the request is gone.
+    let tall = if s.sample is .Approval | .Revoked { client.access.ASKS } else { client.access.CALM }
+    pixelbook.Example { min_w: 456.0, max_w: 704.0, height: .Is(tall), resettable: true, note }
+}
 
-pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) { pixelbook.not_built(p, area, mut v) }
+pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
+    v.scope("access", |move m: client.access.Msg| -> Msg { .Access(move m) }) { mut v => s.access.draw(p, area.w, mut v) }
+}
 
-pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) { match move m { .Nothing => {} } }
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.scope("access", |move m: client.access.Msg| -> Msg { .Access(move m) }) { mut v => s.access.draw_over(p, mut v) }
+}
+
+pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
+    match move m { .Access(m) => c.scope(|move m: client.access.Msg| -> Msg { .Access(move m) }) { mut c => s.access.on(move m, mut c) } }
+}

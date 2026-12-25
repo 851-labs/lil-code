@@ -1,0 +1,120 @@
+/// What a server lets this client do, with a way to check it again, to update it or to answer its request.
+/// The server is a sample: nothing here leaves the window.
+///
+///     let a = Access.new(model.AccessSample.Update)
+///     v.scope("access", |move m: client.access.Msg| -> Msg { .Access(move m) }) { mut v => a.draw(p, 600.0, mut v) }
+namespace client.access
+
+/// How long the sample server takes to answer.
+const DELAY_MS: i64 = 250
+/// How tall the view is, with a request to answer and without.
+pub const ASKS: f32 = 196.0
+pub const CALM: f32 = 143.0
+
+pub enum Msg {
+    /// The button of the panel: update the server when it can be, or check it again.
+    Check
+    Decide { approval: str, allow: bool }
+    /// The server answers a request that was made when it looked like `seen`.
+    Answer { ticket: u64, request: model.AccessRequest, seen: model.ServerReport }
+    Tip(kit.TipMsg)
+    Nothing
+}
+
+pub struct Access {
+    pub state: model.AccessState
+    helper: model.MockHelper
+    tips: kit.Tips = kit.Tips {}
+}
+pub fn Access.new(sample: model.AccessSample) -> Access { Access { state: model.AccessState.new(sample.report()), helper: sample.helper() } }
+
+/// Shows another server. An answer that is on its way no longer counts.
+pub fn Access.replace(mut a: Access, sample: model.AccessSample) { let _ = a.state.perform(.Replace(sample.report())) }
+
+pub fn Access.on(mut a: Access, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Check => {
+            let update = a.state.report.available_update()
+            a.ask(if update.is_empty() { .Check } else { .Update(update) }, mut cmds)
+        }
+        .Decide { approval, allow } => a.ask(.Decide { approval, allow }, mut cmds)
+        .Answer { ticket, request, seen } => if a.state.waits_for(ticket) { let _ = a.state.perform(a.helper.run(ticket, request, seen)) }
+        .Tip(m) => a.tips.on(move m, mut cmds) { move m => .Tip(move m) }
+        .Nothing => ()
+    }
+}
+priv fn Access.ask(mut a: Access, move request: model.AccessRequest, mut cmds: ui.Cmds<Msg>) {
+    if a.state.perform(.Request(move request)) is .Some(.Run { ticket, request, report }) {
+        cmds.after(std.time.millis(DELAY_MS), .Answer { ticket, request: request.clone(), seen: report.clone() })
+    }
+}
+
+/// The title of the panel's button.
+fn Access.check_title(a: Access) -> str {
+    match a.state.pending {
+        .Some(.Update(_)) => "Updating…"
+        .Some(.Check) => "Checking…"
+        _ => if a.state.report.available_update().is_empty() { "Check again" } else { "Try update" }
+    }
+}
+/// The headline, with what the last request achieved.
+fn Access.title(a: Access) -> str {
+    let headline = a.state.report.headline()
+    if a.state.receipt.is_empty() { headline } else { "$headline · ${a.state.receipt}" }
+}
+fn Access.host(a: Access) -> str {
+    let r = a.state.report
+    if r.connection == model.ServerConnection.Ready { "${r.host.name()} · API v${r.api}" } else { r.host.name() }
+}
+/// What the server asks, or how the answer to it is coming along.
+fn Access.proposal(a: Access, approval: model.Approval) -> str {
+    if a.state.pending is .Some(.Decide { allow, .. }) { return if allow { "Allowing once…" } else { "Denying…" } }
+    approval.action.clone()
+}
+
+/// A button that says its title once more when the pointer rests on it.
+fn Access.button(a: Access, key: str, title: str, r: ui.Rect, role: kit.Role, enabled: bool, p: kit.Palette, move msg: Msg, mut v: ui.View<Msg>) {
+    client.place.put(mut v, key, r) { mut v =>
+        kit.button(mut v, "button", title, kit.Button { role, w: r.w, h: r.h, use: kit.Use { enabled } }, p, move msg)
+        kit.tip(mut v, "button", a.tips, title) { move m => .Tip(move m) }
+    }
+}
+/// The tip that is due. Draw it at the end of the window's root.
+pub fn Access.draw_over(a: Access, p: kit.Palette, mut v: ui.View<Msg>) { kit.tip_layer(mut v, a.tips, p) { move m => .Tip(move m) } }
+
+/// Draws the view `w` wide in the open stack.
+pub fn Access.draw(a: Access, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
+    let small = ui.Font.sized(12.0, ui.FACE_REGULAR)
+    let strong = ui.Font.sized(kit.BODY, ui.FACE_SEMIBOLD)
+    let report = a.state.report
+    let approval = report.approval.clone()
+    client.place.words(mut v, "heading", "Server access", ui.Rect.new(8.0, 0.0, w - 120.0, 20.0), strong, p.label)
+    client.place.words(mut v, "sample", "Sample data", ui.Rect.new(w - 108.0, 0.0, 100.0, 20.0), ui.Font.aligned(12.0, ui.FACE_REGULAR, .Right), p.secondary)
+    client.place.panel(mut v, "panel", ui.Rect.new(0.0, 29.0, w, if approval is .None { 113.0 } else { 166.0 }), p) { mut v =>
+        let ready = report.can_send(false)
+        let name = if !ready { "exclamationmark.circle" } else if approval is .None { "server.rack" } else { "hand.raised" }
+        client.place.symbol(mut v, "symbol", name, ui.Rect.new(12.0, 16.0, 28.0, 28.0), 22.0, if ready { p.secondary } else { p.orange })
+        client.place.words(mut v, "title", a.title(), ui.Rect.new(50.0, 11.0, w - 184.0, 19.0), strong, p.label)
+        client.place.words(mut v, "host", a.host(), ui.Rect.new(50.0, 30.0, w - 184.0, 19.0), small, p.secondary)
+        a.button("check", a.check_title(), ui.Rect.new(w - 126.0, 15.0, 114.0, 30.0), .Plain, a.state.pending is .None, p, .Check, mut v)
+        client.place.words(mut v, "detail", report.detail(), ui.Rect.new(15.0, 60.0, w - 30.0, 48.0), ui.Font.sized(kit.BODY, ui.FACE_REGULAR), p.secondary)
+        if approval is .Some(asked) { a.request(asked, p, w, mut v) }
+    }
+}
+/// The request under a line, with both answers.
+priv fn Access.request(a: Access, asked: model.Approval, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
+    let open = a.state.report.can_decide() && a.state.pending is .None
+    client.place.rule(mut v, "rule", 14.0, 110.0, w - 28.0, p)
+    client.place.words(mut v, "proposal", a.proposal(asked), ui.Rect.new(15.0, 127.0, w - 220.0, 20.0), ui.Font.sized(kit.BODY, ui.FACE_MEDIUM), p.label)
+    // The folder shows when the pointer rests on the request.
+    client.place.put(mut v, "folder", ui.Rect.new(15.0, 127.0, w - 220.0, 20.0)) { mut v =>
+        v.button_box("touch", "", .Fill, .Fill, v.style(ui.Style { bg: .Some(ui.Color.clear()) }), .Nothing)
+        v.skip_tab()
+        v.keep_focus()
+        v.decorative()
+        let id = v.scope_id().child("touch")
+        kit.tip_for(mut v, id, a.tips, asked.folder) { move m => .Tip(move m) }
+    }
+    a.button("deny", "Deny", ui.Rect.new(w - 197.0, 122.0, 78.0, 30.0), .Destructive, open, p, .Decide { approval: asked.id.clone(), allow: false }, mut v)
+    a.button("allow", "Allow once", ui.Rect.new(w - 116.0, 122.0, 104.0, 30.0), .Primary, open, p, .Decide { approval: asked.id.clone(), allow: true }, mut v)
+}
