@@ -39,7 +39,8 @@ uint64_t blood_ui_private_board(const uint8_t *type, uint64_t type_len, const ui
     }
     NSString *name = [[NSString alloc] initWithBytes:type length:type_len encoding:NSUTF8StringEncoding];
     if (!name || (len > 0uLL && !bytes)) return 0;
-    if (!g_private_board) g_private_board = [NSPasteboard pasteboardWithUniqueName];
+    // Not pasteboardWithUniqueName: its names are clock ticks, and two tests that start together got the same board.
+    if (!g_private_board) g_private_board = [NSPasteboard pasteboardWithName:[@"blood-ui-test-" stringByAppendingString:NSUUID.UUID.UUIDString]];
     if (more == 0uLL) [g_private_board clearContents];
     NSPasteboardItem *item = [[NSPasteboardItem alloc] init];
     return [item setData:[NSData dataWithBytes:bytes length:len] forType:name] && [g_private_board writeObjects:@[ item ]];
