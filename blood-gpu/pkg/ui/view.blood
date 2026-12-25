@@ -2611,6 +2611,15 @@ pub fn View.spring<Msg>(mut v: ui.View<Msg>, name: str, target: f32, token: ui.m
     v.springs.at(scope_id(v).child(name), target, token, v.now_ns)
 }
 
+/// `View.spring` for a number a hand can take hold of, such as the width of a panel. While `held`
+/// is there the number is exactly that. When it goes, the number leaves for `target` from the
+/// hand's last place at the hand's speed, or from rest if the hand had stopped.
+pub fn View.spring_held<Msg>(mut v: ui.View<Msg>, name: str, target: f32, held: Option<f32>, token: ui.motion.Token) -> f32 {
+    v.memo.recording = .None
+    v.memo_poisoned = true
+    v.springs.at_held(scope_id(v).child(name), target, held, token, v.now_ns)
+}
+
 /// Interpolate the fixed width and/or height of the target node (open container, just-closed
 /// container, or leaf) before placement. Fill and Hug remain constraints. Use the style's
 /// transition, or REFLOW by default.

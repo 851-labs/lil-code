@@ -1,8 +1,272 @@
-/// The Motion page.
+/// The Motion page: panes, rows, a box that moves house and a reveal. Everything can be sent
+/// somewhere else while it is still on its way. Slow Motion shows whether it holds together.
 namespace pixelbook.motion
 
-pub enum Msg { Nothing }
-pub struct State { nothing: bool = false }
+const TITLES: [str; 12] = [
+    "Fix the sidebar flicker", "Shortcuts for tabs", "Faster transcripts",
+    "Flaky upload test", "Rename settings keys", "Draft release notes",
+    "Move search to the server", "Review pull request", "Match the menu's corners",
+    "Cache avatars on disk", "Tidy the build script", "Explain the new layout",
+]
+const TIMES: [str; 6] = ["now", "2m", "14m", "1h", "3h", "2d"]
+const STEPS: [str; 3] = ["Read the failing test", "Trace the layout pass", "Write the fix"]
+const CARDS: [str; 4] = ["Overview", "Changes", "Timeline", "Notes"]
+const ICONS: [str; 4] = ["square.grid.2x2", "plus.forwardslash.minus", "clock", "note.text"]
+const FACTS: [str; 4] = ["4 threads are running", "18 files changed", "Last commit 12 minutes ago", "3 open questions"]
+const LINES: [str; 6] = [
+    "Checked out the branch", "Read 14 files in the layout package", "Found the pass that rounds twice",
+    "Wrote a test that fails", "Moved the rounding to the last step", "All 214 tests pass",
+]
 
-pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) { v.label("Motion") }
-pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {}
+enum Msg {
+    Side(ui.DragEvent, f32), Info(ui.DragEvent, f32), ToggleSide, ToggleInfo
+    Add, RemoveOne, Remove(u32), Shuffle, Expand(u32), ExpandAll
+    Tab(u64), Card(Option<u64>), Reveal, Slow(bool), Calm(bool)
+}
+
+struct Thread { id: u32, open: bool = false }
+
+pub struct State {
+    side: kit.PaneWidth = kit.PaneWidth { size: 260.0 }
+    info: kit.PaneWidth = kit.PaneWidth { size: 260.0, min: 200.0, max: 360.0 }
+    threads: Vec<Thread> = [
+        Thread { id: 0 }, Thread { id: 1, open: true }, Thread { id: 2 }, Thread { id: 3 }, Thread { id: 4 }, Thread { id: 5 }, Thread { id: 6 },
+    ]
+    next: u32 = 7
+    seed: u64 = 41
+    tab: u64 = 0
+    card: Option<u64> = .None
+    shown: bool = true
+    slow: bool = false
+    calm: bool = false
+}
+
+pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    let m = kit.Motion { slow: s.slow, calm: s.calm }
+    v.row("motion", ui.Box { h: .Fill }) { mut v =>
+        let side = kit.pane_width(mut v, "side", s.side, m)
+        let info = kit.pane_width(mut v, "info", s.info, m)
+        // A closing pane slides out whole; its content keeps the width it had.
+        let clip = v.style(ui.Style { clip_children: true })
+        v.row("side", ui.Box { w: .Fixed(side), h: .Fill, justify: .End, style: clip }) { mut v =>
+            v.col("threads", ui.Box { w: .Fixed(std.num.max<f32>(side, s.side.size)), h: .Fill }) { mut v => threads(s, p, m, mut v) }
+        }
+        divider("side-edge", side, p, mut v)
+        v.on_drag(|e| -> Option<Msg> { .Some(.Side(e, side)) })
+        v.col("main", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(p.content), clip_children: true }) }) { mut v => main(s, p, m, mut v) }
+        divider("info-edge", info, p, mut v)
+        v.on_drag(|e| -> Option<Msg> { .Some(.Info(e, info)) })
+        v.stack("info", ui.Box { w: .Fixed(info), h: .Fill, style: clip }) { mut v =>
+            v.pane("material", .Inspector, 1, .Fill, .Fill, 0.0)
+            v.col("facts", ui.Box { w: .Fixed(std.num.max<f32>(info, s.info.size)), h: .Fill }) { mut v => facts(s, p, m, mut v) }
+        }
+    }
+}
+
+/// A hairline with room around it to take hold of.
+priv fn divider(key: str, width: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let shown = if width > 0.0 { 1.0 } else { 0.0 }
+    v.row(key, ui.Box { w: .Fixed(5.0), h: .Fill, justify: .Center, style: v.style(ui.Style { bg: .Some(p.content) }) }) { mut v =>
+        v.spacer_styled("line", .Fixed(1.0), .Fill, v.style(ui.Style { bg: .Some(p.separator), opacity: shown }))
+    }
+}
+
+priv fn button(key: str, label: str, on: bool, p: kit.Palette, mut v: ui.View<Msg>, move msg: Msg) {
+    let st = v.style(ui.Style {
+        radius: 6.0, squircle: true, pad: ui.Insets.xy(9.0, 4.0), font: ui.Font.sized(12.0, ui.FACE_REGULAR), text_align: .Some(.Center)
+        color: .Some(if on { p.on_accent } else { p.label }), bg: .Some(if on { p.accent } else { p.fill_strong })
+        pressed_opacity: .Some(0.7)
+    })
+    v.button_box(key, label, .Hug, .Fixed(24.0), st, move msg)
+}
+
+priv fn threads(s: State, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
+    v.row("bar", ui.Box { h: .Fixed(52.0), gap: 6.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(12.0, 0.0) }) }) { mut v =>
+        button("add", "Add", false, p, mut v, .Add)
+        button("remove", "Remove", false, p, mut v, .RemoveOne)
+        button("shuffle", "Shuffle", false, p, mut v, .Shuffle)
+    }
+    v.scroll("scroll", ui.Box { h: .Fill }) { mut v =>
+        v.col("list", ui.Box { gap: 1.0, style: v.style(m.card(ui.Style { pad: ui.Insets.xy(8.0, 2.0) })) }) { mut v =>
+            for t in s.threads { thread(t, p, m, mut v) }
+        }
+        v.col("below", ui.Box { style: v.style(m.glide(ui.Style { pad: ui.Insets.xy(12.0, 8.0) })) }) { mut v =>
+            button("all", "Expand All", false, p, mut v, .ExpandAll)
+        }
+    }
+}
+
+priv fn thread(t: Thread, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
+    let g = v.open_col_ix(t.id.to_u64(), ui.Box { style: v.style(m.row(ui.Style {})) })
+    let line = v.style(ui.Style { radius: 6.0, squircle: true, pad: ui.Insets.xy(8.0, 0.0), hover_bg: .Some(p.fill), bg: .Some(ui.Color.clear()) })
+    v.row("line", ui.Box { h: .Fixed(27.0), gap: 7.0, align: .Center, style: line }) { mut v =>
+        v.on_click(.Expand(t.id))
+        v.system_symbol("open", if t.open { "chevron.down" } else { "chevron.right" }, 10.0, 9.0, 5u8, .Color { color: p.tertiary })
+        let title = TITLES[(t.id % 12u32).to_u64()]
+        v.text_box("title", title, .Fill, .Fixed(16.0), v.style(ui.Style { color: .Some(p.label), font: ui.Font.sized(kit.BODY, ui.FACE_REGULAR) }))
+        v.text("time", TIMES[(t.id % 6u32).to_u64()], v.style(ui.Style { color: .Some(p.tertiary), font: ui.Font.sized(kit.CAPTION, ui.FACE_REGULAR) }))
+    }
+    if t.open {
+        v.col("steps", ui.Box { style: v.style(m.row(ui.Style { pad: ui.Insets { left: 25.0, top: 0.0, right: 8.0, bottom: 4.0 } })) }) { mut v =>
+            for i in 0u64..3u64 {
+                let r = v.open_row_ix(i, ui.Box { h: .Fixed(22.0), gap: 6.0, align: .Center })
+                v.spacer_styled("dot", .Fixed(5.0), .Fixed(5.0), v.style(ui.Style { corners: .Circle, bg: .Some(if i == 2u64 { p.accent } else { p.tertiary }) }))
+                v.text("step", STEPS[i], v.style(ui.Style { color: .Some(p.secondary), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
+                v.end(move r)
+            }
+        }
+    }
+    v.end(move g)
+}
+
+priv fn heading(key: str, text: str, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.text(key, text, v.style(ui.Style { color: .Some(p.secondary), font: ui.Font.sized(kit.CAPTION, ui.FACE_SEMIBOLD) }))
+}
+
+priv fn main(s: State, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
+    v.row("bar", ui.Box { h: .Fixed(52.0), gap: 6.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(12.0, 0.0) }) }) { mut v =>
+        button("side", "Sidebar", s.side.open, p, mut v, .ToggleSide)
+        button("info", "Inspector", s.info.open, p, mut v, .ToggleInfo)
+        v.spacer("room", .Fill, .Fixed(1.0))
+        button("slow", "Slow Motion", s.slow, p, mut v, .Slow(!s.slow))
+        button("calm", "Reduce Motion", s.calm, p, mut v, .Calm(!s.calm))
+    }
+    v.scroll("scroll", ui.Box { h: .Fill }) { mut v =>
+        v.col("page", ui.Box { gap: 28.0, style: v.style(ui.Style { pad: ui.Insets { left: 20.0, top: 8.0, right: 20.0, bottom: 20.0 } }) }) { mut v =>
+            v.col("tabs", ui.Box { gap: 8.0 }) { mut v =>
+                heading("h", "One pill, four places", p, mut v)
+                tabs(s, p, m, mut v)
+            }
+            v.col("cards", ui.Box { gap: 8.0 }) { mut v =>
+                heading("h", "A card that opens where it stands", p, mut v)
+                cards(s, p, m, mut v)
+            }
+            v.col("reveal", ui.Box { gap: 8.0, style: v.style(m.glide(ui.Style {})) }) { mut v =>
+                v.row("top", ui.Box { align: .Center }) { mut v =>
+                    heading("h", "Results, one after another", p, mut v)
+                    v.spacer("room", .Fill, .Fixed(1.0))
+                    button("again", if s.shown { "Clear" } else { "Show" }, false, p, mut v, .Reveal)
+                }
+                if s.shown { results(p, m, mut v) }
+            }
+        }
+    }
+}
+
+priv fn tabs(s: State, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
+    v.row("bar", ui.Box { w: .Hug, h: .Fixed(30.0), align: .Center, style: v.style(ui.Style { corners: .Capsule, bg: .Some(p.fill), pad: ui.Insets.xy(2.0, 0.0) }) }) { mut v =>
+        for i in 0u64..4u64 {
+            let on = s.tab == i
+            let g = v.open_stack_ix(i, ui.Box { w: .Fixed(70.0 + 14.0 * i.to_f32()), h: .Fixed(26.0) })
+            v.on_click(.Tab(i))
+            if on {
+                v.spacer_styled("pill", .Fill, .Fill, v.style(m.shared(ui.Style { corners: .Capsule, bg: .Some(p.fill_strong) })))
+                v.shared("pill")
+            }
+            v.text_box("label", CARDS[i], .Fill, .Fill, v.style(ui.Style { text_align: .Some(.Center), pad: ui.Insets.xy(4.0, 5.0), color: .Some(if on { p.label } else { p.secondary }), font: ui.Font.sized(12.0, ui.FACE_MEDIUM) }))
+            v.end(move g)
+        }
+    }
+}
+
+priv fn card_fill(p: kit.Palette) -> ui.Color { if p.dark { ui.Color.from_rgb(0x2C2C2E, 1.0) } else { ui.Color.from_rgb(0xF2F2F4, 1.0) } }
+
+/// A small card and the big one are the same box, so one flies out of the other.
+priv fn card(i: u64, big: bool, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
+    let st = v.style(m.shared(ui.Style {
+        radius: if big { 14.0 } else { 9.0 }, squircle: true, bg: .Some(card_fill(p)), border_w: 1.0, border: .Some(p.separator), clip_children: true
+    }))
+    let g = v.open_stack("card", ui.Box { h: .Fill, style: st })
+    v.on_click(if big { .Card(.None) } else { .Card(.Some(i)) })
+    let tag: [str; 4] = ["card-0", "card-1", "card-2", "card-3"]
+    v.col("in", ui.Box { h: .Fill, gap: 6.0, style: v.style(m.fade(ui.Style { pad: ui.Insets.all(if big { 18.0 } else { 12.0 }) })) }) { mut v =>
+        v.system_symbol("icon", ICONS[i], if big { 26.0 } else { 18.0 }, if big { 22.0 } else { 15.0 }, 4u8, .Color { color: p.accent })
+        v.text("name", CARDS[i], v.style(ui.Style { color: .Some(p.label), font: ui.Font.sized(if big { kit.TITLE } else { kit.BODY }, ui.FACE_SEMIBOLD) }))
+        if big {
+            for k in 0u64..4u64 {
+                let line = v.open_row_ix(k, ui.Box { h: .Fixed(20.0), align: .Center })
+                v.text("t", FACTS[(k + i) % 4u64], v.style(ui.Style { color: .Some(p.secondary), font: ui.Font.sized(kit.BODY, ui.FACE_REGULAR) }))
+                v.end(move line)
+            }
+        }
+    }
+    v.end(move g)
+    v.shared(tag[i])
+}
+
+priv fn cards(s: State, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
+    v.row("grid", ui.Box { h: .Fixed(92.0), gap: 10.0 }) { mut v =>
+        for i in 0u64..4u64 {
+            let g = v.open_stack_ix(i, ui.Box { h: .Fill, style: v.style(ui.Style { radius: 9.0, squircle: true, bg: .Some(p.fill) }) })
+            if s.card != .Some(i) { card(i, false, p, m, mut v) }
+            v.end(move g)
+        }
+    }
+    if s.card is .Some(i) {
+        v.stack("open", ui.Box { h: .Fixed(170.0) }) { mut v => card(i, true, p, m, mut v) }
+    }
+}
+
+priv fn results(p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
+    v.col("lines", ui.Box {}) { mut v =>
+        for i in 0u64..6u64 {
+            let g = v.open_row_ix(i, ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center, style: v.style(m.reveal(i, ui.Style {})) })
+            v.system_symbol("done", "checkmark.circle.fill", 14.0, 13.0, 4u8, .Color { color: if i == 5u64 { p.accent } else { p.tertiary } })
+            v.text("t", LINES[i], v.style(ui.Style { color: .Some(p.label), font: ui.Font.sized(kit.BODY, ui.FACE_REGULAR) }))
+            v.end(move g)
+        }
+    }
+}
+
+priv fn facts(s: State, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
+    v.col("in", ui.Box { gap: 10.0, style: v.style(ui.Style { pad: ui.Insets { left: 16.0, top: 60.0, right: 16.0, bottom: 16.0 } }) }) { mut v =>
+        heading("h", "Open threads", p, mut v)
+        v.col("open", ui.Box { style: v.style(m.card(ui.Style { radius: 8.0, squircle: true, bg: .Some(p.fill), clip_children: true })) }) { mut v =>
+            for t in s.threads {
+                if !t.open { continue }
+                let g = v.open_row_ix(t.id.to_u64(), ui.Box { h: .Fixed(30.0), align: .Center, gap: 8.0, style: v.style(m.row(ui.Style { pad: ui.Insets.xy(10.0, 0.0) })) })
+                v.text_box("t", TITLES[(t.id % 12u32).to_u64()], .Fill, .Fixed(15.0), v.style(ui.Style { color: .Some(p.label), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
+                button("x", "Remove", false, p, mut v, .Remove(t.id))
+                v.end(move g)
+            }
+        }
+        v.text_box("hint", "Drag either divider, and catch a pane while it slides.", .Fill, .Hug, v.style(m.glide(ui.Style { color: .Some(p.secondary), font: ui.Font.sized(kit.CAPTION, ui.FACE_REGULAR) })))
+    }
+}
+
+priv fn State.roll(mut s: State, below: u64) -> u64 {
+    s.seed = std.hash.mix64(s.seed.wrapping_add(1u64))
+    if below == 0u64 { 0u64 } else { (s.seed >> 7u64) % below }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Side(e, shown) => s.side.drag(e, shown, 1.0)
+        .Info(e, shown) => s.info.drag(e, shown, -1.0)
+        .ToggleSide => { s.side.open = !s.side.open }
+        .ToggleInfo => { s.info.open = !s.info.open }
+        .Add => {
+            let at = s.roll(s.threads.len() + 1u64)
+            try { s.threads.insert(at, Thread { id: s.next })? } catch { std.NotFound { .. } => () }
+            s.next += 1u32
+        }
+        .RemoveOne => { if s.threads.len() > 0u64 { let at = s.roll(s.threads.len()); try { let _ = s.threads.remove(at)? } catch { std.NotFound { .. } => () } } }
+        .Remove(id) => s.threads.retain { t => t.id != id }
+        .Shuffle => {
+            let i = s.threads.len()
+            while i > 1u64 { i -= 1u64; let j = s.roll(i + 1u64); s.threads.swap(i, j) }
+        }
+        .Expand(id) => { for t in mut s.threads { if t.id == id { t.open = !t.open } } }
+        .ExpandAll => {
+            let open = false
+            for t in s.threads { if !t.open { open = true } }
+            for t in mut s.threads { t.open = open }
+        }
+        .Tab(i) => { s.tab = i }
+        .Card(which) => { s.card = which }
+        .Reveal => { s.shown = !s.shown }
+        .Slow(yes) => { s.slow = yes }
+        .Calm(yes) => { s.calm = yes }
+    }
+    let _ = cmds.len()
+}

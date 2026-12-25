@@ -1,0 +1,124 @@
+/// How everything moves. One spring moves all layout: rows, cards, panes and what they push aside.
+/// Springs of one shape add up, so edges that touch stay touching through any interruption, and a
+/// new target keeps the place and speed of what was already moving.
+///
+/// ```blood
+/// let m = kit.Motion {}
+/// let row = v.style(m.row(ui.Style { bg: .Some(p.fill) }))
+/// ```
+namespace kit
+
+/// Rows, cards and panes. The same way in and out: that is what keeps edges together.
+pub const LAYOUT: ui.motion.Spring = ui.motion.Spring { duration: 0.32, bounce: 0.0 }
+/// One box becoming another somewhere else, with a trace of life at the end.
+pub const MORPH: ui.motion.Spring = ui.motion.Spring { duration: 0.38, bounce: 0.1 }
+/// Text and icons that appear and go.
+pub const FADE: ui.motion.Spring = ui.motion.Spring { duration: 0.2, bounce: 0.0 }
+/// The wait between two neighbors of a staggered reveal, and how many wait at most.
+pub const STAGGER: f32 = 0.03
+pub const STAGGER_ROWS: u64 = 8u64
+/// How many times longer everything takes in slow motion.
+pub const SLOW: f32 = 6.0
+
+/// The motion of one view. With `calm`, for Reduce Motion, nothing travels: things fade where they are.
+@derive(Copy, Eq)
+pub struct Motion { slow: bool = false, calm: bool = false }
+
+priv fn Motion.pace(m: Motion) -> f32 { if m.slow { SLOW } else { 1.0 } }
+
+pub fn Motion.spring(m: Motion, s: ui.motion.Spring) -> ui.motion.Spring {
+    ui.motion.Spring { duration: s.duration * m.pace(), bounce: s.bounce }
+}
+
+/// The layout spring for a number `draw` works out itself with `v.spring`.
+pub fn Motion.token(m: Motion) -> ui.motion.Token {
+    let s = if m.calm { ui.motion.Spring { duration: 0.001, bounce: 0.0 } } else { m.spring(LAYOUT) }
+    ui.motion.Token { enter: s, exit: s }
+}
+
+priv fn Motion.on(m: Motion, s: ui.Style, spring: ui.motion.Spring) -> ui.Style {
+    ui.Style { animate: !m.calm, transition: if m.calm { .Inherit } else { .Curve(m.spring(spring)) }, ..s }
+}
+
+/// Slides to its new place whenever a message moves it.
+pub fn Motion.glide(m: Motion, s: ui.Style) -> ui.Style { m.on(s, LAYOUT) }
+
+/// A card whose height follows what is in it.
+pub fn Motion.card(m: Motion, s: ui.Style) -> ui.Style {
+    ui.Style { resize: if m.calm { .None } else { .Height }, ..m.glide(s) }
+}
+
+/// A row of a column. It opens and closes between its neighbors, slides when they move, and grows
+/// with its content. Every row of the column needs it, and the column needs `card` if it has a
+/// background or something below it.
+pub fn Motion.row(m: Motion, s: ui.Style) -> ui.Style {
+    ui.Style { fold: !m.calm, fade_enter: true, ..m.card(s) }
+}
+
+/// The box behind `v.shared(tag)`: it flies from the last holder of the tag to this one, taking
+/// size, corners and fill along.
+pub fn Motion.shared(m: Motion, s: ui.Style) -> ui.Style {
+    ui.Style { resize: if m.calm { .None } else { .Both }, fade_enter: m.calm, ..m.on(s, MORPH) }
+}
+
+/// Content that fades in and out where it is. In a shared box it rides along.
+pub fn Motion.fade(m: Motion, s: ui.Style) -> ui.Style {
+    ui.Style { fade_enter: true, fade_exit: true, enter_after: 0.001, transition: .Curve(m.spring(FADE)), ..s }
+}
+
+/// Item `i` of a reveal: it rises and fades in a moment after the one before it.
+pub fn Motion.reveal(m: Motion, i: u64, s: ui.Style) -> ui.Style {
+    let turn = std.num.min<u64>(i, STAGGER_ROWS).to_f32()
+    let after = 0.001 + if m.calm { 0.0 } else { STAGGER * turn * m.pace() }
+    ui.Style { fade_enter: true, enter_dy: if m.calm { 0.0 } else { 8.0 }, enter_after: after, ..m.on(s, LAYOUT) }
+}
+
+/// The width of a pane at the window's edge, which a hand can drag.
+@derive(Copy, Eq)
+pub struct PaneWidth {
+    open: bool = true
+    size: f32 = 260.0
+    min: f32 = 220.0
+    max: f32 = 390.0
+    /// The width under the hand, and the one it took hold of.
+    held: Option<f32> = .None
+    from: f32 = 0.0
+}
+
+pub fn PaneWidth.target(w: PaneWidth) -> f32 { if w.open { w.size } else { 0.0 } }
+
+/// Follows a drag of the pane's divider. `shown` is the width on screen, so a pane can be caught
+/// in the middle of its slide. `dir` is 1 for a pane on the left and -1 for one on the right.
+/// Past its limits the pane gives way less and less. Let go well below the smallest and it closes.
+pub fn PaneWidth.drag(mut w: PaneWidth, e: ui.DragEvent, shown: f32, dir: f32) {
+    match e.kind {
+        .Start => { w.from = shown; w.held = .Some(shown) }
+        .Move => { if w.held is .Some(_) { w.held = .Some(w.give(w.from + dir * e.dx)) } }
+        .End => {
+            if w.held is .Some(_) && e.dx != 0.0 {
+                let to = w.from + dir * e.dx
+                w.open = to > w.min * 0.55
+                if w.open { w.size = std.num.min<f32>(std.num.max<f32>(to, w.min), w.max).round() }
+            }
+            w.held = .None
+        }
+        .Cancel => { w.held = .None }
+    }
+}
+
+/// What the hand sees at `x`: exact between the limits, a third of the way beyond them, and
+/// following again once it is on its way to closed.
+priv fn PaneWidth.give(w: PaneWidth, x: f32) -> f32 {
+    if x > w.max { return w.max + (x - w.max) * 0.3 }
+    if x >= w.min { return x }
+    let close = w.min * 0.55
+    let edge = w.min - (w.min - close) * 0.3
+    if x > close { return w.min - (w.min - x) * 0.3 }
+    std.num.max<f32>(0.0, edge * x / close)
+}
+
+/// The width to lay `w` out with now, in half points, the pixels of a Retina display, so the pane's material,
+/// its content and the text beside it move by the same pixels.
+pub fn pane_width<Msg>(mut v: ui.View<Msg>, name: str, w: PaneWidth, m: Motion) -> f32 {
+    (v.spring_held(name, w.target(), w.held, m.token()) * 2.0).round() * 0.5
+}

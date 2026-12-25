@@ -11,6 +11,25 @@ struct NamedSpring {
     before: Option<ui.motion.Track> = .None
     /// The last draw that asked.
     seen: u64 = 0
+    /// The hand holding it, and the one before the last draw that asked.
+    hand: Option<ui.engine.Hand> = .None
+    hand_before: Option<ui.engine.Hand> = .None
+}
+
+/// Where a hand last moved a number, when, and how fast it was going.
+@derive(Copy)
+struct Hand { x: f32, v: f32, at_ns: u64 }
+
+/// A hand that has not moved for this long lets go at rest.
+const HAND_RESTS_NS: u64 = 50_000_000u64
+/// Moves closer together than this say more about the clock than about the hand.
+const HAND_STEP_NS: u64 = 3_000_000u64
+
+@budget(max_heap_allocs: 0)
+priv fn Hand.move_to(h: Hand, x: f32, now_ns: u64) -> Hand {
+    if now_ns <= h.at_ns || now_ns - h.at_ns < HAND_STEP_NS { return h }
+    let v = (x - h.x) / ((now_ns - h.at_ns).to_f32() / ui.engine.NS_PER_S)
+    Hand { x, v: if now_ns - h.at_ns > HAND_RESTS_NS { v } else { h.v + (v - h.v) * 0.6 }, at_ns: now_ns }
 }
 
 /// Saved `SpringBook` watermark taken when entering `View.scope`, so a caught unwind
@@ -27,6 +46,8 @@ struct SpringRollback {
     track: ui.motion.Track
     before: Option<ui.motion.Track>
     seen: u64
+    hand: Option<ui.engine.Hand>
+    hand_before: Option<ui.engine.Hand>
 }
 
 pub struct SpringBook {
@@ -65,6 +86,12 @@ priv fn SpringBook.find(b: ui.engine.SpringBook, id: ui.Id) -> Option<u64> {
 /// The spring `id` at `now_ns`, on its way to `target`. A new one starts there. The first ask of
 /// a draw sets the target; a second one with the same name only reads it.
 fn SpringBook.at(mut b: ui.engine.SpringBook, id: ui.Id, target: f32, token: ui.motion.Token, now_ns: u64) -> f32 {
+    b.at_held(id, target, .None, token, now_ns)
+}
+
+/// `SpringBook.at` for a number a hand can hold: `held` is where the hand has it, and letting go
+/// springs on to `target` at the speed of the hand.
+fn SpringBook.at_held(mut b: ui.engine.SpringBook, id: ui.Id, target: f32, held: Option<f32>, token: ui.motion.Token, now_ns: u64) -> f32 {
     let i = match b.find(id) {
         .Some(i) => i
         .None => {
@@ -80,11 +107,27 @@ fn SpringBook.at(mut b: ui.engine.SpringBook, id: ui.Id, target: f32, token: ui.
                 track: b.items[i].track
                 before: b.items[i].before
                 seen: b.items[i].seen
+                hand: b.items[i].hand
+                hand_before: b.items[i].hand_before
             })
         }
         b.items[i].seen = b.draw
         b.items[i].before = .Some(b.items[i].track)
-        b.items[i].track.aim(target, token, b.pref, now_ns)
+        b.items[i].hand_before = b.items[i].hand
+        if held is .Some(x) {
+            b.items[i].hand = .Some(match b.items[i].hand {
+                .Some(h) => h.move_to(x, now_ns)
+                .None => Hand { x, v: 0.0, at_ns: now_ns }
+            })
+            b.items[i].track.snap(x)
+        } else {
+            if b.items[i].hand is .Some(h) {
+                let x = b.items[i].track.sample(now_ns).x
+                let v: f32 = if now_ns > h.at_ns && now_ns - h.at_ns > HAND_RESTS_NS { 0.0 } else { h.v }
+                b.items[i].hand = .None
+                b.items[i].track.throw(x, v, target, token, b.pref, now_ns)
+            } else { b.items[i].track.aim(target, token, b.pref, now_ns) }
+        }
     }
     b.items[i].track.sample(now_ns).x
 }
@@ -129,7 +172,7 @@ fn SpringBook.undo(mut b: ui.engine.SpringBook) {
     if b.draw == 0 { return }
     let draw = b.draw
     b.items.retain { s => s.seen != draw || s.before is .Some(_) }
-    for s in mut b.items { if s.seen == draw && s.before is .Some(track) { s.track = track } }
+    for s in mut b.items { if s.seen == draw && s.before is .Some(track) { s.track = track; s.hand = s.hand_before } }
     // Only once.
     b.begin()
 }
@@ -171,6 +214,8 @@ fn SpringBook.rollback_scope(mut b: ui.engine.SpringBook, snap: ui.engine.Spring
             b.items[idx].track = b.rollback[k].track
             b.items[idx].before = b.rollback[k].before
             b.items[idx].seen = b.rollback[k].seen
+            b.items[idx].hand = b.rollback[k].hand
+            b.items[idx].hand_before = b.rollback[k].hand_before
         }
     }
     if b.rollback.len() > floor { b.rollback.truncate(floor) }
