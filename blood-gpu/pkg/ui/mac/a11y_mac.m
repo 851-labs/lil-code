@@ -89,6 +89,7 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
 @property (nonatomic, assign) uint32_t     setSize;
 @property (nonatomic, copy)   NSString    *labelText;
 @property (nonatomic, copy)   NSString    *valueText;
+@property (nonatomic, copy)   NSString    *helpText;
 @property (nonatomic, assign) NSUInteger   orderIndex;
 @property (nonatomic, assign) uint64_t     seenSeq;
 @property (nonatomic, assign) uint64_t     addedSeq;
@@ -202,6 +203,10 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
         return self.labelText;
     }
     return nil;
+}
+
+- (NSString *)accessibilityHelp {
+    return self.helpText;
 }
 
 - (id)accessibilityValue {
@@ -802,6 +807,10 @@ bool ui_mac_a11y_update(
                 have_prev_any = true;
             }
             NSString *next_label = utf8_slice(text_bytes, text_len, n->label_at, n->label_len);
+            // `View.describe_help` puts the help after the name.
+            NSRange help = [next_label rangeOfString:@"\x1f"];
+            NSString *next_help = help.location == NSNotFound ? nil : [next_label substringFromIndex:NSMaxRange(help)];
+            if (next_help) next_label = [next_label substringToIndex:help.location];
             NSString *next_value = utf8_slice(text_bytes, text_len, n->value_at, n->value_len);
             if (view && (n->flags & UI_A11Y_FLAG_SELECTED) && (is_new || !(el.flagsRaw & UI_A11Y_FLAG_SELECTED))) {
                 if (!selected_els) selected_els = [NSMutableArray array];
@@ -853,6 +862,7 @@ bool ui_mac_a11y_update(
             el.setSize = n->set_size;
             el.labelText = next_label;
             el.valueText = next_value;
+            el.helpText = next_help;
         }
 
         if (distinct_count == st.order.count && full_reordered) {

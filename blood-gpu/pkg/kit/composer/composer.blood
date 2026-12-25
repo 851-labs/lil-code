@@ -17,8 +17,8 @@ const AROUND: f32 = 64.0
 @derive(Copy, Eq, Show) pub enum Picker { Access, Harness, Model }
 
 /// What a picker shows. `short` replaces `title` where space is tight.
-/// `help` is its tip. `menu` is what it offers, and `value` its choice in full for VoiceOver, if that isn't `title`.
-pub struct Pick { title: str, short: str = "", symbol: str = "", enabled: bool = true, help: str = "", value: str = "", menu: kit.ComboMenu = kit.ComboMenu { options: [] } }
+/// `help` is its tip, and `spoken` says it shorter to VoiceOver. `menu` is what it offers, and `value` its choice in full for VoiceOver, if that isn't `title`.
+pub struct Pick { title: str, short: str = "", symbol: str = "", enabled: bool = true, help: str = "", spoken: str = "", value: str = "", menu: kit.ComboMenu = kit.ComboMenu { options: [] } }
 
 /// A line above the controls. `inline` fits the panel at rest; otherwise the panel makes room.
 pub struct Notice { title: str, inline: bool = false, action: bool = false }
@@ -195,9 +195,9 @@ pub fn primary(mut v: ui.View<Msg>, x: f32, y: f32, does: Primary, on: bool, p: 
     at(mut v, "send", ui.Rect.new(x, y, 30.0, 30.0), st) { mut v =>
         if on { v.on_click(.Press) }
         v.describe_role(.Button)
-        v.describe_name(if does is .Stop { "Stop" } else { "Send" })
-        v.describe(if on { 0u8 } else { ui.DISABLED }, "")
         let tip = match does { .Send => "Send  ⌘↩   or   ↩", .Stop => "Stop  ⌃⌘.", .Waiting => "Respond to the pending request first" }
+        v.describe_help(if does is .Stop { "Stop" } else { "Send" }, tip)
+        v.describe(if on { 0u8 } else { ui.DISABLED }, "")
         let me = v.scope_id()
         kit.tip_for(mut v, me, tips, tip) { move m => .Tip(move m) }
         if stop > 0.01 {
@@ -324,6 +324,9 @@ pub fn draw(s: State, setup: Setup, p: kit.Palette, key: str, pane: u32, w: f32,
                 v.describe_role(.Button)
                 v.describe_name(n.title)
                 v.describe(if n.action { 0u8 } else { ui.DISABLED }, "")
+                let me = v.scope_id()
+                // It says the rest of a title that doesn't fit.
+                kit.tip_for(mut v, me, s.tips, n.title) { move m => .Tip(move m) }
                 at(mut v, "icon", ui.Rect.new(FACE_PAD - 3.5, 2.0, 20.0, 20.0), ui.StyleId.none()) { mut v => v.system_symbol_styled("s", "exclamationmark.circle", 20.0, 13.0, 0u8, .StyleInk, words) }
                 at(mut v, "title", ui.Rect.new(FACE_PAD + 13.0 + FACE_GAP, 4.0, nw - FACE_PAD * 2.0 - 13.0 - FACE_GAP + 2.0, LINE), ui.StyleId.none()) { mut v => v.text_box("t", n.title, .Fill, .Fixed(LINE), words) }
             }

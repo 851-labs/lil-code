@@ -76,6 +76,7 @@ pub fn draw_over(s: State, setup: Setup, p: kit.Palette, glass: u32, mut v: ui.V
 /// Words with a tip.
 fn tipped(mut v: ui.View<Msg>, tips: kit.Tips, text: str, tip: str, st: ui.StyleId) {
     v.text_box("t", text, .Fill, .Fixed(LINE), st)
+    v.describe_help(text, tip)
     let me = v.scope_id().child("t")
     kit.tip_for(mut v, me, tips, tip) { move m => .Tip(move m) }
 }
@@ -91,7 +92,7 @@ fn face(mut v: ui.View<Msg>, s: State, which: Picker, pick: Pick, title: str, x:
     let text = v.style(ui.Style { font: FACE, color: .Some(if on { t.rest } else { t.off }), hover_color: .Some(bright), pressed_color: .Some(bright), inherit_hover: true })
     v.stack("at", ui.Box { w: .Fixed(w), h: .Fixed(26.0), style: st }) { mut v =>
         let me = v.scope_id()
-        kit.combo_opens(mut v, s.box(which), which.name(), if pick.value == "" { pick.title } else { pick.value }, on) { move m => .Menu(which, move m) }
+        kit.combo_opens(mut v, s.box(which), which.name(), if pick.value == "" { pick.title } else { pick.value }, if pick.spoken == "" { pick.help } else { pick.spoken }, on) { move m => .Menu(which, move m) }
         if pick.help != "" { kit.tip_for(mut v, me, s.tips, pick.help) { move m => .Tip(move m) } }
         let icon = symbol_w(pick.symbol)
         if icon > 0.0 {

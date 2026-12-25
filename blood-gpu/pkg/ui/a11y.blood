@@ -1456,7 +1456,9 @@ pub fn Scene.spoken<Msg>(w: ui.Scene<Msg>, role: ui.engine.Role, name: str) -> O
     let b: [u8] = w.a11y.curr.name_bytes()
     for n in w.a11y.curr.nodes {
         let at = n.label_at.to_u64()
-        if n.role != role || std.text.from_utf8_lossy(b[at..at + n.label_len.to_u64()]) != name { continue }
+        let label = std.text.from_utf8_lossy(b[at..at + n.label_len.to_u64()])
+        // Its help, if it has any, comes after its name.
+        if n.role != role || (label != name && !label.starts_with("$name\u{1F}")) { continue }
         return .Some(std.text.from_utf8_lossy(b[n.value_at.to_u64()..(n.value_at + n.value_len).to_u64()]))
     }
     .None

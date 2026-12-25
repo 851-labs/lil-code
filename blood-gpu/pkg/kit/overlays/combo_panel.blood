@@ -13,8 +13,8 @@ namespace kit
 pub struct ComboMenu { options: Vec<ComboOption>, selected: str = "", pages: Vec<ComboPage> = [] }
 
 /// A second level. Choosing there keeps the menu open, so a page can hold several switches.
-/// Close it with `ComboBox.dismiss`.
-pub struct ComboPage { id: str, title: str, options: Vec<ComboOption> }
+/// Close it with `ComboBox.dismiss`. `help` is for VoiceOver.
+pub struct ComboPage { id: str, title: str, options: Vec<ComboOption>, help: str = "" }
 
 /// What was chosen, and on which page.
 @derive(Eq, Show) pub struct ComboPick { id: str, page: str = "" }
@@ -56,6 +56,10 @@ fn ComboMenu.page_of(m: ComboMenu, id: str) -> bool { m.pages.any { g => g.id ==
 fn ComboMenu.name_of(m: ComboMenu, page: str) -> str {
     for g in m.pages { if g.id == page { return g.title.clone() } }
     "Options"
+}
+fn ComboMenu.help_of(m: ComboMenu, page: str) -> str {
+    for g in m.pages { if g.id == page { return g.help.clone() } }
+    ""
 }
 /// The checked option. A page has none.
 fn ComboMenu.checked(m: ComboMenu, page: str) -> str { if page == "" { m.selected.clone() } else { "" } }
@@ -186,7 +190,7 @@ fn combo_contents<Msg: std.Clone>(mut v: ui.View<Msg>, s: ComboState, menu: Comb
         kit.scroll.area(mut v, "list", p, ui.Box { w: .Fixed(w), h: .Fixed(h - MENU_HEADER) }, kit.scroll.Spec { pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: MENU_INSET } }) { mut v =>
             v.col("rows", ui.Box { h: .Hug, style: v.style(ui.Style { swap_children: true }) }) { mut v => combo_rows(mut v, options, found[..], lit, selected, w, h - MENU_HEADER - MENU_INSET, p, send) }
             v.describe_role(.List)
-            v.describe_name(menu.name_of(s.page))
+            v.describe_help(menu.name_of(s.page), menu.help_of(s.page))
         }
     } else {
         let hold = v.style(ui.Style { pad: ui.Insets { left: 12.0, top: std.num.max<f32>((h - MENU_HEADER) / 2.0 - 10.0, 0.0), right: 12.0, bottom: 0.0 } })

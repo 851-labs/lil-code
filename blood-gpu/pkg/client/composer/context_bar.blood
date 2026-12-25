@@ -82,7 +82,7 @@ priv fn picker(bar: Bar, f: Face, x: f32, y: f32, p: kit.Palette, mut v: ui.View
     let place = f.place
     v.stack("at", ui.Box { w: .Fixed(f.w), h: .Fixed(26.0), style: back }) { mut v =>
         let me = v.scope_id()
-        kit.combo_opens(mut v, bar.box(place), f.name, f.value, f.on) { move m => .Place(place, move m) }
+        kit.combo_opens(mut v, bar.box(place), f.name, f.value, f.tip, f.on) { move m => .Place(place, move m) }
         kit.tip_for(mut v, me, bar.tips, f.tip) { move m => .Tip(move m) }
         let iw = icon_w(f.symbol)
         let icon = v.open_col("icon", ui.Box { h: .Fill, pad: ui.Insets { left: PAD + iw / 2.0 - 13.0, top: 0.0 } })

@@ -108,7 +108,7 @@ pub fn Composer.setup(c: Composer, app: model.App) -> kit.composer.Setup {
     kit.composer.Setup {
         prompt: if app.selected.is_empty() { "Ask anything…" } else { "Ask a follow-up…" }
         access: match choices.access { .Some(a) => .Some(kit.composer.Pick { title: a.title(false), short: a.title(true), symbol: access_symbol(a.selected), enabled: a.enabled, help: a.help(), value: a.selected.name(), menu: menu_of(a.options(), a.selected.name()) }), .None => .None }
-        harness: kit.composer.Pick { title: h.title() ?? "Choose Harness", symbol: h.icon(), enabled: h.enabled, help: h.tool_tip(), value: h.description(), menu: menu_of(h.options(), h.selected) }
+        harness: kit.composer.Pick { title: h.title() ?? "Choose Harness", symbol: h.icon(), enabled: h.enabled, help: h.tool_tip(), spoken: h.help(), value: h.description(), menu: menu_of(h.options(), h.selected) }
         model: match choices.engine { .Some(e) => .Some(kit.composer.Pick { title: e.title(false), short: e.title(true), symbol: provider_symbol(e.provider, "cpu"), enabled: e.enabled, help: e.help(), value: e.selected.clone(), menu: menu_of(e.options(), e.selected) }), .None => .None }
         connecting: h.connecting_to.clone()
         notice: match composer_notice(app) { .Some(n) => .Some(kit.composer.Notice { title: n.title.clone(), inline: n.inline, action: n.action.is_some() }), .None => .None }

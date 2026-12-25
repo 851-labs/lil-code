@@ -39,7 +39,7 @@ pub fn welcome<Msg>(mut v: ui.View<Msg>, key: str, w: Welcome, size: ui.Size, p:
         }
         let button = ui.Size { w: std.num.min<f32>(224.0, size.w - 40.0), h: 48.0 }
         place(mut v, "start place", (size.w - button.w) / 2.0, top + 240.0 + extra / 2.0) { mut v =>
-            kit.sized_button(mut v, "start", "Get Started", button, ui.Font.sized(15.0, ui.FACE_SEMIBOLD), kit.Use { enabled: !w.started }, p, move start)
+            kit.sized_button(mut v, "start", "Get Started", button, ui.Font.sized(15.0, ui.FACE_SEMIBOLD), kit.Use { enabled: !w.started }, p, move start, "Open a new chat. Choose a harness whenever you’re ready.")
         }
     }
 }

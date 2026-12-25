@@ -3065,6 +3065,12 @@ pub fn View.describe_name<Msg>(mut v: ui.View<Msg>, name: str) {
     v.memo_edit(node.to_u64())
 }
 
+/// Like `describe_name`, with a sentence of help that VoiceOver adds after a pause.
+pub fn View.describe_help<Msg>(mut v: ui.View<Msg>, name: str, help: str) {
+    // Both travel as one text. No name has this control character.
+    if name.len == 0 || help.len == 0 { v.describe_name(name) } else { v.describe_name("$name\u{1F}$help") }
+}
+
 /// Leaves the target control out of Tab's order: one of a group that arrow keys walk.
 pub fn View.skip_tab<Msg>(mut v: ui.View<Msg>) {
     let .Some(node) = last_scoped_node(v) else { return }

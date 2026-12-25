@@ -23,7 +23,10 @@ fn place_menu(c: ContextChoices, place: Place) -> kit.ComboMenu {
         .Branch => menu_of(branch_choices(c.branches), c.branch)
         .Project => {
             let menu = menu_of(c.project.options(), c.project.selection())
-            if !c.locked && c.project.management() is .Some(all) { menu.pages.push(kit.ComboPage { id: "manage", title: "Manage Projects", options: options_of(all) }) }
+            if !c.locked && c.project.management() is .Some(all) {
+                let help = "Hiding a project only removes it from the picker. Its chats and permissions stay the same."
+                menu.pages.push(kit.ComboPage { id: "manage", title: "Manage Projects", options: options_of(all), help })
+            }
             menu
         }
     }
