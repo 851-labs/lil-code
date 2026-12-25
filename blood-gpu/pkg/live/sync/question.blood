@@ -1,11 +1,11 @@
 /// An agent's question on its way to the window. Answering it grants nothing, so it needs less
 /// care than an approval, but an answer must still reach the question the person read.
-namespace live.link
+namespace live.sync
 
 /// The turn waits, and not for an approval.
-fn live.sync.Transcript.asks(t: live.sync.Transcript) -> bool { t.thread.state() is .Waiting && t.pending.is_empty() }
+fn Transcript.asks(t: Transcript) -> bool { t.thread.state() is .Waiting && t.pending.is_empty() }
 
-fn live.sync.QuestionRecord.shown(q: live.sync.QuestionRecord) -> model.conversation.Question {
+fn QuestionRecord.shown(q: QuestionRecord) -> model.conversation.Question {
     let fields = [model.conversation.QuestionField {
         header: f.header.clone(), text: f.question.clone(), allows_text: f.allow_text
         options: [
@@ -15,12 +15,12 @@ fn live.sync.QuestionRecord.shown(q: live.sync.QuestionRecord) -> model.conversa
     } for f in q.fields]
     model.conversation.Question { id: q.question_id.clone(), fields }
 }
-fn live.sync.QuestionRecord.belongs_to(q: live.sync.QuestionRecord, t: live.sync.ThreadRecord) -> bool {
+fn QuestionRecord.belongs_to(q: QuestionRecord, t: ThreadRecord) -> bool {
     q.thread_id == t.thread_id && q.turn_id == t.turn_id
 }
 
 /// Whether this build can answer it as the server defines questions.
-priv fn live.sync.QuestionRecord.is_familiar(q: live.sync.QuestionRecord) -> bool {
+priv fn QuestionRecord.is_familiar(q: QuestionRecord) -> bool {
     let ids: Vec<str> = []
     for f in q.fields {
         if ids.contains(f.field_id) || !f.allow_text && f.options.is_empty() { return false }
@@ -29,7 +29,7 @@ priv fn live.sync.QuestionRecord.is_familiar(q: live.sync.QuestionRecord) -> boo
     live.service.is_id(q.question_id) && ids.len() >= 1 && ids.len() <= 3
 }
 /// Why it can't be answered, or nothing.
-fn live.sync.QuestionRecord.refusal(q: live.sync.QuestionRecord, t: live.sync.ThreadRecord, now: u64) -> str {
+fn QuestionRecord.refusal(q: QuestionRecord, t: ThreadRecord, now: u64) -> str {
     if t.archived || t.is_imported() || !q.belongs_to(t) || !q.is_familiar() {
         return "This version can’t answer this question. Stop the turn or let it expire."
     }
