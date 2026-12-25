@@ -910,9 +910,11 @@ priv fn emit_surface(shown: ui.engine.Shown, theme: ui.tokens.Theme, i: u64, is_
     let shadow_blur = shown.style[i].shadow_blur
     let shadow_dy = shown.style[i].shadow_dy
     if lift > 0.0 && shown.style[i].lift * lift > shadow_alpha {
-        shadow_alpha = shown.style[i].lift * lift
-        shadow_blur = LIFT_BLUR
-        shadow_dy = LIFT_DROP
+        // A low row is not as far up as a card: many of them cross, and their shadows add up.
+        let size = ui.clamp01(std.num.min<f32>(at.w, at.h) / LIFT_WHOLE)
+        shadow_alpha = shown.style[i].lift * lift * (0.4 + 0.6 * size)
+        shadow_blur = LIFT_BLUR * std.num.max<f32>(size, 0.3)
+        shadow_dy = LIFT_DROP * std.num.max<f32>(size, 0.3)
     }
     let draw_focus = focus
     let has_body = true

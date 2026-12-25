@@ -400,7 +400,7 @@ pub struct Style {
     inherit_hover: bool = false
     /// Presentation-only opacity window over the resolved presence opacity.
     opacity_window: ui.OpacityWindow = ui.OpacityWindow {}
-    /// Local transition override, resolved via `ui.motion.Curve.resolve` (`Reduced` keeps fade and scroll lanes animated and snaps geometry; `Instant` snaps all). `.Inherit` uses the property default, `.Snap` lands immediately (and suppresses the node's own exit ghost), and `.Curve(spring)` uses an explicit spring and opts into FLIP/style motion; that exit curve applies to the node itself and is not inherited into descendant `Style.transition`.
+    /// Local transition override, resolved via `ui.motion.Curve.resolve` (`Reduced` keeps fade and scroll lanes animated and snaps geometry; `Instant` snaps all). `.Inherit` uses the property default, `.Snap` lands immediately (and leaves no exit ghost, of the node or of anything that goes with it), and `.Curve(spring)` uses an explicit spring and opts into FLIP/style motion; that exit curve applies to the node itself and is not inherited into descendant `Style.transition`.
     transition: ui.Transition = ui.Transition.Inherit
     /// Opt this node into automatic FLIP X/Y layout springs and style-property transitions.
     animate: bool = false

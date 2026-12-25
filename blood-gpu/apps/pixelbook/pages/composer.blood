@@ -20,6 +20,7 @@ const SCRIPT: str = "Look at the failing checkout test and tell me what changed 
 const ACCESS: [str; 3] = ["No project access", "Read only", "Ask before edits and commands"]
 const ACCESS_SYMBOLS: [str; 3] = ["lock", "eye", "checkmark.shield"]
 const HARNESSES: [str; 2] = ["Claude Code · Subscription", "Codex · Subscription"]
+const HARNESS_NAMES: [str; 2] = ["Claude Code", "Codex"]
 const MODELS: [str; 3] = ["Opus 4.5", "Sonnet 4.5", "Haiku 4.5"]
 
 fn pick(title: str, short: str, symbol: str) -> kit.composer.Pick { kit.composer.Pick { title: title.clone(), short: short.clone(), symbol: symbol.clone() } }
@@ -27,7 +28,7 @@ fn pick(title: str, short: str, symbol: str) -> kit.composer.Pick { kit.composer
 fn setup() -> kit.composer.Setup {
     kit.composer.Setup {
         access: .Some(pick("Ask before edits and commands", "Ask to edit or run", "checkmark.shield"))
-        harness: pick("Claude Code · Subscription", "", "terminal")
+        harness: pick("Claude Code · Subscription", "Claude Code", "terminal")
         model: .Some(pick("Anthropic · Opus 4.5", "Opus 4.5", "cpu"))
     }
 }
@@ -48,9 +49,9 @@ pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
                 sample(mut v, "notice", 103u32, 580.0, still(""), kit.composer.Setup { prompt: "Ask a follow-up…", notice: .Some(kit.composer.Notice { title: "This account needs to sign in again", action: true }), ..setup() }, p)
             }
             v.col("narrow", ui.Box { w: .Hug, gap: 20.0 }) { mut v =>
-                sample(mut v, "running", 104u32, 356.0, still(""), kit.composer.Setup { prompt: "Ask a follow-up…", primary: .Stop, ..setup() }, p)
+                sample(mut v, "running", 104u32, 356.0, still(""), kit.composer.Setup { prompt: "Ask a follow-up…", primary: .Stop, model: .None, harness: pick("Codex · Subscription", "Codex", "terminal"), ..setup() }, p)
                 sample(mut v, "no project", 105u32, 356.0, still("Two lines,\nthe second one here."), kit.composer.Setup { access: .None, model: .None, harness: kit.composer.Pick { title: "Choose Harness", symbol: "chevron.up.chevron.down" }, attach: false, ..setup() }, p)
-                sample(mut v, "open", 106u32, 356.0, still("The menu is open"), kit.composer.Setup { open: .Some(.Access), ..setup() }, p)
+                sample(mut v, "open", 106u32, 356.0, still("The menu is open"), kit.composer.Setup { open: .Some(.Access), model: .None, harness: pick("Codex · Subscription", "Codex", "terminal"), ..setup() }, p)
             }
         }
         v.col("live", ui.Box { h: .Fill, justify: .End, align: .Center, gap: 14.0, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 20.0 } }) { mut v =>
@@ -61,7 +62,7 @@ pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 }
 
 fn live_setup(s: State) -> kit.composer.Setup { kit.composer.Setup { 
-        primary: s.primary, harness: pick(HARNESSES[s.harness], "", "terminal"), model: .Some(pick("Anthropic · ${MODELS[s.model]}", MODELS[s.model], "cpu"))
+        primary: s.primary, harness: pick(HARNESSES[s.harness], HARNESS_NAMES[s.harness], "terminal"), model: .Some(pick("Anthropic · ${MODELS[s.model]}", MODELS[s.model], "cpu"))
         access: .Some(pick(ACCESS[s.access], if s.access == 2 { "Ask to edit or run" } else { "" }, ACCESS_SYMBOLS[s.access])), ..setup()
      } }
 

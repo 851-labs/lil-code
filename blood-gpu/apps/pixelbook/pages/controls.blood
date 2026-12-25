@@ -158,7 +158,7 @@ fn on_glass(s: State, mut v: ui.View<Msg>, p: kit.Palette) {
 }
 
 pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
-    kit.scroll.area(mut v, "controls", p, ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(p.content) }) }, kit.scroll.Spec { pad: ui.Insets { left: 24.0, top: 60.0, right: 20.0, bottom: 24.0 } }) { mut v =>
+    kit.scroll.area(mut v, "controls", p, ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(p.content) }) }, kit.scroll.Spec { over_top: kit.TOOLBAR_HEIGHT, edge: .Opaque, pad: ui.Insets { left: 24.0, top: 8.0, right: 20.0, bottom: 24.0 } }) { mut v =>
         v.col("all", ui.Box { h: .Hug, gap: 20.0 }) { mut v =>
             v.col("states", ui.Box { w: .Fixed(NAMES + COL * 6.0), h: .Hug }) { mut v =>
                 v.row("head", ui.Box { h: .Fixed(24.0) }) { mut v =>
@@ -175,6 +175,9 @@ pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
                 rows(s, mut v, p)
             }
         }
+    }
+    v.row("bar", ui.Box { h: .Fixed(kit.TOOLBAR_HEIGHT), align: .Center, style: v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets.xy(24.0, 0.0) }) }) { mut v =>
+        v.text("title", "Controls", v.style(ui.Style { color: .Some(p.label), font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD) }))
     }
 }
 

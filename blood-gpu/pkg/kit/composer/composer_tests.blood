@@ -163,6 +163,20 @@ test "controls keep apart at every width" {
     assert r.access == 12.0 && r.harness == 205.0 && r.model == 423.0 && r.send == 598.0
 }
 
+test "the pickers stay at the trailing edge while the panel changes its width" {
+    let r = rig(S { set: full() })
+    r.input(.Tick { now_ns: r.w.now_ns + 900_000_000 })
+    let edit = ui.key("c").child("on").child("edit")
+    for w in [560.0f32, 600.0, 690.0, 620.0] {
+        r.s.w = w
+        r.input(.Tick { now_ns: r.w.now_ns + 16_000_000 })
+        let model = r.w.rect_of(edit.child("model").child("at")) ?? ui.Rect.zero()
+        let harness = r.w.rect_of(edit.child("harness").child("at")) ?? ui.Rect.zero()
+        assert (model.right() - (w - 50.0)).abs() < 1.0
+        assert (model.x - harness.right() - 8.0).abs() < 1.0
+    }
+}
+
 test "Stop works while an input method is composing" {
     let r = rig(S { set: kit.composer.Setup { primary: .Stop } })
     r.input(.Preedit { text: "に", cursor_start: 3, cursor_end: 3 })

@@ -86,7 +86,7 @@ pub fn Motion.card(m: Motion, s: ui.Style) -> ui.Style {
 pub fn Motion.row(m: Motion, s: ui.Style) -> ui.Style {
     if m.calm { return m.appear(s) }
     // Its content waits until there is room for it, or thin slices of it would show.
-    ui.Style { fold: true, fade_enter: true, opacity_window: ui.OpacityWindow { start: 0.35, end: 1.0 }, lift: LIFT_SHADOW, ..m.card(s) }
+    ui.Style { fold: true, fade_enter: true, opacity_window: ui.OpacityWindow { start: 0.7, end: 1.0 }, lift: LIFT_SHADOW, ..m.card(s) }
 }
 
 /// The fill of something in the air. Shadows barely show in dark mode; there, what is closer is lighter.
