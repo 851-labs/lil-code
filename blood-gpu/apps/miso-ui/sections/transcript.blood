@@ -1,0 +1,90 @@
+/// A conversation that can be read, selected and scrolled, one that writes itself, and each kind of row alone.
+namespace miso_ui.transcript
+
+pub enum Msg { Talk(kit.transcript.Msg), Part(u64, kit.transcript.Msg), Write, Word(u64, u64) }
+
+pub struct State { talk: kit.transcript.State, parts: Vec<kit.transcript.State>, turn: u64 = 0, writing: bool = false, said: str = "" }
+
+const H: f32 = 460.0
+const REPLY: str = "The list kept its own offset, so opening the sidebar moved the text. It now measures the first visible message and puts it back:\n\n```swift\nlet anchor = rows.first { $0.maxY > scroll.y }\nlayout()\nscroll.y = anchor.minY - gap\n```\n\n- The place survives **resizing**, too\n- `follow` still keeps new replies in view\n\nSee [the guide](https://example.com/scrolling) for the rest."
+const ANSWER: str = "Yes. The heights of rows above the window are guesses until they show, so the thumb can move a little on the first pass. Nothing you read moves."
+
+priv fn work() -> kit.transcript.Row {
+    kit.transcript.Row.work(kit.transcript.Step { id: 1, title: "Worked for 42 seconds", leads: true, steps: [
+        kit.transcript.Step { id: 2, title: "Read ScrollView.swift", symbol: "doc.text", detail: "struct ScrollView {\n    var offset: CGPoint\n}" }
+        kit.transcript.Step { id: 3, title: "Ran 14 tests", symbol: "terminal", detail: "ScrollTests · 8 passed\nSidebarTests · 6 passed" }
+        kit.transcript.Step { id: 4, title: "Edited 2 files", symbol: "pencil", note: "Both views use the same anchor now." }
+    ] })
+}
+priv fn approval() -> kit.transcript.Row {
+    kit.transcript.Row.card(kit.transcript.Card { symbol: "terminal", title: "Run this command?", detail: "swift test --filter ScrollTests", folder: "~/Projects/Fieldbook", accept: "Allow", decline: "Don’t Allow" })
+}
+
+pub fn start() -> State {
+    let talk = kit.transcript.State { embedded: true }
+    for row in [
+        kit.transcript.Row.prompt("The text jumps when the sidebar opens. Can you find out why?"), work(), kit.transcript.Row.reply(REPLY), kit.transcript.Row.actions(REPLY)
+        kit.transcript.Row.prompt("Does it work for long threads?")
+    ] { talk.push(row.clone()) }
+    talk.ready()
+    let parts: Vec<kit.transcript.State> = [
+        kit.transcript.State.row_alone(kit.transcript.Row.prompt("Can you find out why?")), kit.transcript.State.row_alone(kit.transcript.Row.status("Thinking…"))
+        kit.transcript.State.row_alone(kit.transcript.Row.note("Stopped")), kit.transcript.State.row_alone(work()), kit.transcript.State.row_alone(approval())
+    ]
+    State { talk, parts }
+}
+
+const PARTS: [str; 5] = ["Message", "Working", "Note", "Activity", "Approval"]
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let room = miso_ui.shelf_width(w)
+    miso_ui.shelf(mut v, "Conversation", 28.0, w, p) { mut v =>
+        v.col("talk", ui.Box { gap: 10.0 }) { mut v =>
+            v.row("top", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+                kit.button(mut v, "write", if s.writing { "Writing…" } else { "Write a Reply" }, kit.Button { role: .Primary, size: .Large, w: 120.0, use: kit.Use { enabled: !s.writing } }, p, .Write)
+                miso_ui.say(mut v, "said", s.said, 300.0, kit.Text.Subheadline.font(), p.secondary)
+            }
+            v.stack("well", ui.Box { w: .Fixed(room), h: .Fixed(H), style: v.style(ui.Style { bg: .Some(p.content), border: .Some(p.separator), border_w: 1.0, radius: kit.RADIUS_PANEL, squircle: true, clip_children: true }) }) { mut v =>
+                v.scope("transcript", |move m: kit.transcript.Msg| -> Msg { .Talk(move m) }) { mut v => s.talk.draw(p, mut v, room, H) }
+            }
+        }
+    }
+    for i in 0..PARTS.len() {
+        miso_ui.shelf(mut v, PARTS[i], 24.0, w, p) { mut v =>
+            let wide = std.f32.min(room, 640.0)
+            v.scope("part", |move m: kit.transcript.Msg| -> Msg { .Part(i, move m) }) { mut v => let _ = s.parts[i].draw_alone(p, mut v, PARTS[i], wide) }
+        }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Talk(m) => { let ask = cmds.scope(|move m: kit.transcript.Msg| -> Msg { .Talk(move m) }) { mut c => s.talk.on(move m, mut c) }; s.answer(move ask) }
+        .Part(i, m) => { let ask = cmds.scope(|move m: kit.transcript.Msg| -> Msg { .Part(i, move m) }) { mut c => s.parts[i].on(move m, mut c) }; s.answer(move ask) }
+        .Write => {
+            s.writing = true
+            s.turn += 1
+            if s.turn > 1 { s.talk.push(kit.transcript.Row.prompt("And now?")) }
+            s.talk.push_live(kit.transcript.Row.reply(""), cmds.now())
+            s.talk.follow(cmds.now())
+            cmds.after(std.time.millis(300), .Word(s.turn, 1))
+        }
+        .Word(turn, n) => {
+            let words = ANSWER.split(" ")
+            let last = s.talk.rows.len() - 1
+            s.talk.write(last, if n > 1 { " ${words[n - 1]}" } else { words[0] }, cmds.now())
+            if n < words.len() { cmds.after(std.time.millis(70), .Word(turn, n + 1)) } else { s.talk.finish(last); s.writing = false }
+        }
+    }
+}
+/// What a real app would do, in words.
+priv fn State.answer(mut s: State, move ask: Option<kit.transcript.Ask>) {
+    match move ask {
+        .Some(.Open(url)) => s.said = "Would open $url"
+        .Some(.File(name)) => s.said = "Would show $name"
+        .Some(.Accept) => s.said = "Allowed"
+        .Some(.Decline) => s.said = "Not allowed"
+        .Some(.Speak(_)) => s.talk.hush()
+        _ => {}
+    }
+}
