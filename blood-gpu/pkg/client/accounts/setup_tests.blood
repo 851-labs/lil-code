@@ -2,67 +2,52 @@
 namespace client.accounts
 
 struct SetupPage { s: Setup, did: Vec<SetupOut> = [] }
-struct Bench { scene: ui.Scene<SetupMsg>, page: SetupPage, shell: ui.FakeShell = ui.FakeShell {} }
+impl ui.App<SetupMsg> for SetupPage {
+    fn draw(s: SetupPage, mut v: ui.View<SetupMsg>) {
+        v.stack("page", ui.Box { h: .Fill }) { mut v => s.s.draw(kit.palette(false), SETUP, mut v) }
+    }
+    fn on(mut s: SetupPage, msg: SetupMsg, mut cmds: ui.Cmds<SetupMsg>) { s.did.append_move(s.s.on(msg.clone(), mut cmds)) }
+}
 
-fn show_setup(page: SetupPage, mut v: ui.View<SetupMsg>) {
-    v.stack("page", ui.Box { h: .Fill }) { mut v => page.s.draw(kit.palette(false), SETUP, mut v) }
-}
-fn take_setup(mut page: SetupPage, move m: SetupMsg, move c: ui.Cmds<SetupMsg>) -> ui.Cmds<SetupMsg> {
-    page.did.append_move(page.s.on(move m, mut c))
-    move c
-}
-fn Bench.make(tools: [model.LocalProvider]) -> Bench {
+fn form(tools: [model.LocalProvider]) -> client.testing.Desk<SetupPage, SetupMsg> {
     let found: Vec<model.ToolPath> = [model.ToolPath { provider: p, path: "/Sample/bin/${p.id()}" } for p in tools]
-    let d = Bench { scene: ui.Scene.new<SetupMsg>(SETUP.w, SETUP.h), page: SetupPage { s: Setup.new(model.AccountSetup.new(found, .None)) } }
-    d.send(.Tick { now_ns: 16_000_000 })
-    move d
+    client.testing.Desk.open(SETUP.w, SETUP.h, SetupPage { s: Setup.new(model.AccountSetup.new(found, .None)) })
 }
-fn Bench.send(mut d: Bench, e: ui.Input) {
-    d.scene.input_with(mut d.page, e, show_setup, take_setup)
-    let _ = d.scene.step_with(d.page, mut d.shell, ui.OutlineText {}, show_setup)
-}
-fn Bench.tell(mut d: Bench, move action: model.SetupAction) {
-    ui.dispatch_with(mut d.scene, mut d.page, .Do(move action), show_setup, take_setup)
-    let _ = d.scene.step_with(d.page, mut d.shell, ui.OutlineText {}, show_setup)
-}
-fn Bench.click(mut d: Bench, x: f32, y: f32) {
+/// Presses a button, and forgets what the form asked for before.
+fn press(mut d: client.testing.Desk<SetupPage, SetupMsg>, name: str) {
     d.page.did = []
-    d.send(.Move { x, y })
-    d.send(.Down { x, y })
-    d.send(.Up { x, y })
+    d.click(name)
 }
-fn Bench.connect(mut d: Bench) { d.click(410.0, 451.0) }
-fn Bench.back(mut d: Bench) { d.click(70.0, 451.0) }
 
 test "Connect asks its owner, who can send the form to the sign-in page" {
-    let d = Bench.make([.Codex])
-    d.connect()
+    let d = form([.Codex])
+    press(mut d, "Connect")
     assert d.page.did.len() == 2 && d.page.did[0] is .Do(.Connect(_)) && d.page.did[1] is .Say(_)
-    d.tell(.SignInRequired(.Codex))
+    d.say(.Do(.SignInRequired(.Codex)))
     assert d.page.s.state.needs_sign_in()
-    d.click(250.0, 243.0)
+    press(mut d, "Sign in with ${d.page.s.state.subscription_name()} in your browser")
     assert d.page.s.state.signing_in() && d.page.did[0] is .Do(.SignIn(_))
     // The button under the message now cancels.
-    d.click(250.0, 368.0)
+    press(mut d, "Cancel Sign-In")
     assert d.page.did[0] is .Do(.CancelSignIn)
 }
 
 test "the command can be copied, and another provider's command is a new one" {
-    let d = Bench.make([.Codex, .Claude])
+    let d = form([.Codex, .Claude])
     assert d.page.s.command.value == "codex login"
-    d.tell(.SignInRequired(.Codex))
-    d.click(250.0, 368.0)
+    d.say(.Do(.SignInRequired(.Codex)))
+    press(mut d, "Copy codex login")
     assert d.page.s.copied && d.page.did[0] is .Say("Command Copied")
-    d.back()
+    press(mut d, "Back")
     assert !d.page.s.state.needs_sign_in()
-    d.tell(.Provider(.Claude))
+    d.say(.Do(.Provider(.Claude)))
     assert d.page.s.command.value == "claude auth login --claudeai"
-    d.tell(.SignInRequired(.Claude))
+    d.say(.Do(.SignInRequired(.Claude)))
     assert !d.page.s.copied
 }
 
 test "selecting in the command changes only the selection" {
-    let d = Bench.make([.Codex])
+    let d = form([.Codex])
     let c = ui.Cmds.new<SetupMsg>()
     let _ = d.page.s.on(.Command(ui.FieldChange { operation: .Type, selection: ui.FieldSelection {}, text: "x" }), mut c)
     assert d.page.s.command.value == "codex login"
@@ -71,31 +56,30 @@ test "selecting in the command changes only the selection" {
 }
 
 test "without a tool the guide takes the place of Connect" {
-    let d = Bench.make([])
-    d.connect()
+    let d = form([])
+    press(mut d, "Open the official Codex installation guide in your browser")
     assert d.page.did[0] is .Do(.InstallGuide(.Codex))
-    // Check Again is wider then, with its title.
-    d.click(330.0, 209.0)
+    press(mut d, "Check again for Codex")
     assert d.page.did[0] is .Do(.Detect(.Codex))
 }
 
 test "accounts with one name show their ids" {
-    let d = Bench.make([.Codex])
-    d.tell(.ApiBilling)
-    d.click(286.0, 301.0)
+    let d = form([.Codex])
+    d.say(.Do(.ApiBilling))
+    press(mut d, "Load Accounts")
     assert d.page.did[0] is .Do(.LoadAccounts { .. })
-    d.tell(.Accounts([model.LocalKeyAccount { id: "a", name: "Team" }, model.LocalKeyAccount { id: "b", name: "Team" }, model.LocalKeyAccount { id: "c", name: "Own" }]))
+    d.say(.Do(.Accounts([model.LocalKeyAccount { id: "a", name: "Team" }, model.LocalKeyAccount { id: "b", name: "Team" }, model.LocalKeyAccount { id: "c", name: "Own" }])))
     assert d.page.s.chosen_account() == "Choose an account"
-    d.tell(.Account("b"))
+    d.say(.Do(.Account("b")))
     assert d.page.s.chosen_account() == "Team (b)"
-    d.tell(.Account("c"))
+    d.say(.Do(.Account("c")))
     assert d.page.s.chosen_account() == "Own"
-    d.click(43.0, 336.0)
+    press(mut d, "Use this separately billed API account.")
     assert d.page.s.state.allows_api
 }
 
 test "Done closes it" {
-    let d = Bench.make([.Codex])
-    d.back()
+    let d = form([.Codex])
+    press(mut d, "Done")
     assert d.page.did.len() == 1 && d.page.did[0] is .Do(.Dismiss)
 }

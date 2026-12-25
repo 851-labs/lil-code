@@ -2,29 +2,17 @@ namespace client.transcript
 
 const W: f32 = 900.0
 const H: f32 = 700.0
-struct Seen { s: State, asks: Vec<Ask> }
-
-fn show(d: Seen, mut v: ui.View<Msg>) { let p = kit.palette(false); d.s.draw(p, mut v, W, H); d.s.draw_sheet(p, mut v, W, H, .None) }
-fn take(mut d: Seen, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> { if d.s.on(move m, mut c) is .Some(ask) { d.asks.push(ask) }; move c }
-
-struct Room { scene: ui.Scene<Msg>, d: Seen, shell: ui.FakeShell = ui.FakeShell {} }
-fn Room.of(c: model.Conversation) -> Room {
-    let r = Room { scene: ui.Scene.new<Msg>(W, H), d: Seen { s: State.of(c, "Codex", 0), asks: [] } }
-    r.wait(3)
-    move r
+struct Seen { s: State, asks: Vec<Ask> = [] }
+impl ui.App<Msg> for Seen {
+    fn draw(s: Seen, mut v: ui.View<Msg>) {
+        let p = kit.palette(false)
+        s.s.draw(p, mut v, W, H)
+        s.s.draw_sheet(p, mut v, W, H, .None)
+    }
+    fn on(mut s: Seen, msg: Msg, mut cmds: ui.Cmds<Msg>) { if s.s.on(msg.clone(), mut cmds) is .Some(ask) { s.asks.push(ask) } }
 }
-fn Room.send(mut r: Room, e: ui.Input) { r.scene.input_with(mut r.d, e, show, take); let _ = r.scene.step_with(r.d, mut r.shell, ui.OutlineText {}, show) }
-fn Room.wait(mut r: Room, frames: u64) { for _ in 0..frames { let now = r.scene.now_ns + 16_000_000; r.send(.Tick { now_ns: now }) } }
-fn Room.key(mut r: Room, key: ui.KeyIn) { r.send(.Key { key }); r.wait(2) }
-fn Room.type_in(mut r: Room, text: str) { r.send(.Commit { text: text.clone() }); r.wait(2) }
-fn Room.heard(r: Room) -> str { std.text.from_utf8_lossy(r.scene.a11y.curr.name_bytes()) }
-/// What a screen reader says about what has the keyboard.
-fn Room.focus(r: Room) -> str { r.scene.a11y.speak(r.scene.focused()) }
-/// Tabs to the control whose words start with `name`.
-fn Room.go(mut r: Room, name: str) -> bool {
-    for _ in 0..60 { if r.focus().starts_with(name) { return true }; r.key(.Tab) }
-    false
-}
+fn room(c: model.Conversation) -> client.testing.Desk<Seen, Msg> { client.testing.Desk.open(W, H, Seen { s: State.of(c, "Codex", 0) }) }
+fn heard(r: client.testing.Desk<Seen, Msg>) -> str { std.text.from_utf8_lossy(r.scene.a11y.curr.name_bytes()) }
 
 fn waiting(phase: model.Phase) -> model.Conversation {
     let c = model.sample_history()[0].clone()
@@ -35,53 +23,53 @@ fn waiting(phase: model.Phase) -> model.Conversation {
 test "a simple request is answered by the card's buttons" {
     let ask = model.Approval { server_id: "", ..model.sample_review() }
     for (button, allow) in [("Allow once", true), ("Decline", false)] {
-        let r = Room.of(waiting(.Waiting(ask.clone())))
-        assert r.go(button)
+        let r = room(waiting(.Waiting(ask.clone())))
+        assert r.tab_to(button)
         r.key(.Space)
-        assert r.d.asks.len() == 1 && r.d.asks[0] == if allow { Ask.Approve(ask.clone()) } else { Ask.Deny(ask.clone()) }
+        assert r.page.asks.len() == 1 && r.page.asks[0] == if allow { Ask.Approve(ask.clone()) } else { Ask.Deny(ask.clone()) }
     }
 }
 
 test "a server's request is shown in full before it is allowed" {
     let ask = model.Approval { server_id: "42", details: "npm test\nin ~/Projects", ..model.sample_review() }
-    let r = Room.of(waiting(.Waiting(ask.clone())))
-    assert r.go("Review and Allow")
+    let r = room(waiting(.Waiting(ask.clone())))
+    assert r.tab_to("Review and Allow")
     r.key(.Space)
-    assert r.d.asks.is_empty() && r.heard().contains("Allow this action once?")
+    assert r.page.asks.is_empty() && heard(r).contains("Allow this action once?")
     // Return and Space don't confirm by accident: the keyboard starts on Cancel.
     assert r.focus().starts_with("Cancel")
-    assert r.go("Allow Once")
+    assert r.tab_to("Allow Once")
     r.key(.Space)
-    assert r.d.asks.len() == 1 && r.d.asks[0] == Ask.Approve(ask.clone()) && !r.d.s.sheet.is_open()
+    assert r.page.asks.len() == 1 && r.page.asks[0] == Ask.Approve(ask.clone()) && !r.page.s.sheet.is_open()
 }
 
 test "a question's form sends an answer only when it is complete" {
     let q = model.sample_question()
-    let r = Room.of(waiting(.Asking(q.clone())))
-    assert r.go("Answer")
+    let r = room(waiting(.Asking(q.clone())))
+    assert r.tab_to("Answer")
     r.key(.Space)
     assert r.focus().starts_with("Brief")
     r.key(.Space)
-    let .Question(form) = r.d.s.sheet else { assert false; return }
+    let .Question(form) = r.page.s.sheet else { assert false; return }
     assert !form.is_complete() && form.answers() == ["Brief", ""]
     // Typing picks the person's own words.
-    assert r.go("Which format")
-    r.type_in("Short")
-    assert r.d.s.sheet is .Question(now) && now.answers()[0] == "Short"
-    assert r.go("Who is it for?")
-    r.type_in("Everyone")
-    assert r.go("Send Answer")
+    assert r.tab_to("Which format")
+    r.kind("Short")
+    assert r.page.s.sheet is .Question(now) && now.answers()[0] == "Short"
+    assert r.tab_to("Who is it for?")
+    r.kind("Everyone")
+    assert r.tab_to("Send Answer")
     r.key(.Space)
-    assert r.d.asks.len() == 1 && r.d.asks[0] == Ask.Answer { question: q.clone(), answers: ["Short", "Everyone"] }
+    assert r.page.asks.len() == 1 && r.page.asks[0] == Ask.Answer { question: q.clone(), answers: ["Short", "Everyone"] }
 }
 
 test "Escape closes a form and sends nothing" {
-    let r = Room.of(waiting(.Asking(model.sample_question())))
-    assert r.go("Answer")
+    let r = room(waiting(.Asking(model.sample_question())))
+    assert r.tab_to("Answer")
     r.key(.Space)
-    assert r.d.s.sheet.is_open()
+    assert r.page.s.sheet.is_open()
     r.key(.Escape)
-    assert !r.d.s.sheet.is_open() && r.d.asks.is_empty()
+    assert !r.page.s.sheet.is_open() && r.page.asks.is_empty()
 }
 
 test "a sheet goes when the turn no longer waits for it" {
@@ -94,10 +82,10 @@ test "a sheet goes when the turn no longer waits for it" {
 }
 
 test "a failed turn offers to run again, if the account is there" {
-    let r = Room.of(waiting(.Failed("The connection was lost.")))
-    assert r.go("Retry")
+    let r = room(waiting(.Failed("The connection was lost.")))
+    assert r.tab_to("Retry")
     r.key(.Space)
-    assert r.d.asks.len() == 1 && r.d.asks[0] == Ask.Retry
+    assert r.page.asks.len() == 1 && r.page.asks[0] == Ask.Retry
 }
 
 test "each conversation comes back as it was left" {
@@ -115,10 +103,10 @@ test "each conversation comes back as it was left" {
 test "a window at rest draws nothing" {
     for c in model.sample_history() {
         if c.phase is .Streaming { continue }
-        let r = Room.of(c)
-        r.wait(200)
+        let r = room(c)
+        r.frames(200)
         let frames = r.shell.presented
-        r.wait(30)
+        r.frames(30)
         assert r.shell.presented == frames
     }
 }
@@ -131,59 +119,59 @@ test "arrow keys walk the images of a strip and bring them into view" {
     let images = [model.ViewedImage { id: "i$i", name: "Study ${i + 1}", width: 600, height: 400 } for i in 0..12]
     let _ = c.add(.Work(.Call(model.ToolCall { kind: .Images(images) })))
     c.phase = .Streaming
-    let r = Room.of(c)
+    let r = room(c)
     let pictures: Set<str> = Set.new()
     for i in 0..12 { pictures.insert("i$i") }
-    r.d.s.grant(kit.transcript.Assets { pictures }, c, 0)
-    r.wait(3)
-    assert r.go("Study 1, 1 of 12")
-    for _ in 0..7 { r.key(.Right); r.wait(40) }
+    r.page.s.grant(kit.transcript.Assets { pictures }, c, 0)
+    r.frames(3)
+    assert r.tab_to("Study 1, 1 of 12")
+    for _ in 0..7 { r.key(.Right); r.frames(40) }
     assert r.focus().starts_with("Study 8, 8 of 12")
-    r.key(.End); r.wait(60)
+    r.key(.End); r.frames(60)
     assert r.focus().starts_with("Study 12, 12 of 12")
     r.key(.Space)
-    assert r.d.s.sheet is .Picture(image) && image.name == "Study 12"
+    assert r.page.s.sheet is .Picture(image) && image.name == "Study 12"
     // Escape gives the keyboard back to the image.
     assert r.focus().starts_with("Done")
     r.key(.Escape)
-    assert !r.d.s.sheet.is_open() && r.focus().starts_with("Study 12, 12 of 12")
+    assert !r.page.s.sheet.is_open() && r.focus().starts_with("Study 12, 12 of 12")
 }
 
 test "a sent message flies to its row, and the answer goes on under it" {
     let c = model.sample_history()[0].clone()
-    let r = Room.of(c)
+    let r = room(c)
     let _ = c.add(.Prompt("And now?"))
     c.phase = .Streaming
-    r.d.s.sent(c, "And now?", kit.transcript.Launch { x: 100.0, y: 640.0, w: 500.0 }, r.scene.now_ns)
+    r.page.s.sent(c, "And now?", kit.transcript.Launch { x: 100.0, y: 640.0, w: 500.0 }, r.scene.now_ns)
     r.scene.invalidate()
-    r.wait(4)
+    r.frames(4)
     let _ = c.receive(.Delta("Next"), 1)
-    r.d.s.update(c, r.scene.now_ns)
+    r.page.s.update(c, r.scene.now_ns)
     r.scene.invalidate()
-    r.wait(200)
-    assert r.d.s.view.showing() == State.of(c, "Codex", 0).view.showing()
-    assert r.d.s.view.following()
+    r.frames(200)
+    assert r.page.s.view.showing() == State.of(c, "Codex", 0).view.showing()
+    assert r.page.s.view.following()
 }
 
 test "reading aloud stops when its answer leaves the page" {
     let all = model.sample_history()
-    let r = Room.of(all[0])
-    assert r.go("Read aloud")
+    let r = room(all[0])
+    assert r.tab_to("Read aloud")
     r.key(.Space)
-    assert r.d.asks.len() == 1 && r.d.asks[0] is .Speak(_)
-    assert r.d.s.view.is_speaking()
+    assert r.page.asks.len() == 1 && r.page.asks[0] is .Speak(_)
+    assert r.page.s.view.is_speaking()
     // Another conversation comes up.
-    r.d.s.update(all[1], r.scene.now_ns)
+    r.page.s.update(all[1], r.scene.now_ns)
     r.scene.invalidate()
-    r.wait(4)
-    assert r.d.asks.len() == 2 && r.d.asks[1] == Ask.Quiet && !r.d.s.view.is_speaking()
+    r.frames(4)
+    assert r.page.asks.len() == 2 && r.page.asks[1] == Ask.Quiet && !r.page.s.view.is_speaking()
 }
 
 test "the card's button takes the keyboard from anywhere in the conversation" {
-    let r = Room.of(waiting(.Waiting(model.Approval { server_id: "", ..model.sample_review() })))
-    let first = r.d.s.view.showing()[0]
-    r.d.s.view.show_row(first, 0.0)
-    assert !r.d.s.view.following()
-    let at = r.d.s.review_focus(ui.Id.none())
-    assert at is .Some(_) && r.d.s.view.following()
+    let r = room(waiting(.Waiting(model.Approval { server_id: "", ..model.sample_review() })))
+    let first = r.page.s.view.showing()[0]
+    r.page.s.view.show_row(first, 0.0)
+    assert !r.page.s.view.following()
+    let at = r.page.s.review_focus(ui.Id.none())
+    assert at is .Some(_) && r.page.s.view.following()
 }

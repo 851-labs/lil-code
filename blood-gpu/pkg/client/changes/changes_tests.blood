@@ -38,42 +38,41 @@ test "an empty thread has nothing to pick" {
     assert s.current() is .None && s.order().is_empty()
 }
 
-fn show_it(s: State, mut v: ui.View<Msg>) { s.draw(kit.palette(false), mut v, 340.0, 700.0) }
-fn take_it(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> { let _ = s.on(move m, mut c); move c }
-
-struct Desk { scene: ui.Scene<Msg>, s: State, shell: ui.FakeShell = ui.FakeShell {} }
-fn Desk.make(files: Vec<model.FileChange>) -> Desk {
+impl ui.App<Msg> for State {
+    fn draw(s: State, mut v: ui.View<Msg>) { s.draw(kit.palette(false), mut v, 340.0, 700.0) }
+    fn on(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) { let _ = s.on(msg.clone(), mut cmds) }
+}
+fn desk(files: Vec<model.FileChange>) -> client.testing.Desk<State, Msg> {
     let s = State {}
     s.show(with_changes(files))
-    let d = Desk { scene: ui.Scene.new<Msg>(340.0, 700.0), s: move s }
-    d.wait(3)
-    move d
+    client.testing.Desk.open(340.0, 700.0, move s)
 }
-fn Desk.send(mut d: Desk, e: ui.Input) {
-    d.scene.input_with(mut d.s, e, show_it, take_it)
-    let _ = d.scene.step_with(d.s, mut d.shell, ui.OutlineText {}, show_it)
-}
-fn Desk.wait(mut d: Desk, frames: u64) { for _ in 0..frames { let now = d.scene.now_ns + 16_000_000; d.send(.Tick { now_ns: now }) } }
-fn Desk.press(mut d: Desk, key: ui.KeyIn) { d.send(.Key { key }); d.wait(2) }
 
 test "the list is one stop for Tab, and arrows walk it past the headings" {
-    let d = Desk.make([model.existing_change(), model.pinned_patch()])
-    assert d.s.list.selected() == model.existing_change().id()
-    d.press(.Tab)
-    assert d.scene.focused() == d.s.list.focus_id()
-    d.press(.Up)
-    assert d.s.current() == .Some(1) && d.s.list.selected() == model.pinned_patch().id()
-    d.press(.Down)
-    assert d.s.current() == .Some(0)
+    let d = desk([model.existing_change(), model.pinned_patch()])
+    assert d.page.list.selected() == model.existing_change().id()
+    d.key(.Tab)
+    assert d.scene.focused() == d.page.list.focus_id()
+    d.key(.Up)
+    assert d.page.current() == .Some(1) && d.page.list.selected() == model.pinned_patch().id()
+    d.key(.Down)
+    assert d.page.current() == .Some(0)
 }
 
 test "a file, a heading and the name of the open file say more after a while" {
-    let d = Desk.make([model.existing_change(), model.pinned_patch()])
-    // The first heading, the first file, and the name under the rule.
-    let spots: [(f32, str); 3] = [(68.0, "Observed during the thread, regardless of author"), (96.0, "Sources/ThreadList.swift  +5  −1"), (195.0, "README.md")]
-    for (y, words) in spots {
-        d.send(.Move { x: 60.0, y })
-        d.wait(100)
-        assert d.s.tips.text == words && d.s.tips.due
+    let d = desk([model.existing_change(), model.pinned_patch()])
+    let first = model.pinned_patch()
+    let open = model.existing_change()
+    let detail = "+${first.added()}  −${first.removed()}"
+    let spots: [(str, str); 3] = [
+        ("During thread", "Observed during the thread, regardless of author")
+        ("${first.path}, ${first.added()} additions, ${first.removed()} removals", "${first.path}  $detail")
+        (open.path.clone(), open.path.clone())
+    ]
+    for (name, words) in spots {
+        let r = d.place(name)
+        d.send(.Move { x: r.x + 60.0, y: r.y + r.h / 2.0 })
+        d.frames(100)
+        assert d.page.tips.text == words && d.page.tips.due
     }
 }

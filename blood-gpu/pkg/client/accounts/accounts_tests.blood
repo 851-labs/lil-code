@@ -2,54 +2,45 @@
 namespace client.accounts
 
 struct Page { app: model.App, a: Accounts, changes: u64 = 0 }
-struct Desk { scene: ui.Scene<Msg>, page: Page, shell: ui.FakeShell = ui.FakeShell {} }
-
-fn show(page: Page, mut v: ui.View<Msg>) {
-    v.stack("page", ui.Box { h: .Fill }) { mut v => page.a.draw(page.app, kit.palette(false), 600.0, mut v) }
+impl ui.App<Msg> for Page {
+    fn draw(s: Page, mut v: ui.View<Msg>) {
+        v.stack("page", ui.Box { h: .Fill }) { mut v => s.a.draw(s.app, kit.palette(false), 600.0, mut v) }
+    }
+    fn on(mut s: Page, msg: Msg, mut cmds: ui.Cmds<Msg>) {
+        if s.a.on(msg.clone(), mut s.app, mut cmds) { s.changes += 1 }
+    }
 }
-fn take(mut page: Page, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
-    if page.a.on(move m, mut page.app, mut c) { page.changes += 1 }
-    move c
-}
 
-fn Desk.make() -> Desk {
+fn desk() -> client.testing.Desk<Page, Msg> {
     let app = model.App.sample(model.MockClient {})
     let a = Accounts.new(app)
-    let d = Desk { scene: ui.Scene.new<Msg>(600.0, 440.0), page: Page { app: move app, a: move a } }
-    d.wait(100)
-    move d
+    client.testing.Desk.open(600.0, 440.0, Page { app: move app, a: move a })
 }
-fn Desk.send(mut d: Desk, e: ui.Input) {
-    d.scene.input_with(mut d.page, e, show, take)
-    let _ = d.scene.step_with(d.page, mut d.shell, ui.OutlineText {}, show)
+/// Presses the button of the first account, which is called after what it does.
+fn turn(mut d: client.testing.Desk<Page, Msg>, does: str) {
+    d.click("$does ${d.page.app.accounts[0].name} on ${d.page.a.host.name()}")
 }
-fn Desk.wait(mut d: Desk, ms: u64) { for _ in 0..(ms + 15) / 16 { let now = d.scene.now_ns + 16_000_000; d.send(.Tick { now_ns: now }) } }
-fn Desk.click(mut d: Desk, x: f32, y: f32) {
-    d.send(.Move { x, y })
-    d.send(.Down { x, y })
-    d.send(.Up { x, y })
-}
-fn Desk.connected(d: Desk, i: u64, host: model.Host) -> bool { d.page.app.accounts[i].connected.find_index({ h => h == host }) is .Some(_) }
+fn is_connected(d: client.testing.Desk<Page, Msg>, host: model.Host) -> bool { d.page.app.accounts[0].connected.contains(host) }
 
 test "a button connects and disconnects its account on the chosen Mac" {
-    let d = Desk.make()
-    assert d.page.a.host == model.Host.Mac && d.connected(0, .Mac)
-    d.click(520.0, 94.0)
-    assert !d.connected(0, .Mac) && d.page.changes == 1
-    d.click(520.0, 94.0)
-    assert d.connected(0, .Mac)
+    let d = desk()
+    assert d.page.a.host == model.Host.Mac && is_connected(d, .Mac)
+    turn(mut d, "Disconnect")
+    assert !is_connected(d, .Mac) && d.page.changes == 1
+    turn(mut d, "Connect")
+    assert is_connected(d, .Mac)
     // The other Mac is a list of its own.
-    d.click(550.0, 32.0)
+    d.click(model.Host.Mini.name())
     assert d.page.a.host == model.Host.Mini && d.page.changes == 2
-    assert !d.connected(0, .Mini)
-    d.click(520.0, 94.0)
-    assert d.connected(0, .Mini) && d.page.changes == 3
+    assert !is_connected(d, .Mini)
+    turn(mut d, "Connect")
+    assert is_connected(d, .Mini) && d.page.changes == 3
 }
 
 test "each Mac shows its own server" {
-    let d = Desk.make()
+    let d = desk()
     assert d.page.a.access.state.report == model.AccessSample.Current.report()
-    d.click(550.0, 32.0)
+    d.click(model.Host.Mini.name())
     assert d.page.a.access.state.report == model.AccessSample.Older.report()
 }
 

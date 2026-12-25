@@ -64,7 +64,7 @@ pub fn Desk.click<Page: ui.App<Msg>, Msg: std.Clone>(mut d: Desk<Page, Msg>, nam
     let r = d.place(name)
     d.click_at(r.x + r.w / 2.0, r.y + r.h / 2.0)
 }
-/// Where the control or text is that a screen reader calls `name`.
+/// Where the first control or text is that a screen reader calls `name`.
 pub fn Desk.place<Page: ui.App<Msg>, Msg: std.Clone>(d: Desk<Page, Msg>, name: str) -> ui.Rect {
     let found = d.scene.place_named(name)
     if found is .None { dbg("nothing is called $name") }
@@ -82,4 +82,9 @@ pub fn Desk.tab_to<Page: ui.App<Msg>, Msg: std.Clone>(mut d: Desk<Page, Msg>, na
         d.key(.Tab)
     }
     false
+}
+/// Tabs to a control and presses Space, for one that shares its name with the words beside it.
+pub fn Desk.press<Page: ui.App<Msg>, Msg: std.Clone>(mut d: Desk<Page, Msg>, name: str) {
+    assert d.tab_to(name)
+    d.key(.Space)
 }

@@ -3,52 +3,48 @@ namespace client.window
 
 struct Page { one: Window, two: Window, out: Out = .Nothing }
 enum PageMsg { One(Msg), Two(Msg) }
-struct Desk { scene: ui.Scene<PageMsg>, page: Page, shell: ui.FakeShell = ui.FakeShell {} }
 
 const W: f32 = 1100.0
 const H: f32 = 600.0
 
 /// Two windows with workspaces of their own, one under the other.
-fn show(page: Page, mut v: ui.View<PageMsg>) {
-    let p = kit.palette(false)
-    v.col("page", ui.Box { h: .Fill }) { mut v =>
-        v.stack("a", ui.Box { h: .Fixed(H) }) { mut v => v.scope("one", |move m: Msg| -> PageMsg { .One(move m) }) { mut v => page.one.draw(p, W, H, mut v) } }
-        v.stack("b", ui.Box { h: .Fixed(H) }) { mut v => v.scope("two", |move m: Msg| -> PageMsg { .Two(move m) }) { mut v => page.two.draw(p, W, H, mut v) } }
+impl ui.App<PageMsg> for Page {
+    fn draw(s: Page, mut v: ui.View<PageMsg>) {
+        let p = kit.palette(false)
+        v.col("page", ui.Box { h: .Fill }) { mut v =>
+            v.stack("a", ui.Box { h: .Fixed(H) }) { mut v =>
+                v.scope("one", |move m: Msg| -> PageMsg { .One(move m) }) { mut v => s.one.draw(p, W, H, mut v) }
+            }
+            v.stack("b", ui.Box { h: .Fixed(H) }) { mut v =>
+                v.scope("two", |move m: Msg| -> PageMsg { .Two(move m) }) { mut v => s.two.draw(p, W, H, mut v) }
+            }
+        }
+        v.scope("over", |move m: Msg| -> PageMsg { .One(move m) }) { mut v => s.one.draw_over(p, mut v) }
     }
-    v.scope("over", |move m: Msg| -> PageMsg { .One(move m) }) { mut v => page.one.draw_over(p, mut v) }
-}
-fn take(mut page: Page, move m: PageMsg, move c: ui.Cmds<PageMsg>) -> ui.Cmds<PageMsg> {
-    match move m {
-        .One(m) => { page.out = cmds_one(mut page.one, move m, mut c) }
-        .Two(m) => { let _ = c.scope(|move m: Msg| -> PageMsg { .Two(move m) }) { mut c => page.two.on(move m, mut c) } }
+    fn on(mut s: Page, msg: PageMsg, mut cmds: ui.Cmds<PageMsg>) {
+        match msg.clone() {
+            .One(m) => { s.out = cmds.scope(|move m: Msg| -> PageMsg { .One(move m) }) { mut c => s.one.on(move m, mut c) } }
+            .Two(m) => { let _ = cmds.scope(|move m: Msg| -> PageMsg { .Two(move m) }) { mut c => s.two.on(move m, mut c) } }
+        }
     }
-    move c
 }
-fn cmds_one(mut w: Window, move m: Msg, mut c: ui.Cmds<PageMsg>) -> Out { c.scope(|move m: Msg| -> PageMsg { .One(move m) }) { mut c => w.on(move m, mut c) } }
 
-fn Desk.make() -> Desk {
+fn desk() -> client.testing.Desk<Page, PageMsg> {
     let one = Window.new(client.workspace.Workspace.mock(), 100)
     let two = Window.new(client.workspace.Workspace.mock(), 120)
     two.shortcuts = false
-    let d = Desk { scene: ui.Scene.new<PageMsg>(W, H * 2.0), page: Page { one: move one, two: move two } }
-    d.wait(3)
-    move d
+    client.testing.Desk.open(W, H * 2.0, Page { one: move one, two: move two })
 }
-fn Desk.step(mut d: Desk) { let _ = d.scene.step_with(d.page, mut d.shell, ui.OutlineText {}, show) }
-fn Desk.send(mut d: Desk, e: ui.Input) { d.scene.input_with(mut d.page, e, show, take); d.step() }
-fn Desk.say(mut d: Desk, move m: Msg) { ui.dispatch_with(mut d.scene, mut d.page, .One(move m), show, take); d.step() }
-fn Desk.wait(mut d: Desk, frames: u64) { for _ in 0..frames { let now = d.scene.now_ns + 16_000_000; d.send(.Tick { now_ns: now }) } }
-fn Desk.kind(mut d: Desk, text: str) { d.send(.Commit { text: text.clone() }) }
 
 test "a message is sent and answered, and the other window hears nothing of it" {
-    let d = Desk.make()
-    d.say(.New)
-    d.wait(2)
+    let d = desk()
+    d.say(.One(.New))
+    d.frames(2)
     d.kind("Check the titles")
-    d.send(.Key { key: .Enter })
+    d.key(.Enter)
     let id = d.page.one.work.app.selected.clone()
     assert !id.is_empty() && d.page.one.work.is_playing()
-    d.wait(1200)
+    d.frames(1200)
     assert !d.page.one.work.is_playing()
     assert d.page.one.work.app.current() is .Some(c) && c.entries.len() > 1
     assert d.page.two.work.app.selected.is_empty() && d.page.two.work.app.threads.len() + 1 == d.page.one.work.app.threads.len()
@@ -56,58 +52,58 @@ test "a message is sent and answered, and the other window hears nothing of it" 
 }
 
 test "Stop ends the turn in the middle" {
-    let d = Desk.make()
-    d.say(.New)
-    d.wait(2)
+    let d = desk()
+    d.say(.One(.New))
+    d.frames(2)
     d.kind("Check the titles")
-    d.send(.Key { key: .Enter })
-    d.wait(10)
-    d.send(.Key { key: .Char { ch: '.' }, mods: ui.Mods { cmd: true, ctrl: true } })
+    d.key(.Enter)
+    d.frames(10)
+    d.key(.Char { ch: '.' }, ui.Mods { cmd: true, ctrl: true })
     assert d.page.one.work.app.phase() is .Idle
     let n = if d.page.one.work.app.current() is .Some(c) { c.entries.len() } else { 0 }
-    d.wait(200)
+    d.frames(200)
     assert d.page.one.work.app.current() is .Some(c) && c.entries.len() == n
 }
 
 test "an approval is answered in the conversation" {
-    let d = Desk.make()
-    d.say(.Side(.Pick("thread/sidebar-shortcuts")))
+    let d = desk()
+    d.say(.One(.Side(.Pick("thread/sidebar-shortcuts"))))
     assert d.page.one.work.app.phase() is .Waiting(_)
-    d.wait(60)
+    d.frames(60)
     // Review takes the keyboard to the first button, which declines.
-    d.say(.Review)
-    d.wait(2)
+    d.say(.One(.Review))
+    d.frames(2)
     assert d.page.one.slots.review_focus(slot_id(d.page.one.node)) is .Some(id) && d.scene.eph.focus == id
-    d.send(.Key { key: .Space })
+    d.key(.Space)
     assert !(d.page.one.work.app.phase() is .Waiting(_))
-    d.wait(2)
+    d.frames(2)
     d.kind("next")
     assert d.page.one.composer.text() == "next"
 }
 
 test "Back and Forward return, and the keyboard goes to the composer" {
-    let d = Desk.make()
-    d.say(.Select("composer"))
-    d.say(.Select("split-panes"))
-    d.send(.Key { key: .Char { ch: '[' }, mods: ui.Mods { cmd: true } })
+    let d = desk()
+    d.say(.One(.Select("composer")))
+    d.say(.One(.Select("split-panes")))
+    d.key(.Char { ch: '[' }, ui.Mods { cmd: true })
     assert d.page.one.work.app.selected == "composer"
     d.kind("here")
     assert d.page.one.composer.text() == "here"
-    d.send(.Key { key: .Char { ch: ']' }, mods: ui.Mods { cmd: true } })
+    d.key(.Char { ch: ']' }, ui.Mods { cmd: true })
     assert d.page.one.work.app.selected == "split-panes" && d.page.one.composer.text() == ""
-    d.send(.Key { key: .Char { ch: ']' }, mods: ui.Mods { cmd: true, shift: true } })
+    d.key(.Char { ch: ']' }, ui.Mods { cmd: true, shift: true })
     assert d.page.one.work.app.selected == "sidebar-shortcuts"
 }
 
 test "a new conversation closes the inspector" {
-    let d = Desk.make()
-    d.say(.Toggle(.Info))
+    let d = desk()
+    d.say(.One(.Toggle(.Info)))
     assert !d.page.one.panes.info
-    d.say(.Select("composer"))
-    d.say(.Toggle(.Info))
-    d.wait(60)
+    d.say(.One(.Select("composer")))
+    d.say(.One(.Toggle(.Info)))
+    d.frames(60)
     assert d.page.one.panes.slide.target() == kit.panes.Widths { left: 254.0, right: 330.0 }
-    d.say(.New)
+    d.say(.One(.New))
     assert !d.page.one.panes.info
 }
 
@@ -121,50 +117,50 @@ test "the sidebar gives way in a narrow window" {
 }
 
 test "a divider resizes its pane, stops at its limits, and a double-click brings the width back" {
-    let d = Desk.make()
+    let d = desk()
     d.send(.Down { x: 254.0, y: 300.0 })
     d.send(.Move { x: 300.0, y: 300.0 })
     assert d.page.one.panes.slide.target().left == 300.0
     d.send(.Move { x: 20.0, y: 300.0 })
     d.send(.Up { x: 20.0, y: 300.0 })
     assert d.page.one.panes.slide.target().left == 220.0
-    d.wait(60)
+    d.frames(60)
     for _ in 0..2 { d.send(.Down { x: 220.0, y: 300.0 }); d.send(.Up { x: 220.0, y: 300.0 }) }
     assert d.page.one.panes.slide.target().left == 254.0
 }
 
 test "the command palette runs a command and gives the keyboard back" {
-    let d = Desk.make()
-    d.say(.Select("composer"))
-    d.wait(2)
-    d.send(.Key { key: .Char { ch: 'k' }, mods: ui.Mods { cmd: true } })
-    d.wait(3)
+    let d = desk()
+    d.say(.One(.Select("composer")))
+    d.frames(2)
+    d.key(.Char { ch: 'k' }, ui.Mods { cmd: true })
+    d.frames(3)
     assert d.page.one.palette.open
     d.kind("hide side")
-    d.send(.Key { key: .Enter })
+    d.key(.Enter)
     assert !d.page.one.palette.open && !d.page.one.panes.side
-    d.wait(3)
+    d.frames(3)
     d.kind("back")
     assert d.page.one.composer.text() == "back"
 }
 
 test "a sample's account button asks for Settings" {
-    let d = Desk.make()
-    d.say(.Settings(true))
+    let d = desk()
+    d.say(.One(.Settings(true)))
     assert d.page.out == Out.Settings { accounts: true }
 }
 
 test "panes slide, or are there at once when Settings has motion off" {
-    let d = Desk.make()
+    let d = desk()
     let main = d.page.one.node.child("panes").child("main")
-    d.say(.Toggle(.Side))
-    d.wait(2)
+    d.say(.One(.Toggle(.Side)))
+    d.frames(2)
     assert d.scene.rect_of(main) is .Some(r) && r.w > W - 254.0 && r.w < W
-    d.wait(80)
+    d.frames(80)
     assert d.scene.rect_of(main) is .Some(r) && r.w == W
     d.page.one.prefer(false, true)
-    d.say(.Toggle(.Side))
-    d.wait(2)
+    d.say(.One(.Toggle(.Side)))
+    d.frames(2)
     assert d.scene.rect_of(main) is .Some(r) && r.w == W - 254.0
 }
 
@@ -172,42 +168,42 @@ test "panes slide, or are there at once when Settings has motion off" {
 fn titles(w: Window) -> str { let all = ""; for c in w.commands() { all = "$all|${c.title}" }; all }
 
 test "the commands come in the order of the Mac app's palette" {
-    let d = Desk.make()
+    let d = desk()
     assert titles(d.page.one).starts_with("|New thread|Settings…|Manage accounts|Hide sidebar|Use New Worktree")
-    d.say(.Select("sidebar-shortcuts"))
+    d.say(.One(.Select("sidebar-shortcuts")))
     assert titles(d.page.one).starts_with("|New thread|Stop current turn|Review approval|Show inspector|Settings…|Manage accounts|Hide sidebar|Jump to latest message")
     assert titles(d.page.one).ends_with("|Back|Previous sidebar item|Next sidebar item")
 }
 
 test "a sample that starts again hears no timer of the one before" {
-    let d = Desk.make()
-    d.say(.New)
-    d.wait(2)
+    let d = desk()
+    d.say(.One(.New))
+    d.frames(2)
     d.kind("One")
-    d.send(.Key { key: .Enter })
+    d.key(.Enter)
     let next = Window.new(client.workspace.Workspace.mock(), 100)
     next.replaces(d.page.one)
     d.page.one = move next
-    d.say(.New)
-    d.wait(2)
+    d.say(.One(.New))
+    d.frames(2)
     d.kind("Two")
-    d.send(.Key { key: .Enter })
+    d.key(.Enter)
     let before = d.page.one.work.revision
-    d.say(.Work(.Play(1)))
+    d.say(.One(.Work(.Play(1))))
     assert d.page.one.work.revision == before
-    d.wait(1200)
+    d.frames(1200)
     assert !d.page.one.work.is_playing()
 }
 
 test "Tab stops at the list once, and the arrow keys walk it" {
-    let d = Desk.make()
-    d.say(.Side(.Pick("thread/pinned-threads")))
-    d.wait(3)
+    let d = desk()
+    d.say(.One(.Side(.Pick("thread/pinned-threads"))))
+    d.frames(3)
     let row = d.page.one.sidebar.list.focus_id()
     // Past the composer's pickers, the conversation, the divider and New Thread.
-    for _ in 0..12 { if d.scene.eph.focus == row { break }; d.send(.Key { key: .Tab, mods: ui.Mods { shift: true } }); d.wait(1) }
+    for _ in 0..12 { if d.scene.eph.focus == row { break }; d.key(.Tab, ui.Mods { shift: true }); d.frames(1) }
     assert d.scene.eph.focus == row
-    d.send(.Key { key: .Down })
-    d.wait(2)
+    d.key(.Down)
+    d.frames(2)
     assert d.page.one.work.app.selected == "split-panes"
 }

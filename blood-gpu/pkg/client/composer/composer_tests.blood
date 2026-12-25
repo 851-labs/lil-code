@@ -2,43 +2,41 @@
 namespace client.composer
 
 struct Page { w: client.workspace.Workspace, c: Composer, out: Out = .Nothing }
-struct Desk { scene: ui.Scene<Msg>, page: Page, shell: ui.FakeShell = ui.FakeShell {} }
-
-fn show(page: Page, mut v: ui.View<Msg>) {
-    let p = kit.palette(false)
-    v.stack("root", ui.Box { h: .Fill }) { mut v =>
-        // Menus stay under the toolbar of the window.
-        v.col("page", ui.Box { h: .Fill, pad: ui.Insets { top: kit.TOOLBAR_HEIGHT } }) { mut v =>
-            page.c.draw_context(page.w.app, p, 600.0, mut v)
-            let _ = page.c.draw(page.w.app, p, 1, 600.0, mut v)
+impl ui.App<Msg> for Page {
+    fn draw(s: Page, mut v: ui.View<Msg>) {
+        let p = kit.palette(false)
+        v.stack("root", ui.Box { h: .Fill }) { mut v =>
+            // Menus stay under the toolbar of the window.
+            v.col("page", ui.Box { h: .Fill, pad: ui.Insets { top: kit.TOOLBAR_HEIGHT } }) { mut v =>
+                s.c.draw_context(s.w.app, p, 600.0, mut v)
+                let _ = s.c.draw(s.w.app, p, 1, 600.0, mut v)
+            }
+            s.c.draw_over(s.w.app, p, 2, mut v)
         }
-        page.c.draw_over(page.w.app, p, 2, mut v)
     }
+    fn on(mut s: Page, msg: Msg, mut cmds: ui.Cmds<Msg>) { s.out = s.c.on(msg.clone(), mut s.w, mut cmds) }
 }
-fn take(mut page: Page, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> { page.out = page.c.on(move m, mut page.w, mut c); move c }
 
-fn Desk.make(move w: client.workspace.Workspace) -> Desk {
+fn desk(move w: client.workspace.Workspace) -> client.testing.Desk<Page, Msg> {
     let c = Composer.new(w.app)
-    let d = Desk { scene: ui.Scene.new<Msg>(620.0, 400.0), page: Page { w: move w, c } }
-    d.wait(3)
+    let d = client.testing.Desk.open(620.0, 400.0, Page { w: move w, c })
     d.say(.Focus)
     move d
 }
-fn Desk.step(mut d: Desk) { let _ = d.scene.step_with(d.page, mut d.shell, ui.OutlineText {}, show) }
-fn Desk.send(mut d: Desk, e: ui.Input) { d.scene.input_with(mut d.page, e, show, take); d.step() }
-fn Desk.say(mut d: Desk, move m: Msg) { ui.dispatch_with(mut d.scene, mut d.page, move m, show, take); d.step() }
-fn Desk.wait(mut d: Desk, frames: u64) { for _ in 0..frames { let now = d.scene.now_ns + 16_000_000; d.send(.Tick { now_ns: now }) } }
-fn Desk.kind(mut d: Desk, text: str) { d.send(.Commit { text: text.clone() }) }
-fn Desk.open(mut d: Desk, place: Place) {
+fn open(mut d: client.testing.Desk<Page, Msg>, place: Place) {
     d.say(.Place(place, .Pop { to: .Toggle(picker_id(place)), list: ui.Id.none() }))
-    d.wait(4)
+    d.frames(4)
 }
 fn picker_id(place: Place) -> ui.Id { ui.Id.root().child("root").child("page").child("context").child(name_of(place)).child("at") }
 fn name_of(place: Place) -> str { match place { .Host => "Host", .Project => "Project", .Location => "Location", .Branch => "Branch" } }
-fn Desk.to(mut d: Desk, id: str) { d.say(.Do(.Select(id.clone()))); d.wait(2) }
+/// Goes to another conversation.
+fn go(mut d: client.testing.Desk<Page, Msg>, id: str) {
+    d.say(.Do(.Select(id.clone())))
+    d.frames(2)
+}
 
 test "typing reaches the draft, Return sends it and the turn plays" {
-    let d = Desk.make(client.workspace.Workspace.mock())
+    let d = desk(client.workspace.Workspace.mock())
     d.kind("Check the titles")
     assert d.page.w.app.draft().text == "Check the titles"
     d.send(.Key { key: .Enter })
@@ -51,23 +49,23 @@ test "typing reaches the draft, Return sends it and the turn plays" {
 }
 
 test "each conversation keeps its text and its undo" {
-    let d = Desk.make(client.workspace.Workspace.mock())
-    d.to("composer")
+    let d = desk(client.workspace.Workspace.mock())
+    go(mut d, "composer")
     d.kind("first")
-    d.to("split-panes")
+    go(mut d, "split-panes")
     assert d.page.c.text() == ""
     d.kind("second")
-    d.to("composer")
+    go(mut d, "composer")
     assert d.page.c.text() == "first"
     d.send(.Key { key: .Char { ch: 122 }, mods: ui.Mods { cmd: true } })
     assert d.page.c.text() == "" && d.page.w.app.draft().text == ""
-    d.to("split-panes")
+    go(mut d, "split-panes")
     assert d.page.c.text() == "second"
 }
 
 test "an open request keeps Send away, and a sample's thread keeps its account" {
-    let d = Desk.make(client.workspace.Workspace.mock())
-    d.to("sidebar-shortcuts")
+    let d = desk(client.workspace.Workspace.mock())
+    go(mut d, "sidebar-shortcuts")
     let setup = d.page.c.setup(d.page.w.app)
     assert setup.primary == kit.composer.Primary.Waiting && !setup.allowed && !setup.harness.enabled
     assert setup.harness.title == "Work" && setup.harness.symbol == "" && setup.prompt == "Ask a follow-up…"
@@ -75,22 +73,22 @@ test "an open request keeps Send away, and a sample's thread keeps its account" 
 
 test "a workspace shows its billing, and choosing a project brings out the location" {
     let start = client.workspace.Start { project: .Some(client.workspace.fieldbook()) }
-    let d = Desk.make(client.workspace.Workspace.example(start))
+    let d = desk(client.workspace.Workspace.example(start))
     let setup = d.page.c.setup(d.page.w.app)
     assert setup.harness.title == "Codex · Subscription" && setup.harness.symbol == "HarnessCodex" && setup.model is .None
     let .Some(shown) = context_choices(d.page.w.app, []) else { assert false }
     assert [f.name.clone() for f in faces(shown)] == ["Host", "Project", "Location"]
-    d.open(.Project)
+    open(mut d, .Project)
     d.kind("no proj")
-    d.send(.Key { key: .Enter })
+    d.key(.Enter)
     let .Some(bare) = context_choices(d.page.w.app, []) else { assert false }
     assert faces(bare).len() == 2 && d.page.c.setup(d.page.w.app).access is .None
 }
 
 test "without an account the composer types but doesn't send" {
-    let d = Desk.make(client.workspace.Workspace.example(client.workspace.Start { first_run: true }))
+    let d = desk(client.workspace.Workspace.example(client.workspace.Start { first_run: true }))
     d.kind("Hello")
-    d.send(.Key { key: .Enter })
+    d.key(.Enter)
     assert d.page.c.text() == "Hello" && d.page.out == Out.Nothing
     assert d.page.c.setup(d.page.w.app).harness.title == "Choose Harness"
 }
@@ -110,20 +108,20 @@ test "a narrow project bar shortens the project first" {
 
 test "hiding a project keeps its menu open, and another draft closes it" {
     let start = client.workspace.Start { project: .Some(client.workspace.fieldbook()) }
-    let d = Desk.make(client.workspace.Workspace.example(start))
-    d.open(.Project)
+    let d = desk(client.workspace.Workspace.example(start))
+    open(mut d, .Project)
     d.kind("manage")
-    d.send(.Key { key: .Enter })
-    d.wait(4)
+    d.key(.Enter)
+    d.frames(4)
     d.kind("hide")
-    d.send(.Key { key: .Enter })
+    d.key(.Enter)
     assert d.page.c.hidden.len() == 1 && d.page.c.bar.project.is_open()
     d.say(.Do(.Account("claude")))
     assert !d.page.c.bar.project.is_open()
 }
 
 test "the harness picker shows the marks, and a change of accounts closes it" {
-    let d = Desk.make(client.workspace.Workspace.example(client.workspace.Start { first_run: true }))
+    let d = desk(client.workspace.Workspace.example(client.workspace.Start { first_run: true }))
     let menu = d.page.c.setup(d.page.w.app).harness.menu
     assert menu.options.any({ o => o.symbol == "HarnessCodex" }) && menu.options.any({ o => o.symbol == "HarnessClaudeCode" })
     d.say(.Box(.Menu(.Harness, .Pop { to: .Toggle(ui.Id.root().child("root").child("page")), list: ui.Id.none() })))
@@ -136,17 +134,17 @@ test "the harness picker shows the marks, and a change of accounts closes it" {
 }
 
 test "Tab walks the pickers of the project bar, the arrow opens one and Escape gives the keyboard back" {
-    let d = Desk.make(client.workspace.Workspace.mock())
+    let d = desk(client.workspace.Workspace.mock())
     d.send(.Focus { id: ui.Id.none() })
-    d.send(.Key { key: .Tab })
+    d.key(.Tab)
     let first = d.scene.focused()
-    d.send(.Key { key: .Tab })
+    d.key(.Tab)
     let second = d.scene.focused()
     assert first == picker_id(.Host) && second == picker_id(.Project)
-    d.send(.Key { key: .Down })
-    d.wait(6)
+    d.key(.Down)
+    d.frames(6)
     assert d.page.c.bar.project.is_open() && d.scene.focused() != second
-    d.send(.Key { key: .Escape })
-    d.wait(6)
+    d.key(.Escape)
+    d.frames(6)
     assert !d.page.c.bar.project.is_open() && d.scene.focused() == second
 }
