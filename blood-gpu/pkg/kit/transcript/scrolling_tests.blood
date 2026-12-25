@@ -208,3 +208,12 @@ test "the wheel moves the page from the name of a code block too" {
         assert d.top_of(row) is .Some(y) && (y - before - 10.0).abs() < 0.5
     }
 }
+
+test "a benchmark sees the rows on fast ways up and down" {
+    let d = Desk.of(talk(400))
+    for i in 0..80 {
+        d.wheel(if i < 40 { -90.0 } else { 90.0 })
+        let sight = d.view.sight(d.scene, ui.Id.root())
+        assert !sight.blank && !sight.wrong && sight.first is .Some(_)
+    }
+}

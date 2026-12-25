@@ -36,6 +36,8 @@ pub fn State.sight<Msg>(s: State, w: ui.Scene<Msg>, at: ui.Id) -> Sight {
     let n = s.rows.len()
     if n == 0 { return seen }
     let from = match s.at { .End => n - 1, .Row { row, .. } => std.num.min(row, n - 1) }
+    // A fast move down leaves the row it is counted from above the window, where nothing draws it.
+    while from + 1 < n && w.rect_of(page.child("rows").child("row${s.rows[from].id}")) is .None { from += 1 }
     let covered = false
     // Rows near the window are drawn too. The first one that isn't ends the search.
     let i = from
