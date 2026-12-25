@@ -1,6 +1,6 @@
 /// Scrollers and scroll gestures, as `NSScrollView` has them.
 ///
-/// `kit.scroll.area` declares a scroll view with its scrollers and edge fades beside it. The app
+/// `kit.scroll.area` declares a scroll view with its scrollers and edges beside it. The app
 /// declares them once. Where the knob is and how visible it is follows the scroll offset in
 /// `commit`, so scrolling never runs `draw`.
 namespace ui.engine
@@ -25,7 +25,7 @@ const BARS: u64 = 16
 /// A page leaves this much of the last one in view. A line is what an arrow key or a wheel step moves.
 pub const PAGE_KEEP: f32 = 10.0
 pub const LINE: f32 = 10.0
-/// The distance over which an edge fade comes in.
+/// The distance over which a scroll edge comes in.
 const EDGE_RAMP: f32 = 16.0
 /// Scrollers end this far before a rounded corner of the window.
 pub const CORNER_CLEAR: f32 = 7.5
@@ -238,7 +238,7 @@ fn clear_corners(e: Ephemera, zone: ui.Rect, axis: ScrollAxis) -> ui.Rect {
     ui.Rect { x: zone.x + left, w: ui.nonneg_f32(zone.w - left - right), ..zone }
 }
 
-/// Puts the scrollers and the edge fades of every scroll view where its offset at `now` has them.
+/// Puts the scrollers and the scroll edges of every scroll view where its offset at `now` has them.
 @budget(max_heap_allocs: 0)
 fn place_scrollers(d: Decl, laid: Laid, eph: Ephemera, now: u64, mut shown: Shown) {
     if !d.has_routes { return }

@@ -33,7 +33,13 @@ pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
             }
             for i in 0..14u64 { text(mut v, "paragraph $i", "Paragraph ${i + 1}. The page keeps its momentum, gives a little past its ends and comes back.", kit.BODY, if i % 2 == 0 { p.label } else { p.secondary }) }
         }
-        v.row("bar", ui.Box { h: .Fixed(TOOLBAR), align: .Center, pad: ui.Insets { left: 16.0, top: 0.0, right: 16.0, bottom: 0.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v => text(mut v, "name", "Scrolling", kit.BODY, p.label) }
+        v.row("bar", ui.Box { h: .Fixed(TOOLBAR), align: .Center, pad: ui.Insets { left: 16.0, top: 0.0, right: 16.0, bottom: 0.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+            text(mut v, "name", "Scrolling", kit.BODY, p.label)
+            v.spacer("gap", .Fill, .Fixed(1.0))
+            v.glass_panel("start", 80, ui.Box { w: .Fixed(72.0), h: .Fixed(36.0) }, 18.0) { mut v =>
+                v.button_box("go", "To top", .Fill, .Fill, v.style(ui.Style { radius: 18.0, text_align: .Some(.Center), color: .Some(p.label), font: ui.Font.sized(kit.BODY, ui.FACE_REGULAR) }), .Go { key: page(), to: .Start })
+            }
+        }
     }
 }
 
