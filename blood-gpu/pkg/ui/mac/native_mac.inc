@@ -24,9 +24,11 @@ static const CGFloat UI_GLASS_MERGE = 20.0;
 enum { UI_GLASS_SPARES = 4 };
 static uint32_t pane_group_of(uint32_t slot) { return (slot >> 16) & 0xFFu; }
 
+@class UiPaneCover;
 @interface UiNativePane : NSView
 @property uint32_t slot;
 @property NSView *material;
+@property UiPaneCover *cover;
 @property NSSplitViewController *split;
 @property bool nativeGlass;
 @property bool seen;
@@ -38,6 +40,27 @@ static uint32_t pane_group_of(uint32_t slot) { return (slot >> 16) & 0xFFu; }
 - (BOOL)isFlipped { return YES; }
 - (BOOL)isAccessibilityElement { return NO; }
 - (NSArray *)accessibilityChildren { return @[]; }
+@end
+
+// Lies on a material while Reduce Transparency is on. macOS makes its materials opaque by itself, each in a
+// color of its own; with this one, what Metal draws on a pane matches it (`under_pane_bar` in scroll.blood).
+@interface UiPaneCover : NSView
+@property NSColor *fill;
+@property NSColor *tint;
+@property NSColor *edge;
+@end
+@implementation UiPaneCover
+- (NSView *)hitTest:(NSPoint)p { (void)p; return nil; }
+- (BOOL)isAccessibilityElement { return NO; }
+- (BOOL)wantsUpdateLayer { return YES; }
+- (void)updateLayer {
+    NSColor *solid = [self.tint colorWithAlphaComponent:1.0];
+    // Mixed here, where AppKit has set the appearance that the fill depends on.
+    NSColor *mixed = solid ? [self.fill blendedColorWithFraction:self.tint.alphaComponent ofColor:solid] : nil;
+    self.layer.backgroundColor = (mixed ?: self.fill).CGColor;
+    self.layer.borderColor = self.edge.CGColor;
+    self.layer.borderWidth = self.edge ? 1.0 : 0.0;
+}
 @end
 
 // Holds the panes on one side of the Metal view. Its origin is the window's top left corner, so
@@ -209,6 +232,34 @@ static void place_pane(UiNativePane *pane, const NativePane *p, CGFloat sc) {
     }
 }
 
+// Covers the material of `pane` with an opaque color, or uncovers it. Glass of the system is opaque enough by
+// itself, and keeps its rim. The panes at the sides have the color of the area around a page.
+static void cover_pane(UiNativePane *pane, bool opaque) {
+    if (!opaque || pane.nativeGlass) {
+        if (pane.cover) { [pane.cover removeFromSuperview]; pane.cover = nil; }
+        return;
+    }
+    uint32_t kind = pane.slot >> 24;
+    bool glass = kind == UI_PANE_GLASS || kind == UI_PANE_GLASS_CLEAR;
+    if (!pane.cover) {
+        pane.cover = [[UiPaneCover alloc] initWithFrame:pane.material.frame];
+        pane.cover.wantsLayer = YES;
+        pane.cover.layer.cornerCurve = kCACornerCurveContinuous;
+        pane.cover.fill = glass ? NSColor.windowBackgroundColor : NSColor.underPageBackgroundColor;
+        pane.cover.edge = glass ? NSColor.separatorColor : nil;
+        [pane addSubview:pane.cover positioned:NSWindowAbove relativeTo:pane.material];
+    }
+    NSColor *tint = glass ? pane_tint(pane.tint) : nil;
+    if (pane.cover.tint != tint && ![pane.cover.tint isEqual:tint]) {
+        pane.cover.tint = tint;
+        pane.cover.needsDisplay = YES;
+    }
+    if (!NSEqualRects(pane.cover.frame, pane.material.frame)) pane.cover.frame = pane.material.frame;
+    CALayer *shape = pane.material.layer;
+    pane.cover.layer.cornerRadius = pane.split ? 0.0 : shape.cornerRadius;
+    pane.cover.layer.maskedCorners = shape.maskedCorners;
+}
+
 // Places every pane of the frame about to be presented and hides the rest. The changes stay in the
 // thread's open transaction. The caller presents with UI_PRESENT_SYNC_TX, which adds the pixels to
 // that transaction and then commits it, so panes and pixels appear together (layer_ring_mac.inc).
@@ -253,6 +304,7 @@ uint64_t blood_ui_place_panes(uint64_t host, const NativePane *panes, uint64_t c
             pane.seen = true;
             if (pane.hidden) pane.hidden = NO;
             place_pane(pane, p, sc);
+            cover_pane(pane, s->look_opaque);
             // Loose glass stacks in the order it was declared.
             if (side == 1 && pane.superview == h) {
                 if (under && [h.subviews indexOfObjectIdenticalTo:under] > [h.subviews indexOfObjectIdenticalTo:pane]) {

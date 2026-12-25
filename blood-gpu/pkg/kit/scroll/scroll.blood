@@ -32,6 +32,16 @@ pub struct Spec {
 /// keeps the other 39% of the content (`EDGE_LEFT` in `shaders.metal.inc`).
 pub fn edge_tint(p: kit.Palette) -> ui.Color { ui.Color.from_rgb(if p.dark { 0x313131 } else { 0xFFFFFF }, 0.61) }
 
+/// What lies under a bar: the blur of the content, or with Reduce Transparency the color `solid` of what the
+/// content is on.
+priv fn under_bar(p: kit.Palette, tint: ui.Color, solid: ui.Color) -> ui.Style {
+    if p.reduce_transparency { return ui.Style { bg: .Some(solid) } }
+    ui.Style { bg: .Some(tint), frost: 1.0 }
+}
+priv fn under_page_bar(p: kit.Palette) -> ui.Style { under_bar(p, edge_tint(p), p.content) }
+/// A pane is as opaque then, and `native_mac.inc` gives it this color.
+priv fn under_pane_bar(p: kit.Palette) -> ui.Style { under_bar(p, ui.Color.clear(), p.under_page) }
+
 /// The key of the scroll view inside an area, for `Cmds.scroll`.
 pub fn content(area: ui.Id) -> ui.Id { area.child("view").child("content") }
 
@@ -62,9 +72,9 @@ pub fn area<Msg>(
 /// The edges and the scrollers over the content.
 fn parts<Msg>(mut v: ui.View<Msg>, p: kit.Palette, spec: Spec, right: f32, under: f32) {
     if !(spec.edge is .None) {
-        let tint = if spec.edge is .Opaque { edge_tint(p) } else { ui.Color.clear() }
-        if spec.over_top > 0.0 { edge(mut v, ui.engine.EDGE_TOP_KEY, spec.over_top, tint, p, true, 0.0) }
-        if spec.over_bottom > 0.0 { edge(mut v, ui.engine.EDGE_BOTTOM_KEY, spec.over_bottom, tint, p, false, 0.0) }
+        let bar = if spec.edge is .Opaque { under_page_bar(p) } else { under_pane_bar(p) }
+        if spec.over_top > 0.0 { edge(mut v, ui.engine.EDGE_TOP_KEY, spec.over_top, bar, p, true, 0.0) }
+        if spec.over_bottom > 0.0 { edge(mut v, ui.engine.EDGE_BOTTOM_KEY, spec.over_bottom, bar, p, false, 0.0) }
     }
     if spec.fade_right > 0.0 {
         let through = v.style(ui.Style { blocks_input: false })
@@ -91,28 +101,28 @@ fn parts<Msg>(mut v: ui.View<Msg>, p: kit.Palette, spec: Spec, right: f32, under
 pub fn over<Msg>(mut v: ui.View<Msg>, key: str, h: f32, above: f32, p: kit.Palette) {
     let shown = std.f32.smoothstep(0.0, 16.0, above)
     if shown <= 0.0 { return }
-    edge(mut v, key, h, edge_tint(p), p, true, shown)
+    edge(mut v, key, h, under_page_bar(p), p, true, shown)
 }
 /// The same on the material of a pane, which keeps its own color. `line` ends it with the hairline.
 pub fn over_pane<Msg>(mut v: ui.View<Msg>, key: str, h: f32, above: f32, p: kit.Palette, line: bool) {
     let shown = std.f32.smoothstep(0.0, 16.0, above)
     if shown <= 0.0 { return }
     if line {
-        edge(mut v, key, h, ui.Color.clear(), p, true, shown)
+        edge(mut v, key, h, under_pane_bar(p), p, true, shown)
         return
     }
     let g = v.open_col(key, ui.Box { h: .Fill, style: v.style(ui.Style { opacity: shown }) })
-    v.rect("blur", ui.Box { h: .Fixed(h), style: v.style(ui.Style { bg: .Some(ui.Color.clear()), frost: 1.0 }) })
+    v.rect("blur", ui.Box { h: .Fixed(h), style: v.style(under_pane_bar(p)) })
     v.end(move g)
 }
 
 /// The blur under a bar and the hairline past it. The engine shows both once content is under them.
-fn edge<Msg>(mut v: ui.View<Msg>, key: str, h: f32, tint: ui.Color, p: kit.Palette, top: bool, shown: f32) {
+fn edge<Msg>(mut v: ui.View<Msg>, key: str, h: f32, under: ui.Style, p: kit.Palette, top: bool, shown: f32) {
     let hidden = v.style(ui.Style { opacity: shown })
     let line = p.ink(if p.dark { 0.07 } else { 0.1 })
     let g = v.open_col(key, ui.Box { h: .Fill, justify: if top { .Start } else { .End }, style: hidden })
     if !top { v.rect("line", ui.Box { h: .Fixed(0.5), style: v.style(ui.Style { bg: .Some(line) }) }) }
-    v.rect("blur", ui.Box { h: .Fixed(h), style: v.style(ui.Style { bg: .Some(tint), frost: 1.0 }) })
+    v.rect("blur", ui.Box { h: .Fixed(h), style: v.style(under) })
     if top { v.rect("line", ui.Box { h: .Fixed(0.5), style: v.style(ui.Style { bg: .Some(line) }) }) }
     v.end(move g)
 }

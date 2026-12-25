@@ -20,6 +20,7 @@ pub fn switch<Msg>(mut v: ui.View<Msg>, key: str, label: str, on: bool, size: Si
         let full = if !f.front { p.ink(WELL_BEHIND * t) } else { p.pushed(p.tinted(if u.enabled { p.accent } else { faded(p.accent) }), press).scale_alpha(t) }
         plate(mut v, ui.Rect.new(0.0, 0.0, w, h), h, off)
         plate(mut v, ui.Rect.new(0.0, 0.0, w, h), h, full)
+        if p.differentiate { switch_marks(mut v, ui.Size { w, h }, kw, t, if f.front { white(1.0) } else { p.label }, p) }
         pinned_ring(mut v, f, ui.Rect.new(0.0, 0.0, w, h), h, p)
         touch(mut v, label, u, send(!on))
         v.describe_switch(on)
@@ -41,6 +42,17 @@ pub fn switch<Msg>(mut v: ui.View<Msg>, key: str, label: str, on: bool, size: Si
         }
     }
 }
+
+/// A line on the side the thumb leaves free when it is on, and a ring when it is off, as macOS draws them.
+fn switch_marks<Msg>(mut v: ui.View<Msg>, size: ui.Size, thumb: f32, on: f32, ink: ui.Color, p: Palette) {
+    let free = size.w - thumb - 2.0
+    let tall = size.h * 0.4
+    let top = (size.h - tall) / 2.0
+    plate(mut v, ui.Rect.new((free - MARK_W) / 2.0, top, MARK_W, tall), MARK_W, ink.scale_alpha(on))
+    let ring = ui.Rect.new(size.w - (free + tall) / 2.0, top, tall, tall)
+    stroke(mut v, ring, tall, MARK_W, p.secondary.scale_alpha(1.0 - on))
+}
+const MARK_W: f32 = 1.5
 
 /// Whether the pointer is on the right half of the switch.
 fn switch_side<Msg>(mut v: ui.View<Msg>, id: ui.Id, w: f32) -> Option<bool> {

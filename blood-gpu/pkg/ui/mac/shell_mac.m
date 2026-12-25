@@ -150,6 +150,7 @@ typedef struct MacShell {
     bool               glass_native;
     bool               theme_light;
     uint64_t           look_input;  // As the app last read it (look_mac.inc).
+    bool               look_opaque; // Reduce Transparency, as the app last read it.
     bool               glass_was_active;
     GlassKnobs         glass;
     UiMetal         *metal;

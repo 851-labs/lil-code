@@ -9,6 +9,7 @@
 - Open Settings in its own window from the examples of the Metal prototype’s gallery.
 - Match how scrolling settles on a direction and lets go of a stretched page to macOS in the Metal prototype.
 - Let VoiceOver move between headings, and name every control, in the Metal prototype.
+- Follow Reduce Transparency and Differentiate Without Color in the Metal prototype.
 
 ## [0.2.0](https://github.com/851-labs/miso/releases/tag/v0.2.0) · 2026-12-24
 

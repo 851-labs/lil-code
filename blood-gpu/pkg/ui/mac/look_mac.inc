@@ -6,7 +6,7 @@
 enum {
     LOOK_DARK = 1u, LOOK_CONTRAST = 2u, LOOK_REDUCE_MOTION = 4u, LOOK_REDUCE_TRANSPARENCY = 8u,
     LOOK_OVERLAY_SCROLLERS = 16u, LOOK_SCROLLER_JUMPS = 32u, LOOK_KEY = 64u, LOOK_ACTIVE = 128u,
-    LOOK_KEYBOARD_NAVIGATION = 256u,
+    LOOK_KEYBOARD_NAVIGATION = 256u, LOOK_DIFFERENTIATE = 512u,
     LOOK_READ = 1u << 31,
 };
 enum { LOOK_COLORS = 32 };
@@ -103,7 +103,7 @@ static void *g_look_context = &g_look_context;
 static const char g_look_observer_key;
 
 // MISO_LOOK forces options for captures and tests, separated by commas: contrast, reduce-motion,
-// reduce-transparency, legacy-scrollers, inactive. System colors keep their real values.
+// reduce-transparency, differentiate, legacy-scrollers, inactive. System colors keep their real values.
 static bool look_forced(const char *word) {
     const char *all = getenv("MISO_LOOK");
     size_t n = strlen(word);
@@ -178,7 +178,9 @@ uint64_t blood_ui_look(uint64_t host, float *out, uint64_t count) {
         NSWorkspace *ws = NSWorkspace.sharedWorkspace;
         if (ws.accessibilityDisplayShouldIncreaseContrast || look_forced("contrast")) flags |= LOOK_CONTRAST;
         if (ws.accessibilityDisplayShouldReduceMotion || look_forced("reduce-motion")) flags |= LOOK_REDUCE_MOTION;
-        if (ws.accessibilityDisplayShouldReduceTransparency || look_forced("reduce-transparency")) flags |= LOOK_REDUCE_TRANSPARENCY;
+        s->look_opaque = ws.accessibilityDisplayShouldReduceTransparency || look_forced("reduce-transparency");
+        if (s->look_opaque) flags |= LOOK_REDUCE_TRANSPARENCY;
+        if (ws.accessibilityDisplayShouldDifferentiateWithoutColor || look_forced("differentiate")) flags |= LOOK_DIFFERENTIATE;
         if (NSScroller.preferredScrollerStyle == NSScrollerStyleOverlay && !look_forced("legacy-scrollers")) flags |= LOOK_OVERLAY_SCROLLERS;
         if ([NSUserDefaults.standardUserDefaults boolForKey:@"AppleScrollerPagingBehavior"]) flags |= LOOK_SCROLLER_JUMPS;
         s->look_input = look_input(s);

@@ -187,4 +187,5 @@ test "The host says both in one number" {
     let look = ui.Look.from_host(256 | 350u64 << 32, colors)
     assert look.keyboard_navigation && look.double_click_ns == 350_000_000 && !look.dark
     assert !ui.Look.from_host(1 | 350u64 << 32, colors).keyboard_navigation
+    assert ui.Look.from_host(512, colors).differentiate && !look.differentiate
 }

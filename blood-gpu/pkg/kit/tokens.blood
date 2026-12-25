@@ -62,6 +62,8 @@ pub struct Palette {
     contrast: bool = false
     reduce_motion: bool = false
     reduce_transparency: bool = false
+    /// Say with a shape too what a color says.
+    differentiate: bool = false
     overlay_scrollers: bool = true
 }
 
@@ -86,7 +88,8 @@ pub fn palette_of(look: ui.Look) -> Palette {
         pink: ui.Color.from_rgb(if look.dark { 0xFF375F } else { 0xFF2D55 }, 1.0), cyan: ui.Color.from_rgb(if look.dark { 0x00D2E0 } else { 0x00C3D0 }, 1.0)
         purple: ui.Color.from_rgb(if look.dark { 0xDB34F2 } else { 0xCB30E0 }, 1.0)
         key: look.key, active: look.active, contrast: look.contrast
-        reduce_motion: look.reduce_motion, reduce_transparency: look.reduce_transparency, overlay_scrollers: look.overlay_scrollers
+        reduce_motion: look.reduce_motion, reduce_transparency: look.reduce_transparency
+        differentiate: look.differentiate, overlay_scrollers: look.overlay_scrollers
     }
 }
 
@@ -105,8 +108,8 @@ fn black(a: f32) -> ui.Color { ui.Color.from_rgb(0x000000, a) }
 /// from whatever shows through. A flat color can do that for one brightness, so these are exact
 /// over a typical sidebar and close elsewhere.
 priv fn Palette.over(p: Palette, first: f32, second: f32, third: f32, fourth: f32) -> Palette {
-    // Increase Contrast makes materials opaque and its labels are meant for that.
-    if p.contrast { return p }
+    // Increase Contrast and Reduce Transparency make materials opaque, and the plain labels are meant for that.
+    if p.contrast || p.reduce_transparency { return p }
     let ink = p.label.with_alpha(1.0)
     Palette { label: ink.with_alpha(first), secondary: ink.with_alpha(second), tertiary: ink.with_alpha(third), quaternary: ink.with_alpha(fourth), ..p }
 }
