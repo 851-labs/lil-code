@@ -1,11 +1,12 @@
 /// Menus and the palette driven the way a window drives them: pointer, keys, focus and time.
 namespace kit.popper_tests
 
-priv enum Msg { Box(kit.ComboMsg), Palette(kit.PaletteMsg), Tip(kit.TipMsg), Find(str), Other }
+priv enum Msg { Box(kit.ComboMsg), Palette(kit.PaletteMsg), Tip(kit.TipMsg), Find(str), Note(kit.PopMsg), Other }
 priv struct State {
     box: kit.ComboBox = kit.ComboBox {}
     palette: kit.CommandPalette = kit.CommandPalette {}
     tips: kit.Tips = kit.Tips {}
+    note: kit.Pop = kit.Pop {}
     selected: str = "a"
     find: str = ""
     log: Vec<str> = []
@@ -40,6 +41,7 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
         v.end(move page)
         kit.combo_menu(mut v, "menu", s.box, menu(s), kit.Combo { glass: 1, prompt: "Search…" }, p) { move m => .Box(move m) }
         kit.command_palette(mut v, "palette", s.palette, actions(), kit.PaletteLook { glass: 2 }, ui.Size { w: 600.0, h: 500.0 }, p) { move m => .Palette(move m) }
+        kit.popper(mut v, "note", s.note, ui.Size { w: 100.0, h: 40.0 }, kit.Popper { glass: 3 }, p, |m: kit.PopMsg| -> Msg { .Note(m) }) { mut v, _, _ => }
         kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) }
     }
 }
@@ -58,6 +60,7 @@ priv fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
         }
         .Tip(m) => s.tips.on(move m, mut cmds) { move m => .Tip(move m) }
         .Find(t) => { s.find = move t }
+        .Note(m) => s.note.on(m, mut cmds)
         .Other => s.log.push("other")
     }
     move cmds
@@ -163,7 +166,7 @@ test "the pointer moves the highlight, and a quiet window rests" {
 test "the palette runs a command and gives the keyboard back" {
     let d = desk()
     d.click(60.0, 145.0)
-    ui.dispatch_with(mut d.w, mut d.s, .Palette(.Open), draw, on)
+    ui.dispatch_with(mut d.w, mut d.s, .Palette(.Open { query: "" }), draw, on)
     d.frames(3)
     assert d.s.palette.open && d.w.focused() != find()
     d.key(.Down)
@@ -177,7 +180,7 @@ test "the palette runs a command and gives the keyboard back" {
 test "a press beside the palette only closes it" {
     let d = desk()
     d.click(60.0, 145.0)
-    ui.dispatch_with(mut d.w, mut d.s, .Palette(.Open), draw, on)
+    ui.dispatch_with(mut d.w, mut d.s, .Palette(.Open { query: "" }), draw, on)
     d.frames(3)
     d.click(20.0, 175.0)
     assert !d.s.palette.open && d.s.log.len() == 0 && d.w.focused() == find()
@@ -203,4 +206,75 @@ test "a tip stays in the window" {
     let size = ui.Size { w: 100.0, h: 18.0 }
     assert kit.tip_frame(40.0, 40.0, size, window) == ui.Rect.new(40.0, 58.0, 100.0, 18.0)
     assert kit.tip_frame(590.0, 490.0, size, window) == ui.Rect.new(496.0, 468.0, 100.0, 18.0)
+}
+
+const CTRL: ui.Mods = ui.Mods { ctrl: true }
+
+test "Control-N and Control-P move the highlight, and the clear button empties the search" {
+    let d = desk()
+    d.open()
+    d.send(.Key { key: .Char { ch: 'n' }, mods: CTRL })
+    d.frames(2)
+    assert (d.s.box.list.at ?? "") == "b"
+    d.send(.Key { key: .Char { ch: 'p' }, mods: CTRL })
+    d.frames(2)
+    assert (d.s.box.list.at ?? "") == "a"
+    let clear = pop().child("menu").child("head").child("clear").child("button")
+    assert d.w.rect_of(clear) is .None
+    d.type_in("rel")
+    let r = d.w.rect_of(clear) ?? ui.Rect.zero()
+    d.click(r.x + 9.0, r.y + 9.0)
+    assert d.s.box.is_open() && d.s.box.list.query == "" && d.w.focused() == field()
+}
+
+test "the palette opens with a search, and what is beside it is out of reach" {
+    let d = desk()
+    let page = ui.key("root").child("page").child("line")
+    ui.dispatch_with(mut d.w, mut d.s, .Palette(.Open { query: "item 1" }), draw, on)
+    d.frames(3)
+    assert d.s.palette.query == "item 1"
+    let before = d.w.rect_of(page) ?? ui.Rect.zero()
+    d.send(.Wheel { x: 20.0, y: 300.0, dy: 50.0, dx: 0.0, phase: .Changed, momentum_phase: .None, precise: true })
+    d.frames(5)
+    assert (d.w.rect_of(page) ?? ui.Rect.zero()) == before
+    assert d.s.palette.open && d.s.log.len() == 0
+    d.key(.Enter)
+    assert d.s.log == ["ran 2"]
+}
+
+test "a tip goes when the palette covers its control" {
+    let d = desk()
+    d.send(.Move { x: 12.0, y: 204.0 })
+    d.frames(200)
+    assert d.s.tips.due
+    ui.dispatch_with(mut d.w, mut d.s, .Palette(.Open { query: "" }), draw, on)
+    d.frames(4)
+    assert d.s.tips.over.is_none() && !d.s.tips.due
+    d.frames(200)
+    assert !d.s.tips.due
+}
+
+test "Escape closes a panel before it reaches the field that has the keyboard" {
+    let d = desk()
+    d.click(60.0, 145.0)
+    d.type_in("abc")
+    ui.dispatch_with(mut d.w, mut d.s, .Note(.Toggle(ui.key("root").child("page").child("line").child("pick"))), draw, on)
+    d.frames(3)
+    assert d.s.note.open && d.w.focused() == find()
+    d.key(.Escape)
+    assert !d.s.note.open && d.s.find == "abc" && d.w.focused() == find()
+}
+
+test "a search changes the rows at once, and a closing menu fades with them" {
+    let d = desk()
+    d.open()
+    d.frames(30)
+    let shown = d.w.slab.shown.id.len()
+    d.send(.Commit { text: "rel", composed: false })
+    d.frames(1)
+    let kept = d.w.slab.shown.id.len()
+    assert kept < shown && d.w.slab.shown.exiting_from.to_u64() == kept
+    d.key(.Escape)
+    let left = d.w.slab.shown
+    assert left.id.len() > left.exiting_from.to_u64() + 10
 }
