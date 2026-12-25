@@ -1,0 +1,85 @@
+/// A screen in a window that nobody sees, for the tests of every screen. A test gives it what it draws and
+/// how that answers, and then does what a person does:
+///
+///     let d = client.testing.Desk.open(620.0, 400.0, Page { .. })
+///     d.kind("Hello")
+///     d.key(.Enter)
+///     d.click("Check again")
+///     assert d.page.out == Out.Sent
+namespace client.testing
+
+/// `Page` is the state behind the screen, with what the test wants to know about it.
+pub struct Desk<Page, Msg> {
+    pub scene: ui.Scene<Msg>
+    pub page: Page
+    pub shell: ui.FakeShell = ui.FakeShell {}
+}
+
+const FRAME_MS: u64 = 16
+
+/// Opens it `w` by `h` and lets what it says about itself arrive.
+pub fn Desk.open<Page: ui.App<Msg>, Msg: std.Clone>(w: f32, h: f32, move page: Page) -> Desk<Page, Msg> {
+    let d = Desk { scene: ui.Scene.new<Msg>(w, h), page: move page }
+    d.frames(3)
+    move d
+}
+
+/// One event of the Mac, and the frame after it.
+pub fn Desk.send<Page: ui.App<Msg>, Msg: std.Clone>(mut d: Desk<Page, Msg>, e: ui.Input) {
+    d.scene.input(mut d.page, e)
+    let _ = d.scene.step(d.page, mut d.shell, ui.OutlineText {})
+}
+/// A message, as if a control had sent it.
+pub fn Desk.say<Page: ui.App<Msg>, Msg: std.Clone>(mut d: Desk<Page, Msg>, msg: Msg) {
+    ui.dispatch(mut d.scene, mut d.page, msg)
+    let _ = d.scene.step(d.page, mut d.shell, ui.OutlineText {})
+}
+pub fn Desk.frames<Page: ui.App<Msg>, Msg: std.Clone>(mut d: Desk<Page, Msg>, n: u64) {
+    for _ in 0..n {
+        let now_ns = d.scene.now_ns + FRAME_MS * 1_000_000
+        d.send(.Tick { now_ns })
+    }
+}
+pub fn Desk.wait<Page: ui.App<Msg>, Msg: std.Clone>(mut d: Desk<Page, Msg>, ms: u64) {
+    d.frames((ms + FRAME_MS - 1) / FRAME_MS)
+}
+
+pub fn Desk.key<Page: ui.App<Msg>, Msg: std.Clone>(mut d: Desk<Page, Msg>, key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) {
+    d.send(.Key { key, mods })
+    d.frames(2)
+}
+pub fn Desk.kind<Page: ui.App<Msg>, Msg: std.Clone>(mut d: Desk<Page, Msg>, text: str) {
+    d.send(.Commit { text: text.clone() })
+    d.frames(2)
+}
+
+pub fn Desk.click_at<Page: ui.App<Msg>, Msg: std.Clone>(mut d: Desk<Page, Msg>, x: f32, y: f32) {
+    d.send(.Move { x, y })
+    d.send(.Down { x, y })
+    d.send(.Up { x, y })
+    d.frames(2)
+}
+/// Clicks the control that a screen reader calls `name`. There has to be one.
+pub fn Desk.click<Page: ui.App<Msg>, Msg: std.Clone>(mut d: Desk<Page, Msg>, name: str) {
+    let r = d.place(name)
+    d.click_at(r.x + r.w / 2.0, r.y + r.h / 2.0)
+}
+/// Where the control or text is that a screen reader calls `name`.
+pub fn Desk.place<Page: ui.App<Msg>, Msg: std.Clone>(d: Desk<Page, Msg>, name: str) -> ui.Rect {
+    let found = d.scene.place_named(name)
+    if found is .None { dbg("nothing is called $name") }
+    assert found is .Some(_)
+    found ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
+}
+/// Whether the screen has a control or a text with this name.
+pub fn Desk.shows<Page: ui.App<Msg>, Msg: std.Clone>(d: Desk<Page, Msg>, name: str) -> bool { d.scene.place_named(name) is .Some(_) }
+/// What a screen reader says about what has the keyboard.
+pub fn Desk.focus<Page: ui.App<Msg>, Msg: std.Clone>(d: Desk<Page, Msg>) -> str { d.scene.a11y.speak(d.scene.focused()) }
+/// Tabs to the control whose words start with `name`. Says whether there is one.
+pub fn Desk.tab_to<Page: ui.App<Msg>, Msg: std.Clone>(mut d: Desk<Page, Msg>, name: str) -> bool {
+    for _ in 0..60 {
+        if d.focus().starts_with(name) { return true }
+        d.key(.Tab)
+    }
+    false
+}

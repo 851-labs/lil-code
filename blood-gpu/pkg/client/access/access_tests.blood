@@ -2,38 +2,25 @@
 namespace client.access
 
 struct Page { a: Access }
-struct Desk { scene: ui.Scene<Msg>, page: Page, shell: ui.FakeShell = ui.FakeShell {} }
+impl ui.App<Msg> for Page {
+    fn draw(s: Page, mut v: ui.View<Msg>) {
+        v.stack("page", ui.Box { h: .Fill }) { mut v => s.a.draw(kit.palette(false), 600.0, mut v) }
+    }
+    fn on(mut s: Page, msg: Msg, mut cmds: ui.Cmds<Msg>) { s.a.on(msg.clone(), mut cmds) }
+}
 
-fn show(page: Page, mut v: ui.View<Msg>) {
-    v.stack("page", ui.Box { h: .Fill }) { mut v => page.a.draw(kit.palette(false), 600.0, mut v) }
+fn desk(sample: model.AccessSample) -> client.testing.Desk<Page, Msg> {
+    client.testing.Desk.open(600.0, 200.0, Page { a: Access.new(sample) })
 }
-fn take(mut page: Page, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> { page.a.on(move m, mut c); move c }
-
-fn Desk.make(sample: model.AccessSample) -> Desk {
-    let d = Desk { scene: ui.Scene.new<Msg>(600.0, 200.0), page: Page { a: Access.new(sample) } }
-    d.wait(100)
-    move d
-}
-fn Desk.send(mut d: Desk, e: ui.Input) {
-    d.scene.input_with(mut d.page, e, show, take)
-    let _ = d.scene.step_with(d.page, mut d.shell, ui.OutlineText {}, show)
-}
-fn Desk.wait(mut d: Desk, ms: u64) { for _ in 0..(ms + 15) / 16 { let now = d.scene.now_ns + 16_000_000; d.send(.Tick { now_ns: now }) } }
-fn Desk.click(mut d: Desk, x: f32, y: f32) {
-    d.send(.Move { x, y })
-    d.send(.Down { x, y })
-    d.send(.Up { x, y })
-}
-fn Desk.check(mut d: Desk) { d.click(530.0, 59.0) }
 
 test "checking takes a quarter of a second and says what it found" {
-    let d = Desk.make(.Current)
+    let d = desk(.Current)
     assert d.page.a.title() == d.page.a.state.report.headline() && d.page.a.host() == "This Mac · API v1"
-    d.check()
+    d.click("Check again")
     assert d.page.a.check_title() == "Checking…"
     // A second click changes nothing: the button is off until the answer.
     let ticket = d.page.a.state.pending.clone()
-    d.check()
+    d.click("Checking…")
     assert d.page.a.state.pending == ticket
     d.wait(300)
     assert d.page.a.state.pending is .None && !d.page.a.state.receipt.is_empty()
@@ -41,29 +28,28 @@ test "checking takes a quarter of a second and says what it found" {
 }
 
 test "the button updates a server that has an update" {
-    let d = Desk.make(.Update)
-    assert d.page.a.check_title() == "Try update"
-    d.check()
+    let d = desk(.Update)
+    d.click("Try update")
     assert d.page.a.check_title() == "Updating…"
     d.wait(300)
     assert d.page.a.check_title() == "Check again"
 }
 
 test "a request can be allowed or denied once" {
-    for allow in [true, false] {
-        let d = Desk.make(.Approval)
-        let asked = d.page.a.state.report.approval.clone() ?? model.Approval { id: "", action: "", folder: "" }
+    for (button, answer) in [("Allow once", "Allowing once…"), ("Deny", "Denying…")] {
+        let d = desk(.Approval)
+        let .Some(asked) = d.page.a.state.report.approval.clone() else { assert false }
         assert d.page.a.proposal(asked) == asked.action
-        d.click(if allow { 536.0 } else { 442.0 }, 166.0)
-        assert d.page.a.proposal(asked) == if allow { "Allowing once…" } else { "Denying…" }
+        d.click(button)
+        assert d.page.a.proposal(asked) == answer
         d.wait(300)
         assert d.page.a.state.report.approval is .None && d.page.a.state.pending is .None
     }
 }
 
 test "an answer for a server that was replaced is dropped" {
-    let d = Desk.make(.Current)
-    d.check()
+    let d = desk(.Current)
+    d.click("Check again")
     d.page.a.replace(.Older)
     d.wait(300)
     assert d.page.a.state.report == model.AccessSample.Older.report() && d.page.a.state.receipt.is_empty()
