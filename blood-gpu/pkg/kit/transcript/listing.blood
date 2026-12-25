@@ -1,0 +1,58 @@
+/// A file or a patch on its own, to read, select and copy. It is a transcript with one row.
+namespace kit.transcript
+
+/// Lines of code with one color each, or the colors of a language.
+priv fn Doc.lines(value: str, language: Option<str>) -> Doc {
+    let d = Doc { text: value.clone() }
+    let all: Vec<ui.RichSpan> = if language is .Some(name) { code_spans(value, name) } else { [] }
+    let start: u64 = 0
+    let next: u64 = 0
+    for line in value.split("\n") {
+        let end = start + line.len()
+        let spans: Vec<ui.RichSpan> = []
+        if language is .Some(_) {
+            while next < all.len() && all[next].end.to_u64() <= start { next += 1 }
+            let i = next
+            while i < all.len() && (i == next || all[i - 1].end.to_u64() < end) {
+                spans.push(ui.RichSpan { end: (std.num.min(end, all[i].end.to_u64()) - start).to_u32(), ..all[i] })
+                i += 1
+            }
+        }
+        if spans.is_empty() { spans.push(ui.RichSpan { end: line.len().to_u32(), font: code_font(), mark: if language is .None { patch_ink(line).code() } else { 0 } }) }
+        d.push_piece(start, end, move spans)
+        d.blocks.push(Block { kind: .Listing, first: d.pieces.len() - 1, last: d.pieces.len() })
+        start = end + 1
+    }
+    move d
+}
+priv fn patch_ink(line: str) -> Ink {
+    if line.starts_with("+") { .Added } else if line.starts_with("-") { .String } else if line.starts_with("@") { .Number } else { .Label }
+}
+
+/// A transcript that shows one patch in the colors of a patch. `top` is the space above it.
+pub fn State.patch(value: str, top: f32) -> State { alone(Doc.lines(value, .None), value, top) }
+/// A transcript that shows one file in the colors of its language.
+pub fn State.file(name: str, source: str, top: f32) -> State { alone(Doc.lines(source, .Some(code_language(name))), source, top) }
+
+priv fn alone(move doc: Doc, value: str, top: f32) -> State {
+    let s = State { page: Page { column: 1.0e5, gutter: 32.0, top }, jumps: false, rest: 16.0 }
+    s.push(Row { id: 0, shape: .Note, source: value.clone(), doc: .Some(move doc) })
+    s.at = .Row { row: 0, within: 0.0 }
+    move s
+}
+
+test "a patch has a line for each of its lines, in their colors" {
+    let s = State.patch("@@ -1 +1,2 @@\n one\n\n-two\n+three", 0.0)
+    let .Some(doc) = s.rows[0].doc else { assert false; return }
+    assert doc.blocks.len() == 5
+    let inks = [ink_of(p.spans[0].mark) for p in doc.pieces]
+    assert inks == [.Number, .Label, .Label, .String, .Added]
+    assert doc.piece_text(doc.pieces[2]).is_empty() && doc.piece_text(doc.pieces[4]) == "+three"
+}
+
+test "a file keeps the colors of its language on every line" {
+    let s = State.file("A.swift", "/* one\ntwo */\nlet a = \"b\"", 0.0)
+    let .Some(doc) = s.rows[0].doc else { assert false; return }
+    for p in doc.pieces { assert p.spans[p.spans.len() - 1].end == p.end - p.start }
+    assert ink_of(doc.pieces[1].spans[0].mark) == Ink.Secondary && ink_of(doc.pieces[2].spans[0].mark) == Ink.Keyword
+}

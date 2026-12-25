@@ -1,0 +1,215 @@
+/// Rows that follow a model. The owner says which rows there are now, by ids that last, and only what
+/// changed is touched: text, folds, the selection and the reader's place all stay.
+namespace kit.transcript
+
+/// Set in every id that comes from the owner, so that none meets one made here.
+const LASTING: u64 = 0x8000_0000_0000_0000
+/// An id for something the owner knows as `key`.
+pub fn lasting_id(key: u64) -> u64 { std.hash.mix64(key) | LASTING }
+
+pub enum Next {
+    /// The row with this id, as it is.
+    Keep(u64)
+    /// A new row, or a new version of one with the same id.
+    Row(Row)
+}
+
+pub fn Row.with_id(move row: Row, id: u64) -> Row { row.id = id; move row }
+/// A reply that is still being written.
+pub fn Row.writing(move row: Row) -> Row { row.live = true; move row }
+
+/// What a reader did with one conversation, for when it comes back.
+pub struct Memory { at: Option<(u64, f32)> = .None, opened: Map<u64, bool> = Map.new(), wrapped: Set<u64> = Set.new(), slid: Map<u64, f32> = Map.new() }
+pub fn State.memory(s: State) -> Memory {
+    let at: Option<(u64, f32)> = match s.at { .End => .None, .Row { row, within } => if row < s.rows.len() { .Some((s.rows[row].id, within)) } else { .None } }
+    Memory { at, opened: s.opened.clone(), wrapped: s.wrapped.clone(), slid: s.slid.clone() }
+}
+/// Fills an empty transcript as the reader left it.
+pub fn State.recall_place(mut s: State, move m: Memory, move rows: Vec<Next>, now: u64) {
+    let Memory { at, opened, wrapped, slid } = move m
+    s.opened = move opened
+    s.wrapped = move wrapped
+    s.slid = move slid
+    s.sync(move rows, now)
+    if at is .Some((id, within)) && s.row_of(id) is .Some(row) { s.at = .Row { row, within }; s.prepare_near() }
+}
+/// Goes to the row with this id, whose top comes `below` points under the window's bars.
+pub fn State.show_row(mut s: State, id: u64, below: f32) {
+    if s.row_of(id) is .Some(row) { s.settle(); s.at = .Row { row, within: 0.0 - s.top - below }; s.prepare_near() }
+}
+pub fn State.row_of(s: State, id: u64) -> Option<u64> {
+    let i = s.rows.len()
+    while i > 0 { i -= 1; if s.rows[i].id == id { return .Some(i) } }
+    .None
+}
+/// Opens or closes the step with this id. It counts for rows that come later too.
+pub fn State.fold(mut s: State, id: u64, open: bool) {
+    s.opened.insert(id, open)
+    for r in 0..s.rows.len() { for l in 0..s.rows[r].lines.len() { if s.rows[r].lines[l].id == id { s.rows[r].lines[l].open = open } } }
+}
+
+/// The ids of the rows and of the steps in them that show, from the top, for a check against the owner.
+pub fn State.showing(s: State) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for row in s.rows {
+        if row.lines.is_empty() || row.lines[0].id == 0 { out.push(row.id) }
+        let i: u64 = 0
+        while i < row.lines.len() {
+            let line = row.lines[i]
+            if line.id != 0 && !line.is_strip() { out.push(line.id) }
+            i = if line.open || line.end == i + 1 { i + 1 } else { line.end }
+        }
+    }
+    out
+}
+
+/// The words the rows were made from, in order.
+pub fn State.sources(s: State) -> Vec<str> { [row.source.clone() for row in s.rows] }
+
+/// Makes the rows those of `next`.
+pub fn State.sync(mut s: State, move next: Vec<Next>, now: u64) {
+    let fresh = s.rows.is_empty()
+    let old = std.mem.replace(mut s.rows, [])
+    let place: Map<u64, u64> = Map.new()
+    for i in 0..old.len() { place.insert(old[i].id, i) }
+    let ids = [row.id for row in old]
+    let stays = [false for _ in ids]
+    for n in next { if place.lookup(n.id()) is .Some(i) { stays[i] = true } }
+    let feet = [if row.is_foot() { row.guess() } else { 0.0 } for row in old]
+    // The foot that goes leaves its room to the first row that takes its place.
+    let room: f32 = 0.0
+    for i in 0..ids.len() { if !stays[i] { room += feet[i] } }
+    let gone = room
+    let slots: Vec<Option<Row>> = []
+    for row in move old { slots.push(.Some(move row)) }
+
+    let last: u64 = 0
+    // Rows that went away right before the next one, whose place new rows take at once.
+    let spare = vacant(stays, feet, 0)
+    for n in move next {
+        let at = place.lookup(n.id())
+        let was: Option<Row> = if at is .Some(i) { slots[i].take() } else { .None }
+        if at is .Some(i) && was is .Some(_) { last = i + 1; spare = vacant(stays, feet, last) }
+        match move n {
+            .Keep(_) => if move was is .Some(row) { s.rows.push(move row) }
+            .Row(row) => {
+                s.open_lines(mut row)
+                if move was is .Some(before) {
+                    if before.shape == row.shape { s.rows.push(s.renewed(move before, move row, now)); continue }
+                    row.grow_from = before.guess()
+                } else if fresh { s.rows.push(move row); continue }
+                else if spare > 0 { spare -= 1; row.prepare(s.assets); s.rows.push(move row); continue }
+                else if room > 0.0 { row.grow_from = room; room = 0.0 }
+                s.start_row(mut row, now)
+                s.rows.push(move row)
+            }
+        }
+    }
+    s.follow_ids(ids)
+    s.hover = .Nothing
+    s.measure()
+    if fresh { s.ready() } else {
+        if gone > 0.0 && room > 0.0 && s.at is .End { s.push_away(0.0 - gone, now) }
+        s.prepare_near()
+    }
+}
+
+priv fn Next.id(n: Next) -> u64 { match n { .Keep(id) => id, .Row(row) => row.id } }
+/// Whether the row is about the turn that runs, under everything else.
+fn Row.is_foot(row: Row) -> bool { row.shape is .Status | .Card }
+priv fn vacant(stays: Vec<bool>, feet: Vec<f32>, from: u64) -> u64 {
+    let n: u64 = 0
+    let i = from
+    while i < stays.len() && !stays[i] { if feet[i] == 0.0 { n += 1 }; i += 1 }
+    n
+}
+
+/// A row that was not there opens up.
+priv fn State.start_row(s: State, mut row: Row, now: u64) {
+    let grow = ui.motion.Track.rest(0.0)
+    grow.retarget(1.0, .Spring(ui.motion.REFLOW.enter), now)
+    row.grow = .Some(grow)
+    row.prepare(s.assets)
+    if row.live && row.doc is .Some(doc) { add_births(mut row.births, doc.text, 0, now) }
+}
+
+/// Folds follow what the reader chose, wherever a step went.
+priv fn State.open_lines(s: State, mut row: Row) {
+    for i in 0..row.lines.len() { if row.lines[i].id != 0 && s.opened.lookup(row.lines[i].id) is .Some(open) { row.lines[i].open = open } }
+}
+
+/// The new version of a row, with what the old one had on screen.
+priv fn State.renewed(s: State, move before: Row, move row: Row, now: u64) -> Row {
+    if before.says(row) {
+        before.live = row.live
+        before.speaks = row.speaks
+        for i in 0..before.lines.len() { before.lines[i].open = row.lines[i].open }
+        return move before
+    }
+    row.grow = before.grow
+    row.grow_from = before.grow_from
+    if row.shape is .Reply {
+        row.prepare(s.assets)
+        let live = row.live || before.live || !before.births.is_empty()
+        if live && before.doc is .Some(a) && row.doc is .Some(b) {
+            let (births, kept) = carry(before.births, a.text, b.text)
+            add_births(mut births, b.text, kept, now)
+            row.births = move births
+        }
+    }
+    move row
+}
+/// Whether both rows show the same thing.
+priv fn Row.says(a: Row, b: Row) -> bool {
+    if a.shape != b.shape || a.source != b.source || a.title != b.title || a.card != b.card || a.lines.len() != b.lines.len() { return false }
+    for i in 0..a.lines.len() { if !a.lines[i].same(b.lines[i]) { return false } }
+    if a.shape is .Work && a.doc is .Some(x) && b.doc is .Some(y) { return x.text == y.text }
+    true
+}
+
+/// Replaces the text of the reply with this id, which only grew. False when there is no such reply.
+pub fn State.rewrite(mut s: State, id: u64, source: str, now: u64) -> bool {
+    let .Some(i) = s.row_of(id) else { return false }
+    if !(s.rows[i].shape is .Reply) { return false }
+    if s.rows[i].source != source { s.rows[i].source = source.clone(); s.reread(i, now) }
+    true
+}
+/// Reads a reply again after its source has changed.
+fn State.reread(mut s: State, index: u64, now: u64) {
+    s.rows[index].live = true
+    let next = Doc.reply(s.rows[index].source, s.assets)
+    let (births, kept): (Vec<Birth>, u64) = if s.rows[index].doc is .Some(d) { carry(s.rows[index].births, d.text, next.text) } else { ([], 0) }
+    add_births(mut births, next.text, kept, now)
+    s.rows[index].births = move births
+    s.rows[index].doc = .Some(move next)
+}
+
+/// Moves everything that points at a row by its number to where that row is now.
+priv fn State.follow_ids(mut s: State, ids: Vec<u64>) {
+    let now: Map<u64, u64> = Map.new()
+    for i in 0..s.rows.len() { now.insert(s.rows[i].id, i) }
+    if s.at is .Row { row, within } {
+        let i = std.num.min(row, ids.len())
+        s.at = if i < ids.len() && now.lookup(ids[i]) is .Some(to) { .Row { row: to, within } } else {
+            // Its row went into another one. The nearest above that is still there holds the place.
+            let found: Option<u64> = .None
+            while i > 0 && found is .None { i -= 1; found = now.lookup(ids[i]) }
+            if found is .Some(to) { .Row { row: to, within: 0.0 } } else { .End }
+        }
+    }
+    if s.selection is .Some(chosen) {
+        let end = chosen.to.row == ids.len() - 1 && chosen.to.at == std.u32.MAX
+        s.selection = if chosen.from.moved(ids, now) is .Some(from) && chosen.to.moved(ids, now) is .Some(to) && chosen.head.moved(ids, now) is .Some(head) { .Some(Selection { from, to, head, ..chosen }) }
+            else if end && !s.rows.is_empty() && chosen.from.moved(ids, now) is .Some(from) { let to = Pos { row: s.rows.len() - 1, at: std.u32.MAX }; .Some(Selection { from, to, head: to, ..chosen }) }
+            else { .None }
+    }
+}
+priv fn Pos.moved(p: Pos, ids: Vec<u64>, now: Map<u64, u64>) -> Option<Pos> {
+    if p.row >= ids.len() { return .None }
+    if now.lookup(ids[p.row]) is .Some(row) { .Some(Pos { row, at: p.at }) } else { .None }
+}
+/// Adds up the guessed heights again.
+priv fn State.measure(mut s: State) {
+    s.above = [0.0]
+    for i in 0..s.rows.len() { s.above.push(s.above[i] + s.rows[i].guess()) }
+}

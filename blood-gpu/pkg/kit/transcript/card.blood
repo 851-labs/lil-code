@@ -1,0 +1,95 @@
+/// The card under a turn that waits for a person: an approval, a question, or a turn that failed.
+namespace kit.transcript
+
+@derive(Eq) pub struct Card {
+    pub symbol: str
+    pub title: str
+    pub detail: str
+    /// Where it would happen, in a line of its own.
+    pub folder: str = ""
+    pub accept: str
+    pub accepts: bool = true
+    /// Empty without a second choice.
+    pub decline: str = ""
+    pub declines: bool = true
+}
+
+const CARD_BUTTON: f32 = 28.0
+const CARD_EDGE: f32 = 15.0
+
+/// The widths of both buttons, and whether they go on top of each other.
+priv fn Card.buttons<Msg>(c: Card, mut v: ui.View<Msg>, w: f32) -> (f32, f32, bool) {
+    let accept = std.f32.max(80.0, kit.button_width(mut v, c.accept, kit.Button { size: .Large }))
+    if c.decline.is_empty() { return (accept, 0.0, false) }
+    let decline = std.f32.max(80.0, kit.button_width(mut v, c.decline, kit.Button { size: .Large }))
+    (accept, decline, accept + decline + 38.0 > w)
+}
+
+fn Card.height<Msg>(c: Card, mut v: ui.View<Msg>, w: f32) -> f32 {
+    let (_, _, stacked) = c.buttons(mut v, w)
+    (if c.folder.is_empty() { 118.0 } else { 144.0 }) + if stacked { CARD_BUTTON + 8.0 } else { 0.0 }
+}
+
+fn draw_card(mut v: ui.View<Msg>, g: Ground, c: Card, x: f32, y: f32, w: f32, h: f32) {
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y, w, h), fill: g.p.ink(0.031), radius: 12.0 })
+    let icon = open_at(mut v, "icon", x + 16.0, y + 14.0)
+    v.system_symbol_styled("s", c.symbol, 18.0, kit.BODY, 0, .StyleInk, v.style(ui.Style { color: .Some(g.p.tone(0.85)) }))
+    v.decorative()
+    v.end(move icon)
+    let bold = ui.Font.sized(kit.BODY, ui.FACE_BOLD)
+    card_line(mut v, "title", c.title, x + 42.0, y + 27.0, w - 60.0, bold, g.p.label, false)
+    card_line(mut v, "detail", c.detail, x + 17.0, y + 56.0, w - 34.0, plain_font(), g.p.label, false)
+    if !c.folder.is_empty() { card_line(mut v, "folder", c.folder, x + 17.0, y + 79.0, w - 34.0, ui.Font.sized(kit.CAPTION, ui.FACE_MONO), g.p.secondary, true) }
+    let (accept, decline, stacked) = c.buttons(mut v, w)
+    let foot = y + h - CARD_EDGE - CARD_BUTTON
+    let wide = w - CARD_EDGE * 2.0
+    if !c.decline.is_empty() {
+        let (at, size) = if stacked { (ui.Rect.new(x + CARD_EDGE, foot - CARD_BUTTON - 8.0, 0.0, 0.0), wide) } else { (ui.Rect.new(x + w - CARD_EDGE - accept - 8.0 - decline, foot, 0.0, 0.0), decline) }
+        let hold = open_at(mut v, "decline", at.x, at.y)
+        kit.button(mut v, "button", c.decline, kit.Button { role: .Destructive, size: .Large, w: size, use: kit.Use { enabled: c.declines } }, g.p, .Decline)
+        v.end(move hold)
+    }
+    let hold = open_at(mut v, "accept", if stacked { x + CARD_EDGE } else { x + w - CARD_EDGE - accept }, foot)
+    kit.button(mut v, "button", c.accept, kit.Button { role: .Primary, size: .Large, w: if stacked { wide } else { accept }, use: kit.Use { enabled: c.accepts } }, g.p, .Accept)
+    v.end(move hold)
+}
+
+/// One line of the card, as an element a screen reader stops at.
+priv fn card_line(mut v: ui.View<Msg>, key: str, value: str, x: f32, base: f32, w: f32, font: ui.Font, color: ui.Color, middle: bool) {
+    let words = value.replace("\n", " ")
+    let shown = if v.measure_text(words, font) <= w { move words } else if middle { shorten_middle(mut v, words, font, w) } else { shortened(mut v, words, font, w) }
+    put_text(mut v, shown, x, base, w, font, color)
+    let at = open_at(mut v, key, x, base - 15.0)
+    let line = v.open_stack("line", ui.Box { w: .Fixed(w), h: .Fixed(20.0) })
+    v.describe(ui.READ_ONLY, value)
+    v.end(move line)
+    v.end(move at)
+}
+
+/// `value` with its middle left out, so that both ends stay readable in `w` points.
+pub fn shorten_middle<Msg>(mut v: ui.View<Msg>, value: str, font: ui.Font, w: f32) -> str {
+    if v.measure_text(value, font) <= w { return value.clone() }
+    let low: u64 = 0
+    let high = value.len()
+    let best = "…"
+    // The most bytes that fit, shared between both ends.
+    while low < high {
+        let keep = (low + high + 1) / 2
+        let from = value.floor_char_boundary((keep + 1) / 2)
+        let to = value.len() - keep / 2
+        while to < value.len() && !value.is_char_boundary(to) { to += 1 }
+        let next = "${value[0..from]}…${value[to..]}"
+        if v.measure_text(next, font) <= w { best = move next; low = keep } else { high = keep - 1 }
+    }
+    move best
+}
+
+/// The first button of the card, for the keyboard. `at` is the scope the transcript is drawn in.
+pub fn State.review_focus(s: State, at: ui.Id) -> Option<ui.Id> {
+    for row in s.rows {
+        let .Some(card) = row.card else { continue }
+        let which = if card.decline.is_empty() || !card.declines { "accept" } else { "decline" }
+        return .Some(at.child("transcript").child("rows").child("row${row.id}").child(which).child("button").child("touch"))
+    }
+    .None
+}

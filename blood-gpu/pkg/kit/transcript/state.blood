@@ -20,6 +20,19 @@ pub struct State {
     pub bottom: f32 = 0.0
     /// Whether answers offer to be read aloud.
     pub speaks: bool = true
+    pub page: Page = Page {}
+    /// Whether a button goes back to the end once that is out of sight.
+    pub jumps: bool = true
+    /// The space under the last row while nothing waits for the reader.
+    pub rest: f32 = BOTTOM
+    /// The files and images that may open from here.
+    pub assets: Assets = Assets {}
+    /// The answer that is being read aloud, by its row's id.
+    speaking: u64 = 0
+    /// Steps the reader opened or closed, by their own ids.
+    opened: Map<u64, bool> = Map.new()
+    /// The strip of images that arrow keys move.
+    walking: u64 = 0
     /// Ids never repeat.
     next_id: u64 = 1
     /// The guessed height above each row.
@@ -88,6 +101,13 @@ pub enum Msg {
     Wrap { code: u64, from: Anchor }
     Follow { row: u64, link: u32 }
     File { row: u64, line: u64 }
+    /// An image of a strip.
+    Look { row: u64, line: u64, picture: u64 }
+    /// The keyboard moves to another image, and its strip to `x`.
+    Walk { to: ui.Id, code: u64, x: f32 }
+    /// The buttons of the card.
+    Accept
+    Decline
     /// A right click, on a link or beside one.
     Menu { pos: Pos, link: Option<(u64, u32)> }
     CopyLink { row: u64, link: u32 }
@@ -107,7 +127,14 @@ pub enum Msg {
 @derive(Eq, Show) pub enum Ask {
     Open(str)
     File(str)
+    /// An image, by its id.
+    Picture(str)
+    /// The words of an answer. Call `State.hush` when they have been read.
     Speak(str)
+    /// Stop reading.
+    Quiet
+    Accept
+    Decline
     /// A message that was called back is in the composer again. This is what was typed.
     Returned(str)
 }
@@ -128,7 +155,7 @@ pub fn State.push_live(mut s: State, move row: Row, now: u64) {
     let grow = ui.motion.Track.rest(0.0)
     grow.retarget(1.0, .Spring(ui.motion.REFLOW.enter), now)
     row.grow = .Some(grow)
-    row.prepare()
+    row.prepare(s.assets)
     s.push(move row)
 }
 /// Puts `row` where the line that says the agent is working was, without a jump in between.
@@ -147,7 +174,7 @@ pub fn State.pop(mut s: State, now: u64) {
     s.drop_last()
 }
 /// Starts what is drawn `by` further from its place, at the speed it has.
-priv fn State.push_away(mut s: State, by: f32, now: u64) {
+fn State.push_away(mut s: State, by: f32, now: u64) {
     let pose = s.drift(now)
     s.slide_from(ui.motion.Pose { x: pose.x + by, v: pose.v }, ui.motion.REFLOW.enter, now)
 }
@@ -186,13 +213,8 @@ pub fn State.following(s: State) -> bool { s.at is .End }
 
 /// Writes more of the reply in row `index`. New words appear one after another.
 pub fn State.write(mut s: State, index: u64, more: str, now: u64) {
-    s.rows[index].live = true
     s.rows[index].source.push(more)
-    let next = Doc.markdown(s.rows[index].source)
-    let (births, kept): (Vec<Birth>, u64) = if s.rows[index].doc is .Some(d) { carry(s.rows[index].births, d.text, next.text) } else { ([], 0) }
-    add_births(mut births, next.text, kept, now)
-    s.rows[index].births = move births
-    s.rows[index].doc = .Some(move next)
+    s.reread(index, now)
 }
 /// The reply in row `index` is complete.
 pub fn State.finish(mut s: State, index: u64) { s.rows[index].live = false }
@@ -251,7 +273,7 @@ fn State.prepare_near(mut s: State) {
     let n = s.rows.len()
     let middle = match s.at { .End => n, .Row { row, .. } => std.num.min(row, n) }
     let from = if middle > NEAR { middle - NEAR } else { 0 }
-    for i in from..std.num.min(n, middle + NEAR + NEAR) { s.rows[i].prepare() }
+    for i in from..std.num.min(n, middle + NEAR + NEAR) { s.rows[i].prepare(s.assets) }
 }
 
 pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<Ask> {
@@ -278,6 +300,7 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
         .Slide { code, by, most } => {
             let x = std.num.clamp((s.slid.lookup(code) ?? 0.0) + by, 0.0, most)
             s.slid.insert(code, x)
+            s.walking = 0
         }
         .Press { pos, clicks, extend, x, y } => { s.pressed = .Some((x, y)); s.press(pos, clicks, extend) }
         .Drag { x, y, from, height } => {
@@ -310,6 +333,10 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
         }
         .Follow { row, link } => return s.link(row, link)
         .File { row, line } => return .Some(.File(s.rows[row].lines[line].file.clone()))
+        .Look { row, line, picture } => return .Some(.Picture(s.rows[row].lines[line].pictures[picture].id.clone()))
+        .Walk { to, code, x } => { s.slid.insert(code, x); s.walking = code; cmds.focus(to) }
+        .Accept => return .Some(.Accept)
+        .Decline => return .Some(.Decline)
         .Menu { pos, link } => {
             // A right click outside the selection takes the word under it.
             let kept = match s.selection { .Some(chosen) => { let (a, b) = chosen.ends(); !pos.before(a) && !b.before(pos) && a != b }, .None => false }
@@ -320,7 +347,9 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
         .Over { what, bar } => { s.hover = what; s.point_at_bar(bar, now) }
         .Focus(on) => { s.focused = on }
         .Toggle { row, line, from } => {
-            s.rows[row].lines[line].open = !s.rows[row].lines[line].open
+            let open = !s.rows[row].lines[line].open
+            s.rows[row].lines[line].open = open
+            if s.rows[row].lines[line].id != 0 { s.opened.insert(s.rows[row].lines[line].id, open) }
             s.hold(from)
         }
         .Wrap { code, from } => {
@@ -336,7 +365,11 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
         .SelectAll => s.select_all()
         .Copied(button) => if s.copied == button { s.copied = 0 }
         .Settled(_) => {}
-        .Speak(row) => return .Some(.Speak(s.rows[row].source.clone()))
+        .Speak(row) => {
+            let same = s.speaking == s.rows[row].id
+            s.speaking = if same { 0 } else { s.rows[row].id }
+            return if same { .Some(.Quiet) } else { .Some(.Speak(Doc.markdown(s.rows[row].source).text.clone())) }
+        }
         .More(row) => {
             let m = ui.Menu.new<Msg>()
             m.item("Copy as plain text", .CopyPlain(row))
@@ -383,7 +416,7 @@ fn State.place_at(s: State, share: f32) -> Anchor {
 }
 /// The window without its bars, and everything in the conversation. Rows out of sight are guessed.
 fn State.room(s: State, h: f32) -> f32 { std.f32.max(1.0, h - s.top - s.bottom) }
-fn State.guessed(s: State, h: f32) -> f32 { std.f32.max(s.room(h) + 1.0, s.above[s.rows.len()] + TOP + BOTTOM) }
+fn State.guessed(s: State, h: f32) -> f32 { std.f32.max(s.room(h) + 1.0, s.above[s.rows.len()] + s.page.top + s.rest) }
 
 priv fn State.flash(mut s: State, button: u64, mut cmds: ui.Cmds<Msg>) {
     s.copied = button
@@ -489,14 +522,16 @@ fn State.head_for(s: State, chosen: Selection, pos: Pos) -> Pos {
 priv fn State.select_all(mut s: State) {
     let n = s.rows.len()
     if n == 0 { return }
-    for i in 0..n { if s.rows[i].shape is .Prompt || s.rows[i].shape is .Reply { s.rows[i].prepare() } }
+    for i in 0..n { if s.rows[i].shape is .Prompt | .Reply | .Note | .Code { s.rows[i].prepare(s.assets) } }
     let end = Pos { row: n - 1, at: std.u32.MAX }
     s.selection = .Some(Selection { from: Pos { row: 0, at: 0 }, to: end, head: end })
 }
 
 priv fn State.link(s: State, row: u64, link: u32) -> Option<Ask> {
     let .Some(doc) = s.rows[row].doc else { return .None }
-    if link.to_u64() < doc.links.len() { .Some(.Open(doc.links[link.to_u64()].clone())) } else { .None }
+    if link.to_u64() >= doc.links.len() { return .None }
+    // Asked again, in case what it goes to was taken away.
+    match s.assets.target(doc.links[link.to_u64()]) { .Some(.Web(to)) => .Some(.Open(to)), .Some(.File(key)) => .Some(.File(key)), .Some(.Picture(id)) => .Some(.Picture(id)), .None => .None }
 }
 
 priv fn State.code_text(s: State, row: u64, block: u64) -> str {
@@ -506,6 +541,10 @@ priv fn State.code_text(s: State, row: u64, block: u64) -> str {
     doc.piece_text(doc.pieces[b.first]).clone()
 }
 
+/// The answer has been read, or something else stopped it.
+pub fn State.hush(mut s: State) { s.speaking = 0 }
+pub fn State.is_speaking(s: State) -> bool { s.speaking != 0 }
+
 /// The selection as plain text. A blank line separates messages.
 pub fn State.selected_text(s: State) -> str {
     let .Some(chosen) = s.selection else { return "" }
@@ -513,10 +552,10 @@ pub fn State.selected_text(s: State) -> str {
     let out = ""
     for i in a.row..std.num.min(b.row + 1, s.rows.len()) {
         let row = s.rows[i]
-        if row.shape is .Actions || row.shape is .Status { continue }
+        if row.shape is .Actions | .Status | .Card { continue }
         let from = if i == a.row { a.at.to_u64() } else { 0 }
         let to = if i == b.row { b.at.to_u64() } else { std.u64.MAX }
-        let part = if row.doc is .Some(doc) { row.copied(doc, from, to) } else { row.copied(row.read(), from, to) }
+        let part = if row.doc is .Some(doc) { row.copied(doc, from, to) } else { row.copied(row.read(s.assets), from, to) }
         if part.is_empty() { continue }
         if !out.is_empty() { out.push("\n\n") }
         out.push(part)

@@ -66,6 +66,8 @@ pub struct AreaLook {
     /// What VoiceOver calls the editor, and what it says while the editor is empty.
     pub label: str = ""
     pub hint: str = ""
+    /// One of the fields of a form, where Tab goes on to the next one.
+    pub tabs_on: bool = false
 }
 
 pub enum AreaAct {
@@ -762,6 +764,7 @@ pub fn TextArea.draw(a: TextArea, key: str, flow: TextFlow, look: AreaLook, box_
             let (from, to) = if keeps { (anchor, head) } else { word_at(b, flow.under(ev.x, ev.y + scroll)) }
             return .Menu(AreaMsg { scroll, act: .Menu { anchor: from, head: to } })
         }
+        if look.tabs_on && ev.kind is .Key { key: .Tab, .. } { return .Pass }
         match move ev.kind {
             .Down { button, clicks } => {
                 if !(button is .Left) { return .Pass }

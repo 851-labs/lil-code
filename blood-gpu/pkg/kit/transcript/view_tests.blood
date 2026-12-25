@@ -373,7 +373,7 @@ test "a screen reader hears each thing once" {
         let said = d.scene.a11y.speak(id)
         if said.contains("button") || said.contains("link") { names.push(move said) }
     }
-    assert names == ["the notes, link", "Worked, button", "Copy, button", "Read aloud, button", "More, button, pull-down"]
+    assert names == ["the notes, link", "Worked, button", "Copy answer, button", "Read aloud, button", "More actions, button, pull-down"]
 }
 
 test "the pointer never lands inside an emoji" {

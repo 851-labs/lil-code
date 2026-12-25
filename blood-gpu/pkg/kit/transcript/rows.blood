@@ -1,23 +1,40 @@
 /// The rows of a conversation, and what a person opened, wrapped or selected in them.
 namespace kit.transcript
 
-@derive(Copy, Eq, Show) pub enum Shape { Prompt, Reply, Work, Actions, Status }
+@derive(Copy, Eq, Show) pub enum Shape {
+    Prompt, Reply, Work, Actions
+    /// The line that says the agent is working.
+    Status
+    /// A quiet line, such as "Stopped".
+    Note
+    /// A file in a panel.
+    Code
+    /// Something to decide: an approval, a question or a failed turn.
+    Card
+}
 
 /// Work a person can open: a tool call, a group of them, or a whole turn. `detail` is what it printed and
 /// `note` is Markdown the agent wrote on the way.
 pub struct Step {
+    /// Names the step for good, so that it stays open while the rows around it change. 0 is none.
+    pub id: u64 = 0
     pub title: str = ""
     pub symbol: str = ""
     /// The file a "Read" row links to.
     pub file: str = ""
     pub detail: str = ""
     pub note: str = ""
+    /// Images it looked at, in a strip.
+    pub pictures: Vec<Picture> = []
+    /// Its arrow comes first and its title is as strong as a label.
+    pub leads: bool = false
     pub open: bool = false
     pub steps: Vec<Step> = []
 }
 
 /// One line of work. Its children follow it, up to `end`.
 struct Line {
+    id: u64 = 0
     title: str
     symbol: str
     file: str = ""
@@ -28,8 +45,15 @@ struct Line {
     /// Blocks of the row's document, for a line that is text.
     first: u64 = 0
     last: u64 = 0
+    pictures: Vec<Picture> = []
+    leads: bool = false
 }
 fn Line.is_text(l: Line) -> bool { l.last > l.first }
+fn Line.is_strip(l: Line) -> bool { !l.pictures.is_empty() }
+fn Line.same(a: Line, b: Line) -> bool {
+    a.id == b.id && a.title == b.title && a.symbol == b.symbol && a.file == b.file && a.end == b.end && a.child == b.child
+        && a.first == b.first && a.last == b.last && a.leads == b.leads && a.pictures == b.pictures
+}
 
 /// Text up to byte `end` appeared at `at`, and fades in from there.
 @derive(Copy, Eq) struct Birth { end: u32, at: u64 }
@@ -39,6 +63,11 @@ pub struct Row {
     pub shape: Shape
     /// Markdown for a reply, plain text for a prompt, what the buttons under an answer copy.
     pub source: str = ""
+    /// The name of a file.
+    title: str = ""
+    card: Option<Card> = .None
+    /// Whether an answer offers to be read aloud, if the transcript does.
+    pub speaks: bool = true
     /// Made when the row comes near the window.
     doc: Option<Doc> = .None
     lines: Vec<Line> = []
@@ -55,42 +84,50 @@ pub fn Row.prompt(value: str) -> Row { Row { id: 0, shape: .Prompt, source: valu
 pub fn Row.reply(markdown: str) -> Row { Row { id: 0, shape: .Reply, source: markdown.clone() } }
 pub fn Row.actions(copies: str) -> Row { Row { id: 0, shape: .Actions, source: copies.clone() } }
 pub fn Row.status(words: str) -> Row { Row { id: 0, shape: .Status, source: words.clone() } }
-pub fn Row.work(step: Step) -> Row {
+pub fn Row.note(words: str) -> Row { Row { id: 0, shape: .Note, source: words.clone() } }
+pub fn Row.code(file: str, source: str) -> Row { Row { id: 0, shape: .Code, source: source.clone(), title: file.clone() } }
+pub fn Row.card(card: Card) -> Row { Row { id: 0, shape: .Card, source: card.title.clone(), card: .Some(card.clone()) } }
+pub fn Row.work(step: Step) -> Row { Row.work_with(step, Assets {}) }
+/// The same, with the links in its notes that `assets` grants.
+pub fn Row.work_with(step: Step, assets: Assets) -> Row {
     let row = Row { id: 0, shape: .Work, source: step.title.clone() }
     let doc = Doc {}
-    add_step(mut row.lines, mut doc, step, false)
+    add_step(mut row.lines, mut doc, step, false, false, assets)
     row.doc = .Some(move doc)
     move row
 }
 
-priv fn add_step(mut lines: Vec<Line>, mut doc: Doc, step: Step, child: bool) {
+priv fn add_step(mut lines: Vec<Line>, mut doc: Doc, step: Step, child: bool, leads: bool, assets: Assets) {
     let me = lines.len()
     // A step without a title is only its text.
-    if !step.title.is_empty() { lines.push(Line { title: step.title.clone(), symbol: step.symbol.clone(), file: step.file.clone(), open: step.open, child }) }
+    if !step.title.is_empty() { lines.push(Line { id: step.id, leads: step.leads, title: step.title.clone(), symbol: step.symbol.clone(), file: step.file.clone(), open: step.open, child }) }
     if !step.note.is_empty() {
         let first = doc.blocks.len()
-        doc.add(Doc.markdown(step.note))
+        doc.add(Doc.reply(step.note, assets))
         lines.push(Line { title: "", symbol: "", end: lines.len() + 1, first, last: doc.blocks.len() })
     }
     if !step.detail.is_empty() {
         let first = doc.blocks.len()
         doc.add_detail(step.detail)
-        lines.push(Line { title: "", symbol: "", end: lines.len() + 1, child, first, last: first + 1 })
+        lines.push(Line { title: "", symbol: "", end: lines.len() + 1, child, first, last: first + 1, leads: step.leads || leads })
     }
+    if !step.pictures.is_empty() { lines.push(Line { id: strip_id(step.id), title: "", symbol: "", end: lines.len() + 1, pictures: step.pictures.clone() }) }
     // A turn's own steps line up with it. Those of a group sit beside its rule.
-    for next in step.steps { add_step(mut lines, mut doc, next, !step.symbol.is_empty()) }
+    for next in step.steps { add_step(mut lines, mut doc, next, !step.symbol.is_empty(), step.leads, assets) }
     if !step.title.is_empty() { lines[me].end = lines.len() }
 }
 
 /// The row's document. A row that was not prepared makes one on the spot.
-fn Row.read(row: Row) -> Doc {
+fn Row.read(row: Row, assets: Assets) -> Doc {
     match row.shape {
         .Prompt => Doc.plain(row.source)
-        .Reply => Doc.markdown(row.source)
+        .Reply => Doc.reply(row.source, assets)
+        .Note => Doc.note(row.source)
+        .Code => Doc.file(row.title, row.source)
         _ => Doc {}
     }
 }
-fn Row.prepare(mut row: Row) { if row.doc is .None { row.doc = .Some(row.read()) } }
+fn Row.prepare(mut row: Row, assets: Assets) { if row.doc is .None { row.doc = .Some(row.read(assets)) } }
 
 /// How tall the row probably is, for the scroll bar.
 fn Row.guess(row: Row) -> f32 {
@@ -100,6 +137,9 @@ fn Row.guess(row: Row) -> f32 {
         .Work => 38.0
         .Actions => 33.0
         .Status => 43.0
+        .Note => 38.0
+        .Code => 77.0 + std.text.count(row.source, "\n").to_f32() * CODE_LINE
+        .Card => 133.0
     }
 }
 

@@ -8,6 +8,7 @@ struct Ground {
     select: ui.Color
     now: u64
     full: bool
+    paint: Option<fn(mut ui.View<Msg>, str, f32, f32) -> ()> = .None
 }
 
 /// Where a run has to sit so that its baseline lands on `base`.
@@ -41,7 +42,7 @@ fn paint_body<Msg>(mut v: ui.View<Msg>, g: Ground, s: State, row: Row, index: u6
         let line = b.text.lines[l]
         // A line that is only half out from under an edge is half there.
         let seen = std.num.clamp((b.until - b.y) / b.pitch - l.to_f32(), 0.0, 1.0)
-        let left = x + (b.w - line.w) * b.align
+        let left = x + b.inset(l)
         if picked is .Some((start, end)) { paint_selection(mut v, g, b, value, piece, line, l, start, end, left, x, top) }
         for r in line.first.to_u64()..line.last.to_u64() {
             let run = b.text.runs[r]

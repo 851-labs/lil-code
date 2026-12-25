@@ -10,6 +10,8 @@ pub struct Piece { pub start: u32, pub end: u32, spans: Vec<ui.RichSpan> = [], h
     Code { title: str }
     /// What a tool printed.
     Detail
+    /// One line of a patch or a file. What wraps goes on further in.
+    Listing
     Table { columns: Vec<text.CellAlignment> }
     Rule
 }
@@ -241,7 +243,7 @@ priv fn Reader.style(mut r: Reader, parsed: text.MarkdownDocument, low: u64, hig
             .Strikethrough => { mark = mark | MARK_STRIKE }
             .Link { destination } => {
                 if r.linked != .Some(i) { r.linked = .Some(i); r.doc.links.push(destination.clone()) }
-                mark = (mark & 0xF8) | Ink.Link.code() | r.doc.links.len().to_u32() * MARK_LINK
+                mark = (mark & 0xF0) | Ink.Link.code() | r.doc.links.len().to_u32() * MARK_LINK
             }
         }
     }
@@ -255,6 +257,9 @@ priv fn Reader.code(mut r: Reader, range: text.Range, language: str) {
     let start = r.units.byte(range.start)
     let end = r.units.byte(range.end())
     let source = r.doc.text[start..end].clone()
+    r.doc.push_piece(start, end, code_spans(source, language))
+}
+fn code_spans(source: str, language: str) -> Vec<ui.RichSpan> {
     let units = Units.of(source)
     let spans: Vec<ui.RichSpan> = []
     let at: u64 = 0
@@ -266,7 +271,7 @@ priv fn Reader.code(mut r: Reader, range: text.Range, language: str) {
         at = to
     }
     if at < source.len() { spans.push(ui.RichSpan { end: source.len().to_u32(), font: code_font() }) }
-    r.doc.push_piece(start, end, move spans)
+    move spans
 }
 
 priv fn role_ink(role: text.HighlightRole) -> Ink {

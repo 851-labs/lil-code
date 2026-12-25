@@ -9,6 +9,12 @@ const BOTTOM: f32 = 16.0
 /// Rows drawn beyond the edges, so that a glyph never pops in.
 const BEYOND: f32 = 40.0
 
+/// How far in a long line of a patch goes on.
+const HANG: f32 = 24.0
+
+/// The column a transcript is set in. A patch or a file in a panel has less around it.
+@derive(Copy) pub struct Page { pub column: f32 = COLUMN, pub gutter: f32 = GUTTER, pub top: f32 = TOP }
+
 /// AppKit's metrics for San Francisco, per point of size.
 const ASCENT: f32 = 0.966_796_88
 const DESCENT: f32 = 0.210_937_5
@@ -21,16 +27,16 @@ const LEADING: f32 = 7.0
 const CODE_LINE: f32 = 20.0
 
 /// What a stretch of text is drawn as. It travels in `RichSpan.mark` with the flags and link below.
-@derive(Copy, Eq) pub enum Ink { Label, Secondary, Link, Keyword, String, Number, Type, Call }
-const INKS: [Ink; 8] = [.Label, .Secondary, .Link, .Keyword, .String, .Number, .Type, .Call]
+@derive(Copy, Eq) pub enum Ink { Label, Secondary, Link, Keyword, String, Number, Type, Call, Added }
+const INKS: [Ink; 9] = [.Label, .Secondary, .Link, .Keyword, .String, .Number, .Type, .Call, .Added]
 const MARK_CHIP: u32 = 16
 const MARK_STRIKE: u32 = 32
 const MARK_LINK: u32 = 256
 
 fn Ink.code(i: Ink) -> u32 {
-    match i { .Label => 0, .Secondary => 1, .Link => 2, .Keyword => 3, .String => 4, .Number => 5, .Type => 6, .Call => 7 }
+    match i { .Label => 0, .Secondary => 1, .Link => 2, .Keyword => 3, .String => 4, .Number => 5, .Type => 6, .Call => 7, .Added => 8 }
 }
-fn ink_of(mark: u32) -> Ink { INKS[(mark & 7).to_u64()] }
+fn ink_of(mark: u32) -> Ink { INKS[(mark & 15).to_u64()] }
 /// The link in `mark`, as an index into the document's links.
 fn link_of(mark: u32) -> Option<u32> { if mark >= MARK_LINK { .Some((mark >> 8) - 1) } else { .None } }
 
@@ -39,7 +45,7 @@ fn Ink.color(i: Ink, p: kit.Palette) -> ui.Color {
         // Reading text is the full text color, a little stronger than labels.
         .Label => p.ink(1.0)
         .Secondary => p.tone(if p.dark { 0.55 } else { 0.5 })
-        .Link => p.link, .Keyword => p.pink, .String => p.red, .Number => p.blue, .Type => p.cyan, .Call => p.purple
+        .Link => p.link, .Keyword => p.pink, .String => p.red, .Number => p.blue, .Type => p.cyan, .Call => p.purple, .Added => p.green
     }
 }
 
@@ -58,7 +64,7 @@ fn code_baseline() -> f32 { CODE_LINE - 3.0 }
 /// Space before a row, between it and the one above.
 fn gap_between(above: Shape, row: Shape) -> f32 {
     match row {
-        .Actions => 7.0
+        .Actions => if above is .Prompt { 44.0 } else { 7.0 }
         .Prompt => 31.0
         _ => if above is .Prompt { 44.0 } else { 15.0 }
     }

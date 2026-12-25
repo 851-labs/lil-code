@@ -43,12 +43,20 @@ priv fn Row.opens(row: Row, now: u64) -> bool { match row.grow { .Some(track) =>
 
 /// Sends what was typed: adds its row and lets the text fly there.
 pub fn State.launch(mut s: State, typed: str, from: Launch, now: u64) {
+    s.follow(now)
+    s.push_live(Row.prompt(std.text.trim(typed)), now)
+    s.fly(typed, from, now)
+}
+/// Lets the last message fly from where it was typed to its row.
+pub fn State.fly(mut s: State, typed: str, from: Launch, now: u64) {
+    let i = s.rows.len()
+    while i > 0 && !(s.rows[i - 1].shape is .Prompt) { i -= 1 }
+    if i == 0 { return }
     let b: [u8] = typed
     let skip: u64 = 0
     while skip < b.len && (b[skip] == 32 || b[skip] == 10 || b[skip] == 9) { skip += 1 }
     s.follow(now)
-    s.push_live(Row.prompt(std.text.trim(typed)), now)
-    let f = Flight { row: s.rows[s.rows.len() - 1].id, from, typed: typed.clone(), skip }
+    let f = Flight { row: s.rows[i - 1].id, from, typed: typed.clone(), skip }
     f.aim(1.0, now)
     s.flights.push(move f)
 }

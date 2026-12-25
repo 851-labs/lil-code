@@ -44,7 +44,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .View(m) => {
             let ask: Option<kit.transcript.Ask> = cmds.scope(|move m: kit.transcript.Msg| -> Msg { .View(move m) }) { mut c => s.view.on(move m, mut c) }
             if ask is .Some(ask) {
-                s.said = match ask { .Open(link) => "Open $link", .File(path) => "Open $path", .Speak(_) => "Read aloud", .Returned(_) => "" }
+                s.said = match ask { .Open(link) => "Open $link", .File(path) => "Open $path", .Speak(_) => "Read aloud", _ => "" }
             }
         }
         .Long => { s.view = sample(10_000); s.streaming = false; s.run += 1 }

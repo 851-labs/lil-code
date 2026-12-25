@@ -1,0 +1,131 @@
+/// What a transcript may open. Markdown alone never reaches the network or a file: a link works only
+/// when it goes to the web, or to something the app has granted by name.
+namespace kit.transcript
+
+/// An image a tool looked at. Its size is known before its pixels.
+@derive(Eq) pub struct Picture { pub id: str, pub name: str, pub width: f32, pub height: f32 }
+
+pub struct Assets {
+    /// The text of each granted file, by its path.
+    pub files: Map<str, str> = Map.new()
+    /// The images that can be shown.
+    pub pictures: Set<str> = Set.new()
+}
+
+@derive(Eq, Show) pub enum Target { Web(str), File(str), Picture(str) }
+
+pub fn Assets.target(a: Assets, link: str) -> Option<Target> {
+    if link.starts_with("document:") {
+        let key = link[9..].clone()
+        return if a.files.contains(key) { .Some(.File(key)) } else { .None }
+    }
+    if link.starts_with("asset:") {
+        let key = link[6..].clone()
+        return if a.pictures.contains(key) { .Some(.Picture(key)) } else { .None }
+    }
+    if is_web(link) { .Some(.Web(link.clone())) } else { .None }
+}
+
+/// An address of a web page that names its host and carries no user or password.
+fn is_web(link: str) -> bool {
+    let b: [u8] = link
+    for c in b { if c <= 32 || c == 127 { return false } }
+    let low = std.text.lower(link)
+    let from: u64 = if low.starts_with("https://") { 8 } else if low.starts_with("http://") { 7 } else { return false }
+    let end = from
+    while end < b.len && b[end] != 47 && b[end] != 63 && b[end] != 35 { if b[end] == 64 { return false }; end += 1 }
+    end > from && b[from] != 58
+}
+
+/// Room for the small image in front of the words of a link: 12 points and a thin space.
+const ICON_ROOM: str = "\u{2004}\u{2004}\u{2005}\u{2009}"
+
+/// Markdown whose links do only what `assets` allows. The others are plain words.
+pub fn Doc.reply(source: str, assets: Assets) -> Doc {
+    let d = Doc.markdown(source)
+    if d.links.is_empty() { return move d }
+    let targets = [assets.target(link) for link in d.links]
+    for block in d.blocks {
+        let plain = if block.quote > 0 { Ink.Secondary } else { Ink.Label }
+        for p in block.first..block.last {
+            for i in 0..d.pieces[p].spans.len() {
+                let mark = d.pieces[p].spans[i].mark
+                if link_of(mark) is .Some(link) && targets[link.to_u64()] is .None { d.pieces[p].spans[i].mark = (mark & 0xF0) | plain.code() }
+            }
+        }
+    }
+    d.make_room(targets)
+    move d
+}
+
+/// Puts space before links to images, for their icon.
+priv fn Doc.make_room(mut d: Doc, targets: Vec<Option<Target>>) {
+    let places: Vec<u64> = []
+    let seen: Set<u32> = Set.new()
+    let room = ICON_ROOM.len().to_u32()
+    let shift: u32 = 0
+    for p in 0..d.pieces.len() {
+        let start = d.pieces[p].start
+        let inside: u32 = 0
+        let from: u32 = 0
+        for i in 0..d.pieces[p].spans.len() {
+            let span = d.pieces[p].spans[i]
+            if link_of(span.mark) is .Some(link) && targets[link.to_u64()] is .Some(.Picture(_)) && seen.insert(link) {
+                places.push((start + from).to_u64())
+                inside += room
+            }
+            from = span.end
+            d.pieces[p].spans[i].end = span.end + inside
+        }
+        d.pieces[p].start = start + shift
+        shift += inside
+        d.pieces[p].end += shift
+        if inside > 0 { d.pieces[p].hash = std.hash.mix64(d.pieces[p].hash ^ inside.to_u64()) }
+    }
+    if places.is_empty() { return }
+    let out = ""
+    let at: u64 = 0
+    for place in places { out.push(d.text[at..place]); out.push(ICON_ROOM); at = place }
+    out.push(d.text[at..])
+    d.text = move out
+}
+
+/// A quiet line about the conversation.
+pub fn Doc.note(value: str) -> Doc {
+    let d = Doc { text: value.clone() }
+    d.push_piece(0, value.len(), [ui.RichSpan { end: value.len().to_u32(), font: plain_font(), mark: Ink.Secondary.code() }])
+    d.blocks.push(Block { kind: .Prose(kit.BODY), first: 0, last: 1 })
+    move d
+}
+
+/// A file in a panel, in the colors of its language.
+pub fn Doc.file(name: str, source: str) -> Doc {
+    let d = Doc { text: source.clone() }
+    d.push_piece(0, source.len(), code_spans(source, code_language(name)))
+    d.blocks.push(Block { kind: .Code(name.clone()), first: 0, last: 1 })
+    move d
+}
+
+test "only granted links open" {
+    let a = Assets {}
+    a.files.insert("Notes.txt", "Hello")
+    let _ = a.pictures.insert("lake")
+    assert a.target("document:Notes.txt") == .Some(Target.File("Notes.txt")) && a.target("document:Other.txt") is .None
+    assert a.target("asset:lake") == .Some(Target.Picture("lake")) && a.target("asset:sea") is .None
+    for link in ["https://example.com", "HTTP://example.com/a?b#c", "https://example.com:8080"] { assert a.target(link) is .Some(.Web(_)) }
+    for link in ["file:///etc/hosts", "javascript:alert(1)", "https://", "https://me@example.com", "https://a:b@example.com/", "https://exa mple.com", "example.com", ""] { assert a.target(link) is .None }
+}
+
+test "a link nobody granted is plain words, and an image keeps room for its icon" {
+    let a = Assets {}
+    let _ = a.pictures.insert("lake")
+    let d = Doc.reply("See [one](document:no) and [two](asset:lake), then [three](https://example.com).\n\nEnd", a)
+    assert d.text == "See one and ${ICON_ROOM}two, then three.\nEnd" || d.text == "See one and ${ICON_ROOM}two, then three.\n\nEnd"
+    let links: Vec<u32> = []
+    for p in d.pieces {
+        assert p.spans[p.spans.len() - 1].end == p.end - p.start
+        for s in p.spans { if link_of(s.mark) is .Some(link) { links.push(link) } }
+    }
+    assert links == [1, 2]
+    assert d.piece_text(d.pieces[1]) == "End"
+}

@@ -18,10 +18,14 @@ struct Body {
     pitch: f32
     baseline: f32
     align: f32 = 0.0
+    /// How much further in the lines after the first one are.
+    hang: f32 = 0.0
     /// How many of its lines are written so far.
     lines: u64
     text: ui.RichText
 }
+/// Where line `l` of it starts, from its left edge.
+fn Body.inset(b: Body, l: u64) -> f32 { if l > 0 { b.hang } else { 0.0 } + (b.w - b.text.lines[l].w) * b.align }
 fn Body.height(b: Body) -> f32 { b.lines.to_f32() * b.pitch }
 
 /// A panel around code.
@@ -29,7 +33,7 @@ fn Body.height(b: Body) -> f32 { b.lines.to_f32() * b.pitch }
 /// Something that isn't text: a rule, or the line under a table's row.
 @derive(Copy) struct Mark { x: f32, y: f32, w: f32, h: f32, faint: bool = false }
 /// A line of work, and how far its children have opened. `y` is from the section it is in.
-@derive(Copy) struct Spot { line: u64, y: f32, h: f32, inside: f32 = 0.0, natural: f32 = 0.0, open: f32 = 0.0, first: u64 = 0, last: u64 = 0 }
+@derive(Copy) struct Spot { line: u64, y: f32, h: f32, inside: f32 = 0.0, natural: f32 = 0.0, open: f32 = 0.0, first: u64 = 0, last: u64 = 0, strip: u64 = 0, most: f32 = 0.0, down: f32 = 0.0 }
 
 struct Shown {
     row: u64
@@ -55,8 +59,8 @@ struct Shown {
 
 /// The size the transcript is drawn at. `cover` is what lies over its lower end in this frame.
 @derive(Copy) struct Frame { w: f32, h: f32, x: f32, column: f32, cover: f32 = 0.0 }
-fn frame(w: f32, h: f32, cover: f32) -> Frame {
-    let column = std.f32.min(COLUMN, std.f32.max(120.0, w - GUTTER))
+fn frame(w: f32, h: f32, cover: f32, page: Page) -> Frame {
+    let column = std.f32.min(page.column, std.f32.max(120.0, w - page.gutter))
     Frame { w, h, cover, x: std.f32.floor((w - column) / 2.0), column }
 }
 
@@ -131,6 +135,15 @@ priv fn lay_blocks<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, doc: Do
                 let lines = t.lines.len()
                 let body = Body { block: i, piece: b.first, key: k, x, y: at + 3.0, w, pitch: CODE_LINE, baseline: code_baseline(), lines, text: move t }
                 at += body.height() + 9.0
+                shown.bodies.push(move body)
+            }
+            .Listing => {
+                let (k, t) = text_for(mut v, doc, key, b.first, w)
+                let hang: f32 = if t.lines.len() > 1 { HANG } else { 0.0 }
+                if hang > 0.0 { v.keep_rich(k, move t); let (narrow, parts) = text_for(mut v, doc, key, b.first, w - HANG); k = narrow; t = move parts }
+                let lines = std.num.max(1, t.lines.len())
+                let body = Body { block: i, piece: b.first, key: k, x, y: at, w, pitch: CODE_LINE, baseline: code_baseline(), hang, lines: t.lines.len(), text: move t }
+                at += lines.to_f32() * CODE_LINE
                 shown.bodies.push(move body)
             }
             .Code { .. } => { at = lay_code(mut v, s, mut shown, doc, i, key, x, at, w, limit) }
@@ -257,6 +270,22 @@ priv fn lay_table<Msg>(mut v: ui.View<Msg>, mut shown: Shown, doc: Doc, i: u64, 
     at
 }
 
+/// How much of the row's last line sits under a group, beside its rule, while that folds.
+priv fn Row.tail<Msg>(row: Row, mut v: ui.View<Msg>) -> f32 {
+    let n = row.lines.len()
+    if !(row.shape is .Work) || n < 2 || !row.lines[n - 1].child { return 0.0 }
+    let shut = false
+    let i: u64 = 0
+    while i < n { let line = row.lines[i]; if line.end == n && !line.open && i + 1 < n { shut = true }; i += 1 }
+    std.num.clamp(v.spring("tail${row.id}", if shut { 0.0 } else { 1.0 }, ui.motion.REFLOW), 0.0, 1.0)
+}
+/// The space between row `index` and the one above it.
+priv fn gap_above<Msg>(mut v: ui.View<Msg>, s: State, index: u64) -> f32 {
+    let above = s.rows[index - 1]
+    let gap = gap_between(above.shape, s.rows[index].shape)
+    if above.shape is .Work && !(s.rows[index].shape is .Prompt) { gap + (10.0 - gap) * above.tail(mut v) } else { gap }
+}
+
 /// Lays out lines of work `from..to` and answers where they end. `after` is how indented the line above is.
 priv fn lay_lines<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, doc: Doc, from: u64, to: u64, base: f32, top: f32, w: f32, first_gap: bool) -> f32 {
     let row = s.rows[shown.row]
@@ -269,21 +298,29 @@ priv fn lay_lines<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, doc: Doc
         if line.is_text() {
             let detail = doc.blocks[line.first].kind is .Detail
             if !detail { y += if i > from { 15.0 - 5.0 * std.f32.max(0.0, indented) } else if first_gap { 15.0 } else { 0.0 } }
-            let x = if detail { if line.child { 48.0 } else { 24.0 } } else { 0.0 }
+            let x = if line.leads { 22.0 } else if detail { if line.child { 48.0 } else { 24.0 } } else { 0.0 }
             let start = shown.bodies.len()
-            let end = lay_blocks(mut v, s, mut shown, doc, line.first, line.last, x, base + top + y, w - x, std.u32.MAX) - base - top
+            let end = lay_blocks(mut v, s, mut shown, doc, line.first, line.last, x, base + top + y + if line.leads { 1.0 } else { 0.0 }, w - x, std.u32.MAX) - base - top - if line.leads { 3.0 } else { 0.0 }
             shown.spots.push(Spot { line: i, y, h: end - y, first: start, last: shown.bodies.len() })
             y = end
-            indented = if detail { 1.0 } else { 0.0 }
+            indented = if line.child { 1.0 } else { 0.0 }
+            i = line.end
+            continue
+        }
+        if line.is_strip() {
+            y += if i > from { 15.0 - 5.0 * std.f32.max(0.0, indented) } else if first_gap { 11.0 } else { 0.0 }
+            shown.spots.push(Spot { line: i, y, h: STRIP_H, down: base + top + y, strip: strip_key(row.id, line, i), most: std.f32.max(0.0, strip_width(line.pictures) - w + STRIP_X), first: shown.bodies.len(), last: shown.bodies.len() })
+            y += STRIP_H
+            indented = 0.0
             i = line.end
             continue
         }
         if i > from {
             y += if line.child { 15.0 * (1.0 - std.f32.max(0.0, indented)) } else { 15.0 - 5.0 * std.f32.max(0.0, indented) }
         } else if first_gap { y += if line.child { 5.0 } else { 15.0 } }
-        let h: f32 = if line.child { 33.0 } else { 23.0 }
+        let h: f32 = if line.leads { 26.0 } else if line.child { 33.0 } else { 23.0 }
         let has = line.end > i + 1
-        let open = if has { v.spring("open${row.id}-$i", if line.open { 1.0 } else { 0.0 }, ui.motion.REFLOW) } else { 0.0 }
+        let open = if has { v.spring(if line.id != 0 { "open${line.id}" } else { "open${row.id}-$i" }, if line.open { 1.0 } else { 0.0 }, ui.motion.REFLOW) } else { 0.0 }
         if has && (open - if line.open { 1.0 } else { 0.0 }).abs() > 0.001 { shown.busy = true }
         let at = shown.spots.len()
         shown.spots.push(Spot { line: i, y, h, open })
@@ -299,7 +336,7 @@ priv fn lay_lines<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, doc: Doc
             for k in first..shown.bodies.len() { if shown.bodies[k].until > until { shown.bodies[k].until = until } }
             y += natural * open
             let last = row.lines[line.end - 1]
-            indented = if last.child || last.is_text() { open } else { 0.0 }
+            indented = if last.child { open } else { 0.0 }
         } else {
             indented = 0.0
         }
@@ -312,21 +349,22 @@ priv fn lay_lines<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, doc: Doc
 /// Lays out one row. Its place in the window comes later.
 priv fn lay_row<Msg>(mut v: ui.View<Msg>, s: State, f: Frame, index: u64) -> Shown {
     let row = s.rows[index]
-    let gap = if index == 0 { TOP + s.top } else { gap_between(s.rows[index - 1].shape, row.shape) }
+    let gap = if index == 0 { s.page.top + s.top } else { gap_above(mut v, s, index) }
     let shown = Shown { row: index, gap }
     let w = f.column
-    let made: Doc = if row.doc is .None { row.read() } else { Doc {} }
+    let made: Doc = if row.doc is .None { row.read(s.assets) } else { Doc {} }
     let inside: f32 = {
         let doc = if row.doc is .Some(d) { d } else { made }
         match row.shape {
             .Prompt => lay_prompt(mut v, s, mut shown, doc, w)
-            .Reply => {
+            .Reply | .Note | .Code => {
                 let limit = appeared(row, v.now_ns, v.springs.pref)
                 std.f32.max(23.0, std.f32.ceil(lay_blocks(mut v, s, mut shown, doc, 0, doc.blocks.len(), 0.0, 0.0, w, limit)))
             }
             .Work => lay_lines(mut v, s, mut shown, doc, 0, row.lines.len(), 0.0, 0.0, w, false)
             .Actions => 26.0
             .Status => 28.0
+            .Card => if row.card is .Some(card) { card.height(mut v, w) } else { 0.0 }
         }
     }
     if row.doc is .None { shown.made = .Some(move made) }
@@ -395,8 +433,14 @@ priv fn lay_prompt<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, doc: Do
     h
 }
 
+/// The space under the last row. What waits for a person sits closer to the end.
+fn State.floor_room(s: State) -> f32 {
+    let last = s.rows[s.rows.len() - 1].shape
+    if last is .Status | .Card { BOTTOM } else if last is .Prompt { s.rest + 29.0 } else { s.rest }
+}
+
 fn Plan.make<Msg>(mut v: ui.View<Msg>, s: State, w: f32, h: f32, cover: f32) -> Plan {
-    let plan = Plan { f: frame(w, h, cover) }
+    let plan = Plan { f: frame(w, h, cover, s.page) }
     let n = s.rows.len()
     if n == 0 { plan.up = 0.0; plan.down = 0.0; return move plan }
     let full = v.springs.pref is .Full
@@ -406,7 +450,7 @@ fn Plan.make<Msg>(mut v: ui.View<Msg>, s: State, w: f32, h: f32, cover: f32) -> 
     let offset = plan.shift + plan.band
     let low = 0.0 - BEYOND - offset
     let high = h + BEYOND - offset
-    let floor = h - BOTTOM - cover
+    let floor = h - s.floor_room() - cover
     match s.at {
         .End => {
             let last = lay_row(mut v, s, plan.f, n - 1)
@@ -546,7 +590,7 @@ fn Plan.hit<Msg>(plan: Plan, mut v: ui.View<Msg>, s: State, x: f32, y: f32) -> O
     let doc = shown.doc(s)
     let piece = doc.pieces[b.piece]
     let line = b.text.lines[l]
-    let left = plan.f.x + b.x - b.slide + (b.w - line.w) * b.align
+    let left = plan.f.x + b.x - b.slide + b.inset(l)
     let value = doc.piece_text(piece)
     let at = v.rich_offset(b.text, value, piece.spans, line, x - left)
     let top = shown.y + shown.gap + b.y + l.to_f32() * b.pitch
@@ -564,5 +608,6 @@ fn Plan.hit<Msg>(plan: Plan, mut v: ui.View<Msg>, s: State, x: f32, y: f32) -> O
         let panel = shown.y + shown.gap + p.y
         if y >= panel && y < panel + p.h && p.most > 0.0 { code = .Some((p.key, p.most)) }
     }
+    if code is .None { for spot in shown.spots { if spot.most > 0.0 && y >= shown.y + shown.gap + spot.down && y < shown.y + shown.gap + spot.down + STRIP_H { code = .Some((spot.strip, spot.most)) } } }
     .Some(Hit { pos: Pos { row: shown.row, at: piece.start + at }, over, code })
 }

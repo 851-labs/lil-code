@@ -6,12 +6,16 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32)
 
 /// The same under something that is `cover` tall in this frame, such as a composer that grows. The end of
 /// the conversation stays clear of it. `bottom` is what it covers at rest. Answers how much is above the window.
-pub fn State.draw_under(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32, cover: f32) -> f32 {
+pub fn State.draw_under(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32, cover: f32) -> f32 { s.draw_with(p, mut v, w, h, cover, .None) }
+
+/// The same with `paint` for the images in its strips. It gets an image's id, and the size of the open
+/// container it has to fill.
+pub fn State.draw_with(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32, cover: f32, paint: Option<fn(mut ui.View<Msg>, str, f32, f32) -> ()>) -> f32 {
     let plan = Plan.make(mut v, s, w, h, cover)
     let chosen: Option<(Pos, Pos)> = live_selection(plan, mut v, s, h)
     let g = Ground {
         p, selection: chosen, now: v.now_ns, full: v.springs.pref is .Full
-        select: p.selected_text(s.focused)
+        select: p.selected_text(s.focused), paint
     }
     let first = plan.rows.len()
     v.stack("transcript", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
@@ -128,7 +132,7 @@ priv fn to_end(down: f32, h: f32) -> Msg { .Go { to: .End, travel: std.f32.min(d
 priv fn to_start(up: f32, h: f32) -> Msg { .Go { to: .Row { row: 0, within: 0.0 }, travel: 0.0 - std.f32.min(up, h * 1.5), quick: false } }
 
 /// Opens an unseen container at a place in the open stack.
-priv fn open_at(mut v: ui.View<Msg>, key: str, x: f32, y: f32) -> ui.Group {
+fn open_at(mut v: ui.View<Msg>, key: str, x: f32, y: f32) -> ui.Group {
     v.open_stack(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y } })
 }
 
@@ -163,12 +167,13 @@ priv fn draw_row(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, shown: Sh
         draw_margins(mut v, g, doc, shown, x, y)
         for b in shown.bodies { if !b.clip { paint_body(mut v, g, s, row, shown.row, doc, b, x + b.x, y + b.y, low, high) } }
         for panel in shown.panels { if panel.h > 0.0 && y + panel.y < high && y + panel.y + panel.h > low { draw_panel(mut v, g, s, plan, shown, doc, panel, x, y, low, high) } }
-        for i in 0..shown.bodies.len() { if !shown.bodies[i].clip { draw_links(mut v, shown.row, doc, i, shown.bodies[i], x + shown.bodies[i].x, y + shown.bodies[i].y, low, high) } }
+        for i in 0..shown.bodies.len() { if !shown.bodies[i].clip { draw_links(mut v, g, shown.row, doc, i, shown.bodies[i], x + shown.bodies[i].x, y + shown.bodies[i].y, low, high) } }
     }
     match row.shape {
         .Work => draw_lines(mut v, g, s, plan, shown, doc, 0, shown.spots.len(), 0, x, y, low, high)
         .Actions => draw_actions(mut v, g, s, shown.row, x, y)
         .Status => draw_status(mut v, g, s, row, x, y)
+        .Card => if row.card is .Some(card) { draw_card(mut v, g, card, x, y, plan.f.column, shown.h - shown.gap) }
         _ => {}
     }
     v.end(move group)
@@ -177,9 +182,9 @@ priv fn draw_row(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, shown: Sh
 /// What a screen reader says for the row. The lines of work and their text have elements of their own.
 priv fn spoken(row: Row, doc: Doc) -> view str {
     match row.shape {
-        .Prompt | .Reply => shorter(doc.text)
+        .Prompt | .Reply | .Note | .Code => shorter(doc.text)
         .Actions => "Answer actions"
-        .Work | .Status => row.source[0..]
+        .Work | .Status | .Card => row.source[0..]
     }
 }
 /// A very long text is cut for the screen reader.
@@ -187,7 +192,7 @@ priv fn shorter(value: str) -> view str { value[0..value.floor_char_boundary(std
 
 /// Links in a body as elements of their own, so that the keyboard and a screen reader can follow them.
 /// One that wraps has its element on its first line, and the pointer finds the rest of it.
-priv fn draw_links(mut v: ui.View<Msg>, row: u64, doc: Doc, index: u64, b: Body, x: f32, y: f32, low: f32, high: f32) {
+priv fn draw_links(mut v: ui.View<Msg>, g: Ground, row: u64, doc: Doc, index: u64, b: Body, x: f32, y: f32, low: f32, high: f32) {
     let piece = doc.pieces[b.piece]
     let seen: u32 = std.u32.MAX
     for l in 0..b.lines {
@@ -203,7 +208,13 @@ priv fn draw_links(mut v: ui.View<Msg>, row: u64, doc: Doc, index: u64, b: Body,
             if link == seen { continue }
             seen = link
             if top + b.pitch < low || top > high { continue }
-            let at = open_at(mut v, "link$index-$link", x + (b.w - line.w) * b.align + first.x, top)
+            let at = open_at(mut v, "link$index-$link", x + b.inset(l) + first.x, top)
+            if doc.links[link.to_u64()].starts_with("asset:") {
+                let icon = open_at(mut v, "icon", 0.0, b.baseline - 11.0)
+                v.system_symbol_styled("photo", "photo", 12.0, 9.5, 0, .StyleInk, v.style(ui.Style { color: .Some(g.p.link) }))
+                v.decorative()
+                v.end(move icon)
+            }
             unseen_button(mut v, link_words(doc, piece, link), end - first.x, b.pitch, .Follow { row, link })
             v.describe_role(.Link)
             v.describe_name(link_words(doc, piece, link))
@@ -221,7 +232,10 @@ priv fn link_words(doc: Doc, piece: Piece, link: u32) -> view str {
         from = span.end
     }
     if start >= end { return "" }
-    doc.text[(piece.start + start).to_u64()..(piece.start + end).to_u64()]
+    let from_byte = (piece.start + start).to_u64()
+    let to_byte = (piece.start + end).to_u64()
+    if doc.text[from_byte..to_byte].starts_with(ICON_ROOM) { from_byte += ICON_ROOM.len() }
+    doc.text[from_byte..to_byte]
 }
 
 /// Bullets, numbers and quote bars.
@@ -263,14 +277,15 @@ priv fn draw_panel(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, shown: 
     let row = s.rows[shown.row]
     let title = if doc.blocks[panel.block].kind is .Code { title } { title.clone() } else { "" }
     let group = v.open_stack("panel${panel.block}", ui.Box { w: .Fill, h: .Fill })
-    put_text(mut v, title, x + 50.0, top + 28.0, 300.0, ui.Font.sized(kit.BODY, ui.FACE_MEDIUM), Ink.Label.color(g.p))
+    let name = ui.Font.sized(kit.BODY, ui.FACE_MEDIUM)
+    put_text(mut v, shorten_middle(mut v, title, name, w - 136.0), x + 50.0, top + 28.0, w - 136.0, name, Ink.Label.color(g.p))
     let icon = open_at(mut v, "icon", x + 20.0, top + 15.0)
     v.system_symbol_styled("code", "chevron.left.forwardslash.chevron.right", 18.0, 13.0, 0, .StyleInk, v.style(ui.Style { color: .Some(g.p.tone(0.85)) }))
     v.decorative()
     v.end(move icon)
-    icon_button(mut v, g, "wrap", "Wrap lines", "arrow.turn.down.left", x + w - 76.0, top + 10.0, 28.0, if panel.wrapped { g.p.accent } else { g.p.tone(0.85) }, false, .Wrap { code: panel.key, from: plan.anchor() })
+    icon_button(mut v, g, "wrap", if panel.wrapped { "Scroll long lines" } else { "Wrap lines" }, "arrow.turn.down.left", x + w - 76.0, top + 10.0, 28.0, if panel.wrapped { g.p.accent } else { g.p.tone(0.85) }, false, .Wrap { code: panel.key, from: plan.anchor() })
     let done = s.copied == panel.key
-    icon_button(mut v, g, "copy", "Copy code", if done { "checkmark" } else { "doc.on.doc" }, x + w - 39.0, top + 10.0, 28.0, g.p.tone(0.85), false, .CopyCode { row: shown.row, block: panel.block, button: panel.key })
+    icon_button(mut v, g, "copy", if done { "Copied" } else { "Copy code" }, if done { "checkmark" } else { "doc.on.doc" }, x + w - 39.0, top + 10.0, 28.0, g.p.tone(0.85), false, .CopyCode { row: shown.row, block: panel.block, button: panel.key })
     // Long lines run out under the panel's edge.
     let b = shown.bodies[panel.body]
     let at = open_at(mut v, "at", x + b.x, y + b.y)
@@ -310,8 +325,8 @@ priv fn draw_lines(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, shown: 
             for k in spot.first..spot.last {
                 let b = shown.bodies[k]
                 let first = shown.bodies[spot.first]
-                let inset: f32 = if doc.blocks[b.block].kind is .Detail { 3.0 } else { 0.0 }
-                if inset > 0.0 { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + 8.0, top, 1.0, spot.h), fill: g.p.tone(SEPARATOR) }) }
+                let inset: f32 = if line.leads { 4.0 } else if doc.blocks[b.block].kind is .Detail { 3.0 } else { 0.0 }
+                if inset > 0.0 && !line.leads { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + 8.0, top, 1.0, spot.h), fill: g.p.tone(SEPARATOR) }) }
                 paint_body(mut v, g, s, row, shown.row, doc, b, x + b.x, top + inset + b.y - first.y, low, high)
             }
             if spot.last > spot.first && spot.h > 0.0 {
@@ -322,9 +337,9 @@ priv fn draw_lines(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, shown: 
                 v.describe(ui.READ_ONLY, shorter_between(doc, doc.blocks[line.first].first, last))
                 v.end(move text)
                 v.end(move at)
-                for k in spot.first..spot.last { let b = shown.bodies[k]; if !b.clip { draw_links(mut v, shown.row, doc, k, b, x + b.x, top + b.y - shown.bodies[spot.first].y, low, high) } }
+                for k in spot.first..spot.last { let b = shown.bodies[k]; if !b.clip { draw_links(mut v, g, shown.row, doc, k, b, x + b.x, top + b.y - shown.bodies[spot.first].y, low, high) } }
             }
-        } else if line.child { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + 8.0, top, 1.0, spot.h), fill: g.p.tone(SEPARATOR) }) }
+        } else if line.is_strip() { draw_strip(mut v, g, s, plan, shown.row, spot.line, x, top) } else if line.child { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + 8.0, top, 1.0, spot.h), fill: g.p.tone(SEPARATOR) }) }
         i = after_section(shown, row, i, to)
     }
     i = from
@@ -333,7 +348,7 @@ priv fn draw_lines(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, shown: 
         let line = row.lines[spot.line]
         let top = y + spot.y
         let next = after_section(shown, row, i, to)
-        if !line.is_text() { draw_head(mut v, g, plan, shown.row, line, spot, x, top) }
+        if !line.is_text() && !line.is_strip() { draw_head(mut v, g, plan, shown.row, line, spot, x, top) }
         if spot.open > 0.002 {
             let at = open_at(mut v, "at${spot.line}", 0.0, top + spot.h)
             let style = v.style(ui.Style { clip_children: true, opacity: std.num.clamp(spot.open * 1.3 - 0.3, 0.0, 1.0) })
@@ -349,6 +364,7 @@ priv fn draw_lines(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, shown: 
 
 /// A line of work: its symbol, what happened, and an arrow when there is more.
 priv fn draw_head(mut v: ui.View<Msg>, g: Ground, plan: Plan, row: u64, line: Line, spot: Spot, x: f32, y: f32) {
+    if line.leads { draw_leading(mut v, g, plan, row, line, spot, x, y); return }
     let left = x + if line.child { 24.0 } else { 0.0 }
     let has = line.end > spot.line + 1
     let text_x: f32 = if line.symbol.is_empty() { 0.0 } else { 24.0 }
@@ -412,7 +428,7 @@ priv fn draw_chevron(mut v: ui.View<Msg>, g: Ground, open: f32, always: bool, x:
 fn file_name(path: str) -> str { let parts = path.split("/"); parts[parts.len() - 1].clone() }
 
 /// Cuts `value` so that it ends in an ellipsis inside `room`.
-priv fn shortened(mut v: ui.View<Msg>, value: str, font: ui.Font, room: f32) -> str {
+fn shortened(mut v: ui.View<Msg>, value: str, font: ui.Font, room: f32) -> str {
     let spans = [ui.RichSpan { end: value.len().to_u32(), font }]
     let one = v.wrap_rich(value, spans, std.f32.max(20.0, room - 14.0))
     let end = one.lines[0].end.to_u64()
@@ -421,9 +437,30 @@ priv fn shortened(mut v: ui.View<Msg>, value: str, font: ui.Font, room: f32) -> 
 
 priv fn draw_actions(mut v: ui.View<Msg>, g: Ground, s: State, row: u64, x: f32, y: f32) {
     let done = s.copied == s.rows[row].id
-    icon_button(mut v, g, "copy", "Copy", if done { "checkmark" } else { "doc.on.doc" }, x - 4.0, y, 26.0, Ink.Secondary.color(g.p), false, .CopyAnswer(row))
-    if s.speaks { icon_button(mut v, g, "speak", "Read aloud", "speaker.wave.2", x + 24.0, y, 26.0, Ink.Secondary.color(g.p), false, .Speak(row)) }
-    icon_button(mut v, g, "more", "More", "ellipsis", x + if s.speaks { 52.0 } else { 24.0 }, y, 26.0, Ink.Secondary.color(g.p), true, .More(row))
+    icon_button(mut v, g, "copy", if done { "Copied" } else { "Copy answer" }, if done { "checkmark" } else { "doc.on.doc" }, x - 4.0, y, 26.0, Ink.Secondary.color(g.p), false, .CopyAnswer(row))
+    let speaks = s.speaks && s.rows[row].speaks
+    let reading = s.speaking == s.rows[row].id
+    if speaks { icon_button(mut v, g, "speak", if reading { "Stop reading" } else { "Read aloud" }, if reading { "stop" } else { "speaker.wave.2" }, x + 24.0, y, 26.0, Ink.Secondary.color(g.p), false, .Speak(row)) }
+    icon_button(mut v, g, "more", "More actions", "ellipsis", x + if speaks { 52.0 } else { 24.0 }, y, 26.0, Ink.Secondary.color(g.p), true, .More(row))
+}
+
+/// A line of activity: its arrow in front of a title in the color of labels.
+priv fn draw_leading(mut v: ui.View<Msg>, g: Ground, plan: Plan, row: u64, line: Line, spot: Spot, x: f32, y: f32) {
+    let font = plain_font()
+    let has = line.end > spot.line + 1
+    // A closed arrow is narrower.
+    let text_x = 12.0 + 4.0 * std.num.clamp(spot.open, 0.0, 1.0)
+    let room = plan.f.column - 20.0
+    let title = if v.measure_text(line.title, font) > room { shortened(mut v, line.title, font, room) } else { line.title.clone() }
+    let shown_w = v.measure_text(title, font)
+    let at = open_at(mut v, "line${spot.line}", x, y)
+    let head = v.open_stack("head", ui.Box { w: .Fixed(shown_w + 22.0), h: .Fixed(spot.h) })
+    put_text(mut v, title, text_x, spot.h / 2.0 + 5.0, shown_w, font, g.p.label)
+    if has { draw_chevron(mut v, g, spot.open, true, spot.open, spot.h / 2.0 - 6.0); name_it(mut v, "${if line.open { "Collapse" } else { "Expand" }} ${line.title}") }
+    v.end(move head)
+    v.describe(if has && line.open { ui.EXPANDED } else { 0 }, if has { "" } else { line.title[0..] })
+    if has { v.on_click(.Toggle { row, line: spot.line, from: plan.anchor() }) }
+    v.end(move at)
 }
 
 /// The line under an answer that is on its way.
@@ -477,7 +514,7 @@ priv fn draw_thumb(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan) {
 
 /// The button that goes back to the end.
 priv fn draw_jump(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan) {
-    let away = !(s.at is .End) && plan.down > 1.0
+    let away = s.jumps && !(s.at is .End) && plan.down > 1.0
     let there = v.spring("jump", if away { 1.0 } else { 0.0 }, ui.motion.SETTLE)
     if there < 0.004 { return }
     let size = 32.0
@@ -489,7 +526,7 @@ priv fn draw_jump(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan) {
         shadow_blur: 10.0, shadow_dy: 2.0, shadow_alpha: 0.12, opacity: there
     })
     let button = v.open_stack("button", ui.Box { w: .Fixed(size), h: .Fixed(size), style, align: .Center, justify: .Center })
-    name_it(mut v, "Go to the latest message")
+    name_it(mut v, "Jump to latest")
     v.system_symbol_styled("arrow", "arrow.down", size, 15.0, 0, .StyleInk, v.style(ui.Style { color: .Some(g.p.tone(0.85)) }))
     v.decorative()
     v.end(move button)
