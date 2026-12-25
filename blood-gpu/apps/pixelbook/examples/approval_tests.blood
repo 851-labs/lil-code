@@ -11,6 +11,48 @@ test "an approval is answered once, and only the connected ones start over" {
         d.click("Reset Connected")
         assert d.s.page.sections[0].said == ""
         assert d.scene.place_named(said) is .None
-        assert [s.resettable() for s in d.s.page.sections] == [true, false, true]
+        assert [s.resettable() for s in d.s.page.sections] == [true, false, true, true, true]
     }
+}
+
+/// The controls that Tab reaches in the open sheet, by what a screen reader says of them.
+fn Desk.stops(mut d: Desk) -> Vec<str> {
+    let all: Vec<str> = []
+    let first = d.scene.focused()
+    for _ in 0..20 {
+        all.push(d.scene.a11y.speak(d.scene.focused()))
+        d.press(.Tab)
+        if d.scene.focused() == first { break }
+    }
+    all
+}
+
+test "a server's request is shown in full first, and every control of its sheet has a name" {
+    let d = Desk.make("approval")
+    d.say(.Reveal(3))
+    d.wait(60)
+    d.click("Review and Allow…")
+    d.wait(60)
+    assert d.scene.place_named("Allow this action once?") is .Some(_)
+    let stops = d.stops()
+    assert stops.len() >= 3 && stops[0].starts_with("Cancel") && !stops.contains("")
+    d.click("Allow Once")
+    assert d.s.page.sections[3].said == "Approved once"
+    assert d.scene.place_named("Allow this action once?") is .None
+}
+
+test "a question has a form, and every control of it has a name" {
+    let d = Desk.make("approval")
+    d.say(.Reveal(4))
+    d.wait(60)
+    d.click("Answer…")
+    d.wait(60)
+    let stops = d.stops()
+    assert stops.len() >= 6 && stops[0].starts_with("Brief") && !stops.contains("")
+    d.press(.Escape)
+    assert d.scene.place_named("Answer these questions") is .None && d.s.page.sections[4].said == ""
+    d.click("Answer…")
+    d.wait(60)
+    d.click("Skip Question")
+    assert d.s.page.sections[4].said == "Skipped"
 }

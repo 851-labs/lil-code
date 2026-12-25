@@ -216,6 +216,17 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32)
     let _ = s.draw_with(p, mut v, w, h, s.view.bottom, .None)
 }
 
+/// Only the card of a request or a question, in a conversation called `thread`. Its buttons open the same sheets and
+/// answer the same. Draw it with `draw_card`, as wide as it should be, and `draw_over` last.
+pub fn State.card(phase: model.conversation.Phase, thread: str, agent: str) -> State {
+    State { view: footer(phase, agent, true), agent: agent.clone(), thread: thread.clone(), phase: phase.clone() }
+}
+pub fn State.draw_card(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32) {
+    v.scope("transcript", |move m: kit.transcript.Msg| -> Msg { .View(move m) }) { mut v =>
+        let _ = s.view.draw_alone(p, mut v, "", w)
+    }
+}
+
 /// The same under something that is `cover` tall in this frame. `paint` draws an image by its id, over
 /// the open container. Answers how much of the conversation is above the window.
 pub fn State.draw_with(

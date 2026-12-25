@@ -1,45 +1,100 @@
-/// Approval: a turn that waits until a person allows or declines an edit.
+/// Approval: a turn that waits until a person allows or declines an edit, or answers a question. What a server asks
+/// is shown in full in a sheet first, and so is the form of a question.
 namespace pixelbook.examples.approval
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
         id: "approval", title: "Approval", symbol: "checkmark.shield"
-        help: "Allow or decline an edit. Reset to try the other action."
-        variants: ["Connected", "Disconnected", "Long path"]
+        help: "Allow or decline an edit, or answer a question. Reset to try the other action."
+        variants: ["Connected", "Disconnected", "Long path", "Server request", "Question"]
+        keywords: ["review", "form", "sheet", "answer"]
     }
 }
 
-pub enum Msg { Turn(pixelbook.turn.Msg) }
+pub enum Msg { Turn(pixelbook.turn.Msg), Talk(client.transcript.Msg) }
 
-pub struct State { turn: pixelbook.turn.State }
+/// `Asks` opens a sheet over the window.
+pub enum State { Turn(pixelbook.turn.State), Asks(client.transcript.State) }
 
 pub fn start(variant: u64) -> State {
-    let request = if variant == 2 {
-        model.conversation.Approval {
+    let request = model.samples.sample_review()
+    if variant == 3 {
+        let details = "Run in ~/Projects/miso\n\nswift test --filter Sidebar\ngit add Tests/Snapshots"
+        request = model.conversation.Approval { server_id: "sample", details, ..request }
+        return .Asks(client.transcript.State.card(.Waiting(request), "sample", "Codex"))
+    }
+    if variant == 4 {
+        return .Asks(client.transcript.State.card(.Asking(model.samples.sample_question()), "sample", "Codex"))
+    }
+    if variant == 2 {
+        request = model.conversation.Approval {
             id: "snapshots", action: "Update test snapshots for the sidebar and inspector"
             folder: "~/Worktrees/miso/Tests/Workspace/Inspector/Review/Fixtures/Conversation/Examples"
         }
-    } else { model.samples.sample_review() }
-    State { turn: pixelbook.turn.start(.Waiting(request), pixelbook.turn.THIS_MAC, variant != 1) }
+    }
+    .Turn(pixelbook.turn.start(.Waiting(request), pixelbook.turn.THIS_MAC, variant != 1))
 }
 
-pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.turn.example<Msg>(s.turn) }
-
-pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
-    v.scope("turn", |move m: pixelbook.turn.Msg| -> Msg { .Turn(move m) }) { mut v =>
-        pixelbook.turn.draw(s.turn, p, area, mut v)
+pub fn example(s: State) -> pixelbook.Example<Msg> {
+    match s {
+        .Turn(turn) => pixelbook.turn.example<Msg>(turn)
+        .Asks(_) => pixelbook.Example { min_w: 300.0, max_w: 730.0, resettable: true }
     }
 }
 
+pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
+    match s {
+        .Turn(turn) => v.scope("turn", |move m: pixelbook.turn.Msg| -> Msg { .Turn(move m) }) { mut v =>
+            pixelbook.turn.draw(turn, p, area, mut v)
+        }
+        .Asks(talk) => v.scope("talk", |move m: client.transcript.Msg| -> Msg { .Talk(move m) }) { mut v =>
+            talk.draw_card(p, mut v, area.w)
+        }
+    }
+}
+
+/// The tooltips and the open sheet, over the whole window.
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
-    v.scope("turn", |move m: pixelbook.turn.Msg| -> Msg { .Turn(move m) }) { mut v =>
-        pixelbook.turn.draw_over(s.turn, p, mut v)
+    match s {
+        .Turn(turn) => v.scope("turn", |move m: pixelbook.turn.Msg| -> Msg { .Turn(move m) }) { mut v =>
+            pixelbook.turn.draw_over(turn, p, mut v)
+        }
+        .Asks(talk) => v.scope("talk", |move m: client.transcript.Msg| -> Msg { .Talk(move m) }) { mut v =>
+            talk.draw_over(p, mut v, .None)
+        }
     }
 }
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
-    let .Turn(m) = move m
-    c.scope(|move m: pixelbook.turn.Msg| -> Msg { .Turn(move m) }) { mut c =>
-        pixelbook.turn.on(mut s.turn, move m, "Approved once", "Declined", mut c, mut host)
+    let was = std.mem.replace(mut s, start(0))
+    s = match move was {
+        .Turn(turn) => {
+            if move m is .Turn(m) {
+                c.scope(|move m: pixelbook.turn.Msg| -> Msg { .Turn(move m) }) { mut c =>
+                    pixelbook.turn.on(mut turn, move m, "Approved once", "Declined", mut c, mut host)
+                }
+            }
+            .Turn(move turn)
+        }
+        .Asks(talk) => {
+            if move m is .Talk(m) {
+                let out = c.scope(|move m: client.transcript.Msg| -> Msg { .Talk(move m) }) { mut c =>
+                    talk.on(move m, mut c)
+                }
+                if decision(out) is .Some(said) {
+                    // What was decided takes the place of the card.
+                    talk.view = kit.transcript.State.row_alone(kit.transcript.Row.note(said))
+                    host.report(said)
+                }
+            }
+            .Asks(move talk)
+        }
+    }
+}
+priv fn decision(out: client.transcript.Out) -> Option<str> {
+    match out {
+        .Do(.Respond { allow, .. }) => .Some(if allow { "Approved once" } else { "Declined" })
+        .Do(.Answer { answers, .. }) => .Some(if answers.is_empty() { "Skipped" } else { "Answered" })
+        _ => .None
     }
 }
