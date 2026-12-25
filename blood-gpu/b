@@ -34,5 +34,10 @@ hot)
     case "${1:-}" in pixelbook | miso-ui | playground) app=$(package "$1"); shift ;; esac
     exec sh "$root/scripts/hot.sh" "$blood" "$app" "$@"
     ;;
+check)
+    # A shader edit without a rebuild makes every launch compile the shaders.
+    sh "$root/pkg/ui/mac/build-metallib.sh" --check
+    exec "$blood" "$@"
+    ;;
 *) exec "$blood" "$@" ;;
 esac
