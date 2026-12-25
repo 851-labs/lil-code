@@ -46,7 +46,7 @@ struct State {
 }
 
 fn draw(s: State, mut v: ui.View<Msg>) {
-    let p = kit.palette_of(v.look())
+    let p = s.tools.palette(v.look())
     if s.probe { probe(s, p, mut v) } else { window(s, p, mut v) }
 }
 
@@ -65,8 +65,8 @@ fn framed(s: State, mut v: ui.View<Msg>) {
     }
 }
 
-const CHROME: ui.SurfaceMode = .Standard { unified_toolbar: true, min_w_pt: 820.0, min_h_pt: 550.0 }
-fn theme(look: ui.Appearance) -> ui.tokens.Theme { if look is .Light { .Light } else { .Dark } }
+/// As tall as the window opens.
+const HIGH: f32 = 860.0
 
 const USAGE: str = """
 Usage: miso-ui [section]
@@ -94,22 +94,21 @@ pub fn main() -> u8 {
             return 1
         }
         let folder = s.tools.hot.clone()
-        let (w, h) = (s.wide, 860.0f32)
-        let sh = ui.Window.open(w, h, "Miso UI", theme(s.look), CHROME)
+        let wanted = ui.Size { w: s.wide, h: HIGH }
+        let sh = ui.Window.open(wanted.w, wanted.h, "Miso UI", replay.window.theme(s.look), replay.window.CHROME)
         if !sh.is_open() { return 2 }
-        if sh.window_display() is .Some(screen) {
-            let room = screen.visible_rect()
-            let (fw, fh) = (std.f32.min(w, std.f32.max(820.0, room.w - 64.0)), std.f32.min(h, std.f32.max(550.0, room.h - 60.0)))
-            if fw < w || fh < h { sh.set_logical_size(fw.to_u32(), fh.to_u32()); w = fw; h = fh; s.wide = w }
-        }
-        let scene = ui.Scene.new<Msg>(w, h)
+        let size = replay.window.fit(mut sh, wanted)
+        s.wide = size.w
         s.look_set = s.look
         let _ = sh.set_appearance(s.look)
+        let scene = ui.Scene.new<Msg>(size.w, size.h)
         ui.dispatch_with(mut scene, mut s, .Start, framed, on)
         if s.probe { ui.dispatch_with(mut scene, mut s, .Live(.Glass(.Step)), framed, on) }
         sh.run_probed(mut scene, mut s, framed, on) { mut s, mut sh, mut w, move t => after(mut s, mut sh, mut w, t) }
         let kept = leave(move sh, move s)
-        if kept != 0 { provide { std.Unsafe } { provide { Images, std.mem.Arena } { run_hot(folder, kept) } } }
+        if kept != 0 {
+            provide { std.Unsafe } { provide { replay.hot.Images, std.mem.Arena } { replay.hot.run(folder, c"miso_ui_hot", kept) } }
+        }
         0
     }
 }

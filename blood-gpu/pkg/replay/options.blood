@@ -1,0 +1,76 @@
+/// The command line that every gallery shares. docs/TOOLS.md lists the options.
+namespace replay.options
+
+pub struct Options {
+    pub look: ui.Appearance = .System
+    /// What was named without an option or with `--page`: stories or sections.
+    pub names: Vec<str> = []
+    pub bench: bool = false
+    script: str = ""
+}
+
+/// How many arguments an app's own option takes, with itself.
+@derive(Copy, Eq) pub enum Own { Unknown, Flag, Value }
+
+pub enum Problem { Unknown(str), Unreadable(str), Script(str) }
+pub fn Problem.line(p: Problem) -> str {
+    match p {
+        .Unknown(option) => "no option is called $option"
+        .Unreadable(path) => "can't read $path"
+        .Script(why) => why.clone()
+    }
+}
+
+/// Reads the arguments. `own` gets each option that is not a shared one, with what follows it.
+@inline
+pub fn read(mut k: replay.tools.Tools, args: [str], own: |str, str| -> Own) -> Options needs { std.sys.Fs } fails { Problem } {
+    let o = Options {}
+    let i: u64 = 0
+    while i < args.len {
+        let value = if i + 1 < args.len { args[i + 1].clone() } else { "" }
+        // Most options are followed by a value.
+        let used: u64 = 2
+        match args[i] {
+            "--light" => { o.look = .Light; used = 1 }
+            "--dark" => { o.look = .Dark; used = 1 }
+            "--hud" => { k.hud = true; used = 1 }
+            "--slow" => { k.slow = true; used = 1 }
+            "--calm" => { k.calm = true; used = 1 }
+            "--bench" => { o.bench = true; used = 1 }
+            "--page" => o.names.push(move value)
+            "--hot" => k.hot = move value
+            "--out" => k.folder = move value
+            "--shot" => o.script = "0 settle\n0 shot $value\n0 quit\n"
+            "--script" => o.script = std.sys.Fs.read_text(value) catch { _ => fail .Unreadable(value.clone()) }
+            _ => match own(args[i], value) {
+                .Flag => used = 1
+                .Value => {}
+                .Unknown => {
+                    if args[i].starts_with("-") { fail .Unknown(args[i].clone()) }
+                    o.names.push(args[i].clone())
+                    used = 1
+                }
+            }
+        }
+        i += used
+    }
+    move o
+}
+
+/// Starts the script, if there is one. A bench without one plays `bench`, the text of its own, and calls
+/// itself `name` in the report.
+pub fn Options.start(o: Options, mut k: replay.tools.Tools, name: str, bench: str) fails { Problem } {
+    let script = o.script.clone()
+    if o.bench {
+        k.bench = name.clone()
+        k.hud = false
+        if script.is_empty() { script = bench.clone() }
+    }
+    if script.is_empty() { return }
+    match replay.script.parse(script) {
+        .Ok(steps) => k.steps = move steps
+        .Err(line) => fail .Script("line $line of the script makes no sense")
+    }
+    let wrong = k.start()
+    if !wrong.is_empty() { fail .Script(move wrong) }
+}

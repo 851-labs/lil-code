@@ -1,0 +1,35 @@
+/// The options that the galleries share.
+namespace replay.options
+
+/// Reads a command line for an app with the options `--probe` and `--wide N`.
+priv fn given(args: [str]) -> Result<(Options, replay.tools.Tools), str> needs { std.sys.Fs } {
+    let k = replay.tools.Tools {}
+    let read = try read(mut k, args) { option, value =>
+        match option { "--probe" => .Flag, "--wide" => .Value, _ => .Unknown }
+    }
+    match move read { .Ok(o) => .Ok((move o, move k)), .Err(problem) => .Err(problem.line()) }
+}
+
+test "names come with --page or alone, and an app's own options keep their values" {
+    provide { std.sys.Host } {
+        let .Ok((o, k)) = given(["--dark", "--page", "menus", "--wide", "900", "--probe", "glass", "--calm"]) else { assert false; return }
+        assert o.look == .Dark && o.names == ["menus", "glass"] && !o.bench
+        assert k.calm && !k.slow && !k.hud
+    }
+}
+
+test "an unknown option and a script that isn't there are named" {
+    provide { std.sys.Host } {
+        assert given(["--nothing"]) is .Err(why) && why == "no option is called --nothing"
+        assert given(["--script", "no/such/file"]) is .Err(why) && why == "can't read no/such/file"
+    }
+}
+
+test "a bench plays its own script under its name, without the HUD" {
+    provide { std.sys.Host } {
+        let .Ok((o, k)) = given(["--bench", "--hud"]) else { assert false; return }
+        assert (try o.start(mut k, "panels", "0 settle\n1 press Go\n")) is .Ok(_)
+        assert k.bench == "panels" && !k.hud && k.steps.len() > 1
+        assert (try o.start(mut k, "panels", "0 settle\n1 jump\n")) is .Err(.Script(why)) && why.contains("line 2")
+    }
+}

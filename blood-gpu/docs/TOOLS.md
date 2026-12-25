@@ -22,6 +22,7 @@ A story or a section can follow without `--page`.
 | `--shot NAME` | capture the page at rest, then quit |
 | `--out FOLDER` | where captures go; `build/shots` without it |
 | `--list` | print the stories or sections |
+| `--slow`, `--calm` | slow motion, and Reduce Motion for this window |
 | `--bench` | replay a script, print a report, then quit |
 | `--review [story ...]` | Pixelbook: capture stories in `build/pixelbook-review/` |
 | `--probe` | Miso UI: glass between marks, for `scripts/pane-motion.swift` |
@@ -55,7 +56,7 @@ A section that crashes or never opens doesn't stop the others. The sheet and the
 
 ## Hot reload
 
-A change takes about 2.5 s to show on a busy M-series Mac. The window, the page and its state stay. When `State` changes shape, only the page and theme stay. Changes to C code, to the fields of `Kept` in either `hot.blood` or to packages' settings need a restart. A change that doesn't compile prints the error and leaves the window as it was.
+A change takes about 2.5 s to show on a busy M-series Mac. The window, the page and its state stay. When `State` changes shape, only the page and theme stay. Changes to C code, to the fields of `Kept` in `pkg/replay/hot.blood` or to packages' settings need a restart. A change that doesn't compile prints the error and leaves the window as it was.
 
 ## Build times
 

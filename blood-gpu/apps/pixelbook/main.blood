@@ -67,7 +67,7 @@ fn State.open(id: str) -> State {
     State { page: Page.of(story, 0, 1), nav: Navigator { shown: all.clone() }, all: move all }
 }
 
-fn draw(s: State, mut v: ui.View<Msg>) { gallery(s, kit.palette_of(v.look()), mut v) }
+fn draw(s: State, mut v: ui.View<Msg>) { gallery(s, s.tools.palette(v.look()), mut v) }
 
 /// The gallery with the frame HUD over it.
 fn framed(s: State, mut v: ui.View<Msg>) {
@@ -78,8 +78,7 @@ fn framed(s: State, mut v: ui.View<Msg>) {
     }
 }
 
-const CHROME: ui.SurfaceMode = .Standard { unified_toolbar: true, min_w_pt: 820.0, min_h_pt: 550.0 }
-fn theme(look: ui.Appearance) -> ui.tokens.Theme { if look is .Light { .Light } else { .Dark } }
+const SIZE: ui.Size = ui.Size { w: 1490.0, h: 890.0 }
 
 const USAGE: str = """
 Usage: pixelbook [component]
@@ -124,22 +123,20 @@ pub fn main() -> u8 {
             return 1
         }
         let folder = s.tools.hot.clone()
-        let (w, h): (f32, f32) = if s.review.on { REVIEW_SIZE } else { (1490.0f32, 890.0f32) }
-        s.wide = w
-        let sh = ui.Window.open(w, h, "Pixelbook", theme(s.look), CHROME)
+        let size = if s.review.on { ui.Size { w: REVIEW_SIZE.0, h: REVIEW_SIZE.1 } } else { SIZE }
+        let sh = ui.Window.open(size.w, size.h, "Pixelbook", replay.window.theme(s.look), replay.window.CHROME)
         if !sh.is_open() { return 2 }
         kit.add_code_faces(mut sh)
-        if !s.review.on && sh.window_display() is .Some(screen) {
-            let room = screen.visible_rect()
-            let (fw, fh) = (std.f32.min(w, std.f32.max(820.0, room.w - 64.0)), std.f32.min(h, std.f32.max(550.0, room.h - 60.0)))
-            if fw < w || fh < h { sh.set_logical_size(fw.to_u32(), fh.to_u32()); w = fw; h = fh; s.wide = w }
-        }
-        let scene = ui.Scene.new<Msg>(w, h)
+        if !s.review.on { size = replay.window.fit(mut sh, size) }
+        s.wide = size.w
         let _ = sh.set_appearance(s.look)
+        let scene = ui.Scene.new<Msg>(size.w, size.h)
         ui.dispatch_with(mut scene, mut s, .Start, framed, on)
-        provide { std.Unsafe } { provide { Voice, pixelbook.benchmarks.Mac } { sh.run_probed(mut scene, mut s, framed, on) { mut s, mut sh, mut w, move t => after(mut s, mut sh, mut w, t) } } }
-        let kept = leave(move sh, move s)
-        if kept != 0 { provide { std.Unsafe } { provide { Images, Voice, std.mem.Arena } { run_hot(folder, kept) } } }
+        provide { std.Unsafe } { provide { Voice, pixelbook.benchmarks.Mac, replay.hot.Images, std.mem.Arena } {
+            sh.run_probed(mut scene, mut s, framed, on) { mut s, mut sh, mut w, move t => after(mut s, mut sh, mut w, t) }
+            let kept = leave(move sh, move s)
+            if kept != 0 { replay.hot.run(folder, c"pixelbook_hot", kept) }
+        } }
         0
     }
 }

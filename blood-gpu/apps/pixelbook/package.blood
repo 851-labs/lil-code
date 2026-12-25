@@ -2,9 +2,9 @@
 Package {
     name: "pixelbook"
     entry: "pixelbook.main"
-    deps: [Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }, Dep { name: "kit", allow_ffi: true }, Dep { name: "replay" }, Dep { name: "client", allow_ffi: true }, Dep { name: "model" }, Dep { name: "text" }]
+    deps: [Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }, Dep { name: "kit", allow_ffi: true }, Dep { name: "replay", allow_ffi: true }, Dep { name: "client", allow_ffi: true }, Dep { name: "model" }, Dep { name: "text" }]
     ffi: Ffi {
-        symbols: ["dlopen", "dlsym", "@indirect", "pixelbook_hot", "pixelbook_voice_*", "pixelbook_bench_*"]
+        symbols: ["pixelbook_hot", "pixelbook_voice_*", "pixelbook_bench_*"]
         macos: Link { c_sources: ["voice.m", "stress/icon.m", "benchmarks/host.m"], c_flags: ["-std=c23", "-fobjc-arc"], frameworks: ["AppKit", "AVFAudio", "Foundation", "IOKit"] }
     }
 }

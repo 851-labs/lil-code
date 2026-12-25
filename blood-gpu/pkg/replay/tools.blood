@@ -20,10 +20,11 @@ pub struct Tools {
     image: u64 = 1
     reload: bool = false
 
-    /// Everything takes four times as long, and when the app's clock was last held back for it.
+    /// `--slow`: everything takes four times as long. `slowed` is when the app's clock was last held back.
     slow: bool = false
     slowed: u64 = 0
-    calm: bool = false
+    /// `--calm`: Reduce Motion for this window alone.
+    pub calm: bool = false
 
     hud: bool = false
     log: kit.FrameLog = kit.FrameLog {}
@@ -96,17 +97,20 @@ pub fn Tools.photograph(mut k: Tools, name: str) needs { ui.ProbeHost } {
 }
 pub fn Tools.photographed(k: Tools) -> bool { k.next >= k.steps.len() }
 
+/// The palette for this window, with less motion for `--calm`.
+pub fn Tools.palette(k: Tools, look: ui.Look) -> kit.Palette {
+    let p = kit.palette_of(look)
+    if k.calm { p.reduce_motion = true }
+    p
+}
+
 /// Slow motion hides three quarters of the time that passes from the app, so that every spring and timer
-/// slows down by itself. `calm` is Reduce Motion for this window alone.
-pub fn Tools.pace<Msg>(mut k: Tools, mut w: ui.Scene<Msg>, slow: bool, calm: bool) needs { ui.ProbeHost } {
-    if calm != k.calm {
-        k.calm = calm
-        w.prefer(if calm || w.slab.v.look.reduce_motion { .Reduced } else { .Full })
-    }
-    if !slow { k.slow = false; return }
+/// slows down by itself.
+priv fn Tools.pace<Msg>(mut k: Tools, mut w: ui.Scene<Msg>) needs { ui.ProbeHost } {
+    if k.calm { w.prefer(.Reduced) }
+    if !k.slow { return }
     let now = ui.ProbeHost.clock()
-    if k.slow { ui.ProbeHost.hide_time((now - k.slowed) / 4 * 3) }
-    k.slow = true
+    if k.slowed != 0 { ui.ProbeHost.hide_time((now - k.slowed) / 4 * 3) }
     k.slowed = now
 }
 
@@ -230,6 +234,7 @@ priv fn measure_idle(mut k: Tools, sh: ui.Window) -> u64 needs { ui.WindowHost, 
 /// Runs after every turn. Gives whether to time the next one, and how long it may sleep.
 pub fn turn<Msg>(mut k: Tools, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64) needs { ui.WindowHost, ui.ProbeHost, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let sleep = SLEEP_MS
+    k.pace(mut w)
     if k.hot.len > 0 {
         sleep = 50
         if !k.reload && (std.sys.Fs.exists("${k.hot}/${k.image}.dylib") ?? false) {

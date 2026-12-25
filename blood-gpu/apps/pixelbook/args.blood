@@ -1,47 +1,34 @@
 /// The command line.
 namespace pixelbook
 
-/// Reads it. Gives what is wrong with it, or an empty text.
-fn configure(mut s: State, args: Vec<str>) -> str needs { std.sys.Fs } {
-    let script = ""
-    let bench = false
-    let ids: Vec<str> = []
-    let i: u64 = 0
-    while i < args.len() {
-        let value = if i + 1 < args.len() { args[i + 1].clone() } else { "" }
-        // Most options are followed by a value.
-        let used: u64 = 1
-        match args[i] {
-            "--light" => { s.look = .Light }
-            "--dark" => { s.look = .Dark }
-            "--hud" => { s.tools.hud = true }
-            "--review" => { s.review.on = true }
-            "--page" => { ids.push(move value); used = 2 }
-            "--hot" => { s.tools.hot = move value; used = 2 }
-            "--out" => { s.tools.folder = move value; used = 2 }
-            "--shot" => { script = "0 settle\n0 shot $value\n0 quit\n"; used = 2 }
-            "--benchmarks" => { s.bench.root = move value; used = 2 }
-            "--bench" => { bench = true }
-            "--script" => { script = std.sys.Fs.read_text(value) catch { _ => return "can't read $value" }; used = 2 }
-            _ => {
-                if args[i].starts_with("-") { return "no option is called ${args[i]}" }
-                ids.push(args[i].clone())
-            }
+/// Reads it into the state. Gives what is wrong with it, or an empty text.
+fn configure(mut s: State, args: [str]) -> str needs { std.sys.Fs } {
+    let read = try replay.options.read(mut s.tools, args) { option, value =>
+        match option {
+            "--review" => { s.review.on = true; .Flag }
+            "--benchmarks" => { s.bench.root = value.clone(); .Value }
+            _ => .Unknown
         }
-        i += used
     }
-    for id in ids { if story_called(id) is .None { return "no component is called \"$id\", see --list" } }
-    if s.review.on { s.review.plan(ids); s.look = .Light; return "" }
-    if ids.len() > 0 { let to = State.open(ids[0]); s.page = move to.page }
-    if bench {
-        s.tools.bench = s.page.story.id.clone()
-        s.tools.hud = false
-        if script.len == 0 { script = std.sys.Fs.read_text("apps/pixelbook/bench/${s.tools.bench}.txt") catch { _ => replay.script.EVERY_PAGE.clone() } }
+    let o = match move read {
+        .Ok(o) => o
+        .Err(problem) => return problem.line()
     }
-    if script.len == 0 { return "" }
-    match replay.script.parse(script) {
-        .Ok(steps) => { s.tools.steps = move steps }
-        .Err(line) => return "line $line of the script makes no sense"
+    s.look = o.look
+    for id in o.names { if story_called(id) is .None { return "no component is called \"$id\", see --list" } }
+    if s.review.on {
+        s.review.plan(o.names)
+        s.look = .Light
+        return ""
     }
-    s.tools.start()
+    if !o.names.is_empty() {
+        let to = State.open(o.names[0])
+        s.page = move to.page
+    }
+    let id = s.page.story.id.clone()
+    let script = if o.bench { std.sys.Fs.read_text("apps/pixelbook/bench/$id.txt") catch { _ => replay.script.EVERY_PAGE.clone() } } else { "" }
+    match try o.start(mut s.tools, id, script) {
+        .Ok(_) => ""
+        .Err(problem) => problem.line()
+    }
 }
