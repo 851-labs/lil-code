@@ -9,18 +9,17 @@ priv fn thread_row(s: State, t: Thread, indent: f32, w: f32, p: kit.Palette, mut
     if t.archived { subtitle = PROJECTS[t.project].clone() }
     let picked = s.open == .Some(t.id) && !s.is_fresh()
     let g = v.open_col_ix(t.id.to_u64(), ui.Box { style: v.style(kit.Motion {}.row(ui.Style {})) })
-    kit.sidebar_row(mut v, "row", kit.Row {
+    kit.sidebar_row_keyed(mut v, "row", kit.Row {
         title: t.title.clone(), symbol: if t.remote { "HarnessClaudeCode" } else { "HarnessCodex" }, subtitle, indent, selected: picked, secondary: t.archived
         trailing: if t.remote { "macmini" } else { "laptopcomputer" }, unread: t.status is .Unread, mark: mark.clone(), mark_ink: ink
-    }, w, p, .Open(t.id), .None)
+    }, w, p, .Open(t.id)) { mut v => row_keys(s, .Thread(t.id), mut v) }
     v.on_menu(.ThreadMenu(t.id))
     v.end(move g)
 }
 
-priv fn heading(key: str, title: str, at: u64, shut: bool, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+priv fn heading(s: State, key: str, title: str, at: u64, shut: bool, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let g = v.open_col(key, ui.Box { style: v.style(kit.Motion {}.row(ui.Style {})) })
-    kit.sidebar_row(mut v, "row", kit.Row { title: title.clone(), heading: true }, w, p, .Fold(at), .None)
-    v.describe(if shut { 0u8 } else { ui.EXPANDED }, "")
+    kit.sidebar_row_keyed(mut v, "row", kit.Row { title: title.clone(), heading: true, folds: .Some(!shut) }, w, p, .Fold(at)) { mut v => row_keys(s, .Folder(at), mut v) }
     v.end(move g)
 }
 
@@ -28,20 +27,19 @@ fn sidebar(s: State, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
     let spec = kit.scroll.Spec { over_top: BAR, edge: .Clear, pad: ui.Insets { top: 12.0, bottom: 12.0 } }
     kit.scroll.area(mut v, "threads", p, ui.Box { h: .Fill }, spec) { mut v =>
         v.col("list", ui.Box { style: v.style(kit.Motion {}.card(ui.Style {})) }) { mut v =>
-            heading("pinned", "Pinned", 0, s.folded[0], w, p, mut v)
+            heading(s, "pinned", "Pinned", 0, s.folded[0], w, p, mut v)
             if !s.folded[0] { for t in s.threads { if t.pinned && !t.archived { thread_row(s, t, 0.0, w, p, mut v) } } }
-            heading("projects", "Projects", 1, s.folded[1], w, p, mut v)
+            heading(s, "projects", "Projects", 1, s.folded[1], w, p, mut v)
             for i in 0..PROJECTS.len {
                 if s.folded[1] { break }
                 let g = v.open_col("project $i", ui.Box { style: v.style(kit.Motion {}.row(ui.Style {})) })
                 let shut = s.folded[i + 2]
-                kit.sidebar_row(mut v, "row", kit.Row { title: PROJECTS[i], symbol: "folder" }, w, p, .Fold(i + 2), .None)
-                v.describe(if shut { 0u8 } else { ui.EXPANDED }, "")
+                kit.sidebar_row_keyed(mut v, "row", kit.Row { title: PROJECTS[i], symbol: "folder", folds: .Some(!shut) }, w, p, .Fold(i + 2)) { mut v => row_keys(s, .Folder(i + 2), mut v) }
                 v.end(move g)
                 if shut { continue }
                 for t in s.threads { if !t.pinned && !t.archived && t.project == i { thread_row(s, t, 8.0, w, p, mut v) } }
             }
-            heading("archived", "Archived", 7, s.folded[7], w, p, mut v)
+            heading(s, "archived", "Archived", 7, s.folded[7], w, p, mut v)
             if !s.folded[7] { for t in s.threads { if t.archived { thread_row(s, t, 0.0, w, p, mut v) } } }
         }
     }

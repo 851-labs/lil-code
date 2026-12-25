@@ -22,15 +22,112 @@ fn Desk.wait(mut d: Desk, frames: u64) { for _ in 0..frames { let now = d.scene.
 fn Desk.kind(mut d: Desk, text: str) { d.send(.Commit { text: text.clone() }) }
 fn Desk.enter(mut d: Desk) { d.send(.Key { key: .Enter }) }
 
-test "the composer has the keyboard when the page opens and after New Thread" {
+test "every thread keeps its draft, and the keyboard goes with the one in front" {
     let d = Desk.make()
     d.kind("one")
     assert d.s.composer.editor.text == "one"
     d.say(.New)
     d.wait(30)
-    d.kind(" two")
-    assert d.s.composer.editor.text == "one two"
+    assert d.s.composer.editor.text == ""
+    d.kind("two")
+    d.say(.Open(4))
+    d.wait(4)
+    assert d.s.composer.editor.text == ""
+    d.kind("three")
+    d.say(.Open(1))
+    assert d.s.composer.editor.text == "one"
+    d.kind("!")
+    assert d.s.composer.editor.text == "one!"
+    // Undo belongs to the draft, too.
+    d.send(.Key { key: .Char { ch: 'z' }, mods: ui.Mods { cmd: true } })
+    d.send(.Key { key: .Char { ch: 'z' }, mods: ui.Mods { cmd: true } })
+    assert d.s.composer.editor.text != "one!"
+    d.say(.New)
+    d.wait(4)
+    assert d.s.composer.editor.text == "two"
+    d.enter()
+    d.wait(4)
+    d.say(.New)
+    assert d.s.composer.editor.text == ""
 }
+
+test "a message called back from a thread that is not in front is the next new draft" {
+    let d = Desk.make()
+    d.say(.New)
+    d.kind("Never mind")
+    d.enter()
+    d.wait(12)
+    d.send(.Key { key: .Escape })
+    d.say(.Open(1))
+    d.wait(120)
+    assert d.s.composer.editor.text == ""
+    d.say(.New)
+    assert d.s.composer.editor.text == "Never mind"
+}
+
+fn Desk.press(mut d: Desk, key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) { d.send(.Key { key, mods }); d.wait(2) }
+
+test "arrow keys walk the sidebar, fold it and open what they reach" {
+    let d = Desk.make()
+    let all = d.s.listed()
+    d.say(.Walk(.Thread(all[1]), .Up))
+    d.press(.Down)
+    assert d.s.open == .Some(all[1])
+    assert d.scene.eph.focus == row_id(.Thread(all[1]))
+    // The composer doesn't take the keyboard away.
+    d.press(.Up)
+    assert d.s.open == .Some(all[0])
+    d.press(.Home)
+    assert d.s.cursor == .Some(.Folder(0))
+    d.press(.Left)
+    assert d.s.folded[0]
+    assert d.s.listed()[0] != all[0]
+    d.press(.Right)
+    assert !d.s.folded[0]
+    d.press(.Right)
+    assert d.s.cursor == .Some(.Thread(all[0]))
+    d.press(.Left)
+    assert d.s.cursor == .Some(.Folder(0))
+    d.press(.End)
+    assert d.s.cursor == .Some(.Folder(7))
+}
+
+test "typing in the sidebar goes to a thread by its title" {
+    let d = Desk.make()
+    let all = d.s.listed()
+    d.say(.Walk(.Thread(all[1]), .Up))
+    let last = all[all.len() - 1]
+    let title = d.s.threads[d.s.at(last) ?? 0].title.clone()
+    d.kind(title[0..1].clone())
+    d.kind(title[1..6].clone())
+    assert d.s.open == .Some(last)
+}
+
+test "shortcuts open threads by place and go to the next one" {
+    let d = Desk.make()
+    let all = d.s.listed()
+    d.press(.Char { ch: '2' }, ui.Mods { cmd: true })
+    assert d.s.open == .Some(all[1])
+    d.press(.Down, ui.Mods { cmd: true, opt: true })
+    assert d.s.open == .Some(all[2])
+    d.kind("Send it")
+    d.press(.Enter, ui.Mods { cmd: true })
+    d.wait(2)
+    assert d.s.composer.editor.text == ""
+    assert d.s.threads[d.front()].run != 0
+}
+
+test "only one row of the sidebar is in Tab's way" {
+    let d = Desk.make()
+    let found: u64 = 0
+    let last = ui.Id.none()
+    for _ in 0..40 {
+        d.press(.Tab, ui.Mods { ctrl: true })
+        for stop in d.s.stops() { if d.scene.eph.focus == row_id(stop.at) && d.scene.eph.focus != last { found += 1; last = row_id(stop.at) } }
+    }
+    assert found == 1
+}
+
 
 fn Desk.front(d: Desk) -> u64 { d.s.front() ?? 999 }
 /// How many frames pass until nothing asks for another, up to `most`.
@@ -147,8 +244,29 @@ test "a patch breaks after a word, never after its sign or indentation" {
     assert breaks("abcdef", 3, 2).len() == 3
 }
 
-test "a wide inspector leaves room for the conversation" {
-    let (side, info) = fit(1000.0, kit.PaneWidth { size: 254.0, usual: 254.0 }, kit.PaneWidth { size: 500.0, min: 280.0, max: 560.0, usual: 360.0 })
-    assert side.size == 254.0
-    assert info.size == 306.0
+const SIDE: kit.PaneWidth = kit.PaneWidth { size: 254.0, usual: 254.0 }
+const INFO: kit.PaneWidth = kit.PaneWidth { size: 360.0, min: 280.0, max: 560.0, usual: 360.0 }
+
+/// The widths of the sidebar, the conversation and the inspector.
+fn shares(w: f32, side: bool, info: bool) -> (f32, f32, f32) {
+    let (a, b) = fit(w, kit.PaneWidth { open: side, ..SIDE }, kit.PaneWidth { open: info, ..INFO })
+    (a.target(), w - a.target() - b.target(), b.target())
+}
+
+test "panes give way to the conversation in a narrow window" {
+    assert shares(1200.0, true, true) == (254.0, 586.0, 360.0)
+    assert shares(1040.0, true, true) == (254.0, 478.0, 308.0)
+    assert shares(900.0, true, true) == (0.0, 540.0, 360.0)
+    assert shares(900.0, true, false) == (254.0, 646.0, 0.0)
+    assert shares(800.0, true, true) == (0.0, 460.0, 340.0)
+    assert shares(800.0, true, false) == (254.0, 546.0, 0.0)
+}
+
+test "in a narrow window the sidebar and the inspector take turns" {
+    let d = Desk.make()
+    d.say(.Wide(800.0))
+    d.say(.Toggle(.Side))
+    assert d.s.side.open && !d.s.info.open
+    d.say(.Toggle(.Info))
+    assert d.s.info.open && !fit(800.0, d.s.side, d.s.info).0.open
 }

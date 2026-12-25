@@ -78,7 +78,8 @@ pub struct FilePanel {
 }
 
 /// One request from `on`: what the host needs, and what each answer sends.
-struct HostAsk { kind: ui.AskKind, wire: std.bytes.Bytes, choices: ui.engine.Choices }
+/// `from` is the node a menu opens at, when it isn't the control that asked.
+struct HostAsk { kind: ui.AskKind, wire: std.bytes.Bytes, choices: ui.engine.Choices, from: Option<ui.Id> = .None }
 
 @derive(Copy, Eq)
 enum AskKind { Popup(ui.MenuStyle), Bar, Alert, Files, Pick(u32) }
@@ -95,6 +96,13 @@ pub fn Cmds.context_menu<Msg>(mut c: ui.Cmds<Msg>, move menu: ui.Menu<Msg>) { c.
 
 /// Opens `menu` under the control that sent this message.
 pub fn Cmds.pull_down<Msg>(mut c: ui.Cmds<Msg>, move menu: ui.Menu<Msg>) { c.ask_menu(.Popup(.PullDown), move menu) }
+
+/// Opens `menu` under the node `at`, for a command that the menu bar or a shortcut sent.
+pub fn Cmds.pull_down_at<Msg>(mut c: ui.Cmds<Msg>, at: ui.Id, move menu: ui.Menu<Msg>) {
+    let n = c.asks.len()
+    c.pull_down(move menu)
+    if c.asks.len() > n { c.asks[n].from = .Some(at) }
+}
 
 /// Opens `menu` over the control that sent this message, its checked item in place of the label.
 pub fn Cmds.pop_up<Msg>(mut c: ui.Cmds<Msg>, move menu: ui.Menu<Msg>) { c.ask_menu(.Popup(.PopUp), move menu) }
@@ -343,13 +351,13 @@ fn take_asks<Msg>(mut w: ui.Scene<Msg>, mut sink: ui.Cmds<Msg>) {
     for ask in move asks {
         w.menus.token += 1u32
         let token = w.menus.token
-        let ui.HostAsk { kind, wire, choices } = ask
+        let ui.HostAsk { kind, wire, choices, from } = ask
         let offer = Offer.take(move choices, mut msgs)
         match kind {
             .Popup(style) => {
                 // One menu at a time: a second one would close the first without an answer.
                 if w.menus.popup is .Some(_) { continue }
-                let owner = match w.menus.trigger { .Some(id) => id, .None => w.eph.focus }
+                let owner = from ?? match w.menus.trigger { .Some(id) => id, .None => w.eph.focus }
                 w.menus.owner = owner
                 w.menus.popup_token = token
                 w.menus.popup = .Some(move offer)

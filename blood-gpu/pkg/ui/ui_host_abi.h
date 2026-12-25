@@ -69,7 +69,7 @@
 #define UI_EV_REOPEN      19u
 // Selects a and up to b, in UTF-16 units, in the text area that has the keyboard: what an input
 // method or a screen reader asks for before it types over a range.
-#define UI_EV_SELECT      20u
+#define UI_EV_SELECT      21u
 // UI_EV_COMMIT mods bit: set when active marked/preedit text preceded the commit.
 // UI_MOD_REPEAT (16u, disjoint from UI_COMMIT_COMPOSED) is set instead when an uncomposed
 // commit came from OS key auto-repeat; the two flags are never combined.

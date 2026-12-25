@@ -70,6 +70,8 @@ fn draw(s: State, mut v: ui.View<Msg>) {
 }
 
 fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    // The Morph page has a menu bar of its own. The others share the one of the Menus page.
+    let back = false
     match move msg {
         .Open(page) => { s.page = page; if page is .Morph { cmds.send(.Morph(.Start)) } }
         .ToggleHud => s.tools.toggle_hud()
@@ -81,10 +83,11 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .Motion(m) => cmds.scope(|move m: pixelbook.motion.Msg| -> Msg { .Motion(move m) }) { mut c => pixelbook.motion.on(mut s.motion, move m, mut c) }
         .Morph(m) => cmds.scope(|move m: pixelbook.morph.Msg| -> Msg { .Morph(move m) }) { mut c =>
             pixelbook.morph.on(mut s.morph, move m, mut c)
-            if s.morph.leave { s.morph.leave = false; s.page = .Materials }
+            if s.morph.leave { s.morph.leave = false; s.page = .Materials; back = true }
         }
         .Scrolling(m) => cmds.scope(|move m: pixelbook.scrolling.Msg| -> Msg { .Scrolling(move m) }) { mut c => pixelbook.scrolling.on(mut s.scrolling, move m, mut c) }
     }
+    if back { cmds.send(.Menus(.Start)) }
     move cmds
 }
 
@@ -158,8 +161,7 @@ priv fn configure(mut s: State, args: Vec<str>) -> str needs { std.sys.Fs } {
 /// Brings the open window into the state that the command line asks for.
 priv fn start(mut s: State, mut sh: ui.Window, mut scene: ui.Scene<Msg>, args: Vec<str>) needs { ui.WindowHost } {
     let _ = sh.set_appearance(s.look)
-    ui.dispatch_with(mut scene, mut s, .Menus(.Start), framed, on)
-    if s.page is .Morph { ui.dispatch_with(mut scene, mut s, .Morph(.Start), framed, on) }
+    ui.dispatch_with(mut scene, mut s, if s.page is .Morph { .Morph(.Start) } else { .Menus(.Start) }, framed, on)
     if s.materials.tour { ui.dispatch_with(mut scene, mut s, .Materials(.Step), framed, on) }
     for i in 0..args.len() {
         let value = if i + 1 < args.len() { args[i + 1].clone() } else { "" }
