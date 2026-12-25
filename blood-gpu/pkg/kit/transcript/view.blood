@@ -457,8 +457,12 @@ priv fn draw_thumb(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan) {
     let .Some(t) = plan.thumb(s, g.now, v.scrollers_take_room) else { return }
     // It waits, fades and widens by itself. Under the pointer it rests.
     if !v.scrollers_take_room && s.bar is .Some(b) && (b.leave_ns != 0 || b.busy(g.now)) { v.keep_moving() }
+    // A group of its own: a container paints before its children, and the rows are already in.
+    let over = open_at(mut v, "scroller", 0.0, 0.0)
+    v.decorative()
     let _ = v.paint_rect(ui.PaintRect { at: t.track, fill: kit.scroll.track_ink(g.p).scale_alpha(t.alpha * t.wide), radius: t.track.w / 2.0 })
     let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(t.track.x, t.y, t.track.w, t.h), fill: kit.scroll.knob_ink(g.p).scale_alpha(t.alpha), radius: t.track.w / 2.0 })
+    v.end(move over)
 }
 
 /// The button that goes back to the end.

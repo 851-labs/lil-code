@@ -229,12 +229,12 @@ priv fn results(p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
 priv fn facts(s: State, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
     v.col("in", ui.Box { gap: 10.0, style: v.style(ui.Style { pad: ui.Insets { left: 16.0, top: 60.0, right: 16.0, bottom: 16.0 } }) }) { mut v =>
         heading("h", "Open threads", p, mut v)
-        v.col("open", ui.Box { style: v.style(m.card(ui.Style { radius: 8.0, squircle: true, bg: .Some(p.fill), clip_children: true })) }) { mut v =>
+        v.col("open", ui.Box { style: v.style(m.card(ui.Style { radius: 8.0, squircle: true, bg: .Some(p.tone(0.06)), clip_children: true })) }) { mut v =>
             let none = true
             for t in s.threads {
                 if !t.open { continue }
                 none = false
-                let g = v.open_row_ix(t.id.to_u64(), ui.Box { h: .Fixed(30.0), align: .Center, gap: 8.0, style: v.style(m.row(ui.Style { bg: .Some(ui.Color.clear()), lift_bg: .Some(kit.raised(p, p.under_page)), radius: 8.0, squircle: true, pad: ui.Insets.xy(10.0, 0.0) })) })
+                let g = v.open_row_ix(t.id.to_u64(), ui.Box { h: .Fixed(30.0), align: .Center, gap: 8.0, style: v.style(m.row(ui.Style { bg: .Some(p.tone(0.06)), lift_bg: .Some(kit.raised(p, p.tone(0.06))), radius: 8.0, squircle: true, pad: ui.Insets.xy(10.0, 0.0) })) })
                 v.text_box("t", TITLES[(t.id % 12u32).to_u64()], .Fill, .Fixed(15.0), v.style(ui.Style { color: .Some(p.label), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
                 kit.button(mut v, "x", "Remove", kit.Button {}, p, .Remove(t.id))
                 v.end(move g)

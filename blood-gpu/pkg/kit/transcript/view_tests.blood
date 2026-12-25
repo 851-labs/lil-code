@@ -25,6 +25,13 @@ fn Desk.coast(mut d: Desk, dy: f32) { d.send(.Wheel { x: 500.0, y: 300.0, dy, pr
 fn Desk.thumb(mut d: Desk) -> Option<Thumb> { let plan = d.plan(); let t = plan.thumb(d.view, d.scene.now_ns, false); plan.finish(mut d.scene.slab.v); t }
 fn Desk.click(mut d: Desk, x: f32, y: f32) { d.send(.Move { x, y }); d.send(.Down { x, y }); d.send(.Up { x, y }) }
 
+/// How many scroller knobs the last frame painted.
+fn Desk.knobs(d: Desk) -> u64 {
+    let n: u64 = 0
+    for it in d.scene.slab.v.decl.paints { if it.mark.at.w == ui.engine.BAR_THIN && it.mark.at.x > W - 20.0 && it.mark.at.h > 20.0 && it.mark.fill == kit.scroll.knob_ink(kit.palette(true)) { n += 1 } }
+    n
+}
+
 fn talk(n: u64) -> State {
     let s = State {}
     for i in 0..n / 2 { s.push(Row.prompt("Question $i")); s.push(Row.reply("Answer $i has **some** words.\n\nAnd a second paragraph.")) }
@@ -131,8 +138,9 @@ test "fingers catch the page while it moves" {
 
 test "the scroller goes by itself, and widens under the pointer" {
     let d = Desk.of(talk(400))
+    let before = d.knobs()
     d.wheel(-300.0)
-    assert d.view.bar is .Some(_)
+    assert d.view.bar is .Some(_) && before == 0 && d.knobs() == 1
     d.wait(60)
     assert d.thumb() is .None && !d.scene.wants_frame_now()
     d.wheel(-300.0)
