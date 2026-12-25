@@ -35,19 +35,20 @@ fn paint_body<Msg>(mut v: ui.View<Msg>, g: Ground, s: State, row: Row, index: u6
     let piece = doc.pieces[b.piece]
     let value = doc.piece_text(piece)
     let picked = chosen(g, index, piece)
-    let from: u64 = if low > y { ((low - y) / b.pitch).to_u64() } else { 0 }
+    let from: u64 = if low > y { ((low - y) / (b.pitch + b.more)).to_u64() } else { 0 }
     for l in from..b.lines {
-        let top = y + l.to_f32() * b.pitch
+        let top = y + b.top(l)
+        if top + b.pitch + b.more < low { continue }
         if top > high { return }
         let line = b.text.lines[l]
         // A line that is only half out from under an edge is half there.
-        let seen = std.num.clamp((b.until - b.y) / b.pitch - l.to_f32(), 0.0, 1.0)
+        let seen = std.num.clamp((b.until - b.y - b.top(l)) / b.pitch, 0.0, 1.0)
         let left = x + b.inset(l)
         if picked is .Some((start, end)) { paint_selection(mut v, g, b, value, piece, line, l, start, end, left, x, top) }
         for r in line.first.to_u64()..line.last.to_u64() {
             let run = b.text.runs[r]
             let span = piece.spans[run.span.to_u64()]
-            paint_run(mut v, g, s, row, index, b, value, piece, line, run, span, left, top, picked, seen)
+            paint_run(mut v, g, s, row, index, b, value, piece, line, run, span, left, y + b.base(l), y + b.exact_base(l), picked, seen)
         }
     }
 }
@@ -58,12 +59,11 @@ priv fn paint_selection<Msg>(mut v: ui.View<Msg>, g: Ground, b: Body, value: str
     // A selection that goes on reaches the edge, as it does in a text view.
     let on = end > line.end && (l + 1 < b.lines || end > piece.end - piece.start) && b.align == 0.0
     let z = if on { std.f32.max(edge + b.w, left + line.w) } else if end >= line.end { left + line.w } else { left + v.rich_x(b.text, value, piece.spans, line, end) }
-    if z > a { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(a, top, z - a, b.pitch), fill: g.select }) }
+    if z > a { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(a, top, z - a, b.top(l + 1) - b.top(l)), fill: g.select }) }
 }
 
-priv fn paint_run<Msg>(mut v: ui.View<Msg>, g: Ground, s: State, row: Row, index: u64, b: Body, value: str, piece: Piece, line: ui.RichLine, run: ui.RichRun, span: ui.RichSpan, left: f32, top: f32, picked: Option<(u32, u32)>, seen: f32) {
+priv fn paint_run<Msg>(mut v: ui.View<Msg>, g: Ground, s: State, row: Row, index: u64, b: Body, value: str, piece: Piece, line: ui.RichLine, run: ui.RichRun, span: ui.RichSpan, left: f32, base: f32, exact: f32, picked: Option<(u32, u32)>, seen: f32) {
     let x = left + run.x
-    let base = top + b.baseline
     let color = if seen < 1.0 { ink_of(span.mark).color(g.p).scale_alpha(seen) } else { ink_of(span.mark).color(g.p) }
     let newest = row.births.len()
     let start = piece.start + run.start
@@ -74,7 +74,7 @@ priv fn paint_run<Msg>(mut v: ui.View<Msg>, g: Ground, s: State, row: Row, index
         let up = std.f32.ceil(kit.BODY * ASCENT)
         let shade = if settled { seen } else { seen * shade_at(row, end - 1, g.now) }
         let under = if picked is .Some((a, z)) && a <= run.start && z >= run.end { g.select } else { g.p.content }
-        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x - 2.0, std.f32.round(base) - up, run.w + 4.0, 16.0), fill: ui.Color.over_srgb(under, g.p.ink(1.0), 0.09 * shade), radius: 5.0 })
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x - 2.0, exact - up, run.w + 4.0, 16.0), fill: ui.Color.over_srgb(under, g.p.ink(1.0), 0.09 * shade), radius: 5.0 })
     }
     if span.mark & MARK_STRIKE != 0 { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, std.f32.round(base) - 4.0, run.w, 1.0), fill: color }) }
     if link_of(span.mark) is .Some(link) && s.hover == (Hover.Link { row: index, link }) {

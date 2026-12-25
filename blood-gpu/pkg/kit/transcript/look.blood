@@ -55,9 +55,14 @@ fn heading_size(level: u64) -> f32 {
     kit.BODY + (match level { 1 => 6.0, 2 => 3.0, 3 => 2.0, 4 => 1.0, _ => 0.0 })
 }
 
-/// How tall one line of prose is, and where its baseline sits from the top.
+/// How tall a line of prose is, and where its baseline sits from the top.
 fn line_height(size: f32) -> f32 { size * (ASCENT + DESCENT) + LEADING }
 fn prose_baseline(size: f32) -> f32 { line_height(size) / 2.0 + size * (CAP + X_HEIGHT) / 4.0 }
+/// How much taller TextKit makes a line with the code font or a heading's font in it: those come without
+/// a leading of their own, and it rounds their height to whole points.
+fn rounded_more(size: f32) -> f32 { std.f32.max(0.0, std.f32.round(size * ASCENT) + std.f32.round(size * DESCENT) - size * (ASCENT + DESCENT)) }
+/// The baseline of a line of work or a status, in a row `h` tall.
+fn row_baseline(h: f32) -> f32 { h / 2.0 + 4.5 }
 /// Code lines keep their extra space above the glyphs.
 fn code_baseline() -> f32 { CODE_LINE - 3.0 }
 

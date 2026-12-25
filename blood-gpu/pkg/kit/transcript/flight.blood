@@ -198,7 +198,7 @@ priv fn draw_flight(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, shown:
         let line = b.text.lines[k]
         let i = line.start.to_u64()
         let end = line.end.to_u64()
-        let end_y = to.y + b.y + k.to_f32() * b.pitch + b.baseline
+        let end_y = to.y + b.y + b.base(k)
         while i < end {
             while i < end && (bytes[i] == 32 || bytes[i] == 9) { i += 1 }
             if i >= end { break }

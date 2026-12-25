@@ -17,6 +17,9 @@ struct Body {
     until: f32 = 1.0e9
     pitch: f32
     baseline: f32
+    /// The lines TextKit makes `more` taller, a bit for each of the first 64.
+    tall: u64 = 0
+    more: f32 = 0.0
     align: f32 = 0.0
     /// How much further in the lines after the first one are.
     hang: f32 = 0.0
@@ -26,7 +29,29 @@ struct Body {
 }
 /// Where line `l` of it starts, from its left edge.
 fn Body.inset(b: Body, l: u64) -> f32 { if l > 0 { b.hang } else { 0.0 } + (b.w - b.text.lines[l].w) * b.align }
-fn Body.height(b: Body) -> f32 { b.lines.to_f32() * b.pitch }
+fn Body.height(b: Body) -> f32 { b.top(b.lines) }
+/// Where line `l` and its baseline are, from its top.
+fn Body.top(b: Body, l: u64) -> f32 {
+    let before = if l >= 64 { b.tall } else { b.tall & ((1u64 << l) - 1) }
+    l.to_f32() * b.pitch + before.popcount().to_f32() * b.more
+}
+fn Body.exact_base(b: Body, l: u64) -> f32 { b.top(l) + b.baseline + if l < 64 && (b.tall >> l) & 1 == 1 { b.more / 2.0 } else { 0.0 } }
+/// TextKit puts glyphs on the next pixel down, counted from the top of the text.
+fn Body.base(b: Body, l: u64) -> f32 { std.f32.ceil((b.y + b.exact_base(l)) * 2.0 - 0.02) / 2.0 - b.y }
+
+/// The lines of `t` that come out taller: all of them in a heading's font, or those with code in them.
+/// The last line of a text is not one of them.
+priv fn taller_lines(t: ui.RichText, piece: Piece, heading: bool, ends: bool) -> u64 {
+    let n = t.lines.len()
+    let out: u64 = 0
+    for l in 0..std.num.min(64, if ends { n - 1 } else { n }) {
+        let line = t.lines[l]
+        let on = heading
+        for r in line.first.to_u64()..line.last.to_u64() { if piece.spans[t.runs[r].span.to_u64()].mark & MARK_CHIP != 0 { on = true } }
+        if on { out |= 1u64 << l }
+    }
+    out
+}
 
 /// A panel around code.
 @derive(Copy) struct Panel { block: u64, body: u64, y: f32, h: f32, key: u64, wrapped: bool, most: f32 }
@@ -124,9 +149,11 @@ priv fn lay_blocks<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, doc: Do
         let key = mix(id, i)
         match b.kind {
             .Prose { size } => {
+                // The text goes on up to the next panel of code.
+                let ends = i + 1 == to || doc.blocks[i + 1].kind is .Code { .. }
                 let (k, t) = text_for(mut v, doc, key, b.first, w - b.indent)
                 let lines = written(t, doc.pieces[b.first].start, limit)
-                let body = Body { block: i, piece: b.first, key: k, x: x + b.indent, y: at, w: w - b.indent, pitch: line_height(size), baseline: prose_baseline(size), lines, text: move t }
+                let body = Body { block: i, piece: b.first, key: k, x: x + b.indent, y: at, w: w - b.indent, pitch: line_height(size), baseline: prose_baseline(size), tall: taller_lines(t, doc.pieces[b.first], b.heading, ends), more: rounded_more(size), lines, text: move t }
                 at += body.height()
                 shown.bodies.push(move body)
             }
@@ -150,8 +177,6 @@ priv fn lay_blocks<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, doc: Do
             .Table { columns } => { at = lay_table(mut v, mut shown, doc, i, key, columns.view_of(), x, at, w, limit) }
             .Rule => {
                 let line = line_height(kit.BODY)
-                // The line sits a little low in its paragraph.
-                at += 1.5
                 shown.marks.push(Mark { x: x + b.indent, y: std.f32.floor(at + line / 2.0), w: w - b.indent, h: 1.0 })
                 at += line
             }
@@ -257,13 +282,12 @@ priv fn lay_table<Msg>(mut v: ui.View<Msg>, mut shown: Shown, doc: Doc, i: u64, 
             let (k, t) = text_for(mut v, doc, mix(key, first + c), first + c, width)
             let align: f32 = match columns[c] { .Center => 0.5, .Right => 1.0, _ => 0.0 }
             let lines = t.lines.len()
-            let body = Body { block: i, piece: first + c, key: k, x: left, y: at, w: width, pitch: line_height(kit.BODY), baseline: prose_baseline(kit.BODY), align, lines, text: move t }
+            let body = Body { block: i, piece: first + c, key: k, x: left, y: at, w: width, pitch: line_height(kit.BODY), baseline: prose_baseline(kit.BODY), tall: taller_lines(t, doc.pieces[first + c], r == 0 || c == 0, false), more: rounded_more(kit.BODY), align, lines, text: move t }
             tall = std.f32.max(tall, body.height())
             shown.bodies.push(move body)
             left += width + fit[c * 2 + 1]
         }
-        // Rows are whole points tall.
-        at += std.f32.ceil(tall)
+        at += tall
         if r > 0 { at += 9.0 }
         if r + 1 < rows { shown.marks.push(Mark { x, y: at, w, h: 1.0, faint: r > 0 }); at += 1.0 }
     }
@@ -300,7 +324,9 @@ priv fn lay_lines<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, doc: Doc
             if !detail { y += if i > from { 15.0 - 5.0 * std.f32.max(0.0, indented) } else if first_gap { 15.0 } else { 0.0 } }
             let x = if line.leads { 22.0 } else if detail { if line.child { 48.0 } else { 24.0 } } else { 0.0 }
             let start = shown.bodies.len()
-            let end = lay_blocks(mut v, s, mut shown, doc, line.first, line.last, x, base + top + y + if line.leads { 1.0 } else { 0.0 }, w - x, std.u32.MAX) - base - top - if line.leads { 3.0 } else { 0.0 }
+            let from_y = base + top + y
+            let tall = lay_blocks(mut v, s, mut shown, doc, line.first, line.last, x, from_y + if line.leads { 1.0 } else { 0.0 }, w - x, std.u32.MAX) - from_y - if line.leads { 3.0 } else { 0.0 }
+            let end = y + std.f32.ceil(tall - 0.01)
             shown.spots.push(Spot { line: i, y, h: end - y, first: start, last: shown.bodies.len() })
             y = end
             indented = if line.child { 1.0 } else { 0.0 }
@@ -571,8 +597,9 @@ priv fn Plan.nearest(plan: Plan, x: f32, y: f32) -> Option<(u64, u64, u64)> {
             let d = dy * 1000.0 + dx
             if d < score {
                 score = d
-                let line = std.num.clamp((y - top) / b.pitch, 0.0, (b.lines - 1).to_f32())
-                best = .Some((r, i, line.to_u64()))
+                let line = std.num.clamp((y - top) / b.pitch, 0.0, (b.lines - 1).to_f32()).to_u64()
+                while line > 0 && y - top < b.top(line) { line -= 1 }
+                best = .Some((r, i, line))
             }
         }
     }
@@ -593,8 +620,8 @@ fn Plan.hit<Msg>(plan: Plan, mut v: ui.View<Msg>, s: State, x: f32, y: f32) -> O
     let left = plan.f.x + b.x - b.slide + b.inset(l)
     let value = doc.piece_text(piece)
     let at = v.rich_offset(b.text, value, piece.spans, line, x - left)
-    let top = shown.y + shown.gap + b.y + l.to_f32() * b.pitch
-    let inside = y >= top && y < top + b.pitch && x >= left - 2.0 && x <= left + line.w + 2.0
+    let top = shown.y + shown.gap + b.y + b.top(l)
+    let inside = y >= top && y < top + b.pitch + b.more && x >= left - 2.0 && x <= left + line.w + 2.0
     let over: Hover = if inside { .Text } else { .Nothing }
     if inside {
         for run in line.first.to_u64()..line.last.to_u64() {
