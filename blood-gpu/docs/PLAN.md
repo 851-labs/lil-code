@@ -43,7 +43,7 @@
 - Morph has no Back and Forward, no renaming and no real command palette: Command-K opens a menu. Links only say that they don't open, and Read Aloud is left out.
 - Tab goes through every control, whatever Keyboard Navigation in System Settings says.
 - The Motion page has no soft edge under its toolbar, and its rows clip their content while they grow, which the fade hides.
-- Glass is above the Metal view, so the soft edge can't blur a glass panel that scrolls under a toolbar.
+- Glass is above the Metal view, so the soft edge can't blur a glass panel that scrolls under a toolbar. The panel ends at the toolbar instead.
 - The caret also blinks in a window that isn't in front.
 - A surface that macOS doesn't hand over in time is asked for again in the next frame. That has not been seen in a run.
 - In the Morph bench about 10 of 1,080 frames come late, a few because their own work takes longer than a refresh at 120 Hz.

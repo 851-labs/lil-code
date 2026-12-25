@@ -5,7 +5,7 @@ namespace kit.scroll.tests
 const MS: u64 = 1_000_000
 
 @derive(Copy, Eq) enum Msg { Tap, Grow }
-@derive(Copy) struct App { taps: u64 = 0, tall: f32 = 2000.0, nested: bool = false, axes: kit.scroll.Axes = .Down, over: f32 = 0.0, cover: bool = false, grows: bool = false }
+@derive(Copy) struct App { taps: u64 = 0, tall: f32 = 2000.0, nested: bool = false, axes: kit.scroll.Axes = .Down, over: f32 = 0.0, cover: bool = false, grows: bool = false, glass: bool = false }
 
 fn draw(a: App, mut v: ui.View<Msg>) {
     v.stack("root", ui.Box { h: .Fill }) { mut v =>
@@ -16,6 +16,7 @@ fn draw(a: App, mut v: ui.View<Msg>) {
                 kit.scroll.area(mut v, "list", kit.palette(true), ui.Box { h: .Fixed(100.0) }, kit.scroll.Spec {}) { mut v => v.spacer("rows", .Fill, .Fixed(400.0)) }
                 kit.scroll.area(mut v, "code", kit.palette(true), ui.Box { h: .Fixed(60.0) }, kit.scroll.Spec { axes: .Across }) { mut v => v.spacer("line", .Fixed(900.0), .Fixed(30.0)) }
             }
+            if a.glass { v.glass_panel("glass", 7, ui.Box { h: .Fixed(100.0) }, 8.0) { mut v => v.spacer("word", .Fill, .Fixed(100.0)) } }
             v.spacer("tall", if a.axes is .Down { .Fill } else { .Fixed(1000.0) }, .Fixed(a.tall - 200.0))
             v.button("last", "Last", if a.grows { Msg.Grow } else { .Tap })
             v.spacer("end", .Fill, .Fixed(170.0))
@@ -297,6 +298,17 @@ test "the edge under a bar shows only once there is content under it" {
     // The blur is as tall as the bar and its hairline lies just past it.
     let (blur, line) = (r.w.slab.shown.presented[i + 1], r.w.slab.shown.presented[i + 2])
     assert blur.h == 52.0 && line.y == 52.0 && line.h == 0.5
+}
+
+test "glass ends at the bar it scrolls under, with what is on it" {
+    let r = rig(App { over: 52.0, glass: true })
+    let word = (r.w.slab.v.decl.find(page().child("glass").child("on").child("word")) ?? 0).to_u64()
+    r.pad(100.0, 100.0, 0.0, 0.0 - 40.0, .Began, .None)
+    assert r.w.slab.shown.surfaces[0].rect.y == 12.0 && r.w.slab.shown.surfaces[0].clip.y == 52.0
+    assert r.w.slab.shown.clip[word].y == 52.0
+    // Wholly under the bar it is gone.
+    r.pad(100.0, 100.0, 0.0, 0.0 - 70.0, .Changed, .None)
+    assert !r.w.slab.shown.surfaces[0].visible
 }
 
 test "a mouse wheel eases and stays with the view it started on" {
