@@ -29,6 +29,15 @@ fn Section.of(story: Story, variant: u64) -> Section {
 }
 fn Section.resettable(s: Section) -> bool { s.live.example().resettable }
 
+/// A card is at least this tall.
+const CARD_LEAST: f32 = 100.0
+/// Keeps something `h` tall on a whole point in the middle of a short card: the upper one, when there
+/// are two. Call it where that was drawn, in the same stack.
+pub fn on_a_point<Msg>(mut v: ui.View<Msg>, h: f32) {
+    let above = (CARD_LEAST - h) / 2.0
+    if above > 24.0 && above != above.floor() { v.rect("point", ui.Box { w: .Fixed(0.0), h: .Fixed(CARD_LEAST - above.floor() * 2.0) }) }
+}
+
 /// The node an example draws in, under its section.
 fn live_id(section: ui.Id, wide: bool) -> ui.Id {
     let sample = section.child("frame").child("in").child("sample")
@@ -52,7 +61,7 @@ fn Section.draw(s: Section, name: str, style: Style, w: f32, available: f32, bar
     let title = if bare || name == "Default" { "" } else { name.clone() }
     let own = e.resettable && s.code is .None && title != ""
     heading(s, title, own, w, p, mut v)
-    if e.note != "" { v.text_box("note", e.note, .Fill, .Hug, v.style(ui.Style { color: .Some(p.secondary), font: ui.Font.sized(kit.BODY, ui.FACE_REGULAR), pad: ui.Insets { top: 5.0 } })) }
+    if e.note != "" { v.text_box("note", e.note, .Fill, .Hug, v.style(ui.Style { color: .Some(p.secondary), font: ui.Font.sized(kit.BODY, ui.FACE_REGULAR), pad: ui.Insets { left: 2.0, top: 5.0, right: 2.0 } })) }
     if title != "" || e.note != "" { v.rect("space", ui.Box { h: .Fixed(14.0) }) }
 
     let pad: f32 = if style is .Card { if w < 580.0 { 16.0 } else { 24.0 } } else { 0.0 }
@@ -72,7 +81,7 @@ fn Section.draw(s: Section, name: str, style: Style, w: f32, available: f32, bar
         dots_around(whole, ui.Rect.new(left + c.x, pad + c.y, c.w, c.h), v.style(ui.Style { gradient: .Some(dots) }), mut v)
     }
     let parts = v.open_col("in", ui.Box {})
-    v.col("sample", ui.Box { min_h: if style is .Card { 100.0 } else { 0.0 }, justify: .Center, pad: ui.Insets { left, top: pad, bottom: pad }, style: ground }) { mut v =>
+    v.col("sample", ui.Box { min_h: if style is .Card { CARD_LEAST } else { 0.0 }, justify: .Center, pad: ui.Insets { left, top: pad, bottom: pad }, style: ground }) { mut v =>
         if e.scrolls() {
             kit.scroll.area(mut v, "wide", p, ui.Box { w: .Fixed(seen), h: if area.h > 0.0 { .Fixed(area.h) } else { .Hug } }, kit.scroll.Spec { axes: .Across }) { mut v => live(s, p, area, mut v) }
         } else { live(s, p, area, mut v) }
