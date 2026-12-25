@@ -2,18 +2,25 @@
 /// F12, or --demo, plays a script that types, wraps, selects, sends and stops.
 namespace pixelbook.composer
 
-pub enum Msg { Live(kit.composer.Msg), Still(kit.composer.Msg), Demo(u64) }
+pub enum Msg { Live(kit.composer.Msg), Still(kit.composer.Msg), Demo(u64), Choose(kit.composer.Picker, u64) }
 
 pub struct State {
     live: kit.composer.State = kit.composer.State {}
     primary: kit.composer.Primary = .Send
-    open: Option<kit.composer.Picker> = .None
+    access: u64 = 2
+    harness: u64 = 0
+    model: u64 = 0
     /// The last message, shown where the transcript would be.
     last: str = ""
     script: bool = false
 }
 
 const SCRIPT: str = "Look at the failing checkout test and tell me what changed since Friday. The nightly run started timing out after the queue moved to the new workers, and only the slow lane is affected."
+
+const ACCESS: [str; 3] = ["No project access", "Read only", "Ask before edits and commands"]
+const ACCESS_SYMBOLS: [str; 3] = ["lock", "eye", "checkmark.shield"]
+const HARNESSES: [str; 2] = ["Claude Code · Subscription", "Codex · Subscription"]
+const MODELS: [str; 3] = ["Opus 4.5", "Sonnet 4.5", "Haiku 4.5"]
 
 fn pick(title: str, short: str, symbol: str) -> kit.composer.Pick { kit.composer.Pick { title: title.clone(), short: short.clone(), symbol: symbol.clone() } }
 
@@ -53,7 +60,24 @@ pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     }
 }
 
-fn live_setup(s: State) -> kit.composer.Setup { kit.composer.Setup { primary: s.primary, open: s.open, ..setup() } }
+fn live_setup(s: State) -> kit.composer.Setup { kit.composer.Setup { 
+        primary: s.primary, harness: pick(HARNESSES[s.harness], "", "terminal"), model: .Some(pick("Anthropic · ${MODELS[s.model]}", MODELS[s.model], "cpu"))
+        access: .Some(pick(ACCESS[s.access], if s.access == 2 { "Ask to edit or run" } else { "" }, ACCESS_SYMBOLS[s.access])), ..setup()
+     } }
+
+/// The menu of a picker. macOS draws it.
+fn menu(s: State, which: kit.composer.Picker) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    match which {
+        .Access => for i in 0..ACCESS.len() { m.item(ACCESS[i], .Choose(which, i)); m.symbol(ACCESS_SYMBOLS[i]); m.checked(i == s.access) }
+        .Harness => for i in 0..HARNESSES.len() { m.item(HARNESSES[i], .Choose(which, i)); m.symbol("terminal"); m.checked(i == s.harness) }
+        .Model => {
+            m.header("Anthropic")
+            for i in 0..MODELS.len() { m.item(MODELS[i], .Choose(which, i)); m.checked(i == s.model) }
+        }
+    }
+    m
+}
 
 fn act(mut s: State, move a: ui.AreaAct, mut cmds: ui.Cmds<Msg>) {
     let _ = cmds.scope(|move m: ui.AreaMsg| -> Msg { .Live(.Edit(move m)) }) { mut c => s.live.editor.on(ui.AreaMsg { act: move a }, mut c) }
@@ -83,10 +107,11 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             match out {
                 .Send => { s.last = kit.composer.sent(mut s.live); s.primary = .Stop }
                 .Stop => { s.primary = .Send }
-                .Open(which) => { s.open = if s.open == .Some(which) { .None } else { .Some(which) } }
+                .Open(which) => cmds.pop_up(menu(s, which))
                 _ => ()
             }
         }
+        .Choose(which, i) => match which { .Access => { s.access = i }, .Harness => { s.harness = i }, .Model => { s.model = i } }
         .Still(_) => ()
         .Demo(n) => {
             let wait = play(mut s, n, mut cmds)

@@ -36,8 +36,8 @@ pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
         v.row("bar", ui.Box { h: .Fixed(TOOLBAR), align: .Center, pad: ui.Insets { left: 16.0, top: 0.0, right: 16.0, bottom: 0.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
             text(mut v, "name", "Scrolling", kit.BODY, p.label)
             v.spacer("gap", .Fill, .Fixed(1.0))
-            v.glass_panel("start", 80, ui.Box { w: .Fixed(72.0), h: .Fixed(36.0) }, 18.0) { mut v =>
-                v.button_box("go", "To top", .Fill, .Fill, v.style(ui.Style { radius: 18.0, text_align: .Some(.Center), color: .Some(p.label), font: ui.Font.sized(kit.BODY, ui.FACE_REGULAR) }), .Go { key: page(), to: .Start })
+            v.glass_panel("start", 80, ui.Box { w: .Fixed(36.0), h: .Fixed(36.0) }, 18.0) { mut v =>
+                kit.icon_button(mut v, "go", "To top", "arrow.up.to.line", kit.IconButton { role: .Ghost, side: 36.0, size: 15.0 }, p, .Go { key: page(), to: .Start })
             }
         }
     }
@@ -68,8 +68,7 @@ fn text(mut v: ui.View<Msg>, key: str, s: str, size: f32, color: ui.Color) {
 }
 
 fn go(mut v: ui.View<Msg>, p: kit.Palette, name: str, key: ui.Id, to: ui.ScrollGoal) {
-    let look = v.style(ui.Style { radius: 6.0, squircle: true, pad: ui.Insets.xy(12.0, 5.0), color: .Some(p.label), bg: .Some(p.fill_strong), font: ui.Font.sized(kit.BODY, ui.FACE_REGULAR) })
-    v.button_box(name, name, .Hug, .Fixed(26.0), look, .Go { key, to })
+    kit.button(mut v, name, name, kit.Button {}, p, .Go { key, to })
 }
 
 fn card(mut v: ui.View<Msg>, p: kit.Palette, h: f32) -> ui.Box {

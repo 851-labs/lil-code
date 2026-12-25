@@ -33,9 +33,8 @@ pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
         v.row("bar", ui.Box { w: .Fill, h: .Fixed(BAR), gap: 8.0, align: .Center, pad: ui.Insets { left: 20.0, right: 14.0 } , style: v.style(ui.Style { bg: .Some(p.content) }) }) { mut v =>
             v.text("title", if s.said.is_empty() { "Trail map" } else { s.said.clone() }, v.style(ui.Style { color: .Some(p.label), font: ui.Font.sized(kit.BODY, ui.FACE_SEMIBOLD) }))
             v.space()
-            let button = v.style(ui.Style { radius: 7.0, squircle: true, pad: ui.Insets.xy(12.0, 5.0), color: .Some(p.label), bg: .Some(p.fill), hover_bg: .Some(p.fill_strong), font: ui.Font.sized(kit.BODY, ui.FACE_REGULAR) })
-            v.button_box("long", "10,000 messages", .Hug, .Fixed(28.0), button, .Long)
-            v.button_box("stream", if s.streaming { "Streaming" } else { "Stream an answer" }, .Hug, .Fixed(28.0), button, .Stream)
+            kit.button(mut v, "long", "10,000 messages", kit.Button { size: .Large }, p, .Long)
+            kit.button(mut v, "stream", if s.streaming { "Streaming" } else { "Stream an answer" }, kit.Button { size: .Large, use: kit.Use { enabled: !s.streaming } }, p, .Stream)
         }
     }
 }

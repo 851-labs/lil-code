@@ -83,6 +83,8 @@ priv fn divider(key: str, name: str, width: f32, side: ui.Justify, p: kit.Palett
     v.row("room", ui.Box { h: .Fill, justify: side }) { mut v =>
         v.rect("line", ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(p.separator), opacity: shown }) })
     }
+    let grip = v.scope_id().child("grip")
+    if v.is_hovered(grip) || v.is_held(grip) { v.pointer(.ResizeEW) }
     v.button_box("grip", name, .Fill, .Fill, unseen(mut v), move toggle)
     g
 }
@@ -90,52 +92,27 @@ priv fn divider(key: str, name: str, width: f32, side: ui.Justify, p: kit.Palett
 /// For a control whose label only VoiceOver reads.
 priv fn unseen(mut v: ui.View<Msg>) -> ui.StyleId { v.style(ui.Style { color: .Some(ui.Color.clear()), bg: .Some(ui.Color.clear()) }) }
 
-priv fn button(key: str, label: str, p: kit.Palette, mut v: ui.View<Msg>, move msg: Msg) {
-    let st = v.style(ui.Style {
-        radius: 6.0, squircle: true, pad: ui.Insets.xy(9.0, 4.0), font: ui.Font.sized(12.0, ui.FACE_REGULAR), text_align: .Some(.Center)
-        color: .Some(p.label), bg: .Some(p.fill_strong), pressed_opacity: .Some(0.7)
-    })
-    v.button_box(key, label, .Hug, .Fixed(24.0), st, move msg)
-}
-
 /// A round glass button of the toolbar, like the app's ToolbarPanelButton.
 priv fn panel_button(key: str, id: u32, label: str, symbol: str, p: kit.Palette, mut v: ui.View<Msg>, move msg: Msg) {
     v.glass_panel(key, id, ui.Box { w: .Fixed(36.0), h: .Fixed(36.0) }, 18.0) { mut v =>
-        v.stack("face", ui.Box { h: .Fill }) { mut v =>
-            v.button_box("press", label, .Fill, .Fill, unseen(mut v), move msg)
-            v.row("mid", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
-                v.system_symbol("icon", symbol, 20.0, 16.0, 5u8, .Color { color: p.label })
-                v.decorative()
-            }
-        }
+        kit.icon_button(mut v, "press", label, symbol, kit.IconButton { role: .Ghost, side: 36.0, size: 16.0 }, p, move msg)
     }
-}
-
-/// A switch in the toolbar: its face shows while it is on.
-priv fn toggle(key: str, label: str, on: bool, p: kit.Palette, mut v: ui.View<Msg>, move msg: Msg) {
-    let st = v.style(ui.Style {
-        radius: 6.0, squircle: true, pad: ui.Insets.xy(9.0, 4.0), font: ui.Font.sized(12.0, ui.FACE_REGULAR), text_align: .Some(.Center)
-        color: .Some(if on { p.label } else { p.secondary }), bg: .Some(if on { p.fill_strong } else { ui.Color.clear() })
-        hover_bg: .Some(if on { p.fill_strong } else { p.fill }), pressed_opacity: .Some(0.7)
-    })
-    v.button_box(key, label, .Hug, .Fixed(24.0), st, move msg)
-    v.describe_switch(on)
 }
 
 priv fn threads(s: State, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
     v.row("bar", ui.Box { h: .Fixed(52.0), gap: 6.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(12.0, 0.0) }) }) { mut v =>
-        button("add", "Add", p, mut v, .Add)
-        button("remove", "Remove", p, mut v, .RemoveOne)
-        button("shuffle", "Shuffle", p, mut v, .Shuffle)
+        kit.button(mut v, "add", "Add", kit.Button {}, p, .Add)
+        kit.button(mut v, "remove", "Remove", kit.Button {}, p, .RemoveOne)
+        kit.button(mut v, "shuffle", "Shuffle", kit.Button {}, p, .Shuffle)
     }
-    v.scroll("scroll", ui.Box { h: .Fill }) { mut v =>
+    kit.scroll.area(mut v, "scroll", p, ui.Box { h: .Fill }, kit.scroll.Spec {}) { mut v =>
         v.col("list", ui.Box { gap: 1.0, style: v.style(m.card(ui.Style { pad: ui.Insets.xy(8.0, 2.0) })) }) { mut v =>
             for t in s.threads { thread(t, p, m, mut v) }
         }
         v.col("below", ui.Box { style: v.style(m.glide(ui.Style { pad: ui.Insets.xy(12.0, 8.0) })) }) { mut v =>
             let shut = false
             for t in s.threads { if !t.open { shut = true } }
-            button("all", if shut { "Expand All" } else { "Collapse All" }, p, mut v, .ExpandAll)
+            kit.button(mut v, "all", if shut { "Expand All" } else { "Collapse All" }, kit.Button {}, p, .ExpandAll)
         }
     }
 }
@@ -173,15 +150,15 @@ priv fn main(s: State, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
     v.row("bar", ui.Box { h: .Fixed(52.0), gap: 6.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(12.0, 0.0) }) }) { mut v =>
         panel_button("side", 71, if s.side.open { "Hide sidebar" } else { "Show sidebar" }, "sidebar.left", p, mut v, .ToggleSide)
         v.spacer("room", .Fill, .Fixed(1.0))
-        toggle("slow", "Slow Motion", s.slow, p, mut v, .Slow(!s.slow))
-        toggle("calm", "Reduce Motion", s.calm, p, mut v, .Calm(!s.calm))
+        kit.checkbox(mut v, "slow", "Slow Motion", if s.slow { .On } else { .Off }, kit.Use {}, p, .Slow(!s.slow))
+        kit.checkbox(mut v, "calm", "Reduce Motion", if s.calm { .On } else { .Off }, kit.Use {}, p, .Calm(!s.calm))
         panel_button("info", 72, if s.info.open { "Hide inspector" } else { "Show inspector" }, "sidebar.right", p, mut v, .ToggleInfo)
     }
-    v.scroll("scroll", ui.Box { h: .Fill }) { mut v =>
+    kit.scroll.area(mut v, "scroll", p, ui.Box { h: .Fill }, kit.scroll.Spec {}) { mut v =>
         v.col("page", ui.Box { gap: 28.0, style: v.style(ui.Style { pad: ui.Insets { left: 20.0, top: 8.0, right: 20.0, bottom: 20.0 } }) }) { mut v =>
             v.col("tabs", ui.Box { gap: 8.0 }) { mut v =>
-                heading("h", "One pill, four places", p, mut v)
-                tabs(s, p, m, mut v)
+                heading("h", "One thumb, four places", p, mut v)
+                kit.segments(mut v, "bar", "Card", CARDS, s.tab, kit.Segments { size: .Small }, p) { i => .Tab(i) }
             }
             v.col("cards", ui.Box { gap: 8.0 }) { mut v =>
                 heading("h", "A card that opens where it stands", p, mut v)
@@ -191,7 +168,7 @@ priv fn main(s: State, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
                 v.row("top", ui.Box { align: .Center }) { mut v =>
                     heading("h", "Results, one after another", p, mut v)
                     v.spacer("room", .Fill, .Fixed(1.0))
-                    button("again", if s.shown { "Clear" } else { "Show" }, p, mut v, .Reveal)
+                    kit.button(mut v, "again", if s.shown { "Clear" } else { "Show" }, kit.Button {}, p, .Reveal)
                 }
                 if s.shown { results(p, m, mut v) }
             }
@@ -199,41 +176,11 @@ priv fn main(s: State, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
     }
 }
 
-const TAB: [f32; 4] = [62.0, 66.0, 70.0, 74.0]
-
-priv fn tabs(s: State, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
-    v.stack("bar", ui.Box { w: .Fixed(276.0), h: .Fixed(30.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(p.fill), pad: ui.Insets.all(2.0) }) }) { mut v =>
-        // The pill passes under every name.
-        v.row("pills", ui.Box { h: .Fill }) { mut v =>
-            for i in 0u64..4u64 {
-                let g = v.open_stack_ix(i, ui.Box { w: .Fixed(TAB[i]), h: .Fill })
-                if s.tab == i {
-                    v.rect("pill", ui.Box { w: .Fill, h: .Fill, style: v.style(m.shared(ui.Style { corners: .Capsule, bg: .Some(p.fill_strong) })) })
-                    kit.hand_over(mut v, "pill", m)
-                }
-                v.end(move g)
-            }
-        }
-        v.row("names", ui.Box { h: .Fill }) { mut v =>
-            for i in 0u64..4u64 {
-                let on = s.tab == i
-                let g = v.open_stack_ix(i, ui.Box { w: .Fixed(TAB[i]), h: .Fill })
-                v.on_click(.Tab(i))
-                v.describe(ui.SELECTABLE | (if on { ui.SELECTED } else { 0u8 }), "")
-                v.text_box("label", CARDS[i], .Fill, .Fill, v.style(ui.Style { text_align: .Some(.Center), pad: ui.Insets.xy(4.0, 5.0), color: .Some(if on { p.label } else { p.secondary }), font: ui.Font.sized(12.0, ui.FACE_MEDIUM) }))
-                v.end(move g)
-            }
-        }
-    }
-}
-
-priv fn card_fill(p: kit.Palette) -> ui.Color { if p.dark { ui.Color.from_rgb(0x2C2C2E, 1.0) } else { ui.Color.from_rgb(0xF2F2F4, 1.0) } }
-
 /// A small card and the big one are the same box, so one flies out of the other.
 priv fn card(i: u64, big: bool, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
     let st = v.style(m.shared(ui.Style {
-        radius: if big { 14.0 } else { 9.0 }, squircle: true, bg: .Some(card_fill(p)), border_w: 1.0, border: .Some(p.separator), clip_children: true
-        lift: kit.LIFT_SHADOW, lift_bg: .Some(kit.raised(p, card_fill(p)))
+        radius: if big { 14.0 } else { 9.0 }, squircle: true, bg: .Some(p.under_page), border_w: 1.0, border: .Some(p.separator), clip_children: true
+        lift: kit.LIFT_SHADOW, lift_bg: .Some(kit.raised(p, p.under_page))
     }))
     let g = v.open_stack("card", ui.Box { h: .Fill, style: st })
     v.on_click(if big { .Card(.None) } else { .Card(.Some(i)) })
@@ -280,14 +227,14 @@ priv fn results(p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
 priv fn facts(s: State, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
     v.col("in", ui.Box { gap: 10.0, style: v.style(ui.Style { pad: ui.Insets { left: 16.0, top: 60.0, right: 16.0, bottom: 16.0 } }) }) { mut v =>
         heading("h", "Open threads", p, mut v)
-        v.col("open", ui.Box { style: v.style(m.card(ui.Style { radius: 8.0, squircle: true, bg: .Some(card_fill(p)), clip_children: true })) }) { mut v =>
+        v.col("open", ui.Box { style: v.style(m.card(ui.Style { radius: 8.0, squircle: true, bg: .Some(p.under_page), clip_children: true })) }) { mut v =>
             let none = true
             for t in s.threads {
                 if !t.open { continue }
                 none = false
-                let g = v.open_row_ix(t.id.to_u64(), ui.Box { h: .Fixed(30.0), align: .Center, gap: 8.0, style: v.style(m.row(ui.Style { bg: .Some(card_fill(p)), lift_bg: .Some(kit.raised(p, card_fill(p))), radius: 8.0, squircle: true, pad: ui.Insets.xy(10.0, 0.0) })) })
+                let g = v.open_row_ix(t.id.to_u64(), ui.Box { h: .Fixed(30.0), align: .Center, gap: 8.0, style: v.style(m.row(ui.Style { bg: .Some(p.under_page), lift_bg: .Some(kit.raised(p, p.under_page)), radius: 8.0, squircle: true, pad: ui.Insets.xy(10.0, 0.0) })) })
                 v.text_box("t", TITLES[(t.id % 12u32).to_u64()], .Fill, .Fixed(15.0), v.style(ui.Style { color: .Some(p.label), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
-                button("x", "Remove", p, mut v, .Remove(t.id))
+                kit.button(mut v, "x", "Remove", kit.Button {}, p, .Remove(t.id))
                 v.end(move g)
             }
             if none {

@@ -46,7 +46,6 @@ const PROPERTY_SYMBOLS: [str; 6] = ["desktopcomputer", "clock", "bolt.circle", "
 const MODELS: [str; 4] = ["GPT-5.6 Sol", "GPT-5.5", "GPT-5.4 mini", "Claude Opus"]
 
 const ROW: f32 = 32.0
-const CONTROL: f32 = 28.0
 const LIST: f32 = 280.0
 
 fn text(mut v: ui.View<Msg>, line: str, size: f32, face: u8, color: ui.Color) {
@@ -71,18 +70,16 @@ pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
                 v.col("menus", ui.Box { gap: 10.0 }) { mut v =>
                     text(mut v, "Menus under a control", kit.CAPTION, ui.FACE_SEMIBOLD, p.secondary)
                     v.row("buttons", ui.Box { gap: 10.0 }) { mut v =>
-                        control("model", MODELS[s.model], "", "chevron.up.chevron.down", 168.0, p, .ModelMenu, mut v)
-                        v.opens_menu(.PopUp, .ModelMenu)
-                        control("new", "New", "plus", "chevron.down", 88.0, p, .NewMenu, mut v)
-                        v.opens_menu(.PullDown, .NewMenu)
+                        kit.popup(mut v, "model", "Model", MODELS[s.model], kit.Popup { w: 168.0, size: .Large }, p, .ModelMenu)
+                        kit.popup(mut v, "new", "Create", "New", kit.Popup { size: .Large, symbol: "plus", pull_down: true }, p, .NewMenu)
                     }
                 }
                 v.col("dialogs", ui.Box { gap: 10.0 }) { mut v =>
                     text(mut v, "Sheets", kit.CAPTION, ui.FACE_SEMIBOLD, p.secondary)
                     v.row("buttons", ui.Box { gap: 10.0 }) { mut v =>
-                        control("discard", "Discard Draft…", "", "", 122.0, p, .Discard, mut v)
-                        control("project", "Add Project…", "", "", 112.0, p, .AddProject, mut v)
-                        control("save", "Save Transcript…", "", "", 134.0, p, .Save, mut v)
+                        kit.button(mut v, "discard", "Discard Draft…", kit.Button { size: .Large }, p, .Discard)
+                        kit.button(mut v, "project", "Add Project…", kit.Button { size: .Large }, p, .AddProject)
+                        kit.button(mut v, "save", "Save Transcript…", kit.Button { size: .Large }, p, .Save)
                     }
                 }
                 v.col("answer", ui.Box { gap: 6.0 }) { mut v =>
@@ -106,24 +103,10 @@ fn thread(s: State, i: u64, p: kit.Palette, mut v: ui.View<Msg>) {
         v.text_box("title", t.title, .Fill, .Hug, v.style(ui.Style { font: ui.Font.sized(kit.BODY, ui.FACE_REGULAR), color: .Some(p.label) }))
         if t.pinned { v.system_symbol("pin", "pin.fill", 12.0, 9.0, 0u8, .Color { color: p.tertiary }) }
         if t.running {
-            v.canvas("spinner", ui.Size { w: 14.0, h: 14.0 }) { mut c, _t =>
-                c.arc(ui.canvas.Pt { x: 7.0, y: 7.0 }, 5.0, 0.0, 4.4, ui.canvas.StrokeStyle { width: 1.75, ink: p.accent, drift: .Spin { rad_per_s: 6.3 } })
-            }
+            kit.spinner(mut v, "spinner", "Working", 16.0, p)
         } else { v.label_styled(t.age, quiet) }
     }
     v.on_menu(.ThreadMenu(i))
-}
-
-/// A capsule button. `leading` and `trailing` name symbols, or are empty.
-fn control(key: str, label: str, leading: str, trailing: str, width: f32, p: kit.Palette, move msg: Msg, mut v: ui.View<Msg>) {
-    let look = ui.Style { corners: .Capsule, bg: .Some(p.fill_strong), hover_bg: .Some(p.fill_strong), pressed_bg: .Some(p.tertiary), pad: ui.Insets.xy(12.0, 0.0) }
-    v.row(key, ui.Box { w: .Fixed(width), h: .Fixed(CONTROL), gap: 6.0, align: .Center, justify: .Center, style: v.style(look) }) { mut v =>
-        v.on_click(move msg)
-        if !leading.is_empty() { v.system_symbol("leading", leading, 14.0, 12.0, 1u8, .Color { color: p.label }) }
-        let font = v.style(ui.Style { font: ui.Font.sized(kit.BODY, ui.FACE_REGULAR), color: .Some(p.label) })
-        if trailing.is_empty() { v.label_styled(label, font) } else { v.text_box("label", label, .Fill, .Hug, font) }
-        if !trailing.is_empty() { v.system_symbol("trailing", trailing, 12.0, 9.0, 2u8, .Color { color: p.secondary }) }
-    }
 }
 
 /// The same commands as the Swift app's thread menu.

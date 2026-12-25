@@ -221,27 +221,16 @@ fn popover(s: State, p: kit.Palette, clear: f32, mut v: ui.View<Msg>) {
     }
 }
 
-/// A row of choices. The filled one slides to the choice.
+/// A row of choices.
 fn choose(p: kit.Palette, mut v: ui.View<Msg>, title: str, names: [str], picked: u64, send: |u64| -> Msg) {
     v.col(title, ui.Box { gap: 6.0 }) { mut v =>
         v.text("title", title, v.style(text(p, kit.CAPTION, ui.FACE_MEDIUM, p.secondary)))
-        v.stack("track", ui.Box { h: .Fixed(28.0), style: v.style(ui.Style { radius: 14.0, bg: .Some(p.fill_strong) }) }) { mut v =>
-            let at = v.spring("at", picked.to_f32(), ui.motion.MORPH)
-            let each = (INSPECTOR_W - 32.0) / names.len.to_f32()
-            v.row("thumb place", ui.Box { h: .Fill, pad: ui.Insets { left: at * each + 2.0, top: 2.0, bottom: 2.0 } }) { mut v =>
-                v.rect("thumb", ui.Box { w: .Fixed(each - 4.0), h: .Fill, style: v.style(ui.Style { radius: 12.0, bg: .Some(if p.dark { ui.Color.from_rgb(0xFFFFFF, 0.2) } else { ui.Color.from_rgb(0xFFFFFF, 1.0) }), shadow_blur: 3.0, shadow_dy: 1.0, shadow_alpha: 0.16 }) })
-            }
-            v.row("names", ui.Box { h: .Fill }) { mut v =>
-                for i in 0..names.len {
-                    let look = v.style(ui.Style { radius: 14.0, bg: .Some(ui.Color.clear()), color: .Some(p.label), font: ui.Font { size_pt: kit.BODY, align: .Center } })
-                    v.button_box(names[i], names[i], .Fill, .Fill, look, send(i))
-                }
-            }
-        }
+        kit.segments(mut v, "choice", title, names, picked, kit.Segments {}, p, send)
     }
 }
 
-fn inspector(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+fn inspector(s: State, content: kit.Palette, mut v: ui.View<Msg>) {
+    let p = content.on_glass()
     v.stack("inspector", ui.Box { w: .Fixed(INSPECTOR_W), h: .Fill }) { mut v =>
         v.pane("material", .Inspector, 1, .Fill, .Fill, 0.0)
         v.col("form", ui.Box { h: .Fill, gap: 16.0, pad: ui.Insets { left: 16.0, top: 64.0, right: 16.0, bottom: 16.0 } }) { mut v =>
@@ -270,9 +259,8 @@ pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
             }
             panel(s, p, clear, mut v)
             v.row("bar", ui.Box { h: .Fixed(52.0), align: .Center, justify: .End, pad: ui.Insets { right: 12.0 } }) { mut v =>
-                v.glass_box("toggle", ui.GlassLook { id: 3, radius: 18.0 }, ui.Box { w: .Fixed(44.0), h: .Fixed(36.0) }) { mut v =>
-                    v.on_click(.Inspector(!s.inspector))
-                    knob(p, mut v, "knob", "sidebar.right")
+                v.glass_box("toggle", ui.GlassLook { id: 3, radius: 18.0 }, ui.Box { w: .Fixed(36.0), h: .Fixed(36.0) }) { mut v =>
+                    kit.icon_button(mut v, "press", "Inspector", "sidebar.right", kit.IconButton { role: .Ghost, side: 36.0, size: 15.0 }, p, .Inspector(!s.inspector))
                 }
             }
         }

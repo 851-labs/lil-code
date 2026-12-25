@@ -1,7 +1,7 @@
 /// The Controls page: every control in every state, then a live set.
 namespace pixelbook.controls
 
-pub enum Msg { Nothing, Pressed, Toggled(bool), Checked, Picked(u64), Slid(f32), Tab(u64), GlassTab(u64), Typed(str), Opened, Row(u64) }
+pub enum Msg { Nothing, Pressed, Toggled(bool), Checked, Picked(u64), Slid(f32), Tab(u64), GlassTab(u64), Typed(str), Opened, Row(u64), ModelMenu, Model(u64) }
 
 pub struct State {
     presses: u64 = 0
@@ -14,9 +14,11 @@ pub struct State {
     text: str = ""
     open: bool = true
     row: u64 = 1
+    model: u64 = 0
 }
 
 const POSES: [kit.Pose; 5] = [.Rest, .Hovered, .Pressed, .Focused, .Behind]
+const MODELS: [str; 4] = ["Automatic", "Fast", "Balanced", "Thorough"]
 const TABS: [str; 3] = ["Chat", "Diff", "Terminal"]
 
 /// Column `i` shows a pose; the last column is disabled.
@@ -126,7 +128,7 @@ fn form(s: State, mut v: ui.View<Msg>, p: kit.Palette) {
             let names: [str; 3] = ["Automatic", "Light", "Dark"]
             kit.radios(mut v, "c", "Appearance", names, s.choice, kit.Use {}, p) { i => .Picked(i) }
         }
-        kit.form_row(mut v, "model", "Model", "", false, p) { mut v => kit.popup(mut v, "c", "Model", "Automatic", kit.Popup {}, p, .Pressed) }
+        kit.form_row(mut v, "model", "Model", "", false, p) { mut v => kit.popup(mut v, "c", "Model", MODELS[s.model], kit.Popup {}, p, .ModelMenu) }
         kit.form_row(mut v, "press", "Pressed ${s.presses} times", "", false, p) { mut v => kit.button(mut v, "c", "Press", kit.Button { role: .Primary }, p, .Pressed) }
     }
 }
@@ -156,7 +158,7 @@ fn on_glass(s: State, mut v: ui.View<Msg>, p: kit.Palette) {
 }
 
 pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
-    v.scroll("controls", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(p.content), pad: ui.Insets { left: 24.0, top: 60.0, right: 20.0, bottom: 24.0 } }) }) { mut v =>
+    kit.scroll.area(mut v, "controls", p, ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(p.content) }) }, kit.scroll.Spec { pad: ui.Insets { left: 24.0, top: 60.0, right: 20.0, bottom: 24.0 } }) { mut v =>
         v.col("all", ui.Box { h: .Hug, gap: 20.0 }) { mut v =>
             v.col("states", ui.Box { w: .Fixed(NAMES + COL * 6.0), h: .Hug }) { mut v =>
                 v.row("head", ui.Box { h: .Fixed(24.0) }) { mut v =>
@@ -189,5 +191,11 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Typed(t) => { s.text = t.clone() }
         .Opened => { s.open = !s.open }
         .Row(i) => { s.row = i }
+        .ModelMenu => {
+            let m = ui.Menu.new<Msg>()
+            for i in 0..MODELS.len() { m.item(MODELS[i], .Model(i)); m.checked(s.model == i) }
+            cmds.pop_up(move m)
+        }
+        .Model(i) => { s.model = i }
     }
 }

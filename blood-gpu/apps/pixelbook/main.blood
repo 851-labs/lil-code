@@ -9,6 +9,12 @@ fn Page.name(p: Page) -> str {
     match p { .Materials => "Materials", .Controls => "Controls", .Menus => "Menus", .Composer => "Composer", .Transcript => "Transcript", .Motion => "Motion", .Morph => "Morph", .Scrolling => "Scrolling" }
 }
 
+fn Page.symbol(p: Page) -> str {
+    match p { .Materials => "square.on.square", .Controls => "switch.2", .Menus => "filemenu.and.selection", .Composer => "square.and.pencil", .Transcript => "text.bubble", .Motion => "arrow.left.arrow.right", .Morph => "circle.square", .Scrolling => "scroll" }
+}
+
+const SIDEBAR: f32 = 200.0
+
 enum Msg {
     Open(Page)
     ToggleHud
@@ -34,12 +40,11 @@ struct State {
 fn draw(s: State, mut v: ui.View<Msg>) {
     let p = kit.palette_of(v.look())
     v.row("root", ui.Box { h: .Fill }) { mut v =>
-        v.stack("navigator", ui.Box { w: .Fixed(200.0), h: .Fill }) { mut v =>
+        v.stack("navigator", ui.Box { w: .Fixed(SIDEBAR), h: .Fill }) { mut v =>
             v.pane("material", .Sidebar, 1, .Fill, .Fill, 0.0)
-            v.col("pages", ui.Box { h: .Fill, gap: 2.0, style: v.style(ui.Style { pad: ui.Insets { left: 10.0, top: 52.0, right: 10.0, bottom: 10.0 } }) }) { mut v =>
+            v.col("pages", ui.Box { h: .Fill, style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top: 52.0, right: 0.0, bottom: 10.0 } }) }) { mut v =>
                 for page in PAGES {
-                    let row = v.style(ui.Style { radius: 6.0, squircle: true, pad: ui.Insets.xy(10.0, 6.0), color: .Some(p.on_glass().label), bg: .Some(if page == s.page { p.fill_strong } else { ui.Color.clear() }), font: ui.Font.sized(kit.BODY, ui.FACE_REGULAR) })
-                    v.button_box(page.name(), page.name(), .Fill, .Fixed(28.0), row, .Open(page))
+                    kit.sidebar_row(mut v, page.name(), kit.Row { title: page.name(), symbol: page.symbol(), selected: page == s.page }, SIDEBAR, p.on_glass(), .Open(page), .None)
                 }
             }
             v.row("edge place", ui.Box { h: .Fill, justify: .End }) { mut v => v.rect("edge", ui.Box { w: .Fixed(0.5), h: .Fill, style: v.style(ui.Style { bg: .Some(p.separator) }) }) }
