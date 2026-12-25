@@ -74,7 +74,7 @@ priv fn StressRenderer.draw_image(r: StressRenderer, title: str, rect: objc.CgRe
         let size = image.size()
         let scale = (width / size.width).min(height / size.height)
         let place = mac.rect(box.origin.x, box.origin.y + (height - size.height * scale) / 2.0, size.width * scale, size.height * scale)
-        image.draw_in_rect_from_rect_operation_fraction_respect_flipped_hints(place, mac.rect(0.0, 0.0, 0.0, 0.0), mac.NSCompositingOperationSourceOver, 1.0, true, .None)
+        image.ns_image_draw_in_rect_from_rect_operation_fraction_respect_flipped_hints(place, mac.rect(0.0, 0.0, 0.0, 0.0), mac.NSCompositingOperationSourceOver, 1.0, true, .None)
     } else {
         draw_panel(box)
     }

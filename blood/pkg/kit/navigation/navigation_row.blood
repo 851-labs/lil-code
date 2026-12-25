@@ -4,14 +4,14 @@ namespace kit
 
 /// The subviews of a row. They move with it and are reused for other items.
 @derive(Copy) struct RowParts {
-    highlight: mac.Obj
-    icon: mac.Obj
-    name: mac.Obj
-    subtitle: mac.Obj
-    detail: mac.Obj
-    trailing: mac.Obj
-    indicator: mac.Obj
-    chevron: mac.Obj
+    highlight: mac.Of<mac.NSView>
+    icon: mac.Of<mac.NSImageView>
+    name: mac.Of<mac.NSTextField>
+    subtitle: mac.Of<mac.NSTextField>
+    detail: mac.Of<mac.NSTextField>
+    trailing: mac.Of<mac.NSImageView>
+    indicator: mac.Of<mac.NSImageView>
+    chevron: mac.Of<mac.NSImageView>
     primary: RowButton
     disclosure: RowButton
 }
@@ -19,7 +19,7 @@ struct RowState {
     parts: RowParts
     style: NavigationStyle
     /// The list this row belongs to. A spare row has none.
-    list: Option<mac.Obj>
+    list: Option<NavigationList>
     item: NavigationItem
     metrics: RowMetrics
     buttons: Vec<RowButton> = []
@@ -33,8 +33,8 @@ struct RowState {
     animate: bool = false
     bottom_corner_radius: f64 = 0.0
 }
-@derive(Copy, Eq) pub struct NavigationRow { pub view: mac.Obj }
-fn NavigationRow.me(r: NavigationRow) -> mac.Ref<RowState> needs { mac.UI } { r.view.me<RowState>() }
+@derive(Copy, Eq) pub struct NavigationRow { pub view: mac.Of<mac.NSView> }
+fn NavigationRow.me(r: NavigationRow) -> mac.Ref<RowState> needs { mac.UI } { r.view.me() }
 fn NavigationRow.parts(r: NavigationRow) -> RowParts needs { mac.UI } { r.me().read { s => s.parts } }
 
 fn NavigationRow.new(style: NavigationStyle) -> NavigationRow needs { mac.UI } {
@@ -46,13 +46,16 @@ fn NavigationRow.new(style: NavigationStyle) -> NavigationRow needs { mac.UI } {
     // Menu rows usually have only an icon, a title and a hint. AppKit recursively installs every
     // attached layer when the menu opens. Keep unused controls out of that path.
     if style == NavigationStyle.Menu {
-        add(row.view, [p.highlight, p.icon, p.name, p.detail, p.primary.view])
-        for spare in [p.subtitle, p.trailing, p.indicator, p.chevron, p.disclosure.view] { row.view.own(spare) }
+        add(row.view, [p.highlight, p.icon.as_view(), p.name.as_view(), p.detail.as_view(), p.primary.view.as_view()])
+        for spare in [p.subtitle.as_view(), p.trailing.as_view(), p.indicator.as_view(), p.chevron.as_view(), p.disclosure.view.as_view()] { row.view.own(spare) }
     } else {
-        add(row.view, [p.highlight, p.icon, p.name, p.subtitle, p.detail, p.trailing, p.indicator, p.chevron, p.primary.view, p.disclosure.view])
+        add(row.view, [
+            p.highlight, p.icon.as_view(), p.name.as_view(), p.subtitle.as_view(), p.detail.as_view(), p.trailing.as_view()
+            p.indicator.as_view(), p.chevron.as_view(), p.primary.view.as_view(), p.disclosure.view.as_view()
+        ])
     }
     row.view.set_accessibility_element(true)
-    on_cancel_hover(row.view, mac.Do.object() { this => NavigationRow { view: this }.set_hovered(false) })
+    on_cancel_hover(row.view, mac.Do.view() { this => NavigationRow { view: this }.set_hovered(false) })
     row.configure(NavigationItem.new("", "", ""), true)
     row
 }
@@ -75,13 +78,13 @@ priv fn row_parts() -> RowParts needs { mac.UI } {
         primary: RowButton.new(RowPart.Primary), disclosure: RowButton.new(RowPart.Disclosure)
     }
 }
-priv fn row_label(field: mac.Obj) -> mac.Obj needs { mac.UI } {
+priv fn row_label(field: mac.Of<mac.NSTextField>) -> mac.Of<mac.NSTextField> needs { mac.UI } {
     field.set_maximum_number_of_lines(1)
     field.set_wants_layer(true)
     field.set_accessibility_element(false)
     field
 }
-priv fn row_image() -> mac.Obj needs { mac.UI } {
+priv fn row_image() -> mac.Of<mac.NSImageView> needs { mac.UI } {
     let image = mac.make_view(mac.NSImageView.class_())
     image.set_accessibility_element(false)
     image.set_content_tint_color(.Some(mac.NSColor.secondary_label_color()))
@@ -112,7 +115,7 @@ fn NavigationRow.display(r: NavigationRow, slot: NavigationSlot, selected: bool,
     if r.view.alpha_value() != metrics.opacity { r.view.set_alpha_value(metrics.opacity) }
 }
 /// Gives the row to a list, which then hears about its clicks.
-fn NavigationRow.adopt(r: NavigationRow, list: mac.Obj, item: NavigationItem, actions_enabled: bool, drags: bool) needs { mac.UI } {
+fn NavigationRow.adopt(r: NavigationRow, list: NavigationList, item: NavigationItem, actions_enabled: bool, drags: bool) needs { mac.UI } {
     r.me().edit { s => s.list = .Some(list); s.actions_enabled = actions_enabled; s.retiring = false }
     r.view.set_accessibility_element(true)
     r.configure(item, false)
@@ -133,7 +136,7 @@ fn NavigationRow.park(r: NavigationRow) needs { mac.UI } {
     let p = r.parts()
     p.primary.set_drags(false)
     r.configure(NavigationItem.new("", "", ""), false)
-    for part in [p.name, p.subtitle, p.detail, p.icon, p.trailing, p.indicator] {
+    for part in [p.name.as_view(), p.subtitle.as_view(), p.detail.as_view(), p.icon.as_view(), p.trailing.as_view(), p.indicator.as_view()] {
         if part.layer_() is .Some(layer) { layer.remove_animation_for_key("content") }
     }
 }
@@ -197,7 +200,7 @@ fn NavigationRow.update_controls(r: NavigationRow) needs { mac.UI } {
 // Input. The list decides what a click means.
 
 fn NavigationRow.list(r: NavigationRow) -> Option<NavigationList> needs { mac.UI } {
-    r.me().read { s => if s.retiring { Option<NavigationList>.None } else { s.list.map { move v => NavigationList { view: v } } } }
+    r.me().read { s => if s.retiring { .None } else { s.list } }
 }
 fn NavigationRow.id(r: NavigationRow) -> str needs { mac.UI } { r.me().read { s => s.item.id.clone() } }
 fn NavigationRow.press(r: NavigationRow, part: RowPart) needs { mac.UI } {
@@ -208,8 +211,8 @@ fn NavigationRow.press(r: NavigationRow, part: RowPart) needs { mac.UI } {
         .Action(index) => list.act(r.id(), index)
     }
 }
-fn NavigationRow.begin_drag(r: NavigationRow, event: mac.Obj) needs { mac.UI } { if r.list() is .Some(list) { list.begin_drag(r.id(), event) } }
-fn NavigationRow.menu(r: NavigationRow) -> Option<mac.Obj> needs { mac.UI } {
+fn NavigationRow.begin_drag(r: NavigationRow, event: mac.Of<mac.NSEvent>) needs { mac.UI } { if r.list() is .Some(list) { list.begin_drag(r.id(), event) } }
+fn NavigationRow.menu(r: NavigationRow) -> Option<mac.Of<mac.NSMenu>> needs { mac.UI } {
     let .Some(list) = r.list() else { return .None }
     list.menu_for(r.id())
 }
@@ -217,11 +220,11 @@ fn NavigationRow.show_menu(r: NavigationRow) -> bool needs { mac.UI } {
     let .Some(menu) = r.menu() else { return false }
     pop_up_in(menu, r.view)
 }
-fn pop_up_in(menu: mac.Obj, view: mac.Obj) -> bool needs { mac.UI } {
-    let b = view.bounds()
-    menu.pop_up_menu_positioning_item_at_location_in_view(.None, mac.point(b.size.width / 2.0, b.size.height / 2.0), .Some(view))
+fn pop_up_in<V: mac.IsNSView>(menu: mac.Of<mac.NSMenu>, view: mac.Of<V>) -> bool needs { mac.UI } {
+    let b = view.as_view().bounds()
+    menu.pop_up_menu_positioning_item_at_location_in_view(.None, mac.point(b.size.width / 2.0, b.size.height / 2.0), .Some(view.as_view()))
 }
-priv fn NavigationRow.pointer_moved(r: NavigationRow, event: mac.Obj) needs { mac.UI } {
+priv fn NavigationRow.pointer_moved(r: NavigationRow, event: mac.Of<mac.NSEvent>) needs { mac.UI } {
     let s = r.me().get()
     if s.style != NavigationStyle.Menu || s.retiring || s.selected || s.item.role != NavigationRole.Item || !receives_hover(r.view, event.location_in_window()) { return }
     // A few points of the next row can lie inside the bottom margin.
@@ -236,7 +239,7 @@ priv fn NavigationRow.track(r: NavigationRow) needs { mac.UI } {
         // Filtering and keyboard reveals can move a menu row under a still pointer. Only actual
         // mouse movement should take over the selection there.
         let kind = if menu { mac.NSTrackingMouseMoved } else { mac.NSTrackingMouseEnteredAndExited }
-        let options = mac.NSTrackingActiveInKeyWindow | kind
+        let options = mac.NSTrackingActiveInKeyWindow.with(kind)
         r.me().edit { s => s.tracking = true }
         track_pointer(r.view, options)
     }
@@ -247,28 +250,28 @@ priv fn NavigationRow.track(r: NavigationRow) needs { mac.UI } {
     r.set_hovered(contains(r.view.visible_rect(), r.view.convert_point_from_view(at, .None)) && receives_hover(r.view, at))
 }
 
-priv fn row_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCNavigationRow") is .Some(k) { return k }
+priv fn row_class() -> mac.ClassOf<mac.NSView> needs { mac.UI } {
+    if mac.known(c"LCNavigationRow", mac.NSView.class_()) is .Some(k) { return k }
     let c = surface_def(c"LCNavigationRow")
     let own = c.own
-    c.on(c"layout", mac.On.run() { this => mac.Super.layout(this, own); layout_row(NavigationRow { view: this }) })
-    c.on(c"hitTest:", mac.On.hit() { this, move at => hit_row(this, own, at) })
-    c.on(c"menuForEvent:", mac.On.get_for() { this, _event => NavigationRow { view: this }.menu() })
-    c.on(c"mouseMoved:", mac.On.object() { this, event => NavigationRow { view: this }.pointer_moved(event) })
-    c.on(c"mouseEntered:", mac.On.object() { this, event => NavigationRow { view: this }.set_hovered(receives_hover(this, event.location_in_window())) })
-    c.on(c"mouseExited:", mac.On.object() { this, _event => NavigationRow { view: this }.set_hovered(false) })
-    c.on(c"updateTrackingAreas", mac.On.run() { this => mac.Super.update_tracking_areas(this, own); NavigationRow { view: this }.track() })
-    c.on(c"viewDidChangeEffectiveAppearance", mac.On.run() { this =>
+    c.on_layout(mac.OnView.layout() { this => mac.Super.layout(this, own); layout_row(NavigationRow { view: this }) })
+    c.on_hit_test(mac.OnView.hit_test() { this, move at => hit_row(this, own, at) })
+    c.on_menu_for_event(mac.OnView.menu_for_event() { this, _event => NavigationRow { view: this }.menu() })
+    c.on_mouse_moved(mac.OnView.mouse_moved() { this, event => NavigationRow { view: this }.pointer_moved(event) })
+    c.on_mouse_entered(mac.OnView.mouse_entered() { this, event => NavigationRow { view: this }.set_hovered(receives_hover(this, event.location_in_window())) })
+    c.on_mouse_exited(mac.OnView.mouse_exited() { this, _event => NavigationRow { view: this }.set_hovered(false) })
+    c.on_update_tracking_areas(mac.OnView.update_tracking_areas() { this => mac.Super.update_tracking_areas(this, own); NavigationRow { view: this }.track() })
+    c.on_view_did_change_effective_appearance(mac.OnView.view_did_change_effective_appearance() { this =>
         mac.Super.view_did_change_effective_appearance(this, own)
         if this.has_me() { NavigationRow { view: this }.update_highlight() }
     })
-    c.on(c"accessibilityChildren", mac.On.get() { _this => .Some(mac.array([])) })
-    c.on(c"accessibilityPerformPress", mac.On.ask() { this => press_row(NavigationRow { view: this }) })
-    c.on(c"accessibilityPerformShowMenu", mac.On.ask() { this => NavigationRow { view: this }.show_menu() })
+    c.on_accessibility_children(mac.OnView.accessibility_children() { _this => .Some(mac.array([])) })
+    c.on_accessibility_perform_press(mac.OnView.accessibility_perform_press() { this => press_row(NavigationRow { view: this }) })
+    c.on_accessibility_perform_show_menu(mac.OnView.accessibility_perform_show_menu() { this => NavigationRow { view: this }.show_menu() })
     add_row_actions(mut c)
     c.done()
 }
-priv fn hit_row(this: mac.Obj, own: mac.Obj, at: objc.CgPoint) -> Option<mac.Obj> needs { mac.UI } {
+priv fn hit_row(this: mac.Of<mac.NSView>, own: mac.ClassOf<mac.NSView>, at: objc.CgPoint) -> Option<mac.Of<mac.NSView>> needs { mac.UI } {
     if (NavigationRow { view: this }).me().read({ s => s.retiring }) { return .None }
     mac.Super.hit_test(this, own, at)
 }

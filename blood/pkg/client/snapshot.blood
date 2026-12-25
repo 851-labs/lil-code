@@ -2,10 +2,10 @@
 namespace client
 
 /// A sidebar to draw around: its pane, its scrolling list, and the list's padding below the header.
-@derive(Copy) pub struct SnapshotSidebar { pub pane: kit.MaterialPane, pub list: mac.Obj, pub top_padding: f64 }
+@derive(Copy) pub struct SnapshotSidebar { pub pane: kit.MaterialPane, pub list: mac.Of<mac.NSScrollView>, pub top_padding: f64 }
 
 /// Draws `view` and everything in it into a PNG.
-pub fn snapshot(view: mac.Obj, sidebar: Option<SnapshotSidebar>, path: str) -> bool needs { mac.UI } {
+pub fn snapshot(view: mac.Of<mac.NSView>, sidebar: Option<SnapshotSidebar>, path: str) -> bool needs { mac.UI } {
     if view.window() is .Some(window) {
         assert !window.is_visible()
         window.layout_if_needed()
@@ -16,7 +16,7 @@ pub fn snapshot(view: mac.Obj, sidebar: Option<SnapshotSidebar>, path: str) -> b
     // of a window that is not on screen. Draw the list's visible rows on their own instead,
     // clipped below the pinned header, and show that picture in the list's place.
     let hidden = s.list.is_hidden()
-    let rows = if s.pane.view.window() != view.window() || s.list.is_hidden_or_has_hidden_ancestor() { Option<mac.Obj>.None } else { visible_rows(s) }
+    let rows = if s.pane.view.window() != view.window() || s.list.is_hidden_or_has_hidden_ancestor() { Option<mac.Of<mac.NSImageView>>.None } else { visible_rows(s) }
     if rows is .Some(picture) {
         s.list.set_hidden(true)
         s.pane.content.add_subview(picture)
@@ -26,7 +26,7 @@ pub fn snapshot(view: mac.Obj, sidebar: Option<SnapshotSidebar>, path: str) -> b
     s.list.set_hidden(hidden)
     saved
 }
-priv fn visible_rows(s: SnapshotSidebar) -> Option<mac.Obj> needs { mac.UI } {
+priv fn visible_rows(s: SnapshotSidebar) -> Option<mac.Of<mac.NSImageView>> needs { mac.UI } {
     let .Some(document) = s.list.document_view() else { return .None }
     let all = s.list.document_visible_rect()
     let height = all.size.height - s.top_padding

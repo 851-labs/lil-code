@@ -24,22 +24,22 @@ pub struct ExampleInfo {
     pub toolbar_picker: Option<kit.ToolbarPicker> = .None
     /// Height for a width and the available height.
     pub measure: mac.CallMeasure = mac.CallMeasure {}
-    /// The gallery listens here for a line of feedback, as an `NSString`.
-    pub did_change: mac.CallObject = mac.CallObject {}
+    /// The gallery listens here for a line of feedback.
+    pub did_change: mac.CallText = mac.CallText {}
     pub needs_measurement: mac.Call = mac.Call {}
     pub on_first_display: mac.Call = mac.Call {}
     pub stop: mac.Call = mac.Call {}
 }
-@derive(Copy) pub struct Example { pub view: mac.Obj, priv host: mac.Obj }
+@derive(Copy) pub struct Example { pub view: mac.Of<mac.NSView>, priv host: mac.Of<mac.NSObject> }
 
-pub fn Example.new(view: mac.Obj, move info: ExampleInfo) -> Example needs { mac.UI } {
+pub fn Example.new<V: mac.IsNSView>(view: mac.Of<V>, move info: ExampleInfo) -> Example needs { mac.UI } {
     let host = mac.make(mac.NSObject.class_())
     let _ = host.put(move info)
     view.own(host)
-    Example { view, host }
+    Example { view: view.as_view(), host }
 }
 /// An example with a fixed height.
-pub fn Example.fixed(view: mac.Obj, height: f64, move info: ExampleInfo) -> Example needs { mac.UI } {
+pub fn Example.fixed<V: mac.IsNSView>(view: mac.Of<V>, height: f64, move info: ExampleInfo) -> Example needs { mac.UI } {
     let e = Example.new(view, move info)
     e.measured(mac.Do.measure() { _w, _h => height })
     e
@@ -48,16 +48,16 @@ pub fn Example.measured(e: Example, move b: objc.ObjcBlock<fn(f64, f64) -> f64>)
     let call = e.host.call_measure(move b)
     e.info().edit { i => i.measure = call }
 }
-pub fn Example.info(e: Example) -> mac.Ref<ExampleInfo> needs { mac.UI } { e.host.me<ExampleInfo>() }
+pub fn Example.info(e: Example) -> mac.Ref<ExampleInfo> needs { mac.UI } { e.host.me() }
 pub fn Example.height(e: Example, width: f64, available: f64) -> f64 needs { mac.UI } { e.info().get().measure.run(width, available).ceil() }
 /// Shows a line of feedback under the example.
-pub fn Example.changed(e: Example, message: str) needs { mac.UI } { e.info().get().did_change.run(mac.ns(message)) }
+pub fn Example.changed(e: Example, message: str) needs { mac.UI } { e.info().get().did_change.run(message) }
 /// Asks the page to measure the example again.
 pub fn Example.resized(e: Example) needs { mac.UI } { e.info().get().needs_measurement.run() }
 
 /// For the page: runs with each line of feedback.
-fn Example.on_change(e: Example, move b: objc.ObjcBlock<fn(mac.Obj) -> ()>) needs { mac.UI } {
-    let call = e.host.call_object(move b)
+fn Example.on_change(e: Example, move b: objc.ObjcBlock<fn(mac.Of<mac.NSString>) -> ()>) needs { mac.UI } {
+    let call = e.host.call_text(move b)
     e.info().edit { i => i.did_change = call }
 }
 /// For the page: runs when the example's height may have changed.
@@ -69,7 +69,7 @@ fn Example.on_resize(e: Example, move b: objc.ObjcBlock<fn() -> ()>) needs { mac
 fn Example.detach(e: Example) needs { mac.UI } {
     let stop = e.info().get().stop
     e.info().edit { i =>
-        i.did_change = mac.CallObject {}
+        i.did_change = mac.CallText {}
         i.needs_measurement = mac.Call {}
         i.on_first_display = mac.Call {}
     }

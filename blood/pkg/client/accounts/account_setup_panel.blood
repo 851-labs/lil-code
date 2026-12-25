@@ -2,11 +2,11 @@
 namespace client
 
 /// Keep the panel with `owner.own(panel.host)`, and `close` it before letting it go.
-@derive(Copy, Eq) pub struct AccountSetupPanel { pub host: mac.Obj }
+@derive(Copy, Eq) pub struct AccountSetupPanel { pub host: mac.Of<mac.NSObject> }
 /// What the window shows: the welcome screen, or the setup of an account.
 @derive(Copy) enum SetupPage { Welcome(WelcomeView), Accounts { setup: AccountSetupModel, form: AccountSetupForm } }
 struct PanelState {
-    window: mac.Obj
+    window: mac.Of<mac.NSWindow>
     page: SetupPage
     closed: bool = false
     /// The local server is being stopped. The window waits for the answer.
@@ -21,8 +21,8 @@ struct PanelState {
     cancel: mac.Call = mac.Call {}
     key_sheet: Option<KeyAccountSheet> = .None
 }
-fn AccountSetupPanel.me(p: AccountSetupPanel) -> mac.Ref<PanelState> needs { mac.UI } { p.host.me<PanelState>() }
-pub fn AccountSetupPanel.window(p: AccountSetupPanel) -> mac.Obj needs { mac.UI } { p.me().read { s => s.window } }
+fn AccountSetupPanel.me(p: AccountSetupPanel) -> mac.Ref<PanelState> needs { mac.UI } { p.host.me() }
+pub fn AccountSetupPanel.window(p: AccountSetupPanel) -> mac.Of<mac.NSWindow> needs { mac.UI } { p.me().read { s => s.window } }
 priv fn AccountSetupPanel.page(p: AccountSetupPanel) -> SetupPage needs { mac.UI } { p.me().read { s => s.page } }
 fn AccountSetupPanel.is_closed(p: AccountSetupPanel) -> bool needs { mac.UI } { p.me().read { s => s.closed } }
 pub fn AccountSetupPanel.setup(p: AccountSetupPanel) -> Option<AccountSetupModel> needs { mac.UI } { if p.page() is .Accounts { setup, .. } { .Some(setup) } else { .None } }
@@ -33,7 +33,7 @@ pub fn AccountSetupPanel.welcome(p: AccountSetupPanel) -> Option<WelcomeView> ne
 pub fn AccountSetupPanel.new_welcome() -> AccountSetupPanel needs { mac.UI } {
     let view = WelcomeView.new()
     view.start.view.set_key_equivalent("\r")
-    AccountSetupPanel.make(.Welcome(view), view.view, view.start.view, mac.size(WELCOME_WIDTH, WELCOME_HEIGHT), "Welcome to $APP_NAME")
+    AccountSetupPanel.make(.Welcome(view), view.view, view.start.view.as_view(), mac.size(WELCOME_WIDTH, WELCOME_HEIGHT), "Welcome to $APP_NAME")
 }
 /// Connects an account. The caller does the work of `setup`.
 pub fn AccountSetupPanel.new(setup: AccountSetupModel) -> AccountSetupPanel needs { mac.UI } {
@@ -42,11 +42,11 @@ pub fn AccountSetupPanel.new(setup: AccountSetupModel) -> AccountSetupPanel need
     let p = AccountSetupPanel.make(.Accounts { setup, form }, form.view, form.first_responder(), mac.size(SETUP_SIZE, SETUP_SIZE), "Settings – Accounts")
     setup.on_change(mac.Do.run() { => p.render(setup, form) })
     setup.on_dismiss(mac.Do.run() { => p.window().perform_close(.None) })
-    form.on_stop(mac.Do.object() { _sender => p.confirm_stop() })
+    form.on_stop(mac.Do.run() { => p.confirm_stop() })
     form.on_pick(mac.Do.run() { => p.pick() })
     p
 }
-priv fn AccountSetupPanel.make(page: SetupPage, view: mac.Obj, first: mac.Obj, size: objc.CgSize, title: str) -> AccountSetupPanel needs { mac.UI } {
+priv fn AccountSetupPanel.make(page: SetupPage, view: mac.Of<mac.NSView>, first: mac.Of<mac.NSView>, size: objc.CgSize, title: str) -> AccountSetupPanel needs { mac.UI } {
     let host = mac.make(setup_host_class())
     let window = new_setup_window(host, size)
     host.own(window)
@@ -54,7 +54,7 @@ priv fn AccountSetupPanel.make(page: SetupPage, view: mac.Obj, first: mac.Obj, s
     window.set_title(title)
     window.set_content_view(.Some(view))
     window.set_initial_first_responder(.Some(first))
-    let _ = window.make_first_responder(.Some(first))
+    let _ = window.make_first_responder(.Some(first.as_responder()))
     window.center()
     AccountSetupPanel { host }
 }
@@ -65,7 +65,7 @@ pub fn AccountSetupPanel.on_cancel(p: AccountSetupPanel, move b: objc.ObjcBlock<
 }
 
 /// Shows the window, or the setup as a sheet of `parent`.
-pub fn AccountSetupPanel.show(p: AccountSetupPanel, parent: Option<mac.Obj>) needs { mac.UI } {
+pub fn AccountSetupPanel.show(p: AccountSetupPanel, parent: Option<mac.Of<mac.NSWindow>>) needs { mac.UI } {
     if p.is_closed() { return }
     p.restore()
     let window = p.window()
@@ -118,10 +118,10 @@ priv fn AccountSetupPanel.render(p: AccountSetupPanel, setup: AccountSetupModel,
     }
     form.render()
     let window = p.window()
-    if (state.progress.is_empty() || state.can_cancel_sign_in()) && window.first_responder() == .Some(window) {
+    if (state.progress.is_empty() || state.can_cancel_sign_in()) && window.first_responder() == .Some(window.as_responder()) {
         let first = form.first_responder()
         window.set_initial_first_responder(.Some(first))
-        let _ = window.make_first_responder(.Some(first))
+        let _ = window.make_first_responder(.Some(first.as_responder()))
     }
 }
 /// Shows a problem, also after the window was already on its way out.
@@ -132,11 +132,11 @@ pub fn AccountSetupPanel.show_error(p: AccountSetupPanel, error: model.SetupErro
     if p.setup() is .Some(setup) { setup.send(.Error(error.clone())) }
 }
 
-priv fn setup_host_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCSetupHost") is .Some(k) { return k }
+priv fn setup_host_class() -> mac.ClassOf<mac.NSObject> needs { mac.UI } {
+    if mac.known(c"LCSetupHost", mac.NSObject.class_()) is .Some(k) { return k }
     let c = mac.define(c"LCSetupHost", mac.NSObject.class_())
     c.adopt(c"NSWindowDelegate")
-    c.on(c"windowShouldClose:", mac.On.ask_object() { this, _window => (AccountSetupPanel { host: this }).can_close() })
-    c.on(c"windowWillClose:", mac.On.object() { this, _note => (AccountSetupPanel { host: this }).closed_by_person() })
+    c.on_window_should_close(mac.OnObject.window_should_close() { this, _window => (AccountSetupPanel { host: this }).can_close() })
+    c.on_window_will_close(mac.OnObject.window_will_close() { this, _note => (AccountSetupPanel { host: this }).closed_by_person() })
     c.done()
 }

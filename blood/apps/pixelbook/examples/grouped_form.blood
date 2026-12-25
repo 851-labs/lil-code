@@ -33,7 +33,7 @@ priv fn shortcut_sections() -> Vec<kit.FormSection> needs { mac.UI } {
         ], "")
     ]
 }
-priv fn small_switch(on: bool) -> mac.Obj needs { mac.UI } {
+priv fn small_switch(on: bool) -> mac.Of<mac.NSSwitch> needs { mac.UI } {
     let toggle = mac.make_view(mac.NSSwitch.class_())
     toggle.set_control_size(mac.NSControlSizeSmall)
     toggle.set_state(if on { mac.NSControlStateValueOn } else { mac.NSControlStateValueOff })

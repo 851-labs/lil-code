@@ -3,11 +3,13 @@ namespace mac
 
 /// Bodies for the methods of text views and their layout delegates.
 pub extern service OnText {
-    @objc_block("repeatable") fn click(f: (Obj, Obj, Obj, u64) -> bool) -> objc.ObjcBlock<fn(Obj, Obj, Obj, u64) -> bool>
-    @objc_block("repeatable") fn tip(f: (Obj, Obj, Obj, u64) -> Option<Obj>) -> objc.ObjcBlock<fn(Obj, Obj, Obj, u64) -> Option<Obj>>
-    @objc_block("repeatable") fn write(f: (Obj, Obj, Obj) -> bool) -> objc.ObjcBlock<fn(Obj, Obj, Obj) -> bool>
-    @objc_block("repeatable") fn line(f: (Obj, Obj, std.ffi.MutPtr<objc.CgRect>, std.ffi.MutPtr<objc.CgRect>, std.ffi.MutPtr<f64>, Obj, move NSRange) -> bool) -> objc.ObjcBlock<fn(Obj, Obj, std.ffi.MutPtr<objc.CgRect>, std.ffi.MutPtr<objc.CgRect>, std.ffi.MutPtr<f64>, Obj, move NSRange) -> bool>
+    @objc_block("repeatable") fn line(f: (Of<NSTextView>, Of<NSLayoutManager>, std.ffi.MutPtr<objc.CgRect>, std.ffi.MutPtr<objc.CgRect>, std.ffi.MutPtr<f64>, Of<NSTextContainer>, move NSRange) -> bool) -> objc.ObjcBlock<fn(Of<NSTextView>, Of<NSLayoutManager>, std.ffi.MutPtr<objc.CgRect>, std.ffi.MutPtr<objc.CgRect>, std.ffi.MutPtr<f64>, Of<NSTextContainer>, move NSRange) -> bool>
     @objc_block("repeatable") fn box(f: (move objc.CgRect, u64) -> ()) -> objc.ObjcBlock<fn(move objc.CgRect, u64) -> ()>
+}
+
+/// For a layout manager's delegate: moves a line, its used part and its baseline before they are set.
+pub fn ClassDef.on_line_fragment(mut c: ClassDef<NSTextView>, move body: objc.ObjcBlock<fn(Of<NSTextView>, Of<NSLayoutManager>, std.ffi.MutPtr<objc.CgRect>, std.ffi.MutPtr<objc.CgRect>, std.ffi.MutPtr<f64>, Of<NSTextContainer>, move NSRange) -> bool>) needs { UI } {
+    c.replace(c"layoutManager:shouldSetLineFragmentRect:lineFragmentUsedRect:baselineOffset:inTextContainer:forGlyphRange:", move body)
 }
 
 pub fn range(location: u64, length: u64) -> NSRange { NSRange { location, length } }
@@ -20,16 +22,16 @@ pub fn NSRange.shared(a: NSRange, b: NSRange) -> NSRange {
 }
 
 /// One attribute over the longest stretch where it doesn't change.
-@derive(Copy) pub struct AttributeRun { pub value: Option<Obj>, pub range: NSRange }
+@derive(Copy) pub struct AttributeRun { pub value: Option<Of<Any>>, pub range: NSRange }
 
-pub fn Obj.attribute(o: Obj, name: str, at: u64) -> Option<Obj> needs { Kit } { Kit.attribute(o, ns(name), at, 0) }
-pub fn Obj.attribute_run(o: Obj, name: str, at: u64, within: NSRange) -> AttributeRun needs { Kit } {
+pub fn Of.attribute<C: IsNSAttributedString>(o: Of<C>, name: str, at: u64) -> Option<Of<Any>> needs { Kit } { typed_maybe<Any>(Kit.attribute(o.obj(), nsstring(name), at, 0)) }
+pub fn Of.attribute_run<C: IsNSAttributedString>(o: Of<C>, name: str, at: u64, within: NSRange) -> AttributeRun needs { Kit } {
     let run = range(at, 0)
-    let value = Kit.attribute_run(o, ns(name), at, mut run, within)
+    let value = typed_maybe<Any>(Kit.attribute_run(o.obj(), nsstring(name), at, mut run, within))
     AttributeRun { value, range: run }
 }
 /// The stretches of `within` that have the attribute, in order.
-pub fn Obj.attribute_spans(o: Obj, name: str, within: NSRange) -> Vec<AttributeRun> needs { Kit } {
+pub fn Of.attribute_spans<C: IsNSAttributedString>(o: Of<C>, name: str, within: NSRange) -> Vec<AttributeRun> needs { Kit } {
     let out: Vec<AttributeRun> = []
     let at = within.location
     while at < within.end() {
@@ -40,42 +42,42 @@ pub fn Obj.attribute_spans(o: Obj, name: str, within: NSRange) -> Vec<AttributeR
     out
 }
 /// All attributes at a place, over a stretch where none of them changes.
-@derive(Copy) pub struct AttributesRun { pub values: Obj, pub range: NSRange }
-pub fn Obj.attributes_run(o: Obj, at: u64) -> AttributesRun needs { Kit } {
+@derive(Copy) pub struct AttributesRun { pub values: Of<NSDictionary>, pub range: NSRange }
+pub fn Of.attributes_run<C: IsNSAttributedString>(o: Of<C>, at: u64) -> AttributesRun needs { Kit } {
     let run = range(at, 0)
-    let values = Kit.attributes(o, at, mut run)
+    let values = typed<NSDictionary>(Kit.attributes(o.obj(), at, mut run))
     AttributesRun { values, range: run }
 }
-pub fn whole(o: Obj) -> NSRange needs { Kit } { range(0, o.length()) }
+pub fn whole<C: IsNSAttributedString>(o: Of<C>) -> NSRange needs { Kit } { range(0, o.as_attributed_string().length()) }
 
 /// One line of laid-out text and the glyphs on it.
 @derive(Copy) pub struct LineFragment { pub rect: objc.CgRect, pub glyphs: NSRange }
 
 /// The lines that show `glyphs`.
-pub fn Obj.line_fragments(manager: Obj, glyphs: NSRange) -> Vec<LineFragment> needs { Kit } {
+pub fn Of.line_fragments(manager: Of<NSLayoutManager>, glyphs: NSRange) -> Vec<LineFragment> needs { Kit } {
     let out: Vec<LineFragment> = []
     let at = glyphs.location
     while at < glyphs.end() {
         let on_line = range(at, 0)
-        let rect = Kit.line_fragment(manager, at, mut on_line)
+        let rect = Kit.line_fragment(manager.obj(), at, mut on_line)
         out.push(LineFragment { rect, glyphs: on_line })
         at = std.num.max(on_line.end(), at + 1)
     }
     out
 }
-pub fn Obj.characters_for_glyphs(manager: Obj, glyphs: NSRange) -> NSRange needs { Kit } { Kit.characters_for_glyphs(manager, glyphs, 0) }
-pub fn Obj.glyphs_for_characters(manager: Obj, characters: NSRange) -> NSRange needs { Kit } { Kit.glyphs_for_characters(manager, characters, 0) }
+pub fn Of.characters_for_glyphs(manager: Of<NSLayoutManager>, glyphs: NSRange) -> NSRange needs { Kit } { Kit.characters_for_glyphs(manager.obj(), glyphs, 0) }
+pub fn Of.glyphs_for_characters(manager: Of<NSLayoutManager>, characters: NSRange) -> NSRange needs { Kit } { Kit.glyphs_for_characters(manager.obj(), characters, 0) }
 /// Runs `b` with each rectangle that encloses `glyphs`.
-pub fn Obj.enclosing_rects(manager: Obj, glyphs: NSRange, container: Obj, move b: objc.ObjcBlock<fn(move objc.CgRect, u64) -> ()>) needs { UI } {
+pub fn Of.enclosing_rects(manager: Of<NSLayoutManager>, glyphs: NSRange, container: Of<NSTextContainer>, move b: objc.ObjcBlock<fn(move objc.CgRect, u64) -> ()>) needs { UI } {
     let block = block_object(move b)
-    Kit.enclosing_rects(manager, glyphs, range(NSNotFound.to_u64(), 0), container, block)
+    Kit.enclosing_rects(manager.obj(), glyphs, range(NSNotFound.to_u64(), 0), container.obj(), block)
     Kit.release(block)
 }
 
 /// A color worked out again for each appearance. The callback gets the appearance.
-pub fn dynamic_color(move b: objc.ObjcBlock<fn(Obj) -> Option<Obj>>) -> Obj needs { UI } {
+pub fn dynamic_color(move b: objc.ObjcBlock<fn(Of<NSAppearance>) -> Option<Of<NSColor>>>) -> Of<NSColor> needs { UI } {
     let block = block_object(move b)
-    let color = Kit.dynamic_color(NSColor.class_(), .None, block)
+    let color = typed<NSColor>(Kit.dynamic_color(Kit.c_NSColor(), .None, block))
     Kit.release(block)
     color
 }

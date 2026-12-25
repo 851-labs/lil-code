@@ -5,9 +5,9 @@ namespace client
 pub struct TableColumn {
     pub ideal: f64 = 80.0
     pub minimum: f64 = 44.0
-    pub alignment: i64 = mac.NSTextAlignmentNatural
+    pub alignment: mac.NSTextAlignment = mac.NSTextAlignmentNatural
     /// The text blocks of its cells. The paragraphs own them.
-    pub blocks: Vec<mac.Obj> = []
+    pub blocks: Vec<mac.Of<mac.NSTextTableBlock>> = []
 }
 /// The columns of a table on screen.
 pub struct TableLayout { pub columns: Vec<TableColumn> }
@@ -56,7 +56,7 @@ pub fn TableLayout.fit(t: TableLayout, width: f64) needs { mac.UI } {
 /// Collects the styled cells of one table, then writes them as TextKit table paragraphs.
 struct TableBuilder {
     /// Each cell is a mutable attributed string that ends with a newline.
-    rows: Vec<Vec<mac.Obj>> = []
+    rows: Vec<Vec<mac.Of<mac.NSMutableAttributedString>>> = []
     columns: Vec<TableColumn> = []
     layouts: Vec<TableLayout> = []
 }
@@ -72,7 +72,7 @@ priv fn TableColumn.of(alignment: text.CellAlignment) -> TableColumn {
 }
 /// Prefers the full label on a wide line, and leaves room for headers and long words before giving
 /// spare width to descriptions.
-priv fn TableColumn.measure(mut c: TableColumn, text: mac.Obj, header: bool) needs { mac.UI } {
+priv fn TableColumn.measure(mut c: TableColumn, text: mac.Of<mac.NSMutableAttributedString>, header: bool) needs { mac.UI } {
     let width = text.size().width.ceil() + 1.0
     c.ideal = c.ideal.max(width.min(TRANSCRIPT_WIDTH))
     if c.minimum >= 128.0 || c.minimum >= width { return }
@@ -83,7 +83,7 @@ priv fn TableColumn.measure(mut c: TableColumn, text: mac.Obj, header: bool) nee
     c.minimum = c.minimum.max(short.min(128.0))
 }
 /// The first of the longest words, when there are several words.
-priv fn longest_word(value: mac.Obj) -> Option<mac.NSRange> needs { mac.UI } {
+priv fn longest_word(value: mac.Of<mac.NSMutableAttributedString>) -> Option<mac.NSRange> needs { mac.UI } {
     let longest = mac.range(0, 0)
     let words: u64 = 0
     let at: u64 = 0
@@ -98,13 +98,13 @@ priv fn longest_word(value: mac.Obj) -> Option<mac.NSRange> needs { mac.UI } {
 
 fn TableBuilder.start(mut t: TableBuilder, cells: Vec<text.MarkdownCell>) { t.columns = [TableColumn.of(c.alignment) for c in cells] }
 /// The first row is the header.
-fn TableBuilder.add(mut t: TableBuilder, move row: Vec<mac.Obj>) needs { mac.UI } {
+fn TableBuilder.add(mut t: TableBuilder, move row: Vec<mac.Of<mac.NSMutableAttributedString>>) needs { mac.UI } {
     let header = t.rows.len() == 0
     for i in 0..row.len() { t.columns[i].measure(row[i], header) }
     t.rows.push(move row)
 }
 /// Writes the table to `prose`. The last cell of a whole piece of prose doesn't end with a newline.
-fn TableBuilder.flush(mut t: TableBuilder, prose: mac.Obj, last: bool) needs { mac.UI } {
+fn TableBuilder.flush(mut t: TableBuilder, prose: mac.Of<mac.NSMutableAttributedString>, last: bool) needs { mac.UI } {
     if t.columns.len() == 0 { return }
     let grid = mac.NSTextTable.make()
     grid.set_number_of_columns(t.columns.len().to_i64())
@@ -126,7 +126,7 @@ fn TableBuilder.flush(mut t: TableBuilder, prose: mac.Obj, last: bool) needs { m
     t.layouts.push(TableLayout { columns: std.mem.replace(mut t.columns, []) })
     t.rows = []
 }
-priv fn make_cell(grid: mac.Obj, row: u64, column: u64, rows: u64) -> mac.Obj needs { mac.UI } {
+priv fn make_cell(grid: mac.Of<mac.NSTextTable>, row: u64, column: u64, rows: u64) -> mac.Of<mac.NSTextTableBlock> needs { mac.UI } {
     let cell = mac.NSTextTableBlock.init_with_table_starting_row_row_span_starting_column_column_span(grid, row.to_i64(), 1, column.to_i64(), 1)
     cell.set_vertical_alignment(mac.NSTextBlockVerticalAlignmentTop)
     if row > 0 {
@@ -141,10 +141,10 @@ priv fn make_cell(grid: mac.Obj, row: u64, column: u64, rows: u64) -> mac.Obj ne
     }
     cell
 }
-priv fn place_in_cell(value: mac.Obj, cell: mac.Obj, alignment: i64) needs { mac.UI } {
+priv fn place_in_cell(value: mac.Of<mac.NSMutableAttributedString>, cell: mac.Of<mac.NSTextTableBlock>, alignment: mac.NSTextAlignment) needs { mac.UI } {
     let style = mac.NSMutableParagraphStyle.make()
-    if value.attribute(mac.NSParagraphStyleAttributeName(), 0) is .Some(base) { style.set_paragraph_style(base) }
+    if value.attribute(mac.NSParagraphStyleAttributeName(), 0) is .Some(value) && value.cast(mac.NSParagraphStyle.class_()) is .Some(base) { style.set_paragraph_style(base) }
     style.set_alignment(alignment)
-    style.set_text_blocks(mac.array([cell]))
+    style.set_text_blocks(mac.array([cell.as_text_block()]))
     value.add_attribute_value_range(mac.NSParagraphStyleAttributeName(), style, mac.whole(value))
 }

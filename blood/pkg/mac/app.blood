@@ -1,7 +1,7 @@
 /// Running the app, and drawing views without a screen.
 namespace mac
 
-pub fn app() -> Obj needs { UI } { NSApplication.shared_application() }
+pub fn app() -> Of<NSApplication> needs { UI } { NSApplication.shared_application() }
 
 /// Runs `body` with its own autorelease pool. Wrap long loops that make many objects.
 pub fn pooled<R>(body: () -> R from { body }) -> R needs { UI } {
@@ -14,21 +14,22 @@ pub fn pump(seconds: f64) needs { UI } {
     NSRunLoop.main_run_loop().run_until_date(NSDate.date_with_time_interval_since_now(seconds))
 }
 /// Draws `view` into a PNG. Its window must not be on screen.
-pub fn capture(view: Obj, path: str) -> bool needs { UI } {
+pub fn capture<C: IsNSView>(view: Of<C>, path: str) -> bool needs { UI } {
+    let view = view.as_view()
     view.layout_subtree_if_needed()
     let bounds = view.bounds()
     let .Some(bitmap) = view.bitmap_image_rep_for_caching_display_in_rect(bounds) else { return false }
     view.cache_display_in_rect_to_bitmap_image_rep(bounds, bitmap)
     save_png(bitmap, path)
 }
-pub fn save_png(bitmap: Obj, path: str) -> bool needs { UI } {
+pub fn save_png(bitmap: Of<NSBitmapImageRep>, path: str) -> bool needs { UI } {
     let .Some(data) = bitmap.representation_using_type_properties(NSBitmapImageFileTypePNG, NSDictionary.make()) else { return false }
     data.write_to_file_atomically(path, true)
 }
 /// Whether the app should skip movement.
 pub fn reduces_motion() -> bool needs { UI } { NSWorkspace.shared_workspace().accessibility_display_should_reduce_motion() }
 /// Creates a folder and its parents.
-pub fn Obj.create_directory_at_path(manager: Obj, path: str) -> bool needs { UI } { Kit.make_folder(manager, ns(path), true, .None, 0) }
+pub fn Of.create_directory_at_path(manager: Of<NSFileManager>, path: str) -> bool needs { UI } { Kit.make_folder(manager.obj(), nsstring(path), true, .None, 0) }
 /// Fills with the current color, over what is there. `NSRectFill` would replace it, which turns
 /// a translucent hairline black.
 pub fn fill_rect(r: objc.CgRect) needs { UI } { NSBezierPath.fill_rect(r) }

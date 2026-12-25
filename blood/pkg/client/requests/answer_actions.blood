@@ -1,7 +1,7 @@
 /// The buttons under an answer: copy, read aloud and more ways to copy.
 namespace client
 
-@derive(Copy, Eq) pub struct AnswerActions { pub view: mac.Obj }
+@derive(Copy, Eq) pub struct AnswerActions { pub view: mac.Of<mac.NSView> }
 struct AnswerActionsState {
     copy: TranscriptButton
     speak: TranscriptButton
@@ -11,7 +11,7 @@ struct AnswerActionsState {
     speech: Option<mac.Speech> = .None
     showing_menu: bool = false
 }
-priv fn AnswerActions.me(a: AnswerActions) -> mac.Ref<AnswerActionsState> needs { mac.UI } { a.view.me<AnswerActionsState>() }
+priv fn AnswerActions.me(a: AnswerActions) -> mac.Ref<AnswerActionsState> needs { mac.UI } { a.view.me() }
 priv fn AnswerActions.source(a: AnswerActions) -> str needs { mac.UI } { a.me().read { s => s.source.clone() } }
 
 pub fn AnswerActions.new() -> AnswerActions needs { mac.UI } {
@@ -20,11 +20,11 @@ pub fn AnswerActions.new() -> AnswerActions needs { mac.UI } {
     let speak = TranscriptButton.new("speaker.wave.2", "Read aloud")
     let more = TranscriptButton.new("ellipsis", "More actions")
     let _ = view.put(AnswerActionsState { copy, speak, more })
-    kit.add(view, [copy.view, speak.view, more.view])
+    kit.add(view, [copy.view.as_view(), speak.view.as_view(), more.view.as_view()])
     let actions = AnswerActions { view }
-    copy.view.on_action(mac.Do.object() { _sender => copy.copy_text(actions.source(), "Copy answer") })
-    speak.view.on_action(mac.Do.object() { _sender => actions.read_aloud() })
-    more.view.on_action(mac.Do.object() { _sender => actions.show_menu() })
+    copy.view.on_action(mac.Do.run() { => copy.copy_text(actions.source(), "Copy answer") })
+    speak.view.on_action(mac.Do.run() { => actions.read_aloud() })
+    more.view.on_action(mac.Do.run() { => actions.show_menu() })
     actions
 }
 /// A stopped turn has no answer to read aloud.
@@ -38,7 +38,7 @@ pub fn AnswerActions.show(a: AnswerActions, source: str, stopped: bool) needs { 
 pub fn AnswerActions.prepare_for_reuse(a: AnswerActions) -> bool needs { mac.UI } {
     let s = a.me().get()
     if s.speech.is_some() || s.showing_menu || s.copy.icon() != "doc.on.doc" { return false }
-    for button in [s.copy, s.speak, s.more] { if button.view.is_highlighted() || is_focused(button.view) { return false } }
+    for button in [s.copy, s.speak, s.more] { if button.view.is_highlighted() || is_focused(button.view.as_view()) { return false } }
     a.me().edit { s => s.source = "" }
     true
 }
@@ -48,11 +48,11 @@ priv fn AnswerActions.show_menu(a: AnswerActions) needs { mac.UI } {
     let more = a.me().read { s => s.more.view }
     let menu = mac.NSMenu.init_with_title("")
     let plain = menu.add_item_with_title_action_key_equivalent("Copy as plain text", .None, "")
-    plain.on_action(mac.Do.object() { _sender => copy.copy_text(plain_text(a.source()), "Copy answer") })
+    plain.on_action(mac.Do.run() { => copy.copy_text(plain_text(a.source()), "Copy answer") })
     let markdown = menu.add_item_with_title_action_key_equivalent("Copy as Markdown", .None, "")
-    markdown.on_action(mac.Do.object() { _sender => copy.copy_text(a.source(), "Copy answer") })
+    markdown.on_action(mac.Do.run() { => copy.copy_text(a.source(), "Copy answer") })
     a.me().edit { s => s.showing_menu = true }
-    let _ = menu.pop_up_menu_positioning_item_at_location_in_view(.None, mac.point(0.0, more.bounds().size.height), .Some(more))
+    let _ = menu.pop_up_menu_positioning_item_at_location_in_view(.None, mac.point(0.0, more.bounds().size.height), .Some(more.as_view()))
     a.me().edit { s => s.showing_menu = false }
 }
 priv fn plain_text(source: str) -> str { text.MarkdownDocument.parse(source).text }
@@ -64,27 +64,27 @@ priv fn AnswerActions.read_aloud(a: AnswerActions) needs { mac.UI } {
         return
     }
     s.speak.set_icon("stop", "Stop reading")
-    let speech = mac.Speech.start(plain_text(s.source), a.view, mac.Do.run() { => a.stop() })
+    let speech = mac.Speech.start(plain_text(s.source), a.view.any(), mac.Do.run() { => a.stop() })
     a.me().edit { s => s.speech = .Some(speech) }
 }
 priv fn AnswerActions.stop(a: AnswerActions) needs { mac.UI } {
     let s = a.me().get()
     let .Some(speech) = s.speech else { return }
     a.me().edit { s => s.speech = .None }
-    speech.stop(a.view)
+    speech.stop(a.view.any())
     s.speak.set_icon("speaker.wave.2", "Read aloud")
 }
 
-priv fn answer_actions_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCAnswerActions") is .Some(k) { return k }
+priv fn answer_actions_class() -> mac.ClassOf<mac.NSView> needs { mac.UI } {
+    if mac.known(c"LCAnswerActions", mac.NSView.class_()) is .Some(k) { return k }
     let c = kit.surface_def(c"LCAnswerActions")
-    c.on(c"layout", mac.On.run() { this =>
-        let s = this.me<AnswerActionsState>().get()
+    c.on_layout(mac.OnView.layout() { this =>
+        let s = AnswerActions { view: this }.me().get()
         kit.place(s.copy.view, -4.0, 0.0, 26.0, 26.0)
         kit.place(s.speak.view, 24.0, 0.0, 26.0, 26.0)
         kit.place(s.more.view, if s.speak.view.is_hidden() { 24.0 } else { 52.0 }, 0.0, 26.0, 26.0)
     })
     // A row that scrolls away stops reading.
-    c.on(c"viewDidMoveToSuperview", mac.On.run() { this => if this.superview().is_none() { AnswerActions { view: this }.stop() } })
+    c.on_view_did_move_to_superview(mac.OnView.view_did_move_to_superview() { this => if this.superview().is_none() { AnswerActions { view: this }.stop() } })
     c.done()
 }

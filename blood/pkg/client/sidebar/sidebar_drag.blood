@@ -64,7 +64,7 @@ fn DropTarget.change(t: DropTarget, source: str) -> model.ThreadOrganization {
     }
 }
 
-fn drop_line() -> mac.Obj needs { mac.UI } {
+fn drop_line() -> mac.Of<mac.NSView> needs { mac.UI } {
     let line = kit.surface()
     kit.set_fill(line, .Some(mac.NSColor.control_accent_color()))
     line.set_accessibility_element(false)
@@ -79,7 +79,7 @@ fn Sidebar.can_drag(s: Sidebar, id: str) -> bool needs { mac.UI } {
 
 fn Sidebar.accept_drags(s: Sidebar, p: SidebarParts) needs { mac.UI } {
     s.view.register_for_dragged_types(mac.array([mac.ns(DRAG_TYPE)]))
-    p.list.on_drag(mac.Do.object2() { key, event =>
+    p.list.on_drag(mac.Do.text_event() { key, event =>
         if model.SidebarItem.from_key(mac.text(key)) is .Some(.Thread(id)) { s.start_drag(id, event) }
     })
     let clock = kit.FrameClock.new(s.view, mac.Do.number() { time => s.scroll_frame(time) })
@@ -87,7 +87,7 @@ fn Sidebar.accept_drags(s: Sidebar, p: SidebarParts) needs { mac.UI } {
 }
 
 /// Starts the system's drag with a picture of the row.
-priv fn Sidebar.start_drag(s: Sidebar, id: str, event: mac.Obj) needs { mac.UI } {
+priv fn Sidebar.start_drag(s: Sidebar, id: str, event: mac.Of<mac.NSEvent>) needs { mac.UI } {
     let .Some(row) = s.parts().list.row(thread_key(id)) else { return }
     let bounds = row.view.bounds()
     let .Some(bitmap) = row.view.bitmap_image_rep_for_caching_display_in_rect(bounds) else { return }
@@ -98,8 +98,8 @@ priv fn Sidebar.start_drag(s: Sidebar, id: str, event: mac.Obj) needs { mac.UI }
     image.add_representation(bitmap)
     let marker = mac.NSPasteboardItem.make()
     if !marker.set_string_for_type("conversation", DRAG_TYPE) || !s.begin_drag(id) { return }
-    let item = mac.NSDraggingItem.init_with_pasteboard_writer(marker)
-    item.set_dragging_frame_contents(frame, .Some(image))
+    let item = mac.NSDraggingItem.init_with_pasteboard_writer(marker.as_pasteboard_writing())
+    item.set_dragging_frame_contents(frame, .Some(image.any()))
     let session = s.view.begin_dragging_session_with_items_event_source(mac.array([item]), event, s.view)
     session.set_animates_to_starting_positions_on_cancel_or_fail(true)
 }
@@ -232,7 +232,7 @@ priv fn Sidebar.scroll_frame(s: Sidebar, time: f64) needs { mac.UI } {
 priv fn Sidebar.scroll_by(s: Sidebar, interval: f64) needs { mac.UI } {
     let list = s.parts().list.view
     let velocity = s.me().read { m => m.drag.velocity }
-    let .Some(clip) = list.content_view() else { return }
+    let clip = list.ns_scroll_view_content_view()
     let .Some(document) = list.document_view() else { return }
     let now = clip.bounds()
     let limit = (document.bounds().size.height - now.size.height).max(0.0)
@@ -248,28 +248,27 @@ priv fn Sidebar.scroll_by(s: Sidebar, interval: f64) needs { mac.UI } {
 // What AppKit calls.
 
 /// The sidebar is both the source and the destination.
-fn drag_methods(mut c: mac.ClassDef) needs { mac.UI } {
+fn drag_methods(mut c: mac.ClassDef<mac.NSView>) needs { mac.UI } {
     let own = c.own
     c.adopt(c"NSDraggingSource")
-    c.on(c"draggingSession:sourceOperationMaskForDraggingContext:", mac.On.drag_mask() { _this, _session, place =>
+    c.on_dragging_session_source_operation_mask_for_dragging_context(mac.OnView.dragging_session_source_operation_mask_for_dragging_context() { _this, _session, place =>
         if place == mac.NSDraggingContextWithinApplication { mac.NSDragOperationMove } else { mac.NSDragOperationNone }
     })
-    c.on(c"ignoreModifierKeysForDraggingSession:", mac.On.ask_object() { _this, _session => true })
-    c.on(c"draggingSession:endedAtPoint:operation:", mac.On.drag_end() { this, _session, move _point, _operation => (Sidebar { view: this }).cancel_drag(true) })
-    for name in [c"draggingEntered:", c"draggingUpdated:"] {
-        c.on(name, mac.On.count() { this, info => follow_drag(Sidebar { view: this }, info) })
-    }
-    c.on(c"draggingExited:", mac.On.maybe() { this, _info => (Sidebar { view: this }).leave_drag() })
-    c.on(c"prepareForDragOperation:", mac.On.ask_object() { this, info => is_own_drag(Sidebar { view: this }, info) })
-    c.on(c"performDragOperation:", mac.On.ask_object() { this, info => is_own_drag(Sidebar { view: this }, info) && (Sidebar { view: this }).drop_at(drag_point(this, info)) })
-    c.on(c"viewWillMoveToWindow:", mac.On.maybe() { this, next =>
+    c.on_ignore_modifier_keys_for_dragging_session(mac.OnView.ignore_modifier_keys_for_dragging_session() { _this, _session => true })
+    c.on_dragging_session_ended_at_point_operation(mac.OnView.dragging_session_ended_at_point_operation() { this, _session, move _point, _operation => (Sidebar { view: this }).cancel_drag(true) })
+    c.on_dragging_entered(mac.OnView.dragging_entered() { this, info => follow_drag(Sidebar { view: this }, info) })
+    c.on_dragging_updated(mac.OnView.dragging_updated() { this, info => follow_drag(Sidebar { view: this }, info) })
+    c.on_dragging_exited(mac.OnView.dragging_exited() { this, _info => (Sidebar { view: this }).leave_drag() })
+    c.on_prepare_for_drag_operation(mac.OnView.prepare_for_drag_operation() { this, info => is_own_drag(Sidebar { view: this }, info) })
+    c.on_perform_drag_operation(mac.OnView.perform_drag_operation() { this, info => is_own_drag(Sidebar { view: this }, info) && (Sidebar { view: this }).drop_at(drag_point(this, info)) })
+    c.on_view_will_move_to_window(mac.OnView.view_will_move_to_window() { this, next =>
         if next.is_none() && this.has_me() { (Sidebar { view: this }).cancel_drag(false) }
         mac.Super.view_will_move_to_window(this, own, next)
     })
 }
-priv fn follow_drag(s: Sidebar, info: mac.Obj) -> i64 needs { mac.UI } {
+priv fn follow_drag(s: Sidebar, info: mac.Of<mac.NSDraggingInfo>) -> mac.NSDragOperation needs { mac.UI } {
     let moves = is_own_drag(s, info) && s.drag_to(drag_point(s.view, info))
-    (if moves { mac.NSDragOperationMove } else { mac.NSDragOperationNone }).to_i64()
+    if moves { mac.NSDragOperationMove } else { mac.NSDragOperationNone }
 }
-priv fn is_own_drag(s: Sidebar, info: mac.Obj) -> bool needs { mac.UI } { s.is_dragging() && info.dragging_source() == s.view }
-priv fn drag_point(view: mac.Obj, info: mac.Obj) -> objc.CgPoint needs { mac.UI } { view.convert_point_from_view(info.dragging_location(), .None) }
+priv fn is_own_drag(s: Sidebar, info: mac.Of<mac.NSDraggingInfo>) -> bool needs { mac.UI } { s.is_dragging() && info.dragging_source() == s.view.any() }
+priv fn drag_point(view: mac.Of<mac.NSView>, info: mac.Of<mac.NSDraggingInfo>) -> objc.CgPoint needs { mac.UI } { view.convert_point_from_view(info.dragging_location(), .None) }

@@ -3,11 +3,11 @@
 /// scrolling guide) do not clip the menu. The caller supplies the surface.
 namespace kit
 
-@derive(Copy) pub struct Popper { pub view: mac.Obj }
+@derive(Copy) pub struct Popper { pub view: mac.Of<mac.NSView> }
 
 @derive(Copy)
 struct PopperState {
-    content: mac.Obj
+    content: mac.Of<mac.NSView>
     placement: PopperPlacement
     measure: mac.CallSize = mac.CallSize {}
     dismissed: mac.Call = mac.Call {}
@@ -20,18 +20,20 @@ struct PopperState {
     /// Owns the observers, the anchor and the earlier focus while the popper is open.
     session: Option<PopperSession> = .None
 }
-@derive(Copy) struct PopperSession { owner: mac.Obj, anchor: mac.Obj, original: Option<mac.Obj> }
+const POPPER_SESSION: mac.Key<mac.NSObject> = mac.Key<mac.NSObject> { name: c"session" }
+@derive(Copy) struct PopperSession { owner: mac.Of<mac.NSObject>, anchor: mac.Of<mac.NSView>, original: Option<mac.Of<mac.NSResponder>> }
 
-priv fn popper(view: mac.Obj) -> Popper { Popper { view } }
-priv fn Popper.me(p: Popper) -> mac.Ref<PopperState> needs { mac.UI } { p.view.me<PopperState>() }
+priv fn popper(view: mac.Of<mac.NSView>) -> Popper { Popper { view } }
+priv fn Popper.me(p: Popper) -> mac.Ref<PopperState> needs { mac.UI } { p.view.me() }
 
-pub fn Popper.new(content: mac.Obj, placement: PopperPlacement) -> Popper needs { mac.UI } {
+pub fn Popper.new<V: mac.IsNSView>(content: mac.Of<V>, placement: PopperPlacement) -> Popper needs { mac.UI } {
+    let content = content.as_view()
     let view = mac.make_view(popper_class())
     let _ = view.put(PopperState { content, placement })
     view.set_wants_layer(true)
     view.set_accessibility_element(false)
     view.add_subview(content)
-    let options = mac.NSTrackingActiveInKeyWindow | mac.NSTrackingCursorUpdate
+    let options = mac.NSTrackingActiveInKeyWindow.with(mac.NSTrackingCursorUpdate)
     track_pointer(view, options)
     Popper { view }
 }
@@ -54,7 +56,8 @@ pub fn Popper.set_placement(p: Popper, placement: PopperPlacement) needs { mac.U
 fn Popper.set_keeps_hierarchy(p: Popper, keeps: bool) needs { mac.UI } { p.me().edit { s => s.keeps_hierarchy = keeps } }
 
 /// Opens beside `trigger`. Says no when the trigger is out of sight or nothing fits.
-pub fn Popper.present(p: Popper, trigger: mac.Obj) -> bool needs { mac.UI } {
+pub fn Popper.present<V: mac.IsNSView>(p: Popper, trigger: mac.Of<V>) -> bool needs { mac.UI } {
+    let trigger = trigger.as_view()
     let .Some(window) = trigger.window() else { return false }
     let .Some(root) = window.content_view() else { return false }
     let .Some(rect) = p.position(trigger, window, root) else { return false }
@@ -77,37 +80,37 @@ pub fn Popper.present(p: Popper, trigger: mac.Obj) -> bool needs { mac.UI } {
     p.track(trigger, original, window, root)
     true
 }
-priv fn dismiss_others(p: Popper, root: mac.Obj) needs { mac.UI } {
+priv fn dismiss_others(p: Popper, root: mac.Of<mac.NSView>) needs { mac.UI } {
     for v in mac.list(root.subviews()) {
         if v != p.view && v.is_a(popper_class()) && !v.is_hidden() { popper(v).dismiss_now() }
     }
 }
 
 /// Follows everything that can move the trigger or end the menu.
-priv fn Popper.track(p: Popper, trigger: mac.Obj, original: Option<mac.Obj>, window: mac.Obj, root: mac.Obj) needs { mac.UI } {
+priv fn Popper.track(p: Popper, trigger: mac.Of<mac.NSView>, original: Option<mac.Of<mac.NSResponder>>, window: mac.Of<mac.NSWindow>, root: mac.Of<mac.NSView>) needs { mac.UI } {
     let owner = mac.make(mac.NSObject.class_())
-    p.view.set_extra(c"session", .Some(owner))
+    p.view.set_extra(POPPER_SESSION, .Some(owner))
     owner.own(trigger)
     if original is .Some(o) { owner.own(o) }
     // A scroll or layout pass can move the trigger without a window update.
     // Track only its ancestors, never the scrolling list inside the menu.
-    let current: Option<mac.Obj> = .Some(trigger)
+    let current: Option<mac.Of<mac.NSView>> = .Some(trigger)
     while current is .Some(view) {
         if view == root { break }
-        owner.on_notification(mac.NSViewFrameDidChangeNotification(), .Some(view), mac.Do.object() { _n => p.reposition() })
+        owner.on_notification(mac.NSViewFrameDidChangeNotification(), .Some(view.any()), mac.Do.notification() { _n => p.reposition() })
         if view.is_a(mac.NSClipView.class_()) {
             view.set_posts_bounds_changed_notifications(true)
-            owner.on_notification(mac.NSViewBoundsDidChangeNotification(), .Some(view), mac.Do.object() { _n => p.reposition() })
+            owner.on_notification(mac.NSViewBoundsDidChangeNotification(), .Some(view.any()), mac.Do.notification() { _n => p.reposition() })
         }
         current = view.superview()
     }
     for name in [mac.NSWindowDidUpdateNotification(), mac.NSWindowDidResizeNotification()] {
-        owner.on_notification(name, .Some(window), mac.Do.object() { _n => p.window_updated() })
+        owner.on_notification(name, .Some(window.any()), mac.Do.notification() { _n => p.window_updated() })
     }
     for name in [mac.NSWindowDidResignKeyNotification(), mac.NSWindowWillCloseNotification()] {
-        owner.on_notification(name, .Some(window), mac.Do.object() { _n => p.dismiss_now() })
+        owner.on_notification(name, .Some(window.any()), mac.Do.notification() { _n => p.dismiss_now() })
     }
-    let mask = mac.NSEventMaskLeftMouseDown | mac.NSEventMaskRightMouseDown | mac.NSEventMaskOtherMouseDown | mac.NSEventMaskKeyDown
+    let mask = mac.NSEventMaskLeftMouseDown.with(mac.NSEventMaskRightMouseDown).with(mac.NSEventMaskOtherMouseDown).with(mac.NSEventMaskKeyDown)
     owner.watch_events(mask, mac.Do.event() { event => p.handle(event) })
     p.me().edit { s => s.session = .Some(PopperSession { owner, anchor: trigger, original }) }
 }
@@ -121,11 +124,11 @@ priv fn Popper.stop_tracking(p: Popper) needs { mac.UI } {
     let .Some(s) = session else { return }
     s.owner.stop_watching()
     // One of its own observers can be running, so let the owner go after this event.
-    let _ = mac.Kit.autorelease(mac.Kit.retain(s.owner))
-    p.view.set_extra(c"session", .None)
+    s.owner.linger()
+    p.view.set_extra(POPPER_SESSION, .None)
 }
 
-priv fn Popper.position(p: Popper, trigger: mac.Obj, window: mac.Obj, root: mac.Obj) -> Option<objc.CgRect> needs { mac.UI } {
+priv fn Popper.position(p: Popper, trigger: mac.Of<mac.NSView>, window: mac.Of<mac.NSWindow>, root: mac.Of<mac.NSView>) -> Option<objc.CgRect> needs { mac.UI } {
     // AppKit's visibleRect can extend beyond the button into an ancestor's
     // clip view. Only the visible part of the button can anchor a menu.
     if trigger.window() != .Some(window) || trigger.is_hidden_or_has_hidden_ancestor() || !overlaps(trigger.bounds(), trigger.visible_rect()) { return .None }
@@ -134,7 +137,7 @@ priv fn Popper.position(p: Popper, trigger: mac.Obj, window: mac.Obj, root: mac.
     let anchor = trigger.convert_rect_to_view(trigger.bounds(), .None)
     let right_to_left = trigger.user_interface_layout_direction() == mac.NSUserInterfaceLayoutDirectionRightToLeft
     let found = state.placement.frame(anchor, area, right_to_left) { room =>
-        if state.measure.block.is_some() { state.measure.run(room.width, room.height) } else { state.content.fitting_size() }
+        if state.measure.is_set() { state.measure.run(room.width, room.height) } else { state.content.fitting_size() }
     }
     let .Some(rect) = found else { return .None }
     .Some(root.convert_rect_from_view(rect, .None))
@@ -154,15 +157,17 @@ pub fn Popper.reposition(p: Popper) needs { mac.UI } {
 }
 
 /// The view that is being edited, rather than the window's shared field editor.
-fn focus_owner(window: mac.Obj) -> Option<mac.Obj> needs { mac.UI } {
+fn focus_owner(window: mac.Of<mac.NSWindow>) -> Option<mac.Of<mac.NSResponder>> needs { mac.UI } {
     let .Some(responder) = window.first_responder() else { return .None }
-    if !responder.is_a(mac.NSTextView.class_()) || !responder.is_field_editor() { return .Some(responder) }
-    let .Some(control) = responder.delegate() else { return .None }
-    if control.is_a(mac.NSControl.class_()) { .Some(control) } else { .None }
+    let .Some(editor) = responder.cast(mac.NSTextView.class_()) else { return .Some(responder) }
+    if !editor.is_field_editor() { return .Some(responder) }
+    let .Some(delegate) = editor.delegate() else { return .None }
+    delegate.cast(mac.NSControl.class_()).map { move control => control.as_responder() }
 }
-priv fn Popper.contains(p: Popper, responder: Option<mac.Obj>) -> bool needs { mac.UI } {
+priv fn Popper.contains(p: Popper, responder: Option<mac.Of<mac.NSResponder>>) -> bool needs { mac.UI } {
     let .Some(r) = responder else { return false }
-    r.is_a(mac.NSView.class_()) && r.is_descendant_of(p.view)
+    let .Some(view) = r.cast(mac.NSView.class_()) else { return false }
+    view.is_descendant_of(p.view)
 }
 priv fn Popper.window_updated(p: Popper) needs { mac.UI } {
     let .Some(session) = p.me().get().session else { return }
@@ -174,11 +179,11 @@ priv fn Popper.window_updated(p: Popper) needs { mac.UI } {
 }
 
 /// Returns the event for normal dispatch unless the menu consumed it.
-priv fn Popper.handle(p: Popper, event: mac.Obj) -> Option<mac.Obj> needs { mac.UI } {
+priv fn Popper.handle(p: Popper, event: mac.Of<mac.NSEvent>) -> Option<mac.Of<mac.NSEvent>> needs { mac.UI } {
     let .Some(session) = p.me().get().session else { return .Some(event) }
     let .Some(window) = p.view.window() else { return .Some(event) }
     let inside = event.window() == .Some(window)
-    if event.type_().to_u64() == mac.NSEventTypeKeyDown {
+    if event.ns_event_type_() == mac.NSEventTypeKeyDown {
         if !inside || event.key_code() != mac.KEY_ESCAPE || is_composing(window) { return .Some(event) }
         p.dismiss()
         return .None
@@ -188,16 +193,17 @@ priv fn Popper.handle(p: Popper, event: mac.Obj) -> Option<mac.Obj> needs { mac.
         if contains(p.view.bounds(), p.view.convert_point_from_view(point, .None)) { return .Some(event) }
         // Let the button's own action toggle this menu closed.
         let visible = intersection(session.anchor.bounds(), session.anchor.visible_rect())
-        if event.type_().to_u64() == mac.NSEventTypeLeftMouseDown && contains(visible, session.anchor.convert_point_from_view(point, .None)) { return .Some(event) }
+        if event.ns_event_type_() == mac.NSEventTypeLeftMouseDown && contains(visible, session.anchor.convert_point_from_view(point, .None)) { return .Some(event) }
     }
     // Dismiss before dispatch so the same click can focus another field
     // or open a second picker.
     p.dismiss()
     .Some(event)
 }
-priv fn is_composing(window: mac.Obj) -> bool needs { mac.UI } {
+priv fn is_composing(window: mac.Of<mac.NSWindow>) -> bool needs { mac.UI } {
     let .Some(r) = window.first_responder() else { return false }
-    r.is_a(mac.NSTextView.class_()) && r.has_marked_text()
+    let .Some(text) = r.cast(mac.NSTextView.class_()) else { return false }
+    text.has_marked_text()
 }
 
 pub fn Popper.dismiss(p: Popper) needs { mac.UI } {
@@ -216,7 +222,7 @@ priv fn Popper.close(p: Popper, animated: bool) needs { mac.UI } {
         return
     }
     // Removing the view can drop its last owner.
-    let _ = mac.Kit.autorelease(mac.Kit.retain(p.view))
+    p.view.linger()
     p.stop_tracking()
     if p.view.window() is .Some(window) {
         if p.contains(focus_owner(window)) { let _ = window.make_first_responder(in_window(session.original, window)) }
@@ -230,9 +236,10 @@ priv fn Popper.close(p: Popper, animated: bool) needs { mac.UI } {
     state.dismissed.run()
 }
 /// The earlier focus, unless its view has left the window.
-fn in_window(responder: Option<mac.Obj>, window: mac.Obj) -> Option<mac.Obj> needs { mac.UI } {
+fn in_window(responder: Option<mac.Of<mac.NSResponder>>, window: mac.Of<mac.NSWindow>) -> Option<mac.Of<mac.NSResponder>> needs { mac.UI } {
     let .Some(r) = responder else { return .None }
-    if r.is_a(mac.NSView.class_()) && r.window() == .Some(window) { .Some(r) } else { .None }
+    let .Some(view) = r.cast(mac.NSView.class_()) else { return .None }
+    if view.window() == .Some(window) { .Some(r) } else { .None }
 }
 priv fn Popper.put_away(p: Popper) needs { mac.UI } {
     if !p.me().get().keeps_hierarchy {
@@ -256,18 +263,18 @@ priv fn Popper.fade_out(p: Popper, presentation: u64) needs { mac.UI } {
     })
 }
 
-fn popper_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCPopper") is .Some(k) { return k }
+fn popper_class() -> mac.ClassOf<mac.NSView> needs { mac.UI } {
+    if mac.known(c"LCPopper", mac.NSView.class_()) is .Some(k) { return k }
     let c = mac.define(c"LCPopper", mac.NSView.class_())
     let own = c.own
-    c.on(c"mouseDownCanMoveWindow", mac.On.ask() { _this => false })
-    c.on(c"layout", mac.On.run() { this =>
+    c.on_mouse_down_can_move_window(mac.OnView.mouse_down_can_move_window() { _this => false })
+    c.on_layout(mac.OnView.layout() { this =>
         mac.Super.layout(this, own)
-        this.me<PopperState>().get().content.set_frame(this.bounds())
+        popper(this).me().get().content.set_frame(this.bounds())
     })
-    c.on(c"hitTest:", mac.On.hit() { this, move point => if popper(this).is_presented() { mac.Super.hit_test(this, own, point) } else { .None } })
-    c.on(c"cursorUpdate:", mac.On.object() { this, _event => if popper(this).is_presented() { mac.NSCursor.arrow_cursor().set() } })
-    c.on(c"viewWillMoveToWindow:", mac.On.maybe() { this, next =>
+    c.on_hit_test(mac.OnView.hit_test() { this, move point => if popper(this).is_presented() { mac.Super.hit_test(this, own, point) } else { .None } })
+    c.on_cursor_update(mac.OnView.cursor_update() { this, _event => if popper(this).is_presented() { mac.NSCursor.arrow_cursor().set() } })
+    c.on_view_will_move_to_window(mac.OnView.view_will_move_to_window() { this, next =>
         popper(this).leaves(next)
         mac.Super.view_will_move_to_window(this, own, next)
     })
@@ -278,10 +285,10 @@ fn popper_class() -> mac.Obj needs { mac.UI } {
         c"otherMouseDown:", c"otherMouseDragged:", c"otherMouseUp:", c"mouseMoved:", c"mouseCancelled:", c"scrollWheel:"
         c"pressureChangeWithEvent:", c"tabletPoint:", c"tabletProximity:", c"changeModeWithEvent:", c"quickLookWithEvent:"
         c"magnifyWithEvent:", c"smartMagnifyWithEvent:", c"rotateWithEvent:", c"swipeWithEvent:"
-    ] { c.on(name, mac.On.object() { _this, _event => () }) }
+    ] { c.on_action(name, mac.Do.action() { _this, _event => () }) }
     c.done()
 }
-priv fn Popper.leaves(p: Popper, next: Option<mac.Obj>) needs { mac.UI } {
+priv fn Popper.leaves(p: Popper, next: Option<mac.Of<mac.NSWindow>>) needs { mac.UI } {
     if p.view.window().is_none() || p.view.window() == next { return }
     if p.view.layer_() is .Some(layer) { layer.remove_animation_for_key("dismiss") }
     if !p.is_presented() { return }

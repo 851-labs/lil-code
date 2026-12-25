@@ -2,7 +2,7 @@
 namespace client
 
 /// One conversation window. `host` is its delegate and keeps everything else alive.
-@derive(Copy, Eq) pub struct ConversationWindow { host: mac.Obj, pub window: AppWindow, pub content: Content, pub conversations: ConversationModel }
+@derive(Copy, Eq) pub struct ConversationWindow { host: mac.Of<mac.NSObject>, pub window: AppWindow, pub content: Content, pub conversations: ConversationModel }
 /// The window's delegate, with what belongs to the window.
 @derive(Copy) struct WindowHost {
     app: Application
@@ -13,7 +13,8 @@ namespace client
     may_close: mac.CallAsk = mac.CallAsk {}
     can_reopen_draft: mac.CallAsk = mac.CallAsk {}
 }
-fn ConversationWindow.me(w: ConversationWindow) -> mac.Ref<WindowHost> needs { mac.UI } { w.host.me<WindowHost>() }
+fn ConversationWindow.me(w: ConversationWindow) -> mac.Ref<WindowHost> needs { mac.UI } { window_host(w.host) }
+priv fn window_host(host: mac.Of<mac.NSObject>) -> mac.Ref<WindowHost> needs { mac.UI } { host.me() }
 
 /// Puts a window on screen, beside `after` when there is one.
 pub fn ConversationWindow.show(w: ConversationWindow, after: Option<ConversationWindow>) needs { mac.UI } {
@@ -94,22 +95,22 @@ priv fn ConversationWindow.closed(w: ConversationWindow, a: Application) needs {
     }
     w.me().read({ s => s.closed }).run()
     // AppKit is still closing the window, so let go of it after this event.
-    mac.after_keeping([w.host], 0.0, mac.Do.run() { => {} })
+    mac.after_keeping([w.host.any()], 0.0, mac.Do.run() { => {} })
     a.delegate.disown(w.host)
 }
 
-fn window_host_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCWindowHost") is .Some(k) { return k }
+fn window_host_class() -> mac.ClassOf<mac.NSObject> needs { mac.UI } {
+    if mac.known(c"LCWindowHost", mac.NSObject.class_()) is .Some(k) { return k }
     let c = mac.define(c"LCWindowHost", mac.NSObject.class_())
     c.adopt(c"NSWindowDelegate")
-    c.on(c"windowShouldClose:", mac.On.ask_object() { this, _window => this.me<WindowHost>().read({ s => s.may_close }).run(true) })
-    c.on(c"windowDidBecomeMain:", mac.On.object() { this, _note =>
-        let host = this.me<WindowHost>().get()
+    c.on_window_should_close(mac.OnObject.window_should_close() { this, _window => window_host(this).read({ s => s.may_close }).run(true) })
+    c.on_window_did_become_main(mac.OnObject.window_did_become_main() { this, _note =>
+        let host = window_host(this).get()
         host.app.me().edit { s => s.front = .Some(host.shown) }
         if host.shown.is_connected() { host.app.show_menus() }
     })
-    c.on(c"windowWillClose:", mac.On.object() { this, _note =>
-        let host = this.me<WindowHost>().get()
+    c.on_window_will_close(mac.OnObject.window_will_close() { this, _note =>
+        let host = window_host(this).get()
         host.shown.closed(host.app)
     })
     c.done()

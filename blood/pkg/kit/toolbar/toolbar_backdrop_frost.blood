@@ -2,17 +2,18 @@
 namespace kit
 
 const SYSTEM_FADE_OUT: f64 = 0.4
+const EDGE_MASK: mac.Key<mac.CALayer> = mac.Key<mac.CALayer> { name: c"edgeMask" }
 
-fn update_frost(this: mac.Obj, trigger: FrostTrigger) needs { mac.UI } { without_actions() { => change_frost(this, trigger) } }
+fn update_frost(this: mac.Of<mac.NSView>, trigger: FrostTrigger) needs { mac.UI } { without_actions() { => change_frost(this, trigger) } }
 
-priv fn change_frost(this: mac.Obj, trigger: FrostTrigger) needs { mac.UI } {
+priv fn change_frost(this: mac.Of<mac.NSView>, trigger: FrostTrigger) needs { mac.UI } {
     let s = backdrop_state(this).get()
     let active = s.hovered || s.scrolled
     let target: f64 = if active { 1.0 } else { 0.0 }
     let native = s.uses_system_edge && s.scroll.is_some()
     // A gesture leaves a fading system edge at the top. A hover only needs our mask when it
     // interrupts a scroll transition.
-    let masked = native && if trigger == FrostTrigger.Scroll { s.scrolled || s.live_scrolling } else { this.extra(c"edgeMask").is_some() }
+    let masked = native && if trigger == FrostTrigger.Scroll { s.scrolled || s.live_scrolling } else { this.extra(EDGE_MASK).is_some() }
     let from = shown_opacity(s.progress)
     let tint = s.tint.layer_()
     let residual = if tint is .Some(layer) { if layer.presentation_layer() is .Some(p) { p.opacity().to_f64() } else { 0.0 } } else { 0.0 }
@@ -38,8 +39,8 @@ priv fn change_frost(this: mac.Obj, trigger: FrostTrigger) needs { mac.UI } {
         layer.add_animation_for_key(fade, "frost")
     } else if residual > 0.0 {
         // A hover can take over halfway through the scroll's fade-out.
-        fade.set_from_value(.Some(mac.number(residual)))
-        fade.set_to_value(.Some(mac.number(0.0)))
+        fade.set_from_value(.Some(mac.number(residual).any()))
+        fade.set_to_value(.Some(mac.number(0.0).any()))
         layer.add_animation_for_key(fade, "frost")
     }
 }
@@ -51,10 +52,10 @@ fn fade_duration(trigger: FrostTrigger, active: bool, native: bool) -> f64 {
     if active { 0.22 } else { 0.35 }
 }
 /// The opacity on screen right now, in the middle of an animation or not.
-priv fn shown_opacity(layer: mac.Obj) -> f64 needs { mac.UI } { (layer.presentation_layer() ?? layer).opacity().to_f64() }
+priv fn shown_opacity(layer: mac.Of<mac.CALayer>) -> f64 needs { mac.UI } { (layer.presentation_layer() ?? layer).opacity().to_f64() }
 
 /// Fades only the system edge, including its rule of one backing pixel.
-priv fn animate_scroll_edge(this: mac.Obj, fade: mac.Obj, showing: bool) needs { mac.UI } {
+priv fn animate_scroll_edge(this: mac.Of<mac.NSView>, fade: mac.Of<mac.CABasicAnimation>, showing: bool) needs { mac.UI } {
     let .Some(scroll) = backdrop_state(this).get().scroll else { return }
     let .Some(host) = scroll.layer_() else { return }
     let height = this.bounds().size.height
@@ -64,10 +65,10 @@ priv fn animate_scroll_edge(this: mac.Obj, fade: mac.Obj, showing: bool) needs {
     let mask = mac.make(edge_mask_class())
     mask.set_sublayers(.Some(mac.array([strip, black_layer()])))
     mask.set_frame(host.bounds())
-    mask.ca_layer_set_autoresizing_mask(mac.kCALayerWidthSizable | mac.kCALayerHeightSizable)
-    this.set_extra(c"edgeMask", .Some(mask))
+    mask.ca_layer_set_autoresizing_mask(mac.kCALayerWidthSizable.with(mac.kCALayerHeightSizable))
+    this.set_extra(EDGE_MASK, .Some(mask))
     host.set_mask(.Some(mask))
-    mac.after_animations([host, mask], mac.Do.run() { => if host.mask() == .Some(mask) { host.set_mask(.None) } })
+    mac.after_animations([host.any(), mask.any()], mac.Do.run() { => if host.mask() == .Some(mask) { host.set_mask(.None) } })
     if showing {
         strip.add_animation_for_key(fade, "frost")
         return
@@ -76,31 +77,31 @@ priv fn animate_scroll_edge(this: mac.Obj, fade: mac.Obj, showing: bool) needs {
     // our shorter fade until the system finishes.
     strip.set_opacity(0.0)
     let exit = mac.CAAnimationGroup.make()
-    exit.set_animations(.Some(mac.array([fade])))
+    exit.ca_animation_group_set_animations(.Some(mac.array([fade.as_animation()])))
     exit.set_duration(SYSTEM_FADE_OUT)
     exit.set_fill_mode(mac.kCAFillModeBackwards())
     strip.add_animation_for_key(exit, "frost")
 }
-fn remove_edge_mask(this: mac.Obj) needs { mac.UI } {
-    let mask = this.extra(c"edgeMask")
+fn remove_edge_mask(this: mac.Of<mac.NSView>) needs { mac.UI } {
+    let mask = this.extra(EDGE_MASK)
     if mask.is_none() { return }
     if backdrop_state(this).get().scroll is .Some(scroll) {
         if scroll.layer_() is .Some(host) { if host.mask() == mask { host.set_mask(.None) } }
     }
-    this.set_extra(c"edgeMask", .None)
+    this.set_extra(EDGE_MASK, .None)
 }
-priv fn black_layer() -> mac.Obj needs { mac.UI } {
+priv fn black_layer() -> mac.Of<mac.CALayer> needs { mac.UI } {
     let layer = mac.CALayer.make()
-    layer.set_background_color(.Some(mac.NSColor.black_color().cg_color()))
+    layer.ca_layer_set_background_color(.Some(mac.NSColor.black_color().cg_color()))
     layer
 }
 /// Default layer autoresizing rounds both edges to whole points, which exposes the Retina
 /// separator when a sidebar moves during a fade.
-priv fn edge_mask_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCScrollEdgeMask") is .Some(k) { return k }
+priv fn edge_mask_class() -> mac.ClassOf<mac.CALayer> needs { mac.UI } {
+    if mac.known(c"LCScrollEdgeMask", mac.CALayer.class_()) is .Some(k) { return k }
     let c = mac.define(c"LCScrollEdgeMask", mac.CALayer.class_())
-    c.on(c"resizeSublayersWithOldSize:", mac.On.size() { this, move _old =>
-        let layers = mac.list(this.sublayers() ?? mac.array([]))
+    c.on_resize_sublayers_with_old_size(mac.OnLayer.resize_sublayers_with_old_size() { this, move _old =>
+        let layers = mac.list_maybe(this.sublayers())
         if layers.len() == 2 {
             let size = this.bounds().size
             let height = layers[0].bounds().size.height

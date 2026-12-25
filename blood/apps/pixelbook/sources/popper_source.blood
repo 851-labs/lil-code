@@ -10,7 +10,7 @@ fn popper_source(variant: str) -> str {
     panel.update(names.map { n => kit.ComboOption.new(n, n, "tag") }, "")
     popper.on_measure(mac.Do.size() { _w, _h => panel.size() })
     trigger.view.own(popper.view)
-    trigger.on_press(mac.Do.object() { _sender =>
+    trigger.on_press(mac.Do.run() { =>
         if popper.is_presented() {
             popper.dismiss()
         } else if popper.present(trigger.view) {
@@ -18,7 +18,7 @@ fn popper_source(variant: str) -> str {
         }
     })
     panel.on_dismiss(mac.Do.run() { => popper.dismiss() })
-    panel.on_select(mac.Do.object() { id =>
+    panel.on_select(mac.Do.text() { id =>
         trigger.view.set_title(mac.text(id))
         popper.dismiss()
     })

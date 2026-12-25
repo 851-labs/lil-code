@@ -1,7 +1,7 @@
 /// The project and the conversation, in the toolbar. They follow the moving panes.
 namespace client
 
-@derive(Copy) struct WindowTitles { bar: ToolbarTitle, project: mac.Obj, slash: mac.Obj, thread: mac.Obj }
+@derive(Copy) struct WindowTitles { bar: ToolbarTitle, project: mac.Of<mac.NSTextField>, slash: mac.Of<mac.NSTextField>, thread: mac.Of<mac.NSTextField> }
 
 fn WindowTitles.new() -> WindowTitles needs { mac.UI } {
     let gray = mac.NSColor.secondary_label_color()
@@ -14,7 +14,7 @@ fn WindowTitles.new() -> WindowTitles needs { mac.UI } {
     t.project.set_line_break_mode(mac.NSLineBreakByTruncatingMiddle)
     t.slash.set_accessibility_element(false)
     t.thread.set_allows_expansion_tool_tips(true)
-    kit.add(t.bar.view, [t.project, t.slash, t.thread])
+    kit.add(t.bar.view, [t.project.as_view(), t.slash.as_view(), t.thread.as_view()])
     t
 }
 /// An empty `project` stands for none, and an empty `thread` for a new conversation.
@@ -53,7 +53,7 @@ fn WindowTitles.arrange(t: WindowTitles, end: f64) needs { mac.UI } {
 }
 /// The window already aligned this area. Rounding again inside a half-point toolbar
 /// origin would move the labels toward the inspector.
-fn place_title(label: mac.Obj, area: objc.CgRect, x: f64, width: f64) needs { mac.UI } {
+fn place_title(label: mac.Of<mac.NSTextField>, area: objc.CgRect, x: f64, width: f64) needs { mac.UI } {
     let next = mac.rect(x, area.origin.y, width.max(0.0), area.size.height)
     if label.frame() != next { label.set_frame(next) }
 }

@@ -2,12 +2,12 @@
 namespace kit
 
 /// Whether the list used the key.
-fn NavigationList.handle_key(l: NavigationList, event: mac.Obj) -> bool needs { mac.UI } {
+fn NavigationList.handle_key(l: NavigationList, event: mac.Of<mac.NSEvent>) -> bool needs { mac.UI } {
     if !l.options().keyboard_focus { return false }
     let code = event.key_code()
     let flags = event.modifier_flags()
-    if code == mac.KEY_F10 && flags & mac.NSEventModifierFlagShift != 0 && l.view.accessibility_perform_show_menu() { return true }
-    if flags & (mac.NSEventModifierFlagCommand | mac.NSEventModifierFlagControl | mac.NSEventModifierFlagOption) != 0 { return false }
+    if code == mac.KEY_F10 && flags.has(mac.NSEventModifierFlagShift) && l.view.accessibility_perform_show_menu() { return true }
+    if flags.shared(mac.NSEventModifierFlagCommand.with(mac.NSEventModifierFlagControl).with(mac.NSEventModifierFlagOption)).raw() != 0 { return false }
     match code {
         mac.KEY_DOWN | mac.KEY_UP | mac.KEY_HOME | mac.KEY_END | mac.KEY_PAGE_UP | mac.KEY_PAGE_DOWN => l.move_vertically(code)
         mac.KEY_LEFT | mac.KEY_RIGHT => l.move_sideways(code == mac.KEY_RIGHT)

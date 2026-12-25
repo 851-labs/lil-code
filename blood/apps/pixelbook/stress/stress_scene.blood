@@ -1,7 +1,7 @@
 /// The stress test: local streams, a long transcript and a real composer in one view.
 namespace pixelbook
 
-@derive(Copy) struct StressScene { view: mac.Obj }
+@derive(Copy) struct StressScene { view: mac.Of<mac.NSView> }
 struct SceneState {
     parts: SceneParts
     agents: u64
@@ -14,15 +14,16 @@ struct SceneState {
     composer: Example
     start: kit.ActionButton
     restart: kit.ActionButton
-    places: mac.Obj
-    cache: mac.Obj
-    cache_title: mac.Obj
-    scrolling: mac.Obj
-    scrolling_title: mac.Obj
-    status: mac.Obj
-    rule: mac.Obj
+    places: mac.Of<mac.NSSegmentedControl>
+    cache: mac.Of<mac.NSSwitch>
+    cache_title: mac.Of<mac.NSTextField>
+    scrolling: mac.Of<mac.NSSwitch>
+    scrolling_title: mac.Of<mac.NSTextField>
+    status: mac.Of<mac.NSTextField>
+    rule: mac.Of<mac.NSBox>
 }
 const STREAM_COUNTS: [u64; 3] = [500, 5, 1]
+priv const STREAM_TIMER: mac.Key<mac.NSTimer> = mac.Key<mac.NSTimer> { name: c"timer" }
 
 /// The simulated client's composer, without a project bar.
 priv fn simulated_composer() -> Example needs { mac.UI } {
@@ -48,38 +49,38 @@ fn StressScene.new(agents: u64) -> StressScene needs { mac.UI } {
         status: kit.label("Preparing transcript…", 12.0, secondary, mac.NSFontWeightRegular())
     }
     kit.add(view, [
-        p.canvas.view, p.rule, p.start.view, p.restart.view, p.places, p.cache, p.cache_title, p.status
-        p.scrolling_title, p.scrolling, p.composer.view
+        p.canvas.view, p.rule.as_view(), p.start.view.as_view(), p.restart.view.as_view(), p.places.as_view(), p.cache.as_view()
+        p.cache_title.as_view(), p.status.as_view(), p.scrolling_title.as_view(), p.scrolling.as_view(), p.composer.view
     ])
     let _ = view.put(SceneState { parts: p, agents, source: StreamSource.new(agents) })
     let scene = StressScene { view }
-    kit.on_layout(view, mac.Do.object() { this => scene.arrange(this.bounds().size) })
+    kit.on_layout(view, mac.Do.view() { this => scene.arrange(this.bounds().size) })
     scene.connect(p)
     scene.load_image()
     scene
 }
-priv fn scene_switch(name: str, on: bool) -> mac.Obj needs { mac.UI } {
+priv fn scene_switch(name: str, on: bool) -> mac.Of<mac.NSSwitch> needs { mac.UI } {
     let control = mac.make_view(mac.NSSwitch.class_())
     control.set_control_size(mac.NSControlSizeSmall)
     control.set_state(if on { mac.NSControlStateValueOn } else { mac.NSControlStateValueOff })
     control.set_accessibility_label(name)
     control
 }
-priv fn is_on(control: mac.Obj) -> bool needs { mac.UI } { control.state() == mac.NSControlStateValueOn }
+priv fn is_on(control: mac.Of<mac.NSSwitch>) -> bool needs { mac.UI } { control.state() == mac.NSControlStateValueOn }
 priv fn StressScene.connect(s: StressScene, p: SceneParts) needs { mac.UI } {
-    p.start.on_press(mac.Do.object() { _sender => s.toggle_run() })
-    p.restart.on_press(mac.Do.object() { _sender => s.reset() })
-    p.places.on_action(mac.Do.object() { sender => s.go(sender.selected_segment()) })
-    p.cache.on_action(mac.Do.object() { sender =>
-        let caching = is_on(sender)
+    p.start.on_press(mac.Do.run() { => s.toggle_run() })
+    p.restart.on_press(mac.Do.run() { => s.reset() })
+    p.places.on_action(mac.Do.run() { => s.go(p.places.selected_segment()) })
+    p.cache.on_action(mac.Do.run() { =>
+        let caching = is_on(p.cache)
         p.canvas.change { r => r.caching = caching }
     })
-    p.scrolling.on_action(mac.Do.object() { sender => if is_on(sender) { s.begin_scrolling() } else { s.end_scrolling() } })
+    p.scrolling.on_action(mac.Do.run() { => if is_on(p.scrolling) { s.begin_scrolling() } else { s.end_scrolling() } })
     p.canvas.on_manual(mac.Do.run() { => s.end_scrolling() })
     p.canvas.on_prepare(mac.Do.run() { => s.show_status() })
     p.composer.on_resize(mac.Do.run() { => s.view.set_needs_layout(true) })
 }
-priv fn StressScene.me(s: StressScene) -> mac.Ref<SceneState> needs { mac.UI } { s.view.me<SceneState>() }
+priv fn StressScene.me(s: StressScene) -> mac.Ref<SceneState> needs { mac.UI } { s.view.me() }
 fn StressScene.parts(s: StressScene) -> SceneParts needs { mac.UI } { s.me().read { m => m.parts } }
 
 priv fn StressScene.arrange(s: StressScene, size: objc.CgSize) needs { mac.UI } {
@@ -128,8 +129,8 @@ priv fn StressScene.toggle_run(s: StressScene) needs { mac.UI } {
         m.source.start(now)
     }
     p.start.caption("Stop")
-    let timer = s.view.every(1.0 / STREAM_RATE, mac.Do.object() { _timer => s.tick() })
-    s.view.set_extra(c"timer", .Some(timer))
+    let timer = s.view.every(1.0 / STREAM_RATE, mac.Do.timer() { _timer => s.tick() })
+    s.view.set_extra(STREAM_TIMER, .Some(timer))
 }
 priv fn StressScene.tick(s: StressScene) needs { mac.UI } {
     let now = mac.Kit.now()
@@ -145,8 +146,8 @@ priv fn StressScene.finish(s: StressScene) needs { mac.UI } {
     start.view.set_enabled(false)
 }
 priv fn StressScene.pause(s: StressScene) needs { mac.UI } {
-    if s.view.extra(c"timer") is .Some(timer) { timer.invalidate() }
-    s.view.set_extra(c"timer", .None)
+    if s.view.extra(STREAM_TIMER) is .Some(timer) { timer.invalidate() }
+    s.view.set_extra(STREAM_TIMER, .None)
     s.me().edit { m => m.running = false }
 }
 

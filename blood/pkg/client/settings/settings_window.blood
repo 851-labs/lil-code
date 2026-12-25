@@ -1,8 +1,9 @@
 /// The single, reusable Settings window.
 namespace client
 
-@derive(Copy) pub struct SettingsPresenter { host: mac.Obj }
+@derive(Copy) pub struct SettingsPresenter { host: mac.Of<mac.NSObject> }
 struct PresenterState { content: SettingsContent, window: Option<AppWindow> = .None }
+priv fn SettingsPresenter.me(p: SettingsPresenter) -> mac.Ref<PresenterState> needs { mac.UI } { p.host.me() }
 
 /// Keep the presenter for as long as the window it belongs to, with `window.own(settings.owner())`.
 pub fn SettingsPresenter.new(conversations: ConversationModel, preferences: DisplayPreferences) -> SettingsPresenter needs { mac.UI } {
@@ -12,20 +13,20 @@ pub fn SettingsPresenter.new(conversations: ConversationModel, preferences: Disp
     let _ = host.put(PresenterState { content })
     SettingsPresenter { host }
 }
-pub fn SettingsPresenter.owner(p: SettingsPresenter) -> mac.Obj { p.host }
-pub fn SettingsPresenter.content(p: SettingsPresenter) -> SettingsContent needs { mac.UI } { p.host.me<PresenterState>().get().content }
+pub fn SettingsPresenter.owner(p: SettingsPresenter) -> mac.Of<mac.NSObject> { p.host }
+pub fn SettingsPresenter.content(p: SettingsPresenter) -> SettingsContent needs { mac.UI } { p.me().get().content }
 /// The window, once Settings has been opened.
-pub fn SettingsPresenter.window(p: SettingsPresenter) -> Option<mac.Obj> needs { mac.UI } {
-    if p.host.me<PresenterState>().get().window is .Some(w) { .Some(w.window) } else { .None }
+pub fn SettingsPresenter.window(p: SettingsPresenter) -> Option<mac.Of<mac.NSWindow>> needs { mac.UI } {
+    if p.me().get().window is .Some(w) { .Some(w.window) } else { .None }
 }
 /// Opens a section, or the one that was open last. Without a visible window to come from, Settings stays hidden.
-pub fn SettingsPresenter.open(p: SettingsPresenter, section: Option<SettingsSection>, parent: Option<mac.Obj>) needs { mac.UI } {
+pub fn SettingsPresenter.open(p: SettingsPresenter, section: Option<SettingsSection>, parent: Option<mac.Of<mac.NSWindow>>) needs { mac.UI } {
     let content = p.content()
     if p.window().is_none() {
         let window = make_settings_window(content)
         window.window.center()
         p.host.own(window.window)
-        p.host.me<PresenterState>().edit { s => s.window = .Some(window) }
+        p.me().edit { s => s.window = .Some(window) }
     }
     if section is .Some(wanted) { content.select(wanted) }
     content.refresh()
@@ -36,34 +37,34 @@ pub fn SettingsPresenter.close(p: SettingsPresenter) needs { mac.UI } { if p.win
 
 /// A window around `content`. The caller keeps it.
 pub fn make_settings_window(content: SettingsContent) -> AppWindow needs { mac.UI } {
-    let style = mac.NSWindowStyleMaskTitled | mac.NSWindowStyleMaskClosable | mac.NSWindowStyleMaskResizable | mac.NSWindowStyleMaskFullSizeContentView
+    let style = mac.NSWindowStyleMaskTitled.with(mac.NSWindowStyleMaskClosable).with(mac.NSWindowStyleMaskResizable).with(mac.NSWindowStyleMaskFullSizeContentView)
     let shown = AppWindow.of_class(settings_window_class(), 900.0, 612.0, style)
     let window = shown.window
     let p = content.parts()
     window.set_title("Settings")
     shown.configure_toolbar(ToolbarSetup {
         identifier: "LilCode.Settings", title: p.title, backdrops: [p.backdrop]
-        navigation: .Some(ToolbarNavigation { actions: p.buttons.view, sidebar: .Fixed(SETTINGS_SIDEBAR_WIDTH) })
+        navigation: .Some(ToolbarNavigation { actions: p.buttons.view.as_view(), sidebar: .Fixed(SETTINGS_SIDEBAR_WIDTH) })
     })
     window.set_tabbing_mode(mac.NSWindowTabbingModeDisallowed)
     window.set_min_size(mac.size(700.0, 484.0))
     window.set_content_view(.Some(content.view))
-    shown.set_toolbar_controls([p.buttons.view])
-    window.set_initial_first_responder(.Some(p.sidebar.view))
+    shown.set_toolbar_controls([p.buttons.view.as_view()])
+    window.set_initial_first_responder(.Some(p.sidebar.view.as_view()))
     window.set_autorecalculates_key_view_loop(true)
     window.layout_if_needed()
     content.view.set_needs_layout(true)
     content.view.layout_subtree_if_needed()
     shown
 }
-priv fn settings_window_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCSettingsWindow") is .Some(k) { return k }
+priv fn settings_window_class() -> mac.ClassOf<mac.NSWindow> needs { mac.UI } {
+    if mac.known(c"LCSettingsWindow", mac.NSWindow.class_()) is .Some(k) { return k }
     let c = mac.define(c"LCSettingsWindow", app_window_class())
     let own = c.own
-    c.on(c"performKeyEquivalent:", mac.On.ask_object() { this, event =>
+    c.on_perform_key_equivalent(mac.OnWindow.perform_key_equivalent() { this, event =>
         if this.content_view() is .Some(view) { if view.has_me() { if (SettingsContent { view }).handle_shortcut(event) { return true } } }
         mac.Super.perform_key_equivalent(this, own, event)
     })
-    c.on(c"cancelOperation:", mac.On.object() { this, sender => this.perform_close(.Some(sender)) })
+    c.on_cancel_operation(mac.OnWindow.cancel_operation() { this, sender => this.perform_close(sender) })
     c.done()
 }

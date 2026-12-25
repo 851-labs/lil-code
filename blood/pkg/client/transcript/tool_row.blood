@@ -1,15 +1,15 @@
 /// One step of the work: a command, a file or a group of them.
 namespace client
 
-@derive(Copy) struct ToolRow { view: mac.Obj }
+@derive(Copy) struct ToolRow { view: mac.Of<mac.NSView> }
 struct ToolRowState {
     header: DisclosureButton
-    file: mac.Obj
+    file: mac.Of<mac.NSButton>
     line: Option<model.TranscriptLine> = .None
     expanded: Option<bool> = .None
     linked: bool = false
 }
-priv fn ToolRow.me(r: ToolRow) -> mac.Ref<ToolRowState> needs { mac.UI } { r.view.me<ToolRowState>() }
+priv fn ToolRow.me(r: ToolRow) -> mac.Ref<ToolRowState> needs { mac.UI } { r.view.me() }
 
 fn ToolRow.new() -> ToolRow needs { mac.UI } {
     let view = kit.make_surface(tool_row_class())
@@ -20,13 +20,15 @@ fn ToolRow.new() -> ToolRow needs { mac.UI } {
     file.set_line_break_mode(mac.NSLineBreakByTruncatingMiddle)
     file.set_accessibility_role(mac.NSAccessibilityLinkRole())
     let _ = view.put(ToolRowState { header, file })
-    kit.add(view, [header.view, file])
+    kit.add(view, [header.view.as_view(), file.as_view()])
     ToolRow { view }
 }
 /// Runs when the line is clicked. Replaces an earlier one.
-fn ToolRow.on_toggle(r: ToolRow, move b: objc.ObjcBlock<fn(mac.Obj) -> ()>) needs { mac.UI } { r.header().view.on_action(move b) }
+fn ToolRow.on_toggle(r: ToolRow, move b: objc.ObjcBlock<fn() -> ()>) needs { mac.UI } { r.header().view.on_action(move b) }
 /// Runs when the file's name is clicked. Replaces an earlier one.
-fn ToolRow.on_open(r: ToolRow, move b: objc.ObjcBlock<fn(mac.Obj) -> ()>) needs { mac.UI } { r.me().read({ s => s.file }).on_action(move b) }
+fn ToolRow.on_open(r: ToolRow, move b: objc.ObjcBlock<fn() -> ()>) needs { mac.UI } { r.file().on_action(move b) }
+/// The link that names the file.
+fn ToolRow.file(r: ToolRow) -> mac.Of<mac.NSButton> needs { mac.UI } { r.me().read { s => s.file } }
 fn ToolRow.header(r: ToolRow) -> DisclosureButton needs { mac.UI } { r.me().read { s => s.header } }
 
 /// `available` says whether the file it names can be opened.
@@ -48,12 +50,12 @@ fn ToolRow.show(r: ToolRow, line: model.TranscriptLine, expanded: Option<bool>, 
     r.view.set_needs_layout(true)
     r.view.set_needs_display(true)
 }
-priv fn show_link(file: mac.Obj, name: str, path: str) needs { mac.UI } {
+priv fn show_link(file: mac.Of<mac.NSButton>, name: str, path: str) needs { mac.UI } {
     let attributes = mac.dict([
-        (mac.ns(mac.NSFontAttributeName()), ReplyFont.body()),
-        (mac.ns(mac.NSForegroundColorAttributeName()), mac.NSColor.secondary_label_color()),
-        (mac.ns(mac.NSUnderlineStyleAttributeName()), mac.NSNumber.number_with_integer(mac.NSUnderlineStyleSingle | mac.NSUnderlineStylePatternDot)),
-        (mac.ns(mac.NSUnderlineColorAttributeName()), mac.NSColor.tertiary_label_color()),
+        (mac.ns(mac.NSFontAttributeName()), ReplyFont.body().any()),
+        (mac.ns(mac.NSForegroundColorAttributeName()), mac.NSColor.secondary_label_color().any()),
+        (mac.ns(mac.NSUnderlineStyleAttributeName()), mac.NSNumber.number_with_integer(mac.NSUnderlineStyleSingle.with(mac.NSUnderlineStylePatternDot).raw()).any()),
+        (mac.ns(mac.NSUnderlineColorAttributeName()), mac.NSColor.tertiary_label_color().any()),
     ])
     file.set_attributed_title(.Some(mac.NSAttributedString.init_with_string_attributes(name, .Some(attributes))))
     file.set_tool_tip(path)
@@ -75,19 +77,19 @@ priv fn arrange_tool_row(r: ToolRow) needs { mac.UI } {
     kit.place(s.header.view, x, 0.0, size.width - x, size.height)
 }
 priv fn body_width(text: str) -> f64 needs { mac.UI } {
-    let attributes = mac.dict([(mac.ns(mac.NSFontAttributeName()), ReplyFont.body())])
+    let attributes = mac.dict([(mac.ns(mac.NSFontAttributeName()), ReplyFont.body().any())])
     mac.NSAttributedString.init_with_string_attributes(text, .Some(attributes)).size().width
 }
 
-priv fn tool_row_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCToolRow") is .Some(k) { return k }
+priv fn tool_row_class() -> mac.ClassOf<mac.NSView> needs { mac.UI } {
+    if mac.known(c"LCToolRow", mac.NSView.class_()) is .Some(k) { return k }
     let c = kit.surface_def(c"LCToolRow")
-    c.on(c"layout", mac.On.run() { this => arrange_tool_row(ToolRow { view: this }) })
-    c.on(c"drawRect:", mac.On.rect() { this, move _dirty => if (ToolRow { view: this }).is_child() { draw_tool_rule(this) } })
+    c.on_layout(mac.OnView.layout() { this => arrange_tool_row(ToolRow { view: this }) })
+    c.on_draw_rect(mac.OnView.draw_rect() { this, move _dirty => if (ToolRow { view: this }).is_child() { draw_tool_rule(this) } })
     c.done()
 }
 /// The line that ties the steps of a group together.
-fn draw_tool_rule(view: mac.Obj) needs { mac.UI } {
+fn draw_tool_rule(view: mac.Of<mac.NSView>) needs { mac.UI } {
     mac.NSColor.separator_color().set_fill()
     mac.fill_rect(mac.rect(8.0, 0.0, 1.0, view.bounds().size.height))
 }

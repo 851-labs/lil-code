@@ -6,24 +6,26 @@ namespace mac
 
 const WEAK_CELL: u64 = 0x4c43_0004
 
-/// An object that remembers `o` without keeping it alive. Ask it with `still`.
-pub fn weak(o: Obj) -> Obj needs { UI } {
+/// An object that remembers another one without keeping it alive. Ask it with `still`.
+@derive(Copy) pub struct Weak<C> {}
+
+pub fn weak<C>(o: Of<C>) -> Of<Weak<C>> needs { UI } {
     let memory = make(weak_class())
     let cell = Kit.calloc(1, 8)
-    Kit.init_weak(cell, o)
-    Kit.associate(memory, WEAK_CELL, Kit.number(NSNumber.class_(), cell), 1)
-    memory
+    Kit.init_weak(cell, o.obj())
+    Kit.associate(memory.obj(), WEAK_CELL, Kit.number(Kit.c_NSNumber(), cell), 1)
+    typed(memory.obj())
 }
 /// What `weak` remembers, kept alive for the current event. None once it is gone, or on its way out.
-pub fn still(memory: Obj) -> Option<Obj> needs { UI } {
-    match Kit.associated(memory, WEAK_CELL) { .Some(cell) => Kit.load_weak(Kit.number_value(cell)), .None => .None }
+pub fn still<C>(memory: Of<Weak<C>>) -> Option<Of<C>> needs { UI } {
+    match Kit.associated(memory.obj(), WEAK_CELL) { .Some(cell) => typed_maybe<C>(Kit.load_weak(Kit.number_value(cell))), .None => .None }
 }
-priv fn weak_class() -> Obj needs { UI } {
-    if known(c"LCWeak") is .Some(k) { return k }
+priv fn weak_class() -> ClassOf<NSObject> needs { UI } {
+    if known(c"LCWeak", NSObject.class_()) is .Some(k) { return k }
     let c = define(c"LCWeak", NSObject.class_())
     let own = c.own
-    c.on(c"dealloc", On.run() { this =>
-        if Kit.associated(this, WEAK_CELL) is .Some(cell) {
+    c.on_dealloc(OnObject.dealloc() { this =>
+        if Kit.associated(this.obj(), WEAK_CELL) is .Some(cell) {
             Kit.destroy_weak(Kit.number_value(cell))
             Kit.free(Kit.number_value(cell))
         }
@@ -32,38 +34,41 @@ priv fn weak_class() -> Obj needs { UI } {
     c.done()
 }
 /// Gives `outer` what it captures: the block it runs and the memory of its owner.
-priv fn tie(outer: Obj, inner: Obj, memory: Obj) needs { UI } {
-    outer.own(inner)
-    outer.own(memory)
+priv fn tie(outer: Obj, inner: Obj, memory: Of<Weak<Any>>) needs { UI } {
+    let holder = typed<Any>(outer)
+    holder.own(typed<Any>(inner))
+    holder.own(memory)
     Kit.release(inner)
 }
-priv fn guarded(o: Obj, inner: Obj) -> Obj needs { UI } {
-    let memory = weak(o)
-    let outer = block_object(Do.run() { => if still(memory).is_some() { Call { block: .Some(inner) }.run() } })
+priv fn run_block(b: Obj) needs { UI } { Call { block: .Some(typed(b)) }.run() }
+priv fn guarded<C>(o: Of<C>, inner: Obj) -> Obj needs { UI } {
+    let memory = weak(o.any())
+    let outer = block_object(Do.run() { => if still(memory).is_some() { run_block(inner) } })
     tie(outer, inner, memory)
     outer
 }
-priv fn guarded_index(o: Obj, inner: Obj) -> Obj needs { UI } {
-    let memory = weak(o)
-    let outer = block_object(Do.index() { i => if still(memory).is_some() { CallIndex { block: .Some(inner) }.run(i) } })
+priv fn guarded_index<C>(o: Of<C>, inner: Obj) -> Obj needs { UI } {
+    let memory = weak(o.any())
+    let outer = block_object(Do.index() { i => if still(memory).is_some() { CallIndex { block: .Some(typed(inner)) }.run(i) } })
     tie(outer, inner, memory)
     outer
 }
 /// Keeps a callback with `o` that belongs to `view`, and does nothing once `view` is gone. For
 /// whatever can outlive the views that listen to it.
-pub fn Obj.call_for(o: Obj, view: Obj, move b: objc.ObjcBlock<fn() -> ()>) -> Call needs { UI } {
-    let block = guarded(view, block_object(move b))
+pub fn Of.call_for<C, D>(o: Of<C>, view: Of<D>, move b: objc.ObjcBlock<fn() -> ()>) -> Call needs { UI } {
+    let block = typed<CallBlock>(guarded(view, block_object(move b)))
     o.own(block)
-    Kit.release(block)
+    block.release()
     Call { block: .Some(block) }
 }
-pub fn Obj.call_object_for(o: Obj, view: Obj, move b: objc.ObjcBlock<fn(Obj) -> ()>) -> CallObject needs { UI } {
-    let (inner, memory) = (block_object(move b), weak(view))
-    let block = block_object(Do.object() { x => if still(memory).is_some() { CallObject { block: .Some(inner) }.run(x) } })
-    tie(block, inner, memory)
+pub fn Of.call_text_for<C, D>(o: Of<C>, view: Of<D>, move b: objc.ObjcBlock<fn(Of<NSString>) -> ()>) -> CallText needs { UI } {
+    let (inner, memory) = (block_object(move b), weak(view.any()))
+    let outer = block_object(Do.text() { x => if still(memory).is_some() { CallText { block: .Some(typed(inner)) }.run(text(x)) } })
+    tie(outer, inner, memory)
+    let block = typed<CallTextBlock>(outer)
     o.own(block)
-    Kit.release(block)
-    CallObject { block: .Some(block) }
+    block.release()
+    CallText { block: .Some(block) }
 }
 priv fn dispatch_later(seconds: f64, block: Obj) needs { UI } {
     Kit.dispatch_after(Kit.dispatch_time(0, (seconds * 1.0e9).to_i64()), Kit.main_queue().raw(), block)
@@ -71,18 +76,18 @@ priv fn dispatch_later(seconds: f64, block: Obj) needs { UI } {
 }
 
 /// Runs `b` after the current event, unless `o` is gone by then.
-pub fn Obj.later(o: Obj, move b: objc.ObjcBlock<fn() -> ()>) needs { UI } {
+pub fn Of.later<C>(o: Of<C>, move b: objc.ObjcBlock<fn() -> ()>) needs { UI } {
     let block = guarded(o, block_object(move b))
     Kit.dispatch_async(Kit.main_queue().raw(), block)
     Kit.release(block)
 }
 /// Runs `b` after `seconds`, unless `o` is gone by then.
-pub fn Obj.after(o: Obj, seconds: f64, move b: objc.ObjcBlock<fn() -> ()>) needs { UI } { dispatch_later(seconds, guarded(o, block_object(move b))) }
+pub fn Of.after<C>(o: Of<C>, seconds: f64, move b: objc.ObjcBlock<fn() -> ()>) needs { UI } { dispatch_later(seconds, guarded(o, block_object(move b))) }
 /// Runs `b` after `seconds` in any case, and keeps `objects` alive until then. For work that has
 /// to finish even if nobody waits for it, such as a save.
-pub fn after_keeping(objects: Vec<Obj>, seconds: f64, move b: objc.ObjcBlock<fn() -> ()>) needs { UI } {
+pub fn after_keeping(objects: Vec<Of<Any>>, seconds: f64, move b: objc.ObjcBlock<fn() -> ()>) needs { UI } {
     let block = block_object(move b)
-    for o in objects { block.own(o) }
+    for o in objects { typed<Any>(block).own(o) }
     dispatch_later(seconds, block)
 }
 /// Hands work from any thread to the main one. `b` may only capture what it retained itself.
@@ -93,58 +98,60 @@ pub fn on_main(move b: objc.ObjcBlock<fn() -> ()>) needs { UI } {
 }
 /// A repeating timer that also runs while menus and scrolling track. Stop it with `invalidate`.
 /// It stops by itself once `o` is gone.
-pub fn Obj.every(o: Obj, seconds: f64, move b: objc.ObjcBlock<fn(Obj) -> ()>) -> Obj needs { UI } {
+pub fn Of.every<C>(o: Of<C>, seconds: f64, move b: objc.ObjcBlock<fn(Of<NSTimer>) -> ()>) -> Of<NSTimer> needs { UI } {
     let inner = block_object(move b)
-    let memory = weak(o)
-    let block = block_object(Do.object() { timer =>
-        if still(memory).is_some() { CallObject { block: .Some(inner) }.run(timer) } else { timer.invalidate() }
+    let memory = weak(o.any())
+    let block = block_object(Do.timer() { timer =>
+        if still(memory).is_some() { Fire.object(block_code(inner), inner, timer.obj()) } else { timer.invalidate() }
     })
     tie(block, inner, memory)
-    let t = Kit.timer(NSTimer.class_(), seconds, true, block)
+    let t = Kit.timer(Kit.c_NSTimer(), seconds, true, block)
     Kit.release(block)
-    Kit.add_timer(NSRunLoop.main_run_loop(), t, ns(NSRunLoopCommonModes()))
-    t
+    Kit.add_timer(NSRunLoop.main_run_loop().obj(), t, nsstring(NSRunLoopCommonModes()))
+    typed(t)
 }
 /// Runs `done` when the animations that the current `CATransaction` adds from now on have ended.
 /// Keeps `objects` alive until then.
-pub fn after_animations(objects: Vec<Obj>, move done: objc.ObjcBlock<fn() -> ()>) needs { UI } {
+pub fn after_animations(objects: Vec<Of<Any>>, move done: objc.ObjcBlock<fn() -> ()>) needs { UI } {
     let block = block_object(move done)
-    for o in objects { block.own(o) }
-    Kit.completion_block(CATransaction.class_(), block)
+    for o in objects { typed<Any>(block).own(o) }
+    Kit.completion_block(Kit.c_CATransaction(), block)
     Kit.release(block)
 }
 /// Opens `sheet` on a window. `done` gets the response when it closes, unless `o` is gone by then.
-pub fn Obj.begin_sheet(o: Obj, window: Obj, sheet: Obj, move done: objc.ObjcBlock<fn(i64) -> ()>) needs { UI } {
+pub fn Of.begin_sheet<C, W: IsNSWindow, S: IsNSWindow>(o: Of<C>, window: Of<W>, sheet: Of<S>, move done: objc.ObjcBlock<fn(i64) -> ()>) needs { UI } {
     let block = guarded_index(o, block_object(move done))
-    Kit.begin_sheet(window, sheet, block)
+    Kit.begin_sheet(window.obj(), sheet.obj(), block)
     Kit.release(block)
 }
 /// Like `begin_sheet`, for an alert or a file panel. The response is one such as `NSModalResponseOK`.
 /// The panel stays alive until `done` has run, so `done` may read what the person chose in it.
-pub fn Obj.begin_panel(o: Obj, window: Obj, panel: Obj, move done: objc.ObjcBlock<fn(i64) -> ()>) needs { UI } {
+pub fn Of.begin_panel<C, W: IsNSWindow, P: IsNSAlertOrNSSavePanel>(o: Of<C>, window: Of<W>, panel: Of<P>, move done: objc.ObjcBlock<fn(i64) -> ()>) needs { UI } {
     let block = guarded_index(o, block_object(move done))
-    block.own(panel)
-    Kit.begin_sheet_for(panel, window, block)
+    typed<Any>(block).own(panel)
+    Kit.begin_sheet_for(panel.obj(), window.obj(), block)
     Kit.release(block)
 }
 
 /// Watches local events until `stop_watching`, or until `o` is gone. The callback returns the
 /// event, or nothing to swallow it. A new one replaces the last.
-pub fn Obj.watch_events(o: Obj, mask: u64, move b: objc.ObjcBlock<fn(Obj) -> Option<Obj>>) needs { UI } {
+pub fn Of.watch_events<C>(o: Of<C>, mask: NSEventMask, move b: objc.ObjcBlock<fn(Of<NSEvent>) -> Option<Of<NSEvent>>>) needs { UI } {
     let block = block_object(move b)
     let watcher = make(watcher_class())
-    watcher.set_extra(c"monitor", Kit.event_monitor(NSEvent.class_(), mask, block))
+    watcher.set_extra(MONITOR, typed_maybe(Kit.event_monitor(Kit.c_NSEvent(), mask.raw(), block)))
     Kit.release(block)
-    o.set_extra(c"events", .Some(watcher))
+    o.set_extra(WATCHER, .Some(watcher))
 }
-pub fn Obj.stop_watching(o: Obj) needs { UI } { o.set_extra(c"events", .None) }
+pub fn Of.stop_watching<C>(o: Of<C>) needs { UI } { o.set_extra(WATCHER, .None) }
+const MONITOR: Key<Any> = Key<Any> { name: c"monitor" }
+const WATCHER: Key<NSObject> = Key<NSObject> { name: c"events" }
 /// Ends its monitor when it goes away.
-priv fn watcher_class() -> Obj needs { UI } {
-    if known(c"LCEventWatcher") is .Some(k) { return k }
+priv fn watcher_class() -> ClassOf<NSObject> needs { UI } {
+    if known(c"LCEventWatcher", NSObject.class_()) is .Some(k) { return k }
     let c = define(c"LCEventWatcher", NSObject.class_())
     let own = c.own
-    c.on(c"dealloc", On.run() { this =>
-        if this.extra(c"monitor") is .Some(monitor) { NSEvent.remove_monitor(monitor) }
+    c.on_dealloc(OnObject.dealloc() { this =>
+        if this.extra(MONITOR) is .Some(monitor) { NSEvent.remove_monitor(monitor) }
         Super.dealloc(this, own)
     })
     c.done()

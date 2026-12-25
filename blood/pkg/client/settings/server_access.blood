@@ -2,12 +2,12 @@
 namespace client
 
 /// The view shared by Settings and the gallery, with the request it waits for.
-@derive(Copy) pub struct ServerAccessView { pub view: mac.Obj }
+@derive(Copy) pub struct ServerAccessView { pub view: mac.Of<mac.NSView> }
 struct AccessSession { state: model.AccessState, helper: model.MockHelper, parts: AccessParts }
 
 const ANSWER_DELAY: f64 = 0.25
 
-fn ServerAccessView.me(v: ServerAccessView) -> mac.Ref<AccessSession> needs { mac.UI } { v.view.me<AccessSession>() }
+fn ServerAccessView.me(v: ServerAccessView) -> mac.Ref<AccessSession> needs { mac.UI } { v.view.me() }
 pub fn ServerAccessView.state(v: ServerAccessView) -> model.AccessState needs { mac.UI } { v.me().read { s => s.state.clone() } }
 
 pub fn ServerAccessView.send(v: ServerAccessView, move action: model.AccessAction) needs { mac.UI } {
@@ -23,7 +23,7 @@ pub fn ServerAccessView.send(v: ServerAccessView, move action: model.AccessActio
 /// The view stays around until the answer is in.
 priv fn ServerAccessView.ask(v: ServerAccessView, ticket: u64, request: model.AccessRequest, report: model.ServerReport) needs { mac.UI } {
     let question = mac.Ref.new((ticket, request.clone(), report.clone()))
-    mac.after_keeping([v.view], ANSWER_DELAY, mac.Do.run() { => v.answer(question) })
+    mac.after_keeping([v.view.any()], ANSWER_DELAY, mac.Do.run() { => v.answer(question) })
 }
 priv fn ServerAccessView.answer(v: ServerAccessView, question: mac.Ref<(u64, model.AccessRequest, model.ServerReport)>) needs { mac.UI } {
     let asked = question.get()

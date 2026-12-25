@@ -1,13 +1,13 @@
 /// The composer's text view at work, in a window that is never shown.
 namespace client
 
-@derive(Copy) struct ComposerWindow { window: mac.Obj, composer: Composer, model: ConversationModel }
+@derive(Copy) struct ComposerWindow { window: mac.Of<mac.NSWindow>, composer: Composer, model: ConversationModel }
 
 priv fn ComposerWindow.new(move app: model.App) -> ComposerWindow needs { mac.UI } {
     let _ = mac.app().set_activation_policy(mac.NSApplicationActivationPolicyProhibited)
     let conversations = ConversationModel.new(move app)
     let composer = Composer.new(conversations)
-    let window = mac.NSWindow.init_with_content_rect_style_mask_backing_defer(mac.rect(0.0, 0.0, 700.0, 300.0), 0, mac.NSBackingStoreBuffered, true)
+    let window = mac.NSWindow.init_with_content_rect_style_mask_backing_defer(mac.rect(0.0, 0.0, 700.0, 300.0), mac.NSWindowStyleMaskBorderless, mac.NSBackingStoreBuffered, true)
     window.set_released_when_closed(false)
     if window.content_view() is .Some(content) { content.add_subview(composer.view) }
     let w = ComposerWindow { window, composer, model: conversations }
@@ -27,13 +27,13 @@ priv fn ComposerWindow.write(w: ComposerWindow, text: str) needs { mac.UI } {
 }
 priv fn ComposerWindow.draft(w: ComposerWindow) -> str needs { mac.UI } { w.model.read({ app => app.draft().text.clone() }).clone() }
 priv fn anywhere() -> mac.NSRange { mac.range(mac.NSNotFound.to_u64(), 0) }
-priv fn ComposerWindow.undo_manager(w: ComposerWindow) -> Option<mac.Obj> needs { mac.UI } { w.composer.editor().undo_manager() }
+priv fn ComposerWindow.undo_manager(w: ComposerWindow) -> Option<mac.Of<mac.NSUndoManager>> needs { mac.UI } { w.composer.editor().undo_manager() }
 priv fn ComposerWindow.press_return(w: ComposerWindow) needs { mac.UI } { w.composer.editor().do_command_by_selector(mac.sel(c"insertNewline:")) }
 
 priv fn input_methods_finish_before_anything_is_sent() -> bool needs { mac.UI } {
     let w = ComposerWindow.new(model.App.sample(model.MockClient {}))
     let editor = w.composer.editor()
-    if w.window.first_responder() != .Some(editor) { return false }
+    if w.window.first_responder() != .Some(editor.as_responder()) { return false }
     editor.set_marked_text_selected_range_replacement_range(mac.ns("に"), mac.range(1, 0), anywhere())
     w.model.perform(.Access(.ReadOnly))
     if !editor.has_marked_text() { return false }

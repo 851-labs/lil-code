@@ -18,12 +18,12 @@ fn menus_example(variant: u64) -> Example needs { mac.UI } {
     button.add_items_with_titles(mac.array(choices.map { c => mac.ns(c) }))
     button.set_accessibility_label(menus_story().variants[variant])
     root.add_subview(button)
-    kit.on_layout(root, mac.Do.object() { this =>
+    kit.on_layout(root, mac.Do.view() { this =>
         let size = this.bounds().size
         let fit = button.fitting_size()
         kit.place(button, (size.width - fit.width) / 2.0, (size.height - fit.height) / 2.0, fit.width, fit.height)
     })
     let result = Example.fixed(root, 36.0, ExampleInfo { resettable: true })
-    button.on_action(mac.Do.object() { sender => result.changed(sender.title_of_selected_item()) })
+    button.on_action(mac.Do.run() { => result.changed(button.title_of_selected_item()) })
     result
 }

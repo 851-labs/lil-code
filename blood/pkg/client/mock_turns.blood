@@ -22,7 +22,7 @@ priv fn ConversationModel.schedule(m: ConversationModel, play: mac.Ref<Playback>
         return
     }
     // The model stays until the turn ends, even if the window closes first.
-    mac.after_keeping([m.owner()], milliseconds.to_f64() / 1000.0, mac.Do.run() { => m.play_next(play) })
+    mac.after_keeping([m.owner().any()], milliseconds.to_f64() / 1000.0, mac.Do.run() { => m.play_next(play) })
 }
 priv fn ConversationModel.play_next(m: ConversationModel, play: mac.Ref<Playback>) needs { mac.UI } {
     let (thread, run) = play.read { p => (p.thread.clone(), p.run) }

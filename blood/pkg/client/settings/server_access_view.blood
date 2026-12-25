@@ -2,9 +2,9 @@
 namespace client
 
 @derive(Copy) struct AccessParts {
-    heading: mac.Obj, sample: mac.Obj, panel: mac.Obj
-    symbol: mac.Obj, title: mac.Obj, host: mac.Obj, detail: mac.Obj
-    rule: mac.Obj, proposal: mac.Obj
+    heading: mac.Of<mac.NSTextField>, sample: mac.Of<mac.NSTextField>, panel: mac.Of<mac.NSBox>
+    symbol: mac.Of<mac.NSImageView>, title: mac.Of<mac.NSTextField>, host: mac.Of<mac.NSTextField>, detail: mac.Of<mac.NSTextField>
+    rule: mac.Of<mac.NSBox>, proposal: mac.Of<mac.NSTextField>
     check: kit.ActionButton, deny: kit.ActionButton, allow: kit.ActionButton
 }
 
@@ -14,16 +14,16 @@ pub fn server_access_height(report: model.ServerReport) -> f64 { if report.appro
 pub fn ServerAccessView.new(report: model.ServerReport, move helper: model.MockHelper) -> ServerAccessView needs { mac.UI } {
     let v = ServerAccessView { view: kit.surface() }
     let parts = access_parts()
-    kit.add(v.view, [parts.heading, parts.sample, parts.panel])
+    kit.add(v.view, [parts.heading.as_view(), parts.sample.as_view(), parts.panel.as_view()])
     kit.add(parts.panel, [
-        parts.title, parts.host, parts.symbol, parts.check.view, parts.detail
-        parts.rule, parts.proposal, parts.deny.view, parts.allow.view
+        parts.title.as_view(), parts.host.as_view(), parts.symbol.as_view(), parts.check.view.as_view(), parts.detail.as_view()
+        parts.rule.as_view(), parts.proposal.as_view(), parts.deny.view.as_view(), parts.allow.view.as_view()
     ])
     let _ = v.view.put(AccessSession { state: model.AccessState.new(report), helper: move helper, parts })
-    parts.check.on_press(mac.Do.object() { _s => v.check() })
-    parts.deny.on_press(mac.Do.object() { _s => v.decide(false) })
-    parts.allow.on_press(mac.Do.object() { _s => v.decide(true) })
-    kit.on_layout(v.view, mac.Do.object() { this => ServerAccessView { view: this }.arrange() })
+    parts.check.on_press(mac.Do.run() { => v.check() })
+    parts.deny.on_press(mac.Do.run() { => v.decide(false) })
+    parts.allow.on_press(mac.Do.run() { => v.decide(true) })
+    kit.on_layout(v.view, mac.Do.view() { this => ServerAccessView { view: this }.arrange() })
     v.render()
     v
 }
@@ -65,7 +65,7 @@ fn ServerAccessView.render(v: ServerAccessView) needs { mac.UI } {
     v.view.set_needs_layout(true)
 }
 priv fn ServerAccessView.render_approval(_v: ServerAccessView, p: AccessParts, state: model.AccessState) needs { mac.UI } {
-    for part in [p.rule, p.proposal, p.deny.view, p.allow.view] { part.set_hidden(state.report.approval.is_none()) }
+    for part in [p.rule.as_view(), p.proposal.as_view(), p.deny.view.as_view(), p.allow.view.as_view()] { part.set_hidden(state.report.approval.is_none()) }
     let shown = if state.report.approval is .Some(a) { (a.action.clone(), a.folder.clone()) } else { ("", "") }
     p.proposal.set_string_value(match state.pending {
         .Some(.Decide { allow, .. }) => if allow { "Allowing once…" } else { "Denying…" }

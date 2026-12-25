@@ -1,13 +1,13 @@
 /// The project bar's shape: one capsule around the pickers, with a line between them.
 namespace client
 
-fn context_bar_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCContextBar") is .Some(k) { return k }
+fn context_bar_class() -> mac.ClassOf<mac.NSView> needs { mac.UI } {
+    if mac.known(c"LCContextBar", mac.NSView.class_()) is .Some(k) { return k }
     let c = kit.surface_def(c"LCContextBar")
-    c.on(c"drawRect:", mac.On.rect() { this, move _dirty => draw_capsule(this, this.me<ContextState>().read { s => s.segments.clone() }) })
+    c.on_draw_rect(mac.OnView.draw_rect() { this, move _dirty => draw_capsule(this, ContextBar { view: this }.me().read { s => s.segments.clone() }) })
     c.done()
 }
-priv fn draw_capsule(view: mac.Obj, segments: Vec<objc.CgRect>) needs { mac.UI } {
+priv fn draw_capsule(view: mac.Of<mac.NSView>, segments: Vec<objc.CgRect>) needs { mac.UI } {
     if segments.is_empty() { return }
     let size = view.bounds().size
     let pixel = 1.0 / (if view.window() is .Some(window) { window.backing_scale_factor() } else { 2.0 })

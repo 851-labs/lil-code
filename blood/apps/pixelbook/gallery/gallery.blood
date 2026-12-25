@@ -1,9 +1,9 @@
 /// The gallery's window content: the navigator, the page and its table of contents.
 namespace pixelbook
 
-@derive(Copy) struct Gallery { view: mac.Obj }
+@derive(Copy) struct Gallery { view: mac.Of<mac.NSView> }
 @derive(Copy) struct GalleryParts {
-    background: mac.Obj
+    background: mac.Of<mac.NSVisualEffectView>
     navigator: Navigator
     stage: Stage
     inspector: ContentsInspector
@@ -40,8 +40,8 @@ fn Gallery.new() -> Gallery needs { mac.UI } {
         motion: kit.PanelMotion.new(view, mac.Do.run() { => view.set_needs_layout(true) })
     }
     kit.add(view, [
-        background, p.navigator.pane.view, p.stage.view, p.backdrop.view, p.inspector.pane.view, p.toggle.view, p.title.title.view
-        p.inspector_toggle.view, p.sidebar_divider.view, p.inspector_divider.view, p.palette.view
+        background.as_view(), p.navigator.pane.view, p.stage.view, p.backdrop.view, p.inspector.pane.view
+        p.toggle.view.as_view(), p.title.title.view, p.inspector_toggle.view.as_view(), p.sidebar_divider.view, p.inspector_divider.view, p.palette.view
     ])
     let _ = view.put(GalleryState { parts: p })
     let gallery = Gallery { view }
@@ -49,27 +49,27 @@ fn Gallery.new() -> Gallery needs { mac.UI } {
     gallery
 }
 /// Dragging the page doesn't move the window.
-priv fn gallery_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCGallery") is .Some(k) { return k }
+priv fn gallery_class() -> mac.ClassOf<mac.NSView> needs { mac.UI } {
+    if mac.known(c"LCGallery", mac.NSView.class_()) is .Some(k) { return k }
     let c = kit.surface_def(c"LCGallery")
-    c.on(c"mouseDownCanMoveWindow", mac.On.ask() { _this => false })
+    c.on_mouse_down_can_move_window(mac.OnView.mouse_down_can_move_window() { _this => false })
     c.done()
 }
 priv fn Gallery.connect(g: Gallery, p: GalleryParts) needs { mac.UI } {
-    kit.on_layout(g.view, mac.Do.object() { _this => g.arrange() })
-    kit.on_layout(p.title.title.view, mac.Do.object() { _this => p.title.arrange(p.motion.value().y.round(), g.has_contents()) })
+    kit.on_layout(g.view, mac.Do.view() { _this => g.arrange() })
+    kit.on_layout(p.title.title.view, mac.Do.view() { _this => p.title.arrange(p.motion.value().y.round(), g.has_contents()) })
     p.backdrop.track(.Some(p.stage.scroll()))
-    p.toggle.on_press(mac.Do.object() { _sender => g.toggle_sidebar() })
-    p.inspector_toggle.on_press(mac.Do.object() { _sender => g.toggle_inspector() })
+    p.toggle.on_press(mac.Do.run() { => g.toggle_sidebar() })
+    p.inspector_toggle.on_press(mac.Do.run() { => g.toggle_inspector() })
     p.inspector.on_select(mac.Do.index() { i => p.stage.reveal(i.to_u64()) })
     p.stage.on_section_change(mac.Do.index() { i => p.inspector.select(i) })
-    p.navigator.on_choose(mac.Do.object() { id => g.choose_result(mac.text(id), p.navigator.query()) })
+    p.navigator.on_choose(mac.Do.text() { id => g.choose_result(mac.text(id), p.navigator.query()) })
     p.sidebar_divider.on_reset(mac.Do.run() { => p.sidebar_divider.resize(NAVIGATOR_WIDTH) })
     p.sidebar_divider.on_resize(mac.Do.number() { width => g.set_panes(g.panes().with_sidebar(width, g.widths(), g.width())) })
     p.inspector_divider.on_reset(mac.Do.run() { => p.inspector_divider.resize(CONTENTS_WIDTH) })
     p.inspector_divider.on_resize(mac.Do.number() { width => g.set_panes(g.panes().with_inspector(width, g.widths(), g.width())) })
 }
-priv fn Gallery.me(g: Gallery) -> mac.Ref<GalleryState> needs { mac.UI } { g.view.me<GalleryState>() }
+priv fn Gallery.me(g: Gallery) -> mac.Ref<GalleryState> needs { mac.UI } { g.view.me() }
 fn Gallery.parts(g: Gallery) -> GalleryParts needs { mac.UI } { g.me().read { m => m.parts } }
 fn Gallery.stage(g: Gallery) -> Stage needs { mac.UI } { g.parts().stage }
 fn Gallery.story_id(g: Gallery) -> str needs { mac.UI } { g.me().read { m => match m.story { .Some(s) => s.id.clone(), .None => "" } } }
@@ -95,7 +95,7 @@ fn Gallery.toggle_inspector(g: Gallery) needs { mac.UI } {
     let panes = g.panes()
     g.set_panes(PanePreferences { inspector: !panes.inspector, ..panes })
     g.adjust_panes()
-    if g.shows_inspector() { g.focus(.Some(g.parts().inspector.list.view)) }
+    if g.shows_inspector() { g.focus(.Some(g.parts().inspector.list.view.as_responder())) }
 }
 priv fn Gallery.adjust_panes(g: Gallery) needs { mac.UI } {
     g.update_inspector()
@@ -118,10 +118,10 @@ priv fn Gallery.release_inspector_focus(g: Gallery) needs { mac.UI } {
     let p = g.parts()
     if g.shows_inspector() { return }
     let .Some(window) = g.view.window() else { return }
-    if window.first_responder() != .Some(p.inspector.list.view) { return }
-    g.focus(if g.widths().left == 0.0 { Option<mac.Obj>.None } else { .Some(p.navigator.list().view) })
+    if window.first_responder() != .Some(p.inspector.list.view.as_responder()) { return }
+    g.focus(if g.widths().left == 0.0 { Option<mac.Of<mac.NSResponder>>.None } else { .Some(p.navigator.list().view.as_responder()) })
 }
-priv fn Gallery.focus(g: Gallery, view: Option<mac.Obj>) needs { mac.UI } { if g.view.window() is .Some(w) { let _ = w.make_first_responder(view) } }
+priv fn Gallery.focus(g: Gallery, view: Option<mac.Of<mac.NSResponder>>) needs { mac.UI } { if g.view.window() is .Some(w) { let _ = w.make_first_responder(view) } }
 
 // Pages.
 

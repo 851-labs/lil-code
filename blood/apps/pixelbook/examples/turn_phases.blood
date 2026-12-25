@@ -14,7 +14,7 @@ priv fn turn_example(phase: model.Phase, agent: str, connected: bool) -> Example
     let resettable = connected && !(phase is .Streaming)
     let example = Example.new(root, ExampleInfo { min_width: 300.0, max_width: 730.0, resettable })
     example.measured(mac.Do.measure() { width, _height => if footer.view.is_hidden() { status.arrange(width) } else { footer.height(width) } })
-    kit.on_layout(root, mac.Do.object() { this =>
+    kit.on_layout(root, mac.Do.view() { this =>
         footer.view.set_frame(this.bounds())
         status.view.set_frame(this.bounds())
     })

@@ -3,24 +3,28 @@ namespace kit
 
 /// A stopped clock costs nothing. It stops for good when its view goes away.
 @derive(Copy)
-pub struct FrameClock { priv host: mac.Obj }
-struct ClockState { view: mac.Obj, tick: mac.CallNumber, link: Option<mac.Obj> }
+pub struct FrameClock { priv host: mac.Of<mac.NSObject> }
+struct ClockState { view: mac.Of<mac.NSView>, tick: mac.CallNumber, link: Option<mac.Of<mac.CADisplayLink>> }
+
+const TICK: mac.Key<mac.CallNumberBlock> = mac.Key<mac.CallNumberBlock> { name: c"tick" }
+const LINK: mac.Key<mac.CADisplayLink> = mac.Key<mac.CADisplayLink> { name: c"link" }
+priv fn clock_state(host: mac.Of<mac.NSObject>) -> mac.Ref<ClockState> needs { mac.UI } { host.me() }
 
 /// `tick` gets the time at which the frame will be visible, in the units of `mac.Kit.now()`.
 /// Ask `mac.reduces_motion()` there to finish early when the setting changes.
-pub fn FrameClock.new(view: mac.Obj, move tick: objc.ObjcBlock<fn(f64) -> ()>) -> FrameClock needs { mac.UI } {
+pub fn FrameClock.new<V: mac.IsNSView>(view: mac.Of<V>, move tick: objc.ObjcBlock<fn(f64) -> ()>) -> FrameClock needs { mac.UI } {
     let host = mac.make(clock_class())
-    let _ = host.put(ClockState { view, tick: host.call_number(move tick), link: .None })
+    let _ = host.put(ClockState { view: view.as_view(), tick: host.call_number(move tick), link: .None })
     view.own(host)
     FrameClock { host }
 }
 /// Whether movement in `view` would be seen and wanted.
-pub fn FrameClock.can_animate(view: mac.Obj) -> bool needs { mac.UI } {
+pub fn FrameClock.can_animate(view: mac.Of<mac.NSView>) -> bool needs { mac.UI } {
     let .Some(window) = view.window() else { return false }
     window.is_visible() && !view.in_live_resize() && !mac.reduces_motion()
 }
 /// How long the display of `view` shows one frame.
-pub fn FrameClock.frame_seconds(view: mac.Obj) -> f64 needs { mac.UI } {
+pub fn FrameClock.frame_seconds(view: mac.Of<mac.NSView>) -> f64 needs { mac.UI } {
     let .Some(window) = view.window() else { return 1.0 / 60.0 }
     let .Some(screen) = window.screen() else { return 1.0 / 60.0 }
     1.0 / screen.maximum_frames_per_second().to_f64().max(60.0)
@@ -30,45 +34,48 @@ pub fn FrameClock.ease_out(t: f64) -> f64 {
     let left = 1.0 - t.max(0.0).min(1.0)
     1.0 - left * left * left
 }
-pub fn FrameClock.is_running(c: FrameClock) -> bool needs { mac.UI } { c.host.me<ClockState>().get().link.is_some() }
+pub fn FrameClock.is_running(c: FrameClock) -> bool needs { mac.UI } { clock_state(c.host).get().link.is_some() }
 pub fn FrameClock.start(c: FrameClock) needs { mac.UI } {
-    let s = c.host.me<ClockState>().get()
+    let s = clock_state(c.host).get()
     if s.link.is_some() { return }
     let target = mac.make(tick_class())
-    target.set_extra(c"tick", s.tick.block)
-    let link = s.view.display_link_with_target_selector(target, mac.sel(c"tick:"))
+    target.set_extra(TICK, s.tick.block)
+    let link = s.view.display_link_with_target_selector(target.any(), mac.sel(c"tick:"))
     link.start_link()
-    c.host.set_extra(c"link", .Some(link))
-    c.host.me<ClockState>().edit { s => s.link = .Some(link) }
+    c.host.set_extra(LINK, .Some(link))
+    clock_state(c.host).edit { s => s.link = .Some(link) }
 }
 /// The rates to ask the display for while the clock runs.
 pub fn FrameClock.set_rate(c: FrameClock, rate: mac.CAFrameRateRange) needs { mac.UI } {
-    if c.host.me<ClockState>().get().link is .Some(link) { link.set_preferred_frame_rate_range(rate) }
+    if clock_state(c.host).get().link is .Some(link) { link.set_preferred_frame_rate_range(rate) }
 }
 pub fn FrameClock.stop(c: FrameClock) needs { mac.UI } { stop_clock(c.host) }
 
-priv fn stop_clock(host: mac.Obj) needs { mac.UI } {
-    let .Some(link) = host.me<ClockState>().get().link else { return }
-    host.me<ClockState>().edit { s => s.link = .None }
+priv fn stop_clock(host: mac.Of<mac.NSObject>) needs { mac.UI } {
+    let .Some(link) = clock_state(host).get().link else { return }
+    clock_state(host).edit { s => s.link = .None }
     link.invalidate()
-    host.set_extra(c"link", .None)
+    host.set_extra(LINK, .None)
 }
 /// Lives as long as the view, so a forgotten clock can't call into a view that is gone.
-priv fn clock_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCFrameClock") is .Some(k) { return k }
+priv fn clock_class() -> mac.ClassOf<mac.NSObject> needs { mac.UI } {
+    if mac.known(c"LCFrameClock", mac.NSObject.class_()) is .Some(k) { return k }
     let c = mac.define(c"LCFrameClock", mac.NSObject.class_())
     let own = c.own
-    c.on(c"dealloc", mac.On.run() { this =>
+    c.on_dealloc(mac.OnObject.dealloc() { this =>
         stop_clock(this)
         mac.Super.dealloc(this, own)
     })
     c.done()
 }
+priv fn link_time(sender: mac.Of<mac.Any>) -> f64 needs { mac.UI } {
+    match sender.cast(mac.CADisplayLink.class_()) { .Some(link) => link.target_timestamp(), .None => mac.Kit.now() }
+}
 /// A display link retains its target, so the target must not be the clock itself.
-priv fn tick_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCFrameTick") is .Some(k) { return k }
+priv fn tick_class() -> mac.ClassOf<mac.NSObject> needs { mac.UI } {
+    if mac.known(c"LCFrameTick", mac.NSObject.class_()) is .Some(k) { return k }
     let c = mac.define(c"LCFrameTick", mac.NSObject.class_())
-    c.on(c"tick:", mac.On.object() { this, link => mac.CallNumber { block: this.extra(c"tick") }.run(link.target_timestamp()) })
+    c.on_action(c"tick:", mac.Do.action() { this, link => mac.CallNumber { block: this.extra(TICK) }.run(link_time(link)) })
     c.done()
 }
 

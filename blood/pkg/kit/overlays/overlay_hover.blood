@@ -2,49 +2,66 @@
 /// their tooltips above the overlay.
 namespace kit
 
+const CANCEL_HOVER: mac.Key<mac.CallViewBlock> = mac.Key<mac.CallViewBlock> { name: c"cancelHover" }
+
 /// Runs `cancel` with the view when an overlay opens over it, under a pointer that hasn't moved.
-pub fn on_cancel_hover(view: mac.Obj, move cancel: objc.ObjcBlock<fn(mac.Obj) -> ()>) needs { mac.UI } {
-    view.set_extra(c"cancelHover", .Some(mac.keep_object(move cancel)))
+pub fn on_cancel_hover<V: mac.IsNSView>(view: mac.Of<V>, move cancel: objc.ObjcBlock<fn(mac.Of<mac.NSView>) -> ()>) needs { mac.UI } {
+    view.set_extra(CANCEL_HOVER, mac.CallView.new(move cancel).block)
 }
 
 /// One window's overlays and the views whose tooltips are suspended below them. Both are weak
 /// `NSHashTable`s. A suspended tooltip waits on its own view.
-@derive(Copy) priv struct CoveredTips { overlays: mac.Obj, muted: mac.Obj }
+@derive(Copy) priv struct CoveredTips { overlays: mac.Of<mac.NSHashTable>, muted: mac.Of<mac.NSHashTable> }
+const OVERLAY_HOVER: mac.Key<mac.NSObject> = mac.Key<mac.NSObject> { name: c"overlayHover" }
+const MUTED_TIP: mac.Key<mac.NSString> = mac.Key<mac.NSString> { name: c"mutedTip" }
+/// One text for each segment, empty where there is no tooltip.
+const MUTED_SEGMENTS: mac.Key<mac.NSArray<mac.NSString>> = mac.Key<mac.NSArray<mac.NSString>> { name: c"mutedSegments" }
+priv fn covered_tips(host: mac.Of<mac.NSObject>) -> CoveredTips needs { mac.UI } {
+    let tips: mac.Ref<CoveredTips> = host.me()
+    tips.get()
+}
+priv fn views_in(table: mac.Of<mac.NSHashTable>) -> Vec<mac.Of<mac.NSView>> needs { mac.UI } {
+    let out: Vec<mac.Of<mac.NSView>> = []
+    for o in mac.list(table.all_objects()) { if o.cast(mac.NSView.class_()) is .Some(view) { out.push(view) } }
+    out
+}
 
 /// Call once a popper or palette is in its window.
-pub fn show_overlay(overlay: mac.Obj) needs { mac.UI } {
+pub fn show_overlay<V: mac.IsNSView>(overlay: mac.Of<V>) needs { mac.UI } {
+    let overlay = overlay.as_view()
     let .Some(window) = overlay.window() else { return }
     if overlay.is_hidden_or_has_hidden_ancestor() { return }
-    let host = window.extra(c"overlayHover") ?? start_tracking(window)
-    mac.Kit.array_add(host.me<CoveredTips>().get().overlays, overlay)
+    let host = window.extra(OVERLAY_HOVER) ?? start_tracking(window)
+    covered_tips(host).overlays.add_weak(overlay)
     refresh_covered(host)
 }
 /// Call before the overlay leaves its window.
-pub fn hide_overlay(overlay: mac.Obj) needs { mac.UI } {
+pub fn hide_overlay<V: mac.IsNSView>(overlay: mac.Of<V>) needs { mac.UI } {
+    let overlay = overlay.as_view()
     let .Some(window) = overlay.window() else { return }
-    let .Some(host) = window.extra(c"overlayHover") else { return }
-    let overlays = host.me<CoveredTips>().get().overlays
-    let open = mac.list(overlays.all_objects())
+    let .Some(host) = window.extra(OVERLAY_HOVER) else { return }
+    let overlays = covered_tips(host).overlays
+    let open = views_in(overlays)
     overlays.remove_all_objects()
-    for o in open { if o != overlay { mac.Kit.array_add(overlays, o) } }
+    for o in open { if o != overlay { overlays.add_weak(o) } }
     refresh_covered(host)
-    if mac.list(overlays.all_objects()).len() == 0 { window.set_extra(c"overlayHover", .None) }
+    if views_in(overlays).len() == 0 { window.set_extra(OVERLAY_HOVER, .None) }
 }
-priv fn start_tracking(window: mac.Obj) -> mac.Obj needs { mac.UI } {
+priv fn start_tracking(window: mac.Of<mac.NSWindow>) -> mac.Of<mac.NSObject> needs { mac.UI } {
     let host = mac.make(mac.NSObject.class_())
     let tips = CoveredTips { overlays: mac.NSHashTable.weak_objects_hash_table(), muted: mac.NSHashTable.weak_objects_hash_table() }
     host.own(tips.overlays)
     host.own(tips.muted)
     let _ = host.put(tips)
     // Scrolling can move other views under an open overlay.
-    host.on_notification(mac.NSWindowDidUpdateNotification(), .Some(window), mac.Do.object() { _note => refresh_covered(host) })
-    window.set_extra(c"overlayHover", .Some(host))
+    host.on_notification(mac.NSWindowDidUpdateNotification(), .Some(window.any()), mac.Do.notification() { _note => refresh_covered(host) })
+    window.set_extra(OVERLAY_HOVER, .Some(host))
     host
 }
-priv fn refresh_covered(host: mac.Obj) needs { mac.UI } {
-    let tips = host.me<CoveredTips>().get()
+priv fn refresh_covered(host: mac.Of<mac.NSObject>) needs { mac.UI } {
+    let tips = covered_tips(host)
     let covered: Set<u64> = Set.new()
-    for overlay in mac.list(tips.overlays.all_objects()) {
+    for overlay in views_in(tips.overlays) {
         if overlay.is_hidden_or_has_hidden_ancestor() { continue }
         let .Some(parent) = overlay.superview() else { continue }
         let area = overlay.convert_rect_to_view(intersection(overlay.visible_rect(), overlay.bounds()), .Some(parent))
@@ -53,52 +70,61 @@ priv fn refresh_covered(host: mac.Obj) needs { mac.UI } {
             cover(sibling, area, tips.muted, mut covered)
         }
     }
-    for view in mac.list(tips.muted.all_objects()) { if !covered.contains(view.address()) { restore_tips(view) } }
+    for view in views_in(tips.muted) { if !covered.contains(view.address()) { restore_tips(view) } }
 }
 /// Quiets `view` and its children where they meet `area`, given in the superview's coordinates.
-priv fn cover(view: mac.Obj, area: objc.CgRect, muted: mac.Obj, mut covered: Set<u64>) needs { mac.UI } {
+priv fn cover(view: mac.Of<mac.NSView>, area: objc.CgRect, muted: mac.Of<mac.NSHashTable>, mut covered: Set<u64>) needs { mac.UI } {
     if view.is_hidden() { return }
     let clipped = intersection(view.bounds(), view.convert_rect_from_view(area, view.superview()))
     if clipped.size.width <= 0.0 || clipped.size.height <= 0.0 { return }
     let _ = covered.insert(view.address())
     suspend_tips(view, muted)
-    if view.extra(c"cancelHover") is .Some(cancel) && covers_pointer(view, clipped) { mac.run_object(cancel, view) }
+    if covers_pointer(view, clipped) { mac.CallView { block: view.extra(CANCEL_HOVER) }.run(view) }
     for child in mac.list(view.subviews()) { cover(child, clipped, muted, mut covered) }
 }
-priv fn covers_pointer(view: mac.Obj, clipped: objc.CgRect) -> bool needs { mac.UI } {
+priv fn covers_pointer(view: mac.Of<mac.NSView>, clipped: objc.CgRect) -> bool needs { mac.UI } {
     let all = view.bounds()
     if clipped.size.width >= all.size.width && clipped.size.height >= all.size.height { return true }
     let .Some(window) = view.window() else { return false }
     contains(clipped, view.convert_point_from_view(window.mouse_location_outside_of_event_stream(), .None))
 }
 
-priv fn suspend_tips(view: mac.Obj, muted: mac.Obj) needs { mac.UI } {
+priv fn suspend_tips(view: mac.Of<mac.NSView>, muted: mac.Of<mac.NSHashTable>) needs { mac.UI } {
     let tip = view.tool_tip()
     if tip.len() > 0 {
-        view.set_extra(c"mutedTip", .Some(mac.ns(tip)))
+        view.set_extra(MUTED_TIP, .Some(mac.ns(tip)))
         view.set_tool_tip("")
-        mac.Kit.array_add(muted, view)
+        muted.add_weak(view)
     }
-    if !view.is_a(mac.NSSegmentedControl.class_()) { return }
-    for i in 0..view.segment_count() {
-        let segment = view.tool_tip_for_segment(i)
+    if view.cast(mac.NSSegmentedControl.class_()) is .Some(control) { suspend_segment_tips(control, muted) }
+}
+/// A covered control can get new tooltips, so this adds to those from before.
+priv fn suspend_segment_tips(control: mac.Of<mac.NSSegmentedControl>, muted: mac.Of<mac.NSHashTable>) needs { mac.UI } {
+    let saved = mac.list_maybe(control.extra(MUTED_SEGMENTS))
+    let found = false
+    for i in 0..control.segment_count() {
+        let segment = control.tool_tip_for_segment(i)
+        while saved.len() <= i.to_u64() { saved.push(mac.ns("")) }
         if segment.len() == 0 { continue }
-        let saved = view.extra(c"mutedSegments") ?? mac.NSMutableDictionary.make()
-        mac.Kit.dict_set(saved, mac.ns(segment), mac.ns("$i"))
-        view.set_extra(c"mutedSegments", .Some(saved))
-        view.set_tool_tip_for_segment("", i)
-        mac.Kit.array_add(muted, view)
+        saved[i.to_u64()] = mac.ns(segment)
+        control.set_tool_tip_for_segment("", i)
+        found = true
     }
+    if !found { return }
+    control.set_extra(MUTED_SEGMENTS, .Some(mac.array(saved)))
+    muted.add_weak(control)
 }
 /// Leaves a tooltip alone that the view got in the meantime.
-priv fn restore_tips(view: mac.Obj) needs { mac.UI } {
-    if view.extra(c"mutedTip") is .Some(tip) {
+priv fn restore_tips(view: mac.Of<mac.NSView>) needs { mac.UI } {
+    if view.extra(MUTED_TIP) is .Some(tip) {
         if view.tool_tip().len() == 0 { view.set_tool_tip(mac.text(tip)) }
-        view.set_extra(c"mutedTip", .None)
+        view.set_extra(MUTED_TIP, .None)
     }
-    let .Some(saved) = view.extra(c"mutedSegments") else { return }
-    for i in 0..view.segment_count() {
-        if saved.object_for_key("$i") is .Some(tip) && view.tool_tip_for_segment(i).len() == 0 { view.set_tool_tip_for_segment(mac.text(tip), i) }
+    let .Some(control) = view.cast(mac.NSSegmentedControl.class_()) else { return }
+    let saved = mac.list_maybe(control.extra(MUTED_SEGMENTS))
+    for i in 0..std.num.min(control.segment_count(), saved.len().to_i64()) {
+        let tip = mac.text(saved[i.to_u64()])
+        if tip.len() > 0 && control.tool_tip_for_segment(i).len() == 0 { control.set_tool_tip_for_segment(tip, i) }
     }
-    view.set_extra(c"mutedSegments", .None)
+    control.set_extra(MUTED_SEGMENTS, .None)
 }

@@ -1,13 +1,14 @@
 /// A window whose toolbar owns the titles, and whose content view owns the movable panes.
 namespace client
 
-@derive(Copy, Eq) pub struct AppWindow { pub window: mac.Obj }
+@derive(Copy, Eq) pub struct AppWindow { pub window: mac.Of<mac.NSWindow> }
 struct WindowState {
-    toolbar_controls: Vec<mac.Obj>
+    toolbar_controls: Vec<mac.Of<mac.NSView>>
     toolbar: Option<NavigationToolbar> = .None
-    overlay: Option<mac.Obj> = .None
+    overlay: Option<mac.Of<mac.NSView>> = .None
     dismiss: mac.Call = mac.Call {}
 }
+priv fn window_state(window: mac.Of<mac.NSWindow>) -> mac.Ref<WindowState> needs { mac.UI } { window.me() }
 /// What a window's toolbar shows.
 pub struct ToolbarSetup {
     pub identifier: str
@@ -18,23 +19,23 @@ pub struct ToolbarSetup {
 }
 
 /// A window of this content size. The caller keeps it.
-pub fn AppWindow.new(width: f64, height: f64, style: u64) -> AppWindow needs { mac.UI } { AppWindow.of_class(app_window_class(), width, height, style) }
+pub fn AppWindow.new(width: f64, height: f64, style: mac.NSWindowStyleMask) -> AppWindow needs { mac.UI } { AppWindow.of_class(app_window_class(), width, height, style) }
 /// `class` is `app_window_class()` or a subclass of it.
-fn AppWindow.of_class(class: mac.Obj, width: f64, height: f64, style: u64) -> AppWindow needs { mac.UI } {
+fn AppWindow.of_class(class: mac.ClassOf<mac.NSWindow>, width: f64, height: f64, style: mac.NSWindowStyleMask) -> AppWindow needs { mac.UI } {
     let frame = mac.rect(0.0, 0.0, width, height)
-    let window = mac.Kit.autorelease(mac.Kit.init_window(mac.Kit.alloc(class), frame, style, mac.NSBackingStoreBuffered, false))
+    let window = mac.make_window(class, frame, style)
     window.set_released_when_closed(false)
     let _ = window.put(WindowState { toolbar_controls: [] })
     AppWindow { window }
 }
 /// Controls in the content view that take presses inside the title bar.
-pub fn AppWindow.set_toolbar_controls(w: AppWindow, controls: Vec<mac.Obj>) needs { mac.UI } {
-    w.window.me<WindowState>().edit { s => s.toolbar_controls = controls.clone() }
+pub fn AppWindow.set_toolbar_controls(w: AppWindow, controls: Vec<mac.Of<mac.NSView>>) needs { mac.UI } {
+    window_state(w.window).edit { s => s.toolbar_controls = controls.clone() }
 }
 /// While `overlay` shows, a press on a toolbar item only runs `dismiss`, like any press outside it.
-pub fn AppWindow.set_overlay(w: AppWindow, overlay: mac.Obj, move dismiss: objc.ObjcBlock<fn() -> ()>) needs { mac.UI } {
+pub fn AppWindow.set_overlay(w: AppWindow, overlay: mac.Of<mac.NSView>, move dismiss: objc.ObjcBlock<fn() -> ()>) needs { mac.UI } {
     let call = w.window.call(move dismiss)
-    w.window.me<WindowState>().edit { s =>
+    window_state(w.window).edit { s =>
         s.overlay = .Some(overlay)
         s.dismiss = call
     }
@@ -50,7 +51,7 @@ pub fn AppWindow.configure_toolbar(w: AppWindow, setup: ToolbarSetup) needs { ma
     let toolbar = NavigationToolbar.new(setup.identifier, setup.navigation, setup.title)
     toolbar.bar.set_display_mode(mac.NSToolbarDisplayModeIconOnly)
     window.set_toolbar(.Some(toolbar.bar))
-    window.me<WindowState>().edit { s => s.toolbar = .Some(toolbar) }
+    window_state(window).edit { s => s.toolbar = .Some(toolbar) }
     window.set_titlebar_appears_transparent(false)
     window.set_titlebar_separator_style(mac.NSTitlebarSeparatorStyleNone)
     let routing = mac.NSTitlebarAccessoryViewController.make()
@@ -65,24 +66,24 @@ pub fn AppWindow.configure_toolbar(w: AppWindow, setup: ToolbarSetup) needs { ma
 }
 /// Shows a page's picker at the end of the toolbar, or none.
 pub fn AppWindow.show_toolbar_picker(w: AppWindow, picker: Option<kit.ToolbarPicker>) needs { mac.UI } {
-    if w.window.me<WindowState>().get().toolbar is .Some(t) { t.show_picker(picker) }
+    if window_state(w.window).get().toolbar is .Some(t) { t.show_picker(picker) }
 }
 /// Moves the window's actions to `x`, in window coordinates, as the sidebar resizes.
 pub fn AppWindow.position_actions(w: AppWindow, x: f64) needs { mac.UI } {
-    if w.window.me<WindowState>().get().toolbar is .Some(t) { t.position_actions(x) }
+    if window_state(w.window).get().toolbar is .Some(t) { t.position_actions(x) }
 }
 
-fn app_window_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCAppWindow") is .Some(k) { return k }
+fn app_window_class() -> mac.ClassOf<mac.NSWindow> needs { mac.UI } {
+    if mac.known(c"LCAppWindow", mac.NSWindow.class_()) is .Some(k) { return k }
     let c = mac.define(c"LCAppWindow", mac.NSWindow.class_())
     let own = c.own
-    c.on(c"sendEvent:", mac.On.object() { this, event => if !handle_press(this, event) { mac.Super.send_event(this, own, event) } })
+    c.on_send_event(mac.OnWindow.send_event() { this, event => if !handle_press(this, event) { mac.Super.send_event(this, own, event) } })
     c.done()
 }
 /// Whether a press on the title bar was dealt with here.
-priv fn handle_press(this: mac.Obj, event: mac.Obj) -> bool needs { mac.UI } {
-    if event.type_().to_u64() != mac.NSEventTypeLeftMouseDown || !this.has_me() { return false }
-    let state = this.me<WindowState>().get()
+priv fn handle_press(this: mac.Of<mac.NSWindow>, event: mac.Of<mac.NSEvent>) -> bool needs { mac.UI } {
+    if event.ns_event_type_() != mac.NSEventTypeLeftMouseDown || !this.has_me() { return false }
+    let state = window_state(this).get()
     if state.overlay is .Some(overlay) {
         if !overlay.is_hidden() && hits_toolbar_item(this, event.location_in_window()) {
             state.dismiss.run()
@@ -95,15 +96,15 @@ priv fn handle_press(this: mac.Obj, event: mac.Obj) -> bool needs { mac.UI } {
         return true
     }
     match title_bar_action() {
-        .Zoom => if this.style_mask() & mac.NSWindowStyleMaskResizable != 0 { this.perform_zoom(.None) }
-        .Minimize => if this.style_mask() & mac.NSWindowStyleMaskMiniaturizable != 0 { this.perform_miniaturize(.None) }
+        .Zoom => if this.style_mask().has(mac.NSWindowStyleMaskResizable) { this.perform_zoom(.None) }
+        .Minimize => if this.style_mask().has(mac.NSWindowStyleMaskMiniaturizable) { this.perform_miniaturize(.None) }
         .Nothing => {}
     }
     true
 }
-priv fn holds(view: mac.Obj, point: objc.CgPoint) -> bool needs { mac.UI } { kit.contains(view.bounds(), view.convert_point_from_view(point, .None)) }
+priv fn holds(view: mac.Of<mac.NSView>, point: objc.CgPoint) -> bool needs { mac.UI } { kit.contains(view.bounds(), view.convert_point_from_view(point, .None)) }
 /// Real toolbar items sit above the content view, and so above an overlay in it.
-priv fn hits_toolbar_item(this: mac.Obj, point: objc.CgPoint) -> bool needs { mac.UI } {
+priv fn hits_toolbar_item(this: mac.Of<mac.NSWindow>, point: objc.CgPoint) -> bool needs { mac.UI } {
     let .Some(bar) = this.toolbar() else { return false }
     for item in mac.list(bar.items()) {
         if item.view_() is .Some(view) { if holds(view, point) { return true } }
@@ -111,10 +112,10 @@ priv fn hits_toolbar_item(this: mac.Obj, point: objc.CgPoint) -> bool needs { ma
     false
 }
 /// Whether a press landed on the empty part of the title bar.
-fn is_title_bar_press(this: mac.Obj, event: mac.Obj) -> bool needs { mac.UI } {
+fn is_title_bar_press(this: mac.Of<mac.NSWindow>, event: mac.Of<mac.NSEvent>) -> bool needs { mac.UI } {
     let clicks = event.click_count()
-    if clicks < 1 || clicks > 2 || event.modifier_flags() & mac.NSEventModifierFlagControl != 0 { return false }
-    if this.style_mask() & mac.NSWindowStyleMaskFullScreen != 0 || this.attached_sheet().is_some() { return false }
+    if clicks < 1 || clicks > 2 || event.modifier_flags().has(mac.NSEventModifierFlagControl) { return false }
+    if this.style_mask().has(mac.NSWindowStyleMaskFullScreen) || this.attached_sheet().is_some() { return false }
     let .Some(content) = this.content_view() else { return false }
     let .Some(frame) = content.superview() else { return false }
     let at = event.location_in_window()
@@ -123,7 +124,7 @@ fn is_title_bar_press(this: mac.Obj, event: mac.Obj) -> bool needs { mac.UI } {
     if !kit.contains(content.bounds(), point) || depth >= kit.ToolbarLayout.for_window(.Some(this)).height { return false }
     let .Some(hit) = frame.hit_test(frame.convert_point_from_view(at, .None)) else { return false }
     if !hit.is_descendant_of(content) { return false }
-    for control in this.me<WindowState>().get().toolbar_controls {
+    for control in window_state(this).get().toolbar_controls {
         if !control.is_hidden_or_has_hidden_ancestor() && holds(control, at) { return false }
     }
     true

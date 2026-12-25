@@ -71,7 +71,7 @@ priv fn disconnected_composer() -> Example needs { mac.UI } {
 }
 
 @derive(Copy) struct ComposerExample {
-    view: mac.Obj
+    view: mac.Of<mac.NSView>
     composer: client.Composer
     /// What the sent turn waits for, above the composer.
     footer: client.TurnFooter
@@ -86,7 +86,7 @@ fn composer_parts(conversations: client.ConversationModel, bar: Option<client.Co
     if bar is .Some(b) { view.add_subview(b.view) }
     let example = Example.new(view, ExampleInfo { min_width: 440.0, max_width: 760.0, resettable: true })
     example.measured(mac.Do.measure() { width, _h => e.height(width) })
-    kit.on_layout(view, mac.Do.object() { this => e.arrange(this.bounds().size) })
+    kit.on_layout(view, mac.Do.view() { this => e.arrange(this.bounds().size) })
     e.composer.on_height_change(mac.Do.run() { => example.resized() })
     conversations.on_change(view, mac.Do.run() { => e.refresh(example) })
     e.footer.on_decision(mac.Do.flag() { allow => e.decide(allow) })
@@ -142,14 +142,14 @@ priv fn primary_actions() -> Example needs { mac.UI } {
         caption.set_alignment(mac.NSTextAlignmentCenter)
         let button = kit.ActionButton.circular("arrow.up", "Send", .Standard)
         client.render_primary(button, state)
-        button.on_press(mac.Do.object() { sender => example.changed(sender.accessibility_label()) })
-        kit.add(view, [button.view, caption])
+        button.on_press(mac.Do.run() { => example.changed(button.view.accessibility_label()) })
+        kit.add(view, [button.view.as_view(), caption.as_view()])
     }
-    kit.on_layout(view, mac.Do.object() { this => arrange_actions(this) })
+    kit.on_layout(view, mac.Do.view() { this => arrange_actions(this) })
     example
 }
 /// Buttons and their captions take turns in the view.
-priv fn arrange_actions(view: mac.Obj) needs { mac.UI } {
+priv fn arrange_actions(view: mac.Of<mac.NSView>) needs { mac.UI } {
     let views = mac.list(view.subviews())
     let width = view.bounds().size.width / (views.len() / 2).to_f64()
     for i in 0..views.len() / 2 {

@@ -1,0 +1,18 @@
+/// Small typed additions that the generated bindings leave out.
+namespace mac
+
+/// Speaks a message once VoiceOver has finished what it is saying. For news that nobody asked for.
+pub fn Of.announce_politely<C>(element: Of<C>, message: str) needs { UI } {
+    let info = dict([
+        (ns(NSAccessibilityAnnouncementKey()), ns(message).any())
+        (ns(NSAccessibilityPriorityKey()), NSNumber.number_with_integer(NSAccessibilityPriorityMedium.raw()).any())
+    ])
+    Kit.accessibility_post_with(element.obj(), nsstring(NSAccessibilityAnnouncementRequestedNotification()), info.obj())
+}
+
+/// Adds to a table from `weak_objects_hash_table`, which holds each object once and doesn't keep it alive.
+pub fn Of.add_weak<C>(table: Of<NSHashTable>, x: Of<C>) needs { Kit } { Kit.array_add(table.obj(), x.obj()) }
+/// Anything that can go onto the pasteboard, for `NSDraggingItem` and `write_objects`.
+pub fn Of.as_pasteboard_writing<C: IsNSPasteboardWriting>(o: Of<C>) -> Of<NSPasteboardWriting> { typed(o.obj()) }
+/// What a dictionary has under a name.
+pub fn Of.entry(d: Of<NSDictionary>, key: str) -> Option<Of<Any>> needs { Kit } { typed_maybe<Any>(Kit.dict_get(d.obj(), nsstring(key))) }

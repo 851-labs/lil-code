@@ -73,11 +73,11 @@ priv fn Composer.arrange_pickers(c: Composer, w: f64, center: f64) needs { mac.U
 }
 /// Returns where the access picker, or the label in its place, ends.
 priv fn ComposerParts.arrange_access(p: ComposerParts, menu: Option<AccessMenu>, compact: bool, center: f64) -> f64 needs { mac.UI } {
-    let shown = p.no_project
+    let shown = p.no_project.as_view()
     if menu is .Some(access) {
         retitle(p.access, access.title(compact))
         kit.place(p.access.view, 12.0, center - 13.0, picker_width(p.access), 26.0)
-        shown = p.access.view
+        shown = p.access.view.as_view()
     } else {
         kit.place(p.lock, 16.0, center - 8.0, 16.0, 16.0)
         kit.place(p.no_project, 36.0, center - 8.0, p.no_project.fitting_size().width.ceil(), 17.0)
@@ -86,18 +86,22 @@ priv fn ComposerParts.arrange_access(p: ComposerParts, menu: Option<AccessMenu>,
 }
 priv fn retitle(box: kit.ComboBox, title: str) needs { mac.UI } { if box.view.title() != title { box.view.set_title(title) } }
 
+/// The title and icon that `MEASURED_WIDTH` belongs to.
+const MEASURED_LOOK: mac.Key<mac.NSString> = mac.Key<mac.NSString> { name: c"measured" }
+const MEASURED_WIDTH: mac.Key<mac.NSNumber> = mac.Key<mac.NSNumber> { name: c"width" }
+
 /// A resize changes the space available to each picker, not its
 /// unconstrained width. Avoid building an AppKit fitting engine on each
 /// pass through layout while keeping changes to the actual label live.
 fn picker_width(box: kit.ComboBox) -> f64 needs { mac.UI } {
     let icon = if box.view.image() is .Some(image) { image.size().width } else { 0.0 }
     let content = "$icon ${box.view.title()}"
-    if box.view.extra(c"measured") is .Some(was) && mac.text(was) == content && box.view.extra(c"width") is .Some(width) {
+    if box.view.extra(MEASURED_LOOK) is .Some(was) && mac.text(was) == content && box.view.extra(MEASURED_WIDTH) is .Some(width) {
         return width.double_value()
     }
     let width = box.view.fitting_size().width.ceil()
-    box.view.set_extra(c"measured", .Some(mac.ns(content)))
-    box.view.set_extra(c"width", .Some(mac.number(width)))
+    box.view.set_extra(MEASURED_LOOK, .Some(mac.ns(content)))
+    box.view.set_extra(MEASURED_WIDTH, .Some(mac.number(width)))
     width
 }
 

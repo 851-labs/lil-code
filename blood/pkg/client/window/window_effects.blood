@@ -24,9 +24,10 @@ namespace client
 ///
 /// A snapshot may also arrive unasked. Give a window its model with
 /// `ConversationModel.new(model.App.connect(state, drafts))` and `Application.open(model)`.
-@derive(Copy, Eq) pub struct WorkspaceLink { host: mac.Obj }
+@derive(Copy, Eq) pub struct WorkspaceLink { host: mac.Of<mac.NSObject> }
 pub struct WorkspaceAsk { pub window: ConversationModel, pub effect: model.Effect }
 struct WaitingAsks { asks: Vec<WorkspaceAsk> = [], ask: mac.Call = mac.Call {} }
+priv fn WorkspaceLink.me(l: WorkspaceLink) -> mac.Ref<WaitingAsks> needs { mac.UI } { l.host.me() }
 
 pub fn WorkspaceLink.new() -> WorkspaceLink needs { mac.UI } {
     let host = mac.make(mac.NSObject.class_())
@@ -36,16 +37,16 @@ pub fn WorkspaceLink.new() -> WorkspaceLink needs { mac.UI } {
 /// Runs when `take` has something. Replaces an earlier one.
 pub fn WorkspaceLink.on_ask(l: WorkspaceLink, move b: objc.ObjcBlock<fn() -> ()>) needs { mac.UI } {
     let call = l.host.call(move b)
-    l.host.me<WaitingAsks>().edit { s => s.ask = call }
+    l.me().edit { s => s.ask = call }
 }
 /// What the windows have asked for since the last time, oldest first.
-pub fn WorkspaceLink.take(l: WorkspaceLink) -> Vec<WorkspaceAsk> needs { mac.UI } { l.host.me<WaitingAsks>().edit { s => std.mem.take(mut s.asks) } }
+pub fn WorkspaceLink.take(l: WorkspaceLink) -> Vec<WorkspaceAsk> needs { mac.UI } { l.me().edit { s => std.mem.take(mut s.asks) } }
 
 /// Lets go of a closed window's model. Nothing may answer it any more.
 pub fn WorkspaceLink.forget(l: WorkspaceLink, window: ConversationModel) needs { mac.UI } {
     let left: Vec<WorkspaceAsk> = []
     for ask in move l.take() { if ask.window != window { left.push(move ask) } }
-    l.host.me<WaitingAsks>().edit { s => s.asks = std.mem.take(mut left) }
+    l.me().edit { s => s.asks = std.mem.take(mut left) }
     l.host.disown(window.owner())
 }
 
@@ -68,7 +69,7 @@ priv fn ConversationModel.carry_out_effects(m: ConversationModel, link: Option<W
     }
     let .Some(l) = link else { return }
     if asks.is_empty() { return }
-    let ask = l.host.me<WaitingAsks>().edit { s =>
+    let ask = l.me().edit { s =>
         s.asks.append_move(std.mem.take(mut asks))
         s.ask
     }
@@ -76,5 +77,5 @@ priv fn ConversationModel.carry_out_effects(m: ConversationModel, link: Option<W
 }
 /// Typing saves once it pauses, not with every letter.
 priv fn ConversationModel.save_later(m: ConversationModel, revision: u64) needs { mac.UI } {
-    mac.after_keeping([m.owner()], 0.25, mac.Do.run() { => m.perform(.SaveDue { revision }) })
+    mac.after_keeping([m.owner().any()], 0.25, mac.Do.run() { => m.perform(.SaveDue { revision }) })
 }

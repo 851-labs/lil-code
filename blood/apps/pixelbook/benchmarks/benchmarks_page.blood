@@ -1,25 +1,25 @@
 /// Shows how smoothly the transcript read in the saved runs. Measuring needs the Swift Pixelbook.
 namespace pixelbook
 
-@derive(Copy) struct BenchmarksPage { view: mac.Obj }
+@derive(Copy) struct BenchmarksPage { view: mac.Of<mac.NSView> }
 @derive(Copy)
 struct BenchmarkParts {
-    modes: mac.Obj
+    modes: mac.Of<mac.NSPopUpButton>
     run: kit.ActionButton
     replay: kit.ActionButton
     compare: kit.ActionButton
-    progress: mac.Obj
+    progress: mac.Of<mac.NSTextField>
     table: ReadingTable
-    selection: mac.Obj
+    selection: mac.Of<mac.NSTextField>
     expand: kit.ActionButton
-    detail: mac.Obj
-    metric: mac.Obj
-    trend: mac.Obj
-    separator: mac.Obj
-    saved: mac.Obj
+    detail: mac.Of<mac.NSTextField>
+    metric: mac.Of<mac.NSPopUpButton>
+    trend: mac.Of<mac.NSTextField>
+    separator: mac.Of<mac.NSBox>
+    saved: mac.Of<mac.NSPopUpButton>
     pin: kit.ActionButton
     folder: kit.ActionButton
-    machine: mac.Obj
+    machine: mac.Of<mac.NSTextField>
 }
 struct BenchmarkState {
     parts: BenchmarkParts
@@ -31,7 +31,7 @@ struct BenchmarkState {
     expanded: bool = false
     resized: mac.Call = mac.Call {}
 }
-fn BenchmarksPage.me(p: BenchmarksPage) -> mac.Ref<BenchmarkState> needs { mac.UI } { p.view.me<BenchmarkState>() }
+fn BenchmarksPage.me(p: BenchmarksPage) -> mac.Ref<BenchmarkState> needs { mac.UI } { p.view.me() }
 fn BenchmarksPage.parts(p: BenchmarksPage) -> BenchmarkParts needs { mac.UI } { p.me().read { s => s.parts } }
 fn BenchmarksPage.on_resize(p: BenchmarksPage, move b: objc.ObjcBlock<fn() -> ()>) needs { mac.UI } {
     let call = p.view.call(move b)
@@ -53,35 +53,37 @@ fn BenchmarksPage.new(root: str) -> BenchmarksPage needs { mac.UI } {
     let _ = p.view.put(BenchmarkState { parts, root: root.clone() })
     parts.expand.view.set_bezel_style(mac.NSBezelStyleInline)
     parts.expand.view.set_control_size(mac.NSControlSizeSmall)
-    parts.modes.add_items_with_titles(mac.array([mac.ns(m.title()) for m in reading_modes()]))
+    parts.modes.add_items_with_titles(mac.array(reading_modes().map { m => mac.ns(m.title()) }))
     kit.add(p.view, [
-        parts.modes, parts.run.view, parts.replay.view, parts.compare.view, parts.progress, parts.table.view, parts.selection, parts.expand.view
-        parts.detail, parts.metric, parts.trend, parts.separator, parts.saved, parts.pin.view, parts.folder.view, parts.machine
+        parts.modes.as_view(), parts.run.view.as_view(), parts.replay.view.as_view(), parts.compare.view.as_view()
+        parts.progress.as_view(), parts.table.view, parts.selection.as_view(), parts.expand.view.as_view(), parts.detail.as_view()
+        parts.metric.as_view(), parts.trend.as_view(), parts.separator.as_view(), parts.saved.as_view(), parts.pin.view.as_view()
+        parts.folder.view.as_view(), parts.machine.as_view()
     ])
     p.connect(parts)
-    kit.on_layout(p.view, mac.Do.object() { _view => p.arrange() })
+    kit.on_layout(p.view, mac.Do.view() { _view => p.arrange() })
     p.reload(mac.NSUserDefaults.standard_user_defaults().string_for_key(pin_key(.Baseline)))
     p
 }
-priv fn page_popup(name: str) -> mac.Obj needs { mac.UI } {
+priv fn page_popup(name: str) -> mac.Of<mac.NSPopUpButton> needs { mac.UI } {
     let view = mac.NSPopUpButton.init_with_frame_pulls_down(mac.rect(0.0, 0.0, 0.0, 0.0), false)
     view.set_accessibility_label(name)
     view
 }
 priv fn page_button(text: str, tip: str) -> kit.ActionButton needs { mac.UI } { kit.ActionButton.new(kit.ButtonLook { text: text.clone(), tip: tip.clone() }) }
-priv fn page_label(text: str) -> mac.Obj needs { mac.UI } { kit.label(text, 12.0, mac.NSColor.secondary_label_color(), mac.NSFontWeightRegular()) }
+priv fn page_label(text: str) -> mac.Of<mac.NSTextField> needs { mac.UI } { kit.label(text, 12.0, mac.NSColor.secondary_label_color(), mac.NSFontWeightRegular()) }
 
 priv fn BenchmarksPage.connect(p: BenchmarksPage, parts: BenchmarkParts) needs { mac.UI } {
-    parts.modes.on_action(mac.Do.object() { _sender => p.choose_mode() })
-    parts.saved.on_action(mac.Do.object() { _sender => p.choose_run() })
-    parts.metric.on_action(mac.Do.object() { _sender => p.describe() })
+    parts.modes.on_action(mac.Do.run() { => p.choose_mode() })
+    parts.saved.on_action(mac.Do.run() { => p.choose_run() })
+    parts.metric.on_action(mac.Do.run() { => p.describe() })
     for button in [parts.run, parts.replay, parts.compare] {
         button.view.set_enabled(false)
         button.view.set_tool_tip("Only the Swift Pixelbook can measure so far.")
     }
-    parts.pin.on_press(mac.Do.object() { _sender => p.toggle_pin() })
-    parts.folder.on_press(mac.Do.object() { _sender => p.show_files() })
-    parts.expand.on_press(mac.Do.object() { _sender =>
+    parts.pin.on_press(mac.Do.run() { => p.toggle_pin() })
+    parts.folder.on_press(mac.Do.run() { => p.show_files() })
+    parts.expand.on_press(mac.Do.run() { =>
         p.me().edit { s => s.expanded = !s.expanded }
         p.describe()
     })

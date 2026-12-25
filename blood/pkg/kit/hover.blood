@@ -3,20 +3,20 @@ namespace kit
 
 /// Whether a point really is over a view, and not over something that covers it.
 /// `point` is in window coordinates.
-pub fn receives_hover(view: mac.Obj, point: objc.CgPoint) -> bool needs { mac.UI } {
-    let .Some(window) = view.window() else { return false }
+pub fn receives_hover<V: mac.IsNSView>(view: mac.Of<V>, point: objc.CgPoint) -> bool needs { mac.UI } {
+    let .Some(window) = view.as_view().window() else { return false }
     let .Some(content) = window.content_view() else { return false }
     let .Some(frame) = content.superview() else { return false }
     let .Some(target) = frame.hit_test(frame.convert_point_from_view(point, .None)) else { return false }
-    target.is_descendant_of(view)
+    target.is_descendant_of(view.as_view())
 }
 /// For `hitTest:`. The view takes every press in its area, over its children.
-pub fn hit_whole(this: mac.Obj, own: mac.Obj, point: objc.CgPoint) -> Option<mac.Obj> needs { mac.UI } {
+pub fn hit_whole(this: mac.Of<mac.NSView>, own: mac.ClassOf<mac.NSView>, point: objc.CgPoint) -> Option<mac.Of<mac.NSView>> needs { mac.UI } {
     if mac.Super.hit_test(this, own, point).is_some() { .Some(this) } else { .None }
 }
 /// Asks AppKit for pointer events in the part of `view` that shows, now and after it moves.
 /// `options` are such as `mac.NSTrackingMouseEnteredAndExited`.
-pub fn track_pointer(view: mac.Obj, options: u64) needs { mac.UI } {
+pub fn track_pointer<V: mac.IsNSView>(view: mac.Of<V>, options: mac.NSTrackingAreaOptions) needs { mac.UI } {
     let empty = mac.rect(0.0, 0.0, 0.0, 0.0)
-    view.add_tracking_area(mac.NSTrackingArea.init_with_rect_options_owner_user_info(empty, options | mac.NSTrackingInVisibleRect, .Some(view), .None))
+    view.as_view().add_tracking_area(mac.NSTrackingArea.init_with_rect_options_owner_user_info(empty, options.with(mac.NSTrackingInVisibleRect), .Some(view.any()), .None))
 }

@@ -15,7 +15,7 @@ pub enum Shortcut {
 /// The windows a command can belong to.
 @derive(Copy, Eq) pub enum ShortcutContext { Main, Settings, Pixelbook }
 
-@derive(Eq) pub struct Key { pub key: str, pub modifiers: u64 }
+@derive(Eq) pub struct Key { pub key: str, pub modifiers: mac.NSEventModifierFlags }
 pub struct ShortcutDefinition {
     pub shortcut: Shortcut
     pub group: ShortcutGroup
@@ -26,11 +26,11 @@ pub struct ShortcutDefinition {
     pub numbered: bool = false
 }
 
-const NONE: u64 = 0
-const CMD: u64 = mac.NSEventModifierFlagCommand
-const SHIFT: u64 = mac.NSEventModifierFlagShift
-const CTRL: u64 = mac.NSEventModifierFlagControl
-const OPTION: u64 = mac.NSEventModifierFlagOption
+const NONE: mac.NSEventModifierFlags = mac.NSEventModifierFlags.of(0)
+const CMD: mac.NSEventModifierFlags = mac.NSEventModifierFlagCommand
+const SHIFT: mac.NSEventModifierFlags = mac.NSEventModifierFlagShift
+const CTRL: mac.NSEventModifierFlags = mac.NSEventModifierFlagControl
+const OPTION: mac.NSEventModifierFlags = mac.NSEventModifierFlagOption
 pub const UP_ARROW: str = "\u{f700}"
 pub const DOWN_ARROW: str = "\u{f701}"
 
@@ -39,23 +39,23 @@ pub fn shortcuts() -> Vec<ShortcutDefinition> {
     [
         on(.Back, .Navigation, "Back", [key("[", CMD)])
         on(.Forward, .Navigation, "Forward", [key("]", CMD)])
-        on(.PreviousItem, .Navigation, "Previous Sidebar Item", [key("[", CMD | SHIFT), key(UP_ARROW, CMD | OPTION)])
-        on(.NextItem, .Navigation, "Next Sidebar Item", [key("]", CMD | SHIFT), key(DOWN_ARROW, CMD | OPTION)])
+        on(.PreviousItem, .Navigation, "Previous Sidebar Item", [key("[", CMD.with(SHIFT)), key(UP_ARROW, CMD.with(OPTION))])
+        on(.NextItem, .Navigation, "Next Sidebar Item", [key("]", CMD.with(SHIFT)), key(DOWN_ARROW, CMD.with(OPTION))])
         ShortcutDefinition { numbered: true, ..on(.SelectItem, .Navigation, "Select Visible Thread", [key("$n", CMD) for n in 1..10]) }
         on(.NewThread, .Threads, "New Thread", [key("n", CMD)])
         on(.Send, .Threads, "Send", [key("\r", CMD), key("\r", NONE)])
         on(.Newline, .Threads, "Insert a New Line", [key("\r", SHIFT)])
-        on(.Review, .Threads, "Review Request", [key("r", CMD | SHIFT)])
-        on(.Stop, .Threads, "Stop", [key(".", CMD | CTRL)])
+        on(.Review, .Threads, "Review Request", [key("r", CMD.with(SHIFT))])
+        on(.Stop, .Threads, "Stop", [key(".", CMD.with(CTRL))])
         on(.Palette, .Window, "Command Palette…", [key("k", CMD)])
-        on(.Sidebar, .Window, "Toggle Sidebar", [key("s", CMD | CTRL)])
-        on(.Inspector, .Window, "Toggle Inspector", [key("d", CMD | SHIFT)])
+        on(.Sidebar, .Window, "Toggle Sidebar", [key("s", CMD.with(CTRL))])
+        on(.Inspector, .Window, "Toggle Inspector", [key("d", CMD.with(SHIFT))])
         on(.Settings, .Window, "Settings…", [key(".", CMD), key(",", CMD)])
         on(.General, .Settings, "General", [key("1", CMD)])
         on(.Accounts, .Settings, "Accounts", [key("2", CMD)])
         on(.Shortcuts, .Settings, "Shortcuts", [key("3", CMD)])
         on(.NextSection, .Settings, "Next Section", [key("\t", CTRL)])
-        on(.PreviousSection, .Settings, "Previous Section", [key("\t", CTRL | SHIFT)])
+        on(.PreviousSection, .Settings, "Previous Section", [key("\t", CTRL.with(SHIFT))])
         on(.Find, .Pixelbook, "Find Component…", [key("f", CMD)])
         on(.PreviousExample, .Pixelbook, "Previous Component", [key("[", CMD)])
         on(.NextExample, .Pixelbook, "Next Component", [key("]", CMD)])
@@ -65,14 +65,14 @@ pub fn shortcuts() -> Vec<ShortcutDefinition> {
         on(.Hide, .Common, "Hide Application", [key("h", CMD)])
         on(.Quit, .Common, "Quit Application", [key("q", CMD)])
         on(.Undo, .Editing, "Undo", [key("z", CMD)])
-        on(.Redo, .Editing, "Redo", [key("z", CMD | SHIFT)])
+        on(.Redo, .Editing, "Redo", [key("z", CMD.with(SHIFT))])
         on(.Cut, .Editing, "Cut", [key("x", CMD)])
         on(.Copy, .Editing, "Copy", [key("c", CMD)])
         on(.Paste, .Editing, "Paste", [key("v", CMD)])
         on(.SelectAll, .Editing, "Select All", [key("a", CMD)])
     ]
 }
-priv fn key(key: str, modifiers: u64) -> Key { Key { key: key.clone(), modifiers } }
+priv fn key(key: str, modifiers: mac.NSEventModifierFlags) -> Key { Key { key: key.clone(), modifiers } }
 priv fn on(shortcut: Shortcut, group: ShortcutGroup, title: str, move keys: Vec<Key>) -> ShortcutDefinition {
     ShortcutDefinition { shortcut, group, title: title.clone(), keys }
 }
@@ -119,7 +119,7 @@ fn ShortcutContext.answers(c: ShortcutContext, d: ShortcutDefinition) -> bool {
 /// `NSMenu` matches the shifted character for punctuation. Registering
 /// both commands as "]" would make Forward swallow Next Sidebar Item.
 pub fn Key.menu_equivalent(k: Key) -> str {
-    if k.modifiers & SHIFT == 0 { return k.key.clone() }
+    if !k.modifiers.has(SHIFT) { return k.key.clone() }
     match k.key {
         "[" => "{"
         "]" => "}"
@@ -128,10 +128,10 @@ pub fn Key.menu_equivalent(k: Key) -> str {
 }
 pub fn Key.display(k: Key) -> str {
     let text = ""
-    if k.modifiers & CTRL != 0 { text.push("⌃") }
-    if k.modifiers & OPTION != 0 { text.push("⌥") }
-    if k.modifiers & SHIFT != 0 { text.push("⇧") }
-    if k.modifiers & CMD != 0 { text.push("⌘") }
+    if k.modifiers.has(CTRL) { text.push("⌃") }
+    if k.modifiers.has(OPTION) { text.push("⌥") }
+    if k.modifiers.has(SHIFT) { text.push("⇧") }
+    if k.modifiers.has(CMD) { text.push("⌘") }
     text.push(match k.key {
         "\r" => "↩"
         "\t" => "Tab"
@@ -142,8 +142,8 @@ pub fn Key.display(k: Key) -> str {
     text
 }
 /// Whether a key press is this shortcut.
-pub fn Key.matches(k: Key, event: mac.Obj) -> bool needs { mac.UI } {
-    if event.modifier_flags() & (CMD | OPTION | CTRL | SHIFT) != k.modifiers { return false }
+pub fn Key.matches(k: Key, event: mac.Of<mac.NSEvent>) -> bool needs { mac.UI } {
+    if event.modifier_flags().shared(CMD.with(OPTION).with(CTRL).with(SHIFT)) != k.modifiers { return false }
     if k.key == "\t" { return event.key_code() == mac.KEY_TAB }
     std.text.lower(event.characters_ignoring_modifiers()) == k.menu_equivalent()
 }

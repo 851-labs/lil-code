@@ -2,7 +2,7 @@
 namespace client
 
 /// The delegate of `NSApp`. The caller keeps `delegate` while the app runs.
-@derive(Copy, Eq) pub struct Application { pub delegate: mac.Obj }
+@derive(Copy, Eq) pub struct Application { pub delegate: mac.Of<mac.NSObject> }
 struct ApplicationState {
     preferences: DisplayPreferences
     link: Option<WorkspaceLink>
@@ -18,7 +18,7 @@ pub fn Application.new(preferences: DisplayPreferences, link: Option<WorkspaceLi
     let _ = app.delegate.put(ApplicationState { preferences, link })
     app
 }
-fn Application.me(a: Application) -> mac.Ref<ApplicationState> needs { mac.UI } { a.delegate.me<ApplicationState>() }
+fn Application.me(a: Application) -> mac.Ref<ApplicationState> needs { mac.UI } { a.delegate.me() }
 pub fn Application.windows(a: Application) -> Vec<ConversationWindow> needs { mac.UI } { a.me().read { s => s.windows.clone() } }
 /// The window that commands go to.
 pub fn Application.front(a: Application) -> Option<ConversationWindow> needs { mac.UI } { a.me().read { s => s.front } }
@@ -34,7 +34,7 @@ pub fn Application.open(a: Application, conversations: ConversationModel, width:
     host.own(window.window)
     host.own(conversations.owner())
     let _ = host.put(WindowHost { app: a, shown })
-    window.window.set_delegate(.Some(host))
+    window.window.set_delegate(.Some(host.any()))
     window.window.set_tabbing_mode(mac.NSWindowTabbingModeDisallowed)
     content.on_open_settings(mac.Do.index() { page => shown.open_settings(section_numbered(page)) })
     content.on_model_change(mac.Do.run() { => shown.refresh_settings() })
@@ -67,7 +67,7 @@ pub fn Application.show_menus(a: Application) needs { mac.UI } {
 pub fn Application.run(a: Application, conversations: ConversationModel, note: str) needs { mac.UI } {
     let app = mac.app()
     let _ = app.set_activation_policy(mac.NSApplicationActivationPolicyRegular)
-    app.set_delegate(.Some(a.delegate))
+    app.set_delegate(.Some(a.delegate.any()))
     let size = window_size()
     conversations.perform(.NewThread)
     let first = a.open(conversations, size.width, size.height)
@@ -77,15 +77,15 @@ pub fn Application.run(a: Application, conversations: ConversationModel, note: s
     app.run()
 }
 
-priv fn application_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCApplication") is .Some(k) { return k }
+priv fn application_class() -> mac.ClassOf<mac.NSObject> needs { mac.UI } {
+    if mac.known(c"LCApplication", mac.NSObject.class_()) is .Some(k) { return k }
     let c = mac.define(c"LCApplication", mac.NSObject.class_())
     c.adopt(c"NSApplicationDelegate")
-    c.on(c"applicationDidFinishLaunching:", mac.On.object() { _this, _note => mac.app().activate() })
-    c.on(c"applicationShouldTerminateAfterLastWindowClosed:", mac.On.ask_object() { _this, _app => true })
-    c.on(c"applicationShouldTerminate:", mac.On.count() { this, _app =>
-        let quits = this.me<ApplicationState>().read({ s => s.may_quit }).run(true)
-        (if quits { mac.NSTerminateNow } else { mac.NSTerminateCancel }).to_i64()
+    c.on_application_did_finish_launching(mac.OnObject.application_did_finish_launching() { _this, _note => mac.app().activate() })
+    c.on_application_should_terminate_after_last_window_closed(mac.OnObject.application_should_terminate_after_last_window_closed() { _this, _app => true })
+    c.on_application_should_terminate(mac.OnObject.application_should_terminate() { this, _app =>
+        let quits = (Application { delegate: this }).me().read({ s => s.may_quit }).run(true)
+        if quits { mac.NSTerminateNow } else { mac.NSTerminateCancel }
     })
     c.done()
 }

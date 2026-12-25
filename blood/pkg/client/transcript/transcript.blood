@@ -6,10 +6,10 @@ namespace client
 pub const TRANSCRIPT_WIDTH: f64 = 736.0
 
 @derive(Copy) pub struct Transcript {
-    pub view: mac.Obj
+    pub view: mac.Of<mac.NSView>
     /// Where the window's toolbar looks for what is behind it.
-    pub scroll: mac.Obj
-    canvas: mac.Obj
+    pub scroll: mac.Of<mac.NSScrollView>
+    canvas: mac.Of<mac.NSView>
     latest: TranscriptButton
     /// Asks for approvals and retries. It speaks for the conversation in `thread`.
     pub footer: TurnFooter
@@ -65,7 +65,7 @@ struct TranscriptState {
     assets: TranscriptAssets = TranscriptAssets {}
     spare: SpareRows = SpareRows {}
 }
-fn Transcript.me(t: Transcript) -> mac.Ref<TranscriptState> needs { mac.UI } { t.view.me<TranscriptState>() }
+fn Transcript.me(t: Transcript) -> mac.Ref<TranscriptState> needs { mac.UI } { t.view.me() }
 
 pub fn Transcript.new() -> Transcript needs { mac.UI } {
     let view = kit.surface()
@@ -75,15 +75,14 @@ pub fn Transcript.new() -> Transcript needs { mac.UI } {
     let footer = TurnFooter.new()
     let t = Transcript { view, scroll, canvas, latest, footer }
     let _ = view.put(TranscriptState {})
-    kit.add(view, [scroll, latest.view])
+    kit.add(view, [scroll.as_view(), latest.view.as_view()])
     canvas.add_subview(footer.view)
     latest.view.set_hidden(true)
-    latest.view.on_action(mac.Do.object() { _sender => t.to_latest() })
-    if scroll.content_view() is .Some(clip) {
-        clip.set_posts_bounds_changed_notifications(true)
-        view.on_notification(mac.NSViewBoundsDidChangeNotification(), .Some(clip), mac.Do.object() { _note => t.scrolled() })
-    }
-    kit.on_layout(view, mac.Do.object() { _view => t.resize() })
+    latest.view.on_action(mac.Do.run() { => t.to_latest() })
+    let clip = scroll.ns_scroll_view_content_view()
+    clip.set_posts_bounds_changed_notifications(true)
+    view.on_notification(mac.NSViewBoundsDidChangeNotification(), .Some(clip.any()), mac.Do.notification() { _note => t.scrolled() })
+    kit.on_layout(view, mac.Do.view() { _view => t.resize() })
     t
 }
 /// Allows the approval on show, or tries a failed turn again.

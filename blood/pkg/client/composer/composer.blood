@@ -1,22 +1,22 @@
 /// The message composer: a native text view above the choices a message is sent with.
 namespace client
 
-@derive(Copy) pub struct Composer { pub view: mac.Obj }
+@derive(Copy) pub struct Composer { pub view: mac.Of<mac.NSView> }
 
 /// The views inside, which never change.
 @derive(Copy)
 struct ComposerParts {
-    editor: mac.Obj
-    scroll: mac.Obj
-    material: mac.Obj
-    controls: mac.Obj
-    placeholder: mac.Obj
+    editor: mac.Of<mac.NSTextView>
+    scroll: mac.Of<mac.NSScrollView>
+    material: mac.Of<mac.NSGlassEffectView>
+    controls: mac.Of<mac.NSView>
+    placeholder: mac.Of<mac.NSTextField>
     access: kit.ComboBox
-    lock: mac.Obj
-    no_project: mac.Obj
+    lock: mac.Of<mac.NSImageView>
+    no_project: mac.Of<mac.NSTextField>
     identity: kit.ComboBox
-    connecting: mac.Obj
-    progress: mac.Obj
+    connecting: mac.Of<mac.NSTextField>
+    progress: mac.Of<mac.NSProgressIndicator>
     engine: kit.ComboBox
     unavailable: kit.ActionButton
     submit: kit.ActionButton
@@ -32,12 +32,12 @@ struct ComposerState {
     fresh_identity: str = ""
     selections: Map<model.DraftKey, mac.NSRange> = Map.new()
     /// The view owns the managers.
-    undo: Map<model.DraftKey, mac.Obj> = Map.new()
+    undo: Map<model.DraftKey, mac.Of<mac.NSUndoManager>> = Map.new()
     height: f64 = RESTING_HEIGHT
     open_accounts: mac.Call = mac.Call {}
     height_changed: mac.Call = mac.Call {}
 }
-fn Composer.me(c: Composer) -> mac.Ref<ComposerState> needs { mac.UI } { c.view.me<ComposerState>() }
+fn Composer.me(c: Composer) -> mac.Ref<ComposerState> needs { mac.UI } { c.view.me() }
 fn Composer.parts(c: Composer) -> ComposerParts needs { mac.UI } { c.me().read { s => s.parts } }
 fn Composer.model(c: Composer) -> ConversationModel needs { mac.UI } { c.me().read { s => s.model } }
 
@@ -47,23 +47,23 @@ pub fn Composer.new(model: ConversationModel) -> Composer needs { mac.UI } {
     let _ = view.put(ComposerState { parts, model })
     view.own(model.owner())
     view.add_subview(parts.material)
-    parts.editor.set_delegate(.Some(view))
+    parts.editor.set_delegate(.Some(view.any()))
     let c = Composer { view }
     c.connect(parts, model)
-    kit.on_layout(view, mac.Do.object() { _this => c.arrange() })
+    kit.on_layout(view, mac.Do.view() { _this => c.arrange() })
     c
 }
 priv fn Composer.connect(c: Composer, p: ComposerParts, model: ConversationModel) needs { mac.UI } {
     model.before_action(c.view, mac.Do.run() { => c.note_composition() })
-    p.access.on_select(mac.Do.object() { id => if access_named(mac.text(id)) is .Some(level) { model.perform(.Access(level)) } })
-    p.engine.on_select(mac.Do.object() { id => model.perform(.Model(mac.text(id))) })
-    p.identity.on_select(mac.Do.object() { id => c.choose_harness(mac.text(id)) })
-    p.unavailable.on_press(mac.Do.object() { _sender => c.follow_notice() })
-    p.submit.on_press(mac.Do.object() { _sender => c.press_primary() })
+    p.access.on_select(mac.Do.text() { id => if access_named(mac.text(id)) is .Some(level) { model.perform(.Access(level)) } })
+    p.engine.on_select(mac.Do.text() { id => model.perform(.Model(mac.text(id))) })
+    p.identity.on_select(mac.Do.text() { id => c.choose_harness(mac.text(id)) })
+    p.unavailable.on_press(mac.Do.run() { => c.follow_notice() })
+    p.submit.on_press(mac.Do.run() { => c.press_primary() })
 }
 
 /// The text view, for focus.
-pub fn Composer.editor(c: Composer) -> mac.Obj needs { mac.UI } { c.parts().editor }
+pub fn Composer.editor(c: Composer) -> mac.Of<mac.NSTextView> needs { mac.UI } { c.parts().editor }
 /// The height that fits the text. Listen with `on_height_change`.
 pub fn Composer.height(c: Composer) -> f64 needs { mac.UI } { c.me().read { s => s.height } }
 pub fn Composer.on_height_change(c: Composer, move b: objc.ObjcBlock<fn() -> ()>) needs { mac.UI } {
@@ -120,7 +120,7 @@ pub fn Composer.send(c: Composer) needs { mac.UI } {
 }
 /// Puts the insertion point back in the message.
 pub fn Composer.focus(c: Composer) needs { mac.UI } {
-    if c.view.window() is .Some(window) { let _ = window.make_first_responder(.Some(c.parts().editor)) }
+    if c.view.window() is .Some(window) { let _ = window.make_first_responder(.Some(c.parts().editor.as_responder())) }
 }
 priv fn Composer.press_primary(c: Composer) needs { mac.UI } {
     match c.me().read({ s => s.primary }) {

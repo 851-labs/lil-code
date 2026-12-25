@@ -2,29 +2,25 @@
 namespace client
 
 /// Its Metal objects never change, so any thread may draw with them. Each picture makes its own pass.
-@derive(Copy) struct HeroRenderer { device: mac.Obj, commands: mac.Obj, pipeline: mac.Obj }
+@derive(Copy) struct HeroRenderer { device: mac.Of<mac.MTLDevice>, commands: mac.Of<mac.MTLCommandQueue>, pipeline: mac.Of<mac.MTLRenderPipelineState> }
 
 /// None on a Mac without Metal. Compiling takes a while, so call it away from the main thread.
 fn HeroRenderer.make() -> Option<HeroRenderer> needs { mac.UI } {
-    let .Some(device) = owned(mac.Metal.new_device()) else { return .None }
-    let .Some(commands) = owned(mac.Metal.new_command_queue(device)) else { return .None }
-    let .Some(library) = owned(mac.Metal.new_library(device, mac.ns(HERO_SCENE), .None, 0)) else { return .None }
-    let descriptor = mac.make(mac.Metal.pipeline_descriptor())
-    mac.Metal.set_vertex_function(descriptor, owned(mac.Metal.new_function(library, mac.ns("heroVertex"))))
-    mac.Metal.set_fragment_function(descriptor, owned(mac.Metal.new_function(library, mac.ns("heroFragment"))))
-    mac.Metal.attachment(mac.Metal.color_attachments(descriptor), 0).set_pixel_format(mac.MTLPixelFormatBGRA8Unorm)
-    let .Some(pipeline) = owned(mac.Metal.new_pipeline(device, descriptor, 0)) else { return .None }
+    let .Some(device) = mac.handed_over(mac.Metal.new_device()) else { return .None }
+    let .Some(commands) = mac.handed_over(mac.Metal.new_command_queue(device)) else { return .None }
+    let .Some(library) = mac.handed_over(mac.Metal.new_library(device, mac.ns(HERO_SCENE), .None, 0)) else { return .None }
+    let descriptor = mac.MTLRenderPipelineDescriptor.make()
+    mac.Metal.set_vertex_function(descriptor, mac.handed_over(mac.Metal.new_function(library, mac.ns("heroVertex"))))
+    mac.Metal.set_fragment_function(descriptor, mac.handed_over(mac.Metal.new_function(library, mac.ns("heroFragment"))))
+    mac.Metal.set_pixel_format(mac.MTLRenderPipelineDescriptor.color(descriptor), mac.MTLPixelFormatBGRA8Unorm)
+    let .Some(pipeline) = mac.handed_over(mac.Metal.new_pipeline(device, descriptor, 0)) else { return .None }
     .Some(HeroRenderer { device, commands, pipeline })
-}
-/// Hands an object that a `new…` method returned to the autorelease pool.
-priv fn owned(made: Option<mac.Obj>) -> Option<mac.Obj> needs { mac.UI } {
-    match made { .Some(object) => .Some(mac.Kit.autorelease(object)), .None => .None }
 }
 
 /// The commands that draw `frame` over the whole of `target`. The caller commits them.
-fn HeroRenderer.encode(r: HeroRenderer, frame: HeroFrame, target: mac.Obj) -> Option<mac.Obj> needs { mac.UI } {
-    let pass = mac.Metal.render_pass(mac.Metal.pass_descriptor())
-    let color = mac.Metal.attachment(mac.Metal.color_attachments(pass), 0)
+fn HeroRenderer.encode(r: HeroRenderer, frame: HeroFrame, target: mac.Of<mac.MTLTexture>) -> Option<mac.Of<mac.MTLCommandBuffer>> needs { mac.UI } {
+    let pass = mac.MTLRenderPassDescriptor.make()
+    let color = mac.MTLRenderPassDescriptor.color(pass)
     mac.Metal.set_texture(color, target)
     mac.Metal.set_load_action(color, mac.MTLLoadActionDontCare)
     mac.Metal.set_store_action(color, mac.MTLStoreActionStore)
@@ -41,25 +37,16 @@ fn HeroRenderer.encode(r: HeroRenderer, frame: HeroFrame, target: mac.Obj) -> Op
 }
 
 /// Draws one frame into an `NSImage` and waits for it.
-fn HeroRenderer.image(r: HeroRenderer, width: u64, height: u64, frame: HeroFrame) -> Option<mac.Obj> needs { mac.UI } {
-    let descriptor = mac.Metal.texture_2d(mac.Metal.texture_descriptor(), mac.MTLPixelFormatBGRA8Unorm, width, height, false)
+fn HeroRenderer.image(r: HeroRenderer, width: u64, height: u64, frame: HeroFrame) -> Option<mac.Of<mac.NSImage>> needs { mac.UI } {
+    let descriptor = mac.MTLTextureDescriptor.flat(mac.MTLPixelFormatBGRA8Unorm, width, height)
     mac.Metal.set_usage(descriptor, mac.MTLTextureUsageRenderTarget)
     // Every Mac with Apple silicon shares its memory with the graphics processor.
     mac.Metal.set_storage_mode(descriptor, mac.MTLStorageModeShared)
-    let .Some(texture) = owned(mac.Metal.new_texture(r.device, descriptor)) else { return .None }
+    let .Some(texture) = mac.handed_over(mac.Metal.new_texture(r.device, descriptor)) else { return .None }
     let .Some(command) = r.encode(frame, texture) else { return .None }
     mac.Metal.commit(command)
     mac.Metal.wait(command)
     if mac.Metal.status(command) != mac.MTLCommandBufferStatusCompleted { return .None }
-    texture_image(texture, width, height)
-}
-priv fn texture_image(texture: mac.Obj, width: u64, height: u64) -> Option<mac.Obj> needs { mac.UI } {
-    let row = width * 4
-    let Some(pixels) = mac.NSMutableData.data_with_length(row * height) else { return .None }
-    mac.Metal.read_pixels(texture, mac.Kit.mutable_bytes(pixels), row, mac.MTLRegion { x: 0, y: 0, z: 0, width, height, depth: 1 }, 0)
-    let Some(provider) = owned(mac.Kit.data_provider(pixels)) else { return .None }
-    let Some(space) = mac.NSColorSpace.s_rgb_color_space().cg_color_space() else { return .None }
-    let format = mac.kCGImageAlphaPremultipliedFirst | mac.kCGBitmapByteOrder32Little
-    let Some(image) = owned(mac.Kit.image_create(width, height, 8, 32, row, space, format, provider, 0, true, mac.kCGRenderingIntentDefault)) else { return .None }
+    let .Some(image) = mac.texture_image(texture) else { return .None }
     .Some(mac.NSImage.init_with_cg_image_size(image, mac.size(width.to_f64(), height.to_f64())))
 }

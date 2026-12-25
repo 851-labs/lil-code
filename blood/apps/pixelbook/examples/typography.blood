@@ -20,11 +20,11 @@ fn typography_example(variant: u64) -> Example needs { mac.UI } {
     let table = ReferenceTable.new(title, ["Style", "NSFont", "Size", "Weight"], ReferenceRows.Fonts(move rows), (tallest + 10.0).max(37.0))
     let result = Example.new(table.view, ExampleInfo { min_width: 300.0 })
     result.measured(mac.Do.measure() { _w, _h => table.height() })
-    table.on_copy(mac.Do.object() { _value => result.changed("Copied Swift") })
+    table.on_copy(mac.Do.text() { _value => result.changed("Copied Swift") })
     result
 }
 
-struct TypeRow { name: str, font: mac.Obj, token: str, weight: str, size: str }
+struct TypeRow { name: str, font: mac.Of<mac.NSFont>, token: str, weight: str, size: str }
 fn TypeRow.swift(r: TypeRow) -> str { "NSFont${r.token}" }
 
 priv fn preferred_type() -> Vec<TypeRow> needs { mac.UI } {
@@ -56,18 +56,21 @@ priv fn preferred(name: str, style: str, key: str) -> TypeRow needs { mac.UI } {
     let font = mac.NSFont.preferred_font_for_text_style_options(style, mac.NSDictionary.make())
     TypeRow { name: name.clone(), font, token: ".preferredFont(forTextStyle: .$key)", weight: face(font), size: points(font.point_size()) }
 }
-priv fn type_row(name: str, font: mac.Obj) -> TypeRow needs { mac.UI } {
+priv fn type_row(name: str, font: mac.Of<mac.NSFont>) -> TypeRow needs { mac.UI } {
     let kind = if font.is_fixed_pitch() { "monospacedSystemFont" } else { "systemFont" }
     let size = points(font.point_size())
     TypeRow { name: name.clone(), font, token: ".$kind(ofSize: $size, weight: .${weight_key(font)})", weight: face(font), size }
 }
-priv fn face(font: mac.Obj) -> str needs { mac.UI } {
-    match font.font_descriptor().object_for_key(mac.NSFontFaceAttribute()) { .Some(f) => mac.text(f), .None => "Regular" }
+priv fn face(font: mac.Of<mac.NSFont>) -> str needs { mac.UI } {
+    let name = font.font_descriptor().object_for_key(mac.NSFontFaceAttribute())
+    if name is .Some(n) && n.cast(mac.NSString.class_()) is .Some(face) { mac.text(face) } else { "Regular" }
 }
 /// The displayed face can be localized. Swift needs a stable identifier.
-priv fn weight_key(font: mac.Obj) -> str needs { mac.UI } {
-    let .Some(traits) = font.font_descriptor().object_for_key(mac.NSFontTraitsAttribute()) else { return "regular" }
-    let weight = match traits.object_for_key(mac.NSFontWeightTrait()) { .Some(n) => n.double_value(), .None => 0.0 }
+priv fn weight_key(font: mac.Of<mac.NSFont>) -> str needs { mac.UI } {
+    let .Some(found) = font.font_descriptor().object_for_key(mac.NSFontTraitsAttribute()) else { return "regular" }
+    let .Some(traits) = found.cast(mac.NSDictionary.class_()) else { return "regular" }
+    let weight = 0.0
+    if traits.entry(mac.NSFontWeightTrait()) is .Some(n) && n.cast(mac.NSNumber.class_()) is .Some(number) { weight = number.double_value() }
     let best = "regular"
     let distance = (mac.NSFontWeightRegular() - weight).abs()
     for (value, key) in [(mac.NSFontWeightMedium(), "medium"), (mac.NSFontWeightSemibold(), "semibold"), (mac.NSFontWeightBold(), "bold")] {
@@ -89,7 +92,7 @@ fn type_widths(width: f64) -> Vec<f64> {
     let name = if compact { available } else { (width * 0.24).floor().min(194.0) }
     [name, available - name, size, weight]
 }
-fn type_cell(entry: TypeRow, column: u64, size: objc.CgSize) -> mac.Obj needs { mac.UI } {
+fn type_cell(entry: TypeRow, column: u64, size: objc.CgSize) -> mac.Of<mac.NSTableCellView> needs { mac.UI } {
     let value = match column {
         0 => kit.text_label(entry.name)
         1 => code_label(entry.token, mac.NSColor.secondary_label_color())

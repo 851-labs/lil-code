@@ -6,16 +6,16 @@ pub struct Carried { app: SharedApp, state: ApplicationState }
 
 /// Opens every window again on the conversations it had, drafts and running turns included.
 /// Conversations of another shape can't be read by this image, so they start over.
-pub fn reload(defaults: mac.Obj, note: str) needs { mac.UI } {
+pub fn reload(defaults: mac.Of<mac.NSUserDefaults>, note: str) needs { mac.UI } {
     let app = mac.app()
     let .Some(before) = app.delegate() else { return }
-    let windows = before.me<ApplicationState>().try_read({ s => s.windows.clone() }) ?? []
+    let windows = mac.state<ApplicationState>(before.any()).try_read({ s => s.windows.clone() }) ?? []
     let next = Application.new(DisplayPreferences.new(.Some(defaults)), .None)
     app.own(next.delegate)
-    app.set_delegate(.Some(next.delegate))
+    app.set_delegate(.Some(next.delegate.any()))
     for old in windows {
         let window = old.window.window
-        let kept = old.conversations.host.me<SharedApp>().try_read({ _s => true }) ?? false
+        let kept = mac.state<SharedApp>(old.conversations.host.any()).try_read({ _s => true }) ?? false
         let conversations = if kept { old.conversations } else { ConversationModel.new(model.App.sample(model.MockClient {})) }
         let frame = window.frame()
         let shown = next.open(conversations, frame.size.width, frame.size.height)

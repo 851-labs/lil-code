@@ -1,8 +1,8 @@
 namespace pixelbook
 
-priv fn find_button(view: mac.Obj, title: str) -> Option<mac.Obj> needs { mac.UI } {
+priv fn find_button(view: mac.Of<mac.NSView>, title: str) -> Option<mac.Of<mac.NSButton>> needs { mac.UI } {
     for v in mac.list(view.subviews()) {
-        if v.is_a(mac.NSButton.class_()) && v.title() == title { return .Some(v) }
+        if v.cast(mac.NSButton.class_()) is .Some(button) && button.title() == title { return .Some(button) }
         if find_button(v, title) is .Some(found) { return .Some(found) }
     }
     .None
@@ -12,12 +12,13 @@ priv fn find_button(view: mac.Obj, title: str) -> Option<mac.Obj> needs { mac.UI
 priv fn the_first_page_outlives_its_welcome() -> bool needs { mac.UI } {
     let (example, block) = mac.pooled { =>
         let example = welcome_example(0)
-        let _ = mac.Kit.retain(example.view)
-        (example, mac.Kit.retain(mac.weak(example.info().get().on_first_display.block ?? example.view)))
+        let _ = example.view.retain()
+        let first = match example.info().get().on_first_display.block { .Some(b) => b.any(), .None => example.view.any() }
+        (example, mac.weak(first).retain())
     }
     defer {
-        mac.Kit.release(block)
-        mac.Kit.release(example.view)
+        block.release()
+        example.view.release()
     }
     mac.pooled { => if find_button(example.view, "Get Started") is .Some(start) { start.perform_click(.None) } }
     mac.pooled { =>

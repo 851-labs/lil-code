@@ -1,9 +1,13 @@
 /// A small symbol button in the transcript, for copying, wrapping and jumping.
 namespace client
 
-@derive(Copy) pub struct TranscriptButton { pub view: mac.Obj }
+@derive(Copy) pub struct TranscriptButton { pub view: mac.Of<mac.NSButton> }
 /// `icon` is the symbol on show.
 struct TranscriptButtonState { icon: str, circular: bool }
+
+priv fn button_state(view: mac.Of<mac.NSButton>) -> mac.Ref<TranscriptButtonState> needs { mac.UI } { view.me() }
+/// What the button is called after a copy.
+const COPY_NAME: mac.Key<mac.NSString> = mac.Key<mac.NSString> { name: c"name" }
 
 pub fn TranscriptButton.new(symbol: str, name: str) -> TranscriptButton needs { mac.UI } { make_button(symbol, name, false) }
 /// A larger button on a filled circle, which floats over the text.
@@ -24,12 +28,12 @@ priv fn make_button(symbol: str, name: str, circular: bool) -> TranscriptButton 
 }
 /// Changes the symbol, tooltip and spoken name.
 pub fn TranscriptButton.set_icon(b: TranscriptButton, symbol: str, name: str) needs { mac.UI } {
-    b.view.me<TranscriptButtonState>().edit { s => s.icon = symbol.clone() }
+    button_state(b.view).edit { s => s.icon = symbol.clone() }
     b.view.set_image(mac.NSImage.image_with_system_symbol_name_accessibility_description(symbol, ""))
     b.view.set_tool_tip(name)
     b.view.set_accessibility_label(name)
 }
-pub fn TranscriptButton.icon(b: TranscriptButton) -> str needs { mac.UI } { b.view.me<TranscriptButtonState>().read { s => s.icon.clone() } }
+pub fn TranscriptButton.icon(b: TranscriptButton) -> str needs { mac.UI } { button_state(b.view).read { s => s.icon.clone() } }
 
 /// Copies `text`, and shows a checkmark for a second. `name` is what the button is called after that.
 pub fn TranscriptButton.copy_text(b: TranscriptButton, text: str, name: str) needs { mac.UI } {
@@ -37,25 +41,25 @@ pub fn TranscriptButton.copy_text(b: TranscriptButton, text: str, name: str) nee
     let _ = board.clear_contents()
     if !board.set_string_for_type(text, mac.NSPasteboardTypeString()) { return }
     b.set_icon("checkmark", "Copied")
-    b.view.set_extra(c"name", .Some(mac.ns(name)))
+    b.view.set_extra(COPY_NAME, .Some(mac.ns(name)))
     // The button can leave the transcript before the second is over.
-    b.view.after(1.0, mac.Do.run() { => if b.view.extra(c"name") is .Some(after) { b.set_icon("doc.on.doc", mac.text(after)) } })
+    b.view.after(1.0, mac.Do.run() { => if b.view.extra(COPY_NAME) is .Some(after) { b.set_icon("doc.on.doc", mac.text(after)) } })
 }
 
-priv fn button_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCTranscriptButton") is .Some(k) { return k }
+priv fn button_class() -> mac.ClassOf<mac.NSButton> needs { mac.UI } {
+    if mac.known(c"LCTranscriptButton", mac.NSButton.class_()) is .Some(k) { return k }
     let c = mac.define(c"LCTranscriptButton", mac.NSButton.class_())
     let own = c.own
-    c.on(c"drawRect:", mac.On.rect() { this, move dirty =>
-        if this.me<TranscriptButtonState>().read({ s => s.circular }) { draw_circle(this) }
+    c.on_draw_rect(mac.OnButton.draw_rect() { this, move dirty =>
+        if button_state(this).read({ s => s.circular }) { draw_circle(this) }
         mac.Super.draw_rect(this, own, dirty)
     })
-    c.on(c"keyDown:", mac.On.object() { this, event =>
+    c.on_key_down(mac.OnButton.key_down() { this, event =>
         if event.key_code() is mac.KEY_RETURN | mac.KEY_ENTER { this.perform_click(.None) } else { mac.Super.key_down(this, own, event) }
     })
     c.done()
 }
-priv fn draw_circle(view: mac.Obj) needs { mac.UI } {
+priv fn draw_circle(view: mac.Of<mac.NSButton>) needs { mac.UI } {
     let size = view.bounds().size
     let ring = mac.NSBezierPath.bezier_path_with_oval_in_rect(mac.rect(0.5, 0.5, size.width - 1.0, size.height - 1.0))
     mac.NSColor.text_background_color().set_fill()

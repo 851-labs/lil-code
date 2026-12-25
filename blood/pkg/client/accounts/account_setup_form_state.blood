@@ -1,7 +1,7 @@
 /// Drawing the state of the setup, and where everything goes.
 namespace client
 
-priv fn show(views: Vec<mac.Obj>, shown: bool) needs { mac.UI } { for view in views { view.set_hidden(!shown) } }
+priv fn show(views: Vec<mac.Of<mac.NSView>>, shown: bool) needs { mac.UI } { for view in views { view.set_hidden(!shown) } }
 
 pub fn AccountSetupForm.render(f: AccountSetupForm) needs { mac.UI } {
     let before = f.me().get()
@@ -10,15 +10,15 @@ pub fn AccountSetupForm.render(f: AccountSetupForm) needs { mac.UI } {
     let idle = state.progress.is_empty()
     let repair = state.needs_sign_in()
     let guide = state.offers_installation_guide()
-    show([p.model], state.provider == model.LocalProvider.OpenCode)
-    show([p.accounts, p.load.view, p.add_account.view, p.allow], state.uses_api)
-    show([p.instruction], !state.uses_api && !repair)
-    show([p.command], !state.uses_api && !repair && state.has_tool())
-    show([p.box, p.section, p.providers], !repair)
-    show([p.mark, p.sign_in.view], repair)
-    show([p.install_guide.view], guide)
-    show([p.connect.view], !guide)
-    show([p.stop.view], state.can_stop)
+    show([p.model.as_view()], state.provider == model.LocalProvider.OpenCode)
+    show([p.accounts.as_view(), p.load.view.as_view(), p.add_account.view.as_view(), p.allow.as_view()], state.uses_api)
+    show([p.instruction.as_view()], !state.uses_api && !repair)
+    show([p.command.as_view()], !state.uses_api && !repair && state.has_tool())
+    show([p.box.as_view(), p.section.as_view(), p.providers.as_view()], !repair)
+    show([p.mark.as_view(), p.sign_in.view.as_view()], repair)
+    show([p.install_guide.view.as_view()], guide)
+    show([p.connect.view.as_view()], !guide)
+    show([p.stop.view.as_view()], state.can_stop)
     p.model.set_enabled(idle)
     if p.model.string_value() != state.model { p.model.set_string_value(state.model) }
     p.back.view.set_enabled(idle)
@@ -57,9 +57,9 @@ priv fn AccountSetupForm.render_sign_in(f: AccountSetupForm, p: FormParts, state
     let account = state.subscription_name()
     p.sign_in.view.set_enabled(repair && idle)
     p.sign_in.caption_spoken("Sign In with $account", "Sign in with $account in your browser")
-    show([p.cancel_sign_in.view], state.signing_in())
+    show([p.cancel_sign_in.view.as_view()], state.signing_in())
     p.cancel_sign_in.view.set_enabled(state.can_cancel_sign_in())
-    show([p.copy_login.view], repair && !state.signing_in())
+    show([p.copy_login.view.as_view()], repair && !state.signing_in())
     p.copy_login.view.set_enabled(repair && idle)
     if repair && shown != command {
         let codex = state.provider == model.LocalProvider.Codex
@@ -119,7 +119,7 @@ priv fn AccountSetupForm.render_status(f: AccountSetupForm, p: FormParts, state:
     }
     p.indicator.set_image(kit.symbol_image(if failed { "exclamationmark.triangle.fill" } else { "info.circle" }))
     p.indicator.set_content_tint_color(.Some(if failed { mac.NSColor.system_orange_color() } else { mac.NSColor.secondary_label_color() }))
-    show([p.indicator], login.is_empty() && !busy && !message.is_empty())
+    show([p.indicator.as_view()], login.is_empty() && !busy && !message.is_empty())
     if busy { p.spinner.start_animation(.None) } else { p.spinner.stop_animation(.None) }
     if news { if f.view.window() is .Some(window) { window.announce(message) } }
 }

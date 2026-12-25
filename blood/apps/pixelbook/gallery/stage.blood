@@ -1,13 +1,13 @@
 /// Component guides have one reading position: a title, an introduction and one section per variant.
 namespace pixelbook
 
-@derive(Copy) struct Stage { view: mac.Obj }
+@derive(Copy) struct Stage { view: mac.Of<mac.NSView> }
 struct StageState {
-    scroll: mac.Obj
-    page: mac.Obj
-    column: mac.Obj
-    title: mac.Obj
-    introduction: mac.Obj
+    scroll: mac.Of<mac.NSScrollView>
+    page: mac.Of<mac.NSView>
+    column: mac.Of<mac.NSView>
+    title: mac.Of<mac.NSTextField>
+    introduction: mac.Of<mac.NSTextField>
     /// Replaces both on the page of the stress test, which keeps one live scene.
     streams: StreamHeader
     /// The ID of the story on the page.
@@ -29,15 +29,15 @@ fn Stage.new() -> Stage needs { mac.UI } {
     view.add_subview(scroll)
     page.add_subview(column)
     let streams = StreamHeader.new()
-    kit.add(column, [title, introduction, streams.label, streams.counts])
+    kit.add(column, [title.as_view(), introduction.as_view(), streams.label.as_view(), streams.counts.as_view()])
     let _ = view.put(StageState { scroll, page, column, title, introduction, streams })
     let stage = Stage { view }
-    kit.on_layout(view, mac.Do.object() { _this => stage.arrange() })
-    view.on_notification(mac.NSViewBoundsDidChangeNotification(), scroll.content_view(), mac.Do.object() { _note => stage.viewport_changed() })
+    kit.on_layout(view, mac.Do.view() { _this => stage.arrange() })
+    view.on_notification(mac.NSViewBoundsDidChangeNotification(), .Some(scroll.ns_scroll_view_content_view().any()), mac.Do.notification() { _note => stage.viewport_changed() })
     stage
 }
-priv fn Stage.me(s: Stage) -> mac.Ref<StageState> needs { mac.UI } { s.view.me<StageState>() }
-fn Stage.scroll(s: Stage) -> mac.Obj needs { mac.UI } { s.me().read { m => m.scroll } }
+priv fn Stage.me(s: Stage) -> mac.Ref<StageState> needs { mac.UI } { s.view.me() }
+fn Stage.scroll(s: Stage) -> mac.Of<mac.NSScrollView> needs { mac.UI } { s.me().read { m => m.scroll } }
 fn Stage.sections(s: Stage) -> Vec<GuideSection> needs { mac.UI } { s.me().read { m => m.sections.clone() } }
 /// Runs with the index of the section at the top as the page scrolls.
 fn Stage.on_section_change(s: Stage, move b: objc.ObjcBlock<fn(i64) -> ()>) needs { mac.UI } {
@@ -76,7 +76,7 @@ priv fn Stage.add_section(s: Stage, story: Story, variant: u64) needs { mac.UI }
     let section = GuideSection.new(name, live, story.style, story.excerpt(variant))
     s.watch(live)
     if section.parts().reset is .Some(button) {
-        button.on_press(mac.Do.object() { _sender => s.reset(section, variant) })
+        button.on_press(mac.Do.run() { => s.reset(section, variant) })
     }
     s.me().edit { m => m.sections.push(section) }
     s.me().get().column.add_subview(section.view)
@@ -93,7 +93,7 @@ priv fn Stage.add_stress(s: Stage, story: Story, variant: u64) needs { mac.UI } 
     now.streams.control(scene)
     if section.parts().reset is .Some(button) {
         now.column.add_subview(button.view)
-        button.on_press(mac.Do.object() { _sender => scene.reset() })
+        button.on_press(mac.Do.run() { => scene.reset() })
     }
 }
 priv fn Stage.watch(s: Stage, live: Example) needs { mac.UI } {
@@ -145,11 +145,14 @@ fn Stage.reset_target(s: Stage) -> Option<kit.ActionButton> needs { mac.UI } {
     best
 }
 /// The view with the keyboard. The window shares one field editor, so use the control it edits.
-priv fn focused_view(window: Option<mac.Obj>) -> Option<mac.Obj> needs { mac.UI } {
+priv fn focused_view(window: Option<mac.Of<mac.NSWindow>>) -> Option<mac.Of<mac.NSView>> needs { mac.UI } {
     let .Some(w) = window else { return .None }
     let .Some(responder) = w.first_responder() else { return .None }
-    if responder.is_a(mac.NSTextView.class_()) && responder.is_field_editor() { return responder.delegate() }
-    if responder.is_a(mac.NSView.class_()) { .Some(responder) } else { .None }
+    if responder.cast(mac.NSTextView.class_()) is .Some(editor) && editor.is_field_editor() {
+        let .Some(control) = editor.delegate() else { return .None }
+        return control.cast(mac.NSView.class_())
+    }
+    responder.cast(mac.NSView.class_())
 }
 
 /// The last section whose heading has reached the top.
@@ -168,12 +171,12 @@ fn Stage.reveal(s: Stage, index: u64) needs { mac.UI } {
 priv fn Stage.move_to(s: Stage, y: f64) needs { mac.UI } {
     let now = s.me().get()
     let limit = (now.page.bounds().size.height - now.scroll.content_size().height).max(0.0)
-    let clip = now.scroll.content_view() ?? now.scroll
+    let clip = now.scroll.ns_scroll_view_content_view()
     clip.scroll_to_point(mac.point(0.0, y.max(0.0).min(limit)))
     now.scroll.reflect_scrolled_clip_view(clip)
 }
 /// How much of `view` shows below the toolbar.
-priv fn Stage.visible_height(s: Stage, view: mac.Obj) -> f64 needs { mac.UI } {
+priv fn Stage.visible_height(s: Stage, view: mac.Of<mac.NSView>) -> f64 needs { mac.UI } {
     let seen = view.convert_rect_to_view(view.visible_rect(), .Some(s.view))
     let top = seen.origin.y.max(s.me().get().toolbar_height)
     let bottom = (seen.origin.y + seen.size.height).min(s.view.bounds().size.height)

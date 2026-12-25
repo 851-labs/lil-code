@@ -12,8 +12,8 @@ fn colors_example(_variant: u64) -> Example needs { mac.UI } {
     let table = ReferenceTable.new("System colors", ["Color", "NSColor", "sRGB"], ReferenceRows.Colors, 39.0)
     let result = Example.new(table.view, ExampleInfo {})
     result.measured(mac.Do.measure() { _w, _h => table.height() })
-    table.on_copy(mac.Do.object() { value => result.changed("Copied ${mac.text(value)}") })
-    table.view.on_notification(mac.NSSystemColorsDidChangeNotification(), .None, mac.Do.object() { _note => table.reload() })
+    table.on_copy(mac.Do.text() { value => result.changed("Copied ${mac.text(value)}") })
+    table.view.on_notification(mac.NSSystemColorsDidChangeNotification(), .None, mac.Do.notification() { _note => table.reload() })
     result
 }
 
@@ -24,7 +24,7 @@ const COLOR_NAMES: [(str, str); 13] = [
     ("Accent", "controlAccentColor"), ("Orange", "systemOrange"), ("Green", "systemGreen"), ("Red", "systemRed")
 ]
 fn color_entries_count() -> u64 { COLOR_NAMES.len() }
-priv fn system_color(row: u64) -> mac.Obj needs { mac.UI } {
+priv fn system_color(row: u64) -> mac.Of<mac.NSColor> needs { mac.UI } {
     match row {
         0 => mac.NSColor.window_background_color()
         1 => mac.NSColor.control_background_color()
@@ -48,7 +48,7 @@ fn color_widths(width: f64) -> Vec<f64> {
 }
 
 /// The color's value in the view's appearance, such as `#FF9500`, with alpha when it is translucent.
-fn color_hex(view: mac.Obj, row: u64) -> str needs { mac.UI } {
+fn color_hex(view: mac.Of<mac.NSView>, row: u64) -> str needs { mac.UI } {
     let before = mac.NSAppearance.current_appearance()
     mac.NSAppearance.set_current_appearance(.Some(view.effective_appearance()))
     defer mac.NSAppearance.set_current_appearance(.Some(before))
@@ -62,7 +62,7 @@ priv fn hex_pair(channel: f64) -> str {
     "${digits[n / 16..n / 16 + 1]}${digits[n % 16..n % 16 + 1]}"
 }
 
-fn color_cell(view: mac.Obj, column: u64, row: u64, size: objc.CgSize) -> mac.Obj needs { mac.UI } {
+fn color_cell(view: mac.Of<mac.NSView>, column: u64, row: u64, size: objc.CgSize) -> mac.Of<mac.NSTableCellView> needs { mac.UI } {
     let (name, token) = COLOR_NAMES[row]
     if column == 0 { return swatch_cell(name, system_color(row)) }
     let value = if column == 2 { code_label(color_hex(view, row), mac.NSColor.label_color()) }
@@ -71,27 +71,28 @@ fn color_cell(view: mac.Obj, column: u64, row: u64, size: objc.CgSize) -> mac.Ob
     value.set_tool_tip("NSColor.$token")
     text_cell(value, size, 0.0)
 }
-priv fn swatch_cell(name: str, color: mac.Obj) -> mac.Obj needs { mac.UI } {
+priv const SWATCH_COLOR: mac.Key<mac.NSColor> = mac.Key<mac.NSColor> { name: c"color" }
+priv fn swatch_cell(name: str, color: mac.Of<mac.NSColor>) -> mac.Of<mac.NSTableCellView> needs { mac.UI } {
     let cell = mac.make_view(mac.NSTableCellView.class_())
     let sample = mac.make_view(swatch_class())
-    sample.set_extra(c"color", .Some(color))
+    sample.set_extra(SWATCH_COLOR, .Some(color))
     sample.set_accessibility_element(false)
     kit.place(sample, 4.0, 8.0, 23.0, 23.0)
     let title = kit.text_label(name)
     kit.place(title, 38.0, 10.0, 96.0, 19.0)
     cell.set_text_field(.Some(title))
-    kit.add(cell, [sample, title])
+    kit.add(cell, [sample, title.as_view()])
     cell.set_tool_tip("Copy $name")
     cell
 }
-priv fn swatch_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCSwatch") is .Some(k) { return k }
+priv fn swatch_class() -> mac.ClassOf<mac.NSView> needs { mac.UI } {
+    if mac.known(c"LCSwatch", mac.NSView.class_()) is .Some(k) { return k }
     let c = mac.define(c"LCSwatch", mac.NSView.class_())
-    c.on(c"drawRect:", mac.On.rect() { this, move _dirty => draw_swatch(this) })
+    c.on_draw_rect(mac.OnView.draw_rect() { this, move _dirty => draw_swatch(this) })
     c.done()
 }
-priv fn draw_swatch(view: mac.Obj) needs { mac.UI } {
-    let .Some(color) = view.extra(c"color") else { return }
+priv fn draw_swatch(view: mac.Of<mac.NSView>) needs { mac.UI } {
+    let .Some(color) = view.extra(SWATCH_COLOR) else { return }
     let b = view.bounds()
     let edge = mac.rect(0.5, 0.5, b.size.width - 1.0, b.size.height - 1.0)
     let path = mac.NSBezierPath.bezier_path_with_rounded_rect_x_radius_y_radius(edge, 6.0, 6.0)

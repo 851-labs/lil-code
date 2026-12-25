@@ -97,7 +97,7 @@ priv fn Review.draw_streaming(r: Review) needs { mac.UI } {
 }
 
 priv fn Review.capture(r: Review, name: str) needs { mac.UI } { r.capture_window(r.shown.window.window, name) }
-priv fn Review.capture_window(r: Review, window: mac.Obj, name: str) needs { mac.UI } {
+priv fn Review.capture_window(r: Review, window: mac.Of<mac.NSWindow>, name: str) needs { mac.UI } {
     let sidebar = r.shown.content.parts().sidebar.parts()
     window.layout_if_needed()
     r.shown.content.view.layout_subtree_if_needed()

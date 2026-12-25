@@ -2,7 +2,7 @@
 /// billing and the file picker never leave the gallery.
 namespace pixelbook
 
-@derive(Copy) struct SetupExample { view: mac.Obj, setup: client.AccountSetupModel, form: client.AccountSetupForm, result: mac.Obj, example: Example }
+@derive(Copy) struct SetupExample { view: mac.Of<mac.NSView>, setup: client.AccountSetupModel, form: client.AccountSetupForm, result: mac.Of<mac.NSTextField>, example: Example }
 struct SetupSample { signed_in: bool = false, added: Vec<model.LocalProvider> = [] }
 
 priv fn sample_tool(provider: model.LocalProvider) -> str { "/Sample/bin/${provider.id()}" }
@@ -15,8 +15,8 @@ fn account_setup_example() -> Example needs { mac.UI } {
     let result = kit.label("", 14.0, mac.NSColor.secondary_label_color(), mac.NSFontWeightMedium())
     result.set_alignment(mac.NSTextAlignmentCenter)
     result.set_hidden(true)
-    kit.add(view, [form.view, result])
-    kit.on_layout(view, mac.Do.object() { this =>
+    kit.add(view, [form.view, result.as_view()])
+    kit.on_layout(view, mac.Do.view() { this =>
         let size = this.bounds().size
         kit.place(form.view, 0.0, 0.0, size.width, size.height)
         kit.place(result, 12.0, size.height / 2.0 - 12.0, size.width - 24.0, 24.0)

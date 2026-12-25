@@ -1,7 +1,7 @@
 /// Chooses how many local streams the stress test runs. It stands where other pages have their title.
 namespace pixelbook
 
-@derive(Copy) struct StreamHeader { label: mac.Obj, counts: mac.Obj }
+@derive(Copy) struct StreamHeader { label: mac.Of<mac.NSTextField>, counts: mac.Of<mac.NSSegmentedControl> }
 const STREAM_HEADER_HEIGHT: f64 = 48.0
 
 fn StreamHeader.new() -> StreamHeader needs { mac.UI } {
@@ -10,7 +10,7 @@ fn StreamHeader.new() -> StreamHeader needs { mac.UI } {
     StreamHeader { label: kit.label("Local streams", 13.0, mac.NSColor.label_color(), mac.NSFontWeightMedium()), counts }
 }
 /// Segments in AppKit's regular size, without the look of tabs that `kit.SegmentPicker` has.
-fn plain_segments(labels: Vec<str>, name: str) -> mac.Obj needs { mac.UI } {
+fn plain_segments(labels: Vec<str>, name: str) -> mac.Of<mac.NSSegmentedControl> needs { mac.UI } {
     let view = mac.make_view(mac.NSSegmentedControl.class_())
     view.set_tracking_mode(mac.NSSegmentSwitchTrackingSelectOne)
     view.set_segment_count(labels.len().to_i64())
@@ -29,8 +29,8 @@ fn StreamHeader.show(h: StreamHeader, story: Story, variant: u64) needs { mac.UI
 }
 /// Runs the stress test with the count that the user picks. The scene and its draft stay.
 fn StreamHeader.control(h: StreamHeader, scene: StressScene) needs { mac.UI } {
-    h.counts.on_action(mac.Do.object() { sender =>
-        let picked = sender.selected_segment()
+    h.counts.on_action(mac.Do.run() { =>
+        let picked = h.counts.selected_segment()
         if picked >= 0 { scene.set_agents(STREAM_COUNTS[picked.to_u64()]) }
     })
 }

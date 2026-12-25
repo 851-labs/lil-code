@@ -14,13 +14,13 @@ fn navigation_list_example(_variant: u64) -> Example needs { mac.UI } {
     let result = Example.fixed(list.view, 118.0, ExampleInfo { min_width: 240.0, max_width: 340.0, resettable: true })
     let state = mac.Ref.new(FoldersState { expanded: true, selected: "Notes" })
     list.view.hold(state)
-    list.on_select(mac.Do.object_index() { id, _by =>
+    list.on_select(mac.Do.text_index() { id, _by =>
         let name = mac.text(id)
         state.edit { s => s.selected = name.clone() }
         show_folders(list, state)
         result.changed(name)
     })
-    list.on_disclosure(mac.Do.object() { _id =>
+    list.on_disclosure(mac.Do.text() { _id =>
         state.edit { s => s.expanded = !s.expanded }
         show_folders(list, state)
     })

@@ -34,7 +34,7 @@ fn markdown_example(variant: u64) -> Example needs { mac.UI } {
         show_demo(reply, demo)
         example.resized()
     })
-    reply.on_open(mac.Do.object() { link => open_demo_link(example, mac.text(link)) })
+    reply.on_open(mac.Do.text() { link => open_demo_link(example, mac.text(link)) })
     example
 }
 priv fn show_demo(reply: client.MarkdownReply, demo: mac.Ref<MarkdownDemo>) needs { mac.UI } {
@@ -47,10 +47,10 @@ priv fn toggle(mut wraps: Vec<u64>, index: u64) {
     if others.len() == wraps.len() { others.push(index) }
     wraps = others
 }
-priv fn sample_assets(owner: mac.Obj) -> client.TranscriptAssets needs { mac.UI } {
+priv fn sample_assets(owner: mac.Of<mac.NSView>) -> client.TranscriptAssets needs { mac.UI } {
     let assets = client.TranscriptAssets {}
     assets.add_file("notes", "Field notes\n\nFollow the lower path from the footbridge to the old mill.")
-    assets.add_image("map", owner.call_get(mac.Do.event() { _id => mac.NSImage.image_with_system_symbol_name_accessibility_description("map", "Trail map") }))
+    assets.add_image("map", owner.call_image(mac.Do.image() { _id => mac.NSImage.image_with_system_symbol_name_accessibility_description("map", "Trail map") }))
     assets
 }
 priv fn open_demo_link(example: Example, link: str) needs { mac.UI } {

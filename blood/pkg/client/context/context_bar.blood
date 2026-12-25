@@ -2,7 +2,7 @@
 /// account, device and checkout it was created with.
 namespace client
 
-@derive(Copy) pub struct ContextBar { pub view: mac.Obj }
+@derive(Copy) pub struct ContextBar { pub view: mac.Of<mac.NSView> }
 
 @derive(Copy) struct ContextPickers { host: kit.ComboBox, project: kit.ComboBox, location: kit.ComboBox, branch: kit.ComboBox }
 struct ContextState {
@@ -10,13 +10,13 @@ struct ContextState {
     model: ConversationModel
     preferences: DisplayPreferences
     /// The picks of the project picker's second page.
-    manage: mac.CallObject = mac.CallObject {}
+    manage: mac.CallText = mac.CallText {}
     choices: Option<ContextChoices> = .None
     /// The visible pickers' frames, with a line between each two.
     segments: Vec<objc.CgRect> = []
     focus_editor: mac.Call = mac.Call {}
 }
-fn ContextBar.me(c: ContextBar) -> mac.Ref<ContextState> needs { mac.UI } { c.view.me<ContextState>() }
+fn ContextBar.me(c: ContextBar) -> mac.Ref<ContextState> needs { mac.UI } { c.view.me() }
 priv fn ContextBar.pickers(c: ContextBar) -> ContextPickers needs { mac.UI } { c.me().read { s => s.pickers } }
 priv fn ContextBar.model(c: ContextBar) -> ConversationModel needs { mac.UI } { c.me().read { s => s.model } }
 priv fn ContextBar.preferences(c: ContextBar) -> DisplayPreferences needs { mac.UI } { c.me().read { s => s.preferences } }
@@ -28,14 +28,14 @@ pub fn ContextBar.new(model: ConversationModel, preferences: DisplayPreferences)
     view.own(model.owner())
     view.own(preferences.owner())
     let c = ContextBar { view }
-    let manage = view.call_object(mac.Do.object() { id => c.manage_project(mac.text(id)) })
+    let manage = view.call_text(mac.Do.text() { id => c.manage_project(mac.text(id)) })
     c.me().edit { s => s.manage = manage }
-    p.host.on_select(mac.Do.object() { name => if host_named(mac.text(name)) is .Some(host) { c.choose(.Host(host)) } })
-    p.project.on_select(mac.Do.object() { id => c.choose_project(mac.text(id)) })
-    p.location.on_select(mac.Do.object() { name => if location_named(mac.text(name)) is .Some(location) { c.choose(.Location(location)) } })
-    p.branch.on_select(mac.Do.object() { name => c.choose(.Branch(mac.text(name))) })
-    kit.add(view, [p.host.view, p.project.view, p.location.view, p.branch.view])
-    kit.on_layout(view, mac.Do.object() { _this => c.arrange() })
+    p.host.on_select(mac.Do.text() { name => if host_named(mac.text(name)) is .Some(host) { c.choose(.Host(host)) } })
+    p.project.on_select(mac.Do.text() { id => c.choose_project(mac.text(id)) })
+    p.location.on_select(mac.Do.text() { name => if location_named(mac.text(name)) is .Some(location) { c.choose(.Location(location)) } })
+    p.branch.on_select(mac.Do.text() { name => c.choose(.Branch(mac.text(name))) })
+    kit.add(view, [p.host.view.as_view(), p.project.view.as_view(), p.location.view.as_view(), p.branch.view.as_view()])
+    kit.on_layout(view, mac.Do.view() { _this => c.arrange() })
     c
 }
 priv fn context_pickers() -> ContextPickers needs { mac.UI } {
@@ -119,7 +119,7 @@ priv fn ContextBar.show_project(c: ContextBar, value: ContextChoices) needs { ma
     if options.find({ o => o.id == selection }) is .Some(chosen) && !chosen.detail.is_empty() { box.view.set_title("${chosen.detail}/${chosen.title}") }
     let path = value.project.path
     box.view.set_tool_tip(if path.is_empty() { "Choose a project" } else { path.clone() })
-    box.view.set_accessibility_value(.Some(mac.ns(if path.is_empty() { box.view.title() } else { path.clone() })))
+    box.view.set_accessibility_value(.Some(mac.ns(if path.is_empty() { box.view.title() } else { path.clone() }).any()))
 }
 priv fn ContextPickers.show_location(p: ContextPickers, value: ContextChoices, same: bool) needs { mac.UI } {
     p.location.view.set_hidden(value.project.id.is_empty())

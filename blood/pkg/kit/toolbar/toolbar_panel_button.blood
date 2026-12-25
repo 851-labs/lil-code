@@ -1,7 +1,7 @@
 /// A round glass button that opens or closes a pane.
 namespace kit
 
-@derive(Copy) pub struct ToolbarPanelButton { pub view: mac.Obj }
+@derive(Copy) pub struct ToolbarPanelButton { pub view: mac.Of<mac.NSButton> }
 
 pub fn ToolbarPanelButton.new(icon: str, help: str) -> ToolbarPanelButton needs { mac.UI } {
     let view = mac.NSButton.init_with_frame(mac.rect(0.0, 0.0, 36.0, 36.0))
@@ -17,9 +17,9 @@ pub fn ToolbarPanelButton.new(icon: str, help: str) -> ToolbarPanelButton needs 
     view.set_bordered(true)
     ToolbarPanelButton { view }
 }
-pub fn ToolbarPanelButton.on_press(b: ToolbarPanelButton, move press: objc.ObjcBlock<fn(mac.Obj) -> ()>) needs { mac.UI } { b.view.on_action(move press) }
+pub fn ToolbarPanelButton.on_press(b: ToolbarPanelButton, move press: objc.ObjcBlock<fn() -> ()>) needs { mac.UI } { b.view.on_action(move press) }
 
 /// The size and weight that every toolbar symbol shares.
-fn toolbar_symbol() -> mac.Obj needs { mac.UI } {
+fn toolbar_symbol() -> mac.Of<mac.NSImageSymbolConfiguration> needs { mac.UI } {
     mac.NSImageSymbolConfiguration.configuration_with_point_size_weight_scale(mac.NSFont.system_font_size(), mac.NSFontWeightMedium(), mac.NSImageSymbolScaleLarge)
 }

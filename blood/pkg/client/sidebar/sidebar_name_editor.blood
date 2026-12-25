@@ -44,8 +44,8 @@ fn name_problem(raw: str) -> str {
 }
 
 /// The editor in its popper. One sidebar keeps one, for every prompt.
-@derive(Copy) struct SidebarNameEditor { view: mac.Obj, host: kit.Popper }
-@derive(Copy) struct EditorParts { heading: mac.Obj, field: mac.Obj, hint: mac.Obj, cancel: kit.ActionButton, submit: kit.ActionButton }
+@derive(Copy) struct SidebarNameEditor { view: mac.Of<mac.NSView>, host: kit.Popper }
+@derive(Copy) struct EditorParts { heading: mac.Of<mac.NSTextField>, field: mac.Of<mac.NSTextField>, hint: mac.Of<mac.NSTextField>, cancel: kit.ActionButton, submit: kit.ActionButton }
 struct EditorState { sidebar: Sidebar, host: kit.Popper, parts: EditorParts, prompt: NamePrompt, current: str = "" }
 
 fn SidebarNameEditor.new(sidebar: Sidebar) -> SidebarNameEditor needs { mac.UI } {
@@ -63,22 +63,25 @@ fn SidebarNameEditor.new(sidebar: Sidebar) -> SidebarNameEditor needs { mac.UI }
     cast_shadow(view)
     view.set_accessibility_element(true)
     view.set_accessibility_role(mac.NSAccessibilityGroupRole())
-    kit.add(view, [popover_panel(), parts.heading, parts.field, parts.hint, parts.cancel.view, parts.submit.view])
+    kit.add(view, [
+        popover_panel().as_view(), parts.heading.as_view(), parts.field.as_view(), parts.hint.as_view()
+        parts.cancel.view.as_view(), parts.submit.view.as_view()
+    ])
     let editor = SidebarNameEditor { view, host }
-    parts.field.set_delegate(.Some(view))
-    parts.cancel.on_press(mac.Do.object() { _sender => host.dismiss() })
-    parts.submit.on_press(mac.Do.object() { _sender => editor.commit() })
-    kit.on_layout(view, mac.Do.object() { _view => editor.arrange() })
+    parts.field.set_delegate(.Some(view.any()))
+    parts.cancel.on_press(mac.Do.run() { => host.dismiss() })
+    parts.submit.on_press(mac.Do.run() { => editor.commit() })
+    kit.on_layout(view, mac.Do.view() { _view => editor.arrange() })
     editor
 }
-priv fn name_field() -> mac.Obj needs { mac.UI } {
+priv fn name_field() -> mac.Of<mac.NSTextField> needs { mac.UI } {
     let field = mac.make_view(mac.NSTextField.class_())
     field.set_maximum_number_of_lines(1)
     field.set_line_break_mode(mac.NSLineBreakByTruncatingTail)
     field.set_control_size(mac.NSControlSizeLarge)
     field
 }
-priv fn popover_panel() -> mac.Obj needs { mac.UI } {
+priv fn popover_panel() -> mac.Of<mac.NSVisualEffectView> needs { mac.UI } {
     let panel = mac.make_view(mac.NSVisualEffectView.class_())
     panel.set_material(mac.NSVisualEffectMaterialPopover)
     panel.set_blending_mode(mac.NSVisualEffectBlendingModeWithinWindow)
@@ -87,17 +90,17 @@ priv fn popover_panel() -> mac.Obj needs { mac.UI } {
         layer.set_corner_radius(14.0)
         layer.set_masks_to_bounds(true)
     }
-    panel.set_autoresizing_mask(mac.NSViewWidthSizable | mac.NSViewHeightSizable)
+    panel.set_autoresizing_mask(mac.NSViewWidthSizable.with(mac.NSViewHeightSizable))
     panel
 }
-priv fn cast_shadow(view: mac.Obj) needs { mac.UI } {
+priv fn cast_shadow(view: mac.Of<mac.NSView>) needs { mac.UI } {
     let .Some(layer) = view.layer_() else { return }
     layer.set_shadow_color(.Some(mac.NSColor.black_color().cg_color()))
     layer.set_shadow_radius(12.0)
     layer.set_shadow_opacity(0.2)
     layer.set_shadow_offset(mac.size(0.0, -4.0))
 }
-priv fn SidebarNameEditor.me(e: SidebarNameEditor) -> mac.Ref<EditorState> needs { mac.UI } { e.view.me<EditorState>() }
+priv fn SidebarNameEditor.me(e: SidebarNameEditor) -> mac.Ref<EditorState> needs { mac.UI } { editor_state(e.view) }
 
 priv fn SidebarNameEditor.arrange(e: SidebarNameEditor) needs { mac.UI } {
     let p = e.me().read { s => s.parts }
@@ -151,7 +154,7 @@ priv fn SidebarNameEditor.commit(e: SidebarNameEditor) needs { mac.UI } {
     s.sidebar.accept(s.prompt, name)
 }
 /// Return and Escape, unless an input method needs them.
-priv fn SidebarNameEditor.handle(e: SidebarNameEditor, text: mac.Obj, command: objc.ObjcSel) -> bool needs { mac.UI } {
+priv fn SidebarNameEditor.handle(e: SidebarNameEditor, text: mac.Of<mac.NSTextView>, command: objc.ObjcSel) -> bool needs { mac.UI } {
     if text.has_marked_text() { return false }
     if mac.is_sel(command, c"insertNewline:") {
         e.commit()
@@ -162,13 +165,14 @@ priv fn SidebarNameEditor.handle(e: SidebarNameEditor, text: mac.Obj, command: o
     }
     true
 }
-priv fn name_editor(view: mac.Obj) -> SidebarNameEditor needs { mac.UI } { SidebarNameEditor { view, host: view.me<EditorState>().read { s => s.host } } }
-priv fn name_editor_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCSidebarNameEditor") is .Some(k) { return k }
+priv fn editor_state(view: mac.Of<mac.NSView>) -> mac.Ref<EditorState> needs { mac.UI } { view.me() }
+priv fn name_editor(view: mac.Of<mac.NSView>) -> SidebarNameEditor needs { mac.UI } { SidebarNameEditor { view, host: editor_state(view).read { s => s.host } } }
+priv fn name_editor_class() -> mac.ClassOf<mac.NSView> needs { mac.UI } {
+    if mac.known(c"LCSidebarNameEditor", mac.NSView.class_()) is .Some(k) { return k }
     let c = kit.surface_def(c"LCSidebarNameEditor")
     c.adopt(c"NSTextFieldDelegate")
-    c.on(c"controlTextDidChange:", mac.On.object() { this, _note => name_editor(this).check() })
-    c.on(c"control:textView:doCommandBySelector:", mac.On.field_command() { this, _field, text, command => name_editor(this).handle(text, command) })
+    c.on_control_text_did_change(mac.OnView.control_text_did_change() { this, _note => name_editor(this).check() })
+    c.on_control_text_view_do_command_by_selector(mac.OnView.control_text_view_do_command_by_selector() { this, _field, text, command => name_editor(this).handle(text, command) })
     c.done()
 }
 
@@ -181,7 +185,7 @@ fn Sidebar.prompt(s: Sidebar, prompt: NamePrompt) needs { mac.UI } {
     let .Some(window) = s.view.window() else { return }
     if !s.can_organize() || window.attached_sheet().is_some() { return }
     s.dismiss_name_editor()
-    let anchor = if p.list.row(look.anchor) is .Some(row) { row.view } else { p.new_thread.view }
+    let anchor = if p.list.row(look.anchor) is .Some(row) { row.view.as_view() } else { p.new_thread.view.as_view() }
     let editor = s.name_editor()
     editor.configure(prompt, look)
     if editor.host.present(anchor) { editor.select_text() }

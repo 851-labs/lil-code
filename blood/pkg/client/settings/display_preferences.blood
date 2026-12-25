@@ -4,7 +4,7 @@
 /// and the gallery pass none and always start from the same choices.
 namespace client
 
-@derive(Copy) pub struct DisplayPreferences { host: mac.Obj }
+@derive(Copy) pub struct DisplayPreferences { host: mac.Of<mac.NSObject> }
 struct PreferenceValues {
     /// Hiding a folder never removes its permission or its conversations.
     hidden_projects: Vec<str> = []
@@ -15,15 +15,16 @@ priv const HIDDEN_PROJECTS: str = "LilCode.hiddenProjects"
 priv const PANEL_ANIMATIONS: str = "LilCode.panelAnimations"
 priv const SHOW_TIMESTAMPS: str = "LilCode.showTimestamps"
 priv const PREFERENCES_CHANGED: str = "LCDisplayPreferencesChanged"
+const PREFERENCE_DEFAULTS: mac.Key<mac.NSUserDefaults> = mac.Key<mac.NSUserDefaults> { name: c"defaults" }
 
 /// Keep them for as long as their views live, with `view.own(preferences.owner())`.
-pub fn DisplayPreferences.new(defaults: Option<mac.Obj>) -> DisplayPreferences needs { mac.UI } {
+pub fn DisplayPreferences.new(defaults: Option<mac.Of<mac.NSUserDefaults>>) -> DisplayPreferences needs { mac.UI } {
     let host = mac.make(mac.NSObject.class_())
-    host.set_extra(c"defaults", defaults)
+    host.set_extra(PREFERENCE_DEFAULTS, defaults)
     let _ = host.put(match defaults { .Some(d) => saved_preferences(d), .None => PreferenceValues {} })
     DisplayPreferences { host }
 }
-priv fn saved_preferences(defaults: mac.Obj) -> PreferenceValues needs { mac.UI } {
+priv fn saved_preferences(defaults: mac.Of<mac.NSUserDefaults>) -> PreferenceValues needs { mac.UI } {
     let hidden = match defaults.string_array_for_key(HIDDEN_PROJECTS) { .Some(names) => mac.list(names), .None => [] }
     PreferenceValues {
         hidden_projects: [mac.text(name) for name in hidden]
@@ -32,23 +33,23 @@ priv fn saved_preferences(defaults: mac.Obj) -> PreferenceValues needs { mac.UI 
     }
 }
 /// On until someone turns it off.
-priv fn saved_flag(defaults: mac.Obj, key: str) -> bool needs { mac.UI } { defaults.object_for_key(key).is_none() || defaults.bool_for_key(key) }
+priv fn saved_flag(defaults: mac.Of<mac.NSUserDefaults>, key: str) -> bool needs { mac.UI } { defaults.object_for_key(key).is_none() || defaults.bool_for_key(key) }
 
-pub fn DisplayPreferences.owner(p: DisplayPreferences) -> mac.Obj { p.host }
-priv fn DisplayPreferences.me(p: DisplayPreferences) -> mac.Ref<PreferenceValues> needs { mac.UI } { p.host.me<PreferenceValues>() }
+pub fn DisplayPreferences.owner(p: DisplayPreferences) -> mac.Of<mac.NSObject> { p.host }
+priv fn DisplayPreferences.me(p: DisplayPreferences) -> mac.Ref<PreferenceValues> needs { mac.UI } { p.host.me() }
 
 pub fn DisplayPreferences.panel_animations(p: DisplayPreferences) -> bool needs { mac.UI } { p.me().read { v => v.panel_animations } }
 pub fn DisplayPreferences.set_panel_animations(p: DisplayPreferences, on: bool) needs { mac.UI } {
     if p.panel_animations() == on { return }
     p.me().edit { v => v.panel_animations = on }
-    if p.host.extra(c"defaults") is .Some(d) { d.set_bool_for_key(on, PANEL_ANIMATIONS) }
+    if p.host.extra(PREFERENCE_DEFAULTS) is .Some(d) { d.set_bool_for_key(on, PANEL_ANIMATIONS) }
     p.announce()
 }
 pub fn DisplayPreferences.show_timestamps(p: DisplayPreferences) -> bool needs { mac.UI } { p.me().read { v => v.show_timestamps } }
 pub fn DisplayPreferences.set_show_timestamps(p: DisplayPreferences, on: bool) needs { mac.UI } {
     if p.show_timestamps() == on { return }
     p.me().edit { v => v.show_timestamps = on }
-    if p.host.extra(c"defaults") is .Some(d) { d.set_bool_for_key(on, SHOW_TIMESTAMPS) }
+    if p.host.extra(PREFERENCE_DEFAULTS) is .Some(d) { d.set_bool_for_key(on, SHOW_TIMESTAMPS) }
     p.announce()
 }
 pub fn DisplayPreferences.hidden_projects(p: DisplayPreferences) -> Vec<str> needs { mac.UI } { p.me().read { v => v.hidden_projects.clone() } }
@@ -57,15 +58,15 @@ pub fn DisplayPreferences.set_hidden_projects(p: DisplayPreferences, projects: V
     sorted.sort()
     if p.hidden_projects() == sorted { return }
     p.me().edit { v => v.hidden_projects = sorted.clone() }
-    if p.host.extra(c"defaults") is .Some(d) { d.set_object_for_key(.Some(mac.array([mac.ns(name) for name in sorted])), HIDDEN_PROJECTS) }
+    if p.host.extra(PREFERENCE_DEFAULTS) is .Some(d) { d.set_object_for_key(.Some(mac.array([mac.ns(name) for name in sorted]).any()), HIDDEN_PROJECTS) }
     p.announce()
 }
 
 /// Runs `changed` after each change, for as long as `view` lives.
-pub fn DisplayPreferences.observe(p: DisplayPreferences, view: mac.Obj, move changed: objc.ObjcBlock<fn() -> ()>) needs { mac.UI } {
+pub fn DisplayPreferences.observe<V: mac.IsNSView>(p: DisplayPreferences, view: mac.Of<V>, move changed: objc.ObjcBlock<fn() -> ()>) needs { mac.UI } {
     let call = view.call(move changed)
-    view.on_notification(PREFERENCES_CHANGED, .Some(p.host), mac.Do.object() { _note => call.run() })
+    view.on_notification(PREFERENCES_CHANGED, .Some(p.host.any()), mac.Do.notification() { _note => call.run() })
 }
 priv fn DisplayPreferences.announce(p: DisplayPreferences) needs { mac.UI } {
-    mac.NSNotificationCenter.default_center().post_notification_name_object(PREFERENCES_CHANGED, .Some(p.host))
+    mac.NSNotificationCenter.default_center().post_notification_name_object(PREFERENCES_CHANGED, .Some(p.host.any()))
 }

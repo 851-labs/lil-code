@@ -5,13 +5,13 @@
 /// backdrop stops scrolls at the title.
 namespace client
 
-fn toolbar_hit_area() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCToolbarHitArea") is .Some(k) { return mac.make_view(k) }
+fn toolbar_hit_area() -> mac.Of<mac.NSView> needs { mac.UI } {
+    if mac.known(c"LCToolbarHitArea", mac.NSView.class_()) is .Some(k) { return mac.make_view(k) }
     let c = mac.define(c"LCToolbarHitArea", mac.NSView.class_())
-    c.on(c"hitTest:", mac.On.hit() { this, move point => route_hit(this, point) })
+    c.on_hit_test(mac.OnView.hit_test() { this, move point => route_hit(this, point) })
     mac.make_view(c.done())
 }
-priv fn route_hit(this: mac.Obj, point: objc.CgPoint) -> Option<mac.Obj> needs { mac.UI } {
+priv fn route_hit(this: mac.Of<mac.NSView>, point: objc.CgPoint) -> Option<mac.Of<mac.NSView>> needs { mac.UI } {
     if this.is_hidden() || !kit.contains(this.bounds(), this.convert_point_from_view(point, this.superview())) { return .None }
     let .Some(window) = this.window() else { return .None }
     let .Some(content) = window.content_view() else { return .None }

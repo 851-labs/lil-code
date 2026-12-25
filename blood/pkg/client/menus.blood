@@ -2,13 +2,13 @@
 namespace client
 
 /// A titled menu at the end of the menu bar.
-pub fn add_menu(bar: mac.Obj, title: str) -> mac.Obj needs { mac.UI } {
+pub fn add_menu(bar: mac.Of<mac.NSMenu>, title: str) -> mac.Of<mac.NSMenu> needs { mac.UI } {
     let menu = mac.NSMenu.init_with_title(title)
     bar.add_item_with_title_action_key_equivalent(title, .None, "").set_submenu(.Some(menu))
     menu
 }
 /// Adds a command that runs `b`. An empty `title` takes the shortcut's own.
-pub fn bind(menu: mac.Obj, command: Shortcut, title: str, move b: objc.ObjcBlock<fn(mac.Obj) -> ()>) -> mac.Obj needs { mac.UI } {
+pub fn bind(menu: mac.Of<mac.NSMenu>, command: Shortcut, title: str, move b: objc.ObjcBlock<fn() -> ()>) -> mac.Of<mac.NSMenuItem> needs { mac.UI } {
     let d = command.definition()
     let item = add_key(menu, d, title, d.keys[0])
     item.on_action(move b)
@@ -16,31 +16,31 @@ pub fn bind(menu: mac.Obj, command: Shortcut, title: str, move b: objc.ObjcBlock
     item
 }
 /// Adds a command that the view with the keyboard answers. The responder chain owns plain Return.
-pub fn bind_responder(menu: mac.Obj, command: Shortcut, title: str, action: std.ffi.CStr) -> mac.Obj needs { mac.UI } {
+pub fn bind_responder(menu: mac.Of<mac.NSMenu>, command: Shortcut, title: str, action: std.ffi.CStr) -> mac.Of<mac.NSMenuItem> needs { mac.UI } {
     let d = command.definition()
     let item = add_key(menu, d, title, d.keys[0])
     item.set_action(.Some(mac.sel(action)))
     add_aliases(menu, d, title, item)
     item
 }
-/// A numbered command has one menu item per destination. `b` gets the item, whose tag is the index.
-pub fn bind_numbered(menu: mac.Obj, command: Shortcut, title: str, index: u64, move b: objc.ObjcBlock<fn(mac.Obj) -> ()>) -> mac.Obj needs { mac.UI } {
+/// A numbered command has one menu item per destination. The item's tag is the index.
+pub fn bind_numbered(menu: mac.Of<mac.NSMenu>, command: Shortcut, title: str, index: u64, move b: objc.ObjcBlock<fn() -> ()>) -> mac.Of<mac.NSMenuItem> needs { mac.UI } {
     let d = command.definition()
-    let item = if index < d.keys.len() { add_key(menu, d, title, d.keys[index]) } else { add_key(menu, d, title, Key { key: "", modifiers: 0 }) }
+    let item = if index < d.keys.len() { add_key(menu, d, title, d.keys[index]) } else { add_key(menu, d, title, Key { key: "", modifiers: NONE }) }
     item.set_tag(index.to_i64())
     item.on_action(move b)
     item
 }
-priv fn add_key(menu: mac.Obj, d: ShortcutDefinition, title: str, key: Key) -> mac.Obj needs { mac.UI } {
+priv fn add_key(menu: mac.Of<mac.NSMenu>, d: ShortcutDefinition, title: str, key: Key) -> mac.Of<mac.NSMenuItem> needs { mac.UI } {
     let item = menu.add_item_with_title_action_key_equivalent(if title.len() > 0 { title.clone() } else { d.title.clone() }, .None, key.menu_equivalent())
     item.set_key_equivalent_modifier_mask(key.modifiers)
     item
 }
 /// The other keys work through hidden items.
-priv fn add_aliases(menu: mac.Obj, d: ShortcutDefinition, title: str, item: mac.Obj) needs { mac.UI } {
+priv fn add_aliases(menu: mac.Of<mac.NSMenu>, d: ShortcutDefinition, title: str, item: mac.Of<mac.NSMenuItem>) needs { mac.UI } {
     if d.numbered { return }
     for i in 1..d.keys.len() {
-        if d.keys[i].modifiers == 0 { continue }
+        if d.keys[i].modifiers == NONE { continue }
         let alias = add_key(menu, d, title, d.keys[i])
         alias.set_target(item.target())
         alias.set_action(item.action())
@@ -48,7 +48,7 @@ priv fn add_aliases(menu: mac.Obj, d: ShortcutDefinition, title: str, item: mac.
         alias.set_allows_key_equivalent_when_hidden(true)
     }
 }
-pub fn bind_editing(menu: mac.Obj) needs { mac.UI } {
+pub fn bind_editing(menu: mac.Of<mac.NSMenu>) needs { mac.UI } {
     let _ = bind_responder(menu, .Undo, "", c"undo:")
     let _ = bind_responder(menu, .Redo, "", c"redo:")
     menu.add_item(mac.NSMenuItem.separator_item())

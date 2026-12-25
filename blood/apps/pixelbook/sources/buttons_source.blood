@@ -8,11 +8,11 @@ fn buttons_source(variant: str) -> str {
             let save = kit.ActionButton.new(kit.ButtonLook {
                 text: "Save", role: kit.ButtonRole.Primary, size: large
             })
-            save.on_press(mac.Do.object() { _sender =>
+            save.on_press(mac.Do.run() { =>
                 save.set_icon("checkmark")
                 save.caption("Saved")
             })
-            cancel.on_press(mac.Do.object() { _sender =>
+            cancel.on_press(mac.Do.run() { =>
                 save.set_icon("")
                 save.caption("Save")
             })
@@ -23,8 +23,8 @@ fn buttons_source(variant: str) -> str {
             let delete = kit.ActionButton.new(kit.ButtonLook {
                 text: "Delete", role: kit.ButtonRole.Destructive, size: large
             })
-            cancel.on_press(mac.Do.object() { _sender => restore(delete) })
-            delete.on_press(mac.Do.object() { _sender =>
+            cancel.on_press(mac.Do.run() { => restore(delete) })
+            delete.on_press(mac.Do.run() { =>
                 if delete.role() == kit.ButtonRole.Destructive {
                     delete.caption("Restore")
                     delete.set_role(kit.ButtonRole.Standard)
@@ -46,14 +46,14 @@ fn buttons_source(variant: str) -> str {
             let pin = kit.ActionButton.new(kit.ButtonLook { icon: "pin", text: "Pin", style: ghost, size: large })
             let clear = kit.ActionButton.new(kit.ButtonLook { text: "Clear", style: ghost, size: large })
             pin.view.hold(pinned)
-            add.on_press(mac.Do.object() { _sender => let _ = dbg("Note added") })
-            pin.on_press(mac.Do.object() { _sender =>
+            add.on_press(mac.Do.run() { => let _ = dbg("Note added") })
+            pin.on_press(mac.Do.run() { =>
                 let now = !pinned.get()
                 pinned.set(now)
                 pin.set_icon(if now { "pin.fill" } else { "pin" })
                 pin.caption(if now { "Unpin" } else { "Pin" })
             })
-            clear.on_press(mac.Do.object() { _sender =>
+            clear.on_press(mac.Do.run() { =>
                 pinned.set(false)
                 pin.set_icon("pin")
                 pin.caption("Pin")
@@ -63,7 +63,7 @@ fn buttons_source(variant: str) -> str {
             let follow = kit.ActionButton.new(kit.ButtonLook { text: "Follow", size: mac.NSControlSizeLarge })
             let pin = kit.ActionButton.circular("pin", "Pin", kit.ButtonStyle.Standard)
             for button in [follow, pin] { button.view.set_bezel_style(mac.NSBezelStyleGlass) }
-            follow.on_press(mac.Do.object() { _sender =>
+            follow.on_press(mac.Do.run() { =>
                 follow.caption(if follow.view.title() == "Follow" { "Following" } else { "Follow" })
             })
             """
@@ -88,7 +88,7 @@ priv fn action_buttons_source(icons: bool, enabled: bool) -> str {
         button.view.set_control_size(mac.NSControlSizeLarge)
         button.view.set_enabled($enabled)
     }
-    run.on_press(mac.Do.object() { _sender =>
+    run.on_press(mac.Do.run() { =>
         let now = !running.get()
         running.set(now)
         $change

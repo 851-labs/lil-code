@@ -23,22 +23,23 @@ fn class_name(name: std.ffi.CStr) -> std.ffi.CStr needs { UI } {
     if Kit.find_class(HOT_MARK).is_none() { return name }
     let place = ImagePlace {}
     if Loader.dladdr(name, mut place) == 0 || place.base == Loader.main_image(0) { return name }
-    Kit.utf8(ns("${name.to_str() ?? ""}_${place.base}"))
+    Kit.utf8(nsstring("${name.to_str() ?? ""}_${place.base}"))
 }
 /// Loads `1.dylib`, `2.dylib` and so on from `folder` as they appear, and runs `lc_reload` in each.
 pub fn watch_reloads(folder: str) needs { UI } {
-    Kit.register_class(Kit.allocate_class(NSObject.class_(), HOT_MARK, 0))
+    Kit.register_class(Kit.allocate_class(Kit.c_NSObject(), HOT_MARK, 0))
     let next = Ref.new<u64>(1)
     let place = make(NSObject.class_())
     let _ = place.put(folder.clone())
     app().own(place)
-    let _ = app().every(0.05, Do.object() { _timer => load_next(place, next) })
+    let _ = app().every(0.05, Do.timer() { _timer => load_next(place, next) })
 }
-priv fn load_next(place: Obj, next: Ref<u64>) needs { UI } {
-    let path = "${place.me<str>().get()}/${next.get()}.dylib"
+priv fn load_next(place: Of<NSObject>, next: Ref<u64>) needs { UI } {
+    let folder: Ref<str> = place.me()
+    let path = "${folder.get()}/${next.get()}.dylib"
     if !NSFileManager.default_manager().file_exists_at_path(path) { return }
     next.edit { n => n += 1 }
-    let image = Loader.open(Kit.utf8(ns(path)), 2)
+    let image = Loader.open(Kit.utf8(nsstring(path)), 2)
     if image == 0 { return }
     let entry = Loader.dlsym(image, c"lc_reload")
     if entry != 0 { Loader.reload(entry) }

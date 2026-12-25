@@ -2,32 +2,32 @@
 /// its rows in item order, and stands in for rows that have no view yet.
 namespace kit
 
-fn add_list_accessibility(mut c: mac.ClassDef) needs { mac.UI } {
-    c.on(c"accessibilityChildren", mac.On.get() { this => .Some(mac.array(NavigationList { view: this }.spoken_rows())) })
-    c.on(c"accessibilityVisibleChildren", mac.On.get() { this => .Some(mac.array(NavigationList { view: this }.visible_rows())) })
-    c.on(c"accessibilitySelectedChildren", mac.On.get() { this => .Some(mac.array(NavigationList { view: this }.selected_rows())) })
-    c.on(c"accessibilityPerformShowMenu", mac.On.ask() { this => NavigationList { view: this }.show_menu() })
+fn add_list_accessibility(mut c: mac.ClassDef<mac.NSScrollView>) needs { mac.UI } {
+    c.on_accessibility_children(mac.OnScrollView.accessibility_children() { this => .Some(mac.array(NavigationList { view: this }.spoken_rows())) })
+    c.on_accessibility_visible_children(mac.OnScrollView.accessibility_visible_children() { this => .Some(mac.array(NavigationList { view: this }.visible_rows())) })
+    c.on_accessibility_selected_children(mac.OnScrollView.accessibility_selected_children() { this => .Some(mac.array(NavigationList { view: this }.selected_rows())) })
+    c.on_accessibility_perform_show_menu(mac.OnScrollView.accessibility_perform_show_menu() { this => NavigationList { view: this }.show_menu() })
 }
-priv fn NavigationList.spoken_rows(l: NavigationList) -> Vec<mac.Obj> needs { mac.UI } {
+priv fn NavigationList.spoken_rows(l: NavigationList) -> Vec<mac.Of<mac.Any>> needs { mac.UI } {
     if !l.view.has_me() { return [] }
     let items = l.items()
-    let out: Vec<mac.Obj> = []
+    let out: Vec<mac.Of<mac.Any>> = []
     for i in 0..items.len() { out.push(l.spoken_row(items[i], i)) }
     out
 }
-priv fn NavigationList.spoken_row(l: NavigationList, item: NavigationItem, index: u64) -> mac.Obj needs { mac.UI } {
-    match l.row(item.id) { .Some(row) => row.view, .None => l.offscreen_entry(item, index) }
+priv fn NavigationList.spoken_row(l: NavigationList, item: NavigationItem, index: u64) -> mac.Of<mac.Any> needs { mac.UI } {
+    match l.row(item.id) { .Some(row) => row.view.any(), .None => l.offscreen_entry(item, index).any() }
 }
-priv fn NavigationList.visible_rows(l: NavigationList) -> Vec<mac.Obj> needs { mac.UI } {
+priv fn NavigationList.visible_rows(l: NavigationList) -> Vec<mac.Of<mac.Any>> needs { mac.UI } {
     let view = l.view.document_visible_rect()
     let bottom = view.origin.y + (view.size.height - l.top_padding()).max(0.0)
-    let out: Vec<mac.Obj> = []
+    let out: Vec<mac.Of<mac.Any>> = []
     for slot in l.me().read({ s => s.slots_between(view.origin.y, bottom) }) {
-        if !slot.retiring() && l.row(slot.item.id) is .Some(row) { out.push(row.view) }
+        if !slot.retiring() && l.row(slot.item.id) is .Some(row) { out.push(row.view.any()) }
     }
     out
 }
-priv fn NavigationList.selected_rows(l: NavigationList) -> Vec<mac.Obj> needs { mac.UI } {
+priv fn NavigationList.selected_rows(l: NavigationList) -> Vec<mac.Of<mac.Any>> needs { mac.UI } {
     let id = l.me().read { s => s.active_id() }
     let items = l.items()
     for i in 0..items.len() { if items[i].id == id { return [l.spoken_row(items[i], i)] } }
@@ -45,52 +45,55 @@ priv fn NavigationList.show_menu(l: NavigationList) -> bool needs { mac.UI } {
 
 /// Accessibility can address a row before it has a view. Mount it only when the user goes
 /// there, which keeps the number of live rows bounded. Its state is the item's ID.
-priv fn NavigationList.offscreen_entry(l: NavigationList, item: NavigationItem, index: u64) -> mac.Obj needs { mac.UI } {
-    let entries = l.options().entries
-    let entry = match entries.object_for_key(item.id) {
+priv fn NavigationList.offscreen_entry(l: NavigationList, item: NavigationItem, index: u64) -> mac.Of<mac.NSAccessibilityElement> needs { mac.UI } {
+    let entry = match l.me().read({ s => s.entries.lookup(item.id) }) {
         .Some(e) => e
         .None => {
             let e = mac.make(entry_class())
             let _ = e.put(item.id.clone())
-            mac.Kit.dict_set(entries, e, mac.ns(item.id))
+            l.view.own(e)
+            l.me().edit { s => s.entries.insert(item.id.clone(), e) }
             e
         }
     }
-    entry.set_accessibility_parent(.Some(l.view))
+    entry.set_accessibility_parent(.Some(l.view.any()))
     entry.set_accessibility_role(if item.is_label() { mac.NSAccessibilityStaticTextRole() } else { mac.NSAccessibilityRowRole() })
     entry.set_accessibility_index(index.to_i64())
     entry.set_accessibility_label(item.spoken())
     entry.set_accessibility_selected(item.id == l.me().read { s => s.active_id() })
     if item.expanded is .Some(open) { entry.set_accessibility_expanded(open) }
     if l.rect(item.id) is .Some(r) {
-        entry.set_accessibility_frame_in_parent_space(l.options().document.convert_rect_to_view(r, .Some(l.view)))
+        entry.set_accessibility_frame_in_parent_space(l.options().document.convert_rect_to_view(r, .Some(l.view.as_view())))
     }
     entry
 }
 /// Drops the entries of items that are gone.
 fn NavigationList.forget_entries(l: NavigationList) needs { mac.UI } {
-    let entries = l.options().entries
-    for key in mac.list(entries.all_keys()) { if l.item(mac.text(key)).is_none() { entries.remove_object_for_key(mac.text(key)) } }
+    for id in l.me().read({ s => s.entries.keys() }) {
+        if l.item(id).is_some() { continue }
+        if l.me().edit({ s => s.entries.remove(id) }) is .Some(entry) { l.view.disown(entry) }
+    }
 }
 /// The list is the entry's accessibility parent, which it does not keep alive.
-priv fn entry_list(entry: mac.Obj) -> Option<NavigationList> needs { mac.UI } {
+priv fn entry_list(entry: mac.Of<mac.NSAccessibilityElement>) -> Option<NavigationList> needs { mac.UI } {
     let .Some(parent) = entry.accessibility_parent() else { return .None }
-    .Some(NavigationList { view: parent })
+    parent.cast(mac.NSScrollView.class_()).map { move view => NavigationList { view } }
 }
-priv fn entry_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCOffscreenEntry") is .Some(k) { return k }
+priv fn entry_id(entry: mac.Of<mac.NSAccessibilityElement>) -> mac.Ref<str> needs { mac.UI } { entry.me() }
+priv fn entry_class() -> mac.ClassOf<mac.NSAccessibilityElement> needs { mac.UI } {
+    if mac.known(c"LCOffscreenEntry", mac.NSAccessibilityElement.class_()) is .Some(k) { return k }
     let c = mac.define(c"LCOffscreenEntry", mac.NSAccessibilityElement.class_())
     let own = c.own
-    c.on(c"setAccessibilityFocused:", mac.On.flag() { this, focused =>
+    c.on_set_accessibility_focused(mac.OnAccessibilityElement.set_accessibility_focused() { this, focused =>
         mac.Super.set_accessibility_focused(this, own, focused)
-        if focused && entry_list(this) is .Some(list) { list.reveal(this.me<str>().get()) }
+        if focused && entry_list(this) is .Some(list) { list.reveal(entry_id(this).get()) }
     })
-    c.on(c"accessibilityPerformPress", mac.On.ask() { this => press_entry(this) })
+    c.on_accessibility_perform_press(mac.OnAccessibilityElement.accessibility_perform_press() { this => press_entry(this) })
     c.done()
 }
-priv fn press_entry(entry: mac.Obj) -> bool needs { mac.UI } {
+priv fn press_entry(entry: mac.Of<mac.NSAccessibilityElement>) -> bool needs { mac.UI } {
     let .Some(list) = entry_list(entry) else { return false }
-    let id = entry.me<str>().get()
+    let id = entry_id(entry).get()
     if list.item(id).is_none() { return false }
     list.finish()
     list.reveal(id)

@@ -1,14 +1,14 @@
 /// The live picker and the embedded Pixelbook examples share this menu surface.
 namespace kit
 
-@derive(Copy) pub struct ComboPanel { pub view: mac.Obj }
+@derive(Copy) pub struct ComboPanel { pub view: mac.Of<mac.NSView> }
 
 @derive(Copy) struct ComboParts {
     surface: SearchSurface
     list: NavigationList
-    empty: mac.Obj
+    empty: mac.Of<mac.NSTextField>
     maximum_width: f64
-    selects: mac.CallObject = mac.CallObject {}
+    selects: mac.CallText = mac.CallText {}
     dismisses: mac.Call = mac.Call {}
 }
 struct ComboPanelState {
@@ -24,8 +24,8 @@ struct ComboPanelState {
 priv const COMBO_ROW: f64 = 28.0
 priv const COMBO_ROWS: u64 = 10
 
-priv fn combo_panel(view: mac.Obj) -> ComboPanel { ComboPanel { view } }
-priv fn ComboPanel.me(p: ComboPanel) -> mac.Ref<ComboPanelState> needs { mac.UI } { p.view.me<ComboPanelState>() }
+priv fn combo_panel(view: mac.Of<mac.NSView>) -> ComboPanel { ComboPanel { view } }
+priv fn ComboPanel.me(p: ComboPanel) -> mac.Ref<ComboPanelState> needs { mac.UI } { p.view.me() }
 priv fn ComboPanel.parts(p: ComboPanel) -> ComboParts needs { mac.UI } { p.me().read { s => s.parts } }
 /// The height of the search field and the space around it.
 priv fn ComboParts.header(c: ComboParts) -> f64 needs { mac.UI } { c.surface.field_height() + 2.0 * NavigationStyle.Menu.inset() }
@@ -44,16 +44,16 @@ pub fn ComboPanel.new(placeholder: str, maximum_width: f64) -> ComboPanel needs 
         choose: p.view.call(mac.Do.run() { => p.choose() })
         dismiss: p.view.call(mac.Do.run() { => p.parts().dismisses.run() })
     })
-    list.on_highlight(mac.Do.object() { row => p.point_at(mac.text(row)) })
-    list.on_select(mac.Do.object_index() { row, _input => p.select_row(mac.text(row)) })
-    add(p.view, [surface.panel])
-    add(surface.contents, [surface.field, list.view, empty])
+    list.on_highlight(mac.Do.text() { row => p.point_at(mac.text(row)) })
+    list.on_select(mac.Do.text_index() { row, _input => p.select_row(mac.text(row)) })
+    add(p.view, [surface.panel.as_view()])
+    add(surface.contents, [surface.field.as_view(), list.view.as_view(), empty.as_view()])
     p.filter("")
     p
 }
-/// Runs with the chosen ID as an `NSString`.
-pub fn ComboPanel.on_select(p: ComboPanel, move b: objc.ObjcBlock<fn(mac.Obj) -> ()>) needs { mac.UI } {
-    let call = p.view.call_object(move b)
+/// Runs with the chosen ID.
+pub fn ComboPanel.on_select(p: ComboPanel, move b: objc.ObjcBlock<fn(mac.Of<mac.NSString>) -> ()>) needs { mac.UI } {
+    let call = p.view.call_text(move b)
     p.me().edit { s => s.parts.selects = call }
 }
 /// Runs when Escape is pressed in the search field.
@@ -107,7 +107,7 @@ pub fn ComboPanel.focus_search(p: ComboPanel) needs { mac.UI } {
     let id = parts.list.selected_id()
     if id.len() > 0 { parts.list.reveal(id) }
     if parts.surface.field.current_editor().is_some() { return }
-    if p.view.window() is .Some(window) { let _ = window.make_first_responder(.Some(parts.surface.field)) }
+    if p.view.window() is .Some(window) { let _ = window.make_first_responder(.Some(parts.surface.field.as_responder())) }
 }
 
 /// The ID of the highlighted match, or "".
@@ -166,10 +166,10 @@ fn wrapped(index: u64, amount: i64, count: u64) -> u64 {
 }
 priv fn ComboPanel.choose(p: ComboPanel) needs { mac.UI } {
     let id = p.highlighted()
-    if id.len() > 0 { p.parts().selects.run(mac.ns(id)) }
+    if id.len() > 0 { p.parts().selects.run(id) }
 }
 priv fn ComboPanel.select_row(p: ComboPanel, row: str) needs { mac.UI } {
-    if option_of_row(row) is .Some(id) { p.parts().selects.run(mac.ns(id)) }
+    if option_of_row(row) is .Some(id) { p.parts().selects.run(id) }
 }
 
 // Size from the complete menu. Filtering and moving the checkmark must
@@ -207,8 +207,8 @@ priv fn ComboParts.measure(c: ComboParts, options: Vec<ComboOption>) -> objc.CgS
     mac.size(span.min(c.maximum_width), c.header() + rows * COMBO_ROW + c.list.bottom_padding())
 }
 /// The width of one line of text on whole points.
-fn text_width(text: str, font: mac.Obj) -> f64 needs { mac.UI } {
-    mac.ns(text).size_with_attributes(.Some(mac.dict([(mac.ns(mac.NSFontAttributeName()), font)]))).width.ceil()
+fn text_width(text: str, font: mac.Of<mac.NSFont>) -> f64 needs { mac.UI } {
+    mac.ns(text).size_with_attributes(.Some(mac.dict([(mac.ns(mac.NSFontAttributeName()), font.any())]))).width.ceil()
 }
 /// Whole rows in the space a popper offers, which leaves out its gap and the window's insets.
 fn ComboPanel.size_fitting(p: ComboPanel, width: f64, height: f64) -> objc.CgSize needs { mac.UI } {
@@ -220,12 +220,12 @@ fn ComboPanel.size_fitting(p: ComboPanel, width: f64, height: f64) -> objc.CgSiz
     mac.size(size.width.min(width), size.height.min(fixed + rows * COMBO_ROW))
 }
 
-priv fn panel_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCComboPanel") is .Some(k) { return k }
+priv fn panel_class() -> mac.ClassOf<mac.NSView> needs { mac.UI } {
+    if mac.known(c"LCComboPanel", mac.NSView.class_()) is .Some(k) { return k }
     let c = surface_def(c"LCComboPanel")
-    c.on(c"intrinsicContentSize", mac.On.get_size() { this => combo_panel(this).size() })
-    c.on(c"layout", mac.On.run() { this => combo_panel(this).lay_out() })
-    c.on(c"viewDidMoveToWindow", mac.On.run() { this => combo_panel(this).moved() })
+    c.on_intrinsic_content_size(mac.OnView.intrinsic_content_size() { this => combo_panel(this).size() })
+    c.on_layout(mac.OnView.layout() { this => combo_panel(this).lay_out() })
+    c.on_view_did_move_to_window(mac.OnView.view_did_move_to_window() { this => combo_panel(this).moved() })
     c.done()
 }
 /// An embedded panel retains its search. Reset a dismissed menu only

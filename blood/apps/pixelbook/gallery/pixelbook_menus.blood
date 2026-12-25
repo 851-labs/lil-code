@@ -1,7 +1,7 @@
 /// The menu bar.
 namespace pixelbook
 
-@derive(Copy) struct PixelbookMenus { bar: mac.Obj, view: mac.Obj, windows: mac.Obj }
+@derive(Copy) struct PixelbookMenus { bar: mac.Of<mac.NSMenu>, view: mac.Of<mac.NSMenu>, windows: mac.Of<mac.NSMenu> }
 
 fn make_menus(gallery: Gallery) -> PixelbookMenus needs { mac.UI } {
     let bar = mac.NSMenu.make()
@@ -19,31 +19,31 @@ fn make_menus(gallery: Gallery) -> PixelbookMenus needs { mac.UI } {
     let _ = windows.add_item_with_title_action_key_equivalent("Zoom", .Some(mac.sel(c"performZoom:")), "")
     PixelbookMenus { bar, view, windows }
 }
-priv fn view_menu(bar: mac.Obj, gallery: Gallery) -> mac.Obj needs { mac.UI } {
+priv fn view_menu(bar: mac.Of<mac.NSMenu>, gallery: Gallery) -> mac.Of<mac.NSMenu> needs { mac.UI } {
     let menu = client.add_menu(bar, "View")
-    let _ = client.bind(menu, .Find, "", mac.Do.object() { _item => gallery.focus_search() })
-    let _ = client.bind(menu, .Palette, "", mac.Do.object() { _item => gallery.open_palette() })
-    let _ = client.bind(menu, .PreviousExample, "", mac.Do.object() { _item => gallery.navigate(-1) })
-    let _ = client.bind(menu, .NextExample, "", mac.Do.object() { _item => gallery.navigate(1) })
+    let _ = client.bind(menu, .Find, "", mac.Do.run() { => gallery.focus_search() })
+    let _ = client.bind(menu, .Palette, "", mac.Do.run() { => gallery.open_palette() })
+    let _ = client.bind(menu, .PreviousExample, "", mac.Do.run() { => gallery.navigate(-1) })
+    let _ = client.bind(menu, .NextExample, "", mac.Do.run() { => gallery.navigate(1) })
     menu.add_item(mac.NSMenuItem.separator_item())
-    let reset = client.bind(menu, .ResetExample, "", mac.Do.object() { _item => gallery.reset_example() })
-    let _ = client.bind(menu, .Sidebar, "", mac.Do.object() { _item => gallery.toggle_sidebar() })
-    let inspector = client.bind(menu, .Inspector, gallery.inspector_action(), mac.Do.object() { _item => gallery.toggle_inspector() })
+    let reset = client.bind(menu, .ResetExample, "", mac.Do.run() { => gallery.reset_example() })
+    let _ = client.bind(menu, .Sidebar, "", mac.Do.run() { => gallery.toggle_sidebar() })
+    let inspector = client.bind(menu, .Inspector, gallery.inspector_action(), mac.Do.run() { => gallery.toggle_inspector() })
     // The menu asks before it opens and before it looks for a key.
     menu.set_autoenables_items(false)
     let delegate = mac.make(view_menu_class())
     let _ = delegate.put(ViewMenuItems { gallery, reset, inspector })
     menu.own(delegate)
-    menu.set_delegate(.Some(delegate))
+    menu.set_delegate(.Some(delegate.any()))
     menu
 }
 
-@derive(Copy) struct ViewMenuItems { gallery: Gallery, reset: mac.Obj, inspector: mac.Obj }
-priv fn view_menu_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCPixelbookViewMenu") is .Some(k) { return k }
+@derive(Copy) struct ViewMenuItems { gallery: Gallery, reset: mac.Of<mac.NSMenuItem>, inspector: mac.Of<mac.NSMenuItem> }
+priv fn view_menu_class() -> mac.ClassOf<mac.NSObject> needs { mac.UI } {
+    if mac.known(c"LCPixelbookViewMenu", mac.NSObject.class_()) is .Some(k) { return k }
     let c = mac.define(c"LCPixelbookViewMenu", mac.NSObject.class_())
     c.adopt(c"NSMenuDelegate")
-    c.on(c"menuNeedsUpdate:", mac.On.object() { this, _menu => update_items(this.me<ViewMenuItems>().get()) })
+    c.on_menu_needs_update(mac.OnObject.menu_needs_update() { this, _menu => update_items(mac.state<ViewMenuItems>(this.any()).get()) })
     c.done()
 }
 priv fn update_items(items: ViewMenuItems) needs { mac.UI } {

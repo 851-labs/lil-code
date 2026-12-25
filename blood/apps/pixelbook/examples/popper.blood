@@ -18,7 +18,7 @@ fn popper_example(variant: u64) -> Example needs { mac.UI } {
     popper.on_measure(mac.Do.size() { _w, _h => panel.size() })
     let note = if below { "The panel prefers the space below the button. Press Esc to dismiss it." } else { "The panel opens above when there’s room. Click outside to dismiss it." }
     let result = Example.fixed(trigger.view, 32.0, ExampleInfo { min_width: 144.0, max_width: 144.0, resettable: true, note: note })
-    trigger.on_press(mac.Do.object() { _s =>
+    trigger.on_press(mac.Do.run() { =>
         if popper.is_presented() {
             popper.dismiss()
         } else if popper.present(trigger.view) {
@@ -26,7 +26,7 @@ fn popper_example(variant: u64) -> Example needs { mac.UI } {
         }
     })
     panel.on_dismiss(mac.Do.run() { => popper.dismiss() })
-    panel.on_select(mac.Do.object() { id =>
+    panel.on_select(mac.Do.text() { id =>
         panel.update(sample_labels(), mac.text(id))
         trigger.view.set_title(mac.text(id))
         result.changed(mac.text(id))

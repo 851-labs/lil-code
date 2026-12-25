@@ -3,9 +3,9 @@ namespace client
 
 /// How one block, or one table cell, starts out before its inline styles.
 struct BlockLook {
-    attributes: mac.Obj
+    attributes: mac.Of<mac.NSDictionary>
     /// The paragraph style in `attributes`.
-    style: mac.Obj
+    style: mac.Of<mac.NSMutableParagraphStyle>
     /// The list marker or checkbox and a tab. Empty for other blocks.
     prefix: str
 }
@@ -29,17 +29,17 @@ priv fn block_look(block: text.MarkdownBlock, range: text.Range, previous: Optio
     }
     let is_rule = block.kind is .ThematicBreak
     if is_rule { color = mac.NSColor.clear_color() }
-    let pairs: Vec<(mac.Obj, mac.Obj)> = [
-        (mac.ns(mac.NSFontAttributeName()), font),
-        (mac.ns(mac.NSForegroundColorAttributeName()), color),
-        (mac.ns(mac.NSParagraphStyleAttributeName()), style),
+    let pairs: Vec<(mac.Of<mac.NSString>, mac.Of<mac.Any>)> = [
+        (mac.ns(mac.NSFontAttributeName()), font.any()),
+        (mac.ns(mac.NSForegroundColorAttributeName()), color.any()),
+        (mac.ns(mac.NSParagraphStyleAttributeName()), style.any()),
     ]
-    if depth > 0 { pairs.push((mac.ns(QUOTE_DEPTH), mac.NSNumber.number_with_integer(depth.to_i64()))) }
-    if is_rule { pairs.push((mac.ns(RULE), mac.NSNumber.number_with_bool(true))) }
+    if depth > 0 { pairs.push((mac.ns(QUOTE_DEPTH), mac.NSNumber.number_with_integer(depth.to_i64()).any())) }
+    if is_rule { pairs.push((mac.ns(RULE), mac.NSNumber.number_with_bool(true).any())) }
     BlockLook { attributes: mac.dict(pairs), style, prefix: move prefix }
 }
 /// Sets the indents for quotes and lists, and returns the text of the list marker.
-priv fn indent(style: mac.Obj, block: text.MarkdownBlock, quote: f64, first_column: bool) -> str needs { mac.UI } {
+priv fn indent(style: mac.Of<mac.NSMutableParagraphStyle>, block: text.MarkdownBlock, quote: f64, first_column: bool) -> str needs { mac.UI } {
     if !first_column || block.list_depth == 0 {
         style.set_first_line_head_indent(quote)
         style.set_head_indent(quote)
@@ -72,7 +72,7 @@ priv fn space_before(block: text.MarkdownBlock, previous: Option<text.MarkdownBl
 
 /// Applies the inline spans `first..end` that fall into `range`. Ranges count from the start of the
 /// parsed text, so this runs before markers or image icons go in.
-priv fn style_spans(line: mac.Obj, m: MarkdownText, range: text.Range, first: u64, end: u64, look: BlockLook) needs { mac.UI } {
+priv fn style_spans(line: mac.Of<mac.NSMutableAttributedString>, m: MarkdownText, range: text.Range, first: u64, end: u64, look: BlockLook) needs { mac.UI } {
     let icons: Vec<(u64, str)> = []
     for i in first..end {
         let shared = ns_range(range).shared(ns_range(m.document.inlines[i].range))
@@ -81,7 +81,7 @@ priv fn style_spans(line: mac.Obj, m: MarkdownText, range: text.Range, first: u6
         match m.document.inlines[i].kind {
             .Emphasis => line.apply_font_traits_range(mac.NSItalicFontMask, place)
             .Strong => line.apply_font_traits_range(mac.NSBoldFontMask, place)
-            .Strikethrough => line.add_attribute_value_range(mac.NSStrikethroughStyleAttributeName(), mac.NSNumber.number_with_integer(mac.NSUnderlineStyleSingle), place)
+            .Strikethrough => line.add_attribute_value_range(mac.NSStrikethroughStyleAttributeName(), mac.NSNumber.number_with_integer(mac.NSUnderlineStyleSingle.raw()), place)
             .Code => {
                 line.add_attribute_value_range(mac.NSFontAttributeName(), ReplyFont.code(), place)
                 line.add_attribute_value_range(CHIP, mac.NSNumber.number_with_bool(true), place)
@@ -99,16 +99,16 @@ priv fn style_spans(line: mac.Obj, m: MarkdownText, range: text.Range, first: u6
         line.insert_attributed_string_at_index(image_icon(icon.1, look), icon.0)
     }
 }
-priv fn add_link(line: mac.Obj, destination: str, place: mac.NSRange) needs { mac.UI } {
+priv fn add_link(line: mac.Of<mac.NSMutableAttributedString>, destination: str, place: mac.NSRange) needs { mac.UI } {
     let value = mac.ns(destination)
     line.add_attributes_range(mac.dict([
-        (mac.ns(mac.NSLinkAttributeName()), value),
-        (mac.ns(mac.NSToolTipAttributeName()), value),
-        (mac.ns(mac.NSForegroundColorAttributeName()), mac.NSColor.link_color()),
+        (mac.ns(mac.NSLinkAttributeName()), value.any()),
+        (mac.ns(mac.NSToolTipAttributeName()), value.any()),
+        (mac.ns(mac.NSForegroundColorAttributeName()), mac.NSColor.link_color().any()),
     ]), place)
 }
 /// A small photo before the name of an image.
-priv fn image_icon(destination: str, look: BlockLook) -> mac.Obj needs { mac.UI } {
+priv fn image_icon(destination: str, look: BlockLook) -> mac.Of<mac.NSMutableAttributedString> needs { mac.UI } {
     let attachment = mac.NSTextAttachment.make()
     if mac.NSImage.image_with_system_symbol_name_accessibility_description("photo", "Image") is .Some(photo) {
         attachment.set_image(photo.image_with_symbol_configuration(mac.NSImageSymbolConfiguration.configuration_with_palette_colors(mac.array([mac.NSColor.link_color()]))))

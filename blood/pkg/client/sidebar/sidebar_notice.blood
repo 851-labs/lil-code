@@ -10,7 +10,7 @@ pub fn Sidebar.show_notice(s: Sidebar, message: str) needs { mac.UI } {
     s.parts().pane.content.add_subview(field)
     s.me().edit { m => m.notice = .Some(field) }
     s.parts().pane.view.set_needs_layout(true)
-    announce(s.view, message)
+    s.view.announce_politely(message)
     // A newer notice or a closed window takes the label away, and its timer with it.
     field.after(NOTICE_SECONDS, mac.Do.run() { => s.clear_notice() })
 }
@@ -18,7 +18,7 @@ priv fn Sidebar.clear_notice(s: Sidebar) needs { mac.UI } {
     if s.me().read({ m => m.notice }) is .Some(field) { field.remove_from_superview() }
     s.me().edit { m => m.notice = .None }
 }
-priv fn notice_label(message: str) -> mac.Obj needs { mac.UI } {
+priv fn notice_label(message: str) -> mac.Of<mac.NSTextField> needs { mac.UI } {
     let field = kit.label(message, mac.NSFont.small_system_font_size(), mac.NSColor.label_color(), mac.NSFontWeightRegular())
     field.set_alignment(mac.NSTextAlignmentCenter)
     field.set_draws_background(true)
@@ -26,11 +26,4 @@ priv fn notice_label(message: str) -> mac.Obj needs { mac.UI } {
     field.set_maximum_number_of_lines(2)
     field.set_line_break_mode(mac.NSLineBreakByWordWrapping)
     field
-}
-priv fn announce(view: mac.Obj, message: str) needs { mac.UI } {
-    let info = mac.dict([
-        (mac.ns(mac.NSAccessibilityAnnouncementKey()), mac.ns(message))
-        (mac.ns(mac.NSAccessibilityPriorityKey()), mac.NSNumber.number_with_integer(mac.NSAccessibilityPriorityMedium))
-    ])
-    mac.Kit.accessibility_post_with(view, mac.ns(mac.NSAccessibilityAnnouncementRequestedNotification()), info)
 }

@@ -14,18 +14,18 @@ pub struct ButtonLook {
     pub tip: str = ""
     pub role: ButtonRole = ButtonRole.Standard
     pub style: ButtonStyle = ButtonStyle.Standard
-    pub size: u64 = mac.NSControlSizeRegular
+    pub size: mac.NSControlSize = mac.NSControlSizeRegular
 }
 
 /// The handle callers keep. `view` goes into the hierarchy and holds the state.
 @derive(Copy)
-pub struct ActionButton { pub view: mac.Obj }
+pub struct ActionButton { pub view: mac.Of<mac.NSButton> }
 struct ButtonState { icon: str, role: ButtonRole }
-priv fn ActionButton.me(b: ActionButton) -> mac.Ref<ButtonState> needs { mac.UI } { b.view.me<ButtonState>() }
+priv fn ActionButton.me(b: ActionButton) -> mac.Ref<ButtonState> needs { mac.UI } { b.view.me() }
 
 pub fn ActionButton.new(look: ButtonLook) -> ActionButton needs { mac.UI } { ActionButton.of_class(mac.NSButton.class_(), look) }
 /// An action button of your own `NSButton` class.
-pub fn ActionButton.of_class(class: mac.Obj, look: ButtonLook) -> ActionButton needs { mac.UI } {
+pub fn ActionButton.of_class(class: mac.ClassOf<mac.NSButton>, look: ButtonLook) -> ActionButton needs { mac.UI } {
     let view = mac.make_view(class)
     let _ = view.put(ButtonState { icon: look.icon.clone(), role: look.role })
     view.set_title(look.text)
@@ -52,7 +52,7 @@ pub fn ActionButton.circular(icon: str, tip: str, style: ButtonStyle) -> ActionB
     b
 }
 /// Runs `press` on every click. Replaces an earlier one.
-pub fn ActionButton.on_press(b: ActionButton, move press: objc.ObjcBlock<fn(mac.Obj) -> ()>) needs { mac.UI } { b.view.on_action(move press) }
+pub fn ActionButton.on_press(b: ActionButton, move press: objc.ObjcBlock<fn() -> ()>) needs { mac.UI } { b.view.on_action(move press) }
 
 pub fn ActionButton.role(b: ActionButton) -> ButtonRole needs { mac.UI } { b.me().read { s => s.role } }
 pub fn ActionButton.set_role(b: ActionButton, role: ButtonRole) needs { mac.UI } {
@@ -66,7 +66,7 @@ pub fn ActionButton.set_role(b: ActionButton, role: ButtonRole) needs { mac.UI }
 }
 pub fn ActionButton.set_icon(b: ActionButton, icon: str) needs { mac.UI } {
     b.me().edit { s => s.icon = icon.clone() }
-    let image = if icon.len() == 0 { Option<mac.Obj>.None } else { mac.NSImage.image_with_system_symbol_name_accessibility_description(icon, "") }
+    let image = if icon.len() == 0 { Option<mac.Of<mac.NSImage>>.None } else { mac.NSImage.image_with_system_symbol_name_accessibility_description(icon, "") }
     b.view.set_image(image)
     b.view.set_image_position(if image.is_none() { mac.NSNoImage } else if b.view.title().len() == 0 { mac.NSImageOnly } else { mac.NSImageLeading })
 }
@@ -84,20 +84,20 @@ pub fn ActionButton.caption_spoken(b: ActionButton, name: str, spoken: str) need
     b.view.set_accessibility_label(spoken)
     b.set_icon(b.icon())
 }
-/// Opens a menu below the button and waits. `select` gets the chosen value as an `NSString`.
-pub fn ActionButton.choose(b: ActionButton, values: Vec<str>, current: str, move select: objc.ObjcBlock<fn(mac.Obj) -> ()>) needs { mac.UI } {
+/// Opens a menu below the button and waits. `select` gets the chosen value.
+pub fn ActionButton.choose(b: ActionButton, values: Vec<str>, current: str, move select: objc.ObjcBlock<fn(mac.Of<mac.NSString>) -> ()>) needs { mac.UI } {
     let menu = mac.NSMenu.make()
-    let chosen = menu.call_object(move select)
+    let chosen = menu.call_text(move select)
     for value in values {
         let item = mac.NSMenuItem.init_with_title_action_key_equivalent(value, .None, "")
         item.set_state(if value == current { mac.NSControlStateValueOn } else { mac.NSControlStateValueOff })
-        item.on_action(mac.Do.object() { sender => chosen.run(mac.ns(sender.title())) })
+        item.on_action(mac.Do.run() { => chosen.run(item.title()) })
         menu.add_item(item)
     }
     let below = if b.view.is_flipped() { b.view.bounds().size.height + 4.0 } else { -4.0 }
-    let _ = menu.pop_up_menu_positioning_item_at_location_in_view(.None, mac.point(0.0, below), .Some(b.view))
+    let _ = menu.pop_up_menu_positioning_item_at_location_in_view(.None, mac.point(0.0, below), .Some(b.view.as_view()))
 }
 /// The width that shows the whole title.
 pub fn ActionButton.fitted(b: ActionButton) -> f64 needs { mac.UI } { b.view.fitting_size().width.ceil() }
 /// A native checkbox. Listen with `on_action` and read `state()`.
-pub fn checkbox(title: str) -> mac.Obj needs { mac.UI } { mac.NSButton.checkbox_with_title_target_action(title, .None, .None) }
+pub fn checkbox(title: str) -> mac.Of<mac.NSButton> needs { mac.UI } { mac.NSButton.checkbox_with_title_target_action(title, .None, .None) }

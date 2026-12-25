@@ -23,9 +23,9 @@ fn symbols_example(_variant: u64) -> Example needs { mac.UI } {
 
 /// One matrix per symbol family. Each row uses the same resource and font
 /// configuration that controls use in the app.
-@derive(Copy) struct SymbolBrowser { pub view: mac.Obj }
-struct SymbolRow { resource_name: str, name: mac.Obj, resource: mac.Obj, divider: mac.Obj, images: Vec<mac.Obj> }
-struct SymbolState { captions: Vec<mac.Obj>, rows: Vec<SymbolRow> }
+@derive(Copy) struct SymbolBrowser { pub view: mac.Of<mac.NSView> }
+struct SymbolRow { resource_name: str, name: mac.Of<mac.NSTextField>, resource: mac.Of<mac.NSTextField>, divider: mac.Of<mac.NSBox>, images: Vec<mac.Of<mac.NSImageView>> }
+struct SymbolState { captions: Vec<mac.Of<mac.NSTextField>>, rows: Vec<SymbolRow> }
 
 const SYMBOL_SIZES: [f64; 4] = [13.0, 20.0, 32.0, 48.0]
 const SYMBOL_HEADER: f64 = 32.0
@@ -40,9 +40,10 @@ priv fn symbol_weights() -> Vec<(str, f64)> needs { mac.UI } {
     ]
 }
 
+priv fn symbol_state(view: mac.Of<mac.NSView>) -> mac.Ref<SymbolState> needs { mac.UI } { view.me() }
 priv fn SymbolBrowser.new(symbols: Vec<kit.HarnessSymbol>) -> SymbolBrowser needs { mac.UI } {
     let view = kit.surface()
-    let captions: Vec<mac.Obj> = []
+    let captions: Vec<mac.Of<mac.NSTextField>> = []
     for size in SYMBOL_SIZES {
         let caption = kit.label("${size.to_i64()} pt", 12.0, mac.NSColor.secondary_label_color(), mac.NSFontWeightRegular())
         caption.set_alignment(mac.NSTextAlignmentCenter)
@@ -52,18 +53,18 @@ priv fn SymbolBrowser.new(symbols: Vec<kit.HarnessSymbol>) -> SymbolBrowser need
     let rows: Vec<SymbolRow> = []
     for s in symbols { rows.push(symbol_row(view, s.names())) }
     let _ = view.put(SymbolState { captions: move captions, rows: move rows })
-    kit.on_layout(view, mac.Do.object() { this => arrange_symbols(this) })
+    kit.on_layout(view, mac.Do.view() { this => arrange_symbols(this) })
     let browser = SymbolBrowser { view }
     browser.set_weight(REGULAR_WEIGHT)
     browser
 }
-priv fn symbol_row(view: mac.Obj, names: kit.HarnessNames) -> SymbolRow needs { mac.UI } {
+priv fn symbol_row(view: mac.Of<mac.NSView>, names: kit.HarnessNames) -> SymbolRow needs { mac.UI } {
     let name = kit.label(names.title, 14.0, mac.NSColor.label_color(), mac.NSFontWeightSemibold())
     let resource = code_label(names.resource, mac.NSColor.secondary_label_color())
     resource.set_selectable(true)
     let divider = kit.separator()
-    kit.add(view, [name, resource, divider])
-    let images: Vec<mac.Obj> = []
+    kit.add(view, [name.as_view(), resource.as_view(), divider.as_view()])
+    let images: Vec<mac.Of<mac.NSImageView>> = []
     for size in SYMBOL_SIZES {
         let image = mac.make_view(mac.NSImageView.class_())
         image.set_content_tint_color(.Some(mac.NSColor.label_color()))
@@ -75,11 +76,11 @@ priv fn symbol_row(view: mac.Obj, names: kit.HarnessNames) -> SymbolRow needs { 
     SymbolRow { resource_name: names.resource.clone(), name, resource, divider, images: move images }
 }
 priv fn SymbolBrowser.height(b: SymbolBrowser) -> f64 needs { mac.UI } {
-    SYMBOL_HEADER + b.view.me<SymbolState>().get().rows.len().to_f64() * SYMBOL_ROW
+    SYMBOL_HEADER + symbol_state(b.view).get().rows.len().to_f64() * SYMBOL_ROW
 }
 priv fn SymbolBrowser.set_weight(b: SymbolBrowser, index: u64) needs { mac.UI } {
     let (_, weight) = symbol_weights()[index]
-    for row in b.view.me<SymbolState>().get().rows {
+    for row in symbol_state(b.view).get().rows {
         let .Some(image) = kit.symbol_image(row.resource_name) else { continue }
         for i in 0..SYMBOL_SIZES.len() {
             let config = mac.NSImageSymbolConfiguration.configuration_with_point_size_weight(SYMBOL_SIZES[i], weight)
@@ -94,8 +95,8 @@ priv fn SymbolBrowser.weight_picker(b: SymbolBrowser) -> kit.ToolbarPicker needs
     b.view.own(picker.view)
     picker
 }
-priv fn arrange_symbols(view: mac.Obj) needs { mac.UI } {
-    let s = view.me<SymbolState>().get()
+priv fn arrange_symbols(view: mac.Of<mac.NSView>) needs { mac.UI } {
+    let s = symbol_state(view).get()
     let w = view.bounds().size.width
     let names: f64 = 164.0
     // Leave room for wide marks such as ACP at 48 pt in Black.

@@ -6,14 +6,15 @@ pub const WELCOME_WIDTH: f64 = 500.0
 pub const WELCOME_HEIGHT: f64 = 324.0
 
 @derive(Copy) pub struct WelcomeView {
-    pub view: mac.Obj
+    pub view: mac.Of<mac.NSView>
     pub start: kit.ActionButton
-    material: mac.Obj
+    material: mac.Of<mac.NSVisualEffectView>
     artwork: WelcomeArt
-    heading: mac.Obj
-    detail: mac.Obj
+    heading: mac.Of<mac.NSTextField>
+    detail: mac.Of<mac.NSTextField>
 }
 struct WelcomeState { get_started: mac.Call = mac.Call {} }
+priv fn WelcomeView.me(v: WelcomeView) -> mac.Ref<WelcomeState> needs { mac.UI } { v.view.me() }
 
 pub fn WelcomeView.new() -> WelcomeView needs { mac.UI } {
     let look = kit.ButtonLook { text: "Get Started", role: kit.ButtonRole.Primary, size: mac.NSControlSizeLarge }
@@ -27,28 +28,28 @@ pub fn WelcomeView.new() -> WelcomeView needs { mac.UI } {
     v.view.set_frame_size(mac.size(WELCOME_WIDTH, WELCOME_HEIGHT))
     v.material.set_material(mac.NSVisualEffectMaterialWindowBackground)
     v.material.set_blending_mode(mac.NSVisualEffectBlendingModeBehindWindow)
-    v.material.set_state(mac.NSVisualEffectStateActive)
+    v.material.ns_visual_effect_view_set_state(mac.NSVisualEffectStateActive)
     v.heading.set_alignment(mac.NSTextAlignmentCenter)
     v.detail.set_alignment(mac.NSTextAlignmentCenter)
     v.start.view.set_font(.Some(kit.font(15.0, mac.NSFontWeightSemibold())))
     v.start.view.set_focus_ring_type(mac.NSFocusRingTypeExterior)
     v.start.view.set_accessibility_help("Open a new chat. Choose a harness whenever you’re ready.")
-    v.start.on_press(mac.Do.object() { _sender => v.leave() })
-    kit.add(v.view, [v.material, v.artwork.view, v.heading, v.detail, v.start.view])
-    kit.on_layout(v.view, mac.Do.object() { _this => v.arrange() })
+    v.start.on_press(mac.Do.run() { => v.leave() })
+    kit.add(v.view, [v.material.as_view(), v.artwork.view, v.heading.as_view(), v.detail.as_view(), v.start.view.as_view()])
+    kit.on_layout(v.view, mac.Do.view() { _this => v.arrange() })
     v
 }
 /// Runs once, when the reader is ready to type.
 pub fn WelcomeView.on_get_started(v: WelcomeView, move b: objc.ObjcBlock<fn() -> ()>) needs { mac.UI } {
     let call = v.view.call(move b)
-    v.view.me<WelcomeState>().edit { s => s.get_started = call }
+    v.me().edit { s => s.get_started = call }
 }
 priv fn WelcomeView.leave(v: WelcomeView) needs { mac.UI } {
     if !v.start.view.is_enabled() { return }
     v.start.view.set_enabled(false)
     // The listener may put the editor in this view's place. Keep it until the click is over.
-    let _ = mac.Kit.autorelease(mac.Kit.retain(v.view))
-    v.view.me<WelcomeState>().get().get_started.run()
+    v.view.linger()
+    v.me().get().get_started.run()
     // The caret answers only after the editor can take input.
     v.artwork.connect(true, mac.reduces_motion())
 }
@@ -70,14 +71,14 @@ priv fn WelcomeView.arrange(v: WelcomeView) needs { mac.UI } {
 }
 
 /// Takes the keyboard even when the system's keyboard navigation is off. Return, Space and Enter press it.
-priv fn welcome_button_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCWelcomeButton") is .Some(k) { return k }
+priv fn welcome_button_class() -> mac.ClassOf<mac.NSButton> needs { mac.UI } {
+    if mac.known(c"LCWelcomeButton", mac.NSButton.class_()) is .Some(k) { return k }
     let c = mac.define(c"LCWelcomeButton", mac.NSButton.class_())
     let own = c.own
-    c.on(c"acceptsFirstResponder", mac.On.ask() { this => this.is_enabled() })
-    c.on(c"keyDown:", mac.On.object() { this, event =>
-        let held = event.modifier_flags() & (mac.NSEventModifierFlagCommand | mac.NSEventModifierFlagOption | mac.NSEventModifierFlagControl)
-        if held == 0 && event.key_code() is mac.KEY_RETURN | mac.KEY_ENTER | mac.KEY_SPACE {
+    c.on_accepts_first_responder(mac.OnButton.accepts_first_responder() { this => this.is_enabled() })
+    c.on_key_down(mac.OnButton.key_down() { this, event =>
+        let held = event.modifier_flags().shared(mac.NSEventModifierFlagCommand.with(mac.NSEventModifierFlagOption).with(mac.NSEventModifierFlagControl))
+        if held.raw() == 0 && event.key_code() is mac.KEY_RETURN | mac.KEY_ENTER | mac.KEY_SPACE {
             if !event.is_a_repeat() { this.perform_click(.None) }
         } else {
             mac.Super.key_down(this, own, event)

@@ -1,8 +1,8 @@
 /// A transcript in a window that never comes on screen.
 namespace client
 
-priv fn test_transcript(width: f64, height: f64) -> (Transcript, mac.Obj) needs { mac.UI } {
-    let window = mac.Kit.autorelease(mac.Kit.init_window(mac.Kit.alloc(mac.NSWindow.class_()), mac.rect(0.0, 0.0, width, height), mac.NSWindowStyleMaskTitled, mac.NSBackingStoreBuffered, true))
+priv fn test_transcript(width: f64, height: f64) -> (Transcript, mac.Of<mac.NSWindow>) needs { mac.UI } {
+    let window = mac.make_window(mac.NSWindow.class_(), mac.rect(0.0, 0.0, width, height), mac.NSWindowStyleMaskTitled)
     window.set_released_when_closed(false)
     let transcript = Transcript.new()
     window.set_content_view(.Some(transcript.view))
@@ -16,7 +16,7 @@ priv fn reply_history(count: u64) -> model.Conversation {
     }
 }
 priv fn show_chat(t: Transcript, c: model.Conversation) needs { mac.UI } { t.show(.Some(c.clone()), "Agent", true) }
-priv fn scroll_chat(t: Transcript, y: f64) needs { mac.UI } { if t.scroll.content_view() is .Some(clip) { clip.scroll_to_point(mac.point(0.0, y)) } }
+priv fn scroll_chat(t: Transcript, y: f64) needs { mac.UI } { t.scroll.ns_scroll_view_content_view().scroll_to_point(mac.point(0.0, y)) }
 priv fn visible_top(t: Transcript) -> f64 needs { mac.UI } { t.scroll.document_visible_rect().origin.y }
 priv fn at_end(t: Transcript) -> bool needs { mac.UI } {
     let visible = t.scroll.document_visible_rect()
@@ -30,7 +30,7 @@ priv fn reading_place(t: Transcript) -> (str, f64) needs { mac.UI } {
 }
 priv fn row_view(t: Transcript, i: u64) -> Option<RowView> needs { mac.UI } { t.me().read { s => s.slots[i].view } }
 /// The view of a row that has to have one.
-priv fn frame_view(t: Transcript, i: u64) -> mac.Obj needs { mac.UI } {
+priv fn frame_view(t: Transcript, i: u64) -> mac.Of<mac.NSView> needs { mac.UI } {
     let .Some(row) = row_view(t, i) else { assert false; return t.canvas }
     row.view()
 }
@@ -63,12 +63,13 @@ priv fn stays_put_while_reading() needs { mac.UI } {
     let before = reading_place(t)
     let i = t.me().read { s => s.mounted.first + 3 }
     let .Some(.Reply(reply)) = row_view(t, i) else { assert false; return }
-    let .Some(text) = reply.piece(0) else { assert false; return }
-    assert window.make_first_responder(.Some(text))
+    let .Some(piece) = reply.piece(0) else { assert false; return }
+    let .Some(text) = piece.cast(mac.NSTextView.class_()) else { assert false; return }
+    assert window.make_first_responder(.Some(text.as_responder()))
     text.set_selected_range(mac.NSRange { location: 0, length: 4 })
     chat.entries.push(model.Entry { id: "fresh", block: .Reply("Fresh text") })
     show_chat(t, chat)
-    assert reading_place(t) == before && window.first_responder() == .Some(text) && text.selected_range().length == 4
+    assert reading_place(t) == before && window.first_responder() == .Some(text.as_responder()) && text.selected_range().length == 4
     window.set_content_size(mac.size(700.0, 634.0))
     window.layout_if_needed()
     assert reading_place(t) == before && text.selected_range().length == 4
@@ -116,11 +117,11 @@ priv fn unfolds_work_below_its_line() needs { mac.UI } {
     assert answer.frame().origin.y - start == moved + 9.0 * 33.0
     assert line.frame().origin.y - visible_top(t) == line_top
     let .Some(.Tool(search)) = row_view(t, 4) else { assert false; return }
-    assert window.make_first_responder(.Some(search.header().view))
+    assert window.make_first_responder(.Some(search.header().view.as_responder()))
     press_line(t, 1)
     // The focused search folded away.
     let .Some(.Tool(work)) = row_view(t, 1) else { assert false; return }
-    assert window.first_responder() == .Some(work.header().view)
+    assert window.first_responder() == .Some(work.header().view.as_responder())
     assert answer.frame().origin.y == start && row_count(t) == 4 && mounted_rows(t) < 5
     press_line(t, 1)
     show_chat(t, chat)

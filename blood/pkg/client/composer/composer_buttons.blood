@@ -70,6 +70,6 @@ priv fn ComposerParts.show_harness(p: ComposerParts, menu: HarnessMenu) needs { 
     if menu.title() is .Some(title) && p.identity.view.title() != title { p.identity.view.set_title(title) }
     p.identity.set_image(kit.symbol_image(menu.icon()))
     p.identity.view.set_tool_tip(menu.tool_tip())
-    p.identity.view.set_accessibility_value(.Some(mac.ns(menu.description())))
+    p.identity.view.set_accessibility_value(.Some(mac.ns(menu.description()).any()))
     p.identity.view.set_accessibility_help(menu.help())
 }

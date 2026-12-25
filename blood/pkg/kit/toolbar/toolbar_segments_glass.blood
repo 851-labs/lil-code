@@ -16,7 +16,7 @@ fn segment_column(point: objc.CgPoint, count: u64, bounds: objc.CgSize) -> Optio
     .Some(std.num.min((point.x / (bounds.width / count.to_f64())).to_u64(), count - 1))
 }
 
-fn update_feedback(view: mac.Obj) needs { mac.UI } {
+fn update_feedback(view: mac.Of<mac.NSSegmentedControl>) needs { mac.UI } {
     let s = segments_state(view).get()
     let .Some(glass) = s.glass else { return }
     let count = view.segment_count().to_u64()
@@ -37,7 +37,7 @@ fn update_feedback(view: mac.Obj) needs { mac.UI } {
     show_light(view, s)
 }
 /// Whether the segment under the pointer is enabled, or any segment when there is no pointer.
-priv fn is_lit_up(view: mac.Obj, column: Option<u64>, count: u64) -> bool needs { mac.UI } {
+priv fn is_lit_up(view: mac.Of<mac.NSSegmentedControl>, column: Option<u64>, count: u64) -> bool needs { mac.UI } {
     if !view.is_enabled() { return false }
     if column is .Some(c) {
         let mirrored = view.user_interface_layout_direction() == mac.NSUserInterfaceLayoutDirectionRightToLeft
@@ -46,19 +46,19 @@ priv fn is_lit_up(view: mac.Obj, column: Option<u64>, count: u64) -> bool needs 
     for i in 0..count { if view.is_enabled_for_segment(i.to_i64()) { return true } }
     false
 }
-priv fn show_light(view: mac.Obj, s: SegmentsState) needs { mac.UI } {
+priv fn show_light(view: mac.Of<mac.NSSegmentedControl>, s: SegmentsState) needs { mac.UI } {
     let dark = is_dark(view)
     let opacity = if s.pressing { if dark { 0.14 } else { 0.10 } } else if dark { 0.10 } else { 0.07 }
     let previous = s.feedback.alpha_value()
     if (previous - opacity).abs() < 0.001 { return }
     s.feedback.set_alpha_value(opacity)
-    if !FrameClock.can_animate(view) { return }
+    if !FrameClock.can_animate(view.as_view()) { return }
     let light = opacity_fade(previous, opacity, if s.pressing { 0.06 } else { 0.14 }, mac.kCAMediaTimingFunctionEaseOut())
     if s.feedback.layer_() is .Some(layer) { layer.add_animation_for_key(light, "light") }
 }
 
 /// Since macOS 27 AppKit lifts the whole capsule by itself, including its highlight.
-priv fn lift_glass(view: mac.Obj, glass: mac.Obj, enabled: bool, pressed: bool) needs { mac.UI } {
+priv fn lift_glass(view: mac.Of<mac.NSSegmentedControl>, glass: mac.Of<mac.NSGlassEffectView>, enabled: bool, pressed: bool) needs { mac.UI } {
     if glass.responds_to_selector(mac.sel(c"setEffectIsInteractive:")) {
         if glass.effect_is_interactive() != enabled { glass.set_effect_is_interactive(enabled) }
         return
@@ -67,10 +67,10 @@ priv fn lift_glass(view: mac.Obj, glass: mac.Obj, enabled: bool, pressed: bool) 
 }
 const LIFT_KEY: str = "toolbar.press"
 /// A spring that only changes what is shown: hit areas and the toolbar's layout stay put.
-priv fn lift(view: mac.Obj, layer: mac.Obj, scale: f64, pressed: bool) needs { mac.UI } {
-    let held = if layer.animation_for_key(LIFT_KEY) is .Some(a) { !a.is_removed_on_completion() } else { false }
+priv fn lift(view: mac.Of<mac.NSSegmentedControl>, layer: mac.Of<mac.CALayer>, scale: f64, pressed: bool) needs { mac.UI } {
+    let held = if layer.ca_layer_animation_for_key(LIFT_KEY) is .Some(a) { !a.is_removed_on_completion() } else { false }
     if held == pressed { return }
-    if !FrameClock.can_animate(view) {
+    if !FrameClock.can_animate(view.as_view()) {
         layer.remove_animation_for_key(LIFT_KEY)
         return
     }
@@ -80,8 +80,8 @@ priv fn lift(view: mac.Obj, layer: mac.Obj, scale: f64, pressed: bool) needs { m
     let rest = scaled(1.0, 0.0, 0.0)
     let from = if !pressed { raised } else if layer.presentation_layer() is .Some(p) { p.transform() } else { rest }
     let spring = mac.CASpringAnimation.animation_with_key_path("transform")
-    spring.set_from_value(.Some(mac.NSValue.value_with_ca_transform3_d(from)))
-    spring.set_to_value(.Some(mac.NSValue.value_with_ca_transform3_d(if pressed { raised } else { rest })))
+    spring.set_from_value(.Some(mac.NSValue.value_with_ca_transform3_d(from).any()))
+    spring.set_to_value(.Some(mac.NSValue.value_with_ca_transform3_d(if pressed { raised } else { rest }).any()))
     spring.set_stiffness(540.0)
     spring.set_damping(if pressed { 34.0 } else { 24.0 })
     spring.set_duration(spring.settling_duration())

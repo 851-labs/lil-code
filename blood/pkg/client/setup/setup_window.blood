@@ -5,10 +5,10 @@
 namespace client
 
 /// `host` is the delegate: the `host` of an `AccountSetupPanel`, which also answers Escape.
-fn new_setup_window(host: mac.Obj, size: objc.CgSize) -> mac.Obj needs { mac.UI } {
-    let style = mac.NSWindowStyleMaskTitled | mac.NSWindowStyleMaskClosable | mac.NSWindowStyleMaskFullSizeContentView
+fn new_setup_window(host: mac.Of<mac.NSObject>, size: objc.CgSize) -> mac.Of<mac.NSWindow> needs { mac.UI } {
+    let style = mac.NSWindowStyleMaskTitled.with(mac.NSWindowStyleMaskClosable).with(mac.NSWindowStyleMaskFullSizeContentView)
     let frame = mac.rect(0.0, 0.0, size.width, size.height)
-    let window = mac.Kit.autorelease(mac.Kit.init_window(mac.Kit.alloc(setup_window_class()), frame, style, mac.NSBackingStoreBuffered, false))
+    let window = mac.make_window(setup_window_class(), frame, style)
     let _ = window.put(host)
     window.set_title_visibility(mac.NSWindowTitleHidden)
     window.set_titlebar_appears_transparent(true)
@@ -19,22 +19,28 @@ fn new_setup_window(host: mac.Obj, size: objc.CgSize) -> mac.Obj needs { mac.UI 
     window.set_restorable(false)
     window.set_tabbing_mode(mac.NSWindowTabbingModeDisallowed)
     window.set_autorecalculates_key_view_loop(true)
-    window.set_delegate(.Some(host))
+    window.set_delegate(.Some(host.any()))
     window
 }
-priv fn escape(this: mac.Obj) needs { mac.UI } { if this.has_me() { AccountSetupPanel { host: this.me<mac.Obj>().get() }.escape() } }
+/// None until the window has its host.
+priv fn setup_panel(this: mac.Of<mac.NSWindow>) -> Option<AccountSetupPanel> needs { mac.UI } {
+    if !this.has_me() { return .None }
+    let host: mac.Ref<mac.Of<mac.NSObject>> = this.me()
+    .Some(AccountSetupPanel { host: host.get() })
+}
+priv fn escape(this: mac.Of<mac.NSWindow>) needs { mac.UI } { if setup_panel(this) is .Some(panel) { panel.escape() } }
 
-priv fn setup_window_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCSetupWindow") is .Some(k) { return k }
+priv fn setup_window_class() -> mac.ClassOf<mac.NSWindow> needs { mac.UI } {
+    if mac.known(c"LCSetupWindow", mac.NSWindow.class_()) is .Some(k) { return k }
     let c = mac.define(c"LCSetupWindow", mac.NSWindow.class_())
     let own = c.own
-    c.on(c"canBecomeKeyWindow", mac.On.ask() { this => !this.ignores_mouse_events() && mac.Super.can_become_key_window(this, own) })
-    c.on(c"canBecomeMainWindow", mac.On.ask() { this => !this.ignores_mouse_events() && mac.Super.can_become_main_window(this, own) })
-    c.on(c"cancelOperation:", mac.On.object() { this, _sender => if !this.ignores_mouse_events() && this.attached_sheet().is_none() { escape(this) } })
-    c.on(c"performClose:", mac.On.maybe() { this, sender =>
+    c.on_can_become_key_window(mac.OnWindow.can_become_key_window() { this => !this.ignores_mouse_events() && mac.Super.can_become_key_window(this, own) })
+    c.on_can_become_main_window(mac.OnWindow.can_become_main_window() { this => !this.ignores_mouse_events() && mac.Super.can_become_main_window(this, own) })
+    c.on_cancel_operation(mac.OnWindow.cancel_operation() { this, _sender => if !this.ignores_mouse_events() && this.attached_sheet().is_none() { escape(this) } })
+    c.on_perform_close(mac.OnWindow.perform_close() { this, sender =>
         if this.sheet_parent() is .Some(parent) { close_sheet(this, parent) } else { mac.Super.perform_close(this, own, sender) }
     })
-    c.on(c"performKeyEquivalent:", mac.On.ask_object() { this, event =>
+    c.on_perform_key_equivalent(mac.OnWindow.perform_key_equivalent() { this, event =>
         if this.ignores_mouse_events() { return false }
         if this.attached_sheet().is_none() { if takes_key(this, event) { return true } }
         mac.Super.perform_key_equivalent(this, own, event)
@@ -43,14 +49,15 @@ priv fn setup_window_class() -> mac.Obj needs { mac.UI } {
 }
 /// AppKit disables the close button of a sheet. End the sheet before closing, so that
 /// `windowWillClose` reports the usual cancellation once.
-priv fn close_sheet(this: mac.Obj, parent: mac.Obj) needs { mac.UI } {
-    if this.ignores_mouse_events() || this.attached_sheet().is_some() || !this.has_me() { return }
-    if !(AccountSetupPanel { host: this.me<mac.Obj>().get() }).can_close() { return }
+priv fn close_sheet(this: mac.Of<mac.NSWindow>, parent: mac.Of<mac.NSWindow>) needs { mac.UI } {
+    if this.ignores_mouse_events() || this.attached_sheet().is_some() { return }
+    let .Some(panel) = setup_panel(this) else { return }
+    if !panel.can_close() { return }
     parent.end_sheet_return_code(this, mac.NSModalResponseCancel)
     this.close()
 }
-priv fn takes_key(this: mac.Obj, event: mac.Obj) -> bool needs { mac.UI } {
-    let held = event.modifier_flags() & (CMD | OPTION | CTRL | SHIFT)
+priv fn takes_key(this: mac.Of<mac.NSWindow>, event: mac.Of<mac.NSEvent>) -> bool needs { mac.UI } {
+    let held = event.modifier_flags().shared(CMD.with(OPTION).with(CTRL).with(SHIFT))
     let key = event.characters_ignoring_modifiers()
     if key == "\u{1b}" && held == NONE {
         if !event.is_a_repeat() { escape(this) }

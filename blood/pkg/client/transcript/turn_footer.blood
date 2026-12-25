@@ -2,15 +2,15 @@
 namespace client
 
 /// A transient action belongs to the live phase, separate from the immutable transcript.
-@derive(Copy) pub struct TurnFooter { pub view: mac.Obj }
+@derive(Copy) pub struct TurnFooter { pub view: mac.Of<mac.NSView> }
 
 @derive(Copy) struct FooterParts {
-    group: mac.Obj
-    spinner: mac.Obj
-    symbol: mac.Obj
-    heading: mac.Obj
-    detail: mac.Obj
-    folder: mac.Obj
+    group: mac.Of<mac.NSBox>
+    spinner: mac.Of<mac.NSProgressIndicator>
+    symbol: mac.Of<mac.NSImageView>
+    heading: mac.Of<mac.NSTextField>
+    detail: mac.Of<mac.NSTextField>
+    folder: mac.Of<mac.NSTextField>
     primary: kit.ActionButton
     secondary: kit.ActionButton
 }
@@ -20,26 +20,29 @@ struct FooterState {
     decide: mac.CallFlag = mac.CallFlag {}
     retry: mac.Call = mac.Call {}
 }
-priv fn TurnFooter.me(f: TurnFooter) -> mac.Ref<FooterState> needs { mac.UI } { f.view.me<FooterState>() }
+priv fn TurnFooter.me(f: TurnFooter) -> mac.Ref<FooterState> needs { mac.UI } { f.view.me() }
 priv fn TurnFooter.parts(f: TurnFooter) -> FooterParts needs { mac.UI } { f.me().read { s => s.parts } }
 
 pub fn TurnFooter.new() -> TurnFooter needs { mac.UI } {
     let view = kit.surface()
     let parts = make_footer_parts()
     let _ = view.put(FooterState { parts })
-    kit.add(view, [parts.group, parts.spinner, parts.symbol, parts.heading, parts.detail, parts.folder, parts.primary.view, parts.secondary.view])
+    kit.add(view, [
+        parts.group.as_view(), parts.spinner.as_view(), parts.symbol.as_view(), parts.heading.as_view()
+        parts.detail.as_view(), parts.folder.as_view(), parts.primary.view.as_view(), parts.secondary.view.as_view()
+    ])
     let footer = TurnFooter { view }
     view.set_hidden(true)
-    kit.on_layout(view, mac.Do.object() { this => arrange_footer(TurnFooter { view: this }) })
-    parts.primary.on_press(mac.Do.object() { _sender => footer.accept() })
-    parts.secondary.on_press(mac.Do.object() { _sender => footer.decline() })
+    kit.on_layout(view, mac.Do.view() { this => arrange_footer(TurnFooter { view: this }) })
+    parts.primary.on_press(mac.Do.run() { => footer.accept() })
+    parts.secondary.on_press(mac.Do.run() { => footer.decline() })
     footer
 }
 priv fn make_footer_parts() -> FooterParts needs { mac.UI } {
     let group = mac.make_view(mac.NSBox.class_())
     group.set_title_position(mac.NSNoTitle)
     let spinner = mac.make_view(mac.NSProgressIndicator.class_())
-    spinner.set_style(mac.NSProgressIndicatorStyleSpinning.to_i64())
+    spinner.ns_progress_indicator_set_style(mac.NSProgressIndicatorStyleSpinning)
     spinner.set_control_size(mac.NSControlSizeSmall)
     spinner.set_indeterminate(true)
     spinner.set_displayed_when_stopped(false)
@@ -81,7 +84,7 @@ priv fn TurnFooter.decline(f: TurnFooter) needs { mac.UI } {
 fn TurnFooter.focus(f: TurnFooter) needs { mac.UI } {
     let p = f.parts()
     if f.view.window() is .Some(window) {
-        let _ = window.make_first_responder(.Some(if p.secondary.view.is_hidden() { p.primary.view } else { p.secondary.view }))
+        let _ = window.make_first_responder(.Some(if p.secondary.view.is_hidden() { p.primary.view.as_responder() } else { p.secondary.view.as_responder() }))
     }
 }
 
@@ -95,8 +98,8 @@ pub fn TurnFooter.show(f: TurnFooter, phase: model.Phase, agent: str, available:
     if changed && !running { p.spinner.stop_animation(.None) }
     f.view.set_hidden(phase is .Idle)
     if phase is .Idle { return }
-    for v in [p.group, p.symbol, p.detail, p.primary.view] { v.set_hidden(running) }
-    for v in [p.folder, p.secondary.view] { v.set_hidden(!(phase is .Waiting(_))) }
+    for v in [p.group.as_view(), p.symbol.as_view(), p.detail.as_view(), p.primary.view.as_view()] { v.set_hidden(running) }
+    for v in [p.folder.as_view(), p.secondary.view.as_view()] { v.set_hidden(!(phase is .Waiting(_))) }
     p.primary.view.set_enabled(available)
     p.heading.set_text_color(.Some(if running { mac.NSColor.secondary_label_color() } else { mac.NSColor.label_color() }))
     p.heading.set_font(.Some(if running { kit.font(mac.NSFont.system_font_size(), mac.NSFontWeightRegular()) } else { headline_font() }))
@@ -111,7 +114,7 @@ pub fn TurnFooter.show(f: TurnFooter, phase: model.Phase, agent: str, available:
     f.view.set_needs_layout(true)
     if changed { kit.fade_in(f.view) }
 }
-priv fn headline_font() -> mac.Obj needs { mac.UI } {
+priv fn headline_font() -> mac.Of<mac.NSFont> needs { mac.UI } {
     mac.NSFont.preferred_font_for_text_style_options(mac.NSFontTextStyleHeadline(), mac.NSDictionary.make())
 }
 priv fn FooterParts.show_request(p: FooterParts, request: model.Approval, agent: str, available: bool) needs { mac.UI } {
@@ -187,5 +190,5 @@ priv fn arrange_footer(f: TurnFooter) needs { mac.UI } {
         kit.place(p.secondary.view, x - 8.0 - b.secondary, y, b.secondary, b.height)
     }
 }
-fn TurnFooter.primary(f: TurnFooter) -> mac.Obj needs { mac.UI } { f.parts().primary.view }
-fn TurnFooter.secondary(f: TurnFooter) -> mac.Obj needs { mac.UI } { f.parts().secondary.view }
+fn TurnFooter.primary(f: TurnFooter) -> mac.Of<mac.NSButton> needs { mac.UI } { f.parts().primary.view }
+fn TurnFooter.secondary(f: TurnFooter) -> mac.Of<mac.NSButton> needs { mac.UI } { f.parts().secondary.view }

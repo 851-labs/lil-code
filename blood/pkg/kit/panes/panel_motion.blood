@@ -18,24 +18,24 @@ fn PanelSlide.value(s: PanelSlide, time: f64) -> objc.CgPoint {
 }
 
 /// Lives as long as the view that it animates.
-@derive(Copy) pub struct PanelMotion { priv host: mac.Obj }
+@derive(Copy) pub struct PanelMotion { priv host: mac.Of<mac.NSObject> }
 @derive(Copy) struct MotionState {
-    view: mac.Obj
+    view: mac.Of<mac.NSView>
     clock: FrameClock
     slide: Option<PanelSlide> = .None
     target: objc.CgPoint
     value: objc.CgPoint
     changed: mac.Call
 }
-priv fn PanelMotion.state(m: PanelMotion) -> mac.Ref<MotionState> needs { mac.UI } { m.host.me<MotionState>() }
+priv fn PanelMotion.state(m: PanelMotion) -> mac.Ref<MotionState> needs { mac.UI } { m.host.me() }
 
 /// `changed` runs with every new value. Read it with `value()`.
-pub fn PanelMotion.new(view: mac.Obj, move changed: objc.ObjcBlock<fn() -> ()>) -> PanelMotion needs { mac.UI } {
+pub fn PanelMotion.new<V: mac.IsNSView>(view: mac.Of<V>, move changed: objc.ObjcBlock<fn() -> ()>) -> PanelMotion needs { mac.UI } {
     let host = mac.make(mac.NSObject.class_())
     let motion = PanelMotion { host }
     let clock = FrameClock.new(view, mac.Do.number() { time => motion.advance(time) })
     let zero = mac.point(0.0, 0.0)
-    let _ = host.put(MotionState { view, clock, target: zero, value: zero, changed: host.call(move changed) })
+    let _ = host.put(MotionState { view: view.as_view(), clock, target: zero, value: zero, changed: host.call(move changed) })
     view.own(host)
     motion
 }

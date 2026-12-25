@@ -1,16 +1,16 @@
 /// Where a person answers what an agent asks. Opening or closing it sends nothing.
 namespace client
 
-@derive(Copy) pub struct QuestionForm { pub view: mac.Obj }
+@derive(Copy) pub struct QuestionForm { pub view: mac.Of<mac.NSView> }
 priv struct QuestionFormState { thread: str, question: model.Question, fields: Vec<QuestionControls>, changed: mac.Call = mac.Call {} }
 /// The options in their order, then one for own words where the question allows them.
-priv struct QuestionControls { options: Vec<mac.Obj>, words: Option<mac.Obj> }
+priv struct QuestionControls { options: Vec<mac.Of<mac.NSButton>>, words: Option<mac.Of<mac.NSTextField>> }
 
 const QUESTION_WIDTH: f64 = 420.0
 const TALLEST_QUESTION: f64 = 400.0
 
 /// Asks in a sheet of `window`. The answer counts only while the same question still waits.
-fn answer_question(conversations: ConversationModel, window: mac.Obj, thread: str, question: model.Question) needs { mac.UI } {
+fn answer_question(conversations: ConversationModel, window: mac.Of<mac.NSWindow>, thread: str, question: model.Question) needs { mac.UI } {
     let form = QuestionForm.new(question, thread)
     let alert = mac.NSAlert.make()
     alert.set_message_text(if question.fields.len() == 1 { "Answer this question" } else { "Answer these questions" })
@@ -51,14 +51,13 @@ pub fn QuestionForm.new(question: model.Question, thread: str) -> QuestionForm n
     form
 }
 /// Radio buttons in one view belong together, so each question has a view of its own.
-priv fn QuestionForm.lay_out(form: QuestionForm, part: mac.Obj, field: model.QuestionField) -> (QuestionControls, f64) needs { mac.UI } {
+priv fn QuestionForm.lay_out(form: QuestionForm, part: mac.Of<mac.NSView>, field: model.QuestionField) -> (QuestionControls, f64) needs { mac.UI } {
     let gray = mac.NSColor.secondary_label_color()
     let y = 0.0
     if model.has_message(field.header) { y = put_text(part, field.header, 11.0, gray, 0.0, y) + 2.0 }
     y = put_text(part, field.text, 13.0, mac.NSColor.label_color(), 0.0, y) + 6.0
     let controls = QuestionControls { options: [], words: .None }
-    let press = mac.Do.object() { _sender => form.pressed() }
-    let pressed = form.view.call_object(move press)
+    let pressed = form.view.call(mac.Do.run() { => form.pressed() })
     for option in field.options {
         y = controls.add_radio(part, option.label, pressed, y)
         if model.has_message(option.description) { y = put_text(part, option.description, 11.0, gray, 20.0, y) + 4.0 }
@@ -68,7 +67,7 @@ priv fn QuestionForm.lay_out(form: QuestionForm, part: mac.Obj, field: model.Que
     let words = mac.NSTextField.text_field_with_string("")
     words.set_placeholder_string("Type an answer")
     words.set_accessibility_label(field.text)
-    words.set_delegate(.Some(form.view))
+    words.set_delegate(.Some(form.view.any()))
     if words.cell() is .Some(cell) {
         cell.set_wraps(true)
         cell.set_scrollable(false)
@@ -79,7 +78,7 @@ priv fn QuestionForm.lay_out(form: QuestionForm, part: mac.Obj, field: model.Que
     controls.words = .Some(words)
     (move controls, y + 54.0)
 }
-priv fn put_text(part: mac.Obj, text: str, size: f64, color: mac.Obj, x: f64, y: f64) -> f64 needs { mac.UI } {
+priv fn put_text(part: mac.Of<mac.NSView>, text: str, size: f64, color: mac.Of<mac.NSColor>, x: f64, y: f64) -> f64 needs { mac.UI } {
     let label = mac.NSTextField.wrapping_label_with_string(text)
     label.set_font(.Some(kit.font(size, mac.NSFontWeightRegular())))
     label.set_text_color(.Some(color))
@@ -88,9 +87,9 @@ priv fn put_text(part: mac.Obj, text: str, size: f64, color: mac.Obj, x: f64, y:
     kit.place(label, x, y, QUESTION_WIDTH - x, height)
     y + height
 }
-priv fn QuestionControls.add_radio(mut c: QuestionControls, part: mac.Obj, title: str, pressed: mac.CallObject, y: f64) -> f64 needs { mac.UI } {
+priv fn QuestionControls.add_radio(mut c: QuestionControls, part: mac.Of<mac.NSView>, title: str, pressed: mac.Call, y: f64) -> f64 needs { mac.UI } {
     let radio = mac.NSButton.radio_button_with_title_target_action(title, .None, .None)
-    radio.on_action(mac.Do.object() { sender => pressed.run(sender) })
+    radio.on_action(mac.Do.run() { => pressed.run() })
     if radio.cell() is .Some(cell) { cell.set_line_break_mode(mac.NSLineBreakByTruncatingTail) }
     radio.set_tool_tip(title)
     part.add_subview(radio)
@@ -98,24 +97,26 @@ priv fn QuestionControls.add_radio(mut c: QuestionControls, part: mac.Obj, title
     c.options.push(radio)
     y + 22.0
 }
-priv fn question_form_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCQuestionForm") is .Some(k) { return k }
+priv fn question_form_class() -> mac.ClassOf<mac.NSView> needs { mac.UI } {
+    if mac.known(c"LCQuestionForm", mac.NSView.class_()) is .Some(k) { return k }
     let c = kit.surface_def(c"LCQuestionForm")
     c.adopt(c"NSTextFieldDelegate")
-    c.on(c"controlTextDidChange:", mac.On.object() { this, note => (QuestionForm { view: this }).typed(note.object()) })
+    c.on_control_text_did_change(mac.OnView.control_text_did_change() { this, note =>
+        if note.object() is .Some(sender) && sender.cast(mac.NSTextField.class_()) is .Some(words) { QuestionForm { view: this }.typed(words) }
+    })
     c.done()
 }
 
-priv fn QuestionForm.me(f: QuestionForm) -> mac.Ref<QuestionFormState> needs { mac.UI } { f.view.me<QuestionFormState>() }
+priv fn QuestionForm.me(f: QuestionForm) -> mac.Ref<QuestionFormState> needs { mac.UI } { f.view.me() }
 pub fn QuestionForm.on_change(f: QuestionForm, move b: objc.ObjcBlock<fn() -> ()>) needs { mac.UI } {
     let call = f.view.call(move b)
     f.me().edit { s => s.changed = call }
 }
 priv fn QuestionForm.pressed(f: QuestionForm) needs { mac.UI } { f.me().read({ s => s.changed }).run() }
 /// Typing chooses the person's own words.
-priv fn QuestionForm.typed(f: QuestionForm, words: Option<mac.Obj>) needs { mac.UI } {
+priv fn QuestionForm.typed(f: QuestionForm, words: mac.Of<mac.NSTextField>) needs { mac.UI } {
     for field in f.me().read({ s => s.fields.clone() }) {
-        if field.words != words || field.options.is_empty() { continue }
+        if field.words != .Some(words) || field.options.is_empty() { continue }
         for i in 0..field.options.len() { field.options[i].set_state(if i + 1 == field.options.len() { mac.NSControlStateValueOn } else { mac.NSControlStateValueOff }) }
     }
     f.pressed()
@@ -136,14 +137,14 @@ priv fn QuestionControls.answer(c: QuestionControls, field: model.QuestionField)
 }
 
 /// The form for a sheet. A long one scrolls.
-priv fn QuestionForm.scrolling(f: QuestionForm) -> mac.Obj needs { mac.UI } {
+priv fn QuestionForm.scrolling(f: QuestionForm) -> mac.Of<mac.NSView> needs { mac.UI } {
     let height = f.view.frame().size.height
     if height <= TALLEST_QUESTION { return f.view }
     let area = mac.NSScrollView.init_with_frame(mac.rect(0.0, 0.0, QUESTION_WIDTH + 16.0, TALLEST_QUESTION))
     area.set_has_vertical_scroller(true)
     area.set_draws_background(false)
     area.set_document_view(.Some(f.view))
-    area
+    area.as_view()
 }
 
 priv fn a_form_reads_its_answers() -> bool needs { mac.UI } {
@@ -160,7 +161,7 @@ priv fn a_form_reads_its_answers() -> bool needs { mac.UI } {
     if form.answers() != ["Detailed", "Everyone"] || !form.is_complete() || changes.get() != 1 { return false }
     // Typing picks the last option, and only that.
     own.set_string_value("Short")
-    form.typed(.Some(own))
+    form.typed(own)
     form.answers() == ["Short", "Everyone"] && changes.get() == 2
 }
 test "A question's form reads the picked option or the person's own words" { provide { std.Unsafe } { provide { mac.Live } { assert a_form_reads_its_answers() } } }

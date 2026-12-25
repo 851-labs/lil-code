@@ -1,10 +1,40 @@
 /// Objects, text and view state.
 namespace mac
 
-/// Any Objective-C object. Views, colors, events and Core Graphics references are all `Obj`.
+/// An object of class `C`, such as `Of<NSButton>`. It has the methods of that class and of the classes above it.
+/// Pass it where a parent class is expected. Where a value has exactly one type, as in a field, a list or an
+/// optional argument, go up with `as_view()` and its like, or with `any()`.
+///
+/// It is an address: it doesn't keep the object alive.
 @derive(Copy, Eq, Hash)
 @repr(transparent)
-pub struct Obj { priv raw: u64 }
+pub struct Of<C> { priv raw: u64 }
+/// The class of an object we know nothing about. Find out more with `cast`.
+@derive(Copy) pub struct Any {}
+/// A class itself, which `make` and `define` take.
+@derive(Copy, Eq)
+@repr(transparent)
+pub struct ClassOf<C> { priv raw: u64 }
+
+/// What the raw calls take and return. It has no class, so nothing outside this package can make one.
+@derive(Copy, Eq, Hash)
+@repr(transparent)
+struct Obj { priv raw: u64 }
+
+fn typed<C>(o: Obj) -> Of<C> { Of<C> { raw: o.raw } }
+fn typed_maybe<C>(o: Option<Obj>) -> Option<Of<C>> { match o { .Some(v) => .Some(typed<C>(v)), .None => .None } }
+fn class_of<C>(o: Obj) -> ClassOf<C> { ClassOf<C> { raw: o.raw } }
+fn class_maybe<C>(o: Option<Obj>) -> Option<ClassOf<C>> { match o { .Some(v) => .Some(class_of<C>(v)), .None => .None } }
+fn or_nil<C>(o: Option<Of<C>>) -> Option<Obj> { match o { .Some(v) => .Some(v.obj()), .None => .None } }
+fn class_or_nil<C>(o: Option<ClassOf<C>>) -> Option<Obj> { match o { .Some(v) => .Some(v.obj()), .None => .None } }
+fn Of.obj<C>(o: Of<C>) -> Obj { Obj { raw: o.raw } }
+fn ClassOf.obj<C>(c: ClassOf<C>) -> Obj { Obj { raw: c.raw } }
+
+/// The same object, with its class forgotten.
+pub fn Of.any<C>(o: Of<C>) -> Of<Any> { Of<Any> { raw: o.raw } }
+/// The object as a `class`, if it is one. AppKit looks at the object itself.
+pub fn Of.cast<C, D>(o: Of<C>, class: ClassOf<D>) -> Option<Of<D>> needs { Kit } { if o.is_a(class) { .Some(Of<D> { raw: o.raw }) } else { .None } }
+pub fn Of.is_a<C, D>(o: Of<C>, class: ClassOf<D>) -> bool needs { Kit } { Kit.is_kind(o.obj(), class.obj()) }
 
 @derive(Copy, Eq) @repr(C) pub struct NSRange { pub location: u64, pub length: u64 }
 @derive(Copy) @repr(C) pub struct NSEdgeInsets { pub top: f64, pub left: f64, pub bottom: f64, pub right: f64 }
@@ -13,7 +43,7 @@ pub struct Obj { priv raw: u64 }
 @derive(Copy) @repr(C) pub struct CAFrameRateRange { pub minimum: f32, pub maximum: f32, pub preferred: f32 }
 
 /// `main` writes `provide { std.Unsafe, mac.Live } { … }`.
-pub bundle Live = { Kit, Super, On, OnText, Do, Fire, Metal, Background, Loader, objc.Runtime }
+pub bundle Live = { Kit, Parent, Bodies, OnText, Do, Fire, Metal, Background, Spoken, Loader, objc.Runtime }
 /// What a function that touches AppKit needs.
 pub bundle UI = { Live, std.Unsafe }
 
@@ -22,40 +52,27 @@ pub fn size(w: f64, h: f64) -> objc.CgSize { objc.CgSize.new(w, h) }
 pub fn point(x: f64, y: f64) -> objc.CgPoint { objc.CgPoint.new(x, y) }
 
 priv fn utf8_string(s: str) -> Obj needs { Kit } { Kit.cf_string(0, s, 0x08000100, false) }
+fn nsstring(s: str) -> Obj needs { Kit } { Kit.autorelease(utf8_string(s)) }
+fn text_or_nil(s: str) -> Option<Obj> needs { Kit } { if s.is_empty() { .None } else { .Some(nsstring(s)) } }
+fn text_of(o: Obj) -> str needs { Kit } { if o.raw == 0 { "" } else { Kit.utf8(o).to_str() ?? "" } }
+fn text_maybe(o: Option<Obj>) -> str needs { Kit } { match o { .Some(v) => text_of(v), .None => "" } }
 
 /// An `NSString` for `s`, owned by the current autorelease pool.
-pub fn ns(s: str) -> Obj needs { Kit } { Kit.autorelease(utf8_string(s)) }
-/// The same, with nil for an empty text.
-pub fn ns_maybe(s: str) -> Option<Obj> needs { Kit } { if s.is_empty() { .None } else { .Some(ns(s)) } }
-/// The text of an `NSString`; empty for nil.
-pub fn text(o: Obj) -> str needs { Kit } { if o.raw == 0 { "" } else { Kit.utf8(o).to_str() ?? "" } }
-pub fn text_maybe(o: Option<Obj>) -> str needs { Kit } { match o { .Some(v) => text(v), .None => "" } }
+pub fn ns(s: str) -> Of<NSString> needs { Kit } { typed(nsstring(s)) }
+/// The text of an `NSString`.
+pub fn text(o: Of<NSString>) -> str needs { Kit } { text_of(o.obj()) }
 
 /// The object's address, for logs and as a map key.
-pub fn Obj.address(o: Obj) -> u64 { o.raw }
-pub fn Obj.is_a(o: Obj, class: Obj) -> bool needs { Kit } { Kit.is_kind(o, class) }
+pub fn Of.address<C>(o: Of<C>) -> u64 { o.raw }
 /// Keeps `child` alive for as long as `o` lives.
-pub fn Obj.own(o: Obj, child: Obj) needs { Kit } { Kit.associate(o, child.raw, child, 1) }
+pub fn Of.own<C, D>(o: Of<C>, child: Of<D>) needs { Kit } { Kit.associate(o.obj(), child.raw, child.obj(), 1) }
 /// Lets go of what `own` kept.
-pub fn Obj.disown(o: Obj, child: Obj) needs { Kit } { Kit.dissociate(o, child.raw, .None, 1) }
-
-pub fn array(items: Vec<Obj>) -> Obj needs { Kit } {
-    let a = NSMutableArray.make()
-    for x in items { Kit.array_add(a, x) }
-    a
-}
-/// The objects of an `NSArray`.
-pub fn list(a: Obj) -> Vec<Obj> needs { Kit } {
-    let out: Vec<Obj> = []
-    if a.raw == 0 { return out }
-    for i in 0..Kit.array_count(a) { out.push(Kit.array_at(a, i)) }
-    out
-}
-pub fn dict(pairs: Vec<(Obj, Obj)>) -> Obj needs { Kit } {
-    let d = NSMutableDictionary.make()
-    for p in pairs { Kit.dict_set(d, p.1, p.0) }
-    d
-}
+pub fn Of.disown<C, D>(o: Of<C>, child: Of<D>) needs { Kit } { Kit.dissociate(o.obj(), child.raw, .None, 1) }
+/// Keeps the object until a matching `release`.
+pub fn Of.retain<C>(o: Of<C>) -> Of<C> needs { Kit } { typed(Kit.retain(o.obj())) }
+pub fn Of.release<C>(o: Of<C>) needs { Kit } { Kit.release(o.obj()) }
+/// Keeps the object until the current event ends, for work that may drop its last owner.
+pub fn Of.linger<C>(o: Of<C>) needs { Kit } { let _ = Kit.autorelease(Kit.retain(o.obj())) }
 
 /// A shared handle to state that several callbacks read and change.
 ///
@@ -83,37 +100,42 @@ pub fn Ref.drop<T: std.Storable>(r: Ref<T>) { let _ = std.hot.try_box_drop<T>(r.
 const STATE_KEY: u64 = 0x4c43_0001
 
 /// Gives a view its state. The state is freed with the view.
-pub fn Obj.put<T: std.Storable>(o: Obj, move value: T) -> Ref<T> needs { UI } {
+pub fn Of.put<C, T: std.Storable>(o: Of<C>, move value: T) -> Ref<T> needs { UI } {
     let r = Ref.new<T>(move value)
-    o.hold<T>(r)
-    Kit.associate(o, STATE_KEY, Kit.number(NSNumber.class_(), r.raw), 1)
+    o.hold(r)
+    Kit.associate(o.obj(), STATE_KEY, Kit.number(Kit.c_NSNumber(), r.raw), 1)
     r
 }
-/// The state `put` gave this view.
-pub fn Obj.me<T: std.Storable>(o: Obj) -> Ref<T> needs { UI } {
-    match Kit.associated(o, STATE_KEY) { .Some(n) => Ref<T> { raw: Kit.number_value(n) }, .None => Ref<T> { raw: 0 } }
+/// The state that `put` gave this view: `let state: mac.Ref<RowState> = row.me()`. Reading it as another type stops
+/// the program, so give each view one private function that names the type.
+pub fn Of.me<C, T: std.Storable>(o: Of<C>) -> Ref<T> needs { UI } {
+    match Kit.associated(o.obj(), STATE_KEY) { .Some(n) => Ref<T> { raw: Kit.number_value(n) }, .None => Ref<T> { raw: 0 } }
 }
-pub fn Obj.has_me(o: Obj) -> bool needs { UI } { Kit.associated(o, STATE_KEY).is_some() }
+/// `me` where nothing else names the type: `mac.state<RowState>(row.any()).get()`.
+pub fn state<T: std.Storable>(o: Of<Any>) -> Ref<T> needs { UI } { o.me() }
+pub fn Of.has_me<C>(o: Of<C>) -> bool needs { UI } { Kit.associated(o.obj(), STATE_KEY).is_some() }
 /// Frees `r` when `o` goes away.
-pub fn Obj.hold<T: std.Storable>(o: Obj, r: Ref<T>) needs { UI } {
-    let keeper = Kit.autorelease(Kit.init(Kit.alloc(keeper_class())))
+pub fn Of.hold<C, T: std.Storable>(o: Of<C>, r: Ref<T>) needs { UI } {
+    let keeper = make(keeper_class())
     let free = block_object(Do.run() { => r.drop() })
-    Kit.associate(keeper, STATE_KEY, free, 1)
+    Kit.associate(keeper.obj(), STATE_KEY, free, 1)
     Kit.release(free)
     o.own(keeper)
 }
-priv fn keeper_class() -> Obj needs { UI } {
-    if known(c"LCKeeper") is .Some(k) { return k }
+priv fn keeper_class() -> ClassOf<NSObject> needs { UI } {
+    if known(c"LCKeeper", NSObject.class_()) is .Some(k) { return k }
     let c = define(c"LCKeeper", NSObject.class_())
     let own = c.own
-    c.on(c"dealloc", On.run() { this =>
-        if Kit.associated(this, STATE_KEY) is .Some(b) { Fire.run(block_code(b), b) }
+    c.on_dealloc(OnObject.dealloc() { this =>
+        if Kit.associated(this.obj(), STATE_KEY) is .Some(b) { Fire.run(block_code(b), b) }
         Super.dealloc(this, own)
     })
     c.done()
 }
+
+/// The name of one object that can be kept on another, and its class. Declare it once as a constant:
+/// `const HEADER: mac.Key<mac.NSView> = mac.Key<mac.NSView> { name: c"header" }`.
+pub struct Key<C> { pub name: std.ffi.CStr }
 /// Keeps one named object on `o`, or clears it. Use it for a class that has no state of its own.
-pub fn Obj.set_extra(o: Obj, name: std.ffi.CStr, value: Option<Obj>) needs { UI } { Kit.associate_maybe(o, objc.Runtime.sel_register(name), value, 1) }
-pub fn Obj.extra(o: Obj, name: std.ffi.CStr) -> Option<Obj> needs { UI } { Kit.associated_named(o, objc.Runtime.sel_register(name)) }
-/// A boxed number, for layer animations and gradients.
-pub fn number(n: f64) -> Obj needs { Kit } { NSNumber.number_with_double(n) }
+pub fn Of.set_extra<C, D>(o: Of<C>, key: Key<D>, value: Option<Of<D>>) needs { UI } { Kit.associate_maybe(o.obj(), objc.Runtime.sel_register(key.name), or_nil(value), 1) }
+pub fn Of.extra<C, D>(o: Of<C>, key: Key<D>) -> Option<Of<D>> needs { UI } { typed_maybe<D>(Kit.associated_named(o.obj(), objc.Runtime.sel_register(key.name))) }

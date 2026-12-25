@@ -5,13 +5,13 @@ namespace client
 pub const REPLY_LINE_SPACING: f64 = 7.0
 
 pub struct ReplyFont {}
-pub fn ReplyFont.body() -> mac.Obj needs { mac.UI } { mac.NSFont.preferred_font_for_text_style_options(mac.NSFontTextStyleBody(), mac.NSDictionary.make()) }
+pub fn ReplyFont.body() -> mac.Of<mac.NSFont> needs { mac.UI } { mac.NSFont.preferred_font_for_text_style_options(mac.NSFontTextStyleBody(), mac.NSDictionary.make()) }
 priv fn body_size() -> f64 needs { mac.UI } { ReplyFont.body().point_size() }
-pub fn ReplyFont.table_heading() -> mac.Obj needs { mac.UI } { kit.font(body_size(), mac.NSFontWeightSemibold()) }
-pub fn ReplyFont.code() -> mac.Obj needs { mac.UI } { mac.NSFont.monospaced_system_font_of_size_weight(body_size(), mac.NSFontWeightRegular()) }
-pub fn ReplyFont.filename() -> mac.Obj needs { mac.UI } { kit.font(body_size(), mac.NSFontWeightMedium()) }
+pub fn ReplyFont.table_heading() -> mac.Of<mac.NSFont> needs { mac.UI } { kit.font(body_size(), mac.NSFontWeightSemibold()) }
+pub fn ReplyFont.code() -> mac.Of<mac.NSFont> needs { mac.UI } { mac.NSFont.monospaced_system_font_of_size_weight(body_size(), mac.NSFontWeightRegular()) }
+pub fn ReplyFont.filename() -> mac.Of<mac.NSFont> needs { mac.UI } { kit.font(body_size(), mac.NSFontWeightMedium()) }
 /// Keeps the hierarchy relative to the surrounding reply, even at a larger body size.
-pub fn ReplyFont.heading(level: u64) -> mac.Obj needs { mac.UI } {
+pub fn ReplyFont.heading(level: u64) -> mac.Of<mac.NSFont> needs { mac.UI } {
     let extra: f64 = match level {
         1 => 6.0
         2 => 3.0
@@ -23,42 +23,42 @@ pub fn ReplyFont.heading(level: u64) -> mac.Obj needs { mac.UI } {
 }
 
 /// Attributes for a run of text.
-pub fn text_attributes(font: mac.Obj, color: mac.Obj, style: mac.Obj) -> mac.Obj needs { mac.UI } {
+pub fn text_attributes<S: mac.IsNSParagraphStyle>(font: mac.Of<mac.NSFont>, color: mac.Of<mac.NSColor>, style: mac.Of<S>) -> mac.Of<mac.NSDictionary> needs { mac.UI } {
     mac.dict([
-        (mac.ns(mac.NSFontAttributeName()), font),
-        (mac.ns(mac.NSForegroundColorAttributeName()), color),
-        (mac.ns(mac.NSParagraphStyleAttributeName()), style),
+        (mac.ns(mac.NSFontAttributeName()), font.any()),
+        (mac.ns(mac.NSForegroundColorAttributeName()), color.any()),
+        (mac.ns(mac.NSParagraphStyleAttributeName()), style.any()),
     ])
 }
 
 pub struct Typeset {}
 /// Prose in one color.
-pub fn Typeset.text(string: str, color: mac.Obj) -> mac.Obj needs { mac.UI } {
+pub fn Typeset.text(string: str, color: mac.Of<mac.NSColor>) -> mac.Of<mac.NSMutableAttributedString> needs { mac.UI } {
     let style = mac.NSMutableParagraphStyle.make()
     style.set_line_spacing(REPLY_LINE_SPACING)
     mac.NSMutableAttributedString.init_with_string_attributes(string, .Some(text_attributes(ReplyFont.body(), color, style)))
 }
 /// Prose in the text color.
-pub fn Typeset.body(string: str) -> mac.Obj needs { mac.UI } { Typeset.text(string, mac.NSColor.text_color()) }
+pub fn Typeset.body(string: str) -> mac.Of<mac.NSMutableAttributedString> needs { mac.UI } { Typeset.text(string, mac.NSColor.text_color()) }
 /// Code or tool output in one color.
-pub fn Typeset.mono(string: str, color: mac.Obj) -> mac.Obj needs { mac.UI } {
+pub fn Typeset.mono(string: str, color: mac.Of<mac.NSColor>) -> mac.Of<mac.NSMutableAttributedString> needs { mac.UI } {
     let style = mac.NSMutableParagraphStyle.make()
     style.set_minimum_line_height(20.0)
     mac.NSMutableAttributedString.init_with_string_attributes(string, .Some(text_attributes(ReplyFont.code(), color, style)))
 }
 /// Source with colors for its language. A language we don't know stays plain.
-pub fn Typeset.code(source: str, language: str) -> mac.Obj needs { mac.UI } {
+pub fn Typeset.code(source: str, language: str) -> mac.Of<mac.NSMutableAttributedString> needs { mac.UI } {
     let result = Typeset.mono(source, mac.NSColor.text_color())
     color_code(result, text.highlight(source, language))
     result
 }
 /// A raw reply, with colors only inside its code fences.
-pub fn Typeset.reply(source: str) -> mac.Obj needs { mac.UI } {
+pub fn Typeset.reply(source: str) -> mac.Of<mac.NSMutableAttributedString> needs { mac.UI } {
     let result = Typeset.body(source)
     color_code(result, text.highlight_fences(source))
     result
 }
-priv fn color_code(result: mac.Obj, spans: Vec<text.Highlight>) needs { mac.UI } {
+priv fn color_code(result: mac.Of<mac.NSMutableAttributedString>, spans: Vec<text.Highlight>) needs { mac.UI } {
     if spans.len() == 0 { return }
     result.begin_editing()
     for span in spans {
@@ -76,8 +76,8 @@ priv fn color_code(result: mac.Obj, spans: Vec<text.Highlight>) needs { mac.UI }
     result.end_editing()
 }
 /// The size `value` needs when it wraps at `width`.
-pub fn Typeset.size(value: mac.Obj, width: f64) -> objc.CgSize needs { mac.UI } {
-    let options = mac.NSStringDrawingUsesLineFragmentOrigin | mac.NSStringDrawingUsesFontLeading
+pub fn Typeset.size<A: mac.IsNSAttributedString>(value: mac.Of<A>, width: f64) -> objc.CgSize needs { mac.UI } {
+    let options = mac.NSStringDrawingUsesLineFragmentOrigin.with(mac.NSStringDrawingUsesFontLeading)
     let rect = value.bounding_rect_with_size_options_context(mac.size(width.max(1.0), std.f64.MAX), options, .None)
     mac.size(rect.size.width.ceil() + 1.0, rect.size.height.ceil() + 3.0)
 }

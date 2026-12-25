@@ -35,7 +35,7 @@ fn AccountSetupPanel.confirm_stop(p: AccountSetupPanel) needs { mac.UI } {
 }
 /// Whether this is still the offer that the window shows. A new selection withdraws it.
 priv fn AccountSetupPanel.stands(p: AccountSetupPanel, offer: u64) -> bool needs { mac.UI } { !p.is_closed() && offer != 0 && p.me().read({ s => s.offer }) == offer }
-priv fn stop_alert() -> mac.Obj needs { mac.UI } {
+priv fn stop_alert() -> mac.Of<mac.NSAlert> needs { mac.UI } {
     let alert = mac.NSAlert.make()
     alert.set_message_text("Stop the local server?")
     alert.set_informative_text("$APP_NAME will save your drafts and disconnect all windows using this server. It can stop only while idle. Choose Connect afterward to start the bundled server.")
@@ -61,18 +61,18 @@ fn AccountSetupPanel.pick(p: AccountSetupPanel) needs { mac.UI } {
     picker.set_shows_hidden_files(true)
     p.host.begin_panel(p.window(), picker, mac.Do.index() { response =>
         if response != mac.NSModalResponseOK { return }
-        if picker.url() is .Some(chosen) { setup.send(.Executable { provider, path: mac.text_maybe(chosen.path()) }) }
+        if picker.url() is .Some(chosen) { setup.send(.Executable { provider, path: chosen.nsurl_path() }) }
     })
 }
 
-/// Asks for an API key. `reply` gets it as an `NSString`, or an empty one if the person cancels.
-pub fn AccountSetupPanel.ask_for_key(p: AccountSetupPanel, name: str, move reply: objc.ObjcBlock<fn(mac.Obj) -> ()>) needs { mac.UI } {
-    let answer = p.host.call_object(move reply)
+/// Asks for an API key. `reply` gets it, or an empty text if the person cancels.
+pub fn AccountSetupPanel.ask_for_key(p: AccountSetupPanel, name: str, move reply: objc.ObjcBlock<fn(mac.Of<mac.NSString>) -> ()>) needs { mac.UI } {
+    let answer = p.host.call_text(move reply)
     let .Some(setup) = p.setup() else { return }
     if p.is_closed() || p.me().get().key_sheet.is_some() { return }
-    let sheet = KeyAccountSheet.new(setup.state().provider, name, mac.Do.object() { key =>
+    let sheet = KeyAccountSheet.new(setup.state().provider, name, mac.Do.text() { key =>
         p.drop_key_sheet()
-        if !p.is_closed() { answer.run(key) }
+        if !p.is_closed() { answer.run(mac.text(key)) }
     })
     p.host.own(sheet.host)
     p.me().edit { s => s.key_sheet = .Some(sheet) }
@@ -82,6 +82,6 @@ priv fn AccountSetupPanel.drop_key_sheet(p: AccountSetupPanel) needs { mac.UI } 
     let .Some(sheet) = p.me().get().key_sheet else { return }
     p.me().edit { s => s.key_sheet = .None }
     // Its button is still handling the click.
-    let _ = mac.Kit.autorelease(mac.Kit.retain(sheet.host))
+    sheet.host.linger()
     p.host.disown(sheet.host)
 }

@@ -2,7 +2,7 @@
 /// only shown for manual setup, API billing or a local server that has to be stopped.
 namespace client
 
-@derive(Copy) pub struct AccountSetupForm { pub view: mac.Obj }
+@derive(Copy) pub struct AccountSetupForm { pub view: mac.Of<mac.NSView> }
 struct FormState {
     setup: AccountSetupModel
     parts: FormParts
@@ -12,27 +12,27 @@ struct FormState {
     pick: mac.Call = mac.Call {}
 }
 @derive(Copy) struct FormParts {
-    material: mac.Obj
-    heading: mac.Obj
-    providers: mac.Obj
-    source: mac.Obj
-    box: mac.Obj
+    material: mac.Of<mac.NSVisualEffectView>
+    heading: mac.Of<mac.NSTextField>
+    providers: mac.Of<mac.NSSegmentedControl>
+    source: mac.Of<mac.NSTextField>
+    box: mac.Of<mac.NSBox>
     executable: SetupPathRow
-    section: mac.Obj
-    instruction: mac.Obj
-    command: mac.Obj
-    accounts: mac.Obj
-    model: mac.Obj
+    section: mac.Of<mac.NSTextField>
+    instruction: mac.Of<mac.NSTextField>
+    command: mac.Of<mac.NSTextField>
+    accounts: mac.Of<mac.NSPopUpButton>
+    model: mac.Of<mac.NSTextField>
     load: kit.ActionButton
     add_account: kit.ActionButton
-    allow: mac.Obj
-    indicator: mac.Obj
-    spinner: mac.Obj
-    status: mac.Obj
+    allow: mac.Of<mac.NSButton>
+    indicator: mac.Of<mac.NSImageView>
+    spinner: mac.Of<mac.NSProgressIndicator>
+    status: mac.Of<mac.NSTextField>
     back: kit.ActionButton
     stop: kit.ActionButton
     connect: kit.ActionButton
-    mark: mac.Obj
+    mark: mac.Of<mac.NSImageView>
     sign_in: kit.ActionButton
     cancel_sign_in: kit.ActionButton
     copy_login: kit.ActionButton
@@ -47,16 +47,18 @@ pub fn AccountSetupForm.new(setup: AccountSetupModel) -> AccountSetupForm needs 
     f.view.own(setup.owner())
     p.box.set_content_view(.Some(p.executable.view))
     kit.add(f.view, [
-        p.material, p.heading, p.providers, p.source, p.box, p.section, p.instruction, p.command, p.accounts, p.load.view, p.add_account.view
-        p.allow, p.indicator, p.spinner, p.status, p.back.view, p.stop.view, p.connect.view, p.mark, p.sign_in.view, p.cancel_sign_in.view
-        p.copy_login.view, p.install_guide.view, p.model
+        p.material.as_view(), p.heading.as_view(), p.providers.as_view(), p.source.as_view(), p.box.as_view(), p.section.as_view()
+        p.instruction.as_view(), p.command.as_view(), p.accounts.as_view(), p.load.view.as_view(), p.add_account.view.as_view()
+        p.allow.as_view(), p.indicator.as_view(), p.spinner.as_view(), p.status.as_view(), p.back.view.as_view(), p.stop.view.as_view()
+        p.connect.view.as_view(), p.mark.as_view(), p.sign_in.view.as_view(), p.cancel_sign_in.view.as_view(), p.copy_login.view.as_view()
+        p.install_guide.view.as_view(), p.model.as_view()
     ])
     f.listen(p)
     f.render()
-    kit.on_layout(f.view, mac.Do.object() { this => AccountSetupForm { view: this }.arrange() })
+    kit.on_layout(f.view, mac.Do.view() { this => AccountSetupForm { view: this }.arrange() })
     f
 }
-fn AccountSetupForm.me(f: AccountSetupForm) -> mac.Ref<FormState> needs { mac.UI } { f.view.me<FormState>() }
+fn AccountSetupForm.me(f: AccountSetupForm) -> mac.Ref<FormState> needs { mac.UI } { f.view.me() }
 fn AccountSetupForm.parts(f: AccountSetupForm) -> FormParts needs { mac.UI } { f.me().get().parts }
 
 /// Runs when a person wants to choose the executable of the shown provider.
@@ -65,15 +67,15 @@ pub fn AccountSetupForm.on_pick(f: AccountSetupForm, move b: objc.ObjcBlock<fn()
     f.me().edit { s => s.pick = call }
 }
 /// Runs when a person wants to stop the local server.
-pub fn AccountSetupForm.on_stop(f: AccountSetupForm, move b: objc.ObjcBlock<fn(mac.Obj) -> ()>) needs { mac.UI } { f.parts().stop.on_press(move b) }
+pub fn AccountSetupForm.on_stop(f: AccountSetupForm, move b: objc.ObjcBlock<fn() -> ()>) needs { mac.UI } { f.parts().stop.on_press(move b) }
 
 /// Where the keyboard starts.
-pub fn AccountSetupForm.first_responder(f: AccountSetupForm) -> mac.Obj needs { mac.UI } {
+pub fn AccountSetupForm.first_responder(f: AccountSetupForm) -> mac.Of<mac.NSView> needs { mac.UI } {
     let p = f.parts()
-    if p.cancel_sign_in.view.is_enabled() { return p.cancel_sign_in.view }
-    if !f.me().get().login.is_empty() { return p.sign_in.view }
-    if p.accounts.is_enabled() && p.accounts.index_of_selected_item() == 0 { return p.accounts }
-    p.providers
+    if p.cancel_sign_in.view.is_enabled() { return p.cancel_sign_in.view.as_view() }
+    if !f.me().get().login.is_empty() { return p.sign_in.view.as_view() }
+    if p.accounts.is_enabled() && p.accounts.index_of_selected_item() == 0 { return p.accounts.as_view() }
+    p.providers.as_view()
 }
 
 priv fn large(text: str, icon: str, role: kit.ButtonRole) -> kit.ActionButton needs { mac.UI } {
@@ -125,23 +127,23 @@ priv fn make_parts() -> FormParts needs { mac.UI } {
     p.model.set_accessibility_label("OpenCode model, starting with openai slash")
     p.accounts.set_accessibility_label("Codex API account")
     p.indicator.set_accessibility_element(false)
-    p.spinner.set_style(mac.NSProgressIndicatorStyleSpinning.to_i64())
+    p.spinner.ns_progress_indicator_set_style(mac.NSProgressIndicatorStyleSpinning)
     p.spinner.set_control_size(mac.NSControlSizeSmall)
     p.spinner.set_displayed_when_stopped(false)
     p
 }
-priv fn backdrop() -> mac.Obj needs { mac.UI } {
+priv fn backdrop() -> mac.Of<mac.NSVisualEffectView> needs { mac.UI } {
     let view = mac.make_view(mac.NSVisualEffectView.class_())
     view.set_material(mac.NSVisualEffectMaterialWindowBackground)
     view.set_blending_mode(mac.NSVisualEffectBlendingModeBehindWindow)
-    view.set_state(mac.NSVisualEffectStateActive)
+    view.ns_visual_effect_view_set_state(mac.NSVisualEffectStateActive)
     view
 }
-priv fn setup_form_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCAccountSetupForm") is .Some(k) { return k }
+priv fn setup_form_class() -> mac.ClassOf<mac.NSView> needs { mac.UI } {
+    if mac.known(c"LCAccountSetupForm", mac.NSView.class_()) is .Some(k) { return k }
     let c = kit.surface_def(c"LCAccountSetupForm")
     c.adopt(c"NSTextFieldDelegate")
-    c.on(c"controlTextDidChange:", mac.On.object() { this, _note =>
+    c.on_control_text_did_change(mac.OnView.control_text_did_change() { this, _note =>
         let f = AccountSetupForm { view: this }
         f.me().get().setup.send(.Model(f.parts().model.string_value()))
     })
@@ -151,26 +153,26 @@ priv fn setup_form_class() -> mac.Obj needs { mac.UI } {
 priv fn AccountSetupForm.listen(f: AccountSetupForm, p: FormParts) needs { mac.UI } {
     let setup = f.me().get().setup
     let row = p.executable.parts()
-    p.model.set_delegate(.Some(f.view))
-    p.providers.on_action(mac.Do.object() { sender =>
-        let chosen = sender.selected_segment()
+    p.model.set_delegate(.Some(f.view.any()))
+    p.providers.on_action(mac.Do.run() { =>
+        let chosen = p.providers.selected_segment()
         if chosen >= 0 { setup.send(model.SetupMethod.all()[chosen.to_u64()].action()) }
     })
-    p.accounts.on_action(mac.Do.object() { sender =>
-        let chosen = sender.index_of_selected_item()
+    p.accounts.on_action(mac.Do.run() { =>
+        let chosen = p.accounts.index_of_selected_item()
         setup.send(.Account(if chosen < 1 { "" } else { f.me().get().listed[chosen.to_u64() - 1].id.clone() }))
     })
-    p.allow.on_action(mac.Do.object() { sender => setup.send(.Allow(sender.state() == mac.NSControlStateValueOn)) })
-    row.choose.on_press(mac.Do.object() { _sender => f.me().get().pick.run() })
-    row.check.on_press(mac.Do.object() { _sender => setup.send(.CheckAgain) })
-    p.load.on_press(mac.Do.object() { _sender => setup.send(.LoadAccounts) })
-    p.add_account.on_press(mac.Do.object() { _sender => setup.send(.AddAccount) })
-    p.sign_in.on_press(mac.Do.object() { _sender => setup.send(.SignIn) })
-    p.cancel_sign_in.on_press(mac.Do.object() { _sender => setup.send(.CancelSignIn) })
-    p.install_guide.on_press(mac.Do.object() { _sender => setup.send(.InstallGuide) })
-    p.back.on_press(mac.Do.object() { _sender => setup.send(.Back) })
-    p.connect.on_press(mac.Do.object() { _sender => setup.send(.Connect) })
-    p.copy_login.on_press(mac.Do.object() { _sender => f.copy_command() })
+    p.allow.on_action(mac.Do.run() { => setup.send(.Allow(p.allow.state() == mac.NSControlStateValueOn)) })
+    row.choose.on_press(mac.Do.run() { => f.me().get().pick.run() })
+    row.check.on_press(mac.Do.run() { => setup.send(.CheckAgain) })
+    p.load.on_press(mac.Do.run() { => setup.send(.LoadAccounts) })
+    p.add_account.on_press(mac.Do.run() { => setup.send(.AddAccount) })
+    p.sign_in.on_press(mac.Do.run() { => setup.send(.SignIn) })
+    p.cancel_sign_in.on_press(mac.Do.run() { => setup.send(.CancelSignIn) })
+    p.install_guide.on_press(mac.Do.run() { => setup.send(.InstallGuide) })
+    p.back.on_press(mac.Do.run() { => setup.send(.Back) })
+    p.connect.on_press(mac.Do.run() { => setup.send(.Connect) })
+    p.copy_login.on_press(mac.Do.run() { => f.copy_command() })
 }
 priv fn AccountSetupForm.copy_command(f: AccountSetupForm) needs { mac.UI } {
     let login = f.me().get().login

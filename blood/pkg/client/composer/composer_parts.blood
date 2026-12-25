@@ -16,14 +16,15 @@ fn composer_parts() -> ComposerParts needs { mac.UI } {
         submit: kit.ActionButton.circular("arrow.up", "Send", .Standard)
     }
     kit.add(controls, [
-        p.placeholder, p.scroll, p.access.view, p.lock, p.no_project, p.identity.view, p.connecting, p.progress
-        p.engine.view, p.unavailable.view, p.submit.view
+        p.placeholder.as_view(), p.scroll.as_view(), p.access.view.as_view(), p.lock.as_view(), p.no_project.as_view()
+        p.identity.view.as_view(), p.connecting.as_view(), p.progress.as_view()
+        p.engine.view.as_view(), p.unavailable.view.as_view(), p.submit.view.as_view()
     ])
     p
 }
 
 /// Plain text, exactly as typed: nothing is replaced, corrected or underlined.
-priv fn message_editor() -> mac.Obj needs { mac.UI } {
+priv fn message_editor() -> mac.Of<mac.NSTextView> needs { mac.UI } {
     // The height comes from the layout manager. Asking for it later would swap out the text system
     // of the view, which leaks the old one.
     let editor = mac.NSTextView.init_using_text_layout_manager(false)
@@ -48,7 +49,7 @@ priv fn message_editor() -> mac.Obj needs { mac.UI } {
     editor.set_accessibility_label("Message")
     editor
 }
-priv fn glass(content: mac.Obj) -> mac.Obj needs { mac.UI } {
+priv fn glass(content: mac.Of<mac.NSView>) -> mac.Of<mac.NSGlassEffectView> needs { mac.UI } {
     let glass = mac.make_view(mac.NSGlassEffectView.class_())
     glass.set_corner_radius(24.0)
     glass.set_content_view(.Some(content))
@@ -77,27 +78,27 @@ priv fn engine_box() -> kit.ComboBox needs { mac.UI } {
     })
 }
 
-priv fn lock_image() -> mac.Obj needs { mac.UI } {
+priv fn lock_image() -> mac.Of<mac.NSImageView> needs { mac.UI } {
     let lock = mac.make_view(mac.NSImageView.class_())
     lock.set_accessibility_element(false)
     lock.set_content_tint_color(.Some(mac.NSColor.secondary_label_color()))
     lock.set_image(kit.symbol_image("lock"))
     lock
 }
-priv fn no_project_label() -> mac.Obj needs { mac.UI } {
+priv fn no_project_label() -> mac.Of<mac.NSTextField> needs { mac.UI } {
     hint(model.Access.None.name(), "Choose a project below the New Thread composer to set file access.")
 }
-priv fn connecting_label() -> mac.Obj needs { mac.UI } { hint("", "You can type now. Send when the account is ready.") }
+priv fn connecting_label() -> mac.Of<mac.NSTextField> needs { mac.UI } { hint("", "You can type now. Send when the account is ready.") }
 /// A quiet label that explains itself on hover and to VoiceOver.
-priv fn hint(text: str, help: str) -> mac.Obj needs { mac.UI } {
+priv fn hint(text: str, help: str) -> mac.Of<mac.NSTextField> needs { mac.UI } {
     let label = kit.label(text, 12.0, mac.NSColor.secondary_label_color(), mac.NSFontWeightMedium())
     label.set_tool_tip(help)
     label.set_accessibility_help(help)
     label
 }
-priv fn spinner() -> mac.Obj needs { mac.UI } {
+priv fn spinner() -> mac.Of<mac.NSProgressIndicator> needs { mac.UI } {
     let progress = mac.make_view(mac.NSProgressIndicator.class_())
-    progress.set_style(mac.NSProgressIndicatorStyleSpinning.to_i64())
+    progress.ns_progress_indicator_set_style(mac.NSProgressIndicatorStyleSpinning)
     progress.set_control_size(mac.NSControlSizeSmall)
     progress.set_displayed_when_stopped(false)
     progress.set_accessibility_element(false)

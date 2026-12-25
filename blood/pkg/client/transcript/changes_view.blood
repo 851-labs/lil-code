@@ -7,18 +7,18 @@ pub struct ChangesSelection { file_by_thread: Map<str, str> = Map.new() }
 
 /// The panel button lives in `content`, unless the window brought its own and places it itself.
 @derive(Copy) pub struct ChangesView {
-    pub view: mac.Obj
-    pub content: mac.Obj
+    pub view: mac.Of<mac.NSView>
+    pub content: mac.Of<mac.NSView>
     pub close: kit.ToolbarPanelButton
-    pub title: mac.Obj
+    pub title: mac.Of<mac.NSTextField>
     pub backdrop: kit.ToolbarBackdrop
     pub divider: kit.PanelDivider
     pub list: kit.NavigationList
-    empty: mac.Obj
-    filename: mac.Obj
-    rule: mac.Obj
+    empty: mac.Of<mac.NSTextField>
+    filename: mac.Of<mac.NSTextField>
+    rule: mac.Of<mac.NSBox>
     diff: Reading
-    patch: mac.Obj
+    patch: mac.Of<mac.NSScrollView>
 }
 struct ChangesState {
     selection: mac.Ref<ChangesSelection>
@@ -28,7 +28,7 @@ struct ChangesState {
     rows: Vec<kit.NavigationItem> = []
 }
 /// The pane keeps its own state on `view`.
-priv fn ChangesView.me(v: ChangesView) -> mac.Ref<ChangesState> needs { mac.UI } { v.content.me<ChangesState>() }
+priv fn ChangesView.me(v: ChangesView) -> mac.Ref<ChangesState> needs { mac.UI } { v.content.me() }
 
 pub fn ChangesView.make_toggle() -> kit.ToolbarPanelButton needs { mac.UI } {
     kit.ToolbarPanelButton.new("sidebar.right", Shortcut.Inspector.help("Toggle inspector"))
@@ -39,7 +39,7 @@ pub fn ChangesView.new() -> ChangesView needs { mac.UI } {
     let close = ChangesView.make_toggle()
     let v = ChangesView.sharing(selection, close)
     v.view.hold(selection)
-    v.content.add_subview(close.view)
+    v.content.add_subview(close.view.as_view())
     v
 }
 /// An inspector for a window. The window keeps `selection` and places `toggle`.
@@ -53,7 +53,7 @@ pub fn ChangesView.sharing(selection: mac.Ref<ChangesSelection>, toggle: kit.Too
         list: kit.NavigationList.new("Changed files", kit.NavigationStyle.Sidebar)
         empty: kit.label("No changes to review", 14.0, mac.NSColor.secondary_label_color(), mac.NSFontWeightRegular())
         filename: kit.label("", 13.0, mac.NSColor.label_color(), mac.NSFontWeightMedium())
-        rule: mac.make_view(mac.NSBox.class_()), patch: kit.scroll_view(diff.view, false)
+        rule: mac.make_view(mac.NSBox.class_()), patch: kit.scroll_view(diff.view.as_view(), false)
     }
     let _ = v.content.put(ChangesState { selection })
     v.view.own(v.divider.view)
@@ -61,9 +61,9 @@ pub fn ChangesView.sharing(selection: mac.Ref<ChangesSelection>, toggle: kit.Too
     v.empty.set_alignment(mac.NSTextAlignmentCenter)
     v.filename.set_line_break_mode(mac.NSLineBreakByTruncatingMiddle)
     diff.view.set_accessibility_label("File patch")
-    v.list.on_select(mac.Do.object_index() { id, _by => v.choose(mac.text(id)) })
-    kit.add(v.content, [v.empty, v.list.view, v.backdrop.view, v.title, v.filename, v.rule, v.patch])
-    kit.on_layout(v.view, mac.Do.object() { _this => v.arrange() })
+    v.list.on_select(mac.Do.text_index() { id, _by => v.choose(mac.text(id)) })
+    kit.add(v.content, [v.empty.as_view(), v.list.view.as_view(), v.backdrop.view.as_view(), v.title.as_view(), v.filename.as_view(), v.rule.as_view(), v.patch.as_view()])
+    kit.on_layout(v.view, mac.Do.view() { _this => v.arrange() })
     v.rebuild()
     v
 }
@@ -140,7 +140,7 @@ priv fn ChangesView.rebuild(v: ChangesView) needs { mac.UI } {
     let none = files.is_empty()
     v.empty.set_hidden(!none)
     v.backdrop.track(if none { .None } else { .Some(v.list.view) })
-    for part in [v.list.view, v.filename, v.rule, v.patch] { part.set_hidden(none) }
+    for part in [v.list.view.as_view(), v.filename.as_view(), v.rule.as_view(), v.patch.as_view()] { part.set_hidden(none) }
     let rows = change_rows(files)
     v.me().edit { s => s.rows = rows.clone() }
     v.display_selection()
@@ -154,10 +154,10 @@ priv fn ChangesView.display_selection(v: ChangesView) needs { mac.UI } {
     v.filename.set_tool_tip(file.path)
     v.diff.display(colored_patch(file.patch), [])
     v.diff.view.set_selected_range(mac.range(0, 0))
-    if v.patch.content_view() is .Some(clip) { clip.scroll_to_point(mac.point(0.0, 0.0)) }
+    v.patch.ns_scroll_view_content_view().scroll_to_point(mac.point(0.0, 0.0))
     v.view.set_needs_layout(true)
 }
-priv fn colored_patch(patch: str) -> mac.Obj needs { mac.UI } {
+priv fn colored_patch(patch: str) -> mac.Of<mac.NSMutableAttributedString> needs { mac.UI } {
     let result = mac.NSMutableAttributedString.make()
     let lines = patch.split("\n")
     for i in 0..lines.len() {
@@ -171,7 +171,7 @@ priv fn colored_patch(patch: str) -> mac.Obj needs { mac.UI } {
     result.add_attribute_value_range(mac.NSParagraphStyleAttributeName(), style, mac.whole(result))
     result
 }
-priv fn patch_color(line: str) -> mac.Obj needs { mac.UI } {
+priv fn patch_color(line: str) -> mac.Of<mac.NSColor> needs { mac.UI } {
     if line.starts_with("+") { return mac.NSColor.system_green_color() }
     if line.starts_with("-") { return mac.NSColor.system_red_color() }
     if line.starts_with("@") { return mac.NSColor.system_blue_color() }
@@ -190,7 +190,7 @@ priv fn ChangesView.arrange(v: ChangesView) needs { mac.UI } {
     let right = if v.view.superview() is .Some(parent) { parent.bounds().origin.x + parent.bounds().size.width } else { frame.origin.x + frame.size.width }
     v.position_header(w.min(right - frame.origin.x))
     let bar = kit.ToolbarLayout.for_window(v.view.window())
-    if v.close.view.superview() == .Some(v.content) { bar.position(v.close.view, w - 48.0, 36.0) }
+    if v.close.view.superview() == .Some(v.content) { bar.position(v.close.view.as_view(), w - 48.0, 36.0) }
     kit.place(v.backdrop.view, 0.0, 0.0, w, bar.height)
     kit.place(v.empty, 12.0, h / 2.0 - 12.0, w - 24.0, 24.0)
     let rows = v.me().get().rows
@@ -208,7 +208,7 @@ priv fn ChangesView.arrange(v: ChangesView) needs { mac.UI } {
 priv fn ChangesView.fit_patch(v: ChangesView) needs { mac.UI } {
     let room = v.patch.content_size()
     let Some(text) = v.diff.view.text_storage() else { return }
-    kit.place(v.diff.view, 0.0, 0.0, room.width, Typeset.size(text, room.width).height.max(room.height))
+    kit.place(v.diff.view, 0.0, 0.0, room.width, Typeset.size(text.as_attributed_string(), room.width).height.max(room.height))
 }
 
 test "changes list the conversation's own files first" {

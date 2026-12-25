@@ -62,7 +62,7 @@ priv fn model.App.agent(app: model.App) -> str {
 /// without a reader keeps them for as long as it stays with one account and project.
 priv fn Content.follow_history(c: Content, next: WindowView, previous: Option<model.DraftKey>, same_reader: bool) needs { mac.UI } {
     let continues = c.me().read { s => s.reader == next.reader } && previous is .Some(before) && (same_reader || before.scope == next.key.scope)
-    if !continues { c.parts().selection.me<ChangesSelection>().set(ChangesSelection {}) }
+    if !continues { files_on_show(c.parts()).set(ChangesSelection {}) }
     c.me().edit { s =>
         if continues && s.history.clone() is .Some(history) && previous is .Some(before) {
             history.follow(next.key, before, same_reader)
@@ -122,14 +122,14 @@ priv fn Content.slide_composer(c: Content, p: ContentParts, moves: bool) needs {
     if !moves || !kit.FrameClock.can_animate(c.view) { return }
     let to = p.composer.view.frame()
     let slide = mac.CABasicAnimation.animation_with_key_path("transform.translation.y")
-    slide.set_from_value(.Some(mac.number(from.origin.y + from.size.height / 2.0 - to.origin.y - to.size.height / 2.0)))
-    slide.set_to_value(.Some(mac.number(0.0)))
+    slide.set_from_value(.Some(mac.number(from.origin.y + from.size.height / 2.0 - to.origin.y - to.size.height / 2.0).any()))
+    slide.set_to_value(.Some(mac.number(0.0).any()))
     slide.set_timing_function(.Some(mac.CAMediaTimingFunction.function_with_name(mac.kCAMediaTimingFunctionEaseOut())))
     slide.set_duration(0.19)
     for view in [p.composer.view, p.context.view] {
         if !view.is_hidden() && view.layer_() is .Some(layer) { layer.add_animation_for_key(slide, "slide") }
     }
-    if !p.heading.is_hidden() { kit.fade_in(p.heading) }
+    if !p.heading.is_hidden() { kit.fade_in(p.heading.as_view()) }
 }
 
 /// Follows the choices from Settings and the sidebar's menu.

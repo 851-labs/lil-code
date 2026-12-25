@@ -37,10 +37,10 @@ fn tooltips_example(variant: u64) -> Example needs { mac.UI } {
         let button = kit.ActionButton.circular(sample.icon, tip, kit.ButtonStyle.Standard)
         button.view.set_accessibility_label(sample.label)
         button.set_icon_size(16.0)
-        button.on_press(mac.Do.object() { sender => result.changed(sender.tool_tip()) })
+        button.on_press(mac.Do.run() { => result.changed(button.view.tool_tip()) })
         root.add_subview(button.view)
     }
-    kit.on_layout(root, mac.Do.object() { this =>
+    kit.on_layout(root, mac.Do.view() { this =>
         let buttons = mac.list(this.subviews())
         let x = (this.bounds().size.width - buttons.len().to_f64() * 44.0 + 10.0) / 2.0
         for i in 0..buttons.len() { kit.place(buttons[i], x + 44.0 * i.to_f64(), 1.0, 34.0, 34.0) }

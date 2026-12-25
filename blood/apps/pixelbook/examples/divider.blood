@@ -16,11 +16,11 @@ fn divider_example(_variant: u64) -> Example needs { mac.UI } {
     let a = width_label()
     let b = width_label()
     left.content.add_subview(a)
-    kit.add(root, [left.view, b, divider.view])
+    kit.add(root, [left.view, b.as_view(), divider.view])
     let result = Example.fixed(root, 232.0, ExampleInfo { min_width: 360.0, resettable: true })
     let split = mac.Ref.new(client.SIDEBAR_WIDTH)
     root.hold(split)
-    kit.on_layout(root, mac.Do.object() { this =>
+    kit.on_layout(root, mac.Do.view() { this =>
         let size = this.bounds().size
         let w = split.get().min(size.width - 84.0)
         kit.place(left.view, 0.0, 0.0, w, size.height)
@@ -39,7 +39,7 @@ fn divider_example(_variant: u64) -> Example needs { mac.UI } {
     })
     result
 }
-fn width_label() -> mac.Obj needs { mac.UI } {
+fn width_label() -> mac.Of<mac.NSTextField> needs { mac.UI } {
     let label = kit.label("", 12.0, mac.NSColor.secondary_label_color(), mac.NSFontWeightRegular())
     label.set_alignment(mac.NSTextAlignmentCenter)
     label

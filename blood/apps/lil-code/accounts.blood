@@ -26,7 +26,7 @@ fn LiveApplication.order(a: LiveApplication, order: live.PanelOrder) needs { mac
             let kept = result is .Cancelled(_) && a.has_text(a.me().read { s => s.desk.accounts_window() })
             setup.signed_in(ticket, if kept { .Cancelled { draft_preserved: true } } else { result.clone() })
         }
-        .AskForKey { name } => panel.ask_for_key(name, mac.Do.object() { key => a.panel_did(a.me().edit { s => s.desk.panel_key(mac.text(key)) }) })
+        .AskForKey { name } => panel.ask_for_key(name, mac.Do.text() { key => a.panel_did(a.me().edit { s => s.desk.panel_key(mac.text(key)) }) })
         .Guide { url } => if mac.NSURL.url_with_string(url) is .Some(page) { let _ = mac.NSWorkspace.shared_workspace().open_url(page) }
         .Error(error) => panel.show_error(error)
         .OfferStop { message } => panel.offer_stop(message, mac.Do.run() { => a.stop_server() })

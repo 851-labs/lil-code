@@ -2,7 +2,7 @@
 /// search field and outer panel share a center at each of the top corners.
 namespace kit
 
-@derive(Copy) struct SearchSurface { panel: mac.Obj, contents: mac.Obj, field: mac.Obj }
+@derive(Copy) struct SearchSurface { panel: mac.Of<mac.NSGlassEffectView>, contents: mac.Of<mac.NSView>, field: mac.Of<mac.NSSearchField> }
 
 /// What typing and the arrow keys do. The results decide.
 @derive(Copy) struct SearchActions { changed: mac.Call, moved: mac.CallIndex, choose: mac.Call, dismiss: mac.Call }
@@ -13,7 +13,7 @@ fn SearchSurface.new() -> SearchSurface needs { mac.UI } {
     panel.set_content_view(.Some(contents))
     SearchSurface { panel, contents, field: mac.make_view(mac.NSSearchField.class_()) }
 }
-fn SearchSurface.set_up(s: SearchSurface, placeholder: str, label: str, results: mac.Obj, actions: SearchActions) needs { mac.UI } {
+fn SearchSurface.set_up<V: mac.IsNSView>(s: SearchSurface, placeholder: str, label: str, results: mac.Of<V>, actions: SearchActions) needs { mac.UI } {
     let field = s.field
     let delegate = mac.make(delegate_class())
     let _ = delegate.put(actions)
@@ -21,9 +21,9 @@ fn SearchSurface.set_up(s: SearchSurface, placeholder: str, label: str, results:
     field.set_control_size(mac.NSControlSizeLarge)
     field.set_placeholder_string(placeholder)
     field.set_sends_search_string_immediately(true)
-    field.set_delegate(.Some(delegate))
+    field.set_delegate(.Some(delegate.any()))
     field.set_accessibility_label(label)
-    field.set_accessibility_linked_ui_elements(.Some(mac.array([results])))
+    field.set_accessibility_linked_ui_elements(.Some(mac.array([results.any()])))
     field.set_focus_ring_type(mac.NSFocusRingTypeNone)
     if field.cell() is .Some(cell) { cell.set_focus_ring_type(mac.NSFocusRingTypeNone) }
 }
@@ -33,16 +33,20 @@ fn SearchSurface.layout(s: SearchSurface, header_height: f64) needs { mac.UI } {
     s.contents.set_frame(s.panel.bounds())
 }
 
-priv fn delegate_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCSearchDelegate") is .Some(k) { return k }
+priv fn search_actions(delegate: mac.Of<mac.NSObject>) -> SearchActions needs { mac.UI } {
+    let state: mac.Ref<SearchActions> = delegate.me()
+    state.get()
+}
+priv fn delegate_class() -> mac.ClassOf<mac.NSObject> needs { mac.UI } {
+    if mac.known(c"LCSearchDelegate", mac.NSObject.class_()) is .Some(k) { return k }
     let c = mac.define(c"LCSearchDelegate", mac.NSObject.class_())
     c.adopt(c"NSSearchFieldDelegate")
-    c.on(c"controlTextDidChange:", mac.On.object() { this, _note => this.me<SearchActions>().get().changed.run() })
-    c.on(c"control:textView:doCommandBySelector:", mac.On.field_command() { this, _field, editor, command => handle_command(this.me<SearchActions>().get(), editor, command) })
+    c.on_control_text_did_change(mac.OnObject.control_text_did_change() { this, _note => search_actions(this).changed.run() })
+    c.on_control_text_view_do_command_by_selector(mac.OnObject.control_text_view_do_command_by_selector() { this, _field, editor, command => handle_command(search_actions(this), editor, command) })
     c.done()
 }
 /// The native field editor keeps text selection and input method commands.
-priv fn handle_command(actions: SearchActions, editor: mac.Obj, command: objc.ObjcSel) -> bool needs { mac.UI } {
+priv fn handle_command(actions: SearchActions, editor: mac.Of<mac.NSTextView>, command: objc.ObjcSel) -> bool needs { mac.UI } {
     if editor.has_marked_text() { return false }
     if mac.is_sel(command, c"moveUp:") {
         actions.moved.run(-1)

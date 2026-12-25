@@ -3,7 +3,8 @@
 namespace pixelbook
 
 @derive(Copy) pub struct ExampleWorkspace { pub model: client.ConversationModel }
-struct WorkspaceState { sample: SampleWorkspace, did_change: mac.CallObject = mac.CallObject {} }
+const WORKSPACE: mac.Key<mac.NSObject> = mac.Key<mac.NSObject> { name: c"workspace" }
+struct WorkspaceState { sample: SampleWorkspace, did_change: mac.CallText = mac.CallText {} }
 
 /// How a sample starts. Without anything it's a new window on Codex.
 pub struct WorkspaceStart {
@@ -26,25 +27,25 @@ pub fn ExampleWorkspace.new(start: WorkspaceStart) -> ExampleWorkspace needs { m
     let conversations = client.ConversationModel.new(move app)
     let keeper = mac.make(mac.NSObject.class_())
     let _ = keeper.put(WorkspaceState { sample })
-    conversations.owner().set_extra(c"workspace", .Some(keeper))
+    conversations.owner().set_extra(WORKSPACE, .Some(keeper))
     let w = ExampleWorkspace { model: conversations }
     conversations.on_effects(mac.Do.run() { => w.serve() })
     w
 }
 priv fn ExampleWorkspace.me(w: ExampleWorkspace) -> mac.Ref<WorkspaceState> needs { mac.UI } {
-    (w.model.owner().extra(c"workspace") ?? w.model.owner()).me<WorkspaceState>()
+    (w.model.owner().extra(WORKSPACE) ?? w.model.owner()).me()
 }
 /// Sends the workspace's messages to an example, and ends both together.
 pub fn ExampleWorkspace.attach(w: ExampleWorkspace, example: Example) needs { mac.UI } {
     let owner = w.model.owner()
     example.view.own(owner)
-    let report = owner.call_object(mac.Do.object() { message => example.changed(mac.text(message)) })
+    let report = owner.call_text(mac.Do.text() { message => example.changed(mac.text(message)) })
     w.me().edit { s => s.did_change = report }
     let stop = example.view.call(mac.Do.run() { => w.stop() })
     example.info().edit { i => i.stop = stop }
 }
 pub fn ExampleWorkspace.stop(w: ExampleWorkspace) needs { mac.UI } {
-    w.me().edit { s => s.did_change = mac.CallObject {} }
+    w.me().edit { s => s.did_change = mac.CallText {} }
     w.model.on_effects(mac.Do.run() { => () })
 }
 
@@ -88,4 +89,4 @@ priv fn ExampleWorkspace.show(w: ExampleWorkspace, state: model.ConnectedState) 
     let window = w.model.read { app => app.drafts.value.clone() }
     w.model.apply(w.me().edit { s => s.sample.snapshot(state, window) })
 }
-priv fn ExampleWorkspace.say(w: ExampleWorkspace, message: str) needs { mac.UI } { w.me().read({ s => s.did_change }).run(mac.ns(message)) }
+priv fn ExampleWorkspace.say(w: ExampleWorkspace, message: str) needs { mac.UI } { w.me().read({ s => s.did_change }).run(message) }

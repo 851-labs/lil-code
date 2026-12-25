@@ -160,10 +160,9 @@ priv fn Transcript.place_rows(t: Transcript, pane: TranscriptPane, reach: Transc
 }
 priv fn Transcript.scroll_to(t: Transcript, y: f64) needs { mac.UI } {
     if (t.offset() - y).abs() < 0.5 { return }
-    if t.scroll.content_view() is .Some(clip) {
-        clip.scroll_to_point(mac.point(0.0, y))
-        t.scroll.reflect_scrolled_clip_view(clip)
-    }
+    let clip = t.scroll.ns_scroll_view_content_view()
+    clip.scroll_to_point(mac.point(0.0, y))
+    t.scroll.reflect_scrolled_clip_view(clip)
 }
 /// Returns the views of the rows that are now too far away.
 priv fn TranscriptState.leave_rows(mut s: TranscriptState, reach: TranscriptReach) -> Vec<RowView> {

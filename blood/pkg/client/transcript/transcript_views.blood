@@ -9,13 +9,13 @@ namespace client
     Images(ImageStrip)
     Actions(AnswerActions)
 }
-fn RowView.view(r: RowView) -> mac.Obj {
+fn RowView.view(r: RowView) -> mac.Of<mac.NSView> {
     match r {
         .Block(v) => v.view
         .Reply(v) => v.view
         .Tool(v) => v.view
         .Detail(v) => v.view
-        .Images(v) => v.view
+        .Images(v) => v.view.as_view()
         .Actions(v) => v.view
     }
 }
@@ -46,7 +46,7 @@ fn SpareRows.keep(mut s: SpareRows, row: RowView) needs { mac.UI } {
 }
 /// Takes the rows that nothing used out of the transcript, and empties them. `owner` keeps them
 /// until a row is mounted again, because no superview does.
-fn SpareRows.detach(mut s: SpareRows, owner: mac.Obj) needs { mac.UI } {
+fn SpareRows.detach(mut s: SpareRows, owner: mac.Of<mac.NSView>) needs { mac.UI } {
     s.prompts = [v for v in s.prompts if detach(owner, v.view, { => v.clear_prompt() })]
     s.listings = [v for v in s.listings if detach(owner, v.view, { => v.clear_prompt() })]
     s.replies = [v for v in s.replies if detach(owner, v.view, { => v.clear_prose() })]
@@ -61,7 +61,7 @@ fn SpareRows.detach(mut s: SpareRows, owner: mac.Obj) needs { mac.UI } {
     s.actions.truncate(MOST_SPARE_ROWS)
 }
 /// False when the view kept too much to wait offscreen.
-priv fn detach(owner: mac.Obj, view: mac.Obj, clear: () -> bool) -> bool needs { mac.UI } {
+priv fn detach(owner: mac.Of<mac.NSView>, view: mac.Of<mac.NSView>, clear: () -> bool) -> bool needs { mac.UI } {
     if view.superview().is_none() { return true }
     owner.own(view)
     view.remove_from_superview()

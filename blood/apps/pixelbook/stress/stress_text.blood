@@ -5,12 +5,12 @@ namespace pixelbook
 /// The wrapped lines of one `Fragment`. Their ranges count from its start.
 struct ShapedPart { lines: Vec<ShapedLine> = [], colored: u64 = 0 }
 
-priv fn italic(font: mac.Obj) -> mac.Obj needs { mac.UI } { mac.NSFontManager.shared_font_manager().convert_font_to_have_trait(font, mac.NSItalicFontMask) }
-priv fn semibold(size: f64) -> mac.Obj needs { mac.UI } { kit.font(size, mac.NSFontWeightSemibold()) }
-priv fn regular(size: f64) -> mac.Obj needs { mac.UI } { kit.font(size, mac.NSFontWeightRegular()) }
-priv fn mono() -> mac.Obj needs { mac.UI } { mac.NSFont.monospaced_system_font_of_size_weight(12.5, mac.NSFontWeightRegular()) }
+priv fn italic(font: mac.Of<mac.NSFont>) -> mac.Of<mac.NSFont> needs { mac.UI } { mac.NSFontManager.shared_font_manager().convert_font_to_have_trait(font, mac.NSItalicFontMask) }
+priv fn semibold(size: f64) -> mac.Of<mac.NSFont> needs { mac.UI } { kit.font(size, mac.NSFontWeightSemibold()) }
+priv fn regular(size: f64) -> mac.Of<mac.NSFont> needs { mac.UI } { kit.font(size, mac.NSFontWeightRegular()) }
+priv fn mono() -> mac.Of<mac.NSFont> needs { mac.UI } { mac.NSFont.monospaced_system_font_of_size_weight(12.5, mac.NSFontWeightRegular()) }
 
-priv fn StressText.font(t: StressText) -> mac.Obj needs { mac.UI } {
+priv fn StressText.font(t: StressText) -> mac.Of<mac.NSFont> needs { mac.UI } {
     match t.kind {
         .Code { .. } => mono()
         .Heading { level } => semibold(if level <= 2 { 18.0 } else { 15.0 })
@@ -38,8 +38,8 @@ fn StressText.shape(t: StressText, part: Fragment, width: f64, tokens: Vec<text.
     }
     ShapedPart { lines: [ShapedLine { line: l.line, range: l.range } for l in mac.break_lines(words, width)], colored }
 }
-priv fn attributed(words: str, font: mac.Obj, color: mac.Obj) -> mac.Obj needs { mac.UI } {
-    let attributes = mac.dict([(mac.ns(mac.NSFontAttributeName()), font), (mac.ns(mac.NSForegroundColorAttributeName()), color)])
+priv fn attributed(words: str, font: mac.Of<mac.NSFont>, color: mac.Of<mac.NSColor>) -> mac.Of<mac.NSMutableAttributedString> needs { mac.UI } {
+    let attributes = mac.dict([(mac.ns(mac.NSFontAttributeName()), font.any()), (mac.ns(mac.NSForegroundColorAttributeName()), color.any())])
     mac.NSMutableAttributedString.init_with_string_attributes(words, .Some(attributes))
 }
 /// The part of `b` inside `a`, counted from the start of `a`.
@@ -48,7 +48,7 @@ priv fn shared(a: text.Range, b: text.Range) -> Option<mac.NSRange> {
     let end = std.num.min(a.end(), b.end())
     if start >= end { .None } else { .Some(mac.range(start - a.start, end - start)) }
 }
-priv fn StressText.add_style(t: StressText, words: mac.Obj, index: u64, r: mac.NSRange) needs { mac.UI } {
+priv fn StressText.add_style(t: StressText, words: mac.Of<mac.NSMutableAttributedString>, index: u64, r: mac.NSRange) needs { mac.UI } {
     match t.styles[index].kind {
         .Code => words.add_attribute_value_range(mac.NSFontAttributeName(), mono(), r)
         .Link { .. } => words.add_attribute_value_range(mac.NSForegroundColorAttributeName(), mac.NSColor.link_color(), r)
@@ -74,7 +74,7 @@ priv fn first_token(tokens: Vec<text.Highlight>, start: u64) -> u64 {
     }
     low
 }
-priv fn token_color(role: text.HighlightRole) -> Option<mac.Obj> needs { mac.UI } {
+priv fn token_color(role: text.HighlightRole) -> Option<mac.Of<mac.NSColor>> needs { mac.UI } {
     match role {
         .Plain => .None
         .Keyword => .Some(mac.NSColor.system_pink_color())
@@ -87,7 +87,7 @@ priv fn token_color(role: text.HighlightRole) -> Option<mac.Obj> needs { mac.UI 
 }
 
 /// A short label in the middle of `r`'s height, cut off when it doesn't fit.
-fn draw_stress_label(words: str, r: objc.CgRect, color: mac.Obj, bold: bool) needs { mac.UI } {
+fn draw_stress_label(words: str, r: objc.CgRect, color: mac.Of<mac.NSColor>, bold: bool) needs { mac.UI } {
     if r.size.width <= 0.0 { return }
     let font = if bold { semibold(12.0) } else { regular(12.0) }
     let ellipsis = mac.TextLine.new(attributed("…", font, color))

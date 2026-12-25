@@ -11,8 +11,9 @@ pub fn Content.toggle_changes(c: Content) needs { mac.UI } {
     if panes.reviewing { changes.show(thread) }
     c.arrange_panes(panes, true)
 }
+fn files_on_show(p: ContentParts) -> mac.Ref<ChangesSelection> needs { mac.UI } { p.selection.me() }
 priv fn Content.mount_inspector(c: Content, p: ContentParts) -> ChangesView needs { mac.UI } {
-    let changes = ChangesView.sharing(p.selection.me<ChangesSelection>(), p.inspector_toggle)
+    let changes = ChangesView.sharing(files_on_show(p), p.inspector_toggle)
     c.me().edit { s => s.changes = .Some(changes) }
     changes.list.set_animations_enabled(p.preferences.panel_animations())
     changes.divider.on_resize(mac.Do.number() { width => c.resize_inspector(width) })
@@ -20,7 +21,7 @@ priv fn Content.mount_inspector(c: Content, p: ContentParts) -> ChangesView need
     changes.title.remove_from_superview()
     p.titles.bar.view.add_subview(changes.title)
     c.view.add_subview_positioned_relative_to(changes.view, mac.NSWindowAbove, .Some(p.composer.view))
-    c.view.add_subview_positioned_relative_to(changes.divider.view, mac.NSWindowBelow, .Some(p.inspector_toggle.view))
+    c.view.add_subview_positioned_relative_to(changes.divider.view, mac.NSWindowBelow, .Some(p.inspector_toggle.view.as_view()))
     c.update_toolbar_controls()
     changes
 }
@@ -56,7 +57,7 @@ fn Content.update_inspector(c: Content, thread: Option<model.Conversation>) need
         s.panes.reviewing = false
     }
     if old is .Some(changes) {
-        for view in [changes.title, changes.divider.view, changes.view] { view.remove_from_superview() }
+        for view in [changes.title.as_view(), changes.divider.view, changes.view] { view.remove_from_superview() }
     }
     c.update_toolbar_controls()
     c.move_panes(false)
@@ -65,8 +66,8 @@ fn Content.update_inspector(c: Content, thread: Option<model.Conversation>) need
 fn Content.update_toolbar_controls(c: Content) needs { mac.UI } {
     let .Some(window) = c.app_window() else { return }
     let p = c.parts()
-    let controls: Vec<mac.Obj> = [p.sidebar.toggle().view, p.actions, p.divider.view, p.palette.view]
-    if p.inspector_toggle.view.superview().is_some() { controls.push(p.inspector_toggle.view) }
+    let controls: Vec<mac.Of<mac.NSView>> = [p.sidebar.toggle().view.as_view(), p.actions, p.divider.view, p.palette.view]
+    if p.inspector_toggle.view.superview().is_some() { controls.push(p.inspector_toggle.view.as_view()) }
     if c.changes() is .Some(changes) {
         if p.backdrop.uses_system_scroll_edge() { changes.backdrop.use_system_scroll_edge() }
         controls.push(changes.divider.view)

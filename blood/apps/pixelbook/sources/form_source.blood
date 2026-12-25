@@ -14,7 +14,7 @@ fn form_source(variant: str) -> str {
             ], "")
         ])
 
-        fn small_switch(on: bool) -> mac.Obj needs { mac.UI } {
+        fn small_switch(on: bool) -> mac.Of<mac.NSSwitch> needs { mac.UI } {
             let toggle = mac.make_view(mac.NSSwitch.class_())
             toggle.set_control_size(mac.NSControlSizeSmall)
             toggle.set_state(if on { mac.NSControlStateValueOn } else { mac.NSControlStateValueOff })

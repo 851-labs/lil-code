@@ -4,7 +4,7 @@ namespace kit
 pub const TOOLBAR_HISTORY_WIDTH: f64 = 73.0
 
 /// `view` is the glass capsule.
-@derive(Copy) pub struct ToolbarHistoryButtons { pub view: mac.Obj, pub segments: ToolbarSegments }
+@derive(Copy) pub struct ToolbarHistoryButtons { pub view: mac.Of<mac.NSGlassEffectView>, pub segments: ToolbarSegments }
 
 pub fn ToolbarHistoryButtons.new(name: str, back: str, forward: str) -> ToolbarHistoryButtons needs { mac.UI } {
     let items: Vec<ToolbarSegment> = [ToolbarSegment { icon: "chevron.backward", help: back.clone() }, ToolbarSegment { icon: "chevron.forward", help: forward.clone() }]
@@ -13,7 +13,7 @@ pub fn ToolbarHistoryButtons.new(name: str, back: str, forward: str) -> ToolbarH
     segments.view.set_segment_style(mac.NSSegmentStyleRoundRect)
     align_chevrons(segments.view)
     let line = surface()
-    set_fill(line, .Some(mac.dynamic_color(mac.Do.event() { _appearance => .Some(mac.NSColor.label_color().color_with_alpha_component(0.24)) })))
+    set_fill(line, .Some(mac.dynamic_color(mac.Do.color() { _appearance => .Some(mac.NSColor.label_color().color_with_alpha_component(0.24)) })))
     line.set_frame(mac.rect(TOOLBAR_HISTORY_WIDTH / 2.0 - 0.5, 8.0, 1.0, 20.0))
     line.set_accessibility_element(false)
     let buttons = ToolbarHistoryButtons { view: segments.glass_view(.Some(line)), segments }
@@ -33,7 +33,7 @@ pub fn ToolbarHistoryButtons.update(b: ToolbarHistoryButtons, back: bool, forwar
 
 /// The bezel aligns symbols to different text baselines in a toolbar and in a content view.
 /// An 18-point canvas centers each chevron the same way in both.
-priv fn align_chevrons(view: mac.Obj) needs { mac.UI } {
+priv fn align_chevrons(view: mac.Of<mac.NSSegmentedControl>) needs { mac.UI } {
     let mirrored = view.user_interface_layout_direction() == mac.NSUserInterfaceLayoutDirectionRightToLeft
     for i: i64 in 0..2 {
         let .Some(symbol) = view.image_for_segment(i) else { continue }
@@ -42,7 +42,7 @@ priv fn align_chevrons(view: mac.Obj) needs { mac.UI } {
         view.set_image_scaling_for_segment(mac.NSImageScaleNone, i)
     }
 }
-priv fn chevron(symbol: mac.Obj, inset: f64) -> mac.Obj needs { mac.UI } {
+priv fn chevron(symbol: mac.Of<mac.NSImage>, inset: f64) -> mac.Of<mac.NSImage> needs { mac.UI } {
     let image = mac.drawn_image(mac.size(18.0, 18.0), mac.Do.draw() { move canvas =>
         let size = symbol.size()
         let x = canvas.origin.x + (canvas.size.width - size.width) / 2.0 + inset

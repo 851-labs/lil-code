@@ -9,8 +9,11 @@ pub fn Content.toggle_commands(c: Content) needs { mac.UI } {
     palette.present(c.palette_actions(), "")
 }
 
+/// The conversation that was open when the palette was. A command must not reach another one.
+const COMMAND_THREAD: mac.Key<mac.NSString> = mac.Key<mac.NSString> { name: c"commandThread" }
+
 priv fn command(icon: str, title: str, hint: str, keywords: str, move run: objc.ObjcBlock<fn() -> ()>) -> kit.PaletteAction needs { mac.UI } {
-    kit.PaletteAction { title: title.clone(), icon: icon.clone(), hint: hint.clone(), keywords: keywords.clone(), run: mac.new_call(move run) }
+    kit.PaletteAction { title: title.clone(), icon: icon.clone(), hint: hint.clone(), keywords: keywords.clone(), run: mac.Call.new(move run) }
 }
 fn Content.palette_actions(c: Content) -> Vec<kit.PaletteAction> needs { mac.UI } {
     let p = c.parts()
@@ -26,7 +29,7 @@ priv fn Content.turn_actions(c: Content, p: ContentParts) -> Vec<kit.PaletteActi
     let m = p.conversations
     let thread = mac.ns(m.read({ app => app.selected.clone() }).clone())
     if thread.length() == 0 { return [] }
-    c.view.set_extra(c"commandThread", .Some(thread))
+    c.view.set_extra(COMMAND_THREAD, .Some(thread))
     let (stops, retries, waits) = m.read { app => (app.can_stop(), app.can_retry(), app.phase().needs_person()) }
     let actions: Vec<kit.PaletteAction> = []
     if stops { actions.push(command("stop.circle", "Stop current turn", Shortcut.Stop.hint(), "", mac.Do.run() { => c.stop_shown_thread() })) }
@@ -36,8 +39,7 @@ priv fn Content.turn_actions(c: Content, p: ContentParts) -> Vec<kit.PaletteActi
     actions.push(command("sidebar.right", title, Shortcut.Inspector.hint(), "review changes diff files patch", mac.Do.run() { => c.toggle_changes() }))
     actions
 }
-/// The conversation that was open when the palette was. A command must not reach another one.
-priv fn Content.command_thread(c: Content) -> str needs { mac.UI } { mac.text_maybe(c.view.extra(c"commandThread")) }
+priv fn Content.command_thread(c: Content) -> str needs { mac.UI } { if c.view.extra(COMMAND_THREAD) is .Some(id) { mac.text(id) } else { "" } }
 priv fn Content.stop_shown_thread(c: Content) needs { mac.UI } {
     let m = c.parts().conversations
     let thread = c.command_thread()

@@ -24,7 +24,7 @@ fn toolbar_buttons(enabled: bool) -> Example needs { mac.UI } {
         report_presses(button, result)
         root.add_subview(button.view)
     }
-    kit.on_layout(root, mac.Do.object() { this =>
+    kit.on_layout(root, mac.Do.view() { this =>
         let width = this.bounds().size.width
         let bar = kit.ToolbarLayout.for_window(this.window())
         bar.position(group, client.SIDEBAR_WIDTH.min(width - 48.0) - 8.0 - client.SIDEBAR_ACTIONS_WIDTH, client.SIDEBAR_ACTIONS_WIDTH)
@@ -34,7 +34,7 @@ fn toolbar_buttons(enabled: bool) -> Example needs { mac.UI } {
     result
 }
 priv fn report_presses(button: kit.ToolbarPanelButton, result: Example) needs { mac.UI } {
-    button.on_press(mac.Do.object() { sender => result.changed(sender.tool_tip()) })
+    button.on_press(mac.Do.run() { => result.changed(button.view.tool_tip()) })
 }
 
 fn history_example() -> Example needs { mac.UI } {

@@ -14,7 +14,7 @@ namespace client
 }
 pub enum MarkdownPart {
     /// Attributed text, and the tables in it.
-    Prose(mac.Obj, Vec<TableLayout>)
+    Prose(mac.Of<mac.NSMutableAttributedString>, Vec<TableLayout>)
     Fence { tag: str, source: str }
 }
 pub struct MarkdownText { pub document: text.MarkdownDocument, pub assets: TranscriptAssets }
@@ -58,7 +58,7 @@ pub fn MarkdownText.part(m: MarkdownText, piece: MarkdownPiece) -> MarkdownPart 
                 writer.table.flush(prose, false)
                 writer.table.start(cells)
             }
-            let row: Vec<mac.Obj> = []
+            let row: Vec<mac.Of<mac.NSMutableAttributedString>> = []
             for cell in cells { row.push(writer.render(m, all, i, cell.range)) }
             writer.table.add(move row)
         } else {
@@ -73,9 +73,9 @@ pub fn MarkdownText.part(m: MarkdownText, piece: MarkdownPiece) -> MarkdownPart 
     .Prose(prose, move writer.table.layouts)
 }
 /// A line break belongs to the paragraph before it, but not to its links or colors.
-priv fn separator_after(line: mac.Obj) -> mac.Obj needs { mac.UI } {
+priv fn separator_after(line: mac.Of<mac.NSMutableAttributedString>) -> mac.Of<mac.NSAttributedString> needs { mac.UI } {
     let last = line.length() - 1
-    let kept: Vec<(mac.Obj, mac.Obj)> = []
+    let kept: Vec<(mac.Of<mac.NSString>, mac.Of<mac.Any>)> = []
     for name in [mac.NSFontAttributeName(), mac.NSParagraphStyleAttributeName()] {
         if line.attribute(name, last) is .Some(value) { kept.push((mac.ns(name), value)) }
     }
@@ -91,7 +91,7 @@ struct ProseWriter {
     table: TableBuilder = TableBuilder {}
 }
 /// Styles one block, or one cell of a table row, and moves past its inline spans.
-priv fn ProseWriter.render(mut w: ProseWriter, m: MarkdownText, all: mac.Obj, block: u64, range: text.Range) -> mac.Obj needs { mac.UI } {
+priv fn ProseWriter.render(mut w: ProseWriter, m: MarkdownText, all: mac.Of<mac.NSString>, block: u64, range: text.Range) -> mac.Of<mac.NSMutableAttributedString> needs { mac.UI } {
     let first = w.inline
     while w.inline < m.document.inlines.len() && m.document.inlines[w.inline].range.start < range.end() { w.inline += 1 }
     let previous: Option<text.MarkdownBlock> = .None
@@ -108,9 +108,9 @@ priv fn ProseWriter.render(mut w: ProseWriter, m: MarkdownText, all: mac.Obj, bl
     if look.prefix.len() > 0 { line.insert_attributed_string_at_index(plain(look, look.prefix), 0) }
     line
 }
-priv fn plain(look: BlockLook, value: str) -> mac.Obj needs { mac.UI } { mac.NSAttributedString.init_with_string_attributes(value, .Some(look.attributes)) }
+priv fn plain(look: BlockLook, value: str) -> mac.Of<mac.NSAttributedString> needs { mac.UI } { mac.NSAttributedString.init_with_string_attributes(value, .Some(look.attributes)) }
 /// A hard break stays within its block. A newline would repeat the paragraph gap and marker indent.
-priv fn indent_after_break(line: mac.Obj, style: mac.Obj) needs { mac.UI } {
+priv fn indent_after_break(line: mac.Of<mac.NSMutableAttributedString>, style: mac.Of<mac.NSMutableParagraphStyle>) needs { mac.UI } {
     let newline = mac.ns(line.string()).range_of_string("\n")
     if newline.length == 0 { return }
     let rest = mac.NSMutableParagraphStyle.make()

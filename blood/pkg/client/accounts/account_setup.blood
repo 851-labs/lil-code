@@ -5,7 +5,7 @@
 /// comes after a switch, a cancellation or the end of the setup changes nothing.
 namespace client
 
-@derive(Copy) pub struct AccountSetupModel { host: mac.Obj }
+@derive(Copy) pub struct AccountSetupModel { host: mac.Of<mac.NSObject> }
 pub struct SetupWork { pub ticket: u64, pub effect: model.SetupEffect }
 struct SetupSession {
     state: model.AccountSetup
@@ -26,8 +26,8 @@ pub fn AccountSetupModel.new(move state: model.AccountSetup) -> AccountSetupMode
     let _ = host.put(SetupSession { state: move state })
     AccountSetupModel { host }
 }
-pub fn AccountSetupModel.owner(m: AccountSetupModel) -> mac.Obj { m.host }
-priv fn AccountSetupModel.me(m: AccountSetupModel) -> mac.Ref<SetupSession> needs { mac.UI } { m.host.me<SetupSession>() }
+pub fn AccountSetupModel.owner(m: AccountSetupModel) -> mac.Of<mac.NSObject> { m.host }
+priv fn AccountSetupModel.me(m: AccountSetupModel) -> mac.Ref<SetupSession> needs { mac.UI } { m.host.me() }
 pub fn AccountSetupModel.state(m: AccountSetupModel) -> model.AccountSetup needs { mac.UI } { m.me().read { s => s.state.clone() } }
 pub fn AccountSetupModel.is_closed(m: AccountSetupModel) -> bool needs { mac.UI } { m.me().read { s => s.closed } }
 

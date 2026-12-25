@@ -12,7 +12,7 @@ const TOOLBAR_SOURCE: str = """
     ], 66.0)
     let group = actions.glass_view(.None)
     let inspector = kit.ToolbarPanelButton.new("sidebar.right", "Toggle inspector")
-    for control in [sidebar.view, actions.view, inspector.view] {
+    for control in [sidebar.view.as_control(), actions.view.as_control(), inspector.view.as_control()] {
         control.set_enabled(ENABLED)
     }
     """

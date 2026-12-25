@@ -47,7 +47,7 @@ priv fn model.SidebarRow.navigation_item(row: model.SidebarRow, parent: str, mar
     item
 }
 /// `.None` is the list's own gray.
-priv fn status_color(status: model.RowState) -> Option<mac.Obj> needs { mac.UI } {
+priv fn status_color(status: model.RowState) -> Option<mac.Of<mac.NSColor>> needs { mac.UI } {
     match status {
         .Streaming | .Unread => .Some(mac.NSColor.control_accent_color())
         .Approval | .Question => .Some(mac.NSColor.system_orange_color())

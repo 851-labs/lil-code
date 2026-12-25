@@ -6,7 +6,7 @@ pub struct PaletteAction {
     pub icon: str
     pub hint: str = ""
     pub keywords: str = ""
-    /// Make it with `mac.new_call`. The palette owns it while it is open.
+    /// Make it with `mac.Call.new`. The palette owns it while it is open.
     pub run: mac.Call = mac.Call {}
 }
 

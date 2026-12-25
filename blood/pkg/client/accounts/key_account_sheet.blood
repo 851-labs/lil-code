@@ -3,33 +3,33 @@
 namespace client
 
 /// Keep the sheet for as long as it shows, with `owner.own(sheet.host)`.
-@derive(Copy) pub struct KeyAccountSheet { pub host: mac.Obj }
-struct KeySheetState { window: mac.Obj, parts: KeyParts, reply: mac.CallObject, answered: bool = false }
-@derive(Copy) struct KeyParts { key: mac.Obj, validation: mac.Obj, billing: mac.Obj, sharing: mac.Obj, cancel: kit.ActionButton, save: kit.ActionButton }
+@derive(Copy) pub struct KeyAccountSheet { pub host: mac.Of<mac.NSObject> }
+struct KeySheetState { window: mac.Of<mac.NSPanel>, parts: KeyParts, reply: mac.CallText, answered: bool = false }
+@derive(Copy) struct KeyParts { key: mac.Of<mac.NSSecureTextField>, validation: mac.Of<mac.NSTextField>, billing: mac.Of<mac.NSButton>, sharing: mac.Of<mac.NSButton>, cancel: kit.ActionButton, save: kit.ActionButton }
 
-/// `reply` runs once, with the key as an `NSString` or with an empty one.
-fn KeyAccountSheet.new(provider: model.LocalProvider, name: str, move reply: objc.ObjcBlock<fn(mac.Obj) -> ()>) -> KeyAccountSheet needs { mac.UI } {
+/// `reply` runs once, with the key or with an empty text.
+fn KeyAccountSheet.new(provider: model.LocalProvider, name: str, move reply: objc.ObjcBlock<fn(mac.Of<mac.NSString>) -> ()>) -> KeyAccountSheet needs { mac.UI } {
     let host = mac.make(key_sheet_class())
     let window = key_window("Add ${provider.title()} API Account")
     host.own(window)
     let p = key_parts()
-    let _ = host.put(KeySheetState { window, parts: p, reply: host.call_object(move reply) })
+    let _ = host.put(KeySheetState { window, parts: p, reply: host.call_text(move reply) })
     let sheet = KeyAccountSheet { host }
-    p.key.set_delegate(.Some(host))
-    for box in [p.billing, p.sharing] { box.on_action(mac.Do.object() { _sender => sheet.check() }) }
-    p.save.on_press(mac.Do.object() { _sender => sheet.commit() })
-    p.cancel.on_press(mac.Do.object() { _sender => sheet.cancel() })
+    p.key.set_delegate(.Some(host.any()))
+    for box in [p.billing, p.sharing] { box.on_action(mac.Do.run() { => sheet.check() }) }
+    p.save.on_press(mac.Do.run() { => sheet.commit() })
+    p.cancel.on_press(mac.Do.run() { => sheet.cancel() })
     p.cancel.view.set_key_equivalent("\u{1b}")
     window.set_content_view(.Some(key_content(p, window.title(), name)))
-    window.set_initial_first_responder(.Some(p.key))
+    window.set_initial_first_responder(.Some(p.key.as_view()))
     sheet.check()
     sheet
 }
-priv fn KeyAccountSheet.me(k: KeyAccountSheet) -> mac.Ref<KeySheetState> needs { mac.UI } { k.host.me<KeySheetState>() }
-fn KeyAccountSheet.window(k: KeyAccountSheet) -> mac.Obj needs { mac.UI } { k.me().read { s => s.window } }
+priv fn KeyAccountSheet.me(k: KeyAccountSheet) -> mac.Ref<KeySheetState> needs { mac.UI } { k.host.me() }
+fn KeyAccountSheet.window(k: KeyAccountSheet) -> mac.Of<mac.NSPanel> needs { mac.UI } { k.me().read { s => s.window } }
 
-priv fn key_window(title: str) -> mac.Obj needs { mac.UI } {
-    let style = mac.NSWindowStyleMaskTitled | mac.NSWindowStyleMaskFullSizeContentView
+priv fn key_window(title: str) -> mac.Of<mac.NSPanel> needs { mac.UI } {
+    let style = mac.NSWindowStyleMaskTitled.with(mac.NSWindowStyleMaskFullSizeContentView)
     let window = mac.NSPanel.init_with_content_rect_style_mask_backing_defer(mac.rect(0.0, 0.0, 482.0, 323.0), style, mac.NSBackingStoreBuffered, false)
     window.set_title(title)
     window.set_title_visibility(mac.NSWindowTitleHidden)
@@ -45,7 +45,7 @@ priv fn key_parts() -> KeyParts needs { mac.UI } {
     key.set_placeholder_string("Enter your API key")
     key.set_accessibility_label("OpenAI API key")
     key.set_control_size(mac.NSControlSizeLarge)
-    if key.cell() is .Some(cell) { cell.set_echos_bullets(true) }
+    if key.cell() is .Some(cell) { if cell.cast(mac.NSSecureTextFieldCell.class_()) is .Some(secure) { secure.set_echos_bullets(true) } }
     KeyParts {
         key, validation: kit.label("", 12.0, mac.NSColor.secondary_label_color(), mac.NSFontWeightRegular())
         billing: kit.checkbox("I understand that API use is billed separately from ChatGPT.")
@@ -54,7 +54,7 @@ priv fn key_parts() -> KeyParts needs { mac.UI } {
         save: kit.ActionButton.new(kit.ButtonLook { text: "Save Account", role: kit.ButtonRole.Primary })
     }
 }
-priv fn key_content(p: KeyParts, title: str, name: str) -> mac.Obj needs { mac.UI } {
+priv fn key_content(p: KeyParts, title: str, name: str) -> mac.Of<mac.NSView> needs { mac.UI } {
     let gray = mac.NSColor.secondary_label_color()
     let content = kit.surface()
     kit.set_fill(content, .Some(mac.NSColor.window_background_color()))
@@ -63,7 +63,10 @@ priv fn key_content(p: KeyParts, title: str, name: str) -> mac.Obj needs { mac.U
     detail.set_text_color(.Some(gray))
     let caption = kit.label("OpenAI API key", 13.0, mac.NSColor.label_color(), mac.NSFontWeightMedium())
     let note = kit.label("Only pair devices you trust. Each device receives the key.", 12.0, gray, mac.NSFontWeightRegular())
-    kit.add(content, [heading, detail, caption, p.key, p.validation, p.billing, p.sharing, p.cancel.view, p.save.view, note])
+    kit.add(content, [
+        heading.as_view(), detail.as_view(), caption.as_view(), p.key.as_view(), p.validation.as_view(), p.billing.as_view(), p.sharing.as_view()
+        p.cancel.view.as_view(), p.save.view.as_view(), note.as_view()
+    ])
     kit.place(heading, 24.0, 18.0, 434.0, 24.0)
     kit.place(detail, 24.0, 49.0, 434.0, 38.0)
     kit.place(caption, 24.0, 98.0, 434.0, 18.0)
@@ -76,16 +79,17 @@ priv fn key_content(p: KeyParts, title: str, name: str) -> mac.Obj needs { mac.U
     kit.place(p.save.view, 338.0, 269.0, 126.0, 32.0)
     content
 }
-priv fn key_sheet_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCKeyAccountSheet") is .Some(k) { return k }
+priv fn key_sheet_class() -> mac.ClassOf<mac.NSObject> needs { mac.UI } {
+    if mac.known(c"LCKeyAccountSheet", mac.NSObject.class_()) is .Some(k) { return k }
     let c = mac.define(c"LCKeyAccountSheet", mac.NSObject.class_())
     c.adopt(c"NSTextFieldDelegate")
     // Undo would keep a copy of the key.
-    c.on(c"controlTextDidBeginEditing:", mac.On.object() { this, _note =>
-        let key = this.me<KeySheetState>().get().parts.key
-        if key.current_editor() is .Some(editor) { editor.set_allows_undo(false) }
+    c.on_control_text_did_begin_editing(mac.OnObject.control_text_did_begin_editing() { this, _note =>
+        let key = (KeyAccountSheet { host: this }).me().get().parts.key
+        let .Some(editor) = key.current_editor() else { return }
+        if editor.cast(mac.NSTextView.class_()) is .Some(view) { view.set_allows_undo(false) }
     })
-    c.on(c"controlTextDidChange:", mac.On.object() { this, _note => (KeyAccountSheet { host: this }).check() })
+    c.on_control_text_did_change(mac.OnObject.control_text_did_change() { this, _note => (KeyAccountSheet { host: this }).check() })
     c.done()
 }
 
@@ -105,7 +109,7 @@ priv fn KeyAccountSheet.commit(k: KeyAccountSheet) needs { mac.UI } {
     if model.is_api_key(key) { k.finish(key); return }
     let problem = "Enter a single key without spaces or line breaks."
     p.validation.set_string_value(problem)
-    let _ = k.window().make_first_responder(.Some(p.key))
+    let _ = k.window().make_first_responder(.Some(p.key.as_responder()))
     k.window().announce(problem)
 }
 fn KeyAccountSheet.cancel(k: KeyAccountSheet) needs { mac.UI } { k.finish("") }
@@ -122,5 +126,5 @@ priv fn KeyAccountSheet.finish(k: KeyAccountSheet, key: str) needs { mac.UI } {
         parent.end_sheet_return_code(state.window, if key.is_empty() { mac.NSModalResponseCancel } else { mac.NSModalResponseOK })
     }
     state.window.order_out(.None)
-    state.reply.run(mac.ns(key))
+    state.reply.run(key)
 }

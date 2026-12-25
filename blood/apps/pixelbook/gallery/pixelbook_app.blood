@@ -7,7 +7,7 @@ fn run_app(story: Story) needs { mac.UI } {
     let shown = GalleryWindow.new(window_size(), story)
     let delegate = mac.make(app_delegate_class())
     let _ = delegate.put(shown)
-    app.set_delegate(.Some(delegate))
+    app.set_delegate(.Some(delegate.any()))
     let menus = make_menus(shown.gallery)
     app.set_main_menu(.Some(menus.bar))
     app.set_windows_menu(.Some(menus.windows))
@@ -18,17 +18,18 @@ priv fn window_size() -> objc.CgSize needs { mac.UI } {
     let screen = match mac.NSScreen.main_screen() { .Some(s) => s.visible_frame().size, .None => mac.size(1440.0, 900.0) }
     mac.size((screen.width - 64.0).max(820.0).min(1490.0), (screen.height - 60.0).max(550.0).min(890.0))
 }
-fn app_delegate_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCPixelbookApp") is .Some(k) { return k }
+fn window_state(delegate: mac.Of<mac.NSObject>) -> mac.Ref<GalleryWindow> needs { mac.UI } { delegate.me() }
+fn app_delegate_class() -> mac.ClassOf<mac.NSObject> needs { mac.UI } {
+    if mac.known(c"LCPixelbookApp", mac.NSObject.class_()) is .Some(k) { return k }
     let c = mac.define(c"LCPixelbookApp", mac.NSObject.class_())
     c.adopt(c"NSApplicationDelegate")
-    c.on(c"applicationShouldTerminateAfterLastWindowClosed:", mac.On.ask_object() { _this, _app => true })
-    c.on(c"applicationDidFinishLaunching:", mac.On.object() { this, _note =>
-        let window = this.me<GalleryWindow>().get().app_window.window
+    c.on_application_should_terminate_after_last_window_closed(mac.OnObject.application_should_terminate_after_last_window_closed() { _this, _app => true })
+    c.on_application_did_finish_launching(mac.OnObject.application_did_finish_launching() { this, _note =>
+        let window = window_state(this).get().app_window.window
         window.center()
         window.make_key_and_order_front(.None)
         mac.app().activate()
     })
-    c.on(c"applicationWillTerminate:", mac.On.object() { this, _note => this.me<GalleryWindow>().get().gallery.stage().clear() })
+    c.on_application_will_terminate(mac.OnObject.application_will_terminate() { this, _note => window_state(this).get().gallery.stage().clear() })
     c.done()
 }

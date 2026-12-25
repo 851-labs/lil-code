@@ -1,16 +1,16 @@
 /// The code of an example. It expands in the page, and the running control keeps its state.
 namespace pixelbook
 
-@derive(Copy) struct SourcePreview { view: mac.Obj }
+@derive(Copy) struct SourcePreview { view: mac.Of<mac.NSView> }
 @derive(Copy)
 struct SourceParts {
-    language: mac.Obj
+    language: mac.Of<mac.NSTextField>
     copy: kit.ActionButton
     reset: Option<kit.ActionButton>
     toggle: Option<kit.ActionButton>
-    clip: mac.Obj
+    clip: mac.Of<mac.NSView>
     text: client.Reading
-    fade: mac.Obj
+    fade: mac.Of<mac.CAGradientLayer>
 }
 struct SourceState {
     parts: SourceParts
@@ -22,6 +22,8 @@ struct SourceState {
     follows_button: bool = false
     on_height_change: mac.Call = mac.Call {}
 }
+/// Ends the confirmation of a copy.
+const COPY_TIMER: mac.Key<mac.NSTimer> = mac.Key<mac.NSTimer> { name: c"confirmation" }
 const BAR_HEIGHT: f64 = 46.0
 const EXCERPT_HEIGHT: f64 = 113.0
 const FOOTER_HEIGHT: f64 = 55.0
@@ -38,7 +40,7 @@ fn SourcePreview.new(source: ExampleSource, name: str, reset: Option<kit.ActionB
     let description = if markdown { "Markdown source" } else { "${source.language} example" }
     text.view.set_accessibility_label(if name.len() == 0 { description.clone() } else { "$description for $name" })
     text.view.set_tool_tip(if markdown { description.clone() } else { "${source.language} · AppKit and kit" })
-    kit.add(view, [language, clip])
+    kit.add(view, [language.as_view(), clip])
     if reset is .Some(button) { view.add_subview(button.view) }
     view.add_subview(copy.view)
     clip.add_subview(text.view)
@@ -51,16 +53,16 @@ fn SourcePreview.new(source: ExampleSource, name: str, reset: Option<kit.ActionB
     let reveal = kit.PanelMotion.new(view, mac.Do.run() { => preview.reveal_changed() })
     let _ = view.put(SourceState { parts, copy_name, reveal, expanded: !source.collapsible })
     view.own(parts.fade)
-    copy.on_press(mac.Do.object() { _sender => preview.copy_to(mac.NSPasteboard.general_pasteboard()) })
-    if toggle is .Some(button) { button.on_press(mac.Do.object() { _sender => preview.toggle_code() }) }
+    copy.on_press(mac.Do.run() { => preview.copy_to(mac.NSPasteboard.general_pasteboard()) })
+    if toggle is .Some(button) { button.on_press(mac.Do.run() { => preview.toggle_code() }) }
     preview.update_disclosure()
     preview.update_visibility()
     preview
 }
-priv fn round_bottom(view: mac.Obj) needs { mac.UI } {
+priv fn round_bottom(view: mac.Of<mac.NSView>) needs { mac.UI } {
     let .Some(layer) = view.layer_() else { return }
     layer.set_corner_radius(11.0)
-    layer.set_masked_corners(mac.kCALayerMinXMaxYCorner | mac.kCALayerMaxXMaxYCorner)
+    layer.set_masked_corners(mac.kCALayerMinXMaxYCorner.with(mac.kCALayerMaxXMaxYCorner))
     layer.set_masks_to_bounds(true)
 }
 priv fn disclosure_button() -> kit.ActionButton needs { mac.UI } {
@@ -71,18 +73,18 @@ priv fn disclosure_button() -> kit.ActionButton needs { mac.UI } {
 }
 /// Lets the first lines read at full contrast. By the final few pixels,
 /// even bright syntax colors should disappear into the card.
-priv fn excerpt_fade() -> mac.Obj needs { mac.UI } {
+priv fn excerpt_fade() -> mac.Of<mac.CAGradientLayer> needs { mac.UI } {
     let fade = mac.CAGradientLayer.make()
-    let colors: Vec<mac.Obj> = []
-    for alpha in [1.0f64, 1.0, 0.97, 0.73, 0.36, 0.07, 0.0] { colors.push(mac.NSColor.black_color().color_with_alpha_component(alpha).cg_color()) }
-    let stops: Vec<mac.Obj> = []
-    for at in [0.0f64, 0.4, 0.54, 0.69, 0.82, 0.93, 0.98] { stops.push(mac.NSNumber.number_with_double(at)) }
+    let colors: Vec<mac.Of<mac.Any>> = []
+    for alpha in [1.0f64, 1.0, 0.97, 0.73, 0.36, 0.07, 0.0] { colors.push(mac.NSColor.black_color().color_with_alpha_component(alpha).cg_color().any()) }
+    let stops: Vec<mac.Of<mac.NSNumber>> = []
+    for at in [0.0f64, 0.4, 0.54, 0.69, 0.82, 0.93, 0.98] { stops.push(mac.number(at)) }
     fade.set_colors(.Some(mac.array(colors)))
     fade.set_locations(.Some(mac.array(stops)))
     fade.set_end_point(mac.point(0.5, 1.0))
     fade
 }
-priv fn SourcePreview.me(p: SourcePreview) -> mac.Ref<SourceState> needs { mac.UI } { p.view.me<SourceState>() }
+priv fn SourcePreview.me(p: SourcePreview) -> mac.Ref<SourceState> needs { mac.UI } { p.view.me() }
 fn SourcePreview.parts(p: SourcePreview) -> SourceParts needs { mac.UI } { p.me().read { s => s.parts } }
 /// Runs when the code opens or closes and the page needs another layout.
 fn SourcePreview.on_height_change(p: SourcePreview, move b: objc.ObjcBlock<fn() -> ()>) needs { mac.UI } {
@@ -138,11 +140,11 @@ priv fn SourcePreview.update_visibility(p: SourcePreview) needs { mac.UI } {
     let complete = p.progress() == 1.0
     parts.text.view.set_selectable(complete)
     parts.text.view.set_accessibility_element(complete)
-    if parts.clip.layer_() is .Some(layer) { layer.set_mask(if complete { Option<mac.Obj>.None } else { .Some(parts.fade) }) }
+    if parts.clip.layer_() is .Some(layer) { layer.set_mask(if complete { Option<mac.Of<mac.CALayer>>.None } else { .Some(parts.fade.as_layer()) }) }
 }
 
 /// Copies the code and confirms it on the button for a moment.
-fn SourcePreview.copy_to(p: SourcePreview, board: mac.Obj) needs { mac.UI } {
+fn SourcePreview.copy_to(p: SourcePreview, board: mac.Of<mac.NSPasteboard>) needs { mac.UI } {
     let state = p.me().get()
     let button = state.parts.copy
     let _ = board.clear_contents()
@@ -151,14 +153,14 @@ fn SourcePreview.copy_to(p: SourcePreview, board: mac.Obj) needs { mac.UI } {
     button.view.set_tool_tip("Copied")
     if p.view.window() is .Some(window) { window.announce("${state.copy_name} copied") }
     p.stop_timer()
-    p.view.set_extra(c"confirmation", .Some(p.view.every(1.3, mac.Do.object() { timer =>
+    p.view.set_extra(COPY_TIMER, .Some(p.view.every(1.3, mac.Do.timer() { timer =>
         timer.invalidate()
         button.set_icon("doc.on.doc")
         button.view.set_tool_tip("Copy ${p.me().get().copy_name}")
     })))
 }
 priv fn SourcePreview.stop_timer(p: SourcePreview) needs { mac.UI } {
-    if p.view.extra(c"confirmation") is .Some(timer) { timer.invalidate() }
+    if p.view.extra(COPY_TIMER) is .Some(timer) { timer.invalidate() }
 }
 fn SourcePreview.stop(p: SourcePreview) needs { mac.UI } {
     p.me().edit { s => s.follows_button = false }
@@ -194,17 +196,17 @@ fn SourcePreview.arrange(p: SourcePreview, width: f64) -> f64 needs { mac.UI } {
     total + 1.0
 }
 /// Moves the fade at once, without the layer's own animation.
-priv fn place_fade(fade: mac.Obj, width: f64, height: f64) needs { mac.UI } {
+priv fn place_fade(fade: mac.Of<mac.CAGradientLayer>, width: f64, height: f64) needs { mac.UI } {
     kit.without_actions() { =>
         fade.set_frame(mac.rect(0.0, 0.0, width, height))
         fade.set_start_point(mac.point(0.5, 1.0 - EXCERPT_HEIGHT / height))
     }
 }
 
-priv fn source_preview_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCSourcePreview") is .Some(k) { return k }
+priv fn source_preview_class() -> mac.ClassOf<mac.NSView> needs { mac.UI } {
+    if mac.known(c"LCSourcePreview", mac.NSView.class_()) is .Some(k) { return k }
     let c = kit.surface_def(c"LCSourcePreview")
-    c.on(c"drawRect:", mac.On.rect() { this, move _dirty =>
+    c.on_draw_rect(mac.OnView.draw_rect() { this, move _dirty =>
         let size = this.bounds().size
         mac.NSColor.label_color().color_with_alpha_component(0.035).set_fill()
         mac.NSBezierPath.fill_rect(mac.rect(0.0, BAR_HEIGHT, size.width, size.height - BAR_HEIGHT))

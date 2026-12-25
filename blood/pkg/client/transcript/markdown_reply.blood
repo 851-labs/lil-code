@@ -2,6 +2,9 @@
 /// listings near the reader have views.
 namespace client
 
+const REPLY_WRAP: mac.Key<mac.CallIndexBlock> = mac.Key<mac.CallIndexBlock> { name: c"wrap" }
+const REPLY_OPEN: mac.Key<mac.CallTextBlock> = mac.Key<mac.CallTextBlock> { name: c"open" }
+
 /// A place in a reply that stays put while the text around it changes size.
 @derive(Copy, Eq) pub struct Bookmark { pub index: u64, pub offset: f64 }
 /// The part of the reply that the reader can see.
@@ -14,7 +17,7 @@ namespace client
     Reading { y: f64, height: f64, bookmark: Option<Bookmark> }
 }
 
-@derive(Copy) pub struct MarkdownReply { pub view: mac.Obj }
+@derive(Copy) pub struct MarkdownReply { pub view: mac.Of<mac.NSView> }
 struct ReplyState {
     /// What `show` got last.
     source: Option<str> = .None
@@ -42,8 +45,8 @@ const PIECE_GAP: f64 = 18.0
 /// The height of a reply without text.
 const EMPTY_REPLY: f64 = 23.0
 
-priv fn PieceView.view(p: PieceView) -> mac.Obj { match p { .Prose(r) => r.view, .Fence(r) => r.view } }
-priv fn MarkdownReply.me(r: MarkdownReply) -> mac.Ref<ReplyState> needs { mac.UI } { r.view.me<ReplyState>() }
+priv fn PieceView.view(p: PieceView) -> mac.Of<mac.NSView> { match p { .Prose(r) => r.view.as_view(), .Fence(r) => r.view } }
+priv fn MarkdownReply.me(r: MarkdownReply) -> mac.Ref<ReplyState> needs { mac.UI } { r.view.me() }
 priv fn MarkdownReply.slot(r: MarkdownReply, i: u64) -> PieceSlot needs { mac.UI } { r.me().read { s => s.pieces[i] } }
 
 pub fn MarkdownReply.new() -> MarkdownReply needs { mac.UI } {
@@ -52,9 +55,9 @@ pub fn MarkdownReply.new() -> MarkdownReply needs { mac.UI } {
     MarkdownReply { view }
 }
 /// Runs with the destination, as an `NSString`, when a link is clicked.
-pub fn MarkdownReply.on_open(r: MarkdownReply, move b: objc.ObjcBlock<fn(mac.Obj) -> ()>) needs { mac.UI } { r.view.set_extra(c"open", .Some(mac.keep(move b))) }
+pub fn MarkdownReply.on_open(r: MarkdownReply, move b: objc.ObjcBlock<fn(mac.Of<mac.NSString>) -> ()>) needs { mac.UI } { r.view.set_extra(REPLY_OPEN, mac.CallText.new(move b).block) }
 /// Runs with the index of a code listing when its wrap button is clicked. Answer with new `wraps` for `show`.
-pub fn MarkdownReply.on_wrap(r: MarkdownReply, move b: objc.ObjcBlock<fn(i64) -> ()>) needs { mac.UI } { r.view.set_extra(c"wrap", .Some(mac.keep(move b))) }
+pub fn MarkdownReply.on_wrap(r: MarkdownReply, move b: objc.ObjcBlock<fn(i64) -> ()>) needs { mac.UI } { r.view.set_extra(REPLY_WRAP, mac.CallIndex.new(move b).block) }
 
 /// The part to give views to in the next `arrange`.
 pub fn MarkdownReply.set_viewport(r: MarkdownReply, viewport: Viewport) needs { mac.UI } { r.me().edit { s => s.viewport = viewport } }
@@ -62,7 +65,7 @@ pub fn MarkdownReply.set_viewport(r: MarkdownReply, viewport: Viewport) needs { 
 pub fn MarkdownReply.adjustment(r: MarkdownReply) -> f64 needs { mac.UI } { r.me().read { s => s.adjustment } }
 pub fn MarkdownReply.piece_count(r: MarkdownReply) -> u64 needs { mac.UI } { r.me().read { s => s.pieces.len() } }
 /// The view of a piece, when it is near enough to have one.
-pub fn MarkdownReply.piece(r: MarkdownReply, i: u64) -> Option<mac.Obj> needs { mac.UI } {
+pub fn MarkdownReply.piece(r: MarkdownReply, i: u64) -> Option<mac.Of<mac.NSView>> needs { mac.UI } {
     if i >= r.piece_count() { return .None }
     match r.slot(i).view { .Some(p) => .Some(p.view()), .None => .None }
 }
@@ -208,8 +211,8 @@ priv fn MarkdownReply.mount(r: MarkdownReply, i: u64, width: f64) -> PieceView n
 priv fn MarkdownReply.new_prose(r: MarkdownReply) -> Reading needs { mac.UI } {
     let reading = r.me().edit({ s => s.spare_prose.try_pop() }) ?? Reading.new(true)
     let owner = r.view
-    reading.on_link(mac.Do.object() { link => if owner.extra(c"open") is .Some(k) { mac.run_object(k, link) } })
-    if reading.view.superview().is_none() { owner.add_subview(reading.view) }
+    reading.on_link(mac.Do.text() { link => mac.CallText { block: owner.extra(REPLY_OPEN) }.run(mac.text(link)) })
+    if reading.view.superview().is_none() { owner.add_subview(reading.view.as_view()) }
     reading
 }
 priv fn MarkdownReply.new_fence(r: MarkdownReply) -> BlockRow needs { mac.UI } {
@@ -221,7 +224,7 @@ priv fn MarkdownReply.new_fence(r: MarkdownReply) -> BlockRow needs { mac.UI } {
 }
 priv fn MarkdownReply.connect_wrap(r: MarkdownReply, row: BlockRow, i: u64) needs { mac.UI } {
     let owner = r.view
-    row.on_wrap(mac.Do.object() { _row => mac.CallIndex { block: owner.extra(c"wrap") }.run(i.to_i64()) })
+    row.on_wrap(mac.Do.view() { _row => mac.CallIndex { block: owner.extra(REPLY_WRAP) }.run(i.to_i64()) })
 }
 /// The name above a code listing.
 priv fn fence_title(tag: str) -> str needs { mac.UI } {
@@ -238,8 +241,8 @@ priv fn fence_title(tag: str) -> str needs { mac.UI } {
 /// Removes the views outside `first..end`, and the spare ones.
 priv fn MarkdownReply.keep_only(r: MarkdownReply, first: u64, end: u64) needs { mac.UI } {
     let gone = r.me().edit { s =>
-        let gone: Vec<mac.Obj> = []
-        for p in s.spare_prose { gone.push(p.view) }
+        let gone: Vec<mac.Of<mac.NSView>> = []
+        for p in s.spare_prose { gone.push(p.view.as_view()) }
         for p in s.spare_fences { gone.push(p.view) }
         s.spare_prose = []
         s.spare_fences = []
@@ -270,8 +273,8 @@ pub fn MarkdownReply.prepare_for_reuse(r: MarkdownReply) -> bool needs { mac.UI 
         r.me().edit { s => s.pieces[i] = PieceSlot { piece: s.pieces[i].piece } }
     }
     if prose.len() + fences.len() == 0 { return false }
-    r.view.set_extra(c"open", .None)
-    r.view.set_extra(c"wrap", .None)
+    r.view.set_extra(REPLY_OPEN, .None)
+    r.view.set_extra(REPLY_WRAP, .None)
     let nothing = text.MarkdownDocument.parse("")
     r.me().edit { s =>
         s.source = .None

@@ -2,7 +2,7 @@
 /// turns into the editor's caret when the reader gets started.
 namespace client
 
-@derive(Copy) struct WelcomeArt { view: mac.Obj }
+@derive(Copy) struct WelcomeArt { view: mac.Of<mac.NSView> }
 @derive(Copy) struct WelcomeArtState {
     presented: bool = false
     motion: HeroMotion = HeroMotion {}
@@ -12,7 +12,8 @@ namespace client
     /// How far the still has turned, for a click before Metal is ready.
     opening_caret: f64 = 0.0
 }
-priv fn art_state(view: mac.Obj) -> mac.Ref<WelcomeArtState> needs { mac.UI } { view.me<WelcomeArtState>() }
+const ART_OBSERVERS: mac.Key<mac.NSObject> = mac.Key<mac.NSObject> { name: c"observers" }
+priv fn art_state(view: mac.Of<mac.NSView>) -> mac.Ref<WelcomeArtState> needs { mac.UI } { view.me() }
 
 fn WelcomeArt.new() -> WelcomeArt needs { mac.UI } {
     let view = mac.make_view(welcome_art_class())
@@ -40,81 +41,81 @@ fn WelcomeArt.connect(a: WelcomeArt, active: bool, reduce_motion: bool) needs { 
     refresh_art(a.view)
 }
 
-priv fn welcome_art_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCWelcomeArt") is .Some(k) { return k }
+priv fn welcome_art_class() -> mac.ClassOf<mac.NSView> needs { mac.UI } {
+    if mac.known(c"LCWelcomeArt", mac.NSView.class_()) is .Some(k) { return k }
     let c = mac.define(c"LCWelcomeArt", mac.NSView.class_())
     let own = c.own
-    c.on(c"hitTest:", mac.On.hit() { _this, move _point => .None })
-    c.on(c"drawRect:", mac.On.rect() { this, move _dirty => draw_art(this) })
-    c.on(c"viewDidMoveToWindow", mac.On.run() { this =>
+    c.on_hit_test(mac.OnView.hit_test() { _this, move _point => .None })
+    c.on_draw_rect(mac.OnView.draw_rect() { this, move _dirty => draw_art(this) })
+    c.on_view_did_move_to_window(mac.OnView.view_did_move_to_window() { this =>
         mac.Super.view_did_move_to_window(this, own)
         stop_art(this)
         watch_window(this)
         refresh_art(this)
     })
-    c.on(c"viewDidHide", mac.On.run() { this =>
+    c.on_view_did_hide(mac.OnView.view_did_hide() { this =>
         mac.Super.view_did_hide(this, own)
         pause_art(this)
     })
-    c.on(c"viewDidUnhide", mac.On.run() { this =>
+    c.on_view_did_unhide(mac.OnView.view_did_unhide() { this =>
         mac.Super.view_did_unhide(this, own)
         refresh_art(this)
     })
-    c.on(c"viewDidChangeEffectiveAppearance", mac.On.run() { this =>
+    c.on_view_did_change_effective_appearance(mac.OnView.view_did_change_effective_appearance() { this =>
         mac.Super.view_did_change_effective_appearance(this, own)
         restart_art(this)
     })
-    c.on(c"viewDidChangeBackingProperties", mac.On.run() { this =>
+    c.on_view_did_change_backing_properties(mac.OnView.view_did_change_backing_properties() { this =>
         mac.Super.view_did_change_backing_properties(this, own)
         restart_art(this)
     })
-    c.on(c"displayOptionsChanged:", mac.On.object() { this, _note => refresh_art(this) })
+    c.on_action(c"displayOptionsChanged:", mac.Do.action() { this, _note => if this.cast(mac.NSView.class_()) is .Some(view) { refresh_art(view) } })
     c.done()
 }
 
 /// Listens to everything that starts or stops movement. A new window replaces the old observers.
-priv fn watch_window(this: mac.Obj) needs { mac.UI } {
+priv fn watch_window(this: mac.Of<mac.NSView>) needs { mac.UI } {
     let workspace = mac.NSWorkspace.shared_workspace().notification_center()
     workspace.remove_observer(this)
-    this.set_extra(c"observers", .None)
+    this.set_extra(ART_OBSERVERS, .None)
     let .Some(window) = this.window() else { return }
     let host = mac.make(mac.NSObject.class_())
-    this.set_extra(c"observers", .Some(host))
+    this.set_extra(ART_OBSERVERS, .Some(host))
     let changes = [
         mac.NSWindowDidChangeOcclusionStateNotification(), mac.NSWindowDidBecomeKeyNotification()
         mac.NSWindowDidResignKeyNotification(), mac.NSWindowDidChangeScreenNotification()
     ]
-    for name in changes { refresh_on(this, host, name, .Some(window)) }
+    for name in changes { refresh_on(this, host, name, .Some(window.any())) }
     for name in [mac.NSApplicationDidBecomeActiveNotification(), mac.NSApplicationDidResignActiveNotification()] {
-        refresh_on(this, host, name, .Some(mac.app()))
+        refresh_on(this, host, name, .Some(mac.app().any()))
     }
     refresh_on(this, host, mac.NSProcessInfoPowerStateDidChangeNotification(), .None)
-    if this.enclosing_scroll_view() is .Some(scroll) { refresh_on(this, host, mac.NSViewBoundsDidChangeNotification(), scroll.content_view()) }
-    host.on_notification(mac.NSWindowWillCloseNotification(), .Some(window), mac.Do.object() { _n => pause_art(this) })
-    host.on_notification(HERO_PREPARED, .None, mac.Do.object() { _n =>
+    if this.enclosing_scroll_view() is .Some(scroll) { refresh_on(this, host, mac.NSViewBoundsDidChangeNotification(), .Some(scroll.ns_scroll_view_content_view().any())) }
+    host.on_notification(mac.NSWindowWillCloseNotification(), .Some(window.any()), mac.Do.notification() { _n => pause_art(this) })
+    host.on_notification(HERO_PREPARED, .None, mac.Do.notification() { _n =>
         this.set_needs_display(true)
         refresh_art(this)
     })
     workspace.add_observer_selector_name_object(this, mac.sel(c"displayOptionsChanged:"), mac.NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification(), .None)
 }
-priv fn refresh_on(this: mac.Obj, host: mac.Obj, name: str, sender: Option<mac.Obj>) needs { mac.UI } {
-    host.on_notification(name, sender, mac.Do.object() { _n => refresh_art(this) })
+priv fn refresh_on(this: mac.Of<mac.NSView>, host: mac.Of<mac.NSObject>, name: str, sender: Option<mac.Of<mac.Any>>) needs { mac.UI } {
+    host.on_notification(name, sender, mac.Do.notification() { _n => refresh_art(this) })
 }
 
 /// Whether anyone can see the film right now.
-priv fn is_seen(this: mac.Obj) -> bool needs { mac.UI } {
+priv fn is_seen(this: mac.Of<mac.NSView>) -> bool needs { mac.UI } {
     let .Some(window) = this.window() else { return false }
     // The editor takes key focus as soon as the reader gets started. The click-through welcome
     // stays above it while the slash turns into the caret.
     let handing_off = window.ignores_mouse_events() && art_state(this).get().motion.departing()
     let area = this.visible_rect().size
     window.is_visible() && (window.is_key_window() || handing_off) && mac.app().is_active()
-        && window.occlusion_state() & mac.NSWindowOcclusionStateVisible != 0
+        && window.ns_window_occlusion_state().has(mac.NSWindowOcclusionStateVisible)
         && !this.is_hidden_or_has_hidden_ancestor() && area.width > 0.0 && area.height > 0.0
 }
 
 /// Starts, continues or ends the movement, as the moment asks for.
-priv fn refresh_art(this: mac.Obj) needs { mac.UI } {
+priv fn refresh_art(this: mac.Of<mac.NSView>) needs { mac.UI } {
     let me = art_state(this)
     if !me.get().presented || !is_seen(this) {
         pause_art(this)
@@ -143,7 +144,7 @@ priv fn refresh_art(this: mac.Obj) needs { mac.UI } {
     if s.surface.is_none() { open_surface(this, artwork.renderer) }
     start_clock(this)
 }
-priv fn open_surface(this: mac.Obj, renderer: HeroRenderer) needs { mac.UI } {
+priv fn open_surface(this: mac.Of<mac.NSView>, renderer: HeroRenderer) needs { mac.UI } {
     let .Some(window) = this.window() else { return }
     let .Some(layer) = this.layer_() else { return }
     let surface = HeroPresentation.new(this, renderer, window.backing_scale_factor())
@@ -153,14 +154,14 @@ priv fn open_surface(this: mac.Obj, renderer: HeroRenderer) needs { mac.UI } {
     fade.set_duration(0.1)
     surface.layer.add_animation_for_key(fade, "opening")
 }
-priv fn start_clock(this: mac.Obj) needs { mac.UI } {
+priv fn start_clock(this: mac.Of<mac.NSView>) needs { mac.UI } {
     let clock = art_state(this).get().clock
     clock.start()
-    let screen: Option<mac.Obj> = match this.window() { .Some(window) => window.screen(), .None => .None }
+    let screen: Option<mac.Of<mac.NSScreen>> = match this.window() { .Some(window) => window.screen(), .None => .None }
     let rate = match screen { .Some(s) => s.maximum_frames_per_second(), .None => 60 }
     clock.set_rate(hero_frame_rate(rate, mac.NSProcessInfo.process_info().is_low_power_mode_enabled()))
 }
-priv fn tick(this: mac.Obj, time: f64) needs { mac.UI } {
+priv fn tick(this: mac.Of<mac.NSView>, time: f64) needs { mac.UI } {
     if !is_seen(this) {
         pause_art(this)
         return
@@ -184,19 +185,19 @@ priv fn tick(this: mac.Obj, time: f64) needs { mac.UI } {
 }
 
 /// Keeps the last picture on screen.
-priv fn pause_art(this: mac.Obj) needs { mac.UI } { art_state(this).get().clock.stop() }
+priv fn pause_art(this: mac.Of<mac.NSView>) needs { mac.UI } { art_state(this).get().clock.stop() }
 /// Goes back to the still.
-priv fn stop_art(this: mac.Obj) needs { mac.UI } {
+priv fn stop_art(this: mac.Of<mac.NSView>) needs { mac.UI } {
     pause_art(this)
     if art_state(this).get().surface is .Some(surface) { surface.remove(this) }
     art_state(this).edit { s => s.surface = .None }
     this.set_needs_display(true)
 }
-priv fn restart_art(this: mac.Obj) needs { mac.UI } {
+priv fn restart_art(this: mac.Of<mac.NSView>) needs { mac.UI } {
     stop_art(this)
     refresh_art(this)
 }
-priv fn draw_art(this: mac.Obj) needs { mac.UI } {
+priv fn draw_art(this: mac.Of<mac.NSView>) needs { mac.UI } {
     let s = art_state(this).get()
     let dark = kit.is_dark(this)
     if hero_artwork() is .Some(artwork) && s.surface.is_none() {

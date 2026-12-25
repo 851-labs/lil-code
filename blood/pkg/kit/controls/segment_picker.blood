@@ -3,7 +3,7 @@
 namespace kit
 
 @derive(Copy)
-pub struct SegmentPicker { pub view: mac.Obj }
+pub struct SegmentPicker { pub view: mac.Of<mac.NSSegmentedControl> }
 
 pub fn SegmentPicker.new(labels: Vec<str>, selected: u64, name: str) -> SegmentPicker needs { mac.UI } {
     let view = mac.make_view(mac.NSSegmentedControl.class_())
@@ -19,8 +19,8 @@ pub fn SegmentPicker.new(labels: Vec<str>, selected: u64, name: str) -> SegmentP
 /// Runs `change` with the index of the segment that the user picks.
 pub fn SegmentPicker.on_change(p: SegmentPicker, move change: objc.ObjcBlock<fn(i64) -> ()>) needs { mac.UI } {
     let changed = p.view.call_index(move change)
-    p.view.on_action(mac.Do.object() { sender =>
-        let picked = sender.selected_segment()
+    p.view.on_action(mac.Do.run() { =>
+        let picked = p.selected()
         if picked >= 0 { changed.run(picked) }
     })
 }

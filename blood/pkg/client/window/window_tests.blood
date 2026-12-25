@@ -77,7 +77,7 @@ priv fn a_closed_window_goes_away() -> bool needs { mac.UI } {
     let kept = a.open_sample()
     mac.pooled { =>
         let w = a.open_sample()
-        for o in [w.window.window, w.content.view, w.conversations.owner()] { mac.Kit.array_add(left, o) }
+        for o in [w.window.window.any(), w.content.view.any(), w.conversations.owner().any()] { left.add_weak(o) }
         w.on_close_request(mac.Do.ask() { => closes.get() == 1 })
         w.on_close(mac.Do.run() { => closes.set(closes.get() + 1) })
         w.window.window.perform_close(.None)

@@ -36,20 +36,20 @@ priv fn first_launch() -> Example needs { mac.UI } {
     result
 }
 /// Shows `view` alone, over all of `root`.
-priv fn fill(root: mac.Obj, view: mac.Obj) needs { mac.UI } {
+priv fn fill(root: mac.Of<mac.NSView>, view: mac.Of<mac.NSView>) needs { mac.UI } {
     root.set_subviews(mac.array([view]))
-    kit.on_layout(root, mac.Do.object() { shown =>
+    kit.on_layout(root, mac.Do.view() { shown =>
         let size = shown.bounds().size
         kit.place(view, 0.0, 0.0, size.width, size.height)
     })
 }
-priv fn welcome_surface() -> mac.Obj needs { mac.UI } {
+priv fn welcome_surface() -> mac.Of<mac.NSView> needs { mac.UI } {
     let root = kit.surface()
     kit.set_fill(root, .Some(mac.NSColor.window_background_color()))
     root
 }
 /// Puts a conversation window with a sample workspace in the example.
-priv fn show_conversation(root: mac.Obj, example: Example, sample_history: bool) -> client.Content needs { mac.UI } {
+priv fn show_conversation(root: mac.Of<mac.NSView>, example: Example, sample_history: bool) -> client.Content needs { mac.UI } {
     example.info().edit { i => i.max_width = COLUMN_WIDTH }
     example.measured(mac.Do.measure() { _width, _available => 540.0 })
     let workspace = ExampleWorkspace.new(WorkspaceStart { first_run: !sample_history, sample_history })
@@ -66,7 +66,7 @@ priv fn show_conversation(root: mac.Obj, example: Example, sample_history: bool)
     content
 }
 /// The user can type at once, while the window slides in.
-priv fn leave_welcome(root: mac.Obj, example: Example) needs { mac.UI } {
+priv fn leave_welcome(root: mac.Of<mac.NSView>, example: Example) needs { mac.UI } {
     let content = show_conversation(root, example, false)
     example.resized()
     if root.window() is .Some(window) { window.layout_if_needed() }

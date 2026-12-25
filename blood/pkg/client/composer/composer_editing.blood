@@ -1,13 +1,13 @@
 /// The composer's text: which draft the editor holds, its undo history and its keys.
 namespace client
 
-fn composer_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCComposer") is .Some(k) { return k }
+fn composer_class() -> mac.ClassOf<mac.NSView> needs { mac.UI } {
+    if mac.known(c"LCComposer", mac.NSView.class_()) is .Some(k) { return k }
     let c = kit.surface_def(c"LCComposer")
     c.adopt(c"NSTextViewDelegate")
-    c.on(c"textDidChange:", mac.On.object() { this, _note => Composer { view: this }.text_changed() })
-    c.on(c"textView:doCommandBySelector:", mac.On.command() { this, _editor, command => mac.is_sel(command, c"insertNewline:") && Composer { view: this }.press_return() })
-    c.on(c"undoManagerForTextView:", mac.On.get_for() { this, _editor => Composer { view: this }.undo_manager() })
+    c.on_text_did_change(mac.OnView.text_did_change() { this, _note => Composer { view: this }.text_changed() })
+    c.on_text_view_do_command_by_selector(mac.OnView.text_view_do_command_by_selector() { this, _editor, command => mac.is_sel(command, c"insertNewline:") && Composer { view: this }.press_return() })
+    c.on_undo_manager_for_text_view(mac.OnView.undo_manager_for_text_view() { this, _editor => Composer { view: this }.undo_manager() })
     c.done()
 }
 
@@ -15,8 +15,8 @@ fn composer_class() -> mac.Obj needs { mac.UI } {
 priv fn Composer.press_return(c: Composer) -> bool needs { mac.UI } {
     let editor = c.parts().editor
     if editor.has_marked_text() { return false }
-    let modifiers = if mac.app().current_event() is .Some(event) { event.modifier_flags() } else { 0 }
-    if modifiers & Shortcut.Newline.definition().keys[0].modifiers != 0 {
+    let modifiers = if mac.app().current_event() is .Some(event) { event.modifier_flags() } else { mac.NSEventModifierFlags.of(0) }
+    if modifiers.has(Shortcut.Newline.definition().keys[0].modifiers) {
         editor.insert_newline_ignoring_field_editor(.None)
     } else {
         c.send()
@@ -80,7 +80,7 @@ priv fn Composer.continue_draft(c: Composer, value: ComposerEditor) needs { mac.
     }
 }
 
-priv fn Composer.undo_manager(c: Composer) -> Option<mac.Obj> needs { mac.UI } {
+priv fn Composer.undo_manager(c: Composer) -> Option<mac.Of<mac.NSUndoManager>> needs { mac.UI } {
     let .Some(key) = c.me().read({ s => s.key.clone() }) else { return .None }
     if c.me().read({ s => s.undo.get_cloned(key) }) is .Some(manager) { return .Some(manager) }
     let manager = mac.NSUndoManager.make()

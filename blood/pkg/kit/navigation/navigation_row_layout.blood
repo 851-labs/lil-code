@@ -66,15 +66,15 @@ priv fn detail_width(s: RowState, room: f64) -> f64 needs { mac.UI } {
 }
 /// Keeps the normal top corners and clips only the two bottom ones. The highlight is an
 /// unflipped view, so its bottom edge is at the smallest y.
-priv fn round_bottom(highlight: mac.Obj, radius: f64) needs { mac.UI } {
+priv fn round_bottom(highlight: mac.Of<mac.NSView>, radius: f64) needs { mac.UI } {
     let .Some(layer) = highlight.layer_() else { return }
     if radius <= 0.0 { layer.set_mask(.None); return }
     let mask = layer.mask() ?? mac.CALayer.make()
     without_actions() { =>
         mask.set_frame(highlight.bounds())
-        mask.set_background_color(.Some(mac.NSColor.black_color().cg_color()))
+        mask.ca_layer_set_background_color(.Some(mac.NSColor.black_color().cg_color()))
         mask.set_corner_curve(mac.kCACornerCurveContinuous())
-        mask.set_masked_corners(mac.kCALayerMinXMinYCorner | mac.kCALayerMaxXMinYCorner)
+        mask.set_masked_corners(mac.kCALayerMinXMinYCorner.with(mac.kCALayerMaxXMinYCorner))
         mask.set_corner_radius(radius)
         layer.set_mask(.Some(mask))
     }

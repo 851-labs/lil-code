@@ -1,8 +1,10 @@
 /// Single lines of text from Core Text, for views that lay out and draw their own.
 namespace mac
 
+/// A Core Text line.
+@derive(Copy) pub struct CTLine {}
 /// A line that is ready to draw. The autorelease pool owns `line`, so keep it to use it later.
-@derive(Copy) pub struct TextLine { pub line: Obj, pub width: f64, pub ascent: f64, pub descent: f64 }
+@derive(Copy) pub struct TextLine { pub line: Of<CTLine>, pub width: f64, pub ascent: f64, pub descent: f64 }
 /// A line of a longer string, and the UTF-16 range it shows.
 @derive(Copy) pub struct BrokenLine { pub line: TextLine, pub range: NSRange }
 
@@ -11,21 +13,21 @@ priv fn new_line(made: Obj) -> TextLine needs { Kit } {
     let ascent = 0.0
     let descent = 0.0
     let width = Kit.line_bounds(made, mut ascent, mut descent, 0)
-    TextLine { line: Kit.autorelease(made), width, ascent, descent }
+    TextLine { line: typed(Kit.autorelease(made)), width, ascent, descent }
 }
 /// One line, whatever its length.
-pub fn TextLine.new(words: Obj) -> TextLine needs { Kit } { new_line(Kit.text_line(words)) }
+pub fn TextLine.new<C: IsNSAttributedString>(words: Of<C>) -> TextLine needs { Kit } { new_line(Kit.text_line(words.obj())) }
 /// The line, cut to `width` with `ellipsis` at its end when it is too long.
 pub fn TextLine.fitted(l: TextLine, width: f64, ellipsis: TextLine) -> TextLine needs { Kit } {
     if l.width <= width { return l }
-    match Kit.truncated_line(l.line, width, kCTLineTruncationEnd, ellipsis.line) { .Some(cut) => new_line(cut), .None => ellipsis }
+    match Kit.truncated_line(l.line.obj(), width, kCTLineTruncationEnd.raw(), ellipsis.line.obj()) { .Some(cut) => new_line(cut), .None => ellipsis }
 }
 /// Wraps an attributed string at `width`.
-pub fn break_lines(words: Obj, width: f64) -> Vec<BrokenLine> needs { Kit } {
+pub fn break_lines<C: IsNSAttributedString>(words: Of<C>, width: f64) -> Vec<BrokenLine> needs { Kit } {
     let lines: Vec<BrokenLine> = []
-    let end = words.length()
+    let end = words.as_attributed_string().length()
     if end == 0 { return lines }
-    let setter = Kit.autorelease(Kit.typesetter(words))
+    let setter = Kit.autorelease(Kit.typesetter(words.obj()))
     let start: u64 = 0
     while start < end {
         let length = std.num.max(Kit.suggest_break(setter, start.to_i64(), width.max(1.0)), 1).to_u64()
@@ -36,17 +38,17 @@ pub fn break_lines(words: Obj, width: f64) -> Vec<BrokenLine> needs { Kit } {
     lines
 }
 /// How far from the line's start the character at `index` is.
-pub fn TextLine.offset(l: TextLine, index: u64) -> f64 needs { Kit } { Kit.line_offset(l.line, index.to_i64(), 0) }
+pub fn TextLine.offset(l: TextLine, index: u64) -> f64 needs { Kit } { Kit.line_offset(l.line.obj(), index.to_i64(), 0) }
 /// The character boundary closest to `x`, or None for an empty line.
 pub fn TextLine.index_at(l: TextLine, x: f64) -> Option<u64> needs { Kit } {
-    let index = Kit.line_index(l.line, point(x, 0.0))
+    let index = Kit.line_index(l.line.obj(), point(x, 0.0))
     if index < 0 { .None } else { .Some(index.to_u64()) }
 }
 /// Draws the line from the left edge of `r` and in the middle of its height, in a flipped view.
 pub fn TextLine.draw(l: TextLine, r: objc.CgRect) needs { Kit } {
     let .Some(graphics) = NSGraphicsContext.current_context() else { return }
-    let context = graphics.cg_context()
+    let context = graphics.cg_context().obj()
     Kit.set_text_matrix(context, CGAffineTransform { a: 1.0, b: 0.0, c: 0.0, d: -1.0, tx: 0.0, ty: 0.0 })
     Kit.set_text_position(context, r.origin.x, (r.origin.y + (r.size.height + l.ascent - l.descent) / 2.0).round())
-    Kit.draw_line(l.line, context)
+    Kit.draw_line(l.line.obj(), context)
 }

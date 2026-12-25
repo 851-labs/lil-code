@@ -1,8 +1,8 @@
 /// The chosen executable, with its buttons to search again or choose another one.
 namespace client
 
-@derive(Copy) struct SetupPathRow { view: mac.Obj }
-@derive(Copy) struct PathParts { choose: kit.ActionButton, check: kit.ActionButton, icon: mac.Obj, name: mac.Obj, path: mac.Obj }
+@derive(Copy) struct SetupPathRow { view: mac.Of<mac.NSView> }
+@derive(Copy) struct PathParts { choose: kit.ActionButton, check: kit.ActionButton, icon: mac.Of<mac.NSImageView>, name: mac.Of<mac.NSTextField>, path: mac.Of<mac.NSTextField> }
 
 fn SetupPathRow.new() -> SetupPathRow needs { mac.UI } {
     let r = SetupPathRow { view: kit.surface() }
@@ -18,11 +18,11 @@ fn SetupPathRow.new() -> SetupPathRow needs { mac.UI } {
     parts.icon.set_content_tint_color(.Some(gray))
     parts.path.set_line_break_mode(mac.NSLineBreakByTruncatingMiddle)
     let _ = r.view.put(parts)
-    kit.add(r.view, [parts.icon, parts.name, parts.path, parts.check.view, parts.choose.view])
-    kit.on_layout(r.view, mac.Do.object() { this => SetupPathRow { view: this }.arrange() })
+    kit.add(r.view, [parts.icon.as_view(), parts.name.as_view(), parts.path.as_view(), parts.check.view.as_view(), parts.choose.view.as_view()])
+    kit.on_layout(r.view, mac.Do.view() { this => SetupPathRow { view: this }.arrange() })
     r
 }
-fn SetupPathRow.parts(r: SetupPathRow) -> PathParts needs { mac.UI } { r.view.me<PathParts>().get() }
+fn SetupPathRow.parts(r: SetupPathRow) -> PathParts needs { mac.UI } { mac.state<PathParts>(r.view.any()).get() }
 
 fn SetupPathRow.render(r: SetupPathRow, state: model.AccountSetup) needs { mac.UI } {
     let p = r.parts()

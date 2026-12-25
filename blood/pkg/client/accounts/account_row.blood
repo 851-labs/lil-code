@@ -1,12 +1,13 @@
 /// One account in the list of a host's connections.
 namespace client
 
-@derive(Copy) struct AccountRow { view: mac.Obj }
+@derive(Copy) struct AccountRow { view: mac.Of<mac.NSView> }
 @derive(Copy) struct AccountRowParts {
-    symbol: mac.Obj, name: mac.Obj, provider: mac.Obj
-    indicator: mac.Obj, status: mac.Obj, change: kit.ActionButton, divider: mac.Obj
+    symbol: mac.Of<mac.NSImageView>, name: mac.Of<mac.NSTextField>, provider: mac.Of<mac.NSTextField>
+    indicator: mac.Of<mac.NSImageView>, status: mac.Of<mac.NSTextField>, change: kit.ActionButton, divider: mac.Of<mac.NSBox>
 }
 const ACCOUNT_ROW_HEIGHT: f64 = 64.0
+priv fn row_parts(row: mac.Of<mac.NSView>) -> AccountRowParts needs { mac.UI } { mac.state<AccountRowParts>(row.any()).get() }
 
 fn AccountRow.new(account: model.Account, last: bool) -> AccountRow needs { mac.UI } {
     let secondary = mac.NSColor.secondary_label_color()
@@ -21,15 +22,17 @@ fn AccountRow.new(account: model.Account, last: bool) -> AccountRow needs { mac.
     p.status.set_text_color(.Some(secondary))
     p.divider.set_hidden(last)
     let row = AccountRow { view: kit.surface() }
-    kit.add(row.view, [p.symbol, p.name, p.provider, p.indicator, p.status, p.change.view, p.divider])
+    kit.add(row.view, [
+        p.symbol.as_view(), p.name.as_view(), p.provider.as_view(), p.indicator.as_view(), p.status.as_view(), p.change.view.as_view(), p.divider.as_view()
+    ])
     let _ = row.view.put(p)
-    kit.on_layout(row.view, mac.Do.object() { this => arrange_account(this) })
+    kit.on_layout(row.view, mac.Do.view() { this => arrange_account(this) })
     row
 }
-fn AccountRow.on_change(r: AccountRow, move b: objc.ObjcBlock<fn(mac.Obj) -> ()>) needs { mac.UI } { r.view.me<AccountRowParts>().get().change.on_press(move b) }
+fn AccountRow.on_change(r: AccountRow, move b: objc.ObjcBlock<fn() -> ()>) needs { mac.UI } { row_parts(r.view).change.on_press(move b) }
 
 fn AccountRow.refresh(r: AccountRow, account: model.Account, host: model.Host) needs { mac.UI } {
-    let p = r.view.me<AccountRowParts>().get()
+    let p = row_parts(r.view)
     let connected = account.connected.contains(host)
     p.indicator.set_image(kit.symbol_image(if connected { "checkmark.circle.fill" } else { "minus.circle" }))
     p.indicator.set_content_tint_color(.Some(if connected { mac.NSColor.system_green_color() } else { mac.NSColor.secondary_label_color() }))
@@ -41,8 +44,8 @@ fn AccountRow.refresh(r: AccountRow, account: model.Account, host: model.Host) n
     p.change.set_role(if connected { kit.ButtonRole.Destructive } else { kit.ButtonRole.Primary })
     r.view.set_needs_layout(true)
 }
-priv fn arrange_account(row: mac.Obj) needs { mac.UI } {
-    let p = row.me<AccountRowParts>().get()
+priv fn arrange_account(row: mac.Of<mac.NSView>) needs { mac.UI } {
+    let p = row_parts(row)
     let w = row.bounds().size.width
     let size = p.change.view.fitting_size()
     let button = size.width.max(100.0)

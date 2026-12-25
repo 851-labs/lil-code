@@ -1,9 +1,11 @@
 /// How the welcome window leaves once the editor is there.
 namespace client
 
+const EDITOR_WATCHER: mac.Key<mac.NSObject> = mac.Key<mac.NSObject> { name: c"watcher" }
+
 /// The editor has the keyboard already. The welcome window fades right above it, without coming
 /// in front of other apps, and is gone at once when the editor stops being in front.
-pub fn AccountSetupPanel.depart(p: AccountSetupPanel, editor: mac.Obj, reduce_motion: bool) needs { mac.UI } {
+pub fn AccountSetupPanel.depart(p: AccountSetupPanel, editor: mac.Of<mac.NSWindow>, reduce_motion: bool) needs { mac.UI } {
     if p.is_closed() || p.me().read({ s => s.departure }) != 0 { return }
     let window = p.window()
     window.set_ignores_mouse_events(true)
@@ -19,11 +21,11 @@ pub fn AccountSetupPanel.depart(p: AccountSetupPanel, editor: mac.Obj, reduce_mo
     }
     window.order_window_relative_to(mac.NSWindowAbove, editor.window_number())
     p.watch_editor(editor)
-    let host = mac.Kit.retain(p.host)
+    let host = p.host.retain()
     let timing = mac.CAMediaTimingFunction.function_with_control_points(0.55, 0.0, 0.9, 0.3)
-    mac.animate(0.18, timing, mac.Do.object() { _context => window.animator().set_alpha_value(0.0) }, mac.Do.run() { =>
+    mac.animate(0.18, timing, mac.Do.animation() { _context => window.animator().set_alpha_value(0.0) }, mac.Do.run() { =>
         (AccountSetupPanel { host }).departed(fade)
-        mac.Kit.release(host)
+        host.release()
     })
 }
 priv fn AccountSetupPanel.departed(p: AccountSetupPanel, fade: u64) needs { mac.UI } {
@@ -37,18 +39,18 @@ priv fn AccountSetupPanel.hide_now(p: AccountSetupPanel) needs { mac.UI } {
 }
 
 /// The watcher stops observing when nothing keeps it anymore.
-priv fn AccountSetupPanel.watch_editor(p: AccountSetupPanel, editor: mac.Obj) needs { mac.UI } {
+priv fn AccountSetupPanel.watch_editor(p: AccountSetupPanel, editor: mac.Of<mac.NSWindow>) needs { mac.UI } {
     let watcher = mac.make(mac.NSObject.class_())
     for name in [mac.NSWindowDidResignKeyNotification(), mac.NSWindowWillMiniaturizeNotification(), mac.NSWindowWillCloseNotification()] {
-        watcher.on_notification(name, .Some(editor), mac.Do.object() { _note => p.hide_now() })
+        watcher.on_notification(name, .Some(editor.any()), mac.Do.notification() { _note => p.hide_now() })
     }
-    p.host.set_extra(c"watcher", .Some(watcher))
+    p.host.set_extra(EDITOR_WATCHER, .Some(watcher))
 }
 /// Lets the watcher go after the current event, since it may be the one that called.
 fn AccountSetupPanel.stop_watching_editor(p: AccountSetupPanel) needs { mac.UI } {
-    if p.host.extra(c"watcher") is .Some(watcher) {
-        let _ = mac.Kit.autorelease(mac.Kit.retain(watcher))
-        p.host.set_extra(c"watcher", .None)
+    if p.host.extra(EDITOR_WATCHER) is .Some(watcher) {
+        watcher.linger()
+        p.host.set_extra(EDITOR_WATCHER, .None)
     }
 }
 /// Brings back a window that was on its way out, such as for an error.
@@ -59,5 +61,5 @@ fn AccountSetupPanel.restore(p: AccountSetupPanel) needs { mac.UI } {
     let window = p.window()
     window.set_ignores_mouse_events(false)
     let timing = mac.CAMediaTimingFunction.function_with_name(mac.kCAMediaTimingFunctionLinear())
-    mac.animate(0.0, timing, mac.Do.object() { _context => window.animator().set_alpha_value(1.0) }, mac.Do.run() { => {} })
+    mac.animate(0.0, timing, mac.Do.animation() { _context => window.animator().set_alpha_value(1.0) }, mac.Do.run() { => {} })
 }

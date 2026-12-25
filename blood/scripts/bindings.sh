@@ -10,4 +10,4 @@ if [ ! -f "$work/digest.json" ] || [ "$here/digest.py" -nt "$work/digest.json" ]
     python3 "$here/digest.py" "$work/ast.json" "$work/digest.json"
     rm "$work/ast.json"
 fi
-python3 "$here/generate.py" "$work/digest.json" "$here/../../pkg/mac/gen" "$here/classes.txt" "$here/hand.txt" "$here/super.txt"
+python3 "$here/generate.py" "$work/digest.json" "$here/../../pkg/mac/gen" "$here/classes.txt" "$here/hand.txt" "$here/super.txt" "$here/overrides.txt"

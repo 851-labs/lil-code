@@ -33,7 +33,7 @@ fn SectionHistory.can_move(h: SectionHistory, delta: i64) -> bool {
     next >= 0 && next < h.visited.len().to_i64()
 }
 
-@derive(Copy) pub struct SettingsContent { pub view: mac.Obj }
+@derive(Copy) pub struct SettingsContent { pub view: mac.Of<mac.NSView> }
 struct SettingsState {
     parts: SettingsParts
     history: SectionHistory = SectionHistory {}
@@ -43,18 +43,18 @@ struct SettingsState {
     conversations: ConversationModel
     preferences: DisplayPreferences
     material: kit.MaterialPane
-    background: mac.Obj
+    background: mac.Of<mac.NSView>
     edge: kit.WindowSeparator
     backdrop: kit.ToolbarBackdrop
-    heading: mac.Obj
+    heading: mac.Of<mac.NSTextField>
     title: ToolbarTitle
     buttons: kit.ToolbarHistoryButtons
     sidebar: kit.NavigationList
     general: SettingsGeneral
     accounts: AccountsView
     shortcuts: SettingsPage
-    document: mac.Obj
-    scroll: mac.Obj
+    document: mac.Of<mac.NSView>
+    scroll: mac.Of<mac.NSScrollView>
 }
 const SETTINGS_SIDEBAR_WIDTH: f64 = 188.0
 
@@ -64,13 +64,13 @@ pub fn SettingsContent.new(conversations: ConversationModel, preferences: Displa
     let p = settings_parts(conversations, preferences)
     let _ = c.view.put(SettingsState { parts: p })
     // The window's toolbar takes these two out of the content.
-    for part in [p.title.view, p.buttons.view] { c.view.own(part) }
+    for part in [p.title.view, p.buttons.view.as_view()] { c.view.own(part) }
     p.sidebar.view.set_has_vertical_scroller(false)
     p.material.content.add_subview(p.sidebar.view)
     p.title.view.add_subview(p.heading)
-    kit.on_layout(p.title.view, mac.Do.object() { _title => p.heading.set_frame(p.title.area()) })
+    kit.on_layout(p.title.view, mac.Do.view() { _title => p.heading.set_frame(p.title.area()) })
     kit.add(p.document, [p.general.page.view, p.accounts.view, p.shortcuts.view])
-    kit.add(c.view, [p.material.view, p.background, p.edge.view, p.scroll, p.backdrop.view, p.title.view, p.buttons.view])
+    kit.add(c.view, [p.material.view, p.background, p.edge.view, p.scroll.as_view(), p.backdrop.view, p.title.view, p.buttons.view.as_view()])
     p.backdrop.track(.Some(p.scroll))
     c.listen(p)
     c.apply_preferences()
@@ -93,14 +93,14 @@ priv fn settings_parts(conversations: ConversationModel, preferences: DisplayPre
 }
 priv fn SettingsContent.listen(c: SettingsContent, p: SettingsParts) needs { mac.UI } {
     p.buttons.on_navigate(mac.Do.index() { delta => c.navigate(delta) })
-    p.sidebar.on_select(mac.Do.object_index() { id, _input => c.select(section_titled(mac.text(id))) })
-    p.general.parts.account.on_press(mac.Do.object() { _sender => c.select(.Accounts) })
+    p.sidebar.on_select(mac.Do.text_index() { id, _input => c.select(section_titled(mac.text(id))) })
+    p.general.parts.account.on_press(mac.Do.run() { => c.select(.Accounts) })
     p.preferences.observe(c.view, mac.Do.run() { =>
         c.apply_preferences()
         c.me().get().preferences_changed.run()
     })
 }
-fn SettingsContent.me(c: SettingsContent) -> mac.Ref<SettingsState> needs { mac.UI } { c.view.me<SettingsState>() }
+fn SettingsContent.me(c: SettingsContent) -> mac.Ref<SettingsState> needs { mac.UI } { c.view.me() }
 fn SettingsContent.parts(c: SettingsContent) -> SettingsParts needs { mac.UI } { c.me().read { s => s.parts } }
 pub fn SettingsContent.section(c: SettingsContent) -> SettingsSection needs { mac.UI } { c.me().read { s => s.history.current() } }
 /// Runs after a person changed a preference, here or in another window.
@@ -152,18 +152,19 @@ priv fn SettingsContent.show_section(c: SettingsContent) needs { mac.UI } {
     c.refresh()
     c.view.set_needs_layout(true)
     c.view.layout_subtree_if_needed()
-    if p.scroll.content_view() is .Some(clip) { clip.scroll_to_point(mac.point(0.0, 0.0)) }
-    c.keep_focus(p.sidebar.view)
+    p.scroll.ns_scroll_view_content_view().scroll_to_point(mac.point(0.0, 0.0))
+    c.keep_focus(p.sidebar.view.as_responder())
 }
 /// The page that had the keyboard may be hidden now.
-priv fn SettingsContent.keep_focus(c: SettingsContent, sidebar: mac.Obj) needs { mac.UI } {
+priv fn SettingsContent.keep_focus(c: SettingsContent, sidebar: mac.Of<mac.NSResponder>) needs { mac.UI } {
     let .Some(window) = c.view.window() else { return }
     let .Some(responder) = window.first_responder() else { return }
-    if responder.is_a(mac.NSView.class_()) && responder.is_hidden_or_has_hidden_ancestor() { let _ = window.make_first_responder(.Some(sidebar)) }
+    let .Some(view) = responder.cast(mac.NSView.class_()) else { return }
+    if view.is_hidden_or_has_hidden_ancestor() { let _ = window.make_first_responder(.Some(sidebar)) }
 }
 
 /// Whether the key press was one of the window's shortcuts.
-fn SettingsContent.handle_shortcut(c: SettingsContent, event: mac.Obj) -> bool needs { mac.UI } {
+fn SettingsContent.handle_shortcut(c: SettingsContent, event: mac.Of<mac.NSEvent>) -> bool needs { mac.UI } {
     for d in commands_in(.Settings) {
         for key in d.keys { if key.matches(event) { return c.perform_shortcut(d.shortcut) } }
     }
@@ -216,12 +217,12 @@ priv fn SettingsContent.arrange_page(c: SettingsContent, p: SettingsParts, top: 
     kit.place(p.document, 0.0, 0.0, size.width, height)
     for page in [p.general.page.view, p.accounts.view, p.shortcuts.view] { kit.place(page, 0.0, top, size.width, height - top) }
 }
-priv fn settings_content_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCSettingsContent") is .Some(k) { return k }
+priv fn settings_content_class() -> mac.ClassOf<mac.NSView> needs { mac.UI } {
+    if mac.known(c"LCSettingsContent", mac.NSView.class_()) is .Some(k) { return k }
     let c = kit.surface_def(c"LCSettingsContent")
     let own = c.own
-    c.on(c"mouseDownCanMoveWindow", mac.On.ask() { _this => false })
-    c.on(c"layout", mac.On.run() { this =>
+    c.on_mouse_down_can_move_window(mac.OnView.mouse_down_can_move_window() { _this => false })
+    c.on_layout(mac.OnView.layout() { this =>
         mac.Super.layout(this, own)
         if this.has_me() { (SettingsContent { view: this }).arrange() }
     })

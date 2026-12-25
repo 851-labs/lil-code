@@ -2,7 +2,7 @@
 /// checked value, so an action such as “Manage Accounts…” can share the list.
 namespace kit
 
-@derive(Copy) pub struct ComboBox { pub view: mac.Obj }
+@derive(Copy) pub struct ComboBox { pub view: mac.Of<mac.NSButton> }
 
 pub struct ComboLook {
     pub label: str
@@ -18,8 +18,8 @@ pub struct ComboSubmenu {
     pub title: str
     pub help: str
     pub options: Vec<ComboOption>
-    /// Gets the chosen ID as an `NSString`. Make it once with `view.call_object`.
-    pub select: mac.CallObject
+    /// Gets the chosen ID. Make it once with `view.call_text`.
+    pub select: mac.CallText
 }
 struct ComboState {
     look: ComboLook
@@ -30,13 +30,13 @@ struct ComboState {
     submenus: Map<str, ComboSubmenu> = Map.new()
     /// The open second page, or "".
     submenu: str = ""
-    selects: mac.CallObject = mac.CallObject {}
+    selects: mac.CallText = mac.CallText {}
     /// Built only for pickers that have actually been opened.
     panel: Option<ComboPanel> = .None
     menu: Option<Popper> = .None
 }
-priv fn combo_box(view: mac.Obj) -> ComboBox { ComboBox { view } }
-priv fn ComboBox.me(b: ComboBox) -> mac.Ref<ComboState> needs { mac.UI } { b.view.me<ComboState>() }
+priv fn combo_box(view: mac.Of<mac.NSButton>) -> ComboBox { ComboBox { view } }
+priv fn ComboBox.me(b: ComboBox) -> mac.Ref<ComboState> needs { mac.UI } { b.view.me() }
 
 pub fn ComboBox.new(move look: ComboLook) -> ComboBox needs { mac.UI } {
     let view = mac.make_view(combo_class())
@@ -52,12 +52,12 @@ pub fn ComboBox.new(move look: ComboLook) -> ComboBox needs { mac.UI } {
     view.set_accessibility_expanded(false)
     let _ = view.put(ComboState { look: move look })
     let b = ComboBox { view }
-    view.on_action(mac.Do.object() { _sender => b.toggle() })
+    view.on_action(mac.Do.run() { => b.toggle() })
     b
 }
-/// Runs with the chosen ID as an `NSString`. The owner then calls `update`.
-pub fn ComboBox.on_select(b: ComboBox, move block: objc.ObjcBlock<fn(mac.Obj) -> ()>) needs { mac.UI } {
-    let call = b.view.call_object(move block)
+/// Runs with the chosen ID. The owner then calls `update`.
+pub fn ComboBox.on_select(b: ComboBox, move block: objc.ObjcBlock<fn(mac.Of<mac.NSString>) -> ()>) needs { mac.UI } {
+    let call = b.view.call_text(move block)
     b.me().edit { s => s.selects = call }
 }
 /// Makes the option `id` open a second page. Call `update` afterwards if the menu can be open.
@@ -69,7 +69,7 @@ pub fn ComboBox.options(b: ComboBox) -> Vec<ComboOption> needs { mac.UI } { b.me
 pub fn ComboBox.selected_id(b: ComboBox) -> str needs { mac.UI } { b.me().read { s => s.selected.clone() } }
 pub fn ComboBox.is_open(b: ComboBox) -> bool needs { mac.UI } { b.open_menu().is_some() }
 /// Shows an image beside the title, or none.
-pub fn ComboBox.set_image(b: ComboBox, image: Option<mac.Obj>) needs { mac.UI } {
+pub fn ComboBox.set_image(b: ComboBox, image: Option<mac.Of<mac.NSImage>>) needs { mac.UI } {
     b.view.set_image(image)
     b.view.set_image_position(if image.is_none() { mac.NSNoImage } else { mac.NSImageLeading })
 }
@@ -90,7 +90,7 @@ pub fn ComboBox.update(b: ComboBox, options: Vec<ComboOption>, selected: str) ne
     }
     b.view.set_title(title)
     b.set_image(symbol_image(symbol))
-    b.view.set_accessibility_value(if at.is_some() { Option.Some(mac.ns(title)) } else { .None })
+    b.view.set_accessibility_value(if at.is_some() { Option.Some(mac.ns(title).any()) } else { .None })
     b.refresh_panel()
 }
 /// A dismissed picker can still be fading out or parked in the window.
@@ -126,7 +126,7 @@ pub fn ComboBox.choose(b: ComboBox, id: str) needs { mac.UI } {
         return
     }
     b.dismiss()
-    b.me().read({ s => s.selects }).run(mac.ns(id))
+    b.me().read({ s => s.selects }).run(id)
 }
 /// A callback from a closing menu must never pick a different project.
 priv fn ComboBox.picked(b: ComboBox, id: str) needs { mac.UI } {
@@ -137,11 +137,11 @@ priv fn ComboBox.picked(b: ComboBox, id: str) needs { mac.UI } {
     }
     let select = b.me().read { s =>
         match s.submenus.get_view(s.submenu) {
-            .Some(page) => if has_option(page.options, id) { page.select } else { mac.CallObject {} }
-            .None => mac.CallObject {}
+            .Some(page) => if has_option(page.options, id) { page.select } else { mac.CallText {} }
+            .None => mac.CallText {}
         }
     }
-    select.run(mac.ns(id))
+    select.run(id)
 }
 
 /// The menu while it is open.
@@ -155,7 +155,7 @@ pub fn ComboBox.panel(b: ComboBox) -> ComboPanel needs { mac.UI } {
     let panel = ComboPanel.new(placeholder, b.me().read({ s => s.look.maximum_menu_width }))
     b.view.own(panel.view)
     panel.update(b.options(), b.selected_id())
-    panel.on_select(mac.Do.object() { id => b.picked(mac.text(id)) })
+    panel.on_select(mac.Do.text() { id => b.picked(mac.text(id)) })
     panel.on_dismiss(mac.Do.run() { => b.dismiss() })
     b.me().edit { s => s.panel = .Some(panel) }
     panel
@@ -170,7 +170,7 @@ priv fn ComboBox.menu(b: ComboBox, panel: ComboPanel) -> Popper needs { mac.UI }
     let shadow = mac.NSShadow.make()
     shadow.set_shadow_offset(mac.size(0.0, -4.0))
     shadow.set_shadow_blur_radius(12.0)
-    shadow.set_shadow_color(.Some(mac.NSColor.black_color().color_with_alpha_component(0.15)))
+    shadow.ns_shadow_set_shadow_color(.Some(mac.NSColor.black_color().color_with_alpha_component(0.15)))
     menu.view.set_shadow(.Some(shadow))
     b.me().edit { s => s.menu = .Some(menu) }
     menu
@@ -197,44 +197,45 @@ priv fn ComboBox.show(b: ComboBox) needs { mac.UI } {
         return
     }
     menu.set_placement(b.me().read({ s => s.look.placement }))
-    if !menu.present(b.view) {
+    if !menu.present(b.view.as_view()) {
         b.me().edit { s => s.submenu = "" }
         return
     }
     b.view.set_accessibility_expanded(true)
-    b.view.set_accessibility_linked_ui_elements(.Some(mac.array([panel.view])))
+    b.view.set_accessibility_linked_ui_elements(.Some(mac.array([panel.view.any()])))
     panel.focus_search()
 }
 priv fn ComboBox.closed(b: ComboBox) needs { mac.UI } {
     b.me().edit { s => s.submenu = "" }
     b.view.set_accessibility_expanded(false)
-    b.view.set_accessibility_linked_ui_elements(.Some(mac.array([])))
+    b.view.set_accessibility_linked_ui_elements(.Some(mac.array<mac.Any>([])))
 }
 pub fn ComboBox.dismiss(b: ComboBox) needs { mac.UI } { if b.open_menu() is .Some(menu) { menu.dismiss() } }
 
-priv fn combo_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCComboBox") is .Some(k) { return k }
+priv fn combo_class() -> mac.ClassOf<mac.NSButton> needs { mac.UI } {
+    if mac.known(c"LCComboBox", mac.NSButton.class_()) is .Some(k) { return k }
     let c = mac.define(c"LCComboBox", mac.NSButton.class_())
     let own = c.own
-    c.on(c"keyDown:", mac.On.object() { this, event => if opens_menu(event) { combo_box(this).toggle() } else { mac.Super.key_down(this, own, event) } })
-    c.on(c"setEnabled:", mac.On.flag() { this, on =>
+    c.on_key_down(mac.OnButton.key_down() { this, event => if opens_menu(event) { combo_box(this).toggle() } else { mac.Super.key_down(this, own, event) } })
+    c.on_set_enabled(mac.OnButton.set_enabled() { this, on =>
         mac.Super.set_enabled(this, own, on)
         if !on && this.has_me() { combo_box(this).dismiss() }
     })
-    c.on(c"viewDidHide", mac.On.run() { this =>
+    c.on_view_did_hide(mac.OnButton.view_did_hide() { this =>
         mac.Super.view_did_hide(this, own)
         combo_box(this).dismiss()
     })
-    c.on(c"viewWillMoveToWindow:", mac.On.maybe() { this, next =>
+    c.on_view_will_move_to_window(mac.OnButton.view_will_move_to_window() { this, next =>
         if this.has_me() && this.window() != next { combo_box(this).put_away() }
         mac.Super.view_will_move_to_window(this, own, next)
     })
     c.done()
 }
 /// Return, Enter and the vertical arrows open the menu, as in a pop-up button.
-priv fn opens_menu(event: mac.Obj) -> bool needs { mac.UI } {
-    let modifiers = event.modifier_flags() & (mac.NSEventModifierFlagControl | mac.NSEventModifierFlagCommand)
-    event.key_code() is mac.KEY_RETURN | mac.KEY_ENTER | mac.KEY_DOWN | mac.KEY_UP && modifiers == 0
+priv fn opens_menu(event: mac.Of<mac.NSEvent>) -> bool needs { mac.UI } {
+    let flags = event.modifier_flags()
+    let modified = flags.has(mac.NSEventModifierFlagControl) || flags.has(mac.NSEventModifierFlagCommand)
+    event.key_code() is mac.KEY_RETURN | mac.KEY_ENTER | mac.KEY_DOWN | mac.KEY_UP && !modified
 }
 priv fn ComboBox.put_away(b: ComboBox) needs { mac.UI } {
     let .Some(menu) = b.me().read({ s => s.menu }) else { return }

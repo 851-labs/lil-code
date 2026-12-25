@@ -14,10 +14,10 @@ fn surfaces_example(variant: u64) -> Example needs { mac.UI } {
     root.add_subview(material("Sidebar", mac.NSVisualEffectMaterialSidebar, blending))
     root.add_subview(material("Window", mac.NSVisualEffectMaterialWindowBackground, blending))
     root.add_subview(material("Popover", mac.NSVisualEffectMaterialPopover, blending))
-    kit.on_layout(root, mac.Do.object() { this => arrange_materials(this) })
+    kit.on_layout(root, mac.Do.view() { this => arrange_materials(this) })
     Example.fixed(root, 132.0, ExampleInfo { min_width: 310.0 })
 }
-priv fn material(name: str, material: i64, blending: i64) -> mac.Obj needs { mac.UI } {
+priv fn material(name: str, material: mac.NSVisualEffectMaterial, blending: mac.NSVisualEffectBlendingMode) -> mac.Of<mac.NSVisualEffectView> needs { mac.UI } {
     let surface = mac.make_view(mac.NSVisualEffectView.class_())
     surface.set_material(material)
     surface.set_blending_mode(blending)
@@ -27,7 +27,7 @@ priv fn material(name: str, material: i64, blending: i64) -> mac.Obj needs { mac
     surface
 }
 /// Neighbors share each boundary, including at widths that don't divide evenly.
-priv fn arrange_materials(root: mac.Obj) needs { mac.UI } {
+priv fn arrange_materials(root: mac.Of<mac.NSView>) needs { mac.UI } {
     let size = root.bounds().size
     let layers = mac.list(root.subviews())
     let x = 0.0

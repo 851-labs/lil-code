@@ -1,7 +1,7 @@
 namespace kit
 
 /// A window that is never shown, with `views` from back to front.
-priv fn window_with(views: Vec<mac.Obj>) -> mac.Obj needs { mac.UI } {
+priv fn window_with(views: Vec<mac.Of<mac.NSView>>) -> mac.Of<mac.NSWindow> needs { mac.UI } {
     let window = mac.NSWindow.make()
     window.set_released_when_closed(false)
     let root = surface()
@@ -14,7 +14,7 @@ priv fn window_with(views: Vec<mac.Obj>) -> mac.Obj needs { mac.UI } {
 priv fn an_overlay_puts_out_the_lights_below() -> bool needs { mac.UI } { mac.pooled { =>
     let segments = ToolbarSegments.new("History", [ToolbarSegment { icon: "chevron.left", help: "Back" }], 36.0)
     let overlay = surface()
-    let _ = window_with([segments.view, overlay])
+    let _ = window_with([segments.view.as_view(), overlay])
     set_pointer(segments.view, .Some(mac.point(5.0, 5.0)))
     show_overlay(overlay)
     let quiet = segments_state(segments.view).get().pointer.is_none() && segments.view.tool_tip_for_segment(0) == ""

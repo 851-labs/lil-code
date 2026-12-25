@@ -4,7 +4,7 @@ namespace pixelbook
 /// The Swift Pixelbook uses the same folder.
 fn benchmarks_folder() -> str needs { mac.UI } {
     let folders = mac.list(mac.NSFileManager.default_manager().ur_ls_for_directory_in_domains(mac.NSApplicationSupportDirectory, mac.NSUserDomainMask))
-    "${mac.text_maybe(folders[0].path())}/Pixelbook/TranscriptBenchmarks"
+    "${folders[0].nsurl_path()}/Pixelbook/TranscriptBenchmarks"
 }
 /// One run of each type can be the reference for the others.
 fn pin_key(mode: ReadingMode) -> str { "Pixelbook.transcript.${mode.id()}" }
@@ -153,7 +153,7 @@ fn BenchmarksPage.toggle_pin(p: BenchmarksPage) needs { mac.UI } {
     let .Some(run) = p.run() else { return }
     let defaults = mac.NSUserDefaults.standard_user_defaults()
     let key = pin_key(p.mode())
-    if p.pinned() == run.id { defaults.remove_object_for_key(key) } else { defaults.set_object_for_key(.Some(mac.ns(run.id)), key) }
+    if p.pinned() == run.id { defaults.remove_object_for_key(key) } else { defaults.set_object_for_key(.Some(mac.ns(run.id).any()), key) }
     p.update_controls()
     p.describe()
 }

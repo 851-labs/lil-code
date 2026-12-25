@@ -8,7 +8,7 @@ priv fn review() needs { mac.UI } {
     let _ = mac.app().set_activation_policy(mac.NSApplicationActivationPolicyProhibited)
     client.review("build/review")
 }
-fn defaults() -> mac.Obj needs { mac.UI } { mac.NSUserDefaults.init_with_suite_name(client.DEFAULTS_DOMAIN) }
+fn defaults() -> mac.Of<mac.NSUserDefaults> needs { mac.UI } { mac.NSUserDefaults.init_with_suite_name(client.DEFAULTS_DOMAIN) }
 priv fn simulate() needs { mac.UI } {
     client.Application.new(client.DisplayPreferences.new(.Some(defaults())), .None).run(client.ConversationModel.new(model.App.sample(model.MockClient {})), " · Simulation")
 }

@@ -5,10 +5,10 @@ const DIVIDER_SOURCE: str = """
     let divider = kit.PanelDivider.new(kit.PanelEdge.Leading)
     let left = kit.MaterialPane.new(kit.PaneRole.Sidebar)
     let root = kit.surface()
-    kit.add(root, [left.view, divider.view])
+    kit.add(root, [left.view.as_view(), divider.view])
     let split = mac.Ref.new(254.0)
     root.hold(split)
-    kit.on_layout(root, mac.Do.object() { this =>
+    kit.on_layout(root, mac.Do.view() { this =>
         let height = this.bounds().size.height
         kit.place(left.view, 0.0, 0.0, split.get(), height)
         kit.place(divider.view, split.get() - 4.0, 0.0, 8.0, height)

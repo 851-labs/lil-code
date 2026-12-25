@@ -2,18 +2,20 @@
 /// while controls in other sections are edited, expanded or reset.
 namespace pixelbook
 
-@derive(Copy) struct GuideSection { view: mac.Obj }
+/// Clears the feedback after a moment.
+const FEEDBACK_TIMER: mac.Key<mac.NSTimer> = mac.Key<mac.NSTimer> { name: c"timeout" }
+@derive(Copy) struct GuideSection { view: mac.Of<mac.NSView> }
 @derive(Copy)
 struct SectionParts {
     example: Example
     reset: Option<kit.ActionButton>
-    heading: mac.Obj
-    note: mac.Obj
-    feedback: mac.Obj
+    heading: mac.Of<mac.NSTextField>
+    note: mac.Of<mac.NSTextField>
+    feedback: mac.Of<mac.NSTextField>
     preview: ExampleFrame
     code: Option<SourcePreview>
     /// Pans an example that is wider than a narrow page.
-    wide: Option<mac.Obj>
+    wide: Option<mac.Of<mac.NSScrollView>>
 }
 
 /// `source` is the code for an example that brings none of its own.
@@ -24,7 +26,7 @@ fn GuideSection.new(title: str, example: Example, style: PreviewStyle, source: O
     let note = paragraph(info.note, 13.0)
     let feedback = kit.label("", 12.0, mac.NSColor.secondary_label_color(), mac.NSFontWeightRegular())
     let preview = ExampleFrame.new(style)
-    let wide = if info.min_width > 480.0 { Option.Some(kit.horizontal_scroll_view(example.view)) } else { Option<mac.Obj>.None }
+    let wide = if info.min_width > 480.0 { Option.Some(kit.horizontal_scroll_view(example.view)) } else { Option<mac.Of<mac.NSScrollView>>.None }
     let reset = if info.resettable { Option.Some(reset_button(title)) } else { Option<kit.ActionButton>.None }
     let snippet = if info.source.is_some() { info.source.clone() } else { source.clone() }
     let code = if snippet is .Some(s) { Option.Some(SourcePreview.new(s, title, reset)) } else { Option<SourcePreview>.None }
@@ -36,7 +38,7 @@ fn GuideSection.new(title: str, example: Example, style: PreviewStyle, source: O
         view.set_accessibility_role(mac.NSAccessibilityGroupRole())
         view.set_accessibility_label(title)
     }
-    kit.add(view, [heading, note, feedback, preview.view])
+    kit.add(view, [heading.as_view(), note.as_view(), feedback.as_view(), preview.view])
     if wide is .Some(scroll) { preview.view.add_subview(scroll) }
     if code is .Some(c) {
         preview.view.add_subview(c.view)
@@ -54,7 +56,8 @@ priv fn reset_button(title: str) -> kit.ActionButton needs { mac.UI } {
     if title.len() > 0 { button.view.set_accessibility_label("Reset $title") }
     button
 }
-fn GuideSection.parts(s: GuideSection) -> SectionParts needs { mac.UI } { s.view.me<SectionParts>().get() }
+priv fn GuideSection.me(s: GuideSection) -> mac.Ref<SectionParts> needs { mac.UI } { s.view.me() }
+fn GuideSection.parts(s: GuideSection) -> SectionParts needs { mac.UI } { s.me().get() }
 
 priv fn GuideSection.attach(s: GuideSection, example: Example) needs { mac.UI } {
     let parts = s.parts()
@@ -62,7 +65,7 @@ priv fn GuideSection.attach(s: GuideSection, example: Example) needs { mac.UI } 
         .Some(scroll) => scroll.set_document_view(.Some(example.view))
         .None => parts.preview.view.add_subview_positioned_relative_to(example.view, mac.NSWindowBelow, .None)
     }
-    example.on_change(mac.Do.object() { text => s.report(mac.text(text)) })
+    example.on_change(mac.Do.text() { text => s.report(mac.text(text)) })
 }
 priv fn GuideSection.detach(s: GuideSection) needs { mac.UI } {
     let parts = s.parts()
@@ -78,7 +81,7 @@ priv fn GuideSection.detach(s: GuideSection) needs { mac.UI } {
 fn GuideSection.replace(s: GuideSection, fresh: Example) needs { mac.UI } {
     s.detach()
     s.show_feedback("")
-    s.view.me<SectionParts>().edit { p => p.example = fresh }
+    s.me().edit { p => p.example = fresh }
     s.attach(fresh)
 }
 fn GuideSection.stop(s: GuideSection) needs { mac.UI } {
@@ -91,7 +94,7 @@ fn GuideSection.stop(s: GuideSection) needs { mac.UI } {
 priv fn GuideSection.report(s: GuideSection, text: str) needs { mac.UI } {
     s.stop_timer()
     s.show_feedback(text)
-    s.view.set_extra(c"timeout", .Some(s.view.every(2.5, mac.Do.object() { timer =>
+    s.view.set_extra(FEEDBACK_TIMER, .Some(s.view.every(2.5, mac.Do.timer() { timer =>
         timer.invalidate()
         s.show_feedback("")
     })))
@@ -102,8 +105,8 @@ priv fn GuideSection.show_feedback(s: GuideSection, text: str) needs { mac.UI } 
     feedback.set_tool_tip(text)
 }
 priv fn GuideSection.stop_timer(s: GuideSection) needs { mac.UI } {
-    if s.view.extra(c"timeout") is .Some(timer) { timer.invalidate() }
-    s.view.set_extra(c"timeout", .None)
+    if s.view.extra(FEEDBACK_TIMER) is .Some(timer) { timer.invalidate() }
+    s.view.set_extra(FEEDBACK_TIMER, .None)
 }
 
 /// Lays the section out and returns its height.
@@ -136,7 +139,7 @@ fn GuideSection.arrange(s: GuideSection, width: f64, available: f64) -> f64 need
 priv fn GuideSection.arrange_heading(s: GuideSection, parts: SectionParts, width: f64) -> f64 needs { mac.UI } {
     let titled = !parts.heading.is_hidden()
     // The code's own bar takes the reset button when there is code.
-    let reset = if parts.reset is .Some(b) && b.view.superview() == .Some(s.view) { Option.Some(b.view) } else { Option<mac.Obj>.None }
+    let reset = if parts.reset is .Some(b) && b.view.superview() == .Some(s.view) { Option.Some(b.view) } else { Option<mac.Of<mac.NSButton>>.None }
     let end = if reset.is_some() { width - 44.0 } else { width }
     let inset = if reset.is_some() { 5.0 } else { 0.0 }
     let title_width = if titled { parts.heading.fitting_size().width.ceil().min(end) } else { 0.0 }

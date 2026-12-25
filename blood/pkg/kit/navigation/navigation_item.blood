@@ -19,7 +19,7 @@ namespace kit
     pub trailing_symbol: str = ""
     pub indicator: str = ""
     /// `.None` is the secondary label color, here and in `symbol_color`.
-    pub indicator_color: Option<mac.Obj> = .None
+    pub indicator_color: Option<mac.Of<mac.NSColor>> = .None
     pub tool_tip: str = ""
     /// Spoken name. Falls back to `title`.
     pub accessibility_label: str = ""
@@ -28,7 +28,7 @@ namespace kit
     pub indentation: f64 = 0.0
     pub secondary: bool = false
     pub truncates_middle: bool = false
-    pub symbol_color: Option<mac.Obj> = .None
+    pub symbol_color: Option<mac.Of<mac.NSColor>> = .None
     pub symbol_size: f64 = 13.0
     pub actions: Vec<NavigationAction> = []
 }

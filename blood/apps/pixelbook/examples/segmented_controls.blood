@@ -14,18 +14,19 @@ fn segmented_story() -> Story {
 
 /// Centers a single control, or aligns the labels in a comparison at the
 /// controls' natural sizes. Each native control owns its selection.
-@derive(Copy) struct SegmentRow { caption: Option<mac.Obj>, control: mac.Obj }
+@derive(Copy) struct SegmentRow { caption: Option<mac.Of<mac.NSTextField>>, control: mac.Of<mac.NSSegmentedControl> }
 struct SegmentRows { rows: Vec<SegmentRow>, zoom: i64 }
-@derive(Copy) struct SegmentGroup { view: mac.Obj, example: Example }
+@derive(Copy) struct SegmentGroup { view: mac.Of<mac.NSView>, example: Example }
 
 const SEGMENT_SPACING: f64 = 14.0
+priv fn segment_rows(view: mac.Of<mac.NSView>) -> mac.Ref<SegmentRows> needs { mac.UI } { view.me() }
 
 fn segmented_example(variant: u64) -> Example needs { mac.UI } {
     let view = kit.surface()
     let _ = view.put(SegmentRows { rows: [], zoom: 100 })
     let example = Example.new(view, ExampleInfo { min_width: 360.0, max_width: 760.0, resettable: true, note: segment_note(variant) })
     example.measured(mac.Do.measure() { _w, _h => rows_height(view) })
-    kit.on_layout(view, mac.Do.object() { this => arrange_segments(this) })
+    kit.on_layout(view, mac.Do.view() { this => arrange_segments(this) })
     let g = SegmentGroup { view, example }
     match variant {
         0 => g.pane_style()
@@ -103,19 +104,17 @@ priv fn SegmentGroup.shapes(g: SegmentGroup) needs { mac.UI } {
     }
 }
 
-priv fn SegmentGroup.sample(g: SegmentGroup, name: str) -> mac.Obj needs { mac.UI } { g.choices(name, ["All", "Open", "Closed"]) }
+priv fn SegmentGroup.sample(g: SegmentGroup, name: str) -> mac.Of<mac.NSSegmentedControl> needs { mac.UI } { g.choices(name, ["All", "Open", "Closed"]) }
 /// Text segments of which one is selected.
-priv fn SegmentGroup.choices(g: SegmentGroup, name: str, labels: Vec<str>) -> mac.Obj needs { mac.UI } {
-    let titles: Vec<mac.Obj> = []
-    for l in labels { titles.push(mac.ns(l)) }
+priv fn SegmentGroup.choices(g: SegmentGroup, name: str, labels: Vec<str>) -> mac.Of<mac.NSSegmentedControl> needs { mac.UI } {
     let control = mac.NSSegmentedControl.segmented_control_with_labels_tracking_mode_target_action(
-        mac.array(titles), mac.NSSegmentSwitchTrackingSelectOne, .None, .None)
+        mac.array(labels.map { l => mac.ns(l) }), mac.NSSegmentSwitchTrackingSelectOne, .None, .None)
     control.set_accessibility_label(name)
     control.set_selected_segment(0)
-    control.on_action(mac.Do.object() { sender => g.report(sender) })
+    control.on_action(mac.Do.run() { => g.report(control) })
     control
 }
-priv fn SegmentGroup.icons(g: SegmentGroup, name: str, symbols: Vec<str>, labels: Vec<str>, mode: u64) -> mac.Obj needs { mac.UI } {
+priv fn SegmentGroup.icons(g: SegmentGroup, name: str, symbols: Vec<str>, labels: Vec<str>, mode: mac.NSSegmentSwitchTracking) -> mac.Of<mac.NSSegmentedControl> needs { mac.UI } {
     let control = mac.make_view(mac.NSSegmentedControl.class_())
     control.set_accessibility_label(name)
     control.set_tracking_mode(mode)
@@ -126,25 +125,25 @@ priv fn SegmentGroup.icons(g: SegmentGroup, name: str, symbols: Vec<str>, labels
         control.set_image_for_segment(mac.NSImage.image_with_system_symbol_name_accessibility_description(symbols[i], labels[i]), i.to_i64())
         control.set_tool_tip_for_segment(labels[i], i.to_i64())
     }
-    control.on_action(mac.Do.object() { sender => g.report(sender) })
+    control.on_action(mac.Do.run() { => g.report(control) })
     control
 }
-priv fn SegmentGroup.add_row(g: SegmentGroup, control: mac.Obj, title: str) needs { mac.UI } {
-    let caption: Option<mac.Obj> = if title.len() == 0 { .None } else {
+priv fn SegmentGroup.add_row(g: SegmentGroup, control: mac.Of<mac.NSSegmentedControl>, title: str) needs { mac.UI } {
+    let caption: Option<mac.Of<mac.NSTextField>> = if title.len() == 0 { .None } else {
         .Some(kit.label(title, 13.0, mac.NSColor.secondary_label_color(), mac.NSFontWeightRegular()))
     }
     if caption is .Some(c) { g.view.add_subview(c) }
     g.view.add_subview(control)
     control.set_frame_size(control.fitting_size())
-    g.view.me<SegmentRows>().edit { s => s.rows.push(SegmentRow { caption, control }) }
+    segment_rows(g.view).edit { s => s.rows.push(SegmentRow { caption, control }) }
 }
 
-priv fn SegmentGroup.report(g: SegmentGroup, control: mac.Obj) needs { mac.UI } {
+priv fn SegmentGroup.report(g: SegmentGroup, control: mac.Of<mac.NSSegmentedControl>) needs { mac.UI } {
     if control.tracking_mode() == mac.NSSegmentSwitchTrackingMomentary {
         let pressed = control.selected_segment()
         if pressed < 0 { return }
-        let zoom = zoom_after(g.view.me<SegmentRows>().get().zoom, pressed)
-        g.view.me<SegmentRows>().edit { s => s.zoom = zoom }
+        let zoom = zoom_after(segment_rows(g.view).get().zoom, pressed)
+        segment_rows(g.view).edit { s => s.zoom = zoom }
         g.example.changed("$zoom%")
         return
     }
@@ -165,13 +164,13 @@ priv fn zoom_after(zoom: i64, segment: i64) -> i64 {
     }
 }
 
-priv fn rows_height(view: mac.Obj) -> f64 needs { mac.UI } {
+priv fn rows_height(view: mac.Of<mac.NSView>) -> f64 needs { mac.UI } {
     let total = -SEGMENT_SPACING
-    for row in view.me<SegmentRows>().get().rows { total += row.control.frame().size.height.max(18.0) + SEGMENT_SPACING }
+    for row in segment_rows(view).get().rows { total += row.control.frame().size.height.max(18.0) + SEGMENT_SPACING }
     total.max(0.0)
 }
-priv fn arrange_segments(view: mac.Obj) needs { mac.UI } {
-    let rows = view.me<SegmentRows>().get().rows
+priv fn arrange_segments(view: mac.Of<mac.NSView>) needs { mac.UI } {
+    let rows = segment_rows(view).get().rows
     let label_width: f64 = 0.0
     let widest: f64 = 0.0
     for row in rows {

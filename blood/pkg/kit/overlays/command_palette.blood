@@ -2,7 +2,7 @@
 /// are shared by the app and previews. The owner supplies contextual actions.
 namespace kit
 
-@derive(Copy) pub struct CommandPalette { pub view: mac.Obj }
+@derive(Copy) pub struct CommandPalette { pub view: mac.Of<mac.NSView> }
 
 pub struct PaletteLook {
     pub placeholder: str = "Search commands and projects"
@@ -10,7 +10,7 @@ pub struct PaletteLook {
     pub empty_message: str = "No matching commands"
     pub prioritizes_titles: bool = false
 }
-@derive(Copy) struct PaletteParts { surface: SearchSurface, list: NavigationList, no_results: mac.Obj, clock: FrameClock, prioritizes_titles: bool }
+@derive(Copy) struct PaletteParts { surface: SearchSurface, list: NavigationList, no_results: mac.Of<mac.NSTextField>, clock: FrameClock, prioritizes_titles: bool }
 @derive(Copy) struct RowSlide { from: f64, to: f64, start: f64 }
 struct PaletteState {
     parts: PaletteParts
@@ -20,11 +20,15 @@ struct PaletteState {
     selected: u64 = 0
     slide: Option<RowSlide> = .None
 }
+/// The view that had the keyboard before the palette opened.
+const PALETTE_FOCUS: mac.Key<mac.Weak<mac.NSResponder>> = mac.Key<mac.Weak<mac.NSResponder>> { name: c"original" }
+/// Owns the callbacks of the actions on offer.
+const PALETTE_CALLS: mac.Key<mac.NSObject> = mac.Key<mac.NSObject> { name: c"calls" }
 priv const PALETTE_ROW: f64 = 31.0
 priv const PALETTE_ROWS: f64 = 8.0
 
-priv fn command_palette(view: mac.Obj) -> CommandPalette { CommandPalette { view } }
-priv fn CommandPalette.me(p: CommandPalette) -> mac.Ref<PaletteState> needs { mac.UI } { p.view.me<PaletteState>() }
+priv fn command_palette(view: mac.Of<mac.NSView>) -> CommandPalette { CommandPalette { view } }
+priv fn CommandPalette.me(p: CommandPalette) -> mac.Ref<PaletteState> needs { mac.UI } { p.view.me() }
 priv fn CommandPalette.parts(p: CommandPalette) -> PaletteParts needs { mac.UI } { p.me().read { s => s.parts } }
 
 pub fn CommandPalette.new(look: PaletteLook) -> CommandPalette needs { mac.UI } {
@@ -41,16 +45,16 @@ pub fn CommandPalette.new(look: PaletteLook) -> CommandPalette needs { mac.UI } 
         choose: p.view.call(mac.Do.run() { => p.execute() })
         dismiss: p.view.call(mac.Do.run() { => p.dismiss() })
     })
-    if surface.field.cell() is .Some(cell) { cell.set_cancel_button_cell(.None) }
+    if surface.field.cell() is .Some(cell) && cell.cast(mac.NSSearchFieldCell.class_()) is .Some(search) { search.set_cancel_button_cell(.None) }
     no_results.set_text_color(.Some(mac.NSColor.secondary_label_color()))
     no_results.set_alignment(mac.NSTextAlignmentCenter)
     list.view.set_vertical_line_scroll(PALETTE_ROW)
-    list.on_highlight(mac.Do.object() { row => p.point_at(mac.text(row)) })
-    list.on_select(mac.Do.object_index() { row, _input => p.select_row(mac.text(row)) })
-    p.view.on_notification(mac.NSScrollViewWillStartLiveScrollNotification(), .Some(list.view), mac.Do.object() { _n => p.stop_slide() })
-    p.view.on_notification(mac.NSScrollViewDidEndLiveScrollNotification(), .Some(list.view), mac.Do.object() { _n => p.align_rows() })
-    add(surface.contents, [surface.field, list.view, no_results])
-    add(p.view, [surface.panel])
+    list.on_highlight(mac.Do.text() { row => p.point_at(mac.text(row)) })
+    list.on_select(mac.Do.text_index() { row, _input => p.select_row(mac.text(row)) })
+    p.view.on_notification(mac.NSScrollViewWillStartLiveScrollNotification(), .Some(list.view.any()), mac.Do.notification() { _n => p.stop_slide() })
+    p.view.on_notification(mac.NSScrollViewDidEndLiveScrollNotification(), .Some(list.view.any()), mac.Do.notification() { _n => p.align_rows() })
+    add(surface.contents, [surface.field.as_view(), list.view.as_view(), no_results.as_view()])
+    add(p.view, [surface.panel.as_view()])
     p
 }
 pub fn CommandPalette.query(p: CommandPalette) -> str needs { mac.UI } { p.parts().surface.field.string_value() }
@@ -61,26 +65,26 @@ pub fn CommandPalette.present(p: CommandPalette, actions: Vec<PaletteAction>, qu
     let window = p.view.window()
     if !p.is_open() {
         // The view with the keyboard can go away while the palette is open.
-        p.view.set_extra(c"original", if window is .Some(w) && focus_owner(w) is .Some(focus) { .Some(mac.weak(focus)) } else { .None })
+        p.view.set_extra(PALETTE_FOCUS, if window is .Some(w) && focus_owner(w) is .Some(focus) { .Some(mac.weak(focus)) } else { .None })
     }
     let calls = mac.make(mac.NSObject.class_())
     for a in actions { if a.run.block is .Some(b) { calls.own(b) } }
-    p.view.set_extra(c"calls", .Some(calls))
+    p.view.set_extra(PALETTE_CALLS, .Some(calls))
     p.me().edit { s => s.actions = actions.clone() }
     p.view.set_hidden(false)
     p.filter(query)
     show_overlay(p.view)
-    if window is .Some(w) { let _ = w.make_first_responder(.Some(p.parts().surface.field)) }
+    if window is .Some(w) { let _ = w.make_first_responder(.Some(p.parts().surface.field.as_responder())) }
 }
 pub fn CommandPalette.dismiss(p: CommandPalette) needs { mac.UI } {
     if !p.is_open() { return }
     p.stop_slide()
     p.view.set_hidden(true)
     hide_overlay(p.view)
-    let original = if p.view.extra(c"original") is .Some(memory) { mac.still(memory) } else { Option<mac.Obj>.None }
+    let original: Option<mac.Of<mac.NSResponder>> = if p.view.extra(PALETTE_FOCUS) is .Some(memory) { mac.still(memory) } else { .None }
     if p.view.window() is .Some(w) { let _ = w.make_first_responder(in_window(original, w)) }
-    p.view.set_extra(c"original", .None)
-    p.view.set_extra(c"calls", .None)
+    p.view.set_extra(PALETTE_FOCUS, .None)
+    p.view.set_extra(PALETTE_CALLS, .None)
     p.me().edit { s =>
         s.actions = []
         s.matches = []
@@ -142,7 +146,7 @@ priv fn CommandPalette.highlight_row(p: CommandPalette, row: str) -> bool needs 
 /// Closes the palette and runs the highlighted action.
 pub fn CommandPalette.execute(p: CommandPalette) needs { mac.UI } {
     let .Some(run) = p.me().read({ s => if s.selected < s.matches.len() { Option.Some(s.actions[s.matches[s.selected]].run) } else { Option<mac.Call>.None } }) else { return }
-    if run.block is .Some(block) { let _ = mac.Kit.autorelease(mac.Kit.retain(block)) }
+    if run.block is .Some(block) { block.linger() }
     p.dismiss()
     run.run()
 }
@@ -157,7 +161,7 @@ priv fn CommandPalette.align_rows(p: CommandPalette) needs { mac.UI } {
     if from < 0.0 || from > limit { return }
     let to = limit.min((from / PALETTE_ROW).round() * PALETTE_ROW)
     if to == from { return }
-    if !FrameClock.can_animate(list) {
+    if !FrameClock.can_animate(list.as_view()) {
         p.scroll_rows(to)
         return
     }
@@ -173,7 +177,7 @@ priv fn CommandPalette.slide_rows(p: CommandPalette, time: f64) needs { mac.UI }
 }
 priv fn CommandPalette.scroll_rows(p: CommandPalette, y: f64) needs { mac.UI } {
     let list = p.parts().list.view
-    let .Some(clip) = list.content_view() else { return }
+    let clip = list.ns_scroll_view_content_view()
     clip.scroll_to_point(mac.point(clip.bounds().origin.x, y))
     list.reflect_scrolled_clip_view(clip)
 }
@@ -182,26 +186,26 @@ priv fn CommandPalette.stop_slide(p: CommandPalette) needs { mac.UI } {
     p.parts().clock.stop()
 }
 
-priv fn palette_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCCommandPalette") is .Some(k) { return k }
+priv fn palette_class() -> mac.ClassOf<mac.NSView> needs { mac.UI } {
+    if mac.known(c"LCCommandPalette", mac.NSView.class_()) is .Some(k) { return k }
     let c = surface_def(c"LCCommandPalette")
     let own = c.own
-    c.on(c"viewWillMoveToWindow:", mac.On.maybe() { this, next =>
+    c.on_view_will_move_to_window(mac.OnView.view_will_move_to_window() { this, next =>
         if this.window() != next { hide_overlay(this) }
         mac.Super.view_will_move_to_window(this, own, next)
     })
-    c.on(c"viewDidMoveToWindow", mac.On.run() { this =>
+    c.on_view_did_move_to_window(mac.OnView.view_did_move_to_window() { this =>
         mac.Super.view_did_move_to_window(this, own)
         // Does nothing while the palette is closed.
         show_overlay(this)
     })
-    c.on(c"mouseDownCanMoveWindow", mac.On.ask() { _this => false })
-    c.on(c"mouseDown:", mac.On.object() { this, event => command_palette(this).clicked(event) })
-    c.on(c"layout", mac.On.run() { this => command_palette(this).lay_out() })
+    c.on_mouse_down_can_move_window(mac.OnView.mouse_down_can_move_window() { _this => false })
+    c.on_mouse_down(mac.OnView.mouse_down() { this, event => command_palette(this).clicked(event) })
+    c.on_layout(mac.OnView.layout() { this => command_palette(this).lay_out() })
     c.done()
 }
 /// A click beside the panel closes it.
-priv fn CommandPalette.clicked(p: CommandPalette, event: mac.Obj) needs { mac.UI } {
+priv fn CommandPalette.clicked(p: CommandPalette, event: mac.Of<mac.NSEvent>) needs { mac.UI } {
     let point = p.view.convert_point_from_view(event.location_in_window(), .None)
     if !contains(p.parts().surface.panel.frame(), point) { p.dismiss() }
 }

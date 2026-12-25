@@ -68,7 +68,7 @@ priv fn comparison(name: str, setter: str, values: Vec<str>) -> str {
     """
 }
 const CHOICES_SOURCE: str = """
-    fn choices(name: str, labels: Vec<str>) -> mac.Obj needs { mac.UI } {
+    fn choices(name: str, labels: Vec<str>) -> mac.Of<mac.NSSegmentedControl> needs { mac.UI } {
         let control = mac.NSSegmentedControl.segmented_control_with_labels_tracking_mode_target_action(
             mac.array(labels.map { l => mac.ns(l) }), mac.NSSegmentSwitchTrackingSelectOne, .None, .None)
         control.set_accessibility_label(name)
@@ -77,7 +77,7 @@ const CHOICES_SOURCE: str = """
     }
     """
 const ICONS_SOURCE: str = """
-    fn icons(name: str, mode: u64, items: Vec<(str, str)>) -> mac.Obj needs { mac.UI } {
+    fn icons(name: str, mode: mac.NSSegmentSwitchTracking, items: Vec<(str, str)>) -> mac.Of<mac.NSSegmentedControl> needs { mac.UI } {
         let control = mac.make_view(mac.NSSegmentedControl.class_())
         control.set_accessibility_label(name)
         control.set_tracking_mode(mode)

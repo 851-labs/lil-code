@@ -5,7 +5,7 @@ namespace pixelbook
 
 /// The caller keeps the window.
 fn GalleryWindow.new(size: objc.CgSize, story: Story) -> GalleryWindow needs { mac.UI } {
-    let style = mac.NSWindowStyleMaskTitled | mac.NSWindowStyleMaskClosable | mac.NSWindowStyleMaskMiniaturizable | mac.NSWindowStyleMaskResizable | mac.NSWindowStyleMaskFullSizeContentView
+    let style = mac.NSWindowStyleMaskTitled.with(mac.NSWindowStyleMaskClosable).with(mac.NSWindowStyleMaskMiniaturizable).with(mac.NSWindowStyleMaskResizable).with(mac.NSWindowStyleMaskFullSizeContentView)
     let app_window = client.AppWindow.new(size.width, size.height, style)
     let window = app_window.window
     window.set_min_size(mac.size(820.0, 550.0))
@@ -17,12 +17,12 @@ fn GalleryWindow.new(size: objc.CgSize, story: Story) -> GalleryWindow needs { m
         identifier: "Pixelbook.${mac.NSProcessInfo.process_info().globally_unique_string()}", title: p.title.title, backdrops: [p.backdrop, p.inspector.backdrop]
     })
     window.set_content_view(.Some(gallery.view))
-    app_window.set_toolbar_controls([p.toggle.view, p.inspector_toggle.view, p.sidebar_divider.view, p.inspector_divider.view])
+    app_window.set_toolbar_controls([p.toggle.view.as_view(), p.inspector_toggle.view.as_view(), p.sidebar_divider.view, p.inspector_divider.view])
     app_window.set_overlay(p.palette.view, mac.Do.run() { => p.palette.dismiss() })
     gallery.view.set_needs_layout(true)
     gallery.view.layout_subtree_if_needed()
     gallery.choose(story, 0)
     gallery.view.layout_subtree_if_needed()
-    window.set_initial_first_responder(.Some(if gallery.widths().left == 0.0 { p.inspector.list.view } else { p.navigator.list().view }))
+    window.set_initial_first_responder(.Some(if gallery.widths().left == 0.0 { p.inspector.list.view.as_view() } else { p.navigator.list().view.as_view() }))
     GalleryWindow { app_window, gallery }
 }

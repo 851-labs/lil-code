@@ -59,8 +59,8 @@ fn project_pickers() -> Example needs { mac.UI } {
     let branch = branch_box(kit.PopperPlacement { alignment: kit.PopperAlignment.Trailing })
     show_host(host, "This Mac")
     show_branch(branch, "main")
-    kit.add(root, [host.view, branch.view])
-    kit.on_layout(root, mac.Do.object() { this =>
+    kit.add(root, [host.view.as_view(), branch.view.as_view()])
+    kit.on_layout(root, mac.Do.view() { this =>
         let size = this.bounds().size
         let host_width = host.view.fitting_size().width.ceil()
         let width = branch.view.fitting_size().width.ceil().min(size.width - host_width - 12.0)
@@ -70,12 +70,12 @@ fn project_pickers() -> Example needs { mac.UI } {
     })
     let note = "Host aligns to its leading edge and Branch to its trailing edge. Scroll the page with a menu open."
     let result = Example.fixed(root, 30.0, ExampleInfo { min_width: 380.0, max_width: 760.0, resettable: true, note: note })
-    host.on_select(mac.Do.object() { id =>
+    host.on_select(mac.Do.text() { id =>
         show_host(host, mac.text(id))
         root.set_needs_layout(true)
         result.changed("${branch.view.title()} · ${host.view.title()}")
     })
-    branch.on_select(mac.Do.object() { id =>
+    branch.on_select(mac.Do.text() { id =>
         show_branch(branch, mac.text(id))
         root.set_needs_layout(true)
         result.changed("${branch.view.title()} · ${host.view.title()}")
@@ -103,8 +103,8 @@ fn alignment_pickers() -> Example needs { mac.UI } {
     let leading = alignment_picker(result, "Leading", kit.PopperAlignment.Leading)
     let center = alignment_picker(result, "Center", kit.PopperAlignment.Center)
     let trailing = alignment_picker(result, "Trailing", kit.PopperAlignment.Trailing)
-    kit.add(root, [leading.view, center.view, trailing.view])
-    kit.on_layout(root, mac.Do.object() { this =>
+    kit.add(root, [leading.view.as_view(), center.view.as_view(), trailing.view.as_view()])
+    kit.on_layout(root, mac.Do.view() { this =>
         let x = 0.0
         for view in mac.list(this.subviews()) {
             let width = view.fitting_size().width.ceil()
@@ -124,7 +124,7 @@ priv fn alignment_picker(result: Example, title: str, alignment: kit.PopperAlign
     let box = kit.ComboBox.new(kit.ComboLook { label: title.clone(), placeholder: "Search branches…", placement: kit.PopperPlacement { alignment } })
     box.update(alignment_choices(), "main")
     box.view.set_title(title)
-    box.on_select(mac.Do.object() { id =>
+    box.on_select(mac.Do.text() { id =>
         // The accessibility label keeps the name that `update` replaces in the title.
         let name = box.view.accessibility_label()
         box.update(alignment_choices(), mac.text(id))
@@ -143,11 +143,11 @@ priv fn embedded_panel(box: kit.ComboBox, options: Vec<kit.ComboOption>, selecte
     panel.set_query(query)
     root.own(box.view)
     root.add_subview(panel.view)
-    kit.on_layout(root, mac.Do.object() { this => panel.view.set_frame(this.bounds()) })
+    kit.on_layout(root, mac.Do.view() { this => panel.view.set_frame(this.bounds()) })
     let size = panel.size()
     let result = Example.fixed(root, size.height, ExampleInfo { min_width: size.width, max_width: size.width, resettable: true, note: note.clone() })
     panel.on_dismiss(mac.Do.run() { => panel.set_query("") })
-    box.on_select(mac.Do.object() { id =>
+    box.on_select(mac.Do.text() { id =>
         box.update(box.options(), mac.text(id))
         result.changed(box.view.title())
     })

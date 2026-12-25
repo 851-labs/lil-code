@@ -25,11 +25,12 @@ priv fn button_row(buttons: Vec<kit.ActionButton>, move widths: Vec<f64>, gap: f
     let root = kit.surface()
     for b in buttons { root.add_subview(b.view) }
     let _ = root.put(move widths)
-    kit.on_layout(root, mac.Do.object() { this => arrange_row(this, gap) })
+    kit.on_layout(root, mac.Do.view() { this => arrange_row(this, gap) })
     Example.fixed(root, 36.0, move info)
 }
-priv fn arrange_row(root: mac.Obj, gap: f64) needs { mac.UI } {
-    let widths = root.me<Vec<f64>>().get()
+priv fn arrange_row(root: mac.Of<mac.NSView>, gap: f64) needs { mac.UI } {
+    let state: mac.Ref<Vec<f64>> = root.me()
+    let widths = state.get()
     let total = -gap
     for w in widths { total += w + gap }
     let x = ((root.bounds().size.width - total) / 2.0).floor()
@@ -50,12 +51,12 @@ fn save_button() -> Example needs { mac.UI } {
     let cancel = large("Cancel", kit.ButtonRole.Standard)
     let save = large("Save", kit.ButtonRole.Primary)
     let result = confirmation(save, cancel, "Save uses the system accent color. Choose Cancel to reset the sample draft.")
-    cancel.on_press(mac.Do.object() { _s =>
+    cancel.on_press(mac.Do.run() { =>
         save.caption("Save")
         save.set_icon("")
         result.changed("Cancelled")
     })
-    save.on_press(mac.Do.object() { _s =>
+    save.on_press(mac.Do.run() { =>
         save.set_icon("checkmark")
         save.caption("Saved")
         result.changed("Draft saved")
@@ -67,11 +68,11 @@ fn delete_button() -> Example needs { mac.UI } {
     let cancel = large("Cancel", kit.ButtonRole.Standard)
     let delete = large("Delete", kit.ButtonRole.Destructive)
     let result = confirmation(delete, cancel, "Delete a sample draft, then restore it. The red button affects only this example.")
-    cancel.on_press(mac.Do.object() { _s =>
+    cancel.on_press(mac.Do.run() { =>
         offer_delete(delete)
         result.changed("Cancelled")
     })
-    delete.on_press(mac.Do.object() { _s =>
+    delete.on_press(mac.Do.run() { =>
         if delete.role() == kit.ButtonRole.Destructive {
             delete.caption("Restore")
             delete.set_role(kit.ButtonRole.Standard)
@@ -94,13 +95,13 @@ fn ghost_buttons() -> Example needs { mac.UI } {
     let clear = kit.ActionButton.new(kit.ButtonLook { text: "Clear", style: kit.ButtonStyle.Ghost, size: mac.NSControlSizeLarge })
     let note = "Hover over each button to reveal its background. Click to add, pin or clear a note."
     let result = button_row([add, pin, clear], [34.0, 90.0, 70.0], 4.0, ExampleInfo { min_width: 202.0, max_width: 760.0, resettable: true, note })
-    add.on_press(mac.Do.object() { _s => result.changed("Note added") })
-    pin.on_press(mac.Do.object() { _s =>
+    add.on_press(mac.Do.run() { => result.changed("Note added") })
+    pin.on_press(mac.Do.run() { =>
         let now = toggle_pin(pin)
         pin.caption(if now { "Unpin" } else { "Pin" })
         result.changed(if now { "Note pinned" } else { "Note unpinned" })
     })
-    clear.on_press(mac.Do.object() { _s =>
+    clear.on_press(mac.Do.run() { =>
         pin.set_icon("pin")
         pin.caption("Pin")
         result.changed("Note cleared")
@@ -120,12 +121,12 @@ fn glass_buttons() -> Example needs { mac.UI } {
     for b in [follow, pin] { b.view.set_bezel_style(mac.NSBezelStyleGlass) }
     let note = "Try a capsule and a circular button with AppKit’s glass bezel."
     let result = button_row([follow, pin], [112.0, 34.0], 10.0, ExampleInfo { min_width: 156.0, max_width: 760.0, resettable: true, note })
-    follow.on_press(mac.Do.object() { _s =>
+    follow.on_press(mac.Do.run() { =>
         let active = follow.view.title() == "Follow"
         follow.caption(if active { "Following" } else { "Follow" })
         result.changed(if active { "Following" } else { "Unfollowed" })
     })
-    pin.on_press(mac.Do.object() { _s =>
+    pin.on_press(mac.Do.run() { =>
         let now = toggle_pin(pin)
         pin.view.set_tool_tip(if now { "Unpin" } else { "Pin" })
         pin.view.set_accessibility_label(if now { "Unpin" } else { "Pin" })
@@ -146,7 +147,7 @@ fn action_buttons(icons: bool, enabled: bool) -> Example needs { mac.UI } {
     let result = button_row([run, pin, more], move widths, 10.0, ExampleInfo { min_width: 212.0, max_width: 760.0, resettable: enabled, note })
     let running = mac.Ref.new(false)
     result.view.hold(running)
-    run.on_press(mac.Do.object() { _s =>
+    run.on_press(mac.Do.run() { =>
         let now = !running.get()
         running.set(now)
         let action = if now { "Stop" } else { "Run" }
@@ -155,14 +156,14 @@ fn action_buttons(icons: bool, enabled: bool) -> Example needs { mac.UI } {
         run.view.set_tool_tip("$action sample")
         result.changed(if now { "Running" } else { "Stopped" })
     })
-    pin.on_press(mac.Do.object() { _s =>
+    pin.on_press(mac.Do.run() { =>
         let now = toggle_pin(pin)
         let tip = if now { "Unpin example" } else { "Pin example" }
         pin.view.set_tool_tip(tip)
         pin.caption_spoken(if icons { "" } else if now { "Unpin" } else { "Pin" }, tip)
         result.changed(if now { "Pinned" } else { "Unpinned" })
     })
-    more.on_press(mac.Do.object() { _s => offer_more(more, result) })
+    more.on_press(mac.Do.run() { => offer_more(more, result) })
     result
 }
 priv fn sample_icon(icon: str, tip: str) -> kit.ActionButton needs { mac.UI } { kit.ActionButton.circular(icon, tip, kit.ButtonStyle.Standard) }
@@ -170,5 +171,5 @@ priv fn sample_text(icon: str, text: str, tip: str) -> kit.ActionButton needs { 
     kit.ActionButton.new(kit.ButtonLook { icon: icon.clone(), text: text.clone(), tip: tip.clone(), size: mac.NSControlSizeLarge })
 }
 priv fn offer_more(button: kit.ActionButton, result: Example) needs { mac.UI } {
-    button.choose(["Duplicate", "Rename", "Archive"], "", mac.Do.object() { value => result.changed(mac.text(value)) })
+    button.choose(["Duplicate", "Rename", "Archive"], "", mac.Do.text() { value => result.changed(mac.text(value)) })
 }

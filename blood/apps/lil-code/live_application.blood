@@ -2,21 +2,21 @@
 /// what comes back. Everything here runs on the main thread and nothing waits.
 namespace app
 
-@derive(Copy) struct LiveApplication { host: mac.Obj }
+@derive(Copy) struct LiveApplication { host: mac.Of<mac.NSObject> }
 struct LiveState {
     link: live.Link
     asks: client.WorkspaceLink
     desk: live.Desk
     application: client.Application
     /// What this app remembers between launches, besides its files.
-    defaults: mac.Obj
+    defaults: mac.Of<mac.NSUserDefaults>
     windows: Vec<OpenWindow> = []
     /// The accounts panel, while it is open.
     panel: Option<client.AccountSetupPanel> = .None
 }
 @derive(Copy) struct OpenWindow { id: u64, conversations: client.ConversationModel, shown: client.ConversationWindow }
 
-fn LiveApplication.new(link: live.Link, defaults: mac.Obj) -> LiveApplication needs { mac.UI } {
+fn LiveApplication.new(link: live.Link, defaults: mac.Of<mac.NSUserDefaults>) -> LiveApplication needs { mac.UI } {
     let asks = client.WorkspaceLink.new()
     let application = client.Application.new(client.DisplayPreferences.new(.Some(defaults)), .Some(asks))
     let a = LiveApplication { host: mac.make(mac.NSObject.class_()) }
@@ -27,7 +27,7 @@ fn LiveApplication.new(link: live.Link, defaults: mac.Obj) -> LiveApplication ne
     application.on_quit_request(mac.Do.ask() { => a.save_everything() })
     a
 }
-fn LiveApplication.me(a: LiveApplication) -> mac.Ref<LiveState> needs { mac.UI } { a.host.me<LiveState>() }
+fn LiveApplication.me(a: LiveApplication) -> mac.Ref<LiveState> needs { mac.UI } { a.host.me() }
 fn LiveApplication.windows(a: LiveApplication) -> Vec<OpenWindow> needs { mac.UI } { a.me().read { s => s.windows.clone() } }
 
 /// Runs until the app quits. It starts with a welcome when nothing was set up yet.
@@ -35,7 +35,7 @@ fn LiveApplication.run(a: LiveApplication, is_new: bool) needs { mac.UI } {
     let application = a.application()
     let app = mac.app()
     let _ = app.set_activation_policy(mac.NSApplicationActivationPolicyRegular)
-    app.set_delegate(.Some(application.delegate))
+    app.set_delegate(.Some(application.delegate.any()))
     application.show_menus()
     if is_new && !a.did_get_started() { a.welcome() } else { let _ = a.start() }
     app.run()
@@ -159,7 +159,7 @@ fn LiveApplication.confirm(a: LiveApplication, window: OpenWindow, ticket: u64, 
     client.confirm_approval(window.conversations.owner(), window.shown.window.window, approval.details, allow, mac.Do.flag() { accepted => window.conversations.perform(.Confirmed { ticket, accepted }) })
 }
 fn LiveApplication.choose_project(a: LiveApplication, window: OpenWindow) needs { mac.UI } {
-    client.choose_project(window.conversations.owner(), window.shown.window.window, mac.Do.object() { path =>
+    client.choose_project(window.conversations.owner(), window.shown.window.window, mac.Do.text() { path =>
         a.do_errands(a.me().edit { s => s.desk.picked(window.id, mac.text(path)) })
         a.show(window)
     })

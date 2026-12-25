@@ -63,7 +63,10 @@ fn recent_archives(folder: str) -> Vec<ReadingArchive> needs { mac.UI } {
         let parts = path.split("/")
         // Each visit also keeps files of its own, deeper inside.
         if parts.len() != 2 || parts[1] != "report.json" { continue }
-        if mac.NSString.string_with_contents_of_file("$folder/$path") is .Some(text) { reports.push((parts[0].clone(), mac.text(text))) }
+        let report = "$folder/$path"
+        if mac.NSString.string_with_contents_of_file(report) is .Some(found) && found.cast(mac.NSString.class_()) is .Some(text) {
+            reports.push((parts[0].clone(), mac.text(text)))
+        }
     }
     readable_archives(reports)
 }

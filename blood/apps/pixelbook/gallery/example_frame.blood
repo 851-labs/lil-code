@@ -4,7 +4,7 @@ namespace pixelbook
 
 @derive(Copy, Eq) pub enum PreviewStyle { Card, Window, Page }
 
-@derive(Copy) struct ExampleFrame { view: mac.Obj }
+@derive(Copy) struct ExampleFrame { view: mac.Of<mac.NSView> }
 @derive(Copy) struct FrameState { style: PreviewStyle, sample_height: f64 = 0.0 }
 
 fn ExampleFrame.new(style: PreviewStyle) -> ExampleFrame needs { mac.UI } {
@@ -17,29 +17,30 @@ fn ExampleFrame.new(style: PreviewStyle) -> ExampleFrame needs { mac.UI } {
     }
     ExampleFrame { view }
 }
-fn ExampleFrame.style(f: ExampleFrame) -> PreviewStyle needs { mac.UI } { f.view.me<FrameState>().get().style }
+priv fn frame_state(view: mac.Of<mac.NSView>) -> mac.Ref<FrameState> needs { mac.UI } { view.me() }
+fn ExampleFrame.style(f: ExampleFrame) -> PreviewStyle needs { mac.UI } { frame_state(f.view).get().style }
 /// The dots stay behind the running example as its source opens below.
 fn ExampleFrame.set_sample_height(f: ExampleFrame, height: f64) needs { mac.UI } {
-    let me = f.view.me<FrameState>()
+    let me = frame_state(f.view)
     if me.get().sample_height == height { return }
     me.edit { s => s.sample_height = height }
     f.view.set_needs_display(true)
 }
 
-priv fn window_frame_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCWindowFrame") is .Some(k) { return k }
+priv fn window_frame_class() -> mac.ClassOf<mac.NSView> needs { mac.UI } {
+    if mac.known(c"LCWindowFrame", mac.NSView.class_()) is .Some(k) { return k }
     let c = kit.surface_def(c"LCWindowFrame")
-    c.on(c"wantsUpdateLayer", mac.On.ask() { _this => true })
-    c.on(c"updateLayer", mac.On.run() { this =>
-        if this.layer_() is .Some(layer) { layer.set_border_color(.Some(mac.NSColor.separator_color().cg_color())) }
+    c.on_wants_update_layer(mac.OnView.wants_update_layer() { _this => true })
+    c.on_update_layer(mac.OnView.update_layer() { this =>
+        if this.layer_() is .Some(layer) { layer.ca_layer_set_border_color(.Some(mac.NSColor.separator_color().cg_color())) }
     })
     c.done()
 }
-priv fn card_frame_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCExampleFrame") is .Some(k) { return k }
+priv fn card_frame_class() -> mac.ClassOf<mac.NSView> needs { mac.UI } {
+    if mac.known(c"LCExampleFrame", mac.NSView.class_()) is .Some(k) { return k }
     let c = kit.surface_def(c"LCExampleFrame")
-    c.on(c"drawRect:", mac.On.rect() { this, move dirty =>
-        let state = this.me<FrameState>().get()
+    c.on_draw_rect(mac.OnView.draw_rect() { this, move dirty =>
+        let state = frame_state(this).get()
         if state.style == PreviewStyle.Card {
             draw_border(this.bounds())
             draw_dots(dirty, this.bounds().size.width, state.sample_height)

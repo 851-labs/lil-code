@@ -10,8 +10,8 @@ pub fn NavigationList.apply(l: NavigationList, items: Vec<NavigationItem>, selec
 /// Also scrolls the row called `reveal` into view, unless it is "".
 pub fn NavigationList.apply_revealing(l: NavigationList, items: Vec<NavigationItem>, selected: str, reveal: str, animated: bool) needs { mac.UI } {
     let animates = animated && items.len() > 0 && l.me().read({ s => s.options.animations && s.items.len() > 0 })
-        && l.view.content_size().height > 0.0 && FrameClock.can_animate(l.view)
-    l.update(items, selected, reveal, if animates { .Some(mac.Kit.now()) } else { .None }, FrameClock.frame_seconds(l.view))
+        && l.view.content_size().height > 0.0 && FrameClock.can_animate(l.view.as_view())
+    l.update(items, selected, reveal, if animates { .Some(mac.Kit.now()) } else { .None }, FrameClock.frame_seconds(l.view.as_view()))
     if l.me().read({ s => s.start.is_some() }) { l.options().clock.start() }
 }
 /// `time` is when the change happens, or nothing to skip the movement.

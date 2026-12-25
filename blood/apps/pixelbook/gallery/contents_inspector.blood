@@ -8,16 +8,16 @@ fn ContentsInspector.new() -> ContentsInspector needs { mac.UI } {
     let pane = kit.MaterialPane.new(kit.PaneRole.Inspector)
     let list = kit.NavigationList.new("Table of Contents", kit.NavigationStyle.Sidebar)
     let backdrop = kit.ToolbarBackdrop.new()
-    kit.add(pane.content, [list.view, backdrop.view])
+    kit.add(pane.content, [list.view.as_view(), backdrop.view])
     backdrop.track(.Some(list.view))
     let inspector = ContentsInspector { pane, list, backdrop }
-    kit.on_layout(pane.view, mac.Do.object() { _this => inspector.arrange() })
+    kit.on_layout(pane.view, mac.Do.view() { _this => inspector.arrange() })
     inspector
 }
 /// Runs with the index of the section to show.
 fn ContentsInspector.on_select(c: ContentsInspector, move b: objc.ObjcBlock<fn(i64) -> ()>) needs { mac.UI } {
     let call = c.pane.view.call_index(move b)
-    c.list.on_select(mac.Do.object_index() { id, _input => call.run(std.num.parse_i64(mac.text(id)) ?? 0) })
+    c.list.on_select(mac.Do.text_index() { id, _input => call.run(std.num.parse_i64(mac.text(id)) ?? 0) })
 }
 fn ContentsInspector.display(c: ContentsInspector, titles: Vec<str>) needs { mac.UI } {
     let rows: Vec<kit.NavigationItem> = []

@@ -5,7 +5,7 @@ namespace app
 priv const GOT_STARTED: str = "LilCode.didGetStarted"
 
 fn LiveApplication.did_get_started(a: LiveApplication) -> bool needs { mac.UI } { a.defaults().bool_for_key(GOT_STARTED) }
-priv fn LiveApplication.defaults(a: LiveApplication) -> mac.Obj needs { mac.UI } { a.me().read { s => s.defaults } }
+priv fn LiveApplication.defaults(a: LiveApplication) -> mac.Of<mac.NSUserDefaults> needs { mac.UI } { a.me().read { s => s.defaults } }
 
 /// Closing this window quits the app, as it is the only one.
 fn LiveApplication.welcome(a: LiveApplication) needs { mac.UI } {

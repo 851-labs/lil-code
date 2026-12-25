@@ -1,77 +1,57 @@
 /// Objective-C classes written in Blood. Each method is a closure.
+///
+/// `on_…` replaces a method of the parent or answers for a delegate. The body comes from the service of the parent
+/// class, under the same name: `c.on_mouse_down(mac.OnButton.mouse_down() { this, event => … })`. To replace a method
+/// that is missing, add it to `scripts/bindings/overrides.txt` and run `scripts/bindings.sh`.
 namespace mac
 
-/// Makes the body of a method. The first argument is the receiver.
-pub extern service On {
-    @objc_block("repeatable") fn run(f: Obj -> ()) -> objc.ObjcBlock<fn(Obj) -> ()>
-    @objc_block("repeatable") fn object(f: (Obj, Obj) -> ()) -> objc.ObjcBlock<fn(Obj, Obj) -> ()>
-    @objc_block("repeatable") fn maybe(f: (Obj, Option<Obj>) -> ()) -> objc.ObjcBlock<fn(Obj, Option<Obj>) -> ()>
-    @objc_block("repeatable") fn object2(f: (Obj, Obj, Obj) -> ()) -> objc.ObjcBlock<fn(Obj, Obj, Obj) -> ()>
-    @objc_block("repeatable") fn flag(f: (Obj, bool) -> ()) -> objc.ObjcBlock<fn(Obj, bool) -> ()>
-    @objc_block("repeatable") fn index(f: (Obj, i64) -> ()) -> objc.ObjcBlock<fn(Obj, i64) -> ()>
-    @objc_block("repeatable") fn rect(f: (Obj, move objc.CgRect) -> ()) -> objc.ObjcBlock<fn(Obj, move objc.CgRect) -> ()>
-    @objc_block("repeatable") fn size(f: (Obj, move objc.CgSize) -> ()) -> objc.ObjcBlock<fn(Obj, move objc.CgSize) -> ()>
-    @objc_block("repeatable") fn point(f: (Obj, move objc.CgPoint) -> ()) -> objc.ObjcBlock<fn(Obj, move objc.CgPoint) -> ()>
-    @objc_block("repeatable") fn ask(f: Obj -> bool) -> objc.ObjcBlock<fn(Obj) -> bool>
-    @objc_block("repeatable") fn ask_object(f: (Obj, Obj) -> bool) -> objc.ObjcBlock<fn(Obj, Obj) -> bool>
-    @objc_block("repeatable") fn ask_maybe(f: (Obj, Option<Obj>) -> bool) -> objc.ObjcBlock<fn(Obj, Option<Obj>) -> bool>
-    @objc_block("repeatable") fn ask_index(f: (Obj, Obj, i64) -> bool) -> objc.ObjcBlock<fn(Obj, Obj, i64) -> bool>
-    @objc_block("repeatable") fn command(f: (Obj, Obj, objc.ObjcSel) -> bool) -> objc.ObjcBlock<fn(Obj, Obj, objc.ObjcSel) -> bool>
-    /// For a field's delegate: the control, its text view and the command.
-    @objc_block("repeatable") fn field_command(f: (Obj, Obj, Obj, objc.ObjcSel) -> bool) -> objc.ObjcBlock<fn(Obj, Obj, Obj, objc.ObjcSel) -> bool>
-    /// For a cell that tracks the mouse: the last and current point, and its control.
-    @objc_block("repeatable") fn track(f: (Obj, move objc.CgPoint, move objc.CgPoint, Obj) -> bool) -> objc.ObjcBlock<fn(Obj, move objc.CgPoint, move objc.CgPoint, Obj) -> bool>
-    @objc_block("repeatable") fn stop_track(f: (Obj, move objc.CgPoint, move objc.CgPoint, Obj, bool) -> ()) -> objc.ObjcBlock<fn(Obj, move objc.CgPoint, move objc.CgPoint, Obj, bool) -> ()>
-    @objc_block("repeatable") fn flag_index(f: (Obj, bool, i64) -> ()) -> objc.ObjcBlock<fn(Obj, bool, i64) -> ()>
-    @objc_block("repeatable") fn get(f: Obj -> Option<Obj>) -> objc.ObjcBlock<fn(Obj) -> Option<Obj>>
-    @objc_block("repeatable") fn get_for(f: (Obj, Obj) -> Option<Obj>) -> objc.ObjcBlock<fn(Obj, Obj) -> Option<Obj>>
-    @objc_block("repeatable") fn get_cell(f: (Obj, Obj, Option<Obj>, i64) -> Option<Obj>) -> objc.ObjcBlock<fn(Obj, Obj, Option<Obj>, i64) -> Option<Obj>>
-    @objc_block("repeatable") fn get_item(f: (Obj, Obj, Obj, bool) -> Option<Obj>) -> objc.ObjcBlock<fn(Obj, Obj, Obj, bool) -> Option<Obj>>
-    @objc_block("repeatable") fn hit(f: (Obj, move objc.CgPoint) -> Option<Obj>) -> objc.ObjcBlock<fn(Obj, move objc.CgPoint) -> Option<Obj>>
-    @objc_block("repeatable") fn get_size(f: Obj -> objc.CgSize) -> objc.ObjcBlock<fn(Obj) -> objc.CgSize>
-    @objc_block("repeatable") fn get_rect(f: Obj -> objc.CgRect) -> objc.ObjcBlock<fn(Obj) -> objc.CgRect>
-    @objc_block("repeatable") fn get_insets(f: Obj -> NSEdgeInsets) -> objc.ObjcBlock<fn(Obj) -> NSEdgeInsets>
-    @objc_block("repeatable") fn get_number(f: Obj -> f64) -> objc.ObjcBlock<fn(Obj) -> f64>
-    @objc_block("repeatable") fn get_index(f: Obj -> i64) -> objc.ObjcBlock<fn(Obj) -> i64>
-    @objc_block("repeatable") fn count(f: (Obj, Obj) -> i64) -> objc.ObjcBlock<fn(Obj, Obj) -> i64>
-    /// For a drag's source: the session and where it is, for the operations it allows.
-    @objc_block("repeatable") fn drag_mask(f: (Obj, Obj, i64) -> u64) -> objc.ObjcBlock<fn(Obj, Obj, i64) -> u64>
-    @objc_block("repeatable") fn drag_end(f: (Obj, Obj, move objc.CgPoint, u64) -> ()) -> objc.ObjcBlock<fn(Obj, Obj, move objc.CgPoint, u64) -> ()>
-    @objc_block("repeatable") fn height(f: (Obj, Obj, i64) -> f64) -> objc.ObjcBlock<fn(Obj, Obj, i64) -> f64>
+/// A class being built on `C`. `own` is the class itself, for `Super` calls.
+pub struct ClassDef<C> { pub own: ClassOf<C> }
+
+fn ClassDef.replace<C, Sig>(mut c: ClassDef<C>, name: std.ffi.CStr, move body: objc.ObjcBlock<Sig>) needs { UI } {
+    c.replace_typed(name, c"v@:@", move body)
 }
-
-/// A class being built. `own` is the class itself, for `Super` calls.
-pub struct ClassDef { pub own: Obj }
-
-/// Adds a method, or replaces the one the class has so far.
-pub fn ClassDef.on<Sig>(mut c: ClassDef, name: std.ffi.CStr, move body: objc.ObjcBlock<Sig>) needs { UI } { c.on_typed(name, c"v@:@", move body) }
-/// `on` for a new method whose type encoding matters, because AppKit reads its result.
-pub fn ClassDef.on_typed<Sig>(mut c: ClassDef, name: std.ffi.CStr, encoding: std.ffi.CStr, move body: objc.ObjcBlock<Sig>) needs { UI } {
+/// `types` describes the method to Objective-C where the parent has none to copy from.
+priv fn ClassDef.replace_typed<C, Sig>(mut c: ClassDef<C>, name: std.ffi.CStr, types: std.ffi.CStr, move body: objc.ObjcBlock<Sig>) needs { UI } {
     let sel = objc.Runtime.sel_register(name)
-    let types = Kit.method_types(Kit.class_method(c.own, sel))
-    let block = Obj { raw: objc.block_into_raw<Sig>(move body) }
-    let _ = Kit.class_set(c.own, sel, Kit.imp_of(block), types ?? encoding)
+    let known = Kit.method_types(Kit.class_method(c.own.obj(), sel))
+    let block = block_object(move body)
+    let _ = Kit.class_set(c.own.obj(), sel, Kit.imp_of(block), known ?? types)
     Kit.release(block)
 }
-pub fn ClassDef.adopt(mut c: ClassDef, protocol: std.ffi.CStr) needs { UI } {
-    if Kit.protocol(protocol) is .Some(p) { let _ = Kit.class_adopt(c.own, p) }
+/// Adds an action of your own, which a menu item, a control or a notification calls. `name` ends with a colon.
+/// Make the body with `Do.action`.
+pub fn ClassDef.on_action<C>(mut c: ClassDef<C>, name: std.ffi.CStr, move body: objc.ObjcBlock<fn(Of<Any>, Of<Any>) -> ()>) needs { UI } { c.replace(name, move body) }
+/// The same for a method that answers whether it did something.
+pub fn ClassDef.on_ask_action<C>(mut c: ClassDef<C>, name: std.ffi.CStr, move body: objc.ObjcBlock<fn(Of<Any>, Of<Any>) -> bool>) needs { UI } { c.replace_typed(name, c"B@:@", move body) }
+pub fn ClassDef.adopt<C>(mut c: ClassDef<C>, protocol: std.ffi.CStr) needs { UI } {
+    if Kit.protocol(protocol) is .Some(p) { let _ = Kit.class_adopt(c.own.obj(), p) }
 }
 
-/// The class called `name` if `define` has already built it.
-pub fn known(name: std.ffi.CStr) -> Option<Obj> needs { UI } { Kit.find_class(class_name(name)) }
-/// Starts a class. Build each class once: return `known(name)` first when it exists.
-pub fn define(name: std.ffi.CStr, parent: Obj) -> ClassDef needs { UI } {
-    let raw = Kit.allocate_class(parent, class_name(name), 0)
-    Kit.register_class(raw)
-    ClassDef { own: raw }
+/// The class called `name` if `define` has already built it on `parent`.
+pub fn known<C>(name: std.ffi.CStr, parent: ClassOf<C>) -> Option<ClassOf<C>> needs { UI } {
+    let _ = parent
+    class_maybe<C>(Kit.find_class(class_name(name)))
 }
-pub fn ClassDef.done(c: ClassDef) -> Obj { c.own }
+/// Starts a class. Build each class once: return `known(name, parent)` first when it exists.
+pub fn define<C>(name: std.ffi.CStr, parent: ClassOf<C>) -> ClassDef<C> needs { UI } {
+    let raw = Kit.allocate_class(parent.obj(), class_name(name), 0)
+    Kit.register_class(raw)
+    ClassDef<C> { own: class_of<C>(raw) }
+}
+pub fn ClassDef.done<C>(c: ClassDef<C>) -> ClassOf<C> { c.own }
 
 /// A new autoreleased instance.
-pub fn make(class: Obj) -> Obj needs { Kit } { Kit.autorelease(Kit.init(Kit.alloc(class))) }
+pub fn make<C>(class: ClassOf<C>) -> Of<C> needs { Kit } { typed(Kit.autorelease(Kit.init(Kit.alloc(class.obj())))) }
 /// A new autoreleased view with an empty frame.
-pub fn make_view(class: Obj) -> Obj needs { Kit } { Kit.autorelease(Kit.init_frame(Kit.alloc(class), rect(0.0, 0.0, 0.0, 0.0))) }
+pub fn make_view<C: IsNSView>(class: ClassOf<C>) -> Of<C> needs { Kit } { typed(Kit.autorelease(Kit.init_frame(Kit.alloc(class.obj()), rect(0.0, 0.0, 0.0, 0.0)))) }
+pub fn make_window<C: IsNSWindow>(class: ClassOf<C>, frame: objc.CgRect, style: NSWindowStyleMask) -> Of<C> needs { Kit } {
+    typed(Kit.autorelease(Kit.init_window(Kit.alloc(class.obj()), frame, style.raw(), NSBackingStoreBuffered.raw(), false)))
+}
+pub fn make_text_view<C: IsNSTextView>(class: ClassOf<C>, container: Of<NSTextContainer>) -> Of<C> needs { Kit } {
+    typed(Kit.autorelease(Kit.init_text_view(Kit.alloc(class.obj()), rect(0.0, 0.0, 0.0, 0.0), container.obj())))
+}
 pub fn sel(name: std.ffi.CStr) -> objc.ObjcSel needs { UI } { objc.Runtime.sel_register(name) }
 /// Whether `s` is the selector called `name`. The runtime keeps one of each.
 pub fn is_sel(s: objc.ObjcSel, name: std.ffi.CStr) -> bool needs { UI } { sel_text(s) == sel_text(sel(name)) }
-priv fn sel_text(s: objc.ObjcSel) -> str needs { UI } { text(Kit.sel_name(s)) }
+priv fn sel_text(s: objc.ObjcSel) -> str needs { UI } { text_of(Kit.sel_name(s)) }

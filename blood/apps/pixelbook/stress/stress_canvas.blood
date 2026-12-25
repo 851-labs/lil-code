@@ -1,10 +1,12 @@
 /// Shows the stress test's transcript. One view scrolls, selects and draws for every kind of block.
 namespace pixelbook
 
-@derive(Copy) struct StressCanvas { view: mac.Obj }
+@derive(Copy) struct StressCanvas { view: mac.Of<mac.NSView> }
 struct CanvasState {
     renderer: StressRenderer
-    bar: mac.Obj
+    bar: mac.Of<mac.NSScroller>
+    /// Runs the motion.
+    clock: kit.FrameClock
     motion: ScrollMotion = ScrollMotion {}
     /// Where the motion shows the transcript. None while the reader scrolls.
     rocking: Option<f64> = .None
@@ -16,6 +18,8 @@ struct CanvasState {
 /// Extra rows above and below the viewport. The motion moves inside them.
 priv const STILL_OVERSCAN: f64 = 108.0
 priv const MOVING_OVERSCAN: f64 = 264.0
+priv const STRESS_LINES: mac.Key<mac.NSArray<mac.CTLine>> = mac.Key<mac.NSArray<mac.CTLine>> { name: c"lines" }
+priv const DRAG_TIMER: mac.Key<mac.NSTimer> = mac.Key<mac.NSTimer> { name: c"drag" }
 
 fn StressCanvas.new() -> StressCanvas needs { mac.UI } {
     let view = kit.make_surface(canvas_class())
@@ -29,12 +33,11 @@ fn StressCanvas.new() -> StressCanvas needs { mac.UI } {
     bar.set_scroller_style(mac.NSScrollerStyleOverlay)
     bar.set_accessibility_label("Transcript position")
     view.add_subview(bar)
-    let _ = view.put(CanvasState { renderer: StressRenderer.new(), bar })
     let canvas = StressCanvas { view }
     let clock = kit.FrameClock.new(view, mac.Do.number() { time => canvas.rock(time) })
-    let _ = bar.put(clock)
-    bar.on_action(mac.Do.object() { _sender => canvas.bar_moved() })
-    kit.on_layout(view, mac.Do.object() { this =>
+    let _ = view.put(CanvasState { renderer: StressRenderer.new(), bar, clock })
+    bar.on_action(mac.Do.run() { => canvas.bar_moved() })
+    kit.on_layout(view, mac.Do.view() { this =>
         let size = this.bounds().size
         let width = mac.NSScroller.scroller_width_for_control_size_scroller_style(mac.NSControlSizeRegular, mac.NSScrollerStyleOverlay)
         kit.place(bar, size.width - width, 0.0, width, size.height)
@@ -42,8 +45,8 @@ fn StressCanvas.new() -> StressCanvas needs { mac.UI } {
     })
     canvas
 }
-fn StressCanvas.me(c: StressCanvas) -> mac.Ref<CanvasState> needs { mac.UI } { c.view.me<CanvasState>() }
-priv fn StressCanvas.clock(c: StressCanvas) -> kit.FrameClock needs { mac.UI } { c.me().read({ s => s.bar }).me<kit.FrameClock>().get() }
+fn StressCanvas.me(c: StressCanvas) -> mac.Ref<CanvasState> needs { mac.UI } { c.view.me() }
+priv fn StressCanvas.clock(c: StressCanvas) -> kit.FrameClock needs { mac.UI } { c.me().read { s => s.clock } }
 /// Runs when the reader scrolls or selects while the motion runs.
 fn StressCanvas.on_manual(c: StressCanvas, move b: objc.ObjcBlock<fn() -> ()>) needs { mac.UI } {
     let call = c.view.call(move b)
@@ -65,8 +68,8 @@ fn StressCanvas.prepare(c: StressCanvas) needs { mac.UI } {
     if size.width < 120.0 || size.height < 32.0 { return }
     c.me().edit { s => s.renderer.prepare(size, if s.motion.epoch.is_some() { MOVING_OVERSCAN } else { STILL_OVERSCAN }) }
     // The state only has the lines' addresses. This keeps them alive until the next pass.
-    let lines: Vec<mac.Obj> = c.me().read { s => [l.line for l in s.renderer.all_lines()] }
-    c.view.set_extra(c"lines", .Some(mac.array(lines)))
+    let lines: Vec<mac.Of<mac.CTLine>> = c.me().read { s => [l.line for l in s.renderer.all_lines()] }
+    c.view.set_extra(STRESS_LINES, .Some(mac.array(lines)))
     c.show_position()
     c.me().read({ s => s.on_prepare }).run()
 }
@@ -137,7 +140,7 @@ priv fn StressCanvas.begin(c: StressCanvas, p: objc.CgPoint) needs { mac.UI } {
         s.drag_start = start.clone()
         s.renderer.selection = .None
     }
-    if start.is_some() && c.view.window() is .Some(window) { let _ = window.make_first_responder(.Some(c.view)) }
+    if start.is_some() && c.view.window() is .Some(window) { let _ = window.make_first_responder(.Some(c.view.as_responder())) }
     c.view.set_needs_display(true)
 }
 priv fn StressFrame.tool_at(f: StressFrame, p: objc.CgPoint) -> Option<str> {
@@ -163,8 +166,8 @@ priv fn StressCanvas.drag(c: StressCanvas, p: objc.CgPoint) needs { mac.UI } {
     if c.me().read({ s => s.drag_start.is_none() }) { return }
     c.extend(p)
     if p.y >= 0.0 && p.y <= c.view.bounds().size.height { c.stop_drag_timer(); return }
-    if c.view.extra(c"drag").is_some() { return }
-    c.view.set_extra(c"drag", .Some(c.view.every(1.0 / 60.0, mac.Do.object() { _timer => c.scroll_while_dragging() })))
+    if c.view.extra(DRAG_TIMER).is_some() { return }
+    c.view.set_extra(DRAG_TIMER, .Some(c.view.every(1.0 / 60.0, mac.Do.timer() { _timer => c.scroll_while_dragging() })))
 }
 priv fn StressCanvas.scroll_while_dragging(c: StressCanvas) needs { mac.UI } {
     let p = c.me().read { s => s.drag_point }
@@ -174,8 +177,8 @@ priv fn StressCanvas.scroll_while_dragging(c: StressCanvas) needs { mac.UI } {
     c.extend(p)
 }
 priv fn StressCanvas.stop_drag_timer(c: StressCanvas) needs { mac.UI } {
-    if c.view.extra(c"drag") is .Some(timer) { timer.invalidate() }
-    c.view.set_extra(c"drag", .None)
+    if c.view.extra(DRAG_TIMER) is .Some(timer) { timer.invalidate() }
+    c.view.set_extra(DRAG_TIMER, .None)
 }
 fn StressCanvas.stop(c: StressCanvas) needs { mac.UI } {
     c.stop_drag_timer()
@@ -189,31 +192,31 @@ priv fn StressCanvas.copy_selection(c: StressCanvas) needs { mac.UI } {
     let _ = board.set_string_for_type(words, mac.NSPasteboardTypeString())
 }
 
-priv fn canvas_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"PBStressCanvas") is .Some(k) { return k }
+priv fn canvas_class() -> mac.ClassOf<mac.NSView> needs { mac.UI } {
+    if mac.known(c"PBStressCanvas", mac.NSView.class_()) is .Some(k) { return k }
     let c = kit.surface_def(c"PBStressCanvas")
     let own = c.own
-    c.on(c"drawRect:", mac.On.rect() { this, move dirty =>
+    c.on_draw_rect(mac.OnView.draw_rect() { this, move dirty =>
         mac.Super.draw_rect(this, own, dirty)
         let canvas = StressCanvas { view: this }
         let top = canvas.top()
         let height = this.bounds().size.height
         canvas.me().read { s => s.renderer.draw(top, height) }
     })
-    c.on(c"acceptsFirstResponder", mac.On.ask() { _this => true })
-    c.on(c"mouseDownCanMoveWindow", mac.On.ask() { _this => false })
-    c.on(c"scrollWheel:", mac.On.object() { this, event =>
+    c.on_accepts_first_responder(mac.OnView.accepts_first_responder() { _this => true })
+    c.on_mouse_down_can_move_window(mac.OnView.mouse_down_can_move_window() { _this => false })
+    c.on_scroll_wheel(mac.OnView.scroll_wheel() { this, event =>
         let step = if event.has_precise_scrolling_deltas() { 1.0 } else { 22.0 }
         StressCanvas { view: this }.scroll(-event.scrolling_delta_y() * step)
     })
-    c.on(c"mouseDown:", mac.On.object() { this, event => StressCanvas { view: this }.begin(this.convert_point_from_view(event.location_in_window(), .None)) })
-    c.on(c"mouseDragged:", mac.On.object() { this, event => StressCanvas { view: this }.drag(this.convert_point_from_view(event.location_in_window(), .None)) })
-    c.on(c"mouseUp:", mac.On.object() { this, _event =>
+    c.on_mouse_down(mac.OnView.mouse_down() { this, event => StressCanvas { view: this }.begin(this.convert_point_from_view(event.location_in_window(), .None)) })
+    c.on_mouse_dragged(mac.OnView.mouse_dragged() { this, event => StressCanvas { view: this }.drag(this.convert_point_from_view(event.location_in_window(), .None)) })
+    c.on_mouse_up(mac.OnView.mouse_up() { this, _event =>
         let canvas = StressCanvas { view: this }
         canvas.stop_drag_timer()
         canvas.me().edit { s => s.drag_start = .None }
     })
-    c.on(c"copy:", mac.On.maybe() { this, _sender => StressCanvas { view: this }.copy_selection() })
-    c.on(c"accessibilityChildren", mac.On.get() { this => .Some(mac.array(StressCanvas { view: this }.spoken_blocks())) })
+    c.on_copy_(mac.OnView.copy_() { this, _sender => (StressCanvas { view: this }).copy_selection() })
+    c.on_accessibility_children(mac.OnView.accessibility_children() { this => .Some(mac.array(StressCanvas { view: this }.spoken_blocks())) })
     c.done()
 }

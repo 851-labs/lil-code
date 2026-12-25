@@ -4,8 +4,8 @@ namespace pixelbook
 @derive(Copy) struct Navigator { pane: kit.MaterialPane }
 struct NavigatorState {
     list: kit.NavigationList
-    search: mac.Obj
-    empty: mac.Obj
+    search: mac.Of<mac.NSSearchField>
+    empty: mac.Of<mac.NSTextField>
     all: Vec<CatalogItem>
     /// What the search leaves of `all`.
     sections: Vec<CatalogItem> = []
@@ -13,7 +13,7 @@ struct NavigatorState {
     /// Folding during a search starts afresh with each query.
     collapsed_results: Vec<str> = []
     current: str = ""
-    on_choose: mac.CallObject = mac.CallObject {}
+    on_choose: mac.CallText = mac.CallText {}
 }
 
 fn Navigator.new() -> Navigator needs { mac.UI } {
@@ -23,20 +23,20 @@ fn Navigator.new() -> Navigator needs { mac.UI } {
     let header = kit.surface()
     let empty = kit.label("No matching components", 13.0, mac.NSColor.secondary_label_color(), mac.NSFontWeightRegular())
     empty.set_alignment(mac.NSTextAlignmentCenter)
-    kit.add(pane.content, [list.view, empty])
+    kit.add(pane.content, [list.view.as_view(), empty.as_view()])
     header.add_subview(search)
     // The pane's own view already has the pane's state.
     let _ = pane.content.put(NavigatorState { list, search, empty, all: catalog() })
     let n = Navigator { pane }
-    list.on_select(mac.Do.object_index() { id, _input => n.me().get().on_choose.run(id) })
-    list.on_disclosure(mac.Do.object() { id => n.toggle(mac.text(id)) })
+    list.on_select(mac.Do.text_index() { id, _input => n.me().get().on_choose.run(mac.text(id)) })
+    list.on_disclosure(mac.Do.text() { id => n.toggle(mac.text(id)) })
     n.listen()
     pane.set_sidebar_header(header, search.fitting_size().height + 17.0)
-    kit.on_layout(pane.view, mac.Do.object() { _this => n.arrange() })
+    kit.on_layout(pane.view, mac.Do.view() { _this => n.arrange() })
     n.filter("")
     n
 }
-priv fn search_field() -> mac.Obj needs { mac.UI } {
+priv fn search_field() -> mac.Of<mac.NSSearchField> needs { mac.UI } {
     let search = mac.make_view(mac.NSSearchField.class_())
     search.set_accessibility_label("Search components")
     search.set_sends_search_string_immediately(true)
@@ -45,15 +45,15 @@ priv fn search_field() -> mac.Obj needs { mac.UI } {
     search.set_tool_tip(client.Shortcut.Find.help("Find a component"))
     search
 }
-priv fn Navigator.me(n: Navigator) -> mac.Ref<NavigatorState> needs { mac.UI } { n.pane.content.me<NavigatorState>() }
+priv fn Navigator.me(n: Navigator) -> mac.Ref<NavigatorState> needs { mac.UI } { n.pane.content.me() }
 fn Navigator.list(n: Navigator) -> kit.NavigationList needs { mac.UI } { n.me().read { s => s.list } }
-fn Navigator.search(n: Navigator) -> mac.Obj needs { mac.UI } { n.me().read { s => s.search } }
+fn Navigator.search(n: Navigator) -> mac.Of<mac.NSSearchField> needs { mac.UI } { n.me().read { s => s.search } }
 fn Navigator.query(n: Navigator) -> str needs { mac.UI } { n.search().string_value() }
 /// The stories that the search leaves, in order.
 fn Navigator.stories(n: Navigator) -> Vec<Story> needs { mac.UI } { leaves(n.me().get().sections) }
 /// Runs with the ID of the story to open.
-fn Navigator.on_choose(n: Navigator, move b: objc.ObjcBlock<fn(mac.Obj) -> ()>) needs { mac.UI } {
-    let call = n.pane.view.call_object(move b)
+fn Navigator.on_choose(n: Navigator, move b: objc.ObjcBlock<fn(mac.Of<mac.NSString>) -> ()>) needs { mac.UI } {
+    let call = n.pane.view.call_text(move b)
     n.me().edit { s => s.on_choose = call }
 }
 
@@ -70,7 +70,7 @@ priv fn Navigator.arrange(n: Navigator) needs { mac.UI } {
 }
 fn Navigator.focus_search(n: Navigator) needs { mac.UI } {
     let search = n.search()
-    if n.pane.view.window() is .Some(w) { let _ = w.make_first_responder(.Some(search)) }
+    if n.pane.view.window() is .Some(w) { let _ = w.make_first_responder(.Some(search.as_responder())) }
     search.select_text(.None)
 }
 
@@ -117,7 +117,7 @@ fn Navigator.filter(n: Navigator, query: str) needs { mac.UI } {
     state.empty.set_hidden(!sections.is_empty())
     state.list.view.set_hidden(sections.is_empty())
     n.reload("", false)
-    if query.len() > 0 && state.list.view.content_view() is .Some(clip) { clip.scroll_to_point(mac.point(0.0, 0.0)) }
+    if query.len() > 0 { state.list.view.ns_scroll_view_content_view().scroll_to_point(mac.point(0.0, 0.0)) }
 }
 priv fn Navigator.reload(n: Navigator, reveal: str, animated: bool) needs { mac.UI } {
     let state = n.me().get()
@@ -153,18 +153,19 @@ priv fn Navigator.listen(n: Navigator) needs { mac.UI } {
     let delegate = mac.make(navigator_delegate_class())
     let _ = delegate.put(n)
     n.pane.view.own(delegate)
-    n.search().set_delegate(.Some(delegate))
+    n.search().set_delegate(.Some(delegate.any()))
 }
-priv fn navigator_delegate_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCNavigatorSearch") is .Some(k) { return k }
+priv fn searched_navigator(delegate: mac.Of<mac.NSObject>) -> mac.Ref<Navigator> needs { mac.UI } { delegate.me() }
+priv fn navigator_delegate_class() -> mac.ClassOf<mac.NSObject> needs { mac.UI } {
+    if mac.known(c"LCNavigatorSearch", mac.NSObject.class_()) is .Some(k) { return k }
     let c = mac.define(c"LCNavigatorSearch", mac.NSObject.class_())
     c.adopt(c"NSSearchFieldDelegate")
-    c.on(c"controlTextDidChange:", mac.On.object() { this, _note =>
-        let n = this.me<Navigator>().get()
+    c.on_control_text_did_change(mac.OnObject.control_text_did_change() { this, _note =>
+        let n = searched_navigator(this).get()
         n.filter(n.query())
     })
-    c.on(c"control:textView:doCommandBySelector:", mac.On.field_command() { this, _field, editor, command =>
-        !editor.has_marked_text() && this.me<Navigator>().get().handle(command)
+    c.on_control_text_view_do_command_by_selector(mac.OnObject.control_text_view_do_command_by_selector() { this, _field, editor, command =>
+        !editor.has_marked_text() && searched_navigator(this).get().handle(command)
     })
     c.done()
 }
@@ -180,12 +181,12 @@ priv fn Navigator.handle(n: Navigator, command: objc.ObjcSel) -> bool needs { ma
     let state = n.me().get()
     if first_result(n.query(), state.sections) is .Some(story) {
         n.focus_list()
-        state.on_choose.run(mac.ns(story.id))
+        state.on_choose.run(story.id)
     }
     true
 }
 priv fn Navigator.focus_list(n: Navigator) needs { mac.UI } {
-    if n.pane.view.window() is .Some(w) { let _ = w.make_first_responder(.Some(n.list().view)) }
+    if n.pane.view.window() is .Some(w) { let _ = w.make_first_responder(.Some(n.list().view.as_responder())) }
 }
 
 test "A folded story hides its children" {

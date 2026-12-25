@@ -62,7 +62,7 @@ pub fn HarnessSymbol.for_provider(name: str) -> Option<HarnessSymbol> {
 priv fn provider_key(name: str) -> str { std.text.lower(name).replace(" ", "").replace("-", "").replace("_", "") }
 
 /// A system symbol or one of our marks.
-pub fn symbol_image(name: str) -> Option<mac.Obj> needs { mac.UI } {
+pub fn symbol_image(name: str) -> Option<mac.Of<mac.NSImage>> needs { mac.UI } {
     if !name.starts_with("Harness") { return mac.NSImage.image_with_system_symbol_name_accessibility_description(name, "") }
     let .Some(artwork) = mac.NSBundle.bundle_with_path("${mac.NSBundle.main_bundle().resource_path()}/Harness.bundle") else { return .None }
     artwork.image_for_resource(name)

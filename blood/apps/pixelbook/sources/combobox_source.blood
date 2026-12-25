@@ -10,8 +10,8 @@ fn combobox_source(variant: str) -> str {
             })
             branch.update(branches(), "main")
             host.update(hosts(), "This Mac")
-            branch.on_select(mac.Do.object() { id => branch.update(branches(), mac.text(id)) })
-            host.on_select(mac.Do.object() { id => host.update(hosts(), mac.text(id)) })
+            branch.on_select(mac.Do.text() { id => branch.update(branches(), mac.text(id)) })
+            host.on_select(mac.Do.text() { id => host.update(hosts(), mac.text(id)) })
 
             $BRANCHES_SOURCE
             $HOSTS_SOURCE
@@ -22,7 +22,7 @@ fn combobox_source(variant: str) -> str {
                     label: "Branch", placeholder: "Search branches…", placement: kit.PopperPlacement { alignment }
                 })
                 box.update(branches(), "main")
-                box.on_select(mac.Do.object() { id => box.update(branches(), mac.text(id)) })
+                box.on_select(mac.Do.text() { id => box.update(branches(), mac.text(id)) })
             }
 
             $BRANCHES_SOURCE
@@ -30,7 +30,7 @@ fn combobox_source(variant: str) -> str {
         "Branches" => """
             let panel = kit.ComboPanel.new("Search branches…", 300.0)
             panel.update(branches(), "main")
-            panel.on_select(mac.Do.object() { id => panel.update(branches(), mac.text(id)) })
+            panel.on_select(mac.Do.text() { id => panel.update(branches(), mac.text(id)) })
 
             $BRANCHES_SOURCE
             """
@@ -38,7 +38,7 @@ fn combobox_source(variant: str) -> str {
             let panel = kit.ComboPanel.new("Search projects…", 300.0)
             panel.update(projects(), "lil-code")
             panel.set_query("lil")
-            panel.on_select(mac.Do.object() { id => panel.update(projects(), mac.text(id)) })
+            panel.on_select(mac.Do.text() { id => panel.update(projects(), mac.text(id)) })
 
             fn projects() -> Vec<kit.ComboOption> {
                 let names: Vec<str> = ["lil-code", "lil-mux", "atlas", "inkwell", "website"]

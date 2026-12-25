@@ -3,11 +3,11 @@ namespace client
 
 /// One native control for the entire disclosure. The arrow stays next to its
 /// caption, and its width is reserved even when it disappears on mouse exit.
-@derive(Copy) struct DisclosureButton { view: mac.Obj }
+@derive(Copy) struct DisclosureButton { view: mac.Of<mac.NSButton> }
 @derive(Copy) struct DisclosureState {
-    caption: mac.Obj
-    glyph: mac.Obj
-    chevron: mac.Obj
+    caption: mac.Of<mac.NSTextField>
+    glyph: mac.Of<mac.NSImageView>
+    chevron: mac.Of<mac.NSImageView>
     hovered: bool = false
     focused: bool = false
     /// Nothing for a line that can't open.
@@ -16,7 +16,7 @@ namespace client
     /// Room for the file link between the caption and the arrow.
     link_width: f64 = 0.0
 }
-fn DisclosureButton.me(b: DisclosureButton) -> mac.Ref<DisclosureState> needs { mac.UI } { b.view.me<DisclosureState>() }
+fn DisclosureButton.me(b: DisclosureButton) -> mac.Ref<DisclosureState> needs { mac.UI } { b.view.me() }
 
 fn DisclosureButton.new() -> DisclosureButton needs { mac.UI } {
     let view = mac.make_view(disclosure_class())
@@ -29,19 +29,19 @@ fn DisclosureButton.new() -> DisclosureButton needs { mac.UI } {
     view.set_title("")
     view.set_bordered(false)
     view.set_accessibility_element(true)
-    kit.add(view, [glyph, caption, chevron])
-    kit.track_pointer(view, mac.NSTrackingMouseEnteredAndExited | mac.NSTrackingActiveInKeyWindow)
-    kit.on_cancel_hover(view, mac.Do.object() { this => DisclosureButton { view: this }.set_hovered(false) })
+    kit.add(view, [glyph.as_view(), caption.as_view(), chevron.as_view()])
+    kit.track_pointer(view, mac.NSTrackingMouseEnteredAndExited.with(mac.NSTrackingActiveInKeyWindow))
+    kit.on_cancel_hover(view, mac.Do.view() { _this => DisclosureButton { view }.set_hovered(false) })
     DisclosureButton { view }
 }
-priv fn quiet_symbol(size: f64, weight: f64) -> mac.Obj needs { mac.UI } {
+priv fn quiet_symbol(size: f64, weight: f64) -> mac.Of<mac.NSImageView> needs { mac.UI } {
     let image = mac.make_view(mac.NSImageView.class_())
     image.set_content_tint_color(.Some(mac.NSColor.secondary_label_color()))
     image.set_symbol_configuration(.Some(mac.NSImageSymbolConfiguration.configuration_with_point_size_weight(size, weight)))
     image.set_accessibility_element(false)
     image
 }
-priv fn system_symbol(name: str) -> Option<mac.Obj> needs { mac.UI } {
+priv fn system_symbol(name: str) -> Option<mac.Of<mac.NSImage>> needs { mac.UI } {
     if name.is_empty() { .None } else { mac.NSImage.image_with_system_symbol_name_accessibility_description(name, "") }
 }
 
@@ -103,31 +103,31 @@ priv fn DisclosureButton.arrange(b: DisclosureButton) needs { mac.UI } {
     kit.place(s.chevron, (size.width - 13.0).min(x + width + s.link_width), middle - 6.0, 12.0, 12.0)
 }
 
-priv fn disclosure_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCDisclosureButton") is .Some(k) { return k }
+priv fn disclosure_class() -> mac.ClassOf<mac.NSButton> needs { mac.UI } {
+    if mac.known(c"LCDisclosureButton", mac.NSButton.class_()) is .Some(k) { return k }
     let c = mac.define(c"LCDisclosureButton", mac.NSButton.class_())
     let own = c.own
-    c.on(c"acceptsFirstResponder", mac.On.ask() { this => this.me<DisclosureState>().get().expanded.is_some() })
+    c.on_accepts_first_responder(mac.OnButton.accepts_first_responder() { this => DisclosureButton { view: this }.me().get().expanded.is_some() })
     // The labels inside must not take clicks from the button.
-    c.on(c"hitTest:", mac.On.hit() { this, move point =>
-        if this.is_hidden() || !kit.contains(this.frame(), point) { .None } else { .Some(this) }
+    c.on_hit_test(mac.OnButton.hit_test() { this, move point =>
+        if this.is_hidden() || !kit.contains(this.frame(), point) { .None } else { .Some(this.as_view()) }
     })
-    c.on(c"keyDown:", mac.On.object() { this, event =>
+    c.on_key_down(mac.OnButton.key_down() { this, event =>
         if event.key_code() is mac.KEY_RETURN | mac.KEY_ENTER | mac.KEY_SPACE { this.perform_click(.None) } else { mac.Super.key_down(this, own, event) }
     })
-    c.on(c"mouseEntered:", mac.On.object() { this, event => DisclosureButton { view: this }.set_hovered(kit.receives_hover(this, event.location_in_window())) })
-    c.on(c"mouseExited:", mac.On.object() { this, _event => DisclosureButton { view: this }.set_hovered(false) })
-    c.on(c"becomeFirstResponder", mac.On.ask() { this =>
+    c.on_mouse_entered(mac.OnButton.mouse_entered() { this, event => DisclosureButton { view: this }.set_hovered(kit.receives_hover(this, event.location_in_window())) })
+    c.on_mouse_exited(mac.OnButton.mouse_exited() { this, _event => DisclosureButton { view: this }.set_hovered(false) })
+    c.on_become_first_responder(mac.OnButton.become_first_responder() { this =>
         let accepted = mac.Super.become_first_responder(this, own)
         if accepted { DisclosureButton { view: this }.set_focused(true) }
         accepted
     })
-    c.on(c"resignFirstResponder", mac.On.ask() { this =>
+    c.on_resign_first_responder(mac.OnButton.resign_first_responder() { this =>
         let resigned = mac.Super.resign_first_responder(this, own)
         if resigned { DisclosureButton { view: this }.set_focused(false) }
         resigned
     })
-    c.on(c"layout", mac.On.run() { this =>
+    c.on_layout(mac.OnButton.layout() { this =>
         mac.Super.layout(this, own)
         DisclosureButton { view: this }.arrange()
     })

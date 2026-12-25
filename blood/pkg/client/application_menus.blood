@@ -9,11 +9,12 @@ namespace client
     Sidebar, Inspector, Palette
     Back, Forward, PreviousThread, NextThread, SelectThread
 }
-@derive(Copy) struct ApplicationMenus { bar: mac.Obj, windows: mac.Obj }
+@derive(Copy) struct ApplicationMenus { bar: mac.Of<mac.NSMenu>, windows: mac.Of<mac.NSMenu> }
 /// A menu on its way into the bar. AppKit asks its delegate for the state of the items.
-@derive(Copy) struct CommandMenu { app: Application, menu: mac.Obj, host: mac.Obj }
-@derive(Copy) struct CommandItem { command: WindowCommand, item: mac.Obj }
+@derive(Copy) struct CommandMenu { app: Application, menu: mac.Of<mac.NSMenu>, host: mac.Of<mac.NSObject> }
+@derive(Copy) struct CommandItem { command: WindowCommand, item: mac.Of<mac.NSMenuItem> }
 struct CommandItems { app: Application, items: Vec<CommandItem> = [] }
+priv fn command_items(host: mac.Of<mac.NSObject>) -> mac.Ref<CommandItems> needs { mac.UI } { host.me() }
 
 fn Application.make_menus(a: Application) -> ApplicationMenus needs { mac.UI } {
     let bar = mac.NSMenu.make()
@@ -35,27 +36,27 @@ fn Application.make_menus(a: Application) -> ApplicationMenus needs { mac.UI } {
     let _ = windows.add_item_with_title_action_key_equivalent("Zoom", .Some(mac.sel(c"performZoom:")), "")
     ApplicationMenus { bar, windows }
 }
-priv fn Application.add_thread_menu(a: Application, bar: mac.Obj) needs { mac.UI } {
+priv fn Application.add_thread_menu(a: Application, bar: mac.Of<mac.NSMenu>) needs { mac.UI } {
     let thread = a.command_menu(bar, "Thread")
     if a.front() is .Some(w) && w.is_connected() {
         // AppKit matches the shifted character. A lowercase "n" here also takes the key of New Thread.
-        thread.add_plain(.NewWindow, "New Window", "N", mac.NSEventModifierFlagCommand | mac.NSEventModifierFlagShift)
-        thread.add_plain(.ReopenDraft, "Reopen Saved Draft", "", 0)
-        thread.add_plain(.LoadOlder, "Load Earlier Messages", "", 0)
-        thread.add_plain(.Refresh, "Refresh", "r", mac.NSEventModifierFlagCommand)
+        thread.add_plain(.NewWindow, "New Window", "N", CMD.with(SHIFT))
+        thread.add_plain(.ReopenDraft, "Reopen Saved Draft", "", NONE)
+        thread.add_plain(.LoadOlder, "Load Earlier Messages", "", NONE)
+        thread.add_plain(.Refresh, "Refresh", "r", CMD)
         thread.separate()
     }
     thread.add(.NewThread, .NewThread)
     thread.separate()
     thread.add(.Send, .Send)
     thread.add(.Review, .Review)
-    thread.add_plain(.Allow, "Allow Once", "", 0)
-    thread.add_plain(.Decline, "Decline", "", 0)
+    thread.add_plain(.Allow, "Allow Once", "", NONE)
+    thread.add_plain(.Decline, "Decline", "", NONE)
     thread.add(.Stop, .Stop)
     thread.separate()
     let _ = bind_responder(thread.menu, .Close, "", c"performClose:")
 }
-priv fn Application.add_go_menu(a: Application, bar: mac.Obj) needs { mac.UI } {
+priv fn Application.add_go_menu(a: Application, bar: mac.Of<mac.NSMenu>) needs { mac.UI } {
     let go = a.command_menu(bar, "Go")
     go.add(.Back, .Back)
     go.add(.Forward, .Forward)
@@ -64,44 +65,44 @@ priv fn Application.add_go_menu(a: Application, bar: mac.Obj) needs { mac.UI } {
     go.add(.NextThread, .NextItem)
     go.separate()
     for i in 0..9 {
-        let item = bind_numbered(go.menu, .SelectItem, "Thread ${i + 1}", i, mac.Do.object() { sender => a.run_command(.SelectThread, sender.tag()) })
+        let item = bind_numbered(go.menu, .SelectItem, "Thread ${i + 1}", i, mac.Do.run() { => a.run_command(.SelectThread, i.to_i64()) })
         go.keep(.SelectThread, item)
     }
 }
 
-priv fn Application.command_menu(a: Application, bar: mac.Obj, title: str) -> CommandMenu needs { mac.UI } {
+priv fn Application.command_menu(a: Application, bar: mac.Of<mac.NSMenu>, title: str) -> CommandMenu needs { mac.UI } {
     let menu = add_menu(bar, title)
     menu.set_autoenables_items(false)
     let host = mac.make(command_menu_class())
     let _ = host.put(CommandItems { app: a })
     menu.own(host)
-    menu.set_delegate(.Some(host))
+    menu.set_delegate(.Some(host.any()))
     CommandMenu { app: a, menu, host }
 }
 priv fn CommandMenu.add(m: CommandMenu, command: WindowCommand, shortcut: Shortcut) needs { mac.UI } {
     let app = m.app
-    m.keep(command, bind(m.menu, shortcut, "", mac.Do.object() { _sender => app.run_command(command, 0) }))
+    m.keep(command, bind(m.menu, shortcut, "", mac.Do.run() { => app.run_command(command, 0) }))
 }
-priv fn CommandMenu.add_plain(m: CommandMenu, command: WindowCommand, title: str, key: str, modifiers: u64) needs { mac.UI } {
+priv fn CommandMenu.add_plain(m: CommandMenu, command: WindowCommand, title: str, key: str, modifiers: mac.NSEventModifierFlags) needs { mac.UI } {
     let app = m.app
     let item = m.menu.add_item_with_title_action_key_equivalent(title, .None, key)
     item.set_key_equivalent_modifier_mask(modifiers)
-    item.on_action(mac.Do.object() { _sender => app.run_command(command, 0) })
+    item.on_action(mac.Do.run() { => app.run_command(command, 0) })
     m.keep(command, item)
 }
-priv fn CommandMenu.keep(m: CommandMenu, command: WindowCommand, item: mac.Obj) needs { mac.UI } { m.host.me<CommandItems>().edit { s => s.items.push(CommandItem { command, item }) } }
+priv fn CommandMenu.keep(m: CommandMenu, command: WindowCommand, item: mac.Of<mac.NSMenuItem>) needs { mac.UI } { command_items(m.host).edit { s => s.items.push(CommandItem { command, item }) } }
 priv fn CommandMenu.separate(m: CommandMenu) needs { mac.UI } { m.menu.add_item(mac.NSMenuItem.separator_item()) }
 
-priv fn command_menu_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCCommandMenu") is .Some(k) { return k }
+priv fn command_menu_class() -> mac.ClassOf<mac.NSObject> needs { mac.UI } {
+    if mac.known(c"LCCommandMenu", mac.NSObject.class_()) is .Some(k) { return k }
     let c = mac.define(c"LCCommandMenu", mac.NSObject.class_())
     c.adopt(c"NSMenuDelegate")
     // AppKit asks before the menu opens and before it looks for a key.
-    c.on(c"menuNeedsUpdate:", mac.On.object() { this, menu => update_commands(this, menu) })
+    c.on_menu_needs_update(mac.OnObject.menu_needs_update() { this, menu => update_commands(this, menu) })
     c.done()
 }
-priv fn update_commands(host: mac.Obj, menu: mac.Obj) needs { mac.UI } {
-    let (app, items) = host.me<CommandItems>().read { s => (s.app, s.items.clone()) }
+priv fn update_commands(host: mac.Of<mac.NSObject>, menu: mac.Of<mac.NSMenu>) needs { mac.UI } {
+    let (app, items) = command_items(host).read { s => (s.app, s.items.clone()) }
     for i in items {
         if i.command == WindowCommand.SelectThread { app.name_destination(i.item) }
         i.item.set_enabled(app.allows(i.command, i.item.tag()))
@@ -113,7 +114,7 @@ priv fn update_commands(host: mac.Obj, menu: mac.Obj) needs { mac.UI } {
     }
 }
 /// A numbered item carries the title of the conversation it opens.
-priv fn Application.name_destination(a: Application, item: mac.Obj) needs { mac.UI } {
+priv fn Application.name_destination(a: Application, item: mac.Of<mac.NSMenuItem>) needs { mac.UI } {
     let title = "Thread ${item.tag() + 1}"
     let open = false
     if a.front() is .Some(w) {

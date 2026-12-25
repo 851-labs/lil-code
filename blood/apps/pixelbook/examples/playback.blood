@@ -40,13 +40,13 @@ fn long_history(runs: u64) -> Vec<model.Entry> {
     entries
 }
 
-struct ReplyStream { thread: model.Conversation, words: Vec<str>, next: u64 = 0, timer: Option<mac.Obj> = .None }
+struct ReplyStream { thread: model.Conversation, words: Vec<str>, next: u64 = 0, timer: Option<mac.Of<mac.NSTimer>> = .None }
 /// Adds a word at a time once the example is on screen.
 priv fn stream_reply(example: Example, transcript: client.Transcript, thread: model.Conversation) needs { mac.UI } {
     let stream = mac.Ref.new(ReplyStream { thread: thread.clone(), words: STREAMED_REPLY.split(" ") })
     transcript.view.hold(stream)
     let start = transcript.view.call(mac.Do.run() { =>
-        let timer = transcript.view.every(0.135, mac.Do.object() { _timer => add_word(example, transcript, stream) })
+        let timer = transcript.view.every(0.135, mac.Do.timer() { _timer => add_word(example, transcript, stream) })
         stream.edit { s => s.timer = .Some(timer) }
     })
     let stop = transcript.view.call(mac.Do.run() { => stop_stream(stream) })

@@ -2,13 +2,13 @@
 /// second only describes keyboard equivalents: menus and views own the actions.
 namespace client
 
-@derive(Copy) struct SettingsPage { view: mac.Obj, form: kit.GroupedForm }
+@derive(Copy) struct SettingsPage { view: mac.Of<mac.NSView>, form: kit.GroupedForm }
 
 /// Puts a form on a page, with the margins that every page has.
 fn SettingsPage.new(form: kit.GroupedForm) -> SettingsPage needs { mac.UI } {
     let p = SettingsPage { view: kit.surface(), form }
     p.view.add_subview(form.view)
-    kit.on_layout(p.view, mac.Do.object() { this =>
+    kit.on_layout(p.view, mac.Do.view() { this =>
         let width = this.bounds().size.width - 40.0
         kit.place(form.view, 20.0, 19.0, width, form.height(width))
         form.view.set_needs_layout(true)
@@ -26,7 +26,7 @@ fn shortcuts_page() -> SettingsPage needs { mac.UI } {
 }
 
 @derive(Copy) struct SettingsGeneral { page: SettingsPage, parts: GeneralParts }
-@derive(Copy) struct GeneralParts { animations: mac.Obj, timestamps: mac.Obj, context: kit.FormSection, project: mac.Obj, host: mac.Obj, account: kit.ActionButton }
+@derive(Copy) struct GeneralParts { animations: mac.Of<mac.NSSwitch>, timestamps: mac.Of<mac.NSSwitch>, context: kit.FormSection, project: mac.Of<mac.NSTextField>, host: mac.Of<mac.NSTextField>, account: kit.ActionButton }
 
 fn SettingsGeneral.new(preferences: DisplayPreferences) -> SettingsGeneral needs { mac.UI } {
     let animations = preference_switch("Animate sidebar and inspector")
@@ -47,18 +47,18 @@ fn SettingsGeneral.new(preferences: DisplayPreferences) -> SettingsGeneral needs
     ], "")
     let page = SettingsPage.new(kit.GroupedForm.new([appearance, context]))
     page.view.own(preferences.owner())
-    animations.on_action(mac.Do.object() { sender => preferences.set_panel_animations(sender.state() == mac.NSControlStateValueOn) })
-    timestamps.on_action(mac.Do.object() { sender => preferences.set_show_timestamps(sender.state() == mac.NSControlStateValueOn) })
+    animations.on_action(mac.Do.run() { => preferences.set_panel_animations(animations.state() == mac.NSControlStateValueOn) })
+    timestamps.on_action(mac.Do.run() { => preferences.set_show_timestamps(timestamps.state() == mac.NSControlStateValueOn) })
     SettingsGeneral { page, parts: GeneralParts { animations, timestamps, context, project, host, account } }
 }
-priv fn preference_switch(name: str) -> mac.Obj needs { mac.UI } {
+priv fn preference_switch(name: str) -> mac.Of<mac.NSSwitch> needs { mac.UI } {
     let view = mac.make_view(mac.NSSwitch.class_())
     view.set_control_size(mac.NSControlSizeSmall)
     view.set_accessibility_label(name)
     view.set_tool_tip(name)
     view
 }
-priv fn context_value() -> mac.Obj needs { mac.UI } {
+priv fn context_value() -> mac.Of<mac.NSTextField> needs { mac.UI } {
     let field = kit.label("", 13.0, mac.NSColor.secondary_label_color(), mac.NSFontWeightRegular())
     field.set_alignment(mac.NSTextAlignmentRight)
     field

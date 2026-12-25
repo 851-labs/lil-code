@@ -145,7 +145,7 @@ fn members(rows: Vec<model.SidebarRow>, group: model.SidebarGroup) -> Vec<str> {
 // Showing a menu.
 
 /// The context menu for an item's key. An empty key is the background.
-pub fn Sidebar.menu(s: Sidebar, key: str) -> mac.Obj needs { mac.UI } {
+pub fn Sidebar.menu(s: Sidebar, key: str) -> mac.Of<mac.NSMenu> needs { mac.UI } {
     let (layout, rows) = s.me().read { m => (m.layout.clone(), m.rows.clone()) }
     let can_organize = s.can_organize()
     let item = model.SidebarItem.from_key(key)
@@ -153,7 +153,7 @@ pub fn Sidebar.menu(s: Sidebar, key: str) -> mac.Obj needs { mac.UI } {
     s.native_menu(entries)
 }
 /// The menu keeps its commands, and each item's tag says which one is its own.
-priv fn Sidebar.native_menu(s: Sidebar, menu_entries: Vec<MenuEntry>) -> mac.Obj needs { mac.UI } {
+priv fn Sidebar.native_menu(s: Sidebar, menu_entries: Vec<MenuEntry>) -> mac.Of<mac.NSMenu> needs { mac.UI } {
     let menu = mac.NSMenu.make()
     menu.set_autoenables_items(false)
     let commands: Vec<SidebarCommand> = []
@@ -166,7 +166,7 @@ priv fn Sidebar.native_menu(s: Sidebar, menu_entries: Vec<MenuEntry>) -> mac.Obj
                 item.set_enabled(i.enabled)
                 item.set_state(if i.checked { mac.NSControlStateValueOn } else { mac.NSControlStateValueOff })
                 item.set_tag(commands.len().to_i64())
-                item.on_action(mac.Do.object() { sender => s.choose(menu, sender.tag().to_u64()) })
+                item.on_action(mac.Do.run() { => s.choose(menu, item.tag().to_u64()) })
                 commands.push(i.command.clone())
             }
         }
@@ -174,13 +174,14 @@ priv fn Sidebar.native_menu(s: Sidebar, menu_entries: Vec<MenuEntry>) -> mac.Obj
     let _ = menu.put(commands)
     menu
 }
-priv fn add_entry(menu: mac.Obj, title: str, symbol: str) -> mac.Obj needs { mac.UI } {
+priv fn add_entry(menu: mac.Of<mac.NSMenu>, title: str, symbol: str) -> mac.Of<mac.NSMenuItem> needs { mac.UI } {
     let item = menu.add_item_with_title_action_key_equivalent(title, .None, "")
     if !symbol.is_empty() { item.set_image(mac.NSImage.image_with_system_symbol_name_accessibility_description(symbol, "")) }
     item
 }
-priv fn Sidebar.choose(s: Sidebar, menu: mac.Obj, index: u64) needs { mac.UI } {
-    let commands = menu.me<Vec<SidebarCommand>>().get()
+priv fn Sidebar.choose(s: Sidebar, menu: mac.Of<mac.NSMenu>, index: u64) needs { mac.UI } {
+    let state: mac.Ref<Vec<SidebarCommand>> = menu.me()
+    let commands = state.get()
     match commands[index] {
         .Prompt(prompt) => s.prompt(prompt)
         .Toggle(group) => s.toggle_group(group)

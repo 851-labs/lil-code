@@ -5,8 +5,8 @@ const NAVIGATION_SOURCE: str = """
     let list = kit.NavigationList.new("Folders", kit.NavigationStyle.Sidebar)
     let open = mac.Ref.new(true)
     list.view.hold(open)
-    list.on_select(mac.Do.object_index() { id, _input => list.apply(folders(open.get()), mac.text(id)) })
-    list.on_disclosure(mac.Do.object() { _id =>
+    list.on_select(mac.Do.text_index() { id, _input => list.apply(folders(open.get()), mac.text(id)) })
+    list.on_disclosure(mac.Do.text() { _id =>
         open.set(!open.get())
         list.apply(folders(open.get()), list.selected_id())
     })

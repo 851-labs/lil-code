@@ -27,7 +27,7 @@ fn NavigationRow.configure(r: NavigationRow, next: NavigationItem, initial: bool
     }
     r.update_controls()
 }
-priv fn name_font(heading: bool) -> mac.Obj needs { mac.UI } {
+priv fn name_font(heading: bool) -> mac.Of<mac.NSFont> needs { mac.UI } {
     if heading { font(11.0, mac.NSFontWeightSemibold()) } else { font(13.0, mac.NSFontWeightRegular()) }
 }
 priv fn NavigationRow.configure_texts(r: NavigationRow, old: NavigationItem, next: NavigationItem, initial: bool) needs { mac.UI } {
@@ -75,8 +75,8 @@ priv fn NavigationRow.attach_parts(r: NavigationRow, item: NavigationItem) needs
         r.view.add_subview(p.disclosure.view)
     }
 }
-priv fn NavigationRow.attach_below_button(r: NavigationRow, part: mac.Obj) needs { mac.UI } {
-    if part.superview().is_none() { r.view.add_subview_positioned_relative_to(part, mac.NSWindowBelow, .Some(r.parts().primary.view)) }
+priv fn NavigationRow.attach_below_button<V: mac.IsNSView>(r: NavigationRow, part: mac.Of<V>) needs { mac.UI } {
+    if part.as_view().superview().is_none() { r.view.add_subview_positioned_relative_to(part, mac.NSWindowBelow, .Some(r.parts().primary.view.as_view())) }
 }
 priv fn NavigationRow.configure_actions(r: NavigationRow, item: NavigationItem) needs { mac.UI } {
     let p = r.parts()
@@ -105,8 +105,8 @@ priv fn NavigationRow.configure_actions(r: NavigationRow, item: NavigationItem) 
 }
 fn NavigationItem.disclosure_help(i: NavigationItem) -> str { if i.expanded ?? false { "Collapse ${i.title}" } else { "Expand ${i.title}" } }
 
-priv fn fade_change(view: mac.Obj) needs { mac.UI } {
-    let .Some(layer) = view.layer_() else { return }
+priv fn fade_change<V: mac.IsNSView>(view: mac.Of<V>) needs { mac.UI } {
+    let .Some(layer) = view.as_view().layer_() else { return }
     let fade = mac.CATransition.make()
     fade.set_type(mac.kCATransitionFade())
     fade.set_duration(0.14)

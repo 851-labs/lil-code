@@ -1,12 +1,16 @@
-/// What VoiceOver says without moving its cursor.
+/// What VoiceOver hears about.
 namespace mac
 
-/// Speaks a message at once, if the window is on screen.
-pub fn Obj.announce(window: Obj, message: str) needs { UI } {
-    if !window.is_visible() || message.is_empty() { return }
+/// Speaks a message at once without moving VoiceOver's cursor, if the window is on screen.
+pub fn Of.announce<C: IsNSWindow>(window: Of<C>, message: str) needs { UI } { if window.as_window().is_visible() { window.announce_anyway(message) } }
+/// `announce` for any element, even one that is off screen.
+pub fn Of.announce_anyway<C>(element: Of<C>, message: str) needs { UI } {
+    if message.is_empty() { return }
     let info = dict([
-        (ns(NSAccessibilityAnnouncementKey()), ns(message))
-        (ns(NSAccessibilityPriorityKey()), NSNumber.number_with_integer(NSAccessibilityPriorityHigh))
+        (ns(NSAccessibilityAnnouncementKey()), ns(message).any())
+        (ns(NSAccessibilityPriorityKey()), NSNumber.number_with_integer(NSAccessibilityPriorityHigh.raw()).any())
     ])
-    Kit.accessibility_post_with(window, ns(NSAccessibilityAnnouncementRequestedNotification()), info)
+    Kit.accessibility_post_with(element.obj(), nsstring(NSAccessibilityAnnouncementRequestedNotification()), info.obj())
 }
+/// Tells VoiceOver that something about `element` changed.
+pub fn Of.post_accessibility<C>(element: Of<C>, notification: str) needs { UI } { Kit.accessibility_post(element.obj(), nsstring(notification)) }

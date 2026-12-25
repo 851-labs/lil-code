@@ -12,11 +12,7 @@ pub const NAVIGATION_BY_KEYBOARD: i64 = 1
 /// Settings and callbacks. IDs travel through callbacks as an `NSString`.
 @derive(Copy) struct NavigationOptions {
     style: NavigationStyle
-    document: mac.Obj
-    /// Rows that aren't on screen, kept for reuse in an `NSMutableArray`.
-    spare_rows: mac.Obj
-    /// Stand-ins for rows without a view, by ID, in an `NSMutableDictionary`.
-    entries: mac.Obj
+    document: mac.Of<mac.NSView>
     clock: FrameClock
     keyboard_focus: bool
     animations: bool
@@ -24,12 +20,12 @@ pub const NAVIGATION_BY_KEYBOARD: i64 = 1
     row_actions: bool = true
     top_padding: f64 = 0.0
     bottom_corner_radius: f64 = 0.0
-    highlight: mac.CallObject = mac.CallObject {}
-    select: mac.CallObjectIndex = mac.CallObjectIndex {}
-    disclosure: mac.CallObject = mac.CallObject {}
-    action: mac.CallObjectIndex = mac.CallObjectIndex {}
-    menu: mac.CallGet = mac.CallGet {}
-    drag: mac.CallObject2 = mac.CallObject2 {}
+    highlight: mac.CallText = mac.CallText {}
+    select: mac.CallTextIndex = mac.CallTextIndex {}
+    disclosure: mac.CallText = mac.CallText {}
+    action: mac.CallTextIndex = mac.CallTextIndex {}
+    menu: mac.CallMenu = mac.CallMenu {}
+    drag: mac.CallTextEvent = mac.CallTextEvent {}
 }
 @derive(Copy, Eq) struct ScrollMotion { from: f64, to: f64 }
 /// An empty ID stands for none.
@@ -42,6 +38,10 @@ struct NavigationState {
     /// The folder the keyboard is on while the selection stays where it was.
     focus_group: str = ""
     mounted: Map<u64, NavigationRow> = Map.new()
+    /// Rows that aren't on screen, kept for reuse. The list owns them.
+    spare_rows: Vec<NavigationRow> = []
+    /// Stand-ins for rows without a view, by ID. The list owns them.
+    entries: Map<str, mac.Of<mac.NSAccessibilityElement>> = Map.new()
     /// When the running fold began.
     start: Option<f64> = .None
     scroll: Option<ScrollMotion> = .None
@@ -51,20 +51,16 @@ struct NavigationState {
     prefix: str = ""
     last_key: f64 = 0.0
 }
-@derive(Copy, Eq) pub struct NavigationList { pub view: mac.Obj }
-fn NavigationList.me(l: NavigationList) -> mac.Ref<NavigationState> needs { mac.UI } { l.view.me<NavigationState>() }
+@derive(Copy, Eq) pub struct NavigationList { pub view: mac.Of<mac.NSScrollView> }
+fn NavigationList.me(l: NavigationList) -> mac.Ref<NavigationState> needs { mac.UI } { l.view.me() }
 fn NavigationList.options(l: NavigationList) -> NavigationOptions needs { mac.UI } { l.me().read { s => s.options } }
 
 pub fn NavigationList.new(name: str, style: NavigationStyle) -> NavigationList needs { mac.UI } {
     let menu = style == NavigationStyle.Menu
     let list = NavigationList { view: mac.make_view(list_class()) }
     let document = make_surface(document_class())
-    let spare_rows = mac.NSMutableArray.make()
-    let entries = mac.NSMutableDictionary.make()
-    list.view.own(spare_rows)
-    list.view.own(entries)
     let clock = FrameClock.new(list.view, mac.Do.number() { time => list.advance(time, mac.reduces_motion()) })
-    let _ = list.view.put(NavigationState { options: NavigationOptions { style, document, spare_rows, entries, clock, keyboard_focus: !menu, animations: !menu } })
+    let _ = list.view.put(NavigationState { options: NavigationOptions { style, document, clock, keyboard_focus: !menu, animations: !menu } })
     if menu { list.view.set_horizontal_scroll_elasticity(mac.NSScrollElasticityNone) }
     list.view.set_draws_background(false)
     list.view.set_has_vertical_scroller(true)
@@ -81,32 +77,32 @@ pub fn NavigationList.new(name: str, style: NavigationStyle) -> NavigationList n
 // Callbacks.
 
 /// Runs with the ID and `NAVIGATION_BY_POINTER` or `NAVIGATION_BY_KEYBOARD`.
-pub fn NavigationList.on_select(l: NavigationList, move b: objc.ObjcBlock<fn(mac.Obj, i64) -> ()>) needs { mac.UI } {
-    let call = l.view.call_object_index(move b)
+pub fn NavigationList.on_select(l: NavigationList, move b: objc.ObjcBlock<fn(mac.Of<mac.NSString>, i64) -> ()>) needs { mac.UI } {
+    let call = l.view.call_text_index(move b)
     l.me().edit { s => s.options.select = call }
 }
 /// Pointing at a menu row moves the keyboard highlight without choosing it.
-pub fn NavigationList.on_highlight(l: NavigationList, move b: objc.ObjcBlock<fn(mac.Obj) -> ()>) needs { mac.UI } {
-    let call = l.view.call_object(move b)
+pub fn NavigationList.on_highlight(l: NavigationList, move b: objc.ObjcBlock<fn(mac.Of<mac.NSString>) -> ()>) needs { mac.UI } {
+    let call = l.view.call_text(move b)
     l.me().edit { s => s.options.highlight = call }
 }
-pub fn NavigationList.on_disclosure(l: NavigationList, move b: objc.ObjcBlock<fn(mac.Obj) -> ()>) needs { mac.UI } {
-    let call = l.view.call_object(move b)
+pub fn NavigationList.on_disclosure(l: NavigationList, move b: objc.ObjcBlock<fn(mac.Of<mac.NSString>) -> ()>) needs { mac.UI } {
+    let call = l.view.call_text(move b)
     l.me().edit { s => s.options.disclosure = call }
 }
 /// Runs with the ID and the index of the hover action.
-pub fn NavigationList.on_action(l: NavigationList, move b: objc.ObjcBlock<fn(mac.Obj, i64) -> ()>) needs { mac.UI } {
-    let call = l.view.call_object_index(move b)
+pub fn NavigationList.on_action(l: NavigationList, move b: objc.ObjcBlock<fn(mac.Of<mac.NSString>, i64) -> ()>) needs { mac.UI } {
+    let call = l.view.call_text_index(move b)
     l.me().edit { s => s.options.action = call }
 }
 /// Supplies the context menu for an ID, or for the space around the rows when the ID is empty.
-pub fn NavigationList.on_menu(l: NavigationList, move b: objc.ObjcBlock<fn(mac.Obj) -> Option<mac.Obj>>) needs { mac.UI } {
-    let call = l.view.call_get(move b)
+pub fn NavigationList.on_menu(l: NavigationList, move b: objc.ObjcBlock<fn(mac.Of<mac.NSString>) -> Option<mac.Of<mac.NSMenu>>>) needs { mac.UI } {
+    let call = l.view.call_menu(move b)
     l.me().edit { s => s.options.menu = call }
 }
 /// Runs with the ID and the event that began a drag. Only the main hit area of an item starts one.
-pub fn NavigationList.on_drag(l: NavigationList, move b: objc.ObjcBlock<fn(mac.Obj, mac.Obj) -> ()>) needs { mac.UI } {
-    let call = l.view.call_object2(move b)
+pub fn NavigationList.on_drag(l: NavigationList, move b: objc.ObjcBlock<fn(mac.Of<mac.NSString>, mac.Of<mac.NSEvent>) -> ()>) needs { mac.UI } {
+    let call = l.view.call_text_event(move b)
     l.me().edit { s => s.options.drag = call }
     for row in l.mounted_rows() { row.parts().primary.set_drags(row.can_drag()) }
 }
@@ -245,7 +241,7 @@ priv fn NavigationList.size_document(l: NavigationList, size: objc.CgSize) -> f6
 priv fn NavigationList.scroll_step(l: NavigationList, progress: f64, furthest: f64) needs { mac.UI } {
     let .Some(m) = l.me().read({ s => s.scroll }) else { return }
     let y = m.from + (m.to - m.from) * progress
-    let .Some(clip) = l.view.content_view() else { return }
+    let clip = l.view.ns_scroll_view_content_view()
     clip.scroll_to_point(mac.point(0.0, y.min(furthest).max(0.0)))
     // Scrolling the clip view directly does not move the native thumb.
     l.view.reflect_scrolled_clip_view(clip)
@@ -267,11 +263,11 @@ priv fn NavigationList.display_slot(l: NavigationList, slot: NavigationSlot, sel
 }
 priv fn NavigationList.mount(l: NavigationList, slot: NavigationSlot) -> NavigationRow needs { mac.UI } {
     let o = l.options()
-    let spares = mac.Kit.array_count(o.spare_rows)
-    let row = if spares == 0 { NavigationRow.new(o.style) } else { NavigationRow { view: mac.Kit.array_at(o.spare_rows, spares - 1) } }
+    let spare: Option<NavigationRow> = l.me().edit { s => .Some(s.spare_rows.pop() ?? return .None) }
+    let row = spare ?? NavigationRow.new(o.style)
     if row.view.superview().is_none() { o.document.add_subview(row.view) }
-    if spares > 0 { o.spare_rows.remove_last_object() }
-    row.adopt(l.view, slot.item, o.row_actions, o.drag.block.is_some() && slot.item.role == NavigationRole.Item)
+    if spare.is_some() { l.view.disown(row.view) }
+    row.adopt(l, slot.item, o.row_actions, o.drag.is_set() && slot.item.role == NavigationRole.Item)
     l.me().edit { s => s.mounted.insert(slot.key, row) }
     row
 }
@@ -281,11 +277,14 @@ priv fn NavigationList.retire(l: NavigationList, key: u64) needs { mac.UI } {
     let o = l.options()
     let .Some(row) = l.me().edit({ s => s.mounted.remove(key) }) else { return }
     // The row may be in the middle of handling a click.
-    let _ = mac.Kit.autorelease(mac.Kit.retain(row.view))
-    let recycle = row.can_recycle() && mac.Kit.array_count(o.spare_rows) < 32
+    row.view.linger()
+    let recycle = row.can_recycle() && l.me().read({ s => s.spare_rows.len() }) < 32
     if o.style == NavigationStyle.Menu && recycle { row.view.set_hidden(true) } else { row.view.remove_from_superview() }
     row.park()
-    if recycle { mac.Kit.array_add(o.spare_rows, row.view) }
+    if recycle {
+        l.view.own(row.view)
+        l.me().edit { s => s.spare_rows.push(row) }
+    }
 }
 fn NavigationList.lay_out(l: NavigationList) needs { mac.UI } {
     if l.view.in_live_resize() { l.finish() }
@@ -309,18 +308,18 @@ pub fn NavigationList.activate_by(l: NavigationList, id: str, input: i64) needs 
     let .Some(item) = l.item(id) else { return }
     if item.role != NavigationRole.Item { l.disclose(id); return }
     if l.options().keyboard_focus && l.view.window() is .Some(window) {
-        if window.first_responder() != Option.Some(l.view) { let _ = window.make_first_responder(.Some(l.view)) }
+        if window.first_responder() != .Some(l.view.as_responder()) { let _ = window.make_first_responder(.Some(l.view.as_responder())) }
     }
     l.me().edit { s => s.focus_group = ""; s.selection = id.clone() }
     if input == NAVIGATION_BY_KEYBOARD { l.request_reveal(id) }
-    l.display_rows(l.progress(), l.options().animations && FrameClock.can_animate(l.view))
-    l.options().select.run(mac.ns(id), input)
+    l.display_rows(l.progress(), l.options().animations && FrameClock.can_animate(l.view.as_view()))
+    l.options().select.run(id, input)
     l.post_selection()
 }
 /// Asks the owner to open or close a row.
 pub fn NavigationList.disclose(l: NavigationList, id: str) needs { mac.UI } {
     let .Some(item) = l.item(id) else { return }
-    if item.expanded.is_some() { l.options().disclosure.run(mac.ns(id)) }
+    if item.expanded.is_some() { l.options().disclosure.run(id) }
 }
 /// The item for an ID that is still in the list.
 fn NavigationList.item(l: NavigationList, id: str) -> Option<NavigationItem> needs { mac.UI } {
@@ -330,60 +329,60 @@ fn NavigationList.item(l: NavigationList, id: str) -> Option<NavigationItem> nee
 }
 fn NavigationList.act(l: NavigationList, id: str, index: u64) needs { mac.UI } {
     let o = l.options()
-    if o.row_actions { o.action.run(mac.ns(id), index.to_i64()) }
+    if o.row_actions { o.action.run(id, index.to_i64()) }
 }
-fn NavigationList.begin_drag(l: NavigationList, id: str, event: mac.Obj) needs { mac.UI } {
-    if l.item(id).is_some() { l.options().drag.run(mac.ns(id), event) }
+fn NavigationList.begin_drag(l: NavigationList, id: str, event: mac.Of<mac.NSEvent>) needs { mac.UI } {
+    if l.item(id).is_some() { l.options().drag.run(id, event) }
 }
-fn NavigationList.menu_for(l: NavigationList, id: str) -> Option<mac.Obj> needs { mac.UI } { l.options().menu.run(mac.ns(id)) }
+fn NavigationList.menu_for(l: NavigationList, id: str) -> Option<mac.Of<mac.NSMenu>> needs { mac.UI } { l.options().menu.run(id) }
 fn NavigationList.point_at(l: NavigationList, id: str) needs { mac.UI } {
     if l.selected_id() == id || l.item(id).is_none() { return }
     l.me().edit { s => s.selection = id.clone() }
     l.display_rows(.None, false)
-    l.options().highlight.run(mac.ns(id))
+    l.options().highlight.run(id)
 }
 fn NavigationList.post_selection(l: NavigationList) needs { mac.UI } {
-    mac.Kit.accessibility_post(l.view, mac.ns(mac.NSAccessibilitySelectedChildrenChangedNotification()))
+    l.view.post_accessibility(mac.NSAccessibilitySelectedChildrenChangedNotification())
 }
 
-priv fn document_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCNavigationDocument") is .Some(k) { return k }
+priv fn document_class() -> mac.ClassOf<mac.NSView> needs { mac.UI } {
+    if mac.known(c"LCNavigationDocument", mac.NSView.class_()) is .Some(k) { return k }
     let c = surface_def(c"LCNavigationDocument")
-    c.on(c"menuForEvent:", mac.On.get_for() { this, _event =>
+    c.on_menu_for_event(mac.OnView.menu_for_event() { this, _event =>
         if this.enclosing_scroll_view() is .Some(list) { NavigationList { view: list }.menu_for("") } else { .None }
     })
     c.done()
 }
-priv fn list_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCNavigationList") is .Some(k) { return k }
+priv fn list_class() -> mac.ClassOf<mac.NSScrollView> needs { mac.UI } {
+    if mac.known(c"LCNavigationList", mac.NSScrollView.class_()) is .Some(k) { return k }
     let c = mac.define(c"LCNavigationList", mac.NSScrollView.class_())
     let own = c.own
     // `NSScrollView` calls some of these from its initializer, before the state is there.
-    c.on(c"layout", mac.On.run() { this =>
+    c.on_layout(mac.OnScrollView.layout() { this =>
         mac.Super.layout(this, own)
         if this.has_me() { NavigationList { view: this }.lay_out() }
     })
-    c.on(c"reflectScrolledClipView:", mac.On.object() { this, clip =>
+    c.on_reflect_scrolled_clip_view(mac.OnScrollView.reflect_scrolled_clip_view() { this, clip =>
         mac.Super.reflect_scrolled_clip_view(this, own, clip)
         if this.has_me() { NavigationList { view: this }.display_rows(.None, false) }
     })
     // `NSScrollView` normally passes focus to its document, which only positions rows here.
-    c.on(c"acceptsFirstResponder", mac.On.ask() { this => NavigationList { view: this }.options().keyboard_focus })
-    c.on(c"becomeFirstResponder", mac.On.ask() { this => NavigationList { view: this }.options().keyboard_focus })
-    c.on(c"resignFirstResponder", mac.On.ask() { this => leave_group(NavigationList { view: this }) })
-    c.on(c"viewWillMoveToWindow:", mac.On.maybe() { this, window =>
+    c.on_accepts_first_responder(mac.OnScrollView.accepts_first_responder() { this => NavigationList { view: this }.options().keyboard_focus })
+    c.on_become_first_responder(mac.OnScrollView.become_first_responder() { this => NavigationList { view: this }.options().keyboard_focus })
+    c.on_resign_first_responder(mac.OnScrollView.resign_first_responder() { this => leave_group(NavigationList { view: this }) })
+    c.on_view_will_move_to_window(mac.OnScrollView.view_will_move_to_window() { this, window =>
         if window.is_none() && this.has_me() { NavigationList { view: this }.finish() }
         mac.Super.view_will_move_to_window(this, own, window)
     })
-    c.on(c"scrollWheel:", mac.On.object() { this, event =>
+    c.on_scroll_wheel(mac.OnScrollView.scroll_wheel() { this, event =>
         NavigationList { view: this }.me().edit { s => s.scroll = .None }
         if !forward_scroll_if_content_fits(this, event) { mac.Super.scroll_wheel(this, own, event) }
     })
-    c.on(c"keyDown:", mac.On.object() { this, event =>
+    c.on_key_down(mac.OnScrollView.key_down() { this, event =>
         if !(NavigationList { view: this }).handle_key(event) { mac.Super.key_down(this, own, event) }
     })
     add_list_accessibility(mut c)
-    c.on(c"hitTest:", mac.On.hit() { this, move at => hit_list(NavigationList { view: this }, own, at) })
+    c.on_hit_test(mac.OnScrollView.hit_test() { this, move at => hit_list(NavigationList { view: this }, own, at) })
     c.done()
 }
 priv fn leave_group(l: NavigationList) -> bool needs { mac.UI } {
@@ -394,7 +393,7 @@ priv fn leave_group(l: NavigationList) -> bool needs { mac.UI } {
     true
 }
 /// The part behind the title bar belongs to the title bar.
-priv fn hit_list(l: NavigationList, own: mac.Obj, at: objc.CgPoint) -> Option<mac.Obj> needs { mac.UI } {
+priv fn hit_list(l: NavigationList, own: mac.ClassOf<mac.NSScrollView>, at: objc.CgPoint) -> Option<mac.Of<mac.NSView>> needs { mac.UI } {
     let local = l.view.convert_point_from_view(at, l.view.superview())
     let from_top = if l.view.is_flipped() { local.y } else { l.view.bounds().size.height - local.y }
     if from_top < l.options().top_padding { return .None }

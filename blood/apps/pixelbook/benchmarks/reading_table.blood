@@ -1,12 +1,12 @@
 /// The conversations of a run, a row each, with their main numbers.
 namespace pixelbook
 
-@derive(Copy) struct ReadingTable { view: mac.Obj }
+@derive(Copy) struct ReadingTable { view: mac.Of<mac.NSView> }
 struct ReadingTableState {
-    table: mac.Obj
-    scroll: mac.Obj
-    rule: mac.Obj
-    headers: Vec<mac.Obj> = []
+    table: mac.Of<mac.NSTableView>
+    scroll: mac.Of<mac.NSScrollView>
+    rule: mac.Of<mac.NSBox>
+    headers: Vec<mac.Of<mac.NSTextField>> = []
     mode: ReadingMode = ReadingMode.Quick
     rows: Vec<ReadingCase> = []
     columns: Vec<ReadingColumn> = []
@@ -24,19 +24,19 @@ fn ReadingTable.new() -> ReadingTable needs { mac.UI } {
     table.set_grid_style_mask(mac.NSTableViewGridNone)
     let scroll = mac.make_view(mac.NSScrollView.class_())
     scroll.set_draws_background(false)
-    scroll.set_document_view(.Some(table))
+    scroll.set_document_view(.Some(table.as_view()))
     let rule = kit.separator()
-    kit.add(view, [rule, scroll])
+    kit.add(view, [rule.as_view(), scroll.as_view()])
     let t = ReadingTable { view }
     let _ = view.put(ReadingTableState { table, scroll, rule })
-    kit.on_layout(view, mac.Do.object() { _this => t.arrange() })
-    table.set_data_source(.Some(view))
-    table.set_delegate(.Some(view))
+    kit.on_layout(view, mac.Do.view() { _this => t.arrange() })
+    table.set_data_source(.Some(view.any()))
+    table.set_delegate(.Some(view.any()))
     // The everyday conversation is selected before the first run appears.
     t.load(.None, .Quick)
     t
 }
-fn ReadingTable.me(t: ReadingTable) -> mac.Ref<ReadingTableState> needs { mac.UI } { t.view.me<ReadingTableState>() }
+fn ReadingTable.me(t: ReadingTable) -> mac.Ref<ReadingTableState> needs { mac.UI } { t.view.me() }
 fn ReadingTable.on_select(t: ReadingTable, move b: objc.ObjcBlock<fn() -> ()>) needs { mac.UI } {
     let call = t.view.call(move b)
     t.me().edit { s => s.selected = call }
@@ -80,7 +80,7 @@ priv fn ReadingTable.show_columns(t: ReadingTable, columns: Vec<ReadingColumn>) 
     let table = t.me().read { s => s.table }
     for column in mac.list(table.table_columns()) { table.remove_table_column(column) }
     for header in t.me().read({ s => s.headers.clone() }) { header.remove_from_superview() }
-    let headers: Vec<mac.Obj> = []
+    let headers: Vec<mac.Of<mac.NSTextField>> = []
     for info in columns {
         let column = mac.NSTableColumn.init_with_identifier(info.title)
         column.set_title(info.title)
@@ -127,20 +127,20 @@ priv fn ReadingTable.arrange(t: ReadingTable) needs { mac.UI } {
 }
 
 /// The view is its table's data source and delegate.
-priv fn reading_table_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"PBReadingTable") is .Some(k) { return k }
+priv fn reading_table_class() -> mac.ClassOf<mac.NSView> needs { mac.UI } {
+    if mac.known(c"PBReadingTable", mac.NSView.class_()) is .Some(k) { return k }
     let c = kit.surface_def(c"PBReadingTable")
     c.adopt(c"NSTableViewDataSource")
     c.adopt(c"NSTableViewDelegate")
-    c.on(c"numberOfRowsInTableView:", mac.On.count() { this, _table => ReadingTable { view: this }.me().read { s => s.rows.len().to_i64() } })
-    c.on(c"tableView:viewForTableColumn:row:", mac.On.get_cell() { this, table, column, row => ReadingTable { view: this }.cell(table, column, row) })
-    c.on(c"tableViewSelectionDidChange:", mac.On.object() { this, _note =>
+    c.on_number_of_rows_in_table_view(mac.OnView.number_of_rows_in_table_view() { this, _table => ReadingTable { view: this }.me().read { s => s.rows.len().to_i64() } })
+    c.on_table_view_view_for_table_column_row(mac.OnView.table_view_view_for_table_column_row() { this, table, column, row => ReadingTable { view: this }.cell(table, column, row) })
+    c.on_table_view_selection_did_change(mac.OnView.table_view_selection_did_change() { this, _note =>
         let s = ReadingTable { view: this }.me()
         if !s.read({ s => s.loading }) { s.read({ s => s.selected }).run() }
     })
     c.done()
 }
-priv fn ReadingTable.cell(t: ReadingTable, table: mac.Obj, column: Option<mac.Obj>, row: i64) -> Option<mac.Obj> needs { mac.UI } {
+priv fn ReadingTable.cell(t: ReadingTable, table: mac.Of<mac.NSTableView>, column: Option<mac.Of<mac.NSTableColumn>>, row: i64) -> Option<mac.Of<mac.NSView>> needs { mac.UI } {
     let .Some(own) = column else { return .None }
     let .Some(i) = mac.list(table.table_columns()).find_index({ c => c == own }) else { return .None }
     let (shown, info) = t.me().read { s => (s.columns[i].cell(s.run, s.mode, s.rows[row.to_u64()], i == 1), s.columns[i].clone()) }
@@ -157,9 +157,9 @@ priv fn ReadingTable.cell(t: ReadingTable, table: mac.Obj, column: Option<mac.Ob
     cell.set_text_field(.Some(field))
     cell.add_subview(field)
     cell.set_tool_tip(info.help)
-    .Some(cell)
+    .Some(cell.as_view())
 }
-priv fn cell_color(tone: CellTone) -> mac.Obj needs { mac.UI } {
+priv fn cell_color(tone: CellTone) -> mac.Of<mac.NSColor> needs { mac.UI } {
     match tone {
         .Plain => mac.NSColor.label_color(), .Missing => mac.NSColor.secondary_label_color(), .Good => mac.NSColor.system_green_color()
         .Short => mac.NSColor.system_orange_color(), .Bad => mac.NSColor.system_red_color()

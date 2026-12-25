@@ -12,6 +12,6 @@ fn menus_source(variant: str) -> str {
     menu.add_items_with_titles(mac.array(titles.map { t => mac.ns(t) }))
     menu.set_accessibility_label("$variant")
     menu.select_item_at_index(0)
-    menu.on_action(mac.Do.object() { sender => let _ = dbg(sender.title_of_selected_item()) })
+    menu.on_action(mac.Do.run() { => let _ = dbg(menu.title_of_selected_item()) })
     """
 }

@@ -7,7 +7,7 @@ pub struct TranscriptAssets {
     /// Stands for the names of the contents, so that a reply knows when to look at its links again.
     /// Two conversations with different files never share one.
     pub revision: u64 = 0
-    pub images: Map<str, mac.CallGet> = Map.new()
+    pub images: Map<str, mac.CallImage> = Map.new()
     pub files: Map<str, str> = Map.new()
 }
 @derive(Eq, Show) pub enum Destination {
@@ -22,8 +22,8 @@ pub fn TranscriptAssets.add_file(mut a: TranscriptAssets, name: str, source: str
     a.revision = stamp(a.revision, "file $name")
 }
 /// Adds an image, which `load` makes when something shows it. It gets the ID as an `NSString`.
-/// Keep the callback with a view that lives as long as these assets: `view.call_get(…)`.
-pub fn TranscriptAssets.add_image(mut a: TranscriptAssets, id: str, load: mac.CallGet) {
+/// Keep the callback with a view that lives as long as these assets: `view.call_image(…)`.
+pub fn TranscriptAssets.add_image(mut a: TranscriptAssets, id: str, load: mac.CallImage) {
     a.images.insert(id.clone(), load)
     a.revision = stamp(a.revision, "image $id")
 }
@@ -36,9 +36,9 @@ priv fn stamp(before: u64, added: str) -> u64 {
 }
 pub fn TranscriptAssets.file(a: TranscriptAssets, name: str) -> Option<str> { a.files.lookup(name) }
 pub fn TranscriptAssets.has_file(a: TranscriptAssets, name: str) -> bool { a.files.contains(name) }
-pub fn TranscriptAssets.image(a: TranscriptAssets, id: str) -> Option<mac.Obj> needs { mac.UI } {
+pub fn TranscriptAssets.image(a: TranscriptAssets, id: str) -> Option<mac.Of<mac.NSImage>> needs { mac.UI } {
     let .Some(load) = a.images.lookup(id) else { return .None }
-    load.run(mac.ns(id))
+    load.run(id)
 }
 
 /// Nothing when the link leads somewhere that the transcript may not go.

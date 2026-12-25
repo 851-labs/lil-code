@@ -8,15 +8,16 @@ namespace kit
 @derive(Copy, Eq) pub enum PaneRole { Sidebar, Inspector }
 
 /// Add the pane's own views to `content`, and arrange them with `on_layout(pane.view, …)`.
-@derive(Copy) pub struct MaterialPane { pub view: mac.Obj, pub content: mac.Obj }
+@derive(Copy) pub struct MaterialPane { pub view: mac.Of<mac.NSView>, pub content: mac.Of<mac.NSView> }
 struct PaneState {
-    content: mac.Obj
-    split: mac.Obj
-    header: Option<mac.Obj> = .None
+    content: mac.Of<mac.NSView>
+    split: mac.Of<mac.NSSplitViewController>
+    header: Option<mac.Of<mac.NSView>> = .None
     header_height: f64 = 0.0
-    fallback: Option<mac.Obj> = .None
+    fallback: Option<mac.Of<mac.NSView>> = .None
 }
-priv fn pane_state(view: mac.Obj) -> mac.Ref<PaneState> needs { mac.UI } { view.me<PaneState>() }
+const SIDEBAR_HEADER: mac.Key<mac.NSView> = mac.Key<mac.NSView> { name: c"sidebarHeader" }
+priv fn pane_state(view: mac.Of<mac.NSView>) -> mac.Ref<PaneState> needs { mac.UI } { view.me() }
 
 pub fn MaterialPane.new(role: PaneRole) -> MaterialPane needs { mac.UI } {
     let view = make_surface(pane_class())
@@ -28,7 +29,7 @@ pub fn MaterialPane.new(role: PaneRole) -> MaterialPane needs { mac.UI } {
     view.add_subview(split.view_() ?? content)
     MaterialPane { view, content }
 }
-priv fn pane_split(role: PaneRole, content: mac.Obj) -> mac.Obj needs { mac.UI } {
+priv fn pane_split(role: PaneRole, content: mac.Of<mac.NSView>) -> mac.Of<mac.NSSplitViewController> needs { mac.UI } {
     let controller = mac.NSViewController.make()
     controller.set_view(.Some(content))
     let item = match role {
@@ -46,8 +47,9 @@ priv fn pane_split(role: PaneRole, content: mac.Obj) -> mac.Obj needs { mac.UI }
 
 /// Pins `header` above the sidebar's list. A split item accessory extends AppKit's scroll edge
 /// below it, and the scroll view stays as tall as the whole pane.
-pub fn MaterialPane.set_sidebar_header(p: MaterialPane, header: mac.Obj, height: f64) needs { mac.UI } {
-    p.view.set_extra(c"sidebarHeader", .Some(header))
+pub fn MaterialPane.set_sidebar_header<V: mac.IsNSView>(p: MaterialPane, header: mac.Of<V>, height: f64) needs { mac.UI } {
+    let header = header.as_view()
+    p.view.set_extra(SIDEBAR_HEADER, .Some(header))
     pane_state(p.view).edit { s =>
         s.header = .Some(header)
         s.header_height = height
@@ -56,7 +58,7 @@ pub fn MaterialPane.set_sidebar_header(p: MaterialPane, header: mac.Obj, height:
 }
 /// A split item inside a scrolled example has no window toolbar inset. Wait for the window, so
 /// that the pinned controls clear the example's own toolbar.
-priv fn attach_header(this: mac.Obj) needs { mac.UI } {
+priv fn attach_header(this: mac.Of<mac.NSView>) needs { mac.UI } {
     if this.window().is_none() { return }
     let state = pane_state(this).get()
     let .Some(header) = state.header else { return }
@@ -75,7 +77,8 @@ priv fn attach_header(this: mac.Obj) needs { mac.UI } {
 
 /// Fills the pane with a list whose first `height` points sit below the toolbar and header.
 /// The caller gives the list the same top padding.
-pub fn MaterialPane.layout_sidebar(p: MaterialPane, list: mac.Obj, height: f64) needs { mac.UI } {
+pub fn MaterialPane.layout_sidebar<V: mac.IsNSView>(p: MaterialPane, list: mac.Of<V>, height: f64) needs { mac.UI } {
+    let list = list.as_view()
     let bounds = p.view.bounds()
     list.set_frame(bounds)
     let state = pane_state(p.view).get()
@@ -93,26 +96,26 @@ pub fn MaterialPane.layout_sidebar(p: MaterialPane, list: mac.Obj, height: f64) 
         }
     }
 }
-priv fn add_edge(p: MaterialPane, list: mac.Obj) -> mac.Obj needs { mac.UI } {
-    let edge = SidebarEdge.new().view
+priv fn add_edge(p: MaterialPane, list: mac.Of<mac.NSView>) -> mac.Of<mac.NSView> needs { mac.UI } {
+    let edge = SidebarEdge.new().view.as_view()
     p.content.add_subview_positioned_relative_to(edge, mac.NSWindowAbove, .Some(list))
     pane_state(p.view).edit { s => s.fallback = .Some(edge) }
     edge
 }
 
-priv fn pane_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"LCMaterialPane") is .Some(k) { return k }
+priv fn pane_class() -> mac.ClassOf<mac.NSView> needs { mac.UI } {
+    if mac.known(c"LCMaterialPane", mac.NSView.class_()) is .Some(k) { return k }
     let c = surface_def(c"LCMaterialPane")
     let own = c.own
-    c.on(c"viewDidMoveToWindow", mac.On.run() { this =>
+    c.on_view_did_move_to_window(mac.OnView.view_did_move_to_window() { this =>
         mac.Super.view_did_move_to_window(this, own)
         if this.has_me() { attach_header(this) }
     })
-    c.on(c"layout", mac.On.run() { this => layout_pane(this) })
+    c.on_layout(mac.OnView.layout() { this => layout_pane(this) })
     c.done()
 }
-priv fn layout_pane(this: mac.Obj) needs { mac.UI } {
+priv fn layout_pane(this: mac.Of<mac.NSView>) needs { mac.UI } {
     let bounds = this.bounds()
     if pane_state(this).get().split.view_() is .Some(split) { if split.frame() != bounds { split.set_frame(bounds) } }
-    if this.extra(c"layout") is .Some(arrange) { mac.run_object(arrange, this) }
+    mac.CallView { block: this.extra(LAYOUT) }.run(this)
 }

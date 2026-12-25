@@ -1,7 +1,7 @@
 /// The page's name and the inspector's heading in the toolbar.
 namespace pixelbook
 
-@derive(Copy) struct GalleryTitle { title: client.ToolbarTitle, group: mac.Obj, arrow: mac.Obj, name: mac.Obj, inspector: mac.Obj }
+@derive(Copy) struct GalleryTitle { title: client.ToolbarTitle, group: mac.Of<mac.NSTextField>, arrow: mac.Of<mac.NSImageView>, name: mac.Of<mac.NSTextField>, inspector: mac.Of<mac.NSTextField> }
 
 fn GalleryTitle.new() -> GalleryTitle needs { mac.UI } {
     let arrow = mac.make_view(mac.NSImageView.class_())
@@ -14,10 +14,10 @@ fn GalleryTitle.new() -> GalleryTitle needs { mac.UI } {
         name: heading("")
         inspector: heading("Table of Contents")
     }
-    kit.add(t.title.view, [t.group, t.arrow, t.name, t.inspector])
+    kit.add(t.title.view, [t.group.as_view(), t.arrow.as_view(), t.name.as_view(), t.inspector.as_view()])
     t
 }
-priv fn heading(text: str) -> mac.Obj needs { mac.UI } { kit.label(text, 14.0, mac.NSColor.label_color(), mac.NSFontWeightSemibold()) }
+priv fn heading(text: str) -> mac.Of<mac.NSTextField> needs { mac.UI } { kit.label(text, 14.0, mac.NSColor.label_color(), mac.NSFontWeightSemibold()) }
 
 /// Names the story and the item above it in the outline.
 fn GalleryTitle.show(t: GalleryTitle, story: Story) needs { mac.UI } {
@@ -39,7 +39,7 @@ fn GalleryTitle.arrange(t: GalleryTitle, right: f64, has_contents: bool) needs {
     let symbol = t.arrow.fitting_size()
     let y = group.origin.y + t.group.first_baseline_offset_from_top() - (capitals + symbol.height) / 2.0
     let arrow = mac.rect(group.origin.x + group.size.width + 10.0, y, symbol.width, symbol.height)
-    let options = mac.NSAlignMinXNearest | mac.NSAlignMinYOutward | mac.NSAlignWidthNearest | mac.NSAlignHeightNearest
+    let options = mac.NSAlignMinXNearest.with(mac.NSAlignMinYOutward).with(mac.NSAlignWidthNearest).with(mac.NSAlignHeightNearest)
     t.arrow.set_frame(t.title.view.backing_aligned_rect_options(arrow, options))
     let name_x = t.arrow.frame().origin.x + t.arrow.frame().size.width + 10.0
     let split = end - right

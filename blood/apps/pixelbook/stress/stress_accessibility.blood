@@ -4,11 +4,11 @@ namespace pixelbook
 struct SpokenBlock { id: str, label: str, role: SpokenRole, open: bool, rect: objc.CgRect }
 @derive(Copy, Eq) enum SpokenRole { Text, Image, Tool }
 
-fn StressCanvas.spoken_blocks(c: StressCanvas) -> Vec<mac.Obj> needs { mac.UI } {
+fn StressCanvas.spoken_blocks(c: StressCanvas) -> Vec<mac.Of<mac.Any>> needs { mac.UI } {
     let top = c.top()
     let height = c.view.bounds().size.height
-    let elements: Vec<mac.Obj> = []
-    for b in c.me().read({ s => s.renderer.spoken_blocks(top, height) }) { elements.push(c.spoken(b)) }
+    let elements: Vec<mac.Of<mac.Any>> = []
+    for b in c.me().read({ s => s.renderer.spoken_blocks(top, height) }) { elements.push(c.spoken(b).any()) }
     elements
 }
 priv fn StressRenderer.spoken_blocks(r: StressRenderer, top: f64, height: f64) -> Vec<SpokenBlock> {
@@ -42,10 +42,10 @@ priv fn StressRenderer.visible_words(r: StressRenderer, t: StressText, block: u6
     let first = (Place { unit: 0, byte: 0 }).advanced(t.words, start)
     t.words[first.byte..first.advanced(t.words, to).byte].clone()
 }
-priv fn StressCanvas.spoken(c: StressCanvas, b: SpokenBlock) -> mac.Obj needs { mac.UI } {
+priv fn StressCanvas.spoken(c: StressCanvas, b: SpokenBlock) -> mac.Of<mac.NSAccessibilityElement> needs { mac.UI } {
     let element = mac.make(spoken_class())
     let _ = element.put(b.id.clone())
-    element.set_accessibility_parent(.Some(c.view))
+    element.set_accessibility_parent(.Some(c.view.any()))
     element.set_accessibility_label(b.label)
     element.set_accessibility_role(match b.role {
         .Text => mac.NSAccessibilityStaticTextRole()
@@ -57,13 +57,14 @@ priv fn StressCanvas.spoken(c: StressCanvas, b: SpokenBlock) -> mac.Obj needs { 
     element
 }
 /// The element's state is the ID of its block.
-priv fn spoken_class() -> mac.Obj needs { mac.UI } {
-    if mac.known(c"PBStressBlock") is .Some(k) { return k }
+priv fn spoken_class() -> mac.ClassOf<mac.NSAccessibilityElement> needs { mac.UI } {
+    if mac.known(c"PBStressBlock", mac.NSAccessibilityElement.class_()) is .Some(k) { return k }
     let c = mac.define(c"PBStressBlock", mac.NSAccessibilityElement.class_())
-    c.on(c"accessibilityPerformPress", mac.On.ask() { this =>
+    c.on_accessibility_perform_press(mac.OnAccessibilityElement.accessibility_perform_press() { this =>
         let tool = this.accessibility_role() == mac.NSAccessibilityDisclosureTriangleRole()
-        if tool && this.accessibility_parent() is .Some(view) {
-            let id = this.me<str>().get()
+        if tool && this.accessibility_parent() is .Some(parent) && parent.cast(mac.NSView.class_()) is .Some(view) {
+            let state: mac.Ref<str> = this.me()
+            let id = state.get()
             StressCanvas { view }.change { r => r.layout.toggle(id) }
         }
         tool

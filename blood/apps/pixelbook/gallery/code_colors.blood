@@ -1,7 +1,7 @@
 /// Colors the excerpts with the same roles as code in a conversation.
 namespace pixelbook
 
-fn colored_code(source: ExampleSource) -> mac.Obj needs { mac.UI } {
+fn colored_code(source: ExampleSource) -> mac.Of<mac.NSMutableAttributedString> needs { mac.UI } {
     let result = client.Typeset.mono(source.code, mac.NSColor.label_color())
     let lexer = syntax.start(source.language)
     let start: u64 = 0
@@ -12,13 +12,13 @@ fn colored_code(source: ExampleSource) -> mac.Obj needs { mac.UI } {
             let .Some(color) = tone_color(span.tone) else { continue }
             // The lexer counts bytes and AppKit counts UTF-16 units.
             let range = mac.range(start + text.utf16_length(line[..span.start]), text.utf16_length(line[span.start..span.end]))
-            result.add_attribute_value_range(mac.NSForegroundColorAttributeName(), readable(color), range)
+            result.add_attribute_value_range(mac.NSForegroundColorAttributeName(), readable(color).any(), range)
         }
         start += text.utf16_length(line) + 1
     }
     result
 }
-priv fn tone_color(tone: syntax.Tone) -> Option<mac.Obj> needs { mac.UI } {
+priv fn tone_color(tone: syntax.Tone) -> Option<mac.Of<mac.NSColor>> needs { mac.UI } {
     match tone {
         .Keyword => .Some(mac.NSColor.system_pink_color())
         .StringLit => .Some(mac.NSColor.system_red_color())
@@ -31,6 +31,6 @@ priv fn tone_color(tone: syntax.Tone) -> Option<mac.Obj> needs { mac.UI } {
 }
 /// System accents are vivid on the code well. Blend toward the label color
 /// to keep the small glyphs readable in either appearance.
-priv fn readable(color: mac.Obj) -> mac.Obj needs { mac.UI } {
-    mac.dynamic_color(mac.Do.event() { _appearance => color.blended_color_with_fraction_of_color(0.38, mac.NSColor.label_color()) })
+priv fn readable(color: mac.Of<mac.NSColor>) -> mac.Of<mac.NSColor> needs { mac.UI } {
+    mac.dynamic_color(mac.Do.color() { _appearance => color.blended_color_with_fraction_of_color(0.38, mac.NSColor.label_color()) })
 }

@@ -6,7 +6,7 @@ struct StressRenderer {
     /// The rows of the last frame, with their finished lines.
     mounts: Map<str, StressMount> = Map.new()
     frame: StressFrame = StressFrame {}
-    image: Option<mac.Obj> = .None
+    image: Option<mac.Of<mac.NSImage>> = .None
     selection: Option<StressSelection> = .None
     /// Whether to reuse unchanged blocks and lines.
     caching: bool = true
@@ -54,7 +54,7 @@ fn StressRenderer.set_reply(mut r: StressRenderer, source: str) {
     if shared.blocks > 0 { r.layout.replace_reply_end(shared.blocks, blocks) } else { r.layout.replace(.Reply, blocks) }
     r.reply = .Some(move d)
 }
-fn StressRenderer.set_image(mut r: StressRenderer, image: mac.Obj) needs { mac.UI } { r.image = .Some(image) }
+fn StressRenderer.set_image(mut r: StressRenderer, image: mac.Of<mac.NSImage>) needs { mac.UI } { r.image = .Some(image) }
 
 /// Lays out what is visible, and `overscan` points above and below it.
 fn StressRenderer.prepare(mut r: StressRenderer, size: objc.CgSize, overscan: f64) needs { mac.UI } {

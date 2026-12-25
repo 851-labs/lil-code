@@ -21,13 +21,13 @@ fn sample_windows() -> Vec<model.ViewedImage> {
     [model.ViewedImage { id: "window-$i", name: "Route preview ${i + 1}", width: WINDOW_WIDTHS[i % 7], height: STUDY_HEIGHT } for i in 0..15]
 }
 /// `owner` keeps the drawing code.
-fn image_assets(images: Vec<model.ViewedImage>, owner: mac.Obj) -> client.TranscriptAssets needs { mac.UI } {
+fn image_assets(images: Vec<model.ViewedImage>, owner: mac.Of<mac.NSView>) -> client.TranscriptAssets needs { mac.UI } {
     let assets = client.TranscriptAssets {}
-    let load = owner.call_get(mac.Do.event() { id => .Some(study_image(mac.text(id))) })
+    let load = owner.call_image(mac.Do.image() { id => .Some(study_image(mac.text(id))) })
     for image in images { assets.add_image(image.id, load) }
     assets
 }
-priv fn study_image(id: str) -> mac.Obj needs { mac.UI } {
+priv fn study_image(id: str) -> mac.Of<mac.NSImage> needs { mac.UI } {
     let is_window = id.starts_with("window-")
     let index = std.text.parse_u64(id[if is_window { 7 } else { 6 }..]) ?? 0
     let width = if is_window { WINDOW_WIDTHS[index % 7] } else { LAKE_WIDTHS[index % 8] }
@@ -37,14 +37,14 @@ priv fn study_image(id: str) -> mac.Obj needs { mac.UI } {
     })
 }
 priv fn channel(value: u32) -> f64 { (value & 255).to_f64() / 255.0 }
-priv fn rgb(value: u32) -> mac.Obj needs { mac.UI } {
+priv fn rgb(value: u32) -> mac.Of<mac.NSColor> needs { mac.UI } {
     mac.NSColor.color_with_srgb_red_green_blue_alpha(channel(value >> 16), channel(value >> 8), channel(value), 1.0)
 }
 
 /// Points in fractions of the frame.
 @derive(Copy) struct LakeFrame { x: f64, y: f64, w: f64, h: f64 }
 priv fn LakeFrame.at(f: LakeFrame, x: f64, y: f64) -> objc.CgPoint { mac.point(f.x + f.w * x, f.y + f.h * y) }
-priv fn LakeFrame.fill(f: LakeFrame, points: Vec<(f64, f64)>, color: mac.Obj) needs { mac.UI } {
+priv fn LakeFrame.fill(f: LakeFrame, points: Vec<(f64, f64)>, color: mac.Of<mac.NSColor>) needs { mac.UI } {
     let path = mac.NSBezierPath.bezier_path()
     path.move_to_point(f.at(points[0].0, points[0].1))
     for p in points[1..] { path.line_to_point(f.at(p.0, p.1)) }
@@ -55,7 +55,7 @@ priv fn LakeFrame.fill(f: LakeFrame, points: Vec<(f64, f64)>, color: mac.Obj) ne
 
 priv fn draw_lake(frame: objc.CgRect, index: u64) needs { mac.UI } {
     let f = LakeFrame { x: frame.origin.x, y: frame.origin.y, w: frame.size.width, h: frame.size.height }
-    let colors: Vec<mac.Obj> = []
+    let colors: Vec<mac.Of<mac.NSColor>> = []
     for value in LAKE_PALETTES[index % 5] { colors.push(rgb(value)) }
     let seed = index.to_f64() * 1.84
     let sun = (0.55 + 0.22 * seed.cos(), 0.23 + 0.08 * (seed * 2.0).sin())
@@ -73,7 +73,7 @@ priv fn draw_lake(frame: objc.CgRect, index: u64) needs { mac.UI } {
     f.draw_shore(seed, colors[6])
     mac.NSGraphicsContext.restore_graphics_state()
 }
-priv fn LakeFrame.draw_ridge(f: LakeFrame, layer: f64, seed: f64, color: mac.Obj) needs { mac.UI } {
+priv fn LakeFrame.draw_ridge(f: LakeFrame, layer: f64, seed: f64, color: mac.Of<mac.NSColor>) needs { mac.UI } {
     let points: Vec<(f64, f64)> = [(0.0, 0.70)]
     for i in 0..29 {
         let x = i.to_f64() / 28.0
@@ -84,7 +84,7 @@ priv fn LakeFrame.draw_ridge(f: LakeFrame, layer: f64, seed: f64, color: mac.Obj
     points.push((1.0, 0.70))
     f.fill(points, color)
 }
-priv fn LakeFrame.draw_reflection(f: LakeFrame, sun: f64, seed: f64, color: mac.Obj) needs { mac.UI } {
+priv fn LakeFrame.draw_reflection(f: LakeFrame, sun: f64, seed: f64, color: mac.Of<mac.NSColor>) needs { mac.UI } {
     color.color_with_alpha_component(0.65).set_fill()
     for i in 0..19 {
         let k = i.to_f64()
@@ -92,7 +92,7 @@ priv fn LakeFrame.draw_reflection(f: LakeFrame, sun: f64, seed: f64, color: mac.
         mac.fill_rect(mac.rect(sun - length / 2.0 + (k * 1.9).cos() * f.h * 0.06, f.y + f.h * (0.67 + k / 63.0), length, f.h * 0.005))
     }
 }
-priv fn LakeFrame.draw_shore(f: LakeFrame, seed: f64, color: mac.Obj) needs { mac.UI } {
+priv fn LakeFrame.draw_shore(f: LakeFrame, seed: f64, color: mac.Of<mac.NSColor>) needs { mac.UI } {
     f.fill([(0.0, 0.76), (0.42, 0.91), (0.72, 1.0), (0.0, 1.0)], color)
     for i in 0..17 {
         let x = i.to_f64() * 0.022
@@ -132,10 +132,10 @@ priv fn draw_window(frame: objc.CgRect, index: u64) needs { mac.UI } {
     mac.NSBezierPath.bezier_path_with_rounded_rect_x_radius_y_radius(mac.rect(24.0, 359.0, 170.0, 40.0), 20.0, 20.0).fill()
     draw_words("View route", 55.0, 366.0, 20.0, mac.NSColor.white_color(), mac.NSFontWeightMedium())
 }
-priv fn draw_words(words: str, x: f64, y: f64, size: f64, color: mac.Obj, weight: f64) needs { mac.UI } {
+priv fn draw_words(words: str, x: f64, y: f64, size: f64, color: mac.Of<mac.NSColor>, weight: f64) needs { mac.UI } {
     let attributes = mac.dict([
-        (mac.ns(mac.NSFontAttributeName()), kit.font(size, weight)),
-        (mac.ns(mac.NSForegroundColorAttributeName()), color),
+        (mac.ns(mac.NSFontAttributeName()), kit.font(size, weight).any()),
+        (mac.ns(mac.NSForegroundColorAttributeName()), color.any()),
     ])
     mac.ns(words).draw_at_point_with_attributes(mac.point(x, y), .Some(attributes))
 }
