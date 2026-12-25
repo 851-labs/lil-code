@@ -131,9 +131,9 @@ priv fn Desk.tip_over(mut d: Desk, i: u64, keys: [str]) -> str {
 test "toolbar buttons have tooltips, also while they are disabled" {
     let d = Desk.make("toolbar")
     assert d.tip_over(0, ["sidebar.left", "at", "button", "on", "touch"]) == "Toggle sidebar  ⌃⌘S"
-    assert d.tip_over(0, ["middle", "at", "actions", "on", "action-1", "face", "touch"]) == "New thread  ⌘N"
+    assert d.tip_over(0, ["middle", "at", "actions", "on", "actions", "action-1", "touch"]) == "New thread  ⌘N"
     assert d.tip_over(1, ["sidebar.right", "at", "button", "on", "touch"]) == "Toggle inspector  ⇧⌘D"
-    assert d.tip_over(1, ["middle", "at", "actions", "on", "action-0", "face", "touch"]) == "Open command palette  ⌘K"
+    assert d.tip_over(1, ["middle", "at", "actions", "on", "actions", "action-0", "touch"]) == "Open command palette  ⌘K"
 }
 
 test "buttons keep the state of their own example" {
