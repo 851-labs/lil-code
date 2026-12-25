@@ -125,3 +125,43 @@ test "toolbar buttons have tooltips, also while they are disabled" {
     assert d.tip_over(1, ["sidebar.right", "at", "button", "on", "touch"]) == "Toggle inspector  ⇧⌘D"
     assert d.tip_over(1, ["middle", "at", "actions", "on", "action-0", "face", "touch"]) == "Open command palette  ⌘K"
 }
+
+test "buttons keep the state of their own example" {
+    let d = Desk.make("buttons")
+    d.click_part(0, ["1", "at", "button", "touch"])
+    assert d.said(0) == "Draft saved" && d.scene.place_named("Saved") is .Some(_)
+    d.tab_to(0, ["0", "at", "button", "touch"])
+    d.press(.Space)
+    assert d.said(0) == "Cancelled" && d.scene.place_named("Saved") is .None
+    d.click_part(1, ["1", "at", "button", "touch"])
+    assert d.said(1) == "Draft deleted" && d.scene.place_named("Restore") is .Some(_)
+    d.click_part(1, ["1", "at", "button", "touch"])
+    assert d.said(1) == "Draft restored"
+    // The rest are further down the page.
+    let press = [
+        (2u64, pixelbook.examples.buttons.Msg.Note, "Note added"), (2, .Pin, "Note pinned"), (2, .Clear, "Note cleared"), (2, .Pin, "Note pinned"), (2, .Pin, "Note unpinned")
+        (3, .Follow, "Following"), (3, .Follow, "Unfollowed"), (3, .Pin, "Pinned"), (3, .Pin, "Unpinned")
+        (4, .Run, "Running"), (4, .Run, "Stopped"), (4, .Chosen("Rename"), "Rename"), (5, .Run, "Running")
+    ]
+    for (i, msg, said) in move press {
+        d.say(.Section(d.s.page.id, i, .Live(0, .Buttons(move msg))))
+        assert d.said(i) == said
+    }
+}
+
+test "More opens a menu when the click ends" {
+    let d = Desk.make("buttons")
+    d.say(.Reveal(5))
+    d.wait(80)
+    let r = d.part(5, ["2", "at", "button", "touch"])
+    let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0)
+    d.send(.Move { x, y })
+    d.send(.Down { x, y })
+    assert d.scene.menus.popup is .None
+    d.send(.Up { x, y })
+    assert d.scene.menus.popup is .Some(_)
+    d.choose_item(3)
+    assert d.said(5) == "Archive"
+    d.click_part(5, ["0", "at", "button", "touch"])
+    assert d.said(5) == "Running" && d.scene.place_named("Stop") is .Some(_)
+}
