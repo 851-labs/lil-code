@@ -55,6 +55,8 @@ pub enum SurfaceMode {
         start_hidden: bool = false
         unified_toolbar: bool = false
         tabbed: bool = false
+        /// A window beside the main one, such as Settings: it can't be minimized or become a tab.
+        auxiliary: bool = false
         min_w_pt: f32 = 0.0
         min_h_pt: f32 = 0.0
     }
@@ -131,6 +133,8 @@ pub const WINDOW_LIGHT: u64 = 16384u64
 /// FFI bitmask flag in `WindowHost.open` (`UI_WINDOW_TABBED`): routes `Cmd+W` to the app and
 /// moves the macOS `Window -> Close` menu item to `Close Window` (`Cmd+Shift+W`) while key.
 pub const WINDOW_TABBED: u64 = 32768u64
+/// FFI bitmask flag in `WindowHost.open` (`UI_WINDOW_AUXILIARY`): no minimizing and no tabs, as for Settings.
+pub const WINDOW_AUXILIARY: u64 = 65536u64
 /// Maximum simultaneous native windows (`UI_MAX_WINDOWS` in `ui_host_abi.h`).
 pub const MAX_WINDOWS: u64 = 16u64
 /// Flag bit in `WindowHost.present_frame` (`UI_PRESENT_OFFSCREEN`) to render into the offscreen
@@ -277,11 +281,12 @@ impl std.Default for ui.SurfaceMode {
 @budget(max_heap_allocs: 0)
 pub fn SurfaceMode.open_bits(m: ui.SurfaceMode) -> u64 {
     match m {
-        ui.SurfaceMode.Standard { start_hidden, unified_toolbar, tabbed, .. } => {
+        ui.SurfaceMode.Standard { start_hidden, unified_toolbar, tabbed, auxiliary, .. } => {
             WINDOW_KIND_STANDARD
                 | (if start_hidden { ui.WINDOW_START_HIDDEN } else { 0u64 })
                 | (if unified_toolbar { ui.WINDOW_UNIFIED_TOOLBAR } else { 0u64 })
                 | (if tabbed { ui.WINDOW_TABBED } else { 0u64 })
+                | (if auxiliary { ui.WINDOW_AUXILIARY } else { 0u64 })
         }
         ui.SurfaceMode.FloatingPanel { start_hidden, focus, ignores_mouse, .. } => {
             let focus_bit: u64 = match focus {
@@ -430,6 +435,11 @@ pub extern service WindowHost {
     fn toggle_fullscreen(host: u64) -> u64 = "blood_ui_toggle_fullscreen"
     fn post_event(host: u64, kind: u64, mods: u64, a: i64, b: i64) -> u64 = "blood_ui_post_event"
     fn poll(host: u64, wait_ms: u64, mut ev: [ui.engine.HostEvent]) -> u64 = "blood_ui_poll"
+    /// Takes what waits in the inbox without pumping events: for a window beside the one whose loop
+    /// polls. Zero while the window's last frame waits for its refresh.
+    fn drain(host: u64, mut ev: [ui.engine.HostEvent]) -> u64 = "blood_ui_drain"
+    /// Cmd chords that the app answers before the menu bar does, each `key | mods << 24` (macOS).
+    fn set_own_keys(host: u64, keys: [u32]) -> u64 = "blood_ui_set_own_keys"
     fn poll_live(
         host: u64,
         wait_ms: u64,

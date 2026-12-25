@@ -66,6 +66,8 @@ struct RunDriver {
     poll_n: u64 = 0u64
     /// `Window.run_probed` wants to be called between a frame and the wait for the next events.
     stops: bool = false
+    /// The loop of another window pumps the events (`side.blood`), so this one only takes its own.
+    drains: bool = false
     timed: bool = false
     marks: RunMarks = RunMarks {}
 }
@@ -95,7 +97,7 @@ priv fn run_present<Msg>(mut sh: ui.Window, mut w: ui.Scene<Msg>, kind: FrameKin
 
 /// How long to wait for events: `wait_ms`, or less when a timer is due before then.
 @budget(max_heap_allocs: 0)
-priv fn rest_ms<Msg>(sh: ui.Window, w: ui.Scene<Msg>, wait_ms: u64) -> u64 needs { ui.WindowHost } {
+fn rest_ms<Msg>(sh: ui.Window, w: ui.Scene<Msg>, wait_ms: u64) -> u64 needs { ui.WindowHost } {
     if sh.mode is ui.SurfaceMode.Headless || w.wants_frame_now() { return wait_ms }
     let .Some(due) = w.next_deadline_ns() else { return wait_ms }
     let now = ui.WindowHost.now_ns()
@@ -155,7 +157,7 @@ priv fn run_advance<Msg: std.Clone>(
             d.poll_i = 0u64
             d.poll_n = {
                 let into: [HostEvent] = std.buf.slice_mut<HostEvent>(mut d.ev, 0u64, 32u64)
-                sh.poll_window(rest_ms(sh, w, wait_ms), mut into, mut w, text)
+                if d.drains { sh.drain(mut into) } else { sh.poll_window(rest_ms(sh, w, wait_ms), mut into, mut w, text) }
             }
             if d.poll_n == 0u64 && timer_tick(sh, w) is .Some(tick) {
                 d.ev.set(0u64, tick)
@@ -188,6 +190,14 @@ fn RunDriver.begin_measured<Msg: std.Clone>(mut sh: ui.Window, mut w: ui.Scene<M
     let d = RunDriver { ev: std.buf.filled<HostEvent>(32u64, empty_ev) }
     sync_look(mut sh, mut w)
     run_advance(move d, mut sh, mut w, wait_ms, true)
+}
+
+/// Starts the loop of a window beside the one that polls. It stops after every turn.
+fn RunDriver.begin_side<Msg: std.Clone>(mut sh: ui.Window, mut w: ui.Scene<Msg>) -> (RunDriver, Pump<Msg>) needs { ui.WindowHost } {
+    let empty_ev = HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 }
+    let d = RunDriver { ev: std.buf.filled<HostEvent>(32u64, empty_ev), stops: true, drains: true }
+    sync_look(mut sh, mut w)
+    provide { LiveMeasureTextHost } { run_advance(move d, mut sh, mut w, 0u64, true) }
 }
 
 fn RunDriver.begin<Msg: std.Clone>(mut sh: ui.Window, mut w: ui.Scene<Msg>, wait_ms: u64) -> (RunDriver, Pump<Msg>) needs { ui.WindowHost } {

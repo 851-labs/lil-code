@@ -106,33 +106,52 @@ static CFRunLoopTimerRef g_menu_timer;
 
 static bool menu_is_tracking(void) { return g_menus_tracking > 0; }
 
+// From here to `unshare_loop`, the nested run loop hands the time back to the caller of poll.
+static void share_loop(void) {
+    if (g_menus_tracking++ > 0) return;
+    g_menu_observer = CFRunLoopObserverCreateWithHandler(NULL, kCFRunLoopBeforeWaiting, true, 0, ^(CFRunLoopObserverRef o, CFRunLoopActivity a) {
+        (void)o; (void)a;
+        if (any_live_inbox_pending() || clock_gettime_nsec_np(CLOCK_UPTIME_RAW) >= g_appkit.until) yield_to_caller();
+    });
+    CFRunLoopAddObserver(CFRunLoopGetMain(), g_menu_observer, kCFRunLoopCommonModes);
+    // Wakes the run loop, so a poll's time runs out even when nothing else happens.
+    g_menu_timer = CFRunLoopTimerCreateWithHandler(NULL, CFAbsoluteTimeGetCurrent(), 1.0 / 60.0, 0, 0, ^(CFRunLoopTimerRef t) { (void)t; });
+    CFRunLoopAddTimer(CFRunLoopGetMain(), g_menu_timer, kCFRunLoopCommonModes);
+}
+
+static void unshare_loop(void) {
+    if (g_menus_tracking == 0 || --g_menus_tracking > 0) return;
+    CFRunLoopObserverInvalidate(g_menu_observer);
+    CFRelease(g_menu_observer);
+    g_menu_observer = NULL;
+    CFRunLoopTimerInvalidate(g_menu_timer);
+    CFRelease(g_menu_timer);
+    g_menu_timer = NULL;
+}
+
 static void watch_menu_tracking(void) {
     static bool watching;
     if (watching) return;
     watching = true;
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
-    [center addObserverForName:NSMenuDidBeginTrackingNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
-        (void)n;
-        if (g_menus_tracking++ > 0) return;
-        g_menu_observer = CFRunLoopObserverCreateWithHandler(NULL, kCFRunLoopBeforeWaiting, true, 0, ^(CFRunLoopObserverRef o, CFRunLoopActivity a) {
-            (void)o; (void)a;
-            if (any_live_inbox_pending() || clock_gettime_nsec_np(CLOCK_UPTIME_RAW) >= g_appkit.until) yield_to_caller();
-        });
-        CFRunLoopAddObserver(CFRunLoopGetMain(), g_menu_observer, kCFRunLoopCommonModes);
-        // Wakes the run loop, so a poll's time runs out even when nothing else happens.
-        g_menu_timer = CFRunLoopTimerCreateWithHandler(NULL, CFAbsoluteTimeGetCurrent(), 1.0 / 60.0, 0, 0, ^(CFRunLoopTimerRef t) { (void)t; });
-        CFRunLoopAddTimer(CFRunLoopGetMain(), g_menu_timer, kCFRunLoopCommonModes);
-    }];
-    [center addObserverForName:NSMenuDidEndTrackingNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
-        (void)n;
-        if (g_menus_tracking == 0 || --g_menus_tracking > 0) return;
-        CFRunLoopObserverInvalidate(g_menu_observer);
-        CFRelease(g_menu_observer);
-        g_menu_observer = NULL;
-        CFRunLoopTimerInvalidate(g_menu_timer);
-        CFRelease(g_menu_timer);
-        g_menu_timer = NULL;
-    }];
+    [center addObserverForName:NSMenuDidBeginTrackingNotification object:nil queue:nil usingBlock:^(NSNotification *n) { (void)n; share_loop(); }];
+    [center addObserverForName:NSMenuDidEndTrackingNotification object:nil queue:nil usingBlock:^(NSNotification *n) { (void)n; unshare_loop(); }];
+}
+
+// Dragging the edge of a window runs a nested loop too. The window whose loop polls draws from inside it
+// (dispatch_live_modal_event). Any other window needs that loop to go on, as it does under a menu.
+static uint64_t g_resizing_host;
+
+static void share_loop_for_resize(uint64_t host) {
+    if (g_resizing_host != 0uLL) return;
+    g_resizing_host = host;
+    share_loop();
+}
+
+static void unshare_loop_for_resize(uint64_t host) {
+    if (host == 0uLL || g_resizing_host != host) return;
+    g_resizing_host = 0uLL;
+    unshare_loop();
 }
 
 // ---- Presses
@@ -522,6 +541,13 @@ uint64_t blood_ui_pick_menu_item(uint64_t host, uint64_t number) {
 static void end_menu_tracking(void) {
 #if defined(__arm64__)
     if (g_appkit.running || !g_appkit.busy) return;
+    if (g_resizing_host != 0uLL) {
+        // Letting go of the edge ends a resize.
+        NSWindow *window = host_window(g_resizing_host);
+        NSEvent *up = [NSEvent mouseEventWithType:NSEventTypeLeftMouseUp location:window.mouseLocationOutsideOfEventStream modifierFlags:0
+            timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:window.windowNumber context:nil eventNumber:0 clickCount:1 pressure:0];
+        if (up) [NSApp postEvent:up atStart:YES];
+    }
     [g_popup.menu cancelTrackingWithoutAnimation];
     [NSApp.mainMenu cancelTrackingWithoutAnimation];
     for (int i = 0; i < 200 && g_appkit.busy; i++) run_appkit_pump(10, ^{});

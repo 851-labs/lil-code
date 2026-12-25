@@ -469,6 +469,13 @@ priv fn live_relayout_apply(mut st: LiveRelayoutBox, target_host: u64, modal_ev:
     1u64
 }
 
+/// The events of a window beside the one whose loop polls (see `side.blood`). Never waits.
+fn Window.drain(mut sh: ui.Window, mut ev: [ui.engine.HostEvent]) -> u64 needs { ui.WindowHost } {
+    if sh.core.host_handle() == 0u64 { return 0u64 }
+    flush_ime(mut sh)
+    ui.WindowHost.drain(sh.core.host_handle(), mut ev)
+}
+
 priv fn can_live_relayout<Msg>(sh: ui.Window, w: ui.Scene<Msg>) -> bool {
     w.auto_confirm && !(w.pending is .Rebuild(_)) && !springing(w) && !w.needs_routes_step() && w.slab.v.decl.len() > 0u64
         && !w.slab.v.reads_viewport && !w.measure_host_changed(sh.host_text())

@@ -1,0 +1,88 @@
+/// A window beside another one: it answers its own events, asks for its own frames, and closes alone.
+namespace ui.side_window_tests
+
+@derive(Copy) enum Msg { Press, Shut }
+struct App { presses: u64 = 0, wide: std.cell.Cell<f32>, drawn: std.cell.Cell<u64> }
+fn App.new() -> App { App { wide: std.cell.Cell.new(0.0f32), drawn: std.cell.Cell.new(0u64) } }
+
+fn draw(s: App, mut v: ui.View<Msg>) {
+    s.wide.set(v.width())
+    s.drawn.set(s.drawn.get() + 1)
+    v.key(.Escape, ui.Mods {}, .Shut)
+    v.col("root", ui.Box { h: .Fill }) { mut v => v.button_box("press", "Press", .Fixed(100.0), .Fixed(40.0), ui.StyleId.none(), .Press) }
+}
+fn on(mut s: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg {
+        .Press => s.presses += 1
+        .Shut => cmds.quit()
+    }
+    cmds
+}
+fn open() -> ui.SideWindow<Msg> needs { ui.WindowHost } {
+    ui.SideWindow.over(ui.Window.open(300.0, 200.0, "Side", .Dark, .Headless {}), 300.0, 200.0)
+}
+fn click(side: ui.SideWindow<Msg>) needs { ui.WindowHost } {
+    assert side.sh.post_event(ui.engine.EV_DOWN, 0, 160, 160)
+    assert side.sh.post_event(ui.engine.EV_UP, 0, 160, 160)
+}
+
+test "It draws at once, and again only when something happens" {
+    provide { ui.WindowHost } {
+        let s = App.new()
+        let side = open()
+        defer side.close()
+        assert side.turn(mut s, draw, on)
+        assert s.wide.get() == 300.0
+        let before = s.drawn.get()
+        for _ in 0..5 { assert side.turn(mut s, draw, on) }
+        assert s.drawn.get() == before
+        click(side)
+        assert side.turn(mut s, draw, on) && s.presses == 1 && s.drawn.get() > before
+    }
+}
+test "Events go to the window that they happened in" {
+    provide { ui.WindowHost } {
+        let (a, b) = (App.new(), App.new())
+        let (one, two) = (open(), open())
+        assert one.turn(mut a, draw, on) && two.turn(mut b, draw, on)
+        click(two)
+        assert one.turn(mut a, draw, on) && two.turn(mut b, draw, on)
+        assert a.presses == 0 && b.presses == 1
+        assert one.scene.focused() != two.scene.focused() || one.scene.focused() == ui.Id.none()
+        assert two.sh.post_event(ui.engine.EV_RESIZE, 0, 400 * 16, 250 * 16)
+        assert one.turn(mut a, draw, on) && two.turn(mut b, draw, on)
+        assert a.wide.get() == 300.0 && b.wide.get() == 400.0
+        two.close()
+        assert !two.turn(mut b, draw, on) && one.turn(mut a, draw, on)
+        one.close()
+    }
+}
+test "It closes when the person or the app says so, and closing twice does nothing" {
+    provide { ui.WindowHost } {
+        let s = App.new()
+        let side = open()
+        assert side.turn(mut s, draw, on)
+        assert side.sh.post_event(ui.engine.EV_QUIT, 0, 0, 0)
+        assert !side.turn(mut s, draw, on)
+        side.close()
+        side.close()
+        assert !side.is_open() && !side.turn(mut s, draw, on) && side.wait_ms(500) == 500
+
+        let again = open()
+        assert again.turn(mut s, draw, on)
+        assert again.sh.post_event(ui.engine.EV_KEY, 0, 27, 0)
+        assert !again.turn(mut s, draw, on)
+        again.close()
+    }
+}
+test "Many windows after one another leave no window behind" {
+    provide { ui.WindowHost } {
+        let s = App.new()
+        // The host has room for 16.
+        for _ in 0..40 {
+            let side = open()
+            assert side.is_open() && side.turn(mut s, draw, on)
+            side.close()
+        }
+    }
+}

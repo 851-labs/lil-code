@@ -23,6 +23,7 @@
 #define UI_WINDOW_SCALE_1X        0x2000u
 #define UI_WINDOW_LIGHT           0x4000u
 #define UI_WINDOW_TABBED          0x8000u
+#define UI_WINDOW_AUXILIARY       0x10000u
 
 // Per-process window handle table capacity (matches pkg/ui/ui_host_table.h; handles pack
 // ((gen << 32) | (slot + 1)) for ABA safety; 0 is invalid/full).

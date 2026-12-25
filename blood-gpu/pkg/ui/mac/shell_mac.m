@@ -51,6 +51,7 @@
 #define INBOX_CAP 256
 #define BENCH_MAX 512
 #define MAX_HOTKEYS 32
+#define OWN_KEYS_MAX 16
 #define UI_OVERLAY_INLINE_CAP 32u
 // Max lead accepted from CADisplayLink.targetTimestamp ahead of mach_absolute_time (covers 24-120 Hz
 // displays with triple buffering while rejecting stale or bogus post-sleep/mock timestamps).
@@ -106,6 +107,9 @@ typedef struct MacShell {
     bool               ignores_mouse;
     bool               activating;
     bool               tabbed;
+    // Cmd chords that go to the app and not to the menu bar: a key in the low 24 bits, its modifiers above.
+    uint32_t           own_keys[OWN_KEYS_MAX];
+    uint32_t           own_key_n;
     int32_t            launch_prev_pid;
     bool               changing_policy;
     bool               screen_share_private;
@@ -274,6 +278,9 @@ static void run_appkit_pump(uint64_t wait_ms, void (^pump)(void));
 static void run_host_errands(void);
 static void run_popup(void);
 static bool menu_is_tracking(void);
+static void share_loop_for_resize(uint64_t host);
+static void unshare_loop_for_resize(uint64_t host);
+static uint64_t        g_pumping_host = 0;  // The window whose loop called poll last.
 static void end_menu_tracking(void);
 static uint32_t press_mods(NSEvent *e);
 static uint32_t release_mods(NSEvent *e);
@@ -352,6 +359,25 @@ static bool match_live_windowed_shell(void *ptr, void *ctx) {
     (void)ctx;
     MacShell *cand = (MacShell *)ptr;
     return !cand->headless;
+}
+
+static uint64_t shell_hold_ms(MacShell *s);
+
+typedef struct PendingHold { uint64_t least; } PendingHold;
+
+static bool least_pending_hold(void *ptr, void *ctx) {
+    if (!match_live_inbox_pending(ptr, NULL)) return false;
+    PendingHold *h = ctx;
+    h->least = MIN(h->least, shell_hold_ms((MacShell *)ptr));
+    return h->least == 0uLL;
+}
+
+// How long poll sleeps: `idle_ms`, or less if events wait in the inbox of any window. They wait
+// for the refresh of the frame that their own window just showed.
+static uint64_t pending_wait_ms(uint64_t idle_ms) {
+    PendingHold h = { .least = UINT64_MAX };
+    (void)ui_host_table_for_each(&g_shells, least_pending_hold, &h);
+    return h.least == UINT64_MAX ? idle_ms : h.least;
 }
 
 static bool any_live_windowed_shell(void) {
@@ -973,11 +999,6 @@ static uint64_t shell_hold_ms(MacShell *s) {
     return (s->paced_until_ns - now) / 1000000uLL + 1uLL;
 }
 
-static uint64_t host_hold_ms(uint64_t host) {
-    BORROW_SHELL(s, host);
-    return shell_hold_ms(s);
-}
-
 // Frees spare surfaces a second after the window comes to rest, so that short pauses don't.
 static void trim_later(MacShell *s) {
     if (s->trim_waits) return;
@@ -1513,11 +1534,14 @@ static uint32_t translate_mods(NSEventModifierFlags flags);
 - (void)viewWillStartLiveResize {
     [super viewWillStartLiveResize];
     BORROW_SHELL(s, self.shellHandle);
-    if (s) s->in_live_resize = true;
+    if (!s) return;
+    s->in_live_resize = true;
+    if (s->handle != g_pumping_host) share_loop_for_resize(s->handle);
 }
 
 - (void)viewDidEndLiveResize {
     [super viewDidEndLiveResize];
+    unshare_loop_for_resize(self.shellHandle);
     NSWindow *shadow_win = nil;
     {
         BORROW_SHELL(s, self.shellHandle);
@@ -2457,6 +2481,7 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti
     bool headless_daemon = (kind & UI_WINDOW_HEADLESS_DAEMON) != 0;
     bool unified_toolbar = (kind & UI_WINDOW_UNIFIED_TOOLBAR) != 0;
     bool start_light = (kind & UI_WINDOW_LIGHT) != 0;
+    bool auxiliary = (kind & UI_WINDOW_AUXILIARY) != 0;
     s->theme_light = start_light;
     uint64_t base_kind = kind & UI_WINDOW_KIND_MASK;
     s->w_pt = w > 16384uLL ? 16384u : (uint32_t)w;
@@ -2578,8 +2603,10 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti
             NSWindowStyleMask mask = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
                                      NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable |
                                      NSWindowStyleMaskFullSizeContentView;
+            if (auxiliary) mask &= ~NSWindowStyleMaskMiniaturizable;
             win = [[getenv("LIL_BACKGROUND") ? UiCaptureWindow.class : NSWindow.class alloc] initWithContentRect:rect styleMask:mask backing:NSBackingStoreBuffered defer:NO];
             win.collectionBehavior |= NSWindowCollectionBehaviorFullScreenPrimary;
+            if (auxiliary) win.tabbingMode = NSWindowTabbingModeDisallowed;
             win.titlebarAppearsTransparent = YES;
             win.titleVisibility = NSWindowTitleHidden;
             if (unified_toolbar) {
@@ -3070,6 +3097,30 @@ static NSView *shell_hit_view(const MacShell *s, NSPoint win_pt) {
     return [root hitTest:local_pt];
 }
 
+static bool owns_key(const MacShell *s, NSEvent *e, uint32_t mods) {
+    if (s->own_key_n == 0u) return false;
+    int32_t named = named_key_code(e.keyCode);
+    NSString *base = [e charactersByApplyingModifiers:0];
+    uint32_t key = named != 0 ? (uint32_t)named : first_scalar(base.length ? base : e.charactersIgnoringModifiers);
+    if (key >= 'A' && key <= 'Z') key += 32u;
+    for (uint32_t i = 0; i < s->own_key_n; i++) if (s->own_keys[i] == (key | mods << 24)) return true;
+    return false;
+}
+
+// Takes what waits in a window's inbox, unless the window still waits for its last frame to show:
+// another window can end a poll before that.
+static uint64_t drain_shell(uint64_t host, HostEvent *ev_buf, uint64_t ev_cap) {
+    BORROW_SHELL(s, host);
+    if (!s || shell_hold_ms(s) > 0uLL) return 0u;
+    flush_fd_overflow(host, s);
+    pthread_mutex_lock(&s->mu);
+    uint64_t written = inbox_drain_locked(s, ev_buf, ev_cap);
+    bool more_fd = s->fd_overflow && written > 0u;
+    pthread_mutex_unlock(&s->mu);
+    if (more_fd) flush_fd_overflow(host, s);
+    return written;
+}
+
 static uint64_t blood_ui_poll_impl(
     uint64_t host, uint64_t wait_ms, HostEvent *ev_buf, uint64_t ev_cap,
     UiLiveEventFn on_live, uint64_t ctx
@@ -3088,9 +3139,9 @@ static uint64_t blood_ui_poll_impl(
     bool wake_pending = s->wake_pending || s->fd_overflow || s->quit_pending;
     s->wake_pending = false;
     pthread_mutex_unlock(&s->mu);
-    // Check all live shell inboxes before blocking on NSApp; wait_ms == 0 is strictly non-blocking.
-    bool has_pending = any_live_inbox_pending();
-    if (wake_pending) has_pending = true;
+    // Events that already wait, in any window, say how long to sleep. A wakeup of this window does too.
+    uint64_t first_ms = pending_wait_ms(wait_ms);
+    if (wake_pending) first_ms = MIN(first_ms, shell_hold_ms(s));
     // Release the slot borrow before pumping NSApp so modal callbacks can present or close
     // any shell cleanly without deferring teardown on UiHostTable's in-flight drain.
     end_shell_borrow(s);
@@ -3107,7 +3158,8 @@ static uint64_t blood_ui_poll_impl(
 
     run_host_errands();
     // Runs on a stack of its own, so that an open menu can hand the time back (menu_mac.inc).
-    uint64_t pump_ms = has_pending ? host_hold_ms(host) : wait_ms;
+    g_pumping_host = host;
+    uint64_t pump_ms = first_ms;
     bool held;
     do {
     run_appkit_pump(pump_ms, ^{ @autoreleasepool {
@@ -3324,7 +3376,7 @@ static uint64_t blood_ui_poll_impl(
                         // and nowhere else; Edit chords stay with Blood fields when no hosted sibling owns focus.
                         // Release borrow before menu dispatch and re-borrow afterward in case the window closed.
                         bool by_menu = false;
-                        if ((mods & 1u) != 0) {
+                        if ((mods & 1u) != 0 && !owns_key(dst, e, mods)) {
                             bool pass_close = dst->tabbed;
                             bool is_key = (e.window == [NSApp keyWindow]);
                             end_shell_borrow(dst);
@@ -3422,21 +3474,35 @@ static uint64_t blood_ui_poll_impl(
         }
         [NSApp updateWindows];
     } });
-    pump_ms = any_live_inbox_pending() ? host_hold_ms(host) : 0uLL;
+    pump_ms = pending_wait_ms(0uLL);
     held = pump_ms > 0uLL;
     } while (held);
 
     tl_live_poll = prev_scope;
 
-    BORROW_SHELL(s_out, host);
-    if (!s_out) return 0u;
-    flush_fd_overflow(host, s_out);
-    pthread_mutex_lock(&s_out->mu);
-    uint64_t written = inbox_drain_locked(s_out, ev_buf, ev_cap);
-    bool more_fd = s_out->fd_overflow && written > 0u;
-    pthread_mutex_unlock(&s_out->mu);
-    if (more_fd) flush_fd_overflow(host, s_out);
-    return written;
+    return drain_shell(host, ev_buf, ev_cap);
+}
+
+// Events of a window whose loop doesn't poll, because the loop of another window pumps AppKit for it.
+uint64_t blood_ui_drain(uint64_t host, HostEvent *ev_buf, uint64_t ev_cap) {
+    if (!ev_buf || ev_cap == 0uLL || tl_live_poll.in_callback) return 0uLL;
+    {
+        BORROW_SHELL(s, host);
+        if (!s) return 0uLL;
+        pthread_mutex_lock(&s->mu);
+        s->wake_pending = false;
+        pthread_mutex_unlock(&s->mu);
+    }
+    return drain_shell(host, ev_buf, ev_cap);
+}
+
+// Lets the app answer these Cmd chords before the menu bar does, while this window has the keyboard.
+uint64_t blood_ui_set_own_keys(uint64_t host, const uint32_t *keys, uint64_t n) {
+    BORROW_SHELL(s, host);
+    if (!s || n > OWN_KEYS_MAX || (n > 0uLL && !keys)) return 0uLL;
+    if (n > 0uLL) memcpy(s->own_keys, keys, (size_t)n * sizeof *keys);
+    s->own_key_n = (uint32_t)n;
+    return 1uLL;
 }
 
 uint64_t blood_ui_poll(uint64_t host, uint64_t wait_ms, HostEvent *ev_buf, uint64_t ev_cap) {
@@ -5057,7 +5123,8 @@ static void finish_close_shell(MacShell *s) {
     ui_metal_set_icon_ready_cb(s->metal, NULL, NULL);
     ui_metal_set_shader_ready_cb(s->metal, NULL, NULL);
     ui_metal_set_post_pass(s->metal, NULL, NULL);
-    ui_metal_set_overlay_layer(s->metal, NULL);
+    // The layer autoreleases its view, and the thread's own pool never drains.
+    @autoreleasepool { ui_metal_set_overlay_layer(s->metal, NULL); }
     for (int i = 0; i < MAX_HOTKEYS; i++) if (s->hotkeys[i].used) (void)unregister_hotkey_shell(s, s->hotkeys[i].id);
     if (s->hotkey_handler) {
         RemoveEventHandler(s->hotkey_handler);

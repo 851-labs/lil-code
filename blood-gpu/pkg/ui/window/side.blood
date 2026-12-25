@@ -1,0 +1,106 @@
+/// A window beside the main one, such as Settings. It has a surface, a scene, focus, menus and
+/// accessibility of its own. The loop of the main window pumps the events of both, so the app calls
+/// `turn` after every frame of the main window (`Window.run_probed`) and rests no longer than `wait_ms`.
+namespace ui
+
+pub struct SideWindow<Msg> {
+    pub sh: ui.Window
+    pub scene: ui.Scene<Msg>
+    priv drv: Option<ui.engine.RunDriver> = .None
+}
+
+/// Where a window was and how large its content was, for the next one.
+@derive(Copy, Eq, Show)
+pub struct WindowPlace { x: f32, y: f32, w: f32, h: f32 }
+
+/// Opens a window that can't be minimized or become a tab. It stands in the middle of the screen, or at
+/// `place`, and stays hidden until `show`, so that `turn` can draw it first. `.None` if there is no room for one.
+pub fn SideWindow.open<Msg>(title: str, size: ui.Size, least: ui.Size, place: Option<ui.WindowPlace>, look: ui.Appearance) -> Option<ui.SideWindow<Msg>> needs { ui.WindowHost } {
+    let (w, h) = if place is .Some(p) { (p.w, p.h) } else { (size.w, size.h) }
+    let mode: ui.SurfaceMode = .Standard { start_hidden: true, unified_toolbar: true, auxiliary: true, min_w_pt: least.w, min_h_pt: least.h }
+    let sh = ui.Window.open(w, h, title, if look is .Light { .Light } else { .Dark }, mode)
+    if !sh.is_open() { return .None }
+    let _ = sh.set_appearance(look)
+    if place is .Some(p) { let _ = sh.set_panel_origin(p.x, p.y) }
+    .Some(SideWindow.over(move sh, w, h))
+}
+
+/// Runs a window that is already open, such as a headless one in a test.
+pub fn SideWindow.over<Msg>(move sh: ui.Window, w: f32, h: f32) -> ui.SideWindow<Msg> { ui.SideWindow { sh: move sh, scene: ui.Scene.new<Msg>(w, h) } }
+
+pub fn SideWindow.is_open<Msg>(side: ui.SideWindow<Msg>) -> bool { side.sh.is_open() }
+
+/// Brings it in front of the other windows and gives it the keyboard.
+pub fn SideWindow.show<Msg>(mut side: ui.SideWindow<Msg>) needs { ui.WindowHost } { side.sh.set_visible(true) }
+
+pub fn SideWindow.place<Msg>(side: ui.SideWindow<Msg>) -> Option<ui.WindowPlace> needs { ui.WindowHost } {
+    let .Some((x, y)) = side.sh.panel_origin() else { return .None }
+    .Some(ui.WindowPlace { x, y, w: side.scene.slab.v.vw, h: side.scene.slab.v.vh })
+}
+
+/// Command chords that this window answers itself, although the menu bar has items with the same keys.
+pub fn SideWindow.own_keys<Msg>(mut side: ui.SideWindow<Msg>, chords: [ui.KeyChord]) -> bool needs { ui.WindowHost } {
+    let packed: Vec<u32> = []
+    for c in chords {
+        let m = c.mods.to_u32()
+        // The host counts Command first: Command, Shift, Option, Control.
+        packed.push(c.key_code | ((m >> 3 & 1u32) | (m & 1u32) << 1 | (m >> 1 & 1u32) << 2 | (m >> 2 & 1u32) << 3) << 24)
+    }
+    ui.WindowHost.set_own_keys(side.sh.host_handle(), packed.view_of()) == 1
+}
+
+/// Answers the events that wait and shows the frame they ask for. Never waits itself. Returns whether the
+/// window goes on. If it doesn't, because the person or `on` closed it, call `close`.
+@inline
+pub fn SideWindow.turn<S, Msg: std.Clone + std.Storable>(
+    mut side: ui.SideWindow<Msg>,
+    mut state: S,
+    draw: |S, mut ui.View<Msg>| -> () from { draw },
+    on: |mut S, move Msg, move ui.Cmds<Msg>| -> ui.Cmds<Msg> from { side, on },
+) -> bool needs { ui.WindowHost } {
+    if !side.sh.is_open() { return false }
+    let (drv, pump) = match std.mem.replace(mut side.drv, .None) {
+        .Some(d) => ui.engine.RunDriver.after_draw(move d, mut side.sh, mut side.scene, 0u64)
+        .None => ui.engine.RunDriver.begin_side(mut side.sh, mut side.scene)
+    }
+    let goes_on = false
+    {
+        let done = false
+        defer { if !done { drv.abort(mut side.scene) } }
+        loop {
+            match move pump {
+                .Done => break
+                .Draw => {
+                    if drv.at_turn() { goes_on = true; break }
+                    draw(state, mut side.scene.draft)
+                    let (next_d, next_p) = ui.engine.RunDriver.after_draw(move drv, mut side.sh, mut side.scene, 0u64)
+                    drv = move next_d
+                    pump = move next_p
+                }
+                .On { msg } => {
+                    let sink = dispatch_prepare(mut side.scene)
+                    let sink2 = on(mut state, move msg, move sink)
+                    dispatch_commit(mut side.scene, move sink2)
+                    pump = .Draw
+                }
+            }
+        }
+        done = true
+    }
+    if goes_on { side.drv = .Some(move drv) }
+    goes_on
+}
+
+/// Whether something in it still moves.
+pub fn SideWindow.is_moving<Msg>(side: ui.SideWindow<Msg>) -> bool { side.scene.wants_frame_now() }
+
+/// How long the main loop may rest: `wait_ms`, or less if a timer of this window is due before.
+pub fn SideWindow.wait_ms<Msg>(side: ui.SideWindow<Msg>, wait_ms: u64) -> u64 needs { ui.WindowHost } {
+    if side.sh.is_open() { ui.engine.rest_ms(side.sh, side.scene, wait_ms) } else { wait_ms }
+}
+
+/// Closes the window and gives back all that it held. Closing twice does nothing.
+pub fn SideWindow.close<Msg>(mut side: ui.SideWindow<Msg>) needs { ui.WindowHost } {
+    side.drv = .None
+    side.sh.close()
+}
