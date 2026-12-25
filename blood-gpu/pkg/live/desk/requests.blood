@@ -9,7 +9,7 @@ pub fn live.link.Snapshot.job(
     scope: WindowScope
     now: u64
 ) -> live.link.Job fails { model.workspace.ConversationFailure } {
-    let thread = live.ThreadId.new(request.thread)
+    let thread = model.ThreadId.new(request.thread)
     if thread != scope.selected || !(w.phase is .Ready) { fail .Changed }
     let shown = w.show(scope, now)
     if shown.browsing { fail .Changed }
@@ -50,19 +50,19 @@ pub fn live.link.Snapshot.job(
 priv fn live.link.Snapshot.submission(
     w: live.link.Snapshot
     ticket: u64
-    thread: live.ThreadId
+    thread: model.ThreadId
     draft: model.workspace.SavedDraft
     scope: WindowScope
 ) -> live.link.Job fails { model.workspace.ConversationFailure } {
     let .Some(request) = draft.request else { fail .Invalid }
     if !model.words.has_message(draft.text) { fail .Invalid }
-    let (id, access, prompt) = (live.RequestId.new(request.id), draft.access, draft.text.clone())
+    let (id, access, prompt) = (model.RequestId.new(request.id), draft.access, draft.text.clone())
     if !thread.is_empty() {
         if request.head_turn_id.is_empty() { fail .Changed }
         let known = w.thread(thread)
-        let project = if known is .Some(t) { t.project_id.clone() ?? live.ProjectId {} } else { live.ProjectId {} }
+        let project = if known is .Some(t) { t.project_id.clone() ?? model.ProjectId {} } else { model.ProjectId {} }
         return .Reply {
-            ticket, id, project, thread: thread.clone(), head: live.TurnId.new(request.head_turn_id), access, prompt
+            ticket, id, project, thread: thread.clone(), head: model.TurnId.new(request.head_turn_id), access, prompt
         }
     }
     let .Some(account) = w.account(scope.account) else { fail .Denied }

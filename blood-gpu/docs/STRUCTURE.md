@@ -27,12 +27,13 @@ A folder groups files, and a namespace can span folders. Inside a package a fold
 | `pkg/client` | `demo`, `window`, `samples`, `settings`, `accounts`, `access`, `sidebar`, `composer`, `changes`, `transcript`, `setup`, `workspace`, `symbols`, `chrome` |
 | `pkg/kit` | `testing`, `composer`, `panes`, `transcript`, `navigation`, `toolbar`, `overlays`, `images`, `controls`, `symbols`, `scroll`, files |
 | `pkg/live` | `desk`, `link`, `accounts`, `sync`, `service`, files |
-| `pkg/model` | `samples`, `window`, `workspace`, `server`, `conversation`, `accounts`, `words` |
+| `pkg/model` | `samples`, `window`, `workspace`, `server`, `conversation`, `accounts`, `words`, files |
 
 In the model each folder is also a namespace, such as `model.conversation` or `model.window`, so a name says which part it comes from:
 
 | Namespace | Holds |
 |---|---|
+| `model` | The server's IDs, which every part may use |
 | `model.window` | `App`, what a window shows and what can be done in it |
 | `model.workspace` | The directory of conversations, the sidebar's order and what the server last said |
 | `model.server` | What a server allows, and the requests to it |

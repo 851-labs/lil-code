@@ -1,0 +1,27 @@
+/// State and rules, without drawing. Every part of the model may use what is here.
+namespace model
+
+/// The server's IDs. Each kind is a type of its own, so that a turn can't go where a conversation
+/// belongs. They are plain strings in JSON, and an empty one means none. None has `Show`, so
+/// that text is made from `text` and never from the struct.
+@derive(Eq, Hash, std.Json) @std.Json(transparent) pub struct ThreadId { pub text: str = "" }
+pub fn ThreadId.new(text: str) -> ThreadId { ThreadId { text: text.clone() } }
+pub fn ThreadId.is_empty(id: ThreadId) -> bool { id.text.is_empty() }
+
+/// One message and everything the agent did about it.
+@derive(Eq, Hash, std.Json) @std.Json(transparent) pub struct TurnId { pub text: str = "" }
+pub fn TurnId.new(text: str) -> TurnId { TurnId { text: text.clone() } }
+pub fn TurnId.is_empty(id: TurnId) -> bool { id.text.is_empty() }
+
+@derive(Eq, Hash, std.Json) @std.Json(transparent) pub struct ProjectId { pub text: str = "" }
+pub fn ProjectId.new(text: str) -> ProjectId { ProjectId { text: text.clone() } }
+pub fn ProjectId.is_empty(id: ProjectId) -> bool { id.text.is_empty() }
+
+@derive(Eq, Hash, std.Json) @std.Json(transparent) pub struct AccountId { pub text: str = "" }
+pub fn AccountId.new(text: str) -> AccountId { AccountId { text: text.clone() } }
+pub fn AccountId.is_empty(id: AccountId) -> bool { id.text.is_empty() }
+
+/// One intention of a person, however often it is sent.
+@derive(Eq, Hash, std.Json) @std.Json(transparent) pub struct RequestId { pub text: str = "" }
+pub fn RequestId.new(text: str) -> RequestId { RequestId { text: text.clone() } }
+pub fn RequestId.is_empty(id: RequestId) -> bool { id.text.is_empty() }

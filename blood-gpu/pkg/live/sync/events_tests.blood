@@ -6,7 +6,7 @@ priv fn hint(name: str, data: str) -> Option<Pulse> {
 
 test "a hint names one project or everything" {
     assert hint("ready", "{}") == .Some(.Ready)
-    assert hint("changed", "{\"projectId\":\"p\",\"later\":1}") == .Some(.Changed(.Some(live.ProjectId.new("p"))))
+    assert hint("changed", "{\"projectId\":\"p\",\"later\":1}") == .Some(.Changed(.Some(model.ProjectId.new("p"))))
     assert hint("changed", "{}") == .Some(.Changed(.None))
     assert hint("changed", "?") == .Some(.Changed(.None))
     assert hint("turn", "{}") == .None

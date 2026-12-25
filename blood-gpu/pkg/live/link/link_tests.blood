@@ -2,23 +2,23 @@
 namespace live.link
 
 priv fn reader() -> Reader {
-    Reader { view: Snapshot { phase: .Ready }, shown: Shown { threads: [live.ThreadId.new("a")] }, listening: true }
+    Reader { view: Snapshot { phase: .Ready }, shown: Shown { threads: [model.ThreadId.new("a")] }, listening: true }
 }
 
 test "a burst of hints is one read, and opening a conversation doesn’t wait" {
     let r = reader()
-    assert r.take(.Heard(.Changed(.Some(live.ProjectId.new("p")))), 100).is_none()
-        && r.take(.Heard(.Changed(.Some(live.ProjectId.new("q")))), 120).is_none()
-    assert r.due == 100 + GATHER_MS && r.need.projects == [live.ProjectId.new("p"), live.ProjectId.new("q")]
+    assert r.take(.Heard(.Changed(.Some(model.ProjectId.new("p")))), 100).is_none()
+        && r.take(.Heard(.Changed(.Some(model.ProjectId.new("q")))), 120).is_none()
+    assert r.due == 100 + GATHER_MS && r.need.projects == [model.ProjectId.new("p"), model.ProjectId.new("q")]
         && !r.need.everything
-    let _ = r.take(.Opened(Shown { threads: [live.ThreadId.new("b")] }), 125)
-    assert r.due == 125 && r.need.threads == [live.ThreadId.new("b")] && r.shown.threads == [live.ThreadId.new("b")]
+    let _ = r.take(.Opened(Shown { threads: [model.ThreadId.new("b")] }), 125)
+    assert r.due == 125 && r.need.threads == [model.ThreadId.new("b")] && r.shown.threads == [model.ThreadId.new("b")]
 }
 
 test "nothing is read while the stream is gone, and everything after it returns" {
     let r = reader()
     let _ = r.take(.Heard(.Lost(.Offline)), 0)
-    let _ = r.take(.Opened(Shown { threads: [live.ThreadId.new("b")] }), 0)
+    let _ = r.take(.Opened(Shown { threads: [model.ThreadId.new("b")] }), 0)
     assert !r.wants() && r.view.phase == .Retrying
     let _ = r.take(.Heard(.Ready), 0)
     assert r.wants() && r.need.everything
@@ -43,10 +43,10 @@ test "nothing stays on screen once access is refused" {
     let r = reader()
     let page = live.sync.page(1, 2, .None, "")?
     let account = live.sync.AccountRecord {
-        account_id: live.AccountId.new("a"), name: "Work", agent: "codex", provider: "openai", auth: "subscription", credential_status: "localLogin"
+        account_id: model.AccountId.new("a"), name: "Work", agent: "codex", provider: "openai", auth: "subscription", credential_status: "localLogin"
     }
     r.view = Snapshot { generation: 7, device_id: "d", accounts: [account], threads: [page.thread.clone()] }
-    r.view.transcripts.insert(live.ThreadId.new("t"), move page)
+    r.view.transcripts.insert(model.ThreadId.new("t"), move page)
     r.deny()
     assert r.view.threads.is_empty() && r.view.transcripts.is_empty() && r.view.accounts.is_empty()
         && r.view.device_id.is_empty()
@@ -85,11 +85,11 @@ priv fn use_link(l: Link) needs { Bell } fails { live.service.Failure } {
     let first = l.until() { w => w.phase is .Ready }?
     assert first.threads.is_empty() && first.offers("thread.start")
     l.send(.Start {
-        ticket: 1, id: live.RequestId.new("blood-1"), start: live.sync.ThreadStart { agent: "fake" }, access: .None
+        ticket: 1, id: model.RequestId.new("blood-1"), start: live.sync.ThreadStart { agent: "fake" }, access: .None
         prompt: "hello"
     })
     let .Conversation { ticket: 1, result: .Ok(receipt) } = l.answer()? else { fail .Unreadable }
-    let thread = live.ThreadId.new(receipt.thread)
+    let thread = model.ThreadId.new(receipt.thread)
     l.open(Shown { threads: [thread.clone()] })
     let done = l.until() { w =>
         w.transcripts.get_cloned(thread) is .Some(t) && t.thread.state() is .Completed && w.thread(thread) is .Some(r)

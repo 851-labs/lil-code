@@ -17,21 +17,21 @@ test "commands carry only what they mean" {
     provide { std.sys.Host, live.service.Secrets.Memory } {
         let a = offering()?
         assert a.start_thread(
-            live.RequestId.new("r"), ThreadStart { agent: "codex", account: live.AccountId.new("a") }, .None, "hi"
+            model.RequestId.new("r"), ThreadStart { agent: "codex", account: model.AccountId.new("a") }, .None, "hi"
         )?.body
             == r#"{"requestId":"r","location":{"kind":"local"},"agent":"codex","accountId":"a","access":"none","prompt":"hi"}"#
         assert a.start_thread(
-            live.RequestId.new("r"), ThreadStart { project: live.ProjectId.new("p"), worktree: "main" }, .Ask, "hi"
+            model.RequestId.new("r"), ThreadStart { project: model.ProjectId.new("p"), worktree: "main" }, .Ask, "hi"
         )?.body
             == r#"{"requestId":"r","projectId":"p","location":{"kind":"newWorktree","base":"main"},"access":"edit","prompt":"hi"}"#
-        let reply = a.reply(live.RequestId.new("r"), live.ThreadId.new("t"), live.TurnId.new("u"), .ReadOnly, "more")?
+        let reply = a.reply(model.RequestId.new("r"), model.ThreadId.new("t"), model.TurnId.new("u"), .ReadOnly, "more")?
         assert reply.body == r#"{"requestId":"r","threadId":"t","access":"read","expectedHeadTurnId":"u","prompt":"more"}"#
         assert reply.authority == .Owner
         // The end of the list has no `before`.
         assert a.arrange(
-            live.RequestId.new("r"), .Reorder { id: "s", before: "" }
+            model.RequestId.new("r"), .Reorder { id: "s", before: "" }
         )?.body == r#"{"requestId":"r","sectionId":"s"}"#
-        let place = a.arrange(live.RequestId.new("r"), .Place { thread: "t", destination: .Section("s"), before: "b" })?
+        let place = a.arrange(model.RequestId.new("r"), .Place { thread: "t", destination: .Section("s"), before: "b" })?
         assert place.body == r#"{"requestId":"r","threadId":"t","placement":{"kind":"section","sectionId":"s","beforeThreadId":"b"}}"#
         assert place.authority == .Reader
     }
@@ -41,18 +41,18 @@ test "only a one-time approval can be allowed" {
     provide { std.sys.Host, live.service.Secrets.Memory } {
         let a = offering()?
         let shown = ApprovalRecord {
-            thread_id: live.ThreadId.new("t"), turn_id: live.TurnId.new("u"), approval_id: "a", agent: "codex"
+            thread_id: model.ThreadId.new("t"), turn_id: model.TurnId.new("u"), approval_id: "a", agent: "codex"
             cwd: "/", action: "{}", scope: "once", choices: ["allowOnce", "deny"], expires_at: 0
         }
-        assert a.decide(live.RequestId.new("r"), shown, true)?.body.contains(r#""decision":"allowOnce""#)
+        assert a.decide(model.RequestId.new("r"), shown, true)?.body.contains(r#""decision":"allowOnce""#)
         let lasting = ApprovalRecord { scope: "session", ..shown }
-        assert (try a.decide(live.RequestId.new("r"), lasting, true)) is .Err(_)
-        assert a.decide(live.RequestId.new("r"), lasting, false)?.body.contains(r#""decision":"deny""#)
+        assert (try a.decide(model.RequestId.new("r"), lasting, true)) is .Err(_)
+        assert a.decide(model.RequestId.new("r"), lasting, false)?.body.contains(r#""decision":"deny""#)
     }
 }
 
 /// Reads until the conversation's latest turn is in `state`.
-fn Api.wait(a: Api, thread: live.ThreadId, state: Status) -> Transcript needs { Host } fails { live.service.Failure } {
+fn Api.wait(a: Api, thread: model.ThreadId, state: Status) -> Transcript needs { Host } fails { live.service.Failure } {
     for _ in 0..2000 {
         let page = a.transcript(thread, .None)?
         if page.thread.state() == state { return page }

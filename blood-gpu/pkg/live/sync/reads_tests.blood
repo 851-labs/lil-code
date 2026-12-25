@@ -12,10 +12,10 @@ fn page(first: u64, last: u64, before: Option<u64>, text: str) -> Transcript fai
     }
     for n in first..=last {
         p.turns.push(TurnRecord {
-            thread_id: live.ThreadId.new("t"), owner_id: "d", turn_id: live.TurnId.new("u$n"), access: "none"
+            thread_id: model.ThreadId.new("t"), owner_id: "d", turn_id: model.TurnId.new("u$n"), access: "none"
             status: "completed"
         })
-        p.items.push(ItemRecord { turn_id: live.TurnId.new("u$n"), item_id: "i$n", role: "user", text: text.clone() })
+        p.items.push(ItemRecord { turn_id: model.TurnId.new("u$n"), item_id: "i$n", role: "user", text: text.clone() })
     }
     p
 }
@@ -38,7 +38,7 @@ test "replies skip unknown fields and keep unknown words unknown" {
         assert known.granted() == .Some(access)
     }
     let account = AccountRecord {
-        account_id: live.AccountId.new("a"), name: "A", agent: "later", provider: "x", auth: "barter"
+        account_id: model.AccountId.new("a"), name: "A", agent: "later", provider: "x", auth: "barter"
         credential_status: "lost"
     }
     assert std.json.decode<AccountRecord>(std.json.encode(account))? == account

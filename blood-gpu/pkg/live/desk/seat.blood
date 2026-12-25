@@ -10,10 +10,10 @@ struct Seat {
     /// Its name in the saved drafts. Empty until it has drafts.
     saved: str = ""
     /// The destination of a new conversation.
-    project: live.ProjectId = live.ProjectId {}
-    account: live.AccountId = live.AccountId {}
+    project: model.ProjectId = model.ProjectId {}
+    account: model.AccountId = model.AccountId {}
     /// The open conversation, as last shown.
-    selected: live.ThreadId = live.ThreadId {}
+    selected: model.ThreadId = model.ThreadId {}
     /// Whose drafts the editor holds now.
     bound: Option<live.sync.DraftScope> = .None
     moving: Option<Move> = .None
@@ -31,7 +31,7 @@ struct Seat {
 /// A window on its way to other drafts. Until they are read it can't be edited.
 struct Move {
     /// The conversation to open there.
-    thread: live.ThreadId = live.ThreadId {}
+    thread: model.ThreadId = model.ThreadId {}
     /// The unsent message that comes along, and the drafts it leaves.
     carried: Option<model.workspace.SavedDraft> = .None
     from: Option<(live.sync.DraftScope, model.workspace.SavedWindow)> = .None
@@ -40,13 +40,13 @@ struct Move {
 
 fn Seat.is_moving(s: Seat) -> bool { s.moving is .Some(_) || s.bound is .None }
 fn Seat.is_waiting(s: Seat) -> bool { s.choosing || s.connecting is .Some(_) }
-fn Seat.goes_to(s: Seat, project: live.ProjectId, account: live.AccountId) -> bool {
+fn Seat.goes_to(s: Seat, project: model.ProjectId, account: model.AccountId) -> bool {
     s.project == project && s.account == account
 }
 fn Seat.scope(s: Seat, app: model.window.App) -> WindowScope {
     let selected = app.drafts.value.selected
     WindowScope {
-        project: s.project.clone(), account: s.account.clone(), selected: live.ThreadId.new(selected)
+        project: s.project.clone(), account: s.account.clone(), selected: model.ThreadId.new(selected)
         unconfirmed: app.drafts.input(selected).request is .Some(_)
     }
 }
@@ -54,7 +54,7 @@ fn Seat.scope(s: Seat, app: model.window.App) -> WindowScope {
 /// Sends the window elsewhere. An unsent new message comes along, but not the access it was
 /// given, and not one that the server may already have.
 fn Seat.leave(
-    mut s: Seat, app: model.window.App, project: live.ProjectId, account: live.AccountId, thread: live.ThreadId
+    mut s: Seat, app: model.window.App, project: model.ProjectId, account: model.AccountId, thread: model.ThreadId
 ) {
     let window = app.drafts.value.clone()
     let next = Move { thread: thread.clone() }
@@ -145,14 +145,14 @@ priv fn Desk.settle_in(mut d: Desk, i: u64) -> Vec<Errand> {
 }
 
 /// The account used last, then the newest connection, then any that works.
-priv fn live.link.Snapshot.first_account(w: live.link.Snapshot) -> live.AccountId {
-    let wanted: Vec<live.AccountId> = [w.known.last.account.clone()]
+priv fn live.link.Snapshot.first_account(w: live.link.Snapshot) -> model.AccountId {
+    let wanted: Vec<model.AccountId> = [w.known.last.account.clone()]
     for a in w.known.accounts { wanted.push(a.id.clone()) }
     for a in w.accounts { wanted.push(a.account_id.clone()) }
     for id in move wanted {
         if w.has_connected(id) { return id }
     }
-    if w.accounts.is_empty() { live.AccountId {} } else { w.accounts[0].account_id.clone() }
+    if w.accounts.is_empty() { model.AccountId {} } else { w.accounts[0].account_id.clone() }
 }
 
 /// Puts the window's drafts in its editor. Only drafts for where it goes now count.
@@ -183,7 +183,7 @@ pub fn Desk.bind(mut d: Desk, window: u64, mut app: model.window.App, loaded: li
         value.selected = next.thread.text.clone()
     }
     d.windows[i].bound = .Some(loaded.scope.clone())
-    d.windows[i].selected = live.ThreadId.new(value.selected)
+    d.windows[i].selected = model.ThreadId.new(value.selected)
     d.windows[i].moving = .None
     errands.append_move(d.remember(loaded.scope))
     app.bind(loaded.editor(move value))

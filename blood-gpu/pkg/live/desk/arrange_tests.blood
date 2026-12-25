@@ -65,7 +65,7 @@ priv fn replace_a_folder(
     let replaced = l.until() { w => w.known.folders.len() == 1 && !w.known.folders[0].is_current }?
     assert replaced.show(WindowScope {}, 0).projects.is_empty()
     l.send(.Start {
-        ticket: 4, id: live.RequestId.new("blood-1")
+        ticket: 4, id: model.RequestId.new("blood-1")
         start: live.sync.ThreadStart { agent: "fake", project: id.clone() }, access: .None, prompt: "hello"
     })
     assert l.answer()? is .Conversation { result: .Err(.TrustRequired), .. }
@@ -107,7 +107,7 @@ priv fn add_a_key(l: live.link.Link, home: str) needs { std.sys.Fs, live.link.Be
     assert keys.len() == 1 && keys[0].name == "Codex API 1"
     l.refresh()
     let shown = l.until() { w => w.accounts.len() > started.accounts.len() }?
-    let state = shown.show(WindowScope { account: live.AccountId.new(keys[0].id) }, 0)
+    let state = shown.show(WindowScope { account: model.AccountId.new(keys[0].id) }, 0)
     assert state.harnesses.find({ h => h.tool is .Codex }) is .Some(h) && h.setup is .Subscription
     assert state.accounts.find({ a => a.id == keys[0].id }) is .Some(a) && !a.subscription && !a.needs_connection
         && state.can_send
@@ -142,15 +142,15 @@ priv fn change_a_file(l: live.link.Link, home: str) needs {
     assert there.show(WindowScope { project: id.clone() }, 0).branches == ["HEAD", "main", "topic"]
 
     l.send(.Start {
-        ticket: 2, id: live.RequestId.new("blood-1")
+        ticket: 2, id: model.RequestId.new("blood-1")
         start: live.sync.ThreadStart { agent: "fake", project: id.clone() }, access: .ReadOnly, prompt: "wait"
     })
     let .Conversation { result: .Ok(receipt), .. } = l.answer()? else { fail .Unreadable }
-    let thread = live.ThreadId.new(receipt.thread)
+    let thread = model.ThreadId.new(receipt.thread)
     l.open(live.link.Shown { threads: [thread.clone()], projects: [id.clone()] })
     let running = l.until() { w => w.transcripts.get_cloned(thread) is .Some(t) && t.items.len() > 1 }?
     live.service.write_private(code, "notes", "two\n") ?? fail .Offline
-    let turn = if running.thread(thread) is .Some(t) { t.turn_id.clone() } else { live.TurnId {} }
+    let turn = if running.thread(thread) is .Some(t) { t.turn_id.clone() } else { model.TurnId {} }
     l.send(.Stop { ticket: 3, turn: live.sync.Receipt { thread_id: thread.clone(), turn_id: turn } })
     assert l.answer()? is .Conversation { result: .Ok(_), .. }
     let done = l.until() { w => w.changes.contains(thread) }?

@@ -1,22 +1,22 @@
 namespace live
 
 @derive(std.Json) priv struct Sent {
-    thread: ThreadId
-    project: Option<ProjectId>
-    pinned: Vec<ThreadId>
+    thread: model.ThreadId
+    project: Option<model.ProjectId>
+    pinned: Vec<model.ThreadId>
 }
 
 test "an ID is a plain string in JSON, so files and requests stay as they were" {
     let text = r#"{"thread":"t","project":null,"pinned":["a","b"]}"#
     let sent = std.json.decode<Sent>(text)?
-    assert sent.thread == ThreadId.new("t") && sent.project is .None && sent.pinned.len() == 2
+    assert sent.thread == model.ThreadId.new("t") && sent.project is .None && sent.pinned.len() == 2
     assert std.json.encode(sent) == text
     assert std.json.encode(live.service.Place {}) == r#"{"project":"","account":""}"#
 }
 
 test "a folder that isn’t registered yet is sent without a project" {
-    let new = live.sync.Trust { request_id: RequestId.new("r"), project_id: .None, path: "/code", trusted: true }
+    let new = live.sync.Trust { request_id: model.RequestId.new("r"), project_id: .None, path: "/code", trusted: true }
     assert std.json.encode(new) == r#"{"requestId":"r","path":"/code","trusted":true}"#
-    let known = live.sync.Trust { project_id: .Some(ProjectId.new("p")), ..new }
+    let known = live.sync.Trust { project_id: .Some(model.ProjectId.new("p")), ..new }
     assert std.json.encode(known) == r#"{"requestId":"r","projectId":"p","path":"/code","trusted":true}"#
 }

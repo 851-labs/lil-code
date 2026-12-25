@@ -4,7 +4,7 @@ namespace live.sync
 /// One turn: the one a command started, or the one it is about.
 @derive(std.Json, Eq)
 @std.Json(rename_all: "camelCase")
-pub struct Receipt { pub thread_id: live.ThreadId, pub turn_id: live.TurnId }
+pub struct Receipt { pub thread_id: model.ThreadId, pub turn_id: model.TurnId }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
 struct NewSection { section_id: str }
@@ -12,9 +12,9 @@ struct NewSection { section_id: str }
 
 /// What a new conversation runs with. An empty ID or name means none.
 pub struct ThreadStart {
-    pub project: live.ProjectId = live.ProjectId {}
+    pub project: model.ProjectId = model.ProjectId {}
     pub agent: str = ""
-    pub account: live.AccountId = live.AccountId {}
+    pub account: model.AccountId = model.AccountId {}
     pub model: str = ""
     /// The commit or branch a new worktree starts from. Empty to work in the project's own folder.
     pub worktree: str = ""
@@ -56,12 +56,12 @@ priv struct PlacementBody {
 }
 
 priv fn Api.freeze(a: Api, m: Method, body: Body, label: str) -> Prepared fails { live.service.Failure } {
-    a.prepare(m, live.RequestId.new(body.request_id), std.json.encode(body), label)?
+    a.prepare(m, model.RequestId.new(body.request_id), std.json.encode(body), label)?
 }
 
 fn Api.start_thread(
     a: Api
-    id: live.RequestId
+    id: model.RequestId
     start: ThreadStart
     access: model.conversation.Access
     prompt: str
@@ -81,9 +81,9 @@ fn Api.start_thread(
 /// once another turn has started.
 fn Api.reply(
     a: Api
-    id: live.RequestId
-    thread: live.ThreadId
-    head: live.TurnId
+    id: model.RequestId
+    thread: model.ThreadId
+    head: model.TurnId
     access: model.conversation.Access
     prompt: str
 ) -> Prepared fails { live.service.Failure } {
@@ -93,7 +93,7 @@ fn Api.reply(
     }, "Send message")?
 }
 /// Adds to the turn that is running.
-fn Api.steer(a: Api, id: live.RequestId, turn: Receipt, prompt: str) -> Prepared fails { live.service.Failure } {
+fn Api.steer(a: Api, id: model.RequestId, turn: Receipt, prompt: str) -> Prepared fails { live.service.Failure } {
     a.freeze(
         run_turns("turn.steer")
         Body {
@@ -103,7 +103,7 @@ fn Api.steer(a: Api, id: live.RequestId, turn: Receipt, prompt: str) -> Prepared
         "Steer"
     )?
 }
-fn Api.stop_turn(a: Api, id: live.RequestId, turn: Receipt) -> Prepared fails { live.service.Failure } {
+fn Api.stop_turn(a: Api, id: model.RequestId, turn: Receipt) -> Prepared fails { live.service.Failure } {
     a.freeze(
         run_turns("turn.cancel")
         Body { request_id: id.text.clone(), thread_id: turn.thread_id.text.clone(), turn_id: turn.turn_id.text.clone() }
@@ -117,7 +117,7 @@ fn ApprovalRecord.offers(a: ApprovalRecord, allow: bool) -> bool {
 /// Answers one approval, once. There is no lasting permission.
 fn Api.decide(
     a: Api
-    id: live.RequestId
+    id: model.RequestId
     shown: ApprovalRecord
     allow: bool
 ) -> Prepared fails { live.service.Failure } {
@@ -131,9 +131,9 @@ fn Api.decide(
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
 priv struct AnswerBody {
-    request_id: live.RequestId
-    thread_id: live.ThreadId
-    turn_id: live.TurnId
+    request_id: model.RequestId
+    thread_id: model.ThreadId
+    turn_id: model.TurnId
     question_id: str
     answers: Vec<FieldAnswer>
 }
@@ -142,12 +142,12 @@ priv struct AnswerBody {
 priv struct FieldAnswer { field_id: str, value: str }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-priv struct SkipBody { request_id: live.RequestId, thread_id: live.ThreadId, turn_id: live.TurnId, question_id: str }
+priv struct SkipBody { request_id: model.RequestId, thread_id: model.ThreadId, turn_id: model.TurnId, question_id: str }
 
 /// Answers every field of a question, or lets the turn go on without an answer.
 fn Api.respond(
     a: Api
-    id: live.RequestId
+    id: model.RequestId
     asked: QuestionRecord
     answers: Vec<str>
 ) -> Prepared fails { live.service.Failure } {
@@ -172,7 +172,7 @@ fn Api.respond(
 
 /// One change to the sidebar. `thread.update` takes a placement only on its own.
 fn Api.arrange(
-    a: Api, id: live.RequestId, edit: model.workspace.SidebarEdit
+    a: Api, id: model.RequestId, edit: model.workspace.SidebarEdit
 ) -> Prepared fails { live.service.Failure } {
     let body = Body { request_id: id.text.clone() }
     let method = match edit {

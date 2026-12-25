@@ -167,7 +167,7 @@ priv fn panel_failure(f: live.service.Failure) -> PanelOrder {
     }
 }
 /// A window that has no working account takes the new one. Any other stays with its own.
-priv fn Desk.use_in_panel_window(mut d: Desk, window: u64, account: live.AccountId) {
+priv fn Desk.use_in_panel_window(mut d: Desk, window: u64, account: model.AccountId) {
     let .Some(i) = d.index(window) else { return }
     d.windows[i].trouble = .None
     let current = d.windows[i].account.clone()

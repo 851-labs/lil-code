@@ -46,7 +46,7 @@ priv fn Peer.answer(mut p: Peer, args: Vec<str>, input: str) -> Result<str, live
 }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-priv struct Asked { agent: Option<str>, name: Option<str>, auth: Option<str>, account_id: Option<live.AccountId> }
+priv struct Asked { agent: Option<str>, name: Option<str>, auth: Option<str>, account_id: Option<model.AccountId> }
 
 priv fn Peer.call(mut p: Peer, method: str, body: str) -> Result<str, live.service.Failure> {
     p.calls.push("$method $body")
@@ -58,7 +58,7 @@ priv fn Peer.call(mut p: Peer, method: str, body: str) -> Result<str, live.servi
             let agent = asked.agent ?? ""
             let key = asked.auth == .Some("apiKey")
             let made = live.sync.AccountRecord {
-                account_id: live.AccountId.new("account-${p.accounts.len() + 1}"), name: asked.name ?? ""
+                account_id: model.AccountId.new("account-${p.accounts.len() + 1}"), name: asked.name ?? ""
                 agent: agent.clone(), provider: if agent == "claude" { "anthropic" } else { "openai" }
                 auth: asked.auth ?? "", credential_status: if key { "apiKey" } else { "reauthenticationRequired" }
             }
@@ -67,7 +67,7 @@ priv fn Peer.call(mut p: Peer, method: str, body: str) -> Result<str, live.servi
         }
         "account.bind" => {
             let i = p.accounts.find_index({ a =>
-                a.account_id == (asked.account_id ?? live.AccountId {})
+                a.account_id == (asked.account_id ?? model.AccountId {})
             }) ?? return .Err(.Unreadable)
             p.accounts[i].credential_status = "localLogin"
             .Ok(std.json.encode(p.accounts[i]))

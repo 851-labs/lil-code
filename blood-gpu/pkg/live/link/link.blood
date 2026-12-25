@@ -132,7 +132,7 @@ pub fn Link.close(l: Link, move line: std.sync.Channel<FarEnds>) {
 /// What the app's windows show. It is read now and kept up to date.
 pub fn Link.open(l: Link, shown: Shown) { l.note(.Opened(shown.clone())) }
 /// Loads the page before what is shown of an open conversation.
-pub fn Link.older(l: Link, thread: live.ThreadId) { l.note(.Older(thread.clone())) }
+pub fn Link.older(l: Link, thread: model.ThreadId) { l.note(.Older(thread.clone())) }
 /// Connects. Nothing starts before the first call. With a connection it reads everything again.
 pub fn Link.connect(l: Link) { l.note(.Connect) }
 /// Reads everything again, if there is a connection. Only a person starts a server that stopped.

@@ -30,7 +30,7 @@ priv fn live.link.Snapshot.entry(
     t: live.sync.ThreadRecord
     hosts: Vec<str>
 ) -> model.conversation.DirectoryEntry {
-    let project = t.project_id.clone() ?? live.ProjectId {}
+    let project = t.project_id.clone() ?? model.ProjectId {}
     let folder = w.project(project)
     let host = if hosts.find_index({ h => h == t.owner_id }) is .Some(i) { "Host ${i + 1}" } else { "This Mac" }
     let trusted = project.is_empty() || folder is .Some(p) && w.can_use(p)
@@ -38,7 +38,7 @@ priv fn live.link.Snapshot.entry(
     model.conversation.DirectoryEntry {
         id: t.thread_id.text.clone(), owner_id: t.owner_id.clone(), host, project_id: project.text.clone()
         project: if project.is_empty() { "No Project" } else { w.project_name(project) }
-        account_id: (t.account_id.clone() ?? live.AccountId {}).text
+        account_id: (t.account_id.clone() ?? model.AccountId {}).text
         provider: model.accounts.Provider.from_agent(t.agent)
         title: t.title.clone(), archived: t.archived
         can_resume: t.owner_id == w.device_id && trusted && known && !t.is_imported() && !t.archived

@@ -6,12 +6,12 @@ struct Owner { profile: live.service.Profile, endpoint: live.service.Endpoint }
 
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-priv struct ProjectReceipt { project_id: live.ProjectId }
+priv struct ProjectReceipt { project_id: model.ProjectId }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
 struct Trust {
-    request_id: live.RequestId
-    @std.Json(omit_empty: true) project_id: Option<live.ProjectId>
+    request_id: model.RequestId
+    @std.Json(omit_empty: true) project_id: Option<model.ProjectId>
     path: str
     trusted: bool
 }
@@ -28,11 +28,11 @@ fn Owner.check(o: Owner) needs { Host } fails { live.service.Failure } {
 }
 
 /// The server's ID for the folder at `path`, or an empty one.
-fn Owner.project(o: Owner, path: str) -> live.ProjectId needs { Host } fails { live.service.Failure } {
+fn Owner.project(o: Owner, path: str) -> model.ProjectId needs { Host } fails { live.service.Failure } {
     let list = o.call<Projects>("project.list", "{}")?.projects
     let found = [p.clone() for p in list if p.path == .Some(path.clone())]
     if found.len() > 1 { fail live.service.setup(.TrustRequired) }
-    if found.is_empty() { live.ProjectId {} } else { found[0].project_id.clone() }
+    if found.is_empty() { model.ProjectId {} } else { found[0].project_id.clone() }
 }
 
 /// Registers the folder, or trusts the one the server knows already. It gives no agent access to
@@ -40,9 +40,9 @@ fn Owner.project(o: Owner, path: str) -> live.ProjectId needs { Host } fails { l
 fn Owner.trust(
     o: Owner
     path: str
-    known: live.ProjectId
-) -> live.ProjectId needs { Host } fails { live.service.Failure } {
-    let bound: Option<live.ProjectId> = if known.is_empty() { .None } else { .Some(known.clone()) }
+    known: model.ProjectId
+) -> model.ProjectId needs { Host } fails { live.service.Failure } {
+    let bound: Option<model.ProjectId> = if known.is_empty() { .None } else { .Some(known.clone()) }
     let body = Trust { request_id: fresh_request()?, project_id: bound, path: path.clone(), trusted: true }
     let made = o.call<ProjectReceipt>(
         if known.is_empty() { "project.register" } else { "project.bind" }, std.json.encode(body)

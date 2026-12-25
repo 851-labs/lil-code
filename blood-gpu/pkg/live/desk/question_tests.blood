@@ -6,15 +6,15 @@ const ASKED: str = r#"{"pending":{"threadId":"t","turnId":"u2","questionId":"q",
 priv fn asking() -> live.link.Snapshot fails { std.json.Bad } {
     let p = live.sync.page(1, 2, .Some(1), "a")?
     p.thread.status = "waiting"
-    p.thread.turn_id = live.TurnId.new("u2")
+    p.thread.turn_id = model.TurnId.new("u2")
     p.turns[1].status = "waiting"
     let w = live.link.Snapshot {
         phase: .Ready, device_id: "d", commands: ["turn.cancel", live.sync.ANSWER, live.sync.SKIP]
         threads: [p.thread.clone()]
     }
-    w.transcripts.insert(live.ThreadId.new("t"), move p)
+    w.transcripts.insert(model.ThreadId.new("t"), move p)
     if std.json.decode<live.sync.Interaction>(ASKED)?.pending is .Some(q) {
-        w.questions.insert(live.ThreadId.new("t"), q)
+        w.questions.insert(model.ThreadId.new("t"), q)
     }
     w
 }
@@ -24,7 +24,7 @@ priv fn answer_to(id: str) -> model.workspace.ConversationRequest {
 
 test "a question can be answered without any access, until it expires" {
     let w = asking()?
-    let open = WindowScope { selected: live.ThreadId.new("t") }
+    let open = WindowScope { selected: model.ThreadId.new("t") }
     let s = w.show(open, 99)
     assert s.can_decide && s.can_stop && !s.can_send && s.notice.is_empty() && s.threads[0].status is .Question(q)
         && q.id == "q"
@@ -36,10 +36,10 @@ test "a question can be answered without any access, until it expires" {
 
 test "a question this build doesn’t understand can only be stopped or left alone" {
     let w = asking()?
-    let q = w.questions.get_cloned(live.ThreadId.new("t")) ?? return
+    let q = w.questions.get_cloned(model.ThreadId.new("t")) ?? return
     q.fields[0].options = []
-    w.questions.insert(live.ThreadId.new("t"), q)
-    let s = w.show(WindowScope { selected: live.ThreadId.new("t") }, 0)
+    w.questions.insert(model.ThreadId.new("t"), q)
+    let s = w.show(WindowScope { selected: model.ThreadId.new("t") }, 0)
     assert !s.can_decide && s.can_stop && s.notice.starts_with("This version can’t answer")
 }
 
@@ -48,11 +48,11 @@ priv fn be_asked(
     l: live.link.Link, id: str, answers: Vec<str>
 ) -> str needs { live.link.Bell } fails { live.service.Failure } {
     l.send(.Start {
-        ticket: 1, id: live.RequestId.new(id), start: live.sync.ThreadStart { agent: "fake" }, access: .None
+        ticket: 1, id: model.RequestId.new(id), start: live.sync.ThreadStart { agent: "fake" }, access: .None
         prompt: "question"
     })
     let .Conversation { result: .Ok(receipt), .. } = l.answer()? else { fail .Unreadable }
-    let thread = live.ThreadId.new(receipt.thread)
+    let thread = model.ThreadId.new(receipt.thread)
     l.open(live.link.Shown { threads: [thread.clone()] })
     let w = l.until() { w => w.questions.contains(thread) && w.thread(thread) is .Some(t) && t.state() is .Waiting }?
     let scope = WindowScope { selected: thread.clone() }

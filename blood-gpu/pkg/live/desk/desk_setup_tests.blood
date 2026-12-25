@@ -21,7 +21,7 @@ test "choosing a provider that is ready connects it in the window, which then go
     assert asked.errands.len() == 1 && asked.errands[0] is .Arrange { job: .ConnectTool(.Codex), .. }
     d.play(window, mut p, [])
     assert p.app.state.connecting_to == .Some(.Codex) && p.app.state.accepts_draft_edits() && !p.app.state.can_send
-    let _ = d.hear(.Setup { ticket: ticket_in(asked.errands), answer: .Connected(live.AccountId.new("home")) })
+    let _ = d.hear(.Setup { ticket: ticket_in(asked.errands), answer: .Connected(model.AccountId.new("home")) })
     d.play(window, mut p, [])
     assert p.app.state.account_id == "home" && !p.app.state.connecting() && p.app.drafts.input("").text == "unsent"
 }
@@ -39,7 +39,7 @@ test "a provider that isn’t installed opens the accounts panel" {
 test "an account that lost its key is billed again only after a review" {
     let (d, window, p) = seated([])?
     let lost = live.sync.AccountRecord {
-        account_id: live.AccountId.new("k"), name: "Codex API 1", agent: "codex", provider: "openai", auth: "apiKey"
+        account_id: model.AccountId.new("k"), name: "Codex API 1", agent: "codex", provider: "openai", auth: "apiKey"
         credential_status: "reauthenticationRequired"
     }
     let _ = d.hear(.Snapshot(live.link.Snapshot { agents: [CODEX], accounts: [lost], ..snapshot()? }))
@@ -116,7 +116,7 @@ test "the panel offers to stop a server only when that is possible" {
     })
     assert own[0] is .Panel(.OfferStop(_))
     // The first answer is stale by now.
-    assert d.hear(.Setup { ticket: ticket_in(first), answer: .Connected(live.AccountId.new("x")) }).0.is_empty()
+    assert d.hear(.Setup { ticket: ticket_in(first), answer: .Connected(model.AccountId.new("x")) }).0.is_empty()
     let stop = d.panel_stop()
     assert stop[0] is .Arrange { job: .StopServer { instance: "one", tools }, .. } && tools.len() == 1
     assert d.hear(.Setup { ticket: ticket_in(stop), answer: .Stopped }).0[0] is .Panel(.Stopped)
@@ -136,7 +136,7 @@ test "a panel that closes ends its sign-in, and leaves windows with an account a
 
     let _ = d.open_accounts(window, .None, false)
     let (_, asked) = d.panel_work(1, .Connect(choice))
-    let _ = d.hear(.Setup { ticket: ticket_in(asked), answer: .Connected(live.AccountId.new("home")) })
+    let _ = d.hear(.Setup { ticket: ticket_in(asked), answer: .Connected(model.AccountId.new("home")) })
     let p = Played { app: new_app() }
     d.play(window, mut p, [])
     assert p.app.state.account_id == "work"
