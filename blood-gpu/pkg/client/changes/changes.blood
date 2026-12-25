@@ -124,7 +124,7 @@ pub fn State.draw_with(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h:
     if seen > 76.0 { v.stack("title", ui.Box { w: .Fill, h: .Fixed(BAR), style: over }) { mut v => v.stack("words", ui.Box { w: .Fixed(seen - 76.0), h: .Fixed(18.0) }) { mut v => text(mut v, words, words, font, p.label, s.tips, s.notice) } } }
     if s.closes {
         let over = v.style(ui.Style { overlay: true, pad: ui.Insets { left: w - 48.0, top: BAR / 2.0 - 18.0, right: 0.0, bottom: 0.0 } })
-        v.stack("close", ui.Box { w: .Fill, h: .Fixed(BAR), style: over }) { mut v => kit.icon_button(mut v, "button", "Toggle inspector", "sidebar.right", kit.IconButton { role: .Ghost, side: 36.0, size: 15.0 }, p, .Close) }
+        v.stack("close", ui.Box { w: .Fill, h: .Fixed(BAR), style: over }) { mut v => kit.icon_button(mut v, "button", "Toggle inspector", "sidebar.right", kit.IconButton { role: .Ghost, side: 36.0, size: 15.0 }, kit.Palette { secondary: p.label, ..p }, .Close) }
     }
     v.end(move pane)
 }

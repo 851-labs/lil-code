@@ -36,7 +36,7 @@ pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
             text(mut v, "name", "Scrolling", 14.0, p.label, ui.FACE_SEMIBOLD)
             v.spacer("gap", .Fill, .Fixed(1.0))
             v.glass_panel("start", 80, ui.Box { w: .Fixed(36.0), h: .Fixed(36.0) }, 18.0) { mut v =>
-                kit.icon_button(mut v, "go", "To top", "arrow.up.to.line", kit.IconButton { role: .Ghost, side: 36.0, size: 15.0 }, p, .Go { key: page(), to: .Start })
+                kit.icon_button(mut v, "go", "To top", "arrow.up.to.line", kit.IconButton { role: .Ghost, side: 36.0, size: 15.0 }, kit.Palette { secondary: p.label, ..p }, .Go { key: page(), to: .Start })
             }
         }
     }

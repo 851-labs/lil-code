@@ -5,7 +5,7 @@ namespace kit.transcript
 /// The kit's symbol button, at a place in the open stack.
 fn icon_button(mut v: ui.View<Msg>, g: Ground, key: str, label: str, symbol: str, x: f32, y: f32, size: f32, tint: ui.Color, menu: bool, move msg: Msg) {
     let at = open_at(mut v, key, x, y)
-    kit.icon_button(mut v, "button", label, symbol, kit.IconButton { role: .Ghost, side: size, corner: 7.0, menu, bare: true }, kit.Palette { label: tint, ..g.p }, move msg)
+    kit.icon_button(mut v, "button", label, symbol, kit.IconButton { role: .Ghost, side: size, corner: 7.0, menu, bare: true }, kit.Palette { label: tint, secondary: tint, ..g.p }, move msg)
     kit.tip(mut v, "button", g.tips, label) { move m => .Tip(move m) }
     v.end(move at)
 }

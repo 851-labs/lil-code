@@ -83,7 +83,15 @@ priv fn Bench.click(mut b: Bench, x: f32, y: f32) { b.send(.Down { x, y }); b.fr
 priv fn Bench.key(mut b: Bench, key: ui.KeyIn) { b.send(.Key { key }); b.frame(1) }
 priv fn id(row: str, name: str) -> ui.Id { ui.key("page").child(row).child(name).child("touch") }
 
-/// The width of the first plate a control painted.
+/// How strong the fill of the first button is.
+priv fn Bench.fill(b: Bench) -> f32 {
+    let d = b.w.slab.v.decl
+    let .Some(node) = d.find(ui.key("page").child("0").child("go")) else { return -1.0 }
+    for m in d.paints { if m.node == node { return m.mark.fill.a } }
+    -1.0
+}
+
+/// The plate `nth` of a control.
 priv fn Bench.plate(b: Bench, row: str, name: str, nth: u64) -> ui.Rect {
     let d = b.w.slab.v.decl
     let .Some(node) = d.find(ui.key("page").child(row).child(name)) else { return ui.Rect.zero() }
@@ -92,20 +100,19 @@ priv fn Bench.plate(b: Bench, row: str, name: str, nth: u64) -> ui.Rect {
     ui.Rect.zero()
 }
 
-test "a press swells the button, a release sends once and the swell settles into silence" {
+test "a press darkens the button, a release sends once and the button settles into silence" {
     let b = bench(Prefs {})
-    let rest = b.plate("0", "go", 0)
+    let (rest, r) = (b.fill(), b.plate("0", "go", 0))
     b.send(.Move { x: 20.0, y: 12.0 })
     b.send(.Down { x: 20.0, y: 12.0 })
     b.frame(12)
-    let held = b.plate("0", "go", 0)
-    assert held.w > rest.w + 1.5 && b.s.presses == 0
+    assert b.fill() > rest + 0.08 && b.s.presses == 0
+    // AppKit's push buttons keep their size.
+    assert b.plate("0", "go", 0) == r
     b.send(.Up { x: 20.0, y: 12.0 })
     assert b.s.presses == 1
-    let least = held.w
-    for _ in 0..90 { b.frame(1); least = std.num.min<f32>(least, b.plate("0", "go", 0).w) }
-    assert least < rest.w - 0.05
-    assert b.plate("0", "go", 0) == rest
+    b.frame(90)
+    assert b.fill() == rest
     let quiet = b.sh.presented
     b.frame(10)
     assert b.sh.presented == quiet
@@ -113,16 +120,16 @@ test "a press swells the button, a release sends once and the swell settles into
 
 test "leaving a pressed button lets it up, and coming back presses it again" {
     let b = bench(Prefs {})
-    let rest = b.plate("0", "go", 0).w
+    let rest = b.fill()
     b.send(.Move { x: 20.0, y: 12.0 })
     b.send(.Down { x: 20.0, y: 12.0 })
     b.frame(20)
     b.send(.Move { x: 300.0, y: 280.0 })
     b.frame(80)
-    assert (b.plate("0", "go", 0).w - rest).abs() < 0.05
+    assert (b.fill() - rest).abs() < 0.005
     b.send(.Move { x: 20.0, y: 12.0 })
     b.frame(20)
-    assert b.plate("0", "go", 0).w > rest + 1.5
+    assert b.fill() > rest + 0.08
     b.send(.Move { x: 300.0, y: 280.0 })
     b.send(.Up { x: 300.0, y: 280.0 })
     assert b.s.presses == 0
@@ -193,15 +200,15 @@ test "a switch's thumb follows the pointer before it is let go" {
 
 test "a key shows its press for a moment, then the window rests" {
     let b = bench(Prefs {})
-    let rest = b.plate("0", "go", 0)
+    let rest = b.fill()
     b.key(.Tab)
     b.key(.Space)
     assert b.s.presses == 1
-    let widest = rest.w
-    for _ in 0..20 { b.frame(1); widest = std.num.max<f32>(widest, b.plate("0", "go", 0).w) }
-    assert widest > rest.w + 1.0
+    let most = rest
+    for _ in 0..20 { b.frame(1); most = std.num.max<f32>(most, b.fill()) }
+    assert most > rest + 0.05
     b.frame(100)
-    assert b.plate("0", "go", 0) == rest && b.w.eph.tap.is_none()
+    assert b.fill() == rest && b.w.eph.tap.is_none()
 }
 
 test "a click leaves the focus in the text field" {

@@ -95,7 +95,7 @@ priv fn unseen(mut v: ui.View<Msg>) -> ui.StyleId { v.style(ui.Style { color: .S
 /// A round glass button of the toolbar, like the app's ToolbarPanelButton.
 priv fn panel_button(key: str, id: u32, label: str, symbol: str, p: kit.Palette, mut v: ui.View<Msg>, move msg: Msg) {
     v.glass_panel(key, id, ui.Box { w: .Fixed(36.0), h: .Fixed(36.0) }, 18.0) { mut v =>
-        kit.icon_button(mut v, "press", label, symbol, kit.IconButton { role: .Ghost, side: 36.0, size: 16.0 }, p, move msg)
+        kit.icon_button(mut v, "press", label, symbol, kit.IconButton { role: .Ghost, side: 36.0, size: 16.0 }, kit.Palette { secondary: p.label, ..p }, move msg)
     }
 }
 

@@ -352,8 +352,8 @@ priv fn toolbar(s: State, p: kit.Palette, a: Spots, beside: bool, mut v: ui.View
     round("sidebar", GLASS + 1, if beside { "Hide sidebar" } else { "Show sidebar" }, "sidebar.left", ui.Rect.new(96.0, y, 36.0, 36.0), p, mut v, .Toggle(.Side))
     put(mut v, "actions", ui.Rect.new(actions, y, 66.0, 36.0), ui.Style {}) { mut v =>
         v.glass_panel("glass", GLASS + 2, ui.Box { w: .Fixed(66.0), h: .Fixed(36.0) }, 18.0) { mut v => v.stack("buttons", ui.Box { h: .Fill }) { mut v =>
-            put(mut v, "find", ui.Rect.new(2.0, 2.0, 32.0, 32.0), ui.Style {}) { mut v => kit.icon_button(mut v, "press", "Commands", "magnifyingglass", kit.IconButton { role: .Ghost, side: 32.0, size: 16.0, menu: true }, p, .Commands) }
-            put(mut v, "new", ui.Rect.new(32.0, 2.0, 32.0, 32.0), ui.Style {}) { mut v => kit.icon_button(mut v, "press", "New Thread", "square.and.pencil", kit.IconButton { role: .Ghost, side: 32.0, size: 16.0 }, p, .New) }
+            put(mut v, "find", ui.Rect.new(2.0, 2.0, 32.0, 32.0), ui.Style {}) { mut v => kit.icon_button(mut v, "press", "Commands", "magnifyingglass", kit.IconButton { role: .Ghost, side: 32.0, size: 16.0, menu: true }, kit.Palette { secondary: p.label, ..p }, .Commands) }
+            put(mut v, "new", ui.Rect.new(32.0, 2.0, 32.0, 32.0), ui.Style {}) { mut v => kit.icon_button(mut v, "press", "New Thread", "square.and.pencil", kit.IconButton { role: .Ghost, side: 32.0, size: 16.0 }, kit.Palette { secondary: p.label, ..p }, .New) }
         } }
     }
     // A new thread has no changes to show.
@@ -363,6 +363,6 @@ priv fn toolbar(s: State, p: kit.Palette, a: Spots, beside: bool, mut v: ui.View
 /// A round glass button of the toolbar.
 priv fn round(key: str, id: u32, name: str, symbol: str, r: ui.Rect, p: kit.Palette, mut v: ui.View<Msg>, move msg: Msg) {
     put(mut v, key, r, ui.Style {}) { mut v =>
-        v.glass_panel("glass", id, ui.Box { w: .Fixed(r.w), h: .Fixed(r.h) }, r.h / 2.0) { mut v => kit.icon_button(mut v, "press", name, symbol, kit.IconButton { role: .Ghost, side: r.h, size: 16.0 }, p, move msg) }
+        v.glass_panel("glass", id, ui.Box { w: .Fixed(r.w), h: .Fixed(r.h) }, r.h / 2.0) { mut v => kit.icon_button(mut v, "press", name, symbol, kit.IconButton { role: .Ghost, side: r.h, size: 16.0 }, kit.Palette { secondary: p.label, ..p }, move msg) }
     }
 }

@@ -260,7 +260,7 @@ pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
             panel(s, p, clear, mut v)
             v.row("bar", ui.Box { h: .Fixed(52.0), align: .Center, justify: .End, pad: ui.Insets { right: 12.0 } }) { mut v =>
                 v.glass_box("toggle", ui.GlassLook { id: 3, radius: 18.0 }, ui.Box { w: .Fixed(36.0), h: .Fixed(36.0) }) { mut v =>
-                    kit.icon_button(mut v, "press", "Inspector", "sidebar.right", kit.IconButton { role: .Ghost, side: 36.0, size: 15.0 }, p, .Inspector(!s.inspector))
+                    kit.icon_button(mut v, "press", "Inspector", "sidebar.right", kit.IconButton { role: .Ghost, side: 36.0, size: 15.0 }, kit.Palette { secondary: p.label, ..p }, .Inspector(!s.inspector))
                 }
             }
         }

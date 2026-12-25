@@ -24,8 +24,8 @@ fn symbol_width(name: str, pt: f32) -> f32 {
 }
 
 /// How far from the middle of its image AppKit draws a symbol, measured at the sizes the controls use.
-fn symbol_nudge(name: str, pt: f32) -> (f32, f32) {
-    let large = pt > 14.0
+fn symbol_nudge(name: str, pt: f32, weight: u8) -> (f32, f32) {
+    let large = pt > 14.0 || weight >= ui.SYMBOL_LARGE
     match name {
         "square.and.pencil" => (0.5, if large { -1.5 } else { -1.0 })
         "magnifyingglass" => if large { (0.0, -1.0) } else { (0.5, -0.5) }
@@ -34,14 +34,15 @@ fn symbol_nudge(name: str, pt: f32) -> (f32, f32) {
         "underline" => (0.5, 0.5)
         "sparkles" | "arrow.clockwise" => (0.0, -1.0)
         "arrow.counterclockwise" => (0.5, -1.0)
+        "stop.fill" => (0.5, -0.5)
         _ => (0.0, 0.0)
     }
 }
 
 /// An ornament: the symbol with the middle of its image at `x` across the open group and halfway down
-/// it. `weight` is 0 for regular and 1 for medium.
+/// it. `weight` is one of the `ui.SYMBOL_*`.
 fn symbol_at<Msg>(mut v: ui.View<Msg>, key: str, name: str, x: f32, pt: f32, weight: u8, ink: ui.Color) {
-    let (dx, dy) = symbol_nudge(name, pt)
+    let (dx, dy) = symbol_nudge(name, pt, weight)
     // Padding can't start left of the group, so near its edge the square is smaller. Above and below
     // it goes past a low group.
     let side = std.num.min<f32>(SYMBOL_ROOM, (x + dx) * 2.0)
