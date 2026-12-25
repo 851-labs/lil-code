@@ -21,7 +21,9 @@ pub fn start(variant: u64) -> State {
 pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { min_w: 256.0, max_w: 760.0 } }
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
-    v.scope("text", |move m: kit.transcript.Msg| -> Msg { .Text(move m) }) { mut v => let _ = s.text.draw_alone(p, mut v, "", area.w) }
+    let h: f32 = 0.0
+    v.scope("text", |move m: kit.transcript.Msg| -> Msg { .Text(move m) }) { mut v => h = s.text.draw_alone(p, mut v, "", area.w) }
+    pixelbook.on_a_point(mut v, h)
 }
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
