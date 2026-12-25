@@ -1,0 +1,55 @@
+/// The Combobox page, driven with the events a person makes.
+namespace pixelbook
+
+priv fn said(d: Desk, i: u64) -> str { d.s.page.sections[i].said.clone() }
+
+priv fn measures(variant: u64, mut v: ui.View<pixelbook.examples.combobox.Msg>) {
+    let look = kit.ComboPanel { glass: 1, prompt: ["Search branches…", "Search projects…", "Search hosts…"][variant - 2].clone() }
+    let size = kit.combo_size(mut v, pixelbook.examples.combobox.start(variant).menu(0).options, look)
+    // Widths depend on the Mac's fonts, which tests don't use.
+    assert size.h == pixelbook.examples.combobox.panel_size(variant).h
+}
+test "the lists by themselves are as tall as what is in them" {
+    for i in 2..5u64 {
+        let scene = ui.Scene.new<pixelbook.examples.combobox.Msg>(600.0, 600.0)
+        let shell = ui.FakeShell {}
+        let _ = scene.step_with(i, mut shell, ui.OutlineText {}, measures)
+    }
+}
+test "the pickers open, choose and give the keyboard back" {
+    let d = Desk.make("combobox")
+    d.click("Host")
+    d.wait(3)
+    assert d.scene.place_named("Search hosts…") is .Some(_)
+    d.press(.Down)
+    d.press(.Enter)
+    assert said(d, 0) == "main · Mac mini"
+    assert d.scene.focused() == list_keys()
+    d.click("Host")
+    d.kind("mac")
+    d.press(.Escape)
+    assert said(d, 0) == "main · Mac mini"
+    d.click("Branch")
+    d.kind("window")
+    d.press(.Enter)
+    assert said(d, 0) == "fix/window-restoration · Mac mini"
+    // Choosing it again says so once more.
+    d.click("Trailing")
+    d.press(.Up)
+    d.press(.Enter)
+    assert said(d, 1) == "Trailing · release"
+}
+test "a list in the page keeps its search until Escape" {
+    let d = Desk.make("combobox")
+    d.say(.Contents(.Pick("3")))
+    d.wait(4)
+    d.click("lil-code, Current value")
+    assert said(d, 3) == ""
+    d.click("lil-mux")
+    assert said(d, 3) == "lil-mux"
+    assert d.scene.place_named("lil-mux, Current value") is .Some(_)
+    assert d.scene.place_named("atlas") is .None
+    d.click("Search projects…")
+    d.press(.Escape)
+    assert d.scene.place_named("atlas") is .Some(_)
+}

@@ -271,6 +271,7 @@ fn Live.draw_over(l: Live, p: kit.Palette, mut v: ui.View<LiveMsg>) {
         .Composer(s) => v.scope(LIVE, |move m: pixelbook.examples.composer.Msg| -> LiveMsg { .Composer(move m) }) { mut v => pixelbook.examples.composer.draw_over(s, p, mut v) }
         .Context(s) => v.scope(LIVE, |move m: pixelbook.examples.context.Msg| -> LiveMsg { .Context(move m) }) { mut v => pixelbook.examples.context.draw_over(s, p, mut v) }
         .Panels(s) => v.scope(LIVE, |move m: pixelbook.examples.panels.Msg| -> LiveMsg { .Panels(move m) }) { mut v => pixelbook.examples.panels.draw_over(s, p, mut v) }
+        .Combobox(s) => v.scope(LIVE, |move m: pixelbook.examples.combobox.Msg| -> LiveMsg { .Combobox(move m) }) { mut v => pixelbook.examples.combobox.draw_over(s, p, mut v) }
         _ => {}
     }
 }
