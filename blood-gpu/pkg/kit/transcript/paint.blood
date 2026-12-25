@@ -1,0 +1,110 @@
+/// Draws laid out text: selection and chips below, then every run in its color.
+namespace kit.transcript
+
+/// What is the same for everything drawn in one frame.
+struct Ground {
+    p: kit.Palette
+    selection: Option<(Pos, Pos)>
+    select: ui.Color
+    now: u64
+    full: bool
+}
+
+/// Where a run has to sit so that its baseline lands on `base`.
+fn run_top(base: f32, size: f32, h: f32) -> f32 { base - (h + size * (ASCENT - DESCENT)) / 2.0 }
+
+/// Draws one stretch of text with its baseline at `base`.
+fn put_text<Msg>(mut v: ui.View<Msg>, value: str, x: f32, base: f32, w: f32, font: ui.Font, color: ui.Color) {
+    let h = std.f32.ceil(font.size_pt * 1.25)
+    let _ = v.paint_text(value, ui.PaintText { at: ui.Rect.new(x, run_top(base, font.size_pt, h), w + 6.0, h), color, font })
+}
+
+/// The bytes of the piece that are selected.
+priv fn chosen(g: Ground, row: u64, piece: Piece) -> Option<(u32, u32)> {
+    let .Some((a, b)) = g.selection else { return .None }
+    if row < a.row || row > b.row { return .None }
+    let from = if row == a.row { a.at } else { 0 }
+    let to = if row == b.row { b.at } else { std.u32.MAX }
+    if to <= piece.start && !(from < piece.start) || from > piece.end || to <= from || to < piece.start { return .None }
+    .Some((if from > piece.start { from - piece.start } else { 0 }, if to > piece.end { piece.end - piece.start + 1 } else { to - piece.start }))
+}
+
+/// Draws a body whose top left corner is at `x`, `y` of the open group, `low..high` of which can be seen.
+fn paint_body<Msg>(mut v: ui.View<Msg>, g: Ground, s: State, row: Row, index: u64, doc: Doc, b: Body, x: f32, y: f32, low: f32, high: f32) {
+    let piece = doc.pieces[b.piece]
+    let value = doc.piece_text(piece)
+    let picked = chosen(g, index, piece)
+    let from: u64 = if low > y { ((low - y) / b.pitch).to_u64() } else { 0 }
+    for l in from..b.lines {
+        let top = y + l.to_f32() * b.pitch
+        if top > high { return }
+        let line = b.text.lines[l]
+        // A line that is only half out from under an edge is half there.
+        let seen = std.num.clamp((b.until - b.y) / b.pitch - l.to_f32(), 0.0, 1.0)
+        let left = x + (b.w - line.w) * b.align
+        if picked is .Some((start, end)) { paint_selection(mut v, g, b, value, piece, line, l, start, end, left, x, top) }
+        for r in line.first.to_u64()..line.last.to_u64() {
+            let run = b.text.runs[r]
+            let span = piece.spans[run.span.to_u64()]
+            paint_run(mut v, g, s, row, index, b, value, piece, line, run, span, left, top, picked, seen)
+        }
+    }
+}
+
+priv fn paint_selection<Msg>(mut v: ui.View<Msg>, g: Ground, b: Body, value: str, piece: Piece, line: ui.RichLine, l: u64, start: u32, end: u32, left: f32, edge: f32, top: f32) {
+    if end <= line.start || start > line.end || start == end { return }
+    let a = if start <= line.start { left } else { left + v.rich_x(b.text, value, piece.spans, line, start) }
+    // A selection that goes on reaches the edge, as it does in a text view.
+    let on = end > line.end && (l + 1 < b.lines || end > piece.end - piece.start) && b.align == 0.0
+    let z = if on { std.f32.max(edge + b.w, left + line.w) } else if end >= line.end { left + line.w } else { left + v.rich_x(b.text, value, piece.spans, line, end) }
+    if z > a { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(a, top, z - a, b.pitch), fill: g.select }) }
+}
+
+priv fn paint_run<Msg>(mut v: ui.View<Msg>, g: Ground, s: State, row: Row, index: u64, b: Body, value: str, piece: Piece, line: ui.RichLine, run: ui.RichRun, span: ui.RichSpan, left: f32, top: f32, picked: Option<(u32, u32)>, seen: f32) {
+    let x = left + run.x
+    let base = top + b.baseline
+    let color = if seen < 1.0 { ink_of(span.mark).color(g.p).scale_alpha(seen) } else { ink_of(span.mark).color(g.p) }
+    let newest = row.births.len()
+    let start = piece.start + run.start
+    let end = piece.start + run.end
+    let settled = !g.full || newest == 0 || end <= row.births[0].end || row.births[newest - 1].at + FADE <= g.now
+    if span.mark & MARK_CHIP != 0 {
+        // The chip is as tall as the code font, whatever is around it.
+        let up = std.f32.ceil(kit.BODY * ASCENT)
+        let shade = if settled { seen } else { seen * shade_at(row, end - 1, g.now) }
+        let under = if picked is .Some((a, z)) && a <= run.start && z >= run.end { g.select } else { g.p.content }
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x - 2.0, std.f32.round(base) - up, run.w + 4.0, 16.0), fill: ui.Color.over_srgb(under, ui.Color.from_rgb(if g.p.dark { 0xFFFFFF } else { 0 }, 1.0), 0.09 * shade), radius: 5.0 })
+    }
+    if span.mark & MARK_STRIKE != 0 { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, std.f32.round(base) - 4.0, run.w, 1.0), fill: color }) }
+    if link_of(span.mark) is .Some(link) && s.hover == (Hover.Link { row: index, link }) {
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, std.f32.round(base) + 2.0, run.w, 1.0), fill: color })
+    }
+    if settled {
+        put_text(mut v, value[run.start.to_u64()..run.end.to_u64()], x, base, run.w, span.font, color)
+        return
+    }
+    // Cut the run where its words appeared, and fade each part in.
+    let at = start
+    for birth in row.births {
+        if birth.end <= at { continue }
+        let to = std.num.min(end, birth.end)
+        if birth.at <= g.now {
+            let shade = fade(birth.at, g.now)
+            let from = left + v.rich_x(b.text, value, piece.spans, line, at - piece.start)
+            put_text(mut v, value[(at - piece.start).to_u64()..(to - piece.start).to_u64()], from, base, run.w, span.font, color.scale_alpha(shade))
+        }
+        at = to
+        if at >= end { return }
+    }
+}
+
+/// How visible text that appeared at `at` is by `now`.
+fn fade(at: u64, now: u64) -> f32 {
+    if now <= at { return 0.0 }
+    let t = std.f32.min(1.0, (now - at).to_f32() / FADE.to_f32())
+    1.0 - (1.0 - t) * (1.0 - t)
+}
+priv fn shade_at(row: Row, at: u32, now: u64) -> f32 {
+    for b in row.births { if at < b.end { return fade(b.at, now) } }
+    1.0
+}

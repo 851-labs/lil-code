@@ -1,0 +1,559 @@
+/// Works out where everything in the window goes. A plan lives for one draw: it borrows the laid out
+/// paragraphs from the view, answers where a click landed, and gives them back.
+namespace kit.transcript
+
+/// One laid out piece of text.
+struct Body {
+    block: u64
+    piece: u64
+    key: u64
+    /// Its place in the row, and the room it has. `clip` cuts off code that is scrolled sideways.
+    x: f32
+    y: f32
+    w: f32
+    slide: f32 = 0.0
+    clip: bool = false
+    /// Below this nothing of it shows, while its section folds.
+    until: f32 = 1.0e9
+    pitch: f32
+    baseline: f32
+    align: f32 = 0.0
+    /// How many of its lines are written so far.
+    lines: u64
+    text: ui.RichText
+}
+fn Body.height(b: Body) -> f32 { b.lines.to_f32() * b.pitch }
+
+/// A panel around code.
+@derive(Copy) struct Panel { block: u64, body: u64, y: f32, h: f32, key: u64, wrapped: bool, most: f32 }
+/// Something that isn't text: a rule, or the line under a table's row.
+@derive(Copy) struct Mark { x: f32, y: f32, w: f32, h: f32, faint: bool = false }
+/// A line of work, and how far its children have opened. `y` is from the section it is in.
+@derive(Copy) struct Spot { line: u64, y: f32, h: f32, inside: f32 = 0.0, natural: f32 = 0.0, open: f32 = 0.0, first: u64 = 0, last: u64 = 0 }
+
+struct Shown {
+    row: u64
+    /// Its top in the window, with the space above it.
+    y: f32 = 0.0
+    gap: f32
+    h: f32 = 0.0
+    alpha: f32 = 1.0
+    /// It is still opening: nothing below its height may show.
+    cut: bool = false
+    /// Something in it is on its way to another height.
+    busy: bool = false
+    bodies: Vec<Body> = []
+    panels: Vec<Panel> = []
+    marks: Vec<Mark> = []
+    spots: Vec<Spot> = []
+    bubble: ui.Rect = ui.Rect.zero()
+    /// The document, when the row had none ready.
+    made: Option<Doc> = .None
+}
+
+/// The size the transcript is drawn at.
+@derive(Copy) struct Frame { w: f32, h: f32, x: f32, column: f32 }
+fn frame(w: f32, h: f32) -> Frame {
+    let column = std.f32.min(COLUMN, std.f32.max(120.0, w - GUTTER))
+    Frame { w, h, x: std.f32.floor((w - column) / 2.0), column }
+}
+
+struct Plan {
+    f: Frame
+    rows: Vec<Shown> = []
+    /// What motion and the rubber band add to every row's place, already in `y`.
+    shift: f32 = 0.0
+    band: f32 = 0.0
+    /// How far the window can still go, from where it is drawn.
+    up: f32 = 1.0e9
+    down: f32 = 1.0e9
+    /// The same from where it comes to rest.
+    rest_up: f32 = 1.0e9
+    rest_down: f32 = 1.0e9
+}
+
+/// Where the window is, for what an input wants to do with it.
+@derive(Copy) struct Place { from: Anchor, rest: Anchor, up: f32, down: f32, rest_up: f32, rest_down: f32, offset: f32, h: f32 }
+fn Plan.place(plan: Plan) -> Place {
+    let offset = plan.shift + plan.band
+    let rest: Anchor = if plan.rows.is_empty() { .End } else { .Row { row: plan.rows[0].row, within: offset - plan.rows[0].y } }
+    Place { from: plan.anchor(), rest, up: plan.up, down: plan.down, rest_up: plan.rest_up, rest_down: plan.rest_down, offset, h: plan.f.h }
+}
+
+fn Shown.doc(shown: Shown, s: State) -> view Doc {
+    if shown.made is .Some(d) { return d }
+    if s.rows[shown.row].doc is .Some(d) { return d }
+    s.nothing
+}
+
+fn mix(a: u64, b: u64) -> u64 { std.hash.mix64(a ^ std.hash.mix64(b)) }
+
+/// Takes a wrapped piece from the view, or wraps it.
+priv fn text_for<Msg>(mut v: ui.View<Msg>, doc: Doc, key: u64, piece: u64, width: f32) -> (u64, ui.RichText) {
+    let p = doc.pieces[piece]
+    let k = mix(mix(key, p.hash), width.to_bits().to_u64())
+    if v.take_rich(k) is .Some(t) { return (k, move t) }
+    let t = v.wrap_rich(doc.piece_text(p), p.spans, width)
+    (k, move t)
+}
+
+/// How many lines start before byte `limit` of the document.
+priv fn written(t: ui.RichText, start: u32, limit: u32) -> u64 {
+    if limit == std.u32.MAX { return t.lines.len() }
+    let n: u64 = 0
+    while n < t.lines.len() && (n == 0 || t.lines[n].start + start < limit) { n += 1 }
+    n
+}
+
+/// Lays out blocks `from..to` below `y`, and answers where they end. Text past `limit` has not appeared.
+priv fn lay_blocks<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, doc: Doc, from: u64, to: u64, x: f32, y: f32, w: f32, limit: u32) -> f32 {
+    let id = s.rows[shown.row].id
+    let at = y
+    for i in from..to {
+        let b = doc.blocks[i]
+        if i > from && b.first < b.last && doc.pieces[b.first].start >= limit { break }
+        // Panels start on whole points.
+        if b.before == 18.0 { at = std.f32.ceil(at) }
+        if i > from { at += b.before }
+        let key = mix(id, i)
+        match b.kind {
+            .Prose { size } => {
+                let (k, t) = text_for(mut v, doc, key, b.first, w - b.indent)
+                let lines = written(t, doc.pieces[b.first].start, limit)
+                let body = Body { block: i, piece: b.first, key: k, x: x + b.indent, y: at, w: w - b.indent, pitch: line_height(size), baseline: prose_baseline(size), lines, text: move t }
+                at += body.height()
+                shown.bodies.push(move body)
+            }
+            .Detail => {
+                let (k, t) = text_for(mut v, doc, key, b.first, w)
+                let lines = t.lines.len()
+                let body = Body { block: i, piece: b.first, key: k, x, y: at + 3.0, w, pitch: CODE_LINE, baseline: code_baseline(), lines, text: move t }
+                at += body.height() + 9.0
+                shown.bodies.push(move body)
+            }
+            .Code { .. } => { at = lay_code(mut v, s, mut shown, doc, i, key, x, at, w, limit) }
+            .Table { columns } => { at = lay_table(mut v, mut shown, doc, i, key, columns.view_of(), x, at, w, limit) }
+            .Rule => {
+                let line = line_height(kit.BODY)
+                // The line sits a little low in its paragraph.
+                at += 1.5
+                shown.marks.push(Mark { x: x + b.indent, y: std.f32.floor(at + line / 2.0), w: w - b.indent, h: 1.0 })
+                at += line
+            }
+        }
+    }
+    at
+}
+
+priv fn lay_code<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, doc: Doc, i: u64, key: u64, x: f32, y: f32, w: f32, limit: u32) -> f32 {
+    let b = doc.blocks[i]
+    let wrapped = s.wrapped.contains(key)
+    let room = w - 40.0
+    let (k, t) = text_for(mut v, doc, key, b.first, if wrapped { room } else { 1.0e8 })
+    let lines = written(t, doc.pieces[b.first].start, limit)
+    let most = std.f32.max(0.0, t.width - room)
+    let slide = std.f32.min(most, s.slid.lookup(key) ?? 0.0)
+    let body = Body { block: i, piece: b.first, key: k, x: x + 20.0, y: y + 48.0, w: room, slide, clip: true, pitch: CODE_LINE, baseline: code_baseline(), lines, text: move t }
+    let h = body.height() + 62.0
+    // Wrapping opens the panel. While the answer is written, the whole row opens instead.
+    let sprung = if !s.rows[shown.row].is_fresh(v.now_ns) && (wrapped || most > 0.0) { v.spring("code$key", h, ui.motion.REFLOW) } else { h }
+    if (sprung - h).abs() > 0.1 { shown.busy = true }
+    shown.panels.push(Panel { block: i, body: shown.bodies.len(), y, h: sprung, key, wrapped, most })
+    shown.bodies.push(move body)
+    y + sprung
+}
+
+/// The narrowest and the best width of each column, in pairs.
+priv fn measure_columns<Msg>(mut v: ui.View<Msg>, doc: Doc, b: Block, n: u64) -> ui.RichText {
+    let kept = ui.RichText { extra: Vec.filled(n * 2, 44.0) }
+    for c in 0..n { kept.extra[c * 2 + 1] = 80.0 }
+    for p in b.first..b.last {
+        let c = (p - b.first) % n
+        let piece = doc.pieces[p]
+        let value = doc.piece_text(piece)
+        let line = v.wrap_rich(value, piece.spans, 1.0e8)
+        if !line.exact { kept.exact = false }
+        let wide = std.f32.ceil(line.width) + 1.0
+        kept.extra[c * 2 + 1] = std.f32.max(kept.extra[c * 2 + 1], std.f32.min(COLUMN, wide))
+        let short = wide
+        if p >= b.first + n && value.contains(" ") {
+            // The longest word has to fit.
+            let words = v.wrap_rich(value, piece.spans, 1.0)
+            let longest: f32 = 0.0
+            for word in std.text.split_whitespace(value) { longest = std.f32.max(longest, v.measure_text(word, piece.spans[0].font)) }
+            if !words.exact { kept.exact = false }
+            short = std.f32.ceil(longest) + 2.0
+        }
+        kept.extra[c * 2] = std.f32.max(kept.extra[c * 2], std.f32.min(128.0, short))
+    }
+    move kept
+}
+
+/// Shares `width` between columns: everyone gets its narrowest width first, and what is left goes where
+/// it saves lines. Answers a width and the gap after it, in pairs.
+fn fit_columns(sizes: [f32], width: f32) -> Vec<f32> {
+    let n = sizes.len / 2
+    let spaces = (n - 1).to_f32()
+    let gaps = std.f32.min(22.0 * spaces, std.f32.floor(width * std.f32.min(0.03 * spaces, 0.18)))
+    let room = std.f32.max(1.0, std.f32.floor(width) - gaps)
+    let least: f32 = 0.0
+    let best: f32 = 0.0
+    for c in 0..n { least += sizes[c * 2]; best += sizes[c * 2 + 1] }
+    let out: Vec<f32> = []
+    for c in 0..n {
+        if c + 1 == n { out.push(room); out.push(0.0); break }
+        let left = (n - c).to_f32()
+        let gap = std.f32.ceil(gaps / (left - 1.0))
+        let low = sizes[c * 2]
+        let high = sizes[c * 2 + 1]
+        let size = if room >= best { high + (room - best) / left }
+            else if room <= least { low * room / least }
+            else { low + (high - low) * (room - least) / (best - least) }
+        let given = std.f32.max(1.0, std.f32.floor(size))
+        out.push(given)
+        out.push(gap)
+        gaps -= gap
+        room -= given
+        least -= low
+        best -= high
+    }
+    move out
+}
+
+priv fn lay_table<Msg>(mut v: ui.View<Msg>, mut shown: Shown, doc: Doc, i: u64, key: u64, columns: [text.CellAlignment], x: f32, y: f32, w: f32, limit: u32) -> f32 {
+    let b = doc.blocks[i]
+    let n = columns.len
+    if n == 0 { return y }
+    let hash = key
+    for p in b.first..b.last { hash = mix(hash, doc.pieces[p].hash) }
+    let sizes = match v.take_rich(hash) { .Some(t) => move t, .None => measure_columns(mut v, doc, b, n) }
+    let fit = fit_columns(sizes.extra.view_of(), w)
+    v.keep_rich(hash, move sizes)
+    let rows = (b.last - b.first) / n
+    let at = y
+    for r in 0..rows {
+        let first = b.first + r * n
+        if r > 0 && doc.pieces[first].start >= limit { break }
+        if r > 0 { at += 8.0 }
+        let left = x
+        let tall = line_height(kit.BODY)
+        for c in 0..n {
+            let width = fit[c * 2]
+            let (k, t) = text_for(mut v, doc, mix(key, first + c), first + c, width)
+            let align: f32 = match columns[c] { .Center => 0.5, .Right => 1.0, _ => 0.0 }
+            let lines = t.lines.len()
+            let body = Body { block: i, piece: first + c, key: k, x: left, y: at, w: width, pitch: line_height(kit.BODY), baseline: prose_baseline(kit.BODY), align, lines, text: move t }
+            tall = std.f32.max(tall, body.height())
+            shown.bodies.push(move body)
+            left += width + fit[c * 2 + 1]
+        }
+        // Rows are whole points tall.
+        at += std.f32.ceil(tall)
+        if r > 0 { at += 9.0 }
+        if r + 1 < rows { shown.marks.push(Mark { x, y: at, w, h: 1.0, faint: r > 0 }); at += 1.0 }
+    }
+    at
+}
+
+/// Lays out lines of work `from..to` and answers where they end. `after` is how indented the line above is.
+priv fn lay_lines<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, doc: Doc, from: u64, to: u64, base: f32, top: f32, w: f32, first_gap: bool) -> f32 {
+    let row = s.rows[shown.row]
+    let y: f32 = 0.0
+    let i = from
+    // How much of the line above was indented, while it folds.
+    let indented: f32 = if first_gap { -1.0 } else { 0.0 }
+    while i < to {
+        let line = row.lines[i]
+        if line.is_text() {
+            let detail = doc.blocks[line.first].kind is .Detail
+            if !detail { y += if i > from { 15.0 - 5.0 * std.f32.max(0.0, indented) } else if first_gap { 15.0 } else { 0.0 } }
+            let x = if detail { if line.child { 48.0 } else { 24.0 } } else { 0.0 }
+            let start = shown.bodies.len()
+            let end = lay_blocks(mut v, s, mut shown, doc, line.first, line.last, x, base + top + y, w - x, std.u32.MAX) - base - top
+            shown.spots.push(Spot { line: i, y, h: end - y, first: start, last: shown.bodies.len() })
+            y = end
+            indented = if detail { 1.0 } else { 0.0 }
+            i = line.end
+            continue
+        }
+        if i > from {
+            y += if line.child { 15.0 * (1.0 - std.f32.max(0.0, indented)) } else { 15.0 - 5.0 * std.f32.max(0.0, indented) }
+        } else if first_gap { y += if line.child { 5.0 } else { 15.0 } }
+        let h: f32 = if line.child { 33.0 } else { 23.0 }
+        let has = line.end > i + 1
+        let open = if has { v.spring("open${row.id}-$i", if line.open { 1.0 } else { 0.0 }, ui.motion.REFLOW) } else { 0.0 }
+        if has && (open - if line.open { 1.0 } else { 0.0 }).abs() > 0.001 { shown.busy = true }
+        let at = shown.spots.len()
+        shown.spots.push(Spot { line: i, y, h, open })
+        y += h
+        if open > 0.002 {
+            let first = shown.bodies.len()
+            let natural = lay_lines(mut v, s, mut shown, doc, i + 1, line.end, base + top, y, w, true)
+            shown.spots[at].inside = natural * open
+            shown.spots[at].natural = natural
+            shown.spots[at].first = first
+            shown.spots[at].last = shown.bodies.len()
+            let until = base + top + y + natural * open
+            for k in first..shown.bodies.len() { if shown.bodies[k].until > until { shown.bodies[k].until = until } }
+            y += natural * open
+            let last = row.lines[line.end - 1]
+            indented = if last.child || last.is_text() { open } else { 0.0 }
+        } else {
+            indented = 0.0
+        }
+        if line.child { indented = 1.0 }
+        i = line.end
+    }
+    y
+}
+
+/// Lays out one row. Its place in the window comes later.
+priv fn lay_row<Msg>(mut v: ui.View<Msg>, s: State, f: Frame, index: u64) -> Shown {
+    let row = s.rows[index]
+    let gap = if index == 0 { TOP + s.top } else { gap_between(s.rows[index - 1].shape, row.shape) }
+    let shown = Shown { row: index, gap }
+    let w = f.column
+    let made: Doc = if row.doc is .None { row.read() } else { Doc {} }
+    let inside: f32 = {
+        let doc = if row.doc is .Some(d) { d } else { made }
+        match row.shape {
+            .Prompt => lay_prompt(mut v, s, mut shown, doc, w)
+            .Reply => {
+                let limit = appeared(row, v.now_ns, v.springs.pref)
+                std.f32.max(23.0, std.f32.ceil(lay_blocks(mut v, s, mut shown, doc, 0, doc.blocks.len(), 0.0, 0.0, w, limit)))
+            }
+            .Work => lay_lines(mut v, s, mut shown, doc, 0, row.lines.len(), 0.0, 0.0, w, false)
+            .Actions => 26.0
+            .Status => 28.0
+        }
+    }
+    if row.doc is .None { shown.made = .Some(move made) }
+    if row.is_fresh(v.now_ns) {
+        let room = v.spring("live${row.id}", inside, ui.motion.REFLOW)
+        if (room - inside).abs() > 0.1 { shown.busy = true }
+        if room < inside { shown.cut_at(room) }
+        inside = room
+    }
+    shown.h = gap + inside
+    if row.grow is .Some(track) && v.springs.pref is .Full {
+        let open = track.sample(v.now_ns).x
+        if track.is_active(v.now_ns) { v.keep_moving() }
+        if open < 0.999 { shown.busy = true }
+        let natural = shown.h
+        shown.h = row.grow_from + (natural - row.grow_from) * open
+        if shown.h < natural - 0.1 { shown.cut_at(shown.h - gap) }
+        shown.alpha = std.num.clamp(open * 1.6 - 0.4, 0.0, 1.0)
+    }
+    move shown
+}
+
+/// Ends what is seen of the row at `room`. A panel or bubble there keeps its lower edge, so it opens
+/// like a drawer. Text is cut off.
+fn Shown.cut_at(mut shown: Shown, room: f32) {
+    shown.cut = true
+    for p in 0..shown.panels.len() {
+        let panel = shown.panels[p]
+        if panel.y + panel.h > room { shown.panels[p].h = std.f32.max(0.0, room - panel.y) }
+    }
+    for b in 0..shown.bodies.len() { if shown.bodies[b].until > room { shown.bodies[b].until = room } }
+    if shown.bubble.h > room { shown.bubble.h = std.f32.max(0.0, room) }
+}
+
+/// Whether a reply is being written, or was until a moment ago and still settles.
+fn Row.is_fresh(row: Row, now: u64) -> bool {
+    let n = row.births.len()
+    row.live || n > 0 && now < row.births[n - 1].at + 1_000_000_000
+}
+
+/// How much of a reply has appeared by now. New words wait for their moment.
+fn appeared(row: Row, now: u64, pref: ui.MotionPref) -> u32 {
+    let n = row.births.len()
+    if n == 0 || !(pref is .Full) || row.births[n - 1].at <= now { return std.u32.MAX }
+    let end: u32 = 0
+    for b in row.births { if b.at > now { break }; end = b.end }
+    std.num.max(end, 1)
+}
+
+priv fn lay_prompt<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, doc: Doc, w: f32) -> f32 {
+    let most = std.f32.floor(std.f32.min(0.9 * w, std.f32.max(0.7 * w, std.f32.min(w - 40.0, 412.0)))) - 32.0
+    let (k, t) = text_for(mut v, doc, s.rows[shown.row].id, 0, most)
+    let lines = t.lines.len()
+    let wide = std.f32.ceil(t.width)
+    let body = Body { block: 0, piece: 0, key: k, x: w - wide - 16.0, y: 6.0, w: wide + 1.0, pitch: line_height(kit.BODY), baseline: prose_baseline(kit.BODY), lines, text: move t }
+    let h = std.f32.ceil(body.height()) + 13.0
+    shown.bubble = ui.Rect.new(w - wide - 32.0, 0.0, wide + 32.0, h)
+    shown.bodies.push(move body)
+    h
+}
+
+fn Plan.make<Msg>(mut v: ui.View<Msg>, s: State, w: f32, h: f32) -> Plan {
+    let plan = Plan { f: frame(w, h) }
+    let n = s.rows.len()
+    if n == 0 { plan.up = 0.0; plan.down = 0.0; return move plan }
+    let full = v.springs.pref is .Full
+    if full && s.shift.is_active(v.now_ns) { v.keep_moving() }
+    if full { plan.shift = s.shift.sample(v.now_ns).x }
+    plan.band = 0.0 - ui.engine.band(s.over, 0.0, h)
+    let offset = plan.shift + plan.band
+    let low = 0.0 - BEYOND - offset
+    let high = h + BEYOND - offset
+    let floor = h - BOTTOM - s.bottom
+    match s.at {
+        .End => {
+            let last = lay_row(mut v, s, plan.f, n - 1)
+            last.y = floor - last.h
+            plan.rows.push(move last)
+        }
+        .Row { row, within } => {
+            let first = lay_row(mut v, s, plan.f, std.num.min(row, n - 1))
+            first.y = 0.0 - within
+            plan.rows.push(move first)
+        }
+    }
+    plan.fill_up(mut v, s, low)
+    plan.fill_down(mut v, s, high)
+    // The end never leaves the bottom, unless everything fits.
+    if plan.end_y(n) is .Some(end) && end < floor {
+        plan.slide(floor - end)
+        plan.fill_up(mut v, s, low)
+    }
+    if plan.rows[0].row == 0 && plan.rows[0].y > 0.0 {
+        plan.slide(0.0 - plan.rows[0].y)
+        plan.fill_down(mut v, s, high)
+    }
+    if plan.rows[0].row == 0 {
+        plan.rest_up = std.f32.max(0.0, 0.0 - plan.rows[0].y)
+        plan.up = std.f32.max(0.0, plan.rest_up - plan.shift)
+    }
+    if plan.end_y(n) is .Some(end) {
+        plan.rest_down = std.f32.max(0.0, end - floor)
+        plan.down = std.f32.max(0.0, plan.rest_down + plan.shift)
+    }
+    plan.slide(offset)
+    plan.drop_hidden(mut v, h)
+    move plan
+}
+priv fn Plan.slide(mut plan: Plan, by: f32) { for r in 0..plan.rows.len() { plan.rows[r].y += by } }
+/// Where the conversation ends, when that is near.
+priv fn Plan.end_y(plan: Plan, n: u64) -> Option<f32> {
+    let last = plan.rows[plan.rows.len() - 1]
+    if last.row + 1 == n { .Some(last.y + last.h) } else { .None }
+}
+priv fn Plan.fill_up<Msg>(mut plan: Plan, mut v: ui.View<Msg>, s: State, low: f32) {
+    if plan.rows[0].row == 0 || plan.rows[0].y <= low { return }
+    plan.rows.reverse()
+    loop {
+        let top = plan.rows.len() - 1
+        if plan.rows[top].row == 0 || plan.rows[top].y <= low { break }
+        let y = plan.rows[top].y
+        let above = lay_row(mut v, s, plan.f, plan.rows[top].row - 1)
+        above.y = y - above.h
+        plan.rows.push(move above)
+    }
+    plan.rows.reverse()
+}
+priv fn Plan.fill_down<Msg>(mut plan: Plan, mut v: ui.View<Msg>, s: State, high: f32) {
+    loop {
+        let last = plan.rows.len() - 1
+        let y = plan.rows[last].y + plan.rows[last].h
+        if plan.rows[last].row + 1 >= s.rows.len() || y >= high { return }
+        let next = lay_row(mut v, s, plan.f, plan.rows[last].row + 1)
+        next.y = y
+        plan.rows.push(move next)
+    }
+}
+/// A long scroll walks past rows that are not in the window at its end.
+priv fn Plan.drop_hidden<Msg>(mut plan: Plan, mut v: ui.View<Msg>, h: f32) {
+    let kept: Vec<Shown> = []
+    let all = std.mem.replace(mut plan.rows, [])
+    let n = all.len()
+    for shown in move all {
+        let seen = shown.y + shown.h > 0.0 - BEYOND && shown.y < h + BEYOND
+        if seen || n == 1 { kept.push(move shown) } else { shown.give_back(mut v) }
+    }
+    plan.rows = move kept
+}
+
+priv fn Shown.give_back<Msg>(move shown: Shown, mut v: ui.View<Msg>) {
+    let Shown { bodies, .. } = move shown
+    for b in move bodies { let Body { key, text, .. } = move b; v.keep_rich(key, move text) }
+}
+/// Returns every paragraph to the view, for the next draw.
+fn Plan.finish<Msg>(move plan: Plan, mut v: ui.View<Msg>) {
+    let Plan { rows, .. } = move plan
+    for shown in move rows { shown.give_back(mut v) }
+}
+
+/// Whether anything shown is still changing its height.
+fn Plan.is_busy(plan: Plan) -> bool {
+    for shown in plan.rows { if shown.busy { return true } }
+    false
+}
+
+/// The row at the top of the window, as something to hold on to. `up` and `down` count from there.
+fn Plan.anchor(plan: Plan) -> Anchor {
+    for shown in plan.rows {
+        let y = shown.y - plan.band
+        if y + shown.h > 0.0 { return .Row { row: shown.row, within: 0.0 - y } }
+    }
+    .End
+}
+
+/// The body under or nearest to a point, and the line of it.
+priv fn Plan.nearest(plan: Plan, x: f32, y: f32) -> Option<(u64, u64, u64)> {
+    let best: Option<(u64, u64, u64)> = .None
+    let score: f32 = 1.0e9
+    for r in 0..plan.rows.len() {
+        let shown = plan.rows[r]
+        // Rows far from the pointer cannot win.
+        let away = std.f32.max(0.0, std.f32.max(shown.y - y, y - shown.y - shown.h))
+        if away >= score { continue }
+        for i in 0..shown.bodies.len() {
+            let b = shown.bodies[i]
+            let top = shown.y + shown.gap + b.y
+            let left = plan.f.x + b.x
+            if b.lines == 0 || b.y > b.until { continue }
+            let dy = std.f32.max(0.0, std.f32.max(top - y, y - top - b.height()))
+            let dx = std.f32.max(0.0, std.f32.max(left - x, x - left - b.w))
+            let d = dy * 1000.0 + dx
+            if d < score {
+                score = d
+                let line = std.num.clamp((y - top) / b.pitch, 0.0, (b.lines - 1).to_f32())
+                best = .Some((r, i, line.to_u64()))
+            }
+        }
+    }
+    best
+}
+
+@derive(Copy) struct Hit { pos: Pos, over: Hover, code: Option<(u64, f32)> }
+
+/// What is at a point: the nearest place in the text, whether the point is right on it, and the code
+/// block that would scroll sideways there.
+fn Plan.hit<Msg>(plan: Plan, mut v: ui.View<Msg>, s: State, x: f32, y: f32) -> Option<Hit> {
+    let .Some((r, i, l)) = plan.nearest(x, y) else { return .None }
+    let shown = plan.rows[r]
+    let b = shown.bodies[i]
+    let doc = shown.doc(s)
+    let piece = doc.pieces[b.piece]
+    let line = b.text.lines[l]
+    let left = plan.f.x + b.x - b.slide + (b.w - line.w) * b.align
+    let value = doc.piece_text(piece)
+    let at = v.rich_offset(b.text, value, piece.spans, line, x - left)
+    let top = shown.y + shown.gap + b.y + l.to_f32() * b.pitch
+    let inside = y >= top && y < top + b.pitch && x >= left - 2.0 && x <= left + line.w + 2.0
+    let over: Hover = if inside { .Text } else { .Nothing }
+    if inside {
+        for run in line.first.to_u64()..line.last.to_u64() {
+            let piece_run = b.text.runs[run]
+            if x < left + piece_run.x || x >= left + piece_run.x + piece_run.w { continue }
+            if link_of(piece.spans[piece_run.span.to_u64()].mark) is .Some(link) { over = .Link { row: shown.row, link } }
+        }
+    }
+    let code: Option<(u64, f32)> = .None
+    for p in shown.panels {
+        let panel = shown.y + shown.gap + p.y
+        if y >= panel && y < panel + p.h && p.most > 0.0 { code = .Some((p.key, p.most)) }
+    }
+    .Some(Hit { pos: Pos { row: shown.row, at: piece.start + at }, over, code })
+}

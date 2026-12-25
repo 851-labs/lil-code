@@ -1,0 +1,168 @@
+/// The rows of a conversation, and what a person opened, wrapped or selected in them.
+namespace kit.transcript
+
+@derive(Copy, Eq, Show) pub enum Shape { Prompt, Reply, Work, Actions, Status }
+
+/// Work a person can open: a tool call, a group of them, or a whole turn. `detail` is what it printed and
+/// `note` is Markdown the agent wrote on the way.
+pub struct Step {
+    pub title: str = ""
+    pub symbol: str = ""
+    /// The file a "Read" row links to.
+    pub file: str = ""
+    pub detail: str = ""
+    pub note: str = ""
+    pub open: bool = false
+    pub steps: Vec<Step> = []
+}
+
+/// One line of work. Its children follow it, up to `end`.
+struct Line {
+    title: str
+    symbol: str
+    file: str = ""
+    open: bool = false
+    end: u64 = 0
+    /// Sits under a group, beside its rule.
+    child: bool = false
+    /// Blocks of the row's document, for a line that is text.
+    first: u64 = 0
+    last: u64 = 0
+}
+fn Line.is_text(l: Line) -> bool { l.last > l.first }
+
+/// Text up to byte `end` appeared at `at`, and fades in from there.
+@derive(Copy, Eq) struct Birth { end: u32, at: u64 }
+
+pub struct Row {
+    pub id: u64
+    pub shape: Shape
+    /// Markdown for a reply, plain text for a prompt, what the buttons under an answer copy.
+    pub source: str = ""
+    /// Made when the row comes near the window.
+    doc: Option<Doc> = .None
+    lines: Vec<Line> = []
+    /// Still being written.
+    live: bool = false
+    births: Vec<Birth> = []
+    /// Set while a new row opens up.
+    grow: Option<ui.motion.Track> = .None
+    /// The height it grows from, when it takes the place of another row.
+    grow_from: f32 = 0.0
+}
+
+pub fn Row.prompt(value: str) -> Row { Row { id: 0, shape: .Prompt, source: value.clone() } }
+pub fn Row.reply(markdown: str) -> Row { Row { id: 0, shape: .Reply, source: markdown.clone() } }
+pub fn Row.actions(copies: str) -> Row { Row { id: 0, shape: .Actions, source: copies.clone() } }
+pub fn Row.status(words: str) -> Row { Row { id: 0, shape: .Status, source: words.clone() } }
+pub fn Row.work(step: Step) -> Row {
+    let row = Row { id: 0, shape: .Work, source: step.title.clone() }
+    let doc = Doc {}
+    add_step(mut row.lines, mut doc, step, false)
+    row.doc = .Some(move doc)
+    move row
+}
+
+priv fn add_step(mut lines: Vec<Line>, mut doc: Doc, step: Step, child: bool) {
+    let me = lines.len()
+    // A step without a title is only its text.
+    if !step.title.is_empty() { lines.push(Line { title: step.title.clone(), symbol: step.symbol.clone(), file: step.file.clone(), open: step.open, child }) }
+    if !step.note.is_empty() {
+        let first = doc.blocks.len()
+        doc.add(Doc.markdown(step.note))
+        lines.push(Line { title: "", symbol: "", end: lines.len() + 1, first, last: doc.blocks.len() })
+    }
+    if !step.detail.is_empty() {
+        let first = doc.blocks.len()
+        doc.add_detail(step.detail)
+        lines.push(Line { title: "", symbol: "", end: lines.len() + 1, child, first, last: first + 1 })
+    }
+    // A turn's own steps line up with it. Those of a group sit beside its rule.
+    for next in step.steps { add_step(mut lines, mut doc, next, !step.symbol.is_empty()) }
+    if !step.title.is_empty() { lines[me].end = lines.len() }
+}
+
+/// The row's document. A row that was not prepared makes one on the spot.
+fn Row.read(row: Row) -> Doc {
+    match row.shape {
+        .Prompt => Doc.plain(row.source)
+        .Reply => Doc.markdown(row.source)
+        _ => Doc {}
+    }
+}
+fn Row.prepare(mut row: Row) { if row.doc is .None { row.doc = .Some(row.read()) } }
+
+/// How tall the row probably is, for the scroll bar.
+fn Row.guess(row: Row) -> f32 {
+    match row.shape {
+        .Prompt => 80.0
+        .Reply => 40.0 + (row.source.len() / 95).to_f32() * 23.0
+        .Work => 38.0
+        .Actions => 33.0
+        .Status => 43.0
+    }
+}
+
+/// A place in the conversation: a byte of a row's text.
+@derive(Copy, Eq, Show) pub struct Pos { pub row: u64, pub at: u32 }
+fn Pos.before(a: Pos, b: Pos) -> bool { a.row < b.row || a.row == b.row && a.at < b.at }
+
+@derive(Copy, Eq, Show) enum Unit { Char, Word, Paragraph }
+/// `from..to` is what the press took, so a drag by words keeps the whole first word.
+@derive(Copy, Eq) pub struct Selection { from: Pos, to: Pos, head: Pos, unit: Unit = .Char }
+
+/// Where the selection starts and ends, in reading order.
+pub fn Selection.ends(s: Selection) -> (Pos, Pos) {
+    if s.head.before(s.from) { (s.head, s.to) } else if s.to.before(s.head) { (s.from, s.head) } else { (s.from, s.to) }
+}
+pub fn Selection.is_empty(s: Selection) -> bool { let (a, b) = s.ends(); a == b }
+
+/// The part of `value` a double or triple click at `at` takes.
+fn unit_range(value: str, at: u32, unit: Unit) -> (u32, u32) {
+    let b: [u8] = value
+    let i = std.num.min(at.to_u64(), b.len)
+    if unit is .Char || b.len == 0 { return (at, at) }
+    if i == b.len { i = scalar_before(b, i) }
+    let start = i
+    let end = i
+    if unit is .Paragraph {
+        while start > 0 && b[start - 1] != 10 { start -= 1 }
+        while end < b.len && b[end] != 10 { end += 1 }
+        return (start.to_u32(), end.to_u32())
+    }
+    let kind = class_at(value, i)
+    while start > 0 {
+        let before = scalar_before(b, start)
+        if class_at(value, before) != kind { break }
+        start = before
+    }
+    while end < b.len && class_at(value, end) == kind { end += std.text.scalar_len(b[end]) }
+    (start.to_u32(), end.to_u32())
+}
+priv fn scalar_before(b: [u8], at: u64) -> u64 {
+    let i = at
+    while i > 0 { i -= 1; if b[i] & 0xc0 != 0x80 { break } }
+    i
+}
+/// 0 for what makes words, 1 for spaces, 2 for a line's end, 3 for punctuation. An apostrophe between
+/// letters belongs to its word.
+priv fn class_at(value: str, i: u64) -> u8 {
+    let c = std.text.scalar_at(value, i)
+    if c != 0x27 && c != 0x2019 { return class_of(c) }
+    let b: [u8] = value
+    let next = i + std.text.scalar_len(b[i])
+    if i > 0 && next < b.len && class_of(std.text.scalar_at(value, scalar_before(b, i))) == 0 && class_of(std.text.scalar_at(value, next)) == 0 { 0 } else { 3 }
+}
+priv fn class_of(c: u32) -> u8 {
+    if c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 || c == 95 { return 0 }
+    if c == 10 { return 2 }
+    if c == 32 || c == 9 || c == 0xA0 || c >= 0x2000 && c <= 0x200A || c == 0x202F || c == 0x3000 { return 1 }
+    if c < 0x80 { return 3 }
+    // Signs of Latin 1, general punctuation without the joiners of emoji and scripts, arrows and
+    // boxes, and the marks of East Asian text.
+    if c < 0xC0 && c != 0xAA && c != 0xB5 && c != 0xBA || c == 0xD7 || c == 0xF7 { return 3 }
+    if c >= 0x2010 && c <= 0x205E || c >= 0x2190 && c <= 0x25FF { return 3 }
+    if c >= 0x3001 && c <= 0x3003 || c >= 0x3008 && c <= 0x3011 || c >= 0x3014 && c <= 0x301F { return 3 }
+    if c >= 0xFF01 && c <= 0xFF0F || c >= 0xFF1A && c <= 0xFF20 { return 3 }
+    0
+}

@@ -110,6 +110,7 @@ pub fn main() -> u8 {
         }
         // F12 starts the page's script, where it has one.
         for arg in args { if arg == "--demo" { let _ = sh.post_event(ui.engine.EV_KEY, 0u32, ui.engine.HOST_KEY_F12, 0) } }
+        for i in 0..args.len() { if args[i] == "--demo" && i + 1 < args.len() { for d in 0..pixelbook.transcript.DEMOS.len { if pixelbook.transcript.DEMOS[d] == args[i + 1] { scene.later.push(ui.engine.Later { due_ns: 0, msg: .Transcript(.Demo(d)) }) } } } }
         sh.run_with(mut scene, mut s, 16, draw, on)
         0
     }

@@ -290,7 +290,8 @@ priv fn holds_right(cp: u32) -> bool {
 priv fn is_blank(cp: u32) -> bool { cp == ' ' || cp == '\t' || cp == 0x3000u32 }
 
 /// Whether a line may end between the graphemes starting with `a` and `b`.
-priv fn breaks_between(a: u32, b: u32) -> bool {
+@budget(max_heap_allocs: 0)
+fn breaks_between(a: u32, b: u32) -> bool {
     if is_blank(b) { return false }
     if is_blank(a) { return true }
     if holds_left(b) || holds_right(a) { return false }

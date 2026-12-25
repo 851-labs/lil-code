@@ -57,6 +57,10 @@ pub struct View<Msg> {
     probe_target_seen: bool = false
     /// Lazily allocated cache of host single-line text widths resolved between draw passes.
     priv measure: ui.engine.TextMeasureCache = ui.engine.TextMeasureCache.empty()
+    /// The pointer over the window. Internal: set it with `View.pointer`.
+    cursor: ui.PointerCursor = .Default
+    /// Messages to send once this draw is on screen. Internal: add one with `View.tell`.
+    told: Vec<Msg> = []
     vw: f32
     vh: f32
     /// The present time of the frame being declared, which a canvas painter sees as `Ctx.t_ns`.
@@ -194,6 +198,8 @@ pub fn View.begin<Msg>(mut v: ui.View<Msg>) {
     v.scopes.clear()
     v.hover_trail.clear()
     v.hovered = ui.Id.none()
+    v.cursor = .Default
+    v.told.clear()
     v.reads_viewport = false
     v.reads_hover = false
     v.reads_touch = false
@@ -1172,6 +1178,7 @@ priv fn scope_enter<Msg, Child>(mut v: ui.View<Msg>, key: str, start_open: u64, 
         probe_prune: child_probe_prune
         probe_target_seen: false
         measure: std.mem.replace(mut v.measure, ui.engine.TextMeasureCache.empty())
+        cursor: v.cursor
         vw: v.vw
         vh: v.vh
         now_ns: v.now_ns
@@ -1228,6 +1235,7 @@ priv fn scope_restore_buffers<Msg, Child>(
         v.probe_trail = std.mem.replace(mut child.probe_trail, [])
     }
     v.measure = std.mem.replace(mut child.measure, ui.engine.TextMeasureCache.empty())
+    v.cursor = child.cursor
     v.reads_viewport = v.reads_viewport || child.reads_viewport
     v.reads_hover = v.reads_hover || child.reads_hover
     v.reads_touch = v.reads_touch || child.reads_touch
@@ -1380,6 +1388,8 @@ pub fn View.scope<Msg, Child>(
     require_scope_closed(child.open.len(), start_open, child.memo.stack.len(), child.scopes.len(), start_scopes + 1)
     let child_msgs = move child.msgs
     child.msgs = []
+    let child_told = move child.told
+    child.told = []
     let child_reply = move child.reply
     child.reply = .None
     let child_consumed = child.request_consumed
@@ -1397,8 +1407,11 @@ pub fn View.scope<Msg, Child>(
             has_reply = true
         }
     }
+    // What it tells lines up behind, so one loop maps everything.
+    let told_count = child_told.len()
+    child_msgs.append_move(move child_told)
     if !child_msgs.is_empty() {
-        let msg_count = if has_reply { child_msgs.len() - 1 } else { child_msgs.len() }
+        let msg_count = child_msgs.len() - told_count - if has_reply { 1 } else { 0 }
         if msg_count > 0 {
             require_msg_count(msg_base, msg_count)
             let base_u32 = msg_base.to_u32()
@@ -1412,6 +1425,8 @@ pub fn View.scope<Msg, Child>(
             let wrapped = wrap(move cm)
             if has_reply && i == msg_count {
                 v.reply = .Some(move wrapped)
+            } else if i >= msg_count {
+                v.told.push(move wrapped)
             } else {
                 v.msgs.push(move wrapped)
             }

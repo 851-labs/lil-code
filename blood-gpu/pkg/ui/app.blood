@@ -66,6 +66,10 @@ pub struct Cmds<Msg> {
     ask_msgs: Vec<Msg> = []
     /// The paths of the file panel that sent the current message.
     answers: Vec<str> = []
+    /// Text for the clipboard. Internal: set it with `Cmds.copy_text`.
+    copied: str = ""
+    /// When this turn runs. Internal: read it with `Cmds.now`.
+    now_ns: u64 = 0u64
 }
 
 /// Create an empty command sink without allocating.
@@ -157,8 +161,10 @@ pub fn Cmds.fullscreen<Msg>(mut c: ui.Cmds<Msg>) {
 pub fn Cmds.scope<Msg, Child, R>(mut c: ui.Cmds<Msg>, wrap: |move Child| -> Msg, body: |mut ui.Cmds<Child>| -> R) -> R {
     let child = ui.Cmds.new<Child>()
     child.answers = std.mem.replace(mut c.answers, [])
+    child.now_ns = c.now_ns
     let out = body(mut child)
     c.answers = std.mem.replace(mut child.answers, [])
+    if !child.copied.is_empty() { c.copied = std.mem.replace(mut child.copied, "") }
     if !child.is_empty() {
         let base_len = c.items.len()
         let done = false

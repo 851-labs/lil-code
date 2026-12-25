@@ -1317,6 +1317,14 @@ priv fn sync_scene_hover_sidecars<Msg>(mut w: ui.Scene<Msg>) {
     }
 }
 
+/// Queues what the draw now on screen told (`View.tell`).
+priv fn send_told<Msg>(mut w: ui.Scene<Msg>) {
+    while !w.slab.v.told.is_empty() {
+        let msg = try { w.slab.v.told.remove(0)? } catch { NotFound {} => { return } }
+        w.later.push(ui.engine.Later<Msg> { due_ns: w.now_ns, msg: move msg })
+    }
+}
+
 priv fn Scene.step_finish_ops<Msg, S: ui.engine.Backend, T: ui.engine.TextSystem>(
     mut w: ui.Scene<Msg>,
     mut shell: S,
@@ -1514,6 +1522,7 @@ priv fn Scene.step_finish_ops<Msg, S: ui.engine.Backend, T: ui.engine.TextSystem
         w.motion.sweep(w.now_ns)
         w.shown_ns = w.now_ns
     }
+    send_told(mut w)
     w.frames = w.frames + 1
     w.last_step_frames = w.frames
     kind
@@ -1636,6 +1645,7 @@ fn dispatch_prepare<Msg>(mut w: ui.Scene<Msg>) -> ui.Cmds<Msg> {
     let sink = move w.cmd_buf
     w.cmd_buf = ui.Cmds.new<Msg>()
     sink.answers = std.mem.replace(mut w.menus.answers, [])
+    sink.now_ns = w.now_ns
     sink
 }
 
@@ -1643,6 +1653,10 @@ fn dispatch_prepare<Msg>(mut w: ui.Scene<Msg>) -> ui.Cmds<Msg> {
 /// and prepares `w.draft` for `draw(app, mut w.draft)`.
 fn dispatch_commit<Msg>(mut w: ui.Scene<Msg>, move sink: ui.Cmds<Msg>) {
     ui.engine.take_asks(mut w, mut sink)
+    if !sink.copied.is_empty() {
+        w.clipboard = std.mem.replace(mut sink.copied, "")
+        w.clipboard_dirty = true
+    }
     drain_sink(mut sink, mut w.cmd_pending)
     w.cmd_buf = move sink
     begin_draft(mut w)

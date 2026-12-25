@@ -99,6 +99,8 @@ _Static_assert(MAX_CLIPS == UI_CLIP_CAP, "MAX_CLIPS must match ui_clips.h UI_CLI
 #define FACE_MONO         4
 #define FACE_LIGHT        5
 #define FACE_TABULAR_MONO 6
+#define FACE_ITALIC       7
+#define FACE_BOLD_ITALIC 8
 #define FACE_USER         16
 #define FACE_SLOTS        256
 
@@ -1006,6 +1008,12 @@ static CTFontRef get_font_locked(UiMetal *m, uint16_t size_milli, uint8_t face) 
         base = CTFontCreateUIFontForLanguage(kCTFontUIFontSystem, pt, NULL);
         base = with_tabular_digits(base, pt);
         if (!base) base = CTFontCreateUIFontForLanguage(kCTFontUIFontUserFixedPitch, pt, NULL);
+    } else if (face == FACE_ITALIC || face == FACE_BOLD_ITALIC) {
+        system_face = true;
+        base = CTFontCreateUIFontForLanguage(kCTFontUIFontSystem, pt, NULL);
+        base = with_weight(base, pt, face == FACE_ITALIC ? 0 : 3);
+        CTFontRef lean = base ? CTFontCreateCopyWithSymbolicTraits(base, pt, NULL, kCTFontItalicTrait, kCTFontItalicTrait) : NULL;
+        if (lean) { CFRelease(base); base = lean; }
     } else {
         system_face = true;
         base = CTFontCreateUIFontForLanguage(kCTFontUIFontSystem, pt, NULL);
