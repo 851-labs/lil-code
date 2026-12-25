@@ -42,7 +42,7 @@ priv fn State.text(s: State, i: u64) -> str {
 
 pub fn example(s: State) -> pixelbook.Example<Msg> {
     let items = ""
-    for i in 0..4 { items.push("    (\"${ICONS[i]}\", \"${s.text(i)}\", \"${LABELS[i]}\"),\n") }
+    for i in 0..4 { items.push("    (\"${ICONS[i].name()}\", \"${s.text(i)}\", \"${LABELS[i]}\"),\n") }
     pixelbook.Example {
         min_w: 180.0, max_w: 226.0, height: .Is(36.0), note: NOTES[s.variant].clone()
         source: .Some(pixelbook.Source { text: "let items = [\n$items$SOURCE" })
