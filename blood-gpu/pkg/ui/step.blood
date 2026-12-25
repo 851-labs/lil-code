@@ -238,6 +238,8 @@ pub struct Scene<Msg> {
     priv drag_cleared_leave_target: Option<ui.engine.InputTarget> = .None
     /// The native menus and dialogs that are open (`menu_host.blood`).
     menus: ui.engine.MenuDesk<Msg>
+    /// What another app drags over the window (`drop.blood`).
+    drops: ui.engine.DropDesk = ui.engine.DropDesk {}
 }
 
 /// A window of `vw` by `vh` with room for `cap` live nodes (and `cap` simultaneous ghosts);
@@ -627,7 +629,7 @@ priv fn prepare_build_view<Msg>(mut w: Scene<Msg>) -> bool {
     let measure_dropped = w.staged_measure_dropped
     w.staged_measure_dropped = false
     if w.staged && !measure_dropped && w.draft.now_ns == w.now_ns && w.draft.vw == w.slab.v.vw && w.draft.vh == w.slab.v.vh
-        && (!w.draft.reads_hover || w.draft.hovered == w.eph.hover) && w.draft.menu_owner == w.menus.owner && w.draft.decl.places == w.places && !w.draft.touch_stale(w.eph)
+        && (!w.draft.reads_hover || w.draft.hovered == w.eph.hover) && w.draft.menu_owner == w.menus.owner && w.draft.drop_owner == w.drops.over && w.draft.decl.places == w.places && !w.draft.touch_stale(w.eph)
         && !w.draft.measure_stale() && !(w.draft.springs.moving && w.draft.springs.pref != w.motion.pref) {
         swap_draw_target(mut w)
         w.staged = false
@@ -652,6 +654,7 @@ priv fn prepare_build_view<Msg>(mut w: Scene<Msg>) -> bool {
         w.slab.v.window = w.routing.window
         w.slab.v.now_ns = w.now_ns
         w.slab.v.menu_owner = w.menus.owner
+        w.slab.v.drop_owner = w.drops.over
         w.slab.v.decl.places = w.places.clone()
         w.slab.v.decl.focus_trail = move trail
         w.slab.v.decl.pointer_x = w.eph.pointer_x
@@ -718,6 +721,7 @@ fn begin_draft<Msg>(mut w: Scene<Msg>) {
     w.draft.look = w.slab.v.look
     w.draft.decl.ink = w.slab.v.decl.ink
     w.draft.menu_owner = w.menus.owner
+    w.draft.drop_owner = w.drops.over
     w.draft.decl.places = w.places.clone()
     w.draft.decl.focus_trail = ui.trail_of(w.slab.v.decl, w.eph.focus)
     w.draft.decl.pointer_x = w.eph.pointer_x
@@ -846,6 +850,7 @@ priv fn begin_probe_draw<Msg>(mut w: Scene<Msg>, target: ui.Id, include_self: bo
     w.draft.look = w.slab.v.look
     w.draft.decl.ink = w.slab.v.decl.ink
     w.draft.menu_owner = w.menus.owner
+    w.draft.drop_owner = w.drops.over
     w.draft.decl.places = w.places.clone()
     w.draft.decl.focus_trail = ui.trail_of(w.slab.v.decl, w.eph.focus)
     w.draft.decl.pointer_x = w.eph.pointer_x
@@ -1796,6 +1801,7 @@ priv enum ProbeRole {
     DownLeft { grip: InputGrip, x: f32, y: f32 }
     DownOther { grip: InputGrip, x: f32, y: f32 }
     MoveCaptured
+    DropOver { at: DropOffer }
     Ancestor { target: InputTarget, leaving: bool }
     MoveLeave
     MoveHover { target: InputTarget, x: f32, y: f32 }
@@ -2393,6 +2399,7 @@ priv fn finish_or_continue_input<Msg: std.Clone>(mut d: InputDriver, mut w: ui.S
     if w.quit {
         return finish_focus_or_pending(mut d, mut w)
     }
+    if next_drop_leave(mut d, mut w) is .Some(p) { return .Some(move p) }
     if start_next_leave_probe(mut d, mut w) is .Some(p) {
         return .Some(move p)
     }
@@ -3244,6 +3251,17 @@ fn InputDriver.after_draw<Msg: std.Clone>(mut d: InputDriver, mut w: ui.Scene<Ms
                     if reply is .Some(msg) {
                         d.phase = .AfterDraw
                         return .On { msg: move msg }
+                    }
+                }
+                .DropOver { at } => {
+                    if handled {
+                        drop_goes_to(mut w, at.id)
+                        if reply is .Some(msg) {
+                            d.phase = .AfterDraw
+                            return .On { msg: move msg }
+                        }
+                    } else if next_drop_offer(mut d, mut w, at.x, at.y, at.node) is .Some(p) {
+                        return p
                     }
                 }
                 .MoveLeave => {

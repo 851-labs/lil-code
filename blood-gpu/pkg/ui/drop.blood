@@ -1,0 +1,206 @@
+/// Files and pictures from other apps: dropped on a node with `View.on_drop`, or pasted into an editor as
+/// `InputKind.PasteItems`. The host is `mac/drag_mac.inc`. It reads only what the person dropped or pasted.
+///
+///     v.col("composer", box) { mut v => … }
+///     v.on_drop { move e =>
+///         match e.phase {
+///             .Enter | .Move => .Take                  // or .Pass, and the drag springs back
+///             .Land => .Send(.Attach(e.items))
+///             .Leave => .Pass
+///         }
+///     }
+namespace ui
+
+@derive(Copy, Eq, Show)
+pub enum ParcelKind { Image, Text, Folder, Other }
+
+@derive(Copy, Eq, Show)
+pub enum ParcelState {
+    /// Still over the window. Only its name and kind are known.
+    Listed
+    Ready
+    /// Larger than the host reads.
+    TooLarge
+    /// It is gone, not allowed, damaged, or not on this Mac yet.
+    Unreadable
+}
+
+/// One file or picture that came from another app.
+@derive(Eq, Show)
+pub struct Parcel {
+    pub kind: ui.ParcelKind
+    pub state: ui.ParcelState = ui.ParcelState.Ready
+    /// `file:` and a path, or `held:` and a number for a picture that has no file. `ui.Picture` draws
+    /// both. Give a held one back with `Cmds.release_parcel`.
+    pub source: str
+    /// The name of the file. A picture without one has no name.
+    pub name: str = ""
+    pub bytes: u64 = 0
+    /// In pixels, for a picture.
+    pub width: u32 = 0
+    pub height: u32 = 0
+}
+
+@derive(Copy, Eq, Show)
+pub enum DropPhase {
+    /// The drag came over the node, or the node took it for the first time.
+    Enter
+    Move
+    /// It left, or another node took it.
+    Leave
+    /// The person let go. The items are read now.
+    Land
+}
+
+pub struct DropEvent {
+    pub phase: ui.DropPhase
+    pub items: Vec<ui.Parcel>
+    /// In points from the top left of `rect`, the node.
+    pub x: f32
+    pub y: f32
+    pub rect: ui.Rect
+}
+
+/// Lets the person drop files and pictures on the node just closed. `Send` and `Take` accept the drag where it
+/// is. `Pass` leaves it to the node below, and where no node accepts it the drag springs back.
+@inline
+pub fn View.on_drop<Msg>(mut v: ui.View<Msg>, send: |move ui.DropEvent| -> ui.Reply<Msg>) {
+    if !ui.engine.mark_drop_last(mut v) { return }
+    let .Some(ev) = ui.engine.take_drop_event(mut v) else { return }
+    match send(move ev) {
+        .Send(msg) | .Menu(msg) => {
+            v.reply = .Some(move msg)
+            v.input_reply = ui.engine.INPUT_REPLY_SEND
+        }
+        .Take => { v.input_reply = ui.engine.INPUT_REPLY_TAKE }
+        .Pass => { v.input_reply = ui.engine.INPUT_REPLY_PASS }
+    }
+}
+
+/// Whether node `id` would take the drag that is over the window, so it can light up.
+pub fn View.drop_over<Msg>(mut v: ui.View<Msg>, id: ui.Id) -> bool {
+    // It changes without a message, so a memo must not keep the answer.
+    v.memo_poisoned = true
+    !id.is_none() && v.drop_owner == id
+}
+
+/// Says what the next drop event carries, as the host does. For tests.
+pub fn Scene.carry<Msg>(mut w: ui.Scene<Msg>, move items: Vec<ui.Parcel>) { w.drops.items = move items }
+
+namespace ui.engine
+
+/// Something from another app is over the window or was dropped on it: `mods` = `DROP_*`, `a` and `b` = where.
+pub const EV_DROP: u32 = 22u32
+pub const DROP_OVER: u32 = 1u32
+pub const DROP_LEAVE: u32 = 2u32
+pub const DROP_LAND: u32 = 3u32
+
+/// The drag over one window.
+struct DropDesk {
+    items: Vec<ui.Parcel> = []
+    /// The node that takes it.
+    over: ui.Id = ui.Id.none()
+    /// Another node took it from this one, which hears about it next.
+    left: ui.Id = ui.Id.none()
+}
+
+/// A node that the drag is offered to. Those above it passed.
+@derive(Copy, Eq)
+struct DropOffer { id: ui.Id, node: u32, x: f32, y: f32 }
+
+fn mark_drop_last<Msg>(mut v: ui.View<Msg>) -> bool {
+    if v.last_closed == ui.NO_NODE { return false }
+    let ix = v.last_closed.to_u64()
+    if ix < v.msg_floor || ix >= v.decl.len() || v.decl.id[ix].is_none() { return false }
+    insert_mark_sorted(mut v.decl, Mark { node: v.last_closed, takes_drop: true, flags: 0u8, value_at: 0u32, value_len: 0u32 })
+    v.memo_edit(ix)
+    true
+}
+
+fn take_drop_event<Msg>(mut v: ui.View<Msg>) -> Option<ui.DropEvent> {
+    let .Some(req) = v.input_request else { return .None }
+    if !(req.event.kind is .Drop { .. }) || v.decl.id[v.last_closed.to_u64()].bits != req.key { return .None }
+    let .Some(taken) = std.mem.replace(mut v.input_request, .None) else { return .None }
+    v.request_consumed = true
+    let ui.InputEvent { kind, x, y, rect, .. } = taken.event
+    match move kind {
+        .Drop { phase, items } => .Some(ui.DropEvent { phase, items: move items, x, y, rect })
+        _ => .None
+    }
+}
+
+/// The topmost node under the point that takes drops, of those declared before `below`.
+priv fn drop_target<Msg>(w: ui.Scene<Msg>, x: f32, y: f32, below: u32) -> Option<DropOffer> {
+    let best: Option<DropOffer> = .None
+    for m in w.slab.v.decl.marks {
+        if m.node >= below { break }
+        if !m.takes_drop { continue }
+        let u = m.node.to_u64()
+        let id = w.slab.v.decl.id[u]
+        let .Some(r) = w.rect_of(id) else { continue }
+        if !clip_to(w.slab.shown.clip[u], r).contains(x, y) || w.routing.displayed.is_occluded(id) { continue }
+        best = .Some(DropOffer { id, node: m.node, x, y })
+    }
+    best
+}
+
+priv fn offer_drop<Msg>(mut d: InputDriver, mut w: ui.Scene<Msg>, at: DropOffer, phase: ui.DropPhase, role: ProbeRole) -> Pump<Msg> {
+    let rect = w.rect_of(at.id) ?? ui.Rect.zero()
+    let items = w.drops.items.clone()
+    let event = ui.InputEvent {
+        kind: .Drop { phase, items: move items }
+        x: at.x - rect.x
+        y: at.y - rect.y
+        rect
+        mods: d.input_meta.mods
+        time_ns: d.input_meta.time_ns
+    }
+    start_probe(mut d, mut w, at.id.bits, role, move event)
+}
+
+/// Makes `id` the node that takes the drag. The one that had it hears about it next.
+fn drop_goes_to<Msg>(mut w: ui.Scene<Msg>, id: ui.Id) {
+    if w.drops.over == id { return }
+    w.drops.left = w.drops.over
+    w.drops.over = id
+    w.invalidate()
+}
+
+/// Offers the drag to the topmost node under it that was declared before `below`.
+fn next_drop_offer<Msg>(mut d: InputDriver, mut w: ui.Scene<Msg>, x: f32, y: f32, below: u32) -> Option<Pump<Msg>> {
+    let .Some(at) = drop_target(w, x, y, below) else {
+        drop_goes_to(mut w, ui.Id.none())
+        return .None
+    }
+    let phase: ui.DropPhase = if at.id == w.drops.over { .Move } else { .Enter }
+    .Some(offer_drop(mut d, mut w, at, phase, .DropOver { at }))
+}
+
+/// Tells the node that the drag left.
+fn next_drop_leave<Msg>(mut d: InputDriver, mut w: ui.Scene<Msg>) -> Option<Pump<Msg>> {
+    let id = w.drops.left
+    w.drops.left = ui.Id.none()
+    if id.is_none() || w.rect_of(id) is .None { return .None }
+    .Some(offer_drop(mut d, mut w, DropOffer { id, node: 0u32, x: 0.0, y: 0.0 }, .Leave, .NotifyOnly))
+}
+
+fn InputDriver.begin_drop<Msg>(mut w: ui.Scene<Msg>, ev: HostEvent, time_ns: u64) -> (InputDriver, Pump<Msg>) {
+    let d = InputDriver { floor: w.cmd_pending.len(), input_meta: InputMeta { time_ns } }
+    let x = ev.a.to_f32() / 16.0
+    let y = ev.b.to_f32() / 16.0
+    let pump: Option<Pump<Msg>> = match ev.mods {
+        DROP_OVER => next_drop_offer(mut d, mut w, x, y, std.u32.MAX)
+        DROP_LAND => {
+            let id = w.drops.over
+            w.drops.over = ui.Id.none()
+            w.invalidate()
+            if id.is_none() { .None } else { .Some(offer_drop(mut d, mut w, DropOffer { id, node: 0u32, x, y }, .Land, .NotifyOnly)) }
+        }
+        _ => {
+            drop_goes_to(mut w, ui.Id.none())
+            .None
+        }
+    }
+    let next = pump ?? next_drop_leave(mut d, mut w) ?? .Done
+    (move d, move next)
+}

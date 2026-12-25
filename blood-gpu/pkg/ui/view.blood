@@ -71,6 +71,8 @@ pub struct View<Msg> {
     priv hovered: ui.Id = ui.Id.none()
     /// The node whose context menu is open.
     menu_owner: ui.Id = ui.Id.none()
+    /// The node that takes the drag over the window.
+    drop_owner: ui.Id = ui.Id.none()
     /// Set when `draw` read the viewport, so a resize rebuilds instead of relaying out.
     reads_viewport: bool
     /// Set when `draw` queried hover state, so hover changes rebuild instead of painting in place.
@@ -1139,6 +1141,8 @@ priv fn clone_input_kind(k: ui.InputKind) -> ui.InputKind {
         .Text { text } => .Text { text: text.clone() }
         .Composing { text, caret, from } => .Composing { text: text.clone(), caret, from }
         .Paste { text } => .Paste { text: text.clone() }
+        .PasteItems { items } => .PasteItems { items: items.clone() }
+        .Drop { phase, items } => .Drop { phase, items: items.clone() }
         _ => k
     }
 }
@@ -1210,6 +1214,7 @@ priv fn scope_enter<Msg, Child>(mut v: ui.View<Msg>, key: str, start_open: u64, 
         hovered: v.hovered
         touch: v.touch
         menu_owner: v.menu_owner
+        drop_owner: v.drop_owner
         reads_viewport: false
         reads_hover: false
         reads_measure: false
@@ -1755,6 +1760,10 @@ pub enum InputKind {
     Composing { text: str, caret: u64, from: u64 }
     /// Command-V on a node that declared `View.text_input`, with the clipboard's text.
     Paste { text: str }
+    /// The same, when the clipboard holds files or a picture instead of text, or nothing that can be read.
+    PasteItems { items: Vec<ui.Parcel> }
+    /// Something dragged from another app. It goes to `View.on_drop` only.
+    Drop { phase: ui.DropPhase, items: Vec<ui.Parcel> }
     /// The system asks a node that declared `View.text_input` to select `lo..hi`, in UTF-16 units.
     Select { lo: u32, hi: u32 }
     /// This node gained keyboard focus.
@@ -2069,6 +2078,7 @@ pub fn take_input_event<Msg>(mut v: ui.View<Msg>) -> Option<ui.InputEvent> {
     let ix = v.last_closed.to_u64()
     if ix < v.msg_floor || ix >= v.decl.len() { return .None }
     let want = v.decl.id[ix].bits
+    if v.input_request is .Some(r) && r.event.kind is .Drop { .. } { return .None }
     let req = std.mem.replace(mut v.input_request, .None)
     match move req {
         .Some(r) => if r.key == want {
@@ -3073,6 +3083,7 @@ pub struct Mark {
     decorative: bool = false
     draggable: bool = false
     input_handler: bool = false
+    takes_drop: bool = false
     role: Option<ui.engine.Role> = Option.None
     /// Where in `Decl.bytes` the name from `View.describe_name` is.
     name: Option<(u32, u32)> = Option.None

@@ -674,6 +674,10 @@ priv fn begin_host_dispatch<Msg: std.Clone>(
         let (drv, pump) = InputDriver.begin_mods(mut w, mac_mods(ev.mods), time_ns)
         return (true, move drv, move pump)
     }
+    if ev.kind == EV_DROP {
+        let (drv, pump) = InputDriver.begin_drop(mut w, ev, if ev.t_ns != 0u64 { ev.t_ns } else { w.now_ns })
+        return (true, move drv, move pump)
+    }
     if ev.kind == EV_MENU {
         let .Some(msg) = menu_answer(mut w, ev) else { return (false, InputDriver {}, .Done) }
         return (true, InputDriver.for_dispatch(w.cmd_pending.len()), .On { msg: move msg })
