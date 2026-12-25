@@ -49,6 +49,8 @@ test "shell commands and Python types" {
         "Keyword if", "Call echo", "String \"a\"", "Comment ;", "Keyword then", "Call ls", "Comment ;", "Keyword fi",
     ]
     assert colors("def f(a: str)", "py") == ["Keyword def", "Call f", "Comment (", "Comment :", "Type str", "Comment )"]
+    assert colors("f\"Hi {name}!\"", "py") == ["String f\"Hi ", "Comment {", "String name", "Comment }", "String !\""]
+    assert colors("f\"{{a}}\" + \"{b}\"", "py") == ["String f\"{{a}}\"", "Keyword +", "String \"{b}\""]
 }
 test "unknown languages and long sources stay plain" {
     for tag in ["", "txt", "adoc", "marko"] { assert highlight("foo(1) // a", tag).len() == 0 }

@@ -75,6 +75,7 @@ priv fn paint_lines(mut p: Painter, source: str, language: str) {
         let end = std.bytes.find_byte(bytes, start, bytes.len(), '\n')
         syntax.lex_line(mut lexer, source[start..end], mut tokens)
         let commands = CommandFinder {}
+        let formats = false
         for t in tokens {
             let word = bytes[start + t.start..start + t.end]
             let role = role_of(t.tone)
@@ -83,13 +84,33 @@ priv fn paint_lines(mut p: Painter, source: str, language: str) {
                 let next = byte_at(bytes, start + t.end)
                 if is_python_type(word) { role = .Type }
                 // The "f" of f"…" belongs to its string.
-                if (next == '"' || next == '\'') && is_name(byte_at(word, 0)) { role = .String }
+                if (next == '"' || next == '\'') && is_name(byte_at(word, 0)) {
+                    role = .String
+                    formats = word[word.len() - 1] == 'f' || word[0] == 'f' || word[word.len() - 1] == 'F' || word[0] == 'F'
+                    paint(mut p, word, role)
+                    continue
+                }
             }
-            paint(mut p, word, role)
+            if formats && role == .String { paint_format(mut p, word) } else { paint(mut p, word, role) }
+            formats = false
         }
         if end < bytes.len() { paint(mut p, bytes[end..end + 1], .Plain) }
         start = end + 1
     }
+}
+/// The braces around a value in a Python f-string. Two in a row stand for one that is printed.
+priv fn paint_format(mut p: Painter, word: [u8]) {
+    let from: u64 = 0
+    let at: u64 = 0
+    while at < word.len() {
+        if word[at] != '{' && word[at] != '}' { at += 1; continue }
+        if byte_at(word, at + 1) == word[at] { at += 2; continue }
+        paint(mut p, word[from..at], .String)
+        paint(mut p, word[at..at + 1], .Comment)
+        at += 1
+        from = at
+    }
+    paint(mut p, word[from..], .String)
 }
 priv fn role_of(tone: syntax.Tone) -> HighlightRole {
     match tone {
