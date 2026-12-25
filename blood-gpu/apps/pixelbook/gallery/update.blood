@@ -1,0 +1,168 @@
+/// What the gallery does with each message, and what it does after each frame.
+namespace pixelbook
+
+fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move msg {
+        .Start => if s.widths().left > 0.0 { s.give_keys(list_keys(), mut cmds) } else { s.give_keys(contents_keys(), mut cmds) }
+        .Size(w) => { s.wide = w }
+        .Components(m) => {
+            let rows = s.nav.rows()
+            let ask = cmds.scope(|move m: navigation.Msg| -> Msg { .Components(move m) }) { mut c => s.nav.list.on(move m, rows, s.page.story.id, components().child("components"), mut c) }
+            match move ask {
+                .Some(.Fold(id)) => s.nav.toggle(id)
+                .Some(.Pick(id)) => if story_called(id) is .Some(story) { let i = matching_section(story, s.nav.query, s.all); s.choose(story, i, mut cmds) }
+                .None => {}
+            }
+        }
+        .Contents(m) => {
+            let story = s.page.story.clone()
+            let ask = cmds.scope(|move m: navigation.Msg| -> Msg { .Contents(move m) }) { mut c => s.toc.on(move m, contents(story), "${s.seen.current}", contents_id().child("contents"), mut c) }
+            if move ask is .Some(.Pick(i)) { s.page.reveal(std.num.parse_u64(i) ?? 0, mut cmds) }
+        }
+        .Filter(text) => { s.nav.filter(text, s.all); if text != "" { cmds.scroll(kit.scroll.content(side_id().child("list")), .Start, false) } }
+        .OpenFirst => if first_result(s.nav.query, s.nav.shown) is .Some(story) {
+            s.give_keys(list_keys(), mut cmds)
+            let i = matching_section(story, s.nav.query, s.all)
+            s.choose(story, i, mut cmds)
+        }
+        .EndSearch => { s.nav.filter("", s.all); s.nav.show(s.page.story.id, s.all); s.give_keys(list_keys(), mut cmds); reveal_row(s.page.story.id, mut cmds) }
+        .Find => {
+            s.palette.open = false
+            if s.widths().left == 0.0 { s.toggle_side() }
+            s.give_keys(search_id(), mut cmds)
+        }
+        .Section(page, i, m) => s.section(page, i, move m, mut cmds)
+        .First(page, i) => s.section(page, i, .First, mut cmds)
+        .Open(id) => if story_called(id) is .Some(story) { s.choose(story, 0, mut cmds) }
+        .Reveal(i) => s.page.reveal(i, mut cmds)
+        .Pick => if s.page.sections[0].live.example().picker is .Some(k) {
+            let m = ui.Menu.new<Msg>()
+            for i in 0..k.options.len() { m.item(k.options[i], .PickAt(i)); m.checked(i == k.selected) }
+            cmds.pop_up(move m)
+        }
+        .PickAt(i) => {
+            if s.page.story.id == STRESS { s.stress(i, mut cmds) }
+            else { for k in 0..s.page.sections.len() { s.pick(k, i, mut cmds) } }
+        }
+        .Toggle(.Side) => {
+            s.toggle_side()
+            if s.widths().right == 0.0 && s.focus == contents_keys() { s.give_keys(list_keys(), mut cmds) }
+        }
+        .Toggle(.Info) => if s.page.story.has_contents() {
+            s.panes.inspector = !s.panes.inspector
+            if s.panes.inspector { s.give_keys(contents_keys(), mut cmds) } else if s.focus == contents_keys() { s.give_keys(list_keys(), mut cmds) }
+        }
+        .Drag(pane, e) => {
+            let now = s.widths()
+            if e.kind is .Start { s.dragged = if pane is .Side { now.left } else { now.right } }
+            if e.kind is .Move { s.resize(pane, s.dragged + if pane is .Side { e.dx } else { -e.dx }) }
+        }
+        .Usual(pane) => s.resize(pane, if pane is .Side { NAVIGATOR_WIDTH } else { CONTENTS_WIDTH })
+        .Nudge(pane, by) => if by != 0.0 { let now = s.widths(); s.resize(pane, by + if pane is .Side { now.left } else { now.right }) }
+        .ShowPalette => if s.palette.open { s.close_palette(mut cmds) } else {
+            if s.actions.is_empty() { s.actions = pages(s.all) }
+            cmds.scope(|move m: command_palette.Msg| -> Msg { .Palette(move m) }) { mut c => s.palette.present(State.palette_id(), mut c) }
+        }
+        .Palette(m) => {
+            let run = s.palette.on(move m, s.actions)
+            if run is .Some(i) {
+                let story = leaves(s.all)[i].clone()
+                let section = matching_section(story, s.palette.query, s.all)
+                s.nav.filter("", s.all)
+                cmds.focus(s.focus)
+                s.choose(story, section, mut cmds)
+            } else if !s.palette.open { s.close_palette(mut cmds) }
+        }
+        .Step(by) => {
+            let all = leaves(s.nav.shown)
+            let n = all.len().to_i64()
+            if n > 0 {
+                let i = match all.find_index({ a => a.id == s.page.story.id }) { .Some(i) => i.to_i64(), .None => if by > 0 { -1 } else { 0 } }
+                s.choose(all[((i + by + n) % n).to_u64()], 0, mut cmds)
+            }
+        }
+        .ResetExample => if !s.palette.open && s.seen.reset is .Some(i) { s.section(s.page.id, i, .Reset, mut cmds) }
+        .Seen(seen) => { s.seen = seen }
+        .Follow(below) => if s.folding is .Some(i) { cmds.scroll(page_view(), .Node { node: fold_button(section_id(s.page.id, i).child("own")), below }, false) }
+        .TakeKeys => if s.wanted is .Some(id) { let id = id; s.wanted = .None; cmds.focus(id) }
+        .ToggleHud => s.tools.toggle_hud()
+    }
+    s.show_bar(mut cmds)
+    move cmds
+}
+
+/// What takes the keyboard in the two lists.
+fn list_keys() -> ui.Id { navigation.keyboard(components(), "components") }
+fn contents_keys() -> ui.Id { navigation.keyboard(contents_id(), "contents") }
+
+/// Moves the keyboard. What is in a pane that has yet to open gets it as soon as it shows.
+priv fn State.give_keys(mut s: State, id: ui.Id, mut cmds: ui.Cmds<Msg>) { s.wanted = .Some(id); cmds.focus(id) }
+
+/// Every page as the palette lists it.
+priv fn pages(all: Vec<CatalogItem>) -> Vec<command_palette.Action> {
+    let out: Vec<command_palette.Action> = []
+    for s in leaves(all) {
+        let path = catalog_path(s.id, all)
+        let above = [path[i].title.clone() for i in 0..path.len() - 1]
+        out.push(command_palette.Action { title: s.title.clone(), icon: s.symbol.clone(), hint: std.text.join(above, " › "), keywords: "${s.id} ${std.text.join(s.variants, " ")} ${std.text.join(s.keywords, " ")}" })
+    }
+    out
+}
+priv fn State.close_palette(mut s: State, mut cmds: ui.Cmds<Msg>) { s.palette.open = false; cmds.focus(s.focus) }
+
+priv fn State.toggle_side(mut s: State) { s.panes = s.panes.toggling_sidebar(s.wide, s.page.story.has_contents()) }
+priv fn State.resize(mut s: State, pane: Pane, to: f32) {
+    let now = s.widths()
+    s.panes = if pane is .Side { s.panes.with_sidebar(to, now, s.wide) } else { s.panes.with_inspector(to, now, s.wide) }
+}
+
+priv fn reveal_row(id: str, mut cmds: ui.Cmds<Msg>) { cmds.scroll(components().child("components").child("rows").child(id), .Reveal, true) }
+
+/// Opens a story at one of its sections. The story that is open already only scrolls there.
+fn State.choose(mut s: State, story: Story, section: u64, mut cmds: ui.Cmds<Msg>) {
+    s.palette.open = false
+    s.nav.list = navigation.State {}
+    s.nav.show(story.id, s.all)
+    reveal_row(story.id, mut cmds)
+    let i = if section < story.variants.len() { section } else { 0 }
+    if story.id != s.page.story.id {
+        // Whatever the old page still waits for finds nobody.
+        s.pages += 1
+        s.page = Page.of(story, i, s.pages)
+        s.seen = Seen { current: i }
+        s.toc = navigation.State {}
+        s.folding = .None
+        if s.widths().right == 0.0 && s.focus == contents_keys() { s.give_keys(list_keys(), mut cmds) }
+        if i == 0 { return }
+    }
+    s.page.reveal(i, mut cmds)
+}
+
+priv fn State.section(mut s: State, page: u64, i: u64, move m: SectionMsg, mut cmds: ui.Cmds<Msg>) {
+    if page != s.page.id || i >= s.page.sections.len() { return }
+    if m is .Code(.Toggle) { s.folding = if s.page.sections[i].code is .Some(c) && c.open { .Some(i) } else { .None } }
+    let host = Host {}
+    let story = s.page.story.clone()
+    let at = section_id(page, i).child("own")
+    let variant = if story.id == STRESS { s.seen.current } else { i }
+    cmds.scope(|move m: SectionMsg| -> Msg { .Section(page, i, move m) }) { mut c => s.page.sections[i].on(move m, story, variant, at, mut c, mut host) }
+    s.announced.append_move(move host.announced)
+    s.urls.append_move(move host.urls)
+}
+
+/// Sends a section the message of an option in its toolbar choice.
+priv fn State.pick(mut s: State, k: u64, i: u64, mut cmds: ui.Cmds<Msg>) {
+    let turn = s.page.sections[k].turn
+    let e = s.page.sections[k].live.example()
+    if move e.picker is .Some(picker) {
+        let at: u64 = 0
+        for m in move picker.picks {
+            if at == i { s.section(s.page.id, k, .Live(turn, move m), mut cmds) }
+            at += 1
+        }
+    }
+}
+
+/// The stress test keeps its place while the number of streams changes. Without a choice of its own the
+/// variants of the story are the numbers.
+priv fn State.stress(mut s: State, i: u64, mut cmds: ui.Cmds<Msg>) { s.pick(0, i, mut cmds) }

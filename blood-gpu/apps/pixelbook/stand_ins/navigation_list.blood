@@ -1,0 +1,133 @@
+/// A stand-in for `kit.navigation`: rows that fold, one tab stop, and the keys of the Swift
+/// NavigationList. The navigator and the table of contents only use what is public here.
+namespace pixelbook.navigation
+
+pub struct Item {
+    pub id: str
+    pub title: str
+    pub symbol: str = ""
+    pub heading: bool = false
+    pub parent: Option<str> = .None
+    pub indent: f32 = 0.0
+    /// Whether what is under it shows. `.None` for a row without anything under it.
+    pub open: Option<bool> = .None
+    pub height: f32 = kit.ROW_H
+}
+
+pub struct State {
+    /// A heading the arrow keys stopped at. The selection stays where it was.
+    at: Option<str> = .None
+    typed: str = ""
+    typed_at: u64 = 0
+}
+pub enum Msg { Pick(str), Fold(str), Key(ui.KeyIn), Type(str) }
+/// What the owner has to do.
+pub enum Ask { Pick(str), Fold(str) }
+
+/// Letters typed within this time belong together.
+const TYPING: u64 = 700_000_000
+const PAGE: f32 = 420.0
+
+/// The node that takes the keyboard, for a list declared as `key` in the scope `at`.
+pub fn keyboard(at: ui.Id, key: str) -> ui.Id { at.child(key).child("keys") }
+fn row_id(list: ui.Id, id: str) -> ui.Id { list.child("rows").child(id) }
+
+/// Draws the rows in the open column, `w` wide. `p` is the palette for the material they lie on.
+pub fn draw(s: State, key: str, name: str, items: Vec<Item>, selected: str, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let m = kit.Motion { calm: p.reduce_motion }
+    v.stack(key, ui.Box {}) { mut v =>
+        v.stack("keys", ui.Box { h: .Fill }) { mut v => }
+        v.describe_name(name)
+        v.on_input(|move e| -> ui.Reply<Msg> {
+            let plain = !e.mods.cmd && !e.mods.ctrl && !e.mods.opt
+            match move e.kind {
+                .Key { key, .. } => if plain && key is .Up | .Down | .Home | .End | .PageUp | .PageDown | .Left | .Right | .Enter | .Space { .Send(.Key(key)) } else { .Pass }
+                .Text { text } => if plain { .Send(if text == " " { .Key(.Space) } else { .Type(move text) }) } else { .Pass }
+                _ => .Pass
+            }
+        })
+        v.col("rows", ui.Box { style: v.style(m.card(ui.Style {})) }) { mut v =>
+            for item in items { row(s, item, item.id == selected, w, p, m, mut v) }
+        }
+    }
+}
+
+priv fn row(s: State, item: Item, selected: bool, w: f32, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
+    let g = v.open_stack(item.id, ui.Box { h: .Fixed(item.height), style: v.style(m.row(ui.Style {})) })
+    let here = v.hover_within(v.scope_id())
+    let picked = match s.at { .Some(at) => at == item.id, .None => selected }
+    let msg: Msg = if item.heading { .Fold(item.id.clone()) } else { .Pick(item.id.clone()) }
+    // A heading shows its chevron under the pointer.
+    let open: Option<bool> = if item.heading && here { item.open } else { .None }
+    kit.sidebar_row_keyed(mut v, "row", kit.Row { title: item.title.clone(), symbol: item.symbol.clone(), indent: item.indent, heading: item.heading, selected: picked, folds: item.open, open, tall: item.height }, w, p, move msg) { mut v => v.skip_tab() }
+    if !item.heading && item.open is .Some(open) {
+        let quiet = kit.Palette { tertiary: p.secondary, ..p }
+        pixelbook.put(mut v, "branch", ui.Rect.new(3.0 + item.indent, 5.0, 16.0, 16.0), ui.Style {}) { mut v =>
+            kit.disclosure(mut v, "open", if open { "Collapse ${item.title}" } else { "Expand ${item.title}" }, open, kit.Use {}, quiet, .Fold(item.id.clone()))
+        }
+    }
+    v.end(move g)
+}
+
+/// `list` is the id of the list: its `key` in the scope it was drawn in.
+pub fn State.on(mut s: State, move msg: Msg, items: Vec<Item>, selected: str, list: ui.Id, mut cmds: ui.Cmds<Msg>) -> Option<Ask> {
+    match move msg {
+        .Pick(id) => { cmds.focus(list.child("keys")); return s.pick(id, list, mut cmds) }
+        .Fold(id) => { s.at = .None; cmds.focus(list.child("keys")); return .Some(.Fold(move id)) }
+        .Type(text) => {
+            let now = cmds.now()
+            s.typed = "${if now > s.typed_at + TYPING { "" } else { s.typed.clone() }}${std.text.lower(text)}"
+            s.typed_at = now
+            for item in items { if !item.heading && std.text.lower(item.title).starts_with(s.typed) { return s.pick(item.id, list, mut cmds) } }
+        }
+        .Key(key) => return s.walk(key, items, selected, list, mut cmds)
+    }
+    .None
+}
+
+priv fn State.pick(mut s: State, id: str, list: ui.Id, mut cmds: ui.Cmds<Msg>) -> Option<Ask> {
+    s.at = .None
+    cmds.scroll(row_id(list, id), .Reveal, true)
+    .Some(.Pick(id.clone()))
+}
+priv fn State.stand(mut s: State, item: Item, list: ui.Id, mut cmds: ui.Cmds<Msg>) -> Option<Ask> {
+    if !item.heading { return s.pick(item.id, list, mut cmds) }
+    s.at = .Some(item.id.clone())
+    cmds.scroll(row_id(list, item.id), .Reveal, true)
+    .None
+}
+
+priv fn State.walk(mut s: State, key: ui.KeyIn, items: Vec<Item>, selected: str, list: ui.Id, mut cmds: ui.Cmds<Msg>) -> Option<Ask> {
+    let here = match s.at { .Some(at) => at.clone(), .None => selected.clone() }
+    let at = items.find_index { i => i.id == here }
+    let n = items.len()
+    match key {
+        .Up | .Down | .PageUp | .PageDown | .Home | .End => {
+            let down = key is .Down | .PageDown | .Home
+            let to: Option<u64> = .None
+            let i: i64 = match key { .Home => -1, .End => n.to_i64(), _ => match at { .Some(i) => i.to_i64(), .None => if down { -1 } else { n.to_i64() } } }
+            let gone: f32 = 0.0
+            loop {
+                i += if down { 1 } else { -1 }
+                if i < 0 || i >= n.to_i64() { break }
+                let item = items[i.to_u64()]
+                gone += item.height
+                if item.heading { continue }
+                to = .Some(i.to_u64())
+                if !(key is .PageUp | .PageDown) || gone >= PAGE { break }
+            }
+            if to is .Some(i) { return s.stand(items[i], list, mut cmds) }
+        }
+        .Left => if at is .Some(i) {
+            if items[i].open == .Some(true) { return .Some(.Fold(here)) }
+            if items[i].parent is .Some(up) && items.find_index({ i => i.id == up }) is .Some(k) { return s.stand(items[k], list, mut cmds) }
+        }
+        .Right => if at is .Some(i) {
+            if items[i].open == .Some(false) { return .Some(.Fold(here)) }
+            if items[i].open == .Some(true) && i + 1 < n { return s.stand(items[i + 1], list, mut cmds) }
+        }
+        .Enter | .Space => if at is .Some(i) { return if items[i].heading { .Some(.Fold(here)) } else { .Some(.Pick(here)) } }
+        _ => {}
+    }
+    .None
+}

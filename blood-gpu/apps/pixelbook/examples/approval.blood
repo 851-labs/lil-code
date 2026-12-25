@@ -1,0 +1,22 @@
+/// Approval. See docs/STORIES.md for how a story is written.
+namespace pixelbook.examples.approval
+
+pub fn story() -> pixelbook.Story {
+    pixelbook.Story {
+        id: "approval", title: "Approval", symbol: "checkmark.shield"
+        help: "Allow or decline an edit. Reset to try the other action."
+        variants: ["Connected", "Disconnected", "Long path"]
+    }
+}
+
+pub enum Msg { Nothing }
+
+pub struct State { variant: u64 }
+
+pub fn start(variant: u64) -> State { State { variant } }
+
+pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { resettable: true } }
+
+pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) { pixelbook.not_built(p, area, mut v) }
+
+pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) { match move m { .Nothing => {} } }

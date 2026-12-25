@@ -1,0 +1,58 @@
+/// What the window does after each frame: follows what the person reads, and does what only a window can.
+namespace pixelbook
+
+const TURN_NOW: (bool, u64) = (false, 0)
+
+fn after(mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64) needs { ui.WindowHost, ui.ProbeHost, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    if !s.palette.open { s.focus = w.focused() }
+    let title = "${s.page.story.title} — Pixelbook"
+    if title != s.title { let _ = sh.set_title(title); s.title = move title }
+    for text in std.mem.replace(mut s.announced, []) { let _ = sh.a11y_announce_bytes(std.bytes.of_str(text), true) }
+    for url in std.mem.replace(mut s.urls, []) { open_url(url) }
+
+    if move s.notice(mut w) is .Some(m) {
+        ui.dispatch_with(mut w, mut s, move m, framed, on)
+        return TURN_NOW
+    }
+    if s.folding is .Some(i) {
+        if !t.moving { s.folding = .None }
+        else if s.fold_place(w, i) is .Some(below) {
+            ui.dispatch_with(mut w, mut s, .Follow(below), framed, on)
+            return TURN_NOW
+        }
+    }
+    if s.review.on { s.review_next(mut sh, mut w) }
+    replay.tools.turn(mut s.tools, mut sh, mut w, t)
+}
+
+/// What the frame on screen changed for the gallery, if anything.
+fn State.notice(mut s: State, mut w: ui.Scene<Msg>) -> Option<Msg> {
+    if s.wanted is .Some(id) {
+        if w.focused() == id { s.wanted = .None }
+        else if w.rect_of(id) is .Some(r) && r.x + r.w > 60.0 && r.x < s.wide - 60.0 { return .Some(.TakeKeys) }
+    }
+    let (seen, first, passed) = s.page.look(w)
+    if first is .Some(i) { return .Some(.First(s.page.id, i)) }
+    if s.page.story.id != STRESS && seen != s.seen { return .Some(.Seen(seen)) }
+    // At the top the page stays at the top. Further down the heading that was passed last holds it.
+    if passed { w.hold_scroll(page_view(), section_id(s.page.id, seen.current)) } else { w.drop_scroll_hold() }
+    .None
+}
+
+/// Where the button that folds the code has to stand to be in view, if it isn't.
+priv fn State.fold_place(s: State, w: ui.Scene<Msg>, i: u64) -> Option<f32> {
+    let .Some(view) = w.rect_of(page_view()) else { return .None }
+    let .Some(b) = w.rect_of(fold_button(section_id(s.page.id, i).child("own"))) else { return .None }
+    let now = b.y - view.y
+    let to = std.f32.max(kit.TOOLBAR_HEIGHT + HEADING_INSET, std.f32.min(view.h - 42.0, now))
+    if (to - now).abs() < 0.5 { .None } else { .Some(to) }
+}
+
+/// Links open in the app the Mac has for them. Anything but a web page or an address stays closed.
+priv fn open_url(url: str) needs { std.sys.Process, std.sys.Stdio } {
+    let lower = std.text.lower(url)
+    if !(lower.starts_with("https://") || lower.starts_with("http://") || lower.starts_with("mailto:")) { return }
+    let c = std.sys.command("/usr/bin/open")
+    c.args = [url.clone()]
+    try { let _ = std.sys.Process.run(c)? } catch { _ => std.sys.Stdio.eprintln("pixelbook: could not open $url") }
+}

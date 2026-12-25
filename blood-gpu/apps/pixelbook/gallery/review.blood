@@ -1,0 +1,76 @@
+/// `--review`: a picture of every story and of its named states, with the names, the sizes and the order
+/// of the Swift Pixelbook, so that the two folders can be compared file by file.
+namespace pixelbook
+
+const REVIEW_SIZE: (f32, f32) = (1420.0, 870.0)
+const REVIEW_FOLDER: str = "build/pixelbook-review"
+
+/// Something to change before a picture, or the picture.
+enum Pose { Story(str), Reveal(u64), Look(ui.Appearance), Inspector, Code, Compact, Shot(str) }
+
+struct Review { on: bool = false, poses: Vec<Pose> = [], next: u64 = 0 }
+
+/// The stories whose variants each get a picture, and the one that shows in Dark Mode.
+priv fn dark_state(s: Story) -> Option<u64> {
+    match s.id {
+        "transcript" => .Some(5), "sidebar" => .Some(2), "accounts" => .Some(s.variants.len() - 1), "server-access" => .Some(s.variants.len() - 2)
+        "welcome" | "composer" | "sections" | "context" => .Some(0)
+        _ => .None
+    }
+}
+
+/// Lists what to do for the stories called `ids`, or for all.
+fn Review.plan(mut r: Review, ids: Vec<str>) {
+    let ids = [component_id(id) for id in ids]
+    let out: Vec<Pose> = []
+    for s in leaves(catalog()) {
+        if !ids.is_empty() && !ids.contains(s.id) { continue }
+        out.push(.Story(s.id.clone()))
+        out.push(.Shot(s.id.clone()))
+        if s.id == "markdown" || s.id == "surfaces" {
+            out.push(.Inspector)
+            out.push(.Code)
+            out.push(.Shot("${s.id}-source"))
+            out.push(.Inspector)
+        }
+        let .Some(dark) = dark_state(s) else { continue }
+        for i in 0..s.variants.len() {
+            out.push(.Reveal(i))
+            out.push(.Shot("${s.id}-${std.text.replace(std.text.lower(s.variants[i]), " ", "-")}"))
+        }
+        out.push(.Look(.Dark))
+        out.push(.Reveal(dark))
+        out.push(.Shot("${s.id}-dark"))
+        if s.id == "welcome" { out.push(.Reveal(1)); out.push(.Shot("welcome-first-thread-dark")) }
+        out.push(.Look(.Light))
+    }
+    out.push(.Compact)
+    out.push(.Story("transcript"))
+    out.push(.Shot("compact"))
+    r.poses = move out
+}
+
+/// Goes on to the next picture when the last one is there, and quits after the last.
+fn State.review_next(mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>) needs { ui.WindowHost, ui.ProbeHost, std.sys.Stdio } {
+    if !s.tools.photographed() { return }
+    s.tools.folder = REVIEW_FOLDER.clone()
+    if s.review.next > 0 && s.review.poses[s.review.next - 1] is .Shot(name) { std.sys.Stdio.write_out("$name.png\n") catch { _ => {} } }
+    while s.review.next < s.review.poses.len() {
+        let i = s.review.next
+        s.review.next += 1
+        match s.review.poses[i].clone() {
+            .Story(id) => ui.dispatch_with(mut w, mut s, .Open(id), framed, on)
+            .Reveal(k) => ui.dispatch_with(mut w, mut s, .Reveal(k), framed, on)
+            .Look(look) => { s.look = look; let _ = sh.set_appearance(look) }
+            .Inspector => { s.panes.inspector = !s.panes.inspector; w.invalidate() }
+            .Code => ui.dispatch_with(mut w, mut s, .Section(s.page.id, 0, .Code(.Toggle)), framed, on)
+            .Compact => {
+                sh.set_logical_size(830u32, 570u32)
+                // The loop only hears of a size that a person changes.
+                let _ = sh.post_event(ui.engine.EV_RESIZE, 0, 830 * 16, 570 * 16)
+            }
+            .Shot(name) => { s.tools.photograph(name); return }
+        }
+    }
+    let _ = sh.post_event(ui.engine.EV_QUIT, 0, 0, 0)
+}

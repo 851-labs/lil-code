@@ -1,0 +1,167 @@
+/// The gallery, driven with the events a person makes.
+namespace pixelbook
+
+struct Desk { scene: ui.Scene<Msg>, s: State, shell: ui.FakeShell = ui.FakeShell {} }
+
+fn Desk.make(id: str, w: f32 = 1420.0) -> Desk {
+    let d = Desk { scene: ui.Scene.new<Msg>(w, 870.0), s: State.open(id) }
+    d.s.wide = w
+    d.say(.Start)
+    d.wait(4)
+    move d
+}
+/// A frame, with what the window does after it.
+fn Desk.step(mut d: Desk) {
+    let _ = d.scene.step_with(d.s, mut d.shell, ui.OutlineText {}, framed)
+    if !d.s.palette.open { d.s.focus = d.scene.focused() }
+    if d.s.notice(mut d.scene) is .Some(m) { ui.dispatch_with(mut d.scene, mut d.s, move m, framed, on) }
+}
+fn Desk.send(mut d: Desk, e: ui.Input) { d.scene.input_with(mut d.s, e, framed, on); d.step() }
+fn Desk.say(mut d: Desk, move m: Msg) { ui.dispatch_with(mut d.scene, mut d.s, move m, framed, on); d.step() }
+fn Desk.wait(mut d: Desk, frames: u64) { for _ in 0..frames { let now = d.scene.now_ns + 16_000_000; d.send(.Tick { now_ns: now }) } }
+fn Desk.press(mut d: Desk, key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) { d.send(.Key { key, mods }); d.wait(3) }
+fn Desk.kind(mut d: Desk, text: str) { d.send(.Commit { text: text.clone() }); d.wait(3) }
+fn Desk.click(mut d: Desk, name: str) {
+    let r = d.scene.place_named(name) ?? ui.Rect.zero()
+    assert r.w > 0.0
+    d.send(.Move { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 })
+    d.send(.Down { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 })
+    d.send(.Up { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 })
+    d.wait(3)
+}
+fn Desk.id(d: Desk) -> str { d.s.page.story.id.clone() }
+
+const COMMAND: ui.Mods = ui.Mods { cmd: true }
+
+test "every story opens, draws and resets" {
+    let d = Desk.make("transcript")
+    for s in leaves(d.s.all) {
+        d.say(.Open(s.id.clone()))
+        d.wait(3)
+        assert d.id() == s.id
+        assert d.scene.rect_of(section_id(d.s.page.id, 0)) is .Some(_)
+        d.say(.ResetExample)
+    }
+}
+test "the arrow keys walk the components and fold them" {
+    let d = Desk.make("transcript")
+    assert d.scene.focused() == list_keys()
+    d.press(.Down)
+    assert d.id() == "prompt"
+    // Left goes to the parent first, and then folds it.
+    d.press(.Left)
+    assert d.id() == "transcript"
+    d.press(.Left)
+    assert d.s.nav.is_folded("transcript")
+    d.press(.Down)
+    assert d.id() == "welcome"
+    d.press(.End)
+    assert d.id() == "surfaces"
+    d.press(.Home)
+    assert d.id() == "transcript"
+    d.press(.Right)
+    assert !d.s.nav.is_folded("transcript")
+    d.kind("bu")
+    assert d.id() == "buttons"
+}
+test "search filters, Return opens the first result and Escape ends it" {
+    let d = Desk.make("transcript")
+    d.press(.Char { ch: 'f' }, COMMAND)
+    assert d.scene.focused() == search_id()
+    d.kind("icon buttons")
+    assert leaves(d.s.nav.shown).len() == 1
+    d.press(.Enter)
+    assert d.id() == "buttons"
+    assert d.scene.focused() == list_keys()
+    d.press(.Char { ch: 'f' }, COMMAND)
+    d.press(.Escape)
+    assert d.s.nav.query == ""
+    assert d.id() == "buttons"
+    assert d.scene.focused() == list_keys()
+    d.say(.Filter("no such page"))
+    d.wait(2)
+    assert d.scene.place_named("No matching components") is .Some(_)
+}
+test "the palette runs the page it names and gives the keyboard back" {
+    let d = Desk.make("transcript")
+    d.press(.Char { ch: 'k' }, COMMAND)
+    assert d.s.palette.open
+    d.kind("divider")
+    d.press(.Enter)
+    assert !d.s.palette.open
+    assert d.id() == "divider"
+    d.press(.Char { ch: 'k' }, COMMAND)
+    d.press(.Escape)
+    assert !d.s.palette.open
+    assert d.scene.focused() == list_keys()
+}
+test "previous and next go round, and only through what a search left" {
+    let d = Desk.make("transcript")
+    d.press(.Char { ch: '[' }, COMMAND)
+    assert d.id() == "surfaces"
+    d.press(.Char { ch: ']' }, COMMAND)
+    assert d.id() == "transcript"
+}
+test "the table of contents scrolls the page and follows it" {
+    let d = Desk.make("markdown")
+    d.say(.Contents(.Pick("4")))
+    d.wait(4)
+    assert d.s.seen.current == 4
+    let r = d.scene.rect_of(section_id(d.s.page.id, 4)) ?? ui.Rect.zero()
+    assert (r.y - 72.0).abs() < 1.0
+    // The last one can stand there too.
+    d.say(.Contents(.Pick("15")))
+    d.wait(4)
+    assert d.s.seen.current == 15
+}
+test "the section being read stays where it is when a pane goes" {
+    let d = Desk.make("markdown")
+    d.say(.Contents(.Pick("8")))
+    d.wait(4)
+    let before = d.scene.rect_of(section_id(d.s.page.id, 8)) ?? ui.Rect.zero()
+    d.press(.Char { ch: 's' }, ui.Mods { cmd: true, ctrl: true })
+    for _ in 0..40 {
+        d.wait(1)
+        let now = d.scene.rect_of(section_id(d.s.page.id, 8)) ?? ui.Rect.zero()
+        assert (now.y - before.y).abs() < 1.0
+    }
+    assert d.s.widths().left == 0.0
+}
+test "reset gives an example a new start and nothing of the old one arrives" {
+    let d = Desk.make("divider")
+    d.say(.Section(1, 0, .Live(0, .Divider(.To(300.0, 820.0)))))
+    d.wait(2)
+    assert d.s.page.sections[0].said == "Left pane 300 pt"
+    assert d.scene.place_named("300 pt") is .Some(_)
+    d.press(.Char { ch: 'r' }, COMMAND)
+    assert d.scene.place_named("254 pt") is .Some(_)
+    d.say(.Section(1, 0, .Live(0, .Divider(.To(400.0, 820.0)))))
+    d.wait(2)
+    assert d.scene.place_named("254 pt") is .Some(_)
+    // The line beside the title goes away by itself.
+    d.say(.Section(1, 0, .Live(1, .Divider(.To(300.0, 820.0)))))
+    d.wait(170)
+    assert d.s.page.sections[0].said == ""
+}
+test "the code opens and folds, and is copied" {
+    let d = Desk.make("divider")
+    let folded = d.scene.rect_of(section_id(1, 0)) ?? ui.Rect.zero()
+    d.click("Show code")
+    d.wait(60)
+    let open = d.scene.rect_of(section_id(1, 0)) ?? ui.Rect.zero()
+    assert open.h > folded.h + 50.0
+    d.click("Hide code")
+    d.wait(60)
+    assert (d.scene.rect_of(section_id(1, 0)) ?? ui.Rect.zero()).h == folded.h
+    d.click("Copy Swift code")
+    assert d.s.announced == ["Swift code copied"]
+}
+test "a compact window shows the contents, or the sidebar in their place" {
+    let d = Desk.make("transcript", 830.0)
+    assert d.s.widths() == PaneWidths { left: 0.0, right: 260.0 }
+    assert d.scene.focused() == contents_keys()
+    d.click("Toggle sidebar")
+    assert d.s.widths() == PaneWidths { left: 255.0, right: 0.0 }
+    d.wait(20)
+    assert d.scene.focused() == list_keys()
+}

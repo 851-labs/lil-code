@@ -1,0 +1,23 @@
+/// Project Bar. See docs/STORIES.md for how a story is written.
+namespace pixelbook.examples.context
+
+pub fn story() -> pixelbook.Story {
+    pixelbook.Story {
+        id: "context", title: "Project Bar", symbol: "arrow.triangle.branch"
+        help: "Choose a host and project on New Thread. With project access, choose a folder or a worktree and base branch."
+        variants: ["No Project", "Local", "Worktree", "Simulated host"]
+        keywords: ["new thread", "add project", "manage projects", "folders", "base branch"]
+    }
+}
+
+pub enum Msg { Nothing }
+
+pub struct State { variant: u64 }
+
+pub fn start(variant: u64) -> State { State { variant } }
+
+pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { resettable: true } }
+
+pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) { pixelbook.not_built(p, area, mut v) }
+
+pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) { match move m { .Nothing => {} } }

@@ -1,0 +1,24 @@
+/// Typography. See docs/STORIES.md for how a story is written.
+namespace pixelbook.examples.typography
+
+pub fn story() -> pixelbook.Story {
+    pixelbook.Story {
+        id: "typography", title: "Typography", symbol: "textformat"
+        help: "Each style name uses its own font. Click a row to copy the Swift expression for that font."
+        variants: ["System text styles", "Lil Code"]
+        keywords: ["NSFont", "markdown", "lists", "size", "weight", "font", "footer", "heading", "subheading", "caption", "title", "monospace"]
+        style: .Page
+    }
+}
+
+pub enum Msg { Nothing }
+
+pub struct State { variant: u64 }
+
+pub fn start(variant: u64) -> State { State { variant } }
+
+pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example {  } }
+
+pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) { pixelbook.not_built(p, area, mut v) }
+
+pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) { match move m { .Nothing => {} } }

@@ -1,0 +1,22 @@
+/// Menus. See docs/STORIES.md for how a story is written.
+namespace pixelbook.examples.menus
+
+pub fn story() -> pixelbook.Story {
+    pixelbook.Story {
+        id: "menus", title: "Menus", symbol: "chevron.up.chevron.down"
+        help: "Choose a value to change the checkmark and button label."
+        variants: ["Access", "Host", "Project"]
+    }
+}
+
+pub enum Msg { Nothing }
+
+pub struct State { variant: u64 }
+
+pub fn start(variant: u64) -> State { State { variant } }
+
+pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { height: .Is(36.0), resettable: true } }
+
+pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) { pixelbook.not_built(p, area, mut v) }
+
+pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) { match move m { .Nothing => {} } }

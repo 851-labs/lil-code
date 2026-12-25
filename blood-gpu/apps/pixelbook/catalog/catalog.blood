@@ -1,0 +1,84 @@
+/// The stories, arranged the way the navigator lists them.
+namespace pixelbook
+
+/// A story, a story with others under it, or a section of the navigator.
+pub struct CatalogItem { title: str, story: Option<Story>, children: Vec<CatalogItem> }
+
+/// The tree: sections, their stories, and the stories under those.
+fn catalog() -> Vec<CatalogItem> {
+    let all = stories()
+    [
+        section("Conversation", [
+            under(all, "transcript", ["prompt", "reply", "code", "activity", "status", "approval", "failure", "working", "playback", "benchmarks"])
+            one(all, "welcome"), one(all, "composer"), one(all, "context")
+        ])
+        section("Performance", [one(all, STRESS)])
+        section("Navigation", [one(all, "panels"), under(all, "sidebar", ["sections"]), one(all, "changes"), one(all, "settings"), under(all, "accounts", ["server-access"])])
+        section("Primitives", [
+            one(all, "toolbar"), one(all, "buttons"), one(all, "segmented-controls"), one(all, "tooltips"), one(all, "combobox"), one(all, "popper"), one(all, "menus")
+            one(all, "palette"), one(all, "grouped-form"), one(all, "navigation-list"), one(all, "divider")
+        ])
+        section("Foundations", [one(all, "symbols"), one(all, "colors"), one(all, "typography"), one(all, "markdown"), one(all, "surfaces")])
+    ]
+}
+priv fn one(all: Vec<Story>, id: str) -> CatalogItem { group(find(all, id), []) }
+priv fn under(all: Vec<Story>, id: str, ids: Vec<str>) -> CatalogItem { group(find(all, id), [one(all, c) for c in ids]) }
+priv fn find(all: Vec<Story>, id: str) -> Story {
+    for s in all { if s.id == id { return s.clone() } }
+    Story { id: id.clone(), title: id.clone(), symbol: "", help: "" }
+}
+
+/// This page shows one of its variants at a time.
+const STRESS: str = "transcript-stress"
+
+fn CatalogItem.id(item: CatalogItem) -> str {
+    match item.story { .Some(s) => s.id.clone(), .None => item.title.clone() }
+}
+fn section(title: str, move items: Vec<CatalogItem>) -> CatalogItem { CatalogItem { title: title.clone(), story: .None, children: items } }
+fn page(story: Story) -> CatalogItem { group(story, []) }
+fn group(story: Story, move children: Vec<CatalogItem>) -> CatalogItem {
+    CatalogItem { title: story.title.clone(), story: .Some(story.clone()), children }
+}
+/// The stories at and below an item, in the order they are listed.
+fn CatalogItem.leaves(item: CatalogItem) -> Vec<Story> {
+    let found: Vec<Story> = []
+    if item.story is .Some(s) { found.push(s.clone()) }
+    for child in item.children { found.append_move(child.leaves()) }
+    found
+}
+fn leaves(items: Vec<CatalogItem>) -> Vec<Story> {
+    let found: Vec<Story> = []
+    for item in items { found.append_move(item.leaves()) }
+    found
+}
+
+/// Older names still open the right story.
+fn component_id(id: str) -> str {
+    match id { "harness-symbols" => "symbols", "combo-box" => "combobox", "codex-transcript" => "transcript", _ => id.clone() }
+}
+/// The item called `id` with everything above it, outermost first.
+fn catalog_path(id: str, items: Vec<CatalogItem>) -> Vec<CatalogItem> {
+    for item in items {
+        if item.id() == id { return [item.clone()] }
+        let nested = catalog_path(id, item.children)
+        if !nested.is_empty() {
+            let path: Vec<CatalogItem> = [item.clone()]
+            path.append_move(move nested)
+            return path
+        }
+    }
+    []
+}
+
+/// Whether the table of contents has something to list.
+fn Story.has_contents(s: Story) -> bool { s.variants.len() > 1 && s.id != STRESS }
+fn story_called(id: str) -> Option<Story> {
+    let id = component_id(id)
+    for s in stories() { if s.id == id { return .Some(s.clone()) } }
+    .None
+}
+/// The story that opens when nobody asked for another.
+fn first_story() -> Story { stories()[0].clone() }
+
+/// A story as `--list` prints it.
+fn list_line(s: Story) -> str { "${s.id}\t${s.title}\t${std.text.join(s.variants, ", ")}\n" }

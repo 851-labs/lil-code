@@ -1,0 +1,38 @@
+/// The menu bar with its shortcuts.
+namespace pixelbook
+
+/// The same shortcuts for a window whose menu bar is not in front.
+fn keys(s: State, mut v: ui.View<Msg>) {
+    v.key(.Char { ch: 'f' }, ui.Mods { cmd: true }, .Find)
+    v.key(.Char { ch: 'k' }, ui.Mods { cmd: true }, .ShowPalette)
+    v.key(.Char { ch: '[' }, ui.Mods { cmd: true }, .Step(-1))
+    v.key(.Char { ch: ']' }, ui.Mods { cmd: true }, .Step(1))
+    v.key(.Char { ch: 's' }, ui.Mods { cmd: true, ctrl: true }, .Toggle(.Side))
+    v.key(.Char { ch: 'r' }, ui.Mods { cmd: true }, .ResetExample)
+    v.key(.Char { ch: 'd' }, ui.Mods { cmd: true, shift: true }, .Toggle(.Info))
+}
+
+/// Gives macOS the menu bar when something in it has changed.
+fn State.show_bar(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    let contents = !s.palette.open && s.page.story.has_contents()
+    let reset = !s.palette.open && s.seen.reset is .Some(_)
+    let inspector = if s.panes.inspector && s.page.story.has_contents() { "Hide Table of Contents" } else { "Show Table of Contents" }
+    let now = "$inspector $contents $reset"
+    if now == s.bar { return }
+    s.bar = move now
+    let m = ui.Menu.new<Msg>()
+    m.menu("Pixelbook") { mut a => a.standard(.About); a.line(); a.standard(.Hide); a.standard(.Quit) }
+    m.menu("Edit") { mut e => e.standard(.Undo); e.standard(.Redo); e.line(); e.standard(.Cut); e.standard(.Copy); e.standard(.Paste); e.standard(.SelectAll) }
+    m.menu("View") { mut w =>
+        w.item("Find Component…", .Find); w.key(ui.cmd("f"))
+        w.item("Command Palette…", .ShowPalette); w.key(ui.cmd("k"))
+        w.item("Previous Component", .Step(-1)); w.key(ui.cmd("["))
+        w.item("Next Component", .Step(1)); w.key(ui.cmd("]"))
+        w.line()
+        w.item("Reset Example", .ResetExample); w.key(ui.cmd("r")); w.enabled(reset)
+        w.item("Toggle Sidebar", .Toggle(.Side)); w.key(ui.keys(.Char { ch: 's' }, ui.Mods { cmd: true, ctrl: true }))
+        w.item(inspector, .Toggle(.Info)); w.key(ui.cmd_shift("d")); w.enabled(contents)
+    }
+    m.menu("Window") { mut w => w.standard(.Close); w.standard(.Minimize); w.standard(.Zoom) }
+    cmds.menu_bar(move m)
+}

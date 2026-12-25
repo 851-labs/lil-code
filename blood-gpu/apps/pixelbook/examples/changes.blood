@@ -1,0 +1,22 @@
+/// Changes Inspector. See docs/STORIES.md for how a story is written.
+namespace pixelbook.examples.changes
+
+pub fn story() -> pixelbook.Story {
+    pixelbook.Story {
+        id: "changes", title: "Changes Inspector", symbol: "sidebar.right"
+        help: "Pick a file to inspect its patch. The files are sample data."
+        variants: ["Mixed edits", "Approved", "Empty"]
+    }
+}
+
+pub enum Msg { Nothing }
+
+pub struct State { variant: u64 }
+
+pub fn start(variant: u64) -> State { State { variant } }
+
+pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { min_w: 312.0, max_w: 520.0, resettable: true, height: .Room { least: 405.0, most: 10000.0 } } }
+
+pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) { pixelbook.not_built(p, area, mut v) }
+
+pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) { match move m { .Nothing => {} } }

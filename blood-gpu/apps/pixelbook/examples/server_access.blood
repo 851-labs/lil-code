@@ -1,0 +1,23 @@
+/// Server Access. See docs/STORIES.md for how a story is written.
+namespace pixelbook.examples.server_access
+
+pub fn story() -> pixelbook.Story {
+    pixelbook.Story {
+        id: "server-access", title: "Server Access", symbol: "server.rack"
+        help: "Compare sample servers, try an update or answer a pending approval. All actions stay in this example."
+        variants: ["Current server", "Older server", "Newer server", "Incompatible API", "Unknown access", "Unknown grant", "Access denied", "Offline peer", "Update available", "Work in progress", "Pending approval", "Access changed"]
+        keywords: ["compatibility", "API", "grants", "updates", "approvals", "discovery"]
+    }
+}
+
+pub enum Msg { Nothing }
+
+pub struct State { variant: u64 }
+
+pub fn start(variant: u64) -> State { State { variant } }
+
+pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { min_w: 456.0, max_w: 704.0, resettable: true } }
+
+pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) { pixelbook.not_built(p, area, mut v) }
+
+pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) { match move m { .Nothing => {} } }

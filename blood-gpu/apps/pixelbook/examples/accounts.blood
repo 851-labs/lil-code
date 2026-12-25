@@ -1,0 +1,22 @@
+/// Accounts. See docs/STORIES.md for how a story is written.
+namespace pixelbook.examples.accounts
+
+pub fn story() -> pixelbook.Story {
+    pixelbook.Story {
+        id: "accounts", title: "Accounts", symbol: "person.crop.circle"
+        help: "Switch saved accounts in the composer or try a simulated host connection. No credentials are used."
+        variants: ["Saved accounts", "This Mac", "Mac mini", "Account setup"]
+    }
+}
+
+pub enum Msg { Nothing }
+
+pub struct State { variant: u64 }
+
+pub fn start(variant: u64) -> State { State { variant } }
+
+pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { resettable: true } }
+
+pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) { pixelbook.not_built(p, area, mut v) }
+
+pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) { match move m { .Nothing => {} } }

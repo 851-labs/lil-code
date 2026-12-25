@@ -1,0 +1,22 @@
+/// Command Palette. See docs/STORIES.md for how a story is written.
+namespace pixelbook.examples.palette
+
+pub fn story() -> pixelbook.Story {
+    pixelbook.Story {
+        id: "palette", title: "Command Palette", symbol: "command"
+        help: "Search the sample commands below. Use ↑ and ↓ to choose, Return to run, or Esc to dismiss. Press ⌘K to find a Pixelbook page."
+        variants: ["All commands", "Filtered", "No results"]
+    }
+}
+
+pub enum Msg { Nothing }
+
+pub struct State { variant: u64 }
+
+pub fn start(variant: u64) -> State { State { variant } }
+
+pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { min_w: 365.0, height: .Is(330.0), resettable: true } }
+
+pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) { pixelbook.not_built(p, area, mut v) }
+
+pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) { match move m { .Nothing => {} } }

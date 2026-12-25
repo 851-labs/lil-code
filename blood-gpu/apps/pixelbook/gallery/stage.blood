@@ -1,0 +1,118 @@
+/// The page of a story: its title and introduction over one section for each variant, in a column that
+/// scrolls. The stress test keeps one live section while the number of its streams changes.
+namespace pixelbook
+
+struct Page {
+    story: Story
+    /// Never the same twice, so that nothing of one page reaches the next.
+    id: u64
+    sections: Vec<Section> = []
+}
+
+fn Page.of(story: Story, section: u64, id: u64) -> Page {
+    let all: Vec<Section> = []
+    if story.id == STRESS { all.push(Section.of(story, section)) }
+    else { for i in 0..story.variants.len() { all.push(Section.of(story, i)) } }
+    Page { story: story.clone(), id, sections: move all }
+}
+
+/// The scroll view, for `cmds.scroll`, and the node of a section in it.
+fn page_view() -> ui.Id { kit.scroll.content(ui.key("window").child("pixelbook").child("stage").child("page")) }
+fn section_id(page: u64, i: u64) -> ui.Id { page_view().child("page $page").child("section $i") }
+
+/// A section comes to stand this far under the toolbar when somebody asks for it.
+const HEADING_INSET: f32 = 20.0
+
+fn page_margin(w: f32) -> f32 { std.f32.min(44.0, std.f32.max(22.0, (w * 0.045).floor())) }
+fn page_column(w: f32) -> f32 { std.f32.min(COLUMN, std.f32.max(1.0, (w - page_margin(w) * 2.0).floor())) }
+
+fn Page.draw(g: Page, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let id = g.id
+    let column = page_column(w)
+    let view = h - kit.TOOLBAR_HEIGHT
+    let n = g.sections.len()
+    let bare = g.story.id == STRESS
+    kit.scroll.area(mut v, "page", p, ui.Box { h: .Fill }, kit.scroll.Spec { over_top: kit.TOOLBAR_HEIGHT, edge: .Opaque, pad: ui.Insets { left: ((w - column) / 2.0).floor() } }) { mut v =>
+        v.col("page $id", ui.Box { w: .Fixed(column) }) { mut v =>
+            if bare { g.streams(column, p, mut v) } else { introduction(g.story, p, mut v) }
+            let available = if bare { view - 62.0 } else { std.f32.min(540.0, std.f32.max(320.0, view - 210.0)) }
+            for i in 0..n {
+                if i > 0 { v.rect("gap $i", ui.Box { h: .Fixed(32.0) }) }
+                // The last one can come to stand where the others do.
+                let least = if n > 1 && i + 1 == n { view - HEADING_INSET } else { 0.0 }
+                v.col("section $i", ui.Box { min_h: least, align: .Center }) { mut v =>
+                    v.scope("own", |move m: SectionMsg| -> Msg { .Section(id, i, move m) }) { mut v =>
+                        g.sections[i].draw(g.story.variants[if bare { 0 } else { i }], g.story.style, column, available, bare, p, mut v)
+                    }
+                    // Said last, so that the name belongs to the column.
+                }
+                let name = g.story.variants[i]
+                if !bare && name != "Default" { v.describe_role(.Group); v.describe_name(name) }
+            }
+            v.rect("end", ui.Box { h: .Fixed(if bare { 14.0 } else { 19.0 }) })
+        }
+    }
+}
+
+priv fn introduction(s: Story, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.stack("title", ui.Box { h: .Fixed(75.0) }) { mut v => label(mut v, "words", s.title, 2.0, 31.5, COLUMN, ui.Font.sized(27.0, ui.FACE_BOLD), p.label) }
+    let words = v.style(ui.Style { color: .Some(p.secondary), font: ui.Font.sized(14.0, ui.FACE_REGULAR), pad: ui.Insets { left: 2.0, bottom: 34.0 } })
+    v.text_box("help", s.help, .Fill, .Hug, words)
+}
+
+/// The number of streams, over the stress test.
+priv fn Page.streams(g: Page, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let id = g.id
+    let e = g.sections[0].live.example()
+    v.stack("streams", ui.Box { h: .Fixed(48.0) }) { mut v =>
+        label(mut v, "words", "Local streams", 2.0, 15.0, 96.0, ui.Font.sized(kit.BODY, ui.FACE_MEDIUM), p.label)
+        if e.picker is .Some(k) {
+            let sp = kit.Segments {}
+            put(mut v, "count", ui.Rect.new(99.0, 11.0, kit.segments_width(mut v, k.options, sp), 24.0), ui.Style {}) { mut v => kit.segments(mut v, "segments", k.label, k.options, k.selected, sp, p, |i| -> Msg { .PickAt(i) }) }
+        }
+        put(mut v, "reset", ui.Rect.new(w - 34.0, 6.0, 34.0, 34.0), ui.Style {}) { mut v => v.scope("own", |move m: SectionMsg| -> Msg { .Section(id, 0, move m) }) { mut v => reset_button("", p, mut v) } }
+    }
+}
+
+/// Scrolls to a section. The first one shows the top of the page.
+fn Page.reveal(g: Page, i: u64, mut cmds: ui.Cmds<Msg>) {
+    let i = if g.story.id == STRESS { 0 } else { i }
+    if i >= g.sections.len() { return }
+    cmds.scroll(page_view(), if i == 0 { .Start } else { .Node { node: section_id(g.id, i), below: kit.TOOLBAR_HEIGHT + HEADING_INSET } }, false)
+}
+
+/// What the page looks like to the person: the section being read, and the one ⌘R starts over.
+@derive(Copy, Eq) struct Seen { current: u64 = 0, reset: Option<u64> = .None }
+
+/// Looks at the frame on screen. Also answers an example that has just come into view, and whether a
+/// heading has passed the top.
+fn Page.look(g: Page, w: ui.Scene<Msg>) -> (Seen, Option<u64>, bool) {
+    let seen = Seen {}
+    let .Some(view) = w.rect_of(page_view()) else { return (seen, .None, false) }
+    let top = view.y + kit.TOOLBAR_HEIGHT
+    let bottom = view.y + view.h
+    let focus = w.rect_of(w.focused())
+    let tallest: f32 = 0.0
+    let held = false
+    let passed = false
+    let first: Option<u64> = .None
+    for i in 0..g.sections.len() {
+        let id = section_id(g.id, i)
+        let .Some(r) = w.rect_of(id) else { continue }
+        if r.y <= top + HEADING_INSET + 0.5 { seen.current = i; passed = true }
+        let tall = shows(r, top, bottom)
+        if tall > 0.0 && !held {
+            // Typing in an example resets that one, however little of it shows.
+            let inside = match focus { .Some(f) => f.y >= r.y && f.y + f.h <= r.y + r.h && f.x >= r.x && f.x + f.w <= r.x + r.w, .None => false }
+            if inside || tall > tallest { tallest = tall; held = inside; seen.reset = if g.sections[i].resettable() { .Some(i) } else { .None } }
+        }
+        // A sliver of the next example often peeks over the bottom edge.
+        if first is .None && !g.sections[i].seen && w.rect_of(live_id(id.child("own"), g.sections[i].live.example().scrolls())) is .Some(l) {
+            if l.h > 0.0 && shows(l, top, bottom) >= std.f32.min(140.0, l.h / 3.0) { first = .Some(i) }
+        }
+    }
+    (seen, first, passed)
+}
+
+/// How much of `r` is between two heights.
+priv fn shows(r: ui.Rect, top: f32, bottom: f32) -> f32 { std.f32.max(0.0, std.f32.min(r.y + r.h, bottom) - std.f32.max(r.y, top)) }

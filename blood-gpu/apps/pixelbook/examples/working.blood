@@ -1,0 +1,22 @@
+/// Working Indicator. See docs/STORIES.md for how a story is written.
+namespace pixelbook.examples.working
+
+pub fn story() -> pixelbook.Story {
+    pixelbook.Story {
+        id: "working", title: "Working Indicator", symbol: "waveform"
+        help: "The native progress indicator runs while a reply is streaming."
+        variants: ["This Mac", "Mac mini"]
+    }
+}
+
+pub enum Msg { Nothing }
+
+pub struct State { variant: u64 }
+
+pub fn start(variant: u64) -> State { State { variant } }
+
+pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example {  } }
+
+pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) { pixelbook.not_built(p, area, mut v) }
+
+pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) { match move m { .Nothing => {} } }

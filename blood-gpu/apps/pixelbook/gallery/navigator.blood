@@ -1,0 +1,89 @@
+/// The sidebar: a search field over the tree of stories.
+namespace pixelbook
+
+struct Navigator {
+    query: str = ""
+    /// The part of the catalog that matches.
+    shown: Vec<CatalogItem> = []
+    /// What is folded, and what is folded among the results of a search.
+    folded: Set<str> = Set.new()
+    folded_found: Set<str> = Set.new()
+    list: navigation.State = navigation.State {}
+}
+
+/// The field sits this far under the toolbar, and the list this far under the field.
+const SEARCH_TOP: f32 = 9.0
+const LIST_TOP: f32 = kit.TOOLBAR_HEIGHT + SEARCH_TOP + 28.0 + 8.0
+
+fn side_id() -> ui.Id { ui.key("window").child("pixelbook").child("side").child("slide").child("content") }
+fn search_id() -> ui.Id { side_id().child("over").child("search").child("at").child("find").child("field") }
+/// The scope of the list, and the node in it that takes the keyboard.
+fn components() -> ui.Id { kit.scroll.content(side_id().child("list")).child("nav") }
+
+fn Navigator.is_folded(n: Navigator, id: str) -> bool { if n.query == "" { n.folded.contains(id) } else { n.folded_found.contains(id) } }
+
+fn Navigator.toggle(mut n: Navigator, id: str) {
+    if n.query == "" { if !n.folded.remove(id) { let _ = n.folded.insert(id.clone()) } }
+    else if !n.folded_found.remove(id) { let _ = n.folded_found.insert(id.clone()) }
+}
+
+fn Navigator.filter(mut n: Navigator, query: str, all: Vec<CatalogItem>) {
+    n.query = query.clone()
+    n.folded_found = Set.new()
+    n.shown = matching(query, all)
+}
+
+/// Makes sure that a story can be seen: ends a search that hides it and opens what it is under.
+fn Navigator.show(mut n: Navigator, id: str, all: Vec<CatalogItem>) {
+    if catalog_path(id, n.shown).is_empty() { n.filter("", all) }
+    let path = catalog_path(id, n.shown)
+    for i in 0..path.len() - 1 { if n.is_folded(path[i].id()) { n.toggle(path[i].id()) } }
+}
+
+/// The rows from top to bottom, as they are drawn.
+fn Navigator.rows(n: Navigator) -> Vec<navigation.Item> {
+    let out: Vec<navigation.Item> = []
+    for section in n.shown { n.add(mut out, section, .None, 0) }
+    out
+}
+priv fn Navigator.add(n: Navigator, mut out: Vec<navigation.Item>, item: CatalogItem, parent: Option<str>, depth: u64) {
+    let id = item.id()
+    let open = !n.is_folded(id)
+    let symbol = match item.story { .Some(s) => s.symbol.clone(), .None => "" }
+    let heading = item.story is .None
+    out.push(navigation.Item {
+        id: id.clone(), title: item.title.clone(), symbol, heading, parent: parent.clone(), indent: if heading { 0.0 } else { depth.to_f32() * 13.0 }
+        open: if item.children.is_empty() { .None } else { .Some(open) }, height: if heading { 32.0 } else { kit.ROW_H }
+    })
+    if open { for child in item.children { n.add(mut out, child, .Some(id.clone()), depth + 1) } }
+}
+
+/// Draws it `w` wide in the open stack.
+fn Navigator.draw(n: Navigator, current: str, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let glass = p.on_glass()
+    let spec = kit.scroll.Spec { over_top: LIST_TOP, edge: .Clear, pad: ui.Insets { bottom: 10.0 } }
+    kit.scroll.area(mut v, "list", p, ui.Box { h: .Fill }, spec) { mut v =>
+        v.scope("nav", |move m: navigation.Msg| -> Msg { .Components(move m) }) { mut v => navigation.draw(n.list, "components", "Components", n.rows(), current, w, glass, mut v) }
+    }
+    v.stack("over", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+        put(mut v, "search", ui.Rect.new(10.0, kit.TOOLBAR_HEIGHT + SEARCH_TOP, w - 20.0, 28.0), ui.Style {}) { mut v =>
+            kit.search(mut v, "find", n.query, kit.Search { w: w - 20.0, name: "Search components", escape: false }, p, |move q| -> Msg { .Filter(move q) })
+        }
+        if n.shown.is_empty() { label(mut v, "empty", "No matching components", 10.0, LIST_TOP + 24.0, w - 20.0, ui.Font.aligned(kit.BODY, ui.FACE_REGULAR, .Center), glass.secondary) }
+    }
+    if v.is_focused(search_id()) {
+        v.key(.Enter, ui.Mods {}, .OpenFirst)
+        v.key(.Down, ui.Mods {}, .OpenFirst)
+        v.key(.Escape, ui.Mods {}, .EndSearch)
+    }
+}
+
+/// The inspector: the variants of the story. Its selection follows the page.
+fn contents_id() -> ui.Id { kit.scroll.content(ui.key("window").child("pixelbook").child("info").child("content").child("list")).child("toc") }
+fn contents(s: Story) -> Vec<navigation.Item> { [navigation.Item { id: "$i", title: s.variants[i].clone(), height: 29.0 } for i in 0..s.variants.len()] }
+
+fn draw_contents(s: Story, list: navigation.State, current: u64, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    kit.scroll.area(mut v, "list", p, ui.Box { h: .Fill }, kit.scroll.Spec { over_top: kit.TOOLBAR_HEIGHT + 4.0, edge: .Clear, pad: ui.Insets { bottom: 10.0 } }) { mut v =>
+        v.scope("toc", |move m: navigation.Msg| -> Msg { .Contents(move m) }) { mut v => navigation.draw(list, "contents", "Table of Contents", contents(s), "$current", w, p.on_glass(), mut v) }
+    }
+}

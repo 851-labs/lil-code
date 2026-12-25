@@ -1,0 +1,109 @@
+/// The code under an example. It opens in the page, and the running example above keeps its place.
+namespace pixelbook
+
+/// The height of the bar with the language and the buttons.
+const CODE_BAR: f32 = 46.0
+/// How much of a long excerpt shows while it is folded, and the room for the button when it isn't.
+const EXCERPT: f32 = 113.0
+const CODE_FOOT: f32 = 55.0
+
+struct Code {
+    source: Source
+    text: kit.transcript.State
+    open: bool = false
+    copied: bool = false
+    copies: u64 = 0
+}
+fn Code.of(source: Source) -> Code {
+    Code { source: source.clone(), text: kit.transcript.State.code_alone(source.text, source.language.name()), open: !source.folds }
+}
+
+fn Language.name(l: Language) -> str { match l { .Swift => "Swift", .Markdown => "Markdown" } }
+/// What the copy button copies.
+priv fn Language.thing(l: Language) -> str { match l { .Swift => "Swift code", .Markdown => "Markdown" } }
+
+enum CodeMsg { Toggle, Copy, Copied(u64), Text(kit.transcript.Msg) }
+
+/// Colors for code this small: a little closer to the text's own.
+priv fn on_well(p: kit.Palette) -> kit.Palette {
+    let ink = p.ink(1.0)
+    kit.Palette { pink: ui.Color.mix_srgb(p.pink, ink, 0.38), red: ui.Color.mix_srgb(p.red, ink, 0.38), blue: ui.Color.mix_srgb(p.blue, ink, 0.38), cyan: ui.Color.mix_srgb(p.cyan, ink, 0.38), purple: ui.Color.mix_srgb(p.purple, ink, 0.38), ..p }
+}
+
+/// How much of the text is hidden, from the top of the fade to its end. By the last few points even bright
+/// colors are gone.
+const FADE_AT: [f32; 7] = [0.0, 0.4, 0.54, 0.69, 0.82, 0.93, 0.98]
+const FADE_BY: [f32; 7] = [0.0, 0.0, 0.03, 0.27, 0.64, 0.93, 1.0]
+
+/// Draws the code `w` wide in the open column. `reset` is the button that belongs to the example above.
+fn Code.draw(c: Code, title: str, w: f32, p: kit.Palette, mut v: ui.View<SectionMsg>, resettable: bool) {
+    let inset: f32 = if w < 500.0 { 12.0 } else { 18.0 }
+    let line = v.style(ui.Style { bg: .Some(p.separator) })
+    v.rect("top", ui.Box { h: .Fixed(1.0), style: line })
+    v.stack("bar", ui.Box { h: .Fixed(CODE_BAR - 1.0) }) { mut v =>
+        label(mut v, "language", c.source.language.name(), inset + 2.0, 12.0, w - 110.0, ui.Font.sized(12.0, ui.FACE_MEDIUM), p.secondary)
+        if resettable { put(mut v, "reset", ui.Rect.new(w - 82.0, 5.0, 34.0, 34.0), ui.Style {}) { mut v => reset_button(title, p, mut v) } }
+        let copy = "Copy ${c.source.language.thing()}"
+        put(mut v, "copy", ui.Rect.new(w - 42.0, 5.0, 34.0, 34.0), ui.Style {}) { mut v => circle(mut v, "button", copy, if c.copied { "checkmark" } else { "doc.on.doc" }, p, .Code(.Copy)) }
+    }
+    v.rect("under", ui.Box { h: .Fixed(1.0), style: line })
+    let calm = kit.Motion { calm: p.reduce_motion }
+    let shown = if c.source.folds { ui.clamp01(v.spring("shown", if c.open { 1.0 } else { 0.0 }, calm.token())) } else { 1.0 }
+    let wide = w - inset * 2.0
+    let full: f32 = 0.0
+    v.scope("lines", |move m: kit.transcript.Msg| -> SectionMsg { .Code(.Text(move m)) }) { mut v => full = c.text.height_alone(mut v, wide) }
+    let h = if c.source.folds { EXCERPT + ((full - EXCERPT) * shown).round() } else { full }
+    let foot = if c.source.folds { (CODE_FOOT * shown).round() } else { 14.0 }
+    let tall = TEXT_TOP + h + foot
+    let well = ui.Color.over_srgb(p.content, p.ink(1.0), 0.035)
+    v.stack("well", ui.Box { h: .Fixed(tall), style: v.style(ui.Style { bg: .Some(well), radii: .Some(ui.CornerRadii { bl: 11.0, br: 11.0 }) }) }) { mut v =>
+        let name = "${if c.source.language is .Swift { "Swift example" } else { "Markdown source" }}${if title == "" { "" } else { " for $title" }}"
+        put(mut v, "text", ui.Rect.new(0.0, TEXT_TOP, w, h), ui.Style { clip_children: true }) { mut v =>
+            v.scope("lines", |move m: kit.transcript.Msg| -> SectionMsg { .Code(.Text(move m)) }) { mut v =>
+                put(mut v, "in", ui.Rect.new(inset, 0.0, wide, full), ui.Style {}) { mut v => let _ = c.text.draw_alone(on_well(p), mut v, name, wide) }
+            }
+            if shown < 1.0 { fade(w, h, shown, well, mut v) }
+        }
+        if c.source.folds {
+            let words = if c.open { "Hide code" } else { "Show code" }
+            let b = kit.Button { size: .Large, min_w: 100.0 }
+            let bw = kit.button_width(mut v, words, b)
+            put(mut v, "fold", ui.Rect.new(((w - bw) / 2.0).floor(), tall - 42.0, bw, 28.0), ui.Style { corners: .Capsule, bg: .Some(well) }) { mut v =>
+                kit.button(mut v, "button", words, b, p, .Code(.Toggle))
+            }
+        }
+    }
+}
+
+/// The text starts this far under the bar.
+const TEXT_TOP: f32 = 13.0
+
+/// Hides the last lines behind the color of the well. The fade stays near the end of what shows, and
+/// leaves it as the last line comes in.
+priv fn fade(w: f32, h: f32, shown: f32, well: ui.Color, mut v: ui.View<SectionMsg>) {
+    let from = h + EXCERPT * 0.6 * shown * shown * shown - EXCERPT
+    for i in 1..FADE_AT.len - 1 {
+        let y = from + FADE_AT[i] * EXCERPT
+        let ramp = ui.Gradient { from: well.with_alpha(FADE_BY[i]), to: well.with_alpha(FADE_BY[i + 1]), vertical: true }
+        put(mut v, "fade $i", ui.Rect.new(0.0, y, w, (FADE_AT[i + 1] - FADE_AT[i]) * EXCERPT), ui.Style { gradient: .Some(ramp) }) { mut v => }
+    }
+    fill(mut v, "rest", ui.Rect.new(0.0, from + 0.98 * EXCERPT, w, EXCERPT), well)
+}
+
+/// The node of the button that folds the code of a section.
+fn fold_button(section: ui.Id) -> ui.Id { section.child("frame").child("in").child("code").child("well").child("fold") }
+
+fn Code.on(mut c: Code, move msg: CodeMsg, mut cmds: ui.Cmds<CodeMsg>, mut host: Host) {
+    match move msg {
+        .Toggle => { c.open = !c.open }
+        .Copy => {
+            cmds.copy_text(c.source.text.clone())
+            c.copied = true
+            c.copies += 1
+            host.announce("${c.source.language.thing()} copied")
+            cmds.after(std.time.millis(1300), .Copied(c.copies))
+        }
+        .Copied(n) => if n == c.copies { c.copied = false }
+        .Text(m) => cmds.scope(|move m: kit.transcript.Msg| -> CodeMsg { .Text(move m) }) { mut c2 => let _ = c.text.on(move m, mut c2) }
+    }
+}

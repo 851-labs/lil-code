@@ -1,0 +1,461 @@
+/// Joins the 38 stories to the page. A story's own file has everything about it, so this one only
+/// changes when a story is added or goes. Every function lists them in the order of the navigator.
+namespace pixelbook
+
+/// A running example of one story.
+enum Live {
+    /// Only while a message is being handled.
+    Away
+    Transcript(pixelbook.examples.transcript.State)
+    Prompt(pixelbook.examples.prompt.State)
+    Reply(pixelbook.examples.reply.State)
+    Code(pixelbook.examples.code.State)
+    Activity(pixelbook.examples.activity.State)
+    Status(pixelbook.examples.status.State)
+    Approval(pixelbook.examples.approval.State)
+    Failure(pixelbook.examples.failure.State)
+    Working(pixelbook.examples.working.State)
+    Playback(pixelbook.examples.playback.State)
+    Benchmarks(pixelbook.examples.benchmarks.State)
+    Welcome(pixelbook.examples.welcome.State)
+    Composer(pixelbook.examples.composer.State)
+    Context(pixelbook.examples.context.State)
+    TranscriptStress(pixelbook.examples.transcript_stress.State)
+    Panels(pixelbook.examples.panels.State)
+    Sidebar(pixelbook.examples.sidebar.State)
+    Sections(pixelbook.examples.sections.State)
+    Changes(pixelbook.examples.changes.State)
+    Settings(pixelbook.examples.settings.State)
+    Accounts(pixelbook.examples.accounts.State)
+    ServerAccess(pixelbook.examples.server_access.State)
+    Toolbar(pixelbook.examples.toolbar.State)
+    Buttons(pixelbook.examples.buttons.State)
+    SegmentedControls(pixelbook.examples.segmented_controls.State)
+    Tooltips(pixelbook.examples.tooltips.State)
+    Combobox(pixelbook.examples.combobox.State)
+    Popper(pixelbook.examples.popper.State)
+    Menus(pixelbook.examples.menus.State)
+    Palette(pixelbook.examples.palette.State)
+    GroupedForm(pixelbook.examples.grouped_form.State)
+    NavigationList(pixelbook.examples.navigation_list.State)
+    Divider(pixelbook.examples.divider.State)
+    Symbols(pixelbook.examples.symbols.State)
+    Colors(pixelbook.examples.colors.State)
+    Typography(pixelbook.examples.typography.State)
+    Markdown(pixelbook.examples.markdown.State)
+    Surfaces(pixelbook.examples.surfaces.State)
+}
+
+enum LiveMsg {
+    Transcript(pixelbook.examples.transcript.Msg)
+    Prompt(pixelbook.examples.prompt.Msg)
+    Reply(pixelbook.examples.reply.Msg)
+    Code(pixelbook.examples.code.Msg)
+    Activity(pixelbook.examples.activity.Msg)
+    Status(pixelbook.examples.status.Msg)
+    Approval(pixelbook.examples.approval.Msg)
+    Failure(pixelbook.examples.failure.Msg)
+    Working(pixelbook.examples.working.Msg)
+    Playback(pixelbook.examples.playback.Msg)
+    Benchmarks(pixelbook.examples.benchmarks.Msg)
+    Welcome(pixelbook.examples.welcome.Msg)
+    Composer(pixelbook.examples.composer.Msg)
+    Context(pixelbook.examples.context.Msg)
+    TranscriptStress(pixelbook.examples.transcript_stress.Msg)
+    Panels(pixelbook.examples.panels.Msg)
+    Sidebar(pixelbook.examples.sidebar.Msg)
+    Sections(pixelbook.examples.sections.Msg)
+    Changes(pixelbook.examples.changes.Msg)
+    Settings(pixelbook.examples.settings.Msg)
+    Accounts(pixelbook.examples.accounts.Msg)
+    ServerAccess(pixelbook.examples.server_access.Msg)
+    Toolbar(pixelbook.examples.toolbar.Msg)
+    Buttons(pixelbook.examples.buttons.Msg)
+    SegmentedControls(pixelbook.examples.segmented_controls.Msg)
+    Tooltips(pixelbook.examples.tooltips.Msg)
+    Combobox(pixelbook.examples.combobox.Msg)
+    Popper(pixelbook.examples.popper.Msg)
+    Menus(pixelbook.examples.menus.Msg)
+    Palette(pixelbook.examples.palette.Msg)
+    GroupedForm(pixelbook.examples.grouped_form.Msg)
+    NavigationList(pixelbook.examples.navigation_list.Msg)
+    Divider(pixelbook.examples.divider.Msg)
+    Symbols(pixelbook.examples.symbols.Msg)
+    Colors(pixelbook.examples.colors.Msg)
+    Typography(pixelbook.examples.typography.Msg)
+    Markdown(pixelbook.examples.markdown.Msg)
+    Surfaces(pixelbook.examples.surfaces.Msg)
+}
+
+/// Every story, in the order of the navigator.
+fn stories() -> Vec<Story> {
+    [
+        pixelbook.examples.transcript.story()
+        pixelbook.examples.prompt.story()
+        pixelbook.examples.reply.story()
+        pixelbook.examples.code.story()
+        pixelbook.examples.activity.story()
+        pixelbook.examples.status.story()
+        pixelbook.examples.approval.story()
+        pixelbook.examples.failure.story()
+        pixelbook.examples.working.story()
+        pixelbook.examples.playback.story()
+        pixelbook.examples.benchmarks.story()
+        pixelbook.examples.welcome.story()
+        pixelbook.examples.composer.story()
+        pixelbook.examples.context.story()
+        pixelbook.examples.transcript_stress.story()
+        pixelbook.examples.panels.story()
+        pixelbook.examples.sidebar.story()
+        pixelbook.examples.sections.story()
+        pixelbook.examples.changes.story()
+        pixelbook.examples.settings.story()
+        pixelbook.examples.accounts.story()
+        pixelbook.examples.server_access.story()
+        pixelbook.examples.toolbar.story()
+        pixelbook.examples.buttons.story()
+        pixelbook.examples.segmented_controls.story()
+        pixelbook.examples.tooltips.story()
+        pixelbook.examples.combobox.story()
+        pixelbook.examples.popper.story()
+        pixelbook.examples.menus.story()
+        pixelbook.examples.palette.story()
+        pixelbook.examples.grouped_form.story()
+        pixelbook.examples.navigation_list.story()
+        pixelbook.examples.divider.story()
+        pixelbook.examples.symbols.story()
+        pixelbook.examples.colors.story()
+        pixelbook.examples.typography.story()
+        pixelbook.examples.markdown.story()
+        pixelbook.examples.surfaces.story()
+    ]
+}
+
+fn Live.start(id: str, variant: u64) -> Live {
+    match id {
+        "transcript" => .Transcript(pixelbook.examples.transcript.start(variant))
+        "prompt" => .Prompt(pixelbook.examples.prompt.start(variant))
+        "reply" => .Reply(pixelbook.examples.reply.start(variant))
+        "code" => .Code(pixelbook.examples.code.start(variant))
+        "activity" => .Activity(pixelbook.examples.activity.start(variant))
+        "status" => .Status(pixelbook.examples.status.start(variant))
+        "approval" => .Approval(pixelbook.examples.approval.start(variant))
+        "failure" => .Failure(pixelbook.examples.failure.start(variant))
+        "working" => .Working(pixelbook.examples.working.start(variant))
+        "playback" => .Playback(pixelbook.examples.playback.start(variant))
+        "benchmarks" => .Benchmarks(pixelbook.examples.benchmarks.start(variant))
+        "welcome" => .Welcome(pixelbook.examples.welcome.start(variant))
+        "composer" => .Composer(pixelbook.examples.composer.start(variant))
+        "context" => .Context(pixelbook.examples.context.start(variant))
+        "transcript-stress" => .TranscriptStress(pixelbook.examples.transcript_stress.start(variant))
+        "panels" => .Panels(pixelbook.examples.panels.start(variant))
+        "sidebar" => .Sidebar(pixelbook.examples.sidebar.start(variant))
+        "sections" => .Sections(pixelbook.examples.sections.start(variant))
+        "changes" => .Changes(pixelbook.examples.changes.start(variant))
+        "settings" => .Settings(pixelbook.examples.settings.start(variant))
+        "accounts" => .Accounts(pixelbook.examples.accounts.start(variant))
+        "server-access" => .ServerAccess(pixelbook.examples.server_access.start(variant))
+        "toolbar" => .Toolbar(pixelbook.examples.toolbar.start(variant))
+        "buttons" => .Buttons(pixelbook.examples.buttons.start(variant))
+        "segmented-controls" => .SegmentedControls(pixelbook.examples.segmented_controls.start(variant))
+        "tooltips" => .Tooltips(pixelbook.examples.tooltips.start(variant))
+        "combobox" => .Combobox(pixelbook.examples.combobox.start(variant))
+        "popper" => .Popper(pixelbook.examples.popper.start(variant))
+        "menus" => .Menus(pixelbook.examples.menus.start(variant))
+        "palette" => .Palette(pixelbook.examples.palette.start(variant))
+        "grouped-form" => .GroupedForm(pixelbook.examples.grouped_form.start(variant))
+        "navigation-list" => .NavigationList(pixelbook.examples.navigation_list.start(variant))
+        "divider" => .Divider(pixelbook.examples.divider.start(variant))
+        "symbols" => .Symbols(pixelbook.examples.symbols.start(variant))
+        "colors" => .Colors(pixelbook.examples.colors.start(variant))
+        "typography" => .Typography(pixelbook.examples.typography.start(variant))
+        "markdown" => .Markdown(pixelbook.examples.markdown.start(variant))
+        "surfaces" => .Surfaces(pixelbook.examples.surfaces.start(variant))
+        _ => .Away
+    }
+}
+
+fn Live.example(l: Live) -> Example<LiveMsg> {
+    match l {
+        .Away => Example {}
+        .Transcript(s) => pixelbook.examples.transcript.example(s).wrapped(|move m: pixelbook.examples.transcript.Msg| -> LiveMsg { .Transcript(move m) })
+        .Prompt(s) => pixelbook.examples.prompt.example(s).wrapped(|move m: pixelbook.examples.prompt.Msg| -> LiveMsg { .Prompt(move m) })
+        .Reply(s) => pixelbook.examples.reply.example(s).wrapped(|move m: pixelbook.examples.reply.Msg| -> LiveMsg { .Reply(move m) })
+        .Code(s) => pixelbook.examples.code.example(s).wrapped(|move m: pixelbook.examples.code.Msg| -> LiveMsg { .Code(move m) })
+        .Activity(s) => pixelbook.examples.activity.example(s).wrapped(|move m: pixelbook.examples.activity.Msg| -> LiveMsg { .Activity(move m) })
+        .Status(s) => pixelbook.examples.status.example(s).wrapped(|move m: pixelbook.examples.status.Msg| -> LiveMsg { .Status(move m) })
+        .Approval(s) => pixelbook.examples.approval.example(s).wrapped(|move m: pixelbook.examples.approval.Msg| -> LiveMsg { .Approval(move m) })
+        .Failure(s) => pixelbook.examples.failure.example(s).wrapped(|move m: pixelbook.examples.failure.Msg| -> LiveMsg { .Failure(move m) })
+        .Working(s) => pixelbook.examples.working.example(s).wrapped(|move m: pixelbook.examples.working.Msg| -> LiveMsg { .Working(move m) })
+        .Playback(s) => pixelbook.examples.playback.example(s).wrapped(|move m: pixelbook.examples.playback.Msg| -> LiveMsg { .Playback(move m) })
+        .Benchmarks(s) => pixelbook.examples.benchmarks.example(s).wrapped(|move m: pixelbook.examples.benchmarks.Msg| -> LiveMsg { .Benchmarks(move m) })
+        .Welcome(s) => pixelbook.examples.welcome.example(s).wrapped(|move m: pixelbook.examples.welcome.Msg| -> LiveMsg { .Welcome(move m) })
+        .Composer(s) => pixelbook.examples.composer.example(s).wrapped(|move m: pixelbook.examples.composer.Msg| -> LiveMsg { .Composer(move m) })
+        .Context(s) => pixelbook.examples.context.example(s).wrapped(|move m: pixelbook.examples.context.Msg| -> LiveMsg { .Context(move m) })
+        .TranscriptStress(s) => pixelbook.examples.transcript_stress.example(s).wrapped(|move m: pixelbook.examples.transcript_stress.Msg| -> LiveMsg { .TranscriptStress(move m) })
+        .Panels(s) => pixelbook.examples.panels.example(s).wrapped(|move m: pixelbook.examples.panels.Msg| -> LiveMsg { .Panels(move m) })
+        .Sidebar(s) => pixelbook.examples.sidebar.example(s).wrapped(|move m: pixelbook.examples.sidebar.Msg| -> LiveMsg { .Sidebar(move m) })
+        .Sections(s) => pixelbook.examples.sections.example(s).wrapped(|move m: pixelbook.examples.sections.Msg| -> LiveMsg { .Sections(move m) })
+        .Changes(s) => pixelbook.examples.changes.example(s).wrapped(|move m: pixelbook.examples.changes.Msg| -> LiveMsg { .Changes(move m) })
+        .Settings(s) => pixelbook.examples.settings.example(s).wrapped(|move m: pixelbook.examples.settings.Msg| -> LiveMsg { .Settings(move m) })
+        .Accounts(s) => pixelbook.examples.accounts.example(s).wrapped(|move m: pixelbook.examples.accounts.Msg| -> LiveMsg { .Accounts(move m) })
+        .ServerAccess(s) => pixelbook.examples.server_access.example(s).wrapped(|move m: pixelbook.examples.server_access.Msg| -> LiveMsg { .ServerAccess(move m) })
+        .Toolbar(s) => pixelbook.examples.toolbar.example(s).wrapped(|move m: pixelbook.examples.toolbar.Msg| -> LiveMsg { .Toolbar(move m) })
+        .Buttons(s) => pixelbook.examples.buttons.example(s).wrapped(|move m: pixelbook.examples.buttons.Msg| -> LiveMsg { .Buttons(move m) })
+        .SegmentedControls(s) => pixelbook.examples.segmented_controls.example(s).wrapped(|move m: pixelbook.examples.segmented_controls.Msg| -> LiveMsg { .SegmentedControls(move m) })
+        .Tooltips(s) => pixelbook.examples.tooltips.example(s).wrapped(|move m: pixelbook.examples.tooltips.Msg| -> LiveMsg { .Tooltips(move m) })
+        .Combobox(s) => pixelbook.examples.combobox.example(s).wrapped(|move m: pixelbook.examples.combobox.Msg| -> LiveMsg { .Combobox(move m) })
+        .Popper(s) => pixelbook.examples.popper.example(s).wrapped(|move m: pixelbook.examples.popper.Msg| -> LiveMsg { .Popper(move m) })
+        .Menus(s) => pixelbook.examples.menus.example(s).wrapped(|move m: pixelbook.examples.menus.Msg| -> LiveMsg { .Menus(move m) })
+        .Palette(s) => pixelbook.examples.palette.example(s).wrapped(|move m: pixelbook.examples.palette.Msg| -> LiveMsg { .Palette(move m) })
+        .GroupedForm(s) => pixelbook.examples.grouped_form.example(s).wrapped(|move m: pixelbook.examples.grouped_form.Msg| -> LiveMsg { .GroupedForm(move m) })
+        .NavigationList(s) => pixelbook.examples.navigation_list.example(s).wrapped(|move m: pixelbook.examples.navigation_list.Msg| -> LiveMsg { .NavigationList(move m) })
+        .Divider(s) => pixelbook.examples.divider.example(s).wrapped(|move m: pixelbook.examples.divider.Msg| -> LiveMsg { .Divider(move m) })
+        .Symbols(s) => pixelbook.examples.symbols.example(s).wrapped(|move m: pixelbook.examples.symbols.Msg| -> LiveMsg { .Symbols(move m) })
+        .Colors(s) => pixelbook.examples.colors.example(s).wrapped(|move m: pixelbook.examples.colors.Msg| -> LiveMsg { .Colors(move m) })
+        .Typography(s) => pixelbook.examples.typography.example(s).wrapped(|move m: pixelbook.examples.typography.Msg| -> LiveMsg { .Typography(move m) })
+        .Markdown(s) => pixelbook.examples.markdown.example(s).wrapped(|move m: pixelbook.examples.markdown.Msg| -> LiveMsg { .Markdown(move m) })
+        .Surfaces(s) => pixelbook.examples.surfaces.example(s).wrapped(|move m: pixelbook.examples.surfaces.Msg| -> LiveMsg { .Surfaces(move m) })
+    }
+}
+
+fn Live.draw(l: Live, p: kit.Palette, area: ui.Size, mut v: ui.View<LiveMsg>) {
+    match l {
+        .Away => {}
+        .Transcript(s) => v.scope(LIVE, |move m: pixelbook.examples.transcript.Msg| -> LiveMsg { .Transcript(move m) }) { mut v => pixelbook.examples.transcript.draw(s, p, area, mut v) }
+        .Prompt(s) => v.scope(LIVE, |move m: pixelbook.examples.prompt.Msg| -> LiveMsg { .Prompt(move m) }) { mut v => pixelbook.examples.prompt.draw(s, p, area, mut v) }
+        .Reply(s) => v.scope(LIVE, |move m: pixelbook.examples.reply.Msg| -> LiveMsg { .Reply(move m) }) { mut v => pixelbook.examples.reply.draw(s, p, area, mut v) }
+        .Code(s) => v.scope(LIVE, |move m: pixelbook.examples.code.Msg| -> LiveMsg { .Code(move m) }) { mut v => pixelbook.examples.code.draw(s, p, area, mut v) }
+        .Activity(s) => v.scope(LIVE, |move m: pixelbook.examples.activity.Msg| -> LiveMsg { .Activity(move m) }) { mut v => pixelbook.examples.activity.draw(s, p, area, mut v) }
+        .Status(s) => v.scope(LIVE, |move m: pixelbook.examples.status.Msg| -> LiveMsg { .Status(move m) }) { mut v => pixelbook.examples.status.draw(s, p, area, mut v) }
+        .Approval(s) => v.scope(LIVE, |move m: pixelbook.examples.approval.Msg| -> LiveMsg { .Approval(move m) }) { mut v => pixelbook.examples.approval.draw(s, p, area, mut v) }
+        .Failure(s) => v.scope(LIVE, |move m: pixelbook.examples.failure.Msg| -> LiveMsg { .Failure(move m) }) { mut v => pixelbook.examples.failure.draw(s, p, area, mut v) }
+        .Working(s) => v.scope(LIVE, |move m: pixelbook.examples.working.Msg| -> LiveMsg { .Working(move m) }) { mut v => pixelbook.examples.working.draw(s, p, area, mut v) }
+        .Playback(s) => v.scope(LIVE, |move m: pixelbook.examples.playback.Msg| -> LiveMsg { .Playback(move m) }) { mut v => pixelbook.examples.playback.draw(s, p, area, mut v) }
+        .Benchmarks(s) => v.scope(LIVE, |move m: pixelbook.examples.benchmarks.Msg| -> LiveMsg { .Benchmarks(move m) }) { mut v => pixelbook.examples.benchmarks.draw(s, p, area, mut v) }
+        .Welcome(s) => v.scope(LIVE, |move m: pixelbook.examples.welcome.Msg| -> LiveMsg { .Welcome(move m) }) { mut v => pixelbook.examples.welcome.draw(s, p, area, mut v) }
+        .Composer(s) => v.scope(LIVE, |move m: pixelbook.examples.composer.Msg| -> LiveMsg { .Composer(move m) }) { mut v => pixelbook.examples.composer.draw(s, p, area, mut v) }
+        .Context(s) => v.scope(LIVE, |move m: pixelbook.examples.context.Msg| -> LiveMsg { .Context(move m) }) { mut v => pixelbook.examples.context.draw(s, p, area, mut v) }
+        .TranscriptStress(s) => v.scope(LIVE, |move m: pixelbook.examples.transcript_stress.Msg| -> LiveMsg { .TranscriptStress(move m) }) { mut v => pixelbook.examples.transcript_stress.draw(s, p, area, mut v) }
+        .Panels(s) => v.scope(LIVE, |move m: pixelbook.examples.panels.Msg| -> LiveMsg { .Panels(move m) }) { mut v => pixelbook.examples.panels.draw(s, p, area, mut v) }
+        .Sidebar(s) => v.scope(LIVE, |move m: pixelbook.examples.sidebar.Msg| -> LiveMsg { .Sidebar(move m) }) { mut v => pixelbook.examples.sidebar.draw(s, p, area, mut v) }
+        .Sections(s) => v.scope(LIVE, |move m: pixelbook.examples.sections.Msg| -> LiveMsg { .Sections(move m) }) { mut v => pixelbook.examples.sections.draw(s, p, area, mut v) }
+        .Changes(s) => v.scope(LIVE, |move m: pixelbook.examples.changes.Msg| -> LiveMsg { .Changes(move m) }) { mut v => pixelbook.examples.changes.draw(s, p, area, mut v) }
+        .Settings(s) => v.scope(LIVE, |move m: pixelbook.examples.settings.Msg| -> LiveMsg { .Settings(move m) }) { mut v => pixelbook.examples.settings.draw(s, p, area, mut v) }
+        .Accounts(s) => v.scope(LIVE, |move m: pixelbook.examples.accounts.Msg| -> LiveMsg { .Accounts(move m) }) { mut v => pixelbook.examples.accounts.draw(s, p, area, mut v) }
+        .ServerAccess(s) => v.scope(LIVE, |move m: pixelbook.examples.server_access.Msg| -> LiveMsg { .ServerAccess(move m) }) { mut v => pixelbook.examples.server_access.draw(s, p, area, mut v) }
+        .Toolbar(s) => v.scope(LIVE, |move m: pixelbook.examples.toolbar.Msg| -> LiveMsg { .Toolbar(move m) }) { mut v => pixelbook.examples.toolbar.draw(s, p, area, mut v) }
+        .Buttons(s) => v.scope(LIVE, |move m: pixelbook.examples.buttons.Msg| -> LiveMsg { .Buttons(move m) }) { mut v => pixelbook.examples.buttons.draw(s, p, area, mut v) }
+        .SegmentedControls(s) => v.scope(LIVE, |move m: pixelbook.examples.segmented_controls.Msg| -> LiveMsg { .SegmentedControls(move m) }) { mut v => pixelbook.examples.segmented_controls.draw(s, p, area, mut v) }
+        .Tooltips(s) => v.scope(LIVE, |move m: pixelbook.examples.tooltips.Msg| -> LiveMsg { .Tooltips(move m) }) { mut v => pixelbook.examples.tooltips.draw(s, p, area, mut v) }
+        .Combobox(s) => v.scope(LIVE, |move m: pixelbook.examples.combobox.Msg| -> LiveMsg { .Combobox(move m) }) { mut v => pixelbook.examples.combobox.draw(s, p, area, mut v) }
+        .Popper(s) => v.scope(LIVE, |move m: pixelbook.examples.popper.Msg| -> LiveMsg { .Popper(move m) }) { mut v => pixelbook.examples.popper.draw(s, p, area, mut v) }
+        .Menus(s) => v.scope(LIVE, |move m: pixelbook.examples.menus.Msg| -> LiveMsg { .Menus(move m) }) { mut v => pixelbook.examples.menus.draw(s, p, area, mut v) }
+        .Palette(s) => v.scope(LIVE, |move m: pixelbook.examples.palette.Msg| -> LiveMsg { .Palette(move m) }) { mut v => pixelbook.examples.palette.draw(s, p, area, mut v) }
+        .GroupedForm(s) => v.scope(LIVE, |move m: pixelbook.examples.grouped_form.Msg| -> LiveMsg { .GroupedForm(move m) }) { mut v => pixelbook.examples.grouped_form.draw(s, p, area, mut v) }
+        .NavigationList(s) => v.scope(LIVE, |move m: pixelbook.examples.navigation_list.Msg| -> LiveMsg { .NavigationList(move m) }) { mut v => pixelbook.examples.navigation_list.draw(s, p, area, mut v) }
+        .Divider(s) => v.scope(LIVE, |move m: pixelbook.examples.divider.Msg| -> LiveMsg { .Divider(move m) }) { mut v => pixelbook.examples.divider.draw(s, p, area, mut v) }
+        .Symbols(s) => v.scope(LIVE, |move m: pixelbook.examples.symbols.Msg| -> LiveMsg { .Symbols(move m) }) { mut v => pixelbook.examples.symbols.draw(s, p, area, mut v) }
+        .Colors(s) => v.scope(LIVE, |move m: pixelbook.examples.colors.Msg| -> LiveMsg { .Colors(move m) }) { mut v => pixelbook.examples.colors.draw(s, p, area, mut v) }
+        .Typography(s) => v.scope(LIVE, |move m: pixelbook.examples.typography.Msg| -> LiveMsg { .Typography(move m) }) { mut v => pixelbook.examples.typography.draw(s, p, area, mut v) }
+        .Markdown(s) => v.scope(LIVE, |move m: pixelbook.examples.markdown.Msg| -> LiveMsg { .Markdown(move m) }) { mut v => pixelbook.examples.markdown.draw(s, p, area, mut v) }
+        .Surfaces(s) => v.scope(LIVE, |move m: pixelbook.examples.surfaces.Msg| -> LiveMsg { .Surfaces(move m) }) { mut v => pixelbook.examples.surfaces.draw(s, p, area, mut v) }
+    }
+}
+
+/// The state after a message. One for another story changes nothing.
+fn Live.after(move l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>, mut host: Host) -> Live {
+    match move l {
+        .Away => .Away
+        .Transcript(s) => {
+            let s = move s
+            if move msg is .Transcript(m) { cmds.scope(|move m: pixelbook.examples.transcript.Msg| -> LiveMsg { .Transcript(move m) }) { mut c => pixelbook.examples.transcript.on(mut s, move m, mut c, mut host) } }
+            .Transcript(move s)
+        }
+        .Prompt(s) => {
+            let s = move s
+            if move msg is .Prompt(m) { cmds.scope(|move m: pixelbook.examples.prompt.Msg| -> LiveMsg { .Prompt(move m) }) { mut c => pixelbook.examples.prompt.on(mut s, move m, mut c, mut host) } }
+            .Prompt(move s)
+        }
+        .Reply(s) => {
+            let s = move s
+            if move msg is .Reply(m) { cmds.scope(|move m: pixelbook.examples.reply.Msg| -> LiveMsg { .Reply(move m) }) { mut c => pixelbook.examples.reply.on(mut s, move m, mut c, mut host) } }
+            .Reply(move s)
+        }
+        .Code(s) => {
+            let s = move s
+            if move msg is .Code(m) { cmds.scope(|move m: pixelbook.examples.code.Msg| -> LiveMsg { .Code(move m) }) { mut c => pixelbook.examples.code.on(mut s, move m, mut c, mut host) } }
+            .Code(move s)
+        }
+        .Activity(s) => {
+            let s = move s
+            if move msg is .Activity(m) { cmds.scope(|move m: pixelbook.examples.activity.Msg| -> LiveMsg { .Activity(move m) }) { mut c => pixelbook.examples.activity.on(mut s, move m, mut c, mut host) } }
+            .Activity(move s)
+        }
+        .Status(s) => {
+            let s = move s
+            if move msg is .Status(m) { cmds.scope(|move m: pixelbook.examples.status.Msg| -> LiveMsg { .Status(move m) }) { mut c => pixelbook.examples.status.on(mut s, move m, mut c, mut host) } }
+            .Status(move s)
+        }
+        .Approval(s) => {
+            let s = move s
+            if move msg is .Approval(m) { cmds.scope(|move m: pixelbook.examples.approval.Msg| -> LiveMsg { .Approval(move m) }) { mut c => pixelbook.examples.approval.on(mut s, move m, mut c, mut host) } }
+            .Approval(move s)
+        }
+        .Failure(s) => {
+            let s = move s
+            if move msg is .Failure(m) { cmds.scope(|move m: pixelbook.examples.failure.Msg| -> LiveMsg { .Failure(move m) }) { mut c => pixelbook.examples.failure.on(mut s, move m, mut c, mut host) } }
+            .Failure(move s)
+        }
+        .Working(s) => {
+            let s = move s
+            if move msg is .Working(m) { cmds.scope(|move m: pixelbook.examples.working.Msg| -> LiveMsg { .Working(move m) }) { mut c => pixelbook.examples.working.on(mut s, move m, mut c, mut host) } }
+            .Working(move s)
+        }
+        .Playback(s) => {
+            let s = move s
+            if move msg is .Playback(m) { cmds.scope(|move m: pixelbook.examples.playback.Msg| -> LiveMsg { .Playback(move m) }) { mut c => pixelbook.examples.playback.on(mut s, move m, mut c, mut host) } }
+            .Playback(move s)
+        }
+        .Benchmarks(s) => {
+            let s = move s
+            if move msg is .Benchmarks(m) { cmds.scope(|move m: pixelbook.examples.benchmarks.Msg| -> LiveMsg { .Benchmarks(move m) }) { mut c => pixelbook.examples.benchmarks.on(mut s, move m, mut c, mut host) } }
+            .Benchmarks(move s)
+        }
+        .Welcome(s) => {
+            let s = move s
+            if move msg is .Welcome(m) { cmds.scope(|move m: pixelbook.examples.welcome.Msg| -> LiveMsg { .Welcome(move m) }) { mut c => pixelbook.examples.welcome.on(mut s, move m, mut c, mut host) } }
+            .Welcome(move s)
+        }
+        .Composer(s) => {
+            let s = move s
+            if move msg is .Composer(m) { cmds.scope(|move m: pixelbook.examples.composer.Msg| -> LiveMsg { .Composer(move m) }) { mut c => pixelbook.examples.composer.on(mut s, move m, mut c, mut host) } }
+            .Composer(move s)
+        }
+        .Context(s) => {
+            let s = move s
+            if move msg is .Context(m) { cmds.scope(|move m: pixelbook.examples.context.Msg| -> LiveMsg { .Context(move m) }) { mut c => pixelbook.examples.context.on(mut s, move m, mut c, mut host) } }
+            .Context(move s)
+        }
+        .TranscriptStress(s) => {
+            let s = move s
+            if move msg is .TranscriptStress(m) { cmds.scope(|move m: pixelbook.examples.transcript_stress.Msg| -> LiveMsg { .TranscriptStress(move m) }) { mut c => pixelbook.examples.transcript_stress.on(mut s, move m, mut c, mut host) } }
+            .TranscriptStress(move s)
+        }
+        .Panels(s) => {
+            let s = move s
+            if move msg is .Panels(m) { cmds.scope(|move m: pixelbook.examples.panels.Msg| -> LiveMsg { .Panels(move m) }) { mut c => pixelbook.examples.panels.on(mut s, move m, mut c, mut host) } }
+            .Panels(move s)
+        }
+        .Sidebar(s) => {
+            let s = move s
+            if move msg is .Sidebar(m) { cmds.scope(|move m: pixelbook.examples.sidebar.Msg| -> LiveMsg { .Sidebar(move m) }) { mut c => pixelbook.examples.sidebar.on(mut s, move m, mut c, mut host) } }
+            .Sidebar(move s)
+        }
+        .Sections(s) => {
+            let s = move s
+            if move msg is .Sections(m) { cmds.scope(|move m: pixelbook.examples.sections.Msg| -> LiveMsg { .Sections(move m) }) { mut c => pixelbook.examples.sections.on(mut s, move m, mut c, mut host) } }
+            .Sections(move s)
+        }
+        .Changes(s) => {
+            let s = move s
+            if move msg is .Changes(m) { cmds.scope(|move m: pixelbook.examples.changes.Msg| -> LiveMsg { .Changes(move m) }) { mut c => pixelbook.examples.changes.on(mut s, move m, mut c, mut host) } }
+            .Changes(move s)
+        }
+        .Settings(s) => {
+            let s = move s
+            if move msg is .Settings(m) { cmds.scope(|move m: pixelbook.examples.settings.Msg| -> LiveMsg { .Settings(move m) }) { mut c => pixelbook.examples.settings.on(mut s, move m, mut c, mut host) } }
+            .Settings(move s)
+        }
+        .Accounts(s) => {
+            let s = move s
+            if move msg is .Accounts(m) { cmds.scope(|move m: pixelbook.examples.accounts.Msg| -> LiveMsg { .Accounts(move m) }) { mut c => pixelbook.examples.accounts.on(mut s, move m, mut c, mut host) } }
+            .Accounts(move s)
+        }
+        .ServerAccess(s) => {
+            let s = move s
+            if move msg is .ServerAccess(m) { cmds.scope(|move m: pixelbook.examples.server_access.Msg| -> LiveMsg { .ServerAccess(move m) }) { mut c => pixelbook.examples.server_access.on(mut s, move m, mut c, mut host) } }
+            .ServerAccess(move s)
+        }
+        .Toolbar(s) => {
+            let s = move s
+            if move msg is .Toolbar(m) { cmds.scope(|move m: pixelbook.examples.toolbar.Msg| -> LiveMsg { .Toolbar(move m) }) { mut c => pixelbook.examples.toolbar.on(mut s, move m, mut c, mut host) } }
+            .Toolbar(move s)
+        }
+        .Buttons(s) => {
+            let s = move s
+            if move msg is .Buttons(m) { cmds.scope(|move m: pixelbook.examples.buttons.Msg| -> LiveMsg { .Buttons(move m) }) { mut c => pixelbook.examples.buttons.on(mut s, move m, mut c, mut host) } }
+            .Buttons(move s)
+        }
+        .SegmentedControls(s) => {
+            let s = move s
+            if move msg is .SegmentedControls(m) { cmds.scope(|move m: pixelbook.examples.segmented_controls.Msg| -> LiveMsg { .SegmentedControls(move m) }) { mut c => pixelbook.examples.segmented_controls.on(mut s, move m, mut c, mut host) } }
+            .SegmentedControls(move s)
+        }
+        .Tooltips(s) => {
+            let s = move s
+            if move msg is .Tooltips(m) { cmds.scope(|move m: pixelbook.examples.tooltips.Msg| -> LiveMsg { .Tooltips(move m) }) { mut c => pixelbook.examples.tooltips.on(mut s, move m, mut c, mut host) } }
+            .Tooltips(move s)
+        }
+        .Combobox(s) => {
+            let s = move s
+            if move msg is .Combobox(m) { cmds.scope(|move m: pixelbook.examples.combobox.Msg| -> LiveMsg { .Combobox(move m) }) { mut c => pixelbook.examples.combobox.on(mut s, move m, mut c, mut host) } }
+            .Combobox(move s)
+        }
+        .Popper(s) => {
+            let s = move s
+            if move msg is .Popper(m) { cmds.scope(|move m: pixelbook.examples.popper.Msg| -> LiveMsg { .Popper(move m) }) { mut c => pixelbook.examples.popper.on(mut s, move m, mut c, mut host) } }
+            .Popper(move s)
+        }
+        .Menus(s) => {
+            let s = move s
+            if move msg is .Menus(m) { cmds.scope(|move m: pixelbook.examples.menus.Msg| -> LiveMsg { .Menus(move m) }) { mut c => pixelbook.examples.menus.on(mut s, move m, mut c, mut host) } }
+            .Menus(move s)
+        }
+        .Palette(s) => {
+            let s = move s
+            if move msg is .Palette(m) { cmds.scope(|move m: pixelbook.examples.palette.Msg| -> LiveMsg { .Palette(move m) }) { mut c => pixelbook.examples.palette.on(mut s, move m, mut c, mut host) } }
+            .Palette(move s)
+        }
+        .GroupedForm(s) => {
+            let s = move s
+            if move msg is .GroupedForm(m) { cmds.scope(|move m: pixelbook.examples.grouped_form.Msg| -> LiveMsg { .GroupedForm(move m) }) { mut c => pixelbook.examples.grouped_form.on(mut s, move m, mut c, mut host) } }
+            .GroupedForm(move s)
+        }
+        .NavigationList(s) => {
+            let s = move s
+            if move msg is .NavigationList(m) { cmds.scope(|move m: pixelbook.examples.navigation_list.Msg| -> LiveMsg { .NavigationList(move m) }) { mut c => pixelbook.examples.navigation_list.on(mut s, move m, mut c, mut host) } }
+            .NavigationList(move s)
+        }
+        .Divider(s) => {
+            let s = move s
+            if move msg is .Divider(m) { cmds.scope(|move m: pixelbook.examples.divider.Msg| -> LiveMsg { .Divider(move m) }) { mut c => pixelbook.examples.divider.on(mut s, move m, mut c, mut host) } }
+            .Divider(move s)
+        }
+        .Symbols(s) => {
+            let s = move s
+            if move msg is .Symbols(m) { cmds.scope(|move m: pixelbook.examples.symbols.Msg| -> LiveMsg { .Symbols(move m) }) { mut c => pixelbook.examples.symbols.on(mut s, move m, mut c, mut host) } }
+            .Symbols(move s)
+        }
+        .Colors(s) => {
+            let s = move s
+            if move msg is .Colors(m) { cmds.scope(|move m: pixelbook.examples.colors.Msg| -> LiveMsg { .Colors(move m) }) { mut c => pixelbook.examples.colors.on(mut s, move m, mut c, mut host) } }
+            .Colors(move s)
+        }
+        .Typography(s) => {
+            let s = move s
+            if move msg is .Typography(m) { cmds.scope(|move m: pixelbook.examples.typography.Msg| -> LiveMsg { .Typography(move m) }) { mut c => pixelbook.examples.typography.on(mut s, move m, mut c, mut host) } }
+            .Typography(move s)
+        }
+        .Markdown(s) => {
+            let s = move s
+            if move msg is .Markdown(m) { cmds.scope(|move m: pixelbook.examples.markdown.Msg| -> LiveMsg { .Markdown(move m) }) { mut c => pixelbook.examples.markdown.on(mut s, move m, mut c, mut host) } }
+            .Markdown(move s)
+        }
+        .Surfaces(s) => {
+            let s = move s
+            if move msg is .Surfaces(m) { cmds.scope(|move m: pixelbook.examples.surfaces.Msg| -> LiveMsg { .Surfaces(move m) }) { mut c => pixelbook.examples.surfaces.on(mut s, move m, mut c, mut host) } }
+            .Surfaces(move s)
+        }
+    }
+}

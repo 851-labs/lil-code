@@ -1,0 +1,102 @@
+/// A stand-in for `kit.overlays` command palette: a field over the actions that match it, with the keys and
+/// the matching of the Swift CommandPalette. The gallery only uses what is public here.
+namespace pixelbook.command_palette
+
+pub struct Action { pub title: str, pub icon: str, pub hint: str = "", pub keywords: str = "" }
+
+pub struct State {
+    pub open: bool = false
+    pub query: str = ""
+    at: u64 = 0
+}
+pub enum Msg { Query(str), Move(i64), Choose(u64), Run, Dismiss }
+
+const ROW: f32 = 31.0
+const ROWS: u64 = 8
+const INSET: f32 = 6.0
+const FIELD: f32 = 28.0
+const WIDTH: f32 = 400.0
+
+/// The field, for a palette drawn in the scope `at`.
+pub fn field(at: ui.Id) -> ui.Id { at.child("palette").child("place").child("at").child("panel").child("on").child("field") }
+
+pub fn State.present(mut s: State, at: ui.Id, mut cmds: ui.Cmds<Msg>) { s.open = true; s.query = ""; s.at = 0; cmds.focus(field(at)) }
+
+/// The places of the actions that match, the ones with the words in their title first.
+pub fn found(actions: Vec<Action>, query: str) -> Vec<u64> {
+    let terms = std.text.split_whitespace(std.text.lower(query))
+    if terms.is_empty() { return [i for i in 0..actions.len()] }
+    let name = std.text.join(terms, " ")
+    let out: Vec<u64> = []
+    for rank in 0..4u64 {
+        for i in 0..actions.len() {
+            let a = actions[i]
+            let text = std.text.lower("${a.title} ${a.hint} ${a.keywords}")
+            if terms.any({ t => !text.contains(t) }) { continue }
+            let title = std.text.lower(a.title)
+            let mine: u64 = if title == name { 0 } else if title.starts_with(name) { 1 } else if title.contains(name) { 2 } else { 3 }
+            if mine == rank { out.push(i) }
+        }
+    }
+    out
+}
+
+/// Answers the action to run. The palette has closed by then.
+pub fn State.on(mut s: State, move msg: Msg, actions: Vec<Action>) -> Option<u64> {
+    let all = found(actions, s.query)
+    match move msg {
+        .Query(q) => { s.query = move q; s.at = 0 }
+        .Move(by) => if all.len() > 0 { let n = all.len().to_i64(); s.at = ((s.at.to_i64() + by + n) % n).to_u64() }
+        .Choose(i) => { s.open = false; return .Some(i) }
+        .Run => if s.at < all.len() { s.open = false; return .Some(all[s.at]) }
+        .Dismiss => { s.open = false }
+    }
+    .None
+}
+
+/// Draws it in the open stack, `w` by `h`, over whatever is there.
+pub fn State.draw(s: State, actions: Vec<Action>, prompt: str, empty: str, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    if !s.open { return }
+    let all = found(actions, s.query)
+    let top = FIELD + INSET * 2.0
+    let pw = std.f32.min(WIDTH, std.f32.max(1.0, w - 28.0))
+    let full = top + ROWS.to_f32() * ROW + INSET
+    let y = std.f32.max(12.0, std.f32.min(h * 0.19, h - full - 12.0)).round()
+    let shown = std.num.min<u64>(ROWS, all.len())
+    let list = if all.is_empty() { 52.0 } else { shown.to_f32() * ROW }
+    for (key, by) in [(ui.KeyIn.Up, -1i64), (ui.KeyIn.Down, 1i64)] { v.key(key, ui.Mods {}, .Move(by)) }
+    v.key(.Enter, ui.Mods {}, .Run)
+    v.key(.Escape, ui.Mods {}, .Dismiss)
+    v.stack("palette", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x000000, 0.2)) }) }) { mut v =>
+        v.on_input(|move e| -> ui.Reply<Msg> { match e.kind { .Down { .. } => .Send(.Dismiss), .Wheel { .. } => .Take, _ => .Pass } })
+        pixelbook.put(mut v, "place", ui.Rect.new(((w - pw) / 2.0).floor(), y, pw, top + list + INSET), ui.Style {}) { mut v =>
+            v.on_input(|move e| -> ui.Reply<Msg> { match e.kind { .Down { .. } | .Wheel { .. } => .Take, _ => .Pass } })
+            v.glass_panel("panel", 60, ui.Box { h: .Fill }, 20.0) { mut v =>
+                pixelbook.put(mut v, "glass", ui.Rect.new(INSET + 10.0, INSET + 6.0, 16.0, 16.0), ui.Style {}) { mut v => v.system_symbol("image", "magnifyingglass", 16.0, 13.0, 0u8, .Color { color: p.secondary }) }
+                let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), color: .Some(if s.query == "" { p.secondary } else { p.label }), caret_ink: .Some(p.accent), font: ui.Font.sized(kit.BODY, ui.FACE_REGULAR), pad: ui.Insets { left: INSET + 32.0, top: INSET + 6.0, right: 12.0, bottom: 6.0 } })
+                v.field("field", prompt, s.query, ui.FieldSpec { h: .Fixed(FIELD + INSET), style: st }, |move q| -> Msg { .Query(move q) })
+                if all.is_empty() { pixelbook.label(mut v, "empty", empty, INSET, INSET + list / 2.0 - 8.0, pw - INSET * 2.0, ui.Font.aligned(kit.BODY, ui.FACE_REGULAR, .Center), p.secondary) }
+                // The chosen one is always among the rows that show.
+                let first = if s.at >= ROWS { s.at + 1 - ROWS } else { 0 }
+                for k in first..std.num.min<u64>(first + ROWS, all.len()) { row(actions[all[k]], all[k], k == s.at, pw, p, mut v) }
+            }
+        }
+    }
+}
+
+priv fn row(a: Action, index: u64, chosen: bool, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let ink = if chosen { p.on_selected } else { p.label }
+    let quiet = if chosen { p.on_selected } else { p.secondary }
+    let inner = w - INSET * 2.0
+    v.col("row $index", ui.Box { h: .Fixed(ROW), pad: ui.Insets { left: INSET, right: INSET } }) { mut v =>
+        v.stack("fill", ui.Box { h: .Fixed(ROW - 1.0), style: v.style(ui.Style { radius: 10.0, bg: .Some(if chosen { p.selected } else { ui.Color.clear() }) }) }) { mut v =>
+            v.on_click(.Choose(index))
+            v.describe_role(.Button)
+            v.describe_name(if a.hint == "" { a.title } else { "${a.title}, ${a.hint}" })
+            v.skip_tab()
+            pixelbook.put(mut v, "icon", ui.Rect.new(10.0, 6.0, 18.0, 18.0), ui.Style {}) { mut v => v.system_symbol("image", a.icon, 18.0, 13.0, 0u8, .Color { color: quiet }) }
+            pixelbook.label(mut v, "title", a.title, 37.0, 6.5, inner - 180.0, ui.Font.sized(kit.BODY, ui.FACE_REGULAR), ink)
+            pixelbook.label(mut v, "hint", a.hint, inner - 150.0, 7.5, 138.0, ui.Font.aligned(kit.CAPTION, ui.FACE_REGULAR, .Right), quiet)
+        }
+    }
+}

@@ -1,0 +1,59 @@
+/// Finds stories by name, ID, variant or keyword.
+namespace pixelbook
+
+fn contains_all(text: str, terms: Vec<str>) -> bool {
+    let lower = std.text.lower(text)
+    !terms.any({ t => !lower.contains(t) })
+}
+priv fn search_terms(query: str) -> Vec<str> { std.text.split_whitespace(std.text.lower(query)) }
+priv fn searchable(s: Story) -> str { "${s.id} ${std.text.join(s.variants, " ")} ${std.text.join(s.keywords, " ")}" }
+
+/// The part of `items` that matches. An empty query keeps everything.
+fn matching(query: str, items: Vec<CatalogItem>) -> Vec<CatalogItem> {
+    let terms = search_terms(query)
+    if terms.is_empty() { return items.clone() }
+    filtered(items, terms, "")
+}
+/// Keeps an item whose own text matches together with its children, or else only the children that match.
+priv fn filtered(items: Vec<CatalogItem>, terms: Vec<str>, prefix: str) -> Vec<CatalogItem> {
+    let found: Vec<CatalogItem> = []
+    for item in items {
+        // An exact child ID ("code") takes priority over a partial match
+        // in a parent's keywords ("Codex").
+        let targets_child = item.children.any({ c => terms.contains(c.id()) })
+        let text = "$prefix ${item.title} ${item.id()}"
+        if item.story is .Some(s) && !targets_child { text.push(" ${searchable(s)}") }
+        if contains_all(text, terms) {
+            found.push(item.clone())
+            continue
+        }
+        let children = filtered(item.children, terms, text)
+        if !children.is_empty() { found.push(CatalogItem { title: item.title.clone(), story: item.story.clone(), children }) }
+    }
+    found
+}
+/// The story that Return opens.
+///
+/// A parent can be visible only as context for a matching child, so it is not enough to take the first row.
+fn first_result(query: str, items: Vec<CatalogItem>) -> Option<Story> {
+    let choices = leaves(items)
+    let terms = search_terms(query)
+    if terms.len() > 0 {
+        for s in choices { if s.id == terms[terms.len() - 1] { return .Some(s.clone()) } }
+    }
+    for s in choices {
+        if contains_all("${path_titles(s.id, items)} ${searchable(s)}", terms) { return .Some(s.clone()) }
+    }
+    choices.get_cloned(0)
+}
+/// The titles above and including a story, as one text.
+fn path_titles(id: str, items: Vec<CatalogItem>) -> str {
+    std.text.join([p.title.clone() for p in catalog_path(id, items)], " ")
+}
+/// The variant that a query names, such as "buttons ghost", or the first.
+fn matching_section(story: Story, query: str, items: Vec<CatalogItem>) -> u64 {
+    let common = std.text.lower("${path_titles(story.id, items)} ${story.id} ${std.text.join(story.keywords, " ")}")
+    let terms = search_terms(query).filter { t => !common.contains(t) }
+    if terms.is_empty() { return 0 }
+    story.variants.find_index({ name => contains_all(name, terms) }) ?? 0
+}

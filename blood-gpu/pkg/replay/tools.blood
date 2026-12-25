@@ -60,6 +60,31 @@ pub fn Tools.toggle_hud(mut k: Tools) {
     if k.bench.len == 0 { k.log = kit.FrameLog {} }
 }
 
+/// Checks the steps and runs them from the next turn on. Gives what is wrong with them, or an empty text.
+pub fn Tools.start(mut k: Tools) -> str {
+    let n = k.steps.len()
+    if n == 0 { return "the script has no steps" }
+    if k.bench.len > 0 {
+        if k.steps[n - 1].at_ms > LONGEST_BENCH_MS { return "a bench may take ${LONGEST_BENCH_MS / 1000} seconds at most" }
+    } else if k.steps[n - 1].act != replay.script.Act.Quit {
+        k.steps.push(replay.script.Step { at_ms: k.steps[n - 1].at_ms + 500, act: .Quit })
+    }
+    k.running = true
+    ""
+}
+
+/// Takes one picture when the window rests, for a program that changes what it shows between them.
+/// `photographed` says when the next one can be asked for.
+pub fn Tools.photograph(mut k: Tools, name: str) needs { ui.ProbeHost } {
+    k.steps = [replay.script.Step { at_ms: 0, act: .Settle }, replay.script.Step { at_ms: 0, act: .Shot { name: name.clone() } }]
+    k.next = 0
+    k.settling = 0
+    k.last_busy = 0
+    if k.started != 0 { k.started = ui.ProbeHost.clock() }
+    k.running = true
+}
+pub fn Tools.photographed(k: Tools) -> bool { k.next >= k.steps.len() }
+
 /// Slow motion hides three quarters of the time that passes from the app, so that every spring and timer
 /// slows down by itself. `calm` is Reduce Motion for this window alone.
 pub fn Tools.pace<Msg>(mut k: Tools, mut w: ui.Scene<Msg>, slow: bool, calm: bool) needs { ui.ProbeHost } {

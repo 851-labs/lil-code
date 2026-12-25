@@ -1,0 +1,23 @@
+/// Composer. See docs/STORIES.md for how a story is written.
+namespace pixelbook.examples.composer
+
+pub fn story() -> pixelbook.Story {
+    pixelbook.Story {
+        id: "composer", title: "Composer", symbol: "square.and.pencil"
+        help: "Switch sample accounts or change access for a project. Return sends a sample turn. Shift-Return adds a line."
+        variants: ["No project", "Draft", "Multiline", "Disconnected", "Read only", "Ask before edits and commands", "API billing", "Choose Harness", "Send and Stop"]
+        keywords: ["permissions", "access", "account", "subscription", "harness", "picker"]
+    }
+}
+
+pub enum Msg { Nothing }
+
+pub struct State { variant: u64 }
+
+pub fn start(variant: u64) -> State { State { variant } }
+
+pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { resettable: true } }
+
+pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) { pixelbook.not_built(p, area, mut v) }
+
+pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) { match move m { .Nothing => {} } }

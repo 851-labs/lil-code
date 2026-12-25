@@ -1,0 +1,23 @@
+/// Window Panels. See docs/STORIES.md for how a story is written.
+namespace pixelbook.examples.panels
+
+pub fn story() -> pixelbook.Story {
+    pixelbook.Story {
+        id: "panels", title: "Window Panels", symbol: "rectangle.split.3x1"
+        help: "Drag either divider to resize, double-click to reset, or toggle the panels while they slide."
+        variants: ["Sidebar", "Inspector", "No motion"]
+        style: .Window
+    }
+}
+
+pub enum Msg { Nothing }
+
+pub struct State { variant: u64 }
+
+pub fn start(variant: u64) -> State { State { variant } }
+
+pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { resettable: true, height: .Is(420.0) } }
+
+pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) { pixelbook.not_built(p, area, mut v) }
+
+pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) { match move m { .Nothing => {} } }

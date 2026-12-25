@@ -1,0 +1,71 @@
+/// Loading newer builds of the gallery into its open window, for `./b hot`.
+///
+/// Each image runs the window's loop until a newer one exists, then hands over the window and the state
+/// and returns to `run_hot` in the first image, which starts the newer one. Images are never unloaded.
+namespace pixelbook
+
+extern service Images {
+    fn open(path: std.ffi.CStr, mode: i32) -> u64 = "dlopen"
+    fn find(image: u64, name: std.ffi.CStr) -> u64 = "dlsym"
+    @indirect fn enter(fp: u64, kept: u64) -> u64
+}
+
+/// What one image leaves for the next. Its shape must not change while the gallery runs.
+struct Kept {
+    window: u64
+    /// A `std.hot` box with the `State`, unreadable once a newer image gave it another shape.
+    state: u64
+    page: str
+    look: ui.Appearance
+    folder: str
+    image: u64
+}
+
+/// After the window's loop: closes the window, or keeps it for a newer image. Gives a box with a `Kept`, or 0.
+fn leave(move sh: ui.Window, move s: State) -> u64 needs { ui.WindowHost } {
+    let sh = move sh
+    let s = move s
+    if !s.tools.reload {
+        sh.close()
+        return 0
+    }
+    s.tools.reload = false
+    s.tools.image += 1
+    let kept = Kept { window: sh.detach(), state: 0, page: s.page.story.id.clone(), look: s.look, folder: s.tools.hot.clone(), image: s.tools.image }
+    kept.state = std.hot.box_new<State>(move s)
+    std.hot.box_new<Kept>(move kept)
+}
+
+/// Runs newer images as they appear.
+fn run_hot(folder: str, first: u64) needs { Images, std.mem.Arena } {
+    let kept = first
+    let n: u64 = 1
+    while kept != 0 {
+        let path = std.ffi.CStr.from_str("$folder/$n.dylib") catch { _ => return }
+        let image = Images.open(path, 2)
+        let entry = if image == 0 { 0 } else { Images.find(image, c"pixelbook_hot") }
+        if entry == 0 { return }
+        kept = Images.enter(entry, kept)
+        n += 1
+    }
+}
+
+/// The same page with fresh examples, when the state has another shape now.
+priv fn reopened(k: Kept) -> State { let s = State.open(k.page); s.look = k.look; move s }
+
+/// The entry of a newer image.
+@export("pixelbook_hot") pub fn hot_reload(kept: u64) -> u64 {
+    provide { std.sys.Host, ui.WindowHost, ui.ProbeHost } {
+        let k = std.hot.box_into_inner<Kept>(kept)
+        let s = std.hot.try_box_into_inner<State>(k.state) ?? reopened(k)
+        s.tools.hot = k.folder.clone()
+        s.tools.image = k.image
+        let sh = ui.Window.adopt(k.window, theme(s.look), CHROME)
+        let scene = ui.Scene.new<Msg>(s.wide, 890.0)
+        // The scene is new too, so it needs a menu bar and the keyboard again.
+        s.bar = ""
+        ui.dispatch_with(mut scene, mut s, .Start, framed, on)
+        sh.run_probed(mut scene, mut s, framed, on) { mut s, mut sh, mut w, move t => after(mut s, mut sh, mut w, t) }
+        leave(move sh, move s)
+    }
+}

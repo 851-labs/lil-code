@@ -1,0 +1,102 @@
+/// What a story tells the page about itself. docs/STORIES.md shows how to write one.
+namespace pixelbook
+
+/// The outline around an example. A `Card` has room for focus rings and shadows on a dotted ground, a
+/// `Window` is filled by its example and clips it, and a `Page` has no outline.
+@derive(Copy, Eq) pub enum Style { Card, Window, Page }
+
+/// One page of Pixelbook, with an example for each variant.
+pub struct Story {
+    pub id: str
+    pub title: str
+    pub symbol: str
+    pub help: str
+    pub variants: Vec<str> = ["Default"]
+    /// More words the search finds it by.
+    pub keywords: Vec<str> = []
+    pub style: Style = .Card
+}
+
+@derive(Copy, Eq) pub enum Height {
+    /// As tall as what `draw` puts there.
+    Fit
+    Is(f32)
+    /// All the height the window has for an example, within these limits.
+    Room { least: f32, most: f32 }
+}
+
+@derive(Copy, Eq) pub enum Language { Swift, Markdown }
+
+/// The code under an example. A long one is cut short behind a "Show code" button.
+pub struct Source { text: str, language: Language = .Swift, folds: bool = true }
+
+/// A choice in the toolbar. `picks` has the message for each option.
+pub struct Picker<Msg> { label: str, options: Vec<str>, selected: u64, picks: Vec<Msg> }
+
+/// How one variant sits on the page. The page asks again for every frame, so it may follow the state.
+pub struct Example<Msg> {
+    /// The widths it works in. Narrower than `min_w`, it scrolls sideways when that is over 480 points.
+    min_w: f32 = 280.0
+    max_w: f32 = COLUMN
+    /// A size that never changes. It wins over the widths and the height.
+    size: Option<ui.Size> = .None
+    height: Height = .Fit
+    /// Whether starting over brings anything back. It adds the reset button.
+    resettable: bool = false
+    /// A line of text over the example.
+    note: str = ""
+    /// Read once, when the page opens.
+    source: Option<Source> = .None
+    /// Sent once, when enough of the example is in view.
+    first: Option<Msg> = .None
+    /// Sent by the reset button. Without it the example starts anew.
+    reset: Option<Msg> = .None
+    picker: Option<Picker<Msg>> = .None
+}
+
+/// The column every page is laid out in.
+pub const COLUMN: f32 = 820.0
+
+/// The same example, speaking for all stories.
+fn Example.wrapped<Msg, Out>(move e: Example<Msg>, wrap: |move Msg| -> Out) -> Example<Out> {
+    let Example { min_w, max_w, size, height, resettable, note, source, first, reset, picker } = move e
+    let first: Option<Out> = match move first { .Some(m) => .Some(wrap(move m)), .None => .None }
+    let reset: Option<Out> = match move reset { .Some(m) => .Some(wrap(move m)), .None => .None }
+    let picker: Option<Picker<Out>> = match move picker {
+        .Some(k) => {
+            let Picker { label, options, selected, picks } = move k
+            let all: Vec<Out> = []
+            for m in move picks { all.push(wrap(move m)) }
+            .Some(Picker { label, options, selected, picks: all })
+        }
+        .None => .None
+    }
+    Example { min_w, max_w, size, height, resettable, note, source, first, reset, picker }
+}
+
+/// How wide the example is in a frame with `room` for it.
+fn Example.width<Msg>(e: Example<Msg>, room: f32) -> f32 {
+    if e.size is .Some(size) { return size.w }
+    std.f32.min(e.max_w, std.f32.max(e.min_w, room))
+}
+/// How tall it is, or `.None` when its content decides. `available` is what the window has.
+fn Example.tall<Msg>(e: Example<Msg>, available: f32) -> Option<f32> {
+    if e.size is .Some(size) { return .Some(size.h) }
+    match e.height { .Fit => .None, .Is(h) => .Some(h), .Room { least, most } => .Some(std.f32.ceil(std.f32.max(least, std.f32.min(most, available)))) }
+}
+fn Example.scrolls<Msg>(e: Example<Msg>) -> bool { (match e.size { .Some(size) => size.w, .None => e.min_w }) > 480.0 }
+
+/// What an example can ask of the page while it handles a message.
+pub struct Host {
+    /// The node `draw` runs in, for `cmds.focus` and `cmds.scroll`: `host.at.child("field")`.
+    pub at: ui.Id = ui.Id.none()
+    said: Option<str> = .None
+    announced: Vec<str> = []
+    urls: Vec<str> = []
+}
+/// Shows a line beside the example's title for 2.5 seconds.
+pub fn Host.report(mut h: Host, text: str) { h.said = .Some(text.clone()) }
+/// Has VoiceOver say it.
+pub fn Host.announce(mut h: Host, text: str) { h.announced.push(text.clone()) }
+/// Opens a web page or an address in the app the Mac has for it.
+pub fn Host.open(mut h: Host, url: str) { h.urls.push(url.clone()) }

@@ -1,0 +1,24 @@
+/// Welcome. See docs/STORIES.md for how a story is written.
+namespace pixelbook.examples.welcome
+
+pub fn story() -> pixelbook.Story {
+    pixelbook.Story {
+        id: "welcome", title: "Welcome", symbol: "chevron.left.forwardslash.chevron.right"
+        help: "Open a new chat and start typing. You can try the harness picker with sample accounts."
+        variants: ["Get Started", "First thread", "Shared history"]
+        keywords: ["onboarding", "first run", "subscription", "Codex", "ChatGPT", "Claude", "sign in"]
+        style: .Window
+    }
+}
+
+pub enum Msg { Nothing }
+
+pub struct State { variant: u64 }
+
+pub fn start(variant: u64) -> State { State { variant } }
+
+pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { height: .Is(540.0), resettable: true } }
+
+pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) { pixelbook.not_built(p, area, mut v) }
+
+pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) { match move m { .Nothing => {} } }
