@@ -31,7 +31,10 @@ fn segment_rects<Msg>(mut v: ui.View<Msg>, labels: [str], s: Segments, lead: f32
         out.push(ui.Rect.new(x, EDGE, w, s.size.height() - EDGE * 2.0))
         x += w + BETWEEN
     }
-    (move out, std.f32.ceil(x - BETWEEN + EDGE))
+    // The whole is a round number of points, and the last title gets the rest.
+    let w = std.f32.ceil(x - BETWEEN + EDGE)
+    if out.len() > 0 { let last = out.len() - 1; out[last] = ui.Rect { w: w - EDGE - out[last].x, ..out[last] } }
+    (move out, w)
 }
 
 /// The segment under `x`. The space between two belongs to the nearer one.
@@ -41,7 +44,7 @@ fn segment_at(rects: [ui.Rect], x: f32) -> u64 {
     0
 }
 
-/// `send` gets the index to select. The pointer can press anywhere and drag. Tab stops once,
+/// `send` gets the index to select. The pointer can press anywhere and drag, and chooses where it is let go. Tab stops once,
 /// the arrow keys go from title to title and Space chooses.
 pub fn segments<Msg>(mut v: ui.View<Msg>, key: str, label: str, labels: [str], selected: u64, s: Segments, p: Palette, send: |u64| -> Msg) {
     let none: [str] = []
@@ -66,18 +69,26 @@ pub fn segments_with<Msg>(mut v: ui.View<Msg>, key: str, label: str, labels: [st
     for i in 0..n { ids.push(id.child("segment-${i}").child("face").child("choose")); live.push(u.enabled) }
     let stop = track_stop(mut v, ids, live, .Some(at_ix))
     v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
-        let to = rects[at_ix]
+        let grip = if s.on_glass { Option<Grip>.None } else { thumb_grip(mut v, id.child("touch"), rects, at_ix, u) }
+        let under = if grip is .Some(g) { g.at } else { at_ix }
+        let to = rects[under]
         let left = v.spring("left", to.x, LEFT_EDGE)
         let right = v.spring("right", to.right(), RIGHT_EDGE)
         let held = v.spring("held", flag(f.held || f.press), PRESS)
         if !s.on_glass { plate(mut v, ui.Rect.new(0.0, 0.0, w, h), round, p.ink(CONTROL)) }
-        thumb_plates(mut v, ui.Rect.new(left - held, EDGE - held, std.num.max<f32>(right - left, 8.0) + held * 2.0, h - EDGE * 2.0 + held * 2.0), round - EDGE + held, s.on_glass, p)
+        let lit = ui.clamp01(v.spring("lens", flag(grip is .Some(_)), LENS))
+        // On glass the thumb stays and grows. On a track it becomes a lens.
+        let grow = if s.on_glass { held } else { 0.0 }
+        let thumb = ui.Rect.new(left, EDGE, std.num.max<f32>(right - left, 8.0), h - EDGE * 2.0).inset(-grow)
+        if lit < 1.0 { thumb_plates(mut v, thumb, round - EDGE + grow, s.on_glass, 1.0 - lit, p) }
         pinned_ring(mut v, f, rects[at_ix], round - EDGE, p)
         let font = ui.Font.aligned(BODY, ui.FACE_REGULAR, .Center)
         for i in 0..n {
             line(mut v, labels[i], rects[i].x + lead, rects[i].w - lead, font, p.words(u.enabled))
         }
         if lead > 0.0 { for i in 0..n { symbol_at(mut v, "symbol-${i}", symbols[i], rects[i].x + s.size.pad() + 9.0, BODY, 0u8, p.words(u.enabled)) } }
+        let wide = if grip is .Some(g) { g.lens } else { ui.Rect.new(to.x - LENS_X, to.y - LENS_Y, to.w + LENS_X * 2.0, to.h + LENS_Y * 2.0) }
+        if lit > 0.0 { segments_lens(mut v, labels, symbols, rects, lead, s, w, wide, lit, p) }
         for i in 0..n { segment_choice(mut v, labels[i], id, i, i == at_ix, i == stop, rects[i], round - EDGE, u, send) }
         touch(mut v, label, u, send(at_ix))
         v.skip_tab()
@@ -85,10 +96,51 @@ pub fn segments_with<Msg>(mut v: ui.View<Msg>, key: str, label: str, labels: [st
         v.describe(0u8, labels[at_ix])
         if u.enabled {
             v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
-                if !(ev.kind is .Start | .Move) { return .None }
+                // It counts where it is let go. Outside, the choice stays as it was.
+                if !(ev.kind is .End) || !ev.rect.contains(ev.x, ev.y) { return .None }
                 let i = segment_at(rects, ev.x - ev.rect.x)
                 if i == at_ix { .None } else { .Some(send(i)) }
             })
+        }
+    }
+}
+
+/// How far a lens reaches past the thumb it was.
+const LENS_X: f32 = 8.5
+const LENS_Y: f32 = 8.0
+
+/// Where the lens is while the control is held, and the title under the pointer.
+@derive(Copy) struct Grip { lens: ui.Rect, at: u64 }
+
+/// The lens starts at the title that was pressed and moves with the pointer, from the first title to the last.
+fn thumb_grip<Msg>(mut v: ui.View<Msg>, touch: ui.Id, rects: [ui.Rect], at_ix: u64, u: Use) -> Option<Grip> {
+    if !u.enabled || !v.is_held(touch) { return .None }
+    let .Some(place) = v.place_of(touch) else { return .None }
+    let (px, _) = v.pointer_now()
+    let slide = v.dragged(touch, SLOP / 2.0)
+    let x = px - place.rect.x
+    let from = rects[segment_at(rects, x - slide)]
+    let w = from.w + LENS_X * 2.0
+    let last = rects[rects.len() - 1].right() + LENS_X - w
+    let left = std.num.min<f32>(std.num.max<f32>(from.x - LENS_X + slide, rects[0].x - LENS_X), last)
+    .Some(Grip { lens: ui.Rect.new(left, from.y - LENS_Y, w, from.h + LENS_Y * 2.0), at: segment_at(rects, x) })
+}
+
+/// The control as it looks through the lens.
+fn segments_lens<Msg>(mut v: ui.View<Msg>, labels: [str], symbols: [str], rects: [ui.Rect], lead: f32, s: Segments, w: f32, r: ui.Rect, shown: f32, p: Palette) {
+    let h = s.size.height()
+    lens(mut v, w, h, r, shown, p) { mut v =>
+        plate(mut v, ui.Rect.new(LENS_ROOM, LENS_ROOM, w, h).inset(LENS_INSET), h, p.ink(CONTROL))
+        let font = ui.Font.sized(BODY * LENS_ZOOM, ui.FACE_REGULAR)
+        // Every title grows from its own middle.
+        for i in 0..rects.len() {
+            let mid = LENS_ROOM + rects[i].x + rects[i].w / 2.0
+            line(mut v, labels[i], mid + lead / 2.0 * LENS_ZOOM - v.measure_text(labels[i], font) / 2.0, rects[i].w * 2.0, font, p.words(true))
+        }
+        if lead <= 0.0 { return }
+        for i in 0..rects.len() {
+            let mid = LENS_ROOM + rects[i].x + rects[i].w / 2.0
+            symbol_at(mut v, "seen-${i}", symbols[i], mid + (s.size.pad() + 9.0 - rects[i].w / 2.0) * LENS_ZOOM, BODY * LENS_ZOOM, 0u8, p.words(true))
         }
     }
 }
@@ -110,16 +162,16 @@ fn segment_choice<Msg>(mut v: ui.View<Msg>, label: str, row: ui.Id, i: u64, on: 
 }
 
 /// Bright at its rim and quieter in the middle, with a hairline of shade around it.
-fn thumb_plates<Msg>(mut v: ui.View<Msg>, r: ui.Rect, round: f32, on_glass: bool, p: Palette) {
-    stroke(mut v, r.inset(-0.5), round + 0.5, 0.5, black(if p.dark { 0.2 } else { 0.12 }))
+fn thumb_plates<Msg>(mut v: ui.View<Msg>, r: ui.Rect, round: f32, on_glass: bool, shown: f32, p: Palette) {
+    stroke(mut v, r.inset(-0.5), round + 0.5, 0.5, black((if p.dark { 0.2 } else { 0.12 }) * shown))
     if p.dark {
-        plate(mut v, r, round, white(if on_glass { 0.16 } else { 0.13 }))
-        stroke(mut v, r, round, 0.75, white(0.16))
-        stroke(mut v, r, round, 2.0, white(0.035))
+        plate(mut v, r, round, white((if on_glass { 0.16 } else { 0.13 }) * shown))
+        stroke(mut v, r, round, 0.75, white(0.16 * shown))
+        stroke(mut v, r, round, 2.0, white(0.035 * shown))
     } else {
-        plate(mut v, r, round, if on_glass { white(0.75) } else { ui.Color.from_rgb(0xF6F6F6, 1.0) })
-        stroke(mut v, r, round, 1.25, white(0.9))
-        stroke(mut v, r, round, 3.0, white(0.35))
+        plate(mut v, r, round, if on_glass { white(0.75 * shown) } else { ui.Color.from_rgb(0xF6F6F6, shown) })
+        stroke(mut v, r, round, 1.25, white(0.9 * shown))
+        stroke(mut v, r, round, 3.0, white(0.35 * shown))
     }
 }
 

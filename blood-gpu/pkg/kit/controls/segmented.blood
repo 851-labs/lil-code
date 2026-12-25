@@ -35,6 +35,8 @@ pub fn titled(titles: [str]) -> Vec<Segment> {
     out
 }
 
+/// What a press adds to the fill.
+const SEGMENT_PRESSED: f32 = 0.165
 const DIVIDER: f32 = 0.24
 /// The line between two chosen segments.
 const JOINT: f32 = 0.2
@@ -63,7 +65,12 @@ fn segmented_widths<Msg>(mut v: ui.View<Msg>, items: [Segment], s: Segmented) ->
     if s.w > 0.0 {
         let share = fair_share(out, s.w)
         for i in 0..n { out[i] = std.num.max<f32>(out[i], share) }
-    } else if s.equal { for i in 0..n { out[i] = most } }
+    } else if s.equal { for i in 0..n { out[i] = most } } else if n > 0 {
+        // AppKit makes the whole a round number of points and gives the rest to the first.
+        let all: f32 = 0.0
+        for w in out { all += w }
+        out[0] += std.f32.ceil(all) - all
+    }
     out
 }
 
@@ -117,9 +124,9 @@ pub fn segmented<Msg>(mut v: ui.View<Msg>, key: str, label: str, items: [Segment
             let on = is_in(chosen, i)
             let r = ui.Rect.new(xs[i], 0.0, (if i + 1 < n { xs[i + 1] } else { w }) - xs[i], h)
             let press = ui.clamp01(v.spring("press-${i}", flag(feels[i].press), PRESS))
-            if press > 0.0 { plate(mut v, r, round, p.ink((CONTROL_PRESSED - CONTROL) * press)) }
-            // The line at a chosen segment goes, except between two of them.
-            if i + 1 < n && !on && !is_in(chosen, i + 1) {
+            if press > 0.0 { plate(mut v, r, round, p.ink(SEGMENT_PRESSED * press)) }
+            // The line at a chosen or a pressed segment goes, except between two that are chosen.
+            if i + 1 < n && !on && !is_in(chosen, i + 1) && !feels[i].press && !feels[i + 1].press {
                 let inset: f32 = match s.size { .Mini => 3.0, .Small => 4.0, .ExtraLarge => 8.0, _ => 5.0 }
                 plate(mut v, ui.Rect.new(r.right(), inset, 1.0, h - inset * 2.0), 0.5, p.ink(DIVIDER))
             }

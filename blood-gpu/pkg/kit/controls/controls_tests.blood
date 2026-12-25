@@ -301,12 +301,11 @@ test "a thumb turned around midway keeps its speed" {
     let speed = a - before
     assert speed > 1.0
     b.send(.Down { x: 10.0, y: 92.0 })
+    b.send(.Up { x: 10.0, y: 92.0 })
     assert b.s.tab == 0
     b.frame(1)
     let on = b.plate("2", "tabs", 1).x - a
-    // The press grows the thumb by a fraction of a point too.
     assert on > 0.0 && on < speed
-    b.send(.Up { x: 10.0, y: 92.0 })
     b.frame(150)
     assert b.plate("2", "tabs", 1).x == 1.5
 }
@@ -322,16 +321,30 @@ test "the thumb stretches on its way and lands on its title" {
     assert last > first && widest > last + 8.0
 }
 
-test "dragging along the segments selects what is under the pointer" {
+test "a drag along the segments counts where it is let go" {
     let b = bench(Prefs {})
+    let drop = ui.key("page").child("2").child("tabs").child("lens").child("field").child("hold").child("drop")
     b.send(.Down { x: 10.0, y: 92.0 })
-    assert b.s.tab == 0 && b.s.tabs == 0
-    b.send(.Move { x: 90.0, y: 92.0 })
-    assert b.s.tab == 1
+    b.frame(20)
+    let .Some(first) = b.w.rect_of(drop) else { assert false; return }
+    b.send(.Move { x: 20.0, y: 92.0 })
+    b.frame(2)
+    // The lens goes along, as far as the last title.
+    assert b.w.rect_of(drop) is .Some(r) && r.x == first.x + 10.0
     b.send(.Move { x: 390.0, y: 92.0 })
-    assert b.s.tab == 2
-    b.send(.Up { x: 390.0, y: 92.0 })
-    assert b.s.tab == 2 && b.s.tabs == 2
+    b.frame(2)
+    assert b.w.rect_of(drop) is .Some(r) && r.x > first.x + 60.0 && r.x < 200.0
+    assert b.s.tab == 0
+    b.send(.Move { x: 90.0, y: 92.0 })
+    b.send(.Up { x: 90.0, y: 92.0 })
+    assert b.s.tab == 1 && b.s.tabs == 1
+    // Outside the control, the choice stays as it was.
+    b.send(.Down { x: 10.0, y: 92.0 })
+    b.send(.Move { x: 10.0, y: 192.0 })
+    b.send(.Up { x: 10.0, y: 192.0 })
+    assert b.s.tab == 1 && b.s.tabs == 1
+    b.frame(60)
+    assert b.w.rect_of(drop) is .None
 }
 
 priv fn title(i: u64) -> ui.Id { ui.key("page").child("2").child("tabs").child("segment-${i}").child("face").child("choose") }
