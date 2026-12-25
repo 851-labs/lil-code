@@ -274,7 +274,8 @@ pub fn Scene.prefer<Msg>(mut w: ui.Scene<Msg>, pref: ui.MotionPref) {
     if springing(w) { w.pending = w.pending.join(.Rebuild { cause: .Motion }) }
     if pref is .Instant && w.eph.scroll_busy(w.shown_ns) {
         for i in 0..w.eph.scroll.len() {
-            w.eph.scroll[i].y = ui.engine.Sprung.rest(w.eph.scroll[i].y.seg.target)
+            w.eph.scroll[i].y = .Rest { at: w.eph.scroll[i].y.target() }
+            w.eph.scroll[i].x = .Rest { at: w.eph.scroll[i].x.target() }
         }
         w.pending = w.pending.join(.Paint)
     }
@@ -332,24 +333,19 @@ pub fn Scene.wants_frame_now<Msg>(w: ui.Scene<Msg>) -> bool {
         || (!w.quit && w.eph.input_grip is .None && w.eph.drag is .None && w.input_pending_leave is .Some(_))
 }
 
-/// Earliest `due_ns` among queued `Cmds.after` timers, or `.None` when no timer is pending.
+/// Earliest `due_ns` among queued `Cmds.after` timers and scrollers about to fade, or `.None`.
 @budget(max_heap_allocs: 0)
 pub fn Scene.next_deadline_ns<Msg>(w: ui.Scene<Msg>) -> Option<u64> {
-    let n = w.later.len()
-    if n == 0u64 { return .None }
-    let best = w.later[0u64].due_ns
-    for i in 1u64..n {
-        let due = w.later[i].due_ns
-        if due < best { best = due }
-    }
-    .Some(best)
+    let best = w.eph.bar_deadline(w.shown_ns) ?? std.u64.MAX
+    for later in w.later { if later.due_ns < best { best = later.due_ns } }
+    if best == std.u64.MAX { .None } else { .Some(best) }
 }
 
 /// Whether the shell should keep its display link running: a frame is asked for, something
 /// shown in the last one is still moving, a canvas stroke drifts, or a `Cmds.after` is still to fire.
 @budget(max_heap_allocs: 0)
 pub fn Scene.wants_frame<Msg>(w: ui.Scene<Msg>) -> bool {
-    w.wants_frame_now() || w.later.len() > 0
+    w.wants_frame_now() || w.later.len() > 0 || w.eph.bar_deadline(w.shown_ns) is .Some(_)
 }
 
 /// Marks app state dirty after an external mutation outside `App.on` (such as draining async I/O),
@@ -1589,6 +1585,9 @@ priv fn run_effect<Msg>(mut w: ui.Scene<Msg>, move effect: ui.Effect<Msg>) {
             w.motion.animate(key, prop, from, to, w.now_ns, .Curve(token.enter))
             w.pending = w.pending.join(if prop is .Width | .Height { .Relayout } else { .Paint })
         }
+        ui.Effect.Scroll { key, to, animated } => {
+            if ui.engine.scroll_to(mut w, key, to, animated) { w.pending = w.pending.join(.Paint) }
+        }
         ui.Effect.Quit => { w.quit = true }
         ui.Effect.Fullscreen => { w.fullscreen = !w.fullscreen }
         ui.Effect.Authority(change) => {
@@ -2664,6 +2663,7 @@ fn InputDriver.begin_input_with_meta<Msg: std.Clone>(mut w: ui.Scene<Msg>, ev: u
     }
     ui.clear_stale_drag_cleared_leave_target(mut w)
     let d = InputDriver { floor: w.cmd_pending.len(), input_serial: serial, input_meta: meta }
+    w.eph.input_ns = meta.time_ns
     let has_any = !w.eph.input_ancestors.is_empty() || w.has_input_handlers() || w.eph.input_grip is .Some(_) || w.eph.input_hover is .Some(_)
         || w.eph.input_focused is .Some(_) || !(w.routing.displayed.inputs.is_empty())
         || w.routing.displayed.focused_input is .Some(_)
@@ -3837,7 +3837,8 @@ priv fn own_key<Msg: std.Clone>(mut w: ui.Scene<Msg>, key: ui.KeyIn, mods: ui.Mo
             let target = tab_focus(w, mods.shift)
             let moved = focus_button(mut w.eph, target)
             let field_moved = ui.engine.place_field_focus(mut w, target)
-            (paint_if(moved || field_moved), .Done)
+            let revealed = moved && ui.engine.scroll_to(mut w, target, .Reveal, true)
+            (paint_if(moved || field_moved || revealed), .Done)
         }
         ui.KeyIn.Enter | ui.KeyIn.Space => {
             if key is ui.KeyIn.Space && ui.engine.focused_single_field(w) is .Some {
@@ -3918,10 +3919,8 @@ pub fn Scene.rebase_clock<Msg>(mut w: ui.Scene<Msg>, now_ns: u64) {
     w.slab.v.springs.rebase(now_ns)
     w.draft.springs.rebase(now_ns)
     for sc in mut w.eph.scroll {
-        if sc.y.start_ns == 0u64 && sc.y.end_ns > 0u64 {
-            sc.y.start_ns = now_ns
-            sc.y.end_ns = sat_add_u64(sc.y.end_ns, now_ns)
-        }
+        sc.y = sc.y.rebased(now_ns)
+        sc.x = sc.x.rebased(now_ns)
     }
     w.now_ns = now_ns
     let was_paused = w.clock.is_paused()
@@ -3949,37 +3948,6 @@ priv fn sync_hover_state(mut shown: ui.engine.Shown, mut out: ui.engine.Projecte
             }
         }
     }
-}
-
-@budget(max_heap_allocs: 0)
-fn on_wheel<Msg>(mut w: Scene<Msg>, x: f32, y: f32, dy: f32) -> ui.engine.FrameKind {
-    w.hover_only_paint = false
-    w.eph.pointer_x = x
-    w.eph.pointer_y = y
-    if !std.f32.is_finite(dy) || dy == 0.0 { return .Idle }
-    let cursor = w.pointer_routes_len()
-    let moved = false
-    loop {
-        let .Some((s, idx)) = w.scroll_range_below(x, y, cursor) else { break () }
-        if s.most > 0.0 && w.eph.scroll_by(ui.Id { bits: s.key }, dy, s.most, w.now_ns) {
-            moved = true
-            break ()
-        }
-        cursor = idx
-    }
-    if moved { w.scroll_moved = true }
-    paint_if(moved)
-}
-
-@budget(max_heap_allocs: 0)
-fn on_pan<Msg>(mut w: Scene<Msg>, x: f32, y: f32, dy: f32) -> ui.engine.FrameKind {
-    w.hover_only_paint = false
-    w.eph.pointer_x = x
-    w.eph.pointer_y = y
-    let .Some(s) = w.scroll_range(x, y) else { return .Idle }
-    let moved = w.eph.pan(ui.Id { bits: s.key }, dy, s.most, s.height, w.now_ns, w.motion.spring(.Scroll))
-    if moved { w.scroll_moved = true }
-    paint_if(moved)
 }
 
 /// Internal to `pkg/ui`: removes and returns the next `Cmds.after` message due by `now_ns` in
@@ -4013,6 +3981,7 @@ fn input_begin<Msg: std.Clone>(mut w: Scene<Msg>, ev: Input, serial: u64) -> Inp
             let prev_y = w.eph.pointer_y
             w.eph.pointer_x = x
             w.eph.pointer_y = y
+            if ui.engine.bar_up(mut w) { return .Ready { need: .Paint, action: .Done } }
             let held = w.eph.grip
             let active_drag = w.eph.drag
             w.eph.drag = .None
@@ -4055,7 +4024,9 @@ fn input_begin<Msg: std.Clone>(mut w: Scene<Msg>, ev: Input, serial: u64) -> Inp
             }
             w.eph.pointer_x = x
             w.eph.pointer_y = y
-            let moved = w.eph.hover_to(pick_hover_id(w, x, y))
+            if ui.engine.bar_move(mut w, x, y) { return .Ready { need: .Paint, action: .Done } }
+            let on_bar = ui.engine.bar_hover(mut w, x, y)
+            let moved = w.eph.hover_to(if on_bar { ui.Id.none() } else { pick_hover_id(w, x, y) })
             let hover_need = if moved && scene_reads_hover(w) {
                 ui.engine.FrameKind.Rebuild { cause: ui.engine.Cause.Msg }
             } else {
@@ -4090,6 +4061,7 @@ fn input_begin<Msg: std.Clone>(mut w: Scene<Msg>, ev: Input, serial: u64) -> Inp
             let prev_y = w.eph.pointer_y
             w.eph.pointer_x = x
             w.eph.pointer_y = y
+            if ui.engine.bar_down(mut w, x, y) { return .Ready { need: .Paint, action: .Done } }
             let picked = w.pick(.Control, x, y)
             let id = if picked is .Some(p) { ui.Id { bits: p.target.owner.key } } else { ui.Id.none() }
             let keep = ui.engine.prior_field_sel(w, id)
@@ -4133,6 +4105,7 @@ fn input_begin<Msg: std.Clone>(mut w: Scene<Msg>, ev: Input, serial: u64) -> Inp
             (down_need, .Done)
         }
         ui.Input.Cancel => {
+            ui.engine.scroll_cancel(mut w)
             let active_drag = w.eph.drag
             w.eph.drag = .None
             let released = w.eph.press_to(ui.Id.none())
@@ -4155,8 +4128,10 @@ fn input_begin<Msg: std.Clone>(mut w: Scene<Msg>, ev: Input, serial: u64) -> Inp
             }
             (need, .Done)
         }
-        ui.Input.Wheel { x, y, dy } => (on_wheel(mut w, x, y, dy), .Done)
-        ui.Input.Pan { x, y, dy } => (on_pan(mut w, x, y, dy), .Done)
+        ui.Input.Wheel { x, y, dy, dx, phase, momentum_phase, precise } => {
+            (ui.engine.on_wheel(mut w, x, y, dx, dy, phase, momentum_phase, precise), .Done)
+        }
+        ui.Input.Pan { x, y, dy } => (ui.engine.on_pan(mut w, x, y, dy), .Done)
         ui.Input.Key { key, mods } => {
             let reveal = w.eph.pointer_focus
             w.eph.pointer_focus = false
@@ -4165,6 +4140,7 @@ fn input_begin<Msg: std.Clone>(mut w: Scene<Msg>, ev: Input, serial: u64) -> Inp
             } else {
                 own_key(mut w, key, mods)
             }
+            if kn is .Idle && act is .Done { kn = ui.engine.scroll_key(mut w, key, mods) }
             w.key_handled = !(kn is .Idle && act is .Done)
             (kn.join(paint_if(reveal)), move act)
         }
@@ -4199,6 +4175,7 @@ fn input_begin<Msg: std.Clone>(mut w: Scene<Msg>, ev: Input, serial: u64) -> Inp
         ui.Input.Tick { now_ns } => {
             w.now_ns = now_ns
             let _ = w.clock.advance(now_ns)
+            ui.engine.scroll_tick(mut w)
             let n = w.later.len()
             let any_due = for i in 0..n {
                 if w.later[i].due_ns <= now_ns { break true }

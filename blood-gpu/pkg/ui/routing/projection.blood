@@ -404,7 +404,8 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
                 p_dx = p_pres.x - laid.target[p_ix].x
                 p_dy = p_pres.y - laid.target[p_ix].y
                 if decl.kind[p_ix] is ui.engine.Kind.Scroll {
-                    p_dy = p_dy - eph.scroll_at(decl.id[p_ix], t_ns).x
+                    p_dy = p_dy - on_pixels(eph.scroll_at(decl.id[p_ix], t_ns).x)
+                    p_dx = p_dx - on_pixels(eph.scroll_x_at(decl.id[p_ix], t_ns).x)
                 }
                 p_alpha = shown.alpha[p_ix]
                 let clips = decl.clips_children(p_ix)
@@ -492,6 +493,7 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
             snapshot_fade_content(decl, i, mut fade_icon_ix, mut fade_slide_ix, mut shown)
         }
     }
+    place_scrollers(decl, laid, eph, t_ns, mut shown)
     shown.has_hover_effects = any_hover_fx
     for s in decl.shares { shown.tags.push(s) }
     ui.engine.hand_off(decl, motion, t_ns, mut shown)

@@ -1,0 +1,287 @@
+/// Scroll views against numbers recorded from `NSScrollView` on macOS 27, fed with the wheel events
+/// a trackpad and a mouse send.
+namespace kit.scroll.tests
+
+const MS: u64 = 1_000_000
+
+@derive(Copy, Eq) enum Msg { Tap }
+@derive(Copy) struct App { taps: u64 = 0, tall: f32 = 2000.0, nested: bool = false, axes: kit.scroll.Axes = .Down, over: f32 = 0.0 }
+
+fn draw(a: App, mut v: ui.View<Msg>) {
+    let spec = kit.scroll.Spec { axes: a.axes, over_top: a.over, fade: .Some(ui.Color.from_rgb(0, 1.0)) }
+    kit.scroll.area(mut v, "page", true, ui.Box { w: .Fixed(400.0), h: .Fixed(300.0) }, spec) { mut v =>
+        if a.nested {
+            v.spacer("before", .Fill, .Fixed(100.0))
+            kit.scroll.area(mut v, "list", true, ui.Box { h: .Fixed(100.0) }, kit.scroll.Spec {}) { mut v => v.spacer("rows", .Fill, .Fixed(400.0)) }
+            kit.scroll.area(mut v, "code", true, ui.Box { h: .Fixed(60.0) }, kit.scroll.Spec { axes: .Across }) { mut v => v.spacer("line", .Fixed(900.0), .Fixed(30.0)) }
+        }
+        v.spacer("tall", if a.axes is .Down { .Fill } else { .Fixed(1000.0) }, .Fixed(a.tall - 200.0))
+        v.button("last", "Last", .Tap)
+        v.spacer("end", .Fill, .Fixed(170.0))
+    }
+}
+fn on(mut a: App, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> { a.taps += 1; move c }
+
+struct Rig { app: App, w: ui.Scene<Msg>, sh: ui.FakeShell, now: u64 }
+
+fn rig(app: App) -> Rig {
+    let r = Rig { app, w: ui.Scene.open<Msg>(64, 400.0, 300.0), sh: ui.FakeShell {}, now: 1000 * MS }
+    r.w.input_with(mut r.app, .Tick { now_ns: r.now }, draw, on)
+    let _ = r.w.step_with(r.app, mut r.sh, ui.OutlineText {}, draw)
+    move r
+}
+/// Time passes and a frame is shown.
+fn Rig.wait(mut r: Rig, ms: u64) {
+    r.now += ms * MS
+    r.w.input_with(mut r.app, .Tick { now_ns: r.now }, draw, on)
+    let _ = r.w.step_with(r.app, mut r.sh, ui.OutlineText {}, draw)
+}
+fn Rig.send(mut r: Rig, i: ui.Input) { r.w.input_with(mut r.app, i, draw, on); let _ = r.w.step_with(r.app, mut r.sh, ui.OutlineText {}, draw) }
+/// What the host sends for a trackpad: content motion in sixteenths of a point.
+fn Rig.pad(mut r: Rig, x: f32, y: f32, dx: f32, dy: f32, p: ui.ScrollPhase, m: ui.ScrollPhase) {
+    let ev = ui.engine.HostEvent { kind: ui.engine.EV_SCROLL, mods: ui.engine.pack_wheel_mods(ui.Mods {}, p, m, true), a: (dx * 16.0).to_i32(), b: (dy * 16.0).to_i32(), t_ns: r.now }
+    if ev.input(x, y) is .Some(i) { r.send(i) }
+}
+fn page() -> ui.Id { kit.scroll.content(ui.key("page")) }
+fn list() -> ui.Id { kit.scroll.content(page().child("list")) }
+fn code() -> ui.Id { kit.scroll.content(page().child("code")) }
+fn Rig.y(r: Rig) -> f32 { r.w.eph.scroll_at(page(), r.now).x }
+fn Rig.part(r: Rig, bar: str, name: str) -> (ui.Rect, f32) {
+    let id = ui.key("page").child(bar).child("zone").child(name)
+    let i = (r.w.slab.v.decl.find(id) ?? 0).to_u64()
+    (r.w.slab.shown.presented[i], r.w.slab.shown.alpha[i])
+}
+fn Rig.knob(r: Rig) -> (ui.Rect, f32) { r.part(ui.engine.BAR_Y_KEY, "knob") }
+fn near(a: f32, b: f32, by: f32) -> bool { (a - b).abs() <= by }
+
+test "a pull past the top resists as NSScrollView does" {
+    // Finger travel and where the content was, in a view 300 and one 600 points tall.
+    let short: [(f32, f32); 6] = [(101.0, 7.0), (201.0, 14.0), (401.0, 27.0), (601.0, 39.0), (1201.0, 69.0), (1801.0, 93.0)]
+    for (x, was) in short { assert near(ui.engine.rubber(x, 300.0), was, 1.1) }
+    let tall: [(f32, f32); 4] = [(601.0, 41.0), (901.0, 60.0), (1201.0, 78.0), (1801.0, 110.0)]
+    for (x, was) in tall { assert near(ui.engine.rubber(x, 600.0), was, 1.1) }
+}
+
+test "stretched content comes back along AppKit's curve" {
+    let r = rig(App {})
+    r.pad(100.0, 100.0, 0.0, 0.0, .MayBegin, .None)
+    r.pad(100.0, 100.0, 0.0, 1.0, .Began, .None)
+    for _ in 0..40 { r.wait(16); r.pad(100.0, 100.0, 0.0, 10.0, .Changed, .None) }
+    assert near(r.y(), 0.0 - 27.0, 1.2)
+    r.wait(16)
+    r.pad(100.0, 100.0, 0.0, 0.0, .Ended, .None)
+    // Milliseconds since the release and the offset recorded there, in half points and up to a frame late.
+    let was: [(u64, f32); 7] = [(47, 18.5), (78, 15.0), (110, 11.5), (144, 8.5), (194, 5.5), (243, 3.5), (294, 2.0)]
+    let at: u64 = 0
+    for (ms, x) in was { r.wait(ms - at); at = ms; assert near(r.y(), 0.0 - x, 2.0) }
+    r.wait(700)
+    assert r.y() == 0.0 && !r.w.eph.scroll_busy(r.now)
+}
+
+test "momentum runs into the top and bounces" {
+    let r = rig(App {})
+    r.send(.Key { key: .PageDown })
+    r.wait(300)
+    r.pad(100.0, 100.0, 0.0, 1.0, .Began, .None)
+    for _ in 0..5 { r.wait(8); r.pad(100.0, 100.0, 0.0, 12.0, .Changed, .None) }
+    r.wait(8)
+    r.pad(100.0, 100.0, 0.0, 0.0, .Ended, .None)
+    let low: f32 = 0.0
+    let v: f32 = 16.0
+    let first = true
+    for _ in 0..140 {
+        r.wait(8)
+        if v > 0.6 { r.pad(100.0, 100.0, 0.0, v, .None, if first { .Began } else { .Changed }); first = false; v = v * 0.97 }
+        low = std.f32.min(low, r.y())
+    }
+    // AppKit went 8.5 points past the top with this momentum.
+    assert low < 0.0 - 5.0 && low > 0.0 - 12.0
+    assert r.y() == 0.0
+}
+
+test "Page Down eases for 200 ms and keeps ten points" {
+    let r = rig(App {})
+    r.send(.Key { key: .PageDown })
+    // Recorded from -[NSScrollView pageDown:].
+    let was: [(u64, f32); 5] = [(36, 19.0), (68, 72.0), (101, 144.0), (136, 217.0), (168, 270.0)]
+    let at: u64 = 0
+    for (ms, y) in was { r.wait(ms - at); at = ms; assert near(r.y(), y, 13.0) }
+    r.wait(40)
+    assert r.y() == 290.0
+    r.send(.Key { key: .Home })
+    r.wait(100)
+    let half = r.y()
+    // Turned around midway, it keeps going from where it is.
+    r.send(.Key { key: .PageDown })
+    assert r.y() == half
+    r.wait(250)
+    assert r.y() == 290.0
+    r.send(.Key { key: .End })
+    r.wait(250)
+    assert r.y() == r.w.eph.scroll_of(page()) && r.y() > 1600.0
+    r.send(.Key { key: .Up, mods: ui.Mods { cmd: true } })
+    r.wait(250)
+    assert r.y() == 0.0
+    r.send(.Key { key: .Down })
+    r.wait(250)
+    assert r.y() == ui.engine.LINE
+    r.send(.Key { key: .Space })
+    r.wait(250)
+    assert r.y() == 300.0
+    r.send(.Key { key: .Space, mods: ui.Mods { shift: true } })
+    r.wait(250)
+    assert r.y() == ui.engine.LINE
+}
+
+test "a gesture keeps its view, its axis and passes over what cannot scroll that way" {
+    let r = rig(App { nested: true })
+    // On the list: it moves, and at its end it stretches rather than handing on.
+    r.pad(100.0, 150.0, 0.0, 0.0 - 20.0, .Began, .None)
+    for _ in 0..20 { r.wait(8); r.pad(100.0, 150.0, 0.0, 0.0 - 20.0, .Changed, .None) }
+    assert r.w.eph.scroll_at(list(), r.now).x > 300.0 && r.y() == 0.0
+    r.pad(100.0, 150.0, 0.0, 0.0, .Ended, .None)
+    r.wait(900)
+    assert r.w.eph.scroll_at(list(), r.now).x == 300.0
+    // On the wide code: sideways it pans, and drifting down does not turn the pan.
+    r.pad(100.0, 230.0, 0.0 - 30.0, 0.0 - 4.0, .Began, .None)
+    r.wait(8)
+    r.pad(100.0, 230.0, 0.0 - 3.0, 0.0 - 40.0, .Changed, .None)
+    assert r.w.eph.scroll_x_at(code(), r.now).x == 33.0 && r.y() == 0.0
+    r.pad(100.0, 230.0, 0.0, 0.0, .Ended, .None)
+    // Downward on the code belongs to the page.
+    r.pad(100.0, 230.0, 0.0, 0.0 - 30.0, .Began, .None)
+    assert r.y() == 30.0 && r.w.eph.scroll_x_at(code(), r.now).x == 33.0
+}
+
+test "the scroller appears at once, stays half a second and fades in a quarter" {
+    let r = rig(App {})
+    let (_, hidden) = r.knob()
+    assert hidden == 0.0
+    r.pad(100.0, 100.0, 0.0, 0.0, .MayBegin, .None)
+    r.wait(2000)
+    let (at, shown) = r.knob()
+    // Under resting fingers it stays. Six points wide, three from the edge, a proportional knob.
+    assert shown == 1.0 && at.x == 391.0 && at.w == 6.0 && at.y == 3.0
+    assert near(at.h, 294.0 * 300.0 / 2000.0, 1.0)
+    r.pad(100.0, 100.0, 0.0, 0.0 - 700.0, .Began, .None)
+    r.wait(16)
+    let (moved, _) = r.knob()
+    assert near(moved.y, 3.0 + (294.0 - moved.h) * 700.0 / 1700.0, 1.5)
+    r.pad(100.0, 100.0, 0.0, 0.0, .Ended, .None)
+    assert r.w.next_deadline_ns() is .Some(due) && due == r.now + 500 * MS
+    r.wait(490)
+    let (_, still) = r.knob()
+    assert still == 1.0 && !r.w.wants_frame_now()
+    r.wait(135)
+    let (_, fading) = r.knob()
+    assert near(fading, 0.5, 0.05) && r.w.wants_frame_now()
+    r.wait(140)
+    let (_, gone) = r.knob()
+    assert gone == 0.0 && !r.w.wants_frame()
+}
+
+test "the scroller widens under the pointer, drags and pages" {
+    let r = rig(App {})
+    r.pad(100.0, 100.0, 0.0, 0.0, .MayBegin, .None)
+    r.pad(100.0, 100.0, 0.0, 0.0, .Cancelled, .None)
+    r.send(.Move { x: 393.0, y: 20.0 })
+    r.wait(1000)
+    let (wide, a) = r.knob()
+    let (track, ta) = r.part(ui.engine.BAR_Y_KEY, "track")
+    assert a == 1.0 && ta == 1.0 && wide.w == 11.0 && wide.x == 386.0 && track.h == 294.0
+    // Drag the knob to the middle of its way and past the end.
+    r.send(.Down { x: 393.0, y: 20.0 })
+    r.send(.Move { x: 300.0, y: 20.0 + (294.0 - wide.h) / 2.0 })
+    assert r.w.scroll_range_for(page().bits) is .Some(s) && near(r.y(), s.most / 2.0, 4.0)
+    r.send(.Move { x: 300.0, y: 900.0 })
+    let (end, _) = r.knob()
+    assert near(end.y + end.h, 297.0, 0.01)
+    r.send(.Up { x: 300.0, y: 900.0 })
+    // Let go off the scroller: it fades.
+    r.wait(800)
+    let (_, gone) = r.knob()
+    assert gone == 0.0
+    // A click above the knob goes one page up, and again while held.
+    let bottom = r.y()
+    r.pad(100.0, 100.0, 0.0, 0.0, .MayBegin, .None)
+    r.pad(100.0, 100.0, 0.0, 0.0, .Cancelled, .None)
+    r.send(.Down { x: 393.0, y: 20.0 })
+    r.wait(250)
+    assert near(r.y(), bottom - 290.0, 0.01)
+    r.wait(200)
+    r.wait(250)
+    assert r.y() < bottom - 500.0
+    r.send(.Up { x: 393.0, y: 20.0 })
+    assert r.app.taps == 0
+}
+
+test "scrollers that always show take room, and a click can jump" {
+    let r = rig(App {})
+    r.w.prefer_scrollers(true, true)
+    r.wait(16)
+    let (at, a) = r.knob()
+    assert a == 1.0 && at.w == 11.0 && at.x == 386.0
+    assert r.w.rect_of(page().child("tall")) is .Some(t) && t.w == 400.0 - ui.engine.BAR_ZONE
+    r.send(.Down { x: 392.0, y: 150.0 })
+    let half = r.y()
+    assert half > 700.0 && half < 1000.0
+    r.wait(3000)
+    let (_, later) = r.knob()
+    assert later == 1.0
+}
+
+test "both axes scroll with one knob each" {
+    let r = rig(App { axes: .Both })
+    r.pad(100.0, 100.0, 0.0 - 100.0, 0.0, .Began, .None)
+    let (k, a) = r.part(ui.engine.BAR_X_KEY, "knob")
+    assert a == 1.0 && k.h == 6.0 && k.y == 291.0 && k.x > 3.0
+    let (_, down) = r.knob()
+    assert down == 0.0
+}
+
+test "Tab and Cmds.scroll bring a control into view, clear of the bar over it" {
+    let r = rig(App { over: 52.0 })
+    let last = page().child("last")
+    assert ui.engine.scroll_to(mut r.w, last, .Reveal, true)
+    r.wait(250)
+    assert r.w.rect_of(last) is .Some(b) && near(b.y + b.h, 300.0, 0.6)
+    assert ui.engine.scroll_to(mut r.w, page(), .End, false)
+    assert ui.engine.scroll_to(mut r.w, last, .Reveal, false) == false
+    assert ui.engine.reveal_offset(500.0, 520.0, 20.0, 300.0, 52.0, 0.0, 2000.0) == 468.0
+}
+
+test "content under a bar fades in only once there is some" {
+    let r = rig(App { over: 52.0 })
+    let edge = ui.key("page").child(ui.engine.EDGE_TOP_KEY)
+    let i = (r.w.slab.v.decl.find(edge) ?? 0).to_u64()
+    assert r.w.slab.shown.alpha[i + 1] == 0.0
+    r.pad(100.0, 100.0, 0.0, 0.0 - 40.0, .Began, .None)
+    assert r.w.slab.shown.alpha[i + 1] == 1.0
+    // The scroller starts below the bar.
+    let (k, _) = r.knob()
+    assert k.y >= 55.0
+    assert kit.scroll.cover(0.0) > 0.9 && kit.scroll.cover(1.0) == 0.0
+}
+
+test "a mouse wheel eases and stays with the view it started on" {
+    let r = rig(App { nested: true })
+    let notch = ui.engine.HostEvent { kind: ui.engine.EV_SCROLL, mods: 0, a: 0, b: 0 - 160, t_ns: 0 }
+    for _ in 0..40 { if notch.input(100.0, 150.0) is .Some(i) { r.send(i) }; r.wait(30) }
+    r.wait(200)
+    assert r.w.eph.scroll_at(list(), r.now).x == 300.0 && r.y() == 0.0
+    // After a pause the page takes over.
+    r.wait(600)
+    if notch.input(100.0, 150.0) is .Some(i) { r.send(i) }
+    r.wait(40)
+    let mid = r.y()
+    assert mid > 0.0 && mid < 10.0
+    r.wait(200)
+    assert r.y() == 10.0
+}
+
+test "Reduce Motion lands at once" {
+    let r = rig(App {})
+    r.w.prefer(.Reduced)
+    r.send(.Key { key: .PageDown })
+    assert r.y() == 290.0
+}

@@ -64,6 +64,9 @@ fn inherited(t: Tracks, e: Ephemera, d: Decl, row: u64, now: u64) -> [f32; 4] {
             let scroll = e.scroll_at(d.id[i], now)
             offset[1] -= scroll.x
             offset[3] -= scroll.v
+            let across = e.scroll_x_at(d.id[i], now)
+            offset[0] -= across.x
+            offset[2] -= across.v
         }
         parent = d.parent[i]
     }
