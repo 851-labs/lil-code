@@ -167,7 +167,7 @@ priv fn Window.conversation(s: Window, setup: kit.composer.Setup, p: kit.Palette
     v.scope("slot", |move m: SlotMsg| -> Msg { .Slot(move m) }) { mut v =>
         above = s.slots.draw_conversation(app, p, a.main, std.num.max<f32>(a.h - a.tall - UNDER - CLEAR, 1.0), mut v)
     }
-    s.backdrop(p, a.main, above, mut v)
+    s.backdrop(p, above, mut v)
     if fresh {
         let font = ui.Font.sized(29.0, ui.FACE_SEMIBOLD)
         let words = "What should we work on?"

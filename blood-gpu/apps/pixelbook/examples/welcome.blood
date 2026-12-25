@@ -55,11 +55,7 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
         client.setup.welcome(mut v, "welcome", s.welcome, area, p, .Begin)
         let start = client.setup.welcome_start(v.scope_id(), "welcome")
         kit.tip_for(mut v, start, s.tips, "Get Started") { move m => .Tip(move m) }
-        for i in 0..3u64 {
-            kit.place_styled(
-                mut v, "light $i", ui.Rect.new(9.0 + 23.0 * i.to_f32(), 9.0, 14.0, 14.0), client.chrome.light(p)
-            ) { mut _v => }
-        }
+        client.chrome.lights(mut v, p, 9.0)
         return
     }
     // The composer of a new conversation, with 16 points around it.

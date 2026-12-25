@@ -259,6 +259,17 @@ fn redraw_allocs(move sample: client.samples.Sample) -> u64 {
     }
     (std.perf.heap_allocs() - before) / 10
 }
+test "long names keep clear of the toolbar's buttons in a narrow window" {
+    let title = "Keep pinned threads first in every group of the sidebar, also after a restart"
+    let sample = client.samples.mock()
+    let id = sample.work.app.threads[0].id.clone()
+    let _ = sample.work.app.perform(.Select(id))
+    sample.work.app.threads[0].title = title.clone()
+    let d = client.testing.Desk.open(560.0, H, Alone { demo: client.demo.Demo.of(move sample, 100) })
+    let (actions, words, inspector) = (d.place("New thread  ⌘N"), d.place(title), d.place("Toggle inspector  ⇧⌘D"))
+    assert actions.right() < words.x && words.right() < inspector.x
+}
+
 test "a steady redraw makes few allocations" {
     // Most of them are for the rows of the sidebar. Building a menu or the palette's commands goes over this.
     assert redraw_allocs(client.samples.mock()) <= 190

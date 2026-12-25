@@ -26,13 +26,44 @@ pub fn line<Msg>(mut v: ui.View<Msg>, key: str, words: str, l: Line, ink: ui.Col
 priv fn gray(tone: u8, a: f32) -> ui.Color { ui.Color.srgb(tone, tone, tone, a) }
 priv fn veil(top: ui.Color, bottom: ui.Color) -> ui.Gradient { ui.Gradient { from: top, to: bottom, vertical: true } }
 
-/// One of the three gray buttons of a window that isn't one of the Mac's, 14 points wide. Like the Mac's
-/// own when they are off, it is a light veil, so that it shows on artwork too.
-pub fn light(p: kit.Palette) -> ui.Style {
+/// The three gray buttons of a window that isn't one of the Mac's, `inset` from its corner.
+/// Like the Mac's own when they are off, they are light veils, so that they show on artwork too.
+pub fn lights<Msg>(mut v: ui.View<Msg>, p: kit.Palette, inset: f32 = TOOLBAR_LIGHTS) {
+    let look = v.style(light(p))
+    v.row("lights", ui.Box { w: .Hug, h: .Hug, gap: 9.0, pad: ui.Insets { left: inset, top: inset } }) { mut v =>
+        for i in 0..3u64 { v.rect("light $i", ui.Box { w: .Fixed(14.0), h: .Fixed(14.0), style: look }) }
+    }
+    v.decorative()
+}
+/// Where the Mac has them in a window with a toolbar.
+pub const TOOLBAR_LIGHTS: f32 = 19.0
+priv fn light(p: kit.Palette) -> ui.Style {
     let (fill, edge) = if p.dark {
         (veil(gray(255u8, 0.185), gray(255u8, 0.14)), gray(255u8, 0.24))
     } else {
         (veil(gray(218u8, 0.39), gray(225u8, 0.32)), gray(97u8, 0.34))
     }
     ui.Style { corners: .Circle, gradient: .Some(fill), border_w: 0.5, border: .Some(edge), blocks_input: false }
+}
+
+/// What a toolbar lays over a page: a light veil, and a line under it. `shown` is how much of both there is.
+/// `take` stops clicks and wheels, which would reach what went under the bar.
+pub fn veil_over<Msg>(mut v: ui.View<Msg>, key: str, shown: f32, take: bool, p: kit.Palette) {
+    let look = v.style(ui.Style { bg: .Some(ui.Color.srgb(255u8, 255u8, 255u8, 0.036 * shown)) })
+    v.rect(key, ui.Box { h: .Fixed(kit.TOOLBAR_HEIGHT), style: look })
+    if take {
+        v.on_input(|move e| -> ui.Reply<Msg> { match e.kind { .Down { .. } | .Wheel { .. } => .Take, _ => .Pass } })
+        v.skip_tab()
+        v.keep_focus()
+    }
+    v.decorative()
+    if shown > 0.0 {
+        let line = ui.Style {
+            bg: .Some(if p.dark { p.ink(0.07) } else { p.separator }), opacity: shown, blocks_input: false
+        }
+        v.col("$key line", ui.Box { h: .Hug, pad: ui.Insets { top: kit.TOOLBAR_HEIGHT } }) { mut v =>
+            v.rect("ink", ui.Box { h: .Fixed(0.5), style: v.style(line) })
+        }
+        v.decorative()
+    }
 }

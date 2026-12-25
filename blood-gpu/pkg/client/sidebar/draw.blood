@@ -39,14 +39,15 @@ priv fn new_thread(enabled: bool, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
     v.stack("place", ui.Box { h: .Fixed(HEADER) }) { mut v =>
         // Its words stay as quiet under the pointer.
         let look = kit.Quiet { full: p.secondary, ..p.quiet(enabled) }
-        kit.place_at(mut v, "button", 10.0, 4.0) { mut v =>
+        v.col("button", ui.Box { h: .Fill, pad: ui.Insets.xy(10.0, kit.SPACE_XS) }) { mut v =>
             kit.quiet(mut v, "at", w - 20.0, 32.0, look) { mut v, words =>
                 kit.quiet_press(mut v, "New Thread", enabled, .New)
-                kit.place(mut v, "icon", ui.Rect.new(14.0, 6.0, 18.0, 18.0)) { mut v =>
-                    v.system_symbol_styled("s", "square.and.pencil", 18.0, 13.0, 0u8, .StyleInk, words)
-                }
-                kit.place(mut v, "title", ui.Rect.new(32.5, 8.0, w - 60.0, 16.0)) { mut v =>
-                    v.text_box("t", "New Thread", .Fill, .Fill, words)
+                v.row("line", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { left: 14.0 } }) { mut v =>
+                    // AppKit draws this symbol a point above the middle of the words.
+                    v.col("icon", ui.Box { w: .Hug, pad: ui.Insets { right: 0.5, bottom: 2.0 } }) { mut v =>
+                        v.system_symbol_styled("s", "square.and.pencil", 18.0, kit.BODY, 0u8, .StyleInk, words)
+                    }
+                    v.text_box("title", "New Thread", .Fill, .Fixed(kit.Text.Body.line()), words)
                 }
             }
         }

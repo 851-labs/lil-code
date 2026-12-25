@@ -1,9 +1,8 @@
 /// The window's toolbar and the edges of its panes.
 namespace client.window
 
-/// Where the words of the toolbar start.
-priv const TITLE: f32 = 16.0
-priv const TITLE_H: f32 = 17.0
+/// Where the buttons before the title end while the sidebar is narrow or closed.
+priv const LEAST: f32 = 140.0 + kit.ACTIONS_WIDTH
 
 /// The edge of an open pane, which is `wide` and can be from `min` to `max`.
 @derive(Copy) priv struct Edge { pane: Pane, x: f32, wide: f32, min: f32, max: f32 }
@@ -39,95 +38,83 @@ priv fn Window.divider(s: Window, key: str, e: Edge, area: ui.Size, p: kit.Palet
 
 /// What the toolbar lays over the conversation. Once that is scrolled, `kit.scroll` blurs it there; at
 /// rest a hint shows while the pointer is on the bar.
-fn Window.backdrop(s: Window, p: kit.Palette, w: f32, above: f32, mut v: ui.View<Msg>) {
-    let id = v.scope_id().child("backdrop").child("at")
+fn Window.backdrop(s: Window, p: kit.Palette, above: f32, mut v: ui.View<Msg>) {
+    let id = v.scope_id().child("backdrop")
     let over = v.spring("over", if v.is_hovered(id) { 1.0 } else { 0.0 }, client.chrome.HINT)
     let shown = ui.clamp01(over) * (1.0 - std.f32.smoothstep(0.0, 16.0, above))
-    kit.place_styled(
-        mut v, "backdrop", ui.Rect.new(0.0, 0.0, w, BAR),
-        ui.Style { bg: .Some(ui.Color.srgb(255u8, 255u8, 255u8, 0.036 * shown)) },
-    ) { mut v =>
-        // What went under the bar can't be pressed there, and the bar doesn't scroll.
-        if s.frame.lights {
-            v.on_input(
-                |move e| -> ui.Reply<Msg> { match e.kind { .Down { .. } | .Wheel { .. } => .Take, _ => .Pass } }
-            )
-        }
-    }
-    if shown > 0.0 {
-        kit.place_styled(
-            mut v, "edge", ui.Rect.new(0.0, BAR, w, 0.5),
-            ui.Style { bg: .Some(if p.dark { p.ink(0.07) } else { p.separator }), opacity: shown, blocks_input: false },
-        ) { mut _v => }
-    }
+    // The Mac takes the clicks on a title bar of its own.
+    client.chrome.veil_over(mut v, "backdrop", shown, s.frame.lights, p)
 }
 fn Window.toolbar(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
-    let y = (BAR - kit.TOOLBAR_CONTROL) / 2.0
-    let actions = std.num.max<f32>(140.0, a.left - 8.0 - kit.ACTIONS_WIDTH)
-    let from = std.num.max<f32>(a.left + 14.0, actions + kit.ACTIONS_WIDTH + 12.0) + 2.0
-    let end = if s.is_fresh() { a.w - 14.0 } else { std.num.min<f32>(a.w - a.right - 14.0, a.w - 60.0) }
-    s.titles(p, from, end, mut v)
-    if s.frame.lights {
-        for i in 0..3u64 {
-            kit.place_styled(
-                mut v, "light $i", ui.Rect.new(19.0 + 23.0 * i.to_f32(), 19.0, 14.0, 14.0), client.chrome.light(p),
-            ) { mut _v => }
+    if s.frame.lights { client.chrome.lights(mut v, p) }
+    // The buttons follow the edge of the sidebar, and the title keeps clear of both.
+    let lead = std.num.max<f32>(LEAST, a.left - kit.SPACE_S)
+    let gap = std.num.max<f32>(kit.SPACE_M, a.left + EDGE - lead) + kit.CELL
+    let after = if s.is_fresh() { EDGE } else { std.num.max<f32>(a.right + EDGE, 60.0) }
+    v.row("leading", ui.Box { h: .Fixed(BAR), align: .Center }) { mut v =>
+        let buttons = ui.Box {
+            w: .Fixed(lead), h: .Hug, justify: .SpaceBetween, pad: ui.Insets { left: 96.0 }
         }
-    }
-    let side = Round { pane: .Side, id: s.glass + 1, name: "Toggle sidebar  ⌃⌘S", symbol: .SidebarLeft }
-    s.round("sidebar", side, 96.0, p, mut v)
-    kit.place(mut v, "actions", ui.Rect.new(actions, y, kit.ACTIONS_WIDTH, kit.TOOLBAR_CONTROL)) { mut v =>
-        let names: [str; 2] = ["Open command palette  ⌘K", "New thread  ⌘N"]
-        let both: [kit.ToolbarAction; 2] = [
-            kit.ToolbarAction { symbol: .Magnifyingglass, name: names[0].clone() }
-            kit.ToolbarAction { symbol: .SquareAndPencil, name: names[1].clone() }
-        ]
-        kit.toolbar_group(
-            mut v, "group", "Thread actions", both, kit.ToolbarGroup { id: s.glass + 2, w: kit.ACTIONS_WIDTH }, p,
-        ) { i =>
-            if i == 0 { .Commands } else { .New }
+        v.row("buttons", buttons) { mut v =>
+            let side = Round { pane: .Side, id: s.glass + 1, name: "Toggle sidebar  ⌃⌘S", symbol: .SidebarLeft }
+            s.round("sidebar", side, p, mut v)
+            s.actions(p, mut v)
         }
-        kit.group_tips(mut v, "group", s.tips, names) { move m => .Tip(move m) }
+        // AppKit sets a title a little above the middle of its bar.
+        let words = ui.Box {
+            h: .Hug, gap: kit.SPACE_S + kit.CELL * 2.0, pad: ui.Insets { left: gap, right: after, bottom: 3.0 }
+        }
+        v.row("titles", words) { mut v => s.titles(p, a.w - lead - gap - after, mut v) }
     }
     // A new conversation has no changes to show.
     if !s.is_fresh() {
-        let info = Round { pane: .Info, id: s.glass + 3, name: "Toggle inspector  ⇧⌘D", symbol: .SidebarRight }
-        s.round("inspector", info, a.w - 48.0, p, mut v)
+        let end = ui.Box { h: .Fixed(BAR), align: .Center, justify: .End, pad: ui.Insets { right: kit.SPACE_M } }
+        v.row("trailing", end) { mut v =>
+            let info = Round { pane: .Info, id: s.glass + 3, name: "Toggle inspector  ⇧⌘D", symbol: .SidebarRight }
+            s.round("inspector", info, p, mut v)
+        }
     }
+}
+/// From the edge of a pane to the words of the conversation.
+priv const EDGE: f32 = 14.0
+
+priv fn Window.actions(s: Window, p: kit.Palette, mut v: ui.View<Msg>) {
+    let names: [str; 2] = ["Open command palette  ⌘K", "New thread  ⌘N"]
+    let both: [kit.ToolbarAction; 2] = [
+        kit.ToolbarAction { symbol: .Magnifyingglass, name: names[0].clone() }
+        kit.ToolbarAction { symbol: .SquareAndPencil, name: names[1].clone() }
+    ]
+    kit.toolbar_group(
+        mut v, "actions", "Thread actions", both, kit.ToolbarGroup { id: s.glass + 2, w: kit.ACTIONS_WIDTH }, p,
+    ) { i =>
+        if i == 0 { .Commands } else { .New }
+    }
+    kit.group_tips(mut v, "actions", s.tips, names) { move m => .Tip(move m) }
 }
 /// The round button that opens and closes a pane. `id` numbers its glass.
 priv struct Round { pane: Pane, id: u32, name: str, symbol: kit.Symbol }
-priv fn Window.round(s: Window, key: str, b: Round, x: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let y = (BAR - kit.TOOLBAR_CONTROL) / 2.0
-    kit.place(mut v, key, ui.Rect.new(x, y, kit.TOOLBAR_CONTROL, kit.TOOLBAR_CONTROL)) { mut v =>
-        kit.toolbar_button(mut v, "button", b.name, b.symbol, b.id, kit.Use {}, p, .Toggle(b.pane))
-        kit.tip(mut v, "button", s.tips, b.name) { move m => .Tip(move m) }
-    }
+priv fn Window.round(s: Window, key: str, b: Round, p: kit.Palette, mut v: ui.View<Msg>) {
+    kit.toolbar_button(mut v, key, b.name, b.symbol, b.id, kit.Use {}, p, .Toggle(b.pane))
+    kit.tip(mut v, key, s.tips, b.name) { move m => .Tip(move m) }
 }
 
-/// The project and the conversation. The conversation keeps more room when both are long.
-priv fn Window.titles(s: Window, p: kit.Palette, from: f32, end: f32, mut v: ui.View<Msg>) {
-    let font = ui.Font.sized(14.0, ui.FACE_MEDIUM)
-    let light = ui.Font.sized(14.0, ui.FACE_REGULAR)
+/// The project and the conversation, `room` wide together. The conversation keeps more of it when both are long.
+priv fn Window.titles(s: Window, p: kit.Palette, room: f32, mut v: ui.View<Msg>) {
+    let (font, light) = (kit.Text.Large.weight(ui.FACE_MEDIUM), kit.Text.Large.font())
     let project = s.project()
     let thread = s.thread()
-    // Each label has two points on either side of its words, as in AppKit, and eight between them.
-    let slash = std.f32.ceil(v.measure_text("/", light) + 4.0)
-    let room = end - from - slash - 16.0
-    let x = from
-    if !project.is_empty() && room >= 72.0 {
-        let most = std.num.max<f32>(std.f32.floor(room * 0.4), room - std.f32.ceil(v.measure_text(thread, font) + 4.0))
-        let w = std.num.min<f32>(std.f32.ceil(v.measure_text(project, light) + 4.0), most)
-        kit.place_text(
-            mut v, "project", kit.shorten(mut v, project, light, w - 1.0, .Middle), ui.Rect.new(x, TITLE, w, TITLE_H),
-            light, p.secondary,
-        )
-        kit.place_text(mut v, "slash", "/", ui.Rect.new(x + w + 8.0, TITLE, slash, TITLE_H), light, p.secondary)
-        x += w + slash + 16.0
+    let slash = std.f32.ceil(v.measure_text("/", light))
+    let left = room - slash - TITLE_GAPS
+    if !project.is_empty() && left >= 72.0 {
+        let whole = std.f32.ceil(v.measure_text(thread, font)) + kit.CELL * 2.0
+        let most = std.num.max<f32>(std.f32.floor(left * 0.4), left - whole)
+        let w = std.num.min<f32>(std.f32.ceil(v.measure_text(project, light)), most)
+        let name = client.chrome.Line { text: .Large, w: .Fixed(w) }
+        client.chrome.line(mut v, "project", kit.shorten(mut v, project, light, w, .Middle), name, p.secondary)
+        client.chrome.line(mut v, "slash", "/", client.chrome.Line { text: .Large, w: .Fixed(slash) }, p.secondary)
     }
-    let wide = std.num.min<f32>(end - x, std.f32.ceil(v.measure_text(thread, font)) + 3.0)
-    kit.place_text(
-        mut v, "title", thread, ui.Rect.new(x, TITLE, wide, TITLE_H), font,
-        if s.is_fresh() { p.secondary } else { p.label },
-    )
+    let title = client.chrome.Line { text: .Large, face: ui.FACE_MEDIUM }
+    client.chrome.line(mut v, "title", thread, title, if s.is_fresh() { p.secondary } else { p.label })
 }
+/// Around the slash. AppKit's labels have `CELL` on both sides of their words.
+priv const TITLE_GAPS: f32 = (kit.SPACE_S + kit.CELL * 2.0) * 2.0
