@@ -67,6 +67,8 @@ pub struct AreaLook {
 pub enum AreaAct {
     Insert { text: str }
     Paste { text: str }
+    /// Files or a picture were pasted, or nothing that can be read. The text stays as it is.
+    Items { items: Vec<ui.Parcel> }
     Compose { text: str, from: u64, caret: u64 }
     Caret { anchor: u64, head: u64, up: bool, goal: f32 }
     Erase { lo: u64, hi: u64, run: AreaRun }
@@ -330,6 +332,8 @@ pub fn TextArea.on(mut a: TextArea, move m: AreaMsg, mut cmds: ui.Cmds<AreaMsg>)
             a.marked = ""
             a.insert(text, .Typing)
         }
+        // For the owner, before it hands the message on.
+        .Items { .. } => return .Nothing
         .Paste { text } => {
             a.run = .None
             a.insert(area_clean(text), .None)
@@ -767,6 +771,9 @@ pub fn TextArea.draw(a: TextArea, key: str, flow: TextFlow, look: AreaLook, box_
             }
             .Key { key: k, .. } => holding(a, sel, area_answer_key(a, sel, flow, view_h, scroll, most, k, ev.mods))
             .Text { text } => holding(a, sel, say(scroll, .Insert { text: move text }))
+            .PasteItems { items } => {
+                if a.composing() { .Take } else { holding(a, sel, say(scroll, .Items { items: move items })) }
+            }
             .Paste { text } => if a.composing() { .Take } else { holding(a, sel, say(scroll, .Paste { text: move text })) }
             .Composing { text, caret, from } => holding(a, sel, say(scroll, .Compose { text: move text, from, caret }))
             .Select { lo: from, hi: to } => if a.composing() { .Take } else { say(scroll, .Caret { anchor: byte_of(b, from), head: byte_of(b, to), up: false, goal: -1.0 }) }

@@ -23,6 +23,8 @@ pub fn Access.name(a: Access) -> str {
     pub branch: str = "main"
     pub access: Access = Access.None
     pub identity: Identity = Identity {}
+    /// Only while the window is open. They aren't saved with the text.
+    pub files: Vec<Attachment> = []
 }
 
 /// Something the agent may do only after a person agrees. Consent applies to

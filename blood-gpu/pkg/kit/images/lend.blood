@@ -10,7 +10,8 @@ const LEND_FROM: f32 = 4.0
 /// Command-C on the picture that has the keyboard.
 pub fn copies<Msg>(mut v: ui.View<Msg>, move msg: Msg) { v.on_key(.Char { ch: 'c' }, ui.Mods { cmd: true }, move msg) }
 
-/// For the `View.on_drag` of a picture. The engine leaves the click of such a control to it, so `Press` stands for that.
+/// For the `View.on_drag` of a picture. The engine leaves the click of such a control to it, so `Press`
+/// stands for that.
 pub fn lend_of(e: ui.DragEvent) -> Option<Lend> {
     if e.strayed >= LEND_FROM { return if e.kind is .Move { .Some(.Drag) } else { .None } }
     let across = e.x >= e.rect.x && e.x <= e.rect.right()

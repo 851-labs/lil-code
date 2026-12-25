@@ -102,7 +102,9 @@ priv fn draw_tile(mut v: ui.View<Msg>, g: Ground, r: RowArt, strip: StripArt, i:
     let edge = v.open_stack("edge", ui.Box { w: .Fill, h: .Fill })
     // The image starts half a point in, and the edge lies half on the page.
     for (border_w, border_color) in [(0.5f32, g.p.content), (1.0f32, g.p.separator)] {
-        let _ = v.paint_rect(ui.PaintRect { at: whole, fill: ui.Color.clear(), radius: STRIP_RADIUS, border_w, border_color })
+        let _ = v.paint_rect(ui.PaintRect {
+            at: whole, fill: ui.Color.clear(), radius: STRIP_RADIUS, border_w, border_color
+        })
     }
     v.end(move edge)
     let in_sight = x < strip.slide + strip.room - 2.0 && x + w > strip.slide + 2.0

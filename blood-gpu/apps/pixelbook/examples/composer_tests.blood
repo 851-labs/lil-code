@@ -11,7 +11,7 @@ test "a request is sent, waits for a person and ends, and Send and Stop answer" 
     d.say(.Section(d.s.page.id, 8, .Live(0, .Composer(.Press(true, .Press)))))
     d.wait(2)
     assert d.s.page.sections[8].said == "Stop"
-    assert [s.resettable() for s in d.s.page.sections] == [true, true, true, true, true, true, true, true, false]
+    assert [s.resettable() for s in d.s.page.sections] == [true, true, true, true, true, true, true, true, false, true]
 }
 
 test "a button is found by its name when VoiceOver has help for it" {

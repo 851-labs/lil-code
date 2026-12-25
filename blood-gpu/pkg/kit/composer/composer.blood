@@ -40,6 +40,10 @@ pub struct Setup {
     /// The text shows and can be copied, but not changed.
     read_only: bool = false
     attach: bool = true
+    /// What goes with the message. A picture is drawn by its `source`, see `ui.Picture`.
+    files: Vec<ui.Parcel> = []
+    /// Whether files can be dropped on the panel now. Pasted ones always reach the owner, who says why not.
+    takes_files: bool = false
     /// The text is still on its way back into the panel: it has its room and takes keys, but doesn't show.
     ghost: bool = false
 }
@@ -52,10 +56,32 @@ pub struct State {
     tips: kit.Tips = kit.Tips {}
 }
 
-pub enum Msg { Edit(ui.AreaMsg), Press, Attach, Menu(Picker, kit.ComboMsg), Tip(kit.TipMsg), Notice }
+pub enum Msg {
+    Edit(ui.AreaMsg)
+    Press
+    Attach
+    Menu(Picker, kit.ComboMsg)
+    Tip(kit.TipMsg)
+    Notice
+    /// Dropped on the panel.
+    Files(Vec<ui.Parcel>)
+    File { index: u64, act: FileAct }
+}
 
 /// What the owner has to do about a message.
-@derive(Eq, Show) pub enum Out { Nothing, Edited, Send, Stop, Attach, Chose { which: Picker, id: str }, Notice }
+@derive(Eq, Show) pub enum Out {
+    Nothing
+    Edited
+    Send
+    Stop
+    Attach
+    Chose { which: Picker, id: str }
+    Notice
+    /// Dropped or pasted, and not in the message yet. Empty if the clipboard has nothing that can be read.
+    Files(Vec<ui.Parcel>)
+    /// Take the file with this number away.
+    Remove(u64)
+}
 
 /// Whether there is anything to send.
 pub fn has_message(text: str) -> bool {
@@ -84,6 +110,7 @@ fn picks(setup: Setup, p: Picker) -> bool {
 pub fn on(mut s: State, setup: Setup, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
     match move m {
         .Edit(m) => {
+            if m.act is .Items { items } { return .Files(items.clone()) }
             let before: Option<ui.TextArea> = if setup.read_only { .Some(s.editor.clone()) } else { .None }
             let out = cmds.scope(|move m: ui.AreaMsg| -> Msg { .Edit(move m) }) { mut c => s.editor.on(move m, mut c) }
             match out {
@@ -99,6 +126,8 @@ pub fn on(mut s: State, setup: Setup, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Ou
         .Menu(which, m) => s.choose(setup, which, move m, mut cmds)
         .Tip(m) => { s.tips.on(move m, mut cmds) { move m => .Tip(move m) }; .Nothing }
         .Notice => .Notice
+        .Files(items) => .Files(move items)
+        .File { index, act } => on_file(setup, index, act, mut cmds)
     }
 }
 
@@ -118,7 +147,7 @@ fn notice_h(setup: Setup) -> f32 { match setup.notice { .Some(n) => if n.inline 
 pub fn height(lines: u64, setup: Setup) -> f32 {
     let extra = notice_h(setup)
     let least = if extra > 20.0 { REST + extra } else { REST }
-    std.num.max<f32>(least, std.num.min<f32>(MOST, lines.to_f32() * LINE + 66.0) + extra)
+    std.num.max<f32>(least, std.num.min<f32>(MOST, lines.to_f32() * LINE + 66.0) + extra) + files_h(setup)
 }
 
 /// Where each control goes on the bottom row, from the left edge of a panel `w` wide.
@@ -205,7 +234,7 @@ priv fn area_look(setup: Setup, p: kit.Palette) -> ui.AreaLook {
 pub fn settled<M>(s: State, setup: Setup, p: kit.Palette, w: f32, mut v: ui.View<M>) -> (f32, f32) {
     let flow = s.editor.flow(area_look(setup, p), w - 32.0, mut v)
     let to = height(flow.lines.len(), setup)
-    (to, s.editor.offset(flow, to - AROUND - notice_h(setup)))
+    (to, s.editor.offset(flow, to - AROUND - notice_h(setup) - files_h(setup)))
 }
 
 /// Draws the composer `w` points wide. `pane` numbers its glass, unique in the window. Returns the
@@ -218,6 +247,8 @@ pub fn draw(s: State, setup: Setup, p: kit.Palette, key: str, pane: u32, w: f32,
     let extra = notice_h(setup)
     let h = match tall { .Some(h) => h, .None => v.spring("${key} height", to, kit.GROW) }
     let room = v.spring("${key} notice", extra, kit.GROW)
+    let above = v.spring("${key} files", files_h(setup), kit.GROW)
+    let text_id = focus_id(v.scope_id(), key)
 
     let tight = w < 490.0
     let access: Pick = match setup.access { .Some(a) => a.clone(), .None => Pick { title: "No project access", symbol: .Lock } }
@@ -257,9 +288,15 @@ pub fn draw(s: State, setup: Setup, p: kit.Palette, key: str, pane: u32, w: f32,
     // The tips and the menus go over everything: `draw_over` draws them.
     v.glass_panel(key, pane, ui.Box { w: .Fixed(w), h: .Fixed(h) }, kit.RADIUS_COMPOSER) { mut v =>
         let g = v.open_stack("edit", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 } })
+        draw_drop_light(mut v, v.scope_id(), w, h, p)
         // The hint goes at once, as text takes its place, and fades back in.
         if s.editor.shown().len == 0u64 {
-            let _ = v.paint_text(setup.prompt, ui.PaintText { at: ui.Rect.new(TEXT_X, TEXT_Y, w - 32.0, LINE), color: p.ink(if p.dark { 0.55 } else { 0.5 }).scale_alpha(hint), font: kit.Text.Body.font() })
+            let _ = v.paint_text(setup.prompt, ui.PaintText { at: ui.Rect.new(TEXT_X, TEXT_Y + above, w - 32.0, LINE), color: p.ink(if p.dark { 0.55 } else { 0.5 }).scale_alpha(hint), font: kit.Text.Body.font() })
+        }
+        if !setup.files.is_empty() {
+            kit.place(mut v, "above", ui.Rect.new(TEXT_X, TEXT_Y, w - 32.0, FILE_H)) { mut v =>
+                draw_files(mut v, setup, w - 32.0, text_id, p)
+            }
         }
         let y = h - 26.0
         if setup.attach {
@@ -311,12 +348,13 @@ pub fn draw(s: State, setup: Setup, p: kit.Palette, key: str, pane: u32, w: f32,
                 }
             }
         }
-        let inset = v.open_col("edit", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: TEXT_X, top: TEXT_Y, right: 0.0, bottom: 0.0 } })
+        let inset = v.open_col("edit", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: TEXT_X, top: TEXT_Y + above, right: 0.0, bottom: 0.0 } })
         v.scope("area", |move m: ui.AreaMsg| -> Msg { .Edit(move m) }) { mut v =>
-            s.editor.draw("text", flow, look, h - AROUND - room, to - AROUND - extra, mut v)
+            s.editor.draw("text", flow, look, h - AROUND - room - above, to - AROUND - extra - files_h(setup), mut v)
         }
         v.end(move inset)
         v.end(move g)
+        v.on_drop { move e => dropped(setup, move e) }
     }
     h
 }

@@ -14,6 +14,8 @@ pub struct State {
     working: bool = false
     turn: u64 = 0
     sent: str = ""
+    /// What was dropped on the live one, or pasted into it.
+    files: Vec<ui.Parcel>
 }
 
 const PANES: u32 = miso_ui.NATIVE + 2000
@@ -27,7 +29,8 @@ const MODELS: [str; 3] = ["Quick", "Everyday", "Most Capable"]
 pub fn start() -> State {
     let long = kit.composer.State {}
     long.editor.reset(LONG)
-    State { long }
+    let lake = ui.Parcel { kind: .Image, source: "ridge-1", name: "Lake.png", width: 890, height: 420 }
+    State { long, files: [lake] }
 }
 
 /// The three choices of a picker by number.
@@ -64,12 +67,17 @@ priv fn State.setup(s: State) -> kit.composer.Setup {
     }
 }
 
+/// The live composer also takes files.
+priv fn State.live(s: State) -> kit.composer.Setup {
+    kit.composer.Setup { files: s.files.clone(), takes_files: true, ..s.setup() }
+}
+
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let room = std.f32.min(miso_ui.shelf_width(w), 680.0)
     miso_ui.shelf(mut v, "Live", 28.0, w, p) { mut v =>
         v.col("live", ui.Box { gap: 10.0 }) { mut v =>
             v.scope("composer", |move m: kit.composer.Msg| -> Msg { .Write(move m) }) { mut v =>
-                let _ = kit.composer.draw(s.text, s.setup(), p, "one", PANES, room, mut v)
+                let _ = kit.composer.draw(s.text, s.live(), p, "one", PANES, room, mut v)
             }
             miso_ui.say(
                 mut v, "sent",
@@ -115,18 +123,25 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Write(m) => {
-            let setup = s.setup()
+            let setup = s.live()
             let out = cmds.scope(|move m: kit.composer.Msg| -> Msg { .Write(move m) }) { mut c =>
                 kit.composer.on(mut s.text, setup, move m, mut c)
             }
             match out {
                 .Send => {
                     s.sent = kit.composer.sent(mut s.text)
+                    for f in s.files { cmds.release_parcel(f.source) }
+                    s.files = []
                     s.working = true
                     s.turn += 1
                     cmds.after(std.time.millis(3000), .Finish(s.turn))
                 }
                 .Stop => s.working = false
+                .Files(items) => for i in items {
+                    let fits = i.state is .Ready && (i.kind is .Image || i.kind is .Text) && s.files.len() < 4
+                    if fits { s.files.push(i.clone()) } else { cmds.release_parcel(i.source) }
+                }
+                .Remove(i) => if s.files.try_remove(i) is .Some(f) { cmds.release_parcel(f.source) }
                 .Chose { which, id } => {
                     let i: u64 = if id == "0" { 0 } else if id == "1" { 1 } else { 2 }
                     match which { .Access => s.access = i, .Harness => s.harness = i, .Model => s.model = i }

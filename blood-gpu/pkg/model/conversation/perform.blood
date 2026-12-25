@@ -28,6 +28,10 @@ priv fn App.command(mut app: App, move action: Action) -> Vec<Effect> {
             if !app.can_choose_location() { return [] }
             app.set_draft(Draft { location: value, ..app.draft() })
         }
+        .Files(files) => {
+            if !app.takes_files() { return [] }
+            app.set_draft(Draft { files: move files, ..app.draft() })
+        }
         .Access(value) => {
             if !app.can_choose_access() || !app.access_options().contains(value) { return [] }
             let next = Draft { access: value, ..app.draft() }
@@ -115,9 +119,13 @@ priv fn App.command_sample(mut app: App, move action: Action) -> Vec<Effect> {
             let name = if id.is_empty() { NO_PROJECT } else { id.clone() }
             if !app.selected.is_empty() || name == app.project || !(id.is_empty() || app.projects.contains(name)) { return [] }
             // The text moves along. Access and the checkout belong to the project it left.
-            let moving: Option<Draft> = if app.fresh.text.is_empty() { .None } else { .Some(std.mem.replace(mut app.fresh, Draft {})) }
+            let moving: Option<Draft> = if app.fresh.text.is_empty() && app.fresh.files.is_empty() { .None } else { .Some(std.mem.replace(mut app.fresh, Draft {})) }
             app.open("", name)
-            if moving is .Some(draft) { app.fresh = Draft { text: draft.text.clone(), identity: draft.identity.clone() } }
+            if moving is .Some(draft) { 
+                // Files need a project.
+                let files: Vec<Attachment> = if id.is_empty() { [] } else { draft.files.clone() }
+                app.fresh = Draft { text: draft.text.clone(), identity: draft.identity.clone(), files }
+            }
         }
         .Select(id) => {
             let .Some(i) = app.index(id) else { return [] }
@@ -159,7 +167,9 @@ priv fn App.open(mut app: App, id: str, project: str) {
         if app.index(app.selected) is .Some(i) {
             app.threads[i].draft.access = .None
         } else {
-            app.fresh = Draft { text: app.fresh.text.clone(), identity: app.fresh.identity.clone() }
+            app.fresh = Draft {
+                text: app.fresh.text.clone(), identity: app.fresh.identity.clone(), files: app.fresh.files.clone()
+            }
         }
     }
     app.selected = id.clone()

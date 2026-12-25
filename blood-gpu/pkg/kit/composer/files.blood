@@ -1,0 +1,160 @@
+/// The files that go with a message: a row of small tiles over its text.
+///
+/// A tile that has the keyboard goes with Backspace. Arrow keys walk the row, Command-C copies a tile, and it
+/// can be dragged out.
+namespace kit.composer
+
+const FILE_H: f32 = 44.0
+const FILE_GAP: f32 = 8.0
+/// Between the files and the text.
+const FILES_BELOW: f32 = 10.0
+const FILE_RADIUS: f32 = 9.0
+const PICTURE_LEAST: f32 = 30.0
+const CHIP_W: f32 = 150.0
+/// The cross in the corner of a tile.
+const CROSS: f32 = 16.0
+
+@derive(Copy) pub enum FileAct {
+    /// `next` has the keyboard afterwards, if it is some.
+    Remove { next: ui.Id }
+    Walk { to: ui.Id }
+    Drag { tile: ui.Id }
+    Copy
+}
+
+fn files_h(setup: Setup) -> f32 { if setup.files.is_empty() { 0.0 } else { FILE_H + FILES_BELOW } }
+
+/// What a drop on the composer says. It takes a drag that has at least one file for it.
+fn dropped(setup: Setup, move e: ui.DropEvent) -> ui.Reply<Msg> {
+    let any = e.items.any({ i => i.kind is .Image || i.kind is .Text })
+    if !setup.takes_files || !any { return .Pass }
+    match e.phase {
+        .Land => .Send(.Files(e.items.clone()))
+        .Enter | .Move | .Leave => .Take
+    }
+}
+
+fn on_file(setup: Setup, index: u64, act: FileAct, mut cmds: ui.Cmds<Msg>) -> Out {
+    if index >= setup.files.len() { return .Nothing }
+    match act {
+        .Remove { next } => {
+            if setup.read_only { return .Nothing }
+            if !next.is_none() { cmds.focus(next) }
+            return .Remove(index)
+        }
+        .Walk { to } => cmds.focus(to)
+        .Drag { tile } => cmds.drag_out(setup.files[index], tile, FILE_RADIUS)
+        .Copy => cmds.copy_parcel(setup.files[index])
+    }
+    .Nothing
+}
+
+/// Draws the row `room` points wide in the open container. `text` has the keyboard once no file is left.
+fn draw_files(mut v: ui.View<Msg>, setup: Setup, room: f32, text: ui.Id, p: kit.Palette) {
+    let n = setup.files.len()
+    if n == 0 { return }
+    let most = (room - FILE_GAP * (n - 1).to_f32()) / n.to_f32()
+    v.row("files", ui.Box { gap: FILE_GAP }) { mut v =>
+        let row = v.scope_id()
+        for i in 0..n { draw_file(mut v, setup, i, row, most, text, p) }
+    }
+}
+
+priv fn file_id(row: ui.Id, i: u64) -> ui.Id { row.child("file $i") }
+
+priv fn draw_file(mut v: ui.View<Msg>, setup: Setup, i: u64, row: ui.Id, most: f32, text: ui.Id, p: kit.Palette) {
+    let file: view ui.Parcel = setup.files[i]
+    let last = setup.files.len() - 1
+    let me = file_id(row, i)
+    let picture = file.kind is .Image
+    let w = std.num.min<f32>(most, if picture { picture_w(file) } else { CHIP_W })
+    let look = v.style(ui.Style {
+        radius: FILE_RADIUS, clip_children: true, bg: .Some(p.quaternary), fade_enter: true, focus_for: me
+    })
+    v.stack("file $i", ui.Box { w: .Fixed(w), h: .Fixed(FILE_H), style: look }) { mut v =>
+        if picture { draw_picture(mut v, file, w) } else { draw_name(mut v, file, w, p) }
+        let edge = v.style(ui.Style { radius: FILE_RADIUS, border: .Some(p.separator), border_w: 1.0 })
+        v.rect("edge", ui.Box { w: .Fill, h: .Fill, style: edge })
+        if !setup.read_only { draw_cross(mut v, file, i, w, p) }
+    }
+    v.describe_role(.Button)
+    v.describe_name("${file.name}, attachment ${i + 1} of ${last + 1}")
+    v.describe(0u8, if setup.read_only { "" } else { "Press Delete to remove it" })
+    v.on_click(.File { index: i, act: .Walk { to: me } })
+    let next = if last == 0 { text } else { file_id(row, std.num.min<u64>(i, last - 1)) }
+    for key in [ui.KeyIn.Backspace, ui.KeyIn.Delete] {
+        v.on_key(key, ui.Mods {}, .File { index: i, act: .Remove { next } })
+    }
+    for (key, to) in [(ui.KeyIn.Left, i.saturating_sub(1)), (ui.KeyIn.Right, std.num.min<u64>(i + 1, last))] {
+        v.on_key(key, ui.Mods {}, .File { index: i, act: .Walk { to: file_id(row, to) } })
+    }
+    kit.images.copies(mut v, .File { index: i, act: .Copy })
+    v.on_drag(|e: ui.DragEvent| -> Option<Msg> {
+        match kit.images.lend_of(e) {
+            .Some(.Press) => .Some(.File { index: i, act: .Walk { to: me } })
+            .Some(.Drag) => .Some(.File { index: i, act: .Drag { tile: me } })
+            .None => .None
+        }
+    })
+}
+
+/// As wide as its shape asks, within reason: a tile shows the middle of a panorama.
+priv fn picture_w(file: ui.Parcel) -> f32 {
+    if file.height == 0 { return FILE_H }
+    let w = std.f32.round(FILE_H * file.width.to_f32() / file.height.to_f32())
+    std.num.clamp<f32>(w, PICTURE_LEAST, FILE_H * 2.0)
+}
+
+/// The picture covers its tile, and what is too much on either side is cut off.
+priv fn draw_picture(mut v: ui.View<Msg>, file: ui.Parcel, w: f32) {
+    let shape = if file.height == 0 { 1.0f32 } else { file.width.to_f32() / file.height.to_f32() }
+    let size = if FILE_H * shape >= w {
+        ui.Size { w: FILE_H * shape, h: FILE_H }
+    } else {
+        ui.Size { w, h: w / shape }
+    }
+    kit.place(mut v, "art", ui.Rect.new((w - size.w) / 2.0, (FILE_H - size.h) / 2.0, size.w, size.h)) { mut v =>
+        kit.images.paint(mut v, file.source, size.w, size.h)
+        v.decorative()
+    }
+}
+
+priv fn draw_name(mut v: ui.View<Msg>, file: ui.Parcel, w: f32, p: kit.Palette) {
+    let font = kit.Text.Subheadline.font()
+    let from: f32 = 32.0
+    let room = w - from - CROSS - 6.0
+    // What is painted on a container comes before its children.
+    let name = kit.shorten(mut v, file.name, font, room, .Middle)
+    let at = ui.Rect.new(from, 0.0, room, LINE)
+    let _ = v.paint_text(name, ui.PaintText { at, color: p.label, font, pin_y: .Center })
+    kit.place(mut v, "mark", ui.Rect.new(8.0, 12.0, 20.0, 20.0)) { mut v =>
+        v.system_symbol("s", "doc.text", 20.0, 14.0, 0u8, .Color { color: p.secondary })
+        v.decorative()
+    }
+}
+
+/// For the pointer and VoiceOver. The keyboard has Backspace on the tile itself.
+priv fn draw_cross(mut v: ui.View<Msg>, file: ui.Parcel, i: u64, w: f32, p: kit.Palette) {
+    let at = ui.Rect.new(w - CROSS - 3.0, 3.0, CROSS, CROSS)
+    let dark = kit.black(0.55)
+    let look = ui.Style { corners: .Circle, bg: .Some(dark), hover_bg: .Some(kit.black(0.8)) }
+    kit.place_styled(mut v, "remove", at, look) { mut v =>
+        v.on_click(.File { index: i, act: .Remove { next: ui.Id.none() } })
+        v.describe_role(.Button)
+        v.describe_name("Remove ${file.name}")
+        v.skip_tab()
+        v.keep_focus()
+        v.system_symbol("s", "xmark", CROSS, 8.0, ui.SYMBOL_BOLD, .Color { color: kit.white(1.0) })
+    }
+}
+
+/// Lights up the panel while a drag that it takes is over it. Call it in the node that takes drops.
+fn draw_drop_light(mut v: ui.View<Msg>, me: ui.Id, w: f32, h: f32, p: kit.Palette) {
+    let over = v.drop_over(me)
+    let lit = ui.clamp01(v.spring("drop light", if over { 1.0 } else { 0.0 }, ui.motion.SNAP))
+    if lit <= 0.0 { return }
+    let _ = v.paint_rect(ui.PaintRect {
+        at: ui.Rect.new(0.0, 0.0, w, h), radius: kit.RADIUS_COMPOSER, fill: p.accent.scale_alpha(0.10 * lit)
+        border_w: 2.0, border_color: p.accent.scale_alpha(lit)
+    })
+}

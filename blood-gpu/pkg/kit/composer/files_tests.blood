@@ -1,0 +1,107 @@
+/// Dropping files on the composer, and what the keyboard does with those it has.
+namespace kit.composer_tests
+
+fn file(kind: ui.ParcelKind, name: str) -> ui.Parcel {
+    ui.Parcel { kind, source: "file:/$name", name: name.clone(), bytes: 10, width: 200, height: 100 }
+}
+fn with_files() -> S {
+    let files: Vec<ui.Parcel> = [file(.Image, "a.png"), file(.Text, "b.txt"), file(.Image, "c.png")]
+    S { set: kit.composer.Setup { files: move files, takes_files: true, ..full() } }
+}
+fn Rig.press(mut r: Rig, key: ui.KeyIn) { r.input(.Key { key, mods: ui.Mods {} }) }
+fn Rig.focus(r: Rig) -> str { r.w.a11y.speak(r.w.focused()) }
+fn Rig.drag(mut r: Rig, phase: u32, items: Vec<ui.Parcel>) -> bool {
+    r.w.carry(items.clone())
+    let ev = ui.engine.HostEvent { kind: ui.engine.EV_DROP, mods: phase, a: 100 * 16, b: 40 * 16, t_ns: 0 }
+    let _ = ui.engine.dispatch_host_event_with(ev, mut r.w, mut r.s, draw, on)
+    r.frame()
+    !r.w.drops.over.is_none()
+}
+/// The texts painted without a node of their own.
+fn Rig.painted(r: Rig) -> Vec<str> {
+    let d = r.w.slab.v.decl
+    [d.bytes.view_of()[t.byte_off.to_u64()..(t.byte_off + t.byte_len).to_u64()].to_str() ?? "" for t in d.paint_texts]
+}
+/// Command-V with these on the clipboard, and no text.
+fn Rig.paste(mut r: Rig, items: Vec<ui.Parcel>) {
+    r.w.drops.pasted = items.clone()
+    r.w.host_clip = .Read
+    r.input(.Key { key: .Char { ch: 'v' }, mods: ui.Mods { cmd: true } })
+}
+
+test "files make room above the text, whose own room stays" {
+    let bare = full()
+    let set = with_files().set
+    assert kit.composer.height(1, set) == kit.composer.height(1, bare) + 54.0
+    assert kit.composer.height(40, set) == kit.composer.height(40, bare) + 54.0
+}
+
+test "the keyboard walks the files, removes them and comes back to the text" {
+    let r = rig(with_files())
+    r.wait(40)
+    let first = r.w.place_named("a.png, attachment 1 of 3") ?? ui.Rect.zero()
+    r.click(first.x + 5.0, first.y + 30.0)
+    assert r.focus().starts_with("a.png")
+    r.press(.Right)
+    r.press(.Right)
+    r.press(.Right)
+    assert r.focus().starts_with("c.png, attachment 3 of 3")
+    r.press(.Backspace)
+    assert r.last() == .Remove(2)
+    let _ = r.s.set.files.try_remove(2)
+    r.frame()
+    assert r.focus().starts_with("b.txt, attachment 2 of 2")
+    r.press(.Delete)
+    let _ = r.s.set.files.try_remove(1)
+    r.frame()
+    assert r.focus().starts_with("a.png, attachment 1 of 1")
+    r.press(.Delete)
+    assert r.last() == .Remove(0)
+    let _ = r.s.set.files.try_remove(0)
+    r.frame()
+    assert r.focus().starts_with("Message")
+    r.kind("hi")
+    assert r.s.c.editor.text == "hi"
+}
+
+test "the cross takes a file away and leaves the caret alone" {
+    let r = rig(with_files())
+    r.wait(40)
+    let cross = r.w.place_named("Remove b.txt") ?? ui.Rect.zero()
+    r.click(cross.x + 8.0, cross.y + 8.0)
+    assert r.last() == .Remove(1)
+    r.kind("hi")
+    assert r.s.c.editor.text == "hi"
+}
+
+test "what is pasted into the text goes to the owner" {
+    let r = rig(with_files())
+    let items: Vec<ui.Parcel> = [file(.Image, "sky.png")]
+    r.paste(items)
+    assert r.last() == .Files(items.clone())
+    r.paste([])
+    assert r.last() == .Files([])
+    assert r.s.c.editor.text == ""
+}
+
+test "the panel takes a drag with a file for it, and refuses any other" {
+    let r = rig(with_files())
+    let mixed: Vec<ui.Parcel> = [file(.Folder, "src"), file(.Image, "sky.png")]
+    let quiet = r.w.slab.v.decl.paints.len()
+    assert r.drag(ui.engine.DROP_OVER, mixed)
+    r.wait(10)
+    assert r.w.slab.v.decl.paints.len() == quiet + 1
+    let _ = r.drag(ui.engine.DROP_LAND, mixed)
+    assert r.last() == .Files(mixed.clone())
+    assert !r.drag(ui.engine.DROP_OVER, [file(.Folder, "src")])
+    let _ = r.drag(ui.engine.DROP_LEAVE, [])
+    r.s.set.takes_files = false
+    r.frame()
+    assert !r.drag(ui.engine.DROP_OVER, mixed)
+}
+
+test "names of files and the hint are painted beside the pictures" {
+    let r = rig(with_files())
+    let said = r.painted()
+    assert said.any({ t => t == "b.txt" }) && said.any({ t => t == "Ask anything…" })
+}

@@ -58,9 +58,10 @@ priv fn Conversation.begin(mut c: Conversation, move intent: TurnIntent, input: 
     match move intent {
         .Send | .RetryPending => {
             c.draft.text = ""
+            c.draft.files = []
             c.draft.access = .None
             c.submitted = .Some(input.clone())
-            let _ = c.add(.Prompt(input.text.clone()))
+            let _ = c.add(.Prompt(input.said()))
             c.age = "now"
         }
         .RetryFailed => {

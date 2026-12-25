@@ -62,6 +62,8 @@ pub struct App {
 pub enum Action {
     /// The text of the open draft.
     Write(str)
+    /// The files of the open draft, from `accept`.
+    Files(Vec<Attachment>)
     NewThread
     /// A new conversation in this project.
     New(str)

@@ -1,0 +1,63 @@
+/// Files on their way into a draft, out of it again and along with a message.
+namespace client.composer
+
+fn image(source: str, name: str) -> ui.Parcel {
+    ui.Parcel { kind: .Image, source: source.clone(), name: name.clone(), bytes: 100, width: 20, height: 10 }
+}
+fn on_project() -> client.testing.Desk<Page, PageMsg> {
+    let d = desk(client.samples.mock())
+    d.say(.Compose(.Do(.New("miso"))))
+    assert d.page.s.work.app.takes_files()
+    move d
+}
+fn give(mut d: client.testing.Desk<Page, PageMsg>, items: Vec<ui.Parcel>) {
+    d.say(.Compose(.Box(.Files(items.clone()))))
+    d.frames(30)
+}
+fn attached(d: client.testing.Desk<Page, PageMsg>) -> Vec<str> {
+    [f.name.clone() for f in d.page.s.work.app.draft().files]
+}
+
+test "dropped files show, and go with the message" {
+    let d = on_project()
+    give(mut d, [image("held:1", ""), image("file:/sky.png", "sky.png")])
+    assert attached(d) == ["Pasted image", "sky.png"]
+    assert d.shows("Pasted image, attachment 1 of 2") && d.shows("sky.png, attachment 2 of 2")
+    assert d.page.c.held.len() == 1
+    d.kind("Look")
+    d.key(.Enter)
+    assert d.page.sent == 1 && attached(d).is_empty() && d.page.c.held.is_empty()
+}
+
+test "a problem shows until the person goes on" {
+    let d = on_project()
+    give(mut d, [ui.Parcel { kind: .Folder, source: "file:/src", name: "src" }])
+    assert d.shows("Folders can’t be attached") && attached(d).is_empty()
+    d.kind("a")
+    d.wait(600)
+    assert !d.shows("Folders can’t be attached")
+}
+
+test "a removed picture is given back" {
+    let d = on_project()
+    give(mut d, [image("held:1", "")])
+    d.click("Remove Pasted image")
+    assert attached(d).is_empty() && d.page.c.held.is_empty()
+}
+
+test "without a project the composer says why it takes nothing" {
+    let d = desk(client.samples.mock())
+    d.say(.Compose(.Do(.ChooseProject(""))))
+    give(mut d, [image("held:1", "")])
+    assert attached(d).is_empty() && d.page.c.held.is_empty()
+    assert d.shows("Choose a project to attach files")
+}
+
+test "a file stays with its own conversation" {
+    let d = on_project()
+    give(mut d, [image("held:1", "")])
+    go(mut d, "composer")
+    assert attached(d).is_empty() && d.page.c.held.len() == 1
+    d.say(.Compose(.Do(.New("miso"))))
+    assert attached(d) == ["Pasted image"]
+}

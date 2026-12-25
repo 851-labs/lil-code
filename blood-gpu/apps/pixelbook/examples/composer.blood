@@ -7,7 +7,7 @@ pub fn story() -> pixelbook.Story {
         help: "Switch sample accounts or change access for a project. Return sends a sample turn. Shift-Return adds a line."
         variants: [
             "No project", "Draft", "Multiline", "Disconnected", "Read only", "Ask before edits and commands"
-            "API billing", "Choose Harness", "Send and Stop"
+            "API billing", "Choose Harness", "Send and Stop", "With files"
         ]
         keywords: ["permissions", "access", "account", "subscription", "harness", "picker"]
     }
@@ -18,6 +18,8 @@ pub enum Msg { Session(pixelbook.session.Msg), Press(bool, kit.composer.Msg) }
 /// The last variant has no composer, only the round button in each of its states.
 pub struct State { variant: u64, session: pixelbook.session.State, tips: kit.Tips = kit.Tips {} }
 const ALONE: u64 = 8
+/// Only the simulated client takes files.
+const WITH_FILES: u64 = 9
 
 const MULTILINE: str = "Review the latest draft.\n\n• Preserve the cursor position\n• Keep the active project visible\n• Check undo after switching tabs"
 
@@ -40,9 +42,23 @@ fn workspace(variant: u64) -> client.samples.Sample {
         5 => client.samples.Start { input: model.Input { text: "Run the tests.", access: .Ask }, ..on_project }
         6 => client.samples.Start { account: client.samples.api_account() }
         7 => client.samples.Start { first_run: true }
+        WITH_FILES => return with_files()
         _ => client.samples.Start {}
     }
     client.samples.example(start)
+}
+
+fn with_files() -> client.samples.Sample {
+    let app = model.App.sample(model.MockClient {})
+    let _ = app.perform(.New(app.projects[0].clone()))
+    let _ = app.perform(.Write("Make the first screen look like these."))
+    let picture = model.Attachment { kind: .Image, source: "ridge-1", name: "Lake.png", bytes: 0, width: 890, height: 420 }
+    let _ = app.perform(.Files([
+        picture.clone()
+        model.Attachment { source: "window-2", name: "Route.png", width: 650, ..picture.clone() }
+        model.Attachment { kind: .Text, source: "file:/notes.md", name: "Notes for the first screen.md", bytes: 900 }
+    ]))
+    client.samples.Sample.of(move app)
 }
 
 pub fn start(variant: u64) -> State {
@@ -63,6 +79,7 @@ pub fn example(s: State) -> pixelbook.Example<Msg> {
     }
     let note = match s.variant {
         5 => "Send to preview a request to run swift test in the sample folder."
+        WITH_FILES => "Drop images or text files on the composer, or paste them. Delete removes the one in focus."
         7 => "Type before choosing a harness. These sample accounts never contact a provider."
         _ => ""
     }

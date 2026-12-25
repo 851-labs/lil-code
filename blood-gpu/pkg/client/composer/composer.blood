@@ -49,6 +49,10 @@ pub struct Composer {
     pub hidden: Vec<str> = []
     /// The draft that was sent, until the model has taken its text or refused it.
     sending: Option<model.DraftKey> = .None
+    /// Why something wasn't attached, until the person goes on.
+    refused: str = ""
+    /// Pictures without a file that came here. `sync` gives back those that no draft has.
+    held: Vec<str> = []
     /// The next `sync` brings the keyboard back to the editor.
     returns: bool = false
 }
@@ -74,6 +78,7 @@ pub fn Composer.is_composing(c: Composer) -> bool { c.field.editor.composing() }
 /// Follows the workspace: shows the draft of the conversation in front. Says whether a message just left.
 pub fn Composer.sync(mut c: Composer, app: model.App, mut cmds: ui.Cmds<Msg>) -> bool {
     c.show(app, mut cmds)
+    c.give_back(app, mut cmds)
     let went = c.has_left(app)
     // What was sent can't be brought back with Undo.
     if went is .Some(key) {
@@ -102,7 +107,10 @@ priv fn Composer.show(mut c: Composer, app: model.App, mut cmds: ui.Cmds<Msg>) {
     let fresh = fresh_of(app)
     let same = c.field.editor.text == text
     // A draft that moves to another account or folder is still the same one.
-    if key != c.key { c.close_menus(mut cmds) }
+    if key != c.key {
+        c.close_menus(mut cmds)
+        c.refused = ""
+    }
     if same && !fresh.is_empty() && fresh == c.fresh && key.continues_draft(c.key) { c.key = key.clone() }
     c.fresh = fresh
     c.settle(app, mut cmds)
@@ -154,11 +162,9 @@ pub fn Composer.setup(c: Composer, app: model.App) -> kit.composer.Setup {
         harness: harness.pick()
         model: if app.connected { .None } else { .Some(model_pick(app)) }
         connecting: if harness.connecting_to is .Some(tool) { tool.title() } else { "" }
-        notice: match composer_notice(app) {
-            .Some(n) => .Some(kit.composer.Notice { title: n.title, inline: n.inline, action: n.action.is_some() })
-            .None => .None
-        }
+        notice: c.notice(app)
         primary, allowed, read_only: !editable(app), attach: false
+        files: [parcel_of(f) for f in app.draft().files], takes_files: app.takes_files()
     }
 }
 /// The same with the rows of one menu, for its messages and for drawing it.
@@ -206,12 +212,21 @@ priv fn Composer.on_box(mut c: Composer, move m: kit.composer.Msg, app: model.Ap
     match out {
         .Edited => {
             c.sending = .None
+            c.refused = ""
             .Do(.Write(c.field.editor.text.clone()))
+        }
+        .Files(items) => c.attach(app, items)
+        .Remove(i) => {
+            c.refused = ""
+            let files = app.draft().files.clone()
+            let _ = files.try_remove(i)
+            .Do(.Files(move files))
         }
         .Send => c.send(app)
         .Stop => .Do(.Stop)
         .Chose { which, id } => chose(app, which, id)
         .Notice => {
+            if !c.refused.is_empty() { return .Nothing }
             let shown = composer_notice(app) ?? return .Nothing
             match follow_notice(app, shown) {
                 .Ignore => .Nothing
@@ -227,6 +242,7 @@ priv fn Composer.on_box(mut c: Composer, move m: kit.composer.Msg, app: model.Ap
 /// Sends the draft, as the button and Return do. The model refuses what can't be sent.
 pub fn Composer.send(mut c: Composer, app: model.App) -> Out {
     if c.is_composing() { return .Nothing }
+    c.refused = ""
     if kit.composer.has_message(app.draft().text) { c.sending = .Some(c.key.clone()) }
     c.returns = true
     .Do(.Send)
