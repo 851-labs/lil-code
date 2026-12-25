@@ -1,4 +1,4 @@
-/// Composer. See docs/STORIES.md for how a story is written.
+/// Composer: where a message is written, with its pickers and the button that sends.
 namespace pixelbook.examples.composer
 
 pub fn story() -> pixelbook.Story {
@@ -10,16 +10,80 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Nothing }
+pub enum Msg { Session(pixelbook.session.Msg), Press(bool, kit.composer.Msg) }
 
-pub struct State { variant: u64 }
+/// The last variant has no composer, only the round button in each of its states.
+pub struct State { variant: u64, session: pixelbook.session.State, tips: kit.Tips = kit.Tips {} }
+const ALONE: u64 = 8
 
-pub fn start(variant: u64) -> State { State { variant } }
+const MULTILINE: str = "Review the latest draft.\n\n• Preserve the cursor position\n• Keep the active project visible\n• Check undo after switching tabs"
 
-pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { resettable: true } }
+fn workspace(variant: u64) -> client.workspace.Workspace {
+    let on_project = client.workspace.WorkspaceStart { project: .Some(client.workspace.fieldbook()) }
+    let start = match variant {
+        1 => client.workspace.WorkspaceStart { input: model.Input { text: "Test the new sidebar shortcuts." }, ..on_project }
+        2 => client.workspace.WorkspaceStart { input: model.Input { text: MULTILINE.clone() }, ..on_project }
+        3 => {
+            // The simulated client has no account on this host.
+            let app = model.App.sample(model.MockClient {})
+            let _ = app.perform(.Host(.Mini))
+            let _ = app.perform(.Write("Review my changes."))
+            return client.workspace.Workspace.of(app)
+        }
+        4 => client.workspace.WorkspaceStart { account: client.workspace.claude_account(), input: model.Input { text: "How does the map choose colors?", access: .ReadOnly }, ..on_project }
+        5 => client.workspace.WorkspaceStart { input: model.Input { text: "Run the tests.", access: .Ask }, ..on_project }
+        6 => client.workspace.WorkspaceStart { account: client.workspace.api_account() }
+        7 => client.workspace.WorkspaceStart { first_run: true }
+        _ => client.workspace.WorkspaceStart {}
+    }
+    client.workspace.Workspace.example(start)
+}
 
-pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) { pixelbook.not_built(p, area, mut v) }
+pub fn start(variant: u64) -> State {
+    State { variant, session: pixelbook.session.start(workspace(variant), variant != 3, pixelbook.NATIVE + variant.to_u32() * pixelbook.session.PANES) }
+}
 
-pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {}
+pub fn example(s: State) -> pixelbook.Example<Msg> {
+    if s.variant == ALONE { return pixelbook.Example { min_w: 280.0, max_w: 480.0, height: .Is(59.0), note: "Try Send and Stop. The other three buttons show when those actions are unavailable." } }
+    let note = match s.variant {
+        5 => "Send to preview a request to run swift test in the sample folder."
+        7 => "Type before choosing a harness. These sample accounts never contact a provider."
+        _ => ""
+    }
+    pixelbook.Example { note: note.clone(), ..pixelbook.session.example<Msg>(s.session) }
+}
 
-pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) { match move m { .Nothing => {} } }
+const BUTTONS: [(str, kit.composer.Primary, bool); 5] = [("Empty", .Send, false), ("Ready", .Send, true), ("Sending", .Stop, true), ("Stopping", .Stop, false), ("Approval", .Waiting, false)]
+
+pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
+    if s.variant != ALONE {
+        v.scope("session", |move m: pixelbook.session.Msg| -> Msg { .Session(move m) }) { mut v => pixelbook.session.draw(s.session, p, area, mut v) }
+        return
+    }
+    let w = area.w / BUTTONS.len.to_f32()
+    for i in 0..BUTTONS.len {
+        let (name, does, on) = BUTTONS[i]
+        let x = w * i.to_f32()
+        let stops = does is .Stop
+        pixelbook.put(mut v, "button $i", ui.Rect.new(x + (w - 30.0) / 2.0, 2.0, 30.0, 30.0), ui.Style {}) { mut v =>
+            v.scope("press", |move m: kit.composer.Msg| -> Msg { .Press(stops, move m) }) { mut v => kit.composer.primary(mut v, 0.0, 0.0, does, on, p, s.tips) }
+        }
+        pixelbook.label(mut v, "name $i", name, x, 38.0, w, ui.Font.aligned(kit.CAPTION, ui.FACE_REGULAR, .Center), p.secondary)
+    }
+}
+
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    if s.variant == ALONE { kit.tip_layer(mut v, s.tips, p) { move m => .Press(false, .Tip(move m)) }; return }
+    v.scope("session", |move m: pixelbook.session.Msg| -> Msg { .Session(move m) }) { mut v => pixelbook.session.draw_over(s.session, p, mut v) }
+}
+
+pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
+    match move m {
+        .Session(m) => { let _ = c.scope(|move m: pixelbook.session.Msg| -> Msg { .Session(move m) }) { mut c => pixelbook.session.on(mut s.session, move m, mut c, mut host) } }
+        .Press(stops, m) => match move m {
+            .Press => host.report(if stops { "Stop" } else { "Send" })
+            .Tip(m) => s.tips.on(move m, mut c) { move m => .Press(false, .Tip(move m)) }
+            _ => {}
+        }
+    }
+}

@@ -1,0 +1,15 @@
+namespace pixelbook
+
+test "a request is sent, waits for a person and ends, and Send and Stop answer" {
+    let d = Desk.make("composer")
+    d.say(.Section(d.s.page.id, 5, .Live(0, .Composer(.Session(.Compose(.Box(.Press)))))))
+    d.wait(2)
+    assert d.s.page.sections[5].said == "Waiting for approval"
+    d.say(.Section(d.s.page.id, 5, .Live(0, .Composer(.Session(.Foot(.Accept))))))
+    d.wait(2)
+    assert d.s.page.sections[5].said == "Turn ended"
+    d.say(.Section(d.s.page.id, 8, .Live(0, .Composer(.Press(true, .Press)))))
+    d.wait(2)
+    assert d.s.page.sections[8].said == "Stop"
+    assert [s.resettable() for s in d.s.page.sections] == [true, true, true, true, true, true, true, true, false]
+}

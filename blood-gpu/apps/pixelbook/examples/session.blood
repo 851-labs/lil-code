@@ -1,0 +1,96 @@
+/// A composer on a workspace of its own, with the project bar over it and, while a turn runs, waits or has
+/// failed, the end of that turn.
+namespace pixelbook.session
+
+pub enum Msg { Compose(client.composer.Msg), Foot(kit.transcript.Msg) }
+
+/// What the page has to do about a message.
+@derive(Copy, Eq) pub enum Out { Nothing, Accounts }
+
+struct Foot { phase: model.Phase, available: bool, view: kit.transcript.State }
+
+pub struct State {
+    work: client.workspace.Workspace
+    composer: client.composer.Composer
+    bar: bool
+    glass: u32
+    foot: Option<Foot> = .None
+}
+
+/// So many panes of glass one uses, from `glass`.
+pub const PANES: u32 = client.composer.MENUS + 1
+
+/// `bar` shows where a new conversation will run.
+pub fn start(move work: client.workspace.Workspace, bar: bool, glass: u32) -> State { State { composer: client.composer.Composer.new(work.app), work: move work, bar, glass } }
+
+pub fn example<M>(s: State) -> pixelbook.Example<M> { pixelbook.Example { min_w: 440.0, max_w: 760.0, resettable: true } }
+
+pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
+    v.col("session", ui.Box { w: .Fixed(area.w) }) { mut v =>
+        if s.foot is .Some(foot) {
+            v.scope("foot", |move m: kit.transcript.Msg| -> Msg { .Foot(move m) }) { mut v => let _ = foot.view.draw_alone(p, mut v, "", area.w) }
+            v.spacer("under foot", .Fill, .Fixed(16.0))
+        }
+        v.scope("composer", |move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut v =>
+            if s.bar && s.composer.has_context(s.work.app) {
+                s.composer.draw_context(s.work.app, p, area.w, mut v)
+                v.spacer("under bar", .Fill, .Fixed(36.0 - client.composer.BAR))
+            }
+            let _ = s.composer.draw(s.work.app, p, s.glass, area.w, mut v)
+        }
+    }
+}
+
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.scope("composer", |move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut v => s.composer.draw_over(s.work.app, p, s.glass + 1, mut v) }
+}
+
+pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) -> Out {
+    let changes = s.work.changes
+    let said = s.work.said
+    let out = match move m {
+        .Compose(m) => c.scope(|move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut c => s.composer.on(move m, mut s.work, mut c) }
+        .Foot(m) => {
+            if s.foot is .None { return .Nothing }
+            let ask: Option<kit.transcript.Ask> = .None
+            if move std.mem.replace(mut s.foot, .None) is .Some(foot) {
+                let foot = move foot
+                ask = c.scope(|move m: kit.transcript.Msg| -> Msg { .Foot(move m) }) { mut c => foot.view.on(move m, mut c) }
+                s.foot = .Some(move foot)
+            }
+            if ask is .Some(.Accept) { s.answer(true, mut c) }
+            if ask is .Some(.Decline) { s.answer(false, mut c) }
+            client.composer.Out.Nothing
+        }
+    }
+    if s.work.said != said { host.report(s.work.message) }
+    if s.work.changes != changes { s.follow(mut host) }
+    if out is .Accounts { .Accounts } else { .Nothing }
+}
+
+/// Presses a button of the card.
+priv fn State.answer(mut s: State, yes: bool, mut c: ui.Cmds<Msg>) {
+    let thread = s.work.app.selected.clone()
+    let action: model.Action = match s.work.app.phase() {
+        .Waiting(request) => .Respond { thread, approval: request.clone(), allow: yes }
+        .Failed(_) => .Retry(thread)
+        _ => return
+    }
+    s.with_work(mut c) { mut w, mut c => w.perform(action.clone(), mut c) }
+}
+priv fn State.with_work(mut s: State, mut c: ui.Cmds<Msg>, act: |mut client.workspace.Workspace, mut ui.Cmds<client.workspace.Msg>| -> ()) {
+    c.scope(|move m: client.workspace.Msg| -> Msg { .Compose(.Work(move m)) }) { mut c => act(mut s.work, mut c) }
+    c.scope(|move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut c => s.composer.sync(s.work.app, mut c) }
+}
+
+/// Shows the end of the turn as it is now, and says how it goes.
+priv fn State.follow(mut s: State, mut host: pixelbook.Host) {
+    let app = s.work.app
+    let phase = app.phase()
+    let available = app.available()
+    if phase is .Idle { s.foot = .None } else if !(s.foot is .Some(old) && old.phase == phase && old.available == available) {
+        s.foot = .Some(Foot { phase: phase.clone(), available, view: client.transcript.footer(phase, app.draft().identity.provider, available) })
+    }
+    if app.selected.is_empty() { return }
+    host.report(match phase { .Streaming => "Sending…", .Waiting(_) | .Asking(_) => "Waiting for approval", .Failed(_) => "Failed", .Idle => "Turn ended" })
+}
