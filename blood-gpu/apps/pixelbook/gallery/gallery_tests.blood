@@ -200,3 +200,8 @@ test "a pane slides when it is shown or hidden, and follows a hand or a page at 
     d.wait(60)
     assert d.wide(side) == 0.0
 }
+test "no word of the introduction stands alone on the last line" {
+    assert with_company("one two three four", 0, 14) == "one two\nthree four"
+    assert with_company("one two three four", 0, 8) == "one two three four"
+    assert with_company("a longword", 0, 2) == "a longword"
+}

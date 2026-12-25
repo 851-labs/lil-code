@@ -34,7 +34,7 @@ fn Page.draw(g: Page, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let bare = g.story.id == STRESS
     kit.scroll.area(mut v, "page", p, ui.Box { h: .Fill }, kit.scroll.Spec { over_top: kit.TOOLBAR_HEIGHT, edge: .Opaque, pad: ui.Insets { left: ((w - column) / 2.0).floor() } }) { mut v =>
         v.col("page $id", ui.Box { w: .Fixed(column) }) { mut v =>
-            if bare { g.streams(column, p, mut v) } else { introduction(g.story, p, mut v) }
+            if bare { g.streams(column, p, mut v) } else { introduction(g.story, column, p, mut v) }
             let available = if bare { view - 62.0 } else { std.f32.min(540.0, std.f32.max(320.0, view - 210.0)) }
             for i in 0..n {
                 if i > 0 { v.rect("gap $i", ui.Box { h: .Fixed(32.0) }) }
@@ -62,10 +62,27 @@ fn Page.draw_over(g: Page, p: kit.Palette, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn introduction(s: Story, p: kit.Palette, mut v: ui.View<Msg>) {
+priv fn introduction(s: Story, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     v.stack("title", ui.Box { h: .Fixed(75.0) }) { mut v => label(mut v, "words", s.title, 2.0, 31.0, COLUMN, ui.Font.sized(27.0, ui.FACE_BOLD), p.label) }
-    let words = v.style(ui.Style { color: .Some(p.secondary), font: ui.Font.sized(14.0, ui.FACE_REGULAR), pad: ui.Insets { left: 2.0, bottom: 34.0 } })
-    v.text_box("help", s.help, .Fill, .Hug, words)
+    let font = ui.Font.sized(14.0, ui.FACE_REGULAR)
+    let words = v.style(ui.Style { color: .Some(p.secondary), font, pad: ui.Insets { left: 2.0, right: 2.0, bottom: 34.0 } })
+    let flow = v.wrap_rich(s.help, [ui.RichSpan { end: s.help.len.to_u32(), font }], w - 4.0)
+    let n = flow.lines.len()
+    let help = if n > 1 { with_company(s.help, flow.lines[n - 2].start.to_u64(), flow.lines[n - 1].start.to_u64()) } else { s.help.clone() }
+    v.text_box("help", help, .Fill, .Hug, words)
+}
+
+/// AppKit leaves no word alone on the last line: the one before it comes along. The last two lines of
+/// `text` start at `before` and `last`.
+fn with_company(text: str, before: u64, last: u64) -> str {
+    if text[last..text.len].contains(" ") { return text.clone() }
+    let bytes: [u8] = text
+    let i = last
+    while i > before && bytes[i - 1] == 32u8 { i -= 1 }
+    let space: Option<u64> = .None
+    while i > before && space is .None { i -= 1; if bytes[i] == 32u8 { space = .Some(i) } }
+    let .Some(at) = space else { return text.clone() }
+    "${text[0..at]}\n${text[at + 1..text.len]}"
 }
 
 /// The number of streams, over the stress test.
