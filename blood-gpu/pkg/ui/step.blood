@@ -641,12 +641,14 @@ priv fn prepare_build_view<Msg>(mut w: Scene<Msg>) -> bool {
         w.slab.v.advance_measure_frame()
         w.slab.v.clear_simple_field_rollback()
         w.slab.v.purge_retired_simple_fields(w.authority, w.routing.window)
+        let trail = ui.trail_of(w.slab.v.decl, w.eph.focus)
         w.slab.v.begin_with_hover(w.eph.hover)
         w.slab.v.touch = w.eph.touch()
         w.slab.v.window = w.routing.window
         w.slab.v.now_ns = w.now_ns
         w.slab.v.menu_owner = w.menus.owner
         w.slab.v.decl.places = w.places.clone()
+        w.slab.v.decl.focus_trail = move trail
         w.slab.v.decl.pointer_x = w.eph.pointer_x
         w.slab.v.decl.pointer_y = w.eph.pointer_y
         true
@@ -712,6 +714,7 @@ fn begin_draft<Msg>(mut w: Scene<Msg>) {
     w.draft.decl.ink = w.slab.v.decl.ink
     w.draft.menu_owner = w.menus.owner
     w.draft.decl.places = w.places.clone()
+    w.draft.decl.focus_trail = ui.trail_of(w.slab.v.decl, w.eph.focus)
     w.draft.decl.pointer_x = w.eph.pointer_x
     w.draft.decl.pointer_y = w.eph.pointer_y
     w.draft.scrollers_take_room = w.eph.legacy_bars
@@ -839,6 +842,7 @@ priv fn begin_probe_draw<Msg>(mut w: Scene<Msg>, target: ui.Id, include_self: bo
     w.draft.decl.ink = w.slab.v.decl.ink
     w.draft.menu_owner = w.menus.owner
     w.draft.decl.places = w.places.clone()
+    w.draft.decl.focus_trail = ui.trail_of(w.slab.v.decl, w.eph.focus)
     w.draft.decl.pointer_x = w.eph.pointer_x
     w.draft.decl.pointer_y = w.eph.pointer_y
     w.draft.scrollers_take_room = w.eph.legacy_bars
