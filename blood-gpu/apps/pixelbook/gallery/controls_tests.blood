@@ -78,3 +78,32 @@ test "the switches of a form turn by a click, Space and a drag, and start over" 
     d.wait(3)
     assert d.switches() == (true, false)
 }
+
+test "segments choose one, several or none" {
+    let d = Desk.make("segmented-controls")
+    // One. The arrow keys move the keyboard's place, and Space chooses.
+    d.tab_to(0, ["pane", "at", "control", "segment-0", "face", "choose"])
+    d.press(.Right)
+    assert d.said(0) == ""
+    d.press(.Space)
+    assert d.said(0) == "Compact"
+    let r = d.part(0, ["pane", "at", "control"])
+    d.send(.Down { x: r.x + 10.0, y: r.y + 14.0 })
+    d.send(.Up { x: r.x + 10.0, y: r.y + 14.0 })
+    d.wait(3)
+    assert d.said(0) == "Comfortable"
+    d.tab_to(1, ["line 0", "at", "control", "segment-0", "face", "touch"])
+    d.press(.Right)
+    d.press(.Space)
+    assert d.said(1) == "Unread"
+    // Several.
+    d.say(.Section(d.s.page.id, 2, .Live(0, .SegmentedControls(.Pick(0, 1)))))
+    assert d.said(2) == "Bold, Italic, Underline"
+    for i in [0u64, 1, 2] { d.say(.Section(d.s.page.id, 2, .Live(0, .SegmentedControls(.Pick(0, i))))) }
+    assert d.said(2) == "None"
+    // A button each: from 25 to 400 percent.
+    for (i, said) in [(2u64, "125%"), (1, "100%"), (0, "75%"), (0, "50%"), (0, "25%"), (0, "25%")] {
+        d.say(.Section(d.s.page.id, 3, .Live(0, .SegmentedControls(.Pick(0, i)))))
+        assert d.said(3) == said
+    }
+}
