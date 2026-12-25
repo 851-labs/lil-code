@@ -2,7 +2,7 @@
 Package {
     name: "kit"
     deps: [Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }, Dep { name: "text" }]
-    test_deps: [Dep { name: "mac", allow_ffi: true }, Dep { name: "objc", allow_ffi: true }]
+    test_deps: [Dep { name: "appkit", allow_ffi: true }]
     ffi: Ffi {
         macos: Link {
             c_sources: ["images/sample_images.m"]

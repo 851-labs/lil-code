@@ -21,14 +21,8 @@
   "pkg/live": {
     "long": 113
   },
-  "pkg/mac": {
-    "long": 94
-  },
   "pkg/model": {
     "long": 116
-  },
-  "pkg/objc": {
-    "long": 17
   },
   "pkg/replay": {
     "lint": 2

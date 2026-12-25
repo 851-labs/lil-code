@@ -1,29 +1,7 @@
 /// The colors and type held against AppKit itself, and what one pixel of them comes out as.
 namespace kit.tokens_tests
 
-/// The system's own answers, in the order of `ours`.
-priv fn appkit(dark: bool) -> Vec<Vec<f64>> needs { mac.UI } {
-    mac.pooled { =>
-        let name = if dark { mac.NSAppearanceNameDarkAqua() } else { mac.NSAppearanceNameAqua() }
-        mac.NSAppearance.set_current_appearance(mac.NSAppearance.appearance_named(name))
-        let out = Vec.new<Vec<f64>>()
-        for c in [
-            mac.NSColor.label_color(), mac.NSColor.secondary_label_color(), mac.NSColor.tertiary_label_color(), mac.NSColor.quaternary_label_color()
-            mac.NSColor.placeholder_text_color(), mac.NSColor.disabled_control_text_color(), mac.NSColor.link_color()
-            mac.NSColor.text_background_color(), mac.NSColor.window_background_color(), mac.NSColor.under_page_background_color()
-            mac.NSColor.separator_color(), mac.NSColor.tertiary_system_fill_color(), mac.NSColor.system_fill_color(), mac.NSColor.quaternary_system_fill_color()
-            mac.NSColor.control_color(), mac.NSColor.control_accent_color(), mac.NSColor.alternate_selected_control_text_color()
-            mac.NSColor.selected_content_background_color(), mac.NSColor.unemphasized_selected_content_background_color()
-            mac.NSColor.selected_text_background_color(), mac.NSColor.unemphasized_selected_text_background_color()
-            mac.NSColor.keyboard_focus_indicator_color(), mac.NSColor.find_highlight_color()
-            mac.NSColor.system_red_color(), mac.NSColor.system_orange_color(), mac.NSColor.system_yellow_color(), mac.NSColor.system_green_color(), mac.NSColor.system_blue_color()
-        ] {
-            let .Some(s) = c.color_using_color_space(mac.NSColorSpace.extended_srgb_color_space()) else { continue }
-            out.push([s.red_component(), s.green_component(), s.blue_component(), s.alpha_component()])
-        }
-        out
-    }
-}
+/// In the order of `appkit.Probe.colors`.
 priv fn ours(p: kit.Palette) -> Vec<ui.Color> {
     [
         p.label, p.secondary, p.tertiary, p.quaternary, p.placeholder, p.disabled, p.link, p.content, p.window, p.under_page
@@ -34,26 +12,28 @@ priv fn ours(p: kit.Palette) -> Vec<ui.Color> {
 priv fn encoded(l: f32) -> f64 { let x = l.to_f64(); if x <= 0.0031308 { x * 12.92 } else { 1.055 * x.pow(1.0 / 2.4) - 0.055 } }
 priv fn near(a: f64, b: f64, by: f64) -> bool { (a - b).abs() <= by }
 
-priv fn off_by(dark: bool) -> f64 needs { mac.UI, ui.WindowHost } {
+priv fn off_by(dark: bool) -> f64 needs { appkit.Probe, ui.WindowHost } {
     let sh = ui.Window.open(64.0, 64.0, "look", if dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }, ui.SurfaceMode.Headless {})
     defer sh.close()
     let look = sh.look()
     assert look.dark == dark
-    let (want, got) = (appkit(dark), ours(kit.palette_of(look)))
-    assert want.len() == 28 && got.len() == 28
+    let want: [f64; 112] = [0.0; 112]
+    let got = ours(kit.palette_of(look))
+    assert appkit.Probe.colors(dark, mut want) == 112 && got.len() == 28
     let worst = 0.0
     for i in 0..got.len() {
-        for (a, b) in [(want[i][0], encoded(got[i].r)), (want[i][1], encoded(got[i].g)), (want[i][2], encoded(got[i].b)), (want[i][3], got[i].a.to_f64())] {
-            if (a - b).abs() > worst { worst = (a - b).abs() }
+        let c = got[i]
+        for (channel, value) in [(0u64, encoded(c.r)), (1, encoded(c.g)), (2, encoded(c.b)), (3, c.a.to_f64())] {
+            worst = worst.max((want[i * 4 + channel] - value).abs())
         }
     }
     worst
 }
 test "The palette is what NSColor resolves to in each appearance" {
-    provide { std.Unsafe } { provide { mac.Live, ui.WindowHost } {
+    provide { appkit.Probe, ui.WindowHost } {
         assert off_by(true) < 0.0005
         assert off_by(false) < 0.0005
-    } }
+    }
 }
 
 @derive(Copy) priv struct Nothing {}
@@ -94,27 +74,27 @@ test "Translucent system colors blend as they do in AppKit" {
 }
 
 /// The sizes of AppKit's preferred fonts, and the lines of its system font at those sizes.
-priv fn type_matches() -> bool needs { mac.UI, ui.WindowHost } {
+priv fn type_matches() -> bool needs { appkit.Probe, ui.WindowHost } {
     let sh = ui.Window.open(64.0, 64.0, "type", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
     defer sh.close()
-    let layout = mac.NSLayoutManager.make()
-    let none = mac.NSDictionary.make()
-    for (t, name) in [
-        (kit.Text.LargeTitle, mac.NSFontTextStyleLargeTitle()), (kit.Text.Title, mac.NSFontTextStyleTitle1()), (kit.Text.Title2, mac.NSFontTextStyleTitle2())
-        (kit.Text.Title3, mac.NSFontTextStyleTitle3()), (kit.Text.Headline, mac.NSFontTextStyleHeadline()), (kit.Text.Body, mac.NSFontTextStyleBody())
-        (kit.Text.Callout, mac.NSFontTextStyleCallout()), (kit.Text.Subheadline, mac.NSFontTextStyleSubheadline())
-        (kit.Text.Caption, mac.NSFontTextStyleCaption1()), (kit.Text.CaptionStrong, mac.NSFontTextStyleCaption2())
-    ] {
-        let font = mac.NSFont.preferred_font_for_text_style_options(name, none)
-        let line = layout.default_line_height_for_font(mac.NSFont.system_font_of_size(font.point_size()))
+    let want: [f64; 20] = [0.0; 20]
+    assert appkit.Probe.fonts(mut want) == 20
+    let styles = [
+        kit.Text.LargeTitle, kit.Text.Title, kit.Text.Title2, kit.Text.Title3, kit.Text.Headline
+        kit.Text.Body, kit.Text.Callout, kit.Text.Subheadline, kit.Text.Caption, kit.Text.CaptionStrong
+    ]
+    for i in 0..styles.len() {
+        let t = styles[i]
+        let (size, line) = (want[i * 2], want[i * 2 + 1])
         let .Some(m) = sh.font_metrics(t.size(), t.face()) else { return false }
         let engine = (m.ascent + m.descent + m.leading).to_f64()
-        if !near(font.point_size(), t.size().to_f64(), 0.01) || !near(line, t.line().to_f64(), 0.01) || !near(engine, line, 0.01) { return false }
+        if !near(size, t.size().to_f64(), 0.01) || !near(line, t.line().to_f64(), 0.01) { return false }
+        if !near(engine, line, 0.01) { return false }
     }
     true
 }
 test "Text styles have the size and line height of AppKit's" {
-    provide { std.Unsafe } { provide { mac.Live, ui.WindowHost } { assert type_matches() } }
+    provide { appkit.Probe, ui.WindowHost } { assert type_matches() }
 }
 
 test "A selection is gray unless its list and window have the keyboard" {

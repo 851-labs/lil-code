@@ -10,10 +10,10 @@ Each package uses only those below it.
 | `apps/miso-ui` | `replay`, `kit`, `brand`, `ui` |
 | `pkg/client` | `kit`, `brand`, `model`, `text`, `ui` |
 | `pkg/replay`, `pkg/brand` | `kit`, `ui` |
-| `pkg/kit` | `mac`, `objc`, `text`, `ui` |
+| `pkg/kit` | `text`, `ui`, and `appkit` in its tests |
 | `pkg/live` | `model`. No app uses it yet. |
 | `pkg/model` | `text` |
-| `pkg/mac` | `objc` |
+| `pkg/appkit` | nothing. It holds AppKit's own colors and fonts up to the tests. |
 | `pkg/ui` | `abi` |
 
 A folder groups files, and a namespace can span folders. Inside a package, a folder should use only the folders below it too: in Miso UI that is `window`, `page`, `sections`, `parts`; in Pixelbook `gallery`, `catalog`, `examples`, `benchmarks`, `stress`, `story`.
@@ -35,7 +35,7 @@ The owner joins a part with `v.scope(key, OwnerMsg.Part)` for drawing and `cmds.
 - A control or a token that two screens need: `pkg/kit`, with a section in Miso UI.
 - A screen or a part of the app: `pkg/client`, with a story in Pixelbook.
 - State and rules without drawing: `pkg/model`.
-- A call into AppKit: `pkg/mac`.
+- A call into AppKit: a small `.m` file in the package that needs it, behind an `extern service`.
 - A flag, a replay step or a number in the report: `pkg/replay`.
 - Layout, text, input or rendering that every app needs: `pkg/ui`. It follows upstream, so keep changes there small.
 

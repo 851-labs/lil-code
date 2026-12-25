@@ -18,8 +18,8 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ALLOWANCE = ROOT / "scripts/style-allowance.json"
-# The engine follows upstream, and the bindings are generated.
-NOT_OURS = ("pkg/ui/", "pkg/abi/", "pkg/mac/gen/")
+# The engine follows upstream.
+NOT_OURS = ("pkg/ui/", "pkg/abi/")
 WIDEST = 120
 MOST_PARAMS = 8
 
