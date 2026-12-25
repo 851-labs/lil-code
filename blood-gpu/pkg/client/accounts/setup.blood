@@ -2,7 +2,8 @@
 /// The form only asks. Whoever holds it runs the tools and answers with `Setup.perform`.
 ///
 ///     let s = Setup.new(model.AccountSetup.new(tools, .None))
-///     for out in s.on(msg, mut cmds) { match move out { .Do(effect) => .., .Pick(provider) => .., .Say(text) => .. } }
+///     match s.on(msg, mut cmds) { .Do(effect) => .., .Pick(provider) => .., .Stop => .., .Nothing => () }
+///     for words in move s.take_words() { .. }      // for VoiceOver
 ///     s.draw(kit.palette(false), SETUP, mut v)
 namespace client.accounts
 
@@ -24,14 +25,13 @@ pub enum SetupMsg {
     Nothing
 }
 
-/// What its owner has to do.
+/// What the owner has to do about a message.
 pub enum SetupOut {
+    Nothing
     Do(model.SetupEffect)
     Pick(model.LocalProvider)
     /// Ask whether to stop the local server.
     Stop
-    /// News for VoiceOver.
-    Say(str)
 }
 
 pub struct Setup {
@@ -40,6 +40,8 @@ pub struct Setup {
     copied: bool = false
     /// The last status that VoiceOver heard about.
     said: str = ""
+    /// What it has not heard yet.
+    words: Vec<str> = []
     tips: kit.Tips = kit.Tips {}
 }
 
@@ -56,51 +58,51 @@ priv fn Setup.follow(mut s: Setup) {
 }
 
 /// Changes the state, for the form or for its owner.
-pub fn Setup.perform(mut s: Setup, move action: model.SetupAction) -> Vec<SetupOut> {
-    let out: Vec<SetupOut> = []
+pub fn Setup.perform(mut s: Setup, move action: model.SetupAction) -> SetupOut {
     let offered = if s.state.needs_sign_in() { s.state.login_command() } else { "" }
-    if s.state.perform(move action) is .Some(effect) { out.push(.Do(move effect)) }
-    s.changed(offered, mut out)
-    move out
+    let effect = s.state.perform(move action)
+    s.changed(offered)
+    if move effect is .Some(effect) { .Do(move effect) } else { .Nothing }
 }
 /// The browser's sign-in ended.
-pub fn Setup.finish_sign_in(mut s: Setup, move result: model.SignInResult, move choice: model.AccountChoice) -> Vec<SetupOut> {
-    let out: Vec<SetupOut> = []
-    if s.state.finish_sign_in(move result, move choice) is .Some(effect) { out.push(.Do(move effect)) }
-    s.changed(s.state.login_command(), mut out)
-    move out
+pub fn Setup.finish_sign_in(mut s: Setup, move result: model.SignInResult, move choice: model.AccountChoice) -> SetupOut {
+    let effect = s.state.finish_sign_in(move result, move choice)
+    s.changed(s.state.login_command())
+    if move effect is .Some(effect) { .Do(move effect) } else { .Nothing }
 }
-priv fn Setup.changed(mut s: Setup, offered: str, mut out: Vec<SetupOut>) {
+/// What VoiceOver should say now.
+pub fn Setup.take_words(mut s: Setup) -> Vec<str> { std.mem.replace(mut s.words, []) }
+
+priv fn Setup.changed(mut s: Setup, offered: str) {
     s.follow()
     // Another sign-in offers its command afresh.
     if s.state.needs_sign_in() && offered != s.state.login_command() { s.copied = false }
     let status = s.state.status_message()
-    if status != s.said {
-        s.said = status.clone()
-        if !status.is_empty() { out.push(.Say(move status)) }
-    }
+    if status == s.said { return }
+    s.said = status.clone()
+    if !status.is_empty() { s.words.push(move status) }
 }
 
-pub fn Setup.on(mut s: Setup, move msg: SetupMsg, mut cmds: ui.Cmds<SetupMsg>) -> Vec<SetupOut> {
+pub fn Setup.on(mut s: Setup, move msg: SetupMsg, mut cmds: ui.Cmds<SetupMsg>) -> SetupOut {
     match move msg {
         .Do(action) => return s.perform(move action)
         .Method(i) => {
             let all = model.SetupMethod.all()
             if i < all.len() { return s.perform(all[i].action()) }
         }
-        .Pick => return [.Pick(s.state.provider)]
-        .Stop => return [.Stop]
+        .Pick => return .Pick(s.state.provider)
+        .Stop => return .Stop
         .OpenAccounts => cmds.pop_up(s.account_menu())
         .CopyCommand => {
             cmds.copy_text(s.state.login_command())
             s.copied = true
-            return [.Say("Command Copied")]
+            s.words.push("Command Copied")
         }
         .Command(change) => if change.operation is .Select { let _ = s.command.apply_change(change) }
         .Tip(m) => s.tips.on(move m, mut cmds) { move m => .Tip(move m) }
         .Nothing => ()
     }
-    []
+    .Nothing
 }
 
 /// The API accounts by name. Two that share one also show their ids.

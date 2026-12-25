@@ -1,35 +1,36 @@
 /// The setup form, driven with clicks. The tools and accounts are made up here.
 namespace client.accounts
 
-struct SetupPage { s: Setup, did: Vec<SetupOut> = [] }
+struct SetupPage { s: Setup, did: SetupOut = .Nothing }
 impl ui.App<SetupMsg> for SetupPage {
     fn draw(s: SetupPage, mut v: ui.View<SetupMsg>) {
         v.stack("page", ui.Box { h: .Fill }) { mut v => s.s.draw(kit.palette(false), SETUP, mut v) }
     }
-    fn on(mut s: SetupPage, msg: SetupMsg, mut cmds: ui.Cmds<SetupMsg>) { s.did.append_move(s.s.on(msg.clone(), mut cmds)) }
+    fn on(mut s: SetupPage, msg: SetupMsg, mut cmds: ui.Cmds<SetupMsg>) { s.did = s.s.on(msg.clone(), mut cmds) }
 }
 
 fn form(tools: [model.LocalProvider]) -> client.testing.Desk<SetupPage, SetupMsg> {
     let found: Vec<model.ToolPath> = [model.ToolPath { provider: p, path: "/Sample/bin/${p.id()}" } for p in tools]
     client.testing.Desk.open(SETUP.w, SETUP.h, SetupPage { s: Setup.new(model.AccountSetup.new(found, .None)) })
 }
-/// Presses a button, and forgets what the form asked for before.
+/// Presses a button, and forgets what the form asked for and said before.
 fn press(mut d: client.testing.Desk<SetupPage, SetupMsg>, name: str) {
-    d.page.did = []
+    d.page.did = .Nothing
+    let _ = d.page.s.take_words()
     d.click(name)
 }
 
 test "Connect asks its owner, who can send the form to the sign-in page" {
     let d = form([.Codex])
     press(mut d, "Connect")
-    assert d.page.did.len() == 2 && d.page.did[0] is .Do(.Connect(_)) && d.page.did[1] is .Say(_)
+    assert d.page.did is .Do(.Connect(_)) && d.page.s.words.len() == 1
     d.say(.Do(.SignInRequired(.Codex)))
     assert d.page.s.state.needs_sign_in()
     press(mut d, "Sign in with ${d.page.s.state.subscription_name()} in your browser")
-    assert d.page.s.state.signing_in() && d.page.did[0] is .Do(.SignIn(_))
+    assert d.page.s.state.signing_in() && d.page.did is .Do(.SignIn(_))
     // The button under the message now cancels.
     press(mut d, "Cancel Sign-In")
-    assert d.page.did[0] is .Do(.CancelSignIn)
+    assert d.page.did is .Do(.CancelSignIn)
 }
 
 test "the command can be copied, and another provider's command is a new one" {
@@ -37,7 +38,7 @@ test "the command can be copied, and another provider's command is a new one" {
     assert d.page.s.command.value == "codex login"
     d.say(.Do(.SignInRequired(.Codex)))
     press(mut d, "Copy codex login")
-    assert d.page.s.copied && d.page.did[0] is .Say("Command Copied")
+    assert d.page.s.copied && d.page.s.take_words() == ["Command Copied"]
     press(mut d, "Back")
     assert !d.page.s.state.needs_sign_in()
     d.say(.Do(.Provider(.Claude)))
@@ -58,16 +59,16 @@ test "selecting in the command changes only the selection" {
 test "without a tool the guide takes the place of Connect" {
     let d = form([])
     press(mut d, "Open the official Codex installation guide in your browser")
-    assert d.page.did[0] is .Do(.InstallGuide(.Codex))
+    assert d.page.did is .Do(.InstallGuide(.Codex))
     press(mut d, "Check again for Codex")
-    assert d.page.did[0] is .Do(.Detect(.Codex))
+    assert d.page.did is .Do(.Detect(.Codex))
 }
 
 test "accounts with one name show their ids" {
     let d = form([.Codex])
     d.say(.Do(.ApiBilling))
     press(mut d, "Load Accounts")
-    assert d.page.did[0] is .Do(.LoadAccounts { .. })
+    assert d.page.did is .Do(.LoadAccounts { .. })
     d.say(.Do(.Accounts([model.LocalKeyAccount { id: "a", name: "Team" }, model.LocalKeyAccount { id: "b", name: "Team" }, model.LocalKeyAccount { id: "c", name: "Own" }])))
     assert d.page.s.chosen_account() == "Choose an account"
     d.say(.Do(.Account("b")))
@@ -81,5 +82,5 @@ test "accounts with one name show their ids" {
 test "Done closes it" {
     let d = form([.Codex])
     press(mut d, "Done")
-    assert d.page.did.len() == 1 && d.page.did[0] is .Do(.Dismiss)
+    assert d.page.did is .Do(.Dismiss)
 }
