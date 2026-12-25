@@ -1,0 +1,62 @@
+/// The part of the benchmarks that only macOS can do. See host.m.
+namespace pixelbook.benchmarks
+
+extern service Mac {
+    fn spawn(words: [u8]) -> i64 = "pixelbook_bench_spawn"
+    fn status(pid: i64) -> i64 = "pixelbook_bench_status"
+    fn end(pid: i64, hard: bool) = "pixelbook_bench_end"
+    fn orphan() -> bool = "pixelbook_bench_orphan"
+    fn footprint() -> u64 = "pixelbook_bench_footprint"
+    fn sample() = "pixelbook_bench_sample"
+    fn samples(from: u64, mut out: [u64]) -> u64 = "pixelbook_bench_samples"
+    fn stage(host: u64) = "pixelbook_bench_stage"
+    fn mark(host: u64, seq: u64) = "pixelbook_bench_mark"
+    fn shown(mut out: [u64]) -> u64 = "pixelbook_bench_shown"
+    fn covered(host: u64) -> bool = "pixelbook_bench_covered"
+    fn hot() -> bool = "pixelbook_bench_hot"
+    fn machine(mut out: [u8]) -> u64 = "pixelbook_bench_machine"
+    fn program(mut out: [u8]) -> u64 = "pixelbook_bench_program"
+    fn digest(path: [u8], mut out: [u8]) -> u64 = "pixelbook_bench_digest"
+    fn now() -> f64 = "pixelbook_bench_now"
+    fn chance() -> u64 = "pixelbook_bench_chance"
+    fn date(seconds: f64, mut out: [u8]) -> u64 = "pixelbook_bench_date"
+}
+
+const MIB: f64 = 1_048_576.0
+
+priv fn text_from(b: [u8]) -> str { std.text.from_utf8_slice(b) catch { _ => "" } }
+fn program() -> str needs { Mac } { let b: [u8; 4096] = [0u8; 4096]; let n = Mac.program(mut b); text_from(b[0..n]) }
+fn digest(path: str) -> str needs { Mac } { let b: [u8; 64] = [0u8; 64]; let n = Mac.digest(std.bytes.of_str(path), mut b); text_from(b[0..n]) }
+fn date(seconds: f64) -> str needs { Mac } { let b: [u8; 128] = [0u8; 128]; let n = Mac.date(seconds, mut b); text_from(b[0..n]) }
+fn mib() -> f64 needs { Mac } { Mac.footprint().to_f64() / MIB }
+
+/// What the numbers were measured on. Only runs on the same can be compared.
+@derive(std.Json, Eq) struct Machine {
+    hardware: str
+    memory: str
+    system: str
+    hz: u64
+    scale: str
+    width: str
+    height: str
+    low_power: bool
+    power: str
+    reduced: bool
+    font: str
+    locale: str
+    /// Built without optimizations.
+    debug: bool
+    /// Measured in the background, in a window that is almost off the screen.
+    aside: bool
+}
+fn Machine.read() -> Machine needs { Mac } {
+    let b: [u8; 1024] = [0u8; 1024]
+    let n = Mac.machine(mut b)
+    let l = [part.clone() for part in text_from(b[0..n]).split("\n")]
+    while l.len() < 14 { l.push("") }
+    Machine {
+        hardware: l[0].clone(), memory: l[1].clone(), system: l[2].clone(), hz: std.num.parse_u64(l[3]) ?? 60, scale: l[4].clone()
+        width: l[5].clone(), height: l[6].clone(), low_power: l[7] == "1", power: l[8].clone(), reduced: l[9] == "1", font: l[10].clone(), locale: l[11].clone()
+        debug: l[12] == "1", aside: l[13] == "1"
+    }
+}

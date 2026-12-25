@@ -1,0 +1,108 @@
+/// Runs on disk: a folder each, with a report, a table for a spreadsheet, and one folder for every visit.
+namespace pixelbook.benchmarks
+
+const FORMAT: u64 = 1
+
+@derive(std.Json, Eq) struct Build { version: str, digest: str }
+@derive(std.Json) struct Record { build: u64, round: u64, hash: str, folder: str, result: Outcome }
+@derive(std.Json) struct Run {
+    version: u64
+    id: str
+    /// Seconds since 1970.
+    date: f64
+    /// That date in words.
+    stamp: str
+    mode: str
+    machine: Machine
+    builds: Vec<Build>
+    records: Vec<Record> = []
+    complete: bool = false
+}
+
+fn Build.of(program: str) -> Build needs { Mac } { let digest = digest(program); Build { version: digest[0..std.num.min(10, digest.len())].clone(), digest } }
+
+/// Where this Pixelbook keeps its runs. The Swift one has a folder of its own beside it.
+fn home() -> str needs { std.sys.Env } { "${std.sys.Env.var("HOME") ?? "."}/Library/Application Support/Pixelbook/MetalTranscriptBenchmarks" }
+
+/// Every complete or interrupted run in `root`, the latest first.
+fn recent(root: str) -> Vec<Run> needs { std.sys.Fs } {
+    let all: Vec<Run> = []
+    let found = std.sys.Fs.list(root) catch { _ => return all }
+    for entry in found {
+        let text = std.sys.Fs.read_text("$root/${entry.name}/report.json") catch { _ => continue }
+        let run = std.json.decode<Run>(text) catch { _ => continue }
+        if run.version == FORMAT && run.id == entry.name && !run.builds.is_empty() && Mode.named(run.mode) is .Some(_) { all.push(move run) }
+    }
+    all.sort_by { a, b => if a.date > b.date { std.Ordering.Less } else if a.date < b.date { std.Ordering.Greater } else { std.Ordering.Equal } }
+    all
+}
+
+/// Written after every visit, so that a crash can't take the earlier ones along.
+fn Run.save(r: Run, folder: str) -> bool needs { std.sys.Fs } {
+    if !keep("$folder/report.json", std.json.format_pretty(std.json.encode(r)) catch { _ => return false }) { return false }
+    keep("$folder/summary.csv", r.table())
+}
+/// Puts a file in place at once: whoever reads it sees the old one or the new one.
+priv fn keep(path: str, text: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.write_text("$path.new", text)?; std.sys.Fs.rename("$path.new", path)?; true } catch { _ => false }
+}
+
+fn Run.table(r: Run) -> str {
+    let keys: Vec<str> = []
+    for item in r.records { for key in item.result.values.keys_view() { if !keys.contains(key) { keys.push(key.clone()) } } }
+    keys.sort()
+    let out = "build,round,scenario,kind,status,folder"
+    for key in keys { out.push(",$key") }
+    out.push("\n")
+    for item in r.records {
+        let o = item.result
+        out.push("${r.builds[item.build].version},${item.round},${o.scenario},${o.kind},${o.status()},${item.folder}")
+        for key in keys { out.push(","); if o.get(key) is .Some(value) { out.push(fixed(value, 4)) } }
+        out.push("\n")
+    }
+    out
+}
+
+/// A number with this many decimals.
+fn fixed(value: f64, decimals: u64) -> str {
+    let scale: f64 = 1.0
+    for _ in 0..decimals { scale *= 10.0 }
+    let whole = (value.abs() * scale).round().to_u64()
+    let unit = scale.to_u64()
+    let sign = if value < 0.0 && whole > 0 { "-" } else { "" }
+    if decimals == 0 { return "$sign$whole" }
+    let part = "${whole % unit}"
+    while part.len() < decimals { part = "0$part" }
+    "$sign${whole / unit}.$part"
+}
+
+fn Run.samples(r: Run, c: Case, kind: Kind, build: u64 = 0) -> Vec<u64> {
+    let (scenario, name) = (c.id(), kind.id())
+    let all: Vec<u64> = []
+    for i in 0..r.records.len() { let item = r.records[i]; if item.build == build && item.result.scenario == scenario && item.result.kind == name { all.push(i) } }
+    all
+}
+/// The median over the visits that measured something.
+fn Run.metric(r: Run, key: str, c: Case, kind: Kind = .Primary, build: u64 = 0) -> Option<f64> {
+    let all: Vec<f64> = []
+    for i in r.samples(c, kind, build) { let o = r.records[i].result; if o.invalid.is_empty() && o.get(key) is .Some(value) { all.push(value) } }
+    median(all)
+}
+/// Whether a number of this case means the same in both runs.
+fn Run.compatible(r: Run, other: Run, c: Case, kind: Kind) -> bool {
+    // The tool conversations are part of the program, so only the same program has the same ones.
+    if c is .Tools && r.builds[0].digest != other.builds[0].digest { return false }
+    if r.mode != other.mode || r.machine != other.machine { return false }
+    let (mine, theirs) = (r.samples(c, kind), other.samples(c, kind))
+    !mine.is_empty() && !theirs.is_empty() && r.records[mine[0]].hash == other.records[theirs[0]].hash
+}
+
+/// The run that each mode is compared with, by the mode's name.
+fn read_pins(root: str) -> Map<str, str> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text("$root/pins.json") catch { _ => return Map.new() }
+    std.json.decode<Map<str, str>>(text) catch { _ => Map.new() }
+}
+fn save_pins(root: str, pins: Map<str, str>) needs { std.sys.Fs } {
+    std.sys.Fs.make_dir_all(root) catch { _ => {} }
+    let _ = keep("$root/pins.json", std.json.encode(pins))
+}

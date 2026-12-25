@@ -1,0 +1,147 @@
+/// The Benchmarks page: which run it shows, and everything around the table.
+namespace pixelbook.benchmarks
+
+pub enum Msg {
+    Open
+    Heard(News)
+    AskMode, AskRun, AskMetric
+    Mode(Mode)
+    Run(u64)
+    Metric(str)
+    /// Run, or Stop while one is going on.
+    Start
+    Replay, Compare, Chosen, Pin, Show, More
+    Table(pixelbook.TableMsg)
+    Tip(kit.TipMsg)
+}
+
+pub struct Page {
+    mode: Mode = .Quick
+    /// Every run on disk, the latest first, and the one that shows.
+    runs: Vec<Run> = []
+    run: Option<u64> = .None
+    pins: Map<str, str> = Map.new()
+    table: pixelbook.Table = pixelbook.Table { chosen: .Some(0) }
+    metric: str = "scrubFPS"
+    more: bool = false
+    going: bool = false
+    /// The words under the buttons.
+    line: str = ""
+    tips: kit.Tips = kit.Tips {}
+}
+
+pub fn Page.fresh() -> Page { let s = Page {}; s.shows(.Quick, .None); move s }
+
+fn Page.current(s: Page) -> Option<Run> { if s.run is .Some(i) { .Some(s.runs[i].clone()) } else { .None } }
+fn Page.pinned(s: Page) -> str { s.pins.lookup(s.mode.id()) ?? "" }
+/// The cases of the mode, and whatever else was measured.
+fn Page.rows(s: Page) -> Vec<Case> {
+    let all = s.mode.cases()
+    if s.run is .Some(i) { for item in s.runs[i].records { if Case.named(item.result.scenario) is .Some(c) && !all.contains(c) { all.push(c) } } }
+    all
+}
+fn Page.selected(s: Page) -> Case { let rows = s.rows(); rows[std.num.min(s.table.chosen ?? 0, rows.len() - 1)] }
+
+fn Mode.metrics(m: Mode) -> Vec<(str, str)> {
+    match m {
+        .Memory => [("Growth · MiB", "growthMiB"), ("Peak · MiB", "peakMiB")]
+        .Verify => [("Images", "snapshots")]
+        _ => [
+            ("Scrub · FPS", "scrubFPS"), ("Open · ms", "cold"), ("First scroll · ms", "firstGapMax")
+            ("Reading · FPS", "readingFPS"), ("Fast wheel · FPS", "fastFPS"), ("Scrub p99 · ms", "scrubGapP99")
+            ("Jump · ms", "jumpMiddle"), ("Resize p95 · ms", "resizeLatencyP95"), ("Settled · MiB", "settledMiB")
+            ("Stream p95 · ms", "updateP95"), ("Typing p95 · ms", "typingP95"), ("Signal p95 · ms", "controlSignalP95")
+        ]
+    }
+}
+
+/// Shows this run, or the empty table of a mode.
+fn Page.shows(mut s: Page, mode: Mode, run: Option<u64>) {
+    let before = s.selected()
+    s.mode = mode
+    s.run = run
+    let want: Case = .Chat
+    if run is .Some(i) {
+        let measured: Vec<Case> = [Case.named(item.result.scenario) ?? .Chat for item in s.runs[i].records]
+        if measured.contains(before) { want = before } else if !measured.is_empty() { want = measured[0] }
+    }
+    s.table.chosen = .Some(s.rows().find_index({ c => c == want }) ?? 0)
+    s.metric = mode.metrics()[0].1.clone()
+    s.line = s.about()
+    s.picks()
+}
+/// Another case is selected. A number that it doesn't have gives way to one that it should have.
+fn Page.picks(mut s: Page) {
+    s.more = false
+    let c = s.selected()
+    if s.run is .Some(i) && s.mode.kind() is .Primary && s.runs[i].metric(s.metric, c) is .None {
+        s.metric = if c.streams() { "updateP95" } else if c.moves() { "scrubFPS" } else { "cold" }
+    }
+}
+/// What the mode is for, or how its run went.
+priv fn Page.about(s: Page) -> str {
+    let .Some(i) = s.run else { return s.mode.about().clone() }
+    let run = s.runs[i].clone()
+    if !run.complete { return s.mode.about().clone() }
+    let (failed, invalid, moving, pace): (u64, u64, u64, u64) = (0, 0, 0, 0)
+    for item in run.records { if !item.result.failures.is_empty() { failed += 1 }; if !item.result.invalid.is_empty() { invalid += 1 } }
+    for c in s.rows() { if run.metric("scrubFPS", c) is .Some(_) { moving += 1; if run.keeps_pace(c) { pace += 1 } } }
+    let parts: Vec<str> = []
+    if moving > 0 && !(s.mode is .Quick) && run.machine.hz >= 120 { parts.push("$pace of $moving meet scrub pace") }
+    let stream: Case = if s.mode is .Limits { .Soak } else { .Live }
+    if run.metric("updateP95", stream) is .Some(live) && run.metric("typingP95", stream) is .Some(edits) { parts.push("p95 updates ${fixed(live, 0)} ms, typing ${fixed(edits, 0)} ms") }
+    if failed > 0 { parts.push("$failed of ${run.records.len()} visits failed") }
+    if invalid > 0 { parts.push("$invalid invalid") }
+    if parts.is_empty() { s.mode.about().clone() } else { std.text.join(parts, DOT) }
+}
+fn Run.title(r: Run) -> str {
+    let mode = r.mode.clone()
+    "${std.text.upper(mode[0..1])}${mode[1..mode.len()]} · ${r.stamp} · ${r.builds[0].version[0..std.num.min(10, r.builds[0].version.len())]}${if r.complete { "" } else { " · Partial" }}"
+}
+fn Page.saved(s: Page) -> str { if s.runs.is_empty() { "No runs saved yet" } else if s.run is .Some(i) { s.runs[i].title() } else { "No runs in this mode" } }
+
+/// Answers with what the window has to do.
+pub fn Page.on(mut s: Page, move m: Msg, mut c: ui.Cmds<Msg>, at: ui.Id) -> Option<Ask> {
+    match move m {
+        .Open => return .Some(.Load)
+        .Heard(news) => match move news {
+            .Began => {}
+            .Line(line) => { s.line = move line }
+            .Pins(pins) => { s.pins = move pins }
+            .Runs { runs, pins, prefer, line } => {
+                s.going = false
+                s.runs = move runs
+                s.pins = move pins
+                if s.runs.is_empty() { let mode = s.mode; s.shows(mode, .None) } else { let i = s.runs.find_index({ r => r.id == prefer }) ?? 0; let mode = Mode.named(s.runs[i].mode) ?? s.mode; s.shows(mode, .Some(i)) }
+                if line != "" { s.line = move line }
+            }
+        }
+        .AskMode => { let menu = ui.Menu.new<Msg>(); for m in MODES { menu.item(m.title(), .Mode(m)); menu.checked(m == s.mode) }; c.pop_up(move menu) }
+        .Mode(mode) => { let id = mode.id(); let i = s.runs.find_index({ r => r.mode == id }); s.shows(mode, i) }
+        .AskRun => { let menu = ui.Menu.new<Msg>(); for i in 0..s.runs.len() { menu.item(s.runs[i].title(), .Run(i)); menu.checked(s.run == .Some(i)) }; c.pop_up(move menu) }
+        .Run(i) => if i < s.runs.len() { let mode = Mode.named(s.runs[i].mode) ?? s.mode; s.shows(mode, .Some(i)) }
+        .AskMetric => { let menu = ui.Menu.new<Msg>(); for (title, key) in s.mode.metrics() { menu.item(title, .Metric(key.clone())); menu.checked(key == s.metric) }; c.pop_up(move menu) }
+        .Metric(key) => { s.metric = move key }
+        .Start => { if s.going { return .Some(.Stop) }; return s.go(Plan { mode: s.mode }) }
+        .Replay => return s.go(Plan { mode: s.mode, only: .Some(s.selected()) })
+        .Compare => if !s.going { c.open_files(ui.FilePanel { message: "Select a trusted Pixelbook.app. Each build will run five times in alternating order.", prompt: "Compare", types: ["app"] }, .Chosen) }
+        .Chosen => if c.paths().len > 0 { let path = c.paths()[0].clone(); return s.go(Plan { mode: s.mode, rounds: 5, against: path }) }
+        .Pin => if s.current() is .Some(run) && run.complete && !s.going { return .Some(.Pin { mode: s.mode, id: if s.pinned() == run.id { "" } else { run.id.clone() } }) }
+        .Show => if s.current() is .Some(run) { return .Some(.Show(run.id.clone())) }
+        .More => { s.more = !s.more }
+        .Table(m) => {
+            let before = s.table.chosen
+            let again: Option<u64> = if m is .Click { row, .. } { .Some(row) } else { .None }
+            if again is .Some(_) { s.table.chosen = again; s.picks(); return s.go(Plan { mode: s.mode, only: .Some(s.selected()) }) }
+            let _ = c.scope(|move m: pixelbook.TableMsg| -> Msg { .Table(move m) }) { mut c => s.table.on(move m, mut c, at.child("table").child("at").child("table")) }
+            if s.table.chosen != before { s.picks() }
+        }
+        .Tip(m) => s.tips.on(move m, mut c) { move m => .Tip(move m) }
+    }
+    .None
+}
+priv fn Page.go(mut s: Page, plan: Plan) -> Option<Ask> {
+    if s.going { return .None }
+    s.going = true
+    .Some(.Run(Plan { mode: plan.mode, only: plan.only, rounds: plan.rounds, against: plan.against.clone() }))
+}

@@ -20,6 +20,7 @@ fn configure(mut s: State, args: Vec<str>) -> str needs { std.sys.Fs } {
             "--hot" => { s.tools.hot = move value; used = 2 }
             "--out" => { s.tools.folder = move value; used = 2 }
             "--shot" => { script = "0 settle\n0 shot $value\n0 quit\n"; used = 2 }
+            "--benchmarks" => { s.bench.root = move value; used = 2 }
             "--bench" => { bench = true }
             "--script" => { script = std.sys.Fs.read_text(value) catch { _ => return "can't read $value" }; used = 2 }
             _ => {

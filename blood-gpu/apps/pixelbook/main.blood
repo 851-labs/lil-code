@@ -51,6 +51,7 @@ struct State {
     reading: Option<Reading> = .None
     /// The section whose text the voice reads.
     reader: Option<u64> = .None
+    bench: pixelbook.benchmarks.Desk = pixelbook.benchmarks.Desk {}
     title: str = ""
     bar: str = ""
     review: Review = Review {}
@@ -81,12 +82,14 @@ const USAGE: str = """
 Usage: pixelbook [component]
        pixelbook --list
        pixelbook --review [component …]
+       pixelbook --transcript quick|baseline|memory|verify|limits [--case ID] [--repeat N]
 
 Open an example by ID, or run without an argument to start with Transcript.
 Use ⌘K to search all pages and ⌘R to reset one example.
 Use ⇧⌘D to show the table of contents on pages with multiple examples.
 --list shows the available IDs and sections.
 --review saves pictures of the requested components in build/pixelbook-review/.
+--transcript measures the frames of a transcript, as the Benchmarks page does.
 --light, --dark, --hud, --shot, --script and --bench are explained in docs/TOOLS.md.
 """
 
@@ -99,6 +102,17 @@ pub fn main() -> u8 {
         if args.contains("--list") {
             for s in leaves(catalog()) { print(list_line(s)) }
             return 0
+        }
+        if args.contains("--transcript") { return provide { pixelbook.benchmarks.Mac } { pixelbook.benchmarks.run_command(args) } }
+        if args.contains("--transcript-visit") {
+            provide { pixelbook.benchmarks.Mac } {
+                let a = pixelbook.benchmarks.read_visit(args) ?? return 1
+                let sh = pixelbook.benchmarks.open_visit(mut a)
+                let scene = ui.Scene.new<pixelbook.benchmarks.SceneMsg>(pixelbook.benchmarks.WIDE, pixelbook.benchmarks.TALL)
+                sh.run_probed(mut scene, mut a, pixelbook.benchmarks.draw_app, pixelbook.benchmarks.on_app) { mut a, mut sh, mut w, move t => pixelbook.benchmarks.after_turn(mut a, mut sh, mut w, t) }
+                sh.close()
+                return if a.visit.problem { 2 } else { 0 }
+            }
         }
         let s = State.open("transcript")
         let problem = configure(mut s, args)
@@ -120,7 +134,7 @@ pub fn main() -> u8 {
         let scene = ui.Scene.new<Msg>(w, h)
         let _ = sh.set_appearance(s.look)
         ui.dispatch_with(mut scene, mut s, .Start, framed, on)
-        provide { std.Unsafe } { provide { Voice } { sh.run_probed(mut scene, mut s, framed, on) { mut s, mut sh, mut w, move t => after(mut s, mut sh, mut w, t) } } }
+        provide { std.Unsafe } { provide { Voice, pixelbook.benchmarks.Mac } { sh.run_probed(mut scene, mut s, framed, on) { mut s, mut sh, mut w, move t => after(mut s, mut sh, mut w, t) } } }
         let kept = leave(move sh, move s)
         if kept != 0 { provide { std.Unsafe } { provide { Images, Voice, std.mem.Arena } { run_hot(folder, kept) } } }
         0

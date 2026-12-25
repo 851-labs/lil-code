@@ -1,0 +1,161 @@
+/// The sample conversations. They are made before a worker starts, which pays for reading them.
+namespace pixelbook.benchmarks
+
+@derive(std.Json, Eq) struct Turn { prompt: str, reply: str }
+@derive(std.Json, Eq) struct Input {
+    scenario: str
+    turns: Vec<Turn>
+    /// What a live reply is sent, 64 bytes at a time.
+    stream: str = ""
+}
+const PACKET: u64 = 64
+const PER_SECOND: u64 = 20
+const TICKS: str = "```"
+
+fn Input.of(c: Case) -> Input {
+    let live = Case.Live.seconds() * PER_SECOND
+    // Stopping comes at the same packet that the live visit sees.
+    let stream = if c is .Cancel { let all = feed(live); all[0..c.seconds() * PER_SECOND * PACKET].clone() } else if c.streams() { feed(c.seconds() * PER_SECOND) } else { "" }
+    let n: u64 = match c { .Short => 3, .Chat | .Live | .Cancel | .Soak => 180, .History => 5000, .Massive => 50000, _ => 0 }
+    let turns: Vec<Turn> = if n > 0 { [chat(i, n >= 5000) for i in 0..n] } else if c is .Tools { [] } else { [Turn { prompt: "Review the examples.", reply: body(c) }] }
+    Input { scenario: c.id(), turns, stream }
+}
+/// Packet `i`. The second one begins inside a character, so that comes with the first.
+fn Input.packet(s: Input, i: u64) -> str {
+    let end = s.stream.floor_char_boundary(std.num.min((i + 1) * PACKET, s.stream.len()))
+    s.stream[s.stream.floor_char_boundary(std.num.min(i * PACKET, s.stream.len()))..end].clone()
+}
+
+priv fn times(text: str, n: u64) -> str { let out = ""; for _ in 0..n { out.push(text) }; out }
+priv fn swift(code: str) -> str { "${TICKS}swift\n$code\n$TICKS\n" }
+const PARA: str = "I fixed the bug that reset the scroll position after opening a saved reply. The original input and the tests still agree.\n\n"
+
+priv fn body(c: Case) -> str {
+    match c {
+        .Mixed => {
+            let s = pixelbook.stress.Stream.of(0)
+            for _ in 0..1184 { s.receive() }
+            s.text.replace("~~~", TICKS)
+        }
+        .Prose => { let all = times(PARA, 650); all[0..75776].clone() }
+        .Code => swift(std.text.join(["let value$i = $i + 1" for i in 1..10001], "\n"))
+        .Markdown => varied()
+        .Blocks => SAMPLER.clone()
+        .Paragraph => { let text = PARA.replace("\n", " "); let all = times(text, 1_048_576 / text.len() + 1); all[0..1_048_576].clone() }
+        .Fences => times("**Result** for item `42`. I checked the latest version.\n\n${swift("let values = [1, 2, 3]\nlet count = values.count")}\n", 640)
+        .Unicode => {
+            let words: [str; 6] = ["café e\u{301}", "دراسة", "🧑🏽‍💻", "テキスト", "a\tb", "abc"]
+            swift(std.text.join(["let v$i = \"${times("${words[i % 6]} ", 1 + (i * 7) % 38)}\"" for i in 1..4001], "\n"))
+        }
+        .LongLine => swift("// ${times("x", 65533)}")
+        _ => ""
+    }
+}
+
+/// Each packet of 64 bytes ends with a visible number, the first inside a rocket.
+priv fn feed(count: u64) -> str {
+    let out = ""
+    for i in 1..count + 1 {
+        let line: str = if i == 1 { "See [the notes][note] for the latest **results**." }
+            else if i == count - 2 { "\n\n[note]: https://example.org/notes\n\nReady." }
+            else if i == count - 1 { "### Review complete" }
+            else if i == count { "All tests passed." }
+            else {
+                match i % 40 {
+                    4 => "\n\n```swift\nlet result$i = $i //"
+                    5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 => "let name$i = \"café 東京\" //"
+                    14 => "```\n\nThe run finished."
+                    17 => "\n> Check this result with **care**."
+                    23 => "\n- [x] Verify `tab` and emoji 🧑🏽‍💻"
+                    _ => "The sidebar still remembers this revision."
+                }
+            }
+        if i == 2 { line = " $line" }
+        let digits = "$i"
+        let mark = " v${times("0", 5 - digits.len())}$digits${if i == 1 { " " } else { "\n" }}"
+        let room: u64 = if i == 1 { 63 } else if i == 2 { 61 } else { 64 }
+        out.push(line)
+        out.push(times(" ", room - line.len() - mark.len()))
+        out.push(mark)
+        if i == 1 { out.push("🚀") }
+    }
+    out
+}
+
+fn chat(i: u64, terse: bool) -> Turn {
+    let code = "\n\n${TICKS}swift\nlet value = $i\n$TICKS\n\nReady."
+    if terse { return Turn { prompt: "Review file $i.", reply: if i % 5 == 0 { "Summary for file $i$code" } else { "**File $i** is ready." } } }
+    let subjects: [str; 4] = ["the search field", "the scroll position", "the saved filters", "the diff viewer"]
+    let details: [str; 4] = [
+        "A cancelled operation now releases its observer. The tests cover a second request arriving during cleanup."
+        "I reproduced the problem with two documents open. Each document now keeps its own position."
+        "The first attempt restored a stale value after launch. I moved the check ahead of the update."
+        "The sample includes café and 東京. The selection still falls on the last visible line."
+    ]
+    let subject = subjects[i % 4]
+    let s = "**Change $i** fixes $subject. ${details[(i / 3) % 4]}"
+    if i % 3 == 0 {
+        s.push("\n\n${TICKS}swift\nfunc restore$i(_ values: [Int]) -> Int {\n    return values.last ?? $i\n}\n$TICKS\n\nAll four checks passed.")
+    } else if i % 2 == 0 { s.push("\n\nI ran the `restore` tests twice. Both runs passed.") }
+    Turn { prompt: "Can you check $subject in revision $i?", reply: move s }
+}
+
+priv fn varied() -> str {
+    let text: [str; 6] = ["🇸🇪 Über café e\u{301} ☕️ 🐈", "العربية توقيت", "東京、한글", "mixed text **bold** _italic_ ~~removed~~", "a\tb", "👩🏽‍💻 🎛️ 🏳️‍🌈"]
+    let all: Vec<str> = []
+    for i in 1..133 {
+        let a = text[i % 6]
+        let b = times("$a ", (i * 7) % 21)
+        all.push("### Review $i of 132\n\nSee [item $i](https://example.org/$i) and `let id = $i`. $b\n\n> $a\n> 1. $a and $i\n> 2. check the result\n\n- [ ] one\n- [x] two\n\n${TICKS}swift\nlet name$i = \"$b\"\n\tlet other$i = $i\n\n$TICKS\n")
+    }
+    std.text.join(all, "\n")
+}
+
+const SAMPLER: str = """
+# Release notes
+
+**Bold**, *italic*, ~~removed~~, escaped \\` and ``a ` b``. See [the guide][guide].
+
+> A quotation
+> 1. Nested list
+>    - [x] Check links
+>    - [ ] Check text
+
+| Item | Description | Count |
+| :--- | :---: | ---: |
+| café | e\u{301} · العربية · 東京 · 🧑🏽‍💻 | 1 |
+| `pipe\\|text` | Tabs and a [link](https://example.org/) | 2 |
+
+---
+
+```text
+input ──→ parse ──→ display
+```
+
+```swift
+let result = "A very long line for horizontal scrolling. A very long line for horizontal scrolling. A very long line for horizontal scrolling."
+```
+
+```typescript
+const check: boolean = true
+```
+
+```js
+const valid = rows.map(x => x.id)
+```
+
+```rust
+fn main() { println!("ready"); }
+```
+
+```python
+def review():
+\treturn True
+```
+
+~~~unknown
+Keep ``` inside the fence.
+~~~
+
+[guide]: https://example.org/guide
+"""

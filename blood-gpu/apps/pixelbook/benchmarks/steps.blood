@@ -1,0 +1,134 @@
+/// What a worker does, in order. Each kind of visit is a list of steps, so that nothing has to wait
+/// inside a function: the window's loop runs a step until it is over and goes on with the next.
+namespace pixelbook.benchmarks
+
+@derive(Copy, Eq) enum Look {
+    /// The first screen has text. What it cost to open.
+    Opened
+    WheelMoved, Middle, Start, Latest
+    /// The place before the window changes its width, and after.
+    Hold, Held
+    /// What the first wheel left, for a visit that types.
+    Typed
+    Settled, Empty
+    /// A conversation is left, and comes back.
+    Left(u64), Back(u64), Closed(u64)
+    Tool(Tool), Kept, Copy, Link, Order
+}
+
+enum Step {
+    Ready
+    Pause(u64)
+    /// Does it and waits until a frame with it was shown.
+    Do(Deed)
+    /// The same, and writes down how long that took.
+    Time(str, Deed)
+    /// Moves at every refresh for this long, and measures the frames.
+    Drive { name: str, ms: u64, speed: f64 }
+    Stream
+    Write(str)
+    Wrap(str)
+    Look(Look)
+    Shoot(str)
+}
+
+priv fn drive(mut all: Vec<Step>, name: str, ms: u64, speed: f64) {
+    if name != "resize" && name != "control" && name != "first" { all.push(.Do(.Latest)) }
+    if name == "reading" { all.push(.Do(.Nudge(-60.0))) }
+    all.push(.Pause(120))
+    all.push(.Drive { name: name.clone(), ms, speed })
+}
+
+fn steps_of(c: Case, kind: Kind, quick: bool) -> Vec<Step> {
+    let all: Vec<Step> = []
+    match kind {
+        .Primary | .Delayed200 | .Delayed1000 => {
+            all.push(.Ready)
+            all.push(.Look(.Opened))
+            if kind is .Delayed200 { all.push(.Pause(200)) }
+            if kind is .Delayed1000 { all.push(.Pause(1000)) }
+            if c.moves() { all.push(.Drive { name: "first", ms: 0, speed: 0.0 }); all.push(.Look(.WheelMoved)) }
+            if kind is .Primary { primary(mut all, c, quick); all.push(.Pause(2000)); all.push(.Look(.Settled)) }
+        }
+        .Reopen | .Retention => reopening(mut all, if kind is .Retention { 10 } else { 1 })
+        .Verify => { all.push(.Ready); all.push(.Pause(450)); verifying(mut all, c) }
+    }
+    all
+}
+
+priv fn primary(mut all: Vec<Step>, c: Case, quick: bool) {
+    if c.streams() { all.push(.Stream); drive(mut all, "control", 1000, 0.0); return }
+    match c {
+        .Tools => { for t in TOOLS { all.push(.Time(t.id().clone(), .Tool(t))); all.push(.Pause(180)); all.push(.Look(.Tool(t))) }; return }
+        .Short => { all.push(.Do(.Focus)); all.push(.Write("type")); all.push(.Look(.Typed)); return }
+        .LongLine => { all.push(.Wrap("wrap")); all.push(.Wrap("unwrap")); return }
+        _ => {}
+    }
+    all.push(.Do(.Latest))
+    all.push(.Pause(150))
+    if !quick {
+        drive(mut all, "wheel", 6000, 600.0)
+        drive(mut all, "reading", 6000, 600.0)
+        drive(mut all, "fast", 6000, 7200.0)
+    }
+    drive(mut all, "scrub", if quick { 6000 } else { 18000 }, 0.0)
+    if !quick {
+        all.push(.Time("jumpMiddle", .Middle)); all.push(.Look(.Middle))
+        all.push(.Time("jumpStart", .To(0.0))); all.push(.Look(.Start))
+        all.push(.Time("jumpLatest", .Latest)); all.push(.Look(.Latest))
+        all.push(.Do(.Middle)); all.push(.Look(.Hold))
+        drive(mut all, "resize", 8000, 0.0)
+        all.push(.Look(.Held))
+        if c is .Code | .Unicode | .Blocks { all.push(.Do(.To(0.0))); all.push(.Wrap("wrap")); all.push(.Wrap("unwrap")) }
+    }
+    drive(mut all, "control", 1000, 0.0)
+}
+
+priv fn reopening(mut all: Vec<Step>, times: u64) {
+    all.push(.Pause(2000))
+    all.push(.Look(.Empty))
+    for i in 1..times + 1 {
+        all.push(.Time("select$i", .Select(true)))
+        if times > 1 { for n in 0u64..21u64 { all.push(.Do(.To((n.to_f32() - 10.0).abs() / 10.0))) } }
+        all.push(.Do(.Middle))
+        all.push(.Look(.Left(i)))
+        all.push(.Do(.Select(false)))
+        all.push(.Time("warm$i", .Select(true)))
+        all.push(.Pause(400))
+        all.push(.Look(.Back(i)))
+        // Every cycle opens at the end again.
+        if times > 1 { all.push(.Do(.Latest)) }
+        all.push(.Do(.Close))
+        all.push(.Pause(5000))
+        all.push(.Look(.Closed(i)))
+    }
+}
+
+priv fn verifying(mut all: Vec<Step>, c: Case) {
+    if c is .Tools {
+        for t in TOOLS {
+            if t is .Pan48 | .Pan15 { all.push(.Do(.Focus)); all.push(.Write("")) }
+            all.push(.Do(.Tool(t)))
+            if t is .Pan48 | .Pan15 { all.push(.Do(.Slide(160.0))) }
+            all.push(.Pause(400))
+            all.push(.Look(.Tool(t)))
+            all.push(.Shoot(t.id().clone()))
+            if t is .Images48 | .Images15 { all.push(.Look(.Kept)) }
+        }
+        return
+    }
+    let places: [(str, f32); 5] = [("end", 1.0), ("three-quarters", 0.75), ("middle", 0.5), ("quarter", 0.25), ("start", 0.0)]
+    for (name, share) in places { all.push(.Do(.To(share))); all.push(.Shoot(name.clone())); if name == "middle" { all.push(.Look(.Copy)) } }
+    if c is .Blocks { all.push(.Look(.Link)) }
+    if c is .Unicode | .LongLine {
+        all.push(.Do(.Slide(120.0)))
+        all.push(.Shoot("horizontal"))
+        all.push(.Wrap("wrap"))
+        all.push(.Shoot("wrapped"))
+        all.push(.Wrap("unwrap"))
+    }
+    all.push(.Do(.Middle))
+    all.push(.Shoot("jump"))
+    if c is .Chat | .History | .Massive { all.push(.Look(.Middle)) }
+    if c is .Chat | .History | .Blocks { all.push(.Look(.Order)) }
+}

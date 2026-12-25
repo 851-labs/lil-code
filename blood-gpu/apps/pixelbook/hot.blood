@@ -65,7 +65,7 @@ priv fn reopened(k: Kept) -> State { let s = State.open(k.page); s.look = k.look
         // The scene is new too, so it needs a menu bar and the keyboard again.
         s.bar = ""
         ui.dispatch_with(mut scene, mut s, .Start, framed, on)
-        provide { std.Unsafe } { provide { Voice } { sh.run_probed(mut scene, mut s, framed, on) { mut s, mut sh, mut w, move t => after(mut s, mut sh, mut w, t) } } }
+        provide { std.Unsafe } { provide { Voice, pixelbook.benchmarks.Mac } { sh.run_probed(mut scene, mut s, framed, on) { mut s, mut sh, mut w, move t => after(mut s, mut sh, mut w, t) } } }
         leave(move sh, move s)
     }
 }

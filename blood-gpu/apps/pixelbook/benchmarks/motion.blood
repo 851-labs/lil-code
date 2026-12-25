@@ -1,0 +1,145 @@
+/// Movements at every refresh, by the clock: after a stall it goes on where it should be by now, and doesn't
+/// play what it missed.
+namespace pixelbook.benchmarks
+
+struct Motion {
+    phase: Phase
+    count: u64
+    leg: f64
+    /// Moves by the wheel, and not by the scroller or the window.
+    wheels: bool
+    slot: u64 = 0
+    /// How far the wheel has gone, in whole points.
+    wheel: f64 = 0.0
+    /// Done, and waiting to see its frame.
+    pending: Option<Sample> = .None
+    last: u64 = 0
+    /// How far the page has really gone up. Heights out of sight are guessed, so a row in both frames tells.
+    moved: f64 = 0.0
+    seen: Option<Spot> = .None
+    /// When the last one was over.
+    ended: u64 = 0
+}
+const NARROW: f64 = 800.0
+const FULL: f64 = 1180.0
+
+priv fn position(a: App, w: ui.Scene<SceneMsg>, resize: bool) -> f64 {
+    if resize { return (w.rect_of(ui.key("root")) ?? ui.Rect.zero()).w.to_f64() }
+    a.stage.talk().travel(a.stage.page_h).0.to_f64()
+}
+
+/// The frame with the last movement is there: writes down what it shows.
+priv fn Motion.frame(mut m: Motion, a: App, w: ui.Scene<SceneMsg>, seq: u64, resize: bool) {
+    let .Some(s) = m.pending else { return }
+    let sight = a.stage.talk().sight(w, talk_id())
+    let page = w.rect_of(talk_id().child("transcript")) ?? ui.Rect.zero()
+    if m.seen is .Some(was) && was.row is .Some(row) && w.rect_of(row_place(row)) is .Some(r) { m.moved += (r.y - was.y).to_f64() }
+    m.seen = .Some(spot(a, w))
+    let at = if m.wheels { m.phase.initial - m.moved } else { position(a, w, resize) }
+    m.phase.frames.push(Sample {
+        index: seq, position: at, extent: a.stage.talk().travel(a.stage.page_h).1.to_f64()
+        column: std.f32.min(kit.COLUMN_WIDTH, std.f32.max(120.0, page.w - 68.0)).to_f64()
+        first: if sight.first is .Some(i) { i.to_i64() } else { -1 }, mounted: sight.rows, blank: sight.blank, wrong: sight.wrong
+        ..s
+    })
+    m.pending = .None
+}
+
+fn drive_on(mut a: App, mut sh: ui.Window, mut w: ui.Scene<SceneMsg>, name: str, long: u64, speed: f64, seq: u64, now: u64) -> (bool, u64) needs { Mac, ui.WindowHost, ui.ProbeHost } {
+    let hz = a.visit.hz.to_f64()
+    let resize = name == "resize"
+    let still = name == "control"
+    let first = name == "first"
+    let m = match std.mem.replace(mut a.visit.motion, .None) {
+        .Some(m) => m
+        .None => {
+            let initial = position(a, w, resize)
+            let half = long.to_f64() / 2000.0
+            let leg = if speed > 0.0 { std.num.min<f64>(half, initial / speed) } else { half }
+            let count = if first { 6 } else { (2.0 * leg * hz).ceil().to_u64() }
+            if first { a.visit.out.set("wheelAfterOpen", ms(now) - (a.visit.launch + (a.visit.out.get("cold") ?? 0.0))) }
+            a.stage.running = true
+            Motion { phase: Phase { name: name.clone(), begin: ms(now), end: ms(now), initial, expected: count }, count, leg, wheels: first || speed > 0.0, seen: .Some(spot(a, w)) }
+        }
+    }
+    let m = move m
+    if seq > 0 && m.pending is .Some(_) {
+        m.frame(a, w, seq, resize)
+        m.phase.end = ms(now)
+        m.ended = now
+    }
+    let wait: (bool, u64) = (true, 100)
+    if m.pending is .Some(_) { a.visit.motion = .Some(move m); return wait }
+    if m.slot < m.count {
+        let passed = ((ms(now) - m.phase.begin) * hz / 1000.0).round().to_u64()
+        // One movement for each refresh, also when macOS lets two frames follow each other faster.
+        if m.last != 0 && (if first { (now - m.last).to_f64() < 0.9e9 / hz } else { passed <= m.slot }) { a.visit.motion = .Some(move m); return (true, 1) }
+        m.slot = if first { m.slot + 1 } else { std.num.min(m.count, std.num.max(m.slot + 1, passed)) }
+        let t = std.num.min<f64>(m.slot.to_f64() / hz, 2.0 * m.leg)
+        let begin = ui.ProbeHost.clock()
+        let target = m.phase.initial
+        m.last = begin
+        if first {
+            target = m.phase.initial - m.slot.to_f64() * 60.0
+            do_deed(mut a, mut w, .Nudge(-60.0))
+        } else if speed > 0.0 {
+            let way = (std.num.min<f64>(t, 2.0 * m.leg - t) * speed).round()
+            let by = m.wheel - way
+            m.wheel = way
+            target = std.num.max<f64>(0.0, m.phase.initial - way)
+            if by != 0.0 { do_deed(mut a, mut w, .Nudge(by.to_f32())) }
+        } else if name == "scrub" {
+            let part = t - (t / 6.0).floor() * 6.0
+            let share = (part - 3.0).abs() / 3.0
+            target = a.stage.talk().travel(a.stage.page_h).1.to_f64() * share
+            do_deed(mut a, mut w, .To(share.to_f32()))
+        } else if resize {
+            let part = t - (t / 4.0).floor() * 4.0
+            target = (NARROW + (FULL - NARROW) * (part - 2.0).abs() / 2.0).round()
+            sh.set_logical_size(target.to_u32(), 800)
+            // The loop only hears of a size that a person changes.
+            let _ = sh.post_event(ui.engine.EV_RESIZE, 0, target.to_i32() * 16, 800 * 16)
+        } else { w.invalidate() }
+        m.pending = .Some(Sample { due: if first { m.phase.begin + (m.slot - 1).to_f64() * 1000.0 / hz } else { m.phase.begin + t * 1000.0 }, start: ms(begin), target })
+        a.visit.motion = .Some(move m)
+        return (true, 0)
+    }
+    a.stage.running = false
+    // The display tells about a frame a little later, and about a lost one after a quarter of a second.
+    if now - m.ended < 320_000_000 { a.visit.motion = .Some(move m); return (true, 10) }
+    a.visit.judge(mut m, a.stage.talk().following(), speed)
+    a.visit.trace.phases.push(m.phase)
+    a.visit.next()
+    (true, 0)
+}
+
+/// Works out the numbers of a movement.
+priv fn Visit.judge(mut v: Visit, mut m: Motion, following: bool, speed: f64) {
+    for i in 0..m.phase.frames.len() {
+        if v.receipts.lookup(m.phase.frames[i].index) is .Some(r) { m.phase.frames[i].submitted = r.submitted; m.phase.frames[i].presented = r.shown }
+    }
+    let name = m.phase.name.clone()
+    let frames = m.phase.frames.clone()
+    if speed > 0.0 {
+        let asked = m.leg * speed
+        let far: f64 = 0.0
+        for f in frames { far = std.num.max<f64>(far, m.phase.initial - f.position) }
+        v.out.set("${name}Travel", far)
+        v.out.set("${name}Requested", asked)
+        if far < asked * 0.85 { v.out.warnings.push("$name covered under 85% of requested distance") }
+    }
+    v.out.motion(m.phase, v.hz, name == "control")
+    if name == "first" && !frames.is_empty() { v.out.set("firstDistance", m.phase.initial - frames[frames.len() - 1].position) }
+    if name == "scrub" {
+        let least: f64 = 1.0
+        for f in frames { least = std.num.min<f64>(least, f.position / std.num.max<f64>(1.0, f.extent)) }
+        v.out.set("scrubTopRatio", least)
+        v.out.check(least < 0.05 && following, "Scrub did not cover the conversation")
+    }
+    if name == "resize" && !frames.is_empty() {
+        let narrow: f64 = kit.COLUMN_WIDTH.to_f64()
+        for f in frames { narrow = std.num.min<f64>(narrow, f.column) }
+        v.out.set("narrow", narrow)
+        v.out.check(narrow < 500.0 && frames[frames.len() - 1].column == kit.COLUMN_WIDTH.to_f64(), "Reading width did not change")
+    }
+}

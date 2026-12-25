@@ -1,4 +1,5 @@
-/// Benchmarks. See docs/STORIES.md for how a story is written.
+/// Benchmarks: measures a conversation in a window of its own, and compares it with earlier runs. The page and
+/// the measurements are in apps/pixelbook/benchmarks.
 namespace pixelbook.examples.benchmarks
 
 pub fn story() -> pixelbook.Story {
@@ -10,14 +11,24 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Nothing }
+pub enum Msg { Page(pixelbook.benchmarks.Msg) }
 
-pub struct State { variant: u64 }
+pub struct State { page: pixelbook.benchmarks.Page }
 
-pub fn start(variant: u64) -> State { State { variant } }
+pub fn start(variant: u64) -> State { State { page: pixelbook.benchmarks.Page.fresh() } }
 
-pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { min_w: 400.0 } }
+pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { min_w: 400.0, first: .Some(.Page(.Open)) } }
 
-pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) { pixelbook.not_built(p, area, mut v) }
+pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
+    v.scope("page", |move m: pixelbook.benchmarks.Msg| -> Msg { .Page(move m) }) { mut v => s.page.draw(p, area.w, mut v) }
+}
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.scope("over", |move m: pixelbook.benchmarks.Msg| -> Msg { .Page(move m) }) { mut v => s.page.draw_over(p, mut v) }
+}
 
-pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) { match move m { .Nothing => {} } }
+pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
+    let .Page(m) = move m
+    let at = host.at.child("page").child("page").child("top")
+    let ask = c.scope(|move m: pixelbook.benchmarks.Msg| -> Msg { .Page(move m) }) { mut c => s.page.on(move m, mut c, at) }
+    if move ask is .Some(ask) { host.measure(move ask) }
+}

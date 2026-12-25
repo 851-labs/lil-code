@@ -129,6 +129,7 @@ fn State.choose(mut s: State, story: Story, section: u64, mut cmds: ui.Cmds<Msg>
     if story.id != s.page.story.id {
         // Whatever the old page still waits for finds nobody.
         s.silence(.None)
+        s.bench.leave()
         s.pages += 1
         let before = s.widths()
         s.page = Page.of(story, i, s.pages)
@@ -153,6 +154,7 @@ priv fn State.section(mut s: State, page: u64, i: u64, move m: SectionMsg, mut c
     cmds.scope(|move m: SectionMsg| -> Msg { .Section(page, i, move m) }) { mut c => s.page.sections[i].on(move m, story, variant, at, mut c, mut host) }
     s.announced.append_move(move host.announced)
     s.urls.append_move(move host.urls)
+    if move host.asks is .Some(ask) { s.bench.asks.push(move ask) }
     match move host.reading {
         .Some(.Silence) => s.silence(.Some(i))
         .Some(text) => { s.reader = .Some(i); s.reading = .Some(text) }

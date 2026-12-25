@@ -3,7 +3,7 @@ namespace pixelbook
 
 const TURN_NOW: (bool, u64) = (false, 0)
 
-fn after(mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64) needs { ui.WindowHost, ui.ProbeHost, Voice, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+fn after(mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64) needs { ui.WindowHost, ui.ProbeHost, Voice, pixelbook.benchmarks.Mac, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     if !s.palette.open { s.focus = w.focused() }
     let title = "${s.page.story.title} — Pixelbook"
     if title != s.title { let _ = sh.set_title(title); s.title = move title }
@@ -23,7 +23,13 @@ fn after(mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (
         }
     }
     if s.review.on { s.review_next(mut sh, mut w) }
-    replay.tools.turn(mut s.tools, mut sh, mut w, t)
+    if s.bench.busy() && move s.bench.turn(ui.ProbeHost.clock()) is .Some(news) && s.page.story.id == "benchmarks" {
+        let m: LiveMsg = .Benchmarks(.Page(.Heard(move news)))
+        ui.dispatch_with(mut w, mut s, .Section(s.page.id, 0, .Live(s.page.sections[0].turn, move m)), framed, on)
+        return TURN_NOW
+    }
+    let (timed, wait) = replay.tools.turn(mut s.tools, mut sh, mut w, t)
+    (timed, if s.bench.busy() { std.num.min(wait, 50) } else { wait })
 }
 
 /// What the frame on screen changed for the gallery, if anything.

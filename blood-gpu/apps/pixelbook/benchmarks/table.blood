@@ -1,0 +1,154 @@
+/// The measurements as a table: a row for every conversation, and what it cost in the columns.
+namespace pixelbook.benchmarks
+
+struct Column { title: str, key: str, help: str, decimals: u64 = 1 }
+priv fn column(title: str, key: str, help: str, decimals: u64 = 1) -> Column { Column { title: title.clone(), key: key.clone(), help: help.clone(), decimals } }
+fn Mode.columns(m: Mode) -> Vec<Column> {
+    let name = column("Conversation", "", "Choose a case to see the worst pause and run history.")
+    match m {
+        .Memory => [
+            name
+            column("Empty", "emptyMiB", "Empty conversation, in MiB.")
+            column("First", "retained1MiB", "Retained footprint after the first close, in MiB.")
+            column("Tenth", "retained10MiB", "Retained footprint after the tenth close, in MiB.")
+            column("Growth", "growthMiB", "Change from cycle one to cycle ten, in MiB.")
+            column("Peak", "peakMiB", "Largest sample, in MiB.")
+        ]
+        .Verify => [
+            name
+            column("Images", "snapshots", "Viewport snapshots saved outside timed runs.", 0)
+            column("Peak MiB", "peakMiB", "Peak memory including the image checks.", 0)
+        ]
+        _ => [
+            name
+            column("Open", "cold", "Launch to the first readable screen, in milliseconds.", 0)
+            column("First", "firstGapMax", "Worst gap in the first six wheel steps, in milliseconds.")
+            column("Scrub", "scrubFPS", "Estimated moving frames per second. Goal 119 or higher.")
+            column("Blanks", "scrubBlank", "Total blank samples across the selected build's scrub visits.", 0)
+            column("Resize", "resizeLatencyP95", "95th percentile of resize request to observed frame, in milliseconds.")
+            column("Misses", "scrubMissed", "Estimated missed refreshes while scrubbing.", 0)
+            column("MiB", "settledMiB", "Physical footprint after two idle seconds.", 0)
+        ]
+    }
+}
+
+const HEAD: f32 = 28.0
+const ROW: f32 = 32.0
+fn table_height(rows: u64) -> f32 { HEAD + ROW * rows.to_f32() }
+
+/// How wide the columns are in a table `w` wide. Three of them have no room in a narrow one.
+fn widths(columns: u64, w: f32) -> Vec<f32> {
+    let compact = w < 625.0 && columns == 8
+    let rest = (columns - 1 - if compact { 3 } else { 0 }).to_f32()
+    let cell = std.f32.floor((w - std.f32.max(140.0, w * 0.25)) / rest)
+    [if i == 0 { w - cell * rest } else if compact && (i == 4 || i == 6 || i == 7) { 0.0 } else { cell } for i in 0u64..columns]
+}
+
+@derive(Copy, Eq, Show) enum Ink { Usual, Quiet, Red, Green, Orange }
+@derive(Eq, Show) struct Cell { text: str, ink: Ink = .Usual, strong: bool = false }
+
+/// What a run shows of a case in one column.
+fn cell(run: Option<Run>, mode: Mode, c: Case, i: u64, info: Column) -> Cell {
+    let (failed, invalid, late): (bool, bool, bool) = (false, false, false)
+    let blanks: f64 = 0.0
+    if run is .Some(r) {
+        for item in r.records {
+            if item.result.scenario != c.id() { continue }
+            if !item.result.failures.is_empty() { failed = true }
+            if !item.result.invalid.is_empty() { invalid = true }
+            for why in item.result.failures { if why.contains("Timed out") { late = true } }
+            if item.build == 0 && item.result.invalid.is_empty() { blanks += item.result.get("scrubBlank") ?? 0.0 }
+        }
+    }
+    if i == 0 { return if failed || invalid { Cell { text: "⚠︎ ${c.title()}", ink: .Red } } else { Cell { text: c.title().clone() } } }
+    let scrub = info.key == "scrubFPS"
+    if run is .Some(r) && r.metric(info.key, c, mode.kind()) is .Some(value) {
+        if info.key == "scrubBlank" { return Cell { text: fixed(blanks, 0), ink: if blanks > 0.0 { .Red } else { .Usual } } }
+        let good = r.keeps_pace(c) && r.machine.hz >= 120 && !failed && !invalid
+        return Cell { text: fixed(value, info.decimals), strong: scrub, ink: if !scrub { .Usual } else if good { .Green } else { .Orange } }
+    }
+    Cell { text: if i != 1 { "—" } else if late { "Timeout" } else if failed { "Failed" } else if invalid { "Invalid" } else { "—" }, ink: .Quiet, strong: scrub }
+}
+/// A refresh for nearly every scrub, and 99% of the gaps under 10 ms.
+fn Run.keeps_pace(r: Run, c: Case) -> bool { (r.metric("scrubFPS", c) ?? 0.0) >= 119.0 && (r.metric("scrubGapP99", c) ?? 1000.0) < 10.0 }
+
+/// Draws a number that ends at `x`, with digits that are all as wide as a 0.
+priv fn number<M>(mut v: ui.View<M>, text: str, x: f32, y: f32, font: ui.Font, color: ui.Color) {
+    let wide = v.measure_text("0", font)
+    let i = text.len()
+    let at = x
+    while i > 0 {
+        let from = text.floor_char_boundary(i - 1)
+        let part = text[from..i]
+        let b = text.byte(from)
+        let digit = b >= 48 && b <= 57
+        let own = v.measure_text(part, font)
+        let w = if digit { wide } else { own }
+        at -= w
+        let _ = v.paint_text(part, ui.PaintText { at: ui.Rect.new(at + (w - own) / 2.0, y, own + 1.0, 15.0), color, font })
+        i = from
+    }
+}
+
+/// Draws the table in the open stack. Its rows take the arrow keys, and typing finds one.
+fn draw_table(mut v: ui.View<pixelbook.TableMsg>, s: pixelbook.Table, run: Option<Run>, mode: Mode, rows: Vec<Case>, w: f32, p: kit.Palette) {
+    let columns = mode.columns()
+    let wide = widths(columns.len(), w)
+    let x: f32 = 0.0
+    let id = v.scope_id().child("rows")
+    for i in 0..columns.len() {
+        if wide[i] > 0.0 {
+            pixelbook.label(mut v, "title $i", columns[i].title, x + 4.0 + pixelbook.LABEL_PAD, 3.0, wide[i] - 8.0 - pixelbook.LABEL_PAD * 2.0, ui.Font.aligned(12.0, ui.FACE_MEDIUM, if i == 0 { .Left } else { .Right }), p.secondary)
+            kit.tip_for(mut v, v.scope_id().child("title $i").child("at"), s.tips, columns[i].help) { move m => .Tip(move m) }
+        }
+        x += wide[i]
+    }
+    pixelbook.fill(mut v, "rule", ui.Rect.new(0.0, 26.0, w, 1.0), p.separator)
+    let strong = v.is_focused(id)
+    let titles: Vec<Vec<str>> = [[c.title().clone()] for c in rows]
+    let g = v.open_col("rows", ui.Box { w: .Fixed(w), h: .Fixed(table_height(rows.len())), pad: ui.Insets { top: HEAD } })
+    for k in 0..rows.len() {
+        let chosen = s.chosen == .Some(k)
+        let words: Vec<str> = []
+        let cells: Vec<Cell> = [cell(run, mode, rows[k], i, columns[i]) for i in 0..columns.len()]
+        for i in 0..cells.len() { if wide[i] > 0.0 { words.push(if i == 0 { cells[i].text.clone() } else { "${columns[i].title} ${cells[i].text}" }) } }
+        let row = v.open_stack("row $k", ui.Box { w: .Fixed(w), h: .Fixed(ROW) })
+        let look = p.selection(strong)
+        if chosen { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, w, ROW), fill: look.fill }) }
+        let at: f32 = 0.0
+        for i in 0..cells.len() {
+            if wide[i] <= 0.0 { continue }
+            let c = cells[i]
+            let usual = if chosen && strong && p.key { look.label } else { p.label }
+            let color = match c.ink { .Usual => usual, .Quiet => if chosen && strong && p.key { look.label.scale_alpha(0.75) } else { p.secondary }, .Red => p.red, .Green => p.green, .Orange => p.orange }
+            let font = ui.Font.sized(12.0, if c.strong { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR })
+            if i == 0 { let _ = v.paint_text(c.text, ui.PaintText { at: ui.Rect.new(4.0 + pixelbook.LABEL_PAD, 8.0, wide[0] - 8.0 - pixelbook.LABEL_PAD * 2.0, 15.0), color, font }) }
+            else { number(mut v, c.text, at + wide[i] - 4.0 - pixelbook.LABEL_PAD, 8.0, font, color) }
+            at += wide[i]
+        }
+        v.end(move row)
+        v.describe_role(.ListItem)
+        v.describe_name(std.text.join(words, ", "))
+        v.describe(if chosen { ui.SELECTED } else { 0 }, "")
+        if s.over < columns.len() { kit.tip_for(mut v, id.child("row $k"), s.tips, columns[s.over].help) { move m => .Tip(move m) } }
+        // A second click on a row runs it again.
+        v.on_input { move e => match e.kind { .Down { button, clicks } if button is .Left => .Send(if clicks == 2 { .Click { row: k, copies: "" } } else { .Select(k) }), _ => .Pass } }
+    }
+    v.end(move g)
+    v.describe_role(.List)
+    v.describe_name("Transcript measurements")
+    v.on_input { move e => answer(s, wide, titles, move e) }
+}
+
+priv fn answer(s: pixelbook.Table, wide: Vec<f32>, titles: Vec<Vec<str>>, move e: ui.InputEvent) -> ui.Reply<pixelbook.TableMsg> {
+    match e.kind {
+        .Move => {
+            let x: f32 = 0.0
+            for i in 0..wide.len() { x += wide[i]; if e.x < x { return if i == s.over { .Pass } else { .Send(.Over(i)) } } }
+            .Pass
+        }
+        .Key { key, .. } => if (key is .Up | .Down) && !(e.mods.cmd || e.mods.ctrl || e.mods.opt) { .Send(.Go { back: key is .Up, rows: titles.len() }) } else { .Pass }
+        .Text { text } => if text == "" || text == " " { .Pass } else { .Send(.Type { text: text.clone(), rows: titles.clone() }) }
+        _ => .Pass
+    }
+}

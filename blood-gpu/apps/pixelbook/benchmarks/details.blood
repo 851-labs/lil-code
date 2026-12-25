@@ -1,0 +1,133 @@
+/// The words under the table: what a case showed in this run, and how that compares with earlier ones.
+namespace pixelbook.benchmarks
+
+const DOT: str = "   ·   "
+
+fn Run.summary(r: Run, c: Case, kind: Kind) -> str { r.describe(c, kind, true) }
+fn Run.overview(r: Run, c: Case, kind: Kind) -> str { r.describe(c, kind, !c.moves() || !(kind is .Primary)) }
+
+/// Adds the number called `key` when there is one.
+priv fn Run.add(r: Run, mut parts: Vec<str>, c: Case, kind: Kind, key: str, label: str, unit: str) {
+    if r.metric(key, c, kind) is .Some(value) { parts.push("$label ${fixed(value, 1)}$unit") }
+}
+
+priv fn Run.describe(r: Run, c: Case, kind: Kind, whole: bool) -> str {
+    let mine = r.samples(c, kind)
+    if mine.is_empty() { return c.note().clone() }
+    let parts: Vec<str> = []
+    match kind {
+        .Primary => r.measured(mut parts, c, mine, whole)
+        .Verify => {
+            r.add(mut parts, c, kind, "checkedReplies", "Checked replies", "")
+            r.add(mut parts, c, kind, "accessibleTextViews", "Accessible text views", "")
+            for i in mine { if !r.records[i].result.warnings.is_empty() { parts.push(r.records[i].result.warnings[0].clone()); break } }
+        }
+        .Retention => {
+            r.add(mut parts, c, kind, "emptyMiB", "Empty window", " MiB")
+            r.add(mut parts, c, kind, "growthMiB", "Growth after ten cycles", " MiB")
+        }
+        _ => {}
+    }
+    let issues = r.issues(c)
+    let lines: Vec<str> = []
+    if !issues.is_empty() { lines.push(std.text.join(issues, DOT)) }
+    if !parts.is_empty() { lines.push(std.text.join(parts, DOT)) }
+    if lines.is_empty() { c.note().clone() } else { std.text.join(lines, "\n") }
+}
+
+/// The sum of a count over these visits.
+priv fn Run.total(r: Run, visits: Vec<u64>, key: str) -> u64 { let sum = 0.0; for i in visits { sum += r.records[i].result.get(key) ?? 0.0 }; sum.to_u64() }
+
+priv fn Run.measured(r: Run, mut parts: Vec<str>, c: Case, mine: Vec<u64>, whole: bool) {
+    let valid: Vec<u64> = [i for i in mine if r.records[i].result.invalid.is_empty()]
+    if whole {
+        r.add(mut parts, c, .Delayed200, "firstGapMax", "At +200 ms", " ms")
+        r.add(mut parts, c, .Delayed1000, "firstGapMax", "At +1 s", " ms")
+        r.add(mut parts, c, .Primary, "wheelFPS", "Wheel from end", " fps")
+        if r.metric("wheelTravel", c) is .Some(went) && r.metric("wheelRequested", c) is .Some(asked) && went < asked * 0.85 { parts.push("Moved ${fixed(went, 0)} of ${fixed(asked, 0)} pt from the end") }
+    }
+    r.add(mut parts, c, .Primary, "readingFPS", "Reading", " fps")
+    r.add(mut parts, c, .Primary, "fastFPS", "Fast", " fps")
+    r.add(mut parts, c, .Primary, "scrubGapP99", "Scrub p99", " ms")
+    if r.total(valid, "scrubSent") > 0 {
+        parts.push("${r.total(valid, "scrubBlank")} blank, ${r.total(valid, "scrubWrong")} wrong in ${r.total(valid, "scrubSent")} checks")
+        if whole && r.total(valid, "scrubMissing") > 0 { parts.push("${r.total(valid, "scrubMissing")} missing signals") }
+        let enough = false
+        for i in valid { if (r.records[i].result.get("scrubGapCount") ?? 0.0) >= 1000.0 { enough = true } }
+        if !enough { parts.push("Too few gaps per visit for a p99") }
+    }
+    let worst: Option<u64> = .None
+    for i in valid { if worst is .None || worst is .Some(w) && (r.records[i].result.get("scrubGapMax") ?? 0.0) > (r.records[w].result.get("scrubGapMax") ?? 0.0) { worst = .Some(i) } }
+    if worst is .Some(w) && r.records[w].result.get("scrubGapMax") is .Some(gap) && r.records[w].result.get("scrubWorstAt") is .Some(at) { parts.push("Worst gap ${fixed(gap, 1)} ms at ${fixed(at / 1000.0, 2)} s") }
+    if !whole { if r.total(valid, "edits") > 0 { parts.push("${r.total(valid, "edits")} edits, ${r.total(valid, "packets")} updates") }; return }
+    r.add(mut parts, c, .Primary, "resizeWorkP95", "Resize work p95", " ms")
+    if r.total(valid, "resizeSent") > 0 {
+        parts.push("${r.total(valid, "resizeSkipped")} resize requests skipped")
+        let slowest: f64 = 0.0
+        for i in valid { slowest = std.num.max<f64>(slowest, r.records[i].result.get("resizeLatencyMax") ?? 0.0) }
+        if r.metric("resizeLatencyP95", c) is .None && slowest > 0.0 { parts.push("Under 100 changes per visit, worst ${fixed(slowest, 1)} ms") }
+    }
+    r.add(mut parts, c, .Primary, "jumpMiddle", "Jump", " ms")
+    r.add(mut parts, c, .Reopen, "select1", "Select", " ms")
+    r.add(mut parts, c, .Reopen, "warm1", "Return", " ms")
+    r.add(mut parts, c, .Primary, "updateP95", "Stream p95", " ms")
+    r.add(mut parts, c, .Primary, "typingP95", "Typing p95", " ms")
+    r.add(mut parts, c, .Primary, "controlSignalP95", "Stationary signal p95", " ms")
+    r.add(mut parts, c, .Primary, "controlSteadyFPS", "Stationary cadence", " fps")
+    if r.total(valid, "edits") > 0 { parts.push("${r.total(valid, "edits")} edits, ${r.total(valid, "packets")} updates") }
+    let rest: [(str, str, str); 7] = [("catchUpMax", "Catch up", " ms"), ("maxDrift", "Drift", " pt"), ("work", "Open work", " ms"), ("type", "Edit", " ms"), ("images48", "Images", " ms"), ("wrap", "Wrap", " ms"), ("peakMiB", "Peak", " MiB")]
+    for (key, label, unit) in rest { r.add(mut parts, c, .Primary, key, label, unit) }
+}
+
+/// What went wrong in any visit of this case, each problem once, with how often it happened.
+priv fn Run.issues(r: Run, c: Case) -> Vec<str> {
+    let all: Vec<str> = []
+    let seen: Vec<str> = []
+    let id = c.id()
+    for item in r.records {
+        if item.result.scenario != id { continue }
+        let reasons = item.result.failures.clone()
+        for reason in item.result.invalid { reasons.push(reason.clone()) }
+        for reason in reasons {
+            let key = "${item.build}-${item.result.kind}-$reason"
+            if seen.contains(key) { continue }
+            seen.push(move key)
+            let (group, count): (u64, u64) = (0, 0)
+            for other in r.records {
+                if other.result.scenario != id || other.build != item.build || other.result.kind != item.result.kind { continue }
+                group += 1
+                if other.result.failures.contains(reason) || other.result.invalid.contains(reason) { count += 1 }
+            }
+            all.push("${if item.build == 0 { "" } else { "Other build · " }}$reason${if group > 1 { " ($count/$group)" } else { "" }}")
+        }
+    }
+    all
+}
+
+/// One number over the last five comparable runs, against the pinned one and against the other build.
+fn Run.timeline(r: Run, key: str, c: Case, kind: Kind, history: Vec<Run>, pinned: str) -> str {
+    let .Some(current) = r.metric(key, c, kind) else { return "No comparable samples for this metric." }
+    let parts: Vec<str> = []
+    let recent: Vec<str> = []
+    let before: Option<f64> = .None
+    for other in history {
+        if !other.complete || other.date > r.date || !r.compatible(other, c, kind) { continue }
+        let .Some(value) = other.metric(key, c, kind) else { continue }
+        if recent.len() < 5 { recent.push(fixed(value, 1)) }
+        if other.id == pinned && other.id != r.id && value > 0.0 { before = .Some(value) }
+    }
+    if recent.len() > 1 { parts.push(std.text.join([recent[recent.len() - 1 - i].clone() for i in 0..recent.len()], " → ")) }
+    if before is .Some(value) { let change = 100.0 * (current / value - 1.0); parts.push("${if change >= 0.0 { "+" } else { "" }}${fixed(change, 1)}% vs pinned") }
+    if r.builds.len() == 2 && !r.can_pair(c) { parts.push("Cannot verify matching tool examples") }
+    else if r.metric(key, c, kind, 1) is .Some(other) {
+        parts.push("Other build ${fixed(other, 1)}")
+        if r.comparison(key, c, history) is .Some(k) { parts.push("${if k.confirmed() { "Regression" } else if k.flagged() { "Recheck" } else { "Within tolerance" }} · ${k.worse} of ${k.pairs} slower") }
+    }
+    let values: Vec<f64> = []
+    for i in r.samples(c, kind) { let o = r.records[i].result; if o.invalid.is_empty() && o.get(key) is .Some(value) { values.push(value) } }
+    if !values.is_empty() {
+        let s = ordered(values)
+        parts.push("${if s.len() == 1 { "1 visit" } else { "${s.len()} visits" }} · worst ${fixed(if key.ends_with("FPS") { s[0] } else { s[s.len() - 1] }, 1)}")
+    }
+    std.text.join(parts, DOT)
+}

@@ -96,6 +96,7 @@ pub struct Host {
     /// Whether the Mac's voice still reads what this example gave to `read`.
     pub reads: bool = false
     reading: Option<Reading> = .None
+    asks: Option<pixelbook.benchmarks.Ask> = .None
 }
 /// Shows a line beside the example's title for 2.5 seconds.
 pub fn Host.report(mut h: Host, text: str) { h.said = .Some(text.clone()) }
@@ -107,3 +108,5 @@ pub fn Host.open(mut h: Host, url: str) { h.urls.push(url.clone()) }
 /// end. A reset or another page stops it.
 pub fn Host.read(mut h: Host, text: str) { h.reading = .Some(.Text(text.clone())) }
 pub fn Host.hush(mut h: Host) { h.reading = .Some(.Silence) }
+/// Has the window do something for the Benchmarks page.
+fn Host.measure(mut h: Host, move ask: pixelbook.benchmarks.Ask) { h.asks = .Some(move ask) }

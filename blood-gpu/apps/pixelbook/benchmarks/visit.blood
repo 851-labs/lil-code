@@ -1,0 +1,224 @@
+/// A worker's window, and the loop that takes it through its steps. Every time comes from the display:
+/// a frame that macOS never reported as shown is missing, and is never made up.
+namespace pixelbook.benchmarks
+
+const NS: f64 = 1_000_000.0
+const GIVE_UP: u64 = 30_000_000_000
+
+/// Frames, as the display saw them.
+@derive(Copy) struct Receipt { submitted: f64 = 0.0, shown: f64 = 0.0 }
+
+struct Visit {
+    c: Case
+    kind: Kind
+    quick: bool
+    folder: str
+    input: Input
+    /// When the parent started this process, in milliseconds.
+    launch: f64
+    hz: u64 = 60
+    steps: Vec<Step>
+    at: u64 = 0
+    /// When the step began, or 0 before that.
+    began: u64 = 0
+    /// Frames count from here for a step that waits to be seen.
+    after: u64 = 0
+    asked: u64 = 0
+    receipts: Map<u64, Receipt> = Map.new()
+    /// The last frame of this window.
+    seq: u64 = 0
+    out: Outcome
+    trace: Trace = Trace {}
+    motion: Option<Motion> = .None
+    feed: Option<Feed> = .None
+    kept: Spot = Spot {}
+    beat: u64 = 0
+    over: bool = false
+    problem: bool = false
+    /// Wants a frame, although it waits.
+    asks: bool = false
+}
+struct App { stage: Stage, visit: Visit }
+fn draw_app(a: App, mut v: ui.View<SceneMsg>) { draw(a.stage, mut v) }
+fn on_app(mut a: App, move m: SceneMsg, move cmds: ui.Cmds<SceneMsg>) -> ui.Cmds<SceneMsg> { on(mut a.stage, move m, move cmds) }
+
+/// The first row on the page, and where its top is.
+@derive(Copy) struct Spot { row: Option<u64> = .None, y: f32 = 0.0 }
+
+fn ms(ns: u64) -> f64 { ns.to_f64() / NS }
+
+fn tell(mut a: App, mut w: ui.Scene<SceneMsg>, deed: Deed) { ui.dispatch_with(mut w, mut a, .Do(deed), draw_app, on_app) }
+/// Where the pointer is for a wheel: over the text, clear of the panes.
+const POINTER: (f32, f32) = (720.0, 380.0)
+
+fn do_deed(mut a: App, mut w: ui.Scene<SceneMsg>, deed: Deed) {
+    match deed {
+        .Nudge(by) => w.input_with(mut a, .Wheel { x: POINTER.0, y: POINTER.1, dy: by, precise: true, phase: .Changed }, draw_app, on_app)
+        .Slide(by) => {
+            let r = w.place_named("Lake study 2") ?? w.place_named("Route preview 2") ?? ui.Rect.new(POINTER.0, POINTER.1, 0.0, 0.0)
+            w.input_with(mut a, .Wheel { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0, dy: 0.0, dx: by, precise: true, phase: .Changed }, draw_app, on_app)
+        }
+        _ => tell(mut a, mut w, deed)
+    }
+}
+fn type_text(mut a: App, mut w: ui.Scene<SceneMsg>, text: str) { w.input_with(mut a, .Commit { text: text.clone() }, draw_app, on_app) }
+/// Clicks the control that VoiceOver calls `name`.
+fn click(mut a: App, mut w: ui.Scene<SceneMsg>, name: str) -> bool {
+    let .Some(r) = w.place_named(name) else { return false }
+    let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0)
+    w.input_with(mut a, .Move { x, y }, draw_app, on_app)
+    w.input_with(mut a, .Down { x, y }, draw_app, on_app)
+    w.input_with(mut a, .Up { x, y }, draw_app, on_app)
+    true
+}
+
+fn Visit.abort(mut v: Visit, why: str) {
+    if why.starts_with("Timed out") { v.out.check(false, why) } else { v.out.void(why) }
+    v.at = v.steps.len()
+}
+fn Visit.next(mut v: Visit) { v.at += 1; v.began = 0; v.after = 0; v.asked = 0 }
+
+/// Takes what the display has reported since the last time.
+priv fn Visit.collect(mut v: Visit) needs { Mac } {
+    let b: [u64; 128] = [0u64; 128]
+    loop {
+        let n = Mac.shown(mut b)
+        for i in 0..n { let was = v.receipts.lookup(b[2 * i]) ?? Receipt {}; v.receipts.insert(b[2 * i], Receipt { shown: ms(b[2 * i + 1]), ..was }) }
+        if n < 64 { break }
+    }
+}
+/// The earliest time that a frame after `after` was seen.
+priv fn Visit.seen(v: Visit) -> Option<f64> {
+    let i = v.after + 1
+    while i <= v.seq { if v.receipts.lookup(i) is .Some(r) && r.shown > 0.0 { return .Some(r.shown) }; i += 1 }
+    .None
+}
+
+/// Waits until a frame drawn since `after` has been shown. macOS may drop the first one of a new window,
+/// so it asks for another after two refreshes, and gives up after two seconds.
+priv fn Visit.present(mut v: Visit, now: u64) -> Option<f64> {
+    if v.seen() is .Some(at) { return .Some(at) }
+    if v.asked == 0 { v.asked = v.began }
+    if now - v.began > 2_000_000_000 { v.abort("Missing window evidence after ${v.seq - v.after} draws"); return .None }
+    if now - v.asked > 2_000_000_000 / v.hz { v.asked = now; v.asks = true }
+    .None
+}
+
+const GO_ON: (bool, u64) = (true, 0)
+
+/// Runs after every turn of the window's loop.
+fn after_turn(mut a: App, mut sh: ui.Window, mut w: ui.Scene<SceneMsg>, t: ui.Turn) -> (bool, u64) needs { Mac, ui.WindowHost, ui.ProbeHost, std.sys.Fs } {
+    let (keep, wait) = step_on(mut a, mut sh, mut w, t)
+    // The mark goes out with the frame that comes next.
+    if wait == 0 || a.visit.asks { a.visit.asks = false; w.invalidate(); Mac.mark(sh.host_handle(), ui.ProbeHost.count() + 1) }
+    (keep, wait)
+}
+fn step_on(mut a: App, mut sh: ui.Window, mut w: ui.Scene<SceneMsg>, t: ui.Turn) -> (bool, u64) needs { Mac, ui.WindowHost, ui.ProbeHost, std.sys.Fs } {
+    let now = ui.ProbeHost.clock()
+    a.visit.collect()
+    if t.seq > 0 {
+        a.visit.seq = t.seq
+        a.visit.receipts.insert(t.seq, Receipt { submitted: ms(now) })
+    }
+    if w.rect_of(talk_id().child("transcript")) is .Some(r) { a.stage.page_h = r.h }
+    if Mac.orphan() { let _ = sh.post_event(ui.engine.EV_QUIT, 0, 0, 0); a.visit.problem = true; return (true, 100) }
+    if now - a.visit.beat > 2_000_000_000 {
+        a.visit.beat = now
+        std.sys.write_text("${a.visit.folder}/pulse", "$now") catch { _ => {} }
+        if Mac.covered(sh.host_handle()) && a.visit.at > 0 { a.visit.out.void("Window was obscured") }
+        if Mac.hot() { a.visit.out.void("System under thermal pressure") }
+    }
+    if a.visit.over { return (true, 100) }
+    if a.visit.at >= a.visit.steps.len() {
+        a.visit.finish()
+        let _ = sh.post_event(ui.engine.EV_QUIT, 0, 0, 0)
+        return (true, 0)
+    }
+    let first = a.visit.began == 0
+    if first { a.visit.began = now; a.visit.after = ui.ProbeHost.count() }
+    let step = a.visit.steps[a.visit.at].clone()
+    match step {
+        .Ready => {
+            let shown = a.stage.talk().sight(w, talk_id())
+            let ready = !shown.blank && !(Mac.covered(sh.host_handle()))
+            // Everything since the window opened counts.
+            a.visit.after = 0
+            if ready && a.visit.seen() is .Some(_) { a.visit.next() }
+            else if now - a.visit.began > 10_000_000_000 && Mac.covered(sh.host_handle()) { a.visit.abort("Window was obscured") }
+            else if now - a.visit.began > GIVE_UP { a.visit.abort("Timed out opening the conversation") }
+            else { a.visit.asks = true; return (true, 8) }
+        }
+        .Pause(wait) => { if now - a.visit.began >= wait * 1_000_000 { a.visit.next() } else { return (true, 5) } }
+        .Do(deed) => if first { do_deed(mut a, mut w, deed) } else if a.visit.present(now) is .Some(_) { a.visit.next() } else { return (true, 1) }
+        .Time(key, deed) => if first { do_deed(mut a, mut w, deed) } else if a.visit.present(now) is .Some(at) { a.visit.out.set(key, at - ms(a.visit.began)); a.visit.next() } else { return (true, 1) }
+        .Write(key) => {
+            if first { type_text(mut a, mut w, if key == "" { "Keep this selection" } else { SAMPLE }) }
+            else if a.visit.present(now) is .Some(at) { if key != "" { a.visit.out.set(key, at - ms(a.visit.began)) }; a.visit.next() } else { return (true, 1) }
+        }
+        .Wrap(key) => {
+            if first { if !click(mut a, mut w, if key == "wrap" { "Wrap lines" } else { "Scroll long lines" }) { a.visit.out.check(false, "Missing Wrap button"); a.visit.next() } }
+            else if a.visit.present(now) is .Some(at) { a.visit.out.set(key, at - ms(a.visit.began)); a.visit.next() } else { return (true, 1) }
+        }
+        .Drive { name, ms, speed } => return drive_on(mut a, mut sh, mut w, name, ms, speed, t.seq, now)
+        .Stream => return stream_on(mut a, mut w, t.seq, now)
+        .Look(look) => { look_at(mut a, w, look); a.visit.next() }
+        .Shoot(name) => {
+            // Text and folds come to rest first.
+            if now - a.visit.began < 450_000_000 { return (true, 10) }
+            shoot(mut a, sh, w, name)
+            a.visit.next()
+        }
+    }
+    GO_ON
+}
+const SAMPLE: str = "Review this section"
+
+/// Writes everything down.
+priv fn Visit.finish(mut v: Visit) needs { Mac, std.sys.Fs } {
+    v.over = true
+    let from: u64 = 0
+    loop {
+        let b: [u64; 512] = [0u64; 512]
+        let n = Mac.samples(from, mut b)
+        for i in 0..n { v.trace.memory.push(Reading { at: ms(b[2 * i]), bytes: b[2 * i + 1] }) }
+        from += n
+        if n < 256 { break }
+    }
+    let peak: u64 = 0
+    for r in v.trace.memory { peak = std.num.max(peak, r.bytes) }
+    v.out.set("peakMiB", peak.to_f64() / MIB)
+    let done = try { std.sys.write_text("${v.folder}/trace.json", std.json.encode(v.trace))?; std.sys.write_text("${v.folder}/result.json", std.json.encode(v.out))?; true } catch { _ => false }
+    if !done { v.problem = true }
+}
+
+/// The process the suite starts: --transcript-visit CASE KIND quick|full INPUT FOLDER START.
+fn read_visit(args: Vec<str>) -> Option<App> needs { Mac, ui.ProbeHost, std.sys.Fs } {
+    if args.len() != 7 { return .None }
+    let .Some(c) = Case.named(args[1]) else { return .None }
+    let .Some(kind) = Kind.named(args[2]) else { return .None }
+    Mac.sample()
+    let input = try { std.json.decode<Input>(std.sys.Fs.read_text(args[4])?)? } catch { _ => return .None }
+    if input.scenario != c.id() { return .None }
+    let quick = args[3] == "quick"
+    let stage = Stage.of(input, !(kind is .Reopen | .Retention))
+    let launch = ms(std.num.parse_u64(args[6]) ?? 0)
+    let out = Outcome { scenario: c.id().clone(), kind: kind.id().clone() }
+    out.set("dataReady", ms(ui.ProbeHost.clock()) - launch)
+    .Some(App { stage, visit: Visit { c, kind, quick, folder: args[5].clone(), input, launch, steps: steps_of(c, kind, quick), out } })
+}
+
+/// Its window, as large as Swift's.
+const WIDE: f32 = 1180.0
+const TALL: f32 = 800.0
+fn open_visit(mut a: App) -> ui.Window needs { Mac, ui.WindowHost, ui.ProbeHost } {
+    let sh = ui.Window.open(WIDE, TALL, "Pixelbook · Transcript measurement", .Light, .Standard { unified_toolbar: true, min_w_pt: 400.0, min_h_pt: 300.0 })
+    if !sh.is_open() { a.visit.problem = true; return sh }
+    let _ = sh.set_appearance(.Light)
+    kit.add_code_faces(mut sh)
+    Mac.stage(sh.host_handle())
+    let hz = ui.ProbeHost.refresh_hz(sh.host_handle())
+    a.visit.hz = if hz > 0 { hz } else { 60 }
+    a.visit.out.set("hz", a.visit.hz.to_f64())
+    ui.ProbeHost.enable(1)
+    sh
+}

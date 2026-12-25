@@ -1,0 +1,90 @@
+/// The page, the runs on disk, and the words about them.
+namespace pixelbook.benchmarks
+
+priv fn machine() -> Machine { Machine { hardware: "Mac", memory: "36", system: "Version 27", hz: 120, scale: "2", width: "1512", height: "982", low_power: false, power: "AC Power", reduced: false, font: "13", locale: "en_US", debug: false, aside: false } }
+priv fn made(id: str, date: f64, mode: Mode, numbers: [(Case, str, f64)]) -> Run {
+    let run = Run { version: FORMAT, id: id.clone(), date, stamp: "Dec 20, 2026 at 12:16 AM", mode: mode.id().clone(), machine: machine(), builds: [Build { version: "0cbf191b04", digest: "same" }], complete: true }
+    for (c, key, value) in numbers {
+        let i = run.records.find_index({ r => r.result.scenario == c.id() })
+        if i is .Some(i) { run.records[i].result.set(key, value) } else {
+            let o = Outcome { scenario: c.id().clone(), kind: mode.kind().id().clone() }
+            o.set(key, value)
+            run.records.push(Record { build: 0, round: 1, hash: "input", folder: "", result: o })
+        }
+    }
+    run
+}
+priv fn hear(mut s: Page, move m: Msg) -> Option<Ask> { let c = ui.Cmds.new<Msg>(); s.on(move m, mut c, ui.Id.root()) }
+
+test "runs survive the disk, the latest first" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("pixelbook-runs")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let root = "${folder.path()}"
+        let old = made("1-A", 1.0, .Quick, [(.Chat, "scrubFPS", 119.5)])
+        let new = made("2-B", 2.0, .Baseline, [(.Short, "cold", 300.0)])
+        for r in [old, new] { std.sys.Fs.make_dir_all("$root/${r.id}")?; assert r.save("$root/${r.id}") }
+        std.sys.Fs.make_dir_all("$root/broken")?
+        std.sys.write_text("$root/broken/report.json", "{")?
+        let found = recent(root)
+        assert found.len() == 2 && found[0].id == "2-B" && found[1].metric("scrubFPS", .Chat) == .Some(119.5)
+        assert std.sys.Fs.read_text("$root/1-A/summary.csv")?.contains("chat,primary,Measured,,119.5000")
+        let pins: Map<str, str> = Map.new()
+        pins.insert("quick", "1-A")
+        save_pins(root, pins)
+        assert read_pins(root).lookup("quick") == .Some("1-A")
+    }
+}
+
+test "the table says what a run measured" {
+    let run = made("1-A", 1.0, .Quick, [(.Chat, "scrubFPS", 119.5), (.Chat, "scrubGapP99", 8.4), (.Code, "scrubFPS", 90.0), (.Code, "cold", 401.6)])
+    run.records.push(Record { build: 0, round: 1, hash: "input", folder: "", result: Outcome { scenario: "live", kind: "primary", failures: ["Timed out opening the conversation"] } })
+    let columns = Mode.Quick.columns()
+    assert cell(.Some(run.clone()), .Quick, .Chat, 3, columns[3]) == Cell { text: "119.5", ink: .Green, strong: true }
+    assert cell(.Some(run.clone()), .Quick, .Code, 3, columns[3]).ink == .Orange
+    assert cell(.Some(run.clone()), .Quick, .Code, 1, columns[1]).text == "402"
+    assert cell(.Some(run.clone()), .Quick, .Live, 0, columns[0]) == Cell { text: "⚠︎ Live reply", ink: .Red }
+    assert cell(.Some(run.clone()), .Quick, .Live, 1, columns[1]).text == "Timeout"
+    assert cell(.None, .Quick, .Chat, 1, columns[1]) == Cell { text: "—", ink: .Quiet }
+    let all = 0.0
+    for w in widths(8, 820.0) { all += w }
+    assert all == 820.0
+    let narrow = widths(8, 480.0)
+    assert narrow[4] == 0.0 && narrow[6] == 0.0 && narrow[7] == 0.0 && narrow[0] >= 140.0
+}
+
+test "the page follows the runs, and runs one at a time" {
+    let s = Page.fresh()
+    assert s.selected() == .Chat && s.saved() == "No runs saved yet" && s.line == Mode.Quick.about()
+    assert hear(mut s, .Open) is .Some(.Load)
+    let base = made("2-B", 2.0, .Baseline, [(.Chat, "scrubFPS", 119.5), (.Chat, "scrubGapP99", 8.4), (.Mixed, "scrubFPS", 60.0), (.Live, "updateP95", 71.0), (.Live, "typingP95", 42.0)])
+    let quick = made("1-A", 1.0, .Quick, [(.Code, "cold", 300.0)])
+    let pins: Map<str, str> = Map.new()
+    pins.insert("baseline", "2-B")
+    let _ = hear(mut s, .Heard(.Runs { runs: [base.clone(), quick.clone()], pins, prefer: "2-B", line: "" }))
+    assert s.mode == .Baseline && s.pinned() == "2-B"
+    assert s.line == "1 of 2 meet scrub pace   ·   p95 updates 71 ms, typing 42 ms"
+    assert s.saved() == "Baseline · Dec 20, 2026 at 12:16 AM · 0cbf191b04"
+    let _ = hear(mut s, .Table(.Select(9)))
+    assert s.selected() == .Live && s.metric == "updateP95"
+    // Another mode shows its own latest run, or none.
+    let _ = hear(mut s, .Mode(.Quick))
+    assert s.selected() == .Code && s.metric == "scrubFPS"
+    let _ = hear(mut s, .Mode(.Memory))
+    assert s.run is .None && s.saved() == "No runs in this mode" && s.metric == "growthMiB"
+    assert hear(mut s, .Replay) is .Some(.Run(plan)) && plan.only is .Some(_) && plan.mode == .Memory
+    assert hear(mut s, .Replay) is .None
+    assert hear(mut s, .Start) is .Some(.Stop)
+    let _ = hear(mut s, .Heard(.Runs { runs: [base, quick], pins: Map.new(), prefer: "", line: "Stopped. Completed visits are saved." }))
+    assert !s.going && s.line == "Stopped. Completed visits are saved."
+    assert hear(mut s, .Pin) is .Some(.Pin { id, .. }) && id == "2-B"
+}
+
+test "a trend compares only runs of the same kind" {
+    let first = made("1-A", 1.0, .Quick, [(.Chat, "scrubFPS", 100.0)])
+    let second = made("2-B", 2.0, .Quick, [(.Chat, "scrubFPS", 110.0)])
+    let other = made("3-C", 1.5, .Quick, [(.Chat, "scrubFPS", 10.0)])
+    other.machine.hz = 60
+    let words = second.timeline("scrubFPS", .Chat, .Primary, [second.clone(), other, first], "1-A")
+    assert words == "100.0 → 110.0   ·   +10.0% vs pinned   ·   1 visit · worst 110.0"
+}

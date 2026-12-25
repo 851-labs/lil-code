@@ -1,0 +1,149 @@
+/// Runs the visits of a mode one after another, each in a process of its own. Nothing here waits: the page
+/// and the command line both call `advance` again and again.
+namespace pixelbook.benchmarks
+
+/// What the page or the command line asks for.
+@derive(Eq) struct Plan { mode: Mode, only: Option<Case> = .None, rounds: u64 = 1, against: str = "" }
+/// Another copy of Pixelbook, as the open panel or the command line names it.
+fn program_at(path: str) -> str {
+    let inside = if path.ends_with(".app") { "$path/Contents/MacOS/pixelbook" } else { path.clone() }
+    if inside.ends_with("/pixelbook") { inside } else { "" }
+}
+
+@derive(Copy) struct Job { round: u64, build: u64, scene: Case, kind: Kind }
+struct Worker { pid: i64, folder: str, result: str, started: f64, last: f64, ending: f64 = 0.0, problem: str = "" }
+
+/// A run that is going on.
+struct Suite {
+    root: str
+    run: Run
+    programs: Vec<str>
+    quick: bool
+    jobs: Vec<Job>
+    next: u64 = 0
+    /// The digest of the sample conversation that was written last, and whose it is.
+    made: Option<(Case, str)> = .None
+    worker: Option<Worker> = .None
+    /// The person has pressed Stop.
+    stopping: bool = false
+    /// What to say now, and what stopped the run.
+    line: str = ""
+    problem: str = ""
+}
+const QUIET_S: f64 = 30.0
+
+fn Suite.folder(s: Suite) -> str { "${s.root}/${s.run.id}" }
+fn Suite.over(s: Suite) -> bool { s.worker is .None && (s.problem != "" || s.stopping || s.next >= s.jobs.len()) }
+
+/// Prepares a run. Gives what is wrong instead when it can't begin.
+fn Suite.begin(plan: Plan, root: str, version: str = "") -> Result<Suite, str> needs { Mac, std.sys.Fs } {
+    let programs: Vec<str> = [program()]
+    if plan.against != "" {
+        let other = program_at(plan.against)
+        if other == "" || !(std.sys.Fs.exists(other) ?? false) { return .Err("Choose a locally built Pixelbook.") }
+        programs.push(other)
+    }
+    let builds = [Build.of(p) for p in programs]
+    if version != "" { builds[0].version = version.clone() }
+    let now = Mac.now()
+    let chance = Mac.chance()
+    let letters: str = "0123456789ABCDEF"
+    let id = "${now.to_u64()}-"
+    for i in 0u64..8u64 { let k = (chance >> (i * 4)) & 15; id.push(letters[k..k + 1]) }
+    let jobs: Vec<Job> = []
+    let cases: Vec<Case> = if plan.only is .Some(one) { [one] } else { plan.mode.cases() }
+    for round in 1..plan.rounds + 1 {
+        for c in cases {
+            for kind in plan.mode.visits(c) {
+                // Every other round goes the other way, so that a Mac that warms up treats both alike.
+                for i in 0..programs.len() { jobs.push(Job { round, build: if round % 2 == 0 { programs.len() - 1 - i } else { i }, scene: c, kind }) }
+            }
+        }
+    }
+    let run = Run { version: FORMAT, id, date: now, stamp: date(now), mode: plan.mode.id().clone(), machine: Machine.read(), builds }
+    let s = Suite { root: root.clone(), run, programs, quick: plan.mode is .Quick, jobs }
+    std.sys.Fs.make_dir_all(s.folder()) catch { _ => return .Err("Could not make a folder for the run.") }
+    if !s.run.save(s.folder()) { return .Err("Could not write to the folder of the run.") }
+    .Ok(s)
+}
+
+/// Goes on as far as it can without waiting. Answers whether there is something new to say.
+fn Suite.advance(mut s: Suite, clock: u64) -> bool needs { Mac, std.sys.Fs } {
+    if s.over() { return false }
+    if s.worker is .None { return s.launch(clock) }
+    let now = clock.to_f64() / 1.0e9
+    let .Some(w) = std.mem.replace(mut s.worker, .None) else { return false }
+    let w = move w
+    let status = Mac.status(w.pid)
+    if status >= 0 { s.finish(w, status); return true }
+    if w.ending > 0.0 { if now - w.ending > 0.5 { Mac.end(w.pid, true) } }
+    else if s.stopping { Mac.end(w.pid, false); w.ending = now }
+    else {
+        // The worker counts up in this file for as long as its window answers.
+        let beat = std.sys.Fs.read_text("${w.folder}/pulse") catch { _ => "" }
+        w.last = std.num.max<f64>(w.last, (std.num.parse_u64(beat) ?? 0).to_f64() / 1.0e9)
+        if now - w.last > QUIET_S { w.problem = "Timed out after 30 seconds without progress"; Mac.end(w.pid, false); w.ending = now }
+    }
+    s.worker = .Some(move w)
+    false
+}
+
+priv fn Suite.launch(mut s: Suite, clock: u64) -> bool needs { Mac, std.sys.Fs } {
+    let job = s.jobs[s.next]
+    let c = job.scene
+    let input = "${s.folder()}/${c.id()}.json"
+    let ready = false
+    if s.made is .Some((made, _)) { ready = made == c }
+    if !ready {
+        let done = try { std.sys.write_text(input, std.json.encode(Input.of(c)))?; true } catch { _ => false }
+        if !done { s.problem = "Could not write the sample conversation."; return true }
+        s.made = .Some((c, digest(input)))
+        // The conversation takes a moment. The worker's clock starts with the next step.
+        s.say(job)
+        return true
+    }
+    let name = "${job.round}-${job.build}-${c.id()}-${job.kind.id()}"
+    let folder = "${s.folder()}/$name"
+    std.sys.Fs.make_dir_all(folder) catch { _ => { s.problem = "Could not make a folder for the visit."; return true } }
+    s.say(job)
+    let words: Vec<str> = [s.programs[job.build].clone(), "--transcript-visit", c.id().clone(), job.kind.id().clone(), if s.quick { "quick" } else { "full" }, input, folder.clone(), "$clock"]
+    let pid = Mac.spawn(std.bytes.of_str(std.text.join(words, "\n")))
+    if pid < 0 { s.problem = "Could not start Pixelbook again."; return true }
+    let now = clock.to_f64() / 1.0e9
+    s.worker = .Some(Worker { pid, folder, result: name, started: now, last: now })
+    true
+}
+priv fn Suite.say(mut s: Suite, job: Job) { s.line = "${s.next + 1} of ${s.jobs.len()} · ${job.scene.title()} · ${job.kind.id()}" }
+
+priv fn Suite.finish(mut s: Suite, w: Worker, status: i64) needs { Mac, std.sys.Fs } {
+    std.sys.Fs.remove("${w.folder}/pulse") catch { _ => {} }
+    if s.stopping { s.line = "Stopped. Completed visits are saved."; return }
+    let job = s.jobs[s.next]
+    let result = Outcome { scenario: job.scene.id().clone(), kind: job.kind.id().clone() }
+    if w.problem != "" { result.failures.push(w.problem.clone()) } else {
+        let read = try { std.json.decode<Outcome>(std.sys.Fs.read_text("${w.folder}/result.json")?)? } catch { _ => Outcome { scenario: "", kind: "" } }
+        if status == 0 && read.scenario == result.scenario && read.kind == result.kind { result = move read }
+        else { result.failures.push("Worker exited $status without a complete report") }
+    }
+    let hash = if s.made is .Some((_, digest)) { digest.clone() } else { "" }
+    s.line = "${job.scene.title()} · ${result.status()} · ${result.brief()}"
+    s.run.records.push(Record { build: job.build, round: job.round, hash, folder: w.result.clone(), result })
+    s.next += 1
+    if s.next >= s.jobs.len() { s.run.complete = true }
+    if !s.run.save(s.folder()) { s.problem = "Could not write the report." }
+}
+/// Ends the worker at once, when nobody will come back to it.
+fn Suite.drop_worker(mut s: Suite) needs { Mac } {
+    if s.worker is .Some(w) { Mac.end(w.pid, true) }
+    s.worker = .None
+    s.stopping = true
+}
+
+fn Outcome.brief(o: Outcome) -> str {
+    let parts: Vec<str> = []
+    let keys: [str; 12] = ["cold", "firstGapMax", "scrubFPS", "scrubGapP99", "resizeLatencyP95", "updateP95", "typingP95", "select1", "warm1", "growthMiB", "snapshots", "settledMiB"]
+    for key in keys { if o.get(key) is .Some(value) { parts.push("$key ${fixed(value, 2)}") } }
+    for x in o.failures { parts.push(x.clone()) }
+    for x in o.invalid { parts.push(x.clone()) }
+    std.text.join(parts, " · ")
+}

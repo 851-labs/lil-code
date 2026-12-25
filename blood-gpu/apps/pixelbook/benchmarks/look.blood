@@ -1,0 +1,142 @@
+/// What a worker checks between its movements, and the pictures it takes. None of this is timed.
+namespace pixelbook.benchmarks
+
+fn look_at(mut a: App, w: ui.Scene<SceneMsg>, look: Look) needs { Mac } {
+    let sight = a.stage.talk().sight(w, talk_id())
+    match look {
+        .Opened => {
+            let seen: Option<f64> = .None
+            for i in 1..a.visit.seq + 1 { if a.visit.receipts.lookup(i) is .Some(r) && r.shown > 0.0 { seen = .Some(r.shown); break } }
+            a.visit.out.check(!sight.blank, "First screen was blank")
+            if seen is .Some(at) { a.visit.out.set("cold", at - a.visit.launch) }
+            a.visit.out.set("openingPieces", sight.rows.to_f64())
+        }
+        .WheelMoved => a.visit.out.check((a.visit.out.get("firstDistance") ?? 0.0) > 0.0, "First wheel did not move")
+        .Middle => {
+            a.visit.out.check(!sight.blank, "Empty middle after jump")
+            if a.stage.middle != "" { a.visit.out.check(spot(a, w).row == a.stage.node(.Content, a.stage.middle), "Jump missed the middle prompt") }
+        }
+        .Start => a.visit.out.check(a.stage.talk().travel(a.stage.page_h).0 < 1.0, "Start unreachable")
+        .Latest => a.visit.out.check(a.stage.talk().following(), "Jump to latest lost the end")
+        .Hold => { a.visit.kept = spot(a, w) }
+        .Held => {
+            let now = spot(a, w)
+            a.visit.out.set("resizeDrift", (now.y - a.visit.kept.y).abs().to_f64())
+            a.visit.out.check(now.row == a.visit.kept.row, "Resize changed the reading entry")
+        }
+        .Typed => a.visit.out.check(a.stage.window.composer.text() == SAMPLE, "Composer edit was lost")
+        .Settled => { a.visit.out.set("settledMiB", mib()); a.visit.out.set("settledMounted", sight.rows.to_f64()) }
+        .Empty => a.visit.out.set("emptyMiB", mib())
+        .Left(_) => { a.visit.kept = spot(a, w) }
+        .Back(i) => {
+            let now = spot(a, w)
+            a.visit.out.check(now.row == a.visit.kept.row, "Return changed the visible entry")
+            let drift = (now.y - a.visit.kept.y).abs().to_f64()
+            a.visit.out.set("anchorDrift$i", drift)
+            a.visit.out.check(drift <= 1.0, "Return changed the reading position")
+        }
+        .Closed(i) => {
+            a.visit.out.set("retained${i}MiB", mib())
+            if i == 10 && a.visit.out.get("retained1MiB") is .Some(first) { a.visit.out.set("growthMiB", (a.visit.out.get("retained10MiB") ?? 0.0) - first) }
+        }
+        .Tool(t) => a.visit.out.check(a.stage.shows_tool(t), "Incorrect state after ${t.id()}")
+        .Kept => {
+            a.visit.out.check(w.focused() == a.stage.window.composer.focus_id(), "Image loading moved keyboard focus")
+            a.visit.out.check(a.stage.window.composer.text().starts_with("Keep this selection"), "Image loading changed the composer")
+        }
+        .Copy => a.copies(w)
+        .Link => {
+            let found = false
+            for row in a.stage.talk().rows { if row.links().contains("https://example.org/guide") { found = true } }
+            a.visit.out.check(found, "Incorrect reference destination")
+        }
+        .Order => {
+            let names = visible_replies(a, w)
+            a.visit.out.set("visibleTextViews", names.len().to_f64())
+            a.visit.out.set("accessibleTextViews", spoken_rows(a, w).to_f64())
+        }
+    }
+}
+
+/// Whether the page shows what the tool should have done.
+priv fn Stage.shows_tool(s: Stage, t: Tool) -> bool {
+    let ids = s.talk().showing()
+    let work = s.work()
+    let has = false
+    let calls: u64 = 0
+    if work is .Some((w, g)) {
+        for n in s.nodes() { if n.id == w { for k in n.children { if k.id == g { has = ids.contains(client.transcript.row_id(g)); for call in k.children { if ids.contains(client.transcript.row_id(call.id)) { calls += 1 } } } } } }
+    }
+    match t {
+        .Completed => work is .Some(_) && !has
+        .Work => has && calls == 0
+        .Searches | .Reopen => calls == 9
+        .Collapse => !has && calls == 0
+        .RichAnswer => s.talk().following()
+        .Stopped | .Pan48 | .Images48 => s.pictures() == 48
+        .Running | .Pan15 | .Images15 => s.pictures() == 15
+        .MixedCalls => {
+            for n in s.nodes() { if n.children.len() == pixelbook.examples.transcript.mixed().len() { return ids.contains(client.transcript.row_id(n.children[0].id)) } }
+            false
+        }
+        .Approval => s.window.work.app.phase() is .Waiting(_)
+        .Failure => s.window.work.app.phase() is .Failed(_)
+        .Diff => { for n in s.nodes() { if n.id.part is .Group && !n.children.is_empty() { return ids.contains(client.transcript.row_id(n.children[n.children.len() - 1].id)) } }; false }
+    }
+}
+/// How many images the first strip has.
+priv fn Stage.pictures(s: Stage) -> u64 {
+    if s.window.work.app.current() is .Some(c) { for e in c.entries { if e.block is .Work(.Call(call)) && call.kind is .Images(all) { return all.len() } } }
+    0
+}
+
+/// Answers in the window, by the number of their entry, with how they begin.
+priv fn visible_replies(a: App, w: ui.Scene<SceneMsg>) -> Vec<(u64, str)> {
+    let all: Vec<(u64, str)> = []
+    let rows = talk_id().child("transcript").child("rows")
+    let page = w.rect_of(talk_id().child("transcript")) ?? ui.Rect.zero()
+    let turn: u64 = 0
+    for row in a.stage.talk().rows {
+        if row.shape is .Reply {
+            if w.rect_of(rows.child("row${row.id}")) is .Some(r) && r.bottom() > page.y + 52.0 && r.y < page.bottom() { all.push((turn, row.words())) }
+            turn += 1
+        }
+    }
+    all
+}
+/// How many of them VoiceOver finds.
+priv fn spoken_rows(a: App, w: ui.Scene<SceneMsg>) -> u64 {
+    let n: u64 = 0
+    for (_, words) in visible_replies(a, w) {
+        let first = words.split("\n")[0].clone()
+        if w.place_named(first) is .Some(_) || w.place_named(words) is .Some(_) { n += 1 }
+    }
+    n
+}
+
+/// Takes a picture of the window and checks the answers in it.
+fn shoot(mut a: App, sh: ui.Window, w: ui.Scene<SceneMsg>, name: str) needs { ui.WindowHost } {
+    let sight = a.stage.talk().sight(w, talk_id())
+    a.visit.out.check(!sight.blank && !sight.wrong, "Incorrect content at $name")
+    if a.visit.c is .Short | .Chat | .History | .Massive {
+        let found = visible_replies(a, w)
+        a.visit.out.check(!found.is_empty(), "No visible answer at $name")
+        for (i, words) in found {
+            let label = if a.visit.input.turns.len() < 5000 { "Change $i fixes " } else if i % 5 == 0 { "Summary for file $i" } else { "File $i is ready." }
+            a.visit.out.check(words.starts_with(label), "Incorrect reply for turn $i at $name")
+        }
+        a.visit.out.set("checkedReplies", (a.visit.out.get("checkedReplies") ?? 0.0) + found.len().to_f64())
+    }
+    if !sh.screenshot("${a.visit.folder}/$name.png") { a.visit.out.void("Could not capture the window"); return }
+    a.visit.out.set("snapshots", (a.visit.out.get("snapshots") ?? 0.0) + 1.0)
+    a.visit.out.set("${name}Offset", a.stage.talk().travel(a.stage.page_h).0.to_f64())
+}
+
+/// Selects everything and compares it with the conversation. The clipboard stays as it is.
+priv fn App.copies(mut a: App, w: ui.Scene<SceneMsg>) {
+    if !(a.visit.c is .Code | .Unicode) { return }
+    let source = a.visit.input.turns[0].reply
+    let code = source["```swift\n".len()..source.len() - "\n```\n".len()]
+    let all = a.stage.window.slots.talk.view.everything()
+    a.visit.out.check(all.contains(code), "Copy across the viewport changed the text")
+}
