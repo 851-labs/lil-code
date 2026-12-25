@@ -1102,13 +1102,14 @@ priv fn prune_dead_tracks(decl: ui.engine.Decl, shown: ui.engine.Shown, live_now
     }
 }
 
-/// Whether `j` went with a box around it that goes at once.
+/// Whether `j` went with a box around it that goes at once, or left one that swaps its children.
 @budget(max_heap_allocs: 0)
 priv fn snapped_away(prev: ui.engine.Shown, now: ui.engine.IdIndex, decl: ui.engine.Decl, j: u64) -> bool {
     let at = j
     while true {
         let up = prev.parent_of(at).to_u64()
-        if up >= at || now.find(decl.id, prev.id[up]) is .Some(_) { return false }
+        if up >= at { return false }
+        if now.find(decl.id, prev.id[up]) is .Some(stays) { return decl.styles[decl.style[stays].to_u64()].swap_children }
         if prev.style[up].transition is .Snap { return true }
         at = up
     }

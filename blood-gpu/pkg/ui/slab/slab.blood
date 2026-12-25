@@ -421,6 +421,8 @@ pub struct Style {
     fade_exit: bool = false
     /// Place direct children at their new positions on the same frame and skip child exit ghosts.
     snap_children: bool = false
+    /// What leaves this box while it stays goes at once, but still fades along with the box.
+    swap_children: bool = false
     /// Draw keyboard focus around this shape instead of the larger action box.
     focus_for: ui.Id = ui.NO_KEY
     enter_dy: f32 = 0.0

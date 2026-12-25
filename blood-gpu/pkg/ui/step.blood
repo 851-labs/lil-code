@@ -3801,6 +3801,7 @@ fn bound_owned_key_slot<Msg>(w: Scene<Msg>, key: KeyIn, mods: Mods) -> Option<(u
     let entries = w.bindings[b].keys
     if layers.len() != entries.len() { return .None }
     let focus = w.eph.focus
+    if key is .Escape && w.beside_panel(focus) { return .None }
     let focus_occluded = !focus.is_none() && w.routing.displayed.is_occluded(focus)
     let stamp = w.latch.routes().stamp
     for i in 0..entries.len() {

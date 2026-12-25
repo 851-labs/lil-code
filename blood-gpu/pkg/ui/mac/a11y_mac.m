@@ -362,6 +362,14 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
     return 0;
 }
 
+- (NSArray *)accessibilitySelectedChildren {
+    return [[self accessibilityChildren] filteredArrayUsingPredicate:
+        [NSPredicate predicateWithBlock:^BOOL(id child, NSDictionary *bindings) {
+            (void)bindings;
+            return [child isAccessibilitySelected];
+        }]];
+}
+
 - (id)accessibilityParent {
     UiA11yStore *st = self.store;
     if (!st) return nil;
@@ -752,6 +760,7 @@ bool ui_mac_a11y_update(
         NSView *view = st.hostView;
         NSMutableArray<UiA11yElement *> *title_changed_els = nil;
         NSMutableArray<UiA11yElement *> *value_changed_els = nil;
+        NSMutableArray<UiA11yElement *> *selected_els = nil;
         uint64_t seq = next_update_seq(st);
         NSUInteger distinct_count = 0;
         bool has_new = false;
@@ -794,6 +803,10 @@ bool ui_mac_a11y_update(
             }
             NSString *next_label = utf8_slice(text_bytes, text_len, n->label_at, n->label_len);
             NSString *next_value = utf8_slice(text_bytes, text_len, n->value_at, n->value_len);
+            if (view && (n->flags & UI_A11Y_FLAG_SELECTED) && (is_new || !(el.flagsRaw & UI_A11Y_FLAG_SELECTED))) {
+                if (!selected_els) selected_els = [NSMutableArray array];
+                [selected_els addObject:el];
+            }
             if (!is_new) {
                 if (el.relX != n->x || el.relY != n->y || el.relW != n->w || el.relH != n->h ||
                     el.roleRaw != n->role) {
@@ -942,6 +955,10 @@ bool ui_mac_a11y_update(
             }
             for (UiA11yElement *vel in value_changed_els) {
                 NSAccessibilityPostNotification(vel, NSAccessibilityValueChangedNotification);
+            }
+            // The arrow keys of a search move the selection of a list that doesn't have the focus.
+            for (UiA11yElement *sel in selected_els) {
+                NSAccessibilityPostNotification(sel.accessibilityParent, NSAccessibilitySelectedChildrenChangedNotification);
             }
             if (did_focus_change) {
                 id target = next_focus_el ? (id)next_focus_el : (id)view;

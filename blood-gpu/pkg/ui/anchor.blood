@@ -75,6 +75,22 @@ fn Scene.pressed_outside<Msg>(w: Scene<Msg>, x: f32, y: f32, left: bool) -> Opti
     .Some(o.panel)
 }
 
+/// Whether a panel that watches for presses outside it is open and `focus` isn't in it. Escape is the
+/// panel's then, not the focused control's.
+@budget(max_heap_allocs: 0)
+fn Scene.beside_panel<Msg>(w: Scene<Msg>, focus: ui.Id) -> bool {
+    let n = w.slab.v.decl.outside.len()
+    if n == 0 { return false }
+    let panel = w.slab.v.decl.outside[n - 1].panel
+    let .Some(node) = w.slab.v.decl.find(focus) else { return true }
+    loop (p: u32 = w.slab.v.decl.parent[node.to_u64()]) {
+        if p == ui.NO_NODE { break }
+        if w.slab.v.decl.id[p.to_u64()] == panel { return false }
+        continue(w.slab.v.decl.parent[p.to_u64()])
+    }
+    true
+}
+
 /// Where `id` was in the last frame. `.None` in the first draw that asks: the next one, a frame
 /// later, knows. Drawing runs again whenever the place changes, so ask only while something needs it.
 pub fn View.place_of<Msg>(mut v: ui.View<Msg>, id: ui.Id) -> Option<ui.Place> {

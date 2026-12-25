@@ -419,6 +419,8 @@ fragment QuadFOut quad_fs(
     if (has_shadow) {
         float2 sp = p - float2(0.0f, float(q.shadow.y));
         float sh = shadow_rounded_box(sp, half_sz, shadow_corner_radius(sp, q.radii, blur), blur, max_rad <= 0.01f) * sh_alpha;
+        // A box without a fill, such as one behind glass, isn't darkened by its own shadow.
+        if (fill.a <= 0.0f) sh *= 1.0f - fill_cov;
         // Premultiplied black shadow.
         out_col = float4(0.0f, 0.0f, 0.0f, sh);
     }
