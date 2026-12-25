@@ -62,12 +62,12 @@ const LIFT_MS: i64 = 50
 pub fn CommandPalette.embedded(query: str) -> CommandPalette { CommandPalette { open: true, query: query.clone(), shown: true, embedded: true } }
 
 /// Opens it with a search in its field, and takes the keyboard. `.Open` does the same as a message.
-pub fn CommandPalette.present(mut s: CommandPalette, query: str) { if !s.open { s = CommandPalette { open: true, query: query.clone(), turn: s.turn } } }
+pub fn CommandPalette.present(mut s: CommandPalette, query: str) { if !s.open { s = CommandPalette { open: true, query: query.clone(), turn: s.turn, embedded: s.embedded } } }
 
 /// Closes it and gives the keyboard back.
 pub fn CommandPalette.dismiss<Msg>(mut s: CommandPalette, mut c: ui.Cmds<Msg>) {
     if s.open && s.shown { c.focus(s.back) }
-    s = CommandPalette { turn: s.turn }
+    s = CommandPalette { turn: s.turn, embedded: s.embedded }
 }
 
 /// The position in `actions` of the command to run, if the message asks for one. It has closed by then.
@@ -138,7 +138,7 @@ pub fn command_palette<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, s: Command
     let field = v.scope_id().child("head").child("field")
     let under = v.open_col("list place", ui.Box { h: .Fill, style: v.style(ui.Style { swap_children: true }), pad: ui.Insets { left: 0.0, top: MENU_HEADER, right: 0.0, bottom: 0.0 } })
     if found.len() > 0 { palette_list(mut v, s, actions, found, o.label, r.w, list_h, list, p, send) } else {
-        v.col("none", ui.Box { h: .Fill, pad: ui.Insets { left: MENU_INSET, top: std.num.max<f32>(list_h / 2.0 - 8.0, 0.0), right: MENU_INSET, bottom: 0.0 } }) { mut v => v.text_box("text", o.empty, .Fill, .Fixed(16.0), v.style(ui.Style { font: ui.Font.aligned(BODY, ui.FACE_REGULAR, .Center), color: .Some(p.on_glass().secondary) })) }
+        v.col("none", ui.Box { h: .Fill, pad: ui.Insets { left: MENU_INSET, top: std.num.max<f32>(list_h / 2.0 - 11.0, 0.0), right: MENU_INSET, bottom: 0.0 } }) { mut v => v.text_box("text", o.empty, .Fill, .Fixed(16.0), v.style(ui.Style { font: ui.Font.aligned(BODY, ui.FACE_REGULAR, .Center), color: .Some(p.on_glass().secondary) })) }
     }
     v.end(move under)
     let head = v.open_stack("head", ui.Box { w: .Fixed(r.w), h: .Fixed(MENU_HEADER) })

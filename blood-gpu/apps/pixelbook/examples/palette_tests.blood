@@ -65,4 +65,9 @@ test "a palette in the page leaves the keyboard alone, and its button brings it 
     assert d.s.page.sections[0].said == "Next sidebar item"
     d.click("Open this example")
     assert d.scene.place_named("Jump to latest message") is .Some(_)
+    // Open again, it is still part of the page.
+    d.press(.Tab)
+    d.press(.Escape)
+    d.wait(30)
+    assert d.scene.place_named("Jump to latest message") is .Some(_)
 }
