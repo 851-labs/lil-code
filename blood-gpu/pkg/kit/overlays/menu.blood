@@ -119,25 +119,8 @@ fn menu_face<Msg>(mut v: ui.View<Msg>, r: MenuRow, w: f32, lit: bool, p: Palette
         end -= dw + 7.0
     }
     let room = std.num.max<f32>(end - start - CELL * 2.0, 0.0)
-    let title = if r.middle && whole - CELL * 2.0 > room { cut_middle(mut v, r.title, font, room) } else { r.title.clone() }
+    let title = shorten(mut v, r.title, font, room, if r.middle { .Middle } else { .End })
     place_text(mut v, "title", title, ui.Rect.new(start + CELL, top, room, 16.0), font, ink)
-}
-
-/// `text` with "…" in place of its middle, no wider than `room`.
-fn cut_middle<Msg>(mut v: ui.View<Msg>, text: str, font: ui.Font, room: f32) -> str {
-    let n = text.len
-    let (lo, hi): (u64, u64) = (0, n)
-    let best = "…"
-    // The most bytes that still fit, split between the two ends.
-    for _ in 0..16u64 {
-        if lo >= hi { break }
-        let keep = (lo + hi + 1) / 2
-        let head = std.text.floor_char_boundary(text, (keep + 1) / 2)
-        let tail = std.text.floor_char_boundary(text, n - keep / 2)
-        let tried = "${text[0..head]}…${text[tail..n]}"
-        if v.measure_text(tried, font) <= room { best = move tried; lo = keep } else { hi = keep - 1 }
-    }
-    best
 }
 
 /// `at` moved by `by` in a list of `n` that goes round.

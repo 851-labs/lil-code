@@ -73,7 +73,7 @@ priv fn Window.titles(s: Window, p: kit.Palette, from: f32, end: f32, mut v: ui.
     if !project.is_empty() && room >= 72.0 {
         let most = std.num.max<f32>(std.f32.floor(room * 0.4), room - std.f32.ceil(v.measure_text(thread, font) + 4.0))
         let w = std.num.min<f32>(std.f32.ceil(v.measure_text(project, light) + 4.0), most)
-        kit.place_text(mut v, "project", kit.composer.shorten(mut v, project, light, w - 1.0), ui.Rect.new(x, TITLE, w, TITLE_H), light, p.secondary)
+        kit.place_text(mut v, "project", kit.shorten(mut v, project, light, w - 1.0, .Middle), ui.Rect.new(x, TITLE, w, TITLE_H), light, p.secondary)
         kit.place_text(mut v, "slash", "/", ui.Rect.new(x + w + 8.0, TITLE, slash, TITLE_H), light, p.secondary)
         x += w + slash + 16.0
     }

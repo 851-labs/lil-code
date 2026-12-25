@@ -154,7 +154,7 @@ priv fn State.draw_files(s: State, now: u64, p: kit.Palette, mut v: ui.View<Msg>
     kit.place(mut v, "rule", ui.Rect.new(0.0, top, w, 1.0)) { mut v => v.rect("line", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(p.separator) }) }) }
     let f = s.files[now]
     let font = ui.Font.sized(13.0, ui.FACE_MEDIUM)
-    kit.place(mut v, "name", ui.Rect.new(18.0, top + 14.5, w - 36.0, 17.0)) { mut v => text(mut v, kit.transcript.shorten_middle(mut v, f.path, font, w - 38.0), f.path, font, p.label, s.tips, f.path) }
+    kit.place(mut v, "name", ui.Rect.new(18.0, top + 14.5, w - 36.0, 17.0)) { mut v => text(mut v, kit.shorten(mut v, f.path, font, w - 38.0, .Middle), f.path, font, p.label, s.tips, f.path) }
     let tall = std.f32.max(0.0, h - top - NAME_H - 18.0)
     kit.place(mut v, "patch", ui.Rect.new(0.0, top + NAME_H - 0.5, w, tall)) { mut v =>
         v.scope("text", |move m: kit.transcript.Msg| -> Msg { .Patch(move m) }) { mut v => s.patch.draw(p, mut v, w, tall) }

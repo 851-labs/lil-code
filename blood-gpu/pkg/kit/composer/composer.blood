@@ -158,27 +158,6 @@ fn page_tones(p: kit.Palette) -> Tones {
     Tones { full: p.words(true), off: p.words(false), plate: p.ink(kit.CONTROL), plate_off: p.ink(kit.CONTROL_OFF), down: p.ink(kit.CONTROL_PRESSED), ..t }
 }
 
-/// `text` with its middle left out, so that both ends stay readable in `w` points.
-pub fn shorten<Msg>(mut v: ui.View<Msg>, text: str, font: ui.Font, w: f32) -> str {
-    if v.measure_text(text, font) <= w { return text.clone() }
-    let b: [u8] = text
-    let keep = b.len
-    let best = "…"
-    while keep > 0u64 {
-        // Whole letters only, a little more of the start than of the end.
-        let lo = (keep + 1u64) / 2u64
-        let hi = b.len - keep / 2u64
-        while lo > 0u64 && (b[lo] & 0xC0u8) == 0x80u8 { lo -= 1u64 }
-        while hi < b.len && (b[hi] & 0xC0u8) == 0x80u8 { hi += 1u64 }
-        if lo < b.len && hi >= lo && keep < b.len {
-            best = "${std.text.trim_end(std.text.from_utf8_lossy(b[0u64..lo]))}…${std.text.trim_start(std.text.from_utf8_lossy(b[hi..b.len]))}"
-            if v.measure_text(best, font) <= w { return move best }
-        }
-        keep -= 1u64
-    }
-    move best
-}
-
 /// The round button that sends or stops, 30 points wide at `x`, `y` in the open stack. `on` lets it do its work.
 /// `glass` says that it is on the panel. The arrow leaves upward as the square grows in its place, and comes back as it shrinks.
 pub fn primary(mut v: ui.View<Msg>, x: f32, y: f32, does: Primary, on: bool, p: kit.Palette, tips: kit.Tips, glass: bool = true) {
@@ -269,7 +248,7 @@ pub fn draw(s: State, setup: Setup, p: kit.Palette, key: str, pane: u32, w: f32,
         }
     }
     let harness_icon = symbol_w(setup.harness.symbol)
-    let harness_title = shorten(mut v, harness_name, FACE, r.harness_w - FACE_PAD * 2.0 - harness_icon - (if harness_icon > 0.0 { FACE_GAP } else { 0.0 }) + 1.0)
+    let harness_title = kit.shorten(mut v, harness_name, FACE, r.harness_w - FACE_PAD * 2.0 - harness_icon - (if harness_icon > 0.0 { FACE_GAP } else { 0.0 }) + 1.0, .Middle)
     let hint = ui.clamp01(v.spring("${key} hint", if s.editor.shown().len == 0u64 { 1.0 } else { 0.0 }, ui.motion.SETTLE))
 
     // The tips and the menus go over everything: `draw_over` draws them.

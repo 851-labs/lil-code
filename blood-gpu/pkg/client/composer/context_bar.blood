@@ -92,7 +92,7 @@ priv fn picker(bar: Bar, f: Face, x: f32, y: f32, p: kit.Palette, mut v: ui.View
         let title = v.open_col("title", ui.Box { h: .Fill, pad: ui.Insets { left: lead, top: 5.0 } })
         let room = std.num.max<f32>(1.0, f.w - lead - END + 2.0)
         // Folders are told apart by both ends of their name.
-        let name = if place is .Project { kit.composer.shorten(mut v, f.title, FONT, room) } else { f.title.clone() }
+        let name = if place is .Project { kit.shorten(mut v, f.title, FONT, room, .Middle) } else { f.title.clone() }
         v.text_box("t", name, .Fixed(room), .Fixed(16.0), words)
         v.end(move title)
     }

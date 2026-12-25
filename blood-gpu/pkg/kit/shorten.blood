@@ -1,0 +1,57 @@
+/// Text that doesn't fit, with an ellipsis where some of it is left out.
+namespace kit
+
+/// What `shorten` leaves out. Both ends of a path say more than its start.
+@derive(Copy, Eq, Show) pub enum Cut { End, Middle }
+
+const ELLIPSIS: str = "…"
+
+/// `text`, or as many of its whole letters as fit in `w` points with an ellipsis.
+pub fn shorten<Msg>(mut v: ui.View<Msg>, text: str, font: ui.Font, w: f32, cut: Cut) -> str {
+    if v.measure_text(text, font) <= w { return text.clone() }
+    // Letter by letter, because a window measures letters once and every new text again.
+    let room = w - v.measure_text(ELLIPSIS, font)
+    let kept = Kept { head: 0, tail: text.len() }
+    loop {
+        let more = kept.more(text, cut)
+        let .Some(step) = more else { break }
+        room -= v.measure_text(step.letter(text, kept), font)
+        if room < 0.0 { break }
+        kept = step
+    }
+    // Kerning makes a word a little narrower than its letters, and rarely wider.
+    if kept.more(text, cut) is .Some(step) && v.measure_text(step.words(text), font) <= w { return step.words(text) }
+    let words = kept.words(text)
+    while kept.letters > 0 && v.measure_text(words, font) > w {
+        kept = kept.less(text, cut)
+        words = kept.words(text)
+    }
+    move words
+}
+
+/// The bytes that stay: up to `head`, and from `tail`.
+@derive(Copy, Eq) priv struct Kept { head: u64, tail: u64, letters: u64 = 0 }
+
+/// One letter more, or `.None` when nothing would be left out. The end gets the first one, as in AppKit.
+priv fn Kept.more(k: Kept, text: str, cut: Cut) -> Option<Kept> {
+    let next = Kept { letters: k.letters + 1, ..k }
+    if cut is .Middle && k.letters % 2 == 0 {
+        if k.tail > 0 { next.tail = std.text.prev_grapheme(text, k.tail) }
+    } else if k.head < text.len() { next.head = std.text.next_grapheme(text, k.head) }
+    if next.head < next.tail { .Some(next) } else { .None }
+}
+priv fn Kept.less(k: Kept, text: str, cut: Cut) -> Kept {
+    let last = Kept { letters: std.num.max(k.letters, 1) - 1, ..k }
+    if cut is .Middle && last.letters % 2 == 0 {
+        if k.tail < text.len() { last.tail = std.text.next_grapheme(text, k.tail) }
+    } else if k.head > 0 { last.head = std.text.prev_grapheme(text, k.head) }
+    last
+}
+/// The letter that `k` has and `before` doesn't.
+priv fn Kept.letter(k: Kept, text: str, before: Kept) -> view str from { text } {
+    if k.head > before.head { text[before.head..k.head] } else { text[k.tail..before.tail] }
+}
+/// No space is left hanging beside the ellipsis.
+priv fn Kept.words(k: Kept, text: str) -> str {
+    "${std.text.trim_end(text[0..k.head])}$ELLIPSIS${std.text.trim_start(text[k.tail..])}"
+}

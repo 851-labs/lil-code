@@ -85,7 +85,7 @@ priv fn Setup.tool(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>) {
     kit.place_label(mut v, "name", if state.is_detected() { "$name · Detected" } else { name }, ui.Rect.new(48.0, 13.0, room, 18.0), ui.Font.sized(kit.BODY, ui.FACE_SEMIBOLD), p.label)
     let small = ui.Font.sized(12.0, ui.FACE_REGULAR)
     let path = state.executable()
-    let short = if found { kit.composer.shorten(mut v, path, small, room - 4.0) } else { "Not found" }
+    let short = if found { kit.shorten(mut v, path, small, room - 4.0, .Middle) } else { "Not found" }
     kit.place_label(mut v, "path", short, ui.Rect.new(48.0, 33.0, room, 18.0), small, p.secondary)
     if found { s.hint("whole path", path, ui.Rect.new(48.0, 33.0, room, 18.0), mut v) }
     let again = kit.Button { symbol: "arrow.clockwise", h: if found { 17.0 } else { 0.0 }, name: "Check again for $provider", use }

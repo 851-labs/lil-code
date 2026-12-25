@@ -129,7 +129,7 @@ fn panel(p: kit.Palette, mut v: ui.View<SheetMsg>, name: str, w: f32, h: f32, fo
 priv fn preview(p: kit.Palette, mut v: ui.View<SheetMsg>, name: str, w: f32, h: f32, placed: bool, body: |mut ui.View<SheetMsg>| -> ()) {
     panel(p, mut v, name, w, h, ["done", "button", "touch"], placed, .Close) { mut v =>
         let font = ui.Font.sized(14.0, ui.FACE_SEMIBOLD)
-        let title = kit.transcript.shorten_middle(mut v, name, font, w - 124.0)
+        let title = kit.shorten(mut v, name, font, w - 124.0, .Middle)
         kit.place_text(mut v, "title", title, ui.Rect.new(22.0, 18.0, w - 120.0, 17.0), ui.Font.sized(14.0, ui.FACE_SEMIBOLD), p.label)
         body(mut v)
         kit.place_at(mut v, "done", w - 90.0, 12.0) { mut v => kit.button(mut v, "button", "Done", kit.Button { role: .Primary, size: .Large, w: 76.0 }, p, .Close) }
