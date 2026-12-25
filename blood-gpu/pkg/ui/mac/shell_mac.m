@@ -245,6 +245,8 @@ typedef struct MacShell {
 static UiHostTable     g_shells = UI_HOST_TABLE_INIT;
 static UiAppDelegate  *g_app_delegate = nil;
 static bool            g_key_passed_on = false;
+static bool            g_key_is_bound = false;  // The person's own key bindings say what the key being sent does.
+static void push_command(struct MacShell *s, SEL selector);
 static bool            g_first_press = false;  // The press being sent finds a window without the keyboard.
 static NSMenu         *g_edit_menu = nil;
 static NSMenuItem     *g_close_menu_item = nil;
@@ -1838,9 +1840,9 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
 }
 
 - (void)doCommandBySelector:(SEL)selector {
-    (void)selector;
     BORROW_SHELL(s, self.shellHandle);
     if (!s) return;
+    if (g_key_is_bound) { push_command(s, selector); return; }
     pthread_mutex_lock(&s->mu);
     s->ime_handled_key = false;
     s->ime_key_repeat = false;
@@ -3547,12 +3549,13 @@ static uint64_t blood_ui_poll_impl(
                             if (!by_menu) dst = borrow_shell(dst_handle);
                         }
                         bool by_ime = false;
-                        if (dst && !by_menu && (mods & 1u) == 0 && dst->metal_view) {
+                        if (dst && !by_menu && dst->metal_view) {
                             pthread_mutex_lock(&dst->mu);
+                            bool bound = dst->ime_cursor.active != 0u && is_bound(e);
                             // While composing, Control picks another form of the text in many input methods.
                             bool composing = dst->ime_preedit_len > 0u;
                             bool types = (named == 0 || named == 32) && (mods & 8u) == 0;
-                            bool ime_on = dst->ime_cursor.active != 0u && (types || composing);
+                            bool ime_on = dst->ime_cursor.active != 0u && (bound || ((mods & 1u) == 0 && (types || composing)));
                             // Default to true so candidate-panel navigation keys consumed silently by
                             // the IME without calling insertText:/setMarkedText:/doCommandBySelector:
                             // never leak through to the app; doCommandBySelector: clears it to false.
@@ -3568,7 +3571,9 @@ static uint64_t blood_ui_poll_impl(
                                 end_shell_borrow(dst);
                                 dst = NULL;
                                 tl_live_poll.in_appkit_send = true;
+                                g_key_is_bound = bound;
                                 [mv interpretKeyEvents:@[e]];
+                                g_key_is_bound = false;
                                 tl_live_poll.in_appkit_send = false;
                                 dst = borrow_shell(dst_handle);
                                 if (dst) {

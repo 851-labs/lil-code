@@ -76,6 +76,104 @@ static bool menu_takes_key(NSEvent *e, bool skip_close_key, bool alone) {
     return !g_key_passed_on;
 }
 
+// ---- The key bindings a person made for text, in ~/Library/KeyBindings/DefaultKeyBinding.dict
+//
+// The editors know the standard ones themselves. For a key in that file AppKit is asked for its commands, and each
+// arrives at the editor as the standard key for it.
+
+// A key as that file writes it, "^~x" for Control-Option-X, made the same however it is written. Shift stands for
+// itself only with letters and with keys that type nothing.
+static NSString *binding_name(NSEventModifierFlags flags, NSString *key) {
+    NSString *low = key.lowercaseString;
+    if (![low isEqualToString:key]) flags |= NSEventModifierFlagShift;
+    unichar c = low.length > 0 ? [low characterAtIndex:0] : 0;
+    bool symbol = c > 32 && c < 127 && !(c >= 'a' && c <= 'z');
+    if (symbol) flags &= ~(NSEventModifierFlags)NSEventModifierFlagShift;
+    return [NSString stringWithFormat:@"%s%s%s%s%@", (flags & NSEventModifierFlagCommand) ? "@" : "",
+        (flags & NSEventModifierFlagControl) ? "^" : "", (flags & NSEventModifierFlagOption) ? "~" : "",
+        (flags & NSEventModifierFlagShift) ? "$" : "", low];
+}
+
+static NSDictionary *read_bindings(NSDictionary *file) {
+    NSMutableDictionary *all = [NSMutableDictionary dictionary];
+    for (NSString *written in file) {
+        NSEventModifierFlags flags = 0;
+        NSUInteger at = 0;
+        for (; at + 1 < written.length; at++) {
+            unichar c = [written characterAtIndex:at];
+            if (c == '@') flags |= NSEventModifierFlagCommand;
+            else if (c == '^') flags |= NSEventModifierFlagControl;
+            else if (c == '~') flags |= NSEventModifierFlagOption;
+            else if (c == '$') flags |= NSEventModifierFlagShift;
+            else if (c != '#') break;  // The number pad.
+        }
+        if (at + 1 < written.length && [written characterAtIndex:at] == '\\') at++;
+        id what = file[written];
+        all[binding_name(flags, [written substringFromIndex:at])] =
+            [what isKindOfClass:NSDictionary.class] ? read_bindings(what) : @YES;
+    }
+    return all;
+}
+
+// Whether the person's file says what this key does, also as a later key of a sequence that the file starts.
+static bool is_bound(NSEvent *e) {
+    static NSDictionary *all, *level;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSString *path = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/KeyBindings/DefaultKeyBinding.dict"];
+        // Most people have none.
+        all = read_bindings([NSDictionary dictionaryWithContentsOfFile:path]);
+    });
+    if (all.count == 0) return false;
+    id what = (level ?: all)[binding_name(e.modifierFlags, e.charactersIgnoringModifiers)];
+    bool bound = what || level;
+    level = [what isKindOfClass:NSDictionary.class] ? what : nil;
+    return bound;
+}
+
+static const struct { const char *command; uint32_t mods; int32_t key; } g_commands[] = {
+    { "moveLeft:", 0u, 0xF702 }, { "moveRight:", 0u, 0xF703 }, { "moveUp:", 0u, 0xF700 }, { "moveDown:", 0u, 0xF701 },
+    { "moveBackward:", 0u, 0xF702 }, { "moveForward:", 0u, 0xF703 },
+    { "moveWordLeft:", UI_MOD_OPT, 0xF702 }, { "moveWordRight:", UI_MOD_OPT, 0xF703 },
+    { "moveWordBackward:", UI_MOD_OPT, 0xF702 }, { "moveWordForward:", UI_MOD_OPT, 0xF703 },
+    { "moveToLeftEndOfLine:", UI_MOD_CMD, 0xF702 }, { "moveToRightEndOfLine:", UI_MOD_CMD, 0xF703 },
+    { "moveToBeginningOfLine:", UI_MOD_CMD, 0xF702 }, { "moveToEndOfLine:", UI_MOD_CMD, 0xF703 },
+    { "moveToBeginningOfParagraph:", UI_MOD_CTRL, 'a' }, { "moveToEndOfParagraph:", UI_MOD_CTRL, 'e' },
+    { "moveParagraphBackward:", UI_MOD_OPT, 0xF700 }, { "moveParagraphForward:", UI_MOD_OPT, 0xF701 },
+    { "moveToBeginningOfDocument:", UI_MOD_CMD, 0xF700 }, { "moveToEndOfDocument:", UI_MOD_CMD, 0xF701 },
+    { "pageUp:", UI_MOD_OPT, 0xF72C }, { "pageDown:", UI_MOD_OPT, 0xF72D },
+    { "scrollPageUp:", 0u, 0xF72C }, { "scrollPageDown:", 0u, 0xF72D },
+    { "scrollToBeginningOfDocument:", 0u, 0xF729 }, { "scrollToEndOfDocument:", 0u, 0xF72B },
+    { "centerSelectionInVisibleArea:", UI_MOD_CTRL, 'l' },
+    { "deleteBackward:", 0u, 127 }, { "deleteForward:", 0u, 0xF728 },
+    { "deleteWordBackward:", UI_MOD_OPT, 127 }, { "deleteWordForward:", UI_MOD_OPT, 0xF728 },
+    { "deleteToBeginningOfLine:", UI_MOD_CMD, 127 }, { "deleteToEndOfLine:", UI_MOD_CMD, 0xF728 },
+    { "deleteToEndOfParagraph:", UI_MOD_CTRL, 'k' }, { "yank:", UI_MOD_CTRL, 'y' }, { "transpose:", UI_MOD_CTRL, 't' },
+    { "insertNewline:", 0u, 13 }, { "insertLineBreak:", UI_MOD_SHIFT, 13 },
+    { "insertNewlineIgnoringFieldEditor:", UI_MOD_SHIFT, 13 }, { "insertTab:", 0u, 9 },
+    { "insertBacktab:", UI_MOD_SHIFT, 9 }, { "selectNextKeyView:", 0u, 9 }, { "selectPreviousKeyView:", UI_MOD_SHIFT, 9 },
+    { "cancelOperation:", 0u, 27 }, { "cancel:", 0u, 27 }, { "selectAll:", UI_MOD_CMD, 'a' },
+    { "undo:", UI_MOD_CMD, 'z' }, { "redo:", UI_MOD_CMD | UI_MOD_SHIFT, 'z' },
+    { "cut:", UI_MOD_CMD, 'x' }, { "copy:", UI_MOD_CMD, 'c' }, { "paste:", UI_MOD_CMD, 'v' },
+};
+
+// A command of the person's own bindings. One the editors don't have does nothing, and neither does noop:.
+static void push_command(MacShell *s, SEL selector) {
+    NSString *name = NSStringFromSelector(selector);
+    uint32_t mods = s->ime_key_repeat ? UI_MOD_REPEAT : 0u;
+    if ([name hasSuffix:@"AndModifySelection:"]) {
+        name = [name stringByReplacingOccurrencesOfString:@"AndModifySelection:" withString:@":"];
+        mods |= UI_MOD_SHIFT;
+    }
+    for (size_t i = 0u; i < sizeof g_commands / sizeof *g_commands; i++) {
+        if (strcmp(name.UTF8String, g_commands[i].command) != 0) continue;
+        inbox_push(s, (HostEvent){
+            .kind = 7u, .mods = mods | g_commands[i].mods, .a = g_commands[i].key, .t_ns = shell_now_ns(s),
+        });
+        return;
+    }
+}
+
 #ifdef UI_METAL_TEST
 void ui_shell_test_layout(NSData *layout) { g_test_layout = layout; }
 #endif
