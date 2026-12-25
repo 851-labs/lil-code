@@ -279,11 +279,16 @@ test "a screen reader hears each thing once" {
     s.push(Row.reply("Read [the notes](https://example.com) first."))
     s.push(move row)
     s.ready()
+    s.push(Row.actions("Read the notes first."))
     let d = Desk.of(move s)
-    let bytes: [u8] = d.scene.a11y.curr.name_bytes()
-    let heard = std.text.from_utf8_lossy(bytes)
-    assert heard.contains("the notes")
+    let heard = std.text.from_utf8_lossy(d.scene.a11y.curr.name_bytes())
     assert !heard.contains("SECRET")
+    let names: Vec<str> = []
+    for id in d.scene.slab.v.decl.id {
+        let said = d.scene.a11y.speak(id)
+        if said.contains("button") { names.push(move said) }
+    }
+    assert names == ["the notes, button", "Worked, button", "Copy, button", "Read aloud, button", "More, button"]
 }
 
 test "the pointer never lands inside an emoji" {
@@ -355,4 +360,19 @@ test "a selection crosses messages by dragging" {
     d.send(.Move { x: left + COLUMN, y })
     d.send(.Up { x: left + COLUMN, y })
     assert d.view.selected_text() == "First question\n\nSome words here."
+}
+
+test "a right click takes the word under it, or keeps the selection it is in" {
+    let s = State {}
+    s.push(Row.reply("Some **bold** words here."))
+    s.ready()
+    let sink = ui.Cmds.new<Msg>()
+    let menu: Ask = .Menu { x: 1.0, y: 2.0, copy: true }
+    assert s.on(.Menu { pos: Pos { row: 0, at: 6 }, x: 1.0, y: 2.0 }, mut sink) == .Some(menu)
+    assert s.selected_text() == "bold"
+    let _ = s.on(.SelectAll, mut sink)
+    let _ = s.on(.Menu { pos: Pos { row: 0, at: 6 }, x: 1.0, y: 2.0 }, mut sink)
+    assert s.selected_text() == "Some bold words here."
+    let _ = s.on(.CopyPlain(0), mut sink)
+    assert sink.copied == "Some bold words here."
 }

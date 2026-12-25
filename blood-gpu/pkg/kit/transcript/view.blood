@@ -183,9 +183,7 @@ priv fn draw_links(mut v: ui.View<Msg>, row: u64, doc: Doc, index: u64, b: Body,
             seen = link
             if top + b.pitch < low || top > high { continue }
             let at = open_at(mut v, "link$index-$link", x + (b.w - line.w) * b.align + first.x, top)
-            v.spacer_styled("link", .Fixed(end - first.x), .Fixed(b.pitch), v.style(ui.Style { radius: 4.0 }))
-            v.describe(0, link_words(doc, piece, link))
-            v.on_click(.Follow { row, link })
+            unseen_button(mut v, link_words(doc, piece, link), end - first.x, b.pitch, .Follow { row, link })
             v.end(move at)
         }
     }
@@ -217,11 +215,23 @@ priv fn draw_margins(mut v: ui.View<Msg>, g: Ground, doc: Doc, shown: Shown, x: 
     }
 }
 
+/// Names the open container for a screen reader, with words nobody sees.
+priv fn name_it(mut v: ui.View<Msg>, label: str) {
+    v.text_box("name", label, .Fill, .Fill, v.style(ui.Style { color: .Some(ui.Color.clear()) }))
+}
+/// A button over something that is already drawn.
+priv fn unseen_button(mut v: ui.View<Msg>, label: str, w: f32, h: f32, move msg: Msg) {
+    let area = v.open_stack("button", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { radius: 4.0, clip_children: true }) })
+    name_it(mut v, label)
+    v.end(move area)
+    v.on_click(move msg)
+}
+
 priv fn icon_button(mut v: ui.View<Msg>, g: Ground, key: str, label: str, symbol: str, x: f32, y: f32, size: f32, points: f32, tint: ui.Color, move msg: Msg) {
     let at = open_at(mut v, key, x, y)
     let hover = v.style(ui.Style { radius: 7.0, squircle: true, bg: .Some(ui.Color.clear()), hover_bg: .Some(tone(g.p, 0.06)), pressed_bg: .Some(tone(g.p, 0.12)) })
     let button = v.open_stack("button", ui.Box { w: .Fixed(size), h: .Fixed(size), style: hover, align: .Center, justify: .Center })
-    v.describe(0, label)
+    name_it(mut v, label)
     let ink = v.style(ui.Style { color: .Some(tint) })
     v.system_symbol_styled(symbol, symbol, size, points, 0, .StyleInk, ink)
     v.decorative()
@@ -348,17 +358,16 @@ priv fn draw_head(mut v: ui.View<Msg>, g: Ground, plan: Plan, row: u64, line: Li
         v.end(move icon)
     }
     if has { draw_chevron(mut v, g, spot.open, line.symbol.is_empty(), text_x + shown_w + 6.0, spot.h / 2.0 - 6.0) }
+    if has { name_it(mut v, line.title) }
     v.end(move head)
-    v.describe(if spot.open > 0.5 { ui.EXPANDED } else { 0 }, line.title)
+    v.describe(if has && line.open { ui.EXPANDED } else { 0 }, if has { "" } else { line.title[0..] })
     if has { v.on_click(.Toggle { row, line: spot.line, from: plan.anchor() }) }
     if link {
         // The name opens the file. The rest of the line folds.
         let start = text_x + v.measure_text("Read ", font)
         if shown_w + text_x > start {
             let over = open_at(mut v, "file", start, 0.0)
-            v.spacer_styled("open", .Fixed(text_x + shown_w - start), .Fixed(spot.h), v.style(ui.Style { radius: 4.0 }))
-            v.describe(0, "Open ${file_name(line.file)}")
-            v.on_click(.File { row, line: spot.line })
+            unseen_button(mut v, "Open ${file_name(line.file)}", text_x + shown_w - start, spot.h, .File { row, line: spot.line })
             v.end(move over)
         }
     }
@@ -468,7 +477,7 @@ priv fn draw_jump(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan) {
         shadow_blur: 10.0, shadow_dy: 2.0, shadow_alpha: 0.12, opacity: there
     })
     let button = v.open_stack("button", ui.Box { w: .Fixed(size), h: .Fixed(size), style, align: .Center, justify: .Center })
-    v.describe(0, "Go to the latest message")
+    name_it(mut v, "Go to the latest message")
     v.system_symbol_styled("arrow", "arrow.down", size, 15.0, 0, .StyleInk, v.style(ui.Style { color: .Some(tone(g.p, 0.85)) }))
     v.decorative()
     v.end(move button)

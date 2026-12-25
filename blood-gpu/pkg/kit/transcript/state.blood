@@ -265,6 +265,7 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
         .Drag { x, y, from, height } => {
             s.drag = .Some((x, y))
             s.moved = true
+            s.hover = .Text
             let pull = if y < 0.0 { y } else if y > height { y - height } else { 0.0 }
             if pull != 0.0 && s.pull == 0.0 {
                 s.stop_at(from)
