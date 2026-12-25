@@ -3383,7 +3383,12 @@ fn InputDriver.after_draw<Msg: std.Clone>(mut d: InputDriver, mut w: ui.Scene<Ms
                 }
                 .Wheel { x, y } => {
                     if handled {
-                        w.input_stashed = .None
+                        let taken = std.mem.replace(mut w.input_stashed, .None)
+                        // The fingers are off, whoever took the event: content they had stretched comes back.
+                        if taken is .Some(ui.Input.Wheel { phase, .. }) && (phase is .Ended || phase is .Cancelled)
+                            && ui.engine.release(mut w) {
+                            d.need = d.need.join(ui.engine.FrameKind.Paint)
+                        }
                         w.eph.pointer_x = x
                         w.eph.pointer_y = y
                         if reply is .Some(msg) {

@@ -50,6 +50,7 @@ What macOS does decides. We keep our side of a conflict in these places.
 - The menu bar comes from the app (`mac/menu_mac.inc`). Context menus carry symbols, headers, destructive items and standard commands (wire version 2).
 - Files and pictures come from the clipboard and from drags (`drop.blood`, `mac/drag_mac.inc`).
 - One committed text can be long, for dictation (`ui_ime.h`). Clicks count up within half a second.
+- A gesture that ends over a view that takes the wheel still lets go of stretched content.
 - The owner doesn't want spelling, autocorrect, Writing Tools, Look Up or Services. Don't take upstream's work on them.
 
 **Accessibility**
