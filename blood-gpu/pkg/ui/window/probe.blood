@@ -89,7 +89,8 @@ pub fn Window.run_probed<S, Msg: std.Clone + std.Storable>(
     if !sh.is_open() { return }
     let wait_ms: u64 = 0u64
     let frames: u64 = 0u64
-    let (drv, pump) = ui.engine.RunDriver.begin(mut sh, mut w, wait_ms, true)
+    let (drv, pump) = ui.engine.RunDriver.begin(mut sh, mut w, wait_ms)
+    drv.stops = true
     let done = false
     defer { if !done { drv.abort(mut w) } }
     loop {

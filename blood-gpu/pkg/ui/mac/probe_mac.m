@@ -30,7 +30,8 @@ void ui_probe_frame(id<MTLCommandBuffer> cb, id<MTLDrawable> drawable) {
     os_unfair_lock_lock(&g_lock);
     uint64_t seq = ++g_seq;
     g_records[seq % PROBE_CAP] = (Record){ .frame = {
-        .seq = seq, .submit_ns = ui_probe_clock(), .wait_ns = g_ui_probe_wait_ns, .draws = g_ui_probe_draws } };
+        .seq = seq, .submit_ns = ui_probe_clock(), .wait_ns = g_ui_probe_wait_ns, .draws = g_ui_probe_draws },
+        .shown_done = drawable == nil }; // without a drawable nobody tells when it is shown
     os_unfair_lock_unlock(&g_lock);
     [cb addCompletedHandler:^(id<MTLCommandBuffer> done) {
         double seconds = done.GPUEndTime - done.GPUStartTime;

@@ -6421,8 +6421,9 @@ bool ui_shell_test_modal_present_no_glyph_budget(void) {
 }
 #endif
 
+#include "probe_shell_mac.inc"
+
 uint64_t blood_ui_capabilities(void) { return UI_CAP_MAC_ALL; }
 uint64_t blood_ui_now_ns(void) { return any_scripted_headless() ? 0uLL : shell_now_ns(NULL); }
 
 #include "native_mac.inc"
-#include "probe_shell_mac.inc"
