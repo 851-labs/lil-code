@@ -1,0 +1,35 @@
+/// The text styles, by name, size and line.
+namespace miso_ui.typography
+
+pub enum Msg { Nothing }
+pub struct State {}
+
+const STYLES: [(kit.Text, str); 12] = [
+    (.LargeTitle, "Large Title"), (.Title, "Title"), (.Title2, "Title 2"), (.Title3, "Title 3"), (.Headline, "Headline"), (.Body, "Body")
+    (.Callout, "Callout"), (.Subheadline, "Subheadline"), (.Caption, "Caption"), (.CaptionStrong, "Caption Strong"), (.Mono, "Mono"), (.MonoSmall, "Mono Small")
+]
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let room = miso_ui.shelf_width(w)
+    for (style, name) in STYLES {
+        miso_ui.shelf(mut v, name, style.line(), w, p) { mut v =>
+            v.row("line", ui.Box { gap: 16.0, align: .Center }) { mut v =>
+                v.col("sample", ui.Box { w: .Fixed(std.f32.min(room - 90.0, 470.0)), style: v.style(ui.Style { clip_children: true }) }) { mut v => miso_ui.say(mut v, "text", if style.face() == ui.FACE_MONO { "let answer = 42 // 0O1lI" } else { "Quick foxes jump over 13 lazy dogs" }, 0.0, style.font(), p.label) }
+                miso_ui.say(mut v, "size", "${style.size().to_u64()} / ${style.line().to_u64()}", 0.0, kit.Text.Subheadline.font(), p.tertiary)
+            }
+        }
+    }
+    miso_ui.shelf(mut v, "Weights", 18.0, w, p) { mut v =>
+        let f = miso_ui.Flow { w: room, h: 20.0, gap: 20.0 }
+        for (name, face) in [("Regular", ui.FACE_REGULAR), ("Medium", ui.FACE_MEDIUM), ("Semibold", ui.FACE_SEMIBOLD), ("Bold", ui.FACE_BOLD)] {
+            let font = kit.Text.Title3.weight(face)
+            f.slot(mut v, std.f32.ceil(v.measure_text(name, font)) + 1.0) { mut v => miso_ui.say(mut v, "text", name, 0.0, font, p.label) }
+        }
+    }
+    miso_ui.shelf(mut v, "Scripts", 18.0, w, p) { mut v => miso_ui.say(mut v, "text", "Grüße · Привет · γειά · שלום · مرحبا · 你好 · こんにちは · 안녕 · 👋🏽", 0.0, kit.Text.Title3.font(), p.label) }
+    miso_ui.shelf(mut v, "Wrapping", 16.0, w, p) { mut v =>
+        v.text_box("text", "Text wraps at the width of what holds it. San Francisco picks its optical size and spacing from the point size, so a style needs nothing but its font.", .Fixed(std.f32.min(room, 420.0)), .Hug, v.style(ui.Style { color: .Some(p.label), font: kit.Text.Body.font() }))
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {}

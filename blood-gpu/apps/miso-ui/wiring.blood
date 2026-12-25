@@ -28,9 +28,10 @@ fn catalog() -> Vec<Section> {
         Section { group: "Conversation", id: "transcript", title: "Transcript", symbol: "text.bubble.fill", note: "Messages, replies and work, as they appear in a conversation.", words: "chat message reply activity card" }
         Section { group: "Conversation", id: "code", title: "Code and Patches", symbol: "chevron.left.forwardslash.chevron.right", note: "Highlighted source, files and changes. Everything can be selected.", words: "diff source syntax" }
         Section { group: "Conversation", id: "status", title: "Progress and Status", symbol: "gauge.with.dots.needle.50percent", note: "How far something is, how many there are, and whether it works.", words: "spinner badge dot progress" }
+        Section { group: "Foundations", id: "typography", title: "Typography", symbol: "textformat", note: "The text styles of the Mac.", words: "font type text" }
     ]
 }
-fn catalog_size() -> u64 { 22 }
+fn catalog_size() -> u64 { 23 }
 fn section_called(id: str) -> Option<u64> { let all = catalog(); all.find_index({ c => c.id == id }) }
 
 struct Live {
@@ -56,6 +57,7 @@ struct Live {
     transcript: transcript.State = transcript.start()
     code: code.State = code.start()
     status: status.State = status.State {}
+    typography: typography.State = typography.State {}
 }
 
 enum LiveMsg {
@@ -81,6 +83,7 @@ enum LiveMsg {
     Transcript(transcript.Msg)
     Code(code.Msg)
     Status(status.Msg)
+    Typography(typography.Msg)
 }
 
 fn Live.draw(l: Live, id: str, w: f32, p: kit.Palette, mut v: ui.View<LiveMsg>) {
@@ -107,6 +110,7 @@ fn Live.draw(l: Live, id: str, w: f32, p: kit.Palette, mut v: ui.View<LiveMsg>) 
         "transcript" => v.scope("transcript", |move m: transcript.Msg| -> LiveMsg { .Transcript(move m) }) { mut v => transcript.draw(l.transcript, w, p, mut v) }
         "code" => v.scope("code", |move m: code.Msg| -> LiveMsg { .Code(move m) }) { mut v => code.draw(l.code, w, p, mut v) }
         "status" => v.scope("status", |move m: status.Msg| -> LiveMsg { .Status(move m) }) { mut v => status.draw(l.status, w, p, mut v) }
+        "typography" => v.scope("typography", |move m: typography.Msg| -> LiveMsg { .Typography(move m) }) { mut v => typography.draw(l.typography, w, p, mut v) }
         _ => {}
     }
 }
@@ -146,5 +150,6 @@ fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
         .Transcript(m) => cmds.scope(|move m: transcript.Msg| -> LiveMsg { .Transcript(move m) }) { mut c => transcript.on(mut l.transcript, move m, mut c) }
         .Code(m) => cmds.scope(|move m: code.Msg| -> LiveMsg { .Code(move m) }) { mut c => code.on(mut l.code, move m, mut c) }
         .Status(m) => cmds.scope(|move m: status.Msg| -> LiveMsg { .Status(move m) }) { mut c => status.on(mut l.status, move m, mut c) }
+        .Typography(m) => cmds.scope(|move m: typography.Msg| -> LiveMsg { .Typography(move m) }) { mut c => typography.on(mut l.typography, move m, mut c) }
     }
 }
