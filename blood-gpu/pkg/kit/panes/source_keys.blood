@@ -18,7 +18,7 @@ fn SourceView.key(s: SourceView, key: ui.KeyIn, mods: ui.Mods) -> ui.Reply<Sourc
     if !s.scrolls || s.held.most() <= 0.0 || mods.opt { return .Pass }
     let page = kit.scroll.page(s.held)
     let by = match key {
-        .Up => if mods.cmd { 0.0 - s.held.all } else { 0.0 - SOURCE_LINE }, .Down => if mods.cmd { s.held.all } else { SOURCE_LINE }
+        .Up => if mods.cmd { 0.0 - s.held.all } else { 0.0 - s.source.line }, .Down => if mods.cmd { s.held.all } else { s.source.line }
         .PageUp => 0.0 - page, .PageDown => page, .Space => if mods.shift { 0.0 - page } else { page }
         .Home => 0.0 - s.held.all, .End => s.held.all, _ => return .Pass
     }
@@ -36,8 +36,8 @@ fn SourceView.extend(mut s: SourceView, by: Step, back: bool, now: u64) {
     let to = s.moved(head.to_u64(), by, back)
     s.chosen = .Some(Chosen { from: anchor, to: anchor, head: to.to_u32() })
     if s.scrolls {
-        let y = s.pad.top + s.line_of(to).to_f32() * SOURCE_LINE
-        s.held.reveal(y, y + SOURCE_LINE, now)
+        let y = s.pad.top + s.line_of(to).to_f32() * s.source.line
+        s.held.reveal(y, y + s.source.line, now)
     }
 }
 /// The line on the screen that byte `at` is in.
@@ -70,7 +70,7 @@ priv fn SourceView.moved(s: SourceView, at: u64, by: Step, back: bool) -> u64 {
     }
 }
 /// How far a line is set in, in cells.
-priv fn SourceView.inset(s: SourceView, line: Line) -> f32 { if line.goes_on { s.source.hang / (kit.BODY * 0.618) } else { 0.0 } }
+priv fn SourceView.inset(s: SourceView, line: Line) -> f32 { if line.goes_on { s.source.hang / (s.source.size * 0.618) } else { 0.0 } }
 priv fn in_word(text: str, at: u64) -> bool {
     match std.text.Char.check(std.text.scalar_at(text, at)) { .Some(c) => std.text.is_alphanumeric(c) || std.text.scalar_at(text, at) == 95, .None => false }
 }

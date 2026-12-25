@@ -55,23 +55,25 @@ pub fn SourceView.show(mut s: SourceView, move source: Source) {
     s.chosen = .None
     s.held.put(0.0)
 }
+/// Lets go of the selection, as a label does when another control gets the keyboard.
+pub fn SourceView.deselect(mut s: SourceView) { s.chosen = .None }
 pub fn SourceView.selected_text(s: SourceView) -> str {
     let .Some(c) = s.chosen else { return "" }
     let (a, z) = c.ends()
     s.source.text[a.to_u64()..std.num.min(z.to_u64(), s.source.text.len())].clone()
 }
 
-priv fn code_font() -> ui.Font { ui.Font.sized(kit.BODY, ui.FACE_MONO) }
-priv fn cell<Msg>(mut v: ui.View<Msg>) -> f32 { std.f32.max(1.0, v.measure_text("00000000000000000000", code_font()) / 20.0) }
+priv fn Source.font(s: Source) -> ui.Font { ui.Font.sized(s.size, ui.FACE_MONO) }
+priv fn cell<Msg>(s: Source, mut v: ui.View<Msg>) -> f32 { std.f32.max(1.0, v.measure_text("00000000000000000000", s.font()) / 20.0) }
 priv fn SourceView.room_in(s: SourceView, w: f32, cell: f32) -> Room {
     let wide = std.f32.max(cell, w - s.pad.left - s.pad.right) + 0.01
     Room { first: (wide / cell).to_u64(), rest: (std.f32.max(cell, wide - s.source.hang) / cell).to_u64() }
 }
 /// How tall all of it is in a box `w` wide.
 pub fn SourceView.height<Msg>(s: SourceView, mut v: ui.View<Msg>, w: f32) -> f32 {
-    let room = s.room_in(w, cell(mut v))
+    let room = s.room_in(w, cell(s.source, mut v))
     let n = if room == s.room { s.lines.len() } else { s.source.lines(room.first, room.rest).len() }
-    n.to_f32() * SOURCE_LINE - s.source.tail + s.pad.top + s.pad.bottom
+    n.to_f32() * s.source.line - s.source.tail + s.pad.top + s.pad.bottom
 }
 
 pub fn SourceView.on(mut s: SourceView, m: SourceMsg, mut cmds: ui.Cmds<SourceMsg>) {
@@ -117,7 +119,7 @@ pub fn SourceView.on(mut s: SourceView, m: SourceMsg, mut cmds: ui.Cmds<SourceMs
         .All => s.chosen = .Some(Chosen { from: 0, to: s.source.text.len().to_u32(), head: 0 })
     }
 }
-priv fn SourceView.all(s: SourceView) -> f32 { s.lines.len().to_f32() * SOURCE_LINE - s.source.tail + s.pad.top + s.pad.bottom }
+priv fn SourceView.all(s: SourceView) -> f32 { s.lines.len().to_f32() * s.source.line - s.source.tail + s.pad.top + s.pad.bottom }
 priv fn SourceView.press(mut s: SourceView, at: u32, unit: kit.transcript.Unit) {
     let (a, z) = kit.transcript.unit_range(s.source.text, at, unit)
     s.chosen = .Some(Chosen { from: a, to: z, head: a, unit })
@@ -132,31 +134,31 @@ fn SourceView.byte_near(s: SourceView, x: f32, y: f32, cell: f32, now: u64) -> O
     if s.lines.is_empty() { return .None }
     let down = y - s.pad.top + if s.scrolls { s.held.at(now) } else { 0.0 }
     if down < 0.0 { return .Some(0) }
-    let i = (down / SOURCE_LINE).to_u64()
+    let i = (down / s.source.line).to_u64()
     if i >= s.lines.len() { return .Some(s.source.text.len().to_u32()) }
     let line = s.lines[i]
-    let wide = if cell > 0.0 { cell } else { kit.BODY * 0.618 }
+    let wide = if cell > 0.0 { cell } else { s.source.size * 0.618 }
     .Some(s.source.byte_at(line, (x - s.pad.left - if line.goes_on { s.source.hang } else { 0.0 }) / wide).to_u32())
 }
 
 /// Draws it `w` by `h` in the open container.
 pub fn SourceView.draw(s: SourceView, p: kit.Palette, mut v: ui.View<SourceMsg>, w: f32, h: f32) {
     let now = v.now_ns
-    let cell = cell(mut v)
+    let cell = cell(s.source, mut v)
     let room = s.room_in(w, cell)
     let fresh: Vec<Line> = if s.room == room { [] } else { s.source.lines(room.first, room.rest) }
     if s.room != room || s.held.view != h { v.tell(.Fit { first: room.first, rest: room.rest, h }) }
     let n = if s.room == room { s.lines.len() } else { fresh.len() }
-    let all = n.to_f32() * SOURCE_LINE - s.source.tail + s.pad.top + s.pad.bottom
+    let all = n.to_f32() * s.source.line - s.source.tail + s.pad.top + s.pad.bottom
     let at = if s.scrolls { ui.engine.on_pixels(s.held.at(now)) } else { 0.0 }
     if s.scrolls && s.held.busy(now) { v.keep_moving() }
     let g = v.open_stack("source", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { clip_children: true }) })
     let words = v.open_stack("words", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { clip_children: true }) })
-    let first = (std.f32.max(0.0, at - s.pad.top) / SOURCE_LINE).to_u64()
-    let last = std.num.min(n, (std.f32.max(0.0, at - s.pad.top + h) / SOURCE_LINE).to_u64() + 1)
+    let first = (std.f32.max(0.0, at - s.pad.top) / s.source.line).to_u64()
+    let last = std.num.min(n, (std.f32.max(0.0, at - s.pad.top + h) / s.source.line).to_u64() + 1)
     for i in first..last {
         let line = if s.room == room { s.lines[i] } else { fresh[i] }
-        s.draw_line(mut v, p, line, i + 1 < n, s.pad.top - at + i.to_f32() * SOURCE_LINE, w, cell)
+        s.draw_line(mut v, p, line, i + 1 < n, s.pad.top - at + i.to_f32() * s.source.line, w, cell)
     }
     v.end(move words)
     v.describe_role(.TextArea)
@@ -180,7 +182,7 @@ priv fn SourceView.draw_line(s: SourceView, mut v: ui.View<SourceMsg>, p: kit.Pa
         if from < to || on {
             let x = left + s.source.span(line.start, from).to_f32() * cell
             let end = if on { w - s.pad.right } else { left + s.source.span(line.start, to).to_f32() * cell }
-            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y, end - x, SOURCE_LINE), fill: p.selected_text(s.focused) })
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y, end - x, s.source.line), fill: p.selected_text(s.focused) })
         }
     }
     let at = line.start
@@ -196,7 +198,7 @@ priv fn SourceView.draw_line(s: SourceView, mut v: ui.View<SourceMsg>, p: kit.Pa
             let end = from
             let b: [u8] = s.source.text
             while end < to && b[end] != '\t' { end += 1 }
-            if end > from { kit.transcript.put_text(mut v, s.source.text[from..end], x, y + s.source.baseline, w, code_font(), piece.ink.color(p)); x += s.source.span(from, end).to_f32() * cell }
+            if end > from { kit.transcript.put_text(mut v, s.source.text[from..end], x, y + s.source.baseline, w, s.source.font(), piece.ink.color(p)); x += s.source.span(from, end).to_f32() * cell }
             if end < to { x += cell * 4.0; end += 1 }
             from = end
         }

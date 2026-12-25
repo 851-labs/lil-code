@@ -1,7 +1,7 @@
 /// Code and patches as colored text in lines of one height, and where they wrap.
 namespace kit.panes
 
-@derive(Copy, Eq) pub enum Ink { Plain, Keyword, String, Number, Type, Call, Comment, Label, Added, Removed, Hunk }
+@derive(Copy, Eq) pub enum Ink { Plain, Quiet, Keyword, String, Number, Type, Call, Comment, Label, Added, Removed, Hunk }
 /// The text up to byte `end` in one color.
 @derive(Copy, Eq) struct Stretch { end: u64, ink: Ink }
 
@@ -15,6 +15,9 @@ pub struct Source {
     baseline: f32 = 17.0
     /// What the last line doesn't need: the space between lines.
     tail: f32 = 0.0
+    /// The size of its letters, and how far apart the lines are.
+    size: f32 = kit.BODY
+    line: f32 = SOURCE_LINE
 }
 
 /// One line on the screen: its bytes, and whether a wrapped line goes on in it.
@@ -35,6 +38,11 @@ pub fn Source.code(source: str, language: str) -> Source {
     Source { text: source.clone(), stretches: move out }
 }
 
+/// A line of quiet 12 point text, such as a name to copy.
+pub fn Source.label(text: str) -> Source {
+    Source { text: text.clone(), stretches: [Stretch { end: text.len(), ink: .Quiet }], baseline: 12.0, size: 12.0, line: 15.0 }
+}
+
 /// A unified diff. Its color goes by the line.
 pub fn Source.patch(patch: str) -> Source {
     let b: [u8] = patch
@@ -52,7 +60,7 @@ fn line_end(b: [u8], from: u64) -> u64 { let i = from; while i < b.len && b[i] !
 /// The colors of a code well are mixed with the label's, so that small letters stay legible.
 fn Ink.color(i: Ink, p: kit.Palette) -> ui.Color {
     let full = match i {
-        .Label => return p.label, .Added => return p.green, .Removed => return p.red, .Hunk => return p.blue
+        .Label => return p.label, .Quiet => return p.secondary, .Added => return p.green, .Removed => return p.red, .Hunk => return p.blue
         // Plain code is black or white itself, not the label color.
         .Plain => p.ink(1.0), .Keyword => p.pink, .String => p.red, .Number => p.blue, .Type => p.cyan, .Call => p.purple, .Comment => p.secondary
     }
