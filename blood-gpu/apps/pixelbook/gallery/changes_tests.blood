@@ -16,8 +16,10 @@ test "Changes Inspector shows each sample's files and slides out" {
 test "a file that was clicked takes the keyboard" {
     let d = Desk.make("changes")
     d.click("README.md, 1 additions, 0 removals")
-    assert d.scene.a11y.speak(d.scene.focused()).starts_with("README.md, ")
+    let .Changes(s) = d.s.page.sections[0].live else { return }
+    assert d.scene.focused() == s.files.list.focus_id() && s.files.list.selected() == model.existing_change().id()
     d.press(.Up)
     assert d.s.page.story.id == "changes"
-    assert d.scene.a11y.speak(d.scene.focused()).starts_with("Sources/ThreadList.swift, ")
+    let .Changes(s) = d.s.page.sections[0].live else { return }
+    assert s.files.list.selected() == model.pinned_patch().id()
 }

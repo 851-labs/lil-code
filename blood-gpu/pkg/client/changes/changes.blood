@@ -4,6 +4,7 @@
 /// let s = client.changes.State {}
 /// s.show(conversation)              // after every change in the model
 /// s.draw(p, mut v, w, h)            // over a `v.pane(…, .Inspector, …)`, at the end of the window
+/// s.draw_over(p, mut v)             // at the end of the window's root: the tooltip that is due
 /// s.on(msg, mut cmds)               // true when the reader closed it
 /// ```
 namespace client.changes
@@ -16,16 +17,16 @@ pub struct State {
     notice: str = ""
     /// The file picked in each thread, by its id.
     picked: Map<str, str> = Map.new()
+    list: kit.navigation.State = kit.navigation.State { name: "Changed files", top: 56.0 }
     patch: kit.transcript.State = kit.transcript.State {}
     /// Which file `patch` shows.
     reads: str = ""
+    tips: kit.Tips = kit.Tips {}
 }
 pub enum Msg {
-    /// A press on a file, by its id. Its row takes the keyboard, as a list of the Mac does.
-    Pick { id: str, row: ui.Id }
-    /// An arrow key on a row of the list, and where the rows are.
-    Walk { from: u64, key: ui.KeyIn, list: ui.Id }
+    List(kit.navigation.Msg)
     Patch(kit.transcript.Msg)
+    Tip(kit.TipMsg)
     Close
 }
 
@@ -35,9 +36,12 @@ const HEADING: f32 = 27.0
 const NAME_H: f32 = 47.0
 const EMPTY: str = "No changes to review"
 
-/// Shows what `c` changed. What was picked stays, unless the reader looks at an old change and the
-/// thread just made a new one.
-pub fn State.show(mut s: State, c: model.Conversation) {
+/// Whether rows of the list slide when the files change, as Settings has it.
+pub fn State.animates(mut s: State, on: bool) { s.list.still = !on }
+
+/// Shows what `c` changed, at `now` if the list may show how it gets there. What was picked stays, unless
+/// the reader looks at an old change and the thread just made a new one.
+pub fn State.show(mut s: State, c: model.Conversation, now: u64 = 0) {
     s.notice = c.review_notice.clone()
     if c.id == s.thread && c.changes == s.files { return }
     if c.id == s.thread && s.current() is .Some(k) && s.files[k].preexisting {
@@ -46,6 +50,7 @@ pub fn State.show(mut s: State, c: model.Conversation) {
     s.thread = c.id.clone()
     s.files = c.changes.clone()
     s.read()
+    s.list_files(now)
 }
 /// The files in the order they are listed: what the thread did, then what was there before it.
 fn State.order(s: State) -> Vec<u64> {
@@ -67,24 +72,37 @@ priv fn State.read(mut s: State) {
 }
 fn State.pick(mut s: State, id: str) { s.picked.insert(s.thread.clone(), id.clone()); s.read() }
 
+/// Puts the files and their headings into the list, with the current one selected.
+priv fn State.list_files(mut s: State, now: u64) {
+    let rows: Vec<kit.navigation.Item> = []
+    let order = s.order()
+    for i in 0..order.len() {
+        let f = s.files[order[i]]
+        if i == 0 || f.preexisting != s.files[order[i - 1]].preexisting {
+            let help = if f.preexisting { "Present before this thread began" } else { "Observed during the thread, regardless of author" }
+            rows.push(kit.navigation.Item { height: HEADING, tool_tip: help.clone(), ..kit.navigation.Item.heading(if f.preexisting { "before" } else { "during" }, if f.preexisting { "Pre-existing" } else { "During thread" }) })
+        }
+        let detail = "+${f.added()}  −${f.removed()}"
+        rows.push(kit.navigation.Item {
+            detail, tool_tip: "${f.path}  $detail", truncates_middle: true
+            accessibility_label: "${f.path}, ${f.added()} additions, ${f.removed()} removals"
+            ..kit.navigation.Item.new(f.id(), f.path, "doc.text")
+        })
+    }
+    let current = if s.current() is .Some(i) { s.files[i].id() } else { "" }
+    s.list.apply(move rows, current, current, now)
+}
+
 /// True when the reader closed the inspector.
 pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> bool {
     match move msg {
         .Close => return true
-        .Pick { id, row } => { s.pick(id); cmds.focus(row) }
         .Patch(m) => { let _ = cmds.scope(|move m: kit.transcript.Msg| -> Msg { .Patch(move m) }) { mut c => s.patch.on(move m, mut c) } }
-        .Walk { from, key, list } => {
-            let order = s.order()
-            let at: u64 = 0
-            for i in 0..order.len() { if order[i] == from { at = i } }
-            let to = match key { .Down => at + 1, .Up => if at > 0 { at - 1 } else { 0 }, .Home => 0, _ => order.len() - 1 }
-            if to < order.len() && to != at {
-                let id = s.files[order[to]].id()
-                s.pick(id)
-                cmds.focus(kit.row_focus(list.child("file $id"), "row"))
-                cmds.scroll(kit.row_focus(list.child("file $id"), "row"), .Reveal, true)
-            }
+        .List(m) => {
+            let event = cmds.scope(|move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut c => s.list.on(move m, mut c) }
+            if event is .Some(.Selected { id, .. }) { s.pick(id) }
         }
+        .Tip(m) => s.tips.on(move m, mut cmds) { move m => .Tip(move m) }
     }
     false
 }
@@ -97,15 +115,13 @@ pub fn State.draw_with(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h:
     if s.current() is .Some(now) { s.draw_files(now, p, mut v, w, h) } else {
         let font = ui.Font.sized(14.0, ui.FACE_REGULAR)
         let words = if s.notice.is_empty() { EMPTY.clone() } else { s.notice.clone() }
-        let shown = kit.transcript.shorten_middle(mut v, words, font, w - 28.0)
-        let wide = std.f32.ceil(v.measure_text(shown, font)) + 2.0
-        put(mut v, "empty", (w - wide) / 2.0, h / 2.0 - 12.5, wide, 18.0) { mut v => text(mut v, shown, words, font, p.secondary) }
+        let wide = std.f32.min(std.f32.ceil(v.measure_text(words, font)) + 2.0, w - 28.0)
+        put(mut v, "empty", (w - wide) / 2.0, h / 2.0 - 12.5, wide, 18.0) { mut v => text(mut v, words, words, font, p.secondary, s.tips, s.notice) }
     }
     let font = ui.Font.sized(14.0, ui.FACE_SEMIBOLD)
     let words = if s.files.is_empty() || s.notice.is_empty() { "Changes" } else { s.notice.clone() }
-    let shown = kit.transcript.shorten_middle(mut v, words, font, seen - 80.0)
     let over = v.style(ui.Style { overlay: true, pad: ui.Insets { left: 18.0, top: BAR / 2.0 - 10.5, right: 0.0, bottom: 0.0 } })
-    if seen > 76.0 { v.stack("title", ui.Box { w: .Fill, h: .Fixed(BAR), style: over }) { mut v => v.stack("words", ui.Box { w: .Fixed(seen - 76.0), h: .Fixed(18.0) }) { mut v => text(mut v, shown, words, font, p.label) } } }
+    if seen > 76.0 { v.stack("title", ui.Box { w: .Fill, h: .Fixed(BAR), style: over }) { mut v => v.stack("words", ui.Box { w: .Fixed(seen - 76.0), h: .Fixed(18.0) }) { mut v => text(mut v, words, words, font, p.label, s.tips, s.notice) } } }
     if s.closes {
         let over = v.style(ui.Style { overlay: true, pad: ui.Insets { left: w - 48.0, top: BAR / 2.0 - 18.0, right: 0.0, bottom: 0.0 } })
         v.stack("close", ui.Box { w: .Fill, h: .Fixed(BAR), style: over }) { mut v => kit.icon_button(mut v, "button", "Toggle inspector", "sidebar.right", kit.IconButton { role: .Ghost, side: 36.0, size: 15.0 }, p, .Close) }
@@ -119,57 +135,35 @@ priv fn put(mut v: ui.View<Msg>, key: str, x: f32, y: f32, w: f32, h: f32, body:
     v.stack("in", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v => body(mut v) }
     v.end(move g)
 }
-/// `words` are what a screen reader says when `shown` had to be cut.
-priv fn text(mut v: ui.View<Msg>, shown: str, words: str, font: ui.Font, ink: ui.Color) {
+/// `words` are what a screen reader says when `shown` had to be cut, and `tip` is what the pointer shows.
+priv fn text(mut v: ui.View<Msg>, shown: str, words: str, font: ui.Font, ink: ui.Color, tips: kit.Tips, tip: str) {
     v.text_box("text", shown, .Fill, .Fill, v.style(ui.Style { font, color: .Some(ink) }))
     if shown != words { v.describe_name(words) }
+    if tip == "" { return }
+    v.on_input(|move _e| -> ui.Reply<Msg> { .Pass })
+    v.skip_tab()
+    kit.tip_for(mut v, v.scope_id().child("text"), tips, tip) { move m => .Tip(move m) }
 }
 
+/// The tooltip of what is under the pointer, over the whole window.
+pub fn State.draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) { kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) } }
+
 priv fn State.draw_files(s: State, now: u64, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32) {
-    let order = s.order()
     let rows: f32 = 8.0
-    for i in 0..order.len() { rows += kit.ROW_H; if i == 0 || s.files[order[i]].preexisting != s.files[order[i - 1]].preexisting { rows += HEADING } }
+    for item in s.list.items() { rows += item.height }
     let top = BAR + 4.0 + std.f32.min(rows, std.f32.max(50.0, h * 0.35))
-    let spec = kit.scroll.Spec { over_top: BAR, edge: .Clear, pad: ui.Insets { left: 0.0, top: 4.0, right: 0.0, bottom: 8.0 } }
-    kit.scroll.area(mut v, "list", p, ui.Box { w: .Fixed(w), h: .Fixed(top) }, spec) { mut v =>
-        for i in 0..order.len() {
-            let f = s.files[order[i]]
-            if i == 0 || f.preexisting != s.files[order[i - 1]].preexisting {
-                v.stack(if f.preexisting { "before" } else { "during" }, ui.Box { h: .Fixed(HEADING), pad: ui.Insets { left: 25.0, top: 2.75, right: 0.0, bottom: 0.0 } }) { mut v => text(mut v, if f.preexisting { "Pre-existing" } else { "During thread" }, "", ui.Font.sized(kit.CAPTION, ui.FACE_SEMIBOLD), p.secondary) }
-            }
-            draw_file(p, mut v, f, order[i], order[i] == now, w)
-        }
+    put(mut v, "files", 1.0, 0.0, w - 1.0, top) { mut v =>
+        v.scope("list", |move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut v => s.list.draw(p, mut v, w - 1.0, top) }
+        kit.scroll.over_pane(mut v, "edge", BAR, s.list.above(v.now_ns), p, true)
+        for (id, words) in s.list.tips(v.now_ns) { kit.tip_for(mut v, id, s.tips, words) { move m => .Tip(move m) } }
     }
-    v.describe_name("Changed files")
-    let f = s.files[now]
     put(mut v, "rule", 0.0, top, w, 1.0) { mut v => v.rect("line", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(p.separator) }) }) }
+    let f = s.files[now]
     let font = ui.Font.sized(13.0, ui.FACE_MEDIUM)
-    put(mut v, "name", 18.0, top + 15.0, w - 36.0, 17.0) { mut v => text(mut v, kit.transcript.shorten_middle(mut v, f.path, font, w - 38.0), f.path, font, p.label) }
+    put(mut v, "name", 18.0, top + 14.5, w - 36.0, 17.0) { mut v => text(mut v, kit.transcript.shorten_middle(mut v, f.path, font, w - 38.0), f.path, font, p.label, s.tips, f.path) }
     let tall = std.f32.max(0.0, h - top - NAME_H - 18.0)
-    put(mut v, "patch", 0.0, top + NAME_H, w, tall) { mut v =>
+    put(mut v, "patch", 0.0, top + NAME_H - 0.5, w, tall) { mut v =>
         v.scope("text", |move m: kit.transcript.Msg| -> Msg { .Patch(move m) }) { mut v => s.patch.draw(p, mut v, w, tall) }
     }
     v.describe_name("File patch")
-}
-
-priv fn draw_file(p: kit.Palette, mut v: ui.View<Msg>, f: model.FileChange, index: u64, on: bool, w: f32) {
-    let detail = "+${f.added()}  −${f.removed()}"
-    // What the row leaves for its title.
-    let room = w - 78.0 - std.f32.ceil(v.measure_text(detail, ui.Font.sized(kit.CAPTION, ui.FACE_REGULAR))) - 2.0
-    let title = kit.transcript.shorten_middle(mut v, f.path, ui.Font.sized(kit.BODY, ui.FACE_REGULAR), room)
-    let list = v.scope_id()
-    let g = v.open_stack("file ${f.id()}", ui.Box { w: .Fixed(w), h: .Fixed(kit.ROW_H) })
-    kit.sidebar_row_keyed(mut v, "row", kit.Row { title, symbol: "doc.text", detail, selected: on }, w, p, .Pick { id: f.id(), row: kit.row_focus(v.scope_id(), "row") }) { mut v =>
-        v.describe_name("${f.path}, ${f.added()} additions, ${f.removed()} removals")
-        v.describe(if on { ui.SELECTED } else { 0u8 }, "")
-        if !on { v.skip_tab() }
-        v.on_input(|move e| -> ui.Reply<Msg> {
-            let plain = !e.mods.cmd && !e.mods.ctrl && !e.mods.opt
-            match move e.kind {
-                .Key { key, .. } => if plain && key is .Up | .Down | .Home | .End { .Send(.Walk { from: index, key, list }) } else { .Pass }
-                _ => .Pass
-            }
-        })
-    }
-    v.end(move g)
 }

@@ -30,11 +30,12 @@ pub fn covered<M>(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<M>) ->
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     let pane = pixelbook.examples.pane.open(s.pane, p, area, mut v, |move m: pixelbook.examples.pane.Msg| -> Msg { .Pane(move m) })
     let seen = pane.seen
-    if seen > 0.0 { v.scope("files", |move m: client.changes.Msg| -> Msg { .Files(move m) }) { mut v => s.files.draw_with(p, mut v, area.w, area.h, seen) } }
+    if seen > 0.0 { v.scope("files", |move m: client.changes.Msg| -> Msg { .Files(move m) }) { mut v => s.files.draw_with(p.on_glass(), mut v, area.w, area.h, seen) } }
     pixelbook.examples.pane.close(s.pane, move pane, p, area, mut v, |move m: pixelbook.examples.pane.Msg| -> Msg { .Pane(move m) })
 }
 
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.scope("files", |move m: client.changes.Msg| -> Msg { .Files(move m) }) { mut v => s.files.draw_over(p, mut v) }
     pixelbook.examples.pane.draw_over(s.pane, p, mut v, |move m: pixelbook.examples.pane.Msg| -> Msg { .Pane(move m) })
 }
 

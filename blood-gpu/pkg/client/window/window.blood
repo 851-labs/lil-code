@@ -96,6 +96,7 @@ pub fn Window.hush(mut w: Window) { w.slots.talk.view.hush() }
 pub fn Window.prefer(mut w: Window, moves: bool, timestamps: bool) {
     w.moves = moves
     w.sidebar.still = !moves
+    w.slots.files.animates(moves)
     w.sidebar.show_timestamps(timestamps, w.work.app)
 }
 /// Whether the window shows a new conversation.
