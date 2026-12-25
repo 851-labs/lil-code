@@ -486,14 +486,14 @@ fn bar_hover<Msg>(mut w: ui.Scene<Msg>, x: f32, y: f32) -> bool {
 }
 
 @budget(max_heap_allocs: 0)
-priv fn along(axis: ScrollAxis, r: ui.Rect, x: f32, y: f32) -> (f32, f32) { if axis is .Y { (y - r.y, r.h) } else { (x - r.x, r.w) } }
+priv fn bar_spot(axis: ScrollAxis, r: ui.Rect, x: f32, y: f32) -> (f32, f32) { if axis is .Y { (y - r.y, r.h) } else { (x - r.x, r.w) } }
 
 /// Presses the knob to drag it, or the track to page toward the pointer.
 @budget(max_heap_allocs: 0)
 fn bar_down<Msg>(mut w: ui.Scene<Msg>, x: f32, y: f32) -> bool {
     let .Some((id, axis)) = bar_under(w, x, y) else { return false }
     let (.Some(zone), .Some((most, view))) = (shown_zone(w, id, axis), reach(w, id, axis)) else { return false }
-    let (spot, len) = along(axis, bar_track(zone, axis, BAR_WIDE), x, y)
+    let (spot, len) = bar_spot(axis, bar_track(zone, axis, BAR_WIDE), x, y)
     let at = w.eph.roll_of(id, axis).at(w.now_ns).x
     let (from, size) = knob(len, view, view + most, at, bar_min(w))
     w.eph.last_scroll = id
@@ -518,7 +518,7 @@ fn bar_min<Msg>(w: ui.Scene<Msg>) -> f32 { if w.eph.legacy_bars { BAR_MIN_LEGACY
 fn drag_bar<Msg>(mut w: ui.Scene<Msg>, x: f32, y: f32) -> bool {
     let .Some(g) = w.eph.bar_grab else { return false }
     let (.Some(zone), .Some((most, view))) = (shown_zone(w, g.id, g.axis), reach(w, g.id, g.axis)) else { return false }
-    let (spot, len) = along(g.axis, bar_track(zone, g.axis, BAR_WIDE), x, y)
+    let (spot, len) = bar_spot(g.axis, bar_track(zone, g.axis, BAR_WIDE), x, y)
     roll_to(mut w, g.id, g.axis, .Rest { at: knob_offset(len, view, view + most, spot - g.grip, bar_min(w)) })
 }
 
@@ -540,7 +540,7 @@ fn bar_move<Msg>(mut w: ui.Scene<Msg>, x: f32, y: f32) -> bool {
     let .Some(g) = w.eph.bar_grab else { return false }
     if g.paging {
         if shown_zone(w, g.id, g.axis) is .Some(zone) {
-            let (spot, _) = along(g.axis, bar_track(zone, g.axis, BAR_WIDE), x, y)
+            let (spot, _) = bar_spot(g.axis, bar_track(zone, g.axis, BAR_WIDE), x, y)
             w.eph.bar_grab = .Some(BarGrab { spot, ..g })
         }
     } else { let _ = drag_bar(mut w, x, y) }

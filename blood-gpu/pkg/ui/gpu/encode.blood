@@ -532,6 +532,10 @@ struct LayerBand {
 pub struct DrawBands {
     ink: LookInk
     base: LayerBand = LayerBand {}
+    /// What flies above the base layer has the upper half of its bands. `up` picks it for the row
+    /// being encoded.
+    raised: LayerBand = LayerBand { band: 128u32 }
+    up: bool = false
     ov: LayerBand = LayerBand {}
     img_cur: u64 = 0u64
     icon_cur: u64 = 0u64
@@ -628,7 +632,7 @@ fn LayerBand.place(mut lb: LayerBand, rank: u8, x0: f32, y0: f32, x1: f32, y1: f
 @inline(always)
 @budget(max_heap_allocs: 0)
 pub fn band_current(bands: DrawBands, overlay: bool) -> u32 {
-    if overlay { bands.ov.band } else { bands.base.band }
+    if overlay { bands.ov.band } else if bands.up { bands.raised.band } else { bands.base.band }
 }
 
 @inline
@@ -637,6 +641,8 @@ pub fn band_place_aabb(mut bands: DrawBands, overlay: bool, rank: u8, x0: f32, y
     let (cx0, cy0, cx1, cy1) = clip_aabb(x0, y0, x1, y1, clip)
     if overlay {
         LayerBand.place(mut bands.ov, rank, cx0, cy0, cx1, cy1)
+    } else if bands.up {
+        LayerBand.place(mut bands.raised, rank, cx0, cy0, cx1, cy1)
     } else {
         LayerBand.place(mut bands.base, rank, cx0, cy0, cx1, cy1)
     }
@@ -892,7 +898,8 @@ priv fn emit_surface(shown: ui.engine.Shown, theme: ui.tokens.Theme, i: u64, is_
     // Zero-area or NaN bounds paint nothing (prevents 1 px squircle AA hairlines and bogus band/glass bits).
     if !(at.w > 0.0 && at.h > 0.0) { return false }
     let focus = shown.focus_anchor.to_u64() == i
-    if !touches_clip(at, clip, quad_reach(shown.style[i], focus)) { return false }
+    let lift = shown.lift_at(i)
+    if !touches_clip(at, clip, quad_reach(shown.style[i], focus) + (if lift > 0.0 { LIFT_REACH } else { 0.0 })) { return false }
     let clear = ui.Color.clear()
     let overlay = shown.style[i].overlay
     let frost: f32 = shown.style[i].frost * alpha
@@ -900,11 +907,19 @@ priv fn emit_surface(shown: ui.engine.Shown, theme: ui.tokens.Theme, i: u64, is_
     let vibrancy = shown.style[i].vibrancy
     let border_w = ui.nonneg_f32(shown.style[i].border_w)
     let shadow_alpha = ui.clamp01(ui.nonneg_f32(shown.style[i].shadow_alpha))
+    let shadow_blur = shown.style[i].shadow_blur
+    let shadow_dy = shown.style[i].shadow_dy
+    if lift > 0.0 && shown.style[i].lift * lift > shadow_alpha {
+        shadow_alpha = shown.style[i].lift * lift
+        shadow_blur = LIFT_BLUR
+        shadow_dy = LIFT_DROP
+    }
     let draw_focus = focus
     let has_body = true
     let fill = clear
     if !vibrancy && shown.style[i].gradient is .None {
         fill = resolve_quad_fill(shown.style[i], is_btn, state, theme)
+        if lift > 0.0 && shown.style[i].lift_bg is .Some(top) { fill = fill.mix_srgb(top, lift) }
         if !(frost > 0.0) && !keep_clear && !is_glass && !(fill.a > 0.0) && !(border_w > 0.0) && !(shadow_alpha > 0.0) {
             has_body = false
             if !draw_focus { return false }
@@ -914,6 +929,7 @@ priv fn emit_surface(shown: ui.engine.Shown, theme: ui.tokens.Theme, i: u64, is_
     let eff_radius: f32 = eff_radii[0u64]
     let asym = shown.style[i].radii is .Some(_)
     let reach = surface_reach(shown.style[i], at, alpha, if draw_focus { .On } else { .Off }, if has_body { .Present } else { .Absent })
+    if lift > 0.0 && has_body { reach = reach.inset(-LIFT_REACH) }
     let flags: u32 = (if eff_squircle { ui.engine.QUAD_SQUIRCLE } else { 0u32 })
         | quad_band_flags(mut bands, overlay, reach, clip, alpha > 0.0)
     if draw_focus {
@@ -962,7 +978,7 @@ priv fn emit_surface(shown: ui.engine.Shown, theme: ui.tokens.Theme, i: u64, is_
             .None => if border_w > 0.0 { theme_palette(theme).border } else { clear }
         }
         let q = if !is_glass {
-            ui.engine.quad(at, clip, ui.engine.QUAD_RECT, flags, eff_radius, border_w, fill, b_col, shown.style[i].shadow_blur, shown.style[i].shadow_dy, shadow_alpha, alpha)
+            ui.engine.quad(at, clip, ui.engine.QUAD_RECT, flags, eff_radius, border_w, fill, b_col, shadow_blur, shadow_dy, shadow_alpha, alpha)
         } else {
             let kind: u32 = if shown.style[i].glass is ui.Glass.Pill { ui.engine.QUAD_GLASS_PILL } else { ui.engine.QUAD_GLASS }
             let rim_ink = if state_border is .Some(_) || border_w > 0.0 { b_col } else { ui.Color.srgb(255u8, 255u8, 255u8, 0.16) }
@@ -1171,6 +1187,7 @@ priv fn emit_sidecars_before(decl: ui.engine.Decl, shown: ui.engine.Shown, theme
         }
         if next >= limit_node { break }
         let step = next + 1u64
+        bands.up = shown.is_raised(next)
         emit_tris_before(shown, step, mut bands, mut fb)
         emit_images_before(decl, shown, step, mut bands, mut fb)
         emit_strokes_before(shown, step, mut bands, mut fb)
@@ -1214,6 +1231,7 @@ priv fn encode_rows(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.toke
         if !has_surface && !is_run { continue }
         let state: u8 = if live { paint_state(shown.state[i], shown.focus_visible) } else { 0u8 }
         emit_sidecars_before(decl, shown, theme, gctx, i, mut bands, mut fb)
+        bands.up = shown.is_raised(i)
         let at = shown.presented[i]
         let clip = safe_clip(shown.clip[i])
         let clip_r = shown.clip_radii_at(i)
@@ -1288,7 +1306,18 @@ priv fn encode_rows(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.toke
             } else {
                 ghost_ft.byte_len
             }
-            let run = ui.engine.text_run(run_tr, run_clip, run_at, run_len, size_pt, face, align, rgba[0u64], rgba[1u64], rgba[2u64], rgba[3u64])
+            // Text rests on whole pixels and is drawn as far from there as its box has moved.
+            let rest = shown.rest_at(i)
+            let gone = at.x != rest[0u64] || at.y != rest[1u64]
+            let lie_tr = if gone {
+                let still = ui.Rect { x: rest[0u64], y: rest[1u64], w: at.w, h: at.h }
+                let box = if is_btn {
+                    if is_ml_field { editor_text_rect_in(still, pad, shown.cell_medium) }
+                    else { button_text_rect_in(still, pad, shown.cell_medium) }
+                } else { inset_rect(still, pad) }
+                ui.Rect { x: box.x, y: box.y, w: run_tr.w, h: run_tr.h }
+            } else { run_tr }
+            let run = ui.engine.text_run(lie_tr, run_clip, run_at, run_len, size_pt, face, align, rgba[0u64], rgba[1u64], rgba[2u64], rgba[3u64])
             if live {
                 // Culled and empty text still owns its position in the sparse list.
                 while slide < decl.slides.len() && decl.slides[slide].node.to_u64() < i { slide += 1 }
@@ -1311,6 +1340,7 @@ priv fn encode_rows(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.toke
                 if ghost_ft.slide_fade_y != 0.0 { run.fade_y = ghost_ft.slide_fade_y }
             }
             let sh = std.simd.f32x2.to_array(run.shift)
+            if gone { run = run.shifted(sh[0u64] + run_tr.x - lie_tr.x, sh[1u64] + run_tr.y - lie_tr.y, 0.0) }
             let shifted_tr = ui.Rect.new(run_tr.x + sh[0u64], run_tr.y + sh[1u64], run_tr.w, run_tr.h)
             let run_band: u32 = if rgba[3u64] > 0u8 && shifted_tr.w > 0.0 && shifted_tr.h > 0.0 {
                 band_place_rect(mut bands, overlay, RANK_GLYPH, shifted_tr, run_clip)
@@ -1339,6 +1369,7 @@ fn encode_through(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.tokens
             if cur.row < i { encode_rows(decl, shown, theme, gctx, cur.row, i, mut cur.slide, mut cur.field_slide, mut bands, mut fb) }
             let at = shown.presented[i]
             emit_sidecars_before(decl, shown, theme, gctx, i, mut bands, mut fb)
+            bands.up = shown.is_raised(i)
             if at.w > 0.0 && at.h > 0.0 && emit_surface(shown, theme, i, false, true, at, safe_clip(shown.clip[i]), shown.clip_radii_at(i), shown.alpha[i], mut bands, mut fb, paint_state(shown.state[i], shown.focus_visible)) {
                 record_live(mut fb, item, shown)
             }
@@ -1425,6 +1456,7 @@ pub fn encode_gpu(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.tokens
         }
         if cur.row <= target { encode_through(decl, shown, theme, gctx, target + 1, mut cur, mut bands, mut fb) }
         emit_sidecars_before(decl, shown, theme, gctx, target, mut bands, mut fb)
+        bands.up = shown.is_raised(target)
         while pi < decl.paints.len() && decl.paints[pi].node.to_u64() == target {
             emit_paint_rect(decl.paints[pi].mark, target, shown, false, mut bands, mut fb)
             pi += 1

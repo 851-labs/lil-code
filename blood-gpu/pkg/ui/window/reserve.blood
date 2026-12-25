@@ -161,6 +161,12 @@ pub fn reserve_shown(mut s: ui.engine.Shown, cap: u64) {
     grow_vec(mut s.presented, rows)
     grow_vec(mut s.clip, rows)
     grow_vec(mut s.clip_radii, rows)
+    grow_vec(mut s.rest, rows)
+    grow_vec(mut s.parent, rows)
+    grow_vec(mut s.end, rows)
+    grow_vec(mut s.raised, rows)
+    grow_vec(mut s.lift, rows)
+    grow_vec(mut s.folds, cap)
     grow_vec(mut s.alpha, rows)
     grow_vec(mut s.state, rows)
     grow_vec(mut s.style, rows)
@@ -452,12 +458,13 @@ pub fn ensure_track_capacity(
         }
         if !t.morph.pending {
             if prev.tags.len() > 0u64 && d.shares.len() > 0u64 {
-                add = ui.sat_add_u64(add, d.shares.len())
+                // Shared, or the box, alpha and surface of one that also moves its size.
+                add = ui.sat_add_u64(add, d.shares.len() * 11u64)
             }
             let any_style_motion = false
             for si in 0u64..d.styles.len() {
                 let st = d.styles[si]
-                if !(st.transition is .Snap) && (st.animate || st.transition is .Curve(_) || st.fade_enter || st.enter_dy != 0.0) {
+                if !(st.transition is .Snap) && (st.animate || st.transition is .Curve(_) || st.fade_enter || st.enter_dy != 0.0 || st.fold) {
                     any_style_motion = true
                     break
                 }
@@ -469,9 +476,11 @@ pub fn ensure_track_capacity(
                         if st.animate || st.transition is .Curve(_) {
                             // X, Y, Alpha, Radius, Border, Red, Green, Blue, FillAlpha.
                             add = ui.sat_add_u64(add, 9u64)
+                            if !(st.resize is .None) || st.fold { add = ui.sat_add_u64(add, 2u64) }
                         } else {
                             if st.fade_enter { add = ui.sat_add_u64(add, 1u64) }
                             if st.enter_dy != 0.0 { add = ui.sat_add_u64(add, 1u64) }
+                            if st.fold { add = ui.sat_add_u64(add, 3u64) }
                         }
                     }
                 }
@@ -492,7 +501,7 @@ pub fn ensure_track_capacity(
             }
         }
         if !(t.pref is ui.MotionPref.Instant) {
-            add = ui.sat_add_u64(add, prev.fade_exit_count)
+            add = ui.sat_add_u64(add, prev.fade_exit_count + prev.fold_count * 2u64)
         }
     }
     let need = ui.sat_add_u64(cur, add)

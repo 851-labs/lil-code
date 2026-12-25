@@ -331,6 +331,10 @@ pub enum Transition {
     Curve(ui.motion.Spring)
 }
 
+/// The sides of a drawn box that move on its spring.
+@derive(Eq, Hash, Copy)
+pub enum Resize { None, Width, Height, Both }
+
 /// Visual, padding, clip, motion, and typography style of a declared node; `Decl.styles[0]` is `Style.plain()`.
 @derive(Eq, Hash, Copy)
 pub struct Style {
@@ -409,6 +413,23 @@ pub struct Style {
     /// Draw keyboard focus around this shape instead of the larger action box.
     focus_for: ui.Id = ui.NO_KEY
     enter_dy: f32 = 0.0
+    /// Which sides of the drawn box ride the node's spring when a message changes its size. The
+    /// content is laid out at its new size at once and shows through the box. Needs `animate`. A box marked
+    /// with `View.shared` does so only when it moves from one holder of the tag to another.
+    resize: ui.Resize = ui.Resize.None
+    /// In a row or column that was already there, opens from nothing between its neighbours and
+    /// closes up between them when it goes. Set it with `animate` on every row that has to make
+    /// room. Implies `fade_exit`; without geometry motion the row just appears and goes.
+    fold: bool = false
+    /// Seconds before a new node starts to fade in or rise. Any value also makes it enter inside a
+    /// container that is itself new, for a staggered reveal.
+    enter_after: f32 = 0.0
+    /// How strong a shadow it has in the air, from 0 to 1. Above 0, a box flying to a new holder of
+    /// its `View.shared` tag, and a `fold` row that jumps past others, is drawn over the rest of its
+    /// layer until it lands. Needs `animate`.
+    lift: f32 = 0.0
+    /// Its fill at the top of its flight. Without one it keeps its own.
+    lift_bg: Option<ui.Color> = .None
     vibrancy: bool = false
     /// Clips descendants, local group marks, canvas strokes, and attached triangles to the
     /// presented bounds inset inward by `nonneg_f32(border_w)` with concentric radii.
@@ -1200,6 +1221,19 @@ pub struct Shown {
     clip: Vec<ui.Rect>
     /// Accumulated per-corner clip radii `[tl, tr, br, bl]` in points, parallel to `clip`.
     clip_radii: Vec<[f32; 4]> = []
+    /// Where each live row would be with nothing moving. Text keeps its resting pixels and is
+    /// drawn `presented - rest` away, so it glides by fractions and lands without a step.
+    rest: Vec<[f32; 2]> = []
+    /// Each live row's container and the row after its last descendant.
+    parent: Vec<u32> = []
+    end: Vec<u32> = []
+    /// The rows drawn over the rest of their layer, and how far up each is.
+    raised: Vec<bool> = []
+    lift: Vec<f32> = []
+    /// The ghosts that move, and the time this frame shows.
+    folds: Vec<ui.engine.Fold> = []
+    fold_count: u64 = 0u64
+    at_ns: u64 = 0u64
     alpha: Vec<f32>
     state: Vec<u8>
     /// Each row's sampled `Style`, the ghost's copy of the surface it fades.
@@ -1278,6 +1312,12 @@ pub fn Shown.new(cap: u64) -> ui.engine.Shown {
         presented: Vec.with_capacity<ui.Rect>(rows_cap)
         clip: Vec.with_capacity<ui.Rect>(rows_cap)
         clip_radii: Vec.with_capacity<[f32; 4]>(rows_cap)
+        rest: Vec.with_capacity<[f32; 2]>(rows_cap)
+        parent: Vec.with_capacity<u32>(rows_cap)
+        end: Vec.with_capacity<u32>(rows_cap)
+        raised: Vec.with_capacity<bool>(rows_cap)
+        lift: Vec.with_capacity<f32>(rows_cap)
+        folds: Vec.with_capacity<ui.engine.Fold>(cap)
         alpha: Vec.with_capacity<f32>(rows_cap)
         state: Vec.with_capacity<u8>(rows_cap)
         style: Vec.with_capacity<ui.Style>(rows_cap)
@@ -1305,6 +1345,14 @@ pub fn Shown.clear(mut s: ui.engine.Shown) {
     s.presented.clear()
     s.clip.clear()
     s.clip_radii.clear()
+    s.rest.clear()
+    s.parent.clear()
+    s.end.clear()
+    s.raised.clear()
+    s.lift.clear()
+    s.folds.clear()
+    s.fold_count = 0u64
+    s.at_ns = 0u64
     s.alpha.clear()
     s.state.clear()
     s.style.clear()
@@ -1350,6 +1398,13 @@ pub fn Shown.push_fade_bytes(mut s: ui.engine.Shown, src: [u8], at: u64, len: u6
     if off > max_u32 || len > max_u32 - off { return .None }
     s.fade_bytes.push_bytes(src[at..at + len])
     .Some(off.to_u32())
+}
+
+/// Where row `i` would be with nothing moving.
+@inline(always)
+@budget(max_heap_allocs: 0)
+fn Shown.rest_at(s: ui.engine.Shown, i: u64) -> [f32; 2] {
+    if i < s.rest.len() { s.rest[i] } else { [s.presented[i].x, s.presented[i].y] }
 }
 
 /// Returns row `i`'s accumulated per-corner clip radii, or zeros when omitted by a test fixture.

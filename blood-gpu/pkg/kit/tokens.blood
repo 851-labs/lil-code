@@ -191,25 +191,3 @@ pub const RADIUS_COMPOSER: f32 = 24.0
 
 /// The corner of something `inset` points inside a corner of `outer`, so the two curves run in parallel.
 pub fn inner_radius(outer: f32, inset: f32) -> f32 { if outer > inset { outer - inset } else { 0.0 } }
-
-// Motion
-
-/// A `CASpringAnimation` of mass 1 in the engine's terms.
-pub fn ca_spring(stiffness: f32, damping: f32) -> ui.motion.Spring {
-    let w = stiffness.sqrt()
-    let zeta = damping / (2.0 * w)
-    ui.motion.Spring { duration: ui.motion.TAU / w, bounce: if zeta <= 1.0 { 1.0 - zeta } else { 1.0 / zeta - 1.0 } }
-}
-
-/// A capsule that rises under a press and springs back: stiffness 540, damping 34 and 24.
-pub const LIFT: ui.motion.Token = ui.motion.Token {
-    enter: ui.motion.Spring { duration: 0.2704, bounce: 0.2684 }, exit: ui.motion.Spring { duration: 0.2704, bounce: 0.4836 }
-}
-/// Rows opening, closing and making room.
-pub const ROWS: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.32, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.28, bounce: 0.0 } }
-/// The sidebar and the inspector.
-pub const PANES: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.38, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.32, bounce: 0.0 } }
-/// A menu or palette arriving, and leaving faster.
-pub const POPOVER: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.3, bounce: 0.15 }, exit: ui.motion.Spring { duration: 0.2, bounce: 0.0 } }
-/// Highlights: at once under the pointer, a short fade when it leaves.
-pub const HIGHLIGHT: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.08, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.2, bounce: 0.0 } }

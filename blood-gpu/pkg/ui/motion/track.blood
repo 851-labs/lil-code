@@ -432,6 +432,15 @@ fn Track.aim(mut t: Track, target: f32, token: Token, pref: ui.MotionPref, now_n
     t.retarget(goal, curve, now_ns, (span * 0.001).min(0.01))
 }
 
+/// `Track.aim` for a number just let go at `x` and moving at `v`.
+@budget(max_heap_allocs: 0)
+fn Track.throw(mut t: Track, x: f32, v: f32, target: f32, token: Token, pref: ui.MotionPref, now_ns: u64) {
+    let goal = finite_or(target, x)
+    let curve = Curve.resolve(.Spring(if goal > x { token.enter } else { token.exit }), pref, .Geometry, .None)
+    let span = std.num.max<f32>((goal - x).abs(), v.abs() * 0.05)
+    t.start_from(Pose { x, v }, goal, curve, now_ns, (span * 0.001).min(0.01))
+}
+
 /// Starts `t` at `now_ns` if it started at time zero, before the host's clock was known.
 @budget(max_heap_allocs: 0)
 fn Track.rebase(mut t: Track, now_ns: u64) {

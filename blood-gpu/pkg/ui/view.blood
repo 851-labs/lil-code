@@ -2586,6 +2586,9 @@ pub fn View.style<Msg>(mut v: ui.View<Msg>, s: ui.Style) -> ui.StyleId {
         hover_opacity: match s.hover_opacity { .Some(a) => .Some(ui.clamp01(a)), .None => .None }
         pressed_opacity: match s.pressed_opacity { .Some(a) => .Some(ui.clamp01(a)), .None => .None }
         opacity_window: s.opacity_window.normalize()
+        fade_exit: s.fade_exit || s.fold
+        enter_after: ui.nonneg_f32(s.enter_after)
+        lift: ui.clamp01(s.lift)
         ..s
     }
     let slot = v.decl.intern_style(ui.engine.NO_SLOT, clean)
@@ -2619,6 +2622,15 @@ pub fn View.spring<Msg>(mut v: ui.View<Msg>, name: str, target: f32, token: ui.m
     v.memo.recording = .None
     v.memo_poisoned = true
     v.springs.at(scope_id(v).child(name), target, token, v.now_ns)
+}
+
+/// `View.spring` for a number a hand can take hold of, such as the width of a panel. While `held`
+/// is there the number is exactly that. When it goes, the number leaves for `target` from the
+/// hand's last place at the hand's speed, or from rest if the hand had stopped.
+pub fn View.spring_held<Msg>(mut v: ui.View<Msg>, name: str, target: f32, held: Option<f32>, token: ui.motion.Token) -> f32 {
+    v.memo.recording = .None
+    v.memo_poisoned = true
+    v.springs.at_held(scope_id(v).child(name), target, held, token, v.now_ns)
 }
 
 /// Interpolate the fixed width and/or height of the target node (open container, just-closed
