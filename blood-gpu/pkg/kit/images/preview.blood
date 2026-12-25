@@ -18,7 +18,7 @@ pub fn preview<Msg>(mut v: ui.View<Msg>, i: Image, size: ui.Size, p: kit.Palette
             v.text("name", i.name, v.style(ui.Style { color: .Some(p.label), font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD) }))
         }
         v.row("done place", ui.Box { justify: .End, pad: ui.Insets { left: 0.0, top: 12.0, right: 14.0, bottom: 0.0 } }) { mut v =>
-            kit.button(mut v, "done", "Done", kit.Button { role: .Primary, size: .Large }, p, move done)
+            kit.sized_button(mut v, "done", "Done", ui.Size { w: 76.0, h: 28.0 }, kit.Text.Body.font(), kit.Use {}, p, move done)
         }
         v.col("image place", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), align: .Center, justify: .Center, pad: ui.Insets { left: EDGE, top: HEAD, right: EDGE, bottom: EDGE } }) { mut v =>
             if i.look is .Ready {
@@ -42,18 +42,19 @@ fn detail(i: Image, fit: ui.Size) -> ui.Size {
 /// Send the keyboard to "Done" as it opens, `cmds.focus(preview_done(...))`, and back to the tile afterwards.
 pub fn preview_sheet<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, i: Image, window: ui.Size, p: kit.Palette, move done: Msg) {
     let size = preview_size(window)
-    let veil = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x000000, if p.dark { 0.35 } else { 0.18 })), overlay: true, fade_enter: true, fade_exit: true })
+    let veil = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x000000, 0.2)), overlay: true, fade_enter: true, fade_exit: true })
     v.col(key, ui.Box { h: .Fill, align: .Center, justify: .Center, style: veil }) { mut v =>
         v.describe_dialog()
         v.describe_name(i.name)
         v.key(.Escape, ui.Mods {}, done.clone())
         let face = v.style(ui.Style {
-            radius: SHEET_RADIUS, squircle: true, bg: .Some(p.window), border: .Some(p.separator), border_w: 0.5, clip_children: true
-            shadow_blur: 40.0, shadow_dy: 14.0, shadow_alpha: 0.35, enter_dy: if p.reduce_motion { 0.0 } else { 10.0 }, transition: .Curve(kit.FADE)
+            radius: SHEET_RADIUS, bg: .Some(p.window), border: if p.dark { .Some(p.separator) } else { .None }, border_w: if p.dark { 0.5 } else { 0.0 }, clip_children: true
+            shadow_blur: 34.0, shadow_dy: 12.0, shadow_alpha: 0.3, enter_dy: if p.reduce_motion { 0.0 } else { 10.0 }, transition: .Curve(kit.FADE)
         })
         v.stack("panel", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: face }) { mut v => preview(mut v, i, size, p, move done) }
     }
 }
+// The dimming, the corners and the shadow are measured from a sheet of AppKit's on macOS 27.
 const SHEET_RADIUS: f32 = 16.0
 
 /// The "Done" button of the `preview_sheet` called `key` in the container `parent`.

@@ -50,8 +50,10 @@ fn face<Msg>(mut v: ui.View<Msg>, i: Image, w: f32, h: f32, radius: f32, dim: f3
                 v.picture("picture", ui.Size { w, h }, ui.Picture { name: i.source.clone() }, fade)
             }
             .Loading => middle(mut v, w, h, 16.0) { mut v => kit.spinner(mut v, "spinner", "Loading", 16.0, p) }
-            .Missing => middle(mut v, w, h, 20.0) { mut v => v.system_symbol("photo", "photo", 20.0, 15.0, ui.SYMBOL_REGULAR, .Color { color: kit.black(1.0) }) } // Black in dark mode too, as in Swift.
+            .Missing => middle(mut v, w, h, 26.0) { mut v => v.system_symbol("photo", "photo", 26.0, 14.5, ui.SYMBOL_REGULAR, .Color { color: kit.black(1.0) }) } // Black in dark mode too, as in Swift.
         }
+        // As in Swift the image starts half a point in, and the edge lies half on the page.
+        v.rect("page edge", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { radius, border: .Some(p.content), border_w: 0.5 }) })
         v.rect("edge", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { radius, border: .Some(p.separator), border_w: 1.0 }) })
     }
     v.decorative()
@@ -80,7 +82,7 @@ fn thumbnail_with<Msg>(mut v: ui.View<Msg>, key: str, i: Image, w: f32, h: f32, 
         more(mut v)
     }
 }
-pub const THUMB_RADIUS: f32 = 10.0
+pub const THUMB_RADIUS: f32 = 10.5
 
 test "The samples match the ones in Swift" {
     let lakes = sample_landscapes()

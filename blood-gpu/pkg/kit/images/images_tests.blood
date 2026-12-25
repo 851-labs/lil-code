@@ -1,0 +1,56 @@
+/// A strip and the preview it opens, used with the keyboard alone.
+namespace kit.images_tests
+
+priv enum Msg { Strip(kit.images.StripMsg), Done }
+priv struct App { open: Option<(u64, ui.Id)> = .None }
+priv struct Bench { app: App = App {}, w: ui.Scene<Msg>, sh: ui.FakeShell = ui.FakeShell {}, now: u64 = 1_000_000_000 }
+
+priv fn images() -> Vec<kit.images.Image> {
+    let all = kit.images.sample_landscapes()
+    all[1].look = .Missing
+    move all
+}
+priv fn draw(a: App, mut v: ui.View<Msg>) {
+    v.stack("root", ui.Box { h: .Fill }) { mut v =>
+        kit.images.strip(mut v, "strip", images(), 400.0, kit.palette(false)) { m => .Strip(m) }
+        if a.open is .Some((i, _)) { kit.images.preview_sheet(mut v, "sheet", images()[i], ui.Size { w: 900.0, h: 700.0 }, kit.palette(false), .Done) }
+    }
+}
+priv fn on(mut a: App, move msg: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg {
+        .Strip(.Open { index, tile }) => { a.open = .Some((index, tile)); c.focus(kit.images.preview_done(ui.key("root"), "sheet")) }
+        .Strip(.Walk { tile }) => kit.images.walk(mut c, tile)
+        .Done => { if a.open is .Some((_, tile)) { c.focus(tile) }; a.open = .None }
+    }
+    move c
+}
+priv fn Bench.send(mut b: Bench, i: ui.Input) {
+    b.w.input_with(mut b.app, i, draw, on)
+    // The sheet fades in, and takes the keyboard once it shows.
+    for _ in 0..20 {
+        let _ = b.w.step_with(b.app, mut b.sh, ui.OutlineText {}, draw)
+        b.now += 50_000_000
+        b.w.input_with(mut b.app, .Tick { now_ns: b.now }, draw, on)
+    }
+}
+priv fn Bench.shown(b: Bench) -> u64 { match b.app.open { .Some((i, _)) => i, .None => 999 } }
+
+test "Keys walk a strip, open the preview and come back to the same tile" {
+    let b = Bench { w: ui.Scene.open<Msg>(4096, 900.0, 700.0) }
+    b.send(.Tick { now_ns: b.now })
+    b.send(.Key { key: .Tab })
+    b.send(.Key { key: .Enter })
+    assert b.shown() == 0
+    b.send(.Key { key: .Escape })
+    assert b.shown() == 999
+    b.send(.Key { key: .End })
+    b.send(.Key { key: .Left })
+    b.send(.Key { key: .Enter })
+    assert b.shown() == 46
+    // "Done" has the keyboard, and gives it back.
+    b.send(.Key { key: .Enter })
+    assert b.shown() == 999
+    b.send(.Key { key: .Home })
+    b.send(.Key { key: .Enter })
+    assert b.shown() == 0
+}
