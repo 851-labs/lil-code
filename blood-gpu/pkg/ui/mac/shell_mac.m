@@ -2566,6 +2566,8 @@ uint64_t blood_ui_set_visible(uint64_t host, uint64_t visible) {
             [s->window makeKeyWindow];
         } else if (getenv("LIL_BACKGROUND")) {
             // For captures: behind every other window, without taking the keyboard.
+            // Without the opening zoom, which a picture could catch halfway.
+            s->window.animationBehavior = NSWindowAnimationBehaviorNone;
             [s->window orderBack:nil];
         } else {
             [s->window makeKeyAndOrderFront:nil];
