@@ -1286,7 +1286,18 @@ priv fn encode_rows(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.toke
             } else {
                 ghost_ft.byte_len
             }
-            let run = ui.engine.text_run(run_tr, run_clip, run_at, run_len, size_pt, face, align, rgba[0u64], rgba[1u64], rgba[2u64], rgba[3u64])
+            // Text rests on whole pixels and is drawn as far from there as its box has moved.
+            let rest = shown.rest_at(i)
+            let gone = at.x != rest[0u64] || at.y != rest[1u64]
+            let lie_tr = if gone {
+                let still = ui.Rect { x: rest[0u64], y: rest[1u64], w: at.w, h: at.h }
+                let box = if is_btn {
+                    if is_ml_field { editor_text_rect_in(still, pad, shown.cell_medium) }
+                    else { button_text_rect_in(still, pad, shown.cell_medium) }
+                } else { inset_rect(still, pad) }
+                ui.Rect { x: box.x, y: box.y, w: run_tr.w, h: run_tr.h }
+            } else { run_tr }
+            let run = ui.engine.text_run(lie_tr, run_clip, run_at, run_len, size_pt, face, align, rgba[0u64], rgba[1u64], rgba[2u64], rgba[3u64])
             if live {
                 // Culled and empty text still owns its position in the sparse list.
                 while slide < decl.slides.len() && decl.slides[slide].node.to_u64() < i { slide += 1 }
@@ -1309,6 +1320,7 @@ priv fn encode_rows(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.toke
                 if ghost_ft.slide_fade_y != 0.0 { run.fade_y = ghost_ft.slide_fade_y }
             }
             let sh = std.simd.f32x2.to_array(run.shift)
+            if gone { run = run.shifted(sh[0u64] + run_tr.x - lie_tr.x, sh[1u64] + run_tr.y - lie_tr.y, 0.0) }
             let shifted_tr = ui.Rect.new(run_tr.x + sh[0u64], run_tr.y + sh[1u64], run_tr.w, run_tr.h)
             let run_band: u32 = if rgba[3u64] > 0u8 && shifted_tr.w > 0.0 && shifted_tr.h > 0.0 {
                 band_place_rect(mut bands, overlay, RANK_GLYPH, shifted_tr, run_clip)

@@ -178,6 +178,8 @@ priv struct ParentCache {
     end: u32 = 0u32
     dx: f32 = 0.0
     dy: f32 = 0.0
+    rx: f32 = 0.0
+    ry: f32 = 0.0
     alpha: f32 = 1.0
     clip: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
     radii: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
@@ -364,12 +366,14 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
     if animate { ui.engine.start_tracks(decl, laid, prev, mut motion, t_ns) }
     else { motion.revive_returning(decl, prev) }
     shown.clear()
+    shown.at_ns = t_ns
     shown.cell_medium = laid.is_cell_medium()
     let show_focus = focus_is_visible(decl, eph)
     shown.focus_visible = show_focus
     if n > 0u64 { shown.style.reserve(n) }
     let restoring = motion.morph.pending && !(motion.pref is .Instant)
-    let tracked = motion.items.len() != 0 || restoring
+    let seeded = animate && motion.seeds.len() != 0u64
+    let tracked = motion.items.len() != 0 || restoring || seeded
     let any_overlay = decl.has_overlay
     let p_stack: [ParentCache; 32] = [ParentCache {}; 32]
     let p_sp: u64 = 0u64
@@ -387,6 +391,9 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
         }
         let p_dx: f32 = 0.0
         let p_dy: f32 = 0.0
+        // The same offset with nothing moving, worked out the same way so it rounds the same.
+        let p_rx: f32 = 0.0
+        let p_ry: f32 = 0.0
         let p_alpha: f32 = 1.0
         let p_clip = ui.Rect.zero()
         let p_clip_radii: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
@@ -395,6 +402,8 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
                 let pc = p_stack[p_sp - 1u64]
                 p_dx = pc.dx
                 p_dy = pc.dy
+                p_rx = pc.rx
+                p_ry = pc.ry
                 p_alpha = pc.alpha
                 p_clip = pc.clip
                 p_clip_radii = pc.radii
@@ -403,11 +412,16 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
                 let p_pres = shown.presented[p_ix]
                 p_dx = p_pres.x - laid.target[p_ix].x
                 p_dy = p_pres.y - laid.target[p_ix].y
+                let p_rest = shown.rest[p_ix]
+                p_rx = p_rest[0u64] - laid.target[p_ix].x
+                p_ry = p_rest[1u64] - laid.target[p_ix].y
                 if decl.kind[p_ix] is ui.engine.Kind.Scroll {
-                    p_dy = p_dy - eph.scroll_at(decl.id[p_ix], t_ns).x
+                    let scrolled = eph.scroll_at(decl.id[p_ix], t_ns).x
+                    p_dy = p_dy - scrolled
+                    p_ry = p_ry - scrolled
                 }
                 p_alpha = shown.alpha[p_ix]
-                let clips = decl.clips_children(p_ix)
+                let clips = decl.clips_children(p_ix) || shown.style[p_ix].clip_children
                     || decl.kind[p_ix] is ui.engine.Kind.Scroll
                     || decl.kind[p_ix] is ui.engine.Kind.List { at: _ }
                 if clips {
@@ -426,6 +440,8 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
                         end: p_end
                         dx: p_dx
                         dy: p_dy
+                        rx: p_rx
+                        ry: p_ry
                         alpha: p_alpha
                         clip: p_clip
                         radii: p_clip_radii
@@ -435,6 +451,7 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
             }
         }
         if restoring { motion.resume_row(decl, eph, i, l, p_dx, p_dy, t_ns) }
+        if seeded { grow_seed(decl, eph, prev, mut motion, i, l, p_dx, p_dy, p_alpha, t_ns) }
         let dx = if tracked { motion.at(id, ui.Prop.X, t_ns).x } else { 0.0 }
         let dy = if tracked { motion.at(id, ui.Prop.Y, t_ns).x } else { 0.0 }
         shown.id.push(id)
@@ -446,6 +463,9 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
             r.h = ui.nonneg_f32(l.h + motion.at(id, .OffsetH, t_ns).x)
         }
         shown.presented.push(r)
+        shown.rest.push([l.x + p_rx, l.y + p_ry])
+        shown.parent.push(p_node)
+        shown.end.push(decl.end[i])
         shown.clip.push(p_clip)
         shown.clip_radii.push(p_clip_radii)
         push_style_reserved(decl, i, mut shown.style)
@@ -466,6 +486,12 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
             }
         }
         let has_pad = decl.pad[i].specified
+        if shown.style[i].fold { shown.fold_count += 1u64 }
+        if motion.stretching && (r.w != l.w || r.h != l.h) && stretches(decl.kind[i]) {
+            // Its content is laid out for the size it is on its way to.
+            let st = std.buf.slice_mut<ui.Style>(mut shown.style.items, i, i + 1u64)
+            st[0u64].clip_children = true
+        }
         if tracked || motion.styling || inherit_ov || next_fade != cur_fade || has_pad {
             let st = std.buf.slice_mut<ui.Style>(mut shown.style.items, i, i + 1u64)
             if tracked {
@@ -497,6 +523,7 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
     ui.engine.hand_off(decl, motion, t_ns, mut shown)
     ui.engine.keep_ghosts(decl, prev, mut motion, animate, t_ns, mut shown)
     motion.morph.pending = false
+    motion.seeds.clear()
     paint_live(decl, t_ns, mut shown)
     collect_surfaces(decl, mut shown)
     resolve_tris(decl, mut shown)

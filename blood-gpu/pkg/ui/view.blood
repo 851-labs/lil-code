@@ -2574,6 +2574,8 @@ pub fn View.style<Msg>(mut v: ui.View<Msg>, s: ui.Style) -> ui.StyleId {
         hover_opacity: match s.hover_opacity { .Some(a) => .Some(ui.clamp01(a)), .None => .None }
         pressed_opacity: match s.pressed_opacity { .Some(a) => .Some(ui.clamp01(a)), .None => .None }
         opacity_window: s.opacity_window.normalize()
+        fade_exit: s.fade_exit || s.fold
+        enter_after: ui.nonneg_f32(s.enter_after)
         ..s
     }
     let slot = v.decl.intern_style(ui.engine.NO_SLOT, clean)

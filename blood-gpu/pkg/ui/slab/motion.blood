@@ -66,6 +66,8 @@ const SNAP_PROPS: [ui.Prop; 14] = [
     ui.Prop.OffsetW, ui.Prop.OffsetH
 ]
 
+const FOLD_PROPS: [ui.Prop; 4] = [ui.Prop.X, ui.Prop.Y, ui.Prop.OffsetW, ui.Prop.OffsetH]
+
 /// One sprung value: `seg` left at `start_ns` and sits exactly on its target from `end_ns`.
 @derive(Copy)
 pub struct Sprung { seg: ui.motion.Segment, start_ns: u64, end_ns: u64 }
@@ -199,6 +201,8 @@ pub struct Tracks {
     items_cap: u64 = 0u64
     keyed: ui.engine.IdIndex
     handoffs: Vec<ui.engine.Handoff>
+    /// Shared boxes taken over by this message, consumed by the frame it draws.
+    seeds: Vec<ui.engine.Seed> = []
     was: ui.engine.IdIndex
     now: ui.engine.IdIndex
     dups: Vec<ui.Id>
@@ -219,6 +223,7 @@ pub fn Tracks.new(cap: u64) -> ui.engine.Tracks {
         items_cap: track_cap
         keyed: ui.engine.IdIndex.new(track_cap)
         handoffs: Vec.with_capacity<ui.engine.Handoff>(hand_cap)
+        seeds: Vec.with_capacity<ui.engine.Seed>(if cap == 0u64 { 0u64 } else { ui.engine.MAX_SEEDS })
         was: ui.engine.IdIndex.new(cap * 2u64)
         now: ui.engine.IdIndex.new(cap)
         dups: Vec.with_capacity<ui.Id>(cap)
@@ -654,6 +659,7 @@ priv fn hand_from(decl: ui.engine.Decl, i: u64, to: ui.Rect, custom: ui.Transiti
     }
     let .Some(j) = found else { return false }
     if custom is .Snap { return true }
+    for s in t.seeds { if s.node.to_u64() == i { return true } }
     let from = prev.presented[j]
     let prev_id = prev.id[j]
     let vx = t.at(prev_id, ui.Prop.X, t_ns).v
@@ -702,6 +708,13 @@ priv fn ancestor_alpha_pose(decl: ui.engine.Decl, t: ui.engine.Tracks, node: u32
     }
 }
 
+/// Sends a drawn side to its new size from `off` past it, plus whatever it was already off by.
+priv fn Tracks.stretch(mut t: ui.engine.Tracks, id: ui.Id, prop: ui.Prop, off: f32, reopens: bool, how: ui.Transition, t_ns: u64) {
+    if t.is_pinned(id, prop) || (off == 0.0 && !(reopens && t.has_track(id, prop))) { return }
+    let p = t.at(id, prop, t_ns)
+    t.transition(id, prop, ui.motion.Pose { x: off + p.x, v: p.v }, 0.0, t_ns, how)
+}
+
 /// The tracks a message's new layout starts at `t_ns`. FLIP: a node whose target moved leaves
 /// from where `prev` showed it with its velocity kept, translating only; a ghost that came back
 /// fades back in; a new node fades in, or grows out of its shared tag's last holder.
@@ -709,7 +722,9 @@ priv fn ancestor_alpha_pose(decl: ui.engine.Decl, t: ui.engine.Tracks, node: u32
 pub fn start_tracks(decl: ui.engine.Decl, laid: ui.engine.Laid, prev: ui.engine.Shown, mut t: ui.engine.Tracks, t_ns: u64) {
     t.was.fill(prev.id)
     refresh_dups(mut t, decl.id)
+    t.seeds.clear()
     if t.morph.pending { return }
+    if decl.shares.len() > 0u64 { seed_shared(decl, prev, mut t, t_ns) }
     let ghosts = prev.exiting_from.to_u64()
     for i in 0..decl.len() {
         let id = decl.id[i]
@@ -744,7 +759,15 @@ pub fn start_tracks(decl: ui.engine.Decl, laid: ui.engine.Laid, prev: ui.engine.
                             t.drop(id, ui.Prop.Y)
                         }
                     }
-                    if dx_rel != 0.0 && (opted || t.is_pinned(id, ui.Prop.X)) {
+                    // A row that closed part of the way has offsets bound for elsewhere.
+                    let reopens = opted && style.fold && value >= ghosts
+                    if opted && (reopens || !(style.resize is .None)) && stretches(decl.kind[i]) {
+                        let wide = reopens || style.resize is .Width | .Both
+                        let tall = reopens || style.resize is .Height | .Both
+                        if wide { t.stretch(id, .OffsetW, was.w - l.w, reopens, style.transition, t_ns) }
+                        if tall { t.stretch(id, .OffsetH, was.h - l.h, reopens, style.transition, t_ns) }
+                    }
+                    if (dx_rel != 0.0 || (reopens && t.has_track(id, .X))) && (opted || t.is_pinned(id, ui.Prop.X)) {
                         let p = t.at(id, ui.Prop.X, t_ns)
                         let ix = slot(t, id, ui.Prop.X)
                         if ix < t.items.len() && t.items[ix].pin is .Pinned { .. } {
@@ -754,7 +777,7 @@ pub fn start_tracks(decl: ui.engine.Decl, laid: ui.engine.Laid, prev: ui.engine.
                             t.transition(id, ui.Prop.X, ui.motion.Pose { x: dx_rel + p.x, v: p.v }, 0.0, t_ns, style.transition)
                         }
                     }
-                    if dy_rel != 0.0 && (opted || t.is_pinned(id, ui.Prop.Y)) {
+                    if (dy_rel != 0.0 || (reopens && t.has_track(id, .Y))) && (opted || t.is_pinned(id, ui.Prop.Y)) {
                         let p = t.at(id, ui.Prop.Y, t_ns)
                         let iy = slot(t, id, ui.Prop.Y)
                         if iy < t.items.len() && t.items[iy].pin is .Pinned { .. } {
@@ -798,13 +821,20 @@ pub fn start_tracks(decl: ui.engine.Decl, laid: ui.engine.Laid, prev: ui.engine.
             }
             .None => {
                 let parent_new = p_node != ui.NO_NODE && prev_p is .None
-                if !hand_from(decl, i, l, style.transition, prev, mut t, t_ns) && !parent_new {
+                if !hand_from(decl, i, l, style.transition, prev, mut t, t_ns) && (!parent_new || style.enter_after > 0.0) {
+                    let wait = if style.enter_after > 0.0 { (std.num.min<f32>(style.enter_after, 60.0) * NS_PER_S).to_u64() } else { 0u64 }
+                    let start = ui.sat_add_u64(t_ns, wait)
                     if style.fade_enter && !t.is_pinned(id, ui.Prop.Alpha) {
-                        t.transition(id, ui.Prop.Alpha, ui.motion.Pose { x: 0.0, v: 0.0 }, opacity, t_ns, style.transition)
+                        t.transition(id, ui.Prop.Alpha, ui.motion.Pose { x: 0.0, v: 0.0 }, opacity, start, style.transition)
                     }
                     let enter_dy = style.enter_dy
                     if enter_dy != 0.0 && !t.is_pinned(id, ui.Prop.Y) {
-                        t.transition(id, ui.Prop.Y, ui.motion.Pose { x: enter_dy, v: 0.0 }, 0.0, t_ns, style.transition)
+                        t.transition(id, ui.Prop.Y, ui.motion.Pose { x: enter_dy, v: 0.0 }, 0.0, start, style.transition)
+                    }
+                    if style.fold && t.pref is .Full && !(style.transition is .Snap) && prev_p is .Some(pp) {
+                        if runs_across(decl.kind[p_node.to_u64()]) is .Some(across) && !decl.snaps_children(p_node.to_u64()) {
+                            fold_open(decl, laid, prev, mut t, i, pp, across, style.transition, t_ns)
+                        }
                     }
                 }
             }
@@ -961,6 +991,9 @@ priv fn ghost(prev: ui.engine.Shown, j: u64, src_text: u32, src_icon: u32, use_p
         shown.presented.push(prev.presented[j])
         shown.clip.push(prev.clip[j])
         shown.clip_radii.push(prev.clip_radii_at(j))
+        shown.rest.push(prev.rest_at(j))
+        shown.parent.push(ui.NO_NODE)
+        shown.end.push(ui.NO_NODE)
         shown.alpha.push(alpha)
         shown.state.push(0u8)
         shown.style.push(prev.style[j])
@@ -978,6 +1011,7 @@ priv fn ghost(prev: ui.engine.Shown, j: u64, src_text: u32, src_icon: u32, use_p
             shown.presented[victim] = prev.presented[j]
             shown.clip[victim] = prev.clip[j]
             shown.clip_radii[victim] = prev.clip_radii_at(j)
+            shown.rest[victim] = prev.rest_at(j)
             shown.alpha[victim] = alpha
             shown.state[victim] = 0u8
             shown.style[victim] = prev.style[j]
@@ -1011,11 +1045,14 @@ pub fn Tracks.revive_returning(mut t: ui.engine.Tracks, decl: ui.engine.Decl, pr
             }
         }
         if live && !t.is_pinned(id, ui.Prop.Alpha) { t.drop(id, ui.Prop.Alpha) }
+        if live && is_closing(prev, id) {
+            for p in FOLD_PROPS { if !t.is_pinned(id, p) { t.drop(id, p) } }
+        }
     }
 }
 
 @budget(max_heap_allocs: 0)
-priv fn ghost_alive(shown: ui.engine.Shown, from: u64, id: ui.Id) -> bool {
+fn ghost_alive(shown: ui.engine.Shown, from: u64, id: ui.Id) -> bool {
     for k in from..shown.id.len() { if shown.id[k] == id { return true } }
     false
 }
@@ -1032,7 +1069,8 @@ priv fn prune_dead_tracks(decl: ui.engine.Decl, shown: ui.engine.Shown, live_now
     for i in 0..t.items.len() {
         let it = t.items[i]
         let live = t.now.find(decl.id, it.id) is .Some(_)
-        if live || (it.prop is .Alpha && !(it.pin is .Pinned { .. }) && ghost_alive(shown, live_now, it.id)) {
+        let keeps = it.prop is .Alpha || (it.prop is .X | .Y | .OffsetW | .OffsetH && is_closing(shown, it.id))
+        if live || (keeps && !(it.pin is .Pinned { .. }) && ghost_alive(shown, live_now, it.id)) {
             t.note(it.prop)
             t.items[kept] = it
             kept += 1
@@ -1077,7 +1115,10 @@ pub fn keep_ghosts(decl: ui.engine.Decl, prev: ui.engine.Shown, mut t: ui.engine
         || (animate && (prev.fade_texts.len() > 0u64 || prev.fade_icons.len() > 0u64 || prev_preedit_live))
     for j in prev_live..prev.id.len() {
         let back = t.now.find(decl.id, prev.id[j]) is .Some(_)
-        if !back && !t.morph.pending {
+        if !back && !t.morph.pending && fold_done(prev, t, prev.id[j], t_ns) {
+            for p in FOLD_PROPS { t.drop(prev.id[j], p) }
+            t.drop(prev.id[j], ui.Prop.Alpha)
+        } else if !back && !t.morph.pending {
             let slot = j - prev_live
             let p = if slot < prev.ghost_payload.len() { prev.ghost_payload[slot] } else { ui.NO_NODE }
             let pk = prev.kind[j]
@@ -1085,6 +1126,14 @@ pub fn keep_ghosts(decl: ui.engine.Decl, prev: ui.engine.Shown, mut t: ui.engine
             let src_icon = if pk is .Icon { p } else { ui.NO_NODE }
             ghost(prev, j, src_text, src_icon, false, .None, track_payload, mut t, t_ns, live_now, ghost_limit, mut shown)
         }
+    }
+    // A row that came back is live again and folds no more.
+    for f in prev.folds {
+        if !ghost_alive(shown, live_now, f.id) || shown.folds.len() >= ghost_limit { continue }
+        // The box it rides on may have handed the tag on once more.
+        let root = f.root
+        if f.rides { for s in t.seeds { if prev.id[s.from.to_u64()] == root { root = decl.id[s.node.to_u64()]; break } } }
+        shown.folds.push(if !f.rides && root == f.id { reanchor(decl, prev, t, shown, live_now, f, animate) } else { ui.engine.Fold { root, ..f } })
     }
     if animate {
         let prev_ti: u64 = 0u64
@@ -1107,6 +1156,8 @@ pub fn keep_ghosts(decl: ui.engine.Decl, prev: ui.engine.Shown, mut t: ui.engine
             if !has_tag(decl.shares, tag_of(prev.tags, j)) {
                 let exit_transition = prev.style[j].transition
                 if exit_transition is .Snap { continue }
+                let (stays, fold) = fold_of(decl, prev, t, j)
+                if !stays { continue }
                 let cur = t.at(id, ui.Prop.Alpha, t_ns)
                 let (cur_a, cur_v) = prev.style[j].opacity_window.apply_pose(cur.x, cur.v)
                 let prev_a = ui.clamp01(prev.alpha[j])
@@ -1120,9 +1171,11 @@ pub fn keep_ghosts(decl: ui.engine.Decl, prev: ui.engine.Shown, mut t: ui.engine
                 let start_v = std.num.min<f32>(std.num.max<f32>(scaled_v, -64.0), 0.0)
                 t.transition(id, ui.Prop.Alpha, ui.motion.Pose { x: start_a, v: start_v }, 0.0, t_ns, exit_transition)
                 ghost(prev, j, src_text, src_icon, use_preedit, fslide, track_payload, mut t, t_ns, live_now, ghost_limit, mut shown)
+                if fold is .Some(f) { if shown.folds.len() < ghost_limit { shown.folds.push(f) } }
             }
         }
     }
+    move_folds(decl, live_now, mut t, animate, t_ns, mut shown)
     prune_dead_tracks(decl, shown, live_now, mut t)
 }
 
