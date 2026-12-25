@@ -1099,6 +1099,7 @@ pub fn Decl.new(cap: u64) -> ui.engine.Decl {
         tris: Vec.new<ui.engine.TriAt>()
         keys: Vec.with_capacity<ui.engine.KeyBind>(sub_cap(cap, 32u64, cap))
         sprung: Vec.with_capacity(cap)
+        focus_trail: Vec.with_capacity(cap)
         owner_gen: Vec.with_capacity(cap)
         palette: StyleIndex.new(styles_cap)
         styles

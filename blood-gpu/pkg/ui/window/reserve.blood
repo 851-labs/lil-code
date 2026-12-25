@@ -106,6 +106,7 @@ pub fn reserve_decl(mut d: ui.engine.Decl, cap: u64) {
     grow_vec(mut d.surfaces, reserve_floor(cap, 8u64, cap / 8u64))
     grow_vec(mut d.keys, reserve_floor(cap, 32u64, cap))
     grow_vec(mut d.sprung, cap)
+    grow_vec(mut d.focus_trail, reserve_floor(cap, 64u64, cap))
     grow_vec(mut d.owner_gen, cap)
     grow_vec(mut d.styles, styles_cap)
     let style_buckets = next_pow2_from(16u64, std.u64.saturating_mul(styles_cap, 2u64))
