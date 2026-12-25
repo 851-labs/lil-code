@@ -462,6 +462,7 @@ priv fn live_relayout_apply(mut st: LiveRelayoutBox, target_host: u64, modal_ev:
     st.frames = st.frames + 1u64
     let animating = st.motion.busy(st.shown_ns) || st.eph.scroll_busy(st.shown_ns) || st.decl.drifting()
     let active = live_relayout_active(animating, st.has_later, st.wake_timers)
+    ui.engine.place_panes(st.sh, st.shown.surfaces.view_of())
     let _ = flush_with_flags(mut st.sh, st.decl.bytes.view_of(), kind, active, animating, 0u64)
     if st.sh.core.gpu.error is .None { st.routing.publish(mut st.latch) }
     st.eph.cancel_ime = false
@@ -471,7 +472,7 @@ priv fn live_relayout_apply(mut st: LiveRelayoutBox, target_host: u64, modal_ev:
 priv fn can_live_relayout<Msg>(sh: ui.Window, w: ui.Scene<Msg>) -> bool {
     w.auto_confirm && !(w.pending is .Rebuild(_)) && !springing(w) && !w.needs_routes_step() && w.slab.v.decl.len() > 0u64
         && !w.slab.v.reads_viewport && !w.measure_host_changed(sh.host_text())
-        && w.slab.v.decl.surfaces.len() == 0u64 && w.slab.shown.surfaces.len() == 0u64
+        && ui.engine.only_panes(w.slab.v.decl.surfaces.view_of()) && ui.engine.only_panes_shown(w.slab.shown.surfaces.view_of())
         && w.input_pending_leave is .None
 }
 

@@ -114,6 +114,8 @@ typedef struct MacShell {
     NSWindow          *window;
     NSVisualEffectView *vibrancy;
     NSView            *content_bg;
+    // The widths at the left and right edge that native panes cover, kept clear of content_bg.
+    CGFloat            pane_left, pane_right;
     NSView            *metal_view;
     // Lazily created transparent CAMetalLayer above hosted sibling NSViews. Once
     // overlay_hits_explicit is set via blood_ui_set_overlay_hits, only overlay_hits_* capture
@@ -740,7 +742,8 @@ static void layout_backdrop(MacShell *s, NSSize size) {
         s->vibrancy.frame = NSMakeRect(0, 0, side, size.height);
         s->vibrancy.hidden = side <= 0.0;
     }
-    if (s->content_bg) s->content_bg.frame = NSMakeRect(side, 0, size.width - side, size.height);
+    CGFloat left = MAX(side, s->pane_left), right = size.width - s->pane_right;
+    if (s->content_bg) s->content_bg.frame = NSMakeRect(left, 0, MAX(right - left, 0.0), size.height);
 }
 
 static CGFloat clamp01(float v) { return !(v > 0.0f) ? 0.0 : (v >= 1.0f ? 1.0 : (CGFloat)v); }
@@ -785,8 +788,9 @@ static void set_content_bg_color(NSView *cbg, bool light) {
     if (!cbg) return;
     CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     if (!srgb) return;
-    CGFloat dark_rgba[4]  = {  22.0 / 255.0,  22.0 / 255.0,  24.0 / 255.0, 1.0 };
-    CGFloat light_rgba[4] = { 236.0 / 255.0, 236.0 / 255.0, 236.0 / 255.0, 1.0 };
+    // The system's text background, which is the content color of the app.
+    CGFloat dark_rgba[4]  = {  30.0 / 255.0,  30.0 / 255.0,  30.0 / 255.0, 1.0 };
+    CGFloat light_rgba[4] = { 1.0, 1.0, 1.0, 1.0 };
     CGColorRef bg_col = CGColorCreate(srgb, light ? light_rgba : dark_rgba);
     cbg.layer.backgroundColor = bg_col;
     CGColorRelease(bg_col);

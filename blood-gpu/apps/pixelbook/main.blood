@@ -72,12 +72,15 @@ pub fn main() -> u8 {
         let s = State {}
         for i in 0..args.len() {
             if args[i] == "--light" { s.dark = false }
+            if args[i] == "--tour" { s.materials.tour = true }
+            if args[i] == "--probe" { s.materials.probe = true }
             if args[i] == "--page" && i + 1 < args.len() { for page in PAGES { if std.text.lower(page.name()) == args[i + 1] { s.page = page } } }
         }
         let sh = ui.Window.open(1200.0, 780.0, "Pixelbook", if s.dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }, ui.SurfaceMode.Standard { unified_toolbar: true, min_w_pt: 800.0, min_h_pt: 500.0 })
         if !sh.is_open() { return 2 }
         defer sh.close()
         let scene = ui.Scene.new<Msg>(1200.0, 780.0)
+        if s.materials.tour { ui.dispatch_with(mut scene, mut s, .Materials(.Step), draw, on) }
         sh.run_with(mut scene, mut s, 16, draw, on)
         0
     }

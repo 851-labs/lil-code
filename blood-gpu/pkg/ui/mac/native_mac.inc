@@ -2,22 +2,52 @@
 // of shell_mac.m. macOS owns the pixels of a pane; Blood owns its place. Every pane lets the
 // pointer through, so the Metal view keeps all input.
 //
-// slot = kind << 24 | id. Sidebar and inspector lie under the Metal view, glass over it. What
-// belongs on glass is drawn in the overlay Metal layer, above every pane.
-enum { UI_PANE_SIDEBAR = 1u, UI_PANE_INSPECTOR = 2u, UI_PANE_GLASS = 3u };
+// slot = kind << 24 | group << 16 | id. Sidebar and inspector lie under the Metal view, glass over
+// it. What belongs on glass is drawn in the overlay Metal layer, above every pane.
+enum { UI_PANE_SIDEBAR = 1u, UI_PANE_INSPECTOR = 2u, UI_PANE_GLASS = 3u, UI_PANE_GLASS_CLEAR = 4u };
 
-typedef struct NativePane { uint32_t slot, visible; float x, y, w, h, radius, pad; } NativePane;
-_Static_assert(sizeof(NativePane) == 32, "NativePane matches ui.engine.PaneInst");
+typedef struct NativePane {
+    uint32_t slot;
+    uint32_t tint;       // 0xRRGGBBAA in sRGB; no tint at alpha 0
+    float x, y, w, h;
+    float radius, alpha;
+    float clip_x, clip_y, clip_w, clip_h;  // no clip when all are 0
+} NativePane;
+_Static_assert(sizeof(NativePane) == 48, "NativePane matches ui.engine.PaneInst");
+
+// Glass closer than this flows together inside one group, in points.
+static const CGFloat UI_GLASS_MERGE = 20.0;
+// Glass kept hidden for the next panel, so one that opens again costs no new view.
+enum { UI_GLASS_SPARES = 4 };
 
 @interface UiNativePane : NSView
 @property uint32_t slot;
 @property NSView *material;
+@property NSSplitViewController *split;
 @property bool nativeGlass;
+@property bool seen;
+@property CGFloat radius;
+@property uint32_t tint;
 @end
 @implementation UiNativePane
 - (NSView *)hitTest:(NSPoint)p { (void)p; return nil; }
 - (BOOL)isFlipped { return YES; }
 - (BOOL)isAccessibilityElement { return NO; }
+- (NSArray *)accessibilityChildren { return @[]; }
+@end
+
+// Holds the panes on one side of the Metal view. Its origin is the window's top left corner, so
+// panes keep their place while the window is resized.
+@interface UiPaneHost : NSView
+@property NSMutableDictionary<NSNumber *, UiNativePane *> *panes;
+@property NSMutableArray<UiNativePane *> *spares;
+@property NSMutableDictionary<NSNumber *, NSView *> *groups;
+@end
+@implementation UiPaneHost
+- (NSView *)hitTest:(NSPoint)p { (void)p; return nil; }
+- (BOOL)isFlipped { return YES; }
+- (BOOL)isAccessibilityElement { return NO; }
+- (NSArray *)accessibilityChildren { return @[]; }
 @end
 
 // LIL_GLASS_FALLBACK=1 shows what macOS 15 gets.
@@ -27,71 +57,203 @@ static bool glass_fallback_forced(void) {
     return forced == 1;
 }
 
+static UiPaneHost *pane_host(MacShell *s, bool over, bool make) {
+    NSView *root = s->window.contentView;
+    NSString *name = over ? @"panes.over" : @"panes.under";
+    for (NSView *v in root.subviews) if ([v isKindOfClass:[UiPaneHost class]] && [v.identifier isEqualToString:name]) return (UiPaneHost *)v;
+    if (!make) return nil;
+    UiPaneHost *h = [[UiPaneHost alloc] initWithFrame:root.bounds];
+    h.identifier = name;
+    h.wantsLayer = YES;
+    h.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    h.panes = [NSMutableDictionary dictionary];
+    h.spares = [NSMutableArray array];
+    h.groups = [NSMutableDictionary dictionary];
+    [root addSubview:h positioned:over ? NSWindowAbove : NSWindowBelow relativeTo:s->metal_view];
+    return h;
+}
+
+static NSVisualEffectView *make_blur(NSRect frame, NSVisualEffectMaterial material, NSVisualEffectBlendingMode mode) {
+    NSVisualEffectView *v = [[NSVisualEffectView alloc] initWithFrame:frame];
+    v.material = material;
+    v.blendingMode = mode;
+    v.state = getenv("LIL_BACKGROUND") ? NSVisualEffectStateActive : NSVisualEffectStateFollowsWindowActiveState;
+    v.wantsLayer = YES;
+    return v;
+}
+
+// Only a split view item has the sidebar and inspector material of the running macOS, so a pane
+// hosts one, empty. The Swift client's MaterialPane does the same.
+static NSSplitViewController *make_split_material(uint32_t kind, NSRect frame) {
+    NSViewController *empty = [[NSViewController alloc] init];
+    empty.view = [[NSView alloc] initWithFrame:frame];
+    NSSplitViewItem *item = kind == UI_PANE_SIDEBAR ? [NSSplitViewItem sidebarWithViewController:empty]
+                                                    : [NSSplitViewItem inspectorWithViewController:empty];
+    item.canCollapse = NO;
+    item.minimumThickness = NSSplitViewItemUnspecifiedDimension;
+    item.maximumThickness = NSSplitViewItemUnspecifiedDimension;
+    NSSplitViewController *split = [[NSSplitViewController alloc] init];
+    split.splitView.vertical = YES;
+    [split addSplitViewItem:item];
+    split.view.frame = frame;
+    return split;
+}
+
 static UiNativePane *make_native_pane(uint32_t slot, NSRect frame) {
     UiNativePane *pane = [[UiNativePane alloc] initWithFrame:frame];
-    pane.slot = slot;
     pane.wantsLayer = YES;
     uint32_t kind = slot >> 24;
     NSRect inside = NSMakeRect(0, 0, frame.size.width, frame.size.height);
-    if (kind == UI_PANE_GLASS && !glass_fallback_forced()) {
-        if (@available(macOS 26.0, *)) {
-            bool native = false;
-            pane.material = make_glass_view(inside, &native);
-            pane.nativeGlass = native;
+    if (kind == UI_PANE_SIDEBAR || kind == UI_PANE_INSPECTOR) {
+        if (glass_fallback_forced()) {
+            pane.material = make_blur(inside, NSVisualEffectMaterialSidebar, NSVisualEffectBlendingModeBehindWindow);
+        } else {
+            pane.split = make_split_material(kind, inside);
+            pane.material = pane.split.view;
+        }
+    } else {
+        if (!glass_fallback_forced()) {
+            if (@available(macOS 26.0, *)) {
+                bool native = false;
+                NSView *glass = make_glass_view(inside, &native);
+                if (native) { pane.material = glass; pane.nativeGlass = true; }
+            }
+        }
+        if (!pane.material) {
+            pane.material = make_blur(inside, NSVisualEffectMaterialPopover, NSVisualEffectBlendingModeWithinWindow);
+            pane.material.layer.cornerCurve = kCACornerCurveContinuous;
+            pane.material.layer.masksToBounds = YES;
         }
     }
-    if (!pane.material) {
-        NSVisualEffectView *v = [[NSVisualEffectView alloc] initWithFrame:inside];
-        v.material = kind == UI_PANE_GLASS ? NSVisualEffectMaterialPopover : NSVisualEffectMaterialSidebar;
-        v.blendingMode = kind == UI_PANE_GLASS ? NSVisualEffectBlendingModeWithinWindow : NSVisualEffectBlendingModeBehindWindow;
-        v.state = getenv("LIL_BACKGROUND") ? NSVisualEffectStateActive : NSVisualEffectStateFollowsWindowActiveState;
-        v.wantsLayer = YES;
-        v.layer.cornerCurve = kCACornerCurveContinuous;
-        v.layer.masksToBounds = YES;
-        pane.material = v;
-    }
-    pane.material.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    pane.radius = -1;
     [pane addSubview:pane.material];
     return pane;
 }
 
-// Places every pane of the frame about to be presented and removes the rest. The caller presents
-// with UI_PRESENT_SYNC_TX, so panes and pixels land in one transaction.
+static NSColor *pane_tint(uint32_t c) {
+    if ((c & 0xFFu) == 0u) return nil;
+    return [NSColor colorWithSRGBRed:((c >> 24) & 0xFFu) / 255.0 green:((c >> 16) & 0xFFu) / 255.0
+                                blue:((c >> 8) & 0xFFu) / 255.0 alpha:(c & 0xFFu) / 255.0];
+}
+
+// The view that holds the panes of a group. Glass in one container flows together when it is near.
+static NSView *pane_group(UiPaneHost *host, uint32_t group, bool native) {
+    if (group == 0u || !native) return host;
+    NSView *box = host.groups[@(group)];
+    if (box) return ((NSView *)[box valueForKey:@"contentView"]);
+    Class cls = NSClassFromString(@"NSGlassEffectContainerView");
+    if (!cls || ![cls isSubclassOfClass:[NSView class]]) return host;
+    box = [(NSView *)[cls alloc] initWithFrame:host.bounds];
+    box.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    UiPaneHost *inside = [[UiPaneHost alloc] initWithFrame:host.bounds];
+    inside.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    inside.wantsLayer = YES;
+    set_glass_kvc_safe(box, inside, @"contentView", @"setContentView:");
+    set_glass_kvc_safe(box, @(UI_GLASS_MERGE), @"spacing", @"setSpacing:");
+    [host addSubview:box];
+    host.groups[@(group)] = box;
+    return inside;
+}
+
+static void place_pane(UiNativePane *pane, const NativePane *p, CGFloat sc) {
+    NSRect f = NSMakeRect(p->x * sc, p->y * sc, p->w * sc, p->h * sc);
+    NSRect shown = f;
+    bool clipped = false;
+    if (p->clip_w > 0.0f && p->clip_h > 0.0f) {
+        NSRect clip = NSMakeRect(p->clip_x * sc, p->clip_y * sc, p->clip_w * sc, p->clip_h * sc);
+        // Glass has a shadow outside its edge, so a pane is cut only where the clip crosses it.
+        if (!NSContainsRect(clip, f)) { shown = NSIntersectionRect(clip, f); clipped = true; }
+    }
+    if (pane.clipsToBounds != clipped) pane.clipsToBounds = clipped;
+    if (!NSEqualRects(pane.frame, shown)) pane.frame = shown;
+    NSRect inside = NSMakeRect(f.origin.x - shown.origin.x, f.origin.y - shown.origin.y, f.size.width, f.size.height);
+    if (!NSEqualRects(pane.material.frame, inside)) pane.material.frame = inside;
+    CGFloat alpha = clamp01(p->alpha);
+    if (pane.alphaValue != alpha) pane.alphaValue = alpha;
+    CGFloat r = MIN(p->radius * sc, MIN(f.size.width, f.size.height) / 2);
+    if (pane.radius != r) {
+        pane.radius = r;
+        if (pane.nativeGlass) set_glass_kvc_safe(pane.material, @(r), @"cornerRadius", @"setCornerRadius:");
+        else if (!pane.split) pane.material.layer.cornerRadius = r;
+    }
+    if (pane.tint != p->tint) {
+        pane.tint = p->tint;
+        if (pane.nativeGlass) set_glass_kvc_safe(pane.material, pane_tint(p->tint), @"tintColor", @"setTintColor:");
+        else if (!pane.split) pane.material.layer.backgroundColor = pane_tint(p->tint).CGColor;
+    }
+}
+
+// Places every pane of the frame about to be presented and hides the rest. The changes stay in the
+// thread's open transaction. The caller presents with UI_PRESENT_SYNC_TX, which adds the drawables
+// to that transaction and then commits it, so panes and pixels appear together.
 uint64_t blood_ui_place_panes(uint64_t host, const NativePane *panes, uint64_t count) {
     BORROW_SHELL(s, host);
     if (!s || s->headless || !s->window || !s->metal_view || ![NSThread isMainThread]) return 0;
     @autoreleasepool {
+        [CATransaction setDisableActions:YES];
         NSView *root = s->window.contentView;
         CGFloat sc = s->ui_scale > 0.0f ? s->ui_scale : 1.0f;
-        CGFloat height = root.bounds.size.height, left = 0, right = root.bounds.size.width;
-        NSMutableArray<UiNativePane *> *old = [NSMutableArray array];
-        for (NSView *v in root.subviews) if ([v isKindOfClass:[UiNativePane class]]) [old addObject:(UiNativePane *)v];
-        [CATransaction begin];
-        [CATransaction setDisableActions:YES];
+        CGFloat left = 0, right = root.bounds.size.width;
+        UiPaneHost *sides[2] = { pane_host(s, false, false), pane_host(s, true, false) };
+        for (int side = 0; side < 2; side++) for (UiNativePane *p in sides[side].panes.allValues) p.seen = false;
+        UiNativePane *under = nil;
         for (uint64_t i = 0; i < count; i++) {
-            NativePane p = panes[i];
-            uint32_t kind = p.slot >> 24;
-            if (!p.visible || kind < UI_PANE_SIDEBAR || kind > UI_PANE_GLASS) continue;
-            NSRect f = NSMakeRect(p.x * sc, height - (p.y + p.h) * sc, p.w * sc, p.h * sc);
-            UiNativePane *pane = nil;
-            for (UiNativePane *o in old) if (o.slot == p.slot) { pane = o; break; }
-            if (pane) [old removeObject:pane];
-            else {
-                pane = make_native_pane(p.slot, f);
-                if (kind == UI_PANE_GLASS) [root addSubview:pane positioned:NSWindowAbove relativeTo:s->metal_view];
-                else [root addSubview:pane positioned:NSWindowBelow relativeTo:s->metal_view];
+            const NativePane *p = &panes[i];
+            uint32_t kind = p->slot >> 24;
+            if (kind < UI_PANE_SIDEBAR || kind > UI_PANE_GLASS_CLEAR || !(p->w > 0.0f) || !(p->h > 0.0f)) continue;
+            int side = kind >= UI_PANE_GLASS;
+            UiPaneHost *h = sides[side] ? sides[side] : (sides[side] = pane_host(s, side == 1, true));
+            UiNativePane *pane = h.panes[@(p->slot)];
+            if (!pane) {
+                bool native = false;
+                if (side == 1 && h.spares.count > 0) {
+                    pane = h.spares.lastObject;
+                    [h.spares removeLastObject];
+                } else {
+                    pane = make_native_pane(p->slot, NSMakeRect(p->x * sc, p->y * sc, p->w * sc, p->h * sc));
+                }
+                native = pane.nativeGlass;
+                pane.slot = p->slot;
+                if (native) set_glass_kvc_safe(pane.material, @(kind == UI_PANE_GLASS_CLEAR ? 1 : 0), @"style", @"setStyle:");
+                h.panes[@(p->slot)] = pane;
+                NSView *parent = side == 1 ? pane_group(h, (p->slot >> 16) & 0xFFu, native) : h;
+                if (pane.superview != parent) [parent addSubview:pane];
             }
-            if (!NSEqualRects(pane.frame, f)) pane.frame = f;
-            CGFloat r = p.radius * sc;
-            if (pane.nativeGlass) set_glass_kvc_safe(pane.material, @(r), @"cornerRadius", @"setCornerRadius:");
-            else pane.material.layer.cornerRadius = r;
-            if (kind == UI_PANE_SIDEBAR) left = MAX(left, NSMaxX(f));
-            if (kind == UI_PANE_INSPECTOR) right = MIN(right, NSMinX(f));
+            pane.seen = true;
+            if (pane.hidden) pane.hidden = NO;
+            place_pane(pane, p, sc);
+            // Loose glass stacks in the order it was declared.
+            if (side == 1 && pane.superview == h) {
+                if (under && [h.subviews indexOfObjectIdenticalTo:under] > [h.subviews indexOfObjectIdenticalTo:pane]) {
+                    [h addSubview:pane positioned:NSWindowAbove relativeTo:under];
+                }
+                under = pane;
+            }
+            if (kind == UI_PANE_SIDEBAR) left = MAX(left, (p->x + p->w) * sc);
+            if (kind == UI_PANE_INSPECTOR) right = MIN(right, p->x * sc);
         }
-        for (UiNativePane *o in old) [o removeFromSuperview];
+        for (int side = 0; side < 2; side++) {
+            UiPaneHost *h = sides[side];
+            for (UiNativePane *p in h.panes.allValues) {
+                if (p.seen) continue;
+                [h.panes removeObjectForKey:@(p.slot)];
+                if (side == 1 && h.spares.count < UI_GLASS_SPARES) {
+                    p.hidden = YES;
+                    [h.spares addObject:p];
+                } else {
+                    [p removeFromSuperview];
+                }
+            }
+            // Split items and glass lay out in their own time. Do it now, inside this transaction.
+            if (h) [h layoutSubtreeIfNeeded];
+        }
         // The opaque backing ends where a material begins, or the desktop could not show through.
-        if (s->content_bg) s->content_bg.frame = NSMakeRect(left, 0, MAX(right - left, 0), height);
-        [CATransaction commit];
+        s->pane_left = left;
+        s->pane_right = root.bounds.size.width - right;
+        if (s->content_bg) {
+            NSRect f = NSMakeRect(left, 0, MAX(right - left, 0), root.bounds.size.height);
+            if (!NSEqualRects(s->content_bg.frame, f)) s->content_bg.frame = f;
+        }
     }
     return 1;
 }

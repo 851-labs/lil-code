@@ -1,8 +1,271 @@
-/// The Materials page.
+/// The Materials page: glass over moving color, with springs to move, resize, merge and fade it.
 namespace pixelbook.materials
 
-pub enum Msg { Nothing }
-pub struct State { nothing: bool = false }
+/// The panel's three sizes. Each is a real shape of the app: a chip, the composer, a palette.
+@derive(Copy, Eq) pub enum Shape { Chip, Composer, Palette }
+@derive(Copy, Eq) pub enum Tint { None, Accent, Rose }
 
-pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) { v.label("Materials") }
-pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {}
+pub enum Msg {
+    Turn(Shape), SetTint(Tint), Clear(bool), Spread(bool), Inspector(bool), Popover(bool)
+    Drag(f32, f32), Drop
+    Step
+}
+
+pub struct State {
+    shape: Shape = .Composer
+    tint: Tint = .None
+    clear: bool = false
+    spread: bool = true
+    inspector: bool = true
+    popover: bool = false
+    dx: f32 = 0.0
+    dy: f32 = 0.0
+    dragging: bool = false
+    /// Runs every change in a loop, for captures and measurements: pixelbook --tour
+    tour: bool = false
+    /// Marks the panel's edges on a black page, for scripts/pane-motion.sh.
+    probe: bool = false
+    step: u32 = 0
+}
+
+const INSPECTOR_W: f32 = 280.0
+const GROUP: u32 = 1
+/// Bigger than the shared tokens: a panel that changes shape is the whole show here.
+const TURN: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.5, bounce: 0.18 }, exit: ui.motion.Spring { duration: 0.5, bounce: 0.18 } }
+
+pub fn Shape.size(s: Shape) -> (f32, f32, f32) {
+    match s { .Chip => (188.0, 44.0, 22.0), .Composer => (520.0, 104.0, 24.0), .Palette => (420.0, 320.0, 26.0) }
+}
+
+fn Tint.color(t: Tint, p: kit.Palette) -> Option<ui.Color> {
+    match t { .None => .None, .Accent => .Some(p.accent.with_alpha(0.35)), .Rose => .Some(ui.Color.from_rgb(0xFF375F, 0.35)) }
+}
+
+fn tile(ix: u64) -> (u32, u32) {
+    let all: [(u32, u32); 8] = [
+        (0xFF9F0A, 0xFF375F), (0x30D158, 0x0A84FF), (0xBF5AF2, 0x5E5CE6), (0xFFD60A, 0xFF9F0A)
+        (0x64D2FF, 0x0A84FF), (0xFF375F, 0xBF5AF2), (0x66D4CF, 0x30D158), (0xAC8E68, 0xFF453A)
+    ]
+    all[ix % 8]
+}
+
+fn text(p: kit.Palette, size: f32, face: u8, color: ui.Color) -> ui.Style { ui.Style { color: .Some(color), font: ui.Font.sized(size, face) } }
+
+/// Colors and text for the glass to bend.
+fn river(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    let title = v.style(text(p, kit.TITLE, ui.FACE_SEMIBOLD, ui.Color.from_rgb(0xFFFFFF, 1.0)))
+    let note = v.style(text(p, kit.BODY, ui.FACE_REGULAR, ui.Color.from_rgb(0xFFFFFF, 0.8)))
+    v.scroll("river", ui.Box { h: .Fill, gap: 14.0, pad: ui.Insets { left: 20.0, top: 64.0, right: 20.0, bottom: 20.0 }, style: v.style(ui.Style { bg: .Some(p.content) }) }) { mut v =>
+        for row in 0..24u64 {
+            v.row_ix(row, ui.Box { gap: 14.0, h: .Fixed(132.0) }) { mut v =>
+                for col in 0..3u64 {
+                    let (a, b) = tile(row * 5 + col * 3)
+                    let look = v.style(ui.Style { radius: 14.0, squircle: true, gradient: .Some(ui.Gradient { from: ui.Color.from_rgb(a, 1.0), to: ui.Color.from_rgb(b, 1.0), vertical: true }), pad: ui.Insets.all(14.0) })
+                    v.col_ix(col, ui.Box { h: .Fill, gap: 4.0, style: look }) { mut v =>
+                        v.text("title", "Row ${row + 1}", title)
+                        v.text("note", "Glass bends the edges of what is under it.", note)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn knob(p: kit.Palette, mut v: ui.View<Msg>, key: str, symbol: str) {
+    v.col(key, ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        v.system_symbol("icon", symbol, 20.0, 15.0, 1, .Color { color: p.label })
+    }
+}
+
+/// Three buttons that run together into one capsule and pull apart again.
+fn beads(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    let open = v.spring("spread", if s.spread { 1.0 } else { 0.0 }, TURN)
+    let gap = open * 34.0 - 2.0
+    let symbols = ["sidebar.left", "square.and.pencil", "ellipsis"]
+    v.row("beads", ui.Box { justify: .Center, pad: ui.Insets { top: 76.0 } }) { mut v =>
+        for i in 0..3u64 {
+            if i > 0 { v.spacer("gap ${i}", .Fixed(std.num.max<f32>(gap, 0.0)), .Fixed(1.0)) }
+            v.glass_box("bead ${i}", ui.GlassLook { id: 10 + i.to_u32(), radius: 20.0, group: GROUP, clear: s.clear, tint: s.tint.color(p) }, ui.Box { w: .Fixed(44.0), h: .Fixed(40.0) }) { mut v => knob(p, mut v, "knob", symbols[i]) }
+        }
+    }
+}
+
+fn chip_body(p: kit.Palette, mut v: ui.View<Msg>) {
+    v.row("chip", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 8.0 }) { mut v =>
+        v.system_symbol("icon", "sparkles", 18.0, 14.0, 1, .Color { color: p.label })
+        v.text("text", "3 changes ready", v.style(text(p, kit.BODY, ui.FACE_MEDIUM, p.label)))
+    }
+}
+
+fn composer_body(p: kit.Palette, mut v: ui.View<Msg>) {
+    v.col("composer", ui.Box { h: .Fill, pad: ui.Insets { left: 16.0, top: 15.0, right: 10.0, bottom: 10.0 } }) { mut v =>
+        v.text("ask", "Ask for changes", v.style(text(p, kit.BODY, ui.FACE_REGULAR, p.secondary)))
+        v.spacer("fill", .Fill, .Fill)
+        v.row("bar", ui.Box { align: .Center, gap: 14.0 }) { mut v =>
+            v.text("model", "Opus", v.style(text(p, kit.CAPTION, ui.FACE_MEDIUM, p.secondary)))
+            v.text("access", "Ask first", v.style(text(p, kit.CAPTION, ui.FACE_MEDIUM, p.secondary)))
+            v.spacer("fill", .Fill, .Fixed(1.0))
+            v.col("send", ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: 14.0, bg: .Some(p.accent) }) }) { mut v =>
+                v.system_symbol("icon", "arrow.up", 16.0, 13.0, 2, .Color { color: p.on_accent })
+            }
+        }
+    }
+}
+
+fn palette_body(p: kit.Palette, mut v: ui.View<Msg>) {
+    let rows = ["New thread", "Open project", "Show changes", "Switch account", "Settings", "Find in thread"]
+    v.col("palette", ui.Box { h: .Fill, gap: 2.0, pad: ui.Insets { left: 10.0, top: 16.0, right: 10.0, bottom: 10.0 } }) { mut v =>
+        v.text("find", "Search commands", v.style(ui.Style { pad: ui.Insets { left: 8.0, bottom: 10.0 }, ..text(p, 15.0, ui.FACE_REGULAR, p.secondary) }))
+        for i in 0..6u64 {
+            let bg = if i == 0 { p.accent } else { ui.Color.clear() }
+            let ink = if i == 0 { p.on_accent } else { p.label }
+            v.row_ix(i, ui.Box { h: .Fixed(36.0), align: .Center, style: v.style(ui.Style { radius: 10.0, squircle: true, bg: .Some(bg), pad: ui.Insets.xy(10.0, 0.0) }) }) { mut v => v.text("name", rows[i], v.style(text(p, kit.BODY, ui.FACE_REGULAR, ink))) }
+        }
+    }
+}
+
+/// How much of a body to show while the panel turns: each fades out before the next fades in.
+fn body(mut v: ui.View<Msg>, key: str, on: bool, w: f32, h: f32, draw: |mut ui.View<Msg>| -> ()) {
+    let t = v.spring(key, if on { 1.0 } else { 0.0 }, if on { ui.motion.REFLOW } else { ui.motion.LEAD })
+    let shown = ui.clamp01(t * 2.0 - 1.0)
+    if shown <= 0.0 { return }
+    v.col(key, ui.Box { h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { opacity: shown }) }) { mut v =>
+        v.col("body", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v => draw(mut v) }
+    }
+}
+
+fn panel(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    let (to_w, to_h, to_r) = s.shape.size()
+    let w = v.spring("w", to_w, TURN)
+    let h = v.spring("h", to_h, TURN)
+    let r = v.spring("r", to_r, TURN)
+    let follow = if s.dragging { ui.motion.INSTANT } else { TURN }
+    let dx = v.spring("dx", s.dx, follow)
+    let dy = v.spring("dy", s.dy, follow)
+    let pad = ui.Insets { left: std.num.max<f32>(dx * 2.0, 0.0), right: std.num.max<f32>(dx * -2.0, 0.0), bottom: std.num.max<f32>(28.0 - dy, 0.0) }
+    v.col("place", ui.Box { h: .Fill, align: .Center, justify: .End, pad }) { mut v =>
+        let look = ui.GlassLook { id: 1, radius: r, clear: s.clear, tint: if s.probe { .Some(ui.Color.from_rgb(0x00FF00, 1.0)) } else { s.tint.color(p) } }
+        v.stack("frame", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+            v.on_drag { e => if e.kind is .Start | .Move { .Some(.Drag(e.dx, e.dy)) } else { .Some(.Drop) } }
+            if s.probe {
+                v.stack("marks", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+                    let red = ui.Color.from_rgb(0xFF0000, 1.0)
+                    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(-14.0, h * 0.5 - 8.0, 8.0, 16.0), fill: red })
+                    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(w + 6.0, h * 0.5 - 8.0, 8.0, 16.0), fill: red })
+                    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(w * 0.5 - 8.0, -14.0, 16.0, 8.0), fill: red })
+                    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(w * 0.5 - 8.0, h + 6.0, 16.0, 8.0), fill: red })
+                }
+            }
+            v.glass_box("panel", look, ui.Box { h: .Fill, style: v.style(ui.Style { clip_children: true, radius: r, squircle: true }) }) { mut v =>
+                if !s.probe {
+                    v.stack("bodies", ui.Box { h: .Fill }) { mut v =>
+                        body(mut v, "as chip", s.shape == .Chip, 188.0, 44.0) { mut v => chip_body(p, mut v) }
+                        body(mut v, "as composer", s.shape == .Composer, 520.0, 104.0) { mut v => composer_body(p, mut v) }
+                        body(mut v, "as palette", s.shape == .Palette, 420.0, 320.0) { mut v => palette_body(p, mut v) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn popover(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    if !s.popover { return }
+    v.row("popover place", ui.Box { justify: .End, pad: ui.Insets { top: 64.0, right: 24.0 } }) { mut v =>
+        v.glass_box("popover", ui.GlassLook { id: 2, radius: 16.0, clear: s.clear, tint: s.tint.color(p) }, ui.Box { w: .Fixed(240.0), h: .Fixed(120.0), style: v.style(ui.Style { fade_enter: true, fade_exit: true }) }) { mut v =>
+            v.col("text", ui.Box { h: .Fill, gap: 6.0, pad: ui.Insets.all(16.0) }) { mut v =>
+                v.text("title", "Fades in and out", v.style(text(p, kit.BODY, ui.FACE_SEMIBOLD, p.label)))
+                v.text("note", "The glass and the words on it share one opacity.", v.style(text(p, kit.BODY, ui.FACE_REGULAR, p.secondary)))
+            }
+        }
+    }
+}
+
+/// A row of choices. The filled one slides to the choice.
+fn choose(p: kit.Palette, mut v: ui.View<Msg>, title: str, names: [str], picked: u64, send: |u64| -> Msg) {
+    v.col(title, ui.Box { gap: 6.0 }) { mut v =>
+        v.text("title", title, v.style(text(p, kit.CAPTION, ui.FACE_MEDIUM, p.secondary)))
+        v.stack("track", ui.Box { h: .Fixed(28.0), style: v.style(ui.Style { radius: 14.0, bg: .Some(p.fill_strong) }) }) { mut v =>
+            let at = v.spring("at", picked.to_f32(), ui.motion.MORPH)
+            let each = (INSPECTOR_W - 32.0) / names.len.to_f32()
+            v.row("thumb place", ui.Box { h: .Fill, pad: ui.Insets { left: at * each + 2.0, top: 2.0, bottom: 2.0 } }) { mut v =>
+                v.rect("thumb", ui.Box { w: .Fixed(each - 4.0), h: .Fill, style: v.style(ui.Style { radius: 12.0, bg: .Some(if p.dark { ui.Color.from_rgb(0xFFFFFF, 0.2) } else { ui.Color.from_rgb(0xFFFFFF, 1.0) }), shadow_blur: 3.0, shadow_dy: 1.0, shadow_alpha: 0.16 }) })
+            }
+            v.row("names", ui.Box { h: .Fill }) { mut v =>
+                for i in 0..names.len {
+                    let look = v.style(ui.Style { radius: 14.0, bg: .Some(ui.Color.clear()), color: .Some(p.label), font: ui.Font { size_pt: kit.BODY, align: .Center } })
+                    v.button_box(names[i], names[i], .Fill, .Fill, look, send(i))
+                }
+            }
+        }
+    }
+}
+
+fn inspector(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.stack("inspector", ui.Box { w: .Fixed(INSPECTOR_W), h: .Fill }) { mut v =>
+        v.pane("material", .Inspector, 1, .Fill, .Fill, 0.0)
+        v.col("form", ui.Box { h: .Fill, gap: 16.0, pad: ui.Insets { left: 16.0, top: 64.0, right: 16.0, bottom: 16.0 } }) { mut v =>
+            choose(p, mut v, "Panel", ["Chip", "Composer", "Palette"], match s.shape { .Chip => 0, .Composer => 1, .Palette => 2 }) { i => .Turn(if i == 0 { .Chip } else if i == 1 { .Composer } else { .Palette }) }
+            choose(p, mut v, "Buttons", ["Together", "Apart"], if s.spread { 1 } else { 0 }) { i => .Spread(i == 1) }
+            choose(p, mut v, "Glass", ["Regular", "Clear"], if s.clear { 1 } else { 0 }) { i => .Clear(i == 1) }
+            choose(p, mut v, "Tint", ["None", "Accent", "Rose"], match s.tint { .None => 0, .Accent => 1, .Rose => 2 }) { i => .SetTint(if i == 0 { .None } else if i == 1 { .Accent } else { .Rose }) }
+            choose(p, mut v, "Popover", ["Closed", "Open"], if s.popover { 1 } else { 0 }) { i => .Popover(i == 1) }
+            v.text("hint", "Drag the panel. Let go and it springs back.", v.style(text(p, kit.CAPTION, ui.FACE_REGULAR, p.secondary)))
+        }
+        v.rect("edge", ui.Box { w: .Fixed(0.5), h: .Fill, style: v.style(ui.Style { bg: .Some(p.separator) }) })
+    }
+}
+
+pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    let open = v.spring("inspector", if s.inspector { 1.0 } else { 0.0 }, ui.motion.REFLOW)
+    v.row("materials", ui.Box { h: .Fill }) { mut v =>
+        v.stack("middle", ui.Box { h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+            if s.probe {
+                v.rect("black", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0, 1.0)) }) })
+            } else {
+                river(s, p, mut v)
+                beads(s, p, mut v)
+                popover(s, p, mut v)
+            }
+            panel(s, p, mut v)
+            v.row("bar", ui.Box { h: .Fixed(52.0), align: .Center, justify: .End, pad: ui.Insets { right: 12.0 } }) { mut v =>
+                v.glass_box("toggle", ui.GlassLook { id: 3, radius: 18.0 }, ui.Box { w: .Fixed(44.0), h: .Fixed(36.0) }) { mut v =>
+                    v.on_click(.Inspector(!s.inspector))
+                    knob(p, mut v, "knob", "sidebar.right")
+                }
+            }
+        }
+        if open > 0.0 {
+            v.row("side", ui.Box { w: .Fixed(std.f32.round(open * INSPECTOR_W)), h: .Fill }) { mut v => inspector(s, p, mut v) }
+        }
+    }
+}
+
+/// One stop of the tour. Stops come faster than the springs settle, so each one interrupts.
+fn tour(mut s: State) {
+    s.step += 1
+    let at = s.step % 8
+    s.shape = match at % 4 { 0 => .Chip, 1 => .Palette, 2 => .Composer, _ => .Palette }
+    s.dx = match at { 1 => -90.0, 3 => 120.0, 5 => 60.0, _ => 0.0 }
+    s.dy = match at { 2 => -160.0, 4 => -300.0, 6 => -80.0, _ => 0.0 }
+    s.spread = at % 2 == 0
+    s.inspector = s.probe || at < 5
+    s.popover = at % 3 == 1
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Turn(shape) => { s.shape = shape }
+        .SetTint(t) => { s.tint = t }
+        .Clear(on) => { s.clear = on }
+        .Spread(on) => { s.spread = on }
+        .Inspector(on) => { s.inspector = on }
+        .Popover(on) => { s.popover = on }
+        .Drag(x, y) => { s.dragging = true; s.dx = x; s.dy = y }
+        .Drop => { s.dragging = false; s.dx = 0.0; s.dy = 0.0 }
+        .Step => {
+            tour(mut s)
+            cmds.after(std.time.millis(420), .Step)
+        }
+    }
+}
