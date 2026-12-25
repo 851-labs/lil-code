@@ -1,0 +1,115 @@
+/// Tooltips: the name of what is under the pointer, once it has rested there. Pressing hides one.
+/// As on the Mac, the keyboard's focus doesn't show them.
+///
+/// After a control, name it. At the end of the window's root, draw the one that is due:
+///
+/// ```blood
+/// kit.icon_button(mut v, "new", "New thread", "square.and.pencil", kit.IconButton {}, p, .New)
+/// kit.tip(mut v, "new", s.tips, kit.tip_text("New thread", "⌘N")) { move m => .Tip(move m) }
+/// // at the end of the root
+/// kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) }
+/// // and in `on`
+/// .Tip(m) => s.tips.on(move m, mut cmds) { move m => .Tip(move m) }
+/// ```
+namespace kit
+
+pub enum TipMsg {
+    Enter { id: ui.Id, text: str }
+    Leave(ui.Id)
+    /// The control was pressed. Its tip stays away until the pointer comes back.
+    Hush(ui.Id)
+    Due(u64)
+    Place { x: f32, y: f32 }
+}
+
+/// The control under the pointer and whether its tip shows.
+pub struct Tips {
+    over: ui.Id = ui.Id.none()
+    text: str = ""
+    turn: u64 = 0
+    due: bool = false
+    /// Where the pointer was when it was due.
+    at: Option<(f32, f32)> = .None
+    hushed: bool = false
+}
+
+/// What `NSToolTipManager` waits on macOS 27.
+const TIP_AFTER_MS: i64 = 1500
+const TIP_PAD_X: f32 = 6.0
+const TIP_PAD_Y: f32 = 2.0
+/// Below the pointer's arrow.
+const TIP_DROP: f32 = 18.0
+const TIP_W: f32 = 300.0
+const TIP_LINE: f32 = 14.0
+
+/// A control's name with its shortcut, two spaces apart.
+pub fn tip_text(name: str, shortcut: str) -> str { if shortcut == "" { name.clone() } else { "$name  $shortcut" } }
+
+pub fn Tips.on<Msg>(mut s: Tips, move m: TipMsg, mut c: ui.Cmds<Msg>, send: |move TipMsg| -> Msg) {
+    match move m {
+        .Enter { id, text } => {
+            s = Tips { over: id, text: move text, turn: s.turn + 1 }
+            c.after(std.time.millis(TIP_AFTER_MS), send(.Due(s.turn)))
+        }
+        .Leave(id) => { if s.over == id { s = Tips { turn: s.turn + 1 } } }
+        .Hush(id) => { if s.over == id { s.hushed = true } }
+        .Due(turn) => { if turn == s.turn && !s.hushed { s.due = true } }
+        .Place { x, y } => { if s.due && s.at is .None { s.at = .Some((x, y)) } }
+    }
+}
+
+/// Gives the control just declared as `key` a tip.
+pub fn tip<Msg>(mut v: ui.View<Msg>, key: str, s: Tips, text: str, send: |move TipMsg| -> Msg) {
+    let id = v.scope_id().child(key).child("touch")
+    tip_for(mut v, id, s, text, send)
+}
+
+/// Gives any control a tip, by the id that takes its clicks.
+pub fn tip_for<Msg>(mut v: ui.View<Msg>, id: ui.Id, s: Tips, text: str, send: |move TipMsg| -> Msg) {
+    let over = v.is_hovered(id)
+    if over && (s.over != id || s.text != text) { v.tell(send(.Enter { id, text: text.clone() })) }
+    if !over && s.over == id { v.tell(send(.Leave(id))) }
+    if over && s.over == id && !s.hushed && v.is_held(id) { v.tell(send(.Hush(id))) }
+}
+
+/// Where a tip of `size` goes for a pointer at (`x`, `y`): under it, or over it at the bottom of the
+/// window, and always inside the window.
+fn tip_frame(x: f32, y: f32, size: ui.Size, window: ui.Size) -> ui.Rect {
+    let edge: f32 = 4.0
+    let left = std.num.max<f32>(edge, std.num.min<f32>(x, window.w - size.w - edge))
+    let under = y + TIP_DROP
+    let top = if under + size.h > window.h - edge { std.num.max<f32>(edge, y - size.h - 4.0) } else { under }
+    ui.Rect.new(std.f32.round(left), std.f32.round(top), size.w, size.h)
+}
+
+/// Draws the tip that is due.
+pub fn tip_layer<Msg>(mut v: ui.View<Msg>, s: Tips, p: Palette, send: |move TipMsg| -> Msg) {
+    let holder = v.open_stack("tips", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) })
+    if s.due && !s.hushed && s.at is .Some(pointer) { tip_box(mut v, s.text, pointer, p) }
+    v.decorative()
+    v.end(move holder)
+    if s.due && s.at is .None {
+        let (x, y) = v.pointer_now()
+        v.tell(send(.Place { x, y }))
+    }
+}
+
+fn tip_box<Msg>(mut v: ui.View<Msg>, text: str, pointer: (f32, f32), p: Palette) {
+    let font = ui.Font.sized(CAPTION, ui.FACE_REGULAR)
+    let window = ui.Size { w: v.width(), h: v.height() }
+    let room = std.num.min<f32>(TIP_W, window.w - 8.0 - TIP_PAD_X * 2.0)
+    let flow = v.wrap_rich(text, [ui.RichSpan { end: text.len.to_u32(), font }], room)
+    let size = ui.Size { w: std.f32.ceil(flow.width) + TIP_PAD_X * 2.0, h: flow.lines.len().to_f32() * TIP_LINE + TIP_PAD_Y * 2.0 }
+    let r = tip_frame(pointer.0, pointer.1, size, window)
+    let hold = v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 } })
+    let look = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(if p.dark { 0x2D2D2D } else { 0xF3F3F3 }, 1.0)), border_w: 0.5, border: .Some(p.ink(if p.dark { 0.2 } else { 0.16 })), radius: 5.0, squircle: true, shadow_blur: 10.0, shadow_dy: 3.0, shadow_alpha: 0.2, fade_exit: true, transition: .Curve(FADE), blocks_input: false })
+    v.col("place", ui.Box { h: .Fill, style: hold }) { mut v =>
+        v.col("tip", ui.Box { w: .Fixed(r.w), h: .Fixed(r.h), pad: ui.Insets { left: TIP_PAD_X, top: TIP_PAD_Y, right: 0.0, bottom: 0.0 }, style: look }) { mut v =>
+            let ink = v.style(ui.Style { font, color: .Some(p.label) })
+            for i in 0..flow.lines.len() {
+                let l = flow.lines[i]
+                v.text_box("$i", text[l.start.to_u64()..l.end.to_u64()], .Fixed(std.f32.ceil(l.w) + 1.0), .Fixed(TIP_LINE), ink)
+            }
+        }
+    }
+}

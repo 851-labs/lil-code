@@ -1,0 +1,92 @@
+/// Which entries a search finds, and in what order.
+namespace kit
+
+/// A value of a searchable menu. Ids are unique within a list. `keywords` are searched but never shown.
+@derive(Eq)
+pub struct ComboOption {
+    id: str
+    title: str
+    symbol: str = ""
+    detail: str = ""
+    section: str = ""
+    keywords: str = ""
+}
+
+/// A command of a palette. `keywords` are searched but never shown.
+@derive(Eq)
+pub struct PaletteAction { title: str, icon: str = "", hint: str = "", keywords: str = "" }
+
+/// Accented letters by the letter under the accent.
+const PLAIN: [(str, str); 19] = [
+    ("a", "àáâãäåāăąǎ"), ("c", "çćĉċč"), ("d", "ďđ"), ("e", "èéêëēĕėęěẽ"), ("g", "ĝğġģ"), ("h", "ĥ"), ("i", "ìíîïĩīĭį")
+    ("j", "ĵ"), ("k", "ķ"), ("l", "ĺļľ"), ("n", "ñńņňǹ"), ("o", "òóôõöōŏőǒ"), ("r", "ŕŗř"), ("s", "śŝşšș"), ("t", "ţťț"), ("u", "ùúûüũūŭůűųǔ")
+    ("w", "ŵ"), ("y", "ýÿŷ"), ("z", "źżž")
+]
+
+/// Lowercase letters without their accents, so "cafe" finds "Café".
+fn plain(text: str) -> str {
+    let low = std.text.lower(text)
+    if std.text.is_ascii(low) { return low }
+    let out = ""
+    let at: u64 = 0
+    for _ in 0..low.len {
+        if at >= low.len { break }
+        let c = std.text.scalar_at(low, at)
+        at += std.text.scalar_len(low.byte(at))
+        // Accents of their own go too.
+        if c < 0x300 || c > 0x36F { out.push(std.text.from_scalar(unaccented(c))) }
+    }
+    out
+}
+priv fn unaccented(c: u32) -> u32 {
+    if c < 0xDF { return c }
+    for (letter, accented) in PLAIN {
+        let at: u64 = 0
+        for _ in 0..accented.len {
+            if at >= accented.len { break }
+            if std.text.scalar_at(accented, at) == c { return letter.byte(0).to_u32() }
+            at += std.text.scalar_len(accented.byte(at))
+        }
+    }
+    c
+}
+
+priv fn has_all(text: str, terms: Vec<str>) -> bool {
+    for t in terms { if !text.contains(t) { return false } }
+    true
+}
+
+/// The positions of the options with every word of `query` in their text, whatever the case and accents.
+pub fn matching_options(options: Vec<ComboOption>, query: str) -> Vec<u64> {
+    let terms = std.text.split_whitespace(plain(query))
+    let found: Vec<u64> = []
+    for i in 0..options.len() {
+        let o = options[i]
+        if terms.len() == 0 || has_all(plain("${o.title} ${o.detail} ${o.section} ${o.keywords}"), terms) { found.push(i) }
+    }
+    found
+}
+
+/// The positions of the actions with every word of `query` in their text, whatever the case.
+/// `titles_first` puts the closest titles on top and keeps the order otherwise.
+pub fn matching_actions(actions: [PaletteAction], query: str, titles_first: bool) -> Vec<u64> {
+    let terms = std.text.split_whitespace(std.text.lower(query))
+    let found: Vec<u64> = []
+    for i in 0..actions.len {
+        let a = actions[i]
+        if terms.len() == 0 || has_all(std.text.lower("${a.title} ${a.hint} ${a.keywords}"), terms) { found.push(i) }
+    }
+    if !titles_first || terms.len() == 0 { return found }
+    let name = std.text.join(terms, " ")
+    let ranked: Vec<u64> = []
+    for rank in 0u64..4 {
+        for i in found { if title_rank(actions[i].title, name) == rank { ranked.push(i) } }
+    }
+    ranked
+}
+
+/// 0 for the name itself, then titles that begin with it, contain it, or only match elsewhere.
+priv fn title_rank(title: str, name: str) -> u64 {
+    let low = std.text.lower(title)
+    if low == name { 0 } else if low.starts_with(name) { 1 } else if low.contains(name) { 2 } else { 3 }
+}

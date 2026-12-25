@@ -1,0 +1,206 @@
+/// Menus and the palette driven the way a window drives them: pointer, keys, focus and time.
+namespace kit.popper_tests
+
+priv enum Msg { Box(kit.ComboMsg), Palette(kit.PaletteMsg), Tip(kit.TipMsg), Find(str), Other }
+priv struct State {
+    box: kit.ComboBox = kit.ComboBox {}
+    palette: kit.CommandPalette = kit.CommandPalette {}
+    tips: kit.Tips = kit.Tips {}
+    selected: str = "a"
+    find: str = ""
+    log: Vec<str> = []
+    enabled: bool = true
+}
+
+priv fn menu(s: State) -> kit.ComboMenu {
+    kit.ComboMenu { selected: s.selected.clone(), options: [
+        kit.ComboOption { id: "a", title: "Main", detail: "Café", section: "Branches" }, kit.ComboOption { id: "b", title: "Release", section: "Branches" }
+        kit.ComboOption { id: "c", title: "Manage", section: "More" }
+    ], pages: [kit.ComboPage { id: "c", title: "Manage", options: [kit.ComboOption { id: "a", title: "Hide main" }, kit.ComboOption { id: "z", title: "Add" }] }] }
+}
+priv fn actions() -> Vec<kit.PaletteAction> {
+    let out: Vec<kit.PaletteAction> = [kit.PaletteAction { title: "New thread", hint: "⌘N" }]
+    for i in 0u64..20 { out.push(kit.PaletteAction { title: "Item $i" }) }
+    out
+}
+
+priv fn draw(s: State, mut v: ui.View<Msg>) {
+    let p = kit.palette(false)
+    v.stack("root", ui.Box { h: .Fill }) { mut v =>
+        let page = v.open_scroll("page", ui.Box { h: .Fill })
+        v.spacer("above", .Fill, .Fixed(100.0))
+        v.row("line", ui.Box { h: .Fixed(30.0) }) { mut v => kit.combo_button(mut v, "pick", s.box, menu(s), kit.ComboButton { label: "Branch", w: 100.0, use: kit.Use { enabled: s.enabled } }, p) { move m => .Box(move m) } }
+        v.row("find line", ui.Box { h: .Fixed(30.0) }) { mut v => kit.search(mut v, "find", s.find, kit.Search {}, p) { move t => .Find(move t) } }
+        v.row("other line", ui.Box { h: .Fixed(30.0) }) { mut v => v.button_box("other", "Other", .Fixed(100.0), .Fixed(24.0), ui.StyleId.none(), .Other) }
+        v.row("tip line", ui.Box { h: .Fixed(30.0) }) { mut v =>
+            kit.icon_button(mut v, "new", "New", "plus", kit.IconButton {}, p, .Other)
+            kit.tip(mut v, "new", s.tips, kit.tip_text("New", "⌘N")) { move m => .Tip(move m) }
+        }
+        v.spacer("below", .Fill, .Fixed(900.0))
+        v.end(move page)
+        kit.combo_menu(mut v, "menu", s.box, menu(s), kit.Combo { glass: 1, prompt: "Search…" }, p) { move m => .Box(move m) }
+        kit.command_palette(mut v, "palette", s.palette, actions(), kit.PaletteLook { glass: 2 }, ui.Size { w: 600.0, h: 500.0 }, p) { move m => .Palette(move m) }
+        kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) }
+    }
+}
+priv fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move msg {
+        .Box(m) => {
+            let all = menu(s)
+            if s.box.on(move m, all, mut cmds) is .Some(pick) {
+                s.log.push("${pick.page}/${pick.id}")
+                if pick.page == "" { s.selected = pick.id.clone() }
+            }
+        }
+        .Palette(m) => {
+            let ran = s.palette.on(move m, actions(), false, mut cmds) { move m => .Palette(move m) }
+            if ran is .Some(i) { s.log.push("ran $i") }
+        }
+        .Tip(m) => s.tips.on(move m, mut cmds) { move m => .Tip(move m) }
+        .Find(t) => { s.find = move t }
+        .Other => s.log.push("other")
+    }
+    move cmds
+}
+
+priv struct Desk { w: ui.Scene<Msg>, s: State = State {}, sh: ui.FakeShell = ui.FakeShell {}, now: u64 = 1_000_000_000 }
+priv fn desk() -> Desk { let d = Desk { w: ui.Scene.open<Msg>(256, 600.0, 500.0) }; d.frames(2); d }
+priv fn Desk.send(mut d: Desk, i: ui.Input) { d.w.input_with(mut d.s, i, draw, on) }
+priv fn Desk.frames(mut d: Desk, n: u64) {
+    for _ in 0..n {
+        d.now += 8_333_333
+        d.send(.Tick { now_ns: d.now })
+        let _ = d.w.step_with(d.s, mut d.sh, ui.OutlineText {}, draw)
+    }
+}
+priv fn Desk.click(mut d: Desk, x: f32, y: f32) { d.send(.Move { x, y }); d.send(.Down { x, y }); d.frames(1); d.send(.Up { x, y }); d.frames(3) }
+priv fn Desk.key(mut d: Desk, key: ui.KeyIn) { d.send(.Key { key }); d.frames(2) }
+priv fn Desk.type_in(mut d: Desk, text: str) { d.send(.Commit { text: text.clone(), composed: false }); d.frames(2) }
+priv fn pop() -> ui.Id { ui.key("root").child("menu").child("side").child("panel").child("on") }
+priv fn field() -> ui.Id { pop().child("menu").child("head").child("field") }
+priv fn find() -> ui.Id { ui.key("root").child("page").child("find line").child("find").child("field") }
+priv fn Desk.open(mut d: Desk) { d.click(20.0, 110.0) }
+
+test "a click opens the menu beside the button and types into its search" {
+    let d = desk()
+    d.open()
+    assert d.s.box.is_open()
+    assert d.w.focused() == field()
+    let r = d.w.rect_of(pop()) ?? ui.Rect.zero()
+    assert r.x == 8.0 && r.y == 130.0
+    d.type_in("rel")
+    assert d.s.box.list.query == "rel"
+    d.key(.Enter)
+    assert d.s.log == ["/b"] && d.s.selected == "b" && !d.s.box.is_open()
+}
+
+test "the arrow keys go round and Escape gives the keyboard back" {
+    let d = desk()
+    d.click(60.0, 145.0)
+    assert d.w.focused() == find()
+    d.open()
+    assert d.s.box.is_open() && d.w.focused() == field()
+    d.key(.Up)
+    assert (d.s.box.list.at ?? "") == "c"
+    d.key(.Up)
+    assert (d.s.box.list.at ?? "") == "b"
+    d.key(.Escape)
+    assert !d.s.box.is_open() && d.w.focused() == find() && d.s.log.len() == 0
+}
+
+test "the button closes its menu, and a press elsewhere still lands" {
+    let d = desk()
+    d.open()
+    d.open()
+    assert !d.s.box.is_open()
+    d.open()
+    // The menu is 8 points from the left, so this is beside it.
+    d.click(3.0, 175.0)
+    assert !d.s.box.is_open() && d.s.log == ["other"]
+}
+
+test "a page takes the menu's place and stays open" {
+    let d = desk()
+    d.open()
+    d.type_in("man")
+    d.key(.Enter)
+    assert d.s.box.is_open() && d.s.box.list.page == "c" && d.s.box.list.query == "" && d.s.log.len() == 0
+    d.key(.Enter)
+    assert d.s.log == ["c/a"] && d.s.box.is_open() && d.w.focused() == field()
+}
+
+test "a menu whose button leaves the view goes, and one switched off closes" {
+    let d = desk()
+    d.open()
+    d.s.enabled = false
+    d.send(.Move { x: 300.0, y: 300.0 })
+    d.w.invalidate()
+    d.frames(4)
+    assert !d.s.box.is_open()
+    d.s.enabled = true
+    d.w.invalidate()
+    d.frames(2)
+    d.open()
+    assert d.s.box.is_open()
+    d.send(.Wheel { x: 500.0, y: 300.0, dy: 400.0, dx: 0.0, phase: .Changed, momentum_phase: .None, precise: true })
+    d.frames(5)
+    assert !d.s.box.is_open()
+}
+
+test "the pointer moves the highlight, and a quiet window rests" {
+    let d = desk()
+    d.open()
+    // Heading, Main, Release.
+    d.send(.Move { x: 60.0, y: 130.0 + 40.0 + 70.0 })
+    d.frames(2)
+    assert (d.s.box.list.at ?? "") == "b"
+    d.click(60.0, 130.0 + 40.0 + 70.0)
+    assert d.s.log == ["/b"]
+    d.frames(80)
+    assert d.w.pending is .Idle
+}
+
+test "the palette runs a command and gives the keyboard back" {
+    let d = desk()
+    d.click(60.0, 145.0)
+    ui.dispatch_with(mut d.w, mut d.s, .Palette(.Open), draw, on)
+    d.frames(3)
+    assert d.s.palette.open && d.w.focused() != find()
+    d.key(.Down)
+    d.type_in("item 1")
+    assert d.s.palette.at == 0
+    d.key(.Down)
+    d.key(.Enter)
+    assert d.s.log == ["ran 11"] && !d.s.palette.open && d.w.focused() == find()
+}
+
+test "a press beside the palette only closes it" {
+    let d = desk()
+    d.click(60.0, 145.0)
+    ui.dispatch_with(mut d.w, mut d.s, .Palette(.Open), draw, on)
+    d.frames(3)
+    d.click(20.0, 175.0)
+    assert !d.s.palette.open && d.s.log.len() == 0 && d.w.focused() == find()
+}
+
+test "a tip waits for the pointer to rest, and a press hides it" {
+    let d = desk()
+    d.send(.Move { x: 12.0, y: 204.0 })
+    d.frames(100)
+    assert !d.s.tips.due
+    d.frames(100)
+    assert d.s.tips.due && d.s.tips.text == "New  ⌘N"
+    assert d.w.rect_of(ui.key("root").child("tips").child("place").child("tip")) is .Some(_)
+    d.click(12.0, 204.0)
+    assert d.w.rect_of(ui.key("root").child("tips").child("place").child("tip")) is .None
+    d.send(.Move { x: 300.0, y: 300.0 })
+    d.frames(4)
+    assert d.s.tips.over.is_none()
+}
+
+test "a tip stays in the window" {
+    let window = ui.Size { w: 600.0, h: 500.0 }
+    let size = ui.Size { w: 100.0, h: 18.0 }
+    assert kit.tip_frame(40.0, 40.0, size, window) == ui.Rect.new(40.0, 58.0, 100.0, 18.0)
+    assert kit.tip_frame(590.0, 490.0, size, window) == ui.Rect.new(496.0, 468.0, 100.0, 18.0)
+}

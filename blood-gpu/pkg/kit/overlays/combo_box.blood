@@ -1,0 +1,136 @@
+/// A compact button for a searchable list of values. It is quiet until the pointer is over it. Click it,
+/// or press Return, Up or Down on it, to open the list beside it.
+///
+/// The button goes where it belongs. Its menu goes at the end of the window's root, in every draw:
+///
+/// ```blood
+/// kit.combo_button(mut v, "branch", s.branch, list, kit.ComboButton { label: "Branch" }, p) { move m => .Branch(move m) }
+/// kit.combo_menu(mut v, "branch menu", s.branch, list, kit.Combo { glass: 71, prompt: "Search branches…" }, p) { move m => .Branch(move m) }
+/// // and in `on`, where `list` is the same `ComboMenu`:
+/// .Branch(m) => if s.branch.on(move m, list, mut cmds) is .Some(pick) { s.current = pick.id }
+/// ```
+namespace kit
+
+pub struct ComboBox { list: ComboState = ComboState {}, pop: Pop = Pop {} }
+
+pub struct Combo {
+    /// The id of the menu's Liquid Glass, unique in the window.
+    glass: u32
+    prompt: str
+    at: Placement = Placement {}
+    /// The widest the menu gets.
+    max_w: f32 = 300.0
+    /// The bar over the window's content.
+    top: f32 = TOOLBAR_HEIGHT
+}
+
+pub struct ComboButton {
+    /// What it is for: its name for VoiceOver, and its title while nothing is selected.
+    label: str
+    /// Shown in place of the selected title.
+    title: str = ""
+    /// No symbol from the selected option.
+    bare: bool = false
+    /// 0 fits the title. A narrower button cuts it.
+    w: f32 = 0.0
+    use: Use = Use {}
+}
+
+pub const COMBO_H: f32 = 26.0
+
+pub fn ComboBox.is_open(s: ComboBox) -> bool { s.pop.open }
+
+/// Closes the menu and gives the keyboard back.
+pub fn ComboBox.dismiss<Msg>(mut s: ComboBox, mut c: ui.Cmds<Msg>) {
+    s.pop.dismiss(mut c)
+    s.list = ComboState {}
+}
+
+/// What the message chose, if it chose something. The menu has closed by then, unless a page is open.
+pub fn ComboBox.on<Msg>(mut s: ComboBox, move m: ComboMsg, menu: ComboMenu, mut c: ui.Cmds<Msg>) -> Option<ComboPick> {
+    if m is .Pop { to, list } {
+        s.pop.on(to, mut c)
+        if to is .Shown { .. } { s.list.show(menu, list, mut c) } else { s.list = ComboState {} }
+        return .None
+    }
+    // What a menu sent before it closed is void.
+    if !s.pop.open { return .None }
+    if m is .Leave { s.dismiss(mut c); return .None }
+    let pick = s.list.on(move m, menu, mut c)?
+    if pick.page != "" { return .Some(move pick) }
+    if menu.page_of(pick.id) {
+        s.list = ComboState { page: move pick.id }
+        return .None
+    }
+    s.dismiss(mut c)
+    .Some(move pick)
+}
+
+priv fn symbol_width(symbol: str) -> f32 {
+    match symbol {
+        "laptopcomputer" | "person.2" => 22.0, "macmini" => 20.0, "desktopcomputer" | "macstudio" => 19.0
+        "folder" | "folder.badge.plus" | "folder.badge.gearshape" | "server.rack" | "terminal" | "tray" | "swift" => 18.0
+        "tag" | "lock.open" | "square.on.square" => 17.0, "gearshape" | "cpu" | "square.stack.3d.up" | "hand.raised" => 16.0
+        "doc" | "plus" | "pencil" => 14.0, "lock" | "bolt" => 13.0, "arrow.triangle.pull" => 10.0, _ => 15.0
+    }
+}
+
+/// What the button shows.
+priv struct ComboFace { title: str, symbol: str = "" }
+priv fn face_of(menu: ComboMenu, b: ComboButton) -> ComboFace {
+    let out = ComboFace { title: b.label.clone() }
+    for o in menu.options { if o.id == menu.selected { out = ComboFace { title: o.title.clone(), symbol: if b.bare { "" } else { o.symbol.clone() } } } }
+    if b.title != "" { out.title = b.title.clone() }
+    out
+}
+priv fn face_width<Msg>(mut v: ui.View<Msg>, f: ComboFace) -> f32 {
+    std.f32.ceil(v.measure_text(f.title, ui.Font.sized(BODY, ui.FACE_REGULAR))) + 24.0 + if f.symbol == "" { 0.0 } else { symbol_width(f.symbol) + 2.0 }
+}
+
+/// How wide `combo_button` comes out.
+pub fn combo_width<Msg>(mut v: ui.View<Msg>, menu: ComboMenu, b: ComboButton) -> f32 { if b.w > 0.0 { b.w } else { face_width(mut v, face_of(menu, b)) } }
+
+pub fn combo_button<Msg>(mut v: ui.View<Msg>, key: str, s: ComboBox, menu: ComboMenu, b: ComboButton, p: Palette, send: |move ComboMsg| -> Msg) {
+    let face = face_of(menu, b)
+    let w = combo_width(mut v, menu, b)
+    let me = anchor(v, key)
+    let id = me.child("touch")
+    let u = b.use
+    let f = feel(mut v, id, u, p)
+    let toggle = PopMsg.Toggle(me)
+    // A button that is switched off closes its menu.
+    if s.pop.open && s.pop.anchor == me && !u.enabled { v.tell(send(.Pop { to: .Dismiss { restore: true }, list: ui.Id.none() })) }
+    let g = v.open_stack(key, ui.Box { w: .Fixed(w), h: .Fixed(COMBO_H), style: v.style(ui.Style { corners: .Capsule, focus_for: id }) })
+    let r = ui.Rect.new(0.0, 0.0, w, COMBO_H)
+    if f.hover || f.press { plate(mut v, r, COMBO_H, p.ink(if f.press { CONTROL_PRESSED } else { CONTROL })) }
+    pinned_ring(mut v, f, r, COMBO_H, p)
+    let ink = if !u.enabled { p.ink(DIM) } else if f.hover || f.press { p.label } else { p.secondary }
+    touch(mut v, b.label, u, send(.Pop { to: toggle, list: ui.Id.none() }))
+    v.describe_role(.PopUp)
+    v.describe(if s.pop.open && s.pop.anchor == me { ui.EXPANDED } else { 0u8 }, if menu.has(menu.selected) { face.title } else { "" })
+    if u.enabled { for k in [ui.KeyIn.Enter, ui.KeyIn.Up, ui.KeyIn.Down] { v.on_key(k, ui.Mods {}, send(.Pop { to: toggle, list: ui.Id.none() })) } }
+    let x: f32 = 12.0
+    if face.symbol != "" {
+        let sw = symbol_width(face.symbol)
+        at(mut v, "symbol", ui.Rect.new(x + sw / 2.0 - 12.0 + 0.25, COMBO_H / 2.0 - 12.0, 24.0, 24.0), ui.Style {}) { mut v => v.system_symbol("image", face.symbol, 24.0, 13.0, 0u8, .Color { color: ink }) }
+        x += sw + 2.0
+    }
+    menu_text(mut v, "title", face.title, ui.Rect.new(x, COMBO_H / 2.0 - 8.0, std.num.max<f32>(w - x - 12.0, 0.0) + 1.0, 16.0), ui.Font.sized(BODY, ui.FACE_REGULAR), ink)
+    v.end(move g)
+}
+
+/// The menu of a `combo_button`, beside it while it is open.
+pub fn combo_menu<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, s: ComboBox, menu: ComboMenu, o: Combo, p: Palette, send: |move ComboMsg| -> Msg) {
+    let look = ComboPanel { glass: o.glass, prompt: o.prompt.clone(), max_w: o.max_w }
+    let size = if s.pop.open { combo_size(mut v, menu.shown(s.list.page), look) } else { ui.Size { w: 0.0, h: 0.0 } }
+    let id = popper_id(v, key)
+    let on = id.child("menu")
+    let list = kit.scroll.content(on.child("list place").child("list"))
+    let pop = Popper { at: o.at, glass: o.glass, radius: MENU_RADIUS, top: o.top, focus: on.child("head").child("field") }
+    let a = pop_at(mut v, s.pop, pop) { room => combo_fit(size, room) }
+    let g = pop_open(mut v, key, s.pop, a, pop, p)
+    if a.at is .Some(r) { combo_contents(mut v, s.list, menu, look, r.w, r.h, p, send) }
+    let says: Vec<Msg> = []
+    for to in pop_says(mut v, id, s.pop, a, pop, p) { says.push(send(.Pop { to, list })) }
+    pop_close(mut v, s.pop, a, move g, says)
+}

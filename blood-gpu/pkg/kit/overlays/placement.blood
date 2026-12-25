@@ -1,0 +1,48 @@
+/// Where a panel beside a control goes. Plain arithmetic, so its rules are tested without a window.
+namespace kit
+
+@derive(Copy, Eq) pub enum Side { Below, Above }
+@derive(Copy, Eq) pub enum Along { Leading, Center, Trailing }
+
+/// The side of the control a panel prefers, the edge it lines up with, the gap between the two and
+/// the room kept to the edges of the window.
+@derive(Copy, Eq)
+pub struct Placement {
+    side: Side = .Below
+    along: Along = .Leading
+    gap: f32 = 4.0
+    inset: f32 = 8.0
+}
+
+/// The panel's frame in window points, y down. `fit` measures the panel for the room there is: first
+/// for the whole window, then for the side it ends up on if it is too tall for it. `.None` when the
+/// control is out of sight or nothing fits.
+pub fn Placement.frame(p: Placement, anchor: ui.Rect, window: ui.Rect, rtl: bool, fit: |ui.Size| -> ui.Size) -> Option<ui.Rect> {
+    let m = std.num.max<f32>(p.inset, 0.0)
+    if window.w <= 2.0 * m || window.h <= 2.0 * m || !overlap(anchor, window) { return .None }
+    let area = window.inset(m)
+    let gap = std.num.max<f32>(p.gap, 0.0)
+    let above = anchor.y - gap - area.y
+    let below = area.y + area.h - (anchor.y + anchor.h + gap)
+    let ideal = fit(ui.Size { w: area.w, h: area.h })
+    let up = p.side is .Above
+    let preferred = if up { above } else { below }
+    let other = if up { below } else { above }
+    let flip = preferred < ideal.h && other > preferred
+    let on_top = up != flip
+    let room = if on_top { above } else { below }
+    if room <= 0.0 { return .None }
+    let size = if ideal.h > room { fit(ui.Size { w: area.w, h: room }) } else { ideal }
+    let w = std.num.min<f32>(area.w, size.w)
+    let h = std.num.min<f32>(room, size.h)
+    if w <= 0.0 || h <= 0.0 { return .None }
+    let left = match p.along {
+        .Center => anchor.x + (anchor.w - w) / 2.0
+        .Leading => if rtl { anchor.x + anchor.w - w } else { anchor.x }
+        .Trailing => if rtl { anchor.x } else { anchor.x + anchor.w - w }
+    }
+    let x = std.num.min<f32>(std.num.max<f32>(left, area.x), area.x + area.w - w)
+    .Some(ui.Rect.new(x, if on_top { anchor.y - gap - h } else { anchor.y + anchor.h + gap }, w, h))
+}
+
+fn overlap(a: ui.Rect, b: ui.Rect) -> bool { a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h }

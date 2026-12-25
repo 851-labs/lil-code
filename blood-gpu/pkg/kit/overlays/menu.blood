@@ -1,0 +1,124 @@
+/// What a searchable menu and the command palette share: the field at the top and the rows under it.
+namespace kit
+
+/// The room between the glass and what is on it.
+const MENU_INSET: f32 = 6.0
+const MENU_FIELD: f32 = 28.0
+/// The field's part of the panel. The glass is round enough that both share a center in the corners.
+const MENU_HEADER: f32 = MENU_FIELD + 2.0 * MENU_INSET
+const MENU_RADIUS: f32 = MENU_HEADER / 2.0
+
+/// Draws the search field `w` wide and says how to declare it: `v.field("field", …)`, then `menu_keys`.
+fn menu_field<Msg>(mut v: ui.View<Msg>, query: str, w: f32, p: Palette) -> ui.FieldSpec {
+    let r = ui.Rect.new(MENU_INSET, MENU_INSET, w - 2.0 * MENU_INSET, MENU_FIELD)
+    at(mut v, "well", r.inset(-1.0), ui.Style { corners: .Capsule, bg: .Some(p.ink(if p.dark { 0.09 } else { 0.078 })) }) { mut v => }
+    at(mut v, "face", r, ui.Style { corners: .Capsule, bg: .Some(ui.Color.from_rgb(if p.dark { 0x171717 } else { 0xFFFFFF }, 0.976)) }) { mut v => }
+    at(mut v, "glass", ui.Rect.new(MENU_INSET + 10.0, MENU_INSET + 6.0, 16.0, 16.0), ui.Style {}) { mut v => v.system_symbol("image", "magnifyingglass", 16.0, 13.0, 0u8, .Color { color: p.secondary }) }
+    let clear: Option<ui.Color> = .Some(ui.Color.clear())
+    let pad = ui.Insets { left: MENU_INSET + 28.0, top: MENU_INSET + 6.0, right: MENU_INSET + 10.0, bottom: 6.0 }
+    let style = v.style(ui.Style { bg: clear, hover_bg: clear, pressed_bg: clear, color: .Some(if query == "" { p.secondary } else { p.label }), caret_ink: .Some(p.accent), font: ui.Font.sized(BODY, ui.FACE_REGULAR), pad })
+    ui.FieldSpec { w: .Fill, h: .Fixed(MENU_HEADER - MENU_INSET), style }
+}
+
+/// The field's name for VoiceOver, and the arrow keys, Return and Escape for the list below it.
+fn menu_keys<Msg>(mut v: ui.View<Msg>, name: str, move up: Msg, move down: Msg, move choose: Msg, move leave: Msg) {
+    v.describe_name(name)
+    v.on_key(.Up, ui.Mods {}, move up)
+    v.on_key(.Down, ui.Mods {}, move down)
+    v.on_key(.Enter, ui.Mods {}, move choose)
+    v.on_key(.Escape, ui.Mods {}, move leave)
+}
+
+/// One row of a menu.
+struct MenuRow {
+    title: str
+    symbol: str = ""
+    /// Small, at the trailing edge.
+    detail: str = ""
+    checked: bool = false
+    heading: bool = false
+    /// Cuts a long title in the middle, so that both ends of a path show.
+    middle: bool = false
+    /// What VoiceOver says.
+    spoken: str = ""
+    h: f32 = MENU_ROW
+    /// The row that touches the bottom of the menu. Its corners run along the glass.
+    last: bool = false
+}
+
+/// A row `w` wide. Moving the pointer over it sends `point`; rows that move under a still pointer
+/// leave the highlight where the arrow keys put it.
+fn menu_row<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, r: MenuRow, w: f32, lit: bool, p: Palette, move point: Msg, move pick: Msg) {
+    let g = v.open_stack(key, ui.Box { w: .Fixed(w), h: .Fixed(r.h) })
+    let flush = r.last && !r.heading
+    if lit {
+        let low: f32 = if flush { MENU_FIELD / 2.0 } else { RADIUS_ROW }
+        at(mut v, "fill", ui.Rect.new(MENU_INSET, 0.0, w - 2.0 * MENU_INSET, if flush { r.h } else { r.h - 1.0 }), ui.Style { radii: .Some(ui.CornerRadii.new(RADIUS_ROW, RADIUS_ROW, low, low)), squircle: !flush, bg: .Some(p.accent) }) { mut v => }
+    }
+    menu_face(mut v, r, w, lit, p)
+    if r.heading { v.end(move g); return }
+    touch(mut v, r.spoken, Use {}, move pick)
+    v.skip_tab()
+    if lit { v.describe(ui.SELECTED, "") }
+    v.end(move g)
+    let over = point.clone()
+    v.on_input() { move e => if e.kind is .Move && !lit { .Send(over.clone()) } else { .Pass } }
+}
+
+fn menu_face<Msg>(mut v: ui.View<Msg>, r: MenuRow, w: f32, lit: bool, p: Palette) {
+    let quiet = if lit { p.on_accent } else { p.secondary }
+    let ink = if lit { p.on_accent } else { p.label }
+    let small = ui.Font.sized(CAPTION, ui.FACE_REGULAR)
+    if r.heading {
+        menu_text(mut v, "title", r.title, ui.Rect.new(MENU_INSET + 12.0 + CELL, r.h - 12.0 - 7.0, w - 2.0 * MENU_INSET - 22.0, 14.0), ui.Font.sized(CAPTION, ui.FACE_SEMIBOLD), quiet)
+        v.describe_role(.Heading)
+        return
+    }
+    let mid = if r.last { r.h / 2.0 } else { (r.h - 1.0) / 2.0 }
+    let x = MENU_INSET + 10.0
+    if r.symbol != "" { at(mut v, "symbol", ui.Rect.new(x, mid - 9.0, 18.0, 18.0), ui.Style {}) { mut v => v.system_symbol("image", r.symbol, 18.0, 13.0, 0u8, .Color { color: ink }) } }
+    let start = if r.symbol == "" { x } else { x + 25.0 }
+    let end = w - MENU_INSET - 10.0
+    if r.checked {
+        at(mut v, "check", ui.Rect.new(end - 16.0, mid - 8.0, 16.0, 16.0), ui.Style {}) { mut v => v.system_symbol("image", "checkmark", 16.0, 12.0, 0u8, .Color { color: quiet }) }
+        end -= 23.0
+    }
+    let font = ui.Font.sized(BODY, ui.FACE_REGULAR)
+    let whole = v.measure_text(r.title, font) + CELL * 2.0
+    if r.detail != "" && !(r.checked && whole > end - start) {
+        let dw = std.num.min<f32>(std.f32.ceil(v.measure_text(r.detail, small)) + CELL * 2.0, (end - start) * 0.55)
+        menu_text(mut v, "detail", r.detail, ui.Rect.new(end - dw + CELL, mid - 7.0, dw - CELL * 2.0, 14.0), small, quiet)
+        end -= dw + 7.0
+    }
+    let room = std.num.max<f32>(end - start - CELL * 2.0, 0.0)
+    let title = if r.middle && whole - CELL * 2.0 > room { cut_middle(mut v, r.title, font, room) } else { r.title.clone() }
+    menu_text(mut v, "title", title, ui.Rect.new(start + CELL, mid - 8.0, room, 16.0), font, ink)
+}
+
+fn menu_text<Msg>(mut v: ui.View<Msg>, key: str, text: str, r: ui.Rect, font: ui.Font, ink: ui.Color) {
+    at(mut v, key, r, ui.Style { clip_children: true }) { mut v => v.text_box("text", text, .Fill, .Fill, v.style(ui.Style { font, color: .Some(ink) })) }
+}
+
+/// `text` with "…" in place of its middle, no wider than `room`.
+fn cut_middle<Msg>(mut v: ui.View<Msg>, text: str, font: ui.Font, room: f32) -> str {
+    let n = text.len
+    let (lo, hi): (u64, u64) = (0, n)
+    let best = "…"
+    // The most bytes that still fit, split between the two ends.
+    for _ in 0..16u64 {
+        if lo >= hi { break }
+        let keep = (lo + hi + 1) / 2
+        let head = std.text.floor_char_boundary(text, (keep + 1) / 2)
+        let tail = std.text.floor_char_boundary(text, n - keep / 2)
+        let tried = "${text[0..head]}…${text[tail..n]}"
+        if v.measure_text(tried, font) <= room { best = move tried; lo = keep } else { hi = keep - 1 }
+    }
+    best
+}
+
+/// `at` moved by `by` in a list of `n` that goes round.
+fn wrapped(at: u64, by: i32, n: u64) -> u64 {
+    if n == 0 { return 0 }
+    let m = n.to_i64()
+    (((at.to_i64() + by.to_i64()) % m + m) % m).to_u64()
+}

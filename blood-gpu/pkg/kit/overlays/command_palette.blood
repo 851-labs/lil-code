@@ -1,0 +1,170 @@
+/// A palette of commands over the content: a search, and the commands that match. Return runs the
+/// highlighted one. Escape or a press beside the palette closes it. The keyboard goes back to who had it.
+///
+/// Draw it at the end of the window's root, in every draw, open or not:
+///
+/// ```blood
+/// kit.command_palette(mut v, "palette", s.palette, actions, kit.PaletteLook { glass: 72 }, size, p) { move m => .Palette(move m) }
+/// // and in `on`, where `actions` are the same:
+/// .Palette(m) => { let ran = s.palette.on(move m, actions, false, mut cmds) { move m => .Palette(move m) }; if ran is .Some(i) { … } }
+/// ```
+namespace kit
+
+pub enum PaletteMsg {
+    Open
+    Dismiss
+    Shown { back: ui.Id, focus: ui.Id }
+    Query { text: str, list: ui.Id }
+    Move { by: i32, list: ui.Id }
+    /// The pointer moved onto a row.
+    Point(u64)
+    Run
+    Pick(u64)
+    /// Fingers left the list, `y` points down. It comes to rest on a whole row, unless it still coasts.
+    Lift { list: ui.Id, y: f32 }
+    Coast
+    Rest { list: ui.Id, y: f32, turn: u64 }
+}
+
+/// Whether it is open, its search, and the highlighted row.
+pub struct CommandPalette {
+    open: bool = false
+    query: str = ""
+    at: u64 = 0
+    shown: bool = false
+    back: ui.Id = ui.Id.none()
+    turn: u64 = 0
+}
+
+pub struct PaletteLook {
+    /// The id of its Liquid Glass, unique in the window.
+    glass: u32
+    prompt: str = "Search commands and projects"
+    /// The list's name for VoiceOver.
+    label: str = "Commands"
+    empty: str = "No matching commands"
+    /// Puts the closest titles on top. Give `on` the same.
+    titles_first: bool = false
+    /// How much the content behind it darkens.
+    scrim: f32 = 0.0
+}
+
+const PALETTE_ROW: f32 = 31.0
+const PALETTE_ROWS: f32 = 8.0
+const PALETTE_W: f32 = 400.0
+/// How long to wait for a list to start coasting after the fingers lift.
+const LIFT_MS: i64 = 50
+
+/// Closes it and gives the keyboard back.
+pub fn CommandPalette.dismiss<Msg>(mut s: CommandPalette, mut c: ui.Cmds<Msg>) {
+    if s.open && s.shown { c.focus(s.back) }
+    s = CommandPalette { turn: s.turn }
+}
+
+/// The position in `actions` of the command to run, if the message asks for one. It has closed by then.
+pub fn CommandPalette.on<Msg>(mut s: CommandPalette, move m: PaletteMsg, actions: Vec<PaletteAction>, titles_first: bool, mut c: ui.Cmds<Msg>, send: |move PaletteMsg| -> Msg) -> Option<u64> {
+    if m is .Open { if !s.open { s = CommandPalette { open: true, turn: s.turn } }; return .None }
+    if !s.open { return .None }
+    match move m {
+        .Dismiss => s.dismiss(mut c)
+        .Shown { back, focus } => { if !s.shown { s.shown = true; s.back = back; c.focus(focus) } }
+        .Query { text, list } => {
+            if text == s.query { return .None }
+            s.query = move text
+            s.at = 0
+            s.turn += 1
+            c.scroll(list, .Start, false)
+        }
+        .Move { by, list } => {
+            let found = matching_actions(actions, s.query, titles_first)
+            if found.len() == 0 { return .None }
+            s.at = wrapped(s.at, by, found.len())
+            s.turn += 1
+            c.scroll(list.child("rows").child("action:${found[s.at]}"), .Reveal, false)
+        }
+        .Point(i) => { s.at = i }
+        .Run => return s.run(s.at, actions, titles_first, mut c)
+        .Pick(i) => return s.run(i, actions, titles_first, mut c)
+        .Lift { list, y } => { s.turn += 1; c.after(std.time.millis(LIFT_MS), send(.Rest { list, y, turn: s.turn })) }
+        .Coast => { s.turn += 1 }
+        .Rest { list, y, turn } => { if turn == s.turn && y > 0.0 { c.scroll(list, .To { y: std.f32.round(y / PALETTE_ROW) * PALETTE_ROW }, true) } }
+        .Open => {}
+    }
+    .None
+}
+
+fn CommandPalette.run<Msg>(mut s: CommandPalette, i: u64, actions: Vec<PaletteAction>, titles_first: bool, mut c: ui.Cmds<Msg>) -> Option<u64> {
+    let found = matching_actions(actions, s.query, titles_first)
+    if i >= found.len() { return .None }
+    s.dismiss(mut c)
+    .Some(found[i])
+}
+
+/// Where the panel is in a space of `room`, and how tall its list is. Filtering never moves the field.
+fn palette_frame(room: ui.Size, count: u64) -> (ui.Rect, f32) {
+    let w = std.num.min<f32>(PALETTE_W, std.num.max<f32>(1.0, room.w - 28.0))
+    let full = MENU_HEADER + PALETTE_ROWS * PALETTE_ROW + MENU_INSET
+    let y = std.f32.round(std.num.max<f32>(12.0, std.num.min<f32>(room.h * 0.19, room.h - full - 12.0)))
+    let left = std.num.max<f32>(0.0, room.h - y - MENU_HEADER - MENU_INSET - 12.0)
+    let most = std.num.min<f32>(PALETTE_ROWS, std.f32.floor(left / PALETTE_ROW))
+    let list = if count == 0 { std.num.min<f32>(left, 52.0) } else { std.num.min<f32>(most, count.to_f32()) * PALETTE_ROW }
+    (ui.Rect.new((room.w - w) / 2.0, y, w, list + MENU_HEADER + MENU_INSET), list)
+}
+
+/// Draws the palette over an area of `room`, from the top left of where it is declared.
+pub fn command_palette<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, s: CommandPalette, actions: Vec<PaletteAction>, o: PaletteLook, room: ui.Size, p: Palette, send: |move PaletteMsg| -> Msg) {
+    if !s.open { return }
+    let found = matching_actions(actions, s.query, o.titles_first)
+    let (r, list_h) = palette_frame(room, found.len())
+    let all = v.open_stack(key, ui.Box { w: .Fixed(room.w), h: .Fixed(room.h) })
+    if o.scrim > 0.0 { v.rect("scrim", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(black(o.scrim)) }) }) }
+    // A press beside the palette closes it and goes no further.
+    v.col("beside", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true }) }) { mut v => }
+    v.on_input() { move e => if e.kind is .Down { .. } { .Send(send(.Dismiss)) } else { .Pass } }
+    let place = v.open_col("place", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 } }) })
+    let panel = v.open_stack("panel", ui.Box { w: .Fixed(r.w), h: .Fixed(r.h) })
+    v.glass("glass", ui.GlassLook { id: o.glass, radius: MENU_RADIUS }, .Fill, .Fill)
+    let on = v.open_stack("on", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true }) })
+    let list = kit.scroll.content(v.scope_id().child("list place").child("list"))
+    let field = v.scope_id().child("head").child("field")
+    let under = v.open_col("list place", ui.Box { h: .Fill, pad: ui.Insets { left: 0.0, top: MENU_HEADER, right: 0.0, bottom: 0.0 } })
+    if found.len() > 0 { palette_list(mut v, s, actions, found, o.label, r.w, list_h, list, p, send) } else {
+        v.col("none", ui.Box { h: .Fill, pad: ui.Insets { left: MENU_INSET, top: std.num.max<f32>(list_h / 2.0 - 8.0, 0.0), right: MENU_INSET, bottom: 0.0 } }) { mut v => v.text_box("text", o.empty, .Fill, .Fixed(16.0), v.style(ui.Style { font: ui.Font.aligned(BODY, ui.FACE_REGULAR, .Center), color: .Some(p.secondary) })) }
+    }
+    v.end(move under)
+    let head = v.open_stack("head", ui.Box { w: .Fixed(r.w), h: .Fixed(MENU_HEADER) })
+    palette_head(mut v, s.query, o, r.w, list, p, send)
+    v.end(move head)
+    v.end(move on)
+    v.end(move panel)
+    v.end(move place)
+    v.end(move all)
+    if !s.shown { v.tell(send(.Shown { back: v.focused_id(), focus: field })) }
+}
+
+fn palette_head<Msg>(mut v: ui.View<Msg>, query: str, o: PaletteLook, w: f32, list: ui.Id, p: Palette, send: |move PaletteMsg| -> Msg) {
+    let spec = menu_field(mut v, query, w, p)
+    v.field("field", o.prompt, query, spec) { move text => send(.Query { text: move text, list }) }
+    menu_keys(mut v, "Search ${std.text.lower(o.label)}", send(.Move { by: -1, list }), send(.Move { by: 1, list }), send(.Run), send(.Dismiss))
+    v.key(.Escape, ui.Mods {}, send(.Dismiss))
+}
+
+fn palette_list<Msg: std.Clone>(mut v: ui.View<Msg>, s: CommandPalette, actions: Vec<PaletteAction>, found: Vec<u64>, label: str, w: f32, h: f32, list: ui.Id, p: Palette, send: |move PaletteMsg| -> Msg) {
+    let top = if v.place_of(list) is .Some(at) { at.rect.y } else { 0.0 }
+    kit.scroll.area(mut v, "list", p, ui.Box { w: .Fixed(w), h: .Fixed(h + MENU_INSET) }, kit.scroll.Spec { pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: MENU_INSET } }) { mut v =>
+        v.col("rows", ui.Box { h: .Hug }) { mut v =>
+            for i in 0..found.len() {
+                let a = actions[found[i]]
+                let spoken = if a.hint == "" { a.title.clone() } else { "${a.title}, ${a.hint}" }
+                menu_row(mut v, "action:${found[i]}", MenuRow { title: a.title.clone(), symbol: a.icon.clone(), detail: a.hint.clone(), spoken, h: PALETTE_ROW }, w, i == s.at, p, send(.Point(i)), send(.Pick(i)))
+            }
+        }
+        v.describe_role(.List)
+        v.describe_name(label)
+        v.on_input() { move e =>
+            let .Wheel { phase, momentum, .. } = e.kind else { return .Pass }
+            if momentum is .Began { return .Send(send(.Coast)) }
+            if phase is .Ended || momentum is .Ended { .Send(send(.Lift { list, y: top - e.rect.y })) } else { .Pass }
+        }
+    }
+}
