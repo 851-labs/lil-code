@@ -87,6 +87,25 @@ pub fn palette_of(look: ui.Look) -> Palette {
 /// The colors of a plain Mac with the blue accent, for tests. An app uses `palette_of`.
 pub fn palette(dark: bool) -> Palette { palette_of(ui.Look.standard(dark)) }
 
+/// The labels for text that sits on a system material instead of the content. There AppKit adds
+/// light to the material, or takes it away in light mode, so the quieter labels keep their distance
+/// from whatever shows through. A flat color can do that for one brightness, so these are exact
+/// over a typical sidebar and close elsewhere.
+priv fn Palette.over(p: Palette, first: f32, second: f32, third: f32, fourth: f32) -> Palette {
+    // Increase Contrast makes materials opaque and its labels are meant for that.
+    if p.contrast { return p }
+    let ink = p.label.with_alpha(1.0)
+    Palette { label: ink.with_alpha(first), secondary: ink.with_alpha(second), tertiary: ink.with_alpha(third), quaternary: ink.with_alpha(fourth), ..p }
+}
+/// For the sidebar, the inspector and glass: `let p = p.on_glass()`.
+pub fn Palette.on_glass(p: Palette) -> Palette {
+    if p.dark { p.over(0.9, 0.36, 0.235, 0.175) } else { p.over(0.75, 0.43, 0.325, 0.27) }
+}
+/// For popovers, menus and other visual effect materials.
+pub fn Palette.on_material(p: Palette) -> Palette {
+    if p.dark { p.over(0.9, 0.68, 0.355, 0.19) } else { p.over(0.7, 0.555, 0.28, 0.11) }
+}
+
 @derive(Copy, Eq) pub struct Selection { fill: ui.Color, label: ui.Color }
 
 /// A selected row: the accent while its list has the keyboard and the window is in front, gray otherwise.

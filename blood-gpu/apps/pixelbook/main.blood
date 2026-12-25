@@ -32,7 +32,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
             v.pane("material", .Sidebar, 1, .Fill, .Fill, 0.0)
             v.col("pages", ui.Box { h: .Fill, gap: 2.0, style: v.style(ui.Style { pad: ui.Insets { left: 10.0, top: 52.0, right: 10.0, bottom: 10.0 } }) }) { mut v =>
                 for page in PAGES {
-                    let row = v.style(ui.Style { radius: 6.0, squircle: true, pad: ui.Insets.xy(10.0, 6.0), color: .Some(p.label), bg: .Some(if page == s.page { p.fill_strong } else { ui.Color.clear() }), font: ui.Font.sized(kit.BODY, ui.FACE_REGULAR) })
+                    let row = v.style(ui.Style { radius: 6.0, squircle: true, pad: ui.Insets.xy(10.0, 6.0), color: .Some(p.on_glass().label), bg: .Some(if page == s.page { p.fill_strong } else { ui.Color.clear() }), font: ui.Font.sized(kit.BODY, ui.FACE_REGULAR) })
                     v.button_box(page.name(), page.name(), .Fill, .Fixed(28.0), row, .Open(page))
                 }
             }
