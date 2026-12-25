@@ -1,7 +1,7 @@
 /// The controls driven the way a window drives them: pointer, keys, focus and time.
 namespace kit.controls_tests
 
-@derive(Eq, Show) priv enum Msg { Press, Sync(bool), Tab(u64), Level(f32), Check, Font, Theme(u64), Find(str), Row, Pin }
+@derive(Eq, Show) priv enum Msg { Press, Sync(bool), Tab(u64), Level(f32), Check, Font, Theme(u64), Find(str) }
 
 priv struct Prefs {
     presses: u64 = 0
@@ -15,8 +15,6 @@ priv struct Prefs {
     find: str = ""
     /// Draws what never rests.
     busy: bool = false
-    rows: u64 = 0
-    pins: u64 = 0
     enabled: bool = true
 }
 
@@ -42,9 +40,6 @@ priv fn draw(s: Prefs, mut v: ui.View<Msg>) {
             kit.progress(mut v, "none", "Working", .None, 100.0, use, p)
             kit.spinner(mut v, "spin", "Loading", 16.0, p)
         }
-        v.row("9", ui.Box { h: .Fixed(41.0) }) { mut v =>
-            kit.sidebar_row_with(mut v, "row", kit.Row { title: "Fix it", subtitle: "Codex", detail: "2m", unread: true, selected: true, use }, 240.0, p, .Row, .None, 1) { mut v => kit.row_action(mut v, "Pin", "pin", p, .Pin) }
-        }
     }
 }
 priv fn on(mut s: Prefs, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
@@ -57,8 +52,6 @@ priv fn on(mut s: Prefs, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
         .Font => { s.presses += 100 }
         .Theme(i) => { s.theme = i }
         .Find(t) => { s.find = t.clone() }
-        .Row => { s.rows += 1 }
-        .Pin => { s.pins += 1 }
     }
     move cmds
 }
@@ -266,22 +259,6 @@ test "a slider's thumb stays where it was grabbed, and Space leaves its value al
     assert b.w.eph.focus == id("3", "level") && (b.s.level - 0.5).abs() < 0.001
 }
 
-test "a row shows its buttons under the pointer" {
-    let b = bench(Prefs {})
-    let pin = ui.key("page").child("9").child("row").child("actions").child("pin").child("touch")
-    b.frame(1)
-    assert b.w.rect_of(pin) is .None
-    b.send(.Move { x: 60.0, y: 420.0 })
-    b.frame(2)
-    let .Some(r) = b.w.rect_of(pin) else { assert false; return }
-    b.send(.Move { x: r.x + 11.0, y: r.y + 11.0 })
-    b.frame(2)
-    b.click(r.x + 11.0, r.y + 11.0)
-    assert b.s.pins == 1 && b.s.rows == 0
-    b.click(60.0, 420.0)
-    assert b.s.rows == 1
-}
-
 test "a thumb turned around midway keeps its speed" {
     let b = bench(Prefs {})
     b.click(150.0, 92.0)
@@ -343,7 +320,7 @@ priv fn title(i: u64) -> ui.Id { ui.key("page").child("2").child("tabs").child("
 
 test "Tab stops once at each control and the arrows work where it stops" {
     let b = bench(Prefs {})
-    let stops = [id("0", "go"), id("1", "sync"), title(0), id("3", "level"), id("4", "check"), id("5", "font"), id("6", "theme"), ui.key("page").child("7").child("find").child("field"), id("9", "row"), id("0", "go")]
+    let stops = [id("0", "go"), id("1", "sync"), title(0), id("3", "level"), id("4", "check"), id("5", "font"), id("6", "theme"), ui.key("page").child("7").child("find").child("field"), id("0", "go")]
     for stop in stops { b.key(.Tab); assert b.w.eph.focus == stop }
     b.key(.Tab)
     b.key(.Tab)
@@ -404,7 +381,7 @@ test "VoiceOver hears each control's kind, name and state" {
 
 priv fn at(row: str, name: str) -> ui.Id { ui.key("page").child(row).child(name) }
 
-test "VoiceOver hears the name of a progress bar, a spinner, a search and a row" {
+test "VoiceOver hears the name of a progress bar, a spinner and a search" {
     let (b, off) = (bench(Prefs { busy: true }), bench(Prefs { enabled: false, find: "abc" }))
     assert b.w.a11y.speak(at("8", "some")) == "Indexing, progress indicator, 60"
     assert b.w.a11y.speak(at("8", "none")) == "Working, progress indicator"
@@ -412,7 +389,6 @@ test "VoiceOver hears the name of a progress bar, a spinner, a search and a row"
     assert b.w.a11y.speak(at("6", "theme").child("touch")) == "Appearance, radio group, Automatic"
     assert b.w.a11y.speak(at("7", "find").child("field")) == "Search, text field"
     assert off.w.a11y.speak(at("7", "find").child("field")) == "Search, text field, abc, dimmed"
-    assert b.w.a11y.speak(at("9", "row").child("touch")) == "Fix it, button, unread, Codex, 2m, selected"
 }
 
 test "a disabled control takes no pointer, no key and no focus" {
@@ -420,7 +396,7 @@ test "a disabled control takes no pointer, no key and no focus" {
     for y in [12.0f32, 52.0, 92.0, 128.0, 168.0, 212.0, 270.0, 334.0, 420.0] { b.click(12.0, y) }
     b.key(.Tab)
     b.key(.Space)
-    assert b.s.presses == 0 && b.s.flips == 0 && b.s.tabs == 0 && b.s.level == 0.5 && b.s.check is .Off && b.s.theme == 0 && b.s.rows == 0
+    assert b.s.presses == 0 && b.s.flips == 0 && b.s.tabs == 0 && b.s.level == 0.5 && b.s.check is .Off && b.s.theme == 0
     assert b.w.eph.focus.is_none()
 }
 

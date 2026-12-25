@@ -1,0 +1,15 @@
+# A message is sent and answered while the panes of the first window slide and turn around on their way.
+0 settle
+0.4 press New thread  ⌘N
+0.9 type Make the panes glide.
+1.7 key enter
+1.76 press Toggle sidebar  ⌃⌘S
+1.9 press Toggle sidebar  ⌃⌘S
+2.4 press Toggle inspector  ⇧⌘D
+2.52 press Toggle inspector  ⇧⌘D
+3.0 press Toggle inspector  ⇧⌘D
+3.05 press Toggle sidebar  ⌃⌘S
+4.0 press Toggle sidebar  ⌃⌘S
+4.05 press Toggle inspector  ⇧⌘D
+# The composer keeps the keyboard, so the rest includes a blinking caret.
+6.0 settle

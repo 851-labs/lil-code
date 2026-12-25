@@ -7,10 +7,8 @@ cd blood-gpu
 ./b pixelbook                       # build and run Pixelbook, the copy of the Swift one
 ./b pixelbook divider --light       # open one story
 ./b miso-ui                         # every control of the kit, live, on one long page
-./b playground                      # build and run the eight-page playground
-./b playground --page composer --light
-./b hot playground                 # the same, loading every saved change; Pixelbook without a name
-./b review                         # capture every page, dark, light and without glass
+./b hot miso-ui                     # the same, loading every saved change; Pixelbook without a name
+./b review                          # capture every section of it, dark, light and without glass
 ./b check                          # type-check everything
 ```
 
@@ -18,8 +16,8 @@ It needs Apple silicon, macOS 15 or later and Xcode's command line tools. Liquid
 
 ## What exists
 
-Pixelbook has the window, navigation and 38 stories of the Swift Pixelbook. Surfaces, Split Divider and Markdown are built; the others say "Not built yet". [docs/STORIES.md](docs/STORIES.md) explains how to write one.
+Pixelbook has the window, navigation and 38 stories of the Swift Pixelbook. [docs/STORIES.md](docs/STORIES.md) explains how to write one.
 
-The playground has eight pages: Materials, Controls, Menus, Composer, Transcript, Motion, Morph and Scrolling. Morph is Miso's whole window with sample threads and a make-believe agent: sidebar, conversation, composer and inspector, with a menu bar and shortcuts of its own. Nothing talks to a server yet, and nothing is saved.
+Miso UI shows every control of the kit with all its states, and how glass, rows and cards move. Everything runs on samples: nothing talks to a server yet.
 
 [docs/PLAN.md](docs/PLAN.md) explains the layers, the rules and the known limits, [docs/TOOLS.md](docs/TOOLS.md) captures, replays, the frame HUD and benchmarks. `pkg/ui` and `pkg/abi` are changed copies of Blood 0.0.22's packages, under its MIT license. `objc` and `mac` reach AppKit, `text` reads Markdown and highlights source, and `model` and `live` hold the conversations and the server connection.

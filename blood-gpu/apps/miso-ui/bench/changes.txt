@@ -1,0 +1,17 @@
+# Rows, cards and results, each interrupted on its way.
+0 settle
+0.3 press Expand All
+0.5 press Shuffle
+0.8 press Shuffle
+1.2 press Collapse All
+1.5 press Add
+1.6 press Remove
+2.0 press Open Overview
+2.15 press Close Overview
+2.5 press Open Changes
+2.9 press Close Changes
+3.1 press Open Log
+4.0 press Clear
+4.1 press Show
+4.6 press Add
+4.7 press Shuffle

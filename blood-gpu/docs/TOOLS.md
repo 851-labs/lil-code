@@ -3,16 +3,16 @@
 ```sh
 ./b pixelbook [story] [flags] # build and open Pixelbook
 ./b pixelbook --review [story ...]  # capture stories as the Swift Pixelbook does
-./b playground [flags]        # build and open the playground
-./b playground --bench PAGE   # replay an interaction and print a report as JSON
-./b review [page ...]        # capture pages in every look, into build/review/sheet.png
-./b hot [playground] [flags] # open Pixelbook or the playground and load every saved change into it
+./b miso-ui [section] [flags] # build and open Miso UI
+./b miso-ui changes --bench   # replay an interaction and print a report as JSON
+./b review [section ...]      # capture sections of Miso UI in every look, into build/review/sheet.png
+./b hot [miso-ui] [flags]     # open Pixelbook or Miso UI and load every saved change into it
 python3 scripts/measure.py   # time clean and incremental builds, about a minute
 ```
 
 ## Flags
 
-Pixelbook takes `--page`, `--light`, `--dark`, `--hud`, `--script`, `--shot`, `--out`, `--bench` and `--list`. A story can follow without `--page`. Its bench scripts are in `apps/pixelbook/bench/`, by the name of the story. The rest of the table is for the playground.
+A story or a section can follow without `--page`.
 
 | Flag | What it does |
 | --- | --- |
@@ -21,12 +21,10 @@ Pixelbook takes `--page`, `--light`, `--dark`, `--hud`, `--script`, `--shot`, `-
 | `--script FILE` | replay events, then quit |
 | `--shot NAME` | capture the page at rest, then quit |
 | `--out FOLDER` | where captures go; `build/shots` without it |
-| `--list` | print the pages |
-| `--tour`, `--probe` | Materials: run every change in a loop; mark the edges for `scripts/pane-motion.swift` |
-| `--pick N` | Menus: close an open menu after 2.5 s, choosing item N, or none for 0 |
-| `--scroll POSE` | Scrolling: hold a state for a picture, such as `over` or `pull` |
-| `--demo [NAME]` | Composer and Transcript: run the page's own script. Morph: `send`, `follow`, `back` or `everything` |
-| `--slow`, `--calm` | Morph: slow motion, and Reduce Motion for this window |
+| `--list` | print the stories or sections |
+| `--bench` | replay a script, print a report, then quit |
+| `--review [story ...]` | Pixelbook: capture stories in `build/pixelbook-review/` |
+| `--probe` | Miso UI: glass between marks, for `scripts/pane-motion.swift` |
 | `-AppleShowScrollBars Always` | scrollers that always show, as with a mouse |
 
 `--light` and `--dark` hold that look. Without them the gallery follows the Mac.
@@ -45,15 +43,15 @@ When the HUD is off, the hooks in the engine are one branch each.
 
 One line is a time in seconds and an action. The start of `pkg/replay/script.blood` lists them. `press Send` clicks what VoiceOver calls "Send", so a replay survives a new layout. `side press Accounts` does it in the window beside the main one, and `side shot NAME` captures that window. `shot NAME` stops the app's clock while it captures, which gives sharp pictures from the middle of an animation. It captures twice and keeps the second picture, because macOS brings a covered window up to date only when somebody looks at it. `scripts/shot.sh` does the same.
 
-`--bench PAGE` plays `apps/playground/bench/PAGE.txt`, or a general tour of the page when there is no such file. Write one for a page that moves. The script stops after 14 s, also when it still waits for a page to settle. The report then says `cut_short`. With the rest around it, a bench window is gone after about 20 s.
+`--bench` plays the script of its story or section in the `bench` folder of the app. Pixelbook has a general tour for stories without one, and Miso UI scrolls through its whole page when no section is named. The script stops after 14 s, also when it still waits for a page to settle. The report then says `cut_short`. With the rest around it, a bench window is gone after about 20 s.
 
 ## Report
 
-Everything is in milliseconds. `frames.with_a_gap` says how many frames had one to follow. If it's 0, nothing moved and nothing was measured. `frames_with_too_much_work` counts frames whose CPU work alone took longer than a refresh. If gaps come without those, look at the GPU time or at what else the Mac is doing. `idle.frames` must be 0, or about 9 in 1.5 s where a caret blinks. Composer draws on, because its samples include a spinner. Gaps count as over 8.3 or 16.7 ms when they are over by more than 1 ms. `gaps_timed_by` says how gaps were timed. `display` is when a frame was shown. macOS doesn't tell for a window that others cover, so `submission` is when the frame was handed over. That includes the app's own delays but not the window server's. A busy Mac causes gaps of its own: repeat a run before believing one.
+Everything is in milliseconds. `frames.with_a_gap` says how many frames had one to follow. If it's 0, nothing moved and nothing was measured. `frames_with_too_much_work` counts frames whose CPU work alone took longer than a refresh. If gaps come without those, look at the GPU time or at what else the Mac is doing. `idle.frames` must be 0, or about 9 in 1.5 s where a caret blinks. Gaps count as over 8.3 or 16.7 ms when they are over by more than 1 ms. `gaps_timed_by` says how gaps were timed. `display` is when a frame was shown. macOS doesn't tell for a window that others cover, so `submission` is when the frame was handed over. That includes the app's own delays but not the window server's. A busy Mac causes gaps of its own: repeat a run before believing one.
 
 ## Review
 
-A page that crashes or never opens doesn't stop the others. The sheet and the last lines name what is missing, and the command fails.
+A section that crashes or never opens doesn't stop the others. The sheet and the last lines name what is missing, and the command fails.
 
 ## Hot reload
 
@@ -61,4 +59,4 @@ A change takes about 2.5 s to show on a busy M-series Mac. The window, the page 
 
 ## Build times
 
-Medians on a 14-core Mac with a load of 12 from other work, from `scripts/measure.py`: clean 5.1 s, nothing changed 0.07 s, after an edit 0.9 s to check, 1.6 s to build, 2.4 s for a hot image.
+`scripts/measure.py` times clean builds and builds after an edit. A busy Mac doubles them, so compare runs with a similar load.

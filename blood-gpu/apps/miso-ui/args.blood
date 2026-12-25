@@ -35,9 +35,9 @@ fn configure(mut s: State, args: Vec<str>) -> str needs { std.sys.Fs } {
         i += used
     }
     if bench {
-        s.tools.bench = "miso-ui"
+        s.tools.bench = if s.first == 0 { "scroll" } else { catalog()[s.first].id.clone() }
         s.tools.hud = false
-        if script.len == 0 { script = std.sys.Fs.read_text("apps/miso-ui/bench/scroll.txt") catch { _ => return "can't read the bench's script" } }
+        if script.len == 0 { script = std.sys.Fs.read_text("apps/miso-ui/bench/${s.tools.bench}.txt") catch { _ => return "there is no bench of this section" } }
     }
     if script.len == 0 { return "" }
     match replay.script.parse(script) {

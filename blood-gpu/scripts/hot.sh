@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs a gallery and loads every saved change into its window: ./b hot [playground] [flags of the gallery]
+# Runs a gallery and loads every saved change into its window: ./b hot [miso-ui] [flags of the gallery]
 # Expects the compiler in $1 and the app in $2. Stops when the gallery quits. The page's state survives
 # while its shape does.
 set -eu
