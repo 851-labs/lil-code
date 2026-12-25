@@ -41,7 +41,7 @@ pub fn toolbar_group<Msg>(mut v: ui.View<Msg>, key: str, label: str, actions: [T
         ids.push(id.child("on").child("action-${i}").child("face").child("touch"))
         live.push(g.use.enabled && actions[i].enabled)
     }
-    let feels = track(mut v, ids, live, g.use, p)
+    let feels = track(mut v, ids, live, false, g.use, p)
     let stop = track_stop(mut v, ids, live, .None)
     let (busy, held) = (false, false)
     for f in feels { busy = busy || f.hover || f.press; held = held || f.press }
@@ -56,7 +56,7 @@ pub fn toolbar_group<Msg>(mut v: ui.View<Msg>, key: str, label: str, actions: [T
                         let shine = shine_rect(i, n, g.w)
                         glass_shine(mut v, ui.Rect.new(shine.x - xs[i], shine.y, shine.w, shine.h), false, feels[i], p)
                         touch(mut v, actions[i].name, Use { enabled: live[i], ..g.use }, send(i))
-                        track_keys(mut v, id, i, stop, xs, g.w, TOOLBAR_CONTROL, live, send)
+                        track_keys(mut v, id, i, stop, xs, g.w, TOOLBAR_CONTROL, live, false, send)
                         // The symbol sits in the middle of its light, and a chevron one point further out.
                         let mid = shine.x + shine.w / 2.0 - xs[i] + if !g.divider { 0.0 } else if i == 0 { -1.0 } else { 1.0 }
                         symbol_at(mut v, "symbol", actions[i].symbol, mid, TOOLBAR_SYMBOL, 1u8, if live[i] { p.ink(1.0) } else { p.ink(0.4) })

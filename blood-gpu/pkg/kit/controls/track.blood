@@ -1,15 +1,20 @@
 /// What the segments of one control share, as in an NSSegmentedControl: one stop for Tab, arrow keys
-/// that move the keyboard's place, and a press that slides from one to the next until it is let go.
+/// that move the keyboard's place, and a press that slides from one to the next until it is let go. Buttons
+/// keep the press that began on them.
 namespace kit
 
-/// What the person is doing to each segment. `live` says which of them are on.
-fn track<Msg>(mut v: ui.View<Msg>, ids: [ui.Id], live: [bool], u: Use, p: Palette) -> Vec<Feel> {
+/// What the person is doing to each segment. `live` says which of them are on, and `slides` whether a press
+/// goes along with the pointer.
+fn track<Msg>(mut v: ui.View<Msg>, ids: [ui.Id], live: [bool], slides: bool, u: Use, p: Palette) -> Vec<Feel> {
     let held = false
     for id in ids { held = held || u.pose is .Live && v.is_held(id) }
     let out: Vec<Feel> = []
     for i in 0..ids.len() {
         let f = feel(mut v, ids[i], Use { enabled: live[i], ..u }, p)
-        if held && live[i] { f.press = v.is_hovered(ids[i]) }
+        if held && live[i] {
+            f.hover = v.is_hovered(ids[i])
+            if slides { f.press = f.hover }
+        }
         out.push(f)
     }
     out
@@ -24,10 +29,11 @@ fn track_stop<Msg>(mut v: ui.View<Msg>, ids: [ui.Id], live: [bool], chosen: Opti
 }
 
 /// Makes the target button segment `i`. Its left edges are `xs`, of a control `w` by `h`.
-fn track_keys<Msg>(mut v: ui.View<Msg>, group: ui.Id, i: u64, stop: u64, xs: [f32], w: f32, h: f32, live: [bool], send: |u64| -> Msg) {
+fn track_keys<Msg>(mut v: ui.View<Msg>, group: ui.Id, i: u64, stop: u64, xs: [f32], w: f32, h: f32, live: [bool], slides: bool, send: |u64| -> Msg) {
     if i != stop { v.skip_tab() }
     if !live[i] { return }
     v.walk_in(group)
+    if !slides { return }
     v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
         if !(ev.kind is .End) { return .None }
         let (x, y) = (ev.x - ev.rect.x + xs[i], ev.y - ev.rect.y)

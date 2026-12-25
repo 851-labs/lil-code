@@ -101,7 +101,8 @@ pub fn segmented<Msg>(mut v: ui.View<Msg>, key: str, label: str, items: [Segment
     let ids: Vec<ui.Id> = []
     let live: Vec<bool> = []
     for i in 0..n { ids.push(id.child("segment-${i}").child("face").child("touch")); live.push(s.use.enabled && items[i].enabled) }
-    let feels = track(mut v, ids, live, s.use, p)
+    let slides = !(s.choosing is .Momentary)
+    let feels = track(mut v, ids, live, slides, s.use, p)
     let stop = track_stop(mut v, ids, live, if chosen.len() > 0 { .Some(chosen[0]) } else { .None })
     let front = feels[0].front
     v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
@@ -134,7 +135,7 @@ pub fn segmented<Msg>(mut v: ui.View<Msg>, key: str, label: str, items: [Segment
                     touch(mut v, items[i].label(), Use { enabled: live[i], ..s.use }, send(i))
                     match s.choosing { .One => v.describe_role(.Radio), .Any => v.describe_role(.CheckBox), .Momentary => {} }
                     if is_in(chosen, i) { v.describe(ui.CHECKED, "") }
-                    track_keys(mut v, id, i, stop, xs, w, h, live, send)
+                    track_keys(mut v, id, i, stop, xs, w, h, live, slides, send)
                 }
             }
         }

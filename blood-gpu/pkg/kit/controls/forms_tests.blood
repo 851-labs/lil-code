@@ -120,14 +120,14 @@ test "a press slides from segment to segment and counts where it is let go" {
     assert b.s.one == 2
     b.drag(14.0, 12.0, 14.0, 400.0)
     assert b.s.one == 2
+    // A button doesn't count unless the pointer is let go on it, and nor does the one it went to.
     b.drag(14.0, 94.0, 70.0, 94.0)
-    assert b.s.now == 3
-    // Back to where it began is one press, not two.
+    assert b.s.now == 0
     b.send(.Down { x: 14.0, y: 94.0 })
     b.send(.Move { x: 70.0, y: 94.0 })
     b.send(.Move { x: 14.0, y: 94.0 })
     b.send(.Up { x: 14.0, y: 94.0 })
-    assert b.s.now == 4
+    assert b.s.now == 1
 }
 
 test "nothing answers while it is off" {
@@ -227,7 +227,7 @@ priv fn Bench.pressed_at(b: Bench) -> f32 {
     x
 }
 
-test "the pressed look follows the pointer from segment to segment" {
+test "a pressed button segment lets up when the pointer leaves it" {
     let b = bench(Page {})
     assert b.pressed_at() == -1.0
     b.send(.Move { x: 14.0, y: 94.0 })
@@ -236,10 +236,7 @@ test "the pressed look follows the pointer from segment to segment" {
     assert b.pressed_at() == 0.0
     b.send(.Move { x: 42.0, y: 94.0 })
     b.frame(200)
-    assert b.pressed_at() == 28.0
-    b.send(.Move { x: 42.0, y: 300.0 })
-    b.frame(200)
     assert b.pressed_at() == -1.0
-    b.send(.Up { x: 42.0, y: 300.0 })
+    b.send(.Up { x: 42.0, y: 94.0 })
     assert b.s.now == 0
 }
