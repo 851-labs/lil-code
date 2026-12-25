@@ -4192,11 +4192,13 @@ fn input_begin<Msg: std.Clone>(mut w: Scene<Msg>, ev: Input, serial: u64) -> Inp
             let pressed = w.eph.press_to(id)
             let was_ptr = w.eph.pointer_focus
             let (keeps, from) = if w.staged { w.draft.decl.press_marks(id) } else { w.slab.v.decl.press_marks(id) }
-            let stays = keeps || ui.engine.text_input_stays(w, id)
+            // As in AppKit, a press on nothing leaves the keyboard with whatever has it.
+            let rests = keeps || id.is_none()
+            let stays = rests || ui.engine.text_input_stays(w, id)
             let focused = !stays && focus_button(mut w.eph, id)
-            if !keeps { w.eph.pointer_focus = stays || !id.is_none() }
+            if !rests { w.eph.pointer_focus = true }
             let modality = w.eph.pointer_focus != was_ptr
-            let placed = if id.is_none() || stays { false } else { ui.engine.place_field_hit(mut w, id, x, keep) }
+            let placed = if stays { false } else { ui.engine.place_field_hit(mut w, id, x, keep) }
             let down_need = paint_if(pressed || focused || modality || placed)
             let next_grip: Option<ui.engine.DragGrip> = if picked is .Some(p)
                 && std.f32.is_finite(x) && std.f32.is_finite(y)

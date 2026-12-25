@@ -302,3 +302,31 @@ test "the stress test explains itself over the number of its streams" {
     assert d.tip_at(bar.child("count").child("at").child("segments")) == d.s.page.story.help
     assert d.tip_at(bar.child("reset").child("at").child("own").child("button").child("touch")) == "Reset example"
 }
+test "a press on an empty part of the page leaves the keyboard with the field that has it" {
+    let d = Desk.make("buttons")
+    d.say(.Section(d.s.page.id, 0, .Live(0, .Buttons(.Save))))
+    let said = d.scene.rect_of(section_id(1, 0).child("own").child("heading").child("said").child("at").child("t")) ?? ui.Rect.zero()
+    d.press(.Char { ch: 'f' }, COMMAND)
+    assert d.scene.focused() == search_id()
+    // The page's margin, the toolbar and what the example says.
+    for (x, y) in [(270.0f32, 500.0f32), (700.0, 26.0), (said.x + said.w - 10.0, said.y + 6.0)] {
+        d.send(.Move { x, y })
+        d.send(.Down { x, y })
+        d.send(.Up { x, y })
+        d.wait(2)
+        assert d.scene.focused() == search_id()
+    }
+    d.kind("menu")
+    assert d.s.nav.query == "menu"
+}
+test "dragging a pane's edge leaves the keyboard with the field that has it" {
+    let d = Desk.make("buttons")
+    d.press(.Char { ch: 'f' }, COMMAND)
+    let r = d.scene.rect_of(ui.key("window").child("info edge").child("at").child("grip")) ?? ui.Rect.zero()
+    let (x, y) = (r.x + r.w / 2.0, r.y + 300.0)
+    d.send(.Move { x, y })
+    d.send(.Down { x, y })
+    d.send(.Move { x: x - 20.0, y })
+    d.send(.Up { x: x - 20.0, y })
+    assert d.scene.focused() == search_id()
+}

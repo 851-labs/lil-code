@@ -132,6 +132,7 @@ priv fn heading(s: Section, title: str, own: bool, w: f32, p: kit.Palette, mut v
                 // The pointer has to find it for its tooltip.
                 v.on_input(|move _e| -> ui.Reply<SectionMsg> { .Pass })
                 v.skip_tab()
+                v.keep_focus()
             }
         }
         if own { put(mut v, "reset", ui.Rect.new(w - 34.0, 0.0, 34.0, 34.0), ui.Style {}) { mut v => reset_button(title, p, mut v) } }
