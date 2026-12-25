@@ -18,9 +18,10 @@ fn catalog() -> Vec<Section> {
         Section { group: "Panels", id: "tips", title: "Tooltips", symbol: "text.bubble", note: "Rest the pointer on a control for a moment.", words: "hover help shortcut" }
         Section { group: "Panels", id: "palette", title: "Command Palette", symbol: "command", note: "A search over everything the app can do.", words: "commands search" }
         Section { group: "Window", id: "toolbar", title: "Toolbar", symbol: "menubar.rectangle", note: "Buttons on Liquid Glass for the top of a window.", words: "glass history picker" }
+        Section { group: "Window", id: "navigation", title: "Navigation List", symbol: "sidebar.left", note: "Rows that fold, move and can be renamed, with one stop for the keyboard.", words: "sidebar list tree" }
     ]
 }
-fn catalog_size() -> u64 { 12 }
+fn catalog_size() -> u64 { 13 }
 fn section_called(id: str) -> Option<u64> { let all = catalog(); all.find_index({ c => c.id == id }) }
 
 struct Live {
@@ -36,6 +37,7 @@ struct Live {
     tips: tips.State = tips.State {}
     palette: palette.State = palette.State {}
     toolbar: toolbar.State = toolbar.State {}
+    navigation: navigation.State = navigation.start()
 }
 
 enum LiveMsg {
@@ -51,6 +53,7 @@ enum LiveMsg {
     Tips(tips.Msg)
     Palette(palette.Msg)
     Toolbar(toolbar.Msg)
+    Navigation(navigation.Msg)
 }
 
 fn Live.draw(l: Live, id: str, w: f32, p: kit.Palette, mut v: ui.View<LiveMsg>) {
@@ -67,6 +70,7 @@ fn Live.draw(l: Live, id: str, w: f32, p: kit.Palette, mut v: ui.View<LiveMsg>) 
         "tips" => v.scope("tips", |move m: tips.Msg| -> LiveMsg { .Tips(move m) }) { mut v => tips.draw(l.tips, w, p, mut v) }
         "palette" => v.scope("palette", |move m: palette.Msg| -> LiveMsg { .Palette(move m) }) { mut v => palette.draw(l.palette, w, p, mut v) }
         "toolbar" => v.scope("toolbar", |move m: toolbar.Msg| -> LiveMsg { .Toolbar(move m) }) { mut v => toolbar.draw(l.toolbar, w, p, mut v) }
+        "navigation" => v.scope("navigation", |move m: navigation.Msg| -> LiveMsg { .Navigation(move m) }) { mut v => navigation.draw(l.navigation, w, p, mut v) }
         _ => {}
     }
 }
@@ -77,6 +81,7 @@ fn Live.draw_over(l: Live, p: kit.Palette, mut v: ui.View<LiveMsg>) {
     v.scope("popovers", |move m: popovers.Msg| -> LiveMsg { .Popovers(move m) }) { mut v => popovers.draw_over(l.popovers, p, mut v) }
     v.scope("tips", |move m: tips.Msg| -> LiveMsg { .Tips(move m) }) { mut v => tips.draw_over(l.tips, p, mut v) }
     v.scope("palette", |move m: palette.Msg| -> LiveMsg { .Palette(move m) }) { mut v => palette.draw_over(l.palette, p, mut v) }
+    v.scope("navigation", |move m: navigation.Msg| -> LiveMsg { .Navigation(move m) }) { mut v => navigation.draw_over(l.navigation, p, mut v) }
 }
 
 fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
@@ -93,5 +98,6 @@ fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
         .Tips(m) => cmds.scope(|move m: tips.Msg| -> LiveMsg { .Tips(move m) }) { mut c => tips.on(mut l.tips, move m, mut c) }
         .Palette(m) => cmds.scope(|move m: palette.Msg| -> LiveMsg { .Palette(move m) }) { mut c => palette.on(mut l.palette, move m, mut c) }
         .Toolbar(m) => cmds.scope(|move m: toolbar.Msg| -> LiveMsg { .Toolbar(move m) }) { mut c => toolbar.on(mut l.toolbar, move m, mut c) }
+        .Navigation(m) => cmds.scope(|move m: navigation.Msg| -> LiveMsg { .Navigation(move m) }) { mut c => navigation.on(mut l.navigation, move m, mut c) }
     }
 }
