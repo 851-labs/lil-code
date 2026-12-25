@@ -14,7 +14,9 @@ pub fn highlight(source: str, language: str) -> Vec<Highlight> {
     if source.len() <= MAXIMUM_SOURCE_BYTES { painter.paint(source, first_word(language)) }
     move painter.spans
 }
-pub fn highlights_language(language: str) -> bool { language == "swift" || !(syntax.lang_from_name(language) is .Plain) }
+pub fn highlights_language(language: str) -> bool {
+    language == "swift" || !(syntax.lang_from_name(language) is .Plain)
+}
 
 /// The language of a file, from its name. Never guesses from its contents, nor reads a bare name as a language.
 pub fn language_for_filename(path: str) -> Option<str> {
@@ -43,7 +45,9 @@ priv fn paint(mut p: Painter, bytes: [u8], role: HighlightRole) {
     while start < bytes.len() {
         let end = std.bytes.find_byte(bytes, start, bytes.len(), '\n')
         let length = utf16_length(bytes[start..end])
-        if length > 0 && role != .Plain { join(mut p.spans, Highlight { range: Range { start: p.unit, length }, role }) }
+        if length > 0 && role != .Plain {
+            join(mut p.spans, Highlight { range: Range { start: p.unit, length }, role })
+        }
         p.unit += length
         if end < bytes.len() { p.unit += 1 }
         start = end + 1
@@ -86,7 +90,8 @@ priv fn paint_lines(mut p: Painter, source: str, language: str) {
                 // The "f" of f"…" belongs to its string.
                 if (next == '"' || next == '\'') && is_name(byte_at(word, 0)) {
                     role = .String
-                    formats = word[word.len() - 1] == 'f' || word[0] == 'f' || word[word.len() - 1] == 'F' || word[0] == 'F'
+                    let last = word[word.len() - 1]
+                    formats = word[0] == 'f' || word[0] == 'F' || last == 'f' || last == 'F'
                     paint(mut p, word, role)
                     continue
                 }
@@ -103,8 +108,14 @@ priv fn paint_format(mut p: Painter, word: [u8]) {
     let from: u64 = 0
     let at: u64 = 0
     while at < word.len() {
-        if word[at] != '{' && word[at] != '}' { at += 1; continue }
-        if byte_at(word, at + 1) == word[at] { at += 2; continue }
+        if word[at] != '{' && word[at] != '}' {
+            at += 1
+            continue
+        }
+        if byte_at(word, at + 1) == word[at] {
+            at += 2
+            continue
+        }
         paint(mut p, word[from..at], .String)
         paint(mut p, word[at..at + 1], .Comment)
         at += 1

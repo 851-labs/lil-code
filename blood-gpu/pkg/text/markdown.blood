@@ -15,9 +15,22 @@ namespace text
     pub range: Range
     pub quote_depth: u64 = 0
     pub list_depth: u64 = 0
-    /// On the first block of a list item: "•", "3." or "3)". Markers and checkboxes are not in the text.
-    pub list_marker: str = ""
+    /// On the first block of a list item. Markers and checkboxes are not in the text.
+    pub list_marker: ListMarker = .None
     pub task_checked: Option<bool> = .None
+}
+/// What stands in front of a list item. A number keeps its "." or ")".
+@derive(Eq, Show) pub enum ListMarker { None, Bullet, Number(str) }
+
+/// What to draw in front of the block, or "": a checkbox takes the place of the marker.
+pub fn MarkdownBlock.marker(b: MarkdownBlock) -> str {
+    if b.list_marker is .None { return "" }
+    if b.task_checked is .Some(done) { return if done { "☑" } else { "☐" } }
+    match b.list_marker {
+        .None => ""
+        .Bullet => "•"
+        .Number(label) => label.clone()
+    }
 }
 @derive(Eq, Show) pub enum BlockKind {
     Paragraph

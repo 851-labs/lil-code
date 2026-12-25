@@ -13,16 +13,24 @@ priv fn painted(source: str, spans: Vec<Highlight>) -> Vec<str> {
 priv fn colors(source: str, language: str) -> Vec<str> { painted(source, highlight(source, language)) }
 
 test "Swift declarations, strings and comments" {
-    assert colors("let greeting = \"Hello 🌊\" // 世界", "  SWIFT file") == ["Keyword let", "Keyword =", "String \"Hello 🌊\"", "Comment // 世界"]
+    assert colors("let greeting = \"Hello 🌊\" // 世界", "  SWIFT file") == [
+        "Keyword let", "Keyword =", "String \"Hello 🌊\"", "Comment // 世界",
+    ]
     assert colors("func ordered(_ x: [Thread]) -> Int", "swift") == [
         "Keyword func", "Call ordered", "Comment (", "Comment :", "Comment [", "Type Thread", "Comment ])", "Keyword ->", "Type Int",
     ]
-    assert colors("a.filter { !$0.pinned }", "swift") == ["Comment .", "Call filter", "Comment {", "Keyword !", "Comment .", "Call pinned", "Comment }"]
+    assert colors("a.filter { !$0.pinned }", "swift") == [
+        "Comment .", "Call filter", "Comment {", "Keyword !", "Comment .", "Call pinned", "Comment }",
+    ]
 }
 test "Swift interpolation returns to its string" {
-    assert colors("\"a \\(f(1)) b\"", "swift") == ["String \"a \\(", "Call f", "Comment (", "Number 1", "Comment )", "String ) b\""]
+    assert colors("\"a \\(f(1)) b\"", "swift") == [
+        "String \"a \\(", "Call f", "Comment (", "Number 1", "Comment )", "String ) b\"",
+    ]
     assert colors("#\"\\(x) \"y\"#", "swift") == ["String #\"\\(x) \"y\"#"]
-    assert colors("\"\"\"\na\n\"\"\" + 1", "swift") == ["String \"\"\"", "String a", "String \"\"\"", "Keyword +", "Number 1"]
+    assert colors("\"\"\"\na\n\"\"\" + 1", "swift") == [
+        "String \"\"\"", "String a", "String \"\"\"", "Keyword +", "Number 1",
+    ]
 }
 test "nested comments and ranges of lines" {
     assert colors("/* a /* b */\n c */ x", "swift") == ["Comment /* a /* b */", "Comment  c */"]
@@ -44,7 +52,9 @@ test "every cut of a snippet stays within its lines" {
     }
 }
 test "shell commands and Python types" {
-    assert colors("swift build --product a\nFOO=1 ls | grep x", "sh") == ["Call swift", "Keyword =", "Number 1", "Call ls", "Keyword |", "Call grep"]
+    assert colors("swift build --product a\nFOO=1 ls | grep x", "sh") == [
+        "Call swift", "Keyword =", "Number 1", "Call ls", "Keyword |", "Call grep",
+    ]
     assert colors("if echo \"a\"; then ls; fi", "sh") == [
         "Keyword if", "Call echo", "String \"a\"", "Comment ;", "Keyword then", "Call ls", "Comment ;", "Keyword fi",
     ]

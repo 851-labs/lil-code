@@ -2,13 +2,15 @@
 namespace text
 
 const SWIFT_KEYWORDS: [str; 84] = [
-    "actor", "any", "as", "associatedtype", "async", "await", "borrowing", "break", "case", "catch", "class", "consuming",
-    "continue", "convenience", "default", "defer", "deinit", "didSet", "distributed", "do", "dynamic", "else", "enum", "extension",
-    "fallthrough", "false", "fileprivate", "final", "for", "func", "get", "guard", "if", "import", "in", "indirect", "infix", "init",
-    "inout", "internal", "is", "isolated", "lazy", "let", "macro", "mutating", "nonisolated", "nonmutating", "open", "operator",
-    "optional", "override", "package", "postfix", "precedencegroup", "prefix", "private", "protocol", "public", "repeat", "required",
-    "rethrows", "return", "sending", "set", "some", "static", "struct", "subscript", "super", "switch", "throw", "throws", "true",
-    "try", "typealias", "unowned", "var", "weak", "where", "while", "willSet", "yield", "then",
+    "actor", "any", "as", "associatedtype", "async", "await", "borrowing", "break", "case", "catch", "class",
+    "consuming", "continue", "convenience", "default", "defer", "deinit", "didSet", "distributed", "do",
+    "dynamic", "else", "enum", "extension", "fallthrough", "false", "fileprivate", "final", "for", "func",
+    "get", "guard", "if", "import", "in", "indirect", "infix", "init", "inout", "internal", "is", "isolated",
+    "lazy", "let", "macro", "mutating", "nonisolated", "nonmutating", "open", "operator", "optional",
+    "override", "package", "postfix", "precedencegroup", "prefix", "private", "protocol", "public", "repeat",
+    "required", "rethrows", "return", "sending", "set", "some", "static", "struct", "subscript", "super",
+    "switch", "throw", "throws", "true", "try", "typealias", "unowned", "var", "weak", "where", "while",
+    "willSet", "yield", "then",
 ]
 
 struct SwiftLexer {
@@ -42,10 +44,15 @@ priv fn count_of(s: [u8], from: u64, byte: u8) -> u64 {
     while byte_at(s, end) == byte && end < s.len() { end += 1 }
     end - from
 }
-priv fn is_name(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || is_digit(b) || b == '_' || b >= 0x80 }
+priv fn is_name(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || is_digit(b) || b == '_' || b >= 0x80
+}
 priv fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
 priv fn is_operator(b: u8) -> bool {
-    b == '=' || b == '+' || b == '-' || b == '*' || b == '/' || b == '%' || b == '<' || b == '>' || b == '!' || b == '&' || b == '|' || b == '^' || b == '~' || b == '?'
+    match b {
+        '=' | '+' | '-' | '*' | '/' | '%' | '<' | '>' | '!' | '&' | '|' | '^' | '~' | '?' => true
+        _ => false
+    }
 }
 priv fn is_blank(b: u8) -> bool { b == ' ' || b == '\t' || b == '\n' || b == '\r' }
 
@@ -103,7 +110,10 @@ priv fn SwiftLexer.token(mut l: SwiftLexer, s: [u8]) -> HighlightRole {
     if b == '\\' { return .Plain }
     l.parentheses(s, b)
 }
-priv fn starts_comment(s: [u8], at: u64) -> bool { byte_at(s, at) == '/' && (byte_at(s, at + 1) == '/' || byte_at(s, at + 1) == '*') }
+priv fn starts_comment(s: [u8], at: u64) -> bool {
+    let next = byte_at(s, at + 1)
+    byte_at(s, at) == '/' && (next == '/' || next == '*')
+}
 
 /// Punctuation. The parenthesis that ends an interpolation returns to its string.
 priv fn SwiftLexer.parentheses(mut l: SwiftLexer, s: [u8], b: u8) -> HighlightRole {

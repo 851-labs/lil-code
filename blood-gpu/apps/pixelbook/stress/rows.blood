@@ -135,7 +135,7 @@ fn markdown(name: str, doc: text.MarkdownDocument, block: u64, span: u64, before
             .Paragraph => {}
         }
         if !(r.shape is .Text) { font = r.shape.font() }
-        r.marker = match b.task_checked { .Some(done) => if done { "☑" } else { "☐" }, .None => b.list_marker.clone() }
+        r.marker = b.marker()
         let high = low
         while high < doc.inlines.len() && doc.inlines[high].range.start < end { high += 1 }
         let base = ui.RichSpan { end: r.text.len().to_u32(), font, mark: if b.quote_depth > 0 { SECONDARY } else { LABEL } }

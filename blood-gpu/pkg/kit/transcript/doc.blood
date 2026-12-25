@@ -168,9 +168,9 @@ priv fn Reader.block(mut r: Reader, parsed: text.MarkdownDocument, i: u64, befor
     if source.list_depth > 0 {
         let offset = edge + (std.num.min(5, source.list_depth) - 1).to_f32() * 28.0
         block.indent = offset + 28.0
-        if !source.list_marker.is_empty() {
-            block.marker_x = offset + if source.list_marker == "•" { 9.0 } else { 1.0 }
-            block.marker = match source.task_checked { .Some(done) => if done { "☑" } else { "☐" }, .None => source.list_marker.clone() }
+        if !(source.list_marker is .None) {
+            block.marker_x = offset + if source.list_marker is .Bullet { 9.0 } else { 1.0 }
+            block.marker = source.marker()
         }
     }
     r.styled(parsed, source.range, base)
