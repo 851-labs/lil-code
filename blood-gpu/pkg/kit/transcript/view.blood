@@ -53,7 +53,7 @@ priv fn reply(s: State, move e: ui.InputEvent, hit: Option<Hit>, at: Place, thum
             }
             // A step of a mouse wheel eases, and steps add up.
             if !precise && phase is .None && momentum is .None { return if dy == 0.0 { .Take } else { .Send(scroll(at, dy, true)) } }
-            .Send(.Wheel { from: at.from, up: at.up, down: at.down, by: dy, height: h, phase, momentum })
+            .Send(.Wheel { from: at.from, up: at.up, down: at.down, by: dy, height: h, phase, momentum, at_ns: e.time_ns })
         }
         .Down { button, clicks } => {
             if button is .Right || button is .Left && e.mods.ctrl {

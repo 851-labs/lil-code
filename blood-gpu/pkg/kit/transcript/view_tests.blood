@@ -103,11 +103,11 @@ test "the rubber band lets go" {
     d.wait(30)
     assert d.view.over == held
     d.swipe(0.0, .Ended)
-    assert d.view.over == 0.0 && d.view.shift.is_active(d.scene.now_ns)
+    assert d.view.over == 0.0 && d.view.drifts(d.scene.now_ns)
     // What is left of the momentum doesn't pull it out again.
     d.coast(80.0)
     d.wait(60)
-    assert !d.view.shift.is_active(d.scene.now_ns) && d.view.following()
+    assert !d.view.drifts(d.scene.now_ns) && d.view.following()
 }
 
 test "momentum that reaches the end bounces" {
@@ -117,9 +117,27 @@ test "momentum that reaches the end bounces" {
     d.coast(60.0); d.wait(1); d.coast(60.0); d.wait(1)
     assert d.view.following() && d.view.swipe.spent && d.view.over == 0.0
     let far: f32 = 0.0
-    for _ in 0..120 { d.wait(1); far = std.f32.min(far, d.view.shift.sample(d.scene.now_ns).x) }
-    assert far < -4.0 && far > -200.0
-    assert !d.view.shift.is_active(d.scene.now_ns)
+    for _ in 0..120 { d.wait(1); far = std.f32.min(far, d.view.drift(d.scene.now_ns).x) }
+    assert far < -4.0 && far > -40.0
+    assert !d.view.drifts(d.scene.now_ns)
+}
+
+test "both ends give as far as NSScrollView and come back" {
+    for up in [true, false] {
+        let d = Desk.of(talk(200))
+        if up { d.focus(); d.key(.Home); d.wait(120) }
+        let sign: f32 = if up { -1.0 } else { 1.0 }
+        d.wheel(0.0 - sign * 100.0)
+        d.wait(1)
+        // 960 points a second into the end.
+        for _ in 0..12 { d.coast(sign * 15.36); d.wait(1) }
+        assert d.view.swipe.spent
+        let far: f32 = 0.0
+        for _ in 0..60 { d.wait(1); far = std.f32.max(far, 0.0 - sign * d.view.drift(d.scene.now_ns).x) }
+        // The engine's scroll views peak at v * PUSH / (RATE * e), 8.8 points here. A frame can miss the peak.
+        assert far > 7.0 && far < 9.5
+        assert !d.view.drifts(d.scene.now_ns)
+    }
 }
 
 test "fingers catch the page while it moves" {
@@ -133,7 +151,7 @@ test "fingers catch the page while it moves" {
     let y = d.top_of(row) ?? 0.0
     d.swipe(0.0, .MayBegin)
     d.wait(20)
-    assert !d.view.shift.is_active(d.scene.now_ns) && ((d.top_of(row) ?? 999.0) - y).abs() < 1.0
+    assert !d.view.drifts(d.scene.now_ns) && ((d.top_of(row) ?? 999.0) - y).abs() < 1.0
 }
 
 test "the scroller goes by itself, and widens under the pointer" {
@@ -241,9 +259,9 @@ test "a page that turns keeps moving when a key is pressed again" {
     d.wait(120)
     d.key(.PageDown)
     d.wait(5)
-    let before = d.view.shift.sample(d.scene.now_ns)
+    let before = d.view.drift(d.scene.now_ns)
     d.key(.PageDown)
-    let after = d.view.shift.sample(d.scene.now_ns)
+    let after = d.view.drift(d.scene.now_ns)
     assert (after.v - before.v).abs() < 1.0
     assert after.x > before.x + 400.0
 }
@@ -257,7 +275,7 @@ test "opening work in the middle of a jump keeps the page where it is" {
     d.focus()
     d.key(.Home)
     d.wait(4)
-    assert d.view.shift.sample(d.scene.now_ns).x.abs() > 300.0
+    assert d.view.drift(d.scene.now_ns).x.abs() > 300.0
     let plan = d.plan()
     let from = plan.anchor()
     let (row, y) = (plan.rows[0].row, plan.rows[0].y)

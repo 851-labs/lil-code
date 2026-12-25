@@ -27,6 +27,8 @@ pub struct State {
     at: Anchor = .End
     /// Moves what is drawn away from `at`, and dies out.
     shift: ui.motion.Track = ui.motion.Track.rest(0.0)
+    /// The bounce at an end, with the numbers of the engine's scroll views. It adds to `shift`.
+    roll: ui.engine.Roll = .Rest { at: 0.0 }
     /// Pulled past an end, before the rubber band.
     over: f32 = 0.0
     /// The window's height, for the rubber band.
@@ -61,8 +63,8 @@ pub struct State {
 pub enum Msg {
     /// The message of the row with this id has arrived.
     Landed(u64)
-    /// Fingers on a trackpad, or the momentum after them.
-    Wheel { from: Anchor, up: f32, down: f32, by: f32, height: f32, phase: ui.ScrollPhase, momentum: ui.ScrollPhase }
+    /// Fingers on a trackpad, or the momentum after them. `at_ns` is when they moved, not when the frame is shown.
+    Wheel { from: Anchor, up: f32, down: f32, by: f32, height: f32, phase: ui.ScrollPhase, momentum: ui.ScrollPhase, at_ns: u64 }
     /// The end came into view after something folded.
     AtEnd
     /// Moves smoothly to `to`, which is `travel` below what is drawn now. A step of a wheel is `quick`.
@@ -146,8 +148,22 @@ pub fn State.pop(mut s: State, now: u64) {
 }
 /// Starts what is drawn `by` further from its place, at the speed it has.
 priv fn State.push_away(mut s: State, by: f32, now: u64) {
-    let pose = s.shift.sample(now)
-    s.shift.start_from(ui.motion.Pose { x: pose.x + by, v: pose.v }, 0.0, .Spring(ui.motion.REFLOW.enter), now)
+    let pose = s.drift(now)
+    s.slide_from(ui.motion.Pose { x: pose.x + by, v: pose.v }, ui.motion.REFLOW.enter, now)
+}
+/// How far what is drawn is from its place, and how fast that changes.
+fn State.drift(s: State, now: u64) -> ui.motion.Pose {
+    let a = s.shift.sample(now)
+    let b = s.roll.at(now)
+    ui.motion.Pose { x: a.x - b.x, v: a.v - b.v }
+}
+fn State.drifts(s: State, now: u64) -> bool { s.shift.is_active(now) || s.roll.busy(now) }
+/// Stops what is drawn in its place.
+fn State.settle(mut s: State) { s.shift.snap(0.0); s.roll = .Rest { at: 0.0 } }
+/// Moves what is drawn from `from` to its place.
+priv fn State.slide_from(mut s: State, from: ui.motion.Pose, spring: ui.motion.Spring, now: u64) {
+    s.roll = .Rest { at: 0.0 }
+    s.shift.start_from(from, 0.0, .Spring(spring), now)
 }
 priv fn State.drop_last(mut s: State) {
     s.rows.truncate(s.rows.len() - 1)
@@ -159,7 +175,7 @@ pub fn State.ready(mut s: State) { s.at = .End; s.prepare_near() }
 /// Goes to the end and stays there while rows grow. From elsewhere, the last page slides in.
 pub fn State.follow(mut s: State, now: u64) {
     if !(s.at is .End) {
-        s.shift.start_from(ui.motion.Pose { x: s.band, v: 0.0 }, 0.0, .Spring(ui.motion.REFLOW.enter), now)
+        s.slide_from(ui.motion.Pose { x: s.band, v: 0.0 }, ui.motion.REFLOW.enter, now)
         s.prepare_near()
     }
     s.at = .End
@@ -241,10 +257,10 @@ fn State.prepare_near(mut s: State) {
 pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<Ask> {
     let now = cmds.now()
     match move msg {
-        .Wheel { from, up, down, by, height, phase, momentum } => s.wheel(from, up, down, by, height, phase, momentum, now)
+        .Wheel { from, up, down, by, height, phase, momentum, at_ns } => s.wheel(from, up, down, by, height, phase, momentum, at_ns, now)
         .Landed(id) => if s.land(id) is .Some(typed) { return .Some(.Returned(move typed)) }
         .AtEnd => if s.at is .Row { .. } && s.drag is .None && s.grab is .None { s.at = .End }
-        .Grab { at, share, height } => { s.band = height; s.grab = .Some((at, share)); s.focused = true; s.shift.snap(0.0); s.over = 0.0; s.show_bar(now) }
+        .Grab { at, share, height } => { s.band = height; s.grab = .Some((at, share)); s.focused = true; s.settle(); s.over = 0.0; s.show_bar(now) }
         .Thumb(share) => if s.grab is .Some((at, _)) {
             s.grab = .Some((at, share))
             s.at = s.place_at(share)
@@ -254,8 +270,8 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
             s.at = to
             s.over = 0.0
             // Pressing again on the way adds to the way left, at the speed it has.
-            let v = s.shift.sample(now).v
-            s.shift.start_from(ui.motion.Pose { x: travel, v }, 0.0, .Spring(if quick { ui.motion.SWIFT.enter } else { ui.motion.REFLOW.enter }), now)
+            let v = s.drift(now).v
+            s.slide_from(ui.motion.Pose { x: travel, v }, if quick { ui.motion.SWIFT.enter } else { ui.motion.REFLOW.enter }, now)
             s.show_bar(now)
             s.prepare_near()
         }
@@ -340,7 +356,7 @@ priv fn State.hold(mut s: State, from: Anchor) {
 /// Stands still at `from`, where the window is drawn right now, in the middle of a move too.
 priv fn State.stop_at(mut s: State, from: Anchor) {
     s.at = from
-    s.shift.snap(0.0)
+    s.settle()
     s.over = 0.0
 }
 /// The menu over the text. macOS draws it.
@@ -377,9 +393,9 @@ priv fn State.flash(mut s: State, button: u64, mut cmds: ui.Cmds<Msg>) {
 /// One event of a trackpad gesture or of the momentum after it, by the rules of the engine's own
 /// scroll views: fingers stretch the page past its ends, and it comes back when they lift. Momentum
 /// that reaches an end turns into a bounce.
-priv fn State.wheel(mut s: State, from: Anchor, up: f32, down: f32, by: f32, height: f32, phase: ui.ScrollPhase, momentum: ui.ScrollPhase, now: u64) {
+priv fn State.wheel(mut s: State, from: Anchor, up: f32, down: f32, by: f32, height: f32, phase: ui.ScrollPhase, momentum: ui.ScrollPhase, at_ns: u64, now: u64) {
     s.band = height
-    if phase is .MayBegin | .Began { s.catch(from, up, down, now) }
+    if phase is .MayBegin | .Began { s.catch(from, up, down, at_ns, now) }
     if phase is .Changed | .Stationary { s.swipe.down = true }
     let coasts = !(momentum is .None)
     if coasts && s.swipe.spent {
@@ -387,11 +403,11 @@ priv fn State.wheel(mut s: State, from: Anchor, up: f32, down: f32, by: f32, hei
         return
     }
     if by != 0.0 {
-        ui.engine.note_speed(mut s.swipe, by, now)
+        ui.engine.note_speed(mut s.swipe, by, at_ns)
         let left = s.move_by(from, up, down, by)
         // Only fingers hold the page past its end.
         if s.swipe.down { s.over += left }
-        else if coasts && left != 0.0 { s.swipe.spent = true; s.bounce(0.0, s.swipe.v, now) }
+        else if coasts && left != 0.0 { s.swipe.spent = true; s.bounce(0.0, if s.swipe.v * by > 0.0 { s.swipe.v } else { 0.0 }, now) }
     }
     if phase is .Ended | .Cancelled {
         s.swipe.down = false
@@ -399,7 +415,9 @@ priv fn State.wheel(mut s: State, from: Anchor, up: f32, down: f32, by: f32, hei
             s.swipe.spent = true
             let stretched = ui.engine.band(s.over, 0.0, s.band)
             s.over = 0.0
-            s.bounce(stretched, if now > s.swipe.at_ns + ui.engine.STALE_NS { 0.0 } else { s.swipe.v }, now)
+            // Only a push further out carries on.
+            let v = if at_ns > s.swipe.at_ns + ui.engine.STALE_NS { 0.0 } else { s.swipe.v }
+            s.bounce(stretched, if stretched * v > 0.0 { v } else { 0.0 }, now)
         }
     }
     s.show_bar(now)
@@ -415,23 +433,24 @@ priv fn State.move_by(mut s: State, from: Anchor, up: f32, down: f32, by: f32) -
     let room = if step < 0.0 { 0.0 - up } else { down }
     let left = if step.abs() > room.abs() { step - room } else { 0.0 }
     step -= left
-    s.shift.snap(0.0)
+    s.settle()
     s.at = match from { .End => .End, .Row { row, within } => .Row { row, within: within + step } }
     if step >= 0.0 && down - step < 0.5 { s.at = .End }
     s.prepare_near()
     left
 }
 /// Fingers landing on a page that is still moving stop it where it is. One that is stretched stays so.
-priv fn State.catch(mut s: State, from: Anchor, up: f32, down: f32, now: u64) {
-    let x = s.shift.sample(now).x
-    s.swipe = ui.engine.Swipe { down: true, at_ns: now }
-    if !s.shift.is_active(now) { return }
+priv fn State.catch(mut s: State, from: Anchor, up: f32, down: f32, at_ns: u64, now: u64) {
+    let x = s.drift(now).x
+    s.swipe = ui.engine.Swipe { down: true, at_ns }
+    if !s.drifts(now) { return }
     if x > 0.0 && up <= 0.0 || x < 0.0 && down <= 0.0 { s.over = ui.engine.unband(0.0 - x, 0.0, s.band) } else { s.at = from }
-    s.shift.snap(0.0)
+    s.settle()
 }
-/// The page is `out` past an end, moving at `v` points a second, and comes back.
+/// The page is `out` past an end, moving at `v` points a second, and comes back as `NSScrollView` does.
 priv fn State.bounce(mut s: State, out: f32, v: f32, now: u64) {
-    s.shift.start_from(ui.motion.Pose { x: 0.0 - out, v: 0.0 - v }, 0.0, .Spring(ui.motion.REFLOW.enter), now)
+    s.shift.snap(0.0)
+    s.roll = .Bounce { end: 0.0, out, v, start_ns: now }
 }
 
 /// Shows the scroller. It fades a moment later, unless a finger or the pointer is on it.

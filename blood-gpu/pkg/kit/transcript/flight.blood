@@ -246,7 +246,7 @@ pub fn State.drop_returning(mut s: State) {
         if !s.flights[i].back { continue }
         let id = s.flights[i].row
         let _ = s.land(id)
-        s.shift.snap(0.0)
+        s.settle()
         return
     }
 }

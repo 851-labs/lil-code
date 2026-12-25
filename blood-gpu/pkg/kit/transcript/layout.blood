@@ -400,8 +400,8 @@ fn Plan.make<Msg>(mut v: ui.View<Msg>, s: State, w: f32, h: f32, cover: f32) -> 
     let n = s.rows.len()
     if n == 0 { plan.up = 0.0; plan.down = 0.0; return move plan }
     let full = v.springs.pref is .Full
-    if full && s.shift.is_active(v.now_ns) { v.keep_moving() }
-    if full { plan.shift = s.shift.sample(v.now_ns).x }
+    if full && s.drifts(v.now_ns) { v.keep_moving() }
+    if full { plan.shift = s.drift(v.now_ns).x }
     plan.band = 0.0 - ui.engine.band(s.over, 0.0, h)
     let offset = plan.shift + plan.band
     let low = 0.0 - BEYOND - offset
