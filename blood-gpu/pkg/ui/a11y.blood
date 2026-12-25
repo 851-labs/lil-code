@@ -26,6 +26,19 @@ pub enum Role {
     Switch
     Dialog
     Embed
+    @std.Name(text: "check box")
+    CheckBox
+    @std.Name(text: "radio button")
+    Radio
+    @std.Name(text: "radio group")
+    RadioGroup
+    Slider
+    @std.Name(text: "pop up button")
+    PopUp
+    Link
+    @std.Name(text: "progress indicator")
+    Progress
+    Disclosure
 }
 
 /// Wire discriminant of `Role` matching `UI_A11Y_ROLE_*` in `ui_host_abi.h`.
@@ -44,6 +57,14 @@ pub fn Role.raw(r: ui.engine.Role) -> u8 {
         ui.engine.Role.Switch => 9u8
         ui.engine.Role.Dialog => 10u8
         ui.engine.Role.Embed => 11u8
+        ui.engine.Role.CheckBox => 12u8
+        ui.engine.Role.Radio => 13u8
+        ui.engine.Role.RadioGroup => 14u8
+        ui.engine.Role.Slider => 15u8
+        ui.engine.Role.PopUp => 16u8
+        ui.engine.Role.Link => 17u8
+        ui.engine.Role.Progress => 18u8
+        ui.engine.Role.Disclosure => 19u8
     }
 }
 
@@ -888,6 +909,7 @@ priv fn build(decl: ui.engine.Decl, shown: ui.engine.Shown, voice: ui.Id, mut a:
         let is_draggable = false
         let is_input_handler = false
         let field_label = Option<(u32, u32)>.None
+        let told = Option<ui.engine.Role>.None
         let flags: u8 = 0u8
         let vat: u32 = 0u32
         let vlen: u32 = 0u32
@@ -899,6 +921,7 @@ priv fn build(decl: ui.engine.Decl, shown: ui.engine.Shown, voice: ui.Id, mut a:
                     if end > deco_until { deco_until = end }
                 }
                 is_switch = is_switch || mk.is_switch
+                if mk.role is .Some(_) { told = mk.role }
                 is_dialog = is_dialog || mk.is_dialog
                 is_draggable = is_draggable || mk.draggable
                 is_input_handler = is_input_handler || mk.input_handler
@@ -1028,7 +1051,7 @@ priv fn build(decl: ui.engine.Decl, shown: ui.engine.Shown, voice: ui.Id, mut a:
             let raw_llen = if k is ui.engine.Kind.Text || k is ui.engine.Kind.Button { decl.text_len[i] } else { 0u32 }
             let (label_at, label_len) = field_label ?? (decl.text_at[i], raw_llen)
             let (lat, llen) = if label_len != 0u32 { put_text(mut a.curr, decl.bytes, label_at, label_len) } else { (0u32, 0u32) }
-            let final_role = if field_label is .Some(_) { ui.engine.Role.TextField } else if is_switch { ui.engine.Role.Switch } else if is_dialog { ui.engine.Role.Dialog } else { value }
+            let final_role = if told is .Some(r) { r } else if field_label is .Some(_) { ui.engine.Role.TextField } else if is_switch { ui.engine.Role.Switch } else if is_dialog { ui.engine.Role.Dialog } else { value }
             let (vstart, vcopied) = if vlen == 0u32 { (0u32, 0u32) } else { put_text(mut a.curr, decl.bytes, vat, vlen) }
             let pos: u64 = if seat is ui.engine.Seat.Row { pos, of: _ } { pos } else { 0 }
             let of: u64 = if seat is ui.engine.Seat.Row { pos: _, of } { of } else { 0 }
@@ -1201,6 +1224,7 @@ fn mark_signature(decl: Decl) -> u64 {
             | (if mark.field_label is .Some(_) { 16u64 } else { 0u64 })
             | (if mark.draggable { 32u64 } else { 0u64 })
             | (if mark.input_handler { 64u64 } else { 0u64 })
+            | (match mark.role { .Some(r) => (r.raw().to_u64() + 1u64) << 16u64, .None => 0u64 })
         h = (h ^ mark.node.to_u64()).wrapping_mul(std.hash.FNV_PRIME)
         h = (h ^ ((mark.flags.to_u64() << 8u64) | bits)).wrapping_mul(std.hash.FNV_PRIME)
         if mark.field_label is .Some((lat, llen)) {

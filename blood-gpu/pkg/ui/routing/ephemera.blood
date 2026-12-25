@@ -145,6 +145,8 @@ pub struct Ephemera {
     /// and reattached key cannot inherit focus while it is offscreen.
     focus_owner: Option<ui.authority.Owner> = .None
     pointer_focus: bool = false
+    /// The window has the keyboard.
+    front: bool = true
     /// The node the VoiceOver cursor is on: the a11y tree keeps it after it scrolls away.
     voice: ui.Id
     pointer_x: f32

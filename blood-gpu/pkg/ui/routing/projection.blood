@@ -847,7 +847,7 @@ fn focus_zero_alpha_node(d: Decl, s: Shown, focus: ui.Id) -> Option<u64> {
 /// editable fields.
 @budget(max_heap_allocs: 0)
 fn focus_is_visible(decl: Decl, eph: Ephemera) -> bool {
-    if eph.focus.is_none() { return false }
+    if eph.focus.is_none() || !eph.front { return false }
     if !eph.pointer_focus { return true }
     let .Some(node) = decl.find(eph.focus) else { return false }
     let i = node.to_u64()
