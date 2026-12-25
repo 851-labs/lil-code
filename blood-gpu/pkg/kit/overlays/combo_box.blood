@@ -4,8 +4,10 @@
 /// The button goes where it belongs. Its menu goes at the end of the window's root, in every draw:
 ///
 /// ```blood
-/// kit.combo_button(mut v, "branch", s.branch, list, kit.ComboButton { label: "Branch" }, p) { move m => .Branch(move m) }
-/// kit.combo_menu(mut v, "branch menu", s.branch, list, kit.Combo { glass: 71, prompt: "Search branches…" }, p) { move m => .Branch(move m) }
+/// let look = kit.ComboButton { label: "Branch" }
+/// kit.combo_button(mut v, "branch", s.branch, list, look, p) { move m => .Branch(move m) }
+/// let menu = kit.Combo { glass: 71, prompt: "Search branches…" }
+/// kit.combo_menu(mut v, "branch menu", s.branch, list, menu, p) { move m => .Branch(move m) }
 /// // and in `on`, where `list` is the same `ComboMenu`:
 /// .Branch(m) => if s.branch.on(move m, list, mut cmds) is .Some(pick) { s.current = pick.id }
 /// ```

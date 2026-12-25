@@ -28,21 +28,21 @@ fn track_stop<Msg>(mut v: ui.View<Msg>, ids: [ui.Id], live: [bool], chosen: Opti
     0
 }
 
-/// Makes the target button segment `i`. Its left edges are `xs`, of a control `w` by `h`.
-fn track_keys<Msg>(
-    mut v: ui.View<Msg>, group: ui.Id, i: u64, stop: u64, xs: [f32], w: f32, h: f32, live: [bool], slides: bool,
-    send: |u64| -> Msg
-) {
-    if i != stop { v.skip_tab() }
-    if !live[i] { return }
-    v.walk_in(group)
-    if !slides { return }
+/// A control of `size` with a segment from each of `xs`. The arrow keys stay in `group`, and Tab stops at `stop`.
+struct Track { group: ui.Id, stop: u64, xs: view Vec<f32>, live: view Vec<bool>, size: ui.Size, slides: bool }
+
+/// Makes the target button segment `i`.
+fn track_keys<Msg>(mut v: ui.View<Msg>, t: Track, i: u64, send: |u64| -> Msg) {
+    if i != t.stop { v.skip_tab() }
+    if !t.live[i] { return }
+    v.walk_in(t.group)
+    if !t.slides { return }
     v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
         if !(ev.kind is .End) { return .None }
-        let (x, y) = (ev.x - ev.rect.x + xs[i], ev.y - ev.rect.y)
-        if x < 0.0 || x >= w || y < 0.0 || y >= h { return .None }
-        let at = track_at(xs, x)
-        if live[at] { .Some(send(at)) } else { .None }
+        let (x, y) = (ev.x - ev.rect.x + t.xs[i], ev.y - ev.rect.y)
+        if x < 0.0 || x >= t.size.w || y < 0.0 || y >= t.size.h { return .None }
+        let at = track_at(t.xs[..], x)
+        if t.live[at] { .Some(send(at)) } else { .None }
     })
 }
 

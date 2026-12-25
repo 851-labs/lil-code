@@ -94,7 +94,7 @@ priv fn place_of<T: std.Eq>(all: [T], one: T) -> u64 {
 }
 
 priv fn choose(mut v: ui.View<Msg>, name: str, names: [str], picked: u64, p: kit.Palette, send: |u64| -> Msg) {
-    kit.segments(mut v, "choice", name, names, picked, kit.Segments {}, p, send)
+    kit.segments(mut v, "choice", name, kit.titled(names), picked, kit.Segments {}, p, send)
 }
 
 /// The panel at the bottom of a box of this size, with the three buttons over it.

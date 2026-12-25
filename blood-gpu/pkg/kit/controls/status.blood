@@ -24,7 +24,7 @@ pub fn progress<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: Option<f3
                     ornament(
                         mut v, "fill", ui.Rect.new(0.0, 0.0, std.num.max<f32>(w * t, BAR_H), BAR_H),
                         ui.Style { corners: .Capsule, bg: .Some(fill) }
-                    ) { mut v => }
+                    ) { mut _v => }
                 }
             }
             .None => v.canvas("travel", ui.Size { w, h: BAR_H }) { mut c, _ =>

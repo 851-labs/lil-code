@@ -73,7 +73,7 @@ pub fn place_label<Msg>(
 
 /// A separator one point tall at `y`. AppKit draws the line of an `NSBox` half a point higher.
 pub fn rule<Msg>(mut v: ui.View<Msg>, key: str, x: f32, y: f32, w: f32, p: Palette) {
-    place_styled(mut v, key, ui.Rect.new(x, y - 0.5, w, 1.0), ui.Style { bg: .Some(p.separator) }) { mut v => }
+    place_styled(mut v, key, ui.Rect.new(x, y - 0.5, w, 1.0), ui.Style { bg: .Some(p.separator) }) { mut _v => }
     v.decorative()
 }
 

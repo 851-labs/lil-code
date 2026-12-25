@@ -2,7 +2,8 @@
 ///
 /// ```blood
 /// // The grip lies over the pane's edge: 4 points on either side of it.
-/// kit.panes.divider(mut v, "divider", s.grip, kit.panes.Span { edge: .Leading, w: width, min: 210.0, max: 344.0 }, p) { m => .Grip(m) }
+/// let span = kit.panes.Span { edge: .Leading, w: width, min: 210.0, max: 344.0 }
+/// kit.panes.divider(mut v, "divider", s.grip, span, p) { m => .Grip(m) }
 /// // and in `on`:
 /// match s.grip.on(m) { .Some(.To(w)) => s.width = w, .Some(.Reset) => s.width = 255.0, .None => {} }
 /// ```

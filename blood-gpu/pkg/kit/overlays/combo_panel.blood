@@ -3,7 +3,8 @@
 /// be part of a page.
 ///
 /// ```blood
-/// kit.combo_panel(mut v, "branches", s.panel, list, kit.ComboPanel { glass: 70, prompt: "Search branches…" }, size, p) { move m => .Panel(move m) }
+/// let look = kit.ComboPanel { glass: 70, prompt: "Search branches…" }
+/// kit.combo_panel(mut v, "branches", s.panel, list, look, size, p) { move m => .Panel(move m) }
 /// // and in `on`, where `list` is the same `ComboMenu`:
 /// .Panel(m) => if s.panel.on(move m, list, mut cmds) is .Some(pick) { s.branch = pick.id }
 /// ```
@@ -222,7 +223,8 @@ fn combo_contents<Msg: std.Clone>(
             kit.scroll.Spec { pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: MENU_INSET } }
         ) { mut v =>
             v.col("rows", ui.Box { h: .Hug, style: v.style(ui.Style { swap_children: true }) }) { mut v =>
-                combo_rows(mut v, options, found[..], lit, selected, w, h - MENU_HEADER - MENU_INSET, p, send)
+                let room = ui.Size { w, h: h - MENU_HEADER - MENU_INSET }
+                combo_rows(mut v, options, found[..], lit, selected, room, p, send)
             }
             v.describe_role(.List)
             v.describe_help(menu.name_of(s.page), menu.help_of(s.page))
@@ -254,17 +256,17 @@ fn combo_head<Msg: std.Clone>(
 }
 
 fn combo_rows<Msg: std.Clone>(
-    mut v: ui.View<Msg>, options: Vec<ComboOption>, found: [u64], lit: u64, selected: str, w: f32, h: f32, p: Palette,
+    mut v: ui.View<Msg>, options: Vec<ComboOption>, found: [u64], lit: u64, selected: str, room: ui.Size, p: Palette,
     send: |move ComboMsg| -> Msg
 ) {
     // A search can leave room under the last row. Then it doesn't touch the glass.
-    let full = rows_in(options, found).to_f32() * MENU_ROW >= h
+    let full = rows_in(options, found).to_f32() * MENU_ROW >= room.h
     let section = ""
     for i in 0..found.len {
         let x = options[found[i]]
         if x.section != section && x.section != "" {
             menu_row(
-                mut v, "heading:${x.id}", MenuRow { title: x.section.clone(), heading: true }, w, false, p,
+                mut v, "heading:${x.id}", MenuRow { title: x.section.clone(), heading: true }, room.w, false, p,
                 send(.Choose), send(.Choose)
             )
         }
@@ -277,6 +279,8 @@ fn combo_rows<Msg: std.Clone>(
             title: x.title.clone(), symbol: x.symbol.clone(), bright: true, detail: x.detail.clone(), checked,
             middle: true, spoken, place: .Some((i + 1, found.len)), last: full && i + 1 == found.len
         }
-        menu_row(mut v, option_key(x.id), row, w, i == lit, p, send(.Point(x.id.clone())), send(.Pick(x.id.clone())))
+        menu_row(
+            mut v, option_key(x.id), row, room.w, i == lit, p, send(.Point(x.id.clone())), send(.Pick(x.id.clone()))
+        )
     }
 }

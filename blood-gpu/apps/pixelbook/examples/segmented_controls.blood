@@ -24,7 +24,13 @@ struct Line {
 pub struct State { variant: u64, lines: Vec<Line> = [], zoom: i64 = 100, tips: kit.Tips = kit.Tips {} }
 
 const PANES: [str; 2] = ["Comfortable", "Compact"]
-const PANE_SYMBOLS: [kit.Symbol; 2] = [.RectangleGrid2x2, .RectangleSplit2x2]
+
+fn panes() -> Vec<kit.Segment> {
+    [
+        kit.Segment { title: PANES[0], symbol: .RectangleGrid2x2 }
+        kit.Segment { title: PANES[1], symbol: .RectangleSplit2x2 }
+    ]
+}
 
 priv fn icons(name: str, symbols: [kit.Symbol], names: [str], choosing: kit.Choosing, chosen: Vec<u64>) -> Line {
     let items = [kit.Segment { symbol: symbols[i].clone(), name: names[i].clone() } for i in 0..symbols.len()]
@@ -108,10 +114,11 @@ pub fn example(s: State) -> pixelbook.Example<Msg> {
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     if s.variant == 0 {
-        let w = kit.segments_width(mut v, PANES, kit.Segments {}, true)
+        let items = panes()
+        let w = kit.segments_width(mut v, items, kit.Segments {})
         kit.place(mut v, "pane", ui.Rect.new(((area.w - w) / 2.0).floor(), 0.0, w, area.h)) { mut v =>
-            kit.segments_with(
-                mut v, "control", "Pane style", PANES, PANE_SYMBOLS, s.lines[0].chosen[0], kit.Segments {}, p
+            kit.segments(
+                mut v, "control", "Pane style", items, s.lines[0].chosen[0], kit.Segments {}, p
             ) { i =>
                 .Pane(i)
             }

@@ -5,7 +5,8 @@
 /// window's root, where nothing cuts it off, in every draw, open or not:
 ///
 /// ```blood
-/// kit.popper(mut v, "tags", s.tags, ui.Size { w: 200.0, h: 90.0 }, kit.Popper { glass: 60 }, p, |m: kit.PopMsg| -> Msg { .Tags(m) }) { mut v, w, h => … }
+/// let (size, look) = (ui.Size { w: 200.0, h: 90.0 }, kit.Popper { glass: 60 })
+/// kit.popper(mut v, "tags", s.tags, size, look, p, |m: kit.PopMsg| -> Msg { .Tags(m) }) { mut v, w, h => … }
 /// // and in `on`:
 /// .Tags(m) => s.tags.on(m, mut cmds)
 /// ```

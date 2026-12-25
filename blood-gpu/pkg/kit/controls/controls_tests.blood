@@ -33,7 +33,7 @@ priv fn draw(s: Prefs, mut v: ui.View<Msg>) {
             kit.switch(mut v, "sync", "Sync", s.sync, kit.Switch { use }, p) { on => .Sync(on) }
         }
         v.row("2", ui.Box { h: .Fixed(40.0) }) { mut v =>
-            kit.segments(mut v, "tabs", "View", NAMES, s.tab, kit.Segments { use }, p) { i => .Tab(i) }
+            kit.segments(mut v, "tabs", "View", kit.titled(NAMES), s.tab, kit.Segments { use }, p) { i => .Tab(i) }
         }
         v.row("3", ui.Box { h: .Fixed(40.0) }) { mut v =>
             kit.slider(mut v, "level", "Volume", s.level, kit.Slider { w: 220.0, step: 0.1, use }, p) { x => .Level(x) }

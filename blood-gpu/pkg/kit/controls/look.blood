@@ -124,8 +124,8 @@ fn touch<Msg>(mut v: ui.View<Msg>, label: str, u: Use, move msg: Msg) {
 /// the pointer is over it.
 fn rest<Msg>(mut v: ui.View<Msg>) {
     v.scope("touch", |move m: Msg| -> Msg { move m }) { mut v =>
-        v.col(REST, ui.Box { h: .Fill, style: v.style(ui.Style {}) }) { mut v => () }
-        v.on_input(|move e: ui.InputEvent| -> ui.Reply<Msg> { .Pass })
+        v.col(REST, ui.Box { h: .Fill, style: v.style(ui.Style {}) }) { mut _v => () }
+        v.on_input(|move _e: ui.InputEvent| -> ui.Reply<Msg> { .Pass })
         v.skip_tab()
         v.keep_focus()
         v.decorative()
@@ -161,9 +161,9 @@ fn knob<Msg>(mut v: ui.View<Msg>, r: ui.Rect, enabled: bool, p: Palette) {
     ornament(
         mut v, "glow", r,
         ui.Style { corners: .Capsule, bg: .Some(white(1.0)), shadow_blur: 9.0, shadow_dy: 2.0, shadow_alpha: 0.14 * s }
-    ) { mut v => }
+    ) { mut _v => }
     ornament(
         mut v, "knob", r,
         ui.Style { corners: .Capsule, bg: .Some(white(1.0)), shadow_blur: 1.5, shadow_dy: 0.5, shadow_alpha: 0.12 * s }
-    ) { mut v => }
+    ) { mut _v => }
 }

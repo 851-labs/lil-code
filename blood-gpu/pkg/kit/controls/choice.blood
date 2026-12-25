@@ -174,7 +174,7 @@ fn radio_in<Msg>(
         if on { v.describe(ui.CHECKED, "") }
         ornament(
             mut v, "ring", ui.Rect.new(0.0, 0.0, BOX, BOX), ui.Style { corners: .Capsule, focus_for: ring }
-        ) { mut v => }
+        ) { mut _v => }
     }
 }
 

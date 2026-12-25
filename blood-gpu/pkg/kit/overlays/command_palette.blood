@@ -4,9 +4,11 @@
 /// Draw it at the end of the window's root, in every draw, open or not:
 ///
 /// ```blood
-/// kit.command_palette(mut v, "palette", s.palette, actions, kit.PaletteLook { glass: 72 }, size, p) { move m => .Palette(move m) }
+/// let look = kit.PaletteLook { glass: 72 }
+/// kit.command_palette(mut v, "palette", s.palette, actions, look, size, p) { move m => .Palette(move m) }
 /// // and in `on`, where `actions` are the same:
-/// .Palette(m) => { let ran = s.palette.on(move m, actions, false, mut cmds) { move m => .Palette(move m) }; if ran is .Some(i) { … } }
+/// let ran = s.palette.on(move m, actions, false, mut cmds) { move m => .Palette(move m) }
+/// if ran is .Some(i) { … }
 /// ```
 namespace kit
 
@@ -165,7 +167,7 @@ pub fn command_palette<Msg: std.Clone>(
         ) { mut _v => }
     }
     // A press beside the palette closes it, and nothing beside it goes further.
-    v.col("beside", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true }) }) { mut v => }
+    v.col("beside", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true }) }) { mut _v => }
     v.on_input() { move e => if e.kind is .Down { button: .Left, .. } { .Send(send(.Dismiss)) } else { .Pass } }
     // Escape closes it for the keyboard.
     v.decorative()
@@ -196,7 +198,9 @@ pub fn command_palette<Msg: std.Clone>(
             pad: ui.Insets { left: 0.0, top: MENU_HEADER, right: 0.0, bottom: 0.0 }
         }
     )
-    if found.len() > 0 { palette_list(mut v, s, actions, found, o.label, r.w, list_h, list, p, send) } else {
+    if found.len() > 0 {
+        palette_list(mut v, s, actions, found, o.label, ui.Size { w: r.w, h: list_h }, p, send)
+    } else {
         // Over the middle by the inset under the list and as much again, as in the Mac app.
         let pad = ui.Insets { left: MENU_INSET, right: MENU_INSET, bottom: MENU_INSET * 2.0 }
         v.col("none", ui.Box { h: .Fill, justify: .Center, pad }) { mut v =>
@@ -228,9 +232,11 @@ fn palette_head<Msg: std.Clone>(
 }
 
 fn palette_list<Msg: std.Clone>(
-    mut v: ui.View<Msg>, s: CommandPalette, actions: Vec<PaletteAction>, found: Vec<u64>, label: str, w: f32, h: f32,
-    list: ui.Id, p: Palette, send: |move PaletteMsg| -> Msg
+    mut v: ui.View<Msg>, s: CommandPalette, actions: Vec<PaletteAction>, found: Vec<u64>, label: str, size: ui.Size,
+    p: Palette, send: |move PaletteMsg| -> Msg
 ) {
+    let (w, h) = (size.w, size.h)
+    let list = kit.scroll.content(v.scope_id().child("list"))
     let top = if v.place_of(list) is .Some(at) { at.rect.y } else { 0.0 }
     kit.scroll.area(
         mut v, "list", p, ui.Box { w: .Fixed(w), h: .Fixed(h + MENU_INSET) },

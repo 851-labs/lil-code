@@ -63,8 +63,7 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
         kit.popper(
             mut v, "note", s.note, ui.Size { w: 100.0, h: 40.0 }, kit.Popper { glass: 3 }, p,
             |m: kit.PopMsg| -> Msg { .Note(m) }
-        ) { mut v, _, _ =>
-        }
+        ) { mut _v, _, _ => }
         kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) }
     }
 }

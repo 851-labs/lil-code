@@ -15,14 +15,17 @@ const BETWEEN: f32 = 5.0
 
 /// The room for a symbol before a title.
 const TAB_SYMBOL: f32 = 19.5
+/// Either all of them have a symbol or none has.
+fn tab_lead(items: [Segment]) -> f32 { if items.len() > 0 && !items[0].symbol.is_none() { TAB_SYMBOL } else { 0.0 } }
 
 /// Where the thumb goes for each title, and the control's width.
-fn segment_rects<Msg>(mut v: ui.View<Msg>, labels: [str], s: Segments, lead: f32 = 0.0) -> (Vec<ui.Rect>, f32) {
+fn segment_rects<Msg>(mut v: ui.View<Msg>, items: [Segment], s: Segments) -> (Vec<ui.Rect>, f32) {
+    let extra = s.size.pad() * 2.0 + tab_lead(items)
     let font = Text.Body.font()
-    let widths = [std.f32.ceil(v.measure_text(label, font) * 2.0) / 2.0 + s.size.pad() * 2.0 + lead for label in labels]
+    let widths = [std.f32.ceil(v.measure_text(g.title, font) * 2.0) / 2.0 + extra for g in items]
     let all = EDGE * 2.0 - BETWEEN
     for w in widths { all += w + BETWEEN }
-    let spare = std.f32.max(0.0, s.min_w - all) / labels.len.to_f32()
+    let spare = std.f32.max(0.0, s.min_w - all) / items.len().to_f32()
     let out: Vec<ui.Rect> = []
     let x = EDGE
     for one in widths {
@@ -43,25 +46,17 @@ fn segment_at(rects: [ui.Rect], x: f32) -> u64 {
     0
 }
 
-/// `send` gets the index to select. The pointer can press anywhere and drag, and chooses where it is let go. Tab stops once,
-/// the arrow keys go from title to title and Space chooses.
+/// `send` gets the index to select. The pointer can press anywhere and drag, and chooses where it is let go.
+/// Tab stops once, the arrow keys go from title to title and Space chooses.
 pub fn segments<Msg>(
-    mut v: ui.View<Msg>, key: str, label: str, labels: [str], selected: u64, s: Segments, p: Palette, send: |u64| -> Msg
-) {
-    let none: [Symbol] = []
-    segments_with(mut v, key, label, labels, none, selected, s, p, send)
-}
-
-/// `segments` with an SF Symbol before each title.
-pub fn segments_with<Msg>(
-    mut v: ui.View<Msg>, key: str, label: str, labels: [str], symbols: [Symbol], selected: u64, s: Segments, p: Palette,
+    mut v: ui.View<Msg>, key: str, label: str, items: [Segment], selected: u64, s: Segments, p: Palette,
     send: |u64| -> Msg
 ) {
-    let n = labels.len()
+    let n = items.len()
     if n == 0 { return }
     let at_ix = std.num.min<u64>(selected, n - 1)
-    let lead = if symbols.len() == n { TAB_SYMBOL } else { 0.0 }
-    let (rects, w) = segment_rects(mut v, labels, s, lead)
+    let lead = tab_lead(items)
+    let (rects, w) = segment_rects(mut v, items, s)
     let h = s.size.height()
     // AppKit rounds only the large one all the way.
     let round = if s.size.is_round() || s.on_glass { h / 2.0 } else { RADIUS_CONTROL }
@@ -88,26 +83,29 @@ pub fn segments_with<Msg>(
         pinned_ring(mut v, f, rects[at_ix], round - EDGE, p)
         let font = Text.Body.centered()
         for i in 0..n {
-            line(mut v, labels[i], rects[i].x + lead, rects[i].w - lead, font, p.words(u.enabled))
+            line(mut v, items[i].title, rects[i].x + lead, rects[i].w - lead, font, p.words(u.enabled))
         }
         if lead > 0.0 {
             for i in 0..n {
                 symbol_at(
-                    mut v, "symbol-${i}", symbols[i], rects[i].x + s.size.pad() + 9.0, BODY, 0u8, p.words(u.enabled)
+                    mut v, "symbol-${i}", items[i].symbol, rects[i].x + s.size.pad() + 9.0, BODY, 0u8, p.words(u.enabled)
                 )
             }
         }
         let wide = if grip is .Some(g) { g.lens } else {
             ui.Rect.new(to.x - LENS_X, to.y - LENS_Y, to.w + LENS_X * 2.0, to.h + LENS_Y * 2.0)
         }
-        if lit > 0.0 { segments_lens(mut v, labels, symbols, rects, lead, s, w, wide, lit, p) }
+        if lit > 0.0 { segments_lens(mut v, items, rects, s, wide, lit, p) }
         for i in 0..n {
-            segment_choice(mut v, labels[i], id, i, i == at_ix, i == stop, rects[i], round - EDGE, u, send)
+            segment_choice(
+                mut v, items[i].title, rects[i], round - EDGE,
+                Choice { row: id, i, on: i == at_ix, stop: i == stop, enabled: u.enabled }, send(i)
+            )
         }
         touch(mut v, label, u, send(at_ix))
         v.skip_tab()
         v.describe_role(.RadioGroup)
-        v.describe(0u8, labels[at_ix])
+        v.describe(0u8, items[at_ix].title)
         if u.enabled {
             v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
                 // It counts where it is let go. Outside, the choice stays as it was.
@@ -142,10 +140,10 @@ fn thumb_grip<Msg>(mut v: ui.View<Msg>, touch: ui.Id, rects: [ui.Rect], at_ix: u
 
 /// The control as it looks through the lens.
 fn segments_lens<Msg>(
-    mut v: ui.View<Msg>, labels: [str], symbols: [Symbol], rects: [ui.Rect], lead: f32, s: Segments, w: f32, r: ui.Rect,
-    shown: f32, p: Palette
+    mut v: ui.View<Msg>, items: [Segment], rects: [ui.Rect], s: Segments, r: ui.Rect, shown: f32, p: Palette
 ) {
-    let h = s.size.height()
+    let (w, h) = (rects[rects.len() - 1].right() + EDGE, s.size.height())
+    let lead = tab_lead(items)
     lens(mut v, w, h, r, shown, p) { mut v =>
         plate(mut v, ui.Rect.new(LENS_ROOM, LENS_ROOM, w, h).inset(LENS_INSET), h, p.ink(CONTROL))
         let font = ui.Font.sized(BODY * LENS_ZOOM, ui.FACE_REGULAR)
@@ -153,7 +151,7 @@ fn segments_lens<Msg>(
         for i in 0..rects.len() {
             let mid = LENS_ROOM + rects[i].x + rects[i].w / 2.0
             line(
-                mut v, labels[i], mid + lead / 2.0 * LENS_ZOOM - v.measure_text(labels[i], font) / 2.0,
+                mut v, items[i].title, mid + lead / 2.0 * LENS_ZOOM - v.measure_text(items[i].title, font) / 2.0,
                 rects[i].w * 2.0, font, p.words(true)
             )
         }
@@ -161,30 +159,30 @@ fn segments_lens<Msg>(
         for i in 0..rects.len() {
             let mid = LENS_ROOM + rects[i].x + rects[i].w / 2.0
             symbol_at(
-                mut v, "seen-${i}", symbols[i], mid + (s.size.pad() + 9.0 - rects[i].w / 2.0) * LENS_ZOOM,
+                mut v, "seen-${i}", items[i].symbol, mid + (s.size.pad() + 9.0 - rects[i].w / 2.0) * LENS_ZOOM,
                 BODY * LENS_ZOOM, 0u8, p.words(true)
             )
         }
     }
 }
 
+/// Title `i` of the control `row`. Tab stops at the one with `stop`.
+@derive(Copy) struct Choice { row: ui.Id, i: u64, on: bool, stop: bool, enabled: bool }
+
 /// What the keyboard and VoiceOver step through. The pointer never gets here: `touch` lies over it.
-fn segment_choice<Msg>(
-    mut v: ui.View<Msg>, label: str, row: ui.Id, i: u64, on: bool, stop: bool, r: ui.Rect, round: f32, u: Use,
-    send: |u64| -> Msg
-) {
+fn segment_choice<Msg>(mut v: ui.View<Msg>, label: str, r: ui.Rect, round: f32, c: Choice, move msg: Msg) {
     let hold = v.style(ui.Style { pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 } })
     let clear = v.style(ui.Style {
         bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()), font: HIDDEN, pad: ui.Insets.zero()
     })
-    v.col("segment-${i}", ui.Box { h: .Fill, style: hold }) { mut v =>
+    v.col("segment-${c.i}", ui.Box { h: .Fill, style: hold }) { mut v =>
         let ring = v.style(ui.Style { radius: round, focus_for: v.scope_id().child("face").child("choose") })
         v.stack("face", ui.Box { w: .Fixed(r.w), h: .Fixed(r.h), style: ring }) { mut v =>
-            v.button_box("choose", label, .Fill, .Fill, clear, send(i))
-            if !stop { v.skip_tab() }
-            if u.enabled { v.walk_in(row) }
+            v.button_box("choose", label, .Fill, .Fill, clear, move msg)
+            if !c.stop { v.skip_tab() }
+            if c.enabled { v.walk_in(c.row) }
             v.describe_role(.Radio)
-            v.describe((if on { ui.CHECKED } else { 0u8 }) | (if u.enabled { 0u8 } else { ui.DISABLED }), "")
+            v.describe((if c.on { ui.CHECKED } else { 0u8 }) | (if c.enabled { 0u8 } else { ui.DISABLED }), "")
         }
     }
 }
@@ -203,8 +201,8 @@ fn thumb_plates<Msg>(mut v: ui.View<Msg>, r: ui.Rect, round: f32, on_glass: bool
     }
 }
 
-/// How wide `segments` comes out, for the panel under it. `symbols` is for `segments_with`.
-pub fn segments_width<Msg>(mut v: ui.View<Msg>, labels: [str], s: Segments, symbols: bool = false) -> f32 {
-    let (_, w) = segment_rects(mut v, labels, s, if symbols { TAB_SYMBOL } else { 0.0 })
+/// How wide `segments` comes out, for the panel under it.
+pub fn segments_width<Msg>(mut v: ui.View<Msg>, items: [Segment], s: Segments) -> f32 {
+    let (_, w) = segment_rects(mut v, items, s)
     w
 }

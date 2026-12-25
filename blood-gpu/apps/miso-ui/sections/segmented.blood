@@ -15,7 +15,6 @@ pub struct State {
 
 const DAYS: [str; 3] = ["Day", "Week", "Month"]
 const TABS: [str; 3] = ["Chat", "Files", "Terminal"]
-const TAB_SYMBOLS: [kit.Symbol; 3] = [.BubbleLeft, .Folder, .Terminal]
 const PANES: u32 = miso_ui.NATIVE + 100
 
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
@@ -110,31 +109,36 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             }
         }
     }
+    let tabs = kit.titled(TABS)
+    let marked = [
+        kit.Segment { title: TABS[0], symbol: .BubbleLeft }, kit.Segment { title: TABS[1], symbol: .Folder }
+        kit.Segment { title: TABS[2], symbol: .Terminal }
+    ]
     miso_ui.shelf(mut v, "Sliding thumb", 28.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 28.0, gap: 14.0 }
         let k = kit.Segments {}
-        f.slot(mut v, kit.segments_width(mut v, TABS, k)) { mut v =>
-            kit.segments(mut v, "tabs", "Tab", TABS, s.tab, k, p, |i| -> Msg { .Tab(i) })
+        f.slot(mut v, kit.segments_width(mut v, tabs, k)) { mut v =>
+            kit.segments(mut v, "tabs", "Tab", tabs, s.tab, k, p, |i| -> Msg { .Tab(i) })
         }
-        f.slot(mut v, kit.segments_width(mut v, TABS, k) + 60.0) { mut v =>
-            kit.segments_with(
-                mut v, "symbols", "Tab with symbols", TABS, TAB_SYMBOLS, s.tab, k, p, |i| -> Msg { .Tab(i) }
+        f.slot(mut v, kit.segments_width(mut v, tabs, k) + 60.0) { mut v =>
+            kit.segments(
+                mut v, "symbols", "Tab with symbols", marked, s.tab, k, p, |i| -> Msg { .Tab(i) }
             )
         }
         let small = kit.Segments { size: .Regular }
-        f.slot(mut v, kit.segments_width(mut v, TABS, small)) { mut v =>
-            kit.segments(mut v, "small", "Tab, small", TABS, s.tab, small, p, |i| -> Msg { .Tab(i) })
+        f.slot(mut v, kit.segments_width(mut v, tabs, small)) { mut v =>
+            kit.segments(mut v, "small", "Tab, small", tabs, s.tab, small, p, |i| -> Msg { .Tab(i) })
         }
         let off = kit.Segments { use: kit.Use { enabled: false } }
-        f.slot(mut v, kit.segments_width(mut v, TABS, off)) { mut v =>
-            kit.segments(mut v, "off", "Tab, off", TABS, s.tab, off, p, |i| -> Msg { .Tab(i) })
+        f.slot(mut v, kit.segments_width(mut v, tabs, off)) { mut v =>
+            kit.segments(mut v, "off", "Tab, off", tabs, s.tab, off, p, |i| -> Msg { .Tab(i) })
         }
     }
     miso_ui.shelf(mut v, "On glass", 32.0, w, p) { mut v =>
         let k = kit.Segments { on_glass: true }
-        let gw = kit.segments_width(mut v, TABS, k)
+        let gw = kit.segments_width(mut v, tabs, k)
         v.glass_panel("glass", PANES + 1, ui.Box { w: .Fixed(gw), h: .Fixed(28.0) }, 14.0) { mut v =>
-            kit.segments(mut v, "tabs", "Tab on glass", TABS, s.tab, k, p, |i| -> Msg { .Tab(i) })
+            kit.segments(mut v, "tabs", "Tab on glass", tabs, s.tab, k, p, |i| -> Msg { .Tab(i) })
         }
     }
 }
