@@ -21,7 +21,9 @@ fn draw_panel(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, shown: Shown
     if title != "" {
         let over = open_at(mut v, "title", x + 48.0, top + 15.0)
         v.stack("name", ui.Box { w: .Fixed(w - 132.0), h: .Fixed(20.0) }) { mut v => }
-        v.on_input { move _ => .Pass }
+        // It is there for the tip. The wheel still moves the page.
+        let place = plan.place()
+        v.on_input { move e => if e.kind is .Wheel { .. } { reply(s, move e, .None, place, .None) } else { .Pass } }
         tip(mut v, g, "name", title)
         v.end(move over)
     }

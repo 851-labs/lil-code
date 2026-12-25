@@ -194,3 +194,17 @@ test "a sideways wheel moves a strip of images, also by the text of another row"
     d.send(.Wheel { x: 500.0, y, dx: -40.0, dy: 0.0, precise: true })
     assert d.view.slid.len() == 1
 }
+
+test "the wheel moves the page from the name of a code block too" {
+    let s = State {}
+    for i in 0..60 { s.push(Row.prompt("Question $i")); s.push(Row.reply("```swift\nlet a = $i\n```")) }
+    s.ready()
+    let d = Desk.of(move s)
+    // Somewhere on the way the pointer is over every part of a block.
+    for i in 0..60 {
+        let row = d.first() + 1
+        let before = d.top_of(row) ?? 0.0
+        d.wheel(-10.0)
+        assert d.top_of(row) is .Some(y) && (y - before - 10.0).abs() < 0.5
+    }
+}
