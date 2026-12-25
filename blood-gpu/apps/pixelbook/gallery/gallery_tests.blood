@@ -118,6 +118,16 @@ test "the table of contents scrolls the page and follows it" {
     d.wait(4)
     assert d.s.seen.current == 15
 }
+test "another story starts at its top" {
+    let d = Desk.make("transcript")
+    d.say(.Contents(.Pick("6")))
+    d.wait(4)
+    d.say(.Open("prompt"))
+    d.wait(4)
+    assert d.s.seen.current == 0
+    let r = d.scene.rect_of(section_id(d.s.page.id, 0)) ?? ui.Rect.zero()
+    assert r.y > 150.0
+}
 test "the section being read stays where it is when a pane goes" {
     let d = Desk.make("markdown")
     d.say(.Contents(.Pick("8")))

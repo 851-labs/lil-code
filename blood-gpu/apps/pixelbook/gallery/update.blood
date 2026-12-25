@@ -137,7 +137,6 @@ fn State.choose(mut s: State, story: Story, section: u64, mut cmds: ui.Cmds<Msg>
         s.toc = navigation.State {}
         s.folding = .None
         if s.widths().right == 0.0 && s.focus == contents_keys() { s.give_keys(list_keys(), mut cmds) }
-        if i == 0 { return }
     }
     s.page.reveal(i, mut cmds)
 }
