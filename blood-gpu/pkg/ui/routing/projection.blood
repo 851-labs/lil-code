@@ -854,7 +854,7 @@ priv fn button_covered(d: Decl, s: Shown, i: u64, at: ui.Rect) -> bool {
 
 @budget(max_heap_allocs: 0)
 priv fn is_focusable_node(d: Decl, i: u64) -> bool {
-    d.kind[i] is .Button || (!(d.kind[i] is .Scroll) && d.has_routes && is_input_handler_node(d, i))
+    d.kind[i] is .Button || (!(d.kind[i] is .Scroll) && d.has_routes && (d.msg[i] is .Some(_) || is_input_handler_node(d, i)))
 }
 
 /// Choose a focus ring against the same clipped button and modal rules as

@@ -100,3 +100,16 @@ test "The focus ring and a field's selection use the Mac's colors and rest witho
     assert !drawn(behind, red, true) && !drawn(behind, look.colors.selected_text_background, false)
     assert drawn(behind, look.colors.unemphasized_selected_text_background, false)
 }
+
+priv fn plain(_s: Name, mut v: ui.View<Typed>) {
+    v.stack("box", ui.Box { w: .Fixed(60.0), h: .Fixed(20.0), style: v.style(ui.Style { focus_for: ui.key("box") }) }) { mut v => v.label("Open") }
+    v.on_click(.Changed)
+}
+test "A container with a click of its own gets the ring" {
+    let w = ui.Scene.new<Typed>(200.0, 80.0)
+    let (s, shell) = (Name {}, ui.FakeShell {})
+    let _ = w.step_with(s, mut shell, ui.OutlineText {}, plain)
+    w.input_with(mut s, .Key { key: .Tab }, plain, typed)
+    let _ = w.step_with(s, mut shell, ui.OutlineText {}, plain)
+    assert w.slab.shown.focus_anchor != ui.NO_NODE
+}
