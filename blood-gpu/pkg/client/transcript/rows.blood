@@ -5,7 +5,7 @@ namespace client.transcript
 pub fn row_id(id: model.conversation.NodeId) -> u64 {
     let part = match id.part {
         .Content => "content", .Work => "work", .Group => "group", .Call => "call", .Detail => "detail"
-        .Images => "images", .Actions => "actions", .Fence { offset } => "fence$offset"
+        .Images => "images", .Actions => "actions"
     }
     let text = "${id.turn}\n${id.entry}\n$part"
     let bytes: [u8] = text

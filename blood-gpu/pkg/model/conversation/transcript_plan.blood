@@ -1,4 +1,5 @@
-/// The rows of a transcript. Groups follow the structure of the events, never
+/// What a transcript shows, as a tree: work and groups have what they fold inside them. Which are open belongs
+/// to the view. Groups follow the structure of the events, never
 /// the words in them.
 namespace model.conversation
 
@@ -13,13 +14,10 @@ namespace model.conversation
     Detail
     Images
     Actions
-    /// A code block inside a reply, by its offset.
-    Fence { offset: u64 }
 }
 fn node_id(turn: str, entry: str, part: NodePart) -> NodeId {
     NodeId { turn: turn.clone(), entry: entry.clone(), part }
 }
-pub fn NodeId.fence(id: NodeId, offset: u64) -> NodeId { NodeId { part: .Fence(offset), ..id.clone() } }
 
 @derive(Eq) pub struct TranscriptLine {
     pub title: str
@@ -44,35 +42,6 @@ pub struct TranscriptNode {
     pub body: NodeBody
     pub children: Vec<TranscriptNode> = []
     pub initially_open: bool = false
-}
-
-/// One visible row.
-@derive(Eq) pub struct TranscriptRow {
-    pub id: NodeId
-    pub body: NodeBody
-    pub parent: Option<NodeId> = .None
-    /// Nothing when the row has nothing to disclose.
-    pub expanded: Option<bool> = .None
-}
-
-/// What this window opened, wrapped and scrolled. Two windows can read the
-/// same conversation at different depths.
-pub struct TranscriptChoices {
-    pub open: Map<NodeId, bool> = Map.new()
-    pub wrapped: Set<NodeId> = Set.new()
-    pub offsets: Map<NodeId, f64> = Map.new()
-}
-pub enum TranscriptAction {
-    Expand { id: NodeId, open: bool }
-    Wrap(NodeId)
-    Scroll { id: NodeId, offset: f64 }
-}
-pub fn TranscriptChoices.reduce(mut c: TranscriptChoices, move action: TranscriptAction) {
-    match move action {
-        .Expand { id, open } => c.open.insert(id, open)
-        .Wrap(id) => if !c.wrapped.remove(id) { let _ = c.wrapped.insert(id) }
-        .Scroll { id, offset } => c.offsets.insert(id, offset)
-    }
 }
 
 pub struct TranscriptPlan {
@@ -110,21 +79,6 @@ pub fn TranscriptPlan.update_tail(mut plan: TranscriptPlan, entry: Entry) -> boo
     if plan.nodes[last].id.entry != entry.id || !(plan.nodes[last].body is .Message(.Reply(_))) { return false }
     plan.nodes[last].body = .Message(entry.block.clone())
     true
-}
-
-pub fn TranscriptPlan.rows(plan: TranscriptPlan, choices: TranscriptChoices) -> Vec<TranscriptRow> {
-    let rows: Vec<TranscriptRow> = []
-    for node in plan.nodes { node.add_rows(mut rows, .None, choices) }
-    rows
-}
-priv fn TranscriptNode.add_rows(
-    node: TranscriptNode, mut rows: Vec<TranscriptRow>, parent: Option<NodeId>, choices: TranscriptChoices
-) {
-    let open = choices.open.get_cloned(node.id) ?? node.initially_open
-    let expanded: Option<bool> = if node.children.is_empty() { .None } else { .Some(open) }
-    rows.push(TranscriptRow { id: node.id.clone(), body: node.body.clone(), parent: parent.clone(), expanded })
-    if node.children.is_empty() || !open { return }
-    for child in node.children { child.add_rows(mut rows, .Some(node.id.clone()), choices) }
 }
 
 priv fn TranscriptPlan.add_turn(mut plan: TranscriptPlan, entries: [Entry], phase: Phase) {

@@ -43,15 +43,37 @@ fn play(
     }
     out
 }
-/// The ids that the plan says show, without the parts that a row draws inside a step.
-fn planned(plan: model.conversation.TranscriptPlan, choices: model.conversation.TranscriptChoices) -> Vec<u64> {
+/// The ids that the plan says show, with some rows turned over. A step draws its details and pictures, and what
+/// was said during the work, itself.
+fn planned(plan: model.conversation.TranscriptPlan, turned: Map<model.conversation.NodeId, bool>) -> Vec<u64> {
     let out: Vec<u64> = []
-    for row in plan.rows(choices) {
-        match row.body {
-            .Detail { .. } | .Images(_) => {}
-            .Message(.Reply(_)) => if row.parent is .None { out.push(row_id(row.id)) }
-            _ => out.push(row_id(row.id))
-        }
+    for node in plan.nodes {
+        out.push(row_id(node.id))
+        if turned.get_cloned(node.id) ?? node.initially_open { out.append_move(inside(node, turned)) }
+    }
+    out
+}
+priv fn inside(
+    node: model.conversation.TranscriptNode, turned: Map<model.conversation.NodeId, bool>
+) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for child in node.children {
+        if child.body is .Detail { .. } | .Images(_) | .Message(.Reply(_)) { continue }
+        out.push(row_id(child.id))
+        if turned.get_cloned(child.id) ?? child.initially_open { out.append_move(inside(child, turned)) }
+    }
+    out
+}
+/// Every row on screen that can be turned over, and whether it is open.
+priv fn foldable(
+    nodes: Vec<model.conversation.TranscriptNode>, turned: Map<model.conversation.NodeId, bool>
+) -> Vec<(model.conversation.NodeId, bool)> {
+    let out: Vec<(model.conversation.NodeId, bool)> = []
+    for node in nodes {
+        if node.children.is_empty() { continue }
+        let open = turned.get_cloned(node.id) ?? node.initially_open
+        out.push((node.id.clone(), open))
+        if open { out.append_move(foldable(node.children, turned)) }
     }
     out
 }
@@ -61,27 +83,26 @@ fn on_screen(s: State) -> Vec<u64> { [id for id in s.view.showing() if id != foo
 test "every sample conversation shows the rows of its plan" {
     for c in stories() {
         let s = State.of(c, "Codex", 1)
-        assert on_screen(s) == planned(model.conversation.TranscriptPlan.of(c), model.conversation.TranscriptChoices {})
+        assert on_screen(s) == planned(model.conversation.TranscriptPlan.of(c), Map.new())
     }
 }
 
 test "folding any row shows what the plan shows, and lasts while the model changes" {
     for provider in [model.accounts.Provider.Tool(.Codex), .Claude] {
         let s = State { agent: "Codex" }
-        let choices = model.conversation.TranscriptChoices {}
+        let turned: Map<model.conversation.NodeId, bool> = Map.new()
         let turn: u64 = 0
         for c in play(provider, .Ask, true) {
             s.update(c, turn * 100_000_000)
             let plan = model.conversation.TranscriptPlan.of(c)
-            assert on_screen(s) == planned(plan, choices)
+            assert on_screen(s) == planned(plan, turned)
             // Turn over one row after another.
-            let rows = [row.clone() for row in plan.rows(choices) if row.expanded is .Some(_)]
+            let rows = foldable(plan.nodes, turned)
             if !rows.is_empty() {
-                let row = rows[turn % rows.len()]
-                let open = !(row.expanded ?? false)
-                s.fold(row.id, open)
-                choices.open.insert(row.id.clone(), open)
-                assert on_screen(s) == planned(plan, choices)
+                let (id, open) = rows[turn % rows.len()].clone()
+                s.fold(id, !open)
+                turned.insert(id, !open)
+                assert on_screen(s) == planned(plan, turned)
             }
             turn += 1
         }

@@ -13,36 +13,25 @@ priv fn chat(move entries: Vec<Entry>, move phase: Phase) -> Conversation {
     Conversation { id: "chat", project: "Example", title: "Chat", entries, phase }
 }
 
-priv fn title(row: TranscriptRow) -> str { if row.body is .Line(line) { line.title.clone() } else { "" } }
-priv fn titles(rows: Vec<TranscriptRow>) -> str {
-    let all = [title(row) for row in rows]
+priv fn title(node: TranscriptNode) -> str { if node.body is .Line(line) { line.title.clone() } else { "" } }
+priv fn titles(nodes: Vec<TranscriptNode>) -> str {
+    let all = [title(node) for node in nodes]
     std.text.join([t.clone() for t in all if !t.is_empty()], " | ")
 }
-priv fn rows(c: Conversation) -> Vec<TranscriptRow> { TranscriptPlan.of(c).rows(TranscriptChoices {}) }
+priv fn nodes(c: Conversation) -> Vec<TranscriptNode> { TranscriptPlan.of(c).nodes }
 
 test "two levels of work never hide the answer" {
     let entries: Vec<Entry> = [asked(.Completed, .Some(45)), progress()]
     for i in 1..=9 { entries.push(call("query-$i", .SearchWeb("Query $i"))) }
     entries.push(answer())
-    let plan = TranscriptPlan.of(chat(move entries, .Idle))
-    let choices = TranscriptChoices {}
-    let initial = plan.rows(choices)
-    assert initial.len() == 4
-    assert title(initial[1]) == "Worked for 45s" && initial[1].expanded == Option.Some(false)
-    assert initial[3].body == NodeBody.Actions("Here is **the answer**.")
-
-    choices.reduce(.Expand { id: initial[1].id.clone(), open: true })
-    let opened = plan.rows(choices)
-    assert opened.len() == 6 && opened[2].id.entry == "progress"
-    assert title(opened[3]) == "Searched the web 9 times" && opened[3].expanded == Option.Some(false)
-
-    choices.reduce(.Expand { id: opened[3].id.clone(), open: true })
-    let all = plan.rows(choices)
-    let children = [row.id.entry.clone() for row in all if row.parent == Option.Some(opened[3].id.clone())]
-    assert children.len() == 9 && children[0] == "query-1" && children[8] == "query-9"
-
-    choices.reduce(.Expand { id: initial[1].id.clone(), open: false })
-    assert plan.rows(choices) == initial
+    let all = nodes(chat(move entries, .Idle))
+    assert all.len() == 4 && all[3].body == NodeBody.Actions("Here is **the answer**.")
+    let work = all[1]
+    assert title(work) == "Worked for 45s" && !work.initially_open
+    assert work.children.len() == 2 && work.children[0].id.entry == "progress"
+    let group = work.children[1]
+    assert title(group) == "Searched the web 9 times" && !group.initially_open
+    assert [node.id.entry.clone() for node in group.children] == ["query-$i" for i in 1..=9]
 }
 
 test "mixed runs respect images, notices and explicit groups" {
@@ -56,37 +45,32 @@ test "mixed runs respect images, notices and explicit groups" {
         Entry { id: "compact", block: .Work(.Compaction(.Running)) }
         grouped("a", .Command("first"), "a"), grouped("b", .Command("second"), "b")
     ], .Streaming)
-    let first = rows(c)
-    assert first.len() == 9
+    let first = nodes(c)
+    assert first.len() == 8
     assert titles(first) == "Read 1 file, ran 2 commands | Viewed 4 images | Searched files, ran 1 command | Compacting context · This can take a few minutes | Ran first | Ran second"
     assert first[1].body is .Line(line) && line.kind is .Read
-    assert first[2].expanded == Option.Some(true) && first[3].body == NodeBody.Images(photos)
-    assert first[6].expanded.is_none()
+    assert first[2].initially_open && first[2].children[0].body == NodeBody.Images(photos)
+    assert first[5].children.is_empty()
 
     c.report("test", .Call(ToolCall { kind: .Command("swift test"), detail: "Passed" }))
     c.report("compact", .Compaction(.Completed))
-    let choices = TranscriptChoices {}
-    choices.reduce(.Expand { id: first[2].id.clone(), open: false })
-    let refreshed = TranscriptPlan.of(c).rows(choices)
-    assert refreshed.len() == 8 && refreshed[1].id == first[1].id
-    assert title(refreshed[5]) == "Context compacted"
-
-    choices.reduce(.Expand { id: first[1].id.clone(), open: true })
-    choices.reduce(.Expand { id: NodeId { turn: "look", entry: "test", part: .Call }, open: true })
-    let nested = TranscriptPlan.of(c).rows(choices)
-    assert nested[3].id.part == NodePart.Detail && nested[3].parent == Option.Some(nested[2].id.clone())
+    let next = nodes(c)
+    assert next.len() == 8 && next[1].id == first[1].id && title(next[5]) == "Context compacted"
+    let run = next[1].children[0]
+    assert run.id == (NodeId { turn: "look", entry: "test", part: .Call })
+    assert run.children[0].id.part == NodePart.Detail
 }
 
 test "stopped and failed turns keep their work" {
-    let stopped = rows(chat(
+    let stopped = nodes(chat(
         [asked(.Stopped { notice: "stop" }, .Some(83383)), progress(), Entry { id: "stop", block: .Status("Stopped") }]
         .Idle
     ))
     assert titles(stopped) == "You stopped after 23h 9m 43s"
-    assert [row.id.entry.clone() for row in stopped] == ["prompt", "stop", "progress", "prompt"]
+    assert [node.id.entry.clone() for node in stopped] == ["prompt", "stop", "progress", "prompt"]
     assert stopped[3].body == NodeBody.Actions("I’ll check the options.")
     let retry = Entry { id: "retry", block: .Status("Retrying"), turn: .Some(TurnRecord { outcome: .Completed }) }
-    let failed = rows(chat(
+    let failed = nodes(chat(
         [
             asked(.Failed, .None), call("read", .Read("Example.swift")), answer(), retry
             call("read", .Read("Example.swift")), answer()
@@ -95,26 +79,26 @@ test "stopped and failed turns keep their work" {
     ))
     assert titles(failed) == "Read Example.swift | Turn failed | Work details"
     let ids: Set<NodeId> = Set.new()
-    for row in failed { assert ids.insert(row.id.clone()) }
+    for node in failed { assert ids.insert(node.id.clone()) }
 }
 
 test "a turn without an answer offers nothing to copy" {
     let phases: Vec<Phase> = [.Idle, .Streaming, .Failed("Lost connection")]
     for phase in phases {
-        assert rows(chat([Entry { id: "go", block: .Prompt("Go") }, progress()], phase.clone())).len() == 2
+        assert nodes(chat([Entry { id: "go", block: .Prompt("Go") }, progress()], phase.clone())).len() == 2
     }
-    assert rows(chat([asked(.Completed, .None), answer()], .Idle)).len() == 3
+    assert nodes(chat([asked(.Completed, .None), answer()], .Idle)).len() == 3
 }
 
 test "the compaction notice clears when work goes on" {
     let c = chat([Entry { id: "go", block: .Prompt("Inspect") }], .Streaming)
     c.report("compact", .Compaction(.Running))
     c.report("compact", .Compaction(.Running))
-    assert rows(c).len() == 2 && c.work_revision == 0
+    assert nodes(c).len() == 2 && c.work_revision == 0
     c.report("next", .Progress("Continuing"))
-    assert titles(rows(c)) == ""
+    assert titles(nodes(c)) == ""
     c.report("compact", .Compaction(.Completed))
-    assert titles(rows(c)) == "Context compacted" && rows(c)[1].id.entry == "compact"
+    assert titles(nodes(c)) == "Context compacted" && nodes(c)[1].id.entry == "compact"
 }
 
 test "a growing reply changes only the last row" {
