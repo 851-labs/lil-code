@@ -31,8 +31,33 @@ test "runs survive the disk, the latest first" {
         assert std.sys.Fs.read_text("$root/1-A/summary.csv")?.contains("chat,primary,Measured,,119.5000")
         let pins: Map<str, str> = Map.new()
         pins.insert("quick", "1-A")
-        save_pins(root, pins)
-        assert read_pins(root).lookup("quick") == .Some("1-A")
+        save_pins(root, pins)?
+        assert read_pins(root)?.lookup("quick") == .Some("1-A")
+        assert pin(root, .Quick, "")?.lookup("quick") is .None
+    }
+}
+
+test "damaged pins are left alone, and the page says so" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("pixelbook-pins")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let root = "${folder.path()}"
+        std.sys.write_text("$root/pins.json", "{ \"quick\": ")?
+        assert (try pin(root, .Quick, "1-A")) is .Err(.Unreadable)
+        assert std.sys.Fs.read_text("$root/pins.json")? == "{ \"quick\": "
+        let d = Desk { root }
+        assert d.runs("", "") is .Runs { line, .. } && line == PinsProblem.Unreadable.line()
+    }
+}
+
+test "a pin that can't be written is a problem" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("pixelbook-pins")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        // A file stands where the folder of the runs belongs.
+        let root = "${folder.path()}/runs"
+        std.sys.write_text(root, "")?
+        assert (try save_pins(root, Map.new())) is .Err(.Unsaved)
     }
 }
 

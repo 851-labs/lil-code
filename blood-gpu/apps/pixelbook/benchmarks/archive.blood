@@ -97,12 +97,32 @@ fn Run.compatible(r: Run, other: Run, c: Case, kind: Kind) -> bool {
     !mine.is_empty() && !theirs.is_empty() && r.records[mine[0]].hash == other.records[theirs[0]].hash
 }
 
-/// The run that each mode is compared with, by the mode's name.
-fn read_pins(root: str) -> Map<str, str> needs { std.sys.Fs } {
-    let text = std.sys.Fs.read_text("$root/pins.json") catch { _ => return Map.new() }
-    std.json.decode<Map<str, str>>(text) catch { _ => Map.new() }
+/// Why the pins stay as they are. The page says it.
+@derive(Copy, Eq, Show) enum PinsProblem { Unreadable, Unsaved }
+fn PinsProblem.line(p: PinsProblem) -> str {
+    match p {
+        .Unreadable => "The saved pins can’t be read, so nothing was changed. See pins.json beside the runs."
+        .Unsaved => "The pin can’t be saved."
+    }
 }
-fn save_pins(root: str, pins: Map<str, str>) needs { std.sys.Fs } {
-    std.sys.Fs.make_dir_all(root) catch { _ => {} }
-    let _ = keep("$root/pins.json", std.json.encode(pins))
+
+/// The run that each mode is compared with, by the mode's name. Fails for a file that is damaged, so that
+/// nobody writes over it.
+fn read_pins(root: str) -> Map<str, str> needs { std.sys.Fs } fails { PinsProblem } {
+    let path = "$root/pins.json"
+    if !(std.sys.Fs.exists(path) ?? fail .Unreadable) { return Map.new() }
+    let text = std.sys.Fs.read_text(path) ?? fail .Unreadable
+    std.json.decode<Map<str, str>>(text) ?? fail .Unreadable
+}
+fn save_pins(root: str, pins: Map<str, str>) needs { std.sys.Fs } fails { PinsProblem } {
+    std.sys.Fs.make_dir_all(root) ?? fail .Unsaved
+    if !keep("$root/pins.json", std.json.encode(pins)) { fail .Unsaved }
+}
+
+/// Pins `id` for `mode`, or nothing for "". Gives all pins.
+fn pin(root: str, mode: Mode, move id: str) -> Map<str, str> needs { std.sys.Fs } fails { PinsProblem } {
+    let pins = read_pins(root)?
+    if id == "" { let _ = pins.remove(mode.id()) } else { pins.insert(mode.id().clone(), move id) }
+    save_pins(root, pins)?
+    pins
 }
