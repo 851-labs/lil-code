@@ -1,0 +1,120 @@
+/// The small panel that asks for the name of a section or a conversation.
+namespace client.sidebar
+
+pub enum NameMsg { Edit(ui.FieldChange), Commit, Cancel, At(ui.Id) }
+
+@derive(Eq) enum Named { Section { rename: str, moving: str }, Thread(str) }
+
+struct NameEditor {
+    what: Named
+    title: str
+    label: str
+    /// The name it has, or empty for something new.
+    current: str
+    field: ui.TextField
+    /// The row it belongs to, from the sidebar's top, and that row's height.
+    y: f32
+    row: f32
+    /// Whether the keyboard has been brought to the field.
+    ready: bool = false
+}
+
+const PANEL_W: f32 = 284.0
+const PANEL_H: f32 = 126.0
+
+/// The name that would be kept, or nothing if it's no good.
+fn NameEditor.valid(e: NameEditor, app: model.App) -> Option<str> {
+    match e.what {
+        .Section { rename, moving } => {
+            if !rename.is_empty() && app.section_index(rename) is .None { return .None }
+            if !moving.is_empty() && !(app.thread(moving) is .Some(t) && !t.archived) { return .None }
+            model.valid_section_name(e.field.value, app.sections, rename)
+        }
+        .Thread(id) => if app.thread(id) is .Some(_) { model.cleaned(e.field.value, 200) } else { .None }
+    }
+}
+fn NameEditor.accepts(e: NameEditor, app: model.App) -> Option<str> { if e.valid(app) is .Some(name) && name != e.current { .Some(name) } else { .None } }
+fn NameEditor.hint(e: NameEditor, app: model.App) -> str {
+    if e.field.value.is_empty() || e.valid(app) is .Some(_) { "" }
+    else if model.cleaned(e.field.value, 120) is .None { "Choose a shorter, single-line name." } else { "Choose a unique section name." }
+}
+
+fn Sidebar.name_section(mut s: Sidebar, rename: str, moving: str, app: model.App) {
+    let current = if app.section_index(rename) is .Some(i) { app.sections[i].name.clone() } else { "" }
+    if !rename.is_empty() && current.is_empty() { return }
+    let row = if !rename.is_empty() { model.SidebarItem.Group(.Custom(rename.clone())).key() } else if !moving.is_empty() { thread_key(moving) } else { "" }
+    s.edit_name(.Section { rename: rename.clone(), moving: moving.clone() }, if rename.is_empty() { "New Section" } else { "Rename Section" }, "Section name", current, row, app)
+}
+fn Sidebar.name_thread(mut s: Sidebar, id: str, app: model.App) {
+    let title = if app.thread(id) is .Some(t) { t.title.clone() } else { return }
+    s.edit_name(.Thread(id.clone()), "Rename Thread", "Thread name", title, thread_key(id), app)
+}
+priv fn Sidebar.edit_name(mut s: Sidebar, move what: Named, title: str, label: str, current: str, row: str, app: model.App) {
+    if !can_organize(app) { return }
+    let field = ui.TextField {}
+    field.set(current)
+    field.select_all()
+    let (y, h) = (s.place.bar + 4.0, 32.0f32)
+    if s.index(row) is .Some(i) {
+        h = s.rows[i].height().to_f32()
+        y = if s.asked is .Some(at) { at - s.top } else { std.num.min<f32>(s.list_top() + s.offset(i), s.place.h - h) }
+    }
+    s.name = .Some(NameEditor { what: move what, title: title.clone(), label: label.clone(), current: current.clone(), field: move field, y, row: h })
+}
+
+fn Sidebar.on_name(mut s: Sidebar, move m: NameMsg, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>) {
+    let .Some(e) = std.mem.replace(mut s.name, .None) else { return }
+    match move m {
+        .Edit(change) => { let _ = e.field.apply_change(change); s.name = .Some(move e) }
+        .At(field) => { cmds.focus(field); e.ready = true; s.name = .Some(move e) }
+        .Cancel => s.stand(s.entry(), mut cmds)
+        .Commit => {
+            let .Some(name) = e.accepts(w.app) else { s.name = .Some(move e); return }
+            match e.what {
+                .Section { rename, moving } => if rename.is_empty() {
+                    let id = w.app.make_id("section")
+                    s.organize(.Create { section: model.ThreadSection { id, name }, moving: moving.clone() }, moving, mut w, mut cmds)
+                } else { s.organize(.Rename { section: rename.clone(), name }, "", mut w, mut cmds) }
+                .Thread(id) => s.organize(.Title { thread: id.clone(), title: name }, id, mut w, mut cmds)
+            }
+            s.stand(s.entry(), mut cmds)
+        }
+    }
+}
+
+fn Sidebar.draw_name(s: Sidebar, app: model.App, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg>) {
+    let .Some(e) = s.name else { return }
+    let wide = std.num.min<f32>(PANEL_W, w - 16.0)
+    let below = e.y + e.row + 4.0
+    let y = std.num.max<f32>(8.0, if below + PANEL_H + 8.0 <= h { below } else { e.y - 4.0 - PANEL_H })
+    // A click anywhere else closes it.
+    v.col("away", ui.Box { h: .Fill }) { mut v => }
+    v.on_input(|move i| -> ui.Reply<Msg> { if i.kind is .Down { .. } { .Send(.Name(.Cancel)) } else { .Pass } })
+    let hold = v.open_stack("name", ui.Box { h: .Fill, pad: ui.Insets { left: 10.0, top: y } })
+    let face = ui.Style { radius: 14.0, squircle: true, bg: .Some(ui.Color.over_srgb(p.window, p.ink(1.0), if p.dark { 0.06 } else { 0.0 })), shadow_blur: 24.0, shadow_dy: 4.0, shadow_alpha: 0.2, fade_enter: true, fade_exit: true }
+    v.stack("at", ui.Box { w: .Fixed(wide), h: .Fixed(PANEL_H), style: v.style(face) }) { mut v => e.panel(app, p, wide, mut v) }
+    v.on_input(|move i| -> ui.Reply<Msg> { if i.kind is .Down { .. } { .Take } else { .Pass } })
+    v.end(move hold)
+}
+
+priv fn NameEditor.panel(e: NameEditor, app: model.App, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
+    let ready = e.accepts(app) is .Some(_)
+    let hint = e.hint(app)
+    let g = v.open_stack("panel", ui.Box { h: .Fill })
+    words("heading", e.title, 14.0, 10.0, w - 28.0, ui.Font.sized(13.0, ui.FACE_SEMIBOLD), p.label, mut v)
+    let edge = ui.Style { radius: 6.0, bg: .Some(p.content), border_w: 0.5, border: .Some(p.ink(0.2)) }
+    put(mut v, "name field", ui.Rect.new(14.0, 33.0, w - 28.0, 27.0), edge) { mut v =>
+        let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), color: .Some(if e.field.value.is_empty() { p.placeholder } else { p.label }), caret_ink: .Some(p.accent), font: ui.Font.sized(13.0, ui.FACE_REGULAR), pad: ui.Insets { left: 7.0, top: 5.5, right: 7.0, bottom: 5.5 } })
+        v.text_field("field", e.label, e.field, ui.FieldSpec { h: .Fill, style: st }, |move c| -> Msg { .Name(.Edit(move c)) })
+        if !e.ready { v.tell(.Name(.At(v.scope_id().child("field")))) }
+        v.on_key(.Enter, ui.Mods {}, .Name(.Commit))
+        v.on_key(.Escape, ui.Mods {}, .Name(.Cancel))
+    }
+    words("hint", hint, 14.0, 63.0, w - 28.0, ui.Font.sized(11.0, ui.FACE_REGULAR), p.secondary, mut v)
+    let label = if e.current.is_empty() { "Create" } else { "Rename" }
+    let b = kit.Button { role: .Primary, size: .Large, use: kit.Use { enabled: ready } }
+    let bw = kit.button_width(mut v, label, b)
+    put(mut v, "submit", ui.Rect.new(w - 14.0 - bw, 84.0, bw, 28.0), ui.Style {}) { mut v => kit.button(mut v, "press", label, b, p, .Name(.Commit)) }
+    put(mut v, "cancel", ui.Rect.new(w - 14.0 - bw - 75.0, 84.0, 68.0, 28.0), ui.Style {}) { mut v => kit.button(mut v, "press", "Cancel", kit.Button { role: .Ghost, size: .Large }, p, .Name(.Cancel)) }
+    v.end(move g)
+}

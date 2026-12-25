@@ -1,0 +1,91 @@
+/// The context menus of the list. macOS draws them.
+namespace client.sidebar
+
+priv fn grouping_symbol(g: model.SidebarGrouping) -> str { match g { .None => "rectangle.slash", .Project => "folder", .Host => "desktopcomputer" } }
+priv fn property_symbol(p: model.SidebarProperty) -> str {
+    match p { .Host => "desktopcomputer", .Timestamp => "clock", .Status => "bolt.circle", .Project => "folder", .Branch => "arrow.triangle.branch", .Worktree => "square.stack.3d.up" }
+}
+
+/// The menu of the row `key`, or of the list when it is empty.
+fn Sidebar.menu(s: Sidebar, key: str, app: model.App) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    let edits = can_organize(app)
+    match model.SidebarItem.from_key(key) {
+        .Some(.Group(group)) => {
+            if edits && group is .Custom(id) { section_items(app, id, mut m) }
+            let shut = s.layout.is_collapsed(group)
+            m.item(if shut { "Expand" } else { "Collapse" }, .Fold(key.clone())); m.symbol(if shut { "chevron.right" } else { "chevron.down" })
+            m.line()
+        }
+        .Some(.Thread(id)) => if edits && app.thread(id) is .Some(_) {
+            s.thread_items(app, id, mut m)
+            m.line()
+        }
+        .None => ()
+    }
+    m.item("New Section…", .NameSection { rename: "", moving: "" }); m.symbol("folder.badge.plus"); m.enabled(edits)
+    m.line()
+    s.view_items(app, mut m)
+    m
+}
+
+/// How the list is grouped and what its rows show, also for the View menu.
+pub fn Sidebar.view_items(s: Sidebar, app: model.App, mut m: ui.Menu<Msg>) {
+    m.menu_with("Grouping", "rectangle.3.group") { mut g =>
+        for mode in model.SidebarGrouping.all() { g.item(mode.name(), .Group(mode)); g.symbol(grouping_symbol(mode)); g.checked(s.layout.grouping == mode); g.enabled(can_organize(app)) }
+    }
+    m.menu_with("Properties", "list.bullet") { mut g =>
+        for one in model.SidebarProperty.all() {
+            if one is .Status { g.line() }
+            g.item(one.name(), .Show(one)); g.symbol(property_symbol(one)); g.checked(s.layout.shows(one))
+        }
+    }
+}
+
+priv fn section_items(app: model.App, id: str, mut m: ui.Menu<Msg>) {
+    let .Some(i) = app.section_index(id) else { return }
+    m.item("Rename Section…", .NameSection { rename: id.clone(), moving: "" }); m.symbol("pencil")
+    m.item("Move Up", .Organize { change: .Reorder { section: id.clone(), down: false }, reveal: "" }); m.symbol("arrow.up"); m.enabled(i > 0)
+    m.item("Move Down", .Organize { change: .Reorder { section: id.clone(), down: true }, reveal: "" }); m.symbol("arrow.down"); m.enabled(i + 1 < app.sections.len())
+    m.line()
+    m.item("Delete Section", .Organize { change: .Remove(id.clone()), reveal: "" }); m.symbol("trash")
+    m.line()
+}
+
+priv fn Sidebar.thread_items(s: Sidebar, app: model.App, id: str, mut m: ui.Menu<Msg>) {
+    let .Some(t) = app.thread(id) else { return }
+    m.item("Rename…", .NameThread(id.clone())); m.symbol("pencil")
+    if t.archived {
+        m.item("Restore", .Organize { change: .Archive { thread: id.clone(), archived: false }, reveal: id.clone() }); m.symbol("arrow.uturn.backward")
+        return
+    }
+    m.item(if t.pinned { "Unpin" } else { "Pin" }, .Organize { change: .Pin { thread: id.clone(), pinned: !t.pinned }, reveal: id.clone() }); m.symbol(if t.pinned { "pin.slash" } else { "pin" })
+    m.menu_with("Move to Section", "folder") { mut g =>
+        g.item("None", .Organize { change: .Move { thread: id.clone(), section: "", before: "" }, reveal: id.clone() }); g.checked(!t.pinned && t.section_id.is_empty())
+        for one in app.sections { g.item(one.name, .Organize { change: .Move { thread: id.clone(), section: one.id.clone(), before: "" }, reveal: id.clone() }); g.checked(!t.pinned && t.section_id == one.id) }
+        g.line()
+        g.item("New Section…", .NameSection { rename: "", moving: id.clone() }); g.symbol("folder.badge.plus")
+    }
+    s.order_items(t, mut m)
+    m.item("Archive", .Organize { change: .Archive { thread: id.clone(), archived: true }, reveal: "" }); m.symbol("archivebox"); m.enabled(t.phase.can_send() && !t.needs_review)
+}
+
+/// Up and down, in the groups that keep an order of their own.
+priv fn Sidebar.order_items(s: Sidebar, t: model.Conversation, mut m: ui.Menu<Msg>) {
+    let group = s.layout.parent(t)
+    if !group.keeps_member_order() { return }
+    let order: Vec<str> = []
+    let inside = false
+    for r in s.rows {
+        match r.item { .Group(g) => { inside = g == group }, .Thread(id) => if inside { order.push(id.clone()) } }
+    }
+    let .Some(i) = order.find_index({ id => id == t.id }) else { return }
+    let n = order.len()
+    if n < 2 { return }
+    for down in [false, true] {
+        let can = if down { i + 1 < n } else { i > 0 }
+        let before = if down { if i + 2 < n { order[i + 2].clone() } else { "" } } else if i > 0 { order[i - 1].clone() } else { "" }
+        let change: model.ThreadOrganization = if t.pinned { .InsertPinned { thread: t.id.clone(), before } } else { .Move { thread: t.id.clone(), section: t.section_id.clone(), before } }
+        m.item(if down { "Move Down" } else { "Move Up" }, .Organize { change, reveal: t.id.clone() }); m.symbol(if down { "arrow.down" } else { "arrow.up" }); m.enabled(can)
+    }
+}

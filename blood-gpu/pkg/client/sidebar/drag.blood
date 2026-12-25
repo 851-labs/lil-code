@@ -1,0 +1,140 @@
+/// Dragging a conversation to another place of the list. Projects, hosts and the archive don't take
+/// one: no drag changes where a conversation runs.
+namespace client.sidebar
+
+/// A pointer that moved less than this was a click.
+const DRAGS: f32 = 4.0
+/// How near an edge the list starts to scroll.
+const EDGE: f32 = 28.0
+
+@derive(Eq) struct Target { group: model.SidebarGroup, before: str }
+
+struct Drag {
+    thread: str
+    row: model.SidebarRow
+    /// Where the row was, the pointer is and how far it came. Down from the sidebar's top, across the window.
+    x: f32, y: f32, px: f32, py: f32, dx: f32, dy: f32
+    /// How far the list is scrolled.
+    scroll: f32
+    speed: f32 = 0.0
+    target: Option<Target> = .None
+    /// The line between two rows, in the list.
+    line: f32 = 0.0
+}
+
+fn Sidebar.offset(s: Sidebar, i: u64) -> f32 {
+    let y: f32 = 0.0
+    for k in 0..i { y += s.rows[k].height().to_f32() }
+    y
+}
+fn Sidebar.list_top(s: Sidebar) -> f32 { s.place.bar + HEADER }
+
+fn Sidebar.on_drag(mut s: Sidebar, id: str, e: ui.DragEvent, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>) -> Out {
+    match e.kind {
+        .Start => ()
+        .Move => if e.strayed >= DRAGS {
+            if s.drag is .None { s.lift(id, e, w.app) }
+            if s.drag is .Some(d) { s.drag = .Some(Drag { px: e.x, py: e.y - s.top, dx: e.dx, dy: e.dy, ..d.clone() }) }
+            s.aim(mut cmds)
+        }
+        .End => {
+            if e.strayed < DRAGS { return s.open(thread_key(id), false, mut w, mut cmds) }
+            s.drop(mut w, mut cmds)
+        }
+        .Cancel => s.put_back(w.app)
+    }
+    .Nothing
+}
+
+fn Sidebar.lift(mut s: Sidebar, id: str, e: ui.DragEvent, app: model.App) {
+    let .Some(i) = s.index(thread_key(id)) else { return }
+    if !can_organize(app) || s.rows[i].archived { return }
+    let y = e.rect.y - s.top
+    s.drag = .Some(Drag {
+        thread: id.clone(), row: s.rows[i].clone(), x: e.rect.x, y, px: e.x, py: e.y - s.top, dx: 0.0, dy: 0.0
+        scroll: std.num.max<f32>(s.list_top() + s.offset(i) - y, 0.0)
+    })
+    // Empty groups come up to be dropped on.
+    s.rows = s.layout.rows(app, true)
+}
+fn Sidebar.put_back(mut s: Sidebar, app: model.App) {
+    if s.drag is .None { return }
+    s.drag = .None
+    let _ = s.refresh(app)
+}
+
+/// Where a drop would go, and the height of the line that says so.
+fn Sidebar.proposal(s: Sidebar, d: Drag) -> Option<(Target, f32)> {
+    if d.py < s.list_top() || d.py > s.place.h || d.px < d.x || d.px > d.x + s.place.w { return .None }
+    let y = d.py - s.list_top() + d.scroll
+    let top: f32 = 0.0
+    let i: u64 = 0
+    while i < s.rows.len() && top + s.rows[i].height().to_f32() <= y { top += s.rows[i].height().to_f32(); i += 1 }
+    if i == s.rows.len() { return .None }
+    let h = s.rows[i].height().to_f32()
+    let source = s.index(thread_key(d.thread))
+    let (group, next) = match s.rows[i].item {
+        .Group(g) => (g.clone(), i + 1)
+        .Thread(_) => {
+            if source == .Some(i) { return .None }
+            let up = s.parent(i) ?? return .None
+            let .Group(g) = s.rows[up].item.clone() else { return .None }
+            (move g, if y < top + h / 2.0 { i } else { i + 1 })
+        }
+    }
+    let line = if next == i { top } else { top + h }
+    if group is .Main { return .Some((Target { group: .Main, before: "" }, line)) }
+    if !group.keeps_member_order() { return .None }
+    let before = ""
+    for k in next..s.rows.len() {
+        let .Thread(id) = s.rows[k].item.clone() else { break }
+        if id != d.thread { before = move id; break }
+    }
+    .Some((Target { group, before }, line))
+}
+/// Points at the place under the pointer, and scrolls near an edge.
+fn Sidebar.aim(mut s: Sidebar, mut cmds: ui.Cmds<Msg>) {
+    let .Some(d) = s.drag else { return }
+    let next = d.clone()
+    let (target, line) = match s.proposal(next) { .Some((t, y)) => (Option.Some(move t), y), .None => (Option<Target>.None, 0.0f32) }
+    next.target = move target
+    next.line = line
+    let inside = next.py >= s.list_top() && next.py <= s.place.h
+    let speed = std.num.max<f32>(0.0, EDGE - (s.place.h - next.py)) - std.num.max<f32>(0.0, EDGE - (next.py - s.list_top()))
+    let started = inside && speed != 0.0 && next.speed == 0.0
+    next.speed = if inside { speed } else { 0.0 }
+    s.drag = .Some(move next)
+    if started { s.rolls += 1; cmds.send(.Roll(s.rolls)) }
+}
+
+/// One step of the scrolling at an edge: `speed` times 24 points in a second.
+fn Sidebar.roll(mut s: Sidebar, n: u64, mut cmds: ui.Cmds<Msg>) {
+    let .Some(d) = s.drag else { return }
+    if n != s.rolls || d.speed == 0.0 { return }
+    let most = std.num.max<f32>(s.offset(s.rows.len()) + 10.0 + s.list_top() - s.place.h, 0.0)
+    let to = std.num.min<f32>(most, std.num.max<f32>(0.0, d.scroll + d.speed * 24.0 / 60.0))
+    let next = Drag { scroll: to, ..d.clone() }
+    if (to - d.scroll).abs() < 0.25 { next.speed = 0.0 } else {
+        cmds.scroll(content_id(s.place.id), .To { y: to }, false)
+        cmds.after(std.time.millis(16), .Roll(n))
+    }
+    let held = next.speed
+    if s.proposal(next) is .Some((t, y)) { next.target = .Some(t); next.line = y } else { next.target = .None }
+    next.speed = held
+    s.drag = .Some(move next)
+}
+
+fn Sidebar.drop(mut s: Sidebar, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>) {
+    let .Some(d) = std.mem.replace(mut s.drag, .None) else { return }
+    let thread = d.thread.clone()
+    if d.target is .Some(t) {
+        let change: Option<model.ThreadOrganization> = match t.group {
+            .Pinned => .Some(.InsertPinned { thread: thread.clone(), before: t.before.clone() })
+            .Custom(section) => .Some(.Move { thread: thread.clone(), section: section.clone(), before: t.before.clone() })
+            .Main => .Some(.Move { thread: thread.clone(), section: "", before: "" })
+            _ => .None
+        }
+        if change is .Some(c) { s.organize(c, thread, mut w, mut cmds) }
+    }
+    let _ = s.refresh(w.app)
+}

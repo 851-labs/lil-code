@@ -1,0 +1,89 @@
+/// Draws the rows. The only file that knows how: `kit`'s navigation list can take its place.
+namespace client.sidebar
+
+const LIST: str = "threads"
+
+/// The part of a row that takes the keyboard.
+pub fn row_id(sidebar: ui.Id, key: str) -> ui.Id { kit.row_focus(content_id(sidebar).child("list").child(key), "row") }
+/// The scroll view, for `Cmds.scroll`.
+fn content_id(sidebar: ui.Id) -> ui.Id { kit.scroll.content(sidebar.child(LIST)) }
+
+/// The symbol of a harness, or a bubble for one without.
+pub fn harness_symbol(provider: str) -> str {
+    match provider { "Codex" => "HarnessCodex", "Claude" | "Claude Code" => "HarnessClaudeCode", _ => "bubble.left" }
+}
+
+fn row_look(r: model.SidebarRow, picked: bool, over: bool, enabled: bool, p: kit.Palette) -> kit.Row {
+    let detail = r.detail.clone()
+    let subtitle = r.subtitle.clone()
+    if !subtitle.is_empty() {
+        if !detail.is_empty() { subtitle = "$subtitle · $detail" }
+        detail = ""
+    }
+    let ink = match r.status { .Streaming | .Unread => p.accent, .Approval => p.orange, .Failure => p.red, _ => p.secondary }
+    let use = kit.Use { enabled }
+    if r.item is .Group(g) {
+        let heading = r.is_heading()
+        // Under the pointer a folder shows which way it goes.
+        let symbol = if heading { "" } else if over { if r.expanded { "chevron.down" } else { "chevron.right" } } else { r.symbol.clone() }
+        let open: Option<bool> = if heading && over { .Some(r.expanded) } else { .None }
+        return kit.Row { title: r.title.clone(), symbol, heading, selected: picked, open, folds: .Some(r.expanded), use }
+    }
+    kit.Row {
+        title: r.title.clone(), symbol: harness_symbol(r.harness), subtitle, detail, use
+        trailing: if r.host.is_empty() { "" } else { model.host_symbol(r.host) }, indent: if r.indented { 8.0 } else { 0.0 }
+        selected: picked, unread: r.status is .Unread, mark: if r.status is .Unread { "" } else { r.symbol.clone() }, mark_ink: ink, secondary: r.archived
+    }
+}
+
+/// How many buttons a row has.
+fn row_actions(r: model.SidebarRow, editable: bool) -> u64 {
+    if !editable || r.item is .Group(_) { 0 } else if r.archived || !r.can_archive() { 1 } else { 2 }
+}
+
+fn Sidebar.draw_list(s: Sidebar, app: model.App, p: kit.Palette, w: f32, bar: f32, mut v: ui.View<Msg>) {
+    let spec = kit.scroll.Spec { over_top: bar + HEADER, edge: .Clear, pad: ui.Insets { bottom: 10.0 } }
+    let current = s.current()
+    let entry = s.entry()
+    let editable = can_organize(app)
+    let moves = kit.Motion {}
+    kit.scroll.area(mut v, LIST, p, ui.Box { h: .Fill }, spec) { mut v =>
+        v.col("list", ui.Box { style: if s.still { ui.StyleId.none() } else { v.style(moves.card(ui.Style {})) } }) { mut v =>
+            for r in s.rows {
+                let key = r.item.key()
+                let g = v.open_col(key, ui.Box { style: if s.still { ui.StyleId.none() } else { v.style(moves.row(ui.Style {})) } })
+                let over = r.item is .Group(_) && v.hover_within(v.scope_id().child("row"))
+                let look = row_look(r, key == current, over, !locked(app) || r.item is .Group(_), p)
+                kit.sidebar_row_live(mut v, "row", look, w, p, .Enter(key.clone()), row_actions(r, editable), { mut v =>
+                    if r.archived { kit.row_action(mut v, "Restore ${r.title}", "arrow.uturn.backward", p, .Act(key.clone(), 0)) } else {
+                        kit.row_action(mut v, if r.pinned { "Unpin ${r.title}" } else { "Pin ${r.title}" }, if r.pinned { "pin.slash" } else { "pin" }, p, .Act(key.clone(), 0))
+                        if r.can_archive() { kit.row_action(mut v, "Archive ${r.title}", "archivebox", p, .Act(key.clone(), 1)) }
+                    }
+                }, { mut v => row_input(r, key, key == entry, key == current, mut v) })
+                v.on_menu(.Menu(key.clone(), .None))
+                v.end(move g)
+            }
+        }
+    }
+    v.describe_name("Threads")
+}
+
+/// Keys, a press and a drag on a row, and how VoiceOver reads it.
+fn row_input(r: model.SidebarRow, key: str, entry: bool, current: bool, mut v: ui.View<Msg>) {
+    v.describe_name(r.help())
+    v.describe((if current { ui.SELECTED } else { 0u8 }) | (if r.expanded { ui.EXPANDED } else { 0u8 }), "")
+    if !entry { v.skip_tab() }
+    if r.item is .Thread(id) { v.on_drag(|e| -> Option<Msg> { .Some(.Drag(id.clone(), e)) }) }
+    else { v.on_drag(|e| -> Option<Msg> { if e.kind is .End && e.strayed < DRAGS { .Some(.Fold(key.clone())) } else { .None } }) }
+    v.on_input(|move e| -> ui.Reply<Msg> {
+        let plain = !e.mods.cmd && !e.mods.ctrl && !e.mods.opt
+        let y = e.rect.y
+        match move e.kind {
+            // The name editor opens where the row was.
+            .Down { button: .Right, .. } => .Menu(.Menu(key.clone(), .Some(y)))
+            .Key { key: k, .. } => if plain && k is .Up | .Down | .Home | .End | .PageUp | .PageDown | .Left | .Right { .Send(.Walk(k)) } else { .Pass }
+            .Text { text } => if plain { .Send(.Find(text.clone())) } else { .Pass }
+            _ => .Pass
+        }
+    })
+}

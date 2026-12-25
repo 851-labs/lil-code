@@ -1,0 +1,178 @@
+/// The sidebar, driven with the events a person makes.
+namespace client.sidebar
+
+struct Page { w: client.workspace.Workspace, s: Sidebar, out: Out = .Nothing }
+struct Desk { scene: ui.Scene<Msg>, page: Page, shell: ui.FakeShell = ui.FakeShell {} }
+
+fn show(page: Page, mut v: ui.View<Msg>) {
+    let p = kit.palette(false)
+    v.stack("window", ui.Box { h: .Fill }) { mut v =>
+        v.scope("side", |move m: Msg| -> Msg { move m }) { mut v =>
+            v.stack("side", ui.Box { w: .Fixed(WIDTH), h: .Fill }) { mut v => v.scope("list", |move m: Msg| -> Msg { move m }) { mut v => page.s.draw(page.w.app, p, WIDTH, v.vh, 52.0, mut v) } }
+            page.s.draw_over(page.w.app, p, v.vw, v.vh, mut v)
+        }
+    }
+}
+fn take(mut page: Page, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> { page.out = page.s.on(move m, mut page.w, mut c); move c }
+
+fn Desk.make(move w: client.workspace.Workspace) -> Desk {
+    let s = Sidebar.new(w.app)
+    let d = Desk { scene: ui.Scene.new<Msg>(700.0, 600.0), page: Page { w: move w, s } }
+    d.wait(3)
+    move d
+}
+fn Desk.step(mut d: Desk) { let _ = d.scene.step_with(d.page, mut d.shell, ui.OutlineText {}, show) }
+fn Desk.send(mut d: Desk, e: ui.Input) { d.scene.input_with(mut d.page, e, show, take); d.step() }
+fn Desk.say(mut d: Desk, move m: Msg) { ui.dispatch_with(mut d.scene, mut d.page, move m, show, take); d.step() }
+fn Desk.wait(mut d: Desk, frames: u64) { for _ in 0..frames { let now = d.scene.now_ns + 16_000_000; d.send(.Tick { now_ns: now }) } }
+fn Desk.press(mut d: Desk, key: ui.KeyIn) { d.send(.Key { key }); d.wait(2) }
+fn Desk.kind(mut d: Desk, text: str) { d.send(.Commit { text: text.clone() }) }
+
+/// The middle of a row, with the list scrolled to its top.
+fn Desk.middle(d: Desk, key: str) -> f32 {
+    let i = d.page.s.index(key) ?? return -1.0
+    d.page.s.list_top() + d.page.s.offset(i) + d.page.s.rows[i].height().to_f32() / 2.0
+}
+fn Desk.click(mut d: Desk, key: str) {
+    let y = d.middle(key)
+    d.send(.Move { x: 100.0, y })
+    d.send(.Down { x: 100.0, y })
+    d.send(.Up { x: 100.0, y })
+    d.wait(30)
+}
+fn Desk.pull(mut d: Desk, key: str, to: f32) {
+    let y = d.middle(key)
+    d.send(.Move { x: 100.0, y })
+    d.send(.Down { x: 100.0, y })
+    d.send(.Move { x: 100.0, y: y + 5.0 })
+    d.wait(30)
+    d.send(.Move { x: 100.0, y: to })
+}
+
+test "a click opens a conversation, and the keyboard goes to the composer" {
+    let d = Desk.make(client.workspace.Workspace.mock())
+    d.click("thread/split-panes")
+    assert d.page.w.app.selected == "split-panes" && d.page.s.selected == "thread/split-panes"
+    d.say(.Pick("thread/sidebar-shortcuts"))
+    assert d.page.out == Out.Review
+    d.say(.Pick("thread/composer"))
+    assert d.page.out == Out.Compose
+}
+
+test "a click on a heading folds it, and a selection opens what hides it" {
+    let d = Desk.make(client.workspace.Workspace.mock())
+    d.click("main")
+    assert d.page.s.layout.is_collapsed(.Main)
+    d.click("archived")
+    assert !d.page.s.layout.is_collapsed(.Archived)
+    d.click("pinned")
+    assert d.page.s.layout.is_collapsed(.Pinned) && d.page.s.index("thread/split-panes") is .None
+    d.page.w.perform(.Select("split-panes"), mut ui.Cmds.new<client.workspace.Msg>())
+    d.page.s.sync(d.page.w.app, "", mut ui.Cmds.new<Msg>())
+    assert !d.page.s.layout.is_collapsed(.Pinned)
+}
+
+test "arrow keys walk the list, fold it and open what they reach" {
+    let d = Desk.make(client.workspace.Workspace.mock())
+    d.say(.Enter("thread/pinned-threads"))
+    d.wait(2)
+    assert d.scene.eph.focus == row_id(d.page.s.place.id, "thread/pinned-threads")
+    d.press(.Down)
+    assert d.page.w.app.selected == "split-panes"
+    d.press(.Down)
+    assert d.page.s.current() == "main" && d.page.w.app.selected == "split-panes"
+    d.press(.Left)
+    assert d.page.s.layout.is_collapsed(.Main)
+    d.press(.Right)
+    assert !d.page.s.layout.is_collapsed(.Main)
+    d.press(.Right)
+    assert d.page.w.app.selected == "sidebar-shortcuts"
+    d.press(.Left)
+    assert d.page.s.current() == "main"
+    d.press(.Home)
+    assert d.page.s.current() == "pinned"
+    d.press(.End)
+    assert d.page.s.current() == "archived"
+    d.wait(3)
+    assert d.scene.eph.focus == row_id(d.page.s.place.id, "archived")
+    d.kind("ter")
+    d.wait(3)
+    assert d.page.s.typed == "ter"
+    assert d.page.w.app.selected == "color-presets"
+}
+
+test "a drag pins a conversation where it is dropped" {
+    let d = Desk.make(client.workspace.Workspace.mock())
+    let from = d.middle("thread/composer")
+    d.pull("thread/composer", d.middle("thread/split-panes") - 8.0)
+    assert d.page.s.drag is .Some(a) && a.target == .Some(Target { group: .Pinned, before: "split-panes" })
+    d.send(.Up { x: 100.0, y: d.middle("thread/split-panes") - 8.0 })
+    let ids = d.page.s.threads()
+    assert ids[0] == "pinned-threads" && ids[1] == "composer" && ids[2] == "split-panes" && from > 0.0
+    assert d.page.s.drag is .None && d.page.w.app.selected == ""
+    // Back to the threads that keep no order.
+    d.wait(30)
+    d.pull("thread/composer", d.middle("main"))
+    d.send(.Up { x: 100.0, y: d.middle("main") })
+    assert d.page.w.app.thread("composer") is .Some(t) && !t.pinned
+}
+
+test "nothing lands in the archive, and Escape or a drop outside changes nothing" {
+    let d = Desk.make(client.workspace.Workspace.mock())
+    d.pull("thread/pinned-threads", d.middle("main"))
+    d.send(.Move { x: 600.0, y: 300.0 })
+    assert d.page.s.drag is .Some(a) && a.target is .None
+    d.send(.Up { x: 600.0, y: 300.0 })
+    assert d.page.w.app.thread("pinned-threads") is .Some(t) && t.pinned
+}
+
+test "a drag near the end scrolls the list" {
+    let d = Desk.make(client.workspace.Workspace.mock())
+    d.pull("thread/composer", 595.0)
+    d.wait(20)
+    assert d.page.s.drag is .Some(a) && a.scroll > 20.0
+    d.send(.Up { x: 100.0, y: 595.0 })
+}
+
+test "a new section takes the conversation it was made for" {
+    let d = Desk.make(client.workspace.Workspace.mock())
+    d.say(.NameSection { rename: "", moving: "composer" })
+    d.wait(3)
+    d.kind("Side Projects")
+    assert d.page.s.name is .Some(e) && e.field.value == "Side Projects"
+    d.press(.Enter)
+    assert d.page.s.name is .None && d.page.w.app.sections.len() == 1
+    let id = d.page.w.app.sections[0].id.clone()
+    assert d.page.w.app.thread("composer") is .Some(t) && t.section_id == id
+    // The name is taken now, whatever its case.
+    d.say(.NameSection { rename: "", moving: "" })
+    d.wait(3)
+    d.kind("side projects")
+    assert d.page.s.name is .Some(e) && e.hint(d.page.w.app) == "Choose a unique section name."
+    d.press(.Enter)
+    assert d.page.s.name is .Some(_)
+    d.press(.Escape)
+    assert d.page.s.name is .None && d.page.w.app.sections.len() == 1
+}
+
+test "renaming starts with the old name selected" {
+    let d = Desk.make(client.workspace.Workspace.mock())
+    d.say(.NameThread("composer"))
+    d.wait(3)
+    d.press(.Enter)
+    assert d.page.s.name is .Some(_)
+    d.kind("A better name")
+    d.press(.Enter)
+    assert d.page.w.app.thread("composer") is .Some(t) && t.title == "A better name"
+}
+
+test "a workspace's sidebar groups through the workspace, and its buttons pin and archive" {
+    let d = Desk.make(client.workspace.Workspace.example(client.workspace.WorkspaceStart { sample_history: true }))
+    assert d.page.s.threads().len() == 2
+    d.say(.Group(.Project))
+    assert d.page.w.app.state.directory is .Some(f) && f.grouping == model.SidebarGrouping.Project
+    d.say(.Act("thread/keys", 0))
+    assert d.page.s.threads()[0] == "keys" && d.page.s.rows[0].item == model.SidebarItem.Group(.Pinned)
+    d.say(.Act("thread/map", 1))
+    assert d.page.w.app.thread("map") is .Some(t) && t.archived
+}
