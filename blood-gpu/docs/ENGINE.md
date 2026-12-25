@@ -42,7 +42,9 @@ What macOS does decides. We keep our side of a conflict in these places.
 - System colors come from `Look`: labels, selection, and a 3 point focus ring directly around the control. `ui.Theme` has our colors.
 - A frosted box in the base layer is a soft scroll edge (`PIPE_EDGE`). There are raised rows with a shadow, and dotted surfaces.
 - Surfaces have an opacity and a tint, and fade out as ghosts.
-- A window with native panes shows its pixels as layer contents (`mac/layer_ring_mac.inc`). There Core Animation blinks the caret (`mac/caret_mac.inc`), so a window at rest draws nothing.
+- A window with native panes shows its pixels as layer contents (`mac/layer_ring_mac.inc`). There Core Animation blinks the caret from a layer of its own (`mac/caret_mac.inc`, `QUAD_CARET`), so a window at rest draws nothing. Upstream's `FieldBlink` and `FieldFocus` are gone.
+- A window that nobody can see draws nothing, and its motion ticks slowly until it shows again (`mac/cover_mac.inc`). `MISO_BACKGROUND=1` turns that off for captures.
+- A window at rest gives its spare surfaces back after a second, and the last ones four seconds later.
 
 **Input**
 - A press on an empty part of the window leaves the keyboard, and its ring, where they are.

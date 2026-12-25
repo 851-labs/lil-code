@@ -582,7 +582,7 @@ test "FieldFont forwards tabular_digits and invalidates the FieldLine.shape cach
 
         let fb_plain = ui.engine.FrameBuffers.new()
         let bytes_plain: Vec<u8> = []
-        f.paint(mut fb_plain, mut bytes_plain, viewport, "000", ink, .Inactive)
+        f.paint(mut fb_plain, mut bytes_plain, viewport, "000", ink, false)
         assert fb_plain.runs.len() == 1
         assert (fb_plain.runs[0].align & ui.engine.RUN_BANDED) == 0
 
@@ -592,7 +592,7 @@ test "FieldFont forwards tabular_digits and invalidates the FieldLine.shape cach
         f.layout(0, nan_tabular, 100.0)
         let fb_tabular = ui.engine.FrameBuffers.new()
         let bytes_tabular: Vec<u8> = []
-        f.paint(mut fb_tabular, mut bytes_tabular, viewport, "000", ink, .Inactive)
+        f.paint(mut fb_tabular, mut bytes_tabular, viewport, "000", ink, false)
         assert fb_tabular.runs.len() == 1
         assert (fb_tabular.runs[0].align & banded) == banded
         assert std.simd.f32x4.to_array(fb_tabular.runs[0].clip)[1].to_bits() == tabular_bit
@@ -601,7 +601,7 @@ test "FieldFont forwards tabular_digits and invalidates the FieldLine.shape cach
         empty.layout(0, tabular, 100.0)
         let fb_placeholder = ui.engine.FrameBuffers.new()
         let bytes_placeholder: Vec<u8> = []
-        empty.paint(mut fb_placeholder, mut bytes_placeholder, viewport, "000", ink, .Inactive)
+        empty.paint(mut fb_placeholder, mut bytes_placeholder, viewport, "000", ink, false)
         assert fb_placeholder.runs.len() == 1
         assert (fb_placeholder.runs[0].align & banded) == banded
         assert std.simd.f32x4.to_array(fb_placeholder.runs[0].clip)[1].to_bits() == tabular_bit

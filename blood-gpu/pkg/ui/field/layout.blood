@@ -1,4 +1,4 @@
-/// A field owns its shaped line. Resizing, dragging, blinking or changing the
+/// A field owns its shaped line. Resizing, dragging or changing the
 /// selection reuses the same stops. Geometry is relative to the text viewport.
 namespace ui
 
@@ -159,9 +159,6 @@ pub fn TextField.ime_cursor(f: TextField, viewport: ui.Rect) -> ui.ImeCursor {
 }
 
 @derive(Copy)
-pub enum FieldFocus { Inactive, Visible, BlinkingOff }
-
-@derive(Copy)
 pub struct FieldInk {
     text: ui.Color
     placeholder: ui.Color
@@ -223,10 +220,10 @@ fn field_paint_line(mut fb: ui.engine.FrameBuffers, mut bytes: Vec<u8>, text: st
 /// Paint into an unpadded viewport. Keep the run wide so a scrolling
 /// editor is clipped, never ellipsized by the label renderer.
 pub fn TextField.paint(f: TextField, mut fb: ui.engine.FrameBuffers, mut bytes: Vec<u8>, viewport: ui.Rect,
-    placeholder: str, ink: FieldInk, focus: FieldFocus) {
+    placeholder: str, ink: FieldInk, focused: bool) {
     if viewport.w <= 0.0 || viewport.h <= 0.0 { return }
     let s = field_range(f)
-    if !(focus is .Inactive) && !s.empty() {
+    if focused && !s.empty() {
         field_span(mut fb, f.line, viewport, s, viewport.y, viewport.h, ink.selection)
     }
     if f.marked_line.len > 0 {
@@ -237,7 +234,7 @@ pub fn TextField.paint(f: TextField, mut fb: ui.engine.FrameBuffers, mut bytes: 
     } else {
         field_run_text(mut fb, mut bytes, placeholder, viewport, viewport, f.line.font, ink.placeholder)
     }
-    if focus is .Visible && s.empty() {
+    if focused && s.empty() {
         field_bar(mut fb, viewport, viewport.x + f.caret_x(), viewport.y, ink.caret_width, viewport.h, ink.caret)
     }
 }

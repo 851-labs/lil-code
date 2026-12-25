@@ -119,14 +119,14 @@ test "proportional stops round trip and the viewport reveals either end without 
         let r = ui.Rect.new(10.0, 12.0, 20.0, 17.0)
         let ink = ui.Color.srgb(255, 255, 255, 1.0)
         let style = ui.FieldInk { text: ink, placeholder: ink, selection: ink, caret: ink }
-        f.paint(mut fb, mut bytes, r, "Search", style, .Visible)
+        f.paint(mut fb, mut bytes, r, "Search", style, true)
         assert fb.runs.len() == 1 && fb.quads.len() == 1
         assert std.simd.f32x4.lane(fb.runs[0].rect, 2) > r.w && std.simd.f32x4.lane(fb.runs[0].clip, 2) == r.w
         assert std.simd.f32x4.lane(fb.runs[0].rect, 0) < r.x
         f.select(6, 0)
         f.layout(0, font, 20.0)
         assert f.caret_x() == 0.0 && f.hit(0.0) == 0
-        f.paint(mut fb, mut bytes, r, "Search", style, .Visible)
+        f.paint(mut fb, mut bytes, r, "Search", style, true)
         assert fb.quads.len() == 2
         f.layout(0, font, 100.0)
         assert f.hit(30.0) == 6
@@ -193,7 +193,7 @@ test "a huge paste paints only the graphemes around the viewport, including its 
         let bytes: Vec<u8> = []
         let ink = ui.Color.srgb(255, 255, 255, 1.0)
         let style = ui.FieldInk { text: ink, placeholder: ink, selection: ink, caret: ink }
-        f.paint(mut fb, mut bytes, r, "", style, .Visible)
+        f.paint(mut fb, mut bytes, r, "", style, true)
         assert bytes.len() < 128
         let visible = std.text.from_utf8_lossy(bytes.view_of())
         assert visible.ends_with("尾") && f.hit(f.caret_x()) == text.len
@@ -201,12 +201,12 @@ test "a huge paste paints only the graphemes around the viewport, including its 
         f.layout(0, ui.FieldFont {}, r.w)
         assert f.caret_x() == 0.0
         bytes.clear()
-        f.paint(mut fb, mut bytes, r, "", style, .Visible)
+        f.paint(mut fb, mut bytes, r, "", style, true)
         assert bytes.len() < 128 && std.text.from_utf8_lossy(bytes.view_of()).starts_with("word ")
     }
 }
 
-test "shift press extends the original anchor; blink invalidates only on edges" {
+test "shift press extends the original anchor" {
     let f = ui.TextField {}
     f.set("abcdef")
     f.press(3, 30.0, false, 5)
@@ -217,13 +217,6 @@ test "shift press extends the original anchor; blink invalidates only on edges" 
     f.blur()
     f.drag(0)
     assert f.selected() == "de"
-    let blink = ui.FieldBlink {}
-    assert !blink.tick(1) && !blink.tick(510_000_000)
-    assert blink.tick(550_000_000) && blink.focus(true) is .BlinkingOff
-    blink.wake()
-    assert blink.focus(true) is .Visible && blink.focus(false) is .Inactive
-    blink.period_ns = 0
-    assert !blink.tick(900_000_000) && !blink.tick(4_000_000_000)
 }
 
 test "a read-only value supports selection and copy but rejects mutations and preedit" {
