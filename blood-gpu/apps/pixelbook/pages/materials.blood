@@ -23,13 +23,14 @@ pub struct State {
     dragging: bool = false
     /// Runs every change in a loop, for captures and measurements: pixelbook --tour
     tour: bool = false
-    /// Marks the panel's edges on a black page, for scripts/pane-motion.sh.
+    /// Marks the panel's edges on a black page, for scripts/pane-motion.swift.
     probe: bool = false
     step: u32 = 0
 }
 
 const INSPECTOR_W: f32 = 280.0
 const GROUP: u32 = 1
+const FOLLOW: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.01, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.01, bounce: 0.0 } }
 /// Bigger than the shared tokens: a panel that changes shape is the whole show here.
 const TURN: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.5, bounce: 0.18 }, exit: ui.motion.Spring { duration: 0.5, bounce: 0.18 } }
 
@@ -52,18 +53,29 @@ fn tile(ix: u64) -> (u32, u32) {
 fn text(p: kit.Palette, size: f32, face: u8, color: ui.Color) -> ui.Style { ui.Style { color: .Some(color), font: ui.Font.sized(size, face) } }
 
 /// Colors and text for the glass to bend.
+const TOP: f32 = 64.0
+const ROW: f32 = 146.0
+
 fn river(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     let title = v.style(text(p, kit.TITLE, ui.FACE_SEMIBOLD, ui.Color.from_rgb(0xFFFFFF, 1.0)))
     let note = v.style(text(p, kit.BODY, ui.FACE_REGULAR, ui.Color.from_rgb(0xFFFFFF, 0.8)))
-    v.scroll("river", ui.Box { h: .Fill, gap: 14.0, pad: ui.Insets { left: 20.0, top: 64.0, right: 20.0, bottom: 20.0 }, style: v.style(ui.Style { bg: .Some(p.content) }) }) { mut v =>
-        for row in 0..24u64 {
-            v.row_ix(row, ui.Box { gap: 14.0, h: .Fixed(132.0) }) { mut v =>
-                for col in 0..3u64 {
-                    let (a, b) = tile(row * 5 + col * 3)
-                    let look = v.style(ui.Style { radius: 14.0, squircle: true, gradient: .Some(ui.Gradient { from: ui.Color.from_rgb(a, 1.0), to: ui.Color.from_rgb(b, 1.0), vertical: true }), pad: ui.Insets.all(14.0) })
-                    v.col_ix(col, ui.Box { h: .Fill, gap: 4.0, style: look }) { mut v =>
-                        v.text("title", "Row ${row + 1}", title)
-                        v.text("note", "Glass bends the edges of what is under it.", note)
+    // The tour moves the content itself, so glass and what is under it change in the same frame.
+    let past = v.spring("past", s.travel(), ui.motion.DRIFT)
+    let first = std.num.max<f32>(past - TOP, 0.0)
+    let gone = (first / ROW).to_u64()
+    let cut = first - gone.to_f32() * ROW
+    v.scroll("river", ui.Box { h: .Fill, pad: ui.Insets { left: 20.0, top: std.num.max<f32>(TOP - past, 0.0), right: 20.0, bottom: 20.0 }, style: v.style(ui.Style { bg: .Some(p.content) }) }) { mut v =>
+        for row in gone..24u64 {
+            let h = if row == gone { ROW - cut } else { ROW }
+            v.col_ix(row, ui.Box { h: .Fixed(h), justify: .End, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+                v.row("tiles", ui.Box { gap: 14.0, h: .Fixed(ROW), pad: ui.Insets { bottom: 14.0 } }) { mut v =>
+                    for col in 0..3u64 {
+                        let (a, b) = tile(row * 5 + col * 3)
+                        let look = v.style(ui.Style { radius: 14.0, squircle: true, gradient: .Some(ui.Gradient { from: ui.Color.from_rgb(a, 1.0), to: ui.Color.from_rgb(b, 1.0), vertical: true }), pad: ui.Insets.all(14.0) })
+                        v.col_ix(col, ui.Box { h: .Fill, gap: 4.0, style: look }) { mut v =>
+                            v.text("title", "Row ${row + 1}", title)
+                            v.text("note", "Glass bends the edges of what is under it.", note)
+                        }
                     }
                 }
             }
@@ -125,12 +137,12 @@ fn palette_body(p: kit.Palette, mut v: ui.View<Msg>) {
 }
 
 /// How much of a body to show while the panel turns: each fades out before the next fades in.
-fn body(mut v: ui.View<Msg>, key: str, on: bool, w: f32, h: f32, draw: |mut ui.View<Msg>| -> ()) {
+fn body(mut v: ui.View<Msg>, key: str, on: bool, draw: |mut ui.View<Msg>| -> ()) {
     let t = v.spring(key, if on { 1.0 } else { 0.0 }, if on { ui.motion.REFLOW } else { ui.motion.LEAD })
-    let shown = ui.clamp01(t * 2.0 - 1.0)
+    let shown = ui.clamp01(t * 1.6 - 0.6)
     if shown <= 0.0 { return }
-    v.col(key, ui.Box { h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { opacity: shown }) }) { mut v =>
-        v.col("body", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v => draw(mut v) }
+    v.col(key, ui.Box { h: .Fill, style: v.style(ui.Style { opacity: shown }) }) { mut v =>
+        draw(mut v)
     }
 }
 
@@ -139,9 +151,11 @@ fn panel(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     let w = v.spring("w", to_w, TURN)
     let h = v.spring("h", to_h, TURN)
     let r = v.spring("r", to_r, TURN)
-    let follow = if s.dragging { ui.motion.INSTANT } else { TURN }
-    let dx = v.spring("dx", s.dx, follow)
-    let dy = v.spring("dy", s.dy, follow)
+    // Under the pointer the panel is exactly where the pointer is. The springs only keep up for the drop.
+    let follow = if s.dragging { FOLLOW } else { TURN }
+    let sx = v.spring("dx", s.dx, follow)
+    let sy = v.spring("dy", s.dy, follow)
+    let (dx, dy) = if s.dragging { (s.dx, s.dy) } else { (sx, sy) }
     let pad = ui.Insets { left: std.num.max<f32>(dx * 2.0, 0.0), right: std.num.max<f32>(dx * -2.0, 0.0), bottom: std.num.max<f32>(28.0 - dy, 0.0) }
     v.col("place", ui.Box { h: .Fill, align: .Center, justify: .End, pad }) { mut v =>
         let look = ui.GlassLook { id: 1, radius: r, clear: s.clear, tint: if s.probe { .Some(ui.Color.from_rgb(0x00FF00, 1.0)) } else { s.tint.color(p) } }
@@ -159,9 +173,9 @@ fn panel(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
             v.glass_box("panel", look, ui.Box { h: .Fill, style: v.style(ui.Style { clip_children: true, radius: r, squircle: true }) }) { mut v =>
                 if !s.probe {
                     v.stack("bodies", ui.Box { h: .Fill }) { mut v =>
-                        body(mut v, "as chip", s.shape == .Chip, 188.0, 44.0) { mut v => chip_body(p, mut v) }
-                        body(mut v, "as composer", s.shape == .Composer, 520.0, 104.0) { mut v => composer_body(p, mut v) }
-                        body(mut v, "as palette", s.shape == .Palette, 420.0, 320.0) { mut v => palette_body(p, mut v) }
+                        body(mut v, "as chip", s.shape == .Chip) { mut v => chip_body(p, mut v) }
+                        body(mut v, "as composer", s.shape == .Composer) { mut v => composer_body(p, mut v) }
+                        body(mut v, "as palette", s.shape == .Palette) { mut v => palette_body(p, mut v) }
                     }
                 }
             }
@@ -239,6 +253,12 @@ pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
             v.row("side", ui.Box { w: .Fixed(std.f32.round(open * INSPECTOR_W)), h: .Fill }) { mut v => inspector(s, p, mut v) }
         }
     }
+}
+
+/// How far the tour has moved the content: down eight stops and back.
+fn State.travel(s: State) -> f32 {
+    let at = s.step % 16
+    (if at > 8 { 16 - at } else { at }).to_f32() * 170.0
 }
 
 /// One stop of the tour. Stops come faster than the springs settle, so each one interrupts.

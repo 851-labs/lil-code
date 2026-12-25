@@ -1,0 +1,67 @@
+/// The Materials page: what its panes do when the page changes.
+namespace pixelbook.materials_tests
+
+fn draw(s: pixelbook.materials.State, mut v: ui.View<pixelbook.materials.Msg>) { pixelbook.materials.draw(s, kit.palette(true), mut v) }
+
+fn on(mut s: pixelbook.materials.State, move msg: pixelbook.materials.Msg, move cmds: ui.Cmds<pixelbook.materials.Msg>) -> ui.Cmds<pixelbook.materials.Msg> {
+    pixelbook.materials.on(mut s, move msg, mut cmds)
+    cmds
+}
+
+fn step(mut w: ui.Scene<pixelbook.materials.Msg>, mut s: pixelbook.materials.State, mut sh: ui.Window, ms: u64) {
+    w.input_with(mut s, .Tick { now_ns: ms * 1_000_000 }, draw, on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+}
+
+fn run(mut w: ui.Scene<pixelbook.materials.Msg>, mut s: pixelbook.materials.State, mut sh: ui.Window, from: u64, to: u64) {
+    let ms = from
+    while ms < to { step(mut w, mut s, mut sh, ms); ms += 8 }
+}
+
+const PANEL: u32 = 0x0300_0001
+
+test "the panel turns from composer to chip through every size between" {
+    let s = pixelbook.materials.State {}
+    let sh = ui.Window.headless(.Dark)
+    let w = ui.Scene.open<pixelbook.materials.Msg>(1024, 1000.0, 780.0)
+    step(mut w, mut s, mut sh, 10)
+    let .Some(a) = w.surface(PANEL) else { assert false; return }
+    assert a.rect.w == 520.0 && a.rect.h == 104.0 && a.radii.tl == 24.0
+    ui.dispatch_with(mut w, mut s, .Turn(.Chip), draw, on)
+    run(mut w, mut s, mut sh, 18, 120)
+    let .Some(b) = w.surface(PANEL) else { assert false; return }
+    assert b.rect.w < 520.0 && b.rect.w > 188.0
+    run(mut w, mut s, mut sh, 120, 3000)
+    let .Some(c) = w.surface(PANEL) else { assert false; return }
+    assert c.rect.w == 188.0 && c.rect.h == 44.0 && c.radii.tl == 22.0
+}
+
+test "a drag moves the glass with the pointer and a drop brings it back" {
+    let s = pixelbook.materials.State {}
+    let sh = ui.Window.headless(.Dark)
+    let w = ui.Scene.open<pixelbook.materials.Msg>(1024, 1000.0, 780.0)
+    step(mut w, mut s, mut sh, 10)
+    let .Some(a) = w.surface(PANEL) else { assert false; return }
+    ui.dispatch_with(mut w, mut s, .Drag(-30.0, -80.0), draw, on)
+    run(mut w, mut s, mut sh, 18, 40)
+    let .Some(b) = w.surface(PANEL) else { assert false; return }
+    assert std.f32.abs(b.rect.x - (a.rect.x - 30.0)) < 0.6
+    assert std.f32.abs(b.rect.y - (a.rect.y - 80.0)) < 0.6
+    ui.dispatch_with(mut w, mut s, .Drop, draw, on)
+    run(mut w, mut s, mut sh, 40, 4000)
+    let .Some(c) = w.surface(PANEL) else { assert false; return }
+    assert std.f32.abs(c.rect.x - a.rect.x) < 0.1 && std.f32.abs(c.rect.y - a.rect.y) < 0.1
+}
+
+test "a closed inspector leaves no material behind" {
+    let s = pixelbook.materials.State {}
+    let sh = ui.Window.headless(.Dark)
+    let w = ui.Scene.open<pixelbook.materials.Msg>(1024, 1000.0, 780.0)
+    step(mut w, mut s, mut sh, 10)
+    let slot = ui.Pane.Inspector.slot(1)
+    let .Some(side) = w.surface(slot) else { assert false; return }
+    assert side.rect.x == 720.0 && side.rect.w == 280.0
+    ui.dispatch_with(mut w, mut s, .Inspector(false), draw, on)
+    run(mut w, mut s, mut sh, 18, 3000)
+    assert w.surface(slot) is .None
+}
