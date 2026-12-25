@@ -25,7 +25,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             one(mut v, mut f, "destructive", "Delete", kit.Button { role: .Destructive, size }, p)
             one(mut v, mut f, "ghost", "More", kit.Button { role: .Ghost, size }, p)
             one(mut v, mut f, "symbol", "Add Files", kit.Button { size, symbol: "plus" }, p)
-            one(mut v, mut f, "after", "Open", kit.Button { role: .Primary, size, symbol: "chevron.down", symbol_after: true, symbol_w: 10.0 }, p)
+            one(mut v, mut f, "after", "Open", kit.Button { role: .Primary, size, symbol: "chevron.down", symbol_after: true }, p)
             one(mut v, mut f, "icon", "", kit.Button { size, symbol: "gearshape", w: size.height() * 1.5, name: "Settings" }, p)
         }
     }
