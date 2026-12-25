@@ -7,7 +7,7 @@
 3. Liquid Glass: `v.glass_panel(…)`. macOS draws the glass from the live pixels under it.
 4. The overlay Metal layer: everything with `overlay: true`, which includes what sits on glass.
 
-`Window.present` places native panes in the same transaction as the frame (`pkg/ui/native.blood`, `pkg/ui/mac/native_mac.inc`). Panes never take input; Metal does.
+`Window.present` places native panes in the same transaction as the frame (`pkg/ui/native.blood`, `pkg/ui/mac/native_mac.inc`). Panes never take input; Metal does. A window with panes shows its pixels as plain layer contents (`pkg/ui/mac/layer_ring_mac.inc`), because a Metal drawable appears one frame after the glass. Everything with `overlay: true` is above all glass, so one panel can't cover the words on another. `scripts/pane-motion.swift` measures glass against Metal in `build/pixelbook --probe --tour`.
 
 ## Rules
 
