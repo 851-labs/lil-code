@@ -1,38 +1,52 @@
 /// Switch, checkbox and radio buttons.
 namespace kit
 
-/// How much longer a held switch thumb gets.
-const HELD: f32 = 4.0
+/// How far the pointer can slip and still flip a switch.
+const FLIP: f32 = 4.0
 
-/// `send` gets the value to change to. A click flips it. A dragged thumb follows the pointer and
-/// goes to the nearer end when it is let go.
+/// `send` gets the value to change to. A click flips it. A drag turns it to the side the pointer is on,
+/// which counts when it is let go. The thumb is a lens while it is held.
 pub fn switch<Msg>(mut v: ui.View<Msg>, key: str, label: str, on: bool, size: Size, u: Use, p: Palette, send: |bool| -> Msg) {
     let (w, h, kw): (f32, f32, f32) = match size { .Mini => (36.0, 16.0, 20.5), .Small => (44.0, 20.0, 26.0), .Regular => (54.0, 24.0, 32.0), _ => (64.0, 28.0, 38.0) }
     let id = v.scope_id().child(key).child("touch")
     let f = feel(mut v, id, u, p)
     v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { corners: .Capsule, focus_for: id }) }) { mut v =>
-        let room = w - 4.0 - kw - HELD
-        let slide = v.dragged(id, SLOP)
-        let pos = v.spring("pos", ui.clamp01(flag(on) + slide / room), if slide != 0.0 { FOLLOW } else { THROW })
-        let held = v.spring("held", flag(f.held || f.press), PRESS)
+        let turned = if v.dragged(id, FLIP) != 0.0 { switch_side(mut v, id, w) ?? on } else { on }
+        let pos = v.spring("pos", flag(turned), THROW)
+        let press = ui.clamp01(v.spring("press", flag(f.held || f.press), PRESS))
+        let lit = ui.clamp01(v.spring("lens", flag(f.held), LENS))
         let t = ui.clamp01(pos)
-        plate(mut v, ui.Rect.new(0.0, 0.0, w, h), h, p.ink((if u.enabled { WELL } else { WELL_OFF }) * (1.0 - t)))
-        plate(mut v, ui.Rect.new(0.0, 0.0, w, h), h, if !f.front { p.ink(WELL_BEHIND * t) } else { p.tinted(if u.enabled { p.accent } else { faded(p.accent) }).scale_alpha(t) })
+        let off = p.ink((if u.enabled { lerp(WELL, WELL_PRESSED, press) } else { WELL_OFF }) * (1.0 - t))
+        let full = if !f.front { p.ink(WELL_BEHIND * t) } else { p.pushed(p.tinted(if u.enabled { p.accent } else { faded(p.accent) }), press).scale_alpha(t) }
+        plate(mut v, ui.Rect.new(0.0, 0.0, w, h), h, off)
+        plate(mut v, ui.Rect.new(0.0, 0.0, w, h), h, full)
         pinned_ring(mut v, f, ui.Rect.new(0.0, 0.0, w, h), h, p)
         touch(mut v, label, u, send(!on))
         v.describe_switch(on)
         if u.enabled { v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
             if !(ev.kind is .End) { return .None }
-            let click = ev.strayed < SLOP
-            if click || (flag(on) + ev.dx / room > 0.5) != on { .Some(send(!on)) } else { .None }
+            if ev.strayed < FLIP || (ev.x - ev.rect.x > w / 2.0) != on { .Some(send(!on)) } else { .None }
         }) }
-        // Held, the thumb lengthens toward the middle. An overshoot squeezes against the end instead of leaving the track.
-        let len = kw + HELD * held
-        let x = 2.0 + pos * (w - 4.0 - len)
+        // An overshoot squeezes against the end instead of leaving the track.
+        let x = 2.0 + pos * (w - 4.0 - kw)
         let left = std.num.max<f32>(x, 2.0)
-        let right = std.num.min<f32>(x + len, w - 2.0)
-        knob(mut v, ui.Rect.new(left, 2.0, right - left, h - 4.0), u.enabled, p)
+        let right = std.num.min<f32>(x + kw, w - 2.0)
+        if lit < 1.0 { knob(mut v, ui.Rect.new(left, 2.0, right - left, h - 4.0), u.enabled, p) }
+        if lit > 0.0 {
+            lens(mut v, w, h, ui.Rect.new(2.0 + t * (w - 4.0 - kw) - 8.0, -3.0, kw + 16.0, h + 6.0), lit, p) { mut v =>
+                let seen = ui.Rect.new(LENS_ROOM, LENS_ROOM, w, h).inset(LENS_INSET)
+                plate(mut v, seen, h, off)
+                plate(mut v, seen, h, full)
+            }
+        }
     }
+}
+
+/// Whether the pointer is on the right half of the switch.
+fn switch_side<Msg>(mut v: ui.View<Msg>, id: ui.Id, w: f32) -> Option<bool> {
+    let .Some(place) = v.place_of(id) else { return .None }
+    let (x, _) = v.pointer_now()
+    .Some(x - place.rect.x > w / 2.0)
 }
 
 @derive(Copy, Eq) pub enum Check { Off, On, Mixed }

@@ -153,49 +153,41 @@ test "a switch flips on a click, on Space and on a click that slips" {
     b.key(.Tab)
     b.key(.Space)
     assert !b.s.sync && b.s.flips == 2
-    b.drag([(10.0, 52.0), (15.0, 52.0)])
+    b.drag([(10.0, 52.0), (13.0, 52.0)])
     assert b.s.sync && b.s.flips == 3
 }
 
-test "a dragged switch goes to the end nearest its thumb when it is let go" {
+test "a dragged switch goes to the side it is let go on" {
     let b = bench(Prefs { sync: true })
-    b.send(.Down { x: 20.0, y: 52.0 })
-    b.send(.Move { x: 25.0, y: 52.0 })
-    b.frame(2)
-    assert b.s.flips == 0
-    b.send(.Up { x: 25.0, y: 52.0 })
-    b.s.sync = true
-    b.s.flips = 0
-    b.w.invalidate()
-    b.frame(90)
-    // Toward the end it is at, down and away, and out and back: none of them change it.
+    // Toward the end it is at, up and away, and out and back: none of them change it.
     b.drag([(20.0, 52.0), (32.0, 52.0)])
-    b.drag([(20.0, 52.0), (20.0, 252.0)])
+    b.drag([(40.0, 52.0), (40.0, 252.0)])
     b.drag([(40.0, 52.0), (20.0, 52.0), (39.0, 52.0)])
     assert b.s.sync && b.s.flips == 0
     b.drag([(40.0, 52.0), (20.0, 52.0)])
     assert !b.s.sync && b.s.flips == 1
 }
 
-test "a switch's thumb follows the pointer before it is let go" {
+test "a held switch has a lens that crosses with the pointer" {
     let b = bench(Prefs {})
-    // The first plate is the gray track, which fades as the thumb leaves the off end.
-    let knob = ui.key("page").child("1").child("sync").child("knob").child("at")
-    let .Some(rest) = b.w.rect_of(knob) else { assert false; return }
+    let sync = ui.key("page").child("1").child("sync")
+    let drop = sync.child("lens").child("field").child("hold").child("drop")
+    assert b.w.rect_of(drop) is .None
     b.send(.Down { x: 12.0, y: 52.0 })
+    b.frame(30)
+    let .Some(near) = b.w.rect_of(drop) else { assert false; return }
+    // The thumb has turned into it.
+    assert b.w.rect_of(sync.child("knob").child("at")) is .None
     b.send(.Move { x: 20.0, y: 52.0 })
-    b.frame(30)
-    let .Some(near) = b.w.rect_of(knob) else { assert false; return }
-    b.send(.Move { x: 24.0, y: 52.0 })
-    b.frame(30)
-    let .Some(far) = b.w.rect_of(knob) else { assert false; return }
-    assert (near.x - rest.x - 8.0).abs() < 0.3 && (far.x - near.x - 4.0).abs() < 0.1 && b.s.flips == 0
-    b.send(.Move { x: 900.0, y: 52.0 })
-    b.frame(30)
-    let .Some(end) = b.w.rect_of(knob) else { assert false; return }
-    assert end.right() <= 52.01
-    b.send(.Up { x: 900.0, y: 52.0 })
+    b.frame(60)
+    assert b.w.rect_of(drop) is .Some(r) && r == near
+    b.send(.Move { x: 30.0, y: 52.0 })
+    b.frame(60)
+    assert b.w.rect_of(drop) is .Some(r) && r.x > near.x + 15.0 && b.s.flips == 0
+    b.send(.Up { x: 30.0, y: 52.0 })
     assert b.s.sync && b.s.flips == 1
+    b.frame(60)
+    assert b.w.rect_of(drop) is .None
 }
 
 test "a key shows its press for a moment, then the window rests" {
