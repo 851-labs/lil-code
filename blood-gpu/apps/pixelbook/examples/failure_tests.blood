@@ -1,0 +1,11 @@
+namespace pixelbook
+
+test "a failed turn runs again, and starts over only while it is connected" {
+    let d = Desk.make("failure")
+    // The section and its button have the same name.
+    d.say(.Section(d.s.page.id, 0, .Live(0, .Failure(.Turn(.Foot(.Accept))))))
+    d.wait(2)
+    assert d.s.page.sections[0].said == "Retry completed"
+    assert d.scene.place_named("Retry completed") is .Some(_)
+    assert [s.resettable() for s in d.s.page.sections] == [true, false]
+}
