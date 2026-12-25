@@ -178,7 +178,8 @@ priv fn main(s: State, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
     }
 }
 
-/// A small card and the big one are the same box, so one flies out of the other.
+/// A small card and the big one are the same box, so one flies out of the other. Its symbol and its title keep
+/// their place in the corner on the way. The rest comes when there is room for it.
 priv fn card(i: u64, big: bool, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
     let st = v.style(m.shared(ui.Style {
         radius: if big { 14.0 } else { 9.0 }, squircle: true, bg: .Some(p.under_page), border_w: 1.0, border: .Some(p.separator), clip_children: true
@@ -187,12 +188,12 @@ priv fn card(i: u64, big: bool, p: kit.Palette, m: kit.Motion, mut v: ui.View<Ms
     let g = v.open_stack("card", ui.Box { h: .Fill, style: st })
     v.on_click(if big { .Card(.None) } else { .Card(.Some(i)) })
     let tag: [str; 4] = ["card-0", "card-1", "card-2", "card-3"]
-    v.col("in", ui.Box { h: .Fill, gap: 6.0, style: v.style(m.fade(ui.Style { pad: ui.Insets.all(if big { 18.0 } else { 12.0 }) })) }) { mut v =>
-        v.system_symbol("icon", ICONS[i], if big { 26.0 } else { 18.0 }, if big { 22.0 } else { 15.0 }, 4u8, .Color { color: p.accent })
-        v.text_box("name", CARDS[i], .Fill, .Fixed(if big { 21.0 } else { 16.0 }), v.style(ui.Style { color: .Some(p.label), font: ui.Font.sized(if big { kit.TITLE } else { kit.BODY }, ui.FACE_SEMIBOLD) }))
+    v.col("in", ui.Box { h: .Fill, gap: 6.0, style: v.style(ui.Style { pad: ui.Insets.all(13.0) }) }) { mut v =>
+        v.system_symbol("icon", ICONS[i], 18.0, 15.0, 4u8, .Color { color: p.accent })
+        v.text_box("name", CARDS[i], .Fill, .Fixed(16.0), v.style(ui.Style { color: .Some(p.label), font: ui.Font.sized(kit.BODY, ui.FACE_SEMIBOLD) }))
         if big {
             for k in 0u64..4u64 {
-                let line = v.open_row_ix(k, ui.Box { h: .Fixed(20.0), align: .Center })
+                let line = v.open_row_ix(k, ui.Box { h: .Fixed(20.0), align: .Center, style: v.style(m.reveal(k + 4u64, ui.Style {})) })
                 v.text("t", FACTS[(k + i) % 4u64], v.style(ui.Style { color: .Some(p.secondary), font: ui.Font.sized(kit.BODY, ui.FACE_REGULAR) }))
                 v.end(move line)
             }

@@ -16,6 +16,5 @@
 7.5 move 600 300
 7.6 wheel 0 -400 0.4
 8.4 wheel 0 500 0.4
-# The composer's caret fades as it blinks, which draws. The keyboard goes to the conversation for the rest.
-12 click 600 300
-12.9 move 600 340
+# The composer keeps the keyboard, so the rest includes a blinking caret.
+12 move 600 340

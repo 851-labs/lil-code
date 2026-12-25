@@ -269,7 +269,7 @@ pub fn draw(s: State, setup: Setup, p: kit.Palette, key: str, pane: u32, w: f32,
 
     let tight = w < 490.0
     let access: Pick = match setup.access { .Some(a) => a.clone(), .None => Pick { title: "No project access", symbol: "lock" } }
-    let access_title = if access.short != "" && (tight || setup.model is .Some(_) && w < 560.0) { access.short } else { access.title }
+    let access_title = if access.short != "" && (tight || setup.model is .Some(_) && w < 560.0) { access.short.clone() } else { access.title.clone() }
     let model_title: str = match setup.model { .Some(m) => if tight && m.short != "" { m.short.clone() } else { m.title.clone() }, .None => "" }
     let model_full: str = match setup.model { .Some(m) => m.title.clone(), .None => "" }
     let model_symbol: str = match setup.model { .Some(m) => m.symbol.clone(), .None => "" }
@@ -279,15 +279,28 @@ pub fn draw(s: State, setup: Setup, p: kit.Palette, key: str, pane: u32, w: f32,
     let access_w = if setup.access is .Some(_) { face_w(mut v, access_title, access.symbol) } else { 24.0 + std.f32.ceil(v.measure_text(access_title, label)) }
     let model_w = if setup.model is .Some(_) { face_w(mut v, model_title, model_symbol) } else { 0.0 }
     let r = arrange(w, setup.attach, access_w, harness_w, model_w)
-    // The attach button takes room that the Mac app gives the model, so its short name steps in
-    // sooner here rather than being cut off.
-    if setup.attach && r.model_w < model_w && setup.model is .Some(m) && m.short != "" && model_title != m.short {
-        model_title = m.short.clone()
-        model_w = face_w(mut v, model_title, model_symbol)
-        r = arrange(w, setup.attach, access_w, harness_w, model_w)
+    // The attach button takes room that the Mac app gives the pickers, so short names step in sooner
+    // here rather than being cut off: the model's first, then the harness's, then the one of the access.
+    let harness_name = setup.harness.title.clone()
+    if setup.attach && !waiting {
+        if (r.model_w < model_w || r.harness_w < harness_w) && setup.model is .Some(m) && m.short != "" && model_title != m.short {
+            model_title = m.short.clone()
+            model_w = face_w(mut v, model_title, model_symbol)
+            r = arrange(w, true, access_w, harness_w, model_w)
+        }
+        if (r.model_w < model_w || r.harness_w < harness_w) && setup.harness.short != "" {
+            harness_name = setup.harness.short.clone()
+            harness_w = face_w(mut v, harness_name, setup.harness.symbol)
+            r = arrange(w, true, access_w, harness_w, model_w)
+        }
+        if (r.model_w < model_w || r.harness_w < harness_w) && setup.access is .Some(_) && access.short != "" && access_title != access.short {
+            access_title = access.short.clone()
+            access_w = face_w(mut v, access_title, access.symbol)
+            r = arrange(w, true, access_w, harness_w, model_w)
+        }
     }
     let harness_icon = symbol_w(setup.harness.symbol)
-    let harness_title = shorten(mut v, setup.harness.title, FACE, r.harness_w - FACE_PAD * 2.0 - harness_icon - (if harness_icon > 0.0 { FACE_GAP } else { 0.0 }) + 1.0)
+    let harness_title = shorten(mut v, harness_name, FACE, r.harness_w - FACE_PAD * 2.0 - harness_icon - (if harness_icon > 0.0 { FACE_GAP } else { 0.0 }) + 1.0)
     let hint = ui.clamp01(v.spring("${key} hint", if s.editor.shown().len == 0u64 { 1.0 } else { 0.0 }, ui.motion.SETTLE))
 
     v.glass_panel(key, pane, ui.Box { w: .Fixed(w), h: .Fixed(h) }, RADIUS) { mut v =>
@@ -313,8 +326,9 @@ pub fn draw(s: State, setup: Setup, p: kit.Palette, key: str, pane: u32, w: f32,
             at(mut v, "lock", ui.Rect.new(r.access + 4.0, y - 8.0, 16.0, 16.0), ui.StyleId.none()) { mut v => v.system_symbol("s", "lock", 16.0, 13.0, 0u8, .Color { color: p.secondary }) }
             at(mut v, "lock title", ui.Rect.new(r.access + 24.0, y - 8.0, r.access_w, LINE), ui.StyleId.none()) { mut v => v.text_box("t", access_title, .Fill, .Fixed(LINE), quiet) }
         }
-        let hx = v.spring("harness x", r.harness, ui.motion.SETTLE)
+        // Measured from the trailing edge, where these belong: a panel that gets wider or narrower takes them along.
         let hw = v.spring("harness w", r.harness_w, ui.motion.SETTLE)
+        let hx = std.num.max<f32>(w - v.spring("harness end", w - r.harness - r.harness_w, ui.motion.SETTLE) - hw, r.access + r.access_w)
         if waiting {
             let quiet = v.style(ui.Style { color: .Some(p.secondary), font: label })
             at(mut v, "spinner", ui.Rect.new(r.harness - 8.0, y - 8.0, 16.0, 16.0), v.style(ui.Style { fade_enter: true, fade_exit: true })) { mut v => kit.spinner(mut v, "spin", "Connecting", 16.0, p) }
@@ -323,7 +337,8 @@ pub fn draw(s: State, setup: Setup, p: kit.Palette, key: str, pane: u32, w: f32,
             face(mut v, "harness", "Harness", setup.harness.title, harness_title, setup.harness.symbol, hx, y - 13.0, hw, setup.open, t, .Harness)
         }
         if setup.model is .Some(_) {
-            face(mut v, "model", "Model", model_full, model_title, model_symbol, v.spring("model x", r.model, ui.motion.SETTLE), y - 13.0, v.spring("model w", r.model_w, ui.motion.SETTLE), setup.open, t, .Model)
+            let mw = v.spring("model w", r.model_w, ui.motion.SETTLE)
+            face(mut v, "model", "Model", model_full, model_title, model_symbol, w - v.spring("model end", w - r.model - r.model_w, ui.motion.SETTLE) - mw, y - 13.0, mw, setup.open, t, .Model)
         }
         primary(mut v, r.send, y - 15.0, setup, ready(s, setup), t)
         if setup.notice is .Some(n) {

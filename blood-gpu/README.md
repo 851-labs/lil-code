@@ -13,4 +13,8 @@ cd blood-gpu
 
 It needs Apple silicon, macOS 15 or later and Xcode's command line tools. Liquid Glass needs macOS 26; older versions get a blur. `LIL_GLASS_FALLBACK=1` shows that blur on any Mac. Nothing here has been run on macOS 15.
 
-[docs/PLAN.md](docs/PLAN.md) explains the layers and the rules, [docs/TOOLS.md](docs/TOOLS.md) captures, replays, the frame HUD and benchmarks. `pkg/ui` and `pkg/abi` are changed copies of Blood 0.0.22's packages, under its MIT license. `objc`, `mac`, `text`, `model` and `live` are copies from `blood/` that may drift.
+## What exists
+
+The gallery has eight pages: Materials, Controls, Menus, Composer, Transcript, Motion, Morph and Scrolling. Morph is Lil Code's whole window with sample threads and a make-believe agent: sidebar, conversation, composer and inspector, with a menu bar and shortcuts of its own. Nothing talks to a server yet, and nothing is saved.
+
+[docs/PLAN.md](docs/PLAN.md) explains the layers, the rules and the known limits, [docs/TOOLS.md](docs/TOOLS.md) captures, replays, the frame HUD and benchmarks. `pkg/ui` and `pkg/abi` are changed copies of Blood 0.0.22's packages, under its MIT license. `objc`, `mac`, `text`, `model` and `live` are copies from `blood/` that may drift.

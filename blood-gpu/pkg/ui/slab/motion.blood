@@ -1102,6 +1102,19 @@ priv fn prune_dead_tracks(decl: ui.engine.Decl, shown: ui.engine.Shown, live_now
     }
 }
 
+/// Whether `j` went with a box around it that goes at once.
+@budget(max_heap_allocs: 0)
+priv fn snapped_away(prev: ui.engine.Shown, now: ui.engine.IdIndex, decl: ui.engine.Decl, j: u64) -> bool {
+    let at = j
+    while true {
+        let up = prev.parent_of(at).to_u64()
+        if up >= at || now.find(decl.id, prev.id[up]) is .Some(_) { return false }
+        if prev.style[up].transition is .Snap { return true }
+        at = up
+    }
+    false
+}
+
 /// Carries last frame's ghosts until their fades finish, spawns message-frame exit fades, and
 /// retires all tracks (including `.Pinned` explicit animations) for removed nodes.
 @budget(max_heap_allocs: 0)
@@ -1176,7 +1189,7 @@ pub fn keep_ghosts(decl: ui.engine.Decl, prev: ui.engine.Shown, mut t: ui.engine
             if (k is .Text && src_text == ui.NO_NODE && !use_preedit) || (k is .Icon && src_icon == ui.NO_NODE) { continue }
             if !has_tag(decl.shares, tag_of(prev.tags, j)) {
                 let exit_transition = prev.style[j].transition
-                if exit_transition is .Snap { continue }
+                if exit_transition is .Snap || snapped_away(prev, t.now, decl, j) { continue }
                 let (stays, fold) = fold_of(decl, prev, t, j)
                 if !stays { continue }
                 let cur = t.at(id, ui.Prop.Alpha, t_ns)

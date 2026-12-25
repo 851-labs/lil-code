@@ -244,6 +244,16 @@ test "a patch breaks after a word, never after its sign or indentation" {
     assert breaks("abcdef", 3, 2).len() == 3
 }
 
+test "the inspector changes with its thread at once" {
+    let d = Desk.make()
+    d.wait(60)
+    d.say(.Open(4))
+    let shown = d.scene.slab.shown
+    let content = node(["window", "morph", "window", "panes", "info"]).child("content 1")
+    assert d.scene.rect_of(content) is .None
+    assert shown.exiting_from.to_u64() == shown.id.len()
+}
+
 const SIDE: kit.PaneWidth = kit.PaneWidth { size: 254.0, usual: 254.0 }
 const INFO: kit.PaneWidth = kit.PaneWidth { size: 360.0, min: 280.0, max: 560.0, usual: 360.0 }
 
@@ -269,4 +279,16 @@ test "in a narrow window the sidebar and the inspector take turns" {
     assert d.s.side.open && !d.s.info.open
     d.say(.Toggle(.Info))
     assert d.s.info.open && !fit(800.0, d.s.side, d.s.info).0.open
+}
+
+test "a file in the conversation opens in the inspector, or the composer says why not" {
+    let d = Desk.make()
+    d.say(.Toggle(.Info))
+    // ThreadList.swift is among the changes. SidebarView.swift is not.
+    d.say(.View(1, .File { row: 1, line: 3 }))
+    assert d.s.info.open && d.s.notice == ""
+    d.say(.View(1, .File { row: 1, line: 2 }))
+    assert d.s.notice == "SidebarView.swift didn’t change in this thread"
+    d.wait(200)
+    assert d.s.notice == ""
 }

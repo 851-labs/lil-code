@@ -344,7 +344,7 @@ priv fn lay_row<Msg>(mut v: ui.View<Msg>, s: State, f: Frame, index: u64) -> Sho
         let natural = shown.h
         shown.h = row.grow_from + (natural - row.grow_from) * open
         if shown.h < natural - 0.1 { shown.cut_at(shown.h - gap) }
-        shown.alpha = std.num.clamp(open * 1.6 - 0.4, 0.0, 1.0)
+        shown.alpha = std.num.clamp(open * 4.0 - 3.0, 0.0, 1.0)
     } else if row.grow is .Some(track) && v.springs.pref is .Reduced && track.is_active(v.now_ns) {
         // With less motion a new row is in its place at once and fades in there.
         v.keep_moving()

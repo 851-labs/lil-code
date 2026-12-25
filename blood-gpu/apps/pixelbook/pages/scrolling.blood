@@ -16,7 +16,6 @@ pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     let spec = kit.scroll.Spec { pad: ui.Insets { left: 40.0, top: 12.0, right: 40.0, bottom: 40.0 }, gap: 16.0, over_top: TOOLBAR, edge: .Opaque }
     v.stack("scrolling", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(p.content) }) }) { mut v =>
         kit.scroll.area(mut v, "all", p, ui.Box { h: .Fill }, spec) { mut v =>
-            text(mut v, "title", "Scrolling", kit.TITLE, p.label)
             v.row("buttons", ui.Box { gap: 8.0 }) { mut v =>
                 go(mut v, p, "End", page(), .End)
                 go(mut v, p, "Show row 24 of the list", list().child("row 24"), .Reveal)
@@ -28,13 +27,13 @@ pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
             }
             kit.scroll.area(mut v, "code", p, ui.Box { h: .Hug, ..card(mut v, p, 0.0) }, kit.scroll.Spec { axes: .Across, pad: ui.Insets.all(12.0) }) { mut v =>
                 v.col("lines", ui.Box { w: .Fixed(1500.0), gap: 4.0 }) { mut v =>
-                    for i in 0..4u64 { text(mut v, "line $i", "let measured = rows.map { row in row.height(in: width, theme: theme, scale: scale) }.reduce(into: Heights()) { sum, height in sum.append(height) } // line $i", kit.BODY, p.secondary) }
+                    for i in 0..4u64 { text(mut v, "line $i", "let measured = rows.map { row in row.height(in: width, theme: theme, scale: scale) }.reduce(into: Heights()) { sum, height in sum.append(height) } // line $i", 12.0, p.secondary, ui.FACE_MONO) }
                 }
             }
             for i in 0..14u64 { text(mut v, "paragraph $i", "Paragraph ${i + 1}. The page keeps its momentum, gives a little past its ends and comes back.", kit.BODY, if i % 2 == 0 { p.label } else { p.secondary }) }
         }
         v.row("bar", ui.Box { h: .Fixed(TOOLBAR), align: .Center, pad: ui.Insets { left: 16.0, top: 0.0, right: 16.0, bottom: 0.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
-            text(mut v, "name", "Scrolling", kit.BODY, p.label)
+            text(mut v, "name", "Scrolling", 14.0, p.label, ui.FACE_SEMIBOLD)
             v.spacer("gap", .Fill, .Fixed(1.0))
             v.glass_panel("start", 80, ui.Box { w: .Fixed(36.0), h: .Fixed(36.0) }, 18.0) { mut v =>
                 kit.icon_button(mut v, "go", "To top", "arrow.up.to.line", kit.IconButton { role: .Ghost, side: 36.0, size: 15.0 }, p, .Go { key: page(), to: .Start })
@@ -63,8 +62,8 @@ fn touch(sh: ui.Window, at: (i32, i32), dx: i32, dy: i32, phase: ui.ScrollPhase)
     let _ = sh.post_event(ui.engine.EV_SCROLL, ui.engine.pack_wheel_mods(ui.Mods {}, phase, .None, true), dx * 16, dy * 16)
 }
 
-fn text(mut v: ui.View<Msg>, key: str, s: str, size: f32, color: ui.Color) {
-    v.text(key, s, v.style(ui.Style { color: .Some(color), font: ui.Font.sized(size, ui.FACE_REGULAR) }))
+fn text(mut v: ui.View<Msg>, key: str, s: str, size: f32, color: ui.Color, face: u8 = ui.FACE_REGULAR) {
+    v.text(key, s, v.style(ui.Style { color: .Some(color), font: ui.Font.sized(size, face) }))
 }
 
 fn go(mut v: ui.View<Msg>, p: kit.Palette, name: str, key: ui.Id, to: ui.ScrollGoal) {
@@ -77,7 +76,11 @@ fn card(mut v: ui.View<Msg>, p: kit.Palette, h: f32) -> ui.Box {
 
 fn rows(p: kit.Palette, mut v: ui.View<Msg>) {
     for i in 0..ROWS {
-        v.row("row $i", ui.Box { h: .Fixed(28.0), align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v => text(mut v, "name", "${i + 1}  ${FILES[i % 8]}", kit.BODY, p.label) }
+        v.row("row $i", ui.Box { h: .Fixed(28.0), align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+            v.text_box("number", "${i + 1}", .Fixed(20.0), .Hug, v.style(ui.Style { color: .Some(p.secondary), font: ui.Font.aligned(kit.BODY, ui.FACE_REGULAR, .Right) }))
+            v.spacer("gap", .Fixed(8.0), .Fixed(1.0))
+            text(mut v, "name", FILES[i % 8], kit.BODY, p.label)
+        }
     }
 }
 

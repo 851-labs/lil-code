@@ -178,10 +178,12 @@ pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
             v.describe_name("Sidebar")
             v.stack("main", ui.Box { w: .Fixed(main), h: .Fill, style: v.style(ui.Style { bg: .Some(p.content), clip_children: true }) }) { mut v => conversation(s, p, spots, setup, scroll, mut v) }
             v.describe_name("Conversation")
+            // Another thread brings its own changes at once: the lists of two threads never mix.
+            let whose = match s.front() { .Some(i) => s.threads[i].id, .None => 0u32 }
             v.stack("info", ui.Box { w: .Fixed(info), h: .Fill, style: clip }) { mut v =>
                 v.pane("material", .Inspector, 2, .Fill, .Fill, 0.0)
                 let whole = std.num.max<f32>(info, info_w.size)
-                v.stack("content", ui.Box { w: .Fixed(whole), h: .Fill }) { mut v => inspector(s, p.on_glass(), whole, h, mut v) }
+                v.stack("content $whose", ui.Box { w: .Fixed(whole), h: .Fill, style: v.style(ui.Style { transition: .Snap, snap_children: true }) }) { mut v => inspector(s, p.on_glass(), whole, h, mut v) }
             }
             v.describe_name("Inspector")
         }
