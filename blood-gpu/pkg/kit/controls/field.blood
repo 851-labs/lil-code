@@ -3,6 +3,8 @@ namespace kit
 
 @derive(Copy) pub struct Popup { w: f32 = 0.0, size: Size = .Regular, use: Use = Use {} }
 
+const POPUP_RADIUS: f32 = 6.0
+
 /// Shows `value` and a pair of chevrons. `msg` should open a native menu on it.
 pub fn popup<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, value: str, o: Popup, p: Palette, move msg: Msg) {
     let font = ui.Font.sized(o.size.type_size(), ui.FACE_REGULAR)
@@ -11,12 +13,14 @@ pub fn popup<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, value: s
     let w = if o.w > 0.0 { o.w } else { std.f32.ceil(v.measure_text(value, font) + pad + 35.0) }
     let id = v.scope_id().child(key).child("touch")
     let u = o.use
+    // AppKit rounds only the large one all the way.
+    let round = if o.size is .Large { h / 2.0 } else { POPUP_RADIUS }
     let f = feel(mut v, id, u)
-    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { corners: .Capsule, focus_for: id }) }) { mut v =>
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { radius: round, focus_for: id }) }) { mut v =>
         let press = v.spring("press", flag(f.press), PRESS)
         let t = ui.clamp01(press)
-        plate(mut v, ui.Rect.new(-press, -press * 0.5, w + press * 2.0, h + press), h, p.ink(if u.enabled { lerp(CONTROL, CONTROL_PRESSED, t) } else { CONTROL_OFF }))
-        pinned_ring(mut v, f, ui.Rect.new(0.0, 0.0, w, h), h, p)
+        plate(mut v, ui.Rect.new(-press, -press * 0.5, w + press * 2.0, h + press), round, p.ink(if u.enabled { lerp(CONTROL, CONTROL_PRESSED, t) } else { CONTROL_OFF }))
+        pinned_ring(mut v, f, ui.Rect.new(0.0, 0.0, w, h), round, p)
         let ink = p.words(u.enabled)
         line(mut v, value, pad, w - pad - 24.0, font, ink)
         let arrow = msg.clone()
