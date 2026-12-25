@@ -255,7 +255,7 @@ priv fn Stage.use_tool(mut s: Stage, t: Tool, mut c: ui.Cmds<client.demo.Msg>) {
         .Stopped | .Running => {
             s.show_thread(if t is .Stopped { "studies" } else { "live" }, mut c)
             let images = if t is .Stopped { kit.images.sample_landscapes() } else { kit.images.sample_windows() }
-            s.deliver(move images, true, c.now())
+            s.deliver(images, true, c.now())
             // The strip hangs under the step that looked at the images.
             for n in s.nodes() {
                 if n.initially_open {
