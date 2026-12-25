@@ -1,0 +1,360 @@
+/// Menus and dialogs without a window: what the host is told, who gets the press, and what comes back.
+namespace ui.menu_host_tests
+
+@derive(Eq, Show)
+priv enum Msg { Row(u64), Chose(str), Click, PopUp, Files, Asked, Alert, Deleted, Bar, LongBar, Bad, Dismiss }
+
+priv struct State {
+    log: Vec<str> = []
+    text: str = "abc"
+    paths: u64 = 0
+}
+
+priv fn row_id(i: u64) -> ui.Id { ui.key("root").index(i) }
+priv const BOX: ui.Box = ui.Box { w: .Fixed(200.0), h: .Fixed(40.0) }
+
+priv fn draw(s: State, mut v: ui.View<Msg>) {
+    v.col("root", ui.Box { h: .Fill }) { mut v =>
+        for i in 0..2u64 {
+            let ring = ui.Style {}.with_menu_ring(v.menu_open(row_id(i)), ui.Color.from_rgb(0x007AFF, 1.0))
+            v.row_ix(i, ui.Box { style: v.style(ring), ..BOX }) { mut v => v.on_click(.Click) }
+            v.on_menu(.Row(i))
+        }
+        v.button_box("model", "Model", .Fixed(200.0), .Fixed(40.0), ui.StyleId.none(), .PopUp)
+        v.opens_menu(.PopUp, .PopUp)
+        v.field("draft", "Draft", s.text, ui.FieldSpec {}, |move t: str| -> Msg { .Chose(move t) })
+        // A page in a scope of its own, as the gallery has them.
+        v.scope("page", |move m: str| -> Msg { .Chose(move m) }) { mut v =>
+            v.row("inner", BOX) { mut v => v.label("Inner") }
+            v.on_menu("inner")
+        }
+    }
+}
+
+priv fn thread_menu(i: u64) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    m.item("Rename…", .Chose("rename ${i}"))
+    m.symbol("pencil")
+    m.line()
+    m.item("Archive", .Chose("archive"))
+    m.enabled(false)
+    m.menu_with("Move to Section", "folder") { mut sub => sub.item("None", .Chose("none")); sub.checked(true) }
+    m.item("Delete", .Deleted)
+    m.destructive()
+    m
+}
+
+priv fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move msg {
+        .Row(i) => cmds.context_menu(thread_menu(i))
+        .PopUp => cmds.pop_up(thread_menu(9))
+        .Chose(what) => {
+            if what == "inner" {
+                // The child's message goes through the scope's wrap on its way back.
+                cmds.scope(|move m: str| -> Msg { .Chose(move m) }) { mut c =>
+                    let m = ui.Menu.new<str>()
+                    m.item("Inner item", "from inside")
+                    c.context_menu(move m)
+                }
+            } else { s.log.push(move what) }
+        }
+        .Click => s.log.push("click")
+        .Deleted => s.log.push("deleted")
+        .Files => cmds.open_files(ui.FilePanel { folders: true, files: false }, .Asked)
+        .Asked => { s.paths = cmds.paths().len(); for p in cmds.paths() { s.log.push(p.clone()) } }
+        .Alert => {
+            let a = ui.Alert.new<Msg>("Delete?", "It’s gone for good.")
+            a.critical = true
+            a.button("Delete", .Destructive, .Deleted)
+            a.cancel("Cancel")
+            cmds.alert(move a)
+        }
+        .Bar => {
+            let m = ui.Menu.new<Msg>()
+            m.menu("File") { mut f => f.item("Open…", .Files); f.key(ui.cmd("o")) }
+            cmds.menu_bar(move m)
+        }
+        .LongBar => {
+            let m = ui.Menu.new<Msg>()
+            m.menu("File") { mut f => f.item("Delete", .Deleted); f.item("Open…", .Files); f.key(ui.cmd("o")) }
+            cmds.menu_bar(move m)
+        }
+        .Dismiss => cmds.dismiss_menu()
+        .Bad => cmds.context_menu(ui.Menu.new<Msg>())
+    }
+    move cmds
+}
+
+priv struct Desk { w: ui.Scene<Msg>, s: State = State {}, sh: ui.FakeShell = ui.FakeShell {} }
+priv fn Desk.open() -> Desk {
+    let d = Desk { w: ui.Scene.open<Msg>(64, 400.0, 300.0) }
+    d.step()
+    d
+}
+priv fn Desk.step(mut d: Desk) { let _ = d.w.step_with(d.s, mut d.sh, ui.OutlineText {}, draw) }
+priv fn Desk.host(mut d: Desk, kind: u32, mods: u32, a: i32, b: i32) {
+    let _ = ui.engine.dispatch_host_event_with(ui.engine.HostEvent { kind, mods, a, b, t_ns: 0u64 }, mut d.w, mut d.s, draw, on)
+    d.step()
+}
+priv fn Desk.right(mut d: Desk, x: i32, y: i32) { d.host(ui.engine.EV_DOWN, 1u32 << ui.engine.BUTTON_SHIFT, x * 16, y * 16) }
+priv fn Desk.send(mut d: Desk, move msg: Msg) { ui.dispatch_with(mut d.w, mut d.s, move msg, draw, on); d.step() }
+priv fn Desk.answer(mut d: Desk, kind: u32, a: i32, token: u32) { d.host(ui.engine.EV_MENU, kind, a, token.to_i32()) }
+
+test "a right click opens the menu of the row under the pointer and rings it" {
+    let d = Desk.open()
+    d.right(20, 60)
+    assert d.w.menus.owner == row_id(1)
+    assert d.w.slab.v.menu_open(row_id(1)) && !d.w.slab.v.menu_open(row_id(0))
+    assert d.w.menus.errands.len() == 1
+    let (style, pointer, wire) = match d.w.menus.errands[0] {
+        .Popup { style, pointer, wire, .. } => (style, pointer, wire.clone())
+        _ => (ui.MenuStyle.PopUp, Option<(f32, f32)>.None, std.bytes.Bytes.new())
+    }
+    assert style is .Context && pointer == .Some((20.0, 60.0))
+    assert ui.decode_menu(wire.view_of())?.len() == 7
+    d.answer(ui.engine.ANSWER_POPUP, 1, d.w.menus.popup_token)
+    assert d.s.log == ["rename 1"]
+    assert d.w.menus.owner.is_none() && !d.w.slab.v.menu_open(row_id(1))
+}
+
+test "a left click still clicks and opens no menu" {
+    let d = Desk.open()
+    d.host(ui.engine.EV_DOWN, 0u32, 20 * 16, 20 * 16)
+    d.host(ui.engine.EV_UP, 0u32, 20 * 16, 20 * 16)
+    assert d.s.log == ["click"] && d.w.menus.errands.is_empty()
+}
+
+test "a dismissed, disabled or outdated choice sends nothing" {
+    let d = Desk.open()
+    d.right(20, 20)
+    let token = d.w.menus.popup_token
+    d.answer(ui.engine.ANSWER_POPUP, 1, token + 1)
+    assert d.w.menus.popup is .Some(_)
+    d.answer(ui.engine.ANSWER_POPUP, 0, token)
+    assert d.w.menus.popup is .None && d.s.log.is_empty()
+    d.answer(ui.engine.ANSWER_POPUP, 1, token)
+    assert d.s.log.is_empty()
+    d.right(20, 20)
+    d.answer(ui.engine.ANSWER_POPUP, 2, d.w.menus.popup_token)
+    assert d.s.log.is_empty() && d.w.menus.popup is .None
+}
+
+test "one menu at a time, and none that is empty" {
+    let d = Desk.open()
+    d.send(.Bad)
+    assert d.w.menus.popup is .None && d.w.menus.owner.is_none()
+    d.right(20, 20)
+    let token = d.w.menus.popup_token
+    d.right(20, 60)
+    assert d.w.menus.popup_token == token && d.w.menus.owner == row_id(0) && d.w.menus.errands.len() == 1
+}
+
+test "the pointer is free again once a menu is open" {
+    let d = Desk.open()
+    d.right(20, 20)
+    assert d.w.eph.input_grip is .None
+    d.answer(ui.engine.ANSWER_POPUP, 0, d.w.menus.popup_token)
+    d.host(ui.engine.EV_DOWN, 0u32, 20 * 16, 20 * 16)
+    d.host(ui.engine.EV_UP, 0u32, 20 * 16, 20 * 16)
+    assert d.s.log == ["click"]
+}
+
+test "opening a menu leaves the caret where it was" {
+    let d = Desk.open()
+    d.host(ui.engine.EV_DOWN, 0u32, 30 * 16, 130 * 16)
+    d.host(ui.engine.EV_UP, 0u32, 30 * 16, 130 * 16)
+    let field = ui.key("root").child("draft")
+    assert d.w.focused() == field
+    d.right(20, 20)
+    assert d.w.focused() == field && d.w.menus.owner == row_id(0)
+}
+
+test "a pop-up button opens on the press, over itself" {
+    let d = Desk.open()
+    d.host(ui.engine.EV_DOWN, 0u32, 20 * 16, 100 * 16)
+    assert d.w.menus.owner == ui.key("root").child("model")
+    let style = match d.w.menus.errands[0] { .Popup { style, .. } => style, _ => ui.MenuStyle.Context }
+    assert style is .PopUp
+}
+
+test "the keyboard opens a menu under the control it focuses" {
+    for way in 0..3u64 {
+        let d = Desk.open()
+        d.w.input_with(mut d.s, .Focus { id: ui.key("root").child("model") }, draw, on)
+        d.step()
+        match way {
+            0 => d.host(ui.engine.EV_KEY, 2u32, ui.engine.HOST_KEY_F10, 0)
+            1 => d.host(ui.engine.EV_KEY, 0u32, ui.engine.HOST_KEY_DOWN, 0)
+            _ => d.host(ui.engine.EV_KEY, 0u32, ui.engine.HOST_KEY_SPACE, 0)
+        }
+        assert d.w.menus.owner == ui.key("root").child("model")
+        let pointer = match d.w.menus.errands[0] { .Popup { pointer, .. } => pointer, _ => Option<(f32, f32)>.Some((0.0, 0.0)) }
+        assert pointer is .None
+    }
+}
+
+priv fn key(k: ui.KeyIn, mods: ui.Mods) -> ui.InputEvent {
+    ui.InputEvent { kind: .Key { key: k, repeat: false }, x: 0.0, y: 0.0, rect: ui.Rect.zero(), mods, time_ns: 0u64 }
+}
+
+test "Shift-F10 and Control-Return ask for a row's menu" {
+    assert ui.engine.asks_for_menu(key(.F { n: 10u8 }, ui.Mods { shift: true }), false)
+    assert ui.engine.asks_for_menu(key(.Enter, ui.Mods { ctrl: true }), false)
+    assert !ui.engine.asks_for_menu(key(.F { n: 10u8 }, ui.Mods {}), false)
+    assert !ui.engine.asks_for_menu(key(.Enter, ui.Mods {}), false)
+    assert !ui.engine.asks_for_menu(key(.Down, ui.Mods {}), false)
+}
+
+test "a menu opened in a scope answers with the page's message" {
+    let d = Desk.open()
+    let r = d.w.rect_of(ui.key("root").child("page").child("inner")) ?? ui.Rect.zero()
+    assert r.w > 0.0
+    d.right(20, (r.y + 10.0).to_i32())
+    assert d.w.menus.popup is .Some(_)
+    d.answer(ui.engine.ANSWER_POPUP, 1, d.w.menus.popup_token)
+    assert d.s.log == ["from inside"]
+}
+
+test "VoiceOver's menu command opens the menu of its control" {
+    let d = Desk.open()
+    let bits = row_id(1).bits
+    d.host(ui.engine.EV_A11Y_ACTION, ui.engine.A11Y_ACT_MENU, (bits & 0xFFFF_FFFFu64).to_u32().to_i32(), (bits >> 32).to_u32().to_i32())
+    assert d.w.menus.owner == row_id(1)
+}
+
+priv fn Desk.voice(mut d: Desk, action: u32, id: ui.Id) {
+    d.host(ui.engine.EV_A11Y_ACTION, action, (id.bits & 0xFFFF_FFFFu64).to_u32().to_i32(), (id.bits >> 32).to_u32().to_i32())
+}
+
+test "VoiceOver's press opens the menu on its button, wherever the focus is" {
+    for typing in [false, true] {
+        let d = Desk.open()
+        if typing {
+            d.host(ui.engine.EV_DOWN, 0u32, 30 * 16, 130 * 16)
+            d.host(ui.engine.EV_UP, 0u32, 30 * 16, 130 * 16)
+            assert d.w.focused() == ui.key("root").child("draft")
+        }
+        let model = ui.key("root").child("model")
+        d.voice(ui.engine.A11Y_ACT_PRESS, model)
+        assert d.w.menus.owner == model
+        let pointer = match d.w.menus.errands[0] { .Popup { pointer, .. } => pointer, _ => Option<(f32, f32)>.Some((0.0, 0.0)) }
+        assert pointer is .None
+        assert d.w.menus.trigger is .None
+    }
+}
+
+test "a screen reader hears which controls open a menu" {
+    let d = Desk.open()
+    assert std.text.ends_with(d.w.a11y.speak(row_id(0)), ", has a menu")
+    assert std.text.ends_with(d.w.a11y.speak(ui.key("root").child("model")), ", pop-up")
+    assert !std.text.contains(d.w.a11y.speak(ui.key("root").child("draft")), "menu")
+}
+
+test "an alert answers with its button's message, once" {
+    let d = Desk.open()
+    d.send(.Alert)
+    let token = d.w.menus.token
+    let (kind, wire) = match d.w.menus.errands[0] { .Ask { kind, wire, .. } => (kind, wire.clone()), _ => (0u64, std.bytes.Bytes.new()) }
+    assert kind == ui.engine.ASK_ALERT && wire.view_of()[0] == 1u8 && wire.view_of()[1] == 7u8
+    d.answer(ui.engine.ANSWER_DIALOG, 1, token)
+    d.answer(ui.engine.ANSWER_DIALOG, 1, token)
+    assert d.s.log == ["deleted"] && d.w.menus.dialogs.is_empty()
+    d.send(.Alert)
+    d.answer(ui.engine.ANSWER_DIALOG, 2, d.w.menus.token)
+    assert d.s.log == ["deleted"] && d.w.menus.dialogs.is_empty()
+}
+
+test "a file panel hands its paths to one update" {
+    let d = Desk.open()
+    d.send(.Files)
+    let bytes = std.bytes.Bytes.new()
+    for p in ["/tmp/a b", "/tmp/ünï"] { bytes.push_u32_le(p.len().to_u32()); bytes.push_str(p) }
+    d.w.menus.answers = ui.engine.read_answers(bytes.view_of())
+    d.answer(ui.engine.ANSWER_DIALOG, 1, d.w.menus.token)
+    assert d.s.log == ["/tmp/a b", "/tmp/ünï"] && d.s.paths == 2
+    d.send(.Asked)
+    assert d.s.paths == 0
+}
+
+test "a damaged answer stops at the last whole path" {
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_u32_le(1u32); bytes.push_str("a"); bytes.push_u32_le(90u32); bytes.push_str("b")
+    assert ui.engine.read_answers(bytes.view_of()) == ["a"]
+}
+
+test "the menu bar answers every time" {
+    let d = Desk.open()
+    d.send(.Bar)
+    for _ in 0..2u64 { d.answer(ui.engine.ANSWER_BAR, 1, d.w.menus.bar_token) }
+    assert d.w.menus.dialogs.len() == 2
+}
+
+test "a choice from a menu bar that has changed sends nothing" {
+    let d = Desk.open()
+    d.send(.Bar)
+    let old = d.w.menus.bar_token
+    d.send(.LongBar)
+    d.answer(ui.engine.ANSWER_BAR, 1, old)
+    assert d.s.log.is_empty() && d.w.menus.dialogs.is_empty()
+    d.answer(ui.engine.ANSWER_BAR, 1, d.w.menus.bar_token)
+    assert d.s.log == ["deleted"]
+}
+
+test "the same menu bar again keeps its shortcuts" {
+    let d = Desk.open()
+    d.send(.Bar)
+    let old = d.w.menus.bar_token
+    d.send(.Bar)
+    assert d.w.menus.bar_token == old
+    d.answer(ui.engine.ANSWER_BAR, 1, old)
+    assert d.w.menus.dialogs.len() == 1
+}
+
+test "menus open at the pointer, under a control or over it" {
+    let r = ui.Rect.new(10.0, 20.0, 100.0, 28.0)
+    assert ui.menu_place(.Context, r, .Some((3.0, 4.0))) == ui.MenuPlace { x: 3.0, y: 4.0, w: 0.0, h: 0.0 }
+    assert ui.menu_place(.Context, r, .None) == ui.MenuPlace { x: 10.0, y: 48.0, w: 0.0, h: 0.0 }
+    assert ui.menu_place(.PullDown, r, .None) == ui.MenuPlace { x: 10.0, y: 52.0, w: 0.0, h: 0.0 }
+    assert ui.menu_place(.PopUp, r, .None) == ui.MenuPlace { x: 10.0, y: 20.0, w: 100.0, h: 28.0 }
+}
+
+test "everything a menu can hold survives the wire" {
+    let m = ui.Menu.new<u8>()
+    m.header("Thread")
+    m.item("Rename…", 1u8)
+    m.key(ui.cmd("r"))
+    m.symbol("pencil")
+    m.menu_with("Move", "folder") { mut sub => sub.item("None", 2u8); sub.checked(true) }
+    m.line()
+    m.standard(.Copy)
+    m.item("Delete", 3u8)
+    m.destructive()
+    m.enabled(false)
+    let back = ui.decode_menu(m.encode_bytes().view_of())?
+    assert back.view_of() == m.nodes()
+    let msgs: Vec<u8> = []
+    let choices = m.into_choices(mut msgs)
+    let offer = ui.engine.Offer<u8> { choices: move choices, msgs: move msgs }
+    assert offer.message(2u32) == .Some(2u8) && offer.message(2u32) == .Some(2u8)
+    assert offer.message(3u32) is .None && offer.message(4u32) is .None && offer.message(0u32) is .None
+}
+
+test "a cut or unknown record is refused" {
+    let m = ui.Menu.new<u8>()
+    m.item("Rename…", 1u8)
+    m.symbol("pencil")
+    m.standard(.Quit)
+    let whole = m.encode_bytes()
+    let bytes = whole.view_of()
+    let failed = 0u64
+    for n in 0..bytes.len() {
+        let ok = try { let _ = ui.decode_menu(bytes[0..n])?; true } catch { _ => false }
+        if !ok { failed += 1 }
+    }
+    // Only the empty menu and the one that ends after the item are whole.
+    assert failed == bytes.len() - 2
+    let bad = std.bytes.Bytes.new()
+    bad.push_byte(ui.MENU_WIRE_VERSION); bad.push_byte(ui.MENU_TAG_STANDARD); bad.push_byte(99u8)
+    let refused = try { let _ = ui.decode_menu(bad.view_of())?; false } catch { ui.MenuDecodeError.UnknownCommand { command } => command == 99u8, _ => false }
+    assert refused
+}

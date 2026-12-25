@@ -122,7 +122,19 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
 }
 
 - (NSAccessibilityRole)accessibilityRole {
+    if (self.isPopUpButton) return NSAccessibilityPopUpButtonRole;
+    if (self.roleRaw == UI_A11Y_ROLE_BUTTON && (self.flagsRaw & UI_A11Y_FLAG_MENU_BUTTON) != 0u) return NSAccessibilityMenuButtonRole;
     return ns_role_for(self.roleRaw);
+}
+
+- (BOOL)isPopUpButton {
+    const uint8_t both = UI_A11Y_FLAG_HAS_MENU | UI_A11Y_FLAG_MENU_BUTTON;
+    return self.roleRaw == UI_A11Y_ROLE_BUTTON && (self.flagsRaw & both) == both;
+}
+
+// The choice of a pop-up button is its value, and is its label too unless the app gave both.
+- (BOOL)labelIsChoice {
+    return self.isPopUpButton && (self.valueText.length == 0 || [self.valueText isEqualToString:self.labelText]);
 }
 
 - (NSAccessibilitySubrole)accessibilitySubrole {
@@ -157,6 +169,7 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
 }
 
 - (NSString *)accessibilityTitle {
+    if (self.labelIsChoice) return nil;
     if ((self.roleRaw == UI_A11Y_ROLE_BUTTON || self.roleRaw == UI_A11Y_ROLE_SWITCH) &&
         self.labelText.length > 0) {
         return self.labelText;
@@ -165,6 +178,7 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
 }
 
 - (id)accessibilityValue {
+    if (self.labelIsChoice) return self.labelText;
     // A check box value is always an explicit NSNumber: 0 = off, 1 = on, 2 = mixed.
     if (self.roleRaw == UI_A11Y_ROLE_SWITCH) {
         if ((self.flagsRaw & UI_A11Y_FLAG_CHECKED) != 0u) return @1;
@@ -271,6 +285,30 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
     UiA11yStore *st = self.store;
     if (!st) return NO;
     [st emitAction:UI_A11Y_ACT_PRESS nodeId:self.nodeId];
+    return YES;
+}
+
+// Whether a right click here opens a menu: this element's own, or that of one around it.
+- (BOOL)hasMenu {
+    UiA11yElement *el = self;
+    for (uint32_t depth = 0u; el && depth < A11Y_MAX_PARENT_DEPTH; depth++) {
+        if ((el.flagsRaw & UI_A11Y_FLAG_DISABLED) != 0u) return NO;
+        if ((el.flagsRaw & (UI_A11Y_FLAG_HAS_MENU | UI_A11Y_FLAG_MENU_BUTTON)) != 0u) return YES;
+        el = el.parentId != 0uLL ? el.store.byId[@(el.parentId)] : nil;
+    }
+    return NO;
+}
+
+- (BOOL)isAccessibilitySelectorAllowed:(SEL)selector {
+    if (selector == @selector(accessibilityPerformShowMenu)) return self.hasMenu;
+    return [super isAccessibilitySelectorAllowed:selector];
+}
+
+// VoiceOver's "open the shortcut menu".
+- (BOOL)accessibilityPerformShowMenu {
+    UiA11yStore *st = self.store;
+    if (!st || !self.hasMenu) return NO;
+    [st emitAction:UI_A11Y_ACT_MENU nodeId:self.nodeId];
     return YES;
 }
 

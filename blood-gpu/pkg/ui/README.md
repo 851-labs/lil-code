@@ -253,7 +253,7 @@ test "clicking Add counts up" {
 - `v.canvas` draws at most 256 strokes and 128 triangles; extras are counted in `Rec.dropped` and reported by `ui.lint_layout`. Use `v.tris` for larger triangle meshes.
 - A `v.key` shortcut takes its key before a focused text field's own editing and before Tab and Enter handling.
 - `v.key` matches modifiers exactly. On Linux and Windows, Ctrl maps to `cmd` and Super or the Windows key maps to `ctrl`.
-- On the desktop, only the left mouse button reaches your app. Right and middle clicks are not delivered.
+- On the Mac, left and right clicks reach your app, and a Control-click arrives as a right click. Middle clicks are not delivered.
 - Single-line text fields turn tabs and line breaks into spaces and drop other control characters.
 - The `frost` style works only on macOS. It needs `overlay: true` and a fill that is not fully opaque, and at most 8 frosted nodes draw per frame.
 - On Linux there is no screen reader support, no input method under Wayland, and no horizontal scrolling. Triangle edges are not antialiased.

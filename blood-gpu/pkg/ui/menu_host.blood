@@ -1,0 +1,449 @@
+/// Menus, alerts and file panels that macOS draws, described as Blood data. `on` asks for one
+/// through `ui.Cmds`, the window keeps running while it is open, and the choice comes back as a message.
+///
+///     v.row("thread", box) { mut v => … }
+///     v.on_menu(.ThreadMenu(id))                       // right click, Control-click or Shift-F10
+///     …
+///     .ThreadMenu(id) => {
+///         let m = ui.Menu.new<Msg>()
+///         m.item("Rename…", .Rename(id)); m.symbol("pencil")
+///         m.line()
+///         m.item("Delete", .Delete(id)); m.symbol("trash"); m.destructive()
+///         cmds.context_menu(move m)
+///     }
+namespace ui
+
+/// Where a menu opens.
+@derive(Copy, Eq, Show)
+pub enum MenuStyle {
+    /// At the pointer, or under the control when the keyboard asked for it.
+    Context
+    /// Under the control that opened it.
+    PullDown
+    /// Over the control that opened it, with the checked item on top of its label.
+    PopUp
+}
+
+@derive(Copy, Eq, Show)
+pub enum AlertRole {
+    /// The first button added is the default one, whatever its role.
+    Normal
+    /// Escape presses it.
+    Cancel
+    Destructive
+}
+
+/// An alert that slides out of the window.
+pub struct Alert<Msg> {
+    title: str
+    text: str
+    /// Shows the caution badge. For losing something that can't be brought back.
+    critical: bool = false
+    labels: Vec<str> = []
+    roles: Vec<ui.AlertRole> = []
+    msgs: Vec<Option<Msg>> = []
+}
+
+pub fn Alert.new<Msg>(title: str, text: str) -> ui.Alert<Msg> { ui.Alert<Msg> { title: title.clone(), text: text.clone() } }
+
+/// Adds a button that sends `msg`. The first is the default one.
+pub fn Alert.button<Msg>(mut a: ui.Alert<Msg>, label: str, role: ui.AlertRole, move msg: Msg) {
+    a.push(label, role, Option<Msg>.Some(move msg))
+}
+
+/// Adds a button that only closes the alert. Escape presses it.
+pub fn Alert.cancel<Msg>(mut a: ui.Alert<Msg>, label: str) { a.push(label, .Cancel, Option<Msg>.None) }
+
+priv fn Alert.push<Msg>(mut a: ui.Alert<Msg>, label: str, role: ui.AlertRole, move msg: Option<Msg>) {
+    a.labels.push(label.clone())
+    a.roles.push(role)
+    a.msgs.push(move msg)
+}
+
+/// What an open or save panel offers. An empty text keeps what macOS shows.
+@derive(Eq)
+pub struct FilePanel {
+    message: str = ""
+    /// The label of the default button.
+    prompt: str = ""
+    /// The folder shown first.
+    directory: str = ""
+    /// The file name a save panel suggests.
+    name: str = ""
+    /// Extensions without a dot, such as "png". Empty allows every file.
+    types: Vec<str> = []
+    files: bool = true
+    folders: bool = false
+    many: bool = false
+}
+
+/// One request from `on`: what the host needs, and what each answer sends.
+struct HostAsk { kind: ui.AskKind, wire: std.bytes.Bytes, choices: ui.engine.Choices }
+
+@derive(Copy, Eq)
+enum AskKind { Popup(ui.MenuStyle), Bar, Alert, Files, Pick(u32) }
+
+priv fn Cmds.ask_menu<Msg>(mut c: ui.Cmds<Msg>, kind: ui.AskKind, move menu: ui.Menu<Msg>) {
+    if !(kind is .Bar) && menu.is_empty() { return }
+    let wire = menu.encode_bytes()
+    let choices = menu.into_choices(mut c.ask_msgs)
+    c.asks.push(ui.HostAsk { kind, wire: move wire, choices: move choices })
+}
+
+/// Opens `menu` at the pointer. Call it for the message of `View.on_menu`.
+pub fn Cmds.context_menu<Msg>(mut c: ui.Cmds<Msg>, move menu: ui.Menu<Msg>) { c.ask_menu(.Popup(.Context), move menu) }
+
+/// Opens `menu` under the control that sent this message.
+pub fn Cmds.pull_down<Msg>(mut c: ui.Cmds<Msg>, move menu: ui.Menu<Msg>) { c.ask_menu(.Popup(.PullDown), move menu) }
+
+/// Opens `menu` over the control that sent this message, its checked item in place of the label.
+pub fn Cmds.pop_up<Msg>(mut c: ui.Cmds<Msg>, move menu: ui.Menu<Msg>) { c.ask_menu(.Popup(.PopUp), move menu) }
+
+/// Makes `menu` the app's menu bar. Every node at its top level is a submenu, the app's own first.
+/// Send it again when a title, a check mark or an enabled state changes. While a sheet is open only
+/// the standard commands work, and a shortcut pressed as the bar changes does nothing.
+pub fn Cmds.menu_bar<Msg>(mut c: ui.Cmds<Msg>, move menu: ui.Menu<Msg>) { c.ask_menu(.Bar, move menu) }
+
+/// Closes the open menu.
+pub fn Cmds.dismiss_menu<Msg>(mut c: ui.Cmds<Msg>) { c.pick_menu_item(0u32) }
+
+/// Chooses item `id` of the open menu as a click would. For scripts and tests.
+pub fn Cmds.pick_menu_item<Msg>(mut c: ui.Cmds<Msg>, id: u32) { c.asks.push(ui.HostAsk { kind: .Pick(id), wire: std.bytes.Bytes.new(), choices: ui.engine.Choices {} }) }
+
+pub fn Cmds.alert<Msg>(mut c: ui.Cmds<Msg>, move alert: ui.Alert<Msg>) {
+    let wire = ui.engine.alert_wire(alert)
+    let ui.Alert { msgs, .. } = alert
+    let live: Vec<bool> = []
+    for _ in msgs { live.push(true) }
+    let choices = ui.engine.Choices.of(1u32, live, move msgs, mut c.ask_msgs)
+    c.asks.push(ui.HostAsk { kind: .Alert, wire: move wire, choices: move choices })
+}
+
+/// Asks for files or folders to open and sends `msg` when the panel closes. While `on` handles it,
+/// `cmds.paths()` holds what was chosen, and nothing if the person cancelled.
+pub fn Cmds.open_files<Msg>(mut c: ui.Cmds<Msg>, panel: ui.FilePanel, move msg: Msg) { c.ask_files(false, panel, move msg) }
+
+/// Asks where to save a file, and answers like `Cmds.open_files`.
+pub fn Cmds.save_file<Msg>(mut c: ui.Cmds<Msg>, panel: ui.FilePanel, move msg: Msg) { c.ask_files(true, panel, move msg) }
+
+priv fn Cmds.ask_files<Msg>(mut c: ui.Cmds<Msg>, save: bool, panel: ui.FilePanel, move msg: Msg) {
+    c.ask_msgs.push(move msg)
+    c.asks.push(ui.HostAsk { kind: .Files, wire: ui.engine.files_wire(save, panel), choices: ui.engine.Choices { slots: [.Some(0u64)], sends: 1u64 } })
+}
+
+/// The paths chosen in the panel that sent the message `on` is handling.
+pub fn Cmds.paths<Msg>(c: ui.Cmds<Msg>) -> [str] { c.answers.view_of() }
+
+/// Sends `msg` when the person asks for the context menu of the node just closed: a right click, a
+/// Control-click, or Shift-F10, Control-Return or the menu key while it has the keyboard's focus. The
+/// focus stays where it was. Answer with `Cmds.context_menu`.
+pub fn View.on_menu<Msg>(mut v: ui.View<Msg>, move msg: Msg) { v.take_menu_input(.Context, move msg) }
+
+/// Makes the button just closed open a menu on the press rather than the release, and with the up and
+/// down arrows. Give the button the same `msg`, for Space and Return. `style` is the one the menu opens
+/// with, so a screen reader can say what kind of button it is.
+pub fn View.opens_menu<Msg>(mut v: ui.View<Msg>, style: ui.MenuStyle, move msg: Msg) { v.take_menu_input(style, move msg) }
+
+priv fn View.take_menu_input<Msg>(mut v: ui.View<Msg>, style: ui.MenuStyle, move msg: Msg) {
+    if !ui.engine.mark_input_last(mut v) { return }
+    let flags: u8 = match style { .Context => ui.HAS_MENU, .PullDown => ui.MENU_BUTTON, .PopUp => ui.HAS_MENU | ui.MENU_BUTTON }
+    ui.engine.insert_mark_sorted(mut v.decl, ui.engine.Mark { node: v.last_closed, flags, value_at: 0u32, value_len: 0u32 })
+    let press = !(style is .Context)
+    let .Some(ev) = ui.engine.take_input_event(mut v) else { return }
+    if ui.engine.asks_for_menu(ev, press) {
+        v.reply = .Some(move msg)
+        v.input_reply = ui.engine.INPUT_REPLY_MENU
+    } else {
+        v.input_reply = ui.engine.INPUT_REPLY_PASS
+    }
+}
+
+/// Whether the menu of node `id` is open. A row wears its ring while it is.
+@budget(max_heap_allocs: 0)
+pub fn View.menu_open<Msg>(v: ui.View<Msg>, id: ui.Id) -> bool { !id.is_none() && v.menu_owner == id }
+
+/// The line that macOS draws around a row while its context menu is open.
+pub fn Style.with_menu_ring(s: ui.Style, open: bool, accent: ui.Color) -> ui.Style {
+    if open { s.with_border(ui.MENU_RING, accent) } else { s }
+}
+pub const MENU_RING: f32 = 2.0
+
+/// Where a menu opens, in window points: its top-left corner, and for a pop-up button the least width
+/// it may have. `EV_MENU` brings the choice back.
+@derive(Copy, Eq, Show)
+struct MenuPlace { x: f32, y: f32, w: f32, h: f32 }
+
+/// The place of a menu asked for by the control at `r`. `pointer` is unset when the keyboard asked.
+fn menu_place(style: ui.MenuStyle, r: ui.Rect, pointer: Option<(f32, f32)>) -> MenuPlace {
+    match style {
+        .Context => match pointer {
+            .Some((x, y)) => MenuPlace { x, y, w: 0.0, h: 0.0 }
+            .None => MenuPlace { x: r.x, y: r.bottom(), w: 0.0, h: 0.0 }
+        }
+        .PullDown => MenuPlace { x: r.x, y: r.bottom() + PULL_DOWN_GAP, w: 0.0, h: 0.0 }
+        .PopUp => MenuPlace { x: r.x, y: r.y, w: r.w, h: r.h }
+    }
+}
+/// The Swift app opens its menus this far under a button.
+const PULL_DOWN_GAP: f32 = 4.0
+
+namespace ui.engine
+
+/// `HostEvent.mods` of `EV_MENU`: which kind of answer `a` is. `b` is the number of the request.
+pub const ANSWER_POPUP: u32 = 1u32
+pub const ANSWER_BAR: u32 = 2u32
+pub const ANSWER_DIALOG: u32 = 3u32
+
+/// Requests of `WindowHost.ask`.
+pub const ASK_BAR: u64 = 1u64
+pub const ASK_ALERT: u64 = 2u64
+pub const ASK_FILES: u64 = 3u64
+
+/// Which message each choice sends, as an index into the `sends` messages of its menu or dialog.
+/// Choice `base` is the first.
+struct Choices { base: u32 = 1u32, slots: Vec<Option<u64>> = [], sends: u64 = 0u64 }
+
+/// Moves the messages to `out`. A choice that is not `live` sends nothing.
+fn Choices.of<Msg>(base: u32, live: Vec<bool>, move msgs: Vec<Option<Msg>>, mut out: Vec<Msg>) -> Choices {
+    let slots: Vec<Option<u64>> = []
+    let sends: u64 = 0u64
+    for msg in move msgs {
+        let i = slots.len()
+        match move msg {
+            .Some(inner) => {
+                slots.push(if i < live.len() && live[i] { .Some(sends) } else { .None })
+                out.push(move inner)
+                sends += 1u64
+            }
+            .None => slots.push(.None)
+        }
+    }
+    Choices { base, slots: move slots, sends }
+}
+
+/// The choices of a menu or dialog that is open, and their messages.
+struct Offer<Msg> { choices: Choices, msgs: Vec<Msg> }
+
+/// Takes the messages of `choices` off the front of `from`.
+priv fn Offer.take<Msg>(move choices: Choices, mut from: Vec<Msg>) -> Offer<Msg> {
+    let msgs: Vec<Msg> = []
+    for _ in 0..choices.sends { match from.try_remove(0u64) { .Some(msg) => msgs.push(move msg), .None => break } }
+    Offer<Msg> { choices: move choices, msgs: move msgs }
+}
+
+fn Offer.message<Msg: std.Clone>(o: Offer<Msg>, id: u32) -> Option<Msg> {
+    if id < o.choices.base { return .None }
+    let i = (id - o.choices.base).to_u64()
+    if i >= o.choices.slots.len() { return .None }
+    let .Some(at) = o.choices.slots[i] else { return .None }
+    if at < o.msgs.len() { .Some(o.msgs[at].clone()) } else { .None }
+}
+
+/// An alert or file panel that is open.
+struct Dialog<Msg> { token: u32, files: bool, offer: Offer<Msg> }
+
+/// Something for the host, sent once the frame that shows its owner is on screen.
+enum Errand {
+    Popup { token: u32, owner: ui.Id, style: ui.MenuStyle, pointer: Option<(f32, f32)>, wire: std.bytes.Bytes }
+    Ask { kind: u64, token: u32, wire: std.bytes.Bytes }
+    Pick { id: u32 }
+}
+
+/// The menus and dialogs of one window.
+struct MenuDesk<Msg> {
+    /// The node whose menu is open.
+    owner: ui.Id = ui.Id.none()
+    /// The node that a menu press or key reached in the current input turn.
+    trigger: Option<ui.Id> = .None
+    popup: Option<ui.engine.Offer<Msg>> = .None
+    bar: Option<ui.engine.Offer<Msg>> = .None
+    dialogs: Vec<ui.engine.Dialog<Msg>> = []
+    errands: Vec<ui.engine.Errand> = []
+    token: u32 = 0u32
+    popup_token: u32 = 0u32
+    bar_token: u32 = 0u32
+    bar_wire: std.bytes.Bytes
+    answers: Vec<str> = []
+}
+
+fn MenuDesk.new<Msg>() -> MenuDesk<Msg> { MenuDesk<Msg> { bar_wire: std.bytes.Bytes.new() } }
+
+fn asks_for_menu(ev: ui.InputEvent, press: bool) -> bool {
+    match ev.kind {
+        .Down { button, .. } => button is .Right || (button is .Left && (press || ev.mods.ctrl))
+        .Key { key, repeat } => {
+            if repeat || ev.mods.cmd || ev.mods.opt { return false }
+            match key {
+                .F { n } => n == 10u8 && ev.mods.shift && !ev.mods.ctrl
+                .Enter => ev.mods.ctrl && !ev.mods.shift
+                .Down | .Up => press && !ev.mods.shift && !ev.mods.ctrl
+                _ => false
+            }
+        }
+        _ => false
+    }
+}
+
+priv fn put_menu_text(mut out: std.bytes.Bytes, text: str) {
+    out.push_u32_le(text.len().to_u32())
+    out.push_str(text)
+}
+
+/// `[critical: u8][title][text]([role: u8][label])*`, every text after its `u32` length.
+fn alert_wire<Msg>(a: ui.Alert<Msg>) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_byte(if a.critical { 1u8 } else { 0u8 })
+    put_menu_text(mut out, a.title)
+    put_menu_text(mut out, a.text)
+    let labels = a.labels.view_of()
+    let roles = a.roles.view_of()
+    for i in 0..labels.len() {
+        out.push_byte(match roles[i] { .Normal => 0u8, .Cancel => 1u8, .Destructive => 2u8 })
+        put_menu_text(mut out, labels[i])
+    }
+    out
+}
+
+/// `[flags: u8][message][prompt][directory][name][type]*`. Flags: 1 save, 2 files, 4 folders, 8 many.
+fn files_wire(save: bool, p: ui.FilePanel) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_byte((if save { 1u8 } else { 0u8 }) | (if p.files { 2u8 } else { 0u8 }) | (if p.folders { 4u8 } else { 0u8 }) | (if p.many { 8u8 } else { 0u8 }))
+    put_menu_text(mut out, p.message)
+    put_menu_text(mut out, p.prompt)
+    put_menu_text(mut out, p.directory)
+    put_menu_text(mut out, p.name)
+    for t in p.types { put_menu_text(mut out, t) }
+    out
+}
+
+/// The paths of `WindowHost.answers`, each after its `u32` length. Stops at a damaged one.
+fn read_answers(bytes: [u8]) -> Vec<str> {
+    let out: Vec<str> = []
+    let at: u64 = 0u64
+    while bytes.len() - at >= 4u64 {
+        let n = std.bytes.load_u32_le(bytes, at).to_u64()
+        at += 4u64
+        if bytes.len() - at < n { break }
+        let text = try { std.text.from_utf8_slice(bytes[at..at + n])? } catch { std.Malformed { .. } => break }
+        out.push(move text)
+        at += n
+    }
+    out
+}
+
+/// Takes the requests that `on` made. Runs before the next draw, so that draw already knows the owner.
+fn take_asks<Msg>(mut w: ui.Scene<Msg>, mut sink: ui.Cmds<Msg>) {
+    let asks = move sink.asks
+    sink.asks = []
+    let msgs = move sink.ask_msgs
+    sink.ask_msgs = []
+    sink.answers.clear()
+    for ask in move asks {
+        w.menus.token += 1u32
+        let token = w.menus.token
+        let ui.HostAsk { kind, wire, choices } = ask
+        let offer = Offer.take(move choices, mut msgs)
+        match kind {
+            .Popup(style) => {
+                // One menu at a time: a second one would close the first without an answer.
+                if w.menus.popup is .Some(_) { continue }
+                let by_pointer = w.menus.trigger is .Some(_) && w.eph.input_grip is .Some(_)
+                let owner = match w.menus.trigger { .Some(id) => id, .None => w.eph.focus }
+                w.menus.owner = owner
+                w.menus.popup_token = token
+                w.menus.popup = .Some(move offer)
+                w.menus.errands.push(.Popup { token, owner, style, pointer: if by_pointer { .Some((w.eph.pointer_x, w.eph.pointer_y)) } else { .None }, wire: move wire })
+                // The menu swallows the release, so the press ends here.
+                w.eph.input_grip = .None
+            }
+            .Bar => {
+                // The same menus again keep their number, so a shortcut on its way still counts.
+                if !(w.menus.bar is .Some(_)) || w.menus.bar_wire.view_of() != wire.view_of() {
+                    w.menus.bar_token = token
+                    w.menus.bar_wire = wire.clone()
+                }
+                w.menus.bar = .Some(move offer)
+                w.menus.errands.push(.Ask { kind: ASK_BAR, token: w.menus.bar_token, wire: move wire })
+            }
+            .Alert => {
+                w.menus.dialogs.push(Dialog<Msg> { token, files: false, offer: move offer })
+                w.menus.errands.push(.Ask { kind: ASK_ALERT, token, wire: move wire })
+            }
+            .Files => {
+                w.menus.dialogs.push(Dialog<Msg> { token, files: true, offer: move offer })
+                w.menus.errands.push(.Ask { kind: ASK_FILES, token, wire: move wire })
+            }
+            .Pick(id) => w.menus.errands.push(.Pick { id })
+        }
+    }
+    w.menus.trigger = .None
+}
+
+priv fn close_popup<Msg>(mut w: ui.Scene<Msg>) {
+    w.menus.popup = .None
+    w.menus.owner = ui.Id.none()
+    w.invalidate()
+}
+
+/// The message of an `EV_MENU`, if its menu or dialog is still open and the choice sends one.
+fn menu_answer<Msg: std.Clone>(mut w: ui.Scene<Msg>, ev: HostEvent) -> Option<Msg> {
+    let id = if ev.a > 0 { ev.a.to_u32() } else { 0u32 }
+    let token = if ev.b > 0 { ev.b.to_u32() } else { 0u32 }
+    match ev.mods {
+        ANSWER_POPUP => {
+            let .Some(m) = w.menus.popup else { return .None }
+            if token != w.menus.popup_token { return .None }
+            let msg: Option<Msg> = m.message(id)
+            close_popup(mut w)
+            msg
+        }
+        ANSWER_BAR => {
+            let .Some(m) = w.menus.bar else { return .None }
+            // Chosen in a bar that has since changed: its numbers mean other commands now.
+            if token != w.menus.bar_token { return .None }
+            m.message(id)
+        }
+        ANSWER_DIALOG => {
+            let at: Option<u64> = .None
+            for i in 0..w.menus.dialogs.len() { if w.menus.dialogs[i].token == token { at = .Some(i) } }
+            let .Some(i) = at else { return .None }
+            // A file panel answers even when it is cancelled, with no paths.
+            let msg: Option<Msg> = w.menus.dialogs[i].offer.message(if w.menus.dialogs[i].files { 1u32 } else { id })
+            let _ = w.menus.dialogs.remove(i) catch { NotFound {} => return .None }
+            msg
+        }
+        _ => .None
+    }
+}
+
+/// Fetches the paths that belong to a dialog's answer.
+fn fetch_answers<Msg>(mut w: ui.Scene<Msg>, host: u64, ev: HostEvent) needs { ui.WindowHost } {
+    w.menus.answers.clear()
+    if ev.mods != ANSWER_DIALOG || ev.b <= 0 { return }
+    let token = ev.b.to_u64()
+    let none: buf<u8> = std.buf.filled<u8>(1u64, 0u8)
+    let need = ui.WindowHost.answers(host, token, mut std.buf.slice_mut<u8>(mut none, 0u64, 0u64))
+    if need == 0u64 { return }
+    let bytes: buf<u8> = std.buf.filled<u8>(need, 0u8)
+    let got = ui.WindowHost.answers(host, token, mut std.buf.slice_mut<u8>(mut bytes, 0u64, need))
+    w.menus.answers = read_answers(std.buf.slice<u8>(bytes, 0u64, std.num.min<u64>(got, need)))
+}
+
+/// Sends what the last updates asked of the host. Runs between a frame and the next wait.
+fn run_errands<Msg>(sh: ui.Window, mut w: ui.Scene<Msg>) needs { ui.WindowHost } {
+    if w.menus.errands.is_empty() { return }
+    let host = sh.core.host_handle()
+    let errands = move w.menus.errands
+    w.menus.errands = []
+    for errand in move errands {
+        match move errand {
+            .Popup { token, owner, style, pointer, wire } => {
+                let at = ui.menu_place(style, w.rect_of(owner) ?? ui.Rect.zero(), pointer)
+                let kind: u64 = match style { .Context => 0u64, .PullDown => 1u64, .PopUp => 2u64 }
+                if ui.WindowHost.popup_menu(host, token.to_u64(), kind, at.x, at.y, at.w, at.h, wire.view_of()) == 0u64 { close_popup(mut w) }
+            }
+            .Ask { kind, token, wire } => { let _ = ui.WindowHost.ask(host, kind, token.to_u64(), wire.view_of()) }
+            .Pick { id } => { let _ = ui.WindowHost.pick_menu_item(host, id.to_u64()) }
+        }
+    }
+}

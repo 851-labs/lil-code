@@ -27,6 +27,7 @@
 #import <QuartzCore/CADisplayLink.h>
 #import <QuartzCore/CATransaction.h>
 #include <objc/runtime.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <crt_externs.h>
 #include <dispatch/dispatch.h>
 #include <fcntl.h>
@@ -38,6 +39,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <unistd.h>
 #include "ui_abi.h"
 #include "../ui_host_table.h"
@@ -216,6 +218,7 @@ typedef struct MacShell {
 static UiHostTable     g_shells = UI_HOST_TABLE_INIT;
 static UiAppDelegate  *g_app_delegate = nil;
 static NSMenu         *g_edit_menu = nil;
+static NSMenu         *g_edit_app_items = nil;  // What the app added to it (menu_mac.inc).
 static NSMenuItem     *g_close_menu_item = nil;
 static bool            g_close_menu_tabbed = false;
 static bool            g_close_menu_desired = false;
@@ -253,6 +256,16 @@ typedef struct LivePollScope {
 } LivePollScope;
 
 static _Thread_local LivePollScope tl_live_poll = { 0 };
+
+// menu_mac.inc
+static void run_appkit_pump(uint64_t wait_ms, void (^pump)(void));
+static void run_host_errands(void);
+static void run_popup(void);
+static bool menu_is_tracking(void);
+static void end_menu_tracking(void);
+static uint32_t press_mods(NSEvent *e);
+static uint32_t release_mods(NSEvent *e);
+static void push_button(uint64_t host, NSView *view, NSEvent *e, uint32_t kind);
 
 static uint64_t alloc_shell_slot(MacShell *s) {
     uint64_t handle = ui_host_table_alloc(&g_shells, s);
@@ -665,7 +678,7 @@ static void inbox_push_quit(MacShell *s) {
 static bool dispatch_live_modal_event(MacShell **sp, HostEvent ev) {
     MacShell *s = sp ? *sp : NULL;
     if (!s) return false;
-    if (tl_live_poll.active && tl_live_poll.fn && !tl_live_poll.in_callback &&
+    if (tl_live_poll.active && tl_live_poll.fn && !tl_live_poll.in_callback && !menu_is_tracking() &&
         (s->in_live_resize || tl_live_poll.in_appkit_send)) {
         uint64_t target_handle = s->handle;
         UiLiveEventFn cb = tl_live_poll.fn;
@@ -693,6 +706,8 @@ static bool dispatch_live_modal_event(MacShell **sp, HostEvent ev) {
 }
 
 static void post_wakeup_event(void) {
+    // An open menu looks at the inbox itself, and would let these pile up.
+    if ([NSThread isMainThread] && menu_is_tracking()) return;
     if (!ui_shell_wake_claim(&g_wake_pending)) return;
     dispatch_async(dispatch_get_main_queue(), ^{
         ui_shell_wake_clear(&g_wake_pending);
@@ -1400,7 +1415,7 @@ static uint32_t translate_mods(NSEventModifierFlags flags);
             NSPoint pt = [self convertPoint:e.locationInWindow fromView:nil];
             inbox_push(s, (HostEvent){
                 .kind = 4u,
-                .mods = translate_mods(e.modifierFlags),
+                .mods = press_mods(e),
                 .a = (int32_t)lround(pt.x * inv_ui * 16.0),
                 .b = (int32_t)lround(pt.y * inv_ui * 16.0),
                 .t_ns = shell_now_ns(s),
@@ -1409,6 +1424,9 @@ static uint32_t translate_mods(NSEventModifierFlags flags);
     }
     [super mouseDown:e];
 }
+
+- (void)rightMouseDown:(NSEvent *)e { push_button(self.shellHandle, self, e, 4u); }
+- (void)rightMouseUp:(NSEvent *)e { push_button(self.shellHandle, self, e, 5u); }
 
 - (void)updateTrackingAreas {
     [super updateTrackingAreas];
@@ -2024,7 +2042,7 @@ static void notify_fullscreen_transition_failed(uint64_t handle, NSWindow *windo
         if (dl) target_s = dl.targetTimestamp;
     }
     uint64_t now_ns = shell_now_ns(s);
-    bool live_modal = tl_live_poll.active && tl_live_poll.fn && !tl_live_poll.in_callback &&
+    bool live_modal = tl_live_poll.active && tl_live_poll.fn && !tl_live_poll.in_callback && !menu_is_tracking() &&
         (s->in_live_resize || tl_live_poll.in_appkit_send);
     pthread_mutex_lock(&s->mu);
     uint64_t ts = shell_display_link_ns(target_s, now_ns, s->last_tick_ns);
@@ -2187,7 +2205,7 @@ static bool event_is_close_key(NSEvent *e) {
     return e.keyCode == 13; // kVK_ANSI_W: covers non-Latin layouts where AppKit falls back to ANSI keyCode.
 }
 
-// Dispatches a Cmd key equivalent through the main menu bar, skipping the Edit submenu when a
+// Dispatches a Cmd key equivalent through the main menu bar, skipping the standard Edit items when a
 // Blood view (or an active Blood overlay) owns the key so Cmd+Z/X/C/V/A stay routed to Blood
 // fields rather than being swallowed by AppKit or an obscured hosted sibling view. When
 // `skip_close_key` is true (a Cmd chord addressed to a non-key tabbed window), skips the Window
@@ -2199,7 +2217,8 @@ static bool menu_bar_perform_key(NSEvent *e, bool skip_close_key) {
         ? g_close_menu_item.menu : nil;
     for (NSMenuItem *top in bar.itemArray) {
         NSMenu *sub = top.submenu;
-        if (!sub || sub == g_edit_menu || sub == skip_menu) continue;
+        if (sub == g_edit_menu) sub = g_edit_app_items;
+        if (!sub || sub == skip_menu) continue;
         if ([sub performKeyEquivalent:e]) return true;
     }
     return false;
@@ -2638,7 +2657,7 @@ static int32_t named_key_code(unsigned short kc) {
         case kVK_F7:  return UI_KEY_F7;
         case kVK_F8:  return UI_KEY_F8;
         case kVK_F9:  return UI_KEY_F9;
-        case kVK_F10: return UI_KEY_F10;
+        case kVK_F10: case kVK_ContextualMenu: return UI_KEY_F10;
         case kVK_F11: return UI_KEY_F11;
         case kVK_F12: return UI_KEY_F12;
         case 117: return 0xF728;
@@ -2907,7 +2926,10 @@ static uint64_t blood_ui_poll_impl(
         .in_callback = false,
     };
 
-    @autoreleasepool {
+    run_host_errands();
+    // Runs on a stack of its own, so that an open menu can hand the time back (menu_mac.inc).
+    run_appkit_pump(has_pending ? 0uLL : wait_ms, ^{ @autoreleasepool {
+        run_popup();
         NSDate *until = (has_pending || wait_ms == 0uLL)
             ? [NSDate distantPast]
             : [NSDate dateWithTimeIntervalSinceNow:(double)wait_ms / 1000.0];
@@ -2993,7 +3015,7 @@ static uint64_t blood_ui_poll_impl(
                             // forwarding to AppKit so they never leak through to occluded sibling NSViews.
                             if (dst->metal_view) {
                                 NSPoint pt = [dst->metal_view convertPoint:e.locationInWindow fromView:nil];
-                                inbox_push(dst, (HostEvent){ .kind = 4u, .mods = translate_mods(e.modifierFlags), .a = (int32_t)lround(pt.x * inv_ui * 16.0), .b = (int32_t)lround(pt.y * inv_ui * 16.0), .t_ns = ts });
+                                inbox_push(dst, (HostEvent){ .kind = 4u, .mods = press_mods(e), .a = (int32_t)lround(pt.x * inv_ui * 16.0), .b = (int32_t)lround(pt.y * inv_ui * 16.0), .t_ns = ts });
                             }
                             NSWindow *win = dst->window;
                             NSView *mv = dst->metal_view;
@@ -3020,7 +3042,7 @@ static uint64_t blood_ui_poll_impl(
                             if (dst->is_panel && !hit_sibling && dst->metal_view) {
                                 dst->pointer_on_sibling = false;
                                 NSPoint pt = [dst->metal_view convertPoint:e.locationInWindow fromView:nil];
-                                inbox_push(dst, (HostEvent){ .kind = 4u, .mods = translate_mods(e.modifierFlags), .a = (int32_t)lround(pt.x * inv_ui * 16.0), .b = (int32_t)lround(pt.y * inv_ui * 16.0), .t_ns = ts });
+                                inbox_push(dst, (HostEvent){ .kind = 4u, .mods = press_mods(e), .a = (int32_t)lround(pt.x * inv_ui * 16.0), .b = (int32_t)lround(pt.y * inv_ui * 16.0), .t_ns = ts });
                             }
                             end_shell_borrow(dst);
                             dst = NULL;
@@ -3045,7 +3067,7 @@ static uint64_t blood_ui_poll_impl(
                             // drag that ended somewhere else.
                             if (dst->metal_view) {
                                 NSPoint pt = [dst->metal_view convertPoint:e.locationInWindow fromView:nil];
-                                inbox_push(dst, (HostEvent){ .kind = 5u, .a = (int32_t)lround(pt.x * inv_ui * 16.0), .b = (int32_t)lround(pt.y * inv_ui * 16.0), .t_ns = ts });
+                                inbox_push(dst, (HostEvent){ .kind = 5u, .mods = release_mods(e), .a = (int32_t)lround(pt.x * inv_ui * 16.0), .b = (int32_t)lround(pt.y * inv_ui * 16.0), .t_ns = ts });
                                 if (!NSPointInRect(pt, dst->metal_view.bounds)) {
                                     inbox_push(dst, (HostEvent){ .kind = 3u, .a = -16, .b = -16, .t_ns = ts });
                                 } else {
@@ -3094,6 +3116,8 @@ static uint64_t blood_ui_poll_impl(
                             tl_live_poll.in_appkit_send = true;
                             [NSApp sendEvent:e];
                             tl_live_poll.in_appkit_send = false;
+                        } else if (dst->metal_view && t != NSEventTypeRightMouseDragged) {
+                            push_button(dst_handle, dst->metal_view, e, t == NSEventTypeRightMouseDown ? 4u : 5u);
                         }
                     } else if (t == NSEventTypeKeyDown && shell_key_goes_to_sibling(dst, has_sibling, overlay_active)) {
                         bool pass_close = dst->tabbed;
@@ -3111,6 +3135,7 @@ static uint64_t blood_ui_poll_impl(
                     } else if (t == NSEventTypeKeyDown) {
                         uint32_t mods = translate_mods(e.modifierFlags);
                         uint32_t key_mods = mods | (e.isARepeat ? UI_MOD_REPEAT : 0u);
+                        if (e.keyCode == kVK_ContextualMenu) key_mods |= 2u;  // Arrives as Shift-F10.
                         int32_t named = named_key_code(e.keyCode);
                         int32_t hw_kc = (int32_t)e.keyCode;
                         // A Cmd chord the menu bar owns (Quit, Enter Full Screen, Minimize, Close) runs there
@@ -3214,7 +3239,7 @@ static uint64_t blood_ui_poll_impl(
             e = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:[NSDate distantPast] inMode:NSDefaultRunLoopMode dequeue:YES];
         }
         [NSApp updateWindows];
-    }
+    } });
 
     tl_live_poll = prev_scope;
 
@@ -4851,6 +4876,7 @@ uint64_t blood_ui_close(uint64_t host) {
         // keep headless shells closeable from any thread without dispatch_sync.
         return UI_CLOSE_WRONG_THREAD;
     }
+    if ([NSThread isMainThread]) end_menu_tracking();
     (void)ui_host_table_close(&g_shells, host, wake_shell_for_close, finish_close_shell_cb);
     return 0uLL;
 }
@@ -6422,3 +6448,4 @@ uint64_t blood_ui_now_ns(void) { return any_scripted_headless() ? 0uLL : mac_mon
 
 #include "native_mac.inc"
 #include "look_mac.inc"
+#include "menu_mac.inc"
