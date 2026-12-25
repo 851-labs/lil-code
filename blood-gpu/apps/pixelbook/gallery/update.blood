@@ -32,6 +32,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             if s.widths().left == 0.0 { s.toggle_side() }
             s.give_keys(search_id(), mut cmds)
         }
+        .Tip(m) => s.tips.on(move m, mut cmds) { move m => .Tip(move m) }
         .Section(page, i, m) => s.section(page, i, move m, mut cmds)
         .First(page, i) => s.section(page, i, .First, mut cmds)
         .Open(id) => if story_called(id) is .Some(story) { s.choose(story, 0, mut cmds) }

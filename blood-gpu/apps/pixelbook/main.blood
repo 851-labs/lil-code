@@ -15,6 +15,7 @@ enum Msg {
     /// The toolbar's choice: its menu, and one of its options.
     Pick, PickAt(u64)
     Toggle(Pane), Drag(Pane, ui.DragEvent), Usual(Pane), Nudge(Pane, f32)
+    Tip(kit.TipMsg)
     Open(str), Reveal(u64), ShowPalette, Step(i64), ResetExample
     /// What the window noticed about the frame on screen.
     Seen(Seen), First(u64, u64), Follow(f32), TakeKeys
@@ -38,6 +39,7 @@ struct State {
     toc: kit.navigation.State = kit.navigation.State { name: "Table of Contents", top: CONTENTS_TOP }
     palette: kit.CommandPalette = kit.CommandPalette {}
     actions: Vec<kit.PaletteAction> = []
+    tips: kit.Tips = kit.Tips {}
     seen: Seen = Seen {}
     /// Where the keyboard was before the palette opened.
     focus: ui.Id = ui.Id.none()

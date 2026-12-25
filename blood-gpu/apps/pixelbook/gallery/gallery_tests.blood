@@ -207,7 +207,7 @@ test "a compact window shows the contents, or the sidebar in their place" {
     let d = Desk.make("transcript", 830.0)
     assert d.s.widths() == PaneWidths { left: 0.0, right: 260.0 }
     assert d.scene.focused() == contents_keys()
-    d.click("Toggle sidebar")
+    d.click(SIDEBAR_TIP)
     assert d.s.widths() == PaneWidths { left: 255.0, right: 0.0 }
     d.wait(20)
     assert d.scene.focused() == list_keys()
@@ -250,4 +250,55 @@ test "no word of the introduction stands alone on the last line" {
     assert with_company("one two three four", 0, 14) == "one two\nthree four"
     assert with_company("one two three four", 0, 8) == "one two three four"
     assert with_company("a longword", 0, 2) == "a longword"
+}
+fn Desk.tips(d: Desk) -> bool { d.s.tips.due && !d.s.tips.hushed }
+/// What the tooltip says after the pointer rests in the middle of `id`.
+fn Desk.tip_at(mut d: Desk, id: ui.Id) -> str {
+    let r = d.scene.rect_of(id) ?? ui.Rect.zero()
+    assert r.w > 0.0
+    d.send(.Move { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 })
+    d.wait(110)
+    if d.tips() { d.s.tips.text.clone() } else { "" }
+}
+test "the parts of the window have the tooltips of the Swift gallery" {
+    let d = Desk.make("divider")
+    let window = ui.key("window")
+    assert d.tip_at(window.child("bar").child("sidebar").child("at").child("button").child("on").child("touch")) == "Toggle sidebar  ⌃⌘S"
+    assert d.tip_at(window.child("side edge").child("at").child("grip")) == "Drag to resize the sidebar. Double-click to restore its width."
+    assert d.tip_at(search_id()) == "Find a component  ⌘F"
+    let own = section_id(1, 0).child("own")
+    let bar = own.child("frame").child("in").child("code").child("bar")
+    assert d.tip_at(bar.child("reset").child("at").child("button").child("touch")) == "Reset example"
+    let copy = bar.child("copy").child("at").child("button").child("touch")
+    assert d.tip_at(copy) == "Copy Swift code"
+    // Pressing hides it, and the new words don't bring it back.
+    d.click("Copy Swift code")
+    d.wait(300)
+    assert !d.tips()
+    let well = own.child("frame").child("in").child("code").child("well").child("text")
+    assert d.tip_at(well) == ""
+    d.click("Show code")
+    d.wait(60)
+    assert d.tip_at(well) == "Swift · AppKit and LilCodeUI"
+}
+test "what an example says has a tooltip for as long as it shows" {
+    let d = Desk.make("buttons")
+    d.say(.Section(d.s.page.id, 0, .Live(0, .Buttons(.Save))))
+    assert d.tip_at(section_id(1, 0).child("own").child("heading").child("said").child("at").child("t")) == d.s.page.sections[0].said
+    d.wait(100)
+    assert d.s.page.sections[0].said == "" && !d.tips()
+}
+test "the contents have their titles as tooltips, and a palette over them hides those" {
+    let d = Desk.make("markdown")
+    assert d.tip_at(d.s.toc.row_id("1")) == d.s.page.story.variants[1]
+    d.press(.Char { ch: 'k' }, COMMAND)
+    d.wait(3)
+    assert !d.tips()
+    assert d.tip_at(ui.key("window").child("bar").child("inspector").child("at").child("button").child("on").child("touch")) == "Hide Table of Contents  ⇧⌘D"
+}
+test "the stress test explains itself over the number of its streams" {
+    let d = Desk.make("transcript-stress")
+    let bar = page_view().child("page 1").child("streams")
+    assert d.tip_at(bar.child("count").child("at").child("segments")) == d.s.page.story.help
+    assert d.tip_at(bar.child("reset").child("at").child("own").child("button").child("touch")) == "Reset example"
 }

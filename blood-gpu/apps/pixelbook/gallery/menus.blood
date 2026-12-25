@@ -12,11 +12,13 @@ fn keys(s: State, mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'd' }, ui.Mods { cmd: true, shift: true }, .Toggle(.Info))
 }
 
+fn State.contents_action(s: State) -> str { if s.panes.inspector && s.page.story.has_contents() { "Hide Table of Contents" } else { "Show Table of Contents" } }
+
 /// Gives macOS the menu bar when something in it has changed.
 fn State.show_bar(mut s: State, mut cmds: ui.Cmds<Msg>) {
     let contents = !s.palette.open && s.page.story.has_contents()
     let reset = !s.palette.open && s.seen.reset is .Some(_)
-    let inspector = if s.panes.inspector && s.page.story.has_contents() { "Hide Table of Contents" } else { "Show Table of Contents" }
+    let inspector = s.contents_action()
     let now = "$inspector $contents $reset"
     if now == s.bar { return }
     s.bar = move now

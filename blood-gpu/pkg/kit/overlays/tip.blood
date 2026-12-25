@@ -48,6 +48,8 @@ pub fn tip_text(name: str, shortcut: str) -> str { if shortcut == "" { name.clon
 pub fn Tips.on<Msg>(mut s: Tips, move m: TipMsg, mut c: ui.Cmds<Msg>, send: |move TipMsg| -> Msg) {
     match move m {
         .Enter { id, text } => {
+            // Other words don't bring back the tip of a control that was pressed.
+            if s.over == id && s.hushed { s.text = move text; return }
             s = Tips { over: id, text: move text, turn: s.turn + 1 }
             c.after(std.time.millis(TIP_AFTER_MS), send(.Due(s.turn)))
         }
@@ -67,6 +69,12 @@ pub fn tip<Msg>(mut v: ui.View<Msg>, key: str, s: Tips, text: str, send: |move T
 /// Gives any control a tip, by the id that takes its clicks. One that is off has a tip as well.
 pub fn tip_for<Msg>(mut v: ui.View<Msg>, id: ui.Id, s: Tips, text: str, send: |move TipMsg| -> Msg) {
     let over = v.is_hovered(id) || v.is_hovered(id.child(REST))
+    tip_while(mut v, over, id, s, text, send)
+}
+/// The same for something with parts of its own, such as a field with a button in it.
+pub fn tip_around<Msg>(mut v: ui.View<Msg>, id: ui.Id, s: Tips, text: str, send: |move TipMsg| -> Msg) { let over = v.hover_within(id); tip_while(mut v, over, id, s, text, send) }
+
+fn tip_while<Msg>(mut v: ui.View<Msg>, over: bool, id: ui.Id, s: Tips, text: str, send: |move TipMsg| -> Msg) {
     if over && (s.over != id || s.text != text) { v.tell(send(.Enter { id, text: text.clone() })) }
     if !over && s.over == id { v.tell(send(.Leave(id))) }
     if over && s.over == id && !s.hushed && v.is_held(id) { v.tell(send(.Hush(id))) }

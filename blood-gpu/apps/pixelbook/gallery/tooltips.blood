@@ -1,0 +1,49 @@
+/// The tooltips of the window's own parts. Examples bring theirs.
+namespace pixelbook
+
+/// VoiceOver says the shortcut of this one too, as in Swift.
+const SIDEBAR_TIP: str = "Toggle sidebar  ⌃⌘S"
+const RESET_TIP: str = "Reset example"
+
+/// Says what the pointer is over. The parts are found by the keys they are drawn with.
+fn tooltips(s: State, a: Spots, mut v: ui.View<Msg>) {
+    let all: Vec<(ui.Id, str)> = []
+    let window = ui.key("window")
+    let bar = window.child("bar")
+    all.push((bar.child("sidebar").child("at").child("button").child("on").child("touch"), SIDEBAR_TIP.clone()))
+    if s.page.story.has_contents() { all.push((bar.child("inspector").child("at").child("button").child("on").child("touch"), kit.tip_text(s.contents_action(), "⇧⌘D"))) }
+    if a.left >= 0.5 { all.push((window.child("side edge").child("at").child("grip"), kit.panes.Edge.Leading.tip())) }
+    if a.right >= 0.5 { all.push((window.child("info edge").child("at").child("grip"), kit.panes.Edge.Trailing.tip())) }
+    for (id, words) in s.toc.tips(v.now_ns) { all.push((id, words.clone())) }
+    let around: Vec<(ui.Id, str)> = [(side_id().child("over").child("search").child("at").child("find"), "Find a component  ⌘F")]
+    s.page.tips(mut all, mut around)
+
+    let gone = !s.tips.over.is_none()
+    for (id, words) in all { if id == s.tips.over { gone = false }; kit.tip_for(mut v, id, s.tips, words) { move m => .Tip(move m) } }
+    for (id, words) in around { if id == s.tips.over { gone = false }; kit.tip_around(mut v, id, s.tips, words) { move m => .Tip(move m) } }
+    // What had the tip isn't there any more.
+    if gone { v.tell(.Tip(.Leave(s.tips.over))) }
+}
+
+/// The parts of a page with a tooltip. `around` is for those with parts of their own.
+priv fn Page.tips(g: Page, mut all: Vec<(ui.Id, str)>, mut around: Vec<(ui.Id, str)>) {
+    if g.story.id == STRESS {
+        let bar = page_view().child("page ${g.id}").child("streams")
+        around.push((bar.child("count").child("at").child("segments"), g.story.help.clone()))
+        all.push((bar.child("reset").child("at").child("own").child("button").child("touch"), RESET_TIP.clone()))
+    }
+    for i in 0..g.sections.len() {
+        let s = g.sections[i]
+        let own = section_id(g.id, i).child("own")
+        if s.said != "" { all.push((own.child("heading").child("said").child("at").child("t"), s.said.clone())) }
+        let resets = s.resettable() && g.story.id != STRESS
+        let .Some(c) = s.code else {
+            if resets { all.push((own.child("heading").child("reset").child("at").child("button").child("touch"), RESET_TIP.clone())) }
+            continue
+        }
+        let code = own.child("frame").child("in").child("code")
+        if resets { all.push((code.child("bar").child("reset").child("at").child("button").child("touch"), RESET_TIP.clone())) }
+        all.push((code.child("bar").child("copy").child("at").child("button").child("touch"), if c.copied { "Copied" } else { c.copy_name() }))
+        if c.open { around.push((code.child("well").child("text"), if c.source.language is .Swift { "Swift · AppKit and LilCodeUI" } else { "Markdown source" })) }
+    }
+}

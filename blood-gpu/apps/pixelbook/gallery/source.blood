@@ -24,6 +24,8 @@ priv fn Language.thing(l: Language) -> str { match l { .Swift => "Swift code", .
 
 enum CodeMsg { Toggle, Copy, Copied(u64), Text(kit.transcript.Msg) }
 
+fn Code.copy_name(c: Code) -> str { "Copy ${c.source.language.thing()}" }
+
 /// Colors for code this small: a little closer to the text's own.
 priv fn on_well(p: kit.Palette) -> kit.Palette {
     let ink = p.ink(1.0)
@@ -48,7 +50,7 @@ fn Code.draw(c: Code, title: str, w: f32, glass: u32, p: kit.Palette, mut v: ui.
     v.stack("bar", ui.Box { h: .Fixed(CODE_BAR - 1.0) }) { mut v =>
         label(mut v, "language", c.source.language.name(), inset + 2.0, 12.0, w - 110.0, ui.Font.sized(12.0, ui.FACE_MEDIUM), p.secondary)
         if resettable { put(mut v, "reset", ui.Rect.new(w - 82.0, 5.0, 34.0, 34.0), ui.Style {}) { mut v => reset_button(title, p, mut v) } }
-        let copy = "Copy ${c.source.language.thing()}"
+        let copy = c.copy_name()
         put(mut v, "copy", ui.Rect.new(w - 42.0, 5.0, 34.0, 34.0), ui.Style {}) { mut v => circle(mut v, "button", copy, if c.copied { "checkmark" } else { "doc.on.doc" }, p, .Code(.Copy)) }
     }
     v.rect("under", ui.Box { h: .Fixed(1.0), style: line })
