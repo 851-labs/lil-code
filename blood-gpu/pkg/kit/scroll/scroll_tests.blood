@@ -20,6 +20,8 @@ fn draw(a: App, mut v: ui.View<Msg>) {
         v.spacer("end", .Fill, .Fixed(170.0))
     }
 }
+enum Outer { In(Msg) }
+fn scoped(a: App, mut v: ui.View<Outer>) { v.scope("page of the app", |move m: Msg| -> Outer { .In(move m) }) { mut v => draw(a, mut v) } }
 fn on(mut a: App, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> { a.taps += 1; move c }
 
 struct Rig { app: App, w: ui.Scene<Msg>, sh: ui.FakeShell, now: u64 }
@@ -228,6 +230,28 @@ test "scrollers that always show take room, and a click can jump" {
     r.wait(3000)
     let (_, later) = r.knob()
     assert later == 1.0
+}
+
+test "content stays out from under scrollers with room of their own" {
+    let r = rig(App { axes: .Both })
+    r.w.prefer_scrollers(true, false)
+    r.wait(16)
+    assert r.w.rect_of(page()) is .Some(b) && b.w == 383.0 && b.h == 283.0
+    let i = (r.w.slab.v.decl.find(page().child("tall")) ?? 0).to_u64()
+    let clip = r.w.slab.shown.clip[i]
+    assert clip.w == 383.0 && clip.h == 283.0
+}
+
+test "scrollers take room inside a scope too" {
+    let w = ui.Scene.open<Outer>(64, 400.0, 300.0)
+    let sh = ui.FakeShell {}
+    w.prefer_scrollers(true, false)
+    for _ in 0..3 {
+        w.invalidate()
+        let _ = w.step_with(App {}, mut sh, ui.OutlineText {}, scoped)
+        let d = w.slab.v.decl
+        for i in 0..d.len() { if d.kind[i] is .Scroll { assert w.slab.shown.presented[i].w == 383.0 } }
+    }
 }
 
 test "both axes scroll with one knob each" {

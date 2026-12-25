@@ -28,7 +28,7 @@ pub const LINE: f32 = 10.0
 /// The distance over which an edge fade comes in.
 const EDGE_RAMP: f32 = 16.0
 
-/// The keys `kit.scroll.area` gives its parts, all siblings of the scroll view.
+/// The keys `kit.scroll.area` gives its parts, siblings of the box around the scroll view.
 pub const BAR_Y_KEY: str = "scroller y"
 pub const BAR_X_KEY: str = "scroller x"
 pub const EDGE_TOP_KEY: str = "scroll edge top"
@@ -146,14 +146,17 @@ fn Ephemera.drop_faded_bars(mut e: Ephemera, now: u64) {
     e.bars.truncate(kept)
 }
 
-/// The sibling of scroll node `i` that `kit.scroll.area` declared under `key`.
+/// The part `kit.scroll.area` declared under `key` for scroll node `i`. The scroll view lies in a box
+/// that keeps it clear of scrollers with room of their own, and the parts are that box's siblings.
 @budget(max_heap_allocs: 0)
 fn scroll_part(d: Decl, i: u64, key: str) -> Option<u64> {
-    let p = d.parent[i]
+    let box = d.parent[i]
+    if box == ui.NO_NODE { return .None }
+    let p = d.parent[box.to_u64()]
     if p == ui.NO_NODE || !(d.kind[p.to_u64()] is .Stack) { return .None }
     let id = d.id[p.to_u64()].child(key)
     let end = d.end[p.to_u64()].to_u64()
-    loop (j: u64 = d.end[i].to_u64()) {
+    loop (j: u64 = d.end[box.to_u64()].to_u64()) {
         if j >= end { break .None } else if d.id[j] == id { break .Some(j) } else { continue(d.end[j].to_u64()) }
     }
 }
@@ -216,8 +219,6 @@ fn place_scrollers(d: Decl, laid: Laid, eph: Ephemera, now: u64, mut shown: Show
     if !d.has_routes { return }
     for i in 0..d.len() {
         if !(d.kind[i] is .Scroll) { continue }
-        let p = d.parent[i]
-        if p == ui.NO_NODE || d.end[i] >= d.end[p.to_u64()] { continue }
         let range = laid_scroll_range(d, laid, i, d.id[i])
         let y = eph.scroll_at(d.id[i], now).x
         if scroll_part(d, i, EDGE_TOP_KEY) is .Some(j) { show_part(d, j, std.f32.smoothstep(0.0, EDGE_RAMP, y), mut shown) }

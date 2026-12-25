@@ -356,22 +356,41 @@ fn shown_zone<Msg>(w: ui.Scene<Msg>, id: ui.Id, axis: ScrollAxis) -> Option<ui.R
     .Some(w.slab.shown.presented[z])
 }
 
-/// The scroller under `(x, y)`. An overlay scroller is only there while it shows.
+/// The scroller under `(x, y)`. An overlay scroller is only there while it shows. One that always
+/// shows lies beside its view, so whatever covers the nearest point of the view covers it too.
 @budget(max_heap_allocs: 0)
 fn bar_under<Msg>(w: ui.Scene<Msg>, x: f32, y: f32) -> Option<(ui.Id, ScrollAxis)> {
     if !w.eph.legacy_bars && w.eph.bars.is_empty() { return .None }
+    let d = w.slab.v.decl
+    if w.slab.shown.id.len() < d.len() { return .None }
+    let i = d.len()
+    while i > 0 {
+        i -= 1
+        if !(d.kind[i] is .Scroll) { continue }
+        let id = d.id[i]
+        for axis in [ScrollAxis.Y, .X] {
+            let there = w.eph.legacy_bars || w.eph.bar(id, axis) is .Some(b) && b.alpha(w.now_ns) > 0.0
+            if !there { continue }
+            let .Some(z) = bar_zone(d, i, axis) else { continue }
+            let clip = w.slab.shown.clip[z]
+            if !w.slab.shown.presented[z].contains(x, y) || !(is_no_clip(clip) || clip.contains(x, y)) { continue }
+            let view = w.slab.shown.presented[i]
+            if over_view(w, id, axis, std.f32.min(x, view.x + view.w - 1.0), std.f32.min(y, view.y + view.h - 1.0)) { return .Some((id, axis)) }
+        }
+    }
+    .None
+}
+
+/// Whether a wheel at `(x, y)` could reach `id`, and it has somewhere to go along `axis`.
+@budget(max_heap_allocs: 0)
+priv fn over_view<Msg>(w: ui.Scene<Msg>, id: ui.Id, axis: ScrollAxis, x: f32, y: f32) -> bool {
     let cursor = w.pointer_routes_len()
     loop {
         let .Some((s, ix)) = w.scroll_range_below(x, y, cursor) else { break }
-        let id = ui.Id { bits: s.key }
-        for axis in [ScrollAxis.Y, .X] {
-            if (if axis is .Y { s.most } else { s.most_x }) <= 0.0 { continue }
-            let there = w.eph.legacy_bars || w.eph.bar(id, axis) is .Some(b) && b.alpha(w.now_ns) > 0.0
-            if there && shown_zone(w, id, axis) is .Some(z) && z.contains(x, y) { return .Some((id, axis)) }
-        }
+        if s.key == id.bits { return (if axis is .Y { s.most } else { s.most_x }) > 0.0 }
         cursor = ix
     }
-    .None
+    false
 }
 
 /// Widens the scroller under the pointer and lets the one it left fade. True over a scroller.

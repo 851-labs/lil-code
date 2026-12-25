@@ -1165,6 +1165,7 @@ priv fn scope_enter<Msg, Child>(mut v: ui.View<Msg>, key: str, start_open: u64, 
         vw: v.vw
         vh: v.vh
         now_ns: v.now_ns
+        scrollers_take_room: v.scrollers_take_room
         hovered: v.hovered
         reads_viewport: false
         reads_hover: false
