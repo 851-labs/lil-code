@@ -637,7 +637,7 @@ pub struct IconRun {
     /// The symbol name, file/bundle path, extension or emoji UTF-8 bytes in the frame's text.
     byte_off: u32
     byte_len: u32
-    /// The symbol size in points times 16, or 0 to size from `rect`.
+    /// The symbol size in points times 16, or 0 to size from `rect`. The top bit is `ICON_LARGE`.
     size_milli: u16
     /// Bits 0..1 `ICON_*` kind (`ICON_KIND_MASK`); bits 2..5 draw band low nibble (`ICON_BAND_LO_MASK`); bit 6 `ICON_CLIP_INDEX`; bit 7 `ICON_OVERLAY`.
     kind: u8
@@ -656,6 +656,8 @@ pub const ICON_OVERLAY: u8 = 128u8
 pub const ICON_MULTICOLOR: u8 = 8u8
 /// The ninth weight, which three bits can't hold. Multicolor symbols stop at Bold, so nothing else means this.
 pub const ICON_ULTRALIGHT: u8 = 12u8
+/// In `IconRun.size_milli`: draw the symbol at AppKit's large scale.
+pub const ICON_LARGE: u16 = 0x8000u16
 /// Masks/shifts for `IconRun` kind, weight, and split 8-bit draw band (matches `UI_ICON_*` in `ui_clips.h`).
 pub const ICON_KIND_MASK: u8 = 0x03u8
 pub const ICON_BAND_LO_SHIFT: u8 = 2u8

@@ -116,12 +116,14 @@ pub const SYMBOL_BLACK: u8 = 5u8
 pub const SYMBOL_LIGHT: u8 = 6u8
 pub const SYMBOL_THIN: u8 = 7u8
 pub const SYMBOL_ULTRALIGHT: u8 = 8u8
+/// Added to a weight: AppKit's large symbol scale, which is larger than the points say and has thinner strokes.
+pub const SYMBOL_LARGE: u8 = 16u8
 
 /// Per-node icon configuration stored in `Decl.icons`; UTF-8 symbol/path bytes live in `Decl.bytes`.
 @derive(Eq, Copy)
 pub struct IconSpec {
     kind: ui.IconKind = ui.IconKind.Symbol
-    /// One of the `ui.SYMBOL_*` weights. Multicolor symbols stop at Bold. `IconTint.Native` on `Symbol` adds `ui.ICON_MULTICOLOR`.
+    /// One of the `ui.SYMBOL_*` weights, with or without `ui.SYMBOL_LARGE`. Multicolor symbols stop at Bold. `IconTint.Native` on `Symbol` adds `ui.ICON_MULTICOLOR`.
     weight: u8 = 0u8
     /// Explicit point size (`0.0` sizes from the laid-out rect).
     pt_size: f32 = 0.0

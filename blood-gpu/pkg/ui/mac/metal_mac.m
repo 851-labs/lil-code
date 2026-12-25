@@ -4464,6 +4464,8 @@ static const AtlasEntry *lookup_or_raster_icon(
     }
 
     uint64_t key = fnv1a_icon_key(kind, key_w, key_sm, pw, ph, bytes, len);
+    const bool large = (size_milli & UI_ICON_LARGE) != 0u;
+    size_milli &= (uint16_t)~UI_ICON_LARGE;
     if (kind == UI_ICON_SYMBOL && size_milli > 0u && dst_w > 0u && dst_h > 0u && (dst_w != pw || dst_h != ph)) {
         key = (key ^ (uint64_t)dst_w) * 1099511628211uLL;
         key = (key ^ (uint64_t)dst_h) * 1099511628211uLL;
@@ -4514,7 +4516,7 @@ static const AtlasEntry *lookup_or_raster_icon(
                                          UIImageSymbolWeightSemibold, UIImageSymbolWeightBold };
         CGFloat pt = size_milli ? (CGFloat)size_milli / 16.0 : ph / m->scale * 0.82;
         UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:pt
-            weight:weights[MIN(weight & 7u, 3u)]];
+            weight:weights[MIN(weight & 7u, 3u)] scale:large ? UIImageSymbolScaleLarge : UIImageSymbolScaleMedium];
         if (icon_is_multicolor(weight)) {
             cfg = [cfg configurationByApplyingConfiguration:UIImageSymbolConfiguration.configurationPreferringMulticolor];
         }
@@ -4529,7 +4531,8 @@ static const AtlasEntry *lookup_or_raster_icon(
             const NSFontWeight weights[] = { NSFontWeightRegular, NSFontWeightMedium, NSFontWeightSemibold, NSFontWeightBold,
                                              NSFontWeightHeavy, NSFontWeightBlack, NSFontWeightLight, NSFontWeightThin, NSFontWeightUltraLight };
             NSFontWeight nw = weights[icon_symbol_weight(weight)];
-            NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration configurationWithPointSize:pt weight:nw];
+            NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration configurationWithPointSize:pt weight:nw
+                scale:large ? NSImageSymbolScaleLarge : NSImageSymbolScaleMedium];
             if (multicolor) {
                 if (@available(macOS 12.0, *)) {
                     cfg = [cfg configurationByApplyingConfiguration:[NSImageSymbolConfiguration configurationPreferringMulticolor]];

@@ -1055,8 +1055,9 @@ priv fn emit_icon(spec: ui.IconSpec, at: ui.Rect, clip: ui.Rect, ic_r: [f32; 4],
     match spec.kind {
         ui.IconKind.Prewarm => fb.icons.push(ui.engine.icon_prewarm(off, len))
         ui.IconKind.Symbol => {
-            let base_w: u8 = if spec.weight >= ui.SYMBOL_ULTRALIGHT { ui.engine.ICON_ULTRALIGHT } else { spec.weight }
-            let color_w: u8 = if spec.weight > ui.SYMBOL_BOLD { ui.SYMBOL_REGULAR } else { spec.weight }
+            let weight = spec.weight & 0x0Fu8
+            let base_w: u8 = if weight >= ui.SYMBOL_ULTRALIGHT { ui.engine.ICON_ULTRALIGHT } else { weight }
+            let color_w: u8 = if weight > ui.SYMBOL_BOLD { ui.SYMBOL_REGULAR } else { weight }
             let ir = match spec.tint {
                 ui.IconTint.Native { alpha: na } => {
                     ui.engine.icon_symbol(at, clip, off, len, spec.pt_size, color_w | ui.engine.ICON_MULTICOLOR, ov, 0u8, 0u8, 0u8, alpha_u8(na * alpha))
@@ -1069,6 +1070,7 @@ priv fn emit_icon(spec: ui.IconSpec, at: ui.Rect, clip: ui.Rect, ic_r: [f32; 4],
                     ui.engine.icon_symbol(at, clip, off, len, spec.pt_size, base_w, ov, rgba[0u64], rgba[1u64], rgba[2u64], rgba[3u64])
                 }
             }
+            if spec.weight & ui.SYMBOL_LARGE != 0u8 { ir.size_milli |= ui.engine.ICON_LARGE }
             let band = icon_band_for(mut bands, ov, at, clip, ir.rgba[3u64] > 0u8)
             fb.icons.push(apply_icon_clip(ir, clip, ic_r, mut fb).with_band(band))
         }
