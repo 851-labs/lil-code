@@ -1,0 +1,60 @@
+/// Sidebar edits that every window shows at once, while they are sent one after another.
+namespace live
+
+const REFUSED: str = "Couldn’t apply this change. Check the sidebar and try again."
+
+struct PendingEdit {
+    ticket: u64
+    window: u64
+    edit: model.SidebarEdit
+    sent: bool = false
+    /// The server took it. The next snapshot has it.
+    done: bool = false
+}
+
+/// The server's layout with the edits it hasn't confirmed.
+fn Desk.project_edits(d: Desk, mut state: model.ConnectedState) {
+    let .Some(directory) = state.directory.clone() else { return }
+    for e in d.edits { let _ = directory.apply(e.edit) }
+    if !state.selected.is_empty() && !state.browsing && directory.entry(state.selected) is .Some(entry) && entry.archived { state.show_archived_conversation() }
+    state.directory = .Some(move directory)
+}
+
+fn Desk.organize(mut d: Desk, window: u64, edit: model.SidebarEdit) -> Handled {
+    let state = model.ConnectedState { directory: .Some(d.view.directory()) }
+    d.project_edits(mut state)
+    let fits = d.view.phase is .Ready && state.directory is .Some(shown) && {
+        let next = shown.clone()
+        next.apply(edit)
+    }
+    if !fits { return Handled { deliveries: [.Notice { window, text: REFUSED }] } }
+    d.edits.push(PendingEdit { ticket: d.next(), window, edit: edit.clone() })
+    Handled { deliveries: [.Everyone], errands: d.send_edit() }
+}
+
+/// One at a time, because a later edit may need the ID of a section that an earlier one makes.
+priv fn Desk.send_edit(mut d: Desk) -> Vec<Errand> {
+    let i = d.edits.find_index({ e => !e.done }) ?? return []
+    if d.edits[i].sent { return [] }
+    d.edits[i].sent = true
+    [.Send(.Arrange { ticket: d.edits[i].ticket, edit: d.edits[i].edit.clone() })]
+}
+
+/// A refused edit disappears from every window. What the server did decide comes with the refresh.
+fn Desk.arranged(mut d: Desk, ticket: u64, section: str, ok: bool) -> (Vec<Delivery>, Vec<Errand>) {
+    let i = d.edits.find_index({ e => e.ticket == ticket }) ?? return ([], [])
+    let window = d.edits[i].window
+    let edit = d.edits[i].edit.clone()
+    if !ok {
+        let _ = d.edits.try_remove(i)
+    } else {
+        d.edits[i].done = true
+        if edit is .Create { id: temporary, name } && !section.is_empty() {
+            d.edits[i].edit = .Create { id: section.clone(), name: name.clone() }
+            for later in mut d.edits { if !later.sent { later.edit = later.edit.resolving(temporary, section) } }
+        }
+    }
+    let errands = d.send_edit()
+    errands.push(.Refresh)
+    (if ok { [.Everyone] } else { [.Everyone, .Notice { window, text: REFUSED }] }, errands)
+}

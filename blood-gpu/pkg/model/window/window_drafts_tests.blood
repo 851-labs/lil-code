@@ -1,0 +1,100 @@
+namespace model
+
+priv fn editor(move value: SavedWindow) -> WindowDrafts { WindowDrafts { value: move value, persistent: true } }
+/// The one save among `effects`, as its fresh text and whether it flushes.
+priv fn saving(effects: Vec<Effect>) -> str {
+    if effects.len() != 1 { return "${effects.len()} effects" }
+    match effects[0] {
+        .SaveSoon { revision } => "wait $revision"
+        .Save { window, flush } => if flush { "flush ${window.fresh.text}" } else { "save ${window.fresh.text}" }
+        _ => "another effect"
+    }
+}
+
+test "permissions and selection are checked before the editor changes" {
+    let d = editor(SavedWindow {})
+    let worktree = Input { text: "Review", worktree: true, access: .Ask }
+    assert !d.edit(worktree, "", Grant { approvals: true })
+    assert !d.edit(worktree, "", Grant { project: true })
+    assert !d.edit(worktree, "other", Grant { project: true, approvals: true })
+    assert !d.edit(Input { worktree: true }, "", Grant { project: true, approvals: true })
+    assert d.revision == 0
+    assert d.edit(worktree, "", Grant { project: true, approvals: true })
+    d.select("reply")
+    assert d.edit(Input { worktree: true, access: .Ask }, "reply", Grant { project: true, approvals: true })
+    d.select("")
+    // Access without text doesn't outlive its composer.
+    assert d.input("reply").access == Access.None
+    assert d.input("").input() == worktree
+}
+
+test "a retry and a late receipt touch only the draft they belong to" {
+    let d = editor(SavedWindow { fresh: SavedDraft { text: "café", access: .ReadOnly } })
+    let .Some(first) = d.begin_submission("", "old", "") else { fail NotFound {} }
+    d.edit_while_connecting("Must not replace a pending request")
+    let .Some(retry) = d.begin_submission("", "new", "") else { fail NotFound {} }
+    assert retry == first
+    assert first.request is .Some(r) && r.model == "old"
+    // The same letters in other bytes are another message.
+    let next = Input { text: "cafe\u{301}", ..first.input() }
+    assert d.edit(next, "", Grant { project: true })
+    assert d.value.fresh.request.is_none()
+    assert !d.acknowledge(first, "")
+    assert !d.reject_stale(first, "")
+    assert d.value.fresh.text == next.text
+}
+
+test "a retry keeps the original turn and a conflict needs new consent" {
+    let threads: Map<str, SavedDraft> = Map.new()
+    threads.insert("t", SavedDraft { text: "Review", access: .Ask })
+    let d = editor(SavedWindow { selected: "t", threads: move threads })
+    let .Some(original) = d.begin_submission("t", "ignored", "a") else { fail NotFound {} }
+    let .Some(retry) = d.begin_submission("t", "ignored", "b") else { fail NotFound {} }
+    assert original == retry
+    assert retry.request is .Some(r) && r.head_turn_id == "a" && r.model == ""
+    assert d.reject_stale(original, "t")
+    let review = d.input("t")
+    assert review == SavedDraft { text: "Review" }
+    let .Some(replacement) = d.begin_submission("t", "ignored", "b") else { fail NotFound {} }
+    assert replacement.request != original.request
+    d.select("")
+    d.edit_while_connecting("Keep this")
+    assert d.acknowledge(replacement, "t")
+    assert !d.value.threads.contains("t")
+    assert d.value.fresh.text == "Keep this"
+}
+
+test "a flush waits for the save before it" {
+    let d = editor(SavedWindow {})
+    d.edit_while_connecting("first")
+    assert saving(d.save_soon()) == "wait 1"
+    assert saving(d.save_due(1)) == "save first"
+    d.edit_while_connecting("last")
+    assert d.flush().is_empty()
+    assert saving(d.saved(true)) == "flush last"
+    assert d.saved(true).is_empty()
+    assert !d.busy()
+}
+
+test "an outdated wait saves nothing and samples never save" {
+    let d = editor(SavedWindow {})
+    d.edit_while_connecting("a")
+    d.edit_while_connecting("ab")
+    assert d.save_due(1).is_empty()
+    assert saving(d.save_due(2)) == "save ab"
+    let sample = WindowDrafts {}
+    sample.edit_while_connecting("a")
+    assert sample.save_soon().is_empty() && sample.flush().is_empty()
+}
+
+test "the next save recovers from a failed one" {
+    let d = editor(SavedWindow {})
+    d.edit_while_connecting("first")
+    let _ = d.save_due(1)
+    let _ = d.saved(false)
+    assert d.problem
+    d.edit_while_connecting("second")
+    let _ = d.save_due(2)
+    let _ = d.saved(true)
+    assert !d.problem
+}

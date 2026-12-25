@@ -1,0 +1,144 @@
+/// The server's replies, as far as this client reads them. Unknown fields are skipped, and an
+/// unknown status or access stays unknown: it never counts as finished or allowed.
+namespace live
+
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct ThreadRecord {
+    pub thread_id: str
+    pub project_id: Option<str>
+    pub owner_id: str
+    pub title: str
+    pub agent: str
+    pub account_id: Option<str>
+    pub model: Option<str>
+    pub location: ThreadLocation
+    pub access: str
+    pub turn_id: str
+    pub status: str
+    pub updated_at: u64
+    pub pinned: bool = false
+    pub archived: bool = false
+    /// The checkout, only while the server considers it active.
+    pub path: Option<str>
+    /// JSON of where it came from, or `null`.
+    @std.Json(raw: true) pub imported: str = "null"
+}
+@derive(std.Json, Eq)
+pub struct ThreadLocation { pub kind: str, @std.Json(omit_empty: true) pub base: Option<str> }
+
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct TurnRecord { pub thread_id: str, pub owner_id: str, pub turn_id: str, pub access: str, pub status: str }
+
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct ItemRecord { pub turn_id: str, pub item_id: str, pub role: str, pub text: str, pub attachments: Vec<AttachmentRecord> = [] }
+@derive(std.Json, Eq)
+pub struct AttachmentRecord { pub name: str }
+
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct ApprovalRecord {
+    pub thread_id: str
+    pub turn_id: str
+    pub approval_id: str
+    pub agent: str
+    pub cwd: str
+    /// The exact JSON of what the agent wants to do.
+    @std.Json(raw: true) pub action: str
+    pub scope: str
+    pub choices: Vec<str>
+    pub expires_at: u64
+}
+
+/// One page of a conversation, and what holds for all of it.
+@derive(std.Json, Eq)
+pub struct Transcript {
+    @std.Json(rename: "seq") pub sequence: i64
+    pub thread: ThreadRecord
+    pub turns: Vec<TurnRecord>
+    pub items: Vec<ItemRecord>
+    pub pending: Vec<ApprovalRecord>
+    /// Where the next older page ends. Nothing when this is the beginning.
+    pub before: Option<u64>
+}
+
+/// What the agent wants to know. Only the device that runs the turn has it.
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct QuestionRecord { pub thread_id: str, pub turn_id: str, pub question_id: str, pub fields: Vec<FieldRecord>, pub expires_at: u64 }
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct FieldRecord { pub field_id: str, pub header: str, pub question: str, pub options: Vec<OptionRecord>, pub allow_text: bool }
+@derive(std.Json, Eq)
+pub struct OptionRecord { pub label: str, pub description: str }
+
+/// The files a turn changed, as the server saved them when it ended.
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct PatchRecord {
+    pub thread_id: str
+    pub turn_id: str
+    pub owner_id: str
+    pub files: Vec<FilePatch>
+    /// Files that already had changes when the turn began and that it changed again.
+    pub preexisting: Vec<str>
+    /// Protected files were left out.
+    pub omitted: bool = false
+    /// False says that there is no review. It never means that nothing changed.
+    pub available: bool
+}
+@derive(std.Json, Eq)
+pub struct FilePatch { pub path: str, pub status: str, pub patch: str, pub truncated: bool }
+
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct ProjectRecord { pub project_id: str, pub name: str, pub path: Option<str>, pub trusted: bool }
+
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct AccountRecord { pub account_id: str, pub name: str, pub agent: str, pub provider: str, pub auth: str, pub credential_status: str }
+
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct SidebarRecord { pub group_by: str, pub pinned_thread_ids: Vec<str>, pub sections: Vec<SectionRecord> }
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct SectionRecord { pub section_id: str, pub name: str, pub thread_ids: Vec<str> }
+
+/// A provider's program as the server was started with it.
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct AgentRecord { pub agent: str, pub available: bool, pub requires_account: bool }
+
+/// What this app's token may do, as the server sees it.
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct ClientRecord { pub client_id: str, pub scopes: Vec<str>, pub project_id: Option<str>, pub account_id: Option<str> }
+
+@derive(Copy, Eq, Show)
+pub enum Status { Running, Waiting, Stopping, Completed, Failed, Cancelled, Interrupted, Unknown }
+
+fn status_of(name: str) -> Status {
+    match name {
+        "running" => .Running
+        "waiting" => .Waiting
+        "stopping" => .Stopping
+        "completed" => .Completed
+        "failed" => .Failed
+        "cancelled" => .Cancelled
+        "interrupted" => .Interrupted
+        _ => .Unknown
+    }
+}
+pub fn ThreadRecord.state(t: ThreadRecord) -> Status { status_of(t.status) }
+pub fn TurnRecord.state(t: TurnRecord) -> Status { status_of(t.status) }
+
+/// A turn may be going on. A status this build doesn't know could be one of them.
+pub fn ThreadRecord.is_active(t: ThreadRecord) -> bool { t.state() is .Running | .Waiting | .Stopping | .Unknown }
+
+/// The same conversation with the same owner, account and agent.
+fn ThreadRecord.is_same(a: ThreadRecord, b: ThreadRecord) -> bool {
+    a.thread_id == b.thread_id && a.project_id == b.project_id && a.owner_id == b.owner_id && a.account_id == b.account_id && a.agent == b.agent
+}

@@ -1,0 +1,75 @@
+namespace live
+
+/// Answers one connection, whose request ends with `end`, with fixed bytes. Returns the request.
+fn answer_once(listener: std.os.Fd, end: str, reply: str) -> str needs { std.sys.Net } fails { std.sys.IoError } {
+    let socket = std.sys.Net.accept(listener)?
+    defer std.sys.Net.close(move socket) ?? ()
+    let seen = std.bytes.Bytes.new()
+    while !(seen.to_str() ?? "").contains(end) {
+        if std.sys.Net.recv_upto(socket, mut seen, 4096)? == 0 { break }
+    }
+    std.sys.Net.send(socket, std.bytes.of_str(reply))?
+    seen.to_str() ?? ""
+}
+
+/// One call against a server that sends `reply`: the result and the request as it arrived.
+priv fn exchange(reply: str) -> (Result<str, Failure>, str) needs { Web, std.tasks.Tasks } fails { Failure, std.sys.IoError } {
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+    defer std.sys.Net.close(move listener) ?? ()
+    let c = Client.new("http://127.0.0.1:${std.sys.Net.local_port(listener)?}", "secret-token")?
+    scope {
+        let server = fork { answer_once(listener, "\"end\"}", reply) ?? "" }
+        let result = try c.call("thread.list", "{\"last\":\"end\"}")
+        (result, std.tasks.Task.join_ok(move server))
+    }
+}
+
+/// A port nobody listens on any more.
+priv fn closed_port() -> u16 needs { std.sys.Net } fails { std.sys.IoError } {
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+    defer std.sys.Net.close(move listener) ?? ()
+    std.sys.Net.local_port(listener)?
+}
+fn http_reply(status: str, body: str) -> str { "HTTP/1.1 $status\r\nContent-Type: application/json\r\nContent-Length: ${body.len()}\r\n\r\n$body" }
+
+test "a call sends the token and the exact body" {
+    provide { std.sys.Host, std.tasks.PoolTasks, http.TlsNone } {
+        let (result, seen) = exchange(http_reply("200 OK", "{\"threads\":[]}"))?
+        assert result is .Ok(text) && text == "{\"threads\":[]}"
+        assert seen.starts_with("POST /v1/thread.list HTTP/1.1\r\n")
+        assert seen.contains("Bearer secret-token\r\n") && seen.ends_with("\r\n\r\n{\"last\":\"end\"}")
+    }
+}
+
+test "only a clean error envelope is shown" {
+    provide { std.sys.Host, std.tasks.PoolTasks, http.TlsNone } {
+        let stale = exchange(http_reply("409 Conflict", "{\"error\":{\"code\":\"stale_turn\",\"message\":\"Newer\"}}"))?.0
+        assert stale is .Err(f) && f == .Rejected { status: 409, code: "stale_turn", message: "Newer" }
+        let echo = exchange(http_reply("400 Bad Request", "{\"error\":{\"code\":\"bad\",\"message\":\"no secret-token\"}}"))?.0
+        assert echo is .Err(f) && f == .Unreadable
+        let page = exchange(http_reply("502 Bad Gateway", "<html>"))?.0
+        assert page is .Err(f) && f == .Unreadable
+        let refused = exchange(http_reply("401 Unauthorized", "<html>"))?.0
+        assert refused is .Err(f) && f.denied()
+        let moved = exchange("HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/\r\nContent-Length: 0\r\n\r\n")?.0
+        assert moved is .Err(f) && f == .Unreadable
+    }
+}
+
+test "a lost reply is uncertain, a refused connection is not" {
+    provide { std.sys.Host, std.tasks.PoolTasks, http.TlsNone } {
+        let cut = exchange("HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\n{\"thr")?.0
+        assert cut is .Err(f) && f == .Unconfirmed
+        let silent = exchange("")?.0
+        assert silent is .Err(f) && f == .Unconfirmed
+        let gone = try Client.new("http://127.0.0.1:${closed_port()?}", "t")?.call("thread.list", "{}")
+        assert gone is .Err(f) && f == .Offline
+    }
+}
+
+test "a client accepts only a loopback address and a printable token" {
+    assert (try Client.new("http://example.com:80", "t")) is .Err(_)
+    assert (try Client.new("http://127.0.0.1:0", "t")) is .Err(_)
+    assert (try Client.new("http://127.0.0.1:80", "a b")) is .Err(_)
+    assert (try Client.new("http://127.0.0.1:80", "")) is .Err(_)
+}

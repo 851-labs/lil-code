@@ -1,0 +1,105 @@
+/// The part of Metal that draws one full-screen triangle.
+namespace mac
+
+@derive(Copy) @repr(C) pub struct MTLRegion { pub x: u64, pub y: u64, pub z: u64, pub width: u64, pub height: u64, pub depth: u64 }
+
+pub const MTLPixelFormatBGRA8Unorm: u64 = 80
+pub const MTLLoadActionDontCare: u64 = 0
+pub const MTLStoreActionStore: u64 = 1
+pub const MTLTextureUsageRenderTarget: u64 = 4
+pub const MTLStorageModeShared: u64 = 0
+pub const MTLPrimitiveTypeTriangle: u64 = 3
+pub const MTLCommandBufferStatusCompleted: u64 = 4
+
+/// Metal's objects are protocols, which the generated bindings leave out. `MTLDevice`, `MTLTexture` and
+/// `CAMetalDrawable` are named there, because a layer has them too.
+@derive(Copy) pub struct MTLLibrary {}
+@derive(Copy) pub struct MTLFunction {}
+@derive(Copy) pub struct MTLCommandQueue {}
+@derive(Copy) pub struct MTLCommandBuffer {}
+@derive(Copy) pub struct MTLRenderCommandEncoder {}
+@derive(Copy) pub struct MTLRenderPipelineState {}
+@derive(Copy) pub struct MTLRenderPipelineDescriptor {}
+@derive(Copy) pub struct MTLTextureDescriptor {}
+@derive(Copy) pub struct MTLRenderPassDescriptor {}
+/// A color attachment of a pipeline, which has a pixel format.
+@derive(Copy) pub struct MTLPipelineColor {}
+/// A color attachment of a pass, which has a texture and what to do with it.
+@derive(Copy) pub struct MTLPassColor {}
+
+/// Methods that start with `new` return an object that the caller owns: pass it to `mac.handed_over`.
+pub extern service Metal {
+    fn new_device() -> Option<Of<MTLDevice>> = "MTLCreateSystemDefaultDevice"
+    @objc("newCommandQueue") fn new_command_queue(device: Of<MTLDevice>) -> Option<Of<MTLCommandQueue>>
+    @objc("newLibraryWithSource:options:error:") fn new_library(device: Of<MTLDevice>, source: Of<NSString>, options: Option<Of<Any>>, error: u64) -> Option<Of<MTLLibrary>>
+    @objc("newFunctionWithName:") fn new_function(library: Of<MTLLibrary>, name: Of<NSString>) -> Option<Of<MTLFunction>>
+    @objc("newRenderPipelineStateWithDescriptor:error:") fn new_pipeline(device: Of<MTLDevice>, descriptor: Of<MTLRenderPipelineDescriptor>, error: u64) -> Option<Of<MTLRenderPipelineState>>
+    @objc("newTextureWithDescriptor:") fn new_texture(device: Of<MTLDevice>, descriptor: Of<MTLTextureDescriptor>) -> Option<Of<MTLTexture>>
+
+    @objc_class("MTLRenderPipelineDescriptor") priv fn pipeline_descriptor() -> Obj
+    @objc("setVertexFunction:") fn set_vertex_function(descriptor: Of<MTLRenderPipelineDescriptor>, function: Option<Of<MTLFunction>>)
+    @objc("setFragmentFunction:") fn set_fragment_function(descriptor: Of<MTLRenderPipelineDescriptor>, function: Option<Of<MTLFunction>>)
+    @objc("colorAttachments") priv fn color_attachments(descriptor: Obj) -> Obj
+    @objc("objectAtIndexedSubscript:") priv fn attachment(attachments: Obj, index: u64) -> Obj
+    @objc("setPixelFormat:") fn set_pixel_format(color: Of<MTLPipelineColor>, format: u64)
+
+    @objc_class("MTLTextureDescriptor") priv fn texture_descriptor() -> Obj
+    @objc("texture2DDescriptorWithPixelFormat:width:height:mipmapped:") priv fn texture_2d(class: Obj, format: u64, width: u64, height: u64, mipmapped: bool) -> Obj
+    @objc("setUsage:") fn set_usage(descriptor: Of<MTLTextureDescriptor>, usage: u64)
+    @objc("setStorageMode:") fn set_storage_mode(descriptor: Of<MTLTextureDescriptor>, mode: u64)
+    @objc("width") fn width(texture: Of<MTLTexture>) -> u64
+    @objc("height") fn height(texture: Of<MTLTexture>) -> u64
+    @objc("getBytes:bytesPerRow:fromRegion:mipmapLevel:") priv fn read_pixels(texture: Obj, into: u64, row_bytes: u64, move area: MTLRegion, level: u64)
+
+    @objc_class("MTLRenderPassDescriptor") priv fn pass_descriptor() -> Obj
+    @objc("renderPassDescriptor") priv fn render_pass(class: Obj) -> Obj
+    @objc("setTexture:") fn set_texture(color: Of<MTLPassColor>, texture: Of<MTLTexture>)
+    @objc("setLoadAction:") fn set_load_action(color: Of<MTLPassColor>, action: u64)
+    @objc("setStoreAction:") fn set_store_action(color: Of<MTLPassColor>, action: u64)
+
+    @objc("commandBuffer") fn command_buffer(queue: Of<MTLCommandQueue>) -> Option<Of<MTLCommandBuffer>>
+    @objc("renderCommandEncoderWithDescriptor:") fn encoder(command: Of<MTLCommandBuffer>, pass: Of<MTLRenderPassDescriptor>) -> Option<Of<MTLRenderCommandEncoder>>
+    @objc("setRenderPipelineState:") fn set_pipeline(encoder: Of<MTLRenderCommandEncoder>, pipeline: Of<MTLRenderPipelineState>)
+    @objc("setFragmentBytes:length:atIndex:") fn set_fragment_floats(encoder: Of<MTLRenderCommandEncoder>, @ptr values: [f32], length: u64, index: u64)
+    @objc("drawPrimitives:vertexStart:vertexCount:") fn draw(encoder: Of<MTLRenderCommandEncoder>, primitive: u64, start: u64, count: u64)
+    @objc("endEncoding") fn end_encoding(encoder: Of<MTLRenderCommandEncoder>)
+
+    @objc("texture") fn drawable_texture(drawable: Of<CAMetalDrawable>) -> Of<MTLTexture>
+    @objc("presentDrawable:") fn present(command: Of<MTLCommandBuffer>, drawable: Of<CAMetalDrawable>)
+    @objc("addCompletedHandler:") priv fn on_completed(command: Obj, b: Obj)
+    @objc("commit") fn commit(command: Of<MTLCommandBuffer>)
+    @objc("waitUntilCompleted") fn wait(command: Of<MTLCommandBuffer>)
+    @objc("status") fn status(command: Of<MTLCommandBuffer>) -> u64
+}
+
+/// Gives an object that a `new…` method returned to the autorelease pool.
+pub fn handed_over<C>(made: Option<Of<C>>) -> Option<Of<C>> needs { UI } { match made { .Some(o) => .Some(typed<C>(Kit.autorelease(o.obj()))), .None => .None } }
+
+pub fn MTLRenderPipelineDescriptor.make() -> Of<MTLRenderPipelineDescriptor> needs { UI } { typed(Kit.autorelease(Kit.init(Kit.alloc(Metal.pipeline_descriptor())))) }
+pub fn MTLRenderPipelineDescriptor.color(d: Of<MTLRenderPipelineDescriptor>) -> Of<MTLPipelineColor> needs { UI } { typed(Metal.attachment(Metal.color_attachments(d.obj()), 0)) }
+pub fn MTLRenderPassDescriptor.make() -> Of<MTLRenderPassDescriptor> needs { UI } { typed(Metal.render_pass(Metal.pass_descriptor())) }
+pub fn MTLRenderPassDescriptor.color(d: Of<MTLRenderPassDescriptor>) -> Of<MTLPassColor> needs { UI } { typed(Metal.attachment(Metal.color_attachments(d.obj()), 0)) }
+pub fn MTLTextureDescriptor.flat(format: u64, width: u64, height: u64) -> Of<MTLTextureDescriptor> needs { UI } { typed(Metal.texture_2d(Metal.texture_descriptor(), format, width, height, false)) }
+
+/// Runs `b` once the graphics processor is done with `command`, on one of Metal's threads.
+pub fn after_command(command: Of<MTLCommandBuffer>, move b: objc.ObjcBlock<fn() -> ()>) needs { UI } {
+    let block = block_object(move b)
+    Metal.on_completed(command.obj(), block)
+    Kit.release(block)
+}
+/// An image of a finished texture with four bytes for each pixel, blue first.
+pub fn texture_image(texture: Of<MTLTexture>) -> Option<Of<CGImage>> needs { UI } {
+    let (width, height) = (Metal.width(texture), Metal.height(texture))
+    let row = width * 4
+    let .Some(pixels) = NSMutableData.data_with_length(row * height) else { return .None }
+    Metal.read_pixels(texture.obj(), Kit.mutable_bytes(pixels.obj()), row, MTLRegion { x: 0, y: 0, z: 0, width, height, depth: 1 }, 0)
+    let .Some(provider) = Kit.data_provider(pixels.obj()) else { return .None }
+    let _ = Kit.autorelease(provider)
+    let .Some(space) = NSColorSpace.s_rgb_color_space().cg_color_space() else { return .None }
+    let format = kCGImageAlphaPremultipliedFirst.raw() | kCGBitmapByteOrder32Little.raw()
+    handed_over(typed_maybe<CGImage>(Kit.image_create(width, height, 8, 32, row, space.obj(), format, provider, 0, true, kCGRenderingIntentDefault.raw())))
+}
+/// A gradient with a stop for each color.
+pub fn gradient(colors: Vec<Of<NSColor>>, stops: [f64], space: Of<NSColorSpace>) -> Option<Of<NSGradient>> needs { UI } {
+    handed_over(typed_maybe<NSGradient>(Kit.init_gradient(Kit.alloc(Kit.c_NSGradient()), array(colors).obj(), stops, space.obj())))
+}

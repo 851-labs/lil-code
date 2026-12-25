@@ -1,0 +1,95 @@
+/// One authenticated session with one server on this computer. It follows no redirect, uses no
+/// proxy and never repeats a request by itself.
+namespace live
+
+pub struct Client { pub port: u16, priv token: str }
+
+/// What it takes to reach the server. Provide `http.TlsNone` with it: everything is loopback.
+pub bundle Web = { http.Tls, std.sys.Net, std.sys.Poll, std.sys.Clock }
+
+const REPLY_LIMIT: u64 = 67_108_864
+const REJECTION_LIMIT: u64 = 8192
+const CONNECT_SECONDS: i64 = 3
+
+pub fn Client.new(url: str, token: str) -> Client fails { Failure } {
+    let port = loopback_port(url)?
+    if !is_token(token) { fail .Invalid("That token isn’t valid.") }
+    Client { port, token: token.clone() }
+}
+
+/// Calls one method with exactly `body` and returns the reply's JSON.
+pub fn Client.call(c: Client, method: str, body: str) -> str needs { Web } fails { Failure } {
+    if !is_method(method) { fail .Invalid("That method name isn’t valid.") }
+    let request = http.ClientRequest.post(c.url(method))
+        .with_timeout(http.ClientTimeout { headers_ms: 60_000, total_ms: 60_000, idle_ms: 60_000 })
+        .with_json_body(body)
+    let reply = c.open(move request, "application/json")?
+    defer http.HttpStream.close(move reply)
+    let text = c.reply_text(mut reply)?
+    if reply.status() != 200 { fail c.rejection(reply.status(), text) }
+    text
+}
+
+/// Opens the stream of refresh hints. It lives until the server or this app ends it.
+fn Client.subscribe(c: Client) -> http.HttpStream from {} needs { Web } fails { Failure } {
+    let request = http.ClientRequest.get(c.url("events"))
+        .with_timeout(http.ClientTimeout { headers_ms: 10_000, total_ms: 0, idle_ms: 0 })
+    let reply = c.open(move request, "text/event-stream")?
+    if reply.status() == 200 && (reply.header("content-type") ?? "").starts_with("text/event-stream") { return reply }
+    defer http.HttpStream.close(move reply)
+    if reply.status() == 200 { fail .Unreadable }
+    fail c.rejection(reply.status(), c.reply_text(mut reply)?)
+}
+
+priv fn Client.url(c: Client, name: str) -> str { "http://127.0.0.1:${c.port}/v1/$name" }
+
+/// Connecting apart from sending tells "nothing happened" from "it may have happened".
+priv fn Client.open(c: Client, move request: http.ClientRequest, accept: str) -> http.HttpStream from {} needs { Web } fails { Failure } {
+    let signed = try { request.with_bearer(c.token)?.with_header("Accept", accept)? } catch {
+        http.InvalidHeader.EmptyName | http.InvalidHeader.BadNameByte { .. } | http.InvalidHeader.BadValueByte { .. } | http.InvalidHeader.EmptyBearerToken => fail .Invalid("That token isn’t valid.")
+    }
+    let address = std.sys.SocketAddr.localhost(c.port)
+    let socket = std.sys.Net.connect(address, .Some(std.os.Timespec { sec: CONNECT_SECONDS, nsec: 0 })) ?? fail .Offline
+    http.HttpStream.open_fd(move socket, signed, http.StreamConfig {
+        allow_http: true
+        allow_private_ips: true
+        max_body_bytes: .None
+    }) ?? fail .Unconfirmed
+}
+
+priv fn Client.reply_text(c: Client, mut reply: http.HttpStream) -> str needs { Web } fails { Failure } {
+    let limit = if reply.status() == 200 { REPLY_LIMIT } else { REJECTION_LIMIT }
+    let bytes = std.bytes.Bytes.new()
+    while (reply.next_chunk() ?? fail .Unconfirmed) is .Some(chunk) {
+        if bytes.len() + chunk.len() > limit { fail .Unreadable }
+        bytes.push_bytes(chunk)
+    }
+    bytes.to_str() ?? fail .Unreadable
+}
+
+@derive(std.Json) struct Problem { code: str, message: str }
+@derive(std.Json) struct ProblemReply { error: Problem }
+
+/// Only the v1 error envelope is shown. Never an arbitrary page or a repeated token.
+priv fn Client.rejection(c: Client, status: u16, text: str) -> Failure {
+    // A refused token stays refused, whatever page says so.
+    let other: Failure = if status == 401 || status == 403 { .Rejected { status, code: "refused", message: "The local server denied access." } } else { .Unreadable }
+    let p = (std.json.decode<ProblemReply>(text) ?? return other).error
+    if !is_id(p.code) || has_control(p.message) || p.message.contains(c.token) || p.code.contains(c.token) { return other }
+    .Rejected { status, code: p.code.clone(), message: p.message.clone() }
+}
+
+priv fn is_token(t: str) -> bool {
+    for i in 0..t.len() { if t.byte(i) < 33 || t.byte(i) > 126 { return false } }
+    !t.is_empty()
+}
+priv fn is_method(name: str) -> bool {
+    for part in name.split(".") {
+        if part.is_empty() || part.contains("-") || part.contains("_") || !is_id(part) { return false }
+    }
+    true
+}
+fn has_control(t: str) -> bool {
+    for c in t.chars() { if model.is_control(c) { return true } }
+    false
+}

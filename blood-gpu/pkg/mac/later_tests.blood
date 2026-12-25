@@ -1,0 +1,49 @@
+/// Delayed work whose owner has gone. AppKit's own queue isn't running here, so timers fire by hand.
+namespace mac
+
+priv fn a_weak_memory_lets_go() -> bool needs { UI } {
+    let memory = pooled { =>
+        let o = NSObject.make()
+        let memory = weak(o)
+        if still(memory) == .Some(o) { Option.Some(memory.retain()) } else { Option<Of<Weak<NSObject>>>.None }
+    }
+    let .Some(m) = memory else { return false }
+    defer m.release()
+    pooled { => still(m).is_none() }
+}
+priv fn a_timer_stops_with_its_owner() -> bool needs { UI } {
+    let (runs, keeper) = (Ref.new(0i64), NSObject.make())
+    keeper.hold(runs)
+    let timer = pooled { =>
+        let o = NSObject.make()
+        let timer = o.every(60.0, Do.timer() { _timer => runs.set(runs.get() + 1) }).retain()
+        timer.fire()
+        timer
+    }
+    defer timer.release()
+    pooled { => timer.fire() }
+    !timer.is_valid() && runs.get() == 1
+}
+/// `every` names the common modes with a copy of their text, which a display link would not accept.
+priv fn a_timer_fires_on_its_own() -> bool needs { UI } {
+    let (runs, keeper) = (Ref.new(0i64), NSObject.make())
+    keeper.hold(runs)
+    let timer = keeper.every(0.01, Do.timer() { _timer => runs.set(runs.get() + 1) })
+    pump(0.1)
+    timer.invalidate()
+    runs.get() > 0
+}
+
+test "A weak memory lets go of its object" { provide { std.Unsafe } { provide { Live } { assert a_weak_memory_lets_go() } } }
+test "A timer stops once its owner is gone" { provide { std.Unsafe } { provide { Live } { assert a_timer_stops_with_its_owner() } } }
+test "A repeating timer fires" { provide { std.Unsafe } { provide { Live } { assert a_timer_fires_on_its_own() } } }
+/// An option whose value is 0 is no missing object, not to a call and not to a method written here.
+priv fn zero_options_cross() -> bool needs { UI } {
+    let c = define(c"LCZeroTest", NSButton.class_())
+    let button = make_view(c.done())
+    button.set_image_position(NSImageLeft)
+    button.set_image_position(NSNoImage)
+    button.set_autoresizing_mask(NSViewNotSizable)
+    button.image_position() == NSNoImage && button.autoresizing_mask() == NSViewNotSizable
+}
+test "Options of 0 cross to AppKit and back" { provide { std.Unsafe } { provide { Live } { assert zero_options_cross() } } }

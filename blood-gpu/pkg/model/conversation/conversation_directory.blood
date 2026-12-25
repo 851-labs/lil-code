@@ -1,0 +1,47 @@
+/// The ordered index of every conversation this reader may see. The editor
+/// still needs the conversation's own authorization to act on it.
+namespace model
+
+@derive(Eq) pub struct DirectoryEntry {
+    pub id: str
+    pub owner_id: str
+    pub host: str
+    pub project_id: str = ""
+    pub project: str
+    pub account_id: str = ""
+    pub provider: str
+    pub can_resume: bool = true
+    pub title: str
+    pub archived: bool = false
+    pub updated_at: u64 = 0
+    pub working: bool = false
+    pub waiting: bool = false
+    pub worktree: bool = false
+}
+
+@derive(Eq) pub struct DirectorySection { pub id: str, pub name: str, pub members: Vec<str> = [] }
+
+pub struct ConversationDirectory {
+    pub device_id: str
+    pub reader_id: str
+    pub grouping: SidebarGrouping = SidebarGrouping.None
+    pub pinned: Vec<str> = []
+    pub sections: Vec<DirectorySection> = []
+    /// In the server's order.
+    pub entries: Vec<DirectoryEntry> = []
+}
+
+/// A list and a layout can be read on either side of an insert or a deletion.
+/// Drops every place that names a conversation the list doesn't have.
+pub fn ConversationDirectory.settled(move d: ConversationDirectory) -> ConversationDirectory {
+    let known: Set<str> = Set.new()
+    for entry in d.entries { let _ = known.insert(entry.id.clone()) }
+    d.pinned.retain { id => known.contains(id) }
+    for section in mut d.sections { section.members.retain { id => known.contains(id) } }
+    d
+}
+
+pub fn ConversationDirectory.index(d: ConversationDirectory, id: str) -> Option<u64> { d.entries.find_index { e => e.id == id } }
+pub fn ConversationDirectory.entry(d: ConversationDirectory, id: str) -> Option<view DirectoryEntry> {
+    if d.index(id) is .Some(i) { d.entries.get_view(i) } else { .None }
+}

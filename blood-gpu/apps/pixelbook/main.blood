@@ -1,0 +1,84 @@
+/// The gallery: ./b pixelbook [--page materials] [--light]
+namespace pixelbook
+
+@derive(Copy, Eq) pub enum Page { Materials, Controls, Menus, Composer, Transcript, Motion, Morph }
+const PAGES: [Page; 7] = [.Materials, .Controls, .Menus, .Composer, .Transcript, .Motion, .Morph]
+
+fn Page.name(p: Page) -> str {
+    match p { .Materials => "Materials", .Controls => "Controls", .Menus => "Menus", .Composer => "Composer", .Transcript => "Transcript", .Motion => "Motion", .Morph => "Morph" }
+}
+
+enum Msg {
+    Open(Page)
+    Materials(pixelbook.materials.Msg), Controls(pixelbook.controls.Msg), Menus(pixelbook.menus.Msg), Composer(pixelbook.composer.Msg)
+    Transcript(pixelbook.transcript.Msg), Motion(pixelbook.motion.Msg), Morph(pixelbook.morph.Msg)
+}
+
+struct State {
+    page: Page = .Materials
+    dark: bool = true
+    materials: pixelbook.materials.State = pixelbook.materials.State {}
+    controls: pixelbook.controls.State = pixelbook.controls.State {}
+    menus: pixelbook.menus.State = pixelbook.menus.State {}
+    composer: pixelbook.composer.State = pixelbook.composer.State {}
+    transcript: pixelbook.transcript.State = pixelbook.transcript.State {}
+    motion: pixelbook.motion.State = pixelbook.motion.State {}
+    morph: pixelbook.morph.State = pixelbook.morph.State {}
+}
+
+fn draw(s: State, mut v: ui.View<Msg>) {
+    let p = kit.palette(s.dark)
+    v.row("root", ui.Box { h: .Fill }) { mut v =>
+        v.stack("navigator", ui.Box { w: .Fixed(200.0), h: .Fill }) { mut v =>
+            v.pane("material", .Sidebar, 1, .Fill, .Fill, 0.0)
+            v.col("pages", ui.Box { h: .Fill, gap: 2.0, style: v.style(ui.Style { pad: ui.Insets { left: 10.0, top: 52.0, right: 10.0, bottom: 10.0 } }) }) { mut v =>
+                for page in PAGES {
+                    let row = v.style(ui.Style { radius: 6.0, squircle: true, pad: ui.Insets.xy(10.0, 6.0), color: .Some(p.label), bg: .Some(if page == s.page { p.fill_strong } else { ui.Color.clear() }), font: ui.Font.sized(kit.BODY, ui.FACE_REGULAR) })
+                    v.button_box(page.name(), page.name(), .Fill, .Fixed(28.0), row, .Open(page))
+                }
+            }
+        }
+        v.stack("page", ui.Box { h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+            match s.page {
+                .Materials => v.scope("materials", |move m: pixelbook.materials.Msg| -> Msg { .Materials(move m) }) { mut v => pixelbook.materials.draw(s.materials, p, mut v) }
+                .Controls => v.scope("controls", |move m: pixelbook.controls.Msg| -> Msg { .Controls(move m) }) { mut v => pixelbook.controls.draw(s.controls, p, mut v) }
+                .Menus => v.scope("menus", |move m: pixelbook.menus.Msg| -> Msg { .Menus(move m) }) { mut v => pixelbook.menus.draw(s.menus, p, mut v) }
+                .Composer => v.scope("composer", |move m: pixelbook.composer.Msg| -> Msg { .Composer(move m) }) { mut v => pixelbook.composer.draw(s.composer, p, mut v) }
+                .Transcript => v.scope("transcript", |move m: pixelbook.transcript.Msg| -> Msg { .Transcript(move m) }) { mut v => pixelbook.transcript.draw(s.transcript, p, mut v) }
+                .Motion => v.scope("motion", |move m: pixelbook.motion.Msg| -> Msg { .Motion(move m) }) { mut v => pixelbook.motion.draw(s.motion, p, mut v) }
+                .Morph => v.scope("morph", |move m: pixelbook.morph.Msg| -> Msg { .Morph(move m) }) { mut v => pixelbook.morph.draw(s.morph, p, mut v) }
+            }
+        }
+    }
+}
+
+fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move msg {
+        .Open(page) => { s.page = page }
+        .Materials(m) => cmds.scope(|move m: pixelbook.materials.Msg| -> Msg { .Materials(move m) }) { mut c => pixelbook.materials.on(mut s.materials, move m, mut c) }
+        .Controls(m) => cmds.scope(|move m: pixelbook.controls.Msg| -> Msg { .Controls(move m) }) { mut c => pixelbook.controls.on(mut s.controls, move m, mut c) }
+        .Menus(m) => cmds.scope(|move m: pixelbook.menus.Msg| -> Msg { .Menus(move m) }) { mut c => pixelbook.menus.on(mut s.menus, move m, mut c) }
+        .Composer(m) => cmds.scope(|move m: pixelbook.composer.Msg| -> Msg { .Composer(move m) }) { mut c => pixelbook.composer.on(mut s.composer, move m, mut c) }
+        .Transcript(m) => cmds.scope(|move m: pixelbook.transcript.Msg| -> Msg { .Transcript(move m) }) { mut c => pixelbook.transcript.on(mut s.transcript, move m, mut c) }
+        .Motion(m) => cmds.scope(|move m: pixelbook.motion.Msg| -> Msg { .Motion(move m) }) { mut c => pixelbook.motion.on(mut s.motion, move m, mut c) }
+        .Morph(m) => cmds.scope(|move m: pixelbook.morph.Msg| -> Msg { .Morph(move m) }) { mut c => pixelbook.morph.on(mut s.morph, move m, mut c) }
+    }
+    move cmds
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost, std.os.Libc } {
+        let args = std.os.args()
+        let s = State {}
+        for i in 0..args.len() {
+            if args[i] == "--light" { s.dark = false }
+            if args[i] == "--page" && i + 1 < args.len() { for page in PAGES { if std.text.lower(page.name()) == args[i + 1] { s.page = page } } }
+        }
+        let sh = ui.Window.open(1200.0, 780.0, "Pixelbook", if s.dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }, ui.SurfaceMode.Standard { unified_toolbar: true, min_w_pt: 800.0, min_h_pt: 500.0 })
+        if !sh.is_open() { return 2 }
+        defer sh.close()
+        let scene = ui.Scene.new<Msg>(1200.0, 780.0)
+        sh.run_with(mut scene, mut s, 16, draw, on)
+        0
+    }
+}

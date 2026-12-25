@@ -1,0 +1,168 @@
+/// A snapshot from an authorized workspace, for one window. Process control,
+/// credentials and the network never enter it.
+namespace model
+
+@derive(Eq) pub struct Project { pub id: str, pub name: str, pub path: str }
+
+/// A supported tool can be chosen before it has an account on this Mac.
+@derive(Eq) pub struct Harness { pub id: str, pub name: str, pub setup: HarnessSetup }
+@derive(Copy, Eq) pub enum HarnessSetup { Subscription, Key, Install }
+
+@derive(Eq) pub struct ConnectedAccount {
+    pub id: str = ""
+    pub name: str = ""
+    pub provider: str = ""
+    pub subscription: bool = false
+    pub needs_connection: bool = false
+}
+
+/// What a message is sent with.
+@derive(Eq) pub struct Input {
+    pub text: str = ""
+    pub worktree: bool = false
+    pub base: str = "HEAD"
+    pub access: Access = Access.None
+}
+
+pub enum RowStatus {
+    Idle
+    Working
+    Approval { id: str, summary: str, folder: str, details: str }
+    Question(Question)
+}
+
+pub enum Message {
+    Prompt { id: str, text: str }
+    Reply { id: str, text: str }
+    Tool { id: str, text: str }
+    Notice { id: str, text: str }
+}
+
+pub struct RowFile { pub path: str, pub patch: str, pub before: bool = false }
+
+/// One conversation as the server describes it.
+pub struct ConversationRow {
+    pub id: str
+    pub title: str
+    pub model: str
+    pub pinned: bool = false
+    pub age: str = ""
+    pub updated_at: u64 = 0
+    pub head_turn_id: str = ""
+    /// Set for a conversation that belongs to another account.
+    pub owner: Option<ConnectedAccount> = .None
+    pub needs_review: bool = false
+    pub input: Input = Input {}
+    pub messages: Vec<Message> = []
+    pub status: RowStatus = RowStatus.Idle
+    pub files: Vec<RowFile> = []
+    pub review_notice: str = ""
+}
+
+/// What a notice offers to do.
+@derive(Copy, Eq) pub enum Recovery { Reconnect, Refresh, Retry, Setup, SignIn, CancelSignIn, ReopenDraft }
+
+pub struct ConnectedState {
+    pub project: str = ""
+    pub provider: str = ""
+    pub account_id: str = ""
+    pub account_name: str = ""
+    pub subscription: bool = true
+    pub project_id: str = ""
+    pub project_path: str = ""
+    pub projects: Vec<Project> = []
+    pub accounts: Vec<ConnectedAccount> = []
+    pub harnesses: Vec<Harness> = []
+    pub directory: Option<ConversationDirectory> = .None
+    pub initial_model: str = ""
+    pub project_binding: str = ""
+    pub project_available: bool = true
+    /// Tells two verified grants apart inside this window. It is not a
+    /// credential and never leaves the app.
+    pub authorization_id: str = ""
+    pub can_request_approval: bool = false
+    /// A read-only page can still navigate, scroll, search and load earlier messages.
+    pub browsing: bool = false
+    pub threads: Vec<ConversationRow> = []
+    pub selected: str = ""
+    pub fresh: Input = Input {}
+    /// Shared only across an explicit move of the same unsent draft.
+    pub fresh_identity: str = ""
+    pub branches: Vec<str> = []
+    pub can_send: bool = false
+    pub can_stop: bool = false
+    /// Also whether a question can be answered.
+    pub can_decide: bool = false
+    pub has_older: bool = false
+    /// The provider being verified. Until it is, only the unsent draft can change.
+    pub connecting_to: str = ""
+    pub choosing_project: bool = false
+    pub locked: bool = false
+    pub notice: str = ""
+    pub recovery: Option<Recovery> = .None
+}
+
+pub fn ConnectedState.connecting(s: ConnectedState) -> bool { !s.connecting_to.is_empty() }
+pub fn ConnectedState.has_account(s: ConnectedState) -> bool { !s.account_id.is_empty() && !s.connecting() }
+pub fn ConnectedState.accepts_draft_edits(s: ConnectedState) -> bool { !s.locked || s.connecting() || s.choosing_project }
+pub fn ConnectedState.can_choose_access(s: ConnectedState) -> bool {
+    !s.project_id.is_empty() && s.project_available && !s.locked && !s.browsing
+}
+pub fn ConnectedState.subscription_name(s: ConnectedState) -> str {
+    if s.provider == s.account_name { s.provider.clone() } else { "${s.provider} · ${s.account_name}" }
+}
+
+pub fn ConnectedState.show_archived_conversation(mut s: ConnectedState) {
+    s.browsing = true
+    s.can_send = false
+    s.can_stop = false
+    s.can_decide = false
+    s.notice = "Archived conversation"
+    s.recovery = .None
+}
+
+/// Whose unsent text the editor holds. A new grant starts a new editor.
+@derive(Eq, Hash) pub struct EditorScope {
+    pub authorization_id: str = ""
+    pub account_id: str = ""
+    pub project_id: str = ""
+    pub project_binding: str = ""
+}
+pub fn ConnectedState.editor_scope(s: ConnectedState) -> EditorScope {
+    EditorScope {
+        authorization_id: s.authorization_id.clone()
+        account_id: s.account_id.clone()
+        project_id: s.project_id.clone()
+        project_binding: s.project_binding.clone()
+    }
+}
+
+/// What a window asks of its workspace. The answer is a new snapshot.
+/// An empty ID means none: no project, or a new conversation.
+@derive(Eq) pub enum WindowIntent {
+    Organize(SidebarEdit)
+    ChooseProject(str)
+    AddProject
+    ChooseAccount(str)
+    ChooseHarness(str)
+    AddAccount
+    Select(str)
+    LoadOlder(str)
+    Recover(Recovery)
+    NewWindow
+    ReopenDraft
+}
+
+/// Enough of the parent path to tell apart folders with the same name.
+pub fn Project.parent(path: str, among: Vec<str>) -> str {
+    let parent = folder(path)
+    let others = [folder(p) for p in among if p != path]
+    let parts = [part.clone() for part in parent.split("/") if !part.is_empty()]
+    for depth in 1..=parts.len() {
+        let suffix = std.text.join(parts.slice(parts.len() - depth, parts.len()), "/")
+        let ending = "/$suffix"
+        if !others.view_of().any({ other => other.ends_with(ending) }) { return suffix }
+    }
+    parent
+}
+priv fn folder(path: str) -> str { std.path.parent_in(.Posix, path) ?? "" }

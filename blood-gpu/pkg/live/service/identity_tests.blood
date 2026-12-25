@@ -1,0 +1,91 @@
+/// Project folders and the records of them, in folders that are thrown away.
+namespace live
+
+priv fn problem_of<T>(r: Result<T, Failure>) -> Option<SetupProblem> { if r is .Err(.Setup(p)) { .Some(p) } else { .None } }
+
+test "a project is a folder of its own, under its real name" {
+    provide { std.sys.Host } {
+        let home = std.r#test.TempDir.with_prefix("lil-live")?
+        defer std.r#test.TempDir.close_quiet(move home)
+        let real = std.sys.Fs.resolve(home.path())?
+        for name in ["code", ".ssh/keys", "Keychains"] { std.sys.Fs.make_dir_all("$real/$name")? }
+        write_private(real, "file", "x")?
+        std.sys.Fs.symlink("$real/code", "$real/link")?
+
+        assert project_folder("$real/link/", real)?.path == "$real/code"
+        for path in ["code", "/", "/nowhere", real.clone(), "$real/file", "$real/.ssh/keys", "$real/Keychains", std.path.parent(real)?] {
+            assert problem_of(try project_folder(path, real)) == .Some(.InvalidProject)
+        }
+    }
+}
+
+test "another folder at the same path isn’t the project any more" {
+    provide { std.sys.Host } {
+        let home = std.r#test.TempDir.with_prefix("lil-live")?
+        defer std.r#test.TempDir.close_quiet(move home)
+        let real = std.sys.Fs.resolve(home.path())?
+        let files = LocalFiles { folder: "$real/app", home: real.clone() }
+        std.sys.Fs.make_dir_all("$real/code")?
+        assert files.settings()? is .None && files.known("d")?.folders.is_empty()
+
+        let folder = project_folder("$real/code", real)?
+        let settings = files.settings_for("d")?
+        settings.remember_project(SavedProject { id: "old", folder: folder.clone() })
+        settings.remember_project(SavedProject { id: "p", folder: folder.clone() })
+        files.save(settings)?
+        assert files.settings()? is .Some(s) && s.projects.len() == 1 && s.project("p") is .Some(_)
+        files.verify_project("d", "p")?
+        assert files.known("d")?.folders[0].binding == folder.identity.text()
+
+        std.sys.Fs.rename("$real/code", "$real/moved")?
+        std.sys.Fs.make_dir_all("$real/code")?
+        assert problem_of(try files.verify_project("d", "p")) == .Some(.TrustRequired)
+        assert !files.known("d")?.folders[0].is_current
+        // The server knows projects that this app didn't add. Those stay its business.
+        files.verify_project("d", "other")?
+        assert (try files.settings_for("another")) is .Err(f) && f == problem(.Changed)
+    }
+}
+
+test "a new person is one who never set anything up" {
+    provide { std.sys.Host } {
+        let home = std.r#test.TempDir.with_prefix("lil-live")?
+        defer std.r#test.TempDir.close_quiet(move home)
+        let files = LocalFiles { folder: home.path() }
+        assert files.is_new()
+        files.save(LocalSettings { device: "d" })?
+        assert files.is_new()
+        files.save(LocalSettings { device: "d", accounts: [SavedAccount { id: "a", provider: "codex", key: false }] })?
+        assert !files.is_new()
+        // Whoever has settings that can't be read has been here before.
+        write_private(files.folder, "Accounts.json", "damaged")?
+        assert !files.is_new()
+    }
+}
+
+test "records that others could have written aren’t trusted" {
+    provide { std.sys.Host } {
+        let home = std.r#test.TempDir.with_prefix("lil-live")?
+        defer std.r#test.TempDir.close_quiet(move home)
+        let files = LocalFiles { folder: home.path() }
+        let path = std.path.join(files.folder, "Accounts.json")
+        files.save(LocalSettings { device: "d" })?
+        assert std.sys.Fs.stat(path)?.mode & 0x1ff == 0x180
+        std.sys.Fs.rename(path, "$path.real")?
+        // A new file that `open` makes can be read by everyone.
+        let text = std.sys.Fs.read("$path.real")?
+        let copy = std.sys.Fs.open(path, .CreateNew)?
+        let wrote = try std.sys.Fs.write_all(copy, text)
+        std.sys.Fs.close(move copy)?
+        wrote?
+        assert problem_of(try files.settings()) == .Some(.Settings)
+
+        std.sys.Fs.remove(path)?
+        std.sys.Fs.symlink("$path.real", path)?
+        assert problem_of(try files.settings()) == .Some(.Settings)
+
+        std.sys.Fs.remove(path)?
+        write_private(files.folder, "Accounts.json", "{\"device\":\"\"}")?
+        assert problem_of(try files.settings()) == .Some(.Settings)
+    }
+}

@@ -1,0 +1,157 @@
+/// The reader's rules, and a whole session with a real server.
+namespace live
+
+priv fn reader() -> Reader { Reader { view: Workspace { phase: .Ready }, shown: Shown { threads: ["a"] }, listening: true } }
+
+test "a burst of hints is one read, and opening a conversation doesn’t wait" {
+    let r = reader()
+    assert r.take(.Heard(.Changed(.Some("p"))), 100).is_none() && r.take(.Heard(.Changed(.Some("q"))), 120).is_none()
+    assert r.due == 100 + GATHER_MS && r.need.projects == ["p", "q"] && !r.need.everything
+    let _ = r.take(.Opened(Shown { threads: ["b"] }), 125)
+    assert r.due == 125 && r.need.threads == ["b"] && r.shown.threads == ["b"]
+}
+
+test "nothing is read while the stream is gone, and everything after it returns" {
+    let r = reader()
+    let _ = r.take(.Heard(.Lost(.Offline)), 0)
+    let _ = r.take(.Opened(Shown { threads: ["b"] }), 0)
+    assert !r.wants() && r.view.phase == .Retrying
+    let _ = r.take(.Heard(.Ready), 0)
+    assert r.wants() && r.need.everything
+}
+
+test "a refused token or another instance ends the connection" {
+    let refused = Failure.Rejected { status: 401, code: "unauthorized", message: "" }
+    let r = reader()
+    assert r.take(.Heard(.Lost(refused)), 0) is .Some(.Denied)
+    assert r.take(.Heard(.Moved), 0) is .Some(.Moved)
+}
+
+test "Reconnect looks for a server that is gone, and only reads again from one that is there" {
+    let r = reader()
+    assert r.take(.Connect, 0).is_none() && r.wants() && r.need.everything
+    let _ = r.take(.Heard(.Lost(.Offline)), 0)
+    // What refreshes by itself must not start a server that the person stopped.
+    assert r.take(.Refresh, 0).is_none() && r.take(.Connect, 0) is .Some(.Moved)
+}
+
+test "nothing stays on screen once access is refused" {
+    let r = reader()
+    r.view = Workspace { generation: 7, ..workspace()? }
+    r.deny()
+    assert r.view.threads.is_empty() && r.view.transcripts.is_empty() && r.view.accounts.is_empty() && r.view.device_id.is_empty()
+    assert r.view.phase is .Denied && r.view.generation == 7
+}
+
+/// Lets the test's thread wait for the background tasks.
+shareable service Bell { fn wait() }
+layer Doorbell: Wake, Bell {
+    let rung: std.sync.Semaphore = std.sync.Semaphore.new(0)
+    fn ring() { rung.release(1) }
+    fn wait() { let _ = rung.acquire_timeout(1, std.time.seconds(5)) }
+}
+
+/// Takes updates until a snapshot satisfies `enough`.
+fn Link.until(l: Link, enough: Workspace -> bool from { enough }) -> Workspace needs { Bell } fails { Failure } {
+    for _ in 0..200 {
+        for u in l.take() { if u is .Snapshot(w) && enough(w) { return w.clone() } }
+        Bell.wait()
+    }
+    fail .Unconfirmed
+}
+fn Link.answer(l: Link) -> Answer needs { Bell } fails { Failure } {
+    for _ in 0..200 {
+        for u in l.take() { if u is .Answer(a) { return a.clone() } }
+        Bell.wait()
+    }
+    fail .Unconfirmed
+}
+
+/// Starts a conversation, watches it finish, continues it and arranges it, all through the link.
+priv fn use_link(l: Link) needs { Bell } fails { Failure } {
+    l.connect()
+    let first = l.until() { w => w.phase is .Ready }?
+    assert first.threads.is_empty() && first.offers("thread.start")
+    l.send(.Start { ticket: 1, id: "blood-1", start: ThreadStart { agent: "fake" }, access: .None, prompt: "hello" })
+    let .Conversation { ticket: 1, result: .Ok(receipt) } = l.answer()? else { fail .Unreadable }
+    let thread = receipt.thread
+    l.open(Shown { threads: [thread.clone()] })
+    let done = l.until() { w => w.transcripts.get_cloned(thread) is .Some(t) && t.thread.state() is .Completed && w.thread(thread) is .Some(r) && r.status == "completed" }?
+
+    let scope = WindowScope { selected: thread.clone() }
+    let shown = done.show(scope, 0)
+    assert shown.can_send && shown.threads[0].messages.len() >= 2
+    let draft = model.SavedDraft { text: "again", request: .Some(model.SavedRequest { id: "blood-2", head_turn_id: shown.threads[0].head_turn_id.clone() }) }
+    let job = try done.job(2, model.ConversationRequest { thread: thread.clone(), action: .Submit(draft) }, scope, 0)
+    let reply = if job is .Ok(j) { j.clone() } else { fail .Unreadable }
+    l.send(reply.clone())
+    assert l.answer()? is .Conversation { result: .Ok(_), .. }
+    let _ = l.until() { w => w.transcripts.get_cloned(thread) is .Some(t) && t.turns.len() == 2 && t.thread.state() is .Completed }?
+    // The same job again is the same turn.
+    l.send(reply)
+    assert l.answer()? is .Conversation { result: .Ok(_), .. }
+
+    l.send(.Arrange { ticket: 3, edit: .Create { id: "temporary", name: "Work" } })
+    assert l.answer()? is .Sidebar { section, failure: .None, .. } && !section.is_empty()
+    let last = l.until() { w => w.sidebar.sections.len() == 1 }?
+    assert last.thread(thread) is .Some(_) && last.transcripts.get_cloned(thread) is .Some(t) && t.turns.len() == 2
+}
+
+test "real server: a link connects, follows and commands without the UI thread waiting, and starts a stopped server again" {
+    provide { std.sys.Host, http.TlsNone, std.tasks.PoolTasks, Doorbell } {
+        let program = server_program()
+        if program.is_empty() { return }
+        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        provide { Helper.Program(program), Secrets.Memory } {
+            let p = new_profile(folder)?
+            let (near, line) = link()
+            let setup = Setup { profile: p.path.clone(), files: LocalFiles { folder: folder.path() } }
+            let result = scope {
+                let work = fork { serve(line, setup) }
+                defer std.tasks.Task.cancel(move work)
+                try {
+                    use_link(near)?
+                    let .Ready(first) = p.discover()? else { fail Failure.Offline }
+                    p.stop(first)?
+                    let _ = near.until() { w => w.phase is .Retrying }?
+                    near.connect()
+                    let _ = near.until() { w => w.phase is .Ready }?
+                    assert p.discover()? is .Ready(second) && second.instance_id != first.instance_id
+                }
+            }
+            near.close(move line)
+            let .Ready(e) = p.discover()? else { fail Failure.Offline }
+            p.stop(e)?
+            result?
+        }
+    }
+}
+
+test "a link connects only when asked, and says why it can’t" {
+    provide { std.sys.Host, http.TlsNone, std.tasks.PoolTasks, Doorbell } {
+        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        provide { Helper.Program("/nowhere/lil-code"), Secrets.Memory } {
+            let (near, line) = link()
+            let setup = Setup { profile: "/nowhere/profile", files: LocalFiles { folder: folder.path() } }
+            scope {
+                let work = fork { serve(line, setup) }
+                defer std.tasks.Task.cancel(move work)
+                near.refresh()
+                near.connect()
+                let why = try near.until() { w => w.phase is .Failed }
+                assert why is .Ok(w) && w.failure == .Some(problem(.Helper)) && w.generation == 2
+                // Neither this nor the message waits for a later connection.
+                near.refresh()
+                near.send(.Arrange { ticket: 9, edit: .Create { id: "temporary", name: "Work" } })
+                near.connect()
+                assert (try near.answer()) is .Ok(.Sidebar { ticket: 9, failure: .Some(.Offline), .. })
+                near.connect()
+                let again = try near.until() { w => w.phase is .Failed && w.generation > 4 }
+                assert again is .Ok(_)
+            }
+            near.close(move line)
+        }
+    }
+}

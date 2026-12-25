@@ -1,0 +1,76 @@
+/// A stand-in for the server's owner side. It keeps accounts and says what `Peer` tells it to, so
+/// that no test needs a provider's program, a sign-in or a real key.
+namespace live
+
+struct Peer {
+    running: bool = false
+    /// The flags of the running server. A bare `ensure` joins any.
+    flags: str = ""
+    accounts: Vec<AccountRecord> = []
+    /// What `agent.inspect` finds.
+    status: str = "ready"
+    capabilities: str = "\"conversationAccess\""
+    /// Every owner call and its input, and each start and stop.
+    calls: Vec<str> = []
+}
+shareable service Stage { fn look() -> Peer; fn set(peer: Peer) }
+
+layer Helper.Peer: Helper, Stage {
+    let held: Shared<Mutex<Peer>> = Shared.new_mutex<Peer>(Peer {})
+    fn look() -> Peer { held.with_mutex() { p => p.clone() } }
+    fn set(peer: Peer) { held.with_mutex() { p => p = peer.clone() } }
+    fn invoke(args: Vec<str>, input: str) -> str fails { Failure } {
+        let answer = held.with_mutex() { p => p.answer(args, input) }
+        match answer { .Ok(text) => text.clone(), .Err(f) => fail f.clone() }
+    }
+}
+
+priv fn Peer.answer(mut p: Peer, args: Vec<str>, input: str) -> Result<str, Failure> {
+    let ready = "{\"state\":\"ready\",\"deviceId\":\"$DEVICE\",\"instanceId\":\"one\",\"url\":\"http://127.0.0.1:4000\",\"version\":1,\"started\":${!p.running}}"
+    match args[0] {
+        "discover" => .Ok(if p.running { ready } else { "{\"state\":\"vacant\"}" })
+        "ensure" => {
+            let flags = std.text.join(args.slice(3, args.len()), " ")
+            if p.running && !flags.is_empty() && flags != p.flags { return .Err(problem(.Configuration)) }
+            if !p.running { p.flags = flags }
+            p.running = true
+            .Ok(ready)
+        }
+        "stop" => {
+            p.running = false
+            p.calls.push("stop")
+            .Ok("{\"state\":\"stopped\"}")
+        }
+        _ => p.call(args[6], input.lines().get_cloned(1) ?? "")
+    }
+}
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Asked { agent: Option<str>, name: Option<str>, auth: Option<str>, account_id: Option<str> }
+
+priv fn Peer.call(mut p: Peer, method: str, body: str) -> Result<str, Failure> {
+    p.calls.push("$method $body")
+    let asked = std.json.decode<Asked>(body) ?? return .Err(.Unreadable)
+    match method {
+        "server.hello" => .Ok("{\"deviceId\":\"$DEVICE\",\"version\":1,\"maxRequestBytes\":1000000,\"capabilities\":[${p.capabilities}]}")
+        "account.list" => .Ok(std.json.encode(Accounts { accounts: p.accounts.clone() }))
+        "account.save" => {
+            let agent = asked.agent ?? ""
+            let key = asked.auth == .Some("apiKey")
+            let made = AccountRecord {
+                account_id: "account-${p.accounts.len() + 1}", name: asked.name ?? "", agent: agent.clone(), provider: if agent == "claude" { "anthropic" } else { "openai" }
+                auth: asked.auth ?? "", credential_status: if key { "apiKey" } else { "reauthenticationRequired" }
+            }
+            p.accounts.push(made.clone())
+            .Ok(std.json.encode(made))
+        }
+        "account.bind" => {
+            let i = p.accounts.find_index({ a => a.account_id == (asked.account_id ?? "") }) ?? return .Err(.Unreadable)
+            p.accounts[i].credential_status = "localLogin"
+            .Ok(std.json.encode(p.accounts[i]))
+        }
+        "agent.inspect" => .Ok("{\"agent\":\"${asked.agent ?? ""}\",\"available\":true,\"ready\":${p.status == "ready"},\"status\":\"${p.status}\"}")
+        _ => .Err(.Missing(method.clone()))
+    }
+}
+fn Peer.methods(p: Peer) -> Vec<str> { [c.split(" ")[0].clone() for c in p.calls] }

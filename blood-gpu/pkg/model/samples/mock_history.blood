@@ -1,0 +1,138 @@
+/// The conversations a new sample window starts with.
+namespace model
+
+/// The approval that "Cover sidebar shortcuts" waits for.
+pub fn sample_review() -> Approval {
+    Approval { id: "sidebar-tests", action: "Update Tests/SidebarTests.swift", folder: "~/Projects/lil-code" }
+}
+
+pub const SNIPPET: str = """
+    func orderedThreads(_ threads: [Thread]) -> [Thread] {
+        let pinned = threads.filter(\\.pinned)
+        let other = threads.filter { !$0.pinned }
+
+        return pinned + other
+    }
+    """
+
+pub fn sample_history() -> Vec<Conversation> { [
+    pinned_threads()
+    Conversation {
+        id: "split-panes", project: "lil-mux", title: "Restore split panes", age: "1h", pinned: true
+        entries: entries([
+            .Prompt("Which state do we need to save for split panes?")
+            .Reply("Save the split direction, the ratio and the IDs of both children. Restore the focused pane after the tree has been rebuilt.")
+        ])
+    }
+    sidebar_shortcuts()
+    exchange("composer", "lil-code", "Simplify the composer", "26m", "Keep the text view mounted while switching between compact and expanded layouts.")
+    exchange("keyboard-focus", "lil-code", "Review keyboard focus", "2h", "After selecting a conversation, return focus to its editor and restore the saved selection.")
+    Conversation {
+        unread: true
+        ..exchange("launch-time", "lil-mux", "Measure launch time", "3h", "Measure from process start to the first painted frame, then record when the terminal accepts input.")
+    }
+    remote(exchange("color-presets", "lil-mux", "Terminal color presets", "5h", "Use the system palette by default. Keep custom colors local to each preset."))
+    Conversation {
+        id: "window-restoration", project: "lil-mux", title: "Window restoration", age: "1d"
+        entries: entries([.Prompt("Check the saved window bounds before restoring.")])
+        phase: .Failed("The run was interrupted.")
+        submitted: .Some(Draft { text: "Check the saved window bounds before restoring." })
+    }
+    exchange("map-labels", "atlas", "Improve map labels", "1d", "Hide labels that overlap a higher priority landmark.")
+    remote(exchange("tile-cache", "atlas", "Offline tile cache", "2d", "Evict the least recently used tiles first and keep the current region in memory."))
+    exchange("markdown-export", "inkwell", "Markdown export", "2d", "Preserve the authored heading levels during export.")
+    exchange("release-notes", "website", "Release notes", "3d", "Lead with the new shortcuts and include a short example for each.")
+    exchange("changelog", "website", "Update the changelog", "4d", "Group fixes by release date.")
+    Conversation { archived: true, ..exchange("window-shortcuts", "lil-code", "Window shortcuts", "6d", "Added shortcuts to the Window menu.") }
+    Conversation { archived: true, ..exchange("pane-focus", "lil-mux", "Split pane focus", "8d", "Restore focus to the most recently used pane.") }
+] }
+
+priv fn exchange(id: str, project: str, title: str, age: str, reply: str) -> Conversation {
+    Conversation {
+        id: id.clone(), project: project.clone(), title: title.clone(), age: age.clone()
+        entries: entries([.Prompt(title.clone()), .Reply(reply.clone())])
+    }
+}
+
+/// The same conversation on the Mac mini, with another account.
+priv fn remote(move c: Conversation) -> Conversation {
+    c.draft.identity = Identity { account_id: "personal", provider: "Claude", host: .Mini, model: "Balanced" }
+    c
+}
+
+priv fn pinned_threads() -> Conversation {
+    let c = Conversation {
+        id: "pinned-threads", project: "lil-code", title: "Keep pinned threads first", age: "8m", pinned: true
+        entries: entries([
+            .Prompt("Can we put pinned threads first and keep the rest in their original order?")
+            .Work(.Progress("I’ll check how the sidebar orders threads and where it reads each thread’s pinned state."))
+            .Work(.Call(ToolCall { kind: .Read("SidebarView.swift"), detail: "The sidebar displays threads in the order provided." }))
+            .Work(.Call(ToolCall { kind: .Read("ThreadList.swift"), detail: "Each thread carries a pinned flag." }))
+            .Reply("Split the list into two groups and join them with the **pinned threads first**. Swift preserves the order within each group.")
+            .Code { file: "ThreadList.swift", source: SNIPPET }
+            .Reply("For example, pinning the second and fourth threads puts them at the top in that order. Unpin both and the sidebar returns to its original order.")
+        ])
+        changes: [pinned_patch(), existing_change()]
+    }
+    c.entries[0].turn = .Some(TurnRecord { outcome: .Completed, elapsed: .Some(12) })
+    c
+}
+
+priv fn sidebar_shortcuts() -> Conversation {
+    Conversation {
+        id: "sidebar-shortcuts", project: "lil-code", title: "Cover sidebar shortcuts", age: "4m"
+        entries: entries([
+            .Prompt("Add a regression test for the new thread shortcut.")
+            .Work(.Call(ToolCall { kind: .Read("SidebarTests.swift"), detail: "Found 6 tests for keyboard navigation." }))
+            .Work(.Progress("The existing tests cover switching between threads. I’ll add a case that presses ⌘N and checks that the previous draft survives."))
+        ])
+        phase: .Waiting(sample_review())
+        changes: [existing_change()]
+    }
+}
+
+/// A change that was there before the conversation.
+pub fn existing_change() -> FileChange { FileChange { path: "README.md", preexisting: true, patch: """
+    @@ -4,2 +4,3 @@
+     ## Getting started
+    +Requires macOS 15 or later.
+     Open a project to begin.
+    """ } }
+
+pub fn pinned_patch() -> FileChange { FileChange { path: "Sources/ThreadList.swift", patch: """
+    @@ -18,4 +18,8 @@
+     struct ThreadList {
+         let threads: [Thread]
+    -    var ordered: [Thread] { threads }
+    +    var ordered: [Thread] {
+    +        let pinned = threads.filter(\\.pinned)
+    +        let other = threads.filter { !$0.pinned }
+    +        return pinned + other
+    +    }
+     }
+    """ } }
+
+/// What allowing a simulated approval writes.
+pub fn approved_patch(approval: Approval) -> FileChange {
+    if approval.id == sample_review().id { return FileChange { path: "Tests/SidebarTests.swift", patch: """
+        @@ -12,2 +12,9 @@
+         final class SidebarTests {
+        +    func testNewThreadKeepsDraft() {
+        +        let sidebar = makeSidebar()
+        +        sidebar.type("Draft")
+        +        sidebar.pressCommandN()
+        +        sidebar.openPreviousThread()
+        +        XCTAssertEqual(sidebar.text, "Draft")
+        +    }
+         }
+        """ } }
+    FileChange { path: "Tests/ExampleTests.swift", patch: """
+        @@ -4,2 +4,6 @@
+         final class ExampleTests {
+        +    func testExample() {
+        +        let result = example(input: "Sample")
+        +        XCTAssertEqual(result, "Sample")
+        +    }
+         }
+        """ }
+}

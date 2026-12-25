@@ -1,0 +1,129 @@
+/// Starting a provider's own sign-in, which opens the person's browser. Only a button may lead here.
+/// A program that ends well still has its account connected and inspected like any other.
+namespace live
+
+@derive(Copy, Eq, Show) pub enum SignInEnd { SignedIn, Cancelled, MissingTool, Failed }
+
+/// One program to run, and who has to have signed it.
+struct Login { program: str, arguments: Vec<str>, signature: str }
+const LOGIN_DEADLINE_MS: u64 = 300_000
+const LOGIN_STEP_MS: u64 = 100
+
+/// Unlike the server's inspection, a sign-in runs outside a sandbox. So it takes the vendor's own
+/// signed program and nothing else.
+fn login_of(provider: model.LocalProvider, program: str) -> Option<Login> {
+    match provider {
+        .Codex => .Some(Login {
+            program: program.clone(), arguments: ["login"]
+            signature: "anchor apple generic and identifier \"codex\" and certificate leaf[subject.OU] = \"2DC432GLL2\""
+        })
+        .Claude => .Some(Login {
+            program: program.clone(), arguments: ["auth", "login", "--claudeai"]
+            signature: "anchor apple generic and identifier \"com.anthropic.claude-code\" and certificate leaf[subject.O] = \"Anthropic PBC\" and certificate leaf[subject.OU] = \"Q6L2SF6YDW\""
+        })
+        .OpenCode => .None
+    }
+}
+
+/// The program sees a private empty folder and nothing of this app's environment. What it prints
+/// can hold a sign-in link or a code, so nobody reads it. `stop` is asked ten times a second.
+fn Login.run(l: Login, files: LocalFiles, deadline_ms: u64, stop: || -> bool from { stop }) -> SignInEnd needs { std.sys.Fs, std.sys.Process, std.sys.Random } {
+    let program = std.sys.Fs.resolve(l.program) ?? return .MissingTool
+    let before = std.sys.Fs.stat(program) ?? return .MissingTool
+    if !is_native_tool(program) || !is_signed(program, l.signature) { return .MissingTool }
+    let folder = "${files.folder}/sign-in-${fresh_id() ?? return .Failed}"
+    private_folder(folder) ?? return .Failed
+    defer { std.sys.Fs.remove_tree(folder) ?? () }
+    let now = std.sys.Fs.stat(program) ?? return .MissingTool
+    if FileIdentity.of(now) != FileIdentity.of(before) { return .MissingTool }
+    let child = std.sys.spawn_io(
+        std.sys.Command {
+            args: l.arguments.clone(), cwd: folder.clone()
+            env: .Some(["HOME=${files.home}", "USER=${files.user}", "LOGNAME=${files.user}", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "TMPDIR=$folder"])
+            ..std.sys.command(program)
+        }
+        std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: false, reset_sigpipe: true }
+    ) ?? return .Failed
+    let waited: u64 = 0
+    while waited < deadline_ms {
+        // Closing the app cancels the task, and the sign-in with it.
+        let Option.Some(running) = std.sys.IoChild.abort_if_cancelled(move child) else { return .Cancelled }
+        child = move running
+        if stop() {
+            std.sys.IoChild.abort(move child)
+            return .Cancelled
+        }
+        match try child.wait_within(LOGIN_STEP_MS * 1_000_000) {
+            .Ok(.Some(end)) => {
+                std.sys.IoChild.abort(move child)
+                return if end is .Code { code } && code == 0 { .SignedIn } else { .Failed }
+            }
+            .Ok(.None) => ()
+            .Err(_) => break
+        }
+        waited += LOGIN_STEP_MS
+    }
+    std.sys.IoChild.abort(move child)
+    .Failed
+}
+/// The system's own check, without asking the network.
+priv fn is_signed(program: str, signature: str) -> bool needs { std.sys.Process } {
+    let check = std.sys.Command {
+        args: ["--verify", "--strict", "--all-architectures", "-R", "=$signature", program.clone()], cwd: "/", env: .Some([])
+        timeout_ns: 60_000_000_000, ..std.sys.command("/usr/bin/codesign")
+    }
+    let done: Option<std.sys.Output> = try std.sys.Process.run(check)
+    done is .Some(_)
+}
+
+enum SignInNote {
+    /// An empty path means the program in use.
+    Start { ticket: u64, provider: model.LocalProvider, program: str }
+    Cancel { ticket: u64 }
+    /// The app quits: ends everything and says so.
+    Settle
+}
+@derive(Copy, Eq) enum Halt { No, One, All }
+
+/// Runs one sign-in after the other until the link is closed.
+fn Setup.sign_in(s: Setup, asked: std.sync.Channel<SignInNote>, settled: std.sync.Sink<u64>, inbox: Shared<Mutex<Vec<Update>>>) needs { Host, Wake, std.sys.Process } {
+    let next: Vec<SignInNote> = []
+    loop {
+        let note = next.try_remove(0) ?? asked.recv() ?? return
+        match note {
+            .Settle => { let _ = settled.try_send(1) }
+            // It has ended by itself.
+            .Cancel(_) => ()
+            .Start { ticket, provider, program } => {
+                let halt = Halt.No
+                let path = if program.is_empty() { model.tool_path(s.files.tools(), provider) } else { program }
+                let end = if login_of(provider, path) is .Some(login) {
+                    login.run(s.files, LOGIN_DEADLINE_MS) { => {
+                        while asked.try_recv() is .Ok(later) { halt = heed(later, ticket, halt, mut next) }
+                        halt != Halt.No
+                    } }
+                } else { SignInEnd.Failed }
+                post(inbox, .SignIn { ticket, end })
+                if halt is .All { let _ = settled.try_send(1) }
+            }
+        }
+    }
+}
+/// What a note means for the sign-in that runs now. Others wait for their turn.
+priv fn heed(note: SignInNote, ticket: u64, halt: Halt, mut next: Vec<SignInNote>) -> Halt {
+    match note {
+        .Settle => {
+            next.clear()
+            .All
+        }
+        .Cancel { ticket: which } if which == ticket => if halt is .All { .All } else { .One }
+        .Cancel { ticket: which } => {
+            next.retain { n => !(n is .Start { ticket: t, .. } && t == which) }
+            halt
+        }
+        .Start { .. } => {
+            next.push(note.clone())
+            halt
+        }
+    }
+}

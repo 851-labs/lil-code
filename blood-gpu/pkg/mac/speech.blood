@@ -1,0 +1,47 @@
+/// Reads text aloud with the system voice.
+namespace mac
+
+@derive(Copy, Eq) pub struct Speech { priv voice: Of<NSObject> }
+
+const DONE: Key<CallBlock> = Key<CallBlock> { name: c"done" }
+const VOICE: Key<NSObject> = Key<NSObject> { name: c"voice" }
+const LISTENER: Key<NSObject> = Key<NSObject> { name: c"listener" }
+pub extern service Spoken {
+    @objc_block("repeatable") priv fn finished(f: (Of<NSObject>, Of<Any>, Of<Any>) -> ()) -> objc.ObjcBlock<fn(Of<NSObject>, Of<Any>, Of<Any>) -> ()>
+}
+
+/// Starts to read. `done` runs at the end, but not after `stop`. `owner` keeps the voice until then.
+pub fn Speech.start(words: str, owner: Of<Any>, move done: objc.ObjcBlock<fn() -> ()>) -> Speech needs { UI } {
+    let voice = make(speech_class(c"AVSpeechSynthesizer"))
+    let listener = make(listener_class())
+    listener.set_extra(DONE, Call.new(move done).block)
+    voice.own(listener)
+    Kit.set_speech_delegate(voice.obj(), .Some(listener.obj()))
+    voice.set_extra(LISTENER, .Some(listener))
+    owner.set_extra(VOICE, .Some(voice))
+    Kit.speak(voice.obj(), Kit.utterance(speech_class(c"AVSpeechUtterance").obj(), nsstring(words)))
+    Speech { voice }
+}
+pub fn Speech.stop(s: Speech, owner: Of<Any>) needs { UI } {
+    if s.voice.extra(LISTENER) is .Some(listener) { listener.set_extra(DONE, .None) }
+    Kit.set_speech_delegate(s.voice.obj(), .None)
+    let _ = Kit.stop_speaking(s.voice.obj(), 0)
+    owner.set_extra(VOICE, .None)
+}
+
+/// The framework is linked, so its classes are always there.
+priv fn speech_class(name: std.ffi.CStr) -> ClassOf<NSObject> needs { UI } { class_maybe<NSObject>(Kit.find_class(name)) ?? NSObject.class_() }
+priv fn listener_class() -> ClassOf<NSObject> needs { UI } {
+    if known(c"LCSpeechListener", NSObject.class_()) is .Some(k) { return k }
+    let c = define(c"LCSpeechListener", NSObject.class_())
+    c.replace(c"speechSynthesizer:didFinishSpeechUtterance:", Spoken.finished() { this, _voice, _words => finish_later(this) })
+    c.done()
+}
+/// The voice reports from its own thread. `stop` can come before the main queue gets there.
+priv fn finish_later(listener: Of<NSObject>) needs { UI } {
+    let kept = listener.retain()
+    on_main(Do.run() { =>
+        if kept.extra(DONE) is .Some(done) { Call { block: .Some(done) }.run() }
+        kept.release()
+    })
+}

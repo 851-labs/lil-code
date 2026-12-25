@@ -1,0 +1,101 @@
+namespace model
+
+priv fn tool(provider: LocalProvider) -> ToolPath { ToolPath { provider, path: "/Example/bin/${provider.id()}" } }
+priv fn ready(provider: LocalProvider) -> AccountSetup { AccountSetup.new([tool(provider)], .None) }
+priv fn does(mut s: AccountSetup, move action: SetupAction) { let _ = s.perform(move action) }
+
+test "sign-in checks the same selection again before it connects" {
+    let s = ready(.Codex)
+    assert s.perform(.SignIn).is_none()
+    does(mut s, .SignInRequired(.Codex))
+    let .Some(choice) = s.selection() else { fail NotFound {} }
+    assert s.perform(.SignIn) == Option.Some(SetupEffect.SignIn(choice.clone()))
+    does(mut s, .Provider(.Claude))
+    assert s.provider == LocalProvider.Codex
+    assert s.finish_sign_in(.SignedIn, choice.clone()) == Option.Some(SetupEffect.Connect(choice.clone()))
+    assert s.progress == "Connecting to Codex…"
+    assert s.finish_sign_in(.SignedIn, choice.clone()).is_none()
+}
+
+test "a cancelled sign-in never connects, however the browser ended" {
+    let s = ready(.Codex)
+    does(mut s, .SignInRequired(.Codex))
+    let .Some(choice) = s.selection() else { fail NotFound {} }
+    does(mut s, .SignIn)
+    assert s.perform(.CancelSignIn) == Option.Some(SetupEffect.CancelSignIn)
+    assert s.signing_in() && !s.can_cancel_sign_in()
+    assert s.finish_sign_in(.SignedIn, choice.clone()).is_none()
+    assert s.needs_sign_in() && !s.signing_in() && s.error == "Sign-in canceled." && s.connect_title() == "Retry"
+}
+
+test "a search answers only for the provider still shown" {
+    let s = AccountSetup.new([], .None)
+    assert s.perform(.CheckAgain) == Option.Some(SetupEffect.Detect(.Codex))
+    assert s.can_choose_provider() && !s.can_connect()
+    does(mut s, .Provider(.Claude))
+    assert s.progress == "" && s.provider == LocalProvider.Claude
+    does(mut s, .Found { provider: .Codex, path: "/Example/old/codex" })
+    assert !s.has_tool()
+    does(mut s, .CheckAgain)
+    does(mut s, .Found { provider: .Claude, path: "/Example/bin/claude" })
+    assert s.can_connect() && s.is_detected() && s.notice == "Found Claude Code on this Mac."
+}
+
+test "a missing tool can be chosen by hand and lost again" {
+    let s = ready(.Claude)
+    does(mut s, .Provider(.Codex))
+    assert s.status_message().contains("Check Again") && s.offers_installation_guide()
+    does(mut s, .Executable { provider: .Claude, path: "/Example/other" })
+    assert s.perform(.Connect).is_none()
+    does(mut s, .Executable { provider: .Codex, path: "/Example/native/codex" })
+    assert s.perform(.Connect) is .Some(.Connect(choice)) && choice.is_subscription() && choice.tools.len() == 2
+    does(mut s, .Error(SetupError { message: "Choose an installed Codex tool.", missing_tool: .Some(.Codex) }))
+    assert !s.can_connect() && s.error == "Choose an installed Codex tool."
+    assert s.perform(.Back) == Option.Some(SetupEffect.Dismiss)
+}
+
+test "API billing needs a loaded account and fresh consent" {
+    let saved = AccountChoice { provider: .Codex, executable: "/Example/bin/codex", key_account_id: "old" }
+    let s = AccountSetup.new([tool(.Codex)], .Some(saved))
+    assert s.uses_api && !s.can_connect() && !s.can_allow_billing()
+    does(mut s, .Accounts([LocalKeyAccount { id: "early", name: "Unasked" }]))
+    assert s.accounts.is_empty()
+    assert s.perform(.LoadAccounts) is .Some(.LoadAccounts { .. })
+    does(mut s, .Accounts([LocalKeyAccount { id: "first", name: "Team" }, LocalKeyAccount { id: "second", name: "Team" }]))
+    does(mut s, .Account("old"))
+    assert s.account_id == ""
+    does(mut s, .Account("first"))
+    does(mut s, .Allow(true))
+    assert s.can_connect()
+    does(mut s, .Account("second"))
+    assert !s.can_connect() && !s.allows_api
+    does(mut s, .Allow(true))
+    assert s.perform(.Connect) is .Some(.Connect(choice)) && choice.key_account_id == "second"
+    does(mut s, .Error(SetupError { message: "Couldn’t connect.", can_stop: true }))
+    assert s.can_stop && !s.allows_api && s.account_id == "second"
+    does(mut s, .Stopped)
+    assert s.accounts.is_empty() && s.uses_api
+}
+
+test "OpenCode needs an OpenAI model, and new consent when it changes" {
+    let s = ready(.OpenCode)
+    assert s.uses_api && s.method().title() == "OpenCode"
+    does(mut s, .LoadAccounts)
+    does(mut s, .Accounts([LocalKeyAccount { id: "own", name: "OpenCode API 1" }]))
+    does(mut s, .Account("own"))
+    for invalid in ["", "other/test", "openai/", "openai/test invalid", "openai/test\n", "openai/sk-key", "openai/1"] {
+        does(mut s, .Model("$invalid"))
+        does(mut s, .Allow(true))
+        assert !s.can_connect() && !s.can_allow_billing()
+    }
+    does(mut s, .Model("openai/test-1"))
+    does(mut s, .Allow(true))
+    assert s.can_connect()
+    does(mut s, .Model("openai/test-2"))
+    assert !s.can_connect() && !s.allows_api
+}
+
+test "a key is one word of visible ASCII" {
+    assert is_api_key("sample-key") && !is_api_key("")
+    for bad in ["two words", "line\nbreak", "tab\tbed", "naïve"] { assert !is_api_key(bad) }
+}

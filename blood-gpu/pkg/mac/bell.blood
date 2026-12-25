@@ -1,0 +1,14 @@
+/// Lets another thread ask the main thread to do something.
+namespace mac
+
+/// The one AppKit service that a background task may hold.
+pub shareable extern service Ringer {
+    priv fn dispatch(queue: u64, block: Obj) = "dispatch_async"
+}
+
+/// A callback that runs on the main thread whenever `ring` is called, on any thread.
+@derive(Copy) pub struct Bell { queue: u64, priv block: Obj }
+
+/// The callback is never freed, because a ring may still be on its way when the app is done with it.
+pub fn bell(move b: objc.ObjcBlock<fn() -> ()>) -> Bell needs { UI } { Bell { queue: Kit.main_queue().raw(), block: block_object(move b) } }
+pub fn Bell.ring(b: Bell) needs { Ringer } { Ringer.dispatch(b.queue, b.block) }

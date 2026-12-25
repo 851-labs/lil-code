@@ -1,0 +1,32 @@
+/// Colors, type and spacing. Views take these and never write a number of their own.
+namespace kit
+
+@derive(Copy) pub struct Palette {
+    dark: bool
+    label: ui.Color
+    secondary: ui.Color
+    tertiary: ui.Color
+    /// The opaque background of the content between the panes.
+    content: ui.Color
+    separator: ui.Color
+    /// A quiet fill: a control at rest, a hovered row.
+    fill: ui.Color
+    fill_strong: ui.Color
+    accent: ui.Color
+    on_accent: ui.Color
+}
+
+pub fn palette(dark: bool) -> Palette {
+    let ink: u32 = if dark { 0xFFFFFF } else { 0x000000 }
+    Palette {
+        dark
+        label: ui.Color.from_rgb(ink, 0.85), secondary: ui.Color.from_rgb(ink, 0.55), tertiary: ui.Color.from_rgb(ink, 0.25)
+        content: ui.Color.from_rgb(if dark { 0x1E1E1E } else { 0xFFFFFF }, 1.0), separator: ui.Color.from_rgb(ink, 0.1)
+        fill: ui.Color.from_rgb(ink, 0.05), fill_strong: ui.Color.from_rgb(ink, 0.1)
+        accent: ui.Color.from_rgb(if dark { 0x0A84FF } else { 0x007AFF }, 1.0), on_accent: ui.Color.from_rgb(0xFFFFFF, 1.0)
+    }
+}
+
+pub const BODY: f32 = 13.0
+pub const CAPTION: f32 = 11.0
+pub const TITLE: f32 = 17.0

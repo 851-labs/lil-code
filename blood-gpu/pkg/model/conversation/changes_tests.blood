@@ -1,0 +1,27 @@
+namespace model
+
+test "an approved edit appears in Changes, and a declined one doesn't" {
+    for allow in [true, false] {
+        let app = sample()
+        let _ = app.perform(.Select("sidebar-shortcuts"))
+        let .Waiting(approval) = app.phase() else { fail NotFound {} }
+        let approval = approval.clone()
+        let answered = app.perform(.Respond { thread: "sidebar-shortcuts", approval: approval.clone(), allow })
+        play(mut app, move answered)
+        let .Some(c) = app.current() else { fail NotFound {} }
+        assert c.phase == Phase.Idle && c.changes.len() == if allow { 2 } else { 1 }
+        assert c.changes[0] == existing_change()
+        if allow { assert c.changes[1] == approved_patch(approval) }
+    }
+}
+
+test "a patch counts its lines, but not its headers" {
+    let change = FileChange { path: "a.txt", patch: "--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n-old\n+new\n+more\n same\n" }
+    assert change.added() == 2 && change.removed() == 1
+}
+
+test "folders with the same name show as much of their path as it takes" {
+    let paths: Vec<str> = ["/Personal/Clients/Notes", "/Work/Clients/Notes", "/Work/Ideas/Notes"]
+    assert [Project.parent(p, paths) for p in paths] == ["Personal/Clients", "Work/Clients", "Ideas"]
+    assert Project.parent("/Work/Notes", ["/Work/Notes"]) == "Work"
+}

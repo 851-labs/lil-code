@@ -1,0 +1,7 @@
+/// The gallery for the GPU client.
+Package {
+    name: "pixelbook"
+    entry: "pixelbook.main"
+    deps: [Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }, Dep { name: "kit", allow_ffi: true }]
+    ffi: Ffi {}
+}

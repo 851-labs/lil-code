@@ -1,0 +1,134 @@
+/// A conversation as one window knows it: what was said, what runs, and the unsent reply.
+namespace model
+
+@derive(Copy, Eq) pub enum Location { Local, Worktree }
+pub fn Location.all() -> Vec<Location> { [.Local, .Worktree] }
+pub fn Location.name(l: Location) -> str { if l == Location.Local { "Local" } else { "New Worktree" } }
+
+/// What one message may do in the project.
+@derive(Copy, Eq, std.Json) pub enum Access { None, ReadOnly, Ask }
+pub fn Access.all() -> Vec<Access> { [.None, .ReadOnly, .Ask] }
+pub fn Access.name(a: Access) -> str {
+    match a {
+        .None => "No project access"
+        .ReadOnly => "Read only"
+        .Ask => "Ask before edits and commands"
+    }
+}
+
+/// An unsent message and the choices that go with it.
+@derive(Eq) pub struct Draft {
+    pub text: str = ""
+    pub location: Location = Location.Local
+    pub branch: str = "main"
+    pub access: Access = Access.None
+    pub identity: Identity = Identity {}
+}
+
+/// Something the agent may do only after a person agrees. Consent applies to
+/// the exact bytes shown, and `==` on text compares bytes.
+@derive(Eq) pub struct Approval {
+    pub id: str
+    pub action: str
+    pub folder: str
+    /// The server's own ID for the request. Empty for a simulated one.
+    pub server_id: str = ""
+    pub details: str = ""
+}
+
+@derive(Eq) pub enum Block {
+    Prompt(str)
+    Reply(str)
+    Code { file: str, source: str }
+    Activity { summary: str, detail: str }
+    Status(str)
+    Work(CodexWork)
+}
+
+/// One item in the transcript. `turn` is set on the entry that opens a turn.
+@derive(Eq) pub struct Entry {
+    pub id: str
+    pub block: Block
+    pub turn: Option<TurnRecord> = .None
+}
+pub fn Entry.starts_turn(e: Entry) -> bool { e.block is .Prompt(_) || e.turn is .Some(_) }
+
+@derive(Eq) pub enum Phase {
+    Idle
+    Streaming
+    Waiting(Approval)
+    Asking(Question)
+    Failed(str)
+}
+/// The turn goes on only once the person has decided or answered.
+pub fn Phase.needs_person(p: Phase) -> bool { p is .Waiting(_) || p is .Asking(_) }
+pub fn Phase.can_send(p: Phase) -> bool { p is .Idle || p is .Failed(_) }
+
+pub struct Conversation {
+    pub id: str
+    pub project: str
+    pub title: str
+    pub age: str = "now"
+    pub pinned: bool = false
+    /// The section it belongs to, or empty.
+    pub section_id: str = ""
+    pub archived: bool = false
+    /// The server's summary, when there is one.
+    pub directory_entry: Option<DirectoryEntry> = .None
+    /// Pinning hides the place in a section without losing it.
+    pub pinned_position: Option<u64> = .None
+    pub section_position: Option<u64> = .None
+    pub draft: Draft = Draft {}
+    pub entries: Vec<Entry> = []
+    /// Counts changes to work that is already in the transcript.
+    pub work_revision: u64 = 0
+    pub phase: Phase = Phase.Idle
+    pub unread: bool = false
+    /// What the running or failed turn was started with.
+    pub submitted: Option<Draft> = .None
+    pub changes: Vec<FileChange> = []
+    pub review_notice: str = ""
+    pub needs_review: bool = false
+}
+
+pub fn Conversation.sidebar_position(c: Conversation) -> u64 {
+    (if c.pinned { c.pinned_position } else { c.section_position }) ?? std.u64.MAX
+}
+
+/// Adds a block at the end. Entries are never removed, so their count names the next one.
+pub fn Conversation.add(mut c: Conversation, move block: Block) -> str {
+    let id = "entry-${c.entries.len() + 1}"
+    c.entries.push(Entry { id: id.clone(), block: move block })
+    id
+}
+
+/// Entries for a transcript written by hand.
+pub fn entries(move blocks: Vec<Block>) -> Vec<Entry> {
+    let list: Vec<Entry> = []
+    for block in move blocks { list.push(Entry { id: "entry-${list.len() + 1}", block: move block }) }
+    list
+}
+
+/// Everything a client needs to run a turn.
+pub struct Turn {
+    /// Tells this run from an earlier one of the same conversation.
+    pub run: u64 = 0
+    pub thread: str
+    pub project: str
+    pub input: Draft
+    /// Set when the turn continues after an approval.
+    pub decision: Option<Decision> = .None
+}
+@derive(Eq) pub struct Decision { pub approval: Approval, pub allow: bool }
+
+/// What a client reports while a turn runs.
+@derive(Eq) pub enum Event {
+    Append(Block)
+    /// `id` names the item, so that a later event can replace it.
+    Work { id: str, work: CodexWork }
+    Delta(str)
+    Request(Approval)
+    Change(FileChange)
+    Failed(str)
+    Finished
+}

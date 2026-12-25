@@ -1,0 +1,213 @@
+/// What one window knows, and the only way to change it.
+///
+/// A view keeps an `App` behind a `Ref` and reads whatever it shows from it:
+/// fields such as `app.threads`, and questions such as `app.draft()` and
+/// `app.can_send(text)`. To change anything it sends an action,
+///
+///     let effects = app.perform(.Send)
+///
+/// and hands the effects to the window, which carries them out. `Changed`
+/// asks for a redraw, `Run` plays a simulated turn, `Request` goes to the
+/// server. No effects means that nothing happened: the rules are checked
+/// here, so a view may send an action without asking first. Whoever carries
+/// out an effect reports back with another action, such as `Receive`.
+///
+/// Nothing here waits, draws or reads a clock. Set `app.now` before an action
+/// and a test can play a whole conversation at once. `App.sample` works alone
+/// with `MockClient`. `App.connect` shows a workspace's snapshots, which arrive
+/// through `app.apply(state)`; the sample workspace and the live one are both
+/// clients of that kind.
+///
+/// An empty ID means none: no thread selected, no project, no section.
+namespace model
+
+pub struct App {
+    /// Tells this window's IDs from another window's.
+    pub window: str = "1"
+    /// Seconds. The window sets it, so that a turn knows how long it ran.
+    pub now: u64 = 0
+    pub threads: Vec<Conversation> = []
+    pub sections: Vec<ThreadSection> = []
+    pub accounts: Vec<Account> = []
+    pub projects: Vec<str> = []
+    pub project: str = ""
+    /// The open conversation, or empty for a new one.
+    pub selected: str = ""
+    /// Whether the conversations come from a workspace. `state` is its last snapshot.
+    pub connected: bool = false
+    pub state: ConnectedState = ConnectedState {}
+    /// The connected editor's unsent text. Samples keep theirs with the thread.
+    pub drafts: WindowDrafts = WindowDrafts {}
+    /// Set while an input method composes. A receipt must not move the editor then.
+    pub composing: bool = false
+    /// Ask a person to confirm each approval in a sheet before it is sent.
+    pub reviews_decisions: bool = false
+    pub notice: Option<WindowNotice> = .None
+    /// The message for a new conversation, and those of the projects not shown.
+    priv fresh: Draft = Draft {}
+    priv inactive: Map<str, Draft> = Map.new()
+    /// The run that may still change each conversation.
+    priv runs: Map<str, u64> = Map.new()
+    priv pending: Option<Pending> = .None
+    /// Counts what this window made: conversations, runs and requests.
+    priv made: u64 = 0
+    /// Counts changes of destination, so that a late receipt stays where it was.
+    priv navigation: u64 = 0
+}
+
+@derive(Eq) pub struct WindowNotice { pub text: str, pub action: Option<Recovery> = .None }
+
+/// What a person or the window asks for. Buttons, shortcuts and the
+/// simulation all come through the same checks.
+pub enum Action {
+    /// The text of the open draft.
+    Write(str)
+    NewThread
+    /// A new conversation in this project.
+    New(str)
+    Select(str)
+    AddProject
+    ChooseProject(str)
+    AddAccount
+    Organize(ThreadOrganization)
+    /// How every window of this workspace groups its sidebar. A sample's sidebar decides alone.
+    GroupBy(SidebarGrouping)
+    Location(Location)
+    Branch(str)
+    Host(Host)
+    Account(str)
+    Model(str)
+    Access(Access)
+    /// Connects or disconnects a sample account on a host.
+    Connection { account: str, host: Host, enabled: bool }
+    Send
+    Stop
+    /// Sends the unconfirmed message again, exactly as it was.
+    RetryPending
+    /// Runs a failed turn again.
+    Retry(str)
+    Respond { thread: str, approval: Approval, allow: bool }
+    /// One answer for each field, or none to let the turn go on without them.
+    Answer { thread: str, question: Question, answers: Vec<str> }
+    RetrySave
+
+    /// Answers `Run`, once for each event.
+    Receive { thread: str, run: u64, event: Event }
+    /// Answers `Confirm`.
+    Confirmed { ticket: u64, accepted: bool }
+    /// Answers `Request`.
+    Reply { ticket: u64, result: Result<ConversationReceipt, ConversationFailure> }
+    /// Answers `SaveSoon`.
+    SaveDue { revision: u64 }
+    /// Answers `Save`.
+    Saved { ok: bool }
+}
+
+/// What the window has to do now.
+pub enum Effect {
+    /// Draw everything again.
+    Changed
+    /// Only the end of this transcript changed.
+    Output { thread: str }
+    /// Play the turn and report each event with `Receive`. Stop when `app.is_running(thread, run)` says no.
+    Run(Turn)
+    /// Ask the workspace for another snapshot.
+    Send(WindowIntent)
+    /// Show the review sheet, then report `Confirmed`.
+    Confirm { ticket: u64, approval: Approval, allow: bool }
+    /// Send this to the server, then report `Reply`.
+    Request { ticket: u64, request: ConversationRequest }
+    /// Wait 250 ms, then report `SaveDue`.
+    SaveSoon { revision: u64 }
+    /// Write the drafts, and with `flush` wait for the disk. Then report `Saved`.
+    Save { window: SavedWindow, flush: bool }
+}
+
+/// A window on the simulated client.
+pub fn App.sample(move client: MockClient) -> App {
+    App { project: client.projects[0].clone(), projects: client.projects.clone(), accounts: client.accounts.clone(), threads: client.history.clone() }
+}
+
+pub fn App.index(app: App, id: str) -> Option<u64> { app.threads.find_index { t => t.id == id } }
+pub fn App.thread(app: App, id: str) -> Option<view Conversation> {
+    if app.index(id) is .Some(i) { app.threads.get_view(i) } else { .None }
+}
+pub fn App.current(app: App) -> Option<view Conversation> { app.thread(app.selected) }
+pub fn App.phase(app: App) -> Phase { if app.current() is .Some(c) { c.phase.clone() } else { .Idle } }
+pub fn App.draft(app: App) -> Draft { if app.current() is .Some(c) { c.draft.clone() } else { app.fresh.clone() } }
+
+pub fn App.account(app: App) -> Option<Account> {
+    let id = app.draft().identity.account_id
+    app.accounts.find({ a => a.id == id })
+}
+/// The project's path, or its name when it has none.
+pub fn App.project_label(app: App) -> str {
+    if app.connected && !app.state.project_path.is_empty() { app.state.project_path.clone() } else { app.project.clone() }
+}
+pub fn App.has_project(app: App) -> bool { if app.connected { !app.state.project_id.is_empty() } else { app.project != NO_PROJECT } }
+pub const NO_PROJECT: str = "No Project"
+pub fn App.branches(app: App) -> Vec<str> { if app.connected { app.state.branches.clone() } else { sample_branches(app.project) } }
+
+/// A page that can be read but not answered.
+pub fn App.browsing(app: App) -> bool { if app.connected { app.state.browsing } else { app.current() is .Some(c) && c.archived } }
+pub fn App.can_choose_access(app: App) -> bool {
+    if app.connected { app.state.can_choose_access() } else { app.has_project() && !app.browsing() }
+}
+pub fn App.access_options(app: App) -> Vec<Access> {
+    if !app.connected { return Access.all() }
+    if app.state.project_id.is_empty() { return [.None] }
+    if app.state.can_request_approval { Access.all() } else { [.None, .ReadOnly] }
+}
+pub fn App.can_choose_location(app: App) -> bool {
+    // A sample can preview a branch without access to the project.
+    app.selected.is_empty() && app.can_choose_access() && (!app.connected || app.draft().access != Access.None)
+}
+
+/// Whether the draft's account can answer from its host.
+pub fn App.available(app: App) -> bool {
+    if app.connected { return !app.state.locked && (app.state.can_send || app.state.can_decide) }
+    let identity = app.draft().identity
+    let .Some(account) = app.account() else { return false }
+    !app.browsing() && account.provider == identity.provider && account.models.contains(identity.model)
+        && account.connected.contains(identity.host)
+}
+
+/// A request that hasn't been answered. The turn it started may run much longer.
+pub fn App.busy(app: App) -> bool { app.pending is .Some(_) }
+
+pub fn App.can_send(app: App, text: str) -> bool {
+    if app.browsing() || app.busy() || !app.phase().can_send() || !has_message(text) || !app.permits(app.draft()) { return false }
+    if app.connected { !app.state.locked && app.state.can_send } else { app.available() }
+}
+pub fn App.can_stop(app: App) -> bool {
+    if app.browsing() || app.busy() || app.phase().can_send() { return false }
+    !app.connected || (!app.state.locked && app.state.can_stop)
+}
+pub fn App.can_retry(app: App) -> bool {
+    if app.browsing() || app.busy() || !app.available() || !(app.phase() is .Failed(_)) { return false }
+    app.current() is .Some(c) && c.submitted is .Some(input) && app.permits(input)
+}
+pub fn App.can_respond(app: App, allow: bool) -> bool {
+    if app.browsing() || app.busy() || !(app.phase() is .Waiting(_)) { return false }
+    if app.connected { !app.state.locked && app.state.can_decide } else { !allow || app.available() }
+}
+pub fn App.can_answer(app: App) -> bool {
+    app.connected && !app.browsing() && !app.busy() && app.phase() is .Asking(_) && !app.state.locked && app.state.can_decide
+}
+/// Whether events of this run still count.
+pub fn App.is_running(app: App, thread: str, run: u64) -> bool { app.runs.get_view(thread) is .Some(latest) && latest == run }
+
+pub fn App.permits(app: App, draft: Draft) -> bool { draft.input().is_allowed(!app.selected.is_empty(), app.grant()) }
+fn App.grant(app: App) -> Grant { Grant { project: app.has_project(), approvals: !app.connected || app.state.can_request_approval } }
+
+pub fn Draft.input(d: Draft) -> Input {
+    Input { text: d.text.clone(), worktree: d.location == Location.Worktree, base: d.branch.clone(), access: d.access }
+}
+
+/// A number no other thing in this window has.
+fn App.next(mut app: App) -> u64 {
+    app.made += 1
+    app.made
+}
+/// An ID for something made in this window, such as "section-1-4".
+pub fn App.make_id(mut app: App, kind: str) -> str { "$kind-${app.window}-${app.next()}" }

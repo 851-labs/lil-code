@@ -1,0 +1,8 @@
+/// The Materials page.
+namespace pixelbook.materials
+
+pub enum Msg { Nothing }
+pub struct State { nothing: bool = false }
+
+pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) { v.label("Materials") }
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {}

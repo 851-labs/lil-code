@@ -1,0 +1,46 @@
+/// Native macOS panes in a Metal window: materials under the content and Liquid Glass over it.
+/// `Window.present` places them in the transaction that shows the frame, so they move together.
+namespace ui.engine
+
+/// One pane as the host takes it; the layout of `NativePane` in `mac/native_mac.inc`.
+@repr(C, nopad) @derive(abi.C, Copy)
+pub struct PaneInst { slot: u32, visible: u32, x: f32, y: f32, w: f32, h: f32, radius: f32, pad: f32 }
+
+/// Hands the host this frame's panes. Call it before the frame is flushed.
+fn place_panes<Msg>(sh: ui.Window, w: ui.Scene<Msg>) needs { ui.WindowHost } {
+    let host = sh.core.host_handle()
+    if host == 0u64 || !w.surfaces_changed() { return }
+    let panes: Vec<PaneInst> = []
+    for p in w.surfaces() {
+        panes.push(PaneInst { slot: p.slot_id, visible: if p.visible { 1 } else { 0 }, x: p.rect.x, y: p.rect.y, w: p.rect.w, h: p.rect.h, radius: p.radii.tl, pad: 0.0 })
+    }
+    let _ = ui.WindowHost.place_panes(host, panes.view_of())
+}
+
+namespace ui
+
+/// What macOS draws in a pane. `Sidebar` and `Inspector` lie under the content and must reach the
+/// left and right edge of the window. `Glass` lies over it: Liquid Glass, or a blur before macOS 26.
+@derive(Copy, Eq) pub enum Pane { Sidebar, Inspector, Glass }
+
+/// The slot of pane `id` (unique in the window for its kind, below 2^24).
+pub fn Pane.slot(p: ui.Pane, id: u32) -> u32 {
+    let kind: u32 = match p { .Sidebar => 1, .Inspector => 2, .Glass => 3 }
+    (kind << 24) | (id & 0xFF_FFFF)
+}
+
+/// A leaf that macOS fills. Leave everything over a `Sidebar` or `Inspector` without a background.
+pub fn View.pane<Msg>(mut v: ui.View<Msg>, key: str, p: ui.Pane, id: u32, w: ui.Sizing, h: ui.Sizing, radius: f32) {
+    v.surface_styled(key, p.slot(id), w, h, v.style(ui.Style { radius, squircle: true }))
+}
+
+/// A Liquid Glass panel with `body` drawn on it by Metal. Give `b` its size.
+@inline
+pub fn View.glass_panel<Msg>(mut v: ui.View<Msg>, key: str, id: u32, b: ui.Box, radius: f32, body: |mut ui.View<Msg>| -> ()) {
+    let g = v.open_stack(key, b)
+    v.pane("glass", .Glass, id, .Fill, .Fill, radius)
+    let on = v.open_col("on", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) })
+    body(mut v)
+    v.end(move on)
+    v.end(move g)
+}

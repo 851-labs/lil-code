@@ -1,0 +1,8 @@
+/// The Composer page.
+namespace pixelbook.composer
+
+pub enum Msg { Nothing }
+pub struct State { nothing: bool = false }
+
+pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) { v.label("Composer") }
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {}
