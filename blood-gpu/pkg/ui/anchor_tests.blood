@@ -88,3 +88,21 @@ test "a button that leaves the view isn't seen, and a quiet window rests" {
     d.frames(60)
     assert d.w.pending is .Idle
 }
+
+/// The allocations of ten frames that draw again, once their buffers have their size.
+priv fn redraws(mut d: Desk) -> u64 {
+    let before: u64 = 0
+    for n in 0..20u64 {
+        if n == 10 { before = std.perf.heap_allocs() }
+        d.w.pending = ui.engine.FrameKind.Rebuild { cause: .Motion }
+        d.frames(1)
+    }
+    std.perf.heap_allocs() - before
+}
+
+test "knowing where a control is costs a redraw no allocation" {
+    let d = desk()
+    d.click(20.0, 110.0)
+    assert redraws(mut d) == 0
+    assert d.w.places.len() == 1
+}

@@ -14,6 +14,12 @@ namespace ui.engine
 
 @derive(Copy, Eq) struct PlaceAt { id: ui.Id, at: ui.Place }
 
+/// Gives a draft what `View.place_of` answers. The draft keeps its room, so an open panel costs no allocation.
+fn copy_places(from: Vec<PlaceAt>, mut to: Vec<PlaceAt>) {
+    to.clear()
+    for p in from { to.push(p) }
+}
+
 /// Node `node` keeps its distance from `to`, which was at (`x`, `y`) when `draw` placed the node.
 @derive(Copy, Eq) struct Pin { node: u32, to: ui.Id, x: f32, y: f32 }
 
