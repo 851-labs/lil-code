@@ -802,3 +802,14 @@ test "a focused field at rest asks for no frames and no clock" {
     assert r.sh.presented == quiet
     assert !r.w.wants_frame_now() && r.w.next_deadline_ns() is .None
 }
+
+test "the Edit menu hears whether there is something to undo and to redo" {
+    let r = rig("ab")
+    r.at(1, 1)
+    assert r.w.slab.shown.ime_cursor.active == ui.IME_ON
+    r.ch('x', NO)
+    assert r.w.slab.shown.ime_cursor.active == ui.IME_ON | ui.IME_CAN_UNDO
+    r.ch('z', CMD)
+    assert r.s.a.text == "ab"
+    assert r.w.slab.shown.ime_cursor.active == ui.IME_ON | ui.IME_CAN_REDO
+}

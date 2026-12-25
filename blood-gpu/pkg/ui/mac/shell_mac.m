@@ -331,6 +331,9 @@ static inline void shell_borrow_cleanup(MacShell **sp) {
 
 // `ui.SECRET_INPUT`: the editor with the keyboard holds a secret.
 #define UI_IME_SECRET 0xFFFFFFFFu
+// ui.IME_CAN_UNDO and ui.IME_CAN_REDO, in UiImeCursor.active.
+#define UI_IME_CAN_UNDO 2u
+#define UI_IME_CAN_REDO 4u
 
 // Keeps typed keys from other apps while a secret has the keyboard of the key window. macOS counts the
 // calls, so each window asks once. Main thread only.

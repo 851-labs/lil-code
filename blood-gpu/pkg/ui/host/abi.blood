@@ -206,8 +206,19 @@ pub struct ImeCursor {
     h: f32
     sel_start: u32
     sel_end: u32
+    /// 0 without an editor, else `IME_ON` with what its Undo and Redo can do.
     active: u32
     pad: u32
+}
+
+pub const IME_ON: u32 = 1u32
+pub const IME_CAN_UNDO: u32 = 2u32
+pub const IME_CAN_REDO: u32 = 4u32
+
+/// `ImeCursor.active` for an editor with these steps to take back and to repeat.
+@budget(max_heap_allocs: 0)
+fn ime_active(undo: bool, redo: bool) -> u32 {
+    IME_ON | (if undo { IME_CAN_UNDO } else { 0u32 }) | (if redo { IME_CAN_REDO } else { 0u32 })
 }
 
 @budget(max_heap_allocs: 0)
@@ -219,7 +230,7 @@ pub fn ImeCursor.inactive() -> ui.ImeCursor {
 pub fn ImeCursor.at(rect: ui.Rect, sel_start: u32, sel_end: u32) -> ui.ImeCursor {
     let s = if sel_start <= sel_end { sel_start } else { sel_end }
     let e = if sel_start <= sel_end { sel_end } else { sel_start }
-    ui.ImeCursor { x: rect.x, y: rect.y, w: rect.w, h: rect.h, sel_start: s, sel_end: e, active: 1u32, pad: 0u32 }
+    ui.ImeCursor { x: rect.x, y: rect.y, w: rect.w, h: rect.h, sel_start: s, sel_end: e, active: IME_ON, pad: 0u32 }
 }
 
 /// Physical backing dimensions `(w, h)` in pixels reported by `Window.pixel_size`.

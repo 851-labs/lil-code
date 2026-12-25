@@ -147,6 +147,11 @@ pub fn TextField.byte_x(f: TextField, byte: u64) -> Option<f32> {
     .Some(f.line.offset(clamped) - f.line.scroll)
 }
 
+@budget(max_heap_allocs: 0)
+fn TextField.ime_active(f: TextField) -> u32 {
+    ui.ime_active(!f.undo_stack.entries.is_empty(), !f.redo_stack.entries.is_empty())
+}
+
 /// AppKit locates marked text relative to the original UTF-16 replacement
 /// range. Its candidate panel follows the *displayed* insertion point.
 pub fn TextField.ime_cursor(f: TextField, viewport: ui.Rect) -> ui.ImeCursor {
@@ -155,7 +160,7 @@ pub fn TextField.ime_cursor(f: TextField, viewport: ui.Rect) -> ui.ImeCursor {
     let lo = ui.edit_utf16(f.value, 0, f.value.len, s.start())
     let hi = if s.empty() { lo } else { ui.edit_utf16(f.value, 0, f.value.len, s.end()) }
     ui.ImeCursor { x: viewport.x + f.caret_x(), y: viewport.y, w: 1.5, h: viewport.h,
-        sel_start: lo, sel_end: hi, active: 1, pad: 0 }
+        sel_start: lo, sel_end: hi, active: f.ime_active(), pad: 0 }
 }
 
 @derive(Copy)

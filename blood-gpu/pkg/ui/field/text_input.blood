@@ -12,6 +12,7 @@ namespace ui.engine
     text_len: u32
     spots_from: u32
     spots_to: u32
+    active: u32 = ui.IME_ON
 }
 
 /// A letter on screen: its place in the text in UTF-16 units, and where its left edge and its line
@@ -77,6 +78,7 @@ fn place_text_input(decl: Decl, mut shown: Shown, eph: Ephemera) {
         let box = shown.presented[i]
         let c = ui.ImeCursor.at(ui.Rect.new(box.x + t.at.x, box.y + t.at.y, t.at.w, t.at.h), t.sel_lo, t.sel_hi)
         c.pad = t.epoch
+        c.active = t.active
         shown.ime_cursor = c
         shown.spots_from = t.spots_from
         shown.spots_to = t.spots_to
@@ -130,6 +132,14 @@ pub fn View.text_input<Msg>(mut v: ui.View<Msg>, at: ui.Rect, sel_lo: u32, sel_h
     let text_at = v.decl.bytes.len().to_u32()
     v.decl.bytes.push_bytes(selected)
     v.decl.inputs.push(ui.engine.TextInputAt { node: v.last_closed, at, sel_lo, sel_hi, epoch, text_at, text_len: selected.len.to_u32(), spots_from: v.decl.text_spots.len().to_u32(), spots_to: v.decl.text_spots.len().to_u32() })
+}
+
+/// Whether the editor just given to `View.text_input` has something to undo and to redo. Without this the
+/// Edit menu offers neither.
+pub fn View.text_history<Msg>(mut v: ui.View<Msg>, undo: bool, redo: bool) {
+    let n = v.decl.inputs.len()
+    if n == 0u64 || v.decl.inputs[n - 1u64].node != v.last_closed { return }
+    v.decl.inputs[n - 1u64].active = ui.ime_active(undo, redo)
 }
 
 /// Adds a letter that is in sight to the editor just given to `View.text_input`, in the order of

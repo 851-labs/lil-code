@@ -204,9 +204,12 @@ static void push_button(uint64_t host, NSView *view, NSEvent *e, uint32_t kind) 
     if (!s) return NO;
     if (item.action == @selector(paste:) && !board_has_parcels(clipboard_board(s))) return NO;
     pthread_mutex_lock(&s->mu);
-    bool editing = s->ime_cursor.active != 0u;
+    uint32_t active = s->ime_cursor.active;
+    bool editing = active != 0u;
     bool selected = s->ime_cursor.sel_end != s->ime_cursor.sel_start;
     pthread_mutex_unlock(&s->mu);
+    if (item.action == @selector(undo:)) return (active & UI_IME_CAN_UNDO) != 0u;
+    if (item.action == @selector(redo:)) return (active & UI_IME_CAN_REDO) != 0u;
     // Text outside an editor can be selected too, and only the app knows whether it is.
     if (item.action == @selector(copy:)) return !editing || selected;
     return editing && (selected || item.action != @selector(cut:));
@@ -302,12 +305,12 @@ static UiMenuTarget *menu_target(void) {
     return target;
 }
 
-// One of our own marks, from metal_mac.m.
-NSImage *ui_harness_image(NSString *name, CGFloat points);
+// One of the app's own outlines, from metal_mac.m.
+NSImage *ui_outline_image(NSString *name, CGFloat points);
 
 static NSImage *menu_symbol(NSString *name, NSColor *color) {
     if (name.length == 0) return nil;
-    NSImage *image = [NSImage imageWithSystemSymbolName:name accessibilityDescription:nil] ?: ui_harness_image(name, 13.0);
+    NSImage *image = [NSImage imageWithSystemSymbolName:name accessibilityDescription:nil] ?: ui_outline_image(name, 13.0);
     return color ? [image imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithHierarchicalColor:color]] : image;
 }
 

@@ -86,7 +86,4 @@ NSImage *ui_outline_image(NSString *name, CGFloat points) {
     image.template = YES;
     return image;
 }
-
-// menu_mac.inc still asks by this name.
-NSImage *ui_harness_image(NSString *name, CGFloat points) { return ui_outline_image(name, points); }
 #endif
