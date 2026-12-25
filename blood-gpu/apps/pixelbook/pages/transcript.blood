@@ -70,7 +70,7 @@ priv fn State.demo(mut s: State, name: str, mut cmds: ui.Cmds<Msg>) {
     let work: kit.transcript.Msg = .Toggle { row: 1, line: 0, from: .Row { row: 0, within: 0.0 } }
     match name {
         "top" => cmds.after(std.time.millis(0), .View(move start))
-        "open" => { cmds.after(std.time.millis(0), .View(move start)); cmds.after(std.time.millis(600), .View(move work)); cmds.after(std.time.millis(1400), .View(.Toggle { row: 1, line: 2, from: .Row { row: 0, within: 0.0 } })) }
+        "open" => { cmds.after(std.time.millis(0), .View(move start)); cmds.after(std.time.millis(600), .View(move work)); cmds.after(std.time.millis(1400), .View(.Toggle { row: 1, line: 2, from: .Row { row: 0, within: 0.0 } })); cmds.after(std.time.millis(2200), .View(.Toggle { row: 1, line: 3, from: .Row { row: 0, within: 0.0 } })) }
         "stream" => cmds.after(std.time.millis(600), .Stream)
         "long" => cmds.after(std.time.millis(0), .Long)
         "jump" => { cmds.after(std.time.millis(0), .View(move start)); cmds.after(std.time.millis(1500), .View(.Go { to: .End, travel: 900.0 })) }

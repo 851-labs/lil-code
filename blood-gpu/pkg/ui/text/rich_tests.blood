@@ -1,0 +1,31 @@
+namespace ui
+
+fn wrapped(value: str, spans: [ui.RichSpan], width: f32) -> ui.RichText {
+    let w = ui.Scene.new<u32>(400.0, 300.0)
+    w.slab.v.wrap_rich(value, spans, width)
+}
+fn one(value: str) -> Vec<ui.RichSpan> { [ui.RichSpan { end: value.len().to_u32(), font: ui.Font.sized(13.0, ui.FACE_REGULAR) }] }
+
+test "rich text breaks between words and covers every byte" {
+    let value = "one two three four five six seven\nnext"
+    let t = wrapped(value, one(value), 80.0)
+    assert t.lines.len() > 2
+    assert t.lines[0].start == 0 && t.lines[t.lines.len() - 1].end == value.len().to_u32()
+    for i in 1..t.lines.len() { assert t.lines[i].start >= t.lines[i - 1].end }
+    for l in t.lines { assert l.w <= 80.01 }
+}
+
+test "a word that is too long breaks anywhere" {
+    let value = "abcdefghijklmnopqrstuvwxyz"
+    let t = wrapped(value, one(value), 40.0)
+    assert t.lines.len() > 2
+    for l in t.lines { assert l.w <= 40.01 }
+}
+
+test "a word across two fonts stays whole" {
+    let spans = [ui.RichSpan { end: 6, font: ui.Font.sized(13.0, ui.FACE_REGULAR) }, ui.RichSpan { end: 10, font: ui.Font.sized(13.0, ui.FACE_BOLD) }]
+    let t = wrapped("aaa bbcccc", spans, 60.0)
+    assert t.lines[t.lines.len() - 1].start == 4
+}
+
+test "empty text has one line" { assert wrapped("", one(""), 100.0).lines.len() == 1 }

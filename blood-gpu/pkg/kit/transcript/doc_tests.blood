@@ -1,0 +1,56 @@
+namespace kit.transcript
+
+const SAMPLE: str = "Hello **bold** and `code`.\n\n- One\n- Two\n\n```swift\nlet a = 1\n```\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n[site](https://example.com)"
+
+test "a reply becomes blocks" {
+    let d = Doc.markdown(SAMPLE)
+    assert d.blocks.len() == 6
+    assert d.blocks[3].kind is .Code { .. }
+    assert d.blocks[4].kind is .Table { .. }
+    assert d.links == ["https://example.com"]
+    assert d.piece_text(d.pieces[d.blocks[0].first]) == "Hello bold and code."
+    assert d.blocks[4].last - d.blocks[4].first == 4
+}
+
+test "spans cover each piece and keep to character edges" {
+    let d = Doc.markdown("👩🏾‍💻 **e\u{301}** [文](https://example.com) and `ü`")
+    for p in d.pieces {
+        assert p.spans[p.spans.len() - 1].end == p.end - p.start
+        let before: u32 = 0
+        for s in p.spans { assert s.end > before; assert d.text.is_char_boundary((p.start + s.end).to_u64()); before = s.end }
+    }
+}
+
+test "a cut off reply still reads" {
+    let whole: [u8] = SAMPLE
+    for n in 0..whole.len { if SAMPLE.is_char_boundary(n) { let part = SAMPLE[0..n].clone(); assert Doc.markdown(part).text.len() <= n } }
+}
+
+test "columns fill the table" {
+    let fit = fit_columns([20.0, 40.0, 30.0, 600.0, 20.0, 900.0], 736.0)
+    let sum: f32 = 0.0
+    for x in fit { sum += x }
+    assert (sum - 736.0).abs() < 1.0
+    assert fit[4] > fit[2] && fit[2] > fit[0]
+}
+
+test "clicks take words and paragraphs" {
+    assert unit_range("one two_2 three", 5, .Word) == (4, 9)
+    assert unit_range("one\ntwo words\nend", 6, .Paragraph) == (4, 13)
+    assert unit_range("one", 1, .Char) == (1, 1)
+    assert unit_range("", 0, .Word) == (0, 0)
+}
+
+test "new words appear in order and soon" {
+    let births: Vec<Birth> = []
+    add_births(mut births, "one two three", 4, 1_000_000_000)
+    assert births.len() == 3
+    assert births[0].end == 4 && births[0].at == 0
+    assert births[2].end == 13
+    let long = ""
+    for _ in 0..500 { long.push("word ") }
+    births = []
+    add_births(mut births, long, 0, 1_000_000_000)
+    for i in 1..births.len() { assert births[i].at >= births[i - 1].at }
+    assert births[births.len() - 1].at <= 1_000_000_000 + CATCH_UP
+}

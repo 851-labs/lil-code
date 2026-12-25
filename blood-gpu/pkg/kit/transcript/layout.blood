@@ -120,6 +120,8 @@ priv fn lay_blocks<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, doc: Do
             .Table { columns } => { at = lay_table(mut v, mut shown, doc, i, key, columns.view_of(), x, at, w, limit) }
             .Rule => {
                 let line = line_height(kit.BODY)
+                // The line sits a little low in its paragraph.
+                at += 1.5
                 shown.marks.push(Mark { x: x + b.indent, y: std.f32.floor(at + line / 2.0), w: w - b.indent, h: 1.0 })
                 at += line
             }
@@ -229,7 +231,8 @@ priv fn lay_table<Msg>(mut v: ui.View<Msg>, mut shown: Shown, doc: Doc, i: u64, 
             shown.bodies.push(move body)
             left += width + fit[c * 2 + 1]
         }
-        at += tall
+        // Rows are whole points tall.
+        at += std.f32.ceil(tall)
         if r > 0 { at += 9.0 }
         if r + 1 < rows { shown.marks.push(Mark { x, y: at, w, h: 1.0, faint: r > 0 }); at += 1.0 }
     }
@@ -246,8 +249,8 @@ priv fn lay_lines<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, doc: Doc
     while i < to {
         let line = row.lines[i]
         if line.is_text() {
-            if i > from && !line.child && !(doc.blocks[line.first].kind is .Detail) { y += 15.0 - 5.0 * std.f32.max(0.0, indented) }
             let detail = doc.blocks[line.first].kind is .Detail
+            if !detail { y += if i > from { 15.0 - 5.0 * std.f32.max(0.0, indented) } else if first_gap { 15.0 } else { 0.0 } }
             let x = if detail { if line.child { 48.0 } else { 24.0 } } else { 0.0 }
             let start = shown.bodies.len()
             let end = lay_blocks(mut v, s, mut shown, doc, line.first, line.last, x, base + top + y, w - x, std.u32.MAX) - base - top

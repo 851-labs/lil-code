@@ -199,17 +199,23 @@ priv fn draw_panel(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, shown: 
     v.end(move group)
 }
 
+/// Where the lines after the section of spot `i` go on.
+priv fn after_section(shown: Shown, row: Row, i: u64, to: u64) -> u64 {
+    let end = row.lines[shown.spots[i].line].end
+    let next = i + 1
+    while next < to && shown.spots[next].line < end { next += 1 }
+    next
+}
+
 /// Draws spots `from..to` of a row of work. Every section is a clipped group that opens downward.
 priv fn draw_lines(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, shown: Shown, doc: Doc, from: u64, to: u64, base: u64, x: f32, y: f32, low: f32, high: f32) {
     let row = s.rows[shown.row]
+    // A group shows its own marks only when they come before the groups inside it.
     let i = from
     while i < to {
         let spot = shown.spots[i]
         let line = row.lines[spot.line]
         let top = y + spot.y
-        // The section's own children follow it in the list.
-        let next = i + 1
-        while next < to && shown.spots[next].line < line.end { next += 1 }
         if line.is_text() {
             for k in spot.first..spot.last {
                 let b = shown.bodies[k]
@@ -218,9 +224,16 @@ priv fn draw_lines(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, shown: 
                 if inset > 0.0 { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + 8.0, top, 1.0, spot.h), fill: tone(g.p, SEPARATOR) }) }
                 paint_body(mut v, g, s, row, shown.row, doc, b, x + b.x, top + inset + b.y - first.y, low, high)
             }
-        } else {
-            draw_head(mut v, g, plan, shown.row, line, spot, x, top)
-        }
+        } else if line.child { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + 8.0, top, 1.0, spot.h), fill: tone(g.p, SEPARATOR) }) }
+        i = after_section(shown, row, i, to)
+    }
+    i = from
+    while i < to {
+        let spot = shown.spots[i]
+        let line = row.lines[spot.line]
+        let top = y + spot.y
+        let next = after_section(shown, row, i, to)
+        if !line.is_text() { draw_head(mut v, g, plan, shown.row, line, spot, x, top) }
         if spot.open > 0.002 {
             let at = open_at(mut v, "at${spot.line}", 0.0, top + spot.h)
             let style = v.style(ui.Style { clip_children: true, opacity: std.num.clamp(spot.open * 1.3 - 0.3, 0.0, 1.0) })
@@ -240,7 +253,6 @@ priv fn draw_head(mut v: ui.View<Msg>, g: Ground, plan: Plan, row: u64, line: Li
     let has = line.end > spot.line + 1
     let text_x: f32 = if line.symbol.is_empty() { 0.0 } else { 24.0 }
     let room = plan.f.column - (left - x) - text_x - if has { 18.0 } else { 0.0 }
-    if line.child { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + 8.0, y, 1.0, spot.h), fill: tone(g.p, SEPARATOR) }) }
     let at = open_at(mut v, "line${spot.line}", left, y)
     let font = plain_font()
     let link = !line.file.is_empty() && line.title == "Read ${file_name(line.file)}"
