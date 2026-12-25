@@ -38,7 +38,7 @@ fn talk(n: u64) -> State {
     s.ready()
     move s
 }
-fn Desk.plan(mut d: Desk) -> Plan { Plan.make(mut d.scene.slab.v, d.view, W, H) }
+fn Desk.plan(mut d: Desk) -> Plan { Plan.make(mut d.scene.slab.v, d.view, W, H, d.view.bottom) }
 fn Desk.key(mut d: Desk, key: ui.KeyIn) { d.send(.Key { key }) }
 fn Desk.focus(mut d: Desk) { d.send(.Down { x: 500.0, y: 300.0 }); d.send(.Up { x: 500.0, y: 300.0 }) }
 /// The first row drawn.

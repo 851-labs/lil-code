@@ -150,7 +150,7 @@ priv fn Reader.block(mut r: Reader, parsed: text.MarkdownDocument, i: u64, befor
         .Paragraph => { block.kind = .Prose(kit.BODY) }
         .Code { language, info } => {
             block.kind = .Code(code_title(language))
-            r.code(source.range, language)
+            r.code(source.range, code_language(language))
             block.last = r.doc.pieces.len()
             r.doc.blocks.push(move block)
             return
@@ -268,6 +268,8 @@ priv fn role_ink(role: text.HighlightRole) -> Ink {
 }
 
 fn code_title(language: str) -> str {
+    // A file keeps its name.
+    if language.contains(".") { return language.clone() }
     let name = std.text.lower(language)
     if name == "" || name == "plain" || name == "txt" || name == "text" { return "Plain text" }
     if name == "js" || name == "javascript" { return "JavaScript" }
@@ -278,3 +280,5 @@ fn code_title(language: str) -> str {
     let first = std.text.upper(name[0..end])
     "$first${name[end..]}"
 }
+/// What to color code as: a file is in the language its name ends with.
+fn code_language(name: str) -> str { let parts = name.split("."); parts[parts.len() - 1].clone() }

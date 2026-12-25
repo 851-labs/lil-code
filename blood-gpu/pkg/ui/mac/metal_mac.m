@@ -424,6 +424,9 @@ typedef struct {
 static atomic_uint_fast64_t g_trace_win_seq = 0;
 
 #include "layer_ring_mac.inc"
+#if !TARGET_OS_IOS
+#include "harness_marks_mac.inc"
+#endif
 
 struct UiMetal {
     id<MTLDevice>              device;
@@ -4493,11 +4496,12 @@ static const AtlasEntry *lookup_or_raster_icon(
 #else
         NSImage *img = nil;
         if (@available(macOS 11.0, *)) {
+            CGFloat pt = size_milli > 0u ? ((CGFloat)size_milli / 16.0) : ((CGFloat)ph / (CGFloat)m->scale * 0.82);
             NSImage *base = [NSImage imageWithSystemSymbolName:str accessibilityDescription:nil];
+            if (!base) base = harness_mark_image(str, pt);
             if (!base) return NULL;
             bool multicolor = (weight & UI_ICON_MULTICOLOR) != 0u;
             uint8_t bw = weight & 7u;
-            CGFloat pt = size_milli > 0u ? ((CGFloat)size_milli / 16.0) : ((CGFloat)ph / (CGFloat)m->scale * 0.82);
             NSFontWeight nw = bw == 1u ? NSFontWeightMedium : (bw == 2u ? NSFontWeightSemibold : (bw >= 3u ? NSFontWeightBold : NSFontWeightRegular));
             NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration configurationWithPointSize:pt weight:nw];
             if (multicolor) {

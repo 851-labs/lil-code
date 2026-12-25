@@ -46,16 +46,18 @@ struct Shown {
     panels: Vec<Panel> = []
     marks: Vec<Mark> = []
     spots: Vec<Spot> = []
+    /// What shows of the bubble, and all of it.
     bubble: ui.Rect = ui.Rect.zero()
+    whole: ui.Rect = ui.Rect.zero()
     /// The document, when the row had none ready.
     made: Option<Doc> = .None
 }
 
-/// The size the transcript is drawn at.
-@derive(Copy) struct Frame { w: f32, h: f32, x: f32, column: f32 }
-fn frame(w: f32, h: f32) -> Frame {
+/// The size the transcript is drawn at. `cover` is what lies over its lower end in this frame.
+@derive(Copy) struct Frame { w: f32, h: f32, x: f32, column: f32, cover: f32 = 0.0 }
+fn frame(w: f32, h: f32, cover: f32) -> Frame {
     let column = std.f32.min(COLUMN, std.f32.max(120.0, w - GUTTER))
-    Frame { w, h, x: std.f32.floor((w - column) / 2.0), column }
+    Frame { w, h, cover, x: std.f32.floor((w - column) / 2.0), column }
 }
 
 struct Plan {
@@ -343,6 +345,10 @@ priv fn lay_row<Msg>(mut v: ui.View<Msg>, s: State, f: Frame, index: u64) -> Sho
         shown.h = row.grow_from + (natural - row.grow_from) * open
         if shown.h < natural - 0.1 { shown.cut_at(shown.h - gap) }
         shown.alpha = std.num.clamp(open * 1.6 - 0.4, 0.0, 1.0)
+    } else if row.grow is .Some(track) && v.springs.pref is .Reduced && track.is_active(v.now_ns) {
+        // With less motion a new row is in its place at once and fades in there.
+        v.keep_moving()
+        shown.alpha = std.num.clamp(track.sample(v.now_ns).x, 0.0, 1.0)
     }
     move shown
 }
@@ -382,12 +388,13 @@ priv fn lay_prompt<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, doc: Do
     let body = Body { block: 0, piece: 0, key: k, x: w - wide - 16.0, y: 6.0, w: wide + 1.0, pitch: line_height(kit.BODY), baseline: prose_baseline(kit.BODY), lines, text: move t }
     let h = std.f32.ceil(body.height()) + 13.0
     shown.bubble = ui.Rect.new(w - wide - 32.0, 0.0, wide + 32.0, h)
+    shown.whole = shown.bubble
     shown.bodies.push(move body)
     h
 }
 
-fn Plan.make<Msg>(mut v: ui.View<Msg>, s: State, w: f32, h: f32) -> Plan {
-    let plan = Plan { f: frame(w, h) }
+fn Plan.make<Msg>(mut v: ui.View<Msg>, s: State, w: f32, h: f32, cover: f32) -> Plan {
+    let plan = Plan { f: frame(w, h, cover) }
     let n = s.rows.len()
     if n == 0 { plan.up = 0.0; plan.down = 0.0; return move plan }
     let full = v.springs.pref is .Full
@@ -397,7 +404,7 @@ fn Plan.make<Msg>(mut v: ui.View<Msg>, s: State, w: f32, h: f32) -> Plan {
     let offset = plan.shift + plan.band
     let low = 0.0 - BEYOND - offset
     let high = h + BEYOND - offset
-    let floor = h - BOTTOM - s.bottom
+    let floor = h - BOTTOM - cover
     match s.at {
         .End => {
             let last = lay_row(mut v, s, plan.f, n - 1)

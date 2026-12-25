@@ -2,8 +2,12 @@
 namespace kit.transcript
 
 /// Draws it in the open container, which has to be `w` by `h`.
-pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32) {
-    let plan = Plan.make(mut v, s, w, h)
+pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32) { let _ = s.draw_under(p, mut v, w, h, s.bottom) }
+
+/// The same under something that is `cover` tall in this frame, such as a composer that grows. The end of
+/// the conversation stays clear of it. `bottom` is what it covers at rest. Answers how much is above the window.
+pub fn State.draw_under(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32, cover: f32) -> f32 {
+    let plan = Plan.make(mut v, s, w, h, cover)
     let chosen: Option<(Pos, Pos)> = live_selection(plan, mut v, s, h)
     let g = Ground {
         p, selection: chosen, now: v.now_ns, full: v.springs.pref is .Full
@@ -14,6 +18,7 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32)
         if first > 0 { draw_rows(mut v, g, s, plan) }
         draw_thumb(mut v, g, s, plan)
         draw_jump(mut v, g, s, plan)
+        draw_flights(mut v, g, s, plan)
     }
     let hit: Option<Hit> = match v.input_request { .Some(r) => plan.hit(mut v, s, r.event.x, r.event.y), .None => .None }
     let place = plan.place()
@@ -22,7 +27,9 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32)
     // Rows that fold or a long line that unwraps can bring the end back, and then the page follows it again.
     if s.at is .Row { .. } && plan.rest_down < 0.5 && s.pressed is .None && s.grab is .None && !plan.is_busy() { v.tell(.AtEnd) }
     match s.hover { .Link { .. } => v.pointer(.Pointer), .Text => v.pointer(.Text), .Nothing => if s.drag is .Some(_) { v.pointer(.Text) } }
+    let above = plan.up
     plan.finish(mut v)
+    above
 }
 
 /// While a drag goes on, its end is wherever the pointer is now, also when the page moves under it.
@@ -143,6 +150,8 @@ priv fn draw_row(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, shown: Sh
     let group = v.open_stack("row${row.id}", ui.Box { w: .Fill, h: .Fixed(shown.h), style })
     v.describe(if row.shape is .Actions { 0 } else { ui.READ_ONLY }, spoken(row, doc))
     let y = shown.gap
+    // Its flight draws it until it lands.
+    if s.in_flight(row.id, g.full) { v.end(move group); return }
     if row.shape is .Prompt {
         let b = shown.bubble
         let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + b.x, y, b.w, b.h), fill: g.p.tone(FILL), radius: std.f32.min(22.0, b.h / 2.0) })
@@ -471,7 +480,7 @@ priv fn draw_jump(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan) {
     let there = v.spring("jump", if away { 1.0 } else { 0.0 }, ui.motion.SETTLE)
     if there < 0.004 { return }
     let size = 32.0
-    let y = plan.f.h - 44.0 - s.bottom + (1.0 - there) * 10.0
+    let y = plan.f.h - 44.0 - plan.f.cover + (1.0 - there) * 10.0
     let at = open_at(mut v, "jump", std.f32.round(plan.f.w / 2.0 - 16.0), y)
     let style = v.style(ui.Style {
         radius: 16.0, corners: .Circle, bg: .Some(g.p.content), border_w: 1.0, border: .Some(g.p.tone(SEPARATOR))

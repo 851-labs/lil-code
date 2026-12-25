@@ -1,0 +1,252 @@
+/// A message on its way from the composer to its bubble. It stays one object the whole time: the words
+/// that were typed are the words in the bubble, and the bubble grows around them as they leave.
+///
+/// Where it goes is looked up in every frame, so scrolling, a pane that opens and rows that grow all
+/// carry it along. Its two springs keep their speed when the message is called back or sent again.
+namespace kit.transcript
+
+/// Where a message was typed: the top left corner of its first line, from the column's left edge and the
+/// transcript's top, and how it was wrapped, scrolled and cut off there.
+@derive(Copy) pub struct Launch { x: f32, y: f32, w: f32, line_h: f32 = 16.0, scroll: f32 = 0.0, room: f32 = 1.0e6 }
+
+/// Up and across. Across is softer, so the message leaves the composer before it swings to its side.
+const RISE: ui.motion.Spring = ui.motion.Spring { duration: 0.42, bounce: 0.12 }
+const SWING: ui.motion.Spring = ui.motion.Spring { duration: 0.48, bounce: 0.08 }
+
+struct Flight {
+    /// The id of its row.
+    row: u64
+    from: Launch
+    /// The text as it was typed, and where the row's text starts in it.
+    typed: str
+    skip: u64 = 0
+    /// 0 in the composer, 1 in the bubble.
+    rise: ui.motion.Track = ui.motion.Track.rest(0.0)
+    swing: ui.motion.Track = ui.motion.Track.rest(0.0)
+    /// On its way back into the composer.
+    back: bool = false
+}
+
+fn Flight.aim(mut f: Flight, to: f32, now: u64) {
+    f.rise.retarget(to, .Spring(RISE), now)
+    f.swing.retarget(to, .Spring(SWING), now)
+}
+fn Flight.moves(f: Flight, now: u64) -> bool { f.rise.is_active(now) || f.swing.is_active(now) }
+
+priv fn State.find(s: State, id: u64) -> Option<u64> {
+    let i = s.rows.len()
+    while i > 0 { i -= 1; if s.rows[i].id == id { return .Some(i) } }
+    .None
+}
+/// Whether the row is still opening or closing.
+priv fn Row.opens(row: Row, now: u64) -> bool { match row.grow { .Some(track) => track.is_active(now), .None => false } }
+
+/// Sends what was typed: adds its row and lets the text fly there.
+pub fn State.launch(mut s: State, typed: str, from: Launch, now: u64) {
+    let b: [u8] = typed
+    let skip: u64 = 0
+    while skip < b.len && (b[skip] == 32 || b[skip] == 10 || b[skip] == 9) { skip += 1 }
+    s.follow(now)
+    s.push_live(Row.prompt(std.text.trim(typed)), now)
+    let f = Flight { row: s.rows[s.rows.len() - 1].id, from, typed: typed.clone(), skip }
+    f.aim(1.0, now)
+    s.flights.push(move f)
+}
+
+/// Calls the last message back while nothing has answered it. It flies home and `Ask.Returned` gives its
+/// text once it is there. False when it is too late.
+pub fn State.recall(mut s: State, now: u64) -> bool {
+    let n = s.rows.len()
+    let at = n
+    while at > 0 { at -= 1; if s.rows[at].shape is .Prompt { break }; if !(s.rows[at].shape is .Status) { return false } }
+    if at >= n || !(s.rows[at].shape is .Prompt) { return false }
+    let last = s.landed.take()
+    if last is .Some(f) && f.row == s.rows[at].id {
+        f.rise = ui.motion.Track.rest(1.0)
+        f.swing = ui.motion.Track.rest(1.0)
+        s.flights.push(move f)
+    }
+    for i in 0..s.flights.len() {
+        if s.flights[i].row != s.rows[at].id { continue }
+        s.flights[i].back = true
+        s.flights[i].aim(0.0, now)
+        s.open_from(at, 0.0, now)
+        return true
+    }
+    false
+}
+/// Sends a message that is flying back on its way again. False when none is.
+pub fn State.resend(mut s: State, now: u64) -> bool {
+    for i in 0..s.flights.len() {
+        if !s.flights[i].back { continue }
+        let at = s.find(s.flights[i].row) ?? return false
+        s.flights[i].back = false
+        s.flights[i].aim(1.0, now)
+        s.open_from(at, 1.0, now)
+        return true
+    }
+    false
+}
+/// Whether a message is on its way back.
+pub fn State.returning(s: State) -> bool { for f in s.flights { if f.back { return true } }; false }
+
+priv fn State.open_from(mut s: State, at: u64, to: f32, now: u64) {
+    for i in at..s.rows.len() {
+        let track = s.rows[i].grow ?? ui.motion.Track.rest(1.0)
+        track.retarget(to, .Spring(ui.motion.REFLOW.enter), now)
+        s.rows[i].grow = .Some(track)
+    }
+}
+
+/// The message has arrived. One that came home takes its rows with it and answers its text.
+fn State.land(mut s: State, id: u64) -> Option<str> {
+    let out: Option<str> = .None
+    for i in 0..s.flights.len() {
+        if s.flights[i].row != id { continue }
+        if s.flights[i].back { out = .Some(s.flights[i].typed.clone()) }
+        s.landed = if s.flights[i].back { .None } else { .Some(s.flights[i].clone()) }
+    }
+    s.flights.retain { f => f.row != id }
+    if out is .Some(_) && s.find(id) is .Some(at) {
+        s.rows.truncate(at)
+        s.above.truncate(at + 1)
+    }
+    move out
+}
+
+/// Whether `row` is drawn by its flight instead of the list.
+fn State.in_flight(s: State, id: u64, full: bool) -> bool {
+    if full { for f in s.flights { if f.row == id { return true } } }
+    false
+}
+
+fn between(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+
+/// The bubble around the message at `x` and `y` of its way, from the text it had in the composer.
+fn hull(from: ui.Rect, to: ui.Rect, x: f32, y: f32) -> ui.Rect {
+    // The size follows the way up and stops at its goal, or the bubble would breathe as it lands.
+    let size = ui.clamp01(x)
+    let tall = ui.clamp01(y)
+    let w = between(from.w, to.w, size)
+    // Its trailing edge is what lands, so that is what moves.
+    ui.Rect.new(between(from.right(), to.right(), x) - w, between(from.y, to.y, y), w, between(from.h, to.h, tall))
+}
+
+/// Draws every message in the air, above the glass it came from.
+priv fn draw_flights(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan) {
+    if s.flights.is_empty() { return }
+    for f in s.flights {
+        let at = s.find(f.row)
+        let opens = match at { .Some(i) => s.rows[i].opens(g.now), .None => false }
+        if g.full && (f.moves(g.now) || opens) { v.keep_moving() } else { v.tell(.Landed(f.row)) }
+    }
+    if !g.full { return }
+    let sky = v.open_stack("flights", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: s.top }, style: v.style(ui.Style { overlay: true, blocks_input: false }) })
+    v.decorative()
+    let clip = v.open_stack("clip", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { clip_children: true }) })
+    for f in s.flights {
+        for shown in plan.rows { if s.rows[shown.row].id == f.row && shown.bodies.len() > 0 { draw_flight(mut v, g, s, plan, shown, f) } }
+    }
+    v.end(move clip)
+    v.end(move sky)
+}
+
+priv fn draw_flight(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, shown: Shown, f: Flight) {
+    let doc = shown.doc(s)
+    let b = shown.bodies[0]
+    let piece = doc.pieces[b.piece]
+    let value = doc.piece_text(piece)
+    let font = plain_font()
+    let flow = v.text_flow(f.typed, font, f.from.line_h, f.from.w)
+    let x = f.swing.sample(g.now).x
+    let y = f.rise.sample(g.now).x
+    // Everything here counts from below the bars.
+    let left = plan.f.x + f.from.x
+    let top = f.from.y - s.top
+    let wide: f32 = 0.0
+    for line in flow.lines { wide = std.f32.max(wide, line.x + line.w) }
+    let tall = std.f32.min(flow.height(), f.from.room)
+    let row_y = shown.y + shown.gap - s.top
+    let to = ui.Rect.new(plan.f.x + shown.whole.x, row_y, shown.whole.w, shown.whole.h)
+    let from = ui.Rect.new(left - 16.0, top - 6.0, wide + 32.0, tall + 13.0)
+    let r = hull(from, to, x, y)
+    // The bubble comes up from the glass under the words, and lifts off on the way.
+    let near = ui.clamp01(y)
+    let hold = v.open_stack_ix(f.row, ui.Box { w: .Fill, h: .Fill })
+    let air = 4.0 * near * (1.0 - near)
+    let fill = v.style(ui.Style {
+        radius: std.f32.min(22.0, r.h / 2.0), bg: .Some(g.p.tone(FILL)), opacity: ui.clamp01(y * 3.0)
+        shadow_blur: 24.0 * air, shadow_dy: 8.0 * air, shadow_alpha: 0.22 * air
+    })
+    let under = v.open_stack("bubble at", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: r.x, top: r.y } })
+    v.rect("bubble", ui.Box { w: .Fixed(r.w), h: .Fixed(r.h), style: fill })
+    v.end(move under)
+    let words = v.open_stack("words", ui.Box { w: .Fill, h: .Fill })
+    // Words that stay side by side move as one piece, so a short message is set once, as it was.
+    let color = Ink.Label.color(g.p)
+    let bytes: [u8] = value
+    let l: u64 = 0
+    for k in 0..b.lines {
+        let line = b.text.lines[k]
+        let i = line.start.to_u64()
+        let end = line.end.to_u64()
+        let end_y = to.y + b.y + k.to_f32() * b.pitch + b.baseline
+        while i < end {
+            while i < end && (bytes[i] == 32 || bytes[i] == 9) { i += 1 }
+            if i >= end { break }
+            while l + 1 < flow.lines.len() && flow.lines[l + 1].start <= i + f.skip { l += 1 }
+            let far = plan.f.x + b.x + v.rich_x(b.text, value, piece.spans, line, i.to_u32())
+            let near_x = left + flow.x_on(l, i + f.skip)
+            let z = word_end(bytes, i, end, flow.lines[l].end - f.skip)
+            loop {
+                let next = z
+                while next < end && (bytes[next] == 32 || bytes[next] == 9) { next += 1 }
+                if next == z || next >= end || next + f.skip >= flow.lines[l].end { break }
+                let shift = plan.f.x + b.x + v.rich_x(b.text, value, piece.spans, line, next.to_u32()) - left - flow.x_on(l, next + f.skip)
+                if (shift - (far - near_x)).abs() > 0.5 { break }
+                z = word_end(bytes, next, end, flow.lines[l].end - f.skip)
+            }
+            let line_y = l.to_f32() * f.from.line_h - f.from.scroll
+            // Lines that were scrolled out of the composer appear on the way.
+            let seen = if line_y > -8.0 && line_y + 8.0 < f.from.room { 1.0 } else { ui.clamp01(y * 1.5 - 0.3) }
+            let start_y = top + std.num.clamp(line_y, 0.0 - f.from.line_h, f.from.room) + typed_baseline(f.from.line_h)
+            if l == k {
+                // A line makes its room early, before the words that join it come in.
+                let q = ui.clamp01(x / 0.6)
+                put_text(mut v, value[i..z], r.x + between(near_x - from.x, far - to.x, q * q * (3.0 - 2.0 * q)), between(start_y, end_y, y), 1200.0, font, color.scale_alpha(seen))
+            } else {
+                // Words that change lines would cross the others. They stay level with the line they are on. They go out where they were, and come in
+                // where they belong once the line has made room.
+                let (out, in) = trade(x)
+                if out > 0.0 { put_text(mut v, value[i..z], near_x + r.x - from.x, between(start_y, end_y + (l.to_f32() - k.to_f32()) * b.pitch, y), 1200.0, font, color.scale_alpha(seen * out)) }
+                if in > 0.0 { put_text(mut v, value[i..z], far + r.x - to.x, between(start_y + (k.to_f32() - l.to_f32()) * f.from.line_h, end_y, y), 1200.0, font, color.scale_alpha(in)) }
+            }
+            i = z
+        }
+    }
+    v.end(move words)
+    v.end(move hold)
+}
+/// How much of a word that changes lines shows at its old place, and at its new one, at `x` of the way.
+fn trade(x: f32) -> (f32, f32) { (ui.clamp01(1.0 - x / 0.13), ui.clamp01((x - 0.48) / 0.32)) }
+/// Where the composer's own text sits in a line of `h`.
+priv fn typed_baseline(h: f32) -> f32 { (h + kit.BODY * (ASCENT - DESCENT)) / 2.0 }
+
+/// The end of the word at `i`, cut where either layout breaks its line.
+priv fn word_end(b: [u8], i: u64, end: u64, other: u64) -> u64 {
+    let z = i
+    while z < end && z < other && b[z] != 32 && b[z] != 9 { z += 1 }
+    if z == i { z = i + std.text.scalar_len(b[i]) }
+    std.num.min(z, end)
+}
+
+/// Takes a message that is flying back away at once, for another that is sent instead.
+pub fn State.drop_returning(mut s: State) {
+    for i in 0..s.flights.len() {
+        if !s.flights[i].back { continue }
+        let id = s.flights[i].row
+        let _ = s.land(id)
+        s.shift.snap(0.0)
+        return
+    }
+}
