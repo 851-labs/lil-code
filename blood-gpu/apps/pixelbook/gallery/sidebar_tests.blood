@@ -36,11 +36,11 @@ test "a sidebar says what it opens, and starts over" {
 test "the button of a pane slides it out and in" {
     let d = Desk.make("sidebar")
     assert d.scene.place_named("Sidebar") is .Some(_)
-    d.click("Toggle sidebar  ⌃⌘S")
+    d.click("Toggle sidebar")
     d.wait(30)
     let .Sidebar(s) = d.s.page.sections[0].live else { return }
     assert !s.pane.open
-    d.click("Toggle sidebar  ⌃⌘S")
+    d.click("Toggle sidebar")
     d.wait(30)
     let .Sidebar(s) = d.s.page.sections[0].live else { return }
     assert s.pane.open

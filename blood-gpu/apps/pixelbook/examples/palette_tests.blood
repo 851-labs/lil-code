@@ -52,15 +52,15 @@ test "the commands are those of the Swift palette after each choice" {
 test "a palette in the page leaves the keyboard alone, and its button brings it back" {
     let d = Desk.make("palette")
     assert d.scene.focused() == list_keys()
-    assert d.scene.place_named("New thread, ⌘N") is .Some(_)
+    assert d.scene.place_named("New thread") is .Some(_)
     // The keyboard is still in the sidebar, so Escape closes nothing here.
     d.press(.Escape)
     d.wait(30)
-    assert d.scene.place_named("New thread, ⌘N") is .Some(_)
+    assert d.scene.place_named("New thread") is .Some(_)
     d.click("Manage accounts")
     assert d.s.page.sections[0].said == "Manage accounts"
     d.wait(30)
-    assert d.scene.place_named("New thread, ⌘N") is .None
+    assert d.scene.place_named("New thread") is .None
     d.click("Open this example")
     d.kind("sidebar item")
     d.press(.Down)

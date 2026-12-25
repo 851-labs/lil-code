@@ -245,7 +245,9 @@ fn palette_list<Msg: std.Clone>(
         v.col("rows", ui.Box { h: .Hug, style: v.style(ui.Style { swap_children: true }) }) { mut v =>
             for i in 0..found.len() {
                 let a = actions[found[i]]
-                let spoken = if a.hint == "" { a.title.clone() } else { "${a.title}, ${a.hint}" }
+                let spoken = if a.hint == "" { a.title.clone() } else if is_shortcut(a.hint) {
+                    tip_text(a.title, a.hint)
+                } else { "${a.title}, ${a.hint}" }
                 menu_row(
                     mut v, "action:${found[i]}",
                     MenuRow {

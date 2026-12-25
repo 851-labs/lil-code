@@ -104,14 +104,17 @@ fn line<Msg>(mut v: ui.View<Msg>, text: str, x: f32, w: f32, font: ui.Font, colo
     )
 }
 
-/// The part of a control that owns its name, its clicks and its focus. It draws nothing.
+/// The part of a control that owns its name, its clicks and its focus. It draws nothing. With a `tip_text` as
+/// its `label` the name is only what it does, and VoiceOver says the shortcut as help.
 fn touch<Msg>(mut v: ui.View<Msg>, label: str, u: Use, move msg: Msg) {
     let st = v.style(ui.Style {
         bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()), font: HIDDEN, pad: ui.Insets.zero()
     })
     // It comes first, so that what the control says next goes to the button.
     if !u.enabled { rest(mut v) }
-    v.button_box("touch", label, .Fill, .Fill, st, move msg)
+    let (name, keys) = tip_parts(label)
+    v.button_box("touch", name, .Fill, .Fill, st, move msg)
+    if keys != "" { v.describe_help(name, keys) }
     // As on the Mac, a click on a control leaves the caret in the text field it was in.
     v.keep_focus()
     if !u.tab { v.skip_tab() }

@@ -4,7 +4,7 @@ test "Changes Inspector shows each sample's files and slides out" {
     let d = Desk.make("changes")
     assert d.scene.place_named("Inspector") is .Some(_)
     assert d.scene.place_named("Pre-existing") is .Some(_)
-    d.click("Toggle inspector  ⇧⌘D")
+    d.click("Toggle inspector")
     d.wait(30)
     let .Changes(s) = d.s.page.sections[0].live else { return }
     assert !s.pane.open

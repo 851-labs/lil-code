@@ -1,7 +1,6 @@
 /// The tooltips of the window's own parts. Examples bring theirs.
 namespace pixelbook
 
-/// VoiceOver says the shortcut of this one too, as in Swift.
 const SIDEBAR_TIP: str = "Toggle sidebar  ⌃⌘S"
 const RESET_TIP: str = "Reset example"
 

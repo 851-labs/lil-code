@@ -266,7 +266,7 @@ test "long names keep clear of the toolbar's buttons in a narrow window" {
     let _ = sample.work.app.perform(.Select(id))
     sample.work.app.threads[0].title = title.clone()
     let d = kit.testing.Desk.open(560.0, H, Alone { demo: client.demo.Demo.of(move sample, 100) })
-    let (actions, words, inspector) = (d.place("New thread  ⌘N"), d.place(title), d.place("Toggle inspector  ⇧⌘D"))
+    let (actions, words, inspector) = (d.place("New thread"), d.place(title), d.place("Toggle inspector"))
     assert actions.right() < words.x && words.right() < inspector.x
 }
 

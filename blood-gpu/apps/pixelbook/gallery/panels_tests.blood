@@ -27,7 +27,7 @@ test "the window in Window Panels sends, asks, retries and starts over" {
     d.pick("window-restoration")
     d.click("Retry")
     assert d.shows(0).2 == "plays"
-    d.click("New thread  ⌘N")
+    d.click("New thread")
     d.kind("Fix the title")
     d.press(.Enter)
     assert d.shows(0).1 == "Fix the title" && d.shows(0).2 == "plays"

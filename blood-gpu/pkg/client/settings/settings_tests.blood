@@ -28,21 +28,25 @@ fn desk() -> kit.testing.Desk<Page, Msg> {
     kit.testing.Desk.open(820.0, 540.0, Page { work: work(), s: Settings.new(report(), 1) })
 }
 
+/// With the shortcut that VoiceOver adds. The page of shortcuts has rows with the same names.
+const BACK: str = "Back\u{1F}⌘["
+const FORWARD: str = "Forward\u{1F}⌘]"
+
 test "the sidebar changes the section, and the history goes back and forward" {
     let d = desk()
-    d.click("Back  ⌘[")
+    d.click(BACK)
     assert d.page.s.section() == Section.General
     d.click("Accounts")
     d.click("Shortcuts")
     assert d.page.s.section() == Section.Shortcuts
-    d.click("Back  ⌘[")
+    d.click(BACK)
     assert d.page.s.section() == Section.Accounts && d.page.s.list.selected() == "Accounts"
-    d.click("Back  ⌘[")
-    d.click("Forward  ⌘]")
+    d.click(BACK)
+    d.click(FORWARD)
     assert d.page.s.section() == Section.Accounts
     // Another way from here drops what was ahead.
     d.click("General")
-    d.click("Forward  ⌘]")
+    d.click(FORWARD)
     assert d.page.s.section() == Section.General && d.page.s.trail.len() == 3
 }
 

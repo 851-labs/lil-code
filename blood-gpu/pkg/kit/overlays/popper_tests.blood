@@ -226,16 +226,26 @@ test "a palette that was scrolled opens at its top again" {
     let d = desk()
     d.say(.Palette(.Open { query: "" }))
     d.frames(3)
-    let at = d.scene.place_named("New thread, ⌘N")
+    let at = d.scene.place_named("New thread")
     assert at is .Some(_)
     d.key(.Up)
     d.frames(10)
-    assert d.scene.place_named("New thread, ⌘N") != at
+    assert d.scene.place_named("New thread") != at
     d.key(.Escape)
     d.frames(40)
     d.say(.Palette(.Open { query: "" }))
     d.frames(3)
-    assert d.scene.place_named("New thread, ⌘N") == at
+    assert d.scene.place_named("New thread") == at
+}
+
+test "a control is named by what it does, and its shortcut is help" {
+    assert kit.tip_parts("New  ⌘N") == ("New", "⌘N")
+    assert kit.tip_parts("Two  spaces") == ("Two  spaces", "")
+    let d = desk()
+    d.say(.Palette(.Open { query: "" }))
+    d.frames(3)
+    let heard = std.text.from_utf8_lossy(d.scene.a11y.curr.name_bytes())
+    assert heard.contains("New thread\u{1F}⌘N") && !heard.contains("New thread, ")
 }
 
 test "a press beside the palette only closes it" {

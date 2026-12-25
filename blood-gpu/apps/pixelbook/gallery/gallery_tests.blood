@@ -224,7 +224,7 @@ test "a compact window shows the contents, or the sidebar in their place" {
     let d = Desk.make("transcript", 830.0)
     assert d.s.widths() == PaneWidths { left: 0.0, right: 260.0 }
     assert d.scene.focused() == contents_keys()
-    d.click(SIDEBAR_TIP)
+    d.click(kit.tip_parts(SIDEBAR_TIP).0)
     assert d.s.widths() == PaneWidths { left: 255.0, right: 0.0 }
     d.wait(20)
     assert d.scene.focused() == list_keys()
