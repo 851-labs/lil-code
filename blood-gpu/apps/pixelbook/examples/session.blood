@@ -8,7 +8,7 @@ pub enum Msg { Compose(client.composer.Msg), Foot(kit.transcript.Msg), Driver(cl
 /// What the page has to do about a message.
 @derive(Copy, Eq) pub enum Out { Nothing, Accounts }
 
-struct Foot { phase: model.Phase, available: bool, view: kit.transcript.State }
+struct Foot { phase: model.conversation.Phase, available: bool, view: kit.transcript.State }
 
 pub struct State {
     data: client.samples.Sample
@@ -105,7 +105,7 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
 /// Presses a button of the card.
 priv fn State.answer(mut s: State, yes: bool, now: u64) {
     let thread = s.data.work.app.selected.clone()
-    let action: model.Action = match s.data.work.app.phase() {
+    let action: model.window.Action = match s.data.work.app.phase() {
         .Waiting(request) => .Respond { thread, approval: request.clone(), allow: yes }
         .Failed(_) => .Retry(thread)
         _ => return

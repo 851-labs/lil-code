@@ -5,9 +5,9 @@ namespace client.transcript
 enum Sheet {
     None
     File { name: str, view: kit.transcript.State }
-    Picture(model.ViewedImage)
+    Picture(model.conversation.ViewedImage)
     Question(Form)
-    Review { request: model.Approval, allow: bool, view: kit.transcript.State }
+    Review { request: model.conversation.Approval, allow: bool, view: kit.transcript.State }
 }
 priv enum SheetMsg {
     Text(kit.transcript.Msg)
@@ -21,10 +21,10 @@ priv enum SheetMsg {
 }
 
 pub fn Sheet.file(path: str, source: str) -> Sheet {
-    .File { name: model.file_name(path), view: kit.transcript.State.file(path, source, 0.0) }
+    .File { name: model.words.file_name(path), view: kit.transcript.State.file(path, source, 0.0) }
 }
-pub fn Sheet.question(question: model.Question) -> Sheet { .Question(Form.new(question)) }
-pub fn Sheet.review(request: model.Approval, allow: bool) -> Sheet {
+pub fn Sheet.question(question: model.conversation.Question) -> Sheet { .Question(Form.new(question)) }
+pub fn Sheet.review(request: model.conversation.Approval, allow: bool) -> Sheet {
     let details = if request.details.is_empty() {
         "${request.action}\n${request.folder}"
     } else {
@@ -37,7 +37,7 @@ fn State.open_sheet(mut s: State, move sheet: Sheet) {
     s.stage = .Opening
 }
 /// Whether it still belongs to what the turn waits for. A file stays open while an answer arrives.
-fn Sheet.fits(s: Sheet, phase: model.Phase) -> bool {
+fn Sheet.fits(s: Sheet, phase: model.conversation.Phase) -> bool {
     match s {
         .Question(form) => phase is .Asking(now) && now == form.question
         .Review { request, .. } => phase is .Waiting(now) && now == request
@@ -112,7 +112,7 @@ fn State.on_sheet(mut s: State, move msg: SheetMsg, mut cmds: ui.Cmds<Msg>) -> O
 /// The default button, or the one beside it. A form that is not complete stays open.
 priv fn State.close_with(mut s: State, yes: bool) -> Out {
     let thread = s.thread.clone()
-    let action: model.Action = match s.sheet {
+    let action: model.window.Action = match s.sheet {
         .Question(form) => {
             if yes && !form.is_complete() { return .Nothing }
             .Answer { thread, question: form.question.clone(), answers: if yes { form.answers() } else { [] } }
@@ -223,7 +223,7 @@ priv fn preview(
 }
 /// The image in the middle of a preview of this `size`, as large as it fits.
 priv fn picture(
-    p: kit.Palette, mut v: ui.View<SheetMsg>, image: model.ViewedImage, size: ui.Size
+    p: kit.Palette, mut v: ui.View<SheetMsg>, image: model.conversation.ViewedImage, size: ui.Size
     paint: Option<fn(mut ui.View<kit.transcript.Msg>, str, f32, f32) -> ()>
 ) {
     let pad = ui.Insets { left: EDGE, top: kit.SPACE_XS, right: EDGE, bottom: EDGE }

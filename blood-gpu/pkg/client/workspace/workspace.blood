@@ -11,7 +11,7 @@
 namespace client.workspace
 
 /// An approval that a person has to confirm in a sheet first.
-pub struct Review { pub ticket: u64, pub approval: model.Approval, pub allow: bool }
+pub struct Review { pub ticket: u64, pub approval: model.conversation.Approval, pub allow: bool }
 
 /// What a person chose in Settings, for every view of the workspace.
 @derive(Copy, Eq, Show) pub struct Preferences {
@@ -21,40 +21,40 @@ pub struct Review { pub ticket: u64, pub approval: model.Approval, pub allow: bo
 }
 
 pub struct Workspace {
-    pub app: model.App
+    pub app: model.window.App
     /// `prefer` changes them.
     pub preferences: Preferences = Preferences {}
     /// Back and Forward.
-    pub history: model.NavigationHistory
+    pub history: model.window.NavigationHistory
     pub review: Option<Review> = .None
     /// Goes up with every change, so that a view can tell whether anything happened.
     pub revision: u64 = 0
     /// Goes up when what a window shows may have changed. Typing and saving don't count.
     pub changes: u64 = 0
-    effects: Vec<model.Effect> = []
-    shown: model.DraftKey
+    effects: Vec<model.window.Effect> = []
+    shown: model.window.DraftKey
     reader: str = ""
 }
 
 /// A window that shows `app` as it is.
-pub fn Workspace.of(move app: model.App) -> Workspace {
+pub fn Workspace.of(move app: model.window.App) -> Workspace {
     let key = app.draft_key()
     let reader = reader_of(app)
-    Workspace { app: move app, history: model.NavigationHistory.new(key), shown: key, reader }
+    Workspace { app: move app, history: model.window.NavigationHistory.new(key), shown: key, reader }
 }
 
 /// Asks for something at `now_ns`. The rules are the model's: an action that isn't allowed does nothing.
-pub fn Workspace.perform(mut w: Workspace, move action: model.Action, now_ns: u64) {
+pub fn Workspace.perform(mut w: Workspace, move action: model.window.Action, now_ns: u64) {
     w.app.now = now_ns / 1_000_000_000
     let effects = w.app.perform(move action)
     w.keep(move effects)
 }
 
 /// Asks the workspace behind a connected window for another snapshot.
-pub fn Workspace.ask(mut w: Workspace, move intent: model.WindowIntent) { w.effects.push(.Send(move intent)) }
+pub fn Workspace.ask(mut w: Workspace, move intent: model.workspace.WindowIntent) { w.effects.push(.Send(move intent)) }
 
 /// Shows another snapshot of a connected workspace.
-pub fn Workspace.apply(mut w: Workspace, move state: model.ConnectedState, now_ns: u64) {
+pub fn Workspace.apply(mut w: Workspace, move state: model.workspace.ConnectedState, now_ns: u64) {
     w.app.now = now_ns / 1_000_000_000
     let effects = w.app.apply(move state)
     w.keep(move effects)
@@ -83,15 +83,15 @@ pub fn Workspace.confirm(mut w: Workspace, accepted: bool, now_ns: u64) {
 
 /// Makes a section, with the conversation `moving` in it unless that is empty.
 pub fn Workspace.create_section(mut w: Workspace, name: str, moving: str, now_ns: u64) {
-    let section = model.ThreadSection { id: w.app.make_id("section"), name: name.clone() }
+    let section = model.workspace.ThreadSection { id: w.app.make_id("section"), name: name.clone() }
     w.perform(.Organize(.Create { section, moving: moving.clone() }), now_ns)
 }
 
 /// What has to be carried out now, in order. Each effect says which action answers it.
-pub fn Workspace.take_effects(mut w: Workspace) -> Vec<model.Effect> { std.mem.replace(mut w.effects, []) }
+pub fn Workspace.take_effects(mut w: Workspace) -> Vec<model.window.Effect> { std.mem.replace(mut w.effects, []) }
 
 /// Does what only concerns the window, and keeps the rest for the owner.
-priv fn Workspace.keep(mut w: Workspace, move effects: Vec<model.Effect>) {
+priv fn Workspace.keep(mut w: Workspace, move effects: Vec<model.window.Effect>) {
     if effects.is_empty() { return }
     w.revision += 1
     for effect in move effects {
@@ -111,7 +111,7 @@ priv fn Workspace.keep(mut w: Workspace, move effects: Vec<model.Effect>) {
 // Back and Forward.
 
 /// Whose conversations a connected window shows.
-priv fn reader_of(app: model.App) -> str {
+priv fn reader_of(app: model.window.App) -> str {
     if app.state.directory is .Some(d) { "${d.device_id}/${d.reader_id}" } else { "" }
 }
 
@@ -124,7 +124,7 @@ priv fn Workspace.follow(mut w: Workspace) {
     if w.reader == reader && (same || w.shown.scope == key.scope) {
         w.history.follow(key, w.shown, same)
     } else {
-        w.history = model.NavigationHistory.new(key)
+        w.history = model.window.NavigationHistory.new(key)
     }
     w.shown = key
     w.reader = reader

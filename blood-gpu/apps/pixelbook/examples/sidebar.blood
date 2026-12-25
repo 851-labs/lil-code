@@ -36,10 +36,10 @@ pub fn start(variant: u64) -> pixelbook.examples.side_pane.State {
             )
         }
         _ => {
-            let app = model.App.sample(model.MockClient {})
+            let app = model.window.App.sample(model.samples.MockClient {})
             // One starts a new thread, the other opens the first that needs an answer.
             let waits = app.threads.find_index({ t => t.phase is .Waiting(_) || t.needs_review })
-            let first: model.Action = if variant == 4 && waits is .Some(i) {
+            let first: model.window.Action = if variant == 4 && waits is .Some(i) {
                 .Select(app.threads[i].id.clone())
             } else {
                 .NewThread

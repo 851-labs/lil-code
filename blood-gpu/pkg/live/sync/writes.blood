@@ -63,7 +63,7 @@ pub fn Api.start_thread(
     a: Api
     id: live.RequestId
     start: ThreadStart
-    access: model.Access
+    access: model.conversation.Access
     prompt: str
 ) -> Prepared fails { live.service.Failure } {
     let location = if start.worktree.is_empty() {
@@ -84,7 +84,7 @@ pub fn Api.reply(
     id: live.RequestId
     thread: live.ThreadId
     head: live.TurnId
-    access: model.Access
+    access: model.conversation.Access
     prompt: str
 ) -> Prepared fails { live.service.Failure } {
     a.freeze(run_turns("turn.start"), Body {
@@ -171,7 +171,9 @@ pub fn Api.respond(
 }
 
 /// One change to the sidebar. `thread.update` takes a placement only on its own.
-pub fn Api.arrange(a: Api, id: live.RequestId, edit: model.SidebarEdit) -> Prepared fails { live.service.Failure } {
+pub fn Api.arrange(
+    a: Api, id: live.RequestId, edit: model.workspace.SidebarEdit
+) -> Prepared fails { live.service.Failure } {
     let body = Body { request_id: id.text.clone() }
     let method = match edit {
         .Group(by) => {

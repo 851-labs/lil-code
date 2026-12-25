@@ -15,11 +15,11 @@ pub struct State { turn: pixelbook.turn.State }
 
 pub fn start(variant: u64) -> State {
     let request = if variant == 2 {
-        model.Approval {
+        model.conversation.Approval {
             id: "snapshots", action: "Update test snapshots for the sidebar and inspector"
             folder: "~/Worktrees/miso/Tests/Workspace/Inspector/Review/Fixtures/Conversation/Examples"
         }
-    } else { model.sample_review() }
+    } else { model.samples.sample_review() }
     State { turn: pixelbook.turn.start(.Waiting(request), pixelbook.turn.THIS_MAC, variant != 1) }
 }
 

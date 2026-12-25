@@ -59,10 +59,10 @@ pub enum SetupProblem {
     /// The running server is too old to choose access for each conversation.
     OldServer
     /// No program of this provider that the server could run.
-    MissingTool(model.LocalProvider)
-    SignInRequired(model.LocalProvider)
+    MissingTool(model.accounts.LocalProvider)
+    SignInRequired(model.accounts.LocalProvider)
     /// The program didn't say whether it is signed in.
-    Inspection(model.LocalProvider)
+    Inspection(model.accounts.LocalProvider)
     /// The account isn't what it was when it was connected.
     AccountChanged
     /// No such API account, or its key is gone.

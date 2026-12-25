@@ -16,7 +16,19 @@ Each package uses only those below it.
 | `pkg/appkit` | nothing. It holds AppKit's own colors and fonts up to the tests. |
 | `pkg/ui` | `abi` |
 
-A folder groups files, and a namespace can span folders. Inside a package, a folder should use only the folders below it too: in Miso UI that is `window`, `page`, `sections`, `parts`; in the model `samples`, `window`, `workspace`, `server`, `conversation`, `accounts`, `words`; in Pixelbook `gallery`, `catalog`, `examples`, `benchmarks`, `stress`, `story`.
+A folder groups files, and a namespace can span folders. Inside a package, a folder should use only the folders below it too: in Miso UI that is `window`, `page`, `sections`, `parts`; in the model `samples`, `window`, `workspace`, `server`, `conversation`, `accounts`, `words` (its tests may use the samples); in Pixelbook `gallery`, `catalog`, `examples`, `benchmarks`, `stress`, `story`.
+
+In the model each folder is also a namespace, such as `model.conversation` or `model.window`, so a name says which part it comes from:
+
+| Namespace | Holds |
+|---|---|
+| `model.window` | `App`, what a window shows and what can be done in it |
+| `model.workspace` | The directory of conversations, the sidebar's order and what the server last said |
+| `model.server` | What a server allows, and the requests to it |
+| `model.conversation` | A conversation with its turns, draft, question and changes |
+| `model.accounts` | Accounts, their providers and tools |
+| `model.words` | Text helpers |
+| `model.samples` | Data for the stories and tests |
 
 ## A part of the screen
 

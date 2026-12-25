@@ -1,4 +1,4 @@
-namespace model
+namespace model.accounts
 
 priv fn tool(provider: LocalProvider) -> ToolPath { ToolPath { provider, path: "/Example/bin/${provider.id()}" } }
 priv fn ready(provider: LocalProvider) -> AccountSetup { AccountSetup.new([tool(provider)], .None) }

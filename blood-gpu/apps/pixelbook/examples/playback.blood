@@ -19,27 +19,27 @@ pub enum Msg {
     Listen
 }
 
-pub struct State { variant: u64, thread: model.Conversation, view: client.transcript.State }
+pub struct State { variant: u64, thread: model.conversation.Conversation, view: client.transcript.State }
 
 const REPLY: str = "Remember the first visible message and its distance from the top of the window. When the sidebar opens, remeasure the visible messages and restore that distance. Keep following new replies if the reader is at the bottom."
 const WORD_MS: i64 = 135
 const SECOND: u64 = 1_000_000_000
 
 pub fn start(variant: u64) -> State {
-    let thread = model.MockClient {}.history[0].clone()
+    let thread = model.samples.MockClient {}.history[0].clone()
     if variant == 1 {
-        thread.entries = model.entries([.Prompt("How do we preserve the reading position?"), .Reply("")])
+        thread.entries = model.conversation.entries([.Prompt("How do we preserve the reading position?"), .Reply("")])
         thread.phase = .Streaming
     }
-    if variant == 2 { thread.entries = model.entries(long_history()) }
+    if variant == 2 { thread.entries = model.conversation.entries(long_history()) }
     let s = State { variant, thread, view: client.transcript.State.of(thread, "Mock agent", 0) }
     // At either end, the wheel goes on to the page.
     s.view.view.embedded = true
     move s
 }
 
-fn long_history() -> Vec<model.Block> {
-    let all: Vec<model.Block> = []
+fn long_history() -> Vec<model.conversation.Block> {
+    let all: Vec<model.conversation.Block> = []
     for n in 1..101u64 {
         all.push(.Prompt("Check the results of run $n."))
         all.push(.Activity { summary: "Ran 14 tests", detail: "SidebarTests · 8 passed\nComposerTests · 6 passed" })
@@ -89,7 +89,9 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
             if host.reads { c.after(std.time.millis(pixelbook.LISTEN_MS), .Listen) } else { s.view.view.hush() }
         }
         .Begin => {
-            s.thread.entries[0].turn = .Some(model.TurnRecord { outcome: .Running, started: .Some(c.now() / SECOND) })
+            s.thread.entries[0].turn = .Some(model.conversation.TurnRecord {
+                outcome: .Running, started: .Some(c.now() / SECOND)
+            })
             c.after(std.time.millis(WORD_MS), .Word(1))
         }
         .Word(n) => {

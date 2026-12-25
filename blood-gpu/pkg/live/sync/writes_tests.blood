@@ -113,7 +113,7 @@ test "real server: the sidebar takes each kind of edit" {
             )?.thread_id
             let work = a.command<NewSection>(a.arrange(fresh_request()?, .Create { id: "", name: "Work" })?)?.section_id
             let home = a.command<NewSection>(a.arrange(fresh_request()?, .Create { id: "", name: "Home" })?)?.section_id
-            let edits: Vec<model.SidebarEdit> = [
+            let edits: Vec<model.workspace.SidebarEdit> = [
                 .Group(.Project)
                 .Rename { id: work.clone(), name: "Later" }
                 .Reorder { id: home.clone(), before: work }
@@ -126,7 +126,7 @@ test "real server: the sidebar takes each kind of edit" {
             assert after.sections[0].thread_ids == [thread.clone()] && a.threads()?[0].title == "Greeting"
 
             let _ = a.wait(thread, .Completed)?
-            let more: Vec<model.SidebarEdit> = [
+            let more: Vec<model.workspace.SidebarEdit> = [
                 .Pin { thread: thread.text.clone(), pinned: true }, .Remove(home)
                 .Archive { thread: thread.text.clone(), archived: true }
             ]

@@ -1,6 +1,6 @@
 /// How the events of a turn change its conversation. No view or client takes
 /// part in these decisions.
-namespace model
+namespace model.conversation
 
 /// What a window has to draw after an event.
 @derive(Copy, Eq) pub enum Drawing {

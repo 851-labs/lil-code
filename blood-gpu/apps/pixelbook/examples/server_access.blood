@@ -16,10 +16,10 @@ pub fn story() -> pixelbook.Story {
 
 pub enum Msg { Access(client.access.Msg), Answered }
 
-pub struct State { sample: model.AccessSample, access: client.access.Access, server: client.samples.Server }
+pub struct State { sample: model.samples.AccessSample, access: client.access.Access, server: client.samples.Server }
 
 pub fn start(variant: u64) -> State {
-    let sample = model.AccessSample.all()[variant]
+    let sample = model.samples.AccessSample.all()[variant]
     let server = client.samples.Server.of(sample)
     State { sample, access: client.access.Access.new(server.report()), server }
 }

@@ -3,14 +3,14 @@
 namespace live.desk
 
 pub enum PanelOrder {
-    Open { setup: model.AccountSetup, error: str }
-    Act(model.SetupAction)
+    Open { setup: model.accounts.AccountSetup, error: str }
+    Act(model.accounts.SetupAction)
     /// Answers the form's own search or sign-in, under the ticket the form gave it.
-    Found { ticket: u64, provider: model.LocalProvider, path: str }
-    SignedIn { ticket: u64, result: model.SignInResult }
+    Found { ticket: u64, provider: model.accounts.LocalProvider, path: str }
+    SignedIn { ticket: u64, result: model.accounts.SignInResult }
     AskForKey { name: str }
     Guide { url: str }
-    Error(model.SetupError)
+    Error(model.accounts.SetupError)
     /// Another configuration is running. The panel asks before it stops that server.
     OfferStop { message: str }
     Stopped
@@ -20,7 +20,7 @@ pub enum PanelOrder {
 struct AccountsFlow {
     /// The window it belongs to, and what the person came for.
     window: u64
-    provider: Option<model.LocalProvider>
+    provider: Option<model.accounts.LocalProvider>
     api: bool
     /// The errand whose answer counts. Older ones are stale.
     ticket: u64 = 0
@@ -28,15 +28,17 @@ struct AccountsFlow {
     /// The form's ticket for a search or sign-in.
     form: u64 = 0
     /// What the last request was about.
-    tools: Vec<model.ToolPath> = []
-    about: model.LocalProvider = model.LocalProvider.Codex
+    tools: Vec<model.accounts.ToolPath> = []
+    about: model.accounts.LocalProvider = model.accounts.LocalProvider.Codex
     key_name: str = ""
     /// The server's instance that the person may stop.
     stop: str = ""
 }
 
 /// Starts the panel, unless it is open already.
-pub fn Desk.open_accounts(mut d: Desk, window: u64, provider: Option<model.LocalProvider>, api: bool) -> Vec<Errand> {
+pub fn Desk.open_accounts(
+    mut d: Desk, window: u64, provider: Option<model.accounts.LocalProvider>, api: bool
+) -> Vec<Errand> {
     if d.accounts is .Some(_) { return [] }
     d.accounts = .Some(AccountsFlow { window, provider, api })
     [d.arrange_for_panel(.Survey)]
@@ -58,7 +60,7 @@ priv fn Desk.arrange_for_panel(mut d: Desk, move job: live.accounts.SetupJob) ->
 }
 
 /// What the form asks for. `ticket` is the form's own.
-pub fn Desk.panel_work(mut d: Desk, ticket: u64, effect: model.SetupEffect) -> (Vec<PanelOrder>, Vec<Errand>) {
+pub fn Desk.panel_work(mut d: Desk, ticket: u64, effect: model.accounts.SetupEffect) -> (Vec<PanelOrder>, Vec<Errand>) {
     let .Some(flow) = d.accounts.clone() else { return ([], []) }
     match effect {
         .InstallGuide(provider) => ([.Guide { url: provider.installation_guide() }], [])
@@ -108,7 +110,7 @@ fn Desk.panel_signed_in(mut d: Desk, ticket: u64, end: live.accounts.SignInEnd) 
     let .Some(flow) = d.accounts.clone() else { return [] }
     if flow.sign_in != ticket { return [] }
     d.accounts = .Some(AccountsFlow { sign_in: 0, ..flow })
-    let result: model.SignInResult = match end {
+    let result: model.accounts.SignInResult = match end {
         .SignedIn => .SignedIn
         .Cancelled => .Cancelled { draft_preserved: false }
         .MissingTool => .MissingTool(live.service.setup(.MissingTool(flow.about)).message())
@@ -122,7 +124,7 @@ fn Desk.panel_answer(mut d: Desk, ticket: u64, answer: live.accounts.SetupAnswer
     if flow.ticket != ticket { return [] }
     match answer {
         .Survey { tools, choice, readable } => {
-            let form = model.AccountSetup.new(tools, choice)
+            let form = model.accounts.AccountSetup.new(tools, choice)
             if flow.provider is .Some(provider) {
                 let _ = form.perform(if flow.api && provider is .Codex { .ApiBilling } else { .Provider(provider) })
             }
@@ -155,13 +157,13 @@ fn Desk.panel_answer(mut d: Desk, ticket: u64, answer: live.accounts.SetupAnswer
 priv fn panel_failure(f: live.service.Failure) -> PanelOrder {
     match f {
         .Setup(.SignInRequired(provider)) => .Act(.SignInRequired(provider))
-        .Setup(.MissingTool(provider)) => .Error(model.SetupError {
+        .Setup(.MissingTool(provider)) => .Error(model.accounts.SetupError {
             message: f.message(), missing_tool: .Some(provider)
         })
-        .Setup(.OldServer) | .Service(.Configuration) => .Error(model.SetupError {
+        .Setup(.OldServer) | .Service(.Configuration) => .Error(model.accounts.SetupError {
             message: "Miso can’t verify this server for an idle stop. Ask its owner to stop it, then retry."
         })
-        _ => .Error(model.SetupError { message: f.setup_message() })
+        _ => .Error(model.accounts.SetupError { message: f.setup_message() })
     }
 }
 /// A window that has no working account takes the new one. Any other stays with its own.

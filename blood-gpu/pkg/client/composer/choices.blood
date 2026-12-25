@@ -4,7 +4,9 @@ namespace client.composer
 
 @derive(Eq) priv struct Choices { access: Option<AccessMenu>, engine: Option<ModelMenu>, harness: HarnessMenu }
 
-@derive(Eq) struct AccessMenu { levels: Vec<model.Access>, selected: model.Access, project: str, enabled: bool }
+@derive(Eq) struct AccessMenu {
+    levels: Vec<model.conversation.Access>, selected: model.conversation.Access, project: str, enabled: bool
+}
 
 fn AccessMenu.options(m: AccessMenu) -> Vec<Choice> {
     [Choice.new(level.name(), level.name(), access_symbol(level)) for level in m.levels]
@@ -17,21 +19,21 @@ fn AccessMenu.help(m: AccessMenu) -> str {
     }
 }
 fn AccessMenu.title(m: AccessMenu, compact: bool) -> str {
-    if compact && m.selected == model.Access.Ask { "Ask to edit or run" } else { m.selected.name() }
+    if compact && m.selected == model.conversation.Access.Ask { "Ask to edit or run" } else { m.selected.name() }
 }
-priv fn access_symbol(access: model.Access) -> kit.Symbol {
+priv fn access_symbol(access: model.conversation.Access) -> kit.Symbol {
     match access {
         .None => .Lock
         .ReadOnly => .Eye
         .Ask => .CheckmarkShield
     }
 }
-priv fn access_named(name: str) -> Option<model.Access> {
-    for access in model.Access.all() { if access.name() == name { return .Some(access) } }
+priv fn access_named(name: str) -> Option<model.conversation.Access> {
+    for access in model.conversation.Access.all() { if access.name() == name { return .Some(access) } }
     .None
 }
 
-@derive(Eq) struct ModelMenu { provider: model.Provider, models: Vec<str>, selected: str, enabled: bool }
+@derive(Eq) struct ModelMenu { provider: model.accounts.Provider, models: Vec<str>, selected: str, enabled: bool }
 
 fn ModelMenu.options(m: ModelMenu) -> Vec<Choice> {
     let symbol = client.symbols.provider(m.provider, .Cpu)
@@ -41,27 +43,27 @@ fn ModelMenu.help(m: ModelMenu) -> str { "Choose a ${m.provider.title()} model" 
 fn ModelMenu.title(m: ModelMenu, compact: bool) -> str {
     if compact { m.selected.clone() } else { "${m.provider.title()} · ${m.selected}" }
 }
-priv fn access_menu(app: model.App) -> AccessMenu {
+priv fn access_menu(app: model.window.App) -> AccessMenu {
     AccessMenu {
         levels: app.access_options(), selected: app.draft().access
         project: app.project_label(), enabled: app.can_choose_access()
     }
 }
-priv fn access_pick(app: model.App) -> kit.composer.Pick {
+priv fn access_pick(app: model.window.App) -> kit.composer.Pick {
     let a = access_menu(app)
     kit.composer.Pick {
         title: a.title(false), short: a.title(true), symbol: access_symbol(a.selected)
         enabled: a.enabled, help: a.help(), value: a.selected.name()
     }
 }
-priv fn model_menu(app: model.App) -> ModelMenu {
+priv fn model_menu(app: model.window.App) -> ModelMenu {
     let identity = app.draft().identity
     let models: Vec<str> = if app.account() is .Some(a) { a.models.clone() } else { [] }
     ModelMenu {
         provider: identity.provider.clone(), models, selected: identity.model.clone(), enabled: !app.browsing()
     }
 }
-priv fn model_pick(app: model.App) -> kit.composer.Pick {
+priv fn model_pick(app: model.window.App) -> kit.composer.Pick {
     let e = model_menu(app)
     kit.composer.Pick {
         title: e.title(false), short: e.title(true), symbol: client.symbols.provider(e.provider, .Cpu)
@@ -69,7 +71,7 @@ priv fn model_pick(app: model.App) -> kit.composer.Pick {
     }
 }
 
-priv fn composer_choices(app: model.App) -> Choices {
+priv fn composer_choices(app: model.window.App) -> Choices {
     Choices {
         access: if app.has_project() { .Some(access_menu(app)) } else { .None }
         engine: if app.connected { .None } else { .Some(model_menu(app)) }

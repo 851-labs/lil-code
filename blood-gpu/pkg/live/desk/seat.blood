@@ -20,7 +20,7 @@ struct Seat {
     /// The person is choosing a folder, or the server is taking it in. Only the text can change.
     choosing: bool = false
     /// The provider whose sign-in is being connected.
-    connecting: Option<model.LocalProvider> = .None
+    connecting: Option<model.accounts.LocalProvider> = .None
     /// Where to go once the lists have it.
     arriving: Option<Arrival> = .None
     /// Why the last provider couldn't be connected.
@@ -33,8 +33,8 @@ struct Move {
     /// The conversation to open there.
     thread: live.ThreadId = live.ThreadId {}
     /// The unsent message that comes along, and the drafts it leaves.
-    carried: Option<model.SavedDraft> = .None
-    from: Option<(live.sync.DraftScope, model.SavedWindow)> = .None
+    carried: Option<model.workspace.SavedDraft> = .None
+    from: Option<(live.sync.DraftScope, model.workspace.SavedWindow)> = .None
     asked: Option<live.sync.DraftScope> = .None
 }
 
@@ -43,7 +43,7 @@ fn Seat.is_waiting(s: Seat) -> bool { s.choosing || s.connecting is .Some(_) }
 fn Seat.goes_to(s: Seat, project: live.ProjectId, account: live.AccountId) -> bool {
     s.project == project && s.account == account
 }
-fn Seat.scope(s: Seat, app: model.App) -> WindowScope {
+fn Seat.scope(s: Seat, app: model.window.App) -> WindowScope {
     let selected = app.drafts.value.selected
     WindowScope {
         project: s.project.clone(), account: s.account.clone(), selected: live.ThreadId.new(selected)
@@ -53,13 +53,18 @@ fn Seat.scope(s: Seat, app: model.App) -> WindowScope {
 
 /// Sends the window elsewhere. An unsent new message comes along, but not the access it was
 /// given, and not one that the server may already have.
-fn Seat.leave(mut s: Seat, app: model.App, project: live.ProjectId, account: live.AccountId, thread: live.ThreadId) {
+fn Seat.leave(
+    mut s: Seat, app: model.window.App, project: live.ProjectId, account: live.AccountId, thread: live.ThreadId
+) {
     let window = app.drafts.value.clone()
     let next = Move { thread: thread.clone() }
-    let unsent = window.selected.is_empty() && window.fresh.request is .None && model.has_message(window.fresh.text)
+    let unsent = window.selected.is_empty() && window.fresh.request is .None
+        && model.words.has_message(window.fresh.text)
     if thread.is_empty() && unsent && s.bound is .Some(scope) {
-        next.carried = .Some(model.SavedDraft { text: window.fresh.text.clone() })
-        next.from = .Some((scope.clone(), model.SavedWindow { fresh: model.SavedDraft {}, ..window }))
+        next.carried = .Some(model.workspace.SavedDraft { text: window.fresh.text.clone() })
+        next.from = .Some((
+            scope.clone(), model.workspace.SavedWindow { fresh: model.workspace.SavedDraft {}, ..window }
+        ))
     }
     s.project = project.clone()
     s.account = account.clone()
@@ -68,11 +73,15 @@ fn Seat.leave(mut s: Seat, app: model.App, project: live.ProjectId, account: liv
 
 /// Whether what `Desk.show` returns can change with this action. Drafts are saved while someone
 /// types, and only trouble with that is worth drawing the window again.
-pub fn changes_view(action: model.Action, had_problem: bool) -> bool { had_problem || !(action is .Saved { ok } && ok) }
+pub fn changes_view(action: model.window.Action, had_problem: bool) -> bool {
+    had_problem || !(action is .Saved { ok } && ok)
+}
 
 /// What the window shows of the workspace, and what the link has to do for it.
-pub fn Desk.show(mut d: Desk, window: u64, app: model.App, now: u64) -> (model.ConnectedState, Vec<Errand>) {
-    let .Some(i) = d.index(window) else { return (model.ConnectedState { locked: true }, []) }
+pub fn Desk.show(
+    mut d: Desk, window: u64, app: model.window.App, now: u64
+) -> (model.workspace.ConnectedState, Vec<Errand>) {
+    let .Some(i) = d.index(window) else { return (model.workspace.ConnectedState { locked: true }, []) }
     let errands = d.arrive(i, app)
     errands.append_move(d.settle_in(i))
     let seat = d.windows[i].clone()
@@ -94,7 +103,7 @@ pub fn Desk.show(mut d: Desk, window: u64, app: model.App, now: u64) -> (model.C
         state.connecting_to = .Some(provider)
         state.locked = true
         state.can_send = false
-    } else if seat.trouble is .Some(trouble) && state.recovery != Option.Some(model.Recovery.Reconnect) {
+    } else if seat.trouble is .Some(trouble) && state.recovery != Option.Some(model.workspace.Recovery.Reconnect) {
         let (text, recovery) = trouble.notice()
         state.notice = text
         state.recovery = .Some(recovery)
@@ -147,7 +156,7 @@ priv fn live.link.Snapshot.first_account(w: live.link.Snapshot) -> live.AccountI
 }
 
 /// Puts the window's drafts in its editor. Only drafts for where it goes now count.
-pub fn Desk.bind(mut d: Desk, window: u64, mut app: model.App, loaded: live.sync.LoadedDrafts) -> Vec<Errand> {
+pub fn Desk.bind(mut d: Desk, window: u64, mut app: model.window.App, loaded: live.sync.LoadedDrafts) -> Vec<Errand> {
     let .Some(i) = d.index(window) else { return [] }
     let .Some(next) = d.windows[i].moving.clone() else { return [] }
     if next.asked != .Some(loaded.scope.clone()) { return [] }
@@ -162,7 +171,7 @@ pub fn Desk.bind(mut d: Desk, window: u64, mut app: model.App, loaded: live.sync
         let displaced = value.adopt(draft.clone())
         errands.push(.Save { ticket: d.next(), scope: loaded.scope.clone(), window: value.clone() })
         if displaced is .Some(old) {
-            let kept = model.SavedWindow { id: "${new_window_id(loaded.session)}displaced", ..old.clone() }
+            let kept = model.workspace.SavedWindow { id: "${new_window_id(loaded.session)}displaced", ..old.clone() }
             d.windows[i].others.push(kept.id.clone())
             errands.push(.Save { ticket: d.next(), scope: loaded.scope.clone(), window: move kept })
         }
@@ -180,7 +189,7 @@ pub fn Desk.bind(mut d: Desk, window: u64, mut app: model.App, loaded: live.sync
     app.bind(loaded.editor(move value))
     app.drafts.problem = loaded.unreadable
     if !d.windows[i].others.is_empty() && app.notice is .None {
-        app.notice = .Some(model.WindowNotice { text: "Reopen Saved Draft", action: .Some(.ReopenDraft) })
+        app.notice = .Some(model.workspace.WindowNotice { text: "Reopen Saved Draft", action: .Some(.ReopenDraft) })
     }
     errands
 }
@@ -193,13 +202,13 @@ priv fn Desk.remember(mut d: Desk, scope: live.sync.DraftScope) -> Vec<Errand> {
 }
 
 /// This window's own drafts if it has some. The first window takes what was unfinished.
-priv fn Seat.restore(mut s: Seat, free: Vec<model.SavedWindow>, session: str) -> model.SavedWindow {
+priv fn Seat.restore(mut s: Seat, free: Vec<model.workspace.SavedWindow>, session: str) -> model.workspace.SavedWindow {
     let unfinished = [
         w.clone()
-        for w in [w.reopening_draft() ?? model.SavedWindow {} for w in free] if !w.id.is_empty()
+        for w in [w.reopening_draft() ?? model.workspace.SavedWindow {} for w in free] if !w.id.is_empty()
     ]
     let own = free.find({ w => w.id == s.saved })
-    let value = own.clone() ?? model.SavedWindow {}
+    let value = own.clone() ?? model.workspace.SavedWindow {}
     if s.bound is .None && value.reopening_draft() is .Some(open) { value = open.clone() }
     if own is .None && s.first && s.saved.is_empty() && !unfinished.is_empty() { value = unfinished[0].clone() }
     if value.id.is_empty() { value.id = if s.saved.is_empty() { new_window_id(session) } else { s.saved.clone() } }

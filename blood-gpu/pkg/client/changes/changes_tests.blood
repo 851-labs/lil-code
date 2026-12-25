@@ -1,35 +1,35 @@
 namespace client.changes
 
-fn with_changes(files: Vec<model.FileChange>) -> model.Conversation {
-    let c = model.sample_history()[0].clone()
+fn with_changes(files: Vec<model.conversation.FileChange>) -> model.conversation.Conversation {
+    let c = model.samples.sample_history()[0].clone()
     c.changes = files.clone()
     move c
 }
 
 test "the thread's own files come first, and the first one of the model shows" {
     let s = State {}
-    s.show(with_changes([model.existing_change(), model.pinned_patch()]))
+    s.show(with_changes([model.samples.existing_change(), model.samples.pinned_patch()]))
     assert s.order() == [1, 0] && s.current() == .Some(0)
 }
 
 test "a new change takes the place of an old one, not of a new one" {
     let s = State {}
-    s.show(with_changes([model.existing_change()]))
+    s.show(with_changes([model.samples.existing_change()]))
     assert s.current() == .Some(0)
-    s.show(with_changes([model.existing_change(), model.pinned_patch()]))
+    s.show(with_changes([model.samples.existing_change(), model.samples.pinned_patch()]))
     assert s.current() == .Some(1)
-    let other = model.FileChange { path: "Other.swift", patch: "+one" }
-    s.show(with_changes([model.existing_change(), model.pinned_patch(), other]))
+    let other = model.conversation.FileChange { path: "Other.swift", patch: "+one" }
+    s.show(with_changes([model.samples.existing_change(), model.samples.pinned_patch(), other]))
     assert s.current() == .Some(1)
 }
 
 test "each thread keeps the file that was picked in it" {
-    let one = with_changes([model.existing_change(), model.pinned_patch()])
+    let one = with_changes([model.samples.existing_change(), model.samples.pinned_patch()])
     let two = one.clone()
     two.id = "two"
     let s = State {}
     s.show(one)
-    s.pick(model.pinned_patch().id())
+    s.pick(model.samples.pinned_patch().id())
     s.show(two)
     assert s.current() == .Some(0)
     s.show(one)
@@ -46,27 +46,27 @@ impl ui.App<Msg> for State {
     fn draw(s: State, mut v: ui.View<Msg>) { s.draw(kit.palette(false), mut v, v.vw, v.vh) }
     fn on(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) { let _ = s.on(msg.clone(), mut cmds) }
 }
-fn desk(files: Vec<model.FileChange>) -> client.testing.Desk<State, Msg> {
+fn desk(files: Vec<model.conversation.FileChange>) -> client.testing.Desk<State, Msg> {
     let s = State {}
     s.show(with_changes(files))
     client.testing.Desk.open(340.0, 700.0, move s)
 }
 
 test "the list is one stop for Tab, and arrows walk it past the headings" {
-    let d = desk([model.existing_change(), model.pinned_patch()])
-    assert d.page.list.selected() == model.existing_change().id()
+    let d = desk([model.samples.existing_change(), model.samples.pinned_patch()])
+    assert d.page.list.selected() == model.samples.existing_change().id()
     d.key(.Tab)
     assert d.scene.focused() == d.page.list.focus_id()
     d.key(.Up)
-    assert d.page.current() == .Some(1) && d.page.list.selected() == model.pinned_patch().id()
+    assert d.page.current() == .Some(1) && d.page.list.selected() == model.samples.pinned_patch().id()
     d.key(.Down)
     assert d.page.current() == .Some(0)
 }
 
 test "a file, a heading and the name of the open file say more after a while" {
-    let d = desk([model.existing_change(), model.pinned_patch()])
-    let first = model.pinned_patch()
-    let open = model.existing_change()
+    let d = desk([model.samples.existing_change(), model.samples.pinned_patch()])
+    let first = model.samples.pinned_patch()
+    let open = model.samples.existing_change()
     let detail = "+${first.added()}  −${first.removed()}"
     let spots: [(str, str); 3] = [
         ("During thread", "Observed during the thread, regardless of author")
@@ -84,7 +84,7 @@ test "a file, a heading and the name of the open file say more after a while" {
 test "a long path and a long notice stay inside a narrow inspector" {
     let path = "Sources/Features/Conversation/Transcript/Rendering/TranscriptRowMeasurementsAndPlacement.swift"
     let notice = "Only the first files of this thread are listed, because it changed too many of them"
-    let c = with_changes([model.FileChange { path: path.clone(), patch: "+one" }])
+    let c = with_changes([model.conversation.FileChange { path: path.clone(), patch: "+one" }])
     c.review_notice = notice.clone()
     let s = State {}
     s.show(c)

@@ -13,7 +13,7 @@ pub enum Msg {
     /// The bar's pickers and tips.
     Place(Place, kit.ComboMsg), Tip(kit.TipMsg)
     /// Changes the workspace and leaves the keyboard in the editor.
-    Do(model.Action)
+    Do(model.window.Action)
     Focus
     /// Where the panel is drawn. `draw` reports it.
     At(ui.Id)
@@ -24,21 +24,21 @@ pub enum Msg {
 pub enum Out {
     Nothing
     /// Change the workspace, then `sync`.
-    Do(model.Action)
+    Do(model.window.Action)
     /// Ask the workspace behind a connected window, then `sync`.
-    Ask(model.WindowIntent)
+    Ask(model.workspace.WindowIntent)
     /// Show the accounts.
     Accounts
 }
 
 /// An editor that is put away while another draft shows, with its selection and undo.
-priv struct Kept { key: model.DraftKey, editor: ui.TextArea }
+priv struct Kept { key: model.window.DraftKey, editor: ui.TextArea }
 /// So many drafts keep their undo.
 priv const KEPT: u64 = 32
 
 pub struct Composer {
     field: kit.composer.State = kit.composer.State {}
-    key: model.DraftKey
+    key: model.window.DraftKey
     fresh: str
     kept: Vec<Kept> = []
     at: ui.Id = ui.Id.none()
@@ -48,7 +48,7 @@ pub struct Composer {
     /// Projects that the picker leaves out.
     pub hidden: Vec<str> = []
     /// The draft that was sent, until the model has taken its text or refused it.
-    sending: Option<model.DraftKey> = .None
+    sending: Option<model.window.DraftKey> = .None
     /// Why something wasn't attached, until the person goes on.
     refused: str = ""
     /// Pictures without a file that came here. `sync` gives back those that no draft has.
@@ -57,14 +57,16 @@ pub struct Composer {
     returns: bool = false
 }
 
-pub fn Composer.new(app: model.App) -> Composer {
+pub fn Composer.new(app: model.window.App) -> Composer {
     Composer {
         field: kit.composer.State { editor: ui.TextArea.of(app.draft().text) }, key: app.draft_key()
         fresh: fresh_of(app)
     }
 }
-priv fn fresh_of(app: model.App) -> str { if app.connected { app.state.fresh_identity.clone() } else { "" } }
-priv fn editable(app: model.App) -> bool { !app.browsing() && (!app.connected || app.state.accepts_draft_edits()) }
+priv fn fresh_of(app: model.window.App) -> str { if app.connected { app.state.fresh_identity.clone() } else { "" } }
+priv fn editable(app: model.window.App) -> bool {
+    !app.browsing() && (!app.connected || app.state.accepts_draft_edits())
+}
 
 /// The keyboard target of the editor, for `Cmds.focus`. Known after the first draw.
 pub fn Composer.focus_id(c: Composer) -> ui.Id { c.at }
@@ -76,7 +78,7 @@ pub fn Composer.text(c: Composer) -> str { c.field.editor.text.clone() }
 pub fn Composer.is_composing(c: Composer) -> bool { c.field.editor.composing() }
 
 /// Follows the workspace: shows the draft of the conversation in front. Says whether a message just left.
-pub fn Composer.sync(mut c: Composer, app: model.App, mut cmds: ui.Cmds<Msg>) -> bool {
+pub fn Composer.sync(mut c: Composer, app: model.window.App, mut cmds: ui.Cmds<Msg>) -> bool {
     c.show(app, mut cmds)
     c.give_back(app, mut cmds)
     let went = c.has_left(app)
@@ -92,7 +94,7 @@ pub fn Composer.sync(mut c: Composer, app: model.App, mut cmds: ui.Cmds<Msg>) ->
     went.is_some()
 }
 /// The draft that was sent, once its text is gone. One that was refused keeps it.
-priv fn Composer.has_left(mut c: Composer, app: model.App) -> Option<model.DraftKey> {
+priv fn Composer.has_left(mut c: Composer, app: model.window.App) -> Option<model.window.DraftKey> {
     if app.busy() { return .None }
     let key = std.mem.replace(mut c.sending, .None) ?? return .None
     let left = if !key.thread.is_empty() { app.thread(key.thread) is .Some(t) && t.draft.text.is_empty() }
@@ -101,7 +103,7 @@ priv fn Composer.has_left(mut c: Composer, app: model.App) -> Option<model.Draft
         else { !app.selected.is_empty() || app.draft().text.is_empty() }
     if left { .Some(key) } else { .None }
 }
-priv fn Composer.show(mut c: Composer, app: model.App, mut cmds: ui.Cmds<Msg>) {
+priv fn Composer.show(mut c: Composer, app: model.window.App, mut cmds: ui.Cmds<Msg>) {
     let key = app.draft_key()
     let text = app.draft().text.clone()
     let fresh = fresh_of(app)
@@ -135,7 +137,7 @@ priv fn Composer.close_menus(mut c: Composer, mut cmds: ui.Cmds<Msg>) {
     c.bar.dismiss(mut cmds)
 }
 /// Closes menus that no longer say what choosing in them does.
-priv fn Composer.settle(mut c: Composer, app: model.App, mut cmds: ui.Cmds<Msg>) {
+priv fn Composer.settle(mut c: Composer, app: model.window.App, mut cmds: ui.Cmds<Msg>) {
     let setup = c.setup(app)
     let now = harness_menu(app).options()
     cmds.scope(|move m: kit.composer.Msg| -> Msg { .Box(move m) }) { mut b =>
@@ -149,7 +151,7 @@ priv fn Composer.settle(mut c: Composer, app: model.App, mut cmds: ui.Cmds<Msg>)
 
 /// What the panel shows for `app`. Its menus are left out: they cost a list each, and `with_menu` adds the
 /// one that is open.
-pub fn Composer.setup(c: Composer, app: model.App) -> kit.composer.Setup {
+pub fn Composer.setup(c: Composer, app: model.window.App) -> kit.composer.Setup {
     let harness = harness_face(app)
     let (primary, allowed) = match primary_button(app, c.field.editor.shown()) {
         .Send { enabled } => (kit.composer.Primary.Send, enabled)
@@ -168,7 +170,7 @@ pub fn Composer.setup(c: Composer, app: model.App) -> kit.composer.Setup {
     }
 }
 /// The same with the rows of one menu, for its messages and for drawing it.
-fn Composer.with_menu(c: Composer, app: model.App, which: kit.composer.Picker) -> kit.composer.Setup {
+fn Composer.with_menu(c: Composer, app: model.window.App, which: kit.composer.Picker) -> kit.composer.Setup {
     let setup = c.setup(app)
     let choices = composer_choices(app)
     match which {
@@ -189,7 +191,7 @@ fn Composer.open_picker(c: Composer) -> Option<kit.composer.Picker> {
     .None
 }
 
-pub fn Composer.on(mut c: Composer, move msg: Msg, app: model.App, mut cmds: ui.Cmds<Msg>) -> Out {
+pub fn Composer.on(mut c: Composer, move msg: Msg, app: model.window.App, mut cmds: ui.Cmds<Msg>) -> Out {
     match move msg {
         .Box(m) => return c.on_box(move m, app, mut cmds)
         .Place(place, m) => return c.on_place(place, move m, app, mut cmds)
@@ -204,7 +206,9 @@ pub fn Composer.on(mut c: Composer, move msg: Msg, app: model.App, mut cmds: ui.
     .Nothing
 }
 
-priv fn Composer.on_box(mut c: Composer, move m: kit.composer.Msg, app: model.App, mut cmds: ui.Cmds<Msg>) -> Out {
+priv fn Composer.on_box(
+    mut c: Composer, move m: kit.composer.Msg, app: model.window.App, mut cmds: ui.Cmds<Msg>
+) -> Out {
     let setup = if m is .Menu(which, _) { c.with_menu(app, which) } else { c.setup(app) }
     let out = cmds.scope(|move m: kit.composer.Msg| -> Msg { .Box(move m) }) { mut b =>
         kit.composer.on(mut c.field, setup, move m, mut b)
@@ -240,7 +244,7 @@ priv fn Composer.on_box(mut c: Composer, move m: kit.composer.Msg, app: model.Ap
 }
 
 /// Sends the draft, as the button and Return do. The model refuses what can't be sent.
-pub fn Composer.send(mut c: Composer, app: model.App) -> Out {
+pub fn Composer.send(mut c: Composer, app: model.window.App) -> Out {
     if c.is_composing() { return .Nothing }
     c.refused = ""
     if kit.composer.has_message(app.draft().text) { c.sending = .Some(c.key.clone()) }
@@ -249,7 +253,7 @@ pub fn Composer.send(mut c: Composer, app: model.App) -> Out {
 }
 
 /// What a row of one of the panel's menus does.
-priv fn chose(app: model.App, which: kit.composer.Picker, id: str) -> Out {
+priv fn chose(app: model.window.App, which: kit.composer.Picker, id: str) -> Out {
     match which {
         .Access => if access_named(id) is .Some(to) { .Do(.Access(to)) } else { .Nothing }
         .Model => .Do(.Model(id.clone()))

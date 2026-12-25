@@ -6,14 +6,14 @@ const REFUSED: str = "Couldn’t apply this change. Check the sidebar and try ag
 struct PendingEdit {
     ticket: u64
     window: u64
-    edit: model.SidebarEdit
+    edit: model.workspace.SidebarEdit
     sent: bool = false
     /// The server took it. The next snapshot has it.
     done: bool = false
 }
 
 /// The server's layout with the edits it hasn't confirmed.
-fn Desk.project_edits(d: Desk, mut state: model.ConnectedState) {
+fn Desk.project_edits(d: Desk, mut state: model.workspace.ConnectedState) {
     let .Some(directory) = state.directory.clone() else { return }
     for e in d.edits { let _ = directory.apply(e.edit) }
     let archived = directory.entry(state.selected) is .Some(entry) && entry.archived
@@ -21,8 +21,8 @@ fn Desk.project_edits(d: Desk, mut state: model.ConnectedState) {
     state.directory = .Some(move directory)
 }
 
-fn Desk.organize(mut d: Desk, window: u64, edit: model.SidebarEdit) -> Handled {
-    let state = model.ConnectedState { directory: .Some(d.view.directory()) }
+fn Desk.organize(mut d: Desk, window: u64, edit: model.workspace.SidebarEdit) -> Handled {
+    let state = model.workspace.ConnectedState { directory: .Some(d.view.directory()) }
     d.project_edits(mut state)
     let fits = d.view.phase is .Ready && state.directory is .Some(shown) && {
         let next = shown.clone()

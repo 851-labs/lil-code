@@ -14,7 +14,7 @@ namespace client.window
 pub enum Msg {
     Side(client.sidebar.Msg), Compose(client.composer.Msg), Slot(SlotMsg)
     /// Changes the workspace.
-    Do(model.Action)
+    Do(model.window.Action)
     New, Select(str), Send, Stop, Retry, Review, Latest
     Toggle(Pane), Grip(Pane, kit.panes.DividerMsg)
     /// Back and Forward, the neighbor in the sidebar, and one by its place there.
@@ -60,7 +60,7 @@ pub struct Window {
     glass: u32
     wide: f32 = 1200.0
     node: ui.Id = ui.Id.none()
-    shown: model.DraftKey
+    shown: model.window.DraftKey
     /// When the composer left for its other place.
     turned: Option<u64> = .None
     /// When the window took the place of the welcome.
@@ -74,7 +74,7 @@ pub struct Window {
     keyboard: client.sidebar.Keyboard = .Composer
     pub frame: Frame = Frame {}
     /// The turn in front as VoiceOver last heard of it.
-    heard: model.Phase = .Idle
+    heard: model.conversation.Phase = .Idle
     words: Vec<str> = []
 }
 
@@ -133,7 +133,7 @@ pub fn Window.focus(w: Window, mut cmds: ui.Cmds<Msg>) {
 pub fn Window.arrive(mut w: Window, now: u64) { w.arrived = .Some(now) }
 
 /// Changes the workspace, and brings every part of the window in step.
-pub fn Window.perform(mut w: Window, move action: model.Action, mut cmds: ui.Cmds<Msg>) {
+pub fn Window.perform(mut w: Window, move action: model.window.Action, mut cmds: ui.Cmds<Msg>) {
     w.keyboard = .Composer
     w.work.perform(move action, cmds.now())
     w.sync(mut cmds)
@@ -181,7 +181,7 @@ priv fn Window.tell(mut w: Window, switched: bool) {
 /// What VoiceOver should say now.
 pub fn Window.take_words(mut w: Window) -> Vec<str> { std.mem.replace(mut w.words, []) }
 /// The model wants a person to read the request again before it is answered.
-priv fn Window.ask(mut w: Window, approval: model.Approval, allow: bool, mut cmds: ui.Cmds<Msg>) {
+priv fn Window.ask(mut w: Window, approval: model.conversation.Approval, allow: bool, mut cmds: ui.Cmds<Msg>) {
     w.asking = true
     let a = ui.Alert.new<Msg>(
         approval.action,

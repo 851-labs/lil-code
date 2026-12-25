@@ -14,19 +14,19 @@ impl ui.App<Msg> for Seen {
         if !(out is .Nothing) { s.outs.push(move out) }
     }
 }
-fn room(c: model.Conversation) -> client.testing.Desk<Seen, Msg> {
+fn room(c: model.conversation.Conversation) -> client.testing.Desk<Seen, Msg> {
     client.testing.Desk.open(W, H, Seen { s: State.of(c, "Codex", 0) })
 }
 fn heard(r: client.testing.Desk<Seen, Msg>) -> str { std.text.from_utf8_lossy(r.scene.a11y.curr.name_bytes()) }
 
-fn waiting(phase: model.Phase) -> model.Conversation {
-    let c = model.sample_history()[0].clone()
+fn waiting(phase: model.conversation.Phase) -> model.conversation.Conversation {
+    let c = model.samples.sample_history()[0].clone()
     c.phase = phase.clone()
     move c
 }
 
 test "a simple request is answered by the card's buttons" {
-    let ask = model.Approval { server_id: "", ..model.sample_review() }
+    let ask = model.conversation.Approval { server_id: "", ..model.samples.sample_review() }
     for (button, allow) in [("Allow once", true), ("Decline", false)] {
         let r = room(waiting(.Waiting(ask.clone())))
         assert r.tab_to(button)
@@ -37,7 +37,7 @@ test "a simple request is answered by the card's buttons" {
 }
 
 test "a server's request is shown in full before it is allowed" {
-    let ask = model.Approval { server_id: "42", details: "npm test\nin ~/Projects", ..model.sample_review() }
+    let ask = model.conversation.Approval { server_id: "42", details: "npm test\nin ~/Projects", ..model.samples.sample_review() }
     let r = room(waiting(.Waiting(ask.clone())))
     assert r.tab_to("Review and Allow")
     r.key(.Space)
@@ -51,7 +51,7 @@ test "a server's request is shown in full before it is allowed" {
 }
 
 test "a question's form sends an answer only when it is complete" {
-    let q = model.sample_question()
+    let q = model.samples.sample_question()
     let r = room(waiting(.Asking(q.clone())))
     assert r.tab_to("Answer")
     r.key(.Space)
@@ -79,7 +79,7 @@ test "a question's form sends an answer only when it is complete" {
 }
 
 test "Escape closes a form and sends nothing" {
-    let r = room(waiting(.Asking(model.sample_question())))
+    let r = room(waiting(.Asking(model.samples.sample_question())))
     assert r.tab_to("Answer")
     r.key(.Space)
     assert r.page.s.sheet.is_open()
@@ -88,9 +88,9 @@ test "Escape closes a form and sends nothing" {
 }
 
 test "a sheet goes when the turn no longer waits for it" {
-    let c = waiting(.Asking(model.sample_question()))
+    let c = waiting(.Asking(model.samples.sample_question()))
     let s = State.of(c, "Codex", 0)
-    s.open_sheet(Sheet.question(model.sample_question()))
+    s.open_sheet(Sheet.question(model.samples.sample_question()))
     c.phase = .Idle
     s.update(c, 1)
     assert !s.sheet.is_open()
@@ -104,11 +104,11 @@ test "a failed turn offers to run again, if the account is there" {
 }
 
 test "each conversation comes back as it was left" {
-    let all = model.sample_history()
+    let all = model.samples.sample_history()
     let s = State.of(all[0], "Codex", 0)
     for i in 0..all.len() {
         s.update(all[i], 0)
-        for node in model.TranscriptPlan.of(all[i]).nodes {
+        for node in model.conversation.TranscriptPlan.of(all[i]).nodes {
             if !node.children.is_empty() { s.fold(node.id, !node.initially_open) }
         }
     }
@@ -124,7 +124,7 @@ test "each conversation comes back as it was left" {
 }
 
 test "a window at rest draws nothing" {
-    for c in model.sample_history() {
+    for c in model.samples.sample_history() {
         if c.phase is .Streaming { continue }
         let r = room(c)
         r.frames(200)
@@ -135,12 +135,12 @@ test "a window at rest draws nothing" {
 }
 
 test "arrow keys walk the images of a strip and bring them into view" {
-    let c = model.sample_history()[0].clone()
+    let c = model.samples.sample_history()[0].clone()
     c.id = "images"
     c.entries = []
     let _ = c.add(.Prompt("Look at these"))
-    let images = [model.ViewedImage { id: "i$i", name: "Study ${i + 1}", width: 600, height: 400 } for i in 0..12]
-    let _ = c.add(.Work(.Call(model.ToolCall { kind: .Images(images) })))
+    let images = [model.conversation.ViewedImage { id: "i$i", name: "Study ${i + 1}", width: 600, height: 400 } for i in 0..12]
+    let _ = c.add(.Work(.Call(model.conversation.ToolCall { kind: .Images(images) })))
     c.phase = .Streaming
     let r = room(c)
     let pictures: Set<str> = Set.new()
@@ -165,7 +165,7 @@ test "arrow keys walk the images of a strip and bring them into view" {
 }
 
 test "a sent message flies to its row, and the answer goes on under it" {
-    let c = model.sample_history()[0].clone()
+    let c = model.samples.sample_history()[0].clone()
     let r = room(c)
     let _ = c.add(.Prompt("And now?"))
     c.phase = .Streaming
@@ -181,7 +181,7 @@ test "a sent message flies to its row, and the answer goes on under it" {
 }
 
 test "reading aloud stops when its answer leaves the page" {
-    let all = model.sample_history()
+    let all = model.samples.sample_history()
     let r = room(all[0])
     assert r.tab_to("Read aloud")
     r.key(.Space)
@@ -195,7 +195,7 @@ test "reading aloud stops when its answer leaves the page" {
 }
 
 test "the card's button takes the keyboard from anywhere in the conversation" {
-    let r = room(waiting(.Waiting(model.Approval { server_id: "", ..model.sample_review() })))
+    let r = room(waiting(.Waiting(model.conversation.Approval { server_id: "", ..model.samples.sample_review() })))
     let first = r.page.s.view.showing()[0]
     r.page.s.view.show_row(first, 0.0)
     assert !r.page.s.view.following()
@@ -204,7 +204,7 @@ test "the card's button takes the keyboard from anywhere in the conversation" {
 }
 
 /// Opens the sheet of a conversation in a window of this size.
-fn asked(phase: model.Phase, button: str, w: f32, h: f32) -> client.testing.Desk<Seen, Msg> {
+fn asked(phase: model.conversation.Phase, button: str, w: f32, h: f32) -> client.testing.Desk<Seen, Msg> {
     let r = client.testing.Desk.open(w, h, Seen { s: State.of(waiting(phase), "Codex", 0) })
     assert r.tab_to(button)
     r.key(.Space)
@@ -214,7 +214,7 @@ fn asked(phase: model.Phase, button: str, w: f32, h: f32) -> client.testing.Desk
 
 test "a long question wraps, and its form scrolls in a low window" {
     let long = "Which of the formats that the team agreed on last week should the summary of this change have, and why?"
-    let q = model.sample_question()
+    let q = model.samples.sample_question()
     q.fields[0].text = long.clone()
     q.fields[0].options[0].description = long.clone()
     let r = asked(.Asking(q.clone()), "Answer", 900.0, 400.0)
@@ -229,7 +229,7 @@ test "a long question wraps, and its form scrolls in a low window" {
 }
 
 test "a request keeps its buttons in a low window" {
-    let ask = model.Approval { server_id: "42", details: "npm test\nin ~/Projects", ..model.sample_review() }
+    let ask = model.conversation.Approval { server_id: "42", details: "npm test\nin ~/Projects", ..model.samples.sample_review() }
     let r = asked(.Waiting(ask), "Review and Allow", 900.0, 360.0)
     let (sheet, text, allow) = (r.place("Allow this action once?"), r.place("Full approval request"), r.place("Allow Once"))
     assert sheet.h <= 340.0 && text.h >= REQUEST_LEAST && text.bottom() < allow.y && allow.bottom() < sheet.bottom()
@@ -237,7 +237,7 @@ test "a request keeps its buttons in a low window" {
 
 test "a preview's long name ends before Done" {
     let name = "A long name that somebody gave to the notes of a meeting about the names of files.md"
-    let r = client.testing.Desk.open(420.0, 500.0, Seen { s: State.of(model.sample_history()[0], "Codex", 0) })
+    let r = client.testing.Desk.open(420.0, 500.0, Seen { s: State.of(model.samples.sample_history()[0], "Codex", 0) })
     r.page.s.open_sheet(Sheet.file("Notes/$name", "One line"))
     r.scene.invalidate()
     r.frames(60)

@@ -4,8 +4,8 @@ namespace client.samples
 /// Other harnesses contribute titles to the sidebar. Load a conversation
 /// and its reply draft only after switching to its original account.
 fn SampleWorkspace.snapshot(
-    mut w: SampleWorkspace, active: model.ConnectedState, window: model.SavedWindow
-) -> model.ConnectedState {
+    mut w: SampleWorkspace, active: model.workspace.ConnectedState, window: model.workspace.SavedWindow
+) -> model.workspace.ConnectedState {
     let state = active.clone()
     let scope = scope_of(state)
     state.threads.retain { t => t.owner is .None }
@@ -41,28 +41,30 @@ fn SampleWorkspace.snapshot(
     state
 }
 /// A conversation of another account, without its messages.
-priv fn title_row(thread: model.ConversationRow, account: model.ConnectedAccount) -> model.ConversationRow {
-    model.ConversationRow {
+priv fn title_row(
+    thread: model.workspace.ConversationRow, account: model.workspace.ConnectedAccount
+) -> model.workspace.ConversationRow {
+    model.workspace.ConversationRow {
         id: thread.id.clone(), title: thread.title.clone(), model: thread.model.clone(), owner: .Some(account.clone())
         age: thread.age.clone()
-        input: model.Input { worktree: thread.input.worktree }, updated_at: thread.updated_at
+        input: model.conversation.Input { worktree: thread.input.worktree }, updated_at: thread.updated_at
         needs_review: thread.status is .Approval { .. }
     }
 }
 /// Keeps the sections, names and archive that people changed in the last one.
 priv fn SampleWorkspace.directory(
-    w: SampleWorkspace, state: model.ConnectedState, sources: Map<str, SampleScope>
-) -> model.ConversationDirectory {
-    let entries: Vec<model.DirectoryEntry> = []
+    w: SampleWorkspace, state: model.workspace.ConnectedState, sources: Map<str, SampleScope>
+) -> model.workspace.ConversationDirectory {
+    let entries: Vec<model.conversation.DirectoryEntry> = []
     for row in state.threads {
         let source = sources.get_cloned(row.id) ?? scope_of(state)
         let project = if state.projects.find({ p => p.id == source.project }) is .Some(p) {
             p.name.clone()
         } else {
-            model.NO_PROJECT
+            model.window.NO_PROJECT
         }
-        entries.push(model.DirectoryEntry {
-            id: row.id.clone(), owner_id: "sample", host: model.Host.Mac.name(), project_id: source.project.clone()
+        entries.push(model.conversation.DirectoryEntry {
+            id: row.id.clone(), owner_id: "sample", host: model.accounts.Host.Mac.name(), project_id: source.project.clone()
             project
             account_id: source.account.clone(), provider: if row.owner is .Some(o) {
                 o.provider.clone()
@@ -73,7 +75,7 @@ priv fn SampleWorkspace.directory(
             worktree: row.input.worktree
         })
     }
-    let directory = model.ConversationDirectory { device_id: "sample", reader_id: "sample", entries }
+    let directory = model.workspace.ConversationDirectory { device_id: "sample", reader_id: "sample", entries }
     if w.organization is .Some(before) {
         directory.grouping = before.grouping
         directory.pinned = before.pinned.clone()
@@ -90,8 +92,8 @@ priv fn SampleWorkspace.directory(
 
 /// Pixelbook returns a finite sample snapshot without starting a service.
 fn SampleWorkspace.reply(
-    mut w: SampleWorkspace, request: model.ConversationRequest, state: model.ConnectedState
-) -> Result<model.ConversationReceipt, model.ConversationFailure> {
+    mut w: SampleWorkspace, request: model.workspace.ConversationRequest, state: model.workspace.ConnectedState
+) -> Result<model.workspace.ConversationReceipt, model.workspace.ConversationFailure> {
     if state.selected != request.thread { return .Err(.Changed) }
     let existing = state.threads.find { t => t.id == request.thread && t.owner is .None }
     match request.action {
@@ -113,17 +115,17 @@ fn SampleWorkspace.reply(
     }
 }
 priv fn SampleWorkspace.submit(
-    mut w: SampleWorkspace, draft: model.SavedDraft, existing: Option<model.ConversationRow>,
-    state: model.ConnectedState
-) -> Result<model.ConversationReceipt, model.ConversationFailure> {
+    mut w: SampleWorkspace, draft: model.workspace.SavedDraft, existing: Option<model.workspace.ConversationRow>,
+    state: model.workspace.ConnectedState
+) -> Result<model.workspace.ConversationReceipt, model.workspace.ConversationFailure> {
     let head = if draft.request is .Some(r) { r.head_turn_id.clone() } else { "" }
     let row = if existing is .Some(open) {
         if open.head_turn_id != head { return .Err(.StaleTurn) }
         open.clone()
     } else {
         if !state.selected.is_empty() { return .Err(.StaleTurn) }
-        model.ConversationRow {
-            id: w.next_id("thread"), title: model.prefix(draft.text, 56), model: "Default", input: draft.input()
+        model.workspace.ConversationRow {
+            id: w.next_id("thread"), title: model.words.prefix(draft.text, 56), model: "Default", input: draft.input()
         }
     }
     let newest: u64 = 0
@@ -131,7 +133,7 @@ priv fn SampleWorkspace.submit(
     row.updated_at = newest + 1
     row.age = "Now"
     row.messages.push(.Prompt { id: w.next_id("prompt"), text: draft.text.clone() })
-    if draft.access == model.Access.Ask && !state.project_path.is_empty() {
+    if draft.access == model.conversation.Access.Ask && !state.project_path.is_empty() {
         row.status = .Approval {
             id: w.next_id("approval"), summary: "Run swift test", folder: state.project_path.clone()
             details: "swift test"
@@ -139,13 +141,13 @@ priv fn SampleWorkspace.submit(
     } else {
         row.messages.push(.Reply { id: w.next_id("reply"), text: "Sample message received in Pixelbook." })
     }
-    .Ok(model.ConversationReceipt { thread: row.id.clone(), row: .Some(row) })
+    .Ok(model.workspace.ConversationReceipt { thread: row.id.clone(), row: .Some(row) })
 }
 priv fn SampleWorkspace.settled(
-    mut w: SampleWorkspace, row: model.ConversationRow, notice: str
-) -> model.ConversationReceipt {
+    mut w: SampleWorkspace, row: model.workspace.ConversationRow, notice: str
+) -> model.workspace.ConversationReceipt {
     let next = row.clone()
     next.status = .Idle
     next.messages.push(.Notice { id: w.next_id("notice"), text: notice.clone() })
-    model.ConversationReceipt { thread: next.id.clone(), row: .Some(next) }
+    model.workspace.ConversationReceipt { thread: next.id.clone(), row: .Some(next) }
 }

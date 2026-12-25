@@ -79,7 +79,7 @@ test "a window offers the sign-in, and only a button starts, cancels or repeats 
 priv fn with_panel() -> (Desk, u64) fails { std.json.Bad } {
     let (d, window, _) = seated([])?
     let ticket = ticket_in(d.open_accounts(window, .None, false))
-    let tools: Vec<model.ToolPath> = [model.ToolPath { provider: .Codex, path: "/codex" }]
+    let tools: Vec<model.accounts.ToolPath> = [model.accounts.ToolPath { provider: .Codex, path: "/codex" }]
     let (told, _) = d.hear(.Setup { ticket, answer: .Survey { tools, choice: .None, readable: true } })
     assert told[0] is .Panel(.Open { setup: form, error: "" }) && form.executable() == "/codex"
     (d, window)
@@ -102,8 +102,8 @@ test "a new key is named by the app, saved once and never shown again" {
 
 test "the panel offers to stop a server only when that is possible" {
     let (d, _) = with_panel()?
-    let choice = model.AccountChoice {
-        provider: .Codex, executable: "/codex", tools: [model.ToolPath { provider: .Codex, path: "/codex" }]
+    let choice = model.accounts.AccountChoice {
+        provider: .Codex, executable: "/codex", tools: [model.accounts.ToolPath { provider: .Codex, path: "/codex" }]
     }
     let (_, first) = d.panel_work(1, .Connect(choice.clone()))
     let (foreign, _) = d.hear(.Setup {
@@ -124,8 +124,8 @@ test "the panel offers to stop a server only when that is possible" {
 
 test "a panel that closes ends its sign-in, and leaves windows with an account alone" {
     let (d, window) = with_panel()?
-    let choice = model.AccountChoice {
-        provider: .Codex, executable: "/codex", tools: [model.ToolPath { provider: .Codex, path: "/codex" }]
+    let choice = model.accounts.AccountChoice {
+        provider: .Codex, executable: "/codex", tools: [model.accounts.ToolPath { provider: .Codex, path: "/codex" }]
     }
     let (_, signing) = d.panel_work(7, .SignIn(choice.clone()))
     assert signing[0] is .SignIn { program: "/codex", .. }

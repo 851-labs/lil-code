@@ -13,7 +13,7 @@ pub struct State {
     /// Whether the button that closes it is drawn here. A window with a toolbar has its own.
     pub closes: bool = true
     thread: str = ""
-    files: Vec<model.FileChange> = []
+    files: Vec<model.conversation.FileChange> = []
     notice: str = ""
     /// The file picked in each thread, by its id.
     picked: Map<str, str> = Map.new()
@@ -53,7 +53,7 @@ pub fn State.animates(mut s: State, on: bool) { s.list.still = !on }
 
 /// Shows what `c` changed, at `now` if the list may show how it gets there. What was picked stays, unless
 /// the reader looks at an old change and the thread just made a new one.
-pub fn State.show(mut s: State, c: model.Conversation, now: u64 = 0) {
+pub fn State.show(mut s: State, c: model.conversation.Conversation, now: u64 = 0) {
     s.notice = c.review_notice.clone()
     if c.id == s.thread && c.changes == s.files { return }
     if c.id == s.thread && s.current() is .Some(k) && s.files[k].preexisting {

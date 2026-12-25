@@ -8,25 +8,25 @@ pub enum SetupJob {
     /// What the accounts panel starts with.
     Survey
     /// Looks for one provider's program again.
-    Detect { provider: model.LocalProvider }
-    LoadKeys { provider: model.LocalProvider, tools: Vec<model.ToolPath> }
+    Detect { provider: model.accounts.LocalProvider }
+    LoadKeys { provider: model.accounts.LocalProvider, tools: Vec<model.accounts.ToolPath> }
     /// A name for the account of a new key.
-    NameKey { provider: model.LocalProvider, tools: Vec<model.ToolPath> }
-    SaveKey { provider: model.LocalProvider, tools: Vec<model.ToolPath>, name: str, key: str }
-    Connect { choice: model.AccountChoice }
+    NameKey { provider: model.accounts.LocalProvider, tools: Vec<model.accounts.ToolPath> }
+    SaveKey { provider: model.accounts.LocalProvider, tools: Vec<model.accounts.ToolPath>, name: str, key: str }
+    Connect { choice: model.accounts.AccountChoice }
     /// Connects the sign-in of a provider's program, with the programs in use.
-    ConnectTool { provider: model.LocalProvider }
+    ConnectTool { provider: model.accounts.LocalProvider }
     /// Stops the server so that the next one starts with these programs.
-    StopServer { instance: str, tools: Vec<model.ToolPath> }
+    StopServer { instance: str, tools: Vec<model.accounts.ToolPath> }
     /// Where a window went, for the next start. Nobody waits for the answer.
     Remember { device: str, place: live.service.Place }
 }
 pub enum SetupAnswer {
     Project { id: live.ProjectId }
-    Survey { tools: Vec<model.ToolPath>, choice: Option<model.AccountChoice>, readable: bool }
+    Survey { tools: Vec<model.accounts.ToolPath>, choice: Option<model.accounts.AccountChoice>, readable: bool }
     /// An empty path means that it isn't there.
-    Found { provider: model.LocalProvider, path: str }
-    Keys(Vec<model.LocalKeyAccount>)
+    Found { provider: model.accounts.LocalProvider, path: str }
+    Keys(Vec<model.accounts.LocalKeyAccount>)
     KeyName(str)
     Connected { account: live.AccountId }
     Stopped
@@ -58,7 +58,7 @@ priv fn live.sync.LinkConfig.perform(
     match job {
         .AddProject(path) => .Project(s.add_project(s.owner(door)?, path)?)
         .Survey => s.survey()
-        .Detect(provider) => .Found { provider, path: model.tool_path(s.files.detect(), provider) }
+        .Detect(provider) => .Found { provider, path: model.accounts.tool_path(s.files.detect(), provider) }
         .LoadKeys { provider, tools } => .Keys(s.owner_with(provider, tools, door)?.key_accounts(provider)?)
         .NameKey { provider, tools } => .KeyName(s.owner_with(provider, tools, door)?.key_name(provider)?)
         .SaveKey { provider, tools, name, key } => {
@@ -70,7 +70,12 @@ priv fn live.sync.LinkConfig.perform(
         .ConnectTool(provider) => {
             let tools = s.files.tools()
             .Connected(
-                s.connect(model.AccountChoice { provider, executable: model.tool_path(tools, provider), tools }, door)?
+                s.connect(
+                    model.accounts.AccountChoice {
+                        provider, executable: model.accounts.tool_path(tools, provider), tools
+                    }
+                    door
+                )?
             )
         }
         .StopServer { instance, tools } => {
@@ -104,11 +109,11 @@ priv fn live.sync.LinkConfig.owner(
 /// The owner of a server that runs exactly these programs.
 fn live.sync.LinkConfig.owner_with(
     s: live.sync.LinkConfig
-    provider: model.LocalProvider
-    tools: Vec<model.ToolPath>
+    provider: model.accounts.LocalProvider
+    tools: Vec<model.accounts.ToolPath>
     door: std.sync.Semaphore
 ) -> live.sync.Owner needs { live.sync.Host } fails { live.service.Failure } {
-    if !live.service.is_native_tool(model.tool_path(tools, provider)) {
+    if !live.service.is_native_tool(model.accounts.tool_path(tools, provider)) {
         fail live.service.setup(.MissingTool(provider))
     }
     let profile = live.service.Profile.new(s.profile)?
@@ -149,7 +154,7 @@ priv fn live.sync.LinkConfig.survey(s: live.sync.LinkConfig) -> SetupAnswer need
 /// here, so it may bind a sign-in again that was withdrawn.
 fn live.sync.LinkConfig.connect(
     s: live.sync.LinkConfig
-    choice: model.AccountChoice
+    choice: model.accounts.AccountChoice
     door: std.sync.Semaphore
 ) -> live.AccountId needs { live.sync.Host } fails { live.service.Failure } {
     if choice.executable.is_empty() { fail live.service.setup(.MissingTool(choice.provider)) }
@@ -177,7 +182,7 @@ fn live.sync.LinkConfig.stoppable(s: live.sync.LinkConfig, f: live.service.Failu
 fn live.sync.LinkConfig.stop_server(
     s: live.sync.LinkConfig
     instance: str
-    tools: Vec<model.ToolPath>
+    tools: Vec<model.accounts.ToolPath>
     door: std.sync.Semaphore
 ) needs { live.sync.Host } fails { live.service.Failure } {
     let p = live.service.Profile.new(s.profile)?

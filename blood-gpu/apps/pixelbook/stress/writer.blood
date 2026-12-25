@@ -7,7 +7,7 @@ pub enum WriterMsg { Box(client.composer.Msg), Foot(kit.transcript.Msg), Driver(
 
 struct Writer {
     data: client.samples.Sample, box: client.composer.Composer, foot: Option<kit.transcript.State> = .None,
-    shown: model.Phase = .Idle, glass: u32
+    shown: model.conversation.Phase = .Idle, glass: u32
     /// The person wants to see the accounts, which the story opens.
     asks: bool = false
 }
@@ -98,7 +98,7 @@ fn Writer.on(mut s: Writer, move m: WriterMsg, mut c: ui.Cmds<WriterMsg>) {
     s.follow(c.now())
 }
 /// What a button of the card does.
-priv fn Writer.answer(s: Writer, ask: Option<kit.transcript.Ask>) -> Option<model.Action> {
+priv fn Writer.answer(s: Writer, ask: Option<kit.transcript.Ask>) -> Option<model.window.Action> {
     let thread = s.data.work.app.selected.clone()
     let allow = match ask {
         .Some(.Accept) => true

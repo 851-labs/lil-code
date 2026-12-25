@@ -3,7 +3,7 @@ namespace client.sidebar
 
 
 /// A group, or a conversation in the group `parent`. `edits` is whether it can be moved and archived.
-priv fn item_of(r: model.SidebarRow, parent: str, edits: bool) -> kit.navigation.Item {
+priv fn item_of(r: model.window.SidebarRow, parent: str, edits: bool) -> kit.navigation.Item {
     let look = kit.navigation.Item {
         height: r.height().to_f32(), accessibility_label: r.help()
         ..kit.navigation.Item.new(r.item.key(), r.title, r.symbol)
@@ -13,7 +13,7 @@ priv fn item_of(r: model.SidebarRow, parent: str, edits: bool) -> kit.navigation
         look.expanded = .Some(r.expanded)
         // A conversation is dropped among those that keep an order. No drop changes its project or host.
         look.drops = if group.keeps_member_order() { .Among } else if group is .Main { .Into } else { .Nowhere }
-        if !group.is_section() { look.parent = model.SidebarItem.Group(.Main).key() }
+        if !group.is_section() { look.parent = model.window.SidebarItem.Group(.Main).key() }
         return look
     }
     look.symbol = r.harness.symbol_or("bubble.left")
@@ -30,7 +30,7 @@ priv fn item_of(r: model.SidebarRow, parent: str, edits: bool) -> kit.navigation
     } else {
         look.subtitle = if r.detail.is_empty() { r.subtitle.clone() } else { "${r.subtitle} · ${r.detail}" }
     }
-    look.trailing_symbol = if r.host.is_empty() { "" } else { model.host_symbol(r.host) }
+    look.trailing_symbol = if r.host.is_empty() { "" } else { model.accounts.host_symbol(r.host) }
     look.parent = parent.clone()
     look.indentation = if r.indented { 8.0 } else { 0.0 }
     look.secondary = r.archived
@@ -51,7 +51,7 @@ priv fn item_of(r: model.SidebarRow, parent: str, edits: bool) -> kit.navigation
 }
 
 /// Shows `rows` in the list, which takes them to their places unless a conversation is dragged.
-fn Sidebar.show_rows(mut s: Sidebar, app: model.App, reveal: str, now: u64) {
+fn Sidebar.show_rows(mut s: Sidebar, app: model.window.App, reveal: str, now: u64) {
     let edits = can_organize(app)
     let parent = ""
     let items: Vec<kit.navigation.Item> = []
@@ -69,7 +69,7 @@ fn Sidebar.show_rows(mut s: Sidebar, app: model.App, reveal: str, now: u64) {
     }
 }
 
-fn Sidebar.on_list(mut s: Sidebar, move m: kit.navigation.Msg, app: model.App, mut cmds: ui.Cmds<Msg>) -> Out {
+fn Sidebar.on_list(mut s: Sidebar, move m: kit.navigation.Msg, app: model.window.App, mut cmds: ui.Cmds<Msg>) -> Out {
     let event = cmds.scope(|move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut c => s.list.on(move m, mut c) }
     s.carried = s.list.carried()
     match move event {
@@ -86,11 +86,11 @@ fn Sidebar.on_list(mut s: Sidebar, move m: kit.navigation.Msg, app: model.App, m
 }
 
 /// Puts a conversation where it was dropped.
-priv fn Sidebar.drop(mut s: Sidebar, id: str, group: str, before: str, app: model.App) -> Out {
-    let .Some(.Thread(thread)) = model.SidebarItem.from_key(id) else { return .Nothing }
-    let .Some(.Group(group)) = model.SidebarItem.from_key(group) else { return .Nothing }
-    let next = if model.SidebarItem.from_key(before) is .Some(.Thread(next)) { next.clone() } else { "" }
-    let change: model.ThreadOrganization = match group {
+priv fn Sidebar.drop(mut s: Sidebar, id: str, group: str, before: str, app: model.window.App) -> Out {
+    let .Some(.Thread(thread)) = model.window.SidebarItem.from_key(id) else { return .Nothing }
+    let .Some(.Group(group)) = model.window.SidebarItem.from_key(group) else { return .Nothing }
+    let next = if model.window.SidebarItem.from_key(before) is .Some(.Thread(next)) { next.clone() } else { "" }
+    let change: model.window.ThreadOrganization = match group {
         .Pinned => .InsertPinned { thread: thread.clone(), before: next }
         .Custom(section) => .Move { thread: thread.clone(), section: section.clone(), before: next }
         _ => .Move { thread: thread.clone(), section: "", before: "" }

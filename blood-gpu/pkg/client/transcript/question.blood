@@ -2,7 +2,7 @@
 namespace client.transcript
 
 pub struct Form {
-    pub question: model.Question
+    pub question: model.conversation.Question
     /// The option picked in each field. One past the last is the person's own words.
     picks: Vec<Option<u64>> = []
     words: Vec<ui.TextArea> = []
@@ -20,7 +20,7 @@ priv const OWN_H: f32 = 54.0
 /// Where words start under the title of a radio button.
 priv const UNDER_RADIO: f32 = 20.0
 
-pub fn Form.new(question: model.Question) -> Form {
+pub fn Form.new(question: model.conversation.Question) -> Form {
     let f = Form { question: question.clone() }
     for field in question.fields {
         f.picks.push(if field.options.is_empty() { .Some(0) } else { .None })
@@ -37,7 +37,7 @@ pub fn Form.answers(f: Form) -> Vec<str> {
             .Some(k) => if k < field.options.len() {
                 field.options[k].label.clone()
             } else if field.allows_text {
-                model.trimmed(f.words[i].text)
+                model.words.trimmed(f.words[i].text)
             } else {
                 ""
             }
@@ -108,14 +108,14 @@ priv fn Form.draw_field(f: Form, i: u64, p: kit.Palette, mut v: ui.View<SheetMsg
     let field = f.question.fields[i]
     let n = field.options.len()
     v.col("field $i", ui.Box { h: .Hug }) { mut v =>
-        if model.has_message(field.header) {
+        if model.words.has_message(field.header) {
             say(mut v, "header", field.header, .Subheadline, kit.SPACE_XXS, p.secondary)
         }
         say(mut v, "text", field.text, .Body, 6.0, p.label)
         for k in 0..n {
             let o = field.options[k]
             f.option(i, k, o.label, p, mut v)
-            if model.has_message(o.description) {
+            if model.words.has_message(o.description) {
                 v.col("about $k", ui.Box { h: .Hug, pad: ui.Insets { left: UNDER_RADIO } }) { mut v =>
                     say(mut v, "words", o.description, .Subheadline, kit.SPACE_XS, p.secondary)
                 }

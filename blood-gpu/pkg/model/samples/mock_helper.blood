@@ -1,26 +1,28 @@
 /// One in-memory server profile, shared by its callers. No process, files or credentials.
-namespace model
+namespace model.samples
 
 /// A profile can be occupied even when the app cannot identify a server.
 /// Only a confirmed vacancy permits a simulated start.
-@derive(Eq) pub enum HelperDiscovery { Vacant, Starting, Stale, Occupied, Unavailable, Ready(ServerReport) }
+@derive(Eq) pub enum HelperDiscovery {
+    Vacant, Starting, Stale, Occupied, Unavailable, Ready(model.server.ServerReport)
+}
 @derive(Copy, Eq) pub enum HelperFailure { Unresolved, Incompatible, Denied, Changed, Busy }
 
 @derive(Eq) pub struct MockHelper {
     pub state: HelperDiscovery
     /// Answers every decision by taking the access away.
     pub revokes_decisions: bool = false
-    priv saved: Option<ServerReport> = .None
+    priv saved: Option<model.server.ServerReport> = .None
     priv made: u64 = 0
 }
 pub fn MockHelper.new(move state: HelperDiscovery) -> MockHelper { MockHelper { state: move state } }
 
 /// The running server, or a new one if the profile is vacant.
-pub fn MockHelper.ensure(mut h: MockHelper) -> ServerReport fails { HelperFailure } {
+pub fn MockHelper.ensure(mut h: MockHelper) -> model.server.ServerReport fails { HelperFailure } {
     match h.state.clone() {
         .Vacant => {
             // Changing the mock instance cannot add permissions to an existing profile.
-            let report = h.saved.clone() ?? ServerReport {}
+            let report = h.saved.clone() ?? model.server.ServerReport {}
             h.saved = .None
             h.made += 1
             report.managed_instance = "started-${h.made}"
@@ -47,13 +49,13 @@ pub fn MockHelper.stop(mut h: MockHelper, instance: str) fails { HelperFailure }
 }
 /// Only an explicit update request reaches this path. If a different service
 /// took over, do not replace it or replay the request against it.
-pub fn MockHelper.update(mut h: MockHelper, instance: str) -> ServerReport fails { HelperFailure } {
+pub fn MockHelper.update(mut h: MockHelper, instance: str) -> model.server.ServerReport fails { HelperFailure } {
     let .Ready(current) = h.state.clone() else { fail HelperFailure.Unresolved }
     if current.managed_instance != instance || !current.update_available { fail HelperFailure.Changed }
     h.stop(instance)?
     h.ensure()?
 }
-pub fn MockHelper.answer(mut h: MockHelper, approval: str) -> ServerReport fails { HelperFailure } {
+pub fn MockHelper.answer(mut h: MockHelper, approval: str) -> model.server.ServerReport fails { HelperFailure } {
     let .Ready(report) = h.state.clone() else { fail HelperFailure.Unresolved }
     if !(report.approval is .Some(shown) && shown.id == approval) { fail HelperFailure.Changed }
     if !report.can_decide() { fail HelperFailure.Denied }
@@ -68,15 +70,19 @@ pub fn MockHelper.answer(mut h: MockHelper, approval: str) -> ServerReport fails
     h.state = .Ready(report.clone())
     report
 }
-priv fn check_usable(report: ServerReport) fails { HelperFailure } {
-    if report.host != Host.Mac || report.connection != ServerConnection.Ready { fail HelperFailure.Denied }
+priv fn check_usable(report: model.server.ServerReport) fails { HelperFailure } {
+    if report.host != model.accounts.Host.Mac || report.connection != model.server.ServerConnection.Ready {
+        fail HelperFailure.Denied
+    }
     if !report.compatible() { fail HelperFailure.Incompatible }
     if !report.can_read() { fail HelperFailure.Denied }
 }
 
 /// Answers a request from someone who last saw `current`. Pass the result back with its ticket.
-pub fn MockHelper.run(mut h: MockHelper, ticket: u64, request: AccessRequest, current: ServerReport) -> AccessAction {
-    let answer: Result<ServerReport, HelperFailure> = match request {
+pub fn MockHelper.run(
+    mut h: MockHelper, ticket: u64, request: model.server.AccessRequest, current: model.server.ServerReport
+) -> model.server.AccessAction {
+    let answer: Result<model.server.ServerReport, HelperFailure> = match request {
         .Check => .Ok(h.look(current))
         .Update(id) => (try h.update(id))
         .Decide { approval, .. } => (try h.answer(approval))
@@ -87,11 +93,11 @@ pub fn MockHelper.run(mut h: MockHelper, ticket: u64, request: AccessRequest, cu
     let latest = if h.state is .Ready(report) {
         report.clone()
     } else {
-        ServerReport { connection: .Offline, ..current.clone() }
+        model.server.ServerReport { connection: .Offline, ..current.clone() }
     }
     .Result { ticket, report: latest, confirmed: false }
 }
-priv fn MockHelper.look(h: MockHelper, current: ServerReport) -> ServerReport {
+priv fn MockHelper.look(h: MockHelper, current: model.server.ServerReport) -> model.server.ServerReport {
     if !current.managed_instance.is_empty() && h.state is .Ready(latest) { return latest.clone() }
-    ServerReport { connection: .Ready, ..current.clone() }
+    model.server.ServerReport { connection: .Ready, ..current.clone() }
 }

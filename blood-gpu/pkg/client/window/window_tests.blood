@@ -298,7 +298,7 @@ test "a question closed without an answer gives the keyboard back to its card" {
     let d = desk()
     for i in 0..d.page.one.window.work.app.threads.len() {
         if d.page.one.window.work.app.threads[i].id != "sidebar-shortcuts" { continue }
-        d.page.one.window.work.app.threads[i].phase = .Asking(model.sample_question())
+        d.page.one.window.work.app.threads[i].phase = .Asking(model.samples.sample_question())
     }
     d.say(.One(.Window(.Select("sidebar-shortcuts"))))
     d.frames(60)

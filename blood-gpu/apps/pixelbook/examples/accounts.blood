@@ -20,7 +20,7 @@ pub enum Msg {
 pub struct State {
     shows: Part
     session: pixelbook.session.State
-    app: model.App
+    app: model.window.App
     accounts: client.accounts.Accounts
     server: client.samples.Server
     setup: pixelbook.account_setup.State
@@ -28,7 +28,7 @@ pub struct State {
 @derive(Copy, Eq) enum Part { Saved, Linked, Setup }
 
 pub fn start(variant: u64) -> State {
-    let app = model.App.sample(model.MockClient {})
+    let app = model.window.App.sample(model.samples.MockClient {})
     if variant == 2 { let _ = app.perform(.Host(.Mini)) }
     let server = client.samples.Server.on_host(app.draft().identity.host)
     let accounts = client.accounts.Accounts.new(server.report())

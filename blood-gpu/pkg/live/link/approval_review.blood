@@ -72,7 +72,7 @@ priv fn preview(item: live.sync.ApprovalRecord, subscription: bool) -> Option<Pr
     if item.action.len() > LARGEST_ACTION || !item.cwd.starts_with("/") || !is_plain_path(item.cwd[1..].clone()) {
         return .None
     }
-    let verified = match model.LocalProvider.find(item.agent) {
+    let verified = match model.accounts.LocalProvider.find(item.agent) {
         .Some(.Codex) => true
         .Some(.Claude) => subscription
         .Some(.OpenCode) | .None => false
@@ -147,7 +147,7 @@ priv fn quoted(text: str) -> str { visible("\"${text.replace("\\", "\\\\").repla
 priv fn visible(text: str) -> str {
     let out = ""
     for c in text.chars() {
-        if c != '\n' && model.is_control(c) { out.push(escape(c)) } else { out.push_char(c) }
+        if c != '\n' && model.words.is_control(c) { out.push(escape(c)) } else { out.push_char(c) }
     }
     out
 }

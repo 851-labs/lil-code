@@ -2,13 +2,13 @@
 ///
 /// A small, already decoded sample of hello, method discovery and client access.
 /// Unknown strings survive discovery but confer no rights.
-namespace model
+namespace model.server
 
 @derive(Copy, Eq) pub enum ServerConnection { Ready, Denied, Offline }
 @derive(Eq) pub enum ServerWork { Idle, Running, Unknown(str) }
 
 @derive(Eq) pub struct ServerReport {
-    pub host: Host = Host.Mac
+    pub host: model.accounts.Host = model.accounts.Host.Mac
     pub connection: ServerConnection = ServerConnection.Ready
     pub api: u64 = 1
     pub methods: Vec<str> = ["client.current", "thread.list", "thread.read", "turn.start", "turn.steer", "approval.respond"]
@@ -17,7 +17,7 @@ namespace model
     pub verified_read: bool = false
     pub start_fields: Vec<str> = ["threadId", "prompt", "requestId", "attachmentIds"]
     pub work: ServerWork = ServerWork.Idle
-    pub approval: Option<Approval> = .None
+    pub approval: Option<model.conversation.Approval> = .None
     pub update_available: bool = false
     /// Set only for a verified local instance with separate management access.
     /// A conversation grant alone never fills it in.
@@ -30,7 +30,11 @@ priv fn has_all(values: Vec<str>, wanted: Vec<str>) -> bool {
 }
 /// The instance that an update may replace now, or empty.
 pub fn ServerReport.available_update(r: ServerReport) -> str {
-    if r.host == Host.Mac && r.can_read() && r.update_available && r.idle() { r.managed_instance.clone() } else { "" }
+    if r.host == model.accounts.Host.Mac && r.can_read() && r.update_available && r.idle() {
+        r.managed_instance.clone()
+    } else {
+        ""
+    }
 }
 pub fn ServerReport.compatible(r: ServerReport) -> bool {
     r.connection == ServerConnection.Ready && r.api == 1 && has_all(r.methods, ["thread.list", "thread.read"])

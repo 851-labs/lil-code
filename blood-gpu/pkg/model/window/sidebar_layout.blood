@@ -1,5 +1,5 @@
 /// Which rows the sidebar shows, in order.
-namespace model
+namespace model.window
 
 /// A workspace's rows say less: every conversation there has a project.
 pub fn SidebarLayout.connected() -> SidebarLayout {
@@ -17,7 +17,7 @@ pub fn SidebarLayout.toggle_group(mut l: SidebarLayout, group: SidebarGroup) {
 }
 
 /// The group that shows a conversation.
-pub fn SidebarLayout.parent(l: SidebarLayout, thread: Conversation) -> SidebarGroup {
+pub fn SidebarLayout.parent(l: SidebarLayout, thread: model.conversation.Conversation) -> SidebarGroup {
     if thread.archived { return .Archived }
     if thread.pinned { return .Pinned }
     if !thread.section_id.is_empty() { return .Custom(thread.section_id.clone()) }
@@ -38,7 +38,7 @@ pub fn SidebarLayout.parent(l: SidebarLayout, thread: Conversation) -> SidebarGr
     }
 }
 /// Opens whatever hides a conversation.
-pub fn SidebarLayout.reveal(mut l: SidebarLayout, thread: Conversation) {
+pub fn SidebarLayout.reveal(mut l: SidebarLayout, thread: model.conversation.Conversation) {
     let group = l.parent(thread)
     l.expand(group)
     if !group.is_section() { l.expand(.Main) }
@@ -71,7 +71,7 @@ pub fn SidebarLayout.rows(l: SidebarLayout, app: App, drop_targets: bool) -> Vec
                 )
                 .Host(_) => {
                     let name = first.host_name()
-                    list.add(l, app, group, name, host_symbol(name))
+                    list.add(l, app, group, name, model.accounts.host_symbol(name))
                 }
                 _ => ()
             }
@@ -114,16 +114,18 @@ priv fn App.folder_title(app: App, id: str, name: str, namesakes: Vec<str>) -> s
     if namesakes.len() < 2 { return name.clone() }
     let paths = [p.path.clone() for p in app.state.projects if namesakes.contains(p.id)]
     if app.state.projects.find_index({ p => p.id == id }) is .Some(i) {
-        return "$name · ${Project.parent(app.state.projects[i].path, paths)}"
+        return "$name · ${model.workspace.Project.parent(app.state.projects[i].path, paths)}"
     }
     "$name · ${(namesakes.find_index({ n => n == id }) ?? 0) + 1}"
 }
 
-fn Conversation.host_name(c: Conversation) -> str {
+fn model.conversation.Conversation.host_name(c: model.conversation.Conversation) -> str {
     if c.directory_entry is .Some(e) { e.host.clone() } else { c.draft.identity.host.name() }
 }
-fn Conversation.needs_approval(c: Conversation) -> bool { c.needs_review || c.phase.needs_person() }
-priv fn Conversation.row_state(c: Conversation) -> RowState {
+fn model.conversation.Conversation.needs_approval(c: model.conversation.Conversation) -> bool {
+    c.needs_review || c.phase.needs_person()
+}
+priv fn model.conversation.Conversation.row_state(c: model.conversation.Conversation) -> RowState {
     match c.phase {
         .Streaming => .Streaming
         .Waiting(_) => .Approval
@@ -153,25 +155,27 @@ priv fn RowState.symbol(s: RowState) -> str {
 }
 
 /// When a conversation was last used, unless something more important is shown there.
-pub fn SidebarLayout.timestamp(l: SidebarLayout, thread: Conversation) -> str {
+pub fn SidebarLayout.timestamp(l: SidebarLayout, thread: model.conversation.Conversation) -> str {
     if !l.shows(.Timestamp) || !(thread.phase is .Idle) || thread.unread || !thread.draft.text.is_empty() { return "" }
     thread.age.clone()
 }
-priv fn SidebarLayout.row(l: SidebarLayout, thread: Conversation, group: SidebarGroup, connected: bool) -> SidebarRow {
+priv fn SidebarLayout.row(
+    l: SidebarLayout, thread: model.conversation.Conversation, group: SidebarGroup, connected: bool
+) -> SidebarRow {
     let status = thread.row_state()
     let host = thread.host_name()
-    let shows_host = l.shows(.Host) && (group.is_section() || l.grouping != SidebarGrouping.Host)
+    let shows_host = l.shows(.Host) && (group.is_section() || l.grouping != model.workspace.SidebarGrouping.Host)
     let facts: Vec<str> = []
     if l.shows(.Status) && status != RowState.Normal && status != RowState.Unread { facts.push(status.name()) }
-    if l.shows(.Project) && (group.is_section() || l.grouping != SidebarGrouping.Project)
+    if l.shows(.Project) && (group.is_section() || l.grouping != model.workspace.SidebarGrouping.Project)
         && thread.project != NO_PROJECT {
         facts.push(thread.project.clone())
     }
     if l.shows(.Branch) { facts.push(thread.draft.branch.clone()) }
-    if l.shows(.Worktree) && thread.draft.location == Location.Worktree {
+    if l.shows(.Worktree) && thread.draft.location == model.conversation.Location.Worktree {
         facts.push(if connected { "Worktree" } else { "${thread.project}-demo" })
     }
-    if shows_host && connected && host != Host.Mac.name() { facts.push(host.clone()) }
+    if shows_host && connected && host != model.accounts.Host.Mac.name() { facts.push(host.clone()) }
     SidebarRow {
         item: .Thread(thread.id.clone()), title: thread.title.clone(), symbol: status.symbol(), status
         harness: if thread.directory_entry is .Some(e) {

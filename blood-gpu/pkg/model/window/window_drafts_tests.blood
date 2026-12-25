@@ -1,6 +1,8 @@
-namespace model
+namespace model.window
 
-priv fn editor(move value: SavedWindow) -> WindowDrafts { WindowDrafts { value: move value, persistent: true } }
+priv fn editor(move value: model.workspace.SavedWindow) -> WindowDrafts {
+    WindowDrafts { value: move value, persistent: true }
+}
 /// The one save among `effects`, as its fresh text and whether it flushes.
 priv fn saving(effects: Vec<Effect>) -> str {
     if effects.len() != 1 { return "${effects.len()} effects" }
@@ -12,32 +14,37 @@ priv fn saving(effects: Vec<Effect>) -> str {
 }
 
 test "permissions and selection are checked before the editor changes" {
-    let d = editor(SavedWindow {})
-    let worktree = Input { text: "Review", worktree: true, access: .Ask }
-    assert !d.edit(worktree, "", Grant { approvals: true })
-    assert !d.edit(worktree, "", Grant { project: true })
-    assert !d.edit(worktree, "other", Grant { project: true, approvals: true })
-    assert !d.edit(Input { worktree: true }, "", Grant { project: true, approvals: true })
+    let d = editor(model.workspace.SavedWindow {})
+    let worktree = model.conversation.Input { text: "Review", worktree: true, access: .Ask }
+    assert !d.edit(worktree, "", model.conversation.Grant { approvals: true })
+    assert !d.edit(worktree, "", model.conversation.Grant { project: true })
+    assert !d.edit(worktree, "other", model.conversation.Grant { project: true, approvals: true })
+    assert !d.edit(
+        model.conversation.Input { worktree: true }, "", model.conversation.Grant { project: true, approvals: true }
+    )
     assert d.revision == 0
-    assert d.edit(worktree, "", Grant { project: true, approvals: true })
+    assert d.edit(worktree, "", model.conversation.Grant { project: true, approvals: true })
     d.select("reply")
-    assert d.edit(Input { worktree: true, access: .Ask }, "reply", Grant { project: true, approvals: true })
+    assert d.edit(
+        model.conversation.Input { worktree: true, access: .Ask }, "reply"
+        model.conversation.Grant { project: true, approvals: true }
+    )
     d.select("")
     // Access without text doesn't outlive its composer.
-    assert d.input("reply").access == Access.None
+    assert d.input("reply").access == model.conversation.Access.None
     assert d.input("").input() == worktree
 }
 
 test "a retry and a late receipt touch only the draft they belong to" {
-    let d = editor(SavedWindow { fresh: SavedDraft { text: "café", access: .ReadOnly } })
+    let d = editor(model.workspace.SavedWindow { fresh: model.workspace.SavedDraft { text: "café", access: .ReadOnly } })
     let .Some(first) = d.begin_submission("", "old", "") else { fail NotFound {} }
     d.edit_while_connecting("Must not replace a pending request")
     let .Some(retry) = d.begin_submission("", "new", "") else { fail NotFound {} }
     assert retry == first
     assert first.request is .Some(r) && r.model == "old"
     // The same letters in other bytes are another message.
-    let next = Input { text: "cafe\u{301}", ..first.input() }
-    assert d.edit(next, "", Grant { project: true })
+    let next = model.conversation.Input { text: "cafe\u{301}", ..first.input() }
+    assert d.edit(next, "", model.conversation.Grant { project: true })
     assert d.value.fresh.request.is_none()
     assert !d.acknowledge(first, "")
     assert !d.reject_stale(first, "")
@@ -45,16 +52,16 @@ test "a retry and a late receipt touch only the draft they belong to" {
 }
 
 test "a retry keeps the original turn and a conflict needs new consent" {
-    let threads: Map<str, SavedDraft> = Map.new()
-    threads.insert("t", SavedDraft { text: "Review", access: .Ask })
-    let d = editor(SavedWindow { selected: "t", threads: move threads })
+    let threads: Map<str, model.workspace.SavedDraft> = Map.new()
+    threads.insert("t", model.workspace.SavedDraft { text: "Review", access: .Ask })
+    let d = editor(model.workspace.SavedWindow { selected: "t", threads: move threads })
     let .Some(original) = d.begin_submission("t", "ignored", "a") else { fail NotFound {} }
     let .Some(retry) = d.begin_submission("t", "ignored", "b") else { fail NotFound {} }
     assert original == retry
     assert retry.request is .Some(r) && r.head_turn_id == "a" && r.model == ""
     assert d.reject_stale(original, "t")
     let review = d.input("t")
-    assert review == SavedDraft { text: "Review" }
+    assert review == model.workspace.SavedDraft { text: "Review" }
     let .Some(replacement) = d.begin_submission("t", "ignored", "b") else { fail NotFound {} }
     assert replacement.request != original.request
     d.select("")
@@ -65,7 +72,7 @@ test "a retry keeps the original turn and a conflict needs new consent" {
 }
 
 test "a flush waits for the save before it" {
-    let d = editor(SavedWindow {})
+    let d = editor(model.workspace.SavedWindow {})
     d.edit_while_connecting("first")
     assert saving(d.save_soon()) == "wait 1"
     assert saving(d.save_due(1)) == "save first"
@@ -77,7 +84,7 @@ test "a flush waits for the save before it" {
 }
 
 test "everything asked for during a save becomes one more save, which flushes if any of it did" {
-    let d = editor(SavedWindow {})
+    let d = editor(model.workspace.SavedWindow {})
     d.edit_while_connecting("first")
     assert saving(d.save_due(1)) == "save first"
     d.edit_while_connecting("second")
@@ -89,7 +96,7 @@ test "everything asked for during a save becomes one more save, which flushes if
 }
 
 test "an outdated wait saves nothing and samples never save" {
-    let d = editor(SavedWindow {})
+    let d = editor(model.workspace.SavedWindow {})
     d.edit_while_connecting("a")
     d.edit_while_connecting("ab")
     assert d.save_due(1).is_empty()
@@ -100,7 +107,7 @@ test "an outdated wait saves nothing and samples never save" {
 }
 
 test "the next save recovers from a failed one" {
-    let d = editor(SavedWindow {})
+    let d = editor(model.workspace.SavedWindow {})
     d.edit_while_connecting("first")
     let _ = d.save_due(1)
     let _ = d.saved(false)
@@ -112,19 +119,19 @@ test "the next save recovers from a failed one" {
 }
 
 /// What the window's drafts say, in a form that can be compared.
-priv fn kept(w: SavedWindow) -> Vec<SavedDraft> {
+priv fn kept(w: model.workspace.SavedWindow) -> Vec<model.workspace.SavedDraft> {
     let ids = w.threads.keys()
     ids.sort()
     let all = [w.fresh.clone()]
-    for id in ids { all.push(w.threads.get_cloned(id) ?? SavedDraft {}) }
+    for id in ids { all.push(w.threads.get_cloned(id) ?? model.workspace.SavedDraft {}) }
     all
 }
 
 test "any order of edits, sends and answers loses no text and reuses no request" (seed: u64) {
     let r = std.rand.seeded(seed)
-    let d = editor(SavedWindow {})
-    let all = Grant { project: true, approvals: true }
-    let sent: Vec<(str, SavedDraft)> = []
+    let d = editor(model.workspace.SavedWindow {})
+    let all = model.conversation.Grant { project: true, approvals: true }
+    let sent: Vec<(str, model.workspace.SavedDraft)> = []
     let used: Set<str> = Set.new()
     for step in 0..200 {
         let id = ["", "a", "b"][r.below(3)].clone()
@@ -133,8 +140,8 @@ test "any order of edits, sends and answers loses no text and reuses no request"
         match r.below(6) {
             0 => d.select(id)
             1 => {
-                let access = Access.all()[r.below(3)]
-                if d.edit(Input { text: "text $step", access }, id, all) {
+                let access = model.conversation.Access.all()[r.below(3)]
+                if d.edit(model.conversation.Input { text: "text $step", access }, id, all) {
                     assert d.input(id).text == "text $step" && d.input(id).request.is_none()
                 }
             }
@@ -171,7 +178,7 @@ test "any order of edits, sends and answers loses no text and reuses no request"
 
 test "whenever the disk is slow, one save runs at a time and the last one has everything" (seed: u64) {
     let r = std.rand.seeded(seed)
-    let d = editor(SavedWindow {})
+    let d = editor(model.workspace.SavedWindow {})
     let disk = ""
     let writing = Option<str>.None
     for step in 0..100 {

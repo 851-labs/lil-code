@@ -1,5 +1,5 @@
 /// Tool calls that ran one after another, summed up in one line.
-namespace model
+namespace model.conversation
 
 /// Each call keeps its own identity, even if the provider changes its title
 /// or adds a result later.
@@ -67,9 +67,9 @@ priv fn ToolGroup.phrases(g: ToolGroup) -> Vec<ToolSummary> {
     }
     if web > 0 { phrases.push(ToolSummary { title: if web == 1 { "Searched the web" } else { "Searched the web $web times" }, symbol: "magnifyingglass" }) }
     if searches > 0 { phrases.push(ToolSummary { title: "Searched files", symbol: "magnifyingglass" }) }
-    if !reads.is_empty() { phrases.push(ToolSummary { title: "Read ${counted(reads.len(), "file")}", symbol: "book" }) }
-    if !edits.is_empty() { phrases.push(ToolSummary { title: "Edited ${counted(edits.len(), "file")}", symbol: "pencil" }) }
-    if commands > 0 { phrases.push(ToolSummary { title: "Ran ${counted(commands, "command")}", symbol: "terminal" }) }
-    if other > 0 { phrases.push(ToolSummary { title: counted(other, "tool call"), symbol: "wrench" }) }
+    if !reads.is_empty() { phrases.push(ToolSummary { title: "Read ${model.words.counted(reads.len(), "file")}", symbol: "book" }) }
+    if !edits.is_empty() { phrases.push(ToolSummary { title: "Edited ${model.words.counted(edits.len(), "file")}", symbol: "pencil" }) }
+    if commands > 0 { phrases.push(ToolSummary { title: "Ran ${model.words.counted(commands, "command")}", symbol: "terminal" }) }
+    if other > 0 { phrases.push(ToolSummary { title: model.words.counted(other, "tool call"), symbol: "wrench" }) }
     phrases
 }

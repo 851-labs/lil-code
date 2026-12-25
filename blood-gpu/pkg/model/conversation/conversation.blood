@@ -1,5 +1,5 @@
 /// A conversation as one window knows it: what was said, what runs, and the unsent reply.
-namespace model
+namespace model.conversation
 
 @derive(Copy, Eq) pub enum Location { Local, Worktree }
 pub fn Location.all() -> Vec<Location> { [.Local, .Worktree] }
@@ -22,7 +22,7 @@ pub fn Access.name(a: Access) -> str {
     pub location: Location = Location.Local
     pub branch: str = "main"
     pub access: Access = Access.None
-    pub identity: Identity = Identity {}
+    pub identity: model.accounts.Identity = model.accounts.Identity {}
     /// Only while the window is open. They aren't saved with the text.
     pub files: Vec<Attachment> = []
 }
@@ -74,7 +74,7 @@ pub fn Phase.can_send(p: Phase) -> bool { p is .Idle || p is .Failed(_) }
     pub project_id: str = ""
     pub project: str
     pub account_id: str = ""
-    pub provider: Provider
+    pub provider: model.accounts.Provider
     pub can_resume: bool = true
     pub title: str
     pub archived: bool = false

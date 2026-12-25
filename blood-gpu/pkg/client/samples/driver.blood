@@ -10,13 +10,13 @@ namespace client.samples
 
 pub enum Msg {
     /// A wait is over that this action ends.
-    Perform(model.Action)
+    Perform(model.window.Action)
     /// The next event of a playback is due.
     Play(u64)
 }
 
 /// A turn of the simulated client that is under way.
-priv struct Playback { id: u64, thread: str, run: u64, steps: Vec<model.Step>, next: u64 = 0 }
+priv struct Playback { id: u64, thread: str, run: u64, steps: Vec<model.samples.Step>, next: u64 = 0 }
 
 /// Who sends the events of a turn.
 @derive(Copy) priv enum Turns {
@@ -63,13 +63,13 @@ pub fn Driver.run(mut d: Driver, mut w: client.workspace.Workspace, mut cmds: ui
     for effect in move w.take_effects() { d.serve(move effect, mut w, mut cmds) }
 }
 priv fn Driver.perform(
-    mut d: Driver, move action: model.Action, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>
+    mut d: Driver, move action: model.window.Action, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>
 ) {
     w.perform(move action, cmds.now())
     d.run(mut w, mut cmds)
 }
 priv fn Driver.serve(
-    mut d: Driver, move effect: model.Effect, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>
+    mut d: Driver, move effect: model.window.Effect, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>
 ) {
     match move effect {
         .Run(turn) => match d.turns {
@@ -89,10 +89,10 @@ priv fn Driver.serve(
 
 // Turns of the simulated client.
 
-priv fn Driver.play(mut d: Driver, turn: model.Turn, mut cmds: ui.Cmds<Msg>) {
+priv fn Driver.play(mut d: Driver, turn: model.conversation.Turn, mut cmds: ui.Cmds<Msg>) {
     d.plays += 1
     d.playing.push(
-        Playback { id: d.plays, thread: turn.thread.clone(), run: turn.run, steps: model.MockClient.run(turn) }
+        Playback { id: d.plays, thread: turn.thread.clone(), run: turn.run, steps: model.samples.MockClient.run(turn) }
     )
     d.wait(d.playing.len() - 1, mut cmds)
 }
@@ -121,12 +121,14 @@ priv fn Driver.play_next(mut d: Driver, id: u64, mut w: client.workspace.Workspa
     d.perform(.Receive { thread, run, event }, mut w, mut cmds)
 }
 /// Whether a turn of `app` is still playing.
-pub fn Driver.is_playing(d: Driver, app: model.App) -> bool { d.playing.any({ p => app.is_running(p.thread, p.run) }) }
+pub fn Driver.is_playing(d: Driver, app: model.window.App) -> bool {
+    d.playing.any({ p => app.is_running(p.thread, p.run) })
+}
 
 // The connected sample.
 
 priv fn Driver.receive(
-    mut d: Driver, intent: model.WindowIntent, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>
+    mut d: Driver, intent: model.workspace.WindowIntent, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>
 ) {
     if d.source is .Simulated { return }
     let answer = d.snapshots.receive(intent, w.app.state, w.app.drafts.value)
@@ -142,13 +144,13 @@ priv fn Driver.receive(
             d.show(state, mut w, mut cmds)
         }
         .Move { state, window } => {
-            w.app.bind(model.WindowDrafts.new(window, false))
+            w.app.bind(model.window.WindowDrafts.new(window, false))
             d.show(state, mut w, mut cmds)
         }
     }
 }
 priv fn Driver.reply(
-    mut d: Driver, ticket: u64, request: model.ConversationRequest, mut w: client.workspace.Workspace,
+    mut d: Driver, ticket: u64, request: model.workspace.ConversationRequest, mut w: client.workspace.Workspace,
     mut cmds: ui.Cmds<Msg>
 ) {
     if d.source is .Simulated { return }
@@ -157,7 +159,7 @@ priv fn Driver.reply(
     d.show(w.app.state.clone(), mut w, mut cmds)
 }
 priv fn Driver.show(
-    mut d: Driver, state: model.ConnectedState, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>
+    mut d: Driver, state: model.workspace.ConnectedState, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>
 ) {
     let next = d.snapshots.snapshot(state, w.app.drafts.value)
     w.apply(move next, cmds.now())

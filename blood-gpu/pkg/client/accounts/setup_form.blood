@@ -76,7 +76,7 @@ priv fn quiet(ink: ui.Color, mut v: ui.View<SetupMsg>) -> ui.StyleId {
 
 /// A subscription or an API account of each provider.
 priv fn Setup.methods(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>) {
-    let all = model.SetupMethod.all()
+    let all = model.accounts.SetupMethod.all()
     let items: Vec<kit.Segment> = []
     for m in all {
         let symbol: kit.Symbol = if m.uses_api { .Key } else { client.symbols.provider(.Tool(m.provider), .Key) }
@@ -136,7 +136,7 @@ priv fn Setup.section(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>
         v.col("words", ui.Box { h: .Hug, pad: ui.Insets { bottom: 2.0 } }) { mut v =>
             client.chrome.line(mut v, "title", state.section_title(), title, p.label)
         }
-        if state.provider == model.LocalProvider.OpenCode {
+        if state.provider == model.accounts.LocalProvider.OpenCode {
             let use = kit.Use { enabled: state.progress.is_empty() }
             let look = kit.Field { w: w / 2.0, h: 25.0, prompt: "openai/model-id", use }
             let name = "OpenCode model, starting with openai slash"
@@ -215,7 +215,7 @@ priv fn Setup.status(s: Setup, p: kit.Palette, mut v: ui.View<SetupMsg>) {
 priv fn Setup.sign_in(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>) {
     let state = s.state
     let use = kit.Use { enabled: state.progress.is_empty() }
-    let codex = state.provider == model.LocalProvider.Codex
+    let codex = state.provider == model.accounts.LocalProvider.Codex
     v.col("page", ui.Box { h: .Hug, gap: kit.SPACE_S, align: .Center, pad: ui.Insets { top: kit.SPACE_XS } }) { mut v =>
         v.col("whom", ui.Box { h: .Hug, gap: kit.SPACE_XXS, align: .Center }) { mut v =>
             brand.draw(

@@ -4,10 +4,10 @@ namespace client.composer
 @derive(Copy, Eq) pub enum Primary { Send { enabled: bool }, Stop { enabled: bool }, WaitingForApproval }
 
 @derive(Eq) priv struct Notice { title: str, action: Option<NoticeAction>, inline: bool }
-@derive(Copy, Eq) priv enum NoticeAction { Accounts, Recover(model.Recovery) }
+@derive(Copy, Eq) priv enum NoticeAction { Accounts, Recover(model.workspace.Recovery) }
 
 /// Typing only changes the primary action. It never needs to rebuild a menu.
-priv fn primary_button(app: model.App, text: str) -> Primary {
+priv fn primary_button(app: model.window.App, text: str) -> Primary {
     match app.phase() {
         .Streaming => .Stop { enabled: app.can_stop() }
         .Waiting(_) | .Asking(_) => .WaitingForApproval
@@ -15,7 +15,7 @@ priv fn primary_button(app: model.App, text: str) -> Primary {
     }
 }
 
-priv fn composer_notice(app: model.App) -> Option<Notice> {
+priv fn composer_notice(app: model.window.App) -> Option<Notice> {
     if app.connected {
         if app.state.notice.is_empty() { return .None }
         let recovery = app.state.recovery
@@ -37,10 +37,10 @@ priv fn composer_notice(app: model.App) -> Option<Notice> {
 }
 
 /// What a click on the notice does.
-@derive(Copy, Eq) priv enum NoticeStep { Ignore, OpenAccounts, RetryPending, Recover(model.Recovery) }
+@derive(Copy, Eq) priv enum NoticeStep { Ignore, OpenAccounts, RetryPending, Recover(model.workspace.Recovery) }
 
 /// An old click must not turn a retry into a new recovery action.
-priv fn follow_notice(app: model.App, shown: Notice) -> NoticeStep {
+priv fn follow_notice(app: model.window.App, shown: Notice) -> NoticeStep {
     if !(composer_notice(app) is .Some(now) && now == shown) { return .Ignore }
     match shown.action {
         .None => .Ignore

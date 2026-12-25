@@ -5,10 +5,10 @@ namespace live.desk
 pub fn live.link.Snapshot.job(
     w: live.link.Snapshot
     ticket: u64
-    request: model.ConversationRequest
+    request: model.workspace.ConversationRequest
     scope: WindowScope
     now: u64
-) -> live.link.Job fails { model.ConversationFailure } {
+) -> live.link.Job fails { model.workspace.ConversationFailure } {
     let thread = live.ThreadId.new(request.thread)
     if thread != scope.selected || !(w.phase is .Ready) { fail .Changed }
     let shown = w.show(scope, now)
@@ -51,11 +51,11 @@ priv fn live.link.Snapshot.submission(
     w: live.link.Snapshot
     ticket: u64
     thread: live.ThreadId
-    draft: model.SavedDraft
+    draft: model.workspace.SavedDraft
     scope: WindowScope
-) -> live.link.Job fails { model.ConversationFailure } {
+) -> live.link.Job fails { model.workspace.ConversationFailure } {
     let .Some(request) = draft.request else { fail .Invalid }
-    if !model.has_message(draft.text) { fail .Invalid }
+    if !model.words.has_message(draft.text) { fail .Invalid }
     let (id, access, prompt) = (live.RequestId.new(request.id), draft.access, draft.text.clone())
     if !thread.is_empty() {
         if request.head_turn_id.is_empty() { fail .Changed }

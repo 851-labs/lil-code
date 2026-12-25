@@ -1,5 +1,5 @@
 /// What the sample windows rely on: histories that fit their accounts, and turns that end.
-namespace model
+namespace model.samples
 
 test "every sample conversation can be opened and belongs to an account and a project" {
     let client = MockClient {}
@@ -19,15 +19,15 @@ test "a turn ends once, at any pace, and asks only for access that includes edit
     let client = MockClient {}
     for account in client.accounts {
         for model_name in account.models {
-            for access in Access.all() {
-                let identity = Identity {
+            for access in model.conversation.Access.all() {
+                let identity = model.accounts.Identity {
                     account_id: account.id.clone(), provider: account.provider.clone(), model: model_name.clone()
                 }
-                let input = Draft { text: "Fix the focus ring", access, identity }
-                let steps = MockClient.run(Turn { thread: "t", run: 7, project: "miso", input })
+                let input = model.conversation.Draft { text: "Fix the focus ring", access, identity }
+                let steps = MockClient.run(model.conversation.Turn { thread: "t", run: 7, project: "miso", input })
                 let ends = [i for i in 0..steps.len() if steps[i].event is .Finished | .Request(_) | .Failed(_)]
                 assert ends == [steps.len() - 1]
-                assert (steps[steps.len() - 1].event is .Request(_)) == (access == Access.Ask)
+                assert (steps[steps.len() - 1].event is .Request(_)) == (access == model.conversation.Access.Ask)
                 let work = [i for i in 0..steps.len() if steps[i].event is .Work { .. }]
                 assert work.is_empty() != (account.provider == .Tool(.Codex))
             }
@@ -36,11 +36,11 @@ test "a turn ends once, at any pace, and asks only for access that includes edit
 }
 
 test "only an approved edit changes a file, and it is the one that was asked for" {
-    for approval in [sample_review(), Approval { id: "example-test-7", action: "Add a test", folder: "/" }] {
+    for approval in [sample_review(), model.conversation.Approval { id: "example-test-7", action: "Add a test", folder: "/" }] {
         for allow in [true, false] {
-            let decision = Decision { approval: approval.clone(), allow }
-            let steps = MockClient.run(Turn {
-                thread: "t", run: 7, project: "miso", input: Draft {}, decision: .Some(decision)
+            let decision = model.conversation.Decision { approval: approval.clone(), allow }
+            let steps = MockClient.run(model.conversation.Turn {
+                thread: "t", run: 7, project: "miso", input: model.conversation.Draft {}, decision: .Some(decision)
             })
             let changed = [change.path.clone() for step in steps if step.event is .Change(change)]
             assert changed == (if allow { [approved_patch(approval).path] } else { [] })
@@ -51,7 +51,7 @@ test "only an approved edit changes a file, and it is the one that was asked for
 }
 
 test "a sample window can open every conversation, and offers the branches of its project" {
-    let app = App.sample(MockClient {})
+    let app = model.window.App.sample(MockClient {})
     for id in [c.id.clone() for c in app.threads] {
         let _ = app.perform(.Select(id.clone()))
         assert app.selected == id && app.current().is_some()

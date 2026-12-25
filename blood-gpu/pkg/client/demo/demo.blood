@@ -39,7 +39,7 @@ pub fn Demo.on(mut s: Demo, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> client.win
         }
     }
 }
-pub fn Demo.perform(mut s: Demo, move action: model.Action, mut cmds: ui.Cmds<Msg>) {
+pub fn Demo.perform(mut s: Demo, move action: model.window.Action, mut cmds: ui.Cmds<Msg>) {
     cmds.scope(|move m: client.window.Msg| -> Msg { .Window(move m) }) { mut c => s.window.perform(move action, mut c) }
     s.run(mut cmds)
 }

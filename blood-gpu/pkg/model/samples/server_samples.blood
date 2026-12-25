@@ -1,4 +1,4 @@
-namespace model
+namespace model.samples
 
 /// The servers shown in Settings and the gallery.
 @derive(Copy, Eq) pub enum AccessSample {
@@ -27,8 +27,8 @@ pub fn AccessSample.name(s: AccessSample) -> str {
         .Revoked => "Access changed"
     }
 }
-pub fn AccessSample.report(s: AccessSample) -> ServerReport {
-    let r = ServerReport {}
+pub fn AccessSample.report(s: AccessSample) -> model.server.ServerReport {
+    let r = model.server.ServerReport {}
     match s {
         .Current => ()
         .Older => {
@@ -60,7 +60,7 @@ pub fn AccessSample.report(s: AccessSample) -> ServerReport {
         }
         .Approval | .Revoked => {
             r.managed_instance = "sample"
-            r.approval = .Some(Approval { id: "sample-update", action: "Update SidebarTests.swift", folder: "Sample project" })
+            r.approval = .Some(model.conversation.Approval { id: "sample-update", action: "Update SidebarTests.swift", folder: "Sample project" })
             r.update_available = true
         }
     }

@@ -1,5 +1,5 @@
 /// Who answers a message, and where.
-namespace model
+namespace model.accounts
 
 /// The Mac a conversation runs on.
 @derive(Copy, Eq) pub enum Host { Mac, Mini }

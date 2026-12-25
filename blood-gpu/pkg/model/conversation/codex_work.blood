@@ -1,6 +1,6 @@
 /// What an agent did on the way to its answer. Only public progress and
 /// metadata that is safe to display belong here.
-namespace model
+namespace model.conversation
 
 @derive(Eq) pub enum CodexWork {
     Progress(str)
@@ -52,10 +52,10 @@ pub fn ToolKind.label(kind: ToolKind) -> str {
     match kind {
         .SearchWeb(query) => "Searched the web for $query"
         .SearchFiles(query) => if query.is_empty() { "Searched files" } else { "Searched files for $query" }
-        .Read(path) => "Read ${file_name(path)}"
+        .Read(path) => "Read ${model.words.file_name(path)}"
         .Command(command) => "Ran $command"
-        .Images(images) => "Viewed ${counted(images.len(), "image")}"
-        .Edit(path) => "Edited ${file_name(path)}"
+        .Images(images) => "Viewed ${model.words.counted(images.len(), "image")}"
+        .Edit(path) => "Edited ${model.words.file_name(path)}"
         .Computer(name) => if name.is_empty() { "Used computer" } else { "Used $name" }
         .Integration(name) => if name.is_empty() { "Used integration" } else { "Used $name integration" }
         .Other(title) => if title.is_empty() { "Used tool" } else { title.clone() }

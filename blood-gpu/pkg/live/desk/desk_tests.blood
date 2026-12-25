@@ -28,10 +28,10 @@ priv fn at(account: str) -> live.sync.DraftScope {
     live.sync.DraftScope { device: "d", client: "c", account: live.AccountId.new(account) }
 }
 
-struct Played { app: model.App, errands: Vec<Errand> = [] }
+struct Played { app: model.window.App, errands: Vec<Errand> = [] }
 
 /// Shows the window, and gives it `drafts` if it asks for any.
-fn Desk.play(mut d: Desk, window: u64, mut p: Played, drafts: Vec<model.SavedWindow>) {
+fn Desk.play(mut d: Desk, window: u64, mut p: Played, drafts: Vec<model.workspace.SavedWindow>) {
     for _ in 0..2 {
         let (state, errands) = d.show(window, p.app, 0)
         let _ = p.app.apply(move state)
@@ -52,7 +52,7 @@ fn Desk.play(mut d: Desk, window: u64, mut p: Played, drafts: Vec<model.SavedWin
     }
 }
 /// Sends an action and carries out what the desk can. Returns the jobs for the server.
-fn Desk.act(mut d: Desk, window: u64, mut p: Played, move action: model.Action) -> Vec<live.link.Job> {
+fn Desk.act(mut d: Desk, window: u64, mut p: Played, move action: model.window.Action) -> Vec<live.link.Job> {
     let todo = p.app.perform(move action)
     let jobs: Vec<live.link.Job> = []
     while !todo.is_empty() {
@@ -74,7 +74,7 @@ fn Desk.act(mut d: Desk, window: u64, mut p: Played, move action: model.Action) 
     }
     jobs
 }
-fn seated(drafts: Vec<model.SavedWindow>) -> (Desk, u64, Played) fails { std.json.Bad } {
+fn seated(drafts: Vec<model.workspace.SavedWindow>) -> (Desk, u64, Played) fails { std.json.Bad } {
     let d = Desk {}
     let window = d.open(0)
     let _ = d.hear(.Snapshot(snapshot()?))
@@ -123,8 +123,10 @@ test "a message is saved before it is sent, and no two windows share a request I
 }
 
 test "a message the last launch couldn’t confirm is offered again under its old ID" {
-    let draft = model.SavedDraft { text: "hello", request: .Some(model.SavedRequest { id: "old-1", model: "gpt" }) }
-    let (d, window, p) = seated([model.SavedWindow { id: "w", fresh: draft }])?
+    let draft = model.workspace.SavedDraft {
+        text: "hello", request: .Some(model.workspace.SavedRequest { id: "old-1", model: "gpt" })
+    }
+    let (d, window, p) = seated([model.workspace.SavedWindow { id: "w", fresh: draft }])?
     assert p.app.state.recovery == .Some(.Retry) && !p.app.can_send("hello")
     let jobs = d.act(window, mut p, .RetryPending)
     assert jobs.len() == 1 && jobs[0] is .Start { id, prompt, start, .. } && id.text == "old-1" && prompt == "hello"
@@ -151,7 +153,9 @@ test "changing the account of a new conversation brings its text, without its ac
     let _ = d.act(window, mut p, .Account("home"))
     d.play(
         window, mut p
-        [model.SavedWindow { id: p.app.drafts.value.id.clone(), fresh: model.SavedDraft { text: "older" } }]
+        [model.workspace.SavedWindow {
+            id: p.app.drafts.value.id.clone(), fresh: model.workspace.SavedDraft { text: "older" }
+        }]
     )
     assert p.app.drafts.input("").text == "unsent" && p.app.state.account_id == "home"
     // The text that was there is kept, and offered.
@@ -169,7 +173,9 @@ test "answers find the window and the request that asked" {
     let _ = p.app.perform(.Write("hello"))
     let jobs = d.act(window, mut p, .Send)
     let ticket = ticket_of([.Send(jobs[0].clone())])
-    let (found, _) = d.hear(.Answer(.Conversation { ticket, result: .Ok(model.ConversationReceipt { thread: "t" }) }))
+    let (found, _) = d.hear(.Answer(.Conversation {
+        ticket, result: .Ok(model.workspace.ConversationReceipt { thread: "t" })
+    }))
     assert found.len() == 1 && found[0] is .Act { window: to, .. } && to == window
     for delivery in found { if delivery is .Act { action, .. } { let _ = p.app.perform(action.clone()) } }
     assert !p.app.busy() && p.app.drafts.input("").text.is_empty()
@@ -359,7 +365,7 @@ test "an answer goes to the server only for the exact request that was shown" {
         project: live.ProjectId.new("p"), account: live.AccountId.new("work"), selected: live.ThreadId.new("t")
     }
     let details = page.review(true, 1000).details
-    let request = model.ConversationRequest {
+    let request = model.workspace.ConversationRequest {
         thread: "t", action: .Decide { approval: "a", details: details.clone(), allow: true }
     }
     assert (try w.job(1, request, scope, 1000)) is .Ok(.Decide { details: sent, allow: true, .. }) && sent == details

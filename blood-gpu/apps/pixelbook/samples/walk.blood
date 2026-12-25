@@ -1,14 +1,14 @@
 /// The first conversation of the Transcript page: a question, nine searches and a long answer.
 namespace pixelbook.samples
 
-fn walk() -> model.Conversation {
-    let list: Vec<model.Block> = [
+fn walk() -> model.conversation.Conversation {
+    let list: Vec<model.conversation.Block> = [
         .Prompt("Can you help me pick a short walk for Saturday? I’d like to be by the water for an hour or so and stop for coffee on my way home. I’m taking the bus, so a loop would make things easier. I’d also like to avoid any steep steps, especially if it rains overnight.")
         progress("I’ll compare the two lakeside paths, check the Saturday buses and look for a coffee stop close to the end of each walk.")
     ]
     for (query, result) in QUERIES { list.push(call(.SearchWeb(query.clone()), "$query\n\n$result")) }
     list.push(.Reply(ANSWER.clone()))
-    talk("walk", "Pick a lakeside walk", move list, model.TurnRecord { outcome: .Completed, elapsed: .Some(45) })
+    talk("walk", "Pick a lakeside walk", move list, model.conversation.TurnRecord { outcome: .Completed, elapsed: .Some(45) })
 }
 
 fn trail_notes() -> Map<str, str> {

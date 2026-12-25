@@ -1,6 +1,6 @@
 /// The rows of a transcript. Groups follow the structure of the events, never
 /// the words in them.
-namespace model
+namespace model.conversation
 
 /// Names a row across every redraw: the same entry can be in two turns, and
 /// one entry can have several rows.

@@ -43,12 +43,12 @@ pub enum Msg {
 pub enum Out {
     Nothing
     /// Carry this out on the workspace.
-    Do(model.Action)
+    Do(model.window.Action)
     Prefer(client.workspace.Preferences)
     /// Show the server of this Mac in `accounts`.
-    Host(model.Host)
+    Host(model.accounts.Host)
     /// Ask that server.
-    Access(model.AccessEffect)
+    Access(model.server.AccessEffect)
     /// Close the window.
     Close
 }
@@ -72,7 +72,7 @@ pub struct Settings {
 }
 
 /// `report` is about the server that Accounts shows first.
-pub fn Settings.new(report: model.ServerReport, glass: u32) -> Settings {
+pub fn Settings.new(report: model.server.ServerReport, glass: u32) -> Settings {
     let s = Settings {
         glass, trail: [Section.General]
         list: kit.navigation.State { name: "Settings sections", top: BAR + 6.0 }

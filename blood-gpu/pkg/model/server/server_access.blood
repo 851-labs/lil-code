@@ -1,5 +1,5 @@
 /// One request to a server at a time, and what its answer may claim.
-namespace model
+namespace model.server
 
 @derive(Eq) pub enum AccessRequest {
     Check

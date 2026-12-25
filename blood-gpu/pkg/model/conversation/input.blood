@@ -1,5 +1,5 @@
 /// What a message is sent with, and what it may ask for.
-namespace model
+namespace model.conversation
 
 @derive(Eq) pub struct Input {
     pub text: str = ""

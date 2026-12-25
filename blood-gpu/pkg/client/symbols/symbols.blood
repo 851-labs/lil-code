@@ -1,7 +1,7 @@
 /// The kit's symbols for what the model names.
 namespace client.symbols
 
-pub fn host(h: model.Host) -> kit.Symbol {
+pub fn host(h: model.accounts.Host) -> kit.Symbol {
     match h {
         .Mac => .Laptopcomputer
         .Mini => .Macmini
@@ -9,7 +9,7 @@ pub fn host(h: model.Host) -> kit.Symbol {
 }
 
 /// The mark of a provider, or `other` when it has none here.
-pub fn provider(p: model.Provider, move other: kit.Symbol) -> kit.Symbol {
+pub fn provider(p: model.accounts.Provider, move other: kit.Symbol) -> kit.Symbol {
     match p {
         .Tool(.Codex) => brand.Mark.Codex.symbol()
         .Tool(.Claude) | .Claude => brand.Mark.ClaudeCode.symbol()
@@ -18,10 +18,10 @@ pub fn provider(p: model.Provider, move other: kit.Symbol) -> kit.Symbol {
 }
 
 test "The sidebar, which takes names, shows the same symbols" {
-    for h in model.Host.all() { assert host(h).name() == h.symbol() }
-    for tool in model.LocalProvider.all() {
-        let p = model.Provider.Tool(tool)
+    for h in model.accounts.Host.all() { assert host(h).name() == h.symbol() }
+    for tool in model.accounts.LocalProvider.all() {
+        let p = model.accounts.Provider.Tool(tool)
         assert provider(p, .Cpu).name() == p.symbol_or("cpu")
     }
-    assert provider(.Claude, .Cpu).name() == model.Provider.Claude.symbol_or("cpu")
+    assert provider(.Claude, .Cpu).name() == model.accounts.Provider.Claude.symbol_or("cpu")
 }

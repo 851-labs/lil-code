@@ -1,25 +1,25 @@
 /// The rows of the pickers and what they do, after the Mac app's own tests.
 namespace client.composer
 
-fn workspace() -> model.App {
-    model.App.connect(workspace_state(), model.WindowDrafts.new(model.SavedWindow {}, false))
+fn workspace() -> model.window.App {
+    model.window.App.connect(workspace_state(), model.window.WindowDrafts.new(model.workspace.SavedWindow {}, false))
 }
-fn workspace_state() -> model.ConnectedState {
-    model.ConnectedState {
+fn workspace_state() -> model.workspace.ConnectedState {
+    model.workspace.ConnectedState {
         project: "Notes", provider: .Tool(.Codex), account_id: "a", account_name: "Personal"
         project_id: "one", project_path: "/work/left/Notes"
         accounts: [
-            model.ConnectedAccount { id: "a", name: "Personal", provider: .Tool(.Codex), subscription: true }
-            model.ConnectedAccount { id: "b", name: "Team", provider: .Tool(.OpenCode) }
+            model.workspace.ConnectedAccount { id: "a", name: "Personal", provider: .Tool(.Codex), subscription: true }
+            model.workspace.ConnectedAccount { id: "b", name: "Team", provider: .Tool(.OpenCode) }
         ]
         harnesses: [
-            model.Harness { tool: .Codex, setup: .Subscription }
-            model.Harness { tool: .OpenCode, setup: .Key }
-            model.Harness { tool: .Claude, setup: .Subscription }
+            model.workspace.Harness { tool: .Codex, setup: .Subscription }
+            model.workspace.Harness { tool: .OpenCode, setup: .Key }
+            model.workspace.Harness { tool: .Claude, setup: .Subscription }
         ]
         projects: [
-            model.Project { id: "one", name: "Notes", path: "/work/left/Notes" }
-            model.Project { id: "two", name: "Notes", path: "/work/right/Notes" }
+            model.workspace.Project { id: "one", name: "Notes", path: "/work/left/Notes" }
+            model.workspace.Project { id: "two", name: "Notes", path: "/work/right/Notes" }
         ]
     }
 }
@@ -96,7 +96,7 @@ test "Recovery is checked again when a window becomes locked" {
 }
 
 test "A disconnected sample asks the host for accounts" {
-    let app = model.App.sample(model.MockClient {})
+    let app = model.window.App.sample(model.samples.MockClient {})
     assert composer_notice(app) is .None
     let _ = app.perform(.Connection { account: "work", host: .Mac, enabled: false })
     let .Some(shown) = composer_notice(app) else { assert false }

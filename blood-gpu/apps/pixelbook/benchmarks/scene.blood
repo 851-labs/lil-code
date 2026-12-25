@@ -77,22 +77,24 @@ struct Stage {
 }
 const SPARE: str = "spare"
 
-priv fn sample_thread(id: str, title: str, move entries: Vec<model.Entry>) -> model.Conversation {
-    model.Conversation { id: id.clone(), project: "miso", title: title.clone(), entries: move entries }
+priv fn sample_thread(
+    id: str, title: str, move entries: Vec<model.conversation.Entry>
+) -> model.conversation.Conversation {
+    model.conversation.Conversation { id: id.clone(), project: "miso", title: title.clone(), entries: move entries }
 }
-priv fn call(move kind: model.ToolKind, detail: str) -> model.Block {
-    .Work(.Call(model.ToolCall { kind, detail: detail.clone() }))
+priv fn call(move kind: model.conversation.ToolKind, detail: str) -> model.conversation.Block {
+    .Work(.Call(model.conversation.ToolCall { kind, detail: detail.clone() }))
 }
 
 /// The conversations the tools are shown in, after the first one.
-priv fn tool_threads() -> Vec<model.Conversation> {
-    let patch = model.pinned_patch()
-    let work = model.entries([
+priv fn tool_threads() -> Vec<model.conversation.Conversation> {
+    let patch = model.samples.pinned_patch()
+    let work = model.conversation.entries([
         .Prompt("Update the thread list."), call(.Command("swift test"), "14 tests passed.")
         call(.Edit(patch.path.clone()), patch.patch)
     ])
     let review = sample_thread("review", "Review the change", work.clone())
-    review.phase = .Waiting(model.sample_review())
+    review.phase = .Waiting(model.samples.sample_review())
     review.changes = [patch.clone()]
     let failed = sample_thread("failed", "Interrupted run", move work)
     failed.phase = .Failed("The run was interrupted.")
@@ -101,14 +103,14 @@ priv fn tool_threads() -> Vec<model.Conversation> {
 
 fn Stage.of(input: Input, selected: bool) -> Stage {
     let tools = input.scenario == "tools"
-    let entries: Vec<model.Entry> = []
+    let entries: Vec<model.conversation.Entry> = []
     for i in 0..input.turns.len() {
         let turn = input.turns[i]
-        entries.push(model.Entry {
+        entries.push(model.conversation.Entry {
             id: "entry-${i * 2}", block: .Prompt(turn.prompt.clone())
-            turn: .Some(model.TurnRecord { outcome: .Completed, elapsed: .Some(4) })
+            turn: .Some(model.conversation.TurnRecord { outcome: .Completed, elapsed: .Some(4) })
         })
-        entries.push(model.Entry { id: "entry-${i * 2 + 1}", block: .Reply(turn.reply.clone()) })
+        entries.push(model.conversation.Entry { id: "entry-${i * 2 + 1}", block: .Reply(turn.reply.clone()) })
     }
     let first = if tools {
         pixelbook.samples.walk()
@@ -116,8 +118,8 @@ fn Stage.of(input: Input, selected: bool) -> Stage {
         sample_thread("review-examples", "Review the examples", move entries)
     }
     let thread = first.id.clone()
-    let app = model.App.sample(model.MockClient {})
-    let spare = sample_thread(SPARE, "Release notes", model.entries([.Prompt("Ready?"), .Reply("All checks passed.")]))
+    let app = model.window.App.sample(model.samples.MockClient {})
+    let spare = sample_thread(SPARE, "Release notes", model.conversation.entries([.Prompt("Ready?"), .Reply("All checks passed.")]))
     app.threads = [move first, move spare]
     if tools { app.threads.append_move(tool_threads()) }
     if selected { let _ = app.perform(.Select(thread.clone())) }
@@ -206,18 +208,22 @@ priv fn Stage.act(mut s: Stage, deed: Deed, mut c: ui.Cmds<client.demo.Msg>) {
 }
 
 /// The plan of the conversation in front.
-fn Stage.nodes(s: Stage) -> Vec<model.TranscriptNode> {
-    if s.demo.window.work.app.current() is .Some(c) { model.TranscriptPlan.of(c).nodes.clone() } else { [] }
+fn Stage.nodes(s: Stage) -> Vec<model.conversation.TranscriptNode> {
+    if s.demo.window.work.app.current() is .Some(c) {
+        model.conversation.TranscriptPlan.of(c).nodes.clone()
+    } else {
+        []
+    }
 }
 /// The row for a part of an entry.
-fn Stage.node(s: Stage, part: model.NodePart, entry: str) -> Option<u64> {
+fn Stage.node(s: Stage, part: model.conversation.NodePart, entry: str) -> Option<u64> {
     for n in s.nodes() {
         if n.id.part == part && (entry == "" || n.id.entry == entry) { return .Some(client.transcript.row_id(n.id)) }
     }
     .None
 }
 /// The first group in the work of the first conversation, and the work itself.
-fn Stage.work(s: Stage) -> Option<(model.NodeId, model.NodeId)> {
+fn Stage.work(s: Stage) -> Option<(model.conversation.NodeId, model.conversation.NodeId)> {
     for n in s.nodes() {
         if n.id.part is .Work {
             for k in n.children { if k.id.part is .Group { return .Some((n.id.clone(), k.id.clone())) } }

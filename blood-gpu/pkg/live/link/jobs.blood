@@ -4,25 +4,29 @@ namespace live.link
 
 /// `ticket` is the window's own number for the request. It comes back with the answer.
 pub enum Job {
-    Start { ticket: u64, id: live.RequestId, start: live.sync.ThreadStart, access: model.Access, prompt: str }
+    Start {
+        ticket: u64, id: live.RequestId, start: live.sync.ThreadStart, access: model.conversation.Access, prompt: str
+    }
     Reply {
         ticket: u64
         id: live.RequestId
         project: live.ProjectId
         thread: live.ThreadId
         head: live.TurnId
-        access: model.Access
+        access: model.conversation.Access
         prompt: str
     }
     Stop { ticket: u64, turn: live.sync.Receipt }
     Decide { ticket: u64, thread: live.ThreadId, details: str, allow: bool, subscription: bool }
     /// Without answers the question is skipped.
     Answer { ticket: u64, thread: live.ThreadId, question: str, answers: Vec<str> }
-    Arrange { ticket: u64, edit: model.SidebarEdit }
+    Arrange { ticket: u64, edit: model.workspace.SidebarEdit }
 }
 
 pub enum Answer {
-    Conversation { ticket: u64, result: Result<model.ConversationReceipt, model.ConversationFailure> }
+    Conversation {
+        ticket: u64, result: Result<model.workspace.ConversationReceipt, model.workspace.ConversationFailure>
+    }
     /// `section` is the server's ID for a section this edit made.
     Sidebar { ticket: u64, section: str = "", failure: Option<live.service.Failure> = .None }
 }
@@ -62,7 +66,7 @@ fn Job.unsent(job: Job) -> Answer {
 
 priv fn answer(ticket: u64, result: Result<live.sync.Receipt, live.service.Failure>) -> Answer {
     .Conversation { ticket, result: match result {
-        .Ok(r) => .Ok(model.ConversationReceipt { thread: r.thread_id.text.clone() })
+        .Ok(r) => .Ok(model.workspace.ConversationReceipt { thread: r.thread_id.text.clone() })
         .Err(f) => .Err(f.conversation())
     } }
 }
@@ -134,7 +138,7 @@ priv fn live.sync.Api.answer_now(
 /// The ID of a new section, or nothing. A lost reply is asked for once more with the same ID.
 priv fn live.sync.Api.arrange_now(
     a: live.sync.Api
-    edit: model.SidebarEdit
+    edit: model.workspace.SidebarEdit
 ) -> str needs { live.sync.Host } fails { live.service.Failure } {
     let p = a.arrange(live.sync.fresh_request()?, edit)?
     let first = try a.send(p)
@@ -144,7 +148,7 @@ priv fn live.sync.Api.arrange_now(
 
 /// How the window's model names a failure. Anything that may have reached the server, now or in
 /// an earlier attempt, keeps the message's request ID.
-pub fn live.service.Failure.conversation(f: live.service.Failure) -> model.ConversationFailure {
+pub fn live.service.Failure.conversation(f: live.service.Failure) -> model.workspace.ConversationFailure {
     if f.is_code("stale_turn") { return .StaleTurn }
     match f {
         .Rejected { status, .. } => if status == 401 || status == 403 {

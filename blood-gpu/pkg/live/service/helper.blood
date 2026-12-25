@@ -84,6 +84,6 @@ priv fn http_rejection(diagnostic: str) -> Option<Failure> {
 }
 
 fn has_control(t: str) -> bool {
-    for c in t.chars() { if model.is_control(c) { return true } }
+    for c in t.chars() { if model.words.is_control(c) { return true } }
     false
 }

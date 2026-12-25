@@ -19,7 +19,7 @@ fn Slots.new() -> Slots {
 }
 
 /// Who works on the conversation, as "Codex is working…" names them.
-priv fn agent_of(app: model.App) -> str {
+priv fn agent_of(app: model.window.App) -> str {
     if app.connected && app.state.subscription { return "${app.state.subscription_name()} on this Mac" }
     let account = if app.account() is .Some(a) { a.name.clone() } else { "Unknown account" }
     let identity = if app.current() is .Some(c) && c.submitted is .Some(sent) {
@@ -30,7 +30,7 @@ priv fn agent_of(app: model.App) -> str {
     "${identity.provider.title()} · $account on ${identity.host.name()}"
 }
 /// Whether what the turn waits for can be answered.
-priv fn answerable(app: model.App) -> bool {
+priv fn answerable(app: model.window.App) -> bool {
     if app.phase() is .Failed(_) {
         app.can_retry()
     } else if app.connected {
@@ -41,7 +41,7 @@ priv fn answerable(app: model.App) -> bool {
 }
 
 /// Follows the conversation in front.
-fn Slots.follow(mut s: Slots, app: model.App, now: u64) {
+fn Slots.follow(mut s: Slots, app: model.window.App, now: u64) {
     let .Some(c) = app.current() else { return }
     s.talk.agent = agent_of(app)
     s.talk.available = answerable(app)
@@ -65,7 +65,9 @@ fn Slots.on(mut s: Slots, move msg: SlotMsg, mut cmds: ui.Cmds<SlotMsg>) -> clie
 }
 
 /// Draws the conversation `w` by `h`. Answers how much of it is out of sight above.
-fn Slots.draw_conversation(s: Slots, app: model.App, p: kit.Palette, w: f32, h: f32, mut v: ui.View<SlotMsg>) -> f32 {
+fn Slots.draw_conversation(
+    s: Slots, app: model.window.App, p: kit.Palette, w: f32, h: f32, mut v: ui.View<SlotMsg>
+) -> f32 {
     if app.selected.is_empty() { return 0.0 }
     let gone: f32 = 0.0
     v.scope("talk", |move m: client.transcript.Msg| -> SlotMsg { .Talk(move m) }) { mut v =>

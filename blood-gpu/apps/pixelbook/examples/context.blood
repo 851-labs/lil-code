@@ -21,7 +21,8 @@ pub fn start(variant: u64) -> State {
         client.samples.example(client.samples.Start {})
     } else {
         client.samples.example(client.samples.Start {
-            project: .Some(client.samples.fieldbook()), input: model.Input { worktree: variant == 2, access: .Ask }
+            project: .Some(client.samples.fieldbook())
+            input: model.conversation.Input { worktree: variant == 2, access: .Ask }
         })
     }
     State {

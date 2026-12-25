@@ -1,18 +1,18 @@
 /// Back and Forward. Only a change of destination is recorded: editing,
 /// output and going back leave the trail as it is.
-namespace model
+namespace model.window
 
 /// What the editor shows. It also keys undo history and open draft menus.
 @derive(Eq, Hash) pub struct DraftKey {
     pub project: str
     pub thread: str = ""
-    pub scope: EditorScope = EditorScope {}
+    pub scope: model.workspace.EditorScope = model.workspace.EditorScope {}
 }
 
 pub fn App.draft_key(app: App) -> DraftKey {
     DraftKey {
         project: app.project.clone(), thread: app.selected.clone()
-        scope: if app.connected { app.state.editor_scope() } else { EditorScope {} }
+        scope: if app.connected { app.state.editor_scope() } else { model.workspace.EditorScope {} }
     }
 }
 

@@ -11,7 +11,7 @@ const LOGIN_STEP_MS: u64 = 100
 
 /// Unlike the server's inspection, a sign-in runs outside a sandbox. So it takes the vendor's own
 /// signed program and nothing else.
-fn login_of(provider: model.LocalProvider, program: str) -> Option<Login> {
+fn login_of(provider: model.accounts.LocalProvider, program: str) -> Option<Login> {
     match provider {
         .Codex => .Some(Login {
             program: program.clone(), arguments: ["login"]
@@ -88,7 +88,7 @@ priv fn is_signed(program: str, signature: str) -> bool needs { std.sys.Process 
 
 enum SignInNote {
     /// An empty path means the program in use.
-    Start { ticket: u64, provider: model.LocalProvider, program: str }
+    Start { ticket: u64, provider: model.accounts.LocalProvider, program: str }
     Cancel { ticket: u64 }
     /// The app quits: ends everything and says so.
     Settle
@@ -111,7 +111,11 @@ fn live.sync.LinkConfig.sign_in(
             .Cancel(_) => ()
             .Start { ticket, provider, program } => {
                 let halt = Halt.No
-                let path = if program.is_empty() { model.tool_path(s.files.tools(), provider) } else { program }
+                let path = if program.is_empty() {
+                    model.accounts.tool_path(s.files.tools(), provider)
+                } else {
+                    program
+                }
                 let end = if login_of(provider, path) is .Some(login) {
                     login.run(s.files, LOGIN_DEADLINE_MS) { => {
                         while asked.try_recv() is .Ok(later) { halt = heed(later, ticket, halt, mut next) }

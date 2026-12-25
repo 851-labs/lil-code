@@ -1,6 +1,6 @@
 /// One change to how the sidebar arranges conversations. No edit changes the
 /// project, host, account, permissions or execution state of a conversation.
-namespace model
+namespace model.workspace
 
 /// Thread IDs and section IDs occupy separate namespaces. An empty `before` means the end.
 @derive(Eq) pub enum SidebarEdit {
@@ -21,7 +21,7 @@ namespace model
 
 /// The section name that would be kept, or nothing if it's no good or taken.
 pub fn valid_section_name(raw: str, among: Vec<ThreadSection>, except: str) -> Option<str> {
-    let .Some(name) = cleaned(raw, 120) else { return .None }
+    let .Some(name) = model.words.cleaned(raw, 120) else { return .None }
     let taken = among.find_index { s => s.id != except && s.name.lower() == name.lower() }
     if taken is .Some(_) { .None } else { .Some(move name) }
 }
@@ -77,7 +77,7 @@ pub fn ConversationDirectory.apply(mut d: ConversationDirectory, edit: SidebarEd
         }
         .Title { thread, title } => {
             let .Some(i) = d.index(thread) else { return false }
-            if cleaned(title, 200) != Option.Some(title.clone()) { return false }
+            if model.words.cleaned(title, 200) != Option.Some(title.clone()) { return false }
             d.entries[i].title = title.clone()
             true
         }

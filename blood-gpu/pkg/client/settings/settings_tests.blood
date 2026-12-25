@@ -12,8 +12,10 @@ impl ui.App<Msg> for Page {
         carry_out(mut s.work, move out)
     }
 }
-fn work() -> client.workspace.Workspace { client.workspace.Workspace.of(model.App.sample(model.MockClient {})) }
-fn report() -> model.ServerReport { client.samples.Server.on_host(.Mac).report() }
+fn work() -> client.workspace.Workspace {
+    client.workspace.Workspace.of(model.window.App.sample(model.samples.MockClient {}))
+}
+fn report() -> model.server.ServerReport { client.samples.Server.on_host(.Mac).report() }
 /// Does what the owner of a settings window does, without its servers.
 fn carry_out(mut work: client.workspace.Workspace, move out: Out) {
     match move out {
@@ -66,7 +68,7 @@ test "the account's button opens Accounts on the Mac of the draft" {
     d.page.work.perform(.Host(.Mini), 0)
     d.frames(2)
     d.click("Manage Work in Accounts")
-    assert d.page.s.section() == Section.Accounts && d.page.s.accounts.host == model.Host.Mini
+    assert d.page.s.section() == Section.Accounts && d.page.s.accounts.host == model.accounts.Host.Mini
     assert d.page.changes == 0
 }
 
@@ -157,7 +159,7 @@ test "changes go both ways between the window and its owner" {
     w.invalidate()
     o.frame(mut w)
     let account = o.work.app.accounts[0].clone()
-    let at = w.place_named("Disconnect ${account.name} on ${model.Host.Mac.name()}") ?? { assert false; return }
+    let at = w.place_named("Disconnect ${account.name} on ${model.accounts.Host.Mac.name()}") ?? { assert false; return }
     let (x, y) = (at.x + at.w / 2.0, at.y + at.h / 2.0)
     w.input_with(mut o, .Down { x, y }, window_of, heard)
     w.input_with(mut o, .Up { x, y }, window_of, heard)

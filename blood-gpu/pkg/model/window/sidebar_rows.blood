@@ -1,5 +1,5 @@
 /// The sidebar's list: how conversations are grouped and what each row says.
-namespace model
+namespace model.window
 
 @derive(Copy, Eq) pub enum SidebarProperty { Host, Timestamp, Status, Project, Branch, Worktree }
 pub fn SidebarProperty.all() -> Vec<SidebarProperty> { [.Host, .Timestamp, .Status, .Project, .Branch, .Worktree] }
@@ -49,7 +49,7 @@ pub fn RowState.name(s: RowState) -> str {
     pub item: SidebarItem
     pub title: str
     pub symbol: str = ""
-    pub harness: Provider = Provider.Other("")
+    pub harness: model.accounts.Provider = model.accounts.Provider.Other("")
     pub subtitle: str = ""
     pub status: RowState = RowState.Normal
     pub detail: str = ""
@@ -79,7 +79,7 @@ pub fn SidebarRow.help(r: SidebarRow) -> str {
 
 /// How this window's sidebar is arranged.
 pub struct SidebarLayout {
-    pub grouping: SidebarGrouping = SidebarGrouping.None
+    pub grouping: model.workspace.SidebarGrouping = model.workspace.SidebarGrouping.None
     pub properties: Vec<SidebarProperty> = [.Host, .Timestamp, .Status, .Project, .Worktree]
     pub collapsed: Vec<SidebarGroup> = [.Archived]
 }

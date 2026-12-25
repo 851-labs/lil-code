@@ -11,7 +11,7 @@ test "only the vendor’s own program may sign in" {
         defer std.r#test.TempDir.close_quiet(move folder)
         let files = live.service.LocalFiles { folder: folder.path() }
         assert login_of(.OpenCode, "/usr/bin/true") is .None
-        for provider in [model.LocalProvider.Codex, .Claude] {
+        for provider in [model.accounts.LocalProvider.Codex, .Claude] {
             let Option.Some(login) = login_of(provider, "/usr/bin/true") else { continue }
             assert login.run(files, 1000) { => false } == .MissingTool
         }

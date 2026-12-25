@@ -5,18 +5,18 @@ namespace live.desk
 
 /// Why a window's provider isn't connected, and how far putting it right has come.
 @derive(Copy, Eq) enum Trouble {
-    SignedOut(model.LocalProvider)
+    SignedOut(model.accounts.LocalProvider)
     /// The browser is open.
-    SigningIn { provider: model.LocalProvider, ticket: u64 }
-    Cancelled(model.LocalProvider)
+    SigningIn { provider: model.accounts.LocalProvider, ticket: u64 }
+    Cancelled(model.accounts.LocalProvider)
     /// The sign-in broke off.
-    Failed(model.LocalProvider)
-    Broken(model.LocalProvider)
+    Failed(model.accounts.LocalProvider)
+    Broken(model.accounts.LocalProvider)
 }
-priv fn Trouble.provider(t: Trouble) -> model.LocalProvider {
+priv fn Trouble.provider(t: Trouble) -> model.accounts.LocalProvider {
     match t { .SignedOut(p) | .Cancelled(p) | .Failed(p) | .Broken(p) | .SigningIn { provider: p, .. } => p }
 }
-fn Trouble.notice(t: Trouble) -> (str, model.Recovery) {
+fn Trouble.notice(t: Trouble) -> (str, model.workspace.Recovery) {
     match t {
         .SignedOut(p) => ("Sign In to ${p.login_title()}", .SignIn)
         .SigningIn { .. } => ("Cancel Sign-In", .CancelSignIn)
@@ -25,7 +25,7 @@ fn Trouble.notice(t: Trouble) -> (str, model.Recovery) {
         .Broken(p) => ("Reconnect ${p.title()} in Accounts", .Setup)
     }
 }
-fn Seat.troubled(s: Seat) -> Option<model.LocalProvider> {
+fn Seat.troubled(s: Seat) -> Option<model.accounts.LocalProvider> {
     if s.trouble is .Some(t) { .Some(t.provider()) } else { .None }
 }
 
@@ -41,7 +41,7 @@ pub fn Desk.picked(mut d: Desk, window: u64, path: str) -> Vec<Errand> {
 
 /// Connects the provider's own sign-in right here if its program is ready. Otherwise the accounts
 /// panel says what is missing.
-fn Desk.choose_harness(mut d: Desk, i: u64, provider: Option<model.LocalProvider>) -> Handled {
+fn Desk.choose_harness(mut d: Desk, i: u64, provider: Option<model.accounts.LocalProvider>) -> Handled {
     let .Some(chosen) = provider else { return Handled {} }
     if d.windows[i].trouble is .Some(.SigningIn { .. }) { return Handled {} }
     let ready = d.view.harnesses().find({ h => h.tool == chosen }) is .Some(h) && h.setup is .Subscription
@@ -50,7 +50,7 @@ fn Desk.choose_harness(mut d: Desk, i: u64, provider: Option<model.LocalProvider
     }
     Handled { deliveries: [.Everyone], errands: d.connect(i, chosen) }
 }
-priv fn Desk.connect(mut d: Desk, i: u64, provider: model.LocalProvider) -> Vec<Errand> {
+priv fn Desk.connect(mut d: Desk, i: u64, provider: model.accounts.LocalProvider) -> Vec<Errand> {
     d.windows[i].trouble = .None
     d.windows[i].connecting = .Some(provider)
     let window = d.windows[i].id
@@ -63,7 +63,7 @@ fn Desk.needs_repair(d: Desk, account: live.AccountId) -> bool {
 /// Choosing an account that lost its sign-in or key is asking to connect it again.
 fn Desk.repair(mut d: Desk, i: u64, account: live.AccountId) -> Handled {
     let .Some(a) = d.view.account(account) else { return Handled {} }
-    let (provider, billing) = (model.LocalProvider.find(a.agent), a.billing())
+    let (provider, billing) = (model.accounts.LocalProvider.find(a.agent), a.billing())
     if billing is .Subscription { return d.choose_harness(i, provider) }
     Handled { deliveries: [.Accounts { window: d.windows[i].id, provider, api: true }] }
 }
@@ -123,7 +123,7 @@ fn Desk.arranged_setup(mut d: Desk, ticket: u64, answer: live.accounts.SetupAnsw
 
 /// Moves a window to what it added, with its unsent text, once the workspace lists it. A
 /// connection that breaks in between leaves it where it was. The menus have the new place later.
-fn Desk.arrive(mut d: Desk, i: u64, app: model.App) -> Vec<Errand> {
+fn Desk.arrive(mut d: Desk, i: u64, app: model.window.App) -> Vec<Errand> {
     let .Some(arrival) = d.windows[i].arriving.clone() else { return [] }
     let listed = match arrival {
         .Project(id) => d.view.project(id) is .Some(_)

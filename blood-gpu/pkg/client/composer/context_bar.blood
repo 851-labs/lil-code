@@ -74,7 +74,9 @@ priv fn icon_w(symbol: kit.Symbol) -> f32 {
 }
 
 /// Draws the bar `h` tall in a box `w` wide, or nothing once a conversation has its place.
-pub fn Composer.draw_context(c: Composer, app: model.App, p: kit.Palette, w: f32, mut v: ui.View<Msg>, h: f32 = BAR) {
+pub fn Composer.draw_context(
+    c: Composer, app: model.window.App, p: kit.Palette, w: f32, mut v: ui.View<Msg>, h: f32 = BAR
+) {
     let .Some(shown) = context_choices(app, c.hidden) else { return }
     let all = faces(shown)
     for i in 0..all.len() { all[i].w = all[i].label().width(mut v, all[i].title) }
@@ -124,7 +126,7 @@ priv fn picker(bar: Bar, f: Face, p: kit.Palette, mut v: ui.View<Msg>) {
 }
 
 /// Whether the bar shows.
-pub fn Composer.has_context(c: Composer, app: model.App) -> bool { context_choices(app, c.hidden) is .Some(_) }
+pub fn Composer.has_context(c: Composer, app: model.window.App) -> bool { context_choices(app, c.hidden) is .Some(_) }
 
 /// The height the panel settles at, and how far its text is scrolled there.
 pub fn Composer.settled<M>(

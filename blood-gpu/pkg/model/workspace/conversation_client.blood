@@ -1,6 +1,6 @@
 /// What crosses between the model and whoever talks to the server. No
 /// credentials, and nothing of the server's own request format.
-namespace model
+namespace model.workspace
 
 pub struct ConversationRequest {
     /// Empty for a new conversation.

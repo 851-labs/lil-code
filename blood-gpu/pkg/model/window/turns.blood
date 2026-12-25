@@ -1,16 +1,16 @@
 /// Starting and following a turn.
-namespace model
+namespace model.window
 
 pub enum TurnIntent {
     Send
     RetryPending
     RetryFailed
     Stop
-    Respond { approval: Approval, allow: bool }
+    Respond { approval: model.conversation.Approval, allow: bool }
     Answer { question: str, answers: Vec<str> }
 }
 
-fn App.start(mut app: App, move intent: TurnIntent, move input: Draft) -> Vec<Effect> {
+fn App.start(mut app: App, move intent: TurnIntent, move input: model.conversation.Draft) -> Vec<Effect> {
     if app.connected { return app.submit(move intent, input) }
     // No sample asks anything.
     if intent is .Answer { .. } { return [] }
@@ -18,14 +18,14 @@ fn App.start(mut app: App, move intent: TurnIntent, move input: Draft) -> Vec<Ef
 }
 
 /// The sample writes its own receipt and then plays the turn.
-priv fn App.start_sample(mut app: App, move intent: TurnIntent, move input: Draft) -> Vec<Effect> {
+priv fn App.start_sample(mut app: App, move intent: TurnIntent, move input: model.conversation.Draft) -> Vec<Effect> {
     app.notice = .None
     let sends = intent is .Send | .RetryPending
     let at = app.index(app.selected) ?? 0
     let c = if app.selected.is_empty() {
         app.new_conversation(input)
     } else {
-        app.threads.try_remove(at) ?? Conversation { id: "", project: "", title: "" }
+        app.threads.try_remove(at) ?? model.conversation.Conversation { id: "", project: "", title: "" }
     }
     let id = c.id.clone()
     let effects: Vec<Effect> = [.Changed]
@@ -34,13 +34,13 @@ priv fn App.start_sample(mut app: App, move intent: TurnIntent, move input: Draf
         .Running(decision) => {
             let run = app.next()
             app.runs.insert(id.clone(), run)
-            effects.push(.Run(Turn {
+            effects.push(.Run(model.conversation.Turn {
                 run, thread: id.clone(), project: app.project.clone(), input: move input, decision
             }))
         }
     }
     if app.selected.is_empty() {
-        app.fresh = Draft {}
+        app.fresh = model.conversation.Draft {}
         app.selected = id.clone()
     }
     // A new message brings its conversation to the top. `at` is where it was taken out, so it still fits.
@@ -48,19 +48,21 @@ priv fn App.start_sample(mut app: App, move intent: TurnIntent, move input: Draf
     effects
 }
 
-priv fn App.new_conversation(mut app: App, input: Draft) -> Conversation {
-    Conversation {
+priv fn App.new_conversation(mut app: App, input: model.conversation.Draft) -> model.conversation.Conversation {
+    model.conversation.Conversation {
         id: app.make_id("thread"), project: app.project.clone()
-        title: prefix(trimmed(input.text), 72).replace("\n", " "), draft: input.clone()
+        title: model.words.prefix(model.words.trimmed(input.text), 72).replace("\n", " "), draft: input.clone()
     }
 }
 
-enum Begun { Stopped, Running(Option<Decision>) }
+enum Begun { Stopped, Running(Option<model.conversation.Decision>) }
 
 /// Writes down what the person did and opens or closes the turn.
-priv fn Conversation.begin(mut c: Conversation, move intent: TurnIntent, input: Draft, now: u64) -> Begun {
-    let running = TurnRecord { outcome: .Running, started: .Some(now) }
-    let decision = Option<Decision>.None
+priv fn model.conversation.Conversation.begin(
+    mut c: model.conversation.Conversation, move intent: TurnIntent, input: model.conversation.Draft, now: u64
+) -> Begun {
+    let running = model.conversation.TurnRecord { outcome: .Running, started: .Some(now) }
+    let decision = Option<model.conversation.Decision>.None
     match move intent {
         .Send | .RetryPending => {
             c.draft.text = ""
@@ -77,7 +79,7 @@ priv fn Conversation.begin(mut c: Conversation, move intent: TurnIntent, input: 
         .Respond { approval, allow } => {
             let result = if allow { "Approved once" } else { "Declined" }
             let _ = c.add(.Status("$result · ${approval.action}"))
-            decision = .Some(Decision { approval, allow })
+            decision = .Some(model.conversation.Decision { approval, allow })
         }
         .Answer { .. } => ()
         .Stop => {
@@ -93,13 +95,13 @@ priv fn Conversation.begin(mut c: Conversation, move intent: TurnIntent, input: 
 }
 
 /// An event from a run. One that was stopped or replaced has nothing more to say.
-fn App.hear(mut app: App, thread: str, run: u64, move event: Event) -> Vec<Effect> {
+fn App.hear(mut app: App, thread: str, run: u64, move event: model.conversation.Event) -> Vec<Effect> {
     if !app.is_running(thread, run) { return [] }
     let .Some(i) = app.index(thread) else { return [] }
     let finished = event is .Finished
     let drawing = app.threads[i].receive(move event, app.now)
-    if drawing == Drawing.Content { return [.Output { thread: thread.clone() }] }
-    if drawing == Drawing.Ended { let _ = app.runs.remove(thread) }
+    if drawing == model.conversation.Drawing.Content { return [.Output { thread: thread.clone() }] }
+    if drawing == model.conversation.Drawing.Ended { let _ = app.runs.remove(thread) }
     if finished { app.threads[i].unread = app.selected != thread }
     [.Changed]
 }

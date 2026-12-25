@@ -19,16 +19,16 @@
 /// clients of that kind.
 ///
 /// An empty ID means none: no thread selected, no project, no section.
-namespace model
+namespace model.window
 
 pub struct App {
     /// Tells this window's IDs from another window's.
     pub window: str = "1"
     /// Seconds. The window sets it, so that a turn knows how long it ran.
     pub now: u64 = 0
-    pub threads: Vec<Conversation> = []
-    pub sections: Vec<ThreadSection> = []
-    pub accounts: Vec<Account> = []
+    pub threads: Vec<model.conversation.Conversation> = []
+    pub sections: Vec<model.workspace.ThreadSection> = []
+    pub accounts: Vec<model.accounts.Account> = []
     pub projects: Vec<str> = []
     pub project: str = ""
     /// A workspace sends the branches of its project in `state`.
@@ -37,17 +37,17 @@ pub struct App {
     pub selected: str = ""
     /// Whether the conversations come from a workspace. `state` is its last snapshot.
     pub connected: bool = false
-    pub state: ConnectedState = ConnectedState {}
+    pub state: model.workspace.ConnectedState = model.workspace.ConnectedState {}
     /// The connected editor's unsent text. Samples keep theirs with the thread.
     pub drafts: WindowDrafts = WindowDrafts {}
     /// Set while an input method composes. A receipt must not move the editor then.
     pub composing: bool = false
     /// Ask a person to confirm each approval in a sheet before it is sent.
     pub reviews_decisions: bool = false
-    pub notice: Option<WindowNotice> = .None
+    pub notice: Option<model.workspace.WindowNotice> = .None
     /// The message for a new conversation, and those of the projects not shown.
-    priv fresh: Draft = Draft {}
-    priv inactive: Map<str, Draft> = Map.new()
+    priv fresh: model.conversation.Draft = model.conversation.Draft {}
+    priv inactive: Map<str, model.conversation.Draft> = Map.new()
     /// The run that may still change each conversation.
     priv runs: Map<str, u64> = Map.new()
     priv pending: Option<Pending> = .None
@@ -66,7 +66,7 @@ pub enum Action {
     /// The text of the open draft.
     Write(str)
     /// The files of the open draft, from `accept`.
-    Files(Vec<Attachment>)
+    Files(Vec<model.conversation.Attachment>)
     NewThread
     /// A new conversation in this project.
     New(str)
@@ -76,32 +76,32 @@ pub enum Action {
     AddAccount
     Organize(ThreadOrganization)
     /// How every window of this workspace groups its sidebar. A sample's sidebar decides alone.
-    GroupBy(SidebarGrouping)
-    Location(Location)
+    GroupBy(model.workspace.SidebarGrouping)
+    Location(model.conversation.Location)
     Branch(str)
-    Host(Host)
+    Host(model.accounts.Host)
     Account(str)
     Model(str)
-    Access(Access)
+    Access(model.conversation.Access)
     /// Connects or disconnects a sample account on a host.
-    Connection { account: str, host: Host, enabled: bool }
+    Connection { account: str, host: model.accounts.Host, enabled: bool }
     Send
     Stop
     /// Sends the unconfirmed message again, exactly as it was.
     RetryPending
     /// Runs a failed turn again.
     Retry(str)
-    Respond { thread: str, approval: Approval, allow: bool }
+    Respond { thread: str, approval: model.conversation.Approval, allow: bool }
     /// One answer for each field, or none to let the turn go on without them.
-    Answer { thread: str, question: Question, answers: Vec<str> }
+    Answer { thread: str, question: model.conversation.Question, answers: Vec<str> }
     RetrySave
 
     /// Answers `Run`, once for each event.
-    Receive { thread: str, run: u64, event: Event }
+    Receive { thread: str, run: u64, event: model.conversation.Event }
     /// Answers `Confirm`.
     Confirmed { ticket: u64, accepted: bool }
     /// Answers `Request`.
-    Reply { ticket: u64, result: Result<ConversationReceipt, ConversationFailure> }
+    Reply { ticket: u64, result: Result<model.workspace.ConversationReceipt, model.workspace.ConversationFailure> }
     /// Answers `SaveSoon`.
     SaveDue { revision: u64 }
     /// Answers `Save`.
@@ -115,36 +115,41 @@ pub enum Effect {
     /// Only the end of this transcript changed.
     Output { thread: str }
     /// Play the turn and report each event with `Receive`. Stop when `app.is_running(thread, run)` says no.
-    Run(Turn)
+    Run(model.conversation.Turn)
     /// Ask the workspace for another snapshot.
-    Send(WindowIntent)
+    Send(model.workspace.WindowIntent)
     /// Show the review sheet, then report `Confirmed`.
-    Confirm { ticket: u64, approval: Approval, allow: bool }
+    Confirm { ticket: u64, approval: model.conversation.Approval, allow: bool }
     /// Send this to the server, then report `Reply`.
-    Request { ticket: u64, request: ConversationRequest }
+    Request { ticket: u64, request: model.workspace.ConversationRequest }
     /// Wait 250 ms, then report `SaveDue`.
     SaveSoon { revision: u64 }
     /// Write the drafts, and with `flush` wait for the disk. Then report `Saved`.
-    Save { window: SavedWindow, flush: bool }
+    Save { window: model.workspace.SavedWindow, flush: bool }
 }
 
 /// A window that keeps its conversations to itself.
 pub fn App.alone(
-    move threads: Vec<Conversation>, move accounts: Vec<Account>, move projects: Vec<ProjectBranches>
+    move threads: Vec<model.conversation.Conversation>, move accounts: Vec<model.accounts.Account>
+    move projects: Vec<ProjectBranches>
 ) -> App {
     let names = [p.project.clone() for p in projects]
     App { project: names[0].clone(), projects: names, project_branches: projects, accounts, threads }
 }
 
 pub fn App.index(app: App, id: str) -> Option<u64> { app.threads.find_index { t => t.id == id } }
-pub fn App.thread(app: App, id: str) -> Option<view Conversation> {
+pub fn App.thread(app: App, id: str) -> Option<view model.conversation.Conversation> {
     if app.index(id) is .Some(i) { app.threads.get_view(i) } else { .None }
 }
-pub fn App.current(app: App) -> Option<view Conversation> { app.thread(app.selected) }
-pub fn App.phase(app: App) -> Phase { if app.current() is .Some(c) { c.phase.clone() } else { .Idle } }
-pub fn App.draft(app: App) -> Draft { if app.current() is .Some(c) { c.draft.clone() } else { app.fresh.clone() } }
+pub fn App.current(app: App) -> Option<view model.conversation.Conversation> { app.thread(app.selected) }
+pub fn App.phase(app: App) -> model.conversation.Phase {
+    if app.current() is .Some(c) { c.phase.clone() } else { .Idle }
+}
+pub fn App.draft(app: App) -> model.conversation.Draft {
+    if app.current() is .Some(c) { c.draft.clone() } else { app.fresh.clone() }
+}
 
-pub fn App.account(app: App) -> Option<Account> {
+pub fn App.account(app: App) -> Option<model.accounts.Account> {
     let id = app.draft().identity.account_id
     app.accounts.find({ a => a.id == id })
 }
@@ -175,14 +180,16 @@ pub fn App.browsing(app: App) -> bool {
 pub fn App.can_choose_access(app: App) -> bool {
     if app.connected { app.state.can_choose_access() } else { app.has_project() && !app.browsing() }
 }
-pub fn App.access_options(app: App) -> Vec<Access> {
-    if !app.connected { return Access.all() }
+pub fn App.access_options(app: App) -> Vec<model.conversation.Access> {
+    if !app.connected { return model.conversation.Access.all() }
     if app.state.project_id.is_empty() { return [.None] }
-    if app.state.can_request_approval { Access.all() } else { [.None, .ReadOnly] }
+    if app.state.can_request_approval { model.conversation.Access.all() } else { [.None, .ReadOnly] }
 }
 pub fn App.can_choose_location(app: App) -> bool {
     // A sample can preview a branch without access to the project.
-    app.selected.is_empty() && app.can_choose_access() && (!app.connected || app.draft().access != Access.None)
+    app.selected.is_empty() && app.can_choose_access() && (
+        !app.connected || app.draft().access != model.conversation.Access.None
+    )
 }
 
 /// Whether the draft's account can answer from its host.
@@ -198,7 +205,8 @@ pub fn App.available(app: App) -> bool {
 pub fn App.busy(app: App) -> bool { app.pending is .Some(_) }
 
 pub fn App.can_send(app: App, text: str) -> bool {
-    if app.browsing() || app.busy() || !app.phase().can_send() || !has_message(text) || !app.permits(app.draft()) {
+    if app.browsing() || app.busy() || !app.phase().can_send() || !model.words.has_message(text)
+        || !app.permits(app.draft()) {
         return false
     }
     if app.connected { !app.state.locked && app.state.can_send } else { app.available() }
@@ -224,9 +232,11 @@ pub fn App.is_running(app: App, thread: str, run: u64) -> bool {
     app.runs.get_view(thread) is .Some(latest) && latest == run
 }
 
-pub fn App.permits(app: App, draft: Draft) -> bool { draft.input().is_allowed(!app.selected.is_empty(), app.grant()) }
-fn App.grant(app: App) -> Grant {
-    Grant { project: app.has_project(), approvals: !app.connected || app.state.can_request_approval }
+pub fn App.permits(app: App, draft: model.conversation.Draft) -> bool {
+    draft.input().is_allowed(!app.selected.is_empty(), app.grant())
+}
+fn App.grant(app: App) -> model.conversation.Grant {
+    model.conversation.Grant { project: app.has_project(), approvals: !app.connected || app.state.can_request_approval }
 }
 
 /// Whether the open draft can have files. They belong to a project, and only a sample keeps them so far.

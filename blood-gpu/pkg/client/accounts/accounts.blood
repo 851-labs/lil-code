@@ -19,7 +19,7 @@ priv const BUTTON: f32 = 100.0
 priv const STATE: f32 = 124.0
 
 pub enum Msg {
-    Host(model.Host)
+    Host(model.accounts.Host)
     Connect { account: str, on: bool }
     Access(client.access.Msg)
     Tip(kit.TipMsg)
@@ -28,25 +28,25 @@ pub enum Msg {
 pub enum Out {
     Nothing
     /// Connect or disconnect an account.
-    Do(model.Action)
+    Do(model.window.Action)
     /// Show the server of this Mac, with `access.perform(.Replace(report))`.
-    Host(model.Host)
+    Host(model.accounts.Host)
     /// Ask the server. `access.perform` takes the answer.
-    Access(model.AccessEffect)
+    Access(model.server.AccessEffect)
 }
 
 pub struct Accounts {
-    pub host: model.Host
+    pub host: model.accounts.Host
     pub access: client.access.Access
     tips: kit.Tips = kit.Tips {}
 }
 /// Opens on the Mac that `report` is about.
-pub fn Accounts.new(report: model.ServerReport) -> Accounts {
+pub fn Accounts.new(report: model.server.ServerReport) -> Accounts {
     Accounts { host: report.host, access: client.access.Access.new(report) }
 }
 
 /// Shows the connections of another Mac.
-pub fn Accounts.show(mut a: Accounts, host: model.Host) -> Out {
+pub fn Accounts.show(mut a: Accounts, host: model.accounts.Host) -> Out {
     a.host = host
     if a.access.state.report.host == host { .Nothing } else { .Host(host) }
 }
@@ -69,7 +69,7 @@ pub fn Accounts.on(mut a: Accounts, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Ou
 }
 
 /// Draws the view `w` wide in the open stack.
-pub fn Accounts.draw(a: Accounts, app: model.App, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
+pub fn Accounts.draw(a: Accounts, app: model.window.App, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
     let pad = ui.Insets { left: EDGE, top: TOP, right: EDGE }
     v.col("page", ui.Box { w: .Fixed(w), h: .Hug, gap: GAP, pad }) { mut v =>
         a.head(p, mut v)
@@ -89,7 +89,7 @@ pub fn Accounts.draw(a: Accounts, app: model.App, p: kit.Palette, w: f32, mut v:
 }
 /// The title, and which Mac the connections are of.
 priv fn Accounts.head(a: Accounts, p: kit.Palette, mut v: ui.View<Msg>) {
-    let macs = model.Host.all()
+    let macs = model.accounts.Host.all()
     let titles: Vec<kit.Segment> = [kit.Segment { title: h.name() } for h in macs]
     let chosen = [macs.find_index({ h => h == a.host }) ?? 0]
     let pad = ui.Insets { left: kit.SPACE_S + kit.CELL, right: kit.SPACE_S }
@@ -101,7 +101,7 @@ priv fn Accounts.head(a: Accounts, p: kit.Palette, mut v: ui.View<Msg>) {
 }
 
 /// One account, its state on the chosen Mac and the button that changes it.
-priv fn Accounts.row(a: Accounts, account: model.Account, p: kit.Palette, mut v: ui.View<Msg>) {
+priv fn Accounts.row(a: Accounts, account: model.accounts.Account, p: kit.Palette, mut v: ui.View<Msg>) {
     let connected = account.connected.find_index({ h => h == a.host }) is .Some(_)
     v.row("line", ui.Box { h: .Fill, gap: 10.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
         client.chrome.symbol(mut v, "symbol", .PersonCropCircleFill, 36.0, 28.0, p.secondary)

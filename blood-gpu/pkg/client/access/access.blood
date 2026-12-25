@@ -21,14 +21,16 @@ pub enum Msg {
 pub enum Out {
     Nothing
     /// Ask the server, or drop what was asked. `perform` takes the answer.
-    Do(model.AccessEffect)
+    Do(model.server.AccessEffect)
 }
 
 pub struct Access {
-    pub state: model.AccessState
+    pub state: model.server.AccessState
     tips: kit.Tips = kit.Tips {}
 }
-pub fn Access.new(report: model.ServerReport) -> Access { Access { state: model.AccessState.new(report) } }
+pub fn Access.new(report: model.server.ServerReport) -> Access {
+    Access { state: model.server.AccessState.new(report) }
+}
 
 pub fn Access.on(mut a: Access, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
     match move msg {
@@ -43,7 +45,7 @@ pub fn Access.on(mut a: Access, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
     .Nothing
 }
 /// Takes an answer, or shows another server. An answer that comes for the one before no longer counts.
-pub fn Access.perform(mut a: Access, move action: model.AccessAction) -> Out {
+pub fn Access.perform(mut a: Access, move action: model.server.AccessAction) -> Out {
     if a.state.perform(move action) is .Some(effect) { .Do(effect) } else { .Nothing }
 }
 
@@ -62,10 +64,10 @@ fn Access.title(a: Access) -> str {
 }
 fn Access.host(a: Access) -> str {
     let r = a.state.report
-    if r.connection == model.ServerConnection.Ready { "${r.host.name()} · API v${r.api}" } else { r.host.name() }
+    if r.connection == model.server.ServerConnection.Ready { "${r.host.name()} · API v${r.api}" } else { r.host.name() }
 }
 /// What the server asks, or how the answer to it is coming along.
-fn Access.proposal(a: Access, approval: model.Approval) -> str {
+fn Access.proposal(a: Access, approval: model.conversation.Approval) -> str {
     if a.state.pending is .Some(.Decide { allow, .. }) { return if allow { "Allowing once…" } else { "Denying…" } }
     approval.action.clone()
 }
@@ -128,7 +130,7 @@ priv const BUTTON: f32 = 30.0
 priv const WORDS: f32 = 15.0 + kit.CELL
 
 /// The request, with both answers.
-priv fn Access.request(a: Access, asked: model.Approval, p: kit.Palette, mut v: ui.View<Msg>) {
+priv fn Access.request(a: Access, asked: model.conversation.Approval, p: kit.Palette, mut v: ui.View<Msg>) {
     let use = kit.Use { enabled: a.state.report.can_decide() && a.state.pending is .None }
     let pad = ui.Insets { left: WORDS, top: 11.0, right: kit.SPACE_M, bottom: 14.0 }
     v.row("request", ui.Box { h: .Hug, gap: 3.0, align: .Center, pad }) { mut v =>

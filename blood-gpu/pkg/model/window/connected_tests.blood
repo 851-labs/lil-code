@@ -1,36 +1,38 @@
-namespace model
+namespace model.window
 
 test "the newer of two titles wins, and pinning hides the section" {
-    let state = directory_state(.None)
+    let state = model.workspace.directory_state(.None)
     state.threads[1].title = "From the row"
     state.threads[1].updated_at = 5
     state.threads[2].title = "Older row"
     let app = App.connect(state.clone(), WindowDrafts {})
     let .Some(first) = app.thread("t1") else { fail NotFound {} }
     assert first.title == "From the row" && first.pinned && first.section_id == "" && first.pinned_position == Option.Some(1)
-    state.directory = .Some(ConversationDirectory {
-        pinned: [], entries: [DirectoryEntry { title: "From the list", updated_at: 6, ..entry_of(state, "t1") }]
+    state.directory = .Some(model.workspace.ConversationDirectory {
+        pinned: [], entries: [model.conversation.DirectoryEntry { title: "From the list", updated_at: 6, ..entry_of(state, "t1") }]
         ..directory_of(state)
     })
     let _ = app.apply(state)
     let .Some(first) = app.thread("t1") else { fail NotFound {} }
     assert first.title == "From the list" && first.section_id == "a" && first.section_position == Option.Some(1)
 }
-priv fn directory_of(s: ConnectedState) -> ConversationDirectory {
-    s.directory.clone() ?? ConversationDirectory { device_id: "", reader_id: "" }
+priv fn directory_of(s: model.workspace.ConnectedState) -> model.workspace.ConversationDirectory {
+    s.directory.clone() ?? model.workspace.ConversationDirectory { device_id: "", reader_id: "" }
 }
-priv fn entry_of(s: ConnectedState, id: str) -> DirectoryEntry {
+priv fn entry_of(s: model.workspace.ConnectedState, id: str) -> model.conversation.DirectoryEntry {
     if directory_of(s).entry(id) is .Some(e) {
         e.to_owned()
     } else {
-        DirectoryEntry { id: "", owner_id: "", host: "", project: "", provider: .Other(""), title: "" }
+        model.conversation.DirectoryEntry {
+            id: "", owner_id: "", host: "", project: "", provider: .Other(""), title: ""
+        }
     }
 }
 
 test "a snapshot keeps the window's own text and selection" {
     let state = page("")
-    state.threads = [ConversationRow { id: "one", title: "One", model: "Fast" }]
-    let app = App.connect(state.clone(), WindowDrafts.new(SavedWindow { selected: "one" }, false))
+    state.threads = [model.workspace.ConversationRow { id: "one", title: "One", model: "Fast" }]
+    let app = App.connect(state.clone(), WindowDrafts.new(model.workspace.SavedWindow { selected: "one" }, false))
     let _ = app.perform(.Write("Unsent"))
     state.selected = ""
     state.threads[0].messages = [.Notice { id: "n", text: "Stopped" }]
@@ -47,6 +49,6 @@ test "while an account is checked, only the text of a new message changes" {
     let app = App.connect(state.clone(), WindowDrafts.new(typed("Hi"), false))
     let _ = app.perform(.Write("Hi there"))
     assert app.draft().text == "Hi there" && app.perform(.Access(.ReadOnly)).is_empty() && app.perform(.Send).is_empty()
-    let _ = app.apply(ConnectedState { connecting_to: .None, ..state })
+    let _ = app.apply(model.workspace.ConnectedState { connecting_to: .None, ..state })
     assert app.perform(.Write("Lost")).is_empty() && app.draft().text == "Hi there"
 }

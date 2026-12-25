@@ -1,7 +1,7 @@
 /// Settings, Accounts: how to connect a subscription or a separately billed API account.
 /// The form only asks. Whoever holds it runs the tools and answers with `Setup.perform`.
 ///
-///     let s = Setup.new(model.AccountSetup.new(tools, .None))
+///     let s = Setup.new(model.accounts.AccountSetup.new(tools, .None))
 ///     match s.on(msg, mut cmds) { .Do(effect) => .., .Pick(provider) => .., .Stop => .., .Nothing => () }
 ///     for words in move s.take_words() { .. }      // for VoiceOver
 ///     s.draw(kit.palette(false), SETUP, mut v)
@@ -11,7 +11,7 @@ namespace client.accounts
 pub const SETUP: ui.Size = ui.Size { w: 500.0, h: 500.0 }
 
 pub enum SetupMsg {
-    Do(model.SetupAction)
+    Do(model.accounts.SetupAction)
     Method(u64)
     /// Choose… asks for a tool by its file.
     Pick
@@ -28,14 +28,14 @@ pub enum SetupMsg {
 /// What the owner has to do about a message.
 pub enum SetupOut {
     Nothing
-    Do(model.SetupEffect)
-    Pick(model.LocalProvider)
+    Do(model.accounts.SetupEffect)
+    Pick(model.accounts.LocalProvider)
     /// Ask whether to stop the local server.
     Stop
 }
 
 pub struct Setup {
-    pub state: model.AccountSetup
+    pub state: model.accounts.AccountSetup
     command: ui.TextField = ui.TextField {}
     copied: bool = false
     /// The last status that VoiceOver heard about.
@@ -45,7 +45,7 @@ pub struct Setup {
     tips: kit.Tips = kit.Tips {}
 }
 
-pub fn Setup.new(move state: model.AccountSetup) -> Setup {
+pub fn Setup.new(move state: model.accounts.AccountSetup) -> Setup {
     let s = Setup { said: state.status_message(), state: move state }
     s.follow()
     s
@@ -58,7 +58,7 @@ priv fn Setup.follow(mut s: Setup) {
 }
 
 /// Changes the state, for the form or for its owner.
-pub fn Setup.perform(mut s: Setup, move action: model.SetupAction) -> SetupOut {
+pub fn Setup.perform(mut s: Setup, move action: model.accounts.SetupAction) -> SetupOut {
     let offered = if s.state.needs_sign_in() { s.state.login_command() } else { "" }
     let effect = s.state.perform(move action)
     s.changed(offered)
@@ -66,7 +66,7 @@ pub fn Setup.perform(mut s: Setup, move action: model.SetupAction) -> SetupOut {
 }
 /// The browser's sign-in ended.
 pub fn Setup.finish_sign_in(
-    mut s: Setup, move result: model.SignInResult, move choice: model.AccountChoice
+    mut s: Setup, move result: model.accounts.SignInResult, move choice: model.accounts.AccountChoice
 ) -> SetupOut {
     let effect = s.state.finish_sign_in(move result, move choice)
     s.changed(s.state.login_command())
@@ -89,7 +89,7 @@ pub fn Setup.on(mut s: Setup, move msg: SetupMsg, mut cmds: ui.Cmds<SetupMsg>) -
     match move msg {
         .Do(action) => return s.perform(move action)
         .Method(i) => {
-            let all = model.SetupMethod.all()
+            let all = model.accounts.SetupMethod.all()
             if i < all.len() { return s.perform(all[i].action()) }
         }
         .Pick => return .Pick(s.state.provider)
@@ -108,7 +108,7 @@ pub fn Setup.on(mut s: Setup, move msg: SetupMsg, mut cmds: ui.Cmds<SetupMsg>) -
 }
 
 /// The API accounts by name. Two that share one also show their ids.
-priv fn Setup.account_title(s: Setup, account: model.LocalKeyAccount) -> str {
+priv fn Setup.account_title(s: Setup, account: model.accounts.LocalKeyAccount) -> str {
     let same = [a.id.clone() for a in s.state.accounts if a.name == account.name]
     if same.len() == 1 { account.name.clone() } else { "${account.name} (${account.id})" }
 }

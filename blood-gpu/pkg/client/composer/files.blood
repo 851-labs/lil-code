@@ -2,7 +2,7 @@
 namespace client.composer
 
 /// Adds what fits to the open draft, and says why the rest stays out.
-fn Composer.attach(mut c: Composer, app: model.App, items: Vec<ui.Parcel>) -> Out {
+fn Composer.attach(mut c: Composer, app: model.window.App, items: Vec<ui.Parcel>) -> Out {
     for i in items { if i.source.starts_with("held:") { c.held.push(i.source.clone()) } }
     if !app.takes_files() {
         c.refused = if app.connected {
@@ -14,14 +14,14 @@ fn Composer.attach(mut c: Composer, app: model.App, items: Vec<ui.Parcel>) -> Ou
         }
         return .Nothing
     }
-    let accepted = model.accept(app.draft().files, [offered(i) for i in items])
+    let accepted = model.conversation.accept(app.draft().files, [offered(i) for i in items])
     c.refused = accepted.problem.clone()
     if accepted.files.len() == app.draft().files.len() { return .Nothing }
     .Do(.Files(accepted.files.clone()))
 }
 
-priv fn offered(i: ui.Parcel) -> model.Offered {
-    let kind: model.AttachmentKind = match i.kind {
+priv fn offered(i: ui.Parcel) -> model.conversation.Offered {
+    let kind: model.conversation.AttachmentKind = match i.kind {
         .Folder => return .Folder
         .Other => return .Unsupported(i.name.clone())
         .Image => .Image
@@ -30,13 +30,13 @@ priv fn offered(i: ui.Parcel) -> model.Offered {
     match i.state {
         .TooLarge => .TooLarge(i.name.clone())
         .Unreadable | .Listed => .Unreadable(i.name.clone())
-        .Ready => .File(model.Attachment {
+        .Ready => .File(model.conversation.Attachment {
             kind, source: i.source.clone(), name: i.name.clone(), bytes: i.bytes, width: i.width, height: i.height
         })
     }
 }
 
-priv fn parcel_of(f: model.Attachment) -> ui.Parcel {
+priv fn parcel_of(f: model.conversation.Attachment) -> ui.Parcel {
     ui.Parcel {
         kind: match f.kind { .Image => .Image, .Text => .Text }
         source: f.source.clone(), name: f.name.clone(), bytes: f.bytes, width: f.width, height: f.height
@@ -44,13 +44,13 @@ priv fn parcel_of(f: model.Attachment) -> ui.Parcel {
 }
 
 /// Forgets the pictures that were refused, removed or sent.
-fn Composer.give_back(mut c: Composer, app: model.App, mut cmds: ui.Cmds<Msg>) {
+fn Composer.give_back(mut c: Composer, app: model.window.App, mut cmds: ui.Cmds<Msg>) {
     let kept: Vec<str> = []
     for source in c.held { if app.holds(source) { kept.push(source.clone()) } else { cmds.release_parcel(source) } }
     c.held = move kept
 }
 
-fn Composer.notice(c: Composer, app: model.App) -> Option<kit.composer.Notice> {
+fn Composer.notice(c: Composer, app: model.window.App) -> Option<kit.composer.Notice> {
     if !c.refused.is_empty() { return .Some(kit.composer.Notice { title: c.refused.clone() }) }
     let .Some(n) = composer_notice(app) else { return .None }
     .Some(kit.composer.Notice { title: n.title, inline: n.inline, action: n.action.is_some() })

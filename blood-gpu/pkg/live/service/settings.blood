@@ -81,7 +81,9 @@ priv fn LocalSettings.is_valid(s: LocalSettings) -> bool {
     for a in s.accounts {
         // A provider's own program has one sign-in.
         let same = if a.key { a.id.text.clone() } else { a.provider.clone() }
-        if a.id.is_empty() || model.LocalProvider.find(a.provider) is .None || seen.contains(same) { return false }
+        if a.id.is_empty() || model.accounts.LocalProvider.find(a.provider) is .None || seen.contains(same) {
+            return false
+        }
         seen.push(same)
     }
     !s.device.is_empty()
@@ -100,7 +102,7 @@ fn LocalSettings.remember_project(mut s: LocalSettings, project: SavedProject) {
 fn LocalSettings.remember_account(
     mut s: LocalSettings
     id: live.AccountId
-    choice: model.AccountChoice
+    choice: model.accounts.AccountChoice
 ) fails { Failure } {
     let next = SavedAccount {
         id: id.clone(), provider: choice.provider.id(), key: !choice.is_subscription(), model: choice.model.clone()
@@ -113,31 +115,31 @@ fn LocalSettings.remember_account(
     s.accounts.insert(0, next) ?? ()
     s.use_tools(choice.tools)
 }
-fn LocalSettings.use_tools(mut s: LocalSettings, tools: Vec<model.ToolPath>) {
+fn LocalSettings.use_tools(mut s: LocalSettings, tools: Vec<model.accounts.ToolPath>) {
     s.tools = [SavedTool { provider: t.provider.id(), path: t.path.clone() } for t in tools]
 }
 /// The newest connection as a choice in Settings.
-fn LocalSettings.choice(s: LocalSettings, tools: Vec<model.ToolPath>) -> Option<model.AccountChoice> {
+fn LocalSettings.choice(s: LocalSettings, tools: Vec<model.accounts.ToolPath>) -> Option<model.accounts.AccountChoice> {
     let saved = s.accounts.get_cloned(0) ?? return .None
-    let provider = model.LocalProvider.find(saved.provider) ?? return .None
-    let choice = model.AccountChoice {
-        provider, executable: model.tool_path(tools, provider), tools: tools.clone()
+    let provider = model.accounts.LocalProvider.find(saved.provider) ?? return .None
+    let choice = model.accounts.AccountChoice {
+        provider, executable: model.accounts.tool_path(tools, provider), tools: tools.clone()
         key_account_id: if saved.key { saved.id.text.clone() } else { "" }, model: saved.model.clone()
     }
     if choice.is_valid() { .Some(choice) } else { .None }
 }
 
-fn LocalFiles.detect(f: LocalFiles) -> Vec<model.ToolPath> needs { std.sys.Fs } {
+fn LocalFiles.detect(f: LocalFiles) -> Vec<model.accounts.ToolPath> needs { std.sys.Fs } {
     if f.search is .Some(s) { s.detect() } else { [] }
 }
 /// The programs in use: exactly the ones of the last connection, or everything that is found. A
 /// server that started with one more would be in the way of that connection.
-fn LocalFiles.tools(f: LocalFiles) -> Vec<model.ToolPath> needs { std.sys.Fs } {
+fn LocalFiles.tools(f: LocalFiles) -> Vec<model.accounts.ToolPath> needs { std.sys.Fs } {
     let saved = if (try f.settings()) is .Ok(.Some(s)) { s.tools.clone() } else { [] }
-    let tools: Vec<model.ToolPath> = []
+    let tools: Vec<model.accounts.ToolPath> = []
     for tool in saved {
-        let Option.Some(provider) = model.LocalProvider.find(tool.provider) else { continue }
-        if is_native_tool(tool.path) { tools.push(model.ToolPath { provider, path: tool.path.clone() }) }
+        let Option.Some(provider) = model.accounts.LocalProvider.find(tool.provider) else { continue }
+        if is_native_tool(tool.path) { tools.push(model.accounts.ToolPath { provider, path: tool.path.clone() }) }
     }
     if tools.is_empty() { f.detect() } else { tools }
 }

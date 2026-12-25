@@ -19,7 +19,7 @@ pub struct State {
 }
 
 pub fn start(variant: u64) -> State {
-    let work = client.workspace.Workspace.of(model.App.sample(model.MockClient {}))
+    let work = client.workspace.Workspace.of(model.window.App.sample(model.samples.MockClient {}))
     let server = client.samples.Server.on_host(work.app.draft().identity.host)
     let glass = pixelbook.NATIVE + variant.to_u32() * client.settings.PANES
     let settings = client.settings.Settings.new(server.report(), glass)

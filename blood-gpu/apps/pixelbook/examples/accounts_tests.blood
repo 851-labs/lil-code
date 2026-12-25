@@ -1,6 +1,6 @@
 namespace pixelbook
 
-fn Desk.set_up(mut d: Desk, move action: model.SetupAction) {
+fn Desk.set_up(mut d: Desk, move action: model.accounts.SetupAction) {
     d.say(.Section(d.s.page.id, 3, .Live(0, .Accounts(.Setup(.Form(.Do(move action)))))))
     d.wait(100)
 }

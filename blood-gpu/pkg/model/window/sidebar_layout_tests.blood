@@ -1,4 +1,4 @@
-namespace model
+namespace model.window
 
 /// One word per row: a group's title, or a conversation's.
 fn row_titles(l: SidebarLayout, app: App) -> Vec<str> { [r.title.clone() for r in l.rows(app, false)] }
@@ -50,7 +50,10 @@ test "pinned and archived conversations keep their place in a section" {
     let app = sample()
     let l = SidebarLayout {}
     let ids = [app.threads[i].id.clone() for i in [3u64, 4, 6]]
-    assert organize(mut app, .Create { section: ThreadSection { id: "a", name: "Roadmap" }, moving: ids[0].clone() })
+    assert organize(
+        mut app
+        .Create { section: model.workspace.ThreadSection { id: "a", name: "Roadmap" }, moving: ids[0].clone() }
+    )
     assert organize(mut app, .Move { thread: ids[1].clone(), section: "a", before: "" })
     assert section_order(l, app) == [ids[0].clone(), ids[1].clone()]
     assert organize(mut app, .Pin { thread: ids[0].clone(), pinned: true })
@@ -77,21 +80,21 @@ fn section_order(l: SidebarLayout, app: App) -> Vec<str> {
 }
 
 test "folders with the same name show where they are" {
-    let state = ConnectedState { projects: [
-        Project { id: "one", name: "Notes", path: "/Personal/Clients/Notes" }
-        Project { id: "two", name: "Notes", path: "/Work/Clients/Notes" }
+    let state = model.workspace.ConnectedState { projects: [
+        model.workspace.Project { id: "one", name: "Notes", path: "/Personal/Clients/Notes" }
+        model.workspace.Project { id: "two", name: "Notes", path: "/Work/Clients/Notes" }
     ] }
     let app = App { connected: true, state, threads: [entry_in("a", "one"), entry_in("b", "two"), entry_in("c", "")] }
     let titles = row_titles(SidebarLayout { grouping: .Project, ..SidebarLayout.connected() }, app)
     assert titles.contains("Notes · Personal/Clients") && titles.contains("Notes · Work/Clients")
 }
-fn entry_in(id: str, project: str) -> Conversation {
+fn entry_in(id: str, project: str) -> model.conversation.Conversation {
     let name = if project.is_empty() { "No Project" } else { "Notes" }
-    let entry = DirectoryEntry {
+    let entry = model.conversation.DirectoryEntry {
         id: id.clone(), owner_id: "mac", host: "This Mac", project_id: project.clone(), project: name.clone()
         provider: .Tool(.Codex), title: id.clone()
     }
-    Conversation { id: id.clone(), project: name, title: id.clone(), directory_entry: .Some(entry) }
+    model.conversation.Conversation { id: id.clone(), project: name, title: id.clone(), directory_entry: .Some(entry) }
 }
 
 test "an item survives its key" {

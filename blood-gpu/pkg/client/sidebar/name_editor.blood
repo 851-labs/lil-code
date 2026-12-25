@@ -26,31 +26,31 @@ priv const PANEL_H: f32 = 126.0
 priv const EDGE: f32 = 14.0
 
 /// The name that would be kept, or nothing if it's no good.
-priv fn NameEditor.valid(e: NameEditor, app: model.App) -> Option<str> {
+priv fn NameEditor.valid(e: NameEditor, app: model.window.App) -> Option<str> {
     match e.what {
         .Section { rename, moving } => {
             if !rename.is_empty() && app.section_index(rename) is .None { return .None }
             if !moving.is_empty() && !(app.thread(moving) is .Some(t) && !t.archived) { return .None }
-            model.valid_section_name(e.field.value, app.sections, rename)
+            model.workspace.valid_section_name(e.field.value, app.sections, rename)
         }
-        .Thread(id) => if app.thread(id) is .Some(_) { model.cleaned(e.field.value, 200) } else { .None }
+        .Thread(id) => if app.thread(id) is .Some(_) { model.words.cleaned(e.field.value, 200) } else { .None }
     }
 }
-priv fn NameEditor.accepts(e: NameEditor, app: model.App) -> Option<str> {
+priv fn NameEditor.accepts(e: NameEditor, app: model.window.App) -> Option<str> {
     if e.valid(app) is .Some(name) && name != e.current { .Some(name) } else { .None }
 }
-fn NameEditor.hint(e: NameEditor, app: model.App) -> str {
+fn NameEditor.hint(e: NameEditor, app: model.window.App) -> str {
     if e.field.value.is_empty() || e.valid(app) is .Some(_) { "" }
-    else if model.cleaned(e.field.value, 120) is .None { "Choose a shorter, single-line name." } else {
+    else if model.words.cleaned(e.field.value, 120) is .None { "Choose a shorter, single-line name." } else {
         "Choose a unique section name."
     }
 }
 
-fn Sidebar.name_section(mut s: Sidebar, rename: str, moving: str, app: model.App, now: u64) {
+fn Sidebar.name_section(mut s: Sidebar, rename: str, moving: str, app: model.window.App, now: u64) {
     let current = if app.section_index(rename) is .Some(i) { app.sections[i].name.clone() } else { "" }
     if !rename.is_empty() && current.is_empty() { return }
     let row = if !rename.is_empty() {
-        model.SidebarItem.Group(.Custom(rename.clone())).key()
+        model.window.SidebarItem.Group(.Custom(rename.clone())).key()
     } else if !moving.is_empty() {
         thread_key(moving)
     } else {
@@ -60,7 +60,7 @@ fn Sidebar.name_section(mut s: Sidebar, rename: str, moving: str, app: model.App
     let what: Named = .Section { rename: rename.clone(), moving: moving.clone() }
     s.edit_name(Naming { what, title, label: "Section name", current, row }, app, now)
 }
-fn Sidebar.name_thread(mut s: Sidebar, id: str, app: model.App, now: u64) {
+fn Sidebar.name_thread(mut s: Sidebar, id: str, app: model.window.App, now: u64) {
     let title = if app.thread(id) is .Some(t) { t.title.clone() } else { return }
     let n = Naming {
         what: .Thread(id.clone()), title: "Rename Thread", label: "Thread name", current: title, row: thread_key(id)
@@ -69,7 +69,7 @@ fn Sidebar.name_thread(mut s: Sidebar, id: str, app: model.App, now: u64) {
 }
 /// What gets a name, at the row with the key `row`.
 priv struct Naming { what: Named, title: str, label: str, current: str, row: str }
-priv fn Sidebar.edit_name(mut s: Sidebar, move n: Naming, app: model.App, now: u64) {
+priv fn Sidebar.edit_name(mut s: Sidebar, move n: Naming, app: model.window.App, now: u64) {
     if !can_organize(app) { return }
     let Naming { what, title, label, current, row } = move n
     let field = ui.TextField {}
@@ -86,7 +86,7 @@ priv fn Sidebar.edit_name(mut s: Sidebar, move n: Naming, app: model.App, now: u
     })
 }
 
-fn Sidebar.on_name(mut s: Sidebar, move m: NameMsg, app: model.App, mut cmds: ui.Cmds<Msg>) -> Out {
+fn Sidebar.on_name(mut s: Sidebar, move m: NameMsg, app: model.window.App, mut cmds: ui.Cmds<Msg>) -> Out {
     let .Some(e) = std.mem.replace(mut s.name, .None) else { return .Nothing }
     // The keyboard goes back to who had it.
     let keyboard: Keyboard = if e.listed { .List } else { .Composer }
@@ -128,7 +128,7 @@ fn Sidebar.on_name(mut s: Sidebar, move m: NameMsg, app: model.App, mut cmds: ui
     }
 }
 
-fn Sidebar.draw_name(s: Sidebar, app: model.App, p: kit.Palette, h: f32, mut v: ui.View<Msg>) {
+fn Sidebar.draw_name(s: Sidebar, app: model.window.App, p: kit.Palette, h: f32, mut v: ui.View<Msg>) {
     let .Some(e) = s.name else { return }
     let below = e.y + e.row + 4.0
     // Above the row only when there is no room below, and more above.
@@ -153,7 +153,7 @@ fn Sidebar.draw_name(s: Sidebar, app: model.App, p: kit.Palette, h: f32, mut v: 
     }
 }
 
-priv fn NameEditor.panel(e: NameEditor, app: model.App, p: kit.Palette, listed: bool, mut v: ui.View<Msg>) {
+priv fn NameEditor.panel(e: NameEditor, app: model.window.App, p: kit.Palette, listed: bool, mut v: ui.View<Msg>) {
     let ready = e.accepts(app) is .Some(_)
     let hint = e.hint(app)
     let pad = ui.Insets { left: EDGE, top: 10.5, right: EDGE, bottom: EDGE }

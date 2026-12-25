@@ -12,11 +12,12 @@ test "programs are found in the usual places without running them" {
         live.accounts.install("$root/home/.opencode/bin/opencode")?
         live.accounts.install("$root/Applications/Codex.app/Contents/Resources/codex")?
         let found = search.detect()
-        assert model.tool_path(found, .Claude) == "$root/extra/claude" && model.tool_path(found, .OpenCode).ends_with("/.opencode/bin/opencode")
-        assert model.tool_path(found, .Codex).contains("Codex.app")
+        assert model.accounts.tool_path(found, .Claude) == "$root/extra/claude"
+            && model.accounts.tool_path(found, .OpenCode).ends_with("/.opencode/bin/opencode")
+        assert model.accounts.tool_path(found, .Codex).contains("Codex.app")
         // The person's own copy wins.
         live.accounts.install("$root/home/.local/bin/codex")?
-        assert model.tool_path(search.detect(), .Codex) == "$root/home/.local/bin/codex"
+        assert model.accounts.tool_path(search.detect(), .Codex) == "$root/home/.local/bin/codex"
     }
 }
 

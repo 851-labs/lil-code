@@ -1,5 +1,5 @@
 /// Settings, Accounts. Nothing is submitted until a person chooses Connect.
-namespace model
+namespace model.accounts
 
 pub enum SetupAction {
     Back

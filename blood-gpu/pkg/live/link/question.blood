@@ -5,15 +5,15 @@ namespace live.link
 /// The turn waits, and not for an approval.
 fn live.sync.Transcript.asks(t: live.sync.Transcript) -> bool { t.thread.state() is .Waiting && t.pending.is_empty() }
 
-fn live.sync.QuestionRecord.shown(q: live.sync.QuestionRecord) -> model.Question {
-    let fields = [model.QuestionField {
+fn live.sync.QuestionRecord.shown(q: live.sync.QuestionRecord) -> model.conversation.Question {
+    let fields = [model.conversation.QuestionField {
         header: f.header.clone(), text: f.question.clone(), allows_text: f.allow_text
         options: [
-            model.QuestionOption { label: o.label.clone(), description: o.description.clone() }
+            model.conversation.QuestionOption { label: o.label.clone(), description: o.description.clone() }
             for o in f.options
         ]
     } for f in q.fields]
-    model.Question { id: q.question_id.clone(), fields }
+    model.conversation.Question { id: q.question_id.clone(), fields }
 }
 fn live.sync.QuestionRecord.belongs_to(q: live.sync.QuestionRecord, t: live.sync.ThreadRecord) -> bool {
     q.thread_id == t.thread_id && q.turn_id == t.turn_id

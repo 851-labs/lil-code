@@ -22,7 +22,7 @@ impl ui.App<PageMsg> for Page {
     }
 }
 
-fn desk(sample: model.AccessSample) -> client.testing.Desk<Page, PageMsg> {
+fn desk(sample: model.samples.AccessSample) -> client.testing.Desk<Page, PageMsg> {
     let server = client.samples.Server.of(sample)
     client.testing.Desk.open(600.0, 200.0, Page { a: Access.new(server.report()), server })
 }
@@ -64,9 +64,9 @@ test "a request can be allowed or denied once" {
 test "an answer for a server that was replaced is dropped" {
     let d = desk(.Current)
     d.click("Check again")
-    let _ = d.page.a.perform(.Replace(model.AccessSample.Older.report()))
+    let _ = d.page.a.perform(.Replace(model.samples.AccessSample.Older.report()))
     d.wait(300)
-    assert d.page.a.state.report == model.AccessSample.Older.report() && d.page.a.state.receipt.is_empty()
+    assert d.page.a.state.report == model.samples.AccessSample.Older.report() && d.page.a.state.receipt.is_empty()
 }
 
 test "a long request ends before its buttons in a narrow window" {
@@ -75,7 +75,7 @@ test "a long request ends before its buttons in a narrow window" {
     let words = "Update the snapshots of every test in the sidebar and in the settings window"
     assert a.state.report.approval is .Some(_)
     let .Some(asked) = a.state.report.approval.clone() else { return }
-    a.state.report.approval = .Some(model.Approval { action: words.clone(), ..asked })
+    a.state.report.approval = .Some(model.conversation.Approval { action: words.clone(), ..asked })
     let d = client.testing.Desk.open(360.0, 200.0, Page { a: move a, server })
     let (asks, deny, allow) = (d.place(words), d.place("Deny"), d.place("Allow once"))
     assert asks.w > 20.0 && asks.right() < deny.x && deny.right() < allow.x && allow.right() <= 360.0

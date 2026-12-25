@@ -1,4 +1,4 @@
-namespace model
+namespace model.conversation
 
 priv fn call(id: str, move kind: ToolKind) -> Entry { Entry { id: id.clone(), block: .Work(.Call(ToolCall { kind })) } }
 priv fn grouped(id: str, move kind: ToolKind, group: str) -> Entry {

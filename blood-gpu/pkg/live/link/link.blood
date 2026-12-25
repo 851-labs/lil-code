@@ -148,7 +148,7 @@ pub fn Link.arrange(l: Link, ticket: u64, move job: live.accounts.SetupJob) {
 }
 /// Starts a provider's own sign-in, which opens the browser. It ends with an `Update`. An empty
 /// `program` means the one in use.
-pub fn Link.sign_in(l: Link, ticket: u64, provider: model.LocalProvider, program: str) {
+pub fn Link.sign_in(l: Link, ticket: u64, provider: model.accounts.LocalProvider, program: str) {
     l.sign(.Start { ticket, provider, program: program.clone() })
 }
 /// Ends a sign-in. The answer still comes.
@@ -158,7 +158,7 @@ pub fn Link.load_drafts(l: Link, ticket: u64, scope: live.sync.DraftScope) {
     l.draft(.Load { ticket, scope: scope.clone() })
 }
 /// Saves one window's drafts. Saves happen in the order of the calls.
-pub fn Link.save_draft(l: Link, ticket: u64, scope: live.sync.DraftScope, window: model.SavedWindow) {
+pub fn Link.save_draft(l: Link, ticket: u64, scope: live.sync.DraftScope, window: model.workspace.SavedWindow) {
     l.draft(.Save { ticket, scope: scope.clone(), window: window.clone() })
 }
 /// Ends the sign-ins and waits until every save so far is on the disk, for an app that is about

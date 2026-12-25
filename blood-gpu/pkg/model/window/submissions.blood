@@ -1,26 +1,27 @@
 /// A connected window's requests. One at a time: a request lasts until its
 /// receipt, while its turn may go on in the workspace's snapshots.
-namespace model
+namespace model.window
 
 struct Pending {
     ticket: u64
     stage: PendingStage
-    request: ConversationRequest
+    request: model.workspace.ConversationRequest
     /// What a receipt may clear. Only messages have one.
-    draft: Option<SavedDraft>
+    draft: Option<model.workspace.SavedDraft>
     /// What a person has to confirm.
-    approval: Option<Approval>
+    approval: Option<model.conversation.Approval>
     navigation: u64
-    scope: EditorScope
+    scope: model.workspace.EditorScope
 }
 @derive(Copy, Eq) enum PendingStage { Reviewing, Saving, Sending }
 
 /// The parts of a request, before it's known how it will be sent.
 struct Asked {
-    action: RequestAction, draft: Option<SavedDraft> = .None, approval: Option<Approval> = .None, allow: bool = false
+    action: model.workspace.RequestAction, draft: Option<model.workspace.SavedDraft> = .None
+    approval: Option<model.conversation.Approval> = .None, allow: bool = false
 }
 
-fn App.submit(mut app: App, move intent: TurnIntent, input: Draft) -> Vec<Effect> {
+fn App.submit(mut app: App, move intent: TurnIntent, input: model.conversation.Draft) -> Vec<Effect> {
     let thread = app.selected.clone()
     if app.busy() || app.drafts.value.selected != thread { return [] }
     let retries = intent is .RetryPending
@@ -52,7 +53,7 @@ fn App.submit(mut app: App, move intent: TurnIntent, input: Draft) -> Vec<Effect
         effects.push(.Confirm { ticket, approval: shown.clone(), allow: asked.allow })
     }
     app.pending = .Some(Pending {
-        ticket, stage, request: ConversationRequest { thread, action: asked.action.clone() }
+        ticket, stage, request: model.workspace.ConversationRequest { thread, action: asked.action.clone() }
         draft: asked.draft.clone(), approval: asked.approval.clone(), navigation: app.navigation
         scope: app.state.editor_scope()
     })
@@ -62,9 +63,13 @@ fn App.submit(mut app: App, move intent: TurnIntent, input: Draft) -> Vec<Effect
 
 /// The draft with its request ID, if it is what the person sees. A message
 /// that was never confirmed can only be retried.
-priv fn App.message(mut app: App, thread: str, input: Draft, retries: bool) -> Option<SavedDraft> {
+priv fn App.message(
+    mut app: App, thread: str, input: model.conversation.Draft, retries: bool
+) -> Option<model.workspace.SavedDraft> {
     let kept = app.drafts.input(thread)
-    if !kept.matches_input(SavedDraft.from_input(input.input())) || kept.request.is_some() != retries { return .None }
+    if !kept.matches_input(model.workspace.SavedDraft.from_input(input.input())) || kept.request.is_some() != retries {
+        return .None
+    }
     let head = if app.row(thread) is .Some(row) { row.head_turn_id.clone() } else { "" }
     app.drafts.begin_submission(thread, app.state.initial_model, head)
 }
@@ -81,7 +86,7 @@ fn App.confirmed(mut app: App, ticket: u64, accepted: bool) -> Vec<Effect> {
     let .Some(p) = app.pending.clone() else { return [] }
     if p.ticket != ticket || p.stage != PendingStage.Reviewing { return [] }
     let same = app.selected == p.request.thread && app.state.editor_scope() == p.scope
-        && p.approval is .Some(shown) && app.phase() == Phase.Waiting(shown.clone())
+        && p.approval is .Some(shown) && app.phase() == model.conversation.Phase.Waiting(shown.clone())
     if !accepted || !same || app.browsing() || app.state.locked {
         app.pending = .None
         return [.Changed]
@@ -112,7 +117,10 @@ fn App.saved(mut app: App, ok: bool) -> Vec<Effect> {
 }
 
 /// The server answered. A retired request has no ticket any more.
-fn App.reply(mut app: App, ticket: u64, move result: Result<ConversationReceipt, ConversationFailure>) -> Vec<Effect> {
+fn App.reply(
+    mut app: App, ticket: u64, move result: Result<model.workspace.ConversationReceipt
+    model.workspace.ConversationFailure>
+) -> Vec<Effect> {
     let .Some(p) = app.pending.clone() else { return [] }
     if p.ticket != ticket || p.stage != PendingStage.Sending { return [] }
     app.pending = .None
@@ -124,7 +132,7 @@ fn App.reply(mut app: App, ticket: u64, move result: Result<ConversationReceipt,
     effects
 }
 
-priv fn App.accept(mut app: App, p: Pending, receipt: ConversationReceipt) -> Vec<Effect> {
+priv fn App.accept(mut app: App, p: Pending, receipt: model.workspace.ConversationReceipt) -> Vec<Effect> {
     let expected = p.request.thread
     if receipt.thread.is_empty() || (!expected.is_empty() && expected != receipt.thread) {
         return app.refuse(p, .Changed)
@@ -138,14 +146,18 @@ priv fn App.accept(mut app: App, p: Pending, receipt: ConversationReceipt) -> Ve
     effects
 }
 
-priv fn App.refuse(mut app: App, p: Pending, failure: ConversationFailure) -> Vec<Effect> {
+priv fn App.refuse(mut app: App, p: Pending, failure: model.workspace.ConversationFailure) -> Vec<Effect> {
     if p.draft is .Some(draft) {
-        if failure == ConversationFailure.StaleTurn { let _ = app.drafts.reject_stale(draft, p.request.thread) }
-        if failure == ConversationFailure.Invalid { app.drafts.withdraw(draft, p.request.thread) }
+        if failure == model.workspace.ConversationFailure.StaleTurn {
+            let _ = app.drafts.reject_stale(draft, p.request.thread)
+        }
+        if failure == model.workspace.ConversationFailure.Invalid { app.drafts.withdraw(draft, p.request.thread) }
         app.project_window()
     }
     // An unconfirmed message has its own notice, with a retry.
     let unconfirmed = app.drafts.input(app.selected).request is .Some(_)
-    if failure != ConversationFailure.Unconfirmed || !unconfirmed { app.notice = .Some(failure.notice()) }
+    if failure != model.workspace.ConversationFailure.Unconfirmed || !unconfirmed {
+        app.notice = .Some(failure.notice())
+    }
     if p.draft is .Some(_) { app.drafts.flush() } else { [] }
 }

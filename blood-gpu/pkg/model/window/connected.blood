@@ -1,16 +1,16 @@
 /// A window on a workspace: from a snapshot to what the views read.
-namespace model
+namespace model.window
 
 /// `drafts` says what is open and holds the unsent text. `apply` copies both
 /// into the snapshot, so whoever makes one can leave them out.
-pub fn App.connect(move state: ConnectedState, move drafts: WindowDrafts) -> App {
+pub fn App.connect(move state: model.workspace.ConnectedState, move drafts: WindowDrafts) -> App {
     let app = App { connected: true, drafts: move drafts }
     let _ = app.apply(move state)
     app
 }
 
 /// Shows a new snapshot.
-pub fn App.apply(mut app: App, move state: ConnectedState) -> Vec<Effect> {
+pub fn App.apply(mut app: App, move state: model.workspace.ConnectedState) -> Vec<Effect> {
     app.state = move state
     app.project_window()
     [.Changed]
@@ -25,10 +25,10 @@ pub fn App.bind(mut app: App, move drafts: WindowDrafts) {
     app.drafts = move drafts
 }
 
-fn App.row(app: App, id: str) -> Option<view ConversationRow> {
+fn App.row(app: App, id: str) -> Option<view model.workspace.ConversationRow> {
     if app.state.threads.find_index({ r => r.id == id }) is .Some(i) { app.state.threads.get_view(i) } else { .None }
 }
-fn App.replace_row(mut app: App, row: ConversationRow) {
+fn App.replace_row(mut app: App, row: model.workspace.ConversationRow) {
     app.state.threads.retain { r => r.id != row.id }
     // The front is always there.
     app.state.threads.insert(0, row.clone()) ?? ()
@@ -49,12 +49,12 @@ fn App.project_window(mut app: App) {
     models.sort()
     app.project = state.project.clone()
     app.projects = if state.project_id.is_empty() { [] } else { [state.project.clone()] }
-    app.accounts = [Account {
+    app.accounts = [model.accounts.Account {
         id: state.account_id.clone(), name: state.account_name.clone(), provider: state.provider.clone(), models
         connected: if state.has_account() { [.Mac] } else { [] }
     }]
     app.sections = if state.directory is .Some(d) {
-        [ThreadSection { id: s.id.clone(), name: s.name.clone() } for s in d.sections]
+        [model.workspace.ThreadSection { id: s.id.clone(), name: s.name.clone() } for s in d.sections]
     } else {
         []
     }
@@ -65,25 +65,28 @@ fn App.project_window(mut app: App) {
 }
 
 /// A draft as the composer shows it. Without a project there is nothing to give access to.
-priv fn ConnectedState.shown_draft(
-    s: ConnectedState, input: Input, model: str, owner: Option<ConnectedAccount>
-) -> Draft {
+priv fn model.workspace.ConnectedState.shown_draft(
+    s: model.workspace.ConnectedState, input: model.conversation.Input, model: str
+    owner: Option<model.workspace.ConnectedAccount>
+) -> model.conversation.Draft {
     let (account, provider) = if owner is .Some(o) {
         (o.id.clone(), o.provider.clone())
     } else {
         (s.account_id.clone(), s.provider.clone())
     }
-    Draft {
+    model.conversation.Draft {
         text: input.text.clone(), location: if input.worktree { .Worktree } else { .Local }, branch: input.base.clone()
         access: if s.project_id.is_empty() { .None } else { input.access }
-        identity: Identity { account_id: account, provider, host: .Mac, model: model.clone() }
+        identity: model.accounts.Identity { account_id: account, provider, host: .Mac, model: model.clone() }
     }
 }
 
 struct Placement { pinned: bool = false, section: str = "", position: Option<u64> = .None }
 
 /// A pinned conversation shows only there, whichever section it's in.
-priv fn ConversationDirectory.placement(d: ConversationDirectory, id: str) -> Placement {
+priv fn model.workspace.ConversationDirectory.placement(
+    d: model.workspace.ConversationDirectory, id: str
+) -> Placement {
     if d.pinned.find_index({ p => p == id }) is .Some(i) { return Placement { pinned: true, position: .Some(i) } }
     for section in d.sections {
         if section.members.find_index({ m => m == id }) is .Some(i) {
@@ -93,19 +96,25 @@ priv fn ConversationDirectory.placement(d: ConversationDirectory, id: str) -> Pl
     Placement {}
 }
 
-priv fn ConnectedState.conversation(s: ConnectedState, row: ConversationRow) -> Conversation {
-    let summary: Option<DirectoryEntry> = if s.directory is .Some(d) && d.entry(row.id) is .Some(e) {
+priv fn model.workspace.ConnectedState.conversation(
+    s: model.workspace.ConnectedState, row: model.workspace.ConversationRow
+) -> model.conversation.Conversation {
+    let summary: Option<model.conversation.DirectoryEntry> = if s.directory is .Some(d) && d.entry(row.id) is .Some(e) {
         .Some(e.to_owned())
     } else {
         .None
     }
     let place = if s.directory is .Some(d) { d.placement(row.id) } else { Placement {} }
-    let c = Conversation {
+    let c = model.conversation.Conversation {
         id: row.id.clone(), project: s.project.clone(), title: row.title.clone(), age: row.age.clone()
         pinned: row.pinned
         draft: s.shown_draft(row.input, row.model, row.owner), entries: [message.entry() for message in row.messages]
         phase: row.status.phase(), review_notice: row.review_notice.clone(), needs_review: row.needs_review
-        changes: [FileChange { path: f.path.clone(), patch: f.patch.clone(), preexisting: f.before } for f in row.files]
+        changes: [
+            model.conversation.FileChange {
+                path: f.path.clone(), patch: f.patch.clone(), preexisting: f.before
+            } for f in row.files
+        ]
         section_id: place.section.clone()
     }
     if summary is .Some(entry) {
@@ -120,21 +129,23 @@ priv fn ConnectedState.conversation(s: ConnectedState, row: ConversationRow) -> 
     c
 }
 
-priv fn Message.entry(m: Message) -> Entry {
+priv fn model.workspace.Message.entry(m: model.workspace.Message) -> model.conversation.Entry {
     match m {
-        .Prompt { id, text } => Entry { id: "item/$id", block: .Prompt(text.clone()) }
-        .Reply { id, text } => Entry { id: "item/$id", block: .Reply(text.clone()) }
-        .Tool { id, text } => Entry { id: "item/$id", block: .Activity { summary: "Tool result", detail: text.clone() } }
-        .Notice { id, text } => Entry { id: "status/$id", block: .Status(text.clone()) }
+        .Prompt { id, text } => model.conversation.Entry { id: "item/$id", block: .Prompt(text.clone()) }
+        .Reply { id, text } => model.conversation.Entry { id: "item/$id", block: .Reply(text.clone()) }
+        .Tool { id, text } => model.conversation.Entry {
+            id: "item/$id", block: .Activity { summary: "Tool result", detail: text.clone() }
+        }
+        .Notice { id, text } => model.conversation.Entry { id: "status/$id", block: .Status(text.clone()) }
     }
 }
 
-priv fn RowStatus.phase(s: RowStatus) -> Phase {
+priv fn model.workspace.RowStatus.phase(s: model.workspace.RowStatus) -> model.conversation.Phase {
     match s {
         .Idle => .Idle
         .Working => .Streaming
         .Question(q) => .Asking(q.clone())
-        .Approval { id, summary, folder, details } => .Waiting(Approval {
+        .Approval { id, summary, folder, details } => .Waiting(model.conversation.Approval {
             id: "approval/$id", action: summary.clone(), folder: folder.clone(), server_id: id.clone(), details: details.clone()
         })
     }
@@ -142,8 +153,8 @@ priv fn RowStatus.phase(s: RowStatus) -> Phase {
 
 /// Commands that the workspace carries out. Only what this snapshot offers can be asked for.
 fn App.ask(mut app: App, move action: Action) -> Vec<Effect> {
-    let intent: WindowIntent = match move action {
-        .NewThread => WindowIntent.Select("")
+    let intent: model.workspace.WindowIntent = match move action {
+        .NewThread => model.workspace.WindowIntent.Select("")
         .New(name) => if name == app.project { .Select("") } else { return [] }
         .Select(id) => if app.index(id) is .Some(_) { .Select(id) } else { return [] }
         .AddProject => if app.selected.is_empty() { .AddProject } else { return [] }

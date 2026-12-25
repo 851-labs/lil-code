@@ -1,4 +1,4 @@
-namespace model
+namespace model.window
 
 priv fn key(thread: str) -> DraftKey { DraftKey { project: "miso", thread: thread.clone() } }
 
@@ -33,9 +33,9 @@ test "a conversation stays one place when its project gets another name" {
 }
 
 test "undo follows a draft to another account but not to a new grant" {
-    let home = DraftKey { project: "Notes", scope: EditorScope { account_id: "home", authorization_id: "1" } }
-    let work = DraftKey { project: "Notes", scope: EditorScope { account_id: "work", authorization_id: "2" } }
-    let renewed = DraftKey { project: "Notes", scope: EditorScope { account_id: "home", authorization_id: "3" } }
+    let home = DraftKey { project: "Notes", scope: model.workspace.EditorScope { account_id: "home", authorization_id: "1" } }
+    let work = DraftKey { project: "Notes", scope: model.workspace.EditorScope { account_id: "work", authorization_id: "2" } }
+    let renewed = DraftKey { project: "Notes", scope: model.workspace.EditorScope { account_id: "home", authorization_id: "3" } }
     assert work.continues_draft(home) && !renewed.continues_draft(home)
     assert !DraftKey { thread: "a", ..work.clone() }.continues_draft(home)
 }

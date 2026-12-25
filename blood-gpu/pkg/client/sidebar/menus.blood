@@ -1,10 +1,10 @@
 /// The context menus of the list. macOS draws them.
 namespace client.sidebar
 
-priv fn grouping_symbol(g: model.SidebarGrouping) -> str {
+priv fn grouping_symbol(g: model.workspace.SidebarGrouping) -> str {
     match g { .None => "rectangle.slash", .Project => "folder", .Host => "desktopcomputer" }
 }
-priv fn property_symbol(p: model.SidebarProperty) -> str {
+priv fn property_symbol(p: model.window.SidebarProperty) -> str {
     match p {
         .Host => "desktopcomputer"
         .Timestamp => "clock"
@@ -16,10 +16,10 @@ priv fn property_symbol(p: model.SidebarProperty) -> str {
 }
 
 /// The menu of the row `key`, or of the list when it is empty.
-fn Sidebar.menu(s: Sidebar, key: str, app: model.App) -> ui.Menu<Msg> {
+fn Sidebar.menu(s: Sidebar, key: str, app: model.window.App) -> ui.Menu<Msg> {
     let m = ui.Menu.new<Msg>()
     let edits = can_organize(app)
-    match model.SidebarItem.from_key(key) {
+    match model.window.SidebarItem.from_key(key) {
         .Some(.Group(group)) => {
             if edits && group is .Custom(id) { section_items(app, id, mut m) }
             let shut = s.layout.is_collapsed(group)
@@ -42,9 +42,9 @@ fn Sidebar.menu(s: Sidebar, key: str, app: model.App) -> ui.Menu<Msg> {
 }
 
 /// How the list is grouped and what its rows show, also for the View menu.
-priv fn Sidebar.view_items(s: Sidebar, app: model.App, mut m: ui.Menu<Msg>) {
+priv fn Sidebar.view_items(s: Sidebar, app: model.window.App, mut m: ui.Menu<Msg>) {
     m.menu_with("Grouping", "rectangle.3.group") { mut g =>
-        for mode in model.SidebarGrouping.all() {
+        for mode in model.workspace.SidebarGrouping.all() {
             g.item(mode.name(), .Group(mode))
             g.symbol(grouping_symbol(mode))
             g.checked(s.layout.grouping == mode)
@@ -52,7 +52,7 @@ priv fn Sidebar.view_items(s: Sidebar, app: model.App, mut m: ui.Menu<Msg>) {
         }
     }
     m.menu_with("Properties", "list.bullet") { mut g =>
-        for one in model.SidebarProperty.all() {
+        for one in model.window.SidebarProperty.all() {
             if one is .Status { g.line() }
             g.item(one.name(), .Show(one))
             g.symbol(property_symbol(one))
@@ -61,7 +61,7 @@ priv fn Sidebar.view_items(s: Sidebar, app: model.App, mut m: ui.Menu<Msg>) {
     }
 }
 
-priv fn section_items(app: model.App, id: str, mut m: ui.Menu<Msg>) {
+priv fn section_items(app: model.window.App, id: str, mut m: ui.Menu<Msg>) {
     let .Some(i) = app.section_index(id) else { return }
     m.item("Rename Section…", .NameSection { rename: id.clone(), moving: "" })
     m.symbol("pencil")
@@ -77,7 +77,7 @@ priv fn section_items(app: model.App, id: str, mut m: ui.Menu<Msg>) {
     m.line()
 }
 
-priv fn Sidebar.thread_items(s: Sidebar, app: model.App, id: str, mut m: ui.Menu<Msg>) {
+priv fn Sidebar.thread_items(s: Sidebar, app: model.window.App, id: str, mut m: ui.Menu<Msg>) {
     let .Some(t) = app.thread(id) else { return }
     m.item("Rename…", .NameThread(id.clone()))
     m.symbol("pencil")
@@ -116,7 +116,7 @@ priv fn Sidebar.thread_items(s: Sidebar, app: model.App, id: str, mut m: ui.Menu
 }
 
 /// Up and down, in the groups that keep an order of their own.
-priv fn Sidebar.order_items(s: Sidebar, t: model.Conversation, mut m: ui.Menu<Msg>) {
+priv fn Sidebar.order_items(s: Sidebar, t: model.conversation.Conversation, mut m: ui.Menu<Msg>) {
     let group = s.layout.parent(t)
     if !group.keeps_member_order() { return }
     let order: Vec<str> = []
@@ -136,7 +136,7 @@ priv fn Sidebar.order_items(s: Sidebar, t: model.Conversation, mut m: ui.Menu<Ms
         } else {
             ""
         }
-        let change: model.ThreadOrganization = if t.pinned {
+        let change: model.window.ThreadOrganization = if t.pinned {
             .InsertPinned { thread: t.id.clone(), before }
         } else {
             .Move { thread: t.id.clone(), section: t.section_id.clone(), before }

@@ -3,7 +3,7 @@ namespace client.sidebar
 
 /// Draws the list `w` wide and `h` high, on a sidebar material that the window brings, with a toolbar
 /// over it. Take `p` as it is: this asks for its colors on glass.
-pub fn Sidebar.draw(s: Sidebar, app: model.App, page: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg>) {
+pub fn Sidebar.draw(s: Sidebar, app: model.window.App, page: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg>) {
     let p = page.on_glass()
     v.stack("all", ui.Box { h: .Fill }) { mut v =>
         v.scope("threads", |move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut v =>
@@ -58,7 +58,7 @@ priv fn new_thread(enabled: bool, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
 
 /// What reaches past the sidebar: the panel that asks for a name. Draw it over everything else of the
 /// window, in the scope of `draw`'s messages and from the same corner.
-pub fn Sidebar.draw_over(s: Sidebar, app: model.App, p: kit.Palette, h: f32, mut v: ui.View<Msg>) {
+pub fn Sidebar.draw_over(s: Sidebar, app: model.window.App, p: kit.Palette, h: f32, mut v: ui.View<Msg>) {
     s.draw_name(app, p, h, mut v)
 }
 

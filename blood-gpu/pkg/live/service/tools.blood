@@ -5,19 +5,19 @@ namespace live.service
 pub struct ToolSearch { pub home: str, pub root: str = "/", pub path: str = "" }
 
 /// The first usable program of each provider.
-pub fn ToolSearch.detect(s: ToolSearch) -> Vec<model.ToolPath> needs { std.sys.Fs } {
-    let found: Vec<model.ToolPath> = []
-    for provider in model.LocalProvider.all() {
+pub fn ToolSearch.detect(s: ToolSearch) -> Vec<model.accounts.ToolPath> needs { std.sys.Fs } {
+    let found: Vec<model.accounts.ToolPath> = []
+    for provider in model.accounts.LocalProvider.all() {
         for path in s.places(provider) {
             if is_native_tool(path) {
-                found.push(model.ToolPath { provider, path: path.clone() })
+                found.push(model.accounts.ToolPath { provider, path: path.clone() })
                 break
             }
         }
     }
     found
 }
-priv fn ToolSearch.places(s: ToolSearch, provider: model.LocalProvider) -> Vec<str> {
+priv fn ToolSearch.places(s: ToolSearch, provider: model.accounts.LocalProvider) -> Vec<str> {
     let name = provider.id()
     let user = [
         "${s.home}/.local/bin", std.path.join(s.root, "opt/homebrew/bin"), std.path.join(s.root, "usr/local/bin")
@@ -78,9 +78,9 @@ priv fn big_endian(b: Vec<u8>, at: u64) -> u64 {
 }
 
 /// What the server has to be started with to run these.
-fn Launch.of(tools: Vec<model.ToolPath>) -> Launch {
+fn Launch.of(tools: Vec<model.accounts.ToolPath>) -> Launch {
     Launch {
-        claude: model.tool_path(tools, .Claude), codex: model.tool_path(tools, .Codex)
-        opencode: model.tool_path(tools, .OpenCode), provider_network: true
+        claude: model.accounts.tool_path(tools, .Claude), codex: model.accounts.tool_path(tools, .Codex)
+        opencode: model.accounts.tool_path(tools, .OpenCode), provider_network: true
     }
 }

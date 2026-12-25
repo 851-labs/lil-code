@@ -1,9 +1,9 @@
 /// Arranging the sidebar: sections, pins, titles and the archive.
-namespace model
+namespace model.window
 
 /// An empty `before` or `section` means the end, or no section.
 @derive(Eq) pub enum ThreadOrganization {
-    Create { section: ThreadSection, moving: str }
+    Create { section: model.workspace.ThreadSection, moving: str }
     Rename { section: str, name: str }
     /// Up is false.
     Reorder { section: str, down: bool }
@@ -20,7 +20,7 @@ fn App.organize(mut app: App, change: ThreadOrganization) -> bool {
     match change {
         .Create { section, moving } => {
             let taken = app.section_index(section.id) is .Some(_)
-            let .Some(name) = valid_section_name(section.name, app.sections, "") else { return false }
+            let .Some(name) = model.workspace.valid_section_name(section.name, app.sections, "") else { return false }
             if taken { return false }
             if !moving.is_empty() {
                 let .Some(i) = app.active(moving) else { return false }
@@ -29,12 +29,12 @@ fn App.organize(mut app: App, change: ThreadOrganization) -> bool {
                 app.threads[i].pinned = false
                 app.threads[i].pinned_position = .None
             }
-            app.sections.push(ThreadSection { id: section.id.clone(), name })
+            app.sections.push(model.workspace.ThreadSection { id: section.id.clone(), name })
             true
         }
         .Rename { section, name } => {
             let .Some(i) = app.section_index(section) else { return false }
-            let .Some(name) = valid_section_name(name, app.sections, section) else { return false }
+            let .Some(name) = model.workspace.valid_section_name(name, app.sections, section) else { return false }
             app.sections[i].name = move name
             true
         }
@@ -57,7 +57,7 @@ fn App.organize(mut app: App, change: ThreadOrganization) -> bool {
         }
         .Title { thread, title } => {
             let .Some(i) = app.index(thread) else { return false }
-            let .Some(title) = cleaned(title, 200) else { return false }
+            let .Some(title) = model.words.cleaned(title, 200) else { return false }
             app.threads[i].title = move title
             true
         }
@@ -99,7 +99,7 @@ priv fn App.active(app: App, id: str) -> Option<u64> { app.threads.find_index { 
 
 /// Puts a conversation among the pinned ones or a section's. Archived members
 /// keep their place in the order but are never a drop target.
-priv fn App.place(mut app: App, source: u64, before: str, destination: Destination) -> bool {
+priv fn App.place(mut app: App, source: u64, before: str, destination: model.workspace.Destination) -> bool {
     let pinned = destination is .Pinned
     let section = if destination is .Section(id) { id.clone() } else { "" }
     let order: Vec<u64> = []
@@ -145,18 +145,18 @@ fn App.organize_directory(app: App, change: ThreadOrganization) -> Vec<Effect> {
 }
 
 /// The server's words for a change. Nothing when the names or IDs are no good.
-priv fn App.edits(app: App, change: ThreadOrganization) -> Vec<SidebarEdit> {
+priv fn App.edits(app: App, change: ThreadOrganization) -> Vec<model.workspace.SidebarEdit> {
     match change {
         .Create { section, moving } => {
-            let .Some(name) = valid_section_name(section.name, app.sections, "") else { return [] }
-            let edits: Vec<SidebarEdit> = [.Create { id: section.id.clone(), name }]
+            let .Some(name) = model.workspace.valid_section_name(section.name, app.sections, "") else { return [] }
+            let edits: Vec<model.workspace.SidebarEdit> = [.Create { id: section.id.clone(), name }]
             if !moving.is_empty() {
                 edits.push(.Place { thread: moving.clone(), destination: .Section(section.id.clone()), before: "" })
             }
             edits
         }
         .Rename { section, name } => {
-            let .Some(name) = valid_section_name(name, app.sections, section) else { return [] }
+            let .Some(name) = model.workspace.valid_section_name(name, app.sections, section) else { return [] }
             [.Rename { id: section.clone(), name }]
         }
         .Reorder { section, down } => {
@@ -170,11 +170,15 @@ priv fn App.edits(app: App, change: ThreadOrganization) -> Vec<SidebarEdit> {
         }
         .Remove(section) => [.Remove(section.clone())]
         .Title { thread, title } => {
-            let .Some(title) = cleaned(title, 200) else { return [] }
+            let .Some(title) = model.words.cleaned(title, 200) else { return [] }
             [.Title { thread: thread.clone(), title }]
         }
         .Move { thread, section, before } => {
-            let destination: Destination = if section.is_empty() { .Ungrouped } else { .Section(section.clone()) }
+            let destination: model.workspace.Destination = if section.is_empty() {
+                .Ungrouped
+            } else {
+                .Section(section.clone())
+            }
             [.Place { thread: thread.clone(), destination, before: before.clone() }]
         }
         .InsertPinned { thread, before } => [.Place {

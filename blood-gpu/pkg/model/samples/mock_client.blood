@@ -1,25 +1,27 @@
 /// The simulated client. A turn is a list of events with the wait before
 /// each one, so that a view can play it on a timer and a test can run it at once.
-namespace model
+namespace model.samples
 
 /// A window on the simulated client.
-pub fn App.sample(client: MockClient) -> App {
-    let projects = [ProjectBranches { project: p.clone(), branches: sample_branches(p) } for p in client.projects]
-    App.alone(client.history.clone(), client.accounts.clone(), projects)
+pub fn model.window.App.sample(client: MockClient) -> model.window.App {
+    let projects = [
+        model.window.ProjectBranches { project: p.clone(), branches: sample_branches(p) } for p in client.projects
+    ]
+    model.window.App.alone(client.history.clone(), client.accounts.clone(), projects)
 }
 
-pub struct Step { pub delay: u64 = 0, pub event: Event }
+pub struct Step { pub delay: u64 = 0, pub event: model.conversation.Event }
 
 pub struct MockClient {
     pub projects: Vec<str> = ["miso", "lil-mux", "atlas", "inkwell", "website"]
-    pub accounts: Vec<Account> = sample_accounts()
-    pub history: Vec<Conversation> = sample_history()
+    pub accounts: Vec<model.accounts.Account> = sample_accounts()
+    pub history: Vec<model.conversation.Conversation> = sample_history()
 }
 
-priv fn sample_accounts() -> Vec<Account> { [
-    Account { id: "work", name: "Work", provider: .Tool(.Codex), models: ["Standard", "Fast"], connected: [.Mac] }
-    Account { id: "personal", name: "Personal", provider: .Claude, models: ["Balanced", "Quick"], connected: [.Mac, .Mini] }
-    Account { id: "studio", name: "Studio", provider: .Tool(.Codex), models: ["Standard", "Fast"], connected: [.Mini] }
+priv fn sample_accounts() -> Vec<model.accounts.Account> { [
+    model.accounts.Account { id: "work", name: "Work", provider: .Tool(.Codex), models: ["Standard", "Fast"], connected: [.Mac] }
+    model.accounts.Account { id: "personal", name: "Personal", provider: .Claude, models: ["Balanced", "Quick"], connected: [.Mac, .Mini] }
+    model.accounts.Account { id: "studio", name: "Studio", provider: .Tool(.Codex), models: ["Standard", "Fast"], connected: [.Mini] }
 ] }
 
 priv fn sample_branches(project: str) -> Vec<str> {
@@ -36,7 +38,7 @@ priv fn sample_branches(project: str) -> Vec<str> {
 }
 
 /// Plays a turn's reply. The last step ends the turn or asks for an approval.
-pub fn MockClient.run(turn: Turn) -> Vec<Step> {
+pub fn MockClient.run(turn: model.conversation.Turn) -> Vec<Step> {
     let quick = turn.input.identity.model == "Fast" || turn.input.identity.model == "Quick"
     let script = Script { pace: if quick { 72 } else { 145 } }
     if turn.decision is .Some(decision) { script.decided(decision) } else { script.reply(turn) }
@@ -45,7 +47,7 @@ pub fn MockClient.run(turn: Turn) -> Vec<Step> {
 
 struct Script { pace: u64, wait: u64 = 0, steps: Vec<Step> = [] }
 
-priv fn Script.send(mut s: Script, move event: Event) {
+priv fn Script.send(mut s: Script, move event: model.conversation.Event) {
     s.steps.push(Step { delay: s.wait, event: move event })
     s.wait = 0
 }
@@ -60,7 +62,7 @@ priv fn Script.say(mut s: Script, text: str) {
     }
 }
 
-priv fn Script.decided(mut s: Script, decision: Decision) {
+priv fn Script.decided(mut s: Script, decision: model.conversation.Decision) {
     if decision.allow {
         s.send(.Change(approved_patch(decision.approval)))
         s.say("The approved edit is ready to review in Changes. No files were written.")
@@ -70,9 +72,9 @@ priv fn Script.decided(mut s: Script, decision: Decision) {
     s.send(.Finished)
 }
 
-priv fn Script.reply(mut s: Script, turn: Turn) {
+priv fn Script.reply(mut s: Script, turn: model.conversation.Turn) {
     let codex = turn.input.identity.provider == .Tool(.Codex)
-    let asks = turn.input.access == Access.Ask
+    let asks = turn.input.access == model.conversation.Access.Ask
     s.look_around(turn.project, codex)
     let words = [word.clone() for word in turn.input.text.replace("\n", " ").replace("\t", " ").split(" ") if !word.is_empty()]
     let subject = std.text.join(words.slice(0, std.num.min(words.len(), 8)), " ")
@@ -84,8 +86,12 @@ priv fn Script.reply(mut s: Script, turn: Turn) {
         s.say(proposal)
     }
     if asks {
-        let folder = if turn.input.location == Location.Local { "~/Projects/${turn.project}" } else { "~/Worktrees/${turn.project}-demo" }
-        s.send(.Request(Approval { id: "example-test-${turn.run}", action: "Add a test to Tests/ExampleTests.swift", folder }))
+        let folder = if turn.input.location == model.conversation.Location.Local {
+            "~/Projects/${turn.project}"
+        } else {
+            "~/Worktrees/${turn.project}-demo"
+        }
+        s.send(.Request(model.conversation.Approval { id: "example-test-${turn.run}", action: "Add a test to Tests/ExampleTests.swift", folder }))
     } else {
         s.say(" Read-only mode is on, so I’ll leave the test as a suggestion.")
         s.send(.Finished)
@@ -101,24 +107,24 @@ priv fn Script.look_around(mut s: Script, project: str, codex: bool) {
         }))
         return
     }
-    s.send(.Work { id: "readme", work: .Call(ToolCall { kind: .Read("README.md"), detail: "Project overview for $project" }) })
+    s.send(.Work { id: "readme", work: .Call(model.conversation.ToolCall { kind: .Read("README.md"), detail: "Project overview for $project" }) })
     s.pause(1)
     s.send(.Work {
         id: "tests"
-        work: .Call(ToolCall { kind: .Read("Tests/ExampleTests.swift"), detail: "The sample suite includes two smoke tests." })
+        work: .Call(model.conversation.ToolCall { kind: .Read("Tests/ExampleTests.swift"), detail: "The sample suite includes two smoke tests." })
     })
 }
 
-pub fn sample_question() -> Question {
-    Question { id: "sample", fields: [
-        QuestionField {
+pub fn sample_question() -> model.conversation.Question {
+    model.conversation.Question { id: "sample", fields: [
+        model.conversation.QuestionField {
             header: "Summary", text: "Which format should I use?"
             options: [
-                QuestionOption { label: "Brief", description: "Only what changed" }
-                QuestionOption { label: "Detailed", description: "Every file and the reason for its change" }
+                model.conversation.QuestionOption { label: "Brief", description: "Only what changed" }
+                model.conversation.QuestionOption { label: "Detailed", description: "Every file and the reason for its change" }
             ]
             allows_text: true
         }
-        QuestionField { text: "Who is it for?", allows_text: true }
+        model.conversation.QuestionField { text: "Who is it for?", allows_text: true }
     ] }
 }

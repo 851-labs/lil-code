@@ -1,5 +1,5 @@
 /// What Settings says at each step.
-namespace model
+namespace model.accounts
 
 /// A way to connect: a subscription or a separately billed API account.
 @derive(Copy, Eq) pub struct SetupMethod { pub provider: LocalProvider, pub uses_api: bool }

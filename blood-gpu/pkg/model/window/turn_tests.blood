@@ -1,38 +1,40 @@
-namespace model
+namespace model.window
 
 /// Plays every step of the turns among `effects`, and of the turns they lead to.
 fn play(mut app: App, move effects: Vec<Effect>) {
     for effect in move effects {
         if move effect is .Run(turn) {
-            for step in MockClient.run(turn) {
+            for step in model.samples.MockClient.run(turn) {
                 let _ = app.perform(.Receive { thread: turn.thread.clone(), run: turn.run, event: step.event.clone() })
             }
         }
     }
 }
 /// The run that the effects start.
-fn started(effects: Vec<Effect>) -> Turn {
+fn started(effects: Vec<Effect>) -> model.conversation.Turn {
     for effect in effects { if effect is .Run(turn) { return turn.clone() } }
-    Turn { thread: "", project: "", input: Draft {} }
+    model.conversation.Turn { thread: "", project: "", input: model.conversation.Draft {} }
 }
-fn hear(mut app: App, turn: Turn, move event: Event) -> Vec<Effect> {
+fn hear(mut app: App, turn: model.conversation.Turn, move event: model.conversation.Event) -> Vec<Effect> {
     app.perform(.Receive { thread: turn.thread.clone(), run: turn.run, event })
 }
-fn blocks(app: App) -> Vec<Block> { if app.current() is .Some(c) { [e.block.clone() for e in c.entries] } else { [] } }
-fn sample() -> App { App.sample(MockClient {}) }
+fn blocks(app: App) -> Vec<model.conversation.Block> {
+    if app.current() is .Some(c) { [e.block.clone() for e in c.entries] } else { [] }
+}
+fn sample() -> App { App.sample(model.samples.MockClient {}) }
 
 test "a growing reply keeps its entry, and a tool result starts a new one" {
-    let c = Conversation { id: "a", project: "Test", title: "Long answer" }
+    let c = model.conversation.Conversation { id: "a", project: "Test", title: "Long answer" }
     let _ = c.receive(.Delta("Swift 🐈 "), 0)
     let saved = c.clone()
     for _ in 0..300 { let _ = c.receive(.Delta("e\u{301}"), 0) }
-    assert saved.entries[0].block == Block.Reply("Swift 🐈 ")
+    assert saved.entries[0].block == model.conversation.Block.Reply("Swift 🐈 ")
     assert c.entries.len() == 1 && c.entries[0].id == saved.entries[0].id
-    assert c.entries[0].block == Block.Reply("Swift 🐈 ${std.text.repeat("e\u{301}", 300)}")
+    assert c.entries[0].block == model.conversation.Block.Reply("Swift 🐈 ${std.text.repeat("e\u{301}", 300)}")
     let _ = c.receive(.Append(.Status("Tool finished")), 0)
     let _ = c.receive(.Delta("Next"), 0)
-    assert c.entries[1].block == Block.Status("Tool finished")
-    assert c.entries[2].block == Block.Reply("Next")
+    assert c.entries[1].block == model.conversation.Block.Status("Tool finished")
+    assert c.entries[2].block == model.conversation.Block.Reply("Next")
 }
 
 test "two replies at once stay in their own conversations" {
@@ -49,8 +51,8 @@ test "two replies at once stay in their own conversations" {
     let _ = hear(mut app, second, .Delta("D"))
     let _ = hear(mut app, first, .Finished)
     let _ = hear(mut app, second, .Finished)
-    assert blocks(app) == [Block.Prompt("Second"), Block.Reply("CD")]
-    assert app.thread(first.thread) is .Some(c) && c.entries[1].block == Block.Reply("AB") && c.unread
+    assert blocks(app) == [model.conversation.Block.Prompt("Second"), model.conversation.Block.Reply("CD")]
+    assert app.thread(first.thread) is .Some(c) && c.entries[1].block == model.conversation.Block.Reply("AB") && c.unread
 }
 
 test "stopping ignores late output while another conversation finishes" {
@@ -74,7 +76,11 @@ test "stopping ignores late output while another conversation finishes" {
     let _ = hear(mut app, next, .Delta("new"))
     let _ = hear(mut app, next, .Delta(" answer"))
     let _ = hear(mut app, next, .Finished)
-    assert blocks(app) == [Block.Prompt("first"), Block.Reply("partial"), Block.Status("Stopped"), Block.Prompt("follow-up"), Block.Reply("new answer")]
+    assert blocks(app) == [
+        model.conversation.Block.Prompt("first"), model.conversation.Block.Reply("partial")
+        model.conversation.Block.Status("Stopped"), model.conversation.Block.Prompt("follow-up")
+        model.conversation.Block.Reply("new answer")
+    ]
     assert app.thread(second.thread) is .Some(c) && c.unread
     let _ = app.perform(.Select(second.thread.clone()))
     assert app.current() is .Some(c) && !c.unread
@@ -86,7 +92,7 @@ test "a decision doesn't send the draft or repeat old consent" {
     let _ = app.perform(.Write("test"))
     let turn = started(app.perform(.Send))
     let id = turn.thread.clone()
-    let old = Approval { id: "one", action: "Add a test", folder: "sample" }
+    let old = model.conversation.Approval { id: "one", action: "Add a test", folder: "sample" }
     let _ = hear(mut app, turn, .Request(old.clone()))
     let _ = app.perform(.Write("private next draft"))
     let _ = app.perform(.Access(.ReadOnly))
@@ -98,13 +104,13 @@ test "a decision doesn't send the draft or repeat old consent" {
     let _ = app.perform(.Connection { account: "work", host: .Mac, enabled: true })
     let declined = started(app.perform(.Respond { thread: id.clone(), approval: old.clone(), allow: false }))
     assert app.perform(.Respond { thread: id.clone(), approval: old.clone(), allow: true }).is_empty()
-    assert declined.input.text == "" && declined.input.access == Access.Ask
+    assert declined.input.text == "" && declined.input.access == model.conversation.Access.Ask
     assert declined.decision is .Some(d) && !d.allow
-    let next = Approval { id: "two", ..old.clone() }
+    let next = model.conversation.Approval { id: "two", ..old.clone() }
     let _ = hear(mut app, declined, .Request(next.clone()))
     assert app.perform(.Respond { thread: id.clone(), approval: old.clone(), allow: true }).is_empty()
     assert started(app.perform(.Respond { thread: id.clone(), approval: next, allow: true })).run > declined.run
-    assert app.draft().text == "private next draft" && app.draft().access == Access.ReadOnly
+    assert app.draft().text == "private next draft" && app.draft().access == model.conversation.Access.ReadOnly
 }
 
 test "a retry uses what was submitted" {
@@ -119,7 +125,10 @@ test "a retry uses what was submitted" {
     assert again.input.text == "before"
     let _ = hear(mut app, again, .Delta("success"))
     let _ = hear(mut app, again, .Finished)
-    assert blocks(app) == [Block.Prompt("before"), Block.Status("Retrying"), Block.Reply("success")]
+    assert blocks(app) == [
+        model.conversation.Block.Prompt("before"), model.conversation.Block.Status("Retrying")
+        model.conversation.Block.Reply("success")
+    ]
     assert app.draft().text == "after"
 }
 
@@ -129,7 +138,7 @@ test "losing the client keeps partial output and offers a retry" {
     let turn = started(app.perform(.Send))
     let _ = hear(mut app, turn, .Delta("Partial"))
     let _ = app.disconnect()
-    assert app.phase() == Phase.Failed("Connection interrupted")
+    assert app.phase() == model.conversation.Phase.Failed("Connection interrupted")
     assert app.can_retry() && !app.is_running(turn.thread, turn.run)
 }
 
@@ -157,7 +166,7 @@ fn last_reply(app: App) -> str {
 
 test "the scripted turn asks, answers and then reads only" {
     let app = workflow(true)
-    assert app.phase() == Phase.Idle && app.draft().text == "next"
+    assert app.phase() == model.conversation.Phase.Idle && app.draft().text == "next"
     assert last_reply(app) == "The approved edit is ready to review in Changes. No files were written."
     assert app.current() is .Some(c) && c.changes.len() == 1
     let _ = app.perform(.Access(.ReadOnly))
@@ -169,10 +178,10 @@ test "the scripted turn asks, answers and then reads only" {
 }
 
 test "a turn's time is wall clock and its first result stands" {
-    let record = TurnRecord { outcome: .Running, started: .Some(200) }
+    let record = model.conversation.TurnRecord { outcome: .Running, started: .Some(200) }
     record.finish(.Completed, 1238)
     record.finish(.Failed, 9999)
-    assert record.outcome == Outcome.Completed
-    assert record.elapsed is .Some(s) && duration(s) == "17m 18s"
-    assert duration(83383) == "23h 9m 43s" && duration(0) == "0s"
+    assert record.outcome == model.conversation.Outcome.Completed
+    assert record.elapsed is .Some(s) && model.conversation.duration(s) == "17m 18s"
+    assert model.conversation.duration(83383) == "23h 9m 43s" && model.conversation.duration(0) == "0s"
 }

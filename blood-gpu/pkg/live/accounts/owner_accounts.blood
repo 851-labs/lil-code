@@ -15,13 +15,13 @@ priv struct Binding { request_id: live.RequestId, account_id: live.AccountId, co
 priv struct Inspect { agent: str, account_id: live.AccountId }
 @derive(std.Json) priv struct Inspection { agent: str, available: bool, ready: bool, status: str }
 
-fn live.sync.AccountRecord.belongs_to(a: live.sync.AccountRecord, p: model.LocalProvider) -> bool {
+fn live.sync.AccountRecord.belongs_to(a: live.sync.AccountRecord, p: model.accounts.LocalProvider) -> bool {
     a.agent == p.id() && a.provider == (if p is .Claude { "anthropic" } else { "openai" })
 }
 
 priv fn live.sync.Owner.accounts(
     o: live.sync.Owner
-    provider: model.LocalProvider
+    provider: model.accounts.LocalProvider
 ) -> Vec<live.sync.AccountRecord> needs { live.sync.Host } fails { live.service.Failure } {
     let all = o.call<live.sync.Accounts>("account.list", "{}")?.accounts
     [a.clone() for a in all if a.belongs_to(provider)]
@@ -30,12 +30,12 @@ priv fn live.sync.Owner.accounts(
 /// The separately billed accounts that have a key.
 fn live.sync.Owner.key_accounts(
     o: live.sync.Owner
-    provider: model.LocalProvider
-) -> Vec<model.LocalKeyAccount> needs { live.sync.Host } fails { live.service.Failure } {
+    provider: model.accounts.LocalProvider
+) -> Vec<model.accounts.LocalKeyAccount> needs { live.sync.Host } fails { live.service.Failure } {
     if !provider.supports_key() { fail live.service.setup(.KeyAccount) }
     let all = o.accounts(provider)?
     [
-        model.LocalKeyAccount { id: a.account_id.text.clone(), name: a.name.clone() }
+        model.accounts.LocalKeyAccount { id: a.account_id.text.clone(), name: a.name.clone() }
         for a in all
         if a.billing() is .ApiKey && a.credential() is .ApiKey && !a.name.is_empty()
     ]
@@ -43,7 +43,7 @@ fn live.sync.Owner.key_accounts(
 /// Named by the app, so that no one types something private into a name that every client sees.
 fn live.sync.Owner.key_name(
     o: live.sync.Owner
-    provider: model.LocalProvider
+    provider: model.accounts.LocalProvider
 ) -> str needs { live.sync.Host } fails { live.service.Failure } {
     if !provider.supports_key() { fail live.service.setup(.KeyAccount) }
     let taken = [std.text.lower(a.name) for a in o.accounts(provider)?]
@@ -54,11 +54,11 @@ fn live.sync.Owner.key_name(
 /// The only way a key goes to the server. It is never written to a file here.
 fn live.sync.Owner.save_key(
     o: live.sync.Owner
-    provider: model.LocalProvider
+    provider: model.accounts.LocalProvider
     name: str
     key: str
 ) needs { live.sync.Host } fails { live.service.Failure } {
-    if !provider.supports_key() || !model.is_api_key(key) { fail live.service.setup(.KeyAccount) }
+    if !provider.supports_key() || !model.accounts.is_api_key(key) { fail live.service.setup(.KeyAccount) }
     let body = NewAccount {
         request_id: live.sync.fresh_request()?, agent: provider.id(), name: name.clone(), auth: live.sync.API_KEY
         credential: key.clone()
@@ -71,7 +71,7 @@ fn live.sync.Owner.save_key(
 /// The account a person chose, connected. `known` is the one this app connected last time.
 fn live.sync.Owner.connect(
     o: live.sync.Owner
-    choice: model.AccountChoice
+    choice: model.accounts.AccountChoice
     known: live.AccountId
 ) -> live.AccountId needs { live.sync.Host } fails { live.service.Failure } {
     if choice.is_subscription() { return o.subscription(choice.provider, known)? }
@@ -84,7 +84,7 @@ fn live.sync.Owner.connect(
 /// The account that uses the provider's sign-in on this Mac. An unfinished one is continued.
 priv fn live.sync.Owner.subscription(
     o: live.sync.Owner
-    provider: model.LocalProvider
+    provider: model.accounts.LocalProvider
     known: live.AccountId
 ) -> live.AccountId needs { live.sync.Host } fails { live.service.Failure } {
     if !provider.supports_subscription() { fail live.service.setup(.KeyAccount) }
@@ -125,7 +125,7 @@ priv fn live.sync.Owner.subscription(
 }
 priv fn live.sync.AccountRecord.check(
     a: live.sync.AccountRecord
-    provider: model.LocalProvider
+    provider: model.accounts.LocalProvider
     name: str
     expected: live.sync.Credential
 ) fails { live.service.Failure } {
@@ -137,7 +137,7 @@ priv fn live.sync.AccountRecord.check(
 /// turn. A key is only checked for being there: trying it would cost money.
 fn live.sync.Owner.inspect(
     o: live.sync.Owner
-    provider: model.LocalProvider
+    provider: model.accounts.LocalProvider
     account: live.AccountId
     key: bool
 ) needs { live.sync.Host } fails { live.service.Failure } {

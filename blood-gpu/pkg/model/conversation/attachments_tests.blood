@@ -1,5 +1,5 @@
 /// Which files a message takes, and what it says about the others.
-namespace model
+namespace model.conversation
 
 fn text_file(name: str, bytes: u64) -> Attachment {
     Attachment { kind: .Text, source: "file:/$name", name: name.clone(), bytes }
@@ -38,7 +38,7 @@ test "what can't go along says why" {
     assert accept(had, []).problem == "The clipboard has no text, image or file to paste"
 }
 test "files leave with their message" {
-    let app = App.sample(MockClient {})
+    let app = model.window.App.sample(model.samples.MockClient {})
     let _ = app.perform(.New(app.projects[0].clone()))
     assert app.takes_files()
     let _ = app.perform(.Files([picture("held:7", "Sky.png")]))
@@ -50,7 +50,7 @@ test "files leave with their message" {
     assert c.entries.any({ e => e.block == Block.Prompt("Look at this\nAttachment · Sky.png") })
 }
 test "a draft without a project has no files" {
-    let app = App.sample(MockClient {})
+    let app = model.window.App.sample(model.samples.MockClient {})
     let _ = app.perform(.New(app.projects[0].clone()))
     let _ = app.perform(.Files([picture("held:7", "Sky.png")]))
     let _ = app.perform(.ChooseProject(""))

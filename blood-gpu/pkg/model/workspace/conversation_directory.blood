@@ -1,6 +1,6 @@
 /// The ordered index of every conversation this reader may see. The editor
 /// still needs the conversation's own authorization to act on it.
-namespace model
+namespace model.workspace
 
 @derive(Eq) pub struct DirectorySection { pub id: str, pub name: str, pub members: Vec<str> = [] }
 
@@ -20,7 +20,7 @@ pub struct ConversationDirectory {
     pub pinned: Vec<str> = []
     pub sections: Vec<DirectorySection> = []
     /// In the server's order.
-    pub entries: Vec<DirectoryEntry> = []
+    pub entries: Vec<model.conversation.DirectoryEntry> = []
 }
 
 /// A list and a layout can be read on either side of an insert or a deletion.
@@ -36,6 +36,8 @@ pub fn ConversationDirectory.settled(move d: ConversationDirectory) -> Conversat
 pub fn ConversationDirectory.index(d: ConversationDirectory, id: str) -> Option<u64> {
     d.entries.find_index { e => e.id == id }
 }
-pub fn ConversationDirectory.entry(d: ConversationDirectory, id: str) -> Option<view DirectoryEntry> {
+pub fn ConversationDirectory.entry(
+    d: ConversationDirectory, id: str
+) -> Option<view model.conversation.DirectoryEntry> {
     if d.index(id) is .Some(i) { d.entries.get_view(i) } else { .None }
 }

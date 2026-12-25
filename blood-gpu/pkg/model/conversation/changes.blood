@@ -1,5 +1,5 @@
 /// Files that a conversation changed.
-namespace model
+namespace model.conversation
 
 @derive(Eq) pub struct FileChange {
     pub path: str

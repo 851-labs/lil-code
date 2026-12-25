@@ -48,13 +48,13 @@ pub fn start(variant: u64) -> State {
     // At either end, the wheel goes on to the page.
     s.text.view.embedded = true
     s.text.update(c, 0)
-    s.set_up(model.TranscriptPlan.of(c).nodes)
+    s.set_up(model.conversation.TranscriptPlan.of(c).nodes)
     move s
 }
 
 /// Opens what the variant shows open, and goes to where it starts. Without a place it starts at the end.
-priv fn State.set_up(mut s: State, nodes: Vec<model.TranscriptNode>) {
-    let first: Option<model.NodeId> = match s.variant {
+priv fn State.set_up(mut s: State, nodes: Vec<model.conversation.TranscriptNode>) {
+    let first: Option<model.conversation.NodeId> = match s.variant {
         3 | 5 => .None
         4 => .Some(nodes[1].id.clone())
         _ => .Some(nodes[0].id.clone())

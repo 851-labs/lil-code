@@ -1,5 +1,5 @@
 /// Who answers: the tools this app can set up, and any other that a server names.
-namespace model
+namespace model.accounts
 
 /// A tool that this app can run and connect.
 @derive(Copy, Eq, Hash, Show) pub enum LocalProvider { Codex, Claude, OpenCode }

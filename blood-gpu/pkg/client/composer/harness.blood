@@ -2,10 +2,10 @@
 namespace client.composer
 
 @derive(Eq) priv enum HarnessCatalog {
-    Workspace { accounts: Vec<model.ConnectedAccount>, harnesses: Vec<model.Harness> }
-    Samples { accounts: Vec<model.Account>, host: model.Host }
+    Workspace { accounts: Vec<model.workspace.ConnectedAccount>, harnesses: Vec<model.workspace.Harness> }
+    Samples { accounts: Vec<model.accounts.Account>, host: model.accounts.Host }
 }
-@derive(Eq) priv enum HarnessAction { Account(str), Harness(model.LocalProvider), Manage }
+@derive(Eq) priv enum HarnessAction { Account(str), Harness(model.accounts.LocalProvider), Manage }
 priv struct HarnessItem { option: Choice, action: HarnessAction }
 
 /// What the picker says at rest.
@@ -17,18 +17,18 @@ priv struct HarnessItem { option: Choice, action: HarnessAction }
     pinned: bool
     enabled: bool
     /// The provider being verified.
-    connecting_to: Option<model.LocalProvider>
+    connecting_to: Option<model.accounts.LocalProvider>
     name: str
-    provider: model.Provider
+    provider: model.accounts.Provider
     subscription: bool
     model: str
 }
 @derive(Eq) struct HarnessMenu { face: HarnessFace, catalog: HarnessCatalog }
 
-priv fn harness_face(app: model.App) -> HarnessFace {
+priv fn harness_face(app: model.window.App) -> HarnessFace {
     let pinned = !app.selected.is_empty()
     if app.connected {
-        let state: view model.ConnectedState = app.state
+        let state: view model.workspace.ConnectedState = app.state
         return HarnessFace {
             is_sample: false, selected: if state.has_account() { state.account_id.clone() } else { "" }
             pinned, enabled: !state.locked && !state.browsing && !state.connecting(), connecting_to: state.connecting_to
@@ -43,7 +43,7 @@ priv fn harness_face(app: model.App) -> HarnessFace {
         provider: identity.provider.clone(), subscription: false, model: identity.model.clone()
     }
 }
-priv fn harness_menu(app: model.App) -> HarnessMenu {
+priv fn harness_menu(app: model.window.App) -> HarnessMenu {
     let catalog: HarnessCatalog = if app.connected {
         .Workspace { accounts: app.state.accounts.clone(), harnesses: app.state.harnesses.clone() }
     } else { .Samples { accounts: app.accounts.clone(), host: app.draft().identity.host } }
@@ -51,7 +51,9 @@ priv fn harness_menu(app: model.App) -> HarnessMenu {
 }
 
 priv fn billing(subscription: bool) -> str { if subscription { "Subscription" } else { "API billing" } }
-priv fn account_symbol(provider: model.Provider) -> kit.Symbol { client.symbols.provider(provider, .PersonCropCircle) }
+priv fn account_symbol(provider: model.accounts.Provider) -> kit.Symbol {
+    client.symbols.provider(provider, .PersonCropCircle)
+}
 
 /// The button's title, or nothing to keep the picker's own.
 fn HarnessFace.title(m: HarnessFace) -> Option<str> {
@@ -121,7 +123,7 @@ fn HarnessMenu.items(m: HarnessMenu) -> Vec<HarnessItem> {
 }
 fn HarnessMenu.options(m: HarnessMenu) -> Vec<Choice> { [item.option.clone() for item in m.items()] }
 
-priv fn HarnessMenu.saved_account(m: HarnessMenu, account: model.ConnectedAccount) -> HarnessItem {
+priv fn HarnessMenu.saved_account(m: HarnessMenu, account: model.workspace.ConnectedAccount) -> HarnessItem {
     let label = if account.subscription { account.provider.title() } else { account.name.clone() }
     let name = if m.face.pinned && account.id != m.face.selected { "New Chat with $label" } else { label.clone() }
     let paid = billing(account.subscription)
@@ -135,13 +137,13 @@ priv fn HarnessMenu.saved_account(m: HarnessMenu, account: model.ConnectedAccoun
     }
 }
 /// A tool that a saved account already covers isn't offered again.
-priv fn is_connected(harness: model.Harness, accounts: Vec<model.ConnectedAccount>) -> bool {
-    let by_key = harness.setup == model.HarnessSetup.Key
+priv fn is_connected(harness: model.workspace.Harness, accounts: Vec<model.workspace.ConnectedAccount>) -> bool {
+    let by_key = harness.setup == model.workspace.HarnessSetup.Key
     for a in accounts { if a.provider == .Tool(harness.tool) && (a.subscription || by_key) { return true } }
     false
 }
-priv fn HarnessMenu.tool(m: HarnessMenu, harness: model.Harness) -> HarnessItem {
-    let signs_in = harness.setup == model.HarnessSetup.Subscription
+priv fn HarnessMenu.tool(m: HarnessMenu, harness: model.workspace.Harness) -> HarnessItem {
+    let signs_in = harness.setup == model.workspace.HarnessSetup.Subscription
     let (id, name) = (harness.tool.id(), harness.tool.title())
     HarnessItem {
         option: Choice {
@@ -157,7 +159,7 @@ priv fn HarnessMenu.tool(m: HarnessMenu, harness: model.Harness) -> HarnessItem 
         action: .Harness(harness.tool)
     }
 }
-priv fn sample_item(account: model.Account, host: model.Host) -> HarnessItem {
+priv fn sample_item(account: model.accounts.Account, host: model.accounts.Host) -> HarnessItem {
     let state = if account.connected.contains(host) { "" } else { " · Disconnected" }
     HarnessItem {
         option: Choice {
@@ -169,7 +171,7 @@ priv fn sample_item(account: model.Account, host: model.Host) -> HarnessItem {
 }
 
 /// Resolves only an option actually offered for this account and billing context.
-priv fn harness_action(app: model.App, id: str, shown: HarnessMenu) -> Option<HarnessAction> {
+priv fn harness_action(app: model.window.App, id: str, shown: HarnessMenu) -> Option<HarnessAction> {
     if !shown.face.enabled || shown != harness_menu(app) { return .None }
     for item in shown.items() { if item.option.id == id { return .Some(item.action.clone()) } }
     .None

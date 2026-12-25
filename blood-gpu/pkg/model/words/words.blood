@@ -1,5 +1,5 @@
 /// Small text rules that several models share.
-namespace model
+namespace model.words
 
 /// The last part of a path.
 pub fn file_name(path: str) -> str { std.path.file_name_in(.Posix, path) ?? path.clone() }

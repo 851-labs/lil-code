@@ -2,7 +2,7 @@
 namespace client.transcript
 
 /// A row's id for good: the same turn, entry and part always give the same one.
-pub fn row_id(id: model.NodeId) -> u64 {
+pub fn row_id(id: model.conversation.NodeId) -> u64 {
     let part = match id.part {
         .Content => "content", .Work => "work", .Group => "group", .Call => "call", .Detail => "detail"
         .Images => "images", .Actions => "actions", .Fence { offset } => "fence$offset"
@@ -17,7 +17,9 @@ priv fn foot_id() -> u64 { kit.transcript.lasting_id(1) }
 /// How the turn of a row stands: over, with this reply still growing, or ended by a person.
 @derive(Copy, Eq) priv enum TurnState { Over, Writing, Stopped }
 
-priv fn row_of(node: model.TranscriptNode, assets: kit.transcript.Assets, turn: TurnState) -> kit.transcript.Row {
+priv fn row_of(
+    node: model.conversation.TranscriptNode, assets: kit.transcript.Assets, turn: TurnState
+) -> kit.transcript.Row {
     let row: kit.transcript.Row = match node.body {
         .Message(.Prompt(text)) => kit.transcript.Row.prompt(text)
         .Message(.Reply(text)) => {
@@ -36,7 +38,7 @@ priv fn row_of(node: model.TranscriptNode, assets: kit.transcript.Assets, turn: 
     row.with_id(row_id(node.id))
 }
 
-priv fn step_of(node: model.TranscriptNode, assets: kit.transcript.Assets) -> kit.transcript.Step {
+priv fn step_of(node: model.conversation.TranscriptNode, assets: kit.transcript.Assets) -> kit.transcript.Step {
     let step = kit.transcript.Step { id: row_id(node.id), open: node.initially_open }
     match node.body {
         .Line(line) => {
@@ -80,7 +82,7 @@ priv fn one_line(text: str) -> str {
 }
 
 /// Whether both nodes show the same, down to their last child.
-priv fn same_node(a: model.TranscriptNode, b: model.TranscriptNode) -> bool {
+priv fn same_node(a: model.conversation.TranscriptNode, b: model.conversation.TranscriptNode) -> bool {
     if a.id != b.id || a.initially_open != b.initially_open || a.children.len() != b.children.len()
         || a.body != b.body {
         return false
@@ -91,14 +93,14 @@ priv fn same_node(a: model.TranscriptNode, b: model.TranscriptNode) -> bool {
 
 /// The live end of a turn on its own, for `draw_alone`: who works, or the card that waits for a person.
 /// Its buttons answer `.Accept` and `.Decline`.
-pub fn footer(phase: model.Phase, agent: str, available: bool) -> kit.transcript.State {
+pub fn footer(phase: model.conversation.Phase, agent: str, available: bool) -> kit.transcript.State {
     kit.transcript.State.row_alone(foot_of(phase, agent, available) ?? kit.transcript.Row.note(""))
 }
 
 priv const CONNECT: str = "Connect the account first"
 
 /// What stands under the conversation while a turn runs, waits or has failed.
-priv fn foot_of(phase: model.Phase, agent: str, available: bool) -> Option<kit.transcript.Row> {
+priv fn foot_of(phase: model.conversation.Phase, agent: str, available: bool) -> Option<kit.transcript.Row> {
     let row: kit.transcript.Row = match phase {
         .Idle => return .None
         .Streaming => kit.transcript.Row.status("$agent is working…")

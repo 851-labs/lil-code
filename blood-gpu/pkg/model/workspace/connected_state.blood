@@ -1,17 +1,17 @@
 /// A snapshot from an authorized workspace, for one window. Process control,
 /// credentials and the network never enter it.
-namespace model
+namespace model.workspace
 
 @derive(Eq) pub struct Project { pub id: str, pub name: str, pub path: str }
 
 /// A supported tool can be chosen before it has an account on this Mac.
-@derive(Copy, Eq) pub struct Harness { pub tool: LocalProvider, pub setup: HarnessSetup }
+@derive(Copy, Eq) pub struct Harness { pub tool: model.accounts.LocalProvider, pub setup: HarnessSetup }
 @derive(Copy, Eq) pub enum HarnessSetup { Subscription, Key, Install }
 
 @derive(Eq) pub struct ConnectedAccount {
     pub id: str = ""
     pub name: str = ""
-    pub provider: Provider = Provider.Other("")
+    pub provider: model.accounts.Provider = model.accounts.Provider.Other("")
     pub subscription: bool = false
     pub needs_connection: bool = false
 }
@@ -20,7 +20,7 @@ pub enum RowStatus {
     Idle
     Working
     Approval { id: str, summary: str, folder: str, details: str }
-    Question(Question)
+    Question(model.conversation.Question)
 }
 
 pub enum Message {
@@ -44,7 +44,7 @@ pub struct ConversationRow {
     /// Set for a conversation that belongs to another account.
     pub owner: Option<ConnectedAccount> = .None
     pub needs_review: bool = false
-    pub input: Input = Input {}
+    pub input: model.conversation.Input = model.conversation.Input {}
     pub messages: Vec<Message> = []
     pub status: RowStatus = RowStatus.Idle
     pub files: Vec<RowFile> = []
@@ -58,7 +58,7 @@ pub struct ConversationRow {
 
 pub struct ConnectedState {
     pub project: str = ""
-    pub provider: Provider = Provider.Other("")
+    pub provider: model.accounts.Provider = model.accounts.Provider.Other("")
     pub account_id: str = ""
     pub account_name: str = ""
     pub subscription: bool = true
@@ -79,7 +79,7 @@ pub struct ConnectedState {
     pub browsing: bool = false
     pub threads: Vec<ConversationRow> = []
     pub selected: str = ""
-    pub fresh: Input = Input {}
+    pub fresh: model.conversation.Input = model.conversation.Input {}
     /// Shared only across an explicit move of the same unsent draft.
     pub fresh_identity: str = ""
     pub branches: Vec<str> = []
@@ -89,7 +89,7 @@ pub struct ConnectedState {
     pub can_decide: bool = false
     pub has_older: bool = false
     /// The provider being verified. Until it is, only the unsent draft can change.
-    pub connecting_to: Option<LocalProvider> = .None
+    pub connecting_to: Option<model.accounts.LocalProvider> = .None
     pub choosing_project: bool = false
     pub locked: bool = false
     pub notice: str = ""
@@ -141,7 +141,7 @@ pub fn ConnectedState.editor_scope(s: ConnectedState) -> EditorScope {
     ChooseProject(str)
     AddProject
     ChooseAccount(str)
-    ChooseHarness(LocalProvider)
+    ChooseHarness(model.accounts.LocalProvider)
     AddAccount
     Select(str)
     LoadOlder(str)

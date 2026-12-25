@@ -1,5 +1,5 @@
 /// What Settings needs to know about the tools on this Mac: where they are, and how they are paid.
-namespace model
+namespace model.accounts
 
 /// One word of visible ASCII. This says nothing about whether the key works.
 pub fn is_api_key(key: str) -> bool {

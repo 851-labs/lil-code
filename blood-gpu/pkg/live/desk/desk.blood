@@ -12,10 +12,10 @@ pub enum Errand {
     Refresh
     Send(live.link.Job)
     Load { ticket: u64, scope: live.sync.DraftScope }
-    Save { ticket: u64, scope: live.sync.DraftScope, window: model.SavedWindow }
+    Save { ticket: u64, scope: live.sync.DraftScope, window: model.workspace.SavedWindow }
     Arrange { ticket: u64, job: live.accounts.SetupJob }
     /// An empty path means the program in use.
-    SignIn { ticket: u64, provider: model.LocalProvider, program: str }
+    SignIn { ticket: u64, provider: model.accounts.LocalProvider, program: str }
     CancelSignIn { ticket: u64 }
 }
 pub fn live.link.Link.run(l: live.link.Link, move errands: Vec<Errand>) {
@@ -39,11 +39,11 @@ pub fn live.link.Link.run(l: live.link.Link, move errands: Vec<Errand>) {
 pub enum Delivery {
     /// Every window shows the workspace again.
     Everyone
-    Act { window: u64, action: model.Action }
+    Act { window: u64, action: model.window.Action }
     /// A few words at the bottom of the sidebar.
     Notice { window: u64, text: str }
     /// The accounts panel, for the provider that needs attention.
-    Accounts { window: u64, provider: Option<model.LocalProvider>, api: bool }
+    Accounts { window: u64, provider: Option<model.accounts.LocalProvider>, api: bool }
     Panel(PanelOrder)
     /// The window's new drafts are here. Call `bind`.
     Drafts { window: u64, drafts: live.sync.LoadedDrafts }
@@ -80,9 +80,10 @@ fn Desk.answered(mut d: Desk, ticket: u64) -> Option<Waiting> {
 }
 
 /// The model of a window that has nothing to show yet. Its editor opens once `bind` gives it drafts.
-pub fn new_app() -> model.App {
-    let app = model.App.connect(
-        model.ConnectedState { locked: true }, model.WindowDrafts.new(model.SavedWindow {}, false)
+pub fn new_app() -> model.window.App {
+    let app = model.window.App.connect(
+        model.workspace.ConnectedState { locked: true }
+        model.window.WindowDrafts.new(model.workspace.SavedWindow {}, false)
     )
     app.reviews_decisions = true
     app
@@ -111,7 +112,7 @@ pub fn Desk.reopen(mut d: Desk, beside: u64) -> Option<u64> {
 }
 pub fn Desk.can_reopen(d: Desk, beside: u64) -> bool { d.index(beside) is .Some(i) && !d.windows[i].others.is_empty() }
 /// Forgets a window. Another one with the same project and account can reopen its unsent text.
-pub fn Desk.close(mut d: Desk, window: u64, app: model.App) -> Vec<Errand> {
+pub fn Desk.close(mut d: Desk, window: u64, app: model.window.App) -> Vec<Errand> {
     let i = d.index(window) ?? return []
     let left = d.windows[i].clone()
     d.windows.retain { s => s.id != window }
@@ -166,7 +167,9 @@ pub fn Desk.hear(mut d: Desk, move update: live.link.Update) -> (Vec<Delivery>, 
 
 /// Carries out what a window's model asks of the workspace. Returns what the window has to do
 /// next, and hands back an effect that only the app can carry out, such as a sheet.
-pub fn Desk.handle(mut d: Desk, window: u64, mut app: model.App, effect: model.Effect, now: u64) -> Handled {
+pub fn Desk.handle(
+    mut d: Desk, window: u64, mut app: model.window.App, effect: model.window.Effect, now: u64
+) -> Handled {
     let .Some(i) = d.index(window) else { return Handled {} }
     match effect {
         .Save { window: drafts, .. } => {
@@ -193,15 +196,15 @@ pub struct Handled {
     pub deliveries: Vec<Delivery> = []
     pub errands: Vec<Errand> = []
     /// What the window's model wants after its drafts changed.
-    pub effects: Vec<model.Effect> = []
-    pub rest: Option<model.Effect> = .None
+    pub effects: Vec<model.window.Effect> = []
+    pub rest: Option<model.window.Effect> = .None
 }
-priv fn Desk.refuse(mut d: Desk, own: u64, ticket: u64, failure: model.ConversationFailure) -> Handled {
+priv fn Desk.refuse(mut d: Desk, own: u64, ticket: u64, failure: model.workspace.ConversationFailure) -> Handled {
     let .Some(w) = d.answered(own) else { return Handled {} }
     Handled { deliveries: [.Act { window: w.window, action: .Reply { ticket, result: .Err(failure) } }] }
 }
 
-priv fn Desk.intend(mut d: Desk, i: u64, mut app: model.App, intent: model.WindowIntent) -> Handled {
+priv fn Desk.intend(mut d: Desk, i: u64, mut app: model.window.App, intent: model.workspace.WindowIntent) -> Handled {
     if intent is .Recover(.CancelSignIn) { return d.cancel_sign_in(i) }
     // Also for a window that is waiting for its server, which the panel may put right.
     if intent is .Recover(.Setup) | .AddAccount {
@@ -258,7 +261,7 @@ priv fn Desk.home(d: Desk, seat: Seat, thread: live.ThreadId) -> (live.ProjectId
 }
 /// Saves a window's drafts at once, for when it leaves them. The model can't: it lets a running
 /// save finish first, and by then the window has other drafts, or is gone.
-pub fn Desk.save_before_leaving(mut d: Desk, window: u64, app: model.App) -> Vec<Errand> {
+pub fn Desk.save_before_leaving(mut d: Desk, window: u64, app: model.window.App) -> Vec<Errand> {
     let i = d.index(window) ?? return []
     let .Some(scope) = d.windows[i].bound.clone() else { return [] }
     [.Save { ticket: d.next(), scope, window: app.drafts.value.clone() }]

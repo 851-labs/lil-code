@@ -6,8 +6,8 @@ const HERE: DraftScope = DraftScope {
 }
 
 /// What a window saves right before it sends "hello".
-priv fn submitted(loaded: LoadedDrafts) -> model.WindowDrafts {
-    let d = loaded.editor(model.SavedWindow { id: "w", fresh: model.SavedDraft { text: "hello" } })
+priv fn submitted(loaded: LoadedDrafts) -> model.window.WindowDrafts {
+    let d = loaded.editor(model.workspace.SavedWindow { id: "w", fresh: model.workspace.SavedDraft { text: "hello" } })
     let _ = d.begin_submission("", "gpt", "")
     d
 }
@@ -47,15 +47,17 @@ test "windows save beside each other, and nothing is written over a damaged file
         defer std.r#test.TempDir.close_quiet(move folder)
         for id in ["one", "two"] {
             save_draft(
-                folder.path(), HERE, model.SavedWindow { id: id.clone(), fresh: model.SavedDraft { text: id.clone() } }
+                folder.path(), HERE
+                model.workspace.SavedWindow { id: id.clone(), fresh: model.workspace.SavedDraft { text: id.clone() } }
             )?
         }
-        save_draft(folder.path(), HERE, model.SavedWindow { id: "one" })?
+        save_draft(folder.path(), HERE, model.workspace.SavedWindow { id: "one" })?
         assert [w.id.clone() for w in load_drafts(folder.path(), HERE)?.windows] == ["one", "two"]
 
         live.service.write_private(folder.path(), HERE.file(), "{")?
         let damaged = load_drafts(folder.path(), HERE)?
-        assert damaged.unreadable && (try save_draft(folder.path(), HERE, model.SavedWindow { id: "one" })) is .Err(_)
+        assert damaged.unreadable
+            && (try save_draft(folder.path(), HERE, model.workspace.SavedWindow { id: "one" })) is .Err(_)
         assert std.sys.Fs.read_text(std.path.join(folder.path(), HERE.file()))? == "{"
     }
 }

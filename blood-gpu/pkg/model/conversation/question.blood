@@ -1,6 +1,6 @@
 /// What an agent wants to know before it goes on. An answer is text for the agent. It never
 /// allows it to do anything.
-namespace model
+namespace model.conversation
 
 @derive(Eq) pub struct Question {
     pub id: str
@@ -22,7 +22,7 @@ pub const LONGEST_ANSWER: u64 = 4096
 /// One of the labels exactly, or any text that says something.
 pub fn QuestionField.accepts(f: QuestionField, answer: str) -> bool {
     if f.options.find_index({ o => o.label == answer }) is .Some(_) { return true }
-    f.allows_text && has_message(answer) && answer.len() <= LONGEST_ANSWER && !answer.contains("\0")
+    f.allows_text && model.words.has_message(answer) && answer.len() <= LONGEST_ANSWER && !answer.contains("\0")
 }
 /// Every field needs its answer.
 pub fn Question.accepts(q: Question, answers: Vec<str>) -> bool {
