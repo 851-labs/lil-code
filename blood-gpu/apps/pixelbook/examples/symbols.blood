@@ -52,15 +52,15 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
         let top = HEAD + i.to_f32() * ROW
         let title = mark.title()
         // An AppKit separator lies half a point over its frame.
-        pixelbook.fill(mut v, "line $i", ui.Rect.new(0.0, top - 0.5, area.w, 1.0), p.separator)
+        kit.place_styled(mut v, "line $i", ui.Rect.new(0.0, top - 0.5, area.w, 1.0), ui.Style { bg: .Some(p.separator) }) { mut v => }
         pixelbook.label(mut v, "title $i", title, 2.0, top + 17.5, NAME - 4.0, ui.Font.sized(14.0, ui.FACE_SEMIBOLD), p.label)
-        pixelbook.put(mut v, "name $i", ui.Rect.new(0.0, top + 42.0, NAME, 18.0), ui.Style {}) { mut v =>
+        kit.place(mut v, "name $i", ui.Rect.new(0.0, top + 42.0, NAME, 18.0)) { mut v =>
             v.scope("own", |move m: kit.panes.SourceMsg| -> Msg { .Name(i, move m) }) { mut v => s.names[i].draw(p, mut v, NAME, 18.0) }
         }
         for k in 0..4u64 {
             let x = NAME + k.to_f32() * column
             let room = ui.Size { w: if k == 3 { area.w - x } else { column }, h: ROW }
-            pixelbook.put(mut v, "mark $i $k", ui.Rect.new(x, top, room.w, ROW), ui.Style {}) { mut v =>
+            kit.place(mut v, "mark $i $k", ui.Rect.new(x, top, room.w, ROW)) { mut v =>
                 kit.harness_mark(mut v, "image", "$title, ${SIZES[k]} points", mark, kit.Mark { points: SIZES[k].to_f32(), weight: CODES[s.weight], room: .Some(room) }, p.label)
             }
         }

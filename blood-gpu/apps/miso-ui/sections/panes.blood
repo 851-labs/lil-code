@@ -39,10 +39,10 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
                 side(mut v, "right", now.right, s.right, p)
             }
             if now.left > 0.0 {
-                miso_ui.put(mut v, "left grip", ui.Rect.new(now.left - kit.panes.GRIP / 2.0, 0.0, kit.panes.GRIP, H), ui.Style {}) { mut v => kit.panes.divider(mut v, "grip", s.grips.0, .Leading, now.left, LEAST, MOST, p, |m| -> Msg { .Left(m) }) }
+                kit.place(mut v, "left grip", ui.Rect.new(now.left - kit.panes.GRIP / 2.0, 0.0, kit.panes.GRIP, H)) { mut v => kit.panes.divider(mut v, "grip", s.grips.0, .Leading, now.left, LEAST, MOST, p, |m| -> Msg { .Left(m) }) }
             }
             if now.right > 0.0 {
-                miso_ui.put(mut v, "right grip", ui.Rect.new(wide - now.right - kit.panes.GRIP / 2.0, 0.0, kit.panes.GRIP, H), ui.Style {}) { mut v => kit.panes.divider(mut v, "grip", s.grips.1, .Trailing, now.right, LEAST, MOST, p, |m| -> Msg { .Right(m) }) }
+                kit.place(mut v, "right grip", ui.Rect.new(wide - now.right - kit.panes.GRIP / 2.0, 0.0, kit.panes.GRIP, H)) { mut v => kit.panes.divider(mut v, "grip", s.grips.1, .Trailing, now.right, LEAST, MOST, p, |m| -> Msg { .Right(m) }) }
             }
         }
     }

@@ -28,7 +28,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         let wide = std.f32.min(room, 420.0)
         v.button_box("area", "Area with a menu", .Fixed(wide), .Fixed(72.0), v.style(ui.Style { bg: .Some(p.fill_weak), color: .Some(ui.Color.clear()), radius: kit.RADIUS_PANEL, squircle: true }), .Context)
         v.on_input { move e => match e.kind { .Down { button: .Right, .. } => .Send(.Context), _ => .Pass } }
-        miso_ui.put(mut v, "words", ui.Rect.new(16.0, 28.0, wide - 32.0, 16.0), ui.Style { blocks_input: false }) { mut v => miso_ui.say(mut v, "text", if s.wraps { "Right-click here. Lines wrap." } else { "Right-click here. Lines don’t wrap." }, 0.0, kit.Text.Body.font(), p.secondary) }
+        kit.place_styled(mut v, "words", ui.Rect.new(16.0, 28.0, wide - 32.0, 16.0), ui.Style { blocks_input: false }) { mut v => miso_ui.say(mut v, "text", if s.wraps { "Right-click here. Lines wrap." } else { "Right-click here. Lines don’t wrap." }, 0.0, kit.Text.Body.font(), p.secondary) }
     }
     miso_ui.shelf(mut v, "Dialogs", 24.0, w, p) { mut v =>
         v.row("buttons", ui.Box { gap: 8.0 }) { mut v =>

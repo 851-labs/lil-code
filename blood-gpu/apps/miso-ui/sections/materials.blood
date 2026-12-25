@@ -16,7 +16,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         v.col("glass", ui.Box { gap: 12.0 }) { mut v =>
             v.stack("scene", ui.Box { w: .Fixed(room), h: .Fixed(150.0) }) { mut v =>
                 picture(mut v, room, 150.0, p)
-                miso_ui.put(mut v, "place", ui.Rect.new(s.at * (room - 200.0), 35.0, 200.0, 80.0), ui.Style {}) { mut v =>
+                kit.place(mut v, "place", ui.Rect.new(s.at * (room - 200.0), 35.0, 200.0, 80.0)) { mut v =>
                     v.glass_panel("panel", PANES, ui.Box { w: .Fixed(200.0), h: .Fixed(80.0), align: .Center, justify: .Center }, 24.0) { mut v => v.col("on", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => miso_ui.say(mut v, "name", "Liquid Glass", 0.0, kit.Text.Headline.font(), p.on_glass().label) } }
                 }
             }

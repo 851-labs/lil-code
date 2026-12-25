@@ -119,7 +119,7 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     if s.variant < 4 { x = x.floor() }
     let i: u64 = 0
     for (f, msg) in move row {
-        pixelbook.put(mut v, "$i", ui.Rect.new(x, 1.0, f.w, 34.0), ui.Style {}) { mut v => button(s, i, f, p, mut v, move msg) }
+        kit.place(mut v, "$i", ui.Rect.new(x, 1.0, f.w, 34.0)) { mut v => button(s, i, f, p, mut v, move msg) }
         x += f.w + gap
         i += 1
     }

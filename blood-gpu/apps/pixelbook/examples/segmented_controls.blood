@@ -83,7 +83,7 @@ pub fn example(s: State) -> pixelbook.Example<Msg> {
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     if s.variant == 0 {
         let w = kit.segments_width(mut v, PANES, kit.Segments {}, true)
-        pixelbook.put(mut v, "pane", ui.Rect.new(((area.w - w) / 2.0).floor(), 0.0, w, area.h), ui.Style {}) { mut v =>
+        kit.place(mut v, "pane", ui.Rect.new(((area.w - w) / 2.0).floor(), 0.0, w, area.h)) { mut v =>
             kit.segments_with(mut v, "control", "Pane style", PANES, PANE_SYMBOLS, s.lines[0].chosen[0], kit.Segments {}, p) { i => .Pane(i) }
         }
         return
@@ -103,7 +103,7 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
         let h = l.look.size.height()
         let row = l.height()
         if l.caption != "" { pixelbook.label(mut v, "caption $k", l.caption, x + 2.0, y + (row - CAPTION) / 2.0 - 0.5, words - 16.0, font, p.secondary) }
-        pixelbook.put(mut v, "line $k", ui.Rect.new(x + words, y + (row - h) / 2.0, widest, h), ui.Style {}) { mut v =>
+        kit.place(mut v, "line $k", ui.Rect.new(x + words, y + (row - h) / 2.0, widest, h)) { mut v =>
             kit.segmented(mut v, "control", l.name, l.items, l.chosen, l.look, p) { i => .Pick(k, i) }
             if !(l.look.choosing is .One) {
                 let control = v.scope_id().child("control")

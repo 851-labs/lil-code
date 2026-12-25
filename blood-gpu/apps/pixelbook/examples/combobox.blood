@@ -110,7 +110,7 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     }
     for i in 0..buttons.len() {
         let x = if s.variant == 1 { (area.w - widths[i]) * i.to_f32() / 2.0 } else if i == 0 { from } else { from + widths[0] + 12.0 }
-        pixelbook.put(mut v, "picker $i", ui.Rect.new(x, 2.0, widths[i], kit.COMBO_H), ui.Style {}) { mut v =>
+        kit.place(mut v, "picker $i", ui.Rect.new(x, 2.0, widths[i], kit.COMBO_H)) { mut v =>
             kit.combo_button(mut v, "button", s.choices[i].box, s.menu(i), buttons[i], p) { move m => .Pick(i, move m) }
             if s.variant == 0 { kit.tip(mut v, "button", s.tips, if i == 0 { "Choose a sample host" } else { "Base revision — ${s.choices[1].selected}" }) { move m => .Tip(move m) } }
         }

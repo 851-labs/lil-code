@@ -103,7 +103,7 @@ fn draw_table(mut v: ui.View<pixelbook.TableMsg>, s: pixelbook.Table, run: Optio
         }
         x += wide[i]
     }
-    pixelbook.fill(mut v, "rule", ui.Rect.new(0.0, 26.0, w, 1.0), p.separator)
+    kit.place_styled(mut v, "rule", ui.Rect.new(0.0, 26.0, w, 1.0), ui.Style { bg: .Some(p.separator) }) { mut v => }
     let strong = v.is_focused(id)
     let titles: Vec<Vec<str>> = [[c.title().clone()] for c in rows]
     let g = v.open_col("rows", ui.Box { w: .Fixed(w), h: .Fixed(table_height(rows.len())), pad: ui.Insets { top: HEAD } })

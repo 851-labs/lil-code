@@ -94,9 +94,9 @@ priv fn Page.streams(g: Page, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         if e.picker is .Some(k) {
             let items = kit.titled(k.options)
             let look = kit.Segmented { use: kit.Use { tab: false } }
-            put(mut v, "count", ui.Rect.new(99.0, 11.0, kit.segmented_width(mut v, items, look), 24.0), ui.Style {}) { mut v => kit.segmented(mut v, "segments", "Number of local streams", items, [k.selected], look, p, |i| -> Msg { .PickAt(i) }) }
+            kit.place(mut v, "count", ui.Rect.new(99.0, 11.0, kit.segmented_width(mut v, items, look), 24.0)) { mut v => kit.segmented(mut v, "segments", "Number of local streams", items, [k.selected], look, p, |i| -> Msg { .PickAt(i) }) }
         }
-        put(mut v, "reset", ui.Rect.new(w - 34.0, 6.0, 34.0, 34.0), ui.Style {}) { mut v => v.scope("own", |move m: SectionMsg| -> Msg { .Section(id, 0, move m) }) { mut v => reset_button("", p, mut v) } }
+        kit.place(mut v, "reset", ui.Rect.new(w - 34.0, 6.0, 34.0, 34.0)) { mut v => v.scope("own", |move m: SectionMsg| -> Msg { .Section(id, 0, move m) }) { mut v => reset_button("", p, mut v) } }
     }
 }
 

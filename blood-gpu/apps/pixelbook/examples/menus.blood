@@ -37,7 +37,7 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     let h = kit.Size.Regular.height()
     // AppKit centers it by its width before that is rounded up.
     let x = ((area.w - w) / 2.0 * 2.0).round() / 2.0 + 0.5
-    pixelbook.put(mut v, "menu", ui.Rect.new(x, (area.h - h) / 2.0, w, h), ui.Style {}) { mut v =>
+    kit.place(mut v, "menu", ui.Rect.new(x, (area.h - h) / 2.0, w, h)) { mut v =>
         kit.popup(mut v, "button", s.name, s.choices[s.chosen], kit.Popup { w }, p, .Open)
     }
 }

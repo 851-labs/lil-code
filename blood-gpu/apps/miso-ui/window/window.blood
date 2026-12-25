@@ -45,8 +45,8 @@ fn window(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 priv fn toolbar(s: State, left: f32, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let y = (kit.TOOLBAR_HEIGHT - kit.TOOLBAR_CONTROL) / 2.0
     let x = std.f32.max(140.0, left + 16.0)
-    put(mut v, "side", ui.Rect.new(90.0, y, 36.0, 36.0), ui.Style {}) { mut v => kit.toolbar_button(mut v, "button", "Toggle Sidebar", "sidebar.left", GLASS + 1, kit.Use {}, p, .ToggleSide) }
+    kit.place(mut v, "side", ui.Rect.new(90.0, y, 36.0, 36.0)) { mut v => kit.toolbar_button(mut v, "button", "Toggle Sidebar", "sidebar.left", GLASS + 1, kit.Use {}, p, .ToggleSide) }
     let c = catalog()[s.page.sync.current].clone()
-    put(mut v, "name", ui.Rect.new(x, kit.TOOLBAR_HEIGHT / 2.0 - 10.5, std.f32.max(1.0, w - x - 64.0), 20.0), ui.Style { clip_children: true }) { mut v => say(mut v, "title", c.title, 0.0, ui.Font.sized(14.0, ui.FACE_SEMIBOLD), p.label) }
-    put(mut v, "look", ui.Rect.new(w - 48.0, y, 36.0, 36.0), ui.Style {}) { mut v => kit.toolbar_button(mut v, "button", if p.dark { "Use Light Appearance" } else { "Use Dark Appearance" }, "circle.lefthalf.filled", GLASS + 2, kit.Use {}, p, .Turn) }
+    kit.place_styled(mut v, "name", ui.Rect.new(x, kit.TOOLBAR_HEIGHT / 2.0 - 10.5, std.f32.max(1.0, w - x - 64.0), 20.0), ui.Style { clip_children: true }) { mut v => say(mut v, "title", c.title, 0.0, ui.Font.sized(14.0, ui.FACE_SEMIBOLD), p.label) }
+    kit.place(mut v, "look", ui.Rect.new(w - 48.0, y, 36.0, 36.0)) { mut v => kit.toolbar_button(mut v, "button", if p.dark { "Use Light Appearance" } else { "Use Dark Appearance" }, "circle.lefthalf.filled", GLASS + 2, kit.Use {}, p, .Turn) }
 }

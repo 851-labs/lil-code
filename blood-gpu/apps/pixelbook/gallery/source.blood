@@ -49,9 +49,9 @@ fn Code.draw(c: Code, title: str, w: f32, glass: u32, p: kit.Palette, mut v: ui.
     v.rect("top", ui.Box { h: .Fixed(1.0), style: line })
     v.stack("bar", ui.Box { h: .Fixed(CODE_BAR - 1.0) }) { mut v =>
         label(mut v, "language", c.source.language.name(), inset + 2.0, 12.0, w - 110.0, ui.Font.sized(12.0, ui.FACE_MEDIUM), p.secondary)
-        if resettable { put(mut v, "reset", ui.Rect.new(w - 82.0, 5.0, 34.0, 34.0), ui.Style {}) { mut v => reset_button(title, p, mut v) } }
+        if resettable { kit.place(mut v, "reset", ui.Rect.new(w - 82.0, 5.0, 34.0, 34.0)) { mut v => reset_button(title, p, mut v) } }
         let copy = c.copy_name()
-        put(mut v, "copy", ui.Rect.new(w - 42.0, 5.0, 34.0, 34.0), ui.Style {}) { mut v => circle(mut v, "button", copy, if c.copied { "checkmark" } else { "doc.on.doc" }, p, .Code(.Copy)) }
+        kit.place(mut v, "copy", ui.Rect.new(w - 42.0, 5.0, 34.0, 34.0)) { mut v => circle(mut v, "button", copy, if c.copied { "checkmark" } else { "doc.on.doc" }, p, .Code(.Copy)) }
     }
     v.rect("under", ui.Box { h: .Fixed(1.0), style: line })
     let calm = kit.Motion { calm: p.reduce_motion }
@@ -65,16 +65,16 @@ fn Code.draw(c: Code, title: str, w: f32, glass: u32, p: kit.Palette, mut v: ui.
     let well = ui.Color.over_srgb(p.content, p.ink(1.0), 0.035)
     v.stack("well", ui.Box { h: .Fixed(tall), style: v.style(ui.Style { bg: .Some(well), radii: .Some(ui.CornerRadii { bl: 11.0, br: 11.0 }) }) }) { mut v =>
         let name = "${if c.source.language is .Swift { "Swift example" } else { "Markdown source" }}${if title == "" { "" } else { " for $title" }}"
-        put(mut v, "text", ui.Rect.new(0.0, TEXT_TOP, w, h), ui.Style { clip_children: true }) { mut v =>
+        kit.place_styled(mut v, "text", ui.Rect.new(0.0, TEXT_TOP, w, h), ui.Style { clip_children: true }) { mut v =>
             v.scope("lines", |move m: kit.transcript.Msg| -> SectionMsg { .Code(.Text(move m)) }) { mut v =>
-                put(mut v, "in", ui.Rect.new(inset, 0.0, wide, full), ui.Style {}) { mut v => let _ = c.text.draw_alone(on_well(p), mut v, name, wide) }
+                kit.place(mut v, "in", ui.Rect.new(inset, 0.0, wide, full)) { mut v => let _ = c.text.draw_alone(on_well(p), mut v, name, wide) }
             }
             if shown < 1.0 { fade(w, h, shown, well, mut v) }
         }
         if c.source.folds {
             let words = if c.open { "Hide code" } else { "Show code" }
             let bw = kit.button_width(mut v, words, kit.Button { size: .Large, min_w: 100.0 })
-            put(mut v, "fold", ui.Rect.new(((w - bw) / 2.0).floor(), tall - 42.0, bw, 28.0), ui.Style {}) { mut v =>
+            kit.place(mut v, "fold", ui.Rect.new(((w - bw) / 2.0).floor(), tall - 42.0, bw, 28.0)) { mut v =>
                 kit.glass_button(mut v, "button", words, kit.GlassButton { id: glass, w: bw, h: 28.0, use: kit.Use { expanded: c.open } }, p, .Code(.Toggle))
             }
         }
@@ -91,9 +91,9 @@ priv fn fade(w: f32, h: f32, shown: f32, well: ui.Color, mut v: ui.View<SectionM
     for i in 1..FADE_AT.len - 1 {
         let y = from + FADE_AT[i] * EXCERPT
         let ramp = ui.Gradient { from: well.with_alpha(FADE_BY[i]), to: well.with_alpha(FADE_BY[i + 1]), vertical: true }
-        put(mut v, "fade $i", ui.Rect.new(0.0, y, w, (FADE_AT[i + 1] - FADE_AT[i]) * EXCERPT), ui.Style { gradient: .Some(ramp) }) { mut v => }
+        kit.place_styled(mut v, "fade $i", ui.Rect.new(0.0, y, w, (FADE_AT[i + 1] - FADE_AT[i]) * EXCERPT), ui.Style { gradient: .Some(ramp) }) { mut v => }
     }
-    fill(mut v, "rest", ui.Rect.new(0.0, from + 0.98 * EXCERPT, w, EXCERPT), well)
+    kit.place_styled(mut v, "rest", ui.Rect.new(0.0, from + 0.98 * EXCERPT, w, EXCERPT), ui.Style { bg: .Some(well) }) { mut v => }
 }
 
 /// The node of the button that folds the code of a section.

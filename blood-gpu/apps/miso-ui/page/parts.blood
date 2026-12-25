@@ -1,16 +1,6 @@
 /// What the sections lay their controls out with.
 namespace miso_ui
 
-/// Puts `body` at `r` in the open stack.
-@inline
-fn put<Msg>(mut v: ui.View<Msg>, key: str, r: ui.Rect, st: ui.Style, body: |mut ui.View<Msg>| -> ()) {
-    let hold = v.open_stack(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: std.num.max<f32>(r.x, 0.0), top: std.num.max<f32>(r.y, 0.0) } })
-    let own = v.open_stack("at", ui.Box { w: .Fixed(std.num.max<f32>(r.w, 0.0)), h: .Fixed(std.num.max<f32>(r.h, 0.0)), style: v.style(st) })
-    body(mut v)
-    v.end(move own)
-    v.end(move hold)
-}
-
 /// One line of text as wide as `w`, or as it needs for 0.
 fn say<Msg>(mut v: ui.View<Msg>, key: str, text: str, w: f32, font: ui.Font, color: ui.Color) {
     let wide = if w > 0.0 { w } else { std.f32.ceil(v.measure_text(text, font)) + 1.0 }

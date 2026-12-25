@@ -37,7 +37,7 @@ fn Writer.draw(s: Writer, p: kit.Palette, w: f32, h: f32, mut v: ui.View<WriterM
     if s.foot is .Some(f) { v.scope("foot", |move m: kit.transcript.Msg| -> WriterMsg { .Foot(move m) }) { mut v => let _ = f.draw_alone(p, mut v, "", w) } }
     let setup = s.box.setup(s.work.app)
     let (box, _) = s.box.settled(setup, p, w, mut v)
-    pixelbook.put(mut v, "box", ui.Rect.new(0.0, h - box, w, box), ui.Style {}) { mut v =>
+    kit.place(mut v, "box", ui.Rect.new(0.0, h - box, w, box)) { mut v =>
         v.scope("live", |move m: client.composer.Msg| -> WriterMsg { .Box(move m) }) { mut v => let _ = s.box.draw(setup, p, s.glass, w, mut v, .Some(box)) }
     }
 }

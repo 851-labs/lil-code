@@ -138,7 +138,7 @@ priv fn beads(s: State, size: ui.Size, clear: f32, p: kit.Palette, mut v: ui.Vie
     let first = (size.w - BEAD.w) / 2.0 - apart
     for i in 0..3u64 {
         let at = ui.Rect.new(first + apart * i.to_f32(), 20.0, BEAD.w, BEAD.h)
-        miso_ui.put(mut v, "bead $i", at, ui.Style {}) { mut v =>
+        kit.place(mut v, "bead $i", at) { mut v =>
             let look = ui.GlassLook { id: FIRST_BEAD + i.to_u32(), radius: BEAD.h / 2.0, group: GROUP, clear, tint: s.tint.color(p) }
             v.glass_box("glass", look, ui.Box { w: .Fixed(BEAD.w), h: .Fixed(BEAD.h) }) { mut v =>
                 v.col("knob", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
@@ -167,7 +167,7 @@ priv fn panel(s: State, ground: Ground, size: ui.Size, clear: f32, p: kit.Palett
     let sprung = Away { x: v.spring("dx", s.away.x, follow), y: v.spring("dy", s.away.y, follow) }
     let away = kept(if held { s.away } else { sprung }, size, w, h)
     let at = ui.Rect.new((size.w - w) / 2.0 + away.x, size.h - MARGIN - h + away.y, w, h)
-    miso_ui.put(mut v, "panel", at, ui.Style {}) { mut v =>
+    kit.place(mut v, "panel", at) { mut v =>
         v.on_drag { e =>
             match e.kind {
                 .Start => .Some(.Grab(away.x, away.y))

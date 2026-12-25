@@ -43,7 +43,7 @@ pub fn example(s: State) -> pixelbook.Example<Msg> {
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     let x = (area.w - 4.0 * 44.0 + 10.0) / 2.0
     for i in 0..4 {
-        pixelbook.put(mut v, "place $i", ui.Rect.new(x + 44.0 * i.to_f32(), 1.0, 34.0, 34.0), ui.Style {}) { mut v =>
+        kit.place(mut v, "place $i", ui.Rect.new(x + 44.0 * i.to_f32(), 1.0, 34.0, 34.0)) { mut v =>
             kit.icon_button(mut v, "button", LABELS[i], ICONS[i], kit.IconButton { side: 34.0, size: 16.0 }, p, .Press(i))
             kit.tip(mut v, "button", s.tips, s.text(i)) { move m => .Tip(move m) }
         }

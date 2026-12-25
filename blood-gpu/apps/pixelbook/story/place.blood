@@ -1,32 +1,16 @@
-/// Small helpers for pages that place things by the point, as the Swift ones do.
+/// What every story needs to be on the page.
 namespace pixelbook
 
 /// Materials and Liquid Glass need a number of their own in the window. A story counts from here, with other
 /// numbers for each of its variants. Only one story shows at a time.
 pub const NATIVE: u32 = 1000
 
-/// Puts `body` at `r` in the open stack.
-@inline
-pub fn put<Msg>(mut v: ui.View<Msg>, key: str, r: ui.Rect, st: ui.Style, body: |mut ui.View<Msg>| -> ()) {
-    let hold = v.open_stack(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: std.num.max<f32>(r.x, 0.0), top: std.num.max<f32>(r.y, 0.0) } })
-    let own = v.open_stack("at", ui.Box { w: .Fixed(std.num.max<f32>(r.w, 0.0)), h: .Fixed(std.num.max<f32>(r.h, 0.0)), style: v.style(st) })
-    body(mut v)
-    v.end(move own)
-    v.end(move hold)
-}
-
 /// One line of text whose box starts at `x`, `y`. It is cut off at `w`. `ui.Font.aligned` centers it.
+/// `kit.place_text` has the words at the top of their box, this one in its middle, as SwiftUI does.
 pub fn label<Msg>(mut v: ui.View<Msg>, key: str, text: str, x: f32, y: f32, w: f32, font: ui.Font, color: ui.Color) {
     if w < 1.0 { return }
-    put(mut v, key, ui.Rect.new(x, y, w, std.f32.ceil(font.size_pt * 1.25)), ui.Style { clip_children: true }) { mut v => v.text_box("t", text, .Fill, .Fill, v.style(ui.Style { color: .Some(color), font })) }
-}
-
-/// A plain box.
-pub fn fill<Msg>(mut v: ui.View<Msg>, key: str, r: ui.Rect, color: ui.Color) { put(mut v, key, r, ui.Style { bg: .Some(color) }) { mut v => } }
-
-/// The place of a story that nobody has written yet.
-pub fn not_built<Msg>(p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
-    v.col("later", ui.Box { h: if area.h > 0.0 { .Fixed(area.h) } else { .Fixed(52.0) }, justify: .Center }) { mut v =>
-        v.text_box("words", "Not built yet", .Fill, .Fixed(17.0), v.style(ui.Style { color: .Some(p.secondary), font: ui.Font.aligned(kit.BODY, ui.FACE_REGULAR, .Center) }))
+    let at = ui.Rect.new(x, y, w, std.f32.ceil(font.size_pt * 1.25))
+    kit.place_styled(mut v, key, at, ui.Style { clip_children: true }) { mut v =>
+        v.text_box("t", text, .Fill, .Fill, v.style(ui.Style { color: .Some(color), font }))
     }
 }

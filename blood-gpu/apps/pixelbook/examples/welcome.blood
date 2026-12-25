@@ -54,11 +54,11 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
         client.setup.welcome(mut v, "welcome", s.welcome, area, p, .Begin)
         let start = client.setup.welcome_start(v.scope_id(), "welcome")
         kit.tip_for(mut v, start, s.tips, "Get Started") { move m => .Tip(move m) }
-        for i in 0..3u64 { pixelbook.put(mut v, "light $i", ui.Rect.new(9.0 + 23.0 * i.to_f32(), 9.0, 14.0, 14.0), client.chrome.light(p)) { mut v => } }
+        for i in 0..3u64 { kit.place_styled(mut v, "light $i", ui.Rect.new(9.0 + 23.0 * i.to_f32(), 9.0, 14.0, 14.0), client.chrome.light(p)) { mut v => } }
         return
     }
     // The composer of a new conversation, with 16 points around it.
-    pixelbook.put(mut v, "editor", ui.Rect.new(0.0, TALL / 2.0 - 51.0, area.w, 136.0), ui.Style { blocks_input: false }) { mut v => }
+    kit.place_styled(mut v, "editor", ui.Rect.new(0.0, TALL / 2.0 - 51.0, area.w, 136.0), ui.Style { blocks_input: false }) { mut v => }
     v.scope("window", |move m: client.window.Msg| -> Msg { .Window(move m) }) { mut v => s.window.draw(p, area.w, area.h, mut v) }
 }
 

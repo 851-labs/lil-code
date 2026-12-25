@@ -31,7 +31,7 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
         let end = std.f32.round(area.w * (i + 1).to_f32() / 3.0)
         // The frame rounds what Metal draws. A material has to round its own corners.
         let round = ui.CornerRadii { tl: if i == 0 { 12.0 } else { 0.0 }, tr: if i == 2 { 12.0 } else { 0.0 } }
-        pixelbook.put(mut v, NAMES[i], ui.Rect.new(x, 0.0, end - x, area.h), ui.Style {}) { mut v =>
+        kit.place(mut v, NAMES[i], ui.Rect.new(x, 0.0, end - x, area.h)) { mut v =>
             v.material("material", MATERIALS[s.variant][i], pixelbook.NATIVE + (s.variant * 3 + i).to_u32(), round)
             pixelbook.label(mut v, "name", NAMES[i], 0.0, area.h / 2.0 - 9.5, end - x, font, p.label)
         }

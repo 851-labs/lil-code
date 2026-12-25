@@ -114,21 +114,21 @@ pub fn Scene.draw(s: Scene, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg>)
 
     let done = s.source.revision >= LAST
     let run = if s.source.running { "Stop" } else if s.source.revision == 0 || done { "Start" } else { "Resume" }
-    pixelbook.put(mut v, "run", ui.Rect.new(12.0, 10.0, 77.0, 28.0), ui.Style {}) { mut v => kit.button(mut v, "button", run, kit.Button { role: .Primary, size: .Large, w: 77.0, use: kit.Use { enabled: !done } }, p, .Run) }
-    pixelbook.put(mut v, "reset", ui.Rect.new(95.0, 10.0, 65.0, 28.0), ui.Style {}) { mut v => kit.button(mut v, "button", "Reset", kit.Button { size: .Large, w: 65.0 }, p, .Reset) }
+    kit.place(mut v, "run", ui.Rect.new(12.0, 10.0, 77.0, 28.0)) { mut v => kit.button(mut v, "button", run, kit.Button { role: .Primary, size: .Large, w: 77.0, use: kit.Use { enabled: !done } }, p, .Run) }
+    kit.place(mut v, "reset", ui.Rect.new(95.0, 10.0, 65.0, 28.0)) { mut v => kit.button(mut v, "button", "Reset", kit.Button { size: .Large, w: 65.0 }, p, .Reset) }
     let long = std.f32.min(260.0, w - 278.0)
-    pixelbook.put(mut v, "jump", ui.Rect.new(170.0, 12.0, long, 24.0), ui.Style {}) { mut v =>
+    kit.place(mut v, "jump", ui.Rect.new(170.0, 12.0, long, 24.0)) { mut v =>
         kit.segmented(mut v, "segments", "Jump to", kit.titled(["History", "10k lines", "Latest"]), [plan.zone(s.list)], kit.Segmented { w: long }, p, |i| -> Msg { .Go(i) })
     }
     let from = plan.place()
     small(mut v, "cache title", "Cache", ui.Rect.new(w - 98.0, 15.0, 44.0, 18.0), p)
-    pixelbook.put(mut v, "cache", ui.Rect.new(w - 53.0, 14.0, 44.0, 20.0), ui.Style {}) { mut v => kit.switch(mut v, "switch", "Reuse unchanged blocks and visible line layouts", s.list.caching, .Small, kit.Use {}, p, |on| -> Msg { .Cache(on) }) }
+    kit.place(mut v, "cache", ui.Rect.new(w - 53.0, 14.0, 44.0, 20.0)) { mut v => kit.switch(mut v, "switch", "Reuse unchanged blocks and visible line layouts", s.list.caching, .Small, kit.Use {}, p, |on| -> Msg { .Cache(on) }) }
     small(mut v, "auto title", "Auto Scroll", ui.Rect.new(w - 128.0, 42.0, 72.0, 18.0), p)
-    pixelbook.put(mut v, "auto", ui.Rect.new(w - 53.0, 41.0, 44.0, 20.0), ui.Style {}) { mut v => kit.switch(mut v, "switch", "Automatically scroll with live output", s.auto is .Some(_), .Small, kit.Use {}, p, |on| -> Msg { .Auto { on, from } }) }
+    kit.place(mut v, "auto", ui.Rect.new(w - 53.0, 41.0, 44.0, 20.0)) { mut v => kit.switch(mut v, "switch", "Automatically scroll with live output", s.auto is .Some(_), .Small, kit.Use {}, p, |on| -> Msg { .Auto { on, from } }) }
     small(mut v, "status", s.status, ui.Rect.new(18.0, 42.0, w - 155.0, 18.0), p)
 
-    pixelbook.put(mut v, "rows", ui.Rect.new(0.0, 67.0, w, room), ui.Style {}) { mut v => draw_rows(mut v, s.list, s.hand, plan, p) }
-    pixelbook.put(mut v, "below", ui.Rect.new((w - below) / 2.0, top, below, tall), ui.Style {}) { mut v =>
+    kit.place(mut v, "rows", ui.Rect.new(0.0, 67.0, w, room)) { mut v => draw_rows(mut v, s.list, s.hand, plan, p) }
+    kit.place(mut v, "below", ui.Rect.new((w - below) / 2.0, top, below, tall)) { mut v =>
         v.scope("writer", |move m: WriterMsg| -> Msg { .Writer(move m) }) { mut v => s.writer.draw(p, below, tall, mut v) }
     }
     let says = s.says(plan.counts(s.list))
@@ -141,5 +141,5 @@ pub fn Scene.draw_over(s: Scene, p: kit.Palette, mut v: ui.View<Msg>) {
 }
 priv fn small(mut v: ui.View<Msg>, key: str, words: str, r: ui.Rect, p: kit.Palette) {
     // AppKit starts the text of a label two points in.
-    pixelbook.put(mut v, key, ui.Rect.new(r.x + 2.0, r.y, r.w, r.h), ui.Style {}) { mut v => v.text_box("words", words, .Fixed(r.w), .Hug, v.style(ui.Style { color: .Some(p.secondary), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })) }
+    kit.place(mut v, key, ui.Rect.new(r.x + 2.0, r.y, r.w, r.h)) { mut v => v.text_box("words", words, .Fixed(r.w), .Hug, v.style(ui.Style { color: .Some(p.secondary), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })) }
 }
