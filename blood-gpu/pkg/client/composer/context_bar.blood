@@ -103,13 +103,15 @@ priv fn picker(bar: Bar, f: Face, x: f32, y: f32, p: kit.Palette, mut v: ui.View
 pub fn Composer.has_context(c: Composer, app: model.App) -> bool { context_choices(app, c.hidden) is .Some(_) }
 
 /// The height the panel settles at, and how far its text is scrolled there.
-pub fn Composer.settled<M>(c: Composer, app: model.App, p: kit.Palette, w: f32, mut v: ui.View<M>) -> (f32, f32) { kit.composer.settled(c.field, c.setup(app), p, w, mut v) }
+pub fn Composer.settled<M>(c: Composer, setup: kit.composer.Setup, p: kit.Palette, w: f32, mut v: ui.View<M>) -> (f32, f32) {
+    kit.composer.settled(c.field, setup, p, w, mut v)
+}
 
-/// Draws the panel. `pane` numbers its glass, unique in the Mac's window. Returns its height in this
+/// Draws the panel for `setup`, which comes from `c.setup(app)`: once in a draw is enough. `pane` numbers its glass, unique in the Mac's window. Returns its height in this
 /// frame, or `tall` if the owner moves that itself.
-pub fn Composer.draw(c: Composer, app: model.App, p: kit.Palette, pane: u32, w: f32, mut v: ui.View<Msg>, tall: Option<f32> = .None, ghost: bool = false) -> f32 {
-    let setup = c.setup(app)
-    setup.ghost = ghost
+pub fn Composer.draw(
+    c: Composer, setup: kit.composer.Setup, p: kit.Palette, pane: u32, w: f32, mut v: ui.View<Msg>, tall: Option<f32> = .None
+) -> f32 {
     let h: f32 = 0.0
     v.scope("box", |move m: kit.composer.Msg| -> Msg { .Box(move m) }) { mut v => h = kit.composer.draw(c.field, setup, p, "panel", pane, w, mut v, tall) }
     let at = kit.composer.focus_id(v.scope_id().child("box"), "panel")

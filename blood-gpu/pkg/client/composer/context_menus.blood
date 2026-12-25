@@ -6,9 +6,10 @@ struct Bar { host: kit.ComboBox = kit.ComboBox {}, project: kit.ComboBox = kit.C
 /// So many panes of glass `draw_over` numbers, from the one it is given.
 pub const MENUS: u32 = kit.composer.MENUS + 4
 
-fn Bar.box(b: Bar, place: Place) -> kit.ComboBox {
-    match place { .Host => b.host.clone(), .Project => b.project.clone(), .Location => b.location.clone(), .Branch => b.branch.clone() }
+fn Bar.box(b: Bar, place: Place) -> view kit.ComboBox from { b } {
+    match place { .Host => b.host, .Project => b.project, .Location => b.location, .Branch => b.branch }
 }
+fn Bar.is_open(b: Bar) -> bool { b.host.is_open() || b.project.is_open() || b.location.is_open() || b.branch.is_open() }
 fn Bar.dismiss(mut b: Bar, mut cmds: ui.Cmds<Msg>) {
     if b.host.is_open() { b.host.dismiss(mut cmds) }
     if b.project.is_open() { b.project.dismiss(mut cmds) }
@@ -58,9 +59,9 @@ fn Composer.on_place(mut c: Composer, place: Place, move m: kit.ComboMsg, mut w:
 /// Draws the open menu and the tip that is due, of the panel and of the bar. It goes at the end of the
 /// window's root, in every draw. `glass` is the first of `MENUS` numbers.
 pub fn Composer.draw_over(c: Composer, app: model.App, p: kit.Palette, glass: u32, mut v: ui.View<Msg>) {
-    let setup = c.setup(app)
+    let setup = if c.open_picker() is .Some(which) { c.with_menu(app, which) } else { kit.composer.Setup {} }
     v.scope("box over", |move m: kit.composer.Msg| -> Msg { .Box(move m) }) { mut v => kit.composer.draw_over(c.field, setup, p, glass, mut v) }
-    let shown = context_choices(app, c.hidden)
+    let shown: Option<ContextChoices> = if c.bar.is_open() { context_choices(app, c.hidden) } else { .None }
     let from = glass + kit.composer.MENUS
     let end = kit.Placement { along: .Trailing }
     let all: [(Place, str, u32, str, f32, kit.Placement); 4] = [
@@ -68,7 +69,7 @@ pub fn Composer.draw_over(c: Composer, app: model.App, p: kit.Palette, glass: u3
         (Place.Location, "location menu", 2, "Search locations…", 300.0, end), (Place.Branch, "branch menu", 3, "Search branches…", 300.0, end)
     ]
     for (place, key, i, prompt, max_w, at) in all {
-        let menu = if shown is .Some(s) { place_menu(s, place) } else { kit.ComboMenu { options: [] } }
+        let menu = if c.bar.box(place).is_open() && shown is .Some(s) { place_menu(s, place) } else { kit.ComboMenu { options: [] } }
         kit.combo_menu(mut v, key, c.bar.box(place), menu, kit.Combo { glass: from + i, prompt: prompt.clone(), at, max_w }, p) { move m => .Place(place, move m) }
     }
     kit.tip_layer(mut v, c.bar.tips, p) { move m => .Tip(move m) }

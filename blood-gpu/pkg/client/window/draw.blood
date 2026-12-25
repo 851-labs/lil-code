@@ -55,7 +55,8 @@ pub fn Window.draw(s: Window, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg
     let main = std.num.max<f32>(w - left - right, 0.0)
     let column = std.f32.min(kit.COLUMN_WIDTH, std.f32.max(120.0, main - 68.0))
     let app = s.work.app
-    let (to, _) = s.composer.settled(app, p, column, mut v)
+    let setup = s.composer.setup(app)
+    let (to, _) = s.composer.settled(setup, p, column, mut v)
     let tall = v.spring("tall", to, kit.GROW)
     let low = h - tall - UNDER
     let middle = (h - tall) / 2.0 + 17.0
@@ -78,7 +79,7 @@ pub fn Window.draw(s: Window, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg
                 }
             }
             v.describe_name("Sidebar")
-            v.stack("main", ui.Box { w: .Fixed(main), h: .Fill, style: v.style(ui.Style { bg: .Some(p.content), clip_children: true }) }) { mut v => s.conversation(p, a, mut v) }
+            v.stack("main", ui.Box { w: .Fixed(main), h: .Fill, style: v.style(ui.Style { bg: .Some(p.content), clip_children: true }) }) { mut v => s.conversation(setup, p, a, mut v) }
             v.describe_name("Conversation")
             v.stack("info", ui.Box { w: .Fixed(right), h: .Fill, style: clip }) { mut v =>
                 s.ground(.Info, mut v)
@@ -93,7 +94,9 @@ pub fn Window.draw(s: Window, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg
         s.dividers(p, a, mut v)
         v.stack("bar", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v => s.toolbar(p, a, mut v) }
         v.scope("over", |move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut v => s.sidebar.draw_over(app, p, w, h, mut v) }
-        kit.command_palette(mut v, "palette", s.palette, s.palette_actions(), kit.PaletteLook { glass: s.glass + 6 }, ui.Size { w, h }, p) { move m => .Palette(move m) }
+        // A closed palette says nothing of its commands, and there are many.
+        let actions: Vec<kit.PaletteAction> = if s.palette.open { s.palette_actions() } else { [] }
+        kit.command_palette(mut v, "palette", s.palette, actions, kit.PaletteLook { glass: s.glass + 6 }, ui.Size { w, h }, p) { move m => .Palette(move m) }
     }
 }
 
@@ -114,7 +117,7 @@ pub fn Window.draw_over(s: Window, p: kit.Palette, mut v: ui.View<Msg>) {
     kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) }
 }
 
-priv fn Window.conversation(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
+priv fn Window.conversation(s: Window, setup: kit.composer.Setup, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
     let app = s.work.app
     let fresh = s.is_fresh()
     // Its end is over the composer, not behind it.
@@ -136,6 +139,6 @@ priv fn Window.conversation(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<
     kit.place_styled(mut v, "composer", ui.Rect.new(a.x, a.y + 8.0 * (1.0 - risen), a.column, a.tall), ui.Style { opacity: 0.65 + 0.35 * risen }) { mut v =>
         // What the panel doesn't use must not reach the conversation behind it.
         v.on_input(|move e| -> ui.Reply<Msg> { match e.kind { .Down { .. } | .Wheel { .. } => .Take, _ => .Pass } })
-        v.scope("live", |move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut v => let _ = s.composer.draw(app, p, s.glass, a.column, mut v, .Some(a.tall)) }
+        v.scope("live", |move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut v => let _ = s.composer.draw(setup, p, s.glass, a.column, mut v, .Some(a.tall)) }
     }
 }

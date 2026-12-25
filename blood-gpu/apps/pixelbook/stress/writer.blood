@@ -28,16 +28,17 @@ priv fn Writer.follow(mut w: Writer, now: u64) {
 
 /// The height of the panel and of the line or card above it.
 fn Writer.height(s: Writer, p: kit.Palette, w: f32, mut v: ui.View<WriterMsg>) -> f32 {
-    let (box, _) = s.box.settled(s.work.app, p, w, mut v)
+    let (box, _) = s.box.settled(s.box.setup(s.work.app), p, w, mut v)
     let foot: f32 = 0.0
     if s.foot is .Some(f) { v.scope("foot", |move m: kit.transcript.Msg| -> WriterMsg { .Foot(move m) }) { mut v => foot = f.height_alone(mut v, w) } }
     box + if foot > 0.0 { foot + 16.0 } else { 0.0 }
 }
 fn Writer.draw(s: Writer, p: kit.Palette, w: f32, h: f32, mut v: ui.View<WriterMsg>) {
     if s.foot is .Some(f) { v.scope("foot", |move m: kit.transcript.Msg| -> WriterMsg { .Foot(move m) }) { mut v => let _ = f.draw_alone(p, mut v, "", w) } }
-    let (box, _) = s.box.settled(s.work.app, p, w, mut v)
+    let setup = s.box.setup(s.work.app)
+    let (box, _) = s.box.settled(setup, p, w, mut v)
     pixelbook.put(mut v, "box", ui.Rect.new(0.0, h - box, w, box), ui.Style {}) { mut v =>
-        v.scope("live", |move m: client.composer.Msg| -> WriterMsg { .Box(move m) }) { mut v => let _ = s.box.draw(s.work.app, p, s.glass, w, mut v, .Some(box)) }
+        v.scope("live", |move m: client.composer.Msg| -> WriterMsg { .Box(move m) }) { mut v => let _ = s.box.draw(setup, p, s.glass, w, mut v, .Some(box)) }
     }
 }
 /// The composer's open menu or a tip, over everything in the window.

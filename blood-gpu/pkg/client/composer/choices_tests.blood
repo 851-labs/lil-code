@@ -30,8 +30,8 @@ test "Only visible billing sources can be chosen, and stale choices are ignored"
     let details = [item.option.detail.clone() for item in initial.items()]
     assert std.text.join(ids, "|") == "a|b|harness:claude|action:manage"
     assert std.text.join(details, "|") == "Subscription|API billing|Connect subscription|"
-    assert (initial.title() ?? "") == "Codex · Subscription"
-    assert initial.description() == "Codex · Personal · Subscription"
+    assert (initial.face.title() ?? "") == "Codex · Subscription"
+    assert initial.face.description() == "Codex · Personal · Subscription"
     assert harness_action(app, "harness:codex", initial) is .None
     assert harness_action(app, "harness:opencode", initial) is .None
     assert harness_action(app, "harness:claude", initial) is .Some(.Harness(.Claude))
@@ -76,7 +76,7 @@ test "A chosen folder stays in the menu while the catalog catches up" {
     assert chosen is .Some(row) && row.detail == "left"
     app.state.show_archived_conversation()
     assert context_choices(app, no_projects()) is .None
-    assert !composer_choices(app).harness.enabled
+    assert !composer_choices(app).harness.face.enabled
 }
 
 test "Recovery is checked again when a window becomes locked" {

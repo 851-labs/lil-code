@@ -9,7 +9,7 @@ impl ui.App<Msg> for Page {
             // Menus stay under the toolbar of the window.
             v.col("page", ui.Box { h: .Fill, pad: ui.Insets { top: kit.TOOLBAR_HEIGHT } }) { mut v =>
                 s.c.draw_context(s.w.app, p, 600.0, mut v)
-                let _ = s.c.draw(s.w.app, p, 1, 600.0, mut v)
+                let _ = s.c.draw(s.c.setup(s.w.app), p, 1, 600.0, mut v)
             }
             s.c.draw_over(s.w.app, p, 2, mut v)
         }
@@ -122,7 +122,7 @@ test "hiding a project keeps its menu open, and another draft closes it" {
 
 test "the harness picker shows the marks, and a change of accounts closes it" {
     let d = desk(client.workspace.Workspace.example(client.workspace.Start { first_run: true }))
-    let menu = d.page.c.setup(d.page.w.app).harness.menu
+    let menu = d.page.c.with_menu(d.page.w.app, .Harness).harness.menu
     assert menu.options.any({ o => o.symbol == "HarnessCodex" }) && menu.options.any({ o => o.symbol == "HarnessClaudeCode" })
     d.say(.Box(.Menu(.Harness, .Pop { to: .Toggle(ui.Id.root().child("root").child("page")), list: ui.Id.none() })))
     assert d.page.c.field.harness.is_open()

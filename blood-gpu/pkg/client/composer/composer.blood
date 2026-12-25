@@ -96,10 +96,10 @@ priv fn Composer.settle(mut c: Composer, app: model.App, mut cmds: ui.Cmds<Msg>)
     if !(context_choices(app, c.hidden) is .Some(shown) && !shown.locked) { c.bar.dismiss(mut cmds) }
 }
 
-/// What the panel shows for `app`.
+/// What the panel shows for `app`. Its menus are left out: they cost a list each, and `with_menu` adds the
+/// one that is open.
 pub fn Composer.setup(c: Composer, app: model.App) -> kit.composer.Setup {
-    let choices = composer_choices(app)
-    let h = choices.harness.clone()
+    let harness = harness_face(app)
     let (primary, allowed) = match primary_button(app, c.field.editor.shown()) {
         .Send { enabled } => (kit.composer.Primary.Send, enabled)
         .Stop { enabled } => (kit.composer.Primary.Stop, enabled)
@@ -107,13 +107,37 @@ pub fn Composer.setup(c: Composer, app: model.App) -> kit.composer.Setup {
     }
     kit.composer.Setup {
         prompt: if app.selected.is_empty() { "Ask anything…" } else { "Ask a follow-up…" }
-        access: match choices.access { .Some(a) => .Some(kit.composer.Pick { title: a.title(false), short: a.title(true), symbol: access_symbol(a.selected), enabled: a.enabled, help: a.help(), value: a.selected.name(), menu: menu_of(a.options(), a.selected.name()) }), .None => .None }
-        harness: kit.composer.Pick { title: h.title() ?? "Choose Harness", symbol: h.icon(), enabled: h.enabled, help: h.tool_tip(), spoken: h.help(), value: h.description(), menu: menu_of(h.options(), h.selected) }
-        model: match choices.engine { .Some(e) => .Some(kit.composer.Pick { title: e.title(false), short: e.title(true), symbol: e.provider.symbol_or("cpu"), enabled: e.enabled, help: e.help(), value: e.selected.clone(), menu: menu_of(e.options(), e.selected) }), .None => .None }
-        connecting: if h.connecting_to is .Some(tool) { tool.title() } else { "" }
-        notice: match composer_notice(app) { .Some(n) => .Some(kit.composer.Notice { title: n.title.clone(), inline: n.inline, action: n.action.is_some() }), .None => .None }
+        access: if app.has_project() { .Some(access_pick(app)) } else { .None }
+        harness: harness.pick()
+        model: if app.connected { .None } else { .Some(model_pick(app)) }
+        connecting: if harness.connecting_to is .Some(tool) { tool.title() } else { "" }
+        notice: match composer_notice(app) {
+            .Some(n) => .Some(kit.composer.Notice { title: n.title, inline: n.inline, action: n.action.is_some() })
+            .None => .None
+        }
         primary, allowed, read_only: !editable(app), attach: false
     }
+}
+/// The same with the rows of one menu, for its messages and for drawing it.
+fn Composer.with_menu(c: Composer, app: model.App, which: kit.composer.Picker) -> kit.composer.Setup {
+    let setup = c.setup(app)
+    let choices = composer_choices(app)
+    match which {
+        .Harness => { setup.harness.menu = menu_of(choices.harness.options(), choices.harness.face.selected) }
+        .Access => if choices.access is .Some(a) && setup.access is .Some(pick) {
+            setup.access = .Some(kit.composer.Pick { menu: menu_of(a.options(), a.selected.name()), ..pick.clone() })
+        }
+        .Model => if choices.engine is .Some(e) && setup.model is .Some(pick) {
+            setup.model = .Some(kit.composer.Pick { menu: menu_of(e.options(), e.selected), ..pick.clone() })
+        }
+    }
+    setup
+}
+fn Composer.open_picker(c: Composer) -> Option<kit.composer.Picker> {
+    if c.field.access.is_open() { return .Some(.Access) }
+    if c.field.harness.is_open() { return .Some(.Harness) }
+    if c.field.model.is_open() { return .Some(.Model) }
+    .None
 }
 
 /// Changes the workspace and follows it.
@@ -143,7 +167,7 @@ pub fn Composer.on(mut c: Composer, move msg: Msg, mut w: client.workspace.Works
 }
 
 fn Composer.on_box(mut c: Composer, move m: kit.composer.Msg, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>) -> Out {
-    let setup = c.setup(w.app)
+    let setup = if m is .Menu(which, _) { c.with_menu(w.app, which) } else { c.setup(w.app) }
     let out = cmds.scope(|move m: kit.composer.Msg| -> Msg { .Box(move m) }) { mut b => kit.composer.on(mut c.field, setup, move m, mut b) }
     w.app.composing = c.field.editor.composing()
     match out {

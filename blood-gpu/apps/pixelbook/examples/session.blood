@@ -37,7 +37,7 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
                 s.composer.draw_context(s.work.app, p, area.w, mut v)
                 v.spacer("under bar", .Fill, .Fixed(36.0 - client.composer.BAR))
             }
-            let _ = s.composer.draw(s.work.app, p, s.glass, area.w, mut v)
+            let _ = s.composer.draw(s.composer.setup(s.work.app), p, s.glass, area.w, mut v)
         }
     }
 }

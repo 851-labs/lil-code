@@ -207,3 +207,34 @@ test "Tab stops at the list once, and the arrow keys walk it" {
     d.frames(2)
     assert d.page.one.work.app.selected == "split-panes"
 }
+
+/// One window and nothing else.
+struct Alone { window: Window }
+impl ui.App<Msg> for Alone {
+    fn draw(s: Alone, mut v: ui.View<Msg>) {
+        let p = kit.palette(false)
+        v.stack("root", ui.Box { h: .Fill }) { mut v =>
+            s.window.draw(p, W, H, mut v)
+            s.window.draw_over(p, mut v)
+        }
+    }
+    fn on(mut s: Alone, msg: Msg, mut cmds: ui.Cmds<Msg>) { let _ = s.window.on(msg.clone(), mut cmds) }
+}
+
+/// The allocations of a frame that draws everything again and shows nothing new.
+fn redraw_allocs(move w: client.workspace.Workspace) -> u64 {
+    let d = client.testing.Desk.open(W, H, Alone { window: Window.new(move w, 100) })
+    d.frames(60)
+    let before = std.perf.heap_allocs()
+    for _ in 0..10 {
+        d.scene.invalidate()
+        d.frames(1)
+    }
+    (std.perf.heap_allocs() - before) / 10
+}
+test "a steady redraw makes few allocations" {
+    // Most of them are for the rows of the sidebar. Building a menu or the palette's commands goes over this.
+    assert redraw_allocs(client.workspace.Workspace.mock()) <= 190
+    let start = client.workspace.Start { sample_history: true }
+    assert redraw_allocs(client.workspace.Workspace.example(start)) <= 60
+}
