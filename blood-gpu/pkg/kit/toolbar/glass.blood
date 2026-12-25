@@ -4,7 +4,7 @@ namespace kit
 /// The height of what is in a toolbar.
 pub const TOOLBAR_CONTROL: f32 = 36.0
 /// How much glass grows while it is held.
-const GLASS_LIFT: f32 = 0.055
+const GLASS_LIFT: f32 = 0.03
 
 /// What is on glass has the full ink, unless it is off.
 fn Palette.glass_ink(p: Palette, enabled: bool) -> ui.Color { p.ink(if enabled { 1.0 } else if p.dark { 0.25 } else { 0.31 }) }
@@ -44,25 +44,39 @@ pub fn glass_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, b: GlassButt
             let r = ui.Rect.new(0.0, 0.0, b.w, b.h)
             glass_shine(mut v, r, true, f, p)
             pinned_ring(mut v, f, r, r.h, p)
-            line(mut v, label, 0.0, b.w, ui.Font.aligned(BODY, ui.FACE_REGULAR, .Center), p.glass_ink(b.use.enabled))
+            let font = ui.Font.sized(BODY, ui.FACE_REGULAR)
+            let text = v.measure_text(label, font)
+            // AppKit puts a centered title on the nearest pixel.
+            line(mut v, label, std.f32.round(b.w - text) / 2.0, text + 4.0, font, p.glass_ink(b.use.enabled))
             touch(mut v, label, b.use, move msg)
         }
     }
 }
 
-/// The light on glass under the pointer. It swells with the glass when it is all of it.
+/// How much light a pressed piece of glass takes in: on a white page nearly all of it.
+fn Palette.glass_glow(p: Palette, press: f32) -> ui.Color { white(press * if p.dark { 0.13 } else { 0.9 }) }
+
+/// The light on glass under the pointer: `whole` when that is all of it, which then swells with the glass.
+/// Otherwise the owner draws the glow of the whole piece.
 fn glass_shine<Msg>(mut v: ui.View<Msg>, r: ui.Rect, whole: bool, f: Feel, p: Palette) {
     let a = ui.clamp01(v.spring("shine", flag(f.hover || f.press), HIGHLIGHT))
     let press = ui.clamp01(v.spring("press", flag(f.press), PRESS))
     let by = if whole { glass_swell(r.w, r.h) * press } else { 0.0 }
-    if a > 0.0 { plate(mut v, r.inset(-by), r.h, ui.Color.mix_srgb(p.hover, p.press, press).scale_alpha(a)) }
+    if a <= 0.0 { return }
+    if p.dark {
+        let rest: f32 = if whole { 0.1 } else { 0.085 }
+        plate(mut v, r.inset(-by), r.h, white(lerp(rest, if whole { 0.22 } else { 0.2 }, press) * a))
+    } else {
+        plate(mut v, r.inset(-by), r.h, black(lerp(if whole { 0.04 } else { 0.06 }, 0.01, press) * a))
+        if whole { plate(mut v, r.inset(-by), r.h, p.glass_glow(press)) }
+    }
 }
 
 pub struct GlassIcon {
     id: u32
     side: f32 = 34.0
     size: f32 = 13.0
-    /// The symbol's weight: 0 regular, 1 medium.
+    /// The symbol's weight, one of the `ui.SYMBOL_*`.
     weight: u8 = 0u8
     use: Use = Use {}
 }
@@ -84,7 +98,6 @@ pub fn glass_icon_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, symbol:
 
 /// A toolbar's round button, 36 wide: `ToolbarPanelButton` in the Swift app.
 pub fn toolbar_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, symbol: str, id: u32, use: Use, p: Palette, move msg: Msg) {
-    glass_icon_button(mut v, key, label, symbol, GlassIcon { id, side: TOOLBAR_CONTROL, size: TOOLBAR_SYMBOL, weight: 1u8, use }, p, move msg)
+    glass_icon_button(mut v, key, label, symbol, GlassIcon { id, side: TOOLBAR_CONTROL, size: TOOLBAR_SYMBOL, weight: ui.SYMBOL_MEDIUM | ui.SYMBOL_LARGE, use }, p, move msg)
 }
-/// 13 points at AppKit's large symbol scale.
-const TOOLBAR_SYMBOL: f32 = 16.6
+const TOOLBAR_SYMBOL: f32 = 13.0
