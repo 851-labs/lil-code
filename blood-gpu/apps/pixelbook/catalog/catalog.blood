@@ -4,49 +4,90 @@ namespace pixelbook
 /// A story, a story with others under it, or a section of the navigator.
 pub struct CatalogItem { title: str, story: Option<Story>, children: Vec<CatalogItem> }
 
-/// The tree: sections, their stories, and the stories under those.
-fn catalog() -> Vec<CatalogItem> {
-    let all = stories()
+/// The IDs of the stories that a section lists. An indented one is under the story before it. A story whose ID
+/// isn't here can't be opened from the navigator, so a new one needs a line.
+struct Places { title: str, ids: str }
+fn places() -> Vec<Places> {
     [
-        section("Conversation", [
-            under(
-                all, "transcript",
-                [
-                    "prompt", "reply", "code", "activity", "status", "approval", "failure", "working", "playback"
-                    "benchmarks"
-                ]
-            )
-            one(all, "welcome"), one(all, "composer"), one(all, "context")
-        ])
-        section("Performance", [one(all, STRESS)])
-        section(
-            "Navigation",
-            [
-                one(all, "panels"), under(all, "sidebar", ["sections"]), one(all, "changes"), one(all, "settings")
-                under(all, "accounts", ["server-access"])
-            ]
-        )
-        section("Primitives", [
-            one(all, "toolbar"), one(all, "buttons"), one(all, "segmented-controls"), one(all, "tooltips"),
-            one(all, "combobox"), one(all, "popper"), one(all, "menus")
-            one(all, "palette"), one(all, "grouped-form"), one(all, "navigation-list"), one(all, "divider")
-        ])
-        section(
-            "Foundations",
-            [
-                one(all, "symbols"), one(all, "colors"), one(all, "typography"), one(all, "markdown")
-                one(all, "surfaces")
-            ]
-        )
+        Places {
+            title: "Conversation"
+            ids: """
+            transcript
+              prompt
+              reply
+              code
+              activity
+              status
+              approval
+              failure
+              working
+              playback
+              benchmarks
+            welcome
+            composer
+            context
+            """
+        }
+        Places { title: "Performance", ids: STRESS.clone() }
+        Places {
+            title: "Navigation"
+            ids: """
+            panels
+            sidebar
+              sections
+            changes
+            settings
+            accounts
+              server-access
+            """
+        }
+        Places {
+            title: "Primitives"
+            ids: """
+            toolbar
+            buttons
+            segmented-controls
+            tooltips
+            combobox
+            popper
+            menus
+            palette
+            grouped-form
+            navigation-list
+            divider
+            """
+        }
+        Places {
+            title: "Foundations"
+            ids: """
+            symbols
+            colors
+            typography
+            markdown
+            surfaces
+            """
+        }
     ]
 }
-priv fn one(all: Vec<Story>, id: str) -> CatalogItem { group(find(all, id), []) }
-priv fn under(all: Vec<Story>, id: str, ids: Vec<str>) -> CatalogItem {
-    group(find(all, id), [one(all, c) for c in ids])
+
+/// The tree: sections, their stories, and the stories under those. An ID without a story is left out.
+fn catalog() -> Vec<CatalogItem> {
+    let all = stories()
+    [section(place.title, place.items(all)) for place in places()]
 }
-priv fn find(all: Vec<Story>, id: str) -> Story {
-    for s in all { if s.id == id { return s.clone() } }
-    Story { id: id.clone(), title: id.clone(), symbol: .None, help: "" }
+priv fn Places.items(p: Places, all: Vec<Story>) -> Vec<CatalogItem> {
+    let items: Vec<CatalogItem> = []
+    for line in p.ids.split("\n") {
+        let id = std.text.trim(line)
+        let .Some(story) = all.find({ s => s.id == id }) else { continue }
+        if line.starts_with(" ") && !items.is_empty() {
+            let last = items.len() - 1
+            items[last].children.push(page(story))
+        } else {
+            items.push(page(story))
+        }
+    }
+    items
 }
 
 /// This page shows one of its variants at a time.

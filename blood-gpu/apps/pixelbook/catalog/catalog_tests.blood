@@ -23,6 +23,15 @@ test "A path names every parent" {
     assert path[1].id() == "transcript"
     assert catalog_path("missing", samples()).is_empty()
 }
+test "Every story has one place in the tree, and every place has a story" {
+    let shown = [s.id.clone() for s in leaves(catalog())]
+    let known = [s.id.clone() for s in stories()]
+    let listed: Vec<str> = []
+    for place in places() { listed.append_move([std.text.trim(line) for line in place.ids.split("\n")]) }
+    for id in known { assert listed.contains(id) }
+    for id in listed { assert known.contains(id) }
+    assert shown == listed && listed.len() == known.len()
+}
 test "Every story has an ID of its own, variants and a running example for each" {
     let all = leaves(catalog())
     for i in 0..all.len() {

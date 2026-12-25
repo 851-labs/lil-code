@@ -1,6 +1,6 @@
 # Writing a Pixelbook story
 
-`./b pixelbook` has the same 38 pages as the Swift Pixelbook in `macos/Sources/Pixelbook`. Each page is a story, and each story is one file: `apps/pixelbook/examples/<id>.blood`, with `_` for every `-`. To build a story, edit that file and add files of your own beside it. `examples/wiring.blood` joins them to the window: a new story needs a line in `entries()`, `Live`, `LiveMsg` and each `match`, and one in `Live.draw_over` if it draws over the window.
+`./b pixelbook` has the same pages as the Swift Pixelbook in `macos/Sources/Pixelbook`. Each page is a story, and each story is one file: `apps/pixelbook/examples/<id>.blood`, with `_` for every `-`. To build a story, edit that file and add files of your own beside it. `examples/wiring.blood` joins them to the window: a new story needs a line in `entries()`, `Live`, `LiveMsg` and each `match`, and one in `Live.draw_over` if it draws over the window. `catalog/catalog.blood` arranges the navigator: put the story's ID into one of its `places()`, indented to list it under the story before it. A test fails for a story without a place.
 
 ## What a story file has
 
