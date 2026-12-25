@@ -71,7 +71,7 @@ fn Composer.on_place(
 pub fn Composer.draw_over(c: Composer, app: model.App, p: kit.Palette, glass: u32, mut v: ui.View<Msg>) {
     let setup = if c.open_picker() is .Some(which) { c.with_menu(app, which) } else { kit.composer.Setup {} }
     v.scope("box over", |move m: kit.composer.Msg| -> Msg { .Box(move m) }) { mut v =>
-        kit.composer.draw_over(c.field, setup, p, glass, mut v)
+        kit.composer.draw_over(mut v, c.field, setup, glass, p)
     }
     let shown: Option<ContextChoices> = if c.bar.is_open() { context_choices(app, c.hidden) } else { .None }
     let from = glass + kit.composer.MENUS

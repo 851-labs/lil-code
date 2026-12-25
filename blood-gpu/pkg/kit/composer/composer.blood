@@ -12,12 +12,19 @@ pub const TEXT_X: f32 = 16.0
 pub const TEXT_Y: f32 = 14.0
 /// Everything in the panel that is not the editor: 14 above it, the controls below.
 const AROUND: f32 = 64.0
+/// Narrower than this, short names and small gaps.
+const TIGHT: f32 = 490.0
 
 @derive(Copy, Eq, Show) pub enum Picker { Access, Harness, Model }
 
 /// What a picker shows. `short` replaces `title` where space is tight.
-/// `help` is its tip, and `spoken` says it shorter to VoiceOver. `menu` is what it offers, and `value` its choice in full for VoiceOver, if that isn't `title`.
-pub struct Pick { title: str, short: str = "", symbol: kit.Symbol = .None, enabled: bool = true, help: str = "", spoken: str = "", value: str = "", menu: kit.ComboMenu = kit.ComboMenu { options: [] } }
+/// `help` is its tip, and `spoken` says it shorter to VoiceOver. `menu` is what it offers, and `value` its
+/// choice in full for VoiceOver, if that isn't `title`.
+pub struct Pick {
+    title: str, short: str = "", symbol: kit.Symbol = .None, enabled: bool = true
+    help: str = "", spoken: str = "", value: str = "", menu: kit.ComboMenu = kit.ComboMenu { options: [] }
+}
+fn Pick.titled(p: Pick, short: bool) -> str { if short && p.short != "" { p.short.clone() } else { p.title.clone() } }
 
 /// A line above the controls. `inline` fits the panel at rest; otherwise the panel makes room.
 pub struct Notice { title: str, inline: bool = false, action: bool = false }
@@ -102,9 +109,7 @@ pub fn ready(s: State, setup: Setup) -> bool {
 }
 
 /// Whether a picker opens now.
-fn picks(setup: Setup, p: Picker) -> bool {
-    match p { .Access => setup.access is .Some(a) && a.enabled, .Harness => setup.harness.enabled, .Model => setup.model is .Some(m) && m.enabled }
-}
+fn picks(setup: Setup, p: Picker) -> bool { setup.pick(p) is .Some(k) && k.enabled }
 
 /// `Send` leaves the text for the owner to take; call `sent` once it has.
 pub fn on(mut s: State, setup: Setup, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
@@ -150,78 +155,6 @@ pub fn height(lines: u64, setup: Setup) -> f32 {
     std.num.max<f32>(least, std.num.min<f32>(MOST, lines.to_f32() * LINE + 66.0) + extra) + files_h(setup)
 }
 
-/// Where each control goes on the bottom row, from the left edge of a panel `w` wide.
-@derive(Copy) struct Row { attach: f32, access: f32, access_w: f32, harness: f32, harness_w: f32, model: f32, model_w: f32, send: f32, compact: bool }
-
-/// The access picker keeps its width, the model gives way before it, and the harness takes a
-/// quarter of the panel at least, or its own width if that is less.
-fn arrange(w: f32, attach: bool, access: f32, harness: f32, model: f32) -> Row {
-    let compact = w < 490.0
-    let gap: f32 = if compact { 3.0 } else { 8.0 }
-    let send = w - 42.0
-    let from: f32 = if attach { 12.0 + 26.0 + 2.0 } else { 12.0 }
-    let lead = from + access + gap
-    let trail = send - gap
-    let reserved = std.num.min<f32>(harness, w * 0.25)
-    let mw = if model > 0.0 { std.num.min<f32>(model, std.num.max<f32>(0.0, trail - lead - reserved - gap)) } else { 0.0 }
-    let mx = trail - mw
-    let edge = if model > 0.0 { mx - gap } else { trail }
-    let hw = std.num.min<f32>(harness, std.num.max<f32>(0.0, edge - lead))
-    Row { attach: 12.0, access: from, access_w: access, harness: edge - hw, harness_w: hw, model: mx, model_w: mw, send, compact }
-}
-
-/// The colors of the panel's quiet controls, measured from AppKit on glass.
-@derive(Copy) struct Tones { rest: ui.Color, full: ui.Color, off: ui.Color, plate: ui.Color, plate_off: ui.Color, down: ui.Color }
-
-fn tones(p: kit.Palette) -> Tones {
-    Tones {
-        rest: p.ink(if p.dark { 0.39 } else { 0.425 }), full: p.ink(1.0), off: p.ink(0.25)
-        plate: p.ink(if p.dark { 0.13 } else { 0.071 }), plate_off: p.ink(if p.dark { 0.065 } else { 0.034 }), down: p.ink(if p.dark { 0.23 } else { 0.154 })
-    }
-}
-
-fn Tones.quiet(t: Tones, on: bool) -> kit.Quiet {
-    kit.Quiet { on, rest: t.rest, full: t.full, off: t.off, hover: t.plate, down: t.down }
-}
-
-/// The same on a page, where the round button is one like any other.
-fn page_tones(p: kit.Palette) -> Tones {
-    let t = tones(p)
-    Tones { full: p.words(true), off: p.words(false), plate: p.ink(kit.CONTROL), plate_off: p.ink(kit.CONTROL_OFF), down: p.ink(kit.CONTROL_PRESSED), ..t }
-}
-
-/// The round button that sends or stops, 30 points wide at `x`, `y` in the open stack. `on` lets it do its work.
-/// `glass` says that it is on the panel. The arrow leaves upward as the square grows in its place, and comes back as it shrinks.
-pub fn primary(mut v: ui.View<Msg>, x: f32, y: f32, does: Primary, on: bool, p: kit.Palette, tips: kit.Tips, glass: bool = true) {
-    let t = if glass { tones(p) } else { page_tones(p) }
-    let stop = v.spring("stop", if does is .Stop { 1.0 } else { 0.0 }, kit.SWAP)
-    let lit = ui.clamp01(v.spring("lit", if on { 1.0 } else { 0.0 }, ui.motion.SNAP))
-    let fill = ui.Color.mix_srgb(t.plate_off, t.plate, lit)
-    let mark = ui.Color.mix_srgb(t.off, t.full, lit)
-    let st = ui.Style { corners: .Circle, clip_children: true, bg: .Some(fill), hover_bg: .Some(if on { ui.Color.mix_srgb(fill, t.down, 0.45) } else { fill }), pressed_bg: .Some(if on { t.down } else { fill }) }
-    kit.place_styled(mut v, "send", ui.Rect.new(x, y, 30.0, 30.0), st) { mut v =>
-        if on { v.on_click(.Press) }
-        v.describe_role(.Button)
-        let tip = match does { .Send => "Send  ⌘↩   or   ↩", .Stop => "Stop  ⌃⌘.", .Waiting => "Respond to the pending request first" }
-        v.describe_help(if does is .Stop { "Stop" } else { "Send" }, tip)
-        v.describe(if on { 0u8 } else { ui.DISABLED }, "")
-        let me = v.scope_id()
-        kit.tip_for(mut v, me, tips, tip) { move m => .Tip(move m) }
-        if stop > 0.01 {
-            let side = 10.5 * stop
-            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, side, side), pin_x: .Center, pin_y: .Center, radius: 1.5 + 3.0 * (1.0 - ui.clamp01(stop)), fill: mark.scale_alpha(ui.clamp01(stop * 1.6)) })
-        }
-        let gone = ui.clamp01(stop)
-        if gone < 0.99 {
-            let up = v.style(ui.Style { opacity: 1.0 - ui.clamp01(gone * 1.4) })
-            // Held from below, so that it can pass the top edge.
-            let hold = v.open_col("arrow", ui.Box { w: .Fill, h: .Fill, justify: .End, style: up, pad: ui.Insets { left: 5.0, top: 0.0, right: 0.0, bottom: 5.0 + 20.0 * gone } })
-            v.system_symbol("s", "arrow.up", 20.0, 13.0, 0u8, .Color { color: mark })
-            v.end(move hold)
-        }
-    }
-}
-
 priv fn area_look(setup: Setup, p: kit.Palette) -> ui.AreaLook {
     ui.AreaLook {
         font: kit.Text.Body.font(), line_h: LINE, color: if setup.ghost { ui.Color.clear() } else { p.ink(1.0) }, caret: if setup.ghost { ui.Color.clear() } else { p.accent }, bar: p.ink(0.4)
@@ -231,129 +164,60 @@ priv fn area_look(setup: Setup, p: kit.Palette) -> ui.AreaLook {
 }
 /// The height the panel settles at when it is `w` wide, for an owner that moves it with a spring of its own,
 /// and how far its text is scrolled there.
-pub fn settled<M>(s: State, setup: Setup, p: kit.Palette, w: f32, mut v: ui.View<M>) -> (f32, f32) {
-    let flow = s.editor.flow(area_look(setup, p), w - 32.0, mut v)
+pub fn settled<M>(mut v: ui.View<M>, s: State, setup: Setup, w: f32, p: kit.Palette) -> (f32, f32) {
+    let flow = s.editor.flow(area_look(setup, p), w - TEXT_X * 2.0, mut v)
     let to = height(flow.lines.len(), setup)
     (to, s.editor.offset(flow, to - AROUND - notice_h(setup) - files_h(setup)))
 }
 
-/// Draws the composer `w` points wide. `pane` numbers its glass, unique in the window. Returns the
-/// height it has in this frame, for whatever has to make room above it. An owner that knows that height gives `tall`.
-pub fn draw(s: State, setup: Setup, p: kit.Palette, key: str, pane: u32, w: f32, mut v: ui.View<Msg>, tall: Option<f32> = .None) -> f32 {
-    let t = tones(p)
+@derive(Copy) pub struct Panel {
+    w: f32
+    /// The id of its glass, unique in the window.
+    glass: u32
+    /// The height now, from an owner that moves it. Otherwise the panel does.
+    h: Option<f32> = .None
+}
+
+/// Draws the composer. Returns the height it has in this frame, for whatever has to make room above it.
+/// The tips and the menus go over everything: `draw_over` draws them.
+pub fn draw(mut v: ui.View<Msg>, key: str, s: State, setup: Setup, o: Panel, p: kit.Palette) -> f32 {
+    let w = o.w
     let look = area_look(setup, p)
-    let flow = s.editor.flow(look, w - 32.0, mut v)
+    let flow = s.editor.flow(look, w - TEXT_X * 2.0, mut v)
     let to = height(flow.lines.len(), setup)
     let extra = notice_h(setup)
-    let h = match tall { .Some(h) => h, .None => v.spring("${key} height", to, kit.GROW) }
+    let files = files_h(setup)
+    let h = match o.h { .Some(h) => h, .None => v.spring("${key} height", to, kit.GROW) }
     let room = v.spring("${key} notice", extra, kit.GROW)
-    let above = v.spring("${key} files", files_h(setup), kit.GROW)
+    let above = v.spring("${key} files", files, kit.GROW)
     let text_id = focus_id(v.scope_id(), key)
-
-    let tight = w < 490.0
-    let access: Pick = match setup.access { .Some(a) => a.clone(), .None => Pick { title: "No project access", symbol: .Lock } }
-    let access_title = if access.short != "" && (tight || setup.model is .Some(_) && w < 560.0) { access.short.clone() } else { access.title.clone() }
-    let model_title: str = match setup.model { .Some(m) => if tight && m.short != "" { m.short.clone() } else { m.title.clone() }, .None => "" }
-    let model_symbol: kit.Symbol = match setup.model { .Some(m) => m.symbol.clone(), .None => .None }
-    let waiting = setup.connecting != ""
-    let label = kit.Text.Callout.weight(ui.FACE_MEDIUM)
-    let harness_w = if waiting { std.f32.ceil(v.measure_text("Connecting to ${setup.connecting}…", label)) + 22.0 } else { face_w(mut v, setup.harness.title, setup.harness.symbol) }
-    let access_w = if setup.access is .Some(_) { face_w(mut v, access_title, access.symbol) } else { 24.0 + std.f32.ceil(v.measure_text(access_title, label)) }
-    let model_w = if setup.model is .Some(_) { face_w(mut v, model_title, model_symbol) } else { 0.0 }
-    let r = arrange(w, setup.attach, access_w, harness_w, model_w)
-    // The attach button takes room that the Mac app gives the pickers, so short names step in sooner
-    // here rather than being cut off: the model's first, then the harness's, then the one of the access.
-    let harness_name = setup.harness.title.clone()
-    if setup.attach && !waiting {
-        if (r.model_w < model_w || r.harness_w < harness_w) && setup.model is .Some(m) && m.short != "" && model_title != m.short {
-            model_title = m.short.clone()
-            model_w = face_w(mut v, model_title, model_symbol)
-            r = arrange(w, true, access_w, harness_w, model_w)
-        }
-        if (r.model_w < model_w || r.harness_w < harness_w) && setup.harness.short != "" {
-            harness_name = setup.harness.short.clone()
-            harness_w = face_w(mut v, harness_name, setup.harness.symbol)
-            r = arrange(w, true, access_w, harness_w, model_w)
-        }
-        if (r.model_w < model_w || r.harness_w < harness_w) && setup.access is .Some(_) && access.short != "" && access_title != access.short {
-            access_title = access.short.clone()
-            access_w = face_w(mut v, access_title, access.symbol)
-            r = arrange(w, true, access_w, harness_w, model_w)
-        }
-    }
-    let harness_room = label_of(setup.harness.symbol).room(r.harness_w) + 1.0
-    let harness_title = kit.shorten(mut v, harness_name, kit.Text.Body.font(), harness_room, .Middle)
-    let hint = ui.clamp01(v.spring("${key} hint", if s.editor.shown().len == 0u64 { 1.0 } else { 0.0 }, ui.motion.SETTLE))
-
-    // The tips and the menus go over everything: `draw_over` draws them.
-    v.glass_panel(key, pane, ui.Box { w: .Fixed(w), h: .Fixed(h) }, kit.RADIUS_COMPOSER) { mut v =>
-        let g = v.open_stack("edit", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 } })
-        draw_drop_light(mut v, v.scope_id(), w, h, p)
-        // The hint goes at once, as text takes its place, and fades back in.
-        if s.editor.shown().len == 0u64 {
-            let _ = v.paint_text(setup.prompt, ui.PaintText { at: ui.Rect.new(TEXT_X, TEXT_Y + above, w - 32.0, LINE), color: p.ink(if p.dark { 0.55 } else { 0.5 }).scale_alpha(hint), font: kit.Text.Body.font() })
-        }
-        if !setup.files.is_empty() {
-            kit.place(mut v, "above", ui.Rect.new(TEXT_X, TEXT_Y, w - 32.0, FILE_H)) { mut v =>
-                draw_files(mut v, setup, w - 32.0, text_id, p)
+    let text_w = w - TEXT_X * 2.0
+    let empty = s.editor.shown().len == 0u64
+    let hint = ui.clamp01(v.spring("${key} hint", if empty { 1.0 } else { 0.0 }, ui.motion.SETTLE))
+    let fit = fit(mut v, setup, w)
+    v.glass_panel(key, o.glass, ui.Box { w: .Fixed(w), h: .Fixed(h) }, kit.RADIUS_COMPOSER) { mut v =>
+        v.stack("edit", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            draw_drop_light(mut v, v.scope_id(), w, h, p)
+            // The hint goes at once, as text takes its place, and fades back in.
+            if empty {
+                let _ = v.paint_text(setup.prompt, ui.PaintText {
+                    at: ui.Rect.new(TEXT_X, TEXT_Y + above, text_w, LINE), font: look.font
+                    color: p.ink(if p.dark { 0.55 } else { 0.5 }).scale_alpha(hint)
+                })
             }
-        }
-        let y = h - 26.0
-        if setup.attach {
-            kit.place_at(mut v, "attach", r.attach, y - 13.0) { mut v =>
-                kit.quiet(mut v, "at", 26.0, 26.0, t.quiet(true)) { mut v, mark =>
-                    kit.quiet_press(mut v, "Attach Files", true, .Attach)
-                    kit.place(mut v, "icon", ui.Rect.new(3.0, 3.0, 20.0, 20.0)) { mut v =>
-                        v.system_symbol_styled("s", "plus", 20.0, 14.0, 0u8, .StyleInk, mark)
-                    }
+            if !setup.files.is_empty() {
+                kit.place(mut v, "above", ui.Rect.new(TEXT_X, TEXT_Y, text_w, FILE_H)) { mut v =>
+                    draw_files(mut v, setup, text_w, text_id, p)
+                }
+            }
+            Desk { s, setup, fit, p, t: tones(p) }.draw(mut v, w, h)
+            v.col("edit", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: TEXT_X, top: TEXT_Y + above } }) { mut v =>
+                v.scope("area", |move m: ui.AreaMsg| -> Msg { .Edit(move m) }) { mut v =>
+                    let now = h - AROUND - room - above
+                    s.editor.draw("text", flow, look, now, to - AROUND - extra - files, mut v)
                 }
             }
         }
-        if setup.access is .Some(_) {
-            face(mut v, s, .Access, access, access_title, r.access, y - 13.0, v.spring("access w", r.access_w, ui.motion.SETTLE), t)
-        } else {
-            let quiet = v.style(ui.Style { color: .Some(p.secondary), font: label })
-            kit.place(mut v, "lock", ui.Rect.new(r.access + 4.0, y - 8.0, 16.0, 16.0)) { mut v => v.system_symbol("s", "lock", 16.0, 13.0, 0u8, .Color { color: p.secondary }) }
-            kit.place(mut v, "lock title", ui.Rect.new(r.access + 24.0, y - 8.0, r.access_w, LINE)) { mut v => tipped(mut v, s.tips, access_title, "Choose a project below the New Thread composer to set file access.", quiet) }
-        }
-        // Measured from the trailing edge, where these belong: a panel that gets wider or narrower takes them along.
-        let hw = v.spring("harness w", r.harness_w, ui.motion.SETTLE)
-        let hx = std.num.max<f32>(w - v.spring("harness end", w - r.harness - r.harness_w, ui.motion.SETTLE) - hw, r.access + r.access_w)
-        if waiting {
-            let quiet = v.style(ui.Style { color: .Some(p.secondary), font: label })
-            kit.place_styled(mut v, "spinner", ui.Rect.new(r.harness - 8.0, y - 8.0, 16.0, 16.0), ui.Style { fade_enter: true, fade_exit: true }) { mut v => kit.spinner(mut v, "spin", "Connecting", 16.0, p) }
-            kit.place(mut v, "connecting", ui.Rect.new(r.harness + 14.0, y - 8.0, r.harness_w - 20.0, LINE)) { mut v => tipped(mut v, s.tips, "Connecting to ${setup.connecting}…", "You can type now. Send when the account is ready.", quiet) }
-        } else {
-            face(mut v, s, .Harness, setup.harness, harness_title, hx, y - 13.0, hw, t)
-        }
-        if setup.model is .Some(m) {
-            let mw = v.spring("model w", r.model_w, ui.motion.SETTLE)
-            face(mut v, s, .Model, m, model_title, w - v.spring("model end", w - r.model - r.model_w, ui.motion.SETTLE) - mw, y - 13.0, mw, t)
-        }
-        primary(mut v, r.send, y - 15.0, setup.primary, ready(s, setup), p, s.tips)
-        if setup.notice is .Some(n) {
-            // With something to do it is a button that shows its capsule.
-            let hover = ui.Color.mix_srgb(t.plate, t.down, 0.45)
-            let lit = kit.Quiet { rest: t.full, fill: t.plate, hover, ..t.quiet(true) }
-            let look = if n.action { lit } else { t.quiet(false) }
-            let nw = std.num.min<f32>(face_w(mut v, n.title, .ExclamationmarkCircle), w - 24.0)
-            let fades = ui.Style { fade_enter: true, fade_exit: true }
-            kit.place_styled(mut v, "notice", ui.Rect.new(12.0, h - 70.0, nw, 24.0), fades) { mut v =>
-                kit.quiet(mut v, "button", nw, 24.0, look) { mut v, words =>
-                    kit.quiet_press(mut v, n.title, n.action, .Notice)
-                    let me = v.scope_id()
-                    // It says the rest of a title that doesn't fit.
-                    kit.tip_for(mut v, me, s.tips, n.title) { move m => .Tip(move m) }
-                    label_of(.ExclamationmarkCircle).draw(mut v, .ExclamationmarkCircle, n.title, nw, 24.0, words)
-                }
-            }
-        }
-        let inset = v.open_col("edit", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: TEXT_X, top: TEXT_Y + above, right: 0.0, bottom: 0.0 } })
-        v.scope("area", |move m: ui.AreaMsg| -> Msg { .Edit(move m) }) { mut v =>
-            s.editor.draw("text", flow, look, h - AROUND - room - above, to - AROUND - extra - files_h(setup), mut v)
-        }
-        v.end(move inset)
-        v.end(move g)
         v.on_drop { move e => dropped(setup, move e) }
     }
     h

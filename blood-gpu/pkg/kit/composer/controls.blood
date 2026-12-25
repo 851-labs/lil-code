@@ -1,0 +1,265 @@
+/// The controls of the panel: what fits on their row, the pickers, the round button and the line above them.
+namespace kit.composer
+
+/// The controls keep this far from the panel's sides, and their row this far from its lower edge.
+const EDGE: f32 = 12.0
+const FOOT: f32 = 11.0
+/// The height of a picker, and of the attach button.
+const FACE_H: f32 = 26.0
+/// The side of the round button.
+pub const ROUND: f32 = 30.0
+
+/// How wide each control is, and the space between them. A picker that isn't there is 0 wide.
+@derive(Copy) struct Row { access: f32, harness: f32, model: f32, gap: f32 }
+
+/// How wide each would be with all of its title.
+@derive(Copy) struct Wants { access: f32, harness: f32, model: f32 }
+
+/// The access picker keeps its width, the model gives way before it, and the harness takes a
+/// quarter of the panel at least, or its own width if that is less.
+fn arrange(w: f32, attach: bool, want: Wants) -> Row {
+    let gap: f32 = if w < TIGHT { 3.0 } else { 8.0 }
+    let from = EDGE + if attach { FACE_H + kit.SPACE_XXS } else { 0.0 }
+    let between = w - EDGE - ROUND - gap - from - want.access - gap
+    let reserved = std.num.min<f32>(want.harness, w * 0.25)
+    let model = std.num.clamp(between - reserved - gap, 0.0, want.model)
+    let left = if want.model > 0.0 { between - model - gap } else { between }
+    Row { access: want.access, harness: std.num.clamp(left, 0.0, want.harness), model, gap }
+}
+
+/// The titles that fit, and the row they make.
+struct Fit { access: str, harness: str, model: str, row: Row, wants: Wants }
+
+fn connecting(setup: Setup) -> str { "Connecting to ${setup.connecting}…" }
+priv const NO_ACCESS: str = "No project access"
+priv const NOTE: kit.Text = .Callout
+
+fn Fit.measure(mut f: Fit, mut v: ui.View<Msg>, setup: Setup, w: f32) {
+    let note = NOTE.weight(ui.FACE_MEDIUM)
+    f.wants = Wants {
+        access: match setup.access {
+            .Some(a) => face_w(mut v, f.access, a.symbol), .None => 24.0 + std.f32.ceil(v.measure_text(f.access, note))
+        }
+        harness: if setup.connecting == "" { face_w(mut v, f.harness, setup.harness.symbol) } else {
+            std.f32.ceil(v.measure_text(connecting(setup), note)) + 22.0
+        }
+        model: match setup.model { .Some(m) => face_w(mut v, f.model, m.symbol), .None => 0.0 }
+    }
+    f.row = arrange(w, setup.attach, f.wants)
+}
+/// Whether a title is cut off.
+fn Fit.cuts(f: Fit) -> bool { f.row.model < f.wants.model || f.row.harness < f.wants.harness }
+
+/// Picks the titles for a panel `w` wide.
+fn fit(mut v: ui.View<Msg>, setup: Setup, w: f32) -> Fit {
+    let tight = w < TIGHT
+    let none = Row { access: 0.0, harness: 0.0, model: 0.0, gap: 0.0 }
+    let f = Fit {
+        access: match setup.access {
+            .Some(a) => a.titled(tight || setup.model is .Some(_) && w < 560.0), .None => NO_ACCESS.clone()
+        }
+        harness: setup.harness.title.clone()
+        model: match setup.model { .Some(m) => m.titled(tight), .None => "" }
+        row: none, wants: Wants { access: 0.0, harness: 0.0, model: 0.0 }
+    }
+    f.measure(mut v, setup, w)
+    // The attach button takes room that the Mac app gives the pickers, so short names step in sooner
+    // here rather than being cut off: the model's first, then the harness's, then the one of the access.
+    if setup.attach && setup.connecting == "" {
+        if f.cuts() && setup.model is .Some(m) {
+            f.model = m.titled(true)
+            f.measure(mut v, setup, w)
+        }
+        if f.cuts() {
+            f.harness = setup.harness.titled(true)
+            f.measure(mut v, setup, w)
+        }
+        if f.cuts() && setup.access is .Some(a) {
+            f.access = a.titled(true)
+            f.measure(mut v, setup, w)
+        }
+    }
+    let room = label_of(setup.harness.symbol).room(f.row.harness) + 1.0
+    f.harness = kit.shorten(mut v, f.harness, kit.Text.Body.font(), room, .Middle)
+    move f
+}
+
+/// The colors of the panel's quiet controls, measured from AppKit on glass.
+@derive(Copy) struct Tones {
+    rest: ui.Color, full: ui.Color, off: ui.Color, plate: ui.Color, plate_off: ui.Color, down: ui.Color
+}
+
+fn tones(p: kit.Palette) -> Tones {
+    Tones {
+        rest: p.ink(if p.dark { 0.39 } else { 0.425 }), full: p.ink(1.0), off: p.ink(0.25)
+        plate: p.ink(if p.dark { 0.13 } else { 0.071 }), plate_off: p.ink(if p.dark { 0.065 } else { 0.034 })
+        down: p.ink(if p.dark { 0.23 } else { 0.154 })
+    }
+}
+
+fn Tones.quiet(t: Tones, on: bool) -> kit.Quiet {
+    kit.Quiet { on, rest: t.rest, full: t.full, off: t.off, hover: t.plate, down: t.down }
+}
+
+/// The same on a page, where the round button is one like any other.
+fn page_tones(p: kit.Palette) -> Tones {
+    Tones {
+        full: p.words(true), off: p.words(false), plate: p.ink(kit.CONTROL), plate_off: p.ink(kit.CONTROL_OFF)
+        down: p.ink(kit.CONTROL_PRESSED), ..tones(p)
+    }
+}
+
+/// What the parts of the row share.
+struct Desk { s: view State, setup: view Setup, fit: view Fit, p: kit.Palette, t: Tones }
+
+/// Draws the row and the line above it at the foot of a panel of `w` by `h`.
+fn Desk.draw(d: Desk, mut v: ui.View<Msg>, w: f32, h: f32) {
+    let pad = ui.Insets { left: EDGE, right: EDGE, bottom: FOOT }
+    let foot = ui.Box { w: .Fixed(w), h: .Fixed(h), gap: 5.0, justify: .End, pad }
+    // Two rows, one from each side: a panel that gets wider or narrower takes the trailing one along.
+    v.col("trailing", foot) { mut v =>
+        v.row("row", ui.Box { h: .Fixed(ROUND), gap: d.fit.row.gap, justify: .End, align: .Center }) { mut v =>
+            d.harness(mut v)
+            if d.setup.model is .Some(m) {
+                let mw = v.spring("model w", d.fit.row.model, ui.motion.SETTLE)
+                d.face(mut v, .Model, m, d.fit.model, mw)
+            }
+            primary(mut v, d.setup.primary, ready(d.s, d.setup), d.s.tips, d.p, .Panel)
+        }
+    }
+    v.col("leading", foot) { mut v =>
+        if d.setup.notice is .Some(n) { d.notice(mut v, n, w - EDGE * 2.0) }
+        v.row("row", ui.Box { h: .Fixed(ROUND), gap: kit.SPACE_XXS, align: .Center }) { mut v =>
+            if d.setup.attach { d.attach(mut v) }
+            d.access(mut v)
+        }
+    }
+}
+
+fn Desk.attach(d: Desk, mut v: ui.View<Msg>) {
+    kit.quiet(mut v, "attach", FACE_H, FACE_H, d.t.quiet(true)) { mut v, mark =>
+        kit.quiet_press(mut v, "Attach Files", true, .Attach)
+        kit.place(mut v, "icon", ui.Rect.new(3.0, 3.0, 20.0, 20.0)) { mut v =>
+            v.system_symbol_styled("s", "plus", 20.0, 14.0, 0u8, .StyleInk, mark)
+        }
+    }
+}
+
+fn Desk.access(d: Desk, mut v: ui.View<Msg>) {
+    if d.setup.access is .Some(a) {
+        let w = v.spring("access w", d.fit.row.access, ui.motion.SETTLE)
+        d.face(mut v, .Access, a, d.fit.access, w)
+        return
+    }
+    let line = ui.Box { w: .Fixed(d.fit.row.access), h: .Hug, gap: kit.SPACE_XS, pad: ui.Insets { left: kit.SPACE_XS } }
+    v.row("no access", line) { mut v =>
+        v.system_symbol("lock", "lock", 16.0, kit.BODY, 0u8, .Color { color: d.p.secondary })
+        d.note(mut v, d.fit.access, "Choose a project below the New Thread composer to set file access.")
+    }
+}
+
+fn Desk.harness(d: Desk, mut v: ui.View<Msg>) {
+    let w = v.spring("harness w", d.fit.row.harness, ui.motion.SETTLE)
+    if d.setup.connecting == "" {
+        d.face(mut v, .Harness, d.setup.harness, d.fit.harness, w)
+        return
+    }
+    // The spinner reaches into the space before it.
+    let line = ui.Box { w: .Fixed(d.fit.row.harness + 8.0), h: .Hug, gap: 6.0, pad: ui.Insets { right: 6.0 } }
+    v.row("connecting", line) { mut v =>
+        let fades = v.style(ui.Style { fade_enter: true, fade_exit: true })
+        v.stack("spinner", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), style: fades }) { mut v =>
+            kit.spinner(mut v, "spin", "Connecting", 16.0, d.p)
+        }
+        d.note(mut v, connecting(d.setup), "You can type now. Send when the account is ready.")
+    }
+}
+
+/// A few quiet words in place of a picker, with a tip.
+fn Desk.note(d: Desk, mut v: ui.View<Msg>, text: str, tip: str) {
+    let look = v.style(ui.Style { color: .Some(d.p.secondary), font: NOTE.weight(ui.FACE_MEDIUM) })
+    v.text_box("words", text, .Fill, .Fixed(LINE), look)
+    v.describe_help(text, tip)
+    let me = v.scope_id().child("words")
+    kit.tip_for(mut v, me, d.s.tips, tip) { move m => .Tip(move m) }
+}
+
+/// A picker at rest shows only its words. The pointer brings its capsule out, as in a toolbar.
+/// `title` is what fits of the choice.
+fn Desk.face(d: Desk, mut v: ui.View<Msg>, which: Picker, pick: Pick, title: str, w: f32) {
+    if w < 1.0 { return }
+    kit.quiet(mut v, which.key(), w, FACE_H, d.t.quiet(pick.enabled)) { mut v, words =>
+        let me = v.scope_id()
+        let says = kit.ComboVoice {
+            name: which.name(), value: if pick.value == "" { pick.title.clone() } else { pick.value.clone() }
+            help: if pick.spoken == "" { pick.help.clone() } else { pick.spoken.clone() }, enabled: pick.enabled
+        }
+        kit.combo_opens(mut v, d.s.box(which), says) { move m => .Menu(which, move m) }
+        if pick.help != "" { kit.tip_for(mut v, me, d.s.tips, pick.help) { move m => .Tip(move m) } }
+        label_of(pick.symbol).draw(mut v, pick.symbol, title, w, FACE_H, words)
+    }
+}
+
+/// A notice with something to do is a button that shows its capsule.
+fn Desk.notice(d: Desk, mut v: ui.View<Msg>, n: Notice, most: f32) {
+    let t = d.t
+    let hover = ui.Color.mix_srgb(t.plate, t.down, 0.45)
+    let lit = kit.Quiet { rest: t.full, fill: t.plate, hover, ..t.quiet(true) }
+    let look = if n.action { lit } else { t.quiet(false) }
+    let w = std.num.min<f32>(face_w(mut v, n.title, .ExclamationmarkCircle), most)
+    let fades = v.style(ui.Style { fade_enter: true, fade_exit: true })
+    v.stack("notice", ui.Box { w: .Fixed(w), h: .Fixed(24.0), style: fades }) { mut v =>
+        kit.quiet(mut v, "button", w, 24.0, look) { mut v, words =>
+            kit.quiet_press(mut v, n.title, n.action, .Notice)
+            // It says the rest of a title that doesn't fit.
+            let me = v.scope_id()
+            kit.tip_for(mut v, me, d.s.tips, n.title) { move m => .Tip(move m) }
+            label_of(.ExclamationmarkCircle).draw(mut v, .ExclamationmarkCircle, n.title, w, 24.0, words)
+        }
+    }
+}
+
+/// What the round button stands on: the panel's glass, or a page.
+@derive(Copy, Eq) pub enum Ground { Panel, Page }
+
+/// The round button that sends or stops, `ROUND` points wide. `on` lets it do its work. The arrow leaves
+/// upward as the square grows in its place, and comes back as it shrinks.
+pub fn primary(mut v: ui.View<Msg>, does: Primary, on: bool, tips: kit.Tips, p: kit.Palette, ground: Ground) {
+    let t = if ground is .Panel { tones(p) } else { page_tones(p) }
+    let stop = v.spring("stop", if does is .Stop { 1.0 } else { 0.0 }, kit.SWAP)
+    let lit = ui.clamp01(v.spring("lit", if on { 1.0 } else { 0.0 }, ui.motion.SNAP))
+    let fill = ui.Color.mix_srgb(t.plate_off, t.plate, lit)
+    let mark = ui.Color.mix_srgb(t.off, t.full, lit)
+    let look = v.style(ui.Style {
+        corners: .Circle, clip_children: true, bg: .Some(fill)
+        hover_bg: .Some(if on { ui.Color.mix_srgb(fill, t.down, 0.45) } else { fill })
+        pressed_bg: .Some(if on { t.down } else { fill })
+    })
+    v.stack("send", ui.Box { w: .Fixed(ROUND), h: .Fixed(ROUND), style: look }) { mut v =>
+        let tip = match does {
+            .Send => "Send  ⌘↩   or   ↩", .Stop => "Stop  ⌃⌘.", .Waiting => "Respond to the pending request first"
+        }
+        if on { v.on_click(.Press) }
+        v.describe_role(.Button)
+        v.describe_help(if does is .Stop { "Stop" } else { "Send" }, tip)
+        v.describe(if on { 0u8 } else { ui.DISABLED }, "")
+        let me = v.scope_id()
+        kit.tip_for(mut v, me, tips, tip) { move m => .Tip(move m) }
+        if stop > 0.01 {
+            let side = 10.5 * stop
+            let _ = v.paint_rect(ui.PaintRect {
+                at: ui.Rect.new(0.0, 0.0, side, side), pin_x: .Center, pin_y: .Center
+                radius: 1.5 + 3.0 * (1.0 - ui.clamp01(stop)), fill: mark.scale_alpha(ui.clamp01(stop * 1.6))
+            })
+        }
+        let gone = ui.clamp01(stop)
+        if gone < 0.99 {
+            // Held from below, so that it can pass the top edge.
+            let hold = ui.Box {
+                w: .Fill, h: .Fill, justify: .End, pad: ui.Insets { left: 5.0, bottom: 5.0 + 20.0 * gone }
+                style: v.style(ui.Style { opacity: 1.0 - ui.clamp01(gone * 1.4) })
+            }
+            v.col("arrow", hold) { mut v => v.system_symbol("s", "arrow.up", 20.0, 13.0, 0u8, .Color { color: mark }) }
+        }
+    }
+}

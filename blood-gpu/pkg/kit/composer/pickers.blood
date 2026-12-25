@@ -13,18 +13,23 @@ pub const MENUS: u32 = 3
 
 fn Picker.key(p: Picker) -> str { match p { .Access => "access", .Harness => "harness", .Model => "model" } }
 fn Picker.name(p: Picker) -> str { match p { .Access => "Access", .Harness => "Choose Harness", .Model => "Model" } }
-fn State.box(s: State, p: Picker) -> kit.ComboBox { match p { .Access => s.access.clone(), .Harness => s.harness.clone(), .Model => s.model.clone() } }
-fn menu_of(setup: Setup, p: Picker) -> kit.ComboMenu {
-    let none = kit.ComboMenu { options: [] }
+fn State.box(s: State, p: Picker) -> view kit.ComboBox from { s } {
+    match p { .Access => s.access, .Harness => s.harness, .Model => s.model }
+}
+
+/// The picker, if it is there.
+fn Setup.pick(s: Setup, p: Picker) -> Option<view Pick> {
     match p {
-        .Access => if setup.access is .Some(a) { a.menu.clone() } else { none }
-        .Harness => setup.harness.menu.clone()
-        .Model => if setup.model is .Some(m) { m.menu.clone() } else { none }
+        .Access => if s.access is .Some(a) { .Some(a) } else { .None }
+        .Harness => .Some(s.harness)
+        .Model => if s.model is .Some(m) { .Some(m) } else { .None }
     }
 }
 
 fn State.choose(mut s: State, setup: Setup, which: Picker, move m: kit.ComboMsg, mut cmds: ui.Cmds<Msg>) -> Out {
-    let menu = menu_of(setup, which)
+    let none = kit.ComboMenu { options: [] }
+    // Only borrowed: a menu can be long.
+    let menu: view kit.ComboMenu = if setup.pick(which) is .Some(p) { p.menu } else { none }
     let pick = match which {
         .Access => s.access.on(move m, menu, mut cmds)
         .Harness => s.harness.on(move m, menu, mut cmds)
@@ -49,38 +54,20 @@ pub fn State.settle(mut s: State, setup: Setup, mut cmds: ui.Cmds<Msg>) {
 
 /// Draws the open menu and the tip that is due. It goes at the end of the window's root, in every draw, in
 /// a scope of its own for the composer's messages. `glass` is the first of `MENUS` numbers.
-pub fn draw_over(s: State, setup: Setup, p: kit.Palette, glass: u32, mut v: ui.View<Msg>) {
+pub fn draw_over(mut v: ui.View<Msg>, s: State, setup: Setup, glass: u32, p: kit.Palette) {
     let up = kit.Placement { side: .Above }
-    let end = kit.Placement { side: .Above, along: .Trailing }
-    kit.combo_menu(mut v, "access menu", s.access, menu_of(setup, .Access), kit.Combo { glass, prompt: "Search access levels…", at: up }, p) { move m => .Menu(.Access, move m) }
-    kit.combo_menu(mut v, "harness menu", s.harness, menu_of(setup, .Harness), kit.Combo { glass: glass + 1, prompt: "Search harnesses…", at: end, max_w: 440.0 }, p) { move m => .Menu(.Harness, move m) }
-    kit.combo_menu(mut v, "model menu", s.model, menu_of(setup, .Model), kit.Combo { glass: glass + 2, prompt: "Search models…", at: end }, p) { move m => .Menu(.Model, move m) }
-    kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) }
-}
-
-/// Words with a tip.
-fn tipped(mut v: ui.View<Msg>, tips: kit.Tips, text: str, tip: str, st: ui.StyleId) {
-    v.text_box("t", text, .Fill, .Fixed(LINE), st)
-    v.describe_help(text, tip)
-    let me = v.scope_id().child("t")
-    kit.tip_for(mut v, me, tips, tip) { move m => .Tip(move m) }
-}
-
-/// A picker at rest shows only its words. The pointer brings its capsule out, as in a toolbar.
-/// `title` is what fits of the choice.
-fn face(mut v: ui.View<Msg>, s: State, which: Picker, pick: Pick, title: str, x: f32, y: f32, w: f32, t: Tones) {
-    if w < 1.0 { return }
-    let on = pick.enabled
-    kit.place_at(mut v, which.key(), x, std.num.max<f32>(y, 0.0)) { mut v =>
-        kit.quiet(mut v, "at", w, 26.0, t.quiet(on)) { mut v, words =>
-            let me = v.scope_id()
-            let says = kit.ComboVoice {
-                name: which.name(), value: if pick.value == "" { pick.title.clone() } else { pick.value.clone() }
-                help: if pick.spoken == "" { pick.help.clone() } else { pick.spoken.clone() }, enabled: on
-            }
-            kit.combo_opens(mut v, s.box(which), says) { move m => .Menu(which, move m) }
-            if pick.help != "" { kit.tip_for(mut v, me, s.tips, pick.help) { move m => .Tip(move m) } }
-            label_of(pick.symbol).draw(mut v, pick.symbol, title, w, 26.0, words)
+    let end = kit.Placement { along: .Trailing, ..up }
+    let all: [(Picker, kit.Combo); 3] = [
+        (Picker.Access, kit.Combo { glass, prompt: "Search access levels…", at: up })
+        (Picker.Harness, kit.Combo { glass: glass + 1, prompt: "Search harnesses…", at: end, max_w: 440.0 })
+        (Picker.Model, kit.Combo { glass: glass + 2, prompt: "Search models…", at: end })
+    ]
+    let none = kit.ComboMenu { options: [] }
+    for (which, look) in all {
+        let menu: view kit.ComboMenu = if setup.pick(which) is .Some(k) { k.menu } else { none }
+        kit.combo_menu(mut v, "${which.key()} menu", s.box(which), menu, look, p) { move m =>
+            .Menu(which, move m)
         }
     }
+    kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) }
 }

@@ -77,7 +77,9 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     miso_ui.shelf(mut v, "Live", 28.0, w, p) { mut v =>
         v.col("live", ui.Box { gap: 10.0 }) { mut v =>
             v.scope("composer", |move m: kit.composer.Msg| -> Msg { .Write(move m) }) { mut v =>
-                let _ = kit.composer.draw(s.text, s.live(), p, "one", PANES, room, mut v)
+                let _ = kit.composer.draw(
+                    mut v, "one", s.text, s.live(), kit.composer.Panel { w: room, glass: PANES }, p
+                )
             }
             miso_ui.say(
                 mut v, "sent",
@@ -106,7 +108,8 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         miso_ui.shelf(mut v, name, 28.0, w, p) { mut v =>
             v.scope("composer", |move _m: kit.composer.Msg| -> Msg { .Still }) { mut v =>
                 let _ = kit.composer.draw(
-                    if id == 1 { s.long } else { s.empty }, setup, p, "one", PANES + id, room, mut v
+                    mut v, "one", if id == 1 { s.long } else { s.empty }, setup,
+                    kit.composer.Panel { w: room, glass: PANES + id }, p
                 )
             }
         }
@@ -116,7 +119,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
 /// The open menu of a picker, and the tips.
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     v.scope("composer", |move m: kit.composer.Msg| -> Msg { .Write(move m) }) { mut v =>
-        kit.composer.draw_over(s.text, s.setup(), p, PANES + 10, mut v)
+        kit.composer.draw_over(mut v, s.text, s.setup(), PANES + 10, p)
     }
 }
 

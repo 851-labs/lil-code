@@ -105,7 +105,7 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
         let stops = does is .Stop
         kit.place(mut v, "button $i", ui.Rect.new(x + (w - 30.0) / 2.0, 2.0, 30.0, 30.0)) { mut v =>
             v.scope("press", |move m: kit.composer.Msg| -> Msg { .Press(stops, move m) }) { mut v =>
-                kit.composer.primary(mut v, 0.0, 0.0, does, on, p, s.tips, false)
+                kit.composer.primary(mut v, does, on, s.tips, p, .Page)
             }
         }
         pixelbook.label(

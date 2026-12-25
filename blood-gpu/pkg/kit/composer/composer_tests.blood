@@ -4,8 +4,10 @@ namespace kit.composer_tests
 struct S { c: kit.composer.State = kit.composer.State {}, set: kit.composer.Setup = kit.composer.Setup {}, outs: Vec<kit.composer.Out> = [], w: f32 = 640.0 }
 
 fn draw(s: S, mut v: ui.View<kit.composer.Msg>) {
-    let _ = kit.composer.draw(s.c, s.set, kit.palette(true), "c", 1u32, s.w, mut v)
-    v.stack("over", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v => kit.composer.draw_over(s.c, s.set, kit.palette(true), 2, mut v) }
+    let _ = kit.composer.draw(mut v, "c", s.c, s.set, kit.composer.Panel { w: s.w, glass: 1 }, kit.palette(true))
+    v.stack("over", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+        kit.composer.draw_over(mut v, s.c, s.set, 2, kit.palette(true))
+    }
 }
 
 fn on(mut s: S, move m: kit.composer.Msg, move c: ui.Cmds<kit.composer.Msg>) -> ui.Cmds<kit.composer.Msg> {
@@ -160,17 +162,17 @@ test "a notice with an action can be clicked, one without can't" {
 }
 
 test "controls keep apart at every width" {
+    let want = kit.composer.Wants { access: 80.0, harness: 210.0, model: 167.0 }
     for step in 0u64..60u64 {
         let w = 300.0 + step.to_f32() * 10.0
-        let r = kit.composer.arrange(w, true, 80.0, 210.0, 167.0)
-        assert r.access + r.access_w <= r.harness + 0.01
-        assert r.harness + r.harness_w <= r.model + 0.01
-        assert r.model + r.model_w <= r.send + 0.01
-        assert r.harness_w >= std.num.min<f32>(210.0, w * 0.25) - 60.0
+        let r = kit.composer.arrange(w, true, want)
+        // The margins, the attach button and the round one, and a gap on both sides of the harness and the model.
+        assert 12.0 + 26.0 + 2.0 + r.access + r.gap * 3.0 + r.harness + r.model + 30.0 + 12.0 <= w + 0.01
+        assert r.harness >= std.num.min<f32>(210.0, w * 0.25) - 60.0
     }
-    // The Mac app's own numbers.
-    let r = kit.composer.arrange(640.0, false, 145.0, 210.0, 167.0)
-    assert r.access == 12.0 && r.harness == 205.0 && r.model == 423.0 && r.send == 598.0
+    // The Mac app's own numbers: they all fit.
+    let r = kit.composer.arrange(640.0, false, kit.composer.Wants { access: 145.0, ..want })
+    assert r.access == 145.0 && r.harness == 210.0 && r.model == 167.0
 }
 
 test "the pickers stay at the trailing edge while the panel changes its width" {
@@ -180,8 +182,9 @@ test "the pickers stay at the trailing edge while the panel changes its width" {
     for w in [560.0f32, 600.0, 690.0, 620.0] {
         r.s.w = w
         r.input(.Tick { now_ns: r.w.now_ns + 16_000_000 })
-        let model = r.w.rect_of(edit.child("model").child("at")) ?? ui.Rect.zero()
-        let harness = r.w.rect_of(edit.child("harness").child("at")) ?? ui.Rect.zero()
+        let row = edit.child("trailing").child("row")
+        let model = r.w.rect_of(row.child("model")) ?? ui.Rect.zero()
+        let harness = r.w.rect_of(row.child("harness")) ?? ui.Rect.zero()
         assert (model.right() - (w - 50.0)).abs() < 1.0
         assert (model.x - harness.right() - 8.0).abs() < 1.0
     }
