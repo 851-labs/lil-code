@@ -156,10 +156,11 @@ fn panel(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     let sx = v.spring("dx", s.dx, follow)
     let sy = v.spring("dy", s.dy, follow)
     let (dx, dy) = if s.dragging { (s.dx, s.dy) } else { (sx, sy) }
-    let pad = ui.Insets { left: std.num.max<f32>(dx * 2.0, 0.0), right: std.num.max<f32>(dx * -2.0, 0.0), bottom: std.num.max<f32>(28.0 - dy, 0.0) }
+    let pad = ui.Insets { left: 16.0 + std.num.max<f32>(dx * 2.0, 0.0), right: 16.0 + std.num.max<f32>(dx * -2.0, 0.0), bottom: std.num.max<f32>(28.0 - dy, 0.0) }
     v.col("place", ui.Box { h: .Fill, align: .Center, justify: .End, pad }) { mut v =>
         let look = ui.GlassLook { id: 1, radius: r, clear: s.clear, tint: if s.probe { .Some(ui.Color.from_rgb(0x00FF00, 1.0)) } else { s.tint.color(p) } }
-        v.stack("frame", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+        // A narrow window squeezes the panel rather than cutting it.
+        v.stack("frame", ui.Box { w: .Fill, max_w: w, h: .Fixed(h) }) { mut v =>
             v.on_drag { e => if e.kind is .Start | .Move { .Some(.Drag(e.dx, e.dy)) } else { .Some(.Drop) } }
             if s.probe {
                 v.stack("marks", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
