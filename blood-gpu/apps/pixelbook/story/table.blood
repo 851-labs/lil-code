@@ -144,6 +144,9 @@ priv fn answer(s: Table, look: TableLook, rows: [TableRow], move e: ui.InputEven
     }
 }
 
+/// How tall AppKit makes a label. It rounds two of these sizes down.
+priv fn label_height(size: f32) -> f32 { if size == 22.0 || size == 16.0 { std.f32.floor(size * 1.208) } else { std.f32.ceil(size * 1.208) } }
+
 priv fn table_row(mut v: ui.View<TableMsg>, look: TableLook, row: TableRow, chosen: Option<kit.Selection>, strong: bool, w: f32, p: kit.Palette) {
     if chosen is .Some(c) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, w, look.row), fill: c.fill }) }
     let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, look.row - 1.0, w, 1.0), fill: p.separator })
@@ -156,9 +159,12 @@ priv fn table_row(mut v: ui.View<TableMsg>, look: TableLook, row: TableRow, chos
             let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + 4.0, 8.0, 23.0, 23.0), fill: ui.Color.clear(), radius: 6.5, border_w: 1.0, border_color: p.separator })
         }
         let ink = if strong && p.key && chosen is .Some(c) { c.label.scale_alpha(if cell.quiet { 0.75 } else { 1.0 }) } else if cell.quiet { p.secondary } else { p.label }
-        let h = std.f32.ceil(cell.font.size_pt * 1.23)
-        let font = ui.Font.aligned(cell.font.size_pt, cell.font.face, if cell.end { .Right } else { .Left })
-        let _ = v.paint_text(cell.text, ui.PaintText { at: ui.Rect.new(x + cell.inset + LABEL_PAD, cell.y ?? ((look.row - h) / 2.0), look.columns[i] - cell.inset - LABEL_PAD * 2.0, h), color: ink, font })
+        let size = cell.font.size_pt
+        let y = cell.y ?? std.f32.floor((look.row - label_height(size)) / 2.0)
+        // As tall as the line itself, so that it starts at `y`.
+        let h = std.f32.round(size * 0.9668) + std.f32.round(size * 0.2412)
+        let font = ui.Font.aligned(size, cell.font.face, if cell.end { .Right } else { .Left })
+        let _ = v.paint_text(cell.text, ui.PaintText { at: ui.Rect.new(x + cell.inset + LABEL_PAD, y, look.columns[i] - cell.inset - LABEL_PAD * 2.0, h), color: ink, font })
         x += look.columns[i]
     }
 }
