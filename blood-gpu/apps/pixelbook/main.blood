@@ -36,6 +36,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                     v.button_box(page.name(), page.name(), .Fill, .Fixed(28.0), row, .Open(page))
                 }
             }
+            v.row("edge place", ui.Box { h: .Fill, justify: .End }) { mut v => v.rect("edge", ui.Box { w: .Fixed(0.5), h: .Fill, style: v.style(ui.Style { bg: .Some(p.separator) }) }) }
         }
         v.stack("page", ui.Box { h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
             match s.page {
