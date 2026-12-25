@@ -144,3 +144,14 @@ test "a card sent back halfway keeps its place and size" {
         assert r.box(small).w > r.box(cards.child("grid").index(3)).w
     }
 }
+
+test "the tabs fit beside the widest sidebar" {
+    let r = rig()
+    r.s.side.size = r.s.side.max
+    r.send(.Tab(3))
+    r.frame(900u64 * MS)
+    let tabs = ui.key("motion").child("main").child("scroll").child("page").child("tabs")
+    let (all, bar) = (r.box(tabs), r.box(tabs.child("bar")))
+    let last = r.box(tabs.child("bar").index(3))
+    assert last.w > 0.0 && last.x + last.w <= bar.x + bar.w && bar.x + bar.w <= all.x + all.w
+}

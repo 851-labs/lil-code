@@ -160,7 +160,7 @@ priv fn tabs(s: State, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
     v.row("bar", ui.Box { w: .Hug, h: .Fixed(30.0), align: .Center, style: v.style(ui.Style { corners: .Capsule, bg: .Some(p.fill), pad: ui.Insets.xy(2.0, 0.0) }) }) { mut v =>
         for i in 0u64..4u64 {
             let on = s.tab == i
-            let g = v.open_stack_ix(i, ui.Box { w: .Fixed(70.0 + 14.0 * i.to_f32()), h: .Fixed(26.0) })
+            let g = v.open_stack_ix(i, ui.Box { w: .Fixed(62.0 + 4.0 * i.to_f32()), h: .Fixed(26.0) })
             v.on_click(.Tab(i))
             if on {
                 v.rect("pill", ui.Box { w: .Fill, h: .Fill, style: v.style(m.shared(ui.Style { corners: .Capsule, bg: .Some(p.fill_strong) })) })
