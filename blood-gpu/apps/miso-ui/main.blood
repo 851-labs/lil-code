@@ -95,12 +95,9 @@ pub fn main() -> u8 {
         }
         let folder = s.tools.hot.clone()
         let wanted = ui.Size { w: s.wide, h: HIGH }
-        let sh = ui.Window.open(wanted.w, wanted.h, "Miso UI", replay.window.theme(s.look), replay.window.CHROME)
-        if !sh.is_open() { return 2 }
-        let size = replay.window.fit(mut sh, wanted)
+        let .Some((sh, size)) = replay.window.open("Miso UI", wanted, s.look) else { return 2 }
         s.wide = size.w
         s.look_set = s.look
-        let _ = sh.set_appearance(s.look)
         let scene = ui.Scene.new<Msg>(size.w, size.h)
         ui.dispatch_with(mut scene, mut s, .Start, framed, on)
         if s.probe { ui.dispatch_with(mut scene, mut s, .Live(.Glass(.Step)), framed, on) }

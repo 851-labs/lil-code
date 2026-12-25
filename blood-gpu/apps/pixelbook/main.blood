@@ -123,13 +123,13 @@ pub fn main() -> u8 {
             return 1
         }
         let folder = s.tools.hot.clone()
-        let size = if s.review.on { ui.Size { w: REVIEW_SIZE.0, h: REVIEW_SIZE.1 } } else { SIZE }
-        let sh = ui.Window.open(size.w, size.h, "Pixelbook", replay.window.theme(s.look), replay.window.CHROME)
-        if !sh.is_open() { return 2 }
+        let .Some((sh, size)) = replay.window.open("Pixelbook", SIZE, s.look) else { return 2 }
         kit.add_code_faces(mut sh)
-        if !s.review.on { size = replay.window.fit(mut sh, size) }
+        if s.review.on {
+            size = ui.Size { w: REVIEW_SIZE.0, h: REVIEW_SIZE.1 }
+            sh.set_logical_size(size.w.to_u32(), size.h.to_u32())
+        }
         s.wide = size.w
-        let _ = sh.set_appearance(s.look)
         let scene = ui.Scene.new<Msg>(size.w, size.h)
         ui.dispatch_with(mut scene, mut s, .Start, framed, on)
         provide { std.Unsafe } { provide { Voice, pixelbook.benchmarks.Mac, replay.hot.Images, std.mem.Arena } {

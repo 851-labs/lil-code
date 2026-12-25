@@ -3,13 +3,25 @@ namespace replay.window
 
 const LEAST: ui.Size = ui.Size { w: 820.0, h: 550.0 }
 pub const CHROME: ui.SurfaceMode = .Standard { unified_toolbar: true, min_w_pt: 820.0, min_h_pt: 550.0 }
+const CHROME_HIDDEN: ui.SurfaceMode = .Standard { start_hidden: true, unified_toolbar: true, min_w_pt: 820.0, min_h_pt: 550.0 }
 /// What a window leaves free of the display.
 const AROUND: ui.Size = ui.Size { w: 64.0, h: 60.0 }
 
 pub fn theme(look: ui.Appearance) -> ui.tokens.Theme { if look is .Light { .Light } else { .Dark } }
 
+/// Opens the window of a gallery where it was, or in the middle of the display as large as `wanted` if that
+/// fits. Gives the size it has.
+pub fn open(title: str, wanted: ui.Size, look: ui.Appearance) -> Option<(ui.Window, ui.Size)> needs { ui.WindowHost } {
+    let sh = ui.Window.open(wanted.w, wanted.h, title, theme(look), CHROME_HIDDEN)
+    if !sh.is_open() { return .None }
+    let _ = sh.set_appearance(look)
+    let size = sh.remember_place(title) ?? fit(mut sh, wanted)
+    sh.set_visible(true)
+    .Some((move sh, size))
+}
+
 /// Makes a window of the wanted size fit its display. Gives the size it has then.
-pub fn fit(mut sh: ui.Window, wanted: ui.Size) -> ui.Size needs { ui.WindowHost } {
+priv fn fit(mut sh: ui.Window, wanted: ui.Size) -> ui.Size needs { ui.WindowHost } {
     let .Some(screen) = sh.window_display() else { return wanted }
     let room = screen.visible_rect()
     let size = ui.Size {

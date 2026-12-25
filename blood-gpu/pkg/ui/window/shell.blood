@@ -202,6 +202,17 @@ pub fn Window.set_window_level(mut sh: ui.Window, level: ui.WindowLevel) -> bool
     sh.core.host_handle() != 0u64 && ui.WindowHost.set_window_level(sh.core.host_handle(), level.bits()) == 1u64
 }
 
+/// Puts the window where the last one of this kind was, and keeps its place in the app's preferences from
+/// now on. Gives the size it has then. `.None` leaves it alone: the first time, and in tests and replays.
+/// Call it before the window shows.
+pub fn Window.remember_place(mut sh: ui.Window, kind: str) -> Option<ui.Size> needs { ui.WindowHost } {
+    if sh.core.host_handle() == 0u64 { return .None }
+    let bytes = ui.engine.shell_bytes(kind)
+    let size = ui.WindowHost.remember_place(sh.core.host_handle(), bytes.view_of())
+    if size == 0u64 { return .None }
+    .Some(ui.Size { w: (size >> 32).to_f32(), h: (size & 0xFFFF_FFFF).to_f32() })
+}
+
 /// Updates logical viewport size in points.
 @budget(max_heap_allocs: 0)
 pub fn Window.set_logical_size(mut sh: ui.Window, w_pt: u32, h_pt: u32) needs { ui.WindowHost } {

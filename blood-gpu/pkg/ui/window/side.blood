@@ -9,20 +9,16 @@ pub struct SideWindow<Msg> {
     priv drv: Option<ui.engine.RunDriver> = .None
 }
 
-/// Where a window was and how large its content was, for the next one.
-@derive(Copy, Eq, Show)
-pub struct WindowPlace { x: f32, y: f32, w: f32, h: f32 }
-
-/// Opens a window that can't be minimized or become a tab. It stands in the middle of the screen, or at
-/// `place`, and stays hidden until `show`, so that `turn` can draw it first. `.None` if there is no room for one.
-pub fn SideWindow.open<Msg>(title: str, size: ui.Size, least: ui.Size, place: Option<ui.WindowPlace>, look: ui.Appearance) -> Option<ui.SideWindow<Msg>> needs { ui.WindowHost } {
-    let (w, h) = if place is .Some(p) { (p.w, p.h) } else { (size.w, size.h) }
+/// Opens a window that can't be minimized or become a tab. It stands where the last one with this title was, or
+/// in the middle of the screen, and stays hidden until `show`, so that `turn` can draw it first. `.None` if
+/// there is no room for one.
+pub fn SideWindow.open<Msg>(title: str, size: ui.Size, least: ui.Size, look: ui.Appearance) -> Option<ui.SideWindow<Msg>> needs { ui.WindowHost } {
     let mode: ui.SurfaceMode = .Standard { start_hidden: true, unified_toolbar: true, auxiliary: true, min_w_pt: least.w, min_h_pt: least.h }
-    let sh = ui.Window.open(w, h, title, if look is .Light { .Light } else { .Dark }, mode)
+    let sh = ui.Window.open(size.w, size.h, title, if look is .Light { .Light } else { .Dark }, mode)
     if !sh.is_open() { return .None }
     let _ = sh.set_appearance(look)
-    if place is .Some(p) { let _ = sh.set_panel_origin(p.x, p.y) }
-    .Some(SideWindow.over(move sh, w, h))
+    let now = sh.remember_place(title) ?? size
+    .Some(SideWindow.over(move sh, now.w, now.h))
 }
 
 /// Runs a window that is already open, such as a headless one in a test.
@@ -32,11 +28,6 @@ pub fn SideWindow.is_open<Msg>(side: ui.SideWindow<Msg>) -> bool { side.sh.is_op
 
 /// Brings it in front of the other windows and gives it the keyboard.
 pub fn SideWindow.show<Msg>(mut side: ui.SideWindow<Msg>) needs { ui.WindowHost } { side.sh.set_visible(true) }
-
-pub fn SideWindow.place<Msg>(side: ui.SideWindow<Msg>) -> Option<ui.WindowPlace> needs { ui.WindowHost } {
-    let .Some((x, y)) = side.sh.panel_origin() else { return .None }
-    .Some(ui.WindowPlace { x, y, w: side.scene.slab.v.vw, h: side.scene.slab.v.vh })
-}
 
 /// Command chords that this window answers itself, although the menu bar has items with the same keys.
 pub fn SideWindow.own_keys<Msg>(mut side: ui.SideWindow<Msg>, chords: [ui.KeyChord]) -> bool needs { ui.WindowHost } {

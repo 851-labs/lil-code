@@ -2428,6 +2428,7 @@ static void detach_appkit(MacShell *s) {
     if (s->window) {
         if (s->tabbed || g_close_menu_tabbed || g_close_menu_desired) sync_close_menu_for_key_window(s->window);
         s->window.delegate = nil;
+        [s->window setFrameAutosaveName:@""];  // The next window of its kind takes the place.
         [s->window orderOut:nil];
         [s->window close];
     }
@@ -6896,5 +6897,6 @@ uint64_t blood_ui_capabilities(void) { return UI_CAP_MAC_ALL; }
 uint64_t blood_ui_now_ns(void) { return any_scripted_headless() ? 0uLL : shell_now_ns(NULL); }
 
 #include "native_mac.inc"
+#include "place_mac.inc"
 #include "look_mac.inc"
 #include "menu_mac.inc"

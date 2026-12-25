@@ -14,8 +14,7 @@ pub struct Presenter {
     pub settings: Settings
     pub window: Option<ui.SideWindow<Msg>> = .None
     look: ui.Appearance = .System
-    /// Where the last window was, and what had its keyboard.
-    place: Option<ui.WindowPlace> = .None
+    /// What had the last window's keyboard.
     keys: ui.Id = ui.Id.none()
     /// Which `changes` of the workspace the window shows.
     shown: u64 = 0
@@ -68,7 +67,7 @@ pub fn Presenter.open(mut s: Presenter, section: Option<Section>, work: client.w
         s.window = .Some(move w)
         return
     }
-    let .Some(w) = ui.SideWindow.open<Msg>("Settings", SIZE, LEAST, s.place, look) else { return }
+    let .Some(w) = ui.SideWindow.open<Msg>("Settings", SIZE, LEAST, look) else { return }
     kit.add_code_faces(mut w.sh)
     // The menu bar has the same keys for the app's pages.
     let _ = w.own_keys([ui.cmd(k) for k in KEYS].view_of())
@@ -124,7 +123,6 @@ pub fn Presenter.close(mut s: Presenter) needs { ui.WindowHost } {
 }
 priv fn Presenter.put_away(mut s: Presenter, move w: ui.SideWindow<Msg>) needs { ui.WindowHost } {
     let w = move w
-    s.place = w.place()
     s.keys = w.scene.focused()
     w.close()
 }
