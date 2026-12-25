@@ -92,7 +92,8 @@ pub fn search<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, value: str, o: Sear
         pinned_ring(mut v, f, r, h, p)
         let lead: f32 = if o.size is .Large { 28.0 } else { 24.0 }
         if u.enabled {
-            let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), color: .Some(if value == "" { p.secondary } else { p.label }), caret_ink: .Some(p.accent), font: Text.Body.font(), pad: ui.Insets { left: lead, top: (h - 16.0) / 2.0, right: 24.0, bottom: (h - 16.0) / 2.0 } })
+            let pad = ui.Insets { left: lead, top: (h - 16.0) / 2.0, right: 24.0, bottom: (h - 16.0) / 2.0 }
+            let st = bare_field(mut v, if value == "" { p.secondary } else { p.label }, pad, p)
             v.field("field", o.prompt, value, ui.FieldSpec { w: .Fill, h: .Fill, style: st }, send)
             if o.name != "" { v.describe_name(o.name) }
             if value != "" && o.escape { v.on_key(.Escape, ui.Mods {}, send("")) }

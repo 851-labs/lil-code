@@ -1,12 +1,11 @@
 /// The composer's pickers: how they look at rest, their menus and the tips of the panel.
 namespace kit.composer
 
-const FACE_PAD: f32 = 13.0
-const FACE_GAP: f32 = 3.5
+fn label_of(symbol: kit.Symbol) -> kit.QuietLabel { kit.QuietLabel { icon: symbol.tight() } }
 
+/// AppKit's is half a point narrower than its parts.
 fn face_w<Msg>(mut v: ui.View<Msg>, title: str, symbol: kit.Symbol) -> f32 {
-    let icon = symbol.tight()
-    std.f32.ceil(FACE_PAD * 2.0 - 0.5 + v.measure_text(title, kit.Text.Body.font()) + icon + (if icon > 0.0 { FACE_GAP } else { 0.0 }))
+    kit.QuietLabel { trail: 12.5, ..label_of(symbol) }.width(mut v, title)
 }
 
 /// So many panes of glass `draw_over` numbers, from the one it is given.
@@ -72,20 +71,14 @@ fn tipped(mut v: ui.View<Msg>, tips: kit.Tips, text: str, tip: str, st: ui.Style
 fn face(mut v: ui.View<Msg>, s: State, which: Picker, pick: Pick, title: str, x: f32, y: f32, w: f32, t: Tones) {
     if w < 1.0 { return }
     let on = pick.enabled
-    let bright = if on { t.full } else { t.off }
-    let hold = v.open_col(which.key(), ui.Box { h: .Fill, pad: ui.Insets { left: x, top: std.num.max<f32>(y, 0.0), right: 0.0, bottom: 0.0 } })
-    let st = v.style(ui.Style { corners: .Capsule, clip_children: true, bg: .Some(ui.Color.clear()), hover_bg: if on { .Some(t.plate) } else { .None }, pressed_bg: if on { .Some(t.down) } else { .None }, animate: false })
-    let text = v.style(ui.Style { font: kit.Text.Body.font(), color: .Some(if on { t.rest } else { t.off }), hover_color: .Some(bright), pressed_color: .Some(bright), inherit_hover: true })
-    v.stack("at", ui.Box { w: .Fixed(w), h: .Fixed(26.0), style: st }) { mut v =>
-        let me = v.scope_id()
-        kit.combo_opens(mut v, s.box(which), which.name(), if pick.value == "" { pick.title } else { pick.value }, if pick.spoken == "" { pick.help } else { pick.spoken }, on) { move m => .Menu(which, move m) }
-        if pick.help != "" { kit.tip_for(mut v, me, s.tips, pick.help) { move m => .Tip(move m) } }
-        let icon = pick.symbol.tight()
-        if icon > 0.0 {
-            kit.place(mut v, "icon", ui.Rect.new(FACE_PAD + icon / 2.0 - 10.0, 3.0, 20.0, 20.0)) { mut v => v.system_symbol_styled("s", pick.symbol.name(), 20.0, 13.0, 0u8, .StyleInk, text) }
+    kit.place_at(mut v, which.key(), x, std.num.max<f32>(y, 0.0)) { mut v =>
+        kit.quiet(mut v, "at", w, 26.0, t.quiet(on)) { mut v, words =>
+            let me = v.scope_id()
+            let value = if pick.value == "" { pick.title } else { pick.value }
+            let help = if pick.spoken == "" { pick.help } else { pick.spoken }
+            kit.combo_opens(mut v, s.box(which), which.name(), value, help, on) { move m => .Menu(which, move m) }
+            if pick.help != "" { kit.tip_for(mut v, me, s.tips, pick.help) { move m => .Tip(move m) } }
+            label_of(pick.symbol).draw(mut v, pick.symbol, title, w, 26.0, words)
         }
-        let lead = FACE_PAD + icon + (if icon > 0.0 { FACE_GAP } else { 0.0 })
-        kit.place(mut v, "title", ui.Rect.new(lead, 5.0, w - lead - FACE_PAD + 2.0, LINE)) { mut v => v.text_box("t", title, .Fill, .Fixed(LINE), text) }
     }
-    v.end(move hold)
 }

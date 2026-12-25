@@ -17,9 +17,8 @@ fn menu_field<Msg>(mut v: ui.View<Msg>, query: str, w: f32, glass: u32, p: Palet
     v.end(move hold)
     ornament(mut v, "fill", r, ui.Style { corners: .Capsule, bg: .Some(p.ink(if p.dark { 0.112 } else { 0.031 })) }) { mut v => }
     ornament(mut v, "glass", ui.Rect.new(MENU_INSET + 7.0, MENU_INSET + 5.0, 18.0, 18.0), ui.Style {}) { mut v => v.system_symbol("image", "magnifyingglass", 18.0, 13.5, 0u8, .Color { color: p.secondary }) }
-    let clear: Option<ui.Color> = .Some(ui.Color.clear())
     let pad = ui.Insets { left: MENU_INSET + 28.0, top: MENU_INSET + 6.0, right: MENU_INSET + 10.0, bottom: 6.0 }
-    let style = v.style(ui.Style { bg: clear, hover_bg: clear, pressed_bg: clear, color: .Some(if query == "" { p.secondary } else { p.label }), caret_ink: .Some(p.accent), font: Text.Body.font(), pad })
+    let style = bare_field(mut v, if query == "" { p.secondary } else { p.label }, pad, p)
     ui.FieldSpec { w: .Fill, h: .Fixed(MENU_HEADER - MENU_INSET), style }
 }
 

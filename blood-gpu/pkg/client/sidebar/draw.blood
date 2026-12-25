@@ -36,22 +36,18 @@ pub fn Sidebar.draw(s: Sidebar, app: model.App, page: kit.Palette, w: f32, h: f3
 /// The button above the list. It looks like words until the pointer is over it.
 priv fn new_thread(enabled: bool, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
     v.stack("place", ui.Box { h: .Fixed(HEADER) }) { mut v =>
-        let ink = if enabled { p.secondary } else { p.tertiary }
-        let st = ui.Style {
-            corners: .Capsule, bg: .Some(ui.Color.clear()), hover_bg: if enabled { .Some(p.hover) } else { .None }
-            pressed_bg: if enabled { .Some(p.press) } else { .None }
-        }
-        kit.place_styled(mut v, "button", ui.Rect.new(10.0, 4.0, w - 20.0, 32.0), st) { mut v =>
-            if enabled { v.on_click(.New) }
-            v.describe_role(.Button)
-            v.describe_name("New Thread")
-            v.describe(if enabled { 0u8 } else { ui.DISABLED }, "")
-            kit.place(mut v, "icon", ui.Rect.new(14.0, 6.0, 18.0, 18.0)) { mut v =>
-                v.system_symbol("s", "square.and.pencil", 18.0, 13.0, 0u8, .Color { color: ink })
+        // Its words stay as quiet under the pointer.
+        let look = kit.Quiet { full: p.secondary, ..p.quiet(enabled) }
+        kit.place_at(mut v, "button", 10.0, 4.0) { mut v =>
+            kit.quiet(mut v, "at", w - 20.0, 32.0, look) { mut v, words =>
+                kit.quiet_press(mut v, "New Thread", enabled, .New)
+                kit.place(mut v, "icon", ui.Rect.new(14.0, 6.0, 18.0, 18.0)) { mut v =>
+                    v.system_symbol_styled("s", "square.and.pencil", 18.0, 13.0, 0u8, .StyleInk, words)
+                }
+                kit.place(mut v, "title", ui.Rect.new(32.5, 8.0, w - 60.0, 16.0)) { mut v =>
+                    v.text_box("t", "New Thread", .Fill, .Fill, words)
+                }
             }
-            kit.place_text(
-                mut v, "title", "New Thread", ui.Rect.new(32.5, 8.0, w - 60.0, 16.0), kit.Text.Body.font(), ink,
-            )
         }
         v.on_menu(.Menu)
         v.skip_tab()

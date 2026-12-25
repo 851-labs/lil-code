@@ -62,9 +62,7 @@ priv fn fit(mut faces: Vec<Face>, room: f32) {
     }
 }
 
-priv const FONT: ui.Font = ui.Font { size_pt: 13.0, face: ui.FACE_REGULAR }
-/// Before the icon and after the words, as an AppKit pop-up measures them.
-priv const PAD: f32 = 13.0
+/// After the words, as an AppKit pop-up measures it.
 priv const END: f32 = 11.5
 /// The room of an icon. Where AppKit's pop-up differs from the symbol's own width, as measured in the Swift app.
 priv fn icon_w(symbol: kit.Symbol) -> f32 {
@@ -79,9 +77,7 @@ priv fn icon_w(symbol: kit.Symbol) -> f32 {
 pub fn Composer.draw_context(c: Composer, app: model.App, p: kit.Palette, w: f32, mut v: ui.View<Msg>, h: f32 = BAR) {
     let .Some(shown) = context_choices(app, c.hidden) else { return }
     let all = faces(shown)
-    for i in 0..all.len() {
-        all[i].w = std.f32.ceil(PAD + END + icon_w(all[i].symbol) + 3.5 + v.measure_text(all[i].title, FONT))
-    }
+    for i in 0..all.len() { all[i].w = all[i].label().width(mut v, all[i].title) }
     let gap: f32 = if w < 500.0 { 2.0 } else { 4.0 }
     let spare = 4.0 + gap * (all.len() - 1).to_f32()
     fit(mut all, std.num.max<f32>(0.0, std.f32.floor(w) - spare))
@@ -108,34 +104,23 @@ pub fn Composer.draw_context(c: Composer, app: model.App, p: kit.Palette, w: f32
     }
 }
 
+priv fn Face.label(f: Face) -> kit.QuietLabel { kit.QuietLabel { icon: icon_w(f.symbol), trail: END } }
+
 priv fn picker(bar: Bar, f: Face, x: f32, y: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let place = f.place
     v.col(f.name, ui.Box { h: .Fill, pad: ui.Insets { left: x, top: y } }) { mut v =>
-        let (rest, full) = if f.on { (p.secondary, p.label) } else { (p.tertiary, p.tertiary) }
-        let words = v.style(ui.Style {
-            font: FONT, color: .Some(rest), hover_color: .Some(full), pressed_color: .Some(full), inherit_hover: true
-        })
-        let back = v.style(ui.Style {
-            corners: .Capsule, clip_children: true, animate: false, bg: .Some(ui.Color.clear())
-            hover_bg: if f.on { .Some(p.hover) } else { .None }, pressed_bg: if f.on { .Some(p.press) } else { .None }
-        })
-        let place = f.place
-        v.stack("at", ui.Box { w: .Fixed(f.w), h: .Fixed(26.0), style: back }) { mut v =>
+        kit.quiet(mut v, "at", f.w, 26.0, p.quiet(f.on)) { mut v, words =>
             let me = v.scope_id()
             kit.combo_opens(mut v, bar.box(place), f.name, f.value, f.tip, f.on) { move m => .Place(place, move m) }
             kit.tip_for(mut v, me, bar.tips, f.tip) { move m => .Tip(move m) }
-            let iw = icon_w(f.symbol)
-            v.col("icon", ui.Box { h: .Fill, pad: ui.Insets { left: PAD + iw / 2.0 - 13.0, top: 0.0 } }) { mut v =>
-                v.system_symbol_styled("s", f.symbol.name(), 26.0, 13.0, 0u8, .StyleInk, words)
+            let label = f.label()
+            let title = f.title.clone()
+            // Folders are told apart by both ends of their name.
+            if place is .Project {
+                let room = std.num.max<f32>(1.0, label.room(f.w) + 2.0)
+                title = kit.shorten(mut v, title, kit.Text.Body.font(), room, .Middle)
             }
-            let lead = PAD + iw + 3.5
-            v.col("title", ui.Box { h: .Fill, pad: ui.Insets { left: lead, top: 5.0 } }) { mut v =>
-                let room = std.num.max<f32>(1.0, f.w - lead - END + 2.0)
-                // Folders are told apart by both ends of their name.
-                let name = if place is .Project { kit.shorten(mut v, f.title, FONT, room, .Middle) } else {
-                    f.title.clone()
-                }
-                v.text_box("t", name, .Fixed(room), .Fixed(16.0), words)
-            }
+            label.draw(mut v, f.symbol, title, f.w, 26.0, words)
         }
     }
 }

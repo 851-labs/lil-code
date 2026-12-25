@@ -20,6 +20,15 @@ fn field_face<Msg>(mut v: ui.View<Msg>, f: Feel, w: f32, h: f32, p: Palette) {
     pinned_ring(mut v, f, r, RADIUS_FIELD, p)
 }
 
+/// The style of a field on a box that something else draws. `ink` is the text's, or the prompt's while it is empty.
+pub fn bare_field<Msg>(mut v: ui.View<Msg>, ink: ui.Color, pad: ui.Insets, p: Palette) -> ui.StyleId {
+    let clear: Option<ui.Color> = .Some(ui.Color.clear())
+    v.style(ui.Style {
+        bg: clear, hover_bg: clear, pressed_bg: clear, color: .Some(ink), caret_ink: .Some(p.accent)
+        font: Text.Body.font(), pad
+    })
+}
+
 /// `label` is what VoiceOver calls it. The engine edits the text and `send` gets all of it.
 pub fn text_field<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: str, o: Field, p: Palette, send: |move str| -> Msg) {
     let id = field_id(v.scope_id().child(key))
@@ -30,8 +39,7 @@ pub fn text_field<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: str, o:
         let ink = if !o.use.enabled { p.ink(DIM) } else if value == "" { p.secondary } else { p.label }
         let words = if value == "" { o.prompt } else { value }
         if o.use.enabled {
-            let clear = ui.Color.clear()
-            let st = v.style(ui.Style { bg: .Some(clear), hover_bg: .Some(clear), pressed_bg: .Some(clear), color: .Some(ink), caret_ink: .Some(p.accent), font, pad: ui.Insets { bottom: o.h - FIELD_TEXT.top - 16.0, ..FIELD_TEXT } })
+            let st = bare_field(mut v, ink, ui.Insets { bottom: o.h - FIELD_TEXT.top - 16.0, ..FIELD_TEXT }, p)
             v.field("field", o.prompt, value, ui.FieldSpec { w: .Fill, h: .Fill, style: st }, send)
             v.describe_name(label)
         } else {

@@ -151,6 +151,10 @@ fn tones(p: kit.Palette) -> Tones {
     }
 }
 
+fn Tones.quiet(t: Tones, on: bool) -> kit.Quiet {
+    kit.Quiet { on, rest: t.rest, full: t.full, off: t.off, hover: t.plate, down: t.down }
+}
+
 /// The same on a page, where the round button is one like any other.
 fn page_tones(p: kit.Palette) -> Tones {
     let t = tones(p)
@@ -246,8 +250,8 @@ pub fn draw(s: State, setup: Setup, p: kit.Palette, key: str, pane: u32, w: f32,
             r = arrange(w, true, access_w, harness_w, model_w)
         }
     }
-    let harness_icon = setup.harness.symbol.tight()
-    let harness_title = kit.shorten(mut v, harness_name, kit.Text.Body.font(), r.harness_w - FACE_PAD * 2.0 - harness_icon - (if harness_icon > 0.0 { FACE_GAP } else { 0.0 }) + 1.0, .Middle)
+    let harness_room = label_of(setup.harness.symbol).room(r.harness_w) + 1.0
+    let harness_title = kit.shorten(mut v, harness_name, kit.Text.Body.font(), harness_room, .Middle)
     let hint = ui.clamp01(v.spring("${key} hint", if s.editor.shown().len == 0u64 { 1.0 } else { 0.0 }, ui.motion.SETTLE))
 
     // The tips and the menus go over everything: `draw_over` draws them.
@@ -259,12 +263,13 @@ pub fn draw(s: State, setup: Setup, p: kit.Palette, key: str, pane: u32, w: f32,
         }
         let y = h - 26.0
         if setup.attach {
-            let st = ui.Style { corners: .Circle, bg: .Some(ui.Color.clear()), hover_bg: .Some(t.plate), pressed_bg: .Some(t.down) }
-            let mark = v.style(ui.Style { color: .Some(t.rest), hover_color: .Some(t.full), pressed_color: .Some(t.full), inherit_hover: true })
-            kit.place_styled(mut v, "attach", ui.Rect.new(r.attach, y - 13.0, 26.0, 26.0), st) { mut v =>
-                v.on_click(.Attach)
-                v.describe_name("Attach Files")
-                kit.place(mut v, "icon", ui.Rect.new(3.0, 3.0, 20.0, 20.0)) { mut v => v.system_symbol_styled("s", "plus", 20.0, 14.0, 0u8, .StyleInk, mark) }
+            kit.place_at(mut v, "attach", r.attach, y - 13.0) { mut v =>
+                kit.quiet(mut v, "at", 26.0, 26.0, t.quiet(true)) { mut v, mark =>
+                    kit.quiet_press(mut v, "Attach Files", true, .Attach)
+                    kit.place(mut v, "icon", ui.Rect.new(3.0, 3.0, 20.0, 20.0)) { mut v =>
+                        v.system_symbol_styled("s", "plus", 20.0, 14.0, 0u8, .StyleInk, mark)
+                    }
+                }
             }
         }
         if setup.access is .Some(_) {
@@ -290,19 +295,20 @@ pub fn draw(s: State, setup: Setup, p: kit.Palette, key: str, pane: u32, w: f32,
         }
         primary(mut v, r.send, y - 15.0, setup.primary, ready(s, setup), p, s.tips)
         if setup.notice is .Some(n) {
-            let st = ui.Style { corners: .Capsule, fade_enter: true, fade_exit: true, hover_bg: if n.action { .Some(ui.Color.mix_srgb(t.plate, t.down, 0.45)) } else { .None }, pressed_bg: if n.action { .Some(t.down) } else { .None }, bg: .Some(if n.action { t.plate } else { ui.Color.clear() }) }
-            let words = v.style(ui.Style { font: kit.Text.Body.font(), color: .Some(if n.action { t.full } else { t.off }), hover_color: .Some(if n.action { t.full } else { t.off }), inherit_hover: true })
+            // With something to do it is a button that shows its capsule.
+            let hover = ui.Color.mix_srgb(t.plate, t.down, 0.45)
+            let lit = kit.Quiet { rest: t.full, fill: t.plate, hover, ..t.quiet(true) }
+            let look = if n.action { lit } else { t.quiet(false) }
             let nw = std.num.min<f32>(face_w(mut v, n.title, .ExclamationmarkCircle), w - 24.0)
-            kit.place_styled(mut v, "notice", ui.Rect.new(12.0, h - 70.0, nw, 24.0), st) { mut v =>
-                if n.action { v.on_click(.Notice) }
-                v.describe_role(.Button)
-                v.describe_name(n.title)
-                v.describe(if n.action { 0u8 } else { ui.DISABLED }, "")
-                let me = v.scope_id()
-                // It says the rest of a title that doesn't fit.
-                kit.tip_for(mut v, me, s.tips, n.title) { move m => .Tip(move m) }
-                kit.place(mut v, "icon", ui.Rect.new(FACE_PAD - 3.5, 2.0, 20.0, 20.0)) { mut v => v.system_symbol_styled("s", "exclamationmark.circle", 20.0, 13.0, 0u8, .StyleInk, words) }
-                kit.place(mut v, "title", ui.Rect.new(FACE_PAD + 13.0 + FACE_GAP, 4.0, nw - FACE_PAD * 2.0 - 13.0 - FACE_GAP + 2.0, LINE)) { mut v => v.text_box("t", n.title, .Fill, .Fixed(LINE), words) }
+            let fades = ui.Style { fade_enter: true, fade_exit: true }
+            kit.place_styled(mut v, "notice", ui.Rect.new(12.0, h - 70.0, nw, 24.0), fades) { mut v =>
+                kit.quiet(mut v, "button", nw, 24.0, look) { mut v, words =>
+                    kit.quiet_press(mut v, n.title, n.action, .Notice)
+                    let me = v.scope_id()
+                    // It says the rest of a title that doesn't fit.
+                    kit.tip_for(mut v, me, s.tips, n.title) { move m => .Tip(move m) }
+                    label_of(.ExclamationmarkCircle).draw(mut v, .ExclamationmarkCircle, n.title, nw, 24.0, words)
+                }
             }
         }
         let inset = v.open_col("edit", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: TEXT_X, top: TEXT_Y, right: 0.0, bottom: 0.0 } })

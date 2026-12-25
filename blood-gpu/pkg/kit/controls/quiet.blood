@@ -1,0 +1,82 @@
+/// Buttons that are only words until the pointer brings their capsule out, as in a Mac toolbar: the
+/// composer's pickers, the bar over it, New Thread. `button` with `.Ghost` is the one with AppKit's own metrics.
+namespace kit
+
+/// The colors of a quiet button. One that is off keeps `off` and hears nothing.
+@derive(Copy) pub struct Quiet {
+    on: bool = true
+    rest: ui.Color
+    /// Under the pointer.
+    full: ui.Color
+    off: ui.Color
+    hover: ui.Color
+    down: ui.Color
+    /// The capsule before the pointer comes.
+    fill: ui.Color = ui.Color.clear()
+}
+
+/// On the window and its sidebar.
+pub fn Palette.quiet(p: Palette, on: bool) -> Quiet {
+    Quiet { on, rest: p.secondary, full: p.label, off: p.tertiary, hover: p.hover, down: p.press }
+}
+
+/// Draws the capsule and gives `body` the style its words and symbol take. `body` says what the button
+/// does: with `quiet_press`, or with `combo_opens`.
+@inline
+pub fn quiet<Msg>(mut v: ui.View<Msg>, key: str, w: f32, h: f32, q: Quiet, body: |mut ui.View<Msg>, ui.StyleId| -> ()) {
+    let ink = if q.on { q.rest } else { q.off }
+    let lit = if q.on { q.full } else { q.off }
+    let words = v.style(ui.Style {
+        font: Text.Body.font(), color: .Some(ink), hover_color: .Some(lit), pressed_color: .Some(lit)
+        inherit_hover: true
+    })
+    let look = v.style(ui.Style {
+        corners: .Capsule, clip_children: true, animate: false, bg: .Some(q.fill)
+        hover_bg: if q.on { .Some(q.hover) } else { .None }, pressed_bg: if q.on { .Some(q.down) } else { .None }
+    })
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: look }) { mut v => body(mut v, words) }
+}
+
+/// Makes the open quiet button one to press.
+pub fn quiet_press<Msg>(mut v: ui.View<Msg>, name: str, on: bool, move msg: Msg) {
+    if on { v.on_click(move msg) }
+    v.describe_role(.Button)
+    v.describe_name(name)
+    if !on { v.describe(ui.DISABLED, "") }
+}
+
+/// What a quiet button says: a symbol in `icon` points of room, or in none, and a title.
+@derive(Copy) pub struct QuietLabel {
+    icon: f32
+    /// Before the symbol, and after the title.
+    lead: f32 = 13.0
+    trail: f32 = 13.0
+}
+
+const QUIET_GAP: f32 = 3.5
+
+fn QuietLabel.title_at(l: QuietLabel) -> f32 { l.lead + l.icon + if l.icon > 0.0 { QUIET_GAP } else { 0.0 } }
+
+/// The room its title has in a button `w` wide.
+pub fn QuietLabel.room(l: QuietLabel, w: f32) -> f32 { w - l.title_at() - l.trail }
+
+/// How wide the button is with all of `title`.
+pub fn QuietLabel.width<Msg>(l: QuietLabel, mut v: ui.View<Msg>, title: str) -> f32 {
+    std.f32.ceil(l.title_at() + v.measure_text(title, Text.Body.font()) + l.trail)
+}
+
+/// Draws it in the open quiet button of `w` by `h`.
+pub fn QuietLabel.draw<Msg>(
+    l: QuietLabel, mut v: ui.View<Msg>, symbol: Symbol, title: str, w: f32, h: f32, words: ui.StyleId
+) {
+    if l.icon > 0.0 {
+        // In a box as tall as the button, which even a laptop fits at its full size.
+        place(mut v, "icon", ui.Rect.new(l.lead + (l.icon - h) / 2.0, 0.0, h, h)) { mut v =>
+            v.system_symbol_styled("s", symbol.name(), h, BODY, 0u8, .StyleInk, words)
+        }
+    }
+    // Two points more than it measures, so that rounding never cuts its last letter.
+    place(mut v, "title", ui.Rect.new(l.title_at(), h / 2.0 - 8.0, l.room(w) + 2.0, 16.0)) { mut v =>
+        v.text_box("t", title, .Fill, .Fixed(16.0), words)
+    }
+}
