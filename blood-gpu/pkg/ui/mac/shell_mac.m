@@ -4,8 +4,7 @@
 // - Carbon system-wide hotkeys, delivered as UI_EV_HOTKEY events
 // - Real NSVisualEffectView behind the leading `sidebar_w` points the host presents with (none at 0)
 // - Native glass behind the whole window (blood_ui_set_glass): NSGlassEffectView on macOS 26 and
-//   later, found at run time so any SDK builds it, a behind-window NSVisualEffectView before, and a
-//   frosted NSVisualEffectView under it
+//   later, a behind-window NSVisualEffectView before, and a frosted NSVisualEffectView under it
 // - External texture slots an app binds live textures to (blood_mac_set_external_texture)
 // - Real NSMenu named for the app: App (Quit), Edit (Undo/Redo/Cut/Copy/Paste/Select All),
 //   View (Enter Full Screen), and Window (Minimize/Zoom/Close)
@@ -823,33 +822,11 @@ static void layout_backdrop(MacShell *s, NSSize size) {
 
 static CGFloat clamp01(float v) { return !(v > 0.0f) ? 0.0 : (v >= 1.0f ? 1.0 : (CGFloat)v); }
 
-// The glass view: NSGlassEffectView where the running macOS has it (looked up by name, so an
-// older SDK still compiles this), else a behind-window NSVisualEffectView in its place.
-static void set_glass_kvc_safe(NSView *gv, id value, NSString *key, NSString *setter_name) {
-    if (!gv || !key || !setter_name) return;
-    SEL setter = NSSelectorFromString(setter_name);
-    if (!setter || ![gv respondsToSelector:setter]) return;
-    @try {
-        [gv setValue:value forKey:key];
-    } @catch (NSException *ex) {
-        (void)ex;
-    }
-}
-
+// The glass view: NSGlassEffectView from macOS 26, before that a behind-window NSVisualEffectView.
 static NSView *make_glass_view(NSRect frame, bool *native) {
     if (@available(macOS 26.0, *)) {
-        Class cls = NSClassFromString(@"NSGlassEffectView");
-        if (cls && [cls isSubclassOfClass:[NSView class]]) {
-            @try {
-                NSView *gv = (NSView *)[[cls alloc] initWithFrame:frame];
-                if (gv) {
-                    *native = true;
-                    return gv;
-                }
-            } @catch (NSException *ex) {
-                (void)ex;
-            }
-        }
+        *native = true;
+        return [[NSGlassEffectView alloc] initWithFrame:frame];
     }
     *native = false;
     NSVisualEffectView *v = [[NSVisualEffectView alloc] initWithFrame:frame];
@@ -857,6 +834,11 @@ static NSView *make_glass_view(NSRect frame, bool *native) {
     v.blendingMode = NSVisualEffectBlendingModeBehindWindow;
     v.state = NSVisualEffectStateActive;
     return v;
+}
+
+API_AVAILABLE(macos(26.0))
+static NSGlassEffectViewStyle glass_style(bool clear) {
+    return clear ? NSGlassEffectViewStyleClear : NSGlassEffectViewStyleRegular;
 }
 
 static void set_content_bg_color(NSView *cbg, bool light) {
@@ -951,13 +933,11 @@ static void apply_glass(MacShell *s) {
                                        alpha:clamp01(k->tint_alpha)];
         }
         if (s->glass_native) {
-            // NSGlassEffectView's own properties, set via guarded KVC so no SDK has to declare them
-            // and a renamed property never throws an uncaught NSUnknownKeyException.
-            Class glass_cls = NSClassFromString(@"NSGlassEffectView");
-            if (glass_cls && [gv isKindOfClass:glass_cls]) {
-                set_glass_kvc_safe(gv, @(k->style == GlassStyle_Clear ? 1 : 0), @"style", @"setStyle:");
-                set_glass_kvc_safe(gv, @(radius), @"cornerRadius", @"setCornerRadius:");
-                set_glass_kvc_safe(gv, tint, @"tintColor", @"setTintColor:");
+            if (@available(macOS 26.0, *)) {
+                NSGlassEffectView *glass = (NSGlassEffectView *)gv;
+                glass.style = glass_style(k->style == GlassStyle_Clear);
+                glass.cornerRadius = radius;
+                glass.tintColor = tint;
             }
         } else {
             gv.wantsLayer = YES;
@@ -2928,7 +2908,7 @@ uint64_t blood_ui_set_visible(uint64_t host, uint64_t visible) {
             [s->window orderBack:nil];
         } else {
             [s->window makeKeyAndOrderFront:nil];
-            [NSApp activateIgnoringOtherApps:YES];
+            [NSApp activate];
         }
         if (visible && !s->no_key && s->metal_view) [s->window makeFirstResponder:s->metal_view];
     }

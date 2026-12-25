@@ -122,10 +122,11 @@ static UiNativePane *make_native_pane(uint32_t slot, NSRect frame) {
         }
     } else {
         if (!glass_fallback_forced()) {
-            if (@available(macOS 26.0, *)) {
-                bool native = false;
-                NSView *glass = make_glass_view(inside, &native);
-                if (native) { pane.material = glass; pane.nativeGlass = true; }
+            bool native = false;
+            NSView *glass = make_glass_view(inside, &native);
+            if (native) {
+                pane.material = glass;
+                pane.nativeGlass = true;
             }
         }
         if (!pane.material) {
@@ -148,20 +149,21 @@ static NSColor *pane_tint(uint32_t c) {
 // The view that holds the panes of a group. Glass in one container flows together when it is near.
 static NSView *pane_group(UiPaneHost *host, uint32_t group, bool native) {
     if (group == 0u || !native) return host;
-    NSView *box = host.groups[@(group)];
-    if (box) return ((NSView *)[box valueForKey:@"contentView"]);
-    Class cls = NSClassFromString(@"NSGlassEffectContainerView");
-    if (!cls || ![cls isSubclassOfClass:[NSView class]]) return host;
-    box = [(NSView *)[cls alloc] initWithFrame:host.bounds];
-    box.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-    UiPaneHost *inside = [[UiPaneHost alloc] initWithFrame:host.bounds];
-    inside.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-    inside.wantsLayer = YES;
-    set_glass_kvc_safe(box, inside, @"contentView", @"setContentView:");
-    set_glass_kvc_safe(box, @(UI_GLASS_MERGE), @"spacing", @"setSpacing:");
-    [host addSubview:box];
-    host.groups[@(group)] = box;
-    return inside;
+    if (@available(macOS 26.0, *)) {
+        NSGlassEffectContainerView *box = (NSGlassEffectContainerView *)host.groups[@(group)];
+        if (box) return box.contentView;
+        box = [[NSGlassEffectContainerView alloc] initWithFrame:host.bounds];
+        box.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+        UiPaneHost *inside = [[UiPaneHost alloc] initWithFrame:host.bounds];
+        inside.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+        inside.wantsLayer = YES;
+        box.contentView = inside;
+        box.spacing = UI_GLASS_MERGE;
+        [host addSubview:box];
+        host.groups[@(group)] = box;
+        return inside;
+    }
+    return host;
 }
 
 static void place_pane(UiNativePane *pane, const NativePane *p, CGFloat sc) {
@@ -195,13 +197,15 @@ static void place_pane(UiNativePane *pane, const NativePane *p, CGFloat sc) {
     if (material) return;
     if (pane.radius != r) {
         pane.radius = r;
-        if (pane.nativeGlass) set_glass_kvc_safe(pane.material, @(r), @"cornerRadius", @"setCornerRadius:");
-        else if (!pane.split) pane.material.layer.cornerRadius = r;
+        if (pane.nativeGlass) {
+            if (@available(macOS 26.0, *)) ((NSGlassEffectView *)pane.material).cornerRadius = r;
+        } else if (!pane.split) pane.material.layer.cornerRadius = r;
     }
     if (pane.tint != p->tint) {
         pane.tint = p->tint;
-        if (pane.nativeGlass) set_glass_kvc_safe(pane.material, pane_tint(p->tint), @"tintColor", @"setTintColor:");
-        else if (!pane.split) pane.material.layer.backgroundColor = pane_tint(p->tint).CGColor;
+        if (pane.nativeGlass) {
+            if (@available(macOS 26.0, *)) ((NSGlassEffectView *)pane.material).tintColor = pane_tint(p->tint);
+        } else if (!pane.split) pane.material.layer.backgroundColor = pane_tint(p->tint).CGColor;
     }
 }
 
@@ -237,7 +241,11 @@ uint64_t blood_ui_place_panes(uint64_t host, const NativePane *panes, uint64_t c
                 }
                 native = pane.nativeGlass;
                 pane.slot = p->slot;
-                if (native) set_glass_kvc_safe(pane.material, @(kind == UI_PANE_GLASS_CLEAR ? 1 : 0), @"style", @"setStyle:");
+                if (native) {
+                    if (@available(macOS 26.0, *)) {
+                        ((NSGlassEffectView *)pane.material).style = glass_style(kind == UI_PANE_GLASS_CLEAR);
+                    }
+                }
                 h.panes[@(p->slot)] = pane;
                 NSView *parent = side == 1 ? pane_group(h, pane_group_of(p->slot), native) : h;
                 if (pane.superview != parent) [parent addSubview:pane];
