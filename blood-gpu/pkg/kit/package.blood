@@ -1,2 +1,2 @@
 /// Lil Code's controls, drawn by Metal to look like the Mac's.
-Package { name: "kit", deps: [Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }], ffi: Ffi {} }
+Package { name: "kit", deps: [Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }, Dep { name: "text" }], ffi: Ffi {} }

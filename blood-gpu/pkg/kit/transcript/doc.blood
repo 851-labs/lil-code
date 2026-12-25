@@ -1,0 +1,276 @@
+/// A message ready to lay out: its plain text, and blocks of styled pieces that point into it.
+/// Making one needs no view, so a message handler can prepare rows before they are seen.
+namespace kit.transcript
+
+/// Bytes `start..end` of the document, wrapped together: a paragraph, a table cell or a code block.
+pub struct Piece { pub start: u32, pub end: u32, spans: Vec<ui.RichSpan> = [], hash: u64 = 0 }
+
+@derive(Eq) pub enum BlockKind {
+    Prose { size: f32 }
+    Code { title: str }
+    /// What a tool printed.
+    Detail
+    Table { columns: Vec<text.CellAlignment> }
+    Rule
+}
+pub struct Block {
+    pub kind: BlockKind
+    /// Its pieces, `first..last` of the document's. A table has one per cell, row by row.
+    first: u64
+    last: u64
+    before: f32 = 0.0
+    indent: f32 = 0.0
+    quote: u64 = 0
+    marker: str = ""
+    marker_x: f32 = 0.0
+}
+
+pub struct Doc {
+    pub text: str = ""
+    pub blocks: Vec<Block> = []
+    pieces: Vec<Piece> = []
+    pub links: Vec<str> = []
+}
+
+/// Where UTF-16 units fall in the bytes. Plain ASCII needs no table.
+struct Units { at: Vec<u32> = [] }
+fn Units.of(b: [u8]) -> Units {
+    let plain = true
+    for c in b { if c >= 0x80 { plain = false; break } }
+    if plain { return Units {} }
+    let u = Units { at: Vec.with_capacity<u32>(b.len + 1) }
+    for i in 0..b.len {
+        if b[i] & 0xc0 != 0x80 { u.at.push(i.to_u32()) }
+        if b[i] >= 0xf0 { u.at.push(i.to_u32()) }
+    }
+    u.at.push(b.len.to_u32())
+    move u
+}
+fn Units.byte(u: Units, unit: u64) -> u64 {
+    if u.at.is_empty() { return unit }
+    u.at[std.num.min(unit, u.at.len() - 1)].to_u64()
+}
+
+/// The look a block gives its text before inline styles.
+@derive(Copy) struct Base { size: f32 = kit.BODY, face: u8 = ui.FACE_REGULAR, ink: Ink = .Label }
+
+/// Builds a document from Markdown.
+struct Reader {
+    units: Units
+    doc: Doc = Doc {}
+    /// Inline styles before this one end before the current block.
+    low: u64 = 0
+}
+
+pub fn Doc.markdown(source: str) -> Doc {
+    let parsed = text.MarkdownDocument.parse(source)
+    let r = Reader { units: Units.of(parsed.text) }
+    r.doc.text = parsed.text.clone()
+    let i: u64 = 0
+    while i < parsed.blocks.len() {
+        let before = space_before(parsed.blocks, i)
+        if parsed.blocks[i].kind is .TableRow { header, cells } { i = r.table(parsed, i, before); continue }
+        r.block(parsed, i, before)
+        i += 1
+    }
+    let Reader { doc, .. } = move r
+    move doc
+}
+
+/// Text without any markup, such as what a person sent.
+pub fn Doc.plain(value: str) -> Doc {
+    let d = Doc { text: value.clone() }
+    d.push_piece(0, value.len(), [ui.RichSpan { end: value.len().to_u32(), font: plain_font() }])
+    d.blocks.push(Block { kind: .Prose(kit.BODY), first: 0, last: 1 })
+    move d
+}
+
+/// Adds what a tool printed, on its own lines after the text so far.
+pub fn Doc.add_detail(mut d: Doc, value: str) {
+    if !d.text.is_empty() { d.text.push("\n") }
+    let start = d.text.len()
+    d.text.push(value)
+    let first = d.pieces.len()
+    d.push_piece(start, d.text.len(), [ui.RichSpan { end: value.len().to_u32(), font: code_font(), mark: Ink.Secondary.code() }])
+    d.blocks.push(Block { kind: .Detail, first, last: first + 1 })
+}
+
+/// Appends another document's blocks after the text so far.
+pub fn Doc.add(mut d: Doc, move other: Doc) {
+    if !d.text.is_empty() { d.text.push("\n") }
+    let shift = d.text.len().to_u32()
+    let first = d.pieces.len()
+    let links = d.links.len().to_u32()
+    d.text.push(other.text)
+    for piece in move other.pieces {
+        let spans = [if s.mark >= MARK_LINK { ui.RichSpan { mark: s.mark + links * MARK_LINK, ..s } } else { s } for s in piece.spans]
+        d.pieces.push(Piece { start: piece.start + shift, end: piece.end + shift, spans, hash: piece.hash })
+    }
+    for block in move other.blocks { d.blocks.push(Block { first: block.first + first, last: block.last + first, ..block }) }
+    for link in move other.links { d.links.push(link) }
+}
+
+fn Doc.push_piece(mut d: Doc, start: u64, end: u64, move spans: Vec<ui.RichSpan>) {
+    let bytes: [u8] = d.text
+    let hash = std.hash.fnv1a_from(std.hash.FNV_BASIS, bytes[start..end])
+    for s in spans {
+        hash = std.hash.mix64(hash ^ (s.end.to_u64() << 32) ^ (s.font.face.to_u64() << 24) ^ s.font.size_pt.to_bits().to_u64())
+    }
+    d.pieces.push(Piece { start: start.to_u32(), end: end.to_u32(), spans, hash })
+}
+
+fn Doc.piece_text(d: Doc, p: Piece) -> view str { d.text[p.start.to_u64()..p.end.to_u64()] }
+
+/// The space above block `i`. A code block is a panel with its own margins.
+priv fn space_before(blocks: Vec<text.MarkdownBlock>, i: u64) -> f32 {
+    if i == 0 { return 0.0 }
+    let block = blocks[i]
+    let previous = blocks[i - 1]
+    if block.kind is .Code { .. } || previous.kind is .Code { .. } { return 18.0 }
+    if block.kind is .Heading { .. } { return 16.0 }
+    if block.list_depth > 0 && previous.list_depth > 0 { return 0.0 }
+    if block.list_depth == 0 && previous.list_depth > 0 { return 7.0 }
+    if previous.kind is .Heading { .. } { 4.0 } else { 14.0 }
+}
+
+priv fn Reader.block(mut r: Reader, parsed: text.MarkdownDocument, i: u64, before: f32) {
+    let source = parsed.blocks[i]
+    let quote = std.num.min(4, source.quote_depth)
+    let edge = quote.to_f32() * 14.0
+    let block = Block { kind: .Rule, first: r.doc.pieces.len(), last: r.doc.pieces.len(), before, indent: edge, quote }
+    let base = Base { ink: if source.quote_depth > 0 { .Secondary } else { .Label } }
+    match source.kind {
+        .Heading { level } => {
+            base.size = heading_size(level)
+            base.face = if level == 6 { ui.FACE_MEDIUM } else { ui.FACE_SEMIBOLD }
+            block.kind = .Prose(base.size)
+        }
+        .Paragraph => { block.kind = .Prose(kit.BODY) }
+        .Code { language, info } => {
+            block.kind = .Code(code_title(language))
+            r.code(source.range, language)
+            block.last = r.doc.pieces.len()
+            r.doc.blocks.push(move block)
+            return
+        }
+        .ThematicBreak => { r.doc.blocks.push(move block); return }
+        .TableRow { .. } => return
+    }
+    if source.list_depth > 0 {
+        let offset = edge + (std.num.min(5, source.list_depth) - 1).to_f32() * 28.0
+        block.indent = offset + 28.0
+        if !source.list_marker.is_empty() {
+            block.marker_x = offset + if source.list_marker == "•" { 9.0 } else { 1.0 }
+            block.marker = match source.task_checked { .Some(done) => if done { "☑" } else { "☐" }, .None => source.list_marker.clone() }
+        }
+    }
+    r.styled(parsed, source.range, base)
+    block.last = r.doc.pieces.len()
+    r.doc.blocks.push(move block)
+}
+
+/// Reads the rows of a table from block `from`, and answers the block after it.
+priv fn Reader.table(mut r: Reader, parsed: text.MarkdownDocument, from: u64, before: f32) -> u64 {
+    let first = r.doc.pieces.len()
+    let columns: Vec<text.CellAlignment> = []
+    let i = from
+    while i < parsed.blocks.len() {
+        let .TableRow { header, cells } = parsed.blocks[i].kind else { break }
+        if header && i > from { break }
+        if columns.is_empty() { columns = [c.alignment for c in cells] }
+        for c in 0..columns.len() {
+            let strong = header || c == 0
+            let base = Base { face: if strong { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR } }
+            let range = if c < cells.len() { cells[c].range } else { text.Range { start: parsed.blocks[i].range.end(), length: 0 } }
+            r.styled(parsed, range, base)
+        }
+        i += 1
+    }
+    r.doc.blocks.push(Block { kind: .Table(columns), first, last: r.doc.pieces.len(), before })
+    i
+}
+
+/// Adds one piece, cut where inline styles start and end.
+priv fn Reader.styled(mut r: Reader, parsed: text.MarkdownDocument, range: text.Range, base: Base) {
+    let end = range.end()
+    while r.low < parsed.inlines.len() && parsed.inlines[r.low].range.end() <= range.start { r.low += 1 }
+    let cuts: Vec<u64> = [end]
+    let high = r.low
+    while high < parsed.inlines.len() && parsed.inlines[high].range.start < end {
+        let span = parsed.inlines[high].range
+        if span.end() > range.start {
+            if span.start > range.start { cuts.push(span.start) }
+            if span.end() < end { cuts.push(span.end()) }
+        }
+        high += 1
+    }
+    cuts.sort()
+    let start = r.units.byte(range.start)
+    let spans: Vec<ui.RichSpan> = []
+    let at = range.start
+    for cut in cuts {
+        if cut <= at { continue }
+        let (font, mark) = r.style(parsed, r.low, high, at, base)
+        spans.push(ui.RichSpan { end: (r.units.byte(cut) - start).to_u32(), font, mark })
+        at = cut
+    }
+    r.doc.push_piece(start, r.units.byte(end), move spans)
+}
+
+/// The font and mark at UTF-16 unit `at`, from the inline styles `low..high` that cover it.
+priv fn Reader.style(mut r: Reader, parsed: text.MarkdownDocument, low: u64, high: u64, at: u64, base: Base) -> (ui.Font, u32) {
+    let strong = false
+    let lean = false
+    let code = false
+    let mark = base.ink.code()
+    for i in low..high {
+        let inline = parsed.inlines[i]
+        if at < inline.range.start || at >= inline.range.end() { continue }
+        match inline.kind {
+            .Emphasis => { lean = true }
+            .Strong => { strong = true }
+            .Code => { code = true }
+            .Strikethrough => { mark = mark | MARK_STRIKE }
+            .Link { destination } => {
+                if r.doc.links.is_empty() || r.doc.links[r.doc.links.len() - 1] != destination { r.doc.links.push(destination.clone()) }
+                mark = (mark & 0xF8) | Ink.Link.code() | r.doc.links.len().to_u32() * MARK_LINK
+            }
+        }
+    }
+    if code { return (code_font(), mark | MARK_CHIP) }
+    let heavy = strong || base.face != ui.FACE_REGULAR
+    let face = if lean { if heavy { ui.FACE_BOLD_ITALIC } else { ui.FACE_ITALIC } } else if strong { ui.FACE_BOLD } else { base.face }
+    (ui.Font.sized(base.size, face), mark)
+}
+
+priv fn Reader.code(mut r: Reader, range: text.Range, language: str) {
+    let start = r.units.byte(range.start)
+    let end = r.units.byte(range.end())
+    let source = r.doc.text[start..end].clone()
+    let units = Units.of(source)
+    let spans: Vec<ui.RichSpan> = []
+    let at: u64 = 0
+    for h in text.highlight(source, language) {
+        let from = units.byte(h.range.start)
+        let to = units.byte(h.range.end())
+        if from > at { spans.push(ui.RichSpan { end: from.to_u32(), font: code_font() }) }
+        spans.push(ui.RichSpan { end: to.to_u32(), font: code_font(), mark: role_ink(h.role).code() })
+        at = to
+    }
+    if at < source.len() { spans.push(ui.RichSpan { end: source.len().to_u32(), font: code_font() }) }
+    r.doc.push_piece(start, end, move spans)
+}
+
+priv fn role_ink(role: text.HighlightRole) -> Ink {
+    match role { .Plain => .Label, .Keyword => .Keyword, .String => .String, .Number => .Number, .Type => .Type, .Call => .Call, .Comment => .Secondary }
+}
+
+fn code_title(language: str) -> str {
+    let name = std.text.lower(language)
+    if name == "" || name == "plain" || name == "txt" || name == "text" { return "Plain text" }
+    if name == "js" || name == "javascript" { return "JavaScript" }
+    if name == "ts" || name == "typescript" { return "TypeScript" }
+    if name == "json" || name == "css" || name == "html" || name == "sql" { return std.text.upper(name) }
+    let first = std.text.upper(name[0..1])
+    "$first${name[1..]}"
+}

@@ -1,0 +1,349 @@
+/// The transcript's state and messages. Draw works out where everything is; its messages carry what they
+/// need from there, so handling one never measures text.
+namespace kit.transcript
+
+/// What stays put while rows change size.
+@derive(Copy, Eq, Show) pub enum Anchor {
+    /// The end of the conversation, also while an answer grows.
+    End
+    /// The window's top is `within` points below the top of `row`.
+    Row { row: u64, within: f32 }
+}
+
+/// What the pointer is over, apart from the buttons.
+@derive(Copy, Eq, Show) pub enum Hover { Nothing, Text, Link { row: u64, link: u32 } }
+
+pub struct State {
+    pub rows: Vec<Row> = []
+    /// Space the window's bars cover.
+    pub top: f32 = 0.0
+    pub bottom: f32 = 0.0
+    /// Ids never repeat.
+    next_id: u64 = 1
+    /// The guessed height above each row.
+    above: Vec<f32> = [0.0]
+    at: Anchor = .End
+    /// Moves what is drawn away from `at`, and dies out.
+    shift: ui.motion.Track = ui.motion.Track.rest(0.0)
+    /// Pulled past an end, before the rubber band.
+    over: f32 = 0.0
+    /// The window's height, for the rubber band.
+    band: f32 = 600.0
+    /// Tells a timer whether it is still wanted.
+    turn: u64 = 0
+    scrolled_at: u64 = 0
+    selection: Option<Selection> = .None
+    /// The pointer while it drags out a selection.
+    drag: Option<(f32, f32)> = .None
+    moved: bool = false
+    pressed: Option<(f32, f32)> = .None
+    /// How far past an edge the drag is.
+    pull: f32 = 0.0
+    hover: Hover = .Nothing
+    focused: bool = false
+    wrapped: Set<u64> = Set.new()
+    slid: Map<u64, f32> = Map.new()
+    /// The button that just copied something.
+    copied: u64 = 0
+    nothing: Doc = Doc {}
+}
+
+pub enum Msg {
+    Wheel { from: Anchor, up: f32, down: f32, by: f32, height: f32 }
+    Quiet(u64)
+    /// Moves by whole pages, or to an end.
+    Go { to: Anchor, travel: f32 }
+    Slide { code: u64, by: f32, most: f32 }
+    Press { pos: Pos, clicks: u32, extend: bool, x: f32, y: f32 }
+    /// `from` is where the window is, in case the drag has to scroll it.
+    Drag { x: f32, y: f32, from: Anchor, height: f32 }
+    /// Scrolls while a drag is held past an edge.
+    Pull { turn: u64 }
+    Release { pos: Pos, link: Option<(u64, u32)> }
+    /// The press ended somewhere else.
+    Drop
+    Over(Hover)
+    Focus(bool)
+    Toggle { row: u64, line: u64, from: Anchor }
+    Wrap { code: u64, from: Anchor }
+    CopyCode { row: u64, block: u64, button: u64 }
+    CopyAnswer(u64)
+    CopySelection
+    SelectAll
+    Copied(u64)
+    Settled(u64)
+    Speak(u64)
+    More(u64)
+}
+
+/// What the app has to do itself.
+@derive(Eq, Show) pub enum Ask { Open(str), Speak(str), More { row: u64 } }
+
+const FADE: u64 = 360_000_000
+/// New words appear within this time.
+const CATCH_UP: u64 = 250_000_000
+const NEAR: u64 = 14
+
+pub fn State.push(mut s: State, move row: Row) {
+    row.id = s.next_id
+    s.next_id += 1
+    s.above.push(s.above[s.above.len() - 1] + row.guess())
+    s.rows.push(move row)
+}
+/// Adds a row that opens up, as when a message is sent.
+pub fn State.push_live(mut s: State, move row: Row, now: u64) {
+    let grow = ui.motion.Track.rest(0.0)
+    grow.retarget(1.0, .Spring(ui.motion.REFLOW.enter), now)
+    row.grow = .Some(grow)
+    row.prepare()
+    s.push(move row)
+}
+/// Takes the last row away, such as the line that says the agent is working.
+pub fn State.pop(mut s: State) {
+    if s.rows.is_empty() { return }
+    s.rows.truncate(s.rows.len() - 1)
+    s.above.truncate(s.above.len() - 1)
+}
+/// Call after filling a transcript, so that the first frame only has to lay out what it shows.
+pub fn State.ready(mut s: State) { s.at = .End; s.prepare_near() }
+
+/// Goes to the end and stays there while rows grow.
+pub fn State.follow(mut s: State) { s.at = .End; s.over = 0.0 }
+
+pub fn State.following(s: State) -> bool { s.at is .End }
+
+/// Writes more of the reply in row `index`. New words appear one after another.
+pub fn State.write(mut s: State, index: u64, more: str, now: u64) {
+    s.rows[index].live = true
+    s.rows[index].source.push(more)
+    let next = Doc.markdown(s.rows[index].source)
+    let births = std.mem.replace(mut s.rows[index].births, [])
+    let kept = if s.rows[index].doc is .Some(d) { shared_bytes(d.text, next.text) } else { 0 }
+    add_births(mut births, next.text, kept, now)
+    s.rows[index].births = move births
+    s.rows[index].doc = .Some(move next)
+}
+/// The reply in row `index` is complete.
+pub fn State.finish(mut s: State, index: u64) { s.rows[index].live = false }
+
+fn shared_bytes(a: str, b: str) -> u64 {
+    let x: [u8] = a
+    let y: [u8] = b
+    let i: u64 = 0
+    while i < x.len && i < y.len && x[i] == y[i] { i += 1 }
+    i
+}
+
+/// Gives every word after byte `kept` its own moment, close together when many came at once.
+fn add_births(mut births: Vec<Birth>, value: str, kept: u64, now: u64) {
+    births.retain { b => b.at + FADE > now && b.end.to_u64() <= kept }
+    let b: [u8] = value
+    let ends: Vec<u64> = []
+    for i in kept..b.len { if b[i] == 32 || b[i] == 10 || i + 1 == b.len { ends.push(i + 1) } }
+    if ends.is_empty() { return }
+    // Text before the new words is already there.
+    if births.is_empty() { births.push(Birth { end: kept.to_u32(), at: 0 }) }
+    // However much arrives, all of it has appeared soon after.
+    let at = std.num.max(now, births[births.len() - 1].at)
+    let step = std.num.clamp((std.num.max(at, now + CATCH_UP) - at) / ends.len(), 500_000, 30_000_000)
+    for end in ends { at += step; births.push(Birth { end: end.to_u32(), at }) }
+}
+
+/// Prepares the rows around the window, a few pages each way.
+fn State.prepare_near(mut s: State) {
+    let n = s.rows.len()
+    let middle = match s.at { .End => n, .Row { row, .. } => std.num.min(row, n) }
+    let from = if middle > NEAR { middle - NEAR } else { 0 }
+    for i in from..std.num.min(n, middle + NEAR + NEAR) { s.rows[i].prepare() }
+}
+
+pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<Ask> {
+    let now = cmds.now()
+    match move msg {
+        .Wheel { from, up, down, by, height } => s.wheel(from, up, down, by, height, now, mut cmds)
+        .Quiet(turn) => if turn == s.turn { s.let_go(now) }
+        .Go { to, travel } => {
+            s.at = to
+            s.over = 0.0
+            s.shift.start_from(ui.motion.Pose { x: travel, v: 0.0 }, 0.0, .Spring(ui.motion.REFLOW.enter), now)
+            s.scrolled_at = now
+            s.prepare_near()
+        }
+        .Slide { code, by, most } => {
+            let x = std.num.clamp((s.slid.lookup(code) ?? 0.0) + by, 0.0, most)
+            s.slid.insert(code, x)
+        }
+        .Press { pos, clicks, extend, x, y } => { s.pressed = .Some((x, y)); s.press(pos, clicks, extend) }
+        .Drag { x, y, from, height } => {
+            s.drag = .Some((x, y))
+            s.moved = true
+            let pull = if y < 0.0 { y } else if y > height { y - height } else { 0.0 }
+            if pull != 0.0 && s.pull == 0.0 {
+                s.at = from
+                s.turn += 1
+                cmds.after(std.time.millis(16), .Pull(s.turn))
+            }
+            s.pull = pull
+        }
+        .Pull { turn } => if turn == s.turn && s.pull != 0.0 && s.drag is .Some(_) {
+            if s.at is .Row { row, within } { s.at = .Row { row, within: within + std.num.clamp(s.pull * 0.4, -40.0, 40.0) } }
+            s.scrolled_at = now
+            cmds.after(std.time.millis(16), .Pull(turn))
+        }
+        .Release { pos, link } => {
+            let click = !s.moved
+            if s.selection is .Some(chosen) && s.moved { s.selection = .Some(Selection { head: s.head_for(chosen, pos), ..chosen }) }
+            s.drag = .None
+            s.pressed = .None
+            s.moved = false
+            s.pull = 0.0
+            s.turn += 1
+            if click && link is .Some(target) { return s.link(target.0, target.1) }
+        }
+        .Drop => { s.drag = .None; s.moved = false; s.pull = 0.0; s.pressed = .None; s.turn += 1 }
+        .Over(hover) => { s.hover = hover }
+        .Focus(on) => { s.focused = on }
+        .Toggle { row, line, from } => {
+            s.rows[row].lines[line].open = !s.rows[row].lines[line].open
+            s.hold(from)
+        }
+        .Wrap { code, from } => {
+            if !s.wrapped.remove(code) { let _ = s.wrapped.insert(code) }
+            let _ = s.slid.remove(code)
+            s.hold(from)
+        }
+        .CopyCode { row, block, button } => { cmds.copy_text(s.code_text(row, block)); s.flash(button, mut cmds) }
+        .CopyAnswer(row) => { cmds.copy_text(s.rows[row].source.clone()); s.flash(s.rows[row].id, mut cmds) }
+        .CopySelection => { let chosen = s.selected_text(); if !chosen.is_empty() { cmds.copy_text(move chosen) } }
+        .SelectAll => s.select_all()
+        .Copied(button) => if s.copied == button { s.copied = 0 }
+        .Settled(_) => {}
+        .Speak(row) => return .Some(.Speak(s.rows[row].source.clone()))
+        .More(row) => return .Some(.More(row))
+    }
+    .None
+}
+
+/// A change in place keeps the rows above it where they are. An answer being written stays pinned.
+priv fn State.hold(mut s: State, from: Anchor) {
+    let n = s.rows.len()
+    if s.at is .End && n > 1 && (s.rows[n - 1].live || s.rows[n - 1].shape is .Status) { return }
+    s.at = from
+}
+
+priv fn State.flash(mut s: State, button: u64, mut cmds: ui.Cmds<Msg>) {
+    s.copied = button
+    cmds.after(std.time.millis(1000), .Copied(button))
+}
+
+priv fn State.wheel(mut s: State, from: Anchor, up: f32, down: f32, by: f32, height: f32, now: u64, mut cmds: ui.Cmds<Msg>) {
+    let step = by
+    if s.over != 0.0 {
+        // Come back from past the end first.
+        let next = s.over + by
+        if next * s.over > 0.0 { step = 0.0; s.over = next } else { step = next; s.over = 0.0 }
+    }
+    let room = if step < 0.0 { up } else { down }
+    if step.abs() > room {
+        s.over += if step < 0.0 { step + room } else { step - room }
+        step = if step < 0.0 { 0.0 - room } else { room }
+    }
+    s.shift.snap(0.0)
+    s.at = match from { .End => .End, .Row { row, within } => .Row { row, within: within + step } }
+    if step >= 0.0 && down - step < 0.5 { s.at = .End }
+    s.band = height
+    s.scrolled_at = now
+    s.turn += 1
+    if s.over != 0.0 { cmds.after(std.time.millis(80), .Quiet(s.turn)) }
+    s.prepare_near()
+}
+
+/// The rubber band pulls back.
+priv fn State.let_go(mut s: State, now: u64) {
+    if s.over == 0.0 { return }
+    let from = 0.0 - ui.engine.band(s.over, 0.0, s.band)
+    s.over = 0.0
+    s.shift.start_from(ui.motion.Pose { x: from, v: 0.0 }, 0.0, .Spring(ui.motion.REFLOW.enter), now)
+}
+
+priv fn State.press(mut s: State, pos: Pos, clicks: u32, extend: bool) {
+    s.moved = false
+    s.focused = true
+    if extend && s.selection is .Some(chosen) { s.selection = .Some(Selection { head: s.head_for(chosen, pos), ..chosen }); return }
+    let unit: Unit = if clicks >= 3 { .Paragraph } else if clicks == 2 { .Word } else { .Char }
+    let (a, b) = s.unit_at(pos, unit)
+    s.selection = .Some(Selection { from: a, to: b, head: b, unit })
+}
+priv fn State.unit_at(s: State, pos: Pos, unit: Unit) -> (Pos, Pos) {
+    let .Some(doc) = s.rows[pos.row].doc else { return (pos, pos) }
+    let (a, b) = unit_range(doc.text, pos.at, unit)
+    (Pos { row: pos.row, at: a }, Pos { row: pos.row, at: b })
+}
+/// Where a drag ends when it goes by words or paragraphs.
+fn State.head_for(s: State, chosen: Selection, pos: Pos) -> Pos {
+    if chosen.unit is .Char { return pos }
+    let (a, b) = s.unit_at(pos, chosen.unit)
+    if pos.before(chosen.from) { a } else { b }
+}
+priv fn State.select_all(mut s: State) {
+    let n = s.rows.len()
+    if n == 0 { return }
+    for i in 0..n { if s.rows[i].shape is .Prompt || s.rows[i].shape is .Reply { s.rows[i].prepare() } }
+    let end = Pos { row: n - 1, at: std.u32.MAX }
+    s.selection = .Some(Selection { from: Pos { row: 0, at: 0 }, to: end, head: end })
+}
+
+priv fn State.link(s: State, row: u64, link: u32) -> Option<Ask> {
+    let .Some(doc) = s.rows[row].doc else { return .None }
+    if link.to_u64() < doc.links.len() { .Some(.Open(doc.links[link.to_u64()].clone())) } else { .None }
+}
+
+priv fn State.code_text(s: State, row: u64, block: u64) -> str {
+    let .Some(doc) = s.rows[row].doc else { return "" }
+    let b = doc.blocks[block]
+    if b.first >= doc.pieces.len() { return "" }
+    doc.piece_text(doc.pieces[b.first]).clone()
+}
+
+/// The selection as plain text. A blank line separates messages.
+pub fn State.selected_text(s: State) -> str {
+    let .Some(chosen) = s.selection else { return "" }
+    let (a, b) = chosen.ends()
+    let out = ""
+    for i in a.row..std.num.min(b.row + 1, s.rows.len()) {
+        let row = s.rows[i]
+        if row.shape is .Actions || row.shape is .Status { continue }
+        let from = if i == a.row { a.at.to_u64() } else { 0 }
+        let to = if i == b.row { b.at.to_u64() } else { std.u64.MAX }
+        let part = if row.doc is .Some(doc) { row.copied(doc, from, to) } else { row.copied(row.read(), from, to) }
+        if part.is_empty() { continue }
+        if !out.is_empty() { out.push("\n\n") }
+        out.push(part)
+    }
+    move out
+}
+/// Bytes `from..to` of the row, without work that is folded away.
+priv fn Row.copied(row: Row, doc: Doc, from: u64, to: u64) -> str {
+    if !(row.shape is .Work) {
+        let end = std.num.min(to, doc.text.len())
+        return if from >= end { "" } else { doc.text[from..end].clone() }
+    }
+    let out = ""
+    let i: u64 = 0
+    while i < row.lines.len() {
+        let line = row.lines[i]
+        if !line.is_text() { i = if line.open { i + 1 } else { line.end }; continue }
+        for b in line.first..line.last {
+            for p in doc.blocks[b].first..doc.blocks[b].last {
+                let piece = doc.pieces[p]
+                let start = std.num.max(from, piece.start.to_u64())
+                let end = std.num.min(to, piece.end.to_u64())
+                if start >= end { continue }
+                if !out.is_empty() { out.push("\n") }
+                out.push(doc.text[start..end])
+            }
+        }
+        i += 1
+    }
+    move out
+}

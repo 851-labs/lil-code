@@ -1,8 +1,155 @@
-/// The Transcript page.
+/// The Transcript page: a long conversation, and a button that streams an answer into it.
 namespace pixelbook.transcript
 
-pub enum Msg { Nothing }
-pub struct State { nothing: bool = false }
+pub enum Msg {
+    View(kit.transcript.Msg)
+    Stream
+    /// The next few words of the answer arrive.
+    Word(u64)
+    Long
+    /// Plays something without a pointer, for captures: ./b pixelbook --page transcript --demo top
+    Demo(u64)
+}
 
-pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) { v.label("Transcript") }
-pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {}
+pub struct State {
+    view: kit.transcript.State = sample(3)
+    /// Bytes of the answer sent so far, while it streams.
+    sent: u64 = 0
+    streaming: bool = false
+    run: u64 = 0
+    count: u64 = 0
+    /// What the last button asked the app for.
+    said: str = ""
+}
+
+pub const DEMOS: [str; 6] = ["top", "open", "stream", "long", "jump", "select"]
+const BAR: f32 = 52.0
+
+pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    let w = v.vw - 200.0
+    let h = v.vh
+    v.stack("page", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(p.content) }) }) { mut v =>
+        v.scope("view", |move m: kit.transcript.Msg| -> Msg { .View(move m) }) { mut v => s.view.draw(p, mut v, w, h) }
+        v.row("bar", ui.Box { w: .Fill, h: .Fixed(BAR), gap: 8.0, align: .Center, pad: ui.Insets { left: 20.0, right: 14.0 } , style: v.style(ui.Style { bg: .Some(p.content) }) }) { mut v =>
+            v.text("title", if s.said.is_empty() { "Trail map" } else { s.said.clone() }, v.style(ui.Style { color: .Some(p.label), font: ui.Font.sized(kit.BODY, ui.FACE_SEMIBOLD) }))
+            v.space()
+            let button = v.style(ui.Style { radius: 7.0, squircle: true, pad: ui.Insets.xy(12.0, 5.0), color: .Some(p.label), bg: .Some(p.fill), hover_bg: .Some(p.fill_strong), font: ui.Font.sized(kit.BODY, ui.FACE_REGULAR) })
+            v.button_box("long", "10,000 messages", .Hug, .Fixed(28.0), button, .Long)
+            v.button_box("stream", if s.streaming { "Streaming" } else { "Stream an answer" }, .Hug, .Fixed(28.0), button, .Stream)
+        }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .View(m) => {
+            let ask: Option<kit.transcript.Ask> = cmds.scope(|move m: kit.transcript.Msg| -> Msg { .View(move m) }) { mut c => s.view.on(move m, mut c) }
+            if ask is .Some(ask) {
+                s.said = match ask { .Open(link) => "Open $link", .Speak(_) => "Read aloud", .More { .. } => "More" }
+            }
+        }
+        .Long => { s.view = sample(10_000); s.streaming = false; s.run += 1 }
+        .Demo(name) => s.demo(DEMOS[name], mut cmds)
+        .Stream => {
+            if s.streaming { return }
+            s.streaming = true
+            s.sent = 0
+            s.run += 1
+            s.view.push_live(kit.transcript.Row.prompt("Show me how the season changes the map."), cmds.now())
+            s.view.push_live(kit.transcript.Row.reply(""), cmds.now())
+            s.view.push_live(kit.transcript.Row.status("Codex is working…"), cmds.now())
+            s.view.follow()
+            cmds.after(std.time.millis(500), .Word(s.run))
+        }
+        .Word(run) => if run == s.run && s.streaming { s.next_words(mut cmds) }
+    }
+}
+
+priv fn State.demo(mut s: State, name: str, mut cmds: ui.Cmds<Msg>) {
+    let start: kit.transcript.Msg = .Go { to: .Row { row: 0, within: 0.0 }, travel: 0.0 }
+    let work: kit.transcript.Msg = .Toggle { row: 1, line: 0, from: .Row { row: 0, within: 0.0 } }
+    match name {
+        "top" => cmds.after(std.time.millis(0), .View(move start))
+        "open" => { cmds.after(std.time.millis(0), .View(move start)); cmds.after(std.time.millis(600), .View(move work)); cmds.after(std.time.millis(1400), .View(.Toggle { row: 1, line: 2, from: .Row { row: 0, within: 0.0 } })) }
+        "stream" => cmds.after(std.time.millis(600), .Stream)
+        "long" => cmds.after(std.time.millis(0), .Long)
+        "jump" => { cmds.after(std.time.millis(0), .View(move start)); cmds.after(std.time.millis(1500), .View(.Go { to: .End, travel: 900.0 })) }
+        "select" => { cmds.after(std.time.millis(0), .View(move start)); cmds.after(std.time.millis(100), .View(.SelectAll)) }
+        _ => {}
+    }
+}
+
+/// Sends a few words, in bursts of different sizes as a server does.
+priv fn State.next_words(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    let row = s.view.rows.len() - 2
+    let b: [u8] = LONG_ANSWER
+    let end = s.sent
+    let words = 1 + (s.sent * 7 + 3) % 5
+    for _ in 0..words {
+        while end < b.len && b[end] != 32 { end += 1 }
+        while end < b.len && b[end] == 32 { end += 1 }
+    }
+    s.view.write(row, LONG_ANSWER[s.sent..end], cmds.now())
+    s.sent = end
+    if end < b.len {
+        cmds.after(std.time.millis(45 + (end % 4).to_i64() * 25), .Word(s.run))
+    } else {
+        s.view.finish(row)
+        s.view.pop()
+        s.view.push_live(kit.transcript.Row.actions(LONG_ANSWER), cmds.now())
+        s.streaming = false
+    }
+}
+
+/// A conversation of about `messages` messages. The last turn is always the same.
+pub fn sample(messages: u64) -> kit.transcript.State {
+    let s = kit.transcript.State { top: BAR }
+    let i: u64 = 0
+    while i + 6 < messages {
+        s.push(kit.transcript.Row.prompt(PROMPTS[i / 2 % 4]))
+        s.push(kit.transcript.Row.reply(ANSWERS[i / 2 % 3]))
+        i += 2
+    }
+    s.push(kit.transcript.Row.prompt("Can you add a trail map to the Fieldbook home page?"))
+    s.push(kit.transcript.Row.work(work()))
+    s.push(kit.transcript.Row.reply(ANSWER))
+    s.push(kit.transcript.Row.actions(ANSWER))
+    s.push(kit.transcript.Row.prompt("Yes. Keep the zoom level for each trail, and reset it when the season changes. The same rule should apply to the overview."))
+    s.push(kit.transcript.Row.reply("Done. Each trail keeps its own zoom."))
+    s.push(kit.transcript.Row.actions("Done. Each trail keeps its own zoom."))
+    s.ready()
+    move s
+}
+
+priv fn work() -> kit.transcript.Step {
+    kit.transcript.Step {
+        title: "Worked for 1m 20s"
+        steps: [
+            kit.transcript.Step { note: "I’ll look at the home page first, then at how trails are stored." }
+            kit.transcript.Step {
+                title: "Read 2 files, ran 1 command", symbol: "book"
+                steps: [
+                    kit.transcript.Step { title: "Read Home.swift", symbol: "book", file: "Fieldbook/Home.swift", detail: "import SwiftUI\n\nstruct Home: View {\n    var body: some View { List { } }\n}" }
+                    kit.transcript.Step { title: "Read Trails.swift", symbol: "book", file: "Fieldbook/Trails.swift" }
+                    kit.transcript.Step { title: "Ran swift test", symbol: "terminal", detail: "Test run with 14 tests passed after 0.214 seconds." }
+                ]
+            }
+            kit.transcript.Step { title: "Searched the web 2 times", symbol: "magnifyingglass", detail: "MapKit polyline dash\nseasonal trail colors" }
+            kit.transcript.Step { title: "Edited 3 files", symbol: "pencil", detail: "Fieldbook/Home.swift +18 −2\nFieldbook/TrailMap.swift +96\nFieldbook/Trails.swift +7 −7" }
+        ]
+    }
+}
+
+const PROMPTS: [str; 4] = [
+    "What does the river path look like in winter?"
+    "Make the markers a little larger, and keep their labels short."
+    "Why does the list jump when I open a trail?"
+    "Sort the trails by distance."
+]
+const ANSWERS: [str; 3] = [
+    "The river path uses a **dashed line** from December to March. `SeasonStyle` picks it, so the map and the list always agree.\n\n- Summer is solid green\n- Winter is dashed blue\n- Closed trails are gray"
+    "I changed the marker size to 24 points. Labels longer than 18 characters now end with an ellipsis, and the full name shows when you point at a marker."
+    "The list measured each row again while it opened. I kept the old height until the new one is ready.\n\n```swift\nfunc height(of trail: Trail) -> CGFloat {\n    heights[trail.id] ?? estimate\n}\n```\n\nOpening a trail no longer moves the rows above it."
+]
+const ANSWER: str = "The trail map is ready. I moved the markers into **`TrailStore`** and kept the *old order*, so nothing jumps when you open the page. The details are in [Trails.swift](https://example.com/trails) and the [design notes](https://example.com/notes).\n\n## What changed\n\n- Markers load **once**, then stay in memory\n- The river path draws under the footbridge\n  - Its color follows the season\n  - Winter uses a dashed line\n- Tapping a marker opens `TrailDetail` with a short summary that wraps onto a second line when the column is narrow\n\n1. Read the trails\n2. Sort them by distance\n3. Draw the map\n\n> Keep the loop short enough for an evening walk.\n> The long route can come later.\n\n```swift\nstruct Trail: Identifiable {\n    let id: UUID\n    var name = \"River loop\"\n    // Kilometers, rounded for display.\n    var distance: Double = 4.2\n\n    func label(short: Bool) -> String {\n        short ? name : \"\\(name), \\(distance) km\"\n    }\n}\n```\n\n### Timing\n\n| Step | Time | Notes |\n|:-----|-----:|-------|\n| Load | 12 ms | Reads one file |\n| Sort | 0.4 ms | Stable, by distance |\n| Draw | 3 ms | Skips markers outside the visible region of the map |\n\n- [x] Tests pass\n- [ ] Try it on a small window\n\n---\n\nThat leaves ~~two~~ one question: should the map remember its zoom level?\n"
+const LONG_ANSWER: str = "The map reads the season once a day and passes it to every layer. Colors, dashes and closures all come from **one place**, so a trail never looks different in the list.\n\n## What each season does\n\n- **Spring** marks muddy stretches with a dotted edge\n- **Summer** draws every trail as a solid line\n- **Autumn** warms the greens a little\n- **Winter** uses `dash: [6, 4]` and hides closed trails\n\n```swift\nenum Season: CaseIterable {\n    case spring, summer, autumn, winter\n\n    var dash: [CGFloat] {\n        switch self {\n        case .winter: [6, 4]\n        case .spring: [1, 3]\n        default: []\n        }\n    }\n}\n```\n\n| Season | Line | Closed trails |\n|---|---|---|\n| Summer | Solid | None |\n| Winter | Dashed | Hidden |\n\nThe zoom level resets when the season changes, because the visible trails change too. Everything else stays where you left it. If you want to try a season without waiting for it, hold Option and click the calendar in the toolbar.\n"

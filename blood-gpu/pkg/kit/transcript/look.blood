@@ -1,0 +1,75 @@
+/// The transcript's numbers and colors. They follow the Swift client's Transcript folder.
+namespace kit.transcript
+
+pub const COLUMN: f32 = 736.0
+/// Space on both sides of the column in a narrow window, together.
+const GUTTER: f32 = 68.0
+const TOP: f32 = 23.0
+const BOTTOM: f32 = 16.0
+/// Rows drawn beyond the edges, so that a glyph never pops in.
+const BEYOND: f32 = 40.0
+
+/// AppKit's metrics for San Francisco, per point of size.
+const ASCENT: f32 = 0.966_796_88
+const DESCENT: f32 = 0.210_937_5
+const CAP: f32 = 0.704_589_84
+const X_HEIGHT: f32 = 0.526_367_2
+/// Added under every line of prose.
+const SEPARATOR: f32 = 0.1
+const FILL: f32 = 0.05
+const LEADING: f32 = 7.0
+const CODE_LINE: f32 = 20.0
+
+/// What a stretch of text is drawn as. It travels in `RichSpan.mark` with the flags and link below.
+@derive(Copy, Eq) pub enum Ink { Label, Secondary, Link, Keyword, String, Number, Type, Call }
+const INKS: [Ink; 8] = [.Label, .Secondary, .Link, .Keyword, .String, .Number, .Type, .Call]
+const MARK_CHIP: u32 = 16
+const MARK_STRIKE: u32 = 32
+const MARK_LINK: u32 = 256
+
+fn Ink.code(i: Ink) -> u32 {
+    match i { .Label => 0, .Secondary => 1, .Link => 2, .Keyword => 3, .String => 4, .Number => 5, .Type => 6, .Call => 7 }
+}
+fn ink_of(mark: u32) -> Ink { INKS[(mark & 7).to_u64()] }
+/// The link in `mark`, as an index into the document's links.
+fn link_of(mark: u32) -> Option<u32> { if mark >= MARK_LINK { .Some((mark >> 8) - 1) } else { .None } }
+
+fn Ink.color(i: Ink, p: kit.Palette) -> ui.Color {
+    let rgb: u32 = match i {
+        // Reading text is the full text color, a little stronger than labels.
+        .Label => if p.dark { 0xFFFFFF } else { 0x000000 }
+        .Secondary => return tone(p, if p.dark { 0.55 } else { 0.5 })
+        .Link => if p.dark { 0x419CFF } else { 0x0068DA }
+        .Keyword => if p.dark { 0xFF375F } else { 0xFF2D55 }
+        .String => if p.dark { 0xFF4245 } else { 0xFF383C }
+        .Number => if p.dark { 0x0091FF } else { 0x0088FF }
+        .Type => if p.dark { 0x00D2E0 } else { 0x00C3D0 }
+        .Call => if p.dark { 0xDB34F2 } else { 0xCB30E0 }
+    }
+    ui.Color.from_rgb(rgb, 1.0)
+}
+
+/// Black or white at `alpha` over the page, as AppKit mixes it.
+fn tone(p: kit.Palette, alpha: f32) -> ui.Color { ui.Color.over_srgb(p.content, ui.Color.from_rgb(if p.dark { 0xFFFFFF } else { 0x000000 }, 1.0), alpha) }
+fn selection_color(p: kit.Palette) -> ui.Color { ui.Color.from_rgb(if p.dark { 0x3F638B } else { 0xB3D7FF }, 1.0) }
+
+fn plain_font() -> ui.Font { ui.Font.sized(kit.BODY, ui.FACE_REGULAR) }
+fn code_font() -> ui.Font { ui.Font.sized(kit.BODY, ui.FACE_MONO) }
+fn heading_size(level: u64) -> f32 {
+    kit.BODY + (match level { 1 => 6.0, 2 => 3.0, 3 => 2.0, 4 => 1.0, _ => 0.0 })
+}
+
+/// How tall one line of prose is, and where its baseline sits from the top.
+fn line_height(size: f32) -> f32 { size * (ASCENT + DESCENT) + LEADING }
+fn prose_baseline(size: f32) -> f32 { line_height(size) / 2.0 + size * (CAP + X_HEIGHT) / 4.0 }
+/// Code lines keep their extra space above the glyphs.
+fn code_baseline() -> f32 { CODE_LINE - 3.0 }
+
+/// Space before a row, between it and the one above.
+fn gap_between(above: Shape, row: Shape) -> f32 {
+    match row {
+        .Actions => 7.0
+        .Prompt => 31.0
+        _ => if above is .Prompt { 44.0 } else { 15.0 }
+    }
+}
