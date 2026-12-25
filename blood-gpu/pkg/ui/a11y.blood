@@ -135,7 +135,7 @@ pub struct Sem {
     value_len: u32
     value: u64
     flags: u8
-    /// Of a heading, from 1. 0 says nothing.
+    /// Of a heading, from 1. 0 says nothing. On a row, 1 makes it a stop of its list's rotor.
     level: u8 = 0
     pos_in_set: u64
     set_size: u64
@@ -919,6 +919,7 @@ priv fn build(decl: ui.engine.Decl, shown: ui.engine.Shown, voice: ui.Id, mut a:
         let k = decl.kind[i]
         let is_switch = false
         let level: u8 = 0
+        let place: Option<(u32, u32)> = .None
         let is_dialog = false
         let is_draggable = false
         let is_input_handler = false
@@ -940,6 +941,7 @@ priv fn build(decl: ui.engine.Decl, shown: ui.engine.Shown, voice: ui.Id, mut a:
                 if mk.name is .Some(_) { name = mk.name }
                 if mk.is_heading { told = .Some(.Heading) }
                 level = std.num.max(level, mk.level)
+                if mk.place is .Some(_) { place = mk.place }
                 is_dialog = is_dialog || mk.is_dialog
                 is_draggable = is_draggable || mk.draggable
                 is_input_handler = is_input_handler || mk.input_handler
@@ -1071,8 +1073,9 @@ priv fn build(decl: ui.engine.Decl, shown: ui.engine.Shown, voice: ui.Id, mut a:
             let (lat, llen) = if label_len != 0u32 { put_text(mut a.curr, decl.bytes, label_at, label_len) } else { (0u32, 0u32) }
             let final_role = if told is .Some(r) { r } else if field_label is .Some(_) { ui.engine.Role.TextField } else if is_switch { ui.engine.Role.Switch } else if is_dialog { ui.engine.Role.Dialog } else { value }
             let (vstart, vcopied) = if vlen == 0u32 { (0u32, 0u32) } else { put_text(mut a.curr, decl.bytes, vat, vlen) }
-            let pos: u64 = if seat is ui.engine.Seat.Row { pos, of: _ } { pos } else { 0 }
-            let of: u64 = if seat is ui.engine.Seat.Row { pos: _, of } { of } else { 0 }
+            let (pos, of): (u64, u64) = if seat is .Row { pos, of } {
+                (pos, of)
+            } else if place is .Some((pos, of)) { (pos.to_u64(), of.to_u64()) } else { (0, 0) }
             let id = decl.id[i]
             if id == voice { saw_voice = true }
             a.curr.ids.push(id)
@@ -1246,6 +1249,7 @@ fn mark_signature(decl: Decl) -> u64 {
             | (match mark.role { .Some(r) => (r.raw().to_u64() + 1u64) << 16u64, .None => 0u64 })
             | (if mark.is_heading { 128u64 } else { 0u64 })
             | (mark.level.to_u64() << 24u64)
+            | (if mark.place is .Some((pos, of)) { pos.to_u64() << 32u64 ^ of.to_u64() << 44u64 } else { 0u64 })
         h = (h ^ mark.node.to_u64()).wrapping_mul(std.hash.FNV_PRIME)
         h = (h ^ ((mark.flags.to_u64() << 8u64) | bits)).wrapping_mul(std.hash.FNV_PRIME)
         if mark.name is .Some((nat, nlen)) { h = (h ^ text_hash(decl.bytes, nat, nlen)).wrapping_mul(std.hash.FNV_PRIME) }

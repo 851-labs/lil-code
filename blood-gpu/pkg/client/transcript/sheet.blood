@@ -45,6 +45,8 @@ fn Sheet.fits(s: Sheet, phase: model.Phase) -> bool {
     }
 }
 fn Sheet.is_open(s: Sheet) -> bool { !(s is .None) }
+/// Whether a card of the conversation opened it.
+fn Sheet.asks(s: Sheet) -> bool { s is .Question(_) || s is .Review { .. } }
 
 fn State.on_sheet(mut s: State, move msg: SheetMsg, mut cmds: ui.Cmds<Msg>) -> Out {
     match move msg {

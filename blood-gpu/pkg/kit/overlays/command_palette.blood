@@ -179,7 +179,7 @@ fn palette_list<Msg: std.Clone>(mut v: ui.View<Msg>, s: CommandPalette, actions:
             for i in 0..found.len() {
                 let a = actions[found[i]]
                 let spoken = if a.hint == "" { a.title.clone() } else { "${a.title}, ${a.hint}" }
-                menu_row(mut v, "action:${found[i]}", MenuRow { title: a.title.clone(), symbol: a.icon.clone(), detail: a.hint.clone(), spoken, h: PALETTE_ROW }, w, i == s.at, p, send(.Point(i)), send(.Pick(i)))
+                menu_row(mut v, "action:${found[i]}", MenuRow { title: a.title.clone(), symbol: a.icon.clone(), detail: a.hint.clone(), spoken, place: .Some((i + 1, found.len())), h: PALETTE_ROW }, w, i == s.at, p, send(.Point(i)), send(.Pick(i)))
             }
         }
         v.describe_role(.List)

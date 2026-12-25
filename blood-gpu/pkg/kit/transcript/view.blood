@@ -36,7 +36,7 @@ pub fn State.draw_with(
     }
     let thumb = plan.thumb(s, v.now_ns, v.scrollers_take_room)
     let (hit, place) = (plan.asked(mut v, s), plan.place())
-    v.describe_name("Messages")
+    v.describe_name("Conversation")
     v.on_input { move e => reply(s, e, hit, place, thumb) }
     v.always_tab()
     // Rows that fold or a long line that unwraps can bring the end back, and then the page follows it again.
@@ -93,6 +93,7 @@ priv fn draw_rows(mut v: ui.View<Msg>, g: Ground) {
         first, end: first + rows.len, anchor: first, top: rows[0].y, sticky: .None, count: g.s.rows.len()
     }
     v.list("rows", ui.Box { w: .Fill, h: .Fill }, shown) { mut v => for shown in rows { draw_row(mut v, g, shown) } }
+    v.describe_name("Messages")
 }
 
 fn draw_row(mut v: ui.View<Msg>, g: Ground, shown: Shown) {
@@ -108,6 +109,7 @@ fn draw_row(mut v: ui.View<Msg>, g: Ground, shown: Shown) {
     let r = RowArt { row, shown, doc: shown.doc(g.s), x: g.plan.f.x, y: shown.gap, low, high: low + g.plan.f.h }
     let group = v.open_stack("row${row.id}", ui.Box { w: .Fill, h: .Fixed(shown.h), style })
     v.describe_name(row.shape.name())
+    if row.shape is .Prompt | .Reply { v.describe_stop() }
     v.describe(if row.shape is .Actions { 0 } else { ui.READ_ONLY }, spoken(row, r.doc))
     // Its flight draws it until it lands.
     if !g.s.in_flight(row.id, g.full) {
@@ -176,6 +178,14 @@ priv fn spoken(row: Row, doc: Doc) -> view str {
         .Actions => "Answer actions"
         .Work | .Status | .Card => row.source[0..]
     }
+}
+/// What the last answer says, for a screen reader.
+pub fn State.last_answer(s: State) -> str {
+    for i in 0..s.rows.len() {
+        let row: view Row = s.rows[s.rows.len() - 1 - i]
+        if row.shape is .Reply && row.doc is .Some(doc) { return shorter(doc.text).to_owned() }
+    }
+    ""
 }
 /// A very long text is cut for the screen reader.
 fn shorter(value: str) -> view str { value[0..value.floor_char_boundary(std.num.min(value.len(), 4000))] }

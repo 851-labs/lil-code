@@ -265,3 +265,39 @@ test "a steady redraw makes few allocations" {
     let start = client.samples.Start { sample_history: true }
     assert redraw_allocs(client.samples.example(start)) <= 60
 }
+
+test "VoiceOver hears an answer once, when all of it is there" {
+    let d = desk()
+    d.say(.One(.Window(.New)))
+    d.frames(2)
+    d.kind("Check the titles")
+    let _ = d.page.one.window.take_words()
+    d.key(.Enter)
+    d.frames(30)
+    assert d.page.one.window.work.app.phase() is .Streaming && d.page.one.window.take_words().is_empty()
+    d.frames(1200)
+    let heard = d.page.one.window.take_words()
+    assert heard.len() == 1 && !heard[0].is_empty()
+    // Another conversation that comes to the front says nothing.
+    d.say(.One(.Window(.Select("sidebar-shortcuts"))))
+    assert d.page.one.window.take_words().is_empty()
+}
+
+test "a question closed without an answer gives the keyboard back to its card" {
+    let d = desk()
+    for i in 0..d.page.one.window.work.app.threads.len() {
+        if d.page.one.window.work.app.threads[i].id != "sidebar-shortcuts" { continue }
+        d.page.one.window.work.app.threads[i].phase = .Asking(model.sample_question())
+    }
+    d.say(.One(.Window(.Select("sidebar-shortcuts"))))
+    d.frames(60)
+    d.say(.One(.Window(.Review)))
+    d.frames(2)
+    let card = d.scene.eph.focus
+    d.key(.Space)
+    d.frames(4)
+    assert d.page.one.window.slots.talk.sheet.is_open() && d.scene.eph.focus != card
+    d.key(.Escape)
+    d.frames(4)
+    assert !d.page.one.window.slots.talk.sheet.is_open() && d.scene.eph.focus == card
+}

@@ -78,7 +78,7 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
     return s;
 }
 
-@interface UiA11yElement : NSAccessibilityElement
+@interface UiA11yElement : NSAccessibilityElement <NSAccessibilityCustomRotorItemSearchDelegate>
 @property (nonatomic, weak)   UiA11yStore *store;
 @property (nonatomic, assign) uint64_t     nodeId;
 @property (nonatomic, assign) uint64_t     parentId;
@@ -441,6 +441,66 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
     if (!st) return NO;
     [st emitAction:UI_A11Y_ACT_PRESS nodeId:self.nodeId];
     return YES;
+}
+
+// The buttons that a row shows under the pointer, such as Pin and Archive, as actions of the row itself.
+- (void)addActionsTo:(NSMutableArray<NSAccessibilityCustomAction *> *)out {
+    for (UiA11yElement *child in self.childList) {
+        if (child.roleRaw == UI_A11Y_ROLE_LIST_ITEM || child.roleRaw == UI_A11Y_ROLE_LIST) continue;
+        if (child.roleRaw != UI_A11Y_ROLE_BUTTON || child.labelText.length == 0 || !child.isAccessibilityEnabled) {
+            [child addActionsTo:out];
+            continue;
+        }
+        __weak UiA11yElement *button = child;
+        [out addObject:[[NSAccessibilityCustomAction alloc] initWithName:child.labelText handler:^BOOL {
+            return [button accessibilityPerformPress];
+        }]];
+    }
+}
+- (NSArray<NSAccessibilityCustomAction *> *)accessibilityCustomActions {
+    if (self.roleRaw != UI_A11Y_ROLE_LIST_ITEM) return nil;
+    NSMutableArray<NSAccessibilityCustomAction *> *out = [NSMutableArray array];
+    [self addActionsTo:out];
+    return out.count > 0 ? out : nil;
+}
+
+// A list with stops has a rotor for them and one for the headings inside it. Rows out of sight are not in the
+// tree, so both end at the rows that are drawn.
+- (void)addStopsTo:(NSMutableArray<UiA11yElement *> *)out role:(uint8_t)role {
+    for (UiA11yElement *child in self.childList) {
+        if (child.roleRaw == role && child.headingLevel > 0u) [out addObject:child];
+        [child addStopsTo:out role:role];
+    }
+}
+- (NSArray<UiA11yElement *> *)stopsOfRole:(uint8_t)role {
+    NSMutableArray<UiA11yElement *> *out = [NSMutableArray array];
+    [self addStopsTo:out role:role];
+    return out;
+}
+- (NSArray<NSAccessibilityCustomRotor *> *)accessibilityCustomRotors {
+    if (self.roleRaw != UI_A11Y_ROLE_LIST || [self stopsOfRole:UI_A11Y_ROLE_LIST_ITEM].count == 0) return @[];
+    return @[
+        [[NSAccessibilityCustomRotor alloc] initWithLabel:self.labelText itemSearchDelegate:self],
+        [[NSAccessibilityCustomRotor alloc] initWithRotorType:NSAccessibilityCustomRotorTypeHeading itemSearchDelegate:self],
+    ];
+}
+- (NSAccessibilityCustomRotorItemResult *)rotor:(NSAccessibilityCustomRotor *)rotor
+                      resultForSearchParameters:(NSAccessibilityCustomRotorSearchParameters *)search {
+    bool headings = rotor.type == NSAccessibilityCustomRotorTypeHeading;
+    NSArray<UiA11yElement *> *stops = [self stopsOfRole:headings ? UI_A11Y_ROLE_HEADING : UI_A11Y_ROLE_LIST_ITEM];
+    bool down = search.searchDirection == NSAccessibilityCustomRotorSearchDirectionNext;
+    UiA11yElement *from = (UiA11yElement *)search.currentItem.targetElement;
+    // From something between two stops the search goes by the order of the tree.
+    bool known = [from isKindOfClass:UiA11yElement.class] && from.store == self.store;
+    UiA11yElement *hit = nil;
+    for (UiA11yElement *stop in down ? stops : stops.reverseObjectEnumerator.allObjects) {
+        if (known && (down ? stop.orderIndex <= from.orderIndex : stop.orderIndex >= from.orderIndex)) continue;
+        NSString *said = headings ? stop.labelText : stop.valueText;
+        if (search.filterString.length > 0 && ![said localizedCaseInsensitiveContainsString:search.filterString]) continue;
+        hit = stop;
+        break;
+    }
+    return hit ? [[NSAccessibilityCustomRotorItemResult alloc] initWithTargetElement:(id<NSAccessibilityElement>)hit] : nil;
 }
 
 // Whether a right click here opens a menu: this element's own, or that of one around it.

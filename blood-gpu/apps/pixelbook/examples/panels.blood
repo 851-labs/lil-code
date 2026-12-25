@@ -52,6 +52,7 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
             let out = c.scope(|move m: client.demo.Msg| -> Msg { .Window(move m) }) { mut c =>
                 s.demo.on(move m, mut c)
             }
+            for words in move s.demo.window.take_words() { host.announce(words) }
             match out {
                 .Open(link) => host.open(link)
                 .Speak(words) => {

@@ -61,6 +61,8 @@ struct MenuRow {
     middle: bool = false
     /// What VoiceOver says.
     spoken: str = ""
+    /// Its place among the choices from 1, and how many there are.
+    place: Option<(u64, u64)> = .None
     h: f32 = MENU_ROW
     /// The row that touches the bottom of the menu. Its corners run along the glass.
     last: bool = false
@@ -80,6 +82,7 @@ fn menu_row<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, r: MenuRow, w: f32, l
     touch(mut v, r.spoken, Use {}, move pick)
     v.skip_tab()
     if lit { v.describe(ui.SELECTED, "") }
+    if r.place is .Some((pos, count)) { v.describe_place(pos, count) }
     v.end(move g)
     let over = point.clone()
     v.on_input() { move e => if e.kind is .Move && !lit { .Send(over.clone()) } else { .Pass } }
