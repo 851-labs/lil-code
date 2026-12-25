@@ -54,6 +54,7 @@ struct State {
     /// The section whose text the voice reads.
     reader: Option<u64> = .None
     bench: pixelbook.benchmarks.Desk = pixelbook.benchmarks.Desk {}
+    desks: SettingsDesks = SettingsDesks {}
     title: str = ""
     bar: str = ""
     review: Review = Review {}

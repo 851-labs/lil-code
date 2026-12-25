@@ -116,6 +116,9 @@ pub fn Workspace.apply(mut w: Workspace, move state: model.ConnectedState, mut c
     w.follow()
 }
 
+/// Something else changed `app`, such as the settings. Views that watch `changes` show it.
+pub fn Workspace.refresh(mut w: Workspace) { w.revision += 1; w.changes += 1; w.follow() }
+
 /// Closes the review sheet with the person's answer.
 pub fn Workspace.confirm(mut w: Workspace, accepted: bool, mut cmds: ui.Cmds<Msg>) {
     let review = std.mem.replace(mut w.review, .None)

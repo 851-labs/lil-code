@@ -163,6 +163,7 @@ priv fn State.section(mut s: State, page: u64, i: u64, move m: SectionMsg, mut c
     cmds.scope(|move m: SectionMsg| -> Msg { .Section(page, i, move m) }) { mut c => s.page.sections[i].on(move m, story, variant, at, mut c, mut host) }
     s.announced.append_move(move host.announced)
     s.urls.append_move(move host.urls)
+    if host.settings is .Some(to) { s.desks.ask(page, i, s.page.sections[i].turn, to) }
     if move host.asks is .Some(ask) { s.bench.asks.push(move ask) }
     match move host.reading {
         .Some(.Silence) => s.silence(.Some(i))

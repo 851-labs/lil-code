@@ -14,6 +14,8 @@ pub enum Msg {
     Window(client.window.Msg)
     /// Looks whether the Mac's voice is done.
     Listen
+    /// The settings window changed something.
+    Settled(client.settings.Preferences)
 }
 
 pub struct State { window: client.window.Window }
@@ -53,11 +55,13 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
                 .Timestamps(on) => s.window.prefer(s.window.moves, on)
                 .Speak(words) => { host.read(words); c.after(std.time.millis(pixelbook.LISTEN_MS), .Listen) }
                 .Quiet => host.hush()
-                _ => {}
+                .Settings { accounts } => host.show_settings(if accounts { .Accounts } else { .General })
+                .Nothing => {}
             }
         }
         .Listen => if s.window.is_speaking() {
             if host.reads { c.after(std.time.millis(pixelbook.LISTEN_MS), .Listen) } else { s.window.hush() }
         }
+        .Settled(to) => c.scope(|move m: client.window.Msg| -> Msg { .Window(move m) }) { mut c => s.window.settle(to, mut c) }
     }
 }

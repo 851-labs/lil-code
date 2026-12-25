@@ -1,0 +1,123 @@
+/// Settings in a window of its own. Each owner has one: opening it again brings the same window forward,
+/// with its history. Closing it gives everything on screen back and keeps what the next one needs.
+///
+///     desk.open(.Some(.Accounts), app)
+///     // After every frame of the main window:
+///     let news = desk.turn(mut app, revision, preferences, look)
+///     wait = desk.wait_ms(wait)
+namespace client.settings
+
+const SIZE: ui.Size = ui.Size { w: 900.0, h: 612.0 }
+const LEAST: ui.Size = ui.Size { w: 700.0, h: 484.0 }
+
+pub struct Presenter {
+    pub settings: Settings
+    pub window: Option<ui.SideWindow<Msg>> = .None
+    look: ui.Appearance = .System
+    /// Where the last window was, and what had its keyboard.
+    place: Option<ui.WindowPlace> = .None
+    keys: ui.Id = ui.Id.none()
+    /// The state of the owner that the window shows.
+    shown: u64 = 0
+}
+
+/// What the person changed in the window during a turn, for the rest of the app.
+@derive(Copy, Eq) pub struct News { pub preferences: bool = false, pub connections: bool = false }
+pub fn News.any(n: News) -> bool { n.preferences || n.connections }
+
+/// Its window has no glass of others, so the numbers start at 1.
+pub fn Presenter.new(app: model.App, preferences: Preferences) -> Presenter {
+    let settings = Settings.new(app, 1)
+    settings.prefer(preferences)
+    Presenter { settings: move settings }
+}
+
+pub fn Presenter.is_open(s: Presenter) -> bool { s.window is .Some(_) }
+
+/// The window's content, and what `Settings.on` needs.
+struct Room { settings: Settings, app: model.App }
+
+fn room(r: Room, mut v: ui.View<Msg>) {
+    r.settings.keys(mut v)
+    let p = kit.palette_of(v.look())
+    let (w, h) = (v.width(), v.height())
+    v.stack("window", ui.Box { h: .Fill }) { mut v =>
+        r.settings.draw(r.app, p, w, h, mut v)
+        r.settings.draw_over(p, mut v)
+    }
+}
+fn answer(mut r: Room, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    let _ = r.settings.on(move m, mut r.app, mut c)
+    move c
+}
+
+const KEYS: [str; 5] = ["[", "]", "1", "2", "3"]
+fn Settings.keys(s: Settings, mut v: ui.View<Msg>) {
+    let cmd = ui.Mods { cmd: true }
+    v.key(.Char { ch: '[' }, cmd, .Go(-1))
+    v.key(.Char { ch: ']' }, cmd, .Go(1))
+    for i in 0..SECTIONS.len { v.key(.Char { ch: '1' + i.to_u32() }, cmd, .Show(SECTIONS[i])) }
+    v.key(.Tab, ui.Mods { ctrl: true }, .Beside(true))
+    v.key(.Tab, ui.Mods { ctrl: true, shift: true }, .Beside(false))
+    v.key(.Escape, ui.Mods {}, .Close)
+}
+
+/// Brings the window to the front, at `section` or where it was. Call `turn` next: it draws a new window
+/// before it shows it.
+pub fn Presenter.open(mut s: Presenter, section: Option<Section>, app: model.App, look: ui.Appearance) needs { ui.WindowHost } {
+    let now = if s.window is .Some(w) { w.scene.now_ns } else { 0 }
+    if section is .Some(to) { s.settings.select(to, app, now) }
+    if move std.mem.replace(mut s.window, .None) is .Some(w) {
+        let w = move w
+        w.scene.invalidate()
+        w.show()
+        s.window = .Some(move w)
+        return
+    }
+    let .Some(w) = ui.SideWindow.open<Msg>("Settings", SIZE, LEAST, s.place, look) else { return }
+    kit.add_code_faces(mut w.sh)
+    // The menu bar has the same keys for the app's pages.
+    let _ = w.own_keys([ui.cmd(k) for k in KEYS].view_of())
+    s.look = look
+    s.window = .Some(move w)
+}
+
+/// Runs the window for one turn. `revision` counts the changes of `app`, and `preferences` are the owner's.
+pub fn Presenter.turn(mut s: Presenter, mut app: model.App, revision: u64, preferences: Preferences, look: ui.Appearance) -> News needs { ui.WindowHost } {
+    let .Some(w) = move std.mem.replace(mut s.window, .None) else { return News {} }
+    let w = move w
+    if look != s.look { let _ = w.sh.set_appearance(look); s.look = look }
+    if revision != s.shown || preferences != s.settings.preferences {
+        s.shown = revision
+        s.settings.prefer(preferences)
+        w.scene.invalidate()
+    }
+    let connected = s.settings.connected
+    let fresh = w.scene.frames == 0
+    let r = Room { settings: move s.settings, app: move app }
+    let goes_on = w.turn(mut r, room, answer)
+    if goes_on && fresh {
+        w.show()
+        ui.dispatch_with(mut w.scene, mut r, .Opened(s.keys), room, answer)
+        goes_on = w.turn(mut r, room, answer)
+    }
+    let Room { settings, app: back } = move r
+    s.settings = move settings
+    app = move back
+    if goes_on { s.window = .Some(move w) } else { s.put_away(move w) }
+    News { preferences: s.settings.preferences != preferences, connections: s.settings.connected != connected }
+}
+
+/// How long the main window's loop may rest.
+pub fn Presenter.wait_ms(s: Presenter, wait_ms: u64) -> u64 needs { ui.WindowHost } { if s.window is .Some(w) { w.wait_ms(wait_ms) } else { wait_ms } }
+
+/// Closes the window. The next one opens in the same place.
+pub fn Presenter.close(mut s: Presenter) needs { ui.WindowHost } {
+    if move std.mem.replace(mut s.window, .None) is .Some(w) { s.put_away(move w) }
+}
+priv fn Presenter.put_away(mut s: Presenter, move w: ui.SideWindow<Msg>) needs { ui.WindowHost } {
+    let w = move w
+    s.place = w.place()
+    s.keys = w.scene.focused()
+    w.close()
+}

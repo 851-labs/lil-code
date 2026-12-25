@@ -11,6 +11,8 @@
 ///     3.0 type hello
 ///     3.2 settle                    wait until nothing moves, 3 s at most
 ///     3.2 shot after-press          capture the window; time stands still meanwhile
+///     3.3 size 900 600              resize the window
+///     3.3 side press Accounts       any of these but quit, in the window beside the main one
 ///     3.4 quit                      otherwise it quits half a second after the last line
 namespace replay.script
 
@@ -20,9 +22,10 @@ namespace replay.script
     Touch { label: str, down: bool }
     Settle
     Shot { name: str }
+    Size { w: u32, h: u32 }
     Quit
 }
-@derive(Eq) pub struct Step { at_ms: u64, act: Act }
+@derive(Eq) pub struct Step { at_ms: u64, act: Act, side: bool = false }
 
 /// Events for a movement come at this distance, twice for each frame of a 120 Hz display.
 const EVERY_MS: u64 = 4
@@ -109,7 +112,7 @@ priv fn add_line(mut out: Vec<Step>, line: str) fails { std.Malformed } {
     let after = line[words[0].len..line.len].trim()
     let rest = after[words[1].len..after.len].trim()
     let n: Vec<f64> = []
-    let wanted: u64 = match words[1] { "move" | "click" | "rightclick" | "down" | "up" => 2, "glide" | "drag" => 5, "wheel" => 3, _ => 0 }
+    let wanted: u64 = match words[1] { "move" | "click" | "rightclick" | "down" | "up" | "size" => 2, "glide" | "drag" => 5, "wheel" => 3, _ => 0 }
     if wanted > 0 {
         if words.len() != wanted + 2 { fail std.Malformed { at: 0 } }
         for i in 0..wanted { n.push(number(words[i + 2])?) }
@@ -148,6 +151,16 @@ priv fn add_line(mut out: Vec<Step>, line: str) fails { std.Malformed } {
         }
         "settle" => out.push(Step { at_ms: at, act: .Settle })
         "shot" => out.push(Step { at_ms: at, act: .Shot { name: rest.clone() } })
+        "size" => {
+            if n[0] < 10.0 || n[1] < 10.0 { fail std.Malformed { at: 0 } }
+            out.push(Step { at_ms: at, act: .Size { w: n[0].to_u32(), h: n[1].to_u32() } })
+        }
+        "side" => {
+            let from = out.len()
+            if words[2] == "side" || words[2] == "quit" { fail std.Malformed { at: 0 } }
+            add_line(mut out, "${words[0]} $rest")?
+            for i in from..out.len() { out[i].side = true }
+        }
         "quit" => out.push(Step { at_ms: at, act: .Quit })
         _ => fail std.Malformed { at: 0 }
     }

@@ -99,6 +99,13 @@ pub fn Window.prefer(mut w: Window, moves: bool, timestamps: bool) {
     w.slots.files.animates(moves)
     w.sidebar.show_timestamps(timestamps, w.work.app)
 }
+pub fn Window.preferences(w: Window) -> client.settings.Preferences { client.settings.Preferences { animations: w.moves, timestamps: w.sidebar.layout.shows(.Timestamp) } }
+/// Shows what the settings changed.
+pub fn Window.settle(mut w: Window, to: client.settings.Preferences, mut cmds: ui.Cmds<Msg>) {
+    w.prefer(to.animations, to.timestamps)
+    w.work.refresh()
+    w.follow(false, mut cmds)
+}
 /// Whether the window shows a new conversation.
 pub fn Window.is_fresh(w: Window) -> bool { w.work.app.selected.is_empty() }
 /// What the Mac shows as the window's title.

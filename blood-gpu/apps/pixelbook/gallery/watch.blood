@@ -28,8 +28,13 @@ fn after(mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (
         ui.dispatch_with(mut w, mut s, .Section(s.page.id, 0, .Live(s.page.sections[0].turn, move m)), framed, on)
         return TURN_NOW
     }
+    if move s.settings_turn() is .Some(news) {
+        ui.dispatch_with(mut w, mut s, move news, framed, on)
+        return TURN_NOW
+    }
+    if s.tools.other is .Some(_) || !s.desks.all.is_empty() { s.tools.other = s.desks.other(s.tools.seeks()) }
     let (timed, wait) = replay.tools.turn(mut s.tools, mut sh, mut w, t)
-    (timed, if s.bench.busy() { std.num.min(wait, 50) } else { wait })
+    (timed, s.desks.wait_ms(if s.bench.busy() { std.num.min(wait, 50) } else { wait }))
 }
 
 /// What the frame on screen changed for the gallery, if anything.

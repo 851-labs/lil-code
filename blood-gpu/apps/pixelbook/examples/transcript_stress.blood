@@ -42,4 +42,5 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     let .Scene(m) = move m
     c.scope(|move m: pixelbook.stress.Msg| -> Msg { .Scene(move m) }) { mut c => s.scene.on(move m, mut c) }
+    if s.scene.writer.asks { s.scene.writer.asks = false; host.show_settings(.Accounts) }
 }

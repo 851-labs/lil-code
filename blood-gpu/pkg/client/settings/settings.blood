@@ -29,6 +29,10 @@ pub enum Msg {
     /// Whether the keyboard is somewhere on the page.
     Inside(bool)
     Tip(kit.TipMsg)
+    /// Keys of its own window: a section, the one after or before, and closing it.
+    Show(Section), Beside(bool), Close
+    /// The window opened, and its keyboard belongs there, or in the sidebar.
+    Opened(ui.Id)
 }
 
 /// So many numbers of glass and materials one uses, from `glass`.
@@ -48,6 +52,8 @@ pub struct Settings {
     accounts: client.accounts.Accounts
     inside: bool = false
     tips: kit.Tips = kit.Tips {}
+    /// Counts the connections that were changed here. The owner's other views show them too.
+    pub connected: u64 = 0
 }
 
 pub fn Settings.new(app: model.App, glass: u32) -> Settings {
@@ -59,6 +65,9 @@ priv fn sections() -> Vec<kit.navigation.Item> { [kit.navigation.Item { id: s.na
 
 pub fn Settings.section(s: Settings) -> Section { s.trail[s.at] }
 fn Settings.can_go(s: Settings, by: i32) -> bool { if by < 0 { s.at > 0 } else { s.at + 1 < s.trail.len() } }
+
+/// Takes on preferences that were changed elsewhere.
+pub fn Settings.prefer(mut s: Settings, to: Preferences) { s.preferences = to; s.list.still = !to.animations }
 
 /// Brings a section to the front, as a new place in the history.
 pub fn Settings.select(mut s: Settings, to: Section, app: model.App, now: u64) {
@@ -93,11 +102,21 @@ pub fn Settings.on(mut s: Settings, move msg: Msg, mut app: model.App, mut cmds:
         }
         .Go(by) => s.navigate(by, app, now)
         .Manage => s.select(.Accounts, app, now)
-        .Animations(on) => { s.preferences.animations = on; s.list.still = !on }
+        .Animations(on) => s.prefer(Preferences { animations: on, ..s.preferences })
         .Timestamps(on) => s.preferences.timestamps = on
-        .Accounts(m) => { let _ = cmds.scope(|move m: client.accounts.Msg| -> Msg { .Accounts(move m) }) { mut c => s.accounts.on(move m, mut app, mut c) } }
+        .Accounts(m) => {
+            let changed = cmds.scope(|move m: client.accounts.Msg| -> Msg { .Accounts(move m) }) { mut c => s.accounts.on(move m, mut app, mut c) }
+            if changed { s.connected += 1 }
+        }
         .Inside(on) => s.inside = on
         .Tip(m) => s.tips.on(move m, mut cmds) { move m => .Tip(move m) }
+        .Show(to) => s.select(to, app, now)
+        .Beside(next) => {
+            let i = SECTIONS.find_index({ to => to == was }) ?? 0
+            s.select(SECTIONS[(i + if next { 1 } else { SECTIONS.len - 1 }) % SECTIONS.len], app, now)
+        }
+        .Close => cmds.quit()
+        .Opened(id) => cmds.focus(if id.is_none() { s.list.focus_id() } else { id })
     }
     // The control with the keyboard went away with its page.
     if s.section() != was && s.inside {

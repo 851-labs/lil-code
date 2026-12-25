@@ -2,9 +2,14 @@
 /// sent plays its turn, with its approval or failure above the panel.
 namespace pixelbook.stress
 
-pub enum WriterMsg { Box(client.composer.Msg), Foot(kit.transcript.Msg) }
+/// `Settled` comes when the settings window changed the workspace.
+pub enum WriterMsg { Box(client.composer.Msg), Foot(kit.transcript.Msg), Settled }
 
-struct Writer { work: client.workspace.Workspace, box: client.composer.Composer, foot: Option<kit.transcript.State> = .None, shown: model.Phase = .Idle, glass: u32 }
+struct Writer {
+    work: client.workspace.Workspace, box: client.composer.Composer, foot: Option<kit.transcript.State> = .None, shown: model.Phase = .Idle, glass: u32
+    /// The person wants to see the accounts, which the story opens.
+    asks: bool = false
+}
 
 fn Writer.new(glass: u32) -> Writer {
     let work = client.workspace.Workspace.mock()
@@ -42,7 +47,11 @@ fn Writer.draw_over(s: Writer, p: kit.Palette, mut v: ui.View<WriterMsg>) {
 }
 fn Writer.on(mut s: Writer, move m: WriterMsg, mut c: ui.Cmds<WriterMsg>) {
     match move m {
-        .Box(m) => c.scope(|move m: client.composer.Msg| -> WriterMsg { .Box(move m) }) { mut c => let _ = s.box.on(move m, mut s.work, mut c) }
+        .Box(m) => {
+            let out = c.scope(|move m: client.composer.Msg| -> WriterMsg { .Box(move m) }) { mut c => s.box.on(move m, mut s.work, mut c) }
+            if out is .Accounts { s.asks = true }
+        }
+        .Settled => { s.work.refresh(); c.scope(|move m: client.composer.Msg| -> WriterMsg { .Box(move m) }) { mut c => s.box.sync(s.work.app, mut c) } }
         .Foot(m) => {
             let .Some(f) = s.foot else { return }
             let foot = f.clone()

@@ -40,6 +40,8 @@ pub struct Tools {
     finger: Option<(f32, f32)> = .None
     last_busy: u64 = 0
     settling: u64 = 0
+    /// The window beside the main one, for the steps that name it. The owner tells before every `turn`.
+    pub other: Option<Other> = .None
 
     /// The page being measured, or empty.
     bench: str = ""
@@ -51,6 +53,15 @@ pub struct Tools {
     began: u64 = 0
     ran_ns: u64 = 0
     cut_short: bool = false
+}
+
+/// A second window as a script sees it: its host, whether it moves, and where `Tools.seeks` is in it.
+@derive(Copy) pub struct Other { pub host: u64, pub moving: bool, pub at: Option<ui.Rect> }
+
+/// The name that the next step presses in the other window.
+pub fn Tools.seeks(k: Tools) -> str {
+    if !k.running || k.next >= k.steps.len() || !k.steps[k.next].side { return "" }
+    match k.steps[k.next].act { .Touch { label, .. } => label.clone(), _ => "" }
 }
 
 pub fn Tools.toggle_hud(mut k: Tools) {
@@ -109,14 +120,14 @@ priv fn rested(mut k: Tools, now: u64) -> bool {
 }
 
 /// Saves the window as the screen shows it, native panes included. The app's clock stands still.
-priv fn shoot(mut k: Tools, sh: ui.Window, name: str) needs { ui.WindowHost, ui.ProbeHost, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+priv fn shoot(mut k: Tools, host: u64, name: str) needs { ui.WindowHost, ui.ProbeHost, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let from = ui.ProbeHost.clock()
     // The frame that was just presented needs a moment to reach the screen.
     std.sys.Clock.sleep(std.time.millis(34))
     let path = "${k.folder}/$name.png"
     std.sys.Fs.make_dir_all(k.folder) catch { _ => {} }
     let c = std.sys.command("/usr/sbin/screencapture")
-    c.args = ["-x", "-o", "-l", "${ui.ProbeHost.window_number(sh.host_handle())}", path.clone()]
+    c.args = ["-x", "-o", "-l", "${ui.ProbeHost.window_number(host)}", path.clone()]
     // macOS updates a window that others cover only when somebody looks at it. The first capture gets
     // the frame before and makes it catch up, the second one gets this frame.
     for _ in 0..2 { try { let _ = std.sys.Process.run(c)? } catch { _ => say("replay: could not capture $path") } }
@@ -128,6 +139,8 @@ priv fn shoot(mut k: Tools, sh: ui.Window, name: str) needs { ui.WindowHost, ui.
     k.log.interrupt(ui.ProbeHost.count())
 }
 
+priv fn post(host: u64, kind: u32, mods: u32, a: i32, b: i32) needs { ui.WindowHost } { let _ = ui.WindowHost.post_event(host, kind.to_u64(), mods.to_u64(), a.to_i64(), b.to_i64()) }
+
 /// Sends every event that is due. Gives how many milliseconds the next one is away.
 priv fn play<Msg>(mut k: Tools, mut sh: ui.Window, w: ui.Scene<Msg>) -> u64 needs { ui.WindowHost, ui.ProbeHost, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let posted = false
@@ -135,19 +148,25 @@ priv fn play<Msg>(mut k: Tools, mut sh: ui.Window, w: ui.Scene<Msg>) -> u64 need
         let now = ui.ProbeHost.clock()
         let due = k.started + k.steps[k.next].at_ms * MS
         if now < due { return if posted { 0 } else { (due - now) / MS } }
+        let side = k.steps[k.next].side
+        // A window that an earlier step opened comes with the next turn.
+        if side && posted { return 0 }
+        if side && k.other is .None { say("replay: there is no window beside the main one"); k.next += 1; continue }
+        let host = if side && k.other is .Some(o) { o.host } else { sh.host_handle() }
         match k.steps[k.next].act {
-            .Event { kind, mods, a, b } => { let _ = sh.post_event(kind, mods, a, b); posted = true }
+            .Event { kind, mods, a, b } => { post(host, kind, mods, a, b); posted = true }
             .Touch { label, down } => {
                 if down {
                     // What earlier events change must be on screen before a name is looked up.
                     if posted { return 0 }
-                    k.finger = match w.place_named(label) { .Some(r) => .Some((r.x + r.w / 2.0, r.y + r.h / 2.0)), .None => .None }
+                    let place = if !side { w.place_named(label) } else if k.other is .Some(o) { o.at } else { Option<ui.Rect>.None }
+                    k.finger = match place { .Some(r) => .Some((r.x + r.w / 2.0, r.y + r.h / 2.0)), .None => .None }
                     if k.finger is .None { say("replay: nothing is called \"$label\"") }
                 }
                 if k.finger is .Some(at) {
                     let (x, y) = ((at.0 * 16.0).to_i32(), (at.1 * 16.0).to_i32())
-                    if down { let _ = sh.post_event(ui.engine.EV_MOVE, 0, x, y) }
-                    let _ = sh.post_event(if down { ui.engine.EV_DOWN } else { ui.engine.EV_UP }, 0, x, y)
+                    if down { post(host, ui.engine.EV_MOVE, 0, x, y) }
+                    post(host, if down { ui.engine.EV_DOWN } else { ui.engine.EV_UP }, 0, x, y)
                     posted = true
                 }
             }
@@ -160,7 +179,12 @@ priv fn play<Msg>(mut k: Tools, mut sh: ui.Window, w: ui.Scene<Msg>) -> u64 need
             .Shot { name } => {
                 if posted { return 0 }
                 let file = name.clone()
-                shoot(mut k, sh, file)
+                shoot(mut k, host, file)
+            }
+            .Size { w, h } => {
+                ui.WindowHost.set_logical_size(host, w, h)
+                post(host, ui.engine.EV_RESIZE, 0, w.to_i32() * 16, h.to_i32() * 16)
+                posted = true
             }
             .Quit => { let _ = sh.post_event(ui.engine.EV_QUIT, 0, 0, 0); posted = true }
         }
@@ -214,7 +238,7 @@ pub fn turn<Msg>(mut k: Tools, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Tu
     }
     if !k.hud && !k.running { return (false, sleep) }
     let now = ui.ProbeHost.clock()
-    if t.seq != 0 || t.moving || w.wants_frame_now() { k.last_busy = now }
+    if t.seq != 0 || t.moving || w.wants_frame_now() || k.other is .Some(o) && o.moving { k.last_busy = now }
     if k.log.cap == 0 && k.log.samples.is_empty() {
         k.log.refresh_ms = 1000.0 / ui.ProbeHost.refresh_hz(sh.host_handle()).to_f64()
         if k.bench.len == 0 { k.log.cap = kit.HUD_FRAMES }

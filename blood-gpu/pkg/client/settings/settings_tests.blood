@@ -85,3 +85,78 @@ test "every section names its shortcuts" {
     assert GROUPS.len == 7
     for g in 0..7u64 { assert !shortcuts(g).is_empty() }
 }
+
+fn Room.make() -> Room { let app = model.App.sample(model.MockClient {}); Room { settings: Settings.new(app, 1), app } }
+fn press(mut r: Room, mut w: ui.Scene<Msg>, key: ui.KeyIn, mods: ui.Mods) -> Section {
+    w.input_with(mut r, .Key { key, mods }, room, answer)
+    let _ = w.step_with(r, mut ui.FakeShell {}, ui.OutlineText {}, room)
+    r.settings.section()
+}
+
+test "a window of its own has keys for the sections, the history and closing" {
+    let (r, w) = (Room.make(), ui.Scene.new<Msg>(900.0, 612.0))
+    let _ = w.step_with(r, mut ui.FakeShell {}, ui.OutlineText {}, room)
+    let (cmd, ctrl) = (ui.Mods { cmd: true }, ui.Mods { ctrl: true })
+    assert press(mut r, mut w, .Char { ch: '2' }, cmd) == Section.Accounts
+    assert press(mut r, mut w, .Char { ch: '3' }, cmd) == Section.Shortcuts
+    assert press(mut r, mut w, .Tab, ctrl) == Section.General
+    assert press(mut r, mut w, .Tab, ui.Mods { ctrl: true, shift: true }) == Section.Shortcuts
+    assert press(mut r, mut w, .Char { ch: '[' }, cmd) == Section.General
+    assert press(mut r, mut w, .Char { ch: ']' }, cmd) == Section.Shortcuts
+    assert press(mut r, mut w, .Char { ch: '1' }, cmd) == Section.General
+    assert !w.quit
+    let _ = press(mut r, mut w, .Escape, ui.Mods {})
+    assert w.quit
+}
+
+/// A presenter whose window has no screen.
+fn presented(app: model.App, preferences: Preferences) -> Presenter needs { ui.WindowHost } {
+    let s = Presenter.new(app, preferences)
+    s.lend()
+    s
+}
+fn Presenter.lend(mut s: Presenter) needs { ui.WindowHost } { s.window = .Some(ui.SideWindow.over(ui.Window.open(900.0, 612.0, "Settings", .Light, .Headless {}), 900.0, 612.0)) }
+fn Presenter.click(s: Presenter, x: i32, y: i32) needs { ui.WindowHost } {
+    if s.window is .Some(w) { for kind in [ui.engine.EV_DOWN, ui.engine.EV_UP] { assert w.sh.post_event(kind, 0, x * 16, y * 16) } }
+}
+
+test "changes go both ways between the window and its owner" {
+    provide { ui.WindowHost } {
+        let app = model.App.sample(model.MockClient {})
+        let on = Preferences {}
+        let s = presented(app, on)
+        assert !s.turn(mut app, 0, on, .Light).any()
+        // The switch for timestamps.
+        s.click(848, 155)
+        assert s.turn(mut app, 0, on, .Light) == News { preferences: true }
+        let off = s.settings.preferences
+        assert !off.timestamps && off.animations
+        assert !s.turn(mut app, 1, off, .Light).any()
+        // The owner turns them on again.
+        assert !s.turn(mut app, 1, on, .Light).any() && s.settings.preferences == on
+
+        s.settings.select(.Accounts, app, 0)
+        let was = app.accounts[0].connected.len()
+        let _ = s.turn(mut app, 2, on, .Light)
+        s.click(820, 146)
+        assert s.turn(mut app, 2, on, .Light) == News { connections: true }
+        assert app.accounts[0].connected.len() == was - 1
+        s.close()
+    }
+}
+test "a closed window leaves the history for the next one" {
+    provide { ui.WindowHost } {
+        let app = model.App.sample(model.MockClient {})
+        let s = presented(app, Preferences {})
+        s.settings.select(.Accounts, app, 0)
+        let _ = s.turn(mut app, 0, Preferences {}, .Light)
+        if s.window is .Some(w) { assert w.sh.post_event(ui.engine.EV_KEY, 0, 27, 0) }
+        let _ = s.turn(mut app, 0, Preferences {}, .Light)
+        assert !s.is_open() && s.wait_ms(700) == 700
+        assert !s.turn(mut app, 5, Preferences {}, .Light).any()
+        s.lend()
+        let _ = s.turn(mut app, 5, Preferences {}, .Light)
+        assert s.is_open() && s.settings.section() == Section.Accounts && s.settings.can_go(-1)
+        s.close()
+    }
+}

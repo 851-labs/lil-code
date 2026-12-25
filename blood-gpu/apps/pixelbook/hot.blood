@@ -25,6 +25,7 @@ struct Kept {
 fn leave(move sh: ui.Window, move s: State) -> u64 needs { ui.WindowHost } {
     let sh = move sh
     let s = move s
+    s.desks.close()
     if !s.tools.reload {
         sh.close()
         return 0

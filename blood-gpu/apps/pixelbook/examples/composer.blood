@@ -79,7 +79,10 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     match move m {
-        .Session(m) => { let _ = c.scope(|move m: pixelbook.session.Msg| -> Msg { .Session(move m) }) { mut c => pixelbook.session.on(mut s.session, move m, mut c, mut host) } }
+        .Session(m) => {
+            let out = c.scope(|move m: pixelbook.session.Msg| -> Msg { .Session(move m) }) { mut c => pixelbook.session.on(mut s.session, move m, mut c, mut host) }
+            if out is .Accounts { host.show_settings(.Accounts) }
+        }
         .Press(stops, m) => match move m {
             .Press => host.report(if stops { "Stop" } else { "Send" })
             .Tip(m) => s.tips.on(move m, mut c) { move m => .Press(false, .Tip(move m)) }

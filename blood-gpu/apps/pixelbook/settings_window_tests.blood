@@ -1,0 +1,32 @@
+/// Which examples ask for their settings window, and what they do with its answer.
+namespace pixelbook
+
+fn tell(move live: Live, move m: LiveMsg) -> (Live, Host) {
+    let host = Host {}
+    let c = ui.Cmds.new<LiveMsg>()
+    let live = live.after(move m, mut c, mut host)
+    (move live, move host)
+}
+
+test "the palette's commands open Settings, at General or at Accounts" {
+    let (live, a) = tell(Live.start("panels", 0), .Panels(.Window(.Settings(false))))
+    assert a.settings == .Some(client.settings.Section.General)
+    let (_, b) = tell(move live, .Panels(.Window(.Settings(true))))
+    assert b.settings == .Some(client.settings.Section.Accounts)
+}
+test "a window takes over what was changed in Settings" {
+    let (live, _) = tell(Live.start("panels", 0), .Panels(.Settled(client.settings.Preferences { animations: false, timestamps: false })))
+    let .Panels(s) = move live else { assert false; return }
+    assert s.window.preferences() == client.settings.Preferences { animations: false, timestamps: false }
+    assert s.window.work.changes > 0
+    assert !pixelbook.examples.panels.start(2).window.preferences().animations
+}
+test "an example has one desk, and a new turn gets a new one" {
+    let d = SettingsDesks {}
+    d.ask(1, 0, 0, .General)
+    d.ask(1, 0, 0, .Accounts)
+    assert d.all.len() == 1 && d.all[0].wanted == .Some(client.settings.Section.Accounts)
+    d.ask(1, 0, 1, .General)
+    d.ask(1, 2, 0, .General)
+    assert d.all.len() == 3
+}

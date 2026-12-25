@@ -5,6 +5,7 @@
 - Switch providers in Accounts while Lil Code checks for tools on your Mac.
 - Start a prototype of the Mac app that draws its content with Metal, in the `blood-gpu` folder. It isn’t part of the release.
 - Add Miso UI, a window in the Metal prototype with every control of the UI kit on one page.
+- Open Settings in its own window from the examples of the Metal prototype’s gallery.
 
 ## [0.2.0](https://github.com/851-labs/lil-code/releases/tag/v0.2.0) · 2026-12-24
 

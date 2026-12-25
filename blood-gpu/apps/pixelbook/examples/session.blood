@@ -2,7 +2,8 @@
 /// failed, the end of that turn.
 namespace pixelbook.session
 
-pub enum Msg { Compose(client.composer.Msg), Foot(kit.transcript.Msg) }
+/// `Settled` comes when the settings window changed the workspace.
+pub enum Msg { Compose(client.composer.Msg), Foot(kit.transcript.Msg), Settled }
 
 /// What the page has to do about a message.
 @derive(Copy, Eq) pub enum Out { Nothing, Accounts }
@@ -51,6 +52,7 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
     let said = s.work.said
     let out = match move m {
         .Compose(m) => c.scope(|move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut c => s.composer.on(move m, mut s.work, mut c) }
+        .Settled => { s.work.refresh(); c.scope(|move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut c => s.composer.sync(s.work.app, mut c) }; client.composer.Out.Nothing }
         .Foot(m) => {
             if s.foot is .None { return .Nothing }
             let ask: Option<kit.transcript.Ask> = .None

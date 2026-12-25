@@ -53,3 +53,11 @@ test "a line that makes no sense is named" {
     assert wrong_line("0 glide 0 0 9 9 -1") == 1
     assert steps(replay.script.EVERY_PAGE).len() > 100
 }
+
+test "a step can be for the window beside the main one" {
+    let s = steps("1 side press Accounts\n2 size 800 600\n3 side size 700 500")
+    assert s[0].side && s[0].act == replay.script.Act.Touch { label: "Accounts", down: true } && s[0].at_ms == 1000
+    assert s[1].side && !s[2].side && s[2].act == replay.script.Act.Size { w: 800, h: 600 }
+    assert s[3].side && s[3].at_ms == 3000
+    assert wrong_line("0 side") == 1 && wrong_line("0 side quit") == 1 && wrong_line("0 side side press A") == 1 && wrong_line("0 size 2 2") == 1
+}

@@ -1,0 +1,87 @@
+/// The settings windows that examples open. Each example has one of its own, on its workspace. It closes
+/// when the example starts over or its page goes away.
+namespace pixelbook
+
+/// The settings of one running example, kept while its window is closed.
+struct SettingsDesk { page: u64, section: u64, turn: u64, wanted: Option<client.settings.Section>, presenter: Option<client.settings.Presenter> = .None }
+
+struct SettingsDesks { all: Vec<SettingsDesk> = [] }
+
+/// Has the example's window open at `to` after this frame.
+fn SettingsDesks.ask(mut d: SettingsDesks, page: u64, section: u64, turn: u64, to: client.settings.Section) {
+    if d.all.find_index({ k => k.page == page && k.section == section && k.turn == turn }) is .Some(i) { d.all[i].wanted = .Some(to) }
+    else { d.all.push(SettingsDesk { page, section, turn, wanted: .Some(to) }) }
+}
+fn SettingsDesks.wait_ms(d: SettingsDesks, wait: u64) -> u64 needs { ui.WindowHost } {
+    let least = wait
+    for k in d.all { if k.presenter is .Some(p) { least = p.wait_ms(least) } }
+    least
+}
+/// The first open window, for a replay that looks for `name` in it.
+fn SettingsDesks.other(d: SettingsDesks, name: str) -> Option<replay.tools.Other> {
+    for k in d.all { if k.presenter is .Some(p) && p.window is .Some(w) { return .Some(replay.tools.Other { host: w.sh.host_handle(), moving: w.is_moving(), at: if name == "" { .None } else { w.scene.place_named(name) } }) } }
+    .None
+}
+/// Closes every window, before the gallery goes.
+fn SettingsDesks.close(mut d: SettingsDesks) needs { ui.WindowHost } {
+    for k in move std.mem.replace(mut d.all, []) { if move k.presenter is .Some(p) { let p = move p; p.close() } }
+}
+
+/// Runs the settings windows for one turn. Gives what the example has to hear about it.
+fn State.settings_turn(mut s: State) -> Option<Msg> needs { ui.WindowHost } {
+    if s.desks.all.is_empty() { return .None }
+    let news: Option<Msg> = .None
+    let kept: Vec<SettingsDesk> = []
+    for k in move std.mem.replace(mut s.desks.all, []) {
+        let k = move k
+        let i = k.section
+        if k.page != s.page.id || i >= s.page.sections.len() || s.page.sections[i].turn != k.turn {
+            if move k.presenter is .Some(p) { let p = move p; p.close() }
+            continue
+        }
+        // One message at a time. The next frame comes at once for the others.
+        if news is .None {
+            let was = std.mem.replace(mut s.page.sections[i].live, .Away)
+            let (live, told) = was.settle(mut k, s.look)
+            s.page.sections[i].live = move live
+            if move told is .Some(m) { news = .Some(.Section(k.page, i, .Live(k.turn, move m))) }
+        }
+        kept.push(move k)
+    }
+    s.desks.all = move kept
+    news
+}
+
+/// Opens the window if the example asked for it, and answers its events. `app` belongs to the example.
+fn SettingsDesk.run(mut k: SettingsDesk, mut work: client.workspace.Workspace, preferences: Option<client.settings.Preferences>, look: ui.Appearance) -> client.settings.News needs { ui.WindowHost } {
+    let p = move std.mem.replace(mut k.presenter, .None) ?? client.settings.Presenter.new(work.app, preferences ?? client.settings.Preferences {})
+    if k.wanted is .Some(to) { p.open(.Some(to), work.app, look); k.wanted = .None }
+    // Without a window around it, an example has preferences that nothing else shows.
+    let now = preferences ?? p.settings.preferences
+    let news = p.turn(mut work.app, work.changes, now, look)
+    k.presenter = .Some(move p)
+    news
+}
+
+/// The examples that open Settings, and what each of them does when something changes there.
+fn Live.settle(move l: Live, mut k: SettingsDesk, look: ui.Appearance) -> (Live, Option<LiveMsg>) needs { ui.WindowHost } {
+    match move l {
+        .Panels(s) => {
+            let s = move s
+            let news = k.run(mut s.window.work, .Some(s.window.preferences()), look)
+            let to = if k.presenter is .Some(p) { p.settings.preferences } else { s.window.preferences() }
+            (.Panels(move s), if news.any() { .Some(.Panels(.Settled(to))) } else { .None })
+        }
+        .Composer(s) => {
+            let s = move s
+            let news = k.run(mut s.session.work, .None, look)
+            (.Composer(move s), if news.connections { .Some(.Composer(.Session(.Settled))) } else { .None })
+        }
+        .TranscriptStress(s) => {
+            let s = move s
+            let news = k.run(mut s.scene.writer.work, .None, look)
+            (.TranscriptStress(move s), if news.connections { .Some(.TranscriptStress(.Scene(.Writer(.Settled)))) } else { .None })
+        }
+        other => (move other, .None)
+    }
+}
