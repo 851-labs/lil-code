@@ -25,7 +25,8 @@ fn draw_panel(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, shown: Shown
         tip(mut v, g, "name", title)
         v.end(move over)
     }
-    symbol_at(mut v, "icon", "chevron.left.forwardslash.chevron.right", x + 20.0, top + 15.0, 18.0, kit.BODY, g.p.tone(0.85))
+    // In a box of 28 points, so that it isn’t scaled down to fit.
+    symbol_at(mut v, "icon", "chevron.left.forwardslash.chevron.right", x + 16.12, top + 11.12, 25.76, 10.75, g.p.tone(0.85))
     icon_button(mut v, g, "wrap", if panel.wrapped { "Scroll long lines" } else { "Wrap lines" }, "arrow.turn.down.left", x + w - 76.0, top + 10.0, 28.0, if panel.wrapped { g.p.accent } else { g.p.tone(0.85) }, false, .Wrap { code: panel.key, from: plan.anchor() })
     let done = s.copied == panel.key
     icon_button(mut v, g, "copy", if done { "Copied" } else { "Copy code" }, if done { "checkmark" } else { "doc.on.doc" }, x + w - 39.0, top + 10.0, 28.0, g.p.tone(0.85), false, .CopyCode { row: shown.row, block: panel.block, button: panel.key })
