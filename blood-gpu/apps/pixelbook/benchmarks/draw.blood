@@ -1,32 +1,36 @@
 /// Puts the controls of the Benchmarks page where Swift has them.
 namespace pixelbook.benchmarks
 
-priv fn words(
-    mut v: ui.View<Msg>, key: str, text: str, x: f32, y: f32, w: f32, color: ui.Color, size: f32 = 12.0,
-    face: u8 = ui.FACE_REGULAR
-) {
-    pixelbook.label(
-        mut v, key, text, x + pixelbook.LABEL_PAD, y, w - pixelbook.LABEL_PAD * 2.0, ui.Font.sized(size, face), color
-    )
+/// A line of small print whose box starts at `x`, `y`.
+priv fn words(mut v: ui.View<Msg>, key: str, text: str, x: f32, y: f32, w: f32, color: ui.Color) {
+    let font = ui.Font.sized(12.0, ui.FACE_REGULAR)
+    pixelbook.label(mut v, key, text, x + pixelbook.LABEL_PAD, y, w - pixelbook.LABEL_PAD * 2.0, font, color)
 }
-priv fn push(
-    mut v: ui.View<Msg>, s: Page, key: str, title: str, x: f32, y: f32, w: f32, on: bool, p: kit.Palette, tip: str,
-    move msg: Msg, role: kit.Role = .Plain
-) {
+
+/// A button of the page. `tip` says more than its title, if it isn't empty.
+priv struct Push {
+    title: str
+    x: f32
+    y: f32 = 0.0
+    w: f32
+    use: kit.Use = kit.Use {}
+    tip: str = ""
+    role: kit.Role = .Plain
+}
+priv fn push(mut v: ui.View<Msg>, tips: kit.Tips, key: str, b: Push, p: kit.Palette, move msg: Msg) {
     let id = kit.touch_id(v.scope_id().child(key).child("at").child("button"))
-    kit.place(mut v, key, ui.Rect.new(x, y, w, 28.0)) { mut v =>
-        kit.button(
-            mut v, "button", title, kit.Button { role, size: .Large, w, use: kit.Use { enabled: on } }, p, move msg
-        )
+    kit.place(mut v, key, ui.Rect.new(b.x, b.y, b.w, 28.0)) { mut v =>
+        let look = kit.Button { role: b.role, size: .Large, w: b.w, use: b.use }
+        kit.button(mut v, "button", b.title, look, p, move msg)
     }
-    if tip != "" { kit.tip_for(mut v, id, s.tips, tip) { move m => .Tip(move m) } }
+    if b.tip != "" { kit.tip_for(mut v, id, tips, b.tip) { move m => .Tip(move m) } }
 }
-priv fn choice(
-    mut v: ui.View<Msg>, key: str, name: str, value: str, x: f32, y: f32, w: f32, on: bool, p: kit.Palette,
-    move msg: Msg
-) {
-    kit.place(mut v, key, ui.Rect.new(x, y, w, 24.0)) { mut v =>
-        kit.popup(mut v, "popup", name, value, kit.Popup { w, use: kit.Use { enabled: on } }, p, move msg)
+
+/// A popup button of the page, called `name`.
+priv struct Choice { name: str, value: str, x: f32, y: f32, w: f32, use: kit.Use = kit.Use {} }
+priv fn choice(mut v: ui.View<Msg>, key: str, c: Choice, p: kit.Palette, move msg: Msg) {
+    kit.place(mut v, key, ui.Rect.new(c.x, c.y, c.w, 24.0)) { mut v =>
+        kit.popup(mut v, "popup", c.name, c.value, kit.Popup { w: c.w, use: c.use }, p, move msg)
     }
 }
 
@@ -37,6 +41,7 @@ pub fn Page.draw(s: Page, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
     let c = s.selected()
     let kind = s.mode.kind()
     let idle = !s.going
+    let free = kit.Use { enabled: idle }
     let detail = if run is .Some(r) {
         if s.more { r.summary(c, kind) } else { r.overview(c, kind) }
     } else {
@@ -45,16 +50,19 @@ pub fn Page.draw(s: Page, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
     let modes = std.f32.min(152.0, w - 272.0)
     v.col("page", ui.Box { w: .Fixed(w) }) { mut v =>
         let top = v.open_stack("top", ui.Box { w: .Fixed(w), h: .Fixed(tall + 106.0) })
-        choice(mut v, "modes", "Run type", s.mode.title(), 0.0, 2.0, modes, idle, p, .AskMode)
-        push(mut v, s, "run", if idle { "Run" } else { "Stop" }, modes + 6.0, 0.0, 66.0, true, p, "", .Start, .Primary)
-        push(
-            mut v, s, "replay", "Replay row", modes + 77.0, 0.0, 98.0, idle, p,
-            "Run the selected case in a new process.", .Replay
-        )
-        push(
-            mut v, s, "compare", "Compare…", w - 94.0, 0.0, 94.0, idle, p,
-            "Alternate this build with another trusted local copy of Pixelbook.", .Compare
-        )
+        let types = Choice { name: "Run type", value: s.mode.title().clone(), x: 0.0, y: 2.0, w: modes, use: free }
+        choice(mut v, "modes", types, p, .AskMode)
+        let start = Push { title: if idle { "Run" } else { "Stop" }, x: modes + 6.0, w: 66.0, role: .Primary }
+        push(mut v, s.tips, "run", start, p, .Start)
+        let replay = Push {
+            title: "Replay row", x: modes + 77.0, w: 98.0, use: free, tip: "Run the selected case in a new process."
+        }
+        push(mut v, s.tips, "replay", replay, p, .Replay)
+        let compare = Push {
+            title: "Compare…", x: w - 94.0, w: 94.0, use: free
+            tip: "Alternate this build with another trusted local copy of Pixelbook."
+        }
+        push(mut v, s.tips, "compare", compare, p, .Compare)
         words(mut v, "progress", s.line, 2.0, 35.0, w - 4.0, p.secondary)
         kit.tip_for(mut v, v.scope_id().child("progress").child("at"), s.tips, s.line) { move m => .Tip(move m) }
         kit.place(mut v, "table", ui.Rect.new(0.0, 64.0, w, tall)) { mut v =>
@@ -63,7 +71,9 @@ pub fn Page.draw(s: Page, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
             }
         }
         let y = 64.0 + tall + 18.0
-        words(mut v, "selection", c.title(), 2.0, y, w - 110.0, p.label, 14.0, ui.FACE_SEMIBOLD)
+        let pad = pixelbook.LABEL_PAD
+        let bold = ui.Font.sized(14.0, ui.FACE_SEMIBOLD)
+        pixelbook.label(mut v, "selection", c.title(), 2.0 + pad, y, w - 110.0 - pad * 2.0, bold, p.label)
         if run is .Some(r) && c.moves() && kind is .Primary && !r.samples(c, kind).is_empty() {
             let title = if s.more { "Less detail" } else { "More details" }
             kit.place(mut v, "more", ui.Rect.new(w - 100.0, y, 100.0, 20.0)) { mut v => more(mut v, title, p) }
@@ -79,7 +89,8 @@ pub fn Page.draw(s: Page, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
         let foot = v.open_stack("foot", ui.Box { w: .Fixed(w), h: .Fixed(118.0) })
         let shown = ""
         for (title, key) in s.mode.metrics() { if key == s.metric { shown = title.clone() } }
-        choice(mut v, "metric", "History metric", shown, 0.0, 10.0, 148.0, true, p, .AskMetric)
+        let metric = Choice { name: "History metric", value: shown, x: 0.0, y: 10.0, w: 148.0 }
+        choice(mut v, "metric", metric, p, .AskMetric)
         let trend = if run is .Some(r) {
             r.timeline(s.metric, c, kind, s.runs, s.pinned())
         } else {
@@ -89,16 +100,24 @@ pub fn Page.draw(s: Page, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
         kit.tip_for(mut v, v.scope_id().child("trend").child("at"), s.tips, trend) { move m => .Tip(move m) }
         let rule = ui.Style { bg: .Some(p.separator) }
         kit.place_styled(mut v, "rule", ui.Rect.new(0.0, 49.0, w, 1.0), rule) { mut _v => }
-        choice(mut v, "saved", "Past runs", s.saved(), 0.0, 64.0, w - 173.0, idle && !s.runs.is_empty(), p, .AskRun)
+        let saved = Choice {
+            name: "Past runs", value: s.saved(), x: 0.0, y: 64.0, w: w - 173.0
+            use: kit.Use { enabled: idle && !s.runs.is_empty() }
+        }
+        choice(mut v, "saved", saved, p, .AskRun)
         let (whole, held): (bool, bool) = match run {
             .Some(r) => (r.complete, r.id == s.pinned())
             .None => (false, false)
         }
-        push(
-            mut v, s, "pin", if held { "Unpin" } else { "Pin" }, w - 167.0, 62.0, 67.0, idle && whole, p,
-            "Use this run as the reference for this run type.", .Pin
-        )
-        push(mut v, s, "show", "Show files", w - 96.0, 62.0, 96.0, run is .Some(_), p, "", .Show)
+        let pin = Push {
+            title: if held { "Unpin" } else { "Pin" }, x: w - 167.0, y: 62.0, w: 67.0
+            use: kit.Use { enabled: idle && whole }, tip: "Use this run as the reference for this run type."
+        }
+        push(mut v, s.tips, "pin", pin, p, .Pin)
+        let show = Push {
+            title: "Show files", x: w - 96.0, y: 62.0, w: 96.0, use: kit.Use { enabled: run is .Some(_) }
+        }
+        push(mut v, s.tips, "show", show, p, .Show)
         let machine = if run is .Some(r) {
             let build = if r.machine.debug { "Debug" } else { "Release" }
             "${r.machine.hardware} · ${r.machine.hz} Hz · $build · ${r.machine.system}"

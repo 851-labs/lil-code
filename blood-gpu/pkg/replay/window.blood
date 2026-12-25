@@ -3,7 +3,9 @@ namespace replay.window
 
 const LEAST: ui.Size = ui.Size { w: 820.0, h: 550.0 }
 pub const CHROME: ui.SurfaceMode = .Standard { unified_toolbar: true, min_w_pt: 820.0, min_h_pt: 550.0 }
-const CHROME_HIDDEN: ui.SurfaceMode = .Standard { start_hidden: true, unified_toolbar: true, min_w_pt: 820.0, min_h_pt: 550.0 }
+const CHROME_HIDDEN: ui.SurfaceMode = .Standard {
+    start_hidden: true, unified_toolbar: true, min_w_pt: 820.0, min_h_pt: 550.0
+}
 /// What a window leaves free of the display.
 const AROUND: ui.Size = ui.Size { w: 64.0, h: 60.0 }
 

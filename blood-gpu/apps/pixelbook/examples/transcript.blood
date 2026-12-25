@@ -30,10 +30,14 @@ pub enum Msg {
 pub struct State { variant: u64, text: client.transcript.State }
 
 pub fn start(variant: u64) -> State {
-    let c = if variant < 4 { pixelbook.samples.walk() } else if variant == 4 { pixelbook.samples.studies() } else { pixelbook.samples.live() }
-    let assets = kit.transcript.Assets {
-        files: if variant < 4 { pixelbook.samples.trail_notes() } else if variant == 4 { Map.new() } else { pixelbook.samples.sources() }
+    let (c, files) = if variant < 4 {
+        (pixelbook.samples.walk(), pixelbook.samples.trail_notes())
+    } else if variant == 4 {
+        (pixelbook.samples.studies(), Map<str, str>.new())
+    } else {
+        (pixelbook.samples.live(), pixelbook.samples.sources())
     }
+    let assets = kit.transcript.Assets { files }
     if variant >= 4 {
         for i in if variant == 4 { kit.images.sample_landscapes() } else { kit.images.sample_windows() } {
             assets.pictures.insert(i.source.clone())

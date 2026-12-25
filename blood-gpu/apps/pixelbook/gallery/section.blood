@@ -36,20 +36,29 @@ fn live_id(section: ui.Id, wide: bool) -> ui.Id {
 }
 
 /// A round button on the page.
-fn circle<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, symbol: kit.Symbol, p: kit.Palette, move msg: Msg) {
+fn circle<Msg: std.Clone>(
+    mut v: ui.View<Msg>, key: str, label: str, symbol: kit.Symbol, p: kit.Palette, move msg: Msg
+) {
     kit.icon_button(mut v, key, label, symbol, kit.IconButton { side: 34.0, size: 13.0 }, p, move msg)
 }
 fn reset_button(title: str, p: kit.Palette, mut v: ui.View<SectionMsg>) {
     circle(mut v, "button", if title == "" { RESET_TIP } else { "Reset $title" }, .ArrowCounterclockwise, p, .Reset)
 }
 
-/// Draws the section `w` wide in the open column. `available` is the height the window has for it.
-/// `bare` leaves out the title and the reset button, for a page that has them elsewhere. `glass` is an id for the
-/// pane under the button at the code.
-fn Section.draw(
-    s: Section, name: str, style: Style, w: f32, available: f32, bare: bool, glass: u32, p: kit.Palette,
-    mut v: ui.View<SectionMsg>
-) {
+/// The room a section gets on its page.
+struct Room {
+    style: Style
+    w: f32
+    /// The height the window has for it.
+    available: f32
+    /// Leaves out the title and the reset button, for a page that has them elsewhere.
+    bare: bool = false
+    /// The number of the glass under the button at the code.
+    glass: u32
+}
+/// Draws the section in the open column.
+fn Section.draw(s: Section, name: str, room: Room, p: kit.Palette, mut v: ui.View<SectionMsg>) {
+    let Room { style, w, available, bare, glass } = room
     let e = s.live.example()
     let title = if bare || name == "Default" { "" } else { name.clone() }
     let own = e.resettable && s.code is .None && title != ""

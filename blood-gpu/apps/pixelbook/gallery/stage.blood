@@ -47,10 +47,10 @@ fn Page.draw(g: Page, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
                 let least = if n > 1 && i + 1 == n { view - HEADING_INSET } else { 0.0 }
                 v.col("section $i", ui.Box { min_h: least, align: .Center }) { mut v =>
                     v.scope("own", |move m: SectionMsg| -> Msg { .Section(id, i, move m) }) { mut v =>
-                        g.sections[i].draw(
-                            g.story.variants[if bare { 0 } else { i }], g.story.style, column, available, bare,
-                            GLASS + 10 + i.to_u32(), p, mut v
-                        )
+                        let room = Room {
+                            style: g.story.style, w: column, available, bare, glass: GLASS + 10 + i.to_u32()
+                        }
+                        g.sections[i].draw(g.story.variants[if bare { 0 } else { i }], room, p, mut v)
                     }
                     if i + 1 == n { v.rect("end", ui.Box { h: .Fixed(if bare { 14.0 } else { 51.0 }) }) }
                 }
