@@ -7,13 +7,13 @@ const TITLE: f32 = 15.5
 const ACTIONS: f32 = 66.0
 
 /// The hairline of a pane, with room around it to take hold of. A press from the keyboard or VoiceOver
-/// opens or closes the pane.
-fn divider(key: str, name: str, pane: Pane, x: f32, width: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+/// opens or closes the pane. It starts at `top`: a title bar moves the window and can't be a grip too.
+fn divider(key: str, name: str, pane: Pane, top: f32, x: f32, width: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     if width < 0.5 { return }
     let shown = ui.clamp01(width / 12.0)
     let dir: f32 = if pane is .Side { 1.0 } else { -1.0 }
     put(mut v, "$key line", ui.Rect.new(if pane is .Side { x - 1.0 } else { x }, 0.0, 1.0, h), ui.Style { bg: .Some(if p.dark { p.ink(0.09) } else { p.separator }), opacity: shown }) { mut v => }
-    put(mut v, key, ui.Rect.new(x - 4.0, BAR, 8.0, h - BAR), ui.Style {}) { mut v =>
+    put(mut v, key, ui.Rect.new(x - 4.0, top, 8.0, h - top), ui.Style {}) { mut v =>
         let grip = v.scope_id().child("grip")
         if v.is_hovered(grip) || v.is_held(grip) { v.pointer(.ResizeEW) }
         v.button_box("grip", name, .Fill, .Fill, v.style(ui.Style { color: .Some(ui.Color.clear()), bg: .Some(ui.Color.clear()) }), .Toggle(pane))
@@ -33,7 +33,7 @@ fn edge(w: f32, shade: bool, p: kit.Palette, mut v: ui.View<Msg>) {
     put(mut v, "edge", ui.Rect.new(0.0, BAR, w, 0.5), ui.Style { bg: .Some(if p.dark { p.ink(0.07) } else { p.separator }), blocks_input: false }) { mut v => }
 }
 
-fn Window.toolbar(s: Window, p: kit.Palette, a: Spots, beside: bool, reviews: bool, mut v: ui.View<Msg>) {
+fn Window.toolbar(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
     let y = BAR / 2.0 - 18.0
     let actions = std.num.max<f32>(140.0, a.side - 8.0 - ACTIONS)
     let from = std.num.max<f32>(a.side + 14.0, actions + ACTIONS + 12.0) + 2.0
@@ -41,15 +41,16 @@ fn Window.toolbar(s: Window, p: kit.Palette, a: Spots, beside: bool, reviews: bo
     s.titles(p, from, end, mut v)
     if a.info > 76.0 { label("changes", "Changes", a.w - a.info + 18.0, TITLE, a.info - 76.0, ui.Font.sized(14.0, ui.FACE_SEMIBOLD), p.label, mut v) }
     if s.lights { for i in 0..3u64 { put(mut v, "light $i", ui.Rect.new(19.0 + 23.0 * i.to_f32(), 19.0, 14.0, 14.0), ui.Style { corners: .Circle, bg: .Some(p.fill), border_w: 0.5, border: .Some(p.ink(0.12)), blocks_input: false }) { mut v => } } }
-    round("sidebar", s.glass + 1, if beside { "Hide sidebar" } else { "Show sidebar" }, "sidebar.left", ui.Rect.new(96.0, y, 36.0, 36.0), p, .Toggle(.Side), mut v)
+    round("sidebar", s.glass + 1, "Toggle sidebar  ⌃⌘S", "sidebar.left", ui.Rect.new(96.0, y, 36.0, 36.0), p, .Toggle(.Side), mut v)
     put(mut v, "actions", ui.Rect.new(actions, y, ACTIONS, 36.0), ui.Style {}) { mut v =>
         v.glass_panel("glass", s.glass + 2, ui.Box { w: .Fixed(ACTIONS), h: .Fixed(36.0) }, 18.0) { mut v => v.stack("buttons", ui.Box { h: .Fill }) { mut v =>
-            put(mut v, "find", ui.Rect.new(2.0, 2.0, 32.0, 32.0), ui.Style {}) { mut v => kit.icon_button(mut v, "press", "Open command palette", "magnifyingglass", kit.IconButton { role: .Ghost, side: 32.0, size: 16.0, menu: true }, p, .Commands) }
-            put(mut v, "new", ui.Rect.new(32.0, 2.0, 32.0, 32.0), ui.Style {}) { mut v => kit.icon_button(mut v, "press", "New thread", "square.and.pencil", kit.IconButton { role: .Ghost, side: 32.0, size: 16.0 }, p, .New) }
+            put(mut v, "find", ui.Rect.new(2.0, 2.0, 32.0, 32.0), ui.Style {}) { mut v => kit.icon_button(mut v, "press", "Open command palette  ⌘K", "magnifyingglass", kit.IconButton { role: .Ghost, side: 32.0, size: 16.0, menu: true }, p, .Commands) }
+            put(mut v, "new", ui.Rect.new(32.0, 2.0, 32.0, 32.0), ui.Style {}) { mut v => kit.icon_button(mut v, "press", "New thread  ⌘N", "square.and.pencil", kit.IconButton { role: .Ghost, side: 32.0, size: 16.0 }, p, .New) }
         } }
     }
+    v.describe_name("Thread actions")
     // A new conversation has no changes to show.
-    if !s.is_fresh() { round("inspector", s.glass + 3, if reviews { "Hide inspector" } else { "Show inspector" }, "sidebar.right", ui.Rect.new(a.w - 48.0, y, 36.0, 36.0), p, .Toggle(.Info), mut v) }
+    if !s.is_fresh() { round("inspector", s.glass + 3, "Toggle inspector  ⇧⌘D", "sidebar.right", ui.Rect.new(a.w - 48.0, y, 36.0, 36.0), p, .Toggle(.Info), mut v) }
 }
 
 /// The project and the conversation. The conversation keeps more room when both are long.
@@ -65,7 +66,7 @@ priv fn Window.titles(s: Window, p: kit.Palette, from: f32, end: f32, mut v: ui.
     if !project.is_empty() && room >= 72.0 {
         let most = std.num.max<f32>(std.f32.floor(room * 0.4), room - std.f32.ceil(v.measure_text(thread, font) + 4.0))
         let w = std.num.min<f32>(std.f32.ceil(v.measure_text(project, light) + 4.0), most)
-        label("project", project, x, TITLE, w, light, p.secondary, mut v)
+        label("project", kit.composer.shorten(mut v, project, light, w - 1.0), x, TITLE, w, light, p.secondary, mut v)
         label("slash", "/", x + w + 8.0, TITLE, slash, light, p.secondary, mut v)
         x += w + slash + 16.0
     }

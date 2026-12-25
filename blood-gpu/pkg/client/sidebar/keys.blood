@@ -14,6 +14,12 @@ fn Sidebar.entry(s: Sidebar) -> str {
     if s.rows.is_empty() { "" } else { s.rows[0].item.key() }
 }
 
+/// Whether a row has the keyboard.
+fn Sidebar.has_keyboard<M>(s: Sidebar, mut v: ui.View<M>) -> bool {
+    for r in s.rows { if v.is_focused(row_id(s.place.id, r.item.key())) { return true } }
+    false
+}
+
 /// Puts the keyboard on a row without opening it.
 fn Sidebar.stand(s: Sidebar, key: str, mut cmds: ui.Cmds<Msg>) {
     // At once: a row out of sight can't take the keyboard.
@@ -27,6 +33,7 @@ fn Sidebar.move_to(mut s: Sidebar, i: u64, mut w: client.workspace.Workspace, mu
     let key = s.rows[i].item.key()
     if s.rows[i].item is .Thread(_) { return s.open(key, true, mut w, mut cmds) }
     s.focus = key.clone()
+    s.stands = false
     s.stand(key, mut cmds)
     .Nothing
 }

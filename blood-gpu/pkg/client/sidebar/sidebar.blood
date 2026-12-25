@@ -31,6 +31,10 @@ pub enum Msg {
     Name(NameMsg)
     Drag(str, ui.DragEvent), Roll(u64)
     Quiet(u64)
+    /// The heading that the keys stand on got the keyboard, or lost it.
+    Stands(bool)
+    /// Escape, while a conversation is dragged.
+    LetGo
     /// For the workspace. The sidebar asks through its own `cmds`, and the answers come back here.
     Work(client.workspace.Msg)
 }
@@ -40,8 +44,9 @@ pub enum Msg {
     Nothing
     /// Puts the keyboard in the composer.
     Compose
-    /// The conversation waits for an answer: scroll to it, then as `Compose`.
-    Review
+    /// The conversation waits for an answer: scroll to it. The keyboard goes to the composer after
+    /// a click, and stays in the list when the arrow keys came by.
+    Review { compose: bool }
     /// The person shows or hides timestamps, which is a setting.
     Timestamps(bool)
 }
@@ -56,6 +61,7 @@ pub struct Sidebar {
     pub selected: str = ""
     /// The heading or folder that the arrow keys stand on, instead of the selection.
     focus: str = ""
+    stands: bool = false
     group: Option<model.SidebarGroup> = .None
     profile: str = ""
     place: Place = Place { id: ui.Id.none(), w: WIDTH, h: 0.0, bar: 0.0 }
@@ -64,6 +70,8 @@ pub struct Sidebar {
     typed: str = ""
     typed_at: u64 = 0
     drag: Option<Drag> = .None
+    /// The drag was given up, and its button is still down.
+    let_go: bool = false
     rolls: u64 = 0
     name: Option<NameEditor> = .None
     /// The row last asked about, for the name editor to open at.
@@ -78,6 +86,15 @@ pub fn Sidebar.new(app: model.App) -> Sidebar {
     let s = Sidebar { layout: if app.connected { model.SidebarLayout.connected() } else { model.SidebarLayout {} }, profile: profile_of(app) }
     let _ = s.refresh(app)
     s
+}
+
+/// Takes over from the sidebar before, for a gallery that starts a sample again: where it is drawn, and
+/// the numbers of timers that are still on their way.
+pub fn Sidebar.replaces(mut s: Sidebar, old: Sidebar) {
+    s.place = old.place
+    s.top = old.top
+    s.rolls = old.rolls
+    s.notices = old.notices
 }
 
 fn profile_of(app: model.App) -> str { if app.state.directory is .Some(d) { "${d.device_id}/${d.reader_id}" } else { "" } }
@@ -166,8 +183,8 @@ fn Sidebar.open(mut s: Sidebar, key: str, by_key: bool, mut w: client.workspace.
             let waits = w.app.phase() is .Waiting(_)
             if by_key {
                 s.stand(key, mut cmds)
-                if waits { .Review } else { .Nothing }
-            } else if waits { .Review } else { .Compose }
+                if waits { .Review { compose: false } } else { .Nothing }
+            } else if waits { .Review { compose: true } } else { .Compose }
         }
         .Some(.Group(group)) => {
             s.layout.toggle_group(group)
@@ -211,9 +228,11 @@ pub fn Sidebar.on(mut s: Sidebar, move msg: Msg, mut w: client.workspace.Workspa
         }
         .NameSection { rename, moving } => s.name_section(rename, moving, w.app)
         .NameThread(id) => s.name_thread(id, w.app)
-        .Name(m) => s.on_name(move m, mut w, mut cmds)
+        .Name(m) => return s.on_name(move m, mut w, mut cmds)
         .Drag(id, e) => return s.on_drag(id, e, mut w, mut cmds)
         .Roll(n) => s.roll(n, mut cmds)
+        .Stands(on) => { s.stands = on; if !on { s.focus = "" } }
+        .LetGo => if s.drag is .Some(_) { s.put_back(w.app); s.let_go = true }
         .Quiet(n) => if n == s.notices { s.notice = "" }
         .Work(m) => {
             cmds.scope(|move m: client.workspace.Msg| -> Msg { .Work(move m) }) { mut c => w.on(move m, mut c) }

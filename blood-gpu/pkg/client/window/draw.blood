@@ -78,9 +78,10 @@ pub fn Window.draw(s: Window, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg
             }
             v.describe_name("Inspector")
         }
-        divider("side edge", "Resize sidebar", .Side, side, side, h, p, mut v)
-        divider("info edge", "Resize inspector", .Info, w - info, info, h, p, mut v)
-        v.stack("bar", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v => s.toolbar(p, a, side_w.open, info_w.open, mut v) }
+        let top = if s.lights { 0.0 } else { BAR }
+        divider("side edge", "Resize sidebar", .Side, top, side, side, h, p, mut v)
+        divider("info edge", "Resize inspector", .Info, top, w - info, info, h, p, mut v)
+        v.stack("bar", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v => s.toolbar(p, a, mut v) }
         v.scope("over", |move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut v => s.sidebar.draw_over(app, p, w, h, mut v) }
     }
 }

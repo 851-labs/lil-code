@@ -54,7 +54,7 @@ test "a click opens a conversation, and the keyboard goes to the composer" {
     d.click("thread/split-panes")
     assert d.page.w.app.selected == "split-panes" && d.page.s.selected == "thread/split-panes"
     d.say(.Pick("thread/sidebar-shortcuts"))
-    assert d.page.out == Out.Review
+    assert d.page.out == Out.Review { compose: true }
     d.say(.Pick("thread/composer"))
     assert d.page.out == Out.Compose
 }
@@ -175,4 +175,72 @@ test "a workspace's sidebar groups through the workspace, and its buttons pin an
     assert d.page.s.threads()[0] == "keys" && d.page.s.rows[0].item == model.SidebarItem.Group(.Pinned)
     d.say(.Act("thread/map", 1))
     assert d.page.w.app.thread("map") is .Some(t) && t.archived
+}
+
+test "the arrow keys leave the keyboard in the list where a conversation waits" {
+    let d = Desk.make(client.workspace.Workspace.mock())
+    d.say(.Enter("thread/sidebar-shortcuts"))
+    assert d.page.out == Out.Review { compose: false }
+    d.wait(2)
+    assert d.scene.eph.focus == row_id(d.page.s.place.id, "thread/sidebar-shortcuts")
+}
+
+test "a heading is marked only while it has the keyboard" {
+    let d = Desk.make(client.workspace.Workspace.mock())
+    d.say(.Enter("thread/pinned-threads"))
+    d.wait(2)
+    d.press(.Up)
+    d.wait(2)
+    assert d.page.s.current() == "pinned" && d.page.s.stands
+    d.say(.NameThread("composer"))
+    d.wait(3)
+    assert d.page.s.current() == "thread/pinned-threads"
+}
+
+test "only a letter or a number starts to find a title" {
+    let d = Desk.make(client.workspace.Workspace.mock())
+    d.say(.Enter("thread/pinned-threads"))
+    d.wait(2)
+    d.kind("-")
+    assert d.page.s.typed == ""
+    d.kind("R")
+    assert d.page.s.typed == "r" && d.page.w.app.selected == "split-panes"
+}
+
+test "Escape lets go of a conversation until the button comes up" {
+    let d = Desk.make(client.workspace.Workspace.mock())
+    d.pull("thread/pinned-threads", d.middle("main"))
+    d.press(.Escape)
+    assert d.page.s.drag is .None
+    d.send(.Move { x: 100.0, y: 300.0 })
+    assert d.page.s.drag is .None
+    d.send(.Up { x: 100.0, y: d.middle("main") })
+    assert d.page.w.app.thread("pinned-threads") is .Some(t) && t.pinned
+    d.pull("thread/pinned-threads", d.middle("main"))
+    assert d.page.s.drag is .Some(_)
+    d.send(.Up { x: 100.0, y: d.middle("main") })
+    assert d.page.w.app.thread("pinned-threads") is .Some(t) && !t.pinned
+}
+
+test "the keyboard goes back to the list or the composer after a name" {
+    let d = Desk.make(client.workspace.Workspace.mock())
+    d.say(.NameThread("composer"))
+    d.wait(3)
+    d.press(.Escape)
+    assert d.page.out == Out.Compose
+    d.say(.Enter("thread/pinned-threads"))
+    d.wait(2)
+    d.say(.NameThread("composer"))
+    d.wait(3)
+    d.press(.Escape)
+    d.wait(2)
+    assert d.page.s.name is .None && d.scene.eph.focus == row_id(d.page.s.place.id, "thread/pinned-threads")
+}
+
+test "Shift-F10 asks for the menu of the row that has the keyboard, where it is" {
+    let d = Desk.make(client.workspace.Workspace.mock())
+    d.say(.Enter("thread/composer"))
+    d.wait(2)
+    d.send(.Key { key: .F { n: 10 }, mods: ui.Mods { shift: true } })
+    assert d.page.s.asked is .Some(y) && (y - d.middle("thread/composer")).abs() < 24.0
 }

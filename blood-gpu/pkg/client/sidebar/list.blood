@@ -43,7 +43,10 @@ fn row_actions(r: model.SidebarRow, editable: bool) -> u64 {
 
 fn Sidebar.draw_list(s: Sidebar, app: model.App, p: kit.Palette, w: f32, bar: f32, mut v: ui.View<Msg>) {
     let spec = kit.scroll.Spec { over_top: bar + HEADER, edge: .Clear, pad: ui.Insets { bottom: 10.0 } }
-    let current = s.current()
+    // Like the selection of a list in AppKit, a heading is only marked while it has the keyboard.
+    let stands = !s.focus.is_empty() && v.is_focused(row_id(s.place.id, s.focus))
+    if !s.focus.is_empty() && stands != s.stands { v.tell(.Stands(stands)) }
+    let current = if s.stands && !stands { s.selected.clone() } else { s.current() }
     let entry = s.entry()
     let editable = can_organize(app)
     let moves = kit.Motion {}
@@ -61,11 +64,19 @@ fn Sidebar.draw_list(s: Sidebar, app: model.App, p: kit.Palette, w: f32, bar: f3
                     }
                 }, { mut v => row_input(r, key, key == entry, key == current, mut v) })
                 v.on_menu(.Menu(key.clone(), .None))
+                // The row in it takes the keyboard already.
+                v.skip_tab()
                 v.end(move g)
             }
         }
     }
     v.describe_name("Threads")
+}
+
+/// Typing finds a title that begins with it. Anything but a letter or a number belongs to others.
+priv fn begins_word(text: str) -> bool {
+    let b: [u8] = text
+    b.len > 0 && (b[0] >= 0x80u8 || (b[0] >= 48u8 && b[0] <= 57u8) || ((b[0] | 32u8) >= 97u8 && (b[0] | 32u8) <= 122u8))
 }
 
 /// Keys, a press and a drag on a row, and how VoiceOver reads it.
@@ -81,8 +92,8 @@ fn row_input(r: model.SidebarRow, key: str, entry: bool, current: bool, mut v: u
         match move e.kind {
             // The name editor opens where the row was.
             .Down { button: .Right, .. } => .Menu(.Menu(key.clone(), .Some(y)))
-            .Key { key: k, .. } => if plain && k is .Up | .Down | .Home | .End | .PageUp | .PageDown | .Left | .Right { .Send(.Walk(k)) } else { .Pass }
-            .Text { text } => if plain { .Send(.Find(text.clone())) } else { .Pass }
+            .Key { key: k, .. } => if k is .F { n: 10 } && e.mods.shift { .Menu(.Menu(key.clone(), .Some(y))) } else if plain && k is .Up | .Down | .Home | .End | .PageUp | .PageDown | .Left | .Right { .Send(.Walk(k)) } else { .Pass }
+            .Text { text } => if plain && begins_word(text) { .Send(.Find(text.clone())) } else { .Pass }
             _ => .Pass
         }
     })

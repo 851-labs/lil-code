@@ -1,35 +1,47 @@
-/// What the command palette offers, and the window's shortcuts. macOS draws the menu.
+/// What the command palette offers, and the window's shortcuts.
 namespace client.window
 
-fn Window.commands(w: Window) -> ui.Menu<Msg> {
+/// `hint` is the shortcut, or what the command belongs to. `keywords` are found by a search too.
+pub struct Command { title: str, icon: str, msg: Msg, hint: str = "", keywords: str = "", key: Option<ui.KeyChord> = .None }
+
+/// The commands that work now, the usual ones first.
+pub fn Window.commands(w: Window) -> Vec<Command> {
     let app = w.work.app
-    let m = ui.Menu.new<Msg>()
-    m.item("New thread", .New); m.symbol("square.and.pencil"); m.key(ui.cmd("n"))
+    let (side, info) = w.panes()
+    let out = [Command { title: "New thread", icon: "square.and.pencil", hint: "⌘N", key: .Some(ui.cmd("n")), keywords: "create conversation", msg: .New }]
     if !w.is_fresh() {
-        m.line()
-        if app.can_stop() { m.item("Stop current turn", .Stop); m.symbol("stop.circle") }
-        if app.can_retry() { m.item("Retry failed turn", .Retry); m.symbol("arrow.clockwise") }
-        if app.phase().needs_person() { m.item("Review request", .Review); m.symbol("checkmark.shield"); m.key(ui.cmd_shift("r")) }
-        m.item(if w.panes().1.open { "Hide inspector" } else { "Show inspector" }, .Toggle(.Info)); m.symbol("sidebar.right"); m.key(ui.cmd_shift("d"))
+        if app.can_stop() { out.push(Command { title: "Stop current turn", icon: "stop.circle", hint: "⌃⌘.", key: .Some(chord('.', ui.Mods { cmd: true, ctrl: true })), msg: .Stop }) }
+        if app.can_retry() { out.push(Command { title: "Retry failed turn", icon: "arrow.clockwise", msg: .Retry }) }
+        if app.phase() is .Waiting(_) { out.push(Command { title: "Review approval", icon: "checkmark.shield", hint: "⇧⌘R", key: .Some(ui.cmd_shift("r")), msg: .Review }) }
+        out.push(Command { title: if info.open { "Hide inspector" } else { "Show inspector" }, icon: "sidebar.right", hint: "⇧⌘D", key: .Some(ui.cmd_shift("d")), keywords: "review changes diff files patch", msg: .Toggle(.Info) })
     }
-    m.line()
-    m.item("Settings…", .Settings(false)); m.symbol("gearshape"); m.key(ui.cmd(","))
-    m.item("Manage accounts", .Settings(true)); m.symbol("person.crop.circle")
-    m.item(if w.panes().0.open { "Hide sidebar" } else { "Show sidebar" }, .Toggle(.Side)); m.symbol("sidebar.left")
-    if !w.is_fresh() { m.item("Jump to latest message", .Latest); m.symbol("arrow.down.to.line") }
-    m.line()
-    if app.can_choose_location() {
+    out.push(Command { title: "Settings…", icon: "gearshape", hint: "⌘.", key: .Some(ui.cmd(".")), keywords: "preferences general shortcuts", msg: .Settings(false) })
+    out.push(Command { title: "Manage accounts", icon: "person.crop.circle", keywords: "host connections provider", msg: .Settings(true) })
+    out.push(Command { title: if side.open { "Hide sidebar" } else { "Show sidebar" }, icon: "sidebar.left", hint: "⌃⌘S", key: .Some(chord('s', ui.Mods { cmd: true, ctrl: true })), msg: .Toggle(.Side) })
+    if !w.is_fresh() { out.push(Command { title: "Jump to latest message", icon: "arrow.down.to.line", msg: .Latest }) } else if app.can_choose_location() {
         let place = if app.draft().location == model.Location.Local { model.Location.Worktree } else { model.Location.Local }
-        m.item("Use ${place.name()}", .Work(.Perform(.Location(place)))); m.symbol("arrow.triangle.branch")
+        out.push(Command { title: "Use ${place.name()}", icon: "arrow.triangle.branch", keywords: "location checkout", msg: .Work(.Perform(.Location(place))) })
     }
     if app.can_choose_access() {
-        for one in app.access_options() { if one != app.draft().access { m.item(one.name(), .Work(.Perform(.Access(one)))); m.symbol("checkmark.shield") } }
+        for one in app.access_options() { if one != app.draft().access { out.push(Command { title: one.name(), icon: "checkmark.shield", hint: "Access", msg: .Work(.Perform(.Access(one))) }) } }
     }
-    if w.work.can_go(false) { m.item("Back", .Go(false)); m.symbol("chevron.backward"); m.key(ui.cmd("[")) }
-    if w.work.can_go(true) { m.item("Forward", .Go(true)); m.symbol("chevron.forward"); m.key(ui.cmd("]")) }
+    if w.work.can_go(false) { out.push(Command { title: "Back", icon: "chevron.backward", hint: "⌘[", key: .Some(ui.cmd("[")), keywords: "history previous", msg: .Go(false) }) }
+    if w.work.can_go(true) { out.push(Command { title: "Forward", icon: "chevron.forward", hint: "⌘]", key: .Some(ui.cmd("]")), keywords: "history next", msg: .Go(true) }) }
     if !w.sidebar.threads().is_empty() {
-        m.item("Previous sidebar item", .Beside(false)); m.symbol("arrow.up")
-        m.item("Next sidebar item", .Beside(true)); m.symbol("arrow.down")
+        out.push(Command { title: "Previous sidebar item", icon: "arrow.up", hint: "⇧⌘[", key: .Some(ui.cmd_shift("[")), keywords: "thread", msg: .Beside(false) })
+        out.push(Command { title: "Next sidebar item", icon: "arrow.down", hint: "⇧⌘]", key: .Some(ui.cmd_shift("]")), keywords: "thread", msg: .Beside(true) })
+    }
+    out
+}
+priv fn chord(ch: u32, mods: ui.Mods) -> ui.KeyChord { ui.KeyChord { key_code: ch, mods: ui.mods_to_bits(mods) } }
+
+/// The same as a menu. macOS draws it.
+fn Window.command_menu(w: Window) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    for c in move w.commands() {
+        m.item(if c.hint == "Access" { "Access: ${c.title}" } else { c.title.clone() }, move c.msg)
+        m.symbol(c.icon)
+        if c.key is .Some(key) { m.key(key) }
     }
     m
 }

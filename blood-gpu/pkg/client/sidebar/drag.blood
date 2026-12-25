@@ -31,8 +31,8 @@ fn Sidebar.list_top(s: Sidebar) -> f32 { s.place.bar + HEADER }
 
 fn Sidebar.on_drag(mut s: Sidebar, id: str, e: ui.DragEvent, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>) -> Out {
     match e.kind {
-        .Start => ()
-        .Move => if e.strayed >= DRAGS {
+        .Start => { s.let_go = false }
+        .Move => if e.strayed >= DRAGS && !s.let_go {
             if s.drag is .None { s.lift(id, e, w.app) }
             if s.drag is .Some(d) { s.drag = .Some(Drag { px: e.x, py: e.y - s.top, dx: e.dx, dy: e.dy, ..d.clone() }) }
             s.aim(mut cmds)

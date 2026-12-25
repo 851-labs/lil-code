@@ -63,6 +63,18 @@ pub fn Window.new(move work: client.workspace.Workspace, glass: u32) -> Window {
     w
 }
 
+/// Starts a sample again: this window is `old` with other data, and drops what was still on its way there.
+pub fn Window.replaces(mut w: Window, old: Window) {
+    w.work.replaces(old.work)
+    w.sidebar.replaces(old.sidebar)
+    w.node = old.node
+    w.wide = old.wide
+    w.lights = old.lights
+    w.shortcuts = old.shortcuts
+    w.note = old.note.clone()
+    w.prefer(old.moves, old.sidebar.layout.shows(.Timestamp))
+}
+
 /// Opens the inspector from the start.
 pub fn Window.show_changes(mut w: Window) { w.info.open = !w.is_fresh() }
 /// Settings: whether panes slide and rows fold, and whether the sidebar shows timestamps.
@@ -115,7 +127,7 @@ pub fn Window.on(mut w: Window, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
             w.follow(false, mut cmds)
             match out {
                 .Compose => w.focus(mut cmds)
-                .Review => { w.latest(mut cmds); w.focus(mut cmds) }
+                .Review { compose } => { w.latest(mut cmds); if compose { w.focus(mut cmds) } }
                 .Timestamps(on) => return .Timestamps(on)
                 .Nothing => ()
             }
@@ -161,8 +173,8 @@ pub fn Window.on(mut w: Window, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
             w.follow(true, mut cmds)
         }
         .Nth(i) => { let ids = w.sidebar.threads(); if i < ids.len() { w.perform(.Select(ids[i].clone()), mut cmds) } }
-        .Commands => cmds.pull_down(w.commands())
-        .CommandsAt(id) => cmds.pull_down_at(id, w.commands())
+        .Commands => cmds.pull_down(w.command_menu())
+        .CommandsAt(id) => cmds.pull_down_at(id, w.command_menu())
         .Settings(accounts) => return .Settings { accounts }
         .Confirm(yes) => {
             w.asking = false

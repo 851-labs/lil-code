@@ -1,7 +1,7 @@
 /// The small panel that asks for the name of a section or a conversation.
 namespace client.sidebar
 
-pub enum NameMsg { Edit(ui.FieldChange), Commit, Cancel, At(ui.Id) }
+pub enum NameMsg { Edit(ui.FieldChange), Commit, Cancel, At { field: ui.Id, listed: bool } }
 
 @derive(Eq) enum Named { Section { rename: str, moving: str }, Thread(str) }
 
@@ -17,6 +17,8 @@ struct NameEditor {
     row: f32
     /// Whether the keyboard has been brought to the field.
     ready: bool = false
+    /// The keyboard was in the list before. It goes back there, or else to the composer.
+    listed: bool = false
 }
 
 const PANEL_W: f32 = 284.0
@@ -62,14 +64,14 @@ priv fn Sidebar.edit_name(mut s: Sidebar, move what: Named, title: str, label: s
     s.name = .Some(NameEditor { what: move what, title: title.clone(), label: label.clone(), current: current.clone(), field: move field, y, row: h })
 }
 
-fn Sidebar.on_name(mut s: Sidebar, move m: NameMsg, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>) {
-    let .Some(e) = std.mem.replace(mut s.name, .None) else { return }
+fn Sidebar.on_name(mut s: Sidebar, move m: NameMsg, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>) -> Out {
+    let .Some(e) = std.mem.replace(mut s.name, .None) else { return .Nothing }
     match move m {
         .Edit(change) => { let _ = e.field.apply_change(change); s.name = .Some(move e) }
-        .At(field) => { cmds.focus(field); e.ready = true; s.name = .Some(move e) }
-        .Cancel => s.stand(s.entry(), mut cmds)
+        .At { field, listed } => { cmds.focus(field); e.ready = true; e.listed = listed; s.name = .Some(move e) }
+        .Cancel => return s.leave_name(e.listed, mut cmds)
         .Commit => {
-            let .Some(name) = e.accepts(w.app) else { s.name = .Some(move e); return }
+            let .Some(name) = e.accepts(w.app) else { s.name = .Some(move e); return .Nothing }
             match e.what {
                 .Section { rename, moving } => if rename.is_empty() {
                     let id = w.app.make_id("section")
@@ -77,27 +79,38 @@ fn Sidebar.on_name(mut s: Sidebar, move m: NameMsg, mut w: client.workspace.Work
                 } else { s.organize(.Rename { section: rename.clone(), name }, "", mut w, mut cmds) }
                 .Thread(id) => s.organize(.Title { thread: id.clone(), title: name }, id, mut w, mut cmds)
             }
-            s.stand(s.entry(), mut cmds)
+            return s.leave_name(e.listed, mut cmds)
         }
     }
+    .Nothing
+}
+/// Gives the keyboard back to who had it.
+priv fn Sidebar.leave_name(s: Sidebar, listed: bool, mut cmds: ui.Cmds<Msg>) -> Out {
+    if !listed { return .Compose }
+    s.stand(s.entry(), mut cmds)
+    .Nothing
 }
 
 fn Sidebar.draw_name(s: Sidebar, app: model.App, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg>) {
     let .Some(e) = s.name else { return }
     let wide = std.num.min<f32>(PANEL_W, w - 16.0)
     let below = e.y + e.row + 4.0
-    let y = std.num.max<f32>(8.0, if below + PANEL_H + 8.0 <= h { below } else { e.y - 4.0 - PANEL_H })
+    // Above the row only when there is no room below, and more above.
+    let under = h - 8.0 - below
+    let y = if under >= PANEL_H || under >= e.y - 12.0 { below } else { e.y - 4.0 - PANEL_H }
+    y = std.num.max<f32>(8.0, std.num.min<f32>(y, h - 8.0 - PANEL_H))
     // A click anywhere else closes it.
     v.col("away", ui.Box { h: .Fill }) { mut v => }
     v.on_input(|move i| -> ui.Reply<Msg> { if i.kind is .Down { .. } { .Send(.Name(.Cancel)) } else { .Pass } })
-    let hold = v.open_stack("name", ui.Box { h: .Fill, pad: ui.Insets { left: 10.0, top: y } })
+    // Over the words on the glass too, such as New Thread.
+    let hold = v.open_stack("name", ui.Box { h: .Fill, pad: ui.Insets { left: 10.0, top: y }, style: v.style(ui.Style { overlay: true }) })
     let face = ui.Style { radius: 14.0, squircle: true, bg: .Some(ui.Color.over_srgb(p.window, p.ink(1.0), if p.dark { 0.06 } else { 0.0 })), shadow_blur: 24.0, shadow_dy: 4.0, shadow_alpha: 0.2, fade_enter: true, fade_exit: true }
-    v.stack("at", ui.Box { w: .Fixed(wide), h: .Fixed(PANEL_H), style: v.style(face) }) { mut v => e.panel(app, p, wide, mut v) }
+    v.stack("at", ui.Box { w: .Fixed(wide), h: .Fixed(PANEL_H), style: v.style(face) }) { mut v => e.panel(app, p, wide, s.has_keyboard(mut v), mut v) }
     v.on_input(|move i| -> ui.Reply<Msg> { if i.kind is .Down { .. } { .Take } else { .Pass } })
     v.end(move hold)
 }
 
-priv fn NameEditor.panel(e: NameEditor, app: model.App, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
+priv fn NameEditor.panel(e: NameEditor, app: model.App, p: kit.Palette, w: f32, listed: bool, mut v: ui.View<Msg>) {
     let ready = e.accepts(app) is .Some(_)
     let hint = e.hint(app)
     let g = v.open_stack("panel", ui.Box { h: .Fill })
@@ -106,15 +119,16 @@ priv fn NameEditor.panel(e: NameEditor, app: model.App, p: kit.Palette, w: f32, 
     put(mut v, "name field", ui.Rect.new(14.0, 33.0, w - 28.0, 27.0), edge) { mut v =>
         let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), color: .Some(if e.field.value.is_empty() { p.placeholder } else { p.label }), caret_ink: .Some(p.accent), font: ui.Font.sized(13.0, ui.FACE_REGULAR), pad: ui.Insets { left: 7.0, top: 5.5, right: 7.0, bottom: 5.5 } })
         v.text_field("field", e.label, e.field, ui.FieldSpec { h: .Fill, style: st }, |move c| -> Msg { .Name(.Edit(move c)) })
-        if !e.ready { v.tell(.Name(.At(v.scope_id().child("field")))) }
+        if !e.ready { v.tell(.Name(.At { field: v.scope_id().child("field"), listed })) }
         v.on_key(.Enter, ui.Mods {}, .Name(.Commit))
         v.on_key(.Escape, ui.Mods {}, .Name(.Cancel))
     }
     words("hint", hint, 14.0, 63.0, w - 28.0, ui.Font.sized(11.0, ui.FACE_REGULAR), p.secondary, mut v)
     let label = if e.current.is_empty() { "Create" } else { "Rename" }
     let b = kit.Button { role: .Primary, size: .Large, use: kit.Use { enabled: ready } }
-    let bw = kit.button_width(mut v, label, b)
-    put(mut v, "submit", ui.Rect.new(w - 14.0 - bw, 84.0, bw, 28.0), ui.Style {}) { mut v => kit.button(mut v, "press", label, b, p, .Name(.Commit)) }
+    let own = kit.button_width(mut v, label, b)
+    let bw = std.num.max<f32>(72.0, own)
+    put(mut v, "submit", ui.Rect.new(w - 14.0 - own, 84.0, own, 28.0), ui.Style {}) { mut v => kit.button(mut v, "press", label, b, p, .Name(.Commit)) }
     put(mut v, "cancel", ui.Rect.new(w - 14.0 - bw - 75.0, 84.0, 68.0, 28.0), ui.Style {}) { mut v => kit.button(mut v, "press", "Cancel", kit.Button { role: .Ghost, size: .Large }, p, .Name(.Cancel)) }
     v.end(move g)
 }

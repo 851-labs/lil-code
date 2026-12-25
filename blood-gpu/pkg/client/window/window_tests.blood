@@ -129,3 +129,47 @@ test "panes slide, or are there at once when Settings has motion off" {
     d.wait(2)
     assert d.scene.rect_of(main) is .Some(r) && r.w == W - 254.0
 }
+
+/// The titles of the commands, in order.
+fn titles(w: Window) -> str { let all = ""; for c in w.commands() { all = "$all|${c.title}" }; all }
+
+test "the commands come in the order of the Mac app's palette" {
+    let d = Desk.make()
+    assert titles(d.page.one).starts_with("|New thread|Settings…|Manage accounts|Hide sidebar|Use New Worktree")
+    d.say(.Select("sidebar-shortcuts"))
+    assert titles(d.page.one).starts_with("|New thread|Stop current turn|Review approval|Show inspector|Settings…|Manage accounts|Hide sidebar|Jump to latest message")
+    assert titles(d.page.one).ends_with("|Back|Previous sidebar item|Next sidebar item")
+}
+
+test "a sample that starts again hears no timer of the one before" {
+    let d = Desk.make()
+    d.say(.New)
+    d.wait(2)
+    d.kind("One")
+    d.send(.Key { key: .Enter })
+    let next = Window.new(client.workspace.Workspace.mock(), 100)
+    next.replaces(d.page.one)
+    d.page.one = move next
+    d.say(.New)
+    d.wait(2)
+    d.kind("Two")
+    d.send(.Key { key: .Enter })
+    let before = d.page.one.work.revision
+    d.say(.Work(.Play(1)))
+    assert d.page.one.work.revision == before
+    d.wait(1200)
+    assert !d.page.one.work.is_playing()
+}
+
+test "Tab stops at the list once, and the arrow keys walk it" {
+    let d = Desk.make()
+    d.say(.Side(.Pick("thread/pinned-threads")))
+    d.wait(3)
+    let row = client.sidebar.row_id(d.page.one.sidebar.place.id, "thread/pinned-threads")
+    // Past the composer's pickers and New Thread.
+    for _ in 0..4 { d.send(.Key { key: .Tab, mods: ui.Mods { shift: true } }); d.wait(1) }
+    assert d.scene.eph.focus == row
+    d.send(.Key { key: .Down })
+    d.wait(2)
+    assert d.page.one.work.app.selected == "split-panes"
+}

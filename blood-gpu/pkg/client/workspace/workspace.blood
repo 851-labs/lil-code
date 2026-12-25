@@ -75,6 +75,10 @@ pub fn Workspace.example(start: WorkspaceStart) -> Workspace {
     w
 }
 
+/// Takes over from the workspace before, for a gallery that starts a sample again. Its timers are still
+/// on their way, and must not play the turns of this one.
+pub fn Workspace.replaces(mut w: Workspace, old: Workspace) { w.plays = old.plays }
+
 pub fn Workspace.on(mut w: Workspace, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Perform(action) => w.perform(move action, mut cmds)

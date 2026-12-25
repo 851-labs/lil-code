@@ -25,6 +25,7 @@ pub fn Sidebar.draw(s: Sidebar, app: model.App, page: kit.Palette, w: f32, h: f3
     let all = v.open_stack("all", ui.Box { h: .Fill })
     v.stack("ground", ui.Box { h: .Fill }) { mut v => }
     v.on_menu(.Menu("", .None))
+    v.skip_tab()
     s.draw_list(app, p, w, bar, mut v)
     v.stack("header", ui.Box { h: .Fill, pad: ui.Insets { top: bar }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v => new_thread(!locked(app), p, w, mut v) }
     if s.drag is .Some(d) && d.target is .Some(_) {
@@ -55,6 +56,7 @@ priv fn new_thread(enabled: bool, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
             words("title", "New Thread", 32.5, 6.5, w - 60.0, ui.Font.sized(13.0, ui.FACE_REGULAR), ink, mut v)
         }
         v.on_menu(.Menu("", .None))
+        v.skip_tab()
     }
 }
 
@@ -62,8 +64,9 @@ priv fn new_thread(enabled: bool, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
 /// over everything else of the window, in the scope of `draw`'s messages and from the same corner.
 pub fn Sidebar.draw_over(s: Sidebar, app: model.App, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg>) {
     if s.drag is .Some(d) {
+        v.key(.Escape, ui.Mods {}, .LetGo)
         let look = row_look(d.row, false, false, true, p.on_glass())
-        put(mut v, "lifted", ui.Rect.new(d.dx, d.y + d.dy, s.place.w, look.height()), ui.Style { opacity: 0.8, blocks_input: false }) { mut v =>
+        put(mut v, "lifted", ui.Rect.new(d.dx, d.y + d.dy, s.place.w, look.height()), ui.Style { opacity: 0.8, blocks_input: false, overlay: true }) { mut v =>
             kit.sidebar_row(mut v, "row", look, s.place.w, p.on_glass(), .Quiet(0), .None)
         }
     }
