@@ -1,0 +1,51 @@
+/// Forms: titled groups of rows, as in a settings window.
+namespace miso_ui.forms
+
+pub enum Msg { Sound(bool), Badge(bool), Ask, Theme(u64), Name(str), Size(f32), Reset }
+
+pub struct State { sound: bool = true, badge: bool = false, theme: u64 = 0, name: str = "Studio Mac", size: f32 = 0.4 }
+
+const THEMES: [str; 3] = ["Automatic", "Light", "Dark"]
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let two = w >= 760.0
+    let gw = if two { ((w - 28.0) / 2.0).floor() } else { std.f32.min(w, 480.0) }
+    let g = if two { v.open_row("forms", ui.Box { gap: 28.0 }) } else { v.open_col("forms", ui.Box { gap: kit.FORM_GAP }) }
+    kit.form(mut v, "general", gw) { mut v =>
+        kit.form_group(mut v, "look", "Appearance", "Automatic follows the Mac.", gw, p) { mut v =>
+            kit.form_row(mut v, "theme", "Theme", "", true, p) { mut v => kit.popup(mut v, "popup", "Theme", THEMES[s.theme], kit.Popup { w: kit.popup_width(mut v, THEMES[0], kit.Popup {}) }, p, .Ask) }
+            kit.form_row(mut v, "size", "Text size", "In replies and code", false, p) { mut v => kit.slider(mut v, "slider", "Text size", s.size, kit.Slider { w: 140.0 }, p, |x| -> Msg { .Size(x) }) }
+        }
+        kit.form_group(mut v, "notices", "Notifications", "", gw, p) { mut v =>
+            kit.form_row(mut v, "sound", "Play a sound", "", true, p) { mut v => kit.switch(mut v, "switch", "Play a sound", s.sound, .Small, kit.Use {}, p, |on| -> Msg { .Sound(on) }) }
+            kit.form_row(mut v, "badge", "Show a badge", "Counts conversations that wait for you", false, p) { mut v => kit.switch(mut v, "switch", "Show a badge", s.badge, .Small, kit.Use {}, p, |on| -> Msg { .Badge(on) }) }
+        }
+    }
+    kit.form(mut v, "about", gw) { mut v =>
+        kit.form_group(mut v, "mac", "This Mac", "The name others see when they connect.", gw, p) { mut v =>
+            kit.form_row(mut v, "name", "Name", "", true, p) { mut v => kit.text_field(mut v, "field", "Name of this Mac", s.name, kit.Field { w: 170.0 }, p, |move t| -> Msg { .Name(move t) }) }
+            kit.form_value(mut v, "system", "System", "macOS 27", false, p)
+            kit.form_value(mut v, "chip", "Chip", "Apple silicon", false, p)
+        }
+        kit.form_group(mut v, "reset", "", "", gw, p) { mut v =>
+            kit.form_row(mut v, "all", "Settings", "Goes back to how they were", true, p) { mut v => kit.button(mut v, "reset", "Reset", kit.Button {}, p, .Reset) }
+        }
+    }
+    v.end(move g)
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Sound(on) => s.sound = on
+        .Badge(on) => s.badge = on
+        .Ask => {
+            let m = ui.Menu.new<Msg>()
+            for i in 0..3 { m.item(THEMES[i], .Theme(i)); m.checked(i == s.theme) }
+            cmds.pop_up(move m)
+        }
+        .Theme(i) => s.theme = i
+        .Name(t) => s.name = move t
+        .Size(x) => s.size = x
+        .Reset => s = State {}
+    }
+}

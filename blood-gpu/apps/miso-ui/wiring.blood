@@ -11,9 +11,10 @@ fn catalog() -> Vec<Section> {
         Section { group: "Controls", id: "choices", title: "Switches and Choices", symbol: "switch.2", note: "Switches can be dragged. Radio buttons are one stop for Tab, and the arrow keys choose.", words: "toggle checkbox radio" }
         Section { group: "Controls", id: "sliders", title: "Sliders", symbol: "slider.horizontal.3", note: "Drag the thumb, press anywhere on the track, or use the arrow keys.", words: "range value volume" }
         Section { group: "Controls", id: "fields", title: "Text Fields", symbol: "character.cursor.ibeam", note: "Text, searches and secrets, with everything a Mac field does.", words: "input search password secure" }
+        Section { group: "Controls", id: "forms", title: "Forms", symbol: "list.bullet.rectangle", note: "Groups of settings with a control at the end of each row.", words: "settings preferences rows" }
     ]
 }
-fn catalog_size() -> u64 { 5 }
+fn catalog_size() -> u64 { 6 }
 fn section_called(id: str) -> Option<u64> { let all = catalog(); all.find_index({ c => c.id == id }) }
 
 struct Live {
@@ -22,6 +23,7 @@ struct Live {
     choices: choices.State = choices.State {}
     sliders: sliders.State = sliders.State {}
     fields: fields.State = fields.State {}
+    forms: forms.State = forms.State {}
 }
 
 enum LiveMsg {
@@ -30,6 +32,7 @@ enum LiveMsg {
     Choices(choices.Msg)
     Sliders(sliders.Msg)
     Fields(fields.Msg)
+    Forms(forms.Msg)
 }
 
 fn Live.draw(l: Live, id: str, w: f32, p: kit.Palette, mut v: ui.View<LiveMsg>) {
@@ -39,6 +42,7 @@ fn Live.draw(l: Live, id: str, w: f32, p: kit.Palette, mut v: ui.View<LiveMsg>) 
         "choices" => v.scope("choices", |move m: choices.Msg| -> LiveMsg { .Choices(move m) }) { mut v => choices.draw(l.choices, w, p, mut v) }
         "sliders" => v.scope("sliders", |move m: sliders.Msg| -> LiveMsg { .Sliders(move m) }) { mut v => sliders.draw(l.sliders, w, p, mut v) }
         "fields" => v.scope("fields", |move m: fields.Msg| -> LiveMsg { .Fields(move m) }) { mut v => fields.draw(l.fields, w, p, mut v) }
+        "forms" => v.scope("forms", |move m: forms.Msg| -> LiveMsg { .Forms(move m) }) { mut v => forms.draw(l.forms, w, p, mut v) }
         _ => {}
     }
 }
@@ -50,5 +54,6 @@ fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
         .Choices(m) => cmds.scope(|move m: choices.Msg| -> LiveMsg { .Choices(move m) }) { mut c => choices.on(mut l.choices, move m, mut c) }
         .Sliders(m) => cmds.scope(|move m: sliders.Msg| -> LiveMsg { .Sliders(move m) }) { mut c => sliders.on(mut l.sliders, move m, mut c) }
         .Fields(m) => cmds.scope(|move m: fields.Msg| -> LiveMsg { .Fields(move m) }) { mut c => fields.on(mut l.fields, move m, mut c) }
+        .Forms(m) => cmds.scope(|move m: forms.Msg| -> LiveMsg { .Forms(move m) }) { mut c => forms.on(mut l.forms, move m, mut c) }
     }
 }
