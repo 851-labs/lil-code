@@ -52,7 +52,7 @@ fn Plan.make<Msg>(mut v: ui.View<Msg>, s: List, w: f32, h: f32, beyond: f32) -> 
         end = k == n && y <= h
         if !end && p.shown[0].y > 0.0 && s.piece(p.shown[0].spot) == 0 {
             let off = p.shown[0].y
-            for i in 0..p.shown.len() { p.shown[i].y -= off }
+            for piece in mut p.shown { piece.y -= off }
         }
     }
     if end || s.at is .End {
@@ -119,7 +119,7 @@ fn Plan.keep<Msg>(mut p: Plan, mut v: ui.View<Msg>, s: List) {
 
 /// Moves the window up by `by`, for the swing that follows live output.
 fn Plan.lift(mut p: Plan, by: f32) {
-    for i in 0..p.shown.len() { p.shown[i].y += by }
+    for piece in mut p.shown { piece.y += by }
     p.up -= by
     p.down += by
 }

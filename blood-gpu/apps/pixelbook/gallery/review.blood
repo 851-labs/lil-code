@@ -24,10 +24,10 @@ priv fn dark_state(s: Story) -> Option<u64> {
 
 /// Lists what to do for the stories called `ids`, or for all.
 fn Review.plan(mut r: Review, ids: Vec<str>) {
-    let ids = [component_id(id) for id in ids]
+    let chosen = [component_id(id) for id in ids]
     let out: Vec<Pose> = []
     for s in leaves(catalog()) {
-        if !ids.is_empty() && !ids.contains(s.id) { continue }
+        if !chosen.is_empty() && !chosen.contains(s.id) { continue }
         out.push(.Story(s.id.clone()))
         out.push(.Shot(s.id.clone()))
         if s.id == "markdown" || s.id == "surfaces" {

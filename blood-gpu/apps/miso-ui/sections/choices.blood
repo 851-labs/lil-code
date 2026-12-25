@@ -89,7 +89,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Check(i) => s.checks[i] = !s.checks[i]
         .All => {
             let on = s.checks.contains(false)
-            for i in 0..s.checks.len() { s.checks[i] = on }
+            for check in mut s.checks { check = on }
         }
         .Pick(i) => s.pick = i
     }

@@ -53,7 +53,6 @@ fn drive_on(
 ) -> (bool, u64) needs { Mac, ui.WindowHost, ui.ProbeHost } {
     let hz = a.visit.hz.to_f64()
     let resize = name == "resize"
-    let still = name == "control"
     let first = name == "first"
     let m = match std.mem.replace(mut a.visit.motion, .None) {
         .Some(m) => m

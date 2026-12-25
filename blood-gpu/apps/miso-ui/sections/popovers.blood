@@ -38,7 +38,7 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
         kit.popper(
             mut v, "panel $i", s.pops[i], ui.Size { w: 240.0, h: 96.0 },
             kit.Popper { at: PLACES[i], glass: PANES + i.to_u32() }, p, |m: kit.PopMsg| -> Msg { .Pop(i, m) }
-        ) { mut v, w, h =>
+        ) { mut v, _w, _h =>
             let ink = p.on_glass()
             v.col(
                 "inside", ui.Box { gap: 14.0, pad: ui.Insets { left: 16.0, top: 16.0, right: 16.0, bottom: 16.0 } }

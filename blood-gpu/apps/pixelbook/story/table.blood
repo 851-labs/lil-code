@@ -120,7 +120,7 @@ pub fn table(mut v: ui.View<TableMsg>, s: Table, look: TableLook, rows: [TableRo
     // An AppKit separator lies half a point over its frame.
     kit.place_styled(
         mut v, "rule", ui.Rect.new(0.0, TABLE_HEAD - 1.5, w, 1.0), ui.Style { bg: .Some(p.separator) }
-    ) { mut v => }
+    ) { mut _v => }
     let id = v.scope_id().child("rows")
     let strong = v.is_focused(id)
     let g = v.open_col(
@@ -130,9 +130,9 @@ pub fn table(mut v: ui.View<TableMsg>, s: Table, look: TableLook, rows: [TableRo
         let chosen = s.chosen == .Some(i)
         let words: Vec<str> = []
         for k in 0..rows[i].cells.len() { if look.columns[k] > 0.0 { words.push(rows[i].cells[k].text.clone()) } }
-        let row = v.open_stack("row $i", ui.Box { w: .Fixed(w), h: .Fixed(look.row) })
-        table_row(mut v, look, rows[i], if chosen { .Some(p.selection(strong)) } else { .None }, strong, w, p)
-        v.end(move row)
+        v.stack("row $i", ui.Box { w: .Fixed(w), h: .Fixed(look.row) }) { mut v =>
+            table_row(mut v, look, rows[i], if chosen { .Some(p.selection(strong)) } else { .None }, strong, w, p)
+        }
         v.describe_role(.ListItem)
         v.describe_name(std.text.join(words, ", "))
         v.describe(if chosen { ui.SELECTED } else { 0 }, "")

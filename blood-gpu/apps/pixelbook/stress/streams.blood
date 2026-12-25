@@ -57,7 +57,7 @@ fn Source.advance(mut s: Source, now: u64) -> bool {
     let to = std.num.min(std.num.min(due, LAST), s.revision + CATCH_UP)
     if to <= s.revision { return false }
     while s.revision < to {
-        for i in 0..s.streams.len() { s.streams[i].receive() }
+        for stream in mut s.streams { stream.receive() }
         s.revision += 1
     }
     true

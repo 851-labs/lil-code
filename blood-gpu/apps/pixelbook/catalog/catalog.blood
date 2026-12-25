@@ -101,8 +101,8 @@ fn catalog_path(id: str, items: Vec<CatalogItem>) -> Vec<CatalogItem> {
 /// Whether the table of contents has something to list.
 fn Story.has_contents(s: Story) -> bool { s.variants.len() > 1 && s.id != STRESS }
 fn story_called(id: str) -> Option<Story> {
-    let id = component_id(id)
-    for s in stories() { if s.id == id { return .Some(s.clone()) } }
+    let own = component_id(id)
+    for s in stories() { if s.id == own { return .Some(s.clone()) } }
     .None
 }
 /// The story that opens when nobody asked for another.

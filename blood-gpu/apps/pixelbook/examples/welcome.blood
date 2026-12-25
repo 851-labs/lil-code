@@ -58,14 +58,14 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
         for i in 0..3u64 {
             kit.place_styled(
                 mut v, "light $i", ui.Rect.new(9.0 + 23.0 * i.to_f32(), 9.0, 14.0, 14.0), client.chrome.light(p)
-            ) { mut v => }
+            ) { mut _v => }
         }
         return
     }
     // The composer of a new conversation, with 16 points around it.
     kit.place_styled(
         mut v, "editor", ui.Rect.new(0.0, TALL / 2.0 - 51.0, area.w, 136.0), ui.Style { blocks_input: false }
-    ) { mut v => }
+    ) { mut _v => }
     v.scope("window", |move m: client.demo.Msg| -> Msg { .Window(move m) }) { mut v =>
         s.demo.draw(p, area.w, area.h, mut v)
     }

@@ -135,11 +135,11 @@ priv fn Page.streams(g: Page, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
 
 /// Scrolls to a section. The first one shows the top of the page.
 fn Page.reveal(g: Page, i: u64, mut cmds: ui.Cmds<Msg>) {
-    let i = if g.story.id == STRESS { 0 } else { i }
-    if i >= g.sections.len() { return }
+    let to = if g.story.id == STRESS { 0 } else { i }
+    if to >= g.sections.len() { return }
     cmds.scroll(
         page_view(),
-        if i == 0 { .Start } else { .Node { node: section_id(g.id, i), below: kit.TOOLBAR_HEIGHT + HEADING_INSET } },
+        if to == 0 { .Start } else { .Node { node: section_id(g.id, to), below: kit.TOOLBAR_HEIGHT + HEADING_INSET } },
         false
     )
 }

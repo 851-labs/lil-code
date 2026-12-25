@@ -130,11 +130,13 @@ priv fn Suite.launch(mut s: Suite, clock: u64) -> bool needs { Mac, std.sys.Fs }
     }
     let name = "${job.round}-${job.build}-${c.id()}-${job.kind.id()}"
     let folder = "${s.folder()}/$name"
-    std.sys.Fs.make_dir_all(folder) catch { _ =>
-        {
-            s.problem = "Could not make a folder for the visit."
-            return true
-        }
+    let made = try {
+        std.sys.Fs.make_dir_all(folder)?
+        true
+    } catch { _ => false }
+    if !made {
+        s.problem = "Could not make a folder for the visit."
+        return true
     }
     s.say(job)
     let words: Vec<str> = [

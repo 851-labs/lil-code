@@ -129,11 +129,11 @@ priv fn fade(w: f32, h: f32, shown: f32, well: ui.Color, mut v: ui.View<SectionM
         kit.place_styled(
             mut v, "fade $i", ui.Rect.new(0.0, y, w, (FADE_AT[i + 1] - FADE_AT[i]) * EXCERPT),
             ui.Style { gradient: .Some(ramp) }
-        ) { mut v => }
+        ) { mut _v => }
     }
     kit.place_styled(
         mut v, "rest", ui.Rect.new(0.0, from + 0.98 * EXCERPT, w, EXCERPT), ui.Style { bg: .Some(well) }
-    ) { mut v => }
+    ) { mut _v => }
 }
 
 /// The node of the button that folds the code of a section.

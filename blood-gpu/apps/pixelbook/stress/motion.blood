@@ -60,14 +60,17 @@ fn draw_thumb(mut v: ui.View<Msg>, hand: Hand, t: Thumb, look: kit.Palette) {
 
 /// Moves the window from `from` by `by`, as far as there are rows.
 priv fn List.scroll(mut s: List, from: Place, by: f32) {
-    let by = std.num.clamp(by, 0.0 - from.up, from.down)
-    if by >= from.down - 0.25 {
+    let step = std.num.clamp(by, 0.0 - from.up, from.down)
+    if step >= from.down - 0.25 {
         s.at = .End
         return
     }
     // Going far the heights are guesses, as everywhere out of sight.
-    if by.abs() > from.h * 2.0 { s.at = .Row(s.near(s.above[s.piece(from.from)] + from.from.within + by)) }
-    else { s.at = .Row(Spot { within: from.from.within + by, ..from.from }) }
+    s.at = if step.abs() > from.h * 2.0 {
+        .Row(s.near(s.above[s.piece(from.from)] + from.from.within + step))
+    } else {
+        .Row(Spot { within: from.from.within + step, ..from.from })
+    }
 }
 fn List.hold(mut s: List, from: Place) { s.at = if from.down < 0.5 { .End } else { .Row(from.from) } }
 

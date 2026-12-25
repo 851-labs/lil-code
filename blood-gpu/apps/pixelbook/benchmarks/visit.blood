@@ -115,7 +115,9 @@ priv fn Visit.collect(mut v: Visit) needs { Mac } {
 priv fn Visit.seen(v: Visit) -> Option<f64> {
     let i = v.after + 1
     while i <= v.seq {
-        if v.receipts.lookup(i) is .Some(r) && r.shown > 0.0 { return .Some(r.shown) }
+        if v.receipts.lookup(i) is .Some(r) {
+            if r.shown > 0.0 { return .Some(r.shown) }
+        }
         i += 1
     }
     .None

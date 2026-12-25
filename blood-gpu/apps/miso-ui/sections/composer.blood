@@ -95,7 +95,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         )
     ] {
         miso_ui.shelf(mut v, name, 28.0, w, p) { mut v =>
-            v.scope("composer", |move m: kit.composer.Msg| -> Msg { .Still }) { mut v =>
+            v.scope("composer", |move _m: kit.composer.Msg| -> Msg { .Still }) { mut v =>
                 let _ = kit.composer.draw(
                     if id == 1 { s.long } else { s.empty }, setup, p, "one", PANES + id, room, mut v
                 )

@@ -29,7 +29,8 @@ fn home() -> str needs { std.sys.Env } {
     "${std.sys.Env.var("HOME") ?? "."}/Library/Application Support/Pixelbook/MetalTranscriptBenchmarks"
 }
 
-/// Every complete or interrupted run in `root`, the latest first.
+/// Every complete or interrupted run in `root`, the latest first. Folders without a report that this
+/// version can read are left out: they stay on disk, and the rest still show.
 fn recent(root: str) -> Vec<Run> needs { std.sys.Fs } {
     let all: Vec<Run> = []
     let found = std.sys.Fs.list(root) catch { _ => return all }
