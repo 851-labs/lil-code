@@ -18,7 +18,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     miso_ui.shelf(mut v, "Pull-down", 28.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 28.0, gap: 12.0 }
         f.slot(mut v, 28.0) { mut v =>
-            kit.icon_button(mut v, "actions", "Actions", "ellipsis", kit.IconButton { menu: true }, p, .Actions)
+            kit.icon_button(mut v, "actions", "Actions", .Ellipsis, kit.IconButton { menu: true }, p, .Actions)
         }
         f.slot(mut v, 300.0) { mut v =>
             miso_ui.say(

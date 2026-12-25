@@ -18,7 +18,7 @@ const AROUND: f32 = 64.0
 
 /// What a picker shows. `short` replaces `title` where space is tight.
 /// `help` is its tip, and `spoken` says it shorter to VoiceOver. `menu` is what it offers, and `value` its choice in full for VoiceOver, if that isn't `title`.
-pub struct Pick { title: str, short: str = "", symbol: str = "", enabled: bool = true, help: str = "", spoken: str = "", value: str = "", menu: kit.ComboMenu = kit.ComboMenu { options: [] } }
+pub struct Pick { title: str, short: str = "", symbol: kit.Symbol = .None, enabled: bool = true, help: str = "", spoken: str = "", value: str = "", menu: kit.ComboMenu = kit.ComboMenu { options: [] } }
 
 /// A line above the controls. `inline` fits the panel at rest; otherwise the panel makes room.
 pub struct Notice { title: str, inline: bool = false, action: bool = false }
@@ -30,7 +30,7 @@ pub struct Setup {
     prompt: str = "Ask anything…"
     /// None without a project, when there are no files to protect.
     access: Option<Pick> = .None
-    harness: Pick = Pick { title: "Choose Harness", symbol: "chevron.up.chevron.down" }
+    harness: Pick = Pick { title: "Choose Harness", symbol: .ChevronUpChevronDown }
     model: Option<Pick> = .None
     /// The provider being signed in to, or empty.
     connecting: str = ""
@@ -217,10 +217,10 @@ pub fn draw(s: State, setup: Setup, p: kit.Palette, key: str, pane: u32, w: f32,
     let room = v.spring("${key} notice", extra, kit.GROW)
 
     let tight = w < 490.0
-    let access: Pick = match setup.access { .Some(a) => a.clone(), .None => Pick { title: "No project access", symbol: "lock" } }
+    let access: Pick = match setup.access { .Some(a) => a.clone(), .None => Pick { title: "No project access", symbol: .Lock } }
     let access_title = if access.short != "" && (tight || setup.model is .Some(_) && w < 560.0) { access.short.clone() } else { access.title.clone() }
     let model_title: str = match setup.model { .Some(m) => if tight && m.short != "" { m.short.clone() } else { m.title.clone() }, .None => "" }
-    let model_symbol: str = match setup.model { .Some(m) => m.symbol.clone(), .None => "" }
+    let model_symbol: kit.Symbol = match setup.model { .Some(m) => m.symbol.clone(), .None => .None }
     let waiting = setup.connecting != ""
     let label = ui.Font { size_pt: 12.0, face: ui.FACE_MEDIUM }
     let harness_w = if waiting { std.f32.ceil(v.measure_text("Connecting to ${setup.connecting}…", label)) + 22.0 } else { face_w(mut v, setup.harness.title, setup.harness.symbol) }
@@ -247,7 +247,7 @@ pub fn draw(s: State, setup: Setup, p: kit.Palette, key: str, pane: u32, w: f32,
             r = arrange(w, true, access_w, harness_w, model_w)
         }
     }
-    let harness_icon = symbol_w(setup.harness.symbol)
+    let harness_icon = setup.harness.symbol.tight()
     let harness_title = kit.shorten(mut v, harness_name, FACE, r.harness_w - FACE_PAD * 2.0 - harness_icon - (if harness_icon > 0.0 { FACE_GAP } else { 0.0 }) + 1.0, .Middle)
     let hint = ui.clamp01(v.spring("${key} hint", if s.editor.shown().len == 0u64 { 1.0 } else { 0.0 }, ui.motion.SETTLE))
 
@@ -293,7 +293,7 @@ pub fn draw(s: State, setup: Setup, p: kit.Palette, key: str, pane: u32, w: f32,
         if setup.notice is .Some(n) {
             let st = ui.Style { corners: .Capsule, fade_enter: true, fade_exit: true, hover_bg: if n.action { .Some(ui.Color.mix_srgb(t.plate, t.down, 0.45)) } else { .None }, pressed_bg: if n.action { .Some(t.down) } else { .None }, bg: .Some(if n.action { t.plate } else { ui.Color.clear() }) }
             let words = v.style(ui.Style { font: FACE, color: .Some(if n.action { t.full } else { t.off }), hover_color: .Some(if n.action { t.full } else { t.off }), inherit_hover: true })
-            let nw = std.num.min<f32>(face_w(mut v, n.title, "exclamationmark.circle"), w - 24.0)
+            let nw = std.num.min<f32>(face_w(mut v, n.title, .ExclamationmarkCircle), w - 24.0)
             kit.place_styled(mut v, "notice", ui.Rect.new(12.0, h - 70.0, nw, 24.0), st) { mut v =>
                 if n.action { v.on_click(.Notice) }
                 v.describe_role(.Button)

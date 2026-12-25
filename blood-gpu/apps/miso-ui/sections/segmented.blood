@@ -15,7 +15,7 @@ pub struct State {
 
 const DAYS: [str; 3] = ["Day", "Week", "Month"]
 const TABS: [str; 3] = ["Chat", "Files", "Terminal"]
-const TAB_SYMBOLS: [str; 3] = ["bubble.left", "folder", "terminal"]
+const TAB_SYMBOLS: [kit.Symbol; 3] = [.BubbleLeft, .Folder, .Terminal]
 const PANES: u32 = miso_ui.NATIVE + 100
 
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
@@ -36,9 +36,9 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     miso_ui.shelf(mut v, "Any number", 24.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 24.0, gap: 14.0 }
         let marks: Vec<kit.Segment> = [
-            kit.Segment { symbol: "bold", name: "Bold" }, kit.Segment { symbol: "italic", name: "Italic" }
-            kit.Segment { symbol: "underline", name: "Underline" }
-            kit.Segment { symbol: "strikethrough", name: "Strikethrough" }
+            kit.Segment { symbol: .Bold, name: "Bold" }, kit.Segment { symbol: .Italic, name: "Italic" }
+            kit.Segment { symbol: .Underline, name: "Underline" }
+            kit.Segment { symbol: .Strikethrough, name: "Strikethrough" }
         ]
         let k = kit.Segmented { choosing: .Any }
         f.slot(mut v, kit.segmented_width(mut v, marks, k)) { mut v =>
@@ -68,18 +68,18 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     miso_ui.shelf(mut v, "Symbols", 28.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 28.0, gap: 14.0 }
         let views: Vec<kit.Segment> = [
-            kit.Segment { symbol: "list.bullet", name: "List" }
-            kit.Segment { symbol: "square.grid.2x2", name: "Grid" }
-            kit.Segment { symbol: "rectangle.split.3x1", name: "Columns" }
+            kit.Segment { symbol: .ListBullet, name: "List" }
+            kit.Segment { symbol: .SquareGrid2x2, name: "Grid" }
+            kit.Segment { symbol: .RectangleSplit3x1, name: "Columns" }
         ]
         let k = kit.Segmented { size: .Large }
         f.slot(mut v, kit.segmented_width(mut v, views, k)) { mut v =>
             kit.segmented(mut v, "views", "View", views, [s.picture], k, p, |i| -> Msg { .Picture(i) })
         }
         let both: Vec<kit.Segment> = [
-            kit.Segment { title: "List", symbol: "list.bullet" }
-            kit.Segment { title: "Grid", symbol: "square.grid.2x2" }
-            kit.Segment { title: "Columns", symbol: "rectangle.split.3x1" }
+            kit.Segment { title: "List", symbol: .ListBullet }
+            kit.Segment { title: "Grid", symbol: .SquareGrid2x2 }
+            kit.Segment { title: "Columns", symbol: .RectangleSplit3x1 }
         ]
         f.slot(mut v, kit.segmented_width(mut v, both, k)) { mut v =>
             kit.segmented(mut v, "both", "View by name", both, [s.picture], k, p, |i| -> Msg { .Picture(i) })

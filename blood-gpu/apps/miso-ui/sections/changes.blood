@@ -155,7 +155,7 @@ priv fn opened(s: State, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
                 ) { mut v =>
                     words(mut v, "title", t.title(), 15.0, kit.Text.Callout.font(), p.label)
                     kit.icon_button(
-                        mut v, "remove", "Remove ${t.title()}", "xmark",
+                        mut v, "remove", "Remove ${t.title()}", .Xmark,
                         kit.IconButton { role: .Ghost, side: 20.0, size: 10.0 }, p, .Remove(t.id)
                     )
                 }

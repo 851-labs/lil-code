@@ -26,7 +26,7 @@ priv fn context_choices(app: model.App, hidden: Vec<str>) -> Option<ContextChoic
 
 fn ContextChoices.hosts(c: ContextChoices) -> Vec<Choice> {
     let hosts: Vec<model.Host> = if c.project.is_sample() { model.Host.all() } else { [.Mac] }
-    [Choice.new(host.name(), host.name(), host.symbol()) for host in hosts]
+    [Choice.new(host.name(), host.name(), client.symbols.host(host)) for host in hosts]
 }
 priv fn host_named(name: str) -> Option<model.Host> {
     for host in model.Host.all() { if host.name() == name { return .Some(host) } }
@@ -39,8 +39,8 @@ fn ContextChoices.host_help(c: ContextChoices) -> str {
 fn ContextChoices.locations(c: ContextChoices) -> Vec<Choice> {
     let local = if c.project.is_sample() { model.Location.Local.name() } else { "Project folder" }
     [
-        Choice.new(model.Location.Local.name(), local, "folder")
-        Choice.new(model.Location.Worktree.name(), model.Location.Worktree.name(), "square.stack.3d.up")
+        Choice.new(model.Location.Local.name(), local, .Folder)
+        Choice.new(model.Location.Worktree.name(), model.Location.Worktree.name(), .SquareStack3dUp)
     ]
 }
 priv fn location_named(name: str) -> Option<model.Location> {
@@ -58,7 +58,7 @@ fn ContextChoices.can_choose_branch(c: ContextChoices) -> bool {
     c.shows_branch() && c.can_choose_location && c.branches.len() > 1
 }
 priv fn branch_choices(names: Vec<str>) -> Vec<Choice> {
-    [Choice { section: "Branches", ..Choice.new(name, name, "arrow.triangle.branch") } for name in names]
+    [Choice { section: "Branches", ..Choice.new(name, name, .ArrowTriangleBranch) } for name in names]
 }
 
 /// The action behind a row, or nothing if the menu no longer matches the draft.

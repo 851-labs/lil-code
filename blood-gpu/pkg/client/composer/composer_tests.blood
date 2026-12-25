@@ -96,14 +96,14 @@ test "an open request keeps Send away, and a sample's thread keeps its account" 
     go(mut d, "sidebar-shortcuts")
     let setup = d.page.c.setup(d.page.s.work.app)
     assert setup.primary == kit.composer.Primary.Waiting && !setup.allowed && !setup.harness.enabled
-    assert setup.harness.title == "Work" && setup.harness.symbol == "" && setup.prompt == "Ask a follow-up…"
+    assert setup.harness.title == "Work" && setup.harness.symbol.is_none() && setup.prompt == "Ask a follow-up…"
 }
 
 test "a workspace shows its billing, and choosing a project brings out the location" {
     let start = client.samples.Start { project: .Some(client.samples.fieldbook()) }
     let d = desk(client.samples.example(start))
     let setup = d.page.c.setup(d.page.s.work.app)
-    assert setup.harness.title == "Codex · Subscription" && setup.harness.symbol == "HarnessCodex"
+    assert setup.harness.title == "Codex · Subscription" && setup.harness.symbol == brand.Mark.Codex.symbol()
         && setup.model is .None
     let .Some(shown) = context_choices(d.page.s.work.app, []) else { assert false }
     assert [f.name.clone() for f in faces(shown)] == ["Host", "Project", "Location"]
@@ -123,7 +123,7 @@ test "without an account the composer types but doesn't send" {
 }
 
 fn fitted(room: f32) -> Vec<f32> {
-    let face = Face { place: .Host, name: "", title: "", symbol: "", value: "", tip: "", on: true, turn: 3, w: 100.0 }
+    let face = Face { place: .Host, name: "", title: "", symbol: .None, value: "", tip: "", on: true, turn: 3, w: 100.0 }
     let all: Vec<Face> = [
         face.clone(), Face { turn: 0, w: 200.0, ..face.clone() }, Face { turn: 2, w: 120.0, ..face.clone() },
         Face { turn: 1, ..face.clone() },
@@ -155,8 +155,8 @@ test "hiding a project keeps its menu open, and another draft closes it" {
 test "the harness picker shows the marks, and a change of accounts closes it" {
     let d = desk(client.samples.example(client.samples.Start { first_run: true }))
     let menu = d.page.c.with_menu(d.page.s.work.app, .Harness).harness.menu
-    assert menu.options.any({ o => o.symbol == "HarnessCodex" })
-        && menu.options.any({ o => o.symbol == "HarnessClaudeCode" })
+    assert menu.options.any({ o => o.symbol == brand.Mark.Codex.symbol() })
+        && menu.options.any({ o => o.symbol == brand.Mark.ClaudeCode.symbol() })
     d.say(.Compose(.Box(.Menu(
         .Harness,
         .Pop { to: .Toggle(ui.Id.root().child("composer").child("root").child("page")), list: ui.Id.none() },

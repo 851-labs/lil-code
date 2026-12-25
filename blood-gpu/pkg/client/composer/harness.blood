@@ -51,7 +51,7 @@ priv fn harness_menu(app: model.App) -> HarnessMenu {
 }
 
 priv fn billing(subscription: bool) -> str { if subscription { "Subscription" } else { "API billing" } }
-priv fn account_symbol(provider: model.Provider) -> str { provider.symbol_or("person.crop.circle") }
+priv fn account_symbol(provider: model.Provider) -> kit.Symbol { client.symbols.provider(provider, .PersonCropCircle) }
 
 /// The button's title, or nothing to keep the picker's own.
 fn HarnessFace.title(m: HarnessFace) -> Option<str> {
@@ -60,12 +60,12 @@ fn HarnessFace.title(m: HarnessFace) -> Option<str> {
     let name = if m.subscription { m.provider.title() } else { m.name.clone() }
     .Some("$name · ${billing(m.subscription)}")
 }
-/// The button's symbol, or empty for none.
-fn HarnessFace.icon(m: HarnessFace) -> str {
+/// The button's symbol.
+fn HarnessFace.icon(m: HarnessFace) -> kit.Symbol {
     if m.is_sample {
-        ""
+        .None
     } else if m.selected.is_empty() {
-        "chevron.up.chevron.down"
+        .ChevronUpChevronDown
     } else {
         account_symbol(m.provider)
     }
@@ -113,7 +113,7 @@ fn HarnessMenu.items(m: HarnessMenu) -> Vec<HarnessItem> {
     }
     items.push(HarnessItem {
         option: Choice {
-            keywords: move keywords, ..Choice.new("action:manage", "Manage Accounts…", "person.crop.circle")
+            keywords: move keywords, ..Choice.new("action:manage", "Manage Accounts…", .PersonCropCircle)
         }
         action: .Manage
     })

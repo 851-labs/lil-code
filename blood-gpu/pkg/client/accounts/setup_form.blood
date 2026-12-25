@@ -73,7 +73,7 @@ priv fn Setup.methods(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>
     let all = model.SetupMethod.all()
     let items: Vec<kit.Segment> = []
     for m in all {
-        let symbol = if m.uses_api { "key" } else { model.Provider.Tool(m.provider).symbol_or("key") }
+        let symbol: kit.Symbol = if m.uses_api { .Key } else { client.symbols.provider(.Tool(m.provider), .Key) }
         items.push(kit.Segment { title: m.title(), symbol })
     }
     let look = kit.Segmented { size: .Large, w, use: kit.Use { enabled: s.state.can_choose_provider() } }
@@ -96,7 +96,7 @@ priv fn Setup.tool(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>) {
     let right = w - 14.0
     let check: f32 = if found { 30.0 } else { 115.0 }
     let room = right - 152.0 - check
-    client.place.symbol(mut v, "symbol", "terminal", ui.Rect.new(14.0, 19.5, 24.0, 24.0), 17.0, 24.0, p.secondary)
+    kit.place_symbol(mut v, "symbol", .Terminal, ui.Rect.new(14.0, 19.5, 24.0, 24.0), 17.0, p.secondary)
     let name = if found { "$provider executable" } else { provider.clone() }
     kit.place_label(
         mut v, "name", if state.is_detected() { "$name · Detected" } else { name },
@@ -108,7 +108,7 @@ priv fn Setup.tool(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>) {
     kit.place_label(mut v, "path", short, ui.Rect.new(48.0, 33.0, room, 18.0), small, p.secondary)
     if found { s.hint("whole path", path, ui.Rect.new(48.0, 33.0, room, 18.0), mut v) }
     let again = kit.Button {
-        symbol: "arrow.clockwise", h: if found { 17.0 } else { 0.0 }, name: "Check again for $provider", use
+        symbol: .ArrowClockwise, h: if found { 17.0 } else { 0.0 }, name: "Check again for $provider", use
     }
     s.push(
         "check", if found { "" } else { "Check Again" },
@@ -186,9 +186,9 @@ priv fn Setup.status(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>)
             kit.spinner(mut v, "spinner", words, 16.0, p)
         }
     } else {
-        client.place.symbol(
-            mut v, "mark", if failed { "exclamationmark.triangle.fill" } else { "info.circle" },
-            ui.Rect.new(LEFT, top, 16.0, 16.0), kit.BODY, 15.0, if failed { p.orange } else { p.secondary },
+        kit.place_symbol(
+            mut v, "mark", if failed { .ExclamationmarkTriangleFill } else { .InfoCircle },
+            ui.Rect.new(LEFT, top, 16.0, 16.0), kit.BODY, if failed { p.orange } else { p.secondary },
         )
     }
     // Words start on a whole point.
@@ -204,9 +204,9 @@ priv fn Setup.sign_in(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>
     let codex = state.provider == model.LocalProvider.Codex
     let mid = w / 2.0
     kit.place(mut v, "mark", ui.Rect.new(mid - 48.0, 44.0, 96.0, 96.0)) { mut v =>
-        kit.harness_mark(
+        brand.draw(
             mut v, "image", state.provider.title(), if codex { .Codex } else { .ClaudeCode },
-            kit.Mark { points: 48.0, weight: ui.SYMBOL_MEDIUM, room: .Some(ui.Size { w: 96.0, h: 96.0 }) },
+            brand.Look { points: 48.0, weight: ui.SYMBOL_MEDIUM, room: .Some(ui.Size { w: 96.0, h: 96.0 }) },
             if codex { p.label } else { p.orange },
         )
         v.decorative()
@@ -226,7 +226,7 @@ priv fn Setup.sign_in(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>
         Push {
             x: mid - 113.0, y: 243.0, w: 226.0
             b: kit.Button {
-                role: .Primary, size: .Large, symbol: "safari", name: "Sign in with $account in your browser"
+                role: .Primary, size: .Large, symbol: .Safari, name: "Sign in with $account in your browser"
                 use: kit.Use { enabled: editing }
             }
         },
@@ -256,7 +256,7 @@ priv fn Setup.sign_in(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>
             Push {
                 x: mid - 81.0, y: 368.0, w: 162.0
                 b: kit.Button {
-                    symbol: if s.copied { "checkmark" } else { "doc.on.doc" }, name
+                    symbol: if s.copied { .Checkmark } else { .DocOnDoc }, name
                     use: kit.Use { enabled: editing }
                 }
                 tip: login
@@ -328,7 +328,7 @@ priv fn Setup.foot(s: Setup, p: kit.Palette, right: f32, mut v: ui.View<SetupMsg
             Push {
                 x: right - 185.0, y: FOOT, w: 185.0
                 b: kit.Button {
-                    size: .Large, symbol: "arrow.up.right.square", name, use: kit.Use { enabled: editing }
+                    size: .Large, symbol: .ArrowUpRightSquare, name, use: kit.Use { enabled: editing }
                 }
             },
             p, .Do(.InstallGuide), mut v,

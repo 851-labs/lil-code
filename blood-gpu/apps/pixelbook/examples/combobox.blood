@@ -84,7 +84,7 @@ fn panel_size(variant: u64) -> ui.Size {
 
 priv fn branches(names: Vec<str>) -> Vec<kit.ComboOption> {
     names.map { n =>
-        kit.ComboOption { id: n.clone(), title: n.clone(), symbol: "arrow.triangle.branch", section: "Branches" }
+        kit.ComboOption { id: n.clone(), title: n.clone(), symbol: .ArrowTriangleBranch, section: "Branches" }
     }
 }
 priv fn all_branches() -> Vec<kit.ComboOption> {
@@ -95,14 +95,14 @@ priv fn all_branches() -> Vec<kit.ComboOption> {
 }
 priv fn hosts() -> Vec<kit.ComboOption> {
     [
-        kit.ComboOption { id: "This Mac", title: "This Mac", symbol: "laptopcomputer" }
-        kit.ComboOption { id: "Mac mini", title: "Mac mini", symbol: "macmini" }
+        kit.ComboOption { id: "This Mac", title: "This Mac", symbol: .Laptopcomputer }
+        kit.ComboOption { id: "Mac mini", title: "Mac mini", symbol: .Macmini }
     ]
 }
 priv fn projects() -> Vec<kit.ComboOption> {
-    let out = [kit.ComboOption { id: "none", title: "No Project", symbol: "minus.circle" }]
+    let out = [kit.ComboOption { id: "none", title: "No Project", symbol: .MinusCircle }]
     for n in ["miso", "lil-mux", "atlas", "inkwell", "website"] {
-        out.push(kit.ComboOption { id: "folder:$n", title: n.clone(), symbol: "folder" })
+        out.push(kit.ComboOption { id: "folder:$n", title: n.clone(), symbol: .Folder })
     }
     out
 }

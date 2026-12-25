@@ -11,7 +11,7 @@ namespace kit
 pub struct Segment {
     title: str = ""
     /// An SF Symbol or a harness mark, before the title.
-    symbol: str = ""
+    symbol: Symbol = .None
     /// What VoiceOver says for a segment without a title.
     name: str = ""
     enabled: bool = true
@@ -45,7 +45,7 @@ fn Segment.label(g: Segment) -> str { if g.name != "" { g.name.clone() } else { 
 fn is_in(list: [u64], i: u64) -> bool { for x in list { if x == i { return true } }; false }
 
 /// The room of a segment's symbol and what is between it and the title.
-fn Segment.lead(g: Segment) -> f32 { if g.symbol == "" { 0.0 } else { symbol_width(g.symbol, BODY) + if g.title != "" { SYMBOL_GAP } else { 0.0 } } }
+fn Segment.lead(g: Segment) -> f32 { if g.symbol.is_none() { 0.0 } else { g.symbol.width(BODY) + if g.title != "" { SYMBOL_GAP } else { 0.0 } } }
 
 /// How much of a segment its symbol and title take.
 fn segment_ink<Msg>(mut v: ui.View<Msg>, g: Segment) -> f32 {
@@ -177,8 +177,8 @@ fn segment_title<Msg>(mut v: ui.View<Msg>, g: Segment, r: ui.Rect, ink: ui.Color
 
 /// Symbols are nodes, so they come after everything that is painted on the control itself.
 fn segment_symbol<Msg>(mut v: ui.View<Msg>, i: u64, g: Segment, r: ui.Rect, ink: ui.Color) {
-    if g.symbol == "" { return }
-    let w = symbol_width(g.symbol, BODY)
+    if g.symbol.is_none() { return }
+    let w = g.symbol.width(BODY)
     let mid = r.x + (r.w - segment_ink(mut v, g) + w) / 2.0
     symbol_at(mut v, "symbol-${i}", g.symbol, mid, BODY, 0u8, ink)
 }

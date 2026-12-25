@@ -6,7 +6,7 @@ namespace kit
 pub struct ComboOption {
     id: str
     title: str
-    symbol: str = ""
+    symbol: Symbol = .None
     detail: str = ""
     section: str = ""
     keywords: str = ""

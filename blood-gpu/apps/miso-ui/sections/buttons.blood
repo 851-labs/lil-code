@@ -14,9 +14,9 @@ pub struct State {
 const SIZES: [(kit.Size, str); 5] = [
     (.Mini, "Mini"), (.Small, "Small"), (.Regular, "Regular"), (.Large, "Large"), (.ExtraLarge, "Extra large")
 ]
-const ICONS: [(str, str); 6] = [
-    ("Compose", "square.and.pencil"), ("Search", "magnifyingglass"), ("Share", "square.and.arrow.up")
-    ("Copy", "doc.on.doc"), ("Delete", "trash"), ("More", "ellipsis")
+const ICONS: [(str, kit.Symbol); 6] = [
+    ("Compose", .SquareAndPencil), ("Search", .Magnifyingglass), ("Share", .SquareAndArrowUp)
+    ("Copy", .DocOnDoc), ("Delete", .Trash), ("More", .Ellipsis)
 ]
 const PANES: u32 = miso_ui.NATIVE
 
@@ -29,14 +29,14 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             one(mut v, mut f, "plain", "Cancel", kit.Button { size }, p)
             one(mut v, mut f, "destructive", "Delete", kit.Button { role: .Destructive, size }, p)
             one(mut v, mut f, "ghost", "More", kit.Button { role: .Ghost, size }, p)
-            one(mut v, mut f, "symbol", "Add Files", kit.Button { size, symbol: "plus" }, p)
+            one(mut v, mut f, "symbol", "Add Files", kit.Button { size, symbol: .Plus }, p)
             one(
                 mut v, mut f, "after", "Open",
-                kit.Button { role: .Primary, size, symbol: "chevron.down", symbol_after: true }, p
+                kit.Button { role: .Primary, size, symbol: .ChevronDown, symbol_after: true }, p
             )
             one(
                 mut v, mut f, "icon", "",
-                kit.Button { size, symbol: "gearshape", w: size.height() * 1.5, name: "Settings" }, p
+                kit.Button { size, symbol: .Gearshape, w: size.height() * 1.5, name: "Settings" }, p
             )
         }
     }
@@ -47,7 +47,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         one(mut v, mut f, "plain", "Cancel", kit.Button { use: off }, p)
         one(mut v, mut f, "destructive", "Delete", kit.Button { role: .Destructive, use: off }, p)
         one(mut v, mut f, "ghost", "More", kit.Button { role: .Ghost, use: off }, p)
-        one(mut v, mut f, "symbol", "Add Files", kit.Button { symbol: "plus", use: off }, p)
+        one(mut v, mut f, "symbol", "Add Files", kit.Button { symbol: .Plus, use: off }, p)
     }
     // What a hand and the keyboard do to them, held still.
     let poses: [(kit.Pose, str); 5] = [
@@ -81,28 +81,28 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         f.line(34.0)
         f.slot(mut v, 34.0) { mut v =>
             kit.icon_button(
-                mut v, "send", "Send", "arrow.up", kit.IconButton { role: .Primary, side: 34.0, size: 15.0 }, p,
+                mut v, "send", "Send", .ArrowUp, kit.IconButton { role: .Primary, side: 34.0, size: 15.0 }, p,
                 .Press("Send")
             )
         }
         f.slot(mut v, 34.0) { mut v =>
             kit.icon_button(
-                mut v, "stop", "Stop", "stop.fill", kit.IconButton { role: .Destructive, side: 34.0, size: 13.0 }, p,
+                mut v, "stop", "Stop", .StopFill, kit.IconButton { role: .Destructive, side: 34.0, size: 13.0 }, p,
                 .Press("Stop")
             )
         }
         f.slot(mut v, 34.0) { mut v =>
             kit.icon_button(
-                mut v, "square", "Attach", "paperclip", kit.IconButton { side: 34.0, corner: 8.0 }, p, .Press("Attach")
+                mut v, "square", "Attach", .Paperclip, kit.IconButton { side: 34.0, corner: 8.0 }, p, .Press("Attach")
             )
         }
         f.slot(mut v, 34.0) { mut v =>
             kit.icon_button(
-                mut v, "off", "Send", "arrow.up", kit.IconButton { role: .Primary, side: 34.0, size: 15.0, use: off },
+                mut v, "off", "Send", .ArrowUp, kit.IconButton { role: .Primary, side: 34.0, size: 15.0, use: off },
                 p, .Press("Send")
             )
         }
-        let marks: [(str, str); 3] = [("Bold", "bold"), ("Italic", "italic"), ("Underline", "underline")]
+        let marks: [(str, kit.Symbol); 3] = [("Bold", .Bold), ("Italic", .Italic), ("Underline", .Underline)]
         for i in 0..3 {
             f.slot(mut v, 28.0) { mut v =>
                 kit.icon_button(
@@ -124,13 +124,13 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         }
         f.slot(mut v, 34.0) { mut v =>
             kit.glass_icon_button(
-                mut v, "down", "Scroll to the End", "arrow.down", kit.GlassIcon { id: PANES + 3 }, p,
+                mut v, "down", "Scroll to the End", .ArrowDown, kit.GlassIcon { id: PANES + 3 }, p,
                 .Press("Scroll to the End")
             )
         }
         f.slot(mut v, 34.0) { mut v =>
             kit.glass_icon_button(
-                mut v, "up off", "Scroll to the Start", "arrow.up", kit.GlassIcon { id: PANES + 4, use: off }, p,
+                mut v, "up off", "Scroll to the Start", .ArrowUp, kit.GlassIcon { id: PANES + 4, use: off }, p,
                 .Press("Scroll to the Start")
             )
         }

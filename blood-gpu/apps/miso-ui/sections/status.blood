@@ -41,9 +41,9 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
                 miso_ui.say(mut v, "name", name, 0.0, kit.Text.Body.font(), p.label)
             } }
         }
-        f.slot(mut v, 110.0) { mut v => kit.status_line(mut v, "on", "checkmark.circle.fill", "Connected", p.green, p) }
+        f.slot(mut v, 110.0) { mut v => kit.status_line(mut v, "on", .CheckmarkCircleFill, "Connected", p.green, p) }
         f.slot(mut v, 120.0) { mut v =>
-            kit.status_line(mut v, "off", "minus.circle.fill", "Disconnected", p.secondary, p)
+            kit.status_line(mut v, "off", .MinusCircleFill, "Disconnected", p.secondary, p)
         }
     }
     miso_ui.shelf(mut v, "Disclosure", 24.0, w, p) { mut v =>

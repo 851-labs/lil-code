@@ -51,7 +51,7 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     kit.place(mut v, "opener", ui.Rect.new((area.w - 194.0) / 2.0, (area.h - 36.0) / 2.0, 194.0, 36.0)) { mut v =>
         kit.button(
             mut v, "open", "Open command palette",
-            kit.Button { symbol: "command", w: 194.0, h: 36.0, name: "Open this example" }, p, .Open
+            kit.Button { symbol: .Command, w: 194.0, h: 36.0, name: "Open this example" }, p, .Open
         )
         kit.tip(mut v, "open", s.tips, "Open this example") { move m => .Tip(move m) }
     }

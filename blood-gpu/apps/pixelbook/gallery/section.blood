@@ -49,11 +49,11 @@ fn live_id(section: ui.Id, wide: bool) -> ui.Id {
 const LIVE: str = "story"
 
 /// A round button on the page.
-fn circle<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, symbol: str, p: kit.Palette, move msg: Msg) {
+fn circle<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, symbol: kit.Symbol, p: kit.Palette, move msg: Msg) {
     kit.icon_button(mut v, key, label, symbol, kit.IconButton { side: 34.0, size: 13.0 }, p, move msg)
 }
 fn reset_button(title: str, p: kit.Palette, mut v: ui.View<SectionMsg>) {
-    circle(mut v, "button", if title == "" { RESET_TIP } else { "Reset $title" }, "arrow.counterclockwise", p, .Reset)
+    circle(mut v, "button", if title == "" { RESET_TIP } else { "Reset $title" }, .ArrowCounterclockwise, p, .Reset)
 }
 
 /// Draws the section `w` wide in the open column. `available` is the height the window has for it.

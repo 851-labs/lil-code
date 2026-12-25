@@ -1,0 +1,177 @@
+/// The symbols of controls and menus: what each is called and how much room AppKit gives it. Asking for one
+/// that isn't here doesn't compile, so none is drawn as nothing or with a guessed width.
+namespace kit
+
+/// An SF Symbol by its name in CamelCase, a symbol of your own, or none. Add what you need here and to
+/// `info`, with the width of `NSImage` at 13 points Regular.
+@derive(Eq, Show) pub enum Symbol {
+    None
+    ArrowClockwise, ArrowCounterclockwise, ArrowDown, ArrowTriangleBranch, ArrowTurnDownLeft, ArrowUp, ArrowUpRightSquare
+    Bold, BubbleLeft, Checkmark, CheckmarkCircleFill, CheckmarkShield, ChevronBackward, ChevronDown
+    ChevronForward, ChevronUpChevronDown, CircleLefthalfFilled, Command, Cpu, DocOnDoc, Ellipsis
+    ExclamationmarkCircle, ExclamationmarkTriangleFill, Eye, EyeSlash, Folder, FolderBadgePlus, Gearshape
+    HandRaised, InfoCircle, Italic, Key, Laptopcomputer, ListBullet, Lock, LockOpen, Macmini, Magnifyingglass
+    MinusCircle, MinusCircleFill, MinusMagnifyingglass, OneMagnifyingglass, Paperclip, PersonCropCircle
+    PersonCropCircleFill, Pin, PinFill, PlayFill, Plus, PlusMagnifyingglass, RectangleGrid2x2
+    RectangleSplit2x2, RectangleSplit3x1, Safari, ServerRack, SidebarLeft, SidebarRight, SliderHorizontal3
+    SpeakerWave2, SquareAndArrowUp, SquareAndPencil, SquareGrid2x2, SquareStack3dUp, Stop, StopFill
+    Strikethrough, Tag, Terminal, Trash, Underline, Xmark, XmarkCircleFill
+    /// One that `View.system_symbol` knows by `name`, `width` wide at 13 points.
+    Custom { name: str, width: f32 }
+}
+
+/// Between a symbol and the title beside it.
+const SYMBOL_GAP: f32 = 2.0
+/// A symbol is drawn in a wider square, so that none is scaled down to fit.
+const SYMBOL_ROOM: f32 = 28.0
+
+/// The name for the engine, and the width of the image at 13 points.
+priv fn Symbol.info(s: Symbol) -> (view str, f32) from { s } {
+    match s {
+        .None => ("", 0.0)
+        .ArrowClockwise => ("arrow.clockwise", 14.0)
+        .ArrowCounterclockwise => ("arrow.counterclockwise", 14.0)
+        .ArrowDown => ("arrow.down", 13.0)
+        .ArrowTriangleBranch => ("arrow.triangle.branch", 15.0)
+        .ArrowTurnDownLeft => ("arrow.turn.down.left", 15.0)
+        .ArrowUp => ("arrow.up", 13.0)
+        .ArrowUpRightSquare => ("arrow.up.right.square", 15.0)
+        .Bold => ("bold", 11.0)
+        .BubbleLeft => ("bubble.left", 17.0)
+        .Checkmark => ("checkmark", 14.0)
+        .CheckmarkCircleFill => ("checkmark.circle.fill", 15.0)
+        .CheckmarkShield => ("checkmark.shield", 14.0)
+        .ChevronBackward => ("chevron.backward", 10.0)
+        .ChevronDown => ("chevron.down", 15.0)
+        .ChevronForward => ("chevron.forward", 10.0)
+        .ChevronUpChevronDown => ("chevron.up.chevron.down", 12.0)
+        .CircleLefthalfFilled => ("circle.lefthalf.filled", 15.0)
+        .Command => ("command", 15.0)
+        .Cpu => ("cpu", 16.0)
+        .DocOnDoc => ("doc.on.doc", 16.0)
+        .Ellipsis => ("ellipsis", 14.0)
+        .ExclamationmarkCircle => ("exclamationmark.circle", 15.0)
+        .ExclamationmarkTriangleFill => ("exclamationmark.triangle.fill", 17.0)
+        .Eye => ("eye", 21.0)
+        .EyeSlash => ("eye.slash", 21.0)
+        .Folder => ("folder", 18.0)
+        .FolderBadgePlus => ("folder.badge.plus", 20.0)
+        .Gearshape => ("gearshape", 16.0)
+        .HandRaised => ("hand.raised", 16.0)
+        .InfoCircle => ("info.circle", 15.0)
+        .Italic => ("italic", 10.0)
+        .Key => ("key", 12.0)
+        .Laptopcomputer => ("laptopcomputer", 22.0)
+        .ListBullet => ("list.bullet", 16.0)
+        .Lock => ("lock", 13.0)
+        .LockOpen => ("lock.open", 17.0)
+        .Macmini => ("macmini", 20.0)
+        .Magnifyingglass => ("magnifyingglass", 16.0)
+        .MinusCircle => ("minus.circle", 15.0)
+        .MinusCircleFill => ("minus.circle.fill", 15.0)
+        .MinusMagnifyingglass => ("minus.magnifyingglass", 16.0)
+        .OneMagnifyingglass => ("1.magnifyingglass", 16.0)
+        .Paperclip => ("paperclip", 15.0)
+        .PersonCropCircle => ("person.crop.circle", 15.0)
+        .PersonCropCircleFill => ("person.crop.circle.fill", 15.0)
+        .Pin => ("pin", 15.0)
+        .PinFill => ("pin.fill", 15.0)
+        .PlayFill => ("play.fill", 12.0)
+        .Plus => ("plus", 14.0)
+        .PlusMagnifyingglass => ("plus.magnifyingglass", 16.0)
+        .RectangleGrid2x2 => ("rectangle.grid.2x2", 18.0)
+        .RectangleSplit2x2 => ("rectangle.split.2x2", 18.0)
+        .RectangleSplit3x1 => ("rectangle.split.3x1", 18.0)
+        .Safari => ("safari", 15.0)
+        .ServerRack => ("server.rack", 18.0)
+        .SidebarLeft => ("sidebar.left", 18.0)
+        .SidebarRight => ("sidebar.right", 18.0)
+        .SliderHorizontal3 => ("slider.horizontal.3", 16.0)
+        .SpeakerWave2 => ("speaker.wave.2", 19.0)
+        .SquareAndArrowUp => ("square.and.arrow.up", 15.0)
+        .SquareAndPencil => ("square.and.pencil", 17.0)
+        .SquareGrid2x2 => ("square.grid.2x2", 15.0)
+        .SquareStack3dUp => ("square.stack.3d.up", 16.0)
+        .Stop => ("stop", 14.0)
+        .StopFill => ("stop.fill", 14.0)
+        .Strikethrough => ("strikethrough", 14.0)
+        .Tag => ("tag", 17.0)
+        .Terminal => ("terminal", 18.0)
+        .Trash => ("trash", 15.0)
+        .Underline => ("underline", 11.0)
+        .Xmark => ("xmark", 14.0)
+        .XmarkCircleFill => ("xmark.circle.fill", 15.0)
+        .Custom { name, width } => (name, width)
+    }
+}
+
+pub fn Symbol.is_none(s: Symbol) -> bool { s is .None }
+/// The name to pass to `View.system_symbol`.
+pub fn Symbol.name(s: Symbol) -> view str from { s } { s.info().0 }
+
+/// The width of its image at `pt` points: how much room it takes beside a title in a control.
+pub fn Symbol.width(s: Symbol, pt: f32 = BODY) -> f32 {
+    let w = s.info().1
+    if pt == BODY { w } else { std.f32.ceil(w * pt / BODY) }
+}
+
+/// Its width at 13 points without the margins of the image, for a title that comes close to it.
+pub fn Symbol.tight(s: Symbol) -> f32 {
+    // Round ones and marks fill more of their image.
+    let margins: f32 = match s {
+        .None => 0.0
+        .ExclamationmarkCircle | .PersonCropCircle | .MinusCircle | .InfoCircle | .Custom { .. } => 2.0
+        _ => 3.0
+    }
+    s.width() - margins
+}
+
+/// How far from the middle of its image AppKit draws a symbol, measured at the sizes the controls use.
+fn Symbol.nudge(s: Symbol, pt: f32, weight: u8) -> (f32, f32) {
+    let large = pt > 14.0 || weight >= ui.SYMBOL_LARGE
+    match s {
+        .SquareAndPencil => (0.5, if large { -1.5 } else { -1.0 })
+        .Magnifyingglass => if large { (0.0, -1.0) } else { (0.5, -0.5) }
+        .MinusMagnifyingglass | .OneMagnifyingglass | .PlusMagnifyingglass | .Plus => (0.5, -0.5)
+        .PlayFill | .StopFill | .Strikethrough | .SidebarLeft | .SidebarRight | .ChevronBackward => (0.5, -0.5)
+        .Ellipsis | .Bold | .Italic | .ChevronForward => (0.0, -0.5)
+        .Underline => (0.5, 0.5)
+        .ArrowClockwise => (0.0, -1.0)
+        .ArrowCounterclockwise => (0.5, -1.0)
+        _ => (0.0, 0.0)
+    }
+}
+
+/// An ornament: the symbol with the middle of its image at `x` across the open group and halfway down
+/// it. `weight` is one of the `ui.SYMBOL_*`.
+fn symbol_at<Msg>(mut v: ui.View<Msg>, key: str, symbol: Symbol, x: f32, pt: f32, weight: u8, ink: ui.Color) {
+    let (dx, dy) = symbol.nudge(pt, weight)
+    // Padding can't start left of the group, so near its edge the square is smaller. Above and below
+    // it goes past a low group.
+    let side = std.num.min<f32>(SYMBOL_ROOM, (x + dx) * 2.0)
+    let pad = ui.Insets { left: x + dx - side / 2.0, top: std.num.max<f32>(dy * 2.0, 0.0), right: 0.0, bottom: std.num.max<f32>(dy * -2.0, 0.0) }
+    v.col(key, ui.Box { h: .Fill, justify: .Center, style: v.style(ui.Style { pad }) }) { mut v =>
+        v.decorative()
+        v.system_symbol("image", symbol.name(), side, pt, weight, .Color { color: ink })
+    }
+}
+
+/// A symbol in the middle of `r`, as an `NSImageView` of that size shows it: one that is too wide shrinks, and
+/// an odd one goes half a point to the right and up. The words beside it say the same to VoiceOver.
+pub fn place_symbol<Msg>(mut v: ui.View<Msg>, key: str, symbol: Symbol, r: ui.Rect, pt: f32, ink: ui.Color) {
+    let size = symbol.width(pt)
+    let fit = std.num.min<f32>(std.num.min<f32>(r.w, r.h) / size, 1.0)
+    let side = std.num.max<f32>(r.w, pt * 1.5)
+    let odd = std.f32.round((r.w - size) / 2.0) * 2.0 != r.w - size
+    let nudge: f32 = if fit == 1.0 && odd { 0.5 } else { 0.0 }
+    let box = ui.Rect.new(r.x + (r.w - side) / 2.0 + nudge, r.y + (r.h - side) / 2.0 - nudge, side, side)
+    place(mut v, key, box) { mut v => v.system_symbol("image", symbol.name(), side, pt * fit, 0u8, .Color { color: ink }) }
+    v.decorative()
+}
+
+test "A symbol is wider at a larger size, and a custom one brings its own width" {
+    assert Symbol.Folder.width() == 18.0 && Symbol.Folder.width(26.0) == 36.0
+    assert Symbol.Lock.tight() == 10.0 && Symbol.None.tight() == 0.0
+    let mark: Symbol = .Custom { name: "Mark", width: 16.0 }
+    assert mark.name() == "Mark" && mark.width() == 16.0 && !mark.is_none()
+}

@@ -74,13 +74,13 @@ fn Window.toolbar(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
             ) { mut _v => }
         }
     }
-    let side = Round { pane: .Side, id: s.glass + 1, name: "Toggle sidebar  ⌃⌘S", symbol: "sidebar.left" }
+    let side = Round { pane: .Side, id: s.glass + 1, name: "Toggle sidebar  ⌃⌘S", symbol: .SidebarLeft }
     s.round("sidebar", side, 96.0, p, mut v)
     kit.place(mut v, "actions", ui.Rect.new(actions, y, kit.ACTIONS_WIDTH, kit.TOOLBAR_CONTROL)) { mut v =>
         let names: [str; 2] = ["Open command palette  ⌘K", "New thread  ⌘N"]
         let both: [kit.ToolbarAction; 2] = [
-            kit.ToolbarAction { symbol: "magnifyingglass", name: names[0].clone() }
-            kit.ToolbarAction { symbol: "square.and.pencil", name: names[1].clone() }
+            kit.ToolbarAction { symbol: .Magnifyingglass, name: names[0].clone() }
+            kit.ToolbarAction { symbol: .SquareAndPencil, name: names[1].clone() }
         ]
         kit.toolbar_group(
             mut v, "group", "Thread actions", both, kit.ToolbarGroup { id: s.glass + 2, w: kit.ACTIONS_WIDTH }, p,
@@ -91,12 +91,12 @@ fn Window.toolbar(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
     }
     // A new conversation has no changes to show.
     if !s.is_fresh() {
-        let info = Round { pane: .Info, id: s.glass + 3, name: "Toggle inspector  ⇧⌘D", symbol: "sidebar.right" }
+        let info = Round { pane: .Info, id: s.glass + 3, name: "Toggle inspector  ⇧⌘D", symbol: .SidebarRight }
         s.round("inspector", info, a.w - 48.0, p, mut v)
     }
 }
 /// The round button that opens and closes a pane. `id` numbers its glass.
-priv struct Round { pane: Pane, id: u32, name: str, symbol: str }
+priv struct Round { pane: Pane, id: u32, name: str, symbol: kit.Symbol }
 priv fn Window.round(s: Window, key: str, b: Round, x: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let y = (BAR - kit.TOOLBAR_CONTROL) / 2.0
     kit.place(mut v, key, ui.Rect.new(x, y, kit.TOOLBAR_CONTROL, kit.TOOLBAR_CONTROL)) { mut v =>

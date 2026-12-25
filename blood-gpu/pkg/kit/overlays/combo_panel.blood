@@ -146,7 +146,7 @@ pub fn combo_size<Msg>(mut v: ui.View<Msg>, options: Vec<ComboOption>, o: ComboP
         }
         section = x.section.clone()
         if w >= o.max_w { continue }
-        let icon: f32 = if x.symbol == "" { 0.0 } else { 25.0 }
+        let icon: f32 = if x.symbol.is_none() { 0.0 } else { 25.0 }
         let detail = if x.detail == "" { 0.0 } else { std.f32.ceil(v.measure_text(x.detail, small)) + 11.0 }
         w = std.num.max<f32>(w, margins + icon + std.f32.ceil(v.measure_text(x.title, normal)) + 4.0 + detail + 23.0)
     }
@@ -224,7 +224,7 @@ fn combo_rows<Msg: std.Clone>(mut v: ui.View<Msg>, options: Vec<ComboOption>, fo
         let spoken = x.title.clone()
         if x.detail != "" { spoken.push(", ${x.detail}") }
         if checked { spoken.push(", Current value") }
-        let row = MenuRow { title: x.title.clone(), symbol: x.symbol.clone(), bright: true, detail: x.detail.clone(), checked, middle: true, spoken, last: full && i + 1 == found.len }
+        let row = MenuRow { title: x.title.clone(), symbol: x.symbol.name().to_owned(), bright: true, detail: x.detail.clone(), checked, middle: true, spoken, last: full && i + 1 == found.len }
         menu_row(mut v, option_key(x.id), row, w, i == lit, p, send(.Point(x.id.clone())), send(.Pick(x.id.clone())))
     }
 }

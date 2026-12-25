@@ -2,11 +2,11 @@
 namespace client.composer
 
 @derive(Eq) pub struct Choice {
-    pub id: str, pub title: str, pub symbol: str = "", pub detail: str = "", pub section: str = ""
+    pub id: str, pub title: str, pub symbol: kit.Symbol = .None, pub detail: str = "", pub section: str = ""
     /// Words that find the row in a picker with a search field.
     pub keywords: str = ""
 }
-pub fn Choice.new(id: str, title: str, symbol: str) -> Choice {
+pub fn Choice.new(id: str, title: str, symbol: kit.Symbol) -> Choice {
     Choice { id: id.clone(), title: title.clone(), symbol: symbol.clone() }
 }
 

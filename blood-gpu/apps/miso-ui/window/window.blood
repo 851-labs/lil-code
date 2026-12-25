@@ -56,7 +56,7 @@ priv fn toolbar(s: State, left: f32, w: f32, p: kit.Palette, mut v: ui.View<Msg>
     let y = (kit.TOOLBAR_HEIGHT - kit.TOOLBAR_CONTROL) / 2.0
     let x = std.f32.max(140.0, left + 16.0)
     kit.place(mut v, "side", ui.Rect.new(90.0, y, 36.0, 36.0)) { mut v =>
-        kit.toolbar_button(mut v, "button", "Toggle Sidebar", "sidebar.left", GLASS + 1, kit.Use {}, p, .ToggleSide)
+        kit.toolbar_button(mut v, "button", "Toggle Sidebar", .SidebarLeft, GLASS + 1, kit.Use {}, p, .ToggleSide)
     }
     let c = catalog()[s.page.sync.current].clone()
     kit.place_styled(
@@ -68,7 +68,7 @@ priv fn toolbar(s: State, left: f32, w: f32, p: kit.Palette, mut v: ui.View<Msg>
     kit.place(mut v, "look", ui.Rect.new(w - 48.0, y, 36.0, 36.0)) { mut v =>
         kit.toolbar_button(
             mut v, "button", if p.dark { "Use Light Appearance" } else { "Use Dark Appearance" },
-            "circle.lefthalf.filled", GLASS + 2, kit.Use {}, p, .Turn
+            .CircleLefthalfFilled, GLASS + 2, kit.Use {}, p, .Turn
         )
     }
 }

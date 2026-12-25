@@ -97,8 +97,8 @@ pub fn Accounts.draw(a: Accounts, app: model.App, p: kit.Palette, w: f32, mut v:
 priv fn Accounts.row(a: Accounts, account: model.Account, last: bool, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let connected = account.connected.find_index({ h => h == a.host }) is .Some(_)
     let status = w - BUTTON - 144.0
-    client.place.symbol(
-        mut v, "symbol", "person.crop.circle.fill", ui.Rect.new(10.0, 14.0, 36.0, 36.0), 28.0, 33.0, p.secondary,
+    kit.place_symbol(
+        mut v, "symbol", .PersonCropCircleFill, ui.Rect.new(10.0, 14.0, 36.0, 36.0), 28.0, p.secondary,
     )
     kit.place_label(
         mut v, "name", account.name, ui.Rect.new(54.0, 13.0, status - 60.0, 20.0),
@@ -108,9 +108,9 @@ priv fn Accounts.row(a: Accounts, account: model.Account, last: bool, w: f32, p:
         mut v, "provider", account.provider.title(), ui.Rect.new(54.0, 33.0, status - 60.0, 19.0),
         ui.Font.sized(12.0, ui.FACE_REGULAR), p.secondary,
     )
-    client.place.symbol(
-        mut v, "mark", if connected { "checkmark.circle.fill" } else { "minus.circle" },
-        ui.Rect.new(status, 21.5, 18.0, 18.0), kit.BODY, 15.0, if connected { p.green } else { p.secondary },
+    kit.place_symbol(
+        mut v, "mark", if connected { .CheckmarkCircleFill } else { .MinusCircle },
+        ui.Rect.new(status, 21.5, 18.0, 18.0), kit.BODY, if connected { p.green } else { p.secondary },
     )
     kit.place_label(
         mut v, "status", if connected { "Connected" } else { "Disconnected" },

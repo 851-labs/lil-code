@@ -18,17 +18,17 @@ const PANES: u32 = miso_ui.NATIVE + 700
 priv fn branches(s: State) -> kit.ComboMenu {
     let o: Vec<kit.ComboOption> = [
         kit.ComboOption {
-            id: "main", title: "main", detail: "2 min ago", symbol: "arrow.triangle.branch", section: "Local"
+            id: "main", title: "main", detail: "2 min ago", symbol: .ArrowTriangleBranch, section: "Local"
         }
         kit.ComboOption {
-            id: "icons", title: "new-icons", detail: "1 h ago", symbol: "arrow.triangle.branch", section: "Local"
+            id: "icons", title: "new-icons", detail: "1 h ago", symbol: .ArrowTriangleBranch, section: "Local"
         }
         kit.ComboOption {
-            id: "cafe", title: "café-menu", detail: "Tuesday", symbol: "arrow.triangle.branch", section: "Local"
+            id: "cafe", title: "café-menu", detail: "Tuesday", symbol: .ArrowTriangleBranch, section: "Local"
         }
     ]
     for i in 1u64..15 {
-        o.push(kit.ComboOption { id: "r$i", title: "release/2.$i", symbol: "tag", section: "Releases" })
+        o.push(kit.ComboOption { id: "r$i", title: "release/2.$i", symbol: .Tag, section: "Releases" })
     }
     kit.ComboMenu { options: move o, selected: s.chosen.clone() }
 }

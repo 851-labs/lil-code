@@ -1,7 +1,7 @@
 /// Actions that share one capsule of glass: search and compose, back and forward.
 namespace kit
 
-pub struct ToolbarAction { symbol: str, name: str, enabled: bool = true }
+pub struct ToolbarAction { symbol: Symbol, name: str, enabled: bool = true }
 
 pub struct ToolbarGroup {
     /// The id of the glass, unique in the window.
@@ -74,8 +74,8 @@ pub struct History { id: u32, back: str = "Back", forward: str = "Forward", can_
 /// Back and forward. `send` gets -1 or 1.
 pub fn toolbar_history<Msg>(mut v: ui.View<Msg>, key: str, label: str, h: History, p: Palette, send: |i32| -> Msg) {
     let actions: [ToolbarAction; 2] = [
-        ToolbarAction { symbol: "chevron.backward", name: h.back.clone(), enabled: h.can_back }
-        ToolbarAction { symbol: "chevron.forward", name: h.forward.clone(), enabled: h.can_forward }
+        ToolbarAction { symbol: .ChevronBackward, name: h.back.clone(), enabled: h.can_back }
+        ToolbarAction { symbol: .ChevronForward, name: h.forward.clone(), enabled: h.can_forward }
     ]
     toolbar_group(mut v, key, label, actions, ToolbarGroup { id: h.id, w: HISTORY_WIDTH, divider: true }, p) { i => send(if i == 0 { -1 } else { 1 }) }
 }

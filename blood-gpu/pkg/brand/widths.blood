@@ -1,5 +1,5 @@
 /// Made by scripts/harness-marks.py. Don't edit it.
-namespace kit
+namespace brand
 
 /// How wide a mark is at Regular with its margins, in hundredths of a point size, and how much Black adds.
 fn harness_width(resource: str) -> (f32, f32) {

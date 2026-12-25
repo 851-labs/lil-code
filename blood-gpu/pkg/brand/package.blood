@@ -1,0 +1,5 @@
+/// The marks of the companies and tools that Miso works with.
+Package {
+    name: "brand"
+    deps: [Dep { name: "ui", allow_ffi: true }, Dep { name: "kit", allow_ffi: true }]
+}

@@ -98,12 +98,12 @@ pub fn Access.draw(a: Access, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
     )
     kit.panel(mut v, "panel", ui.Rect.new(0.0, 29.0, w, if approval is .None { 113.0 } else { 166.0 }), p) { mut v =>
         let ready = report.can_send(false)
-        let name = if !ready { "exclamationmark.circle" }
-            else if approval is .None { "server.rack" }
-            else { "hand.raised" }
-        client.place.symbol(
-            mut v, "symbol", name, ui.Rect.new(12.0, 16.0, 28.0, 28.0), 22.0,
-            if name == "server.rack" { 31.0 } else { 28.0 }, if ready { p.secondary } else { p.orange },
+        let symbol: kit.Symbol = if !ready { .ExclamationmarkCircle }
+            else if approval is .None { .ServerRack }
+            else { .HandRaised }
+        kit.place_symbol(
+            mut v, "symbol", symbol, ui.Rect.new(12.0, 16.0, 28.0, 28.0), 22.0,
+            if ready { p.secondary } else { p.orange },
         )
         kit.place_label(mut v, "title", a.title(), ui.Rect.new(50.0, 11.0, w - 184.0, 19.0), strong, p.label)
         kit.place_label(mut v, "host", a.host(), ui.Rect.new(50.0, 30.0, w - 184.0, 19.0), small, p.secondary)

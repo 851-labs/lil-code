@@ -26,7 +26,7 @@ pub struct State { weight: u64 = 3, names: Vec<kit.panes.SourceView> }
 
 pub fn start(variant: u64) -> State {
     let names: Vec<kit.panes.SourceView> = []
-    for s in kit.HarnessSymbol.all() {
+    for s in brand.Mark.all() {
         let name = s.resource()
         names.push(kit.panes.SourceView {
             scrolls: false, pad: ui.Insets { left: 2.0, right: 2.0 }
@@ -72,7 +72,7 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
             ui.Font.aligned(12.0, ui.FACE_REGULAR, .Center), p.secondary
         )
     }
-    let marks = kit.HarnessSymbol.all()
+    let marks = brand.Mark.all()
     for i in 0..marks.len() {
         let mark = marks[i]
         let top = HEAD + i.to_f32() * ROW
@@ -93,9 +93,9 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
             let x = NAME + k.to_f32() * column
             let room = ui.Size { w: if k == 3 { area.w - x } else { column }, h: ROW }
             kit.place(mut v, "mark $i $k", ui.Rect.new(x, top, room.w, ROW)) { mut v =>
-                kit.harness_mark(
+                brand.draw(
                     mut v, "image", "$title, ${SIZES[k]} points", mark,
-                    kit.Mark { points: SIZES[k].to_f32(), weight: CODES[s.weight], room: .Some(room) }, p.label
+                    brand.Look { points: SIZES[k].to_f32(), weight: CODES[s.weight], room: .Some(room) }, p.label
                 )
             }
         }

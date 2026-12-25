@@ -3,7 +3,7 @@
 namespace kit.transcript
 
 /// A symbol button of the transcript. It has no plate.
-struct Tool { key: str, label: str, symbol: str, side: f32, ink: ui.Color, menu: bool = false }
+struct Tool { key: str, label: str, symbol: kit.Symbol, side: f32, ink: ui.Color, menu: bool = false }
 fn Tool.draw(t: Tool, mut v: ui.View<Msg>, g: Ground, move msg: Msg) {
     let look = kit.IconButton { role: .Ghost, side: t.side, corner: 7.0, menu: t.menu, bare: true }
     let p = kit.Palette { label: t.ink, secondary: t.ink, ..g.p }
@@ -14,7 +14,7 @@ fn Tool.draw(t: Tool, mut v: ui.View<Msg>, g: Ground, move msg: Msg) {
 priv fn copy_tool(done: bool, label: str, side: f32, ink: ui.Color) -> Tool {
     Tool {
         key: "copy", label: if done { "Copied" } else { label.clone() }, side, ink
-        symbol: if done { "checkmark" } else { "doc.on.doc" }
+        symbol: if done { .Checkmark } else { .DocOnDoc }
     }
 }
 
@@ -63,7 +63,7 @@ priv fn draw_panel_bar(mut v: ui.View<Msg>, g: Ground, r: RowArt, panel: Panel) 
     )
     let wrap = Tool {
         key: "wrap", label: if panel.wrapped { "Scroll long lines" } else { "Wrap lines" }
-        symbol: "arrow.turn.down.left", side: 28.0, ink: if panel.wrapped { g.p.accent } else { ink }
+        symbol: .ArrowTurnDownLeft, side: 28.0, ink: if panel.wrapped { g.p.accent } else { ink }
     }
     wrap.draw(mut v, g, .Wrap { code: panel.key, from: g.plan.anchor() })
     let copy = copy_tool(g.s.copied == panel.key, "Copy code", 28.0, ink)
@@ -83,11 +83,11 @@ fn draw_actions(mut v: ui.View<Msg>, g: Ground, r: RowArt) {
         let reading = g.s.speaking == r.row.id
         let speak = Tool {
             key: "speak", label: if reading { "Stop reading" } else { "Read aloud" }
-            symbol: if reading { "stop" } else { "speaker.wave.2" }, side: 26.0, ink
+            symbol: if reading { .Stop } else { .SpeakerWave2 }, side: 26.0, ink
         }
         speak.draw(mut v, g, .Speak(row))
     }
-    let more = Tool { key: "more", label: "More actions", symbol: "ellipsis", side: 26.0, ink, menu: true }
+    let more = Tool { key: "more", label: "More actions", symbol: .Ellipsis, side: 26.0, ink, menu: true }
     more.draw(mut v, g, .More(row))
     v.end(move tools)
     v.end(move at)

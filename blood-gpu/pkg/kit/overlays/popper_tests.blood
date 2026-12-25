@@ -34,9 +34,9 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
         v.row("find line", ui.Box { h: .Fixed(30.0) }) { mut v => kit.search(mut v, "find", s.find, kit.Search {}, p) { move t => .Find(move t) } }
         v.row("other line", ui.Box { h: .Fixed(30.0) }) { mut v => v.button_box("other", "Other", .Fixed(100.0), .Fixed(24.0), ui.StyleId.none(), .Other) }
         v.row("tip line", ui.Box { h: .Fixed(30.0) }) { mut v =>
-            kit.icon_button(mut v, "new", "New", "plus", kit.IconButton { use: kit.Use { enabled: s.enabled } }, p, .Other)
+            kit.icon_button(mut v, "new", "New", .Plus, kit.IconButton { use: kit.Use { enabled: s.enabled } }, p, .Other)
             kit.tip(mut v, "new", s.tips, kit.tip_text("New", "⌘N")) { move m => .Tip(move m) }
-            kit.toolbar_button(mut v, "side", "Sidebar", "sidebar.left", 4, kit.Use {}, p, .Other)
+            kit.toolbar_button(mut v, "side", "Sidebar", .SidebarLeft, 4, kit.Use {}, p, .Other)
             kit.tip(mut v, "side", s.tips, "Sidebar") { move m => .Tip(move m) }
             kit.toolbar_history(mut v, "history", "History", kit.History { id: 5, can_back: true }, p) { _ => .Other }
             kit.group_tips(mut v, "history", s.tips, ["Back", "Forward"]) { move m => .Tip(move m) }

@@ -26,7 +26,7 @@ priv fn actions() -> Vec<kit.PaletteAction> {
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     miso_ui.shelf(mut v, "Open it", 28.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: miso_ui.shelf_width(w), h: 28.0, gap: 12.0 }
-        let b = kit.Button { size: .Large, symbol: "command" }
+        let b = kit.Button { size: .Large, symbol: .Command }
         f.slot(mut v, kit.button_width(mut v, "Command Palette", b)) { mut v =>
             kit.button(mut v, "open", "Command Palette", b, p, .Palette(.Open { query: "" }))
         }

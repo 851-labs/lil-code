@@ -18,8 +18,9 @@ pub struct State {
 
 const PANES: u32 = miso_ui.NATIVE + 2000
 const LONG: str = "Review the latest draft.\n\n• Keep the cursor where it was\n• Keep the active project visible\n• Check undo after switching tabs"
-const ACCESS: [(str, str, str); 3] = [
-    ("Read Only", "Read", "eye"), ("Ask Before Edits", "Ask", "hand.raised"), ("Full Access", "Full", "lock.open")
+const ACCESS: [(str, str, kit.Symbol); 3] = [
+    ("Read Only", "Read", kit.Symbol.Eye), ("Ask Before Edits", "Ask", kit.Symbol.HandRaised)
+    ("Full Access", "Full", kit.Symbol.LockOpen)
 ]
 const MODELS: [str; 3] = ["Quick", "Everyday", "Most Capable"]
 
@@ -30,7 +31,7 @@ pub fn start() -> State {
 }
 
 /// The three choices of a picker by number.
-priv fn menu(options: [(str, str)], at: u64) -> kit.ComboMenu {
+priv fn menu(options: [(str, kit.Symbol)], at: u64) -> kit.ComboMenu {
     kit.ComboMenu {
         selected: "$at"
         options: [
@@ -39,25 +40,25 @@ priv fn menu(options: [(str, str)], at: u64) -> kit.ComboMenu {
         ]
     }
 }
-priv fn harness(i: u64) -> kit.HarnessSymbol {
-    let all: [kit.HarnessSymbol; 3] = [.ClaudeCode, .Codex, .OpenCode]
+priv fn harness(i: u64) -> brand.Mark {
+    let all: [brand.Mark; 3] = [.ClaudeCode, .Codex, .OpenCode]
     all[i]
 }
 
 priv fn State.setup(s: State) -> kit.composer.Setup {
     let (title, short, symbol) = ACCESS[s.access]
-    let h = harness(s.harness).names()
+    let h = harness(s.harness)
     kit.composer.Setup {
         access: .Some(kit.composer.Pick {
             title: title.clone(), short: short.clone(), symbol: symbol.clone()
             menu: menu([(ACCESS[i].0, ACCESS[i].2) for i in 0u64..3], s.access)
         })
         harness: kit.composer.Pick {
-            title: h.title.clone(), symbol: h.resource.clone()
-            menu: menu([(harness(i).title(), harness(i).resource()) for i in 0u64..3], s.harness)
+            title: h.title(), symbol: h.symbol()
+            menu: menu([(harness(i).title(), harness(i).symbol()) for i in 0u64..3], s.harness)
         }
         model: .Some(kit.composer.Pick {
-            title: MODELS[s.model].clone(), menu: menu([(MODELS[i], "") for i in 0u64..3], s.model)
+            title: MODELS[s.model].clone(), menu: menu([(MODELS[i], kit.Symbol.None) for i in 0u64..3], s.model)
         })
         primary: if s.working { .Stop } else { .Send }
     }

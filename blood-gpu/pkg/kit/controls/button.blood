@@ -8,7 +8,7 @@ pub struct Button {
     role: Role = .Plain
     size: Size = .Regular
     /// An SF Symbol before the title, or after it with `symbol_after`.
-    symbol: str = ""
+    symbol: Symbol = .None
     symbol_after: bool = false
     /// 0 is as wide as the title needs, and as tall as the size.
     w: f32 = 0.0
@@ -41,7 +41,7 @@ pub fn button_width<Msg>(mut v: ui.View<Msg>, label: str, b: Button) -> f32 {
     std.num.max<f32>(b.min_w, half_up(text) + (b.size.pad() * 2.0 + b.beside()))
 }
 /// The room for the symbol beside a title.
-fn Button.beside(b: Button) -> f32 { if b.symbol != "" { symbol_width(b.symbol, b.size.type_size()) + SYMBOL_GAP } else { 0.0 } }
+fn Button.beside(b: Button) -> f32 { if !b.symbol.is_none() { b.symbol.width(b.size.type_size()) + SYMBOL_GAP } else { 0.0 } }
 
 /// A capsule with a title, or with only a symbol: then give it a `w` and a `name`.
 pub fn button<Msg>(mut v: ui.View<Msg>, key: str, label: str, b: Button, p: Palette, move msg: Msg) {
@@ -62,7 +62,7 @@ pub fn button<Msg>(mut v: ui.View<Msg>, key: str, label: str, b: Button, p: Pale
         // AppKit puts a centered title on the nearest pixel.
         line(mut v, label, std.f32.round(w - text + lead) / 2.0, text + 4.0, font, ink)
         touch(mut v, if b.name != "" { b.name } else { label }, b.use, move msg)
-        if b.symbol != "" {
+        if !b.symbol.is_none() {
             let half = (beside - SYMBOL_GAP) / 2.0
             symbol_at(mut v, "symbol", b.symbol, if label == "" { w / 2.0 } else if b.symbol_after { w - pad - half } else { pad + half }, b.size.type_size(), 0u8, ink)
         }
@@ -88,7 +88,7 @@ pub struct IconButton {
 }
 
 /// A round button with an SF Symbol. `label` is what VoiceOver says.
-pub fn icon_button<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, symbol: str, b: IconButton, p: Palette, move msg: Msg) {
+pub fn icon_button<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, symbol: Symbol, b: IconButton, p: Palette, move msg: Msg) {
     let side = b.side
     let round = if b.corner > 0.0 { b.corner } else { side / 2.0 }
     let id = touch_id(v.scope_id().child(key))

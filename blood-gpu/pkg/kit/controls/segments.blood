@@ -47,12 +47,12 @@ fn segment_at(rects: [ui.Rect], x: f32) -> u64 {
 /// `send` gets the index to select. The pointer can press anywhere and drag, and chooses where it is let go. Tab stops once,
 /// the arrow keys go from title to title and Space chooses.
 pub fn segments<Msg>(mut v: ui.View<Msg>, key: str, label: str, labels: [str], selected: u64, s: Segments, p: Palette, send: |u64| -> Msg) {
-    let none: [str] = []
+    let none: [Symbol] = []
     segments_with(mut v, key, label, labels, none, selected, s, p, send)
 }
 
 /// `segments` with an SF Symbol before each title.
-pub fn segments_with<Msg>(mut v: ui.View<Msg>, key: str, label: str, labels: [str], symbols: [str], selected: u64, s: Segments, p: Palette, send: |u64| -> Msg) {
+pub fn segments_with<Msg>(mut v: ui.View<Msg>, key: str, label: str, labels: [str], symbols: [Symbol], selected: u64, s: Segments, p: Palette, send: |u64| -> Msg) {
     let n = labels.len()
     if n == 0 { return }
     let at_ix = std.num.min<u64>(selected, n - 1)
@@ -127,7 +127,7 @@ fn thumb_grip<Msg>(mut v: ui.View<Msg>, touch: ui.Id, rects: [ui.Rect], at_ix: u
 }
 
 /// The control as it looks through the lens.
-fn segments_lens<Msg>(mut v: ui.View<Msg>, labels: [str], symbols: [str], rects: [ui.Rect], lead: f32, s: Segments, w: f32, r: ui.Rect, shown: f32, p: Palette) {
+fn segments_lens<Msg>(mut v: ui.View<Msg>, labels: [str], symbols: [Symbol], rects: [ui.Rect], lead: f32, s: Segments, w: f32, r: ui.Rect, shown: f32, p: Palette) {
     let h = s.size.height()
     lens(mut v, w, h, r, shown, p) { mut v =>
         plate(mut v, ui.Rect.new(LENS_ROOM, LENS_ROOM, w, h).inset(LENS_INSET), h, p.ink(CONTROL))

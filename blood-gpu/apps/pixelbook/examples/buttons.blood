@@ -53,7 +53,7 @@ pub fn example(s: State) -> pixelbook.Example<Msg> {
 /// One button of a row.
 struct Face {
     title: str = ""
-    symbol: str = ""
+    symbol: kit.Symbol = .None
     w: f32 = 34.0
     role: kit.Role = .Plain
     /// Its tooltip. A title is its own.
@@ -89,12 +89,12 @@ priv fn button(s: State, i: u64, f: Face, p: kit.Palette, mut v: ui.View<Msg>, m
 
 /// The buttons of an example with what each does, and the room between two.
 priv fn State.row(s: State) -> (Vec<(Face, Msg)>, f32) {
-    let pin = if s.pinned { "pin.fill" } else { "pin" }
+    let pin: kit.Symbol = if s.pinned { .PinFill } else { .Pin }
     let pins = if s.pinned { "Unpin" } else { "Pin" }
     match s.variant {
         0 => {
             let save = if s.done {
-                Face { title: "Saved", symbol: "checkmark", w: 106.0, role: .Primary }
+                Face { title: "Saved", symbol: .Checkmark, w: 106.0, role: .Primary }
             } else {
                 Face { title: "Save", w: 106.0, role: .Primary }
             }
@@ -109,7 +109,7 @@ priv fn State.row(s: State) -> (Vec<(Face, Msg)>, f32) {
             ([(Face { title: "Cancel", w: 88.0 }, .Cancel), (delete, .Delete)], 10.0)
         }
         2 => ([
-            (Face { symbol: "plus", role: .Ghost, tip: "Add note" }, .Note)
+            (Face { symbol: .Plus, role: .Ghost, tip: "Add note" }, .Note)
             (Face { title: pins.clone(), symbol: pin.clone(), w: 90.0, role: .Ghost }, .Pin)
             (Face { title: "Clear", w: 70.0, role: .Ghost }, .Clear)
         ], 4.0)
@@ -122,13 +122,13 @@ priv fn State.row(s: State) -> (Vec<(Face, Msg)>, f32) {
             let tip = "$does sample"
             let run = Face { tip: tip.clone(), name: if s.ran { does.clone() } else { move tip } }
             let hold = Face { symbol: pin.clone(), tip: "$pins example" }
-            if k == 5 { run.symbol = if s.done { "stop.fill" } else { "play.fill" } } else {
+            if k == 5 { run.symbol = if s.done { .StopFill } else { .PlayFill } } else {
                 run.title = does.clone()
                 run.w = 75.0
                 hold.title = pins.clone()
                 hold.w = 83.0
             }
-            ([(run, .Run), (hold, .Pin), (Face { symbol: "ellipsis", tip: "More options" }, .More)], 10.0)
+            ([(run, .Run), (hold, .Pin), (Face { symbol: .Ellipsis, tip: "More options" }, .More)], 10.0)
         }
     }
 }

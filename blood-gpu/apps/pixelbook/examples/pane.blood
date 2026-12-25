@@ -67,7 +67,7 @@ pub fn close<M>(s: State, move o: Open, p: kit.Palette, area: ui.Size, mut v: ui
         ui.Style { overlay: true }
     ) { mut v =>
         kit.toolbar_button(
-            mut v, "button", s.name(), if leading { "sidebar.left" } else { "sidebar.right" }, s.native, kit.Use {}, p,
+            mut v, "button", s.name(), if leading { .SidebarLeft } else { .SidebarRight }, s.native, kit.Use {}, p,
             send(.Toggle)
         )
         kit.tip(mut v, "button", s.tips, s.name()) { move m => send(.Tip(move m)) }

@@ -33,7 +33,7 @@ priv fn folder_row(id: str) -> str { "folder:$id" }
 priv fn folder_of(row: str) -> Option<str> {
     if row.starts_with("folder:") { .Some(row[7..row.len()].clone()) } else { .None }
 }
-priv fn add_folder() -> Choice { Choice.new("add", "Add Project…", "folder.badge.plus") }
+priv fn add_folder() -> Choice { Choice.new("add", "Add Project…", .FolderBadgePlus) }
 
 /// The rows of "Manage Projects…". Samples can't be hidden.
 fn ProjectMenu.management(m: ProjectMenu) -> Option<Vec<Choice>> {
@@ -47,7 +47,7 @@ fn ProjectMenu.management(m: ProjectMenu) -> Option<Vec<Choice>> {
     }
 }
 priv fn visibility_row(folder: model.Project, hidden: bool) -> Choice {
-    let (verb, symbol) = if hidden { ("Show", "eye") } else { ("Hide", "eye.slash") }
+    let (verb, symbol) = if hidden { ("Show", kit.Symbol.Eye) } else { ("Hide", kit.Symbol.EyeSlash) }
     Choice {
         detail: folder.path.clone(), section: "Show or hide in the project picker"
         ..Choice.new(folder_row(folder.id), "$verb ${folder.name}", symbol)
@@ -55,16 +55,16 @@ priv fn visibility_row(folder: model.Project, hidden: bool) -> Choice {
 }
 
 fn ProjectMenu.options(m: ProjectMenu) -> Vec<Choice> {
-    let options = [Choice.new("none", "No Project", "minus.circle")]
+    let options = [Choice.new("none", "No Project", .MinusCircle)]
     match m.catalog {
-        .Samples(names) => for name in names { options.push(Choice.new(folder_row(name), name, "folder")) }
+        .Samples(names) => for name in names { options.push(Choice.new(folder_row(name), name, .Folder)) }
         .Workspace { folders, hidden } => {
             let known = m.with_chosen(folders)
             for folder in known {
                 if folder.id == m.id || !hidden.contains(folder.id) { options.push(project_row(folder, known)) }
             }
             options.push(add_folder())
-            options.push(Choice.new("manage", "Manage Projects…", "slider.horizontal.3"))
+            options.push(Choice.new("manage", "Manage Projects…", .SliderHorizontal3))
         }
     }
     options
@@ -83,5 +83,5 @@ priv fn project_row(folder: model.Project, known: Vec<model.Project>) -> Choice 
     let name = std.text.lower(folder.name)
     let peers = [f.path.clone() for f in known if std.text.lower(f.name) == name]
     let detail = if peers.len() > 1 { model.Project.parent(folder.path, peers) } else { "" }
-    Choice { detail, keywords: folder.path.clone(), ..Choice.new(folder_row(folder.id), folder.name, "folder") }
+    Choice { detail, keywords: folder.path.clone(), ..Choice.new(folder_row(folder.id), folder.name, .Folder) }
 }

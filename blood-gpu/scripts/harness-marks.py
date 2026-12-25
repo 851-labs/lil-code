@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SETS = ROOT / "macos/Packages/MisoMacUI/Sources/MisoMacUI/Resources/Harness.xcassets"
 OUT = ROOT / "blood-gpu/pkg/ui/mac/harness_outlines_mac.inc"
-WIDTHS = ROOT / "blood-gpu/pkg/kit/symbols/harness_widths.blood"
+WIDTHS = ROOT / "blood-gpu/pkg/brand/widths.blood"
 # How far a drawing may be off the straight line, in units of a hundredth of a point.
 TOLERANCE = 0.002
 
@@ -48,7 +48,7 @@ def main() -> None:
                      f"      (const float[]){{ {points} }},\n      (const float[]){{ {steps} }} }},\n")
     head = "// Made by scripts/harness-marks.py from the Mac app's Harness.xcassets. Don't edit it.\n"
     OUT.write_text(head + "static const HarnessMark harness_marks[] = {\n" + "".join(marks) + "};\n")
-    WIDTHS.write_text("/// Made by scripts/harness-marks.py. Don't edit it.\nnamespace kit\n\n"
+    WIDTHS.write_text("/// Made by scripts/harness-marks.py. Don't edit it.\nnamespace brand\n\n"
                       "/// How wide a mark is at Regular with its margins, in hundredths of a point size, and how much Black adds.\n"
                       "fn harness_width(resource: str) -> (f32, f32) {\n    match resource {\n"
                       + "".join(widths) + "        _ => (0.0, 0.0)\n    }\n}\n")

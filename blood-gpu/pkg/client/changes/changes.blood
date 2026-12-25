@@ -175,7 +175,7 @@ pub fn State.draw_with(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h:
             )
             v.stack("close", ui.Box { w: .Fill, h: .Fixed(BAR), style: over }) { mut v =>
                 kit.icon_button(
-                    mut v, "button", "Toggle inspector", "sidebar.right",
+                    mut v, "button", "Toggle inspector", .SidebarRight,
                     kit.IconButton { role: .Ghost, side: 36.0, size: 15.0 }, kit.Palette { secondary: p.label, ..p },
                     .Close,
                 )

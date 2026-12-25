@@ -1,25 +1,12 @@
 /// The composer's pickers: how they look at rest, their menus and the tips of the panel.
 namespace kit.composer
 
-/// The ink width of the symbols the pickers use, at 13 points.
-fn symbol_w(symbol: str) -> f32 {
-    if symbol == "" { return 0.0 }
-    if symbol == "eye" { return 18.0 }
-    if symbol == "terminal" { return 15.0 }
-    if symbol == "HarnessCodex" { return 14.0 }
-    if symbol == "HarnessClaudeCode" { return 16.0 }
-    if symbol == "lock" { return 10.0 }
-    if symbol == "checkmark.shield" { return 11.0 }
-    if symbol == "chevron.up.chevron.down" { return 9.0 }
-    13.0
-}
-
 const FACE_PAD: f32 = 13.0
 const FACE_GAP: f32 = 3.5
 const FACE: ui.Font = ui.Font { size_pt: 13.0, face: ui.FACE_REGULAR }
 
-fn face_w<Msg>(mut v: ui.View<Msg>, title: str, symbol: str) -> f32 {
-    let icon = symbol_w(symbol)
+fn face_w<Msg>(mut v: ui.View<Msg>, title: str, symbol: kit.Symbol) -> f32 {
+    let icon = symbol.tight()
     std.f32.ceil(FACE_PAD * 2.0 - 0.5 + v.measure_text(title, FACE) + icon + (if icon > 0.0 { FACE_GAP } else { 0.0 }))
 }
 
@@ -94,9 +81,9 @@ fn face(mut v: ui.View<Msg>, s: State, which: Picker, pick: Pick, title: str, x:
         let me = v.scope_id()
         kit.combo_opens(mut v, s.box(which), which.name(), if pick.value == "" { pick.title } else { pick.value }, if pick.spoken == "" { pick.help } else { pick.spoken }, on) { move m => .Menu(which, move m) }
         if pick.help != "" { kit.tip_for(mut v, me, s.tips, pick.help) { move m => .Tip(move m) } }
-        let icon = symbol_w(pick.symbol)
+        let icon = pick.symbol.tight()
         if icon > 0.0 {
-            kit.place(mut v, "icon", ui.Rect.new(FACE_PAD + icon / 2.0 - 10.0, 3.0, 20.0, 20.0)) { mut v => v.system_symbol_styled("s", pick.symbol, 20.0, 13.0, 0u8, .StyleInk, text) }
+            kit.place(mut v, "icon", ui.Rect.new(FACE_PAD + icon / 2.0 - 10.0, 3.0, 20.0, 20.0)) { mut v => v.system_symbol_styled("s", pick.symbol.name(), 20.0, 13.0, 0u8, .StyleInk, text) }
         }
         let lead = FACE_PAD + icon + (if icon > 0.0 { FACE_GAP } else { 0.0 })
         kit.place(mut v, "title", ui.Rect.new(lead, 5.0, w - lead - FACE_PAD + 2.0, LINE)) { mut v => v.text_box("t", title, .Fill, .Fixed(LINE), text) }

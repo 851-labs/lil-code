@@ -65,7 +65,7 @@ fn Code.draw(c: Code, title: str, w: f32, glass: u32, p: kit.Palette, mut v: ui.
         }
         let copy = c.copy_name()
         kit.place(mut v, "copy", ui.Rect.new(w - 42.0, 5.0, 34.0, 34.0)) { mut v =>
-            circle(mut v, "button", copy, if c.copied { "checkmark" } else { "doc.on.doc" }, p, .Code(.Copy))
+            circle(mut v, "button", copy, if c.copied { .Checkmark } else { .DocOnDoc }, p, .Code(.Copy))
         }
     }
     v.rect("under", ui.Box { h: .Fixed(1.0), style: line })

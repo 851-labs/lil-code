@@ -90,9 +90,9 @@ pub fn status_dot<Msg>(mut v: ui.View<Msg>, key: str, label: str, ink: ui.Color)
 }
 
 /// "Connected" with its check, "Disconnected" with its dash: a symbol in a color and quiet words.
-pub fn status_line<Msg>(mut v: ui.View<Msg>, key: str, symbol: str, words: str, ink: ui.Color, p: Palette) {
+pub fn status_line<Msg>(mut v: ui.View<Msg>, key: str, symbol: Symbol, words: str, ink: ui.Color, p: Palette) {
     v.row(key, ui.Box { w: .Hug, h: .Fixed(18.0), gap: 6.0, align: .Center }) { mut v =>
-        v.system_symbol("image", symbol, 18.0, BODY, 0u8, .Color { color: ink })
+        v.system_symbol("image", symbol.name(), 18.0, BODY, 0u8, .Color { color: ink })
         v.decorative()
         v.text_box("words", words, .Hug, .Fixed(16.0), v.style(ui.Style { font: ui.Font.sized(BODY, ui.FACE_REGULAR), color: .Some(p.secondary) }))
     }

@@ -33,8 +33,8 @@ fn Rig.last(r: Rig) -> kit.composer.Out { if r.s.outs.is_empty() { .Nothing } el
 
 fn full() -> kit.composer.Setup {
     kit.composer.Setup {
-        access: .Some(kit.composer.Pick { title: "Ask", symbol: "eye", menu: kit.ComboMenu { selected: "ask", options: [kit.ComboOption { id: "none", title: "No access" }, kit.ComboOption { id: "ask", title: "Ask" }] } }), harness: kit.composer.Pick { title: "Codex", symbol: "terminal" }
-        model: .Some(kit.composer.Pick { title: "Model", symbol: "cpu" })
+        access: .Some(kit.composer.Pick { title: "Ask", symbol: .Eye, menu: kit.ComboMenu { selected: "ask", options: [kit.ComboOption { id: "none", title: "No access" }, kit.ComboOption { id: "ask", title: "Ask" }] } }), harness: kit.composer.Pick { title: "Codex", symbol: .Terminal }
+        model: .Some(kit.composer.Pick { title: "Model", symbol: .Cpu })
     }
 }
 
@@ -196,7 +196,7 @@ test "Stop works while an input method is composing" {
 }
 
 test "every control has a name for VoiceOver" {
-    let set = kit.composer.Setup { model: .Some(kit.composer.Pick { title: "Anthropic · Opus", short: "Opus", symbol: "cpu" }), ..full() }
+    let set = kit.composer.Setup { model: .Some(kit.composer.Pick { title: "Anthropic · Opus", short: "Opus", symbol: .Cpu }), ..full() }
     let r = rig(S { set: move set, w: 400.0 })
     r.kind("hi")
     assert r.w.spoken(.TextArea, "Message\nAsk anything…") == .Some("hi")

@@ -24,9 +24,9 @@ struct Line {
 pub struct State { variant: u64, lines: Vec<Line> = [], zoom: i64 = 100, tips: kit.Tips = kit.Tips {} }
 
 const PANES: [str; 2] = ["Comfortable", "Compact"]
-const PANE_SYMBOLS: [str; 2] = ["rectangle.grid.2x2", "rectangle.split.2x2"]
+const PANE_SYMBOLS: [kit.Symbol; 2] = [.RectangleGrid2x2, .RectangleSplit2x2]
 
-priv fn icons(name: str, symbols: [str], names: [str], choosing: kit.Choosing, chosen: Vec<u64>) -> Line {
+priv fn icons(name: str, symbols: [kit.Symbol], names: [str], choosing: kit.Choosing, chosen: Vec<u64>) -> Line {
     let items = [kit.Segment { symbol: symbols[i].clone(), name: names[i].clone() } for i in 0..symbols.len()]
     Line {
         name: name.clone(), items, look: kit.Segmented { size: .Large, choosing, equal: true }, chosen: chosen.clone()
@@ -44,11 +44,11 @@ pub fn start(variant: u64) -> State {
         0 => [Line { name: "Pane style", items: [] }]
         1 => [Line { name: "Thread filter", items: kit.titled(["All", "Unread", "Archived"]) }]
         2 => [icons(
-            "Text formatting", ["bold", "italic", "underline", "strikethrough"],
+            "Text formatting", [.Bold, .Italic, .Underline, .Strikethrough],
             ["Bold", "Italic", "Underline", "Strikethrough"], .Any, [0u64, 2]
         )]
         3 => [icons(
-            "Zoom", ["minus.magnifyingglass", "1.magnifyingglass", "plus.magnifyingglass"],
+            "Zoom", [.MinusMagnifyingglass, .OneMagnifyingglass, .PlusMagnifyingglass],
             ["Zoom out", "Actual size", "Zoom in"], .Momentary, []
         )]
         4 => {

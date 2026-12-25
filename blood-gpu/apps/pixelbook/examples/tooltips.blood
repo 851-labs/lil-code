@@ -15,7 +15,7 @@ pub struct State { variant: u64, tips: kit.Tips = kit.Tips {} }
 
 pub fn start(variant: u64) -> State { State { variant } }
 
-const ICONS: [str; 4] = ["square.and.pencil", "sidebar.left", "command", "sidebar.right"]
+const ICONS: [kit.Symbol; 4] = [.SquareAndPencil, .SidebarLeft, .Command, .SidebarRight]
 const LABELS: [str; 4] = ["New thread", "Toggle sidebar", "Command palette", "Toggle inspector"]
 const SHORTCUTS: [str; 4] = ["⌘N", "⌃⌘S", "⌘K", "⇧⌘D"]
 const DESCRIPTIONS: [str; 4] = [

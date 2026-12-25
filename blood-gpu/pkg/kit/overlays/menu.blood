@@ -49,6 +49,7 @@ fn menu_keys<Msg: std.Clone>(mut v: ui.View<Msg>, name: str, move up: Msg, move 
 /// One row of a menu.
 struct MenuRow {
     title: str
+    /// The name of its symbol.
     symbol: str = ""
     /// The symbol is as dark as the title.
     bright: bool = false

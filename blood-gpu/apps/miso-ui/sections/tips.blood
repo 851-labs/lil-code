@@ -10,8 +10,8 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     miso_ui.shelf(mut v, "With a shortcut", 28.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 28.0, gap: 8.0 }
         for (symbol, name, keys) in [
-            ("square.and.pencil", "New Thread", "⌘N"), ("magnifyingglass", "Find", "⌘F")
-            ("sidebar.left", "Toggle Sidebar", "⌃⌘S"), ("trash", "Delete", "⌫")
+            (kit.Symbol.SquareAndPencil, "New Thread", "⌘N"), (kit.Symbol.Magnifyingglass, "Find", "⌘F")
+            (kit.Symbol.SidebarLeft, "Toggle Sidebar", "⌃⌘S"), (kit.Symbol.Trash, "Delete", "⌫")
         ] {
             f.slot(mut v, 28.0) { mut v =>
                 kit.icon_button(mut v, "button", name, symbol, kit.IconButton {}, p, .Press)
