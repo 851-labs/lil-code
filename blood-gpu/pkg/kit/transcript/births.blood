@@ -18,7 +18,11 @@ fn carry(births: Vec<Birth>, a: str, b: str) -> (Vec<Birth>, u64) {
         if x[i] == y[j] { i += 1; j += 1 }
         else if is_markup(x[i]) { i += 1 }
         else if y[j] == 32 || y[j] == 9 || y[j] == 10 { j += 1 }
-        else { break }
+        else {
+            let .Some((a, b)) = meets(x, y, i, j) else { break }
+            i = a
+            j = b
+        }
         while next < births.len() && births[next].end.to_u64() <= i {
             if j.to_u32() > last { last = j.to_u32(); out.push(Birth { end: last, at: births[next].at }) }
             next += 1
@@ -27,6 +31,20 @@ fn carry(births: Vec<Birth>, a: str, b: str) -> (Vec<Birth>, u64) {
     j = b.floor_char_boundary(j)
     if next < births.len() && j.to_u32() > last { out.push(Birth { end: j.to_u32(), at: births[next].at }) }
     (move out, j)
+}
+/// Where both texts go on alike after a few bytes that only one of them has. A link whose address comes at the
+/// end of an answer loses its label far above, and the words after it stay.
+priv fn meets(x: [u8], y: [u8], i: u64, j: u64) -> Option<(u64, u64)> {
+    for skip in 1u64..513u64 {
+        if alike(x, y, i + skip, j) { return .Some((i + skip, j)) }
+        if alike(x, y, i, j + skip) { return .Some((i, j + skip)) }
+    }
+    .None
+}
+priv fn alike(x: [u8], y: [u8], i: u64, j: u64) -> bool {
+    if i + 16 > x.len || j + 16 > y.len { return false }
+    for k in 0u64..16u64 { if x[i + k] != y[j + k] { return false } }
+    true
 }
 fn is_markup(c: u8) -> bool {
     c == 32 || c == 10 || c == 33 || c == 35 || c == 40 || c == 41 || c == 42 || c == 45 || c == 58 || c == 62 || c == 91 || c == 93 || c == 95 || c == 96 || c == 124 || c == 126
@@ -51,4 +69,12 @@ fn add_births(mut births: Vec<Birth>, value: str, kept: u64, now: u64) {
     let at = if births.is_empty() { now } else { std.num.max(now, births[births.len() - 1].at) }
     let step = std.num.clamp((std.num.max(at, now + CATCH_UP) - at) / ends.len(), 500_000, 30_000_000)
     for end in ends { at += step; births.push(Birth { end: end.to_u32(), at }) }
+}
+
+test "words stay when a link far above gets its address" {
+    let a = "See [the notes][note] for the latest results. One two three."
+    let b = "See the notes for the latest results. One two three. Ready."
+    let (births, kept) = carry([Birth { end: 21, at: 5 }, Birth { end: a.len().to_u32(), at: 7 }], a, b)
+    assert b[kept..b.len()] == " Ready."
+    assert births[births.len() - 1] == Birth { end: kept.to_u32(), at: 7 }
 }
