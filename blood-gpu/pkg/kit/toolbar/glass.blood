@@ -1,0 +1,90 @@
+/// Buttons that are a piece of Liquid Glass. Everything drawn on them is on the overlay.
+namespace kit
+
+/// The height of what is in a toolbar.
+pub const TOOLBAR_CONTROL: f32 = 36.0
+/// How much glass grows while it is held.
+const GLASS_LIFT: f32 = 0.055
+
+/// What is on glass has the full ink, unless it is off.
+fn Palette.glass_ink(p: Palette, enabled: bool) -> ui.Color { p.ink(if enabled { 1.0 } else if p.dark { 0.25 } else { 0.31 }) }
+
+/// How far a capsule reaches past its edges when it is held all the way.
+fn glass_swell(w: f32, h: f32) -> f32 { std.num.min<f32>(w, h * 2.0) * GLASS_LIFT / 2.0 }
+
+/// A capsule of glass, `id` unique in the window, that swells about its middle while `held`.
+/// `body` draws on it, in a box of `w` by `h`.
+@inline
+fn glass_capsule<Msg>(mut v: ui.View<Msg>, id: u32, w: f32, h: f32, held: bool, body: |mut ui.View<Msg>| -> ()) {
+    let lift = v.spring("lift", flag(held), PRESS)
+    let by = glass_swell(w, h) * lift
+    // What is wider than its room and centered sticks out on both sides.
+    let room = v.open_col("glass room", ui.Box { h: .Fill, align: .Center, justify: .Center })
+    v.glass("glass", ui.GlassLook { id, radius: h / 2.0 + by }, .Fixed(w + by * 2.0), .Fixed(h + by * 2.0))
+    v.end(move room)
+    let on = v.open_stack("on", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) })
+    body(mut v)
+    v.end(move on)
+}
+
+pub struct GlassButton {
+    /// Unique in the window among glass panes.
+    id: u32
+    w: f32 = 112.0
+    h: f32 = 34.0
+    use: Use = Use {}
+}
+
+/// A glass capsule with a title.
+pub fn glass_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, b: GlassButton, p: Palette, move msg: Msg) {
+    let id = v.scope_id().child(key).child("on").child("touch")
+    let f = feel(mut v, id, b.use, p)
+    v.stack(key, ui.Box { w: .Fixed(b.w), h: .Fixed(b.h), style: v.style(ui.Style { corners: .Capsule, focus_for: id }) }) { mut v =>
+        glass_capsule(mut v, b.id, b.w, b.h, f.press) { mut v =>
+            let r = ui.Rect.new(0.0, 0.0, b.w, b.h)
+            glass_shine(mut v, r, true, f, p)
+            pinned_ring(mut v, f, r, r.h, p)
+            line(mut v, label, 0.0, b.w, ui.Font.aligned(BODY, ui.FACE_REGULAR, .Center), p.glass_ink(b.use.enabled))
+            touch(mut v, label, b.use, move msg)
+        }
+    }
+}
+
+/// The light on glass under the pointer. It swells with the glass when it is all of it.
+fn glass_shine<Msg>(mut v: ui.View<Msg>, r: ui.Rect, whole: bool, f: Feel, p: Palette) {
+    let a = ui.clamp01(v.spring("shine", flag(f.hover || f.press), HIGHLIGHT))
+    let press = ui.clamp01(v.spring("press", flag(f.press), PRESS))
+    let by = if whole { glass_swell(r.w, r.h) * press } else { 0.0 }
+    if a > 0.0 { plate(mut v, r.inset(-by), r.h, ui.Color.mix_srgb(p.hover, p.press, press).scale_alpha(a)) }
+}
+
+pub struct GlassIcon {
+    id: u32
+    side: f32 = 34.0
+    size: f32 = 13.0
+    /// The symbol's weight: 0 regular, 1 medium.
+    weight: u8 = 0u8
+    use: Use = Use {}
+}
+
+/// A round glass button with an SF Symbol. `label` is what VoiceOver says.
+pub fn glass_icon_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, symbol: str, b: GlassIcon, p: Palette, move msg: Msg) {
+    let id = v.scope_id().child(key).child("on").child("touch")
+    let f = feel(mut v, id, b.use, p)
+    v.stack(key, ui.Box { w: .Fixed(b.side), h: .Fixed(b.side), style: v.style(ui.Style { corners: .Capsule, focus_for: id }) }) { mut v =>
+        glass_capsule(mut v, b.id, b.side, b.side, f.press) { mut v =>
+            let r = ui.Rect.new(0.0, 0.0, b.side, b.side)
+            glass_shine(mut v, r, true, f, p)
+            pinned_ring(mut v, f, r, r.h, p)
+            touch(mut v, label, b.use, move msg)
+            at(mut v, "symbol", r, ui.Style {}) { mut v => v.system_symbol("image", symbol, b.side, b.size, b.weight, .Color { color: p.glass_ink(b.use.enabled) }) }
+        }
+    }
+}
+
+/// A toolbar's round button, 36 wide: `ToolbarPanelButton` in the Swift app.
+pub fn toolbar_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, symbol: str, id: u32, use: Use, p: Palette, move msg: Msg) {
+    glass_icon_button(mut v, key, label, symbol, GlassIcon { id, side: TOOLBAR_CONTROL, size: TOOLBAR_SYMBOL, weight: 1u8, use }, p, move msg)
+}
+/// 13 points at AppKit's large symbol scale.
+const TOOLBAR_SYMBOL: f32 = 16.0

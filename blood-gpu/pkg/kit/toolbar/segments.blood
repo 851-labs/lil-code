@@ -1,0 +1,77 @@
+/// Actions that share one capsule of glass: search and compose, back and forward.
+namespace kit
+
+pub struct ToolbarAction { symbol: str, name: str, enabled: bool = true }
+
+pub struct ToolbarGroup {
+    /// The id of the glass, unique in the window.
+    id: u32
+    w: f32
+    /// A line in the middle that goes while the pointer is on an action.
+    divider: bool = false
+    use: Use = Use {}
+}
+
+/// The width of the back and forward buttons, and of the sidebar's search and compose.
+pub const HISTORY_WIDTH: f32 = 73.0
+pub const ACTIONS_WIDTH: f32 = 66.0
+const SHINE_INSET: f32 = 4.0
+
+/// The light under the pointer. The outer ones keep 4 points from the ends of the capsule.
+fn shine_rect(i: u64, n: u64, w: f32) -> ui.Rect {
+    let each = w / n.to_f32()
+    let size = std.num.min<f32>(30.0, std.num.max<f32>(0.0, each - 2.0))
+    let mid = (i.to_f32() + 0.5) * each
+    let x = std.num.min<f32>(std.num.max<f32>(SHINE_INSET, mid - size / 2.0), w - SHINE_INSET - size)
+    ui.Rect.new(x, SHINE_INSET, size, TOOLBAR_CONTROL - SHINE_INSET * 2.0)
+}
+
+/// `send` gets the index of the action that was pressed. Each is a stop for Tab.
+pub fn toolbar_group<Msg>(mut v: ui.View<Msg>, key: str, label: str, actions: [ToolbarAction], g: ToolbarGroup, p: Palette, send: |u64| -> Msg) {
+    let n = actions.len()
+    if n == 0 { return }
+    let on = v.scope_id().child(key).child("on")
+    let feels: Vec<Feel> = []
+    let (busy, held) = (false, false)
+    for i in 0..n {
+        let f = feel(mut v, on.child("action-${i}").child("face").child("touch"), Use { enabled: g.use.enabled && actions[i].enabled, ..g.use }, p)
+        busy = busy || f.hover || f.press
+        held = held || f.press
+        feels.push(f)
+    }
+    v.stack(key, ui.Box { w: .Fixed(g.w), h: .Fixed(TOOLBAR_CONTROL) }) { mut v =>
+        v.describe_name(label)
+        glass_capsule(mut v, g.id, g.w, TOOLBAR_CONTROL, held) { mut v =>
+            if g.divider && !busy { plate(mut v, ui.Rect.new(g.w / 2.0 - 0.5, 8.0, 1.0, 20.0), 0.0, p.ink(DIVIDER)) }
+            for i in 0..n { toolbar_action(mut v, i, n, actions[i], g, feels[i], p, send(i)) }
+        }
+    }
+}
+
+fn toolbar_action<Msg>(mut v: ui.View<Msg>, i: u64, n: u64, a: ToolbarAction, g: ToolbarGroup, f: Feel, p: Palette, move msg: Msg) {
+    let each = g.w / n.to_f32()
+    let hold = v.style(ui.Style { pad: ui.Insets { left: i.to_f32() * each, top: 0.0, right: 0.0, bottom: 0.0 } })
+    let enabled = g.use.enabled && a.enabled
+    v.col("action-${i}", ui.Box { h: .Fill, style: hold }) { mut v =>
+        let ring = v.style(ui.Style { corners: .Capsule, focus_for: v.scope_id().child("face").child("touch") })
+        v.stack("face", ui.Box { w: .Fixed(each), h: .Fixed(TOOLBAR_CONTROL), style: ring }) { mut v =>
+            let s = shine_rect(i, n, g.w)
+            glass_shine(mut v, ui.Rect.new(s.x - i.to_f32() * each, s.y, s.w, s.h), false, f, p)
+            touch(mut v, a.name, Use { enabled, ..g.use }, move msg)
+            // The symbol sits in the middle of its light.
+            let mid = s.x + s.w / 2.0 - i.to_f32() * each
+            at(mut v, "symbol", ui.Rect.new(mid - 14.0, 4.0, 28.0, 28.0), ui.Style {}) { mut v => v.system_symbol("image", a.symbol, 28.0, TOOLBAR_SYMBOL, 1u8, .Color { color: if enabled { p.ink(1.0) } else { p.ink(0.4) } }) }
+        }
+    }
+}
+
+pub struct History { id: u32, back: str = "Back", forward: str = "Forward", can_back: bool = false, can_forward: bool = false }
+
+/// Back and forward. `send` gets -1 or 1.
+pub fn toolbar_history<Msg>(mut v: ui.View<Msg>, key: str, label: str, h: History, p: Palette, send: |i32| -> Msg) {
+    let actions: [ToolbarAction; 2] = [
+        ToolbarAction { symbol: "chevron.backward", name: h.back.clone(), enabled: h.can_back }
+        ToolbarAction { symbol: "chevron.forward", name: h.forward.clone(), enabled: h.can_forward }
+    ]
+    toolbar_group(mut v, key, label, actions, ToolbarGroup { id: h.id, w: HISTORY_WIDTH, divider: true }, p) { i => send(if i == 0 { -1 } else { 1 }) }
+}

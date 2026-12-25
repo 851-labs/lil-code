@@ -1,0 +1,164 @@
+/// Segments, fields and forms driven the way a window drives them.
+namespace kit.forms_tests
+
+priv enum Msg { One(u64), Any(u64), Now(u64), Typed(str), Secret(kit.SecretMsg), Tool(u64), Move(i32), Menu }
+
+priv struct Page {
+    one: u64 = 0
+    any: Vec<u64> = [1u64]
+    now: u64 = 0
+    typed: str = ""
+    secret: kit.Secret = kit.Secret {}
+    submits: u64 = 0
+    tool: u64 = 9
+    place: i32 = 0
+    menus: u64 = 0
+    enabled: bool = true
+}
+
+/// Each on its own line, 40 apart.
+priv fn draw(s: Page, mut v: ui.View<Msg>) {
+    let p = kit.palette(false)
+    let use = kit.Use { enabled: s.enabled }
+    let hosts = kit.titled(["This Mac", "Remote", "Cloud"])
+    hosts[1].enabled = false
+    let marks: [kit.Segment; 3] = [kit.Segment { symbol: "bold", name: "Bold" }, kit.Segment { symbol: "italic", name: "Italic" }, kit.Segment { symbol: "underline", name: "Underline" }]
+    let none: [u64] = []
+    v.col("page", ui.Box { h: .Fill }) { mut v =>
+        v.row("0", ui.Box { h: .Fixed(40.0) }) { mut v => kit.segmented(mut v, "one", "Host", hosts, [s.one], kit.Segmented { use }, p) { i => .One(i) } }
+        v.row("1", ui.Box { h: .Fixed(40.0) }) { mut v => kit.segmented(mut v, "any", "Style", marks, s.any, kit.Segmented { size: .Large, choosing: .Any, use }, p) { i => .Any(i) } }
+        v.row("2", ui.Box { h: .Fixed(40.0) }) { mut v => kit.segmented(mut v, "now", "Zoom", marks, none, kit.Segmented { size: .Large, choosing: .Momentary, use }, p) { i => .Now(i) } }
+        v.row("3", ui.Box { h: .Fixed(40.0) }) { mut v => kit.text_field(mut v, "model", "Model", s.typed, kit.Field { prompt: "openai/model-id", use }, p) { move t => .Typed(move t) } }
+        v.row("4", ui.Box { h: .Fixed(40.0) }) { mut v => v.scope("scope", |move m: kit.SecretMsg| -> Msg { .Secret(move m) }) { mut v => kit.secure_field(mut v, "key", "OpenAI API key", s.secret, kit.Field { w: 230.0, h: 30.0, prompt: "Enter your API key", use }, p) } }
+        v.row("5", ui.Box { h: .Fixed(40.0) }) { mut v =>
+            let two: [kit.ToolbarAction; 2] = [kit.ToolbarAction { symbol: "magnifyingglass", name: "Search" }, kit.ToolbarAction { symbol: "square.and.pencil", name: "New thread", enabled: false }]
+            kit.toolbar_group(mut v, "tools", "Thread actions", two, kit.ToolbarGroup { id: 1, w: kit.ACTIONS_WIDTH, use }, p) { i => .Tool(i) }
+        }
+        v.row("6", ui.Box { h: .Fixed(40.0) }) { mut v => kit.toolbar_history(mut v, "history", "Navigation", kit.History { id: 2, can_back: s.enabled }, p) { by => .Move(by) } }
+        v.row("7", ui.Box { h: .Fixed(40.0) }) { mut v => kit.toolbar_picker(mut v, "scene", "Scene", "Mixed", 3, 0.0, use, p, .Menu) }
+        kit.form_group(mut v, "form", "New thread", "", 300.0, p) { mut v => kit.form_value(mut v, "host", "Host", "This Mac", true, p); kit.form_value(mut v, "project", "Project", "Notes", false, p) }
+    }
+}
+
+priv fn on(mut s: Page, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move msg {
+        .One(i) => { s.one = i }
+        .Any(i) => { let left: Vec<u64> = []; let had = false; for x in s.any { if x == i { had = true } else { left.push(x) } }; if !had { left.push(i) }; s.any = move left }
+        .Now(i) => { s.now += i + 1 }
+        .Typed(t) => { s.typed = t.clone() }
+        .Secret(m) => cmds.scope(|move m: kit.SecretMsg| -> Msg { .Secret(move m) }) { mut c => if s.secret.on(move m, mut c) == .Submit { s.submits += 1 } }
+        .Tool(i) => { s.tool = i }
+        .Move(by) => { s.place += by }
+        .Menu => { s.menus += 1 }
+    }
+    move cmds
+}
+
+priv struct Bench { w: ui.Scene<Msg>, sh: ui.FakeShell, text: ui.OutlineText, s: Page, now: u64 }
+priv fn bench(move s: Page) -> Bench {
+    let b = Bench { w: ui.Scene.open<Msg>(256, 400.0, 500.0), sh: ui.FakeShell {}, text: ui.OutlineText {}, s, now: 1_000_000_000 }
+    b.frame(1)
+    b
+}
+priv fn Bench.frame(mut b: Bench, n: u64) {
+    for _ in 0..n {
+        b.now += 8_333_333
+        b.send(.Tick { now_ns: b.now })
+        let _ = b.w.step_with(b.s, mut b.sh, b.text, draw)
+    }
+}
+priv fn Bench.send(mut b: Bench, ev: ui.Input) { b.w.input_with(mut b.s, ev, draw, on) }
+priv fn Bench.click(mut b: Bench, x: f32, y: f32) { b.send(.Down { x, y }); b.frame(2); b.send(.Up { x, y }); b.frame(1) }
+priv fn Bench.key(mut b: Bench, key: ui.KeyIn) { b.send(.Key { key }); b.frame(1) }
+priv fn Bench.write(mut b: Bench, text: str) { for ch in text.chars() { b.key(.Char { ch }) } }
+
+test "one of several: a click and the arrows choose, and a segment that is off is stepped over" {
+    let b = bench(Page {})
+    b.click(180.0, 12.0)
+    assert b.s.one == 2
+    b.click(110.0, 12.0)
+    assert b.s.one == 2
+    b.key(.Tab)
+    assert b.w.eph.focus == ui.key("page").child("0").child("one").child("touch")
+    b.key(.Left)
+    assert b.s.one == 0
+    b.key(.Left)
+    assert b.s.one == 0
+    b.key(.End)
+    assert b.s.one == 2
+}
+
+test "any of several toggles each, and momentary segments only press" {
+    let b = bench(Page {})
+    b.click(14.0, 54.0)
+    assert b.s.any.len() == 2
+    b.click(42.0, 54.0)
+    assert b.s.any.len() == 1 && b.s.any[0] == 0
+    b.click(70.0, 94.0)
+    assert b.s.now == 3
+    // Each is a stop of its own, unlike the first control.
+    let b = bench(Page {})
+    for _ in 0..5 { b.key(.Tab) }
+    b.key(.Space)
+    assert b.s.now == 1
+}
+
+test "nothing answers while it is off" {
+    let b = bench(Page { enabled: false })
+    for y in [12.0f32, 54.0, 94.0, 132.0, 174.0, 218.0, 258.0, 298.0] { b.click(14.0, y); b.click(180.0, y) }
+    assert b.s.one == 0 && b.s.any.len() == 1 && b.s.now == 0 && b.s.tool == 9 && b.s.place == 0 && b.s.menus == 0 && !b.s.secret.focused
+}
+
+test "the toolbar's actions and history send which one, and one that is off sends nothing" {
+    let b = bench(Page {})
+    b.click(18.0, 218.0)
+    assert b.s.tool == 0
+    b.click(50.0, 218.0)
+    assert b.s.tool == 0
+    b.click(18.0, 258.0)
+    assert b.s.place == -1
+    b.click(55.0, 258.0)
+    assert b.s.place == -1
+}
+
+test "typing in a text field sends the text" {
+    let b = bench(Page {})
+    b.click(50.0, 132.0)
+    b.write("gpt")
+    assert b.s.typed == "gpt"
+}
+
+test "a secret takes text, a paste, the caret keys and Return, and gives itself up once" {
+    let b = bench(Page {})
+    b.click(50.0, 175.0)
+    assert b.s.secret.focused
+    b.send(.Commit { text: "abc" })
+    b.key(.Left)
+    b.send(.Commit { text: "é" })
+    b.key(.Backspace)
+    b.send(.Commit { text: "X" })
+    b.key(.Enter)
+    assert b.s.submits == 1
+    assert b.s.secret.count() == 4
+    assert b.s.secret.take() == "abXc"
+    assert b.s.secret.is_empty()
+}
+
+test "what is typed in a secret is nowhere in what is drawn or said" {
+    let b = bench(Page {})
+    b.click(50.0, 175.0)
+    b.send(.Commit { text: "zqzqzq" })
+    b.frame(2)
+    let all = std.text.from_utf8_lossy(b.w.slab.v.decl.bytes[..])
+    assert !all.contains("zq")
+    let field = ui.key("page").child("4").child("scope").child("key").child("field")
+    assert b.w.a11y.speak(field) == "OpenAI API key, text field, secure, 6 characters"
+}
+
+test "forms, fields and glass that nobody touches draw nothing" {
+    let b = bench(Page {})
+    b.frame(60)
+    let quiet = b.sh.presented
+    b.frame(60)
+    assert b.sh.presented == quiet
+}
