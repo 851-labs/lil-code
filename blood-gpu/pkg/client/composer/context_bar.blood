@@ -78,37 +78,32 @@ pub fn Composer.draw_context(c: Composer, app: model.App, p: kit.Palette, w: f32
     let .Some(shown) = context_choices(app, c.hidden) else { return }
     let all = faces(shown)
     for i in 0..all.len() { all[i].w = all[i].label().width(mut v, all[i].title) }
-    let gap: f32 = if w < 500.0 { 2.0 } else { 4.0 }
-    let spare = 4.0 + gap * (all.len() - 1).to_f32()
+    let gap: f32 = if w < 500.0 { kit.SPACE_XXS } else { kit.SPACE_XS }
+    let spare = kit.SPACE_XXS * 2.0 + gap * (all.len() - 1).to_f32()
     fit(mut all, std.num.max<f32>(0.0, std.f32.floor(w) - spare))
-    let wide = spare
-    for f in all { wide += f.w }
-    let line = ui.Style { corners: .Capsule, bg: .Some(p.fill_strong), border_w: 0.5, border: .Some(p.separator) }
-    v.stack("context", ui.Box { w: .Fixed(std.num.min<f32>(wide, w)), h: .Fixed(h), style: v.style(line) }) { mut v =>
-        let x: f32 = 2.0
-        // The lines go on the capsule itself, so they come before the first picker.
+    let look = ui.Style { corners: .Capsule, bg: .Some(p.fill_strong), border_w: 0.5, border: .Some(p.separator) }
+    let bar = ui.Box {
+        w: .Hug, h: .Fixed(h), max_w: w, align: .Center, pad: ui.Insets.xy(kit.SPACE_XXS, 0.0), style: v.style(look)
+    }
+    v.row("context", bar) { mut v =>
+        let line = v.style(ui.Style { bg: .Some(p.separator) })
         for i in 0..all.len() {
             if i > 0 {
-                let _ = v.paint_rect(ui.PaintRect {
-                    at: ui.Rect.new(std.f32.floor(x - gap / 2.0), std.f32.floor(h / 2.0 - 7.0), 1.0, 15.0)
-                    fill: p.separator
-                })
+                v.row("line $i", ui.Box { w: .Fixed(gap), h: .Hug, justify: .Center }) { mut v =>
+                    v.rect("ink", ui.Box { w: .Fixed(1.0), h: .Fixed(15.0), style: line })
+                }
+                v.decorative()
             }
-            x += all[i].w + gap
-        }
-        x = 2.0
-        for f in all {
-            picker(c.bar, f, x, h / 2.0 - 13.0, p, mut v)
-            x += f.w + gap
+            picker(c.bar, all[i], p, mut v)
         }
     }
 }
 
 priv fn Face.label(f: Face) -> kit.QuietLabel { kit.QuietLabel { icon: icon_w(f.symbol), trail: END } }
 
-priv fn picker(bar: Bar, f: Face, x: f32, y: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+priv fn picker(bar: Bar, f: Face, p: kit.Palette, mut v: ui.View<Msg>) {
     let place = f.place
-    v.col(f.name, ui.Box { h: .Fill, pad: ui.Insets { left: x, top: y } }) { mut v =>
+    v.stack(f.name, ui.Box { w: .Hug, h: .Hug }) { mut v =>
         kit.quiet(mut v, "at", f.w, 26.0, p.quiet(f.on)) { mut v, words =>
             let me = v.scope_id()
             let says = kit.ComboVoice {

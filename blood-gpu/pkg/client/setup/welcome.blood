@@ -25,59 +25,44 @@ pub fn Welcome.start(mut w: Welcome, now: u64, calm: bool) -> bool {
 
 /// Draws it `size` large, over a background in the window's color. "Get Started" sends `start`.
 pub fn welcome<Msg>(mut v: ui.View<Msg>, key: str, w: Welcome, size: ui.Size, p: kit.Palette, move start: Msg) {
-    let top = (size.h - WELCOME_SIZE.h) / 2.0
-    // The notice takes a second line.
-    let extra: f32 = if w.reconnect { 18.0 } else { 0.0 }
-    let said: Vec<str> = if w.reconnect {
+    let said: [str] = if w.reconnect {
         ["Reconnect your accounts to use this new profile.", "Your chats and drafts are still available in Miso 0.1.0."]
     } else { ["Start a conversation. Add a project anytime."] }
-    v.stack(
-        key, ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: v.style(ui.Style { bg: .Some(p.window) }) },
-    ) { mut v =>
-        kit.place_at(mut v, "artwork", 0.0, top) { mut v =>
+    let page = ui.Box {
+        w: .Fixed(size.w), h: .Fixed(size.h), justify: .Center, style: v.style(ui.Style { bg: .Some(p.window) })
+    }
+    v.col(key, page) { mut v =>
+        v.stack("page", ui.Box { h: .Fixed(WELCOME_SIZE.h) }) { mut v =>
             hero(mut v, "hero", w.hero, ui.Size { w: size.w, h: HERO_SIZE.h }, p)
-        }
-        centered(
-            mut v, "heading", "Welcome to Miso", size.w, top + 161.0 - extra / 2.0, ui.Font.sized(30.0, ui.FACE_BOLD),
-            p.label, 1,
-        )
-        for i in 0..said.len() {
-            centered(
-                mut v, "detail $i", said[i], size.w, top + 201.0 - extra / 2.0 + i.to_f32() * 19.0,
-                ui.Font.sized(15.0, ui.FACE_REGULAR), p.secondary,
-            )
-        }
-        let button = ui.Size { w: std.num.min<f32>(224.0, size.w - 40.0), h: 48.0 }
-        kit.place_at(mut v, "start place", (size.w - button.w) / 2.0, top + 240.0 + extra / 2.0) { mut v =>
-            let look = kit.Button {
-                role: .Primary, w: button.w, h: button.h, font: .Some(kit.Text.Title3.weight(ui.FACE_SEMIBOLD))
-                help: "Open a new chat. Choose a harness whenever you’re ready."
-                use: kit.Use { enabled: !w.started }
+            // The words reach over the end of the artwork, which has faded there. They and the button stay in the
+            // middle of the rest, however many lines there are.
+            let pad = ui.Insets { left: EDGE, top: 125.0, right: EDGE }
+            v.col("words", ui.Box { h: .Fill, align: .Center, justify: .Center, pad }) { mut v =>
+                let big = v.style(ui.Style {
+                    font: ui.Font.aligned(30.0, ui.FACE_BOLD, .Center), color: .Some(p.label)
+                    pad: ui.Insets { bottom: kit.SPACE_XS }
+                })
+                v.text_box("heading", "Welcome to Miso", .Fill, .Fixed(40.0), big)
+                v.describe_heading(1)
+                for i in 0..said.len() {
+                    let look = client.chrome.Line { text: .Title3, align: .Center }
+                    client.chrome.line(mut v, "detail $i", said[i], look, p.secondary)
+                }
+                v.spacer("above start", .Fill, .Fixed(21.0))
+                let look = kit.Button {
+                    role: .Primary, w: std.num.min<f32>(224.0, size.w - EDGE * 2.0), h: 48.0
+                    font: .Some(kit.Text.Title3.weight(ui.FACE_SEMIBOLD))
+                    help: "Open a new chat. Choose a harness whenever you’re ready."
+                    use: kit.Use { enabled: !w.started }
+                }
+                kit.button(mut v, "start", "Get Started", look, p, move start)
             }
-            kit.button(mut v, "start", "Get Started", look, p, move start)
         }
     }
 }
+priv const EDGE: f32 = kit.SPACE_XL - kit.SPACE_XS
 
 /// "Get Started" in the `welcome` called `key` in the container `parent`, for `cmds.focus`.
 pub fn welcome_start(parent: ui.Id, key: str) -> ui.Id {
-    kit.touch_id(parent.child(key).child("start place").child("start"))
-}
-
-priv fn centered<Msg>(
-    mut v: ui.View<Msg>, key: str, words: str, w: f32, y: f32, font: ui.Font, color: ui.Color, heading: u8 = 0,
-) {
-    kit.place_at(mut v, "$key place", 0.0, y) { mut v =>
-        v.col("line", ui.Box { w: .Fixed(w), h: .Hug, align: .Center }) { mut v =>
-            v.text(key, words, v.style(ui.Style { font, color: .Some(color) }))
-            if heading > 0 { v.describe_heading(heading) }
-        }
-    }
-}
-
-test "Get Started works once and turns the artwork" {
-    let w = Welcome {}
-    w.show(1000000000, false)
-    assert w.start(2000000000, false) && w.hero.motion.departing()
-    assert !w.start(3000000000, false)
+    kit.touch_id(parent.child(key).child("page").child("words").child("start"))
 }

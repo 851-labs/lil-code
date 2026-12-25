@@ -169,16 +169,15 @@ priv fn Window.conversation(s: Window, setup: kit.composer.Setup, p: kit.Palette
     }
     s.backdrop(p, above, mut v)
     if fresh {
-        let font = ui.Font.sized(29.0, ui.FACE_SEMIBOLD)
-        let words = "What should we work on?"
-        let wide = std.f32.ceil(v.measure_text(words, font))
         // The question stays where the composer goes, and fades in there.
         let y = (a.h - a.tall) / 2.0 + 17.0
         kit.place_styled(
-            mut v, "heading", ui.Rect.new((a.main - wide) / 2.0, y - 71.0, wide + 4.0, 36.0),
-            ui.Style { opacity: a.fade },
+            mut v, "heading", ui.Rect.new(0.0, y - 71.0, a.main, 36.0),
+            ui.Style { opacity: a.fade, blocks_input: false },
         ) { mut v =>
-            v.text_box("t", words, .Fill, .Fill, v.style(ui.Style { color: .Some(p.label), font }))
+            let font = ui.Font.aligned(29.0, ui.FACE_SEMIBOLD, .Center)
+            let look = v.style(ui.Style { color: .Some(p.label), font })
+            v.text_box("t", "What should we work on?", .Fill, .Fill, look)
             v.describe_heading(1)
         }
         kit.place(mut v, "context", ui.Rect.new(a.x, a.y + a.tall + 7.0, a.column, client.composer.BAR)) { mut v =>
