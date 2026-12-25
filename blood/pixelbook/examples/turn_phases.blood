@@ -18,7 +18,8 @@ priv fn turn_example(phase: model.Phase, agent: str, connected: bool) -> Example
         footer.view.set_frame(this.bounds())
         status.view.set_frame(this.bounds())
     })
-    footer.on_decision(mac.Do.flag() { allow => finish_turn(example, footer, status, if allow { "Approved once" } else { "Declined" }) })
+    let asks = phase is .Asking(_)
+    footer.on_decision(mac.Do.flag() { allow => finish_turn(example, footer, status, if asks { "Answered" } else if allow { "Approved once" } else { "Declined" }) })
     footer.on_retry(mac.Do.run() { => finish_turn(example, footer, status, "Retry completed") })
     example
 }
