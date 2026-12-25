@@ -172,5 +172,5 @@ fn segment_symbol<Msg>(mut v: ui.View<Msg>, i: u64, g: Segment, r: ui.Rect, ink:
     if g.symbol == "" { return }
     let w = symbol_width(g.symbol, BODY)
     let mid = r.x + (r.w - segment_ink(mut v, g) + w) / 2.0
-    symbol_at(mut v, "symbol-${i}", g.symbol, mid, r.h / 2.0, BODY, 0u8, ink)
+    symbol_at(mut v, "symbol-${i}", g.symbol, mid, BODY, 0u8, ink)
 }

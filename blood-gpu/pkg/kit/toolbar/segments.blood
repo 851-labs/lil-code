@@ -59,7 +59,7 @@ pub fn toolbar_group<Msg>(mut v: ui.View<Msg>, key: str, label: str, actions: [T
                         track_keys(mut v, id, i, stop, xs, g.w, TOOLBAR_CONTROL, live, send)
                         // The symbol sits in the middle of its light, and a chevron one point further out.
                         let mid = shine.x + shine.w / 2.0 - xs[i] + if !g.divider { 0.0 } else if i == 0 { -1.0 } else { 1.0 }
-                        symbol_at(mut v, "symbol", actions[i].symbol, mid, TOOLBAR_CONTROL / 2.0, TOOLBAR_SYMBOL, 1u8, if live[i] { p.ink(1.0) } else { p.ink(0.4) })
+                        symbol_at(mut v, "symbol", actions[i].symbol, mid, TOOLBAR_SYMBOL, 1u8, if live[i] { p.ink(1.0) } else { p.ink(0.4) })
                     }
                 }
             }

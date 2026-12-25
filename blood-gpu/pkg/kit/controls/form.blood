@@ -58,9 +58,10 @@ pub fn form_value<Msg>(mut v: ui.View<Msg>, key: str, title: str, value: str, fi
     }
 }
 
+/// `NSBox` draws the line half a point above its place.
 fn form_line<Msg>(mut v: ui.View<Msg>, p: Palette) {
     let hold = v.style(ui.Style { pad: ui.Insets { left: FORM_INSET, top: 0.0, right: FORM_INSET, bottom: 0.0 } })
-    v.col("rule", ui.Box { h: .Hug, style: hold }) { mut v =>
+    v.col("rule", ui.Box { h: .Fixed(0.5), justify: .End, style: hold }) { mut v =>
         v.decorative()
         v.col("ink", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(p.separator) }) }) { mut v => }
     }

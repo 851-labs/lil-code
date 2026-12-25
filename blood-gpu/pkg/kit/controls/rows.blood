@@ -116,7 +116,11 @@ fn row_face<Msg>(mut v: ui.View<Msg>, r: Row, w: f32, mid: f32, acting: bool, p:
     let x = ROW_INSET + 10.0 + r.indent
     let quiet = if r.use.enabled { p.secondary } else { p.ink(DIM) }
     let ink = if r.heading || r.secondary { quiet } else { p.words(r.use.enabled) }
-    if r.symbol != "" { at(mut v, "symbol", ui.Rect.new(x, mid - 9.0, 18.0, 18.0), ui.Style {}) { mut v => v.system_symbol("image", r.symbol, 18.0, 13.0, 0u8, .Color { color: quiet }) } }
+    if r.symbol != "" {
+        // Wider than its place, because the host keeps a margin around a symbol and would make a wide one smaller.
+        let side = std.num.min<f32>(20.0, mid * 2.0)
+        at(mut v, "symbol", ui.Rect.new(x + 9.0 - side / 2.0, mid - side / 2.0, side, side), ui.Style {}) { mut v => v.system_symbol("image", r.symbol, side, 13.0, 0u8, .Color { color: quiet }) }
+    }
     let start = if r.heading { ROW_INSET + 12.0 } else if r.symbol == "" { x } else { x + 25.0 }
     let end = w - ROW_INSET - 10.0
     if r.heading && r.open is .Some(_) { end -= 22.0 }

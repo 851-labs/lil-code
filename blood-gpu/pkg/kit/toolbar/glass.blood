@@ -77,7 +77,7 @@ pub fn glass_icon_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, symbol:
             glass_shine(mut v, r, true, f, p)
             pinned_ring(mut v, f, r, r.h, p)
             touch(mut v, label, b.use, move msg)
-            symbol_at(mut v, "symbol", symbol, b.side / 2.0, b.side / 2.0, b.size, b.weight, p.glass_ink(b.use.enabled))
+            symbol_at(mut v, "symbol", symbol, b.side / 2.0, b.size, b.weight, p.glass_ink(b.use.enabled))
         }
     }
 }

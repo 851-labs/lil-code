@@ -32,19 +32,22 @@ fn symbol_nudge(name: str, pt: f32) -> (f32, f32) {
         "minus.magnifyingglass" | "1.magnifyingglass" | "plus.magnifyingglass" | "plus" | "play.fill" | "strikethrough" | "sidebar.left" | "sidebar.right" | "chevron.backward" => (0.5, -0.5)
         "ellipsis" | "bold" | "italic" | "chevron.forward" => (0.0, -0.5)
         "underline" => (0.5, 0.5)
-        "sparkles" => (0.0, -1.0)
+        "sparkles" | "arrow.clockwise" => (0.0, -1.0)
         "arrow.counterclockwise" => (0.5, -1.0)
         _ => (0.0, 0.0)
     }
 }
 
-/// An ornament: the symbol with the middle of its image at `x`, `y` on the open group. `weight` is 0
-/// for regular and 1 for medium.
-fn symbol_at<Msg>(mut v: ui.View<Msg>, key: str, name: str, x: f32, y: f32, pt: f32, weight: u8, ink: ui.Color) {
+/// An ornament: the symbol with the middle of its image at `x` across the open group and halfway down
+/// it. `weight` is 0 for regular and 1 for medium.
+fn symbol_at<Msg>(mut v: ui.View<Msg>, key: str, name: str, x: f32, pt: f32, weight: u8, ink: ui.Color) {
     let (dx, dy) = symbol_nudge(name, pt)
-    let r = ui.Rect.new(x + dx - SYMBOL_ROOM / 2.0, y + dy - SYMBOL_ROOM / 2.0, SYMBOL_ROOM, SYMBOL_ROOM)
-    // `at` can't start left of or above the group, so a small one gets a smaller square.
-    let over = std.num.max<f32>(std.num.max<f32>(-r.x, -r.y), 0.0)
-    let side = SYMBOL_ROOM - over * 2.0
-    at(mut v, key, ui.Rect.new(r.x + over, r.y + over, side, side), ui.Style {}) { mut v => v.system_symbol("image", name, side, pt, weight, .Color { color: ink }) }
+    // Padding can't start left of the group, so near its edge the square is smaller. Above and below
+    // it goes past a low group.
+    let side = std.num.min<f32>(SYMBOL_ROOM, (x + dx) * 2.0)
+    let pad = ui.Insets { left: x + dx - side / 2.0, top: std.num.max<f32>(dy * 2.0, 0.0), right: 0.0, bottom: std.num.max<f32>(dy * -2.0, 0.0) }
+    v.col(key, ui.Box { h: .Fill, justify: .Center, style: v.style(ui.Style { pad }) }) { mut v =>
+        v.decorative()
+        v.system_symbol("image", name, side, pt, weight, .Color { color: ink })
+    }
 }

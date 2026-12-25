@@ -74,6 +74,8 @@ fn State.draw_face(s: State, mut v: ui.View<Msg>, p: kit.Palette, l: Look, now: 
     let chosen: Option<ui.Color> = if menu && l.selected { .Some(p.on_accent) } else { .None }
     let quiet = chosen ?? p.secondary
     let k = s.marks(l)
+    // AppKit starts a label's words on a whole point. The symbols beside them can be half a point off.
+    let line = std.f32.ceil(k.mid)
     // What the row showed a moment ago is mixed out.
     let old: Option<u64> = if now < s.mixed_at + MIX_NS && !l.item.id.is_empty() { s.old_of(item.id) } else { .None }
     let t = if old is .Some(_) { ui.clamp01((if now > s.mixed_at { now - s.mixed_at } else { 0 }).to_f32() / MIX_NS.to_f32()) } else { 1.0 }
@@ -100,24 +102,24 @@ fn State.draw_face(s: State, mut v: ui.View<Msg>, p: kit.Palette, l: Look, now: 
         if fits {
             let words = fitted(mut v, item.detail, small, wide - CELL * 2.0, false)
             let x = end - CELL - v.measure_text(words, small)
-            paint(mut v, words, x, k.mid - 8.5, 14.0, small, quiet.scale_alpha(if was.detail == item.detail { 1.0 } else { t }))
-            if was.detail != item.detail { let gone = v.measure_text(was.detail, small); paint(mut v, was.detail, end - CELL - gone, k.mid - 8.5, 14.0, small, quiet.scale_alpha(1.0 - t)) }
+            paint(mut v, words, x, line - 8.5, 14.0, small, quiet.scale_alpha(if was.detail == item.detail { 1.0 } else { t }))
+            if was.detail != item.detail { let gone = v.measure_text(was.detail, small); paint(mut v, was.detail, end - CELL - gone, line - 8.5, 14.0, small, quiet.scale_alpha(1.0 - t)) }
             end -= wide + 7.0
         }
     }
     let ink = chosen ?? if heading || item.secondary { p.secondary } else { p.label }
     let room = end - start - CELL * 2.0
     let tall: f32 = if heading { 14.0 } else { 16.0 }
-    let y = k.mid - tall / 2.0 - l.m.subtitle * 8.0 - if heading { 0.5 } else { 0.0 }
+    let y = line - tall / 2.0 - l.m.subtitle * 8.0 - if heading { 0.5 } else { 0.0 }
     // A heading has to be legible in the first frame.
     let turned = !heading && was.title != item.title
     paint(mut v, fitted(mut v, item.title, font, room, item.truncates_middle), start + CELL, y, tall, font, ink.scale_alpha(if turned { t } else { 1.0 }))
     if turned { paint(mut v, fitted(mut v, was.title, font, room, was.truncates_middle), start + CELL, y, tall, font, ink.scale_alpha(1.0 - t)) }
     if l.m.subtitle > 0.0 {
         let words = if item.subtitle.is_empty() { was.subtitle.clone() } else { item.subtitle.clone() }
-        paint(mut v, fitted(mut v, words, small, room, false), start + CELL, k.mid + 0.5, 14.0, small, quiet.scale_alpha(l.m.subtitle * if was.subtitle == item.subtitle || was.subtitle.is_empty() || item.subtitle.is_empty() { 1.0 } else { t }))
+        paint(mut v, fitted(mut v, words, small, room, false), start + CELL, line + 0.5, 14.0, small, quiet.scale_alpha(l.m.subtitle * if was.subtitle == item.subtitle || was.subtitle.is_empty() || item.subtitle.is_empty() { 1.0 } else { t }))
     }
-    if !item.symbol.is_empty() && !(opens && item.role is .Group) { marks.push(Mark { key: "icon", symbol: item.symbol.clone(), x: k.x, box: 18.0, pt: item.symbol_size, ink: chosen ?? item.symbol_color ?? p.secondary }) }
+    if !item.symbol.is_empty() && !(opens && item.role is .Group) { marks.push(Mark { key: "icon", symbol: item.symbol.clone(), x: k.x, box: 18.0, pt: item.symbol_size, ink: chosen ?? item.symbol_color ?? p.secondary, room: if item.symbol_size == kit.BODY { 2.0 } else { 8.0 } }) }
     for m in marks { draw_mark(mut v, m, k.mid) }
     if opens {
         let x = if heading { k.end - 16.0 } else if item.is_branch() { k.x - 17.0 } else { k.x + 1.0 }
@@ -142,11 +144,11 @@ priv fn chevron(mut v: ui.View<Msg>, turn: f32, ink: ui.Color) {
     v.decorative()
 }
 
-struct Mark { key: str, symbol: str, x: f32, box: f32, pt: f32, ink: ui.Color }
+struct Mark { key: str, symbol: str, x: f32, box: f32, pt: f32, ink: ui.Color, room: f32 = 2.0 }
 priv fn draw_mark(mut v: ui.View<Msg>, m: Mark, mid: f32) {
     // The host keeps a margin of 4 % on every side of a symbol, which must not make it smaller.
-    let side = m.box + 2.0
-    kit.at(mut v, m.key, ui.Rect.new(m.x - 1.0, mid - side / 2.0, side, side), ui.Style {}) { mut v => v.system_symbol("image", m.symbol, side, m.pt, 0u8, .Color { color: m.ink }) }
+    let side = std.num.min<f32>(m.box + m.room, mid * 2.0)
+    kit.at(mut v, m.key, ui.Rect.new(m.x + (m.box - side) / 2.0, mid - side / 2.0, side, side), ui.Style {}) { mut v => v.system_symbol("image", m.symbol, side, m.pt, 0u8, .Color { color: m.ink }) }
 }
 
 /// Selection and hover follow the input at once, also while rows move.

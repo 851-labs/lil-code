@@ -63,7 +63,7 @@ pub fn button<Msg>(mut v: ui.View<Msg>, key: str, label: str, b: Button, p: Pale
         touch(mut v, if b.name != "" { b.name } else { label }, b.use, move msg)
         if b.symbol != "" {
             let half = (beside - SYMBOL_GAP) / 2.0
-            symbol_at(mut v, "symbol", b.symbol, if label == "" { w / 2.0 } else if b.symbol_after { w - pad - half } else { pad + half }, h / 2.0, b.size.type_size(), 0u8, ink)
+            symbol_at(mut v, "symbol", b.symbol, if label == "" { w / 2.0 } else if b.symbol_after { w - pad - half } else { pad + half }, b.size.type_size(), 0u8, ink)
         }
     }
 }
@@ -106,7 +106,7 @@ pub fn icon_button<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, sy
         if b.on { v.describe(ui.CHECKED, "") }
         let ink = button_ink(b.role, f, b.use.enabled, p)
         if b.bare && f.press { ink = ui.Color.over_srgb(ink, p.ink(1.0), 0.24) }
-        symbol_at(mut v, "symbol", symbol, side / 2.0, side / 2.0, b.size, 0u8, ink)
+        symbol_at(mut v, "symbol", symbol, side / 2.0, b.size, 0u8, ink)
     }
 }
 

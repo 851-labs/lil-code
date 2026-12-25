@@ -45,7 +45,7 @@ pub fn popup<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, value: s
         v.describe_role(.PopUp)
         v.describe(0u8, value)
         if u.enabled { v.opens_menu(if o.pull_down { .PullDown } else { .PopUp }, move press_msg) }
-        if o.symbol != "" { symbol_at(mut v, "symbol", o.symbol, pad + symbol_width(o.symbol, BODY) / 2.0, h / 2.0, BODY, 0u8, ink) }
+        if o.symbol != "" { symbol_at(mut v, "symbol", o.symbol, pad + symbol_width(o.symbol, BODY) / 2.0, BODY, 0u8, ink) }
         // The chevrons part while pressed.
         let (edge, scale): (f32, f32) = match o.size { .Mini | .Small => (11.5, 0.85), .Regular => (if o.pull_down { 13.5 } else { 14.0 }, 1.0), _ => (15.5, 1.3) }
         at(mut v, "chevrons", ui.Rect.new(w - edge - 5.0, h / 2.0 - 6.75, 10.0, 14.0), ui.Style {}) { mut v =>

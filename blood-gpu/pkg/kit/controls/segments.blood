@@ -77,7 +77,7 @@ pub fn segments_with<Msg>(mut v: ui.View<Msg>, key: str, label: str, labels: [st
         for i in 0..n {
             line(mut v, labels[i], rects[i].x + lead, rects[i].w - lead, font, p.words(u.enabled))
         }
-        if lead > 0.0 { for i in 0..n { symbol_at(mut v, "symbol-${i}", symbols[i], rects[i].x + s.size.pad() + 9.0, h / 2.0, BODY, 0u8, p.words(u.enabled)) } }
+        if lead > 0.0 { for i in 0..n { symbol_at(mut v, "symbol-${i}", symbols[i], rects[i].x + s.size.pad() + 9.0, BODY, 0u8, p.words(u.enabled)) } }
         for i in 0..n { segment_choice(mut v, labels[i], id, i, i == at_ix, i == stop, rects[i], round - EDGE, u, send) }
         touch(mut v, label, u, send(at_ix))
         v.skip_tab()
