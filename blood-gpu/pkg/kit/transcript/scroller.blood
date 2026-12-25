@@ -41,3 +41,17 @@ fn draw_thumb(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan) {
     let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(t.track.x, t.y, t.track.w, t.h), fill: kit.scroll.knob_ink(g.p).scale_alpha(t.alpha), radius: t.track.w / 2.0 })
     v.end(move over)
 }
+/// The scroller under code or images that move sideways. It shows while they move, `view` wide with `most`
+/// more to see, over the lower edge of an area `h` tall.
+fn draw_side_thumb(mut v: ui.View<Msg>, g: Ground, s: State, code: u64, view: f32, h: f32, most: f32, at: f32) {
+    let always = v.scrollers_take_room
+    let alpha: f32 = if always { 1.0 } else if s.side_bar is .Some((moved, bar)) && moved == code && !bar.gone(g.now) { v.keep_moving(); bar.alpha(g.now) } else { 0.0 }
+    if most <= 0.0 || alpha <= 0.0 { return }
+    let zone = ui.Rect.new(0.0, h - ui.engine.BAR_ZONE, view, ui.engine.BAR_ZONE)
+    let track = ui.engine.bar_track(zone, .X, ui.engine.BAR_THIN)
+    let (from, long) = ui.engine.knob(track.w, view, view + most, at, ui.engine.BAR_MIN)
+    let over = open_at(mut v, "side scroller", 0.0, 0.0)
+    v.decorative()
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(track.x + from, track.y, long, track.h), fill: kit.scroll.knob_ink(g.p).scale_alpha(alpha), radius: track.h / 2.0 })
+    v.end(move over)
+}

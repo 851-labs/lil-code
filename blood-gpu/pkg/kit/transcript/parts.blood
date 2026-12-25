@@ -1,0 +1,72 @@
+/// The parts of a row beside its text: the panel around code, the buttons under an answer, and the button
+/// that goes back to the end.
+namespace kit.transcript
+
+/// The kit's symbol button, at a place in the open stack.
+fn icon_button(mut v: ui.View<Msg>, g: Ground, key: str, label: str, symbol: str, x: f32, y: f32, size: f32, tint: ui.Color, menu: bool, move msg: Msg) {
+    let at = open_at(mut v, key, x, y)
+    kit.icon_button(mut v, "button", label, symbol, kit.IconButton { role: .Ghost, side: size, corner: 7.0, menu }, kit.Palette { label: tint, ..g.p }, move msg)
+    v.end(move at)
+}
+
+fn draw_panel(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, shown: Shown, doc: Doc, panel: Panel, x: f32, y: f32, low: f32, high: f32) {
+    let top = y + panel.y
+    let w = plan.f.column
+    let row = s.rows[shown.row]
+    let title = if doc.blocks[panel.block].kind is .Code { title } { title.clone() } else { "" }
+    let group = v.open_stack("panel${panel.block}", ui.Box { w: .Fill, h: .Fill })
+    let name = ui.Font.sized(kit.BODY, ui.FACE_MEDIUM)
+    put_text(mut v, shorten_middle(mut v, title, name, w - 136.0), x + 50.0, top + 28.0, w - 136.0, name, Ink.Label.color(g.p))
+    symbol_at(mut v, "icon", "chevron.left.forwardslash.chevron.right", x + 20.0, top + 15.0, 18.0, kit.BODY, g.p.tone(0.85))
+    icon_button(mut v, g, "wrap", if panel.wrapped { "Scroll long lines" } else { "Wrap lines" }, "arrow.turn.down.left", x + w - 76.0, top + 10.0, 28.0, if panel.wrapped { g.p.accent } else { g.p.tone(0.85) }, false, .Wrap { code: panel.key, from: plan.anchor() })
+    let done = s.copied == panel.key
+    icon_button(mut v, g, "copy", if done { "Copied" } else { "Copy code" }, if done { "checkmark" } else { "doc.on.doc" }, x + w - 39.0, top + 10.0, 28.0, g.p.tone(0.85), false, .CopyCode { row: shown.row, block: panel.block, button: panel.key })
+    // Long lines run out under the panel's edge.
+    let b = shown.bodies[panel.body]
+    let at = open_at(mut v, "at", x + b.x, y + b.y)
+    let code = v.open_stack("code", ui.Box { w: .Fixed(b.w), h: .Fixed(std.f32.max(0.0, panel.h - 50.0)), style: v.style(ui.Style { clip_children: true }) })
+    paint_body(mut v, g, s, row, shown.row, doc, b, 0.0 - b.slide, 0.0, low - y - b.y, high - y - b.y)
+    draw_side_thumb(mut v, g, s, panel.key, b.w, std.f32.max(0.0, panel.h - 54.0), if panel.wrapped { 0.0 } else { panel.most }, b.slide)
+    v.end(move code)
+    v.end(move at)
+    v.end(move group)
+}
+
+fn draw_actions(mut v: ui.View<Msg>, g: Ground, s: State, row: u64, x: f32, y: f32) {
+    let done = s.copied == s.rows[row].id
+    icon_button(mut v, g, "copy", if done { "Copied" } else { "Copy answer" }, if done { "checkmark" } else { "doc.on.doc" }, x - 4.0, y, 26.0, Ink.Secondary.color(g.p), false, .CopyAnswer(row))
+    let speaks = s.speaks && s.rows[row].speaks
+    let reading = s.speaking == s.rows[row].id
+    if speaks { icon_button(mut v, g, "speak", if reading { "Stop reading" } else { "Read aloud" }, if reading { "stop" } else { "speaker.wave.2" }, x + 24.0, y, 26.0, Ink.Secondary.color(g.p), false, .Speak(row)) }
+    icon_button(mut v, g, "more", "More actions", "ellipsis", x + if speaks { 52.0 } else { 24.0 }, y, 26.0, Ink.Secondary.color(g.p), true, .More(row))
+}
+
+/// The line under an answer that is on its way.
+fn draw_status(mut v: ui.View<Msg>, g: Ground, s: State, row: Row, x: f32, y: f32) {
+    put_text(mut v, row.source, x + 25.0, y + 19.0, 500.0, plain_font(), Ink.Secondary.color(g.p))
+    let at = open_at(mut v, "spinner", x, y + 6.0)
+    kit.spinner(mut v, "spokes", "Working", 16.0, g.p)
+    v.end(move at)
+}
+
+/// The button that goes back to the end.
+fn draw_jump(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan) {
+    let away = s.jumps && !(s.at is .End) && plan.down > 1.0
+    let there = v.spring("jump", if away { 1.0 } else { 0.0 }, ui.motion.SETTLE)
+    if there < 0.004 { return }
+    let size = 32.0
+    let y = plan.f.h - 44.0 - plan.f.cover + (1.0 - there) * 10.0
+    let at = open_at(mut v, "jump", std.f32.round(plan.f.w / 2.0 - 16.0), y)
+    let style = v.style(ui.Style {
+        radius: 16.0, corners: .Circle, bg: .Some(g.p.content), border_w: 1.0, border: .Some(g.p.tone(SEPARATOR))
+        hover_bg: .Some(g.p.tone(0.06)), pressed_bg: .Some(g.p.tone(0.12))
+        shadow_blur: 10.0, shadow_dy: 2.0, shadow_alpha: 0.12, opacity: there
+    })
+    let button = v.open_stack("button", ui.Box { w: .Fixed(size), h: .Fixed(size), style, align: .Center, justify: .Center })
+    name_it(mut v, "Jump to latest")
+    v.system_symbol_styled("arrow", "arrow.down", size, 15.0, 0, .StyleInk, v.style(ui.Style { color: .Some(g.p.tone(0.85)) }))
+    v.decorative()
+    v.end(move button)
+    v.on_click(to_end(plan.down, plan.f.h))
+    v.end(move at)
+}

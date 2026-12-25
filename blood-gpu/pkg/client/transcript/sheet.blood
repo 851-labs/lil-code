@@ -24,7 +24,7 @@ pub fn Sheet.file(path: str, source: str) -> Sheet { .File { name: model.file_na
 pub fn Sheet.question(question: model.Question) -> Sheet { .Question(Form.new(question)) }
 pub fn Sheet.review(request: model.Approval, allow: bool) -> Sheet {
     let details = if request.details.is_empty() { "${request.action}\n${request.folder}" } else { request.details.clone() }
-    .Review { request: request.clone(), allow, view: kit.transcript.State.file("request.txt", details, 8.0).inset(22.0) }
+    .Review { request: request.clone(), allow, view: kit.transcript.State.plain(details, 8.0, 22.0) }
 }
 fn State.open_sheet(mut s: State, move sheet: Sheet) { s.sheet = move sheet; s.placed = false }
 /// Whether it still belongs to what the turn waits for. A file stays open while an answer arrives.
@@ -156,20 +156,23 @@ priv fn picture(p: kit.Palette, mut v: ui.View<SheetMsg>, image: model.ViewedIma
 /// The exact request, before it goes back to the server.
 priv fn review(p: kit.Palette, mut v: ui.View<SheetMsg>, allow: bool, view: kit.transcript.State, placed: bool) {
     let title = if allow { "Allow this action once?" } else { "Decline this action?" }
-    panel(p, mut v, title, 520.0, 412.0, ["buttons", "Cancel", "touch"], placed, .Close) { mut v =>
-        words(p, mut v, "title", title, 22.0, 20.0, 476.0, 13.0, ui.FACE_BOLD, p.label)
-        words(p, mut v, "info", "Review the exact request and its project before confirming.", 22.0, 42.0, 476.0, 11.0, ui.FACE_REGULAR, p.label)
-        at(mut v, "request", 20.0, 68.0) { mut v =>
-            let g = v.open_stack("box", ui.Box { w: .Fixed(480.0), h: .Fixed(280.0), style: v.style(ui.Style { radius: 8.0, bg: .Some(p.content), border_w: 1.0, border: .Some(p.separator), clip_children: true }) })
+    // The numbers of an `NSAlert` with a view 480 by 280, without the app's icon.
+    panel(p, mut v, title, 512.0, 418.0, ["buttons", "row", "Cancel", "touch"], placed, .Close) { mut v =>
+        words(p, mut v, "title", title, 22.0, 20.0, 468.0, 13.0, ui.FACE_BOLD, p.label)
+        words(p, mut v, "info", "Review the exact request and its project before confirming.", 22.0, 46.0, 468.0, 13.0, ui.FACE_REGULAR, p.label)
+        at(mut v, "request", 16.0, 78.0) { mut v =>
+            let g = v.open_stack("box", ui.Box { w: .Fixed(480.0), h: .Fixed(280.0), style: v.style(ui.Style { bg: .Some(p.content), border_w: 1.0, border: .Some(p.separator), clip_children: true }) })
             v.scope("text", |move m: kit.transcript.Msg| -> SheetMsg { .Text(move m) }) { mut v => view.draw(p, mut v, 480.0, 280.0) }
             v.end(move g)
             v.describe_name("Full approval request")
         }
         // Return only closes it: nothing runs without a press on its own button.
-        let row = button_row(mut v, 520.0, 364.0)
-        kit.button(mut v, "Accept", if allow { "Allow Once" } else { "Decline" }, kit.Button { size: .Large }, p, .Accept)
-        kit.button(mut v, "Cancel", "Cancel", kit.Button { role: .Primary, size: .Large }, p, .Close)
-        v.end(move row)
+        at(mut v, "buttons", 142.0, 374.0) { mut v =>
+            let row = v.open_row("row", ui.Box { w: .Hug, h: .Hug, gap: 8.0 })
+            kit.button(mut v, "Cancel", "Cancel", kit.Button { role: .Primary, size: .Large, w: 110.0 }, p, .Close)
+            kit.button(mut v, "Accept", if allow { "Allow Once" } else { "Decline" }, kit.Button { size: .Large, w: 110.0 }, p, .Accept)
+            v.end(move row)
+        }
     }
 }
 /// The buttons at a sheet's end, the default one last.

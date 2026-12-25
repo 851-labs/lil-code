@@ -93,90 +93,6 @@ test "the button goes back to the end" {
     assert d.view.following()
 }
 
-test "the rubber band lets go" {
-    let d = Desk.of(talk(200))
-    d.swipe(0.0, .Began)
-    for _ in 0..8 { d.swipe(50.0, .Changed) }
-    let held = d.view.over
-    assert held > 0.0
-    // It stays under resting fingers and springs back when they lift.
-    d.wait(30)
-    assert d.view.over == held
-    d.swipe(0.0, .Ended)
-    assert d.view.over == 0.0 && d.view.drifts(d.scene.now_ns)
-    // What is left of the momentum doesn't pull it out again.
-    d.coast(80.0)
-    d.wait(60)
-    assert !d.view.drifts(d.scene.now_ns) && d.view.following()
-}
-
-test "momentum that reaches the end bounces" {
-    let d = Desk.of(talk(200))
-    d.wheel(-100.0)
-    d.wait(1)
-    d.coast(60.0); d.wait(1); d.coast(60.0); d.wait(1)
-    assert d.view.following() && d.view.swipe.spent && d.view.over == 0.0
-    let far: f32 = 0.0
-    for _ in 0..120 { d.wait(1); far = std.f32.min(far, d.view.drift(d.scene.now_ns).x) }
-    assert far < -4.0 && far > -40.0
-    assert !d.view.drifts(d.scene.now_ns)
-}
-
-test "both ends give as far as NSScrollView and come back" {
-    for up in [true, false] {
-        let d = Desk.of(talk(200))
-        if up { d.focus(); d.key(.Home); d.wait(120) }
-        let sign: f32 = if up { -1.0 } else { 1.0 }
-        d.wheel(0.0 - sign * 100.0)
-        d.wait(1)
-        // 960 points a second into the end.
-        for _ in 0..12 { d.coast(sign * 15.36); d.wait(1) }
-        assert d.view.swipe.spent
-        let far: f32 = 0.0
-        for _ in 0..60 { d.wait(1); far = std.f32.max(far, 0.0 - sign * d.view.drift(d.scene.now_ns).x) }
-        // The engine's scroll views peak at v * PUSH / (RATE * e), 8.8 points here. A frame can miss the peak.
-        assert far > 7.0 && far < 9.5
-        assert !d.view.drifts(d.scene.now_ns)
-    }
-}
-
-test "fingers catch the page while it moves" {
-    let d = Desk.of(talk(200))
-    d.wheel(-2000.0)
-    d.send(.Key { key: .End })
-    d.focus()
-    d.key(.PageUp)
-    d.wait(4)
-    let row = d.first()
-    let y = d.top_of(row) ?? 0.0
-    d.swipe(0.0, .MayBegin)
-    d.wait(20)
-    assert !d.view.drifts(d.scene.now_ns) && ((d.top_of(row) ?? 999.0) - y).abs() < 1.0
-}
-
-test "the scroller goes by itself, and widens under the pointer" {
-    let d = Desk.of(talk(400))
-    let before = d.knobs()
-    d.wheel(-300.0)
-    assert d.view.bar is .Some(_) && before == 0 && d.knobs() == 1
-    d.wait(60)
-    assert d.thumb() is .None && !d.scene.wants_frame_now()
-    d.wheel(-300.0)
-    let .Some(t) = d.thumb() else { assert false; return }
-    d.send(.Move { x: W - 6.0, y: t.y + 5.0 })
-    d.wait(60)
-    let .Some(wide) = d.thumb() else { assert false; return }
-    assert wide.track.w == ui.engine.BAR_WIDE && t.track.w == ui.engine.BAR_THIN && !d.scene.wants_frame_now()
-    let row = d.first()
-    d.send(.Down { x: W - 6.0, y: 20.0 })
-    d.send(.Up { x: W - 6.0, y: 20.0 })
-    d.wait(40)
-    assert d.first() < row
-    d.send(.Move { x: 300.0, y: 300.0 })
-    d.wait(60)
-    assert d.thumb() is .None
-}
-
 test "work opens and folds" {
     let s = State {}
     s.push(Row.work(Step { title: "Worked", steps: [Step { title: "Read a file", symbol: "book", detail: "text" }] }))
@@ -229,83 +145,6 @@ test "a link answers the pointer and the click" {
     assert d.scene.slab.v.cursor is .Pointer
     let sink = ui.Cmds.new<Msg>()
     assert d.view.on(.Release { pos: Pos { row: 0, at: 3 }, link: .Some((0, 0)) }, mut sink) == .Some(.Open("https://example.com"))
-}
-
-test "every press of a held key gives its whole step" {
-    let slow = Desk.of(talk(400))
-    slow.focus()
-    slow.key(.Home)
-    slow.wait(120)
-    let fast = Desk.of(talk(400))
-    fast.focus()
-    fast.key(.Home)
-    fast.wait(120)
-    for _ in 0..10 { slow.key(.Down); slow.wait(60) }
-    for _ in 0..10 { fast.key(.Down); fast.wait(2) }
-    fast.wait(120)
-    assert slow.top_of(6) is .Some(a) && fast.top_of(6) is .Some(b) && (a - b).abs() < 0.5
-    for _ in 0..3 { slow.key(.PageDown); slow.wait(60) }
-    for _ in 0..3 { fast.key(.PageDown); fast.wait(3) }
-    fast.wait(120)
-    let row = slow.first() + 2
-    assert row > 20
-    assert slow.top_of(row) is .Some(a) && fast.top_of(row) is .Some(b) && (a - b).abs() < 0.5
-}
-
-test "a page that turns keeps moving when a key is pressed again" {
-    let d = Desk.of(talk(400))
-    d.focus()
-    d.key(.Home)
-    d.wait(120)
-    d.key(.PageDown)
-    d.wait(5)
-    let before = d.view.drift(d.scene.now_ns)
-    d.key(.PageDown)
-    let after = d.view.drift(d.scene.now_ns)
-    assert (after.v - before.v).abs() < 1.0
-    assert after.x > before.x + 400.0
-}
-
-test "opening work in the middle of a jump keeps the page where it is" {
-    let s = State {}
-    s.push(work_row())
-    for i in 0..40 { s.push(Row.prompt("Question $i")); s.push(Row.reply("Answer $i has words.")) }
-    s.ready()
-    let d = Desk.of(move s)
-    d.focus()
-    d.key(.Home)
-    d.wait(4)
-    assert d.view.drift(d.scene.now_ns).x.abs() > 300.0
-    let plan = d.plan()
-    let from = plan.anchor()
-    let (row, y) = (plan.rows[0].row, plan.rows[0].y)
-    plan.finish(mut d.scene.slab.v)
-    let sink = ui.Cmds.new<Msg>()
-    sink.now_ns = d.scene.now_ns
-    let _ = d.view.on(.Toggle { row: 0, line: 0, from }, mut sink)
-    assert d.top_of(row) is .Some(now) && (now - y).abs() < 0.5
-}
-
-test "folding work at the end follows the end again" {
-    let s = State {}
-    for i in 0..40 { s.push(Row.prompt("Question $i")); s.push(Row.reply("Answer $i has words.")) }
-    s.push(work_row())
-    s.ready()
-    let d = Desk.of(move s)
-    d.click(GUTTER + 70.0, H - BOTTOM - 10.0)
-    d.wait(90)
-    assert d.view.rows[80].lines[0].open && !d.view.following()
-    let y = match d.top_of(80) { .Some(y) => y + 25.0, .None => 0.0 }
-    d.click(GUTTER + 70.0, y)
-    d.wait(90)
-    assert !d.view.rows[80].lines[0].open && d.view.following()
-    let row = d.view.rows.len()
-    d.view.push_live(Row.reply(""), d.scene.now_ns)
-    for i in 0..30 { d.view.write(row, "More words $i.\n\n", d.scene.now_ns); d.scene.invalidate(); d.wait(2) }
-    d.wait(60)
-    let plan = d.plan()
-    assert plan.down < 0.5
-    plan.finish(mut d.scene.slab.v)
 }
 
 test "nothing of a growing answer reaches the row below it" {
@@ -400,24 +239,6 @@ test "the spinner turns without drawing the page" {
     d.scene.invalidate()
     d.wait(60)
     assert d.scene.next_deadline_ns() is .None
-}
-
-test "the scroll thumb can be pulled to both ends" {
-    let d = Desk.of(talk(400))
-    d.wheel(-300.0)
-    let .Some(t) = d.thumb() else { assert false; return }
-    let x = W - 5.0
-    d.send(.Move { x, y: t.y + 5.0 })
-    d.send(.Down { x, y: t.y + 5.0 })
-    d.send(.Move { x, y: H / 2.0 })
-    let middle = row_at(d.view)
-    assert middle > 100 && middle < 300
-    d.send(.Move { x, y: -50.0 })
-    assert row_at(d.view) == 0
-    d.send(.Move { x, y: H + 50.0 })
-    assert d.view.following()
-    d.send(.Up { x, y: H + 50.0 })
-    assert d.view.grab is .None && d.view.selection is .None
 }
 
 test "a file's name opens the file" {

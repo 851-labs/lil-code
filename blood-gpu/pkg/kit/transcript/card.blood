@@ -96,8 +96,13 @@ pub fn shorten_middle<Msg>(mut v: ui.View<Msg>, value: str, font: ui.Font, w: f3
     move best
 }
 
-/// The first button of the card, for the keyboard. `at` is the scope the transcript is drawn in.
-pub fn State.review_focus(s: State, at: ui.Id) -> Option<ui.Id> {
+/// Goes to the end, and answers the first button of the card there, for the keyboard. `at` is the scope the
+/// transcript is drawn in.
+pub fn State.review_focus(mut s: State, at: ui.Id) -> Option<ui.Id> {
+    s.at = .End
+    s.over = 0.0
+    s.settle()
+    s.prepare_near()
     for row in s.rows {
         let .Some(card) = row.card else { continue }
         let which = if card.decline.is_empty() || !card.declines { "accept" } else { "decline" }

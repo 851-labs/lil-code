@@ -1,0 +1,72 @@
+/// What is selected, and what of it is copied.
+namespace kit.transcript
+
+fn State.press(mut s: State, pos: Pos, clicks: u32, extend: bool) {
+    s.moved = false
+    s.focused = true
+    if extend && s.selection is .Some(chosen) { s.selection = .Some(Selection { head: s.head_for(chosen, pos), ..chosen }); return }
+    let unit: Unit = if clicks >= 3 { .Paragraph } else if clicks == 2 { .Word } else { .Char }
+    let (a, b) = s.unit_at(pos, unit)
+    s.selection = .Some(Selection { from: a, to: b, head: b, unit })
+}
+fn State.unit_at(s: State, pos: Pos, unit: Unit) -> (Pos, Pos) {
+    let .Some(doc) = s.rows[pos.row].doc else { return (pos, pos) }
+    let (a, b) = unit_range(doc.text, pos.at, unit)
+    (Pos { row: pos.row, at: a }, Pos { row: pos.row, at: b })
+}
+/// Where a drag ends when it goes by words or paragraphs.
+fn State.head_for(s: State, chosen: Selection, pos: Pos) -> Pos {
+    if chosen.unit is .Char { return pos }
+    let (a, b) = s.unit_at(pos, chosen.unit)
+    if pos.before(chosen.from) { a } else { b }
+}
+fn State.select_all(mut s: State) {
+    let n = s.rows.len()
+    if n == 0 { return }
+    for i in 0..n { if s.rows[i].shape is .Prompt | .Reply | .Note | .Code { s.rows[i].prepare(s.assets) } }
+    let end = Pos { row: n - 1, at: std.u32.MAX }
+    s.selection = .Some(Selection { from: Pos { row: 0, at: 0 }, to: end, head: end })
+}
+
+/// The selection as plain text. A blank line separates messages.
+pub fn State.selected_text(s: State) -> str {
+    let .Some(chosen) = s.selection else { return "" }
+    let (a, b) = chosen.ends()
+    let out = ""
+    for i in a.row..std.num.min(b.row + 1, s.rows.len()) {
+        let row = s.rows[i]
+        if row.shape is .Actions | .Status | .Card { continue }
+        let from = if i == a.row { a.at.to_u64() } else { 0 }
+        let to = if i == b.row { b.at.to_u64() } else { std.u64.MAX }
+        let part = if row.doc is .Some(doc) { row.copied(doc, from, to) } else { row.copied(row.read(s.assets), from, to) }
+        if part.is_empty() { continue }
+        if !out.is_empty() { out.push("\n\n") }
+        out.push(part)
+    }
+    move out
+}
+/// Bytes `from..to` of the row, without work that is folded away.
+fn Row.copied(row: Row, doc: Doc, from: u64, to: u64) -> str {
+    if !(row.shape is .Work) {
+        let end = std.num.min(to, doc.text.len())
+        return if from >= end { "" } else { doc.text[from..end].clone() }
+    }
+    let out = ""
+    let i: u64 = 0
+    while i < row.lines.len() {
+        let line = row.lines[i]
+        if !line.is_text() { i = if line.open { i + 1 } else { line.end }; continue }
+        for b in line.first..line.last {
+            for p in doc.blocks[b].first..doc.blocks[b].last {
+                let piece = doc.pieces[p]
+                let start = std.num.max(from, piece.start.to_u64())
+                let end = std.num.min(to, piece.end.to_u64())
+                if start >= end { continue }
+                if !out.is_empty() { out.push("\n") }
+                out.push(doc.text[start..end])
+            }
+        }
+        i += 1
+    }
+    move out
+}

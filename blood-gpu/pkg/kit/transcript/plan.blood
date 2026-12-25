@@ -1,0 +1,139 @@
+/// Which rows the window shows, and where each of them is.
+namespace kit.transcript
+
+struct Plan {
+    f: Frame
+    rows: Vec<Shown> = []
+    /// What motion and the rubber band add to every row's place, already in `y`.
+    shift: f32 = 0.0
+    band: f32 = 0.0
+    /// How far the window can still go, from where it is drawn.
+    up: f32 = 1.0e9
+    down: f32 = 1.0e9
+    /// The same from where it comes to rest.
+    rest_up: f32 = 1.0e9
+    rest_down: f32 = 1.0e9
+}
+
+/// Where the window is, for what an input wants to do with it.
+@derive(Copy) struct Place { from: Anchor, rest: Anchor, up: f32, down: f32, rest_up: f32, rest_down: f32, offset: f32, h: f32 }
+fn Plan.place(plan: Plan) -> Place {
+    let offset = plan.shift + plan.band
+    let rest: Anchor = if plan.rows.is_empty() { .End } else { .Row { row: plan.rows[0].row, within: offset - plan.rows[0].y } }
+    Place { from: plan.anchor(), rest, up: plan.up, down: plan.down, rest_up: plan.rest_up, rest_down: plan.rest_down, offset, h: plan.f.h }
+}
+
+/// The space under the last row. What waits for a person sits closer to the end.
+fn State.floor_room(s: State) -> f32 {
+    let last = s.rows[s.rows.len() - 1].shape
+    if last is .Status | .Card { BOTTOM } else if last is .Prompt { s.rest + 29.0 } else { s.rest }
+}
+
+fn Plan.make<Msg>(mut v: ui.View<Msg>, s: State, w: f32, h: f32, cover: f32) -> Plan {
+    let plan = Plan { f: frame(w, h, cover, s.page) }
+    let n = s.rows.len()
+    if n == 0 { plan.up = 0.0; plan.down = 0.0; return move plan }
+    let full = v.springs.pref is .Full
+    if full && s.drifts(v.now_ns) { v.keep_moving() }
+    if full { plan.shift = s.drift(v.now_ns).x }
+    plan.band = 0.0 - ui.engine.band(s.over, 0.0, h)
+    let offset = plan.shift + plan.band
+    let low = 0.0 - BEYOND - offset
+    let high = h + BEYOND - offset
+    let floor = h - s.floor_room() - cover
+    match s.at {
+        .End => {
+            let last = lay_row(mut v, s, plan.f, n - 1)
+            last.y = floor - last.h
+            plan.rows.push(move last)
+        }
+        .Row { row, within } => {
+            let first = lay_row(mut v, s, plan.f, std.num.min(row, n - 1))
+            first.y = 0.0 - within
+            plan.rows.push(move first)
+        }
+    }
+    plan.fill_up(mut v, s, low)
+    plan.fill_down(mut v, s, high)
+    // The end never leaves the bottom, unless everything fits.
+    if plan.end_y(n) is .Some(end) && end < floor {
+        plan.slide(floor - end)
+        plan.fill_up(mut v, s, low)
+    }
+    if plan.rows[0].row == 0 && plan.rows[0].y > 0.0 {
+        plan.slide(0.0 - plan.rows[0].y)
+        plan.fill_down(mut v, s, high)
+    }
+    if plan.rows[0].row == 0 {
+        plan.rest_up = std.f32.max(0.0, 0.0 - plan.rows[0].y)
+        plan.up = std.f32.max(0.0, plan.rest_up - plan.shift)
+    }
+    if plan.end_y(n) is .Some(end) {
+        plan.rest_down = std.f32.max(0.0, end - floor)
+        plan.down = std.f32.max(0.0, plan.rest_down + plan.shift)
+    }
+    plan.slide(offset)
+    plan.drop_hidden(mut v, h)
+    move plan
+}
+fn Plan.slide(mut plan: Plan, by: f32) { for r in 0..plan.rows.len() { plan.rows[r].y += by } }
+/// Where the conversation ends, when that is near.
+fn Plan.end_y(plan: Plan, n: u64) -> Option<f32> {
+    let last = plan.rows[plan.rows.len() - 1]
+    if last.row + 1 == n { .Some(last.y + last.h) } else { .None }
+}
+fn Plan.fill_up<Msg>(mut plan: Plan, mut v: ui.View<Msg>, s: State, low: f32) {
+    if plan.rows[0].row == 0 || plan.rows[0].y <= low { return }
+    plan.rows.reverse()
+    loop {
+        let top = plan.rows.len() - 1
+        if plan.rows[top].row == 0 || plan.rows[top].y <= low { break }
+        let y = plan.rows[top].y
+        let above = lay_row(mut v, s, plan.f, plan.rows[top].row - 1)
+        above.y = y - above.h
+        plan.rows.push(move above)
+    }
+    plan.rows.reverse()
+}
+fn Plan.fill_down<Msg>(mut plan: Plan, mut v: ui.View<Msg>, s: State, high: f32) {
+    loop {
+        let last = plan.rows.len() - 1
+        let y = plan.rows[last].y + plan.rows[last].h
+        if plan.rows[last].row + 1 >= s.rows.len() || y >= high { return }
+        let next = lay_row(mut v, s, plan.f, plan.rows[last].row + 1)
+        next.y = y
+        plan.rows.push(move next)
+    }
+}
+/// A long scroll walks past rows that are not in the window at its end.
+fn Plan.drop_hidden<Msg>(mut plan: Plan, mut v: ui.View<Msg>, h: f32) {
+    let kept: Vec<Shown> = []
+    let all = std.mem.replace(mut plan.rows, [])
+    let n = all.len()
+    for shown in move all {
+        let seen = shown.y + shown.h > 0.0 - BEYOND && shown.y < h + BEYOND
+        if seen || n == 1 { kept.push(move shown) } else { shown.give_back(mut v) }
+    }
+    plan.rows = move kept
+}
+
+/// Returns every paragraph to the view, for the next draw.
+fn Plan.finish<Msg>(move plan: Plan, mut v: ui.View<Msg>) {
+    let Plan { rows, .. } = move plan
+    for shown in move rows { shown.give_back(mut v) }
+}
+
+/// Whether anything shown is still changing its height.
+fn Plan.is_busy(plan: Plan) -> bool {
+    for shown in plan.rows { if shown.busy { return true } }
+    false
+}
+
+/// The row at the top of the window, as something to hold on to. `up` and `down` count from there.
+fn Plan.anchor(plan: Plan) -> Anchor {
+    for shown in plan.rows {
+        let y = shown.y - plan.band
+        if y + shown.h > 0.0 { return .Row { row: shown.row, within: 0.0 - y } }
+    }
+    .End
+}

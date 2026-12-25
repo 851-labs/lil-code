@@ -70,6 +70,7 @@ pub fn State.update(mut s: State, c: model.Conversation, now: u64) {
         // A request is never left out of sight.
         if c.phase.needs_person() { memory.at = .None }
         s.view.recall_place(move memory, move rows, now)
+        if !s.thread.is_empty() { s.view.fade_in(now) }
     }
     s.thread = c.id.clone()
     s.phase = c.phase.clone()
@@ -117,7 +118,9 @@ priv fn State.rows_for(s: State, plan: model.TranscriptPlan, c: model.Conversati
 priv fn State.leave(mut s: State) {
     if !s.thread.is_empty() { s.kept.insert(s.thread.clone(), s.view.memory()) }
     let old = std.mem.replace(mut s.view, kit.transcript.State {})
-    s.view = kit.transcript.State { top: old.top, bottom: old.bottom, speaks: old.speaks, rest: old.rest, page: old.page, assets: old.assets.clone() }
+    // An answer that is read aloud stops once the page shows without it. Rows of two conversations can
+    // have the same id, so it gets one that no row has.
+    s.view = kit.transcript.State { top: old.top, bottom: old.bottom, speaks: old.speaks, rest: old.rest, page: old.page, assets: old.assets.clone(), speaking: if old.speaking == 0 { 0 } else { std.u64.MAX } }
 }
 
 /// Grants the files and images that this conversation may open. Everything on screen follows.
@@ -193,7 +196,7 @@ pub fn State.draw_with(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h:
     gone
 }
 
-/// The first button of the card, for the keyboard. `at` is the scope `draw` runs in.
-pub fn State.review_focus(s: State, at: ui.Id) -> Option<ui.Id> { s.view.review_focus(at.child("transcript")) }
+/// Goes to the card at the end, and answers its first button, for the keyboard. `at` is the scope `draw` runs in.
+pub fn State.review_focus(mut s: State, at: ui.Id) -> Option<ui.Id> { s.view.review_focus(at.child("transcript")) }
 /// Opens or closes a row of the plan.
 pub fn State.fold(mut s: State, id: model.NodeId, open: bool) { s.view.fold(row_id(id), open) }

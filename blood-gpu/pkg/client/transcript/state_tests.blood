@@ -160,3 +160,26 @@ test "a sent message flies to its row, and the answer goes on under it" {
     assert r.d.s.view.showing() == State.of(c, "Codex", 0).view.showing()
     assert r.d.s.view.following()
 }
+
+test "reading aloud stops when its answer leaves the page" {
+    let all = model.sample_history()
+    let r = Room.of(all[0])
+    assert r.go("Read aloud")
+    r.key(.Space)
+    assert r.d.asks.len() == 1 && r.d.asks[0] is .Speak(_)
+    assert r.d.s.view.is_speaking()
+    // Another conversation comes up.
+    r.d.s.update(all[1], r.scene.now_ns)
+    r.scene.invalidate()
+    r.wait(4)
+    assert r.d.asks.len() == 2 && r.d.asks[1] == Ask.Quiet && !r.d.s.view.is_speaking()
+}
+
+test "the card's button takes the keyboard from anywhere in the conversation" {
+    let r = Room.of(waiting(.Waiting(model.Approval { server_id: "", ..model.sample_review() })))
+    let first = r.d.s.view.showing()[0]
+    r.d.s.view.show_row(first, 0.0)
+    assert !r.d.s.view.following()
+    let at = r.d.s.review_focus(ui.Id.none())
+    assert at is .Some(_) && r.d.s.view.following()
+}

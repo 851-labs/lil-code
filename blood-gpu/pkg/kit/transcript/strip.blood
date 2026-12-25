@@ -72,6 +72,7 @@ fn draw_strip(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, row: u64, in
         }
         v.end(move at)
     }
+    draw_side_thumb(mut v, g, s, key, room, STRIP_H, most, slide)
     v.end(move clip)
     if slide < most - 1.0 {
         // The last of them fades out where there are more.

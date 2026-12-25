@@ -1,0 +1,54 @@
+/// When each word of an answer appeared, so that new ones can fade in.
+namespace kit.transcript
+
+const FADE: u64 = 360_000_000
+/// New words appear within this time.
+const CATCH_UP: u64 = 250_000_000
+/// Moves the times words appeared at from text `a` to `b`, and answers how much of `b` was there before.
+/// Text changes behind its end when Markdown closes: the stars around a bold word go away. The word stays.
+fn carry(births: Vec<Birth>, a: str, b: str) -> (Vec<Birth>, u64) {
+    let x: [u8] = a
+    let y: [u8] = b
+    let out: Vec<Birth> = []
+    let next: u64 = 0
+    let last: u32 = 0
+    let i: u64 = 0
+    let j: u64 = 0
+    while i < x.len && j < y.len {
+        if x[i] == y[j] { i += 1; j += 1 }
+        else if is_markup(x[i]) { i += 1 }
+        else if y[j] == 32 || y[j] == 9 || y[j] == 10 { j += 1 }
+        else { break }
+        while next < births.len() && births[next].end.to_u64() <= i {
+            if j.to_u32() > last { last = j.to_u32(); out.push(Birth { end: last, at: births[next].at }) }
+            next += 1
+        }
+    }
+    j = b.floor_char_boundary(j)
+    if next < births.len() && j.to_u32() > last { out.push(Birth { end: j.to_u32(), at: births[next].at }) }
+    (move out, j)
+}
+fn is_markup(c: u8) -> bool {
+    c == 32 || c == 10 || c == 33 || c == 35 || c == 40 || c == 41 || c == 42 || c == 45 || c == 58 || c == 62 || c == 91 || c == 93 || c == 95 || c == 96 || c == 124 || c == 126
+}
+
+/// Gives every word after byte `kept` its own moment, close together when many came at once.
+fn add_births(mut births: Vec<Birth>, value: str, kept: u64, now: u64) {
+    // Words that have settled become one stretch that is simply there.
+    let done: u64 = 0
+    while done < births.len() && births[done].at + FADE <= now { done += 1 }
+    if done > 0 {
+        births[0] = Birth { end: births[done - 1].end, at: 0 }
+        births.retain { b => b.at == 0 || b.at + FADE > now }
+    }
+    let b: [u8] = value
+    let ends: Vec<u64> = []
+    for i in kept..b.len { if b[i] == 32 || b[i] == 10 || i + 1 == b.len { ends.push(i + 1) } }
+    if ends.is_empty() { return }
+    // Text before the new words is already there.
+    if births.is_empty() && kept > 0 { births.push(Birth { end: kept.to_u32(), at: 0 }) }
+    // However much arrives, all of it has appeared soon after.
+    let at = if births.is_empty() { now } else { std.num.max(now, births[births.len() - 1].at) }
+    let step = std.num.clamp((std.num.max(at, now + CATCH_UP) - at) / ends.len(), 500_000, 30_000_000)
+    for end in ends { at += step; births.push(Birth { end: end.to_u32(), at }) }
+}

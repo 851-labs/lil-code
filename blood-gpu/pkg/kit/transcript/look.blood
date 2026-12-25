@@ -13,7 +13,8 @@ const BEYOND: f32 = 40.0
 const HANG: f32 = 24.0
 
 /// The column a transcript is set in. A patch or a file in a panel has less around it.
-@derive(Copy) pub struct Page { pub column: f32 = COLUMN, pub gutter: f32 = GUTTER, pub top: f32 = TOP }
+/// `small` sets code as an alert shows it.
+@derive(Copy) pub struct Page { pub column: f32 = COLUMN, pub gutter: f32 = GUTTER, pub top: f32 = TOP, pub small: bool = false }
 
 /// AppKit's metrics for San Francisco, per point of size.
 const ASCENT: f32 = 0.966_796_88
@@ -25,16 +26,19 @@ const SEPARATOR: f32 = 0.1
 const FILL: f32 = 0.05
 const LEADING: f32 = 7.0
 const CODE_LINE: f32 = 20.0
+/// The same in an alert: 11 points without extra space.
+const SMALL_LINE: f32 = 13.0
+const SMALL_BASE: f32 = 11.0
 
 /// What a stretch of text is drawn as. It travels in `RichSpan.mark` with the flags and link below.
-@derive(Copy, Eq) pub enum Ink { Label, Secondary, Link, Keyword, String, Number, Type, Call, Added }
-const INKS: [Ink; 9] = [.Label, .Secondary, .Link, .Keyword, .String, .Number, .Type, .Call, .Added]
+@derive(Copy, Eq) pub enum Ink { Label, Secondary, Link, Keyword, String, Number, Type, Call, Added, Context }
+const INKS: [Ink; 10] = [.Label, .Secondary, .Link, .Keyword, .String, .Number, .Type, .Call, .Added, .Context]
 const MARK_CHIP: u32 = 16
 const MARK_STRIKE: u32 = 32
 const MARK_LINK: u32 = 256
 
 fn Ink.code(i: Ink) -> u32 {
-    match i { .Label => 0, .Secondary => 1, .Link => 2, .Keyword => 3, .String => 4, .Number => 5, .Type => 6, .Call => 7, .Added => 8 }
+    match i { .Label => 0, .Secondary => 1, .Link => 2, .Keyword => 3, .String => 4, .Number => 5, .Type => 6, .Call => 7, .Added => 8, .Context => 9 }
 }
 fn ink_of(mark: u32) -> Ink { INKS[(mark & 15).to_u64()] }
 /// The link in `mark`, as an index into the document's links.
@@ -46,6 +50,8 @@ fn Ink.color(i: Ink, p: kit.Palette) -> ui.Color {
         .Label => p.ink(1.0)
         .Secondary => p.tone(if p.dark { 0.55 } else { 0.5 })
         .Link => p.link, .Keyword => p.pink, .String => p.red, .Number => p.blue, .Type => p.cyan, .Call => p.purple, .Added => p.green
+        // The lines of a patch that stay are as strong as labels.
+        .Context => p.label
     }
 }
 

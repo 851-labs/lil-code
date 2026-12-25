@@ -1,8 +1,8 @@
 /// A file or a patch on its own, to read, select and copy. It is a transcript with one row.
 namespace kit.transcript
 
-/// Lines of code with one color each, or the colors of a language.
-priv fn Doc.lines(value: str, language: Option<str>) -> Doc {
+/// Lines of code in the colors of a language, or with the color `ink` gives each.
+priv fn Doc.lines(value: str, language: Option<str>, font: ui.Font, ink: fn(str) -> Ink) -> Doc {
     let d = Doc { text: value.clone() }
     let all: Vec<ui.RichSpan> = if language is .Some(name) { code_spans(value, name) } else { [] }
     let start: u64 = 0
@@ -18,24 +18,29 @@ priv fn Doc.lines(value: str, language: Option<str>) -> Doc {
                 i += 1
             }
         }
-        if spans.is_empty() { spans.push(ui.RichSpan { end: line.len().to_u32(), font: code_font(), mark: if language is .None { patch_ink(line).code() } else { 0 } }) }
+        if spans.is_empty() { spans.push(ui.RichSpan { end: line.len().to_u32(), font, mark: ink(line).code() }) }
         d.push_piece(start, end, move spans)
         d.blocks.push(Block { kind: .Listing, first: d.pieces.len() - 1, last: d.pieces.len() })
         start = end + 1
     }
     move d
 }
+priv fn plain_ink(line: str) -> Ink { .Label }
 priv fn patch_ink(line: str) -> Ink {
-    if line.starts_with("+") { .Added } else if line.starts_with("-") { .String } else if line.starts_with("@") { .Number } else { .Label }
+    if line.starts_with("+") { .Added } else if line.starts_with("-") { .String } else if line.starts_with("@") { .Number } else { .Context }
 }
 
 /// A transcript that shows one patch in the colors of a patch. `top` is the space above it.
-pub fn State.patch(value: str, top: f32) -> State { alone(Doc.lines(value, .None), value, top) }
+pub fn State.patch(value: str, top: f32) -> State { alone(Doc.lines(value, .None, code_font(), patch_ink), value, top) }
 /// A transcript that shows one file in the colors of its language.
-pub fn State.file(name: str, source: str, top: f32) -> State { alone(Doc.lines(source, .Some(code_language(name))), source, top) }
-
-/// The same with `edge` points free on both sides together.
-pub fn State.inset(move s: State, edge: f32) -> State { s.page.gutter = edge; move s }
+pub fn State.file(name: str, source: str, top: f32) -> State { alone(Doc.lines(source, .Some(code_language(name)), code_font(), plain_ink), source, top) }
+/// Plain words in the small code font, as an alert shows them.
+pub fn State.plain(value: str, top: f32, edge: f32) -> State {
+    let s = alone(Doc.lines(value, .None, ui.Font.sized(kit.CAPTION, ui.FACE_MONO), plain_ink), value, top)
+    s.page.gutter = edge
+    s.page.small = true
+    move s
+}
 
 priv fn alone(move doc: Doc, value: str, top: f32) -> State {
     let s = State { page: Page { column: 1.0e5, gutter: 32.0, top }, jumps: false, rest: 16.0 }
@@ -49,7 +54,7 @@ test "a patch has a line for each of its lines, in their colors" {
     let .Some(doc) = s.rows[0].doc else { assert false; return }
     assert doc.blocks.len() == 5
     let inks = [ink_of(p.spans[0].mark) for p in doc.pieces]
-    assert inks == [.Number, .Label, .Label, .String, .Added]
+    assert inks == [.Number, .Context, .Context, .String, .Added]
     assert doc.piece_text(doc.pieces[2]).is_empty() && doc.piece_text(doc.pieces[4]) == "+three"
 }
 

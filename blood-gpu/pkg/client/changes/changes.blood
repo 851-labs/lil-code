@@ -98,7 +98,7 @@ pub fn State.draw_with(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h:
         let words = if s.notice.is_empty() { EMPTY.clone() } else { s.notice.clone() }
         let shown = kit.transcript.shorten_middle(mut v, words, font, w - 28.0)
         let wide = std.f32.ceil(v.measure_text(shown, font)) + 2.0
-        put(mut v, "empty", (w - wide) / 2.0, h / 2.0 - 9.0, wide, 18.0) { mut v => text(mut v, shown, words, font, p.secondary) }
+        put(mut v, "empty", (w - wide) / 2.0, h / 2.0 - 12.5, wide, 18.0) { mut v => text(mut v, shown, words, font, p.secondary) }
     }
     let font = ui.Font.sized(14.0, ui.FACE_SEMIBOLD)
     let words = if s.files.is_empty() || s.notice.is_empty() { "Changes" } else { s.notice.clone() }
@@ -134,7 +134,7 @@ priv fn State.draw_files(s: State, now: u64, p: kit.Palette, mut v: ui.View<Msg>
         for i in 0..order.len() {
             let f = s.files[order[i]]
             if i == 0 || f.preexisting != s.files[order[i - 1]].preexisting {
-                v.stack(if f.preexisting { "before" } else { "during" }, ui.Box { h: .Fixed(HEADING), pad: ui.Insets { left: 25.0, top: 5.0, right: 0.0, bottom: 0.0 } }) { mut v => text(mut v, if f.preexisting { "Pre-existing" } else { "During thread" }, "", ui.Font.sized(kit.CAPTION, ui.FACE_SEMIBOLD), p.secondary) }
+                v.stack(if f.preexisting { "before" } else { "during" }, ui.Box { h: .Fixed(HEADING), pad: ui.Insets { left: 25.0, top: 2.75, right: 0.0, bottom: 0.0 } }) { mut v => text(mut v, if f.preexisting { "Pre-existing" } else { "During thread" }, "", ui.Font.sized(kit.CAPTION, ui.FACE_SEMIBOLD), p.secondary) }
             }
             draw_file(p, mut v, f, order[i], order[i] == now, w)
         }

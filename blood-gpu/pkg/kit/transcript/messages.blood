@@ -1,0 +1,83 @@
+/// What the transcript hears, and what it asks of the app.
+namespace kit.transcript
+
+/// What stays put while rows change size.
+@derive(Copy, Eq, Show) pub enum Anchor {
+    /// The end of the conversation, also while an answer grows.
+    End
+    /// The window's top is `within` points below the top of `row`.
+    Row { row: u64, within: f32 }
+}
+
+/// What the pointer is over, apart from the buttons.
+@derive(Copy, Eq, Show) pub enum Hover { Nothing, Text, Link { row: u64, link: u32 } }
+
+pub enum Msg {
+    /// The message of the row with this id has arrived.
+    Landed(u64)
+    /// Fingers on a trackpad, or the momentum after them. `at_ns` is when they moved, not when the frame is shown.
+    Wheel { from: Anchor, up: f32, down: f32, by: f32, height: f32, phase: ui.ScrollPhase, momentum: ui.ScrollPhase, at_ns: u64 }
+    /// The end came into view after something folded.
+    AtEnd
+    /// Moves smoothly to `to`, which is `travel` below what is drawn now. A step of a wheel is `quick`.
+    Go { to: Anchor, travel: f32, quick: bool }
+    /// Takes the scroll thumb `at` below its top, and pulls it to a share of its way.
+    Grab { at: f32, share: f32, height: f32 }
+    Thumb(f32)
+    Slide { code: u64, by: f32, most: f32 }
+    Press { pos: Pos, clicks: u32, extend: bool, x: f32, y: f32 }
+    /// `from` is where the window is, in case the drag has to scroll it.
+    Drag { x: f32, y: f32, from: Anchor, height: f32 }
+    /// Scrolls while a drag is held past an edge.
+    Pull { turn: u64 }
+    Release { pos: Pos, link: Option<(u64, u32)> }
+    /// The press ended somewhere else.
+    Drop
+    /// What the pointer is over, and whether that is the scroller.
+    Over { what: Hover, bar: bool }
+    Focus(bool)
+    Toggle { row: u64, line: u64, from: Anchor }
+    Wrap { code: u64, from: Anchor }
+    Follow { row: u64, link: u32 }
+    File { row: u64, line: u64 }
+    /// An image of a strip.
+    Look { row: u64, line: u64, picture: u64 }
+    /// The keyboard moves to another image, and its strip to `x`.
+    Walk { to: ui.Id, code: u64, x: f32 }
+    /// That image is in view.
+    Found(ui.Id)
+    /// The answer being read aloud has left the page.
+    Unheard
+    /// The buttons of the card.
+    Accept
+    Decline
+    /// A right click, on a link or beside one.
+    Menu { pos: Pos, link: Option<(u64, u32)> }
+    CopyLink { row: u64, link: u32 }
+    CopyCode { row: u64, block: u64, button: u64 }
+    /// An answer as Markdown, and without its markup.
+    CopyAnswer(u64)
+    CopyPlain(u64)
+    CopySelection
+    SelectAll
+    Copied(u64)
+    Settled(u64)
+    Speak(u64)
+    More(u64)
+}
+
+/// What the app has to do itself.
+@derive(Eq, Show) pub enum Ask {
+    Open(str)
+    File(str)
+    /// An image, by its id.
+    Picture(str)
+    /// The words of an answer. Call `State.hush` when they have been read.
+    Speak(str)
+    /// Stop reading.
+    Quiet
+    Accept
+    Decline
+    /// A message that was called back is in the composer again. This is what was typed.
+    Returned(str)
+}

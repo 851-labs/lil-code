@@ -55,7 +55,7 @@ fn Slots.draw_conversation(s: Slots, app: model.App, p: kit.Palette, w: f32, h: 
     gone
 }
 /// The button of the card at the end of the conversation. `slot` is the scope that draws it.
-fn Slots.review_focus(s: Slots, slot: ui.Id) -> Option<ui.Id> { s.talk.review_focus(slot.child("talk")) }
+fn Slots.review_focus(mut s: Slots, slot: ui.Id) -> Option<ui.Id> { s.talk.review_focus(slot.child("talk")) }
 
 /// Draws the inspector `w` by `h`, of which `seen` is in the window.
 fn Slots.draw_changes(s: Slots, p: kit.Palette, w: f32, h: f32, seen: f32, mut v: ui.View<SlotMsg>) {

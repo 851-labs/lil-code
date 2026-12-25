@@ -1,18 +1,6 @@
 /// The transcript's state and messages. Draw works out where everything is; its messages carry what they
 /// need from there, so handling one never measures text.
 namespace kit.transcript
-
-/// What stays put while rows change size.
-@derive(Copy, Eq, Show) pub enum Anchor {
-    /// The end of the conversation, also while an answer grows.
-    End
-    /// The window's top is `within` points below the top of `row`.
-    Row { row: u64, within: f32 }
-}
-
-/// What the pointer is over, apart from the buttons.
-@derive(Copy, Eq, Show) pub enum Hover { Nothing, Text, Link { row: u64, link: u32 } }
-
 pub struct State {
     pub rows: Vec<Row> = []
     /// Space the window's bars cover.
@@ -29,6 +17,8 @@ pub struct State {
     pub assets: Assets = Assets {}
     /// The answer that is being read aloud, by its row's id.
     speaking: u64 = 0
+    /// When another conversation came up, which fades in.
+    came: u64 = 0
     /// Steps the reader opened or closed, by their own ids.
     opened: Map<u64, bool> = Map.new()
     /// The strip of images that arrow keys move.
@@ -53,6 +43,8 @@ pub struct State {
     /// The scroller while it shows, and the trackpad gesture that moves the page.
     bar: Option<ui.engine.Bar> = .None
     swipe: ui.engine.Swipe = ui.engine.Swipe {}
+    /// The scroller of the code or images that moved sideways last.
+    side_bar: Option<(u64, ui.engine.Bar)> = .None
     selection: Option<Selection> = .None
     /// The pointer while it drags out a selection.
     drag: Option<(f32, f32)> = .None
@@ -75,77 +67,6 @@ pub struct State {
     landed: Option<Flight> = .None
 }
 
-pub enum Msg {
-    /// The message of the row with this id has arrived.
-    Landed(u64)
-    /// Fingers on a trackpad, or the momentum after them. `at_ns` is when they moved, not when the frame is shown.
-    Wheel { from: Anchor, up: f32, down: f32, by: f32, height: f32, phase: ui.ScrollPhase, momentum: ui.ScrollPhase, at_ns: u64 }
-    /// The end came into view after something folded.
-    AtEnd
-    /// Moves smoothly to `to`, which is `travel` below what is drawn now. A step of a wheel is `quick`.
-    Go { to: Anchor, travel: f32, quick: bool }
-    /// Takes the scroll thumb `at` below its top, and pulls it to a share of its way.
-    Grab { at: f32, share: f32, height: f32 }
-    Thumb(f32)
-    Slide { code: u64, by: f32, most: f32 }
-    Press { pos: Pos, clicks: u32, extend: bool, x: f32, y: f32 }
-    /// `from` is where the window is, in case the drag has to scroll it.
-    Drag { x: f32, y: f32, from: Anchor, height: f32 }
-    /// Scrolls while a drag is held past an edge.
-    Pull { turn: u64 }
-    Release { pos: Pos, link: Option<(u64, u32)> }
-    /// The press ended somewhere else.
-    Drop
-    /// What the pointer is over, and whether that is the scroller.
-    Over { what: Hover, bar: bool }
-    Focus(bool)
-    Toggle { row: u64, line: u64, from: Anchor }
-    Wrap { code: u64, from: Anchor }
-    Follow { row: u64, link: u32 }
-    File { row: u64, line: u64 }
-    /// An image of a strip.
-    Look { row: u64, line: u64, picture: u64 }
-    /// The keyboard moves to another image, and its strip to `x`.
-    Walk { to: ui.Id, code: u64, x: f32 }
-    /// That image is in view.
-    Found(ui.Id)
-    /// The buttons of the card.
-    Accept
-    Decline
-    /// A right click, on a link or beside one.
-    Menu { pos: Pos, link: Option<(u64, u32)> }
-    CopyLink { row: u64, link: u32 }
-    CopyCode { row: u64, block: u64, button: u64 }
-    /// An answer as Markdown, and without its markup.
-    CopyAnswer(u64)
-    CopyPlain(u64)
-    CopySelection
-    SelectAll
-    Copied(u64)
-    Settled(u64)
-    Speak(u64)
-    More(u64)
-}
-
-/// What the app has to do itself.
-@derive(Eq, Show) pub enum Ask {
-    Open(str)
-    File(str)
-    /// An image, by its id.
-    Picture(str)
-    /// The words of an answer. Call `State.hush` when they have been read.
-    Speak(str)
-    /// Stop reading.
-    Quiet
-    Accept
-    Decline
-    /// A message that was called back is in the composer again. This is what was typed.
-    Returned(str)
-}
-
-const FADE: u64 = 360_000_000
-/// New words appear within this time.
-const CATCH_UP: u64 = 250_000_000
 const NEAR: u64 = 14
 
 pub fn State.push(mut s: State, move row: Row) {
@@ -223,55 +144,6 @@ pub fn State.write(mut s: State, index: u64, more: str, now: u64) {
 /// The reply in row `index` is complete.
 pub fn State.finish(mut s: State, index: u64) { s.rows[index].live = false }
 
-/// Moves the times words appeared at from text `a` to `b`, and answers how much of `b` was there before.
-/// Text changes behind its end when Markdown closes: the stars around a bold word go away. The word stays.
-fn carry(births: Vec<Birth>, a: str, b: str) -> (Vec<Birth>, u64) {
-    let x: [u8] = a
-    let y: [u8] = b
-    let out: Vec<Birth> = []
-    let next: u64 = 0
-    let last: u32 = 0
-    let i: u64 = 0
-    let j: u64 = 0
-    while i < x.len && j < y.len {
-        if x[i] == y[j] { i += 1; j += 1 }
-        else if is_markup(x[i]) { i += 1 }
-        else if y[j] == 32 || y[j] == 9 || y[j] == 10 { j += 1 }
-        else { break }
-        while next < births.len() && births[next].end.to_u64() <= i {
-            if j.to_u32() > last { last = j.to_u32(); out.push(Birth { end: last, at: births[next].at }) }
-            next += 1
-        }
-    }
-    j = b.floor_char_boundary(j)
-    if next < births.len() && j.to_u32() > last { out.push(Birth { end: j.to_u32(), at: births[next].at }) }
-    (move out, j)
-}
-priv fn is_markup(c: u8) -> bool {
-    c == 32 || c == 10 || c == 33 || c == 35 || c == 40 || c == 41 || c == 42 || c == 45 || c == 58 || c == 62 || c == 91 || c == 93 || c == 95 || c == 96 || c == 124 || c == 126
-}
-
-/// Gives every word after byte `kept` its own moment, close together when many came at once.
-fn add_births(mut births: Vec<Birth>, value: str, kept: u64, now: u64) {
-    // Words that have settled become one stretch that is simply there.
-    let done: u64 = 0
-    while done < births.len() && births[done].at + FADE <= now { done += 1 }
-    if done > 0 {
-        births[0] = Birth { end: births[done - 1].end, at: 0 }
-        births.retain { b => b.at == 0 || b.at + FADE > now }
-    }
-    let b: [u8] = value
-    let ends: Vec<u64> = []
-    for i in kept..b.len { if b[i] == 32 || b[i] == 10 || i + 1 == b.len { ends.push(i + 1) } }
-    if ends.is_empty() { return }
-    // Text before the new words is already there.
-    if births.is_empty() && kept > 0 { births.push(Birth { end: kept.to_u32(), at: 0 }) }
-    // However much arrives, all of it has appeared soon after.
-    let at = if births.is_empty() { now } else { std.num.max(now, births[births.len() - 1].at) }
-    let step = std.num.clamp((std.num.max(at, now + CATCH_UP) - at) / ends.len(), 500_000, 30_000_000)
-    for end in ends { at += step; births.push(Birth { end: end.to_u32(), at }) }
-}
-
 /// Prepares the rows around the window, a few pages each way.
 fn State.prepare_near(mut s: State) {
     let n = s.rows.len()
@@ -304,6 +176,7 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
         .Slide { code, by, most } => {
             let x = std.num.clamp((s.slid.lookup(code) ?? 0.0) + by, 0.0, most)
             s.slid.insert(code, x)
+            s.side_bar = .Some((code, ui.engine.Bar { id: ui.Id.none(), axis: .X, leave_ns: now + ui.engine.BAR_STAY_NS }))
             s.walking = 0
             s.seeking = .None
         }
@@ -341,6 +214,7 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
         .Look { row, line, picture } => return .Some(.Picture(s.rows[row].lines[line].pictures[picture].id.clone()))
         .Walk { to, code, x } => { s.slid.insert(code, x); s.walking = code; s.seeking = .Some(to) }
         .Found(to) => { s.seeking = .None; cmds.focus(to) }
+        .Unheard => if s.speaking != 0 { s.speaking = 0; return .Some(.Quiet) }
         .Accept => return .Some(.Accept)
         .Decline => return .Some(.Decline)
         .Menu { pos, link } => {
@@ -410,127 +284,9 @@ priv fn State.text_menu(s: State, link: Option<(u64, u32)>) -> ui.Menu<Msg> {
     m.item("Select All", .SelectAll); m.symbol("selection.pin.in.out")
     m
 }
-/// The place `share` of the way down, from the guessed heights the scroll thumb uses.
-fn State.place_at(s: State, share: f32) -> Anchor {
-    let n = s.rows.len()
-    if n == 0 || share >= 1.0 { return .End }
-    let y = std.f32.max(0.0, share) * (s.guessed(s.band) - s.room(s.band))
-    let low: u64 = 0
-    let high = n - 1
-    while low < high { let middle = (low + high + 1) / 2; if s.above[middle] <= y { low = middle } else { high = middle - 1 } }
-    .Row { row: low, within: std.f32.min(y - s.above[low], s.above[low + 1] - s.above[low]) }
-}
-/// The window without its bars, and everything in the conversation. Rows out of sight are guessed.
-fn State.room(s: State, h: f32) -> f32 { std.f32.max(1.0, h - s.top - s.bottom) }
-fn State.guessed(s: State, h: f32) -> f32 { std.f32.max(s.room(h) + 1.0, s.above[s.rows.len()] + s.page.top + s.rest) }
-
 priv fn State.flash(mut s: State, button: u64, mut cmds: ui.Cmds<Msg>) {
     s.copied = button
     cmds.after(std.time.millis(1000), .Copied(button))
-}
-
-/// One event of a trackpad gesture or of the momentum after it, by the rules of the engine's own
-/// scroll views: fingers stretch the page past its ends, and it comes back when they lift. Momentum
-/// that reaches an end turns into a bounce.
-priv fn State.wheel(mut s: State, from: Anchor, up: f32, down: f32, by: f32, height: f32, phase: ui.ScrollPhase, momentum: ui.ScrollPhase, at_ns: u64, now: u64) {
-    s.band = height
-    if phase is .MayBegin | .Began { s.catch(from, up, down, at_ns, now) }
-    if phase is .Changed | .Stationary { s.swipe.down = true }
-    let coasts = !(momentum is .None)
-    if coasts && s.swipe.spent {
-        if momentum is .Ended | .Cancelled { s.swipe = ui.engine.Swipe {} }
-        return
-    }
-    if by != 0.0 {
-        ui.engine.note_speed(mut s.swipe, by, at_ns)
-        let left = s.move_by(from, up, down, by)
-        // Only fingers hold the page past its end.
-        if s.swipe.down { s.over += left }
-        else if coasts && left != 0.0 { s.swipe.spent = true; s.bounce(0.0, if s.swipe.v * by > 0.0 { s.swipe.v } else { 0.0 }, now) }
-    }
-    if phase is .Ended | .Cancelled {
-        s.swipe.down = false
-        if s.over != 0.0 {
-            s.swipe.spent = true
-            let stretched = ui.engine.band(s.over, 0.0, s.band)
-            s.over = 0.0
-            // Only a push further out carries on.
-            let v = if at_ns > s.swipe.at_ns + ui.engine.STALE_NS { 0.0 } else { s.swipe.v }
-            s.bounce(stretched, if stretched * v > 0.0 { v } else { 0.0 }, now)
-        }
-    }
-    s.show_bar(now)
-}
-/// Moves the page by `by` as far as there is room, and answers what is left of it.
-priv fn State.move_by(mut s: State, from: Anchor, up: f32, down: f32, by: f32) -> f32 {
-    let step = by
-    if s.over != 0.0 {
-        // Come back from past the end first.
-        let next = s.over + by
-        if next * s.over > 0.0 { step = 0.0; s.over = next } else { step = next; s.over = 0.0 }
-    }
-    let room = if step < 0.0 { 0.0 - up } else { down }
-    let left = if step.abs() > room.abs() { step - room } else { 0.0 }
-    step -= left
-    s.settle()
-    s.at = match from { .End => .End, .Row { row, within } => .Row { row, within: within + step } }
-    if step >= 0.0 && down - step < 0.5 { s.at = .End }
-    s.prepare_near()
-    left
-}
-/// Fingers landing on a page that is still moving stop it where it is. One that is stretched stays so.
-priv fn State.catch(mut s: State, from: Anchor, up: f32, down: f32, at_ns: u64, now: u64) {
-    let x = s.drift(now).x
-    s.swipe = ui.engine.Swipe { down: true, at_ns }
-    if !s.drifts(now) { return }
-    if x > 0.0 && up <= 0.0 || x < 0.0 && down <= 0.0 { s.over = ui.engine.unband(0.0 - x, 0.0, s.band) } else { s.at = from }
-    s.settle()
-}
-/// The page is `out` past an end, moving at `v` points a second, and comes back as `NSScrollView` does.
-priv fn State.bounce(mut s: State, out: f32, v: f32, now: u64) {
-    s.shift.snap(0.0)
-    s.roll = .Bounce { end: 0.0, out, v, start_ns: now }
-}
-
-/// Shows the scroller. It fades a moment later, unless a finger or the pointer is on it.
-priv fn State.show_bar(mut s: State, now: u64) {
-    let fresh = ui.engine.Bar { id: ui.Id.none(), axis: .Y }
-    let b = match s.bar { .Some(b) => if b.gone(now) { fresh } else { b }, .None => fresh }
-    s.bar = .Some(ui.engine.Bar { leave_ns: if b.over || s.swipe.down || s.grab is .Some(_) { 0 } else { now + ui.engine.BAR_STAY_NS }, ..b })
-}
-/// The scroller widens under the pointer, and stays wide until it has faded.
-priv fn State.point_at_bar(mut s: State, on: bool, now: u64) {
-    let .Some(b) = s.bar else { return }
-    if b.over == on || b.gone(now) { return }
-    s.bar = .Some(ui.engine.Bar { over: on, wide: true, wide_ns: if b.wide { b.wide_ns } else { now }, ..b })
-    s.show_bar(now)
-}
-
-priv fn State.press(mut s: State, pos: Pos, clicks: u32, extend: bool) {
-    s.moved = false
-    s.focused = true
-    if extend && s.selection is .Some(chosen) { s.selection = .Some(Selection { head: s.head_for(chosen, pos), ..chosen }); return }
-    let unit: Unit = if clicks >= 3 { .Paragraph } else if clicks == 2 { .Word } else { .Char }
-    let (a, b) = s.unit_at(pos, unit)
-    s.selection = .Some(Selection { from: a, to: b, head: b, unit })
-}
-priv fn State.unit_at(s: State, pos: Pos, unit: Unit) -> (Pos, Pos) {
-    let .Some(doc) = s.rows[pos.row].doc else { return (pos, pos) }
-    let (a, b) = unit_range(doc.text, pos.at, unit)
-    (Pos { row: pos.row, at: a }, Pos { row: pos.row, at: b })
-}
-/// Where a drag ends when it goes by words or paragraphs.
-fn State.head_for(s: State, chosen: Selection, pos: Pos) -> Pos {
-    if chosen.unit is .Char { return pos }
-    let (a, b) = s.unit_at(pos, chosen.unit)
-    if pos.before(chosen.from) { a } else { b }
-}
-priv fn State.select_all(mut s: State) {
-    let n = s.rows.len()
-    if n == 0 { return }
-    for i in 0..n { if s.rows[i].shape is .Prompt | .Reply | .Note | .Code { s.rows[i].prepare(s.assets) } }
-    let end = Pos { row: n - 1, at: std.u32.MAX }
-    s.selection = .Some(Selection { from: Pos { row: 0, at: 0 }, to: end, head: end })
 }
 
 priv fn State.link(s: State, row: u64, link: u32) -> Option<Ask> {
@@ -549,47 +305,6 @@ priv fn State.code_text(s: State, row: u64, block: u64) -> str {
 
 /// The answer has been read, or something else stopped it.
 pub fn State.hush(mut s: State) { s.speaking = 0 }
+/// Fades in what is on the page now.
+pub fn State.fade_in(mut s: State, now: u64) { s.came = now }
 pub fn State.is_speaking(s: State) -> bool { s.speaking != 0 }
-
-/// The selection as plain text. A blank line separates messages.
-pub fn State.selected_text(s: State) -> str {
-    let .Some(chosen) = s.selection else { return "" }
-    let (a, b) = chosen.ends()
-    let out = ""
-    for i in a.row..std.num.min(b.row + 1, s.rows.len()) {
-        let row = s.rows[i]
-        if row.shape is .Actions | .Status | .Card { continue }
-        let from = if i == a.row { a.at.to_u64() } else { 0 }
-        let to = if i == b.row { b.at.to_u64() } else { std.u64.MAX }
-        let part = if row.doc is .Some(doc) { row.copied(doc, from, to) } else { row.copied(row.read(s.assets), from, to) }
-        if part.is_empty() { continue }
-        if !out.is_empty() { out.push("\n\n") }
-        out.push(part)
-    }
-    move out
-}
-/// Bytes `from..to` of the row, without work that is folded away.
-priv fn Row.copied(row: Row, doc: Doc, from: u64, to: u64) -> str {
-    if !(row.shape is .Work) {
-        let end = std.num.min(to, doc.text.len())
-        return if from >= end { "" } else { doc.text[from..end].clone() }
-    }
-    let out = ""
-    let i: u64 = 0
-    while i < row.lines.len() {
-        let line = row.lines[i]
-        if !line.is_text() { i = if line.open { i + 1 } else { line.end }; continue }
-        for b in line.first..line.last {
-            for p in doc.blocks[b].first..doc.blocks[b].last {
-                let piece = doc.pieces[p]
-                let start = std.num.max(from, piece.start.to_u64())
-                let end = std.num.min(to, piece.end.to_u64())
-                if start >= end { continue }
-                if !out.is_empty() { out.push("\n") }
-                out.push(doc.text[start..end])
-            }
-        }
-        i += 1
-    }
-    move out
-}

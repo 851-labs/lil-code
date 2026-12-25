@@ -1,0 +1,86 @@
+/// Turns the pointer and the keyboard into messages.
+namespace kit.transcript
+
+fn reply(s: State, move e: ui.InputEvent, hit: Option<Hit>, at: Place, thumb: Option<Thumb>) -> ui.Reply<Msg> {
+    let h = at.h
+    match e.kind {
+        .Wheel { dx, dy, precise, phase, momentum } => {
+            if dx.abs() > dy.abs() {
+                if hit is .Some(at) && at.code is .Some((code, most)) { return .Send(.Slide { code, by: dx, most }) }
+                return .Take
+            }
+            // A step of a mouse wheel eases, and steps add up.
+            if !precise && phase is .None && momentum is .None { return if dy == 0.0 { .Take } else { .Send(scroll(at, dy, true)) } }
+            .Send(.Wheel { from: at.from, up: at.up, down: at.down, by: dy, height: h, phase, momentum, at_ns: e.time_ns })
+        }
+        .Down { button, clicks } => {
+            if button is .Right || button is .Left && e.mods.ctrl {
+                let .Some(at) = hit else { return .Pass }
+                return .Menu(.Menu { pos: at.pos, link: at.over.link() })
+            }
+            if !(button is .Left) { return .Pass }
+            if thumb is .Some(t) && t.has(e.x, e.y) {
+                if e.y >= t.y && e.y <= t.y + t.h { return .Send(.Grab { at: e.y - t.y, share: t.share, height: h }) }
+                // Beside the knob, the page turns toward the pointer.
+                return .Send(scroll(at, if e.y < t.y { 0.0 - page_of(s, at) } else { page_of(s, at) }, false))
+            }
+            let .Some(at) = hit else { return .Take }
+            .Send(.Press { pos: at.pos, clicks, extend: e.mods.shift, x: e.x, y: e.y })
+        }
+        .Move => {
+            if s.grab is .Some((held, _)) && thumb is .Some(t) { return .Send(.Thumb(std.num.clamp((e.y - held - t.top) / t.way, 0.0, 1.0))) }
+            if s.pressed is .Some((x, y)) {
+                if !s.moved && (e.x - x).abs() < 3.0 && (e.y - y).abs() < 3.0 { return .Take }
+                return .Send(.Drag { x: e.x, y: e.y, from: at.from, height: h })
+            }
+            let on_bar = match thumb { .Some(t) => t.has(e.x, e.y), .None => false }
+            let what = if !on_bar && hit is .Some(spot) { spot.over } else { Hover.Nothing }
+            if what == s.hover && on_bar == s.over_bar() { .Take } else { .Send(.Over { what, bar: on_bar }) }
+        }
+        .Up { .. } => {
+            let .Some(at) = hit else { return .Send(.Drop) }
+            .Send(.Release { pos: at.pos, link: at.over.link() })
+        }
+        .Cancel => .Send(.Drop)
+        .Leave => if s.hover is .Nothing && !s.over_bar() { .Pass } else { .Send(.Over { what: .Nothing, bar: false }) }
+        .Focus => .Send(.Focus(true))
+        .Blur => .Send(.Focus(false))
+        .Key { key, .. } => key_reply(s, key, e.mods, at)
+        _ => .Pass
+    }
+}
+
+fn Hover.link(h: Hover) -> Option<(u64, u32)> { if h is .Link { row, link } { .Some((row, link)) } else { .None } }
+fn State.over_bar(s: State) -> bool { match s.bar { .Some(b) => b.over, .None => false } }
+/// How far a page turns.
+fn page_of(s: State, at: Place) -> f32 { at.h - s.top - s.bottom - 60.0 }
+
+fn key_reply(s: State, key: ui.KeyIn, mods: ui.Mods, at: Place) -> ui.Reply<Msg> {
+    let page = page_of(s, at)
+    match key {
+        .Char { ch } => {
+            if !mods.cmd { return .Pass }
+            if ch == 'c' && s.selection is .Some(chosen) && !chosen.is_empty() { return .Send(.CopySelection) }
+            if ch == 'a' { return .Send(.SelectAll) }
+            .Pass
+        }
+        .PageUp => .Send(scroll(at, 0.0 - page, false))
+        .PageDown => .Send(scroll(at, page, false))
+        .Space => .Send(scroll(at, if mods.shift { 0.0 - page } else { page }, false))
+        .Up => .Send(if mods.cmd { to_start(at.up, at.h) } else { scroll(at, -46.0, false) })
+        .Down => .Send(if mods.cmd { to_end(at.down, at.h) } else { scroll(at, 46.0, false) })
+        .Home => .Send(to_start(at.up, at.h))
+        .End => .Send(to_end(at.down, at.h))
+        _ => .Pass
+    }
+}
+/// Moves smoothly by `by`, as far as there is room. It counts from where the page comes to rest, so
+/// every press of a held key gives its whole step.
+fn scroll(at: Place, by: f32, quick: bool) -> Msg {
+    let step = std.num.clamp(by, 0.0 - at.rest_up, at.rest_down)
+    let to: Anchor = if at.rest_down - step < 0.5 { .End } else { match at.rest { .End => .End, .Row { row, within } => .Row { row, within: within + step } } }
+    .Go { to, travel: at.offset + step, quick }
+}
+/// From far away, only the last stretch is animated.
+fn to_end(down: f32, h: f32) -> Msg { .Go { to: .End, travel: std.f32.min(down, h * 1.5), quick: false } }
+fn to_start(up: f32, h: f32) -> Msg { .Go { to: .Row { row: 0, within: 0.0 }, travel: 0.0 - std.f32.min(up, h * 1.5), quick: false } }
