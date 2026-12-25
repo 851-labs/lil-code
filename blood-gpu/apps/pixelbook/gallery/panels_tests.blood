@@ -1,0 +1,36 @@
+/// Window Panels on the page, worked the way a person does.
+namespace pixelbook
+
+/// The conversation in front of an example, its title, and what it does: "waits", "plays" or "rests".
+fn Desk.shows(d: Desk, i: u64) -> (str, str, str) {
+    let .Panels(s) = d.s.page.sections[i].live else { return ("", "", "") }
+    let app = s.window.work.app
+    (app.selected.clone(), if app.current() is .Some(c) { c.title.clone() } else { "" }, if app.phase() is .Waiting(_) { "waits" } else if s.window.work.is_playing() { "plays" } else { "rests" })
+}
+/// Opens a row of the first sidebar.
+fn Desk.pick(mut d: Desk, id: str) {
+    let turn = d.s.page.sections[0].turn
+    d.say(.Section(d.s.page.id, 0, .Live(turn, .Panels(.Window(.Select(id.clone()))))))
+    d.wait(30)
+}
+
+test "the window in Window Panels sends, asks, retries and starts over" {
+    let d = Desk.make("panels")
+    assert d.shows(0) == ("pinned-threads", "Keep pinned threads first", "rests")
+    d.pick("sidebar-shortcuts")
+    assert d.shows(0).2 == "waits"
+    d.click("Allow once")
+    assert d.shows(0).2 == "plays"
+    d.pick("window-restoration")
+    d.click("Retry")
+    assert d.shows(0).2 == "plays"
+    d.click("New thread  ⌘N")
+    d.kind("Fix the title")
+    d.press(.Enter)
+    assert d.shows(0).1 == "Fix the title" && d.shows(0).2 == "plays"
+    // The others are windows of their own.
+    assert d.shows(1).0 == "pinned-threads"
+    d.say(.ResetExample)
+    d.wait(3)
+    assert d.shows(0) == ("pinned-threads", "Keep pinned threads first", "rests")
+}
