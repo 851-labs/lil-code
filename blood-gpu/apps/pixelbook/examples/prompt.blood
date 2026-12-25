@@ -1,22 +1,38 @@
-/// User Message. See docs/STORIES.md for how a story is written.
+/// User Message: what a person sent, in its bubble.
 namespace pixelbook.examples.prompt
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
         id: "prompt", title: "User Message", symbol: "person.bubble"
         help: "Check the bubble width, line breaks and text selection."
-        variants: ["Short", "Long", "Multilingual"]
+        variants: [name.clone() for (name, _) in SAMPLES]
     }
 }
 
-pub enum Msg { Nothing }
+pub enum Msg { Text(kit.transcript.Msg) }
 
-pub struct State { variant: u64 }
+pub struct State { text: kit.transcript.State }
 
-pub fn start(variant: u64) -> State { State { variant } }
+pub fn start(variant: u64) -> State {
+    let (_, words) = SAMPLES[variant]
+    State { text: kit.transcript.State.row_alone(kit.transcript.Row.prompt(words)) }
+}
 
 pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { min_w: 256.0, max_w: 760.0 } }
 
-pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) { pixelbook.not_built(p, area, mut v) }
+pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
+    v.scope("text", |move m: kit.transcript.Msg| -> Msg { .Text(move m) }) { mut v => let _ = s.text.draw_alone(p, mut v, "", area.w) }
+}
 
-pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) { match move m { .Nothing => {} } }
+pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
+    match move m {
+        .Text(m) => c.scope(|move m: kit.transcript.Msg| -> Msg { .Text(move m) }) { mut c => let _ = s.text.on(move m, mut c) }
+    }
+}
+
+/// Each variant with its text.
+const SAMPLES: [(str, str); 3] = [
+    ("Short", "Can we keep the sidebar open?")
+    ("Long", "Preserve the draft when I switch projects. Keep the cursor in the same place when I return, even if the composer has changed width.")
+    ("Multilingual", "Can we test these labels?\n日本語 · 新しい会話\nالعربية · محادثة جديدة\nRomână · Conversație nouă")
+]
