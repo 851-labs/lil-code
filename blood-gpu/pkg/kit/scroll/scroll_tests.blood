@@ -5,32 +5,66 @@ namespace kit.scroll.tests
 const MS: u64 = 1_000_000
 
 @derive(Copy, Eq) enum Msg { Tap, Grow }
-@derive(Copy) struct App { taps: u64 = 0, tall: f32 = 2000.0, nested: bool = false, axes: kit.scroll.Axes = .Down, over: f32 = 0.0, cover: bool = false, grows: bool = false, glass: bool = false, button: bool = false }
+@derive(Copy) struct App {
+    taps: u64 = 0
+    tall: f32 = 2000.0
+    axes: kit.scroll.Axes = .Down
+    over: f32 = 0.0
+    nested: bool = false
+    cover: bool = false
+    grows: bool = false
+    glass: bool = false
+    button: bool = false
+}
 
 fn draw(a: App, mut v: ui.View<Msg>) {
     v.stack("root", ui.Box { h: .Fill }) { mut v =>
         let spec = kit.scroll.Spec { axes: a.axes, over_top: a.over, edge: .Opaque }
-        kit.scroll.area(mut v, "page", kit.palette(true), ui.Box { w: .Fixed(400.0), h: .Fixed(300.0) }, spec) { mut v =>
+        let p = kit.palette(true)
+        kit.scroll.area(mut v, "page", p, ui.Box { w: .Fixed(400.0), h: .Fixed(300.0) }, spec) { mut v =>
             if a.nested {
                 v.spacer("before", .Fill, .Fixed(100.0))
-                kit.scroll.area(mut v, "list", kit.palette(true), ui.Box { h: .Fixed(100.0) }, kit.scroll.Spec {}) { mut v => v.spacer("rows", .Fill, .Fixed(400.0)) }
-                kit.scroll.area(mut v, "code", kit.palette(true), ui.Box { h: .Fixed(60.0) }, kit.scroll.Spec { axes: .Across }) { mut v => v.spacer("line", .Fixed(900.0), .Fixed(30.0)) }
+                kit.scroll.area(mut v, "list", p, ui.Box { h: .Fixed(100.0) }, kit.scroll.Spec {}) { mut v =>
+                    v.spacer("rows", .Fill, .Fixed(400.0))
+                }
+                let across = kit.scroll.Spec { axes: .Across }
+                kit.scroll.area(mut v, "code", p, ui.Box { h: .Fixed(60.0) }, across) { mut v =>
+                    v.spacer("line", .Fixed(900.0), .Fixed(30.0))
+                }
             }
-            if a.glass { v.glass_panel("glass", 7, ui.Box { h: .Fixed(100.0) }, 8.0) { mut v => v.spacer("word", .Fill, .Fixed(100.0)) } }
-            if a.button { kit.glass_button(mut v, "swells", "Show code", kit.GlassButton { id: 7, h: 28.0 }, kit.palette(true), Msg.Tap) }
+            if a.glass {
+                v.glass_panel("glass", 7, ui.Box { h: .Fixed(100.0) }, 8.0) { mut v =>
+                    v.spacer("word", .Fill, .Fixed(100.0))
+                }
+            }
+            if a.button {
+                kit.glass_button(
+                    mut v, "swells", "Show code", kit.GlassButton { id: 7, h: 28.0 }, kit.palette(true), Msg.Tap,
+                )
+            }
             v.spacer("tall", if a.axes is .Down { .Fill } else { .Fixed(1000.0) }, .Fixed(a.tall - 200.0))
             v.button("last", "Last", if a.grows { Msg.Grow } else { .Tap })
             v.spacer("end", .Fill, .Fixed(170.0))
         }
-        if a.cover { v.button_box("cover", "Cover", .Fixed(400.0), .Fixed(200.0), v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0, 1.0)) }), .Tap) }
+        if a.cover {
+            v.button_box(
+                "cover", "Cover", .Fixed(400.0), .Fixed(200.0),
+                v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0, 1.0)) }), .Tap,
+            )
+        }
     }
 }
 enum Outer { In(Msg) }
-fn scoped(a: App, mut v: ui.View<Outer>) { v.scope("page of the app", |move m: Msg| -> Outer { .In(move m) }) { mut v => draw(a, mut v) } }
+fn scoped(a: App, mut v: ui.View<Outer>) {
+    v.scope("page of the app", |move m: Msg| -> Outer { .In(move m) }) { mut v => draw(a, mut v) }
+}
 fn on(mut a: App, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match m {
         .Tap => { a.taps += 1 }
-        .Grow => { a.tall += 500.0; c.scroll(page(), .End, false) }
+        .Grow => {
+            a.tall += 500.0
+            c.scroll(page(), .End, false)
+        }
     }
     move c
 }
@@ -50,10 +84,15 @@ fn Rig.wait(mut r: Rig, ms: u64) {
     r.w.input_with(mut r.app, .Tick { now_ns: r.now }, draw, on)
     let _ = r.w.step_with(r.app, mut r.sh, ui.OutlineText {}, draw)
 }
-fn Rig.send(mut r: Rig, i: ui.Input) { r.w.input_with(mut r.app, i, draw, on); let _ = r.w.step_with(r.app, mut r.sh, ui.OutlineText {}, draw) }
+fn Rig.send(mut r: Rig, i: ui.Input) {
+    r.w.input_with(mut r.app, i, draw, on)
+    let _ = r.w.step_with(r.app, mut r.sh, ui.OutlineText {}, draw)
+}
 /// What the host sends for a trackpad: content motion in sixteenths of a point.
 fn Rig.pad(mut r: Rig, x: f32, y: f32, dx: f32, dy: f32, p: ui.ScrollPhase, m: ui.ScrollPhase) {
-    let ev = ui.engine.HostEvent { kind: ui.engine.EV_SCROLL, mods: ui.engine.pack_wheel_mods(ui.Mods {}, p, m, true), a: (dx * 16.0).to_i32(), b: (dy * 16.0).to_i32(), t_ns: r.now }
+    let mods = ui.engine.pack_wheel_mods(ui.Mods {}, p, m, true)
+    let (a, b) = ((dx * 16.0).to_i32(), (dy * 16.0).to_i32())
+    let ev = ui.engine.HostEvent { kind: ui.engine.EV_SCROLL, mods, a, b, t_ns: r.now }
     if ev.input(x, y) is .Some(i) { r.send(i) }
 }
 fn page() -> ui.Id { kit.scroll.content(ui.key("root").child("page")) }
@@ -70,7 +109,9 @@ fn near(a: f32, b: f32, by: f32) -> bool { (a - b).abs() <= by }
 
 test "a pull past the top resists as NSScrollView does" {
     // Finger travel and where the content was, in a view 300 and one 600 points tall.
-    let short: [(f32, f32); 6] = [(101.0, 7.0), (201.0, 14.0), (401.0, 27.0), (601.0, 39.0), (1201.0, 69.0), (1801.0, 93.0)]
+    let short: [(f32, f32); 6] = [
+        (101.0, 7.0), (201.0, 14.0), (401.0, 27.0), (601.0, 39.0), (1201.0, 69.0), (1801.0, 93.0),
+    ]
     for (x, was) in short { assert near(ui.engine.rubber(x, 300.0), was, 1.1) }
     let tall: [(f32, f32); 4] = [(601.0, 41.0), (901.0, 60.0), (1201.0, 78.0), (1801.0, 110.0)]
     for (x, was) in tall { assert near(ui.engine.rubber(x, 600.0), was, 1.1) }
@@ -80,14 +121,21 @@ test "stretched content comes back along AppKit's curve" {
     let r = rig(App {})
     r.pad(100.0, 100.0, 0.0, 0.0, .MayBegin, .None)
     r.pad(100.0, 100.0, 0.0, 1.0, .Began, .None)
-    for _ in 0..40 { r.wait(16); r.pad(100.0, 100.0, 0.0, 10.0, .Changed, .None) }
+    for _ in 0..40 {
+        r.wait(16)
+        r.pad(100.0, 100.0, 0.0, 10.0, .Changed, .None)
+    }
     assert near(r.y(), 0.0 - 27.0, 1.2)
     r.wait(16)
     r.pad(100.0, 100.0, 0.0, 0.0, .Ended, .None)
     // Milliseconds since the release and the offset recorded there, in half points and up to a frame late.
     let was: [(u64, f32); 7] = [(47, 18.5), (78, 15.0), (110, 11.5), (144, 8.5), (194, 5.5), (243, 3.5), (294, 2.0)]
     let at: u64 = 0
-    for (ms, x) in was { r.wait(ms - at); at = ms; assert near(r.y(), 0.0 - x, 2.0) }
+    for (ms, x) in was {
+        r.wait(ms - at)
+        at = ms
+        assert near(r.y(), 0.0 - x, 2.0)
+    }
     r.wait(700)
     assert r.y() == 0.0 && !r.w.eph.scroll_busy(r.now)
 }
@@ -96,11 +144,17 @@ test "stretched content comes back along AppKit's curve" {
 fn farthest(steps: Vec<f32>, rest: u64) -> f32 {
     let r = rig(App {})
     r.pad(100.0, 100.0, 0.0, 1.0, .Began, .None)
-    for d in steps { r.wait(8); r.pad(100.0, 100.0, 0.0, d, .Changed, .None) }
+    for d in steps {
+        r.wait(8)
+        r.pad(100.0, 100.0, 0.0, d, .Changed, .None)
+    }
     r.wait(rest)
     r.pad(100.0, 100.0, 0.0, 0.0, .Ended, .None)
     let far = 0.0 - r.y()
-    for _ in 0..40 { r.wait(4); far = std.f32.max(far, 0.0 - r.y()) }
+    for _ in 0..40 {
+        r.wait(4)
+        far = std.f32.max(far, 0.0 - r.y())
+    }
     far
 }
 fn steps(n: u64, d: f32, m: u64, e: f32) -> Vec<f32> {
@@ -136,7 +190,10 @@ test "a gesture settles on its axis after eight points" {
     for (n, rest, turns) in cases {
         let r = rig(App { axes: .Both })
         r.pad(100.0, 100.0, 0.0, 0.0 - 1.0, .Began, .None)
-        for _ in 0..n { r.wait(8); r.pad(100.0, 100.0, 0.0, 0.0 - 1.0, .Changed, .None) }
+        for _ in 0..n {
+            r.wait(8)
+            r.pad(100.0, 100.0, 0.0, 0.0 - 1.0, .Changed, .None)
+        }
         r.wait(rest)
         r.pad(100.0, 100.0, 0.0 - 5.0, 0.0, .Changed, .None)
         assert r.y() == n.to_f32() + 1.0
@@ -149,7 +206,10 @@ test "momentum runs into the top and bounces" {
     r.send(.Key { key: .PageDown })
     r.wait(300)
     r.pad(100.0, 100.0, 0.0, 1.0, .Began, .None)
-    for _ in 0..5 { r.wait(8); r.pad(100.0, 100.0, 0.0, 12.0, .Changed, .None) }
+    for _ in 0..5 {
+        r.wait(8)
+        r.pad(100.0, 100.0, 0.0, 12.0, .Changed, .None)
+    }
     r.wait(8)
     r.pad(100.0, 100.0, 0.0, 0.0, .Ended, .None)
     let low: f32 = 0.0
@@ -157,7 +217,11 @@ test "momentum runs into the top and bounces" {
     let first = true
     for _ in 0..140 {
         r.wait(8)
-        if v > 0.6 { r.pad(100.0, 100.0, 0.0, v, .None, if first { .Began } else { .Changed }); first = false; v = v * 0.97 }
+        if v > 0.6 {
+            r.pad(100.0, 100.0, 0.0, v, .None, if first { .Began } else { .Changed })
+            first = false
+            v = v * 0.97
+        }
         low = std.f32.min(low, r.y())
     }
     // AppKit went 8.5 points past the top with this momentum.
@@ -171,7 +235,11 @@ test "Page Down eases for 200 ms and keeps ten points" {
     // Recorded from -[NSScrollView pageDown:].
     let was: [(u64, f32); 5] = [(36, 19.0), (68, 72.0), (101, 144.0), (136, 217.0), (168, 270.0)]
     let at: u64 = 0
-    for (ms, y) in was { r.wait(ms - at); at = ms; assert near(r.y(), y, 13.0) }
+    for (ms, y) in was {
+        r.wait(ms - at)
+        at = ms
+        assert near(r.y(), y, 13.0)
+    }
     r.wait(40)
     assert r.y() == 290.0
     r.send(.Key { key: .Home })
@@ -203,7 +271,10 @@ test "a gesture keeps its view, its axis and passes over what cannot scroll that
     let r = rig(App { nested: true })
     // On the list: it moves, and at its end it stretches rather than handing on.
     r.pad(100.0, 150.0, 0.0, 0.0 - 20.0, .Began, .None)
-    for _ in 0..20 { r.wait(8); r.pad(100.0, 150.0, 0.0, 0.0 - 20.0, .Changed, .None) }
+    for _ in 0..20 {
+        r.wait(8)
+        r.pad(100.0, 150.0, 0.0, 0.0 - 20.0, .Changed, .None)
+    }
     assert r.w.eph.scroll_at(list(), r.now).x > 300.0 && r.y() == 0.0
     r.pad(100.0, 150.0, 0.0, 0.0, .Ended, .None)
     r.wait(900)
@@ -377,7 +448,10 @@ test "a glass button that swells ends there too" {
 test "a mouse wheel eases and stays with the view it started on" {
     let r = rig(App { nested: true })
     let notch = ui.engine.HostEvent { kind: ui.engine.EV_SCROLL, mods: 0, a: 0, b: 0 - 160, t_ns: 0 }
-    for _ in 0..40 { if notch.input(100.0, 150.0) is .Some(i) { r.send(i) }; r.wait(30) }
+    for _ in 0..40 {
+        if notch.input(100.0, 150.0) is .Some(i) { r.send(i) }
+        r.wait(30)
+    }
     r.wait(200)
     assert r.w.eph.scroll_at(list(), r.now).x == 300.0 && r.y() == 0.0
     // After a pause the page takes over.
@@ -400,7 +474,10 @@ test "Reduce Motion lands at once" {
 /// Pulls the view under `(x, y)` past its start, lets go and waits until it is on its way back.
 fn Rig.bounce(mut r: Rig, x: f32, y: f32) {
     r.pad(x, y, 0.0, 10.0, .Began, .None)
-    for _ in 0..40 { r.wait(16); r.pad(x, y, 0.0, 10.0, .Changed, .None) }
+    for _ in 0..40 {
+        r.wait(16)
+        r.pad(x, y, 0.0, 10.0, .Changed, .None)
+    }
     r.wait(8)
     r.pad(x, y, 0.0, 0.0, .Ended, .None)
     r.wait(50)

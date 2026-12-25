@@ -6,7 +6,7 @@ const EDGE: f32 = 20.0
 
 /// How large the panel is in a window of `window` points.
 pub fn preview_size(window: ui.Size) -> ui.Size {
-    ui.Size { w: std.num.min<f32>(760.0, std.num.max<f32>(260.0, window.w - 64.0)), h: std.num.min<f32>(540.0, std.num.max<f32>(220.0, window.h - 110.0)) }
+    ui.Size { w: std.num.clamp(window.w - 64.0, 260.0, 760.0), h: std.num.clamp(window.h - 110.0, 220.0, 540.0) }
 }
 
 /// The panel's contents: the name, "Done", and the image as large as fits. It fills the open container, which has
@@ -15,16 +15,29 @@ pub fn preview<Msg>(mut v: ui.View<Msg>, i: Image, size: ui.Size, p: kit.Palette
     let room = ui.Size { w: size.w - EDGE * 2.0, h: size.h - HEAD - EDGE }
     v.stack("preview", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h) }) { mut v =>
         kit.ornament(mut v, "name", ui.Rect.new(EDGE, 17.0, size.w - 120.0, 20.0), ui.Style {}) { mut v =>
-            v.text("name", i.name, v.style(ui.Style { color: .Some(p.label), font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD) }))
+            v.text(
+                "name", i.name,
+                v.style(ui.Style { color: .Some(p.label), font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD) }),
+            )
         }
-        v.row("done place", ui.Box { justify: .End, pad: ui.Insets { left: 0.0, top: 12.0, right: 14.0, bottom: 0.0 } }) { mut v =>
-            kit.sized_button(mut v, "done", "Done", ui.Size { w: 76.0, h: 28.0 }, kit.Text.Body.font(), kit.Use {}, p, move done)
+        v.row("done place", ui.Box { justify: .End, pad: ui.Insets { top: 12.0, right: 14.0 } }) { mut v =>
+            kit.sized_button(
+                mut v, "done", "Done", ui.Size { w: 76.0, h: 28.0 }, kit.Text.Body.font(), kit.Use {}, p, move done,
+            )
         }
-        v.col("image place", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), align: .Center, justify: .Center, pad: ui.Insets { left: EDGE, top: HEAD, right: EDGE, bottom: EDGE } }) { mut v =>
+        let pad = ui.Insets { left: EDGE, top: HEAD, right: EDGE, bottom: EDGE }
+        v.col("image place", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, pad }) { mut v =>
             if i.look is .Ready {
                 let fit = i.fit(room)
-                v.picture("image", fit, ui.Picture { name: i.source.clone(), detail: .Some(detail(i, fit)) }, ui.StyleId.none())
-            } else { v.stack("image", ui.Box { w: .Fixed(room.w), h: .Fixed(room.h) }) { mut v => face(mut v, i, room.w, room.h, THUMB_RADIUS, 1.0, p) } }
+                v.picture(
+                    "image", fit, ui.Picture { name: i.source.clone(), detail: .Some(detail(i, fit)) },
+                    ui.StyleId.none(),
+                )
+            } else {
+                v.stack("image", ui.Box { w: .Fixed(room.w), h: .Fixed(room.h) }) { mut v =>
+                    face(mut v, i, room, THUMB_RADIUS, 1.0, p)
+                }
+            }
             v.describe_role(.Image)
             v.describe_name(i.spoken())
         }
@@ -40,25 +53,35 @@ fn detail(i: Image, fit: ui.Size) -> ui.Size {
 
 /// The panel over everything in the open container, which fills the window. Escape, Return and "Done" send `done`.
 /// Send the keyboard to "Done" as it opens, `cmds.focus(preview_done(...))`, and back to the tile afterwards.
-pub fn preview_sheet<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, i: Image, window: ui.Size, p: kit.Palette, move done: Msg) {
+pub fn preview_sheet<Msg: std.Clone>(
+    mut v: ui.View<Msg>, key: str, i: Image, window: ui.Size, p: kit.Palette, move done: Msg,
+) {
     let size = preview_size(window)
-    let veil = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x000000, 0.2)), overlay: true, fade_enter: true, fade_exit: true })
+    let veil = v.style(
+        ui.Style { bg: .Some(ui.Color.from_rgb(0x000000, 0.2)), overlay: true, fade_enter: true, fade_exit: true }
+    )
     v.col(key, ui.Box { h: .Fill, align: .Center, justify: .Center, style: veil }) { mut v =>
         v.describe_dialog()
         v.describe_name(i.name)
         v.key(.Escape, ui.Mods {}, done.clone())
         let face = v.style(ui.Style {
-            radius: SHEET_RADIUS, bg: .Some(p.window), border: if p.dark { .Some(p.separator) } else { .None }, border_w: if p.dark { 0.5 } else { 0.0 }, clip_children: true
-            shadow_blur: 34.0, shadow_dy: 12.0, shadow_alpha: 0.3, enter_dy: if p.reduce_motion { 0.0 } else { 10.0 }, transition: .Curve(kit.FADE)
+            radius: SHEET_RADIUS, bg: .Some(p.window), clip_children: true
+            border: if p.dark { .Some(p.separator) } else { .None }, border_w: if p.dark { 0.5 } else { 0.0 }
+            shadow_blur: 34.0, shadow_dy: 12.0, shadow_alpha: 0.3
+            enter_dy: if p.reduce_motion { 0.0 } else { 10.0 }, transition: .Curve(kit.FADE)
         })
-        v.stack("panel", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: face }) { mut v => preview(mut v, i, size, p, move done) }
+        v.stack("panel", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: face }) { mut v =>
+            preview(mut v, i, size, p, move done)
+        }
     }
 }
 // The dimming, the corners and the shadow are measured from a sheet of AppKit's on macOS 27.
 const SHEET_RADIUS: f32 = 16.0
 
 /// The "Done" button of the `preview_sheet` called `key` in the container `parent`.
-pub fn preview_done(parent: ui.Id, key: str) -> ui.Id { parent.child(key).child("panel").child("preview").child("done place").child("done").child("touch") }
+pub fn preview_done(parent: ui.Id, key: str) -> ui.Id {
+    kit.touch_id(parent.child(key).child("panel").child("preview").child("done place").child("done"))
+}
 
 test "The panel leaves room around it and keeps a least size" {
     assert preview_size(ui.Size { w: 1420.0, h: 870.0 }) == ui.Size { w: 760.0, h: 540.0 }

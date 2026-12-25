@@ -38,14 +38,20 @@ pub fn content(area: ui.Id) -> ui.Id { area.child("view").child("content") }
 /// A scroll view as big as `size` says. `body` declares what scrolls. With `.Across` or `.Both`,
 /// give the content a `.Fixed` width.
 @inline
-pub fn area<Msg>(mut v: ui.View<Msg>, key: str, p: kit.Palette, size: ui.Box, spec: Spec, body: |mut ui.View<Msg>| -> ()) {
+pub fn area<Msg>(
+    mut v: ui.View<Msg>, key: str, p: kit.Palette, size: ui.Box, spec: Spec, body: |mut ui.View<Msg>| -> (),
+) {
     let outer = v.open_stack(key, size)
     let room: f32 = if v.scrollers_take_room { ui.engine.BAR_ZONE } else { 0.0 }
     let right: f32 = if spec.axes is .Across { 0.0 } else { room }
     let under: f32 = if spec.axes is .Down { 0.0 } else { room }
-    let pad = ui.Insets { left: spec.pad.left, top: spec.pad.top + spec.over_top, right: spec.pad.right, bottom: spec.pad.bottom + spec.over_bottom }
-    let view = v.open_col("view", ui.Box { w: .Fill, h: if size.h is .Hug { .Hug } else { .Fill }, pad: ui.Insets { left: 0.0, top: 0.0, right, bottom: under } })
-    let inner = v.open_scroll("content", ui.Box { w: .Fill, h: if size.h is .Hug { .Hug } else { .Fill }, max_h: size.max_h, gap: spec.gap, pad })
+    let pad = ui.Insets {
+        left: spec.pad.left, top: spec.pad.top + spec.over_top
+        right: spec.pad.right, bottom: spec.pad.bottom + spec.over_bottom
+    }
+    let h: ui.Sizing = if size.h is .Hug { .Hug } else { .Fill }
+    let view = v.open_col("view", ui.Box { w: .Fill, h, pad: ui.Insets { right, bottom: under } })
+    let inner = v.open_scroll("content", ui.Box { w: .Fill, h, max_h: size.max_h, gap: spec.gap, pad })
     body(mut v)
     v.end(move inner)
     v.end(move view)
@@ -61,15 +67,23 @@ fn parts<Msg>(mut v: ui.View<Msg>, p: kit.Palette, spec: Spec, right: f32, under
         if spec.over_bottom > 0.0 { edge(mut v, ui.engine.EDGE_BOTTOM_KEY, spec.over_bottom, tint, p, false, 0.0) }
     }
     if spec.fade_right > 0.0 {
-        let hold = v.style(ui.Style { blocks_input: false })
-        v.row(ui.engine.EDGE_RIGHT_KEY, ui.Box { h: .Fill, justify: .End, style: hold, pad: ui.Insets { left: 0.0, top: 0.0, right, bottom: under } }) { mut v =>
-            v.rect("fade", ui.Box { w: .Fixed(spec.fade_right), h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: p.content.with_alpha(0.0), to: p.content }) }) })
+        let through = v.style(ui.Style { blocks_input: false })
+        let gradient = ui.Gradient { from: p.content.with_alpha(0.0), to: p.content }
+        let fade = v.style(ui.Style { gradient: .Some(gradient) })
+        let pad = ui.Insets { right, bottom: under }
+        v.row(ui.engine.EDGE_RIGHT_KEY, ui.Box { h: .Fill, justify: .End, style: through, pad }) { mut v =>
+            v.rect("fade", ui.Box { w: .Fixed(spec.fade_right), h: .Fill, style: fade })
         }
     }
     // Two scrollers leave each other the corner.
     let both: f32 = if spec.axes is .Both { ui.engine.BAR_ZONE } else { 0.0 }
-    if !(spec.axes is .Across) { scroller(mut v, p, true, ui.Insets { left: 0.0, top: spec.over_top, right: 0.0, bottom: spec.over_bottom + std.f32.max(under, both) }) }
-    if !(spec.axes is .Down) { scroller(mut v, p, false, ui.Insets { left: 0.0, top: 0.0, right: std.f32.max(right, both), bottom: spec.over_bottom }) }
+    if !(spec.axes is .Across) {
+        let bottom = spec.over_bottom + std.f32.max(under, both)
+        scroller(mut v, p, true, ui.Insets { top: spec.over_top, bottom })
+    }
+    if !(spec.axes is .Down) {
+        scroller(mut v, p, false, ui.Insets { right: std.f32.max(right, both), bottom: spec.over_bottom })
+    }
 }
 
 /// The soft edge under a bar `h` tall, for a list that scrolls itself and has `above` points out of sight there.
@@ -83,7 +97,10 @@ pub fn over<Msg>(mut v: ui.View<Msg>, key: str, h: f32, above: f32, p: kit.Palet
 pub fn over_pane<Msg>(mut v: ui.View<Msg>, key: str, h: f32, above: f32, p: kit.Palette, line: bool) {
     let shown = std.f32.smoothstep(0.0, 16.0, above)
     if shown <= 0.0 { return }
-    if line { edge(mut v, key, h, ui.Color.clear(), p, true, shown); return }
+    if line {
+        edge(mut v, key, h, ui.Color.clear(), p, true, shown)
+        return
+    }
     let g = v.open_col(key, ui.Box { h: .Fill, style: v.style(ui.Style { opacity: shown }) })
     v.rect("blur", ui.Box { h: .Fixed(h), style: v.style(ui.Style { bg: .Some(ui.Color.clear()), frost: 1.0 }) })
     v.end(move g)
@@ -109,7 +126,11 @@ fn scroller<Msg>(mut v: ui.View<Msg>, p: kit.Palette, down: bool, clear: ui.Inse
     let track = v.style(ui.Style { radius: 5.5, opacity: 0.0, bg: .Some(track_ink(p)) })
     let knob = v.style(ui.Style { radius: 5.5, opacity: 0.0, bg: .Some(knob_ink(p)) })
     let z = ui.engine.BAR_ZONE
-    let bar = if down { v.open_row(ui.engine.BAR_Y_KEY, ui.Box { h: .Fill, justify: .End, pad: clear }) } else { v.open_col(ui.engine.BAR_X_KEY, ui.Box { h: .Fill, justify: .End, pad: clear }) }
+    let bar = if down {
+        v.open_row(ui.engine.BAR_Y_KEY, ui.Box { h: .Fill, justify: .End, pad: clear })
+    } else {
+        v.open_col(ui.engine.BAR_X_KEY, ui.Box { h: .Fill, justify: .End, pad: clear })
+    }
     let zone = v.open_stack("zone", if down { ui.Box { w: .Fixed(z), h: .Fill } } else { ui.Box { h: .Fixed(z) } })
     v.rect("track", ui.Box { w: .Fixed(1.0), h: .Fixed(1.0), style: track })
     v.rect("knob", ui.Box { w: .Fixed(1.0), h: .Fixed(1.0), style: knob })

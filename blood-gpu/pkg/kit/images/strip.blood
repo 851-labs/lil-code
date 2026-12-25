@@ -26,22 +26,28 @@ pub fn strip<Msg>(mut v: ui.View<Msg>, key: str, images: [Image], w: f32, p: kit
     for i in images { all += i.tile_width() + TILE_GAP }
     // A scroller that is always there takes room of its own.
     let h = STRIP_HEIGHT + if v.scrollers_take_room { ui.engine.BAR_ZONE } else { 0.0 }
-    kit.scroll.area(mut v, key, p, ui.Box { w: .Fixed(w), h: .Fixed(h) }, kit.scroll.Spec { axes: .Across, fade_right: FADE }) { mut v =>
-        v.row("tiles", ui.Box { w: .Fixed(std.num.max<f32>(all - TILE_GAP, 0.0)), h: .Fixed(TILE), gap: TILE_GAP }) { mut v =>
+    let spec = kit.scroll.Spec { axes: .Across, fade_right: FADE }
+    kit.scroll.area(mut v, key, p, ui.Box { w: .Fixed(w), h: .Fixed(h) }, spec) { mut v =>
+        let long = std.num.max<f32>(all - TILE_GAP, 0.0)
+        v.row("tiles", ui.Box { w: .Fixed(long), h: .Fixed(TILE), gap: TILE_GAP }) { mut v =>
             let here = v.scope_id()
             for i in 0..images.len() { tile(mut v, here, images, i, p, send) }
         }
     }
 }
 
-fn tile_id(tiles: ui.Id, i: u64) -> ui.Id { tiles.child("tile $i").child("touch") }
+fn tile_id(tiles: ui.Id, i: u64) -> ui.Id { kit.touch_id(tiles.child("tile $i")) }
 
 priv fn tile<Msg>(mut v: ui.View<Msg>, here: ui.Id, images: [Image], i: u64, p: kit.Palette, send: |StripMsg| -> Msg) {
-    let image = images[i]
+    let image: view Image = images[i]
     let last = images.len() - 1
-    let spoken = "${image.name}, ${i + 1} of ${images.len()}${match image.look { .Ready => "", .Loading => ", loading", .Missing => ", preview unavailable" }}"
-    let keys = [(ui.KeyIn.Left, if i > 0 { i - 1 } else { i }), (ui.KeyIn.Right, std.num.min<u64>(i + 1, last)), (ui.KeyIn.Home, 0u64), (ui.KeyIn.End, last)]
-    thumbnail_with(mut v, "tile $i", image, image.tile_width(), TILE, spoken, p, send(.Open { index: i, tile: tile_id(here, i) })) { mut v =>
+    let spoken = "${image.name}, ${i + 1} of ${images.len()}${image.look.excuse()}"
+    let keys = [
+        (ui.KeyIn.Left, i.saturating_sub(1)), (ui.KeyIn.Right, std.num.min<u64>(i + 1, last)), (ui.KeyIn.Home, 0u64)
+        (ui.KeyIn.End, last)
+    ]
+    let look = Thumbnail { image, size: ui.Size { w: image.tile_width(), h: TILE }, spoken }
+    thumbnail_with(mut v, "tile $i", look, p, send(.Open { index: i, tile: tile_id(here, i) })) { mut v =>
         for (key, to) in keys { v.on_key(key, ui.Mods {}, send(.Walk { tile: tile_id(here, to) })) }
     }
 }

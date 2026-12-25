@@ -8,7 +8,9 @@ namespace kit.images
 @derive(Copy, Eq, Show) pub enum Look { Ready, Loading, Missing }
 
 /// An image. Its size in pixels is known before its pixels.
-@derive(Eq) pub struct Image { pub source: str, pub name: str, pub width: u64, pub height: u64, pub look: Look = .Ready }
+@derive(Eq) pub struct Image {
+    pub source: str, pub name: str, pub width: u64, pub height: u64, pub look: Look = .Ready
+}
 
 const LAKE_WIDTHS: [u64; 8] = [560, 890, 420, 610, 270, 540, 680, 430]
 const WINDOW_WIDTHS: [u64; 7] = [580, 580, 650, 490, 570, 520, 640]
@@ -16,11 +18,15 @@ const STUDY_HEIGHT: u64 = 420
 
 /// 48 landscapes, "ridge-0" and on.
 pub fn sample_landscapes() -> Vec<Image> {
-    [Image { source: "ridge-$i", name: "Lake study ${i + 1}", width: LAKE_WIDTHS[i % 8], height: STUDY_HEIGHT } for i in 0..48]
+    [Image {
+        source: "ridge-$i", name: "Lake study ${i + 1}", width: LAKE_WIDTHS[i % 8], height: STUDY_HEIGHT
+    } for i in 0..48]
 }
 /// 15 screens of an app, "window-0" and on.
 pub fn sample_windows() -> Vec<Image> {
-    [Image { source: "window-$i", name: "Route preview ${i + 1}", width: WINDOW_WIDTHS[i % 7], height: STUDY_HEIGHT } for i in 0..15]
+    [Image {
+        source: "window-$i", name: "Route preview ${i + 1}", width: WINDOW_WIDTHS[i % 7], height: STUDY_HEIGHT
+    } for i in 0..15]
 }
 
 /// The image `source` stretched over the open container, which is `w` by `h`. This is what a transcript's
@@ -38,47 +44,57 @@ pub fn Image.fit(i: Image, room: ui.Size) -> ui.Size {
 }
 
 /// What VoiceOver says about an image: its name, and why there is nothing to see.
-pub fn Image.spoken(i: Image) -> str { match i.look { .Ready => i.name.clone(), .Loading => "${i.name}, loading", .Missing => "${i.name}, preview unavailable" } }
+pub fn Image.spoken(i: Image) -> str { "${i.name}${i.look.excuse()}" }
+/// Why there is nothing to see, to follow a name.
+fn Look.excuse(l: Look) -> view str from {} {
+    match l { .Ready => "", .Loading => ", loading", .Missing => ", preview unavailable" }
+}
 
-/// The fill, the image or what stands in for it, and the edge. It fills the open container, `w` by `h`.
-fn face<Msg>(mut v: ui.View<Msg>, i: Image, w: f32, h: f32, radius: f32, dim: f32, p: kit.Palette) {
+/// The fill, the image or what stands in for it, and the edge. It fills the open container, which is `size`.
+fn face<Msg>(mut v: ui.View<Msg>, i: Image, size: ui.Size, radius: f32, dim: f32, p: kit.Palette) {
+    let whole = ui.Box { w: .Fixed(size.w), h: .Fixed(size.h) }
     let hold = v.style(ui.Style { radius, clip_children: true, bg: .Some(p.quaternary) })
-    v.stack("face", ui.Box { w: .Fixed(w), h: .Fixed(h), style: hold }) { mut v =>
+    v.stack("face", ui.Box { style: hold, ..whole }) { mut v =>
+        let middle = ui.Box { align: .Center, justify: .Center, ..whole }
         match i.look {
             .Ready => {
                 let fade = v.style(ui.Style { opacity: dim })
-                v.picture("picture", ui.Size { w, h }, ui.Picture { name: i.source.clone() }, fade)
+                v.picture("picture", size, ui.Picture { name: i.source.clone() }, fade)
             }
-            .Loading => middle(mut v, w, h, 16.0) { mut v => kit.spinner(mut v, "spinner", "Loading", 16.0, p) }
-            .Missing => middle(mut v, w, h, 26.0) { mut v => v.system_symbol("photo", "photo", 26.0, 14.5, ui.SYMBOL_REGULAR, .Color { color: kit.black(1.0) }) } // Black in dark mode too, as in Swift.
+            .Loading => v.col("middle", middle) { mut v => kit.spinner(mut v, "spinner", "Loading", 16.0, p) }
+            .Missing => v.col("middle", middle) { mut v =>
+                // Black in dark mode too, as in Swift.
+                let black = kit.black(1.0)
+                v.system_symbol("photo", "photo", 26.0, 14.5, ui.SYMBOL_REGULAR, .Color { color: black })
+            }
         }
         // As in Swift the image starts half a point in, and the edge lies half on the page.
-        v.rect("page edge", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { radius, border: .Some(p.content), border_w: 0.5 }) })
-        v.rect("edge", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { radius, border: .Some(p.separator), border_w: 1.0 }) })
+        let page_edge = v.style(ui.Style { radius, border: .Some(p.content), border_w: 0.5 })
+        v.rect("page edge", ui.Box { style: page_edge, ..whole })
+        let edge = v.style(ui.Style { radius, border: .Some(p.separator), border_w: 1.0 })
+        v.rect("edge", ui.Box { style: edge, ..whole })
     }
     v.decorative()
 }
 
-@inline
-fn middle<Msg>(mut v: ui.View<Msg>, w: f32, h: f32, side: f32, body: |mut ui.View<Msg>| -> ()) {
-    let hold = v.open_col("middle", ui.Box { w: .Fixed(w), h: .Fixed(h), align: .Center, justify: .Center })
-    body(mut v)
-    v.end(move hold)
+/// A rounded image of this size that opens. It dims under a press. One without pixels can't be pressed.
+pub fn thumbnail<Msg>(mut v: ui.View<Msg>, key: str, i: Image, size: ui.Size, p: kit.Palette, move open: Msg) {
+    thumbnail_with(mut v, key, Thumbnail { image: i, size, spoken: i.spoken() }, p, move open) { mut _v => }
 }
 
-/// A rounded image `w` by `h` that opens. It dims under a press. One without pixels can't be pressed.
-pub fn thumbnail<Msg>(mut v: ui.View<Msg>, key: str, i: Image, w: f32, h: f32, spoken: str, p: kit.Palette, move open: Msg) {
-    thumbnail_with(mut v, key, i, w, h, spoken, p, move open) { mut v => }
-}
-
+/// An image and what VoiceOver calls it there.
+struct Thumbnail { image: view Image, size: ui.Size, spoken: str }
 /// The same with `more` for the part that has the focus, such as keys of its own.
 @inline
-fn thumbnail_with<Msg>(mut v: ui.View<Msg>, key: str, i: Image, w: f32, h: f32, spoken: str, p: kit.Palette, move open: Msg, more: |mut ui.View<Msg>| -> ()) {
-    let id = v.scope_id().child(key).child("touch")
-    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { radius: THUMB_RADIUS, focus_for: id }) }) { mut v =>
-        let live = i.look is .Ready
-        face(mut v, i, w, h, THUMB_RADIUS, if live && v.is_pressed(id) { 0.65 } else { 1.0 }, p)
-        kit.touch(mut v, spoken, kit.Use { enabled: live }, move open)
+fn thumbnail_with<Msg>(
+    mut v: ui.View<Msg>, key: str, t: Thumbnail, p: kit.Palette, move open: Msg, more: |mut ui.View<Msg>| -> (),
+) {
+    let id = kit.touch_id(v.scope_id().child(key))
+    let style = v.style(ui.Style { radius: THUMB_RADIUS, focus_for: id })
+    v.stack(key, ui.Box { w: .Fixed(t.size.w), h: .Fixed(t.size.h), style }) { mut v =>
+        let live = t.image.look is .Ready
+        face(mut v, t.image, t.size, THUMB_RADIUS, if live && v.is_pressed(id) { 0.65 } else { 1.0 }, p)
+        kit.touch(mut v, t.spoken, kit.Use { enabled: live }, move open)
         more(mut v)
     }
 }
@@ -95,5 +111,7 @@ test "An image fits its room both ways" {
     let i = Image { source: "a", name: "A", width: 200, height: 100 }
     assert i.fit(ui.Size { w: 720.0, h: 466.0 }) == ui.Size { w: 720.0, h: 360.0 }
     assert i.fit(ui.Size { w: 720.0, h: 50.0 }) == ui.Size { w: 100.0, h: 50.0 }
-    assert Image { source: "a", name: "A", width: 0, height: 0 }.fit(ui.Size { w: 7.0, h: 5.0 }) == ui.Size { w: 7.0, h: 5.0 }
+    assert Image {
+        source: "a", name: "A", width: 0, height: 0
+    }.fit(ui.Size { w: 7.0, h: 5.0 }) == ui.Size { w: 7.0, h: 5.0 }
 }

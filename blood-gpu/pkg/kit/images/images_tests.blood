@@ -13,14 +13,24 @@ priv fn images() -> Vec<kit.images.Image> {
 priv fn draw(a: App, mut v: ui.View<Msg>) {
     v.stack("root", ui.Box { h: .Fill }) { mut v =>
         kit.images.strip(mut v, "strip", images(), 400.0, kit.palette(false)) { m => .Strip(m) }
-        if a.open is .Some((i, _)) { kit.images.preview_sheet(mut v, "sheet", images()[i], ui.Size { w: 900.0, h: 700.0 }, kit.palette(false), .Done) }
+        if a.open is .Some((i, _)) {
+            kit.images.preview_sheet(
+                mut v, "sheet", images()[i], ui.Size { w: 900.0, h: 700.0 }, kit.palette(false), .Done,
+            )
+        }
     }
 }
 priv fn on(mut a: App, move msg: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match msg {
-        .Strip(.Open { index, tile }) => { a.open = .Some((index, tile)); c.focus(kit.images.preview_done(ui.key("root"), "sheet")) }
+        .Strip(.Open { index, tile }) => {
+            a.open = .Some((index, tile))
+            c.focus(kit.images.preview_done(ui.key("root"), "sheet"))
+        }
         .Strip(.Walk { tile }) => kit.images.walk(mut c, tile)
-        .Done => { if a.open is .Some((_, tile)) { c.focus(tile) }; a.open = .None }
+        .Done => {
+            if a.open is .Some((_, tile)) { c.focus(tile) }
+            a.open = .None
+        }
     }
     move c
 }

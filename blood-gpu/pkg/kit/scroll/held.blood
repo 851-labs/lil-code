@@ -33,12 +33,17 @@ pub struct Held {
 pub fn Held.most(h: Held) -> f32 { std.f32.max(0.0, h.all - h.view) }
 pub fn Held.at(h: Held, now: u64) -> f32 { h.roll.at(now).x }
 pub fn Held.target(h: Held) -> f32 { std.num.clamp(h.roll.target(), 0.0, h.most()) }
-pub fn Held.busy(h: Held, now: u64) -> bool { h.roll.busy(now) || (match h.bar { .Some(b) => b.leave_ns != 0 && !b.gone(now) || b.busy(now), .None => false }) }
+pub fn Held.busy(h: Held, now: u64) -> bool {
+    h.roll.busy(now) || (match h.bar { .Some(b) => b.leave_ns != 0 && !b.gone(now) || b.busy(now), .None => false })
+}
 
 /// Puts the content at `y` at once.
 pub fn Held.put(mut h: Held, y: f32) { h.roll = .Rest { at: std.num.clamp(y, 0.0, h.most()) } }
 /// Eases to `y`, as a page or a reveal does.
-pub fn Held.glide(mut h: Held, y: f32, now: u64) { h.roll = h.roll.glide(std.num.clamp(y, 0.0, h.most()), now, ui.engine.GLIDE_NS); h.show(now) }
+pub fn Held.glide(mut h: Held, y: f32, now: u64) {
+    h.roll = h.roll.glide(std.num.clamp(y, 0.0, h.most()), now, ui.engine.GLIDE_NS)
+    h.show(now)
+}
 /// Eases just far enough that `top..bottom` shows.
 pub fn Held.reveal(mut h: Held, top: f32, bottom: f32, now: u64) {
     let from = h.target()
@@ -49,10 +54,17 @@ pub fn Held.reveal(mut h: Held, top: f32, bottom: f32, now: u64) {
 pub fn Held.on(mut h: Held, m: HeldMsg, now: u64) {
     match m {
         .Wheel { by, precise, phase, momentum, at_ns } => h.wheel(by, precise, phase, momentum, at_ns, now)
-        .Grab(at) => { h.grab = .Some(at); h.put(h.at(now)); h.show(now) }
+        .Grab(at) => {
+            h.grab = .Some(at)
+            h.put(h.at(now))
+            h.show(now)
+        }
         .Put(y) => h.put(y)
         .Page(by) => h.glide(h.target() + by, now)
-        .Drop => { h.grab = .None; h.show(now) }
+        .Drop => {
+            h.grab = .None
+            h.show(now)
+        }
         .Over(on) => h.point(on, now)
         .Sized { view, all } => {
             h.view = view
@@ -63,7 +75,9 @@ pub fn Held.on(mut h: Held, m: HeldMsg, now: u64) {
 }
 
 /// One event of a trackpad or a wheel, by the rules of the engine's own scroll views.
-priv fn Held.wheel(mut h: Held, by: f32, precise: bool, phase: ui.ScrollPhase, momentum: ui.ScrollPhase, at_ns: u64, now: u64) {
+priv fn Held.wheel(
+    mut h: Held, by: f32, precise: bool, phase: ui.ScrollPhase, momentum: ui.ScrollPhase, at_ns: u64, now: u64,
+) {
     if !precise && phase is .None && momentum is .None {
         // A step of a mouse wheel eases, and steps add up.
         h.roll = h.roll.glide(std.num.clamp(h.target() + by, 0.0, h.most()), now, ui.engine.NOTCH_NS)
@@ -85,20 +99,24 @@ priv fn Held.wheel(mut h: Held, by: f32, precise: bool, phase: ui.ScrollPhase, m
         ui.engine.note_speed(mut h.swipe, by, at_ns)
         let from = if h.roll is .Held { .. } { h.raw } else { h.at(now) }
         // Only fingers hold the content past its end.
-        if h.swipe.down { h.hold(from + by) } else {
-            let to = from + by
-            let end = std.num.clamp(to, 0.0, h.most())
-            if coasts && to != end {
-                h.swipe.spent = true
-                h.roll = .Bounce { end, out: 0.0, v: if h.swipe.v * by > 0.0 { h.swipe.v } else { 0.0 }, start_ns: now }
-            } else { h.put(to) }
+        let to = from + by
+        let end = std.num.clamp(to, 0.0, h.most())
+        if h.swipe.down {
+            h.hold(to)
+        } else if coasts && to != end {
+            h.swipe.spent = true
+            let v = if h.swipe.v * by > 0.0 { h.swipe.v } else { 0.0 }
+            h.roll = .Bounce { end, out: 0.0, v, start_ns: now }
+        } else {
+            h.put(to)
         }
     }
     if phase is .Ended | .Cancelled {
         h.swipe.down = false
         if h.roll is .Held { .. } {
             h.swipe.spent = true
-            h.roll = ui.engine.let_go(h.at(now), if at_ns > h.swipe.at_ns + ui.engine.STALE_NS { 0.0 } else { h.swipe.v }, h.most(), now)
+            let v = if at_ns > h.swipe.at_ns + ui.engine.STALE_NS { 0.0 } else { h.swipe.v }
+            h.roll = ui.engine.let_go(h.at(now), v, h.most(), now)
         }
     }
     h.show(now)
@@ -113,7 +131,9 @@ priv fn Held.hold(mut h: Held, raw: f32) {
 priv fn Held.show(mut h: Held, now: u64) {
     let fresh = ui.engine.Bar { id: ui.Id.none(), axis: .Y }
     let b = match h.bar { .Some(b) => if b.gone(now) { fresh } else { b }, .None => fresh }
-    h.bar = .Some(ui.engine.Bar { leave_ns: if b.over || h.swipe.down || h.grab is .Some(_) { 0 } else { now + ui.engine.BAR_STAY_NS }, ..b })
+    h.bar = .Some(ui.engine.Bar {
+        leave_ns: if b.over || h.swipe.down || h.grab is .Some(_) { 0 } else { now + ui.engine.BAR_STAY_NS }, ..b
+    })
 }
 priv fn Held.point(mut h: Held, on: bool, now: u64) {
     let .Some(b) = h.bar else { return }
@@ -129,14 +149,20 @@ priv fn Held.over_bar(h: Held) -> bool { match h.bar { .Some(b) => b.over, .None
 /// The scroller at the right edge of `zone`, if it shows. `all` is the content's height in this draw.
 pub fn Held.knob(h: Held, zone: ui.Rect, all: f32, at: f32, now: u64, always: bool) -> Option<Knob> {
     if all - zone.h < 1.0 { return .None }
-    let bar: ui.engine.Bar = match h.bar { .Some(b) => b, .None => if always { ui.engine.Bar { id: ui.Id.none(), axis: .Y } } else { return .None } }
+    let bar: ui.engine.Bar = match h.bar {
+        .Some(b) => b
+        .None => if always { ui.engine.Bar { id: ui.Id.none(), axis: .Y } } else { return .None }
+    }
     if !always && bar.gone(now) { return .None }
     let strip = ui.Rect.new(zone.right() - ui.engine.BAR_ZONE, zone.y, ui.engine.BAR_ZONE, zone.h)
     let w = if always { ui.engine.BAR_WIDE } else { bar.width(now) }
     let track = ui.engine.bar_track(strip, .Y, w)
     let least = if always { ui.engine.BAR_MIN_LEGACY } else { ui.engine.BAR_MIN }
     let (from, long) = ui.engine.knob(track.h, zone.h, all, at, least)
-    .Some(Knob { zone: strip, track, y: track.y + from, long, least, alpha: if always { 1.0 } else { bar.alpha(now) }, wide: (w - ui.engine.BAR_THIN) / (ui.engine.BAR_WIDE - ui.engine.BAR_THIN) })
+    .Some(Knob {
+        zone: strip, track, y: track.y + from, long, least, alpha: if always { 1.0 } else { bar.alpha(now) }
+        wide: (w - ui.engine.BAR_THIN) / (ui.engine.BAR_WIDE - ui.engine.BAR_THIN)
+    })
 }
 
 /// What a wheel event of the box around the content does. Content that fits passes it on to what is
@@ -157,7 +183,9 @@ priv fn Held.handle(h: Held, e: ui.InputEvent, k: Knob) -> ui.Reply<HeldMsg> {
             .Send(.Page(if y < k.y { 0.0 - page(h) } else { page(h) }))
         }
         .Move => {
-            if h.grab is .Some(held) { return .Send(.Put(ui.engine.knob_offset(k.track.h, h.view, h.all, y - held - k.track.y, k.least))) }
+            if h.grab is .Some(held) {
+                return .Send(.Put(ui.engine.knob_offset(k.track.h, h.view, h.all, y - held - k.track.y, k.least)))
+            }
             if h.over_bar() { .Take } else { .Send(.Over(true)) }
         }
         .Up { .. } | .Cancel => .Send(.Drop)
@@ -172,10 +200,19 @@ pub fn Held.draw_knob<Msg>(h: Held, mut v: ui.View<Msg>, k: Knob, p: kit.Palette
     let g = v.open_stack("scroller", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: k.zone.x, top: k.zone.y } })
     let strip = v.open_stack("strip", ui.Box { w: .Fixed(k.zone.w), h: .Fixed(k.zone.h) })
     let track = ui.Rect { x: k.track.x - k.zone.x, y: k.track.y - k.zone.y, ..k.track }
-    let _ = v.paint_rect(ui.PaintRect { at: track, fill: track_ink(p).scale_alpha(k.alpha * k.wide), radius: track.w / 2.0 })
-    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(track.x, k.y - k.zone.y, track.w, k.long), fill: knob_ink(p).scale_alpha(k.alpha), radius: track.w / 2.0 })
+    let knob = ui.Rect.new(track.x, k.y - k.zone.y, track.w, k.long)
+    let radius = track.w / 2.0
+    let _ = v.paint_rect(ui.PaintRect { at: track, fill: track_ink(p).scale_alpha(k.alpha * k.wide), radius })
+    let _ = v.paint_rect(ui.PaintRect { at: knob, fill: knob_ink(p).scale_alpha(k.alpha), radius })
     v.end(move strip)
-    v.on_input { move e => match h.handle(e, k) { .Send(m) => .Send(send(m)), .Menu(m) => .Menu(send(m)), .Take => .Take, .Pass => .Pass } }
+    v.on_input { move e =>
+        match h.handle(e, k) {
+            .Send(m) => .Send(send(m))
+            .Menu(m) => .Menu(send(m))
+            .Take => .Take
+            .Pass => .Pass
+        }
+    }
     v.skip_tab()
     v.keep_focus()
     v.decorative()

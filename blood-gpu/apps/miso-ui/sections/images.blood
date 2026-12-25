@@ -24,7 +24,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         for (name, look) in [("Ready", kit.images.Look.Ready), ("Loading", .Loading), ("Missing", .Missing)] {
             let i = kit.images.Image { look, ..one.clone() }
             f.slot(mut v, 82.0) { mut v =>
-                kit.images.thumbnail(mut v, "tile", i, 82.0, 82.0, i.spoken(), p, .Show(i.clone()))
+                kit.images.thumbnail(mut v, "tile", i, ui.Size { w: 82.0, h: 82.0 }, p, .Show(i.clone()))
             }
         }
     }
