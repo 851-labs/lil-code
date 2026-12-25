@@ -15,13 +15,22 @@ pub fn row_id(id: model.NodeId) -> u64 {
 fn foot_id() -> u64 { kit.transcript.lasting_id(1) }
 
 /// `writing` is for the reply that still grows, and `stopped` for a turn that a person ended.
-fn row_of(node: model.TranscriptNode, assets: kit.transcript.Assets, writing: bool, stopped: bool) -> kit.transcript.Row {
+fn row_of(
+    node: model.TranscriptNode, assets: kit.transcript.Assets, writing: bool, stopped: bool
+) -> kit.transcript.Row {
     let row: kit.transcript.Row = match node.body {
         .Message(.Prompt(text)) => kit.transcript.Row.prompt(text)
-        .Message(.Reply(text)) => { let reply = kit.transcript.Row.reply(text); if writing { reply.writing() } else { reply } }
+        .Message(.Reply(text)) => {
+            let reply = kit.transcript.Row.reply(text)
+            if writing { reply.writing() } else { reply }
+        }
         .Message(.Code { file, source }) => kit.transcript.Row.code(file, source)
         .Message(.Status(text)) => kit.transcript.Row.note(text)
-        .Actions(text) => { let r = kit.transcript.Row.actions(text); r.speaks = !stopped; move r }
+        .Actions(text) => {
+            let r = kit.transcript.Row.actions(text)
+            r.speaks = !stopped
+            move r
+        }
         _ => kit.transcript.Row.work_with(step_of(node, assets), assets)
     }
     row.with_id(row_id(node.id))
@@ -54,7 +63,11 @@ fn step_of(node: model.TranscriptNode, assets: kit.transcript.Assets) -> kit.tra
     for child in node.children {
         match child.body {
             .Detail { text, .. } => { step.detail = text.clone() }
-            .Images(images) => { step.pictures = [kit.transcript.Picture { id: i.id.clone(), name: i.name.clone(), width: i.width.to_f32(), height: i.height.to_f32() } for i in images] }
+            .Images(images) => {
+                step.pictures = [kit.transcript.Picture {
+                    id: i.id.clone(), name: i.name.clone(), width: i.width.to_f32(), height: i.height.to_f32()
+                } for i in images]
+            }
             _ => step.steps.push(step_of(child, assets))
         }
     }
@@ -68,7 +81,10 @@ priv fn one_line(text: str) -> str {
 
 /// Whether both nodes show the same, down to their last child.
 fn same_node(a: model.TranscriptNode, b: model.TranscriptNode) -> bool {
-    if a.id != b.id || a.initially_open != b.initially_open || a.children.len() != b.children.len() || a.body != b.body { return false }
+    if a.id != b.id || a.initially_open != b.initially_open || a.children.len() != b.children.len()
+        || a.body != b.body {
+        return false
+    }
     for i in 0..a.children.len() { if !same_node(a.children[i], b.children[i]) { return false } }
     true
 }
@@ -86,21 +102,41 @@ const CONNECT: str = "Connect the account first"
 fn foot_of(phase: model.Phase, codex: bool, agent: str, available: bool) -> Option<kit.transcript.Row> {
     let row: kit.transcript.Row = match phase {
         .Idle => return .None
-        .Streaming => { if codex { return .None }; kit.transcript.Row.status("$agent is working…") }
+        .Streaming => {
+            if codex { return .None }
+            kit.transcript.Row.status("$agent is working…")
+        }
         .Waiting(request) => {
             let review = !request.server_id.is_empty()
             kit.transcript.Row.card(kit.transcript.Card {
-                symbol: "checkmark.shield", title: "$agent requests approval", detail: request.action.clone(), folder: request.folder.clone()
+                symbol: "checkmark.shield", title: "$agent requests approval", detail: request.action.clone()
+                folder: request.folder.clone()
                 accept: if review { "Review and Allow…" } else { "Allow once" }, accepts: available
-                accept_tip: if available { "" } else { CONNECT.clone() }, decline_tip: if available || !review { "" } else { CONNECT.clone() }
+                accept_tip: if available {
+                    ""
+                } else {
+                    CONNECT.clone()
+                }, decline_tip: if available || !review {
+                    ""
+                } else {
+                    CONNECT.clone()
+                }
                 decline: if review { "Review and Decline…" } else { "Decline" }, declines: available || !review
             })
         }
         .Asking(question) => kit.transcript.Row.card(kit.transcript.Card {
-            symbol: "questionmark.bubble", title: "$agent has a question", detail: if question.fields.is_empty() { "" } else { question.fields[0].text.clone() }
+            symbol: "questionmark.bubble", title: "$agent has a question", detail: if question.fields.is_empty() {
+                ""
+            } else {
+                question.fields[0].text.clone()
+            }
             accept: "Answer…", accepts: available, accept_tip: if available { "" } else { CONNECT.clone() }
         })
-        .Failed(reason) => kit.transcript.Row.card(kit.transcript.Card { symbol: "exclamationmark.triangle", title: "Turn failed", detail: reason.clone(), accept: "Retry", accepts: available, accept_tip: if available { "Retry this turn" } else { "Retry unavailable in this window" } })
+        .Failed(reason) => kit.transcript.Row.card(kit.transcript.Card {
+            symbol: "exclamationmark.triangle", title: "Turn failed", detail: reason.clone(), accept: "Retry"
+            accepts: available
+            accept_tip: if available { "Retry this turn" } else { "Retry unavailable in this window" }
+        })
     }
     .Some(row.with_id(foot_id()))
 }

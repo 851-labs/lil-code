@@ -32,7 +32,9 @@ fn host_named(name: str) -> Option<model.Host> {
     for host in model.Host.all() { if host.name() == name { return .Some(host) } }
     .None
 }
-fn ContextChoices.host_help(c: ContextChoices) -> str { if c.project.is_sample() { "Choose a sample host" } else { "New threads run on this Mac." } }
+fn ContextChoices.host_help(c: ContextChoices) -> str {
+    if c.project.is_sample() { "Choose a sample host" } else { "New threads run on this Mac." }
+}
 
 fn ContextChoices.locations(c: ContextChoices) -> Vec<Choice> {
     let local = if c.project.is_sample() { model.Location.Local.name() } else { "Project folder" }
@@ -45,10 +47,16 @@ fn location_named(name: str) -> Option<model.Location> {
     for location in model.Location.all() { if location.name() == name { return .Some(location) } }
     .None
 }
-fn ContextChoices.location_help(c: ContextChoices) -> str { if c.can_choose_location { "Choose a location" } else { "Choose project access to start a worktree" } }
+fn ContextChoices.location_help(c: ContextChoices) -> str {
+    if c.can_choose_location { "Choose a location" } else { "Choose project access to start a worktree" }
+}
 
-fn ContextChoices.shows_branch(c: ContextChoices) -> bool { !c.project.id.is_empty() && c.location == model.Location.Worktree }
-fn ContextChoices.can_choose_branch(c: ContextChoices) -> bool { c.shows_branch() && c.can_choose_location && c.branches.len() > 1 }
+fn ContextChoices.shows_branch(c: ContextChoices) -> bool {
+    !c.project.id.is_empty() && c.location == model.Location.Worktree
+}
+fn ContextChoices.can_choose_branch(c: ContextChoices) -> bool {
+    c.shows_branch() && c.can_choose_location && c.branches.len() > 1
+}
 fn branch_choices(names: Vec<str>) -> Vec<Choice> {
     [Choice { section: "Branches", ..Choice.new(name, name, "arrow.triangle.branch") } for name in names]
 }

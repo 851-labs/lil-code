@@ -26,7 +26,9 @@ fn desk() -> client.testing.Desk<Page, Msg> {
 fn turn(mut d: client.testing.Desk<Page, Msg>, does: str) {
     d.click("$does ${d.page.app.accounts[0].name} on ${d.page.a.host.name()}")
 }
-fn is_connected(d: client.testing.Desk<Page, Msg>, host: model.Host) -> bool { d.page.app.accounts[0].connected.contains(host) }
+fn is_connected(d: client.testing.Desk<Page, Msg>, host: model.Host) -> bool {
+    d.page.app.accounts[0].connected.contains(host)
+}
 
 test "a button connects and disconnects its account on the chosen Mac" {
     let d = desk()

@@ -122,15 +122,24 @@ fn Presenter.lend(mut s: Presenter) needs { ui.WindowHost } {
 }
 /// Clicks the middle of the control called `name`.
 fn Presenter.click(s: Presenter, name: str) needs { ui.WindowHost } {
-    let .Some(w) = s.window else { assert false; return }
-    let .Some(at) = w.scene.place_named(name) else { assert false; return }
+    let .Some(w) = s.window else {
+        assert false
+        return
+    }
+    let .Some(at) = w.scene.place_named(name) else {
+        assert false
+        return
+    }
     let (x, y) = ((at.x + at.w / 2.0) * 16.0, (at.y + at.h / 2.0) * 16.0)
     for kind in [ui.engine.EV_DOWN, ui.engine.EV_UP] { assert w.sh.post_event(kind, 0, x.to_i32(), y.to_i32()) }
 }
 /// Tabs to the control called `name` and presses Space, for one that shares its name with the words beside it.
 fn Presenter.press(mut s: Presenter, name: str, work: client.workspace.Workspace) needs { ui.WindowHost } {
     for _ in 0..60 {
-        let .Some(w) = s.window else { assert false; return }
+        let .Some(w) = s.window else {
+            assert false
+            return
+        }
         let there = w.scene.a11y.speak(w.scene.focused()).starts_with(name)
         assert w.sh.post_event(ui.engine.EV_KEY, 0, if there { 32 } else { 9 }, 0)
         if there { return }

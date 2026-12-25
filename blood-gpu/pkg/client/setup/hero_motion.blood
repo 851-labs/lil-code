@@ -30,7 +30,9 @@ fn HeroMotion.frame(m: HeroMotion, time: f64) -> HeroFrame {
     let elapsed = match m.start { .Some(start) => (time - start).max(0.0), .None => HERO_DURATION }
     HeroFrame { seconds: elapsed.min(HERO_DURATION), caret: m.caret(time) }
 }
-fn HeroMotion.turning(m: HeroMotion, time: f64) -> bool { match m.turn { .Some(turn) => time < turn.at + TURN_DURATION, .None => false } }
+fn HeroMotion.turning(m: HeroMotion, time: f64) -> bool {
+    match m.turn { .Some(turn) => time < turn.at + TURN_DURATION, .None => false }
+}
 fn HeroMotion.moving(m: HeroMotion, time: f64) -> bool {
     if m.turning(time) { return true }
     if m.departing() { return false }

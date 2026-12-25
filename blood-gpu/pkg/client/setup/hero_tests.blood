@@ -3,9 +3,14 @@ namespace client.setup.hero_tests
 
 priv enum Msg { None }
 priv struct Film { hero: client.setup.Hero = client.setup.Hero {}, look: ui.Look }
-priv struct Bench { w: ui.Scene<Msg>, sh: ui.FakeShell = ui.FakeShell {}, text: ui.OutlineText = ui.OutlineText {}, film: Film, now: u64 = 1_000_000_000 }
+priv struct Bench {
+    w: ui.Scene<Msg>, sh: ui.FakeShell = ui.FakeShell {}, text: ui.OutlineText = ui.OutlineText {}, film: Film
+    now: u64 = 1_000_000_000
+}
 
-priv fn draw(f: Film, mut v: ui.View<Msg>) { client.setup.hero(mut v, "hero", f.hero, client.setup.HERO_SIZE, kit.palette_of(f.look)) }
+priv fn draw(f: Film, mut v: ui.View<Msg>) {
+    client.setup.hero(mut v, "hero", f.hero, client.setup.HERO_SIZE, kit.palette_of(f.look))
+}
 priv fn on(mut f: Film, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> { move cmds }
 
 priv fn bench(look: ui.Look) -> Bench {

@@ -8,7 +8,9 @@ const UNDER: f32 = 20.0
 const CLEAR: f32 = 6.0
 
 /// `left` and `right` are the edges of the conversation as they show now.
-@derive(Copy) struct Spots { w: f32, h: f32, left: f32, right: f32, main: f32, x: f32, y: f32, column: f32, tall: f32, fade: f32 }
+@derive(Copy) struct Spots {
+    w: f32, h: f32, left: f32, right: f32, main: f32, x: f32, y: f32, column: f32, tall: f32, fade: f32
+}
 
 /// How long the composer takes between the middle of a new conversation and the bottom of one that has
 /// begun, and how long the question over it takes to appear.
@@ -74,29 +76,56 @@ pub fn Window.draw(s: Window, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg
                 let whole = std.num.max<f32>(left, s.panes.open.left)
                 v.row("slide", ui.Box { h: .Fill, justify: .End }) { mut v =>
                     v.stack("content", ui.Box { w: .Fixed(whole), h: .Fill }) { mut v =>
-                        v.scope("list", |move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut v => s.sidebar.draw(app, p, whole, h, mut v) }
+                        v.scope("list", |move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut v =>
+                            s.sidebar.draw(app, p, whole, h, mut v)
+                        }
                     }
                 }
             }
             v.describe_name("Sidebar")
-            v.stack("main", ui.Box { w: .Fixed(main), h: .Fill, style: v.style(ui.Style { bg: .Some(p.content), clip_children: true }) }) { mut v => s.conversation(setup, p, a, mut v) }
+            v.stack(
+                "main",
+                ui.Box {
+                    w: .Fixed(main), h: .Fill, style: v.style(ui.Style { bg: .Some(p.content), clip_children: true })
+                },
+            ) { mut v =>
+                s.conversation(setup, p, a, mut v)
+            }
             v.describe_name("Conversation")
             v.stack("info", ui.Box { w: .Fixed(right), h: .Fill, style: clip }) { mut v =>
                 s.ground(.Info, mut v)
                 let whole = std.num.max<f32>(right, s.panes.open.right)
                 // Another conversation brings its own changes at once: two lists never mix.
-                v.stack("content ${app.selected}", ui.Box { w: .Fixed(whole), h: .Fill, style: v.style(ui.Style { transition: .Snap, snap_children: true }) }) { mut v =>
-                    if right > 0.0 { v.scope("slot", |move m: SlotMsg| -> Msg { .Slot(move m) }) { mut v => s.slots.draw_changes(p.on_glass(), whole, h, right, mut v) } }
+                v.stack(
+                    "content ${app.selected}",
+                    ui.Box {
+                        w: .Fixed(whole), h: .Fill
+                        style: v.style(ui.Style { transition: .Snap, snap_children: true })
+                    },
+                ) { mut v =>
+                    if right > 0.0 {
+                        v.scope("slot", |move m: SlotMsg| -> Msg { .Slot(move m) }) { mut v =>
+                            s.slots.draw_changes(p.on_glass(), whole, h, right, mut v)
+                        }
+                    }
                 }
             }
             v.describe_name("Inspector")
         }
         s.dividers(p, a, mut v)
-        v.stack("bar", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v => s.toolbar(p, a, mut v) }
-        v.scope("over", |move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut v => s.sidebar.draw_over(app, p, w, h, mut v) }
+        v.stack("bar", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+            s.toolbar(p, a, mut v)
+        }
+        v.scope("over", |move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut v =>
+            s.sidebar.draw_over(app, p, w, h, mut v)
+        }
         // A closed palette says nothing of its commands, and there are many.
         let actions: Vec<kit.PaletteAction> = if s.palette.open { s.palette_actions() } else { [] }
-        kit.command_palette(mut v, "palette", s.palette, actions, kit.PaletteLook { glass: s.glass + 6 }, ui.Size { w, h }, p) { move m => .Palette(move m) }
+        kit.command_palette(
+            mut v, "palette", s.palette, actions, kit.PaletteLook { glass: s.glass + 6 }, ui.Size { w, h }, p,
+        ) { move m =>
+            .Palette(move m)
+        }
     }
 }
 
@@ -104,15 +133,28 @@ pub fn Window.draw(s: Window, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg
 priv fn Window.ground(s: Window, pane: Pane, mut v: ui.View<Msg>) {
     let r = s.corners
     if pane is .Side {
-        if r > 0.0 { v.material("material", .Sidebar, s.glass + 4, ui.CornerRadii { tl: r, bl: r }) } else { v.pane("material", .Sidebar, s.glass + 4, .Fill, .Fill, 0.0) }
-    } else if r > 0.0 { v.material("material", .Inspector, s.glass + 5, ui.CornerRadii { tr: r, br: r }) } else { v.pane("material", .Inspector, s.glass + 5, .Fill, .Fill, 0.0) }
+        if r > 0.0 {
+            v.material("material", .Sidebar, s.glass + 4, ui.CornerRadii { tl: r, bl: r })
+        } else {
+            v.pane("material", .Sidebar, s.glass + 4, .Fill, .Fill, 0.0)
+        }
+    } else if r > 0.0 {
+        v.material("material", .Inspector, s.glass + 5, ui.CornerRadii { tr: r, br: r })
+    } else {
+        v.pane("material", .Inspector, s.glass + 5, .Fill, .Fill, 0.0)
+    }
 }
 
 /// Draws what goes over the page the window is in: the row under the hand, the composer's open menu, the
-/// open sheet and the tooltip that is due. It belongs at the end of the root of the Mac's window, in every draw, with the same message.
+/// open sheet and the tooltip that is due. It belongs at the end of the root of the Mac's window, in every
+/// draw, with the same message.
 pub fn Window.draw_over(s: Window, p: kit.Palette, mut v: ui.View<Msg>) {
-    v.scope("carried", |move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut v => s.sidebar.draw_carried(p, mut v) }
-    v.scope("composer over", |move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut v => s.composer.draw_over(s.work.app, p, s.glass + 8, mut v) }
+    v.scope("carried", |move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut v =>
+        s.sidebar.draw_carried(p, mut v)
+    }
+    v.scope("composer over", |move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut v =>
+        s.composer.draw_over(s.work.app, p, s.glass + 8, mut v)
+    }
     v.scope("sheet", |move m: SlotMsg| -> Msg { .Slot(move m) }) { mut v => s.slots.draw_over(p, mut v) }
     kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) }
 }
@@ -122,7 +164,9 @@ priv fn Window.conversation(s: Window, setup: kit.composer.Setup, p: kit.Palette
     let fresh = s.is_fresh()
     // Its end is over the composer, not behind it.
     let above: f32 = 0.0
-    v.scope("slot", |move m: SlotMsg| -> Msg { .Slot(move m) }) { mut v => above = s.slots.draw_conversation(app, p, a.main, std.num.max<f32>(a.h - a.tall - UNDER - CLEAR, 1.0), mut v) }
+    v.scope("slot", |move m: SlotMsg| -> Msg { .Slot(move m) }) { mut v =>
+        above = s.slots.draw_conversation(app, p, a.main, std.num.max<f32>(a.h - a.tall - UNDER - CLEAR, 1.0), mut v)
+    }
     s.backdrop(p, a.main, above, mut v)
     if fresh {
         let font = ui.Font.sized(29.0, ui.FACE_SEMIBOLD)
@@ -130,15 +174,27 @@ priv fn Window.conversation(s: Window, setup: kit.composer.Setup, p: kit.Palette
         let wide = std.f32.ceil(v.measure_text(words, font))
         // The question stays where the composer goes, and fades in there.
         let y = (a.h - a.tall) / 2.0 + 17.0
-        kit.place_styled(mut v, "heading", ui.Rect.new((a.main - wide) / 2.0, y - 71.0, wide + 4.0, 36.0), ui.Style { opacity: a.fade }) { mut v => v.text_box("t", words, .Fill, .Fill, v.style(ui.Style { color: .Some(p.label), font })) }
+        kit.place_styled(
+            mut v, "heading", ui.Rect.new((a.main - wide) / 2.0, y - 71.0, wide + 4.0, 36.0),
+            ui.Style { opacity: a.fade },
+        ) { mut v =>
+            v.text_box("t", words, .Fill, .Fill, v.style(ui.Style { color: .Some(p.label), font }))
+        }
         kit.place(mut v, "context", ui.Rect.new(a.x, a.y + a.tall + 7.0, a.column, client.composer.BAR)) { mut v =>
-            v.scope("live", |move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut v => s.composer.draw_context(app, p, a.column, mut v) }
+            v.scope("live", |move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut v =>
+                s.composer.draw_context(app, p, a.column, mut v)
+            }
         }
     }
     let risen = rise(way(s.arrived, RISE_NS, p, mut v))
-    kit.place_styled(mut v, "composer", ui.Rect.new(a.x, a.y + 8.0 * (1.0 - risen), a.column, a.tall), ui.Style { opacity: 0.65 + 0.35 * risen }) { mut v =>
+    kit.place_styled(
+        mut v, "composer", ui.Rect.new(a.x, a.y + 8.0 * (1.0 - risen), a.column, a.tall),
+        ui.Style { opacity: 0.65 + 0.35 * risen },
+    ) { mut v =>
         // What the panel doesn't use must not reach the conversation behind it.
         v.on_input(|move e| -> ui.Reply<Msg> { match e.kind { .Down { .. } | .Wheel { .. } => .Take, _ => .Pass } })
-        v.scope("live", |move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut v => let _ = s.composer.draw(setup, p, s.glass, a.column, mut v, .Some(a.tall)) }
+        v.scope("live", |move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut v =>
+            let _ = s.composer.draw(setup, p, s.glass, a.column, mut v, .Some(a.tall))
+        }
     }
 }

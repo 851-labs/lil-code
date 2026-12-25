@@ -20,14 +20,19 @@ fn project_menu(app: model.App, hidden: Vec<str>) -> ProjectMenu {
             name: app.project.clone(), id: app.state.project_id.clone(), path: app.state.project_path.clone()
         }
     }
-    ProjectMenu { catalog: .Samples(app.projects.clone()), name: app.project.clone(), id: if app.has_project() { app.project.clone() } else { "" }, path: "" }
+    ProjectMenu {
+        catalog: .Samples(app.projects.clone()), name: app.project.clone()
+        id: if app.has_project() { app.project.clone() } else { "" }, path: ""
+    }
 }
 fn ProjectMenu.is_sample(m: ProjectMenu) -> bool { m.catalog is .Samples(_) }
 fn ProjectMenu.selection(m: ProjectMenu) -> str { if m.id.is_empty() { "none" } else { folder_row(m.id) } }
 
 /// A row's ID and the project behind it.
 fn folder_row(id: str) -> str { "folder:$id" }
-fn folder_of(row: str) -> Option<str> { if row.starts_with("folder:") { .Some(row[7..row.len()].clone()) } else { .None } }
+fn folder_of(row: str) -> Option<str> {
+    if row.starts_with("folder:") { .Some(row[7..row.len()].clone()) } else { .None }
+}
 priv fn add_folder() -> Choice { Choice.new("add", "Add Project…", "folder.badge.plus") }
 
 /// The rows of "Manage Projects…". Samples can't be hidden.
@@ -68,7 +73,9 @@ fn ProjectMenu.options(m: ProjectMenu) -> Vec<Choice> {
 priv fn ProjectMenu.with_chosen(m: ProjectMenu, folders: Vec<model.Project>) -> Vec<model.Project> {
     let known = folders.clone()
     if m.id.is_empty() || known.find_index({ f => f.id == m.id }) is .Some(_) { return known }
-    known.push(model.Project { id: m.id.clone(), name: m.name.clone(), path: if m.path.is_empty() { m.name.clone() } else { m.path.clone() } })
+    known.push(model.Project {
+        id: m.id.clone(), name: m.name.clone(), path: if m.path.is_empty() { m.name.clone() } else { m.path.clone() }
+    })
     known
 }
 /// Same-named folders show enough of their parent path to tell them apart.

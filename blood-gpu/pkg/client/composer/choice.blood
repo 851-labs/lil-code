@@ -6,10 +6,17 @@ namespace client.composer
     /// Words that find the row in a picker with a search field.
     pub keywords: str = ""
 }
-pub fn Choice.new(id: str, title: str, symbol: str) -> Choice { Choice { id: id.clone(), title: title.clone(), symbol: symbol.clone() } }
+pub fn Choice.new(id: str, title: str, symbol: str) -> Choice {
+    Choice { id: id.clone(), title: title.clone(), symbol: symbol.clone() }
+}
 
 /// The menu of a picker, with a check at `selected`.
-fn menu_of(rows: Vec<Choice>, selected: str) -> kit.ComboMenu { kit.ComboMenu { options: options_of(rows), selected: selected.clone() } }
+fn menu_of(rows: Vec<Choice>, selected: str) -> kit.ComboMenu {
+    kit.ComboMenu { options: options_of(rows), selected: selected.clone() }
+}
 fn options_of(rows: Vec<Choice>) -> Vec<kit.ComboOption> {
-    [kit.ComboOption { id: r.id.clone(), title: r.title.clone(), symbol: r.symbol.clone(), detail: r.detail.clone(), section: r.section.clone(), keywords: r.keywords.clone() } for r in rows]
+    [kit.ComboOption {
+        id: r.id.clone(), title: r.title.clone(), symbol: r.symbol.clone(), detail: r.detail.clone()
+        section: r.section.clone(), keywords: r.keywords.clone()
+    } for r in rows]
 }

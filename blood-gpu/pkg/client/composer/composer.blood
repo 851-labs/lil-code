@@ -54,7 +54,10 @@ pub struct Composer {
 }
 
 pub fn Composer.new(app: model.App) -> Composer {
-    Composer { field: kit.composer.State { editor: ui.TextArea.of(app.draft().text) }, key: app.draft_key(), fresh: fresh_of(app) }
+    Composer {
+        field: kit.composer.State { editor: ui.TextArea.of(app.draft().text) }, key: app.draft_key()
+        fresh: fresh_of(app)
+    }
 }
 fn fresh_of(app: model.App) -> str { if app.connected { app.state.fresh_identity.clone() } else { "" } }
 fn editable(app: model.App) -> bool { !app.browsing() && (!app.connected || app.state.accepts_draft_edits()) }
@@ -108,7 +111,10 @@ priv fn Composer.show(mut c: Composer, app: model.App, mut cmds: ui.Cmds<Msg>) {
         return
     }
     let next = ui.TextArea.of(text)
-    if c.kept.find_index({ k => k.key == key }) is .Some(i) && c.kept.try_remove(i) is .Some(k) && k.editor.text == text { next = k.editor.clone() }
+    if c.kept.find_index({ k => k.key == key }) is .Some(i) && c.kept.try_remove(i) is .Some(k)
+        && k.editor.text == text {
+        next = k.editor.clone()
+    }
     let old = std.mem.replace(mut c.field.editor, ui.TextArea {})
     cmds.scope(|move m: ui.AreaMsg| -> Msg { .Box(.Edit(move m)) }) { mut a => next.take_over(mut old, mut a) }
     c.field.editor = move next

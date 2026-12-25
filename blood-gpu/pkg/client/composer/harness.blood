@@ -62,11 +62,21 @@ fn HarnessFace.title(m: HarnessFace) -> Option<str> {
 }
 /// The button's symbol, or empty for none.
 fn HarnessFace.icon(m: HarnessFace) -> str {
-    if m.is_sample { "" } else if m.selected.is_empty() { "chevron.up.chevron.down" } else { account_symbol(m.provider) }
+    if m.is_sample {
+        ""
+    } else if m.selected.is_empty() {
+        "chevron.up.chevron.down"
+    } else {
+        account_symbol(m.provider)
+    }
 }
 fn HarnessFace.help(m: HarnessFace) -> str {
     if m.is_sample { return if m.pinned { "This thread uses ${m.name}" } else { "Choose account" } }
-    if m.pinned { "This conversation keeps its harness. Choose another to start a new chat." } else { "Choose a harness or manage accounts." }
+    if m.pinned {
+        "This conversation keeps its harness. Choose another to start a new chat."
+    } else {
+        "Choose a harness or manage accounts."
+    }
 }
 fn HarnessFace.description(m: HarnessFace) -> str {
     if m.selected.is_empty() { return "No harness selected" }
@@ -102,7 +112,9 @@ fn HarnessMenu.items(m: HarnessMenu) -> Vec<HarnessItem> {
         }
     }
     items.push(HarnessItem {
-        option: Choice { keywords: move keywords, ..Choice.new("action:manage", "Manage Accounts…", "person.crop.circle") }
+        option: Choice {
+            keywords: move keywords, ..Choice.new("action:manage", "Manage Accounts…", "person.crop.circle")
+        }
         action: .Manage
     })
     items

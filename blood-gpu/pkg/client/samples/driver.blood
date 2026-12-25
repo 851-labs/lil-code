@@ -62,11 +62,15 @@ pub fn Driver.on(mut d: Driver, move msg: Msg, mut w: client.workspace.Workspace
 pub fn Driver.run(mut d: Driver, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>) {
     for effect in move w.take_effects() { d.serve(move effect, mut w, mut cmds) }
 }
-priv fn Driver.perform(mut d: Driver, move action: model.Action, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>) {
+priv fn Driver.perform(
+    mut d: Driver, move action: model.Action, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>
+) {
     w.perform(move action, cmds.now())
     d.run(mut w, mut cmds)
 }
-priv fn Driver.serve(mut d: Driver, move effect: model.Effect, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>) {
+priv fn Driver.serve(
+    mut d: Driver, move effect: model.Effect, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>
+) {
     match move effect {
         .Run(turn) => match d.turns {
             .Fed => { d.awaits = .Some((turn.thread.clone(), turn.run)) }
@@ -87,7 +91,9 @@ priv fn Driver.serve(mut d: Driver, move effect: model.Effect, mut w: client.wor
 
 priv fn Driver.play(mut d: Driver, turn: model.Turn, mut cmds: ui.Cmds<Msg>) {
     d.plays += 1
-    d.playing.push(Playback { id: d.plays, thread: turn.thread.clone(), run: turn.run, steps: model.MockClient.run(turn) })
+    d.playing.push(
+        Playback { id: d.plays, thread: turn.thread.clone(), run: turn.run, steps: model.MockClient.run(turn) }
+    )
     d.wait(d.playing.len() - 1, mut cmds)
 }
 /// Waits for the playback's next event, or forgets a playback that has none.
@@ -119,7 +125,9 @@ pub fn Driver.is_playing(d: Driver, app: model.App) -> bool { d.playing.any({ p 
 
 // The connected sample.
 
-priv fn Driver.receive(mut d: Driver, intent: model.WindowIntent, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>) {
+priv fn Driver.receive(
+    mut d: Driver, intent: model.WindowIntent, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>
+) {
     if d.source is .Simulated { return }
     let answer = d.snapshots.receive(intent, w.app.state, w.app.drafts.value)
     match move answer {
@@ -140,14 +148,17 @@ priv fn Driver.receive(mut d: Driver, intent: model.WindowIntent, mut w: client.
     }
 }
 priv fn Driver.reply(
-    mut d: Driver, ticket: u64, request: model.ConversationRequest, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>
+    mut d: Driver, ticket: u64, request: model.ConversationRequest, mut w: client.workspace.Workspace,
+    mut cmds: ui.Cmds<Msg>
 ) {
     if d.source is .Simulated { return }
     let result = d.snapshots.reply(request, w.app.state)
     d.perform(.Reply { ticket, result: move result }, mut w, mut cmds)
     d.show(w.app.state.clone(), mut w, mut cmds)
 }
-priv fn Driver.show(mut d: Driver, state: model.ConnectedState, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>) {
+priv fn Driver.show(
+    mut d: Driver, state: model.ConnectedState, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>
+) {
     let next = d.snapshots.snapshot(state, w.app.drafts.value)
     w.apply(move next, cmds.now())
     d.run(mut w, mut cmds)

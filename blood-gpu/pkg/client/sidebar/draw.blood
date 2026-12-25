@@ -8,10 +8,24 @@ pub fn Sidebar.draw(s: Sidebar, app: model.App, page: kit.Palette, w: f32, h: f3
     let all = v.open_stack("all", ui.Box { h: .Fill })
     v.scope("threads", |move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut v => s.list.draw(p, mut v, w, h) }
     kit.scroll.over_pane(mut v, "edge", s.list.top, s.list.above(v.now_ns), p, false)
-    v.stack("header", ui.Box { h: .Fill, pad: ui.Insets { top: kit.TOOLBAR_HEIGHT }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v => new_thread(!locked(app), p, w, mut v) }
+    v.stack(
+        "header",
+        ui.Box {
+            h: .Fill, pad: ui.Insets { top: kit.TOOLBAR_HEIGHT }
+            style: v.style(ui.Style { overlay: true, blocks_input: false })
+        },
+    ) { mut v =>
+        new_thread(!locked(app), p, w, mut v)
+    }
     if s.notice != "" {
-        kit.place_styled(mut v, "notice", ui.Rect.new(8.0, h - 50.0, w - 16.0, 42.0), ui.Style { bg: .Some(p.window), fade_enter: true, fade_exit: true }) { mut v =>
-            v.text_box("t", s.notice, .Fill, .Fill, v.style(ui.Style { color: .Some(p.label), font: ui.Font.aligned(11.0, ui.FACE_REGULAR, .Center) }))
+        kit.place_styled(
+            mut v, "notice", ui.Rect.new(8.0, h - 50.0, w - 16.0, 42.0),
+            ui.Style { bg: .Some(p.window), fade_enter: true, fade_exit: true },
+        ) { mut v =>
+            v.text_box(
+                "t", s.notice, .Fill, .Fill,
+                v.style(ui.Style { color: .Some(p.label), font: ui.Font.aligned(11.0, ui.FACE_REGULAR, .Center) }),
+            )
         }
     }
     v.end(move all)
@@ -21,14 +35,21 @@ pub fn Sidebar.draw(s: Sidebar, app: model.App, page: kit.Palette, w: f32, h: f3
 priv fn new_thread(enabled: bool, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
     v.stack("place", ui.Box { h: .Fixed(HEADER) }) { mut v =>
         let ink = if enabled { p.secondary } else { p.tertiary }
-        let st = ui.Style { corners: .Capsule, bg: .Some(ui.Color.clear()), hover_bg: if enabled { .Some(p.hover) } else { .None }, pressed_bg: if enabled { .Some(p.press) } else { .None } }
+        let st = ui.Style {
+            corners: .Capsule, bg: .Some(ui.Color.clear()), hover_bg: if enabled { .Some(p.hover) } else { .None }
+            pressed_bg: if enabled { .Some(p.press) } else { .None }
+        }
         kit.place_styled(mut v, "button", ui.Rect.new(10.0, 4.0, w - 20.0, 32.0), st) { mut v =>
             if enabled { v.on_click(.New) }
             v.describe_role(.Button)
             v.describe_name("New Thread")
             v.describe(if enabled { 0u8 } else { ui.DISABLED }, "")
-            kit.place(mut v, "icon", ui.Rect.new(14.0, 6.0, 18.0, 18.0)) { mut v => v.system_symbol("s", "square.and.pencil", 18.0, 13.0, 0u8, .Color { color: ink }) }
-            kit.place_text(mut v, "title", "New Thread", ui.Rect.new(32.5, 8.0, w - 60.0, 16.0), kit.Text.Body.font(), ink)
+            kit.place(mut v, "icon", ui.Rect.new(14.0, 6.0, 18.0, 18.0)) { mut v =>
+                v.system_symbol("s", "square.and.pencil", 18.0, 13.0, 0u8, .Color { color: ink })
+            }
+            kit.place_text(
+                mut v, "title", "New Thread", ui.Rect.new(32.5, 8.0, w - 60.0, 16.0), kit.Text.Body.font(), ink,
+            )
         }
         v.on_menu(.Menu)
         v.skip_tab()
@@ -37,10 +58,14 @@ priv fn new_thread(enabled: bool, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
 
 /// What reaches past the sidebar: the panel that asks for a name. Draw it over everything else of the
 /// window, in the scope of `draw`'s messages and from the same corner.
-pub fn Sidebar.draw_over(s: Sidebar, app: model.App, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg>) { s.draw_name(app, p, w, h, mut v) }
+pub fn Sidebar.draw_over(s: Sidebar, app: model.App, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg>) {
+    s.draw_name(app, p, w, h, mut v)
+}
 
 /// The row under the hand. It belongs at the end of the root of the Mac's window.
 pub fn Sidebar.draw_carried(s: Sidebar, p: kit.Palette, mut v: ui.View<Msg>) {
     if !s.carried.is_empty() { v.key(.Escape, ui.Mods {}, .List(.DragOff { keys: true })) }
-    v.scope("carried", |move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut v => s.list.draw_carried(p.on_glass(), mut v) }
+    v.scope("carried", |move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut v =>
+        s.list.draw_carried(p.on_glass(), mut v)
+    }
 }

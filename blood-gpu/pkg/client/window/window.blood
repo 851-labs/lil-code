@@ -4,7 +4,9 @@
 ///     let one = Window.new(client.workspace.Workspace.of(app), 100)
 ///     match one.on(msg, mut cmds) { .Settings { accounts } => .., _ => () }
 ///     for effect in move one.work.take_effects() { .. }     // then `one.sync(mut cmds)`
-///     v.scope("one", |move m: client.window.Msg| -> Msg { .One(move m) }) { mut v => one.draw(p, 1100.0, 700.0, mut v) }
+///     v.scope("one", |move m: client.window.Msg| -> Msg { .One(move m) }) { mut v =>
+///         one.draw(p, 1100.0, 700.0, mut v)
+///     }
 namespace client.window
 
 @derive(Copy, Eq, Show) pub enum Pane { Side, Info }
@@ -90,7 +92,10 @@ pub fn Window.replaces(mut w: Window, old: Window) {
 }
 
 /// Opens the inspector from the start.
-pub fn Window.show_changes(mut w: Window) { w.panes.info = !w.is_fresh(); w.panes.arrange(w.wide, .None) }
+pub fn Window.show_changes(mut w: Window) {
+    w.panes.info = !w.is_fresh()
+    w.panes.arrange(w.wide, .None)
+}
 /// Whether an answer is read aloud, until `hush` says that the voice is done.
 pub fn Window.is_speaking(w: Window) -> bool { w.slots.talk.view.is_speaking() }
 pub fn Window.hush(mut w: Window) { w.slots.talk.view.hush() }
@@ -104,12 +109,18 @@ priv fn Window.heed_settings(mut w: Window) {
 /// Whether the window shows a new conversation.
 pub fn Window.is_fresh(w: Window) -> bool { w.work.app.selected.is_empty() }
 /// What the Mac shows as the window's title.
-pub fn Window.title(w: Window) -> str { "${if w.project().is_empty() { "" } else { "${w.project()} / " }}${w.thread()} — Miso" }
+pub fn Window.title(w: Window) -> str {
+    "${if w.project().is_empty() { "" } else { "${w.project()} / " }}${w.thread()} — Miso"
+}
 fn Window.project(w: Window) -> str { if w.work.app.has_project() { w.work.app.project.clone() } else { "" } }
-fn Window.thread(w: Window) -> str { "${if w.work.app.current() is .Some(c) { c.title.clone() } else { "New Thread" }}${w.note}" }
+fn Window.thread(w: Window) -> str {
+    "${if w.work.app.current() is .Some(c) { c.title.clone() } else { "New Thread" }}${w.note}"
+}
 
 /// Puts the keyboard in the composer, once the window has been drawn.
-pub fn Window.focus(w: Window, mut cmds: ui.Cmds<Msg>) { cmds.scope(|move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut c => w.composer.focus(mut c) } }
+pub fn Window.focus(w: Window, mut cmds: ui.Cmds<Msg>) {
+    cmds.scope(|move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut c => w.composer.focus(mut c) }
+}
 
 /// Lets the composer rise into its place, where "Get Started" was. `now` is `cmds.now()`.
 pub fn Window.arrive(mut w: Window, now: u64) { w.arrived = .Some(now) }
@@ -131,7 +142,9 @@ pub fn Window.sync(mut w: Window, mut cmds: ui.Cmds<Msg>) {
     let now = cmds.now()
     w.heed_settings()
     w.sidebar.sync(w.work.app, now)
-    let sent = cmds.scope(|move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut c => w.composer.sync(w.work.app, mut c) }
+    let sent = cmds.scope(|move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut c =>
+        w.composer.sync(w.work.app, mut c)
+    }
     w.slots.follow(w.work.app, now)
     if sent { w.latest(cmds) }
     if switched && was.is_empty() != w.is_fresh() { w.turned = .Some(now) }
@@ -146,7 +159,10 @@ pub fn Window.sync(mut w: Window, mut cmds: ui.Cmds<Msg>) {
 /// The model wants a person to read the request again before it is answered.
 fn Window.ask(mut w: Window, approval: model.Approval, allow: bool, mut cmds: ui.Cmds<Msg>) {
     w.asking = true
-    let a = ui.Alert.new<Msg>(approval.action, "${approval.folder}${if approval.details.is_empty() { "" } else { "\n\n${approval.details}" }}")
+    let a = ui.Alert.new<Msg>(
+        approval.action,
+        "${approval.folder}${if approval.details.is_empty() { "" } else { "\n\n${approval.details}" }}",
+    )
     a.button(if allow { "Allow" } else { "Deny" }, .Normal, .Confirm(true))
     a.button("Cancel", .Cancel, .Confirm(false))
     cmds.alert(move a)
@@ -156,7 +172,9 @@ pub fn Window.on(mut w: Window, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
     match move msg {
         .Side(m) => return w.on_side(move m, mut cmds)
         .Compose(m) => {
-            let out = cmds.scope(|move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut c => w.composer.on(move m, w.work.app, mut c) }
+            let out = cmds.scope(|move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut c =>
+                w.composer.on(move m, w.work.app, mut c)
+            }
             return w.composed(move out, mut cmds)
         }
         .Do(action) => w.perform(move action, mut cmds)
@@ -164,8 +182,15 @@ pub fn Window.on(mut w: Window, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
             let out = cmds.scope(|move m: SlotMsg| -> Msg { .Slot(move m) }) { mut c => w.slots.on(move m, mut c) }
             return w.answer(move out, mut cmds)
         }
-        .New => { let _ = w.command(.Dismiss, mut cmds); w.perform(.NewThread, mut cmds); w.focus(mut cmds) }
-        .Select(id) => { w.perform(.Select(id), mut cmds); w.focus(mut cmds) }
+        .New => {
+            let _ = w.command(.Dismiss, mut cmds)
+            w.perform(.NewThread, mut cmds)
+            w.focus(mut cmds)
+        }
+        .Select(id) => {
+            w.perform(.Select(id), mut cmds)
+            w.focus(mut cmds)
+        }
         .Send => {
             let out = w.composer.send(w.work.app)
             let _ = w.composed(move out, mut cmds)
@@ -190,7 +215,10 @@ pub fn Window.on(mut w: Window, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
             w.focus(mut cmds)
         }
         .Beside(down) => if w.sidebar.beside(down, w.work.app) is .Some(id) { w.perform(.Select(id), mut cmds) }
-        .Nth(i) => { let ids = w.sidebar.threads(); if i < ids.len() { w.perform(.Select(ids[i].clone()), mut cmds) } }
+        .Nth(i) => {
+            let ids = w.sidebar.threads()
+            if i < ids.len() { w.perform(.Select(ids[i].clone()), mut cmds) }
+        }
         .Commands => { let _ = w.command(if w.palette.open { .Dismiss } else { .Open { query: "" } }, mut cmds) }
         .Palette(m) => if w.command(move m, mut cmds) is .Some(i) {
             let all = w.commands()
@@ -203,13 +231,19 @@ pub fn Window.on(mut w: Window, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
             w.work.confirm(yes, cmds.now())
             w.sync(mut cmds)
         }
-        .Here { id, w: wide } => { w.node = id; w.wide = wide; w.panes.arrange(wide, .None) }
+        .Here { id, w: wide } => {
+            w.node = id
+            w.wide = wide
+            w.panes.arrange(wide, .None)
+        }
     }
     .Nothing
 }
 
 fn Window.on_side(mut w: Window, move m: client.sidebar.Msg, mut cmds: ui.Cmds<Msg>) -> Out {
-    let out = cmds.scope(|move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut c => w.sidebar.on(move m, w.work.app, mut c) }
+    let out = cmds.scope(|move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut c =>
+        w.sidebar.on(move m, w.work.app, mut c)
+    }
     match move out {
         .Do { action, keyboard } => {
             // One that is in front already doesn't come to the front again.
@@ -253,7 +287,9 @@ fn Window.composed(mut w: Window, move out: client.composer.Out, mut cmds: ui.Cm
 }
 
 /// Brings the panes to their widths, sliding if Settings lets them.
-fn Window.arrange(mut w: Window, slides: bool, cmds: ui.Cmds<Msg>) { w.panes.arrange(w.wide, if slides && w.work.preferences.animations { .Some(cmds.now()) } else { .None }) }
+fn Window.arrange(mut w: Window, slides: bool, cmds: ui.Cmds<Msg>) {
+    w.panes.arrange(w.wide, if slides && w.work.preferences.animations { .Some(cmds.now()) } else { .None })
+}
 
 /// Tells the palette, and answers the place of the command it runs.
 fn Window.command(mut w: Window, move m: kit.PaletteMsg, mut cmds: ui.Cmds<Msg>) -> Option<u64> {

@@ -1,6 +1,10 @@
 namespace client.changes
 
-fn with_changes(files: Vec<model.FileChange>) -> model.Conversation { let c = model.sample_history()[0].clone(); c.changes = files.clone(); move c }
+fn with_changes(files: Vec<model.FileChange>) -> model.Conversation {
+    let c = model.sample_history()[0].clone()
+    c.changes = files.clone()
+    move c
+}
 
 test "the thread's own files come first, and the first one of the model shows" {
     let s = State {}

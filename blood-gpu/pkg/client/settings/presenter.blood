@@ -57,7 +57,9 @@ fn Settings.keys(s: Settings, mut v: ui.View<Msg>) {
 
 /// Brings the window to the front, at `section` or where it was. Call `turn` next: it draws a new window
 /// before it shows it.
-pub fn Presenter.open(mut s: Presenter, section: Option<Section>, work: client.workspace.Workspace, look: ui.Appearance) needs { ui.WindowHost } {
+pub fn Presenter.open(
+    mut s: Presenter, section: Option<Section>, work: client.workspace.Workspace, look: ui.Appearance
+) needs { ui.WindowHost } {
     let now = if s.window is .Some(w) { w.scene.now_ns } else { 0 }
     if section is .Some(to) { s.outs.push(s.settings.select(to, work, now)) }
     if move std.mem.replace(mut s.window, .None) is .Some(w) {
@@ -76,7 +78,9 @@ pub fn Presenter.open(mut s: Presenter, section: Option<Section>, work: client.w
 }
 
 /// Runs the window for one turn, and answers what the owner has to do now. The window shows it in the next one.
-pub fn Presenter.turn(mut s: Presenter, work: client.workspace.Workspace, look: ui.Appearance) -> Vec<Out> needs { ui.WindowHost } {
+pub fn Presenter.turn(
+    mut s: Presenter, work: client.workspace.Workspace, look: ui.Appearance
+) -> Vec<Out> needs { ui.WindowHost } {
     let outs = std.mem.replace(mut s.outs, [])
     let .Some(w) = move std.mem.replace(mut s.window, .None) else { return move outs }
     let w = move w
@@ -115,7 +119,9 @@ pub fn Presenter.tell(mut s: Presenter, move action: model.AccessAction) {
 }
 
 /// How long the main window's loop may rest.
-pub fn Presenter.wait_ms(s: Presenter, wait_ms: u64) -> u64 needs { ui.WindowHost } { if s.window is .Some(w) { w.wait_ms(wait_ms) } else { wait_ms } }
+pub fn Presenter.wait_ms(s: Presenter, wait_ms: u64) -> u64 needs { ui.WindowHost } {
+    if s.window is .Some(w) { w.wait_ms(wait_ms) } else { wait_ms }
+}
 
 /// Closes the window. The next one opens in the same place.
 pub fn Presenter.close(mut s: Presenter) needs { ui.WindowHost } {

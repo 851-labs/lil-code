@@ -24,12 +24,16 @@ pub fn Demo.replaces(mut s: Demo, old: Demo) {
 pub fn Demo.on(mut s: Demo, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> client.window.Out {
     match move msg {
         .Window(m) => {
-            let out = cmds.scope(|move m: client.window.Msg| -> Msg { .Window(move m) }) { mut c => s.window.on(move m, mut c) }
+            let out = cmds.scope(|move m: client.window.Msg| -> Msg { .Window(move m) }) { mut c =>
+                s.window.on(move m, mut c)
+            }
             s.run(mut cmds)
             out
         }
         .Driver(m) => {
-            cmds.scope(|move m: client.samples.Msg| -> Msg { .Driver(move m) }) { mut c => s.driver.on(move m, mut s.window.work, mut c) }
+            cmds.scope(|move m: client.samples.Msg| -> Msg { .Driver(move m) }) { mut c =>
+                s.driver.on(move m, mut s.window.work, mut c)
+            }
             s.sync(mut cmds)
             .Nothing
         }
@@ -42,7 +46,9 @@ pub fn Demo.perform(mut s: Demo, move action: model.Action, mut cmds: ui.Cmds<Ms
 /// Carries out what the window asked for, and shows what came of it.
 priv fn Demo.run(mut s: Demo, mut cmds: ui.Cmds<Msg>) {
     let before = s.window.work.revision
-    cmds.scope(|move m: client.samples.Msg| -> Msg { .Driver(move m) }) { mut c => s.driver.run(mut s.window.work, mut c) }
+    cmds.scope(|move m: client.samples.Msg| -> Msg { .Driver(move m) }) { mut c =>
+        s.driver.run(mut s.window.work, mut c)
+    }
     if s.window.work.revision != before { s.sync(mut cmds) }
 }
 priv fn Demo.sync(mut s: Demo, mut cmds: ui.Cmds<Msg>) {

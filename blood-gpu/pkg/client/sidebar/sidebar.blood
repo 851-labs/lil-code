@@ -66,7 +66,9 @@ pub struct Sidebar {
     reveal: str = ""
 }
 
-pub fn Sidebar.new(app: model.App) -> Sidebar { Sidebar.arranged(app, if app.connected { model.SidebarLayout.connected() } else { model.SidebarLayout {} }) }
+pub fn Sidebar.new(app: model.App) -> Sidebar {
+    Sidebar.arranged(app, if app.connected { model.SidebarLayout.connected() } else { model.SidebarLayout {} })
+}
 
 /// A sidebar that starts with a grouping or with groups folded. The conversation in front still shows.
 pub fn Sidebar.arranged(app: model.App, layout: model.SidebarLayout) -> Sidebar {
@@ -79,7 +81,9 @@ pub fn Sidebar.arranged(app: model.App, layout: model.SidebarLayout) -> Sidebar 
 /// that are still on their way.
 pub fn Sidebar.replaces(mut s: Sidebar, old: Sidebar) { s.notices = old.notices }
 
-fn profile_of(app: model.App) -> str { if app.state.directory is .Some(d) { "${d.device_id}/${d.reader_id}" } else { "" } }
+fn profile_of(app: model.App) -> str {
+    if app.state.directory is .Some(d) { "${d.device_id}/${d.reader_id}" } else { "" }
+}
 /// Whether sections, pins and the archive can change now.
 pub fn can_organize(app: model.App) -> bool { !app.connected || (!app.state.locked && app.state.directory is .Some(_)) }
 fn locked(app: model.App) -> bool { app.connected && app.state.locked }
@@ -158,7 +162,9 @@ pub fn Sidebar.say(mut s: Sidebar, words: str, mut cmds: ui.Cmds<Msg>) {
 }
 
 /// Asks for a change, and scrolls to the conversation `reveal` once it shows.
-fn Sidebar.organize(mut s: Sidebar, move change: model.ThreadOrganization, reveal: str, app: model.App, keyboard: Keyboard = .List) -> Out {
+fn Sidebar.organize(
+    mut s: Sidebar, move change: model.ThreadOrganization, reveal: str, app: model.App, keyboard: Keyboard = .List
+) -> Out {
     if !can_organize(app) { return .Nothing }
     s.reveal = reveal.clone()
     .Do { action: .Organize(move change), keyboard }
@@ -190,7 +196,9 @@ pub fn Sidebar.on(mut s: Sidebar, move msg: Msg, app: model.App, mut cmds: ui.Cm
         .New => if !locked(app) { return .Do { action: .NewThread, keyboard: .Composer } }
         .Pick(key) => return s.open(key, .Composer, app, mut cmds)
         .Enter(key) => return s.open(key, .List, app, mut cmds)
-        .Fold(key) => if model.SidebarItem.from_key(key) is .Some(.Group(_)) { return s.open(key, .Composer, app, mut cmds) }
+        .Fold(key) => if model.SidebarItem.from_key(key) is .Some(.Group(_)) {
+            return s.open(key, .Composer, app, mut cmds)
+        }
         .Menu => cmds.context_menu(s.menu("", app))
         .Organize { change, reveal } => return s.organize(move change, reveal, app)
         .Group(mode) => if can_organize(app) && s.layout.grouping != mode {

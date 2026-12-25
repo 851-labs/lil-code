@@ -26,12 +26,18 @@ fn SampleWorkspace.next_id(mut w: SampleWorkspace, kind: str) -> str {
     w.made += 1
     "$kind-${w.made}"
 }
-priv fn scope_of(state: model.ConnectedState) -> SampleScope { SampleScope { account: state.account_id.clone(), project: state.project_id.clone() } }
+priv fn scope_of(state: model.ConnectedState) -> SampleScope {
+    SampleScope { account: state.account_id.clone(), project: state.project_id.clone() }
+}
 
-priv fn SampleWorkspace.start(mut w: SampleWorkspace, account: model.ConnectedAccount, project: Option<model.Project>) -> model.ConnectedState {
+priv fn SampleWorkspace.start(
+    mut w: SampleWorkspace, account: model.ConnectedAccount, project: Option<model.Project>
+) -> model.ConnectedState {
     let state = model.ConnectedState {
-        project: "No project", provider: account.provider.clone(), account_id: account.id.clone(), account_name: account.name.clone()
-        subscription: account.subscription, can_send: !account.id.is_empty(), harnesses: sample_harnesses(), fresh_identity: w.next_id("draft")
+        project: "No project", provider: account.provider.clone(), account_id: account.id.clone()
+        account_name: account.name.clone()
+        subscription: account.subscription, can_send: !account.id.is_empty(), harnesses: sample_harnesses()
+        fresh_identity: w.next_id("draft")
     }
     if project is .Some(folder) {
         state.project = folder.name.clone()
@@ -48,7 +54,9 @@ fn SampleWorkspace.open(mut w: SampleWorkspace, start: Start, mut window: model.
     if !start.first_run { state.accounts = [codex_account(), claude_account(), api_account()] }
     if start.project is .Some(_) { state.projects = sample_folders().slice(0, 2) }
     if start.sample_history {
-        let other = w.start(claude_account(), if start.second_project is .Some(p) { .Some(p.clone()) } else { start.project.clone() })
+        let other = w.start(
+            claude_account(), if start.second_project is .Some(p) { .Some(p.clone()) } else { start.project.clone() },
+        )
         other.threads = [shortcuts_row()]
         w.saved.insert(scope_of(other), SamplePage { state: other, window: model.SavedWindow {} })
         state.threads = [trail_row()]
@@ -57,10 +65,13 @@ fn SampleWorkspace.open(mut w: SampleWorkspace, start: Start, mut window: model.
     state
 }
 priv fn trail_row() -> model.ConversationRow {
-    model.ConversationRow { id: "map", title: "Plan a trail map", model: "Default", age: "8m", updated_at: 2, messages: [
-        .Prompt { id: "question", text: "What should we include on the trail map?" }
-        .Reply { id: "answer", text: "Show the river path, the footbridge and a way back to the trailhead." }
-    ] }
+    model.ConversationRow {
+        id: "map", title: "Plan a trail map", model: "Default", age: "8m", updated_at: 2
+        messages: [
+            .Prompt { id: "question", text: "What should we include on the trail map?" }
+            .Reply { id: "answer", text: "Show the river path, the footbridge and a way back to the trailhead." }
+        ]
+    }
 }
 priv fn shortcuts_row() -> model.ConversationRow {
     model.ConversationRow { id: "keys", title: "Map shortcuts", model: "Default", age: "1h", updated_at: 1, messages: [
@@ -70,7 +81,9 @@ priv fn shortcuts_row() -> model.ConversationRow {
 }
 
 /// Answers one intent of the window that shows `state` and holds the drafts in `window`.
-fn SampleWorkspace.receive(mut w: SampleWorkspace, intent: model.WindowIntent, state: model.ConnectedState, window: model.SavedWindow) -> SampleAnswer {
+fn SampleWorkspace.receive(
+    mut w: SampleWorkspace, intent: model.WindowIntent, state: model.ConnectedState, window: model.SavedWindow
+) -> SampleAnswer {
     let next = state.clone()
     let same = SampleVisit { account: state.account_id.clone(), project: state.project_id.clone() }
     match intent {
@@ -82,12 +95,18 @@ fn SampleWorkspace.receive(mut w: SampleWorkspace, intent: model.WindowIntent, s
         }
         .AddProject => {
             if !window.selected.is_empty() { return .Nothing }
-            let missing = [f.clone() for f in sample_folders() if state.projects.find_index({ p => p.id == f.id }) is .None]
+            let missing = [
+                f.clone() for f in sample_folders() if state.projects.find_index({ p => p.id == f.id }) is .None
+            ]
             if missing.is_empty() { return .Said("All sample projects added") }
             next.projects.push(missing[0].clone())
             w.visit(next, window, SampleVisit { project: missing[0].id.clone(), ..same })
         }
-        .ChooseProject(id) => if window.selected.is_empty() { w.visit(next, window, SampleVisit { project: id.clone(), ..same }) } else { .Nothing }
+        .ChooseProject(id) => if window.selected.is_empty() {
+            w.visit(next, window, SampleVisit { project: id.clone(), ..same })
+        } else {
+            .Nothing
+        }
         .ChooseHarness(tool) => {
             let id = tool.id()
             let known = [a.clone() for a in [codex_account(), claude_account()] if a.id == id]
@@ -97,7 +116,9 @@ fn SampleWorkspace.receive(mut w: SampleWorkspace, intent: model.WindowIntent, s
         }
         .ChooseAccount(id) => w.visit(next, window, SampleVisit { account: id.clone(), ..same })
         .AddAccount => {
-            let missing = [a.clone() for a in [codex_account(), claude_account()] if state.accounts.find_index({ b => b.id == a.id }) is .None]
+            let missing = [a.clone() for a in [
+                codex_account(), claude_account(),
+            ] if state.accounts.find_index({ b => b.id == a.id }) is .None]
             if missing.is_empty() { return .Said("Both sample subscriptions are connected") }
             next.accounts.push(missing[0].clone())
             .Show { state: next, message: "Added ${missing[0].name}" }
@@ -107,13 +128,20 @@ fn SampleWorkspace.receive(mut w: SampleWorkspace, intent: model.WindowIntent, s
         _ => .Nothing
     }
 }
-priv fn SampleWorkspace.select(mut w: SampleWorkspace, id: str, state: model.ConnectedState, window: model.SavedWindow) -> SampleAnswer {
+priv fn SampleWorkspace.select(
+    mut w: SampleWorkspace, id: str, state: model.ConnectedState, window: model.SavedWindow
+) -> SampleAnswer {
     if id.is_empty() && !state.project_id.is_empty() {
         return w.visit(state, window, SampleVisit { account: state.account_id.clone(), project: "", new_thread: true })
     }
     if !id.is_empty() && state.directory is .Some(d) && d.entry(id) is .Some(entry) && !entry.account_id.is_empty() {
         if entry.account_id != state.account_id || entry.project_id != state.project_id {
-            return w.visit(state, window, SampleVisit { account: entry.account_id.clone(), project: entry.project_id.clone(), thread: id.clone() })
+            return w.visit(
+                state, window,
+                SampleVisit {
+                    account: entry.account_id.clone(), project: entry.project_id.clone(), thread: id.clone()
+                },
+            )
         }
     }
     if !id.is_empty() && state.threads.find_index({ t => t.id == id }) is .None { return .Nothing }
@@ -121,7 +149,9 @@ priv fn SampleWorkspace.select(mut w: SampleWorkspace, id: str, state: model.Con
 }
 /// A gallery example has one editor. Swap its draft instead of creating a
 /// second app window, preserving both sides.
-priv fn SampleWorkspace.reopen(mut w: SampleWorkspace, state: model.ConnectedState, window: model.SavedWindow) -> SampleAnswer {
+priv fn SampleWorkspace.reopen(
+    mut w: SampleWorkspace, state: model.ConnectedState, window: model.SavedWindow
+) -> SampleAnswer {
     let scope = scope_of(state)
     let waiting = w.displaced.get_cloned(scope) ?? []
     if waiting.is_empty() { return .Nothing }
@@ -138,7 +168,9 @@ struct SampleVisit { account: str, project: str, thread: str = "", new_thread: b
 
 /// Opens another account or project. An unsent new message moves along with its
 /// words. Its permissions belong to the project it leaves.
-priv fn SampleWorkspace.visit(mut w: SampleWorkspace, state: model.ConnectedState, window: model.SavedWindow, to: SampleVisit) -> SampleAnswer {
+priv fn SampleWorkspace.visit(
+    mut w: SampleWorkspace, state: model.ConnectedState, window: model.SavedWindow, to: SampleVisit
+) -> SampleAnswer {
     let account = state.accounts.find { a => a.id == to.account } ?? model.ConnectedAccount {}
     let folder = state.projects.find { p => p.id == to.project }
     if account.id != to.account || (!to.project.is_empty() && folder is .None) { return .Nothing }
@@ -148,7 +180,9 @@ priv fn SampleWorkspace.visit(mut w: SampleWorkspace, state: model.ConnectedStat
 
     let page = SamplePage { state: state.clone(), window: window.for_recovery() }
     page.state.threads.retain { t => t.owner is .None }
-    let target = w.saved.get_cloned(destination) ?? SamplePage { state: w.start(account, folder), window: model.SavedWindow {} }
+    let target = w.saved.get_cloned(destination) ?? SamplePage {
+        state: w.start(account, folder), window: model.SavedWindow {}
+    }
     target.state.accounts = state.accounts.clone()
     target.state.projects = state.projects.clone()
     if !to.thread.is_empty() {

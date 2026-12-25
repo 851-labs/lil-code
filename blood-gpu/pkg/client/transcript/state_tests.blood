@@ -14,7 +14,9 @@ impl ui.App<Msg> for Seen {
         if !(out is .Nothing) { s.outs.push(move out) }
     }
 }
-fn room(c: model.Conversation) -> client.testing.Desk<Seen, Msg> { client.testing.Desk.open(W, H, Seen { s: State.of(c, "Codex", 0) }) }
+fn room(c: model.Conversation) -> client.testing.Desk<Seen, Msg> {
+    client.testing.Desk.open(W, H, Seen { s: State.of(c, "Codex", 0) })
+}
 fn heard(r: client.testing.Desk<Seen, Msg>) -> str { std.text.from_utf8_lossy(r.scene.a11y.curr.name_bytes()) }
 
 fn waiting(phase: model.Phase) -> model.Conversation {
@@ -29,7 +31,8 @@ test "a simple request is answered by the card's buttons" {
         let r = room(waiting(.Waiting(ask.clone())))
         assert r.tab_to(button)
         r.key(.Space)
-        assert r.page.outs.len() == 1 && r.page.outs[0] is .Do(.Respond { approval, allow: yes, .. }) && approval == ask && yes == allow
+        assert r.page.outs.len() == 1 && r.page.outs[0] is .Do(.Respond { approval, allow: yes, .. })
+            && approval == ask && yes == allow
     }
 }
 
@@ -43,7 +46,8 @@ test "a server's request is shown in full before it is allowed" {
     assert r.focus().starts_with("Cancel")
     assert r.tab_to("Allow Once")
     r.key(.Space)
-    assert r.page.outs.len() == 1 && r.page.outs[0] is .Do(.Respond { approval, allow: true, .. }) && approval == ask && !r.page.s.sheet.is_open()
+    assert r.page.outs.len() == 1 && r.page.outs[0] is .Do(.Respond { approval, allow: true, .. }) && approval == ask
+        && !r.page.s.sheet.is_open()
 }
 
 test "a question's form sends an answer only when it is complete" {
@@ -53,7 +57,10 @@ test "a question's form sends an answer only when it is complete" {
     r.key(.Space)
     assert r.focus().starts_with("Brief")
     r.key(.Space)
-    let .Question(form) = r.page.s.sheet else { assert false; return }
+    let .Question(form) = r.page.s.sheet else {
+        assert false
+        return
+    }
     assert !form.is_complete() && form.answers() == ["Brief", ""]
     // Typing picks the person's own words.
     assert r.tab_to("Which format")
@@ -64,7 +71,10 @@ test "a question's form sends an answer only when it is complete" {
     assert r.tab_to("Send Answer")
     r.key(.Space)
     assert r.page.outs.len() == 1
-    let .Do(.Answer { question, answers, .. }) = r.page.outs[0] else { assert false; return }
+    let .Do(.Answer { question, answers, .. }) = r.page.outs[0] else {
+        assert false
+        return
+    }
     assert question == q && answers == ["Short", "Everyone"]
 }
 
@@ -98,11 +108,19 @@ test "each conversation comes back as it was left" {
     let s = State.of(all[0], "Codex", 0)
     for i in 0..all.len() {
         s.update(all[i], 0)
-        for node in model.TranscriptPlan.of(all[i]).nodes { if !node.children.is_empty() { s.fold(node.id, !node.initially_open) } }
+        for node in model.TranscriptPlan.of(all[i]).nodes {
+            if !node.children.is_empty() { s.fold(node.id, !node.initially_open) }
+        }
     }
     let after: Vec<Vec<u64>> = []
-    for c in all { s.update(c, 0); after.push(s.view.showing()) }
-    for i in 0..all.len() { s.update(all[i], 0); assert s.view.showing() == after[i] }
+    for c in all {
+        s.update(c, 0)
+        after.push(s.view.showing())
+    }
+    for i in 0..all.len() {
+        s.update(all[i], 0)
+        assert s.view.showing() == after[i]
+    }
 }
 
 test "a window at rest draws nothing" {
@@ -130,9 +148,13 @@ test "arrow keys walk the images of a strip and bring them into view" {
     r.page.s.grant(kit.transcript.Assets { pictures }, c, 0)
     r.frames(3)
     assert r.tab_to("Study 1, 1 of 12")
-    for _ in 0..7 { r.key(.Right); r.frames(40) }
+    for _ in 0..7 {
+        r.key(.Right)
+        r.frames(40)
+    }
     assert r.focus().starts_with("Study 8, 8 of 12")
-    r.key(.End); r.frames(60)
+    r.key(.End)
+    r.frames(60)
     assert r.focus().starts_with("Study 12, 12 of 12")
     r.key(.Space)
     assert r.page.s.sheet is .Picture(image) && image.name == "Study 12"

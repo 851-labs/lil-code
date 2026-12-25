@@ -4,7 +4,10 @@ namespace client.sidebar
 
 /// A group, or a conversation in the group `parent`. `edits` is whether it can be moved and archived.
 fn item_of(r: model.SidebarRow, parent: str, edits: bool) -> kit.navigation.Item {
-    let look = kit.navigation.Item { height: r.height().to_f32(), accessibility_label: r.help(), ..kit.navigation.Item.new(r.item.key(), r.title, r.symbol) }
+    let look = kit.navigation.Item {
+        height: r.height().to_f32(), accessibility_label: r.help()
+        ..kit.navigation.Item.new(r.item.key(), r.title, r.symbol)
+    }
     if r.item is .Group(group) {
         look.role = if r.is_heading() { .Heading } else { .Group }
         look.expanded = .Some(r.expanded)
@@ -22,16 +25,28 @@ fn item_of(r: model.SidebarRow, parent: str, edits: bool) -> kit.navigation.Item
     }
     if r.status is .Unread { look.indicator = .Dot(ink) }
     else if !r.symbol.is_empty() { look.indicator = .Symbol { name: r.symbol.clone(), ink } }
-    if r.subtitle.is_empty() { look.detail = r.detail.clone() } else { look.subtitle = if r.detail.is_empty() { r.subtitle.clone() } else { "${r.subtitle} · ${r.detail}" } }
+    if r.subtitle.is_empty() {
+        look.detail = r.detail.clone()
+    } else {
+        look.subtitle = if r.detail.is_empty() { r.subtitle.clone() } else { "${r.subtitle} · ${r.detail}" }
+    }
     look.trailing_symbol = if r.host.is_empty() { "" } else { model.host_symbol(r.host) }
     look.parent = parent.clone()
     look.indentation = if r.indented { 8.0 } else { 0.0 }
     look.secondary = r.archived
     look.fixed = r.archived
     if !edits { return look }
-    if r.archived { look.actions = [kit.navigation.Action { symbol: "arrow.uturn.backward", label: "Restore ${r.title}" }]; return look }
-    look.actions = [kit.navigation.Action { symbol: if r.pinned { "pin.slash" } else { "pin" }, label: "${if r.pinned { "Unpin" } else { "Pin" }} ${r.title}" }]
-    if r.can_archive() { look.actions.push(kit.navigation.Action { symbol: "archivebox", label: "Archive ${r.title}" }) }
+    if r.archived {
+        look.actions = [kit.navigation.Action { symbol: "arrow.uturn.backward", label: "Restore ${r.title}" }]
+        return look
+    }
+    look.actions = [kit.navigation.Action {
+        symbol: if r.pinned { "pin.slash" } else { "pin" }
+        label: "${if r.pinned { "Unpin" } else { "Pin" }} ${r.title}"
+    }]
+    if r.can_archive() {
+        look.actions.push(kit.navigation.Action { symbol: "archivebox", label: "Archive ${r.title}" })
+    }
     look
 }
 
@@ -47,7 +62,11 @@ fn Sidebar.show_rows(mut s: Sidebar, app: model.App, reveal: str, now: u64) {
     s.list.row_actions = edits
     s.list.drags = edits
     let selected = s.selected.clone()
-    if s.carried.is_empty() { s.list.apply(move items, selected, reveal, now) } else { s.list.apply_now(move items, selected, reveal, now) }
+    if s.carried.is_empty() {
+        s.list.apply(move items, selected, reveal, now)
+    } else {
+        s.list.apply_now(move items, selected, reveal, now)
+    }
 }
 
 fn Sidebar.on_list(mut s: Sidebar, move m: kit.navigation.Msg, app: model.App, mut cmds: ui.Cmds<Msg>) -> Out {

@@ -78,7 +78,10 @@ pub fn State.update(mut s: State, c: model.Conversation, now: u64) {
 
 /// The usual change while an answer is written: its last reply got longer.
 priv fn State.grew(mut s: State, c: model.Conversation, now: u64) -> bool {
-    if !(s.phase is .Streaming) || !(c.phase is .Streaming) || c.entries.len() != s.entries || c.work_revision != s.revision || s.entries == 0 { return false }
+    if !(s.phase is .Streaming) || !(c.phase is .Streaming) || c.entries.len() != s.entries
+        || c.work_revision != s.revision || s.entries == 0 {
+        return false
+    }
     let last = c.entries[s.entries - 1]
     let .Reply(text) = last.block else { return false }
     let .Some(plan) = s.plan.clone() else { return false }
@@ -91,7 +94,9 @@ priv fn State.grew(mut s: State, c: model.Conversation, now: u64) -> bool {
 }
 
 /// Every row for `plan`. One that shows the same as before is only named.
-priv fn State.rows_for(s: State, plan: model.TranscriptPlan, c: model.Conversation, same: bool) -> Vec<kit.transcript.Next> {
+priv fn State.rows_for(
+    s: State, plan: model.TranscriptPlan, c: model.Conversation, same: bool
+) -> Vec<kit.transcript.Next> {
     let before: Map<u64, u64> = Map.new()
     let live = c.phase is .Streaming
     let was = s.phase is .Streaming
@@ -103,7 +108,11 @@ priv fn State.rows_for(s: State, plan: model.TranscriptPlan, c: model.Conversati
         let id = row_id(node.id)
         let writing = live && i + 1 == n
         // The last row's look depends on the turn, so it is made again when that ends.
-        if !writing && !(was && i + 2 >= n) && before.lookup(id) is .Some(k) && s.plan is .Some(old) && same_node(old.nodes[k], node) { out.push(.Keep(id)); continue }
+        if !writing && !(was && i + 2 >= n) && before.lookup(id) is .Some(k) && s.plan is .Some(old)
+            && same_node(old.nodes[k], node) {
+            out.push(.Keep(id))
+            continue
+        }
         out.push(.Row(row_of(node, s.view.assets, writing, plan.stopped_turns.contains(node.id.turn))))
     }
     if foot_of(c.phase, plan.codex, s.agent, s.available) is .Some(row) { out.push(.Row(row)) }
@@ -116,7 +125,10 @@ priv fn State.leave(mut s: State) {
     let old = std.mem.replace(mut s.view, kit.transcript.State {})
     // An answer that is read aloud stops once the page shows without it. Rows of two conversations can
     // have the same id, so it gets one that no row has.
-    s.view = kit.transcript.State { top: old.top, bottom: old.bottom, speaks: old.speaks, rest: old.rest, embedded: old.embedded, page: old.page, assets: old.assets.clone(), speaking: if old.speaking == 0 { 0 } else { std.u64.MAX } }
+    s.view = kit.transcript.State {
+        top: old.top, bottom: old.bottom, speaks: old.speaks, rest: old.rest, embedded: old.embedded, page: old.page
+        assets: old.assets.clone(), speaking: if old.speaking == 0 { 0 } else { std.u64.MAX }
+    }
 }
 
 /// Grants the files and images that this conversation may open. Everything on screen follows.
@@ -136,7 +148,11 @@ pub fn State.sent(mut s: State, c: model.Conversation, typed: str, from: kit.tra
 pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
     match move msg {
         .View(m) => {
-            let ask: Option<kit.transcript.Ask> = cmds.scope(|move m: kit.transcript.Msg| -> Msg { .View(move m) }) { mut c => s.view.on(move m, mut c) }
+            let ask: Option<kit.transcript.Ask> = cmds.scope(
+                |move m: kit.transcript.Msg| -> Msg { .View(move m) },
+            ) { mut c =>
+                s.view.on(move m, mut c)
+            }
             if move ask is .Some(ask) { s.answer(move ask) } else { .Nothing }
         }
         .Sheet(m) => s.on_sheet(move m, mut cmds)
@@ -192,19 +208,29 @@ priv fn find_image(node: model.TranscriptNode, id: str) -> Option<model.ViewedIm
 }
 
 /// Draws the conversation in the open container, which has to be `w` by `h`.
-pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32) { let _ = s.draw_with(p, mut v, w, h, s.view.bottom, .None) }
+pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32) {
+    let _ = s.draw_with(p, mut v, w, h, s.view.bottom, .None)
+}
 
 /// The same under something that is `cover` tall in this frame. `paint` draws an image by its id, over
 /// the open container. Answers how much of the conversation is above the window.
-pub fn State.draw_with(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32, cover: f32, paint: Option<fn(mut ui.View<kit.transcript.Msg>, str, f32, f32) -> ()>) -> f32 {
+pub fn State.draw_with(
+    s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32, cover: f32
+    paint: Option<fn(mut ui.View<kit.transcript.Msg>, str, f32, f32) -> ()>
+) -> f32 {
     let gone: f32 = 0.0
-    v.scope("transcript", |move m: kit.transcript.Msg| -> Msg { .View(move m) }) { mut v => gone = s.view.draw_with(p, mut v, w, h, cover, paint) }
+    v.scope("transcript", |move m: kit.transcript.Msg| -> Msg { .View(move m) }) { mut v =>
+        gone = s.view.draw_with(p, mut v, w, h, cover, paint)
+    }
     gone
 }
 
 /// Draws what covers the whole window: the open sheet, or else the name of what the pointer rests on. It
 /// belongs last at the window's root, in the scope `draw` runs in. `paint` draws an image by its id.
-pub fn State.draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>, paint: Option<fn(mut ui.View<kit.transcript.Msg>, str, f32, f32) -> ()>) {
+pub fn State.draw_over(
+    s: State, p: kit.Palette, mut v: ui.View<Msg>
+    paint: Option<fn(mut ui.View<kit.transcript.Msg>, str, f32, f32) -> ()>
+) {
     if s.sheet.is_open() {
         s.draw_sheet(p, mut v, paint)
         return

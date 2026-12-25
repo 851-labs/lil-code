@@ -22,14 +22,18 @@ impl ui.App<PageMsg> for Page {
     fn on(mut s: Page, msg: PageMsg, mut cmds: ui.Cmds<PageMsg>) {
         match msg.clone() {
             .Compose(m) => {
-                s.out = cmds.scope(|move m: Msg| -> PageMsg { .Compose(move m) }) { mut c => s.c.on(move m, s.s.work.app, mut c) }
+                s.out = cmds.scope(|move m: Msg| -> PageMsg { .Compose(move m) }) { mut c =>
+                    s.c.on(move m, s.s.work.app, mut c)
+                }
                 match s.out.clone() {
                     .Do(action) => s.s.work.perform(move action, cmds.now())
                     .Ask(intent) => s.s.work.ask(intent)
                     .Accounts | .Nothing => ()
                 }
             }
-            .Driver(m) => cmds.scope(|move m: client.samples.Msg| -> PageMsg { .Driver(move m) }) { mut c => s.s.on(move m, mut c) }
+            .Driver(m) => cmds.scope(|move m: client.samples.Msg| -> PageMsg { .Driver(move m) }) { mut c =>
+                s.s.on(move m, mut c)
+            }
         }
         cmds.scope(|move m: client.samples.Msg| -> PageMsg { .Driver(move m) }) { mut c => s.s.run(mut c) }
         let went = cmds.scope(|move m: Msg| -> PageMsg { .Compose(move m) }) { mut c => s.c.sync(s.s.work.app, mut c) }
@@ -47,8 +51,12 @@ fn open(mut d: client.testing.Desk<Page, PageMsg>, place: Place) {
     d.say(.Compose(.Place(place, .Pop { to: .Toggle(picker_id(place)), list: ui.Id.none() })))
     d.frames(4)
 }
-fn picker_id(place: Place) -> ui.Id { ui.Id.root().child("composer").child("root").child("page").child("context").child(name_of(place)).child("at") }
-fn name_of(place: Place) -> str { match place { .Host => "Host", .Project => "Project", .Location => "Location", .Branch => "Branch" } }
+fn picker_id(place: Place) -> ui.Id {
+    ui.Id.root().child("composer").child("root").child("page").child("context").child(name_of(place)).child("at")
+}
+fn name_of(place: Place) -> str {
+    match place { .Host => "Host", .Project => "Project", .Location => "Location", .Branch => "Branch" }
+}
 /// Goes to another conversation.
 fn go(mut d: client.testing.Desk<Page, PageMsg>, id: str) {
     d.say(.Compose(.Do(.Select(id.clone()))))
@@ -95,7 +103,8 @@ test "a workspace shows its billing, and choosing a project brings out the locat
     let start = client.samples.Start { project: .Some(client.samples.fieldbook()) }
     let d = desk(client.samples.example(start))
     let setup = d.page.c.setup(d.page.s.work.app)
-    assert setup.harness.title == "Codex · Subscription" && setup.harness.symbol == "HarnessCodex" && setup.model is .None
+    assert setup.harness.title == "Codex · Subscription" && setup.harness.symbol == "HarnessCodex"
+        && setup.model is .None
     let .Some(shown) = context_choices(d.page.s.work.app, []) else { assert false }
     assert [f.name.clone() for f in faces(shown)] == ["Host", "Project", "Location"]
     open(mut d, .Project)
@@ -115,7 +124,10 @@ test "without an account the composer types but doesn't send" {
 
 fn fitted(room: f32) -> Vec<f32> {
     let face = Face { place: .Host, name: "", title: "", symbol: "", value: "", tip: "", on: true, turn: 3, w: 100.0 }
-    let all: Vec<Face> = [face.clone(), Face { turn: 0, w: 200.0, ..face.clone() }, Face { turn: 2, w: 120.0, ..face.clone() }, Face { turn: 1, ..face.clone() }]
+    let all: Vec<Face> = [
+        face.clone(), Face { turn: 0, w: 200.0, ..face.clone() }, Face { turn: 2, w: 120.0, ..face.clone() },
+        Face { turn: 1, ..face.clone() },
+    ]
     fit(mut all, room)
     [f.w for f in all]
 }
@@ -143,8 +155,12 @@ test "hiding a project keeps its menu open, and another draft closes it" {
 test "the harness picker shows the marks, and a change of accounts closes it" {
     let d = desk(client.samples.example(client.samples.Start { first_run: true }))
     let menu = d.page.c.with_menu(d.page.s.work.app, .Harness).harness.menu
-    assert menu.options.any({ o => o.symbol == "HarnessCodex" }) && menu.options.any({ o => o.symbol == "HarnessClaudeCode" })
-    d.say(.Compose(.Box(.Menu(.Harness, .Pop { to: .Toggle(ui.Id.root().child("composer").child("root").child("page")), list: ui.Id.none() }))))
+    assert menu.options.any({ o => o.symbol == "HarnessCodex" })
+        && menu.options.any({ o => o.symbol == "HarnessClaudeCode" })
+    d.say(.Compose(.Box(.Menu(
+        .Harness,
+        .Pop { to: .Toggle(ui.Id.root().child("composer").child("root").child("page")), list: ui.Id.none() },
+    ))))
     assert d.page.c.field.harness.is_open()
     d.page.s.work.app.state.accounts = []
     d.page.s.work.app.state.harnesses = []

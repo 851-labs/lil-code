@@ -5,7 +5,9 @@ namespace client.composer
 /// The bar's height, and the space between it and the panel.
 pub const BAR: f32 = 29.0
 
-struct Face { place: Place, name: str, title: str, symbol: str, value: str, tip: str, on: bool, turn: u64, w: f32 = 0.0 }
+struct Face {
+    place: Place, name: str, title: str, symbol: str, value: str, tip: str, on: bool, turn: u64, w: f32 = 0.0
+}
 
 fn faces(c: ContextChoices) -> Vec<Face> {
     let options = c.project.options()
@@ -15,15 +17,33 @@ fn faces(c: ContextChoices) -> Vec<Face> {
         .None => (c.project.name.clone(), "folder")
     }
     let out = [
-        Face { place: .Host, name: "Host", title: c.host.name(), symbol: c.host.symbol(), value: c.host.name(), tip: c.host_help(), on: !c.locked, turn: 3 }
-        Face { place: .Project, name: "Project", title: title.clone(), symbol, value: if c.project.path.is_empty() { title } else { c.project.path.clone() }, tip: if c.project.path.is_empty() { "Choose a project" } else { c.project.path.clone() }, on: !c.locked, turn: 0 }
+        Face {
+            place: .Host, name: "Host", title: c.host.name(), symbol: c.host.symbol(), value: c.host.name()
+            tip: c.host_help(), on: !c.locked, turn: 3
+        }
+        Face {
+            place: .Project, name: "Project", title: title.clone(), symbol
+            value: if c.project.path.is_empty() { title } else { c.project.path.clone() }
+            tip: if c.project.path.is_empty() { "Choose a project" } else { c.project.path.clone() }, on: !c.locked
+            turn: 0
+        }
     ]
     if !c.project.id.is_empty() {
         let name = c.location.name()
-        let shown = match c.locations().find({ o => o.id == name }) { .Some(o) => o.clone(), .None => Choice.new(name, name, "folder") }
-        out.push(Face { place: .Location, name: "Location", title: shown.title.clone(), symbol: shown.symbol.clone(), value: shown.title.clone(), tip: c.location_help(), on: c.can_choose_location, turn: 2 })
+        let shown = match c.locations().find({ o => o.id == name }) {
+            .Some(o) => o.clone(), .None => Choice.new(name, name, "folder")
+        }
+        out.push(Face {
+            place: .Location, name: "Location", title: shown.title.clone(), symbol: shown.symbol.clone()
+            value: shown.title.clone(), tip: c.location_help(), on: c.can_choose_location, turn: 2
+        })
     }
-    if c.shows_branch() { out.push(Face { place: .Branch, name: "Branch", title: c.branch.clone(), symbol: "arrow.triangle.branch", value: c.branch.clone(), tip: "Base revision — ${c.branch}", on: c.can_choose_branch(), turn: 1 }) }
+    if c.shows_branch() {
+        out.push(Face {
+            place: .Branch, name: "Branch", title: c.branch.clone(), symbol: "arrow.triangle.branch"
+            value: c.branch.clone(), tip: "Base revision — ${c.branch}", on: c.can_choose_branch(), turn: 1
+        })
+    }
     out
 }
 
@@ -52,7 +72,9 @@ priv fn icon_w(symbol: str) -> f32 { match symbol { "laptopcomputer" => 19.0, "f
 pub fn Composer.draw_context(c: Composer, app: model.App, p: kit.Palette, w: f32, mut v: ui.View<Msg>, h: f32 = BAR) {
     let .Some(shown) = context_choices(app, c.hidden) else { return }
     let all = faces(shown)
-    for i in 0..all.len() { all[i].w = std.f32.ceil(PAD + END + icon_w(all[i].symbol) + 3.5 + v.measure_text(all[i].title, FONT)) }
+    for i in 0..all.len() {
+        all[i].w = std.f32.ceil(PAD + END + icon_w(all[i].symbol) + 3.5 + v.measure_text(all[i].title, FONT))
+    }
     let gap: f32 = if w < 500.0 { 2.0 } else { 4.0 }
     let spare = 4.0 + gap * (all.len() - 1).to_f32()
     fit(mut all, std.num.max<f32>(0.0, std.f32.floor(w) - spare))
@@ -63,7 +85,12 @@ pub fn Composer.draw_context(c: Composer, app: model.App, p: kit.Palette, w: f32
     let x: f32 = 2.0
     // The lines go on the capsule itself, so they come before the first picker.
     for i in 0..all.len() {
-        if i > 0 { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(std.f32.floor(x - gap / 2.0), std.f32.floor(h / 2.0 - 7.0), 1.0, 15.0), fill: p.separator }) }
+        if i > 0 {
+            let _ = v.paint_rect(ui.PaintRect {
+                at: ui.Rect.new(std.f32.floor(x - gap / 2.0), std.f32.floor(h / 2.0 - 7.0), 1.0, 15.0)
+                fill: p.separator
+            })
+        }
         x += all[i].w + gap
     }
     x = 2.0
@@ -77,8 +104,13 @@ pub fn Composer.draw_context(c: Composer, app: model.App, p: kit.Palette, w: f32
 priv fn picker(bar: Bar, f: Face, x: f32, y: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let hold = v.open_col(f.name, ui.Box { h: .Fill, pad: ui.Insets { left: x, top: y } })
     let (rest, full) = if f.on { (p.secondary, p.label) } else { (p.tertiary, p.tertiary) }
-    let words = v.style(ui.Style { font: FONT, color: .Some(rest), hover_color: .Some(full), pressed_color: .Some(full), inherit_hover: true })
-    let back = v.style(ui.Style { corners: .Capsule, clip_children: true, animate: false, bg: .Some(ui.Color.clear()), hover_bg: if f.on { .Some(p.hover) } else { .None }, pressed_bg: if f.on { .Some(p.press) } else { .None } })
+    let words = v.style(ui.Style {
+        font: FONT, color: .Some(rest), hover_color: .Some(full), pressed_color: .Some(full), inherit_hover: true
+    })
+    let back = v.style(ui.Style {
+        corners: .Capsule, clip_children: true, animate: false, bg: .Some(ui.Color.clear())
+        hover_bg: if f.on { .Some(p.hover) } else { .None }, pressed_bg: if f.on { .Some(p.press) } else { .None }
+    })
     let place = f.place
     v.stack("at", ui.Box { w: .Fixed(f.w), h: .Fixed(26.0), style: back }) { mut v =>
         let me = v.scope_id()
@@ -103,17 +135,22 @@ priv fn picker(bar: Bar, f: Face, x: f32, y: f32, p: kit.Palette, mut v: ui.View
 pub fn Composer.has_context(c: Composer, app: model.App) -> bool { context_choices(app, c.hidden) is .Some(_) }
 
 /// The height the panel settles at, and how far its text is scrolled there.
-pub fn Composer.settled<M>(c: Composer, setup: kit.composer.Setup, p: kit.Palette, w: f32, mut v: ui.View<M>) -> (f32, f32) {
+pub fn Composer.settled<M>(
+    c: Composer, setup: kit.composer.Setup, p: kit.Palette, w: f32, mut v: ui.View<M>
+) -> (f32, f32) {
     kit.composer.settled(c.field, setup, p, w, mut v)
 }
 
-/// Draws the panel for `setup`, which comes from `c.setup(app)`: once in a draw is enough. `pane` numbers its glass, unique in the Mac's window. Returns its height in this
-/// frame, or `tall` if the owner moves that itself.
+/// Draws the panel for `setup`, which comes from `c.setup(app)`: once in a draw is enough. `pane` numbers its
+/// glass, unique in the Mac's window. Returns its height in this frame, or `tall` if the owner moves that itself.
 pub fn Composer.draw(
-    c: Composer, setup: kit.composer.Setup, p: kit.Palette, pane: u32, w: f32, mut v: ui.View<Msg>, tall: Option<f32> = .None
+    c: Composer, setup: kit.composer.Setup, p: kit.Palette, pane: u32, w: f32, mut v: ui.View<Msg>
+    tall: Option<f32> = .None
 ) -> f32 {
     let h: f32 = 0.0
-    v.scope("box", |move m: kit.composer.Msg| -> Msg { .Box(move m) }) { mut v => h = kit.composer.draw(c.field, setup, p, "panel", pane, w, mut v, tall) }
+    v.scope("box", |move m: kit.composer.Msg| -> Msg { .Box(move m) }) { mut v =>
+        h = kit.composer.draw(c.field, setup, p, "panel", pane, w, mut v, tall)
+    }
     let at = kit.composer.focus_id(v.scope_id().child("box"), "panel")
     if c.at != at { v.tell(.At(at)) }
     h

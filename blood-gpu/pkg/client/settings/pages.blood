@@ -4,7 +4,9 @@ namespace client.settings
 /// A form with the room that every page leaves around it.
 @inline
 priv fn page(w: f32, mut v: ui.View<Msg>, body: |mut ui.View<Msg>, f32| -> ()) {
-    let g = v.open_col("page", ui.Box { w: .Fixed(w), h: .Hug, pad: ui.Insets { left: 20.0, top: 19.0, right: 20.0, bottom: 21.0 } })
+    let g = v.open_col(
+        "page", ui.Box { w: .Fixed(w), h: .Hug, pad: ui.Insets { left: 20.0, top: 19.0, right: 20.0, bottom: 21.0 } },
+    )
     kit.form(mut v, "form", w - 40.0) { mut v => body(mut v, w - 40.0) }
     v.end(move g)
 }
@@ -16,21 +18,35 @@ fn Settings.general(
     let identity = app.draft().identity
     let account = match app.account() { .Some(a) => a.name.clone(), .None => "Unavailable" }
     page(w, mut v) { mut v, w =>
-        kit.form_group(mut v, "appearance", "Appearance", "Animations also follow the Reduce Motion setting in macOS.", w, p) { mut v =>
-            s.toggle("animations", "Animate sidebar and inspector", work.preferences.animations, true, p, mut v) { on => .Animations(on) }
-            s.toggle("timestamps", "Show thread timestamps", work.preferences.timestamps, false, p, mut v) { on => .Timestamps(on) }
+        kit.form_group(
+            mut v, "appearance", "Appearance", "Animations also follow the Reduce Motion setting in macOS.", w, p,
+        ) { mut v =>
+            s.toggle("animations", "Animate sidebar and inspector", work.preferences.animations, true, p, mut v) { on =>
+                .Animations(on)
+            }
+            s.toggle("timestamps", "Show thread timestamps", work.preferences.timestamps, false, p, mut v) { on =>
+                .Timestamps(on)
+            }
         }
-        kit.form_group(mut v, "thread", if app.selected.is_empty() { "New thread" } else { "Current thread" }, "", w, p) { mut v =>
+        kit.form_group(
+            mut v, "thread", if app.selected.is_empty() { "New thread" } else { "Current thread" }, "", w, p,
+        ) { mut v =>
             kit.form_value(mut v, "project", "Project", app.project, true, p)
             kit.form_value(mut v, "host", "Host", identity.host.name(), false, p)
             kit.form_row(mut v, "account", "Account", "", false, p) { mut v =>
-                kit.button(mut v, "manage", "$account · ${identity.provider.title()}", kit.Button { symbol: "chevron.forward", symbol_after: true, name: "Manage $account in Accounts" }, p, .Manage)
+                kit.button(
+                    mut v, "manage", "$account · ${identity.provider.title()}",
+                    kit.Button { symbol: "chevron.forward", symbol_after: true, name: "Manage $account in Accounts" },
+                    p, .Manage,
+                )
                 kit.tip(mut v, "manage", s.tips, "Manage accounts") { move m => .Tip(move m) }
             }
         }
     }
 }
-priv fn Settings.toggle(s: Settings, key: str, title: str, on: bool, first: bool, p: kit.Palette, mut v: ui.View<Msg>, send: |bool| -> Msg) {
+priv fn Settings.toggle(
+    s: Settings, key: str, title: str, on: bool, first: bool, p: kit.Palette, mut v: ui.View<Msg>, send: |bool| -> Msg
+) {
     kit.form_row(mut v, key, title, "", first, p) { mut v =>
         kit.switch(mut v, "switch", title, on, .Small, kit.Use {}, p, send)
         kit.tip(mut v, "switch", s.tips, title) { move m => .Tip(move m) }
@@ -52,11 +68,26 @@ fn shortcut_list(p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
 const GROUPS: [str; 7] = ["Navigation", "Threads", "Window", "In Settings", "In Pixelbook", "Application", "Editing"]
 fn shortcuts(group: u64) -> Vec<(str, str)> {
     match group {
-        0 => [("Back", "⌘["), ("Forward", "⌘]"), ("Previous Sidebar Item", "⇧⌘[   or   ⌥⌘↑"), ("Next Sidebar Item", "⇧⌘]   or   ⌥⌘↓"), ("Select Visible Thread", "⌘1–⌘9")]
-        1 => [("New Thread", "⌘N"), ("Send", "⌘↩   or   ↩"), ("Insert a New Line", "⇧↩"), ("Review Request", "⇧⌘R"), ("Stop", "⌃⌘.")]
-        2 => [("Command Palette…", "⌘K"), ("Toggle Sidebar", "⌃⌘S"), ("Toggle Inspector", "⇧⌘D"), ("Settings…", "⌘.   or   ⌘,")]
-        3 => [("General", "⌘1"), ("Accounts", "⌘2"), ("Shortcuts", "⌘3"), ("Next Section", "⌃Tab"), ("Previous Section", "⌃⇧Tab")]
-        4 => [("Find Component…", "⌘F"), ("Previous Component", "⌘["), ("Next Component", "⌘]"), ("Reset Example", "⌘R")]
+        0 => [
+            ("Back", "⌘["), ("Forward", "⌘]"), ("Previous Sidebar Item", "⇧⌘[   or   ⌥⌘↑"),
+            ("Next Sidebar Item", "⇧⌘]   or   ⌥⌘↓"), ("Select Visible Thread", "⌘1–⌘9"),
+        ]
+        1 => [
+            ("New Thread", "⌘N"), ("Send", "⌘↩   or   ↩"), ("Insert a New Line", "⇧↩"), ("Review Request", "⇧⌘R"),
+            ("Stop", "⌃⌘."),
+        ]
+        2 => [
+            ("Command Palette…", "⌘K"), ("Toggle Sidebar", "⌃⌘S"), ("Toggle Inspector", "⇧⌘D"),
+            ("Settings…", "⌘.   or   ⌘,"),
+        ]
+        3 => [
+            ("General", "⌘1"), ("Accounts", "⌘2"), ("Shortcuts", "⌘3"), ("Next Section", "⌃Tab"),
+            ("Previous Section", "⌃⇧Tab"),
+        ]
+        4 => [
+            ("Find Component…", "⌘F"), ("Previous Component", "⌘["), ("Next Component", "⌘]"),
+            ("Reset Example", "⌘R"),
+        ]
         5 => [("Close Window", "⌘W"), ("Minimize", "⌘M"), ("Hide Application", "⌘H"), ("Quit Application", "⌘Q")]
         _ => [("Undo", "⌘Z"), ("Redo", "⇧⌘Z"), ("Cut", "⌘X"), ("Copy", "⌘C"), ("Paste", "⌘V"), ("Select All", "⌘A")]
     }

@@ -22,12 +22,22 @@ fn Slots.new() -> Slots {
 fn agent_of(app: model.App) -> str {
     if app.connected && app.state.subscription { return "${app.state.subscription_name()} on this Mac" }
     let account = if app.account() is .Some(a) { a.name.clone() } else { "Unknown account" }
-    let identity = if app.current() is .Some(c) && c.submitted is .Some(sent) { sent.identity.clone() } else { app.draft().identity.clone() }
+    let identity = if app.current() is .Some(c) && c.submitted is .Some(sent) {
+        sent.identity.clone()
+    } else {
+        app.draft().identity.clone()
+    }
     "${identity.provider.title()} · $account on ${identity.host.name()}"
 }
 /// Whether what the turn waits for can be answered.
 fn answerable(app: model.App) -> bool {
-    if app.phase() is .Failed(_) { app.can_retry() } else if app.connected { app.state.can_decide } else { app.available() }
+    if app.phase() is .Failed(_) {
+        app.can_retry()
+    } else if app.connected {
+        app.state.can_decide
+    } else {
+        app.available()
+    }
 }
 
 /// Follows the conversation in front.
@@ -41,10 +51,14 @@ fn Slots.follow(mut s: Slots, app: model.App, now: u64) {
 
 fn Slots.on(mut s: Slots, move m: SlotMsg, mut cmds: ui.Cmds<SlotMsg>) -> client.transcript.Out {
     match move m {
-        .Talk(m) => cmds.scope(|move m: client.transcript.Msg| -> SlotMsg { .Talk(move m) }) { mut c => s.talk.on(move m, mut c) }
+        .Talk(m) => cmds.scope(|move m: client.transcript.Msg| -> SlotMsg { .Talk(move m) }) { mut c =>
+            s.talk.on(move m, mut c)
+        }
         .Files(m) => {
             // It can't be closed from inside: the button is in the window's toolbar.
-            let _ = cmds.scope(|move m: client.changes.Msg| -> SlotMsg { .Files(move m) }) { mut c => s.files.on(move m, mut c) }
+            let _ = cmds.scope(|move m: client.changes.Msg| -> SlotMsg { .Files(move m) }) { mut c =>
+                s.files.on(move m, mut c)
+            }
             .Nothing
         }
     }
@@ -54,7 +68,9 @@ fn Slots.on(mut s: Slots, move m: SlotMsg, mut cmds: ui.Cmds<SlotMsg>) -> client
 fn Slots.draw_conversation(s: Slots, app: model.App, p: kit.Palette, w: f32, h: f32, mut v: ui.View<SlotMsg>) -> f32 {
     if app.selected.is_empty() { return 0.0 }
     let gone: f32 = 0.0
-    v.scope("talk", |move m: client.transcript.Msg| -> SlotMsg { .Talk(move m) }) { mut v => gone = s.talk.draw_with(p, mut v, w, h, 0.0, if s.samples { .Some(paint) } else { .None }) }
+    v.scope("talk", |move m: client.transcript.Msg| -> SlotMsg { .Talk(move m) }) { mut v =>
+        gone = s.talk.draw_with(p, mut v, w, h, 0.0, if s.samples { .Some(paint) } else { .None })
+    }
     gone
 }
 fn paint(mut v: ui.View<kit.transcript.Msg>, source: str, w: f32, h: f32) { kit.images.paint(mut v, source, w, h) }
@@ -63,11 +79,17 @@ fn Slots.review_focus(mut s: Slots, slot: ui.Id) -> Option<ui.Id> { s.talk.revie
 
 /// Draws the inspector `w` by `h`, of which `seen` is in the window.
 fn Slots.draw_changes(s: Slots, p: kit.Palette, w: f32, h: f32, seen: f32, mut v: ui.View<SlotMsg>) {
-    v.scope("files", |move m: client.changes.Msg| -> SlotMsg { .Files(move m) }) { mut v => s.files.draw_with(p, mut v, w, h, seen) }
+    v.scope("files", |move m: client.changes.Msg| -> SlotMsg { .Files(move m) }) { mut v =>
+        s.files.draw_with(p, mut v, w, h, seen)
+    }
 }
 
 /// What covers the window: a file, an image or a request in full, and the tooltips of both views.
 fn Slots.draw_over(s: Slots, p: kit.Palette, mut v: ui.View<SlotMsg>) {
-    v.scope("talk", |move m: client.transcript.Msg| -> SlotMsg { .Talk(move m) }) { mut v => s.talk.draw_over(p, mut v, if s.samples { .Some(paint) } else { .None }) }
-    v.scope("files", |move m: client.changes.Msg| -> SlotMsg { .Files(move m) }) { mut v => s.files.draw_over(p, mut v) }
+    v.scope("talk", |move m: client.transcript.Msg| -> SlotMsg { .Talk(move m) }) { mut v =>
+        s.talk.draw_over(p, mut v, if s.samples { .Some(paint) } else { .None })
+    }
+    v.scope("files", |move m: client.changes.Msg| -> SlotMsg { .Files(move m) }) { mut v =>
+        s.files.draw_over(p, mut v)
+    }
 }

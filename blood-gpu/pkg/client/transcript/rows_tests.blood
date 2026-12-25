@@ -4,7 +4,11 @@ namespace client.transcript
 fn stories() -> Vec<model.Conversation> {
     let out = model.sample_history()
     for c in (model.MockClient {}).history { out.push(c.clone()) }
-    for provider in [model.Provider.Tool(.Codex), .Claude] { for access in [model.Access.ReadOnly, .Ask] { for allow in [true, false] { for c in play(provider, access, allow) { out.push(c.clone()) } } } }
+    for provider in [model.Provider.Tool(.Codex), .Claude] {
+        for access in [model.Access.ReadOnly, .Ask] {
+            for allow in [true, false] { for c in play(provider, access, allow) { out.push(c.clone()) } }
+        }
+    }
     out
 }
 /// A turn of the simulated client, as it is after each event.
@@ -17,12 +21,21 @@ fn play(provider: model.Provider, access: model.Access, allow: bool) -> Vec<mode
     let _ = c.add(.Prompt("Add a test"))
     c.phase = .Streaming
     let out: Vec<model.Conversation> = [c.clone()]
-    let turn = model.Turn { thread: "played", run: 1, project: "miso", input: model.Draft { text: "Add a test", identity: c.draft.identity.clone(), access } }
-    for step in model.MockClient.run(turn) { let _ = c.receive(step.event.clone(), 5); out.push(c.clone()) }
+    let turn = model.Turn {
+        thread: "played", run: 1, project: "miso"
+        input: model.Draft { text: "Add a test", identity: c.draft.identity.clone(), access }
+    }
+    for step in model.MockClient.run(turn) {
+        let _ = c.receive(step.event.clone(), 5)
+        out.push(c.clone())
+    }
     if c.phase is .Waiting(request) {
         let next = model.Turn { decision: .Some(model.Decision { approval: request.clone(), allow }), ..turn.clone() }
         c.phase = .Streaming
-        for step in model.MockClient.run(next) { let _ = c.receive(step.event.clone(), 9); out.push(c.clone()) }
+        for step in model.MockClient.run(next) {
+            let _ = c.receive(step.event.clone(), 9)
+            out.push(c.clone())
+        }
     }
     out
 }
@@ -88,7 +101,10 @@ test "ids tell every row apart and stay the same" {
     for c in stories() {
         let s = State.of(c, "Codex", 1)
         let seen: Set<u64> = Set.new()
-        for id in s.view.showing() { assert !seen.contains(id); seen.insert(id) }
+        for id in s.view.showing() {
+            assert !seen.contains(id)
+            seen.insert(id)
+        }
         assert State.of(c, "Codex", 2).view.showing() == s.view.showing()
     }
 }
@@ -97,6 +113,7 @@ test "what a turn waits for stands under it" {
     let ask = model.sample_review()
     assert foot_of(.Idle, false, "A", true) is .None
     assert foot_of(.Streaming, true, "A", true) is .None && foot_of(.Streaming, false, "A", true) is .Some(_)
-    assert foot_of(.Waiting(ask), true, "A", true) is .Some(_) && foot_of(.Asking(model.sample_question()), true, "A", true) is .Some(_)
+    assert foot_of(.Waiting(ask), true, "A", true) is .Some(_)
+        && foot_of(.Asking(model.sample_question()), true, "A", true) is .Some(_)
     assert foot_of(.Failed("No answer"), true, "A", true) is .Some(_)
 }

@@ -19,7 +19,11 @@ fn composer_notice(app: model.App) -> Option<Notice> {
     if app.connected {
         if app.state.notice.is_empty() { return .None }
         let recovery = app.state.recovery
-        let action: Option<NoticeAction> = if !app.state.locked && recovery is .Some(r) { .Some(.Recover(r)) } else { .None }
+        let action: Option<NoticeAction> = if !app.state.locked && recovery is .Some(r) {
+            .Some(.Recover(r))
+        } else {
+            .None
+        }
         return .Some(Notice { title: app.state.notice.clone(), action, inline: true })
     }
     if app.browsing() { return .Some(Notice { title: "Archived conversation", action: .None, inline: false }) }

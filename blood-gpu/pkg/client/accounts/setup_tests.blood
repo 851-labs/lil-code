@@ -54,9 +54,13 @@ test "the command can be copied, and another provider's command is a new one" {
 test "selecting in the command changes only the selection" {
     let d = form([.Codex])
     let c = ui.Cmds.new<SetupMsg>()
-    let _ = d.page.s.on(.Command(ui.FieldChange { operation: .Type, selection: ui.FieldSelection {}, text: "x" }), mut c)
+    let _ = d.page.s.on(
+        .Command(ui.FieldChange { operation: .Type, selection: ui.FieldSelection {}, text: "x" }), mut c,
+    )
     assert d.page.s.command.value == "codex login"
-    let _ = d.page.s.on(.Command(ui.FieldChange { operation: .Select, selection: ui.FieldSelection { anchor: 0, caret: 5 } }), mut c)
+    let _ = d.page.s.on(
+        .Command(ui.FieldChange { operation: .Select, selection: ui.FieldSelection { anchor: 0, caret: 5 } }), mut c,
+    )
     assert d.page.s.command.selected() == "codex"
 }
 
@@ -73,7 +77,10 @@ test "accounts with one name show their ids" {
     d.say(.Do(.ApiBilling))
     press(mut d, "Load Accounts")
     assert d.page.did is .Do(.LoadAccounts { .. })
-    d.say(.Do(.Accounts([model.LocalKeyAccount { id: "a", name: "Team" }, model.LocalKeyAccount { id: "b", name: "Team" }, model.LocalKeyAccount { id: "c", name: "Own" }])))
+    d.say(.Do(.Accounts([
+        model.LocalKeyAccount { id: "a", name: "Team" }, model.LocalKeyAccount { id: "b", name: "Team" },
+        model.LocalKeyAccount { id: "c", name: "Own" },
+    ])))
     assert d.page.s.chosen_account() == "Choose an account"
     d.say(.Do(.Account("b")))
     assert d.page.s.chosen_account() == "Team (b)"

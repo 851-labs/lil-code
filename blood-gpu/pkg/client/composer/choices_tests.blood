@@ -1,7 +1,9 @@
 /// The rows of the pickers and what they do, after the Mac app's own tests.
 namespace client.composer
 
-fn workspace() -> model.App { model.App.connect(workspace_state(), model.WindowDrafts.new(model.SavedWindow {}, false)) }
+fn workspace() -> model.App {
+    model.App.connect(workspace_state(), model.WindowDrafts.new(model.SavedWindow {}, false))
+}
 fn workspace_state() -> model.ConnectedState {
     model.ConnectedState {
         project: "Notes", provider: .Tool(.Codex), account_id: "a", account_name: "Personal"

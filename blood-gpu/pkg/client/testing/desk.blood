@@ -72,9 +72,13 @@ pub fn Desk.place<Page: ui.App<Msg>, Msg: std.Clone>(d: Desk<Page, Msg>, name: s
     found ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
 }
 /// Whether the screen has a control or a text with this name.
-pub fn Desk.shows<Page: ui.App<Msg>, Msg: std.Clone>(d: Desk<Page, Msg>, name: str) -> bool { d.scene.place_named(name) is .Some(_) }
+pub fn Desk.shows<Page: ui.App<Msg>, Msg: std.Clone>(d: Desk<Page, Msg>, name: str) -> bool {
+    d.scene.place_named(name) is .Some(_)
+}
 /// What a screen reader says about what has the keyboard.
-pub fn Desk.focus<Page: ui.App<Msg>, Msg: std.Clone>(d: Desk<Page, Msg>) -> str { d.scene.a11y.speak(d.scene.focused()) }
+pub fn Desk.focus<Page: ui.App<Msg>, Msg: std.Clone>(d: Desk<Page, Msg>) -> str {
+    d.scene.a11y.speak(d.scene.focused())
+}
 /// Tabs to the control whose words start with `name`. Says whether there is one.
 pub fn Desk.tab_to<Page: ui.App<Msg>, Msg: std.Clone>(mut d: Desk<Page, Msg>, name: str) -> bool {
     for _ in 0..60 {
