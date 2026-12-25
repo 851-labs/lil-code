@@ -46,6 +46,9 @@ pub struct Setup {
     pub generation: u64 = 0
 }
 
+/// How long an app that quits waits for each of the last saves.
+const LAST_SAVES_NS: u64 = 2_000_000_000
+
 @derive(Copy, Eq) pub struct Link { priv ends: u64 }
 priv linear struct Ends {
     notes: std.sync.Sink<Note>
@@ -79,9 +82,16 @@ pub fn link() -> (Link, std.sync.Channel<FarEnds>) {
     let sign_ins = std.sync.Channel.unbounded<SignInNote>()
     let settled = std.sync.Channel.unbounded<u64>()
     let done = settled.sink()
-    let near = Link.hold(Ends { notes: notes.sink(), jobs: jobs.sink(), drafts: drafts.sink(), setups: setups.sink(), sign_ins: sign_ins.sink(), settled: move settled, inbox: inbox.share() })
+    let near = Link.hold(Ends {
+        notes: notes.sink(), jobs: jobs.sink(), drafts: drafts.sink(), setups: setups.sink()
+        sign_ins: sign_ins.sink(), settled: move settled, inbox: inbox.share()
+    })
     let line = std.sync.Channel.unbounded<FarEnds>()
-    match line.try_send(FarEnds { notes: move notes, jobs: move jobs, drafts: move drafts, setups: move setups, sign_ins: move sign_ins, settled: move done, inbox: move inbox }) {
+    let far = FarEnds {
+        notes: move notes, jobs: move jobs, drafts: move drafts, setups: move setups
+        sign_ins: move sign_ins, settled: move done, inbox: move inbox
+    }
+    match line.try_send(move far) {
         .Ok(_) => ()
         .Err(.Full { item } | .Closed { item }) => hang_up(move item)
     }
@@ -105,7 +115,10 @@ pub fn serve(line: std.sync.Channel<FarEnds>, setup: Setup) needs { Host, Wake, 
         std.tasks.Task.join_ok(move arranger)
         std.tasks.Task.join_ok(move keeper)
     }
-    hang_up(FarEnds { notes: move notes, jobs: move jobs, drafts: move drafts, setups: move setups, sign_ins: move sign_ins, settled: move settled, inbox: move inbox })
+    hang_up(FarEnds {
+        notes: move notes, jobs: move jobs, drafts: move drafts, setups: move setups
+        sign_ins: move sign_ins, settled: move settled, inbox: move inbox
+    })
 }
 priv fn hang_up(move ends: FarEnds) {
     let FarEnds { notes, jobs, drafts, setups, sign_ins, settled, inbox } = move ends
@@ -133,57 +146,52 @@ pub fn Link.connect(l: Link) { l.note(.Connect) }
 pub fn Link.refresh(l: Link) { l.note(.Refresh) }
 /// Queues a command. The answer comes back as an `Update` with the job's ticket.
 pub fn Link.send(l: Link, move job: Job) {
-    let ends = std.hot.box_take<Ends>(l.ends)
-    let _ = ends.jobs.try_send(move job)
-    std.hot.box_put<Ends>(l.ends, move ends)
+    std.hot.with_box_mut<Ends, ()>(l.ends) { ends => tell(ends.jobs, move job) }
 }
 /// Sets something up. The answer comes back as an `Update` with this ticket.
 pub fn Link.arrange(l: Link, ticket: u64, move job: SetupJob) {
-    let ends = std.hot.box_take<Ends>(l.ends)
-    let _ = ends.setups.try_send(SetupNote { ticket, job: move job })
-    std.hot.box_put<Ends>(l.ends, move ends)
+    std.hot.with_box_mut<Ends, ()>(l.ends) { ends => tell(ends.setups, SetupNote { ticket, job: move job }) }
 }
 /// Starts a provider's own sign-in, which opens the browser. It ends with an `Update`. An empty
 /// `program` means the one in use.
-pub fn Link.sign_in(l: Link, ticket: u64, provider: model.LocalProvider, program: str) { l.sign(.Start { ticket, provider, program: program.clone() }) }
+pub fn Link.sign_in(l: Link, ticket: u64, provider: model.LocalProvider, program: str) {
+    l.sign(.Start { ticket, provider, program: program.clone() })
+}
 /// Ends a sign-in. The answer still comes.
 pub fn Link.cancel_sign_in(l: Link, ticket: u64) { l.sign(.Cancel { ticket }) }
 /// Reads the drafts of a scope. They come back as an `Update` with this ticket.
-pub fn Link.load_drafts(l: Link, ticket: u64, scope: DraftScope) { l.draft(.Load { ticket, scope: scope.clone() }) }
+pub fn Link.load_drafts(l: Link, ticket: u64, scope: DraftScope) {
+    l.draft(.Load { ticket, scope: scope.clone() })
+}
 /// Saves one window's drafts. Saves happen in the order of the calls.
-pub fn Link.save_draft(l: Link, ticket: u64, scope: DraftScope, window: model.SavedWindow) { l.draft(.Save { ticket, scope: scope.clone(), window: window.clone() }) }
+pub fn Link.save_draft(l: Link, ticket: u64, scope: DraftScope, window: model.SavedWindow) {
+    l.draft(.Save { ticket, scope: scope.clone(), window: window.clone() })
+}
 /// Ends the sign-ins and waits until every save so far is on the disk, for an app that is about
 /// to quit. Gives up after two seconds and returns false.
 pub fn Link.settle(l: Link) -> bool {
     l.draft(.Settle)
     l.sign(.Settle)
-    let ends = std.hot.box_take<Ends>(l.ends)
-    let done = ends.settled.recv_timeout(2_000_000_000) is .Ok(_) && ends.settled.recv_timeout(2_000_000_000) is .Ok(_)
-    std.hot.box_put<Ends>(l.ends, move ends)
-    done
+    // One answer for the drafts and one for the sign-ins.
+    std.hot.with_box_mut<Ends, bool>(l.ends) { ends =>
+        ends.settled.recv_timeout(LAST_SAVES_NS) is .Ok(_) && ends.settled.recv_timeout(LAST_SAVES_NS) is .Ok(_)
+    }
 }
 /// Everything that happened since the last call.
 pub fn Link.take(l: Link) -> Vec<Update> {
-    let ends = std.hot.box_take<Ends>(l.ends)
-    let updates = ends.inbox.with_mutex() { q => std.mem.take(mut q) }
-    std.hot.box_put<Ends>(l.ends, move ends)
-    updates
+    std.hot.with_box_mut<Ends, Vec<Update>>(l.ends) { ends => ends.inbox.with_mutex() { q => std.mem.take(mut q) } }
 }
 
+/// Nobody is told when the other end is gone: then the app is quitting.
+priv fn tell<T>(line: std.sync.Sink<T>, move note: T) { let _ = line.try_send(move note) }
 priv fn Link.note(l: Link, move note: Note) {
-    let ends = std.hot.box_take<Ends>(l.ends)
-    let _ = ends.notes.try_send(move note)
-    std.hot.box_put<Ends>(l.ends, move ends)
+    std.hot.with_box_mut<Ends, ()>(l.ends) { ends => tell(ends.notes, move note) }
 }
 priv fn Link.sign(l: Link, move note: SignInNote) {
-    let ends = std.hot.box_take<Ends>(l.ends)
-    let _ = ends.sign_ins.try_send(move note)
-    std.hot.box_put<Ends>(l.ends, move ends)
+    std.hot.with_box_mut<Ends, ()>(l.ends) { ends => tell(ends.sign_ins, move note) }
 }
 priv fn Link.draft(l: Link, move note: DraftNote) {
-    let ends = std.hot.box_take<Ends>(l.ends)
-    let _ = ends.drafts.try_send(move note)
-    std.hot.box_put<Ends>(l.ends, move ends)
+    std.hot.with_box_mut<Ends, ()>(l.ends) { ends => tell(ends.drafts, move note) }
 }
 /// `box_new` refuses a value that has to be closed. `try_box_new` takes one, and hands it back
 /// when there is no room. The first use of the link then traps.
@@ -208,41 +216,57 @@ priv fn close(move ends: Ends) {
 }
 
 /// Puts an update where the app finds it. A new snapshot takes the place of one nobody took.
-fn post(inbox: Shared<Mutex<Vec<Update>>>, update: Update) needs { Wake } {
+fn post(inbox: Shared<Mutex<Vec<Update>>>, move update: Update) needs { Wake } {
     inbox.with_mutex() { q =>
         if update is .Snapshot(_) { q.retain { u => !(u is .Snapshot(_)) } }
-        q.push(update.clone())
+        q.push(move update)
     }
     Wake.ring()
 }
 
 /// The only task that touches the drafts, so that two windows can't write one file at once.
-priv fn keep_drafts(folder: str, drafts: std.sync.Channel<DraftNote>, settled: std.sync.Sink<u64>, inbox: Shared<Mutex<Vec<Update>>>) needs { Host, Wake } {
+priv fn keep_drafts(
+    folder: str
+    drafts: std.sync.Channel<DraftNote>
+    settled: std.sync.Sink<u64>
+    inbox: Shared<Mutex<Vec<Update>>>
+) needs { Host, Wake } {
     let place = std.path.join(folder, "drafts")
     while (try drafts.recv()) is .Ok(note) {
         match note {
-            .Load { ticket, scope } => if (try load_drafts(place, scope)) is .Ok(found) { post(inbox, .Drafts { ticket, drafts: found.clone() }) }
-            .Save { ticket, scope, window } => post(inbox, .Saved { ticket, ok: (try save_draft(place, scope, window)) is .Ok(_) })
+            .Load { ticket, scope } => {
+                if move (try load_drafts(place, scope)) is .Ok(found) { post(inbox, .Drafts { ticket, drafts: found }) }
+            }
+            .Save { ticket, scope, window } => {
+                let ok = (try save_draft(place, scope, window)) is .Ok(_)
+                post(inbox, .Saved { ticket, ok })
+            }
             .Settle => { let _ = settled.try_send(1) }
         }
     }
 }
 
-priv fn keep(setup: Setup, notes: std.sync.Channel<Note>, jobs: std.sync.Channel<Job>, door: std.sync.Semaphore, inbox: Shared<Mutex<Vec<Update>>>) needs { Host, Wake, std.tasks.Tasks } {
+priv fn keep(
+    setup: Setup
+    notes: std.sync.Channel<Note>
+    jobs: std.sync.Channel<Job>
+    door: std.sync.Semaphore
+    inbox: Shared<Mutex<Vec<Update>>>
+) needs { Host, Wake, std.tasks.Tasks } {
     let r = Reader { view: Workspace {}, shown: Shown {} }
     while asked_to_connect(notes, mut r.shown) {
         // What was asked for without a connection isn't sent later, when nobody expects it.
         turn_away(jobs, inbox)
         let ending = Ending.Moved
         while ending is .Moved {
-            r = Reader { view: Workspace { phase: .Connecting, ..r.view.clone() }, shown: r.shown.clone() }
+            r.restart()
             r.publish(inbox)
-            match try connection(setup, mut r, notes, jobs, door, inbox) {
+            match move (try connection(setup, mut r, notes, jobs, door, inbox)) {
                 .Ok(e) => ending = e
                 .Err(f) => {
                     ending = .Failed
                     r.view.phase = .Failed
-                    r.view.failure = .Some(f.clone())
+                    r.view.failure = .Some(f)
                 }
             }
         }
@@ -253,7 +277,14 @@ priv fn keep(setup: Setup, notes: std.sync.Channel<Note>, jobs: std.sync.Channel
     }
 }
 
-priv fn connection(setup: Setup, mut r: Reader, notes: std.sync.Channel<Note>, jobs: std.sync.Channel<Job>, door: std.sync.Semaphore, inbox: Shared<Mutex<Vec<Update>>>) -> Ending needs { Host, Wake, std.tasks.Tasks } fails { Failure } {
+priv fn connection(
+    setup: Setup
+    mut r: Reader
+    notes: std.sync.Channel<Note>
+    jobs: std.sync.Channel<Job>
+    door: std.sync.Semaphore
+    inbox: Shared<Mutex<Vec<Update>>>
+) -> Ending needs { Host, Wake, std.tasks.Tasks } fails { Failure } {
     let p = Profile.new(setup.profile)?
     let e = setup.enter(door)?
     let a = Api.connect(p, e, setup.generation, setup.files.clone())?
@@ -264,16 +295,19 @@ priv fn connection(setup: Setup, mut r: Reader, notes: std.sync.Channel<Note>, j
 }
 
 /// One connection: a task that listens, a task that writes in order, and the reader.
-priv fn session(a: Api, mut r: Reader, notes: std.sync.Channel<Note>, jobs: std.sync.Channel<Job>, inbox: Shared<Mutex<Vec<Update>>>) -> Ending needs { Host, Wake, std.tasks.Tasks } {
+priv fn session(
+    a: Api
+    mut r: Reader
+    notes: std.sync.Channel<Note>
+    jobs: std.sync.Channel<Job>
+    inbox: Shared<Mutex<Vec<Update>>>
+) -> Ending needs { Host, Wake, std.tasks.Tasks } {
     scope {
         let feed = fork { a.follow() { pulse => { let _ = notes.try_send(.Heard(pulse.clone())) } } }
         defer std.tasks.Task.cancel(move feed)
         let writer = fork { while (try jobs.recv()) is .Ok(job) { post(inbox, .Answer(a.perform(job))) } }
         defer std.tasks.Task.cancel(move writer)
-        r.run(a, notes) { view => {
-            view.generation += 1
-            post(inbox, .Snapshot(view.clone()))
-        } }
+        r.run(a, notes) { reader => reader.publish(inbox) }
     }
 }
 
@@ -292,7 +326,7 @@ priv fn turn_away(jobs: std.sync.Channel<Job>, inbox: Shared<Mutex<Vec<Update>>>
 priv fn asked_to_connect(notes: std.sync.Channel<Note>, mut shown: Shown) -> bool {
     while (try notes.recv()) is .Ok(note) {
         if note is .Connect { return true }
-        if note is .Opened(now) { shown = now.clone() }
+        if move note is .Opened(now) { shown = now }
     }
     false
 }

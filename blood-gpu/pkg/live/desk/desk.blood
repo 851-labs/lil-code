@@ -134,19 +134,25 @@ fn Desk.reopened(mut d: Desk) -> Vec<Errand> {
 }
 
 /// Takes in what the link reports.
-pub fn Desk.hear(mut d: Desk, update: Update) -> (Vec<Delivery>, Vec<Errand>) {
-    match update {
+pub fn Desk.hear(mut d: Desk, move update: Update) -> (Vec<Delivery>, Vec<Errand>) {
+    match move update {
         .Snapshot(workspace) => {
-            d.view = workspace.clone()
+            d.view = workspace
             d.edits.retain { e => !e.done }
             ([.Everyone], [])
         }
-        .Saved { ticket, ok } => (if d.answered(ticket) is .Some(w) { [.Act { window: w.window, action: .Saved { ok } }] } else { [] }, [])
-        .Drafts { ticket, drafts } => (if d.answered(ticket) is .Some(w) { [.Drafts { window: w.window, drafts: drafts.clone() }] } else { [] }, [])
+        .Saved { ticket, ok } => {
+            let .Some(w) = d.answered(ticket) else { return ([], []) }
+            ([.Act { window: w.window, action: .Saved { ok } }], [])
+        }
+        .Drafts { ticket, drafts } => {
+            let .Some(w) = d.answered(ticket) else { return ([], []) }
+            ([.Drafts { window: w.window, drafts }], [])
+        }
         .Answer(.Conversation { ticket, result }) => {
             let .Some(w) = d.answered(ticket) else { return ([], []) }
             let .Request(asked) = w.purpose else { return ([], []) }
-            ([.Act { window: w.window, action: .Reply { ticket: asked, result: result.clone() } }], [.Refresh])
+            ([.Act { window: w.window, action: .Reply { ticket: asked, result } }], [.Refresh])
         }
         .Setup { ticket, answer } => (d.arranged_setup(ticket, answer), [])
         .SignIn { ticket, end } => d.signed_in(ticket, end)

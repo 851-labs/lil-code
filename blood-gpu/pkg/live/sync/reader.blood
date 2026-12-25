@@ -34,18 +34,27 @@ struct Reader {
     retry: u64 = FIRST_RETRY_MS
 }
 
+/// Starts over for a new connection. What was read stays on screen until it is read again.
+fn Reader.restart(mut r: Reader) {
+    let view = std.mem.replace(mut r.view, Workspace {})
+    let shown = std.mem.replace(mut r.shown, Shown {})
+    r = Reader { view: Workspace { phase: .Connecting, ..view }, shown }
+}
+
 fn Reader.wants(r: Reader) -> bool { r.listening && !r.need.is_empty() }
 
 /// Gathers a note into the next read.
-fn Reader.take(mut r: Reader, note: Note, now: u64) -> Option<Ending> {
-    let idle = r.need.is_empty()
-    match note {
+fn Reader.take(mut r: Reader, move note: Note, now: u64) -> Option<Ending> {
+    // A person is waiting for the others. Hints can gather.
+    let hint = note is .Heard(_)
+    let due = if !hint { now } else if r.need.is_empty() { now + GATHER_MS } else { r.due }
+    match move note {
         .Heard(.Ready) => {
             r.listening = true
             r.need.everything = true
         }
         .Heard(.Changed(project)) => match project {
-            .Some(p) => { r.need.projects.push(p.clone()) }
+            .Some(p) => { r.need.projects.push(p) }
             .None => { r.need.everything = true }
         }
         .Heard(.Moved) => return .Some(.Moved)
@@ -56,23 +65,22 @@ fn Reader.take(mut r: Reader, note: Note, now: u64) -> Option<Ending> {
             return .None
         }
         .Opened(shown) => {
-            r.shown = shown.clone()
             for id in shown.threads { if !r.view.transcripts.contains(id) { r.need.threads.push(id.clone()) } }
             for id in shown.projects { if !r.view.branches.contains(id) { r.need.branches = true } }
+            r.shown = shown
         }
-        .Older(id) => { r.need.older.push(id.clone()) }
+        .Older(id) => { r.need.older.push(id) }
         .Connect if !r.listening && r.view.phase is .Retrying => return .Some(.Moved)
         .Refresh | .Connect => { r.need.everything = true }
     }
-    // A person is waiting for these. Hints can gather.
-    if note is .Heard(_) { if idle { r.due = now + GATHER_MS } } else { r.due = now }
+    r.due = due
     .None
 }
 
 /// Shows what was last read, marked as out of date.
-fn Reader.fell_behind(mut r: Reader, f: Failure) {
+fn Reader.fell_behind(mut r: Reader, move f: Failure) {
     r.view.phase = .Retrying
-    r.view.failure = .Some(f.clone())
+    r.view.failure = .Some(f)
 }
 
 /// Without access, nothing that was read before stays on screen.
@@ -80,9 +88,9 @@ fn Reader.deny(mut r: Reader) { r.view = Workspace { generation: r.view.generati
 
 /// Reads once. A failed read stays wanted and is tried again later.
 fn Reader.pass(mut r: Reader, a: Api) -> Option<Ending> needs { Host } {
-    match try r.view.read(a, r.shown, r.need) {
+    match move (try r.view.read(a, r.shown, r.need)) {
         .Ok(next) => {
-            r.view = next.clone()
+            r.view = next
             r.need = Need {}
             r.retry = FIRST_RETRY_MS
         }
@@ -99,30 +107,38 @@ fn Reader.pass(mut r: Reader, a: Api) -> Option<Ending> needs { Host } {
 fn clock_millis() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }
 
 /// Reads until the connection ends. `publish` gets every new snapshot.
-fn Reader.run(mut r: Reader, a: Api, notes: std.sync.Channel<Note>, publish: |mut Workspace| -> () from { publish }) -> Ending needs { Host } {
+fn Reader.run(
+    mut r: Reader
+    a: Api
+    notes: std.sync.Channel<Note>
+    publish: |mut Reader| -> () from { publish }
+) -> Ending needs { Host } {
     loop {
         while notes.try_recv() is .Ok(note) {
-            let ended = r.take(note, clock_millis())
-            if ended is .Some(e) { return e }
-            if note is .Heard(.Lost(_)) { publish(mut r.view) }
+            let lost = note is .Heard(.Lost(_))
+            if r.take(move note, clock_millis()) is .Some(e) { return e }
+            if lost { publish(mut r) }
         }
         let now = clock_millis()
         if r.wants() && r.due <= now {
             if r.pass(a) is .Some(e) { return e }
-            publish(mut r.view)
+            publish(mut r)
             continue
         }
         let next = if r.wants() { notes.recv_timeout((r.due - now) * 1_000_000) } else { waited(try notes.recv()) }
-        match next {
+        match move next {
             .Ok(note) => {
-                if r.take(note, clock_millis()) is .Some(e) { return e }
-                if note is .Heard(.Lost(_)) { publish(mut r.view) }
+                let lost = note is .Heard(.Lost(_))
+                if r.take(move note, clock_millis()) is .Some(e) { return e }
+                if lost { publish(mut r) }
             }
-            .Err(.Timeout) => ()
-            .Err(.Closed) => return .Closed
+            .Err(why) => if why is .Closed { return .Closed }
         }
     }
 }
-priv fn waited(r: Result<Note, std.sync.ChannelClosed>) -> Result<Note, std.sync.RecvTimeoutError> {
-    match r { .Ok(n) => .Ok(n.clone()), .Err(_) => .Err(.Closed) }
+priv fn waited(move r: Result<Note, std.sync.ChannelClosed>) -> Result<Note, std.sync.RecvTimeoutError> {
+    match move r {
+        .Ok(note) => .Ok(note)
+        .Err(_) => .Err(.Closed)
+    }
 }
