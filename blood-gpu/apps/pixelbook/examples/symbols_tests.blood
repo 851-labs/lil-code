@@ -1,0 +1,23 @@
+/// The Symbols page, driven with the events a person makes.
+namespace pixelbook
+
+test "every mark has four sizes, and its name can be selected" {
+    let d = Desk.make("symbols")
+    let small = d.scene.place_named("Codex, 13 points") ?? ui.Rect.zero()
+    let large = d.scene.place_named("Codex, 48 points") ?? ui.Rect.zero()
+    assert small.w > 0.0 && large.x > small.x && small.y == large.y
+    let name = d.scene.place_named("HarnessCodex") ?? ui.Rect.zero()
+    for _ in 0..2 { d.send(.Move { x: name.x + 20.0, y: name.y + 7.0 }); d.send(.Down { x: name.x + 20.0, y: name.y + 7.0 }); d.send(.Up { x: name.x + 20.0, y: name.y + 7.0 }) }
+    assert chosen_name(d, 0) == "HarnessCodex"
+    // Another one takes the keyboard, so this one lets go.
+    d.click("HarnessClaudeCode")
+    d.press(.Char { ch: 'a' }, COMMAND)
+    assert chosen_name(d, 0) == "" && chosen_name(d, 1) == "HarnessClaudeCode"
+}
+fn chosen_name(d: Desk, i: u64) -> str { match d.s.page.sections[0].live { .Symbols(s) => s.names[i].selected_text(), _ => "" } }
+
+test "the toolbar offers nine weights and starts at Regular" {
+    let s = pixelbook.examples.symbols.start(0)
+    let .Some(picker) = pixelbook.examples.symbols.example(s).picker else { assert false; return }
+    assert picker.options.len() == 9 && picker.options[picker.selected] == "Regular"
+}

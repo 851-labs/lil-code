@@ -1,4 +1,4 @@
-/// Symbols. See docs/STORIES.md for how a story is written.
+/// Symbols: the marks of the harnesses at four sizes, in the weight the toolbar has. Their names can be selected.
 namespace pixelbook.examples.symbols
 
 pub fn story() -> pixelbook.Story {
@@ -11,14 +11,68 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Nothing }
+pub enum Msg { Weight(u64), Name(u64, kit.panes.SourceMsg) }
 
-pub struct State { variant: u64 }
+pub struct State { weight: u64 = 3, names: Vec<kit.panes.SourceView> }
 
-pub fn start(variant: u64) -> State { State { variant } }
+pub fn start(variant: u64) -> State {
+    let names: Vec<kit.panes.SourceView> = []
+    for s in kit.HarnessSymbol.all() {
+        let name = s.resource()
+        names.push(kit.panes.SourceView { scrolls: false, pad: ui.Insets { left: 2.0, right: 2.0 }, ..kit.panes.SourceView.new(name, kit.panes.Source.label(name)) })
+    }
+    State { names: move names }
+}
 
-pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { min_w: 460.0 } }
+const WEIGHTS: [str; 9] = ["Ultralight", "Thin", "Light", "Regular", "Medium", "Semibold", "Bold", "Heavy", "Black"]
+const CODES: [u8; 9] = [ui.SYMBOL_ULTRALIGHT, ui.SYMBOL_THIN, ui.SYMBOL_LIGHT, ui.SYMBOL_REGULAR, ui.SYMBOL_MEDIUM, ui.SYMBOL_SEMIBOLD, ui.SYMBOL_BOLD, ui.SYMBOL_HEAVY, ui.SYMBOL_BLACK]
+const SIZES: [u64; 4] = [13, 20, 32, 48]
+const HEAD: f32 = 32.0
+const ROW: f32 = 78.0
+const NAME: f32 = 164.0
 
-pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) { pixelbook.not_built(p, area, mut v) }
+pub fn example(s: State) -> pixelbook.Example<Msg> {
+    let options: Vec<str> = []
+    let picks: Vec<Msg> = []
+    for i in 0..9u64 { options.push(WEIGHTS[i].clone()); picks.push(.Weight(i)) }
+    pixelbook.Example { min_w: 460.0, height: .Is(HEAD + ROW * s.names.len().to_f32()), picker: .Some(pixelbook.Picker { label: "Weight", options: move options, selected: s.weight, picks: move picks }) }
+}
 
-pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) { match move m { .Nothing => {} } }
+pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
+    // Leaves room for wide marks such as ACP at 48 points in Black.
+    let space = area.w - NAME
+    let column = std.f32.min(space / 4.0, (space - 88.0) / 3.0)
+    for k in 0..4u64 {
+        let x = NAME + k.to_f32() * column
+        pixelbook.label(mut v, "size $k", "${SIZES[k]} pt", x, 0.0, if k == 3 { area.w - x } else { column }, ui.Font.aligned(12.0, ui.FACE_REGULAR, .Center), p.secondary)
+    }
+    let marks = kit.HarnessSymbol.all()
+    for i in 0..marks.len() {
+        let mark = marks[i]
+        let top = HEAD + i.to_f32() * ROW
+        let title = mark.title()
+        // An AppKit separator lies half a point over its frame.
+        pixelbook.fill(mut v, "line $i", ui.Rect.new(0.0, top - 0.5, area.w, 1.0), p.separator)
+        pixelbook.label(mut v, "title $i", title, 2.0, top + 17.5, NAME - 4.0, ui.Font.sized(14.0, ui.FACE_SEMIBOLD), p.label)
+        pixelbook.put(mut v, "name $i", ui.Rect.new(0.0, top + 42.0, NAME, 18.0), ui.Style {}) { mut v =>
+            v.scope("own", |move m: kit.panes.SourceMsg| -> Msg { .Name(i, move m) }) { mut v => s.names[i].draw(p, mut v, NAME, 18.0) }
+        }
+        for k in 0..4u64 {
+            let x = NAME + k.to_f32() * column
+            let room = ui.Size { w: if k == 3 { area.w - x } else { column }, h: ROW }
+            pixelbook.put(mut v, "mark $i $k", ui.Rect.new(x, top, room.w, ROW), ui.Style {}) { mut v =>
+                kit.harness_mark(mut v, "image", "$title, ${SIZES[k]} points", mark, kit.Mark { points: SIZES[k].to_f32(), weight: CODES[s.weight], room: .Some(room) }, p.label)
+            }
+        }
+    }
+}
+
+pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
+    match move m {
+        .Weight(i) => s.weight = i
+        .Name(i, m) => {
+            c.scope(|move m: kit.panes.SourceMsg| -> Msg { .Name(i, move m) }) { mut c => s.names[i].on(m, mut c) }
+            if m is .Focus(false) { s.names[i].deselect() }
+        }
+    }
+}
