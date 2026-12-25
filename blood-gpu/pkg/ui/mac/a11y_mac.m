@@ -25,6 +25,17 @@ _Static_assert(sizeof(UiCursorRect) == 16, "UiCursorRect must have no padding");
 
 @class UiA11yStore;
 
+// macOS 26 has a role and a level attribute for headings. Before it, WebKit's form is the one that VoiceOver
+// steps through: the same role by name, with the level as the value. The access tests force it.
+static bool heading_has_level_attribute(void) {
+#ifdef UI_A11Y_TEST_OLD_HEADINGS
+    return false;
+#else
+    if (@available(macOS 26.0, *)) return true;
+    return false;
+#endif
+}
+
 static NSAccessibilityRole ns_role_for(uint8_t role) {
     switch (role) {
         case UI_A11Y_ROLE_GROUP:       return NSAccessibilityGroupRole;
@@ -32,10 +43,7 @@ static NSAccessibilityRole ns_role_for(uint8_t role) {
         case UI_A11Y_ROLE_SCROLL_VIEW: return NSAccessibilityScrollAreaRole;
         case UI_A11Y_ROLE_LIST:        return NSAccessibilityListRole;
         case UI_A11Y_ROLE_LIST_ITEM:   return NSAccessibilityRowRole;
-        case UI_A11Y_ROLE_HEADING:
-            // Before macOS 26 a heading is text that says it is one.
-            if (@available(macOS 26.0, *)) return NSAccessibilityHeadingRole;
-            return NSAccessibilityStaticTextRole;
+        case UI_A11Y_ROLE_HEADING:     return @"AXHeading";
         case UI_A11Y_ROLE_LABEL:       return NSAccessibilityStaticTextRole;
         case UI_A11Y_ROLE_BUTTON:      return NSAccessibilityButtonRole;
         case UI_A11Y_ROLE_TEXT_FIELD:  return NSAccessibilityTextFieldRole;
@@ -186,7 +194,7 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
 }
 
 // Avoid duplicate VoiceOver speech: buttons speak via accessibilityTitle, static text
-// (label/heading) speaks via accessibilityValue when valueText is empty, and matching
+// speaks via accessibilityValue when valueText is empty, and matching
 // labelText/valueText pairs are exposed only once.
 - (NSString *)accessibilityLabel {
     if (self.labelText.length == 0) return nil;
@@ -195,10 +203,7 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
     if (self.roleRaw == UI_A11Y_ROLE_BUTTON) return nil;
     // A switch speaks its label through accessibilityTitle and its state through the @0/@1 value.
     if (self.roleRaw == UI_A11Y_ROLE_SWITCH) return nil;
-    if ((self.roleRaw == UI_A11Y_ROLE_LABEL || self.roleRaw == UI_A11Y_ROLE_HEADING) &&
-        self.valueText.length == 0) {
-        return nil;
-    }
+    if (self.roleRaw == UI_A11Y_ROLE_LABEL && self.valueText.length == 0) return nil;
     if (self.valueText.length > 0 && [self.labelText isEqualToString:self.valueText]) return nil;
     return self.labelText;
 }
@@ -220,13 +225,13 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
 - (NSArray<NSAccessibilityAttributeName> *)accessibilityAttributeNames {
     NSArray *names = [super accessibilityAttributeNames];
     if (@available(macOS 26.0, *)) {
-        if (self.hasLevel) return [names arrayByAddingObject:NSAccessibilityHeadingLevelAttribute];
+        if (self.hasLevel && heading_has_level_attribute()) return [names arrayByAddingObject:NSAccessibilityHeadingLevelAttribute];
     }
     return names;
 }
 - (id)accessibilityAttributeValue:(NSAccessibilityAttributeName)name {
     if (@available(macOS 26.0, *)) {
-        if (self.hasLevel && [name isEqualToString:NSAccessibilityHeadingLevelAttribute]) return @(self.headingLevel);
+        if (self.hasLevel && heading_has_level_attribute() && [name isEqualToString:NSAccessibilityHeadingLevelAttribute]) return @(self.headingLevel);
     }
     return [super accessibilityAttributeValue:name];
 }
@@ -245,6 +250,7 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
 
 - (id)ownValue {
     if (self.labelIsChoice) return self.labelText;
+    if (self.roleRaw == UI_A11Y_ROLE_HEADING) return self.hasLevel && !heading_has_level_attribute() ? @(self.headingLevel) : nil;
     // A check box value is always an explicit NSNumber: 0 = off, 1 = on, 2 = mixed.
     if (self.roleRaw == UI_A11Y_ROLE_SWITCH || self.roleRaw == UI_A11Y_ROLE_CHECK_BOX) {
         if ((self.flagsRaw & UI_A11Y_FLAG_CHECKED) != 0u) return @1;
@@ -264,7 +270,7 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
     if (self.roleRaw == UI_A11Y_ROLE_RADIO || self.roleRaw == UI_A11Y_ROLE_DISCLOSURE) {
         return (self.flagsRaw & (UI_A11Y_FLAG_CHECKED | UI_A11Y_FLAG_SELECTED | UI_A11Y_FLAG_EXPANDED)) != 0u ? @1 : @0;
     }
-    if (self.roleRaw == UI_A11Y_ROLE_LABEL || self.roleRaw == UI_A11Y_ROLE_HEADING) {
+    if (self.roleRaw == UI_A11Y_ROLE_LABEL) {
         return self.labelText.length > 0 ? self.labelText : nil;
     }
     if ((self.flagsRaw & UI_A11Y_FLAG_CHECKED) != 0u) return @1;
@@ -921,12 +927,12 @@ bool ui_mac_a11y_update(
                     bool label_diff = ![el.labelText isEqualToString:next_label];
                     bool value_diff = ![el.valueText isEqualToString:next_value];
                     bool checked_diff = ((el.flagsRaw ^ n->flags) & UI_A11Y_FLAG_CHECKED) != 0u;
-                    if ((n->role == UI_A11Y_ROLE_BUTTON || n->role == UI_A11Y_ROLE_SWITCH) && label_diff) {
+                    if ((n->role == UI_A11Y_ROLE_BUTTON || n->role == UI_A11Y_ROLE_SWITCH ||
+                         n->role == UI_A11Y_ROLE_HEADING) && label_diff) {
                         if (!title_changed_els) title_changed_els = [NSMutableArray array];
                         [title_changed_els addObject:el];
                     }
-                    bool static_text_diff = (n->role == UI_A11Y_ROLE_LABEL || n->role == UI_A11Y_ROLE_HEADING) &&
-                                            label_diff && next_value.length == 0;
+                    bool static_text_diff = n->role == UI_A11Y_ROLE_LABEL && label_diff && next_value.length == 0;
                     if (value_diff || checked_diff || static_text_diff) {
                         if (!value_changed_els) value_changed_els = [NSMutableArray array];
                         [value_changed_els addObject:el];

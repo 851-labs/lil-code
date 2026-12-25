@@ -27,6 +27,11 @@ static UiA11yNode placed(UiA11yNode n, uint32_t pos, uint32_t count) {
     return n;
 }
 
+static UiA11yNode leveled(UiA11yNode n, uint16_t level) {
+    n.level = level;
+    return n;
+}
+
 static void say(NSMutableString *line, NSString *name, id value) {
     if (value) [line appendFormat:@" %@=%@", name, value];
 }
@@ -39,6 +44,14 @@ static void print_element(UiA11yElement *el) {
     say(line, @"label", el.accessibilityLabel);
     say(line, @"value", el.accessibilityValue);
     say(line, @"help", el.accessibilityHelp);
+    if (@available(macOS 26.0, *)) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        if ([el.accessibilityAttributeNames containsObject:NSAccessibilityHeadingLevelAttribute]) {
+            say(line, @"level", [el accessibilityAttributeValue:NSAccessibilityHeadingLevelAttribute]);
+        }
+#pragma clang diagnostic pop
+    }
     if ([el isAccessibilitySelectorAllowed:@selector(accessibilityIndex)]) say(line, @"index", @(el.accessibilityIndex));
     if ([el isAccessibilitySelectorAllowed:@selector(accessibilityRowCount)]) say(line, @"rows", @(el.accessibilityRowCount));
     puts(line.UTF8String);
@@ -53,6 +66,8 @@ int main(void) {
             placed(node(4, 3, UI_A11Y_ROLE_BUTTON, "Standard", "", UI_A11Y_FLAG_SELECTED), 2, 4),
             placed(node(5, 3, UI_A11Y_ROLE_BUTTON, "Fast", "", UI_A11Y_FLAG_CHECKED), 3, 4),
             placed(node(6, 3, UI_A11Y_ROLE_BUTTON, "Large\x1fSlower", "", UI_A11Y_FLAG_CHECKED), 4, 4),
+            leveled(node(7, 0, UI_A11Y_ROLE_HEADING, "Changes", "", 0), 2),
+            node(8, 0, UI_A11Y_ROLE_HEADING, "Today", "", 0),
         };
         UiMacA11y *a = ui_mac_a11y_create(NULL, NULL, NULL);
         if (!ui_mac_a11y_update(a, nodes, sizeof(nodes) / sizeof(nodes[0]), NULL, 0, words, used, 0, false)) return 1;

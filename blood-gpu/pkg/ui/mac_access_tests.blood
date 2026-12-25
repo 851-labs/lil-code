@@ -7,12 +7,17 @@ priv fn run(argv: Vec<str>) -> std.sys.Output needs { std.sys.Process } fails { 
     std.sys.Process.run_status(cmd)?
 }
 
-priv fn build_probe(bin: str) needs { std.sys.Process } fails { std.sys.IoError } {
+/// What the probe says when it is built with `define`.
+priv fn heard(bin: str, define: str) -> str needs { std.sys.Process } fails { std.sys.IoError } {
     let built = run([
         "xcrun", "clang", "-std=c23", "-fobjc-arc", "-mmacosx-version-min=15.0", "-Wall", "-Wextra", "-Werror",
-        "-Ipkg/ui/mac", "-Ipkg/ui", "pkg/ui/mac/access_probe_mac.m", "-framework", "Cocoa", "-o", bin.clone()
+        "-Ipkg/ui/mac", "-Ipkg/ui", define.clone(), "pkg/ui/mac/access_probe_mac.m", "-framework", "Cocoa",
+        "-o", bin.clone()
     ])?
     assert built.status is std.sys.Exit.Code { code: 0 }
+    let out = run([bin.clone()])?
+    assert out.status is std.sys.Exit.Code { code: 0 }
+    out.stdout
 }
 
 test "a row keeps its kind, and its place comes apart from it" {
@@ -20,14 +25,27 @@ test "a row keeps its kind, and its place comes apart from it" {
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         let td = std.r#test.TempDir.with_prefix("ui_mac_access")?
         defer std.r#test.TempDir.close_quiet(move td)
-        let bin: str = td.join("probe")?
-        build_probe(bin)?
-        let out = run([bin])?.stdout
+        let out = heard(td.join("probe")?, "-DUI_A11Y_TEST")?
         assert out.contains("1: AXList kind=list label=Threads rows=10\n")
         assert out.contains("2: AXRow sub=AXTableRow kind=table row label=Fix the map index=2\n")
         // A button has no index. Its value is free unless it is checked, then its help says the place.
         assert out.contains("4: AXButton kind=button title=Standard value=2 of 4\n")
         assert out.contains("5: AXButton kind=button title=Fast value=1 help=3 of 4\n")
         assert out.contains("6: AXButton kind=button title=Large value=1 help=Slower, 4 of 4\n")
+    }
+}
+
+test "a heading has its own kind and its level on every macOS" {
+    if std.os.target_os() != 1u8 { return }
+    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
+        let td = std.r#test.TempDir.with_prefix("ui_mac_access_heading")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        // Before macOS 26 the level is the value, as in WebKit.
+        let old = heard(td.join("old")?, "-DUI_A11Y_TEST_OLD_HEADINGS")?
+        assert old.contains("7: AXHeading kind=heading label=Changes value=2\n")
+        assert old.contains("8: AXHeading kind=heading label=Today\n")
+        let now = heard(td.join("now")?, "-DUI_A11Y_TEST")?
+        assert now.contains("7: AXHeading kind=heading label=Changes level=2\n")
+            || now.contains("7: AXHeading kind=heading label=Changes value=2\n")
     }
 }

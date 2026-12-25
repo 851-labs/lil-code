@@ -3001,8 +3001,8 @@ static bool verify_a11y_headless(void) {
             && [[roots[1] accessibilityValue] isEqualToString:@"Hello"]
             && [roots[1] accessibilityLabel] == nil
             && [roots[1] accessibilityTitle] == nil
-            && [[roots[2] accessibilityValue] isEqualToString:@"Title"]
-            && [roots[2] accessibilityLabel] == nil
+            && [[roots[2] accessibilityLabel] isEqualToString:@"Title"]
+            && [roots[2] accessibilityValue] == nil
             && [roots[2] accessibilityTitle] == nil;
 
         // 2. Single-node property update preserves its declaration slot (middle stays middle).
@@ -3015,7 +3015,7 @@ static bool verify_a11y_headless(void) {
             && [[roots[0] accessibilityTitle] isEqualToString:@"Flag"]
             && [[roots[1] accessibilityLabel] isEqualToString:@"Status"]
             && [[roots[1] accessibilityValue] isEqualToString:@"Online"]
-            && [[roots[2] accessibilityValue] isEqualToString:@"Title"];
+            && [[roots[2] accessibilityLabel] isEqualToString:@"Title"];
 
         // 3. Matching label == value speaks only once (for LABEL and BUTTON).
         UiA11yNode dup_speech[3] = {
@@ -3029,7 +3029,7 @@ static bool verify_a11y_headless(void) {
         ok = ok && roots.count == 4
             && [roots[0] accessibilityLabel] == nil && [[roots[0] accessibilityValue] isEqualToString:@"Same"]
             && [[roots[1] accessibilityTitle] isEqualToString:@"Flag"] && [roots[1] accessibilityValue] == nil
-            && [[roots[2] accessibilityValue] isEqualToString:@"Title"]
+            && [[roots[2] accessibilityLabel] isEqualToString:@"Title"]
             && [[roots[3] accessibilityLabel] isEqualToString:@"Row"] && [roots[3] accessibilityValue] == nil;
 
         // 4. Insert new node before existing node in same batch anchors it before that node.
@@ -3040,8 +3040,8 @@ static bool verify_a11y_headless(void) {
         ok = ok && ui_mac_a11y_update(ax, ins_before, 2u, NULL, 0u, tb, tl, 0uLL, false);
         roots = (__bridge NSArray *)ui_mac_a11y_root_children(ax);
         ok = ok && roots.count == 5
-            && [[roots[2] accessibilityValue] isEqualToString:@"Hello"]
-            && [[roots[3] accessibilityValue] isEqualToString:@"Title"];
+            && [[roots[2] accessibilityLabel] isEqualToString:@"Hello"]
+            && [[roots[3] accessibilityLabel] isEqualToString:@"Title"];
 
         // 5. Focus guard: live focus returns element; unknown/removed focus clears to NULL.
         ok = ok && ui_mac_a11y_focused_element(ax) != NULL;
