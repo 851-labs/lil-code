@@ -22,6 +22,8 @@ pub struct Combo {
     max_w: f32 = 300.0
     /// The bar over the window's content.
     top: f32 = TOOLBAR_HEIGHT
+    /// The second shadow of a combo box's menu.
+    shadow: bool = true
 }
 
 pub struct ComboButton {
@@ -142,7 +144,7 @@ pub fn combo_menu<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, s: ComboBox, me
     let id = popper_id(v, key)
     let on = id.child("menu")
     let list = kit.scroll.content(on.child("list place").child("list"))
-    let pop = Popper { at: o.at, glass: o.glass, radius: MENU_RADIUS, shadow: true, top: o.top, focus: on.child("head").child("field") }
+    let pop = Popper { at: o.at, glass: o.glass, radius: MENU_RADIUS, shadow: o.shadow, top: o.top, focus: on.child("head").child("field") }
     let a = pop_at(mut v, s.pop, pop) { room => combo_fit(size, room) }
     let g = pop_open(mut v, key, s.pop, a, pop, p)
     if a.at is .Some(r) { combo_contents(mut v, s.list, menu, look, r.w, r.h, p, send) }
