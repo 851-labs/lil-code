@@ -50,10 +50,6 @@ void  blood_mac_set_post_pass(uint64_t host, UiMetalPostPassFn fn, void *ctx);
 #define UI_MAX_MATERIALS      8u
 uint32_t blood_mac_register_material(uint64_t host, uint32_t slot, const char *msl_src, uint64_t msl_len, const char *fn_name, uint64_t fn_len);
 
-// A letter of the focused text area: its place in the text in UTF-16 units, and where its left edge
-// and line are from the caret, in points. The layout of ui.engine.TextSpot.
-typedef struct UiTextSpot { uint32_t at; float x; float y; } UiTextSpot;
-
 #ifdef __OBJC__
 // What accessibility needs from the view that takes the text (shell_mac.m).
 @protocol UiTextGeometry

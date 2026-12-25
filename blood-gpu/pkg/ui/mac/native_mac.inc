@@ -7,15 +7,6 @@
 // which corners are round. What belongs on glass is drawn in the overlay Metal layer, above every pane.
 enum { UI_PANE_SIDEBAR = 1u, UI_PANE_INSPECTOR = 2u, UI_PANE_GLASS = 3u, UI_PANE_GLASS_CLEAR = 4u, UI_PANE_MATERIAL = 5u };
 
-typedef struct NativePane {
-    uint32_t slot;
-    uint32_t tint;       // 0xRRGGBBAA in sRGB; no tint at alpha 0
-    float x, y, w, h;
-    float radius, alpha;
-    float clip_x, clip_y, clip_w, clip_h;  // no clip when all are 0
-} NativePane;
-_Static_assert(sizeof(NativePane) == 48, "NativePane matches ui.engine.PaneInst");
-
 // Glass closer than this flows together inside one group, in points.
 static const CGFloat UI_GLASS_MERGE = 20.0;
 // Glass kept hidden for the next panel, so one that opens again costs no new view. Glass that was

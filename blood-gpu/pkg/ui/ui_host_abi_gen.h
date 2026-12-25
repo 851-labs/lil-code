@@ -101,9 +101,51 @@ _Static_assert(offsetof(ImeCursor, sel_end) == 20, "ImeCursor.sel_end: offset");
 _Static_assert(offsetof(ImeCursor, active) == 24, "ImeCursor.active: offset");
 _Static_assert(offsetof(ImeCursor, pad) == 28, "ImeCursor.pad: offset");
 
+typedef struct PaneInst {
+    uint32_t slot;
+    uint32_t tint;
+    float x;
+    float y;
+    float w;
+    float h;
+    float radius;
+    float alpha;
+    float clip_x;
+    float clip_y;
+    float clip_w;
+    float clip_h;
+} PaneInst;
+_Static_assert(sizeof(PaneInst) == 48, "PaneInst: size");
+_Static_assert(_Alignof(PaneInst) == 4, "PaneInst: align");
+_Static_assert(offsetof(PaneInst, slot) == 0, "PaneInst.slot: offset");
+_Static_assert(offsetof(PaneInst, tint) == 4, "PaneInst.tint: offset");
+_Static_assert(offsetof(PaneInst, x) == 8, "PaneInst.x: offset");
+_Static_assert(offsetof(PaneInst, y) == 12, "PaneInst.y: offset");
+_Static_assert(offsetof(PaneInst, w) == 16, "PaneInst.w: offset");
+_Static_assert(offsetof(PaneInst, h) == 20, "PaneInst.h: offset");
+_Static_assert(offsetof(PaneInst, radius) == 24, "PaneInst.radius: offset");
+_Static_assert(offsetof(PaneInst, alpha) == 28, "PaneInst.alpha: offset");
+_Static_assert(offsetof(PaneInst, clip_x) == 32, "PaneInst.clip_x: offset");
+_Static_assert(offsetof(PaneInst, clip_y) == 36, "PaneInst.clip_y: offset");
+_Static_assert(offsetof(PaneInst, clip_w) == 40, "PaneInst.clip_w: offset");
+_Static_assert(offsetof(PaneInst, clip_h) == 44, "PaneInst.clip_h: offset");
+
+typedef struct TextSpot {
+    uint32_t at;
+    float x;
+    float y;
+} TextSpot;
+_Static_assert(sizeof(TextSpot) == 12, "TextSpot: size");
+_Static_assert(_Alignof(TextSpot) == 4, "TextSpot: align");
+_Static_assert(offsetof(TextSpot, at) == 0, "TextSpot.at: offset");
+_Static_assert(offsetof(TextSpot, x) == 4, "TextSpot.x: offset");
+_Static_assert(offsetof(TextSpot, y) == 8, "TextSpot.y: offset");
+
 typedef DisplayMetrics UiDisplayMetrics;
 typedef A11yNode UiA11yNode;
 typedef ImeCursor UiImeCursor;
+typedef PaneInst NativePane;
+typedef TextSpot UiTextSpot;
 
 // Synchronous modal/live-resize callback invoked on the UI thread while blood_ui_poll_live
 // is inside an OS modal tracking loop, or when draining EV_RESIZE on a custom headless shell.
@@ -142,6 +184,17 @@ extern float blood_ui_measure_text(uint64_t host, const uint8_t *text_ptr, uint6
 extern uint64_t blood_ui_font_metrics(uint64_t host, float size_pt, uint64_t face, float *out_ptr, uint64_t out_len);
 extern uint64_t blood_ui_image(uint64_t host, uint64_t id, const uint8_t *rgba_ptr, uint64_t rgba_len, uint64_t w, uint64_t h);
 extern uint64_t blood_ui_image_release(uint64_t host, uint64_t id);
+extern uint64_t blood_ui_place_panes(uint64_t host, const PaneInst *panes_ptr, uint64_t panes_len);
+extern uint64_t blood_ui_look(uint64_t host, float *colors_ptr, uint64_t colors_len);
+extern uint64_t blood_ui_set_appearance(uint64_t host, uint64_t mode);
+extern uint64_t blood_ui_popup_menu(uint64_t host, uint64_t token, uint64_t style, float x, float y, float w, float h, const uint8_t *menu_ptr, uint64_t menu_len);
+extern uint64_t blood_ui_pick_menu_item(uint64_t host, uint64_t id);
+extern uint64_t blood_ui_ask(uint64_t host, uint64_t kind, uint64_t token, const uint8_t *wire_ptr, uint64_t wire_len);
+extern uint64_t blood_ui_answers(uint64_t host, uint64_t token, uint8_t *out_ptr, uint64_t out_len);
+extern uint64_t blood_ui_parcels(uint64_t host, uint64_t from, uint8_t *out_ptr, uint64_t out_len);
+extern uint64_t blood_ui_answer_drop(uint64_t host, uint64_t takes);
+extern uint64_t blood_ui_send_parcel(uint64_t host, float x, float y, float w, float h, float radius, const uint8_t *parcel_ptr, uint64_t parcel_len);
+extern uint64_t blood_ui_release_parcel(uint64_t id);
 extern uint64_t blood_ui_screenshot(uint64_t host, const uint8_t *path_ptr, uint64_t path_len);
 extern uint64_t blood_ui_read_pixels(uint64_t host, uint8_t *dst_ptr, uint64_t dst_len);
 extern uint64_t blood_ui_display_at_pointer(uint64_t host, DisplayMetrics *out_ptr, uint64_t out_len);
@@ -168,6 +221,7 @@ extern uint64_t blood_ui_shader_reload_status(uint64_t host, uint8_t *msg_out_pt
 extern uint64_t blood_ui_a11y_update(uint64_t host, const A11yNode *nodes_ptr, uint64_t nodes_len, const uint64_t *removed_ptr, uint64_t removed_len, const uint8_t *text_bytes_ptr, uint64_t text_bytes_len, uint64_t focus_id, uint64_t focus_changed);
 extern uint64_t blood_ui_a11y_announce(uint64_t host, const uint8_t *text_ptr, uint64_t text_len, uint64_t polite);
 extern uint64_t blood_ui_set_ime_cursor(uint64_t host, const ImeCursor *cursor_ptr, uint64_t cursor_len);
+extern uint64_t blood_ui_set_text_spots(uint64_t host, const TextSpot *spots_ptr, uint64_t spots_len);
 extern uint64_t blood_ui_ime_preedit(uint64_t host, uint8_t *out_ptr, uint64_t out_len);
 extern uint64_t blood_ui_ime_commit(uint64_t host, uint8_t *out_ptr, uint64_t out_len);
 extern uint64_t blood_ui_watch_fd(uint64_t host, int32_t fd, uint32_t event_kind);

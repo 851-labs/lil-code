@@ -2921,7 +2921,7 @@ uint64_t blood_ui_set_visible(uint64_t host, uint64_t visible) {
             [s->window orderFrontRegardless];
         } else if (s->is_panel && !s->activating) {
             [s->window orderFrontRegardless];
-            [s->window makeKeyWindow];
+            if (!getenv("MISO_BACKGROUND")) [s->window makeKeyWindow];
         } else if (getenv("MISO_BACKGROUND")) {
             // For captures: behind every other window, without taking the keyboard.
             // Without the opening zoom, which a picture could catch halfway.

@@ -2,7 +2,7 @@
 /// `Window.present` places them in the transaction that shows the frame, so they move together.
 namespace ui.engine
 
-/// One pane as the host takes it; the layout of `NativePane` in `mac/native_mac.inc`.
+/// One pane as the host takes it; `NativePane` in C.
 @repr(C, nopad) @derive(abi.C, Copy, Eq)
 pub struct PaneInst {
     slot: u32

@@ -15,7 +15,7 @@ namespace ui.engine
 }
 
 /// A letter on screen: its place in the text in UTF-16 units, and where its left edge and its line
-/// are from the caret. The layout of `UiTextSpot` in `mac/ui_abi.h`.
+/// are from the caret. `UiTextSpot` in C.
 @repr(C, nopad) @derive(abi.C, Copy, Eq)
 pub struct TextSpot { at: u32, x: f32, y: f32 }
 

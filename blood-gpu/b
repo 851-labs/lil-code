@@ -42,5 +42,10 @@ check)
     sh "$root/pkg/ui/mac/build-metallib.sh" --check
     exec "$blood" "$@"
     ;;
+test)
+    # Some tests start small Mac programs. They stay behind every window too.
+    export MISO_BACKGROUND=1
+    exec "$blood" "$@"
+    ;;
 *) exec "$blood" "$@" ;;
 esac

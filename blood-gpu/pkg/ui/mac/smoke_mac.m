@@ -385,7 +385,7 @@ static bool verify_shader_startup(void) {
     // Replaying the last submission with the source-compiled shader must match
     // the embedded library. Then an actual edit must change the replay.
     ok = ok && ui_metal_reload_shaders_from_source(m, ui_shaders_msl, sizeof(ui_shaders_msl) - 1, diag, sizeof(diag)) &&
-        ui_metal_test_pipeline_count(m) == 9 &&
+        ui_metal_test_pipeline_count(m) == 10 &&
         ui_metal_read_pixels(m, &after[0][0][0], sizeof(after)) == sizeof(after) &&
         memcmp(before, after, sizeof(before)) == 0;
     NSString *green = [NSString stringWithFormat:@"#define quad_fs old_quad_fs\n%s\n#undef quad_fs\n"
@@ -440,7 +440,7 @@ static bool verify_shader_fixes(void) {
         bool aa_hair = px[52][20][3] == 255;
         bool b_edge = px[30][60][3] == 255 && px[30][60][2] == 0 && px[30][60][0] == 255;
         // (62.5, 13.5) is d = hypot(7.5, 6.5) - 10 = -0.0753 -> fill_cov = 0.5753 -> alpha ~147, R == 0.
-        bool b_fringe = px[13][62][2] == 0 && px[13][62][0] > 180 && px[13][62][3] >= 140 && px[13][62][3] <= 155;
+        bool b_fringe = px[13][62][2] == 0 && px[13][62][0] >= 140 && px[13][62][0] <= 155 && px[13][62][3] >= 140 && px[13][62][3] <= 155;
         if (!(aa_edge && aa_hair && b_edge && b_fringe)) {
             printf("shader_fixes aa/border fail: edge_a=%u hair_a=%u b_edge=(%u,%u,%u,%u) b_fringe=(%u,%u,%u,%u)\n",
                 px[30][10][3], px[52][20][3],
@@ -1352,20 +1352,24 @@ static bool verify_color_emoji(void) {
          ui_metal_render(m, NULL, 0, &tr, 1, (const uint8_t *)s, slen, NULL, 0, NULL, 0, false, 0) > 0 &&
          ui_metal_test_glyph_uploads(m) == up1;
 
-    // 3. Recolor the run to orange (#ff8800) and green (#00dc40): 0 new uploads, ASCII changes hue, emoji stay intact.
+    // 3. Recolor the run to orange (#ff8800) and green (#00dc40): ASCII changes hue, emoji stay intact.
+    // Text has a weight for each step of its color, so a new step draws its ten letters again, never the emoji.
+    const uint64_t letters = 10u;
     tr.rgba[0] = 255u; tr.rgba[1] = 136u; tr.rgba[2] = 0u; tr.rgba[3] = 255u;
     ok = ok &&
          ui_metal_render(m, NULL, 0, &tr, 1, (const uint8_t *)s, slen, NULL, 0, NULL, 0, false, 0) > 0 &&
          ui_metal_read_pixels(m, px_orange, N) == N &&
-         ui_metal_test_glyph_uploads(m) == up1;
+         ui_metal_test_glyph_uploads(m) - up1 <= letters;
+    up1 = ui_metal_test_glyph_uploads(m);
 
     tr.rgba[0] = 0u; tr.rgba[1] = 220u; tr.rgba[2] = 64u; tr.rgba[3] = 255u;
     ok = ok &&
          ui_metal_render(m, NULL, 0, &tr, 1, (const uint8_t *)s, slen, NULL, 0, NULL, 0, false, 0) > 0 &&
          ui_metal_read_pixels(m, px_green, N) == N &&
-         ui_metal_test_glyph_uploads(m) == up1;
+         ui_metal_test_glyph_uploads(m) - up1 <= letters;
+    up1 = ui_metal_test_glyph_uploads(m);
 
-    // 4. Half-opacity run (rgba[3] = 128): 0 new uploads, scales emoji alpha linearly.
+    // 4. Half-opacity orange run (rgba[3] = 128): 0 new uploads, scales emoji alpha linearly.
     tr.rgba[0] = 255u; tr.rgba[1] = 136u; tr.rgba[2] = 0u; tr.rgba[3] = 128u;
     ok = ok &&
          ui_metal_render(m, NULL, 0, &tr, 1, (const uint8_t *)s, slen, NULL, 0, NULL, 0, false, 0) > 0 &&
@@ -2903,18 +2907,20 @@ static bool ax_parent_chain_acyclic(id el, int max_steps) {
 
 // Removing a row must preserve the identity and order of the other rows, even
 // when its parent disappears for one partial update and then arrives late.
+// The groups have names, or they would only lay things out and not be in the tree.
 static bool verify_a11y_row_updates(void) {
     UiMacA11y *ax = ui_mac_a11y_create(NULL, NULL, NULL);
     if (!ax) return false;
     UiA11yNode tree[] = {
-        {.id = 1, .role = UI_A11Y_ROLE_GROUP},
+        {.id = 1, .role = UI_A11Y_ROLE_GROUP, .label_len = 3},
         {.id = 2, .parent = 1, .role = UI_A11Y_ROLE_LIST},
         {.id = 3, .parent = 2, .role = UI_A11Y_ROLE_LIST_ITEM},
         {.id = 4, .parent = 2, .role = UI_A11Y_ROLE_LIST_ITEM, .flags = UI_A11Y_FLAG_SELECTED},
         {.id = 5, .parent = 1, .role = UI_A11Y_ROLE_BUTTON},
-        {.id = 6, .role = UI_A11Y_ROLE_GROUP}
+        {.id = 6, .role = UI_A11Y_ROLE_GROUP, .label_len = 3}
     };
-    bool ok = ui_mac_a11y_update(ax, tree, 6, NULL, 0, NULL, 0, 4, true);
+    const uint8_t *name = (const uint8_t *)"Box";
+    bool ok = ui_mac_a11y_update(ax, tree, 6, NULL, 0, name, 3, 4, true);
     NSArray *roots = (__bridge NSArray *)ui_mac_a11y_root_children(ax);
     NSAccessibilityElement *group = roots.firstObject;
     NSArray *children = group.accessibilityChildren;
@@ -2948,13 +2954,13 @@ static bool verify_a11y_row_updates(void) {
 
     // A complete reordered declaration restores preorder. No duplicate after fallback.
     UiA11yNode full[] = {tree[0], tree[1], tree[3], next[0], tree[4]};
-    ok = ok && ui_mac_a11y_update(ax, full, 5, NULL, 0, NULL, 0, 0, false) &&
+    ok = ok && ui_mac_a11y_update(ax, full, 5, NULL, 0, name, 3, 0, false) &&
         group.accessibilityChildren.count == 2 && group.accessibilityChildren.firstObject == late &&
         late.accessibilityChildren.count == 2 && late.accessibilityChildren.firstObject == focused;
     // Replace the focused object with a new generation of the same id.
     uint64_t old = 4;
     ok = ok && [focused isAccessibilitySelected] && [focused isAccessibilityFocused] &&
-        ui_mac_a11y_update(ax, full, 5, &old, 1, NULL, 0, 4, true);
+        ui_mac_a11y_update(ax, full, 5, &old, 1, name, 3, 4, true);
     NSAccessibilityElement *replacement = (__bridge id)ui_mac_a11y_focused_element(ax);
     ok = ok && replacement && replacement != focused && [replacement isAccessibilityFocused] &&
         ![focused isAccessibilitySelected] && ![focused isAccessibilityFocused] &&
@@ -3062,16 +3068,17 @@ static bool verify_a11y_headless(void) {
         // 7. Parent cycles (2-node, 3-node + lasso, self-loop) clear parentId so accessibilityParent terminates.
         UiMacA11y *cax = ui_mac_a11y_create(NULL, NULL, NULL);
         if (!cax) return false;
+        // They have names: a group without one only lays things out, and isn't in the tree.
         UiA11yNode cyc[7] = {
-            make_ax_node(3uLL, 5uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 0u, 0u, 0u, 0u, 0u),
-            make_ax_node(5uLL, 3uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 0u, 0u, 0u, 0u, 0u),
-            make_ax_node(40uLL, 10uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 0u, 0u, 0u, 0u, 0u),
-            make_ax_node(10uLL, 20uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 0u, 0u, 0u, 0u, 0u),
-            make_ax_node(20uLL, 30uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 0u, 0u, 0u, 0u, 0u),
-            make_ax_node(30uLL, 10uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 0u, 0u, 0u, 0u, 0u),
-            make_ax_node(7uLL, 7uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 0u, 0u, 0u, 0u, 0u),
+            make_ax_node(3uLL, 5uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 4u, 0u, 0u, 0u, 0u),
+            make_ax_node(5uLL, 3uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 4u, 0u, 0u, 0u, 0u),
+            make_ax_node(40uLL, 10uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 4u, 0u, 0u, 0u, 0u),
+            make_ax_node(10uLL, 20uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 4u, 0u, 0u, 0u, 0u),
+            make_ax_node(20uLL, 30uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 4u, 0u, 0u, 0u, 0u),
+            make_ax_node(30uLL, 10uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 4u, 0u, 0u, 0u, 0u),
+            make_ax_node(7uLL, 7uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 4u, 0u, 0u, 0u, 0u),
         };
-        ok = ok && ui_mac_a11y_update(cax, cyc, 7u, NULL, 0u, NULL, 0u, 0uLL, false);
+        ok = ok && ui_mac_a11y_update(cax, cyc, 7u, NULL, 0u, tb, tl, 0uLL, false);
         NSArray<NSAccessibilityElement *> *croots = (__bridge NSArray *)ui_mac_a11y_root_children(cax);
         // 3 disjoint cyclic components -> exactly 3 roots; traverse entire tree and verify parent chains end at nil.
         ok = ok && croots.count == 3;
@@ -3616,6 +3623,7 @@ static bool verify_scroll_phase_encoding(void) {
 @interface SmokeFakeCursorWindow : NSObject
 @property (nonatomic, assign) uint32_t invalidations;
 @property (nonatomic, unsafe_unretained) id lastView;
+@property (nonatomic, getter=isMovable) BOOL movable;
 - (void)invalidateCursorRectsForView:(NSView *)view;
 @end
 
@@ -4478,24 +4486,13 @@ static bool shifted_text(uint64_t h, const char *png, float y, float dx, float d
     return blood_ui_screenshot(h, (const uint8_t *)png, strlen(png)) == 1 && load_png(png, out);
 }
 
-static double undo_white_text_cov(double b) {
-    if (b <= 0.002) return 0.0;
-    const double bg_srgb = 0.06;
-    const double bg_lin = 0.004776953480693729;
-    double l = bg_lin + b * (1.0 - bg_lin);
-    double s = (l <= 0.0031308) ? (12.92 * l) : (1.055 * pow(l, 1.0 / 2.4) - 0.055);
-    double a = (s - bg_srgb) / (1.0 - bg_srgb);
-    return a > 1.0 ? 1.0 : (a > 0.0 ? a : 0.0);
-}
-
 // Where the frame's text is: the centre of its coverage, in pixels, and how much there is. On a
-// frame with nothing else in it a pixel's alpha is its glyph coverage after glyph_fs's sRGB-blend
-// inverse transfer; undone, it is the coverage a glyph moved between pixels shares out linearly,
-// so the centre moves by exactly the distance the glyph did.
+// frame with nothing else in it a pixel's alpha is its glyph coverage. A glyph moved between pixels
+// shares that out linearly, so the centre moves by exactly the distance the glyph did.
 static double ink_centre(const Png *p, double *cx, double *cy) {
     double sum = 0, sx = 0, sy = 0;
     for (size_t y = 0; y < p->h; y++) for (size_t x = 0; x < p->w; x++) {
-        double cov = undo_white_text_cov(p->px[(y * p->w + x) * 4 + 3] / 255.0);
+        double cov = p->px[(y * p->w + x) * 4 + 3] / 255.0;
         sum += cov; sx += cov * ((double)x + 0.5); sy += cov * ((double)y + 0.5);
     }
     *cx = sum > 0 ? sx / sum : 0;
@@ -4760,12 +4757,14 @@ int main(int argc, char **argv) {
     uint64_t fm_bad_n = blood_ui_font_metrics(host, NAN, 0, fm_bad, 4)
                       + blood_ui_font_metrics(host, 0.0f, 0, fm_bad, 4)
                       + blood_ui_font_metrics(host, 13.0f, 0, fm_bad, 3);
+    // Ascent and descent are whole points, as in AppKit, so twice the size is only about twice as high.
     bool metrics_ok = fm13_n == 4 && fm26_n == 4 && fm_bad_n == 0 &&
         fm256_n == 4 && fm256[0] == fm13[0] &&
         fm13[0] > 0 && fm13[1] > 0 && fm13[3] < fm13[0] &&
         fm26[0] > 0 && fm26[1] > 0 && fm26[3] < fm26[0] &&
-        fabsf(fm26[0] / fm13[0] - 2.0f) <= 0.2f &&
-        fabsf(fm26[1] / fm13[1] - 2.0f) <= 0.2f &&
+        fm13[0] == roundf(fm13[0]) && fm13[1] == roundf(fm13[1]) &&
+        fabsf(fm26[0] - 2.0f * fm13[0]) <= 1.5f &&
+        fabsf(fm26[1] - 2.0f * fm13[1]) <= 1.5f &&
         fabsf(fm26[3] / fm13[3] - 2.0f) <= 0.2f;
 #ifdef UI_METAL_TEST
     bool exact_size_ok = verify_exact_size();

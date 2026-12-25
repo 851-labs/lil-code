@@ -317,13 +317,23 @@ enum { kServicesTag = -17 };
 
 static NSMenuItem *standard_item(uint32_t command) {
     static const struct { const char *title, *action, *key; bool shift, option, control, names_app; } all[] = {
-        { "Undo", "undo:", "z" }, { "Redo", "redo:", "z", .shift = true }, { "Cut", "cut:", "x" }, { "Copy", "copy:", "c" },
-        { "Paste", "paste:", "v" }, { "Select All", "selectAll:", "a" },
-        { "Hide ", "hide:", "h", .names_app = true }, { "Hide Others", "hideOtherApplications:", "h", .option = true },
-        { "Show All", "unhideAllApplications:", "" }, { "Quit ", "cmdQuit:", "q", .names_app = true },
-        { "Close Window", "performClose:", "w" }, { "Minimize", "performMiniaturize:", "m" }, { "Zoom", "performZoom:", "" },
-        { "Enter Full Screen", "toggleFullScreen:", "f", .control = true }, { "Bring All to Front", "arrangeInFront:", "" },
-        { "About ", "orderFrontStandardAboutPanel:", "", .names_app = true }, { "Services", "submenuAction:", "" },
+        { "Undo", "undo:", "z", .shift = false },
+        { "Redo", "redo:", "z", .shift = true },
+        { "Cut", "cut:", "x", .shift = false },
+        { "Copy", "copy:", "c", .shift = false },
+        { "Paste", "paste:", "v", .shift = false },
+        { "Select All", "selectAll:", "a", .shift = false },
+        { "Hide ", "hide:", "h", .names_app = true },
+        { "Hide Others", "hideOtherApplications:", "h", .option = true },
+        { "Show All", "unhideAllApplications:", "", .shift = false },
+        { "Quit ", "cmdQuit:", "q", .names_app = true },
+        { "Close Window", "performClose:", "w", .shift = false },
+        { "Minimize", "performMiniaturize:", "m", .shift = false },
+        { "Zoom", "performZoom:", "", .shift = false },
+        { "Enter Full Screen", "toggleFullScreen:", "f", .control = true },
+        { "Bring All to Front", "arrangeInFront:", "", .shift = false },
+        { "About ", "orderFrontStandardAboutPanel:", "", .names_app = true },
+        { "Services", "submenuAction:", "", .shift = false },
     };
     if (command == 0 || command > sizeof all / sizeof *all) return nil;
     typeof(all[0]) row = all[command - 1];
