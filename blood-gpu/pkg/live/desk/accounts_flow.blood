@@ -92,7 +92,9 @@ pub fn Desk.panel_work(mut d: Desk, ticket: u64, effect: model.SetupEffect) -> (
 pub fn Desk.panel_key(mut d: Desk, move key: str) -> (Vec<PanelOrder>, Vec<Errand>) {
     let .Some(flow) = d.accounts.clone() else { return ([], []) }
     if key.is_empty() { return ([], [d.arrange_for_panel(.LoadKeys { provider: flow.about, tools: flow.tools })]) }
-    let job = live.accounts.SetupJob.SaveKey { provider: flow.about, tools: flow.tools, name: flow.key_name, key: move key }
+    let job = live.accounts.SetupJob.SaveKey {
+        provider: flow.about, tools: flow.tools, name: flow.key_name, key: move key
+    }
     ([.Act(.Busy("Saving the account on the local server…"))], [d.arrange_for_panel(move job)])
 }
 /// The person confirmed the offer. The next server starts with the programs in the form.
@@ -121,7 +123,9 @@ fn Desk.panel_answer(mut d: Desk, ticket: u64, answer: live.accounts.SetupAnswer
     match answer {
         .Survey { tools, choice, readable } => {
             let form = model.AccountSetup.new(tools, choice)
-            if flow.provider is .Some(provider) { let _ = form.perform(if flow.api && provider is .Codex { .ApiBilling } else { .Provider(provider) }) }
+            if flow.provider is .Some(provider) {
+                let _ = form.perform(if flow.api && provider is .Codex { .ApiBilling } else { .Provider(provider) })
+            }
             [.Open { setup: form, error: if readable { "" } else { "Review the account before reconnecting." } }]
         }
         .Found { provider, path } => [.Found { ticket: flow.form, provider, path: path.clone() }]
@@ -137,7 +141,13 @@ fn Desk.panel_answer(mut d: Desk, ticket: u64, answer: live.accounts.SetupAnswer
         .Stopped => [.Stopped]
         .Failed { failure, stop } => {
             d.accounts = .Some(AccountsFlow { stop: stop.clone(), ..flow })
-            [if stop.is_empty() { panel_failure(failure) } else { PanelOrder.OfferStop { message: failure.setup_message() } }]
+            [
+                if stop.is_empty() {
+                    panel_failure(failure)
+                } else {
+                    PanelOrder.OfferStop { message: failure.setup_message() }
+                }
+            ]
         }
         .Project(_) | .Remembered => []
     }
@@ -145,8 +155,12 @@ fn Desk.panel_answer(mut d: Desk, ticket: u64, answer: live.accounts.SetupAnswer
 priv fn panel_failure(f: live.service.Failure) -> PanelOrder {
     match f {
         .Setup(.SignInRequired(provider)) => .Act(.SignInRequired(provider))
-        .Setup(.MissingTool(provider)) => .Error(model.SetupError { message: f.message(), missing_tool: .Some(provider) })
-        .Setup(.OldServer) | .Service(.Configuration) => .Error(model.SetupError { message: "Miso can’t verify this server for an idle stop. Ask its owner to stop it, then retry." })
+        .Setup(.MissingTool(provider)) => .Error(model.SetupError {
+            message: f.message(), missing_tool: .Some(provider)
+        })
+        .Setup(.OldServer) | .Service(.Configuration) => .Error(model.SetupError {
+            message: "Miso can’t verify this server for an idle stop. Ask its owner to stop it, then retry."
+        })
         _ => .Error(model.SetupError { message: f.setup_message() })
     }
 }
@@ -156,5 +170,7 @@ priv fn Desk.use_in_panel_window(mut d: Desk, window: u64, account: str) {
     d.windows[i].trouble = .None
     let current = d.windows[i].account.clone()
     let idle = d.windows[i].selected.is_empty() && !d.windows[i].is_waiting()
-    if idle && (current.is_empty() || d.needs_repair(current)) { d.windows[i].arriving = .Some(.Account(account.clone())) }
+    if idle && (current.is_empty() || d.needs_repair(current)) {
+        d.windows[i].arriving = .Some(.Account(account.clone()))
+    }
 }

@@ -91,7 +91,10 @@ pub fn pair() -> (Link, std.sync.Channel<FarEnds>) {
 /// Waits for `connect`, starts or finds the server and keeps the link up to date until the task is
 /// cancelled or the link is closed. It follows a server that moved by itself. The server keeps
 /// running.
-pub fn serve(line: std.sync.Channel<FarEnds>, config: live.sync.LinkConfig) needs { live.sync.Host, Wake, std.sys.Process, std.tasks.Tasks } {
+pub fn serve(
+    line: std.sync.Channel<FarEnds>
+    config: live.sync.LinkConfig
+) needs { live.sync.Host, Wake, std.sys.Process, std.tasks.Tasks } {
     let ends = line.recv() ?? return
     let FarEnds { notes, jobs, drafts, setups, sign_ins, settled, inbox } = move ends
     let door = std.sync.Semaphore.new(1)
@@ -140,7 +143,8 @@ pub fn Link.send(l: Link, move job: Job) {
 }
 /// Sets something up. The answer comes back as an `Update` with this ticket.
 pub fn Link.arrange(l: Link, ticket: u64, move job: live.accounts.SetupJob) {
-    std.hot.with_box_mut<Ends, ()>(l.ends) { ends => tell(ends.setups, live.accounts.SetupNote { ticket, job: move job }) }
+    let note = live.accounts.SetupNote { ticket, job: move job }
+    std.hot.with_box_mut<Ends, ()>(l.ends) { ends => tell(ends.setups, move note) }
 }
 /// Starts a provider's own sign-in, which opens the browser. It ends with an `Update`. An empty
 /// `program` means the one in use.
@@ -225,7 +229,9 @@ priv fn keep_drafts(
     while (try drafts.recv()) is .Ok(note) {
         match note {
             .Load { ticket, scope } => {
-                if move (try live.sync.load_drafts(place, scope)) is .Ok(found) { post(inbox, .Drafts { ticket, drafts: found }) }
+                if move (try live.sync.load_drafts(place, scope)) is .Ok(found) {
+                    post(inbox, .Drafts { ticket, drafts: found })
+                }
             }
             .Save { ticket, scope, window } => {
                 let ok = (try live.sync.save_draft(place, scope, window)) is .Ok(_)

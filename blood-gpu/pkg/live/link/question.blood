@@ -8,11 +8,16 @@ fn live.sync.Transcript.asks(t: live.sync.Transcript) -> bool { t.thread.state()
 fn live.sync.QuestionRecord.shown(q: live.sync.QuestionRecord) -> model.Question {
     let fields = [model.QuestionField {
         header: f.header.clone(), text: f.question.clone(), allows_text: f.allow_text
-        options: [model.QuestionOption { label: o.label.clone(), description: o.description.clone() } for o in f.options]
+        options: [
+            model.QuestionOption { label: o.label.clone(), description: o.description.clone() }
+            for o in f.options
+        ]
     } for f in q.fields]
     model.Question { id: q.question_id.clone(), fields }
 }
-fn live.sync.QuestionRecord.belongs_to(q: live.sync.QuestionRecord, t: live.sync.ThreadRecord) -> bool { q.thread_id == t.thread_id && q.turn_id == t.turn_id }
+fn live.sync.QuestionRecord.belongs_to(q: live.sync.QuestionRecord, t: live.sync.ThreadRecord) -> bool {
+    q.thread_id == t.thread_id && q.turn_id == t.turn_id
+}
 
 /// Whether this build can answer it as the server defines questions.
 priv fn live.sync.QuestionRecord.is_familiar(q: live.sync.QuestionRecord) -> bool {
@@ -25,6 +30,8 @@ priv fn live.sync.QuestionRecord.is_familiar(q: live.sync.QuestionRecord) -> boo
 }
 /// Why it can't be answered, or nothing.
 fn live.sync.QuestionRecord.refusal(q: live.sync.QuestionRecord, t: live.sync.ThreadRecord, now: u64) -> str {
-    if t.archived || t.is_imported() || !q.belongs_to(t) || !q.is_familiar() { return "This version can’t answer this question. Stop the turn or let it expire." }
+    if t.archived || t.is_imported() || !q.belongs_to(t) || !q.is_familiar() {
+        return "This version can’t answer this question. Stop the turn or let it expire."
+    }
     if q.expires_at <= now { "This question expired. The agent continues without an answer." } else { "" }
 }

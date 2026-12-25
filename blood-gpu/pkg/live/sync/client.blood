@@ -44,9 +44,16 @@ fn Client.subscribe(c: Client) -> http.HttpStream from {} needs { Web } fails { 
 priv fn Client.url(c: Client, name: str) -> str { "http://127.0.0.1:${c.port}/v1/$name" }
 
 /// Connecting apart from sending tells "nothing happened" from "it may have happened".
-priv fn Client.open(c: Client, move request: http.ClientRequest, accept: str) -> http.HttpStream from {} needs { Web } fails { live.service.Failure } {
+priv fn Client.open(
+    c: Client
+    move request: http.ClientRequest
+    accept: str
+) -> http.HttpStream from {} needs { Web } fails { live.service.Failure } {
     let signed = try { request.with_bearer(c.token)?.with_header("Accept", accept)? } catch {
-        http.InvalidHeader.EmptyName | http.InvalidHeader.BadNameByte { .. } | http.InvalidHeader.BadValueByte { .. } | http.InvalidHeader.EmptyBearerToken => fail .Invalid("That token isn’t valid.")
+        http.InvalidHeader.EmptyName
+        | http.InvalidHeader.BadNameByte { .. }
+        | http.InvalidHeader.BadValueByte { .. }
+        | http.InvalidHeader.EmptyBearerToken => fail .Invalid("That token isn’t valid.")
     }
     let address = std.sys.SocketAddr.localhost(c.port)
     let socket = std.sys.Net.connect(address, .Some(std.os.Timespec { sec: CONNECT_SECONDS, nsec: 0 })) ?? fail .Offline
@@ -73,9 +80,14 @@ priv fn Client.reply_text(c: Client, mut reply: http.HttpStream) -> str needs { 
 /// Only the v1 error envelope is shown. Never an arbitrary page or a repeated token.
 priv fn Client.rejection(c: Client, status: u16, text: str) -> live.service.Failure {
     // A refused token stays refused, whatever page says so.
-    let other: live.service.Failure = if status == 401 || status == 403 { .Rejected { status, code: "refused", message: "The local server denied access." } } else { .Unreadable }
+    let other: live.service.Failure = if status == 401 || status == 403 {
+        .Rejected { status, code: "refused", message: "The local server denied access." }
+    } else {
+        .Unreadable
+    }
     let p = (std.json.decode<ProblemReply>(text) ?? return other).error
-    if !live.service.is_id(p.code) || live.service.has_control(p.message) || p.message.contains(c.token) || p.code.contains(c.token) { return other }
+    if !live.service.is_id(p.code) || live.service.has_control(p.message) { return other }
+    if p.message.contains(c.token) || p.code.contains(c.token) { return other }
     .Rejected { status, code: p.code.clone(), message: p.message.clone() }
 }
 

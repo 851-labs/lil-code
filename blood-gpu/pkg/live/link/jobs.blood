@@ -22,10 +22,16 @@ pub enum Answer {
 /// Runs one job to its end.
 fn live.sync.Api.perform(a: live.sync.Api, job: Job) -> Answer needs { live.sync.Host } {
     match job {
-        .Start { ticket, id, start, access, prompt } => answer(ticket, try a.deliver(id, start.project, try a.start_thread(id, start, access, prompt)))
-        .Reply { ticket, id, project, thread, head, access, prompt } => answer(ticket, try a.deliver(id, project, try a.reply(id, thread, head, access, prompt)))
+        .Start { ticket, id, start, access, prompt } => answer(
+            ticket, try a.deliver(id, start.project, try a.start_thread(id, start, access, prompt))
+        )
+        .Reply { ticket, id, project, thread, head, access, prompt } => answer(
+            ticket, try a.deliver(id, project, try a.reply(id, thread, head, access, prompt))
+        )
         .Stop { ticket, turn } => answer(ticket, try a.stop_now(turn))
-        .Decide { ticket, thread, details, allow, subscription } => answer(ticket, try a.decide_now(thread, details, allow, subscription))
+        .Decide { ticket, thread, details, allow, subscription } => answer(
+            ticket, try a.decide_now(thread, details, allow, subscription)
+        )
         .Answer { ticket, thread, question, answers } => answer(ticket, try a.answer_now(thread, question, answers))
         .Arrange { ticket, edit } => match try a.arrange_now(edit) {
             .Ok(section) => .Sidebar { ticket, section: section.clone() }
@@ -37,7 +43,11 @@ fn live.sync.Api.perform(a: live.sync.Api, job: Job) -> Answer needs { live.sync
 /// The answer to a job that never left this app.
 fn Job.unsent(job: Job) -> Answer {
     match job {
-        .Start { ticket, .. } | .Reply { ticket, .. } | .Stop { ticket, .. } | .Decide { ticket, .. } | .Answer { ticket, .. } => answer(ticket, .Err(.Offline))
+        .Start { ticket, .. } => answer(ticket, .Err(.Offline))
+        .Reply { ticket, .. } => answer(ticket, .Err(.Offline))
+        .Stop { ticket, .. } => answer(ticket, .Err(.Offline))
+        .Decide { ticket, .. } => answer(ticket, .Err(.Offline))
+        .Answer { ticket, .. } => answer(ticket, .Err(.Offline))
         .Arrange { ticket, .. } => .Sidebar { ticket, failure: .Some(.Offline) }
     }
 }
@@ -51,7 +61,12 @@ priv fn answer(ticket: u64, result: Result<live.sync.Receipt, live.service.Failu
 
 /// What an unconfirmed message left in the outbox goes again as it was. A draft is never
 /// encoded a second time under the same ID. A new one checks the project's folder first.
-priv fn live.sync.Api.deliver(a: live.sync.Api, id: str, project: str, fresh: Result<live.sync.Prepared, live.service.Failure>) -> live.sync.Receipt needs { live.sync.Host } fails { live.service.Failure } {
+priv fn live.sync.Api.deliver(
+    a: live.sync.Api
+    id: str
+    project: str
+    fresh: Result<live.sync.Prepared, live.service.Failure>
+) -> live.sync.Receipt needs { live.sync.Host } fails { live.service.Failure } {
     let saved = a.outbox.find(id)
     if saved is .None { a.files.verify_project(a.endpoint.device_id, project)? }
     let p = if saved is .Some(s) { s.clone() } else { fresh.clone()? }
@@ -59,18 +74,30 @@ priv fn live.sync.Api.deliver(a: live.sync.Api, id: str, project: str, fresh: Re
 }
 
 /// For a command whose outcome the next snapshot shows. Nobody retries it later.
-priv fn live.sync.Api.settle(a: live.sync.Api, p: live.sync.Prepared) -> str needs { live.sync.Host } fails { live.service.Failure } {
+priv fn live.sync.Api.settle(
+    a: live.sync.Api
+    p: live.sync.Prepared
+) -> str needs { live.sync.Host } fails { live.service.Failure } {
     defer a.outbox.resolve(p.request_id)
     a.send(p)?
 }
 
-priv fn live.sync.Api.stop_now(a: live.sync.Api, turn: live.sync.Receipt) -> live.sync.Receipt needs { live.sync.Host } fails { live.service.Failure } {
+priv fn live.sync.Api.stop_now(
+    a: live.sync.Api
+    turn: live.sync.Receipt
+) -> live.sync.Receipt needs { live.sync.Host } fails { live.service.Failure } {
     let _ = a.settle(a.stop_turn(live.sync.fresh_id()?, turn)?)?
     turn.clone()
 }
 
 /// Reads the action once more, and answers only if it is still exactly what the person saw.
-priv fn live.sync.Api.decide_now(a: live.sync.Api, thread: str, details: str, allow: bool, subscription: bool) -> live.sync.Receipt needs { live.sync.Host } fails { live.service.Failure } {
+priv fn live.sync.Api.decide_now(
+    a: live.sync.Api
+    thread: str
+    details: str
+    allow: bool
+    subscription: bool
+) -> live.sync.Receipt needs { live.sync.Host } fails { live.service.Failure } {
     let page = a.transcript(thread, .None)?
     let now = unix_millis()
     let review = page.review(subscription, now)
@@ -81,16 +108,26 @@ priv fn live.sync.Api.decide_now(a: live.sync.Api, thread: str, details: str, al
 }
 
 /// Reads the question once more, and answers only if the turn still waits for exactly that one.
-priv fn live.sync.Api.answer_now(a: live.sync.Api, thread: str, question: str, answers: Vec<str>) -> live.sync.Receipt needs { live.sync.Host } fails { live.service.Failure } {
+priv fn live.sync.Api.answer_now(
+    a: live.sync.Api
+    thread: str
+    question: str
+    answers: Vec<str>
+) -> live.sync.Receipt needs { live.sync.Host } fails { live.service.Failure } {
     let page = a.transcript(thread, .None)?
     let .Some(asked) = a.question(thread, page.thread.turn_id)? else { fail live.service.problem(.Changed) }
-    if asked.question_id != question || !asked.belongs_to(page.thread) || asked.expires_at <= unix_millis() { fail live.service.problem(.Changed) }
+    if asked.question_id != question || !asked.belongs_to(page.thread) || asked.expires_at <= unix_millis() {
+        fail live.service.problem(.Changed)
+    }
     let _ = a.settle(a.respond(live.sync.fresh_id()?, asked, answers)?)?
     live.sync.Receipt { thread_id: thread.clone(), turn_id: asked.turn_id.clone() }
 }
 
 /// The ID of a new section, or nothing. A lost reply is asked for once more with the same ID.
-priv fn live.sync.Api.arrange_now(a: live.sync.Api, edit: model.SidebarEdit) -> str needs { live.sync.Host } fails { live.service.Failure } {
+priv fn live.sync.Api.arrange_now(
+    a: live.sync.Api
+    edit: model.SidebarEdit
+) -> str needs { live.sync.Host } fails { live.service.Failure } {
     let p = a.arrange(live.sync.fresh_id()?, edit)?
     let first = try a.send(p)
     let text = if first is .Err(f) && f.uncertain() { a.settle(p)? } else { first? }
@@ -102,7 +139,17 @@ priv fn live.sync.Api.arrange_now(a: live.sync.Api, edit: model.SidebarEdit) -> 
 pub fn live.service.Failure.conversation(f: live.service.Failure) -> model.ConversationFailure {
     if f.is_code("stale_turn") { return .StaleTurn }
     match f {
-        .Rejected { status, .. } => if status == 401 || status == 403 { .Denied } else if f.uncertain() { .Unconfirmed } else if status == 409 { .Conflict } else if f.recovery() is .Edit { .Invalid } else { .Changed }
+        .Rejected { status, .. } => if status == 401 || status == 403 {
+            .Denied
+        } else if f.uncertain() {
+            .Unconfirmed
+        } else if status == 409 {
+            .Conflict
+        } else if f.recovery() is .Edit {
+            .Invalid
+        } else {
+            .Changed
+        }
         .Offline | .Unconfirmed | .Unreadable => .Unconfirmed
         .Unsupported(_) | .Missing(_) => .Unsupported
         .NotPermitted(_) => .Denied

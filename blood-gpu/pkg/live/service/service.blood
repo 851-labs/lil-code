@@ -13,7 +13,11 @@ pub struct Launch {
 
 pub fn Launch.arguments(l: Launch) -> Vec<str> fails { Failure } {
     let flags: Vec<str> = []
-    for tool in [("--claude", l.claude.clone()), ("--codex", l.codex.clone()), ("--opencode", l.opencode.clone()), ("--gh", l.gh.clone())] {
+    let tools = [
+        ("--claude", l.claude.clone()), ("--codex", l.codex.clone())
+        ("--opencode", l.opencode.clone()), ("--gh", l.gh.clone())
+    ]
+    for tool in tools {
         if tool.1.is_empty() { continue }
         if !tool.1.starts_with("/") { fail .Invalid("Choose a full path for each tool.") }
         flags.push(tool.0.clone())
@@ -70,7 +74,9 @@ struct Credentials { control_key: str, @std.Json(omit_empty) passphrase: Option<
 struct Registration { device_id: str, launched_instance: Option<str> }
 
 pub fn Profile.new(path: str) -> Profile fails { Failure } {
-    if !path.starts_with("/") || path.len() < 2 || std.path.normalize(path) != path { fail .Invalid("Use a full path for the server profile.") }
+    if !path.starts_with("/") || path.len() < 2 || std.path.normalize(path) != path {
+        fail .Invalid("Use a full path for the server profile.")
+    }
     Profile { path: path.clone() }
 }
 priv fn Profile.key(p: Profile) -> str { sha256_hex(p.path) }
@@ -83,7 +89,10 @@ priv fn Profile.registration(p: Profile) -> Option<Registration> needs { Secrets
 
 /// Creates credentials only for a profile that has never existed. A saved passphrase must not
 /// bring back a deleted profile, and a missing one must not take over existing data.
-priv fn Profile.credentials(p: Profile, vacant: bool) -> Credentials needs { Secrets, std.sys.Fs, std.sys.Random } fails { Failure } {
+priv fn Profile.credentials(
+    p: Profile
+    vacant: bool
+) -> Credentials needs { Secrets, std.sys.Fs, std.sys.Random } fails { Failure } {
     let populated = (std.sys.Fs.list(p.path) ?? []).len() > 0
     let known = p.registration()?.is_some()
     if vacant && known && !populated { fail problem(.Changed) }
@@ -124,7 +133,10 @@ pub fn Profile.running(p: Profile, e: Endpoint) -> bool needs { Helper, Secrets 
 }
 
 /// Reuses the running instance or starts one.
-pub fn Profile.ensure(p: Profile, launch: Launch) -> Endpoint needs { Helper, Secrets, std.sys.Fs, std.sys.Random } fails { Failure } {
+pub fn Profile.ensure(
+    p: Profile
+    launch: Launch
+) -> Endpoint needs { Helper, Secrets, std.sys.Fs, std.sys.Random } fails { Failure } {
     let seen = p.discover()?
     if seen is .Occupied { fail problem(.Occupied) }
     let credentials = p.credentials(seen is .Vacant)?
@@ -139,7 +151,10 @@ pub fn Profile.ensure(p: Profile, launch: Launch) -> Endpoint needs { Helper, Se
 }
 
 /// Joins the running server, whatever it was started with, or starts one with `launch`.
-pub fn Profile.attach(p: Profile, launch: Launch) -> Endpoint needs { Helper, Secrets, std.sys.Fs, std.sys.Random } fails { Failure } {
+pub fn Profile.attach(
+    p: Profile
+    launch: Launch
+) -> Endpoint needs { Helper, Secrets, std.sys.Fs, std.sys.Random } fails { Failure } {
     let running = p.discover()? is .Ready(_) | .Starting
     p.ensure(if running { Launch {} } else { launch.clone() })?
 }
@@ -150,11 +165,15 @@ priv fn Profile.remember(p: Profile, e: Endpoint) needs { Secrets } fails { Fail
         if !e.started { return }
     }
     let launched: Option<str> = if e.started { .Some(e.instance_id.clone()) } else { .None }
-    Secrets.save(p.device_key(), std.json.encode(Registration { device_id: e.device_id.clone(), launched_instance: launched }))?
+    Secrets.save(
+        p.device_key(), std.json.encode(Registration { device_id: e.device_id.clone(), launched_instance: launched })
+    )?
 }
 
 /// Whether this app started exactly this instance. Nobody else's is ever stopped from here.
-fn Profile.owns(p: Profile, e: Endpoint) -> bool needs { Secrets } fails { Failure } { p.registration()? is .Some(known) && known.launched_instance == .Some(e.instance_id.clone()) }
+fn Profile.owns(p: Profile, e: Endpoint) -> bool needs { Secrets } fails { Failure } {
+    p.registration()? is .Some(known) && known.launched_instance == .Some(e.instance_id.clone())
+}
 /// Stops only the exact idle instance this app started.
 pub fn Profile.stop(p: Profile, e: Endpoint) needs { Helper, Secrets, std.sys.Fs, std.sys.Random } fails { Failure } {
     if !p.owns(e)? { fail problem(.Denied) }
@@ -163,8 +182,15 @@ pub fn Profile.stop(p: Profile, e: Endpoint) needs { Helper, Secrets, std.sys.Fs
 }
 
 /// Calls one method as the server's owner. Returns the reply's JSON.
-pub fn Profile.call(p: Profile, e: Endpoint, method: str, body: str) -> str needs { Helper, Secrets, std.sys.Fs, std.sys.Random } fails { Failure } {
-    let args: Vec<str> = ["api", "--profile", p.path.clone(), "--instance", e.instance_id.clone(), "call", method.clone(), "-"]
+pub fn Profile.call(
+    p: Profile
+    e: Endpoint
+    method: str
+    body: str
+) -> str needs { Helper, Secrets, std.sys.Fs, std.sys.Random } fails { Failure } {
+    let args: Vec<str> = [
+        "api", "--profile", p.path.clone(), "--instance", e.instance_id.clone(), "call", method.clone(), "-"
+    ]
     Helper.invoke(args, "${p.control_line()?}$body")?
 }
 
@@ -173,7 +199,9 @@ fn loopback_port(url: str) -> u16 fails { Failure } {
     let start = "http://127.0.0.1:"
     let digits = if url.starts_with(start) { url[start.len()..] } else { "" }
     let port = std.num.parse_u64(digits) ?? 0
-    if port == 0 || port > 65535 || "$start$port" != url { fail .Invalid("Use a numeric loopback address such as http://127.0.0.1:1234.") }
+    if port == 0 || port > 65535 || "$start$port" != url {
+        fail .Invalid("Use a numeric loopback address such as http://127.0.0.1:1234.")
+    }
     port.to_u16()
 }
 
@@ -182,7 +210,9 @@ fn is_id(text: str) -> bool {
     if text.is_empty() || text.len() > 128 || text.starts_with("-") || text.starts_with("_") { return false }
     for i in 0..text.len() {
         let c = text.byte(i)
-        if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') { return false }
+        if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+            return false
+        }
     }
     true
 }

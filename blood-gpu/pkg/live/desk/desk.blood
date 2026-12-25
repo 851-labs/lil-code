@@ -81,7 +81,9 @@ fn Desk.answered(mut d: Desk, ticket: u64) -> Option<Waiting> {
 
 /// The model of a window that has nothing to show yet. Its editor opens once `bind` gives it drafts.
 pub fn new_app() -> model.App {
-    let app = model.App.connect(model.ConnectedState { locked: true }, model.WindowDrafts.new(model.SavedWindow {}, false))
+    let app = model.App.connect(
+        model.ConnectedState { locked: true }, model.WindowDrafts.new(model.SavedWindow {}, false)
+    )
     app.reviews_decisions = true
     app
 }
@@ -115,7 +117,9 @@ pub fn Desk.close(mut d: Desk, window: u64, app: model.App) -> Vec<Errand> {
     d.windows.retain { s => s.id != window }
     d.waiting.retain { w => w.window != window }
     if app.drafts.value.reopening_draft() is .Some(_) {
-        for seat in mut d.windows { if seat.bound == left.bound && !left.is_moving() { seat.others.push(left.saved.clone()) } }
+        for seat in mut d.windows {
+            if seat.bound == left.bound && !left.is_moving() { seat.others.push(left.saved.clone()) }
+        }
     }
     d.reopened()
 }
@@ -166,7 +170,9 @@ pub fn Desk.handle(mut d: Desk, window: u64, mut app: model.App, effect: model.E
     let .Some(i) = d.index(window) else { return Handled {} }
     match effect {
         .Save { window: drafts, .. } => {
-            let .Some(scope) = d.windows[i].bound.clone() else { return Handled { deliveries: [.Act { window, action: .Saved { ok: false } }] } }
+            let .Some(scope) = d.windows[i].bound.clone() else {
+                return Handled { deliveries: [.Act { window, action: .Saved { ok: false } }] }
+            }
             let ticket = d.wait(window, .Save)
             Handled { errands: [.Save { ticket, scope, window: drafts.clone() }] }
         }
@@ -198,7 +204,11 @@ priv fn Desk.refuse(mut d: Desk, own: u64, ticket: u64, failure: model.Conversat
 priv fn Desk.intend(mut d: Desk, i: u64, mut app: model.App, intent: model.WindowIntent) -> Handled {
     if intent is .Recover(.CancelSignIn) { return d.cancel_sign_in(i) }
     // Also for a window that is waiting for its server, which the panel may put right.
-    if intent is .Recover(.Setup) | .AddAccount { return Handled { deliveries: [.Accounts { window: d.windows[i].id, provider: d.windows[i].troubled(), api: false }] } }
+    if intent is .Recover(.Setup) | .AddAccount {
+        return Handled {
+            deliveries: [.Accounts { window: d.windows[i].id, provider: d.windows[i].troubled(), api: false }]
+        }
+    }
     if d.windows[i].is_moving() || d.windows[i].is_waiting() { return Handled {} }
     match intent {
         .ChooseHarness(id) => return d.choose_harness(i, .Some(id))
@@ -237,7 +247,11 @@ priv fn Desk.intend(mut d: Desk, i: u64, mut app: model.App, intent: model.Windo
 
 /// Where a conversation belongs. A new one, or one that isn't in the list yet, stays here.
 priv fn Desk.home(d: Desk, seat: Seat, thread: str) -> (str, str) {
-    if d.view.thread(thread) is .Some(t) { (t.project_id.clone() ?? "", t.account_id.clone() ?? "") } else { (seat.project.clone(), seat.account.clone()) }
+    if d.view.thread(thread) is .Some(t) {
+        (t.project_id.clone() ?? "", t.account_id.clone() ?? "")
+    } else {
+        (seat.project.clone(), seat.account.clone())
+    }
 }
 /// Saves a window's drafts at once, for when it leaves them. The model can't: it lets a running
 /// save finish first, and by then the window has other drafts, or is gone.

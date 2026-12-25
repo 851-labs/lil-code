@@ -2,7 +2,13 @@
 namespace live.desk
 
 /// Binds a request to the snapshot that offered it.
-pub fn live.link.Snapshot.job(w: live.link.Snapshot, ticket: u64, request: model.ConversationRequest, scope: WindowScope, now: u64) -> live.link.Job fails { model.ConversationFailure } {
+pub fn live.link.Snapshot.job(
+    w: live.link.Snapshot
+    ticket: u64
+    request: model.ConversationRequest
+    scope: WindowScope
+    now: u64
+) -> live.link.Job fails { model.ConversationFailure } {
     if request.thread != scope.selected || !(w.phase is .Ready) { fail .Changed }
     let shown = w.show(scope, now)
     if shown.browsing { fail .Changed }
@@ -21,30 +27,48 @@ pub fn live.link.Snapshot.job(w: live.link.Snapshot, ticket: u64, request: model
             let .Some(page) = w.transcripts.get_view(request.thread) else { fail .Changed }
             if !shown.can_decide { fail .Denied }
             let review = page.review(shown.subscription, now)
-            if !review.still_shows(details, now) || !(review.approval is .Some(a) && a.approval_id == approval) { fail .Changed }
-            .Decide { ticket, thread: request.thread.clone(), details: details.clone(), allow, subscription: shown.subscription }
+            if !review.still_shows(details, now) || !(review.approval is .Some(a) && a.approval_id == approval) {
+                fail .Changed
+            }
+            .Decide {
+                ticket, thread: request.thread.clone(), details: details.clone(), allow
+                subscription: shown.subscription
+            }
         }
         .Answer { question, answers } => {
             if !shown.can_decide { fail .Denied }
-            if !(w.questions.get_view(request.thread) is .Some(q) && q.question_id == question && q.expires_at > now) { fail .Changed }
+            if !(w.questions.get_view(request.thread) is .Some(q) && q.question_id == question && q.expires_at > now) {
+                fail .Changed
+            }
             .Answer { ticket, thread: request.thread.clone(), question: question.clone(), answers: answers.clone() }
         }
     }
 }
 
 /// The request ID, the turn it replies to and the model were fixed when the person first sent it.
-priv fn live.link.Snapshot.submission(w: live.link.Snapshot, ticket: u64, thread: str, draft: model.SavedDraft, scope: WindowScope) -> live.link.Job fails { model.ConversationFailure } {
+priv fn live.link.Snapshot.submission(
+    w: live.link.Snapshot
+    ticket: u64
+    thread: str
+    draft: model.SavedDraft
+    scope: WindowScope
+) -> live.link.Job fails { model.ConversationFailure } {
     let .Some(request) = draft.request else { fail .Invalid }
     if !model.has_message(draft.text) { fail .Invalid }
     let (id, access, prompt) = (request.id.clone(), draft.access, draft.text.clone())
     if !thread.is_empty() {
         if request.head_turn_id.is_empty() { fail .Changed }
         let project = if w.thread(thread) is .Some(t) { t.project_id.clone() ?? "" } else { "" }
-        return .Reply { ticket, id, project, thread: thread.clone(), head: request.head_turn_id.clone(), access, prompt }
+        return .Reply {
+            ticket, id, project, thread: thread.clone(), head: request.head_turn_id.clone(), access, prompt
+        }
     }
     let .Some(account) = w.account(scope.account) else { fail .Denied }
     if scope.project.is_empty() && access != .None { fail .Invalid }
     let worktree = if draft.worktree { draft.base.clone() } else { "" }
-    let start = live.sync.ThreadStart { project: scope.project.clone(), agent: account.agent.clone(), account: scope.account.clone(), model: request.model.clone(), worktree }
+    let start = live.sync.ThreadStart {
+        project: scope.project.clone(), agent: account.agent.clone(), account: scope.account.clone()
+        model: request.model.clone(), worktree
+    }
     .Start { ticket, id, start, access, prompt }
 }

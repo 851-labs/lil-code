@@ -35,12 +35,18 @@ pub fn Outbox.open(root: str, scope: str) -> Outbox needs { std.sys.Fs } fails {
 
 pub fn Outbox.save(o: Outbox, p: Prepared) needs { std.sys.Fs } fails { live.service.Failure } {
     if p.method.is_private() { return }
-    live.service.write_private(o.folder, live.service.sha256_hex(p.request_id), std.json.encode(p)) ?? fail .Invalid("Can’t save this action, so it wasn’t sent.")
+    live.service.write_private(
+        o.folder, live.service.sha256_hex(p.request_id), std.json.encode(p)
+    ) ?? fail .Invalid("Can’t save this action, so it wasn’t sent.")
 }
 
-pub fn Outbox.holds(o: Outbox, request_id: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(o.path(request_id)) ?? false }
+pub fn Outbox.holds(o: Outbox, request_id: str) -> bool needs { std.sys.Fs } {
+    std.sys.Fs.exists(o.path(request_id)) ?? false
+}
 
-pub fn Outbox.find(o: Outbox, request_id: str) -> Option<Prepared> needs { std.sys.Fs } { read_saved(o.path(request_id)) }
+pub fn Outbox.find(o: Outbox, request_id: str) -> Option<Prepared> needs { std.sys.Fs } {
+    read_saved(o.path(request_id))
+}
 
 /// The outcome is known, or the person chose to stop tracking it.
 pub fn Outbox.resolve(o: Outbox, request_id: str) needs { std.sys.Fs } { std.sys.Fs.remove(o.path(request_id)) ?? () }

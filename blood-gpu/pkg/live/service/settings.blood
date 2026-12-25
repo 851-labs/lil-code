@@ -43,7 +43,11 @@ pub fn LocalFiles.settings(f: LocalFiles) -> Option<LocalSettings> needs { std.s
 }
 /// Whether nothing was ever set up. Settings that can't be read once held something.
 pub fn LocalFiles.is_new(f: LocalFiles) -> bool needs { std.sys.Fs } {
-    match try f.settings() { .Ok(.Some(s)) => s.projects.is_empty() && s.accounts.is_empty(), .Ok(.None) => true, .Err(_) => false }
+    match try f.settings() {
+        .Ok(.Some(s)) => s.projects.is_empty() && s.accounts.is_empty()
+        .Ok(.None) => true
+        .Err(_) => false
+    }
 }
 /// The records for this server, empty at first. Another server's are never mixed in.
 fn LocalFiles.settings_for(f: LocalFiles, device: str) -> LocalSettings needs { std.sys.Fs } fails { Failure } {
@@ -84,8 +88,12 @@ fn LocalSettings.remember_project(mut s: LocalSettings, project: SavedProject) {
 
 /// Records a connection that the server confirmed, and makes it the newest.
 fn LocalSettings.remember_account(mut s: LocalSettings, id: str, choice: model.AccountChoice) fails { Failure } {
-    let next = SavedAccount { id: id.clone(), provider: choice.provider.id(), key: !choice.is_subscription(), model: choice.model.clone() }
-    if s.accounts.find({ a => a.id == id }) is .Some(old) && (old.provider != next.provider || old.key != next.key) { fail setup(.AccountChanged) }
+    let next = SavedAccount {
+        id: id.clone(), provider: choice.provider.id(), key: !choice.is_subscription(), model: choice.model.clone()
+    }
+    if s.accounts.find({ a => a.id == id }) is .Some(old) && (old.provider != next.provider || old.key != next.key) {
+        fail setup(.AccountChanged)
+    }
     s.accounts.retain { a => a.id != next.id && (next.key || a.key || a.provider != next.provider) }
     s.accounts.insert(0, next) ?? ()
     s.use_tools(choice.tools)
@@ -97,11 +105,16 @@ fn LocalSettings.use_tools(mut s: LocalSettings, tools: Vec<model.ToolPath>) {
 fn LocalSettings.choice(s: LocalSettings, tools: Vec<model.ToolPath>) -> Option<model.AccountChoice> {
     let saved = s.accounts.get_cloned(0) ?? return .None
     let provider = model.LocalProvider.find(saved.provider) ?? return .None
-    let choice = model.AccountChoice { provider, executable: model.tool_path(tools, provider), tools: tools.clone(), key_account_id: if saved.key { saved.id.clone() } else { "" }, model: saved.model.clone() }
+    let choice = model.AccountChoice {
+        provider, executable: model.tool_path(tools, provider), tools: tools.clone()
+        key_account_id: if saved.key { saved.id.clone() } else { "" }, model: saved.model.clone()
+    }
     if choice.is_valid() { .Some(choice) } else { .None }
 }
 
-fn LocalFiles.detect(f: LocalFiles) -> Vec<model.ToolPath> needs { std.sys.Fs } { if f.search is .Some(s) { s.detect() } else { [] } }
+fn LocalFiles.detect(f: LocalFiles) -> Vec<model.ToolPath> needs { std.sys.Fs } {
+    if f.search is .Some(s) { s.detect() } else { [] }
+}
 /// The programs in use: exactly the ones of the last connection, or everything that is found. A
 /// server that started with one more would be in the way of that connection.
 fn LocalFiles.tools(f: LocalFiles) -> Vec<model.ToolPath> needs { std.sys.Fs } {
@@ -114,7 +127,9 @@ fn LocalFiles.tools(f: LocalFiles) -> Vec<model.ToolPath> needs { std.sys.Fs } {
     if tools.is_empty() { f.detect() } else { tools }
 }
 /// How to start a new server. Without a search it runs no provider.
-fn LocalFiles.launch(f: LocalFiles) -> Launch needs { std.sys.Fs } { if f.search is .None { Launch {} } else { Launch.of(f.tools()) } }
+fn LocalFiles.launch(f: LocalFiles) -> Launch needs { std.sys.Fs } {
+    if f.search is .None { Launch {} } else { Launch.of(f.tools()) }
+}
 
 /// What became of a project's folder since it was added.
 pub struct KnownFolder { pub project: str, pub binding: str, pub is_current: bool }
@@ -132,7 +147,13 @@ fn LocalFiles.verify_project(f: LocalFiles, device: str, project: str) needs { s
 }
 fn LocalFiles.known(f: LocalFiles, device: str) -> Known needs { std.sys.Fs } fails { Failure } {
     let settings = f.settings_for(device)?
-    let folders = [KnownFolder { project: p.id.clone(), binding: p.folder.identity.text(), is_current: (try p.folder.verify(f.home)) is .Ok(_) } for p in settings.projects]
+    let folders = [
+        KnownFolder {
+            project: p.id.clone(), binding: p.folder.identity.text()
+            is_current: (try p.folder.verify(f.home)) is .Ok(_)
+        }
+        for p in settings.projects
+    ]
     Known { folders, accounts: settings.accounts.clone(), last: settings.last.clone() }
 }
 /// Keeps where a window went, for the next start.

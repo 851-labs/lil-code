@@ -19,13 +19,20 @@ pub fn ToolSearch.detect(s: ToolSearch) -> Vec<model.ToolPath> needs { std.sys.F
 }
 priv fn ToolSearch.places(s: ToolSearch, provider: model.LocalProvider) -> Vec<str> {
     let name = provider.id()
-    let user = ["${s.home}/.local/bin", std.path.join(s.root, "opt/homebrew/bin"), std.path.join(s.root, "usr/local/bin"), "${s.home}/.cargo/bin"]
+    let user = [
+        "${s.home}/.local/bin", std.path.join(s.root, "opt/homebrew/bin"), std.path.join(s.root, "usr/local/bin")
+        "${s.home}/.cargo/bin"
+    ]
     let places = ["$folder/$name" for folder in user]
     if provider is .OpenCode { places.push("${s.home}/.opencode/bin/opencode") }
     if provider is .Codex {
         for folder in [s.root.clone(), s.home.clone()] {
             places.push(std.path.join(folder, "Applications/Codex.app/Contents/Resources/codex"))
-            places.push(std.path.join(folder, "Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"))
+            places.push(
+                std.path.join(
+                    folder, "Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
+                )
+            )
         }
     }
     for folder in s.path.split(":") { if folder.starts_with("/") { places.push(std.path.join(folder, name)) } }
@@ -53,7 +60,9 @@ const ARM64: u64 = 0x0100000c
 priv fn is_arm64(header: Vec<u8>) -> bool {
     if header.len() < 8 { return false }
     // Mach-O starts in the program's own byte order, a universal header always big-endian.
-    if big_endian(header, 0) == 0xcffaedfe { return header[4] == 0x0c && header[5] == 0 && header[6] == 0 && header[7] == 1 }
+    if big_endian(header, 0) == 0xcffaedfe {
+        return header[4] == 0x0c && header[5] == 0 && header[6] == 0 && header[7] == 1
+    }
     let size: u64 = match big_endian(header, 0) { 0xcafebabe => 20, 0xcafebabf => 32, _ => return false }
     for i in 0..big_endian(header, 4) {
         let at = 8 + i * size
@@ -70,5 +79,8 @@ priv fn big_endian(b: Vec<u8>, at: u64) -> u64 {
 
 /// What the server has to be started with to run these.
 fn Launch.of(tools: Vec<model.ToolPath>) -> Launch {
-    Launch { claude: model.tool_path(tools, .Claude), codex: model.tool_path(tools, .Codex), opencode: model.tool_path(tools, .OpenCode), provider_network: true }
+    Launch {
+        claude: model.tool_path(tools, .Claude), codex: model.tool_path(tools, .Codex)
+        opencode: model.tool_path(tools, .OpenCode), provider_network: true
+    }
 }

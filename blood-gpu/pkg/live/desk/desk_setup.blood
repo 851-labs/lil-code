@@ -25,7 +25,9 @@ fn Trouble.notice(t: Trouble) -> (str, model.Recovery) {
         .Broken(p) => ("Reconnect ${p.title()} in Accounts", .Setup)
     }
 }
-fn Seat.troubled(s: Seat) -> Option<model.LocalProvider> { if s.trouble is .Some(t) { .Some(t.provider()) } else { .None } }
+fn Seat.troubled(s: Seat) -> Option<model.LocalProvider> {
+    if s.trouble is .Some(t) { .Some(t.provider()) } else { .None }
+}
 
 /// The folder picker closed. An empty path means that nothing was chosen.
 pub fn Desk.picked(mut d: Desk, window: u64, path: str) -> Vec<Errand> {
@@ -43,7 +45,9 @@ fn Desk.choose_harness(mut d: Desk, i: u64, provider: Option<model.LocalProvider
     let .Some(chosen) = provider else { return Handled {} }
     if d.windows[i].trouble is .Some(.SigningIn { .. }) { return Handled {} }
     let ready = d.view.harnesses().find({ h => h.tool == chosen }) is .Some(h) && h.setup is .Subscription
-    if !ready { return Handled { deliveries: [.Accounts { window: d.windows[i].id, provider: .Some(chosen), api: false }] } }
+    if !ready {
+        return Handled { deliveries: [.Accounts { window: d.windows[i].id, provider: .Some(chosen), api: false }] }
+    }
     Handled { deliveries: [.Everyone], errands: d.connect(i, chosen) }
 }
 priv fn Desk.connect(mut d: Desk, i: u64, provider: model.LocalProvider) -> Vec<Errand> {
@@ -73,7 +77,11 @@ fn Desk.start_sign_in(mut d: Desk, i: u64) -> Handled {
     Handled { deliveries: [.Everyone], errands: [.SignIn { ticket, provider, program: "" }] }
 }
 fn Desk.cancel_sign_in(d: Desk, i: u64) -> Handled {
-    if d.windows[i].trouble is .Some(.SigningIn { ticket, .. }) { Handled { errands: [.CancelSignIn { ticket }] } } else { Handled {} }
+    if d.windows[i].trouble is .Some(.SigningIn { ticket, .. }) {
+        Handled { errands: [.CancelSignIn { ticket }] }
+    } else {
+        Handled {}
+    }
 }
 /// A sign-in grants nothing by itself. The account is connected and checked like any other.
 fn Desk.signed_in(mut d: Desk, ticket: u64, end: live.accounts.SignInEnd) -> (Vec<Delivery>, Vec<Errand>) {
@@ -102,9 +110,11 @@ fn Desk.arranged_setup(mut d: Desk, ticket: u64, answer: live.accounts.SetupAnsw
             let provider = d.windows[i].connecting
             d.windows[i].choosing = false
             d.windows[i].connecting = .None
-            if provider is .Some(p) {
-                d.windows[i].trouble = .Some(if failure == live.service.setup(.SignInRequired(p)) { .SignedOut(p) } else { .Broken(p) })
-            } else { return [.Everyone, .Notice { window: w.window, text: failure.setup_message() }] }
+            let .Some(p) = provider else {
+                return [.Everyone, .Notice { window: w.window, text: failure.setup_message() }]
+            }
+            let signed_out = failure == live.service.setup(.SignInRequired(p))
+            d.windows[i].trouble = .Some(if signed_out { .SignedOut(p) } else { .Broken(p) })
         }
         _ => ()
     }
@@ -134,7 +144,9 @@ fn Desk.arrive(mut d: Desk, i: u64, app: model.App) -> Vec<Errand> {
 pub fn live.service.Failure.setup_message(f: live.service.Failure) -> str {
     match f {
         .Service(_) | .Setup(_) | .Invalid(_) => f.message()
-        .Rejected { status, .. } if status == 401 || status == 403 => "The server denied this account. Review the account and its permissions."
+        .Rejected {
+            status, ..
+        } if status == 401 || status == 403 => "The server denied this account. Review the account and its permissions."
         _ => "Couldn’t confirm the server or account. Check the local service and try again."
     }
 }

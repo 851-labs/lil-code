@@ -50,7 +50,11 @@ fn live.sync.LinkConfig.arrange(
         }
     }
 }
-priv fn live.sync.LinkConfig.perform(s: live.sync.LinkConfig, job: SetupJob, door: std.sync.Semaphore) -> SetupAnswer needs { live.sync.Host } fails { live.service.Failure } {
+priv fn live.sync.LinkConfig.perform(
+    s: live.sync.LinkConfig
+    job: SetupJob
+    door: std.sync.Semaphore
+) -> SetupAnswer needs { live.sync.Host } fails { live.service.Failure } {
     match job {
         .AddProject(path) => .Project(s.add_project(s.owner(door)?, path)?)
         .Survey => s.survey()
@@ -65,7 +69,9 @@ priv fn live.sync.LinkConfig.perform(s: live.sync.LinkConfig, job: SetupJob, doo
         .Connect(choice) => .Connected(s.connect(choice, door)?)
         .ConnectTool(provider) => {
             let tools = s.files.tools()
-            .Connected(s.connect(model.AccountChoice { provider, executable: model.tool_path(tools, provider), tools }, door)?)
+            .Connected(
+                s.connect(model.AccountChoice { provider, executable: model.tool_path(tools, provider), tools }, door)?
+            )
         }
         .StopServer { instance, tools } => {
             s.stop_server(instance, tools, door)?
@@ -79,19 +85,32 @@ priv fn live.sync.LinkConfig.perform(s: live.sync.LinkConfig, job: SetupJob, doo
 }
 
 /// The running server, or a new one. Two tasks must not make a new profile's credentials at once.
-fn live.sync.LinkConfig.enter(s: live.sync.LinkConfig, door: std.sync.Semaphore) -> live.service.Endpoint needs { live.sync.Host } fails { live.service.Failure } {
+fn live.sync.LinkConfig.enter(
+    s: live.sync.LinkConfig
+    door: std.sync.Semaphore
+) -> live.service.Endpoint needs { live.sync.Host } fails { live.service.Failure } {
     let profile = live.service.Profile.new(s.profile)?
     let launch = s.files.launch()
     door.with_permit(1) { => profile.attach(launch)? }
 }
-priv fn live.sync.LinkConfig.owner(s: live.sync.LinkConfig, door: std.sync.Semaphore) -> live.sync.Owner needs { live.sync.Host } fails { live.service.Failure } {
+priv fn live.sync.LinkConfig.owner(
+    s: live.sync.LinkConfig
+    door: std.sync.Semaphore
+) -> live.sync.Owner needs { live.sync.Host } fails { live.service.Failure } {
     let o = live.sync.Owner { profile: live.service.Profile.new(s.profile)?, endpoint: s.enter(door)? }
     o.check()?
     o
 }
 /// The owner of a server that runs exactly these programs.
-fn live.sync.LinkConfig.owner_with(s: live.sync.LinkConfig, provider: model.LocalProvider, tools: Vec<model.ToolPath>, door: std.sync.Semaphore) -> live.sync.Owner needs { live.sync.Host } fails { live.service.Failure } {
-    if !live.service.is_native_tool(model.tool_path(tools, provider)) { fail live.service.setup(.MissingTool(provider)) }
+fn live.sync.LinkConfig.owner_with(
+    s: live.sync.LinkConfig
+    provider: model.LocalProvider
+    tools: Vec<model.ToolPath>
+    door: std.sync.Semaphore
+) -> live.sync.Owner needs { live.sync.Host } fails { live.service.Failure } {
+    if !live.service.is_native_tool(model.tool_path(tools, provider)) {
+        fail live.service.setup(.MissingTool(provider))
+    }
     let profile = live.service.Profile.new(s.profile)?
     let endpoint = door.with_permit(1) { => profile.ensure(live.service.Launch.of(tools))? }
     let o = live.sync.Owner { profile: move profile, endpoint }
@@ -100,7 +119,11 @@ fn live.sync.LinkConfig.owner_with(s: live.sync.LinkConfig, provider: model.Loca
 }
 
 /// The folder is looked at before the server is asked and again right before it is trusted.
-fn live.sync.LinkConfig.add_project(s: live.sync.LinkConfig, o: live.sync.Owner, path: str) -> str needs { live.sync.Host } fails { live.service.Failure } {
+fn live.sync.LinkConfig.add_project(
+    s: live.sync.LinkConfig
+    o: live.sync.Owner
+    path: str
+) -> str needs { live.sync.Host } fails { live.service.Failure } {
     let folder = live.service.project_folder(path, s.files.home)?
     let known = o.project(folder.path)?
     folder.verify(s.files.home)?
@@ -124,7 +147,11 @@ priv fn live.sync.LinkConfig.survey(s: live.sync.LinkConfig) -> SetupAnswer need
 
 /// Connects an account and checks that its program can work with it. Only a person's choice comes
 /// here, so it may bind a sign-in again that was withdrawn.
-fn live.sync.LinkConfig.connect(s: live.sync.LinkConfig, choice: model.AccountChoice, door: std.sync.Semaphore) -> str needs { live.sync.Host } fails { live.service.Failure } {
+fn live.sync.LinkConfig.connect(
+    s: live.sync.LinkConfig
+    choice: model.AccountChoice
+    door: std.sync.Semaphore
+) -> str needs { live.sync.Host } fails { live.service.Failure } {
     if choice.executable.is_empty() { fail live.service.setup(.MissingTool(choice.provider)) }
     if !choice.is_valid() { fail live.service.setup(.KeyAccount) }
     let o = s.owner_with(choice.provider, choice.tools, door)?
@@ -147,7 +174,12 @@ fn live.sync.LinkConfig.stoppable(s: live.sync.LinkConfig, f: live.service.Failu
     }
     if found is .Ok(id) { id } else { "" }
 }
-fn live.sync.LinkConfig.stop_server(s: live.sync.LinkConfig, instance: str, tools: Vec<model.ToolPath>, door: std.sync.Semaphore) needs { live.sync.Host } fails { live.service.Failure } {
+fn live.sync.LinkConfig.stop_server(
+    s: live.sync.LinkConfig
+    instance: str
+    tools: Vec<model.ToolPath>
+    door: std.sync.Semaphore
+) needs { live.sync.Host } fails { live.service.Failure } {
     let p = live.service.Profile.new(s.profile)?
     let .Ready(e) = p.discover()? else { fail live.service.problem(.Changed) }
     if e.instance_id != instance { fail live.service.problem(.Changed) }

@@ -34,7 +34,9 @@ pub struct TurnRecord { pub thread_id: str, pub owner_id: str, pub turn_id: str,
 
 @derive(std.Json, Eq)
 @std.Json(rename_all: "camelCase")
-pub struct ItemRecord { pub turn_id: str, pub item_id: str, pub role: str, pub text: str, pub attachments: Vec<AttachmentRecord> = [] }
+pub struct ItemRecord {
+    pub turn_id: str, pub item_id: str, pub role: str, pub text: str, pub attachments: Vec<AttachmentRecord> = []
+}
 @derive(std.Json, Eq)
 pub struct AttachmentRecord { pub name: str }
 
@@ -68,10 +70,14 @@ pub struct Transcript {
 /// What the agent wants to know. Only the device that runs the turn has it.
 @derive(std.Json, Eq)
 @std.Json(rename_all: "camelCase")
-pub struct QuestionRecord { pub thread_id: str, pub turn_id: str, pub question_id: str, pub fields: Vec<FieldRecord>, pub expires_at: u64 }
+pub struct QuestionRecord {
+    pub thread_id: str, pub turn_id: str, pub question_id: str, pub fields: Vec<FieldRecord>, pub expires_at: u64
+}
 @derive(std.Json, Eq)
 @std.Json(rename_all: "camelCase")
-pub struct FieldRecord { pub field_id: str, pub header: str, pub question: str, pub options: Vec<OptionRecord>, pub allow_text: bool }
+pub struct FieldRecord {
+    pub field_id: str, pub header: str, pub question: str, pub options: Vec<OptionRecord>, pub allow_text: bool
+}
 @derive(std.Json, Eq)
 pub struct OptionRecord { pub label: str, pub description: str }
 
@@ -99,7 +105,9 @@ pub struct ProjectRecord { pub project_id: str, pub name: str, pub path: Option<
 
 @derive(std.Json, Eq)
 @std.Json(rename_all: "camelCase")
-pub struct AccountRecord { pub account_id: str, pub name: str, pub agent: str, pub provider: str, pub auth: str, pub credential_status: str }
+pub struct AccountRecord {
+    pub account_id: str, pub name: str, pub agent: str, pub provider: str, pub auth: str, pub credential_status: str
+}
 
 @derive(std.Json, Eq)
 @std.Json(rename_all: "camelCase")
@@ -116,7 +124,9 @@ pub struct AgentRecord { pub agent: str, pub available: bool, pub requires_accou
 /// What this app's token may do, as the server sees it.
 @derive(std.Json, Eq)
 @std.Json(rename_all: "camelCase")
-pub struct ClientRecord { pub client_id: str, pub scopes: Vec<str>, pub project_id: Option<str>, pub account_id: Option<str> }
+pub struct ClientRecord {
+    pub client_id: str, pub scopes: Vec<str>, pub project_id: Option<str>, pub account_id: Option<str>
+}
 
 @derive(Copy, Eq, Show)
 pub enum Status { Running, Waiting, Stopping, Completed, Failed, Cancelled, Interrupted, Unknown }
@@ -207,5 +217,6 @@ pub fn ThreadRecord.is_active(t: ThreadRecord) -> bool { t.state() is .Running |
 
 /// The same conversation with the same owner, account and agent.
 fn ThreadRecord.is_same(a: ThreadRecord, b: ThreadRecord) -> bool {
-    a.thread_id == b.thread_id && a.project_id == b.project_id && a.owner_id == b.owner_id && a.account_id == b.account_id && a.agent == b.agent
+    a.thread_id == b.thread_id && a.project_id == b.project_id && a.owner_id == b.owner_id
+        && a.account_id == b.account_id && a.agent == b.agent
 }

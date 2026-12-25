@@ -27,7 +27,12 @@ fn login_of(provider: model.LocalProvider, program: str) -> Option<Login> {
 
 /// The program sees a private empty folder and nothing of this app's environment. What it prints
 /// can hold a sign-in link or a code, so nobody reads it. `stop` is asked ten times a second.
-fn Login.run(l: Login, files: live.service.LocalFiles, deadline_ms: u64, stop: || -> bool from { stop }) -> SignInEnd needs { std.sys.Fs, std.sys.Process, std.sys.Random } {
+fn Login.run(
+    l: Login
+    files: live.service.LocalFiles
+    deadline_ms: u64
+    stop: || -> bool from { stop }
+) -> SignInEnd needs { std.sys.Fs, std.sys.Process, std.sys.Random } {
     let program = std.sys.Fs.resolve(l.program) ?? return .MissingTool
     let before = std.sys.Fs.stat(program) ?? return .MissingTool
     if !live.service.is_native_tool(program) || !is_signed(program, l.signature) { return .MissingTool }
@@ -39,7 +44,10 @@ fn Login.run(l: Login, files: live.service.LocalFiles, deadline_ms: u64, stop: |
     let child = std.sys.spawn_io(
         std.sys.Command {
             args: l.arguments.clone(), cwd: folder.clone()
-            env: .Some(["HOME=${files.home}", "USER=${files.user}", "LOGNAME=${files.user}", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "TMPDIR=$folder"])
+            env: .Some([
+                "HOME=${files.home}", "USER=${files.user}", "LOGNAME=${files.user}"
+                "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "TMPDIR=$folder"
+            ])
             ..std.sys.command(program)
         }
         std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: false, reset_sigpipe: true }
@@ -69,7 +77,8 @@ fn Login.run(l: Login, files: live.service.LocalFiles, deadline_ms: u64, stop: |
 /// The system's own check, without asking the network.
 priv fn is_signed(program: str, signature: str) -> bool needs { std.sys.Process } {
     let check = std.sys.Command {
-        args: ["--verify", "--strict", "--all-architectures", "-R", "=$signature", program.clone()], cwd: "/", env: .Some([])
+        args: ["--verify", "--strict", "--all-architectures", "-R", "=$signature", program.clone()]
+        cwd: "/", env: .Some([])
         timeout_ns: 60_000_000_000, ..std.sys.command("/usr/bin/codesign")
     }
     let done: Option<std.sys.Output> = try std.sys.Process.run(check)

@@ -20,7 +20,11 @@ const LONGEST_WAIT_MS: i64 = 8000
 pub fn Api.follow(a: Api, tell: |Pulse| -> () from { tell }) needs { Host, std.tasks.Tasks } {
     scope { a.follow_until(std.tasks.scope_token(), tell) }
 }
-priv fn Api.follow_until(a: Api, stop: std.tasks.CancelToken, tell: |Pulse| -> () from { tell }) needs { Host, std.tasks.Tasks } {
+priv fn Api.follow_until(
+    a: Api
+    stop: std.tasks.CancelToken
+    tell: |Pulse| -> () from { tell }
+) needs { Host, std.tasks.Tasks } {
     let wait = FIRST_WAIT_MS
     while !stop.is_cancelled() {
         let (heard, why) = a.listen(stop, tell)
@@ -40,7 +44,11 @@ priv fn Api.follow_until(a: Api, stop: std.tasks.CancelToken, tell: |Pulse| -> (
 }
 
 /// One subscription: whether the server ever said it was ready, and why it ended.
-priv fn Api.listen(a: Api, stop: std.tasks.CancelToken, tell: |Pulse| -> () from { tell }) -> (bool, live.service.Failure) needs { Host, std.tasks.Tasks } {
+priv fn Api.listen(
+    a: Api
+    stop: std.tasks.CancelToken
+    tell: |Pulse| -> () from { tell }
+) -> (bool, live.service.Failure) needs { Host, std.tasks.Tasks } {
     let heard = false
     let ended = try {
         a.assure()?
@@ -65,7 +73,9 @@ fn read_pulse(event: http.SseEvent) -> Option<Pulse> {
     match event.event {
         "ready" => .Some(.Ready)
         // An unreadable hint could be about anything.
-        "changed" => .Some(.Changed(if (try std.json.decode<Hint>(event.data)) is .Ok(h) { h.project_id.clone() } else { .None }))
+        "changed" => .Some(
+            .Changed(if (try std.json.decode<Hint>(event.data)) is .Ok(h) { h.project_id.clone() } else { .None })
+        )
         _ => .None
     }
 }

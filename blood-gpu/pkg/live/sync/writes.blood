@@ -59,21 +59,34 @@ priv fn Api.freeze(a: Api, m: Method, body: Body, label: str) -> Prepared fails 
     a.prepare(m, body.request_id, std.json.encode(body), label)?
 }
 
-pub fn Api.start_thread(a: Api, id: str, start: ThreadStart, access: model.Access, prompt: str) -> Prepared fails { live.service.Failure } {
+pub fn Api.start_thread(
+    a: Api
+    id: str
+    start: ThreadStart
+    access: model.Access
+    prompt: str
+) -> Prepared fails { live.service.Failure } {
     let location = if start.worktree.is_empty() {
         ThreadLocation.project()
     } else {
         ThreadLocation.new_worktree(start.worktree)
     }
     a.freeze(run_turns("thread.start"), Body {
-        request_id: id.clone(), project_id: start.project.clone(), agent: start.agent.clone(), account_id: start.account.clone()
-        location: .Some(location)
+        request_id: id.clone(), project_id: start.project.clone(), location: .Some(location)
+        agent: start.agent.clone(), account_id: start.account.clone()
         model: start.model.clone(), access: access_name(access), prompt: prompt.clone()
     }, "Start conversation")?
 }
 /// Continues after `head`, the last turn the person saw. The server refuses it as `stale_turn`
 /// once another turn has started.
-pub fn Api.reply(a: Api, id: str, thread: str, head: str, access: model.Access, prompt: str) -> Prepared fails { live.service.Failure } {
+pub fn Api.reply(
+    a: Api
+    id: str
+    thread: str
+    head: str
+    access: model.Access
+    prompt: str
+) -> Prepared fails { live.service.Failure } {
     a.freeze(run_turns("turn.start"), Body {
         request_id: id.clone(), thread_id: thread.clone(), expected_head_turn_id: head.clone()
         access: access_name(access), prompt: prompt.clone()
@@ -81,10 +94,20 @@ pub fn Api.reply(a: Api, id: str, thread: str, head: str, access: model.Access, 
 }
 /// Adds to the turn that is running.
 pub fn Api.steer(a: Api, id: str, turn: Receipt, prompt: str) -> Prepared fails { live.service.Failure } {
-    a.freeze(run_turns("turn.steer"), Body { request_id: id.clone(), thread_id: turn.thread_id.clone(), turn_id: turn.turn_id.clone(), prompt: prompt.clone() }, "Steer")?
+    a.freeze(
+        run_turns("turn.steer")
+        Body {
+            request_id: id.clone(), thread_id: turn.thread_id.clone(), turn_id: turn.turn_id.clone()
+            prompt: prompt.clone()
+        }
+        "Steer"
+    )?
 }
 pub fn Api.stop_turn(a: Api, id: str, turn: Receipt) -> Prepared fails { live.service.Failure } {
-    a.freeze(run_turns("turn.cancel"), Body { request_id: id.clone(), thread_id: turn.thread_id.clone(), turn_id: turn.turn_id.clone() }, "Stop")?
+    a.freeze(
+        run_turns("turn.cancel")
+        Body { request_id: id.clone(), thread_id: turn.thread_id.clone(), turn_id: turn.turn_id.clone() }, "Stop"
+    )?
 }
 /// Whether the server offers this answer for this one action. Any wider scope is refused.
 pub fn ApprovalRecord.offers(a: ApprovalRecord, allow: bool) -> bool {
@@ -110,15 +133,29 @@ priv struct FieldAnswer { field_id: str, value: str }
 priv struct SkipBody { request_id: str, thread_id: str, turn_id: str, question_id: str }
 
 /// Answers every field of a question, or lets the turn go on without an answer.
-pub fn Api.respond(a: Api, id: str, asked: QuestionRecord, answers: Vec<str>) -> Prepared fails { live.service.Failure } {
+pub fn Api.respond(
+    a: Api
+    id: str
+    asked: QuestionRecord
+    answers: Vec<str>
+) -> Prepared fails { live.service.Failure } {
     let (thread_id, turn_id, question_id) = (asked.thread_id.clone(), asked.turn_id.clone(), asked.question_id.clone())
     if answers.is_empty() {
-        return a.prepare(run_turns(SKIP), id, std.json.encode(SkipBody { request_id: id.clone(), thread_id, turn_id, question_id }), "Skip question")?
+        return a.prepare(
+            run_turns(SKIP), id, std.json.encode(SkipBody { request_id: id.clone(), thread_id, turn_id, question_id })
+            "Skip question"
+        )?
     }
     if !asked.shown().accepts(answers) { fail .Invalid("Answer every question.") }
     let given: Vec<FieldAnswer> = []
-    for i in 0..answers.len() { given.push(FieldAnswer { field_id: asked.fields[i].field_id.clone(), value: answers[i].clone() }) }
-    a.prepare(run_turns(ANSWER), id, std.json.encode(AnswerBody { request_id: id.clone(), thread_id, turn_id, question_id, answers: move given }), "Answer question")?
+    for i in 0..answers.len() {
+        given.push(FieldAnswer { field_id: asked.fields[i].field_id.clone(), value: answers[i].clone() })
+    }
+    a.prepare(
+        run_turns(ANSWER), id
+        std.json.encode(AnswerBody { request_id: id.clone(), thread_id, turn_id, question_id, answers: move given })
+        "Answer question"
+    )?
 }
 
 /// One change to the sidebar. `thread.update` takes a placement only on its own.
@@ -166,7 +203,9 @@ pub fn Api.arrange(a: Api, id: str, edit: model.SidebarEdit) -> Prepared fails {
             body.thread_id = thread.clone()
             body.placement = .Some(match destination {
                 .Pinned => PlacementBody { kind: "pinned", before_thread_id: before.clone() }
-                .Section(section) => PlacementBody { kind: "section", section_id: section.clone(), before_thread_id: before.clone() }
+                .Section(section) => PlacementBody {
+                    kind: "section", section_id: section.clone(), before_thread_id: before.clone()
+                }
                 .Ungrouped => PlacementBody { kind: "default" }
             })
             "thread.update"
