@@ -13,6 +13,8 @@ pub const SECTIONS: [Section; 3] = [.General, .Accounts, .Shortcuts]
 
 pub fn Section.name(s: Section) -> str { match s { .General => "General", .Accounts => "Accounts", .Shortcuts => "Shortcuts" } }
 fn Section.symbol(s: Section) -> str { match s { .General => "gearshape", .Accounts => "person.crop.circle", .Shortcuts => "keyboard" } }
+/// AppKit shrinks the keyboard, which is 19 points wide, to the 18 of its image view.
+fn Section.symbol_size(s: Section) -> f32 { if s is .Shortcuts { kit.BODY * 18.0 / 19.0 } else { kit.BODY } }
 
 @derive(Copy, Eq) pub struct Preferences { pub animations: bool = true, pub timestamps: bool = true }
 
@@ -53,7 +55,7 @@ pub fn Settings.new(app: model.App, glass: u32) -> Settings {
     s.list.apply_now(sections(), Section.General.name(), "", 0)
     s
 }
-priv fn sections() -> Vec<kit.navigation.Item> { [kit.navigation.Item { id: s.name(), title: s.name(), symbol: s.symbol(), height: 32.0 } for s in SECTIONS] }
+priv fn sections() -> Vec<kit.navigation.Item> { [kit.navigation.Item { id: s.name(), title: s.name(), symbol: s.symbol(), symbol_size: s.symbol_size(), height: 32.0 } for s in SECTIONS] }
 
 pub fn Settings.section(s: Settings) -> Section { s.trail[s.at] }
 fn Settings.can_go(s: Settings, by: i32) -> bool { if by < 0 { s.at > 0 } else { s.at + 1 < s.trail.len() } }

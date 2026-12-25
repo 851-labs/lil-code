@@ -15,6 +15,7 @@ pub fn Settings.draw(s: Settings, app: model.App, p: kit.Palette, w: f32, h: f32
         }
         client.place.put(mut v, "edge", ui.Rect.new(SIDE - 0.5, 0.0, 0.5, h)) { mut v => v.rect("line", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(p.separator) }) }) }
         v.decorative()
+        let history = v.scope_id().child("bar").child("history")
         client.place.put(mut v, "main", ui.Rect.new(SIDE, 0.0, main, h)) { mut v =>
             v.rect("ground", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(p.window) }) })
             v.decorative()
@@ -34,17 +35,20 @@ pub fn Settings.draw(s: Settings, app: model.App, p: kit.Palette, w: f32, h: f32
             v.describe_name(section.name())
             let inside = v.focus_within(id)
             if inside != s.inside { v.tell(.Inside(inside)) }
-            backdrop(p, main, mut v)
+            backdrop(p, main, history, kit.scroll.content(id).child(if section is .Accounts { "accounts" } else { "page" }), mut v)
         }
         v.stack("bar", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v => s.toolbar(p, w, mut v) }
     }
 }
 
-/// The toolbar over the page. It shows a hint of itself while the pointer is there, and what went under it can't
-/// be pressed or scrolled.
-priv fn backdrop(p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
+/// The toolbar over the page. It shows a hint of itself while the pointer is there, also on its buttons, until the
+/// page is scrolled and `kit.scroll` blurs it. What went under it can't be pressed or scrolled.
+priv fn backdrop(p: kit.Palette, w: f32, history: ui.Id, page: ui.Id, mut v: ui.View<Msg>) {
     let id = v.scope_id().child("backdrop").child("at").child("bar")
-    let shown = ui.clamp01(v.spring("over", if v.is_hovered(id) { 1.0 } else { 0.0 }, HINT))
+    let over = v.spring("over", if v.is_hovered(id) || v.hover_within(history) { 1.0 } else { 0.0 }, HINT)
+    let above: f32 = 0.0
+    if over > 0.0 && v.place_of(page) is .Some(top) && v.place_of(id) is .Some(bar) { above = bar.rect.bottom() - top.rect.y }
+    let shown = ui.clamp01(over) * (1.0 - std.f32.smoothstep(0.0, 16.0, above))
     client.place.put(mut v, "backdrop", ui.Rect.new(0.0, 0.0, w, BAR)) { mut v =>
         v.rect("bar", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.srgb(255u8, 255u8, 255u8, 0.036 * shown)) }) })
         v.on_input(|move e| -> ui.Reply<Msg> { match e.kind { .Down { .. } | .Wheel { .. } => .Take, _ => .Pass } })
@@ -62,7 +66,7 @@ const HINT: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { durati
 priv fn Settings.toolbar(s: Settings, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
     if s.lights {
         for i in 0..3u64 {
-            client.place.put(mut v, "light $i", ui.Rect.new(19.0 + 23.0 * i.to_f32(), 19.0, 14.0, 14.0)) { mut v => v.rect("light", ui.Box { h: .Fill, style: v.style(ui.Style { corners: .Circle, bg: .Some(p.fill), border_w: 0.5, border: .Some(p.ink(0.12)), blocks_input: false }) }) }
+            client.place.put(mut v, "light $i", ui.Rect.new(19.0 + 23.0 * i.to_f32(), 19.0, 14.0, 14.0)) { mut v => v.rect("light", ui.Box { h: .Fill, style: v.style(client.window.light(p)) }) }
             v.decorative()
         }
     }
