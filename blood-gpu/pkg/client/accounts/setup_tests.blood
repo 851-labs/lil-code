@@ -91,7 +91,7 @@ test "accounts with one name show their ids" {
     d.say(.Do(.Account("c")))
     assert d.page.s.chosen_account() == "Own"
     press(mut d, "Use this separately billed API account.")
-    assert d.page.s.state.allows_api
+    assert d.page.s.state.api() is .Some(api) && api.allowed
 }
 
 test "Done closes it" {

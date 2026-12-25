@@ -58,7 +58,7 @@ priv fn Setup.form(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>) {
         s.tool(p, w, mut v)
         v.col("sign in", ui.Box { h: .Hug, gap: 7.0, pad: ui.Insets { top: 7.0 } }) { mut v =>
             s.section(p, w, mut v)
-            if state.uses_api { s.billing(p, w, mut v) } else {
+            if state.api() is .Some(api) { s.billing(api, p, w, mut v) } else {
                 v.text_box("instruction", state.instruction(), .Fill, .Hug, quiet(p.secondary, mut v))
                 if state.has_tool() {
                     let pad = ui.Insets { top: kit.SPACE_XS }
@@ -162,16 +162,16 @@ priv fn Setup.command_line(s: Setup, p: kit.Palette, mut v: ui.View<SetupMsg>) {
 }
 
 /// Which API account pays, and the consent to that.
-priv fn Setup.billing(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>) {
+priv fn Setup.billing(s: Setup, api: model.accounts.ApiBilling, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>) {
     let state = s.state
     let load = kit.Use { enabled: state.can_load_accounts() }
     v.row("account", ui.Box { h: .Hug, gap: kit.SPACE_S }) { mut v =>
         let chosen = s.chosen_account()
-        let any = kit.Use { enabled: state.is_ready() && !state.accounts.is_empty() }
+        let any = kit.Use { enabled: state.is_ready() && !api.accounts.is_empty() }
         let look = kit.Popup { w: w - LOAD - ADD - kit.SPACE_S * 2.0, use: any }
         kit.popup(mut v, "accounts", state.section_title(), chosen, look, p, .OpenAccounts)
         kit.tip(mut v, "accounts", s.tips, chosen) { move m => .Tip(move m) }
-        let fresh = state.accounts.is_empty() && state.error.is_empty()
+        let fresh = api.accounts.is_empty() && state.error.is_empty()
         let title = if fresh { "Load Accounts" } else { "Reload Accounts" }
         s.push("load", title, Push { b: kit.Button { w: LOAD, use: load } }, p, .Do(.LoadAccounts), mut v)
         let add = "Add ${state.provider.title()} API Account…"
@@ -180,8 +180,8 @@ priv fn Setup.billing(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>
     }
     v.col("consent", ui.Box { h: .Hug, pad: ui.Insets { top: kit.SPACE_S } }) { mut v =>
         kit.checkbox(
-            mut v, "allow", "Use this separately billed API account.", if state.allows_api { .On } else { .Off },
-            kit.Use { enabled: state.can_allow_billing() }, p, .Do(.Allow(!state.allows_api)),
+            mut v, "allow", "Use this separately billed API account.", if api.allowed { .On } else { .Off },
+            kit.Use { enabled: state.can_allow_billing() }, p, .Do(.Allow(!api.allowed)),
         )
     }
 }

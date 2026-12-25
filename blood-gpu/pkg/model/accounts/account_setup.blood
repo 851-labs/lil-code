@@ -71,13 +71,19 @@ pub enum SetupAction {
     Failed
 }
 
-pub struct AccountSetup {
-    pub provider: LocalProvider = LocalProvider.Codex
-    pub uses_api: bool = false
+/// Who pays. Only API billing names an account, and asks for consent.
+pub enum Billing { Subscription, Api(ApiBilling) }
+pub struct ApiBilling {
     pub accounts: Vec<LocalKeyAccount> = []
     pub account_id: str = ""
+    /// Consent to this account and this model.
+    pub allowed: bool = false
+}
+
+pub struct AccountSetup {
+    pub provider: LocalProvider = LocalProvider.Codex
+    pub billing: Billing = Billing.Subscription
     pub model: str = ""
-    pub allows_api: bool = false
     pub error: str = ""
     pub notice: str = ""
     pub can_stop: bool = false
@@ -95,16 +101,25 @@ pub fn AccountSetup.new(detected: Vec<ToolPath>, selection: Option<AccountChoice
         for tool in choice.tools { set_tool(mut s.choices, tool.provider, tool.path) }
         s.provider = choice.provider
         s.model = choice.model.clone()
-        s.uses_api = !choice.is_subscription()
+        if !choice.is_subscription() { s.billing = .Api(ApiBilling {}) }
     } else {
         for provider in LocalProvider.all() {
             if !tool_path(detected, provider).is_empty() { s.provider = provider; break }
         }
     }
-    s.uses_api = s.uses_api || !s.provider.supports_subscription()
+    if !s.provider.supports_subscription() { s.billing = .Api(ApiBilling {}) }
     s
 }
 
+/// The API account's side of the form, unless a subscription pays.
+pub fn AccountSetup.api(s: AccountSetup) -> Option<view ApiBilling> {
+    if s.billing is .Api(api) { .Some(api) } else { .None }
+}
+pub fn AccountSetup.uses_api(s: AccountSetup) -> bool { s.billing is .Api(_) }
+/// The API account that would pay, or an empty ID.
+pub fn AccountSetup.account_id(s: AccountSetup) -> str {
+    if s.billing is .Api(api) { api.account_id.clone() } else { "" }
+}
 pub fn AccountSetup.executable(s: AccountSetup) -> str { tool_path(s.choices, s.provider) }
 pub fn AccountSetup.has_tool(s: AccountSetup) -> bool { !s.executable().is_empty() }
 pub fn AccountSetup.is_detected(s: AccountSetup) -> bool {
@@ -120,21 +135,24 @@ fn AccountSetup.model_ready(s: AccountSetup) -> bool {
     s.provider != LocalProvider.OpenCode || is_opencode_model(s.model)
 }
 pub fn AccountSetup.can_connect(s: AccountSetup) -> bool {
-    s.is_ready() && s.has_tool() && s.model_ready()
-        && (!s.uses_api || (!s.account_id.is_empty() && s.allows_api))
+    let paid = match s.billing {
+        .Subscription => true
+        .Api(api) => !api.account_id.is_empty() && api.allowed
+    }
+    s.is_ready() && s.has_tool() && s.model_ready() && paid
 }
 pub fn AccountSetup.can_load_accounts(s: AccountSetup) -> bool {
-    s.uses_api && s.provider.supports_key() && s.is_ready() && s.has_tool()
+    s.uses_api() && s.provider.supports_key() && s.is_ready() && s.has_tool()
 }
 pub fn AccountSetup.can_allow_billing(s: AccountSetup) -> bool {
-    s.uses_api && s.is_ready() && !s.account_id.is_empty() && s.model_ready()
+    s.is_ready() && !s.account_id().is_empty() && s.model_ready()
 }
 
 /// What Connect would submit.
 pub fn AccountSetup.selection(s: AccountSetup) -> Option<AccountChoice> {
     if !s.can_connect() { return .None }
     .Some(AccountChoice {
-        provider: s.provider, executable: s.executable(), tools: s.choices.clone(), key_account_id: s.account_id.clone()
+        provider: s.provider, executable: s.executable(), tools: s.choices.clone(), key_account_id: s.account_id()
         model: if s.provider == LocalProvider.OpenCode { s.model.clone() } else { "" }
     })
 }
@@ -158,7 +176,7 @@ pub fn AccountSetup.perform(mut s: AccountSetup, move action: SetupAction) -> Op
             .None
         }
         .SignInRequired(provider) => {
-            if provider != s.provider || s.uses_api || !s.has_tool() || s.signing_in() { return .None }
+            if provider != s.provider || s.uses_api() || !s.has_tool() || s.signing_in() { return .None }
             s.work = .SignIn(.Offered)
             s.clear_error()
             .None
@@ -182,13 +200,14 @@ pub fn AccountSetup.perform(mut s: AccountSetup, move action: SetupAction) -> Op
         // Switching providers may replace a search. Account changes and a
         // browser sign-in have to finish or be cancelled first.
         .Provider(next) => {
-            if s.can_choose_provider() && (s.provider != next || (s.uses_api && next.supports_subscription())) {
+            if s.can_choose_provider() && (s.provider != next || (s.uses_api() && next.supports_subscription())) {
                 s.choose(next, false)
             }
             .None
         }
         .ApiBilling => {
-            if s.can_choose_provider() && !(s.uses_api && s.provider == LocalProvider.Codex) { s.choose(.Codex, true) }
+            let chosen = s.uses_api() && s.provider == LocalProvider.Codex
+            if s.can_choose_provider() && !chosen { s.choose(.Codex, true) }
             .None
         }
         .CancelSignIn => {
@@ -254,20 +273,21 @@ priv fn AccountSetup.edit(mut s: AccountSetup, move action: SetupAction) -> Opti
             .Some(.AddAccount { provider: s.provider, tools: s.choices.clone() })
         }
         .Account(id) => {
-            if !s.uses_api { return .None }
-            s.account_id = if s.accounts.find_index({ a => a.id == id }) is .Some(_) { id } else { "" }
-            s.allows_api = false
+            let .Api(api) = s.billing else { return .None }
+            let account_id = if api.accounts.any({ a => a.id == id }) { id } else { "" }
+            s.billing = .Api(ApiBilling { accounts: api.accounts.clone(), account_id })
             s.clear_error()
             .None
         }
         .Model(value) => {
             if s.provider != LocalProvider.OpenCode || value == s.model { return .None }
             s.model = value
-            s.allows_api = false
+            s.allow(false)
             .None
         }
         .Allow(consent) => {
-            s.allows_api = consent && s.can_allow_billing()
+            let allowed = consent && s.can_allow_billing()
+            s.allow(allowed)
             .None
         }
         _ => .None
@@ -291,7 +311,10 @@ priv fn AccountSetup.loaded(mut s: AccountSetup, move accounts: Vec<LocalKeyAcco
     if !(s.work is .LoadingAccounts(_)) { return }
     s.work = .Idle
     if accounts.is_empty() { s.notice = "No ${s.provider.title()} API accounts found. Choose Add Account to save a key." }
-    s.accounts = move accounts
+    s.billing = .Api(ApiBilling { accounts: move accounts })
+}
+priv fn AccountSetup.allow(mut s: AccountSetup, allowed: bool) {
+    if s.billing is .Api(api) { s.billing = .Api(ApiBilling { allowed, ..api.clone() }) }
 }
 
 priv fn AccountSetup.fail(mut s: AccountSetup, error: SetupError) {
@@ -299,30 +322,28 @@ priv fn AccountSetup.fail(mut s: AccountSetup, error: SetupError) {
         set_tool(mut s.choices, s.provider, "")
         s.clear_accounts()
     }
-    s.allows_api = false
+    s.allow(false)
     s.show_error(error.message)
     s.can_stop = error.can_stop
-    let offers_sign_in = error.sign_in == Option.Some(s.provider) && !s.uses_api && s.has_tool()
+    let offers_sign_in = error.sign_in == Option.Some(s.provider) && !s.uses_api() && s.has_tool()
     s.work = if offers_sign_in { .SignIn(.Offered) } else { .Idle }
 }
 
 priv fn AccountSetup.stopped(mut s: AccountSetup) {
     s.work = .Idle
     s.clear_accounts()
-    s.notice = if s.uses_api { "Server stopped. Load accounts again, then choose Connect." } else { "Server stopped. Choose Connect to start the bundled server." }
+    s.notice = if s.uses_api() { "Server stopped. Load accounts again, then choose Connect." } else { "Server stopped. Choose Connect to start the bundled server." }
 }
 
 priv fn AccountSetup.choose(mut s: AccountSetup, next: LocalProvider, api: bool) {
     s.work = .Idle
     s.provider = next
-    s.uses_api = api || !next.supports_subscription()
+    s.billing = if api || !next.supports_subscription() { .Api(ApiBilling {}) } else { .Subscription }
     s.model = ""
     s.clear_accounts()
 }
 priv fn AccountSetup.clear_accounts(mut s: AccountSetup) {
-    s.accounts = []
-    s.account_id = ""
-    s.allows_api = false
+    if s.uses_api() { s.billing = .Api(ApiBilling {}) }
     s.clear_error()
 }
 priv fn AccountSetup.clear_error(mut s: AccountSetup) { s.show_error("") }

@@ -57,29 +57,29 @@ test "a missing tool can be chosen by hand and lost again" {
 test "API billing needs a loaded account and fresh consent" {
     let saved = AccountChoice { provider: .Codex, executable: "/Example/bin/codex", key_account_id: "old" }
     let s = AccountSetup.new([tool(.Codex)], .Some(saved))
-    assert s.uses_api && !s.can_connect() && !s.can_allow_billing()
+    assert s.uses_api() && !s.can_connect() && !s.can_allow_billing()
     does(mut s, .Accounts([LocalKeyAccount { id: "early", name: "Unasked" }]))
-    assert s.accounts.is_empty()
+    assert s.api() is .Some(api) && api.accounts.is_empty()
     assert s.perform(.LoadAccounts) is .Some(.LoadAccounts { .. })
     does(mut s, .Accounts([LocalKeyAccount { id: "first", name: "Team" }, LocalKeyAccount { id: "second", name: "Team" }]))
     does(mut s, .Account("old"))
-    assert s.account_id == ""
+    assert s.account_id() == ""
     does(mut s, .Account("first"))
     does(mut s, .Allow(true))
     assert s.can_connect()
     does(mut s, .Account("second"))
-    assert !s.can_connect() && !s.allows_api
+    assert !s.can_connect() && !allowed(s)
     does(mut s, .Allow(true))
     assert s.perform(.Connect) is .Some(.Connect(choice)) && choice.key_account_id == "second"
     does(mut s, .Error(SetupError { message: "Couldn’t connect.", can_stop: true }))
-    assert s.can_stop && !s.allows_api && s.account_id == "second"
+    assert s.can_stop && !allowed(s) && s.account_id() == "second"
     does(mut s, .Stopped)
-    assert s.accounts.is_empty() && s.uses_api
+    assert s.api() is .Some(api) && api.accounts.is_empty()
 }
 
 test "OpenCode needs an OpenAI model, and new consent when it changes" {
     let s = ready(.OpenCode)
-    assert s.uses_api && s.method().title() == "OpenCode"
+    assert s.uses_api() && s.method().title() == "OpenCode"
     does(mut s, .LoadAccounts)
     does(mut s, .Accounts([LocalKeyAccount { id: "own", name: "OpenCode API 1" }]))
     does(mut s, .Account("own"))
@@ -92,7 +92,7 @@ test "OpenCode needs an OpenAI model, and new consent when it changes" {
     does(mut s, .Allow(true))
     assert s.can_connect()
     does(mut s, .Model("openai/test-2"))
-    assert !s.can_connect() && !s.allows_api
+    assert !s.can_connect() && !allowed(s)
 }
 
 test "a key is one word of visible ASCII" {
@@ -100,6 +100,7 @@ test "a key is one word of visible ASCII" {
     for bad in ["two words", "line\nbreak", "tab\tbed", "naïve"] { assert !is_api_key(bad) }
 }
 
+priv fn allowed(s: AccountSetup) -> bool { s.api() is .Some(api) && api.allowed }
 /// Any action, whether or not the form offers it now.
 priv fn any_action(mut t: std.Tape) -> SetupAction {
     let who = LocalProvider.all()[t.pick(LocalProvider.all().len())]
@@ -129,8 +130,8 @@ test "whatever happens, the form does one thing and says which" (seed: u64, mut 
         assert s.progress().is_none() == s.is_ready()
         assert !(s.work is .Searching) || (s.can_choose_provider() && s.status_message().starts_with("Looking for"))
         // Signing in is for subscriptions, with a tool that is there.
-        assert !s.needs_sign_in() || (!s.uses_api && s.has_tool() && !s.can_choose_provider())
-        assert !s.can_connect() || (s.is_ready() && (!s.uses_api || s.allows_api))
+        assert !s.needs_sign_in() || (!s.uses_api() && s.has_tool() && !s.can_choose_provider())
+        assert !s.can_connect() || (s.is_ready() && (!s.uses_api() || allowed(s)))
     }
 }
 test "a sign-in that is asked for ends the search" {

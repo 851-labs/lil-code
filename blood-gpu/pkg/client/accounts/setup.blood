@@ -108,22 +108,25 @@ pub fn Setup.on(mut s: Setup, move msg: SetupMsg, mut cmds: ui.Cmds<SetupMsg>) -
 }
 
 /// The API accounts by name. Two that share one also show their ids.
-priv fn Setup.account_title(s: Setup, account: model.accounts.LocalKeyAccount) -> str {
-    let same = [a.id.clone() for a in s.state.accounts if a.name == account.name]
-    if same.len() == 1 { account.name.clone() } else { "${account.name} (${account.id})" }
+priv fn account_title(api: model.accounts.ApiBilling, account: model.accounts.LocalKeyAccount) -> str {
+    let unique = !api.accounts.any { a => a.name == account.name && a.id != account.id }
+    if unique { account.name.clone() } else { "${account.name} (${account.id})" }
 }
 priv const NO_ACCOUNT: str = "Choose an account"
 fn Setup.chosen_account(s: Setup) -> str {
-    for a in s.state.accounts { if a.id == s.state.account_id { return s.account_title(a) } }
+    if s.state.api() is .Some(api) {
+        for a in api.accounts { if a.id == api.account_id { return account_title(api, a) } }
+    }
     NO_ACCOUNT.clone()
 }
 priv fn Setup.account_menu(s: Setup) -> ui.Menu<SetupMsg> {
     let m = ui.Menu.new<SetupMsg>()
     m.item(NO_ACCOUNT, .Do(.Account("")))
-    m.checked(s.state.account_id.is_empty())
-    for a in s.state.accounts {
-        m.item(s.account_title(a), .Do(.Account(a.id.clone())))
-        m.checked(a.id == s.state.account_id)
+    let .Some(api) = s.state.api() else { return move m }
+    m.checked(api.account_id.is_empty())
+    for a in api.accounts {
+        m.item(account_title(api, a), .Do(.Account(a.id.clone())))
+        m.checked(a.id == api.account_id)
     }
     move m
 }

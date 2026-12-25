@@ -18,7 +18,7 @@ pub fn SetupMethod.action(m: SetupMethod) -> SetupAction {
 }
 
 pub fn AccountSetup.method(s: AccountSetup) -> SetupMethod {
-    SetupMethod { provider: s.provider, uses_api: s.uses_api }
+    SetupMethod { provider: s.provider, uses_api: s.uses_api() }
 }
 pub fn AccountSetup.subscription_name(s: AccountSetup) -> str {
     if s.provider == LocalProvider.Codex { "ChatGPT" } else { "Claude" }
@@ -29,14 +29,14 @@ fn AccountSetup.shows_login_hint(s: AccountSetup) -> bool {
     s.work is .SignIn(.Offered) && s.error.is_empty()
 }
 pub fn AccountSetup.connect_title(s: AccountSetup) -> str {
-    let failed = !s.error.is_empty() && (!s.uses_api || !s.account_id.is_empty())
+    let failed = !s.error.is_empty() && (!s.uses_api() || !s.account_id().is_empty())
     if s.needs_sign_in() || failed { "Retry" } else { "Connect" }
 }
 
 pub fn AccountSetup.billing_summary(s: AccountSetup) -> str {
     let codex = s.provider == LocalProvider.Codex
     if s.needs_sign_in() { return "Sign in to use your subscription on this Mac." }
-    if s.uses_api {
+    if s.uses_api() {
         return if codex { "OpenAI bills API usage separately from your ChatGPT subscription." } else { "OpenCode v2 uses a separately billed OpenAI API key." }
     }
     let company = if codex { "OpenAI" } else { "Anthropic" }
@@ -44,7 +44,7 @@ pub fn AccountSetup.billing_summary(s: AccountSetup) -> str {
 }
 
 pub fn AccountSetup.section_title(s: AccountSetup) -> str {
-    if s.uses_api { return "${s.provider.title()} API account" }
+    if s.uses_api() { return "${s.provider.title()} API account" }
     if s.has_tool() { "Need to sign in with ${s.subscription_name()}?" } else { "Get ${s.provider.title()} for Mac" }
 }
 
@@ -77,9 +77,9 @@ pub fn AccountSetup.status_message(s: AccountSetup) -> str {
     }
     if s.shows_login_hint() { return "Or run ${s.login_command()} in Terminal, then choose Retry." }
     if !s.has_tool() { return "After installing ${s.provider.title()}, choose Check Again or select the native executable." }
-    if !s.uses_api { return "" }
-    if s.accounts.is_empty() { return "Load or add an account on this Mac’s local server. Either action can start the server." }
+    let .Some(api) = s.api() else { return "" }
+    if api.accounts.is_empty() { return "Load or add an account on this Mac’s local server. Either action can start the server." }
     if !s.model_ready() { return "Enter the model to use for new chats, starting with openai/." }
-    if s.account_id.is_empty() { return "Choose the account to bill when you send a message." }
+    if api.account_id.is_empty() { return "Choose the account to bill when you send a message." }
     "OpenAI charges this account when you send a message."
 }
