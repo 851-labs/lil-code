@@ -1,0 +1,60 @@
+/// Images side by side. They scroll sideways, and the arrow keys walk them.
+namespace kit.images
+
+const TILE: f32 = 82.0
+const TILE_GAP: f32 = 4.0
+/// The strip leaves room for the focus ring under its tiles.
+pub const STRIP_HEIGHT: f32 = 86.0
+const FADE: f32 = 20.0
+
+/// What a strip asks for. Answer `Walk` with `walk`.
+@derive(Copy, Eq) pub enum StripMsg {
+    /// Show image `index` larger. `tile` had the click: give the keyboard back to it afterwards.
+    Open { index: u64, tile: ui.Id }
+    Walk { tile: ui.Id }
+}
+
+/// As wide as the image's shape makes a tile, square when nobody knows it.
+pub fn Image.tile_width(i: Image) -> f32 {
+    if i.width == 0 || i.height == 0 { return TILE }
+    std.num.max<f32>(1.0, std.f32.round(TILE * i.width.to_f32() / i.height.to_f32()))
+}
+
+/// All images of a run in `w` points. The last ones fade out while there are more.
+pub fn strip<Msg>(mut v: ui.View<Msg>, key: str, images: [Image], w: f32, p: kit.Palette, send: |StripMsg| -> Msg) {
+    let all: f32 = 0.0
+    for i in images { all += i.tile_width() + TILE_GAP }
+    // A scroller that is always there takes room of its own.
+    let h = STRIP_HEIGHT + if v.scrollers_take_room { ui.engine.BAR_ZONE } else { 0.0 }
+    kit.scroll.area(mut v, key, p, ui.Box { w: .Fixed(w), h: .Fixed(h) }, kit.scroll.Spec { axes: .Across, fade_right: FADE }) { mut v =>
+        v.row("tiles", ui.Box { w: .Fixed(std.num.max<f32>(all - TILE_GAP, 0.0)), h: .Fixed(TILE), gap: TILE_GAP }) { mut v =>
+            let here = v.scope_id()
+            for i in 0..images.len() { tile(mut v, here, images, i, p, send) }
+        }
+    }
+}
+
+fn tile_id(tiles: ui.Id, i: u64) -> ui.Id { tiles.child("tile $i").child("touch") }
+
+priv fn tile<Msg>(mut v: ui.View<Msg>, here: ui.Id, images: [Image], i: u64, p: kit.Palette, send: |StripMsg| -> Msg) {
+    let image = images[i]
+    let last = images.len() - 1
+    let spoken = "${image.name}, ${i + 1} of ${images.len()}${match image.look { .Ready => "", .Loading => ", loading", .Missing => ", preview unavailable" }}"
+    let keys = [(ui.KeyIn.Left, if i > 0 { i - 1 } else { i }), (ui.KeyIn.Right, std.num.min<u64>(i + 1, last)), (ui.KeyIn.Home, 0u64), (ui.KeyIn.End, last)]
+    thumbnail_with(mut v, "tile $i", image, image.tile_width(), TILE, spoken, p, send(.Open { index: i, tile: tile_id(here, i) })) { mut v =>
+        for (key, to) in keys { v.on_key(key, ui.Mods {}, send(.Walk { tile: tile_id(here, to) })) }
+    }
+}
+
+/// Moves the keyboard to a tile and brings it into view.
+pub fn walk<Msg>(mut cmds: ui.Cmds<Msg>, tile: ui.Id) {
+    cmds.focus(tile)
+    cmds.scroll(tile, .Reveal, false)
+}
+
+test "A tile keeps the image's shape" {
+    let wide = Image { source: "a", name: "A", width: 890, height: 420 }
+    assert wide.tile_width() == 174.0
+    assert Image { source: "a", name: "A", width: 0, height: 9 }.tile_width() == TILE
+    assert Image { source: "a", name: "A", width: 1, height: 900 }.tile_width() == 1.0
+}

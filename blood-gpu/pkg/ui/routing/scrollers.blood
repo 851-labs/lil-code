@@ -37,6 +37,7 @@ pub const BAR_Y_KEY: str = "scroller y"
 pub const BAR_X_KEY: str = "scroller x"
 pub const EDGE_TOP_KEY: str = "scroll edge top"
 pub const EDGE_BOTTOM_KEY: str = "scroll edge bottom"
+pub const EDGE_RIGHT_KEY: str = "scroll edge right"
 
 /// A scroller that shows. It leaves the list once it has faded.
 @derive(Copy)
@@ -248,8 +249,11 @@ fn place_scrollers(d: Decl, laid: Laid, eph: Ephemera, now: u64, mut shown: Show
         let y = eph.scroll_at(d.id[i], now).x
         if scroll_part(d, i, EDGE_TOP_KEY) is .Some(j) { show_part(d, j, std.f32.smoothstep(0.0, EDGE_RAMP, y), mut shown) }
         if scroll_part(d, i, EDGE_BOTTOM_KEY) is .Some(j) { show_part(d, j, std.f32.smoothstep(0.0, EDGE_RAMP, range.most - y), mut shown) }
+        let x = eph.scroll_x_at(d.id[i], now).x
+        // It covers what goes on past it, and goes at the end.
+        if scroll_part(d, i, EDGE_RIGHT_KEY) is .Some(j) { show_part(d, j, if range.most_x - x > 1.0 { 1.0 } else { 0.0 }, mut shown) }
         place_bar(d, eph, i, .Y, range.height, range.most, y, now, mut shown)
-        place_bar(d, eph, i, .X, range.width, range.most_x, eph.scroll_x_at(d.id[i], now).x, now, mut shown)
+        place_bar(d, eph, i, .X, range.width, range.most_x, x, now, mut shown)
     }
 }
 

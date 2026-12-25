@@ -1,2 +1,13 @@
-/// Lil Code's controls, drawn by Metal to look like the Mac's.
-Package { name: "kit", deps: [Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }, Dep { name: "text" }], test_deps: [Dep { name: "mac", allow_ffi: true }, Dep { name: "objc", allow_ffi: true }], ffi: Ffi {} }
+/// Lil Code's controls, drawn by Metal to look like the Mac's. `ffi` paints the sample images.
+Package {
+    name: "kit"
+    deps: [Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }, Dep { name: "text" }]
+    test_deps: [Dep { name: "mac", allow_ffi: true }, Dep { name: "objc", allow_ffi: true }]
+    ffi: Ffi {
+        macos: Link {
+            c_sources: ["images/sample_images.m"]
+            c_flags: ["-std=c23", "-fobjc-arc"]
+            frameworks: ["AppKit", "CoreGraphics"]
+        }
+    }
+}

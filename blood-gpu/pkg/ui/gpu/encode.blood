@@ -1041,8 +1041,10 @@ priv fn icon_band_for(mut bands: DrawBands, overlay: bool, at: ui.Rect, clip: ui
 @budget(max_heap_allocs: 0)
 priv fn emit_icon(spec: ui.IconSpec, at: ui.Rect, clip: ui.Rect, ic_r: [f32; 4], st: ui.Style, state: u8,
     alpha: f32, off: u32, len: u32, theme: ui.tokens.Theme, mut bands: DrawBands, mut fb: FrameBuffers) {
-    // Prewarm is a request for a future frame and has no draw rect.
-    if !(spec.kind is .Prewarm) && !touches_clip(at, clip, 0.0) { return }
+    // Prewarm is a request for a future frame. One with a size stands for a picture, which is only
+    // painted once it comes near.
+    if spec.kind is .Prewarm { if at.w > 0.0 && !touches_clip(at, clip, ui.engine.PICTURE_NEAR) { return } }
+    else if !touches_clip(at, clip, 0.0) { return }
     // Symbol pt_size == 0 auto-sizes from the rect; negative/NaN/Inf draws zero pixels.
     if spec.kind is ui.IconKind.Symbol
         && (!std.f32.is_finite(spec.pt_size) || spec.pt_size < 0.0) { return }

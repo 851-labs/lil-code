@@ -426,6 +426,7 @@ typedef struct {
 static atomic_uint_fast64_t g_trace_win_seq = 0;
 
 #include "layer_ring_mac.inc"
+@class UiPictures;
 #if !TARGET_OS_IOS
 #include "harness_marks_mac.inc"
 #endif
@@ -494,6 +495,8 @@ struct UiMetal {
     // releasing one never pulls texels out from under a frame still on the GPU. Re-uploading an
     // existing slot reuses an entry from image_ring[slot] once every slot_done group in its
     // bitmask has completed (safe even under out-of-order completion callbacks).
+    UiPictures                *pictures;
+    uint64_t                   pictures_frame;
     id<MTLTexture>             images[MAX_IMAGES];
     id<MTLTexture>             image_ring[MAX_IMAGES][RING_COUNT];
     uint8_t                    image_ring_mask[MAX_IMAGES][RING_COUNT];
@@ -4643,12 +4646,15 @@ static void sync_icon_uv_scale(UiMetal *m, GlyphInst *out_insts, uint32_t count,
 }
 
 #if !TARGET_OS_IOS
+static bool picture_request(const uint8_t *text, uint32_t len);
+
 static void prewarm_icon_entry(
     UiMetal *m,
     const uint8_t *ptr, uint32_t len,
     GlyphInst *out_insts, uint32_t out_count,
     uint32_t *uv_atlas_size, float *inv_atlas
 ) {
+    if (picture_request(ptr, len)) return;
     if (m->headless) {
         (void)lookup_or_raster_icon(m, UI_ICON_FILE, 0u, 0u, 64u, 64u, 64u, 64u, ptr, len);
         sync_icon_uv_scale(m, out_insts, out_count, uv_atlas_size, inv_atlas);
@@ -5500,9 +5506,15 @@ void ui_metal_resize(UiMetal *m, uint32_t width_pt, uint32_t height_pt, float sc
     }
 }
 
+#include "pictures_mac.inc"
+
 // The texture image id `img` names: an uploaded image, or IMAGE_EXTERNAL and a bound external slot.
 static id<MTLTexture> image_texture(UiMetal *m, uint32_t img, uint32_t *premul) {
     *premul = 0u;
+    if ((img & (UI_IMAGE_EXTERNAL | UI_IMAGE_PICTURE)) == UI_IMAGE_PICTURE) {
+        *premul = 1u;
+        return picture_texture(m, img & ~UI_IMAGE_PICTURE);
+    }
     if ((img & UI_IMAGE_EXTERNAL) != 0u) {
         uint32_t slot = img & ~UI_IMAGE_EXTERNAL;
         if (slot < 1 || slot > UI_MAX_EXTERNAL) return nil;
@@ -6452,6 +6464,8 @@ uint64_t ui_metal_render_frame(
             }
         }
 
+        pictures_collect(m, icons, icon_count, text_bytes, text_len);
+
         // Pre-scan icons and text runs for band occupancy per layer so unbanded frames keep the
         // single-pass fast path without touching per-band range tables.
         uint32_t base_ic_mask[UI_BAND_MASK_WORDS] = { 0 };
@@ -6702,6 +6716,7 @@ uint64_t ui_metal_render_frame(
             if (tracing) trace_finish_drop(m, use_offscreen, sync_transaction, t_tr0, t_tr_dr, 0uLL, TRACE_PH_ENCODE, gn, &tf);
             return drop_frame(m);
         }
+        pictures_encode(m, cb);
         if (drawable && m->layer_contents) {
             MTLRenderPassDescriptor *old = [MTLRenderPassDescriptor renderPassDescriptor];
             old.colorAttachments[0].texture = drawable.texture;
@@ -7231,6 +7246,7 @@ void ui_metal_destroy(UiMetal *m) {
     if (wt) dispatch_source_cancel(wt);
     if (wg) dispatch_group_wait(wg, DISPATCH_TIME_FOREVER);
     if (wq) dispatch_sync(wq, ^{});
+    pictures_close(m);
     if (m->icon_urgent_q) { dispatch_sync(m->icon_urgent_q, ^{}); m->icon_urgent_q = nil; }
     if (m->icon_prewarm_q) { dispatch_sync(m->icon_prewarm_q, ^{}); m->icon_prewarm_q = nil; }
     // Drain in-flight GPU work up to FRAME_WAIT_NS, returning only the permits we actually acquired.

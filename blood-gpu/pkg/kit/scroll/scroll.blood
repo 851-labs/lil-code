@@ -24,6 +24,8 @@ pub struct Spec {
     /// Blurs and dims the content under those bars, and ends in a hairline. What is on such a bar has
     /// to be on the overlay (`Style.overlay`), or it is blurred too.
     edge: Edge = .None
+    /// The width over which content that goes on past the right side fades into the page.
+    fade_right: f32 = 0.0
 }
 
 /// What a scroll edge mixes into the content it blurs, as AppKit's does on macOS 27. The renderer
@@ -57,6 +59,12 @@ fn parts<Msg>(mut v: ui.View<Msg>, p: kit.Palette, spec: Spec, right: f32, under
         let tint = if spec.edge is .Opaque { edge_tint(p) } else { ui.Color.clear() }
         if spec.over_top > 0.0 { edge(mut v, ui.engine.EDGE_TOP_KEY, spec.over_top, tint, p, true, 0.0) }
         if spec.over_bottom > 0.0 { edge(mut v, ui.engine.EDGE_BOTTOM_KEY, spec.over_bottom, tint, p, false, 0.0) }
+    }
+    if spec.fade_right > 0.0 {
+        let hold = v.style(ui.Style { blocks_input: false })
+        v.row(ui.engine.EDGE_RIGHT_KEY, ui.Box { h: .Fill, justify: .End, style: hold, pad: ui.Insets { left: 0.0, top: 0.0, right, bottom: under } }) { mut v =>
+            v.rect("fade", ui.Box { w: .Fixed(spec.fade_right), h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: p.content.with_alpha(0.0), to: p.content }) }) })
+        }
     }
     // Two scrollers leave each other the corner.
     let both: f32 = if spec.axes is .Both { ui.engine.BAR_ZONE } else { 0.0 }

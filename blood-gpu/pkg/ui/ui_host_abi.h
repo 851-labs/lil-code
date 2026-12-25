@@ -211,6 +211,8 @@
 // An ImageInst.image with UI_IMAGE_EXTERNAL set samples external texture slot
 // (image & ~UI_IMAGE_EXTERNAL), 1..UI_MAX_EXTERNAL, rather than an uploaded image.
 #define UI_IMAGE_EXTERNAL 0x80000000u
+// With UI_IMAGE_PICTURE set instead, the rest names a picture asked for in the same frame (picture.blood).
+#define UI_IMAGE_PICTURE 0x40000000u
 #define UI_MAX_EXTERNAL   64u
 
 // UiDisplayMetrics.flags bits (pkg/ui/display.blood's DISPLAY_*).
