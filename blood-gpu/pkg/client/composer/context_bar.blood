@@ -5,11 +5,11 @@ namespace client.composer
 /// The bar's height, and the space between it and the panel.
 pub const BAR: f32 = 29.0
 
-struct Face {
+priv struct Face {
     place: Place, name: str, title: str, symbol: str, value: str, tip: str, on: bool, turn: u64, w: f32 = 0.0
 }
 
-fn faces(c: ContextChoices) -> Vec<Face> {
+priv fn faces(c: ContextChoices) -> Vec<Face> {
     let options = c.project.options()
     let selection = c.project.selection()
     let (title, symbol) = match options.find({ o => o.id == selection }) {
@@ -49,7 +49,7 @@ fn faces(c: ContextChoices) -> Vec<Face> {
 
 /// Narrows the pickers until they fit, one after the other as `turn` ranks them. Nobody gets less than
 /// 78 points while there is room for that.
-fn fit(mut faces: Vec<Face>, room: f32) {
+priv fn fit(mut faces: Vec<Face>, room: f32) {
     let least = std.num.min<f32>(78.0, std.f32.floor(room / faces.len().to_f32()))
     let over = -room
     for f in faces { over += f.w }
@@ -62,10 +62,10 @@ fn fit(mut faces: Vec<Face>, room: f32) {
     }
 }
 
-const FONT: ui.Font = ui.Font { size_pt: 13.0, face: ui.FACE_REGULAR }
+priv const FONT: ui.Font = ui.Font { size_pt: 13.0, face: ui.FACE_REGULAR }
 /// Before the icon and after the words, as an AppKit pop-up measures them.
-const PAD: f32 = 13.0
-const END: f32 = 11.5
+priv const PAD: f32 = 13.0
+priv const END: f32 = 11.5
 priv fn icon_w(symbol: str) -> f32 { match symbol { "laptopcomputer" => 19.0, "folder" => 15.5, _ => 13.5 } }
 
 /// Draws the bar `h` tall in a box `w` wide, or nothing once a conversation has its place.
@@ -81,54 +81,56 @@ pub fn Composer.draw_context(c: Composer, app: model.App, p: kit.Palette, w: f32
     let wide = spare
     for f in all { wide += f.w }
     let line = ui.Style { corners: .Capsule, bg: .Some(p.fill_strong), border_w: 0.5, border: .Some(p.separator) }
-    let g = v.open_stack("context", ui.Box { w: .Fixed(std.num.min<f32>(wide, w)), h: .Fixed(h), style: v.style(line) })
-    let x: f32 = 2.0
-    // The lines go on the capsule itself, so they come before the first picker.
-    for i in 0..all.len() {
-        if i > 0 {
-            let _ = v.paint_rect(ui.PaintRect {
-                at: ui.Rect.new(std.f32.floor(x - gap / 2.0), std.f32.floor(h / 2.0 - 7.0), 1.0, 15.0)
-                fill: p.separator
-            })
+    v.stack("context", ui.Box { w: .Fixed(std.num.min<f32>(wide, w)), h: .Fixed(h), style: v.style(line) }) { mut v =>
+        let x: f32 = 2.0
+        // The lines go on the capsule itself, so they come before the first picker.
+        for i in 0..all.len() {
+            if i > 0 {
+                let _ = v.paint_rect(ui.PaintRect {
+                    at: ui.Rect.new(std.f32.floor(x - gap / 2.0), std.f32.floor(h / 2.0 - 7.0), 1.0, 15.0)
+                    fill: p.separator
+                })
+            }
+            x += all[i].w + gap
         }
-        x += all[i].w + gap
+        x = 2.0
+        for f in all {
+            picker(c.bar, f, x, h / 2.0 - 13.0, p, mut v)
+            x += f.w + gap
+        }
     }
-    x = 2.0
-    for f in all {
-        picker(c.bar, f, x, h / 2.0 - 13.0, p, mut v)
-        x += f.w + gap
-    }
-    v.end(move g)
 }
 
 priv fn picker(bar: Bar, f: Face, x: f32, y: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let hold = v.open_col(f.name, ui.Box { h: .Fill, pad: ui.Insets { left: x, top: y } })
-    let (rest, full) = if f.on { (p.secondary, p.label) } else { (p.tertiary, p.tertiary) }
-    let words = v.style(ui.Style {
-        font: FONT, color: .Some(rest), hover_color: .Some(full), pressed_color: .Some(full), inherit_hover: true
-    })
-    let back = v.style(ui.Style {
-        corners: .Capsule, clip_children: true, animate: false, bg: .Some(ui.Color.clear())
-        hover_bg: if f.on { .Some(p.hover) } else { .None }, pressed_bg: if f.on { .Some(p.press) } else { .None }
-    })
-    let place = f.place
-    v.stack("at", ui.Box { w: .Fixed(f.w), h: .Fixed(26.0), style: back }) { mut v =>
-        let me = v.scope_id()
-        kit.combo_opens(mut v, bar.box(place), f.name, f.value, f.tip, f.on) { move m => .Place(place, move m) }
-        kit.tip_for(mut v, me, bar.tips, f.tip) { move m => .Tip(move m) }
-        let iw = icon_w(f.symbol)
-        let icon = v.open_col("icon", ui.Box { h: .Fill, pad: ui.Insets { left: PAD + iw / 2.0 - 13.0, top: 0.0 } })
-        v.system_symbol_styled("s", f.symbol, 26.0, 13.0, 0u8, .StyleInk, words)
-        v.end(move icon)
-        let lead = PAD + iw + 3.5
-        let title = v.open_col("title", ui.Box { h: .Fill, pad: ui.Insets { left: lead, top: 5.0 } })
-        let room = std.num.max<f32>(1.0, f.w - lead - END + 2.0)
-        // Folders are told apart by both ends of their name.
-        let name = if place is .Project { kit.shorten(mut v, f.title, FONT, room, .Middle) } else { f.title.clone() }
-        v.text_box("t", name, .Fixed(room), .Fixed(16.0), words)
-        v.end(move title)
+    v.col(f.name, ui.Box { h: .Fill, pad: ui.Insets { left: x, top: y } }) { mut v =>
+        let (rest, full) = if f.on { (p.secondary, p.label) } else { (p.tertiary, p.tertiary) }
+        let words = v.style(ui.Style {
+            font: FONT, color: .Some(rest), hover_color: .Some(full), pressed_color: .Some(full), inherit_hover: true
+        })
+        let back = v.style(ui.Style {
+            corners: .Capsule, clip_children: true, animate: false, bg: .Some(ui.Color.clear())
+            hover_bg: if f.on { .Some(p.hover) } else { .None }, pressed_bg: if f.on { .Some(p.press) } else { .None }
+        })
+        let place = f.place
+        v.stack("at", ui.Box { w: .Fixed(f.w), h: .Fixed(26.0), style: back }) { mut v =>
+            let me = v.scope_id()
+            kit.combo_opens(mut v, bar.box(place), f.name, f.value, f.tip, f.on) { move m => .Place(place, move m) }
+            kit.tip_for(mut v, me, bar.tips, f.tip) { move m => .Tip(move m) }
+            let iw = icon_w(f.symbol)
+            v.col("icon", ui.Box { h: .Fill, pad: ui.Insets { left: PAD + iw / 2.0 - 13.0, top: 0.0 } }) { mut v =>
+                v.system_symbol_styled("s", f.symbol, 26.0, 13.0, 0u8, .StyleInk, words)
+            }
+            let lead = PAD + iw + 3.5
+            v.col("title", ui.Box { h: .Fill, pad: ui.Insets { left: lead, top: 5.0 } }) { mut v =>
+                let room = std.num.max<f32>(1.0, f.w - lead - END + 2.0)
+                // Folders are told apart by both ends of their name.
+                let name = if place is .Project { kit.shorten(mut v, f.title, FONT, room, .Middle) } else {
+                    f.title.clone()
+                }
+                v.text_box("t", name, .Fixed(room), .Fixed(16.0), words)
+            }
+        }
     }
-    v.end(move hold)
 }
 
 /// Whether the bar shows.

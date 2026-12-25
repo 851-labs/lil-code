@@ -2,36 +2,37 @@
 namespace client.window
 
 /// Where the words of the toolbar start.
-const TITLE: f32 = 16.0
-const TITLE_H: f32 = 17.0
+priv const TITLE: f32 = 16.0
+priv const TITLE_H: f32 = 17.0
+
+/// The edge of an open pane, which is `wide` and can be from `min` to `max`.
+@derive(Copy) priv struct Edge { pane: Pane, x: f32, wide: f32, min: f32, max: f32 }
 
 /// The edges of the panes, to take hold of. They start under a title bar, which moves the window.
 fn Window.dividers(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
-    let top = if s.lights { 0.0 } else { BAR }
+    let area = ui.Size { w: a.w, h: a.h }
     if a.left > 0.0 {
-        s.divider("side edge", .Side, .Leading, a.left, a.left, SIDE_MIN, s.panes.side_max(a.w), top, a.h, p, mut v)
+        let e = Edge { pane: .Side, x: a.left, wide: a.left, min: SIDE_MIN, max: s.panes.side_max(a.w) }
+        s.divider("side edge", e, area, p, mut v)
     }
     if a.right > 0.0 {
-        s.divider(
-            "info edge", .Info, .Trailing, a.w - a.right, a.right, INFO_MIN, s.panes.info_max(a.w), top, a.h, p,
-            mut v,
-        )
+        let e = Edge { pane: .Info, x: a.w - a.right, wide: a.right, min: INFO_MIN, max: s.panes.info_max(a.w) }
+        s.divider("info edge", e, area, p, mut v)
     }
 }
-priv fn Window.divider(
-    s: Window, key: str, pane: Pane, edge: kit.panes.Edge, x: f32, wide: f32, min: f32, max: f32, top: f32, h: f32,
-    p: kit.Palette, mut v: ui.View<Msg>
-) {
+priv fn Window.divider(s: Window, key: str, e: Edge, area: ui.Size, p: kit.Palette, mut v: ui.View<Msg>) {
+    let top = if s.frame.lights { 0.0 } else { BAR }
     if top > 0.0 {
-        kit.place_styled(
-            mut v, "$key line", ui.Rect.new(x - 0.5, 0.0, 0.5, top),
-            ui.Style { bg: .Some(p.separator), blocks_input: false },
-        ) { mut v =>
-        }
+        let line = ui.Style { bg: .Some(p.separator), blocks_input: false }
+        kit.place_styled(mut v, "$key line", ui.Rect.new(e.x - 0.5, 0.0, 0.5, top), line) { mut _v => }
     }
-    kit.place(mut v, key, ui.Rect.new(x - kit.panes.GRIP / 2.0, top, kit.panes.GRIP, h - top)) { mut v =>
-        let grip = if pane is .Side { s.panes.side_grip } else { s.panes.info_grip }
-        kit.panes.divider(mut v, "grip", grip, edge, wide, min, max, p) { m => .Grip(pane, m) }
+    let r = ui.Rect.new(e.x - kit.panes.GRIP / 2.0, top, kit.panes.GRIP, area.h - top)
+    kit.place(mut v, key, r) { mut v =>
+        let (grip, edge) = match e.pane {
+            .Side => (s.panes.side_grip, kit.panes.Edge.Leading)
+            .Info => (s.panes.info_grip, kit.panes.Edge.Trailing)
+        }
+        kit.panes.divider(mut v, "grip", grip, edge, e.wide, e.min, e.max, p) { m => .Grip(e.pane, m) }
         kit.tip_for(mut v, v.scope_id().child("grip"), s.tips, edge.tip()) { move m => .Tip(move m) }
     }
 }
@@ -47,7 +48,7 @@ fn Window.backdrop(s: Window, p: kit.Palette, w: f32, above: f32, mut v: ui.View
         ui.Style { bg: .Some(ui.Color.srgb(255u8, 255u8, 255u8, 0.036 * shown)) },
     ) { mut v =>
         // What went under the bar can't be pressed there, and the bar doesn't scroll.
-        if s.lights {
+        if s.frame.lights {
             v.on_input(
                 |move e| -> ui.Reply<Msg> { match e.kind { .Down { .. } | .Wheel { .. } => .Take, _ => .Pass } }
             )
@@ -57,8 +58,7 @@ fn Window.backdrop(s: Window, p: kit.Palette, w: f32, above: f32, mut v: ui.View
         kit.place_styled(
             mut v, "edge", ui.Rect.new(0.0, BAR, w, 0.5),
             ui.Style { bg: .Some(if p.dark { p.ink(0.07) } else { p.separator }), opacity: shown, blocks_input: false },
-        ) { mut v =>
-        }
+        ) { mut _v => }
     }
 }
 fn Window.toolbar(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
@@ -67,15 +67,15 @@ fn Window.toolbar(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
     let from = std.num.max<f32>(a.left + 14.0, actions + kit.ACTIONS_WIDTH + 12.0) + 2.0
     let end = if s.is_fresh() { a.w - 14.0 } else { std.num.min<f32>(a.w - a.right - 14.0, a.w - 60.0) }
     s.titles(p, from, end, mut v)
-    if s.lights {
+    if s.frame.lights {
         for i in 0..3u64 {
             kit.place_styled(
                 mut v, "light $i", ui.Rect.new(19.0 + 23.0 * i.to_f32(), 19.0, 14.0, 14.0), client.chrome.light(p),
-            ) { mut v =>
-            }
+            ) { mut _v => }
         }
     }
-    s.round("sidebar", s.glass + 1, "Toggle sidebar  ⌃⌘S", "sidebar.left", 96.0, y, p, .Toggle(.Side), mut v)
+    let side = Round { pane: .Side, id: s.glass + 1, name: "Toggle sidebar  ⌃⌘S", symbol: "sidebar.left" }
+    s.round("sidebar", side, 96.0, p, mut v)
     kit.place(mut v, "actions", ui.Rect.new(actions, y, kit.ACTIONS_WIDTH, kit.TOOLBAR_CONTROL)) { mut v =>
         let names: [str; 2] = ["Open command palette  ⌘K", "New thread  ⌘N"]
         let both: [kit.ToolbarAction; 2] = [
@@ -91,19 +91,17 @@ fn Window.toolbar(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
     }
     // A new conversation has no changes to show.
     if !s.is_fresh() {
-        s.round(
-            "inspector", s.glass + 3, "Toggle inspector  ⇧⌘D", "sidebar.right", a.w - 48.0, y, p, .Toggle(.Info),
-            mut v,
-        )
+        let info = Round { pane: .Info, id: s.glass + 3, name: "Toggle inspector  ⇧⌘D", symbol: "sidebar.right" }
+        s.round("inspector", info, a.w - 48.0, p, mut v)
     }
 }
-priv fn Window.round(
-    s: Window, key: str, id: u32, name: str, symbol: str, x: f32, y: f32, p: kit.Palette, move msg: Msg,
-    mut v: ui.View<Msg>
-) {
+/// The round button that opens and closes a pane. `id` numbers its glass.
+priv struct Round { pane: Pane, id: u32, name: str, symbol: str }
+priv fn Window.round(s: Window, key: str, b: Round, x: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let y = (BAR - kit.TOOLBAR_CONTROL) / 2.0
     kit.place(mut v, key, ui.Rect.new(x, y, kit.TOOLBAR_CONTROL, kit.TOOLBAR_CONTROL)) { mut v =>
-        kit.toolbar_button(mut v, "button", name, symbol, id, kit.Use {}, p, move msg)
-        kit.tip(mut v, "button", s.tips, name) { move m => .Tip(move m) }
+        kit.toolbar_button(mut v, "button", b.name, b.symbol, b.id, kit.Use {}, p, .Toggle(b.pane))
+        kit.tip(mut v, "button", s.tips, b.name) { move m => .Tip(move m) }
     }
 }
 

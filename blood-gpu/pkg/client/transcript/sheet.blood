@@ -2,14 +2,14 @@
 /// a question, and a request in full before it is allowed.
 namespace client.transcript
 
-pub enum Sheet {
+enum Sheet {
     None
     File { name: str, view: kit.transcript.State }
     Picture(model.ViewedImage)
     Question(Form)
     Review { request: model.Approval, allow: bool, view: kit.transcript.State }
 }
-pub enum SheetMsg {
+priv enum SheetMsg {
     Text(kit.transcript.Msg)
     /// It is on screen. The keyboard goes to this control.
     Shown(ui.Id)
@@ -34,7 +34,7 @@ pub fn Sheet.review(request: model.Approval, allow: bool) -> Sheet {
 }
 fn State.open_sheet(mut s: State, move sheet: Sheet) {
     s.sheet = move sheet
-    s.placed = false
+    s.stage = .Opening
 }
 /// Whether it still belongs to what the turn waits for. A file stays open while an answer arrives.
 fn Sheet.fits(s: Sheet, phase: model.Phase) -> bool {
@@ -68,7 +68,7 @@ fn State.on_sheet(mut s: State, move msg: SheetMsg, mut cmds: ui.Cmds<Msg>) -> O
             }
         }
         .Shown(id) => {
-            s.placed = true
+            s.stage = .Open
             cmds.focus(id)
         }
         .Close => {
@@ -90,13 +90,13 @@ fn State.on_sheet(mut s: State, move msg: SheetMsg, mut cmds: ui.Cmds<Msg>) -> O
                 other => move other
             }
         }
-        .Words { field, msg } => {
+        .Words { field, msg: change } => {
             let sheet = std.mem.replace(mut s.sheet, Sheet.None)
             let done = false
             s.sheet = match move sheet {
                 .Question(form) => {
                     done = cmds.scope(|move m: ui.AreaMsg| -> Msg { .Sheet(.Words { field, msg: move m }) }) { mut c =>
-                        form.type_in(field, move msg, mut c)
+                        form.type_in(field, move change, mut c)
                     }
                     .Question(move form)
                 }
@@ -135,67 +135,70 @@ fn State.draw_sheet(
         overlay: true, blocks_input: true, bg: .Some(ui.Color.srgb(0u8, 0u8, 0u8, if p.dark { 0.35 } else { 0.12 }))
         fade_enter: true, fade_exit: true
     })
-    let g = v.open_col(
+    v.col(
         "sheet cover", ui.Box { w: .Fixed(w), h: .Fixed(h), style: cover, align: .Center, justify: .Center },
-    )
-    v.scope("sheet", |move m: SheetMsg| -> Msg { .Sheet(move m) }) { mut v =>
-        match s.sheet {
-            .None => {}
-            .File { name, view } => {
-                let (sw, sh) = preview_size(w, h)
-                preview(p, mut v, name, sw, sh, s.placed) { mut v =>
-                    kit.place_at(mut v, "text", 0.0, 50.0) { mut v =>
-                        v.scope("text", |move m: kit.transcript.Msg| -> SheetMsg { .Text(move m) }) { mut v =>
-                            view.draw(p, mut v, sw, sh - 66.0)
+    ) { mut v =>
+        v.scope("sheet", |move m: SheetMsg| -> Msg { .Sheet(move m) }) { mut v =>
+            match s.sheet {
+                .None => {}
+                .File { name, view } => {
+                    let (sw, sh) = preview_size(w, h)
+                    preview(p, mut v, name, ui.Size { w: sw, h: sh }, s.stage) { mut v =>
+                        kit.place_at(mut v, "text", 0.0, 50.0) { mut v =>
+                            v.scope("text", |move m: kit.transcript.Msg| -> SheetMsg { .Text(move m) }) { mut v =>
+                                view.draw(p, mut v, sw, sh - 66.0)
+                            }
                         }
                     }
                 }
-            }
-            .Picture(image) => {
-                let (sw, sh) = preview_size(w, h)
-                preview(p, mut v, image.name, sw, sh, s.placed) { mut v =>
-                    picture(p, mut v, image, sw - 40.0, sh - 74.0, paint)
+                .Picture(image) => {
+                    let (sw, sh) = preview_size(w, h)
+                    preview(p, mut v, image.name, ui.Size { w: sw, h: sh }, s.stage) { mut v =>
+                        picture(p, mut v, image, sw - 40.0, sh - 74.0, paint)
+                    }
                 }
+                .Question(form) => form.draw(p, mut v, h, s.stage)
+                .Review { allow, view, .. } => review(p, mut v, allow, view, s.stage)
             }
-            .Question(form) => form.draw(p, mut v, h, s.placed)
-            .Review { allow, view, .. } => review(p, mut v, allow, view, s.placed)
         }
     }
-    v.end(move g)
 }
 /// A preview leaves the window's edges free.
-fn preview_size(w: f32, h: f32) -> (f32, f32) {
+priv fn preview_size(w: f32, h: f32) -> (f32, f32) {
     (std.num.clamp(w - 64.0, 260.0, 760.0), std.num.clamp(h - 110.0, 220.0, 540.0))
 }
 
+/// Whether the keyboard is in the open sheet yet.
+@derive(Copy, Eq) priv enum Stage { Opening, Open }
+
 /// The panel of a sheet. `focus` is the path to the control that gets the keyboard, `enter` what Return does.
+priv struct Panel { name: str, size: ui.Size, stage: Stage, focus: Vec<str>, enter: SheetMsg }
 @inline
-fn panel(
-    p: kit.Palette, mut v: ui.View<SheetMsg>, name: str, w: f32, h: f32, focus: [str], placed: bool,
-    move enter: SheetMsg, body: |mut ui.View<SheetMsg>| -> ()
-) {
+priv fn panel(p: kit.Palette, mut v: ui.View<SheetMsg>, move sheet: Panel, body: |mut ui.View<SheetMsg>| -> ()) {
+    let Panel { name, size, stage, focus, enter } = move sheet
     let st = v.style(ui.Style {
         radius: 20.0, squircle: true, bg: .Some(p.window), border_w: 0.5, border: .Some(p.separator)
         shadow_blur: 40.0, shadow_dy: 14.0, shadow_alpha: 0.28, clip_children: true
     })
-    let g = v.open_stack("panel", ui.Box { w: .Fixed(w), h: .Fixed(h), style: st })
-    let here = v.scope_id()
-    body(mut v)
-    v.key(.Escape, ui.Mods {}, .Close)
-    v.key(.Enter, ui.Mods {}, move enter)
-    v.end(move g)
+    v.stack("panel", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: st }) { mut v =>
+        body(mut v)
+        v.key(.Escape, ui.Mods {}, .Close)
+        v.key(.Enter, ui.Mods {}, move enter)
+    }
     v.describe_dialog()
     v.describe_name(name)
-    let first = here
+    let first = v.scope_id().child("panel")
     for step in focus { first = first.child(step) }
-    if !placed { v.tell(.Shown(first)) }
+    if stage is .Opening { v.tell(.Shown(first)) }
 }
 @inline
 priv fn preview(
-    p: kit.Palette, mut v: ui.View<SheetMsg>, name: str, w: f32, h: f32, placed: bool,
+    p: kit.Palette, mut v: ui.View<SheetMsg>, name: str, size: ui.Size, stage: Stage,
     body: |mut ui.View<SheetMsg>| -> ()
 ) {
-    panel(p, mut v, name, w, h, ["done", "button", "touch"], placed, .Close) { mut v =>
+    let w = size.w
+    let sheet = Panel { name: name.clone(), size, stage, focus: ["done", "button", "touch"], enter: .Close }
+    panel(p, mut v, move sheet) { mut v =>
         let font = ui.Font.sized(14.0, ui.FACE_SEMIBOLD)
         let title = kit.shorten(mut v, name, font, w - 124.0, .Middle)
         kit.place_text(
@@ -217,28 +220,30 @@ priv fn picture(
     let iw = std.f32.min(w, h * ratio)
     let ih = iw / ratio
     kit.place_at(mut v, "image", 20.0 + (w - iw) / 2.0, 54.0 + (h - ih) / 2.0) { mut v =>
-        let g = v.open_stack(
+        v.stack(
             "art",
             ui.Box {
                 w: .Fixed(iw), h: .Fixed(ih)
                 style: v.style(ui.Style { bg: .Some(p.quaternary), clip_children: true })
             },
-        )
-        if paint is .Some(paint) {
-            v.scope("paint", |move m: kit.transcript.Msg| -> SheetMsg { .Text(move m) }) { mut v =>
-                paint(mut v, image.id, iw, ih)
+        ) { mut v =>
+            if paint is .Some(draw) {
+                v.scope("paint", |move m: kit.transcript.Msg| -> SheetMsg { .Text(move m) }) { mut v =>
+                    draw(mut v, image.id, iw, ih)
+                }
             }
         }
-        v.end(move g)
         v.describe_name(image.name)
     }
 }
 
 /// The exact request, before it goes back to the server.
-priv fn review(p: kit.Palette, mut v: ui.View<SheetMsg>, allow: bool, view: kit.transcript.State, placed: bool) {
+priv fn review(p: kit.Palette, mut v: ui.View<SheetMsg>, allow: bool, view: kit.transcript.State, stage: Stage) {
     let title = if allow { "Allow this action once?" } else { "Decline this action?" }
     // The numbers of an `NSAlert` with a view 480 by 280, without the app's icon.
-    panel(p, mut v, title, 512.0, 418.0, ["buttons", "row", "Cancel", "touch"], placed, .Close) { mut v =>
+    let size = ui.Size { w: 512.0, h: 418.0 }
+    let sheet = Panel { name: title.clone(), size, stage, focus: ["buttons", "row", "Cancel", "touch"], enter: .Close }
+    panel(p, mut v, move sheet) { mut v =>
         kit.place_text(
             mut v, "title", title, ui.Rect.new(22.0, 21.0, 468.0, 16.0), kit.Text.Body.weight(ui.FACE_BOLD), p.label,
         )
@@ -247,7 +252,7 @@ priv fn review(p: kit.Palette, mut v: ui.View<SheetMsg>, allow: bool, view: kit.
             ui.Rect.new(22.0, 47.0, 468.0, 16.0), kit.Text.Body.font(), p.label,
         )
         kit.place_at(mut v, "request", 16.0, 78.0) { mut v =>
-            let g = v.open_stack(
+            v.stack(
                 "box",
                 ui.Box {
                     w: .Fixed(480.0), h: .Fixed(280.0)
@@ -257,27 +262,29 @@ priv fn review(p: kit.Palette, mut v: ui.View<SheetMsg>, allow: bool, view: kit.
                         }
                     )
                 },
-            )
-            v.scope("text", |move m: kit.transcript.Msg| -> SheetMsg { .Text(move m) }) { mut v =>
-                view.draw(p, mut v, 480.0, 280.0)
+            ) { mut v =>
+                v.scope("text", |move m: kit.transcript.Msg| -> SheetMsg { .Text(move m) }) { mut v =>
+                    view.draw(p, mut v, 480.0, 280.0)
+                }
             }
-            v.end(move g)
             v.describe_name("Full approval request")
         }
         // Return only closes it: nothing runs without a press on its own button.
         kit.place_at(mut v, "buttons", 142.0, 374.0) { mut v =>
-            let row = v.open_row("row", ui.Box { w: .Hug, h: .Hug, gap: 8.0 })
-            kit.button(mut v, "Cancel", "Cancel", kit.Button { role: .Primary, size: .Large, w: 110.0 }, p, .Close)
-            kit.button(
-                mut v, "Accept", if allow { "Allow Once" } else { "Decline" }, kit.Button { size: .Large, w: 110.0 },
-                p, .Accept,
-            )
-            v.end(move row)
+            v.row("row", ui.Box { w: .Hug, h: .Hug, gap: 8.0 }) { mut v =>
+                kit.button(mut v, "Cancel", "Cancel", kit.Button { role: .Primary, size: .Large, w: 110.0 }, p, .Close)
+                kit.button(
+                    mut v, "Accept", if allow { "Allow Once" } else { "Decline" }, kit.Button {
+                        size: .Large, w: 110.0
+                    },
+                    p, .Accept,
+                )
+            }
         }
     }
 }
 /// The buttons at a sheet's end, the default one last.
-fn button_row(mut v: ui.View<SheetMsg>, w: f32, y: f32) -> ui.Group {
+priv fn button_row(mut v: ui.View<SheetMsg>, w: f32, y: f32) -> ui.Group {
     v.open_row(
         "buttons",
         ui.Box {

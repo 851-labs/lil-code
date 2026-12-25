@@ -16,10 +16,10 @@ pub enum Msg {
 }
 
 /// A turn of the simulated client that is under way.
-struct Playback { id: u64, thread: str, run: u64, steps: Vec<model.Step>, next: u64 = 0 }
+priv struct Playback { id: u64, thread: str, run: u64, steps: Vec<model.Step>, next: u64 = 0 }
 
 /// Who sends the events of a turn.
-enum Turns {
+@derive(Copy) priv enum Turns {
     /// The simulated client, on timers.
     Played
     /// The owner, with `Receive`. `awaits` says for which conversation and run.
@@ -27,7 +27,7 @@ enum Turns {
 }
 
 /// What is behind the window: the client that the model simulates, or a workspace with snapshots.
-enum Source { Simulated, Snapshots }
+@derive(Copy) priv enum Source { Simulated, Snapshots }
 
 pub struct Driver {
     turns: Turns = .Played

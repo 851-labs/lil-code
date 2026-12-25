@@ -21,11 +21,11 @@ fn Settings.general(
         kit.form_group(
             mut v, "appearance", "Appearance", "Animations also follow the Reduce Motion setting in macOS.", w, p,
         ) { mut v =>
-            s.toggle("animations", "Animate sidebar and inspector", work.preferences.animations, true, p, mut v) { on =>
-                .Animations(on)
+            kit.form_row(mut v, "animations", ANIMATE, "", true, p) { mut v =>
+                s.toggle(ANIMATE, work.preferences.animations, p, mut v) { on => .Animations(on) }
             }
-            s.toggle("timestamps", "Show thread timestamps", work.preferences.timestamps, false, p, mut v) { on =>
-                .Timestamps(on)
+            kit.form_row(mut v, "timestamps", STAMP, "", false, p) { mut v =>
+                s.toggle(STAMP, work.preferences.timestamps, p, mut v) { on => .Timestamps(on) }
             }
         }
         kit.form_group(
@@ -44,17 +44,16 @@ fn Settings.general(
         }
     }
 }
-priv fn Settings.toggle(
-    s: Settings, key: str, title: str, on: bool, first: bool, p: kit.Palette, mut v: ui.View<Msg>, send: |bool| -> Msg
-) {
-    kit.form_row(mut v, key, title, "", first, p) { mut v =>
-        kit.switch(mut v, "switch", title, on, .Small, kit.Use {}, p, send)
-        kit.tip(mut v, "switch", s.tips, title) { move m => .Tip(move m) }
-    }
+priv const ANIMATE: str = "Animate sidebar and inspector"
+priv const STAMP: str = "Show thread timestamps"
+/// The switch at the end of a row, which has the row's title too.
+priv fn Settings.toggle(s: Settings, title: str, on: bool, p: kit.Palette, mut v: ui.View<Msg>, send: |bool| -> Msg) {
+    kit.switch(mut v, "switch", title, on, .Small, kit.Use {}, p, send)
+    kit.tip(mut v, "switch", s.tips, title) { move m => .Tip(move m) }
 }
 
 /// Every shortcut of the app. This page only describes them.
-fn shortcut_list(p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
+priv fn shortcut_list(p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
     page(w, mut v) { mut v, w =>
         for g in 0..GROUPS.len {
             let rows = shortcuts(g)
@@ -65,8 +64,10 @@ fn shortcut_list(p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
     }
 }
 
-const GROUPS: [str; 7] = ["Navigation", "Threads", "Window", "In Settings", "In Pixelbook", "Application", "Editing"]
-fn shortcuts(group: u64) -> Vec<(str, str)> {
+priv const GROUPS: [str; 7] = [
+    "Navigation", "Threads", "Window", "In Settings", "In Pixelbook", "Application", "Editing",
+]
+priv fn shortcuts(group: u64) -> Vec<(str, str)> {
     match group {
         0 => [
             ("Back", "⌘["), ("Forward", "⌘]"), ("Previous Sidebar Item", "⇧⌘[   or   ⌥⌘↑"),

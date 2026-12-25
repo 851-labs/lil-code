@@ -1,7 +1,7 @@
 /// The project picker's rows.
 namespace client.composer
 
-@derive(Eq) enum ProjectCatalog {
+@derive(Eq) priv enum ProjectCatalog {
     Workspace { folders: Vec<model.Project>, hidden: Vec<str> }
     Samples(Vec<str>)
 }
@@ -13,7 +13,7 @@ namespace client.composer
     path: str
 }
 
-fn project_menu(app: model.App, hidden: Vec<str>) -> ProjectMenu {
+priv fn project_menu(app: model.App, hidden: Vec<str>) -> ProjectMenu {
     if app.connected {
         return ProjectMenu {
             catalog: .Workspace { folders: app.state.projects.clone(), hidden: hidden.clone() }
@@ -29,8 +29,8 @@ fn ProjectMenu.is_sample(m: ProjectMenu) -> bool { m.catalog is .Samples(_) }
 fn ProjectMenu.selection(m: ProjectMenu) -> str { if m.id.is_empty() { "none" } else { folder_row(m.id) } }
 
 /// A row's ID and the project behind it.
-fn folder_row(id: str) -> str { "folder:$id" }
-fn folder_of(row: str) -> Option<str> {
+priv fn folder_row(id: str) -> str { "folder:$id" }
+priv fn folder_of(row: str) -> Option<str> {
     if row.starts_with("folder:") { .Some(row[7..row.len()].clone()) } else { .None }
 }
 priv fn add_folder() -> Choice { Choice.new("add", "Add Project…", "folder.badge.plus") }

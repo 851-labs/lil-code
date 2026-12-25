@@ -6,11 +6,11 @@
 ///     if s.answer(cmds.now()) is .Some(action) { .. }      // on `Answered`: what the view performs
 namespace client.samples
 
-const DELAY_MS: i64 = 250
-const DELAY_NS: u64 = 250_000_000
+priv const DELAY_MS: i64 = 250
+priv const DELAY_NS: u64 = 250_000_000
 
 /// A request that is on its way back, for a server that looked like `seen`.
-struct Asked { due: u64, ticket: u64, request: model.AccessRequest, seen: model.ServerReport }
+priv struct Asked { due: u64, ticket: u64, request: model.AccessRequest, seen: model.ServerReport }
 
 pub struct Server {
     sample: model.AccessSample

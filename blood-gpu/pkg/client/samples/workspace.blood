@@ -1,9 +1,9 @@
 /// The rules of a sample workspace: one page of conversations per account and project.
 namespace client.samples
 
-@derive(Eq, Hash) struct SampleScope { account: str, project: str }
+@derive(Eq, Hash) priv struct SampleScope { account: str, project: str }
 /// An account's conversations while another one is on screen.
-struct SamplePage { state: model.ConnectedState, window: model.SavedWindow }
+priv struct SamplePage { state: model.ConnectedState, window: model.SavedWindow }
 
 struct SampleWorkspace {
     saved: Map<SampleScope, SamplePage> = Map.new()
@@ -12,7 +12,7 @@ struct SampleWorkspace {
     organization: Option<model.ConversationDirectory> = .None
     made: u64 = 0
 }
-enum SampleAnswer {
+priv enum SampleAnswer {
     Nothing
     Said(str)
     Show { state: model.ConnectedState, message: str }
@@ -164,7 +164,7 @@ priv fn SampleWorkspace.reopen(
 }
 
 /// Where a window goes next. An empty ID means no project, and no thread.
-struct SampleVisit { account: str, project: str, thread: str = "", new_thread: bool = false }
+priv struct SampleVisit { account: str, project: str, thread: str = "", new_thread: bool = false }
 
 /// Opens another account or project. An unsent new message moves along with its
 /// words. Its permissions belong to the project it leaves.

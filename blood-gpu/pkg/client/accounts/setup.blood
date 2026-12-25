@@ -108,11 +108,11 @@ pub fn Setup.on(mut s: Setup, move msg: SetupMsg, mut cmds: ui.Cmds<SetupMsg>) -
 }
 
 /// The API accounts by name. Two that share one also show their ids.
-fn Setup.account_title(s: Setup, account: model.LocalKeyAccount) -> str {
+priv fn Setup.account_title(s: Setup, account: model.LocalKeyAccount) -> str {
     let same = [a.id.clone() for a in s.state.accounts if a.name == account.name]
     if same.len() == 1 { account.name.clone() } else { "${account.name} (${account.id})" }
 }
-const NO_ACCOUNT: str = "Choose an account"
+priv const NO_ACCOUNT: str = "Choose an account"
 fn Setup.chosen_account(s: Setup) -> str {
     for a in s.state.accounts { if a.id == s.state.account_id { return s.account_title(a) } }
     NO_ACCOUNT.clone()

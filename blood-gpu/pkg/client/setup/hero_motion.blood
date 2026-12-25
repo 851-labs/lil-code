@@ -5,13 +5,13 @@
 namespace client.setup
 
 /// Seconds until all movement stops.
-pub const HERO_DURATION: f64 = 4.2
+priv const HERO_DURATION: f64 = 4.2
 priv const TURN_DURATION: f64 = 0.18
 
 /// What one picture of the film shows. `caret` runs from 0, the glass slash, to 1, the caret.
-@derive(Copy, Eq) pub struct HeroFrame { pub seconds: f64, pub caret: f64 = 0.0 }
+@derive(Copy, Eq) priv struct HeroFrame { pub seconds: f64, pub caret: f64 = 0.0 }
 
-@derive(Copy, Eq) struct HeroTurn { at: f64, from: f64, to: f64 }
+@derive(Copy, Eq) priv struct HeroTurn { at: f64, from: f64, to: f64 }
 @derive(Copy, Eq) struct HeroMotion { start: Option<f64> = .None, turn: Option<HeroTurn> = .None }
 
 /// Whether the glass turns into the caret, or already has.
@@ -30,7 +30,7 @@ fn HeroMotion.frame(m: HeroMotion, time: f64) -> HeroFrame {
     let elapsed = match m.start { .Some(start) => (time - start).max(0.0), .None => HERO_DURATION }
     HeroFrame { seconds: elapsed.min(HERO_DURATION), caret: m.caret(time) }
 }
-fn HeroMotion.turning(m: HeroMotion, time: f64) -> bool {
+priv fn HeroMotion.turning(m: HeroMotion, time: f64) -> bool {
     match m.turn { .Some(turn) => time < turn.at + TURN_DURATION, .None => false }
 }
 fn HeroMotion.moving(m: HeroMotion, time: f64) -> bool {

@@ -8,10 +8,10 @@ pub struct Form {
     words: Vec<ui.TextArea> = []
 }
 
-const FORM_W: f32 = 420.0
-const FORM_EDGE: f32 = 20.0
-const FORM_MOST: f32 = 400.0
-const OWN_H: f32 = 54.0
+priv const FORM_W: f32 = 420.0
+priv const FORM_EDGE: f32 = 20.0
+priv const FORM_MOST: f32 = 400.0
+priv const OWN_H: f32 = 54.0
 
 pub fn Form.new(question: model.Question) -> Form {
     let f = Form { question: question.clone() }
@@ -39,7 +39,7 @@ pub fn Form.answers(f: Form) -> Vec<str> {
     }
     move out
 }
-pub fn Form.is_complete(f: Form) -> bool { f.question.accepts(f.answers()) }
+fn Form.is_complete(f: Form) -> bool { f.question.accepts(f.answers()) }
 fn Form.pick(mut f: Form, field: u64, option: u64) { f.picks[field] = .Some(option) }
 /// Typing picks the person's own words. True when Return sends the form.
 fn Form.type_in(mut f: Form, field: u64, move msg: ui.AreaMsg, mut cmds: ui.Cmds<ui.AreaMsg>) -> bool {
@@ -64,19 +64,19 @@ priv fn say(mut v: ui.View<SheetMsg>, key: str, text: str, x: f32, y: f32, size:
     let (flow, h) = wrapped(mut v, text, size, FORM_W - x)
     let bytes: [u8] = text
     kit.place_at(mut v, key, x, y) { mut v =>
-        let g = v.open_stack("words", ui.Box { w: .Fixed(FORM_W - x), h: .Fixed(h) })
-        for i in 0..flow.lines.len() {
-            let line = flow.lines[i]
-            let _ = v.paint_text(
-                std.text.from_utf8_lossy(bytes[line.start..std.num.min(line.end, bytes.len)]),
-                ui.PaintText {
-                    at: ui.Rect.new(0.0, i.to_f32() * flow.line_h, FORM_W - x, flow.line_h), color: ink
-                    font: ui.Font.sized(size, ui.FACE_REGULAR)
-                },
-            )
+        v.stack("words", ui.Box { w: .Fixed(FORM_W - x), h: .Fixed(h) }) { mut v =>
+            for i in 0..flow.lines.len() {
+                let line = flow.lines[i]
+                let _ = v.paint_text(
+                    std.text.from_utf8_lossy(bytes[line.start..std.num.min(line.end, bytes.len)]),
+                    ui.PaintText {
+                        at: ui.Rect.new(0.0, i.to_f32() * flow.line_h, FORM_W - x, flow.line_h), color: ink
+                        font: ui.Font.sized(size, ui.FACE_REGULAR)
+                    },
+                )
+            }
+            v.describe(ui.READ_ONLY, text)
         }
-        v.describe(ui.READ_ONLY, text)
-        v.end(move g)
     }
     y + h
 }
@@ -97,7 +97,7 @@ priv fn Form.height(f: Form, mut v: ui.View<SheetMsg>) -> f32 {
     std.f32.max(0.0, y - 18.0)
 }
 
-fn Form.draw(f: Form, p: kit.Palette, mut v: ui.View<SheetMsg>, window_h: f32, placed: bool) {
+fn Form.draw(f: Form, p: kit.Palette, mut v: ui.View<SheetMsg>, window_h: f32, stage: Stage) {
     let all = f.height(mut v)
     let most = std.f32.max(120.0, std.f32.min(FORM_MOST, window_h - 190.0))
     let shown = std.f32.min(all, most)
@@ -115,7 +115,9 @@ fn Form.draw(f: Form, p: kit.Palette, mut v: ui.View<SheetMsg>, window_h: f32, p
     } else {
         for step in ["radio", "touch"] { path.push(step.clone()) }
     }
-    panel(p, mut v, title, w, shown + 152.0, path, placed, .Accept) { mut v =>
+    let size = ui.Size { w, h: shown + 152.0 }
+    let sheet = Panel { name: title.clone(), size, stage, focus: move path, enter: .Accept }
+    panel(p, mut v, move sheet) { mut v =>
         kit.place_text(
             mut v, "title", title, ui.Rect.new(FORM_EDGE + 2.0, 21.0, FORM_W, 16.0),
             kit.Text.Body.weight(ui.FACE_BOLD), p.label,
@@ -127,10 +129,10 @@ fn Form.draw(f: Form, p: kit.Palette, mut v: ui.View<SheetMsg>, window_h: f32, p
         let spec = kit.scroll.Spec { pad: ui.Insets { left: FORM_EDGE, top: 0.0, right: 0.0, bottom: 0.0 } }
         kit.place_at(mut v, "form at", 0.0, 72.0) { mut v =>
             kit.scroll.area(mut v, "form", p, ui.Box { w: .Fixed(w), h: .Fixed(shown) }, spec) { mut v =>
-                let g = v.open_stack("fields", ui.Box { w: .Fixed(FORM_W), h: .Fixed(all) })
-                let y: f32 = 0.0
-                for i in 0..f.question.fields.len() { y = f.draw_field(i, p, mut v, y) + 18.0 }
-                v.end(move g)
+                v.stack("fields", ui.Box { w: .Fixed(FORM_W), h: .Fixed(all) }) { mut v =>
+                    let y: f32 = 0.0
+                    for i in 0..f.question.fields.len() { y = f.draw_field(i, p, mut v, y) + 18.0 }
+                }
             }
         }
         let row = button_row(mut v, w, shown + 104.0)
@@ -148,58 +150,61 @@ priv fn Form.draw_field(f: Form, i: u64, p: kit.Palette, mut v: ui.View<SheetMsg
     let field = f.question.fields[i]
     let y = top
     let n = field.options.len()
-    let g = v.open_stack("field $i", ui.Box { w: .Fill, h: .Fill })
-    if model.has_message(field.header) { y = say(mut v, "header", field.header, 0.0, y, 11.0, p.secondary) + 2.0 }
-    y = say(mut v, "text", field.text, 0.0, y, 13.0, p.label) + 6.0
-    for k in 0..n {
-        let o = field.options[k]
-        kit.place_at(mut v, "option $k", 0.0, y + 2.0) { mut v =>
-            kit.radio(mut v, "radio", o.label, f.picks[i] == .Some(k), kit.Use {}, p, .Pick { field: i, option: k })
-        }
-        y += 22.0
-        if model.has_message(o.description) {
-            y = say(mut v, "about $k", o.description, 20.0, y, 11.0, p.secondary) + 4.0
-        }
-    }
-    if field.allows_text {
-        if n > 0 {
-            kit.place_at(mut v, "option $n", 0.0, y + 2.0) { mut v =>
-                kit.radio(
-                    mut v, "radio", "Something else", f.picks[i] == .Some(n), kit.Use {}, p,
-                    .Pick { field: i, option: n },
-                )
+    v.stack("field $i", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        if model.has_message(field.header) { y = say(mut v, "header", field.header, 0.0, y, 11.0, p.secondary) + 2.0 }
+        y = say(mut v, "text", field.text, 0.0, y, 13.0, p.label) + 6.0
+        for k in 0..n {
+            let o = field.options[k]
+            kit.place_at(mut v, "option $k", 0.0, y + 2.0) { mut v =>
+                kit.radio(mut v, "radio", o.label, f.picks[i] == .Some(k), kit.Use {}, p, .Pick { field: i, option: k })
             }
             y += 22.0
-        }
-        let x: f32 = if n == 0 { 0.0 } else { 20.0 }
-        let area = f.words[i]
-        let look = ui.AreaLook {
-            font: ui.Font.sized(13.0, ui.FACE_REGULAR), line_h: 16.0, color: p.label, caret: p.accent, bar: p.ink(0.4)
-            selection: p.text_selection, behind: p.text_selection_quiet, front: p.key, label: field.text.clone()
-            hint: "Type an answer", tabs_on: true
-        }
-        let flow = area.flow(look, FORM_W - x - 10.0, mut v)
-        kit.place_at(mut v, "own", x, y) { mut v =>
-            let st = v.style(ui.Style { radius: 6.0, bg: .Some(p.content), border_w: 1.0, border: .Some(p.separator) })
-            let box = v.open_stack("box", ui.Box { w: .Fixed(FORM_W - x), h: .Fixed(OWN_H), style: st })
-            if area.shown().is_empty() {
-                let _ = v.paint_text(
-                    "Type an answer",
-                    ui.PaintText {
-                        at: ui.Rect.new(5.0, 3.0, 200.0, 16.0), color: p.placeholder
-                        font: ui.Font.sized(13.0, ui.FACE_REGULAR)
-                    },
-                )
+            if model.has_message(o.description) {
+                y = say(mut v, "about $k", o.description, 20.0, y, 11.0, p.secondary) + 4.0
             }
-            v.end(move box)
-            kit.place_at(mut v, "words", 5.0, 3.0) { mut v =>
-                v.scope("area", |move m: ui.AreaMsg| -> SheetMsg { .Words { field: i, msg: move m } }) { mut v =>
-                    area.draw("text", flow, look, OWN_H - 6.0, OWN_H - 6.0, mut v)
+        }
+        if field.allows_text {
+            if n > 0 {
+                kit.place_at(mut v, "option $n", 0.0, y + 2.0) { mut v =>
+                    kit.radio(
+                        mut v, "radio", "Something else", f.picks[i] == .Some(n), kit.Use {}, p,
+                        .Pick { field: i, option: n },
+                    )
+                }
+                y += 22.0
+            }
+            let x: f32 = if n == 0 { 0.0 } else { 20.0 }
+            let area = f.words[i]
+            let look = ui.AreaLook {
+                font: ui.Font.sized(13.0, ui.FACE_REGULAR), line_h: 16.0, color: p.label, caret: p.accent
+                bar: p.ink(0.4)
+                selection: p.text_selection, behind: p.text_selection_quiet, front: p.key, label: field.text.clone()
+                hint: "Type an answer", tabs_on: true
+            }
+            let flow = area.flow(look, FORM_W - x - 10.0, mut v)
+            kit.place_at(mut v, "own", x, y) { mut v =>
+                let st = v.style(
+                    ui.Style { radius: 6.0, bg: .Some(p.content), border_w: 1.0, border: .Some(p.separator) }
+                )
+                v.stack("box", ui.Box { w: .Fixed(FORM_W - x), h: .Fixed(OWN_H), style: st }) { mut v =>
+                    if area.shown().is_empty() {
+                        let _ = v.paint_text(
+                            "Type an answer",
+                            ui.PaintText {
+                                at: ui.Rect.new(5.0, 3.0, 200.0, 16.0), color: p.placeholder
+                                font: ui.Font.sized(13.0, ui.FACE_REGULAR)
+                            },
+                        )
+                    }
+                }
+                kit.place_at(mut v, "words", 5.0, 3.0) { mut v =>
+                    v.scope("area", |move m: ui.AreaMsg| -> SheetMsg { .Words { field: i, msg: move m } }) { mut v =>
+                        area.draw("text", flow, look, OWN_H - 6.0, OWN_H - 6.0, mut v)
+                    }
                 }
             }
+            y += OWN_H
         }
-        y += OWN_H
     }
-    v.end(move g)
     y
 }

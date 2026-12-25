@@ -20,7 +20,7 @@ fn Bar.dismiss(mut b: Bar, mut cmds: ui.Cmds<Msg>) {
     if b.branch.is_open() { b.branch.dismiss(mut cmds) }
 }
 
-fn place_menu(c: ContextChoices, place: Place) -> kit.ComboMenu {
+priv fn place_menu(c: ContextChoices, place: Place) -> kit.ComboMenu {
     match place {
         .Host => menu_of(c.hosts(), c.host.name())
         .Location => menu_of(c.locations(), c.location.name())

@@ -111,9 +111,9 @@ test "ids tell every row apart and stay the same" {
 
 test "what a turn waits for stands under it" {
     let ask = model.sample_review()
-    assert foot_of(.Idle, false, "A", true) is .None
-    assert foot_of(.Streaming, true, "A", true) is .None && foot_of(.Streaming, false, "A", true) is .Some(_)
-    assert foot_of(.Waiting(ask), true, "A", true) is .Some(_)
-        && foot_of(.Asking(model.sample_question()), true, "A", true) is .Some(_)
-    assert foot_of(.Failed("No answer"), true, "A", true) is .Some(_)
+    assert foot_of(.Idle, "A", true) is .None
+    assert foot_of(.Streaming, "A", true) is .Some(_)
+    assert foot_of(.Waiting(ask), "A", true) is .Some(_)
+        && foot_of(.Asking(model.sample_question()), "A", true) is .Some(_)
+    assert foot_of(.Failed("No answer"), "A", true) is .Some(_)
 }

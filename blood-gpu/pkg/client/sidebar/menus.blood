@@ -42,7 +42,7 @@ fn Sidebar.menu(s: Sidebar, key: str, app: model.App) -> ui.Menu<Msg> {
 }
 
 /// How the list is grouped and what its rows show, also for the View menu.
-pub fn Sidebar.view_items(s: Sidebar, app: model.App, mut m: ui.Menu<Msg>) {
+priv fn Sidebar.view_items(s: Sidebar, app: model.App, mut m: ui.Menu<Msg>) {
     m.menu_with("Grouping", "rectangle.3.group") { mut g =>
         for mode in model.SidebarGrouping.all() {
             g.item(mode.name(), .Group(mode))

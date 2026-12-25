@@ -1,7 +1,7 @@
 /// The accounts, tools and folders of the sample workspaces.
 namespace client.samples
 
-pub fn codex_account() -> model.ConnectedAccount {
+priv fn codex_account() -> model.ConnectedAccount {
     model.ConnectedAccount { id: "codex", name: "Codex", provider: .Tool(.Codex), subscription: true }
 }
 pub fn claude_account() -> model.ConnectedAccount {
@@ -12,7 +12,7 @@ pub fn api_account() -> model.ConnectedAccount {
     model.ConnectedAccount { id: "api", name: "Studio", provider: .Tool(.Codex) }
 }
 
-fn sample_harnesses() -> Vec<model.Harness> { [
+priv fn sample_harnesses() -> Vec<model.Harness> { [
     model.Harness { tool: .Codex, setup: .Subscription }
     model.Harness { tool: .Claude, setup: .Subscription }
     model.Harness { tool: .OpenCode, setup: .Key }

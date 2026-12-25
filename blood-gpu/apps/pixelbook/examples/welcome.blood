@@ -29,10 +29,7 @@ pub fn start(variant: u64) -> State {
     let history = variant == 2
     let data = client.samples.example(client.samples.Start { first_run: !history, sample_history: history })
     let demo = client.demo.Demo.of(move data, pixelbook.NATIVE + variant.to_u32() * 16)
-    demo.window.lights = true
-    demo.window.corners = 12.0
-    // Every example would answer them at once, and Pixelbook has some of its own.
-    demo.window.shortcuts = false
+    demo.window.frame = client.window.Frame.on_page()
     State { variant, demo: move demo, greets: variant == 0 }
 }
 

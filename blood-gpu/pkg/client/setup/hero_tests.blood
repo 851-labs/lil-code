@@ -1,53 +1,46 @@
 /// The welcome film in a window: it draws while it plays, and nothing after that.
-namespace client.setup.hero_tests
+namespace client.setup
 
-priv enum Msg { None }
-priv struct Film { hero: client.setup.Hero = client.setup.Hero {}, look: ui.Look }
-priv struct Bench {
-    w: ui.Scene<Msg>, sh: ui.FakeShell = ui.FakeShell {}, text: ui.OutlineText = ui.OutlineText {}, film: Film
-    now: u64 = 1_000_000_000
-}
-
-priv fn draw(f: Film, mut v: ui.View<Msg>) {
-    client.setup.hero(mut v, "hero", f.hero, client.setup.HERO_SIZE, kit.palette_of(f.look))
-}
-priv fn on(mut f: Film, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> { move cmds }
-
-priv fn bench(look: ui.Look) -> Bench {
-    let b = Bench { w: ui.Scene.open<Msg>(64, 500.0, 324.0), film: Film { look } }
-    b.frames(4)
-    b.film.hero.play(b.now, look.reduce_motion)
-    b.w.invalidate()
-    b.frames(1)
-    b
-}
-/// How many of `n` turns at 120 Hz drew something.
-priv fn Bench.frames(mut b: Bench, n: u64) -> u64 {
-    let from = b.sh.presented
-    for _ in 0..n {
-        b.now += 8_333_333
-        b.w.input_with(mut b.film, .Tick { now_ns: b.now }, draw, on)
-        let _ = b.w.step_with(b.film, mut b.sh, b.text, draw)
+@derive(Copy) priv enum FilmMsg { None }
+priv struct Film { hero: Hero = Hero {}, look: ui.Look }
+impl ui.App<FilmMsg> for Film {
+    fn draw(f: Film, mut v: ui.View<FilmMsg>) {
+        hero(mut v, "hero", f.hero, HERO_SIZE, kit.palette_of(f.look))
     }
-    b.sh.presented - from
+    fn on(mut f: Film, msg: FilmMsg, mut cmds: ui.Cmds<FilmMsg>) {}
+}
+
+/// The film from its first frame.
+priv fn play(look: ui.Look) -> client.testing.Desk<Film, FilmMsg> {
+    let d = client.testing.Desk.open(500.0, 324.0, Film { look })
+    d.page.hero.play(d.scene.now_ns, look.reduce_motion)
+    d.scene.invalidate()
+    d.frames(1)
+    move d
+}
+/// How many of `n` turns drew something.
+priv fn drawn(mut d: client.testing.Desk<Film, FilmMsg>, n: u64) -> u64 {
+    let from = d.shell.presented
+    d.frames(n)
+    d.shell.presented - from
 }
 
 test "The film draws every frame until it settles, and none after that" {
-    let b = bench(ui.Look.standard(false))
-    assert b.frames(400) == 400
-    let _ = b.frames(120)
-    assert b.frames(60) == 0
-    b.film.hero.connect(true, b.now, false)
-    b.w.invalidate()
-    assert b.frames(20) == 20
-    let _ = b.frames(10)
-    assert b.frames(60) == 0
+    let d = play(ui.Look.standard(false))
+    assert drawn(mut d, 200) == 200
+    d.frames(70)
+    assert drawn(mut d, 30) == 0
+    d.page.hero.connect(d.scene.now_ns, false)
+    d.scene.invalidate()
+    assert drawn(mut d, 10) == 10
+    d.frames(10)
+    assert drawn(mut d, 30) == 0
 }
 test "Behind another window the film holds, and draws nothing" {
-    let b = bench(ui.Look { key: false, ..ui.Look.standard(true) })
-    assert b.frames(60) == 0
+    let d = play(ui.Look { key: false, ..ui.Look.standard(true) })
+    assert drawn(mut d, 60) == 0
 }
 test "With Reduce Motion there is one still picture" {
-    let b = bench(ui.Look { reduce_motion: true, ..ui.Look.standard(false) })
-    assert b.frames(60) == 0
+    let d = play(ui.Look { reduce_motion: true, ..ui.Look.standard(false) })
+    assert drawn(mut d, 60) == 0
 }

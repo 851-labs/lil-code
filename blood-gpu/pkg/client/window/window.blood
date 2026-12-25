@@ -37,6 +37,19 @@ pub enum Msg {
     Speak(str), Quiet
 }
 
+/// What is around the window. As it is, that is a window of the Mac.
+pub struct Frame {
+    /// Draws gray window buttons.
+    pub lights: bool = false
+    pub corners: f32 = 0.0
+    /// Whether the shortcuts of the window work. Only for one that has the Mac's window to itself.
+    pub shortcuts: bool = true
+    /// Follows the title of the conversation, for a window that isn't what it seems.
+    pub note: str = ""
+}
+/// A window on a page of a gallery, beside others and with shortcuts of its own.
+pub fn Frame.on_page() -> Frame { Frame { lights: true, corners: 12.0, shortcuts: false } }
+
 pub struct Window {
     pub work: client.workspace.Workspace
     pub sidebar: client.sidebar.Sidebar
@@ -56,16 +69,10 @@ pub struct Window {
     tips: kit.Tips = kit.Tips {}
     /// The sheet that asks about a request is open.
     asking: bool = false
-    /// The arrow keys walk the sidebar, so a conversation that comes to the front leaves the keyboard there.
-    listed: bool = false
-    /// Gray window buttons, where this isn't a window of the Mac.
-    pub lights: bool = false
-    /// The corners of the frame around such a window.
-    pub corners: f32 = 0.0
-    /// Whether the shortcuts of the window work. Only for one that has the Mac's window to itself.
-    pub shortcuts: bool = true
-    /// Follows the title of the conversation, for a window that isn't what it seems.
-    pub note: str = ""
+    /// Where the keyboard goes when another conversation comes to the front. The arrow keys that walk the
+    /// sidebar leave it there.
+    keyboard: client.sidebar.Keyboard = .Composer
+    pub frame: Frame = Frame {}
 }
 
 pub fn Window.new(move work: client.workspace.Workspace, glass: u32) -> Window {
@@ -83,10 +90,7 @@ pub fn Window.replaces(mut w: Window, old: Window) {
     w.sidebar.replaces(old.sidebar)
     w.node = old.node
     w.wide = old.wide
-    w.lights = old.lights
-    w.corners = old.corners
-    w.shortcuts = old.shortcuts
-    w.note = old.note.clone()
+    w.frame = old.frame.clone()
     w.work.preferences = old.work.preferences
     w.heed_settings()
 }
@@ -107,14 +111,14 @@ priv fn Window.heed_settings(mut w: Window) {
     w.sidebar.show_timestamps(to.timestamps, w.work.app)
 }
 /// Whether the window shows a new conversation.
-pub fn Window.is_fresh(w: Window) -> bool { w.work.app.selected.is_empty() }
+fn Window.is_fresh(w: Window) -> bool { w.work.app.selected.is_empty() }
 /// What the Mac shows as the window's title.
 pub fn Window.title(w: Window) -> str {
     "${if w.project().is_empty() { "" } else { "${w.project()} / " }}${w.thread()} — Miso"
 }
 fn Window.project(w: Window) -> str { if w.work.app.has_project() { w.work.app.project.clone() } else { "" } }
 fn Window.thread(w: Window) -> str {
-    "${if w.work.app.current() is .Some(c) { c.title.clone() } else { "New Thread" }}${w.note}"
+    "${if w.work.app.current() is .Some(c) { c.title.clone() } else { "New Thread" }}${w.frame.note}"
 }
 
 /// Puts the keyboard in the composer, once the window has been drawn.
@@ -127,7 +131,7 @@ pub fn Window.arrive(mut w: Window, now: u64) { w.arrived = .Some(now) }
 
 /// Changes the workspace, and brings every part of the window in step.
 pub fn Window.perform(mut w: Window, move action: model.Action, mut cmds: ui.Cmds<Msg>) {
-    w.listed = false
+    w.keyboard = .Composer
     w.work.perform(move action, cmds.now())
     w.sync(mut cmds)
 }
@@ -153,11 +157,11 @@ pub fn Window.sync(mut w: Window, mut cmds: ui.Cmds<Msg>) {
         w.panes.info = false
         w.panes.arrange(w.wide, .None)
     }
-    if switched && !w.listed { w.focus(mut cmds) }
+    if switched && w.keyboard is .Composer { w.focus(mut cmds) }
     if w.work.review is .Some(r) && !w.asking { w.ask(r.approval, r.allow, mut cmds) }
 }
 /// The model wants a person to read the request again before it is answered.
-fn Window.ask(mut w: Window, approval: model.Approval, allow: bool, mut cmds: ui.Cmds<Msg>) {
+priv fn Window.ask(mut w: Window, approval: model.Approval, allow: bool, mut cmds: ui.Cmds<Msg>) {
     w.asking = true
     let a = ui.Alert.new<Msg>(
         approval.action,
@@ -209,7 +213,7 @@ pub fn Window.on(mut w: Window, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
         }
         .Grip(pane, m) => if w.panes.grip(pane, m) is .Some(slides) { w.arrange(slides, cmds) }
         .Go(forward) => {
-            w.listed = false
+            w.keyboard = .Composer
             w.work.go(forward, cmds.now())
             w.sync(mut cmds)
             w.focus(mut cmds)
@@ -240,7 +244,7 @@ pub fn Window.on(mut w: Window, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
     .Nothing
 }
 
-fn Window.on_side(mut w: Window, move m: client.sidebar.Msg, mut cmds: ui.Cmds<Msg>) -> Out {
+priv fn Window.on_side(mut w: Window, move m: client.sidebar.Msg, mut cmds: ui.Cmds<Msg>) -> Out {
     let out = cmds.scope(|move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut c =>
         w.sidebar.on(move m, w.work.app, mut c)
     }
@@ -266,18 +270,18 @@ fn Window.on_side(mut w: Window, move m: client.sidebar.Msg, mut cmds: ui.Cmds<M
     .Nothing
 }
 priv fn Window.leave_keyboard(mut w: Window, to: client.sidebar.Keyboard, mut cmds: ui.Cmds<Msg>) {
-    w.listed = to is .List
+    w.keyboard = to
     w.sync(mut cmds)
     if to is .Composer { w.focus(mut cmds) }
 }
 
 /// Does what the composer asks for.
-fn Window.composed(mut w: Window, move out: client.composer.Out, mut cmds: ui.Cmds<Msg>) -> Out {
+priv fn Window.composed(mut w: Window, move out: client.composer.Out, mut cmds: ui.Cmds<Msg>) -> Out {
     w.work.app.composing = w.composer.is_composing()
     match move out {
         .Do(action) => w.perform(move action, mut cmds)
         .Ask(intent) => {
-            w.listed = false
+            w.keyboard = .Composer
             w.work.ask(move intent)
         }
         .Accounts => return .Settings { accounts: true }
@@ -298,7 +302,7 @@ fn Window.command(mut w: Window, move m: kit.PaletteMsg, mut cmds: ui.Cmds<Msg>)
 }
 
 /// Does what the reader wants from the conversation.
-fn Window.answer(mut w: Window, move out: client.transcript.Out, mut cmds: ui.Cmds<Msg>) -> Out {
+priv fn Window.answer(mut w: Window, move out: client.transcript.Out, mut cmds: ui.Cmds<Msg>) -> Out {
     match move out {
         .Do(action) => {
             w.perform(move action, mut cmds)

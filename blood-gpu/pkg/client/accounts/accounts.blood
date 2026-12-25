@@ -7,10 +7,10 @@ namespace client.accounts
 
 /// How tall the view is with `rows` accounts, down to the end of the server's panel.
 pub fn tall(rows: u64) -> f32 { FIRST + rows.to_f32() * ROW + GAP + client.access.CALM }
-const FIRST: f32 = 62.0
-const ROW: f32 = 64.0
-const GAP: f32 = 16.0
-const BUTTON: f32 = 100.0
+priv const FIRST: f32 = 62.0
+priv const ROW: f32 = 64.0
+priv const GAP: f32 = 16.0
+priv const BUTTON: f32 = 100.0
 
 pub enum Msg {
     Host(model.Host)

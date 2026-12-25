@@ -1,9 +1,9 @@
 /// How the account setup looks: the form, and the page that offers to sign in.
 namespace client.accounts
 
-const LEFT: f32 = 34.0
+priv const LEFT: f32 = 34.0
 /// The middle of the row at the bottom.
-const FOOT: f32 = 451.0
+priv const FOOT: f32 = 451.0
 
 /// A button of the form, with the height of its size. `y` is its middle.
 priv struct Push { x: f32, y: f32, w: f32, b: kit.Button = kit.Button {}, tip: str = "" }
@@ -300,7 +300,7 @@ priv fn Setup.sign_in_status(s: Setup, p: kit.Palette, r: ui.Rect, mut v: ui.Vie
     }
     s.hint("whole status", words, r, mut v)
 }
-const STATUS: ui.Font = ui.Font { size_pt: 15.0 }
+priv const STATUS: ui.Font = ui.Font { size_pt: 15.0 }
 
 /// Done on the left, and what to do next on the right.
 priv fn Setup.foot(s: Setup, p: kit.Palette, right: f32, mut v: ui.View<SetupMsg>) {

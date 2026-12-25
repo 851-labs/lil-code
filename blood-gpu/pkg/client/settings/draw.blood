@@ -1,8 +1,8 @@
 /// The window around the pages: the sidebar, the toolbar and the scrolling page.
 namespace client.settings
 
-const SIDE: f32 = 188.0
-const BAR: f32 = kit.TOOLBAR_HEIGHT
+priv const SIDE: f32 = 188.0
+priv const BAR: f32 = kit.TOOLBAR_HEIGHT
 
 /// Draws it `w` by `h` in the open stack.
 pub fn Settings.draw(

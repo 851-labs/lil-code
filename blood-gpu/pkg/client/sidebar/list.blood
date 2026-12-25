@@ -3,7 +3,7 @@ namespace client.sidebar
 
 
 /// A group, or a conversation in the group `parent`. `edits` is whether it can be moved and archived.
-fn item_of(r: model.SidebarRow, parent: str, edits: bool) -> kit.navigation.Item {
+priv fn item_of(r: model.SidebarRow, parent: str, edits: bool) -> kit.navigation.Item {
     let look = kit.navigation.Item {
         height: r.height().to_f32(), accessibility_label: r.help()
         ..kit.navigation.Item.new(r.item.key(), r.title, r.symbol)

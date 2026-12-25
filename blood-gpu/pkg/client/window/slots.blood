@@ -2,10 +2,10 @@
 /// only file that knows the two views.
 namespace client.window
 
-pub enum SlotMsg { Talk(client.transcript.Msg), Files(client.changes.Msg) }
+priv enum SlotMsg { Talk(client.transcript.Msg), Files(client.changes.Msg) }
 
 /// The state of both views.
-pub struct Slots {
+struct Slots {
     pub talk: client.transcript.State = client.transcript.State {}
     /// Whether the images in the conversation are the samples of `kit.images`, which it can paint.
     pub samples: bool = false
@@ -19,7 +19,7 @@ fn Slots.new() -> Slots {
 }
 
 /// Who works on the conversation, as "Codex is working…" names them.
-fn agent_of(app: model.App) -> str {
+priv fn agent_of(app: model.App) -> str {
     if app.connected && app.state.subscription { return "${app.state.subscription_name()} on this Mac" }
     let account = if app.account() is .Some(a) { a.name.clone() } else { "Unknown account" }
     let identity = if app.current() is .Some(c) && c.submitted is .Some(sent) {
@@ -30,7 +30,7 @@ fn agent_of(app: model.App) -> str {
     "${identity.provider.title()} · $account on ${identity.host.name()}"
 }
 /// Whether what the turn waits for can be answered.
-fn answerable(app: model.App) -> bool {
+priv fn answerable(app: model.App) -> bool {
     if app.phase() is .Failed(_) {
         app.can_retry()
     } else if app.connected {
@@ -49,8 +49,8 @@ fn Slots.follow(mut s: Slots, app: model.App, now: u64) {
     s.files.show(c, now)
 }
 
-fn Slots.on(mut s: Slots, move m: SlotMsg, mut cmds: ui.Cmds<SlotMsg>) -> client.transcript.Out {
-    match move m {
+fn Slots.on(mut s: Slots, move msg: SlotMsg, mut cmds: ui.Cmds<SlotMsg>) -> client.transcript.Out {
+    match move msg {
         .Talk(m) => cmds.scope(|move m: client.transcript.Msg| -> SlotMsg { .Talk(move m) }) { mut c =>
             s.talk.on(move m, mut c)
         }
@@ -73,7 +73,7 @@ fn Slots.draw_conversation(s: Slots, app: model.App, p: kit.Palette, w: f32, h: 
     }
     gone
 }
-fn paint(mut v: ui.View<kit.transcript.Msg>, source: str, w: f32, h: f32) { kit.images.paint(mut v, source, w, h) }
+priv fn paint(mut v: ui.View<kit.transcript.Msg>, source: str, w: f32, h: f32) { kit.images.paint(mut v, source, w, h) }
 /// The button of the card at the end of the conversation. `slot` is the scope that draws it.
 fn Slots.review_focus(mut s: Slots, slot: ui.Id) -> Option<ui.Id> { s.talk.review_focus(slot.child("talk")) }
 

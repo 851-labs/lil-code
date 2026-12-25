@@ -44,7 +44,7 @@ impl ui.App<PageMsg> for Page {
 fn desk() -> client.testing.Desk<Page, PageMsg> {
     let one = client.demo.Demo.of(client.samples.mock(), 100)
     let two = client.demo.Demo.of(client.samples.mock(), 120)
-    two.window.shortcuts = false
+    two.window.frame.shortcuts = false
     client.testing.Desk.open(W, H * 2.0, Page { one: move one, two: move two })
 }
 

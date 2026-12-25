@@ -1,12 +1,12 @@
 /// The picker of the account or tool that answers a message.
 namespace client.composer
 
-@derive(Eq) enum HarnessCatalog {
+@derive(Eq) priv enum HarnessCatalog {
     Workspace { accounts: Vec<model.ConnectedAccount>, harnesses: Vec<model.Harness> }
     Samples { accounts: Vec<model.Account>, host: model.Host }
 }
-@derive(Eq) enum HarnessAction { Account(str), Harness(model.LocalProvider), Manage }
-struct HarnessItem { option: Choice, action: HarnessAction }
+@derive(Eq) priv enum HarnessAction { Account(str), Harness(model.LocalProvider), Manage }
+priv struct HarnessItem { option: Choice, action: HarnessAction }
 
 /// What the picker says at rest.
 @derive(Eq) struct HarnessFace {
@@ -25,7 +25,7 @@ struct HarnessItem { option: Choice, action: HarnessAction }
 }
 @derive(Eq) struct HarnessMenu { face: HarnessFace, catalog: HarnessCatalog }
 
-fn harness_face(app: model.App) -> HarnessFace {
+priv fn harness_face(app: model.App) -> HarnessFace {
     let pinned = !app.selected.is_empty()
     if app.connected {
         let state: view model.ConnectedState = app.state
@@ -43,7 +43,7 @@ fn harness_face(app: model.App) -> HarnessFace {
         provider: identity.provider.clone(), subscription: false, model: identity.model.clone()
     }
 }
-fn harness_menu(app: model.App) -> HarnessMenu {
+priv fn harness_menu(app: model.App) -> HarnessMenu {
     let catalog: HarnessCatalog = if app.connected {
         .Workspace { accounts: app.state.accounts.clone(), harnesses: app.state.harnesses.clone() }
     } else { .Samples { accounts: app.accounts.clone(), host: app.draft().identity.host } }
@@ -86,7 +86,7 @@ fn HarnessFace.description(m: HarnessFace) -> str {
     let suffix = if m.model == "Default" { "" } else { " · ${m.model}" }
     "$prefix${m.name} · ${billing(m.subscription)}$suffix"
 }
-fn HarnessFace.tool_tip(m: HarnessFace) -> str {
+priv fn HarnessFace.tool_tip(m: HarnessFace) -> str {
     if m.is_sample || m.selected.is_empty() { m.help() } else { "${m.description()}\n${m.help()}" }
 }
 
@@ -169,7 +169,7 @@ priv fn sample_item(account: model.Account, host: model.Host) -> HarnessItem {
 }
 
 /// Resolves only an option actually offered for this account and billing context.
-fn harness_action(app: model.App, id: str, shown: HarnessMenu) -> Option<HarnessAction> {
+priv fn harness_action(app: model.App, id: str, shown: HarnessMenu) -> Option<HarnessAction> {
     if !shown.face.enabled || shown != harness_menu(app) { return .None }
     for item in shown.items() { if item.option.id == id { return .Some(item.action.clone()) } }
     .None

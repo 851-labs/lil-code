@@ -37,11 +37,11 @@ pub enum Msg {
     Close
 }
 
-const BAR: f32 = 52.0
-const HEADING: f32 = 27.0
+priv const BAR: f32 = 52.0
+priv const HEADING: f32 = 27.0
 /// From the rule under the list to the patch.
-const NAME_H: f32 = 47.0
-const EMPTY: str = "No changes to review"
+priv const NAME_H: f32 = 47.0
+priv const EMPTY: str = "No changes to review"
 
 /// Whether rows of the list slide when the files change, as Settings has it.
 pub fn State.animates(mut s: State, on: bool) { s.list.still = !on }
@@ -71,7 +71,7 @@ fn State.order(s: State) -> Vec<u64> {
     out
 }
 fn State.current(s: State) -> Option<u64> {
-    if s.picked.get_cloned(s.thread) is .Some(id) {
+    if s.picked.get_view(s.thread) is .Some(id) {
         for i in 0..s.files.len() { if s.files[i].id() == id { return .Some(i) } }
     }
     if s.files.is_empty() { .None } else { .Some(0) }
@@ -146,42 +146,42 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32)
 
 /// The same while only `seen` of it has slid into the window. Its title stays clear of the button there.
 pub fn State.draw_with(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32, seen: f32) {
-    let pane = v.open_stack("changes", ui.Box { w: .Fixed(w), h: .Fixed(h) })
-    if s.current() is .Some(now) { s.draw_files(now, p, mut v, w, h) } else {
-        let font = ui.Font.sized(14.0, ui.FACE_REGULAR)
-        let words = if s.notice.is_empty() { EMPTY.clone() } else { s.notice.clone() }
-        let wide = std.f32.min(std.f32.ceil(v.measure_text(words, font)) + 2.0, w - 28.0)
-        kit.place(mut v, "empty", ui.Rect.new((w - wide) / 2.0, h / 2.0 - 12.5, wide, 18.0)) { mut v =>
-            text(mut v, words, words, font, p.secondary, s.tips, s.notice)
-        }
-    }
-    let font = ui.Font.sized(14.0, ui.FACE_SEMIBOLD)
-    let words = if s.files.is_empty() || s.notice.is_empty() { "Changes" } else { s.notice.clone() }
-    let over = v.style(
-        ui.Style { overlay: true, pad: ui.Insets { left: 18.0, top: BAR / 2.0 - 10.5, right: 0.0, bottom: 0.0 } }
-    )
-    if seen > 76.0 {
-        v.stack("title", ui.Box { w: .Fill, h: .Fixed(BAR), style: over }) { mut v =>
-            v.stack("words", ui.Box { w: .Fixed(seen - 76.0), h: .Fixed(18.0) }) { mut v =>
-                text(mut v, words, words, font, p.label, s.tips, s.notice)
+    v.stack("changes", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+        if s.current() is .Some(now) { s.draw_files(now, p, mut v, w, h) } else {
+            let font = ui.Font.sized(14.0, ui.FACE_REGULAR)
+            let words = if s.notice.is_empty() { EMPTY.clone() } else { s.notice.clone() }
+            let wide = std.f32.min(std.f32.ceil(v.measure_text(words, font)) + 2.0, w - 28.0)
+            kit.place(mut v, "empty", ui.Rect.new((w - wide) / 2.0, h / 2.0 - 12.5, wide, 18.0)) { mut v =>
+                text(mut v, words, words, font, p.secondary, s.tips, s.notice)
             }
         }
-    }
-    if s.closes {
+        let font = ui.Font.sized(14.0, ui.FACE_SEMIBOLD)
+        let words = if s.files.is_empty() || s.notice.is_empty() { "Changes" } else { s.notice.clone() }
         let over = v.style(
-            ui.Style {
-                overlay: true, pad: ui.Insets { left: w - 48.0, top: BAR / 2.0 - 18.0, right: 0.0, bottom: 0.0 }
-            }
+            ui.Style { overlay: true, pad: ui.Insets { left: 18.0, top: BAR / 2.0 - 10.5, right: 0.0, bottom: 0.0 } }
         )
-        v.stack("close", ui.Box { w: .Fill, h: .Fixed(BAR), style: over }) { mut v =>
-            kit.icon_button(
-                mut v, "button", "Toggle inspector", "sidebar.right",
-                kit.IconButton { role: .Ghost, side: 36.0, size: 15.0 }, kit.Palette { secondary: p.label, ..p },
-                .Close,
+        if seen > 76.0 {
+            v.stack("title", ui.Box { w: .Fill, h: .Fixed(BAR), style: over }) { mut v =>
+                v.stack("words", ui.Box { w: .Fixed(seen - 76.0), h: .Fixed(18.0) }) { mut v =>
+                    text(mut v, words, words, font, p.label, s.tips, s.notice)
+                }
+            }
+        }
+        if s.closes {
+            let over = v.style(
+                ui.Style {
+                    overlay: true, pad: ui.Insets { left: w - 48.0, top: BAR / 2.0 - 18.0, right: 0.0, bottom: 0.0 }
+                }
             )
+            v.stack("close", ui.Box { w: .Fill, h: .Fixed(BAR), style: over }) { mut v =>
+                kit.icon_button(
+                    mut v, "button", "Toggle inspector", "sidebar.right",
+                    kit.IconButton { role: .Ghost, side: 36.0, size: 15.0 }, kit.Palette { secondary: p.label, ..p },
+                    .Close,
+                )
+            }
         }
     }
-    v.end(move pane)
 }
 
 /// `words` are what a screen reader says when `shown` had to be cut, and `tip` is what the pointer shows.

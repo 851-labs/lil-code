@@ -3,7 +3,7 @@
 namespace client.setup
 
 /// The film of one welcome window. It shows its last picture until `play`.
-@derive(Copy, Eq) pub struct Hero { motion: HeroMotion = HeroMotion {}, played: bool = false }
+@derive(Copy, Eq) struct Hero { motion: HeroMotion = HeroMotion {}, played: bool = false }
 
 priv fn in_seconds(ns: u64) -> f64 { ns.to_f64() / 1000000000.0 }
 
@@ -14,13 +14,13 @@ pub fn Hero.play(mut h: Hero, now: u64, calm: bool) {
     if !calm { h.motion.begin(in_seconds(now)) }
 }
 
-/// Turns the slash into the caret, or back. It can come at any moment of the film.
-pub fn Hero.connect(mut h: Hero, active: bool, now: u64, calm: bool) {
-    if h.played && !calm { h.motion.connect(active, in_seconds(now)) }
+/// Turns the slash into the caret. It can come at any moment of the film.
+pub fn Hero.connect(mut h: Hero, now: u64, calm: bool) {
+    if h.played && !calm { h.motion.connect(true, in_seconds(now)) }
 }
 
 /// The size it has in the welcome window. It can be drawn at any other.
-pub const HERO_SIZE: ui.Size = ui.Size { w: 500.0, h: 166.0 }
+priv const HERO_SIZE: ui.Size = ui.Size { w: 500.0, h: 166.0 }
 
 /// The film as it is now. It draws nothing new once it has settled, and holds its picture while the window
 /// doesn't have the keyboard. `pin` shows one moment instead, for a gallery or a picture.
@@ -56,7 +56,7 @@ priv const OPENING: f64 = 0.1
 
 test "The film plays once and stays still with Reduce Motion" {
     let h = Hero {}
-    h.connect(true, 1000000000, false)
+    h.connect(1000000000, false)
     assert h == Hero {}
     h.play(2000000000, false)
     let started = h
@@ -64,6 +64,6 @@ test "The film plays once and stays still with Reduce Motion" {
     assert h == started && h.motion.moving(2.5)
     let calm = Hero {}
     calm.play(2000000000, true)
-    calm.connect(true, 2500000000, true)
+    calm.connect(2500000000, true)
     assert calm.motion == HeroMotion {} && calm.played
 }

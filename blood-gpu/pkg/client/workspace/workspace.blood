@@ -111,13 +111,13 @@ priv fn Workspace.keep(mut w: Workspace, move effects: Vec<model.Effect>) {
 // Back and Forward.
 
 /// Whose conversations a connected window shows.
-fn reader_of(app: model.App) -> str {
+priv fn reader_of(app: model.App) -> str {
     if app.state.directory is .Some(d) { "${d.device_id}/${d.reader_id}" } else { "" }
 }
 
 /// Records where the window went. The trail belongs to one reader. A window without a reader
 /// keeps it for as long as it stays with one account and project.
-fn Workspace.follow(mut w: Workspace) {
+priv fn Workspace.follow(mut w: Workspace) {
     let key = w.app.draft_key()
     let reader = reader_of(w.app)
     let same = !reader.is_empty() && reader == w.reader

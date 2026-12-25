@@ -19,8 +19,7 @@ pub struct State {
     pub available: bool = true
     /// What covers the window: a file, an image, a question or a request.
     pub sheet: Sheet = .None
-    /// Whether the keyboard is in the open sheet yet.
-    placed: bool = false
+    stage: Stage = .Opening
     thread: str = ""
     phase: model.Phase = model.Phase.Idle
     plan: Option<model.TranscriptPlan> = .None
@@ -113,9 +112,14 @@ priv fn State.rows_for(
             out.push(.Keep(id))
             continue
         }
-        out.push(.Row(row_of(node, s.view.assets, writing, plan.stopped_turns.contains(node.id.turn))))
+        let turn: TurnState = if writing { .Writing }
+            else if plan.stopped_turns.contains(node.id.turn) { .Stopped }
+            else { .Over }
+        out.push(.Row(row_of(node, s.view.assets, turn)))
     }
-    if foot_of(c.phase, plan.codex, s.agent, s.available) is .Some(row) { out.push(.Row(row)) }
+    // Codex shows its own progress, so nothing stands under its running turns.
+    if live && plan.codex { return out }
+    if foot_of(c.phase, s.agent, s.available) is .Some(row) { out.push(.Row(row)) }
     out
 }
 

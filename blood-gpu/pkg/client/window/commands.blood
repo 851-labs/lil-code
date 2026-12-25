@@ -102,7 +102,7 @@ fn Window.palette_actions(w: Window) -> Vec<kit.PaletteAction> {
 }
 
 fn Window.keys(w: Window, mut v: ui.View<Msg>) {
-    if !w.shortcuts { return }
+    if !w.frame.shortcuts { return }
     v.key(.Char { ch: 'k' }, ui.Mods { cmd: true }, .Commands)
     // The palette has the keyboard while it is open.
     if w.palette.open { return }

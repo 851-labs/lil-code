@@ -32,9 +32,9 @@ pub enum Out {
 }
 
 /// An editor that is put away while another draft shows, with its selection and undo.
-struct Kept { key: model.DraftKey, editor: ui.TextArea }
+priv struct Kept { key: model.DraftKey, editor: ui.TextArea }
 /// So many drafts keep their undo.
-const KEPT: u64 = 32
+priv const KEPT: u64 = 32
 
 pub struct Composer {
     field: kit.composer.State = kit.composer.State {}
@@ -59,8 +59,8 @@ pub fn Composer.new(app: model.App) -> Composer {
         fresh: fresh_of(app)
     }
 }
-fn fresh_of(app: model.App) -> str { if app.connected { app.state.fresh_identity.clone() } else { "" } }
-fn editable(app: model.App) -> bool { !app.browsing() && (!app.connected || app.state.accepts_draft_edits()) }
+priv fn fresh_of(app: model.App) -> str { if app.connected { app.state.fresh_identity.clone() } else { "" } }
+priv fn editable(app: model.App) -> bool { !app.browsing() && (!app.connected || app.state.accepts_draft_edits()) }
 
 /// The keyboard target of the editor, for `Cmds.focus`. Known after the first draw.
 pub fn Composer.focus_id(c: Composer) -> ui.Id { c.at }
@@ -198,7 +198,7 @@ pub fn Composer.on(mut c: Composer, move msg: Msg, app: model.App, mut cmds: ui.
     .Nothing
 }
 
-fn Composer.on_box(mut c: Composer, move m: kit.composer.Msg, app: model.App, mut cmds: ui.Cmds<Msg>) -> Out {
+priv fn Composer.on_box(mut c: Composer, move m: kit.composer.Msg, app: model.App, mut cmds: ui.Cmds<Msg>) -> Out {
     let setup = if m is .Menu(which, _) { c.with_menu(app, which) } else { c.setup(app) }
     let out = cmds.scope(|move m: kit.composer.Msg| -> Msg { .Box(move m) }) { mut b =>
         kit.composer.on(mut c.field, setup, move m, mut b)

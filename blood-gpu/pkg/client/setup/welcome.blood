@@ -19,7 +19,7 @@ pub fn Welcome.show(mut w: Welcome, now: u64, calm: bool) { w.hero.play(now, cal
 pub fn Welcome.start(mut w: Welcome, now: u64, calm: bool) -> bool {
     if w.started { return false }
     w.started = true
-    w.hero.connect(true, now, calm)
+    w.hero.connect(now, calm)
     true
 }
 

@@ -7,8 +7,8 @@
 ///     wait = desk.wait_ms(wait)
 namespace client.settings
 
-const SIZE: ui.Size = ui.Size { w: 900.0, h: 612.0 }
-const LEAST: ui.Size = ui.Size { w: 700.0, h: 484.0 }
+priv const SIZE: ui.Size = ui.Size { w: 900.0, h: 612.0 }
+priv const LEAST: ui.Size = ui.Size { w: 700.0, h: 484.0 }
 
 pub struct Presenter {
     pub settings: Settings
@@ -28,9 +28,9 @@ pub fn Presenter.new(report: model.ServerReport) -> Presenter { Presenter { sett
 pub fn Presenter.is_open(s: Presenter) -> bool { s.window is .Some(_) }
 
 /// The window's content, and what `Settings.on` needs.
-struct Room { settings: Settings, work: view client.workspace.Workspace, outs: Vec<Out> = [] }
+priv struct Room { settings: Settings, work: view client.workspace.Workspace, outs: Vec<Out> = [] }
 
-fn room(r: Room, mut v: ui.View<Msg>) {
+priv fn room(r: Room, mut v: ui.View<Msg>) {
     r.settings.keys(mut v)
     let p = kit.palette_of(v.look())
     let (w, h) = (v.width(), v.height())
@@ -39,12 +39,12 @@ fn room(r: Room, mut v: ui.View<Msg>) {
         r.settings.draw_over(p, mut v)
     }
 }
-fn answer(mut r: Room, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+priv fn answer(mut r: Room, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     r.outs.push(r.settings.on(move m, r.work, mut c))
     move c
 }
 
-const KEYS: [str; 5] = ["[", "]", "1", "2", "3"]
+priv const KEYS: [str; 5] = ["[", "]", "1", "2", "3"]
 fn Settings.keys(s: Settings, mut v: ui.View<Msg>) {
     let cmd = ui.Mods { cmd: true }
     v.key(.Char { ch: '[' }, cmd, .Go(-1))

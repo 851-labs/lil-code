@@ -70,13 +70,13 @@ fn Access.proposal(a: Access, approval: model.Approval) -> str {
     approval.action.clone()
 }
 
+priv struct Push { title: str, role: kit.Role = .Plain, enabled: bool, msg: Msg }
 /// A button that says its title once more when the pointer rests on it.
-fn Access.button(
-    a: Access, key: str, title: str, r: ui.Rect, role: kit.Role, enabled: bool, p: kit.Palette, move msg: Msg,
-    mut v: ui.View<Msg>
-) {
+priv fn Access.button(a: Access, key: str, r: ui.Rect, move b: Push, p: kit.Palette, mut v: ui.View<Msg>) {
+    let Push { title, role, enabled, msg } = move b
+    let look = kit.Button { role, w: r.w, h: r.h, use: kit.Use { enabled } }
     kit.place(mut v, key, r) { mut v =>
-        kit.button(mut v, "button", title, kit.Button { role, w: r.w, h: r.h, use: kit.Use { enabled } }, p, move msg)
+        kit.button(mut v, "button", title, look, p, move msg)
         kit.tip(mut v, "button", a.tips, title) { move m => .Tip(move m) }
     }
 }
@@ -108,8 +108,8 @@ pub fn Access.draw(a: Access, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
         kit.place_label(mut v, "title", a.title(), ui.Rect.new(50.0, 11.0, w - 184.0, 19.0), strong, p.label)
         kit.place_label(mut v, "host", a.host(), ui.Rect.new(50.0, 30.0, w - 184.0, 19.0), small, p.secondary)
         a.button(
-            "check", a.check_title(), ui.Rect.new(w - 126.0, 15.0, 114.0, 30.0), .Plain, a.state.pending is .None, p,
-            .Check, mut v,
+            "check", ui.Rect.new(w - 126.0, 15.0, 114.0, 30.0),
+            Push { title: a.check_title(), enabled: a.state.pending is .None, msg: .Check }, p, mut v,
         )
         kit.place_label(
             mut v, "detail", report.detail(), ui.Rect.new(15.0, 60.0, w - 30.0, 48.0),
@@ -130,12 +130,12 @@ priv fn Access.request(a: Access, asked: model.Approval, p: kit.Palette, w: f32,
     kit.place(mut v, "folder", ui.Rect.new(15.0, 127.0, w - 220.0, 20.0)) { mut v =>
         kit.tip_area(mut v, a.tips, asked.folder, .Nothing) { move m => .Tip(move m) }
     }
-    a.button(
-        "deny", "Deny", ui.Rect.new(w - 197.0, 122.0, 78.0, 30.0), .Destructive, open, p,
-        .Decide { approval: asked.id.clone(), allow: false }, mut v,
-    )
-    a.button(
-        "allow", "Allow once", ui.Rect.new(w - 116.0, 122.0, 104.0, 30.0), .Primary, open, p,
-        .Decide { approval: asked.id.clone(), allow: true }, mut v,
-    )
+    let deny = Push {
+        title: "Deny", role: .Destructive, enabled: open, msg: .Decide { approval: asked.id.clone(), allow: false }
+    }
+    let allow = Push {
+        title: "Allow once", role: .Primary, enabled: open, msg: .Decide { approval: asked.id.clone(), allow: true }
+    }
+    a.button("deny", ui.Rect.new(w - 197.0, 122.0, 78.0, 30.0), move deny, p, mut v)
+    a.button("allow", ui.Rect.new(w - 116.0, 122.0, 104.0, 30.0), move allow, p, mut v)
 }

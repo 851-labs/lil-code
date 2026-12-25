@@ -2,27 +2,27 @@
 /// numbers, so nothing slides apart.
 namespace client.window
 
-const BAR: f32 = kit.TOOLBAR_HEIGHT
+priv const BAR: f32 = kit.TOOLBAR_HEIGHT
 /// Below the composer, and between it and the end of the conversation.
-const UNDER: f32 = 20.0
-const CLEAR: f32 = 6.0
+priv const UNDER: f32 = 20.0
+priv const CLEAR: f32 = 6.0
 
 /// `left` and `right` are the edges of the conversation as they show now.
-@derive(Copy) struct Spots {
+@derive(Copy) priv struct Spots {
     w: f32, h: f32, left: f32, right: f32, main: f32, x: f32, y: f32, column: f32, tall: f32, fade: f32
 }
 
 /// How long the composer takes between the middle of a new conversation and the bottom of one that has
 /// begun, and how long the question over it takes to appear.
-const GLIDE_NS: f32 = 190_000_000.0
-const FADE_NS: f32 = 160_000_000.0
+priv const GLIDE_NS: f32 = 190_000_000.0
+priv const FADE_NS: f32 = 160_000_000.0
 
 /// How long the composer takes to rise after the welcome.
-const RISE_NS: f32 = 220_000_000.0
+priv const RISE_NS: f32 = 220_000_000.0
 
 /// Core Animation's ease-out: the cubic Bézier curve through (0, 0) and (0.58, 1).
-fn ease_out(x: f32) -> f32 { curve(x, 0.0, 0.0, 0.58, 1.0) }
-fn rise(x: f32) -> f32 { curve(x, 0.15, 0.82, 0.24, 1.0) }
+priv fn ease_out(x: f32) -> f32 { curve(x, 0.0, 0.0, 0.58, 1.0) }
+priv fn rise(x: f32) -> f32 { curve(x, 0.15, 0.82, 0.24, 1.0) }
 /// The cubic Bézier curve from (0, 0) to (1, 1) through (x1, y1) and (x2, y2), at `x`.
 priv fn curve(x: f32, x1: f32, y1: f32, x2: f32, y2: f32) -> f32 {
     if x <= 0.0 || x >= 1.0 { return ui.clamp01(x) }
@@ -39,7 +39,7 @@ priv fn along(t: f32, a: f32, b: f32) -> f32 { 3.0 * (1.0 - t) * t * ((1.0 - t) 
 pub fn slot_id(window: ui.Id) -> ui.Id { window.child("panes").child("main").child("slot") }
 
 /// How far a way that began at `start` is, from 0 to 1.
-fn way(start: Option<u64>, long: f32, p: kit.Palette, mut v: ui.View<Msg>) -> f32 {
+priv fn way(start: Option<u64>, long: f32, p: kit.Palette, mut v: ui.View<Msg>) -> f32 {
     let .Some(from) = start else { return 1.0 }
     if p.reduce_motion || v.now_ns >= from + long.to_u64() { return 1.0 }
     v.keep_moving()
@@ -131,7 +131,7 @@ pub fn Window.draw(s: Window, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg
 
 /// The material of a pane. One inside a page has the corners of the frame around the window.
 priv fn Window.ground(s: Window, pane: Pane, mut v: ui.View<Msg>) {
-    let r = s.corners
+    let r = s.frame.corners
     if pane is .Side {
         if r > 0.0 {
             v.material("material", .Sidebar, s.glass + 4, ui.CornerRadii { tl: r, bl: r })

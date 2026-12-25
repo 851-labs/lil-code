@@ -18,7 +18,7 @@ fn Section.symbol(s: Section) -> str {
     match s { .General => "gearshape", .Accounts => "person.crop.circle", .Shortcuts => "keyboard" }
 }
 /// AppKit shrinks the keyboard, which is 19 points wide, to the 18 of its image view.
-fn Section.symbol_size(s: Section) -> f32 { if s is .Shortcuts { kit.BODY * 18.0 / 19.0 } else { kit.BODY } }
+priv fn Section.symbol_size(s: Section) -> f32 { if s is .Shortcuts { kit.BODY * 18.0 / 19.0 } else { kit.BODY } }
 
 pub enum Msg {
     List(kit.navigation.Msg)
@@ -96,7 +96,7 @@ pub fn Settings.select(mut s: Settings, to: Section, work: client.workspace.Work
     s.follow(work, now)
 }
 /// Goes back with -1 and forward with 1.
-fn Settings.navigate(mut s: Settings, by: i32, work: client.workspace.Workspace, now: u64) -> Out {
+priv fn Settings.navigate(mut s: Settings, by: i32, work: client.workspace.Workspace, now: u64) -> Out {
     if !s.can_go(by) { return .Nothing }
     s.at = if by < 0 { s.at - 1 } else { s.at + 1 }
     s.follow(work, now)

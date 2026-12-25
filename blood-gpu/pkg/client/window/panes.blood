@@ -3,12 +3,12 @@
 namespace client.window
 
 /// The narrowest conversation, with the sidebar beside it and without.
-const BESIDE: f32 = 478.0
-const ALONE: f32 = 460.0
+priv const BESIDE: f32 = 478.0
+priv const ALONE: f32 = 460.0
 /// The narrowest panes, and the widest sidebar.
-const SIDE_MIN: f32 = 220.0
-const SIDE_MAX: f32 = 390.0
-const INFO_MIN: f32 = 280.0
+priv const SIDE_MIN: f32 = 220.0
+priv const SIDE_MAX: f32 = 390.0
+priv const INFO_MIN: f32 = 280.0
 
 pub struct Panes {
     /// Whether a person wants them. A narrow window can leave the sidebar out all the same.
@@ -24,7 +24,7 @@ pub struct Panes {
     info_grip: kit.panes.Divider = kit.panes.Divider {}
 }
 
-fn rest(left: f32) -> f32 { left + if left == 0.0 { ALONE } else { BESIDE } }
+priv fn rest(left: f32) -> f32 { left + if left == 0.0 { ALONE } else { BESIDE } }
 
 /// The widths in a window `w` wide. A pane that is closed has none.
 fn Panes.sizes(a: Panes, w: f32) -> kit.panes.Widths {
@@ -45,10 +45,10 @@ fn Panes.side_max(a: Panes, w: f32) -> f32 {
 }
 fn Panes.info_max(a: Panes, w: f32) -> f32 { std.num.max<f32>(INFO_MIN, w - rest(a.sizes(w).left)) }
 
-/// Brings the panes to their widths, over time when `now` says when that starts.
-fn Panes.arrange(mut a: Panes, w: f32, now: Option<u64>) {
+/// Brings the panes to their widths, over time when `from` says when that starts.
+fn Panes.arrange(mut a: Panes, w: f32, from: Option<u64>) {
     let to = a.sizes(w)
-    if now is .Some(now) { a.slide.go(to, now) } else { a.slide.put(to) }
+    if from is .Some(now) { a.slide.go(to, now) } else { a.slide.put(to) }
     if to.left > 0.0 { a.open.left = to.left }
     if to.right > 0.0 { a.open.right = to.right }
 }
