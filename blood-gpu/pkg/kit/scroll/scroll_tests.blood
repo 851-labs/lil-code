@@ -5,7 +5,7 @@ namespace kit.scroll.tests
 const MS: u64 = 1_000_000
 
 @derive(Copy, Eq) enum Msg { Tap, Grow }
-@derive(Copy) struct App { taps: u64 = 0, tall: f32 = 2000.0, nested: bool = false, axes: kit.scroll.Axes = .Down, over: f32 = 0.0, cover: bool = false, grows: bool = false, glass: bool = false }
+@derive(Copy) struct App { taps: u64 = 0, tall: f32 = 2000.0, nested: bool = false, axes: kit.scroll.Axes = .Down, over: f32 = 0.0, cover: bool = false, grows: bool = false, glass: bool = false, button: bool = false }
 
 fn draw(a: App, mut v: ui.View<Msg>) {
     v.stack("root", ui.Box { h: .Fill }) { mut v =>
@@ -17,6 +17,7 @@ fn draw(a: App, mut v: ui.View<Msg>) {
                 kit.scroll.area(mut v, "code", kit.palette(true), ui.Box { h: .Fixed(60.0) }, kit.scroll.Spec { axes: .Across }) { mut v => v.spacer("line", .Fixed(900.0), .Fixed(30.0)) }
             }
             if a.glass { v.glass_panel("glass", 7, ui.Box { h: .Fixed(100.0) }, 8.0) { mut v => v.spacer("word", .Fill, .Fixed(100.0)) } }
+            if a.button { kit.glass_button(mut v, "swells", "Show code", kit.GlassButton { id: 7, h: 28.0 }, kit.palette(true), Msg.Tap) }
             v.spacer("tall", if a.axes is .Down { .Fill } else { .Fixed(1000.0) }, .Fixed(a.tall - 200.0))
             v.button("last", "Last", if a.grows { Msg.Grow } else { .Tap })
             v.spacer("end", .Fill, .Fixed(170.0))
@@ -309,6 +310,14 @@ test "glass ends at the bar it scrolls under, with what is on it" {
     // Wholly under the bar it is gone.
     r.pad(100.0, 100.0, 0.0, 0.0 - 70.0, .Changed, .None)
     assert !r.w.slab.shown.surfaces[0].visible
+}
+
+test "a glass button that swells ends there too" {
+    let r = rig(App { over: 52.0, button: true })
+    let word = (r.w.slab.v.decl.find(page().child("swells").child("on").child("touch")) ?? 0).to_u64()
+    assert word > 0
+    r.pad(100.0, 100.0, 0.0, 0.0 - 10.0, .Began, .None)
+    assert r.w.slab.shown.clip[word].y == 52.0
 }
 
 test "a mouse wheel eases and stays with the view it started on" {
