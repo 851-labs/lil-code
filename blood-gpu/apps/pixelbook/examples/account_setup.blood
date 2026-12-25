@@ -1,5 +1,5 @@
 /// The account setup over sample tools: finding them, the browser's sign-in and billing are played.
-namespace pixelbook.account_setup
+namespace pixelbook.examples.account_setup
 
 pub enum Msg {
     Form(client.accounts.SetupMsg)

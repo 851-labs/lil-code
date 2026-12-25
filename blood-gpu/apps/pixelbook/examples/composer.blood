@@ -13,10 +13,10 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Session(pixelbook.session.Msg), Press(bool, kit.composer.Msg) }
+pub enum Msg { Session(pixelbook.examples.session.Msg), Press(bool, kit.composer.Msg) }
 
 /// The last variant has no composer, only the round button in each of its states.
-pub struct State { variant: u64, session: pixelbook.session.State, tips: kit.Tips = kit.Tips {} }
+pub struct State { variant: u64, session: pixelbook.examples.session.State, tips: kit.Tips = kit.Tips {} }
 const ALONE: u64 = 8
 /// Only the simulated client takes files.
 const WITH_FILES: u64 = 9
@@ -66,8 +66,8 @@ fn with_files() -> client.samples.Sample {
 pub fn start(variant: u64) -> State {
     State {
         variant
-        session: pixelbook.session.start(
-            workspace(variant), variant != 3, pixelbook.NATIVE + variant.to_u32() * pixelbook.session.PANES
+        session: pixelbook.examples.session.start(
+            workspace(variant), variant != 3, pixelbook.NATIVE + variant.to_u32() * pixelbook.examples.session.PANES
         )
     }
 }
@@ -85,7 +85,7 @@ pub fn example(s: State) -> pixelbook.Example<Msg> {
         7 => "Type before choosing a harness. These sample accounts never contact a provider."
         _ => ""
     }
-    pixelbook.Example { note: note.clone(), ..pixelbook.session.example<Msg>(s.session) }
+    pixelbook.Example { note: note.clone(), ..pixelbook.examples.session.example<Msg>(s.session) }
 }
 
 const BUTTONS: [(str, kit.composer.Primary, bool); 5] = [
@@ -95,8 +95,8 @@ const BUTTONS: [(str, kit.composer.Primary, bool); 5] = [
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     if s.variant != ALONE {
-        v.scope("session", |move m: pixelbook.session.Msg| -> Msg { .Session(move m) }) { mut v =>
-            pixelbook.session.draw(s.session, p, area, mut v)
+        v.scope("session", |move m: pixelbook.examples.session.Msg| -> Msg { .Session(move m) }) { mut v =>
+            pixelbook.examples.session.draw(s.session, p, area, mut v)
         }
         return
     }
@@ -121,16 +121,16 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
         kit.tip_layer(mut v, s.tips, p) { move m => .Press(false, .Tip(move m)) }
         return
     }
-    v.scope("session", |move m: pixelbook.session.Msg| -> Msg { .Session(move m) }) { mut v =>
-        pixelbook.session.draw_over(s.session, p, mut v)
+    v.scope("session", |move m: pixelbook.examples.session.Msg| -> Msg { .Session(move m) }) { mut v =>
+        pixelbook.examples.session.draw_over(s.session, p, mut v)
     }
 }
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     match move m {
         .Session(m) => {
-            let out = c.scope(|move m: pixelbook.session.Msg| -> Msg { .Session(move m) }) { mut c =>
-                pixelbook.session.on(mut s.session, move m, mut c, mut host)
+            let out = c.scope(|move m: pixelbook.examples.session.Msg| -> Msg { .Session(move m) }) { mut c =>
+                pixelbook.examples.session.on(mut s.session, move m, mut c, mut host)
             }
             if out is .Accounts { host.show_settings(.Accounts) }
         }

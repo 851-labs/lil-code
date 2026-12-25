@@ -1,6 +1,6 @@
 /// A composer on a workspace of its own, with the project bar over it and, while a turn runs, waits or has
 /// failed, the end of that turn.
-namespace pixelbook.session
+namespace pixelbook.examples.session
 
 /// `Settled` comes when the settings window changed the workspace.
 pub enum Msg { Compose(client.composer.Msg), Foot(kit.transcript.Msg), Driver(client.samples.Msg), Settled }

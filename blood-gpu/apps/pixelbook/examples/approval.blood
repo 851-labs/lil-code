@@ -11,10 +11,10 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Turn(pixelbook.turn.Msg), Talk(client.transcript.Msg) }
+pub enum Msg { Turn(pixelbook.examples.turn.Msg), Talk(client.transcript.Msg) }
 
 /// `Asks` opens a sheet over the window.
-pub enum State { Turn(pixelbook.turn.State), Asks(client.transcript.State) }
+pub enum State { Turn(pixelbook.examples.turn.State), Asks(client.transcript.State) }
 
 pub fn start(variant: u64) -> State {
     let request = model.samples.sample_review()
@@ -32,20 +32,20 @@ pub fn start(variant: u64) -> State {
             folder: "~/Worktrees/miso/Tests/Workspace/Inspector/Review/Fixtures/Conversation/Examples"
         }
     }
-    .Turn(pixelbook.turn.start(.Waiting(request), pixelbook.turn.THIS_MAC, variant != 1))
+    .Turn(pixelbook.examples.turn.start(.Waiting(request), pixelbook.examples.turn.THIS_MAC, variant != 1))
 }
 
 pub fn example(s: State) -> pixelbook.Example<Msg> {
     match s {
-        .Turn(turn) => pixelbook.turn.example<Msg>(turn)
+        .Turn(turn) => pixelbook.examples.turn.example<Msg>(turn)
         .Asks(_) => pixelbook.Example { min_w: 300.0, max_w: 730.0, resettable: true }
     }
 }
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     match s {
-        .Turn(turn) => v.scope("turn", |move m: pixelbook.turn.Msg| -> Msg { .Turn(move m) }) { mut v =>
-            pixelbook.turn.draw(turn, p, area, mut v)
+        .Turn(turn) => v.scope("turn", |move m: pixelbook.examples.turn.Msg| -> Msg { .Turn(move m) }) { mut v =>
+            pixelbook.examples.turn.draw(turn, p, area, mut v)
         }
         .Asks(talk) => v.scope("talk", |move m: client.transcript.Msg| -> Msg { .Talk(move m) }) { mut v =>
             talk.draw_card(p, mut v, area.w)
@@ -56,8 +56,8 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
 /// The tooltips and the open sheet, over the whole window.
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     match s {
-        .Turn(turn) => v.scope("turn", |move m: pixelbook.turn.Msg| -> Msg { .Turn(move m) }) { mut v =>
-            pixelbook.turn.draw_over(turn, p, mut v)
+        .Turn(turn) => v.scope("turn", |move m: pixelbook.examples.turn.Msg| -> Msg { .Turn(move m) }) { mut v =>
+            pixelbook.examples.turn.draw_over(turn, p, mut v)
         }
         .Asks(talk) => v.scope("talk", |move m: client.transcript.Msg| -> Msg { .Talk(move m) }) { mut v =>
             talk.draw_over(p, mut v, .None)
@@ -70,8 +70,8 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
     s = match move was {
         .Turn(turn) => {
             if move m is .Turn(m) {
-                c.scope(|move m: pixelbook.turn.Msg| -> Msg { .Turn(move m) }) { mut c =>
-                    pixelbook.turn.on(mut turn, move m, "Approved once", "Declined", mut c, mut host)
+                c.scope(|move m: pixelbook.examples.turn.Msg| -> Msg { .Turn(move m) }) { mut c =>
+                    pixelbook.examples.turn.on(mut turn, move m, "Approved once", "Declined", mut c, mut host)
                 }
             }
             .Turn(move turn)

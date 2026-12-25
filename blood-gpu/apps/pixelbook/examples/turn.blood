@@ -1,6 +1,6 @@
 /// The live end of a turn, which Approval, Failure and Working Indicator show in different phases. A
 /// decision puts a line of its result in its place, as in the conversation.
-namespace pixelbook.turn
+namespace pixelbook.examples.turn
 
 pub enum Msg { Foot(kit.transcript.Msg) }
 
