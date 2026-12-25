@@ -125,6 +125,16 @@ test "a click opens the menu beside the button and types into its search" {
     assert d.s.log == ["/b"] && d.s.selected == "b" && !d.s.box.is_open()
 }
 
+test "a screen reader hears a menu's rows once, with their place" {
+    let d = desk()
+    d.open()
+    let said = [d.w.a11y.speak(id) for id in d.w.slab.v.decl.id]
+    let rows = [s.clone() for s in said if s.contains(" of 3")]
+    assert rows.len() == 3 && rows.all { r => r.contains(", button") }
+    assert !said.any { s => s == "Main, text" || s == "Release, text" || s == "Café, text" }
+    assert said.any { s => s == "Branches, heading" }
+}
+
 test "the arrow keys go round and Escape gives the keyboard back" {
     let d = desk()
     d.click(60.0, 145.0)

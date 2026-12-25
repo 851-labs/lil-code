@@ -62,3 +62,9 @@ pub fn place_text<Msg>(
         if heading > 0 { v.describe_heading(heading) }
     }
 }
+/// The same for words that a control's name already says. VoiceOver doesn't hear them twice.
+pub fn place_named_text<Msg>(mut v: ui.View<Msg>, key: str, text: str, r: ui.Rect, font: ui.Font, color: ui.Color) {
+    if r.w < 1.0 || text == "" { return }
+    place_text(mut v, key, text, r, font, color)
+    v.decorative()
+}

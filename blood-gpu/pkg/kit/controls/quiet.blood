@@ -79,4 +79,6 @@ pub fn QuietLabel.draw<Msg>(
     place(mut v, "title", ui.Rect.new(l.title_at(), h / 2.0 - 8.0, l.room(w) + 2.0, 16.0)) { mut v =>
         v.text_box("t", title, .Fill, .Fixed(16.0), words)
     }
+    // The button's name or value says it.
+    v.decorative()
 }

@@ -136,7 +136,7 @@ pub fn combo_button<Msg>(
         }
         x += sw + 2.0
     }
-    place_text(
+    place_named_text(
         mut v, "title", face.title,
         ui.Rect.new(x, COMBO_H / 2.0 - 8.0, std.num.max<f32>(w - x - 12.0, 0.0) + 1.0, 16.0), Text.Body.font(), ink
     )

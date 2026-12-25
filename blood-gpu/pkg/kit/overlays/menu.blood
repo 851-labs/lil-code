@@ -147,12 +147,12 @@ fn menu_face<Msg>(mut v: ui.View<Msg>, r: MenuRow, w: f32, lit: bool, p: Palette
         let text = v.measure_text(r.detail, small)
         let dw = std.num.min<f32>(std.f32.ceil(text) + CELL * 2.0, (end - start) * 0.55)
         let shown = std.num.min<f32>(text, dw - CELL * 2.0)
-        place_text(mut v, "detail", r.detail, ui.Rect.new(end - CELL - shown, top, shown, 13.0), small, quiet)
+        place_named_text(mut v, "detail", r.detail, ui.Rect.new(end - CELL - shown, top, shown, 13.0), small, quiet)
         end -= dw + 7.0
     }
     let room = std.num.max<f32>(end - start - CELL * 2.0, 0.0)
     let title = shorten(mut v, r.title, font, room, if r.middle { .Middle } else { .End })
-    place_text(mut v, "title", title, ui.Rect.new(start + CELL, top, room, 16.0), font, ink)
+    place_named_text(mut v, "title", title, ui.Rect.new(start + CELL, top, room, 16.0), font, ink)
 }
 
 /// `at` moved by `by` in a list of `n` that goes round.
