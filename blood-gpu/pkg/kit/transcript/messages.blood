@@ -64,6 +64,7 @@ pub enum Msg {
     Settled(u64)
     Speak(u64)
     More(u64)
+    Tip(kit.TipMsg)
 }
 
 /// What the app has to do itself.

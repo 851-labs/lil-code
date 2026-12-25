@@ -2,12 +2,13 @@
 namespace kit.transcript
 
 /// The lines of `t` that come out taller: all of them in a heading's font, or those with code in them.
-/// The last line of a text is not one of them.
+/// The last line of a text is not one of them, nor is one that another script made taller already.
 fn taller_lines(t: ui.RichText, piece: Piece, heading: bool, ends: bool) -> u64 {
     let n = t.lines.len()
     let out: u64 = 0
     for l in 0..std.num.min(64, if ends { n - 1 } else { n }) {
         let line = t.lines[l]
+        if !t.extra.is_empty() && t.extra[l * 2 + 2] - t.extra[l * 2] > line_height(piece.spans[0].font.size_pt) + 0.01 { continue }
         let on = heading
         for r in line.first.to_u64()..line.last.to_u64() { if piece.spans[t.runs[r].span.to_u64()].mark & MARK_CHIP != 0 { on = true } }
         if on { out |= 1u64 << l }
@@ -21,6 +22,7 @@ fn text_for<Msg>(mut v: ui.View<Msg>, doc: Doc, key: u64, piece: u64, width: f32
     let k = mix(mix(key, p.hash), width.to_bits().to_u64())
     if v.take_rich(k) is .Some(t) { return (k, move t) }
     let t = v.wrap_rich(doc.piece_text(p), p.spans, width)
+    even_out(mut t, doc.piece_text(p), p.spans)
     (k, move t)
 }
 
@@ -94,7 +96,7 @@ fn lay_code<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, doc: Doc, i: u
     let body = Body { block: i, piece: b.first, key: k, x: x + 20.0, y: y + 48.0, w: room, slide, clip: true, pitch: CODE_LINE, baseline: code_baseline(), lines, text: move t }
     let h = body.height() + 62.0
     // Wrapping opens the panel. While the answer is written, the whole row opens instead.
-    let sprung = if !s.rows[shown.row].is_fresh(v.now_ns) && (wrapped || most > 0.0) { v.spring("code$key", h, ui.motion.REFLOW) } else { h }
+    let sprung = if !s.still && !s.rows[shown.row].is_fresh(v.now_ns) && (wrapped || most > 0.0) { v.spring("code$key", h, ui.motion.REFLOW) } else { h }
     if (sprung - h).abs() > 0.1 { shown.busy = true }
     shown.panels.push(Panel { block: i, body: shown.bodies.len(), y, h: sprung, key, wrapped, most })
     shown.bodies.push(move body)

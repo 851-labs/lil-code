@@ -6,6 +6,7 @@ namespace kit.transcript
 fn icon_button(mut v: ui.View<Msg>, g: Ground, key: str, label: str, symbol: str, x: f32, y: f32, size: f32, tint: ui.Color, menu: bool, move msg: Msg) {
     let at = open_at(mut v, key, x, y)
     kit.icon_button(mut v, "button", label, symbol, kit.IconButton { role: .Ghost, side: size, corner: 7.0, menu }, kit.Palette { label: tint, ..g.p }, move msg)
+    kit.tip(mut v, "button", g.tips, label) { move m => .Tip(move m) }
     v.end(move at)
 }
 
@@ -17,6 +18,13 @@ fn draw_panel(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, shown: Shown
     let group = v.open_stack("panel${panel.block}", ui.Box { w: .Fill, h: .Fill })
     let name = ui.Font.sized(kit.BODY, ui.FACE_MEDIUM)
     put_text(mut v, shorten_middle(mut v, title, name, w - 136.0), x + 50.0, top + 28.0, w - 136.0, name, Ink.Label.color(g.p))
+    if title != "" {
+        let over = open_at(mut v, "title", x + 48.0, top + 15.0)
+        v.stack("name", ui.Box { w: .Fixed(w - 132.0), h: .Fixed(20.0) }) { mut v => }
+        v.on_input { move _ => .Pass }
+        tip(mut v, g, "name", title)
+        v.end(move over)
+    }
     symbol_at(mut v, "icon", "chevron.left.forwardslash.chevron.right", x + 20.0, top + 15.0, 18.0, kit.BODY, g.p.tone(0.85))
     icon_button(mut v, g, "wrap", if panel.wrapped { "Scroll long lines" } else { "Wrap lines" }, "arrow.turn.down.left", x + w - 76.0, top + 10.0, 28.0, if panel.wrapped { g.p.accent } else { g.p.tone(0.85) }, false, .Wrap { code: panel.key, from: plan.anchor() })
     let done = s.copied == panel.key

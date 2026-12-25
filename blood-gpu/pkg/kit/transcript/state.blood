@@ -60,6 +60,9 @@ pub struct State {
     slid: Map<u64, f32> = Map.new()
     /// The button that just copied something.
     copied: u64 = 0
+    /// Folds and wraps at once, on a page that has no motion of its own.
+    still: bool = false
+    tips: kit.Tips = kit.Tips {}
     /// Where the pointer took the scroll thumb, from its top, and where it has pulled it, 0 to 1.
     grab: Option<(f32, f32)> = .None
     nothing: Doc = Doc {}
@@ -258,6 +261,7 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
             m.item("Copy as Markdown", .CopyAnswer(row))
             cmds.pull_down(move m)
         }
+        .Tip(m) => s.tips.on(move m, mut cmds) { move m => .Tip(move m) }
     }
     .None
 }

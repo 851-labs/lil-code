@@ -11,6 +11,13 @@ namespace kit.transcript
 /// A reply in Markdown, without the space the transcript keeps above its first row.
 pub fn State.reply_alone(markdown: str) -> State { State.row_alone(Row.reply(markdown)) }
 
+/// Text of a message as it is, without reading any Markdown in it.
+pub fn State.plain_alone(value: str) -> State {
+    let row = Row.reply(value)
+    row.doc = .Some(Doc.plain(value))
+    State.row_alone(move row)
+}
+
 /// `source` in the code font, colored for `language`. Long lines wrap.
 pub fn State.code_alone(source: str, language: str) -> State {
     let row = Row { shape: .Reply, source: source.clone(), ..Row.reply("") }
@@ -20,7 +27,7 @@ pub fn State.code_alone(source: str, language: str) -> State {
 
 /// Any one row, such as a card or a quiet line.
 pub fn State.row_alone(move row: Row) -> State {
-    let s = State { top: 0.0 - TOP }
+    let s = State { top: 0.0 - TOP, still: true }
     row.prepare(s.assets)
     s.push(move row)
     move s
@@ -44,7 +51,7 @@ pub fn State.height_alone(s: State, mut v: ui.View<Msg>, w: f32) -> f32 {
     row.give_back(mut v)
     h
 }
-priv fn State.is_code(s: State) -> bool { if s.rows[0].doc is .Some(d) { d.blocks.len() == 1 && d.blocks[0].kind is .Detail } else { false } }
+priv fn State.is_code(s: State) -> bool { if s.rows[0].shape is .Reply && s.rows[0].doc is .Some(d) { d.blocks.len() == 1 && d.blocks[0].kind is .Detail } else { false } }
 priv fn State.tall_alone(s: State, row: Shown) -> f32 { if s.is_code() { row.h - INSET * 3.0 } else { row.h } }
 
 /// Draws the text `w` wide at the top left of the open stack and answers how tall it is. `name` is what
@@ -56,7 +63,7 @@ pub fn State.draw_alone(s: State, p: kit.Palette, mut v: ui.View<Msg>, name: str
     if s.is_code() { for b in 0..row.bodies.len() { row.bodies[b].y = 0.0 } }
     let plan = Plan { f: Frame { w, h: 1.0e6, x: 0.0, column: w }, up: 0.0, down: 0.0, rest_up: 0.0, rest_down: 0.0 }
     plan.rows.push(move row)
-    let g = Ground { p, selection: live_selection(plan, mut v, s, h), now: v.now_ns, full: v.springs.pref is .Full, select: p.selected_text(s.focused) }
+    let g = Ground { p, selection: live_selection(plan, mut v, s, h), now: v.now_ns, full: v.springs.pref is .Full, select: p.selected_text(s.focused), tips: s.tips.clone() }
     v.stack("alone", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
         if name != "" { v.describe_name(name) }
         draw_row(mut v, g, s, plan, plan.rows[0])

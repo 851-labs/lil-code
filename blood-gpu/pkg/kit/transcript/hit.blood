@@ -20,9 +20,7 @@ fn Plan.nearest(plan: Plan, x: f32, y: f32) -> Option<(u64, u64, u64)> {
             let d = dy * 1000.0 + dx
             if d < score {
                 score = d
-                let line = std.num.clamp((y - top) / b.pitch, 0.0, (b.lines - 1).to_f32()).to_u64()
-                while line > 0 && y - top < b.top(line) { line -= 1 }
-                best = .Some((r, i, line))
+                best = .Some((r, i, b.line_at(y - top)))
             }
         }
     }
@@ -43,8 +41,8 @@ fn Plan.hit<Msg>(plan: Plan, mut v: ui.View<Msg>, s: State, x: f32, y: f32) -> O
     let left = plan.f.x + b.x - b.slide + b.inset(l)
     let value = doc.piece_text(piece)
     let at = v.rich_offset(b.text, value, piece.spans, line, x - left)
-    let top = shown.y + shown.gap + b.y + b.top(l)
-    let inside = y >= top && y < top + b.pitch + b.more && x >= left - 2.0 && x <= left + line.w + 2.0
+    let top = shown.y + shown.gap + b.y + b.line_top(l)
+    let inside = y >= top && y < top + b.line_tall(l) && x >= left - 2.0 && x <= left + line.w + 2.0
     let over: Hover = if inside { .Text } else { .Nothing }
     if inside {
         for run in line.first.to_u64()..line.last.to_u64() {

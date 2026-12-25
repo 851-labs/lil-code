@@ -9,6 +9,7 @@ struct Ground {
     now: u64
     full: bool
     paint: Option<fn(mut ui.View<Msg>, str, f32, f32) -> ()> = .None
+    tips: kit.Tips = kit.Tips {}
 }
 
 /// Where a run has to sit so that its baseline lands on `base`.
@@ -35,14 +36,13 @@ fn paint_body<Msg>(mut v: ui.View<Msg>, g: Ground, s: State, row: Row, index: u6
     let piece = doc.pieces[b.piece]
     let value = doc.piece_text(piece)
     let picked = chosen(g, index, piece)
-    let from: u64 = if low > y { ((low - y) / (b.pitch + b.more)).to_u64() } else { 0 }
+    let from = b.line_at(low - y)
     for l in from..b.lines {
-        let top = y + b.top(l)
-        if top + b.pitch + b.more < low { continue }
+        let top = y + b.line_top(l)
         if top > high { return }
         let line = b.text.lines[l]
         // A line that is only half out from under an edge is half there.
-        let seen = std.num.clamp((b.until - b.y - b.top(l)) / b.pitch, 0.0, 1.0)
+        let seen = std.num.clamp((b.until - b.y - b.line_top(l)) / b.line_tall(l), 0.0, 1.0)
         let left = x + b.inset(l)
         if picked is .Some((start, end)) { paint_selection(mut v, g, b, value, piece, line, l, start, end, left, x, top) }
         for r in line.first.to_u64()..line.last.to_u64() {
@@ -59,7 +59,7 @@ priv fn paint_selection<Msg>(mut v: ui.View<Msg>, g: Ground, b: Body, value: str
     // A selection that goes on reaches the edge, as it does in a text view.
     let on = end > line.end && (l + 1 < b.lines || end > piece.end - piece.start) && b.align == 0.0
     let z = if on { std.f32.max(edge + b.w, left + line.w) } else if end >= line.end { left + line.w } else { left + v.rich_x(b.text, value, piece.spans, line, end) }
-    if z > a { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(a, top, z - a, b.top(l + 1) - b.top(l)), fill: g.select }) }
+    if z > a { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(a, top, z - a, b.line_tall(l)), fill: g.select }) }
 }
 
 priv fn paint_run<Msg>(mut v: ui.View<Msg>, g: Ground, s: State, row: Row, index: u64, b: Body, value: str, piece: Piece, line: ui.RichLine, run: ui.RichRun, span: ui.RichSpan, left: f32, base: f32, exact: f32, picked: Option<(u32, u32)>, seen: f32) {

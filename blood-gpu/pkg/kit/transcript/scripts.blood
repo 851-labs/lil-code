@@ -1,0 +1,85 @@
+/// Lines that hold other scripts. AppKit borrows a font for them, and a borrowed font can make its
+/// line taller and sit higher or lower in it than San Francisco does.
+namespace kit.transcript
+
+/// What AppKit knows of a font, per point of size. `mark` is a quarter of its capitals and small letters.
+@derive(Copy, Eq) struct Metrics { ascent: f32, descent: f32, mark: f32 }
+const PLAIN: Metrics = Metrics { ascent: ASCENT, descent: DESCENT, mark: (CAP + X_HEIGHT) / 4.0 }
+const HEBREW: Metrics = Metrics { ascent: 0.952_148_4, descent: 0.241_210_94, mark: (CAP + X_HEIGHT) / 4.0 }
+const ARABIC: Metrics = Metrics { ascent: 1.000_976_6, descent: 0.241_210_94, mark: 0.280_395_5 }
+const DEVANAGARI: Metrics = Metrics { ascent: 1.083_002_2, descent: 0.451_000_9, mark: 0.29 }
+const THAI: Metrics = Metrics { ascent: 1.081_634_5, descent: 0.228_118_9, mark: 0.325_781_25 }
+const HAN: Metrics = Metrics { ascent: ASCENT, descent: DESCENT, mark: 0.355_058_37 }
+const KANA: Metrics = Metrics { ascent: ASCENT, descent: DESCENT, mark: 0.318_953_7 }
+const HANGUL: Metrics = Metrics { ascent: 0.860_001_74, descent: 0.140_000_28, mark: 0.300_5 }
+const EMOJI: Metrics = Metrics { ascent: 0.966_247_6, descent: 0.211_242_67, mark: 0.445_312_5 }
+
+/// The font that draws `c`, or nothing when San Francisco does.
+priv fn borrowed(c: u32) -> Option<Metrics> {
+    if c < 0x0590 { return .None }
+    if c < 0x0600 { return .Some(HEBREW) }
+    if c < 0x0780 { return .Some(ARABIC) }
+    if c >= 0x0900 && c < 0x0980 { return .Some(DEVANAGARI) }
+    if c >= 0x0E00 && c < 0x0E80 { return .Some(THAI) }
+    if c >= 0x3000 && c < 0x3100 { return .Some(KANA) }
+    if c >= 0x3400 && c < 0xA000 || c >= 0xF900 && c < 0xFB00 { return .Some(HAN) }
+    if c >= 0xAC00 && c < 0xD7B0 { return .Some(HANGUL) }
+    if c >= 0x1F000 && c < 0x20000 || c == 0x2B50 { return .Some(EMOJI) }
+    .None
+}
+
+/// Notes in `t` where each line starts and has its baseline, when they aren't all alike.
+fn even_out(mut t: ui.RichText, value: str, spans: [ui.RichSpan]) {
+    if spans.len == 0 || spans[0].font.face == ui.FACE_MONO { return }
+    let bytes: [u8] = value
+    let other = false
+    for b in bytes { if b >= 0xD6 { other = true; break } }
+    if !other { return }
+    let size = spans[0].font.size_pt
+    let n = t.lines.len()
+    let top: f32 = 0.0
+    let plain = true
+    for l in 0..n {
+        let from = t.lines[l].start.to_u64()
+        let first: Option<Metrics> = .None
+        let ascent: f32 = 0.0
+        let descent: f32 = 0.0
+        let lent = false
+        for c in value[from..t.lines[l].end.to_u64()].chars() {
+            let m = match borrowed(c) { .Some(m) => { lent = true; m }, .None => PLAIN }
+            if first is .None { first = .Some(m) }
+            ascent = std.f32.max(ascent, std.f32.round(m.ascent * size))
+            descent = std.f32.max(descent, std.f32.round(m.descent * size))
+        }
+        let m = first.unwrap_or(PLAIN)
+        let own = (m.ascent + m.descent) * size + LEADING
+        // The space between lines counts towards a line that another follows.
+        let tall = if lent && l + 1 < n { std.f32.max(own, ascent + descent + LEADING) } else { own }
+        if lent { plain = false }
+        t.extra.push(top)
+        t.extra.push(tall / 2.0 + m.mark * size)
+        top += tall
+    }
+    t.extra.push(top)
+    if plain { t.extra.clear() }
+}
+
+/// Where line `l` starts, below the body's top. The line after the last one starts where it ends.
+fn Body.line_top(b: Body, l: u64) -> f32 {
+    let before = if l >= 64 { b.tall } else { b.tall & ((1u64 << l) - 1) }
+    before.popcount().to_f32() * b.more + if b.text.extra.is_empty() { l.to_f32() * b.pitch } else { b.text.extra[l * 2] }
+}
+fn Body.line_tall(b: Body, l: u64) -> f32 { b.line_top(l + 1) - b.line_top(l) }
+/// Where the baseline of line `l` is, below that line's top.
+fn Body.line_base(b: Body, l: u64) -> f32 {
+    let more = if l < 64 && (b.tall >> l) & 1 == 1 { b.more / 2.0 } else { 0.0 }
+    more + if b.text.extra.is_empty() { b.baseline } else { b.text.extra[l * 2 + 1] }
+}
+/// The line at `y` below the body's top, or the nearest one.
+fn Body.line_at(b: Body, y: f32) -> u64 {
+    if b.lines == 0 || y <= 0.0 { return 0 }
+    // Without other scripts no line is shorter than the usual one.
+    let l = if b.text.extra.is_empty() { std.num.min((y / b.pitch).to_u64(), b.lines - 1) } else { b.lines - 1 }
+    while l > 0 && b.line_top(l) > y { l -= 1 }
+    l
+}

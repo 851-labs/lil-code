@@ -65,6 +65,7 @@ fn draw_strip(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, row: u64, in
         v.describe_role(.Button)
         v.describe_name("${p.name}, ${i + 1} of $n${if here_it_is { "" } else { ", preview unavailable" }}")
         if here_it_is { v.on_click(.Look { row, line: index, picture: i }) } else { v.describe(ui.DISABLED, "") }
+        tip(mut v, g, "tile", if here_it_is { p.name.clone() } else { "${p.name}, preview unavailable" })
         for (move_key, to) in [(ui.KeyIn.Left, if i > 0 { i - 1 } else { i }), (ui.KeyIn.Right, std.num.min(i + 1, n - 1)), (ui.KeyIn.Home, 0), (ui.KeyIn.End, n - 1)] {
             // Bring the one that gets the keyboard into view.
             let x = if left[to] < slide { left[to] } else if left[to + 1] - TILE_GAP > slide + room { left[to + 1] - TILE_GAP - room } else { slide }

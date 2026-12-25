@@ -18,7 +18,7 @@ pub fn State.draw_with(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h:
     let chosen: Option<(Pos, Pos)> = live_selection(plan, mut v, s, h)
     let g = Ground {
         p, selection: chosen, now: v.now_ns, full: v.springs.pref is .Full
-        select: p.selected_text(s.focused), paint
+        select: p.selected_text(s.focused), paint, tips: s.tips.clone()
     }
     let first = plan.rows.len()
     v.stack("transcript", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { clip_children: true, opacity: s.arrival(mut v) }) }) { mut v =>
@@ -50,6 +50,14 @@ priv fn State.arrival(s: State, mut v: ui.View<Msg>) -> f32 {
     if s.came == 0 || !(v.springs.pref is .Full) || v.now_ns >= s.came + ARRIVAL { return 1.0 }
     v.keep_moving()
     0.3 + 0.7 * (v.now_ns.saturating_sub(s.came)).to_f32() / ARRIVAL.to_f32()
+}
+
+/// Draws the tooltip that is due. Call it at the end of the window's root, where nothing cuts it off.
+pub fn State.draw_tips(s: State, p: kit.Palette, mut v: ui.View<Msg>) { kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) } }
+
+/// Gives the control `key` of the open container a tooltip.
+fn tip(mut v: ui.View<Msg>, g: Ground, key: str, words: str) {
+    if words != "" { let id = v.scope_id().child(key); kit.tip_for(mut v, id, g.tips, words) { move m => .Tip(move m) } }
 }
 
 /// While a drag goes on, its end is wherever the pointer is now, also when the page moves under it.
@@ -128,7 +136,7 @@ fn draw_links(mut v: ui.View<Msg>, g: Ground, row: u64, doc: Doc, index: u64, b:
     let seen: u32 = std.u32.MAX
     for l in 0..b.lines {
         let line = b.text.lines[l]
-        let top = y + b.top(l)
+        let top = y + b.line_top(l)
         let r = line.first.to_u64()
         while r < line.last.to_u64() {
             let first = b.text.runs[r]
@@ -138,14 +146,15 @@ fn draw_links(mut v: ui.View<Msg>, g: Ground, row: u64, doc: Doc, index: u64, b:
             while r < line.last.to_u64() && link_of(piece.spans[b.text.runs[r].span.to_u64()].mark) == .Some(link) { end = b.text.runs[r].x + b.text.runs[r].w; r += 1 }
             if link == seen { continue }
             seen = link
-            if top + b.pitch < low || top > high { continue }
+            if top + b.line_tall(l) < low || top > high { continue }
             let at = open_at(mut v, "link$index-$link", x + b.inset(l) + first.x, top)
             if doc.links[link.to_u64()].starts_with("asset:") {
-                symbol_at(mut v, "icon", "photo", 0.0, b.base(l) - b.top(l) - 11.0, 12.0, kit.BODY, g.p.link)
+                symbol_at(mut v, "icon", "photo", 0.0, b.base(l) - b.line_top(l) - 11.0, 12.0, kit.BODY, g.p.link)
             }
-            unseen_button(mut v, link_words(doc, piece, link), end - first.x, b.pitch, .Follow { row, link })
+            unseen_button(mut v, link_words(doc, piece, link), end - first.x, b.line_tall(l), .Follow { row, link })
             v.describe_role(.Link)
             v.describe_name(link_words(doc, piece, link))
+            tip(mut v, g, "button", doc.links[link.to_u64()])
             v.end(move at)
         }
     }

@@ -104,23 +104,25 @@ priv fn draw_head(mut v: ui.View<Msg>, g: Ground, plan: Plan, row: u64, line: Li
     }
     if !line.symbol.is_empty() { symbol_at(mut v, "icon", line.symbol, -1.0, spot.h / 2.0 - 8.0, 16.0, kit.BODY, ink) }
     if has {
-        draw_chevron(mut v, g, spot.open, lit || line.symbol.is_empty(), std.f32.min(w - 13.0, end + 7.5), spot.h / 2.0 - 6.0)
+        draw_chevron(mut v, g, spot.open, lit || line.symbol.is_empty(), false, std.f32.min(w - 13.0, end + 7.5), spot.h / 2.0 - 6.0)
         name_it(mut v, line.title)
     }
     v.end(move head)
     v.describe(if has && line.open { ui.EXPANDED } else { 0 }, if has { "" } else { line.title[0..] })
     if has { v.on_click(.Toggle { row, line: spot.line, from: plan.anchor() }) }
+    if has { tip(mut v, g, "head", line.title) }
     if link && end > start {
         // The name opens the file. The rest of the line folds.
         let over = open_at(mut v, "file", start, 0.0)
         unseen_button(mut v, "Open ${file_name(line.file)}", end - start, spot.h, .File { row, line: spot.line })
         v.describe_role(.Link)
+        tip(mut v, g, "button", line.file)
         v.end(move over)
     }
     v.end(move at)
 }
 /// The arrow turns as its section opens. With a symbol in front it waits for the pointer.
-priv fn draw_chevron(mut v: ui.View<Msg>, g: Ground, open: f32, always: bool, x: f32, y: f32) {
+priv fn draw_chevron(mut v: ui.View<Msg>, g: Ground, open: f32, always: bool, leads: bool, x: f32, y: f32) {
     let rest: f32 = if always { 1.0 } else { std.num.clamp(open * 3.0, 0.0, 1.0) }
     let at = open_at(mut v, "chevron", x, y)
     let style = v.style(ui.Style { opacity: rest, hover_opacity: .Some(1.0), inherit_hover: true })
@@ -128,10 +130,12 @@ priv fn draw_chevron(mut v: ui.View<Msg>, g: Ground, open: f32, always: bool, x:
     v.canvas_static_styled("arrow", ui.Size { w: 12.0, h: 12.0 }, style) { mut c =>
         let middle = ui.canvas.Pt.new(6.0, 6.0)
         let turn = open * ui.motion.TAU / 4.0
-        let a = ui.canvas.Pt.new(4.4, 2.4).rotate(middle, turn)
-        let tip = ui.canvas.Pt.new(8.0, 6.0).rotate(middle, turn)
-        let z = ui.canvas.Pt.new(4.4, 9.6).rotate(middle, turn)
-        let pen = ui.canvas.StrokeStyle { width: 1.2, ink, caps: ui.CAP_ROUND }
+        // The arrow in front of a title is larger, and sits lower the further it is open.
+        let (reach, half, tip_x, down, width): (f32, f32, f32, f32, f32) = if leads { (4.5, 4.85, 7.85, 0.5 + open * 0.5, 1.25) } else { (3.6, 3.6, 8.0, 0.0, 1.2) }
+        let a = ui.canvas.Pt.new(tip_x - reach, 6.0 - half).rotate(middle, turn).translate(0.0, down)
+        let tip = ui.canvas.Pt.new(tip_x, 6.0).rotate(middle, turn).translate(0.0, down)
+        let z = ui.canvas.Pt.new(tip_x - reach, 6.0 + half).rotate(middle, turn).translate(0.0, down)
+        let pen = ui.canvas.StrokeStyle { width, ink, caps: ui.CAP_ROUND }
         c.line(a, tip, pen)
         c.line(tip, z, pen)
     }
@@ -140,7 +144,7 @@ priv fn draw_chevron(mut v: ui.View<Msg>, g: Ground, open: f32, always: bool, x:
 }
 fn file_name(path: str) -> str { let parts = path.split("/"); parts[parts.len() - 1].clone() }
 
-/// A line of activity: its arrow in front of a title in the color of labels.
+/// A line of activity: its arrow in front of a title, in the color of a button without a border.
 priv fn draw_leading(mut v: ui.View<Msg>, g: Ground, plan: Plan, row: u64, line: Line, spot: Spot, x: f32, y: f32) {
     let font = plain_font()
     let has = line.end > spot.line + 1
@@ -150,11 +154,15 @@ priv fn draw_leading(mut v: ui.View<Msg>, g: Ground, plan: Plan, row: u64, line:
     let title = shortened(mut v, line.title, font, room)
     let shown_w = v.measure_text(title, font)
     let at = open_at(mut v, "line${spot.line}", x, y)
-    let head = v.open_stack("head", ui.Box { w: .Fixed(shown_w + 22.0), h: .Fixed(spot.h) })
-    put_text(mut v, title, text_x, row_baseline(spot.h), shown_w, font, g.p.label)
-    if has { draw_chevron(mut v, g, spot.open, true, spot.open, spot.h / 2.0 - 6.0); name_it(mut v, "${if line.open { "Collapse" } else { "Expand" }} ${line.title}") }
+    let me = v.scope_id().child("head")
+    let head = v.open_stack("head", ui.Box { w: .Fixed(shown_w + 22.0), h: .Fixed(spot.h), style: v.style(ui.Style { radius: 5.0, focus_for: me }) })
+    put_text(mut v, title, text_x, row_baseline(spot.h), shown_w, font, g.p.tone(if g.p.dark { 0.8 } else { 0.75 }))
+    if has { draw_chevron(mut v, g, spot.open, true, true, spot.open, spot.h / 2.0 - 6.0); name_it(mut v, "${if line.open { "Collapse" } else { "Expand" }} ${line.title}") }
     v.end(move head)
     v.describe(if has && line.open { ui.EXPANDED } else { 0 }, if has { "" } else { line.title[0..] })
-    if has { v.on_click(.Toggle { row, line: spot.line, from: plan.anchor() }) }
+    if has {
+        v.on_click(.Toggle { row, line: spot.line, from: plan.anchor() })
+        tip(mut v, g, "head", if line.open { "Hide activity details" } else { "Show activity details" })
+    }
     v.end(move at)
 }
