@@ -1,6 +1,6 @@
 /// The artwork of the welcome window: a prism opens, a glass slash turns in it, and on "Get Started" it becomes a
 /// caret. `hero.metal` draws it, `hero_motion.blood` keeps the time.
-namespace client
+namespace client.setup
 
 /// The film of one welcome window. It shows its last picture until `play`.
 @derive(Copy, Eq) pub struct Hero { motion: HeroMotion = HeroMotion {}, played: bool = false }

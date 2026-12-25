@@ -108,7 +108,7 @@ test "Drafts stay with their conversations, and Back finds the way" {
 }
 
 test "Sample folders keep their IDs, and permissions never move with a draft" {
-    let b = Bench.of(Workspace.example(WorkspaceStart { input: model.Input { text: "A question" } }))
+    let b = Bench.of(Workspace.example(Start { input: model.Input { text: "A question" } }))
     b.perform(.AddProject)
     assert b.w.app.state.project_id == "work" && b.w.app.draft().text == "A question"
     b.perform(.Access(.Ask))
@@ -129,7 +129,7 @@ test "Sample folders keep their IDs, and permissions never move with a draft" {
 }
 
 test "A sample message asks once, and only for the turn that allowed it" {
-    let b = Bench.of(Workspace.example(WorkspaceStart { project: .Some(fieldbook()), input: model.Input { text: "Run the tests.", access: .Ask } }))
+    let b = Bench.of(Workspace.example(Start { project: .Some(fieldbook()), input: model.Input { text: "Run the tests.", access: .Ask } }))
     b.perform(.Send)
     let thread = b.w.app.selected.clone()
     let .Waiting(approval) = b.w.app.phase() else { assert false }
@@ -143,7 +143,7 @@ test "A sample message asks once, and only for the turn that allowed it" {
 }
 
 test "Changing the harness keeps the draft" {
-    let b = Bench.of(Workspace.example(WorkspaceStart { first_run: true, input: model.Input { text: "Hello" } }))
+    let b = Bench.of(Workspace.example(Start { first_run: true, input: model.Input { text: "Hello" } }))
     assert !b.w.app.can_send("Hello")
     b.receive(.ChooseHarness("codex"))
     assert b.w.app.can_send("Hello") && b.w.app.draft().text == "Hello" && b.w.app.state.provider == "Codex"
@@ -154,7 +154,7 @@ test "Changing the harness keeps the draft" {
 }
 
 test "Shared history opens with its original harness" {
-    let b = Bench.of(Workspace.example(WorkspaceStart { sample_history: true }))
+    let b = Bench.of(Workspace.example(Start { sample_history: true }))
     assert b.w.app.selected == "map" && b.w.app.threads.len() == 2
     b.perform(.Select("keys"))
     assert b.w.app.selected == "keys" && b.w.app.state.account_id == "claude" && b.w.app.threads.len() == 2
@@ -163,7 +163,7 @@ test "Shared history opens with its original harness" {
 }
 
 test "Text that another draft pushes out can be reopened" {
-    let b = Bench.of(Workspace.example(WorkspaceStart { project: .Some(fieldbook()), input: model.Input { text: "First" } }))
+    let b = Bench.of(Workspace.example(Start { project: .Some(fieldbook()), input: model.Input { text: "First" } }))
     b.perform(.Account("claude"))
     b.perform(.Account("codex"))
     assert b.w.app.state.notice == "" && b.w.app.draft().text == "First"

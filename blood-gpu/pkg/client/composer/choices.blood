@@ -2,7 +2,7 @@
 /// streaming a reply, typing and selecting text don't change the pickers.
 namespace client.composer
 
-@derive(Eq) struct ComposerChoices { access: Option<AccessMenu>, engine: Option<ModelMenu>, harness: HarnessMenu }
+@derive(Eq) struct Choices { access: Option<AccessMenu>, engine: Option<ModelMenu>, harness: HarnessMenu }
 
 @derive(Eq) struct AccessMenu { levels: Vec<model.Access>, selected: model.Access, project: str, enabled: bool }
 
@@ -45,15 +45,15 @@ fn provider_symbol(provider: str, other: str) -> str {
     match provider { "Codex" => "HarnessCodex", "Claude" | "Claude Code" => "HarnessClaudeCode", _ => other.clone() }
 }
 
-fn composer_choices(app: model.App) -> ComposerChoices {
+fn composer_choices(app: model.App) -> Choices {
     let draft = app.draft()
     let access: Option<AccessMenu> = if app.has_project() {
         .Some(AccessMenu { levels: app.access_options(), selected: draft.access, project: app.project_label(), enabled: app.can_choose_access() })
     } else { .None }
-    if app.connected { return ComposerChoices { access, engine: .None, harness: connected_harness(app) } }
+    if app.connected { return Choices { access, engine: .None, harness: connected_harness(app) } }
     let sample = app.account()
     let models: Vec<str> = if sample is .Some(a) { a.models.clone() } else { [] }
-    ComposerChoices {
+    Choices {
         access
         engine: .Some(ModelMenu { provider: draft.identity.provider.clone(), models, selected: draft.identity.model.clone(), enabled: !app.browsing() })
         harness: sample_harness(app, sample)

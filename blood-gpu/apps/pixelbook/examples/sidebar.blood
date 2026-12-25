@@ -14,17 +14,17 @@ pub fn start(variant: u64) -> pixelbook.examples.side_pane.State {
     let folders = client.workspace.sample_folders()
     match variant {
         0 => {
-            let work = client.workspace.Workspace.example(client.workspace.WorkspaceStart { first_run: true })
+            let work = client.workspace.Workspace.example(client.workspace.Start { first_run: true })
             let sidebar = client.sidebar.Sidebar.new(work.app)
             pixelbook.examples.side_pane.State.of(move work, move sidebar, variant, "New Thread stays at the top, even before the first message.")
         }
         1 => {
-            let work = client.workspace.Workspace.example(client.workspace.WorkspaceStart { sample_history: true })
+            let work = client.workspace.Workspace.example(client.workspace.Start { sample_history: true })
             let sidebar = client.sidebar.Sidebar.new(work.app)
             pixelbook.examples.side_pane.State.of(move work, move sidebar, variant)
         }
         2 => {
-            let work = client.workspace.Workspace.example(client.workspace.WorkspaceStart { project: .Some(client.workspace.fieldbook()), sample_history: true, second_project: .Some(folders[1].clone()), grouping: .Project })
+            let work = client.workspace.Workspace.example(client.workspace.Start { project: .Some(client.workspace.fieldbook()), sample_history: true, second_project: .Some(folders[1].clone()), grouping: .Project })
             let sidebar = client.sidebar.Sidebar.new(work.app)
             pixelbook.examples.side_pane.State.of(move work, move sidebar, variant, "The two Fieldbook folders have different parent folders.")
         }

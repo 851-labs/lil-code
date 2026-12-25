@@ -23,7 +23,7 @@ priv fn Window.divider(s: Window, key: str, pane: Pane, edge: kit.panes.Edge, x:
 /// rest a hint shows while the pointer is on the bar.
 fn Window.backdrop(s: Window, p: kit.Palette, w: f32, above: f32, mut v: ui.View<Msg>) {
     let id = v.scope_id().child("backdrop").child("at")
-    let over = v.spring("over", if v.is_hovered(id) { 1.0 } else { 0.0 }, HINT)
+    let over = v.spring("over", if v.is_hovered(id) { 1.0 } else { 0.0 }, client.chrome.HINT)
     let shown = ui.clamp01(over) * (1.0 - std.f32.smoothstep(0.0, 16.0, above))
     put(mut v, "backdrop", ui.Rect.new(0.0, 0.0, w, BAR), ui.Style { bg: .Some(ui.Color.srgb(255u8, 255u8, 255u8, 0.036 * shown)) }) { mut v =>
         // What went under the bar can't be pressed there, and the bar doesn't scroll.
@@ -31,24 +31,13 @@ fn Window.backdrop(s: Window, p: kit.Palette, w: f32, above: f32, mut v: ui.View
     }
     if shown > 0.0 { put(mut v, "edge", ui.Rect.new(0.0, BAR, w, 0.5), ui.Style { bg: .Some(if p.dark { p.ink(0.07) } else { p.separator }), opacity: shown, blocks_input: false }) { mut v => } }
 }
-const HINT: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.22, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.35, bounce: 0.0 } }
-
-priv fn grey(tone: u8, a: f32) -> ui.Color { ui.Color.srgb(tone, tone, tone, a) }
-
-/// One of the three gray buttons of a window that isn't one of the Mac's, 14 points wide. Like the Mac's
-/// own when they are off, it is a light veil, so that it shows on artwork too.
-pub fn light(p: kit.Palette) -> ui.Style {
-    let veil = if p.dark { ui.Gradient { from: grey(255u8, 0.185), to: grey(255u8, 0.14), vertical: true } } else { ui.Gradient { from: grey(218u8, 0.39), to: grey(225u8, 0.32), vertical: true } }
-    ui.Style { corners: .Circle, gradient: .Some(veil), border_w: 0.5, border: .Some(if p.dark { grey(255u8, 0.24) } else { grey(97u8, 0.34) }), blocks_input: false }
-}
-
 fn Window.toolbar(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
     let y = (BAR - kit.TOOLBAR_CONTROL) / 2.0
     let actions = std.num.max<f32>(140.0, a.left - 8.0 - kit.ACTIONS_WIDTH)
     let from = std.num.max<f32>(a.left + 14.0, actions + kit.ACTIONS_WIDTH + 12.0) + 2.0
     let end = if s.is_fresh() { a.w - 14.0 } else { std.num.min<f32>(a.w - a.right - 14.0, a.w - 60.0) }
     s.titles(p, from, end, mut v)
-    if s.lights { for i in 0..3u64 { put(mut v, "light $i", ui.Rect.new(19.0 + 23.0 * i.to_f32(), 19.0, 14.0, 14.0), light(p)) { mut v => } } }
+    if s.lights { for i in 0..3u64 { put(mut v, "light $i", ui.Rect.new(19.0 + 23.0 * i.to_f32(), 19.0, 14.0, 14.0), client.chrome.light(p)) { mut v => } } }
     s.round("sidebar", s.glass + 1, "Toggle sidebar  ⌃⌘S", "sidebar.left", 96.0, y, p, .Toggle(.Side), mut v)
     put(mut v, "actions", ui.Rect.new(actions, y, kit.ACTIONS_WIDTH, kit.TOOLBAR_CONTROL), ui.Style {}) { mut v =>
         let names: [str; 2] = ["Open command palette  ⌘K", "New thread  ⌘N"]

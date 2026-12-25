@@ -15,8 +15,8 @@ pub enum Msg { Bar(client.composer.Msg) }
 pub struct State { work: client.workspace.Workspace, bar: client.composer.Composer, glass: u32 }
 
 pub fn start(variant: u64) -> State {
-    let work = if variant == 3 { client.workspace.Workspace.mock() } else if variant == 0 { client.workspace.Workspace.example(client.workspace.WorkspaceStart {}) } else {
-        client.workspace.Workspace.example(client.workspace.WorkspaceStart {
+    let work = if variant == 3 { client.workspace.Workspace.mock() } else if variant == 0 { client.workspace.Workspace.example(client.workspace.Start {}) } else {
+        client.workspace.Workspace.example(client.workspace.Start {
             project: .Some(client.workspace.fieldbook()), input: model.Input { worktree: variant == 2, access: .Ask }
         })
     }

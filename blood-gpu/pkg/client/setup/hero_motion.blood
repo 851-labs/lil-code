@@ -2,7 +2,7 @@
 ///
 /// Motion follows the display's timestamp rather than the number of delivered frames.
 /// A connection can start or reverse at any point, even after the reveal has settled.
-namespace client
+namespace client.setup
 
 /// Seconds until all movement stops.
 pub const HERO_DURATION: f64 = 4.2

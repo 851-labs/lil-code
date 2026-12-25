@@ -1,6 +1,6 @@
 /// The first launch: the artwork, a greeting and "Get Started". Which harness is available and how it is billed
 /// are questions for later.
-namespace client
+namespace client.setup
 
 pub const WELCOME_SIZE: ui.Size = ui.Size { w: 500.0, h: 324.0 }
 

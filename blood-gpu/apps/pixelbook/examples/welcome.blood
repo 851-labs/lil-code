@@ -15,7 +15,7 @@ pub enum Msg { Show, Begin, Tip(kit.TipMsg), Window(client.window.Msg) }
 
 pub struct State {
     variant: u64
-    welcome: client.Welcome = client.Welcome {}
+    welcome: client.setup.Welcome = client.setup.Welcome {}
     /// What takes the place of the welcome.
     window: client.window.Window
     /// The welcome is on screen.
@@ -27,7 +27,7 @@ pub struct State {
 
 pub fn start(variant: u64) -> State {
     let history = variant == 2
-    let work = client.workspace.Workspace.example(client.workspace.WorkspaceStart { first_run: !history, sample_history: history })
+    let work = client.workspace.Workspace.example(client.workspace.Start { first_run: !history, sample_history: history })
     let window = client.window.Window.new(move work, pixelbook.NATIVE + variant.to_u32() * 16)
     window.lights = true
     window.corners = 12.0
@@ -39,9 +39,9 @@ pub fn start(variant: u64) -> State {
 pub fn example(s: State) -> pixelbook.Example<Msg> {
     pixelbook.Example {
         // The history keeps its sidebar even between both of Pixelbook's.
-        min_w: if s.variant == 2 { 760.0 } else { client.WELCOME_SIZE.w }
+        min_w: if s.variant == 2 { 760.0 } else { client.setup.WELCOME_SIZE.w }
         height: .Is(TALL), resettable: true
-        size: if s.greets { .Some(client.WELCOME_SIZE) } else { .None }
+        size: if s.greets { .Some(client.setup.WELCOME_SIZE) } else { .None }
         first: if s.greets { .Some(.Show) } else { .None }
         note: if s.variant == 2 { "Switch between Codex and Claude Code in the sidebar. Each conversation keeps its own draft." } else { "" }
     }
@@ -51,10 +51,10 @@ const TALL: f32 = 540.0
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     if s.greets {
-        client.welcome(mut v, "welcome", s.welcome, area, p, .Begin)
-        let start = client.welcome_start(v.scope_id(), "welcome")
+        client.setup.welcome(mut v, "welcome", s.welcome, area, p, .Begin)
+        let start = client.setup.welcome_start(v.scope_id(), "welcome")
         kit.tip_for(mut v, start, s.tips, "Get Started") { move m => .Tip(move m) }
-        for i in 0..3u64 { pixelbook.put(mut v, "light $i", ui.Rect.new(9.0 + 23.0 * i.to_f32(), 9.0, 14.0, 14.0), client.window.light(p)) { mut v => } }
+        for i in 0..3u64 { pixelbook.put(mut v, "light $i", ui.Rect.new(9.0 + 23.0 * i.to_f32(), 9.0, 14.0, 14.0), client.chrome.light(p)) { mut v => } }
         return
     }
     // The composer of a new conversation, with 16 points around it.

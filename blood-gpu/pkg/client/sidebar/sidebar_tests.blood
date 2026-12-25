@@ -163,7 +163,7 @@ test "renaming starts with the old name selected" {
 }
 
 test "a workspace's sidebar groups through the workspace, and its buttons pin and archive" {
-    let d = Desk.make(client.workspace.Workspace.example(client.workspace.WorkspaceStart { sample_history: true }))
+    let d = Desk.make(client.workspace.Workspace.example(client.workspace.Start { sample_history: true }))
     assert d.page.s.threads().len() == 2
     d.say(.Group(.Project))
     assert d.page.w.app.state.directory is .Some(f) && f.grouping == model.SidebarGrouping.Project

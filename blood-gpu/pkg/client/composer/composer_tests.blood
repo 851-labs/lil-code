@@ -74,7 +74,7 @@ test "an open request keeps Send away, and a sample's thread keeps its account" 
 }
 
 test "a workspace shows its billing, and choosing a project brings out the location" {
-    let start = client.workspace.WorkspaceStart { project: .Some(client.workspace.fieldbook()) }
+    let start = client.workspace.Start { project: .Some(client.workspace.fieldbook()) }
     let d = Desk.make(client.workspace.Workspace.example(start))
     let setup = d.page.c.setup(d.page.w.app)
     assert setup.harness.title == "Codex · Subscription" && setup.harness.symbol == "HarnessCodex" && setup.model is .None
@@ -88,7 +88,7 @@ test "a workspace shows its billing, and choosing a project brings out the locat
 }
 
 test "without an account the composer types but doesn't send" {
-    let d = Desk.make(client.workspace.Workspace.example(client.workspace.WorkspaceStart { first_run: true }))
+    let d = Desk.make(client.workspace.Workspace.example(client.workspace.Start { first_run: true }))
     d.kind("Hello")
     d.send(.Key { key: .Enter })
     assert d.page.c.text() == "Hello" && d.page.out == Out.Nothing
@@ -109,7 +109,7 @@ test "a narrow project bar shortens the project first" {
 }
 
 test "hiding a project keeps its menu open, and another draft closes it" {
-    let start = client.workspace.WorkspaceStart { project: .Some(client.workspace.fieldbook()) }
+    let start = client.workspace.Start { project: .Some(client.workspace.fieldbook()) }
     let d = Desk.make(client.workspace.Workspace.example(start))
     d.open(.Project)
     d.kind("manage")
@@ -123,7 +123,7 @@ test "hiding a project keeps its menu open, and another draft closes it" {
 }
 
 test "the harness picker shows the marks, and a change of accounts closes it" {
-    let d = Desk.make(client.workspace.Workspace.example(client.workspace.WorkspaceStart { first_run: true }))
+    let d = Desk.make(client.workspace.Workspace.example(client.workspace.Start { first_run: true }))
     let menu = d.page.c.setup(d.page.w.app).harness.menu
     assert menu.options.any({ o => o.symbol == "HarnessCodex" }) && menu.options.any({ o => o.symbol == "HarnessClaudeCode" })
     d.say(.Box(.Menu(.Harness, .Pop { to: .Toggle(ui.Id.root().child("root").child("page")), list: ui.Id.none() })))

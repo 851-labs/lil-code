@@ -58,7 +58,7 @@ pub fn Workspace.of(move app: model.App) -> Workspace {
 }
 
 /// How a connected sample starts. Without anything it's a new window on Codex.
-pub struct WorkspaceStart {
+pub struct Start {
     pub account: model.ConnectedAccount = codex_account()
     pub project: Option<model.Project> = .None
     pub input: model.Input = model.Input {}
@@ -73,7 +73,7 @@ pub struct WorkspaceStart {
 }
 
 /// A window on a workspace with snapshots, as the app has. It opens no folder and starts no service.
-pub fn Workspace.example(start: WorkspaceStart) -> Workspace {
+pub fn Workspace.example(start: Start) -> Workspace {
     let sample = SampleWorkspace {}
     let window = model.SavedWindow { fresh: model.SavedDraft.from_input(start.input) }
     let state = sample.open(start, mut window)

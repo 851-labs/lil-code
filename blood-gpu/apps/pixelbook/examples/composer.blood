@@ -19,10 +19,10 @@ const ALONE: u64 = 8
 const MULTILINE: str = "Review the latest draft.\n\n• Preserve the cursor position\n• Keep the active project visible\n• Check undo after switching tabs"
 
 fn workspace(variant: u64) -> client.workspace.Workspace {
-    let on_project = client.workspace.WorkspaceStart { project: .Some(client.workspace.fieldbook()) }
+    let on_project = client.workspace.Start { project: .Some(client.workspace.fieldbook()) }
     let start = match variant {
-        1 => client.workspace.WorkspaceStart { input: model.Input { text: "Test the new sidebar shortcuts." }, ..on_project }
-        2 => client.workspace.WorkspaceStart { input: model.Input { text: MULTILINE.clone() }, ..on_project }
+        1 => client.workspace.Start { input: model.Input { text: "Test the new sidebar shortcuts." }, ..on_project }
+        2 => client.workspace.Start { input: model.Input { text: MULTILINE.clone() }, ..on_project }
         3 => {
             // The simulated client has no account on this host.
             let app = model.App.sample(model.MockClient {})
@@ -30,11 +30,11 @@ fn workspace(variant: u64) -> client.workspace.Workspace {
             let _ = app.perform(.Write("Review my changes."))
             return client.workspace.Workspace.of(app)
         }
-        4 => client.workspace.WorkspaceStart { account: client.workspace.claude_account(), input: model.Input { text: "How does the map choose colors?", access: .ReadOnly }, ..on_project }
-        5 => client.workspace.WorkspaceStart { input: model.Input { text: "Run the tests.", access: .Ask }, ..on_project }
-        6 => client.workspace.WorkspaceStart { account: client.workspace.api_account() }
-        7 => client.workspace.WorkspaceStart { first_run: true }
-        _ => client.workspace.WorkspaceStart {}
+        4 => client.workspace.Start { account: client.workspace.claude_account(), input: model.Input { text: "How does the map choose colors?", access: .ReadOnly }, ..on_project }
+        5 => client.workspace.Start { input: model.Input { text: "Run the tests.", access: .Ask }, ..on_project }
+        6 => client.workspace.Start { account: client.workspace.api_account() }
+        7 => client.workspace.Start { first_run: true }
+        _ => client.workspace.Start {}
     }
     client.workspace.Workspace.example(start)
 }

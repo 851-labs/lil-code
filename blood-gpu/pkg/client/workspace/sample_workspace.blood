@@ -43,7 +43,7 @@ priv fn SampleWorkspace.start(mut w: SampleWorkspace, account: model.ConnectedAc
     state
 }
 /// The first page, before `snapshot` completes it.
-fn SampleWorkspace.open(mut w: SampleWorkspace, start: WorkspaceStart, mut window: model.SavedWindow) -> model.ConnectedState {
+fn SampleWorkspace.open(mut w: SampleWorkspace, start: Start, mut window: model.SavedWindow) -> model.ConnectedState {
     let state = w.start(if start.first_run { model.ConnectedAccount {} } else { start.account.clone() }, start.project)
     if !start.first_run { state.accounts = [codex_account(), claude_account(), api_account()] }
     if start.project is .Some(_) { state.projects = sample_folders().slice(0, 2) }
