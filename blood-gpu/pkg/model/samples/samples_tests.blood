@@ -49,3 +49,35 @@ test "only an approved edit changes a file, and it is the one that was asked for
     }
     assert approved_patch(sample_review()).path == "Tests/SidebarTests.swift"
 }
+
+test "a sample window can open every conversation, and offers the branches of its project" {
+    let app = App.sample(MockClient {})
+    for id in [c.id.clone() for c in app.threads] {
+        let _ = app.perform(.Select(id.clone()))
+        assert app.selected == id && app.current().is_some()
+        if app.current() is .Some(c) { assert c.id == id && c.project == app.project }
+    }
+    for project in app.projects.clone() {
+        let _ = app.perform(.New(project.clone()))
+        let _ = app.perform(.Access(.ReadOnly))
+        let names = app.branches()
+        assert names.contains(app.draft().branch)
+        let seen: Set<str> = Set.new()
+        for name in names {
+            assert seen.insert(name.clone())
+            let _ = app.perform(.Branch(name.clone()))
+            assert app.draft().branch == name
+        }
+    }
+}
+
+test "the sample question can be answered with what it offers" {
+    let q = sample_question()
+    for option in q.fields[0].options { assert q.accepts([option.label.clone(), "Everyone"]) }
+    assert !q.accepts(["", "Everyone"]) && !q.accepts([q.fields[0].options[0].label.clone()])
+}
+
+test "every server sample has a name of its own" {
+    let names: Set<str> = Set.new()
+    for s in AccessSample.all() { assert names.insert(s.name()) }
+}
