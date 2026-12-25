@@ -1,0 +1,39 @@
+/// A search over commands, by the pointer.
+namespace miso_ui.palette
+
+pub enum Msg { Palette(kit.PaletteMsg) }
+
+pub struct State { palette: kit.CommandPalette = kit.CommandPalette {}, ran: str = "" }
+
+const PANES: u32 = miso_ui.NATIVE + 1100
+
+priv fn actions() -> Vec<kit.PaletteAction> {
+    let all: Vec<kit.PaletteAction> = []
+    for (title, icon, hint) in [
+        ("New Thread", "square.and.pencil", "⌘N"), ("Open Folder…", "folder", "⌘O"), ("Find in Thread", "magnifyingglass", "⌘F"), ("Toggle Sidebar", "sidebar.left", "⌃⌘S")
+        ("Toggle Inspector", "sidebar.right", "⌥⌘I"), ("Rename Thread", "pencil", ""), ("Copy Last Reply", "doc.on.doc", "⇧⌘C"), ("Run Tests", "play", "⌘U")
+        ("Show Changes", "plusminus", ""), ("Use Dark Appearance", "circle.lefthalf.filled", ""), ("Settings…", "gearshape", "⌘,"), ("Close Window", "xmark", "⌘W")
+    ] { all.push(kit.PaletteAction { title: title.clone(), icon: icon.clone(), hint: hint.clone() }) }
+    all
+}
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    miso_ui.shelf(mut v, "Open it", 28.0, w, p) { mut v =>
+        let f = miso_ui.Flow { w: miso_ui.shelf_width(w), h: 28.0, gap: 12.0 }
+        let b = kit.Button { size: .Large, symbol: "command" }
+        f.slot(mut v, kit.button_width(mut v, "Command Palette", b)) { mut v => kit.button(mut v, "open", "Command Palette", b, p, .Palette(.Open { query: "" })) }
+        f.slot(mut v, 240.0) { mut v => miso_ui.say(mut v, "ran", if s.ran == "" { "Return runs what is highlighted." } else { "Ran ${s.ran}." }, 0.0, kit.Text.Body.font(), p.secondary) }
+    }
+}
+
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    let room = ui.Size { w: v.vw, h: v.vh }
+    kit.command_palette(mut v, "palette", s.palette, actions(), kit.PaletteLook { glass: PANES + 1, prompt: "Search commands" }, room, p) { move m => .Palette(move m) }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    let .Palette(m) = move msg
+    let all = actions()
+    let ran = s.palette.on(move m, all, false, mut cmds) { move m => .Palette(move m) }
+    if ran is .Some(i) { s.ran = all[i].title.clone() }
+}
