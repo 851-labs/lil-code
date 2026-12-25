@@ -1,0 +1,75 @@
+/// A slider over 0 to 1.
+namespace kit
+
+@derive(Copy) pub struct Slider {
+    w: f32 = 180.0
+    /// How far an arrow key or VoiceOver moves it.
+    step: f32 = 0.05
+    use: Use = Use {}
+}
+
+const SLIDER_H: f32 = 16.0
+const RAIL_H: f32 = 6.0
+const SLIDER_KNOB: f32 = 20.0
+
+/// Where the thumb's middle is for `value`.
+fn slider_middle(value: f32, w: f32) -> f32 { ui.clamp01(value) * (w - SLIDER_KNOB) + SLIDER_KNOB / 2.0 }
+
+/// The value a drag has reached. One that began on the thumb keeps hold of it where it was grabbed.
+fn slider_drag(ev: ui.DragEvent, w: f32) -> f32 {
+    let off = ev.start_x - ev.rect.x - slider_middle(ev.from, w)
+    slider_value(ev.x - ev.rect.x - if off.abs() <= SLIDER_KNOB / 2.0 { off } else { 0.0 }, w)
+}
+
+/// The value for a pointer at `x` along a slider `w` wide: the thumb's middle goes there.
+fn slider_value(x: f32, w: f32) -> f32 {
+    let room = w - SLIDER_KNOB
+    if room > 0.0 { ui.clamp01((x - SLIDER_KNOB / 2.0) / room) } else { 0.0 }
+}
+
+/// `send` gets the new value. Pressing the track moves the thumb there and holds it.
+pub fn slider<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: f32, s: Slider, p: Palette, send: |f32| -> Msg) {
+    let w = std.num.max<f32>(s.w, SLIDER_KNOB * 2.0)
+    let u = s.use
+    let now = ui.clamp01(value)
+    let id = v.scope_id().child(key).child("touch")
+    let f = feel(mut v, id, u)
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(SLIDER_H) }) { mut v =>
+        let pos = v.spring("pos", now, if f.held { FOLLOW } else { ui.motion.SNAP })
+        let held = v.spring("held", flag(f.held), PRESS)
+        let x = pos * (w - SLIDER_KNOB)
+        let y = (SLIDER_H - RAIL_H) / 2.0
+        plate(mut v, ui.Rect.new(0.0, y, w, RAIL_H), RAIL_H, p.ink(if u.enabled { WELL } else { WELL_OFF }))
+        let fill = if !u.enabled { p.ink(0.145) } else if !f.front { p.ink(0.227) } else { p.accent }
+        if now > 0.0 || x > 0.01 { plate(mut v, ui.Rect.new(0.0, y, x + SLIDER_KNOB / 2.0, RAIL_H), RAIL_H, fill) }
+        // Only the arrows and a drag change it. A press by key or by VoiceOver must not.
+        touch(mut v, label, u, send(now))
+        v.describe_role(.Slider)
+        v.describe_u64(0u8, std.f32.round(now * 100.0).to_u64())
+        if u.enabled {
+            slider_keys(mut v, now, s.step, send)
+            v.drag_from(now)
+            v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
+                if !(ev.kind is .Start | .Move) { return .None }
+                let to = slider_drag(ev, w)
+                if to == now { .None } else { .Some(send(to)) }
+            })
+        }
+        let r = ui.Rect.new(x - held * 1.5, 0.0, SLIDER_KNOB + held * 3.0, SLIDER_H)
+        if f.ring { at(mut v, "pinned", r, ui.Style {}) { mut v => pinned_ring(mut v, f, ui.Rect.new(0.0, 0.0, r.w, r.h), r.h, p) } }
+        at(mut v, "ring", r, ui.Style { corners: .Capsule, focus_for: id }) { mut v => }
+        knob(mut v, r, u.enabled, p)
+    }
+}
+
+fn slider_keys<Msg>(mut v: ui.View<Msg>, now: f32, step: f32, send: |f32| -> Msg) {
+    let none = ui.Mods {}
+    v.on_key(.Left, none, send(ui.clamp01(now - step)))
+    v.on_key(.Down, none, send(ui.clamp01(now - step)))
+    v.on_key(.Right, none, send(ui.clamp01(now + step)))
+    v.on_key(.Up, none, send(ui.clamp01(now + step)))
+    v.on_key(.PageDown, none, send(ui.clamp01(now - step * 4.0)))
+    v.on_key(.PageUp, none, send(ui.clamp01(now + step * 4.0)))
+    v.on_key(.Home, none, send(0.0))
+    v.on_key(.End, none, send(1.0))
+}

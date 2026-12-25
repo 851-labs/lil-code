@@ -1,0 +1,435 @@
+/// The controls driven the way a window drives them: pointer, keys, focus and time.
+namespace kit.controls_tests
+
+@derive(Eq, Show) priv enum Msg { Press, Sync(bool), Tab(u64), Level(f32), Check, Font, Theme(u64), Find(str), Row, Pin }
+
+priv struct Prefs {
+    presses: u64 = 0
+    sync: bool = false
+    flips: u64 = 0
+    tab: u64 = 0
+    tabs: u64 = 0
+    level: f32 = 0.5
+    check: kit.Check = .Off
+    theme: u64 = 0
+    find: str = ""
+    /// Draws what never rests.
+    busy: bool = false
+    rows: u64 = 0
+    pins: u64 = 0
+    enabled: bool = true
+}
+
+const NAMES: [str; 3] = ["Chat", "Diff", "Terminal"]
+const THEMES: [str; 3] = ["Automatic", "Light", "Dark"]
+
+/// Each control sits on its own line, 40 apart, from the top left.
+priv fn draw(s: Prefs, mut v: ui.View<Msg>) {
+    let p = kit.palette(true)
+    let use = kit.Use { enabled: s.enabled }
+    v.col("page", ui.Box { h: .Fill }) { mut v =>
+        v.row("0", ui.Box { h: .Fixed(40.0) }) { mut v => kit.button(mut v, "go", "Cancel", kit.Button { use }, p, .Press) }
+        v.row("1", ui.Box { h: .Fixed(40.0) }) { mut v => kit.switch(mut v, "sync", "Sync", s.sync, .Regular, use, p) { on => .Sync(on) } }
+        v.row("2", ui.Box { h: .Fixed(40.0) }) { mut v => kit.segments(mut v, "tabs", "View", NAMES, s.tab, kit.Segments { use }, p) { i => .Tab(i) } }
+        v.row("3", ui.Box { h: .Fixed(40.0) }) { mut v => kit.slider(mut v, "level", "Volume", s.level, kit.Slider { w: 220.0, step: 0.1, use }, p) { x => .Level(x) } }
+        v.row("4", ui.Box { h: .Fixed(40.0) }) { mut v => kit.checkbox(mut v, "check", "Tests", s.check, use, p, .Check) }
+        v.row("5", ui.Box { h: .Fixed(40.0) }) { mut v => kit.popup(mut v, "font", "Font", "Menlo", kit.Popup { use }, p, .Font) }
+        v.row("6", ui.Box { h: .Fixed(80.0) }) { mut v => kit.radios(mut v, "theme", "Appearance", THEMES, s.theme, use, p) { i => .Theme(i) } }
+        v.row("7", ui.Box { h: .Fixed(40.0) }) { mut v => kit.search(mut v, "find", s.find, kit.Search { use }, p) { move t => .Find(move t) } }
+        v.row("8", ui.Box { h: .Fixed(40.0) }) { mut v =>
+            kit.progress(mut v, "some", "Indexing", .Some(0.6), 100.0, use, p)
+            if !s.busy { return }
+            kit.progress(mut v, "none", "Working", .None, 100.0, use, p)
+            kit.spinner(mut v, "spin", "Loading", 16.0, p)
+        }
+        v.row("9", ui.Box { h: .Fixed(41.0) }) { mut v =>
+            kit.sidebar_row_with(mut v, "row", kit.Row { title: "Fix it", subtitle: "Codex", detail: "2m", unread: true, selected: true, use }, 240.0, p, .Row, .None, 1) { mut v => kit.row_action(mut v, "Pin", "pin", p, .Pin) }
+        }
+    }
+}
+priv fn on(mut s: Prefs, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move msg {
+        .Press => { s.presses += 1 }
+        .Sync(to) => { s.sync = to; s.flips += 1 }
+        .Tab(i) => { s.tab = i; s.tabs += 1 }
+        .Level(x) => { s.level = x }
+        .Check => { s.check = .On }
+        .Font => { s.presses += 100 }
+        .Theme(i) => { s.theme = i }
+        .Find(t) => { s.find = t.clone() }
+        .Row => { s.rows += 1 }
+        .Pin => { s.pins += 1 }
+    }
+    move cmds
+}
+
+priv struct Bench { w: ui.Scene<Msg>, sh: ui.FakeShell, text: ui.OutlineText, s: Prefs, now: u64 }
+
+priv fn bench(move s: Prefs) -> Bench {
+    let b = Bench { w: ui.Scene.open<Msg>(256, 400.0, 500.0), sh: ui.FakeShell {}, text: ui.OutlineText {}, s, now: 1_000_000_000 }
+    b.frame(1)
+    b
+}
+/// `n` frames at 120 Hz.
+priv fn Bench.frame(mut b: Bench, n: u64) {
+    for _ in 0..n {
+        b.now += 8_333_333
+        b.send(.Tick { now_ns: b.now })
+        let _ = b.w.step_with(b.s, mut b.sh, b.text, draw)
+    }
+}
+priv fn Bench.send(mut b: Bench, ev: ui.Input) { b.w.input_with(mut b.s, ev, draw, on) }
+priv fn Bench.click(mut b: Bench, x: f32, y: f32) { b.send(.Down { x, y }); b.frame(2); b.send(.Up { x, y }); b.frame(1) }
+priv fn Bench.key(mut b: Bench, key: ui.KeyIn) { b.send(.Key { key }); b.frame(1) }
+priv fn id(row: str, name: str) -> ui.Id { ui.key("page").child(row).child(name).child("touch") }
+
+/// The width of the first plate a control painted.
+priv fn Bench.plate(b: Bench, row: str, name: str, nth: u64) -> ui.Rect {
+    let d = b.w.slab.v.decl
+    let .Some(node) = d.find(ui.key("page").child(row).child(name)) else { return ui.Rect.zero() }
+    let seen: u64 = 0
+    for m in d.paints { if m.node == node { if seen == nth { return m.mark.at }; seen += 1 } }
+    ui.Rect.zero()
+}
+
+test "a press swells the button, a release sends once and the swell settles into silence" {
+    let b = bench(Prefs {})
+    let rest = b.plate("0", "go", 0)
+    b.send(.Move { x: 20.0, y: 12.0 })
+    b.send(.Down { x: 20.0, y: 12.0 })
+    b.frame(12)
+    let held = b.plate("0", "go", 0)
+    assert held.w > rest.w + 1.5 && b.s.presses == 0
+    b.send(.Up { x: 20.0, y: 12.0 })
+    assert b.s.presses == 1
+    let least = held.w
+    for _ in 0..90 { b.frame(1); least = std.num.min<f32>(least, b.plate("0", "go", 0).w) }
+    assert least < rest.w - 0.05
+    assert b.plate("0", "go", 0) == rest
+    let quiet = b.sh.presented
+    b.frame(10)
+    assert b.sh.presented == quiet
+}
+
+test "leaving a pressed button lets it up, and coming back presses it again" {
+    let b = bench(Prefs {})
+    let rest = b.plate("0", "go", 0).w
+    b.send(.Move { x: 20.0, y: 12.0 })
+    b.send(.Down { x: 20.0, y: 12.0 })
+    b.frame(20)
+    b.send(.Move { x: 300.0, y: 280.0 })
+    b.frame(80)
+    assert (b.plate("0", "go", 0).w - rest).abs() < 0.05
+    b.send(.Move { x: 20.0, y: 12.0 })
+    b.frame(20)
+    assert b.plate("0", "go", 0).w > rest + 1.5
+    b.send(.Move { x: 300.0, y: 280.0 })
+    b.send(.Up { x: 300.0, y: 280.0 })
+    assert b.s.presses == 0
+}
+
+/// Presses at the first of `path`, visits the rest a frame apart and lets go at the last.
+priv fn Bench.drag(mut b: Bench, path: [(f32, f32)]) {
+    b.send(.Down { x: path[0].0, y: path[0].1 })
+    b.frame(1)
+    for (x, y) in path { b.send(.Move { x, y }); b.frame(1) }
+    let (x, y) = path[path.len() - 1]
+    b.send(.Up { x, y })
+    b.frame(1)
+}
+
+test "a switch flips on a click, on Space and on a click that slips" {
+    let b = bench(Prefs {})
+    b.click(10.0, 52.0)
+    assert b.s.sync && b.s.flips == 1
+    b.key(.Tab)
+    b.key(.Tab)
+    b.key(.Space)
+    assert !b.s.sync && b.s.flips == 2
+    b.drag([(10.0, 52.0), (15.0, 52.0)])
+    assert b.s.sync && b.s.flips == 3
+}
+
+test "a dragged switch goes to the end nearest its thumb when it is let go" {
+    let b = bench(Prefs { sync: true })
+    b.send(.Down { x: 20.0, y: 52.0 })
+    b.send(.Move { x: 25.0, y: 52.0 })
+    b.frame(2)
+    assert b.s.flips == 0
+    b.send(.Up { x: 25.0, y: 52.0 })
+    b.s.sync = true
+    b.s.flips = 0
+    b.w.invalidate()
+    b.frame(90)
+    // Toward the end it is at, down and away, and out and back: none of them change it.
+    b.drag([(20.0, 52.0), (32.0, 52.0)])
+    b.drag([(20.0, 52.0), (20.0, 252.0)])
+    b.drag([(40.0, 52.0), (20.0, 52.0), (39.0, 52.0)])
+    assert b.s.sync && b.s.flips == 0
+    b.drag([(40.0, 52.0), (20.0, 52.0)])
+    assert !b.s.sync && b.s.flips == 1
+}
+
+test "a switch's thumb follows the pointer before it is let go" {
+    let b = bench(Prefs {})
+    // The first plate is the gray track, which fades as the thumb leaves the off end.
+    let knob = ui.key("page").child("1").child("sync").child("knob").child("at")
+    let .Some(rest) = b.w.rect_of(knob) else { assert false; return }
+    b.send(.Down { x: 12.0, y: 52.0 })
+    b.send(.Move { x: 20.0, y: 52.0 })
+    b.frame(30)
+    let .Some(near) = b.w.rect_of(knob) else { assert false; return }
+    b.send(.Move { x: 24.0, y: 52.0 })
+    b.frame(30)
+    let .Some(far) = b.w.rect_of(knob) else { assert false; return }
+    assert (near.x - rest.x - 8.0).abs() < 0.3 && (far.x - near.x - 4.0).abs() < 0.1 && b.s.flips == 0
+    b.send(.Move { x: 900.0, y: 52.0 })
+    b.frame(30)
+    let .Some(end) = b.w.rect_of(knob) else { assert false; return }
+    assert end.right() <= 52.01
+    b.send(.Up { x: 900.0, y: 52.0 })
+    assert b.s.sync && b.s.flips == 1
+}
+
+test "a key shows its press for a moment, then the window rests" {
+    let b = bench(Prefs {})
+    let rest = b.plate("0", "go", 0)
+    b.key(.Tab)
+    b.key(.Space)
+    assert b.s.presses == 1
+    let widest = rest.w
+    for _ in 0..20 { b.frame(1); widest = std.num.max<f32>(widest, b.plate("0", "go", 0).w) }
+    assert widest > rest.w + 1.0
+    b.frame(100)
+    assert b.plate("0", "go", 0) == rest && b.w.eph.tap.is_none()
+}
+
+test "a click leaves the focus in the text field" {
+    let b = bench(Prefs { find: "abc" })
+    let field = ui.key("page").child("7").child("find").child("field")
+    b.click(60.0, 334.0)
+    assert b.w.eph.focus == field
+    b.click(20.0, 12.0)
+    assert b.s.presses == 1 && b.w.eph.focus == field && b.w.eph.caret is .Some(_)
+}
+
+test "clearing a search, by its button or by Escape, keeps the caret" {
+    let b = bench(Prefs { find: "abc" })
+    let field = ui.key("page").child("7").child("find").child("field")
+    b.click(60.0, 334.0)
+    b.click(187.0, 334.0)
+    assert b.s.find == "" && b.w.eph.focus == field && b.w.eph.caret is .Some(_)
+    b.key(.Char { ch: 'd' })
+    b.key(.Char { ch: 'e' })
+    assert b.s.find == "de"
+    b.key(.Escape)
+    assert b.s.find == "" && b.w.eph.focus == field
+    b.key(.Char { ch: 'f' })
+    assert b.s.find == "f"
+}
+
+test "radio buttons are one Tab stop and the arrows move the choice" {
+    let b = bench(Prefs {})
+    for _ in 0..7 { b.key(.Tab) }
+    assert b.w.eph.focus == id("6", "theme")
+    b.key(.Down)
+    b.key(.Right)
+    b.key(.Down)
+    assert b.s.theme == 2
+    b.key(.Up)
+    assert b.s.theme == 1
+    b.key(.Home)
+    b.key(.Space)
+    assert b.s.theme == 0
+    // The second button, then the space under it.
+    b.click(8.0, 270.0)
+    assert b.s.theme == 1
+    b.click(8.0, 281.0)
+    assert b.s.theme == 1 && b.w.eph.focus == id("6", "theme")
+}
+
+test "a slider's thumb stays where it was grabbed, and Space leaves its value alone" {
+    let b = bench(Prefs {})
+    // The thumb's middle is at 110.
+    b.send(.Down { x: 117.0, y: 128.0 })
+    b.frame(2)
+    assert b.s.level == 0.5
+    b.send(.Move { x: 137.0, y: 128.0 })
+    b.frame(2)
+    assert (b.s.level - 0.6).abs() < 0.001
+    b.send(.Move { x: 900.0, y: 128.0 })
+    assert b.s.level == 1.0
+    b.send(.Move { x: 117.0, y: 128.0 })
+    assert (b.s.level - 0.5).abs() < 0.001
+    b.send(.Up { x: 117.0, y: 128.0 })
+    for _ in 0..4 { b.key(.Tab) }
+    b.key(.Space)
+    assert b.w.eph.focus == id("3", "level") && (b.s.level - 0.5).abs() < 0.001
+}
+
+test "a row shows its buttons under the pointer" {
+    let b = bench(Prefs {})
+    let pin = ui.key("page").child("9").child("row").child("actions").child("pin").child("touch")
+    b.frame(1)
+    assert b.w.rect_of(pin) is .None
+    b.send(.Move { x: 60.0, y: 420.0 })
+    b.frame(2)
+    let .Some(r) = b.w.rect_of(pin) else { assert false; return }
+    b.send(.Move { x: r.x + 11.0, y: r.y + 11.0 })
+    b.frame(2)
+    b.click(r.x + 11.0, r.y + 11.0)
+    assert b.s.pins == 1 && b.s.rows == 0
+    b.click(60.0, 420.0)
+    assert b.s.rows == 1
+}
+
+test "a thumb turned around midway keeps its speed" {
+    let b = bench(Prefs {})
+    b.click(150.0, 92.0)
+    assert b.s.tab == 2
+    b.frame(6)
+    let before = b.plate("2", "tabs", 1).x
+    b.frame(1)
+    let a = b.plate("2", "tabs", 1).x
+    let speed = a - before
+    assert speed > 1.0
+    b.send(.Down { x: 10.0, y: 92.0 })
+    assert b.s.tab == 0
+    b.frame(1)
+    let on = b.plate("2", "tabs", 1).x - a
+    // The press grows the thumb by a fraction of a point too.
+    assert on > 0.0 && on < speed
+    b.send(.Up { x: 10.0, y: 92.0 })
+    b.frame(150)
+    assert b.plate("2", "tabs", 1).x == 1.5
+}
+
+test "the thumb stretches on its way and lands on its title" {
+    let b = bench(Prefs {})
+    let first = b.plate("2", "tabs", 1).w
+    b.click(180.0, 92.0)
+    let widest: f32 = 0.0
+    for _ in 0..30 { b.frame(1); widest = std.num.max<f32>(widest, b.plate("2", "tabs", 1).w) }
+    b.frame(150)
+    let last = b.plate("2", "tabs", 1).w
+    assert last > first && widest > last + 8.0
+}
+
+test "dragging along the segments selects what is under the pointer" {
+    let b = bench(Prefs {})
+    b.send(.Down { x: 10.0, y: 92.0 })
+    assert b.s.tab == 0 && b.s.tabs == 0
+    b.send(.Move { x: 90.0, y: 92.0 })
+    assert b.s.tab == 1
+    b.send(.Move { x: 390.0, y: 92.0 })
+    assert b.s.tab == 2
+    b.send(.Up { x: 390.0, y: 92.0 })
+    assert b.s.tab == 2 && b.s.tabs == 2
+}
+
+test "Tab stops once at each control and the arrows work where it stops" {
+    let b = bench(Prefs {})
+    let stops = [id("0", "go"), id("1", "sync"), id("2", "tabs"), id("3", "level"), id("4", "check"), id("5", "font"), id("6", "theme"), ui.key("page").child("7").child("find").child("field"), id("9", "row"), id("0", "go")]
+    for stop in stops { b.key(.Tab); assert b.w.eph.focus == stop }
+    b.key(.Tab)
+    b.key(.Tab)
+    b.key(.Right)
+    b.key(.Right)
+    b.key(.Right)
+    assert b.s.tab == 2
+    b.key(.Home)
+    assert b.s.tab == 0
+    b.key(.Tab)
+    b.key(.Right)
+    assert (b.s.level - 0.6).abs() < 0.001
+    b.key(.End)
+    assert b.s.level == 1.0
+    b.key(.Tab)
+    b.key(.Space)
+    assert b.s.check is .On
+    b.key(.Tab)
+    b.key(.Down)
+    assert b.s.presses == 100
+}
+
+test "a slider puts its thumb under the pointer and follows past the ends" {
+    let b = bench(Prefs {})
+    b.send(.Down { x: 60.0, y: 128.0 })
+    assert (b.s.level - 0.25).abs() < 0.001
+    b.send(.Move { x: 110.0, y: 128.0 })
+    assert (b.s.level - 0.5).abs() < 0.001
+    b.send(.Move { x: 900.0, y: 10.0 })
+    assert b.s.level == 1.0
+    b.send(.Up { x: 900.0, y: 10.0 })
+    assert b.s.level == 1.0
+}
+
+priv fn Bench.role(b: Bench, who: ui.Id) -> Option<ui.engine.Role> { match b.w.a11y.node(who) { .Some(n) => .Some(n.role), .None => .None } }
+
+test "VoiceOver hears each control's kind, name and state" {
+    let b = bench(Prefs { sync: true, check: .Mixed })
+    assert b.role(id("0", "go")) == .Some(ui.engine.Role.Button)
+    assert b.role(id("1", "sync")) == .Some(ui.engine.Role.Switch)
+    assert b.role(id("2", "tabs")) == .Some(ui.engine.Role.RadioGroup)
+    assert b.role(id("3", "level")) == .Some(ui.engine.Role.Slider)
+    assert b.role(id("4", "check")) == .Some(ui.engine.Role.CheckBox)
+    assert b.role(id("5", "font")) == .Some(ui.engine.Role.PopUp)
+    let .Some(sync) = b.w.a11y.node(id("1", "sync")) else { assert false; return }
+    assert (sync.flags & ui.CHECKED) != 0u8 && sync.label_len == 4u32
+    let .Some(level) = b.w.a11y.node(id("3", "level")) else { assert false; return }
+    assert level.value_len == 2u32
+    let .Some(mixed) = b.w.a11y.node(id("4", "check")) else { assert false; return }
+    assert mixed.value_len == 5u32
+    let second = ui.key("page").child("2").child("tabs").child("segment-1").child("choose")
+    assert b.role(second) == .Some(ui.engine.Role.Radio)
+    b.send(.Activate { id: second })
+    assert b.s.tab == 1
+}
+
+priv fn at(row: str, name: str) -> ui.Id { ui.key("page").child(row).child(name) }
+
+test "VoiceOver hears the name of a progress bar, a spinner, a search and a row" {
+    let (b, off) = (bench(Prefs { busy: true }), bench(Prefs { enabled: false, find: "abc" }))
+    assert b.w.a11y.speak(at("8", "some")) == "Indexing, progress indicator, 60"
+    assert b.w.a11y.speak(at("8", "none")) == "Working, progress indicator"
+    assert b.w.a11y.speak(at("8", "spin")) == "Loading, progress indicator"
+    assert b.w.a11y.speak(at("6", "theme").child("touch")) == "Appearance, radio group, Automatic"
+    assert b.w.a11y.speak(at("7", "find").child("field")) == "Search, text field"
+    assert off.w.a11y.speak(at("7", "find").child("field")) == "Search, text field, abc, dimmed"
+    assert b.w.a11y.speak(at("9", "row").child("touch")) == "Fix it, button, unread, Codex, 2m, selected"
+}
+
+test "a disabled control takes no pointer, no key and no focus" {
+    let b = bench(Prefs { enabled: false })
+    for y in [12.0f32, 52.0, 92.0, 128.0, 168.0, 212.0, 270.0, 334.0, 420.0] { b.click(12.0, y) }
+    b.key(.Tab)
+    b.key(.Space)
+    assert b.s.presses == 0 && b.s.flips == 0 && b.s.tabs == 0 && b.s.level == 0.5 && b.s.check is .Off && b.s.theme == 0 && b.s.rows == 0
+    assert b.w.eph.focus.is_none()
+}
+
+test "a window that goes behind others is drawn again, once" {
+    let b = bench(Prefs { sync: true })
+    b.frame(5)
+    let before = b.sh.presented
+    assert b.w.slab.v.touch.front
+    for _ in 0..2 { let _ = ui.engine.RouteDriver.begin_tick(ui.engine.HostEvent { kind: ui.engine.EV_BLUR, mods: 0u32, a: 0, b: 0, t_ns: 0 }, mut b.w) }
+    b.frame(5)
+    assert !b.w.slab.v.touch.front && b.sh.presented == before + 1
+}
+
+test "reduced motion goes straight to the end" {
+    let b = bench(Prefs {})
+    b.w.motion.pref = .Reduced
+    b.click(180.0, 92.0)
+    let a = b.plate("2", "tabs", 1)
+    b.frame(30)
+    assert b.s.tab == 2 && b.plate("2", "tabs", 1).x == a.x
+}
+
+test "the space between two titles belongs to the nearer one" {
+    let rects: [ui.Rect; 3] = [ui.Rect.new(2.0, 2.0, 50.0, 20.0), ui.Rect.new(56.0, 2.0, 40.0, 20.0), ui.Rect.new(100.0, 2.0, 60.0, 20.0)]
+    assert kit.segment_at(rects, -40.0) == 0 && kit.segment_at(rects, 53.0) == 0
+    assert kit.segment_at(rects, 55.0) == 1 && kit.segment_at(rects, 97.0) == 1
+    assert kit.segment_at(rects, 99.0) == 2 && kit.segment_at(rects, 900.0) == 2
+}

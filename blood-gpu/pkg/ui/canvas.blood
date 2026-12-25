@@ -201,6 +201,9 @@ pub enum Drift {
     Fill { period_ns: u64 }
     /// The ink's opacity breathes from 1 down to `low` and back every `period_ns`.
     Breathe { period_ns: u64, low: f32 }
+    /// The ink fades from 1 down to `low`, then starts over, `turn` of a `period_ns` ahead of the clock:
+    /// one spoke of a spinner.
+    Fade { period_ns: u64, low: f32, turn: f32 }
 }
 
 /// How a stroke is drawn: its width, its ink, the visible window of its arc length (`s0`..`s1`,
@@ -847,6 +850,11 @@ pub fn drifted(st: ui.engine.StrokeInst, d: ui.canvas.Drift, t_ns: u64) -> ui.en
             let lo: f32 = ui.clamp01(low)
             let wave: f32 = 0.5 + 0.5 * std.f32.cos(cycle(t_ns, period_ns) * ui.motion.TAU)
             scale_alpha(st, lo + (1.0 - lo) * wave)
+        }
+        ui.canvas.Drift.Fade { period_ns, low, turn } => {
+            let at: f32 = cycle(t_ns, period_ns) + ui.clamp01(turn)
+            let gone = if at >= 1.0 { at - 1.0 } else { at }
+            scale_alpha(st, 1.0 - (1.0 - ui.clamp01(low)) * gone)
         }
     }
 }

@@ -154,7 +154,7 @@ pub fn Cmds.fullscreen<Msg>(mut c: ui.Cmds<Msg>) {
 /// no commands. Returns whatever `body` returns (in non-tail positions without an expected type
 /// annotation, annotate `body` or bind `let _: () = ...`).
 @inline
-pub fn Cmds.scope<Msg, Child, R>(mut c: ui.Cmds<Msg>, wrap: |move Child| -> Msg, body: |mut ui.Cmds<Child>| -> R from { body }) -> R {
+pub fn Cmds.scope<Msg, Child, R>(mut c: ui.Cmds<Msg>, wrap: |move Child| -> Msg, body: |mut ui.Cmds<Child>| -> R) -> R {
     let child = ui.Cmds.new<Child>()
     child.answers = std.mem.replace(mut c.answers, [])
     let out = body(mut child)

@@ -1,0 +1,167 @@
+/// Switch, checkbox and radio buttons.
+namespace kit
+
+/// How much longer a held switch thumb gets.
+const HELD: f32 = 4.0
+
+/// `send` gets the value to change to. A click flips it. A dragged thumb follows the pointer and
+/// goes to the nearer end when it is let go.
+pub fn switch<Msg>(mut v: ui.View<Msg>, key: str, label: str, on: bool, size: Size, u: Use, p: Palette, send: |bool| -> Msg) {
+    let (w, h, kw): (f32, f32, f32) = if size is .Small { (44.0, 20.0, 26.0) } else { (54.0, 24.0, 32.0) }
+    let id = v.scope_id().child(key).child("touch")
+    let f = feel(mut v, id, u)
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { corners: .Capsule, focus_for: id }) }) { mut v =>
+        let room = w - 4.0 - kw - HELD
+        let slide = v.dragged(id, SLOP)
+        let pos = v.spring("pos", ui.clamp01(flag(on) + slide / room), if slide != 0.0 { FOLLOW } else { THROW })
+        let held = v.spring("held", flag(f.held || f.press), PRESS)
+        let t = ui.clamp01(pos)
+        plate(mut v, ui.Rect.new(0.0, 0.0, w, h), h, p.ink((if u.enabled { WELL } else { WELL_OFF }) * (1.0 - t)))
+        plate(mut v, ui.Rect.new(0.0, 0.0, w, h), h, if !f.front { p.ink(WELL_BEHIND * t) } else { p.accent.with_alpha((if u.enabled { 1.0 } else { FADED }) * t) })
+        pinned_ring(mut v, f, ui.Rect.new(0.0, 0.0, w, h), h, p)
+        touch(mut v, label, u, send(!on))
+        v.describe_switch(on)
+        if u.enabled { v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
+            if !(ev.kind is .End) { return .None }
+            let click = ev.strayed < SLOP
+            if click || (flag(on) + ev.dx / room > 0.5) != on { .Some(send(!on)) } else { .None }
+        }) }
+        // Held, the thumb lengthens toward the middle. An overshoot squeezes against the end instead of leaving the track.
+        let len = kw + HELD * held
+        let x = 2.0 + pos * (w - 4.0 - len)
+        let left = std.num.max<f32>(x, 2.0)
+        let right = std.num.min<f32>(x + len, w - 2.0)
+        knob(mut v, ui.Rect.new(left, 2.0, right - left, h - 4.0), u.enabled, p)
+    }
+}
+
+@derive(Copy, Eq) pub enum Check { Off, On, Mixed }
+
+const BOX: f32 = 16.0
+const LABEL_AT: f32 = 22.0
+
+fn mark_fills<Msg>(mut v: ui.View<Msg>, t: f32, press: f32, f: Feel, u: Use, radius: f32, p: Palette) {
+    let r = ui.Rect.new(0.0, 0.0, BOX, BOX)
+    let off = if u.enabled { lerp(WELL, WELL_PRESSED, press) } else { WELL_OFF }
+    plate(mut v, r, radius, p.ink(off * (1.0 - t)))
+    let on = if !u.enabled { p.ink(0.075) } else if !f.front { p.ink(WELL_BEHIND) } else { p.pushed(p.accent, press) }
+    plate(mut v, r, radius, on.scale_alpha(t))
+    pinned_ring(mut v, f, r, radius, p)
+}
+
+/// The ink mixed with the box under it. The strokes of a check overlap, which would show in a clear ink.
+fn mark_ink(f: Feel, u: Use, p: Palette) -> ui.Color {
+    if u.enabled && f.front { return white(1.0) }
+    let ink = p.ink(1.0)
+    let box = ui.Color.over_srgb(p.content, ink, if u.enabled { WELL_BEHIND } else { 0.075 })
+    ui.Color.over_srgb(box, ink, if u.enabled { 0.85 } else { 0.31 })
+}
+
+/// A square that draws its check on, stroke by stroke, with its title beside it.
+pub fn checkbox<Msg>(mut v: ui.View<Msg>, key: str, label: str, state: Check, u: Use, p: Palette, move msg: Msg) {
+    let font = ui.Font.sized(BODY, ui.FACE_REGULAR)
+    let w = if label == "" { BOX } else { LABEL_AT + std.f32.ceil(v.measure_text(label, font)) }
+    let id = v.scope_id().child(key).child("touch")
+    let f = feel(mut v, id, u)
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(BOX) }) { mut v =>
+        let filled = v.spring("filled", flag(!(state is .Off)), ui.motion.SNAP)
+        let check = v.spring("check", flag(state is .On), ui.motion.SETTLE)
+        let dash = v.spring("dash", flag(state is .Mixed), ui.motion.SETTLE)
+        let press = ui.clamp01(v.spring("press", flag(f.press), PRESS))
+        mark_fills(mut v, ui.clamp01(filled), press, f, u, 4.75, p)
+        line(mut v, label, LABEL_AT, w, font, p.words(u.enabled))
+        touch(mut v, label, u, move msg)
+        v.describe_role(.CheckBox)
+        v.describe(if state is .On { ui.CHECKED } else { 0u8 }, if state is .Mixed { "mixed" } else { "" })
+        at(mut v, "ring", ui.Rect.new(0.0, 0.0, BOX, BOX), ui.Style { radius: 4.75, focus_for: id }) { mut v =>
+            let ink = mark_ink(f, u, p)
+            v.canvas("mark", ui.Size { w: BOX, h: BOX }) { mut c, _ => paint_mark(mut c, ui.clamp01(check), ui.clamp01(dash), ink) }
+        }
+    }
+}
+
+/// The check runs down the short arm and up the long one.
+fn paint_mark(mut c: ui.canvas.Ctx, check: f32, dash: f32, ink: ui.Color) {
+    let st = ui.canvas.StrokeStyle { width: 1.9, ink, caps: ui.CAP_ROUND }
+    let a = ui.canvas.Pt.new(4.0, 8.9)
+    let b = ui.canvas.Pt.new(6.9, 12.0)
+    let d = ui.canvas.Pt.new(12.1, 4.5)
+    let bend: f32 = 0.32
+    let down = ui.clamp01(check / bend)
+    let up = ui.clamp01((check - bend) / (1.0 - bend))
+    let on_way = ui.canvas.Pt.new(lerp(a.x, b.x, down), lerp(a.y, b.y, down))
+    if up > 0.0 { elbow(mut c, a, b, ui.canvas.Pt.new(lerp(b.x, d.x, up), lerp(b.y, d.y, up)), st) } else if down > 0.0 { c.line(a, on_way, st) }
+    if dash > 0.0 { c.line(ui.canvas.Pt.new(8.0 - 2.4 * dash, 8.0), ui.canvas.Pt.new(8.0 + 2.4 * dash, 8.0), st) }
+}
+
+/// One choice of several, with its title beside it. `radios` makes a whole group of them.
+pub fn radio<Msg>(mut v: ui.View<Msg>, key: str, label: str, on: bool, u: Use, p: Palette, move msg: Msg) {
+    radio_in(mut v, key, label, on, u, .None, p, move msg)
+}
+
+/// `group` is the control that has the keyboard for this one, and whether its ring goes here.
+fn radio_in<Msg>(mut v: ui.View<Msg>, key: str, label: str, on: bool, u: Use, group: Option<(ui.Id, bool)>, p: Palette, move msg: Msg) {
+    let font = ui.Font.sized(BODY, ui.FACE_REGULAR)
+    let w = radio_width(mut v, label)
+    let id = v.scope_id().child(key).child("touch")
+    let f = feel(mut v, id, u)
+    let (ring, tapped) = match group {
+        .Some((who, true)) => (who, u.enabled && v.is_pressed(who))
+        .Some((_, false)) => (ui.Id.none(), false)
+        .None => (id, false)
+    }
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(BOX) }) { mut v =>
+        let t = v.spring("on", flag(on), THROW)
+        let press = ui.clamp01(v.spring("press", flag(f.press || tapped), PRESS))
+        mark_fills(mut v, ui.clamp01(t), press, f, u, BOX, p)
+        let dot = std.num.max<f32>(0.0, 5.0 * t)
+        plate(mut v, ui.Rect.new((BOX - dot) / 2.0, (BOX - dot) / 2.0, dot, dot), dot, mark_ink(f, u, p))
+        line(mut v, label, LABEL_AT, w, font, p.words(u.enabled))
+        touch(mut v, label, u, move msg)
+        if group is .Some(_) { v.skip_tab() }
+        v.describe_role(.Radio)
+        if on { v.describe(ui.CHECKED, "") }
+        at(mut v, "ring", ui.Rect.new(0.0, 0.0, BOX, BOX), ui.Style { corners: .Capsule, focus_for: ring }) { mut v => }
+    }
+}
+
+fn radio_width<Msg>(mut v: ui.View<Msg>, label: str) -> f32 {
+    LABEL_AT + std.f32.ceil(v.measure_text(label, ui.Font.sized(BODY, ui.FACE_REGULAR)))
+}
+
+const RADIO_GAP: f32 = 6.0
+
+/// A column of radio buttons. Tab stops at the group once and the arrow keys move the choice.
+/// `send` gets the index to select.
+pub fn radios<Msg>(mut v: ui.View<Msg>, key: str, label: str, labels: [str], selected: u64, u: Use, p: Palette, send: |u64| -> Msg) {
+    let n = labels.len()
+    if n == 0 { return }
+    let w: f32 = 0.0
+    for name in labels { w = std.num.max<f32>(w, radio_width(mut v, name)) }
+    let id = v.scope_id().child(key).child("touch")
+    let now = std.num.min<u64>(selected, n - 1)
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(n.to_f32() * (BOX + RADIO_GAP) - RADIO_GAP) }) { mut v =>
+        touch(mut v, label, u, send(now))
+        v.describe_role(.RadioGroup)
+        if selected < n { v.describe(0u8, labels[now]) }
+        if u.enabled {
+            // The space between the buttons is nothing to click.
+            v.on_drag(|_: ui.DragEvent| -> Option<Msg> { .None })
+            choice_keys(mut v, now, n, send)
+        }
+        v.col("choices", ui.Box { gap: RADIO_GAP }) { mut v =>
+            for i in 0..n { radio_in(mut v, "radio-${i}", labels[i], i == selected, u, .Some((id, i == now)), p, send(i)) }
+        }
+    }
+}
+
+/// The keys that walk a row or a column of choices.
+fn choice_keys<Msg>(mut v: ui.View<Msg>, now: u64, n: u64, send: |u64| -> Msg) {
+    let none = ui.Mods {}
+    let back = if now > 0 { now - 1 } else { 0 }
+    let next = std.num.min<u64>(now + 1, n - 1)
+    for key in [ui.KeyIn.Left, ui.KeyIn.Up] { v.on_key(key, none, send(back)) }
+    for key in [ui.KeyIn.Right, ui.KeyIn.Down] { v.on_key(key, none, send(next)) }
+    v.on_key(.Home, none, send(0))
+    v.on_key(.End, none, send(n - 1))
+}

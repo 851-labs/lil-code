@@ -996,14 +996,19 @@ static uint32_t first_scalar(NSString *str);
 static void on_a11y_action(void *ctx, uint32_t action, uint64_t node_id) {
     MacShell *s = (MacShell *)ctx;
     if (!s || node_id == 0uLL) return;
+    bool step = action == UI_A11Y_ACT_MORE || action == UI_A11Y_ACT_LESS;
     HostEvent ev = {
         .kind = UI_EV_A11Y_ACTION,
-        .mods = action,
+        .mods = step ? UI_A11Y_ACT_FOCUS : action,
         .a = (int32_t)(uint32_t)(node_id & 0xFFFFFFFFuLL),
         .b = (int32_t)(uint32_t)(node_id >> 32),
         .t_ns = shell_now_ns(s),
     };
     inbox_push(s, ev);
+    if (step) {
+        int32_t key = action == UI_A11Y_ACT_MORE ? NSRightArrowFunctionKey : NSLeftArrowFunctionKey;
+        inbox_push(s, (HostEvent){ .kind = 7u, .a = key, .t_ns = shell_now_ns(s) });
+    }
     if (!s->headless) post_wakeup_event();
 }
 

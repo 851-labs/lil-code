@@ -71,6 +71,9 @@ pub struct View<Msg> {
     reads_viewport: bool
     /// Set when `draw` queried hover state, so hover changes rebuild instead of painting in place.
     reads_hover: bool = false
+    /// The press, focus and front state this draw started with, and whether it read them.
+    touch: ui.engine.Touch = ui.engine.Touch {}
+    reads_touch: bool = false
     /// Set when `draw` called `View.measure_bytes` or `View.measure_text` on non-empty text.
     reads_measure: bool = false
     /// Set when a `View.measure_*` call during this draw missed the live host cache and fell back.
@@ -193,6 +196,7 @@ pub fn View.begin<Msg>(mut v: ui.View<Msg>) {
     v.hovered = ui.Id.none()
     v.reads_viewport = false
     v.reads_hover = false
+    v.reads_touch = false
     v.reads_measure = false
     v.measure_miss = false
     v.measure.clear_pending()
@@ -1174,6 +1178,7 @@ priv fn scope_enter<Msg, Child>(mut v: ui.View<Msg>, key: str, start_open: u64, 
         scrollers_take_room: v.scrollers_take_room
         hovered: v.hovered
         menu_owner: v.menu_owner
+        touch: v.touch
         reads_viewport: false
         reads_hover: false
         reads_measure: false
@@ -1224,6 +1229,7 @@ priv fn scope_restore_buffers<Msg, Child>(
     v.measure = std.mem.replace(mut child.measure, ui.engine.TextMeasureCache.empty())
     v.reads_viewport = v.reads_viewport || child.reads_viewport
     v.reads_hover = v.reads_hover || child.reads_hover
+    v.reads_touch = v.reads_touch || child.reads_touch
     v.reads_measure = v.reads_measure || child.reads_measure
     v.measure_miss = v.measure_miss || child.measure_miss
     v.edit_gen = child.edit_gen
@@ -1607,6 +1613,10 @@ pub struct DragEvent {
     pub dx: f32
     pub dy: f32
     pub rect: ui.Rect
+    /// The farthest the pointer has been from the start: how to tell a click with a slip from a drag.
+    pub strayed: f32 = 0.0
+    /// What `View.drag_from` said when the drag began.
+    pub from: f32 = 0.0
 }
 
 /// Horizontal pointer position normalized to `[0.0, 1.0]` across `ev.rect.w`.
@@ -2603,6 +2613,12 @@ pub fn View.lookup_style<Msg>(v: ui.View<Msg>, id: ui.StyleId) -> ui.Style {
     if slot < v.decl.styles.len() { v.decl.styles[slot] } else { ui.Style.plain() }
 }
 
+/// Keeps an enclosing memo from replaying what this draw worked out from live state.
+fn View.stop_memo<Msg>(mut v: ui.View<Msg>) {
+    v.memo.recording = .None
+    v.memo_poisoned = true
+}
+
 /// The number called `name`, on its way to `target`: how open a panel is, where an outline sits.
 /// Use it for whatever `draw` works out itself, and use the same number for everything that has to
 /// move together. For one node's own size, `View.spring_size` moves it without drawing again.
@@ -2619,8 +2635,7 @@ pub fn View.lookup_style<Msg>(v: ui.View<Msg>, id: ui.StyleId) -> ui.Style {
 /// ```
 pub fn View.spring<Msg>(mut v: ui.View<Msg>, name: str, target: f32, token: ui.motion.Token) -> f32 {
     // A memo would hold the number still.
-    v.memo.recording = .None
-    v.memo_poisoned = true
+    v.stop_memo()
     v.springs.at(scope_id(v).child(name), target, token, v.now_ns)
 }
 
@@ -2966,6 +2981,12 @@ pub struct Mark {
     decorative: bool = false
     draggable: bool = false
     input_handler: bool = false
+    role: Option<ui.engine.Role> = Option.None
+    skips_tab: bool = false
+    keeps_focus: bool = false
+    drag_from: Option<f32> = Option.None
+    /// This many bytes at `value_at` are the node's name, not its value.
+    name_len: u32 = 0u32
     flags: u8
     value_at: u32
     value_len: u32
@@ -2992,6 +3013,44 @@ pub fn View.describe_switch<Msg>(mut v: ui.View<Msg>, checked: bool) {
         node, is_switch: true, flags: if checked { ui.CHECKED } else { 0u8 },
         value_at: 0u32, value_len: 0u32
     })
+    v.memo_edit(node.to_u64())
+}
+
+/// Tells a screen reader what the target node is, when its shape doesn't say.
+pub fn View.describe_role<Msg>(mut v: ui.View<Msg>, role: ui.engine.Role) {
+    let .Some(node) = last_scoped_node(v) else { return }
+    ui.engine.insert_mark_sorted(mut v.decl, ui.engine.Mark { node, role: .Some(role), flags: 0u8, value_at: 0u32, value_len: 0u32 })
+    v.memo_edit(node.to_u64())
+}
+
+/// Leaves the target control out of Tab's order: one of a group that arrow keys walk.
+pub fn View.skip_tab<Msg>(mut v: ui.View<Msg>) {
+    let .Some(node) = last_scoped_node(v) else { return }
+    ui.engine.insert_mark_sorted(mut v.decl, ui.engine.Mark { node, skips_tab: true, flags: 0u8, value_at: 0u32, value_len: 0u32 })
+    v.memo_edit(node.to_u64())
+}
+
+/// Names the target node for a screen reader, when it shows no text of its own.
+pub fn View.describe_name<Msg>(mut v: ui.View<Msg>, name: str) {
+    let .Some(node) = last_scoped_node(v) else { return }
+    if name.len == 0 { return }
+    let value_at = v.decl.bytes.len().to_u32()
+    std.buf.push_str(mut v.decl.bytes.items, name)
+    ui.engine.insert_mark_sorted(mut v.decl, ui.engine.Mark { node, name_len: name.len.to_u32(), flags: 0u8, value_at, value_len: 0u32 })
+    v.memo_edit(node.to_u64())
+}
+
+/// A press on the target control leaves the focus where it is, as a button beside a text field does.
+pub fn View.keep_focus<Msg>(mut v: ui.View<Msg>) {
+    let .Some(node) = last_scoped_node(v) else { return }
+    ui.engine.insert_mark_sorted(mut v.decl, ui.engine.Mark { node, keeps_focus: true, flags: 0u8, value_at: 0u32, value_len: 0u32 })
+    v.memo_edit(node.to_u64())
+}
+
+/// The value a drag on the target control starts from. Its events carry it as `from`.
+pub fn View.drag_from<Msg>(mut v: ui.View<Msg>, value: f32) {
+    let .Some(node) = last_scoped_node(v) else { return }
+    ui.engine.insert_mark_sorted(mut v.decl, ui.engine.Mark { node, drag_from: .Some(value), flags: 0u8, value_at: 0u32, value_len: 0u32 })
     v.memo_edit(node.to_u64())
 }
 

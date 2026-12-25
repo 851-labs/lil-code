@@ -39,6 +39,14 @@ static NSAccessibilityRole ns_role_for(uint8_t role) {
         case UI_A11Y_ROLE_SWITCH:      return NSAccessibilityCheckBoxRole;
         case UI_A11Y_ROLE_DIALOG:      return NSAccessibilityGroupRole;
         case UI_A11Y_ROLE_EMBED:       return NSAccessibilityGroupRole;
+        case UI_A11Y_ROLE_CHECK_BOX:   return NSAccessibilityCheckBoxRole;
+        case UI_A11Y_ROLE_RADIO:       return NSAccessibilityRadioButtonRole;
+        case UI_A11Y_ROLE_RADIO_GROUP: return NSAccessibilityRadioGroupRole;
+        case UI_A11Y_ROLE_SLIDER:      return NSAccessibilitySliderRole;
+        case UI_A11Y_ROLE_POP_UP:      return NSAccessibilityPopUpButtonRole;
+        case UI_A11Y_ROLE_LINK:        return NSAccessibilityLinkRole;
+        case UI_A11Y_ROLE_PROGRESS:    return NSAccessibilityProgressIndicatorRole;
+        case UI_A11Y_ROLE_DISCLOSURE:  return NSAccessibilityDisclosureTriangleRole;
         default:                       return NSAccessibilityGroupRole;
     }
 }
@@ -140,6 +148,7 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
 - (NSAccessibilitySubrole)accessibilitySubrole {
     if (self.roleRaw == UI_A11Y_ROLE_LIST_ITEM) return NSAccessibilityTableRowSubrole;
     if (self.roleRaw == UI_A11Y_ROLE_DIALOG) return NSAccessibilityDialogSubrole;
+    if (self.roleRaw == UI_A11Y_ROLE_SWITCH) return NSAccessibilitySwitchSubrole;
     return nil;
 }
 
@@ -180,7 +189,7 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
 - (id)accessibilityValue {
     if (self.labelIsChoice) return self.labelText;
     // A check box value is always an explicit NSNumber: 0 = off, 1 = on, 2 = mixed.
-    if (self.roleRaw == UI_A11Y_ROLE_SWITCH) {
+    if (self.roleRaw == UI_A11Y_ROLE_SWITCH || self.roleRaw == UI_A11Y_ROLE_CHECK_BOX) {
         if ((self.flagsRaw & UI_A11Y_FLAG_CHECKED) != 0u) return @1;
         if ([self.valueText isEqualToString:@"mixed"]) return @2;
         return @0;
@@ -189,7 +198,14 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
         if (self.roleRaw == UI_A11Y_ROLE_BUTTON && [self.valueText isEqualToString:self.labelText]) {
             return (self.flagsRaw & UI_A11Y_FLAG_CHECKED) != 0u ? @1 : nil;
         }
+        // A range is a number to VoiceOver, from 0 to 100.
+        if (self.roleRaw == UI_A11Y_ROLE_SLIDER || self.roleRaw == UI_A11Y_ROLE_PROGRESS) {
+            return @(self.valueText.doubleValue);
+        }
         return self.valueText;
+    }
+    if (self.roleRaw == UI_A11Y_ROLE_RADIO || self.roleRaw == UI_A11Y_ROLE_DISCLOSURE) {
+        return (self.flagsRaw & (UI_A11Y_FLAG_CHECKED | UI_A11Y_FLAG_SELECTED | UI_A11Y_FLAG_EXPANDED)) != 0u ? @1 : @0;
     }
     if (self.roleRaw == UI_A11Y_ROLE_LABEL || self.roleRaw == UI_A11Y_ROLE_HEADING) {
         return self.labelText.length > 0 ? self.labelText : nil;
@@ -279,6 +295,18 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
     UiA11yStore *st = self.store;
     return st ? [st screenFrameForElement:self] : NSZeroRect;
 }
+
+- (BOOL)isRange { return self.roleRaw == UI_A11Y_ROLE_SLIDER || self.roleRaw == UI_A11Y_ROLE_PROGRESS; }
+- (id)accessibilityMinValue { return [self isRange] ? @0 : nil; }
+- (id)accessibilityMaxValue { return [self isRange] ? @100 : nil; }
+
+- (BOOL)step:(uint32_t)action {
+    if (self.roleRaw != UI_A11Y_ROLE_SLIDER || !self.isAccessibilityEnabled || !self.store) return NO;
+    [self.store emitAction:action nodeId:self.nodeId];
+    return YES;
+}
+- (BOOL)accessibilityPerformIncrement { return [self step:UI_A11Y_ACT_MORE]; }
+- (BOOL)accessibilityPerformDecrement { return [self step:UI_A11Y_ACT_LESS]; }
 
 - (BOOL)accessibilityPerformPress {
     if ((self.flagsRaw & UI_A11Y_FLAG_DISABLED) != 0u) return NO;
