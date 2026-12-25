@@ -18,7 +18,9 @@ pub fn start(variant: u64) -> State { State { variant } }
 
 const PAGES: [str; 3] = ["General", "Accounts", "Shortcuts"]
 const PANELS: [(str, str); 2] = [("sidebar.left", "Toggle sidebar  ⌃⌘S"), ("sidebar.right", "Toggle inspector  ⇧⌘D")]
-const ACTIONS: [(str, str); 2] = [("magnifyingglass", "Open command palette  ⌘K"), ("square.and.pencil", "New thread  ⌘N")]
+const ACTIONS: [(str, str); 2] = [
+    ("magnifyingglass", "Open command palette  ⌘K"), ("square.and.pencil", "New thread  ⌘N")
+]
 const SIDEBAR: f32 = 254.0
 /// The controls sit in the middle of a toolbar this tall.
 const BAR: f32 = 52.0
@@ -27,12 +29,22 @@ pub fn example(s: State) -> pixelbook.Example<Msg> {
     if s.variant == 2 {
         return pixelbook.Example {
             min_w: kit.HISTORY_WIDTH, max_w: kit.HISTORY_WIDTH, height: .Is(kit.TOOLBAR_CONTROL), resettable: true
-            note: "Move between three pages. At either end, only the available direction highlights.", source: .Some(pixelbook.Source { text: HISTORY.clone() })
+            note: "Move between three pages. At either end, only the available direction highlights.",
+            source: .Some(pixelbook.Source { text: HISTORY.clone() })
         }
     }
     let on = s.variant == 0
-    let note = if on { "Search opens the command palette. The pencil starts a thread without a project." } else { "Disabled actions keep their position and shortcut hints." }
-    pixelbook.Example { min_w: 190.0, max_w: 470.0, height: .Is(BAR), note: note.clone(), source: .Some(pixelbook.Source { text: std.text.replace(BUTTONS, "ENABLED", if on { "true" } else { "false" }) }) }
+    let note = if on {
+        "Search opens the command palette. The pencil starts a thread without a project."
+    } else {
+        "Disabled actions keep their position and shortcut hints."
+    }
+    pixelbook.Example {
+        min_w: 190.0, max_w: 470.0, height: .Is(BAR), note: note.clone()
+        source: .Some(pixelbook.Source {
+            text: std.text.replace(BUTTONS, "ENABLED", if on { "true" } else { "false" })
+        })
+    }
 }
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
@@ -49,7 +61,9 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     let w = kit.ACTIONS_WIDTH
     kit.place(mut v, "middle", ui.Rect.new(std.f32.min(SIDEBAR, area.w - 48.0) - 8.0 - w, top, w, side)) { mut v =>
         let all = [kit.ToolbarAction { symbol: symbol.clone(), name: name.clone() } for (symbol, name) in ACTIONS]
-        kit.toolbar_group(mut v, "actions", "Thread actions", all, kit.ToolbarGroup { id: glass, w, use }, p) { i => .Action(i) }
+        kit.toolbar_group(mut v, "actions", "Thread actions", all, kit.ToolbarGroup { id: glass, w, use }, p) { i =>
+            .Action(i)
+        }
         group_tips(s, "actions", [ACTIONS[0].1, ACTIONS[1].1], mut v)
     }
     for i in 0..2u64 {
@@ -66,7 +80,9 @@ priv fn group_tips(s: State, key: str, names: [str], mut v: ui.View<Msg>) {
     kit.group_tips(mut v, key, s.tips, names) { move m => .Tip(move m) }
 }
 
-pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) { kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) } }
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) }
+}
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     match move m {

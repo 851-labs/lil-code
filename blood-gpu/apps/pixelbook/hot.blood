@@ -12,7 +12,9 @@ namespace pixelbook
         let scene = ui.Scene.new<Msg>(s.wide, SIZE.h)
         ui.dispatch_with(mut scene, mut s, .Start, framed, on)
         provide { std.Unsafe } { provide { Voice, pixelbook.benchmarks.Mac } {
-            sh.run_probed(mut scene, mut s, framed, on) { mut s, mut sh, mut w, move t => after(mut s, mut sh, mut w, t) }
+            sh.run_probed(mut scene, mut s, framed, on) { mut s, mut sh, mut w, move t =>
+                after(mut s, mut sh, mut w, t)
+            }
         } }
         leave(move sh, move s)
     }

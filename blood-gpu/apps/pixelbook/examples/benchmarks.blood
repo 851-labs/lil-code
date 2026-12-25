@@ -20,7 +20,9 @@ pub fn start(variant: u64) -> State { State { page: pixelbook.benchmarks.Page.fr
 pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { min_w: 400.0, first: .Some(.Page(.Open)) } }
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
-    v.scope("page", |move m: pixelbook.benchmarks.Msg| -> Msg { .Page(move m) }) { mut v => s.page.draw(p, area.w, mut v) }
+    v.scope("page", |move m: pixelbook.benchmarks.Msg| -> Msg { .Page(move m) }) { mut v =>
+        s.page.draw(p, area.w, mut v)
+    }
 }
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     v.scope("over", |move m: pixelbook.benchmarks.Msg| -> Msg { .Page(move m) }) { mut v => s.page.draw_over(p, mut v) }
@@ -29,6 +31,8 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     let .Page(m) = move m
     let at = host.at.child("page").child("page").child("top")
-    let ask = c.scope(|move m: pixelbook.benchmarks.Msg| -> Msg { .Page(move m) }) { mut c => s.page.on(move m, mut c, at) }
+    let ask = c.scope(|move m: pixelbook.benchmarks.Msg| -> Msg { .Page(move m) }) { mut c =>
+        s.page.on(move m, mut c, at)
+    }
     if move ask is .Some(ask) { host.measure(move ask) }
 }

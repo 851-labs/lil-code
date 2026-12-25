@@ -33,19 +33,24 @@ priv fn Motion.frame(mut m: Motion, a: App, w: ui.Scene<SceneMsg>, seq: u64, res
     let .Some(s) = m.pending else { return }
     let sight = a.stage.talk().sight(w, talk_id())
     let page = w.rect_of(talk_id().child("transcript")) ?? ui.Rect.zero()
-    if m.seen is .Some(was) && was.row is .Some(row) && w.rect_of(row_place(row)) is .Some(r) { m.moved += (r.y - was.y).to_f64() }
+    if m.seen is .Some(was) && was.row is .Some(row) && w.rect_of(row_place(row)) is .Some(r) {
+        m.moved += (r.y - was.y).to_f64()
+    }
     m.seen = .Some(spot(a, w))
     let at = if m.wheels { m.phase.initial - m.moved } else { position(a, w, resize) }
     m.phase.frames.push(Sample {
         index: seq, position: at, extent: a.stage.talk().travel(a.stage.page_h).1.to_f64()
         column: std.f32.min(kit.COLUMN_WIDTH, std.f32.max(120.0, page.w - 68.0)).to_f64()
-        first: if sight.first is .Some(i) { i.to_i64() } else { -1 }, mounted: sight.rows, blank: sight.blank, wrong: sight.wrong
+        first: if sight.first is .Some(i) { i.to_i64() } else { -1 }, mounted: sight.rows, blank: sight.blank,
+        wrong: sight.wrong
         ..s
     })
     m.pending = .None
 }
 
-fn drive_on(mut a: App, mut sh: ui.Window, mut w: ui.Scene<SceneMsg>, name: str, long: u64, speed: f64, seq: u64, now: u64) -> (bool, u64) needs { Mac, ui.WindowHost, ui.ProbeHost } {
+fn drive_on(
+    mut a: App, mut sh: ui.Window, mut w: ui.Scene<SceneMsg>, name: str, long: u64, speed: f64, seq: u64, now: u64
+) -> (bool, u64) needs { Mac, ui.WindowHost, ui.ProbeHost } {
     let hz = a.visit.hz.to_f64()
     let resize = name == "resize"
     let still = name == "control"
@@ -57,9 +62,14 @@ fn drive_on(mut a: App, mut sh: ui.Window, mut w: ui.Scene<SceneMsg>, name: str,
             let half = long.to_f64() / 2000.0
             let leg = if speed > 0.0 { std.num.min<f64>(half, initial / speed) } else { half }
             let count = if first { 6 } else { (2.0 * leg * hz).ceil().to_u64() }
-            if first { a.visit.out.set("wheelAfterOpen", ms(now) - (a.visit.launch + (a.visit.out.get("cold") ?? 0.0))) }
+            if first {
+                a.visit.out.set("wheelAfterOpen", ms(now) - (a.visit.launch + (a.visit.out.get("cold") ?? 0.0)))
+            }
             a.stage.running = true
-            Motion { phase: Phase { name: name.clone(), begin: ms(now), end: ms(now), initial, expected: count }, count, leg, wheels: first || speed > 0.0, seen: .Some(spot(a, w)) }
+            Motion {
+                phase: Phase { name: name.clone(), begin: ms(now), end: ms(now), initial, expected: count }, count, leg
+                wheels: first || speed > 0.0, seen: .Some(spot(a, w))
+            }
         }
     }
     let m = move m
@@ -69,11 +79,17 @@ fn drive_on(mut a: App, mut sh: ui.Window, mut w: ui.Scene<SceneMsg>, name: str,
         m.ended = now
     }
     let wait: (bool, u64) = (true, 100)
-    if m.pending is .Some(_) { a.visit.motion = .Some(move m); return wait }
+    if m.pending is .Some(_) {
+        a.visit.motion = .Some(move m)
+        return wait
+    }
     if m.slot < m.count {
         let passed = ((ms(now) - m.phase.begin) * hz / 1000.0).round().to_u64()
         // One movement for each refresh, also when macOS lets two frames follow each other faster.
-        if m.last != 0 && (if first { (now - m.last).to_f64() < 0.9e9 / hz } else { passed <= m.slot }) { a.visit.motion = .Some(move m); return (true, 1) }
+        if m.last != 0 && (if first { (now - m.last).to_f64() < 0.9e9 / hz } else { passed <= m.slot }) {
+            a.visit.motion = .Some(move m)
+            return (true, 1)
+        }
         m.slot = if first { m.slot + 1 } else { std.num.min(m.count, std.num.max(m.slot + 1, passed)) }
         let t = std.num.min<f64>(m.slot.to_f64() / hz, 2.0 * m.leg)
         let begin = ui.ProbeHost.clock()
@@ -100,13 +116,19 @@ fn drive_on(mut a: App, mut sh: ui.Window, mut w: ui.Scene<SceneMsg>, name: str,
             // The loop only hears of a size that a person changes.
             let _ = sh.post_event(ui.engine.EV_RESIZE, 0, target.to_i32() * 16, 800 * 16)
         } else { w.invalidate() }
-        m.pending = .Some(Sample { due: if first { m.phase.begin + (m.slot - 1).to_f64() * 1000.0 / hz } else { m.phase.begin + t * 1000.0 }, start: ms(begin), target })
+        m.pending = .Some(Sample {
+            due: if first { m.phase.begin + (m.slot - 1).to_f64() * 1000.0 / hz } else { m.phase.begin + t * 1000.0 }
+            start: ms(begin), target
+        })
         a.visit.motion = .Some(move m)
         return (true, 0)
     }
     a.stage.running = false
     // The display tells about a frame a little later, and about a lost one after a quarter of a second.
-    if now - m.ended < 320_000_000 { a.visit.motion = .Some(move m); return (true, 10) }
+    if now - m.ended < 320_000_000 {
+        a.visit.motion = .Some(move m)
+        return (true, 10)
+    }
     a.visit.judge(mut m, a.stage.talk().following(), speed)
     a.visit.trace.phases.push(m.phase)
     a.visit.next()
@@ -116,7 +138,10 @@ fn drive_on(mut a: App, mut sh: ui.Window, mut w: ui.Scene<SceneMsg>, name: str,
 /// Works out the numbers of a movement.
 priv fn Visit.judge(mut v: Visit, mut m: Motion, following: bool, speed: f64) {
     for i in 0..m.phase.frames.len() {
-        if v.receipts.lookup(m.phase.frames[i].index) is .Some(r) { m.phase.frames[i].submitted = r.submitted; m.phase.frames[i].presented = r.shown }
+        if v.receipts.lookup(m.phase.frames[i].index) is .Some(r) {
+            m.phase.frames[i].submitted = r.submitted
+            m.phase.frames[i].presented = r.shown
+        }
     }
     let name = m.phase.name.clone()
     let frames = m.phase.frames.clone()
@@ -129,7 +154,9 @@ priv fn Visit.judge(mut v: Visit, mut m: Motion, following: bool, speed: f64) {
         if far < asked * 0.85 { v.out.warnings.push("$name covered under 85% of requested distance") }
     }
     v.out.motion(m.phase, v.hz, name == "control")
-    if name == "first" && !frames.is_empty() { v.out.set("firstDistance", m.phase.initial - frames[frames.len() - 1].position) }
+    if name == "first" && !frames.is_empty() {
+        v.out.set("firstDistance", m.phase.initial - frames[frames.len() - 1].position)
+    }
     if name == "scrub" {
         let least: f64 = 1.0
         for f in frames { least = std.num.min<f64>(least, f.position / std.num.max<f64>(1.0, f.extent)) }
@@ -140,6 +167,9 @@ priv fn Visit.judge(mut v: Visit, mut m: Motion, following: bool, speed: f64) {
         let narrow: f64 = kit.COLUMN_WIDTH.to_f64()
         for f in frames { narrow = std.num.min<f64>(narrow, f.column) }
         v.out.set("narrow", narrow)
-        v.out.check(narrow < 500.0 && frames[frames.len() - 1].column == kit.COLUMN_WIDTH.to_f64(), "Reading width did not change")
+        v.out.check(
+            narrow < 500.0 && frames[frames.len() - 1].column == kit.COLUMN_WIDTH.to_f64(),
+            "Reading width did not change"
+        )
     }
 }

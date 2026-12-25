@@ -62,20 +62,29 @@ fn stream_on(mut a: App, mut w: ui.Scene<SceneMsg>, seq: u64, now: u64) -> (bool
         }
     }
     let f = move f
-    if now < f.began { a.visit.feed = .Some(move f); return (true, 5) }
+    if now < f.began {
+        a.visit.feed = .Some(move f)
+        return (true, 5)
+    }
     let elapsed = (now - f.began).to_f64() / SECOND
     if f.ended == 0 && seq > 0 { f.look(a, w, seq) }
     if f.ended > 0 {
         // The last packet may still be on its way when Stop is pressed.
         if f.shown < count && seq > 0 && revision_of(tail(a, w)) == count { f.see(count, seq) }
-        if now - f.ended < 1_000_000_000 { a.visit.feed = .Some(move f); return (true, 20) }
+        if now - f.ended < 1_000_000_000 {
+            a.visit.feed = .Some(move f)
+            return (true, 20)
+        }
         a.visit.report(f, a.stage, w)
         a.stage.running = false
         a.visit.next()
         return (true, 0)
     }
     let ticks = (elapsed * a.visit.hz.to_f64()).to_u64() + 1
-    if ticks <= f.ticks { a.visit.feed = .Some(move f); return (true, 1) }
+    if ticks <= f.ticks {
+        a.visit.feed = .Some(move f)
+        return (true, 1)
+    }
     f.ticks = ticks
     if elapsed >= 10.0 && f.away is .None && !f.leaving && f.jump is .None {
         tell(mut a, mut w, .Leave)
@@ -83,25 +92,38 @@ fn stream_on(mut a: App, mut w: ui.Scene<SceneMsg>, seq: u64, now: u64) -> (bool
         // Words that were still on their way aren't seen until the reader is back.
         for i in f.shown..f.updates.len() { f.updates[i].name = "away" }
     }
-    if elapsed >= 20.0 && f.jump is .None { f.jump = .Some(now); tell(mut a, mut w, .Latest) }
+    if elapsed >= 20.0 && f.jump is .None {
+        f.jump = .Some(now)
+        tell(mut a, mut w, .Latest)
+    }
     while f.sent < count && f.sent.to_f64() / 20.0 <= elapsed {
         let after = f.sent.to_f64() / 20.0
         let text = a.visit.input.packet(f.sent)
-        f.updates.push(Happened { name: if after < 10.0 || after >= 20.0 { "update" } else { "away" }, index: f.sent + 1, due: ms(f.began) + after * 1000.0, sent: ms(now) })
+        f.updates.push(Happened {
+            name: if after < 10.0 || after >= 20.0 { "update" } else { "away" }, index: f.sent + 1
+            due: ms(f.began) + after * 1000.0, sent: ms(now)
+        })
         ui.dispatch_with(mut w, mut a, .Append(move text), draw_app, on_app)
         f.sent += 1
     }
     while f.typed < edits && f.typed.to_f64() / 8.0 <= elapsed {
         let k = f.typed % LETTERS.len()
         let letter = LETTERS[k..k + 1].clone()
-        f.fresh.push(Happened { name: "typing", index: f.typed + 1, due: ms(f.began) + f.typed.to_f64() * 125.0, sent: ms(now) })
+        f.fresh.push(Happened {
+            name: "typing", index: f.typed + 1, due: ms(f.began) + f.typed.to_f64() * 125.0
+            sent: ms(now)
+        })
         type_text(mut a, mut w, letter)
         f.expected.push(letter)
         f.typed += 1
-        if a.stage.demo.window.composer.text() != f.expected && a.visit.out.get("firstDivergence") is .None { a.visit.out.set("firstDivergence", f.typed.to_f64()) }
+        if a.stage.demo.window.composer.text() != f.expected && a.visit.out.get("firstDivergence") is .None {
+            a.visit.out.set("firstDivergence", f.typed.to_f64())
+        }
     }
     let long = c.seconds().to_f64()
-    if f.sent == count && f.typed == edits && f.fresh.is_empty() && elapsed >= long && (f.shown == count || c is .Cancel) || elapsed > long + 5.0 {
+    if f.sent == count && f.typed == edits && f.fresh.is_empty() && elapsed >= long && (
+        f.shown == count || c is .Cancel
+    ) || elapsed > long + 5.0 {
         a.visit.out.set("finishAfter", elapsed * 1000.0)
         tell(mut a, mut w, .Finish(c is .Cancel))
         f.ended = now
@@ -109,17 +131,28 @@ fn stream_on(mut a: App, mut w: ui.Scene<SceneMsg>, seq: u64, now: u64) -> (bool
     a.visit.feed = .Some(move f)
     (true, 0)
 }
-fn tail(a: App, w: ui.Scene<SceneMsg>) -> str { if a.stage.talk().following() { a.stage.talk().tail(w.now_ns, if w.slab.v.look.reduce_motion { .Reduced } else { .Full }) } else { "" } }
+fn tail(a: App, w: ui.Scene<SceneMsg>) -> str {
+    if a.stage.talk().following() {
+        a.stage.talk().tail(w.now_ns, if w.slab.v.look.reduce_motion { .Reduced } else { .Full })
+    } else {
+        ""
+    }
+}
 
 /// Reads the frame that was just drawn.
 priv fn Feed.look(mut f: Feed, a: App, w: ui.Scene<SceneMsg>, seq: u64) {
     let revision = revision_of(tail(a, w))
     if revision > f.shown && revision <= f.sent {
-        if f.jump is .Some(at) && f.caught is .None { f.caught = .Some((Happened { name: "catchUp", index: revision, due: ms(at), sent: ms(at) }, seq)) }
+        if f.jump is .Some(at) && f.caught is .None {
+            f.caught = .Some((Happened { name: "catchUp", index: revision, due: ms(at), sent: ms(at) }, seq))
+        }
         f.see(revision, seq)
     }
     for e in std.mem.replace(mut f.fresh, []) { f.typing.push((e.clone(), seq)) }
-    if f.leaving && !a.stage.talk().following() { f.leaving = false; f.away = .Some(spot(a, w)) }
+    if f.leaving && !a.stage.talk().following() {
+        f.leaving = false
+        f.away = .Some(spot(a, w))
+    }
     else if f.away is .Some(was) && f.jump is .None && was.row is .Some(row) {
         let y = (w.rect_of(row_place(row)) ?? ui.Rect.zero()).y
         f.drift = std.num.max<f64>(f.drift, (y - was.y).abs().to_f64())
@@ -127,7 +160,12 @@ priv fn Feed.look(mut f: Feed, a: App, w: ui.Scene<SceneMsg>, seq: u64) {
 }
 priv fn Feed.see(mut f: Feed, revision: u64, seq: u64) {
     let batch: u64 = 0
-    for i in f.shown + 1..revision + 1 { if f.updates[i - 1].name == "update" { f.frames.insert(i, seq); batch += 1 } }
+    for i in f.shown + 1..revision + 1 {
+        if f.updates[i - 1].name == "update" {
+            f.frames.insert(i, seq)
+            batch += 1
+        }
+    }
     f.merged += batch.saturating_sub(1)
     f.shown = revision
 }
@@ -143,13 +181,19 @@ priv fn Visit.report(mut v: Visit, f: Feed, s: Stage, w: ui.Scene<SceneMsg>) {
     let all: Vec<(Happened, u64)> = []
     for u in f.updates { all.push((u.clone(), f.frames.lookup(u.index) ?? 0)) }
     for t in f.typing { all.push(t.clone()) }
-    if f.caught is .Some(c) { v.out.set("jumpRevision", c.0.index.to_f64()); all.push(c.clone()) }
+    if f.caught is .Some(c) {
+        v.out.set("jumpRevision", c.0.index.to_f64())
+        all.push(c.clone())
+    }
     for name in ["typing", "update", "catchUp"] {
         let (times, queue): (Vec<f64>, Vec<f64>) = ([], [])
         for i in 0..all.len() {
             if all[i].0.name != name { continue }
             queue.push(all[i].0.sent - all[i].0.due)
-            if v.shown_from(all[i].1) is .Some(at) { all[i].0.presented = at; times.push(at - all[i].0.due) }
+            if v.shown_from(all[i].1) is .Some(at) {
+                all[i].0.presented = at
+                times.push(at - all[i].0.due)
+            }
         }
         v.out.record(name, times)
         v.out.record("${name}Queue", queue)

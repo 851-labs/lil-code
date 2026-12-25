@@ -22,14 +22,20 @@ pub struct State {
 pub const PANES: u32 = client.composer.MENUS + 1
 
 /// `bar` shows where a new conversation will run.
-pub fn start(move data: client.samples.Sample, bar: bool, glass: u32) -> State { State { composer: client.composer.Composer.new(data.work.app), data: move data, bar, glass } }
+pub fn start(move data: client.samples.Sample, bar: bool, glass: u32) -> State {
+    State { composer: client.composer.Composer.new(data.work.app), data: move data, bar, glass }
+}
 
-pub fn example<M>(s: State) -> pixelbook.Example<M> { pixelbook.Example { min_w: 440.0, max_w: 760.0, resettable: true } }
+pub fn example<M>(s: State) -> pixelbook.Example<M> {
+    pixelbook.Example { min_w: 440.0, max_w: 760.0, resettable: true }
+}
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     v.col("session", ui.Box { w: .Fixed(area.w) }) { mut v =>
         if s.foot is .Some(foot) {
-            v.scope("foot", |move m: kit.transcript.Msg| -> Msg { .Foot(move m) }) { mut v => let _ = foot.view.draw_alone(p, mut v, "", area.w) }
+            v.scope("foot", |move m: kit.transcript.Msg| -> Msg { .Foot(move m) }) { mut v =>
+                let _ = foot.view.draw_alone(p, mut v, "", area.w)
+            }
             v.spacer("under foot", .Fill, .Fixed(16.0))
         }
         v.scope("composer", |move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut v =>
@@ -43,8 +49,14 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
 }
 
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
-    if s.foot is .Some(foot) { v.scope("foot", |move m: kit.transcript.Msg| -> Msg { .Foot(move m) }) { mut v => foot.view.draw_tips(p, mut v) } }
-    v.scope("composer", |move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut v => s.composer.draw_over(s.data.work.app, p, s.glass + 1, mut v) }
+    if s.foot is .Some(foot) {
+        v.scope("foot", |move m: kit.transcript.Msg| -> Msg { .Foot(move m) }) { mut v =>
+            foot.view.draw_tips(p, mut v)
+        }
+    }
+    v.scope("composer", |move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut v =>
+        s.composer.draw_over(s.data.work.app, p, s.glass + 1, mut v)
+    }
 }
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) -> Out {
@@ -52,7 +64,9 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
     let out: Out = .Nothing
     match move m {
         .Compose(m) => {
-            let asked = c.scope(|move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut c => s.composer.on(move m, s.data.work.app, mut c) }
+            let asked = c.scope(|move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut c =>
+                s.composer.on(move m, s.data.work.app, mut c)
+            }
             s.data.work.app.composing = s.composer.is_composing()
             match move asked {
                 .Do(action) => s.data.work.perform(move action, c.now())
@@ -61,14 +75,18 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
                 .Nothing => ()
             }
         }
-        .Driver(m) => c.scope(|move m: client.samples.Msg| -> Msg { .Driver(move m) }) { mut c => s.data.on(move m, mut c) }
+        .Driver(m) => c.scope(|move m: client.samples.Msg| -> Msg { .Driver(move m) }) { mut c =>
+            s.data.on(move m, mut c)
+        }
         .Settled => s.data.work.refresh()
         .Foot(m) => {
             if s.foot is .None { return .Nothing }
             let ask: Option<kit.transcript.Ask> = .None
             if move std.mem.replace(mut s.foot, .None) is .Some(foot) {
                 let foot = move foot
-                ask = c.scope(|move m: kit.transcript.Msg| -> Msg { .Foot(move m) }) { mut c => foot.view.on(move m, mut c) }
+                ask = c.scope(|move m: kit.transcript.Msg| -> Msg { .Foot(move m) }) { mut c =>
+                    foot.view.on(move m, mut c)
+                }
                 s.foot = .Some(move foot)
             }
             if ask is .Some(.Accept) { s.answer(true, c.now()) }
@@ -76,7 +94,9 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
         }
     }
     c.scope(|move m: client.samples.Msg| -> Msg { .Driver(move m) }) { mut c => s.data.run(mut c) }
-    let _ = c.scope(|move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut c => s.composer.sync(s.data.work.app, mut c) }
+    let _ = c.scope(|move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut c =>
+        s.composer.sync(s.data.work.app, mut c)
+    }
     if s.data.driver.take_news() is .Some(words) { host.report(words) }
     if s.data.work.changes != changes { s.follow(c.now(), mut host) }
     out
@@ -98,11 +118,16 @@ priv fn State.follow(mut s: State, now: u64, mut host: pixelbook.Host) {
     let app = s.data.work.app
     let phase = app.phase()
     let available = app.available()
-    if phase is .Idle { s.foot = .None } else if !(s.foot is .Some(old) && old.phase == phase && old.available == available) {
+    if phase is .Idle { s.foot = .None } else if !(
+        s.foot is .Some(old) && old.phase == phase && old.available == available
+    ) {
         let view = client.transcript.footer(phase, app.draft().identity.provider.title(), available)
         if !(s.foot is .Some(old) && old.phase == phase) { view.fade_in(now) }
         s.foot = .Some(Foot { phase: phase.clone(), available, view })
     }
     if app.selected.is_empty() { return }
-    host.report(match phase { .Streaming => "Sending…", .Waiting(_) | .Asking(_) => "Waiting for approval", .Failed(_) => "Failed", .Idle => "Turn ended" })
+    host.report(match phase {
+        .Streaming => "Sending…"
+        .Waiting(_) | .Asking(_) => "Waiting for approval", .Failed(_) => "Failed", .Idle => "Turn ended"
+    })
 }

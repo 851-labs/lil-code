@@ -24,7 +24,9 @@ fn State.name(s: State) -> str { if s.edge is .Leading { "Toggle sidebar  ⌃⌘
 fn State.target(s: State, w: f32) -> kit.panes.Widths { kit.panes.Widths { left: if s.open { w } else { 0.0 } } }
 
 /// How much of the pane is in view.
-fn State.seen<M>(s: State, p: kit.Palette, w: f32, mut v: ui.View<M>) -> f32 { (if s.wide == w { s.slide.widths(mut v, p).left } else { s.target(w).left }).round() }
+fn State.seen<M>(s: State, p: kit.Palette, w: f32, mut v: ui.View<M>) -> f32 {
+    (if s.wide == w { s.slide.widths(mut v, p).left } else { s.target(w).left }).round()
+}
 /// Where its material is.
 pub fn State.covers<M>(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<M>) -> ui.Rect {
     let seen = s.seen(p, area.w, mut v)
@@ -40,7 +42,9 @@ pub fn open<M>(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<M>, send:
     let seen = s.seen(p, area.w, mut v)
     let leading = s.edge is .Leading
     let place = v.open_row("place", ui.Box { h: .Fill, justify: if leading { .Start } else { .End } })
-    let pane = v.open_stack("pane", ui.Box { w: .Fixed(seen), h: .Fill, style: v.style(ui.Style { clip_children: true }) })
+    let pane = v.open_stack(
+        "pane", ui.Box { w: .Fixed(seen), h: .Fill, style: v.style(ui.Style { clip_children: true }) }
+    )
     v.material("material", if leading { .Sidebar } else { .Inspector }, s.native + 1, ui.CornerRadii {})
     // What slides out keeps its width.
     let slide = v.open_row("slide", ui.Box { h: .Fill, justify: if leading { .End } else { .Start } })
@@ -57,19 +61,34 @@ pub fn close<M>(s: State, move o: Open, p: kit.Palette, area: ui.Size, mut v: ui
     v.end(move place)
     let leading = s.edge is .Leading
     let x = if leading { 12.0 } else { area.w - 48.0 }
-    kit.place_styled(mut v, "toggle", ui.Rect.new(x, (kit.TOOLBAR_HEIGHT - kit.TOOLBAR_CONTROL) / 2.0, kit.TOOLBAR_CONTROL, kit.TOOLBAR_CONTROL), ui.Style { overlay: true }) { mut v =>
-        kit.toolbar_button(mut v, "button", s.name(), if leading { "sidebar.left" } else { "sidebar.right" }, s.native, kit.Use {}, p, send(.Toggle))
+    kit.place_styled(
+        mut v, "toggle",
+        ui.Rect.new(x, (kit.TOOLBAR_HEIGHT - kit.TOOLBAR_CONTROL) / 2.0, kit.TOOLBAR_CONTROL, kit.TOOLBAR_CONTROL),
+        ui.Style { overlay: true }
+    ) { mut v =>
+        kit.toolbar_button(
+            mut v, "button", s.name(), if leading { "sidebar.left" } else { "sidebar.right" }, s.native, kit.Use {}, p,
+            send(.Toggle)
+        )
         kit.tip(mut v, "button", s.tips, s.name()) { move m => send(.Tip(move m)) }
     }
 }
 
 /// The tooltip, over the window.
-pub fn draw_over<M>(s: State, p: kit.Palette, mut v: ui.View<M>, send: |move Msg| -> M) { kit.tip_layer(mut v, s.tips, p) { move m => send(.Tip(move m)) } }
+pub fn draw_over<M>(s: State, p: kit.Palette, mut v: ui.View<M>, send: |move Msg| -> M) {
+    kit.tip_layer(mut v, s.tips, p) { move m => send(.Tip(move m)) }
+}
 
 pub fn State.on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>) {
     match move m {
-        .Toggle => { s.open = !s.open; s.slide.go(s.target(s.wide), c.now()) }
-        .Wide(w) => { s.wide = w; s.slide.put(s.target(w)) }
+        .Toggle => {
+            s.open = !s.open
+            s.slide.go(s.target(s.wide), c.now())
+        }
+        .Wide(w) => {
+            s.wide = w
+            s.slide.put(s.target(w))
+        }
         .Tip(m) => s.tips.on(move m, mut c) { move m => .Tip(move m) }
     }
 }

@@ -1,16 +1,33 @@
 /// Puts the controls of the Benchmarks page where Swift has them.
 namespace pixelbook.benchmarks
 
-priv fn words(mut v: ui.View<Msg>, key: str, text: str, x: f32, y: f32, w: f32, color: ui.Color, size: f32 = 12.0, face: u8 = ui.FACE_REGULAR) {
-    pixelbook.label(mut v, key, text, x + pixelbook.LABEL_PAD, y, w - pixelbook.LABEL_PAD * 2.0, ui.Font.sized(size, face), color)
+priv fn words(
+    mut v: ui.View<Msg>, key: str, text: str, x: f32, y: f32, w: f32, color: ui.Color, size: f32 = 12.0,
+    face: u8 = ui.FACE_REGULAR
+) {
+    pixelbook.label(
+        mut v, key, text, x + pixelbook.LABEL_PAD, y, w - pixelbook.LABEL_PAD * 2.0, ui.Font.sized(size, face), color
+    )
 }
-priv fn push(mut v: ui.View<Msg>, s: Page, key: str, title: str, x: f32, y: f32, w: f32, on: bool, p: kit.Palette, tip: str, move msg: Msg, role: kit.Role = .Plain) {
+priv fn push(
+    mut v: ui.View<Msg>, s: Page, key: str, title: str, x: f32, y: f32, w: f32, on: bool, p: kit.Palette, tip: str,
+    move msg: Msg, role: kit.Role = .Plain
+) {
     let id = kit.touch_id(v.scope_id().child(key).child("at").child("button"))
-    kit.place(mut v, key, ui.Rect.new(x, y, w, 28.0)) { mut v => kit.button(mut v, "button", title, kit.Button { role, size: .Large, w, use: kit.Use { enabled: on } }, p, move msg) }
+    kit.place(mut v, key, ui.Rect.new(x, y, w, 28.0)) { mut v =>
+        kit.button(
+            mut v, "button", title, kit.Button { role, size: .Large, w, use: kit.Use { enabled: on } }, p, move msg
+        )
+    }
     if tip != "" { kit.tip_for(mut v, id, s.tips, tip) { move m => .Tip(move m) } }
 }
-priv fn choice(mut v: ui.View<Msg>, key: str, name: str, value: str, x: f32, y: f32, w: f32, on: bool, p: kit.Palette, move msg: Msg) {
-    kit.place(mut v, key, ui.Rect.new(x, y, w, 24.0)) { mut v => kit.popup(mut v, "popup", name, value, kit.Popup { w, use: kit.Use { enabled: on } }, p, move msg) }
+priv fn choice(
+    mut v: ui.View<Msg>, key: str, name: str, value: str, x: f32, y: f32, w: f32, on: bool, p: kit.Palette,
+    move msg: Msg
+) {
+    kit.place(mut v, key, ui.Rect.new(x, y, w, 24.0)) { mut v =>
+        kit.popup(mut v, "popup", name, value, kit.Popup { w, use: kit.Use { enabled: on } }, p, move msg)
+    }
 }
 
 pub fn Page.draw(s: Page, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
@@ -20,18 +37,30 @@ pub fn Page.draw(s: Page, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
     let c = s.selected()
     let kind = s.mode.kind()
     let idle = !s.going
-    let detail = if run is .Some(r) { if s.more { r.summary(c, kind) } else { r.overview(c, kind) } } else { c.note().clone() }
+    let detail = if run is .Some(r) {
+        if s.more { r.summary(c, kind) } else { r.overview(c, kind) }
+    } else {
+        c.note().clone()
+    }
     let modes = std.f32.min(152.0, w - 272.0)
     v.col("page", ui.Box { w: .Fixed(w) }) { mut v =>
         let top = v.open_stack("top", ui.Box { w: .Fixed(w), h: .Fixed(tall + 106.0) })
         choice(mut v, "modes", "Run type", s.mode.title(), 0.0, 2.0, modes, idle, p, .AskMode)
         push(mut v, s, "run", if idle { "Run" } else { "Stop" }, modes + 6.0, 0.0, 66.0, true, p, "", .Start, .Primary)
-        push(mut v, s, "replay", "Replay row", modes + 77.0, 0.0, 98.0, idle, p, "Run the selected case in a new process.", .Replay)
-        push(mut v, s, "compare", "Compare…", w - 94.0, 0.0, 94.0, idle, p, "Alternate this build with another trusted local copy of Pixelbook.", .Compare)
+        push(
+            mut v, s, "replay", "Replay row", modes + 77.0, 0.0, 98.0, idle, p,
+            "Run the selected case in a new process.", .Replay
+        )
+        push(
+            mut v, s, "compare", "Compare…", w - 94.0, 0.0, 94.0, idle, p,
+            "Alternate this build with another trusted local copy of Pixelbook.", .Compare
+        )
         words(mut v, "progress", s.line, 2.0, 35.0, w - 4.0, p.secondary)
         kit.tip_for(mut v, v.scope_id().child("progress").child("at"), s.tips, s.line) { move m => .Tip(move m) }
         kit.place(mut v, "table", ui.Rect.new(0.0, 64.0, w, tall)) { mut v =>
-            v.scope("table", |move m: pixelbook.TableMsg| -> Msg { .Table(move m) }) { mut v => draw_table(mut v, s.table, run, s.mode, rows, w, p) }
+            v.scope("table", |move m: pixelbook.TableMsg| -> Msg { .Table(move m) }) { mut v =>
+                draw_table(mut v, s.table, run, s.mode, rows, w, p)
+            }
         }
         let y = 64.0 + tall + 18.0
         words(mut v, "selection", c.title(), 2.0, y, w - 110.0, p.label, 14.0, ui.FACE_SEMIBOLD)
@@ -40,20 +69,42 @@ pub fn Page.draw(s: Page, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
             kit.place(mut v, "more", ui.Rect.new(w - 100.0, y, 100.0, 20.0)) { mut v => more(mut v, title, p) }
         }
         v.end(move top)
-        v.text_box("detail", detail, .Fill, .Hug, v.style(ui.Style { color: .Some(p.secondary), font: ui.Font.sized(12.0, ui.FACE_REGULAR), pad: ui.Insets { left: pixelbook.LABEL_PAD, right: pixelbook.LABEL_PAD } }))
+        v.text_box(
+            "detail", detail, .Fill, .Hug,
+            v.style(ui.Style {
+                color: .Some(p.secondary), font: ui.Font.sized(12.0, ui.FACE_REGULAR)
+                pad: ui.Insets { left: pixelbook.LABEL_PAD, right: pixelbook.LABEL_PAD }
+            })
+        )
         let foot = v.open_stack("foot", ui.Box { w: .Fixed(w), h: .Fixed(118.0) })
         let shown = ""
         for (title, key) in s.mode.metrics() { if key == s.metric { shown = title.clone() } }
         choice(mut v, "metric", "History metric", shown, 0.0, 10.0, 148.0, true, p, .AskMetric)
-        let trend = if run is .Some(r) { r.timeline(s.metric, c, kind, s.runs, s.pinned()) } else { "Run this case to begin its history." }
+        let trend = if run is .Some(r) {
+            r.timeline(s.metric, c, kind, s.runs, s.pinned())
+        } else {
+            "Run this case to begin its history."
+        }
         words(mut v, "trend", trend, 158.0, 12.0, w - 162.0, p.secondary)
         kit.tip_for(mut v, v.scope_id().child("trend").child("at"), s.tips, trend) { move m => .Tip(move m) }
-        kit.place_styled(mut v, "rule", ui.Rect.new(0.0, 49.0, w, 1.0), ui.Style { bg: .Some(p.separator) }) { mut v => }
+        let rule = ui.Style { bg: .Some(p.separator) }
+        kit.place_styled(mut v, "rule", ui.Rect.new(0.0, 49.0, w, 1.0), rule) { mut v => }
         choice(mut v, "saved", "Past runs", s.saved(), 0.0, 64.0, w - 173.0, idle && !s.runs.is_empty(), p, .AskRun)
-        let (whole, held): (bool, bool) = match run { .Some(r) => (r.complete, r.id == s.pinned()), .None => (false, false) }
-        push(mut v, s, "pin", if held { "Unpin" } else { "Pin" }, w - 167.0, 62.0, 67.0, idle && whole, p, "Use this run as the reference for this run type.", .Pin)
+        let (whole, held): (bool, bool) = match run {
+            .Some(r) => (r.complete, r.id == s.pinned())
+            .None => (false, false)
+        }
+        push(
+            mut v, s, "pin", if held { "Unpin" } else { "Pin" }, w - 167.0, 62.0, 67.0, idle && whole, p,
+            "Use this run as the reference for this run type.", .Pin
+        )
         push(mut v, s, "show", "Show files", w - 96.0, 62.0, 96.0, run is .Some(_), p, "", .Show)
-        let machine = if run is .Some(r) { "${r.machine.hardware} · ${r.machine.hz} Hz · ${if r.machine.debug { "Debug" } else { "Release" }} · ${r.machine.system}" } else { "Use Release for timing. The test window ignores clicks and uses synthetic data." }
+        let machine = if run is .Some(r) {
+            let build = if r.machine.debug { "Debug" } else { "Release" }
+            "${r.machine.hardware} · ${r.machine.hz} Hz · $build · ${r.machine.system}"
+        } else {
+            "Use Release for timing. The test window ignores clicks and uses synthetic data."
+        }
         words(mut v, "machine", machine, 2.0, 96.0, w - 4.0, p.secondary)
         v.end(move foot)
     }
@@ -63,9 +114,31 @@ pub fn Page.draw(s: Page, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
 priv fn more(mut v: ui.View<Msg>, title: str, p: kit.Palette) {
     let id = v.scope_id().child("button").child("touch")
     let over = v.is_hovered(id)
-    v.stack("button", ui.Box { w: .Fixed(100.0), h: .Fixed(20.0), style: v.style(ui.Style { corners: .Capsule, focus_for: id, bg: .Some(if over { p.fill } else { ui.Color.clear() }) }) }) { mut v =>
-        v.text_box("title", title, .Fill, .Fill, v.style(ui.Style { color: .Some(if over { p.secondary } else { p.tertiary }), font: ui.Font.aligned(11.0, ui.FACE_SEMIBOLD, .Center), pad: ui.Insets { top: 3.0 } }))
-        v.button_box("touch", title, .Fill, .Fill, v.style(ui.Style { bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()), font: ui.Font.sized(0.0, ui.FACE_REGULAR), pad: ui.Insets.zero() }), .More)
+    v.stack(
+        "button",
+        ui.Box {
+            w: .Fixed(100.0), h: .Fixed(20.0)
+            style: v.style(ui.Style {
+                corners: .Capsule, focus_for: id
+                bg: .Some(if over { p.fill } else { ui.Color.clear() })
+            })
+        }
+    ) { mut v =>
+        v.text_box(
+            "title", title, .Fill, .Fill,
+            v.style(ui.Style {
+                color: .Some(if over { p.secondary } else { p.tertiary })
+                font: ui.Font.aligned(11.0, ui.FACE_SEMIBOLD, .Center), pad: ui.Insets { top: 3.0 }
+            })
+        )
+        v.button_box(
+            "touch", title, .Fill, .Fill,
+            v.style(ui.Style {
+                bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()), font: ui.Font.sized(0.0, ui.FACE_REGULAR)
+                pad: ui.Insets.zero()
+            }),
+            .More
+        )
         v.keep_focus()
     }
 }

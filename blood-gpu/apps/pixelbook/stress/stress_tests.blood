@@ -18,13 +18,19 @@ priv fn List.small() -> List {
 test "a reply that grew says the same as one read at once" {
     let a = List.small()
     let one = Stream.of(0)
-    for _ in 0..90 { one.receive(); a.write(one.text) }
+    for _ in 0..90 {
+        one.receive()
+        a.write(one.text)
+    }
     assert a.settled_rows > 0
     let b = List.small()
     b.caching = false
     b.write(one.text)
     assert a.reply_n == b.reply_n
-    for i in 0..a.reply_n { assert a.rows[a.reply_at + i].text == b.rows[b.reply_at + i].text && a.rows[a.reply_at + i].key == b.rows[b.reply_at + i].key }
+    for i in 0..a.reply_n {
+        assert a.rows[a.reply_at + i].text == b.rows[b.reply_at + i].text
+            && a.rows[a.reply_at + i].key == b.rows[b.reply_at + i].key
+    }
     assert a.height() == b.height() && a.first == b.first
 }
 

@@ -8,7 +8,12 @@ const DESCENT: f32 = 0.210_937_5
 /// A line of text whose box is `h` tall and starts at `y`.
 priv fn words<Msg>(mut v: ui.View<Msg>, value: str, x: f32, base: f32, w: f32, font: ui.Font, color: ui.Color) {
     let h = std.f32.ceil(font.size_pt * 1.25)
-    let _ = v.paint_text(value, ui.PaintText { at: ui.Rect.new(x, base - (h + font.size_pt * (ASCENT - DESCENT)) / 2.0, w + 6.0, h), color, font })
+    let _ = v.paint_text(
+        value,
+        ui.PaintText {
+            at: ui.Rect.new(x, base - (h + font.size_pt * (ASCENT - DESCENT)) / 2.0, w + 6.0, h), color, font
+        }
+    )
 }
 priv fn baseline(y: f32, h: f32, size: f32) -> f32 { y + std.f32.round(h / 2.0 + size * (ASCENT - DESCENT) / 2.0) }
 /// A label in the middle of a row `h` tall. It is cut short at `w`.
@@ -16,7 +21,10 @@ priv fn label<Msg>(mut v: ui.View<Msg>, value: str, x: f32, y: f32, w: f32, h: f
     if w < 1.0 { return }
     let font = ui.Font.sized(SMALL, if bold { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR })
     let long = v.measure_text(value, font)
-    if long <= w { words(mut v, value, x, baseline(y, h, SMALL), long, font, color); return }
+    if long <= w {
+        words(mut v, value, x, baseline(y, h, SMALL), long, font, color)
+        return
+    }
     let end = value.len()
     while end > 0 && v.measure_text("${value[0..end]}…", font) > w { end = value.floor_char_boundary(end - 1) }
     words(mut v, "${value[0..end]}…", x, baseline(y, h, SMALL), w, font, color)
@@ -51,13 +59,21 @@ fn Plan.paint<Msg>(p: Plan, mut v: ui.View<Msg>, s: List, look: kit.Palette) {
             .Image => {
                 let side = if s.loaded { one.h - 12.0 } else { std.f32.min(w * 0.55, 40.0) }
                 if !s.loaded { box(mut v, x, one.y + 6.0, side, one.h - 12.0, panel, 8.0) }
-                label(mut v, if s.loaded { r.text } else { "Loading image…" }, x + side + 12.0, one.y + 6.0, w - side - 12.0, one.h - 12.0, look.secondary, false)
+                label(
+                    mut v, if s.loaded { r.text } else { "Loading image…" }, x + side + 12.0, one.y + 6.0,
+                    w - side - 12.0, one.h - 12.0, look.secondary, false
+                )
             }
             .Checks => {
                 box(mut v, x, one.y + 4.0, w, one.h - 8.0, panel, 8.0)
                 label(mut v, "✓", x + 12.0, one.y + 4.0, w - 24.0, one.h - 8.0, look.green, true)
                 label(mut v, r.text, x + 32.0, one.y, w - 44.0, one.h, look.label, true)
-                if w >= 336.0 { label(mut v, "Layout  ·  Selection  ·  Copy", x + w - 184.0, one.y, 174.0, one.h, look.secondary, false) }
+                if w >= 336.0 {
+                    label(
+                        mut v, "Layout  ·  Selection  ·  Copy", x + w - 184.0, one.y, 174.0, one.h, look.secondary,
+                        false
+                    )
+                }
             }
             _ => paint_text(mut v, s, r, one, x, look)
         }
@@ -71,9 +87,17 @@ priv fn paint_text<Msg>(mut v: ui.View<Msg>, s: List, r: Row, one: Shown, x: f32
     let left = x + r.lead()
     if r.quote > 0 {
         let top = one.y + if one.spot.part == 0 { 3.0 } else { 0.0 }
-        box(mut v, x, top, 2.0, one.y + one.h - top - if one.spot.part + 1 == r.parts.len() { 3.0 } else { 0.0 }, look.separator)
+        box(
+            mut v, x, top, 2.0, one.y + one.h - top - if one.spot.part + 1 == r.parts.len() { 3.0 } else { 0.0 },
+            look.separator
+        )
     }
-    if r.marker != "" && one.spot.part == 0 { label(mut v, r.marker, left - (if r.shape is .Code { 12.0 } else { 0.0 }) - 17.0, y, 17.0, line, look.secondary, false) }
+    if r.marker != "" && one.spot.part == 0 {
+        label(
+            mut v, r.marker, left - (if r.shape is .Code { 12.0 } else { 0.0 }) - 17.0, y, 17.0, line, look.secondary,
+            false
+        )
+    }
     let value = r.text[part.start.to_u64()..part.end.to_u64()]
     let base = baseline(0.0, line, r.shape.font().size_pt)
     let picked = s.picked(one.spot.row, part)

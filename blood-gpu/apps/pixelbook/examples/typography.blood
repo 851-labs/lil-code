@@ -6,7 +6,10 @@ pub fn story() -> pixelbook.Story {
         id: "typography", title: "Typography", symbol: "textformat"
         help: "Each style name uses its own font. Click a row to copy the Swift expression for that font."
         variants: ["System text styles", "Miso"]
-        keywords: ["NSFont", "markdown", "lists", "size", "weight", "font", "footer", "heading", "subheading", "caption", "title", "monospace"]
+        keywords: [
+            "NSFont", "markdown", "lists", "size", "weight", "font", "footer", "heading", "subheading", "caption"
+            "title", "monospace"
+        ]
         style: .Page
     }
 }
@@ -21,13 +24,20 @@ pub fn start(variant: u64) -> State { State { variant } }
 struct Entry { name: str, size: f32, face: u8, token: str }
 
 /// One of the system's text styles, by its name in Swift.
-priv fn style(name: str, size: f32, face: u8, key: str) -> Entry { Entry { name: name.clone(), size, face, token: ".preferredFont(forTextStyle: .$key)" } }
+priv fn style(name: str, size: f32, face: u8, key: str) -> Entry {
+    Entry { name: name.clone(), size, face, token: ".preferredFont(forTextStyle: .$key)" }
+}
 priv fn sized(name: str, size: f32, face: u8) -> Entry {
     let kind = if face == ui.FACE_MONO { "monospacedSystemFont" } else { "systemFont" }
-    Entry { name: name.clone(), size, face, token: ".$kind(ofSize: ${points(size)}, weight: .${std.text.lower(weight(face))})" }
+    Entry {
+        name: name.clone(), size, face
+        token: ".$kind(ofSize: ${points(size)}, weight: .${std.text.lower(weight(face))})"
+    }
 }
 fn points(size: f32) -> str { if size == std.f32.floor(size) { "${size.to_u64()}" } else { "${size.to_u64()}.5" } }
-fn weight(face: u8) -> str { match face { ui.FACE_MEDIUM => "Medium", ui.FACE_SEMIBOLD => "Semibold", ui.FACE_BOLD => "Bold", _ => "Regular" } }
+fn weight(face: u8) -> str {
+    match face { ui.FACE_MEDIUM => "Medium", ui.FACE_SEMIBOLD => "Semibold", ui.FACE_BOLD => "Bold", _ => "Regular" }
+}
 
 fn entries(variant: u64) -> Vec<Entry> {
     if variant == 0 {
@@ -75,10 +85,15 @@ priv fn State.look(s: State, w: f32) -> pixelbook.TableLook {
     let end: f32 = if compact { 78.0 } else { 84.0 }
     let room = std.f32.max(0.0, w - 62.0 - end)
     let name = if compact { room } else { std.f32.min(194.0, std.f32.floor(w * 0.24)) }
-    pixelbook.TableLook { name: TITLES[s.variant].clone(), titles: ["Style", "NSFont", "Size", "Weight"], columns: [name, room - name, 62.0, end], row: ROWS[s.variant] }
+    pixelbook.TableLook {
+        name: TITLES[s.variant].clone(), titles: ["Style", "NSFont", "Size", "Weight"]
+        columns: [name, room - name, 62.0, end], row: ROWS[s.variant]
+    }
 }
 
-pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { min_w: 300.0, height: .Is(s.look(820.0).height(entries(s.variant).len())) } }
+pub fn example(s: State) -> pixelbook.Example<Msg> {
+    pixelbook.Example { min_w: 300.0, height: .Is(s.look(820.0).height(entries(s.variant).len())) }
+}
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     let rows: Vec<pixelbook.TableRow> = []
@@ -87,20 +102,34 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
         // The Mac draws Caption 2 in medium and calls its weight regular.
         let named = if e.token.contains(".caption2") { "Regular" } else { weight(e.face) }
         rows.push(pixelbook.TableRow { copies: swift.clone(), cells: [
-            pixelbook.TableCell { text: e.name.clone(), font: ui.Font.sized(e.size, e.face), inset: 4.0, tip: swift.clone() }
-            pixelbook.TableCell { text: e.token.clone(), font: ui.Font.sized(12.0, ui.FACE_MONO), quiet: true, tip: swift.clone() }
-            pixelbook.TableCell { text: "${points(e.size)} pt", font: ui.Font.sized(12.0, ui.FACE_TABULAR_MONO), tip: swift.clone() }
-            pixelbook.TableCell { text: named.clone(), font: ui.Font.sized(12.0, ui.FACE_REGULAR), end: true, tip: swift.clone() }
+            pixelbook.TableCell {
+                text: e.name.clone(), font: ui.Font.sized(e.size, e.face), inset: 4.0, tip: swift.clone()
+            }
+            pixelbook.TableCell {
+                text: e.token.clone(), font: ui.Font.sized(12.0, ui.FACE_MONO), quiet: true, tip: swift.clone()
+            }
+            pixelbook.TableCell {
+                text: "${points(e.size)} pt", font: ui.Font.sized(12.0, ui.FACE_TABULAR_MONO), tip: swift.clone()
+            }
+            pixelbook.TableCell {
+                text: named.clone(), font: ui.Font.sized(12.0, ui.FACE_REGULAR), end: true, tip: swift.clone()
+            }
         ] })
     }
-    v.scope("table", |move m: pixelbook.TableMsg| -> Msg { .Table(move m) }) { mut v => pixelbook.table(mut v, s.table, s.look(area.w), rows, p) }
+    v.scope("table", |move m: pixelbook.TableMsg| -> Msg { .Table(move m) }) { mut v =>
+        pixelbook.table(mut v, s.table, s.look(area.w), rows, p)
+    }
 }
 
-pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) { kit.tip_layer(mut v, s.table.tips, p) { move m => .Table(.Tip(move m)) } }
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    kit.tip_layer(mut v, s.table.tips, p) { move m => .Table(.Tip(move m)) }
+}
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     let .Table(m) = move m
     let at = host.at.child("table")
-    let copied = c.scope(|move m: pixelbook.TableMsg| -> Msg { .Table(move m) }) { mut c => s.table.on(move m, mut c, at) }
+    let copied = c.scope(|move m: pixelbook.TableMsg| -> Msg { .Table(move m) }) { mut c =>
+        s.table.on(move m, mut c, at)
+    }
     if copied.is_some() { host.report("Copied Swift") }
 }

@@ -21,34 +21,49 @@ fn tool(provider: model.LocalProvider) -> str { "/Sample/bin/${provider.id()}" }
 
 pub fn start() -> State {
     let tools: Vec<model.ToolPath> = []
-    for p in [model.LocalProvider.Codex, model.LocalProvider.OpenCode] { tools.push(model.ToolPath { provider: p, path: tool(p) }) }
+    for p in [model.LocalProvider.Codex, model.LocalProvider.OpenCode] {
+        tools.push(model.ToolPath { provider: p, path: tool(p) })
+    }
     State { setup: client.accounts.Setup.new(model.AccountSetup.new(tools, .None)) }
 }
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     if !s.result.is_empty() {
-        pixelbook.label(mut v, "result", s.result, 12.0, area.h / 2.0 - 12.5, area.w - 24.0, ui.Font.aligned(14.0, ui.FACE_MEDIUM, .Center), p.secondary)
+        pixelbook.label(
+            mut v, "result", s.result, 12.0, area.h / 2.0 - 12.5, area.w - 24.0,
+            ui.Font.aligned(14.0, ui.FACE_MEDIUM, .Center), p.secondary
+        )
         return
     }
     // Swift has a window's material here, which can't cover the dots of the page.
     v.rect("ground", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(p.window) }) })
     v.decorative()
-    v.scope("form", |move m: client.accounts.SetupMsg| -> Msg { .Form(move m) }) { mut v => s.setup.draw(p, area, mut v) }
+    v.scope("form", |move m: client.accounts.SetupMsg| -> Msg { .Form(move m) }) { mut v =>
+        s.setup.draw(p, area, mut v)
+    }
 }
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
-    if s.result.is_empty() { v.scope("form", |move m: client.accounts.SetupMsg| -> Msg { .Form(move m) }) { mut v => s.setup.draw_over(p, mut v) } }
+    if s.result.is_empty() {
+        v.scope("form", |move m: client.accounts.SetupMsg| -> Msg { .Form(move m) }) { mut v =>
+            s.setup.draw_over(p, mut v)
+        }
+    }
 }
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     if !s.result.is_empty() { return }
     let out = match move m {
-        .Form(m) => c.scope(|move m: client.accounts.SetupMsg| -> Msg { .Form(move m) }) { mut c => s.setup.on(move m, mut c) }
+        .Form(m) => c.scope(|move m: client.accounts.SetupMsg| -> Msg { .Form(move m) }) { mut c =>
+            s.setup.on(move m, mut c)
+        }
         .Found(provider) => s.setup.perform(.Found { provider, path: tool(provider) })
         .SignedIn(choice) => {
             // Cancelling was quicker.
             let cancelled = !s.setup.state.can_cancel_sign_in()
             if !cancelled { s.signed_in = true }
-            s.setup.finish_sign_in(if cancelled { .Cancelled { draft_preserved: false } } else { .SignedIn }, move choice)
+            s.setup.finish_sign_in(
+                if cancelled { .Cancelled { draft_preserved: false } } else { .SignedIn }, move choice
+            )
         }
     }
     s.answer(move out, mut c, mut host)

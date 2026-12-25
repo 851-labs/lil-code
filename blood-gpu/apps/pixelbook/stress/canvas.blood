@@ -32,7 +32,9 @@ const PACE: f64 = 10.5
 /// The window goes after the swing by this share of what is left, each second.
 const CHASE: f64 = 42.0
 /// New lines come in at this pace instead of jumping.
-const GLIDE: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.07, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.07, bounce: 0.0 } }
+const GLIDE: ui.motion.Token = ui.motion.Token {
+    enter: ui.motion.Spring { duration: 0.07, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.07, bounce: 0.0 }
+}
 
 /// Moves the window for this moment of Auto Scroll, which began at `began`.
 fn Plan.swing(mut p: Plan, mut v: ui.View<Msg>, s: List, began: u64) {
@@ -58,7 +60,10 @@ fn swung(t: f64) -> f32 {
 fn draw_rows(mut v: ui.View<Msg>, s: List, hand: Hand, plan: Plan, look: kit.Palette) {
     let (w, h) = (plan.w, plan.h)
     let place = plan.place()
-    v.stack("transcript", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { bg: .Some(look.content), clip_children: true }) }) { mut v =>
+    v.stack(
+        "transcript",
+        ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { bg: .Some(look.content), clip_children: true }) }
+    ) { mut v =>
         v.describe_name("Transcript")
         plan.paint(mut v, s, look)
         let i: u64 = 0
@@ -72,12 +77,18 @@ fn draw_rows(mut v: ui.View<Msg>, s: List, hand: Hand, plan: Plan, look: kit.Pal
             while i < plan.shown.len() && plan.shown[i].spot.row == row {
                 let one = plan.shown[i]
                 bottom = one.y + one.h
-                if r.shape.has_text() && bottom > 0.0 && one.y < h { if said != "" { said.push(" ") }; said.push(r.text[r.parts[one.spot.part].start.to_u64()..r.parts[one.spot.part].end.to_u64()]) }
+                if r.shape.has_text() && bottom > 0.0 && one.y < h {
+                    if said != "" { said.push(" ") }
+                    said.push(r.text[r.parts[one.spot.part].start.to_u64()..r.parts[one.spot.part].end.to_u64()])
+                }
                 i += 1
             }
             if bottom <= 0.0 || top >= h || r.shape is .Rule { continue }
             // Text out of the window is cut, so that a long block's place can be spoken too.
-            if r.shape.has_text() { top = std.f32.max(0.0, top); bottom = std.f32.min(h, bottom) }
+            if r.shape.has_text() {
+                top = std.f32.max(0.0, top)
+                bottom = std.f32.min(h, bottom)
+            }
             let hold = v.open_col("at ${r.key}", ui.Box { h: .Fill, pad: ui.Insets { left: r.x(), top } })
             match r.shape {
                 .Tool => {
@@ -89,7 +100,11 @@ fn draw_rows(mut v: ui.View<Msg>, s: List, hand: Hand, plan: Plan, look: kit.Pal
                     v.on_click(.Canvas(.Toggle { row, from: place }))
                     v.on_input { move e =>
                         match e.kind {
-                            .Down { button, .. } => if button is .Left { .Send(.Canvas(.Toggle { row, from: place })) } else { .Pass }
+                            .Down { button, .. } => if button is .Left {
+                                .Send(.Canvas(.Toggle { row, from: place }))
+                            } else {
+                                .Pass
+                            }
                             .Wheel { .. } => reply(s, hand, move e, .None, place, .None)
                             _ => .Pass
                         }
@@ -99,7 +114,12 @@ fn draw_rows(mut v: ui.View<Msg>, s: List, hand: Hand, plan: Plan, look: kit.Pal
                 .Image => {
                     let side = std.f32.min(r.width(w) * 0.55, bottom - top - 12.0)
                     v.col("picture", ui.Box { pad: ui.Insets { top: 6.0 } }) { mut v =>
-                        if s.loaded { v.picture("icon", ui.Size { w: side, h: side }, ui.Picture { name: "app-icon" }, ui.StyleId.none()) }
+                        if s.loaded {
+                            v.picture(
+                                "icon", ui.Size { w: side, h: side }, ui.Picture { name: "app-icon" },
+                                ui.StyleId.none()
+                            )
+                        }
                     }
                     v.describe_role(.Image)
                     v.describe_name(r.text)
@@ -115,19 +135,30 @@ fn draw_rows(mut v: ui.View<Msg>, s: List, hand: Hand, plan: Plan, look: kit.Pal
         let thumb = plan.thumb(hand, v.now_ns, v.scrollers_take_room)
         if thumb is .Some(t) { draw_thumb(mut v, hand, t, look) }
     }
-    let hit: Option<Pos> = match v.input_request { .Some(r) => plan.pos(mut v, s, r.event.x, std.num.clamp(r.event.y, 0.0, h)), .None => .None }
+    let hit: Option<Pos> = match v.input_request {
+        .Some(r) => plan.pos(mut v, s, r.event.x, std.num.clamp(r.event.y, 0.0, h))
+        .None => .None
+    }
     let thumb = plan.thumb(hand, v.now_ns, v.scrollers_take_room)
     v.on_input { move e => reply(s, hand, move e, hit, place, thumb) }
-    if hand.past != 0.0 && hand.drag is .Some((x, y)) && s.selection is .Some((_, was)) && plan.pos(mut v, s, x, std.num.clamp(y, 0.0, h)) is .Some(to) {
+    if hand.past != 0.0 && hand.drag is .Some((x, y)) && s.selection is .Some((_, was)) && plan.pos(
+        mut v, s, x, std.num.clamp(y, 0.0, h)
+    ) is .Some(to) {
         let end = plan.down < 0.5
         let there = if end { s.at is .End } else { s.at == .Row(place.from) }
         if to != was || !there { v.tell(.Canvas(.Reach { to, from: place.from, end })) }
     }
 }
 
-priv fn reply(s: List, hand: Hand, move e: ui.InputEvent, hit: Option<Pos>, from: Place, thumb: Option<Thumb>) -> ui.Reply<Msg> {
+priv fn reply(
+    s: List, hand: Hand, move e: ui.InputEvent, hit: Option<Pos>, from: Place, thumb: Option<Thumb>
+) -> ui.Reply<Msg> {
     match e.kind {
-        .Wheel { dy, precise, .. } => if dy == 0.0 { .Take } else { .Send(.Canvas(.Scroll { from, by: if precise { dy } else { dy / ui.engine.LINE * 22.0 } })) }
+        .Wheel { dy, precise, .. } => if dy == 0.0 {
+            .Take
+        } else {
+            .Send(.Canvas(.Scroll { from, by: if precise { dy } else { dy / ui.engine.LINE * 22.0 } }))
+        }
         .Down { button, .. } => {
             if !(button is .Left) { return .Pass }
             if thumb is .Some(t) && e.x >= t.zone.x {
@@ -137,14 +168,19 @@ priv fn reply(s: List, hand: Hand, move e: ui.InputEvent, hit: Option<Pos>, from
             .Send(.Canvas(.Press { at: hit, from }))
         }
         .Move => {
-            if hand.grab is .Some((held, _)) && thumb is .Some(t) { return .Send(.Canvas(.Thumb { from, share: std.num.clamp((e.y - held - t.track.y) / t.way, 0.0, 1.0) })) }
+            if hand.grab is .Some((held, _)) && thumb is .Some(t) {
+                return .Send(.Canvas(.Thumb { from, share: std.num.clamp((e.y - held - t.track.y) / t.way, 0.0, 1.0) }))
+            }
             if hand.drag is .Some(_) { return .Send(.Canvas(.Drag { x: e.x, y: e.y, from, to: hit })) }
             let over = match thumb { .Some(t) => e.x >= t.zone.x, .None => false }
             if over == hand.over() { .Take } else { .Send(.Canvas(.Over(over))) }
         }
         .Up { .. } | .Cancel => .Send(.Canvas(.Drop))
         .Leave => if hand.over() { .Send(.Canvas(.Over(false))) } else { .Pass }
-        .Key { key, .. } => if e.mods.cmd && key is .Char { ch } && ch == 'c' && s.selection is .Some((a, b)) && a != b { .Send(.Canvas(.Copy)) } else { .Pass }
+        .Key { key, .. } => {
+            let copy = e.mods.cmd && key is .Char { ch } && ch == 'c'
+            if copy && s.selection is .Some((a, b)) && a != b { .Send(.Canvas(.Copy)) } else { .Pass }
+        }
         _ => .Pass
     }
 }

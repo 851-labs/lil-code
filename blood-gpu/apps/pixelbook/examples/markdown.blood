@@ -24,7 +24,9 @@ pub fn example(s: State) -> pixelbook.Example<Msg> {
 }
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
-    v.scope("reply", |move m: kit.transcript.Msg| -> Msg { .Reply(move m) }) { mut v => let _ = s.reply.draw_alone(p, mut v, "Rendered reply", area.w) }
+    v.scope("reply", |move m: kit.transcript.Msg| -> Msg { .Reply(move m) }) { mut v =>
+        let _ = s.reply.draw_alone(p, mut v, "Rendered reply", area.w)
+    }
 }
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
@@ -32,7 +34,11 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
         .Reply(m) => c.scope(|move m: kit.transcript.Msg| -> Msg { .Reply(move m) }) { mut c =>
             if s.reply.on(move m, mut c) is .Some(.Open(url)) {
                 // The page opens addresses. The sample's own files have no preview yet.
-                if url.starts_with("document:") || url.starts_with("asset:") { host.report("No preview for this file yet") } else { host.open(url) }
+                if url.starts_with("document:") || url.starts_with("asset:") {
+                    host.report("No preview for this file yet")
+                } else {
+                    host.open(url)
+                }
             }
         }
     }

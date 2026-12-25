@@ -38,35 +38,72 @@ pub struct State {
 }
 
 pub fn start(variant: u64) -> State {
-    let first: Vec<str> = match variant { 0 => ["This Mac", "main"], 1 => ["main", "main", "main"], 2 => ["main"], 3 => ["folder:miso"], _ => ["This Mac"] }
+    let first: Vec<str> = match variant {
+        0 => ["This Mac", "main"]
+        1 => ["main", "main", "main"]
+        2 => ["main"]
+        3 => ["folder:miso"]
+        _ => ["This Mac"]
+    }
     let query = match variant { 3 => "m", 4 => "offline", _ => "" }
-    State { variant, choices: first.map { id => Choice { selected: id.clone() } }, panel: kit.ComboState { query: query.clone() } }
+    State {
+        variant, choices: first.map { id => Choice { selected: id.clone() } }
+        panel: kit.ComboState { query: query.clone() }
+    }
 }
 
 pub fn example(s: State) -> pixelbook.Example<Msg> {
-    let source: Option<pixelbook.Source> = .Some(pixelbook.Source { text: [PICKERS, ALIGNMENT, BRANCHES, FILTERED, NO_RESULTS][s.variant].clone() })
-    if s.variant == 0 { return pixelbook.Example { min_w: 380.0, max_w: 760.0, height: .Is(30.0), resettable: true, note: PICKERS_NOTE.clone(), source } }
-    if s.variant == 1 { return pixelbook.Example { min_w: 340.0, max_w: 590.0, height: .Is(30.0), resettable: true, note: ALIGNMENT_NOTE.clone(), source } }
-    pixelbook.Example { size: .Some(panel_size(s.variant)), resettable: true, note: PANEL_NOTES[s.variant - 2].clone(), source }
+    let source: Option<pixelbook.Source> = .Some(pixelbook.Source {
+        text: [
+            PICKERS, ALIGNMENT, BRANCHES, FILTERED, NO_RESULTS
+        ][s.variant].clone()
+    })
+    if s.variant == 0 {
+        return pixelbook.Example {
+            min_w: 380.0, max_w: 760.0, height: .Is(30.0), resettable: true, note: PICKERS_NOTE.clone(), source
+        }
+    }
+    if s.variant == 1 {
+        return pixelbook.Example {
+            min_w: 340.0, max_w: 590.0, height: .Is(30.0), resettable: true, note: ALIGNMENT_NOTE.clone(), source
+        }
+    }
+    pixelbook.Example {
+        size: .Some(panel_size(s.variant)), resettable: true, note: PANEL_NOTES[s.variant - 2].clone(), source
+    }
 }
 
 /// What `kit.combo_size` measures for them.
 fn panel_size(variant: u64) -> ui.Size {
-    match variant { 2 => ui.Size { w: 247.0, h: 326.0 }, 3 => ui.Size { w: 194.0, h: 214.0 }, _ => ui.Size { w: 194.0, h: 102.0 } }
+    match variant {
+        2 => ui.Size { w: 247.0, h: 326.0 }
+        3 => ui.Size { w: 194.0, h: 214.0 }
+        _ => ui.Size { w: 194.0, h: 102.0 }
+    }
 }
 
 priv fn branches(names: Vec<str>) -> Vec<kit.ComboOption> {
-    names.map { n => kit.ComboOption { id: n.clone(), title: n.clone(), symbol: "arrow.triangle.branch", section: "Branches" } }
+    names.map { n =>
+        kit.ComboOption { id: n.clone(), title: n.clone(), symbol: "arrow.triangle.branch", section: "Branches" }
+    }
 }
 priv fn all_branches() -> Vec<kit.ComboOption> {
-    branches(["main", "release", "fix/keyboard-focus", "feature/sidebar-sections", "feature/inline-review", "feature/searchable-pickers", "fix/editor-selection", "fix/window-restoration", "test/streaming-replay"])
+    branches([
+        "main", "release", "fix/keyboard-focus", "feature/sidebar-sections", "feature/inline-review"
+        "feature/searchable-pickers", "fix/editor-selection", "fix/window-restoration", "test/streaming-replay"
+    ])
 }
 priv fn hosts() -> Vec<kit.ComboOption> {
-    [kit.ComboOption { id: "This Mac", title: "This Mac", symbol: "laptopcomputer" }, kit.ComboOption { id: "Mac mini", title: "Mac mini", symbol: "macmini" }]
+    [
+        kit.ComboOption { id: "This Mac", title: "This Mac", symbol: "laptopcomputer" }
+        kit.ComboOption { id: "Mac mini", title: "Mac mini", symbol: "macmini" }
+    ]
 }
 priv fn projects() -> Vec<kit.ComboOption> {
     let out = [kit.ComboOption { id: "none", title: "No Project", symbol: "minus.circle" }]
-    for n in ["miso", "lil-mux", "atlas", "inkwell", "website"] { out.push(kit.ComboOption { id: "folder:$n", title: n.clone(), symbol: "folder" }) }
+    for n in ["miso", "lil-mux", "atlas", "inkwell", "website"] {
+        out.push(kit.ComboOption { id: "folder:$n", title: n.clone(), symbol: "folder" })
+    }
     out
 }
 
@@ -80,7 +117,10 @@ fn State.menu(s: State, i: u64) -> kit.ComboMenu {
     kit.ComboMenu { options, selected: s.choices[i].selected.clone() }
 }
 priv fn State.prompt(s: State, i: u64) -> str {
-    match s.variant { 0 => if i == 0 { "Search hosts…" } else { "Search branches…" }, 1 | 2 => "Search branches…", 3 => "Search projects…", _ => "Search hosts…" }.clone()
+    match s.variant {
+        0 => if i == 0 { "Search hosts…" } else { "Search branches…" }
+        1 | 2 => "Search branches…", 3 => "Search projects…", _ => "Search hosts…"
+    }.clone()
 }
 /// What the button shows: the title of the choice, except where the title names the alignment.
 fn State.title(s: State, i: u64) -> str {
@@ -91,7 +131,10 @@ fn State.title(s: State, i: u64) -> str {
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     if s.variant > 1 {
-        let look = kit.ComboPanel { glass: pixelbook.NATIVE + s.variant.to_u32() * 10, prompt: s.prompt(0), max_w: if s.variant == 3 { 420.0 } else { 300.0 } }
+        let look = kit.ComboPanel {
+            glass: pixelbook.NATIVE + s.variant.to_u32() * 10, prompt: s.prompt(0)
+            max_w: if s.variant == 3 { 420.0 } else { 300.0 }
+        }
         kit.combo_panel(mut v, "panel", s.panel, s.menu(0), look, area, p) { move m => .Panel(move m) }
         return
     }
@@ -109,10 +152,23 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
         from = (area.w - widths[0] - widths[1] - 12.0) / 2.0
     }
     for i in 0..buttons.len() {
-        let x = if s.variant == 1 { (area.w - widths[i]) * i.to_f32() / 2.0 } else if i == 0 { from } else { from + widths[0] + 12.0 }
+        let x = if s.variant == 1 {
+            (area.w - widths[i]) * i.to_f32() / 2.0
+        } else if i == 0 {
+            from
+        } else {
+            from + widths[0] + 12.0
+        }
         kit.place(mut v, "picker $i", ui.Rect.new(x, 2.0, widths[i], kit.COMBO_H)) { mut v =>
             kit.combo_button(mut v, "button", s.choices[i].box, s.menu(i), buttons[i], p) { move m => .Pick(i, move m) }
-            if s.variant == 0 { kit.tip(mut v, "button", s.tips, if i == 0 { "Choose a sample host" } else { "Base revision — ${s.choices[1].selected}" }) { move m => .Tip(move m) } }
+            if s.variant == 0 {
+                kit.tip(
+                    mut v, "button", s.tips,
+                    if i == 0 { "Choose a sample host" } else { "Base revision — ${s.choices[1].selected}" }
+                ) { move m =>
+                    .Tip(move m)
+                }
+            }
         }
     }
 }
@@ -122,7 +178,9 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     if s.variant > 1 { return }
     for i in 0..s.choices.len() {
         let along = if s.variant == 1 { ALONG[i] } else if i == 0 { kit.Along.Leading } else { kit.Along.Trailing }
-        let look = kit.Combo { glass: pixelbook.NATIVE + (s.variant * 10 + i).to_u32(), prompt: s.prompt(i), at: kit.Placement { along } }
+        let look = kit.Combo {
+            glass: pixelbook.NATIVE + (s.variant * 10 + i).to_u32(), prompt: s.prompt(i), at: kit.Placement { along }
+        }
         kit.combo_menu(mut v, "menu $i", s.choices[i].box, s.menu(i), look, p) { move m => .Pick(i, move m) }
     }
     if s.variant == 0 { kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) } }
@@ -135,7 +193,11 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
             let menu = s.menu(i)
             let .Some(pick) = s.choices[i].box.on(move m, menu, mut c) else { return }
             s.choices[i].selected = move pick.id
-            host.report(if s.variant == 0 { "${s.title(1)} · ${s.title(0)}" } else { "${s.title(i)} · ${s.choices[i].selected}" })
+            host.report(if s.variant == 0 {
+                "${s.title(1)} · ${s.title(0)}"
+            } else {
+                "${s.title(i)} · ${s.choices[i].selected}"
+            })
         }
         .Panel(m) => {
             let menu = s.menu(0)

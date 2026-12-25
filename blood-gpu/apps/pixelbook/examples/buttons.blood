@@ -43,7 +43,11 @@ const NOTES: [str; 7] = [
 const WIDTHS: [f32; 7] = [204.0, 204.0, 202.0, 156.0, 212.0, 212.0, 212.0]
 
 pub fn example(s: State) -> pixelbook.Example<Msg> {
-    pixelbook.Example { min_w: WIDTHS[s.variant], max_w: 760.0, height: .Is(36.0), resettable: s.variant != 6, note: NOTES[s.variant].clone(), source: .Some(pixelbook.Source { text: pixelbook.examples.buttons_source.of(s.variant) }) }
+    pixelbook.Example {
+        min_w: WIDTHS[s.variant], max_w: 760.0, height: .Is(36.0), resettable: s.variant != 6
+        note: NOTES[s.variant].clone()
+        source: .Some(pixelbook.Source { text: pixelbook.examples.buttons_source.of(s.variant) })
+    }
 }
 
 /// One button of a row.
@@ -66,10 +70,20 @@ priv fn button(s: State, i: u64, f: Face, p: kit.Palette, mut v: ui.View<Msg>, m
     let use = kit.Use { enabled: s.variant != 6 }
     let name = if f.name != "" { f.name.clone() } else { f.help() }
     let id = pixelbook.NATIVE + i.to_u32()
-    if f.glass && f.title != "" { kit.glass_button(mut v, "button", f.title, kit.GlassButton { id, w: f.w, use }, p, move msg) }
+    if f.glass && f.title != "" {
+        kit.glass_button(mut v, "button", f.title, kit.GlassButton { id, w: f.w, use }, p, move msg)
+    }
     else if f.glass { kit.glass_icon_button(mut v, "button", name, f.symbol, kit.GlassIcon { id, use }, p, move msg) }
-    else if f.title == "" { kit.icon_button(mut v, "button", name, f.symbol, kit.IconButton { role: f.role, side: f.w, use }, p, move msg) }
-    else { kit.button(mut v, "button", f.title, kit.Button { role: f.role, size: .Large, symbol: f.symbol.clone(), w: f.w, h: 34.0, name, use }, p, move msg) }
+    else if f.title == "" {
+        kit.icon_button(mut v, "button", name, f.symbol, kit.IconButton { role: f.role, side: f.w, use }, p, move msg)
+    }
+    else {
+        kit.button(
+            mut v, "button", f.title,
+            kit.Button { role: f.role, size: .Large, symbol: f.symbol.clone(), w: f.w, h: 34.0, name, use }, p,
+            move msg
+        )
+    }
     kit.tip(mut v, "button", s.tips, f.help()) { move m => .Tip(move m) }
 }
 
@@ -79,11 +93,19 @@ priv fn State.row(s: State) -> (Vec<(Face, Msg)>, f32) {
     let pins = if s.pinned { "Unpin" } else { "Pin" }
     match s.variant {
         0 => {
-            let save = if s.done { Face { title: "Saved", symbol: "checkmark", w: 106.0, role: .Primary } } else { Face { title: "Save", w: 106.0, role: .Primary } }
+            let save = if s.done {
+                Face { title: "Saved", symbol: "checkmark", w: 106.0, role: .Primary }
+            } else {
+                Face { title: "Save", w: 106.0, role: .Primary }
+            }
             ([(Face { title: "Cancel", w: 88.0 }, .Cancel), (save, .Save)], 10.0)
         }
         1 => {
-            let delete = if s.done { Face { title: "Restore", w: 106.0 } } else { Face { title: "Delete", w: 106.0, role: .Destructive } }
+            let delete = if s.done {
+                Face { title: "Restore", w: 106.0 }
+            } else {
+                Face { title: "Delete", w: 106.0, role: .Destructive }
+            }
             ([(Face { title: "Cancel", w: 88.0 }, .Cancel), (delete, .Delete)], 10.0)
         }
         2 => ([
@@ -125,22 +147,49 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     }
 }
 
-pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) { kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) } }
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) }
+}
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     match move m {
-        .Cancel => { s.done = false; host.report("Cancelled") }
-        .Save => { s.done = true; host.report("Draft saved") }
-        .Delete => { s.done = !s.done; host.report(if s.done { "Draft deleted" } else { "Draft restored" }) }
+        .Cancel => {
+            s.done = false
+            host.report("Cancelled")
+        }
+        .Save => {
+            s.done = true
+            host.report("Draft saved")
+        }
+        .Delete => {
+            s.done = !s.done
+            host.report(if s.done { "Draft deleted" } else { "Draft restored" })
+        }
         .Note => host.report("Note added")
-        .Clear => { s.pinned = false; host.report("Note cleared") }
+        .Clear => {
+            s.pinned = false
+            host.report("Note cleared")
+        }
         .Pin => {
             s.pinned = !s.pinned
-            let what = if s.variant == 2 { if s.pinned { "Note pinned" } else { "Note unpinned" } } else if s.pinned { "Pinned" } else { "Unpinned" }
+            let what = if s.variant == 2 {
+                if s.pinned { "Note pinned" } else { "Note unpinned" }
+            } else if s.pinned {
+                "Pinned"
+            } else {
+                "Unpinned"
+            }
             host.report(what)
         }
-        .Follow => { s.done = !s.done; host.report(if s.done { "Following" } else { "Unfollowed" }) }
-        .Run => { s.done = !s.done; s.ran = true; host.report(if s.done { "Running" } else { "Stopped" }) }
+        .Follow => {
+            s.done = !s.done
+            host.report(if s.done { "Following" } else { "Unfollowed" })
+        }
+        .Run => {
+            s.done = !s.done
+            s.ran = true
+            host.report(if s.done { "Running" } else { "Stopped" })
+        }
         .More => {
             let menu = ui.Menu.new<Msg>()
             for name in ["Duplicate", "Rename", "Archive"] { menu.item(name, .Chosen(name.clone())) }

@@ -13,7 +13,10 @@ test "a click on a font copies it, in one table at a time" {
     let d = Desk.make("typography")
     d.click("Title 2, .preferredFont(forTextStyle: .title2), 17 pt, Regular")
     assert d.s.page.sections[0].said == "Copied Swift" && d.s.page.sections[1].said == ""
-    let .Typography(s) = d.s.page.sections[0].live else { assert false; return }
+    let .Typography(s) = d.s.page.sections[0].live else {
+        assert false
+        return
+    }
     assert s.table.chosen == .Some(2)
     d.press(.Down)
     assert d.scene.place_named("Caption 2, .preferredFont(forTextStyle: .caption2), 10 pt, Regular") is .Some(_)

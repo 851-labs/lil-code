@@ -35,7 +35,9 @@ const CARD_LEAST: f32 = 100.0
 /// are two. Call it where that was drawn, in the same stack.
 pub fn on_a_point<Msg>(mut v: ui.View<Msg>, h: f32) {
     let above = (CARD_LEAST - h) / 2.0
-    if above > 24.0 && above != above.floor() { v.rect("point", ui.Box { w: .Fixed(0.0), h: .Fixed(CARD_LEAST - above.floor() * 2.0) }) }
+    if above > 24.0 && above != above.floor() {
+        v.rect("point", ui.Box { w: .Fixed(0.0), h: .Fixed(CARD_LEAST - above.floor() * 2.0) })
+    }
 }
 
 /// The node an example draws in, under its section.
@@ -57,12 +59,23 @@ fn reset_button(title: str, p: kit.Palette, mut v: ui.View<SectionMsg>) {
 /// Draws the section `w` wide in the open column. `available` is the height the window has for it.
 /// `bare` leaves out the title and the reset button, for a page that has them elsewhere. `glass` is an id for the
 /// pane under the button at the code.
-fn Section.draw(s: Section, name: str, style: Style, w: f32, available: f32, bare: bool, glass: u32, p: kit.Palette, mut v: ui.View<SectionMsg>) {
+fn Section.draw(
+    s: Section, name: str, style: Style, w: f32, available: f32, bare: bool, glass: u32, p: kit.Palette,
+    mut v: ui.View<SectionMsg>
+) {
     let e = s.live.example()
     let title = if bare || name == "Default" { "" } else { name.clone() }
     let own = e.resettable && s.code is .None && title != ""
     heading(s, title, own, w, p, mut v)
-    if e.note != "" { v.text_box("note", e.note, .Fill, .Hug, v.style(ui.Style { color: .Some(p.secondary), font: ui.Font.sized(kit.BODY, ui.FACE_REGULAR), pad: ui.Insets { left: 2.0, top: 5.0, right: 2.0 } })) }
+    if e.note != "" {
+        v.text_box(
+            "note", e.note, .Fill, .Hug,
+            v.style(ui.Style {
+                color: .Some(p.secondary), font: ui.Font.sized(kit.BODY, ui.FACE_REGULAR)
+                pad: ui.Insets { left: 2.0, top: 5.0, right: 2.0 }
+            })
+        )
+    }
     if title != "" || e.note != "" { v.rect("space", ui.Box { h: .Fixed(14.0) }) }
 
     let pad: f32 = if style is .Card { if w < 580.0 { 16.0 } else { 24.0 } } else { 0.0 }
@@ -76,22 +89,46 @@ fn Section.draw(s: Section, name: str, style: Style, w: f32, available: f32, bar
     let left = ((fw - seen) / 2.0).floor()
     let dots = ui.Gradient { from: p.separator, to: ui.Color.clear(), dots: true }
     let covered = if style is .Card && area.h > 0.0 { s.live.covered(p, area, mut v) } else { Option<ui.Rect>.None }
-    let ground = if style is .Card && covered is .None { v.style(ui.Style { gradient: .Some(dots) }) } else { ui.StyleId.none() }
+    let ground = if style is .Card && covered is .None {
+        v.style(ui.Style { gradient: .Some(dots) })
+    } else {
+        ui.StyleId.none()
+    }
     if covered is .Some(c) {
         let whole = ui.Size { w: fw, h: area.h + pad * 2.0 }
-        dots_around(whole, ui.Rect.new(left + c.x, pad + c.y, c.w, c.h), v.style(ui.Style { gradient: .Some(dots) }), mut v)
+        dots_around(
+            whole, ui.Rect.new(left + c.x, pad + c.y, c.w, c.h), v.style(ui.Style { gradient: .Some(dots) }), mut v
+        )
     }
     let parts = v.open_col("in", ui.Box {})
-    v.col("sample", ui.Box { min_h: if style is .Card { CARD_LEAST } else { 0.0 }, justify: .Center, pad: ui.Insets { left, top: pad, bottom: pad }, style: ground }) { mut v =>
+    v.col(
+        "sample",
+        ui.Box {
+            min_h: if style is .Card { CARD_LEAST } else { 0.0 }, justify: .Center
+            pad: ui.Insets { left, top: pad, bottom: pad }, style: ground
+        }
+    ) { mut v =>
         if e.scrolls() {
-            kit.scroll.area(mut v, "wide", p, ui.Box { w: .Fixed(seen), h: if area.h > 0.0 { .Fixed(area.h) } else { .Hug } }, kit.scroll.Spec { axes: .Across }) { mut v => live(s, p, area, mut v) }
+            kit.scroll.area(
+                mut v, "wide", p, ui.Box { w: .Fixed(seen), h: if area.h > 0.0 { .Fixed(area.h) } else { .Hug } },
+                kit.scroll.Spec { axes: .Across }
+            ) { mut v =>
+                live(s, p, area, mut v)
+            }
         } else { live(s, p, area, mut v) }
     }
     if s.code is .Some(c) {
-        v.col("code", ui.Box { pad: ui.Insets { left: 1.0, right: 1.0, bottom: 1.0 } }) { mut v => c.draw(title, w - 2.0, glass, p, mut v, e.resettable) }
+        v.col("code", ui.Box { pad: ui.Insets { left: 1.0, right: 1.0, bottom: 1.0 } }) { mut v =>
+            c.draw(title, w - 2.0, glass, p, mut v, e.resettable)
+        }
     }
     v.end(move parts)
-    if !(style is .Page) { v.rect("edge", ui.Box { h: .Fill, style: v.style(ui.Style { radius: 12.0, border_w: 1.0, border: .Some(p.separator) }) }) }
+    if !(style is .Page) {
+        v.rect(
+            "edge",
+            ui.Box { h: .Fill, style: v.style(ui.Style { radius: 12.0, border_w: 1.0, border: .Some(p.separator) }) }
+        )
+    }
     v.end(move frame)
 }
 
@@ -99,8 +136,13 @@ fn Section.draw(s: Section, name: str, style: Style, w: f32, available: f32, bar
 /// Every strip is made of whole cells, so that its dots are those of one grid.
 priv fn dots_around(whole: ui.Size, c: ui.Rect, dots: ui.StyleId, mut v: ui.View<SectionMsg>) {
     let (x0, x1, y0, y1) = (cells(c.x), cells(c.x + c.w), cells(c.y), cells(c.y + c.h))
-    let strips = [ui.Rect.new(0.0, 0.0, whole.w, y0), ui.Rect.new(0.0, y1, whole.w, whole.h - y1), ui.Rect.new(0.0, y0, x0, y1 - y0), ui.Rect.new(x1, y0, whole.w - x1, y1 - y0)]
-    for i in 0u64..4u64 { kit.place(mut v, "dots $i", strips[i]) { mut v => v.rect("grid", ui.Box { h: .Fill, style: dots }) } }
+    let strips = [
+        ui.Rect.new(0.0, 0.0, whole.w, y0), ui.Rect.new(0.0, y1, whole.w, whole.h - y1)
+        ui.Rect.new(0.0, y0, x0, y1 - y0), ui.Rect.new(x1, y0, whole.w - x1, y1 - y0)
+    ]
+    for i in 0u64..4u64 {
+        kit.place(mut v, "dots $i", strips[i]) { mut v => v.rect("grid", ui.Box { h: .Fill, style: dots }) }
+    }
 }
 /// Where the cells end whose dots, in their middles, come before `x`.
 priv fn cells(x: f32) -> f32 { std.f32.ceil((x - 9.0) / 18.0) * 18.0 }
@@ -109,13 +151,17 @@ priv fn live(s: Section, p: kit.Palette, area: ui.Size, mut v: ui.View<SectionMs
     let turn = s.turn
     v.stack("live", ui.Box { w: .Fixed(area.w), h: if area.h > 0.0 { .Fixed(area.h) } else { .Hug } }) { mut v =>
         // A new turn is a new example: springs, fields and scroll views start over too.
-        v.scope("turn $turn", |move m: LiveMsg| -> SectionMsg { .Live(turn, move m) }) { mut v => s.live.draw(p, area, mut v) }
+        v.scope("turn $turn", |move m: LiveMsg| -> SectionMsg { .Live(turn, move m) }) { mut v =>
+            s.live.draw(p, area, mut v)
+        }
     }
 }
 
 fn Section.draw_over(s: Section, p: kit.Palette, mut v: ui.View<SectionMsg>) {
     let turn = s.turn
-    v.scope("turn $turn", |move m: LiveMsg| -> SectionMsg { .Live(turn, move m) }) { mut v => s.live.draw_over(p, mut v) }
+    v.scope("turn $turn", |move m: LiveMsg| -> SectionMsg { .Live(turn, move m) }) { mut v =>
+        s.live.draw_over(p, mut v)
+    }
 }
 
 priv fn heading(s: Section, title: str, own: bool, w: f32, p: kit.Palette, mut v: ui.View<SectionMsg>) {
@@ -125,22 +171,41 @@ priv fn heading(s: Section, title: str, own: bool, w: f32, p: kit.Palette, mut v
     let tw = if title == "" { 0.0 } else { std.f32.min(end, std.f32.ceil(v.measure_text(title, font)) + 4.0) }
     let top: f32 = if own { 5.0 } else { 0.0 }
     v.stack("heading", ui.Box { h: .Fixed(if title == "" { 0.0 } else if own { 34.0 } else { 23.0 }) }) { mut v =>
-        if title != "" { kit.place_styled(mut v, "title", ui.Rect.new(2.0, top, tw, 20.0), ui.Style { clip_children: true }) { mut v => v.text_box("t", title, .Fill, .Fill, v.style(ui.Style { color: .Some(p.label), font })) } }
+        if title != "" {
+            kit.place_styled(
+                mut v, "title", ui.Rect.new(2.0, top, tw, 20.0), ui.Style { clip_children: true }
+            ) { mut v =>
+                v.text_box("t", title, .Fill, .Fill, v.style(ui.Style { color: .Some(p.label), font }))
+            }
+        }
         if s.said != "" {
-            kit.place_styled(mut v, "said", ui.Rect.new(tw + 12.0, top + 2.0, end - tw - 14.0, 15.0), ui.Style { clip_children: true }) { mut v =>
-                v.text_box("t", s.said, .Fill, .Fill, v.style(ui.Style { color: .Some(p.secondary), font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Right) }))
+            kit.place_styled(
+                mut v, "said", ui.Rect.new(tw + 12.0, top + 2.0, end - tw - 14.0, 15.0),
+                ui.Style { clip_children: true }
+            ) { mut v =>
+                v.text_box(
+                    "t", s.said, .Fill, .Fill,
+                    v.style(ui.Style {
+                        color: .Some(p.secondary), font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Right)
+                    })
+                )
                 // The pointer has to find it for its tooltip.
                 v.on_input(|move _e| -> ui.Reply<SectionMsg> { .Pass })
                 v.skip_tab()
                 v.keep_focus()
             }
         }
-        if own { kit.place(mut v, "reset", ui.Rect.new(w - 34.0, 0.0, 34.0, 34.0)) { mut v => reset_button(title, p, mut v) } }
+        if own {
+            kit.place(mut v, "reset", ui.Rect.new(w - 34.0, 0.0, 34.0, 34.0)) { mut v => reset_button(title, p, mut v) }
+        }
     }
 }
 
 /// `at` is the section's node.
-fn Section.on(mut s: Section, move msg: SectionMsg, story: Story, variant: u64, at: ui.Id, mut cmds: ui.Cmds<SectionMsg>, mut host: Host) {
+fn Section.on(
+    mut s: Section, move msg: SectionMsg, story: Story, variant: u64, at: ui.Id, mut cmds: ui.Cmds<SectionMsg>,
+    mut host: Host
+) {
     match move msg {
         .Live(turn, m) => if turn == s.turn { s.tell(move m, at, mut cmds, mut host) }
         .First => {
@@ -150,7 +215,10 @@ fn Section.on(mut s: Section, move msg: SectionMsg, story: Story, variant: u64, 
         .Reset => {
             let e = s.live.example()
             if !e.resettable { return }
-            if e.reset is .Some(m) { s.tell(move m, at, mut cmds, mut host); return }
+            if e.reset is .Some(m) {
+                s.tell(move m, at, mut cmds, mut host)
+                return
+            }
             s.live = Live.start(story.id, variant)
             s.turn += 1
             s.seen = false
@@ -170,7 +238,9 @@ priv fn Section.tell(mut s: Section, move m: LiveMsg, at: ui.Id, mut cmds: ui.Cm
     let turn = s.turn
     host.at = live_id(at, s.live.example().scrolls()).child("turn $turn").child(LIVE)
     let was = std.mem.replace(mut s.live, .Away)
-    s.live = cmds.scope(|move m: LiveMsg| -> SectionMsg { .Live(turn, move m) }) { mut c => was.after(move m, mut c, mut host) }
+    s.live = cmds.scope(|move m: LiveMsg| -> SectionMsg { .Live(turn, move m) }) { mut c =>
+        was.after(move m, mut c, mut host)
+    }
     if host.said is .Some(text) {
         s.said = text.clone()
         s.says += 1

@@ -41,7 +41,9 @@ const MARGIN: f32 = 18.0
 const INDENT: f32 = 15.0
 
 fn Shape.has_text(s: Shape) -> bool { s is .Text | .Heading | .Subhead | .Code }
-fn Shape.line(s: Shape) -> f32 { match s { .Heading => 28.0, .Subhead => 24.0, .Code => 19.0, .Rule => 1.0, _ => 21.0 } }
+fn Shape.line(s: Shape) -> f32 {
+    match s { .Heading => 28.0, .Subhead => 24.0, .Code => 19.0, .Rule => 1.0, _ => 21.0 }
+}
 fn Shape.above(s: Shape) -> f32 { match s { .Code => 12.0, .Text | .Heading | .Subhead | .Rule => 4.0, _ => 0.0 } }
 fn Shape.below(s: Shape) -> f32 { match s { .Code => 14.0, .Text | .Heading | .Subhead | .Rule => 5.0, _ => 0.0 } }
 fn Shape.font(s: Shape) -> ui.Font {
@@ -56,9 +58,17 @@ fn Shape.font(s: Shape) -> ui.Font {
 fn Row.x(r: Row) -> f32 { MARGIN + std.num.min(r.depth, 5).to_f32() * INDENT }
 fn Row.width(r: Row, w: f32) -> f32 { std.f32.max(60.0, w - r.x() - MARGIN) }
 /// How far in the text starts, from the row's left.
-fn Row.lead(r: Row) -> f32 { std.num.min(r.quote, 4).to_f32() * 14.0 + std.num.min(r.list, 5).to_f32() * 18.0 + if r.shape is .Code { 12.0 } else { 0.0 } }
+fn Row.lead(r: Row) -> f32 {
+    std.num.min(r.quote, 4).to_f32() * 14.0 + std.num.min(r.list, 5).to_f32() * 18.0 + if r.shape is .Code {
+        12.0
+    } else {
+        0.0
+    }
+}
 /// The room for a line of its text in a window `w` wide.
-fn Row.room(r: Row, w: f32) -> f32 { std.f32.max(1.0, r.width(w) - r.lead() - if r.shape is .Code { 12.0 } else { 0.0 }) }
+fn Row.room(r: Row, w: f32) -> f32 {
+    std.f32.max(1.0, r.width(w) - r.lead() - if r.shape is .Code { 12.0 } else { 0.0 })
+}
 
 // A color travels in `RichSpan.mark`, with a flag for a line through the text.
 const LABEL: u32 = 0
@@ -70,14 +80,22 @@ fn role_mark(r: text.HighlightRole) -> u32 {
     match r { .Plain => LABEL, .Keyword => 3, .String => 4, .Number => 5, .Type => 6, .Call => 7, .Comment => 8 }
 }
 fn ink(mark: u32, p: kit.Palette) -> ui.Color {
-    match mark & 15 { 0 => p.label, 1 | 8 => p.secondary, 2 => p.link, 3 => p.pink, 4 => p.red, 5 => p.blue, 6 => p.cyan, _ => p.purple }
+    match mark & 15 {
+        0 => p.label
+        1 | 8 => p.secondary, 2 => p.link, 3 => p.pink, 4 => p.red, 5 => p.blue, 6 => p.cyan, _ => p.purple
+    }
 }
 
 fn plain(key: str, words: str) -> Row {
     let n = words.len().to_u32()
-    Row { key: key.clone(), text: words.clone(), parts: parts_of(words), spans: [ui.RichSpan { end: n, font: Shape.Text.font() }] }
+    Row {
+        key: key.clone(), text: words.clone(), parts: parts_of(words)
+        spans: [ui.RichSpan { end: n, font: Shape.Text.font() }]
+    }
 }
-fn tool(key: str, title: str, move inside: Vec<Row>, open: bool = false) -> Row { Row { key: key.clone(), shape: .Tool, text: title.clone(), inside, open } }
+fn tool(key: str, title: str, move inside: Vec<Row>, open: bool = false) -> Row {
+    Row { key: key.clone(), shape: .Tool, text: title.clone(), inside, open }
+}
 
 /// Splits a text into its lines, and a line that never ends into parts at its spaces.
 fn parts_of(words: str) -> Vec<Part> {
@@ -114,7 +132,9 @@ fn Units.of(b: [u8]) -> Units {
     u.at.push(b.len.to_u32())
     move u
 }
-fn Units.byte(u: Units, unit: u64) -> u64 { if u.at.is_empty() { unit } else { u.at[std.num.min(unit, u.at.len() - 1)].to_u64() } }
+fn Units.byte(u: Units, unit: u64) -> u64 {
+    if u.at.is_empty() { unit } else { u.at[std.num.min(unit, u.at.len() - 1)].to_u64() }
+}
 
 /// The rows of a parsed reply from block `block` on. Its inline styles before `span` belong to the ones
 /// left out. `before` counts the blocks that were read earlier.
@@ -125,11 +145,18 @@ fn markdown(name: str, doc: text.MarkdownDocument, block: u64, span: u64, before
     for i in block..doc.blocks.len() {
         let b = doc.blocks[i]
         let end = b.range.end()
-        let r = Row { key: "$name/${before + i}", text: doc.text[units.byte(b.range.start)..units.byte(end)].clone(), quote: b.quote_depth, list: b.list_depth }
+        let r = Row {
+            key: "$name/${before + i}", text: doc.text[units.byte(b.range.start)..units.byte(end)].clone()
+            quote: b.quote_depth, list: b.list_depth
+        }
         let font = Shape.Text.font()
         match b.kind {
             .Heading { level } => { r.shape = if level <= 2 { .Heading } else { .Subhead } }
-            .Code { language, .. } => { r.shape = .Code; r.language = language.clone(); r.colored = language.is_empty() }
+            .Code { language, .. } => {
+                r.shape = .Code
+                r.language = language.clone()
+                r.colored = language.is_empty()
+            }
             .TableRow { header, .. } => { if header { font = ui.Font.sized(BODY, ui.FACE_SEMIBOLD) } }
             .ThematicBreak => { r.shape = .Rule }
             .Paragraph => {}
@@ -138,7 +165,9 @@ fn markdown(name: str, doc: text.MarkdownDocument, block: u64, span: u64, before
         r.marker = b.marker()
         let high = low
         while high < doc.inlines.len() && doc.inlines[high].range.start < end { high += 1 }
-        let base = ui.RichSpan { end: r.text.len().to_u32(), font, mark: if b.quote_depth > 0 { SECONDARY } else { LABEL } }
+        let base = ui.RichSpan {
+            end: r.text.len().to_u32(), font, mark: if b.quote_depth > 0 { SECONDARY } else { LABEL }
+        }
         r.spans = styled(doc, units, b.range, low, high, base)
         low = high
         r.parts = if r.shape is .Rule { [Part { start: 0, end: 0 }] } else { parts_of(r.text) }
@@ -148,7 +177,9 @@ fn markdown(name: str, doc: text.MarkdownDocument, block: u64, span: u64, before
 }
 
 /// `base` cut where the inline styles `low..high` start and end.
-priv fn styled(doc: text.MarkdownDocument, units: Units, range: text.Range, low: u64, high: u64, base: ui.RichSpan) -> Vec<ui.RichSpan> {
+priv fn styled(
+    doc: text.MarkdownDocument, units: Units, range: text.Range, low: u64, high: u64, base: ui.RichSpan
+) -> Vec<ui.RichSpan> {
     if low == high { return [base] }
     let cuts: Vec<u64> = [range.end()]
     for i in low..high {
@@ -178,7 +209,11 @@ priv fn styled(doc: text.MarkdownDocument, units: Units, range: text.Range, low:
             }
         }
         if mono { span.font = Shape.Code.font() }
-        else if strong || lean { span.font = ui.Font.sized(BODY, if lean { if strong { ui.FACE_BOLD_ITALIC } else { ui.FACE_ITALIC } } else { ui.FACE_SEMIBOLD }) }
+        else if strong || lean {
+            span.font = ui.Font.sized(
+                BODY, if lean { if strong { ui.FACE_BOLD_ITALIC } else { ui.FACE_ITALIC } } else { ui.FACE_SEMIBOLD }
+            )
+        }
         out.push(span)
         at = cut
     }

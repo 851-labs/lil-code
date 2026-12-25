@@ -25,9 +25,21 @@ extern service Mac {
 const MIB: f64 = 1_048_576.0
 
 priv fn text_from(b: [u8]) -> str { std.text.from_utf8_slice(b) catch { _ => "" } }
-fn program() -> str needs { Mac } { let b: [u8; 4096] = [0u8; 4096]; let n = Mac.program(mut b); text_from(b[0..n]) }
-fn digest(path: str) -> str needs { Mac } { let b: [u8; 64] = [0u8; 64]; let n = Mac.digest(std.bytes.of_str(path), mut b); text_from(b[0..n]) }
-fn date(seconds: f64) -> str needs { Mac } { let b: [u8; 128] = [0u8; 128]; let n = Mac.date(seconds, mut b); text_from(b[0..n]) }
+fn program() -> str needs { Mac } {
+    let b: [u8; 4096] = [0u8; 4096]
+    let n = Mac.program(mut b)
+    text_from(b[0..n])
+}
+fn digest(path: str) -> str needs { Mac } {
+    let b: [u8; 64] = [0u8; 64]
+    let n = Mac.digest(std.bytes.of_str(path), mut b)
+    text_from(b[0..n])
+}
+fn date(seconds: f64) -> str needs { Mac } {
+    let b: [u8; 128] = [0u8; 128]
+    let n = Mac.date(seconds, mut b)
+    text_from(b[0..n])
+}
 fn mib() -> f64 needs { Mac } { Mac.footprint().to_f64() / MIB }
 
 /// What the numbers were measured on. Only runs on the same can be compared.
@@ -55,8 +67,10 @@ fn Machine.read() -> Machine needs { Mac } {
     let l = [part.clone() for part in text_from(b[0..n]).split("\n")]
     while l.len() < 14 { l.push("") }
     Machine {
-        hardware: l[0].clone(), memory: l[1].clone(), system: l[2].clone(), hz: std.num.parse_u64(l[3]) ?? 60, scale: l[4].clone()
-        width: l[5].clone(), height: l[6].clone(), low_power: l[7] == "1", power: l[8].clone(), reduced: l[9] == "1", font: l[10].clone(), locale: l[11].clone()
+        hardware: l[0].clone(), memory: l[1].clone(), system: l[2].clone(), hz: std.num.parse_u64(l[3]) ?? 60,
+        scale: l[4].clone()
+        width: l[5].clone(), height: l[6].clone(), low_power: l[7] == "1", power: l[8].clone(), reduced: l[9] == "1",
+        font: l[10].clone(), locale: l[11].clone()
         debug: l[12] == "1", aside: l[13] == "1"
     }
 }

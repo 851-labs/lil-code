@@ -11,7 +11,15 @@ test "Sections starts with its own sections, the archive and the hosts" {
 test "a thread moves between sections and out of the archive" {
     let d = Desk.make("sections")
     let turn = d.s.page.sections[0].turn
-    d.say(.Section(d.s.page.id, 0, .Live(turn, .Sections(.Side(.Organize { change: .Move { thread: "composer", section: "icebox", before: "" }, reveal: "composer" })))))
+    d.say(.Section(
+        d.s.page.id, 0,
+        .Live(
+            turn,
+            .Sections(.Side(.Organize {
+                change: .Move { thread: "composer", section: "icebox", before: "" }, reveal: "composer"
+            }))
+        )
+    ))
     assert d.rows(0).contains("Icebox, Terminal color presets, [Simplify the composer]")
     assert d.s.page.sections[0].said == "Simplify the composer"
     d.say(.Section(d.s.page.id, 0, .Reset))
@@ -28,7 +36,10 @@ test "a thread is dragged into another section, and Escape on the way leaves it"
     for stops in [true, false] {
         d.send(.Move { x, y })
         d.send(.Down { x, y })
-        for i in 1..5u64 { d.send(.Move { x, y: y + (to.y + to.h - 6.0 - y) * i.to_f32() / 4.0 }); d.wait(1) }
+        for i in 1..5u64 {
+            d.send(.Move { x, y: y + (to.y + to.h - 6.0 - y) * i.to_f32() / 4.0 })
+            d.wait(1)
+        }
         if stops { d.press(.Escape) }
         d.send(.Up { x, y: to.y + to.h - 6.0 })
         d.wait(40)

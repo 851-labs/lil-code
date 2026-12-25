@@ -32,7 +32,12 @@ fn Page.draw(g: Page, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let view = h - kit.TOOLBAR_HEIGHT
     let n = g.sections.len()
     let bare = g.story.id == STRESS
-    kit.scroll.area(mut v, "page", p, ui.Box { h: .Fill }, kit.scroll.Spec { over_top: kit.TOOLBAR_HEIGHT, edge: .Opaque, pad: ui.Insets { left: ((w - column) / 2.0).floor() } }) { mut v =>
+    kit.scroll.area(
+        mut v, "page", p, ui.Box { h: .Fill },
+        kit.scroll.Spec {
+            over_top: kit.TOOLBAR_HEIGHT, edge: .Opaque, pad: ui.Insets { left: ((w - column) / 2.0).floor() }
+        }
+    ) { mut v =>
         v.col("page $id", ui.Box { w: .Fixed(column) }) { mut v =>
             if bare { g.streams(column, p, mut v) } else { introduction(g.story, column, p, mut v) }
             let available = if bare { view - 62.0 } else { std.f32.min(540.0, std.f32.max(320.0, view - 210.0)) }
@@ -42,13 +47,19 @@ fn Page.draw(g: Page, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
                 let least = if n > 1 && i + 1 == n { view - HEADING_INSET } else { 0.0 }
                 v.col("section $i", ui.Box { min_h: least, align: .Center }) { mut v =>
                     v.scope("own", |move m: SectionMsg| -> Msg { .Section(id, i, move m) }) { mut v =>
-                        g.sections[i].draw(g.story.variants[if bare { 0 } else { i }], g.story.style, column, available, bare, GLASS + 10 + i.to_u32(), p, mut v)
+                        g.sections[i].draw(
+                            g.story.variants[if bare { 0 } else { i }], g.story.style, column, available, bare,
+                            GLASS + 10 + i.to_u32(), p, mut v
+                        )
                     }
                     if i + 1 == n { v.rect("end", ui.Box { h: .Fixed(if bare { 14.0 } else { 51.0 }) }) }
                 }
                 // Said after the column, so that the name belongs to it.
                 let name = g.story.variants[i]
-                if !bare && name != "Default" { v.describe_role(.Group); v.describe_name(name) }
+                if !bare && name != "Default" {
+                    v.describe_role(.Group)
+                    v.describe_name(name)
+                }
             }
         }
     }
@@ -58,17 +69,27 @@ fn Page.draw(g: Page, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
 fn Page.draw_over(g: Page, p: kit.Palette, mut v: ui.View<Msg>) {
     let id = g.id
     for i in 0..g.sections.len() {
-        v.scope("over $id $i", |move m: SectionMsg| -> Msg { .Section(id, i, move m) }) { mut v => g.sections[i].draw_over(p, mut v) }
+        v.scope("over $id $i", |move m: SectionMsg| -> Msg { .Section(id, i, move m) }) { mut v =>
+            g.sections[i].draw_over(p, mut v)
+        }
     }
 }
 
 priv fn introduction(s: Story, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    v.stack("title", ui.Box { h: .Fixed(75.0) }) { mut v => label(mut v, "words", s.title, 2.0, 31.0, COLUMN, ui.Font.sized(27.0, ui.FACE_BOLD), p.label) }
+    v.stack("title", ui.Box { h: .Fixed(75.0) }) { mut v =>
+        label(mut v, "words", s.title, 2.0, 31.0, COLUMN, ui.Font.sized(27.0, ui.FACE_BOLD), p.label)
+    }
     let font = ui.Font.sized(14.0, ui.FACE_REGULAR)
-    let words = v.style(ui.Style { color: .Some(p.secondary), font, pad: ui.Insets { left: 2.0, right: 2.0, bottom: 34.0 } })
+    let words = v.style(ui.Style {
+        color: .Some(p.secondary), font, pad: ui.Insets { left: 2.0, right: 2.0, bottom: 34.0 }
+    })
     let flow = v.wrap_rich(s.help, [ui.RichSpan { end: s.help.len.to_u32(), font }], w - 4.0)
     let n = flow.lines.len()
-    let help = if n > 1 { with_company(s.help, flow.lines[n - 2].start.to_u64(), flow.lines[n - 1].start.to_u64()) } else { s.help.clone() }
+    let help = if n > 1 {
+        with_company(s.help, flow.lines[n - 2].start.to_u64(), flow.lines[n - 1].start.to_u64())
+    } else {
+        s.help.clone()
+    }
     v.text_box("help", help, .Fill, .Hug, words)
 }
 
@@ -80,7 +101,10 @@ fn with_company(text: str, before: u64, last: u64) -> str {
     let i = last
     while i > before && bytes[i - 1] == 32u8 { i -= 1 }
     let space: Option<u64> = .None
-    while i > before && space is .None { i -= 1; if bytes[i] == 32u8 { space = .Some(i) } }
+    while i > before && space is .None {
+        i -= 1
+        if bytes[i] == 32u8 { space = .Some(i) }
+    }
     let .Some(at) = space else { return text.clone() }
     "${text[0..at]}\n${text[at + 1..text.len]}"
 }
@@ -94,9 +118,18 @@ priv fn Page.streams(g: Page, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         if e.picker is .Some(k) {
             let items = kit.titled(k.options)
             let look = kit.Segmented { use: kit.Use { tab: false } }
-            kit.place(mut v, "count", ui.Rect.new(99.0, 11.0, kit.segmented_width(mut v, items, look), 24.0)) { mut v => kit.segmented(mut v, "segments", "Number of local streams", items, [k.selected], look, p, |i| -> Msg { .PickAt(i) }) }
+            kit.place(mut v, "count", ui.Rect.new(99.0, 11.0, kit.segmented_width(mut v, items, look), 24.0)) { mut v =>
+                kit.segmented(
+                    mut v, "segments", "Number of local streams", items, [k.selected], look, p,
+                    |i| -> Msg { .PickAt(i) }
+                )
+            }
         }
-        kit.place(mut v, "reset", ui.Rect.new(w - 34.0, 6.0, 34.0, 34.0)) { mut v => v.scope("own", |move m: SectionMsg| -> Msg { .Section(id, 0, move m) }) { mut v => reset_button("", p, mut v) } }
+        kit.place(mut v, "reset", ui.Rect.new(w - 34.0, 6.0, 34.0, 34.0)) { mut v =>
+            v.scope("own", |move m: SectionMsg| -> Msg { .Section(id, 0, move m) }) { mut v =>
+                reset_button("", p, mut v)
+            }
+        }
     }
 }
 
@@ -104,7 +137,11 @@ priv fn Page.streams(g: Page, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
 fn Page.reveal(g: Page, i: u64, mut cmds: ui.Cmds<Msg>) {
     let i = if g.story.id == STRESS { 0 } else { i }
     if i >= g.sections.len() { return }
-    cmds.scroll(page_view(), if i == 0 { .Start } else { .Node { node: section_id(g.id, i), below: kit.TOOLBAR_HEIGHT + HEADING_INSET } }, false)
+    cmds.scroll(
+        page_view(),
+        if i == 0 { .Start } else { .Node { node: section_id(g.id, i), below: kit.TOOLBAR_HEIGHT + HEADING_INSET } },
+        false
+    )
 }
 
 /// What the page looks like to the person: the section being read, and the one ⌘R starts over.
@@ -125,17 +162,29 @@ fn Page.look(g: Page, w: ui.Scene<Msg>) -> (Seen, Option<u64>, bool) {
     for i in 0..g.sections.len() {
         let id = section_id(g.id, i)
         let .Some(r) = w.rect_of(id) else { continue }
-        if r.y <= top + HEADING_INSET + 0.5 { seen.current = i; passed = true }
+        if r.y <= top + HEADING_INSET + 0.5 {
+            seen.current = i
+            passed = true
+        }
         // The room under the last example isn't part of it.
         if w.rect_of(id.child("own").child("frame")) is .Some(f) { r.h = f.y + f.h - r.y }
         let tall = shows(r, top, bottom)
         if tall > 0.0 && !held {
             // Typing in an example resets that one, however little of it shows.
-            let inside = match focus { .Some(f) => f.y >= r.y && f.y + f.h <= r.y + r.h && f.x >= r.x && f.x + f.w <= r.x + r.w, .None => false }
-            if inside || tall > tallest { tallest = tall; held = inside; seen.reset = if g.sections[i].resettable() { .Some(i) } else { .None } }
+            let inside = match focus {
+                .Some(f) => f.y >= r.y && f.y + f.h <= r.y + r.h && f.x >= r.x && f.x + f.w <= r.x + r.w
+                .None => false
+            }
+            if inside || tall > tallest {
+                tallest = tall
+                held = inside
+                seen.reset = if g.sections[i].resettable() { .Some(i) } else { .None }
+            }
         }
         // A sliver of the next example often peeks over the bottom edge.
-        if first is .None && !g.sections[i].seen && w.rect_of(live_id(id.child("own"), g.sections[i].live.example().scrolls())) is .Some(l) {
+        if first is .None && !g.sections[i].seen && w.rect_of(
+            live_id(id.child("own"), g.sections[i].live.example().scrolls())
+        ) is .Some(l) {
             if l.h > 0.0 && shows(l, top, bottom) >= std.f32.min(140.0, l.h / 3.0) { first = .Some(i) }
         }
     }
@@ -143,4 +192,6 @@ fn Page.look(g: Page, w: ui.Scene<Msg>) -> (Seen, Option<u64>, bool) {
 }
 
 /// How much of `r` is between two heights.
-priv fn shows(r: ui.Rect, top: f32, bottom: f32) -> f32 { std.f32.max(0.0, std.f32.min(r.y + r.h, bottom) - std.f32.max(r.y, top)) }
+priv fn shows(r: ui.Rect, top: f32, bottom: f32) -> f32 {
+    std.f32.max(0.0, std.f32.min(r.y + r.h, bottom) - std.f32.max(r.y, top))
+}

@@ -16,7 +16,9 @@ pub fn start(variant: u64) -> pixelbook.examples.side_pane.State {
         0 => {
             let data = client.samples.example(client.samples.Start { first_run: true })
             let sidebar = client.sidebar.Sidebar.new(data.work.app)
-            pixelbook.examples.side_pane.State.of(move data, move sidebar, variant, "New Thread stays at the top, even before the first message.")
+            pixelbook.examples.side_pane.State.of(
+                move data, move sidebar, variant, "New Thread stays at the top, even before the first message."
+            )
         }
         1 => {
             let data = client.samples.example(client.samples.Start { sample_history: true })
@@ -24,15 +26,24 @@ pub fn start(variant: u64) -> pixelbook.examples.side_pane.State {
             pixelbook.examples.side_pane.State.of(move data, move sidebar, variant)
         }
         2 => {
-            let data = client.samples.example(client.samples.Start { project: .Some(client.samples.fieldbook()), sample_history: true, second_project: .Some(folders[1].clone()), grouping: .Project })
+            let data = client.samples.example(client.samples.Start {
+                project: .Some(client.samples.fieldbook()), sample_history: true
+                second_project: .Some(folders[1].clone()), grouping: .Project
+            })
             let sidebar = client.sidebar.Sidebar.new(data.work.app)
-            pixelbook.examples.side_pane.State.of(move data, move sidebar, variant, "The two Fieldbook folders have different parent folders.")
+            pixelbook.examples.side_pane.State.of(
+                move data, move sidebar, variant, "The two Fieldbook folders have different parent folders."
+            )
         }
         _ => {
             let app = model.App.sample(model.MockClient {})
             // One starts a new thread, the other opens the first that needs an answer.
             let waits = app.threads.find_index({ t => t.phase is .Waiting(_) || t.needs_review })
-            let first: model.Action = if variant == 4 && waits is .Some(i) { .Select(app.threads[i].id.clone()) } else { .NewThread }
+            let first: model.Action = if variant == 4 && waits is .Some(i) {
+                .Select(app.threads[i].id.clone())
+            } else {
+                .NewThread
+            }
             let _ = app.perform(first)
             let sidebar = client.sidebar.Sidebar.new(app)
             pixelbook.examples.side_pane.State.of(client.samples.Sample.of(move app), move sidebar, variant)
@@ -40,7 +51,23 @@ pub fn start(variant: u64) -> pixelbook.examples.side_pane.State {
     }
 }
 
-pub fn example(s: pixelbook.examples.side_pane.State) -> pixelbook.Example<pixelbook.examples.side_pane.Msg> { pixelbook.examples.side_pane.example(s) }
-pub fn draw(s: pixelbook.examples.side_pane.State, p: kit.Palette, area: ui.Size, mut v: ui.View<pixelbook.examples.side_pane.Msg>) { pixelbook.examples.side_pane.draw(s, p, area, mut v) }
-pub fn draw_over(s: pixelbook.examples.side_pane.State, p: kit.Palette, mut v: ui.View<pixelbook.examples.side_pane.Msg>) { pixelbook.examples.side_pane.draw_over(s, p, mut v) }
-pub fn on(mut s: pixelbook.examples.side_pane.State, move m: pixelbook.examples.side_pane.Msg, mut c: ui.Cmds<pixelbook.examples.side_pane.Msg>, mut host: pixelbook.Host) { pixelbook.examples.side_pane.on(mut s, move m, mut c, mut host) }
+pub fn example(s: pixelbook.examples.side_pane.State) -> pixelbook.Example<pixelbook.examples.side_pane.Msg> {
+    pixelbook.examples.side_pane.example(s)
+}
+pub fn draw(
+    s: pixelbook.examples.side_pane.State, p: kit.Palette, area: ui.Size,
+    mut v: ui.View<pixelbook.examples.side_pane.Msg>
+) {
+    pixelbook.examples.side_pane.draw(s, p, area, mut v)
+}
+pub fn draw_over(
+    s: pixelbook.examples.side_pane.State, p: kit.Palette, mut v: ui.View<pixelbook.examples.side_pane.Msg>
+) {
+    pixelbook.examples.side_pane.draw_over(s, p, mut v)
+}
+pub fn on(
+    mut s: pixelbook.examples.side_pane.State, move m: pixelbook.examples.side_pane.Msg,
+    mut c: ui.Cmds<pixelbook.examples.side_pane.Msg>, mut host: pixelbook.Host
+) {
+    pixelbook.examples.side_pane.on(mut s, move m, mut c, mut host)
+}

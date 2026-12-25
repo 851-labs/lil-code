@@ -37,7 +37,9 @@ pub fn example(s: State) -> pixelbook.Example<Msg> {
 }
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
-    v.scope("window", |move m: client.demo.Msg| -> Msg { .Window(move m) }) { mut v => s.demo.draw(p, area.w, area.h, mut v) }
+    v.scope("window", |move m: client.demo.Msg| -> Msg { .Window(move m) }) { mut v =>
+        s.demo.draw(p, area.w, area.h, mut v)
+    }
 }
 
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
@@ -47,10 +49,15 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     match move m {
         .Window(m) => {
-            let out = c.scope(|move m: client.demo.Msg| -> Msg { .Window(move m) }) { mut c => s.demo.on(move m, mut c) }
+            let out = c.scope(|move m: client.demo.Msg| -> Msg { .Window(move m) }) { mut c =>
+                s.demo.on(move m, mut c)
+            }
             match out {
                 .Open(link) => host.open(link)
-                .Speak(words) => { host.read(words); c.after(std.time.millis(pixelbook.LISTEN_MS), .Listen) }
+                .Speak(words) => {
+                    host.read(words)
+                    c.after(std.time.millis(pixelbook.LISTEN_MS), .Listen)
+                }
                 .Quiet => host.hush()
                 .Settings { accounts } => host.show_settings(if accounts { .Accounts } else { .General })
                 .Nothing => {}

@@ -33,17 +33,26 @@ fn Desk.busy(d: Desk) -> bool { d.suite is .Some(_) || !d.asks.is_empty() }
 /// Ends the run, as another page opens.
 fn Desk.leave(mut d: Desk) {
     d.asks = []
-    if move std.mem.replace(mut d.suite, .None) is .Some(s) { let s = move s; s.stopping = true; d.suite = .Some(move s); d.left = true }
+    if move std.mem.replace(mut d.suite, .None) is .Some(s) {
+        let s = move s
+        s.stopping = true
+        d.suite = .Some(move s)
+        d.left = true
+    }
 }
 
 /// Does what is due now. Nothing in it waits.
-fn Desk.turn(mut d: Desk, clock: u64) -> Option<News> needs { Mac, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } {
+fn Desk.turn(mut d: Desk, clock: u64) -> Option<News>
+    needs { Mac, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } {
     if d.root == "" { d.root = home() }
     if !d.asks.is_empty() && !(d.left && d.asks[0] is .Run(_)) {
         let rest = std.mem.replace(mut d.asks, [])
         let first: Option<News> = .None
         let i: u64 = 0
-        for ask in move rest { if i == 0 { first = d.answer(move ask) } else { d.asks.push(move ask) }; i += 1 }
+        for ask in move rest {
+            if i == 0 { first = d.answer(move ask) } else { d.asks.push(move ask) }
+            i += 1
+        }
         return first
     }
     if clock < d.next { return .None }
@@ -52,10 +61,16 @@ fn Desk.turn(mut d: Desk, clock: u64) -> Option<News> needs { Mac, std.sys.Fs, s
     d.next = clock + LOOK_NS
     let said = s.advance(clock)
     let line = s.line.clone()
-    if !s.over() { d.suite = .Some(move s); return if said && !d.left { .Some(.Line(line)) } else { .None } }
+    if !s.over() {
+        d.suite = .Some(move s)
+        return if said && !d.left { .Some(.Line(line)) } else { .None }
+    }
     if std.mem.replace(mut d.left, false) { return .None }
     let whole = s.problem == "" && !s.stopping
-    .Some(d.runs(if whole { s.run.id } else { "" }, if whole { "" } else if s.problem != "" { s.problem } else { "Stopped. Completed visits are saved." }))
+    .Some(d.runs(
+        if whole { s.run.id } else { "" },
+        if whole { "" } else if s.problem != "" { s.problem } else { "Stopped. Completed visits are saved." }
+    ))
 }
 /// The runs and pins on disk. Damaged pins are left alone, and `line` or else the problem says so.
 fn Desk.runs(d: Desk, prefer: str, line: str) -> News needs { std.sys.Fs } {
@@ -66,7 +81,8 @@ fn Desk.runs(d: Desk, prefer: str, line: str) -> News needs { std.sys.Fs } {
     .Runs { runs: recent(d.root), pins, prefer: prefer.clone(), line: if line == "" { problem } else { line.clone() } }
 }
 
-priv fn Desk.answer(mut d: Desk, move ask: Ask) -> Option<News> needs { Mac, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+priv fn Desk.answer(mut d: Desk, move ask: Ask) -> Option<News>
+    needs { Mac, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     match move ask {
         .Load => {
             let baseline = match try read_pins(d.root) { .Ok(pins) => pins.lookup("baseline") ?? "", .Err(_) => "" }
@@ -75,11 +91,22 @@ priv fn Desk.answer(mut d: Desk, move ask: Ask) -> Option<News> needs { Mac, std
         .Run(plan) => {
             if d.suite is .Some(_) { return .None }
             match move Suite.begin(plan, d.root) {
-                .Ok(s) => { d.suite = .Some(move s); d.next = 0; .Some(.Began) }
+                .Ok(s) => {
+                    d.suite = .Some(move s)
+                    d.next = 0
+                    .Some(.Began)
+                }
                 .Err(problem) => .Some(d.runs("", problem))
             }
         }
-        .Stop => { if move std.mem.replace(mut d.suite, .None) is .Some(s) { let s = move s; s.stopping = true; d.suite = .Some(move s) }; .None }
+        .Stop => {
+            if move std.mem.replace(mut d.suite, .None) is .Some(s) {
+                let s = move s
+                s.stopping = true
+                d.suite = .Some(move s)
+            }
+            .None
+        }
         .Pin { mode, id } => match move try pin(d.root, mode, move id) {
             .Ok(pins) => .Some(.Pins(move pins))
             .Err(problem) => .Some(.Line(problem.line()))
@@ -87,7 +114,11 @@ priv fn Desk.answer(mut d: Desk, move ask: Ask) -> Option<News> needs { Mac, std
         .Show(id) => {
             let c = std.sys.command("/usr/bin/open")
             c.args = ["${d.root}/$id"]
-            try { let _ = std.sys.Process.run(c)? } catch { _ => std.sys.Stdio.eprintln("pixelbook: could not show the files") }
+            try {
+                let _ = std.sys.Process.run(c)?
+            } catch { _ =>
+                std.sys.Stdio.eprintln("pixelbook: could not show the files")
+            }
             .None
         }
     }

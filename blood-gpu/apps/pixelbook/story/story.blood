@@ -82,7 +82,11 @@ fn Example.width<Msg>(e: Example<Msg>, room: f32) -> f32 {
 /// How tall it is, or `.None` when its content decides. `available` is what the window has.
 fn Example.tall<Msg>(e: Example<Msg>, available: f32) -> Option<f32> {
     if e.size is .Some(size) { return .Some(size.h) }
-    match e.height { .Fit => .None, .Is(h) => .Some(h), .Room { least, most } => .Some(std.f32.ceil(std.f32.max(least, std.f32.min(most, available)))) }
+    match e.height {
+        .Fit => .None
+        .Is(h) => .Some(h)
+        .Room { least, most } => .Some(std.f32.ceil(std.f32.max(least, std.f32.min(most, available))))
+    }
 }
 fn Example.scrolls<Msg>(e: Example<Msg>) -> bool { (match e.size { .Some(size) => size.w, .None => e.min_w }) > 480.0 }
 

@@ -15,9 +15,14 @@ pub fn start(variant: u64) -> pixelbook.examples.side_pane.State {
     let front = app.threads[if variant == 0 { 3 } else { 6 }].id.clone()
     match variant {
         0 => {
-            let _ = app.perform(.Organize(.Create { section: model.ThreadSection { id: "projects", name: "Side Projects" }, moving: front.clone() }))
+            let _ = app.perform(.Organize(.Create {
+                section: model.ThreadSection { id: "projects", name: "Side Projects" }
+                moving: front.clone()
+            }))
             let other = app.threads[6].id.clone()
-            let _ = app.perform(.Organize(.Create { section: model.ThreadSection { id: "icebox", name: "Icebox" }, moving: other }))
+            let _ = app.perform(.Organize(.Create {
+                section: model.ThreadSection { id: "icebox", name: "Icebox" }, moving: other
+            }))
         }
         1 => {
             layout.toggle_group(.Main)
@@ -34,7 +39,23 @@ pub fn start(variant: u64) -> pixelbook.examples.side_pane.State {
     pixelbook.examples.side_pane.State.of(client.samples.Sample.of(move app), move sidebar, variant)
 }
 
-pub fn example(s: pixelbook.examples.side_pane.State) -> pixelbook.Example<pixelbook.examples.side_pane.Msg> { pixelbook.examples.side_pane.example(s) }
-pub fn draw(s: pixelbook.examples.side_pane.State, p: kit.Palette, area: ui.Size, mut v: ui.View<pixelbook.examples.side_pane.Msg>) { pixelbook.examples.side_pane.draw(s, p, area, mut v) }
-pub fn draw_over(s: pixelbook.examples.side_pane.State, p: kit.Palette, mut v: ui.View<pixelbook.examples.side_pane.Msg>) { pixelbook.examples.side_pane.draw_over(s, p, mut v) }
-pub fn on(mut s: pixelbook.examples.side_pane.State, move m: pixelbook.examples.side_pane.Msg, mut c: ui.Cmds<pixelbook.examples.side_pane.Msg>, mut host: pixelbook.Host) { pixelbook.examples.side_pane.on(mut s, move m, mut c, mut host) }
+pub fn example(s: pixelbook.examples.side_pane.State) -> pixelbook.Example<pixelbook.examples.side_pane.Msg> {
+    pixelbook.examples.side_pane.example(s)
+}
+pub fn draw(
+    s: pixelbook.examples.side_pane.State, p: kit.Palette, area: ui.Size,
+    mut v: ui.View<pixelbook.examples.side_pane.Msg>
+) {
+    pixelbook.examples.side_pane.draw(s, p, area, mut v)
+}
+pub fn draw_over(
+    s: pixelbook.examples.side_pane.State, p: kit.Palette, mut v: ui.View<pixelbook.examples.side_pane.Msg>
+) {
+    pixelbook.examples.side_pane.draw_over(s, p, mut v)
+}
+pub fn on(
+    mut s: pixelbook.examples.side_pane.State, move m: pixelbook.examples.side_pane.Msg,
+    mut c: ui.Cmds<pixelbook.examples.side_pane.Msg>, mut host: pixelbook.Host
+) {
+    pixelbook.examples.side_pane.on(mut s, move m, mut c, mut host)
+}

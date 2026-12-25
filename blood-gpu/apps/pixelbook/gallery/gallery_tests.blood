@@ -16,11 +16,28 @@ fn Desk.step(mut d: Desk) {
     if !d.s.palette.open { d.s.focus = d.scene.focused() }
     if d.s.notice(mut d.scene) is .Some(m) { ui.dispatch_with(mut d.scene, mut d.s, move m, framed, on) }
 }
-fn Desk.send(mut d: Desk, e: ui.Input) { d.scene.input_with(mut d.s, e, framed, on); d.step() }
-fn Desk.say(mut d: Desk, move m: Msg) { ui.dispatch_with(mut d.scene, mut d.s, move m, framed, on); d.step() }
-fn Desk.wait(mut d: Desk, frames: u64) { for _ in 0..frames { let now = d.scene.now_ns + 16_000_000; d.send(.Tick { now_ns: now }) } }
-fn Desk.press(mut d: Desk, key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) { d.send(.Key { key, mods }); d.wait(3) }
-fn Desk.kind(mut d: Desk, text: str) { d.send(.Commit { text: text.clone() }); d.wait(3) }
+fn Desk.send(mut d: Desk, e: ui.Input) {
+    d.scene.input_with(mut d.s, e, framed, on)
+    d.step()
+}
+fn Desk.say(mut d: Desk, move m: Msg) {
+    ui.dispatch_with(mut d.scene, mut d.s, move m, framed, on)
+    d.step()
+}
+fn Desk.wait(mut d: Desk, frames: u64) {
+    for _ in 0..frames {
+        let now = d.scene.now_ns + 16_000_000
+        d.send(.Tick { now_ns: now })
+    }
+}
+fn Desk.press(mut d: Desk, key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) {
+    d.send(.Key { key, mods })
+    d.wait(3)
+}
+fn Desk.kind(mut d: Desk, text: str) {
+    d.send(.Commit { text: text.clone() })
+    d.wait(3)
+}
 fn Desk.click(mut d: Desk, name: str) {
     let r = d.scene.place_named(name) ?? ui.Rect.zero()
     assert r.w > 0.0
@@ -260,11 +277,20 @@ fn Desk.tip_at(mut d: Desk, id: ui.Id) -> str {
     d.wait(110)
     if d.tips() { d.s.tips.text.clone() } else { "" }
 }
+/// A button of the toolbar.
+priv fn bar_button(name: str) -> ui.Id {
+    ui.key("window").child("bar").child(name).child("at").child("button").child("on").child("touch")
+}
+/// What the page's first example says beside its title.
+priv fn said_id() -> ui.Id {
+    section_id(1, 0).child("own").child("heading").child("said").child("at").child("t")
+}
 test "the parts of the window have the tooltips of the Swift gallery" {
     let d = Desk.make("divider")
     let window = ui.key("window")
-    assert d.tip_at(window.child("bar").child("sidebar").child("at").child("button").child("on").child("touch")) == "Toggle sidebar  ⌃⌘S"
-    assert d.tip_at(window.child("side edge").child("at").child("grip")) == "Drag to resize the sidebar. Double-click to restore its width."
+    assert d.tip_at(bar_button("sidebar")) == "Toggle sidebar  ⌃⌘S"
+    let edge = window.child("side edge").child("at").child("grip")
+    assert d.tip_at(edge) == "Drag to resize the sidebar. Double-click to restore its width."
     assert d.tip_at(search_id()) == "Find a component  ⌘F"
     let own = section_id(1, 0).child("own")
     let bar = own.child("frame").child("in").child("code").child("bar")
@@ -284,7 +310,7 @@ test "the parts of the window have the tooltips of the Swift gallery" {
 test "what an example says has a tooltip for as long as it shows" {
     let d = Desk.make("buttons")
     d.say(.Section(d.s.page.id, 0, .Live(0, .Buttons(.Save))))
-    assert d.tip_at(section_id(1, 0).child("own").child("heading").child("said").child("at").child("t")) == d.s.page.sections[0].said
+    assert d.tip_at(said_id()) == d.s.page.sections[0].said
     d.wait(100)
     assert d.s.page.sections[0].said == "" && !d.tips()
 }
@@ -294,7 +320,7 @@ test "the contents have their titles as tooltips, and a palette over them hides 
     d.press(.Char { ch: 'k' }, COMMAND)
     d.wait(3)
     assert !d.tips()
-    assert d.tip_at(ui.key("window").child("bar").child("inspector").child("at").child("button").child("on").child("touch")) == "Hide Table of Contents  ⇧⌘D"
+    assert d.tip_at(bar_button("inspector")) == "Hide Table of Contents  ⇧⌘D"
 }
 test "the stress test explains itself over the number of its streams" {
     let d = Desk.make("transcript-stress")
@@ -305,7 +331,7 @@ test "the stress test explains itself over the number of its streams" {
 test "a press on an empty part of the page leaves the keyboard with the field that has it" {
     let d = Desk.make("buttons")
     d.say(.Section(d.s.page.id, 0, .Live(0, .Buttons(.Save))))
-    let said = d.scene.rect_of(section_id(1, 0).child("own").child("heading").child("said").child("at").child("t")) ?? ui.Rect.zero()
+    let said = d.scene.rect_of(said_id()) ?? ui.Rect.zero()
     d.press(.Char { ch: 'f' }, COMMAND)
     assert d.scene.focused() == search_id()
     // The page's margin, the toolbar and what the example says.

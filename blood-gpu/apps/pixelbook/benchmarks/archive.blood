@@ -19,10 +19,15 @@ const FORMAT: u64 = 1
     complete: bool = false
 }
 
-fn Build.of(program: str) -> Build needs { Mac } { let digest = digest(program); Build { version: digest[0..std.num.min(10, digest.len())].clone(), digest } }
+fn Build.of(program: str) -> Build needs { Mac } {
+    let digest = digest(program)
+    Build { version: digest[0..std.num.min(10, digest.len())].clone(), digest }
+}
 
 /// Where this Pixelbook keeps its runs. The Swift one has a folder of its own beside it.
-fn home() -> str needs { std.sys.Env } { "${std.sys.Env.var("HOME") ?? "."}/Library/Application Support/Pixelbook/MetalTranscriptBenchmarks" }
+fn home() -> str needs { std.sys.Env } {
+    "${std.sys.Env.var("HOME") ?? "."}/Library/Application Support/Pixelbook/MetalTranscriptBenchmarks"
+}
 
 /// Every complete or interrupted run in `root`, the latest first.
 fn recent(root: str) -> Vec<Run> needs { std.sys.Fs } {
@@ -31,25 +36,43 @@ fn recent(root: str) -> Vec<Run> needs { std.sys.Fs } {
     for entry in found {
         let text = std.sys.Fs.read_text("$root/${entry.name}/report.json") catch { _ => continue }
         let run = std.json.decode<Run>(text) catch { _ => continue }
-        if run.version == FORMAT && run.id == entry.name && !run.builds.is_empty() && Mode.named(run.mode) is .Some(_) { all.push(move run) }
+        if run.version == FORMAT && run.id == entry.name && !run.builds.is_empty() && Mode.named(run.mode) is .Some(_) {
+            all.push(move run)
+        }
     }
-    all.sort_by { a, b => if a.date > b.date { std.Ordering.Less } else if a.date < b.date { std.Ordering.Greater } else { std.Ordering.Equal } }
+    all.sort_by { a, b =>
+        if a.date > b.date {
+            std.Ordering.Less
+        } else if a.date < b.date {
+            std.Ordering.Greater
+        } else {
+            std.Ordering.Equal
+        }
+    }
     all
 }
 
 /// Written after every visit, so that a crash can't take the earlier ones along.
 fn Run.save(r: Run, folder: str) -> bool needs { std.sys.Fs } {
-    if !keep("$folder/report.json", std.json.format_pretty(std.json.encode(r)) catch { _ => return false }) { return false }
+    if !keep("$folder/report.json", std.json.format_pretty(std.json.encode(r)) catch { _ => return false }) {
+        return false
+    }
     keep("$folder/summary.csv", r.table())
 }
 /// Puts a file in place at once: whoever reads it sees the old one or the new one.
 priv fn keep(path: str, text: str) -> bool needs { std.sys.Fs } {
-    try { std.sys.write_text("$path.new", text)?; std.sys.Fs.rename("$path.new", path)?; true } catch { _ => false }
+    try {
+        std.sys.write_text("$path.new", text)?
+        std.sys.Fs.rename("$path.new", path)?
+        true
+    } catch { _ => false }
 }
 
 fn Run.table(r: Run) -> str {
     let keys: Vec<str> = []
-    for item in r.records { for key in item.result.values.keys_view() { if !keys.contains(key) { keys.push(key.clone()) } } }
+    for item in r.records {
+        for key in item.result.values.keys_view() { if !keys.contains(key) { keys.push(key.clone()) } }
+    }
     keys.sort()
     let out = "build,round,scenario,kind,status,folder"
     for key in keys { out.push(",$key") }
@@ -57,7 +80,10 @@ fn Run.table(r: Run) -> str {
     for item in r.records {
         let o = item.result
         out.push("${r.builds[item.build].version},${item.round},${o.scenario},${o.kind},${o.status()},${item.folder}")
-        for key in keys { out.push(","); if o.get(key) is .Some(value) { out.push(fixed(value, 4)) } }
+        for key in keys {
+            out.push(",")
+            if o.get(key) is .Some(value) { out.push(fixed(value, 4)) }
+        }
         out.push("\n")
     }
     out
@@ -79,13 +105,19 @@ fn fixed(value: f64, decimals: u64) -> str {
 fn Run.samples(r: Run, c: Case, kind: Kind, build: u64 = 0) -> Vec<u64> {
     let (scenario, name) = (c.id(), kind.id())
     let all: Vec<u64> = []
-    for i in 0..r.records.len() { let item = r.records[i]; if item.build == build && item.result.scenario == scenario && item.result.kind == name { all.push(i) } }
+    for i in 0..r.records.len() {
+        let item = r.records[i]
+        if item.build == build && item.result.scenario == scenario && item.result.kind == name { all.push(i) }
+    }
     all
 }
 /// The median over the visits that measured something.
 fn Run.metric(r: Run, key: str, c: Case, kind: Kind = .Primary, build: u64 = 0) -> Option<f64> {
     let all: Vec<f64> = []
-    for i in r.samples(c, kind, build) { let o = r.records[i].result; if o.invalid.is_empty() && o.get(key) is .Some(value) { all.push(value) } }
+    for i in r.samples(c, kind, build) {
+        let o = r.records[i].result
+        if o.invalid.is_empty() && o.get(key) is .Some(value) { all.push(value) }
+    }
     median(all)
 }
 /// Whether a number of this case means the same in both runs.

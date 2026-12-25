@@ -5,7 +5,11 @@ pub fn story() -> pixelbook.Story {
     pixelbook.Story {
         id: "server-access", title: "Server Access", symbol: "server.rack"
         help: "Compare sample servers, try an update or answer a pending approval. All actions stay in this example."
-        variants: ["Current server", "Older server", "Newer server", "Incompatible API", "Unknown access", "Unknown grant", "Access denied", "Offline peer", "Update available", "Work in progress", "Pending approval", "Access changed"]
+        variants: [
+            "Current server", "Older server", "Newer server", "Incompatible API", "Unknown access", "Unknown grant"
+            "Access denied", "Offline peer", "Update available", "Work in progress", "Pending approval"
+            "Access changed"
+        ]
         keywords: ["compatibility", "API", "grants", "updates", "approvals", "discovery"]
     }
 }
@@ -33,7 +37,9 @@ pub fn example(s: State) -> pixelbook.Example<Msg> {
 }
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
-    v.scope("access", |move m: client.access.Msg| -> Msg { .Access(move m) }) { mut v => s.access.draw(p, area.w, mut v) }
+    v.scope("access", |move m: client.access.Msg| -> Msg { .Access(move m) }) { mut v =>
+        s.access.draw(p, area.w, mut v)
+    }
 }
 
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
@@ -43,7 +49,9 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     match move m {
         .Access(m) => {
-            let out = c.scope(|move m: client.access.Msg| -> Msg { .Access(move m) }) { mut c => s.access.on(move m, mut c) }
+            let out = c.scope(|move m: client.access.Msg| -> Msg { .Access(move m) }) { mut c =>
+                s.access.on(move m, mut c)
+            }
             if move out is .Do(effect) { s.server.serve(move effect, mut c, .Answered) }
         }
         .Answered => if s.server.answer(c.now()) is .Some(action) { let _ = s.access.perform(action) }

@@ -35,7 +35,12 @@ fn history() -> Vec<Row> {
             code.push("~~~")
             rows.append_move(markdown("fixture", text.MarkdownDocument.parse(code), 0, 0))
         }
-        if i % 40 == 0 { rows.push(tool("log/$i", "Inspected ${i + 1} changes", [plain("detail/$i", "The visible rows and the active selection are unchanged.")])) }
+        if i % 40 == 0 {
+            rows.push(tool(
+                "log/$i", "Inspected ${i + 1} changes",
+                [plain("detail/$i", "The visible rows and the active selection are unchanged.")]
+            ))
+        }
         else { rows.push(plain("log/$i", "${i + 1}   ${SENTENCES[i % 4]}")) }
     }
     rows

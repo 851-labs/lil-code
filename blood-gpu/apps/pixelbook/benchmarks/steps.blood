@@ -51,21 +51,52 @@ fn steps_of(c: Case, kind: Kind, quick: bool) -> Vec<Step> {
             all.push(.Look(.Opened))
             if kind is .Delayed200 { all.push(.Pause(200)) }
             if kind is .Delayed1000 { all.push(.Pause(1000)) }
-            if c.moves() { all.push(.Drive { name: "first", ms: 0, speed: 0.0 }); all.push(.Look(.WheelMoved)) }
-            if kind is .Primary { primary(mut all, c, quick); all.push(.Pause(2000)); all.push(.Look(.Settled)) }
+            if c.moves() {
+                all.push(.Drive { name: "first", ms: 0, speed: 0.0 })
+                all.push(.Look(.WheelMoved))
+            }
+            if kind is .Primary {
+                primary(mut all, c, quick)
+                all.push(.Pause(2000))
+                all.push(.Look(.Settled))
+            }
         }
         .Reopen | .Retention => reopening(mut all, if kind is .Retention { 10 } else { 1 })
-        .Verify => { all.push(.Ready); all.push(.Pause(450)); verifying(mut all, c) }
+        .Verify => {
+            all.push(.Ready)
+            all.push(.Pause(450))
+            verifying(mut all, c)
+        }
     }
     all
 }
 
 priv fn primary(mut all: Vec<Step>, c: Case, quick: bool) {
-    if c.streams() { all.push(.Stream); drive(mut all, "control", 1000, 0.0); return }
+    if c.streams() {
+        all.push(.Stream)
+        drive(mut all, "control", 1000, 0.0)
+        return
+    }
     match c {
-        .Tools => { for t in TOOLS { all.push(.Time(t.id().clone(), .Tool(t))); all.push(.Pause(180)); all.push(.Look(.Tool(t))) }; return }
-        .Short => { all.push(.Do(.Focus)); all.push(.Write("type")); all.push(.Look(.Typed)); return }
-        .LongLine => { all.push(.Wrap("wrap")); all.push(.Wrap("unwrap")); return }
+        .Tools => {
+            for t in TOOLS {
+                all.push(.Time(t.id().clone(), .Tool(t)))
+                all.push(.Pause(180))
+                all.push(.Look(.Tool(t)))
+            }
+            return
+        }
+        .Short => {
+            all.push(.Do(.Focus))
+            all.push(.Write("type"))
+            all.push(.Look(.Typed))
+            return
+        }
+        .LongLine => {
+            all.push(.Wrap("wrap"))
+            all.push(.Wrap("unwrap"))
+            return
+        }
         _ => {}
     }
     all.push(.Do(.Latest))
@@ -77,13 +108,21 @@ priv fn primary(mut all: Vec<Step>, c: Case, quick: bool) {
     }
     drive(mut all, "scrub", if quick { 6000 } else { 18000 }, 0.0)
     if !quick {
-        all.push(.Time("jumpMiddle", .Middle)); all.push(.Look(.Middle))
-        all.push(.Time("jumpStart", .To(0.0))); all.push(.Look(.Start))
-        all.push(.Time("jumpLatest", .Latest)); all.push(.Look(.Latest))
-        all.push(.Do(.Middle)); all.push(.Look(.Hold))
+        all.push(.Time("jumpMiddle", .Middle))
+        all.push(.Look(.Middle))
+        all.push(.Time("jumpStart", .To(0.0)))
+        all.push(.Look(.Start))
+        all.push(.Time("jumpLatest", .Latest))
+        all.push(.Look(.Latest))
+        all.push(.Do(.Middle))
+        all.push(.Look(.Hold))
         drive(mut all, "resize", 8000, 0.0)
         all.push(.Look(.Held))
-        if c is .Code | .Unicode | .Blocks { all.push(.Do(.To(0.0))); all.push(.Wrap("wrap")); all.push(.Wrap("unwrap")) }
+        if c is .Code | .Unicode | .Blocks {
+            all.push(.Do(.To(0.0)))
+            all.push(.Wrap("wrap"))
+            all.push(.Wrap("unwrap"))
+        }
     }
     drive(mut all, "control", 1000, 0.0)
 }
@@ -111,7 +150,10 @@ priv fn reopening(mut all: Vec<Step>, times: u64) {
 priv fn verifying(mut all: Vec<Step>, c: Case) {
     if c is .Tools {
         for t in TOOLS {
-            if t is .Pan48 | .Pan15 { all.push(.Do(.Focus)); all.push(.Write("")) }
+            if t is .Pan48 | .Pan15 {
+                all.push(.Do(.Focus))
+                all.push(.Write(""))
+            }
             all.push(.Do(.Tool(t)))
             if t is .Pan48 | .Pan15 { all.push(.Do(.Slide(160.0))) }
             all.push(.Pause(400))
@@ -121,8 +163,15 @@ priv fn verifying(mut all: Vec<Step>, c: Case) {
         }
         return
     }
-    let places: [(str, f32); 5] = [("end", 1.0), ("three-quarters", 0.75), ("middle", 0.5), ("quarter", 0.25), ("start", 0.0)]
-    for (name, share) in places { all.push(.Do(.To(share))); all.push(.Shoot(name.clone())); all.push(.Look(.Lines(name.clone()))); if name == "middle" { all.push(.Look(.Copy)) } }
+    let places: [(str, f32); 5] = [
+        ("end", 1.0), ("three-quarters", 0.75), ("middle", 0.5), ("quarter", 0.25), ("start", 0.0)
+    ]
+    for (name, share) in places {
+        all.push(.Do(.To(share)))
+        all.push(.Shoot(name.clone()))
+        all.push(.Look(.Lines(name.clone())))
+        if name == "middle" { all.push(.Look(.Copy)) }
+    }
     if c is .Mixed { all.push(.Look(.Sections)) }
     if c is .Blocks { all.push(.Look(.Link)) }
     if c is .Unicode | .LongLine {

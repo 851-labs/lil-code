@@ -6,7 +6,9 @@ priv fn Desk.said(d: Desk, i: u64) -> str { d.s.page.sections[i].said.clone() }
 /// What example `i` drew under these keys. `pixelbook.put` adds "at" to its own.
 priv fn Desk.part(d: Desk, i: u64, keys: [str]) -> ui.Rect { d.scene.rect_of(d.part_id(i, keys)) ?? ui.Rect.zero() }
 priv fn Desk.part_id(d: Desk, i: u64, keys: [str]) -> ui.Id {
-    let id = live_id(section_id(d.s.page.id, i).child("own"), false).child("turn ${d.s.page.sections[i].turn}").child(LIVE)
+    let id = live_id(
+        section_id(d.s.page.id, i).child("own"), false
+    ).child("turn ${d.s.page.sections[i].turn}").child(LIVE)
     for k in keys { id = id.child(k) }
     id
 }
@@ -22,12 +24,18 @@ priv fn Desk.click_part(mut d: Desk, i: u64, keys: [str]) {
 /// Tabs until the keyboard is at this part.
 priv fn Desk.tab_to(mut d: Desk, i: u64, keys: [str]) {
     let to = d.part_id(i, keys)
-    for _ in 0..60 { if d.scene.focused() == to { return }; d.press(.Tab) }
+    for _ in 0..60 {
+        if d.scene.focused() == to { return }
+        d.press(.Tab)
+    }
     assert d.scene.focused() == to
 }
 /// Chooses the item with this number, from 1, in the menu that is open.
 priv fn Desk.choose_item(mut d: Desk, item: i32) {
-    let e = ui.engine.HostEvent { kind: ui.engine.EV_MENU, mods: ui.engine.ANSWER_POPUP, a: item, b: d.scene.menus.popup_token.to_i32(), t_ns: 0u64 }
+    let e = ui.engine.HostEvent {
+        kind: ui.engine.EV_MENU, mods: ui.engine.ANSWER_POPUP, a: item, b: d.scene.menus.popup_token.to_i32()
+        t_ns: 0u64
+    }
     let _ = ui.engine.dispatch_host_event_with(e, mut d.scene, mut d.s, framed, on)
     d.wait(3)
 }
@@ -54,7 +62,9 @@ test "a pop-up button shows what was chosen, and starts over" {
     assert d.menu_choice(1) == 0 && d.said(1) == ""
 }
 
-priv fn Desk.switches(d: Desk) -> (bool, bool) { if d.s.page.sections[0].live is .GroupedForm(s) { (s.motion, s.timestamps) } else { (false, false) } }
+priv fn Desk.switches(d: Desk) -> (bool, bool) {
+    if d.s.page.sections[0].live is .GroupedForm(s) { (s.motion, s.timestamps) } else { (false, false) }
+}
 
 test "the switches of a form turn by a click, Space and a drag, and start over" {
     let d = Desk.make("grouped-form")
@@ -139,7 +149,8 @@ test "buttons keep the state of their own example" {
     assert d.said(1) == "Draft restored"
     // The rest are further down the page.
     let press = [
-        (2u64, pixelbook.examples.buttons.Msg.Note, "Note added"), (2, .Pin, "Note pinned"), (2, .Clear, "Note cleared"), (2, .Pin, "Note pinned"), (2, .Pin, "Note unpinned")
+        (2u64, pixelbook.examples.buttons.Msg.Note, "Note added"), (2, .Pin, "Note pinned"),
+        (2, .Clear, "Note cleared"), (2, .Pin, "Note pinned"), (2, .Pin, "Note unpinned")
         (3, .Follow, "Following"), (3, .Follow, "Unfollowed"), (3, .Pin, "Pinned"), (3, .Pin, "Unpinned")
         (4, .Run, "Running"), (4, .Run, "Stopped"), (4, .Chosen("Rename"), "Rename"), (5, .Run, "Running")
     ]

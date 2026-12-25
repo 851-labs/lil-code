@@ -20,18 +20,33 @@ pub fn start(variant: u64) -> State {
     if variant == 2 { c.changes = [] }
     let files = client.changes.State { closes: false }
     files.show(c)
-    State { files: move files, pane: pixelbook.examples.pane.State { edge: .Trailing, native: pixelbook.NATIVE + variant.to_u32() * 2 } }
+    State {
+        files: move files
+        pane: pixelbook.examples.pane.State { edge: .Trailing, native: pixelbook.NATIVE + variant.to_u32() * 2 }
+    }
 }
 
-pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { min_w: 312.0, max_w: 520.0, resettable: true, height: .Room { least: 405.0, most: 540.0 } } }
+pub fn example(s: State) -> pixelbook.Example<Msg> {
+    pixelbook.Example { min_w: 312.0, max_w: 520.0, resettable: true, height: .Room { least: 405.0, most: 540.0 } }
+}
 
-pub fn covered<M>(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<M>) -> ui.Rect { s.pane.covers(p, area, mut v) }
+pub fn covered<M>(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<M>) -> ui.Rect {
+    s.pane.covers(p, area, mut v)
+}
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
-    let pane = pixelbook.examples.pane.open(s.pane, p, area, mut v, |move m: pixelbook.examples.pane.Msg| -> Msg { .Pane(move m) })
+    let pane = pixelbook.examples.pane.open(
+        s.pane, p, area, mut v, |move m: pixelbook.examples.pane.Msg| -> Msg { .Pane(move m) }
+    )
     let seen = pane.seen
-    if seen > 0.0 { v.scope("files", |move m: client.changes.Msg| -> Msg { .Files(move m) }) { mut v => s.files.draw_with(p.on_glass(), mut v, area.w, area.h, seen) } }
-    pixelbook.examples.pane.close(s.pane, move pane, p, area, mut v, |move m: pixelbook.examples.pane.Msg| -> Msg { .Pane(move m) })
+    if seen > 0.0 {
+        v.scope("files", |move m: client.changes.Msg| -> Msg { .Files(move m) }) { mut v =>
+            s.files.draw_with(p.on_glass(), mut v, area.w, area.h, seen)
+        }
+    }
+    pixelbook.examples.pane.close(
+        s.pane, move pane, p, area, mut v, |move m: pixelbook.examples.pane.Msg| -> Msg { .Pane(move m) }
+    )
 }
 
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
@@ -41,7 +56,13 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     match move m {
-        .Pane(m) => c.scope(|move m: pixelbook.examples.pane.Msg| -> Msg { .Pane(move m) }) { mut c => s.pane.on(move m, mut c) }
-        .Files(m) => { let _ = c.scope(|move m: client.changes.Msg| -> Msg { .Files(move m) }) { mut c => s.files.on(move m, mut c) } }
+        .Pane(m) => c.scope(|move m: pixelbook.examples.pane.Msg| -> Msg { .Pane(move m) }) { mut c =>
+            s.pane.on(move m, mut c)
+        }
+        .Files(m) => {
+            let _ = c.scope(|move m: client.changes.Msg| -> Msg { .Files(move m) }) { mut c =>
+                s.files.on(move m, mut c)
+            }
+        }
     }
 }

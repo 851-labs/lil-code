@@ -6,7 +6,16 @@ pub fn story() -> pixelbook.Story {
         id: "symbols", title: "Symbols", symbol: "square.grid.2x2"
         help: "Compare harness artwork at different sizes and weights. Select a resource name to copy it."
         variants: ["Harnesses"]
-        keywords: ["harness-symbols", "Codex", "HarnessCodex", "codex-acp", "Claude Code", "HarnessClaudeCode", "Claude", "claude-acp", "OpenCode", "HarnessOpenCode", "opencode-v2", "ACP Registry", "HarnessACP", "ACP", "Cursor / Grok Build", "HarnessCursor", "Cursor", "Grok Build", "Grok", "HarnessGrok", "Antigravity", "HarnessAntigravity", "antigravity-acp", "Gemini CLI", "HarnessGemini", "Gemini", "GitHub Copilot", "HarnessGitHubCopilot", "Copilot", "Kiro", "HarnessKiro", "fx", "HarnessFX", "Muse Code", "HarnessMuse", "Muse", "Pi", "HarnessPi", "pi-acp", "Pi Agent", "HarnessPiAgent", "OpenAI", "HarnessOpenAI", "Claude AI", "HarnessClaudeAI", "claudeAgent", "Anthropic", "HarnessAnthropic", "Ollama", "HarnessOllama", "OpenRouter", "HarnessOpenRouter", "OpenRouter (web)", "HarnessOpenRouterWeb", "openRouterWeb"]
+        keywords: [
+            "harness-symbols", "Codex", "HarnessCodex", "codex-acp", "Claude Code", "HarnessClaudeCode", "Claude"
+            "claude-acp", "OpenCode", "HarnessOpenCode", "opencode-v2", "ACP Registry", "HarnessACP", "ACP"
+            "Cursor / Grok Build", "HarnessCursor", "Cursor", "Grok Build", "Grok", "HarnessGrok", "Antigravity"
+            "HarnessAntigravity", "antigravity-acp", "Gemini CLI", "HarnessGemini", "Gemini", "GitHub Copilot"
+            "HarnessGitHubCopilot", "Copilot", "Kiro", "HarnessKiro", "fx", "HarnessFX", "Muse Code", "HarnessMuse"
+            "Muse", "Pi", "HarnessPi", "pi-acp", "Pi Agent", "HarnessPiAgent", "OpenAI", "HarnessOpenAI", "Claude AI"
+            "HarnessClaudeAI", "claudeAgent", "Anthropic", "HarnessAnthropic", "Ollama", "HarnessOllama", "OpenRouter"
+            "HarnessOpenRouter", "OpenRouter (web)", "HarnessOpenRouterWeb", "openRouterWeb"
+        ]
         style: .Page
     }
 }
@@ -19,13 +28,19 @@ pub fn start(variant: u64) -> State {
     let names: Vec<kit.panes.SourceView> = []
     for s in kit.HarnessSymbol.all() {
         let name = s.resource()
-        names.push(kit.panes.SourceView { scrolls: false, pad: ui.Insets { left: 2.0, right: 2.0 }, ..kit.panes.SourceView.new(name, kit.panes.Source.label(name)) })
+        names.push(kit.panes.SourceView {
+            scrolls: false, pad: ui.Insets { left: 2.0, right: 2.0 }
+            ..kit.panes.SourceView.new(name, kit.panes.Source.label(name))
+        })
     }
     State { names: move names }
 }
 
 const WEIGHTS: [str; 9] = ["Ultralight", "Thin", "Light", "Regular", "Medium", "Semibold", "Bold", "Heavy", "Black"]
-const CODES: [u8; 9] = [ui.SYMBOL_ULTRALIGHT, ui.SYMBOL_THIN, ui.SYMBOL_LIGHT, ui.SYMBOL_REGULAR, ui.SYMBOL_MEDIUM, ui.SYMBOL_SEMIBOLD, ui.SYMBOL_BOLD, ui.SYMBOL_HEAVY, ui.SYMBOL_BLACK]
+const CODES: [u8; 9] = [
+    ui.SYMBOL_ULTRALIGHT, ui.SYMBOL_THIN, ui.SYMBOL_LIGHT, ui.SYMBOL_REGULAR, ui.SYMBOL_MEDIUM, ui.SYMBOL_SEMIBOLD
+    ui.SYMBOL_BOLD, ui.SYMBOL_HEAVY, ui.SYMBOL_BLACK
+]
 const SIZES: [u64; 4] = [13, 20, 32, 48]
 const HEAD: f32 = 32.0
 const ROW: f32 = 78.0
@@ -34,8 +49,16 @@ const NAME: f32 = 164.0
 pub fn example(s: State) -> pixelbook.Example<Msg> {
     let options: Vec<str> = []
     let picks: Vec<Msg> = []
-    for i in 0..9u64 { options.push(WEIGHTS[i].clone()); picks.push(.Weight(i)) }
-    pixelbook.Example { min_w: 460.0, height: .Is(HEAD + ROW * s.names.len().to_f32()), picker: .Some(pixelbook.Picker { label: "Weight", options: move options, selected: s.weight, picks: move picks }) }
+    for i in 0..9u64 {
+        options.push(WEIGHTS[i].clone())
+        picks.push(.Weight(i))
+    }
+    pixelbook.Example {
+        min_w: 460.0, height: .Is(HEAD + ROW * s.names.len().to_f32())
+        picker: .Some(pixelbook.Picker {
+            label: "Weight", options: move options, selected: s.weight, picks: move picks
+        })
+    }
 }
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
@@ -44,7 +67,10 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     let column = std.f32.min(space / 4.0, (space - 88.0) / 3.0)
     for k in 0..4u64 {
         let x = NAME + k.to_f32() * column
-        pixelbook.label(mut v, "size $k", "${SIZES[k]} pt", x, 0.0, if k == 3 { area.w - x } else { column }, ui.Font.aligned(12.0, ui.FACE_REGULAR, .Center), p.secondary)
+        pixelbook.label(
+            mut v, "size $k", "${SIZES[k]} pt", x, 0.0, if k == 3 { area.w - x } else { column },
+            ui.Font.aligned(12.0, ui.FACE_REGULAR, .Center), p.secondary
+        )
     }
     let marks = kit.HarnessSymbol.all()
     for i in 0..marks.len() {
@@ -52,16 +78,25 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
         let top = HEAD + i.to_f32() * ROW
         let title = mark.title()
         // An AppKit separator lies half a point over its frame.
-        kit.place_styled(mut v, "line $i", ui.Rect.new(0.0, top - 0.5, area.w, 1.0), ui.Style { bg: .Some(p.separator) }) { mut v => }
-        pixelbook.label(mut v, "title $i", title, 2.0, top + 17.5, NAME - 4.0, ui.Font.sized(14.0, ui.FACE_SEMIBOLD), p.label)
+        kit.place_styled(
+            mut v, "line $i", ui.Rect.new(0.0, top - 0.5, area.w, 1.0), ui.Style { bg: .Some(p.separator) }
+        ) { mut v => }
+        pixelbook.label(
+            mut v, "title $i", title, 2.0, top + 17.5, NAME - 4.0, ui.Font.sized(14.0, ui.FACE_SEMIBOLD), p.label
+        )
         kit.place(mut v, "name $i", ui.Rect.new(0.0, top + 42.0, NAME, 18.0)) { mut v =>
-            v.scope("own", |move m: kit.panes.SourceMsg| -> Msg { .Name(i, move m) }) { mut v => s.names[i].draw(p, mut v, NAME, 18.0) }
+            v.scope("own", |move m: kit.panes.SourceMsg| -> Msg { .Name(i, move m) }) { mut v =>
+                s.names[i].draw(p, mut v, NAME, 18.0)
+            }
         }
         for k in 0..4u64 {
             let x = NAME + k.to_f32() * column
             let room = ui.Size { w: if k == 3 { area.w - x } else { column }, h: ROW }
             kit.place(mut v, "mark $i $k", ui.Rect.new(x, top, room.w, ROW)) { mut v =>
-                kit.harness_mark(mut v, "image", "$title, ${SIZES[k]} points", mark, kit.Mark { points: SIZES[k].to_f32(), weight: CODES[s.weight], room: .Some(room) }, p.label)
+                kit.harness_mark(
+                    mut v, "image", "$title, ${SIZES[k]} points", mark,
+                    kit.Mark { points: SIZES[k].to_f32(), weight: CODES[s.weight], room: .Some(room) }, p.label
+                )
             }
         }
     }

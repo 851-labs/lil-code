@@ -20,10 +20,14 @@ pub fn start(variant: u64) -> State {
     State { text: kit.transcript.State.row_alone(kit.transcript.Row.work(step)), open }
 }
 
-pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { min_w: 256.0, max_w: 760.0, resettable: true } }
+pub fn example(s: State) -> pixelbook.Example<Msg> {
+    pixelbook.Example { min_w: 256.0, max_w: 760.0, resettable: true }
+}
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
-    v.scope("text", |move m: kit.transcript.Msg| -> Msg { .Text(move m) }) { mut v => let _ = s.text.draw_alone(p, mut v, "", area.w) }
+    v.scope("text", |move m: kit.transcript.Msg| -> Msg { .Text(move m) }) { mut v =>
+        let _ = s.text.draw_alone(p, mut v, "", area.w)
+    }
 }
 
 /// The tooltips.

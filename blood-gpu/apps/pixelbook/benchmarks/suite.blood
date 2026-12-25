@@ -49,18 +49,28 @@ fn Suite.begin(plan: Plan, root: str, version: str = "") -> Result<Suite, str> n
     let chance = Mac.chance()
     let letters: str = "0123456789ABCDEF"
     let id = "${now.to_u64()}-"
-    for i in 0u64..8u64 { let k = (chance >> (i * 4)) & 15; id.push(letters[k..k + 1]) }
+    for i in 0u64..8u64 {
+        let k = (chance >> (i * 4)) & 15
+        id.push(letters[k..k + 1])
+    }
     let jobs: Vec<Job> = []
     let cases: Vec<Case> = if plan.only is .Some(one) { [one] } else { plan.mode.cases() }
     for round in 1..plan.rounds + 1 {
         for c in cases {
             for kind in plan.mode.visits(c) {
                 // Every other round goes the other way, so that a Mac that warms up treats both alike.
-                for i in 0..programs.len() { jobs.push(Job { round, build: if round % 2 == 0 { programs.len() - 1 - i } else { i }, scene: c, kind }) }
+                for i in 0..programs.len() {
+                    jobs.push(Job {
+                        round, build: if round % 2 == 0 { programs.len() - 1 - i } else { i }, scene: c
+                        kind
+                    })
+                }
             }
         }
     }
-    let run = Run { version: FORMAT, id, date: now, stamp: date(now), mode: plan.mode.id().clone(), machine: Machine.read(), builds }
+    let run = Run {
+        version: FORMAT, id, date: now, stamp: date(now), mode: plan.mode.id().clone(), machine: Machine.read(), builds
+    }
     let s = Suite { root: root.clone(), run, programs, quick: plan.mode is .Quick, jobs }
     std.sys.Fs.make_dir_all(s.folder()) catch { _ => return .Err("Could not make a folder for the run.") }
     if !s.run.save(s.folder()) { return .Err("Could not write to the folder of the run.") }
@@ -75,14 +85,24 @@ fn Suite.advance(mut s: Suite, clock: u64) -> bool needs { Mac, std.sys.Fs } {
     let .Some(w) = std.mem.replace(mut s.worker, .None) else { return false }
     let w = move w
     let status = Mac.status(w.pid)
-    if status >= 0 { s.finish(w, status); return true }
+    if status >= 0 {
+        s.finish(w, status)
+        return true
+    }
     if w.ending > 0.0 { if now - w.ending > 0.5 { Mac.end(w.pid, true) } }
-    else if s.stopping { Mac.end(w.pid, false); w.ending = now }
+    else if s.stopping {
+        Mac.end(w.pid, false)
+        w.ending = now
+    }
     else {
         // The worker counts up in this file for as long as its window answers.
         let beat = std.sys.Fs.read_text("${w.folder}/pulse") catch { _ => "" }
         w.last = std.num.max<f64>(w.last, (std.num.parse_u64(beat) ?? 0).to_f64() / 1.0e9)
-        if now - w.last > QUIET_S { w.problem = "Timed out after 30 seconds without progress"; Mac.end(w.pid, false); w.ending = now }
+        if now - w.last > QUIET_S {
+            w.problem = "Timed out after 30 seconds without progress"
+            Mac.end(w.pid, false)
+            w.ending = now
+        }
     }
     s.worker = .Some(move w)
     false
@@ -95,8 +115,14 @@ priv fn Suite.launch(mut s: Suite, clock: u64) -> bool needs { Mac, std.sys.Fs }
     let ready = false
     if s.made is .Some((made, _)) { ready = made == c }
     if !ready {
-        let done = try { std.sys.write_text(input, std.json.encode(Input.of(c)))?; true } catch { _ => false }
-        if !done { s.problem = "Could not write the sample conversation."; return true }
+        let done = try {
+            std.sys.write_text(input, std.json.encode(Input.of(c)))?
+            true
+        } catch { _ => false }
+        if !done {
+            s.problem = "Could not write the sample conversation."
+            return true
+        }
         s.made = .Some((c, digest(input)))
         // The conversation takes a moment. The worker's clock starts with the next step.
         s.say(job)
@@ -104,24 +130,42 @@ priv fn Suite.launch(mut s: Suite, clock: u64) -> bool needs { Mac, std.sys.Fs }
     }
     let name = "${job.round}-${job.build}-${c.id()}-${job.kind.id()}"
     let folder = "${s.folder()}/$name"
-    std.sys.Fs.make_dir_all(folder) catch { _ => { s.problem = "Could not make a folder for the visit."; return true } }
+    std.sys.Fs.make_dir_all(folder) catch { _ =>
+        {
+            s.problem = "Could not make a folder for the visit."
+            return true
+        }
+    }
     s.say(job)
-    let words: Vec<str> = [s.programs[job.build].clone(), "--transcript-visit", c.id().clone(), job.kind.id().clone(), if s.quick { "quick" } else { "full" }, input, folder.clone(), "$clock"]
+    let words: Vec<str> = [
+        s.programs[job.build].clone(), "--transcript-visit", c.id().clone(), job.kind.id().clone()
+        if s.quick { "quick" } else { "full" }, input, folder.clone(), "$clock"
+    ]
     let pid = Mac.spawn(std.bytes.of_str(std.text.join(words, "\n")))
-    if pid < 0 { s.problem = "Could not start Pixelbook again."; return true }
+    if pid < 0 {
+        s.problem = "Could not start Pixelbook again."
+        return true
+    }
     let now = clock.to_f64() / 1.0e9
     s.worker = .Some(Worker { pid, folder, result: name, started: now, last: now })
     true
 }
-priv fn Suite.say(mut s: Suite, job: Job) { s.line = "${s.next + 1} of ${s.jobs.len()} · ${job.scene.title()} · ${job.kind.id()}" }
+priv fn Suite.say(mut s: Suite, job: Job) {
+    s.line = "${s.next + 1} of ${s.jobs.len()} · ${job.scene.title()} · ${job.kind.id()}"
+}
 
 priv fn Suite.finish(mut s: Suite, w: Worker, status: i64) needs { Mac, std.sys.Fs } {
     std.sys.Fs.remove("${w.folder}/pulse") catch { _ => {} }
-    if s.stopping { s.line = "Stopped. Completed visits are saved."; return }
+    if s.stopping {
+        s.line = "Stopped. Completed visits are saved."
+        return
+    }
     let job = s.jobs[s.next]
     let result = Outcome { scenario: job.scene.id().clone(), kind: job.kind.id().clone() }
     if w.problem != "" { result.failures.push(w.problem.clone()) } else {
-        let read = try { std.json.decode<Outcome>(std.sys.Fs.read_text("${w.folder}/result.json")?)? } catch { _ => Outcome { scenario: "", kind: "" } }
+        let read = try {
+            std.json.decode<Outcome>(std.sys.Fs.read_text("${w.folder}/result.json")?)?
+        } catch { _ => Outcome { scenario: "", kind: "" } }
         if status == 0 && read.scenario == result.scenario && read.kind == result.kind { result = move read }
         else { result.failures.push("Worker exited $status without a complete report") }
     }
@@ -141,7 +185,10 @@ fn Suite.drop_worker(mut s: Suite) needs { Mac } {
 
 fn Outcome.brief(o: Outcome) -> str {
     let parts: Vec<str> = []
-    let keys: [str; 12] = ["cold", "firstGapMax", "scrubFPS", "scrubGapP99", "resizeLatencyP95", "updateP95", "typingP95", "select1", "warm1", "growthMiB", "snapshots", "settledMiB"]
+    let keys: [str; 12] = [
+        "cold", "firstGapMax", "scrubFPS", "scrubGapP99", "resizeLatencyP95", "updateP95", "typingP95", "select1"
+        "warm1", "growthMiB", "snapshots", "settledMiB"
+    ]
     for key in keys { if o.get(key) is .Some(value) { parts.push("$key ${fixed(value, 2)}") } }
     for x in o.failures { parts.push(x.clone()) }
     for x in o.invalid { parts.push(x.clone()) }

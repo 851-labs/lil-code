@@ -2,7 +2,9 @@
 namespace pixelbook.stress
 
 /// A piece on its way to the screen. `y` counts from the top of the window.
-struct Shown { spot: Spot, y: f32, h: f32, spans: Vec<ui.RichSpan> = [], text: ui.RichText = ui.RichText {}, key: u64 = 0 }
+struct Shown {
+    spot: Spot, y: f32, h: f32, spans: Vec<ui.RichSpan> = [], text: ui.RichText = ui.RichText {}, key: u64 = 0
+}
 
 struct Plan {
     w: f32
@@ -29,11 +31,23 @@ fn Plan.make<Msg>(mut v: ui.View<Msg>, s: List, w: f32, h: f32, beyond: f32) -> 
         let y = 0.0 - spot.within
         let up: Vec<Shown> = []
         let (k, top) = (i, y)
-        while k > 0 && top > 0.0 - beyond { k -= 1; let one = lay(mut v, s, k, w); top -= one.h; one.y = top; up.push(move one) }
+        while k > 0 && top > 0.0 - beyond {
+            k -= 1
+            let one = lay(mut v, s, k, w)
+            top -= one.h
+            one.y = top
+            up.push(move one)
+        }
         up.reverse()
         p.shown = move up
         let (k, y) = (i, y)
-        while k < n && y < h + beyond { let one = lay(mut v, s, k, w); one.y = y; y += one.h; p.shown.push(move one); k += 1 }
+        while k < n && y < h + beyond {
+            let one = lay(mut v, s, k, w)
+            one.y = y
+            y += one.h
+            p.shown.push(move one)
+            k += 1
+        }
         // Nothing comes after the last row, or before the first.
         end = k == n && y <= h
         if !end && p.shown[0].y > 0.0 && s.piece(p.shown[0].spot) == 0 {
@@ -46,7 +60,13 @@ fn Plan.make<Msg>(mut v: ui.View<Msg>, s: List, w: f32, h: f32, beyond: f32) -> 
         p.shown = []
         let (k, y) = (n, h)
         let all: Vec<Shown> = []
-        while k > 0 && y > 0.0 - beyond { k -= 1; let one = lay(mut v, s, k, w); y -= one.h; one.y = y; all.push(move one) }
+        while k > 0 && y > 0.0 - beyond {
+            k -= 1
+            let one = lay(mut v, s, k, w)
+            y -= one.h
+            one.y = y
+            all.push(move one)
+        }
         all.reverse()
         p.shown = move all
     }
@@ -60,7 +80,11 @@ fn Plan.make<Msg>(mut v: ui.View<Msg>, s: List, w: f32, h: f32, beyond: f32) -> 
         let one = p.shown[words]
         if one.spot.row < s.reply_at { break }
         if one.spot.row < s.reply_at + s.reply_n && one.text.width > 0.0 {
-            p.tail = .Some(p.down + h - one.y - one.h + if one.spot.part + 1 == s.rows[one.spot.row].parts.len() { s.rows[one.spot.row].shape.below() } else { 0.0 })
+            p.tail = .Some(p.down + h - one.y - one.h + if one.spot.part + 1 == s.rows[one.spot.row].parts.len() {
+                s.rows[one.spot.row].shape.below()
+            } else {
+                0.0
+            })
             break
         }
     }
@@ -88,7 +112,9 @@ const KEYS: u64 = 0x57_52_45_53_53
 /// Gives the laid out lines back to the view.
 fn Plan.keep<Msg>(mut p: Plan, mut v: ui.View<Msg>, s: List) {
     if !s.caching { return }
-    for i in 0..p.shown.len() { if p.shown[i].key != 0 { v.keep_rich(p.shown[i].key, std.mem.replace(mut p.shown[i].text, ui.RichText {})) } }
+    for i in 0..p.shown.len() {
+        if p.shown[i].key != 0 { v.keep_rich(p.shown[i].key, std.mem.replace(mut p.shown[i].text, ui.RichText {})) }
+    }
 }
 
 /// Moves the window up by `by`, for the swing that follows live output.
@@ -100,7 +126,9 @@ fn Plan.lift(mut p: Plan, by: f32) {
 
 fn Plan.place(p: Plan) -> Place {
     let from = Spot { row: 0 }
-    for one in p.shown { if one.y <= 0.0 || one.spot == (Spot { row: 0 }) { from = Spot { within: 0.0 - one.y, ..one.spot } } }
+    for one in p.shown {
+        if one.y <= 0.0 || one.spot == (Spot { row: 0 }) { from = Spot { within: 0.0 - one.y, ..one.spot } }
+    }
     Place { from, up: p.up, down: p.down, h: p.h }
 }
 
@@ -111,10 +139,16 @@ fn Plan.counts(p: Plan, s: List) -> Counts {
     let row: Option<u64> = .None
     for one in p.shown {
         if one.y + one.h <= 0.0 - p.beyond || one.y >= p.h + p.beyond { continue }
-        if row != .Some(one.spot.row) { c.rows += 1; row = .Some(one.spot.row) }
+        if row != .Some(one.spot.row) {
+            c.rows += 1
+            row = .Some(one.spot.row)
+        }
         let shape = s.rows[one.spot.row].shape
         let y = one.y + if one.spot.part == 0 { shape.above() } else { 0.0 }
-        for l in one.text.lines { if y + shape.line() > 0.0 - p.beyond && y < p.h + p.beyond && l.end > l.start { c.lines += 1 }; y += shape.line() }
+        for l in one.text.lines {
+            if y + shape.line() > 0.0 - p.beyond && y < p.h + p.beyond && l.end > l.start { c.lines += 1 }
+            y += shape.line()
+        }
         if !c.colored && shape is .Code { c.colored = one.spans.any({ a => a.mark >= FIRST_ROLE }) }
     }
     c
@@ -135,7 +169,10 @@ fn Plan.pos<Msg>(p: Plan, mut v: ui.View<Msg>, s: List, x: f32, y: f32) -> Optio
         let shape = s.rows[one.spot.row].shape
         let mid = one.y + shape.line() / 2.0 + if one.spot.part == 0 { shape.above() } else { 0.0 }
         for l in 0..one.text.lines.len() {
-            if one.text.width > 0.0 && (mid - y).abs() < score { score = (mid - y).abs(); best = .Some((i, l)) }
+            if one.text.width > 0.0 && (mid - y).abs() < score {
+                score = (mid - y).abs()
+                best = .Some((i, l))
+            }
             mid += shape.line()
         }
     }
@@ -143,6 +180,8 @@ fn Plan.pos<Msg>(p: Plan, mut v: ui.View<Msg>, s: List, x: f32, y: f32) -> Optio
     let one = p.shown[i]
     let r = s.rows[one.spot.row]
     let part = r.parts[one.spot.part]
-    let at = v.rich_offset(one.text, r.text[part.start.to_u64()..part.end.to_u64()], one.spans, one.text.lines[l], x - r.x() - r.lead())
+    let at = v.rich_offset(
+        one.text, r.text[part.start.to_u64()..part.end.to_u64()], one.spans, one.text.lines[l], x - r.x() - r.lead()
+    )
     .Some(Pos { row: one.spot.row, byte: (part.start + at).to_u64() })
 }

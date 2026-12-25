@@ -21,18 +21,25 @@ pub fn start(variant: u64) -> State {
 pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { min_w: 256.0, max_w: 760.0 } }
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
-    v.scope("text", |move m: kit.transcript.Msg| -> Msg { .Text(move m) }) { mut v => let _ = s.text.draw_alone(p, mut v, "", area.w) }
+    v.scope("text", |move m: kit.transcript.Msg| -> Msg { .Text(move m) }) { mut v =>
+        let _ = s.text.draw_alone(p, mut v, "", area.w)
+    }
 }
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     match move m {
-        .Text(m) => c.scope(|move m: kit.transcript.Msg| -> Msg { .Text(move m) }) { mut c => let _ = s.text.on(move m, mut c) }
+        .Text(m) => c.scope(|move m: kit.transcript.Msg| -> Msg { .Text(move m) }) { mut c =>
+            let _ = s.text.on(move m, mut c)
+        }
     }
 }
 
 /// Each variant with its text.
 const SAMPLES: [(str, str); 3] = [
     ("Short", "Can we keep the sidebar open?")
-    ("Long", "Preserve the draft when I switch projects. Keep the cursor in the same place when I return, even if the composer has changed width.")
+    (
+        "Long",
+        "Preserve the draft when I switch projects. Keep the cursor in the same place when I return, even if the composer has changed width."
+    )
     ("Multilingual", "Can we test these labels?\n日本語 · 新しい会話\nالعربية · محادثة جديدة\nRomână · Conversație nouă")
 ]

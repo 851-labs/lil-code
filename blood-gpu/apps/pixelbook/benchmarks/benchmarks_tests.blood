@@ -15,14 +15,21 @@ test "the sample conversations have Swift's sizes" {
     assert live.stream.starts_with(Input.of(.Cancel).stream)
 }
 test "motion counts what the display showed" {
-    let frames = [Sample { due: i.to_f64() * 8.0, start: i.to_f64() * 8.0, submitted: i.to_f64() * 8.0 + 2.0, position: i.to_f64() * 5.0 + 5.0, presented: (i + 1).to_f64() * 8.0 } for i in 0..200]
+    let frames = [
+        Sample {
+            due: i.to_f64() * 8.0, start: i.to_f64() * 8.0, submitted: i.to_f64() * 8.0 + 2.0
+            position: i.to_f64() * 5.0 + 5.0, presented: (i + 1).to_f64() * 8.0
+        }
+        for i in 0..200
+    ]
     // One frame never arrived and one shows the place before it again.
     frames[50].presented = 0.0
     frames[80].position = frames[79].position
     let o = Outcome { scenario: "chat", kind: "primary" }
     o.motion(Phase { name: "scrub", begin: 0.0, end: 1600.0, initial: 0.0, expected: 201, frames }, 125)
     assert o.get("scrubSent") == .Some(200.0) && o.get("scrubSkipped") == .Some(1.0)
-    assert o.get("scrubFrames") == .Some(198.0) && o.get("scrubMissed") == .Some(2.0) && o.get("scrubMissing") == .Some(1.0)
+    assert o.get("scrubFrames") == .Some(198.0) && o.get("scrubMissed") == .Some(2.0)
+        && o.get("scrubMissing") == .Some(1.0)
     assert o.get("scrubGapMax") == .Some(16.0) && o.get("scrubGapP95") == .Some(8.0) && o.get("scrubGapP99") is .None
     assert o.failures.is_empty() && o.status() == "Review"
     let text = std.json.encode(o)
@@ -38,7 +45,13 @@ test "a covered window measures nothing" {
 
 test "the wheel takes a visit's page all the way up" {
     let input = Input.of(.Chat)
-    let a = App { stage: Stage.of(input, true), visit: Visit { c: .Chat, kind: .Primary, quick: true, folder: "", input, launch: 0.0, steps: [], out: Outcome { scenario: "chat", kind: "primary" } } }
+    let a = App {
+        stage: Stage.of(input, true)
+        visit: Visit {
+            c: .Chat, kind: .Primary, quick: true, folder: "", input, launch: 0.0, steps: []
+            out: Outcome { scenario: "chat", kind: "primary" }
+        }
+    }
     let w = ui.Scene.new<SceneMsg>(WIDE, TALL)
     let shell = ui.FakeShell {}
     let now: u64 = 1_000_000_000

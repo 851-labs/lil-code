@@ -2,7 +2,10 @@
 namespace pixelbook.examples.transcript
 
 fn walk() -> model.Conversation {
-    let list: Vec<model.Block> = [.Prompt("Can you help me pick a short walk for Saturday? I’d like to be by the water for an hour or so and stop for coffee on my way home. I’m taking the bus, so a loop would make things easier. I’d also like to avoid any steep steps, especially if it rains overnight."), progress("I’ll compare the two lakeside paths, check the Saturday buses and look for a coffee stop close to the end of each walk.")]
+    let list: Vec<model.Block> = [
+        .Prompt("Can you help me pick a short walk for Saturday? I’d like to be by the water for an hour or so and stop for coffee on my way home. I’m taking the bus, so a loop would make things easier. I’d also like to avoid any steep steps, especially if it rains overnight.")
+        progress("I’ll compare the two lakeside paths, check the Saturday buses and look for a coffee stop close to the end of each walk.")
+    ]
     for (query, result) in QUERIES { list.push(call(.SearchWeb(query.clone()), "$query\n\n$result")) }
     list.push(.Reply(ANSWER.clone()))
     talk("walk", "Pick a lakeside walk", move list, model.TurnRecord { outcome: .Completed, elapsed: .Some(45) })
@@ -22,7 +25,10 @@ const QUERIES: [(str, str); 9] = [
     ("Saturday morning bus timetable to South Gate", "The first two departures are at 08:20 and 08:50.")
     ("boathouse café Saturday opening hours", "Opens at 09:00 on Saturdays.")
     ("Orchard Path Mill Road circular walk map", "A paved 2.6 km circuit, beginning and ending at Mill Road.")
-    ("quiet route from Mill Road bus stop to the lake via the old orchard avoiding the steep staircase at North Pier", "The orchard spur avoids the steps.")
+    (
+        "quiet route from Mill Road bus stop to the lake via the old orchard avoiding the steep staircase at North Pier",
+        "The orchard spur avoids the steps."
+    )
     ("trail closures and maintenance this weekend", "The north staircase is closed for repairs.")
     ("Alder Loop viewpoints morning light", "The east bank gets the earliest sun.")
 ]

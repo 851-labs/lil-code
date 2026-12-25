@@ -1,6 +1,9 @@
 namespace pixelbook
 
-priv fn text(d: Desk, i: u64) -> client.transcript.State { let .Transcript(s) = d.s.page.sections[i].live else { return client.transcript.State {} }; s.text.clone() }
+priv fn text(d: Desk, i: u64) -> client.transcript.State {
+    let .Transcript(s) = d.s.page.sections[i].live else { return client.transcript.State {} }
+    s.text.clone()
+}
 
 test "each transcript starts where Swift's does" {
     let d = Desk.make("transcript")
@@ -13,7 +16,8 @@ test "an answer is read aloud until it ends, or until reset" {
     let d = Desk.make("transcript")
     let page = d.s.page.id
     d.say(.Section(page, 3, .Live(0, .Transcript(.Text(.View(.Speak(3)))))))
-    assert d.s.reader == .Some(3) && d.s.reading is .Some(.Text(words)) && words.starts_with("I’d take the Alder Loop. It follows")
+    assert d.s.reader == .Some(3) && d.s.reading is .Some(.Text(words))
+        && words.starts_with("I’d take the Alder Loop. It follows")
     assert text(d, 3).view.is_speaking()
     // The voice came to the end.
     d.s.reader = .None

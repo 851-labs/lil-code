@@ -5,8 +5,14 @@ namespace pixelbook
 fn configure(mut s: State, args: [str]) -> str needs { std.sys.Fs } {
     let read = try replay.options.read(mut s.tools, args) { option, value =>
         match option {
-            "--review" => { s.review.on = true; .Flag }
-            "--benchmarks" => { s.bench.root = value.clone(); .Value }
+            "--review" => {
+                s.review.on = true
+                .Flag
+            }
+            "--benchmarks" => {
+                s.bench.root = value.clone()
+                .Value
+            }
             _ => .Unknown
         }
     }
@@ -26,7 +32,11 @@ fn configure(mut s: State, args: [str]) -> str needs { std.sys.Fs } {
         s.page = move to.page
     }
     let id = s.page.story.id.clone()
-    let script = if o.bench { std.sys.Fs.read_text("apps/pixelbook/bench/$id.txt") catch { _ => replay.script.EVERY_PAGE.clone() } } else { "" }
+    let script = if o.bench {
+        std.sys.Fs.read_text("apps/pixelbook/bench/$id.txt") catch { _ => replay.script.EVERY_PAGE.clone() }
+    } else {
+        ""
+    }
     match try o.start(mut s.tools, id, script) {
         .Ok(_) => ""
         .Err(problem) => problem.line()

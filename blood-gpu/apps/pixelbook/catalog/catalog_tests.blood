@@ -1,7 +1,10 @@
 namespace pixelbook
 
 priv fn sample(id: str, title: str, variants: Vec<str>, keywords: Vec<str>) -> Story {
-    Story { id: id.clone(), title: title.clone(), symbol: "", help: "", variants: variants.clone(), keywords: keywords.clone() }
+    Story {
+        id: id.clone(), title: title.clone(), symbol: "", help: "", variants: variants.clone()
+        keywords: keywords.clone()
+    }
 }
 priv fn samples() -> Vec<CatalogItem> {
     let transcript = sample("transcript", "Transcript", ["Work open", "Stopped"], ["codex"])

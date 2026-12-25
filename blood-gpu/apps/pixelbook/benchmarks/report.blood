@@ -20,7 +20,9 @@ namespace pixelbook.benchmarks
     /// When the display showed it, or 0 if macOS never said so.
     presented: f64 = 0.0
 }
-@derive(std.Json) struct Phase { name: str, begin: f64, end: f64, initial: f64, expected: u64, frames: Vec<Sample> = [] }
+@derive(std.Json) struct Phase {
+    name: str, begin: f64, end: f64, initial: f64, expected: u64, frames: Vec<Sample> = []
+}
 @derive(std.Json, Copy) struct Reading { at: f64, bytes: u64 }
 /// A packet or a letter, and when the frame with it was shown.
 @derive(std.Json) struct Happened { name: str, index: u64, due: f64, sent: f64, presented: f64 = 0.0 }
@@ -42,16 +44,34 @@ fn median(all: Vec<f64>) -> Option<f64> {
 }
 fn ordered(all: Vec<f64>) -> Vec<f64> {
     let s = all.clone()
-    s.sort_by { a, b => if a < b { std.Ordering.Less } else if a > b { std.Ordering.Greater } else { std.Ordering.Equal } }
+    s.sort_by { a, b =>
+        if a < b { std.Ordering.Less } else if a > b { std.Ordering.Greater } else { std.Ordering.Equal }
+    }
     s
 }
-fn at_most(all: Vec<f64>) -> f64 { let m = 0.0; for x in all { m = std.num.max<f64>(m, x) }; m }
+fn at_most(all: Vec<f64>) -> f64 {
+    let m = 0.0
+    for x in all { m = std.num.max<f64>(m, x) }
+    m
+}
 
 fn Outcome.set(mut o: Outcome, key: str, value: f64) { o.values.insert(key.clone(), value) }
 fn Outcome.get(o: Outcome, key: str) -> Option<f64> { o.values.lookup(key) }
-fn Outcome.check(mut o: Outcome, ok: bool, problem: str) { if !ok && !o.failures.contains(problem) { o.failures.push(problem.clone()) } }
+fn Outcome.check(mut o: Outcome, ok: bool, problem: str) {
+    if !ok && !o.failures.contains(problem) { o.failures.push(problem.clone()) }
+}
 fn Outcome.void(mut o: Outcome, why: str) { if !o.invalid.contains(why) { o.invalid.push(why.clone()) } }
-fn Outcome.status(o: Outcome) -> str { if !o.failures.is_empty() { "Failed" } else if !o.invalid.is_empty() { "Invalid" } else if !o.warnings.is_empty() { "Review" } else { "Measured" } }
+fn Outcome.status(o: Outcome) -> str {
+    if !o.failures.is_empty() {
+        "Failed"
+    } else if !o.invalid.is_empty() {
+        "Invalid"
+    } else if !o.warnings.is_empty() {
+        "Review"
+    } else {
+        "Measured"
+    }
+}
 
 fn Outcome.record(mut o: Outcome, key: str, samples: Vec<f64>) {
     let n = samples.len()
@@ -90,15 +110,26 @@ fn Outcome.motion(mut o: Outcome, p: Phase, hz: u64, still: bool = false) {
     let before = p.initial
     let last = p.begin
     for f in p.frames {
-        if f.presented <= last || f.submitted > f.presented || !still && (f.position - before).abs() <= 0.01 { continue }
+        if f.presented <= last || f.submitted > f.presented || !still && (f.position - before).abs() <= 0.01 {
+            continue
+        }
         last = f.presented
         before = f.position
         seen.push(f)
     }
     o.set("${name}Frames", seen.len().to_f64())
-    if n == 0 { o.failures.push("No $name samples"); return }
-    if missing == n { o.invalid.push("No window presentations for $name"); return }
-    if seen.is_empty() { o.failures.push("No visible $name movement"); return }
+    if n == 0 {
+        o.failures.push("No $name samples")
+        return
+    }
+    if missing == n {
+        o.invalid.push("No window presentations for $name")
+        return
+    }
+    if seen.is_empty() {
+        o.failures.push("No visible $name movement")
+        return
+    }
     let finish = std.num.max<f64>(p.end, last)
     let times: Vec<f64> = [p.begin]
     for f in seen { times.push(f.presented) }
@@ -123,6 +154,8 @@ fn Outcome.motion(mut o: Outcome, p: Phase, hz: u64, still: bool = false) {
     o.set("${name}MissRate", missed.to_f64() / (missed + seen.len()).to_f64())
     o.set("${name}First", gaps[0])
     o.set("${name}FPS", seen.len().to_f64() * 1000.0 / (finish - p.begin))
-    if gaps.len() > 1 && at_most(gaps.slice(1, gaps.len())) > 25.0 || name == "first" && gaps[0] > 25.0 { o.warnings.push("$name paused for more than 25 ms") }
+    if gaps.len() > 1 && at_most(gaps.slice(1, gaps.len())) > 25.0 || name == "first" && gaps[0] > 25.0 {
+        o.warnings.push("$name paused for more than 25 ms")
+    }
     if missing > 0 { o.warnings.push("$name had $missing missing marker receipts") }
 }

@@ -31,24 +31,41 @@ pub fn start(variant: u64) -> State {
 }
 
 pub fn example(s: State) -> pixelbook.Example<Msg> {
-    pixelbook.Example { min_w: 365.0, height: .Is(330.0), resettable: true, source: .Some(pixelbook.Source { text: std.text.replace(SOURCE, "QUERY", QUERIES[s.variant]) }) }
+    pixelbook.Example {
+        min_w: 365.0, height: .Is(330.0), resettable: true
+        source: .Some(pixelbook.Source { text: std.text.replace(SOURCE, "QUERY", QUERIES[s.variant]) })
+    }
 }
 
 fn State.actions(s: State) -> Vec<kit.PaletteAction> {
     let out: Vec<kit.PaletteAction> = []
-    for c in s.demo.window.commands() { out.push(kit.PaletteAction { title: c.title.clone(), icon: c.icon.clone(), hint: c.hint.clone(), keywords: c.keywords.clone() }) }
+    for c in s.demo.window.commands() {
+        out.push(kit.PaletteAction {
+            title: c.title.clone(), icon: c.icon.clone(), hint: c.hint.clone(), keywords: c.keywords.clone()
+        })
+    }
     out
 }
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     kit.place(mut v, "opener", ui.Rect.new((area.w - 194.0) / 2.0, (area.h - 36.0) / 2.0, 194.0, 36.0)) { mut v =>
-        kit.button(mut v, "open", "Open command palette", kit.Button { symbol: "command", w: 194.0, h: 36.0, name: "Open this example" }, p, .Open)
+        kit.button(
+            mut v, "open", "Open command palette",
+            kit.Button { symbol: "command", w: 194.0, h: 36.0, name: "Open this example" }, p, .Open
+        )
         kit.tip(mut v, "open", s.tips, "Open this example") { move m => .Tip(move m) }
     }
-    kit.command_palette(mut v, "palette", s.palette, s.actions(), kit.PaletteLook { glass: pixelbook.NATIVE + s.variant.to_u32() }, area, p) { move m => .Palette(move m) }
+    kit.command_palette(
+        mut v, "palette", s.palette, s.actions(), kit.PaletteLook { glass: pixelbook.NATIVE + s.variant.to_u32() },
+        area, p
+    ) { move m =>
+        .Palette(move m)
+    }
 }
 
-pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) { kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) } }
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) }
+}
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     match move m {
@@ -57,7 +74,11 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
         .Window(m) => s.follow(move m, mut c)
         .Palette(m) => {
             let actions = s.actions()
-            let .Some(i) = s.palette.on(move m, actions, false, mut c, |move m: kit.PaletteMsg| -> Msg { .Palette(move m) }) else { return }
+            let .Some(i) = s.palette.on(
+                move m, actions, false, mut c, |move m: kit.PaletteMsg| -> Msg { .Palette(move m) }
+            ) else {
+                return
+            }
             let commands = s.demo.window.commands()
             s.follow(.Window(commands[i].msg.clone()), mut c)
             host.report(actions[i].title)

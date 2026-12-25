@@ -4,12 +4,16 @@ namespace pixelbook.benchmarks
 
 @derive(Copy) struct Comparison { change: f64, pairs: u64, worse: u64, threshold: f64, calibrated: bool }
 fn Comparison.flagged(c: Comparison) -> bool { c.change > c.threshold }
-fn Comparison.confirmed(c: Comparison) -> bool { c.flagged() && c.calibrated && c.pairs >= 10 && c.worse * 10 >= c.pairs * 8 }
+fn Comparison.confirmed(c: Comparison) -> bool {
+    c.flagged() && c.calibrated && c.pairs >= 10 && c.worse * 10 >= c.pairs * 8
+}
 
 /// How much worse the first of each pair is: in frames per second, or in percent.
 priv fn deltas(pairs: Vec<(f64, f64)>, fps: bool) -> Vec<f64> {
     let all: Vec<f64> = []
-    for (now, before) in pairs { if fps { all.push(before - now) } else if before > 0.0 { all.push(100.0 * (now / before - 1.0)) } }
+    for (now, before) in pairs {
+        if fps { all.push(before - now) } else if before > 0.0 { all.push(100.0 * (now / before - 1.0)) }
+    }
     all
 }
 fn Comparison.of(pairs: Vec<(f64, f64)>, noise: Vec<(f64, f64)>, fps: bool) -> Option<Comparison> {
@@ -20,10 +24,15 @@ fn Comparison.of(pairs: Vec<(f64, f64)>, noise: Vec<(f64, f64)>, fps: bool) -> O
     let spread = ordered([d.abs() for d in deltas(noise, fps)])
     let calibrated = spread.len() >= 10
     let least: f64 = if fps { 2.0 } else { 5.0 }
-    .Some(Comparison { change, pairs: changes.len(), worse, calibrated, threshold: if calibrated { std.num.max<f64>(least, spread[spread.len() - 2]) } else { least } })
+    .Some(Comparison {
+        change, pairs: changes.len(), worse, calibrated
+        threshold: if calibrated { std.num.max<f64>(least, spread[spread.len() - 2]) } else { least }
+    })
 }
 
-fn Run.can_pair(r: Run, c: Case) -> bool { r.builds.len() == 2 && (!(c is .Tools) || r.builds[0].digest == r.builds[1].digest) }
+fn Run.can_pair(r: Run, c: Case) -> bool {
+    r.builds.len() == 2 && (!(c is .Tools) || r.builds[0].digest == r.builds[1].digest)
+}
 
 fn Run.pairs(r: Run, key: str, c: Case, kind: Kind) -> Vec<(f64, f64)> {
     let all: Vec<(f64, f64)> = []
@@ -34,7 +43,11 @@ fn Run.pairs(r: Run, key: str, c: Case, kind: Kind) -> Vec<(f64, f64)> {
         for k in others {
             let b = r.records[k]
             if b.round != a.round || b.hash != a.hash { continue }
-            if a.result.failures.is_empty() && a.result.invalid.is_empty() && b.result.failures.is_empty() && b.result.invalid.is_empty() && a.result.get(key) is .Some(x) && b.result.get(key) is .Some(y) { all.push((x, y)) }
+            let sound = a.result.failures.is_empty() && a.result.invalid.is_empty()
+                && b.result.failures.is_empty() && b.result.invalid.is_empty()
+            if sound && a.result.get(key) is .Some(x) && b.result.get(key) is .Some(y) {
+                all.push((x, y))
+            }
             break
         }
     }
@@ -45,9 +58,13 @@ fn Run.comparison(r: Run, key: str, c: Case, history: Vec<Run>) -> Option<Compar
     if r.builds.len() != 2 || r.builds[0].digest == r.builds[1].digest { return .None }
     let noise: Vec<(f64, f64)> = []
     for other in history {
-        if !other.complete || other.builds.len() != 2 || other.builds[0].digest != other.builds[1].digest || !r.compatible(other, c, .Primary) { continue }
+        if !other.complete || other.builds.len() != 2 { continue }
+        if other.builds[0].digest != other.builds[1].digest || !r.compatible(other, c, .Primary) { continue }
         let pairs = other.pairs(key, c, .Primary)
-        if pairs.len() >= 10 { noise = move pairs; break }
+        if pairs.len() >= 10 {
+            noise = move pairs
+            break
+        }
     }
     Comparison.of(r.pairs(key, c, .Primary), noise, key.ends_with("FPS"))
 }

@@ -3,10 +3,14 @@ namespace pixelbook
 
 test "a click copies a color, and the keyboard moves the selection" {
     let d = Desk.make("colors")
-    assert d.scene.place_named("Primary, labelColor, #000000D8") is .Some(_) || d.scene.place_named("Primary, labelColor, #FFFFFFD8") is .Some(_)
+    assert d.scene.place_named("Primary, labelColor, #000000D8") is .Some(_)
+        || d.scene.place_named("Primary, labelColor, #FFFFFFD8") is .Some(_)
     d.click("Accent, controlAccentColor, #007AFF")
     assert d.s.page.sections[0].said == "Copied #007AFF"
-    let .Colors(s) = d.s.page.sections[0].live else { assert false; return }
+    let .Colors(s) = d.s.page.sections[0].live else {
+        assert false
+        return
+    }
     assert s.table.chosen == .Some(9)
     assert d.scene.focused() == s.table.rows
     d.press(.Down)

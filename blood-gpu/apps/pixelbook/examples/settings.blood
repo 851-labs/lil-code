@@ -30,20 +30,28 @@ pub fn start(variant: u64) -> State {
     State { work: move work, settings: move settings, server }
 }
 
-pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { min_w: 700.0, max_w: 980.0, resettable: true, height: .Room { least: 484.0, most: 612.0 } } }
+pub fn example(s: State) -> pixelbook.Example<Msg> {
+    pixelbook.Example { min_w: 700.0, max_w: 980.0, resettable: true, height: .Room { least: 484.0, most: 612.0 } }
+}
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
-    v.scope("settings", |move m: client.settings.Msg| -> Msg { .Settings(move m) }) { mut v => s.settings.draw(s.work, p, area.w, area.h, mut v) }
+    v.scope("settings", |move m: client.settings.Msg| -> Msg { .Settings(move m) }) { mut v =>
+        s.settings.draw(s.work, p, area.w, area.h, mut v)
+    }
 }
 
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
-    v.scope("settings", |move m: client.settings.Msg| -> Msg { .Settings(move m) }) { mut v => s.settings.draw_over(p, mut v) }
+    v.scope("settings", |move m: client.settings.Msg| -> Msg { .Settings(move m) }) { mut v =>
+        s.settings.draw_over(p, mut v)
+    }
 }
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     match move m {
         .Settings(m) => {
-            let out = c.scope(|move m: client.settings.Msg| -> Msg { .Settings(move m) }) { mut c => s.settings.on(move m, s.work, mut c) }
+            let out = c.scope(|move m: client.settings.Msg| -> Msg { .Settings(move m) }) { mut c =>
+                s.settings.on(move m, s.work, mut c)
+            }
             match move out {
                 .Do(action) => s.work.perform(move action, c.now())
                 .Prefer(to) => {

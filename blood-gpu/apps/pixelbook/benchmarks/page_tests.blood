@@ -1,9 +1,17 @@
 /// The page, the runs on disk, and the words about them.
 namespace pixelbook.benchmarks
 
-priv fn machine() -> Machine { Machine { hardware: "Mac", memory: "36", system: "Version 27", hz: 120, scale: "2", width: "1512", height: "982", low_power: false, power: "AC Power", reduced: false, font: "13", locale: "en_US", debug: false, aside: false } }
+priv fn machine() -> Machine {
+    Machine {
+        hardware: "Mac", memory: "36", system: "Version 27", hz: 120, scale: "2", width: "1512", height: "982"
+        low_power: false, power: "AC Power", reduced: false, font: "13", locale: "en_US", debug: false, aside: false
+    }
+}
 priv fn made(id: str, date: f64, mode: Mode, numbers: [(Case, str, f64)]) -> Run {
-    let run = Run { version: FORMAT, id: id.clone(), date, stamp: "Dec 20, 2026 at 12:16 AM", mode: mode.id().clone(), machine: machine(), builds: [Build { version: "0cbf191b04", digest: "same" }], complete: true }
+    let run = Run {
+        version: FORMAT, id: id.clone(), date, stamp: "Dec 20, 2026 at 12:16 AM", mode: mode.id().clone()
+        machine: machine(), builds: [Build { version: "0cbf191b04", digest: "same" }], complete: true
+    }
     for (c, key, value) in numbers {
         let i = run.records.find_index({ r => r.result.scenario == c.id() })
         if i is .Some(i) { run.records[i].result.set(key, value) } else {
@@ -14,7 +22,10 @@ priv fn made(id: str, date: f64, mode: Mode, numbers: [(Case, str, f64)]) -> Run
     }
     run
 }
-priv fn hear(mut s: Page, move m: Msg) -> Option<Ask> { let c = ui.Cmds.new<Msg>(); s.on(move m, mut c, ui.Id.root()) }
+priv fn hear(mut s: Page, move m: Msg) -> Option<Ask> {
+    let c = ui.Cmds.new<Msg>()
+    s.on(move m, mut c, ui.Id.root())
+}
 
 test "runs survive the disk, the latest first" {
     provide { std.sys.Host } {
@@ -23,7 +34,10 @@ test "runs survive the disk, the latest first" {
         let root = "${folder.path()}"
         let old = made("1-A", 1.0, .Quick, [(.Chat, "scrubFPS", 119.5)])
         let new = made("2-B", 2.0, .Baseline, [(.Short, "cold", 300.0)])
-        for r in [old, new] { std.sys.Fs.make_dir_all("$root/${r.id}")?; assert r.save("$root/${r.id}") }
+        for r in [old, new] {
+            std.sys.Fs.make_dir_all("$root/${r.id}")?
+            assert r.save("$root/${r.id}")
+        }
         std.sys.Fs.make_dir_all("$root/broken")?
         std.sys.write_text("$root/broken/report.json", "{")?
         let found = recent(root)
@@ -62,8 +76,14 @@ test "a pin that can't be written is a problem" {
 }
 
 test "the table says what a run measured" {
-    let run = made("1-A", 1.0, .Quick, [(.Chat, "scrubFPS", 119.5), (.Chat, "scrubGapP99", 8.4), (.Code, "scrubFPS", 90.0), (.Code, "cold", 401.6)])
-    run.records.push(Record { build: 0, round: 1, hash: "input", folder: "", result: Outcome { scenario: "live", kind: "primary", failures: ["Timed out opening the conversation"] } })
+    let run = made(
+        "1-A", 1.0, .Quick,
+        [(.Chat, "scrubFPS", 119.5), (.Chat, "scrubGapP99", 8.4), (.Code, "scrubFPS", 90.0), (.Code, "cold", 401.6)]
+    )
+    run.records.push(Record {
+        build: 0, round: 1, hash: "input", folder: ""
+        result: Outcome { scenario: "live", kind: "primary", failures: ["Timed out opening the conversation"] }
+    })
     let columns = Mode.Quick.columns()
     assert cell(.Some(run.clone()), .Quick, .Chat, 3, columns[3]) == Cell { text: "119.5", ink: .Green, strong: true }
     assert cell(.Some(run.clone()), .Quick, .Code, 3, columns[3]).ink == .Orange
@@ -82,7 +102,13 @@ test "the page follows the runs, and runs one at a time" {
     let s = Page.fresh()
     assert s.selected() == .Chat && s.saved() == "No runs saved yet" && s.line == Mode.Quick.about()
     assert hear(mut s, .Open) is .Some(.Load)
-    let base = made("2-B", 2.0, .Baseline, [(.Chat, "scrubFPS", 119.5), (.Chat, "scrubGapP99", 8.4), (.Mixed, "scrubFPS", 60.0), (.Live, "updateP95", 71.0), (.Live, "typingP95", 42.0)])
+    let base = made(
+        "2-B", 2.0, .Baseline,
+        [
+            (.Chat, "scrubFPS", 119.5), (.Chat, "scrubGapP99", 8.4), (.Mixed, "scrubFPS", 60.0)
+            (.Live, "updateP95", 71.0), (.Live, "typingP95", 42.0)
+        ]
+    )
     let quick = made("1-A", 1.0, .Quick, [(.Code, "cold", 300.0)])
     let pins: Map<str, str> = Map.new()
     pins.insert("baseline", "2-B")
@@ -100,7 +126,10 @@ test "the page follows the runs, and runs one at a time" {
     assert hear(mut s, .Replay) is .Some(.Run(plan)) && plan.only is .Some(_) && plan.mode == .Memory
     assert hear(mut s, .Replay) is .None
     assert hear(mut s, .Start) is .Some(.Stop)
-    let _ = hear(mut s, .Heard(.Runs { runs: [base, quick], pins: Map.new(), prefer: "", line: "Stopped. Completed visits are saved." }))
+    let _ = hear(
+        mut s,
+        .Heard(.Runs { runs: [base, quick], pins: Map.new(), prefer: "", line: "Stopped. Completed visits are saved." })
+    )
     assert !s.going && s.line == "Stopped. Completed visits are saved."
     assert hear(mut s, .Pin) is .Some(.Pin { id, .. }) && id == "2-B"
 }

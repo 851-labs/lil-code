@@ -25,14 +25,17 @@ pub fn example(s: State) -> pixelbook.Example<Msg> {
         // Reset keeps what is typed.
         resettable: true, first: .Some(.Scene(.Begin)), reset: .Some(.Scene(.Reset))
         picker: .Some(pixelbook.Picker {
-            label: "Local streams", options: ["$n" for n in COUNTS], selected: COUNTS.find_index({ n => n == s.scene.count }) ?? 0
+            label: "Local streams", options: ["$n" for n in COUNTS],
+            selected: COUNTS.find_index({ n => n == s.scene.count }) ?? 0
             picks: [.Scene(.Count(n)) for n in COUNTS]
         })
     }
 }
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
-    v.scope("scene", |move m: pixelbook.stress.Msg| -> Msg { .Scene(move m) }) { mut v => s.scene.draw(p, area.w, area.h, mut v) }
+    v.scope("scene", |move m: pixelbook.stress.Msg| -> Msg { .Scene(move m) }) { mut v =>
+        s.scene.draw(p, area.w, area.h, mut v)
+    }
 }
 
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
@@ -42,5 +45,8 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     let .Scene(m) = move m
     c.scope(|move m: pixelbook.stress.Msg| -> Msg { .Scene(move m) }) { mut c => s.scene.on(move m, mut c) }
-    if s.scene.writer.asks { s.scene.writer.asks = false; host.show_settings(.Accounts) }
+    if s.scene.writer.asks {
+        s.scene.writer.asks = false
+        host.show_settings(.Accounts)
+    }
 }

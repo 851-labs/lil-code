@@ -56,21 +56,30 @@ pub fn example(s: State) -> pixelbook.Example<Msg> {
 }
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
-    v.scope("transcript", |move m: client.transcript.Msg| -> Msg { .View(move m) }) { mut v => s.view.draw(p, mut v, area.w, area.h) }
+    v.scope("transcript", |move m: client.transcript.Msg| -> Msg { .View(move m) }) { mut v =>
+        s.view.draw(p, mut v, area.w, area.h)
+    }
 }
 
 /// The tooltips, over the whole window.
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
-    v.scope("transcript", |move m: client.transcript.Msg| -> Msg { .View(move m) }) { mut v => s.view.draw_over(p, mut v, .None) }
+    v.scope("transcript", |move m: client.transcript.Msg| -> Msg { .View(move m) }) { mut v =>
+        s.view.draw_over(p, mut v, .None)
+    }
 }
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     match move m {
         .View(m) => {
-            let out = c.scope(|move m: client.transcript.Msg| -> Msg { .View(move m) }) { mut c => s.view.on(move m, mut c) }
+            let out = c.scope(|move m: client.transcript.Msg| -> Msg { .View(move m) }) { mut c =>
+                s.view.on(move m, mut c)
+            }
             match move out {
                 .Open(url) => host.open(url)
-                .Speak(words) => { host.read(words); c.after(std.time.millis(pixelbook.LISTEN_MS), .Listen) }
+                .Speak(words) => {
+                    host.read(words)
+                    c.after(std.time.millis(pixelbook.LISTEN_MS), .Listen)
+                }
                 .Quiet => host.hush()
                 // Nobody here can be answered.
                 .Do(_) | .Nothing => ()

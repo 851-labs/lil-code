@@ -28,7 +28,9 @@ priv fn filtered(items: Vec<CatalogItem>, terms: Vec<str>, prefix: str) -> Vec<C
             continue
         }
         let children = filtered(item.children, terms, text)
-        if !children.is_empty() { found.push(CatalogItem { title: item.title.clone(), story: item.story.clone(), children }) }
+        if !children.is_empty() {
+            found.push(CatalogItem { title: item.title.clone(), story: item.story.clone(), children })
+        }
     }
     found
 }

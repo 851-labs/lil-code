@@ -31,10 +31,14 @@ fn PanePreferences.toggling_sidebar(p: PanePreferences, window: f32, has_content
     PanePreferences { inspector: p.inspector && (fits || !next.sidebar), ..next }
 }
 fn PanePreferences.with_sidebar(p: PanePreferences, requested: f32, now: PaneWidths, window: f32) -> PanePreferences {
-    PanePreferences { sidebar_width: requested.max(NARROWEST_PANE).min(available_for_panes(window) - now.right).min(344.0), ..p }
+    PanePreferences {
+        sidebar_width: requested.max(NARROWEST_PANE).min(available_for_panes(window) - now.right).min(344.0), ..p
+    }
 }
 fn PanePreferences.with_inspector(p: PanePreferences, requested: f32, now: PaneWidths, window: f32) -> PanePreferences {
-    PanePreferences { inspector_width: requested.max(NARROWEST_PANE).min(available_for_panes(window) - now.left).min(360.0), ..p }
+    PanePreferences {
+        inspector_width: requested.max(NARROWEST_PANE).min(available_for_panes(window) - now.left).min(360.0), ..p
+    }
 }
 
 test "A compact window shows one pane at a time" {

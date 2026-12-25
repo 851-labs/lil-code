@@ -76,7 +76,13 @@ test "numbers of code lines" {
 }
 test "half of the way down 10,000 lines is line 5,000" {
     let input = Input.of(.Code)
-    let a = App { stage: Stage.of(input, true), visit: Visit { c: .Code, kind: .Verify, quick: true, folder: "", input, launch: 0.0, steps: [], out: Outcome { scenario: "code", kind: "verify" } } }
+    let a = App {
+        stage: Stage.of(input, true)
+        visit: Visit {
+            c: .Code, kind: .Verify, quick: true, folder: "", input, launch: 0.0, steps: []
+            out: Outcome { scenario: "code", kind: "verify" }
+        }
+    }
     let w = ui.Scene.new<SceneMsg>(WIDE, TALL)
     let shell = ui.FakeShell {}
     let now: u64 = 1_000_000_000

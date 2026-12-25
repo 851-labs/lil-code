@@ -18,11 +18,16 @@ pub fn start(variant: u64) -> State { State { variant } }
 
 pub fn example(s: State) -> pixelbook.Example<Msg> {
     let mode = if s.variant == 0 { "behindWindow" } else { "withinWindow" }
-    pixelbook.Example { min_w: 310.0, height: .Is(132.0), source: .Some(pixelbook.Source { text: std.text.replace(SOURCE, "MODE", mode) }) }
+    pixelbook.Example {
+        min_w: 310.0, height: .Is(132.0)
+        source: .Some(pixelbook.Source { text: std.text.replace(SOURCE, "MODE", mode) })
+    }
 }
 
 const NAMES: [str; 3] = ["Sidebar", "Window", "Popover"]
-const MATERIALS: [[ui.Material; 3]; 2] = [[.SidebarBehind, .WindowBehind, .PopoverBehind], [.SidebarWithin, .WindowWithin, .PopoverWithin]]
+const MATERIALS: [[ui.Material; 3]; 2] = [
+    [.SidebarBehind, .WindowBehind, .PopoverBehind], [.SidebarWithin, .WindowWithin, .PopoverWithin]
+]
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     let font = ui.Font.aligned(kit.BODY, ui.FACE_MEDIUM, .Center)

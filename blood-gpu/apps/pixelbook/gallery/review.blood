@@ -13,7 +13,10 @@ struct Review { on: bool = false, poses: Vec<Pose> = [], next: u64 = 0 }
 /// The stories whose variants each get a picture, and the one that shows in Dark Mode.
 priv fn dark_state(s: Story) -> Option<u64> {
     match s.id {
-        "transcript" => .Some(5), "sidebar" => .Some(2), "accounts" => .Some(s.variants.len() - 1), "server-access" => .Some(s.variants.len() - 2)
+        "transcript" => .Some(5)
+        "sidebar" => .Some(2)
+        "accounts" => .Some(s.variants.len() - 1)
+        "server-access" => .Some(s.variants.len() - 2)
         "welcome" | "composer" | "sections" | "context" => .Some(0)
         _ => .None
     }
@@ -41,7 +44,10 @@ fn Review.plan(mut r: Review, ids: Vec<str>) {
         out.push(.Look(.Dark))
         out.push(.Reveal(dark))
         out.push(.Shot("${s.id}-dark"))
-        if s.id == "welcome" { out.push(.Reveal(1)); out.push(.Shot("welcome-first-thread-dark")) }
+        if s.id == "welcome" {
+            out.push(.Reveal(1))
+            out.push(.Shot("welcome-first-thread-dark"))
+        }
         out.push(.Look(.Light))
     }
     out.push(.Compact)
@@ -51,25 +57,38 @@ fn Review.plan(mut r: Review, ids: Vec<str>) {
 }
 
 /// Goes on to the next picture when the last one is there, and quits after the last.
-fn State.review_next(mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>) needs { ui.WindowHost, ui.ProbeHost, std.sys.Stdio } {
+fn State.review_next(mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>)
+    needs { ui.WindowHost, ui.ProbeHost, std.sys.Stdio } {
     if !s.tools.photographed() { return }
     s.tools.folder = REVIEW_FOLDER.clone()
-    if s.review.next > 0 && s.review.poses[s.review.next - 1] is .Shot(name) { std.sys.Stdio.write_out("$name.png\n") catch { _ => {} } }
+    if s.review.next > 0 && s.review.poses[s.review.next - 1] is .Shot(name) {
+        std.sys.Stdio.write_out("$name.png\n") catch { _ => {} }
+    }
     while s.review.next < s.review.poses.len() {
         let i = s.review.next
         s.review.next += 1
         match s.review.poses[i].clone() {
             .Story(id) => ui.dispatch_with(mut w, mut s, .Open(id), framed, on)
             .Reveal(k) => ui.dispatch_with(mut w, mut s, .Reveal(k), framed, on)
-            .Look(look) => { s.look = look; let _ = sh.set_appearance(look) }
-            .Inspector => { s.panes.inspector = !s.panes.inspector; s.slides = false; w.invalidate() }
+            .Look(look) => {
+                s.look = look
+                let _ = sh.set_appearance(look)
+            }
+            .Inspector => {
+                s.panes.inspector = !s.panes.inspector
+                s.slides = false
+                w.invalidate()
+            }
             .Code => ui.dispatch_with(mut w, mut s, .Section(s.page.id, 0, .Code(.Toggle)), framed, on)
             .Compact => {
                 sh.set_logical_size(830u32, 570u32)
                 // The loop only hears of a size that a person changes.
                 let _ = sh.post_event(ui.engine.EV_RESIZE, 0, 830 * 16, 570 * 16)
             }
-            .Shot(name) => { s.tools.photograph(name); return }
+            .Shot(name) => {
+                s.tools.photograph(name)
+                return
+            }
         }
     }
     let _ = sh.post_event(ui.engine.EV_QUIT, 0, 0, 0)

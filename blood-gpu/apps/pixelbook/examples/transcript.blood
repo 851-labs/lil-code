@@ -31,9 +31,13 @@ pub struct State { variant: u64, text: client.transcript.State }
 
 pub fn start(variant: u64) -> State {
     let c = if variant < 4 { walk() } else if variant == 4 { studies() } else { live() }
-    let assets = kit.transcript.Assets { files: if variant < 4 { trail_notes() } else if variant == 4 { Map.new() } else { sources() } }
+    let assets = kit.transcript.Assets {
+        files: if variant < 4 { trail_notes() } else if variant == 4 { Map.new() } else { sources() }
+    }
     if variant >= 4 {
-        for i in if variant == 4 { kit.images.sample_landscapes() } else { kit.images.sample_windows() } { assets.pictures.insert(i.source.clone()) }
+        for i in if variant == 4 { kit.images.sample_landscapes() } else { kit.images.sample_windows() } {
+            assets.pictures.insert(i.source.clone())
+        }
     }
     let s = State { variant, text: client.transcript.State { agent: "Codex" } }
     s.text.view.assets = move assets
@@ -56,7 +60,12 @@ priv fn State.set_up(mut s: State, nodes: Vec<model.TranscriptNode>) {
             s.text.fold(node.id, true)
             if s.variant == 2 {
                 first = .Some(node.id.clone())
-                for child in node.children { if child.id.part is .Group { s.text.fold(child.id, true); break } }
+                for child in node.children {
+                    if child.id.part is .Group {
+                        s.text.fold(child.id, true)
+                        break
+                    }
+                }
             }
             break
         }
@@ -69,7 +78,10 @@ priv fn State.set_up(mut s: State, nodes: Vec<model.TranscriptNode>) {
 const START: f32 = 23.0
 
 pub fn example(s: State) -> pixelbook.Example<Msg> {
-    pixelbook.Example { min_w: 320.0, max_w: 860.0, height: .Room { least: 300.0, most: 100_000.0 }, resettable: true, note: NOTES[s.variant].clone() }
+    pixelbook.Example {
+        min_w: 320.0, max_w: 860.0, height: .Room { least: 300.0, most: 100_000.0 }, resettable: true
+        note: NOTES[s.variant].clone()
+    }
 }
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
@@ -89,10 +101,15 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     match move m {
         .Text(m) => {
-            let out = c.scope(|move m: client.transcript.Msg| -> Msg { .Text(move m) }) { mut c => s.text.on(move m, mut c) }
+            let out = c.scope(|move m: client.transcript.Msg| -> Msg { .Text(move m) }) { mut c =>
+                s.text.on(move m, mut c)
+            }
             match move out {
                 .Open(url) => host.open(url)
-                .Speak(words) => { host.read(words); c.after(std.time.millis(pixelbook.LISTEN_MS), .Listen) }
+                .Speak(words) => {
+                    host.read(words)
+                    c.after(std.time.millis(pixelbook.LISTEN_MS), .Listen)
+                }
                 .Quiet => host.hush()
                 // Nobody here can be answered.
                 .Do(_) | .Nothing => ()

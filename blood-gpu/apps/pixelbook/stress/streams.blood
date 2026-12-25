@@ -12,7 +12,9 @@ const CATCH_UP: u64 = 8
 
 struct Stream { corpus: str, text: str = "" }
 
-const HEADINGS: [str; 4] = ["Index the visible rows", "Check the scroll position", "Group every update", "Restore the reading position"]
+const HEADINGS: [str; 4] = [
+    "Index the visible rows", "Check the scroll position", "Group every update", "Restore the reading position"
+]
 const LANGUAGES: [str; 4] = ["swift", "typescript", "rust", "python"]
 
 fn Stream.of(id: u64) -> Stream {

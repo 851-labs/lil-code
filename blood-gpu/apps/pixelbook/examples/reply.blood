@@ -22,19 +22,29 @@ pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { min_w: 
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     let h: f32 = 0.0
-    v.scope("text", |move m: kit.transcript.Msg| -> Msg { .Text(move m) }) { mut v => h = s.text.draw_alone(p, mut v, "", area.w) }
+    v.scope("text", |move m: kit.transcript.Msg| -> Msg { .Text(move m) }) { mut v =>
+        h = s.text.draw_alone(p, mut v, "", area.w)
+    }
     pixelbook.on_a_point(mut v, h)
 }
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     match move m {
-        .Text(m) => c.scope(|move m: kit.transcript.Msg| -> Msg { .Text(move m) }) { mut c => let _ = s.text.on(move m, mut c) }
+        .Text(m) => c.scope(|move m: kit.transcript.Msg| -> Msg { .Text(move m) }) { mut c =>
+            let _ = s.text.on(move m, mut c)
+        }
     }
 }
 
 /// Each variant with its text.
 const SAMPLES: [(str, str); 3] = [
     ("Short", "The selected thread stays open when the sidebar closes.")
-    ("Paragraphs", "I found two paths that change the active thread. Only one of them restores the selection.\n\nI’ll move the selection into the draft and add a test that switches projects between two edits.")
-    ("Long path", "Look inside Sources/Pixelbook/Components/Transcript/Accessibility/TranscriptActivityRowTests.swift for the keyboard test.")
+    (
+        "Paragraphs",
+        "I found two paths that change the active thread. Only one of them restores the selection.\n\nI’ll move the selection into the draft and add a test that switches projects between two edits."
+    )
+    (
+        "Long path",
+        "Look inside Sources/Pixelbook/Components/Transcript/Accessibility/TranscriptActivityRowTests.swift for the keyboard test."
+    )
 ]

@@ -15,39 +15,58 @@ pub enum Msg { Bar(client.composer.Msg), Driver(client.samples.Msg) }
 pub struct State { data: client.samples.Sample, bar: client.composer.Composer, glass: u32 }
 
 pub fn start(variant: u64) -> State {
-    let data = if variant == 3 { client.samples.mock() } else if variant == 0 { client.samples.example(client.samples.Start {}) } else {
+    let data = if variant == 3 {
+        client.samples.mock()
+    } else if variant == 0 {
+        client.samples.example(client.samples.Start {})
+    } else {
         client.samples.example(client.samples.Start {
             project: .Some(client.samples.fieldbook()), input: model.Input { worktree: variant == 2, access: .Ask }
         })
     }
-    State { bar: client.composer.Composer.new(data.work.app), data: move data, glass: pixelbook.NATIVE + variant.to_u32() * client.composer.MENUS }
+    State {
+        bar: client.composer.Composer.new(data.work.app), data: move data
+        glass: pixelbook.NATIVE + variant.to_u32() * client.composer.MENUS
+    }
 }
 
-pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { min_w: 380.0, max_w: 760.0, height: .Is(30.0), resettable: true } }
+pub fn example(s: State) -> pixelbook.Example<Msg> {
+    pixelbook.Example { min_w: 380.0, max_w: 760.0, height: .Is(30.0), resettable: true }
+}
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
-    v.scope("bar", |move m: client.composer.Msg| -> Msg { .Bar(move m) }) { mut v => s.bar.draw_context(s.data.work.app, p, area.w, mut v, area.h) }
+    v.scope("bar", |move m: client.composer.Msg| -> Msg { .Bar(move m) }) { mut v =>
+        s.bar.draw_context(s.data.work.app, p, area.w, mut v, area.h)
+    }
 }
 
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
-    v.scope("bar", |move m: client.composer.Msg| -> Msg { .Bar(move m) }) { mut v => s.bar.draw_over(s.data.work.app, p, s.glass, mut v) }
+    v.scope("bar", |move m: client.composer.Msg| -> Msg { .Bar(move m) }) { mut v =>
+        s.bar.draw_over(s.data.work.app, p, s.glass, mut v)
+    }
 }
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     let changes = s.data.work.changes
     match move m {
         .Bar(m) => {
-            let asked = c.scope(|move m: client.composer.Msg| -> Msg { .Bar(move m) }) { mut c => s.bar.on(move m, s.data.work.app, mut c) }
+            let asked = c.scope(|move m: client.composer.Msg| -> Msg { .Bar(move m) }) { mut c =>
+                s.bar.on(move m, s.data.work.app, mut c)
+            }
             match move asked {
                 .Do(action) => s.data.work.perform(move action, c.now())
                 .Ask(intent) => s.data.work.ask(move intent)
                 .Accounts | .Nothing => ()
             }
         }
-        .Driver(m) => c.scope(|move m: client.samples.Msg| -> Msg { .Driver(move m) }) { mut c => s.data.on(move m, mut c) }
+        .Driver(m) => c.scope(|move m: client.samples.Msg| -> Msg { .Driver(move m) }) { mut c =>
+            s.data.on(move m, mut c)
+        }
     }
     c.scope(|move m: client.samples.Msg| -> Msg { .Driver(move m) }) { mut c => s.data.run(mut c) }
-    let _ = c.scope(|move m: client.composer.Msg| -> Msg { .Bar(move m) }) { mut c => s.bar.sync(s.data.work.app, mut c) }
+    let _ = c.scope(|move m: client.composer.Msg| -> Msg { .Bar(move m) }) { mut c =>
+        s.bar.sync(s.data.work.app, mut c)
+    }
     if s.data.driver.take_news() is .Some(words) { host.report(words) } else if s.data.work.changes != changes {
         let d = s.data.work.app.draft()
         host.report("${s.data.work.app.project} · ${d.location.name()} · ${d.branch}")

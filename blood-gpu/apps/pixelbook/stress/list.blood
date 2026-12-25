@@ -48,7 +48,11 @@ fn Row.guess(r: Row, k: u64, loaded: bool) -> f32 {
         .Tool => 32.0
         .Checks => 44.0
         .Image => if loaded { 120.0 } else { 48.0 }
-        _ => r.shape.line() + (if k == 0 { r.shape.above() } else { 0.0 }) + if k + 1 >= r.parts.len() { r.shape.below() } else { 0.0 }
+        _ => r.shape.line() + (if k == 0 { r.shape.above() } else { 0.0 }) + if k + 1 >= r.parts.len() {
+            r.shape.below()
+        } else {
+            0.0
+        }
     }
 }
 fn Row.pieces(r: Row) -> u64 { std.num.max(1, r.parts.len()) }
@@ -61,7 +65,10 @@ fn List.push(mut s: List, move r: Row) {
     let n = r.pieces()
     let last = s.above.len() - 1
     let y = s.above[last]
-    for k in 0..n { y += r.guess(k, s.loaded); s.above.push(y) }
+    for k in 0..n {
+        y += r.guess(k, s.loaded)
+        s.above.push(y)
+    }
     s.first.push(s.first[s.rows.len()] + n)
     s.rows.push(move r)
     for c in move inside { s.push(move c) }
@@ -81,7 +88,10 @@ priv fn List.cut(mut s: List, from: u64) -> Vec<Row> {
 priv fn List.restore(mut s: List, move rows: Vec<Row>) {
     for r in move rows {
         let y = s.above[s.above.len() - 1]
-        for k in 0..r.pieces() { y += r.guess(k, s.loaded); s.above.push(y) }
+        for k in 0..r.pieces() {
+            y += r.guess(k, s.loaded)
+            s.above.push(y)
+        }
         s.first.push(s.first[s.rows.len()] + r.pieces())
         s.rows.push(move r)
     }
@@ -91,7 +101,11 @@ priv fn List.restore(mut s: List, move rows: Vec<Row>) {
 /// before the last headings can't change any more, so that it isn't read again. Without caching
 /// everything is.
 fn List.write(mut s: List, source: [u8]) {
-    if !s.caching { s.settled_bytes = 0; s.settled_rows = 0; s.doc = .None }
+    if !s.caching {
+        s.settled_bytes = 0
+        s.settled_rows = 0
+        s.doc = .None
+    }
     let (bytes, blocks) = (s.settled_bytes, s.settled_rows)
     let doc = text.MarkdownDocument.parse(std.text.from_utf8_lossy(source[bytes..]))
     let same = if s.doc is .Some(old) { doc.shared_prefix(old) } else { text.SharedPrefix { blocks: 0, spans: 0 } }
@@ -105,11 +119,21 @@ fn List.write(mut s: List, source: [u8]) {
     // What is under the reply keeps its place in the text.
     let end = s.reply_at + s.reply_n
     if s.at is .Row(spot) { s.at = .Row(Spot { row: moved(spot.row, old_end, end), ..spot }) }
-    if s.selection is .Some((a, b)) { s.selection = .Some((Pos { row: moved(a.row, old_end, end), ..a }, Pos { row: moved(b.row, old_end, end), ..b })) }
+    if s.selection is .Some((a, b)) {
+        s.selection = .Some((
+            Pos { row: moved(a.row, old_end, end), ..a },
+            Pos { row: moved(b.row, old_end, end), ..b }
+        ))
+    }
     s.doc = .None
     if s.caching {
         let (more, n) = settled_in(source[bytes..], doc)
-        if n > 0 { s.settled_bytes = bytes + more; s.settled_rows = blocks + n } else { s.doc = .Some(doc) }
+        if n > 0 {
+            s.settled_bytes = bytes + more
+            s.settled_rows = blocks + n
+        } else {
+            s.doc = .Some(doc)
+        }
     }
     s.keep_inside()
     s.color_near()
@@ -124,7 +148,11 @@ priv fn settled_in(source: [u8], doc: text.MarkdownDocument) -> (u64, u64) {
     while at > 0 && !(source[at] == '#' && source[at - 1] == '\n') { at -= 1 }
     let head = text.MarkdownDocument.parse(std.text.from_utf8_lossy(source[0..at]))
     let n = head.blocks.len()
-    if n == 0 || n >= doc.blocks.len() || !(doc.blocks[n].kind is .Heading { .. }) || doc.blocks[n - 1].range != head.blocks[n - 1].range { return (0, 0) }
+    if n == 0 || n >= doc.blocks.len() || !(
+        doc.blocks[n].kind is .Heading { .. }
+    ) || doc.blocks[n - 1].range != head.blocks[n - 1].range {
+        return (0, 0)
+    }
     (at, n)
 }
 
@@ -148,7 +176,10 @@ fn List.toggle(mut s: List, row: u64) {
     let shown = s.rows.len() - before - 1
     let left: Vec<Row> = []
     let i: u64 = 0
-    for r in move rest { if i >= n { left.push(move r) }; i += 1 }
+    for r in move rest {
+        if i >= n { left.push(move r) }
+        i += 1
+    }
     s.restore(move left)
     if row < s.reply_at { s.reply_at = s.reply_at + shown - hidden }
     if s.at is .Row(spot) {
@@ -161,7 +192,13 @@ fn List.toggle(mut s: List, row: u64) {
 
 /// The same place once `hidden` rows after `row` have become `shown`.
 priv fn Pos.past(p: Pos, row: u64, hidden: u64, shown: u64) -> Pos {
-    if p.row > row + hidden { Pos { row: p.row + shown - hidden, ..p } } else if p.row > row { Pos { row, byte: 0 } } else { p }
+    if p.row > row + hidden {
+        Pos { row: p.row + shown - hidden, ..p }
+    } else if p.row > row {
+        Pos { row, byte: 0 }
+    } else {
+        p
+    }
 }
 
 /// The image is there, and gets its size.
@@ -175,13 +212,18 @@ priv fn List.keep_inside(mut s: List) {
     let last = s.rows.len() - 1
     if s.at is .Row(spot) {
         if spot.row > last { s.at = .Row(Spot { row: last }) }
-        else if spot.part >= s.rows[spot.row].pieces() { s.at = .Row(Spot { row: spot.row, part: s.rows[spot.row].pieces() - 1 }) }
+        else if spot.part >= s.rows[spot.row].pieces() {
+            s.at = .Row(Spot { row: spot.row, part: s.rows[spot.row].pieces() - 1 })
+        }
     }
     if s.selection is .Some((a, b)) {
         s.selection = .Some((s.fit(a), s.fit(b)))
     }
 }
-priv fn List.fit(s: List, p: Pos) -> Pos { let row = std.num.min(p.row, s.rows.len() - 1); Pos { row, byte: std.num.min(p.byte, s.rows[row].text.len()) } }
+priv fn List.fit(s: List, p: Pos) -> Pos {
+    let row = std.num.min(p.row, s.rows.len() - 1)
+    Pos { row, byte: std.num.min(p.byte, s.rows[row].text.len()) }
+}
 
 fn List.height(s: List) -> f32 { s.above[s.above.len() - 1] }
 fn List.find(s: List, key: str) -> Option<u64> { s.rows.find_index { r => r.key == key } }
@@ -216,7 +258,11 @@ fn List.color_near(mut s: List) {
     let y = s.above[i] + (match s.at { .Row(spot) => spot.within, .End => 0.0 })
     let row = s.near(std.f32.max(0.0, y - NEAR)).row
     while row < s.rows.len() && s.above[s.first[row]] < y + NEAR {
-        if !s.rows[row].colored { s.rows[row].color(); s.rows[row].id = s.next_id; s.next_id += 1 }
+        if !s.rows[row].colored {
+            s.rows[row].color()
+            s.rows[row].id = s.next_id
+            s.next_id += 1
+        }
         row += 1
     }
 }

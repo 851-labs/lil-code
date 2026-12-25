@@ -40,7 +40,11 @@ pub fn example(s: State) -> pixelbook.Example<Msg> {
         height: .Is(TALL), resettable: true
         size: if s.greets { .Some(client.setup.WELCOME_SIZE) } else { .None }
         first: if s.greets { .Some(.Show) } else { .None }
-        note: if s.variant == 2 { "Switch between Codex and Claude Code in the sidebar. Each conversation keeps its own draft." } else { "" }
+        note: if s.variant == 2 {
+            "Switch between Codex and Claude Code in the sidebar. Each conversation keeps its own draft."
+        } else {
+            ""
+        }
     }
 }
 
@@ -51,16 +55,27 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
         client.setup.welcome(mut v, "welcome", s.welcome, area, p, .Begin)
         let start = client.setup.welcome_start(v.scope_id(), "welcome")
         kit.tip_for(mut v, start, s.tips, "Get Started") { move m => .Tip(move m) }
-        for i in 0..3u64 { kit.place_styled(mut v, "light $i", ui.Rect.new(9.0 + 23.0 * i.to_f32(), 9.0, 14.0, 14.0), client.chrome.light(p)) { mut v => } }
+        for i in 0..3u64 {
+            kit.place_styled(
+                mut v, "light $i", ui.Rect.new(9.0 + 23.0 * i.to_f32(), 9.0, 14.0, 14.0), client.chrome.light(p)
+            ) { mut v => }
+        }
         return
     }
     // The composer of a new conversation, with 16 points around it.
-    kit.place_styled(mut v, "editor", ui.Rect.new(0.0, TALL / 2.0 - 51.0, area.w, 136.0), ui.Style { blocks_input: false }) { mut v => }
-    v.scope("window", |move m: client.demo.Msg| -> Msg { .Window(move m) }) { mut v => s.demo.draw(p, area.w, area.h, mut v) }
+    kit.place_styled(
+        mut v, "editor", ui.Rect.new(0.0, TALL / 2.0 - 51.0, area.w, 136.0), ui.Style { blocks_input: false }
+    ) { mut v => }
+    v.scope("window", |move m: client.demo.Msg| -> Msg { .Window(move m) }) { mut v =>
+        s.demo.draw(p, area.w, area.h, mut v)
+    }
 }
 
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
-    if s.greets { kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) }; return }
+    if s.greets {
+        kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) }
+        return
+    }
     v.scope("window", |move m: client.demo.Msg| -> Msg { .Window(move m) }) { mut v => s.demo.draw_over(p, mut v) }
 }
 
@@ -75,7 +90,9 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
         }
         .Tip(m) => s.tips.on(move m, mut c) { move m => .Tip(move m) }
         .Window(m) => {
-            let out = c.scope(|move m: client.demo.Msg| -> Msg { .Window(move m) }) { mut c => s.demo.on(move m, mut c) }
+            let out = c.scope(|move m: client.demo.Msg| -> Msg { .Window(move m) }) { mut c =>
+                s.demo.on(move m, mut c)
+            }
             match out {
                 .Open(link) => host.open(link)
                 // A page has no voice of its own, so the button doesn't stay down.
@@ -85,7 +102,9 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
             if s.demo.driver.take_news() is .Some(words) { host.report(words) }
             if s.wants && !s.demo.window.composer.focus_id().is_none() {
                 s.wants = false
-                c.scope(|move m: client.window.Msg| -> Msg { .Window(.Window(move m)) }) { mut c => s.demo.window.focus(mut c) }
+                c.scope(|move m: client.window.Msg| -> Msg { .Window(.Window(move m)) }) { mut c =>
+                    s.demo.window.focus(mut c)
+                }
                 // It can sit just below the fold on a short page.
                 c.scroll(host.at.child("editor").child("at"), .Reveal, false)
             }

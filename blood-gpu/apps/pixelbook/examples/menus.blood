@@ -46,10 +46,16 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
     match move m {
         .Open => {
             let menu = ui.Menu.new<Msg>()
-            for i in 0..s.choices.len() { menu.item(s.choices[i], .Choose(i)); menu.checked(i == s.chosen) }
+            for i in 0..s.choices.len() {
+                menu.item(s.choices[i], .Choose(i))
+                menu.checked(i == s.chosen)
+            }
             c.pop_up(move menu)
         }
-        .Choose(i) => { s.chosen = i; host.report(s.choices[i]) }
+        .Choose(i) => {
+            s.chosen = i
+            host.report(s.choices[i])
+        }
     }
 }
 

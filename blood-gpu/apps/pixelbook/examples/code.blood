@@ -21,7 +21,9 @@ pub fn start(variant: u64) -> State {
 pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { min_w: 256.0, max_w: 760.0 } }
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
-    v.scope("text", |move m: kit.transcript.Msg| -> Msg { .Text(move m) }) { mut v => let _ = s.text.draw_alone(p, mut v, "", area.w) }
+    v.scope("text", |move m: kit.transcript.Msg| -> Msg { .Text(move m) }) { mut v =>
+        let _ = s.text.draw_alone(p, mut v, "", area.w)
+    }
 }
 
 /// The tooltips.
@@ -31,14 +33,25 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     match move m {
-        .Text(m) => c.scope(|move m: kit.transcript.Msg| -> Msg { .Text(move m) }) { mut c => let _ = s.text.on(move m, mut c) }
+        .Text(m) => c.scope(|move m: kit.transcript.Msg| -> Msg { .Text(move m) }) { mut c =>
+            let _ = s.text.on(move m, mut c)
+        }
     }
 }
 
 /// Each variant with its file and what is in it.
 const SAMPLES: [(str, str, str); 4] = [
-    ("Swift", "ThreadList.swift", "func orderedThreads(_ threads: [Thread]) -> [Thread] {\n    let pinned = threads.filter(\\.pinned)\n    let other = threads.filter { !$0.pinned }\n\n    return pinned + other\n}")
+    (
+        "Swift", "ThreadList.swift",
+        "func orderedThreads(_ threads: [Thread]) -> [Thread] {\n    let pinned = threads.filter(\\.pinned)\n    let other = threads.filter { !$0.pinned }\n\n    return pinned + other\n}"
+    )
     ("Shell", "Build.sh", "swift build --product miso\nswift test --filter NavigationTests")
-    ("Python", "greeting.py", "def greet(name: str) -> str:\n    # Keep the original spelling\n    return f\"Hello, {name}! 🌊\"\n\nprint(greet(\"東京\"))")
-    ("Long lines", "Selection.swift", "let highlights = model.threads.filter { thread in thread.project == activeProject && (thread.pinned || thread.unread || !thread.draft.text.isEmpty) }")
+    (
+        "Python", "greeting.py",
+        "def greet(name: str) -> str:\n    # Keep the original spelling\n    return f\"Hello, {name}! 🌊\"\n\nprint(greet(\"東京\"))"
+    )
+    (
+        "Long lines", "Selection.swift",
+        "let highlights = model.threads.filter { thread in thread.project == activeProject && (thread.pinned || thread.unread || !thread.draft.text.isEmpty) }"
+    )
 ]

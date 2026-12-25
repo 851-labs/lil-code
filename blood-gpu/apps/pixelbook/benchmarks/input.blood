@@ -15,9 +15,25 @@ const TICKS: str = "```"
 fn Input.of(c: Case) -> Input {
     let live = Case.Live.seconds() * PER_SECOND
     // Stopping comes at the same packet that the live visit sees.
-    let stream = if c is .Cancel { let all = feed(live); all[0..c.seconds() * PER_SECOND * PACKET].clone() } else if c.streams() { feed(c.seconds() * PER_SECOND) } else { "" }
-    let n: u64 = match c { .Short => 3, .Chat | .Live | .Cancel | .Soak => 180, .History => 5000, .Massive => 50000, _ => 0 }
-    let turns: Vec<Turn> = if n > 0 { [chat(i, n >= 5000) for i in 0..n] } else if c is .Tools { [] } else { [Turn { prompt: "Review the examples.", reply: body(c) }] }
+    let stream = if c is .Cancel {
+        let all = feed(live)
+        all[0..c.seconds() * PER_SECOND * PACKET].clone()
+    } else if c.streams() {
+        feed(c.seconds() * PER_SECOND)
+    } else {
+        ""
+    }
+    let n: u64 = match c {
+        .Short => 3
+        .Chat | .Live | .Cancel | .Soak => 180, .History => 5000, .Massive => 50000, _ => 0
+    }
+    let turns: Vec<Turn> = if n > 0 {
+        [chat(i, n >= 5000) for i in 0..n]
+    } else if c is .Tools {
+        []
+    } else {
+        [Turn { prompt: "Review the examples.", reply: body(c) }]
+    }
     Input { scenario: c.id(), turns, stream }
 }
 /// Packet `i`. The second one begins inside a character, so that comes with the first.
@@ -26,7 +42,11 @@ fn Input.packet(s: Input, i: u64) -> str {
     s.stream[s.stream.floor_char_boundary(std.num.min(i * PACKET, s.stream.len()))..end].clone()
 }
 
-priv fn times(text: str, n: u64) -> str { let out = ""; for _ in 0..n { out.push(text) }; out }
+priv fn times(text: str, n: u64) -> str {
+    let out = ""
+    for _ in 0..n { out.push(text) }
+    out
+}
 priv fn swift(code: str) -> str { "${TICKS}swift\n$code\n$TICKS\n" }
 const PARA: str = "I fixed the bug that reset the scroll position after opening a saved reply. The original input and the tests still agree.\n\n"
 
@@ -37,15 +57,27 @@ priv fn body(c: Case) -> str {
             for _ in 0..1184 { s.receive() }
             s.text.replace("~~~", TICKS)
         }
-        .Prose => { let all = times(PARA, 650); all[0..75776].clone() }
+        .Prose => {
+            let all = times(PARA, 650)
+            all[0..75776].clone()
+        }
         .Code => swift(std.text.join(["let value$i = $i + 1" for i in 1..10001], "\n"))
         .Markdown => varied()
         .Blocks => SAMPLER.clone()
-        .Paragraph => { let text = PARA.replace("\n", " "); let all = times(text, 1_048_576 / text.len() + 1); all[0..1_048_576].clone() }
-        .Fences => times("**Result** for item `42`. I checked the latest version.\n\n${swift("let values = [1, 2, 3]\nlet count = values.count")}\n", 640)
+        .Paragraph => {
+            let text = PARA.replace("\n", " ")
+            let all = times(text, 1_048_576 / text.len() + 1)
+            all[0..1_048_576].clone()
+        }
+        .Fences => times(
+            "**Result** for item `42`. I checked the latest version.\n\n${swift("let values = [1, 2, 3]\nlet count = values.count")}\n",
+            640
+        )
         .Unicode => {
             let words: [str; 6] = ["café e\u{301}", "دراسة", "🧑🏽‍💻", "テキスト", "a\tb", "abc"]
-            swift(std.text.join(["let v$i = \"${times("${words[i % 6]} ", 1 + (i * 7) % 38)}\"" for i in 1..4001], "\n"))
+            swift(std.text.join(
+                ["let v$i = \"${times("${words[i % 6]} ", 1 + (i * 7) % 38)}\"" for i in 1..4001], "\n"
+            ))
         }
         .LongLine => swift("// ${times("x", 65533)}")
         _ => ""
@@ -84,7 +116,12 @@ priv fn feed(count: u64) -> str {
 
 fn chat(i: u64, terse: bool) -> Turn {
     let code = "\n\n${TICKS}swift\nlet value = $i\n$TICKS\n\nReady."
-    if terse { return Turn { prompt: "Review file $i.", reply: if i % 5 == 0 { "Summary for file $i$code" } else { "**File $i** is ready." } } }
+    if terse {
+        return Turn {
+            prompt: "Review file $i."
+            reply: if i % 5 == 0 { "Summary for file $i$code" } else { "**File $i** is ready." }
+        }
+    }
     let subjects: [str; 4] = ["the search field", "the scroll position", "the saved filters", "the diff viewer"]
     let details: [str; 4] = [
         "A cancelled operation now releases its observer. The tests cover a second request arriving during cleanup."
@@ -101,7 +138,10 @@ fn chat(i: u64, terse: bool) -> Turn {
 }
 
 priv fn varied() -> str {
-    let text: [str; 6] = ["🇸🇪 Über café e\u{301} ☕️ 🐈", "العربية توقيت", "東京、한글", "mixed text **bold** _italic_ ~~removed~~", "a\tb", "👩🏽‍💻 🎛️ 🏳️‍🌈"]
+    let text: [str; 6] = [
+        "🇸🇪 Über café e\u{301} ☕️ 🐈", "العربية توقيت", "東京、한글", "mixed text **bold** _italic_ ~~removed~~", "a\tb"
+        "👩🏽‍💻 🎛️ 🏳️‍🌈"
+    ]
     let all: Vec<str> = []
     for i in 1..133 {
         let a = text[i % 6]

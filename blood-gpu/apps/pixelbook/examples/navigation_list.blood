@@ -12,7 +12,10 @@ pub fn story() -> pixelbook.Story {
 
 pub enum Msg { List(kit.navigation.Msg) }
 
-pub struct State { list: kit.navigation.State = kit.navigation.State { name: "Folders" }, expanded: bool = true, selected: str = "Notes" }
+pub struct State {
+    list: kit.navigation.State = kit.navigation.State { name: "Folders" }, expanded: bool = true
+    selected: str = "Notes"
+}
 
 pub fn start(variant: u64) -> State {
     let s = State {}
@@ -21,16 +24,34 @@ pub fn start(variant: u64) -> State {
 }
 
 priv fn State.rows(s: State) -> Vec<kit.navigation.Item> {
-    let rows: Vec<kit.navigation.Item> = [kit.navigation.Item { role: .Group, expanded: .Some(s.expanded), ..kit.navigation.Item.new("projects", "Projects", "folder") }]
-    if s.expanded { for name in ["Notes", "Calendar"] { rows.push(kit.navigation.Item { parent: "projects", indentation: 18.0, ..kit.navigation.Item.new(name, name, "doc") }) } }
+    let rows: Vec<kit.navigation.Item> = [
+        kit.navigation.Item {
+            role: .Group, expanded: .Some(s.expanded)
+            ..kit.navigation.Item.new("projects", "Projects", "folder")
+        }
+    ]
+    if s.expanded {
+        for name in ["Notes", "Calendar"] {
+            rows.push(kit.navigation.Item {
+                parent: "projects", indentation: 18.0, ..kit.navigation.Item.new(name, name, "doc")
+            })
+        }
+    }
     rows.push(kit.navigation.Item.new("Archive", "Archive", "archivebox"))
     rows
 }
 
-pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { min_w: 240.0, max_w: 340.0, height: .Is(118.0), resettable: true, source: .Some(pixelbook.Source { text: SOURCE.clone() }) } }
+pub fn example(s: State) -> pixelbook.Example<Msg> {
+    pixelbook.Example {
+        min_w: 240.0, max_w: 340.0, height: .Is(118.0), resettable: true
+        source: .Some(pixelbook.Source { text: SOURCE.clone() })
+    }
+}
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
-    v.scope("folders", |move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut v => s.list.draw(p, mut v, area.w, area.h) }
+    v.scope("folders", |move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut v =>
+        s.list.draw(p, mut v, area.w, area.h)
+    }
 }
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
@@ -38,7 +59,10 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
     let now = c.now()
     let said = c.scope(|move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut c => s.list.on(move m, mut c) }
     match move said {
-        .Some(.Selected { id, .. }) => { host.report(id); s.selected = move id }
+        .Some(.Selected { id, .. }) => {
+            host.report(id)
+            s.selected = move id
+        }
         .Some(.Toggled(_)) => s.expanded = !s.expanded
         _ => return
     }

@@ -5,7 +5,10 @@ pub fn story() -> pixelbook.Story {
     pixelbook.Story {
         id: "segmented-controls", title: "Segmented Controls", symbol: "rectangle.split.3x1"
         help: "Each example uses AppKit’s NSSegmentedControl. Try selecting one option, combining several, or running an action."
-        variants: ["Pane style", "Single selection", "Multiple selection", "Momentary actions", "Disabled segments", "Control sizes", "AppKit styles", "Border shapes"]
+        variants: [
+            "Pane style", "Single selection", "Multiple selection", "Momentary actions", "Disabled segments"
+            "Control sizes", "AppKit styles", "Border shapes"
+        ]
         keywords: ["picker", "segments", "capsule", "separated", "rounded", "textured"]
     }
 }
@@ -13,7 +16,10 @@ pub fn story() -> pixelbook.Story {
 pub enum Msg { Pane(u64), Pick(u64, u64), Tip(kit.TipMsg) }
 
 /// One control, with a caption where several are compared.
-struct Line { name: str, caption: str = "", items: Vec<kit.Segment>, look: kit.Segmented = kit.Segmented {}, chosen: Vec<u64> = [0u64] }
+struct Line {
+    name: str, caption: str = "", items: Vec<kit.Segment>, look: kit.Segmented = kit.Segmented {}
+    chosen: Vec<u64> = [0u64]
+}
 
 pub struct State { variant: u64, lines: Vec<Line> = [], zoom: i64 = 100, tips: kit.Tips = kit.Tips {} }
 
@@ -22,7 +28,9 @@ const PANE_SYMBOLS: [str; 2] = ["rectangle.grid.2x2", "rectangle.split.2x2"]
 
 priv fn icons(name: str, symbols: [str], names: [str], choosing: kit.Choosing, chosen: Vec<u64>) -> Line {
     let items = [kit.Segment { symbol: symbols[i].clone(), name: names[i].clone() } for i in 0..symbols.len()]
-    Line { name: name.clone(), items, look: kit.Segmented { size: .Large, choosing, equal: true }, chosen: chosen.clone() }
+    Line {
+        name: name.clone(), items, look: kit.Segmented { size: .Large, choosing, equal: true }, chosen: chosen.clone()
+    }
 }
 
 /// The same three titles in another size or shape.
@@ -35,21 +43,36 @@ pub fn start(variant: u64) -> State {
         // The first is the glassy control, whose thumb slides.
         0 => [Line { name: "Pane style", items: [] }]
         1 => [Line { name: "Thread filter", items: kit.titled(["All", "Unread", "Archived"]) }]
-        2 => [icons("Text formatting", ["bold", "italic", "underline", "strikethrough"], ["Bold", "Italic", "Underline", "Strikethrough"], .Any, [0u64, 2])]
-        3 => [icons("Zoom", ["minus.magnifyingglass", "1.magnifyingglass", "plus.magnifyingglass"], ["Zoom out", "Actual size", "Zoom in"], .Momentary, [])]
+        2 => [icons(
+            "Text formatting", ["bold", "italic", "underline", "strikethrough"],
+            ["Bold", "Italic", "Underline", "Strikethrough"], .Any, [0u64, 2]
+        )]
+        3 => [icons(
+            "Zoom", ["minus.magnifyingglass", "1.magnifyingglass", "plus.magnifyingglass"],
+            ["Zoom out", "Actual size", "Zoom in"], .Momentary, []
+        )]
         4 => {
             let items = kit.titled(["This Mac", "Remote", "Cloud"])
             items[1].enabled = false
             [Line { name: "Destination", items }]
         }
         5 => [
-            compared("Mini", kit.Segmented { size: .Mini }), compared("Small", kit.Segmented { size: .Small }), compared("Regular", kit.Segmented {})
-            compared("Large", kit.Segmented { size: .Large }), compared("Extra large", kit.Segmented { size: .ExtraLarge })
+            compared("Mini", kit.Segmented { size: .Mini }), compared("Small", kit.Segmented { size: .Small }),
+            compared("Regular", kit.Segmented {})
+            compared("Large", kit.Segmented { size: .Large }),
+            compared("Extra large", kit.Segmented { size: .ExtraLarge })
         ]
-        6 => [compared(name, kit.Segmented {}) for name in ["Automatic", "Rounded", "Round rect", "Textured square", "Small square", "Separated", "Textured rounded", "Capsule"]]
+        6 => [
+            compared(name, kit.Segmented {})
+            for name in [
+                "Automatic", "Rounded", "Round rect", "Textured square", "Small square", "Separated"
+                "Textured rounded", "Capsule"
+            ]
+        ]
         _ => [
             compared("Automatic", kit.Segmented {}), compared("Capsule", kit.Segmented { corners: .Capsule })
-            compared("Rounded rectangle", kit.Segmented { corners: .Rounded }), compared("Circle", kit.Segmented { corners: .Capsule })
+            compared("Rounded rectangle", kit.Segmented { corners: .Rounded }),
+            compared("Circle", kit.Segmented { corners: .Capsule })
         ]
     }
     State { variant, lines }
@@ -77,14 +100,21 @@ pub fn example(s: State) -> pixelbook.Example<Msg> {
         6 => "AppKit gives some styles the same appearance outside a toolbar."
         _ => ""
     }
-    pixelbook.Example { min_w: 360.0, max_w: 760.0, height: .Is(s.height()), resettable: true, note: note.clone(), source: .Some(pixelbook.Source { text: pixelbook.examples.segmented_source.of(s.variant) }) }
+    pixelbook.Example {
+        min_w: 360.0, max_w: 760.0, height: .Is(s.height()), resettable: true, note: note.clone()
+        source: .Some(pixelbook.Source { text: pixelbook.examples.segmented_source.of(s.variant) })
+    }
 }
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     if s.variant == 0 {
         let w = kit.segments_width(mut v, PANES, kit.Segments {}, true)
         kit.place(mut v, "pane", ui.Rect.new(((area.w - w) / 2.0).floor(), 0.0, w, area.h)) { mut v =>
-            kit.segments_with(mut v, "control", "Pane style", PANES, PANE_SYMBOLS, s.lines[0].chosen[0], kit.Segments {}, p) { i => .Pane(i) }
+            kit.segments_with(
+                mut v, "control", "Pane style", PANES, PANE_SYMBOLS, s.lines[0].chosen[0], kit.Segments {}, p
+            ) { i =>
+                .Pane(i)
+            }
         }
         return
     }
@@ -102,12 +132,19 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
         let l = s.lines[k]
         let h = l.look.size.height()
         let row = l.height()
-        if l.caption != "" { pixelbook.label(mut v, "caption $k", l.caption, x + 2.0, y + (row - CAPTION) / 2.0 - 0.5, words - 16.0, font, p.secondary) }
+        if l.caption != "" {
+            pixelbook.label(
+                mut v, "caption $k", l.caption, x + 2.0, y + (row - CAPTION) / 2.0 - 0.5, words - 16.0, font,
+                p.secondary
+            )
+        }
         kit.place(mut v, "line $k", ui.Rect.new(x + words, y + (row - h) / 2.0, widest, h)) { mut v =>
             kit.segmented(mut v, "control", l.name, l.items, l.chosen, l.look, p) { i => .Pick(k, i) }
             if !(l.look.choosing is .One) {
                 let control = v.scope_id().child("control")
-                for i in 0..l.items.len() { kit.tip_for(mut v, kit.segment_id(control, i), s.tips, l.items[i].name) { move m => .Tip(move m) } }
+                for i in 0..l.items.len() {
+                    kit.tip_for(mut v, kit.segment_id(control, i), s.tips, l.items[i].name) { move m => .Tip(move m) }
+                }
             }
         }
         y += row + GAP
@@ -115,16 +152,31 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
 }
 
 /// The tooltips of the symbols.
-pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) { kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) } }
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) }
+}
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     match move m {
-        .Pane(i) => { s.lines[0].chosen = [i]; host.report(PANES[i]) }
+        .Pane(i) => {
+            s.lines[0].chosen = [i]
+            host.report(PANES[i])
+        }
         .Pick(k, i) => match s.lines[k].look.choosing {
-            .One => { s.lines[k].chosen = [i]; host.report(s.lines[k].items[i].title) }
-            .Any => { s.lines[k].flip(i); host.report(s.lines[k].names()) }
+            .One => {
+                s.lines[k].chosen = [i]
+                host.report(s.lines[k].items[i].title)
+            }
+            .Any => {
+                s.lines[k].flip(i)
+                host.report(s.lines[k].names())
+            }
             .Momentary => {
-                s.zoom = match i { 0 => std.num.max<i64>(25, s.zoom - 25), 1 => 100, _ => std.num.min<i64>(400, s.zoom + 25) }
+                s.zoom = match i {
+                    0 => std.num.max<i64>(25, s.zoom - 25)
+                    1 => 100
+                    _ => std.num.min<i64>(400, s.zoom + 25)
+                }
                 host.report("${s.zoom}%")
             }
         }
