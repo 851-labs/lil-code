@@ -1324,6 +1324,10 @@ static uint64_t txb_frame_hash(const uint8_t *text, uint32_t len, uint16_t size_
 
 // Returns a retained cached frame for the exact key, or NULL. Four-slot linear probing keeps
 // lookups bounded while avoiding direct-map thrash between two nearby labels.
+// Core Text drops a line that misses its box by a rounding error. A point more keeps the last
+// line, and is too little to let another one in.
+#define UI_FRAME_SLACK 1.0f
+
 static CTFrameRef txb_frame_cache_lookup(UiMetal *m, const uint8_t *text, uint32_t len,
                                          uint16_t size_milli, uint8_t face,
                                          uint64_t width_milli, uint64_t height_milli) {
@@ -3801,7 +3805,7 @@ static bool shape_runs_to_glyphs(
                 if (fs) m->txb_frame_builds++;
 #endif
                 CGMutablePathRef path = fs ? CGPathCreateMutable() : NULL;
-                if (path) CGPathAddRect(path, NULL, CGRectMake(0, 0, tr->rect[2], tr->rect[3]));
+                if (path) CGPathAddRect(path, NULL, CGRectMake(0, 0, tr->rect[2], tr->rect[3] + UI_FRAME_SLACK));
                 frame = (fs && path) ? CTFramesetterCreateFrame(fs, CFRangeMake(0, 0), path, NULL) : NULL;
                 if (frame && __builtin_expect(m->trace.enabled, 0)) {
                     m->trace.cur.line_builds++;
@@ -3828,7 +3832,7 @@ static bool shape_runs_to_glyphs(
                         if (al == 1u || al == 2u) {
                             bx += (float)CTLineGetPenOffsetForFlush(ln, al == 1u ? 0.5 : 1.0, (double)tr->rect[2]);
                         }
-                        float by = tr->rect[1] + tr->rect[3] - (float)origins[li].y;
+                        float by = tr->rect[1] + tr->rect[3] + UI_FRAME_SLACK - (float)origins[li].y;
                         ok = emit_ct_line_glyphs(m, ln, tr->size_milli, tr->face, bx, by, shift_px, loose, col, clip_ix, out_glyphs, out_glyph_count);
                         if (!ok) break;
                     }
