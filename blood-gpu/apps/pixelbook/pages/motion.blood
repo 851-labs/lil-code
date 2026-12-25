@@ -184,7 +184,7 @@ priv fn card(i: u64, big: bool, p: kit.Palette, m: kit.Motion, mut v: ui.View<Ms
     let tag: [str; 4] = ["card-0", "card-1", "card-2", "card-3"]
     v.col("in", ui.Box { h: .Fill, gap: 6.0, style: v.style(m.fade(ui.Style { pad: ui.Insets.all(if big { 18.0 } else { 12.0 }) })) }) { mut v =>
         v.system_symbol("icon", ICONS[i], if big { 26.0 } else { 18.0 }, if big { 22.0 } else { 15.0 }, 4u8, .Color { color: p.accent })
-        v.text("name", CARDS[i], v.style(ui.Style { color: .Some(p.label), font: ui.Font.sized(if big { kit.TITLE } else { kit.BODY }, ui.FACE_SEMIBOLD) }))
+        v.text_box("name", CARDS[i], .Fill, .Fixed(if big { 21.0 } else { 16.0 }), v.style(ui.Style { color: .Some(p.label), font: ui.Font.sized(if big { kit.TITLE } else { kit.BODY }, ui.FACE_SEMIBOLD) }))
         if big {
             for k in 0u64..4u64 {
                 let line = v.open_row_ix(k, ui.Box { h: .Fixed(20.0), align: .Center })
