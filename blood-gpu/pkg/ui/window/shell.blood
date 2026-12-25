@@ -1282,6 +1282,10 @@ priv fn flush_ime(mut sh: ui.Window) needs { ui.WindowHost } {
     if sh.core.ime_dirty && sh.set_ime_cursor(sh.core.ime_cursor) {
         sh.core.ime_dirty = false
     }
+    if sh.core.spots_dirty && sh.core.host_handle() != 0u64 && sh.caps.has(ui.CAP_IME) {
+        let _ = ui.WindowHost.set_text_spots(sh.core.host_handle(), sh.core.text_spots.view_of())
+        sh.core.spots_dirty = false
+    }
 }
 
 priv fn flush_with_flags(mut sh: ui.Window, text_bytes: [u8], kind: ui.engine.FrameKind, active: bool, animating: bool, req_flags: u64) -> u64 needs { ui.WindowHost } {

@@ -48,6 +48,7 @@ static NSAccessibilityRole ns_role_for(uint8_t role) {
         case UI_A11Y_ROLE_PROGRESS:    return NSAccessibilityProgressIndicatorRole;
         case UI_A11Y_ROLE_DISCLOSURE:  return NSAccessibilityDisclosureTriangleRole;
         case UI_A11Y_ROLE_TEXT_AREA:   return NSAccessibilityTextAreaRole;
+        case UI_A11Y_ROLE_SPLITTER:    return NSAccessibilitySplitterRole;
         default:                       return NSAccessibilityGroupRole;
     }
 }
@@ -93,6 +94,8 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
 @property (nonatomic, assign) uint8_t      visitState;
 @property (nonatomic, strong) NSMutableArray<UiA11yElement *> *childList;
 - (void)invalidateElement;
+- (BOOL)isPlainGroup;
+- (void)addExposedTo:(NSMutableArray<UiA11yElement *> *)out;
 @end
 
 @interface UiA11yStore : NSObject
@@ -126,8 +129,19 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
     return self;
 }
 
+// A box that only lays things out says nothing. Its children count as its parent's.
+- (BOOL)isPlainGroup {
+    return self.roleRaw == UI_A11Y_ROLE_GROUP && self.labelText.length == 0 && self.valueText.length == 0
+        && (self.flagsRaw & (UI_A11Y_FLAG_HAS_MENU | UI_A11Y_FLAG_MENU_BUTTON)) == 0u && !self.isAccessibilityFocused;
+}
+
+- (void)addExposedTo:(NSMutableArray<UiA11yElement *> *)out {
+    if (!self.isPlainGroup) { [out addObject:self]; return; }
+    for (UiA11yElement *child in self.childList) [child addExposedTo:out];
+}
+
 - (BOOL)isAccessibilityElement {
-    return YES;
+    return !self.isPlainGroup;
 }
 
 - (NSAccessibilityRole)accessibilityRole {
@@ -262,7 +276,35 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
     NSString *text = [self accessibilityStringForRange:range];
     return text ? [[NSAttributedString alloc] initWithString:text] : nil;
 }
-- (NSRange)accessibilityVisibleCharacterRange { return NSMakeRange(0, self.valueText.length); }
+- (NSRange)accessibilityVisibleCharacterRange {
+    NSRange seen = self.editor ? [self.editor visibleText] : NSMakeRange(NSNotFound, 0);
+    return seen.location == NSNotFound ? NSMakeRange(0, self.valueText.length) : NSIntersectionRange(seen, NSMakeRange(0, self.valueText.length));
+}
+// The view that edits this text while it has the keyboard.
+- (NSView<UiTextGeometry> *)editor {
+    NSView *view = self.store.hostView;
+    if (self.roleRaw != UI_A11Y_ROLE_TEXT_AREA || !self.isAccessibilityEnabled || !self.isAccessibilityFocused) return nil;
+    return [view conformsToProtocol:@protocol(UiTextGeometry)] ? (NSView<UiTextGeometry> *)view : nil;
+}
+- (NSRect)accessibilityFrameForRange:(NSRange)range {
+    NSRect r;
+    return [self.editor screenRect:&r ofText:range lines:UINT32_MAX] ? r : NSZeroRect;
+}
+- (NSRange)accessibilityRangeForPosition:(NSPoint)point {
+    NSUInteger at = self.editor ? [(id<NSTextInputClient>)self.editor characterIndexForPoint:point] : NSNotFound;
+    return at < self.valueText.length ? [self.valueText rangeOfComposedCharacterSequenceAtIndex:at] : NSMakeRange(NSNotFound, 0);
+}
+- (void)setAccessibilitySelectedTextRange:(NSRange)range {
+    if (range.location <= self.valueText.length && range.length <= self.valueText.length - range.location) [self.editor selectText:range];
+}
+- (void)setAccessibilitySelectedText:(NSString *)text {
+    NSRange r = [self accessibilitySelectedTextRange];
+    if (r.location != NSNotFound) [self.editor replaceText:r with:text ?: @""];
+}
+- (void)setAccessibilityValue:(id)value {
+    NSString *text = [value isKindOfClass:NSAttributedString.class] ? [value string] : value;
+    if ([text isKindOfClass:NSString.class]) [self.editor replaceText:NSMakeRange(0, self.valueText.length) with:text];
+}
 - (NSInteger)accessibilityLineForIndex:(NSInteger)index {
     NSInteger line = 0;
     NSUInteger end = MIN((NSUInteger)MAX(index, 0), self.valueText.length);
@@ -322,15 +364,20 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
 - (id)accessibilityParent {
     UiA11yStore *st = self.store;
     if (!st) return nil;
-    if (self.parentId != 0uLL) {
-        UiA11yElement *p = st.byId[@(self.parentId)];
-        if (p && p != self) return p;
+    UiA11yElement *el = self;
+    for (uint32_t depth = 0u; el.parentId != 0uLL && depth < A11Y_MAX_PARENT_DEPTH; depth++) {
+        UiA11yElement *p = st.byId[@(el.parentId)];
+        if (!p || p == el) break;
+        if (!p.isPlainGroup) return p;
+        el = p;
     }
     return st.hostView;
 }
 
 - (NSArray *)accessibilityChildren {
-    return [self.childList copy];
+    NSMutableArray<UiA11yElement *> *out = [NSMutableArray arrayWithCapacity:self.childList.count];
+    for (UiA11yElement *child in self.childList) [child addExposedTo:out];
+    return out;
 }
 
 - (NSRect)accessibilityFrame {
@@ -371,6 +418,8 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
 
 - (BOOL)isAccessibilitySelectorAllowed:(SEL)selector {
     if (selector == @selector(accessibilityPerformShowMenu)) return self.hasMenu;
+    if (selector == @selector(setAccessibilityValue:) || selector == @selector(setAccessibilitySelectedText:) ||
+        selector == @selector(setAccessibilitySelectedTextRange:)) return self.editor != nil;
     return [super isAccessibilitySelectorAllowed:selector];
 }
 
@@ -389,7 +438,7 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
         id hit = [child accessibilityHitTest:point];
         if (hit) return hit;
     }
-    return NSPointInRect(point, [self accessibilityFrame]) ? self : nil;
+    return !self.isPlainGroup && NSPointInRect(point, [self accessibilityFrame]) ? self : nil;
 }
 
 @end
@@ -958,7 +1007,10 @@ void ui_mac_a11y_sync_cursor_rects(UiMacA11y *a) {
 void *ui_mac_a11y_root_children(UiMacA11y *a) {
     UiA11yStore *st = store_of(a);
     if (!st) return NULL;
-    return (__bridge void *)st.roots;
+    // The tree is built once per question, and lives as long as the answer to it.
+    NSMutableArray<UiA11yElement *> *out = [NSMutableArray arrayWithCapacity:st.roots.count];
+    for (UiA11yElement *el in st.roots) [el addExposedTo:out];
+    return (__bridge void *)CFBridgingRelease(CFBridgingRetain(out));
 }
 
 void *ui_mac_a11y_focused_element(UiMacA11y *a) {
@@ -966,6 +1018,12 @@ void *ui_mac_a11y_focused_element(UiMacA11y *a) {
     if (!st || st.focusId == 0uLL) return NULL;
     UiA11yElement *el = st.byId[@(st.focusId)];
     return el ? (__bridge void *)el : NULL;
+}
+
+void *ui_mac_a11y_focused_text(UiMacA11y *a) {
+    UiA11yStore *st = store_of(a);
+    UiA11yElement *el = st.focusId != 0uLL ? st.byId[@(st.focusId)] : nil;
+    return el.roleRaw == UI_A11Y_ROLE_TEXT_AREA ? (__bridge void *)el.valueText : NULL;
 }
 
 void *ui_mac_a11y_hit_test(UiMacA11y *a, float screen_x, float screen_y) {

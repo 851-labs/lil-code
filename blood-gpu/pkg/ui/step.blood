@@ -104,6 +104,8 @@ pub enum Input {
     Preedit { text: str, cursor_start: u32 = 0u32, cursor_end: u32 = 0u32 }
     /// Committed text for the focused field (`composed` is true when IME preedit preceded it).
     Commit { text: str, composed: bool = false }
+    /// An input method or a screen reader selects `lo..hi`, in UTF-16 units, in the focused editor.
+    Select { lo: u32, hi: u32 }
     /// Drop pointer capture without committing a click (blur or pointer cancellation).
     Cancel
     /// Focus or activate an enabled control in the last presented frame by stable identity.
@@ -2029,6 +2031,7 @@ priv fn clone_input(ev: ui.Input) -> ui.Input {
         ui.Input.Key { key, mods } => ui.Input.Key { key, mods }
         ui.Input.Preedit { text, cursor_start, cursor_end } => ui.Input.Preedit { text: text.clone(), cursor_start, cursor_end }
         ui.Input.Commit { text, composed } => ui.Input.Commit { text: text.clone(), composed }
+        ui.Input.Select { lo, hi } => ui.Input.Select { lo, hi }
         ui.Input.Cancel => ui.Input.Cancel
         ui.Input.Focus { id } => ui.Input.Focus { id }
         ui.Input.Activate { id } => ui.Input.Activate { id }
@@ -2600,6 +2603,14 @@ fn route_input_after_prefix<Msg: std.Clone>(mut d: InputDriver, mut w: ui.Scene<
             let plan = ui.input_begin(mut w, ev, d.input_serial)
             return apply_input_plan(mut d, mut w, move plan)
         }
+        ui.Input.Select { lo, hi } => {
+            if focused_input_target(w) is .Some((tgt, rect)) {
+                let meta = d.input_meta
+                return start_probe(mut d, mut w, tgt.owner.key, .NotifyOnly, make_focus_ev(.Select { lo, hi }, rect, meta.mods, meta.time_ns))
+            }
+            let plan = ui.input_begin(mut w, ev, d.input_serial)
+            return apply_input_plan(mut d, mut w, move plan)
+        }
         ui.Input.Cancel => {
             let plan = ui.input_begin(mut w, ev, d.input_serial)
             apply_input_plan(mut d, mut w, move plan)
@@ -2989,7 +3000,7 @@ fn InputDriver.begin_input_with_meta<Msg: std.Clone>(mut w: ui.Scene<Msg>, ev: u
             let p = route_input_after_prefix(mut d, mut w, ev)
             return (move d, move p)
         }
-        ui.Input.Commit { .. } => {
+        ui.Input.Commit { .. } | ui.Input.Select { .. } => {
             let needs_sync = match focused_input_target(w) {
                 .Some((tgt, _)) => w.eph.input_focused != .Some(tgt)
                 .None => w.eph.input_focused is .Some(_)
@@ -4254,6 +4265,7 @@ fn input_begin<Msg: std.Clone>(mut w: Scene<Msg>, ev: Input, serial: u64) -> Inp
                 (paint_if(moved || field_moved), .Done)
             } else { (ui.engine.FrameKind.Idle, .Done) }
         }
+        ui.Input.Select { .. } => (ui.engine.FrameKind.Idle, .Done)
         ui.Input.Voice { id } => (paint_if(w.eph.voice_to(id)), .Done)
         ui.Input.Resize { width, height } => {
             w.slab.v.vw = ui.nonneg_f32(width)

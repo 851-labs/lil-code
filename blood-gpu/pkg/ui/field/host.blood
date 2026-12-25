@@ -25,7 +25,8 @@ fn field_clipboard(mut f: TextField, host: u64, action: FieldAction) -> FieldAct
 pub fn field_ime_text(host: u64, ev: ui.engine.HostEvent) -> str needs { ui.WindowHost } {
     if host == 0 { return "" }
     provide { Arena } {
-        let out: [u8] = std.slice.new<u8>(1024, 0)
+        let need: u64 = if ev.kind == ui.engine.EV_COMMIT && ev.a > 0 { ev.a.to_u64() } else { ev.mods.to_u64() }
+        let out: [u8] = std.slice.new<u8>(std.num.max<u64>(need, 1024), 0)
         let n = if ev.kind == ui.engine.EV_COMMIT { ui.WindowHost.ime_commit(host, mut out) }
             else if ev.kind == ui.engine.EV_PREEDIT && ev.mods > 0 { ui.WindowHost.ime_preedit(host, mut out) }
             else { 0u64 }

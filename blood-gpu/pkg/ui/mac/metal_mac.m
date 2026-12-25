@@ -5067,6 +5067,14 @@ void ui_metal_use_layer_contents(UiMetal *m) {
     if (m && !m->headless) m->layer_contents = true;
 }
 
+bool ui_metal_uses_layer_contents(const UiMetal *m) { return m && m->layer_contents; }
+
+void ui_metal_trim_layer_contents(UiMetal *m) {
+    if (!m || !m->layer_contents) return;
+    layer_ring_trim(&m->ring);
+    layer_ring_trim(&m->overlay_ring);
+}
+
 bool ui_metal_register_material(
     UiMetal *m, uint32_t slot,
     const char *msl_src, size_t msl_len,
@@ -6628,6 +6636,8 @@ uint64_t ui_metal_render_frame(
             if (m->layer_contents) target_tex = layer_ring_next(&m->ring, m->device, m->layer);
             ui_probe_wait_end(probe_wait);
             if (m->layer_contents ? !target_tex : !drawable) {
+                // The panes have moved already, so what they carry has to follow as soon as a surface is free.
+                if (m->layer_contents) m->immediate_wake_needed = true;
                 if (tracing) trace_finish_drop(m, use_offscreen, sync_transaction, t_tr0, t_sub0, 0uLL, TRACE_PH_DRAWABLE, gn, &tf);
                 return drop_frame(m);
             }

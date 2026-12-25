@@ -901,6 +901,7 @@ pub struct Decl {
     paint_texts: Vec<ui.engine.PaintTextAt> = []
     /// Editors the app draws itself, from `View.text_input`.
     inputs: Vec<ui.engine.TextInputAt> = []
+    text_spots: Vec<ui.engine.TextSpot> = []
     styles: Vec<ui.Style>
     /// Style deduplication index owned by `ui.engine`; private so external callers cannot swap it
     /// out from under `styles` or construct a `Decl` literal outside `ui.engine`.
@@ -1093,6 +1094,7 @@ pub fn Decl.clear(mut d: ui.engine.Decl) {
     d.paints.clear()
     d.paint_texts.clear()
     d.inputs.clear()
+    d.text_spots.clear()
     d.styles.clear()
     d.palette.reset()
     d.canvases.clear()
@@ -1275,6 +1277,9 @@ pub struct Shown {
     field_text: Vec<u8> = []
     field_preedit_node: u32 = ui.NO_NODE
     ime_cursor: ui.ImeCursor = ui.ImeCursor.inactive()
+    /// The focused editor's part of `Decl.text_spots`.
+    spots_from: u32 = 0u32
+    spots_to: u32 = 0u32
     /// Lazy snapshots of `fade_exit` text/button payloads: `0..ghost_texts_from` for live rows,
     /// `ghost_texts_from..` for exiting ghosts (evicted ghost slots set `node = ui.NO_NODE`).
     fade_texts: Vec<ui.engine.FadeText> = []
@@ -1386,6 +1391,8 @@ pub fn Shown.clear(mut s: ui.engine.Shown) {
     s.ghost_bytes_from = 0u32
     s.field_preedit_node = ui.NO_NODE
     s.ime_cursor = ui.ImeCursor.inactive()
+    s.spots_from = 0u32
+    s.spots_to = 0u32
     s.focus_anchor = ui.NO_NODE
     s.focus_visible = false
     s.has_hover_effects = false

@@ -1,14 +1,20 @@
 // Shared per-window IME helpers for the macOS and Linux native UI shells:
-// forward RFC-3629 UTF-8 prefix validation/clamping and a fixed-capacity zero-allocation FIFO
-// queue for committed IME text (paired 1:1 with UI_EV_COMMIT HostEvents).
+// forward RFC-3629 UTF-8 prefix validation/clamping and a FIFO queue of a fixed number of slots
+// for committed IME text (paired 1:1 with UI_EV_COMMIT HostEvents). Dictation, Services and
+// VoiceOver hand over whole texts in one call, so a slot is as large as its text.
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 #ifndef UI_IME_BUF_CAP
-#define UI_IME_BUF_CAP 1024u
+#define UI_IME_BUF_CAP 4096u
+#endif
+// The most that one commit may hold, in bytes.
+#ifndef UI_IME_COMMIT_BYTES
+#define UI_IME_COMMIT_BYTES (4u << 20)
 #endif
 #ifndef UI_IME_COMMIT_MAX
 #define UI_IME_COMMIT_MAX 16u
@@ -79,65 +85,64 @@ static inline uint32_t ui_utf8_scalar_at(const uint8_t *s, size_t len, size_t i)
     return (cp != 0u || s[i] == 0u) ? cp : 0xFFFDu;
 }
 
-// Fixed-capacity FIFO queue of NUL-terminated UTF-8 IME commit payloads (zero-init is empty).
+// FIFO queue of UTF-8 commit payloads (zero-init is empty).
 typedef struct UiImeCommitQueue {
-    char     slots[UI_IME_COMMIT_MAX][UI_IME_BUF_CAP];
+    uint8_t *slots[UI_IME_COMMIT_MAX];
     uint32_t lens[UI_IME_COMMIT_MAX];
     uint32_t head;
     uint32_t tail;
     uint32_t count;
 } UiImeCommitQueue;
 
-// Clamps `buf[0..len]` to a valid RFC-3629 UTF-8 prefix within UI_IME_BUF_CAP - 1 and enqueues it.
+// Clamps `buf[0..len]` to a valid RFC-3629 UTF-8 prefix within UI_IME_COMMIT_BYTES and enqueues a copy.
 // Returns the stored byte length, or 0 if empty, invalid at byte 0, or full (leaving queue intact).
 static inline uint32_t ui_ime_commit_queue_push(UiImeCommitQueue *q, const uint8_t *buf, size_t len) {
     if (!q || !buf || q->count >= UI_IME_COMMIT_MAX) return 0u;
-    size_t n = ui_utf8_clamp(buf, len, UI_IME_BUF_CAP - 1u);
-    if (n == 0u) return 0u;
+    size_t n = ui_utf8_clamp(buf, len, UI_IME_COMMIT_BYTES);
+    uint8_t *copy = n > 0u ? malloc(n) : NULL;
+    if (!copy) return 0u;
+    memcpy(copy, buf, n);
     uint32_t slot = q->tail;
-    memcpy(q->slots[slot], buf, n);
-    q->slots[slot][n] = '\0';
+    q->slots[slot] = copy;
     q->lens[slot] = (uint32_t)n;
     q->tail = (slot + 1u) % UI_IME_COMMIT_MAX;
     q->count++;
     return (uint32_t)n;
 }
 
+static inline void ui_ime_commit_queue_drop(UiImeCommitQueue *q, uint32_t slot) {
+    free(q->slots[slot]);
+    q->slots[slot] = NULL;
+    q->lens[slot] = 0u;
+    q->count--;
+}
+
 // Reverts the most recently pushed commit (e.g. if pushing the paired UI_EV_COMMIT failed).
 static inline void ui_ime_commit_queue_unpush(UiImeCommitQueue *q) {
     if (!q || q->count == 0u) return;
-    uint32_t slot = (q->tail + UI_IME_COMMIT_MAX - 1u) % UI_IME_COMMIT_MAX;
-    q->slots[slot][0] = '\0';
-    q->lens[slot] = 0u;
-    q->tail = slot;
-    q->count--;
+    q->tail = (q->tail + UI_IME_COMMIT_MAX - 1u) % UI_IME_COMMIT_MAX;
+    ui_ime_commit_queue_drop(q, q->tail);
 }
 
-// Returns the valid UTF-8 byte length of the oldest queued commit without popping, or 0 if empty.
+// Returns the byte length of the oldest queued commit without popping, or 0 if empty.
 static inline size_t ui_ime_commit_queue_peek_len(const UiImeCommitQueue *q) {
-    if (!q || q->count == 0u) return 0u;
-    uint32_t slot = q->head % UI_IME_COMMIT_MAX;
-    size_t slen = (size_t)q->lens[slot];
-    if (slen >= UI_IME_BUF_CAP) slen = UI_IME_BUF_CAP - 1u;
-    return ui_utf8_clamp((const uint8_t *)q->slots[slot], slen, slen);
+    return !q || q->count == 0u ? 0u : (size_t)q->lens[q->head];
 }
 
 // Non-destructive pop: copies the oldest queued commit into `out[0..out_cap]` only when `out_cap`
-// fits the entire valid UTF-8 entry. When `out_cap < valid_len`, returns 0 and leaves the queue
-// intact so the caller can retry with a buffer of at least `ev.a` / `peek_len()` bytes.
-// NUL-terminates `out[n]` when `n < out_cap`.
+// fits the entire entry. Otherwise returns 0 and leaves the queue intact so the caller can retry
+// with a buffer of at least `ev.a` / `peek_len()` bytes. NUL-terminates `out[n]` when `n < out_cap`.
 static inline size_t ui_ime_commit_queue_pop(UiImeCommitQueue *q, uint8_t *out, size_t out_cap) {
-    if (!q || !out || out_cap == 0u || q->count == 0u) return 0u;
-    uint32_t slot = q->head % UI_IME_COMMIT_MAX;
-    size_t slen = (size_t)q->lens[slot];
-    if (slen >= UI_IME_BUF_CAP) slen = UI_IME_BUF_CAP - 1u;
-    size_t valid = ui_utf8_clamp((const uint8_t *)q->slots[slot], slen, slen);
-    if (out_cap < valid) return 0u;
-    if (valid > 0u) memcpy(out, q->slots[slot], valid);
-    if (valid < out_cap) out[valid] = 0u;
-    q->slots[slot][0] = '\0';
-    q->lens[slot] = 0u;
+    size_t n = ui_ime_commit_queue_peek_len(q);
+    if (!out || n == 0u || out_cap < n) return 0u;
+    memcpy(out, q->slots[q->head], n);
+    if (n < out_cap) out[n] = 0u;
+    uint32_t slot = q->head;
     q->head = (slot + 1u) % UI_IME_COMMIT_MAX;
-    q->count--;
-    return valid;
+    ui_ime_commit_queue_drop(q, slot);
+    return n;
+}
+
+static inline void ui_ime_commit_queue_clear(UiImeCommitQueue *q) {
+    while (q && q->count > 0u) ui_ime_commit_queue_unpush(q);
 }

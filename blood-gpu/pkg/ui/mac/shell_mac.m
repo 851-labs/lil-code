@@ -149,6 +149,13 @@ typedef struct MacShell {
     // CADisplayLink instance on macOS 14.0+ (typed as id for pre-14 deployment-target safety).
     id                 display_link;
     bool               link_running;
+    // Windows with panes have no drawable to wait for (layer_ring_mac.inc). The frame just shown holds
+    // the next one back until the display link ticks, or until paced_until_ns if it doesn't.
+    bool               paced;
+    uint64_t           paced_until_ns;
+    // The link runs one tick longer than motion does, to end the last hold.
+    bool               link_lingers;
+    bool               trim_waits;
     bool               in_live_resize;
     bool               in_set_frame_size;
     atomic_bool        sync_next_present;
@@ -197,6 +204,9 @@ typedef struct MacShell {
     uint32_t           ime_preedit_sel_start;
     uint32_t           ime_preedit_sel_end;
     UiImeCommitQueue   ime_commits;
+    // Where each letter on screen is in the focused text area, from its caret in ime_cursor.
+    UiTextSpot        *text_spots;
+    uint32_t           text_spot_n;
     bool               ime_handled_key;
     bool               ime_in_key;
     bool               ime_had_preedit;
@@ -938,6 +948,33 @@ static void on_shader_ready(void *ctx) {
     if (!s->headless) post_wakeup_event();
 }
 
+// Milliseconds that events wait for the refresh of the frame just shown, or 0. A drawable does the
+// same in other windows. Without it a trackpad would render frames that no display can show.
+static uint64_t shell_hold_ms(MacShell *s) {
+    if (!s || !s->paced || menu_is_tracking()) return 0uLL;
+    uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    if (now >= s->paced_until_ns) { s->paced = false; return 0uLL; }
+    return (s->paced_until_ns - now) / 1000000uLL + 1uLL;
+}
+
+static uint64_t host_hold_ms(uint64_t host) {
+    BORROW_SHELL(s, host);
+    return shell_hold_ms(s);
+}
+
+// Frees spare surfaces a second after the window comes to rest, so that short pauses don't.
+static void trim_later(MacShell *s) {
+    if (s->trim_waits) return;
+    s->trim_waits = true;
+    uint64_t host = s->handle;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        BORROW_SHELL(t, host);
+        if (!t) return;
+        t->trim_waits = false;
+        if (!t->link_running || t->link_lingers) ui_metal_trim_layer_contents(t->metal);
+    });
+}
+
 static void set_display_link_active(MacShell *s, bool active) {
     if (!s || s->headless || !s->display_link) return;
     if (@available(macOS 14.0, *)) {
@@ -1380,7 +1417,7 @@ static _Thread_local int      tl_test_ime_skip_hits = 0;
 static _Thread_local bool     tl_test_ime_skip_saw_repeat = false;
 #endif
 
-@interface UiMetalView : NSView <NSTextInputClient> {
+@interface UiMetalView : NSView <NSTextInputClient, UiTextGeometry> {
     NSTrackingArea *_trackingArea;
 }
 @property (nonatomic, assign) uint64_t shellHandle;
@@ -1614,8 +1651,10 @@ static uint32_t translate_mods(NSEventModifierFlags flags);
     BORROW_SHELL(s, self.shellHandle);
     if (!s) return;
     NSString *str = plain_string_from_ime(string);
-    uint8_t utf8[UI_IME_BUF_CAP];
-    size_t raw_len = nsstring_to_utf8(str, utf8, UI_IME_BUF_CAP - 1u);
+    size_t room = MIN((size_t)str.length * 3u, (size_t)UI_IME_COMMIT_BYTES);
+    NSMutableData *held = [NSMutableData dataWithLength:room + 1u];
+    uint8_t *utf8 = held.mutableBytes;
+    size_t raw_len = nsstring_to_utf8(str, utf8, room);
     uint64_t ts = shell_now_ns(s);
     uint32_t scalar = first_scalar(str);
     pthread_mutex_lock(&s->mu);
@@ -1632,8 +1671,15 @@ static uint32_t translate_mods(NSEventModifierFlags flags);
         s->ime_preedit[0] = '\0';
     }
     inbox_drop_stale_preedit_locked(s);
-    // Holding a letter for its accents replaces the letter just typed: delete it first.
-    if (!composed && replacementRange.location != NSNotFound && replacementRange.length > 0u && replacementRange.length <= 2u &&
+    // Dictation, spelling and a letter held for its accents replace a range: select it first.
+    if (!composed && replacementRange.location != NSNotFound && replacementRange.location < INT32_MAX && replacementRange.length < INT32_MAX &&
+        s->text_spot_n > 0u) {
+        uint32_t lo = (uint32_t)replacementRange.location, hi = (uint32_t)NSMaxRange(replacementRange);
+        if (lo != s->ime_cursor.sel_start || hi != s->ime_cursor.sel_end) {
+            pushed = inbox_push_locked(s, (HostEvent){ .kind = UI_EV_SELECT, .a = (int32_t)lo, .b = (int32_t)hi, .t_ns = ts }) || pushed;
+        }
+        if (raw_len == 0u && hi > lo) pushed = inbox_push_locked(s, (HostEvent){ .kind = 7u, .a = 127, .t_ns = ts }) || pushed;
+    } else if (!composed && replacementRange.location != NSNotFound && replacementRange.length > 0u && replacementRange.length <= 2u &&
         s->ime_cursor.active && s->ime_cursor.sel_start == s->ime_cursor.sel_end &&
         NSMaxRange(replacementRange) == (NSUInteger)s->ime_cursor.sel_start && inbox_free_locked(s) >= 2u) {
         pushed = inbox_push_locked(s, (HostEvent){ .kind = 7u, .a = 127, .t_ns = ts }) || pushed;
@@ -1693,7 +1739,6 @@ static uint32_t translate_mods(NSEventModifierFlags flags);
 }
 
 - (void)setMarkedText:(id)string selectedRange:(NSRange)selectedRange replacementRange:(NSRange)replacementRange {
-    (void)replacementRange;
     BORROW_SHELL(s, self.shellHandle);
     if (!s) return;
     NSString *str = plain_string_from_ime(string);
@@ -1711,6 +1756,11 @@ static uint32_t translate_mods(NSEventModifierFlags flags);
     }
     uint64_t ts = shell_now_ns(s);
     pthread_mutex_lock(&s->mu);
+    // Composing over text that is there already, as when a word is converted again.
+    if (s->ime_preedit_len == 0u && copy_len > 0u && s->text_spot_n > 0u && replacementRange.location != NSNotFound &&
+        replacementRange.location < INT32_MAX && replacementRange.length > 0u && replacementRange.length < INT32_MAX) {
+        (void)inbox_push_locked(s, (HostEvent){ .kind = UI_EV_SELECT, .a = (int32_t)replacementRange.location, .b = (int32_t)NSMaxRange(replacementRange), .t_ns = ts });
+    }
     if (copy_len > 0u) memcpy(s->ime_preedit, utf8, copy_len);
     s->ime_preedit[copy_len] = '\0';
     s->ime_preedit_len = copy_len;
@@ -1800,7 +1850,15 @@ static uint32_t translate_mods(NSEventModifierFlags flags);
     if (!s || range.location == NSNotFound) return nil;
     ImePreeditSnap snap;
     snapshot_ime_preedit(s, &snap);
-    if (snap.len == 0u) return nil;
+    // Without marked text the document is what the text area shows.
+    if (snap.len == 0u) {
+        NSString *text = s->a11y ? (__bridge NSString *)ui_mac_a11y_focused_text(s->a11y) : nil;
+        NSRange in = NSIntersectionRange(range, NSMakeRange(0, text.length));
+        if (in.length == 0u) return nil;
+        in = [text rangeOfComposedCharacterSequencesForRange:in];
+        if (actualRange) *actualRange = in;
+        return [[NSAttributedString alloc] initWithString:[text substringWithRange:in]];
+    }
     NSUInteger anchor = snap.cursor.active ? (NSUInteger)snap.cursor.sel_start : 0u;
     NSRange inter = NSIntersectionRange(range, NSMakeRange(anchor, utf8_byte_offset_to_utf16(snap.bytes, snap.len, snap.len)));
     if (inter.length == 0u) return nil;
@@ -1825,6 +1883,8 @@ static uint32_t translate_mods(NSEventModifierFlags flags);
     if (actualRange) *actualRange = range;
     BORROW_SHELL(s, self.shellHandle);
     if (!s) return NSZeroRect;
+    NSRect found;
+    if (![self hasMarkedText] && [self screenRect:&found ofText:range lines:1u]) return found;
     pthread_mutex_lock(&s->mu);
     UiImeCursor c = s->ime_cursor;
     float ui_sc = s->ui_scale > 0.0f ? s->ui_scale : 1.0f;
@@ -1839,9 +1899,77 @@ static uint32_t translate_mods(NSEventModifierFlags flags);
     return [self.window convertRectToScreen:wr];
 }
 
+// The letter under a point on the screen.
 - (NSUInteger)characterIndexForPoint:(NSPoint)point {
-    (void)point;
-    return NSNotFound;
+    BORROW_SHELL(s, self.shellHandle);
+    if (!s || !self.window) return NSNotFound;
+    NSPoint at = [self convertPoint:[self.window convertPointFromScreen:point] fromView:nil];
+    pthread_mutex_lock(&s->mu);
+    float sc = s->ui_scale > 0.0f ? s->ui_scale : 1.0f;
+    float x = (float)at.x / sc - s->ime_cursor.x, y = (float)at.y / sc - s->ime_cursor.y;
+    NSUInteger best = NSNotFound;
+    float off = FLT_MAX;
+    for (uint32_t i = 0u; i < s->text_spot_n; i++) {
+        UiTextSpot p = s->text_spots[i];
+        if (y < p.y || y >= p.y + s->ime_cursor.h || x < p.x) continue;
+        if (x - p.x < off) { off = x - p.x; best = p.at; }
+    }
+    pthread_mutex_unlock(&s->mu);
+    return best;
+}
+
+// The rectangle on the screen around the letters of `range` on their first `most` lines. Fails when
+// none of them is in sight.
+- (BOOL)screenRect:(NSRect *)out ofText:(NSRange)range lines:(uint32_t)most {
+    BORROW_SHELL(s, self.shellHandle);
+    if (!s || range.location == NSNotFound) return NO;
+    pthread_mutex_lock(&s->mu);
+    UiImeCursor c = s->ime_cursor;
+    float sc = s->ui_scale > 0.0f ? s->ui_scale : 1.0f;
+    float x0 = 0, x1 = 0, y0 = 0, y1 = 0;
+    uint32_t lines = 0u;
+    for (uint32_t i = 0u; i < s->text_spot_n; i++) {
+        UiTextSpot p = s->text_spots[i];
+        if (p.at < range.location || p.at > NSMaxRange(range)) continue;
+        // The start of the next line is not a part of what ends on this one.
+        if (lines > 0u && p.y != y1) {
+            if (p.at == NSMaxRange(range) || lines == most) break;
+            lines++;
+        }
+        if (lines == 0u) { x0 = x1 = p.x; y0 = p.y; lines = 1u; }
+        x0 = fminf(x0, p.x);
+        x1 = fmaxf(x1, p.x);
+        y1 = p.y;
+    }
+    pthread_mutex_unlock(&s->mu);
+    if (lines == 0u || c.active == 0u) return NO;
+    NSRect r = NSMakeRect((c.x + x0) * sc, (c.y + y0) * sc, fmaxf(x1 - x0, 1.0f) * sc, (y1 - y0 + c.h) * sc);
+    *out = self.window ? [self.window convertRectToScreen:[self convertRect:r toView:nil]] : r;
+    return YES;
+}
+
+- (NSRange)visibleText {
+    BORROW_SHELL(s, self.shellHandle);
+    if (!s) return NSMakeRange(NSNotFound, 0);
+    pthread_mutex_lock(&s->mu);
+    uint32_t n = s->text_spot_n, lo = n ? s->text_spots[0].at : 0u, hi = n ? s->text_spots[n - 1u].at : 0u;
+    pthread_mutex_unlock(&s->mu);
+    return n ? NSMakeRange(lo, hi - lo) : NSMakeRange(NSNotFound, 0);
+}
+
+- (void)selectText:(NSRange)range {
+    BORROW_SHELL(s, self.shellHandle);
+    if (!s || range.location >= INT32_MAX || range.length >= INT32_MAX) return;
+    inbox_push(s, (HostEvent){ .kind = UI_EV_SELECT, .a = (int32_t)range.location, .b = (int32_t)NSMaxRange(range), .t_ns = shell_now_ns(s) });
+    if (!s->headless) post_wakeup_event();
+}
+
+- (void)replaceText:(NSRange)range with:(NSString *)text {
+    [self selectText:range];
+    if (text.length > 0u) { [self insertText:text replacementRange:NSMakeRange(NSNotFound, 0)]; return; }
+    BORROW_SHELL(s, self.shellHandle);
+    if (!s || range.length == 0u) return;
+    inbox_push(s, (HostEvent){ .kind = 7u, .a = 127, .t_ns = shell_now_ns(s) });
 }
 @end
 
@@ -2047,6 +2175,17 @@ static void notify_fullscreen_transition_failed(uint64_t handle, NSWindow *windo
 - (void)onDisplayLink:(id)link {
     BORROW_SHELL(s, self.shellHandle);
     if (!s || !s->link_running) return;
+    s->paced = false;
+    if (s->link_lingers) {
+        pthread_mutex_lock(&s->mu);
+        bool waiting = s->inbox_head != s->inbox_tail;
+        pthread_mutex_unlock(&s->mu);
+        if (waiting) { post_wakeup_event(); return; }
+        s->link_lingers = false;
+        set_display_link_active(s, false);
+        trim_later(s);
+        return;
+    }
     double target_s = 0.0;
     if (@available(macOS 14.0, *)) {
         CADisplayLink *dl = (CADisplayLink *)link;
@@ -2949,11 +3088,14 @@ static uint64_t blood_ui_poll_impl(
 
     run_host_errands();
     // Runs on a stack of its own, so that an open menu can hand the time back (menu_mac.inc).
-    run_appkit_pump(has_pending ? 0uLL : wait_ms, ^{ @autoreleasepool {
+    uint64_t pump_ms = has_pending ? host_hold_ms(host) : wait_ms;
+    bool held;
+    do {
+    run_appkit_pump(pump_ms, ^{ @autoreleasepool {
         run_popup();
-        NSDate *until = (has_pending || wait_ms == 0uLL)
+        NSDate *until = pump_ms == 0uLL
             ? [NSDate distantPast]
-            : [NSDate dateWithTimeIntervalSinceNow:(double)wait_ms / 1000.0];
+            : [NSDate dateWithTimeIntervalSinceNow:(double)pump_ms / 1000.0];
 
         NSEvent *e = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:until inMode:NSDefaultRunLoopMode dequeue:YES];
         while (e) {
@@ -3261,6 +3403,9 @@ static uint64_t blood_ui_poll_impl(
         }
         [NSApp updateWindows];
     } });
+    pump_ms = any_live_inbox_pending() ? host_hold_ms(host) : 0uLL;
+    held = pump_ms > 0uLL;
+    } while (held);
 
     tl_live_poll = prev_scope;
 
@@ -3429,7 +3574,17 @@ uint64_t blood_ui_present_frame(
     bool on_main = [NSThread isMainThread];
     bool caller_sync_tx = ((flags & UI_PRESENT_SYNC_TX) != 0) && on_main;
 
-    if (!offscreen_only) set_display_link_active(s, any_active);
+    bool pace = !offscreen_only && on_main && !s->headless && ui_metal_uses_layer_contents(s->metal)
+        && !s->in_live_resize && !tl_live_poll.in_callback;
+    if (pace) {
+        NSInteger hz = s->window.screen.maximumFramesPerSecond;
+        s->paced = s->display_link != nil;
+        s->paced_until_ns = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) + 2000000000uLL / (uint64_t)(hz > 0 ? hz : 60);
+    }
+    if (!offscreen_only) {
+        s->link_lingers = pace && !any_active;
+        set_display_link_active(s, any_active || s->link_lingers);
+    }
 
     uint32_t qn = (uint32_t)(quad_count < UINT32_MAX ? quad_count : UINT32_MAX);
     uint32_t tn = (uint32_t)(tri_count < UINT32_MAX ? tri_count : UINT32_MAX);
@@ -4427,12 +4582,25 @@ uint64_t blood_ui_ime_preedit(uint64_t host, uint8_t *out, uint64_t out_cap) {
 uint64_t blood_ui_ime_commit(uint64_t host, uint8_t *out, uint64_t out_cap) {
     BORROW_SHELL(s, host);
     if (!s || !out || out_cap == 0u) return 0u;
-    size_t cap = out_cap > (uint64_t)UI_IME_BUF_CAP ? (size_t)UI_IME_BUF_CAP : (size_t)out_cap;
-    uint64_t n = 0u;
     pthread_mutex_lock(&s->mu);
-    n = (uint64_t)ui_ime_commit_queue_pop(&s->ime_commits, out, cap);
+    uint64_t n = (uint64_t)ui_ime_commit_queue_pop(&s->ime_commits, out, (size_t)out_cap);
     pthread_mutex_unlock(&s->mu);
     return n;
+}
+
+// Takes a copy of where the letters of the focused text area are. None means no area has the keyboard.
+uint64_t blood_ui_set_text_spots(uint64_t host, const UiTextSpot *spots, uint64_t count) {
+    BORROW_SHELL(s, host);
+    if (!s || count > UINT32_MAX / sizeof(UiTextSpot)) return 0u;
+    pthread_mutex_lock(&s->mu);
+    UiTextSpot *grown = count > 0u ? realloc(s->text_spots, (size_t)count * sizeof(UiTextSpot)) : NULL;
+    if (grown) {
+        memcpy(grown, spots, (size_t)count * sizeof(UiTextSpot));
+        s->text_spots = grown;
+    }
+    s->text_spot_n = grown ? (uint32_t)count : 0u;
+    pthread_mutex_unlock(&s->mu);
+    return 1u;
 }
 
 #define UI_FD_WATCH_CAP 256u
@@ -4886,6 +5054,8 @@ static void finish_close_shell(MacShell *s) {
     free(s->overlay_hits_heap);
     s->overlay_hits_heap = NULL;
     s->overlay_hits_len = 0u;
+    ui_ime_commit_queue_clear(&s->ime_commits);
+    free(s->text_spots);
     pthread_cond_destroy(&s->cv);
     pthread_mutex_destroy(&s->mu);
     pthread_mutex_destroy(&s->a11y_mu);
@@ -4969,7 +5139,8 @@ uint64_t blood_ui_adopt(uint64_t host) {
     s->ime_preedit_sel_start = 0u;
     s->ime_preedit_sel_end = 0u;
     s->ime_preedit[0] = '\0';
-    s->ime_commits = (UiImeCommitQueue){ 0 };
+    ui_ime_commit_queue_clear(&s->ime_commits);
+    s->text_spot_n = 0u;
     s->ime_handled_key = false;
     s->ime_in_key = false;
     s->ime_had_preedit = false;

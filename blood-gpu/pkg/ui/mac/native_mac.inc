@@ -17,8 +17,11 @@ _Static_assert(sizeof(NativePane) == 48, "NativePane matches ui.engine.PaneInst"
 
 // Glass closer than this flows together inside one group, in points.
 static const CGFloat UI_GLASS_MERGE = 20.0;
-// Glass kept hidden for the next panel, so one that opens again costs no new view.
+// Glass kept hidden for the next panel, so one that opens again costs no new view. Glass that was
+// in a group is never kept: NSGlassEffectContainerView traps in its layout when a view that it once
+// held is used outside it.
 enum { UI_GLASS_SPARES = 4 };
+static uint32_t pane_group_of(uint32_t slot) { return (slot >> 16) & 0xFFu; }
 
 @interface UiNativePane : NSView
 @property uint32_t slot;
@@ -207,7 +210,7 @@ uint64_t blood_ui_place_panes(uint64_t host, const NativePane *panes, uint64_t c
             UiNativePane *pane = h.panes[@(p->slot)];
             if (!pane) {
                 bool native = false;
-                if (side == 1 && h.spares.count > 0) {
+                if (side == 1 && pane_group_of(p->slot) == 0u && h.spares.count > 0) {
                     pane = h.spares.lastObject;
                     [h.spares removeLastObject];
                 } else {
@@ -217,7 +220,7 @@ uint64_t blood_ui_place_panes(uint64_t host, const NativePane *panes, uint64_t c
                 pane.slot = p->slot;
                 if (native) set_glass_kvc_safe(pane.material, @(kind == UI_PANE_GLASS_CLEAR ? 1 : 0), @"style", @"setStyle:");
                 h.panes[@(p->slot)] = pane;
-                NSView *parent = side == 1 ? pane_group(h, (p->slot >> 16) & 0xFFu, native) : h;
+                NSView *parent = side == 1 ? pane_group(h, pane_group_of(p->slot), native) : h;
                 if (pane.superview != parent) [parent addSubview:pane];
             }
             pane.seen = true;
@@ -238,7 +241,7 @@ uint64_t blood_ui_place_panes(uint64_t host, const NativePane *panes, uint64_t c
             for (UiNativePane *p in h.panes.allValues) {
                 if (p.seen) continue;
                 [h.panes removeObjectForKey:@(p.slot)];
-                if (side == 1 && h.spares.count < UI_GLASS_SPARES) {
+                if (side == 1 && pane_group_of(p.slot) == 0u && h.spares.count < UI_GLASS_SPARES) {
                     p.hidden = YES;
                     [h.spares addObject:p];
                 } else {

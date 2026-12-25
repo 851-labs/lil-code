@@ -67,6 +67,9 @@
 // macOS applicationShouldHandleReopen:hasVisibleWindows:; mods bit 0 and a are 1 when visible
 // windows exist, 0 otherwise. Matches ui.EV_REOPEN in pkg/ui/host/abi.blood.
 #define UI_EV_REOPEN      19u
+// Selects a and up to b, in UTF-16 units, in the text area that has the keyboard: what an input
+// method or a screen reader asks for before it types over a range.
+#define UI_EV_SELECT      20u
 // UI_EV_COMMIT mods bit: set when active marked/preedit text preceded the commit.
 // UI_MOD_REPEAT (16u, disjoint from UI_COMMIT_COMPOSED) is set instead when an uncomposed
 // commit came from OS key auto-repeat; the two flags are never combined.
@@ -137,6 +140,7 @@
 #define UI_A11Y_ROLE_PROGRESS    18u
 #define UI_A11Y_ROLE_DISCLOSURE  19u
 #define UI_A11Y_ROLE_TEXT_AREA   20u
+#define UI_A11Y_ROLE_SPLITTER    21u
 // UiA11yNode.flags bits matching pkg/ui/a11y.blood's CHECKED/EXPANDED/SELECTED/DISABLED/SELECTABLE/READ_ONLY.
 #define UI_A11Y_FLAG_CHECKED  1u
 #define UI_A11Y_FLAG_EXPANDED 2u
@@ -150,7 +154,7 @@
 
 // Per-window UTF-8 IME preedit/commit staging buffer capacity in bytes (matches pkg/ui/ui_ime.h).
 #ifndef UI_IME_BUF_CAP
-#define UI_IME_BUF_CAP        1024u
+#define UI_IME_BUF_CAP        4096u
 #endif
 
 // Modifier bits blood_ui_register_hotkey and HostEvent.mods share (bits 0..3).

@@ -38,7 +38,7 @@ static bool layer_ring_make(UiLayerRing *r, uint32_t i, id<MTLDevice> device, MT
 }
 
 // A texture the window server has finished with, as large as `host` draws. Older ones come first and
-// a new one is made only when all are busy, so a window at rest settles on two or three.
+// a new one is made only when all are busy.
 static id<MTLTexture> layer_ring_next(UiLayerRing *r, id<MTLDevice> device, CAMetalLayer *host) {
     NSInteger w = (NSInteger)host.drawableSize.width, h = (NSInteger)host.drawableSize.height;
     if (w < 1 || h < 1) return nil;
@@ -56,6 +56,19 @@ static id<MTLTexture> layer_ring_next(UiLayerRing *r, id<MTLDevice> device, CAMe
     }
     r->ix = pick;
     return r->tex[pick];
+}
+
+// Keeps the shown surface and the one after it. The others hold a window's worth of pixels each, and
+// a window at rest has no use for them.
+static void layer_ring_trim(UiLayerRing *r) {
+    bool spare = false;
+    for (uint32_t k = 1; k < UI_LAYER_RING_CAP; k++) {
+        uint32_t i = (r->ix + k) % UI_LAYER_RING_CAP;
+        if (!r->surf[i] || r->surf[i].inUse) continue;
+        if (!spare) { spare = true; continue; }
+        r->surf[i] = nil;
+        r->tex[i] = nil;
+    }
 }
 
 // Shows the texture that layer_ring_next returned. The change waits in the open transaction.

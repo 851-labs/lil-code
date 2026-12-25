@@ -1732,6 +1732,8 @@ pub enum InputKind {
     Composing { text: str, caret: u64, from: u64 }
     /// Command-V on a node that declared `View.text_input`, with the clipboard's text.
     Paste { text: str }
+    /// The system asks a node that declared `View.text_input` to select `lo..hi`, in UTF-16 units.
+    Select { lo: u32, hi: u32 }
     /// This node gained keyboard focus.
     Focus
     /// This node lost keyboard focus.

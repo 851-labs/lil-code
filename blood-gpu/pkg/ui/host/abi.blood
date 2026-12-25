@@ -512,6 +512,8 @@ pub extern service WindowHost {
     fn a11y_update(host: u64, nodes: [ui.engine.A11yNode], removed: [u64], text_bytes: [u8], focus_id: u64, focus_changed: u64) -> u64 = "blood_ui_a11y_update"
     fn a11y_announce(host: u64, text: [u8], polite: u64) -> u64 = "blood_ui_a11y_announce"
     fn set_ime_cursor(host: u64, cursor: [ui.ImeCursor]) -> u64 = "blood_ui_set_ime_cursor"
+    /// Where each letter of the focused text area is, from its caret (macOS).
+    fn set_text_spots(host: u64, spots: [ui.engine.TextSpot]) -> u64 = "blood_ui_set_text_spots"
     fn ime_preedit(host: u64, mut out: [u8]) -> u64 = "blood_ui_ime_preedit"
     fn ime_commit(host: u64, mut out: [u8]) -> u64 = "blood_ui_ime_commit"
 
@@ -559,7 +561,7 @@ priv fn host_abi_c_protos() -> str {
 }
 
 /// `ui_host_abi_gen.h`: the C declarations for `DisplayMetrics`, `A11yNode`, `ImeCursor`, and
-/// the 59 `WindowHost` `blood_ui_*` prototypes, derived from Blood via `@derive(abi.C)`.
+/// the `WindowHost` `blood_ui_*` prototypes, derived from Blood via `@derive(abi.C)`.
 /// `window_host_tests.blood` verifies the checked-in header matches this output byte-for-byte.
 pub fn host_abi_c_header() -> str {
     let dm: Option<ui.DisplayMetrics> = .None
