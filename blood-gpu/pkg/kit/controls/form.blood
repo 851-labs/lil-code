@@ -26,7 +26,7 @@ pub fn form_group<Msg>(mut v: ui.View<Msg>, key: str, title: str, note: str, w: 
         v.text_box("title", title, .Fill, .Fixed(FORM_TITLE), v.style(ui.Style { font: ui.Font.sized(BODY, ui.FACE_SEMIBOLD), color: .Some(p.label), pad: ui.Insets { left: FORM_INSET, top: 0.0, right: FORM_INSET, bottom: FORM_TITLE - 16.0 } }))
         v.describe_role(.Heading)
     }
-    let rows = v.open_col("rows", ui.Box { h: .Hug, style: v.style(ui.Style { radius: 12.0, squircle: true, bg: .Some(p.ink(0.031)) }) })
+    let rows = v.open_col("rows", ui.Box { h: .Hug, style: v.style(group_box(p)) })
     body(mut v)
     v.end(move rows)
     if note != "" { v.text_box("note", note, .Fill, .Hug, v.style(ui.Style { font: ui.Font.sized(FORM_NOTE, ui.FACE_REGULAR), color: .Some(p.secondary), pad: ui.Insets { left: FORM_INSET, top: 8.0, right: FORM_INSET, bottom: 1.0 } })) }

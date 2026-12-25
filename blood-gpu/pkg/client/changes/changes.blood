@@ -116,7 +116,7 @@ pub fn State.draw_with(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h:
         let font = ui.Font.sized(14.0, ui.FACE_REGULAR)
         let words = if s.notice.is_empty() { EMPTY.clone() } else { s.notice.clone() }
         let wide = std.f32.min(std.f32.ceil(v.measure_text(words, font)) + 2.0, w - 28.0)
-        put(mut v, "empty", (w - wide) / 2.0, h / 2.0 - 12.5, wide, 18.0) { mut v => text(mut v, words, words, font, p.secondary, s.tips, s.notice) }
+        kit.place(mut v, "empty", ui.Rect.new((w - wide) / 2.0, h / 2.0 - 12.5, wide, 18.0)) { mut v => text(mut v, words, words, font, p.secondary, s.tips, s.notice) }
     }
     let font = ui.Font.sized(14.0, ui.FACE_SEMIBOLD)
     let words = if s.files.is_empty() || s.notice.is_empty() { "Changes" } else { s.notice.clone() }
@@ -129,12 +129,6 @@ pub fn State.draw_with(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h:
     v.end(move pane)
 }
 
-@inline
-priv fn put(mut v: ui.View<Msg>, key: str, x: f32, y: f32, w: f32, h: f32, body: |mut ui.View<Msg>| -> ()) {
-    let g = v.open_stack(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } })
-    v.stack("in", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v => body(mut v) }
-    v.end(move g)
-}
 /// `words` are what a screen reader says when `shown` had to be cut, and `tip` is what the pointer shows.
 priv fn text(mut v: ui.View<Msg>, shown: str, words: str, font: ui.Font, ink: ui.Color, tips: kit.Tips, tip: str) {
     v.text_box("text", shown, .Fill, .Fill, v.style(ui.Style { font, color: .Some(ink) }))
@@ -152,17 +146,17 @@ priv fn State.draw_files(s: State, now: u64, p: kit.Palette, mut v: ui.View<Msg>
     let rows: f32 = 8.0
     for item in s.list.items() { rows += item.height }
     let top = BAR + 4.0 + std.f32.min(rows, std.f32.max(50.0, h * 0.35))
-    put(mut v, "files", 1.0, 0.0, w - 1.0, top) { mut v =>
+    kit.place(mut v, "files", ui.Rect.new(1.0, 0.0, w - 1.0, top)) { mut v =>
         v.scope("list", |move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut v => s.list.draw(p, mut v, w - 1.0, top) }
         kit.scroll.over_pane(mut v, "edge", BAR, s.list.above(v.now_ns), p, true)
         for (id, words) in s.list.tips(v.now_ns) { kit.tip_for(mut v, id, s.tips, words) { move m => .Tip(move m) } }
     }
-    put(mut v, "rule", 0.0, top, w, 1.0) { mut v => v.rect("line", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(p.separator) }) }) }
+    kit.place(mut v, "rule", ui.Rect.new(0.0, top, w, 1.0)) { mut v => v.rect("line", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(p.separator) }) }) }
     let f = s.files[now]
     let font = ui.Font.sized(13.0, ui.FACE_MEDIUM)
-    put(mut v, "name", 18.0, top + 14.5, w - 36.0, 17.0) { mut v => text(mut v, kit.transcript.shorten_middle(mut v, f.path, font, w - 38.0), f.path, font, p.label, s.tips, f.path) }
+    kit.place(mut v, "name", ui.Rect.new(18.0, top + 14.5, w - 36.0, 17.0)) { mut v => text(mut v, kit.transcript.shorten_middle(mut v, f.path, font, w - 38.0), f.path, font, p.label, s.tips, f.path) }
     let tall = std.f32.max(0.0, h - top - NAME_H - 18.0)
-    put(mut v, "patch", 0.0, top + NAME_H - 0.5, w, tall) { mut v =>
+    kit.place(mut v, "patch", ui.Rect.new(0.0, top + NAME_H - 0.5, w, tall)) { mut v =>
         v.scope("text", |move m: kit.transcript.Msg| -> Msg { .Patch(move m) }) { mut v => s.patch.draw(p, mut v, w, tall) }
     }
     v.describe_name("File patch")

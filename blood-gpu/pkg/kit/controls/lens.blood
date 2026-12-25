@@ -30,7 +30,7 @@ fn lens<Msg>(mut v: ui.View<Msg>, w: f32, h: f32, r: ui.Rect, shown: f32, p: Pal
     v.end(move back)
     v.end(move drop)
     v.end(move hold)
-    at(mut v, "rim", ui.Rect.new(x, y, r.w, r.h), ui.Style {}) { mut v => lens_rim(mut v, ui.Rect.new(0.0, 0.0, r.w, r.h), p) }
+    ornament(mut v, "rim", ui.Rect.new(x, y, r.w, r.h), ui.Style {}) { mut v => lens_rim(mut v, ui.Rect.new(0.0, 0.0, r.w, r.h), p) }
     v.end(move field)
     v.end(move room)
 }

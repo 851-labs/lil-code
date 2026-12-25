@@ -27,7 +27,7 @@ pub fn toolbar_picker<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str,
             v.describe_role(.PopUp)
             v.describe(0u8, value)
             if use.enabled { v.opens_menu(.PopUp, move asks) }
-            at(mut v, "chevrons", ui.Rect.new(wide - 22.0, h / 2.0 - 7.0, 10.0, 14.0), ui.Style {}) { mut v =>
+            ornament(mut v, "chevrons", ui.Rect.new(wide - 22.0, h / 2.0 - 7.0, 10.0, 14.0), ui.Style {}) { mut v =>
                 v.canvas("mark", ui.Size { w: 10.0, h: 14.0 }) { mut c, _ => paint_chevrons(mut c, 1.0, ink) }
             }
         }

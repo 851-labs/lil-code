@@ -36,20 +36,6 @@ priv fn along(t: f32, a: f32, b: f32) -> f32 { 3.0 * (1.0 - t) * t * ((1.0 - t) 
 /// The scope that draws the conversation.
 pub fn slot_id(window: ui.Id) -> ui.Id { window.child("panes").child("main").child("slot") }
 
-/// Puts `body` at `r` in the open stack.
-@inline
-fn put<M>(mut v: ui.View<M>, key: str, r: ui.Rect, st: ui.Style, body: |mut ui.View<M>| -> ()) {
-    let hold = v.open_stack(key, ui.Box { h: .Fill, pad: ui.Insets { left: std.num.max<f32>(r.x, 0.0), top: std.num.max<f32>(r.y, 0.0) } })
-    let own = v.open_stack("at", ui.Box { w: .Fixed(std.num.max<f32>(r.w, 0.0)), h: .Fixed(std.num.max<f32>(r.h, 0.0)), style: v.style(st) })
-    body(mut v)
-    v.end(move own)
-    v.end(move hold)
-}
-fn label<M>(key: str, text: str, x: f32, y: f32, w: f32, font: ui.Font, color: ui.Color, mut v: ui.View<M>) {
-    if w < 1.0 { return }
-    put(mut v, key, ui.Rect.new(x, y, w, std.f32.ceil(font.size_pt * 1.25)), ui.Style {}) { mut v => v.text_box("t", text, .Fill, .Fill, v.style(ui.Style { color: .Some(color), font })) }
-}
-
 /// How far a way that began at `start` is, from 0 to 1.
 fn way(start: Option<u64>, long: f32, p: kit.Palette, mut v: ui.View<Msg>) -> f32 {
     let .Some(from) = start else { return 1.0 }
@@ -141,13 +127,13 @@ priv fn Window.conversation(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<
         let wide = std.f32.ceil(v.measure_text(words, font))
         // The question stays where the composer goes, and fades in there.
         let y = (a.h - a.tall) / 2.0 + 17.0
-        put(mut v, "heading", ui.Rect.new((a.main - wide) / 2.0, y - 71.0, wide + 4.0, 36.0), ui.Style { opacity: a.fade }) { mut v => v.text_box("t", words, .Fill, .Fill, v.style(ui.Style { color: .Some(p.label), font })) }
-        put(mut v, "context", ui.Rect.new(a.x, a.y + a.tall + 7.0, a.column, client.composer.BAR), ui.Style {}) { mut v =>
+        kit.place_styled(mut v, "heading", ui.Rect.new((a.main - wide) / 2.0, y - 71.0, wide + 4.0, 36.0), ui.Style { opacity: a.fade }) { mut v => v.text_box("t", words, .Fill, .Fill, v.style(ui.Style { color: .Some(p.label), font })) }
+        kit.place(mut v, "context", ui.Rect.new(a.x, a.y + a.tall + 7.0, a.column, client.composer.BAR)) { mut v =>
             v.scope("live", |move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut v => s.composer.draw_context(app, p, a.column, mut v) }
         }
     }
     let risen = rise(way(s.arrived, RISE_NS, p, mut v))
-    put(mut v, "composer", ui.Rect.new(a.x, a.y + 8.0 * (1.0 - risen), a.column, a.tall), ui.Style { opacity: 0.65 + 0.35 * risen }) { mut v =>
+    kit.place_styled(mut v, "composer", ui.Rect.new(a.x, a.y + 8.0 * (1.0 - risen), a.column, a.tall), ui.Style { opacity: 0.65 + 0.35 * risen }) { mut v =>
         // What the panel doesn't use must not reach the conversation behind it.
         v.on_input(|move e| -> ui.Reply<Msg> { match e.kind { .Down { .. } | .Wheel { .. } => .Take, _ => .Pass } })
         v.scope("live", |move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut v => let _ = s.composer.draw(app, p, s.glass, a.column, mut v, .Some(a.tall)) }

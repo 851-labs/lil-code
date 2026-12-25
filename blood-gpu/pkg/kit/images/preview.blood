@@ -14,7 +14,7 @@ pub fn preview_size(window: ui.Size) -> ui.Size {
 pub fn preview<Msg>(mut v: ui.View<Msg>, i: Image, size: ui.Size, p: kit.Palette, move done: Msg) {
     let room = ui.Size { w: size.w - EDGE * 2.0, h: size.h - HEAD - EDGE }
     v.stack("preview", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h) }) { mut v =>
-        kit.at(mut v, "name", ui.Rect.new(EDGE, 17.0, size.w - 120.0, 20.0), ui.Style {}) { mut v =>
+        kit.ornament(mut v, "name", ui.Rect.new(EDGE, 17.0, size.w - 120.0, 20.0), ui.Style {}) { mut v =>
             v.text("name", i.name, v.style(ui.Style { color: .Some(p.label), font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD) }))
         }
         v.row("done place", ui.Box { justify: .End, pad: ui.Insets { left: 0.0, top: 12.0, right: 14.0, bottom: 0.0 } }) { mut v =>

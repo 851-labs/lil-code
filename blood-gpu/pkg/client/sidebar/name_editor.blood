@@ -112,20 +112,20 @@ priv fn NameEditor.panel(e: NameEditor, app: model.App, p: kit.Palette, w: f32, 
     let ready = e.accepts(app) is .Some(_)
     let hint = e.hint(app)
     let g = v.open_stack("panel", ui.Box { h: .Fill })
-    words("heading", e.title, 14.0, 10.0, w - 28.0, ui.Font.sized(13.0, ui.FACE_SEMIBOLD), p.label, mut v)
+    kit.place_text(mut v, "heading", e.title, ui.Rect.new(14.0, 10.5, w - 28.0, 16.0), kit.Text.Body.weight(ui.FACE_SEMIBOLD), p.label)
     let edge = ui.Style { radius: 6.0, bg: .Some(p.content), border_w: 0.5, border: .Some(p.ink(0.2)) }
-    put(mut v, "name field", ui.Rect.new(14.0, 33.0, w - 28.0, 27.0), edge) { mut v =>
+    kit.place_styled(mut v, "name field", ui.Rect.new(14.0, 33.0, w - 28.0, 27.0), edge) { mut v =>
         let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), color: .Some(if e.field.value.is_empty() { p.placeholder } else { p.label }), caret_ink: .Some(p.accent), font: ui.Font.sized(13.0, ui.FACE_REGULAR), pad: ui.Insets { left: 7.0, top: 5.5, right: 7.0, bottom: 5.5 } })
         v.text_field("field", e.label, e.field, ui.FieldSpec { h: .Fill, style: st }, |move c| -> Msg { .Name(.Edit(move c)) })
         if !e.ready { v.tell(.Name(.At { field: v.scope_id().child("field"), listed })) }
         v.on_key(.Enter, ui.Mods {}, .Name(.Commit))
         v.on_key(.Escape, ui.Mods {}, .Name(.Cancel))
     }
-    words("hint", hint, 14.0, 63.0, w - 28.0, ui.Font.sized(11.0, ui.FACE_REGULAR), p.secondary, mut v)
+    kit.place_text(mut v, "hint", hint, ui.Rect.new(14.0, 63.5, w - 28.0, 13.0), kit.Text.Subheadline.font(), p.secondary)
     let label = if e.current.is_empty() { "Create" } else { "Rename" }
     let b = kit.Button { role: .Primary, size: .Large, min_w: 72.0, use: kit.Use { enabled: ready } }
     let bw = kit.button_width(mut v, label, b)
-    put(mut v, "submit", ui.Rect.new(w - 14.0 - bw, 84.0, bw, 28.0), ui.Style {}) { mut v => kit.button(mut v, "press", label, b, p, .Name(.Commit)) }
-    put(mut v, "cancel", ui.Rect.new(w - 14.0 - bw - 75.0, 84.0, 68.0, 28.0), ui.Style {}) { mut v => kit.button(mut v, "press", "Cancel", kit.Button { role: .Ghost, size: .Large }, p, .Name(.Cancel)) }
+    kit.place(mut v, "submit", ui.Rect.new(w - 14.0 - bw, 84.0, bw, 28.0)) { mut v => kit.button(mut v, "press", label, b, p, .Name(.Commit)) }
+    kit.place(mut v, "cancel", ui.Rect.new(w - 14.0 - bw - 75.0, 84.0, 68.0, 28.0)) { mut v => kit.button(mut v, "press", "Cancel", kit.Button { role: .Ghost, size: .Large }, p, .Name(.Cancel)) }
     v.end(move g)
 }

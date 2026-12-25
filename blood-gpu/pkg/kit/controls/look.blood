@@ -113,16 +113,13 @@ const REST: str = "rest"
 /// How far a pointer can slip and still click.
 const SLOP: f32 = 6.0
 
-/// Ornaments that move with their control's own springs.
+/// Something drawn on a control at `r`, such as a thumb. VoiceOver doesn't hear of it.
 @inline
-fn at<Msg>(mut v: ui.View<Msg>, key: str, r: ui.Rect, st: ui.Style, body: |mut ui.View<Msg>| -> ()) {
-    let hold = v.style(ui.Style { pad: ui.Insets { left: std.num.max<f32>(r.x, 0.0), top: std.num.max<f32>(r.y, 0.0), right: 0.0, bottom: 0.0 } })
-    let outer = v.open_col(key, ui.Box { h: .Fill, style: hold })
-    v.decorative()
-    let inner = v.open_stack("at", ui.Box { w: .Fixed(r.w), h: .Fixed(r.h), style: v.style(st) })
+fn ornament<Msg>(mut v: ui.View<Msg>, key: str, r: ui.Rect, st: ui.Style, body: |mut ui.View<Msg>| -> ()) {
+    let g = open_place(mut v, key, r, v.style(st))
     body(mut v)
-    v.end(move inner)
-    v.end(move outer)
+    close_place(mut v, move g)
+    v.decorative()
 }
 
 /// Two strokes that meet at `tip`. A clear ink would show twice where they overlap, so the second
@@ -137,6 +134,6 @@ fn elbow(mut c: ui.canvas.Ctx, a: ui.canvas.Pt, tip: ui.canvas.Pt, b: ui.canvas.
 /// A white capsule with the two soft shadows of a macOS thumb.
 fn knob<Msg>(mut v: ui.View<Msg>, r: ui.Rect, enabled: bool, p: Palette) {
     let s: f32 = if enabled { 1.0 } else { 0.4 }
-    at(mut v, "glow", r, ui.Style { corners: .Capsule, bg: .Some(white(1.0)), shadow_blur: 9.0, shadow_dy: 2.0, shadow_alpha: 0.14 * s }) { mut v => }
-    at(mut v, "knob", r, ui.Style { corners: .Capsule, bg: .Some(white(1.0)), shadow_blur: 1.5, shadow_dy: 0.5, shadow_alpha: 0.12 * s }) { mut v => }
+    ornament(mut v, "glow", r, ui.Style { corners: .Capsule, bg: .Some(white(1.0)), shadow_blur: 9.0, shadow_dy: 2.0, shadow_alpha: 0.14 * s }) { mut v => }
+    ornament(mut v, "knob", r, ui.Style { corners: .Capsule, bg: .Some(white(1.0)), shadow_blur: 1.5, shadow_dy: 0.5, shadow_alpha: 0.12 * s }) { mut v => }
 }

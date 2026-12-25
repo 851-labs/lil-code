@@ -198,6 +198,8 @@ pub const COLUMN_WIDTH: f32 = 736.0
 
 pub const RADIUS_CONTROL: f32 = 6.0
 pub const RADIUS_ROW: f32 = 8.0
+/// The panel around a group of rows.
+pub const RADIUS_GROUP: f32 = 12.0
 pub const RADIUS_PANEL: f32 = 14.0
 pub const RADIUS_BUBBLE: f32 = 22.0
 pub const RADIUS_COMPOSER: f32 = 24.0

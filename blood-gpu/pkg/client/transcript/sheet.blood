@@ -94,7 +94,7 @@ pub fn State.draw_sheet(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h
             .None => {}
             .File { name, view } => {
                 let (sw, sh) = preview_size(w, h)
-                preview(p, mut v, name, sw, sh, s.placed) { mut v => at(mut v, "text", 0.0, 50.0) { mut v => v.scope("text", |move m: kit.transcript.Msg| -> SheetMsg { .Text(move m) }) { mut v => view.draw(p, mut v, sw, sh - 66.0) } } }
+                preview(p, mut v, name, sw, sh, s.placed) { mut v => kit.place_at(mut v, "text", 0.0, 50.0) { mut v => v.scope("text", |move m: kit.transcript.Msg| -> SheetMsg { .Text(move m) }) { mut v => view.draw(p, mut v, sw, sh - 66.0) } } }
             }
             .Picture(image) => {
                 let (sw, sh) = preview_size(w, h)
@@ -109,12 +109,6 @@ pub fn State.draw_sheet(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h
 /// A preview leaves the window's edges free.
 fn preview_size(w: f32, h: f32) -> (f32, f32) { (std.num.clamp(w - 64.0, 260.0, 760.0), std.num.clamp(h - 110.0, 220.0, 540.0)) }
 
-@inline
-fn at<M>(mut v: ui.View<M>, key: str, x: f32, y: f32, body: |mut ui.View<M>| -> ()) {
-    let g = v.open_stack(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } })
-    body(mut v)
-    v.end(move g)
-}
 /// The panel of a sheet. `focus` is the path to the control that gets the keyboard, `enter` what Return does.
 @inline
 fn panel(p: kit.Palette, mut v: ui.View<SheetMsg>, name: str, w: f32, h: f32, focus: [str], placed: bool, move enter: SheetMsg, body: |mut ui.View<SheetMsg>| -> ()) {
@@ -131,18 +125,14 @@ fn panel(p: kit.Palette, mut v: ui.View<SheetMsg>, name: str, w: f32, h: f32, fo
     for step in focus { first = first.child(step) }
     if !placed { v.tell(.Shown(first)) }
 }
-fn words(p: kit.Palette, mut v: ui.View<SheetMsg>, key: str, text: str, x: f32, y: f32, w: f32, size: f32, face: u8, ink: ui.Color) {
-    at(mut v, key, x, y) { mut v => v.text_box("t", text, .Fixed(w), .Fixed(std.f32.ceil(size * 1.35)), v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(ink) })) }
-}
-
 @inline
 priv fn preview(p: kit.Palette, mut v: ui.View<SheetMsg>, name: str, w: f32, h: f32, placed: bool, body: |mut ui.View<SheetMsg>| -> ()) {
     panel(p, mut v, name, w, h, ["done", "button", "touch"], placed, .Close) { mut v =>
         let font = ui.Font.sized(14.0, ui.FACE_SEMIBOLD)
         let title = kit.transcript.shorten_middle(mut v, name, font, w - 124.0)
-        words(p, mut v, "title", title, 22.0, 17.0, w - 120.0, 14.0, ui.FACE_SEMIBOLD, p.label)
+        kit.place_text(mut v, "title", title, ui.Rect.new(22.0, 18.0, w - 120.0, 17.0), ui.Font.sized(14.0, ui.FACE_SEMIBOLD), p.label)
         body(mut v)
-        at(mut v, "done", w - 90.0, 12.0) { mut v => kit.button(mut v, "button", "Done", kit.Button { role: .Primary, size: .Large, w: 76.0 }, p, .Close) }
+        kit.place_at(mut v, "done", w - 90.0, 12.0) { mut v => kit.button(mut v, "button", "Done", kit.Button { role: .Primary, size: .Large, w: 76.0 }, p, .Close) }
     }
 }
 priv fn picture(p: kit.Palette, mut v: ui.View<SheetMsg>, image: model.ViewedImage, w: f32, h: f32, paint: Option<fn(mut ui.View<kit.transcript.Msg>, str, f32, f32) -> ()>) {
@@ -150,7 +140,7 @@ priv fn picture(p: kit.Palette, mut v: ui.View<SheetMsg>, image: model.ViewedIma
     let ratio = if image.width > 0 && image.height > 0 { image.width.to_f32() / image.height.to_f32() } else { 1.0 }
     let iw = std.f32.min(w, h * ratio)
     let ih = iw / ratio
-    at(mut v, "image", 20.0 + (w - iw) / 2.0, 54.0 + (h - ih) / 2.0) { mut v =>
+    kit.place_at(mut v, "image", 20.0 + (w - iw) / 2.0, 54.0 + (h - ih) / 2.0) { mut v =>
         let g = v.open_stack("art", ui.Box { w: .Fixed(iw), h: .Fixed(ih), style: v.style(ui.Style { bg: .Some(p.quaternary), clip_children: true }) })
         if paint is .Some(paint) { v.scope("paint", |move m: kit.transcript.Msg| -> SheetMsg { .Text(move m) }) { mut v => paint(mut v, image.id, iw, ih) } }
         v.end(move g)
@@ -163,16 +153,16 @@ priv fn review(p: kit.Palette, mut v: ui.View<SheetMsg>, allow: bool, view: kit.
     let title = if allow { "Allow this action once?" } else { "Decline this action?" }
     // The numbers of an `NSAlert` with a view 480 by 280, without the app's icon.
     panel(p, mut v, title, 512.0, 418.0, ["buttons", "row", "Cancel", "touch"], placed, .Close) { mut v =>
-        words(p, mut v, "title", title, 22.0, 20.0, 468.0, 13.0, ui.FACE_BOLD, p.label)
-        words(p, mut v, "info", "Review the exact request and its project before confirming.", 22.0, 46.0, 468.0, 13.0, ui.FACE_REGULAR, p.label)
-        at(mut v, "request", 16.0, 78.0) { mut v =>
+        kit.place_text(mut v, "title", title, ui.Rect.new(22.0, 21.0, 468.0, 16.0), kit.Text.Body.weight(ui.FACE_BOLD), p.label)
+        kit.place_text(mut v, "info", "Review the exact request and its project before confirming.", ui.Rect.new(22.0, 47.0, 468.0, 16.0), kit.Text.Body.font(), p.label)
+        kit.place_at(mut v, "request", 16.0, 78.0) { mut v =>
             let g = v.open_stack("box", ui.Box { w: .Fixed(480.0), h: .Fixed(280.0), style: v.style(ui.Style { bg: .Some(p.content), border_w: 1.0, border: .Some(p.separator), clip_children: true }) })
             v.scope("text", |move m: kit.transcript.Msg| -> SheetMsg { .Text(move m) }) { mut v => view.draw(p, mut v, 480.0, 280.0) }
             v.end(move g)
             v.describe_name("Full approval request")
         }
         // Return only closes it: nothing runs without a press on its own button.
-        at(mut v, "buttons", 142.0, 374.0) { mut v =>
+        kit.place_at(mut v, "buttons", 142.0, 374.0) { mut v =>
             let row = v.open_row("row", ui.Box { w: .Hug, h: .Hug, gap: 8.0 })
             kit.button(mut v, "Cancel", "Cancel", kit.Button { role: .Primary, size: .Large, w: 110.0 }, p, .Close)
             kit.button(mut v, "Accept", if allow { "Allow Once" } else { "Decline" }, kit.Button { size: .Large, w: 110.0 }, p, .Accept)

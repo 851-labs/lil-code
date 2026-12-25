@@ -158,16 +158,6 @@ fn page_tones(p: kit.Palette) -> Tones {
     Tones { full: p.words(true), off: p.words(false), plate: p.ink(kit.CONTROL), plate_off: p.ink(kit.CONTROL_OFF), down: p.ink(kit.CONTROL_PRESSED), ..t }
 }
 
-/// Puts `body` at `r` in the panel.
-@inline
-fn at<Msg>(mut v: ui.View<Msg>, key: str, r: ui.Rect, st: ui.StyleId, body: |mut ui.View<Msg>| -> ()) {
-    let hold = v.open_col(key, ui.Box { h: .Fill, pad: ui.Insets { left: r.x, top: std.num.max<f32>(r.y, 0.0), right: 0.0, bottom: 0.0 } })
-    let own = v.open_stack("at", ui.Box { w: .Fixed(std.num.max<f32>(r.w, 0.0)), h: .Fixed(std.num.max<f32>(r.h, 0.0)), style: st })
-    body(mut v)
-    v.end(move own)
-    v.end(move hold)
-}
-
 /// `text` with its middle left out, so that both ends stay readable in `w` points.
 pub fn shorten<Msg>(mut v: ui.View<Msg>, text: str, font: ui.Font, w: f32) -> str {
     if v.measure_text(text, font) <= w { return text.clone() }
@@ -197,8 +187,8 @@ pub fn primary(mut v: ui.View<Msg>, x: f32, y: f32, does: Primary, on: bool, p: 
     let lit = ui.clamp01(v.spring("lit", if on { 1.0 } else { 0.0 }, ui.motion.SNAP))
     let fill = ui.Color.mix_srgb(t.plate_off, t.plate, lit)
     let mark = ui.Color.mix_srgb(t.off, t.full, lit)
-    let st = v.style(ui.Style { corners: .Circle, clip_children: true, bg: .Some(fill), hover_bg: .Some(if on { ui.Color.mix_srgb(fill, t.down, 0.45) } else { fill }), pressed_bg: .Some(if on { t.down } else { fill }) })
-    at(mut v, "send", ui.Rect.new(x, y, 30.0, 30.0), st) { mut v =>
+    let st = ui.Style { corners: .Circle, clip_children: true, bg: .Some(fill), hover_bg: .Some(if on { ui.Color.mix_srgb(fill, t.down, 0.45) } else { fill }), pressed_bg: .Some(if on { t.down } else { fill }) }
+    kit.place_styled(mut v, "send", ui.Rect.new(x, y, 30.0, 30.0), st) { mut v =>
         if on { v.on_click(.Press) }
         v.describe_role(.Button)
         let tip = match does { .Send => "Send  ⌘↩   or   ↩", .Stop => "Stop  ⌃⌘.", .Waiting => "Respond to the pending request first" }
@@ -291,28 +281,28 @@ pub fn draw(s: State, setup: Setup, p: kit.Palette, key: str, pane: u32, w: f32,
         }
         let y = h - 26.0
         if setup.attach {
-            let st = v.style(ui.Style { corners: .Circle, bg: .Some(ui.Color.clear()), hover_bg: .Some(t.plate), pressed_bg: .Some(t.down) })
+            let st = ui.Style { corners: .Circle, bg: .Some(ui.Color.clear()), hover_bg: .Some(t.plate), pressed_bg: .Some(t.down) }
             let mark = v.style(ui.Style { color: .Some(t.rest), hover_color: .Some(t.full), pressed_color: .Some(t.full), inherit_hover: true })
-            at(mut v, "attach", ui.Rect.new(r.attach, y - 13.0, 26.0, 26.0), st) { mut v =>
+            kit.place_styled(mut v, "attach", ui.Rect.new(r.attach, y - 13.0, 26.0, 26.0), st) { mut v =>
                 v.on_click(.Attach)
                 v.describe_name("Attach Files")
-                at(mut v, "icon", ui.Rect.new(3.0, 3.0, 20.0, 20.0), ui.StyleId.none()) { mut v => v.system_symbol_styled("s", "plus", 20.0, 14.0, 0u8, .StyleInk, mark) }
+                kit.place(mut v, "icon", ui.Rect.new(3.0, 3.0, 20.0, 20.0)) { mut v => v.system_symbol_styled("s", "plus", 20.0, 14.0, 0u8, .StyleInk, mark) }
             }
         }
         if setup.access is .Some(_) {
             face(mut v, s, .Access, access, access_title, r.access, y - 13.0, v.spring("access w", r.access_w, ui.motion.SETTLE), t)
         } else {
             let quiet = v.style(ui.Style { color: .Some(p.secondary), font: label })
-            at(mut v, "lock", ui.Rect.new(r.access + 4.0, y - 8.0, 16.0, 16.0), ui.StyleId.none()) { mut v => v.system_symbol("s", "lock", 16.0, 13.0, 0u8, .Color { color: p.secondary }) }
-            at(mut v, "lock title", ui.Rect.new(r.access + 24.0, y - 8.0, r.access_w, LINE), ui.StyleId.none()) { mut v => tipped(mut v, s.tips, access_title, "Choose a project below the New Thread composer to set file access.", quiet) }
+            kit.place(mut v, "lock", ui.Rect.new(r.access + 4.0, y - 8.0, 16.0, 16.0)) { mut v => v.system_symbol("s", "lock", 16.0, 13.0, 0u8, .Color { color: p.secondary }) }
+            kit.place(mut v, "lock title", ui.Rect.new(r.access + 24.0, y - 8.0, r.access_w, LINE)) { mut v => tipped(mut v, s.tips, access_title, "Choose a project below the New Thread composer to set file access.", quiet) }
         }
         // Measured from the trailing edge, where these belong: a panel that gets wider or narrower takes them along.
         let hw = v.spring("harness w", r.harness_w, ui.motion.SETTLE)
         let hx = std.num.max<f32>(w - v.spring("harness end", w - r.harness - r.harness_w, ui.motion.SETTLE) - hw, r.access + r.access_w)
         if waiting {
             let quiet = v.style(ui.Style { color: .Some(p.secondary), font: label })
-            at(mut v, "spinner", ui.Rect.new(r.harness - 8.0, y - 8.0, 16.0, 16.0), v.style(ui.Style { fade_enter: true, fade_exit: true })) { mut v => kit.spinner(mut v, "spin", "Connecting", 16.0, p) }
-            at(mut v, "connecting", ui.Rect.new(r.harness + 14.0, y - 8.0, r.harness_w - 20.0, LINE), ui.StyleId.none()) { mut v => tipped(mut v, s.tips, "Connecting to ${setup.connecting}…", "You can type now. Send when the account is ready.", quiet) }
+            kit.place_styled(mut v, "spinner", ui.Rect.new(r.harness - 8.0, y - 8.0, 16.0, 16.0), ui.Style { fade_enter: true, fade_exit: true }) { mut v => kit.spinner(mut v, "spin", "Connecting", 16.0, p) }
+            kit.place(mut v, "connecting", ui.Rect.new(r.harness + 14.0, y - 8.0, r.harness_w - 20.0, LINE)) { mut v => tipped(mut v, s.tips, "Connecting to ${setup.connecting}…", "You can type now. Send when the account is ready.", quiet) }
         } else {
             face(mut v, s, .Harness, setup.harness, harness_title, hx, y - 13.0, hw, t)
         }
@@ -322,10 +312,10 @@ pub fn draw(s: State, setup: Setup, p: kit.Palette, key: str, pane: u32, w: f32,
         }
         primary(mut v, r.send, y - 15.0, setup.primary, ready(s, setup), p, s.tips)
         if setup.notice is .Some(n) {
-            let st = v.style(ui.Style { corners: .Capsule, fade_enter: true, fade_exit: true, hover_bg: if n.action { .Some(ui.Color.mix_srgb(t.plate, t.down, 0.45)) } else { .None }, pressed_bg: if n.action { .Some(t.down) } else { .None }, bg: .Some(if n.action { t.plate } else { ui.Color.clear() }) })
+            let st = ui.Style { corners: .Capsule, fade_enter: true, fade_exit: true, hover_bg: if n.action { .Some(ui.Color.mix_srgb(t.plate, t.down, 0.45)) } else { .None }, pressed_bg: if n.action { .Some(t.down) } else { .None }, bg: .Some(if n.action { t.plate } else { ui.Color.clear() }) }
             let words = v.style(ui.Style { font: FACE, color: .Some(if n.action { t.full } else { t.off }), hover_color: .Some(if n.action { t.full } else { t.off }), inherit_hover: true })
             let nw = std.num.min<f32>(face_w(mut v, n.title, "exclamationmark.circle"), w - 24.0)
-            at(mut v, "notice", ui.Rect.new(12.0, h - 70.0, nw, 24.0), st) { mut v =>
+            kit.place_styled(mut v, "notice", ui.Rect.new(12.0, h - 70.0, nw, 24.0), st) { mut v =>
                 if n.action { v.on_click(.Notice) }
                 v.describe_role(.Button)
                 v.describe_name(n.title)
@@ -333,8 +323,8 @@ pub fn draw(s: State, setup: Setup, p: kit.Palette, key: str, pane: u32, w: f32,
                 let me = v.scope_id()
                 // It says the rest of a title that doesn't fit.
                 kit.tip_for(mut v, me, s.tips, n.title) { move m => .Tip(move m) }
-                at(mut v, "icon", ui.Rect.new(FACE_PAD - 3.5, 2.0, 20.0, 20.0), ui.StyleId.none()) { mut v => v.system_symbol_styled("s", "exclamationmark.circle", 20.0, 13.0, 0u8, .StyleInk, words) }
-                at(mut v, "title", ui.Rect.new(FACE_PAD + 13.0 + FACE_GAP, 4.0, nw - FACE_PAD * 2.0 - 13.0 - FACE_GAP + 2.0, LINE), ui.StyleId.none()) { mut v => v.text_box("t", n.title, .Fill, .Fixed(LINE), words) }
+                kit.place(mut v, "icon", ui.Rect.new(FACE_PAD - 3.5, 2.0, 20.0, 20.0)) { mut v => v.system_symbol_styled("s", "exclamationmark.circle", 20.0, 13.0, 0u8, .StyleInk, words) }
+                kit.place(mut v, "title", ui.Rect.new(FACE_PAD + 13.0 + FACE_GAP, 4.0, nw - FACE_PAD * 2.0 - 13.0 - FACE_GAP + 2.0, LINE)) { mut v => v.text_box("t", n.title, .Fill, .Fixed(LINE), words) }
             }
         }
         let inset = v.open_col("edit", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: TEXT_X, top: TEXT_Y, right: 0.0, bottom: 0.0 } })

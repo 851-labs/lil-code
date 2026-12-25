@@ -96,10 +96,10 @@ fn face(mut v: ui.View<Msg>, s: State, which: Picker, pick: Pick, title: str, x:
         if pick.help != "" { kit.tip_for(mut v, me, s.tips, pick.help) { move m => .Tip(move m) } }
         let icon = symbol_w(pick.symbol)
         if icon > 0.0 {
-            at(mut v, "icon", ui.Rect.new(FACE_PAD + icon / 2.0 - 10.0, 3.0, 20.0, 20.0), ui.StyleId.none()) { mut v => v.system_symbol_styled("s", pick.symbol, 20.0, 13.0, 0u8, .StyleInk, text) }
+            kit.place(mut v, "icon", ui.Rect.new(FACE_PAD + icon / 2.0 - 10.0, 3.0, 20.0, 20.0)) { mut v => v.system_symbol_styled("s", pick.symbol, 20.0, 13.0, 0u8, .StyleInk, text) }
         }
         let lead = FACE_PAD + icon + (if icon > 0.0 { FACE_GAP } else { 0.0 })
-        at(mut v, "title", ui.Rect.new(lead, 5.0, w - lead - FACE_PAD + 2.0, LINE), ui.StyleId.none()) { mut v => v.text_box("t", title, .Fill, .Fixed(LINE), text) }
+        kit.place(mut v, "title", ui.Rect.new(lead, 5.0, w - lead - FACE_PAD + 2.0, LINE)) { mut v => v.text_box("t", title, .Fill, .Fixed(LINE), text) }
     }
     v.end(move hold)
 }

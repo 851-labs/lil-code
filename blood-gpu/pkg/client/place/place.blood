@@ -1,22 +1,5 @@
-/// Views that place their parts by the point, with the numbers of the Swift ones.
+/// Symbols placed by the point, with the numbers of the Swift views.
 namespace client.place
-
-/// Puts `body` at `r` in the open stack.
-@inline
-pub fn put<M>(mut v: ui.View<M>, key: str, r: ui.Rect, body: |mut ui.View<M>| -> ()) {
-    let hold = v.open_stack(key, ui.Box { h: .Fill, pad: ui.Insets { left: std.num.max<f32>(r.x, 0.0), top: std.num.max<f32>(r.y, 0.0) } })
-    let own = v.open_stack("at", ui.Box { w: .Fixed(std.num.max<f32>(r.w, 0.0)), h: .Fixed(std.num.max<f32>(r.h, 0.0)) })
-    body(mut v)
-    v.end(move own)
-    v.end(move hold)
-}
-
-/// Words in `r`, which is the frame of an `NSTextField`: they keep two points from its sides and start at its top.
-pub fn words<M>(mut v: ui.View<M>, key: str, text: str, r: ui.Rect, font: ui.Font, color: ui.Color) {
-    let w = r.w - 4.0
-    if w < 1.0 || text.is_empty() { return }
-    put(mut v, key, ui.Rect.new(r.x + 2.0, r.y, w, r.h)) { mut v => v.text_box("t", text, .Fill, .Hug, v.style(ui.Style { font, color: .Some(color) })) }
-}
 
 /// An SF Symbol in the middle of `r`, the frame of an `NSImageView`. The words beside it say the same to VoiceOver.
 /// `size` is how large AppKit makes the image at `points`. It shrinks one that is too large for its frame, and
@@ -25,22 +8,6 @@ pub fn symbol<M>(mut v: ui.View<M>, key: str, name: str, r: ui.Rect, points: f32
     let fit = std.num.min<f32>(std.num.min<f32>(r.w, r.h) / size, 1.0)
     let side = std.num.max<f32>(r.w, points * 1.5)
     let nudge: f32 = if fit < 1.0 || std.f32.round((r.w - size) / 2.0) * 2.0 == r.w - size { 0.0 } else { 0.5 }
-    put(mut v, key, ui.Rect.new(r.x + (r.w - side) / 2.0 + nudge, r.y + (r.h - side) / 2.0 - nudge, side, side)) { mut v => v.system_symbol("image", name, side, points * fit, 0u8, .Color { color }) }
+    kit.place(mut v, key, ui.Rect.new(r.x + (r.w - side) / 2.0 + nudge, r.y + (r.h - side) / 2.0 - nudge, side, side)) { mut v => v.system_symbol("image", name, side, points * fit, 0u8, .Color { color }) }
     v.decorative()
-}
-
-/// The line of an `NSBox` separator that is one point tall at `y`. AppKit draws it half a point higher.
-pub fn rule<M>(mut v: ui.View<M>, key: str, x: f32, y: f32, w: f32, p: kit.Palette) {
-    put(mut v, key, ui.Rect.new(x, y - 0.5, w, 1.0)) { mut v => v.rect("ink", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(p.separator) }) }) }
-    v.decorative()
-}
-
-/// The rounded panel around a group, as `NSBox` draws it.
-@inline
-pub fn panel<M>(mut v: ui.View<M>, key: str, r: ui.Rect, p: kit.Palette, body: |mut ui.View<M>| -> ()) {
-    put(mut v, key, r) { mut v =>
-        let g = v.open_stack("panel", ui.Box { h: .Fill, style: v.style(ui.Style { radius: 12.0, squircle: true, bg: .Some(p.ink(0.031)) }) })
-        body(mut v)
-        v.end(move g)
-    }
 }

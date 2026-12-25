@@ -87,7 +87,7 @@ pub fn checkbox<Msg>(mut v: ui.View<Msg>, key: str, label: str, state: Check, u:
         touch(mut v, label, u, move msg)
         v.describe_role(.CheckBox)
         v.describe(if state is .On { ui.CHECKED } else { 0u8 }, if state is .Mixed { "mixed" } else { "" })
-        at(mut v, "ring", ui.Rect.new(0.0, 0.0, BOX, BOX), ui.Style { radius: 4.75, focus_for: id }) { mut v =>
+        ornament(mut v, "ring", ui.Rect.new(0.0, 0.0, BOX, BOX), ui.Style { radius: 4.75, focus_for: id }) { mut v =>
             let ink = mark_ink(f, u, p)
             v.canvas("mark", ui.Size { w: BOX, h: BOX }) { mut c, _ => paint_mark(mut c, ui.clamp01(check), ui.clamp01(dash), ink) }
         }
@@ -135,7 +135,7 @@ fn radio_in<Msg>(mut v: ui.View<Msg>, key: str, label: str, on: bool, u: Use, gr
         if group is .Some(_) { v.skip_tab() }
         v.describe_role(.Radio)
         if on { v.describe(ui.CHECKED, "") }
-        at(mut v, "ring", ui.Rect.new(0.0, 0.0, BOX, BOX), ui.Style { corners: .Capsule, focus_for: ring }) { mut v => }
+        ornament(mut v, "ring", ui.Rect.new(0.0, 0.0, BOX, BOX), ui.Style { corners: .Capsule, focus_for: ring }) { mut v => }
     }
 }
 

@@ -127,7 +127,7 @@ fn State.fly_back(mut s: State, now: u64) {
 /// The line where a dragged row would land.
 fn State.draw_line(s: State, mut v: ui.View<Msg>, p: kit.Palette, w: f32) {
     if s.drag is .Some(d) && d.to is .Some(to) {
-        kit.at(mut v, "line", ui.Rect.new(12.0, to.line, w - 24.0, 2.0), ui.Style { bg: .Some(p.accent), radius: 1.0 }) { mut _v => }
+        kit.ornament(mut v, "line", ui.Rect.new(12.0, to.line, w - 24.0, 2.0), ui.Style { bg: .Some(p.accent), radius: 1.0 }) { mut _v => }
     }
 }
 
@@ -150,7 +150,7 @@ pub fn State.draw_carried(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     let m = s.layout.slots[i].target
     let l = Look { item: item.clone(), m, w: d.w, selected: item.id == s.active() }
     let sky = v.open_stack("sky", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) })
-    kit.at(mut v, "row", ui.Rect.new(x, y + d.top, d.w, m.height), ui.Style { opacity: 0.8 }) { mut v =>
+    kit.ornament(mut v, "row", ui.Rect.new(x, y + d.top, d.w, m.height), ui.Style { opacity: 0.8 }) { mut v =>
         s.draw_fill(mut v, p, l)
         let face = v.open_stack("face", ui.Box { w: .Fixed(d.w), h: .Fixed(m.height) })
         s.draw_face(mut v, p, l, now)

@@ -2,7 +2,8 @@
 namespace client.window
 
 /// Where the words of the toolbar start.
-const TITLE: f32 = 15.5
+const TITLE: f32 = 16.0
+const TITLE_H: f32 = 17.0
 
 /// The edges of the panes, to take hold of. They start under a title bar, which moves the window.
 fn Window.dividers(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
@@ -11,8 +12,8 @@ fn Window.dividers(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
     if a.right > 0.0 { s.divider("info edge", .Info, .Trailing, a.w - a.right, a.right, INFO_MIN, s.panes.info_max(a.w), top, a.h, p, mut v) }
 }
 priv fn Window.divider(s: Window, key: str, pane: Pane, edge: kit.panes.Edge, x: f32, wide: f32, min: f32, max: f32, top: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    if top > 0.0 { put(mut v, "$key line", ui.Rect.new(x - 0.5, 0.0, 0.5, top), ui.Style { bg: .Some(p.separator), blocks_input: false }) { mut v => } }
-    put(mut v, key, ui.Rect.new(x - kit.panes.GRIP / 2.0, top, kit.panes.GRIP, h - top), ui.Style {}) { mut v =>
+    if top > 0.0 { kit.place_styled(mut v, "$key line", ui.Rect.new(x - 0.5, 0.0, 0.5, top), ui.Style { bg: .Some(p.separator), blocks_input: false }) { mut v => } }
+    kit.place(mut v, key, ui.Rect.new(x - kit.panes.GRIP / 2.0, top, kit.panes.GRIP, h - top)) { mut v =>
         let grip = if pane is .Side { s.panes.side_grip } else { s.panes.info_grip }
         kit.panes.divider(mut v, "grip", grip, edge, wide, min, max, p) { m => .Grip(pane, m) }
         kit.tip_for(mut v, v.scope_id().child("grip"), s.tips, edge.tip()) { move m => .Tip(move m) }
@@ -25,11 +26,11 @@ fn Window.backdrop(s: Window, p: kit.Palette, w: f32, above: f32, mut v: ui.View
     let id = v.scope_id().child("backdrop").child("at")
     let over = v.spring("over", if v.is_hovered(id) { 1.0 } else { 0.0 }, client.chrome.HINT)
     let shown = ui.clamp01(over) * (1.0 - std.f32.smoothstep(0.0, 16.0, above))
-    put(mut v, "backdrop", ui.Rect.new(0.0, 0.0, w, BAR), ui.Style { bg: .Some(ui.Color.srgb(255u8, 255u8, 255u8, 0.036 * shown)) }) { mut v =>
+    kit.place_styled(mut v, "backdrop", ui.Rect.new(0.0, 0.0, w, BAR), ui.Style { bg: .Some(ui.Color.srgb(255u8, 255u8, 255u8, 0.036 * shown)) }) { mut v =>
         // What went under the bar can't be pressed there, and the bar doesn't scroll.
         if s.lights { v.on_input(|move e| -> ui.Reply<Msg> { match e.kind { .Down { .. } | .Wheel { .. } => .Take, _ => .Pass } }) }
     }
-    if shown > 0.0 { put(mut v, "edge", ui.Rect.new(0.0, BAR, w, 0.5), ui.Style { bg: .Some(if p.dark { p.ink(0.07) } else { p.separator }), opacity: shown, blocks_input: false }) { mut v => } }
+    if shown > 0.0 { kit.place_styled(mut v, "edge", ui.Rect.new(0.0, BAR, w, 0.5), ui.Style { bg: .Some(if p.dark { p.ink(0.07) } else { p.separator }), opacity: shown, blocks_input: false }) { mut v => } }
 }
 fn Window.toolbar(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
     let y = (BAR - kit.TOOLBAR_CONTROL) / 2.0
@@ -37,9 +38,9 @@ fn Window.toolbar(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
     let from = std.num.max<f32>(a.left + 14.0, actions + kit.ACTIONS_WIDTH + 12.0) + 2.0
     let end = if s.is_fresh() { a.w - 14.0 } else { std.num.min<f32>(a.w - a.right - 14.0, a.w - 60.0) }
     s.titles(p, from, end, mut v)
-    if s.lights { for i in 0..3u64 { put(mut v, "light $i", ui.Rect.new(19.0 + 23.0 * i.to_f32(), 19.0, 14.0, 14.0), client.chrome.light(p)) { mut v => } } }
+    if s.lights { for i in 0..3u64 { kit.place_styled(mut v, "light $i", ui.Rect.new(19.0 + 23.0 * i.to_f32(), 19.0, 14.0, 14.0), client.chrome.light(p)) { mut v => } } }
     s.round("sidebar", s.glass + 1, "Toggle sidebar  ⌃⌘S", "sidebar.left", 96.0, y, p, .Toggle(.Side), mut v)
-    put(mut v, "actions", ui.Rect.new(actions, y, kit.ACTIONS_WIDTH, kit.TOOLBAR_CONTROL), ui.Style {}) { mut v =>
+    kit.place(mut v, "actions", ui.Rect.new(actions, y, kit.ACTIONS_WIDTH, kit.TOOLBAR_CONTROL)) { mut v =>
         let names: [str; 2] = ["Open command palette  ⌘K", "New thread  ⌘N"]
         let both: [kit.ToolbarAction; 2] = [
             kit.ToolbarAction { symbol: "magnifyingglass", name: names[0].clone() }
@@ -53,7 +54,7 @@ fn Window.toolbar(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
     if !s.is_fresh() { s.round("inspector", s.glass + 3, "Toggle inspector  ⇧⌘D", "sidebar.right", a.w - 48.0, y, p, .Toggle(.Info), mut v) }
 }
 priv fn Window.round(s: Window, key: str, id: u32, name: str, symbol: str, x: f32, y: f32, p: kit.Palette, move msg: Msg, mut v: ui.View<Msg>) {
-    put(mut v, key, ui.Rect.new(x, y, kit.TOOLBAR_CONTROL, kit.TOOLBAR_CONTROL), ui.Style {}) { mut v =>
+    kit.place(mut v, key, ui.Rect.new(x, y, kit.TOOLBAR_CONTROL, kit.TOOLBAR_CONTROL)) { mut v =>
         kit.toolbar_button(mut v, "button", name, symbol, id, kit.Use {}, p, move msg)
         kit.tip_for(mut v, v.scope_id().child("button").child("on").child("touch"), s.tips, name) { move m => .Tip(move m) }
     }
@@ -72,9 +73,10 @@ priv fn Window.titles(s: Window, p: kit.Palette, from: f32, end: f32, mut v: ui.
     if !project.is_empty() && room >= 72.0 {
         let most = std.num.max<f32>(std.f32.floor(room * 0.4), room - std.f32.ceil(v.measure_text(thread, font) + 4.0))
         let w = std.num.min<f32>(std.f32.ceil(v.measure_text(project, light) + 4.0), most)
-        label("project", kit.composer.shorten(mut v, project, light, w - 1.0), x, TITLE, w, light, p.secondary, mut v)
-        label("slash", "/", x + w + 8.0, TITLE, slash, light, p.secondary, mut v)
+        kit.place_text(mut v, "project", kit.composer.shorten(mut v, project, light, w - 1.0), ui.Rect.new(x, TITLE, w, TITLE_H), light, p.secondary)
+        kit.place_text(mut v, "slash", "/", ui.Rect.new(x + w + 8.0, TITLE, slash, TITLE_H), light, p.secondary)
         x += w + slash + 16.0
     }
-    label("title", thread, x, TITLE, std.num.min<f32>(end - x, std.f32.ceil(v.measure_text(thread, font)) + 3.0), font, if s.is_fresh() { p.secondary } else { p.label }, mut v)
+    let wide = std.num.min<f32>(end - x, std.f32.ceil(v.measure_text(thread, font)) + 3.0)
+    kit.place_text(mut v, "title", thread, ui.Rect.new(x, TITLE, wide, TITLE_H), font, if s.is_fresh() { p.secondary } else { p.label })
 }

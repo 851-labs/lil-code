@@ -123,7 +123,7 @@ fn State.draw_face(s: State, mut v: ui.View<Msg>, p: kit.Palette, l: Look, now: 
     for m in marks { draw_mark(mut v, m, k.mid) }
     if opens {
         let x = if heading { k.end - 16.0 } else if item.is_branch() { k.x - 17.0 } else { k.x + 1.0 }
-        kit.at(mut v, "chevron", ui.Rect.new(x, k.mid - 8.0, 16.0, 16.0), ui.Style {}) { mut v => chevron(mut v, l.m.disclosure, quiet) }
+        kit.ornament(mut v, "chevron", ui.Rect.new(x, k.mid - 8.0, 16.0, 16.0), ui.Style {}) { mut v => chevron(mut v, l.m.disclosure, quiet) }
     }
 }
 priv fn State.old_of(s: State, id: str) -> Option<u64> {
@@ -148,7 +148,7 @@ struct Mark { key: str, symbol: str, x: f32, box: f32, pt: f32, ink: ui.Color, r
 priv fn draw_mark(mut v: ui.View<Msg>, m: Mark, mid: f32) {
     // The host keeps a margin of 4 % on every side of a symbol, which must not make it smaller.
     let side = std.num.min<f32>(m.box + m.room, mid * 2.0)
-    kit.at(mut v, m.key, ui.Rect.new(m.x + (m.box - side) / 2.0, mid - side / 2.0, side, side), ui.Style {}) { mut v => v.system_symbol("image", m.symbol, side, m.pt, 0u8, .Color { color: m.ink }) }
+    kit.ornament(mut v, m.key, ui.Rect.new(m.x + (m.box - side) / 2.0, mid - side / 2.0, side, side), ui.Style {}) { mut v => v.system_symbol("image", m.symbol, side, m.pt, 0u8, .Color { color: m.ink }) }
 }
 
 /// Selection and hover follow the input at once, also while rows move.
@@ -159,7 +159,7 @@ fn State.draw_fill(s: State, mut v: ui.View<Msg>, p: kit.Palette, l: Look) {
     let low = menu && l.last && s.corner > 0.0 && s.top + s.layout.height() + s.pad() >= s.held.view
     let round = if low { s.corner } else { kit.RADIUS_ROW }
     let style = ui.Style { bg: .Some(fill), radii: .Some(ui.CornerRadii.new(kit.RADIUS_ROW, kit.RADIUS_ROW, round, round)), squircle: true }
-    kit.at(mut v, "fill", ui.Rect.new(s.pad(), 0.0, l.w - s.pad() * 2.0, l.m.content_height - if low { 0.0 } else { 1.0 }), style) { mut _v => }
+    kit.ornament(mut v, "fill", ui.Rect.new(s.pad(), 0.0, l.w - s.pad() * 2.0, l.m.content_height - if low { 0.0 } else { 1.0 }), style) { mut _v => }
 }
 
 priv fn paint(mut v: ui.View<Msg>, words: str, x: f32, y: f32, h: f32, font: ui.Font, color: ui.Color) {

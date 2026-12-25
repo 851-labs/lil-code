@@ -114,10 +114,10 @@ pub fn combo_button<Msg>(mut v: ui.View<Msg>, key: str, s: ComboBox, menu: Combo
     let x: f32 = 12.0
     if face.symbol != "" {
         let sw = combo_symbol_width(face.symbol)
-        at(mut v, "symbol", ui.Rect.new(x + sw / 2.0 - 12.0 + 0.25, COMBO_H / 2.0 - 12.0, 24.0, 24.0), ui.Style {}) { mut v => v.system_symbol("image", face.symbol, 24.0, 13.0, 0u8, .Color { color: ink }) }
+        ornament(mut v, "symbol", ui.Rect.new(x + sw / 2.0 - 12.0 + 0.25, COMBO_H / 2.0 - 12.0, 24.0, 24.0), ui.Style {}) { mut v => v.system_symbol("image", face.symbol, 24.0, 13.0, 0u8, .Color { color: ink }) }
         x += sw + 2.0
     }
-    menu_text(mut v, "title", face.title, ui.Rect.new(x, COMBO_H / 2.0 - 8.0, std.num.max<f32>(w - x - 12.0, 0.0) + 1.0, 16.0), ui.Font.sized(BODY, ui.FACE_REGULAR), ink)
+    place_text(mut v, "title", face.title, ui.Rect.new(x, COMBO_H / 2.0 - 8.0, std.num.max<f32>(w - x - 12.0, 0.0) + 1.0, 16.0), ui.Font.sized(BODY, ui.FACE_REGULAR), ink)
     v.end(move g)
 }
 
