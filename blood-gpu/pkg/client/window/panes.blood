@@ -1,0 +1,33 @@
+/// How wide the panes are. A readable conversation comes first: the inspector gives way to it, and the
+/// sidebar gives way to both.
+namespace client.window
+
+/// The narrowest conversation, with the sidebar beside it and without.
+const BESIDE: f32 = 478.0
+const ALONE: f32 = 460.0
+
+/// The panes as a window `w` wide shows them.
+fn fit(w: f32, side: kit.PaneWidth, info: kit.PaneWidth) -> (kit.PaneWidth, kit.PaneWidth) {
+    let room = w - if info.open { 300.0 } else { 0.0 }
+    let shown = side.open && room >= side.min + BESIDE
+    let left = if shown { std.num.min<f32>(side.size, room - BESIDE) } else { 0.0 }
+    let rest = w - left - if shown { BESIDE } else { ALONE }
+    let right = std.num.max<f32>(info.min, std.num.min<f32>(info.size, rest))
+    let widest = std.num.min<f32>(390.0, std.num.max<f32>(side.min, w - BESIDE - if info.open { right } else { 0.0 }))
+    (kit.PaneWidth { open: shown, size: if shown { left } else { side.size }, max: widest, ..side }, kit.PaneWidth { size: right, max: std.num.max<f32>(info.min, rest), ..info })
+}
+
+/// The panes as they show now. A new conversation has no inspector.
+fn Window.panes(w: Window) -> (kit.PaneWidth, kit.PaneWidth) {
+    let usual = std.num.max<f32>(300.0, std.num.min<f32>(408.0, (w.wide * 0.3).round()))
+    let info = kit.PaneWidth { open: w.info.open && !w.is_fresh(), size: if w.sized { w.info.size } else { usual }, usual, ..w.info }
+    fit(w.wide, w.side, info)
+}
+
+/// Shows or hides a pane. The sidebar can't open beside the inspector in a narrow window, so the
+/// inspector closes.
+fn Window.toggle(mut w: Window, pane: Pane) {
+    if pane is .Info { if !w.is_fresh() { w.info.open = !w.info.open }; return }
+    w.side.open = !w.panes().0.open
+    if w.side.open && !w.panes().0.open { w.info.open = false }
+}

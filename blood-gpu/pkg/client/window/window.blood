@@ -1,0 +1,178 @@
+/// Lil Code's window on live data: the sidebar, the conversation, the composer and the inspector, with
+/// the Morph page's geometry and motion. A page can hold several, each with a workspace of its own:
+///
+///     let one = Window.new(client.workspace.Workspace.mock(), 100)
+///     match one.on(msg, mut cmds) { .Settings { accounts } => .., _ => () }
+///     v.scope("one", |move m: client.window.Msg| -> Msg { .One(move m) }) { mut v => one.draw(p, 1100.0, 700.0, mut v) }
+namespace client.window
+
+@derive(Copy, Eq, Show) pub enum Pane { Side, Info }
+
+pub enum Msg {
+    Side(client.sidebar.Msg), Compose(client.composer.Msg), Slot(SlotMsg), Work(client.workspace.Msg)
+    New, Select(str), Send, Stop, Retry, Review, Latest
+    Toggle(Pane), Drag(Pane, ui.DragEvent, f32), Reset(Pane), Nudge(Pane, f32)
+    /// Back and Forward, the neighbor in the sidebar, and one by its place there.
+    Go(bool), Beside(bool), Nth(u64)
+    Commands, CommandsAt(ui.Id), Settings(bool), Confirm(bool)
+    /// How large the window is drawn, and in which node.
+    Here { id: ui.Id, w: f32 }
+}
+
+/// What the owner has to do about a message.
+@derive(Copy, Eq, Show) pub enum Out {
+    Nothing
+    /// Open Settings, at Accounts or at General.
+    Settings { accounts: bool }
+    /// The person shows or hides timestamps, which is a setting.
+    Timestamps(bool)
+}
+
+pub struct Window {
+    pub work: client.workspace.Workspace
+    pub sidebar: client.sidebar.Sidebar
+    pub composer: client.composer.Composer
+    slots: Slots = Slots {}
+    side: kit.PaneWidth = kit.PaneWidth { size: client.sidebar.WIDTH, usual: client.sidebar.WIDTH }
+    /// Closed until someone asks for it. It has a part of the window until a hand gives it a width.
+    info: kit.PaneWidth = kit.PaneWidth { open: false, size: 300.0, min: 280.0, max: 560.0, usual: 300.0 }
+    sized: bool = false
+    /// Numbers the glass and the materials, which are unique in the Mac's window. A window uses eight.
+    glass: u32
+    wide: f32 = 1200.0
+    node: ui.Id = ui.Id.none()
+    shown: model.DraftKey
+    /// The sheet that asks about a request is open.
+    asking: bool = false
+    /// Whether panes slide and rows fold, as Settings has it.
+    pub moves: bool = true
+    /// Gray window buttons, where this isn't a window of the Mac.
+    pub lights: bool = false
+    /// Whether the shortcuts of the window work. Only for one that has the Mac's window to itself.
+    pub shortcuts: bool = true
+    /// Follows the title of the conversation, for a window that isn't what it seems.
+    pub note: str = ""
+}
+
+pub fn Window.new(move work: client.workspace.Workspace, glass: u32) -> Window {
+    let sidebar = client.sidebar.Sidebar.new(work.app)
+    let composer = client.composer.Composer.new(work.app)
+    let shown = work.app.draft_key()
+    let w = Window { work: move work, sidebar, composer, glass, shown }
+    w.slots.follow(w.work.app)
+    w
+}
+
+/// Opens the inspector from the start.
+pub fn Window.show_changes(mut w: Window) { w.info.open = !w.is_fresh() }
+/// Settings: whether panes slide and rows fold, and whether the sidebar shows timestamps.
+pub fn Window.prefer(mut w: Window, moves: bool, timestamps: bool) {
+    w.moves = moves
+    w.sidebar.still = !moves
+    w.sidebar.show_timestamps(timestamps, w.work.app)
+}
+/// Whether the window shows a new conversation.
+pub fn Window.is_fresh(w: Window) -> bool { w.work.app.selected.is_empty() }
+/// What the Mac shows as the window's title.
+pub fn Window.title(w: Window) -> str { "${if w.project().is_empty() { "" } else { "${w.project()} / " }}${w.thread()} — Lil Code" }
+fn Window.project(w: Window) -> str { if w.work.app.has_project() { w.work.app.project.clone() } else { "" } }
+fn Window.thread(w: Window) -> str { "${if w.work.app.current() is .Some(c) { c.title.clone() } else { "New Thread" }}${w.note}" }
+
+/// Puts the keyboard in the composer, once the window has been drawn.
+pub fn Window.focus(w: Window, mut cmds: ui.Cmds<Msg>) { cmds.scope(|move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut c => w.composer.focus(mut c) } }
+
+/// Changes the workspace, and brings every part of the window in step.
+pub fn Window.perform(mut w: Window, move action: model.Action, mut cmds: ui.Cmds<Msg>) {
+    cmds.scope(|move m: client.workspace.Msg| -> Msg { .Work(move m) }) { mut c => w.work.perform(move action, mut c) }
+    w.follow(true, mut cmds)
+}
+
+/// After anything changed the workspace. Another conversation takes the keyboard to the composer.
+fn Window.follow(mut w: Window, focuses: bool, mut cmds: ui.Cmds<Msg>) {
+    let key = w.work.app.draft_key()
+    let switched = key != w.shown
+    w.shown = key
+    cmds.scope(|move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut c => w.sidebar.sync(w.work.app, "", mut c) }
+    cmds.scope(|move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut c => w.composer.sync(w.work.app, mut c) }
+    w.slots.follow(w.work.app)
+    if w.is_fresh() { w.info.open = false }
+    if switched && focuses { w.focus(mut cmds) }
+    if w.work.review is .Some(r) && !w.asking { w.ask(r.approval, r.allow, mut cmds) }
+}
+/// The model wants a person to read the request again before it is answered.
+fn Window.ask(mut w: Window, approval: model.Approval, allow: bool, mut cmds: ui.Cmds<Msg>) {
+    w.asking = true
+    let a = ui.Alert.new<Msg>(approval.action, "${approval.folder}${if approval.details.is_empty() { "" } else { "\n\n${approval.details}" }}")
+    a.button(if allow { "Allow" } else { "Deny" }, .Normal, .Confirm(true))
+    a.button("Cancel", .Cancel, .Confirm(false))
+    cmds.alert(move a)
+}
+
+pub fn Window.on(mut w: Window, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
+    match move msg {
+        .Side(m) => {
+            let out = cmds.scope(|move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut c => w.sidebar.on(move m, mut w.work, mut c) }
+            w.follow(false, mut cmds)
+            match out {
+                .Compose => w.focus(mut cmds)
+                .Review => { w.latest(mut cmds); w.focus(mut cmds) }
+                .Timestamps(on) => return .Timestamps(on)
+                .Nothing => ()
+            }
+        }
+        .Compose(m) => {
+            let out = cmds.scope(|move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut c => w.composer.on(move m, mut w.work, mut c) }
+            w.follow(true, mut cmds)
+            if out is .Sent { w.latest(mut cmds) }
+            if out is .Accounts { return .Settings { accounts: true } }
+        }
+        .Slot(m) => if w.slots.on(move m, w.work.app) is .Do(action) { w.perform(action, mut cmds); w.focus(mut cmds) }
+        .Work(m) => {
+            cmds.scope(|move m: client.workspace.Msg| -> Msg { .Work(move m) }) { mut c => w.work.on(move m, mut c) }
+            w.follow(true, mut cmds)
+        }
+        .New => { w.perform(.NewThread, mut cmds); w.focus(mut cmds) }
+        .Select(id) => { w.perform(.Select(id), mut cmds); w.focus(mut cmds) }
+        .Send => {
+            let _ = cmds.scope(|move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut c => w.composer.send(mut w.work, mut c) }
+            w.follow(true, mut cmds)
+            w.latest(mut cmds)
+        }
+        .Stop => w.perform(.Stop, mut cmds)
+        .Retry => w.perform(.Retry(w.work.app.selected.clone()), mut cmds)
+        .Review | .Latest => w.latest(mut cmds)
+        .Toggle(pane) => w.toggle(pane)
+        .Drag(pane, e, shown) => {
+            let (side, info) = w.panes()
+            if pane is .Side { side.drag(e, shown, 1.0); w.side = side } else { info.drag(e, shown, -1.0); w.info = info; if e.kind is .End { w.sized = true } }
+        }
+        .Reset(pane) => if pane is .Side { w.side.reset() } else { w.info.held = .None; w.sized = false }
+        .Nudge(pane, by) => {
+            let (side, info) = w.panes()
+            if pane is .Side { side.nudge(by); w.side = side } else { info.nudge(by); w.info = info; w.sized = true }
+        }
+        .Go(forward) => {
+            cmds.scope(|move m: client.workspace.Msg| -> Msg { .Work(move m) }) { mut c => w.work.go(forward, mut c) }
+            w.follow(true, mut cmds)
+            w.focus(mut cmds)
+        }
+        .Beside(down) => {
+            cmds.scope(|move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut c => w.sidebar.advance(down, mut w.work, mut c) }
+            w.follow(true, mut cmds)
+        }
+        .Nth(i) => { let ids = w.sidebar.threads(); if i < ids.len() { w.perform(.Select(ids[i].clone()), mut cmds) } }
+        .Commands => cmds.pull_down(w.commands())
+        .CommandsAt(id) => cmds.pull_down_at(id, w.commands())
+        .Settings(accounts) => return .Settings { accounts }
+        .Confirm(yes) => {
+            w.asking = false
+            cmds.scope(|move m: client.workspace.Msg| -> Msg { .Work(move m) }) { mut c => w.work.confirm(yes, mut c) }
+            w.follow(true, mut cmds)
+        }
+        .Here { id, w: wide } => { w.node = id; w.wide = wide }
+    }
+    .Nothing
+}
+
+/// Scrolls to the end of the conversation, where a request waits.
+fn Window.latest(w: Window, mut cmds: ui.Cmds<Msg>) { if !w.node.is_none() { cmds.scroll(kit.scroll.content(latest(conversation_id(w.node))), .End, w.moves) } }

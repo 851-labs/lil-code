@@ -1,0 +1,58 @@
+/// What the command palette offers, and the window's shortcuts. macOS draws the menu.
+namespace client.window
+
+fn Window.commands(w: Window) -> ui.Menu<Msg> {
+    let app = w.work.app
+    let m = ui.Menu.new<Msg>()
+    m.item("New thread", .New); m.symbol("square.and.pencil"); m.key(ui.cmd("n"))
+    if !w.is_fresh() {
+        m.line()
+        if app.can_stop() { m.item("Stop current turn", .Stop); m.symbol("stop.circle") }
+        if app.can_retry() { m.item("Retry failed turn", .Retry); m.symbol("arrow.clockwise") }
+        if app.phase().needs_person() { m.item("Review request", .Review); m.symbol("checkmark.shield"); m.key(ui.cmd_shift("r")) }
+        m.item(if w.panes().1.open { "Hide inspector" } else { "Show inspector" }, .Toggle(.Info)); m.symbol("sidebar.right"); m.key(ui.cmd_shift("d"))
+    }
+    m.line()
+    m.item("Settings…", .Settings(false)); m.symbol("gearshape"); m.key(ui.cmd(","))
+    m.item("Manage accounts", .Settings(true)); m.symbol("person.crop.circle")
+    m.item(if w.panes().0.open { "Hide sidebar" } else { "Show sidebar" }, .Toggle(.Side)); m.symbol("sidebar.left")
+    if !w.is_fresh() { m.item("Jump to latest message", .Latest); m.symbol("arrow.down.to.line") }
+    m.line()
+    if app.can_choose_location() {
+        let place = if app.draft().location == model.Location.Local { model.Location.Worktree } else { model.Location.Local }
+        m.item("Use ${place.name()}", .Work(.Perform(.Location(place)))); m.symbol("arrow.triangle.branch")
+    }
+    if app.can_choose_access() {
+        for one in app.access_options() { if one != app.draft().access { m.item(one.name(), .Work(.Perform(.Access(one)))); m.symbol("checkmark.shield") } }
+    }
+    if w.work.can_go(false) { m.item("Back", .Go(false)); m.symbol("chevron.backward"); m.key(ui.cmd("[")) }
+    if w.work.can_go(true) { m.item("Forward", .Go(true)); m.symbol("chevron.forward"); m.key(ui.cmd("]")) }
+    if !w.sidebar.threads().is_empty() {
+        m.item("Previous sidebar item", .Beside(false)); m.symbol("arrow.up")
+        m.item("Next sidebar item", .Beside(true)); m.symbol("arrow.down")
+    }
+    m
+}
+
+fn Window.keys(w: Window, mut v: ui.View<Msg>) {
+    if !w.shortcuts { return }
+    let cmd = ui.Mods { cmd: true }
+    let shift = ui.Mods { cmd: true, shift: true }
+    let ctrl = ui.Mods { cmd: true, ctrl: true }
+    v.key(.Char { ch: 'n' }, cmd, .New)
+    v.key(.Enter, cmd, .Send)
+    v.key(.Char { ch: 'r' }, shift, .Review)
+    v.key(.Char { ch: '.' }, ctrl, .Stop)
+    v.key(.Char { ch: 'k' }, cmd, .CommandsAt(v.scope_id().child("window").child("bar").child("actions")))
+    v.key(.Char { ch: 's' }, ctrl, .Toggle(.Side))
+    v.key(.Char { ch: 'd' }, shift, .Toggle(.Info))
+    v.key(.Char { ch: ',' }, cmd, .Settings(false))
+    v.key(.Char { ch: '.' }, cmd, .Settings(false))
+    v.key(.Char { ch: '[' }, cmd, .Go(false))
+    v.key(.Char { ch: ']' }, cmd, .Go(true))
+    for down in [false, true] {
+        v.key(.Char { ch: if down { ']' } else { '[' } }, shift, .Beside(down))
+        v.key(if down { .Down } else { .Up }, ui.Mods { cmd: true, opt: true }, .Beside(down))
+    }
+    for i in 0..9u64 { v.key(.Char { ch: '1' + i.to_u32() }, cmd, .Nth(i)) }
+}

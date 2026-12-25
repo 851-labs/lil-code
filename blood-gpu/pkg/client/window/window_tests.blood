@@ -1,0 +1,117 @@
+/// The whole window on live data, driven with the events a person makes.
+namespace client.window
+
+struct Page { one: Window, two: Window, out: Out = .Nothing }
+enum PageMsg { One(Msg), Two(Msg) }
+struct Desk { scene: ui.Scene<PageMsg>, page: Page, shell: ui.FakeShell = ui.FakeShell {} }
+
+const W: f32 = 1100.0
+const H: f32 = 600.0
+
+/// Two windows with workspaces of their own, one under the other.
+fn show(page: Page, mut v: ui.View<PageMsg>) {
+    let p = kit.palette(false)
+    v.col("page", ui.Box { h: .Fill }) { mut v =>
+        v.stack("a", ui.Box { h: .Fixed(H) }) { mut v => v.scope("one", |move m: Msg| -> PageMsg { .One(move m) }) { mut v => page.one.draw(p, W, H, mut v) } }
+        v.stack("b", ui.Box { h: .Fixed(H) }) { mut v => v.scope("two", |move m: Msg| -> PageMsg { .Two(move m) }) { mut v => page.two.draw(p, W, H, mut v) } }
+    }
+}
+fn take(mut page: Page, move m: PageMsg, move c: ui.Cmds<PageMsg>) -> ui.Cmds<PageMsg> {
+    match move m {
+        .One(m) => { page.out = cmds_one(mut page.one, move m, mut c) }
+        .Two(m) => { let _ = c.scope(|move m: Msg| -> PageMsg { .Two(move m) }) { mut c => page.two.on(move m, mut c) } }
+    }
+    move c
+}
+fn cmds_one(mut w: Window, move m: Msg, mut c: ui.Cmds<PageMsg>) -> Out { c.scope(|move m: Msg| -> PageMsg { .One(move m) }) { mut c => w.on(move m, mut c) } }
+
+fn Desk.make() -> Desk {
+    let one = Window.new(client.workspace.Workspace.mock(), 100)
+    let two = Window.new(client.workspace.Workspace.mock(), 110)
+    two.shortcuts = false
+    let d = Desk { scene: ui.Scene.new<PageMsg>(W, H * 2.0), page: Page { one: move one, two: move two } }
+    d.wait(3)
+    move d
+}
+fn Desk.step(mut d: Desk) { let _ = d.scene.step_with(d.page, mut d.shell, ui.OutlineText {}, show) }
+fn Desk.send(mut d: Desk, e: ui.Input) { d.scene.input_with(mut d.page, e, show, take); d.step() }
+fn Desk.say(mut d: Desk, move m: Msg) { ui.dispatch_with(mut d.scene, mut d.page, .One(move m), show, take); d.step() }
+fn Desk.wait(mut d: Desk, frames: u64) { for _ in 0..frames { let now = d.scene.now_ns + 16_000_000; d.send(.Tick { now_ns: now }) } }
+fn Desk.kind(mut d: Desk, text: str) { d.send(.Commit { text: text.clone() }) }
+
+test "a message is sent and answered, and the other window hears nothing of it" {
+    let d = Desk.make()
+    d.say(.New)
+    d.wait(2)
+    d.kind("Check the titles")
+    d.send(.Key { key: .Enter })
+    let id = d.page.one.work.app.selected.clone()
+    assert !id.is_empty() && d.page.one.work.is_playing()
+    d.wait(1200)
+    assert !d.page.one.work.is_playing()
+    assert d.page.one.work.app.current() is .Some(c) && c.entries.len() > 1
+    assert d.page.two.work.app.selected.is_empty() && d.page.two.work.app.threads.len() + 1 == d.page.one.work.app.threads.len()
+    assert d.page.one.sidebar.selected == "thread/$id"
+}
+
+test "Stop ends the turn in the middle" {
+    let d = Desk.make()
+    d.say(.New)
+    d.wait(2)
+    d.kind("Check the titles")
+    d.send(.Key { key: .Enter })
+    d.wait(10)
+    d.send(.Key { key: .Char { ch: '.' }, mods: ui.Mods { cmd: true, ctrl: true } })
+    assert d.page.one.work.app.phase() is .Idle
+    let n = if d.page.one.work.app.current() is .Some(c) { c.entries.len() } else { 0 }
+    d.wait(200)
+    assert d.page.one.work.app.current() is .Some(c) && c.entries.len() == n
+}
+
+test "an approval is answered in the conversation" {
+    let d = Desk.make()
+    d.say(.Side(.Pick("thread/sidebar-shortcuts")))
+    assert d.page.one.work.app.phase() is .Waiting(_)
+    d.say(.Slot(.Answer(false)))
+    assert !(d.page.one.work.app.phase() is .Waiting(_))
+}
+
+test "Back and Forward return, and the keyboard goes to the composer" {
+    let d = Desk.make()
+    d.say(.Select("composer"))
+    d.say(.Select("split-panes"))
+    d.send(.Key { key: .Char { ch: '[' }, mods: ui.Mods { cmd: true } })
+    assert d.page.one.work.app.selected == "composer"
+    d.kind("here")
+    assert d.page.one.composer.text() == "here"
+    d.send(.Key { key: .Char { ch: ']' }, mods: ui.Mods { cmd: true } })
+    assert d.page.one.work.app.selected == "split-panes" && d.page.one.composer.text() == ""
+    d.send(.Key { key: .Char { ch: ']' }, mods: ui.Mods { cmd: true, shift: true } })
+    assert d.page.one.work.app.selected == "sidebar-shortcuts"
+}
+
+test "a new conversation closes the inspector" {
+    let d = Desk.make()
+    d.say(.Toggle(.Info))
+    assert !d.page.one.info.open
+    d.say(.Select("composer"))
+    d.say(.Toggle(.Info))
+    d.wait(60)
+    assert d.page.one.panes().1.open && d.page.one.panes().1.size == 330.0
+    d.say(.New)
+    assert !d.page.one.info.open
+}
+
+test "the sidebar gives way in a narrow window" {
+    let side = kit.PaneWidth { size: 254.0, usual: 254.0 }
+    let info = kit.PaneWidth { size: 330.0, min: 280.0 }
+    assert fit(760.0, side, info).0.open == false
+    assert fit(760.0, side, kit.PaneWidth { open: false, ..info }).0.size == 254.0
+    assert fit(1100.0, side, info).1.size == 330.0
+}
+
+test "a sample's account button asks for Settings" {
+    let d = Desk.make()
+    d.say(.Settings(true))
+    assert d.page.out == Out.Settings { accounts: true }
+}
