@@ -23,7 +23,7 @@ enum Live {
     TranscriptStress(pixelbook.examples.transcript_stress.State)
     Panels(pixelbook.examples.panels.State)
     Sidebar(pixelbook.examples.side_pane.State)
-    Sections(pixelbook.examples.sections.State)
+    Sections(pixelbook.examples.side_pane.State)
     Changes(pixelbook.examples.changes.State)
     Settings(pixelbook.examples.settings.State)
     Accounts(pixelbook.examples.accounts.State)
@@ -64,7 +64,7 @@ enum LiveMsg {
     TranscriptStress(pixelbook.examples.transcript_stress.Msg)
     Panels(pixelbook.examples.panels.Msg)
     Sidebar(pixelbook.examples.side_pane.Msg)
-    Sections(pixelbook.examples.sections.Msg)
+    Sections(pixelbook.examples.side_pane.Msg)
     Changes(pixelbook.examples.changes.Msg)
     Settings(pixelbook.examples.settings.Msg)
     Accounts(pixelbook.examples.accounts.Msg)
@@ -195,7 +195,7 @@ fn Live.example(l: Live) -> Example<LiveMsg> {
         .TranscriptStress(s) => pixelbook.examples.transcript_stress.example(s).wrapped(|move m: pixelbook.examples.transcript_stress.Msg| -> LiveMsg { .TranscriptStress(move m) })
         .Panels(s) => pixelbook.examples.panels.example(s).wrapped(|move m: pixelbook.examples.panels.Msg| -> LiveMsg { .Panels(move m) })
         .Sidebar(s) => pixelbook.examples.sidebar.example(s).wrapped(|move m: pixelbook.examples.side_pane.Msg| -> LiveMsg { .Sidebar(move m) })
-        .Sections(s) => pixelbook.examples.sections.example(s).wrapped(|move m: pixelbook.examples.sections.Msg| -> LiveMsg { .Sections(move m) })
+        .Sections(s) => pixelbook.examples.sections.example(s).wrapped(|move m: pixelbook.examples.side_pane.Msg| -> LiveMsg { .Sections(move m) })
         .Changes(s) => pixelbook.examples.changes.example(s).wrapped(|move m: pixelbook.examples.changes.Msg| -> LiveMsg { .Changes(move m) })
         .Settings(s) => pixelbook.examples.settings.example(s).wrapped(|move m: pixelbook.examples.settings.Msg| -> LiveMsg { .Settings(move m) })
         .Accounts(s) => pixelbook.examples.accounts.example(s).wrapped(|move m: pixelbook.examples.accounts.Msg| -> LiveMsg { .Accounts(move m) })
@@ -239,7 +239,7 @@ fn Live.draw(l: Live, p: kit.Palette, area: ui.Size, mut v: ui.View<LiveMsg>) {
         .TranscriptStress(s) => v.scope(LIVE, |move m: pixelbook.examples.transcript_stress.Msg| -> LiveMsg { .TranscriptStress(move m) }) { mut v => pixelbook.examples.transcript_stress.draw(s, p, area, mut v) }
         .Panels(s) => v.scope(LIVE, |move m: pixelbook.examples.panels.Msg| -> LiveMsg { .Panels(move m) }) { mut v => pixelbook.examples.panels.draw(s, p, area, mut v) }
         .Sidebar(s) => v.scope(LIVE, |move m: pixelbook.examples.side_pane.Msg| -> LiveMsg { .Sidebar(move m) }) { mut v => pixelbook.examples.sidebar.draw(s, p, area, mut v) }
-        .Sections(s) => v.scope(LIVE, |move m: pixelbook.examples.sections.Msg| -> LiveMsg { .Sections(move m) }) { mut v => pixelbook.examples.sections.draw(s, p, area, mut v) }
+        .Sections(s) => v.scope(LIVE, |move m: pixelbook.examples.side_pane.Msg| -> LiveMsg { .Sections(move m) }) { mut v => pixelbook.examples.sections.draw(s, p, area, mut v) }
         .Changes(s) => v.scope(LIVE, |move m: pixelbook.examples.changes.Msg| -> LiveMsg { .Changes(move m) }) { mut v => pixelbook.examples.changes.draw(s, p, area, mut v) }
         .Settings(s) => v.scope(LIVE, |move m: pixelbook.examples.settings.Msg| -> LiveMsg { .Settings(move m) }) { mut v => pixelbook.examples.settings.draw(s, p, area, mut v) }
         .Accounts(s) => v.scope(LIVE, |move m: pixelbook.examples.accounts.Msg| -> LiveMsg { .Accounts(move m) }) { mut v => pixelbook.examples.accounts.draw(s, p, area, mut v) }
@@ -266,7 +266,7 @@ fn Live.draw(l: Live, p: kit.Palette, area: ui.Size, mut v: ui.View<LiveMsg>) {
 /// The part of an example that lies on a material of the Mac. The frame leaves its dots out there.
 fn Live.covered(l: Live, p: kit.Palette, area: ui.Size, mut v: ui.View<SectionMsg>) -> Option<ui.Rect> {
     match l {
-        .Sidebar(s) => .Some(pixelbook.examples.side_pane.covered(s, p, area, mut v))
+        .Sidebar(s) | .Sections(s) => .Some(pixelbook.examples.side_pane.covered(s, p, area, mut v))
         _ => .None
     }
 }
@@ -285,6 +285,7 @@ fn Live.draw_over(l: Live, p: kit.Palette, mut v: ui.View<LiveMsg>) {
         .Combobox(s) => v.scope(LIVE, |move m: pixelbook.examples.combobox.Msg| -> LiveMsg { .Combobox(move m) }) { mut v => pixelbook.examples.combobox.draw_over(s, p, mut v) }
         .Popper(s) => v.scope(LIVE, |move m: pixelbook.examples.popper.Msg| -> LiveMsg { .Popper(move m) }) { mut v => pixelbook.examples.popper.draw_over(s, p, mut v) }
         .Sidebar(s) => v.scope(LIVE, |move m: pixelbook.examples.side_pane.Msg| -> LiveMsg { .Sidebar(move m) }) { mut v => pixelbook.examples.sidebar.draw_over(s, p, mut v) }
+        .Sections(s) => v.scope(LIVE, |move m: pixelbook.examples.side_pane.Msg| -> LiveMsg { .Sections(move m) }) { mut v => pixelbook.examples.sections.draw_over(s, p, mut v) }
         _ => {}
     }
 }
@@ -379,7 +380,7 @@ fn Live.after(move l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>, mut h
         }
         .Sections(s) => {
             let s = move s
-            if move msg is .Sections(m) { cmds.scope(|move m: pixelbook.examples.sections.Msg| -> LiveMsg { .Sections(move m) }) { mut c => pixelbook.examples.sections.on(mut s, move m, mut c, mut host) } }
+            if move msg is .Sections(m) { cmds.scope(|move m: pixelbook.examples.side_pane.Msg| -> LiveMsg { .Sections(move m) }) { mut c => pixelbook.examples.sections.on(mut s, move m, mut c, mut host) } }
             .Sections(move s)
         }
         .Changes(s) => {

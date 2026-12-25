@@ -1,0 +1,19 @@
+namespace pixelbook
+
+test "Sections starts with its own sections, the archive and the hosts" {
+    let d = Desk.make("sections")
+    assert d.rows(0).starts_with("Pinned, Keep pinned threads first, Restore split panes, Side Projects, [Simplify the composer], Icebox, Terminal color presets, Threads, Cover sidebar shortcuts")
+    assert d.rows(1) == "Pinned, Keep pinned threads first, Restore split panes, Threads, Archived, [Window shortcuts], Split pane focus"
+    // A folded group still shows a thread that needs an answer.
+    assert d.rows(2) == "Pinned, Keep pinned threads first, Restore split panes, Hosts, This Mac, Cover sidebar shortcuts, Mac mini, [Terminal color presets], Offline tile cache, Archived"
+}
+
+test "a thread moves between sections and out of the archive" {
+    let d = Desk.make("sections")
+    let turn = d.s.page.sections[0].turn
+    d.say(.Section(d.s.page.id, 0, .Live(turn, .Sections(.Side(.Organize { change: .Move { thread: "composer", section: "icebox", before: "" }, reveal: "composer" })))))
+    assert d.rows(0).contains("Icebox, Terminal color presets, [Simplify the composer]")
+    assert d.s.page.sections[0].said == "Simplify the composer"
+    d.say(.Section(d.s.page.id, 0, .Reset))
+    assert d.rows(0).contains("Side Projects, [Simplify the composer]")
+}

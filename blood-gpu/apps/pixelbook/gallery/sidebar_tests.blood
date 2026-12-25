@@ -3,7 +3,7 @@ namespace pixelbook
 
 /// The rows of a sidebar on the page, with the one in front in brackets.
 fn Desk.rows(d: Desk, i: u64) -> str {
-    let s = match d.s.page.sections[i].live { .Sidebar(s) => s, _ => return "" }
+    let s = match d.s.page.sections[i].live { .Sidebar(s) => s, .Sections(s) => s, _ => return "" }
     let front = s.work.app.selected.clone()
     let names: Vec<str> = []
     for r in s.sidebar.rows { names.push(if r.item is .Thread(id) && id == front { "[${r.title}]" } else { r.title.clone() }) }
