@@ -1,0 +1,41 @@
+/// Small Mac programs in `mac_tests/` that press keys and quit as macOS would, on windows behind all others.
+namespace ui.mac_program_tests
+
+/// Builds `mac_tests/NAME.m` with the shell and runs it. It says what went wrong itself.
+priv fn passes(name: str) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails {
+    std.sys.IoError
+} {
+    let folder = std.r#test.TempDir.with_prefix("ui_mac_program")?
+    defer std.r#test.TempDir.close_quiet(move folder)
+    let program = folder.join(name)?
+    let build = std.sys.command("xcrun")
+    build.args = [
+        "clang", "-std=gnu23", "-fobjc-arc", "-Wall", "-Wextra", "-Werror", "-DUI_METAL_TEST", "-Ipkg/ui/mac"
+        "-Ipkg/ui", "pkg/ui/mac_tests/$name.m", "pkg/ui/mac/shell_mac.m", "pkg/ui/mac/metal_mac.m"
+        "pkg/ui/mac/a11y_mac.m", "pkg/ui/mac/probe_mac.m"
+    ]
+    for framework in [
+        "Cocoa", "Metal", "QuartzCore", "CoreText", "ImageIO", "UniformTypeIdentifiers", "Carbon", "CoreVideo"
+        "IOSurface", "Accessibility"
+    ] {
+        build.args.push("-framework")
+        build.args.push(framework.clone())
+    }
+    build.args.push("-o")
+    build.args.push(program.clone())
+    let built = std.sys.Process.run_status(build)?
+    if !(built.status is .Code { code: 0 }) {
+        std.sys.Stdio.eprintln(built.stderr)
+        return false
+    }
+    let ran = std.sys.Process.run_status(std.sys.command(program))?
+    if !(ran.status is .Code { code: 0 }) { std.sys.Stdio.eprintln(ran.stderr) }
+    ran.status is .Code { code: 0 } && ran.stdout.ends_with("ok\n")
+}
+
+test "Command shortcuts are Latin letters on Russian, Greek, Hebrew and Dvorak-QWERTY keyboards" {
+    if std.os.target_os() != 1u8 { return }
+    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        assert passes("layouts")?
+    }
+}

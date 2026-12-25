@@ -2560,19 +2560,9 @@ static void sync_close_menu_for_key_window(NSWindow *ignoring) {
     sync_close_menu_item(tabbed);
 }
 
-static bool event_is_close_key(NSEvent *e) {
-    NSString *ign = e.charactersIgnoringModifiers;
-    if (ign.length > 0) {
-        unichar c = [ign characterAtIndex:0];
-        if (c == 'w' || c == 'W') return true;
-    }
-    NSString *base = [e charactersByApplyingModifiers:0];
-    if (base.length > 0) {
-        unichar c = [base characterAtIndex:0];
-        if (c == 'w' || c == 'W') return true;
-    }
-    return e.keyCode == 13; // kVK_ANSI_W: covers non-Latin layouts where AppKit falls back to ANSI keyCode.
-}
+#include "keys_mac.inc"
+
+static bool event_is_close_key(NSEvent *e) { return chord_key(e) == 'w'; }
 
 // Dispatches a Cmd key equivalent through the main menu bar, skipping the standard Edit items when a
 // Blood view (or an active Blood overlay) owns the key so Cmd+Z/X/C/V/A stay routed to Blood
@@ -3279,9 +3269,7 @@ static NSView *shell_hit_view(const MacShell *s, NSPoint win_pt) {
 static bool owns_key(const MacShell *s, NSEvent *e, uint32_t mods) {
     if (s->own_key_n == 0u) return false;
     int32_t named = named_key_code(e.keyCode);
-    NSString *base = [e charactersByApplyingModifiers:0];
-    uint32_t key = named != 0 ? (uint32_t)named : first_scalar(base.length ? base : e.charactersIgnoringModifiers);
-    if (key >= 'A' && key <= 'Z') key += 32u;
+    uint32_t key = named != 0 ? (uint32_t)named : chord_key(e);
     for (uint32_t i = 0; i < s->own_key_n; i++) if (s->own_keys[i] == (key | mods << 24)) return true;
     return false;
 }
@@ -3606,11 +3594,8 @@ static uint64_t blood_ui_poll_impl(
                             if (e.keyCode == kVK_Tab) refresh_look_input(dst);
                             inbox_push(dst, (HostEvent){ .kind = 7u, .mods = key_mods, .a = named, .b = hw_kc, .t_ns = ts });
                         } else if ((mods & (1u | 4u | 8u)) != 0) {
-                            // Cmd, Option, or Ctrl chords name the unshifted base key, lowercase, so
-                            // Cmd+Shift+] is ']' and Option+E is 'e' (active IME Option input ran above).
-                            NSString *base = [e charactersByApplyingModifiers:0];
-                            uint32_t ch = first_scalar(base.length ? base : e.charactersIgnoringModifiers);
-                            if (ch >= 'A' && ch <= 'Z') ch += 32u;
+                            // Active IME Option input ran above.
+                            uint32_t ch = chord_key(e);
                             if (ch >= 32u && ch < 0xF700u) inbox_push(dst, (HostEvent){ .kind = 7u, .mods = key_mods, .a = (int32_t)ch, .b = hw_kc, .t_ns = ts });
                         } else {
                             // Typed text: the character with Shift and Option applied; AppKit's private-use
@@ -3633,9 +3618,7 @@ static uint64_t blood_ui_poll_impl(
                             int32_t hw_kc = (int32_t)e.keyCode;
                             int32_t a = named;
                             if (a == 0) {
-                                NSString *base = [e charactersByApplyingModifiers:0];
-                                uint32_t ch = first_scalar(base.length ? base : e.charactersIgnoringModifiers);
-                                if (ch >= 'A' && ch <= 'Z') ch += 32u;
+                                uint32_t ch = chord_key(e);
                                 if (ch >= 32u && ch != 127u && (ch < 0xF700u || ch > 0xF8FFu)) a = (int32_t)ch;
                             }
                             inbox_push(dst, (HostEvent){ .kind = UI_EV_KEY_UP, .mods = mods, .a = a, .b = hw_kc, .t_ns = ts });
