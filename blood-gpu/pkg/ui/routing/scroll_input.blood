@@ -10,6 +10,8 @@ namespace ui.engine
 const STALE_NS: u64 = 100_000_000
 /// Wheel steps closer together than this belong to the view the first one moved.
 const NOTCHES_NS: u64 = 400_000_000
+/// How often a spinner is drawn: enough to look smooth, and a quarter of the frames of a fast display.
+pub const FADE_STEP_NS: u64 = 33_000_000
 
 @budget(max_heap_allocs: 0)
 fn paints(moved: bool) -> FrameKind { if moved { .Paint } else { .Idle } }
@@ -566,11 +568,12 @@ fn scroll_cancel<Msg>(mut w: ui.Scene<Msg>) {
     let _ = bar_hover(mut w, -1.0, -1.0)
 }
 
-/// Asks for a frame once a scroller starts to fade, and pages again under a held button.
+/// Asks for a frame once a scroller starts to fade, or when a spinner is due for its next step, and pages again under a held button.
 @budget(max_heap_allocs: 0)
 fn scroll_tick<Msg>(mut w: ui.Scene<Msg>) {
     let now = w.now_ns
     if w.eph.bar_deadline(w.shown_ns) is .Some(due) && now >= due { w.eph.scroll_clock = w.eph.scroll_clock.wrapping_add(1) }
+    if w.slab.v.decl.only_fades() && now >= w.shown_ns + FADE_STEP_NS { w.eph.scroll_clock = w.eph.scroll_clock.wrapping_add(1) }
     if w.eph.bar_grab is .Some(g) && g.paging && now >= g.again_ns {
         w.eph.bar_grab = .Some(BarGrab { again_ns: now + PAGE_AGAIN_NS, ..g })
         let _ = page_bar(mut w)

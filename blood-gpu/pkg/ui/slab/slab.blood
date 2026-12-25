@@ -1055,6 +1055,13 @@ pub fn Decl.drifting(d: ui.engine.Decl) -> bool {
     any
 }
 
+/// Whether what drifts is all `Drift.Fade`, as in a spinner. It needs only a frame now and then.
+@budget(max_heap_allocs: 0)
+fn Decl.only_fades(d: ui.engine.Decl) -> bool {
+    for way in d.drift { if !(way is .Still | .Fade { .. }) { return false } }
+    d.drifting()
+}
+
 @budget(max_heap_allocs: 0)
 pub fn Decl.clear(mut d: ui.engine.Decl) {
     d.id.clear()
