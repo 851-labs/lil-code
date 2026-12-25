@@ -2576,6 +2576,7 @@ pub fn View.style<Msg>(mut v: ui.View<Msg>, s: ui.Style) -> ui.StyleId {
         opacity_window: s.opacity_window.normalize()
         fade_exit: s.fade_exit || s.fold
         enter_after: ui.nonneg_f32(s.enter_after)
+        lift: ui.clamp01(s.lift)
         ..s
     }
     let slot = v.decl.intern_style(ui.engine.NO_SLOT, clean)

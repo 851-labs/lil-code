@@ -162,6 +162,7 @@ pub struct Routing {
     prepared: Option<ui.authority.Stamp> = .None
     current: Option<u64> = .None
     overlays: Vec<ui.authority.Region>
+    raised: Vec<ui.authority.Region>
     scratch: ui.authority.RouteTable
     staged: FrameData
     submitted: FrameData
@@ -181,6 +182,7 @@ pub fn Routing.new(window: u64, cap: u64) -> Routing {
     Routing {
         window
         overlays: Vec.with_capacity(cap * 2)
+        raised: Vec.with_capacity(cap * 2)
         scratch: ui.authority.RouteTable {
             stamp: ui.authority.Stamp { window, rev: 0 }
             rows: Vec.with_capacity(cap * 2)
@@ -257,11 +259,11 @@ fn push_field(mut r: Routing, target: ui.authority.Target, decl: Decl, laid: Lai
 }
 
 /// Preserve declaration order for keyboard traversal. Only the point-pick
-/// projection is layered: collect overlay geometry in scratch and append it
-/// above the entire base, keeping each layer stable.
+/// projection is layered: collect geometry in the air and overlay geometry in scratch and append
+/// them above the entire base, keeping each layer stable.
 @budget(max_heap_allocs: 0)
-fn add_region(mut r: Routing, overlay: bool, area: ui.authority.Region) {
-    if overlay { r.overlays.push(area) } else { r.scratch.rows.push(area) }
+fn add_region(mut r: Routing, overlay: bool, raised: bool, area: ui.authority.Region) {
+    if overlay { r.overlays.push(area) } else if raised { r.raised.push(area) } else { r.scratch.rows.push(area) }
 }
 
 fn push_region(mut r: Routing, h: Hit, m: Membership, decl: Decl, laid: Laid, shown: Shown,
@@ -286,12 +288,13 @@ fn push_region(mut r: Routing, h: Hit, m: Membership, decl: Decl, laid: Laid, sh
     } else {
         ui.authority.Region { x: rect.x, y: rect.y, w: rect.w, h: rect.h, target: .None }
     }
-    if h.blocks { add_region(mut r, h.overlay, area) }
+    let raised = shown.is_raised(h.node.to_u64())
+    if h.blocks { add_region(mut r, h.overlay, raised, area) }
     if !(h.kind is .Button | .Scroll) { return }
     let .Some(target) = m.projected(h) else { return }
     if target.window != r.window { return }
     let lane: ui.authority.Lane = if h.kind is .Scroll { .Scroll } else { .Control }
-    add_region(mut r, h.overlay, ui.authority.Region { lane, target: .Some(target), ..area })
+    add_region(mut r, h.overlay, raised, ui.authority.Region { lane, target: .Some(target), ..area })
     if h.kind is .Button { r.staged.tabs.push(target) }
     if h.kind is .Scroll {
         r.staged.scrolls.push(laid_scroll_range(decl, laid, h.node.to_u64(), h.id))
@@ -449,6 +452,7 @@ fn Routing.prepare_at(mut r: Routing, mut latch: ui.authority.DisplayedLatch, m:
     r.staged.inputs.clear()
     r.staged.tabs.clear()
     r.overlays.clear()
+    r.raised.clear()
     r.backdrops.clear()
     let slide: u64 = 0u64
     for h in hits { push_region(mut r, h, m, d, laid, shown, fields, stops, mut slide) }
@@ -521,6 +525,7 @@ fn Routing.prepare_at(mut r: Routing, mut latch: ui.authority.DisplayedLatch, m:
             }
         }
     }
+    for area in r.raised { r.scratch.rows.push(area) }
     for overlay in r.overlays { r.scratch.rows.push(overlay) }
     let hover = if pick_hover { ui.authority.pick(r.scratch, .Control, px, py) } else { .None }
     if !latch.prepare(mut r.scratch) {

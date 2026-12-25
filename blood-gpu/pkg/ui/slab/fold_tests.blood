@@ -24,7 +24,7 @@ priv fn app(n: u32) -> App {
 priv fn moving() -> ui.Style { ui.Style { animate: true, transition: .Curve(SPRING) } }
 
 priv fn row(s: App, k: u32, mut v: ui.View<Msg>) {
-    let st = v.style(ui.Style { fold: true, fade_enter: true, resize: .Height, bg: .Some(ui.Color.srgb(40u8, 40u8, 44u8, 1.0)), ..moving() })
+    let st = v.style(ui.Style { fold: true, fade_enter: true, resize: .Height, lift: 0.3, bg: .Some(ui.Color.srgb(40u8, 40u8, 44u8, 1.0)), ..moving() })
     let g = v.open_col_ix(k.to_u64(), ui.Box { style: st })
     v.row("line", ui.Box { h: .Fixed(30.0) }, |mut v| { v.text("t", "Row", ui.StyleId.none()) })
     if s.grown[k.to_u64()] {
@@ -208,13 +208,17 @@ test "a swap crosses rows without a jump" {
     r.assert_joined(4u32)
 }
 
-test "with less motion rows land at once, a removed one leaves nothing and a new one fades" {
+test "with less motion rows land at once, and one that comes or goes fades" {
     let r = rig(4u32)
     r.w.prefer(.Reduced)
     r.frame(700u64 * MS)
     r.send(.Show(1u32, false))
-    assert r.box(row_id(1u32)) is .None
+    r.frame(60u64 * MS)
+    let .Some(g) = r.w.slab.shown.find(row_id(1u32)) else { assert false; return }
+    assert r.w.slab.shown.alpha[g] > 0.1 && r.w.slab.shown.alpha[g] < 1.0 && r.w.slab.shown.presented[g].y == 34.0
     assert r.box(row_id(2u32)) is .Some(up) && up.y == 34.0
+    r.frame(700u64 * MS)
+    assert r.box(row_id(1u32)) is .None
     r.send(.Show(1u32, true))
     let .Some(i) = r.w.slab.shown.find(row_id(1u32)) else { assert false; return }
     assert r.w.slab.shown.presented[i].h == 30.0 && r.w.slab.shown.alpha[i] == 0.0
@@ -239,4 +243,66 @@ test "moving text keeps its resting pixels and carries the exact distance" {
         if box[1u64] == rest[1u64] && (shift[1u64] - (at.y - rest[1u64])).abs() < 0.001 { found = true }
     }
     assert found
+}
+
+/// The rows in the air, by number.
+priv fn Rig.up(r: Rig, n: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for k in 0u32..n { if r.w.slab.shown.find(row_id(k)) is .Some(i) && r.w.slab.shown.is_raised(i) { out.push(k) } }
+    out
+}
+
+test "the fewest rows rise when rows change places, and they come down" {
+    let r = rig(6u32)
+    r.frame(600u64 * MS)
+    // 0 1 2 3 4 5 becomes 0 4 2 3 1 5. Two rows stay in order between the others, two jump.
+    r.send(.Swap(1u64, 4u64))
+    r.frame(60u64 * MS)
+    assert r.up(6u32) == [1u32, 4u32]
+    // Whatever stays down never overlaps.
+    let a = r.box(row_id(2u32)) ?? ui.Rect.zero()
+    let b = r.box(row_id(3u32)) ?? ui.Rect.zero()
+    assert a.y + a.h <= b.y + 0.05
+    r.frame(900u64 * MS)
+    assert r.up(6u32).len() == 0u64
+    r.frame(16u64 * MS)
+    assert !r.w.wants_frame()
+    // Growing moves rows without any jump.
+    r.send(.Grow(0u32, true))
+    r.frame(60u64 * MS)
+    assert r.up(6u32).len() == 0u64
+}
+
+test "a row in the air is drawn after everything else" {
+    let r = rig(4u32)
+    r.frame(600u64 * MS)
+    r.send(.Swap(0u64, 3u64))
+    r.frame(60u64 * MS)
+    let fb = ui.engine.FrameBuffers.new()
+    ui.engine.encode_gpu(r.w.slab.v.decl, r.w.slab.shown, .Dark, mut fb)
+    let low: u32 = 0u32
+    let high: u32 = 0u32
+    for q in fb.quads {
+        let band = (q.flags & ui.engine.QUAD_DRAW_BAND_MASK) >> ui.engine.QUAD_DRAW_BAND_SHIFT
+        if band >= 128u32 { high += 1u32 } else { low += 1u32 }
+    }
+    assert high == 2u32 && low > 0u32
+}
+
+test "a row that comes back after it faded out fades in again from nothing" {
+    let r = rig(4u32)
+    r.frame(700u64 * MS)
+    for wait in [40u64, 120u64, 300u64, 360u64] {
+        r.send(.Show(1u32, false))
+        r.frame(wait * MS)
+        let .Some(g) = r.w.slab.shown.find(row_id(1u32)) else { assert false; return }
+        let was = r.w.slab.shown.alpha[g]
+        r.send(.Show(1u32, true))
+        let .Some(i) = r.w.slab.shown.find(row_id(1u32)) else { assert false; return }
+        assert (r.w.slab.shown.alpha[i] - was).abs() < 0.02
+        r.assert_joined(4u32)
+        r.frame(900u64 * MS)
+        let .Some(j) = r.w.slab.shown.find(row_id(1u32)) else { assert false; return }
+        assert r.w.slab.shown.alpha[j] == 1.0
+    }
 }

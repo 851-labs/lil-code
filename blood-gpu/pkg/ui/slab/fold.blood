@@ -256,8 +256,8 @@ priv fn ridden(decl: ui.engine.Decl, prev: ui.engine.Shown, t: ui.engine.Tracks,
 fn fold_of(decl: ui.engine.Decl, prev: ui.engine.Shown, t: ui.engine.Tracks, j: u64) -> (bool, Option<ui.engine.Fold>) {
     let r = prev.presented[j]
     if closing_root(decl, prev, t, j) is .Some(root) {
-        // With geometry off the rows around it land at once, so a ghost would sit on top of them.
-        if !(t.pref is .Full) { return (false, .None) }
+        // With geometry off the rows around it land at once and it fades out over them.
+        if !(t.pref is .Full) { return (true, .None) }
         let f = ui.engine.Fold { id: prev.id[j], root: prev.id[root] }
         if j != root {
             let o = prev.presented[root]
@@ -377,6 +377,19 @@ priv fn ghost_row(shown: ui.engine.Shown, live_now: u64, id: ui.Id, mut from: u6
     .None
 }
 
+/// The fade of a closing row. It is gone before the row is a sliver, so no slices of text or
+/// buttons are left between its neighbours.
+@budget(max_heap_allocs: 0)
+fn closing_fade(how: ui.Transition) -> ui.Transition {
+    match how {
+        .Curve(s) => .Curve(ui.motion.Spring { duration: s.duration * 0.5, bounce: 0.0 })
+        _ => .Curve(ui.motion.Spring { duration: ui.motion.REFLOW.enter.duration * 0.5, bounce: 0.0 })
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn raise_row(mut rows: Vec<bool>, i: u64, yes: bool) { rows[i] = yes }
+
 @budget(max_heap_allocs: 0)
 priv fn set_row(mut rows: Vec<ui.Rect>, i: u64, r: ui.Rect) { rows[i] = r }
 
@@ -419,6 +432,8 @@ fn move_folds(decl: ui.engine.Decl, live_now: u64, mut t: ui.engine.Tracks, anim
         }
         set_row(mut shown.laid, g, l)
         set_row(mut shown.presented, g, r)
+        // One that goes while it is in the air stays there.
+        raise_row(mut shown.raised, g, is_aloft(t, f.id, t_ns) || shown.is_raised(p))
         let (clip, radii) = if decl.clips_children(p) || shown.style[p].clip_children {
             let (inner, own) = inner_clip_box(shown.style[p], box)
             clip_rounded_to(shown.clip[p], shown.clip_radii_at(p), inner, own)
@@ -437,6 +452,7 @@ fn move_folds(decl: ui.engine.Decl, live_now: u64, mut t: ui.engine.Tracks, anim
         }
         let .Some(root) = at else { continue }
         let o = shown.presented[root]
+        raise_row(mut shown.raised, g, shown.is_raised(root))
         let l = shown.laid[root]
         let size = shown.presented[g]
         set_row(mut shown.laid, g, ui.Rect { x: l.x + f.laid_x, y: l.y + f.laid_y, w: shown.laid[g].w, h: shown.laid[g].h })

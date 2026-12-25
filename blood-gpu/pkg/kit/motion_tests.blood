@@ -18,7 +18,9 @@ test "layout moves in and out on one spring" {
 
 test "with less motion rows only fade" {
     let s = kit.Motion { calm: true }.row(ui.Style {})
-    assert s.fade_enter && !s.fold && !s.animate && s.resize is .None
+    assert s.fade_enter && s.fade_exit && !s.fold && !s.animate && s.resize is .None && s.lift == 0.0
+    let box = kit.Motion { calm: true }.shared(ui.Style {})
+    assert box.fade_enter && box.fade_exit && box.enter_after > 0.0 && !box.animate && box.resize is .None
 }
 
 priv fn drag(kind: ui.DragKind, dx: f32) -> ui.DragEvent {
@@ -51,6 +53,49 @@ test "the width under the hand never jumps on its way to closed" {
         last = x
     }
     assert last == 0.0
+}
+
+test "a pane caught anywhere in its slide stays under the hand" {
+    for dir in [1.0f32, -1.0] {
+        for i in 0u64..440u64 {
+            let at = i.to_f32()
+            let w = kit.PaneWidth { size: 260.0, min: 220.0, max: 390.0 }
+            w.drag(drag(.Start, 0.0), at, dir)
+            assert w.held == .Some(at)
+            let last = at
+            // Away and back again: no step on the way, and none on the return.
+            for k in 1u64..61u64 {
+                let out: u64 = if k <= 30u64 { k } else { 60u64 - k }
+                w.drag(drag(.Move, out.to_f32()), 0.0, dir)
+                let .Some(x) = w.held else { assert false; return }
+                assert (x - last).abs() < 1.7
+                last = x
+            }
+            assert (last - at).abs() < 0.01
+        }
+    }
+}
+
+test "a pane caught below its smallest width follows exactly" {
+    let w = kit.PaneWidth { size: 260.0, min: 220.0, max: 390.0 }
+    w.drag(drag(.Start, 0.0), 100.0, 1.0)
+    w.drag(drag(.Move, 30.0), 0.0, 1.0)
+    assert w.held == .Some(130.0)
+    w.drag(drag(.End, 30.0), 0.0, 1.0)
+    assert w.open && w.size == 220.0
+}
+
+test "the keyboard and a double-click keep a pane within its limits" {
+    let w = kit.PaneWidth { size: 385.0 }
+    w.nudge(10.0)
+    assert w.size == 390.0
+    w.nudge(-500.0)
+    assert w.size == 220.0
+    w.open = false
+    w.nudge(10.0)
+    assert !w.open && w.size == 220.0
+    w.reset()
+    assert w.open && w.size == 260.0
 }
 
 test "a click on the divider changes nothing, and a pane on the right grows to the left" {

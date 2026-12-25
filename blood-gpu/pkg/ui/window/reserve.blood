@@ -164,6 +164,8 @@ pub fn reserve_shown(mut s: ui.engine.Shown, cap: u64) {
     grow_vec(mut s.rest, rows)
     grow_vec(mut s.parent, rows)
     grow_vec(mut s.end, rows)
+    grow_vec(mut s.raised, rows)
+    grow_vec(mut s.lift, rows)
     grow_vec(mut s.folds, cap)
     grow_vec(mut s.alpha, rows)
     grow_vec(mut s.state, rows)

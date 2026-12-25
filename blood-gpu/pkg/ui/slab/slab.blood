@@ -424,6 +424,12 @@ pub struct Style {
     /// Seconds before a new node starts to fade in or rise. Any value also makes it enter inside a
     /// container that is itself new, for a staggered reveal.
     enter_after: f32 = 0.0
+    /// How strong a shadow it has in the air, from 0 to 1. Above 0, a box flying to a new holder of
+    /// its `View.shared` tag, and a `fold` row that jumps past others, is drawn over the rest of its
+    /// layer until it lands. Needs `animate`.
+    lift: f32 = 0.0
+    /// Its fill at the top of its flight. Without one it keeps its own.
+    lift_bg: Option<ui.Color> = .None
     vibrancy: bool = false
     /// Clips descendants, local group marks, canvas strokes, and attached triangles to the
     /// presented bounds inset inward by `nonneg_f32(border_w)` with concentric radii.
@@ -1213,6 +1219,9 @@ pub struct Shown {
     /// Each live row's container and the row after its last descendant.
     parent: Vec<u32> = []
     end: Vec<u32> = []
+    /// The rows drawn over the rest of their layer, and how far up each is.
+    raised: Vec<bool> = []
+    lift: Vec<f32> = []
     /// The ghosts that move, and the time this frame shows.
     folds: Vec<ui.engine.Fold> = []
     fold_count: u64 = 0u64
@@ -1298,6 +1307,8 @@ pub fn Shown.new(cap: u64) -> ui.engine.Shown {
         rest: Vec.with_capacity<[f32; 2]>(rows_cap)
         parent: Vec.with_capacity<u32>(rows_cap)
         end: Vec.with_capacity<u32>(rows_cap)
+        raised: Vec.with_capacity<bool>(rows_cap)
+        lift: Vec.with_capacity<f32>(rows_cap)
         folds: Vec.with_capacity<ui.engine.Fold>(cap)
         alpha: Vec.with_capacity<f32>(rows_cap)
         state: Vec.with_capacity<u8>(rows_cap)
@@ -1329,6 +1340,8 @@ pub fn Shown.clear(mut s: ui.engine.Shown) {
     s.rest.clear()
     s.parent.clear()
     s.end.clear()
+    s.raised.clear()
+    s.lift.clear()
     s.folds.clear()
     s.fold_count = 0u64
     s.at_ns = 0u64
@@ -1379,13 +1392,15 @@ pub fn Shown.push_fade_bytes(mut s: ui.engine.Shown, src: [u8], at: u64, len: u6
     .Some(off.to_u32())
 }
 
-/// Returns row `i`'s accumulated per-corner clip radii, or zeros when omitted by a test fixture.
+/// Where row `i` would be with nothing moving.
 @inline(always)
 @budget(max_heap_allocs: 0)
 fn Shown.rest_at(s: ui.engine.Shown, i: u64) -> [f32; 2] {
     if i < s.rest.len() { s.rest[i] } else { [s.presented[i].x, s.presented[i].y] }
 }
 
+/// Returns row `i`'s accumulated per-corner clip radii, or zeros when omitted by a test fixture.
+@inline(always)
 @budget(max_heap_allocs: 0)
 pub fn Shown.clip_radii_at(s: ui.engine.Shown, i: u64) -> [f32; 4] {
     if i < s.clip_radii.len() { s.clip_radii[i] } else { [0.0, 0.0, 0.0, 0.0] }

@@ -17,6 +17,8 @@ pub const FADE: ui.motion.Spring = ui.motion.Spring { duration: 0.2, bounce: 0.0
 /// The wait between two neighbors of a staggered reveal, and how many wait at most.
 pub const STAGGER: f32 = 0.03
 pub const STAGGER_ROWS: u64 = 8u64
+/// The shadow of what flies over its neighbors: a row that jumps past others, a card on its way.
+pub const LIFT: f32 = 0.35
 /// How many times longer everything takes in slow motion. A spring has to rest within
 /// `ui.motion.MAX_SETTLE`, or the engine gives long ones a quicker spring and rows drift apart.
 pub const SLOW: f32 = 4.0
@@ -50,28 +52,44 @@ pub fn Motion.card(m: Motion, s: ui.Style) -> ui.Style {
 }
 
 /// A row of a column. It opens and closes between its neighbors, slides when they move, and grows
-/// with its content. Every row of the column needs it, and the column needs `card` if it has a
-/// background or something below it.
+/// with its content. When rows change places, the ones that jump past others rise above them, so
+/// give rows an opaque background and set `lift_bg` to `raised`. Every row of the column needs it,
+/// and the column needs `card` if it has a background or something below it.
 pub fn Motion.row(m: Motion, s: ui.Style) -> ui.Style {
-    ui.Style { fold: !m.calm, fade_enter: true, ..m.card(s) }
+    if m.calm { return m.appear(s) }
+    // Its content waits until there is room for it, or thin slices of it would show.
+    ui.Style { fold: true, fade_enter: true, opacity_window: ui.OpacityWindow { start: 0.35, end: 1.0 }, lift: LIFT, ..m.card(s) }
+}
+
+/// The fill of something in the air. Shadows barely show in dark mode; there, what is closer is lighter.
+pub fn raised(p: Palette, fill: ui.Color) -> ui.Color {
+    if p.dark { ui.Color.over_srgb(fill, ui.Color.from_rgb(0xFFFFFF, 1.0), 0.09) } else { fill }
+}
+
+/// Fades in where it is, also inside something that is itself new, and fades out.
+priv fn Motion.appear(m: Motion, s: ui.Style) -> ui.Style {
+    ui.Style { fade_enter: true, fade_exit: true, enter_after: 0.001, ..s }
 }
 
 /// The box behind `v.shared(tag)`: it flies from the last holder of the tag to this one, taking
-/// size, corners and fill along.
+/// size, corners and fill along. Give it `lift` if it flies over others.
 pub fn Motion.shared(m: Motion, s: ui.Style) -> ui.Style {
-    ui.Style { resize: if m.calm { .None } else { .Both }, fade_enter: m.calm, ..m.on(s, MORPH) }
+    if m.calm { return m.appear(s) }
+    ui.Style { resize: .Both, ..m.on(s, MORPH) }
 }
 
 /// Content that fades in and out where it is. In a shared box it rides along.
 pub fn Motion.fade(m: Motion, s: ui.Style) -> ui.Style {
-    ui.Style { fade_enter: true, fade_exit: true, enter_after: 0.001, transition: .Curve(m.spring(FADE)), ..s }
+    if m.calm { return m.appear(s) }
+    ui.Style { transition: .Curve(m.spring(FADE)), ..m.appear(s) }
 }
 
-/// Item `i` of a reveal: it rises and fades in a moment after the one before it.
+/// Item `i` of a reveal: it rises and fades in a moment after the one before it. All of them fade
+/// out together.
 pub fn Motion.reveal(m: Motion, i: u64, s: ui.Style) -> ui.Style {
     let turn = std.num.min<u64>(i, STAGGER_ROWS).to_f32()
     let after = 0.001 + if m.calm { 0.0 } else { STAGGER * turn * m.pace() }
-    ui.Style { fade_enter: true, enter_dy: if m.calm { 0.0 } else { 8.0 }, enter_after: after, ..m.on(s, LAYOUT) }
+    ui.Style { enter_dy: if m.calm { 0.0 } else { 8.0 }, enter_after: after, ..m.appear(m.on(s, LAYOUT)) }
 }
 
 /// The width of a pane at the window's edge, which a hand can drag.
@@ -81,6 +99,8 @@ pub struct PaneWidth {
     size: f32 = 260.0
     min: f32 = 220.0
     max: f32 = 390.0
+    /// The width a double-click on the divider brings back.
+    usual: f32 = 260.0
     /// The width under the hand, and the one it took hold of.
     held: Option<f32> = .None
     from: f32 = 0.0
@@ -91,6 +111,7 @@ pub fn PaneWidth.target(w: PaneWidth) -> f32 { if w.open { w.size } else { 0.0 }
 /// Follows a drag of the pane's divider. `shown` is the width on screen, so a pane can be caught
 /// in the middle of its slide. `dir` is 1 for a pane on the left and -1 for one on the right.
 /// Past its limits the pane gives way less and less. Let go well below the smallest and it closes.
+/// One caught below the smallest stays under the hand until it is let go.
 pub fn PaneWidth.drag(mut w: PaneWidth, e: ui.DragEvent, shown: f32, dir: f32) {
     match e.kind {
         .Start => { w.from = shown; w.held = .Some(shown) }
@@ -107,11 +128,25 @@ pub fn PaneWidth.drag(mut w: PaneWidth, e: ui.DragEvent, shown: f32, dir: f32) {
     }
 }
 
+/// Makes the pane `by` wider, for the keyboard.
+pub fn PaneWidth.nudge(mut w: PaneWidth, by: f32) {
+    if w.open { w.size = std.num.min<f32>(std.num.max<f32>(w.size + by, w.min), w.max) }
+}
+
+pub fn PaneWidth.reset(mut w: PaneWidth) {
+    w.held = .None
+    w.open = true
+    w.size = w.usual
+}
+
 /// What the hand sees at `x`: exact between the limits, a third of the way beyond them, and
-/// following again once it is on its way to closed.
+/// following again once it is on its way to closed. It starts at the width that was caught.
 priv fn PaneWidth.give(w: PaneWidth, x: f32) -> f32 {
-    if x > w.max { return w.max + (x - w.max) * 0.3 }
+    // One caught past the largest starts to resist from there.
+    let most = std.num.max<f32>(w.max, w.from)
+    if x > most { return most + (x - most) * 0.3 }
     if x >= w.min { return x }
+    if w.from < w.min { return std.num.max<f32>(0.0, x) }
     let close = w.min * 0.55
     let edge = w.min - (w.min - close) * 0.3
     if x > close { return w.min - (w.min - x) * 0.3 }
