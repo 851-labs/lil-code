@@ -6,7 +6,7 @@ struct Seen { s: State, outs: Vec<Out> = [] }
 impl ui.App<Msg> for Seen {
     fn draw(s: Seen, mut v: ui.View<Msg>) {
         let p = kit.palette(false)
-        s.s.draw(p, mut v, W, H)
+        s.s.draw(p, mut v, v.vw, v.vh)
         s.s.draw_over(p, mut v, .None)
     }
     fn on(mut s: Seen, msg: Msg, mut cmds: ui.Cmds<Msg>) {
@@ -201,4 +201,47 @@ test "the card's button takes the keyboard from anywhere in the conversation" {
     assert !r.page.s.view.following()
     let at = r.page.s.review_focus(ui.Id.none())
     assert at is .Some(_) && r.page.s.view.following()
+}
+
+/// Opens the sheet of a conversation in a window of this size.
+fn asked(phase: model.Phase, button: str, w: f32, h: f32) -> client.testing.Desk<Seen, Msg> {
+    let r = client.testing.Desk.open(w, h, Seen { s: State.of(waiting(phase), "Codex", 0) })
+    assert r.tab_to(button)
+    r.key(.Space)
+    r.wait(1000)
+    move r
+}
+
+test "a long question wraps, and its form scrolls in a low window" {
+    let long = "Which of the formats that the team agreed on last week should the summary of this change have, and why?"
+    let q = model.sample_question()
+    q.fields[0].text = long.clone()
+    q.fields[0].options[0].description = long.clone()
+    let r = asked(.Asking(q.clone()), "Answer", 900.0, 400.0)
+    let (sheet, title, send) = (r.place("Answer these questions"), r.place("Summary"), r.place("Send Answer"))
+    assert sheet.h <= 400.0 - 20.0 && send.bottom() <= sheet.bottom() && send.right() <= sheet.right()
+    let (brief, second) = (r.place("Brief"), r.place("Detailed"))
+    // Two lines for the question, and two for what the first option means.
+    assert brief.y - title.y > 14.0 + 32.0 && second.y - brief.y > 22.0 + 26.0
+    // With room for all of it nothing scrolls, and the sheet is as tall as the form.
+    let whole = asked(.Asking(q), "Answer", 900.0, 900.0)
+    assert whole.place("Answer these questions").h > sheet.h
+}
+
+test "a request keeps its buttons in a low window" {
+    let ask = model.Approval { server_id: "42", details: "npm test\nin ~/Projects", ..model.sample_review() }
+    let r = asked(.Waiting(ask), "Review and Allow", 900.0, 360.0)
+    let (sheet, text, allow) = (r.place("Allow this action once?"), r.place("Full approval request"), r.place("Allow Once"))
+    assert sheet.h <= 340.0 && text.h >= REQUEST_LEAST && text.bottom() < allow.y && allow.bottom() < sheet.bottom()
+}
+
+test "a preview's long name ends before Done" {
+    let name = "A long name that somebody gave to the notes of a meeting about the names of files.md"
+    let r = client.testing.Desk.open(420.0, 500.0, Seen { s: State.of(model.sample_history()[0], "Codex", 0) })
+    r.page.s.open_sheet(Sheet.file("Notes/$name", "One line"))
+    r.scene.invalidate()
+    r.frames(60)
+    let (sheet, done) = (r.place(name), r.place("Done"))
+    assert sheet.w == 420.0 - 64.0 && done.right() < sheet.right()
+    assert r.focus().starts_with("Done")
 }
