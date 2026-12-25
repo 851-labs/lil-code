@@ -49,7 +49,7 @@ priv fn draw_panel_bar(mut v: ui.View<Msg>, g: Ground, r: RowArt, panel: Panel) 
         let words = or_whole(short, title)
         put_text(mut v, words, r.x + 50.0, top + 28.0, room, font, Ink.Label.color(g.p))
         let over = kit.open_at(mut v, "title", r.x + 48.0, top + 15.0)
-        v.stack("name", ui.Box { w: .Fixed(room + 4.0), h: .Fixed(20.0) }) { mut v => }
+        v.stack("name", ui.Box { w: .Fixed(room + 4.0), h: .Fixed(20.0) }) { mut _v => }
         words_tip(mut v, g, "name", title)
         v.end(move over)
     }

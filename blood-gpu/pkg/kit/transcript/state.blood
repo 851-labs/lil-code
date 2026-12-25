@@ -353,9 +353,9 @@ priv fn State.stop_at(mut s: State, from: Anchor) {
     s.over = 0.0
 }
 /// The menu over the text. macOS draws it.
-priv fn State.text_menu(s: State, link: Option<(u64, u32)>) -> ui.Menu<Msg> {
+priv fn State.text_menu(s: State, over: Option<(u64, u32)>) -> ui.Menu<Msg> {
     let m = ui.Menu.new<Msg>()
-    if link is .Some((row, link)) {
+    if over is .Some((row, link)) {
         m.item("Open Link", .Follow { row, link, me: ui.Id.none() })
         m.symbol("safari")
         m.item("Copy Link", .CopyLink { row, link })
