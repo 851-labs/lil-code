@@ -131,9 +131,13 @@ priv fn draw_text(mut v: ui.View<Msg>, g: Ground, r: RowArt) {
         let b = shown.bubble
         fill(mut v, ui.Rect.new(r.x + b.x, r.y, b.w, b.h), g.p.ink(FILL), std.f32.min(kit.RADIUS_BUBBLE, b.h / 2.0))
     }
-    let faint = ui.Color.over_srgb(g.p.content, ui.Color.from_rgb(0x808080, 1.0), 0.12)
     for m in shown.marks {
-        let color = if m.faint { faint } else { g.p.tone(SEPARATOR) }
+        // Mixed only for a row that has one: that takes longer than drawing a line of text.
+        let color = if m.faint {
+            ui.Color.over_srgb(g.p.content, ui.Color.from_rgb(0x808080, 1.0), 0.12)
+        } else {
+            g.p.tone(SEPARATOR)
+        }
         fill(mut v, ui.Rect.new(r.x + m.x, r.y + m.y, m.w, m.h), color)
     }
     for panel in shown.panels {
