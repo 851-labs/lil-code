@@ -1,6 +1,6 @@
 # Writing a Pixelbook story
 
-`./b pixelbook` has the same 38 pages as the Swift Pixelbook in `macos/Sources/Pixelbook`. Each page is a story, and each story is one file: `apps/pixelbook/examples/<id>.blood`, with `_` for every `-`. To build a story, edit that file and add files of your own beside it. Nothing central has to change: `wiring.blood` already joins all 38 to the window. Only `draw_over` needs a line there, in `Live.draw_over`.
+`./b pixelbook` has the same 38 pages as the Swift Pixelbook in `macos/Sources/Pixelbook`. Each page is a story, and each story is one file: `apps/pixelbook/examples/<id>.blood`, with `_` for every `-`. To build a story, edit that file and add files of your own beside it. `examples/wiring.blood` joins them to the window: a new story needs a line in `entries()`, `Live`, `LiveMsg` and each `match`, and one in `Live.draw_over` if it draws over the window.
 
 ## What a story file has
 
@@ -40,21 +40,31 @@ pub struct State { count: u64, seconds: u64 = 0 }
 pub fn start(variant: u64) -> State { State { count: variant * 10 } }
 
 pub fn example(s: State) -> pixelbook.Example<Msg> {
-    pixelbook.Example { min_w: 240.0, max_w: 420.0, height: .Is(60.0), resettable: true, first: .Some(.Begin), source: .Some(pixelbook.Source { text: SOURCE.clone() }) }
+    pixelbook.Example {
+        min_w: 240.0, max_w: 420.0, height: .Is(60.0), resettable: true, first: .Some(.Begin)
+        source: .Some(pixelbook.Source { text: SOURCE.clone() })
+    }
 }
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
-    pixelbook.put(mut v, "button", ui.Rect.new(0.0, 0.0, 120.0, 28.0), ui.Style {}) { mut v =>
+    kit.place(mut v, "button", ui.Rect.new(0.0, 0.0, 120.0, 28.0)) { mut v =>
         kit.button(mut v, "add", "Count: ${s.count}", kit.Button { size: .Large }, p, .Add)
     }
-    pixelbook.label(mut v, "time", "Open for ${s.seconds} s", 0.0, 38.0, area.w, ui.Font.sized(kit.CAPTION, ui.FACE_REGULAR), p.secondary)
+    let small = kit.Text.Caption.font()
+    pixelbook.label(mut v, "time", "Open for ${s.seconds} s", 0.0, 38.0, area.w, small, p.secondary)
 }
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     match move m {
         .Begin => c.after(std.time.millis(1000), .Tick)
-        .Add => { s.count += 1; host.report("Count ${s.count}") }
-        .Tick => { s.seconds += 1; c.after(std.time.millis(1000), .Tick) }
+        .Add => {
+            s.count += 1
+            host.report("Count ${s.count}")
+        }
+        .Tick => {
+            s.seconds += 1
+            c.after(std.time.millis(1000), .Tick)
+        }
     }
 }
 
@@ -67,13 +77,13 @@ let button = ActionButton("Count: 0")
 
 ## What the page does for you
 
-- **Size.** The width stays between `min_w` and `max_w`. In less room, an example whose `min_w` is over 480 scrolls sideways. `size` fixes both sides. `height` is `.Fit`, `.Is(h)`, or `.Room { least, most }` for the height the window has left. An example that needs `.Fit` must open containers that hug their content. `pixelbook.put` fills its parent and doesn't add height, so use it with a definite height.
+- **Size.** The width stays between `min_w` and `max_w`. In less room, an example whose `min_w` is over 480 scrolls sideways. `size` fixes both sides. `height` is `.Fit`, `.Is(h)`, or `.Room { least, most }` for the height the window has left. An example that needs `.Fit` must open containers that hug their content. `kit.place` fills its parent and doesn't add height, so use it with a definite height.
 - **Frames.** `.Card` has the dotted ground and padding. `.Window` is as wide as its example, rounds its corners and clips it: give it a definite height. `.Page` has no outline.
 - **Reset.** With `resettable: true` the button and ⌘R call `start` again. Springs, fields and scroll positions start over as well. The code and the reading position stay. To do something else, set `reset: .Some(msg)`.
 - **Time.** `c.after(delay, msg)` works as everywhere. A message that arrives after a reset or on another page is dropped, so a chain of them stops by itself. Nothing tells an example that it is about to leave.
 - **First display.** `first` is sent once, when 140 points or a third of the example are in view. It is sent again after a reset.
 - **Feedback.** `host.report(text)` shows a line beside the title for 2.5 seconds. `host.announce(text)` has VoiceOver say it, and `host.open(url)` opens a web page or an address.
-- **Focus and scrolling.** `host.at` is the node `draw` starts in. `c.focus(host.at.child("name").child("field"))` finds what `draw` made there, by the keys on the way. `pixelbook.put` adds its key and `"at"`.
+- **Focus and scrolling.** `host.at` is the node `draw` starts in. `c.focus(host.at.child("name").child("field"))` finds what `draw` made there, by the keys on the way. `kit.place` adds its key and `"at"`.
 - **Source.** `source` is read once when the page opens. Copy the text from the Swift Pixelbook word for word. A `$` is written `$$` and a `\` is written `\\`. A long excerpt folds behind "Show code" unless `folds` is false.
 - **Toolbar choice.** `picker` puts a pop-up into the toolbar and sends its choice to every example on the page. The stress test has it as segments over the example.
 - **Native panes.** Materials (`v.material`) and Liquid Glass (`v.glass_panel`) need a number that nothing else on the page uses. Count from `pixelbook.NATIVE`, with other numbers for each variant. A material lies under everything Metal draws, so leave what is over it without a background, and give it the corners it has to round. Glass lies over the page: it isn't covered by the toolbar when it scrolls there.
