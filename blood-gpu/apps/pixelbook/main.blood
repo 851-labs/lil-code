@@ -1,19 +1,20 @@
 /// The gallery: ./b pixelbook [--page materials] [--light | --dark]
 /// For captures: --press X,Y and --right-click X,Y press the mouse at a point of the window, and
 /// --pick N closes the menu that opens on the Menus page after a moment, choosing item N (0 for none).
+/// `-AppleShowScrollBars Always` shows the scrollers as a mouse would.
 namespace pixelbook
 
-@derive(Copy, Eq) pub enum Page { Materials, Controls, Menus, Composer, Transcript, Motion, Morph }
-const PAGES: [Page; 7] = [.Materials, .Controls, .Menus, .Composer, .Transcript, .Motion, .Morph]
+@derive(Copy, Eq) pub enum Page { Materials, Controls, Menus, Composer, Transcript, Motion, Morph, Scrolling }
+const PAGES: [Page; 8] = [.Materials, .Controls, .Menus, .Composer, .Transcript, .Motion, .Morph, .Scrolling]
 
 fn Page.name(p: Page) -> str {
-    match p { .Materials => "Materials", .Controls => "Controls", .Menus => "Menus", .Composer => "Composer", .Transcript => "Transcript", .Motion => "Motion", .Morph => "Morph" }
+    match p { .Materials => "Materials", .Controls => "Controls", .Menus => "Menus", .Composer => "Composer", .Transcript => "Transcript", .Motion => "Motion", .Morph => "Morph", .Scrolling => "Scrolling" }
 }
 
 enum Msg {
     Open(Page)
     Materials(pixelbook.materials.Msg), Controls(pixelbook.controls.Msg), Menus(pixelbook.menus.Msg), Composer(pixelbook.composer.Msg)
-    Transcript(pixelbook.transcript.Msg), Motion(pixelbook.motion.Msg), Morph(pixelbook.morph.Msg)
+    Transcript(pixelbook.transcript.Msg), Motion(pixelbook.motion.Msg), Morph(pixelbook.morph.Msg), Scrolling(pixelbook.scrolling.Msg)
 }
 
 struct State {
@@ -25,6 +26,7 @@ struct State {
     transcript: pixelbook.transcript.State = pixelbook.transcript.State {}
     motion: pixelbook.motion.State = pixelbook.motion.State {}
     morph: pixelbook.morph.State = pixelbook.morph.State {}
+    scrolling: pixelbook.scrolling.State = pixelbook.scrolling.State {}
 }
 
 fn draw(s: State, mut v: ui.View<Msg>) {
@@ -49,6 +51,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                 .Transcript => v.scope("transcript", |move m: pixelbook.transcript.Msg| -> Msg { .Transcript(move m) }) { mut v => pixelbook.transcript.draw(s.transcript, p, mut v) }
                 .Motion => v.scope("motion", |move m: pixelbook.motion.Msg| -> Msg { .Motion(move m) }) { mut v => pixelbook.motion.draw(s.motion, p, mut v) }
                 .Morph => v.scope("morph", |move m: pixelbook.morph.Msg| -> Msg { .Morph(move m) }) { mut v => pixelbook.morph.draw(s.morph, p, mut v) }
+                .Scrolling => v.scope("scrolling", |move m: pixelbook.scrolling.Msg| -> Msg { .Scrolling(move m) }) { mut v => pixelbook.scrolling.draw(s.scrolling, p, mut v) }
             }
         }
     }
@@ -64,6 +67,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .Transcript(m) => cmds.scope(|move m: pixelbook.transcript.Msg| -> Msg { .Transcript(move m) }) { mut c => pixelbook.transcript.on(mut s.transcript, move m, mut c) }
         .Motion(m) => cmds.scope(|move m: pixelbook.motion.Msg| -> Msg { .Motion(move m) }) { mut c => pixelbook.motion.on(mut s.motion, move m, mut c) }
         .Morph(m) => cmds.scope(|move m: pixelbook.morph.Msg| -> Msg { .Morph(move m) }) { mut c => pixelbook.morph.on(mut s.morph, move m, mut c) }
+        .Scrolling(m) => cmds.scope(|move m: pixelbook.scrolling.Msg| -> Msg { .Scrolling(move m) }) { mut c => pixelbook.scrolling.on(mut s.scrolling, move m, mut c) }
     }
     move cmds
 }
@@ -101,6 +105,7 @@ pub fn main() -> u8 {
         for i in 1..args.len() {
             let right = args[i - 1] == "--right-click"
             if right || args[i - 1] == "--press" { press(sh, args[i], right) }
+            if args[i - 1] == "--scroll" { pixelbook.scrolling.pose(args[i], sh) }
         }
         sh.run_with(mut scene, mut s, 16, draw, on)
         0

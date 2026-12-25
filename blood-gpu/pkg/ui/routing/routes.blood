@@ -68,15 +68,18 @@ pub fn Scene.bind_messages<Msg>(mut w: Scene<Msg>) {
 namespace ui.engine
 
 @derive(Copy)
-pub struct ScrollRange { key: u64, height: f32, most: f32 }
+pub struct ScrollRange { key: u64, height: f32, most: f32, width: f32 = 0.0, most_x: f32 = 0.0 }
 
-/// Scroll node `i`'s viewport height as laid out, and how far its content can move in it.
+/// Scroll node `i`'s viewport size as laid out, and how far its content can move in it.
+/// Only a view that declared a sideways scroller moves sideways.
 @budget(max_heap_allocs: 0)
-priv fn laid_scroll_range(decl: Decl, laid: Laid, i: u64, id: ui.Id) -> ScrollRange {
+fn laid_scroll_range(decl: Decl, laid: Laid, i: u64, id: ui.Id) -> ScrollRange {
     let height = scroll_viewport_h(decl, i, laid.target[i])
     let extent = content_h_laid(decl, i, laid.target)
     let most = if height > 0.0 { ui.nonneg_f32(extent - height) } else { 0.0 }
-    ScrollRange { key: id.bits, height, most }
+    let width = if height > 0.0 && bar_zone(decl, i, .X) is .Some(_) { laid.target[i].w } else { 0.0 }
+    let most_x = if width > 0.0 { ui.nonneg_f32(content_w_laid(decl, i, laid.target) - width) } else { 0.0 }
+    ScrollRange { key: id.bits, height, most, width, most_x }
 }
 
 /// Unclipped presented bounds of one draggable or `View.on_input` node captured under a confirmed route stamp.

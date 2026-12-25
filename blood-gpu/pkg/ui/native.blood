@@ -138,5 +138,10 @@ pub fn View.glass_shown<Msg>(mut v: ui.View<Msg>, key: str, look: ui.GlassLook, 
 /// `glass_box` with the regular look.
 @inline
 pub fn View.glass_panel<Msg>(mut v: ui.View<Msg>, key: str, id: u32, b: ui.Box, radius: f32, body: |mut ui.View<Msg>| -> ()) {
-    v.glass_box(key, ui.GlassLook { id, radius }, b, body)
+    let g = v.open_stack(key, b)
+    v.glass_layers(ui.GlassLook { id, radius })
+    let on = v.open_col("on", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) })
+    body(mut v)
+    v.end(move on)
+    v.end(move g)
 }

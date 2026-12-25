@@ -6,6 +6,7 @@
 #if !__has_feature(objc_arc)
 #error "pkg/ui/mac requires -fobjc-arc"
 #endif
+#import <simd/simd.h>
 #import <Foundation/Foundation.h>
 #import <TargetConditionals.h>
 #if TARGET_OS_IOS
@@ -108,6 +109,18 @@ _Static_assert(MAX_CLIPS == UI_CLIP_CAP, "MAX_CLIPS must match ui_clips.h UI_CLI
 // Overlay quads flagged QUAD_FROST that get a frosted backdrop in one frame; the rest draw unfrosted.
 #define MAX_FROSTED      8
 #define QUAD_FROST       16u
+// Base quads flagged QUAD_FROST are scroll edges: the finished base layer, blurred, under a toolbar.
+#define MAX_EDGES        8
+// How far past an edge the blur still reads, in points.
+#define EDGE_REACH_PT    64.0f
+
+typedef struct {
+    simd_float4 rect;
+    simd_float2 viewport_pt;
+    float       alpha;
+    float       scale;
+    uint32_t    linear_target;
+} EdgeUniforms;
 
 typedef struct {
     uint64_t key;
@@ -313,11 +326,14 @@ typedef struct {
     uint32_t        frost_n;
     FrostUniforms   frost[MAX_FROSTED];
     uint32_t        frost_quad[MAX_FROSTED];
+    uint32_t        edge_n;
+    EdgeUniforms    edge[MAX_EDGES];
+    uint32_t        edge_quad[MAX_EDGES];
     FrameUniforms   uniforms;
 } UiLastFrame;
 
 typedef enum {
-    PIPE_QUAD, PIPE_TRI, PIPE_GLYPH, PIPE_GLYPH_COLOR, PIPE_ICON, PIPE_STROKE, PIPE_IMAGE, PIPE_BLUR, PIPE_FROST, PIPE_COUNT
+    PIPE_QUAD, PIPE_TRI, PIPE_GLYPH, PIPE_GLYPH_COLOR, PIPE_ICON, PIPE_STROKE, PIPE_IMAGE, PIPE_BLUR, PIPE_FROST, PIPE_EDGE, PIPE_COUNT
 } UiPipeline;
 
 // One retained snapshot per encode: a frame never mixes a reloaded shader with an old one.
@@ -417,6 +433,9 @@ struct UiMetal {
     uint32_t                   blur_w;
     uint32_t                   blur_h;
     uint32_t                   blur_idle_frames;
+    // The scroll edges' own targets: two to work in and the close blur, which the wide one starts from.
+    id<MTLTexture>             edge_tex[3];
+    uint32_t                   edge_idle_frames;
     CAMetalLayer              *layer;
     // Optional transparent overlay CAMetalLayer drawn above hosted sibling NSViews when live.
     CAMetalLayer              *overlay_layer;
@@ -4868,6 +4887,7 @@ static bool build_pipeline(UiMetalPipelines *p, UiPipeline pass, char *diag, siz
         [PIPE_IMAGE]       = { @"image_vs", @"image_fs" },
         [PIPE_BLUR]        = { @"vs_fullscreen", @"fs_blur" },
         [PIPE_FROST]       = { @"vs_frosted", @"fs_frosted" },
+        [PIPE_EDGE]        = { @"vs_edge", @"fs_edge" },
     };
     MTLRenderPipelineDescriptor *pd = [MTLRenderPipelineDescriptor new];
     pd.vertexFunction = [p->library newFunctionWithName:names[pass][0]];
@@ -4885,7 +4905,7 @@ static bool build_pipeline(UiMetalPipelines *p, UiPipeline pass, char *diag, siz
         MTLBlendFactor dst = pass == PIPE_QUAD ? MTLBlendFactorOneMinusSource1Alpha : MTLBlendFactorOneMinusSourceAlpha;
         color.blendingEnabled = YES;
         color.sourceRGBBlendFactor = MTLBlendFactorOne;
-        color.sourceAlphaBlendFactor = pass == PIPE_FROST ? MTLBlendFactorSource1Alpha : MTLBlendFactorOne;
+        color.sourceAlphaBlendFactor = pass == PIPE_FROST || pass == PIPE_EDGE ? MTLBlendFactorSource1Alpha : MTLBlendFactorOne;
         color.destinationRGBBlendFactor = dst;
         color.destinationAlphaBlendFactor = dst;
     }
@@ -4919,7 +4939,7 @@ static bool open_ui_pipelines(UiMetal *m, char *diag, size_t cap) {
     return p->library && build_pipeline(p, PIPE_QUAD, diag, cap);
 }
 
-// Reload validates all nine stages, including effects the current window hasn't used.
+// Reload validates every stage, including effects the current window hasn't used.
 static bool build_ui_pipelines(id<MTLDevice> dev, const char *src, size_t len,
                                UiMetalPipelines *out, char *diag, size_t cap) {
     out->library = source_library(dev, src, len, diag, cap);
@@ -4938,7 +4958,8 @@ static bool frame_pipelines(UiMetal *m, const UiLastFrame *f, bool frost, UiMeta
         [PIPE_ICON] = f->base_ic_count || f->ov_ic_count,
         [PIPE_STROKE] = f->base_s_count || f->ov_s_count,
         [PIPE_IMAGE] = f->base_i_count || f->ov_i_count,
-        [PIPE_BLUR] = frost,
+        [PIPE_BLUR] = frost || f->edge_n,
+        [PIPE_EDGE] = f->edge_n,
         [PIPE_FROST] = frost,
     };
     pthread_mutex_lock(&m->pso_mu);
@@ -5415,6 +5436,7 @@ void ui_metal_resize(UiMetal *m, uint32_t width_pt, uint32_t height_pt, float sc
     m->offscreen_tex = nil;
     m->blur_tex_a = nil;
     m->blur_tex_b = nil;
+    for (int i = 0; i < 3; i++) m->edge_tex[i] = nil;
     m->blur_w = 0u;
     m->blur_h = 0u;
     m->blur_idle_frames = 0u;
@@ -5636,6 +5658,85 @@ static inline void bind_target_px(id<MTLRenderCommandEncoder> enc, id<MTLTexture
     [enc setFragmentBytes:px length:sizeof(px) atIndex:4];
 }
 
+static bool ensure_edge_textures(UiMetal *m, MTLPixelFormat format) {
+    NSUInteger w = MAX(m->width_pt / 2u, 1u), h = MAX(m->height_pt / 2u, 1u);
+    m->edge_idle_frames = 0u;
+    for (int i = 0; i < 3; i++) {
+        id<MTLTexture> t = m->edge_tex[i];
+        if (t && t.width == w && t.height == h && t.pixelFormat == format) continue;
+        MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format width:w height:h mipmapped:NO];
+        td.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+        td.storageMode = MTLStorageModePrivate;
+        m->edge_tex[i] = [m->device newTextureWithDescriptor:td];
+        if (!m->edge_tex[i]) return false;
+    }
+    return true;
+}
+
+// Lays the scroll edges over the finished base layer. The blurs run at half-point resolution and only
+// where an edge can read them. The caller has ended its encoder.
+static bool encode_edges(UiMetal *m, id<MTLCommandBuffer> cb, id<MTLTexture> target, const UiMetalPipelines *psos, const UiLastFrame *f) {
+    InstanceSlot *slot = &m->slots[f->ri];
+    if (!slot->quads.buffer || !slot->clips.buffer || !ensure_edge_textures(m, target.pixelFormat)) return false;
+    NSUInteger w = m->edge_tex[0].width, h = m->edge_tex[0].height;
+    float x0 = (float)w, y0 = (float)h, x1 = 0.0f, y1 = 0.0f;
+    for (uint32_t i = 0; i < f->edge_n; i++) {
+        simd_float4 r = f->edge[i].rect;
+        x0 = fminf(x0, (r.x - EDGE_REACH_PT) / 2.0f);
+        y0 = fminf(y0, (r.y - EDGE_REACH_PT) / 2.0f);
+        x1 = fmaxf(x1, (r.x + r.z + EDGE_REACH_PT) / 2.0f);
+        y1 = fmaxf(y1, (r.y + r.w + EDGE_REACH_PT) / 2.0f);
+    }
+    x0 = floorf(fmaxf(x0, 0.0f)); y0 = floorf(fmaxf(y0, 0.0f));
+    x1 = ceilf(fminf(x1, (float)w)); y1 = ceilf(fminf(y1, (float)h));
+    if (!(x1 > x0) || !(y1 > y0)) return false;
+    MTLScissorRect part = { (NSUInteger)x0, (NSUInteger)y0, (NSUInteger)(x1 - x0), (NSUInteger)(y1 - y0) };
+    // Each round blurs across and then down. Two rounds make the close blur in [1]; the rest go on
+    // from it and leave the wide one in [2].
+    static const struct { float step; int from, to; } rounds[] = {
+        { 0.42f, -1, 1 }, { 0.46f, 1, 1 }, { 1.6f, 1, 2 }, { 3.4f, 2, 2 }, { 6.4f, 2, 2 },
+    };
+    for (size_t i = 0; i < sizeof(rounds) / sizeof(rounds[0]); i++) {
+        for (int down = 0; down < 2; down++) {
+            MTLRenderPassDescriptor *bp = [MTLRenderPassDescriptor renderPassDescriptor];
+            bp.colorAttachments[0].texture = m->edge_tex[down ? rounds[i].to : 0];
+            bp.colorAttachments[0].loadAction = MTLLoadActionClear;
+            bp.colorAttachments[0].storeAction = MTLStoreActionStore;
+            id<MTLRenderCommandEncoder> be = [cb renderCommandEncoderWithDescriptor:bp];
+            if (!be) return false;
+            float step[2] = { down ? 0.0f : rounds[i].step / (float)w, down ? rounds[i].step / (float)h : 0.0f };
+            [be setScissorRect:part];
+            [be setRenderPipelineState:psos->state[PIPE_BLUR]];
+            [be setFragmentTexture:down ? m->edge_tex[0] : rounds[i].from < 0 ? target : m->edge_tex[rounds[i].from] atIndex:0];
+            [be setFragmentBytes:step length:sizeof(step) atIndex:0];
+            [be drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+            [be endEncoding];
+        }
+    }
+    MTLRenderPassDescriptor *op = [MTLRenderPassDescriptor renderPassDescriptor];
+    op.colorAttachments[0].texture = target;
+    op.colorAttachments[0].loadAction = MTLLoadActionLoad;
+    op.colorAttachments[0].storeAction = MTLStoreActionStore;
+    id<MTLRenderCommandEncoder> enc = [cb renderCommandEncoderWithDescriptor:op];
+    if (!enc) return false;
+    bind_target_px(enc, target);
+    [enc setRenderPipelineState:psos->state[PIPE_EDGE]];
+    [enc setFragmentTexture:m->edge_tex[1] atIndex:0];
+    [enc setFragmentTexture:m->edge_tex[2] atIndex:1];
+    [enc setFragmentBuffer:slot->quads.buffer offset:0 atIndex:1];
+    [enc setFragmentBuffer:slot->clips.buffer offset:0 atIndex:2];
+    for (uint32_t i = 0; i < f->edge_n; i++) {
+        EdgeUniforms e = f->edge[i];
+        e.linear_target = target.pixelFormat == MTLPixelFormatBGRA8Unorm_sRGB;
+        [enc setVertexBytes:&e length:sizeof(e) atIndex:0];
+        [enc setFragmentBytes:&e length:sizeof(e) atIndex:0];
+        [enc setFragmentBytes:&f->edge_quad[i] length:sizeof(uint32_t) atIndex:3];
+        [enc drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
+    }
+    [enc endEncoding];
+    return true;
+}
+
 static bool encode_frame_passes(
     UiMetal *m,
     id<MTLCommandBuffer> cb,
@@ -5682,6 +5783,17 @@ static bool encode_frame_passes(
         0u, f->base_g_count,
         f->base_max_band, f->base_band_mask, &m->slots[ri].base_bands
     );
+    if (f->edge_n && !target_tex.framebufferOnly) {
+        [enc endEncoding];
+        (void)encode_edges(m, cb, target_tex, &psos, f);
+        MTLRenderPassDescriptor *op = [MTLRenderPassDescriptor renderPassDescriptor];
+        op.colorAttachments[0].texture = target_tex;
+        op.colorAttachments[0].loadAction = MTLLoadActionLoad;
+        op.colorAttachments[0].storeAction = MTLStoreActionStore;
+        enc = [cb renderCommandEncoderWithDescriptor:op];
+        if (!enc) return false;
+        bind_target_px(enc, target_tex);
+    }
     if (frost && ensure_blur_textures(m)) {
         // Close the base pass, blur it at half-point resolution (three spacings, both directions),
         // then reopen the target and lay the blur inside each frosted quad before the overlay draws.
@@ -6217,12 +6329,33 @@ uint64_t ui_metal_render_frame(
                 .pad = { 0.0f, 0.0f },
             };
         }
+        // Base quads flagged QUAD_FROST are scroll edges. They draw once the base layer is done, so
+        // the copy in the ordinary run of quads is left empty.
+        EdgeUniforms edge[MAX_EDGES];
+        uint32_t edge_quad[MAX_EDGES];
+        uint32_t edge_n = 0;
+        for (uint32_t i = 0; i < base_q_end; i++) {
+            QuadInst *q = &qdst[i];
+            if ((q->flags & QUAD_FROST) == 0u) continue;
+            float ea = fminf((float)q->border[3], 1.0f);
+            if (edge_n < MAX_EDGES && ea > 0.004f && q->rect[2] > 0.0f && q->rect[3] > 0.0f) {
+                edge_quad[edge_n] = i;
+                edge[edge_n++] = (EdgeUniforms){
+                    .rect = { q->rect[0], q->rect[1], q->rect[2], q->rect[3] },
+                    .viewport_pt = { (float)m->width_pt, (float)m->height_pt },
+                    .alpha = ea,
+                    .scale = m->scale,
+                };
+            }
+            q->rect[2] = 0.0f;
+            q->rect[3] = 0.0f;
+        }
         // The blur or a custom post-pass may read the drawable back, so ensure a shader may read it. A
         // hook set after this check waits for the next frame, whose drawable is readable.
         pthread_mutex_lock(&m->post_pass_mu);
         bool post_pass_on = m->post_pass_fn != NULL;
         pthread_mutex_unlock(&m->post_pass_mu);
-        if (((frost_n > 0 && !m->overlay_layer) || post_pass_on) && !use_offscreen && m->layer.framebufferOnly) m->layer.framebufferOnly = NO;
+        if (((frost_n > 0 && !m->overlay_layer) || edge_n > 0 || post_pass_on) && !use_offscreen && m->layer.framebufferOnly) m->layer.framebufferOnly = NO;
 
         // The frame's own clips take slots 0..fb_cn, the ones StrokeInst/TriInst meta[0] name; the
         // clips shaped below for IconRuns and TextRuns follow them, so neither overwrites the other.
@@ -6625,6 +6758,7 @@ uint64_t ui_metal_render_frame(
             .has_mono_glyphs = has_mono_glyphs,
             .has_color_glyphs = has_color_glyphs,
             .frost_n = frost_n,
+            .edge_n = edge_n,
             .uniforms = u,
         };
         if (base_max_band > 0u) memcpy(lf.base_band_mask, base_band_mask, sizeof(lf.base_band_mask));
@@ -6633,6 +6767,8 @@ uint64_t ui_metal_render_frame(
             memcpy(lf.frost, frost, (size_t)frost_n * sizeof(FrostUniforms));
             memcpy(lf.frost_quad, frost_quad, (size_t)frost_n * sizeof(uint32_t));
         }
+        memcpy(lf.edge, edge, edge_n * sizeof(edge[0]));
+        memcpy(lf.edge_quad, edge_quad, edge_n * sizeof(edge_quad[0]));
         m->encode_ri = ri;
         m->encode_pending = true;
         if (!encode_frame_passes(m, cb, target_tex, overlay_tex, skip_overlay_on_base, &lf, post_pass_on)) {
@@ -6683,6 +6819,9 @@ uint64_t ui_metal_render_frame(
                 m->blur_w = 0u;
                 m->blur_h = 0u;
             }
+        }
+        if (edge_n == 0u && m->edge_tex[0] && ++m->edge_idle_frames > IDLE_RELEASE_FRAMES) {
+            for (int i = 0; i < 3; i++) m->edge_tex[i] = nil;
         }
         uint32_t cb_flags = 0u;
         if (m->icon_atlas_prev) cb_flags |= UI_ASYNC_FAIL_ICON_GROW;
@@ -6812,7 +6951,7 @@ uint64_t ui_metal_dropped_quads(UiMetal *m) { return m ? m->dropped_quads : 0; }
 // Let ImageIO choose its usual filters for images and shaded surfaces.
 static bool flat_ui_frame(const UiMetal *m) {
     const UiLastFrame *f = &m->last_frame;
-    if (!f->valid || f->base_i_count || f->ov_i_count || f->base_ic_count || f->ov_ic_count || f->has_color_glyphs || f->frost_n) return false;
+    if (!f->valid || f->base_i_count || f->ov_i_count || f->base_ic_count || f->ov_ic_count || f->has_color_glyphs || f->frost_n || f->edge_n) return false;
     const QuadInst *quads = m->slots[f->ri].quads.items;
     for (uint32_t i = 0; i < f->base_q_end + f->ov_q_count; i++) {
         if (quads[i].kind != 0 || quads[i].shadow[3] > 0) return false;
@@ -7099,6 +7238,7 @@ void ui_metal_destroy(UiMetal *m) {
     m->materials.any = false;
     m->blur_tex_a = nil;
     m->blur_tex_b = nil;
+    for (int i = 0; i < 3; i++) m->edge_tex[i] = nil;
     for (uint32_t i = 0; i < UI_MAX_EXTERNAL; i++) m->externals[i] = nil;
     layer_ring_reset(&m->ring);
     layer_ring_reset(&m->overlay_ring);

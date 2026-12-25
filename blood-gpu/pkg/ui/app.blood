@@ -17,11 +17,25 @@ pub enum Effect<Msg> {
     /// Move keyboard focus to `key` (`NO_KEY` clears focus).
     Focus { key: ui.Id },
     Animate { key: ui.Id, prop: ui.Prop, to: f32, token: ui.motion.Token },
+    /// Move a scroll view, or the ones around a node, as `to` says.
+    Scroll { key: ui.Id, to: ui.ScrollGoal, animated: bool },
     /// Exit the runner loop cleanly.
     Quit,
     /// Take the window into full screen, or back out of it.
     Fullscreen,
     Authority { change: ui.engine.AuthorityChange },
+}
+
+/// Where `Cmds.scroll` takes a scroll view.
+@derive(Copy, Eq)
+pub enum ScrollGoal {
+    Start
+    End
+    /// This offset in points, and `x` across.
+    To { y: f32, x: f32 = 0.0 }
+    /// The key is any node: every scroll view around it moves just enough to show it whole,
+    /// inside the padding of that scroll view.
+    Reveal
 }
 
 /// Transform the message carried by `Send` or `After` through `wrap`, preserving all other effects.
@@ -32,6 +46,7 @@ pub fn Effect.map<Msg, Out>(move e: ui.Effect<Msg>, wrap: |move Msg| -> Out) -> 
         .After { delay_ns, msg } => (true, delay_ns, move msg)
         .Focus { key } => return .Focus { key }
         .Animate { key, prop, to, token } => return .Animate { key, prop, to, token }
+        .Scroll { key, to, animated } => return .Scroll { key, to, animated }
         .Quit => return .Quit
         .Fullscreen => return .Fullscreen
         .Authority { change } => return .Authority { change }
@@ -119,6 +134,11 @@ pub fn Cmds.animate<Msg>(mut c: ui.Cmds<Msg>, key: ui.Id, prop: ui.Prop, to: f32
     c.items.push(ui.Effect<Msg>.Animate { key, prop, to, token })
 }
 
+/// Moves the scroll view `key` as `to` says, or shows the node `key` with `.Reveal`.
+pub fn Cmds.scroll<Msg>(mut c: ui.Cmds<Msg>, key: ui.Id, to: ui.ScrollGoal, animated: bool) {
+    c.push(ui.Effect.Scroll { key, to, animated })
+}
+
 /// Exit the runner loop cleanly.
 pub fn Cmds.quit<Msg>(mut c: ui.Cmds<Msg>) {
     c.items.push(ui.Effect<Msg>.Quit)
@@ -160,6 +180,7 @@ pub fn Cmds.scope<Msg, Child, R>(mut c: ui.Cmds<Msg>, wrap: |move Child| -> Msg,
                 .Animate { key, prop, to, token } => { c.items.push(.Animate { key, prop, to, token }); continue }
                 .Quit => { c.items.push(.Quit); continue }
                 .Fullscreen => { c.items.push(.Fullscreen); continue }
+                .Scroll { key, to, animated } => { c.items.push(.Scroll { key, to, animated }); continue }
                 .Authority { change } => { c.items.push(.Authority { change }); continue }
             }
             let mapped = wrap(move payload)

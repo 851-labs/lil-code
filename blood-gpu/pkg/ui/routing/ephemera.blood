@@ -30,9 +30,9 @@ pub struct Preedit {
     end: u64 = 0
 }
 
-/// How far the scroll view `id` has moved its content up: sprung, so a pan past an end springs back.
+/// How far the scroll view `id` has moved its content up (`y`) and left (`x`).
 @derive(Copy)
-pub struct ScrollAt { id: ui.Id, y: ui.engine.Sprung, touched: u64 = 0u64 }
+pub struct ScrollAt { id: ui.Id, y: ui.engine.Roll, x: ui.engine.Roll = .Rest { at: 0.0 }, touched: u64 = 0u64 }
 
 /// Active pointer-drag gesture latched on `Input.Down`, capturing the owner and start geometry.
 @derive(Copy, Eq)
@@ -162,6 +162,23 @@ pub struct Ephemera {
     scroll: Vec<ui.engine.ScrollAt>
     scroll_cap: u64
     scroll_clock: u64
+    /// The scrollers that show, and the scroll gesture under way.
+    bars: Vec<ui.engine.Bar> = []
+    swipe: ui.engine.Swipe = ui.engine.Swipe {}
+    bar_grab: Option<ui.engine.BarGrab> = .None
+    /// The scroll view moved last: arrow and page keys go there when focus is in none.
+    last_scroll: ui.Id = ui.Id.none()
+    /// Scrollers always show and take room of their own, as with a mouse.
+    legacy_bars: bool = false
+    /// A click beside the knob goes to that spot instead of paging toward it.
+    bar_jumps: bool = false
+    /// Every `Cmds.scroll` that waits for the next layout.
+    scroll_asks: Vec<ui.engine.ScrollAsk> = []
+    /// The window's size: scrollers keep clear of its corners.
+    win_w: f32 = 0.0
+    win_h: f32 = 0.0
+    /// When the host saw the input being routed.
+    input_ns: u64 = 0
 }
 
 pub fn Ephemera.with_capacity(cap: u64) -> ui.engine.Ephemera {
@@ -181,6 +198,8 @@ pub fn Ephemera.with_capacity(cap: u64) -> ui.engine.Ephemera {
         scroll: Vec.with_capacity<ui.engine.ScrollAt>(sc)
         scroll_cap: sc
         scroll_clock: 0u64
+        bars: Vec.with_capacity<ui.engine.Bar>(if cap == 0u64 { 0u64 } else { BARS })
+        scroll_asks: Vec.with_capacity<ui.engine.ScrollAsk>(ASKS)
     }
 }
 
@@ -448,7 +467,7 @@ priv fn scroll_victim(scroll: Vec<ui.engine.ScrollAt>, t_ns: u64) -> u64 {
     for i in 0..scroll.len() {
         let s = scroll[i]
         if s.touched < any_ts { any_ts = s.touched; any_ix = i }
-        if !s.y.busy(t_ns) && (!has_idle || s.touched < idle_ts) {
+        if !s.y.busy(t_ns) && !s.x.busy(t_ns) && (!has_idle || s.touched < idle_ts) {
             has_idle = true
             idle_ts = s.touched
             idle_ix = i
@@ -459,82 +478,85 @@ priv fn scroll_victim(scroll: Vec<ui.engine.ScrollAt>, t_ns: u64) -> u64 {
 
 /// Where `id`'s scroll comes to rest; 0 for a view never scrolled.
 @budget(max_heap_allocs: 0)
-pub fn Ephemera.scroll_of(e: ui.engine.Ephemera, id: ui.Id) -> f32 {
-    let i = scroll_slot(e, id)
-    if i < e.scroll.len() { e.scroll[i].y.seg.target } else { 0.0 }
-}
+pub fn Ephemera.scroll_of(e: ui.engine.Ephemera, id: ui.Id) -> f32 { e.roll_of(id, .Y).target() }
 
 /// `id`'s scroll as shown at `t_ns`.
 @budget(max_heap_allocs: 0)
-pub fn Ephemera.scroll_at(e: ui.engine.Ephemera, id: ui.Id, t_ns: u64) -> ui.motion.Pose {
+pub fn Ephemera.scroll_at(e: ui.engine.Ephemera, id: ui.Id, t_ns: u64) -> ui.motion.Pose { e.roll_of(id, .Y).at(t_ns) }
+
+/// `id`'s sideways scroll as shown at `t_ns`.
+@budget(max_heap_allocs: 0)
+pub fn Ephemera.scroll_x_at(e: ui.engine.Ephemera, id: ui.Id, t_ns: u64) -> ui.motion.Pose { e.roll_of(id, .X).at(t_ns) }
+
+/// How `id` scrolls on one axis.
+@budget(max_heap_allocs: 0)
+pub fn Ephemera.roll_of(e: ui.engine.Ephemera, id: ui.Id, axis: ui.engine.ScrollAxis) -> ui.engine.Roll {
     let i = scroll_slot(e, id)
-    if i < e.scroll.len() { e.scroll[i].y.at(t_ns) } else { ui.motion.Pose { x: 0.0, v: 0.0 } }
+    if i >= e.scroll.len() { ui.engine.Roll.Rest { at: 0.0 } } else if axis is .Y { e.scroll[i].y } else { e.scroll[i].x }
 }
 
-/// Whether a scroll is still settling at `t_ns`.
+/// Whether a scroll or a scroller still moves on its own at `t_ns`.
 @budget(max_heap_allocs: 0)
 pub fn Ephemera.scroll_busy(e: ui.engine.Ephemera, t_ns: u64) -> bool {
     let busy = false
     for s in e.scroll {
-        if s.y.busy(t_ns) { busy = true; break }
+        if s.y.busy(t_ns) || s.x.busy(t_ns) { busy = true; break }
     }
-    busy
+    busy || e.bars_busy(t_ns)
 }
 
-/// Sets `id`'s scroll to `y` within the reserved LRU table (`0` heap allocations warm);
-/// drops slots that return to rest at `0.0`. True when what it shows moved or it moves on its own.
+/// Moves `id` along `roll` on one axis within the reserved LRU table (`0` heap allocations warm);
+/// drops slots that rest at `0.0`. True when what it shows moved or it moves on its own.
 @budget(max_heap_allocs: 0)
-priv fn scroll_set(mut e: ui.engine.Ephemera, id: ui.Id, y: ui.engine.Sprung, t_ns: u64) -> bool {
+pub fn Ephemera.scroll_set(mut e: ui.engine.Ephemera, id: ui.Id, axis: ui.engine.ScrollAxis, roll: ui.engine.Roll, t_ns: u64) -> bool {
     let n = e.scroll.len()
     let i = scroll_slot(e, id)
-    let was = if i < n { e.scroll[i].y.at(t_ns).x } else { 0.0 }
-    let was_busy = i < n && e.scroll[i].y.busy(t_ns)
-    let now_x = y.at(t_ns).x
-    let busy = y.busy(t_ns)
-    let changed = now_x != was || busy || was_busy
-    let zero_rest = !busy && y.seg.target == 0.0
-    if zero_rest {
+    let old = if i < n { e.scroll[i] } else { ScrollAt { id, y: .Rest { at: 0.0 } } }
+    let was = if axis is .Y { old.y } else { old.x }
+    let next = if axis is .Y { ScrollAt { y: roll, ..old } } else { ScrollAt { x: roll, ..old } }
+    let shift = roll.at(t_ns).x != was.at(t_ns).x || roll.busy(t_ns)
+    let changed = shift || was.busy(t_ns)
+    if next.y.home() && next.x.home() {
         if i < n {
             if i + 1u64 < n { e.scroll[i] = e.scroll[n - 1u64] }
             e.scroll.truncate(n - 1u64)
             if changed { e.scroll_clock = e.scroll_clock.wrapping_add(1u64) }
         }
-        return was != 0.0
+        return shift
     }
     if changed { e.scroll_clock = e.scroll_clock.wrapping_add(1u64) }
-    let entry = ui.engine.ScrollAt { id, y, touched: e.scroll_clock }
+    next.touched = e.scroll_clock
     if i < n {
-        if changed { e.scroll[i] = entry }
+        e.scroll[i] = next
     } else if n < e.scroll_cap {
-        e.scroll.push(entry)
+        e.scroll.push(next)
     } else if n > 0u64 {
         let victim = scroll_victim(e.scroll, t_ns)
-        e.scroll[victim] = entry
+        e.scroll[victim] = next
     } else {
         return false
     }
-    now_x != was || busy
+    shift
 }
 
-/// A mouse wheel: advances `id`'s scroll offset by `dy` from where it is shown at `t_ns` (positive
+/// Advances `id`'s scroll offset by `dy` at once from where it is shown at `t_ns` (positive
 /// scrolls the viewport down / moves content up), clamped to `0..most`; true when it moved.
 @budget(max_heap_allocs: 0)
 pub fn Ephemera.scroll_by(mut e: ui.engine.Ephemera, id: ui.Id, dy: f32, most: f32, t_ns: u64) -> bool {
     if !std.f32.is_finite(dy) { return false }
     let to = ui.engine.clamp(e.scroll_at(id, t_ns).x + dy, ui.nonneg_f32(most))
-    scroll_set(mut e, id, ui.engine.Sprung.rest(to), t_ns)
+    e.scroll_set(id, .Y, .Rest { at: to }, t_ns)
 }
 
-/// A trackpad pan by `dy` over a view `view` tall: past either end of `0..most` the content
-/// follows the hand less and less (the 0.55 rubber band) and springs back to the end on
-/// `spring`; with no spring it stops at the end. Momentum is the OS's: it sends more pans.
+/// A pan by `dy` with no phases: past either end of `0..most` the content follows less and less
+/// and comes back at once, or stops at the end without `elastic`.
 @budget(max_heap_allocs: 0)
-pub fn Ephemera.pan(mut e: ui.engine.Ephemera, id: ui.Id, dy: f32, most: f32, view: f32, t_ns: u64, spring: Option<ui.motion.Spring>) -> bool {
+pub fn Ephemera.pan(mut e: ui.engine.Ephemera, id: ui.Id, dy: f32, most: f32, view: f32, t_ns: u64, elastic: bool) -> bool {
     if !std.f32.is_finite(dy) { return false }
+    if !elastic { return e.scroll_by(id, dy, most, t_ns) }
     let top = ui.nonneg_f32(most)
     let y = ui.engine.band(ui.engine.unband(e.scroll_at(id, t_ns).x, top, view) + dy, top, view)
-    let moving = if spring is .Some(_) { y } else { ui.engine.clamp(y, top) }
-    scroll_set(mut e, id, ui.engine.Sprung.from(spring, ui.motion.Pose { x: moving, v: 0.0 }, ui.engine.clamp(y, top), t_ns, 0.01), t_ns)
+    e.scroll_set(id, .Y, ui.engine.let_go(y, 0.0, top, t_ns), t_ns)
 }
 
 /// After a layout, moves every scroll that comes to rest past the end of its content back to that
@@ -547,12 +569,15 @@ pub fn Ephemera.fit_scrolls(mut e: ui.engine.Ephemera, decl: ui.engine.Decl, lai
     for i in 0..decl.len() {
         if !(decl.kind[i] is ui.engine.Kind.Scroll) { continue }
         let id = decl.id[i]
-        let slot = scroll_slot(e, id)
-        if slot == e.scroll.len() { continue }
+        if scroll_slot(e, id) == e.scroll.len() { continue }
         let range = laid_scroll_range(decl, laid, i, id)
-        if range.height > 0.0 && e.scroll[slot].y.seg.target > range.most {
-            // A spring can be passing `most` right now, so its old target decides, not what it shows.
-            let _ = scroll_set(mut e, id, ui.engine.Sprung.rest(range.most), t_ns)
+        // It can be passing `most` right now, so where it is going decides, not what it shows.
+        if range.height > 0.0 && e.roll_of(id, .Y).target() > range.most {
+            let _ = e.scroll_set(id, .Y, .Rest { at: range.most }, t_ns)
+            changed = true
+        }
+        if range.width > 0.0 && e.roll_of(id, .X).target() > range.most_x {
+            let _ = e.scroll_set(id, .X, .Rest { at: range.most_x }, t_ns)
             changed = true
         }
     }

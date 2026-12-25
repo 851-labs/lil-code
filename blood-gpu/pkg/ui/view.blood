@@ -36,6 +36,8 @@ pub struct View<Msg> {
     input_request: Option<ui.engine.InputRequest> = .None
     input_reply: u8 = 0u8
     is_probe: bool = false
+    /// Scrollers always show and take room beside the content, as with a mouse. `Scene.prefer_scrollers` sets it.
+    scrollers_take_room: bool = false
     request_consumed: bool = false
     reply: Option<Msg> = .None
     open: Vec<u32>
@@ -1169,6 +1171,7 @@ priv fn scope_enter<Msg, Child>(mut v: ui.View<Msg>, key: str, start_open: u64, 
         vh: v.vh
         now_ns: v.now_ns
         look: v.look
+        scrollers_take_room: v.scrollers_take_room
         hovered: v.hovered
         menu_owner: v.menu_owner
         reads_viewport: false

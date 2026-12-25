@@ -329,7 +329,7 @@ pub fn Tracks.restrict(mut t: Tracks, pref: ui.MotionPref) {
 }
 
 /// How far content hangs past an end when the hand has pulled it `x` past: Apple's rubber band
-/// `(1 - 1 / (0.55 x / d + 1)) d` over the view's height `d`, which it never reaches.
+/// `(1 - 1 / (RUBBER x / d + 1)) d` over the view's height `d`, which it never reaches.
 @budget(max_heap_allocs: 0)
 pub fn rubber(x: f32, d: f32) -> f32 {
     if !std.f32.is_finite(x) || !(x > 0.0) || !(d > 0.0) { 0.0 }
@@ -348,7 +348,8 @@ pub fn unrubber(b: f32, d: f32) -> f32 {
     }
 }
 
-pub const RUBBER: f32 = 0.55
+/// What `NSScrollView` uses for a trackpad, measured on macOS 27. UIKit's 0.55 is for a finger on glass.
+pub const RUBBER: f32 = 0.075
 
 /// A raw scroll offset as shown: itself within `0..most`, rubber-banded past either end.
 @budget(max_heap_allocs: 0)

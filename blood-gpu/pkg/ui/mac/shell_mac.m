@@ -3098,8 +3098,8 @@ static uint64_t blood_ui_poll_impl(
                                 inbox_push(dst, (HostEvent){ .kind = 3u, .a = (int32_t)lround(pt.x * inv_ui * 16.0), .b = (int32_t)lround(pt.y * inv_ui * 16.0), .t_ns = ts });
                             }
                             bool precise = e.hasPreciseScrollingDeltas;
-                            // 640.0 (40 pt * 16) for discrete wheel steps (40 pt per notch at 1/16 pt fixed-point).
-                            double unit = precise ? 16.0 : 640.0;
+                            // 160.0 (10 pt * 16) for each line of a mouse wheel, as NSScrollView moves (verticalLineScroll).
+                            double unit = precise ? 16.0 : 160.0;
                             inbox_push(dst, (HostEvent){
                                 .kind = 6u,
                                 .mods = pack_wheel_mods(e.modifierFlags, e.phase, e.momentumPhase, precise),

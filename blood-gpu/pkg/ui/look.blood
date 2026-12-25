@@ -172,4 +172,5 @@ fn sync_look<Msg>(mut sh: ui.Window, mut w: ui.Scene<Msg>) needs { ui.WindowHost
     let look = sh.look()
     sh.core.theme = if look.dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }
     w.set_look(look)
+    w.prefer_scrollers(!look.overlay_scrollers, look.scroller_jumps)
 }
