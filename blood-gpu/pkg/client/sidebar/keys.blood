@@ -26,6 +26,8 @@ fn Sidebar.stand(s: Sidebar, key: str, mut cmds: ui.Cmds<Msg>) {
     s.scroll_to(key, mut cmds)
     cmds.focus(row_id(s.place.id, key))
 }
+/// Gives the row in front the keyboard, for an owner without a composer to give it to.
+pub fn Sidebar.take_keyboard(s: Sidebar, mut cmds: ui.Cmds<Msg>) { s.stand(s.entry(), mut cmds) }
 fn Sidebar.scroll_to(s: Sidebar, key: str, mut cmds: ui.Cmds<Msg>) { if !s.place.id.is_none() { cmds.scroll(row_id(s.place.id, key), .Reveal, false) } }
 
 /// A conversation opens as the keys reach it. A heading or folder only takes them.

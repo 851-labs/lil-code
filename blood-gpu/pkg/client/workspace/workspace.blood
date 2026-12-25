@@ -64,6 +64,8 @@ pub struct WorkspaceStart {
     pub sample_history: bool = false
     /// The project of the second conversation. The first one's when left out.
     pub second_project: Option<model.Project> = .None
+    /// How the sidebar groups the conversations.
+    pub grouping: model.SidebarGrouping = model.SidebarGrouping.None
 }
 
 /// A window on a workspace with snapshots, as the app has. It opens no folder and starts no service.
@@ -71,7 +73,13 @@ pub fn Workspace.example(start: WorkspaceStart) -> Workspace {
     let sample = SampleWorkspace {}
     let window = model.SavedWindow { fresh: model.SavedDraft.from_input(start.input) }
     let state = sample.open(start, mut window)
-    let w = Workspace.of(model.App.connect(sample.snapshot(state, window), model.WindowDrafts.new(window, false)))
+    let first = sample.snapshot(state, window)
+    if sample.organization is .Some(d) {
+        let grouped = model.ConversationDirectory { grouping: start.grouping, ..d.clone() }
+        sample.organization = .Some(grouped.clone())
+        first.directory = .Some(grouped)
+    }
+    let w = Workspace.of(model.App.connect(first, model.WindowDrafts.new(window, false)))
     w.sample = move sample
     w.answers = true
     w

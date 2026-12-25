@@ -52,8 +52,8 @@ priv fn new_thread(enabled: bool, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
             v.describe_role(.Button)
             v.describe_name("New Thread")
             v.describe(if enabled { 0u8 } else { ui.DISABLED }, "")
-            put(mut v, "icon", ui.Rect.new(14.0, 5.5, 18.0, 18.0), ui.Style {}) { mut v => v.system_symbol("s", "square.and.pencil", 18.0, 13.0, 0u8, .Color { color: ink }) }
-            words("title", "New Thread", 32.5, 6.5, w - 60.0, ui.Font.sized(13.0, ui.FACE_REGULAR), ink, mut v)
+            put(mut v, "icon", ui.Rect.new(14.0, 6.0, 18.0, 18.0), ui.Style {}) { mut v => v.system_symbol("s", "square.and.pencil", 18.0, 13.0, 0u8, .Color { color: ink }) }
+            words("title", "New Thread", 32.5, 7.5, w - 60.0, ui.Font.sized(13.0, ui.FACE_REGULAR), ink, mut v)
         }
         v.on_menu(.Menu("", .None))
         v.skip_tab()

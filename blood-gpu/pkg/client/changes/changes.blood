@@ -21,7 +21,8 @@ pub struct State {
     reads: str = ""
 }
 pub enum Msg {
-    Pick(str)
+    /// A press on a file, by its id. Its row takes the keyboard, as a list of the Mac does.
+    Pick { id: str, row: ui.Id }
     /// An arrow key on a row of the list, and where the rows are.
     Walk { from: u64, key: ui.KeyIn, list: ui.Id }
     Patch(kit.transcript.Msg)
@@ -70,7 +71,7 @@ fn State.pick(mut s: State, id: str) { s.picked.insert(s.thread.clone(), id.clon
 pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> bool {
     match move msg {
         .Close => return true
-        .Pick(id) => s.pick(id)
+        .Pick { id, row } => { s.pick(id); cmds.focus(row) }
         .Patch(m) => { let _ = cmds.scope(|move m: kit.transcript.Msg| -> Msg { .Patch(move m) }) { mut c => s.patch.on(move m, mut c) } }
         .Walk { from, key, list } => {
             let order = s.order()
@@ -158,7 +159,7 @@ priv fn draw_file(p: kit.Palette, mut v: ui.View<Msg>, f: model.FileChange, inde
     let title = kit.transcript.shorten_middle(mut v, f.path, ui.Font.sized(kit.BODY, ui.FACE_REGULAR), room)
     let list = v.scope_id()
     let g = v.open_stack("file ${f.id()}", ui.Box { w: .Fixed(w), h: .Fixed(kit.ROW_H) })
-    kit.sidebar_row_keyed(mut v, "row", kit.Row { title, symbol: "doc.text", detail, selected: on }, w, p, .Pick(f.id())) { mut v =>
+    kit.sidebar_row_keyed(mut v, "row", kit.Row { title, symbol: "doc.text", detail, selected: on }, w, p, .Pick { id: f.id(), row: kit.row_focus(v.scope_id(), "row") }) { mut v =>
         v.describe_name("${f.path}, ${f.added()} additions, ${f.removed()} removals")
         v.describe(if on { ui.SELECTED } else { 0u8 }, "")
         if !on { v.skip_tab() }

@@ -82,8 +82,11 @@ pub struct Sidebar {
     pub still: bool = false
 }
 
-pub fn Sidebar.new(app: model.App) -> Sidebar {
-    let s = Sidebar { layout: if app.connected { model.SidebarLayout.connected() } else { model.SidebarLayout {} }, profile: profile_of(app) }
+pub fn Sidebar.new(app: model.App) -> Sidebar { Sidebar.arranged(app, if app.connected { model.SidebarLayout.connected() } else { model.SidebarLayout {} }) }
+
+/// A sidebar that starts with a grouping or with groups folded. The conversation in front still shows.
+pub fn Sidebar.arranged(app: model.App, layout: model.SidebarLayout) -> Sidebar {
+    let s = Sidebar { layout: layout.clone(), profile: profile_of(app) }
     let _ = s.refresh(app)
     s
 }
