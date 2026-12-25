@@ -13,7 +13,7 @@ test "an account that isn't connected can't send or fall back" {
     assert app.draft().identity.model == "Balanced"
     let _ = app.perform(.Model("Quick"))
     let _ = app.perform(.Send)
-    let identity = app.draft().identity
+    let identity = app.draft().identity.clone()
     let _ = app.perform(.Stop)
     let _ = app.perform(.Host(.Mac))
     let _ = app.perform(.Account("studio"))

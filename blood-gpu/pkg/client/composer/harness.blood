@@ -33,7 +33,7 @@ priv fn harness_face(app: model.window.App) -> HarnessFace {
             is_sample: false, selected: if state.has_account() { state.account_id.clone() } else { "" }
             pinned, enabled: !state.locked && !state.browsing && !state.connecting(), connecting_to: state.connecting_to
             name: state.account_name.clone(), provider: state.provider.clone(), subscription: state.subscription
-            model: app.draft().identity.model
+            model: app.draft().identity.model.clone()
         }
     }
     let identity = app.draft().identity

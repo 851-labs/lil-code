@@ -22,31 +22,31 @@ priv fn App.command(mut app: App, move action: Action) -> Vec<Effect> {
     match move action {
         .Branch(value) => {
             if !app.can_choose_location() || !app.branches().contains(value) { return [] }
-            app.set_draft(model.conversation.Draft { branch: move value, ..app.draft() })
+            app.set_draft(model.conversation.Draft { branch: move value, ..app.draft().to_owned() })
         }
         .Location(value) => {
             if !app.can_choose_location() { return [] }
-            app.set_draft(model.conversation.Draft { location: value, ..app.draft() })
+            app.set_draft(model.conversation.Draft { location: value, ..app.draft().to_owned() })
         }
         .Files(files) => {
             if !app.takes_files() { return [] }
-            app.set_draft(model.conversation.Draft { files: move files, ..app.draft() })
+            app.set_draft(model.conversation.Draft { files: move files, ..app.draft().to_owned() })
         }
         .Access(value) => {
             if !app.can_choose_access() || !app.access_options().contains(value) { return [] }
-            let next = model.conversation.Draft { access: value, ..app.draft() }
+            let next = model.conversation.Draft { access: value, ..app.draft().to_owned() }
             if value == model.conversation.Access.None && app.selected.is_empty() {
                 next.location = .Local
                 next.branch = if app.connected { "HEAD" } else { "main" }
             }
             app.set_draft(move next)
         }
-        .Send => if app.can_send(app.draft().text) { app.start(.Send, app.draft()) } else { [] }
+        .Send => if app.can_send(app.draft().text) { app.start(.Send, app.draft().to_owned()) } else { [] }
         .Stop => if app.can_stop() { app.start(.Stop, model.conversation.Draft {}) } else { [] }
         .RetryPending => {
             let offered = app.connected && app.state.recovery == Option.Some(model.workspace.Recovery.Retry)
             if offered && !app.browsing() && app.permits(app.draft()) {
-                app.start(.RetryPending, app.draft())
+                app.start(.RetryPending, app.draft().to_owned())
             } else {
                 []
             }
@@ -89,16 +89,17 @@ priv fn App.decision_input(app: App) -> model.conversation.Draft {
     } else {
         .None
     }
-    model.conversation.Draft { text: "", ..submitted ?? model.conversation.Draft { identity: app.draft().identity } }
+    let same_tool = model.conversation.Draft { identity: app.draft().identity.clone() }
+    model.conversation.Draft { text: "", ..submitted ?? same_tool }
 }
 
 /// Typing. The editor already shows it, so the rest of the window is drawn
 /// again only when the draft appears or disappears.
 priv fn App.write(mut app: App, text: str) -> Vec<Effect> {
-    let before = app.draft()
-    let effects = app.set_draft(model.conversation.Draft { text: text.clone(), ..before.clone() })
-    if before.text.is_empty() == app.draft().text.is_empty()
-        && model.words.has_message(before.text) == model.words.has_message(text) {
+    let empty = app.draft().text.is_empty()
+    let sendable = model.words.has_message(app.draft().text)
+    let effects = app.set_draft(model.conversation.Draft { text: text.clone(), ..app.draft().to_owned() })
+    if empty == app.draft().text.is_empty() && sendable == model.words.has_message(text) {
         effects.retain { e => !(e is .Changed) }
     }
     effects
@@ -177,7 +178,7 @@ priv fn App.command_sample(mut app: App, move action: Action) -> Vec<Effect> {
         }
         .Model(name) => {
             if !(app.account() is .Some(a) && a.models.contains(name)) { return [] }
-            let draft = app.draft()
+            let draft = app.draft().to_owned()
             draft.identity.model = move name
             return app.set_draft(move draft)
         }

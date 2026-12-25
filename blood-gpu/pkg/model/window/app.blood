@@ -145,8 +145,8 @@ pub fn App.current(app: App) -> Option<view model.conversation.Conversation> { a
 pub fn App.phase(app: App) -> model.conversation.Phase {
     if app.current() is .Some(c) { c.phase.clone() } else { .Idle }
 }
-pub fn App.draft(app: App) -> model.conversation.Draft {
-    if app.current() is .Some(c) { c.draft.clone() } else { app.fresh.clone() }
+pub fn App.draft(app: App) -> view model.conversation.Draft {
+    if app.index(app.selected) is .Some(i) { app.threads[i].draft } else { app.fresh }
 }
 
 pub fn App.account(app: App) -> Option<model.accounts.Account> {
