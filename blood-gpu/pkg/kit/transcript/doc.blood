@@ -123,12 +123,18 @@ fn Doc.push_piece(mut d: Doc, start: u64, end: u64, move spans: Vec<ui.RichSpan>
 
 fn Doc.piece_text(d: Doc, p: Piece) -> view str { d.text[p.start.to_u64()..p.end.to_u64()] }
 
+/// The space between a code block and the prose beside it, and between two code blocks.
+const BESIDE_CODE: f32 = 15.0
+const BETWEEN_CODE: f32 = 18.0
+
 /// The space above block `i`. A code block is a panel with its own margins.
 priv fn space_before(blocks: Vec<text.MarkdownBlock>, i: u64) -> f32 {
     if i == 0 { return 0.0 }
     let block = blocks[i]
     let previous = blocks[i - 1]
-    if block.kind is .Code { .. } || previous.kind is .Code { .. } { return 18.0 }
+    let (code, after) = (block.kind is .Code { .. }, previous.kind is .Code { .. })
+    if code && after { return BETWEEN_CODE }
+    if code || after { return BESIDE_CODE }
     if block.kind is .Heading { .. } { return 16.0 }
     if block.list_depth > 0 && previous.list_depth > 0 { return 0.0 }
     if block.list_depth == 0 && previous.list_depth > 0 { return 7.0 }
@@ -241,7 +247,7 @@ priv fn Reader.style(mut r: Reader, parsed: text.MarkdownDocument, low: u64, hig
     }
     if code { return (code_font(), mark | MARK_CHIP) }
     let heavy = strong || base.face != ui.FACE_REGULAR
-    let face = if lean { if heavy { ui.FACE_BOLD_ITALIC } else { ui.FACE_ITALIC } } else if strong { ui.FACE_BOLD } else { base.face }
+    let face = if lean { if heavy { ui.FACE_BOLD_ITALIC } else { ui.FACE_ITALIC } } else if strong { ui.FACE_SEMIBOLD } else { base.face }
     (ui.Font.sized(base.size, face), mark)
 }
 

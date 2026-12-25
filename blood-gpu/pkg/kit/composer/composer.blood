@@ -139,7 +139,7 @@ fn symbol_w(symbol: str) -> f32 {
 
 const FACE_PAD: f32 = 13.0
 const FACE_GAP: f32 = 3.5
-const FACE: ui.Font = ui.Font { size_pt: 13.0, face: ui.FACE_MEDIUM }
+const FACE: ui.Font = ui.Font { size_pt: 13.0, face: ui.FACE_REGULAR }
 
 fn face_w<Msg>(mut v: ui.View<Msg>, title: str, symbol: str) -> f32 {
     let icon = symbol_w(symbol)

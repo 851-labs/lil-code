@@ -263,7 +263,7 @@ priv fn draw_panel(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, shown: 
     let row = s.rows[shown.row]
     let title = if doc.blocks[panel.block].kind is .Code { title } { title.clone() } else { "" }
     let group = v.open_stack("panel${panel.block}", ui.Box { w: .Fill, h: .Fill })
-    put_text(mut v, title, x + 48.0, top + 29.0, 300.0, ui.Font.sized(kit.BODY, ui.FACE_MEDIUM), Ink.Label.color(g.p))
+    put_text(mut v, title, x + 50.0, top + 28.0, 300.0, ui.Font.sized(kit.BODY, ui.FACE_MEDIUM), Ink.Label.color(g.p))
     let icon = open_at(mut v, "icon", x + 20.0, top + 15.0)
     v.system_symbol_styled("code", "chevron.left.forwardslash.chevron.right", 18.0, 13.0, 0, .StyleInk, v.style(ui.Style { color: .Some(g.p.tone(0.85)) }))
     v.decorative()

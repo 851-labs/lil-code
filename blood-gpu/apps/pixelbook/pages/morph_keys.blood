@@ -136,12 +136,12 @@ fn State.beside(mut s: State, by: i64, mut cmds: ui.Cmds<Msg>) {
 
 /// Gives macOS the page's menu bar when something in it has changed.
 fn State.show_bar(mut s: State, mut cmds: ui.Cmds<Msg>) {
-    let (side, info) = fit(s.wide, s.side, s.info)
+    let (side, info) = fit(s.wide, s.side, s.inspector_pane())
     let running = match s.front() { .Some(i) => s.threads[i].run != 0, .None => false }
     let names = ""
     let all = s.listed()
     for i in 0..std.num.min<u64>(all.len(), 9) { if s.at(all[i]) is .Some(k) { names = "$names\n${s.threads[k].title}" } }
-    let now = "${side.open} ${info.open} $running ${s.slow} ${s.calm}$names"
+    let now = "${side.open} ${info.open} ${s.is_fresh()} $running ${s.slow} ${s.calm}$names"
     if now == s.bar { return }
     s.bar = move now
     let m = ui.Menu.new<Msg>()
@@ -160,7 +160,7 @@ fn State.show_bar(mut s: State, mut cmds: ui.Cmds<Msg>) {
     m.menu("Edit") { mut e => e.standard(.Undo); e.standard(.Redo); e.line(); e.standard(.Cut); e.standard(.Copy); e.standard(.Paste); e.standard(.SelectAll) }
     m.menu("View") { mut w =>
         w.item(if side.open { "Hide Sidebar" } else { "Show Sidebar" }, .Toggle(.Side)); w.key(ui.keys(.Char { ch: 's' }, ui.Mods { cmd: true, ctrl: true })); w.symbol("sidebar.left")
-        w.item(if info.open { "Hide Inspector" } else { "Show Inspector" }, .Toggle(.Info)); w.key(ui.cmd_shift("d")); w.symbol("sidebar.right")
+        w.item(if info.open { "Hide Inspector" } else { "Show Inspector" }, .Toggle(.Info)); w.key(ui.cmd_shift("d")); w.symbol("sidebar.right"); w.enabled(!s.is_fresh())
         w.item("Commands", .Palette); w.key(ui.cmd("k")); w.symbol("magnifyingglass")
         w.line()
         w.item("Slow Motion", .Slow); w.checked(s.slow)

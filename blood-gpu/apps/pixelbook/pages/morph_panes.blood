@@ -23,9 +23,24 @@ priv fn heading(s: State, key: str, title: str, at: u64, shut: bool, w: f32, p: 
     v.end(move g)
 }
 
+/// The button above the list. It looks like words until the pointer is over it.
+priv fn new_thread(w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.stack("new", ui.Box { h: .Fixed(40.0) }) { mut v =>
+        let st = ui.Style { corners: .Capsule, bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), pressed_bg: .Some(p.press) }
+        put(mut v, "button", ui.Rect.new(10.0, 4.0, w - 20.0, 32.0), st) { mut v =>
+            v.on_click(.New)
+            v.describe_role(.Button)
+            v.describe_name("New Thread")
+            put(mut v, "icon", ui.Rect.new(14.0, 5.5, 18.0, 18.0), ui.Style {}) { mut v => v.system_symbol("s", "square.and.pencil", 18.0, 13.0, 0u8, .Color { color: p.secondary }) }
+            label(mut v, "title", "New Thread", 32.5, 6.5, w - 60.0, ui.Font.sized(13.0, ui.FACE_REGULAR), p.secondary)
+        }
+    }
+}
+
 fn sidebar(s: State, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
-    let spec = kit.scroll.Spec { over_top: BAR, edge: .Clear, pad: ui.Insets { top: 12.0, bottom: 12.0 } }
+    let spec = kit.scroll.Spec { over_top: BAR, edge: .Clear, pad: ui.Insets { bottom: 12.0 } }
     kit.scroll.area(mut v, "threads", p, ui.Box { h: .Fill }, spec) { mut v =>
+        new_thread(w, p, mut v)
         v.col("list", ui.Box { style: v.style(kit.Motion {}.card(ui.Style {})) }) { mut v =>
             heading(s, "pinned", "Pinned", 0, s.folded[0], w, p, mut v)
             if !s.folded[0] { for t in s.threads { if t.pinned && !t.archived { thread_row(s, t, 0.0, w, p, mut v) } } }
@@ -89,7 +104,7 @@ fn inspector(s: State, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg>) {
                 for c in t.files { if c.before == before { any = true } }
                 if !any { continue }
                 let g = v.open_stack(if before { "before" } else { "during" }, ui.Box { h: .Fixed(27.0), style: v.style(kit.Motion {}.row(ui.Style {})) })
-                label(mut v, "title", if before { "Pre-existing" } else { "During thread" }, 24.0, 7.0, w - 48.0, ui.Font.sized(kit.CAPTION, ui.FACE_SEMIBOLD), p.secondary)
+                label(mut v, "title", if before { "Pre-existing" } else { "During thread" }, 25.0, 7.0, w - 48.0, ui.Font.sized(kit.CAPTION, ui.FACE_SEMIBOLD), p.secondary)
                 v.end(move g)
                 for k in 0..t.files.len() {
                     let c = t.files[k]
@@ -104,7 +119,7 @@ fn inspector(s: State, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg>) {
         v.col("patch", ui.Box { h: .Fill, style: v.style(kit.Motion {}.glide(ui.Style {})) }) { mut v =>
             v.rect("rule", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(p.separator) }) })
             let c = t.files[t.file]
-            v.text_box("name", c.path, .Fill, .Fixed(47.0), v.style(ui.Style { color: .Some(p.label), font: ui.Font.sized(13.0, ui.FACE_MEDIUM), pad: ui.Insets { left: 16.0, top: 17.0, right: 16.0, bottom: 14.0 } }))
+            v.text_box("name", c.path, .Fill, .Fixed(47.0), v.style(ui.Style { color: .Some(p.label), font: ui.Font.sized(13.0, ui.FACE_MEDIUM), pad: ui.Insets { left: 18.0, top: 14.0, right: 16.0, bottom: 17.0 } }))
             kit.scroll.area(mut v, "scroll", p, ui.Box { h: .Fill }, kit.scroll.Spec { pad: ui.Insets { bottom: 18.0 } }) { mut v => patch(c, p, w - 30.0, mut v) }
         }
     }

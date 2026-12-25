@@ -211,7 +211,7 @@ priv fn State.picker(s: State, which: kit.composer.Picker) -> ui.Menu<Msg> {
     let m = ui.Menu.new<Msg>()
     match which {
         .Access => for i in 0..ACCESS.len { m.item(ACCESS[i], .Choose(which, i)); m.symbol(ACCESS_SYMBOLS[i]); m.checked(i == s.access) }
-        .Harness => for i in 0..HARNESSES.len { m.item(HARNESSES[i], .Choose(which, i)); m.checked(i == s.harness) }
+        .Harness => for i in 0..HARNESSES.len { m.item(ACCOUNTS[i], .Choose(which, i)); m.symbol(MARKS[i]); m.checked(i == s.harness) }
         .Model => for i in 0..MODELS.len { m.item(MODELS[i], .Choose(which, i)); m.checked(i == s.model) }
     }
     m
@@ -312,7 +312,7 @@ priv fn act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .File(k) => if s.front() is .Some(i) { s.threads[i].file = k }
         .Toggle(pane) => s.toggle(pane)
         .Drag(pane, e, shown) => {
-            let (side, info) = fit(s.wide, s.side, s.info)
+            let (side, info) = fit(s.wide, s.side, s.inspector_pane())
             if pane is .Side { s.side.max = side.max; s.side.drag(e, shown, 1.0) } else { s.info.max = info.max; s.info.drag(e, shown, -1.0) }
         }
         .Wide(w) => { s.wide = w }

@@ -115,7 +115,7 @@ priv fn lay_blocks<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, doc: Do
         let b = doc.blocks[i]
         if i > from && b.first < b.last && doc.pieces[b.first].start >= limit { break }
         // Panels start on whole points.
-        if b.before == 18.0 { at = std.f32.ceil(at) }
+        if b.before == BESIDE_CODE || b.before == BETWEEN_CODE { at = std.f32.ceil(at) }
         if i > from { at += b.before }
         let key = mix(id, i)
         match b.kind {
@@ -384,7 +384,9 @@ priv fn lay_prompt<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, doc: Do
     let most = std.f32.floor(std.f32.min(0.9 * w, std.f32.max(0.7 * w, std.f32.min(w - 40.0, 412.0)))) - 32.0
     let (k, t) = text_for(mut v, doc, s.rows[shown.row].id, 0, most)
     let lines = t.lines.len()
-    let wide = std.f32.ceil(t.width)
+    // TextKit counts the space at which a line breaks, and the bubble has a point to spare.
+    let space = if lines > 1 { v.measure_text(" ", plain_font()) } else { 0.0 }
+    let wide = std.f32.min(most, std.f32.ceil(t.width + space) + 1.0)
     let body = Body { block: 0, piece: 0, key: k, x: w - wide - 16.0, y: 6.0, w: wide + 1.0, pitch: line_height(kit.BODY), baseline: prose_baseline(kit.BODY), lines, text: move t }
     let h = std.f32.ceil(body.height()) + 13.0
     shown.bubble = ui.Rect.new(w - wide - 32.0, 0.0, wide + 32.0, h)

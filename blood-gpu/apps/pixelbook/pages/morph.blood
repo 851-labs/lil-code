@@ -8,6 +8,8 @@ const UNDER: f32 = 20.0
 const CLEAR: f32 = 6.0
 const BAR: f32 = kit.TOOLBAR_HEIGHT
 const GLASS: u32 = 300
+/// Where the words of the toolbar start.
+const TITLE: f32 = 15.5
 
 @derive(Copy, Eq, Show) pub enum Pane { Side, Info }
 @derive(Copy, Eq, Show) pub enum Scene { Send, Follow, Back, Everything }
@@ -82,6 +84,7 @@ pub struct State {
 
 const ACCESS: [str; 3] = ["Read only", "Full access", "Ask before edits"]
 const ACCESS_SYMBOLS: [str; 3] = ["eye", "checkmark.shield", "checkmark.shield"]
+const ACCOUNTS: [str; 2] = ["Work", "Personal"]
 const HARNESSES: [str; 2] = ["Codex", "Claude Code"]
 const MARKS: [str; 2] = ["HarnessCodex", "HarnessClaudeCode"]
 const MODELS: [str; 2] = ["Standard", "Fast"]
@@ -114,7 +117,8 @@ fn State.setup(s: State) -> kit.composer.Setup {
     kit.composer.Setup {
         prompt: if s.is_fresh() { "Ask anything…" } else { "Ask a follow-up…" }
         access: .Some(pick(ACCESS[s.access], ACCESS_SYMBOLS[s.access]))
-        harness: pick(HARNESSES[s.harness], MARKS[s.harness]), model: .Some(pick(MODELS[s.model], "")), attach: false
+        harness: pick(ACCOUNTS[s.harness], "")
+        model: .Some(kit.composer.Pick { title: "${HARNESSES[s.harness]} · ${MODELS[s.model]}", short: MODELS[s.model], symbol: MARKS[s.harness] }), attach: false
         primary: if running { .Stop } else { .Send }, ghost
         notice: if s.notice == "" { .None } else { .Some(kit.composer.Notice { title: s.notice.clone(), inline: true }) }
     }
@@ -139,11 +143,14 @@ pub fn fit(w: f32, side: kit.PaneWidth, info: kit.PaneWidth) -> (kit.PaneWidth, 
     (kit.PaneWidth { open: shown, size: if shown { left } else { side.size }, max: widest, ..side }, kit.PaneWidth { size: right, max: std.num.max<f32>(info.min, rest), ..info })
 }
 
+/// The inspector as it shows now. A new thread has none, and the next thread brings it back.
+fn State.inspector_pane(s: State) -> kit.PaneWidth { kit.PaneWidth { open: s.info.open && !s.is_fresh(), ..s.info } }
+
 /// Shows or hides a pane. The sidebar can't open beside the inspector in a narrow window, so the inspector closes.
 fn State.toggle(mut s: State, pane: Pane) {
-    if pane is .Info { s.info.open = !s.info.open; return }
-    s.side.open = !fit(s.wide, s.side, s.info).0.open
-    if s.side.open && !fit(s.wide, s.side, s.info).0.open { s.info.open = false }
+    if pane is .Info { if !s.is_fresh() { s.info.open = !s.info.open }; return }
+    s.side.open = !fit(s.wide, s.side, s.inspector_pane()).0.open
+    if s.side.open && !fit(s.wide, s.side, s.inspector_pane()).0.open { s.info.open = false }
 }
 
 pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
@@ -151,7 +158,7 @@ pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     let h = v.vh
     let m = kit.Motion {}
     if s.wide != w { v.tell(.Wide(w)) }
-    let (side_w, info_w) = fit(w, s.side, s.info)
+    let (side_w, info_w) = fit(w, s.side, s.inspector_pane())
     let side = kit.pane_width(mut v, "side", side_w, m)
     let info = kit.pane_width(mut v, "info", info_w, m)
     let main = std.num.max<f32>(w - side - info, 200.0)
@@ -176,14 +183,14 @@ pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
                 }
             }
             v.describe_name("Sidebar")
-            v.stack("main", ui.Box { w: .Fixed(main), h: .Fill, style: v.style(ui.Style { bg: .Some(p.content), clip_children: true }) }) { mut v => conversation(s, p, spots, setup, scroll, mut v) }
+            v.stack("main", ui.Box { w: .Fixed(main), h: .Fill, style: v.style(ui.Style { bg: .Some(p.content), clip_children: true }) }) { mut v => conversation(s, p, spots, setup, scroll, mut v); edge(main, true, p, mut v) }
             v.describe_name("Conversation")
             // Another thread brings its own changes at once: the lists of two threads never mix.
             let whose = match s.front() { .Some(i) => s.threads[i].id, .None => 0u32 }
             v.stack("info", ui.Box { w: .Fixed(info), h: .Fill, style: clip }) { mut v =>
                 v.pane("material", .Inspector, 2, .Fill, .Fill, 0.0)
                 let whole = std.num.max<f32>(info, info_w.size)
-                v.stack("content $whose", ui.Box { w: .Fixed(whole), h: .Fill, style: v.style(ui.Style { transition: .Snap, snap_children: true }) }) { mut v => inspector(s, p.on_glass(), whole, h, mut v) }
+                v.stack("content $whose", ui.Box { w: .Fixed(whole), h: .Fill, style: v.style(ui.Style { transition: .Snap, snap_children: true }) }) { mut v => inspector(s, p.on_glass(), whole, h, mut v); edge(whole, false, p, mut v) }
             }
             v.describe_name("Inspector")
         }
@@ -245,7 +252,7 @@ fn conversation(s: State, p: kit.Palette, a: Spots, setup: kit.composer.Setup, s
         let font = ui.Font.sized(29.0, ui.FACE_SEMIBOLD)
         let words = "What should we work on?"
         let wide = std.f32.ceil(v.measure_text(words, font)) + 4.0
-        put(mut v, "heading", ui.Rect.new((a.main - wide) / 2.0, a.y - 66.0, wide, 36.0), ui.Style { opacity: a.fade }) { mut v => v.text_box("t", words, .Fill, .Fill, v.style(ui.Style { color: .Some(p.label), font })) }
+        put(mut v, "heading", ui.Rect.new((a.main - wide) / 2.0, a.y - 69.5, wide, 36.0), ui.Style { opacity: a.fade }) { mut v => v.text_box("t", words, .Fill, .Fill, v.style(ui.Style { color: .Some(p.label), font })) }
         put(mut v, "context", ui.Rect.new(a.x, a.y + a.tall + 7.0, a.column, 29.0), ui.Style { opacity: a.fade }) { mut v => context(s, p, a.column, mut v) }
     }
     let from = kit.transcript.Launch { x: kit.composer.TEXT_X, y: a.y + kit.composer.TEXT_Y, w: a.column - 32.0, line_h: kit.composer.LINE, scroll, room: a.tall - 64.0 }
@@ -306,10 +313,16 @@ priv fn divider(key: str, name: str, pane: Pane, x: f32, width: f32, h: f32, p: 
     }
 }
 
+/// The hairline under the toolbar, and the shade macOS gives the bar in Dark Mode.
+priv fn edge(w: f32, shade: bool, p: kit.Palette, mut v: ui.View<Msg>) {
+    if shade && p.dark { put(mut v, "shade", ui.Rect.new(0.0, 0.0, w, BAR), ui.Style { bg: .Some(p.ink(0.035)) }) { mut v => } }
+    put(mut v, "edge", ui.Rect.new(0.0, BAR, w, 0.5), ui.Style { bg: .Some(if p.dark { p.ink(0.07) } else { p.separator }) }) { mut v => }
+}
+
 priv fn toolbar(s: State, p: kit.Palette, a: Spots, beside: bool, mut v: ui.View<Msg>) {
     let y = BAR / 2.0 - 18.0
     let actions = std.num.max<f32>(140.0, a.side - 8.0 - 66.0)
-    let from = std.num.max<f32>(a.side + 14.0, actions + 66.0 + 12.0)
+    let from = std.num.max<f32>(a.side + 14.0, actions + 66.0 + 12.0) + 2.0
     let end = std.num.min<f32>(a.w - a.info - 14.0, a.w - 60.0)
     let font = ui.Font.sized(14.0, ui.FACE_MEDIUM)
     let slash = ui.Font.sized(14.0, ui.FACE_REGULAR)
@@ -317,17 +330,18 @@ priv fn toolbar(s: State, p: kit.Palette, a: Spots, beside: bool, mut v: ui.View
     if s.front() is .Some(i) && !s.is_fresh() {
         let t = s.threads[i]
         let project = PROJECTS[t.project]
-        let pw = std.f32.ceil(v.measure_text(project, slash)) + 2.0
-        let cut = std.f32.ceil(v.measure_text("/", slash)) + 1.0
+        // Each label has two points on either side of its words, as in AppKit, and eight between them.
+        let pw = std.f32.ceil(v.measure_text(project, slash) + 4.0)
+        let cut = std.f32.ceil(v.measure_text("/", slash) + 4.0)
         let x = from
         if end - from > pw + 100.0 {
-            label(mut v, "project", project, x, 17.0, pw, slash, p.secondary)
-            label(mut v, "slash", "/", x + pw + 7.0, 17.0, cut, slash, p.secondary)
-            x += pw + cut + 14.0
+            label(mut v, "project", project, x, TITLE, pw, slash, p.secondary)
+            label(mut v, "slash", "/", x + pw + 8.0, TITLE, cut, slash, p.secondary)
+            x += pw + cut + 16.0
         }
-        label(mut v, "title", t.title, x, 17.0, std.num.min<f32>(end - x, std.f32.ceil(v.measure_text(t.title, font)) + 3.0), font, p.label)
-    } else { label(mut v, "title", "New Thread", from, 17.0, end - from, font, p.secondary) }
-    if a.info > 76.0 { label(mut v, "changes", "Changes", a.w - a.info + 16.0, 17.0, a.info - 76.0, ui.Font.sized(14.0, ui.FACE_SEMIBOLD), p.label) }
+        label(mut v, "title", t.title, x, TITLE, std.num.min<f32>(end - x, std.f32.ceil(v.measure_text(t.title, font)) + 3.0), font, p.label)
+    } else { label(mut v, "title", "New Thread", from, TITLE, end - from, font, p.secondary) }
+    if a.info > 76.0 { label(mut v, "changes", "Changes", a.w - a.info + 18.0, TITLE, a.info - 76.0, ui.Font.sized(14.0, ui.FACE_SEMIBOLD), p.label) }
     round("sidebar", GLASS + 1, if beside { "Hide sidebar" } else { "Show sidebar" }, "sidebar.left", ui.Rect.new(96.0, y, 36.0, 36.0), p, mut v, .Toggle(.Side))
     put(mut v, "actions", ui.Rect.new(actions, y, 66.0, 36.0), ui.Style {}) { mut v =>
         v.glass_panel("glass", GLASS + 2, ui.Box { w: .Fixed(66.0), h: .Fixed(36.0) }, 18.0) { mut v => v.stack("buttons", ui.Box { h: .Fill }) { mut v =>
@@ -335,7 +349,8 @@ priv fn toolbar(s: State, p: kit.Palette, a: Spots, beside: bool, mut v: ui.View
             put(mut v, "new", ui.Rect.new(32.0, 2.0, 32.0, 32.0), ui.Style {}) { mut v => kit.icon_button(mut v, "press", "New Thread", "square.and.pencil", kit.IconButton { role: .Ghost, side: 32.0, size: 16.0 }, p, .New) }
         } }
     }
-    round("inspector", GLASS + 3, if s.info.open { "Hide inspector" } else { "Show inspector" }, "sidebar.right", ui.Rect.new(a.w - 48.0, y, 36.0, 36.0), p, mut v, .Toggle(.Info))
+    // A new thread has no changes to show.
+    if !s.is_fresh() { round("inspector", GLASS + 3, if s.info.open { "Hide inspector" } else { "Show inspector" }, "sidebar.right", ui.Rect.new(a.w - 48.0, y, 36.0, 36.0), p, mut v, .Toggle(.Info)) }
 }
 
 /// A round glass button of the toolbar.

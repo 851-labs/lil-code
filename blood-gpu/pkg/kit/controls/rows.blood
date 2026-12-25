@@ -30,6 +30,8 @@ pub const ROW_H: f32 = 27.0
 
 pub fn Row.height(r: Row) -> f32 { if r.heading { 32.0 } else if r.subtitle != "" { 41.0 } else { ROW_H } }
 const ROW_INSET: f32 = 10.0
+/// AppKit keeps this much room on either side of a label's words.
+const CELL: f32 = 2.0
 const ROW_FILL: f32 = 0.1
 const ROW_HOVER: f32 = 0.05
 
@@ -94,7 +96,7 @@ fn open_row<Msg>(mut v: ui.View<Msg>, key: str, r: Row, w: f32, p: Palette, with
 }
 
 fn fill_row<Msg>(mut v: ui.View<Msg>, r: Row, w: f32, p: Palette, acting: bool, move toggle: Option<Msg>) {
-    let mid = if r.heading { r.height() - 12.0 } else { (r.height() - 1.0) / 2.0 }
+    let mid = if r.heading { r.height() - 13.0 } else { (r.height() - 1.0) / 2.0 }
     row_face(mut v, r, w, mid, acting, p)
     if r.open is .Some(open) { row_chevron(mut v, r, w, mid, open, p, move toggle) }
 }
@@ -130,7 +132,7 @@ fn row_face<Msg>(mut v: ui.View<Msg>, r: Row, w: f32, mid: f32, acting: bool, p:
     if r.detail != "" && !acting {
         let font = ui.Font.aligned(CAPTION, ui.FACE_REGULAR, .Right)
         let dw = std.f32.ceil(v.measure_text(r.detail, font)) + 2.0
-        at(mut v, "detail", ui.Rect.new(end - dw - 2.0, mid - 7.0, dw, 14.0), ui.Style {}) { mut v => v.text_box("text", r.detail, .Fill, .Fill, v.style(ui.Style { font, color: .Some(quiet) })) }
+        at(mut v, "detail", ui.Rect.new(end - dw - CELL, mid - 8.0, dw, 14.0), ui.Style {}) { mut v => v.text_box("text", r.detail, .Fill, .Fill, v.style(ui.Style { font, color: .Some(quiet) })) }
         end -= dw + 9.0
     }
     let font = if r.heading { ui.Font.sized(CAPTION, ui.FACE_SEMIBOLD) } else { ui.Font.sized(BODY, ui.FACE_REGULAR) }
@@ -138,9 +140,9 @@ fn row_face<Msg>(mut v: ui.View<Msg>, r: Row, w: f32, mid: f32, acting: bool, p:
     let lift: f32 = if r.subtitle != "" { 8.0 } else { 0.0 }
     if r.subtitle != "" {
         let small = v.style(ui.Style { font: ui.Font.sized(CAPTION, ui.FACE_REGULAR), color: .Some(quiet) })
-        at(mut v, "subtitle", ui.Rect.new(start, mid + 1.0, std.num.max<f32>(end - start, 0.0), 15.0), ui.Style { clip_children: true }) { mut v => v.text_box("text", r.subtitle, .Fill, .Fill, small) }
+        at(mut v, "subtitle", ui.Rect.new(start + CELL, mid, std.num.max<f32>(end - start - CELL * 2.0, 0.0), 15.0), ui.Style { clip_children: true }) { mut v => v.text_box("text", r.subtitle, .Fill, .Fill, small) }
     }
-    at(mut v, "title", ui.Rect.new(start, mid - th / 2.0 - lift, std.num.max<f32>(end - start, 0.0), th), ui.Style { clip_children: true }) { mut v => v.text_box("text", r.title, .Fill, .Fill, v.style(ui.Style { font, color: .Some(ink) })) }
+    at(mut v, "title", ui.Rect.new(start + CELL, mid - th / 2.0 - lift, std.num.max<f32>(end - start - CELL * 2.0, 0.0), th), ui.Style { clip_children: true }) { mut v => v.text_box("text", r.title, .Fill, .Fill, v.style(ui.Style { font, color: .Some(ink) })) }
 }
 
 fn row_chevron<Msg>(mut v: ui.View<Msg>, r: Row, w: f32, mid: f32, open: bool, p: Palette, move toggle: Option<Msg>) {
