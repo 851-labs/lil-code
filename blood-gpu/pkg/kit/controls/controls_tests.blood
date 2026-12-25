@@ -239,8 +239,7 @@ test "a window that goes behind others is drawn again, once" {
     b.frame(5)
     let before = b.sh.presented
     assert b.w.slab.v.touch.front
-    assert b.w.eph.follow_front(ui.engine.EV_BLUR) && !b.w.eph.follow_front(ui.engine.EV_BLUR)
-    b.w.pending = b.w.pending.join(ui.engine.FrameKind.Paint)
+    for _ in 0..2 { let _ = ui.engine.RouteDriver.begin_tick(ui.engine.HostEvent { kind: ui.engine.EV_BLUR, mods: 0u32, a: 0, b: 0, t_ns: 0 }, mut b.w) }
     b.frame(5)
     assert !b.w.slab.v.touch.front && b.sh.presented == before + 1
 }

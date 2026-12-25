@@ -20,8 +20,8 @@ pub const THROW: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { d
 /// A thumb under the pointer.
 pub const FOLLOW: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.05, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.05, bounce: 0.0 } }
 /// The two edges of an indicator. The one in front hurries, so the indicator stretches as it goes.
-pub const LEFT_EDGE: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.36, bounce: 0.16 }, exit: ui.motion.Spring { duration: 0.24, bounce: 0.12 } }
-pub const RIGHT_EDGE: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.24, bounce: 0.12 }, exit: ui.motion.Spring { duration: 0.36, bounce: 0.16 } }
+pub const LEFT_EDGE: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.32, bounce: 0.16 }, exit: ui.motion.Spring { duration: 0.24, bounce: 0.12 } }
+pub const RIGHT_EDGE: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.24, bounce: 0.12 }, exit: ui.motion.Spring { duration: 0.32, bounce: 0.16 } }
 
 /// Black on light, white on dark, at `a`: how macOS mixes every quiet fill.
 fn Palette.ink(p: Palette, a: f32) -> ui.Color { ui.Color.from_rgb(if p.dark { 0xFFFFFF } else { 0x000000 }, a) }
