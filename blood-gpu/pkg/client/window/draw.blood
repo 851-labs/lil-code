@@ -55,7 +55,7 @@ pub fn Window.draw(s: Window, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg
     v.stack("window", ui.Box { w: .Fixed(w), h: .Fixed(h), style: clip }) { mut v =>
         v.row("panes", ui.Box { h: .Fill }) { mut v =>
             v.stack("side", ui.Box { w: .Fixed(side), h: .Fill, style: clip }) { mut v =>
-                v.pane("material", .Sidebar, s.glass, .Fill, .Fill, 0.0)
+                v.pane("material", .Sidebar, s.glass + 4, .Fill, .Fill, 0.0)
                 let whole = std.num.max<f32>(side, side_w.size)
                 // A closing pane slides out whole; its content keeps the width it had.
                 v.row("slide", ui.Box { h: .Fill, justify: .End }) { mut v =>
@@ -68,7 +68,7 @@ pub fn Window.draw(s: Window, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg
             v.stack("main", ui.Box { w: .Fixed(main), h: .Fill, style: v.style(ui.Style { bg: .Some(p.content), clip_children: true }) }) { mut v => s.conversation(p, a, mut v); edge(main, true, p, mut v) }
             v.describe_name("Conversation")
             v.stack("info", ui.Box { w: .Fixed(info), h: .Fill, style: clip }) { mut v =>
-                v.pane("material", .Inspector, s.glass + 1, .Fill, .Fill, 0.0)
+                v.pane("material", .Inspector, s.glass + 5, .Fill, .Fill, 0.0)
                 let whole = std.num.max<f32>(info, info_w.size)
                 // Another conversation brings its own changes at once: two lists never mix.
                 v.stack("content ${app.selected}", ui.Box { w: .Fixed(whole), h: .Fill, style: v.style(ui.Style { transition: .Snap, snap_children: true }) }) { mut v =>

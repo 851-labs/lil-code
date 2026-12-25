@@ -63,25 +63,31 @@ fn fit(mut faces: Vec<Face>, room: f32) {
 }
 
 const FONT: ui.Font = ui.Font { size_pt: 13.0, face: ui.FACE_REGULAR }
+/// Before the icon and after the words, as an AppKit pop-up measures them.
 const PAD: f32 = 13.0
-priv fn icon_w(symbol: str) -> f32 { match symbol { "laptopcomputer" => 18.0, "folder" => 16.0, "minus.circle" => 14.0, _ => 14.0 } }
+const END: f32 = 11.5
+priv fn icon_w(symbol: str) -> f32 { match symbol { "laptopcomputer" => 19.0, "folder" => 15.5, _ => 13.5 } }
 
 /// Draws the bar in a box `w` wide, or nothing once a conversation has its place.
 pub fn Composer.draw_context(c: Composer, app: model.App, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
     let .Some(shown) = context_choices(app, c.hidden) else { return }
     let all = faces(shown)
-    for i in 0..all.len() { all[i].w = std.f32.ceil(PAD * 2.0 + icon_w(all[i].symbol) + 3.5 + v.measure_text(all[i].title, FONT)) }
+    for i in 0..all.len() { all[i].w = std.f32.ceil(PAD + END + icon_w(all[i].symbol) + 3.5 + v.measure_text(all[i].title, FONT)) }
     let gap: f32 = if w < 500.0 { 2.0 } else { 4.0 }
     let spare = 4.0 + gap * (all.len() - 1).to_f32()
     fit(mut all, std.num.max<f32>(0.0, std.f32.floor(w) - spare))
     let wide = spare
     for f in all { wide += f.w }
-    let line = ui.Style { corners: .Capsule, bg: .Some(p.fill), border_w: 0.5, border: .Some(p.separator) }
+    let line = ui.Style { corners: .Capsule, bg: .Some(p.fill_strong), border_w: 0.5, border: .Some(p.separator) }
     let g = v.open_stack("context", ui.Box { w: .Fixed(std.num.min<f32>(wide, w)), h: .Fixed(BAR), style: v.style(line) })
     let x: f32 = 2.0
+    // The lines go on the capsule itself, so they come before the first picker.
     for i in 0..all.len() {
-        let f = all[i]
         if i > 0 { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(std.f32.floor(x - gap / 2.0), 7.0, 1.0, 15.0), fill: p.separator }) }
+        x += all[i].w + gap
+    }
+    x = 2.0
+    for f in all {
         picker(f, x, p, mut v)
         x += f.w + gap
     }
@@ -100,12 +106,12 @@ priv fn picker(f: Face, x: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         v.describe_name(f.name)
         v.describe(if open { ui.EXPANDED } else if f.on { 0u8 } else { ui.DISABLED }, f.value)
         let iw = icon_w(f.symbol)
-        let icon = v.open_col("icon", ui.Box { h: .Fill, pad: ui.Insets { left: PAD + iw / 2.0 - 10.0, top: 3.0 } })
-        v.system_symbol_styled("s", f.symbol, 20.0, 13.0, 0u8, .StyleInk, words)
+        let icon = v.open_col("icon", ui.Box { h: .Fill, pad: ui.Insets { left: PAD + iw / 2.0 - 13.0, top: 0.0 } })
+        v.system_symbol_styled("s", f.symbol, 26.0, 13.0, 0u8, .StyleInk, words)
         v.end(move icon)
         let lead = PAD + iw + 3.5
         let title = v.open_col("title", ui.Box { h: .Fill, pad: ui.Insets { left: lead, top: 5.0 } })
-        v.text_box("t", f.title, .Fixed(std.num.max<f32>(1.0, f.w - lead - PAD + 2.0)), .Fixed(16.0), words)
+        v.text_box("t", f.title, .Fixed(std.num.max<f32>(1.0, f.w - lead - END + 2.0)), .Fixed(16.0), words)
         v.end(move title)
     }
     if f.on { v.opens_menu(.PopUp, .Open(f.place)) }
