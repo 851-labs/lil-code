@@ -267,6 +267,7 @@ fn Live.draw(l: Live, p: kit.Palette, area: ui.Size, mut v: ui.View<LiveMsg>) {
 /// Only for the stories that have something over the page. Add a line for yours.
 fn Live.draw_over(l: Live, p: kit.Palette, mut v: ui.View<LiveMsg>) {
     match l {
+        .Activity(s) => v.scope(LIVE, |move m: pixelbook.examples.activity.Msg| -> LiveMsg { .Activity(move m) }) { mut v => pixelbook.examples.activity.draw_over(s, p, mut v) }
         .Code(s) => v.scope(LIVE, |move m: pixelbook.examples.code.Msg| -> LiveMsg { .Code(move m) }) { mut v => pixelbook.examples.code.draw_over(s, p, mut v) }
         .Welcome(s) => v.scope(LIVE, |move m: pixelbook.examples.welcome.Msg| -> LiveMsg { .Welcome(move m) }) { mut v => pixelbook.examples.welcome.draw_over(s, p, mut v) }
         .ServerAccess(s) => v.scope(LIVE, |move m: pixelbook.examples.server_access.Msg| -> LiveMsg { .ServerAccess(move m) }) { mut v => pixelbook.examples.server_access.draw_over(s, p, mut v) }

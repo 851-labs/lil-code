@@ -1,4 +1,4 @@
-/// Tool Activity. See docs/STORIES.md for how a story is written.
+/// Tool Activity: what a tool did, and what it printed when it is opened.
 namespace pixelbook.examples.activity
 
 pub fn story() -> pixelbook.Story {
@@ -9,14 +9,52 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Nothing }
+pub enum Msg { Text(kit.transcript.Msg) }
 
-pub struct State { variant: u64 }
+pub struct State { text: kit.transcript.State, open: bool }
 
-pub fn start(variant: u64) -> State { State { variant } }
+pub fn start(variant: u64) -> State {
+    let (title, detail) = sample(variant)
+    let open = variant > 0
+    let step = kit.transcript.Step { title, detail, leads: true, open }
+    State { text: kit.transcript.State.row_alone(kit.transcript.Row.work(step)), open }
+}
 
 pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { min_w: 256.0, max_w: 760.0, resettable: true } }
 
-pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) { pixelbook.not_built(p, area, mut v) }
+pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
+    v.scope("text", |move m: kit.transcript.Msg| -> Msg { .Text(move m) }) { mut v => let _ = s.text.draw_alone(p, mut v, "", area.w) }
+}
 
-pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) { match move m { .Nothing => {} } }
+/// The tooltips.
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.scope("tips", |move m: kit.transcript.Msg| -> Msg { .Text(move m) }) { mut v => s.text.draw_tips(p, mut v) }
+}
+
+pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
+    match move m {
+        .Text(m) => {
+            if m is .Toggle { .. } {
+                s.open = !s.open
+                host.report(if s.open { "Expanded" } else { "Collapsed" })
+            }
+            c.scope(|move m: kit.transcript.Msg| -> Msg { .Text(move m) }) { mut c => let _ = s.text.on(move m, mut c) }
+        }
+    }
+}
+
+/// What the tool did and what it printed.
+priv fn sample(variant: u64) -> (str, str) {
+    match variant {
+        0 => ("Read 3 files", "Sidebar.swift\nComposer.swift\nConversation.swift")
+        1 => ("Ran 14 tests", "Test Suite ‘NavigationTests’ passed.\nExecuted 14 tests, with 0 failures.")
+        _ => {
+            let detail = ""
+            for i in 1u64..61u64 {
+                if i > 1 { detail.push("\n") }
+                detail.push("Sources/Example$i.swift    ${i * 4} matches")
+            }
+            ("Found 60 matches", detail)
+        }
+    }
+}
