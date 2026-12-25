@@ -61,6 +61,8 @@ pub struct TextField {
     group: FieldEdit = FieldEdit.Separate
     last_edit_ns: u64 = 0
     pointer: FieldPointer = FieldPointer {}
+    /// For an app that gives the field its presses itself: `ui.Look.double_click_ns`.
+    double_click_ns: u64 = ui.DOUBLE_CLICK_NS
     line: FieldLine = FieldLine {}
 }
 

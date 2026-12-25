@@ -113,3 +113,78 @@ test "A container with a click of its own gets the ring" {
     let _ = w.step_with(s, mut shell, ui.OutlineText {}, plain)
     assert w.slab.shown.focus_anchor != ui.NO_NODE
 }
+
+priv fn mixed(s: Name, mut v: ui.View<Typed>) {
+    v.col("form", ui.Box { h: .Fill }) { mut v =>
+        v.button("save", "Save", .Changed)
+        v.field("name", "Name", s.value, ui.FieldSpec {}) { move _s => .Changed }
+        v.stack("list", ui.Box { w: .Fixed(60.0), h: .Fixed(20.0) }) { mut v => v.label("Rows") }
+        v.describe_role(.List)
+        v.on_input(|move _e| -> ui.Reply<Typed> { .Pass })
+        v.stack("page", ui.Box { w: .Fixed(60.0), h: .Fixed(20.0) }) { mut v => v.label("Words") }
+        v.on_input(|move _e| -> ui.Reply<Typed> { .Pass })
+        v.always_tab()
+        v.button("quit", "Quit", .Changed)
+    }
+}
+/// Where the keyboard is after each of `n` presses of Tab.
+priv fn stops(look: ui.Look, n: u64, back: bool, from: ui.Id = ui.Id.none()) -> Vec<ui.Id> {
+    let w = ui.Scene.new<Typed>(200.0, 200.0)
+    let (s, shell) = (Name {}, ui.FakeShell {})
+    w.set_look(look)
+    let _ = w.step_with(s, mut shell, ui.OutlineText {}, mixed)
+    if !from.is_none() { let _ = w.eph.focus_to(from) }
+    let out: Vec<ui.Id> = []
+    for _ in 0..n {
+        w.input_with(mut s, .Key { key: .Tab, mods: ui.Mods { shift: back } }, mixed, typed)
+        let _ = w.step_with(s, mut shell, ui.OutlineText {}, mixed)
+        out.push(w.focused())
+    }
+    out
+}
+test "Tab goes through every control with Keyboard Navigation, and through text and lists without it" {
+    let form = ui.key("form")
+    let (save, name, list, page, quit) = (form.child("save"), form.child("name"), form.child("list"), form.child("page"), form.child("quit"))
+    let on = ui.Look.standard(true)
+    let off = ui.Look { keyboard_navigation: false, ..on }
+    assert stops(on, 6, false) == [save, name, list, page, quit, save]
+    assert stops(off, 4, false) == [name, list, page, name]
+    assert stops(off, 4, true) == [page, list, name, page]
+    // A button that got the keyboard some other way is where Tab goes on from.
+    assert stops(off, 1, false, quit) == [name] && stops(off, 1, true, quit) == [page]
+}
+
+priv struct Clicks { most: u32 = 0 }
+priv fn target(_s: Clicks, mut v: ui.View<u32>) {
+    v.stack("box", ui.Box { w: .Fixed(60.0), h: .Fixed(20.0) }) { mut v => v.label("Words") }
+    v.on_input(|move e| -> ui.Reply<u32> { if e.kind is .Down { clicks, .. } { .Send(clicks) } else { .Pass } })
+}
+priv fn counted(mut s: Clicks, move n: u32, move cmds: ui.Cmds<u32>) -> ui.Cmds<u32> { s.most = n; cmds }
+/// Which click the second of two presses is, `gap_ms` after the first.
+priv fn second_click(look: ui.Look, gap_ms: u64) -> u32 {
+    let w = ui.Scene.new<u32>(100.0, 40.0)
+    let (s, shell) = (Clicks {}, ui.FakeShell {})
+    w.set_look(look)
+    let _ = w.step_with(s, mut shell, ui.OutlineText {}, target)
+    for at in [1000u64, 1000 + gap_ms] {
+        w.input_with(mut s, .Tick { now_ns: at * 1_000_000 }, target, counted)
+        w.input_with(mut s, .Down { x: 5.0, y: 5.0 }, target, counted)
+        w.input_with(mut s, .Up { x: 5.0, y: 5.0 }, target, counted)
+        let _ = w.step_with(s, mut shell, ui.OutlineText {}, target)
+    }
+    s.most
+}
+test "The Mac's double-click time decides whether a press is the second one" {
+    let look = ui.Look.standard(true)
+    assert second_click(look, 480) == 2 && second_click(look, 520) == 1
+    let slow = ui.Look { double_click_ns: 900_000_000, ..look }
+    assert second_click(slow, 880) == 2 && second_click(slow, 920) == 1
+    let quick = ui.Look { double_click_ns: 200_000_000, ..look }
+    assert second_click(quick, 180) == 2 && second_click(quick, 220) == 1
+}
+test "The host says both in one number" {
+    let colors: [f32; 128] = [0.0; 128]
+    let look = ui.Look.from_host(256 | 350u64 << 32, colors)
+    assert look.keyboard_navigation && look.double_click_ns == 350_000_000 && !look.dark
+    assert !ui.Look.from_host(1 | 350u64 << 32, colors).keyboard_navigation
+}

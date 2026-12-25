@@ -3795,7 +3795,8 @@ pub fn Scene.edit_field<A: App<Msg>, Msg: std.Clone>(mut w: Scene<Msg>, mut app:
     drv.edited()
 }
 
-/// Cycle confirmed, still-admitted controls, wrapping in either direction.
+/// Cycle confirmed, still-admitted controls, wrapping in either direction. Without Keyboard Navigation only
+/// text and lists. Starts at the focus even if Tab doesn't stop there.
 @budget(max_heap_allocs: 0)
 fn tab_focus<Msg>(w: Scene<Msg>, reverse: bool) -> ui.Id {
     let table = w.latch.routes()
@@ -3804,12 +3805,15 @@ fn tab_focus<Msg>(w: Scene<Msg>, reverse: bool) -> ui.Id {
     let seen = w.eph.focus.is_none()
     for k in 0..n {
         let i = if reverse { n - k - 1 } else { k }
-        let target = w.routing.displayed.tabs[i]
+        let stop = w.routing.displayed.tabs[i]
+        let target = stop.target
         let p = ui.authority.Pick { stamp: table.stamp, target }
         if ui.authority.admit(w.authority, p) is .None { continue }
         let id = ui.Id { bits: target.owner.key }
-        if first.is_none() { first = id }
-        if seen { return id }
+        if stop.always || w.slab.v.look.keyboard_navigation {
+            if first.is_none() { first = id }
+            if seen { return id }
+        }
         if id == w.eph.focus { seen = true }
     }
     first
@@ -4020,6 +4024,7 @@ priv fn own_key<Msg: std.Clone>(mut w: ui.Scene<Msg>, key: ui.KeyIn, mods: ui.Mo
         ui.KeyIn.Tab => {
             clear_pending_focus(mut w)
             let target = tab_focus(w, mods.shift)
+            if target.is_none() { return (.Idle, .Done) }
             let moved = focus_button(mut w.eph, target)
             let field_moved = ui.engine.place_field_focus(mut w, target)
             let revealed = moved && ui.engine.scroll_to(mut w, target, .Reveal, true)

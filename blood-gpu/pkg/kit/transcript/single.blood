@@ -74,6 +74,7 @@ pub fn State.draw_alone(s: State, p: kit.Palette, mut v: ui.View<Msg>, name: str
     v.end(move box)
     let (hit, place) = (plan.asked(mut v, s), plan.place())
     v.on_input { move e => reply_alone(s, e, hit, place, h) }
+    v.always_tab()
     // A card has nothing to select. Tab goes to its buttons.
     if s.rows[0].is_foot() { v.skip_tab() }
     s.show_pointer(mut v)

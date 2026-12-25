@@ -37,6 +37,7 @@ pub fn State.draw_with(
     let thumb = plan.thumb(s, v.now_ns, v.scrollers_take_room)
     let (hit, place) = (plan.asked(mut v, s), plan.place())
     v.on_input { move e => reply(s, e, hit, place, thumb) }
+    v.always_tab()
     // Rows that fold or a long line that unwraps can bring the end back, and then the page follows it again.
     let free = s.pressed is .None && s.grab is .None && !plan.is_busy()
     if s.at is .Row { .. } && plan.rest_down < 0.5 && free { v.tell(.AtEnd) }

@@ -12,6 +12,9 @@ const LOOK_READ: u64 = 1u64 << 31
 
 namespace ui
 
+/// The double-click time of a new Mac, for tests and windows without a host.
+pub const DOUBLE_CLICK_NS: u64 = 500_000_000
+
 /// Which appearance a window has. `System` follows the Mac, live.
 @derive(Copy, Eq, Show) pub enum Appearance { System, Light, Dark }
 
@@ -70,6 +73,10 @@ pub struct Look {
     key: bool = true
     /// The window looks active, as its title bar does.
     active: bool = true
+    /// Keyboard Navigation: Tab goes through every control, and not only through text and lists.
+    keyboard_navigation: bool = true
+    /// How soon a second press has to come to make a double click.
+    double_click_ns: u64 = ui.DOUBLE_CLICK_NS
     colors: ui.SystemColors
 }
 
@@ -108,11 +115,13 @@ pub fn Look.standard(dark: bool) -> ui.Look {
 
 priv fn nth(c: [f32], i: u64) -> ui.Color { ui.Color { r: c[i * 4], g: c[i * 4 + 1], b: c[i * 4 + 2], a: c[i * 4 + 3] } }
 
-/// The look a host reported: `flags` as `blood_ui_look` returned them and its colors in order.
+/// The look a host reported: `flags` as `blood_ui_look` returned them, with the double-click time in
+/// milliseconds above them, and its colors in order.
 fn Look.from_host(flags: u64, c: [f32]) -> ui.Look {
     ui.Look {
         dark: (flags & 1) != 0, contrast: (flags & 2) != 0, reduce_motion: (flags & 4) != 0, reduce_transparency: (flags & 8) != 0
         overlay_scrollers: (flags & 16) != 0, scroller_jumps: (flags & 32) != 0, key: (flags & 64) != 0, active: (flags & 128) != 0
+        keyboard_navigation: (flags & 256) != 0, double_click_ns: (flags >> 32) * 1_000_000
         colors: ui.SystemColors {
             label: nth(c, 0), secondary_label: nth(c, 1), tertiary_label: nth(c, 2), quaternary_label: nth(c, 3), text: nth(c, 4), placeholder_text: nth(c, 5)
             disabled_control_text: nth(c, 6), link: nth(c, 7), separator: nth(c, 8), window_background: nth(c, 9), text_background: nth(c, 10)
@@ -156,6 +165,7 @@ pub fn Scene.set_look<Msg>(mut w: ui.Scene<Msg>, look: ui.Look) {
     if look.reduce_motion != w.slab.v.look.reduce_motion { w.prefer(if look.reduce_motion { .Reduced } else { .Full }) }
     w.slab.v.look = look
     w.draft.look = look
+    w.eph.input_clicks.within_ns = look.double_click_ns
     let ink = ui.engine.LookInk.of(look)
     w.slab.v.decl.ink = .Some(ink)
     w.draft.decl.ink = .Some(ink)

@@ -66,15 +66,15 @@ struct FieldPointer {
     origin: FieldSelection = FieldSelection {}
 }
 
-fn FieldPointer.repeated(p: FieldPointer, x: f32, ns: u64) -> bool {
-    p.clicks > 0 && ns > p.time && ns - p.time <= 450_000_000 && std.f32.abs(x - p.x) <= 4.0
+fn FieldPointer.repeated(p: FieldPointer, x: f32, ns: u64, within_ns: u64) -> bool {
+    p.clicks > 0 && ns > p.time && ns - p.time <= within_ns && std.f32.abs(x - p.x) <= 4.0
 }
 
 /// `at` is a byte offset returned by `hit`. Double-click then drag extends
 /// by whole words in either direction. Triple-click selects the entire line.
 pub fn TextField.press(mut f: TextField, at: u64, x: f32, extend: bool, ns: u64) {
     let p = f.pointer
-    let again = !extend && p.repeated(x, ns)
+    let again = !extend && p.repeated(x, ns, f.double_click_ns)
     let clicks = if again { p.clicks % 3 + 1 } else { 1u32 }
     let caret = field_boundary(f.value, at, false)
     let span = if clicks == 3 { FieldSelection { anchor: 0, caret: f.value.len } }

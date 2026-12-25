@@ -150,6 +150,7 @@ typedef struct MacShell {
     NSVisualEffectView *frost_view;
     bool               glass_native;
     bool               theme_light;
+    uint64_t           look_input;  // As the app last read it (look_mac.inc).
     bool               glass_was_active;
     GlassKnobs         glass;
     UiMetal         *metal;
@@ -289,6 +290,7 @@ static void end_menu_tracking(void);
 static uint32_t press_mods(NSEvent *e);
 static uint32_t release_mods(NSEvent *e);
 static void push_button(uint64_t host, NSView *view, NSEvent *e, uint32_t kind);
+static void refresh_look_input(MacShell *s);
 
 static uint64_t alloc_shell_slot(MacShell *s) {
     uint64_t handle = ui_host_table_alloc(&g_shells, s);
@@ -1548,6 +1550,7 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
         BORROW_SHELL(s, self.shellHandle);
         if (s && !s->is_panel) {
             s->pointer_on_sibling = false;
+            refresh_look_input(s);
             double inv_ui = (s->ui_scale > 0.0f) ? (1.0 / (double)s->ui_scale) : 1.0;
             NSPoint pt = [self convertPoint:e.locationInWindow fromView:nil];
             inbox_push(s, (HostEvent){
@@ -3591,6 +3594,7 @@ static uint64_t blood_ui_poll_impl(
                         if (!dst || by_menu || by_ime) {
                             // closed during dispatch, or handled by its menu item or NSTextInputClient IME
                         } else if (named != 0) {
+                            if (e.keyCode == kVK_Tab) refresh_look_input(dst);
                             inbox_push(dst, (HostEvent){ .kind = 7u, .mods = key_mods, .a = named, .b = hw_kc, .t_ns = ts });
                         } else if ((mods & (1u | 4u | 8u)) != 0) {
                             // Cmd, Option, or Ctrl chords name the unshifted base key, lowercase, so

@@ -18,7 +18,7 @@
 - One selection at a time, in lists as in text. A switch to another thread changes everything at once, without a fade between two threads.
 - What scrolls under a toolbar gets the soft edge of `kit.scroll`, and what is on the toolbar is on the overlay.
 - What belongs to the trailing edge is measured from there, so it doesn't lag when a pane moves.
-- Every control works by keyboard, has a name for VoiceOver, and shows focus only for the keyboard.
+- Every control works by keyboard (Tab follows Keyboard Navigation in System Settings, as in AppKit), has a name for VoiceOver, and shows focus only for the keyboard.
 - Native means menus, dialogs, materials and glass. Never embed an AppKit control.
 
 ## Where things live
@@ -36,7 +36,6 @@
 ## Known limits
 
 - It has only been run on macOS 27, on Apple silicon. The look without glass is the fallback, forced on the same Mac.
-- Tab goes through every control, whatever Keyboard Navigation in System Settings says.
 - Glass is above the Metal view, so the soft edge can't blur a glass panel that scrolls under a toolbar. The panel ends at the toolbar instead.
 - The caret also blinks in a window that isn't in front.
 - A surface that macOS doesn't hand over in time is asked for again in the next frame. That has not been seen in a run.

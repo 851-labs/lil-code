@@ -1727,7 +1727,7 @@ pub enum Reply<Msg> {
 /// New variants may be added in future releases; always end matches with `_ => .Pass`.
 @derive(Eq, Show)
 pub enum InputKind {
-    /// Pointer button pressed; `clicks` counts consecutive presses of the same button on the same node within 400 ms and 4 pt.
+    /// Pointer button pressed; `clicks` counts consecutive presses of the same button on the same node within `ui.Look.double_click_ns` and 4 pt.
     Down { button: ui.Button, clicks: u32 }
     /// Pointer moved over the node or its child controls, or anywhere while this node holds pointer capture.
     Move
@@ -3077,6 +3077,7 @@ pub struct Mark {
     /// Where in `Decl.bytes` the name from `View.describe_name` is.
     name: Option<(u32, u32)> = Option.None
     skips_tab: bool = false
+    always_tab: bool = false
     keeps_focus: bool = false
     /// The row it is in, from `View.walk_in`.
     walks: Option<ui.Id> = Option.None
@@ -3148,6 +3149,14 @@ pub fn View.describe_help<Msg>(mut v: ui.View<Msg>, name: str, help: str) {
 pub fn View.skip_tab<Msg>(mut v: ui.View<Msg>) {
     let .Some(node) = last_scoped_node(v) else { return }
     ui.engine.insert_mark_sorted(mut v.decl, ui.engine.Mark { node, skips_tab: true, flags: 0u8, value_at: 0u32, value_len: 0u32 })
+    v.memo_edit(node.to_u64())
+}
+
+/// Tab stops at the target control without Keyboard Navigation too, as it does at text and lists. Those with
+/// such a role need no call.
+pub fn View.always_tab<Msg>(mut v: ui.View<Msg>) {
+    let .Some(node) = last_scoped_node(v) else { return }
+    ui.engine.insert_mark_sorted(mut v.decl, ui.engine.Mark { node, always_tab: true, flags: 0u8, value_at: 0u32, value_len: 0u32 })
     v.memo_edit(node.to_u64())
 }
 

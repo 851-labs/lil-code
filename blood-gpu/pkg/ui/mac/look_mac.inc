@@ -6,9 +6,11 @@
 enum {
     LOOK_DARK = 1u, LOOK_CONTRAST = 2u, LOOK_REDUCE_MOTION = 4u, LOOK_REDUCE_TRANSPARENCY = 8u,
     LOOK_OVERLAY_SCROLLERS = 16u, LOOK_SCROLLER_JUMPS = 32u, LOOK_KEY = 64u, LOOK_ACTIVE = 128u,
+    LOOK_KEYBOARD_NAVIGATION = 256u,
     LOOK_READ = 1u << 31,
 };
 enum { LOOK_COLORS = 32 };
+enum { LOOK_REPLAY_CLICK_MS = 500 };  // ui.DOUBLE_CLICK_NS
 
 static NSColor *look_color(uint32_t i) {
     switch (i) {
@@ -116,8 +118,22 @@ static float look_linear(CGFloat encoded) {
     return (float)copysign(l, encoded);
 }
 
+// Keyboard Navigation and the double-click time of System Settings, in the bits that blood_ui_look returns
+// them in. Replays behave the same on every Mac.
+static uint64_t look_input(const MacShell *s) {
+    if (s->headless || getenv("MISO_BACKGROUND") != NULL) return LOOK_KEYBOARD_NAVIGATION | (uint64_t)LOOK_REPLAY_CLICK_MS << 32;
+    uint64_t ms = (uint64_t)llround(NSEvent.doubleClickInterval * 1000.0);
+    return (NSApp.isFullKeyboardAccessEnabled ? LOOK_KEYBOARD_NAVIGATION : 0u) | ms << 32;
+}
+
+// AppKit reports no change of either, so a press and a Tab ask again before they reach the app.
+static void refresh_look_input(MacShell *s) {
+    if (s->headless || s->look_input == look_input(s)) return;
+    inbox_push(s, (HostEvent){ .kind = UI_EV_LOOK, .t_ns = shell_now_ns(s) });
+}
+
 // Writes LOOK_COLORS colors as linear sRGB r, g, b, a with straight alpha and returns the flags,
-// or 0 when there is no such window.
+// or 0 when there is no such window. The upper half has the double-click time in milliseconds.
 uint64_t blood_ui_look(uint64_t host, float *out, uint64_t count) {
     BORROW_SHELL(s, host);
     if (!s || !out || count < LOOK_COLORS * 4u || ![NSThread isMainThread]) return 0;
@@ -165,8 +181,9 @@ uint64_t blood_ui_look(uint64_t host, float *out, uint64_t count) {
         if (ws.accessibilityDisplayShouldReduceTransparency || look_forced("reduce-transparency")) flags |= LOOK_REDUCE_TRANSPARENCY;
         if (NSScroller.preferredScrollerStyle == NSScrollerStyleOverlay && !look_forced("legacy-scrollers")) flags |= LOOK_OVERLAY_SCROLLERS;
         if ([NSUserDefaults.standardUserDefaults boolForKey:@"AppleScrollerPagingBehavior"]) flags |= LOOK_SCROLLER_JUMPS;
+        s->look_input = look_input(s);
     }
-    return flags;
+    return flags | s->look_input;
 }
 
 // 0 follows the system, 1 stays light, 2 stays dark. Everything AppKit draws in the window follows.
