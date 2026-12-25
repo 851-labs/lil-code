@@ -50,9 +50,15 @@ pub struct State {
     /// Where the pointer took the scroll thumb, from its top, and where it has pulled it, 0 to 1.
     grab: Option<(f32, f32)> = .None
     nothing: Doc = Doc {}
+    /// Messages between the composer and their bubble.
+    flights: Vec<Flight> = []
+    /// The one that landed last. It can still be called back.
+    landed: Option<Flight> = .None
 }
 
 pub enum Msg {
+    /// The message of the row with this id has arrived.
+    Landed(u64)
     /// Fingers on a trackpad, or the momentum after them.
     Wheel { from: Anchor, up: f32, down: f32, by: f32, height: f32, phase: ui.ScrollPhase, momentum: ui.ScrollPhase }
     /// The end came into view after something folded.
@@ -98,6 +104,8 @@ pub enum Msg {
     Open(str)
     File(str)
     Speak(str)
+    /// A message that was called back is in the composer again. This is what was typed.
+    Returned(str)
 }
 
 const FADE: u64 = 360_000_000
@@ -232,6 +240,7 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
     let now = cmds.now()
     match move msg {
         .Wheel { from, up, down, by, height, phase, momentum } => s.wheel(from, up, down, by, height, phase, momentum, now)
+        .Landed(id) => if s.land(id) is .Some(typed) { return .Some(.Returned(move typed)) }
         .AtEnd => if s.at is .Row { .. } && s.drag is .None && s.grab is .None { s.at = .End }
         .Grab { at, share, height } => { s.band = height; s.grab = .Some((at, share)); s.focused = true; s.shift.snap(0.0); s.over = 0.0; s.show_bar(now) }
         .Thumb(share) => if s.grab is .Some((at, _)) {

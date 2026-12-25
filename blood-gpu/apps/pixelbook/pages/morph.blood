@@ -1,8 +1,295 @@
-/// The Morph page.
+/// The Morph page: Lil Code's whole window. What is typed in the glass composer becomes the bubble in the
+/// conversation, as one object, while everything around it makes room. Nothing here waits for anything
+/// else: send again, call the message back, close both panes or switch threads in the middle of it.
 namespace pixelbook.morph
 
-pub enum Msg { Nothing }
-pub struct State { nothing: bool = false }
+/// Below the composer, and between it and the end of the conversation.
+const UNDER: f32 = 20.0
+const CLEAR: f32 = 6.0
+const BAR: f32 = kit.TOOLBAR_HEIGHT
+const GLASS: u32 = 300
 
-pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) { v.label("Morph") }
-pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {}
+@derive(Copy, Eq, Show) pub enum Pane { Side, Info }
+@derive(Copy, Eq, Show) pub enum Scene { Send, Follow, Back, Everything }
+
+pub enum Msg {
+    /// Focuses the composer when the page opens.
+    Start
+    /// What the composer says, and where its text is as it does.
+    Compose(kit.composer.Msg, kit.transcript.Launch)
+    View(u32, kit.transcript.Msg)
+    New, Open(u32), Fold(u64), File(u64)
+    Toggle(Pane), Drag(Pane, ui.DragEvent, f32), Reset(Pane), Nudge(Pane, f32)
+    /// The next beat of a turn.
+    Turn { thread: u32, run: u64 }
+    Stop
+    Choose(kit.composer.Picker, u64), Context(u64), Pick(u64, u64)
+    Commands, Slow, Calm, Leave
+    Play(Scene, u64)
+    /// A scene sends the message from where the composer is drawn.
+    Launch(kit.transcript.Launch)
+    ThreadMenu(u32), Pin(u32), Archive(u32)
+}
+
+pub struct State {
+    side: kit.PaneWidth = kit.PaneWidth { size: 254.0, usual: 254.0 }
+    info: kit.PaneWidth = kit.PaneWidth { size: 360.0, min: 280.0, max: 560.0, usual: 360.0 }
+    threads: Vec<Thread> = threads()
+    /// The conversation in front, or none for a new one.
+    open: Option<u32> = .Some(1)
+    /// Pinned, Projects, each project, and Archived.
+    folded: [bool; 8] = [false, false, false, false, true, true, true, true]
+    composer: kit.composer.State = kit.composer.State {}
+    access: u64 = 2
+    harness: u64 = 0
+    model: u64 = 0
+    /// Host, project, location and branch of a new thread.
+    context: [u64; 4] = [0, 0, 0, 0]
+    next: u32 = 100
+    turns: u64 = 0
+    /// A scene asked to send what is in the composer.
+    sending: bool = false
+    /// Everything takes four times as long. Nothing travels.
+    pub slow: bool = false
+    pub calm: bool = false
+    /// Set when the person wants the gallery back.
+    pub leave: bool = false
+}
+
+const ACCESS: [str; 3] = ["Read only", "Full access", "Ask before edits"]
+const ACCESS_SYMBOLS: [str; 3] = ["eye", "checkmark.shield", "checkmark.shield"]
+const HARNESSES: [str; 2] = ["Codex", "Claude Code"]
+const MARKS: [str; 2] = ["HarnessCodex", "HarnessClaudeCode"]
+const MODELS: [str; 2] = ["Standard", "Fast"]
+const CONTEXT: [[str; 5]; 4] = [["This Mac", "Mac mini", "", "", ""], ["lil-code", "lil-mux", "atlas", "inkwell", "website"], ["Local", "Worktree", "", "", ""], ["main", "release", "fix/keyboard-focus", "", ""]]
+const CONTEXT_NAMES: [str; 4] = ["Host", "Project", "Location", "Branch"]
+
+fn context_symbol(which: u64, i: u64) -> str { match which { 0 => if i == 0 { "laptopcomputer" } else { "macmini" }, 1 => "folder", 2 => if i == 0 { "folder" } else { "square.stack.3d.up" }, _ => "arrow.triangle.branch" } }
+
+fn pick(title: str, symbol: str) -> kit.composer.Pick { kit.composer.Pick { title: title.clone(), symbol: symbol.clone() } }
+
+fn State.at(s: State, id: u32) -> Option<u64> {
+    for i in 0..s.threads.len() { if s.threads[i].id == id { return .Some(i) } }
+    .None
+}
+/// The place of the open conversation.
+pub fn State.front(s: State) -> Option<u64> { match s.open { .Some(id) => s.at(id), .None => .None } }
+
+/// Whether the window shows a new conversation. One whose first message is flying back already does.
+pub fn State.is_fresh(s: State) -> bool {
+    let .Some(i) = s.front() else { return true }
+    s.threads[i].view.returning() && s.threads[i].view.rows[0].shape is .Prompt && s.threads[i].view.rows.len() <= 2
+}
+
+fn State.setup(s: State) -> kit.composer.Setup {
+    let running = false
+    let ghost = false
+    if s.front() is .Some(i) { ghost = s.threads[i].view.returning(); running = s.threads[i].run != 0 && !ghost }
+    kit.composer.Setup {
+        prompt: if s.is_fresh() { "Ask anything…" } else { "Ask a follow-up…" }
+        access: .Some(pick(ACCESS[s.access], ACCESS_SYMBOLS[s.access]))
+        harness: pick(HARNESSES[s.harness], MARKS[s.harness]), model: .Some(pick(MODELS[s.model], "")), attach: false
+        primary: if running { .Stop } else { .Send }, ghost
+    }
+}
+
+/// Where everything is in this frame. The panes, the conversation and the composer read the same numbers.
+@derive(Copy) struct Spots { w: f32, h: f32, side: f32, info: f32, main: f32, fresh: f32, fade: f32, x: f32, y: f32, column: f32, tall: f32 }
+
+/// The widths the panes get. A readable conversation comes first.
+pub fn fit(w: f32, side: kit.PaneWidth, info: kit.PaneWidth) -> (kit.PaneWidth, kit.PaneWidth) {
+    let left = side.target()
+    let room = std.num.max<f32>(info.min, w - left - 440.0)
+    (side, kit.PaneWidth { size: std.num.min<f32>(info.size, room), ..info })
+}
+
+pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    let w = v.vw
+    let h = v.vh
+    let m = kit.Motion {}
+    let (side_w, info_w) = fit(w, s.side, s.info)
+    let side = kit.pane_width(mut v, "side", side_w, m)
+    let info = kit.pane_width(mut v, "info", info_w, m)
+    let main = std.num.max<f32>(w - side - info, 200.0)
+    let column = std.f32.min(kit.COLUMN_WIDTH, std.f32.max(120.0, main - 68.0))
+    let setup = s.setup()
+    let (to, scroll) = kit.composer.settled(s.composer, setup, p, column, mut v)
+    let tall = v.spring("tall", to, kit.GROW)
+    let fresh = v.spring("fresh", if s.is_fresh() { 1.0 } else { 0.0 }, GLIDE)
+    let low = h - tall - UNDER
+    let middle = (h - tall) / 2.0 + 17.0
+    let spots = Spots { w, h, side, info, main, fresh, fade: ui.clamp01(v.spring("words", if s.is_fresh() { 1.0 } else { 0.0 }, WORDS)), x: std.f32.floor((main - column) / 2.0), y: low + (middle - low) * fresh, column, tall }
+    keys(s, mut v)
+    v.stack("window", ui.Box { h: .Fill }) { mut v =>
+        v.row("panes", ui.Box { h: .Fill }) { mut v =>
+            let clip = v.style(ui.Style { clip_children: true })
+            v.stack("side", ui.Box { w: .Fixed(side), h: .Fill, style: clip }) { mut v =>
+                v.pane("material", .Sidebar, 1, .Fill, .Fill, 0.0)
+                let whole = std.num.max<f32>(side, side_w.size)
+                // A closing pane slides out whole; its content keeps the width it had.
+                v.row("slide", ui.Box { h: .Fill, justify: .End }) { mut v =>
+                    v.stack("content", ui.Box { w: .Fixed(whole), h: .Fill }) { mut v => sidebar(s, p.on_glass(), whole, mut v) }
+                }
+            }
+            v.stack("main", ui.Box { w: .Fixed(main), h: .Fill, style: v.style(ui.Style { bg: .Some(p.content), clip_children: true }) }) { mut v => conversation(s, p, spots, setup, scroll, mut v) }
+            v.stack("info", ui.Box { w: .Fixed(info), h: .Fill, style: clip }) { mut v =>
+                v.pane("material", .Inspector, 2, .Fill, .Fill, 0.0)
+                let whole = std.num.max<f32>(info, info_w.size)
+                v.stack("content", ui.Box { w: .Fixed(whole), h: .Fill }) { mut v => inspector(s, p.on_glass(), whole, h, mut v) }
+            }
+        }
+        divider("side edge", "Resize sidebar", .Side, side, side, p, mut v)
+        divider("info edge", "Resize inspector", .Info, w - info, info, p, mut v)
+        toolbar(s, p, spots, mut v)
+    }
+}
+
+/// The composer's way between the middle of a new conversation and the bottom of one that has begun.
+const GLIDE: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.42, bounce: 0.1 }, exit: ui.motion.Spring { duration: 0.42, bounce: 0.1 } }
+
+/// The words around a new conversation are out of the way before the message passes them, and come back
+/// when it has.
+const WORDS: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.5, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.07, bounce: 0.0 } }
+
+priv fn keys(s: State, mut v: ui.View<Msg>) {
+    v.key(.Char { ch: 'n' }, ui.Mods { cmd: true }, .New)
+    v.key(.Char { ch: 's' }, ui.Mods { cmd: true, ctrl: true }, .Toggle(.Side))
+    v.key(.Char { ch: 'd' }, ui.Mods { cmd: true, shift: true }, .Toggle(.Info))
+    v.key(.Char { ch: '.' }, ui.Mods { cmd: true, ctrl: true }, .Stop)
+    v.key(.Escape, ui.Mods {}, .Stop)
+    v.key(.F { n: 12u8 }, ui.Mods {}, .Play(.Everything, 0))
+}
+
+/// Puts `body` at `r` in the open stack.
+@inline
+fn put(mut v: ui.View<Msg>, key: str, r: ui.Rect, st: ui.Style, body: |mut ui.View<Msg>| -> ()) {
+    let hold = v.open_stack(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: std.num.max<f32>(r.x, 0.0), top: std.num.max<f32>(r.y, 0.0) } })
+    let own = v.open_stack("at", ui.Box { w: .Fixed(std.num.max<f32>(r.w, 0.0)), h: .Fixed(std.num.max<f32>(r.h, 0.0)), style: v.style(st) })
+    body(mut v)
+    v.end(move own)
+    v.end(move hold)
+}
+
+fn label(mut v: ui.View<Msg>, key: str, text: str, x: f32, y: f32, w: f32, font: ui.Font, color: ui.Color) {
+    if w < 1.0 { return }
+    put(mut v, key, ui.Rect.new(x, y, w, std.f32.ceil(font.size_pt * 1.25)), ui.Style {}) { mut v => v.text_box("t", text, .Fill, .Fill, v.style(ui.Style { color: .Some(color), font })) }
+}
+
+fn conversation(s: State, p: kit.Palette, a: Spots, setup: kit.composer.Setup, scroll: f32, mut v: ui.View<Msg>) {
+    let above: f32 = 0.0
+    if s.front() is .Some(i) {
+        let id = s.threads[i].id
+        v.scope("thread $id", |move m: kit.transcript.Msg| -> Msg { .View(id, move m) }) { mut v => above = s.threads[i].view.draw_under(p, mut v, a.main, a.h, a.tall + UNDER + CLEAR) }
+    }
+    // Rows go behind the glass, and are gone below it.
+    if a.fresh < 0.99 {
+        let from = a.h - a.tall - UNDER - CLEAR
+        let veil = ui.Gradient { from: p.content.with_alpha(0.0), to: p.content, vertical: true }
+        put(mut v, "veil", ui.Rect.new(0.0, from, a.main, 46.0), ui.Style { gradient: .Some(veil) }) { mut v => }
+        put(mut v, "floor", ui.Rect.new(0.0, from + 46.0, a.main, a.h - from - 46.0), ui.Style { bg: .Some(p.content) }) { mut v => }
+    }
+    put(mut v, "bar", ui.Rect.new(0.0, 0.0, a.main, BAR), ui.Style { bg: .Some(p.content) }) { mut v => }
+    let line = v.spring("line", if above > 0.5 { 1.0 } else { 0.0 }, ui.motion.SNAP)
+    if line > 0.0 { put(mut v, "line", ui.Rect.new(0.0, BAR - 1.0, a.main, 1.0), ui.Style { bg: .Some(if p.dark { p.ink(0.07) } else { p.separator }), opacity: ui.clamp01(line) }) { mut v => } }
+    if a.fade > 0.0 {
+        let font = ui.Font.sized(29.0, ui.FACE_SEMIBOLD)
+        let words = "What should we work on?"
+        let wide = std.f32.ceil(v.measure_text(words, font)) + 4.0
+        put(mut v, "heading", ui.Rect.new((a.main - wide) / 2.0, a.y - 66.0, wide, 36.0), ui.Style { opacity: a.fade }) { mut v => v.text_box("t", words, .Fill, .Fill, v.style(ui.Style { color: .Some(p.label), font })) }
+        put(mut v, "context", ui.Rect.new(a.x, a.y + a.tall + 7.0, a.column, 29.0), ui.Style { opacity: a.fade }) { mut v => context(s, p, a.column, mut v) }
+    }
+    let from = kit.transcript.Launch { x: kit.composer.TEXT_X, y: a.y + kit.composer.TEXT_Y, w: a.column - 32.0, line_h: kit.composer.LINE, scroll, room: a.tall - 64.0 }
+    if s.sending { v.tell(.Launch(from)) }
+    put(mut v, "composer", ui.Rect.new(a.x, a.y, a.column, a.tall), ui.Style {}) { mut v =>
+        // What the panel doesn't use must not reach the rows behind it.
+        v.on_input(|move e| -> ui.Reply<Msg> { match e.kind { .Down { .. } | .Wheel { .. } => .Take, _ => .Pass } })
+        v.scope("live", |move m: kit.composer.Msg| -> Msg { .Compose(move m, from) }) { mut v => let _ = kit.composer.draw(s.composer, setup, p, "composer", GLASS, a.column, mut v, .Some(a.tall)) }
+    }
+}
+
+/// Where a new conversation runs: one capsule with a picker for each part.
+fn context(s: State, p: kit.Palette, room: f32, mut v: ui.View<Msg>) {
+    let font = ui.Font.sized(13.0, ui.FACE_MEDIUM)
+    let ink = p.ink(if p.dark { 0.55 } else { 0.5 })
+    let shown: u64 = if s.context[2] == 1 { 4 } else { 3 }
+    let widths: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    let all: f32 = 4.0
+    for i in 0..shown { widths[i] = std.f32.ceil(v.measure_text(CONTEXT[i][s.context[i]], font)) + 46.0; all += widths[i] + if i > 0 { 4.0 } else { 0.0 } }
+    let capsule = v.style(ui.Style { corners: .Capsule, bg: .Some(p.fill_strong), border_w: 0.5, border: .Some(p.separator) })
+    v.stack("capsule", ui.Box { w: .Fixed(std.num.min<f32>(all, room)), h: .Fixed(29.0), style: capsule }) { mut v =>
+        let x: f32 = 2.0
+        for i in 0..shown {
+            if i > 0 { put(mut v, "rule $i", ui.Rect.new(x - 3.0, 7.0, 1.0, 15.0), ui.Style { bg: .Some(p.separator) }) { mut v => } }
+            let title = CONTEXT[i][s.context[i]]
+            let st = ui.Style { corners: .Capsule, bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), pressed_bg: .Some(p.press) }
+            put(mut v, "part $i", ui.Rect.new(x, 1.5, widths[i], 26.0), st) { mut v =>
+                v.on_click(.Context(i))
+                v.describe_role(.PopUp)
+                v.describe_name(CONTEXT_NAMES[i])
+                v.describe(0u8, title)
+                put(mut v, "icon", ui.Rect.new(11.0, 4.0, 18.0, 18.0), ui.Style {}) { mut v => v.system_symbol("s", context_symbol(i, s.context[i]), 18.0, 13.0, 0u8, .Color { color: ink }) }
+                label(mut v, "title", title, 33.0, 5.0, widths[i] - 36.0, font, ink)
+            }
+            x += widths[i] + 4.0
+        }
+    }
+}
+
+/// The hairline of a pane, with room around it to take hold of. A press from the keyboard or VoiceOver
+/// opens or closes the pane.
+priv fn divider(key: str, name: str, pane: Pane, x: f32, width: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let shown = ui.clamp01(width / 12.0)
+    let dir: f32 = if pane is .Side { 1.0 } else { -1.0 }
+    if width < 0.5 { return }
+    put(mut v, "$key line", ui.Rect.new(if pane is .Side { x - 1.0 } else { x }, 0.0, 1.0, 1.0e4), ui.Style { bg: .Some(if p.dark { p.ink(0.09) } else { p.separator }), opacity: shown }) { mut v => }
+    put(mut v, key, ui.Rect.new(x - 4.0, BAR, 8.0, 1.0e4), ui.Style {}) { mut v =>
+        let grip = v.scope_id().child("grip")
+        if v.is_hovered(grip) || v.is_held(grip) { v.pointer(.ResizeEW) }
+        v.button_box("grip", name, .Fill, .Fill, v.style(ui.Style { color: .Some(ui.Color.clear()), bg: .Some(ui.Color.clear()) }), .Toggle(pane))
+        v.keep_focus()
+        v.describe_u64(0u8, width.to_u64())
+        v.on_drag(|e| -> Option<Msg> { .Some(.Drag(pane, e, width)) })
+        v.on_input(|move e| -> ui.Reply<Msg> { if e.kind is .Down { clicks: 2, .. } { .Send(.Reset(pane)) } else { .Pass } })
+        v.on_key(.Left, ui.Mods {}, .Nudge(pane, -10.0 * dir))
+        v.on_key(.Right, ui.Mods {}, .Nudge(pane, 10.0 * dir))
+    }
+}
+
+priv fn toolbar(s: State, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
+    let y = BAR / 2.0 - 18.0
+    let actions = std.num.max<f32>(140.0, a.side - 8.0 - 66.0)
+    let from = std.num.max<f32>(a.side + 14.0, actions + 66.0 + 12.0)
+    let end = std.num.min<f32>(a.w - a.info - 14.0, a.w - 60.0)
+    let font = ui.Font.sized(14.0, ui.FACE_MEDIUM)
+    let slash = ui.Font.sized(14.0, ui.FACE_REGULAR)
+    // The titles trade places when another conversation comes to the front.
+    if s.front() is .Some(i) && !s.is_fresh() {
+        let t = s.threads[i]
+        let project = PROJECTS[t.project]
+        let pw = std.f32.ceil(v.measure_text(project, slash)) + 2.0
+        let cut = std.f32.ceil(v.measure_text("/", slash)) + 1.0
+        let x = from
+        if end - from > pw + 100.0 {
+            label(mut v, "project", project, x, 17.0, pw, slash, p.secondary)
+            label(mut v, "slash", "/", x + pw + 7.0, 17.0, cut, slash, p.secondary)
+            x += pw + cut + 14.0
+        }
+        label(mut v, "title", t.title, x, 17.0, std.num.min<f32>(end - x, std.f32.ceil(v.measure_text(t.title, font)) + 3.0), font, p.label)
+    } else { label(mut v, "title", "New Thread", from, 17.0, end - from, font, p.secondary) }
+    if a.info > 76.0 { label(mut v, "changes", "Changes", a.w - a.info + 16.0, 17.0, a.info - 76.0, ui.Font.sized(14.0, ui.FACE_SEMIBOLD), p.label) }
+    round("sidebar", GLASS + 1, if s.side.open { "Hide sidebar" } else { "Show sidebar" }, "sidebar.left", ui.Rect.new(96.0, y, 36.0, 36.0), p, mut v, .Toggle(.Side))
+    put(mut v, "actions", ui.Rect.new(actions, y, 66.0, 36.0), ui.Style {}) { mut v =>
+        v.glass_panel("glass", GLASS + 2, ui.Box { w: .Fixed(66.0), h: .Fixed(36.0) }, 18.0) { mut v => v.stack("buttons", ui.Box { h: .Fill }) { mut v =>
+            put(mut v, "find", ui.Rect.new(2.0, 2.0, 32.0, 32.0), ui.Style {}) { mut v => kit.icon_button(mut v, "press", "Commands", "magnifyingglass", kit.IconButton { role: .Ghost, side: 32.0, size: 16.0, menu: true }, p, .Commands) }
+            put(mut v, "new", ui.Rect.new(32.0, 2.0, 32.0, 32.0), ui.Style {}) { mut v => kit.icon_button(mut v, "press", "New Thread", "square.and.pencil", kit.IconButton { role: .Ghost, side: 32.0, size: 16.0 }, p, .New) }
+        } }
+    }
+    round("inspector", GLASS + 3, if s.info.open { "Hide inspector" } else { "Show inspector" }, "sidebar.right", ui.Rect.new(a.w - 48.0, y, 36.0, 36.0), p, mut v, .Toggle(.Info))
+}
+
+/// A round glass button of the toolbar.
+priv fn round(key: str, id: u32, name: str, symbol: str, r: ui.Rect, p: kit.Palette, mut v: ui.View<Msg>, move msg: Msg) {
+    put(mut v, key, r, ui.Style {}) { mut v =>
+        v.glass_panel("glass", id, ui.Box { w: .Fixed(r.w), h: .Fixed(r.h) }, r.h / 2.0) { mut v => kit.icon_button(mut v, "press", name, symbol, kit.IconButton { role: .Ghost, side: r.h, size: 16.0 }, p, move msg) }
+    }
+}

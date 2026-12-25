@@ -14,6 +14,9 @@ pub struct Row {
     heading: bool = false
     selected: bool = false
     unread: bool = false
+    /// A small symbol in a color of its own, where the unread dot would be: what a conversation waits for.
+    mark: str = ""
+    mark_ink: ui.Color = ui.Color.clear()
     /// Quiet, for something archived or muted.
     secondary: bool = false
     /// A branch and whether it is open.
@@ -95,7 +98,10 @@ fn row_face<Msg>(mut v: ui.View<Msg>, r: Row, w: f32, mid: f32, acting: bool, p:
         at(mut v, "trailing", ui.Rect.new(end - 16.0, mid - 8.0, 16.0, 16.0), ui.Style {}) { mut v => v.system_symbol("image", r.trailing, 16.0, 12.0, 0u8, .Color { color: quiet }) }
         end -= 23.0
     }
-    if r.unread && !acting {
+    if r.mark != "" && !acting {
+        at(mut v, "mark", ui.Rect.new(end - 16.0, mid - 8.0, 16.0, 16.0), ui.Style {}) { mut v => v.system_symbol("image", r.mark, 16.0, 12.0, 0u8, .Color { color: r.mark_ink }) }
+        end -= 23.0
+    } else if r.unread && !acting {
         at(mut v, "unread", ui.Rect.new(end - 11.5, mid - 3.5, 7.0, 7.0), ui.Style { corners: .Circle, bg: .Some(if r.use.enabled { p.accent } else { quiet }) }) { mut v => }
         end -= 21.0
     }

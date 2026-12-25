@@ -39,6 +39,11 @@ struct State {
 
 fn draw(s: State, mut v: ui.View<Msg>) {
     let p = kit.palette_of(v.look())
+    // The Morph page is a whole window with a sidebar of its own.
+    if s.page is .Morph {
+        v.scope("morph", |move m: pixelbook.morph.Msg| -> Msg { .Morph(move m) }) { mut v => pixelbook.morph.draw(s.morph, p, mut v) }
+        return
+    }
     v.row("root", ui.Box { h: .Fill }) { mut v =>
         v.stack("navigator", ui.Box { w: .Fixed(SIDEBAR), h: .Fill }) { mut v =>
             v.pane("material", .Sidebar, 1, .Fill, .Fill, 0.0)
@@ -57,7 +62,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                 .Composer => v.scope("composer", |move m: pixelbook.composer.Msg| -> Msg { .Composer(move m) }) { mut v => pixelbook.composer.draw(s.composer, p, mut v) }
                 .Transcript => v.scope("transcript", |move m: pixelbook.transcript.Msg| -> Msg { .Transcript(move m) }) { mut v => pixelbook.transcript.draw(s.transcript, p, mut v) }
                 .Motion => v.scope("motion", |move m: pixelbook.motion.Msg| -> Msg { .Motion(move m) }) { mut v => pixelbook.motion.draw(s.motion, p, mut v) }
-                .Morph => v.scope("morph", |move m: pixelbook.morph.Msg| -> Msg { .Morph(move m) }) { mut v => pixelbook.morph.draw(s.morph, p, mut v) }
+                .Morph => {}
                 .Scrolling => v.scope("scrolling", |move m: pixelbook.scrolling.Msg| -> Msg { .Scrolling(move m) }) { mut v => pixelbook.scrolling.draw(s.scrolling, p, mut v) }
             }
         }
@@ -66,7 +71,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
 
 fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match move msg {
-        .Open(page) => { s.page = page }
+        .Open(page) => { s.page = page; if page is .Morph { cmds.send(.Morph(.Start)) } }
         .ToggleHud => s.tools.toggle_hud()
         .Materials(m) => cmds.scope(|move m: pixelbook.materials.Msg| -> Msg { .Materials(move m) }) { mut c => pixelbook.materials.on(mut s.materials, move m, mut c) }
         .Controls(m) => cmds.scope(|move m: pixelbook.controls.Msg| -> Msg { .Controls(move m) }) { mut c => pixelbook.controls.on(mut s.controls, move m, mut c) }
@@ -74,7 +79,10 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .Composer(m) => cmds.scope(|move m: pixelbook.composer.Msg| -> Msg { .Composer(move m) }) { mut c => pixelbook.composer.on(mut s.composer, move m, mut c) }
         .Transcript(m) => cmds.scope(|move m: pixelbook.transcript.Msg| -> Msg { .Transcript(move m) }) { mut c => pixelbook.transcript.on(mut s.transcript, move m, mut c) }
         .Motion(m) => cmds.scope(|move m: pixelbook.motion.Msg| -> Msg { .Motion(move m) }) { mut c => pixelbook.motion.on(mut s.motion, move m, mut c) }
-        .Morph(m) => cmds.scope(|move m: pixelbook.morph.Msg| -> Msg { .Morph(move m) }) { mut c => pixelbook.morph.on(mut s.morph, move m, mut c) }
+        .Morph(m) => cmds.scope(|move m: pixelbook.morph.Msg| -> Msg { .Morph(move m) }) { mut c =>
+            pixelbook.morph.on(mut s.morph, move m, mut c)
+            if s.morph.leave { s.morph.leave = false; s.page = .Materials }
+        }
         .Scrolling(m) => cmds.scope(|move m: pixelbook.scrolling.Msg| -> Msg { .Scrolling(move m) }) { mut c => pixelbook.scrolling.on(mut s.scrolling, move m, mut c) }
     }
     move cmds
@@ -119,6 +127,8 @@ priv fn configure(mut s: State, args: Vec<str>) -> str needs { std.sys.Fs } {
             }
             "--script" => { script = std.sys.Fs.read_text(value) catch { _ => return "can't read $value" } }
             "--tour" => { s.materials.tour = true }
+            "--slow" => { s.morph.slow = true }
+            "--calm" => { s.morph.calm = true }
             "--probe" => { s.materials.probe = true }
             "--pick" => { s.menus.pick = .Some((std.num.parse_u64(value) ?? 0).to_u32()) }
             _ => {}
@@ -149,6 +159,7 @@ priv fn configure(mut s: State, args: Vec<str>) -> str needs { std.sys.Fs } {
 priv fn start(mut s: State, mut sh: ui.Window, mut scene: ui.Scene<Msg>, args: Vec<str>) needs { ui.WindowHost } {
     let _ = sh.set_appearance(s.look)
     ui.dispatch_with(mut scene, mut s, .Menus(.Start), framed, on)
+    if s.page is .Morph { ui.dispatch_with(mut scene, mut s, .Morph(.Start), framed, on) }
     if s.materials.tour { ui.dispatch_with(mut scene, mut s, .Materials(.Step), framed, on) }
     for i in 0..args.len() {
         let value = if i + 1 < args.len() { args[i + 1].clone() } else { "" }
@@ -156,6 +167,7 @@ priv fn start(mut s: State, mut sh: ui.Window, mut scene: ui.Scene<Msg>, args: V
         if args[i] != "--demo" { continue }
         // F12 starts the composer's script. The transcript has several, by name.
         if s.page is .Composer { let _ = sh.post_event(ui.engine.EV_KEY, 0u32, ui.engine.HOST_KEY_F12, 0) }
+        if s.page is .Morph && pixelbook.morph.scene_named(value) is .Some(play) { ui.dispatch_with(mut scene, mut s, .Morph(.Play(play, 0)), framed, on) }
         for d in 0..pixelbook.transcript.DEMOS.len {
             if pixelbook.transcript.DEMOS[d] == value { ui.dispatch_with(mut scene, mut s, .Transcript(.Demo(d)), framed, on) }
         }
@@ -179,7 +191,10 @@ pub fn main() -> u8 {
         if !sh.is_open() { return 2 }
         let scene = ui.Scene.new<Msg>(1200.0, 780.0)
         start(mut s, mut sh, mut scene, std.os.args())
-        sh.run_probed(mut scene, mut s, framed, on) { mut s, mut sh, mut w, move t => pixelbook.tools.turn(mut s.tools, mut sh, mut w, t) }
+        sh.run_probed(mut scene, mut s, framed, on) { mut s, mut sh, mut w, move t =>
+            s.tools.pace(mut w, s.page is .Morph && s.morph.slow, s.page is .Morph && s.morph.calm)
+            pixelbook.tools.turn(mut s.tools, mut sh, mut w, t)
+        }
         let kept = leave(move sh, move s)
         if kept != 0 { provide { std.Unsafe } { provide { Images, std.mem.Arena } { run_hot(folder, kept) } } }
         0

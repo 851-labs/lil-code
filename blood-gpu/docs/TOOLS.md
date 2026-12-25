@@ -21,7 +21,8 @@ python3 scripts/measure.py   # time clean and incremental builds, about a minute
 | `--tour`, `--probe` | Materials: run every change in a loop; mark the edges for `scripts/pane-motion.swift` |
 | `--pick N` | Menus: close an open menu after 2.5 s, choosing item N, or none for 0 |
 | `--scroll POSE` | Scrolling: hold a state for a picture, such as `over` or `pull` |
-| `--demo [NAME]` | Composer and Transcript: run the page's own script |
+| `--demo [NAME]` | Composer and Transcript: run the page's own script. Morph: `send`, `follow`, `back` or `everything` |
+| `--slow`, `--calm` | Morph: slow motion, and Reduce Motion for this window |
 | `-AppleShowScrollBars Always` | scrollers that always show, as with a mouse |
 
 `--light` and `--dark` hold that look. Without them the gallery follows the Mac.

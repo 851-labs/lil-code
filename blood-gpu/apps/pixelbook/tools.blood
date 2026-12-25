@@ -20,6 +20,11 @@ pub struct Tools {
     image: u64 = 1
     reload: bool = false
 
+    /// Everything takes four times as long, and when the app's clock was last held back for it.
+    slow: bool = false
+    slowed: u64 = 0
+    calm: bool = false
+
     hud: bool = false
     log: kit.FrameLog = kit.FrameLog {}
     hud_drawn: u64 = 0
@@ -55,6 +60,20 @@ pub fn Tools.toggle_hud(mut k: Tools) {
     if k.bench.len == 0 { k.log = kit.FrameLog {} }
 }
 
+/// Slow motion hides three quarters of the time that passes from the app, so that every spring and timer
+/// slows down by itself. `calm` is Reduce Motion for this window alone.
+pub fn Tools.pace<Msg>(mut k: Tools, mut w: ui.Scene<Msg>, slow: bool, calm: bool) needs { ui.ProbeHost } {
+    if calm != k.calm {
+        k.calm = calm
+        w.prefer(if calm || w.slab.v.look.reduce_motion { .Reduced } else { .Full })
+    }
+    if !slow { k.slow = false; return }
+    let now = ui.ProbeHost.clock()
+    if k.slow { ui.ProbeHost.hide_time((now - k.slowed) / 4 * 3) }
+    k.slow = true
+    k.slowed = now
+}
+
 priv fn say(line: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(line) }
 
 /// Whether nothing has moved for a moment. Gives up after a while: some pages never rest.
@@ -79,6 +98,7 @@ priv fn shoot(mut k: Tools, sh: ui.Window, name: str) needs { ui.WindowHost, ui.
     let took = ui.ProbeHost.clock() - from
     ui.ProbeHost.hide_time(took)
     k.started += took
+    k.slowed += took
     k.last_busy += took
     k.log.interrupt(ui.ProbeHost.count())
 }
