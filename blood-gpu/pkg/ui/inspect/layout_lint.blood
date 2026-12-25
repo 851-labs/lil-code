@@ -101,7 +101,7 @@ pub struct ContrastConfig {
 }
 
 /// Dimensions and format of an optional raw screenshot buffer passed to `ui.lint_contrast_pixels`.
-/// Expects 8-bit sRGB premultiplied pixels (e.g. `blood_ui_read_pixels` `BGRA8Unorm_sRGB` with
+/// Expects 8-bit sRGB premultiplied pixels (e.g. `blood_ui_read_pixels` `BGRA8Unorm` with
 /// `bgra: true`); translucent texels are composited over `theme_palette(config.theme).bg`.
 /// Pass `stride: 0` for tightly packed rows (`width * 4`). Avoids coupling `pkg/ui` to `pkg/image`.
 @derive(Copy, Eq)
