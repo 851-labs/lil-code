@@ -73,6 +73,12 @@ fn same_node(a: model.TranscriptNode, b: model.TranscriptNode) -> bool {
     true
 }
 
+/// The live end of a turn on its own, for `draw_alone`: who works, or the card that waits for a person.
+/// Its buttons answer `.Accept` and `.Decline`.
+pub fn footer(phase: model.Phase, agent: str, available: bool) -> kit.transcript.State {
+    kit.transcript.State.row_alone(foot_of(phase, false, agent, available) ?? kit.transcript.Row.note(""))
+}
+
 /// What stands under the conversation while a turn runs, waits or has failed. Codex shows its own
 /// progress, so its running turns have nothing there.
 fn foot_of(phase: model.Phase, codex: bool, agent: str, available: bool) -> Option<kit.transcript.Row> {

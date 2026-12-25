@@ -471,7 +471,7 @@ priv fn draw_leading(mut v: ui.View<Msg>, g: Ground, plan: Plan, row: u64, line:
 
 /// The line under an answer that is on its way.
 priv fn draw_status(mut v: ui.View<Msg>, g: Ground, s: State, row: Row, x: f32, y: f32) {
-    put_text(mut v, row.source, x + 23.0, y + 18.0, 500.0, plain_font(), Ink.Secondary.color(g.p))
+    put_text(mut v, row.source, x + 25.0, y + 19.0, 500.0, plain_font(), Ink.Secondary.color(g.p))
     let at = open_at(mut v, "spinner", x, y + 6.0)
     kit.spinner(mut v, "spokes", "Working", 16.0, g.p)
     v.end(move at)

@@ -39,7 +39,7 @@ fn draw_card(mut v: ui.View<Msg>, g: Ground, c: Card, x: f32, y: f32, w: f32, h:
     let bold = ui.Font.sized(kit.BODY, ui.FACE_BOLD)
     card_line(mut v, "title", c.title, x + 42.0, y + 27.0, w - 60.0, bold, g.p.label, false)
     card_line(mut v, "detail", c.detail, x + 17.0, y + 56.0, w - 34.0, plain_font(), g.p.label, false)
-    if !c.folder.is_empty() { card_line(mut v, "folder", c.folder, x + 17.0, y + 79.0, w - 34.0, ui.Font.sized(kit.CAPTION, ui.FACE_MONO), g.p.secondary, true) }
+    if !c.folder.is_empty() { card_line(mut v, "folder", c.folder, x + 17.0, y + 78.5, w - 34.0, ui.Font.sized(kit.CAPTION, ui.FACE_MONO), g.p.secondary, true) }
     let (accept, decline, stacked) = c.buttons(mut v, w)
     let foot = y + h - CARD_EDGE - CARD_BUTTON
     let wide = w - CARD_EDGE * 2.0

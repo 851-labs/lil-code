@@ -9,16 +9,17 @@
 namespace kit.transcript
 
 /// A reply in Markdown, without the space the transcript keeps above its first row.
-pub fn State.reply_alone(markdown: str) -> State { only_row(Row.reply(markdown)) }
+pub fn State.reply_alone(markdown: str) -> State { State.row_alone(Row.reply(markdown)) }
 
 /// `source` in the code font, colored for `language`. Long lines wrap.
 pub fn State.code_alone(source: str, language: str) -> State {
     let row = Row { shape: .Reply, source: source.clone(), ..Row.reply("") }
     row.doc = .Some(Doc.code(source, language))
-    only_row(move row)
+    State.row_alone(move row)
 }
 
-priv fn only_row(move row: Row) -> State {
+/// Any one row, such as a card or a quiet line.
+pub fn State.row_alone(move row: Row) -> State {
     let s = State { top: 0.0 - TOP }
     row.prepare(s.assets)
     s.push(move row)
