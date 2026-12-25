@@ -1,0 +1,73 @@
+/// How tall an answer probably is before it is laid out. The scroller and jumps go by this, so it reads the
+/// Markdown line by line, as far as its height goes, and measures no text.
+namespace kit.transcript
+
+/// Characters in a line of the reading column, on average.
+const ACROSS: u64 = 104
+const TEXT_LINE: f32 = 23.0
+
+@derive(Copy, Eq) enum Part { Nothing, Text, Item, Heading, Table, Code }
+
+fn guess_answer(source: str) -> f32 {
+    let b: [u8] = source
+    let (y, run): (f32, u64) = (0.0, 0)
+    let last: Part = .Nothing
+    let (code, apart): (bool, bool) = (false, true)
+    let i: u64 = 0
+    while i < b.len {
+        let from = i
+        // Quotes and lists begin a little further in.
+        while i < b.len && (b[i] == 32 || b[i] == 62 || b[i] == 9) { i += 1 }
+        let start = i
+        let letters: u64 = 0
+        while i < b.len && b[i] != 10 { if (b[i] & 0xC0) != 0x80 { letters += 1 }; i += 1 }
+        let end = i
+        i += 1
+        let first: u8 = if start < end { b[start] } else { 0 }
+        let fence = (first == 96 || first == 126) && start + 2 < end && b[start + 1] == first && b[start + 2] == first
+        if code {
+            if fence { code = false; last = .Code } else { y += CODE_LINE }
+            continue
+        }
+        if start == end { y += lines_of(run); run = 0; apart = true; continue }
+        let part: Part = if fence { .Code } else if first == 35 { .Heading } else if first == 124 { .Table } else if is_item(b, start, end) { .Item } else { .Text }
+        // Lines of one paragraph run on.
+        if part is .Text && !apart && (last is .Text || last is .Item) { run += letters + 1; continue }
+        y += lines_of(run)
+        run = 0
+        if last != .Nothing {
+            y += if part is .Code || last is .Code { BESIDE_CODE } else if part is .Heading { 16.0 } else if part is .Table && last is .Table || part is .Item && last is .Item { 0.0 } else if last is .Heading { 4.0 } else { 14.0 }
+        }
+        match part {
+            .Code => { code = true; y += 62.0 }
+            .Table => { y += 36.0 }
+            _ => { run = letters }
+        }
+        last = part
+        apart = false
+    }
+    std.f32.max(TEXT_LINE, y + lines_of(run))
+}
+priv fn lines_of(letters: u64) -> f32 { if letters == 0 { 0.0 } else { ((letters - 1) / ACROSS + 1).to_f32() * TEXT_LINE } }
+/// `- `, `* `, `+ ` or a number with a dot begins an item.
+priv fn is_item(b: [u8], start: u64, end: u64) -> bool {
+    let i = start
+    if b[i] == 45 || b[i] == 42 || b[i] == 43 { i += 1 } else {
+        while i < end && b[i] >= 48 && b[i] <= 57 { i += 1 }
+        if i == start || i >= end || b[i] != 46 { return false }
+        i += 1
+    }
+    i < end && b[i] == 32
+}
+
+test "an answer's height before its layout" {
+    assert guess_answer("") == 23.0
+    assert guess_answer("A line.") == 23.0
+    assert guess_answer("A line\nthat runs on.") == 23.0
+    assert guess_answer("A line.\n\n```swift\nlet a = 1\n```\n\nAnother.") == 164.0
+    assert guess_answer("- one\n- two\n- three") == 69.0
+    let long = "```swift\n"
+    for i in 0..10000 { long.push("let value$i = $i\n") }
+    long.push("```\n")
+    assert guess_answer(long) == 200062.0
+}

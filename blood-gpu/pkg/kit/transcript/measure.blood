@@ -78,6 +78,15 @@ pub fn State.tail(s: State, now: u64, pref: ui.MotionPref) -> str {
 /// What a row says, once it came near the window.
 pub fn Row.words(row: Row) -> str { if row.doc is .Some(doc) { doc.text.clone() } else { "" } }
 pub fn Row.links(row: Row) -> Vec<str> { if row.doc is .Some(doc) { doc.links.clone() } else { [] } }
+/// How many blocks of code an answer has.
+pub fn Row.code_blocks(row: Row) -> u64 { let n: u64 = 0; if row.doc is .Some(doc) { for b in doc.blocks { if b.kind is .Code { .. } { n += 1 } } }; n }
+/// Whether some code has more than one color.
+pub fn State.colored(s: State) -> bool {
+    for row in s.rows { if row.doc is .Some(doc) { for b in doc.blocks { if b.kind is .Code { .. } { for i in b.first..b.last { if doc.pieces[i].spans.len() > 1 { return true } } } } } }
+    false
+}
+/// The words that are selected now.
+pub fn State.selected(s: State) -> str { s.selected_text() }
 /// What Select All and Copy put on the clipboard. Nothing stays selected.
 pub fn State.everything(mut s: State) -> str { s.select_all(); let text = s.selected_text(); s.selection = .None; text }
 

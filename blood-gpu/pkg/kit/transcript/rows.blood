@@ -135,7 +135,8 @@ fn Row.prepare(mut row: Row, assets: Assets) { if row.doc is .None { row.doc = .
 fn Row.guess(row: Row) -> f32 {
     match row.shape {
         .Prompt => 80.0
-        .Reply => 40.0 + (row.source.len() / 95).to_f32() * 23.0
+        // With the space under the message above.
+        .Reply => 44.0 + guess_answer(row.source)
         .Work => 38.0
         .Actions => 33.0
         .Status => 43.0

@@ -122,6 +122,17 @@ pub fn Window.run_probed<S, Msg: std.Clone + std.Storable>(
     done = true
 }
 
+/// The text of everything a screen reader finds in the last frame, in the order it goes through it.
+pub fn Scene.read_aloud<Msg>(w: ui.Scene<Msg>) -> Vec<str> {
+    let nodes: Vec<ui.engine.A11yNode> = []
+    let gone: Vec<u64> = []
+    let bytes: Vec<u8> = []
+    let _ = w.a11y.pack_full(mut nodes, mut gone, mut bytes)
+    let all: Vec<str> = []
+    for n in nodes { if n.value_len > 0 { all.push(std.text.from_utf8_lossy(bytes.view_of()[n.value_at.to_u64()..(n.value_at + n.value_len).to_u64()])) } }
+    all
+}
+
 /// Where the control or text that a screen reader calls `label` is, in the last frame.
 pub fn Scene.place_named<Msg>(w: ui.Scene<Msg>, label: str) -> Option<ui.Rect> {
     let nodes: Vec<ui.engine.A11yNode> = []
