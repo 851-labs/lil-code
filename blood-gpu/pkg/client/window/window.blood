@@ -89,7 +89,8 @@ pub fn Window.replaces(mut w: Window, old: Window) {
 
 /// Opens the inspector from the start.
 pub fn Window.show_changes(mut w: Window) { w.panes.info = !w.is_fresh(); w.panes.arrange(w.wide, .None) }
-/// Somebody finished reading aloud.
+/// Whether an answer is read aloud, until `hush` says that the voice is done.
+pub fn Window.is_speaking(w: Window) -> bool { w.slots.talk.view.is_speaking() }
 pub fn Window.hush(mut w: Window) { w.slots.talk.view.hush() }
 /// Settings: whether panes slide and rows fold, and whether the sidebar shows timestamps.
 pub fn Window.prefer(mut w: Window, moves: bool, timestamps: bool) {

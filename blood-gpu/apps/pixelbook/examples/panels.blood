@@ -10,7 +10,11 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Window(client.window.Msg) }
+pub enum Msg {
+    Window(client.window.Msg)
+    /// Looks whether the Mac's voice is done.
+    Listen
+}
 
 pub struct State { window: client.window.Window }
 
@@ -41,13 +45,19 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 }
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
-    let .Window(m) = move m
-    let out = c.scope(|move m: client.window.Msg| -> Msg { .Window(move m) }) { mut c => s.window.on(move m, mut c) }
-    match out {
-        .Open(link) => host.open(link)
-        .Timestamps(on) => s.window.prefer(s.window.moves, on)
-        // A page has no voice of its own, so the button doesn't stay down.
-        .Speak(_) => s.window.hush()
-        _ => {}
+    match move m {
+        .Window(m) => {
+            let out = c.scope(|move m: client.window.Msg| -> Msg { .Window(move m) }) { mut c => s.window.on(move m, mut c) }
+            match out {
+                .Open(link) => host.open(link)
+                .Timestamps(on) => s.window.prefer(s.window.moves, on)
+                .Speak(words) => { host.read(words); c.after(std.time.millis(pixelbook.LISTEN_MS), .Listen) }
+                .Quiet => host.hush()
+                _ => {}
+            }
+        }
+        .Listen => if s.window.is_speaking() {
+            if host.reads { c.after(std.time.millis(pixelbook.LISTEN_MS), .Listen) } else { s.window.hush() }
+        }
     }
 }

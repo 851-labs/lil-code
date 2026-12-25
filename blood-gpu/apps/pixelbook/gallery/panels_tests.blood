@@ -34,3 +34,15 @@ test "the window in Window Panels sends, asks, retries and starts over" {
     d.wait(3)
     assert d.shows(0) == ("pinned-threads", "Keep pinned threads first", "rests")
 }
+
+fn Desk.speaks(d: Desk) -> bool { d.s.page.sections[0].live is .Panels(s) && s.window.is_speaking() }
+
+test "the window reads an answer aloud until the voice is done" {
+    let d = Desk.make("panels")
+    d.click("Read aloud")
+    assert d.s.reading is .Some(.Text(_)) && d.s.reader == .Some(0) && d.speaks()
+    // The voice came to its end.
+    d.s.reader = .None
+    d.wait(40)
+    assert !d.speaks()
+}
