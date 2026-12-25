@@ -464,6 +464,9 @@ struct UiMetal {
     bool                       layer_presented;
     UiLayerRing                ring;
     UiLayerRing                overlay_ring;
+    // overlay_mac.inc: what the overlay shows, or 0, and how many frames in a row have left it alone.
+    uint64_t                   overlay_shown;
+    uint32_t                   overlay_same;
     UiCaret                    caret;
     uint32_t                   caret_beat;
     id<MTLTexture>             offscreen_tex;
@@ -5575,6 +5578,7 @@ void ui_metal_resize(UiMetal *m, uint32_t width_pt, uint32_t height_pt, float sc
 
 #include "pictures_mac.inc"
 #include "uploads_mac.inc"
+#include "overlay_mac.inc"
 
 // The texture image id `img` names: an uploaded image, or IMAGE_EXTERNAL and a bound external slot.
 static id<MTLTexture> image_texture(UiMetal *m, uint32_t img, uint32_t *premul) {
@@ -6212,6 +6216,7 @@ static uint32_t consume_async_failures(UiMetal *m) {
     }
     if ((failed & UI_ASYNC_FAIL_OVERLAY_CLEAR) != 0u && m->overlay_layer) {
         m->overlay_dirty = true;
+        m->overlay_shown = 0u;
     }
     if ((failed & UI_ASYNC_FAIL_ATLAS_CLEAR) != 0u) {
         atomic_fetch_or_explicit(&m->atlas_reset_bits, ATLAS_RESET_OTHER, memory_order_release);
@@ -6228,6 +6233,7 @@ static void reset_icon_atlas_idle(UiMetal *m) {
     memset(m->icon_map, 0, sizeof(m->icon_map));
     memset(m->icon_key_hashes, 0, sizeof(m->icon_key_hashes));
     m->icon_shelf_x = 2; m->icon_shelf_y = 2; m->icon_shelf_h = 0;
+    m->overlay_shown = 0u;
     clear_icon_atlas(m);
     m->icon_upload_n = 0;
     m->icon_stage_used = 0;
@@ -6740,86 +6746,6 @@ uint64_t ui_metal_render_frame(
             t_tr_up += trace_ns_diff(t_sub0, t_tr_p);
             tf.ph[TRACE_PH_UPLOAD] = trace_ns_to_us(t_tr_up);
         }
-        id<CAMetalDrawable> drawable = nil;
-        id<CAMetalDrawable> ov_drawable = nil;
-        id<MTLTexture> target_tex = nil;
-        id<MTLTexture> overlay_tex = nil;
-        bool skip_overlay_on_base = false;
-        bool has_overlay = (ov_q_count | ov_t_count | ov_ic_count | ov_g_count | ov_s_count | ov_i_count) != 0u;
-        if (use_offscreen) {
-            if (!ensure_offscreen_texture(m)) {
-                if (tracing) trace_finish_drop(m, use_offscreen, sync_transaction, t_tr0, t_sub0, 0uLL, TRACE_PH_DRAWABLE, gn, &tf);
-                return drop_frame(m);
-            }
-            target_tex = m->offscreen_tex;
-        } else {
-            m->layer.presentsWithTransaction = sync_transaction ? YES : NO;
-            probe_wait = ui_probe_wait_begin();
-            // The last drawable would show through the ring's layer, so the first ring frame clears it.
-            if (!m->layer_contents || m->layer_presented) drawable = [m->layer nextDrawable];
-            if (m->layer_contents) target_tex = layer_ring_next(&m->ring, m->device, m->layer);
-            ui_probe_wait_end(probe_wait);
-            if (m->layer_contents ? !target_tex : !drawable) {
-                // The panes have moved already, so what they carry has to follow as soon as a surface is free.
-                if (m->layer_contents) m->immediate_wake_needed = true;
-                if (tracing) trace_finish_drop(m, use_offscreen, sync_transaction, t_tr0, t_sub0, 0uLL, TRACE_PH_DRAWABLE, gn, &tf);
-                return drop_frame(m);
-            }
-            if (!m->layer_contents) target_tex = drawable.texture;
-            if (m->overlay_layer) {
-                // Acquire an overlay drawable only when visible overlay primitives exist or once
-                // to clear previously drawn content so stale pixels never freeze if clipped away.
-                // Never fall back to the base layer underneath sibling NSViews when nextDrawable returns nil.
-                if (has_overlay || m->overlay_dirty) {
-                    m->overlay_layer.presentsWithTransaction = sync_transaction ? YES : NO;
-                    uint64_t t_ov0 = tracing ? now_ns(m) : 0uLL;
-                    probe_wait = ui_probe_wait_begin();
-                    if (m->layer_contents) overlay_tex = layer_ring_next(&m->overlay_ring, m->device, m->overlay_layer);
-                    else ov_drawable = [m->overlay_layer nextDrawable];
-                    ui_probe_wait_end(probe_wait);
-                    if (tracing) tf.ph[TRACE_PH_OV_DRAWABLE] = trace_ns_to_us(trace_ns_diff(now_ns(m), t_ov0));
-                    if (ov_drawable) overlay_tex = ov_drawable.texture;
-                    if (overlay_tex) {
-                        m->overlay_allocated = true;
-                    } else {
-                        skip_overlay_on_base = true;
-                    }
-                } else {
-                    skip_overlay_on_base = true;
-                }
-            }
-        }
-        if (tracing) {
-            t_tr_dr = now_ns(m);
-            tf.ph[TRACE_PH_DRAWABLE] = trace_ns_to_us(trace_ns_diff(t_tr_dr, t_sub0));
-        }
-
-        FrameUniforms u = { { (float)m->width_pt, (float)m->height_pt }, m->scale, m->frame_ix++ };
-
-        id<MTLCommandBuffer> cb = [m->queue commandBuffer];
-        if (!cb) {
-            // Nothing will run this frame, so no completion handler will ever fire: return the
-            // permit here or the fourth frame waits forever on a semaphore nothing signals.
-            if (tracing) trace_finish_drop(m, use_offscreen, sync_transaction, t_tr0, t_tr_dr, 0uLL, TRACE_PH_ENCODE, gn, &tf);
-            return drop_frame(m);
-        }
-        pictures_encode(m, cb);
-        if (drawable && m->layer_contents) {
-            MTLRenderPassDescriptor *old = [MTLRenderPassDescriptor renderPassDescriptor];
-            old.colorAttachments[0].texture = drawable.texture;
-            old.colorAttachments[0].loadAction = MTLLoadActionClear;
-            old.colorAttachments[0].storeAction = MTLStoreActionStore;
-            old.colorAttachments[0].clearColor = MTLClearColorMake(0.0, 0.0, 0.0, 0.0);
-            [[cb renderCommandEncoderWithDescriptor:old] endEncoding];
-        }
-        if (!upload_encode(m, cb, ri)) {
-            if (tracing) trace_finish_drop(m, use_offscreen, sync_transaction, t_tr0, t_tr_dr, 0uLL, TRACE_PH_ENCODE, gn, &tf);
-            return drop_frame(m);
-        }
-        bool atlas_cleared = m->atlas_needs_clear && m->atlas_tex;
-        bool color_atlas_cleared = m->color_atlas_needs_clear && m->color_atlas_tex;
-        m->icon_stage_dst = NULL;
-        m->glyph_stage_dst = NULL;
         bool has_mono_glyphs = false;
         bool has_color_glyphs = false;
         if (gn > 0u) {
@@ -6861,7 +6787,7 @@ uint64_t ui_metal_render_frame(
             .edge_n = edge_n,
             .caret_ix = caret_ix,
             .caret_quad = caret_quad,
-            .uniforms = u,
+            .uniforms = { { (float)m->width_pt, (float)m->height_pt }, m->scale, m->frame_ix },
         };
         if (base_max_band > 0u) memcpy(lf.base_band_mask, base_band_mask, sizeof(lf.base_band_mask));
         if (ov_max_band > 0u) memcpy(lf.ov_band_mask, ov_band_mask, sizeof(lf.ov_band_mask));
@@ -6871,6 +6797,88 @@ uint64_t ui_metal_render_frame(
         }
         memcpy(lf.edge, edge, edge_n * sizeof(edge[0]));
         memcpy(lf.edge_quad, edge_quad, edge_n * sizeof(edge_quad[0]));
+        id<CAMetalDrawable> drawable = nil;
+        id<CAMetalDrawable> ov_drawable = nil;
+        id<MTLTexture> target_tex = nil;
+        id<MTLTexture> overlay_tex = nil;
+        bool skip_overlay_on_base = false;
+        uint64_t overlay_look = 0u;
+        bool has_overlay = (ov_q_count | ov_t_count | ov_ic_count | ov_g_count | ov_s_count | ov_i_count) != 0u;
+        if (use_offscreen) {
+            if (!ensure_offscreen_texture(m)) {
+                if (tracing) trace_finish_drop(m, use_offscreen, sync_transaction, t_tr0, t_sub0, 0uLL, TRACE_PH_DRAWABLE, gn, &tf);
+                return drop_frame(m);
+            }
+            target_tex = m->offscreen_tex;
+        } else {
+            m->layer.presentsWithTransaction = sync_transaction ? YES : NO;
+            probe_wait = ui_probe_wait_begin();
+            // The last drawable would show through the ring's layer, so the first ring frame clears it.
+            if (!m->layer_contents || m->layer_presented) drawable = [m->layer nextDrawable];
+            if (m->layer_contents) target_tex = layer_ring_next(&m->ring, m->device, m->layer);
+            ui_probe_wait_end(probe_wait);
+            if (m->layer_contents ? !target_tex : !drawable) {
+                // The panes have moved already, so what they carry has to follow as soon as a surface is free.
+                if (m->layer_contents) m->immediate_wake_needed = true;
+                if (tracing) trace_finish_drop(m, use_offscreen, sync_transaction, t_tr0, t_sub0, 0uLL, TRACE_PH_DRAWABLE, gn, &tf);
+                return drop_frame(m);
+            }
+            if (!m->layer_contents) target_tex = drawable.texture;
+            if (m->overlay_layer) {
+                // Acquire an overlay drawable only when visible overlay primitives exist or once
+                // to clear previously drawn content so stale pixels never freeze if clipped away.
+                // Never fall back to the base layer underneath sibling NSViews when nextDrawable returns nil.
+                if (m->layer_contents && has_overlay) overlay_look = overlay_key(m, &lf, cn);
+                bool stays = overlay_stays(m, overlay_look);
+                if (!stays && (has_overlay || m->overlay_dirty)) {
+                    m->overlay_layer.presentsWithTransaction = sync_transaction ? YES : NO;
+                    uint64_t t_ov0 = tracing ? now_ns(m) : 0uLL;
+                    probe_wait = ui_probe_wait_begin();
+                    if (m->layer_contents) overlay_tex = layer_ring_next(&m->overlay_ring, m->device, m->overlay_layer);
+                    else ov_drawable = [m->overlay_layer nextDrawable];
+                    ui_probe_wait_end(probe_wait);
+                    if (tracing) tf.ph[TRACE_PH_OV_DRAWABLE] = trace_ns_to_us(trace_ns_diff(now_ns(m), t_ov0));
+                    if (ov_drawable) overlay_tex = ov_drawable.texture;
+                    if (overlay_tex) {
+                        m->overlay_allocated = true;
+                    } else {
+                        skip_overlay_on_base = true;
+                    }
+                } else {
+                    skip_overlay_on_base = true;
+                }
+            }
+        }
+        if (tracing) {
+            t_tr_dr = now_ns(m);
+            tf.ph[TRACE_PH_DRAWABLE] = trace_ns_to_us(trace_ns_diff(t_tr_dr, t_sub0));
+        }
+
+        m->frame_ix++;
+        id<MTLCommandBuffer> cb = [m->queue commandBuffer];
+        if (!cb) {
+            // Nothing will run this frame, so no completion handler will ever fire: return the
+            // permit here or the fourth frame waits forever on a semaphore nothing signals.
+            if (tracing) trace_finish_drop(m, use_offscreen, sync_transaction, t_tr0, t_tr_dr, 0uLL, TRACE_PH_ENCODE, gn, &tf);
+            return drop_frame(m);
+        }
+        pictures_encode(m, cb);
+        if (drawable && m->layer_contents) {
+            MTLRenderPassDescriptor *old = [MTLRenderPassDescriptor renderPassDescriptor];
+            old.colorAttachments[0].texture = drawable.texture;
+            old.colorAttachments[0].loadAction = MTLLoadActionClear;
+            old.colorAttachments[0].storeAction = MTLStoreActionStore;
+            old.colorAttachments[0].clearColor = MTLClearColorMake(0.0, 0.0, 0.0, 0.0);
+            [[cb renderCommandEncoderWithDescriptor:old] endEncoding];
+        }
+        if (!upload_encode(m, cb, ri)) {
+            if (tracing) trace_finish_drop(m, use_offscreen, sync_transaction, t_tr0, t_tr_dr, 0uLL, TRACE_PH_ENCODE, gn, &tf);
+            return drop_frame(m);
+        }
+        bool atlas_cleared = m->atlas_needs_clear && m->atlas_tex;
+        bool color_atlas_cleared = m->color_atlas_needs_clear && m->color_atlas_tex;
+        m->icon_stage_dst = NULL;
+        m->glyph_stage_dst = NULL;
         m->encode_ri = ri;
         m->encode_pending = true;
         if (!encode_frame_passes(m, cb, target_tex, overlay_tex, skip_overlay_on_base, &lf, post_pass_on)) {
@@ -6930,7 +6938,7 @@ uint64_t ui_metal_render_frame(
         }
         uint32_t cb_flags = 0u;
         if (m->icon_atlas_prev) cb_flags |= UI_ASYNC_FAIL_ICON_GROW;
-        if (overlay_tex && !has_overlay && m->overlay_dirty) cb_flags |= UI_ASYNC_FAIL_OVERLAY_CLEAR;
+        if (overlay_tex) cb_flags |= UI_ASYNC_FAIL_OVERLAY_CLEAR;
         if (atlas_cleared || color_atlas_cleared) {
             cb_flags |= UI_ASYNC_FAIL_ATLAS_CLEAR;
             if (atlas_cleared) m->atlas_needs_clear = false;
@@ -6998,7 +7006,10 @@ uint64_t ui_metal_render_frame(
         } else {
             [cb commit];
         }
-        if (overlay_tex) m->overlay_dirty = has_overlay;
+        if (overlay_tex) {
+            m->overlay_dirty = has_overlay;
+            m->overlay_shown = overlay_look;
+        }
         if (!use_offscreen && !m->layer_contents) m->layer_presented = true;
         m->ring_ix = (ri + 1) % RING_COUNT;
         uint64_t t_sub1 = now_ns(m);
