@@ -1,24 +1,24 @@
 /// All windows on one server: what each one shows, whose drafts it holds and which answers it
 /// waits for. It only decides. The app carries out what it returns, so a test can play every
 /// step without a window or a server.
-namespace live
+namespace live.desk
 
 /// Something the link has to do.
 pub enum Errand {
-    Open(Shown)
+    Open(live.link.Shown)
     Older(str)
     /// Connects, or reads everything again if there is a connection.
     Connect
     Refresh
-    Send(Job)
-    Load { ticket: u64, scope: DraftScope }
-    Save { ticket: u64, scope: DraftScope, window: model.SavedWindow }
-    Arrange { ticket: u64, job: SetupJob }
+    Send(live.link.Job)
+    Load { ticket: u64, scope: live.sync.DraftScope }
+    Save { ticket: u64, scope: live.sync.DraftScope, window: model.SavedWindow }
+    Arrange { ticket: u64, job: live.accounts.SetupJob }
     /// An empty path means the program in use.
     SignIn { ticket: u64, provider: model.LocalProvider, program: str }
     CancelSignIn { ticket: u64 }
 }
-pub fn Link.run(l: Link, move errands: Vec<Errand>) {
+pub fn live.link.Link.run(l: live.link.Link, move errands: Vec<Errand>) {
     for errand in move errands {
         match move errand {
             .Open(shown) => l.open(shown)
@@ -46,19 +46,19 @@ pub enum Delivery {
     Accounts { window: u64, provider: Option<model.LocalProvider>, api: bool }
     Panel(PanelOrder)
     /// The window's new drafts are here. Call `bind`.
-    Drafts { window: u64, drafts: LoadedDrafts }
+    Drafts { window: u64, drafts: live.sync.LoadedDrafts }
 }
 
 pub struct Desk {
-    pub view: Snapshot = Snapshot {}
+    pub view: live.link.Snapshot = live.link.Snapshot {}
     priv windows: Vec<Seat> = []
     priv waiting: Vec<Waiting> = []
     priv edits: Vec<PendingEdit> = []
     /// What the accounts panel is doing, while it is open.
     priv accounts: Option<AccountsFlow> = .None
-    priv opened: Shown = Shown {}
+    priv opened: live.link.Shown = live.link.Shown {}
     /// Where a window went last, as it is saved.
-    priv last: Option<Place> = .None
+    priv last: Option<live.service.Place> = .None
     priv made: u64 = 0
 }
 pub fn Desk.new() -> Desk { Desk {} }
@@ -123,7 +123,7 @@ fn Desk.index(d: Desk, window: u64) -> Option<u64> { d.windows.find_index { s =>
 
 /// What the reader has to follow, when that changed.
 fn Desk.reopened(mut d: Desk) -> Vec<Errand> {
-    let open = Shown {}
+    let open = live.link.Shown {}
     for s in d.windows {
         if !s.selected.is_empty() && !open.threads.contains(s.selected) { open.threads.push(s.selected.clone()) }
         if !s.project.is_empty() && !open.projects.contains(s.project) { open.projects.push(s.project.clone()) }
@@ -134,7 +134,7 @@ fn Desk.reopened(mut d: Desk) -> Vec<Errand> {
 }
 
 /// Takes in what the link reports.
-pub fn Desk.hear(mut d: Desk, move update: Update) -> (Vec<Delivery>, Vec<Errand>) {
+pub fn Desk.hear(mut d: Desk, move update: live.link.Update) -> (Vec<Delivery>, Vec<Errand>) {
     match move update {
         .Snapshot(snapshot) => {
             d.view = snapshot

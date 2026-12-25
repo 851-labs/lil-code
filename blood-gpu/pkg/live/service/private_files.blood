@@ -1,6 +1,6 @@
 /// Files that only this user can read or change. They hold drafts, keys and what this app may run,
 /// so one that a link leads to, or that others can open, isn't trusted.
-namespace live
+namespace live.service
 
 /// Nothing when the file definitely isn't there.
 fn read_private(path: str, limit: u64) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {

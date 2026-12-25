@@ -1,2 +1,8 @@
-/// The connection to the local service.
+/// The connection to the local service. Each part uses only the ones before it:
+///
+/// - `live.service` finds and runs the server on this Mac, and keeps this app's own files.
+/// - `live.sync` is what the server says and takes: its records, commands, events and drafts.
+/// - `live.accounts` sets up accounts and projects as the server's owner.
+/// - `live.link` runs all of that in the background and hands over one snapshot at a time.
+/// - `live.desk` turns snapshots into what each window shows, and what a person does into jobs.
 namespace live

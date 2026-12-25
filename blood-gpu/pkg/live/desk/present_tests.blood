@@ -1,14 +1,14 @@
-namespace live
+namespace live.desk
 
-priv fn commands() -> Vec<str> { ["thread.start", "turn.start", "turn.cancel", APPROVE] }
+priv fn commands() -> Vec<str> { ["thread.start", "turn.start", "turn.cancel", live.sync.APPROVE] }
 
 /// A ready workspace with one conversation, `t`, open on a page.
-priv fn in_state(status: str) -> Snapshot fails { std.json.Bad } {
-    let p = page(1, 2, .Some(1), "a")?
+priv fn in_state(status: str) -> live.link.Snapshot fails { std.json.Bad } {
+    let p = live.sync.page(1, 2, .Some(1), "a")?
     p.thread.status = status.clone()
     p.thread.turn_id = "u2"
     p.turns[1].status = status.clone()
-    let w = Snapshot { phase: .Ready, device_id: "d", client_id: "c", commands: commands(), threads: [p.thread.clone()] }
+    let w = live.link.Snapshot { phase: .Ready, device_id: "d", client_id: "c", commands: commands(), threads: [p.thread.clone()] }
     w.transcripts.insert("t", move p)
     w
 }
@@ -37,7 +37,7 @@ test "nothing can be sent on what is out of date" {
     w.phase = .Retrying
     let s = w.show(open(), 0)
     assert !s.can_send && s.recovery == .Some(.Reconnect) && s.threads[0].messages.len() == 2
-    w.failure = .Some(setup(.Settings))
+    w.failure = .Some(live.service.setup(.Settings))
     assert w.show(open(), 0).recovery == .Some(.Setup)
 }
 
@@ -54,7 +54,7 @@ test "an unconfirmed message can only be retried" {
 test "a new conversation needs an account" {
     let w = in_state("completed")?
     assert !w.show(WindowScope {}, 0).can_send
-    w.accounts = [AccountRecord { account_id: "a", name: "Work", agent: "codex", provider: "openai", auth: "subscription", credential_status: "localLogin" }]
+    w.accounts = [live.sync.AccountRecord { account_id: "a", name: "Work", agent: "codex", provider: "openai", auth: "subscription", credential_status: "localLogin" }]
     let s = w.show(WindowScope { account: "a" }, 0)
     assert s.can_send && s.provider == .Tool(.Codex) && s.subscription && !s.accounts[0].needs_connection
     // Another account's conversation is only a title until the window moves there.
@@ -71,23 +71,23 @@ test "conversations of other devices are readable only" {
 
 test "changed files come with what is known about them" {
     let w = in_state("completed")?
-    let patch = PatchRecord {
+    let patch = live.sync.PatchRecord {
         thread_id: "t", turn_id: "u2", owner_id: "d", preexisting: ["c", "c"], omitted: true, available: true
-        files: [FilePatch { path: "a", status: "modified", patch: "+x", truncated: true }, FilePatch { path: "b", status: "deleted", patch: "", truncated: false }, FilePatch { path: "a", status: "", patch: "", truncated: false }]
+        files: [live.sync.FilePatch { path: "a", status: "modified", patch: "+x", truncated: true }, live.sync.FilePatch { path: "b", status: "deleted", patch: "", truncated: false }, live.sync.FilePatch { path: "a", status: "", patch: "", truncated: false }]
     }
     assert w.show(open(), 0).threads[0].review_notice == "Review unavailable"
     w.changes.insert("t", patch.clone())
     let row = w.show(open(), 0).threads[0].clone()
     assert row.review_notice == "Some changes omitted" && row.files.len() == 3 && row.files[2].before
     assert row.files[0].patch == "+x\n[Patch truncated]" && row.files[1].patch == "No patch · deleted"
-    w.changes.insert("t", PatchRecord { available: false, ..patch })
+    w.changes.insert("t", live.sync.PatchRecord { available: false, ..patch })
     assert w.show(open(), 0).threads[0].files.is_empty()
 }
 
 test "a new conversation starts with the branches of its project and the model of its account" {
     let w = in_state("completed")?
     w.branches.insert("p", ["main"])
-    w.known.accounts = [SavedAccount { id: "a", provider: "opencode", key: true, model: "openai/example" }]
+    w.known.accounts = [live.service.SavedAccount { id: "a", provider: "opencode", key: true, model: "openai/example" }]
     let s = w.show(WindowScope { project: "p", account: "a" }, 0)
     assert s.branches == ["HEAD", "main"] && s.initial_model == "openai/example" && w.show(WindowScope {}, 0).branches.is_empty()
 }

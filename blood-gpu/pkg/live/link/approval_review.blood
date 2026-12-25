@@ -1,12 +1,12 @@
 /// What a waiting turn wants to do, in words a person can check. It is a preview, never a grant.
 /// Anything this build can't fully verify is refused: the turn can only be stopped or left to
 /// expire.
-namespace live
+namespace live.link
 
 @derive(Eq)
 pub struct ApprovalReview {
     /// Set only when the action may be answered.
-    pub approval: Option<ApprovalRecord> = .None
+    pub approval: Option<live.sync.ApprovalRecord> = .None
     pub summary: str = "Approval unavailable"
     pub details: str
     pub refusal: str = ""
@@ -15,7 +15,7 @@ pub struct ApprovalReview {
 priv fn refuse(reason: str) -> ApprovalReview { ApprovalReview { details: reason.clone(), refusal: reason.clone() } }
 
 /// `now` is in Unix milliseconds, like the server's expiry.
-pub fn Transcript.review(t: Transcript, subscription: bool, now: u64) -> ApprovalReview {
+pub fn live.sync.Transcript.review(t: live.sync.Transcript, subscription: bool, now: u64) -> ApprovalReview {
     if t.pending.len() != 1 { return refuse("Refresh the conversation to check which action is still pending.") }
     let item = t.pending[0]
     let thread = t.thread
@@ -25,7 +25,7 @@ pub fn Transcript.review(t: Transcript, subscription: bool, now: u64) -> Approva
     }
     let current = turn is .Some(last) && last.state() is .Waiting && last.thread_id == thread.thread_id && last.turn_id == thread.turn_id && last.owner_id == thread.owner_id
     let matches = thread.state() is .Waiting && !thread.archived && !thread.is_imported() && item.thread_id == thread.thread_id
-        && item.turn_id == thread.turn_id && item.agent == thread.agent && thread.path == .Some(item.cwd.clone()) && is_id(item.approval_id)
+        && item.turn_id == thread.turn_id && item.agent == thread.agent && thread.path == .Some(item.cwd.clone()) && live.service.is_id(item.approval_id)
     if !current || !matches { return refuse("This action does not match the current conversation and waiting turn.") }
     if item.expires_at <= now { return refuse("This approval has expired.") }
     let once = item.choices.len() == 2 && item.offers(true) && item.offers(false)
@@ -61,7 +61,7 @@ const LARGEST_ACTION: u64 = 131_072
 const LONGEST_COMMAND: u64 = 4096
 
 /// Only the exact shapes this build knows. An extra field could change what an action means.
-priv fn preview(item: ApprovalRecord, subscription: bool) -> Option<Preview> {
+priv fn preview(item: live.sync.ApprovalRecord, subscription: bool) -> Option<Preview> {
     if item.action.len() > LARGEST_ACTION || !item.cwd.starts_with("/") || !is_plain_path(item.cwd[1..].clone()) { return .None }
     let verified = match model.LocalProvider.find(item.agent) {
         .Some(.Codex) => true
@@ -92,7 +92,7 @@ priv fn preview(item: ApprovalRecord, subscription: bool) -> Option<Preview> {
 }
 
 /// Everything that the answer is about. An answer only counts while all of it stays the same.
-priv fn Preview.details(p: Preview, item: ApprovalRecord, thread: ThreadRecord, subscription: bool) -> str {
+priv fn Preview.details(p: Preview, item: live.sync.ApprovalRecord, thread: live.sync.ThreadRecord, subscription: bool) -> str {
     let billing = if subscription { "Subscription" } else { "API key · billed separately" }
     let lines: Vec<str> = [
         p.summary.clone(), "Folder  ${quoted(item.cwd)}", "${p.target}\n"

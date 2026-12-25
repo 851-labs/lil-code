@@ -1,5 +1,5 @@
 /// One window's place at the desk: its project, its account and the drafts it holds.
-namespace live
+namespace live.desk
 
 fn new_window_id(session: str) -> str { "window-$session" }
 
@@ -15,7 +15,7 @@ struct Seat {
     /// The open conversation, as last shown.
     selected: str = ""
     /// Whose drafts the editor holds now.
-    bound: Option<DraftScope> = .None
+    bound: Option<live.sync.DraftScope> = .None
     moving: Option<Move> = .None
     /// The person is choosing a folder, or the server is taking it in. Only the text can change.
     choosing: bool = false
@@ -34,8 +34,8 @@ struct Move {
     thread: str = ""
     /// The unsent message that comes along, and the drafts it leaves.
     carried: Option<model.SavedDraft> = .None
-    from: Option<(DraftScope, model.SavedWindow)> = .None
-    asked: Option<DraftScope> = .None
+    from: Option<(live.sync.DraftScope, model.SavedWindow)> = .None
+    asked: Option<live.sync.DraftScope> = .None
 }
 
 fn Seat.is_moving(s: Seat) -> bool { s.moving is .Some(_) || s.bound is .None }
@@ -112,7 +112,7 @@ priv fn Desk.settle_in(mut d: Desk, i: u64) -> Vec<Errand> {
         }
     }
     if !d.windows[i].is_moving() { return [] }
-    let scope = DraftScope { device: d.view.device_id.clone(), client: d.view.client_id.clone(), project: d.windows[i].project.clone(), account: d.windows[i].account.clone(), binding: d.view.binding(d.windows[i].project) }
+    let scope = live.sync.DraftScope { device: d.view.device_id.clone(), client: d.view.client_id.clone(), project: d.windows[i].project.clone(), account: d.windows[i].account.clone(), binding: d.view.binding(d.windows[i].project) }
     let next = d.windows[i].moving.clone() ?? Move {}
     if next.asked == .Some(scope.clone()) { return [] }
     next.asked = .Some(scope.clone())
@@ -122,7 +122,7 @@ priv fn Desk.settle_in(mut d: Desk, i: u64) -> Vec<Errand> {
 }
 
 /// The account used last, then the newest connection, then any that works.
-priv fn Snapshot.first_account(w: Snapshot) -> str {
+priv fn live.link.Snapshot.first_account(w: live.link.Snapshot) -> str {
     let wanted: Vec<str> = [w.known.last.account.clone()]
     for a in w.known.accounts { wanted.push(a.id.clone()) }
     for a in w.accounts { wanted.push(a.account_id.clone()) }
@@ -133,7 +133,7 @@ priv fn Snapshot.first_account(w: Snapshot) -> str {
 }
 
 /// Puts the window's drafts in its editor. Only drafts for where it goes now count.
-pub fn Desk.bind(mut d: Desk, window: u64, mut app: model.App, loaded: LoadedDrafts) -> Vec<Errand> {
+pub fn Desk.bind(mut d: Desk, window: u64, mut app: model.App, loaded: live.sync.LoadedDrafts) -> Vec<Errand> {
     let .Some(i) = d.index(window) else { return [] }
     let .Some(next) = d.windows[i].moving.clone() else { return [] }
     if next.asked != .Some(loaded.scope.clone()) { return [] }
@@ -167,8 +167,8 @@ pub fn Desk.bind(mut d: Desk, window: u64, mut app: model.App, loaded: LoadedDra
     errands
 }
 
-priv fn Desk.remember(mut d: Desk, scope: DraftScope) -> Vec<Errand> {
-    let place = Place { project: scope.project.clone(), account: scope.account.clone() }
+priv fn Desk.remember(mut d: Desk, scope: live.sync.DraftScope) -> Vec<Errand> {
+    let place = live.service.Place { project: scope.project.clone(), account: scope.account.clone() }
     if d.last == .Some(place.clone()) || d.last is .None && d.view.known.last == place { return [] }
     d.last = .Some(place.clone())
     [.Arrange { ticket: d.next(), job: .Remember { device: scope.device.clone(), place } }]

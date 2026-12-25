@@ -1,6 +1,6 @@
 /// The accounts and projects this app has set up on its server, the programs it runs and the folder
 /// each project was. The server's port and instance change with every start. These records don't.
-namespace live
+namespace live.service
 
 @derive(std.Json, Eq)
 pub struct LocalSettings {

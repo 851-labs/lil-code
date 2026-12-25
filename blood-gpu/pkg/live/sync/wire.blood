@@ -1,7 +1,7 @@
 /// The server's replies, as far as this client reads them. Unknown fields are skipped, and an
 /// unknown word stays unknown: it never counts as finished, connected or allowed. The records keep
 /// the server's own words, because one that this build doesn't know must not fail a whole reply.
-namespace live
+namespace live.sync
 
 @derive(std.Json, Eq)
 @std.Json(rename_all: "camelCase")

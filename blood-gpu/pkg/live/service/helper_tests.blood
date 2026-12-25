@@ -1,5 +1,5 @@
 /// The helper's side of a call, played by small shell scripts.
-namespace live
+namespace live.service
 
 /// A program in a new private folder that runs `lines`.
 priv fn script(folder: std.r#test.TempDir, lines: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {

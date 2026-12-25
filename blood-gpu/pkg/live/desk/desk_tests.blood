@@ -1,21 +1,21 @@
 /// Windows at the desk, without AppKit and without a server.
-namespace live
+namespace live.desk
 
-priv fn account(id: str) -> AccountRecord { AccountRecord { account_id: id.clone(), name: id.clone(), agent: "codex", provider: "openai", auth: "subscription", credential_status: "localLogin" } }
+priv fn account(id: str) -> live.sync.AccountRecord { live.sync.AccountRecord { account_id: id.clone(), name: id.clone(), agent: "codex", provider: "openai", auth: "subscription", credential_status: "localLogin" } }
 
 /// Two accounts, and one finished conversation `t` that belongs to the second.
-fn snapshot() -> Snapshot fails { std.json.Bad } {
-    let p = page(1, 2, .Some(1), "a")?
+fn snapshot() -> live.link.Snapshot fails { std.json.Bad } {
+    let p = live.sync.page(1, 2, .Some(1), "a")?
     p.thread.status = "completed"
     p.thread.turn_id = "u2"
     p.thread.account_id = .Some("home")
     p.thread.agent = "codex"
     p.turns[1].status = "completed"
-    let w = Snapshot { generation: 1, phase: .Ready, device_id: "d", client_id: "c", commands: ["thread.start", "turn.start", "turn.cancel", APPROVE], threads: [p.thread.clone()], accounts: [account("work"), account("home")] }
+    let w = live.link.Snapshot { generation: 1, phase: .Ready, device_id: "d", client_id: "c", commands: ["thread.start", "turn.start", "turn.cancel", live.sync.APPROVE], threads: [p.thread.clone()], accounts: [account("work"), account("home")] }
     w.transcripts.insert("t", move p)
     w
 }
-priv fn at(account: str) -> DraftScope { DraftScope { device: "d", client: "c", account: account.clone() } }
+priv fn at(account: str) -> live.sync.DraftScope { live.sync.DraftScope { device: "d", client: "c", account: account.clone() } }
 
 struct Played { app: model.App, errands: Vec<Errand> = [] }
 
@@ -27,16 +27,16 @@ fn Desk.play(mut d: Desk, window: u64, mut p: Played, drafts: Vec<model.SavedWin
         for errand in errands {
             p.errands.push(errand.clone())
             if errand is .Load { ticket, scope } {
-                let (found, _) = d.hear(.Drafts { ticket, drafts: LoadedDrafts { scope: scope.clone(), windows: drafts.clone(), session: "s$ticket-" } })
+                let (found, _) = d.hear(.Drafts { ticket, drafts: live.sync.LoadedDrafts { scope: scope.clone(), windows: drafts.clone(), session: "s$ticket-" } })
                 if found.len() == 1 && found[0] is .Drafts { drafts: loaded, .. } { p.errands.append_move(d.bind(window, mut p.app, loaded)) }
             }
         }
     }
 }
 /// Sends an action and carries out what the desk can. Returns the jobs for the server.
-fn Desk.act(mut d: Desk, window: u64, mut p: Played, move action: model.Action) -> Vec<Job> {
+fn Desk.act(mut d: Desk, window: u64, mut p: Played, move action: model.Action) -> Vec<live.link.Job> {
     let todo = p.app.perform(move action)
-    let jobs: Vec<Job> = []
+    let jobs: Vec<live.link.Job> = []
     while !todo.is_empty() {
         let .Some(effect) = todo.try_remove(0) else { break }
         let handled = d.handle(window, mut p.app, effect, 0)
@@ -65,7 +65,7 @@ fn seated(drafts: Vec<model.SavedWindow>) -> (Desk, u64, Played) fails { std.jso
 priv fn ticket_of(errands: Vec<Errand>) -> u64 {
     if errands.len() > 0 && errands[0] is .Send(.Arrange { ticket, .. } | .Start { ticket, .. } | .Reply { ticket, .. }) { ticket } else { 0 }
 }
-priv fn request_of(jobs: Vec<Job>) -> str { if jobs.len() == 1 && jobs[0] is .Start { id, .. } { id.clone() } else { "" } }
+priv fn request_of(jobs: Vec<live.link.Job>) -> str { if jobs.len() == 1 && jobs[0] is .Start { id, .. } { id.clone() } else { "" } }
 
 test "a window takes the first account, reads its drafts, and only then accepts text" {
     let d = Desk {}
@@ -189,7 +189,7 @@ test "a window waits while a folder is added, then goes there with its text" {
     let _ = d.hear(.Setup { ticket, answer: .Project { id: "p" } })
     d.play(window, mut p, [])
     assert p.app.state.choosing_project
-    let _ = d.hear(.Snapshot(Snapshot { projects: [ProjectRecord { project_id: "p", name: "code", path: .Some("/code"), trusted: true }], known: Known { folders: [KnownFolder { project: "p", binding: "1:2", is_current: true }] }, ..snapshot()? }))
+    let _ = d.hear(.Snapshot(live.link.Snapshot { projects: [live.sync.ProjectRecord { project_id: "p", name: "code", path: .Some("/code"), trusted: true }], known: live.service.Known { folders: [live.service.KnownFolder { project: "p", binding: "1:2", is_current: true }] }, ..snapshot()? }))
     d.play(window, mut p, [])
     assert p.app.state.project_id == "p" && p.app.state.project_available && p.app.state.project_binding == "1:2"
     assert !p.app.state.choosing_project && p.app.drafts.input("").text == "unsent"
@@ -200,31 +200,31 @@ test "a folder the server refuses leaves the window where it was, with the reaso
     let _ = d.handle(window, mut p.app, .Send(.AddProject), 0)
     let errands = d.picked(window, "/")
     let ticket = if errands.len() == 1 && errands[0] is .Arrange { ticket, .. } { ticket } else { 0 }
-    let (told, _) = d.hear(.Setup { ticket, answer: .Failed { failure: setup(.InvalidProject), stop: "" } })
+    let (told, _) = d.hear(.Setup { ticket, answer: .Failed { failure: live.service.setup(.InvalidProject), stop: "" } })
     assert told.view_of().any({ t => t is .Notice { window: to, text } && to == window && text.starts_with("Choose an accessible") })
     d.play(window, mut p, [])
     assert !p.app.state.locked && p.app.state.project_id.is_empty()
 }
 
 test "a replaced folder can’t be worked in" {
-    let folders: Vec<KnownFolder> = [KnownFolder { project: "p", binding: "1:2", is_current: false }]
-    let w = Snapshot { projects: [ProjectRecord { project_id: "p", name: "code", path: .Some("/code"), trusted: true }], known: Known { folders }, ..snapshot()? }
+    let folders: Vec<live.service.KnownFolder> = [live.service.KnownFolder { project: "p", binding: "1:2", is_current: false }]
+    let w = live.link.Snapshot { projects: [live.sync.ProjectRecord { project_id: "p", name: "code", path: .Some("/code"), trusted: true }], known: live.service.Known { folders }, ..snapshot()? }
     let shown = w.show(WindowScope { project: "p", account: "work" }, 0)
     assert !shown.project_available && shown.projects.is_empty()
 }
 
 test "the first window opens where a window went last, and later moves are remembered" {
-    let known = Known { last: Place { project: "p", account: "home" }, folders: [KnownFolder { project: "p", binding: "1:2", is_current: true }] }
+    let known = live.service.Known { last: live.service.Place { project: "p", account: "home" }, folders: [live.service.KnownFolder { project: "p", binding: "1:2", is_current: true }] }
     let d = Desk {}
     let window = d.open(0)
-    let _ = d.hear(.Snapshot(Snapshot { projects: [ProjectRecord { project_id: "p", name: "code", path: .Some("/code"), trusted: true }], known, ..snapshot()? }))
+    let _ = d.hear(.Snapshot(live.link.Snapshot { projects: [live.sync.ProjectRecord { project_id: "p", name: "code", path: .Some("/code"), trusted: true }], known, ..snapshot()? }))
     let p = Played { app: new_app() }
     d.play(window, mut p, [])
     assert p.app.state.project_id == "p" && p.app.state.account_id == "home"
     assert !p.errands.view_of().any({ e => e is .Arrange { .. } }) && p.errands.view_of().any({ e => e is .Open(shown) && shown.projects == ["p"] })
     let _ = d.handle(window, mut p.app, .Send(.ChooseProject("")), 0)
     d.play(window, mut p, [])
-    assert p.errands.view_of().any({ e => e is .Arrange { job: .Remember { place, .. }, .. } && place == Place { account: "home" } })
+    assert p.errands.view_of().any({ e => e is .Arrange { job: .Remember { place, .. }, .. } && place == live.service.Place { account: "home" } })
 }
 
 test "a conversation without an account stays open" {
@@ -275,12 +275,12 @@ test "Reconnect asks the link to connect" {
 }
 
 test "an answer goes to the server only for the exact request that was shown" {
-    let page = waiting(command("make test", ""))?
+    let page = live.link.waiting(live.link.command("make test", ""))?
     page.thread.account_id = .Some("work")
     page.thread.project_id = .Some("p")
-    let w = Snapshot {
-        phase: .Ready, device_id: "d", client_id: "c", commands: [APPROVE], threads: [page.thread.clone()], accounts: [account("work")]
-        projects: [ProjectRecord { project_id: "p", name: "code", path: .Some("/code"), trusted: true }]
+    let w = live.link.Snapshot {
+        phase: .Ready, device_id: "d", client_id: "c", commands: [live.sync.APPROVE], threads: [page.thread.clone()], accounts: [account("work")]
+        projects: [live.sync.ProjectRecord { project_id: "p", name: "code", path: .Some("/code"), trusted: true }]
     }
     w.transcripts.insert("t", page.clone())
     let scope = WindowScope { project: "p", account: "work", selected: "t" }
@@ -288,7 +288,7 @@ test "an answer goes to the server only for the exact request that was shown" {
     let request = model.ConversationRequest { thread: "t", action: .Decide { approval: "a", details: details.clone(), allow: true } }
     assert (try w.job(1, request, scope, 1000)) is .Ok(.Decide { details: sent, allow: true, .. }) && sent == details
     // Another command under the same ID.
-    page.pending[0].action = command("rm -rf .", "")
+    page.pending[0].action = live.link.command("rm -rf .", "")
     w.transcripts.insert("t", page.clone())
     assert (try w.job(1, request, scope, 1000)) is .Err(.Changed)
 }

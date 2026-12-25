@@ -1,6 +1,6 @@
 /// Each command is frozen before it is sent, and kept until the server confirms or refuses it.
 /// A retry is therefore always the same request.
-namespace live
+namespace live.sync
 
 @derive(std.Json, Eq)
 pub struct Prepared {
@@ -16,7 +16,7 @@ pub struct Prepared {
 }
 
 /// A new ID for a new intention. Never reuse one for changed input.
-pub fn fresh_id() -> str needs { std.sys.Random } fails { Failure } {
+pub fn fresh_id() -> str needs { std.sys.Random } fails { live.service.Failure } {
     "blood-${(std.Uuid.v4() ?? fail .Invalid("This action can’t be prepared.")).text()}"
 }
 
@@ -27,15 +27,15 @@ const COMMAND_LIMIT: u64 = 67_108_864
 pub struct Outbox { priv folder: str }
 
 /// `scope` names the device and client. Another identity never sees these commands.
-pub fn Outbox.open(root: str, scope: str) -> Outbox needs { std.sys.Fs } fails { Failure } {
-    let folder = std.path.join(std.path.join(root, "outbox"), sha256_hex(scope))
-    private_folder(folder) ?? fail .Invalid("Can’t save actions before sending them.")
+pub fn Outbox.open(root: str, scope: str) -> Outbox needs { std.sys.Fs } fails { live.service.Failure } {
+    let folder = std.path.join(std.path.join(root, "outbox"), live.service.sha256_hex(scope))
+    live.service.private_folder(folder) ?? fail .Invalid("Can’t save actions before sending them.")
     Outbox { folder }
 }
 
-pub fn Outbox.save(o: Outbox, p: Prepared) needs { std.sys.Fs } fails { Failure } {
+pub fn Outbox.save(o: Outbox, p: Prepared) needs { std.sys.Fs } fails { live.service.Failure } {
     if p.method.is_private() { return }
-    write_private(o.folder, sha256_hex(p.request_id), std.json.encode(p)) ?? fail .Invalid("Can’t save this action, so it wasn’t sent.")
+    live.service.write_private(o.folder, live.service.sha256_hex(p.request_id), std.json.encode(p)) ?? fail .Invalid("Can’t save this action, so it wasn’t sent.")
 }
 
 pub fn Outbox.holds(o: Outbox, request_id: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(o.path(request_id)) ?? false }
@@ -60,7 +60,7 @@ pub fn Outbox.unresolved(o: Outbox) -> Vec<Prepared> needs { std.sys.Fs } {
 }
 
 priv fn read_saved(path: str) -> Option<Prepared> needs { std.sys.Fs } {
-    let text = (read_private(path, COMMAND_LIMIT) ?? return .None) ?? return .None
+    let text = (live.service.read_private(path, COMMAND_LIMIT) ?? return .None) ?? return .None
     try std.json.decode<Prepared>(text)
 }
-priv fn Outbox.path(o: Outbox, request_id: str) -> str { std.path.join(o.folder, sha256_hex(request_id)) }
+priv fn Outbox.path(o: Outbox, request_id: str) -> str { std.path.join(o.folder, live.service.sha256_hex(request_id)) }

@@ -1,5 +1,5 @@
 /// Programs that are found, and ones that aren't good enough.
-namespace live
+namespace live.service
 
 test "programs are found in the usual places without running them" {
     provide { std.sys.Host } {
@@ -8,14 +8,14 @@ test "programs are found in the usual places without running them" {
         let root = std.sys.Fs.resolve(folder.path())?
         let search = ToolSearch { home: "$root/home", root: root.clone(), path: "relative:$root/extra" }
         assert search.detect().is_empty()
-        install("$root/extra/claude")?
-        install("$root/home/.opencode/bin/opencode")?
-        install("$root/Applications/Codex.app/Contents/Resources/codex")?
+        live.accounts.install("$root/extra/claude")?
+        live.accounts.install("$root/home/.opencode/bin/opencode")?
+        live.accounts.install("$root/Applications/Codex.app/Contents/Resources/codex")?
         let found = search.detect()
         assert model.tool_path(found, .Claude) == "$root/extra/claude" && model.tool_path(found, .OpenCode).ends_with("/.opencode/bin/opencode")
         assert model.tool_path(found, .Codex).contains("Codex.app")
         // The person's own copy wins.
-        install("$root/home/.local/bin/codex")?
+        live.accounts.install("$root/home/.local/bin/codex")?
         assert model.tool_path(search.detect(), .Codex) == "$root/home/.local/bin/codex"
     }
 }
@@ -25,12 +25,12 @@ test "scripts, folders and programs that others can change don’t count" {
         let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let root = std.sys.Fs.resolve(folder.path())?
-        install("$root/tool")?
+        live.accounts.install("$root/tool")?
         std.sys.Fs.symlink("$root/tool", "$root/link")?
         assert is_native_tool("$root/tool") && is_native_tool("$root/link")
         assert !is_native_tool(root) && !is_native_tool("$root/none") && !is_native_tool("tool")
         for (name, mode) in [("shared", "0777"), ("data", "0600")] {
-            install("$root/$name")?
+            live.accounts.install("$root/$name")?
             std.sys.Process.run(std.sys.Command { args: [mode.clone(), "$root/$name"], ..std.sys.command("/bin/chmod") })?
             assert !is_native_tool("$root/$name")
         }

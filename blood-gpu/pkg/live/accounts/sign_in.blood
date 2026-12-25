@@ -1,6 +1,6 @@
 /// Starting a provider's own sign-in, which opens the person's browser. Only a button may lead here.
 /// A program that ends well still has its account connected and inspected like any other.
-namespace live
+namespace live.accounts
 
 @derive(Copy, Eq, Show) pub enum SignInEnd { SignedIn, Cancelled, MissingTool, Failed }
 
@@ -27,15 +27,15 @@ fn login_of(provider: model.LocalProvider, program: str) -> Option<Login> {
 
 /// The program sees a private empty folder and nothing of this app's environment. What it prints
 /// can hold a sign-in link or a code, so nobody reads it. `stop` is asked ten times a second.
-fn Login.run(l: Login, files: LocalFiles, deadline_ms: u64, stop: || -> bool from { stop }) -> SignInEnd needs { std.sys.Fs, std.sys.Process, std.sys.Random } {
+fn Login.run(l: Login, files: live.service.LocalFiles, deadline_ms: u64, stop: || -> bool from { stop }) -> SignInEnd needs { std.sys.Fs, std.sys.Process, std.sys.Random } {
     let program = std.sys.Fs.resolve(l.program) ?? return .MissingTool
     let before = std.sys.Fs.stat(program) ?? return .MissingTool
-    if !is_native_tool(program) || !is_signed(program, l.signature) { return .MissingTool }
-    let folder = "${files.folder}/sign-in-${fresh_id() ?? return .Failed}"
-    private_folder(folder) ?? return .Failed
+    if !live.service.is_native_tool(program) || !is_signed(program, l.signature) { return .MissingTool }
+    let folder = "${files.folder}/sign-in-${live.sync.fresh_id() ?? return .Failed}"
+    live.service.private_folder(folder) ?? return .Failed
     defer { std.sys.Fs.remove_tree(folder) ?? () }
     let now = std.sys.Fs.stat(program) ?? return .MissingTool
-    if FileIdentity.of(now) != FileIdentity.of(before) { return .MissingTool }
+    if live.service.FileIdentity.of(now) != live.service.FileIdentity.of(before) { return .MissingTool }
     let child = std.sys.spawn_io(
         std.sys.Command {
             args: l.arguments.clone(), cwd: folder.clone()
@@ -85,8 +85,13 @@ enum SignInNote {
 }
 @derive(Copy, Eq) enum Halt { No, One, All }
 
-/// Runs one sign-in after the other until the link is closed.
-fn LinkConfig.sign_in(s: LinkConfig, asked: std.sync.Channel<SignInNote>, settled: std.sync.Sink<u64>, inbox: Shared<Mutex<Vec<Update>>>) needs { Host, Wake, std.sys.Process } {
+/// Runs one sign-in after the other until the link is closed. `ended` gets each end with its ticket.
+fn live.sync.LinkConfig.sign_in(
+    s: live.sync.LinkConfig
+    asked: std.sync.Channel<SignInNote>
+    settled: std.sync.Sink<u64>
+    ended: |u64, SignInEnd| -> () from { ended }
+) needs { live.sync.Host, std.sys.Process } {
     let next: Vec<SignInNote> = []
     loop {
         let note = next.try_remove(0) ?? asked.recv() ?? return
@@ -103,7 +108,7 @@ fn LinkConfig.sign_in(s: LinkConfig, asked: std.sync.Channel<SignInNote>, settle
                         halt != Halt.No
                     } }
                 } else { SignInEnd.Failed }
-                post(inbox, .SignIn { ticket, end })
+                ended(ticket, end)
                 if halt is .All { let _ = settled.try_send(1) }
             }
         }

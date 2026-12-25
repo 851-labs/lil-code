@@ -1,5 +1,5 @@
 /// Sign-ins with programs of the system in place of a provider's. None of them opens anything.
-namespace live
+namespace live.accounts
 
 priv fn stand_in(path: str, arguments: Vec<str>) -> Login { Login { program: path.clone(), arguments: arguments.clone(), signature: "anchor apple" } }
 
@@ -7,7 +7,7 @@ test "only the vendor’s own program may sign in" {
     provide { std.sys.Host } {
         let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
-        let files = LocalFiles { folder: folder.path() }
+        let files = live.service.LocalFiles { folder: folder.path() }
         assert login_of(.OpenCode, "/usr/bin/true") is .None
         for provider in [model.LocalProvider.Codex, .Claude] {
             let Option.Some(login) = login_of(provider, "/usr/bin/true") else { continue }
@@ -23,7 +23,7 @@ test "a sign-in gets a private folder, no input and nothing of this app’s envi
     provide { std.sys.Host } {
         let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
-        let files = LocalFiles { folder: folder.path(), home: "/", user: "someone" }
+        let files = live.service.LocalFiles { folder: folder.path(), home: "/", user: "someone" }
         // `printenv` fails for a variable that isn't there.
         for (name, end) in [("TMPDIR", SignInEnd.SignedIn), ("USER", .SignedIn), ("MISO_BIN", .Failed), ("SHELL", .Failed)] {
             assert stand_in("/usr/bin/printenv", [name.clone()]).run(files, 10_000) { => false } == end
@@ -37,7 +37,7 @@ test "a sign-in ends when it is cancelled or takes too long" {
     provide { std.sys.Host } {
         let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
-        let files = LocalFiles { folder: folder.path() }
+        let files = live.service.LocalFiles { folder: folder.path() }
         assert stand_in("/bin/sleep", ["60"]).run(files, 300) { => false } == .Failed
         assert stand_in("/bin/sleep", ["60"]).run(files, 60_000) { => true } == .Cancelled
         assert std.sys.Fs.list(folder.path())?.is_empty()

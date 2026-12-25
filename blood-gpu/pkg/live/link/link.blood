@@ -3,9 +3,9 @@
 /// Everything slow runs on background tasks. They put what happened in a queue and ring
 /// `Wake`. The app answers by calling `take` on its own thread:
 ///
-///     let (link, line) = live.link()
+///     let (link, line) = live.link.pair()
 ///     scope {
-///         let work = fork { live.serve(line, config) }
+///         let work = fork { live.link.serve(line, config) }
 ///         defer std.tasks.Task.cancel(move work)
 ///         open_windows(link)
 ///         app.run()
@@ -16,7 +16,7 @@
 /// it, and not after `close`. Blood lets only the body of a `scope`, not a function it
 /// calls with a closure, use what belongs to one thread, such as AppKit. That's why the app
 /// writes the scope itself.
-namespace live
+namespace live.link
 
 /// Tells the app's thread that `Link.take` has something. It is called from other threads.
 pub shareable service Wake { fn ring() }
@@ -29,21 +29,11 @@ pub enum Update {
     Snapshot(Snapshot)
     Answer { answer: Answer }
     /// What `load_drafts` asked for.
-    Drafts { ticket: u64, drafts: LoadedDrafts }
+    Drafts { ticket: u64, drafts: live.sync.LoadedDrafts }
     Saved { ticket: u64, ok: bool }
     /// What an `arrange` came to.
-    Setup { ticket: u64, answer: SetupAnswer }
-    SignIn { ticket: u64, end: SignInEnd }
-}
-
-/// What to connect to.
-pub struct LinkConfig {
-    /// The server's private profile, a full path.
-    pub profile: str
-    /// This app's own private folder: drafts, projects and commands that wait for an answer.
-    pub files: LocalFiles
-    /// How often the person asked for new access. Keep it between launches.
-    pub generation: u64 = 0
+    Setup { ticket: u64, answer: live.accounts.SetupAnswer }
+    SignIn { ticket: u64, end: live.accounts.SignInEnd }
 }
 
 /// How long an app that quits waits for each of the last saves.
@@ -53,9 +43,9 @@ const LAST_SAVES_NS: u64 = 2_000_000_000
 priv linear struct Ends {
     notes: std.sync.Sink<Note>
     jobs: std.sync.Sink<Job>
-    drafts: std.sync.Sink<DraftNote>
-    setups: std.sync.Sink<SetupNote>
-    sign_ins: std.sync.Sink<SignInNote>
+    drafts: std.sync.Sink<live.sync.DraftNote>
+    setups: std.sync.Sink<live.accounts.SetupNote>
+    sign_ins: std.sync.Sink<live.accounts.SignInNote>
     settled: std.sync.Channel<u64>
     inbox: Shared<Mutex<Vec<Update>>>
 }
@@ -65,21 +55,21 @@ priv linear struct Ends {
 pub linear struct FarEnds {
     priv notes: std.sync.Channel<Note>
     priv jobs: std.sync.Channel<Job>
-    priv drafts: std.sync.Channel<DraftNote>
-    priv setups: std.sync.Channel<SetupNote>
-    priv sign_ins: std.sync.Channel<SignInNote>
+    priv drafts: std.sync.Channel<live.sync.DraftNote>
+    priv setups: std.sync.Channel<live.accounts.SetupNote>
+    priv sign_ins: std.sync.Channel<live.accounts.SignInNote>
     priv settled: std.sync.Sink<u64>
     priv inbox: Shared<Mutex<Vec<Update>>>
 }
 
 /// Both ends of a new link.
-pub fn link() -> (Link, std.sync.Channel<FarEnds>) {
+pub fn pair() -> (Link, std.sync.Channel<FarEnds>) {
     let notes = std.sync.Channel.unbounded<Note>()
     let jobs = std.sync.Channel.unbounded<Job>()
     let inbox: Shared<Mutex<Vec<Update>>> = Shared.new_mutex<Vec<Update>>(Vec.new())
-    let drafts = std.sync.Channel.unbounded<DraftNote>()
-    let setups = std.sync.Channel.unbounded<SetupNote>()
-    let sign_ins = std.sync.Channel.unbounded<SignInNote>()
+    let drafts = std.sync.Channel.unbounded<live.sync.DraftNote>()
+    let setups = std.sync.Channel.unbounded<live.accounts.SetupNote>()
+    let sign_ins = std.sync.Channel.unbounded<live.accounts.SignInNote>()
     let settled = std.sync.Channel.unbounded<u64>()
     let done = settled.sink()
     let near = Link.hold(Ends {
@@ -101,15 +91,15 @@ pub fn link() -> (Link, std.sync.Channel<FarEnds>) {
 /// Waits for `connect`, starts or finds the server and keeps the link up to date until the task is
 /// cancelled or the link is closed. It follows a server that moved by itself. The server keeps
 /// running.
-pub fn serve(line: std.sync.Channel<FarEnds>, config: LinkConfig) needs { Host, Wake, std.sys.Process, std.tasks.Tasks } {
+pub fn serve(line: std.sync.Channel<FarEnds>, config: live.sync.LinkConfig) needs { live.sync.Host, Wake, std.sys.Process, std.tasks.Tasks } {
     let ends = line.recv() ?? return
     let FarEnds { notes, jobs, drafts, setups, sign_ins, settled, inbox } = move ends
     let door = std.sync.Semaphore.new(1)
     scope {
         // Drafts are kept even while there is no server.
         let keeper = fork { keep_drafts(config.files.folder, drafts, settled, inbox) }
-        let arranger = fork { config.arrange(setups, notes, door, inbox) }
-        let signer = fork { config.sign_in(sign_ins, settled, inbox) }
+        let arranger = fork { set_up(config, setups, notes, door, inbox) }
+        let signer = fork { sign_in(config, sign_ins, settled, inbox) }
         keep(config, notes, jobs, door, inbox)
         std.tasks.Task.join_ok(move signer)
         std.tasks.Task.join_ok(move arranger)
@@ -149,8 +139,8 @@ pub fn Link.send(l: Link, move job: Job) {
     std.hot.with_box_mut<Ends, ()>(l.ends) { ends => tell(ends.jobs, move job) }
 }
 /// Sets something up. The answer comes back as an `Update` with this ticket.
-pub fn Link.arrange(l: Link, ticket: u64, move job: SetupJob) {
-    std.hot.with_box_mut<Ends, ()>(l.ends) { ends => tell(ends.setups, SetupNote { ticket, job: move job }) }
+pub fn Link.arrange(l: Link, ticket: u64, move job: live.accounts.SetupJob) {
+    std.hot.with_box_mut<Ends, ()>(l.ends) { ends => tell(ends.setups, live.accounts.SetupNote { ticket, job: move job }) }
 }
 /// Starts a provider's own sign-in, which opens the browser. It ends with an `Update`. An empty
 /// `program` means the one in use.
@@ -160,11 +150,11 @@ pub fn Link.sign_in(l: Link, ticket: u64, provider: model.LocalProvider, program
 /// Ends a sign-in. The answer still comes.
 pub fn Link.cancel_sign_in(l: Link, ticket: u64) { l.sign(.Cancel { ticket }) }
 /// Reads the drafts of a scope. They come back as an `Update` with this ticket.
-pub fn Link.load_drafts(l: Link, ticket: u64, scope: DraftScope) {
+pub fn Link.load_drafts(l: Link, ticket: u64, scope: live.sync.DraftScope) {
     l.draft(.Load { ticket, scope: scope.clone() })
 }
 /// Saves one window's drafts. Saves happen in the order of the calls.
-pub fn Link.save_draft(l: Link, ticket: u64, scope: DraftScope, window: model.SavedWindow) {
+pub fn Link.save_draft(l: Link, ticket: u64, scope: live.sync.DraftScope, window: model.SavedWindow) {
     l.draft(.Save { ticket, scope: scope.clone(), window: window.clone() })
 }
 /// Ends the sign-ins and waits until every save so far is on the disk, for an app that is about
@@ -187,10 +177,10 @@ priv fn tell<T>(line: std.sync.Sink<T>, move note: T) { let _ = line.try_send(mo
 priv fn Link.note(l: Link, move note: Note) {
     std.hot.with_box_mut<Ends, ()>(l.ends) { ends => tell(ends.notes, move note) }
 }
-priv fn Link.sign(l: Link, move note: SignInNote) {
+priv fn Link.sign(l: Link, move note: live.accounts.SignInNote) {
     std.hot.with_box_mut<Ends, ()>(l.ends) { ends => tell(ends.sign_ins, move note) }
 }
-priv fn Link.draft(l: Link, move note: DraftNote) {
+priv fn Link.draft(l: Link, move note: live.sync.DraftNote) {
     std.hot.with_box_mut<Ends, ()>(l.ends) { ends => tell(ends.drafts, move note) }
 }
 /// `box_new` refuses a value that has to be closed. `try_box_new` takes one, and hands it back
@@ -227,18 +217,18 @@ fn post(inbox: Shared<Mutex<Vec<Update>>>, move update: Update) needs { Wake } {
 /// The only task that touches the drafts, so that two windows can't write one file at once.
 priv fn keep_drafts(
     folder: str
-    drafts: std.sync.Channel<DraftNote>
+    drafts: std.sync.Channel<live.sync.DraftNote>
     settled: std.sync.Sink<u64>
     inbox: Shared<Mutex<Vec<Update>>>
-) needs { Host, Wake } {
+) needs { live.sync.Host, Wake } {
     let place = std.path.join(folder, "drafts")
     while (try drafts.recv()) is .Ok(note) {
         match note {
             .Load { ticket, scope } => {
-                if move (try load_drafts(place, scope)) is .Ok(found) { post(inbox, .Drafts { ticket, drafts: found }) }
+                if move (try live.sync.load_drafts(place, scope)) is .Ok(found) { post(inbox, .Drafts { ticket, drafts: found }) }
             }
             .Save { ticket, scope, window } => {
-                let ok = (try save_draft(place, scope, window)) is .Ok(_)
+                let ok = (try live.sync.save_draft(place, scope, window)) is .Ok(_)
                 post(inbox, .Saved { ticket, ok })
             }
             .Settle => { let _ = settled.try_send(1) }
@@ -246,13 +236,36 @@ priv fn keep_drafts(
     }
 }
 
+/// What was set up shows in the next snapshot, so that one is asked for as well.
+priv fn set_up(
+    config: live.sync.LinkConfig
+    jobs: std.sync.Channel<live.accounts.SetupNote>
+    notes: std.sync.Channel<Note>
+    door: std.sync.Semaphore
+    inbox: Shared<Mutex<Vec<Update>>>
+) needs { live.sync.Host, Wake } {
+    config.arrange(jobs, door) { ticket, answer => {
+        if answer is .Project(_) | .Connected(_) { let _ = notes.try_send(.Connect) }
+        if answer is .Stopped { let _ = notes.try_send(.Refresh) }
+        post(inbox, .Setup { ticket, answer: answer.clone() })
+    } }
+}
+priv fn sign_in(
+    config: live.sync.LinkConfig
+    asked: std.sync.Channel<live.accounts.SignInNote>
+    settled: std.sync.Sink<u64>
+    inbox: Shared<Mutex<Vec<Update>>>
+) needs { live.sync.Host, Wake, std.sys.Process } {
+    config.sign_in(asked, settled) { ticket, end => post(inbox, .SignIn { ticket, end }) }
+}
+
 priv fn keep(
-    config: LinkConfig
+    config: live.sync.LinkConfig
     notes: std.sync.Channel<Note>
     jobs: std.sync.Channel<Job>
     door: std.sync.Semaphore
     inbox: Shared<Mutex<Vec<Update>>>
-) needs { Host, Wake, std.tasks.Tasks } {
+) needs { live.sync.Host, Wake, std.tasks.Tasks } {
     let r = Reader { view: Snapshot {}, shown: Shown {} }
     while asked_to_connect(notes, mut r.shown) {
         // What was asked for without a connection isn't sent later, when nobody expects it.
@@ -278,16 +291,16 @@ priv fn keep(
 }
 
 priv fn connection(
-    config: LinkConfig
+    config: live.sync.LinkConfig
     mut r: Reader
     notes: std.sync.Channel<Note>
     jobs: std.sync.Channel<Job>
     door: std.sync.Semaphore
     inbox: Shared<Mutex<Vec<Update>>>
-) -> Ending needs { Host, Wake, std.tasks.Tasks } fails { Failure } {
-    let p = Profile.new(config.profile)?
+) -> Ending needs { live.sync.Host, Wake, std.tasks.Tasks } fails { live.service.Failure } {
+    let p = live.service.Profile.new(config.profile)?
     let e = config.enter(door)?
-    let a = Api.connect(p, e, config.generation, config.files.clone())?
+    let a = live.sync.Api.connect(p, e, config.generation, config.files.clone())?
     r.view.device_id = a.hello.device_id.clone()
     r.view.client_id = a.current()?.client_id
     r.view.commands = [m.name.clone() for m in a.commands()]
@@ -296,12 +309,12 @@ priv fn connection(
 
 /// One connection: a task that listens, a task that writes in order, and the reader.
 priv fn session(
-    a: Api
+    a: live.sync.Api
     mut r: Reader
     notes: std.sync.Channel<Note>
     jobs: std.sync.Channel<Job>
     inbox: Shared<Mutex<Vec<Update>>>
-) -> Ending needs { Host, Wake, std.tasks.Tasks } {
+) -> Ending needs { live.sync.Host, Wake, std.tasks.Tasks } {
     scope {
         let feed = fork { a.follow() { pulse => { let _ = notes.try_send(.Heard(pulse.clone())) } } }
         defer std.tasks.Task.cancel(move feed)

@@ -1,5 +1,5 @@
 /// Following refresh hints. The stream carries no state and is never replayed.
-namespace live
+namespace live.sync
 
 @derive(Eq, Show)
 pub enum Pulse {
@@ -8,7 +8,7 @@ pub enum Pulse {
     /// One project changed, or anything when none is named.
     Changed { project: Option<str> }
     /// Disconnected. What is shown may be out of date until the next `Ready`.
-    Lost { failure: Failure }
+    Lost { failure: live.service.Failure }
     /// This app's own server runs again as another instance. Nothing more arrives.
     Moved
 }
@@ -40,14 +40,14 @@ priv fn Api.follow_until(a: Api, stop: std.tasks.CancelToken, tell: |Pulse| -> (
 }
 
 /// One subscription: whether the server ever said it was ready, and why it ended.
-priv fn Api.listen(a: Api, stop: std.tasks.CancelToken, tell: |Pulse| -> () from { tell }) -> (bool, Failure) needs { Host, std.tasks.Tasks } {
+priv fn Api.listen(a: Api, stop: std.tasks.CancelToken, tell: |Pulse| -> () from { tell }) -> (bool, live.service.Failure) needs { Host, std.tasks.Tasks } {
     let heard = false
     let ended = try {
         a.assure()?
         let stream = a.reader.subscribe()?
         defer http.HttpStream.close(move stream)
         let parser = http.SseParser.new()
-        while (stream.next_sse_with_cancel(mut parser, stop) ?? fail Failure.Offline) is .Some(event) {
+        while (stream.next_sse_with_cancel(mut parser, stop) ?? fail live.service.Failure.Offline) is .Some(event) {
             let pulse = read_pulse(event) ?? continue
             if pulse is .Ready { heard = true }
             tell(pulse)

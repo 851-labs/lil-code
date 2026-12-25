@@ -1,4 +1,4 @@
-namespace live
+namespace live.sync
 
 priv fn hint(name: str, data: str) -> Option<Pulse> { read_pulse(http.SseEvent { event: name.clone(), data: data.clone() }) }
 

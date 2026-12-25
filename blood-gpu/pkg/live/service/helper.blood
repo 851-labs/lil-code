@@ -1,5 +1,5 @@
 /// Running `miso service …`. Private values travel only through its standard input.
-namespace live
+namespace live.service
 
 /// Runs one short controller command. The server it starts looks after itself.
 pub shareable service Helper {
@@ -74,4 +74,9 @@ priv fn http_rejection(diagnostic: str) -> Option<Failure> {
     let message = first[dash + 5..].clone()
     if status < 100 || status > 999 || !is_id(head[1]) || has_control(message) { return .None }
     .Some(.Rejected { status: status.to_u16(), code: head[1].clone(), message })
+}
+
+fn has_control(t: str) -> bool {
+    for c in t.chars() { if model.is_control(c) { return true } }
+    false
 }

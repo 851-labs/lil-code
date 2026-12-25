@@ -1,5 +1,5 @@
 /// How accounts and projects that are being set up reach a window at the desk.
-namespace live
+namespace live.desk
 
 @derive(Eq) enum Arrival { Project(str), Account(str) }
 
@@ -76,7 +76,7 @@ fn Desk.cancel_sign_in(d: Desk, i: u64) -> Handled {
     if d.windows[i].trouble is .Some(.SigningIn { ticket, .. }) { Handled { errands: [.CancelSignIn { ticket }] } } else { Handled {} }
 }
 /// A sign-in grants nothing by itself. The account is connected and checked like any other.
-fn Desk.signed_in(mut d: Desk, ticket: u64, end: SignInEnd) -> (Vec<Delivery>, Vec<Errand>) {
+fn Desk.signed_in(mut d: Desk, ticket: u64, end: live.accounts.SignInEnd) -> (Vec<Delivery>, Vec<Errand>) {
     let .Some(w) = d.answered(ticket) else { return ([], []) }
     if w.purpose is .Panel { return ([.Panel(o.clone()) for o in d.panel_signed_in(ticket, end)], []) }
     let .Some(i) = d.index(w.window) else { return ([], []) }
@@ -87,7 +87,7 @@ fn Desk.signed_in(mut d: Desk, ticket: u64, end: SignInEnd) -> (Vec<Delivery>, V
     ([.Everyone], [])
 }
 
-fn Desk.arranged_setup(mut d: Desk, ticket: u64, answer: SetupAnswer) -> Vec<Delivery> {
+fn Desk.arranged_setup(mut d: Desk, ticket: u64, answer: live.accounts.SetupAnswer) -> Vec<Delivery> {
     let .Some(w) = d.answered(ticket) else { return [] }
     if w.purpose is .Panel {
         let told: Vec<Delivery> = [.Panel(o.clone()) for o in d.panel_answer(ticket, answer)]
@@ -103,7 +103,7 @@ fn Desk.arranged_setup(mut d: Desk, ticket: u64, answer: SetupAnswer) -> Vec<Del
             d.windows[i].choosing = false
             d.windows[i].connecting = .None
             if provider is .Some(p) {
-                d.windows[i].trouble = .Some(if failure == setup(.SignInRequired(p)) { .SignedOut(p) } else { .Broken(p) })
+                d.windows[i].trouble = .Some(if failure == live.service.setup(.SignInRequired(p)) { .SignedOut(p) } else { .Broken(p) })
             } else { return [.Everyone, .Notice { window: w.window, text: failure.setup_message() }] }
         }
         _ => ()
@@ -131,7 +131,7 @@ fn Desk.arrive(mut d: Desk, i: u64, app: model.App) -> Vec<Errand> {
 }
 
 /// Setting up shows only what the person can act on.
-pub fn Failure.setup_message(f: Failure) -> str {
+pub fn live.service.Failure.setup_message(f: live.service.Failure) -> str {
     match f {
         .Service(_) | .Setup(_) | .Invalid(_) => f.message()
         .Rejected { status, .. } if status == 401 || status == 403 => "The server denied this account. Review the account and its permissions."

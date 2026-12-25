@@ -1,5 +1,5 @@
 /// Pages read in any order, against a server whose conversation grows and rewrites its last turns.
-namespace live
+namespace live.sync
 
 /// A conversation as the server has it: the text of each turn, the first one being `u1`.
 struct Told { turns: Vec<str> = [] }

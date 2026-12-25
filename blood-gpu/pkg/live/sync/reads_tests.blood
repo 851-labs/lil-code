@@ -1,4 +1,4 @@
-namespace live
+namespace live.sync
 
 const THREAD: str = r#"{"threadId":"t","projectId":null,"ownerId":"d","title":"T","agent":"fake","accountId":null,"location":{"kind":"local"},"access":"none","turnId":"u3","status":"STATUS","updatedAt":5,"later":{"a":[1]}}"#
 

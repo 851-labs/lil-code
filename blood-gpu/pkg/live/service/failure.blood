@@ -1,6 +1,6 @@
 /// What went wrong and what the person can safely do about it.
 /// Messages never include a request body, a token or a raw diagnostic.
-namespace live
+namespace live.service
 
 @derive(Eq, Show)
 pub enum Failure {
@@ -18,7 +18,7 @@ pub enum Failure {
     NotPermitted { grant: str }
     /// The running server doesn't offer the method, or describes it differently.
     Missing { method: str }
-    Service { problem: ServiceProblem }
+    Service { problem: Problem }
     /// Access was renewed, so the server would take the same request for a new one.
     Superseded
     /// Refused here before anything was sent.
@@ -28,7 +28,7 @@ pub enum Failure {
 }
 
 @derive(Copy, Eq, Show)
-pub enum ServiceProblem { Helper, Credentials, Occupied, Denied, Changed, Busy, Configuration, Incompatible }
+pub enum Problem { Helper, Credentials, Occupied, Denied, Changed, Busy, Configuration, Incompatible }
 
 /// The next step the protocol guide prescribes for a failure.
 @derive(Copy, Eq, Show)
@@ -74,7 +74,7 @@ pub enum SetupProblem {
 }
 fn setup(p: SetupProblem) -> Failure { .Setup(p) }
 
-pub fn problem(p: ServiceProblem) -> Failure { .Service(p) }
+pub fn problem(p: Problem) -> Failure { .Service(p) }
 
 pub fn Failure.message(f: Failure) -> str {
     match f {
@@ -92,7 +92,7 @@ pub fn Failure.message(f: Failure) -> str {
     }
 }
 
-pub fn ServiceProblem.message(p: ServiceProblem) -> str {
+pub fn Problem.message(p: Problem) -> str {
     match p {
         .Helper => "This copy of Miso is missing its local helper."
         .Credentials => "Miso couldn’t access the saved credentials for this profile."

@@ -1,10 +1,10 @@
 /// The one task that reads. Because it alone holds the snapshot, no late reply can overwrite a
 /// newer one, and hints that arrive during a read cause exactly one more.
-namespace live
+namespace live.link
 
 /// What the reader is told, by the stream and by the windows.
 enum Note {
-    Heard { pulse: Pulse }
+    Heard { pulse: live.sync.Pulse }
     /// The windows show other conversations or projects now.
     Opened { shown: Shown }
     /// Someone scrolled to the beginning of what is loaded.
@@ -78,7 +78,7 @@ fn Reader.take(mut r: Reader, move note: Note, now: u64) -> Option<Ending> {
 }
 
 /// Shows what was last read, marked as out of date.
-fn Reader.fell_behind(mut r: Reader, move f: Failure) {
+fn Reader.fell_behind(mut r: Reader, move f: live.service.Failure) {
     r.view.phase = .Retrying
     r.view.failure = .Some(f)
 }
@@ -87,7 +87,7 @@ fn Reader.fell_behind(mut r: Reader, move f: Failure) {
 fn Reader.deny(mut r: Reader) { r.view = Snapshot { generation: r.view.generation, phase: .Denied } }
 
 /// Reads once. A failed read stays wanted and is tried again later.
-fn Reader.pass(mut r: Reader, a: Api) -> Option<Ending> needs { Host } {
+fn Reader.pass(mut r: Reader, a: live.sync.Api) -> Option<Ending> needs { live.sync.Host } {
     match move (try r.view.read(a, r.shown, r.need)) {
         .Ok(next) => {
             r.view = next
@@ -109,10 +109,10 @@ fn clock_millis() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_0
 /// Reads until the connection ends. `publish` gets every new snapshot.
 fn Reader.run(
     mut r: Reader
-    a: Api
+    a: live.sync.Api
     notes: std.sync.Channel<Note>
     publish: |mut Reader| -> () from { publish }
-) -> Ending needs { Host } {
+) -> Ending needs { live.sync.Host } {
     loop {
         while notes.try_recv() is .Ok(note) {
             let lost = note is .Heard(.Lost(_))

@@ -1,6 +1,6 @@
 /// Finding the provider programs on this Mac. Nothing here runs one, starts a shell or reads a
 /// sign-in: an app that Finder starts has only the system's PATH, so the usual places come first.
-namespace live
+namespace live.service
 
 pub struct ToolSearch { pub home: str, pub root: str = "/", pub path: str = "" }
 

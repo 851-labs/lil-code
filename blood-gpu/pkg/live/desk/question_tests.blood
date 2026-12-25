@@ -1,16 +1,16 @@
-namespace live
+namespace live.desk
 
 const ASKED: str = r#"{"pending":{"threadId":"t","turnId":"u2","questionId":"q","expiresAt":100,"fields":[{"fieldId":"1","header":"","question":"Which?","options":[{"label":"Brief","description":""}],"allowText":false}]},"events":[]}"#
 
 /// A conversation whose turn asks something.
-priv fn asking() -> Snapshot fails { std.json.Bad } {
-    let p = page(1, 2, .Some(1), "a")?
+priv fn asking() -> live.link.Snapshot fails { std.json.Bad } {
+    let p = live.sync.page(1, 2, .Some(1), "a")?
     p.thread.status = "waiting"
     p.thread.turn_id = "u2"
     p.turns[1].status = "waiting"
-    let w = Snapshot { phase: .Ready, device_id: "d", commands: ["turn.cancel", ANSWER, SKIP], threads: [p.thread.clone()] }
+    let w = live.link.Snapshot { phase: .Ready, device_id: "d", commands: ["turn.cancel", live.sync.ANSWER, live.sync.SKIP], threads: [p.thread.clone()] }
     w.transcripts.insert("t", move p)
-    if std.json.decode<Interaction>(ASKED)?.pending is .Some(q) { w.questions.insert("t", q) }
+    if std.json.decode<live.sync.Interaction>(ASKED)?.pending is .Some(q) { w.questions.insert("t", q) }
     w
 }
 priv fn answer_to(id: str) -> model.ConversationRequest { model.ConversationRequest { thread: "t", action: .Answer { question: id.clone(), answers: ["Brief"] } } }
@@ -36,11 +36,11 @@ test "a question this build doesn’t understand can only be stopped or left alo
 }
 
 /// The server's own test agent asks for a format.
-priv fn be_asked(l: Link, id: str, answers: Vec<str>) -> str needs { Bell } fails { Failure } {
-    l.send(.Start { ticket: 1, id: id.clone(), start: ThreadStart { agent: "fake" }, access: .None, prompt: "question" })
+priv fn be_asked(l: live.link.Link, id: str, answers: Vec<str>) -> str needs { live.link.Bell } fails { live.service.Failure } {
+    l.send(.Start { ticket: 1, id: id.clone(), start: live.sync.ThreadStart { agent: "fake" }, access: .None, prompt: "question" })
     let .Conversation { result: .Ok(receipt), .. } = l.answer()? else { fail .Unreadable }
     let thread = receipt.thread
-    l.open(Shown { threads: [thread.clone()] })
+    l.open(live.link.Shown { threads: [thread.clone()] })
     let w = l.until() { w => w.questions.contains(thread) && w.thread(thread) is .Some(t) && t.state() is .Waiting }?
     let scope = WindowScope { selected: thread.clone() }
     let question = if w.questions.get_cloned(thread) is .Some(q) { q.question_id.clone() } else { "" }
@@ -53,15 +53,15 @@ priv fn be_asked(l: Link, id: str, answers: Vec<str>) -> str needs { Bell } fail
     items[items.len() - 1].text.clone()
 }
 
-priv fn answer_and_skip(l: Link) needs { Bell } fails { Failure } {
+priv fn answer_and_skip(l: live.link.Link) needs { live.link.Bell } fails { live.service.Failure } {
     let _ = l.until() { w => w.phase is .Ready }?
     assert be_asked(l, "blood-1", ["Brief"])? == "Brief summary."
     assert be_asked(l, "blood-2", [])? == "No answer."
 }
 test "real server: a question is answered, and another one skipped" {
-    provide { std.sys.Host, http.TlsNone, std.tasks.PoolTasks, Doorbell, Secrets.Memory } {
-        let program = server_program()
+    provide { std.sys.Host, http.TlsNone, std.tasks.PoolTasks, live.link.Doorbell, live.service.Secrets.Memory } {
+        let program = live.service.server_program()
         if program.is_empty() { return }
-        provide { Helper.Program(program) } { on_new_server() { l, _home => try answer_and_skip(l) }? }
+        provide { live.service.Helper.Program(program) } { on_new_server() { l, _home => try answer_and_skip(l) }? }
     }
 }

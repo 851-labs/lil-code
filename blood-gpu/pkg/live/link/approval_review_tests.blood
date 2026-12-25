@@ -1,11 +1,11 @@
-namespace live
+namespace live.link
 
 /// A turn that waits for one command, in a project the person lets it edit.
-fn waiting(action: str) -> Transcript fails { std.json.Bad } {
-    let t = page(1, 1, .None, "")?
-    t.thread = ThreadRecord { project_id: .Some("p"), agent: "codex", access: "edit", status: "waiting", turn_id: "u1", path: .Some("/code"), ..t.thread.clone() }
-    t.turns[0] = TurnRecord { access: "edit", status: "waiting", ..t.turns[0].clone() }
-    t.pending = [ApprovalRecord { thread_id: "t", turn_id: "u1", approval_id: "a", agent: "codex", cwd: "/code", action: action.clone(), scope: "once", choices: ["allowOnce", "deny"], expires_at: 2000 }]
+fn waiting(action: str) -> live.sync.Transcript fails { std.json.Bad } {
+    let t = live.sync.page(1, 1, .None, "")?
+    t.thread = live.sync.ThreadRecord { project_id: .Some("p"), agent: "codex", access: "edit", status: "waiting", turn_id: "u1", path: .Some("/code"), ..t.thread.clone() }
+    t.turns[0] = live.sync.TurnRecord { access: "edit", status: "waiting", ..t.turns[0].clone() }
+    t.pending = [live.sync.ApprovalRecord { thread_id: "t", turn_id: "u1", approval_id: "a", agent: "codex", cwd: "/code", action: action.clone(), scope: "once", choices: ["allowOnce", "deny"], expires_at: 2000 }]
     t
 }
 fn command(text: str, extra: str) -> str {
@@ -64,22 +64,22 @@ test "a file change stays inside the checkout" {
 }
 
 /// Allows what `details` says while the server has `page`. Returns what the owner then asks of it.
-priv fn allow(details: str, page: Transcript) -> Vec<str> needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Env, std.tasks.Tasks } fails { Failure, std.sys.IoError } {
+priv fn allow(details: str, page: live.sync.Transcript) -> Vec<str> needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Env, std.tasks.Tasks } fails { live.service.Failure, std.sys.IoError } {
     let folder = std.r#test.TempDir.with_prefix("miso-live")?
     defer std.r#test.TempDir.close_quiet(move folder)
     let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
     defer std.sys.Net.close(move listener) ?? ()
-    provide { http.TlsNone, Secrets.Memory, Helper.Peer } {
-        let a = connected(folder.path())?
-        a.reader = Client.new("http://127.0.0.1:${std.sys.Net.local_port(listener)?}", "t")?
+    provide { http.TlsNone, live.service.Secrets.Memory, live.service.Helper.Peer } {
+        let a = live.sync.connected(folder.path())?
+        a.reader = live.sync.Client.new("http://127.0.0.1:${std.sys.Net.local_port(listener)?}", "t")?
         a.hello.max_request_bytes = 1000
-        a.methods = [read("thread.read"), Method { grant: "approve", ..run_turns("approval.respond") }]
+        a.methods = [live.sync.read("thread.read"), live.sync.Method { grant: "approve", ..live.sync.run_turns("approval.respond") }]
         scope {
-            let server = fork { let _ = try answer_once(listener, "\"t\"}", http_reply("200 OK", std.json.encode(page))) }
+            let server = fork { let _ = try live.sync.answer_once(listener, "\"t\"}", live.sync.http_reply("200 OK", std.json.encode(page))) }
             let _ = a.perform(.Decide { ticket: 1, thread: "t", details: details.clone(), allow: true, subscription: true })
             std.tasks.Task.join_ok(move server)
         }
-        Stage.look().methods()
+        live.accounts.Stage.look().methods()
     }
 }
 test "nothing is sent when the server has another action under the same ID by now" {

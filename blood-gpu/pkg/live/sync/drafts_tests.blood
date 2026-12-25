@@ -1,5 +1,5 @@
 /// Drafts on disk, and what a retry after a restart sends.
-namespace live
+namespace live.sync
 
 const HERE: DraftScope = DraftScope { device: "d", client: "c", project: "p", account: "a" }
 
@@ -44,7 +44,7 @@ test "windows save beside each other, and nothing is written over a damaged file
         save_draft(folder.path(), HERE, model.SavedWindow { id: "one" })?
         assert [w.id.clone() for w in load_drafts(folder.path(), HERE)?.windows] == ["one", "two"]
 
-        write_private(folder.path(), HERE.file(), "{")?
+        live.service.write_private(folder.path(), HERE.file(), "{")?
         let damaged = load_drafts(folder.path(), HERE)?
         assert damaged.unreadable && (try save_draft(folder.path(), HERE, model.SavedWindow { id: "one" })) is .Err(_)
         assert std.sys.Fs.read_text(std.path.join(folder.path(), HERE.file()))? == "{"
@@ -53,21 +53,21 @@ test "windows save beside each other, and nothing is written over a damaged file
 
 test "real server: a message that was saved but never sent goes out later as it was" {
     provide { std.sys.Host, http.TlsNone, std.tasks.PoolTasks } {
-        let program = server_program()
+        let program = live.service.server_program()
         if program.is_empty() { return }
         let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
-        provide { Helper.Program(program), Secrets.Memory } {
-            let p = new_profile(folder)?
-            let e = p.ensure(Launch {})?
+        provide { live.service.Helper.Program(program), live.service.Secrets.Memory } {
+            let p = live.service.new_profile(folder)?
+            let e = p.ensure(live.service.Launch {})?
             defer { p.stop(e) ?? () }
-            let before = Api.connect(p, e, 0, LocalFiles { folder: folder.path() })?
+            let before = Api.connect(p, e, 0, live.service.LocalFiles { folder: folder.path() })?
             let start = ThreadStart { agent: "fake" }
             let kept = before.start_thread("kept-request-1", start, .None, "first")?
             before.outbox.save(kept)?
 
             // A new launch. Even different input can't change what this ID means.
-            let after = Api.connect(p, e, 0, LocalFiles { folder: folder.path() })?
+            let after = Api.connect(p, e, 0, live.service.LocalFiles { folder: folder.path() })?
             assert after.current()?.client_id == before.current()?.client_id
             assert after.outbox.find("kept-request-1") is .Some(found) && found.body == kept.body
             let first = after.perform(.Start { ticket: 1, id: "kept-request-1", start: start.clone(), access: .None, prompt: "changed" })

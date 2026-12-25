@@ -1,4 +1,4 @@
-namespace live
+namespace live.service
 
 const DEVICE: str = "fc6b4cb90b1a7b07fc5ac30c8eb8782bbec2a22149f86ad342bdb53203fda23a"
 

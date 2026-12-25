@@ -1,6 +1,6 @@
 /// Joining pages of a conversation. Each page replaces whole turns, including items that were
 /// removed or rewritten.
-namespace live
+namespace live.sync
 
 /// The newest page, in front of the older turns that were already loaded. After a long
 /// disconnect there may be a gap between them. Then only the new page counts, and it says where

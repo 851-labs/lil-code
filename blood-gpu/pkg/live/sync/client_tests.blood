@@ -1,4 +1,4 @@
-namespace live
+namespace live.sync
 
 /// Answers one connection, whose request ends with `end`, with fixed bytes. Returns the request.
 fn answer_once(listener: std.os.Fd, end: str, reply: str) -> str needs { std.sys.Net } fails { std.sys.IoError } {
@@ -13,7 +13,7 @@ fn answer_once(listener: std.os.Fd, end: str, reply: str) -> str needs { std.sys
 }
 
 /// One call against a server that sends `reply`: the result and the request as it arrived.
-priv fn exchange(reply: str) -> (Result<str, Failure>, str) needs { Web, std.tasks.Tasks } fails { Failure, std.sys.IoError } {
+priv fn exchange(reply: str) -> (Result<str, live.service.Failure>, str) needs { Web, std.tasks.Tasks } fails { live.service.Failure, std.sys.IoError } {
     let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
     defer std.sys.Net.close(move listener) ?? ()
     let c = Client.new("http://127.0.0.1:${std.sys.Net.local_port(listener)?}", "secret-token")?

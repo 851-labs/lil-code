@@ -1,5 +1,5 @@
 /// What a path leads to on this Mac. A path alone can come to mean another folder or program.
-namespace live
+namespace live.service
 
 @derive(std.Json, Copy, Eq, Show)
 pub struct FileIdentity { pub device: u64, pub inode: u64 }

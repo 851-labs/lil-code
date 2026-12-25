@@ -1,6 +1,6 @@
 /// The work behind the accounts panel. The panel shows a form and hands its wishes in. This turns
 /// them into errands, and what comes of those into orders for the panel.
-namespace live
+namespace live.desk
 
 pub enum PanelOrder {
     Open { setup: model.AccountSetup, error: str }
@@ -51,7 +51,7 @@ pub fn Desk.close_accounts(mut d: Desk) -> Vec<Errand> {
 /// The window that the panel belongs to. 0 is none.
 pub fn Desk.accounts_window(d: Desk) -> u64 { if d.accounts is .Some(flow) { flow.window } else { 0 } }
 
-priv fn Desk.arrange_for_panel(mut d: Desk, move job: SetupJob) -> Errand {
+priv fn Desk.arrange_for_panel(mut d: Desk, move job: live.accounts.SetupJob) -> Errand {
     let ticket = d.wait(0, .Panel)
     if d.accounts is .Some(flow) { d.accounts = .Some(AccountsFlow { ticket, stop: "", ..flow.clone() }) }
     .Arrange { ticket, job: move job }
@@ -92,7 +92,7 @@ pub fn Desk.panel_work(mut d: Desk, ticket: u64, effect: model.SetupEffect) -> (
 pub fn Desk.panel_key(mut d: Desk, move key: str) -> (Vec<PanelOrder>, Vec<Errand>) {
     let .Some(flow) = d.accounts.clone() else { return ([], []) }
     if key.is_empty() { return ([], [d.arrange_for_panel(.LoadKeys { provider: flow.about, tools: flow.tools })]) }
-    let job = SetupJob.SaveKey { provider: flow.about, tools: flow.tools, name: flow.key_name, key: move key }
+    let job = live.accounts.SetupJob.SaveKey { provider: flow.about, tools: flow.tools, name: flow.key_name, key: move key }
     ([.Act(.Busy("Saving the account on the local server…"))], [d.arrange_for_panel(move job)])
 }
 /// The person confirmed the offer. The next server starts with the programs in the form.
@@ -102,20 +102,20 @@ pub fn Desk.panel_stop(mut d: Desk) -> Vec<Errand> {
     [d.arrange_for_panel(.StopServer { instance: flow.stop, tools: flow.tools })]
 }
 
-fn Desk.panel_signed_in(mut d: Desk, ticket: u64, end: SignInEnd) -> Vec<PanelOrder> {
+fn Desk.panel_signed_in(mut d: Desk, ticket: u64, end: live.accounts.SignInEnd) -> Vec<PanelOrder> {
     let .Some(flow) = d.accounts.clone() else { return [] }
     if flow.sign_in != ticket { return [] }
     d.accounts = .Some(AccountsFlow { sign_in: 0, ..flow })
     let result: model.SignInResult = match end {
         .SignedIn => .SignedIn
         .Cancelled => .Cancelled { draft_preserved: false }
-        .MissingTool => .MissingTool(setup(.MissingTool(flow.about)).message())
+        .MissingTool => .MissingTool(live.service.setup(.MissingTool(flow.about)).message())
         .Failed => .Failed
     }
     [.SignedIn { ticket: flow.form, result }]
 }
 
-fn Desk.panel_answer(mut d: Desk, ticket: u64, answer: SetupAnswer) -> Vec<PanelOrder> {
+fn Desk.panel_answer(mut d: Desk, ticket: u64, answer: live.accounts.SetupAnswer) -> Vec<PanelOrder> {
     let .Some(flow) = d.accounts.clone() else { return [] }
     if flow.ticket != ticket { return [] }
     match answer {
@@ -142,7 +142,7 @@ fn Desk.panel_answer(mut d: Desk, ticket: u64, answer: SetupAnswer) -> Vec<Panel
         .Project(_) | .Remembered => []
     }
 }
-priv fn panel_failure(f: Failure) -> PanelOrder {
+priv fn panel_failure(f: live.service.Failure) -> PanelOrder {
     match f {
         .Setup(.SignInRequired(provider)) => .Act(.SignInRequired(provider))
         .Setup(.MissingTool(provider)) => .Error(model.SetupError { message: f.message(), missing_tool: .Some(provider) })

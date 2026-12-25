@@ -1,5 +1,5 @@
 /// The reader's rules, and a whole session with a real server.
-namespace live
+namespace live.link
 
 priv fn reader() -> Reader { Reader { view: Snapshot { phase: .Ready }, shown: Shown { threads: ["a"] }, listening: true } }
 
@@ -21,7 +21,7 @@ test "nothing is read while the stream is gone, and everything after it returns"
 }
 
 test "a refused token or another instance ends the connection" {
-    let refused = Failure.Rejected { status: 401, code: "unauthorized", message: "" }
+    let refused = live.service.Failure.Rejected { status: 401, code: "unauthorized", message: "" }
     let r = reader()
     assert r.take(.Heard(.Lost(refused)), 0) is .Some(.Denied)
     assert r.take(.Heard(.Moved), 0) is .Some(.Moved)
@@ -37,7 +37,12 @@ test "Reconnect looks for a server that is gone, and only reads again from one t
 
 test "nothing stays on screen once access is refused" {
     let r = reader()
-    r.view = Snapshot { generation: 7, ..snapshot()? }
+    let page = live.sync.page(1, 2, .None, "")?
+    let account = live.sync.AccountRecord {
+        account_id: "a", name: "Work", agent: "codex", provider: "openai", auth: "subscription", credential_status: "localLogin"
+    }
+    r.view = Snapshot { generation: 7, device_id: "d", accounts: [account], threads: [page.thread.clone()] }
+    r.view.transcripts.insert("t", move page)
     r.deny()
     assert r.view.threads.is_empty() && r.view.transcripts.is_empty() && r.view.accounts.is_empty() && r.view.device_id.is_empty()
     assert r.view.phase is .Denied && r.view.generation == 7
@@ -52,14 +57,14 @@ layer Doorbell: Wake, Bell {
 }
 
 /// Takes updates until a snapshot satisfies `enough`.
-fn Link.until(l: Link, enough: Snapshot -> bool from { enough }) -> Snapshot needs { Bell } fails { Failure } {
+fn Link.until(l: Link, enough: Snapshot -> bool from { enough }) -> Snapshot needs { Bell } fails { live.service.Failure } {
     for _ in 0..200 {
         for u in l.take() { if u is .Snapshot(w) && enough(w) { return w.clone() } }
         Bell.wait()
     }
     fail .Unconfirmed
 }
-fn Link.answer(l: Link) -> Answer needs { Bell } fails { Failure } {
+fn Link.answer(l: Link) -> Answer needs { Bell } fails { live.service.Failure } {
     for _ in 0..200 {
         for u in l.take() { if u is .Answer(a) { return a.clone() } }
         Bell.wait()
@@ -68,17 +73,17 @@ fn Link.answer(l: Link) -> Answer needs { Bell } fails { Failure } {
 }
 
 /// Starts a conversation, watches it finish, continues it and arranges it, all through the link.
-priv fn use_link(l: Link) needs { Bell } fails { Failure } {
+priv fn use_link(l: Link) needs { Bell } fails { live.service.Failure } {
     l.connect()
     let first = l.until() { w => w.phase is .Ready }?
     assert first.threads.is_empty() && first.offers("thread.start")
-    l.send(.Start { ticket: 1, id: "blood-1", start: ThreadStart { agent: "fake" }, access: .None, prompt: "hello" })
+    l.send(.Start { ticket: 1, id: "blood-1", start: live.sync.ThreadStart { agent: "fake" }, access: .None, prompt: "hello" })
     let .Conversation { ticket: 1, result: .Ok(receipt) } = l.answer()? else { fail .Unreadable }
     let thread = receipt.thread
     l.open(Shown { threads: [thread.clone()] })
     let done = l.until() { w => w.transcripts.get_cloned(thread) is .Some(t) && t.thread.state() is .Completed && w.thread(thread) is .Some(r) && r.status == "completed" }?
 
-    let scope = WindowScope { selected: thread.clone() }
+    let scope = live.desk.WindowScope { selected: thread.clone() }
     let shown = done.show(scope, 0)
     assert shown.can_send && shown.threads[0].messages.len() >= 2
     let draft = model.SavedDraft { text: "again", request: .Some(model.SavedRequest { id: "blood-2", head_turn_id: shown.threads[0].head_turn_id.clone() }) }
@@ -99,20 +104,20 @@ priv fn use_link(l: Link) needs { Bell } fails { Failure } {
 
 test "real server: a link connects, follows and commands without the UI thread waiting, and starts a stopped server again" {
     provide { std.sys.Host, http.TlsNone, std.tasks.PoolTasks, Doorbell } {
-        let program = server_program()
+        let program = live.service.server_program()
         if program.is_empty() { return }
         let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
-        provide { Helper.Program(program), Secrets.Memory } {
-            let p = new_profile(folder)?
-            let (near, line) = link()
-            let config = LinkConfig { profile: p.path.clone(), files: LocalFiles { folder: folder.path() } }
+        provide { live.service.Helper.Program(program), live.service.Secrets.Memory } {
+            let p = live.service.new_profile(folder)?
+            let (near, line) = pair()
+            let config = live.sync.LinkConfig { profile: p.path.clone(), files: live.service.LocalFiles { folder: folder.path() } }
             let result = scope {
                 let work = fork { serve(line, config) }
                 defer std.tasks.Task.cancel(move work)
                 try {
                     use_link(near)?
-                    let .Ready(first) = p.discover()? else { fail Failure.Offline }
+                    let .Ready(first) = p.discover()? else { fail live.service.Failure.Offline }
                     p.stop(first)?
                     let _ = near.until() { w => w.phase is .Retrying }?
                     near.connect()
@@ -121,7 +126,7 @@ test "real server: a link connects, follows and commands without the UI thread w
                 }
             }
             near.close(move line)
-            let .Ready(e) = p.discover()? else { fail Failure.Offline }
+            let .Ready(e) = p.discover()? else { fail live.service.Failure.Offline }
             p.stop(e)?
             result?
         }
@@ -132,16 +137,16 @@ test "a link connects only when asked, and says why it can’t" {
     provide { std.sys.Host, http.TlsNone, std.tasks.PoolTasks, Doorbell } {
         let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
-        provide { Helper.Program("/nowhere/miso"), Secrets.Memory } {
-            let (near, line) = link()
-            let config = LinkConfig { profile: "/nowhere/profile", files: LocalFiles { folder: folder.path() } }
+        provide { live.service.Helper.Program("/nowhere/miso"), live.service.Secrets.Memory } {
+            let (near, line) = pair()
+            let config = live.sync.LinkConfig { profile: "/nowhere/profile", files: live.service.LocalFiles { folder: folder.path() } }
             scope {
                 let work = fork { serve(line, config) }
                 defer std.tasks.Task.cancel(move work)
                 near.refresh()
                 near.connect()
                 let why = try near.until() { w => w.phase is .Failed }
-                assert why is .Ok(w) && w.failure == .Some(problem(.Helper)) && w.generation == 2
+                assert why is .Ok(w) && w.failure == .Some(live.service.problem(.Helper)) && w.generation == 2
                 // Neither this nor the message waits for a later connection.
                 near.refresh()
                 near.send(.Arrange { ticket: 9, edit: .Create { id: "temporary", name: "Work" } })

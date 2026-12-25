@@ -1,5 +1,9 @@
 /// The methods this client uses, as this build expects the server to describe them.
-namespace live
+namespace live.sync
+
+const APPROVE: str = "approval.respond"
+const ANSWER: str = "question.respond"
+const SKIP: str = "question.dismiss"
 
 @derive(std.Json, Eq)
 pub struct Method { pub name: str, pub grant: str, pub mutation: bool }

@@ -1,8 +1,8 @@
 /// What each command sends, and that a real server takes it.
-namespace live
+namespace live.sync
 
 /// A connection that offers every command and never sends one.
-priv fn offering() -> Api needs { std.sys.Fs, Secrets, std.sys.Env } fails { Failure, std.sys.IoError } {
+priv fn offering() -> Api needs { std.sys.Fs, live.service.Secrets, std.sys.Env } fails { live.service.Failure, std.sys.IoError } {
     let folder = std.r#test.TempDir.with_prefix("miso-live")?
     defer std.r#test.TempDir.close_quiet(move folder)
     let a = connected(folder.path())?
@@ -12,7 +12,7 @@ priv fn offering() -> Api needs { std.sys.Fs, Secrets, std.sys.Env } fails { Fai
 }
 
 test "commands carry only what they mean" {
-    provide { std.sys.Host, Secrets.Memory } {
+    provide { std.sys.Host, live.service.Secrets.Memory } {
         let a = offering()?
         assert a.start_thread("r", ThreadStart { agent: "codex", account: "a" }, .None, "hi")?.body
             == r#"{"requestId":"r","location":{"kind":"local"},"agent":"codex","accountId":"a","access":"none","prompt":"hi"}"#
@@ -30,7 +30,7 @@ test "commands carry only what they mean" {
 }
 
 test "only a one-time approval can be allowed" {
-    provide { std.sys.Host, Secrets.Memory } {
+    provide { std.sys.Host, live.service.Secrets.Memory } {
         let a = offering()?
         let shown = ApprovalRecord { thread_id: "t", turn_id: "u", approval_id: "a", agent: "codex", cwd: "/", action: "{}", scope: "once", choices: ["allowOnce", "deny"], expires_at: 0 }
         assert a.decide("r", shown, true)?.body.contains(r#""decision":"allowOnce""#)
@@ -41,7 +41,7 @@ test "only a one-time approval can be allowed" {
 }
 
 /// Reads until the conversation's latest turn is in `state`.
-fn Api.wait(a: Api, thread: str, state: Status) -> Transcript needs { Host } fails { Failure } {
+fn Api.wait(a: Api, thread: str, state: Status) -> Transcript needs { Host } fails { live.service.Failure } {
     for _ in 0..2000 {
         let page = a.transcript(thread, .None)?
         if page.thread.state() == state { return page }
@@ -51,15 +51,15 @@ fn Api.wait(a: Api, thread: str, state: Status) -> Transcript needs { Host } fai
 
 test "real server: turns are steered, stopped, approved and never doubled" {
     provide { std.sys.Host, http.TlsNone } {
-        let program = server_program()
+        let program = live.service.server_program()
         if program.is_empty() { return }
         let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
-        provide { Helper.Program(program), Secrets.Memory } {
-            let p = new_profile(folder)?
-            let e = p.ensure(Launch {})?
+        provide { live.service.Helper.Program(program), live.service.Secrets.Memory } {
+            let p = live.service.new_profile(folder)?
+            let e = p.ensure(live.service.Launch {})?
             defer { p.stop(e) ?? () }
-            let a = Api.connect(p, e, 0, LocalFiles { folder: folder.path() })?
+            let a = Api.connect(p, e, 0, live.service.LocalFiles { folder: folder.path() })?
             let start = a.start_thread(fresh_id()?, ThreadStart { agent: "fake" }, .None, "wait")?
             let first = a.command<Receipt>(start)?
             assert a.command<Receipt>(start)? == first
@@ -88,15 +88,15 @@ test "real server: turns are steered, stopped, approved and never doubled" {
 
 test "real server: the sidebar takes each kind of edit" {
     provide { std.sys.Host, http.TlsNone } {
-        let program = server_program()
+        let program = live.service.server_program()
         if program.is_empty() { return }
         let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
-        provide { Helper.Program(program), Secrets.Memory } {
-            let p = new_profile(folder)?
-            let e = p.ensure(Launch {})?
+        provide { live.service.Helper.Program(program), live.service.Secrets.Memory } {
+            let p = live.service.new_profile(folder)?
+            let e = p.ensure(live.service.Launch {})?
             defer { p.stop(e) ?? () }
-            let a = Api.connect(p, e, 0, LocalFiles { folder: folder.path() })?
+            let a = Api.connect(p, e, 0, live.service.LocalFiles { folder: folder.path() })?
             let thread = a.command<Receipt>(a.start_thread(fresh_id()?, ThreadStart { agent: "fake" }, .None, "hi")?)?.thread_id
             let work = a.command<NewSection>(a.arrange(fresh_id()?, .Create { id: "", name: "Work" })?)?.section_id
             let home = a.command<NewSection>(a.arrange(fresh_id()?, .Create { id: "", name: "Home" })?)?.section_id

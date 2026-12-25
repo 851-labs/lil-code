@@ -1,5 +1,5 @@
 /// Sidebar edits that every window shows at once, while they are sent one after another.
-namespace live
+namespace live.desk
 
 const REFUSED: str = "Couldn’t apply this change. Check the sidebar and try again."
 

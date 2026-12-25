@@ -1,6 +1,6 @@
 /// Everything this app has read from its server. Windows share one snapshot and each shows
 /// its part of it.
-namespace live
+namespace live.link
 
 @derive(Copy, Eq, Show)
 pub enum Phase {
@@ -18,44 +18,44 @@ pub struct Snapshot {
     /// Orders the snapshots of one connection.
     pub generation: u64 = 0
     pub phase: Phase = Phase.Connecting
-    pub failure: Option<Failure> = .None
+    pub failure: Option<live.service.Failure> = .None
     pub device_id: str = ""
     pub client_id: str = ""
     /// Commands the running server offers as this build knows them.
     pub commands: Vec<str> = []
-    pub projects: Vec<ProjectRecord> = []
+    pub projects: Vec<live.sync.ProjectRecord> = []
     /// What this app set up itself.
-    pub known: Known = Known {}
-    pub accounts: Vec<AccountRecord> = []
-    pub agents: Vec<AgentRecord> = []
-    pub threads: Vec<ThreadRecord> = []
-    pub sidebar: SidebarRecord = SidebarRecord { group_by: "none", pinned_thread_ids: [], sections: [] }
+    pub known: live.service.Known = live.service.Known {}
+    pub accounts: Vec<live.sync.AccountRecord> = []
+    pub agents: Vec<live.sync.AgentRecord> = []
+    pub threads: Vec<live.sync.ThreadRecord> = []
+    pub sidebar: live.sync.SidebarRecord = live.sync.SidebarRecord { group_by: "none", pinned_thread_ids: [], sections: [] }
     /// The conversations that are open in a window.
-    pub transcripts: Map<str, Transcript> = Map.new()
+    pub transcripts: Map<str, live.sync.Transcript> = Map.new()
     /// The changed files of those that have a review.
-    pub changes: Map<str, PatchRecord> = Map.new()
+    pub changes: Map<str, live.sync.PatchRecord> = Map.new()
     /// What those that wait want to know.
-    pub questions: Map<str, QuestionRecord> = Map.new()
+    pub questions: Map<str, live.sync.QuestionRecord> = Map.new()
     /// The branches of each project that a window shows.
     pub branches: Map<str, Vec<str>> = Map.new()
 }
 /// What the windows show. Only this is read in full.
 @derive(Eq) pub struct Shown { pub threads: Vec<str> = [], pub projects: Vec<str> = [] }
 
-pub fn Snapshot.thread(w: Snapshot, id: str) -> Option<view ThreadRecord> {
+pub fn Snapshot.thread(w: Snapshot, id: str) -> Option<view live.sync.ThreadRecord> {
     if w.threads.find_index({ t => t.thread_id == id }) is .Some(i) { w.threads.get_view(i) } else { .None }
 }
-fn Snapshot.account(w: Snapshot, id: str) -> Option<view AccountRecord> {
+fn Snapshot.account(w: Snapshot, id: str) -> Option<view live.sync.AccountRecord> {
     if w.accounts.find_index({ a => a.account_id == id }) is .Some(i) { w.accounts.get_view(i) } else { .None }
 }
-fn Snapshot.project(w: Snapshot, id: str) -> Option<view ProjectRecord> {
+fn Snapshot.project(w: Snapshot, id: str) -> Option<view live.sync.ProjectRecord> {
     if w.projects.find_index({ p => p.project_id == id }) is .Some(i) { w.projects.get_view(i) } else { .None }
 }
 /// Trusted by the server, and still the folder that was added.
-fn Snapshot.can_use(w: Snapshot, p: ProjectRecord) -> bool {
+fn Snapshot.can_use(w: Snapshot, p: live.sync.ProjectRecord) -> bool {
     p.trusted && !(w.folder(p.project_id) is .Some(f) && !f.is_current)
 }
-fn Snapshot.folder(w: Snapshot, project: str) -> Option<view KnownFolder> {
+fn Snapshot.folder(w: Snapshot, project: str) -> Option<view live.service.KnownFolder> {
     if w.known.folders.find_index({ f => f.project == project }) is .Some(i) { w.known.folders.get_view(i) } else { .None }
 }
 /// Which folder a project was when it was added. Empty for one that this app didn't add.
@@ -85,7 +85,7 @@ priv fn Need.covers(n: Need, t: str, project: Option<str>) -> bool {
 }
 
 /// One pass over the server. Only a complete pass becomes a snapshot.
-fn Snapshot.read(w: Snapshot, a: Api, shown: Shown, need: Need) -> Snapshot needs { Host } fails { Failure } {
+fn Snapshot.read(w: Snapshot, a: live.sync.Api, shown: Shown, need: Need) -> Snapshot needs { live.sync.Host } fails { live.service.Failure } {
     let lists = if need.everything || !need.projects.is_empty() {
         Snapshot {
             projects: a.projects()?, known: a.files.known(w.device_id)?, accounts: a.accounts()?
@@ -129,7 +129,7 @@ priv fn Snapshot.keep(mut w: Snapshot, before: Snapshot, id: str) {
 }
 
 /// The files that the last turn changed, once it has ended. A saved review never changes.
-priv fn Api.review(a: Api, page: Transcript, old: Option<view PatchRecord>) -> Option<PatchRecord> needs { Host } {
+priv fn live.sync.Api.review(a: live.sync.Api, page: live.sync.Transcript, old: Option<view live.sync.PatchRecord>) -> Option<live.sync.PatchRecord> needs { live.sync.Host } {
     let t = page.thread
     let .Some(last) = page.last_turn() else { return .None }
     if t.project_id is .None || t.is_active() || !(t.granted() is .Some(.ReadOnly | .Ask)) { return .None }
@@ -140,12 +140,12 @@ priv fn Api.review(a: Api, page: Transcript, old: Option<view PatchRecord>) -> O
 
 /// Nothing when the conversation is gone. The newest page is always read last, so that an older
 /// page can't bring back an earlier head.
-priv fn Api.open_transcript(
-    a: Api
+priv fn live.sync.Api.open_transcript(
+    a: live.sync.Api
     id: str
-    old: Option<view Transcript>
+    old: Option<view live.sync.Transcript>
     older: bool
-) -> Option<Transcript> needs { Host } fails { Failure } {
+) -> Option<live.sync.Transcript> needs { live.sync.Host } fails { live.service.Failure } {
     let .Some(known) = old else { return a.newest_page(id)? }
     if older && known.before is .Some(cursor) {
         let page = a.transcript(id, .Some(cursor))?
@@ -157,14 +157,14 @@ priv fn Api.open_transcript(
     let .Some(head) = a.newest_page(id)? else { return .None }
     .Some(head.joined(known)?)
 }
-priv fn Api.newest_page(a: Api, id: str) -> Option<Transcript> needs { Host } fails { Failure } {
+priv fn live.sync.Api.newest_page(a: live.sync.Api, id: str) -> Option<live.sync.Transcript> needs { live.sync.Host } fails { live.service.Failure } {
     match move (try a.transcript(id, .None)) {
         .Ok(page) => .Some(page)
         .Err(f) => if f.is_code("not_found") { .None } else { fail f }
     }
 }
 /// The newest page with the older turns that `known` has.
-priv fn Transcript.joined(move head: Transcript, known: Transcript) -> Transcript fails { Failure } {
+priv fn live.sync.Transcript.joined(move head: live.sync.Transcript, known: live.sync.Transcript) -> live.sync.Transcript fails { live.service.Failure } {
     // A conversation that was moved to another account or project starts afresh.
     if !head.thread.is_same(known.thread) { return head }
     if head.sequence < known.sequence { fail .Unreadable }

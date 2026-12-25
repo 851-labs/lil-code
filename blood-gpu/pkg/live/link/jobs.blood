@@ -1,0 +1,116 @@
+/// What a window asks the server to do. Before it goes out, the server is asked once more whether
+/// it still fits what the person saw.
+namespace live.link
+
+/// `ticket` is the window's own number for the request. It comes back with the answer.
+pub enum Job {
+    Start { ticket: u64, id: str, start: live.sync.ThreadStart, access: model.Access, prompt: str }
+    Reply { ticket: u64, id: str, project: str, thread: str, head: str, access: model.Access, prompt: str }
+    Stop { ticket: u64, turn: live.sync.Receipt }
+    Decide { ticket: u64, thread: str, details: str, allow: bool, subscription: bool }
+    /// Without answers the question is skipped.
+    Answer { ticket: u64, thread: str, question: str, answers: Vec<str> }
+    Arrange { ticket: u64, edit: model.SidebarEdit }
+}
+
+pub enum Answer {
+    Conversation { ticket: u64, result: Result<model.ConversationReceipt, model.ConversationFailure> }
+    /// `section` is the server's ID for a section this edit made.
+    Sidebar { ticket: u64, section: str = "", failure: Option<live.service.Failure> = .None }
+}
+
+/// Runs one job to its end.
+fn live.sync.Api.perform(a: live.sync.Api, job: Job) -> Answer needs { live.sync.Host } {
+    match job {
+        .Start { ticket, id, start, access, prompt } => answer(ticket, try a.deliver(id, start.project, try a.start_thread(id, start, access, prompt)))
+        .Reply { ticket, id, project, thread, head, access, prompt } => answer(ticket, try a.deliver(id, project, try a.reply(id, thread, head, access, prompt)))
+        .Stop { ticket, turn } => answer(ticket, try a.stop_now(turn))
+        .Decide { ticket, thread, details, allow, subscription } => answer(ticket, try a.decide_now(thread, details, allow, subscription))
+        .Answer { ticket, thread, question, answers } => answer(ticket, try a.answer_now(thread, question, answers))
+        .Arrange { ticket, edit } => match try a.arrange_now(edit) {
+            .Ok(section) => .Sidebar { ticket, section: section.clone() }
+            .Err(f) => .Sidebar { ticket, failure: .Some(f.clone()) }
+        }
+    }
+}
+
+/// The answer to a job that never left this app.
+fn Job.unsent(job: Job) -> Answer {
+    match job {
+        .Start { ticket, .. } | .Reply { ticket, .. } | .Stop { ticket, .. } | .Decide { ticket, .. } | .Answer { ticket, .. } => answer(ticket, .Err(.Offline))
+        .Arrange { ticket, .. } => .Sidebar { ticket, failure: .Some(.Offline) }
+    }
+}
+
+priv fn answer(ticket: u64, result: Result<live.sync.Receipt, live.service.Failure>) -> Answer {
+    .Conversation { ticket, result: match result {
+        .Ok(r) => .Ok(model.ConversationReceipt { thread: r.thread_id.clone() })
+        .Err(f) => .Err(f.conversation())
+    } }
+}
+
+/// What an unconfirmed message left in the outbox goes again as it was. A draft is never
+/// encoded a second time under the same ID. A new one checks the project's folder first.
+priv fn live.sync.Api.deliver(a: live.sync.Api, id: str, project: str, fresh: Result<live.sync.Prepared, live.service.Failure>) -> live.sync.Receipt needs { live.sync.Host } fails { live.service.Failure } {
+    let saved = a.outbox.find(id)
+    if saved is .None { a.files.verify_project(a.endpoint.device_id, project)? }
+    let p = if saved is .Some(s) { s.clone() } else { fresh.clone()? }
+    a.command<live.sync.Receipt>(p)?
+}
+
+/// For a command whose outcome the next snapshot shows. Nobody retries it later.
+priv fn live.sync.Api.settle(a: live.sync.Api, p: live.sync.Prepared) -> str needs { live.sync.Host } fails { live.service.Failure } {
+    defer a.outbox.resolve(p.request_id)
+    a.send(p)?
+}
+
+priv fn live.sync.Api.stop_now(a: live.sync.Api, turn: live.sync.Receipt) -> live.sync.Receipt needs { live.sync.Host } fails { live.service.Failure } {
+    let _ = a.settle(a.stop_turn(live.sync.fresh_id()?, turn)?)?
+    turn.clone()
+}
+
+/// Reads the action once more, and answers only if it is still exactly what the person saw.
+priv fn live.sync.Api.decide_now(a: live.sync.Api, thread: str, details: str, allow: bool, subscription: bool) -> live.sync.Receipt needs { live.sync.Host } fails { live.service.Failure } {
+    let page = a.transcript(thread, .None)?
+    let now = unix_millis()
+    let review = page.review(subscription, now)
+    let .Some(shown) = review.approval else { fail live.service.problem(.Changed) }
+    if !review.still_shows(details, now) { fail live.service.problem(.Changed) }
+    let _ = a.settle(a.decide(live.sync.fresh_id()?, shown, allow)?)?
+    live.sync.Receipt { thread_id: shown.thread_id.clone(), turn_id: shown.turn_id.clone() }
+}
+
+/// Reads the question once more, and answers only if the turn still waits for exactly that one.
+priv fn live.sync.Api.answer_now(a: live.sync.Api, thread: str, question: str, answers: Vec<str>) -> live.sync.Receipt needs { live.sync.Host } fails { live.service.Failure } {
+    let page = a.transcript(thread, .None)?
+    let .Some(asked) = a.question(thread, page.thread.turn_id)? else { fail live.service.problem(.Changed) }
+    if asked.question_id != question || !asked.belongs_to(page.thread) || asked.expires_at <= unix_millis() { fail live.service.problem(.Changed) }
+    let _ = a.settle(a.respond(live.sync.fresh_id()?, asked, answers)?)?
+    live.sync.Receipt { thread_id: thread.clone(), turn_id: asked.turn_id.clone() }
+}
+
+/// The ID of a new section, or nothing. A lost reply is asked for once more with the same ID.
+priv fn live.sync.Api.arrange_now(a: live.sync.Api, edit: model.SidebarEdit) -> str needs { live.sync.Host } fails { live.service.Failure } {
+    let p = a.arrange(live.sync.fresh_id()?, edit)?
+    let first = try a.send(p)
+    let text = if first is .Err(f) && f.uncertain() { a.settle(p)? } else { first? }
+    if edit is .Create { .. } { live.sync.decode<live.sync.NewSection>(text)?.section_id } else { "" }
+}
+
+/// How the window's model names a failure. Anything that may have reached the server, now or in
+/// an earlier attempt, keeps the message's request ID.
+pub fn live.service.Failure.conversation(f: live.service.Failure) -> model.ConversationFailure {
+    if f.is_code("stale_turn") { return .StaleTurn }
+    match f {
+        .Rejected { status, .. } => if status == 401 || status == 403 { .Denied } else if f.uncertain() { .Unconfirmed } else if status == 409 { .Conflict } else if f.recovery() is .Edit { .Invalid } else { .Changed }
+        .Offline | .Unconfirmed | .Unreadable => .Unconfirmed
+        .Unsupported(_) | .Missing(_) => .Unsupported
+        .NotPermitted(_) => .Denied
+        .Service(p) => if p is .Changed { .Changed } else if p is .Incompatible { .Unsupported } else { .Denied }
+        .Superseded => .Changed
+        .Invalid(_) => .Invalid
+        .Setup(p) => if p is .TrustRequired { .TrustRequired } else { .Denied }
+    }
+}
+
+fn unix_millis() -> u64 needs { std.sys.Clock } { (std.sys.Clock.wall().ns / 1_000_000).to_u64() }

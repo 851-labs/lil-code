@@ -1,14 +1,14 @@
-namespace live
+namespace live.sync
 
 const STEER: str = "{\"requestId\":\"r1\",\"prompt\":\"naïve “quotes”\\n🎄\"}"
 
 priv fn steer() -> Method { Method { name: "turn.steer", grant: "run", mutation: true } }
 
 /// Loses the first reply, refuses the second attempt as busy, then answers.
-layer Helper.Flaky: Helper {
+layer live.service.Helper.Flaky: live.service.Helper {
     let seen: Shared<Mutex<Vec<str>>> = Shared.new_mutex<Vec<str>>(Vec.new())
 
-    fn invoke(args: Vec<str>, input: str) -> str fails { Failure } {
+    fn invoke(args: Vec<str>, input: str) -> str fails { live.service.Failure } {
         let count = seen.with_mutex() { s => s.push(input.clone()); assert s[0] == input; s.len() }
         if count == 1 { fail .Unconfirmed }
         if count == 2 { fail .Rejected { status: 409, code: "busy", message: "" } }
@@ -17,13 +17,13 @@ layer Helper.Flaky: Helper {
 }
 
 /// An owner connection that skips the handshake.
-fn connected(folder: str) -> Api needs { std.sys.Fs, Secrets } fails { Failure } {
-    let p = Profile.new("/profiles/a")?
-    Secrets.save(sha256_hex(p.path), "{\"controlKey\":\"k\"}")?
+fn connected(folder: str) -> Api needs { std.sys.Fs, live.service.Secrets } fails { live.service.Failure } {
+    let p = live.service.Profile.new("/profiles/a")?
+    live.service.Secrets.save(live.service.sha256_hex(p.path), "{\"controlKey\":\"k\"}")?
     Api {
-        files: LocalFiles { folder: "/" }
+        files: live.service.LocalFiles { folder: "/" }
         profile: move p
-        endpoint: Endpoint { url: "http://127.0.0.1:1", device_id: "d", instance_id: "i" }
+        endpoint: live.service.Endpoint { url: "http://127.0.0.1:1", device_id: "d", instance_id: "i" }
         generation: 0
         reader: Client.new("http://127.0.0.1:1", "t")?
         hello: Hello { version: 1, device_id: "d", capabilities: [], max_request_bytes: 100 }
@@ -34,7 +34,7 @@ fn connected(folder: str) -> Api needs { std.sys.Fs, Secrets } fails { Failure }
 }
 
 test "a command stays saved, unchanged, until a real answer" {
-    provide { std.sys.Host, http.TlsNone, Helper.Flaky, Secrets.Memory } {
+    provide { std.sys.Host, http.TlsNone, live.service.Helper.Flaky, live.service.Secrets.Memory } {
         let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let a = connected(folder.path())?
@@ -50,22 +50,22 @@ test "a command stays saved, unchanged, until a real answer" {
 }
 
 test "a retry goes out from its saved copy when nothing new can be saved" {
-    provide { std.sys.Host, http.TlsNone, Helper.Flaky, Secrets.Memory } {
+    provide { std.sys.Host, http.TlsNone, live.service.Helper.Flaky, live.service.Secrets.Memory } {
         let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let a = connected(folder.path())?
         let p = a.prepare(steer(), "r1", STEER, "Steer")?
         assert (try a.send(p)) is .Err(.Unconfirmed)
-        let place = std.path.join(folder.path(), "outbox/${sha256_hex("d/managed")}")
-        restrict("0500", place)?
-        defer { restrict("0700", place) ?? () }
+        let place = std.path.join(folder.path(), "outbox/${live.service.sha256_hex("d/managed")}")
+        live.service.restrict("0500", place)?
+        defer { live.service.restrict("0700", place) ?? () }
         // Refusing it here would take its request ID away, although it may have arrived.
         assert (try a.send(p)) is .Err(f) && f.is_code("busy")
     }
 }
 
 test "what the server can’t take is refused here" {
-    provide { std.sys.Host, http.TlsNone, Helper.Flaky, Secrets.Memory } {
+    provide { std.sys.Host, http.TlsNone, live.service.Helper.Flaky, live.service.Secrets.Memory } {
         let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let a = connected(folder.path())?
@@ -85,8 +85,8 @@ test "saved commands are private to the user and to one identity" {
         let o = Outbox.open(folder.path(), "d/one")?
         let p = Prepared { method: steer(), request_id: "r1", label: "Steer", authority: .Owner, body: STEER, issue: "owner" }
         o.save(p)?
-        let file = std.sys.Fs.list(std.path.join(folder.path(), "outbox/${sha256_hex("d/one")}"))?[0].name.clone()
-        assert std.sys.Fs.stat(std.path.join(folder.path(), "outbox/${sha256_hex("d/one")}/$file"))?.mode & 0x1ff == 0x180
+        let file = std.sys.Fs.list(std.path.join(folder.path(), "outbox/${live.service.sha256_hex("d/one")}"))?[0].name.clone()
+        assert std.sys.Fs.stat(std.path.join(folder.path(), "outbox/${live.service.sha256_hex("d/one")}/$file"))?.mode & 0x1ff == 0x180
         assert Outbox.open(folder.path(), "d/two")?.unresolved().is_empty()
         o.save(Prepared { method: Method { name: "account.save", grant: "admin", mutation: true }, request_id: "r2", ..p.clone() })?
         assert o.unresolved().len() == 1

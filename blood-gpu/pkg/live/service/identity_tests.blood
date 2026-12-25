@@ -1,5 +1,5 @@
 /// Project folders and the records of them, in folders that are thrown away.
-namespace live
+namespace live.service
 
 priv fn problem_of<T>(r: Result<T, Failure>) -> Option<SetupProblem> { if r is .Err(.Setup(p)) { .Some(p) } else { .None } }
 

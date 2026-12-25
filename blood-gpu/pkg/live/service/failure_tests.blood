@@ -1,4 +1,4 @@
-namespace live
+namespace live.service
 
 priv fn rejected(status: u16, code: str) -> Failure { .Rejected { status, code: code.clone(), message: "m" } }
 priv fn next_step(status: u16, code: str) -> Recovery { rejected(status, code).recovery() }
