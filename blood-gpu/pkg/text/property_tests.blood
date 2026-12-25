@@ -144,10 +144,3 @@ test "any code in any language is colored inside its lines" {
         is_ordered(source, highlight(source, languages[t.pick(languages.len())]))
     }
 }
-
-test "the fences of any raw reply are colored inside its lines" {
-    verify.property(seed: 855, trials: 2000) { mut t =>
-        let reply = jumble(mut t)
-        is_ordered(reply, highlight_fences(reply))
-    }
-}

@@ -334,8 +334,7 @@ fn code_title(language: str) -> str {
     let first = std.text.upper(name[0..end])
     "$first${name[end..]}"
 }
-/// What to color code as: a file is in the language its name ends with.
-fn code_language(name: str) -> str {
-    let parts = name.split(".")
-    parts[parts.len() - 1].clone()
-}
+/// What to color code as, from what its fence says: a language, or the name of a file.
+fn code_language(name: str) -> str { if name.contains(".") { file_language(name) } else { name.clone() } }
+/// A file whose name says nothing gets no colors.
+fn file_language(path: str) -> str { text.language_for_filename(path) ?? "" }

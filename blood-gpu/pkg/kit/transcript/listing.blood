@@ -42,7 +42,7 @@ priv fn patch_ink(line: str) -> Ink {
 pub fn State.patch(value: str, top: f32) -> State { alone(Doc.lines(value, .None, code_font(), patch_ink), value, top) }
 /// A transcript that shows one file in the colors of its language.
 pub fn State.file(name: str, source: str, top: f32) -> State {
-    alone(Doc.lines(source, .Some(code_language(name)), code_font(), plain_ink), source, top)
+    alone(Doc.lines(source, .Some(file_language(name)), code_font(), plain_ink), source, top)
 }
 /// Plain words in the small code font, as an alert shows them.
 pub fn State.plain(value: str, top: f32, edge: f32) -> State {

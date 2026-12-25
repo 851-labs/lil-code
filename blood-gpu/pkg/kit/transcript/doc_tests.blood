@@ -152,3 +152,10 @@ test "a bold word stays when its stars go" {
     assert s.rows[0].shade_at(6, now) == 1.0
     assert s.rows[0].shade_at(20, now) == 0.0
 }
+
+test "a file has the colors of the language its name ends with, and a bare name has none" {
+    for (name, colored) in [("Sources/Map.swift", true), ("swift", false), ("LICENSE", false)] {
+        assert (Doc.file(name, "let a = 1").pieces[0].spans.len() > 1) == colored
+    }
+    assert code_language("swift") == "swift" && code_language("Map.swift") == "swift"
+}

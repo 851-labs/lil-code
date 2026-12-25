@@ -118,7 +118,7 @@ pub fn Doc.note(value: str) -> Doc {
 /// A file in a panel, in the colors of its language.
 pub fn Doc.file(name: str, source: str) -> Doc {
     let d = Doc { text: source.clone() }
-    d.push_piece(0, source.len(), code_spans(source, code_language(name)))
+    d.push_piece(0, source.len(), code_spans(source, file_language(name)))
     d.blocks.push(Block { kind: .Code(name.clone()), first: 0, last: 1 })
     move d
 }
