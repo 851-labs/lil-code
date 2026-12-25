@@ -47,6 +47,7 @@ fn paint_chevrons(mut c: ui.canvas.Ctx, press: f32, ink: ui.Color) {
 pub struct Search { w: f32 = 200.0, size: Size = .Large, prompt: str = "Search", use: Use = Use {} }
 
 /// A search field. The engine edits the text; the clear button springs in with the first letter.
+/// Escape clears it too. The caret stays.
 pub fn search<Msg>(mut v: ui.View<Msg>, key: str, value: str, o: Search, p: Palette, send: |move str| -> Msg) {
     let h = o.size.height()
     let w = o.w
@@ -62,14 +63,20 @@ pub fn search<Msg>(mut v: ui.View<Msg>, key: str, value: str, o: Search, p: Pale
         if u.enabled {
             let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), color: .Some(if value == "" { p.secondary } else { p.label }), caret_ink: .Some(p.accent), font: ui.Font.sized(BODY, ui.FACE_REGULAR), pad: ui.Insets { left: lead, top: (h - 16.0) / 2.0, right: 24.0, bottom: (h - 16.0) / 2.0 } })
             v.field("field", o.prompt, value, ui.FieldSpec { w: .Fill, h: .Fill, style: st }, send)
+            if value != "" { v.on_key(.Escape, ui.Mods {}, send("")) }
         } else {
-            line(mut v, if value == "" { o.prompt } else { value }, lead, w - lead - 8.0, ui.Font.sized(BODY, ui.FACE_REGULAR), p.ink(DIM))
+            v.stack("field", ui.Box { h: .Fill }) { mut v =>
+                line(mut v, if value == "" { o.prompt } else { value }, lead, w - lead - 8.0, ui.Font.sized(BODY, ui.FACE_REGULAR), p.ink(DIM))
+                v.describe_role(.TextField)
+                v.describe_name(o.prompt)
+                v.describe(ui.DISABLED, value)
+            }
         }
         at(mut v, "glass", ui.Rect.new(lead - 18.0, (h - 16.0) / 2.0, 16.0, 16.0), ui.Style {}) { mut v => v.system_symbol("image", "magnifyingglass", 16.0, 13.0, 0u8, .Color { color: if u.enabled { p.secondary } else { p.ink(DIM) } }) }
         let shown = v.spring("clear", flag(value != "" && u.enabled), ui.motion.POP)
         if value != "" && u.enabled || shown > 0.01 {
             let hold = v.style(ui.Style { pad: ui.Insets { left: w - 22.0 + 6.0 * (1.0 - shown), top: (h - 18.0) / 2.0, right: 0.0, bottom: 0.0 }, opacity: ui.clamp01(shown) })
-            v.col("clear", ui.Box { w: .Hug, h: .Fill, style: hold }) { mut v => icon_button(mut v, "button", "Clear", "xmark.circle.fill", IconButton { role: .Ghost, side: 18.0, size: 12.0 }, Palette { label: p.secondary, ..p }, send("")) }
+            v.col("clear", ui.Box { w: .Hug, h: .Fill, style: hold }) { mut v => icon_button(mut v, "button", "Clear", "xmark.circle.fill", IconButton { role: .Ghost, side: 18.0, size: 12.0, tab: false }, Palette { label: p.secondary, ..p }, send("")) }
         }
     }
 }

@@ -95,12 +95,24 @@ fn choices(mut v: ui.View<Msg>, p: kit.Palette) {
     }
 }
 
+fn row_states(mut v: ui.View<Msg>, p: kit.Palette) {
+    for on in [false, true] {
+        line(mut v, if on { "Row, selected" } else { "Row" }, 32.0, p) { mut v, use =>
+            kit.sidebar_row(mut v, "r", kit.Row { title: "Chat", symbol: "bubble.left", detail: "2m", selected: on, use }, 124.0, p, .Nothing, .None)
+        }
+    }
+}
+
 fn rows(s: State, mut v: ui.View<Msg>, p: kit.Palette) {
     v.col("rows", ui.Box { w: .Fixed(240.0), h: .Hug }) { mut v =>
         kit.sidebar_row(mut v, "h", kit.Row { title: "Projects", heading: true, open: .Some(s.open) }, 240.0, p, .Opened, .None)
         kit.sidebar_row(mut v, "0", kit.Row { title: "lil-code", symbol: "folder", indent: 17.0, open: .Some(s.open), selected: s.row == 0 }, 240.0, p, .Row(0), .Some(.Opened))
         kit.sidebar_row(mut v, "1", kit.Row { title: "Draw every control with Metal", symbol: "bubble.left", detail: "2m", indent: 17.0, selected: s.row == 1 }, 240.0, p, .Row(1), .None)
         kit.sidebar_row(mut v, "2", kit.Row { title: "Fix the scroll jump", symbol: "bubble.left", indent: 17.0, unread: true, selected: s.row == 2 }, 240.0, p, .Row(2), .None)
+        kit.sidebar_row_with(mut v, "4", kit.Row { title: "Speed up the build", subtitle: "Codex · 4h", symbol: "bubble.left", trailing: "desktopcomputer", indent: 17.0, selected: s.row == 4 }, 240.0, p, .Row(4), .None, 2) { mut v =>
+            kit.row_action(mut v, "Pin Speed up the build", "pin", p, .Nothing)
+            kit.row_action(mut v, "Archive Speed up the build", "archivebox", p, .Nothing)
+        }
         kit.sidebar_row(mut v, "3", kit.Row { title: "Archived", symbol: "archivebox", secondary: true, use: kit.Use { pose: .Hovered } }, 240.0, p, .Row(3), .None)
     }
 }
@@ -110,6 +122,10 @@ fn form(s: State, mut v: ui.View<Msg>, p: kit.Palette) {
         kit.form_row(mut v, "sync", "Sync", "Across your Macs", true, p) { mut v => kit.switch(mut v, "c", "Sync", s.on, .Regular, kit.Use {}, p) { on => .Toggled(on) } }
         kit.form_row(mut v, "level", "Volume", "", false, p) { mut v => kit.slider(mut v, "c", "Volume", s.level, kit.Slider { w: 150.0 }, p) { x => .Slid(x) } }
         kit.form_row(mut v, "check", "Tests", "", false, p) { mut v => kit.checkbox(mut v, "c", "Run on save", s.check, kit.Use {}, p, .Checked) }
+        kit.form_row(mut v, "theme", "Appearance", "", false, p) { mut v =>
+            let names: [str; 3] = ["Automatic", "Light", "Dark"]
+            kit.radios(mut v, "c", "Appearance", names, s.choice, kit.Use {}, p) { i => .Picked(i) }
+        }
         kit.form_row(mut v, "model", "Model", "", false, p) { mut v => kit.popup(mut v, "c", "Model", "Automatic", kit.Popup {}, p, .Pressed) }
         kit.form_row(mut v, "press", "Pressed ${s.presses} times", "", false, p) { mut v => kit.button(mut v, "c", "Press", kit.Button { role: .Primary }, p, .Pressed) }
     }
@@ -124,8 +140,8 @@ fn loose(s: State, mut v: ui.View<Msg>, p: kit.Palette) {
         kit.progress(mut v, "level", "Level", .Some(s.level), 201.0, kit.Use {}, p)
         kit.progress(mut v, "travel", "Working", .None, 201.0, kit.Use {}, p)
         v.row("busy", ui.Box { h: .Hug, gap: 12.0, align: .Center }) { mut v =>
-            kit.spinner(mut v, "small", 16.0, p)
-            kit.spinner(mut v, "large", 32.0, p)
+            kit.spinner(mut v, "small", "Loading", 16.0, p)
+            kit.spinner(mut v, "large", "Loading", 32.0, p)
             kit.badge(mut v, "count", "${s.presses}", .Accent, kit.Use {}, p)
         }
     }
@@ -149,6 +165,7 @@ pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
                 }
                 buttons(mut v, p)
                 choices(mut v, p)
+                row_states(mut v, p)
             }
             v.row("live", ui.Box { h: .Hug, gap: 40.0 }) { mut v =>
                 form(s, mut v, p)

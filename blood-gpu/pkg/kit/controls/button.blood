@@ -66,6 +66,8 @@ pub struct IconButton {
     size: f32 = 13.0
     /// A toggle that is on keeps its pressed fill.
     on: bool = false
+    /// Tab stops here. Not for a button inside another control.
+    tab: bool = true
     use: Use = Use {}
 }
 
@@ -82,6 +84,7 @@ pub fn icon_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, symbol: str, 
         if on > 0.0 { plate(mut v, r.inset(-press), side, p.ink(CONTROL * on)) }
         pinned_ring(mut v, f, r, side, p)
         touch(mut v, label, b.use, move msg)
+        if !b.tab { v.skip_tab() }
         if b.on { v.describe(ui.CHECKED, "") }
         let ink = button_ink(b.role, f, b.use.enabled, p)
         at(mut v, "symbol", r, ui.Style {}) { mut v => v.system_symbol("image", symbol, side, b.size, 0u8, .Color { color: ink }) }

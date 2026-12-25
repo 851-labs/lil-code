@@ -328,7 +328,7 @@ pub fn Scene.step_motion<Msg>(mut w: ui.Scene<Msg>, dt_ns: u64) -> u64 { w.clock
 /// false when only a future `Cmds.after` timer is queued, so hosts can wait until `next_deadline_ns`.
 @budget(max_heap_allocs: 0)
 pub fn Scene.wants_frame_now<Msg>(w: ui.Scene<Msg>) -> bool {
-    !(w.pending is ui.engine.FrameKind.Idle) || moving(w)
+    !(w.pending is ui.engine.FrameKind.Idle) || moving(w) || !w.eph.tap.is_none()
         || (!w.quit && w.eph.input_grip is .None && w.eph.drag is .None && w.input_pending_leave is .Some(_))
 }
 
@@ -1514,6 +1514,9 @@ fn paint_if(moved: bool) -> ui.engine.FrameKind {
 }
 
 @budget(max_heap_allocs: 0)
+fn scene_reads_touch<Msg>(w: ui.Scene<Msg>) -> bool { if w.staged { w.draft.reads_touch } else { w.slab.v.reads_touch } }
+
+@budget(max_heap_allocs: 0)
 fn scene_reads_hover<Msg>(w: ui.Scene<Msg>) -> bool {
     if w.staged { w.draft.reads_hover } else { w.slab.v.reads_hover }
 }
@@ -1830,7 +1833,7 @@ priv fn start_next_drag<Msg>(mut d: InputDriver, mut w: ui.Scene<Msg>) -> Option
         let drag_ev = ui.DragEvent {
             kind: .Start, x: ng.start_x, y: ng.start_y,
             start_x: ng.start_x, start_y: ng.start_y,
-            dx: 0.0, dy: 0.0, rect: ng.rect,
+            dx: 0.0, dy: 0.0, rect: ng.rect, from: ng.from,
         }
         d.flags = d.flags | DRV_DRAG_START
         d.phase = .AfterDragDraw
@@ -3854,7 +3857,9 @@ priv fn own_key<Msg: std.Clone>(mut w: ui.Scene<Msg>, key: ui.KeyIn, mods: ui.Mo
             if !mods.shift && !(key is ui.KeyIn.Space && w.eph.caret is Option.Some) {
                 if w.control(w.eph.focus) is .Some(p) {
                     if take_pick_msg(mut w, p) is .Some(msg) {
-                        return (.Idle, .Send { msg: move msg })
+                        w.eph.tap = w.eph.focus
+                        w.eph.tap_until = w.now_ns + ui.engine.TAP_NS
+                        return (paint_if(true), .Send { msg: move msg })
                     }
                 }
             }
@@ -4029,11 +4034,12 @@ fn input_begin<Msg: std.Clone>(mut w: Scene<Msg>, ev: Input, serial: u64) -> Inp
                 let up_need = paint_if(released || flushed)
                 if ui.engine.drag_grip_live(w.authority, w.members, dg) {
                     let (px, py) = finite_drag_pt(x, y, prev_x, prev_y, dg)
+                    let far = dg.stray(px, py)
                     let drag_ev = ui.DragEvent {
                         kind: .End, x: px, y: py,
                         start_x: dg.start_x, start_y: dg.start_y,
                         dx: px - dg.start_x, dy: py - dg.start_y,
-                        rect: dg.rect,
+                        rect: dg.rect, strayed: far.strayed, from: dg.from,
                     }
                     return .Ready { need: up_need, action: .Drag { key: dg.owner.key, event: drag_ev } }
                 }
@@ -4074,11 +4080,14 @@ fn input_begin<Msg: std.Clone>(mut w: Scene<Msg>, ev: Input, serial: u64) -> Inp
             }
             if w.eph.drag is .Some(dg) {
                 if ui.engine.drag_grip_live(w.authority, w.members, dg) {
+                    let far = dg.stray(x, y)
+                    w.eph.drag = .Some(far)
+                    if scene_reads_touch(w) { hover_need = hover_need.join(paint_if(true)) }
                     let drag_ev = ui.DragEvent {
                         kind: .Move, x, y,
                         start_x: dg.start_x, start_y: dg.start_y,
                         dx: x - dg.start_x, dy: y - dg.start_y,
-                        rect: dg.rect,
+                        rect: dg.rect, strayed: far.strayed, from: dg.from,
                     }
                     return .Ready { need: hover_need, action: .Drag { key: dg.owner.key, event: drag_ev } }
                 }
@@ -4104,17 +4113,18 @@ fn input_begin<Msg: std.Clone>(mut w: Scene<Msg>, ev: Input, serial: u64) -> Inp
             w.eph.grip_serial = serial
             let pressed = w.eph.press_to(id)
             let was_ptr = w.eph.pointer_focus
-            let focused = focus_button(mut w.eph, id)
-            w.eph.pointer_focus = !id.is_none()
+            let (stays, from) = if w.staged { w.draft.decl.press_marks(id) } else { w.slab.v.decl.press_marks(id) }
+            let focused = !stays && focus_button(mut w.eph, id)
+            if !stays { w.eph.pointer_focus = !id.is_none() }
             let modality = w.eph.pointer_focus != was_ptr
-            let placed = if id.is_none() { false } else { ui.engine.place_field_hit(mut w, id, x, keep) }
+            let placed = if id.is_none() || stays { false } else { ui.engine.place_field_hit(mut w, id, x, keep) }
             let down_need = paint_if(pressed || focused || modality || placed)
             let next_grip: Option<ui.engine.DragGrip> = if picked is .Some(p)
                 && std.f32.is_finite(x) && std.f32.is_finite(y)
                 && w.drag_rect_for(id.bits) is .Some(rect) {
                 let cand = ui.engine.DragGrip {
                     owner: p.target.owner, window: p.target.window, epoch: p.target.epoch,
-                    rect, start_x: x, start_y: y,
+                    rect, start_x: x, start_y: y, from,
                 }
                 if ui.engine.drag_grip_live(w.authority, w.members, cand) { .Some(cand) } else { .None }
             } else {
@@ -4133,7 +4143,7 @@ fn input_begin<Msg: std.Clone>(mut w: Scene<Msg>, ev: Input, serial: u64) -> Inp
             }
             if next_grip is .Some(ng) {
                 w.eph.drag = .Some(ng)
-                let drag_ev = ui.DragEvent { kind: .Start, x, y, start_x: x, start_y: y, dx: 0.0, dy: 0.0, rect: ng.rect }
+                let drag_ev = ui.DragEvent { kind: .Start, x, y, start_x: x, start_y: y, dx: 0.0, dy: 0.0, rect: ng.rect, from }
                 return .Ready { need: down_need, action: .Drag { key: ng.owner.key, event: drag_ev } }
             }
             w.eph.drag = .None
@@ -4206,6 +4216,7 @@ fn input_begin<Msg: std.Clone>(mut w: Scene<Msg>, ev: Input, serial: u64) -> Inp
         ui.Input.Tick { now_ns } => {
             w.now_ns = now_ns
             let _ = w.clock.advance(now_ns)
+            if w.eph.end_tap(now_ns) { w.pending = w.pending.join(.Paint) }
             let n = w.later.len()
             let any_due = for i in 0..n {
                 if w.later[i].due_ns <= now_ns { break true }

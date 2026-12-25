@@ -264,15 +264,21 @@ fn add_region(mut r: Routing, overlay: bool, area: ui.authority.Region) {
     if overlay { r.overlays.push(area) } else { r.scratch.rows.push(area) }
 }
 
-/// Marks are in node order.
+/// Where the marks of `node` begin. Marks are in node order.
 @budget(max_heap_allocs: 0)
-priv fn skips_tab(decl: Decl, node: u32) -> bool {
+fn first_mark(decl: Decl, node: u32) -> u64 {
     let lo: u64 = 0u64
     let hi = decl.marks.len()
     while lo < hi {
         let mid = lo + (hi - lo) / 2u64
         if decl.marks[mid].node < node { lo = mid + 1u64 } else { hi = mid }
     }
+    lo
+}
+
+@budget(max_heap_allocs: 0)
+priv fn skips_tab(decl: Decl, node: u32) -> bool {
+    let lo = first_mark(decl, node)
     while lo < decl.marks.len() && decl.marks[lo].node == node {
         if decl.marks[lo].skips_tab { return true }
         lo += 1u64

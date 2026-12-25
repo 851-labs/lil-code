@@ -90,8 +90,13 @@ fn line<Msg>(mut v: ui.View<Msg>, text: str, x: f32, w: f32, font: ui.Font, colo
 fn touch<Msg>(mut v: ui.View<Msg>, label: str, u: Use, move msg: Msg) {
     let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()), font: ui.Font.sized(0.0, ui.FACE_REGULAR), pad: ui.Insets.zero() })
     v.button_box("touch", label, .Fill, .Fill, st, move msg)
+    // As on the Mac, a click on a control leaves the caret in the text field it was in.
+    v.keep_focus()
     if !u.enabled { v.describe(ui.DISABLED, "") }
 }
+
+/// How far a pointer can slip and still click.
+const SLOP: f32 = 6.0
 
 /// Ornaments that move with their control's own springs.
 @inline
