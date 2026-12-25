@@ -45,6 +45,12 @@ pub fn Effect.map<Msg, Out>(move e: ui.Effect<Msg>, wrap: |move Msg| -> Out) -> 
 /// zero-allocation steady-state frames for single and multi-effect batches.
 pub struct Cmds<Msg> {
     priv items: Vec<ui.Effect<Msg>> = []
+    /// Menus and dialogs for the host (`menu_host.blood`).
+    asks: Vec<ui.HostAsk> = []
+    /// What the choices in `asks` send, in the same order.
+    ask_msgs: Vec<Msg> = []
+    /// The paths of the file panel that sent the current message.
+    answers: Vec<str> = []
 }
 
 /// Create an empty command sink without allocating.
@@ -62,7 +68,7 @@ pub fn Cmds.len<Msg>(c: ui.Cmds<Msg>) -> u64 {
 /// Whether the current `App.on` frame has pushed no effects.
 @budget(max_heap_allocs: 0)
 pub fn Cmds.is_empty<Msg>(c: ui.Cmds<Msg>) -> bool {
-    c.items.is_empty()
+    c.items.is_empty() && c.asks.is_empty()
 }
 
 /// Append `effect` to the current event turn.
@@ -130,7 +136,9 @@ pub fn Cmds.fullscreen<Msg>(mut c: ui.Cmds<Msg>) {
 @inline
 pub fn Cmds.scope<Msg, Child, R>(mut c: ui.Cmds<Msg>, wrap: |move Child| -> Msg, body: |mut ui.Cmds<Child>| -> R) -> R {
     let child = ui.Cmds.new<Child>()
+    child.answers = std.mem.replace(mut c.answers, [])
     let out = body(mut child)
+    c.answers = std.mem.replace(mut child.answers, [])
     if !child.is_empty() {
         let base_len = c.items.len()
         let done = false
@@ -138,7 +146,13 @@ pub fn Cmds.scope<Msg, Child, R>(mut c: ui.Cmds<Msg>, wrap: |move Child| -> Msg,
             if !done && c.items.len() > base_len { c.items.truncate(base_len) }
         }
         c.items.reserve(child.items.len())
+        c.asks.append_move(move child.asks)
+        // The messages of menus and dialogs line up behind the effects, so one loop maps them all.
+        let effects = child.items.len()
+        for msg in move child.ask_msgs { child.items.push(.Send { msg: move msg }) }
+        let at: u64 = 0u64
         for e in move child.items {
+            at += 1u64
             let (is_after, delay_ns, payload): (bool, u64, Child) = match move e {
                 .Send { msg } => (false, 0u64, move msg)
                 .After { delay_ns, msg } => (true, delay_ns, move msg)
@@ -149,7 +163,8 @@ pub fn Cmds.scope<Msg, Child, R>(mut c: ui.Cmds<Msg>, wrap: |move Child| -> Msg,
                 .Authority { change } => { c.items.push(.Authority { change }); continue }
             }
             let mapped = wrap(move payload)
-            if is_after { c.items.push(.After { delay_ns, msg: move mapped }) }
+            if at > effects { c.ask_msgs.push(move mapped) }
+            else if is_after { c.items.push(.After { delay_ns, msg: move mapped }) }
             else { c.items.push(.Send { msg: move mapped }) }
         }
         done = true

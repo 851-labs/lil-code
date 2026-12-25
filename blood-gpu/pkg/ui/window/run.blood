@@ -105,6 +105,7 @@ priv fn run_advance<Msg: std.Clone>(
             return (move d, .Done)
         }
         if d.poll_i >= d.poll_n {
+            run_errands(sh, mut w)
             d.poll_i = 0u64
             d.poll_n = {
                 let into: [HostEvent] = std.buf.slice_mut<HostEvent>(mut d.ev, 0u64, 32u64)

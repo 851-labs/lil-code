@@ -61,6 +61,8 @@ pub struct View<Msg> {
     now_ns: u64
     /// Control `Id` hovered when this `View` began drawing (`ui.Id.none()` when none).
     priv hovered: ui.Id = ui.Id.none()
+    /// The node whose context menu is open.
+    menu_owner: ui.Id = ui.Id.none()
     /// Set when `draw` read the viewport, so a resize rebuilds instead of relaying out.
     reads_viewport: bool
     /// Set when `draw` queried hover state, so hover changes rebuild instead of painting in place.
@@ -1170,6 +1172,7 @@ priv fn scope_enter<Msg, Child>(mut v: ui.View<Msg>, key: str, start_open: u64, 
         now_ns: v.now_ns
         hovered: v.hovered
         touch: v.touch
+        menu_owner: v.menu_owner
         reads_viewport: false
         reads_hover: false
         reads_measure: false
@@ -1650,7 +1653,7 @@ pub fn View.on_drag<Msg>(mut v: ui.View<Msg>, send: |ui.DragEvent| -> Option<Msg
 }
 
 /// Mouse button carried by `ui.InputKind.Down` and `ui.InputKind.Up`.
-/// Desktop hosts currently emit `Left`; `Right` and `Middle` are forwarded when encoded on the host wire.
+/// The Mac host sends `Left` and `Right`, and a Control-click as `Right`.
 @derive(Copy, Eq, Hash, Show)
 pub enum Button {
     Left
@@ -1817,6 +1820,8 @@ pub const INPUT_REPLY_NONE: u8 = 0u8
 pub const INPUT_REPLY_SEND: u8 = 1u8
 pub const INPUT_REPLY_TAKE: u8 = 2u8
 pub const INPUT_REPLY_PASS: u8 = 3u8
+/// Like `INPUT_REPLY_SEND`, for a press that opens a menu: the focus stays where it was.
+pub const INPUT_REPLY_MENU: u8 = 4u8
 
 pub struct InputRequest {
     key: u64

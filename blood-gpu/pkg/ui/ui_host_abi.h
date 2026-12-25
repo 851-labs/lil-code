@@ -111,9 +111,10 @@
 #define UI_A11Y_ACT_PRESS 1u
 #define UI_A11Y_ACT_FOCUS 2u
 #define UI_A11Y_ACT_VOICE 3u
+#define UI_A11Y_ACT_MENU 4u
 // The host turns these two into a focus and an arrow key.
-#define UI_A11Y_ACT_MORE 4u
-#define UI_A11Y_ACT_LESS 5u
+#define UI_A11Y_ACT_MORE 5u
+#define UI_A11Y_ACT_LESS 6u
 // UiA11yNode.role discriminants matching pkg/ui/a11y.blood's Role.raw().
 #define UI_A11Y_ROLE_GROUP       0u
 #define UI_A11Y_ROLE_GRID        1u

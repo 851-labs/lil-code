@@ -227,6 +227,8 @@ pub struct Scene<Msg> {
     priv has_staged_backup: bool = false
     priv staged_measure_dropped: bool = false
     priv drag_cleared_leave_target: Option<ui.engine.InputTarget> = .None
+    /// The native menus and dialogs that are open (`menu_host.blood`).
+    menus: ui.engine.MenuDesk<Msg>
 }
 
 /// A window of `vw` by `vh` with room for `cap` live nodes (and `cap` simultaneous ghosts);
@@ -260,6 +262,7 @@ pub fn Scene.open_in<Msg>(window: u64, cap: u64, vw: f32, vh: f32) -> Scene<Msg>
         fullscreen: false
         clipboard: ""
         sidecars: ui.engine.SidecarCaps.for_cap(cap)
+        menus: ui.engine.MenuDesk.new<Msg>()
     }
 }
 
@@ -617,7 +620,7 @@ priv fn prepare_build_view<Msg>(mut w: Scene<Msg>) -> bool {
     let measure_dropped = w.staged_measure_dropped
     w.staged_measure_dropped = false
     if w.staged && !measure_dropped && w.draft.now_ns == w.now_ns && w.draft.vw == w.slab.v.vw && w.draft.vh == w.slab.v.vh
-        && (!w.draft.reads_hover || w.draft.hovered == w.eph.hover) && !w.draft.touch_stale(w.eph)
+        && (!w.draft.reads_hover || w.draft.hovered == w.eph.hover) && !w.draft.touch_stale(w.eph) && w.draft.menu_owner == w.menus.owner
         && !w.draft.measure_stale() && !(w.draft.springs.moving && w.draft.springs.pref != w.motion.pref) {
         swap_draw_target(mut w)
         w.staged = false
@@ -640,6 +643,7 @@ priv fn prepare_build_view<Msg>(mut w: Scene<Msg>) -> bool {
         w.slab.v.touch = w.eph.touch()
         w.slab.v.window = w.routing.window
         w.slab.v.now_ns = w.now_ns
+        w.slab.v.menu_owner = w.menus.owner
         true
     }
 }
@@ -699,6 +703,7 @@ fn begin_draft<Msg>(mut w: Scene<Msg>) {
     w.draft.vw = w.slab.v.vw
     w.draft.vh = w.slab.v.vh
     w.draft.now_ns = w.now_ns
+    w.draft.menu_owner = w.menus.owner
 }
 
 /// Internal to `pkg/ui`: restores a staged live `View` backed up around a scratch probe draw.
@@ -819,6 +824,7 @@ priv fn begin_probe_draw<Msg>(mut w: Scene<Msg>, target: ui.Id, include_self: bo
     w.draft.vw = w.slab.v.vw
     w.draft.vh = w.slab.v.vh
     w.draft.now_ns = w.now_ns
+    w.draft.menu_owner = w.menus.owner
 }
 
 /// Starts a scratch field request draw without advancing or disturbing the live memo book.
@@ -1618,12 +1624,14 @@ fn dispatch_prepare<Msg>(mut w: ui.Scene<Msg>) -> ui.Cmds<Msg> {
     w.pending = w.pending.join(ui.engine.FrameKind.Rebuild { cause: ui.engine.Cause.Msg })
     let sink = move w.cmd_buf
     w.cmd_buf = ui.Cmds.new<Msg>()
+    sink.answers = std.mem.replace(mut w.menus.answers, [])
     sink
 }
 
 /// Internal to `pkg/ui`: moves `sink`'s effects onto `w.cmd_pending`, returns `sink` to `w`,
 /// and prepares `w.draft` for `draw(app, mut w.draft)`.
 fn dispatch_commit<Msg>(mut w: ui.Scene<Msg>, move sink: ui.Cmds<Msg>) {
+    ui.engine.take_asks(mut w, mut sink)
     drain_sink(mut sink, mut w.cmd_pending)
     w.cmd_buf = move sink
     begin_draft(mut w)
@@ -2573,7 +2581,7 @@ fn route_input_after_prefix<Msg: std.Clone>(mut d: InputDriver, mut w: ui.Scene<
     }
 }
 
-priv fn accept_input_down<Msg>(mut d: InputDriver, mut w: ui.Scene<Msg>, grip: InputGrip, x: f32, y: f32, move reply: Option<Msg>) -> Pump<Msg> {
+priv fn accept_input_down<Msg>(mut d: InputDriver, mut w: ui.Scene<Msg>, grip: InputGrip, x: f32, y: f32, opens_menu: bool, move reply: Option<Msg>) -> Pump<Msg> {
     w.input_stashed = .None
     w.eph.input_grip = .Some(grip)
     let new_tgt = InputTarget { owner: grip.owner, window: grip.window, epoch: grip.epoch }
@@ -2591,14 +2599,20 @@ priv fn accept_input_down<Msg>(mut d: InputDriver, mut w: ui.Scene<Msg>, grip: I
     let prev_drag = w.eph.drag
     w.eph.drag = .None
     let rel = w.eph.press_to(ui.Id.none())
-    ui.clear_pending_focus(mut w)
     let gid = ui.Id { bits: grip.owner.key }
-    let foc = ui.focus_button(mut w.eph, gid)
-    w.eph.focus_owner = .Some(grip.owner)
-    let was_ptr = w.eph.pointer_focus
-    w.eph.pointer_focus = true
-    let fm = ui.engine.place_field_focus(mut w, gid)
-    d.need = d.need.join(ui.paint_if(rel || foc || !was_ptr || fm))
+    if opens_menu {
+        // A menu borrows the pointer. What was being typed keeps its focus and caret.
+        w.menus.trigger = .Some(gid)
+        d.need = d.need.join(ui.paint_if(rel))
+    } else {
+        ui.clear_pending_focus(mut w)
+        let foc = ui.focus_button(mut w.eph, gid)
+        w.eph.focus_owner = .Some(grip.owner)
+        let was_ptr = w.eph.pointer_focus
+        w.eph.pointer_focus = true
+        let fm = ui.engine.place_field_focus(mut w, gid)
+        d.need = d.need.join(ui.paint_if(rel || foc || !was_ptr || fm))
+    }
     let prev_x = w.eph.pointer_x
     let prev_y = w.eph.pointer_y
     w.eph.pointer_x = x
@@ -2662,6 +2676,7 @@ fn InputDriver.begin_input_with_meta<Msg: std.Clone>(mut w: ui.Scene<Msg>, ev: u
     w.input_pending_msg.clear()
     w.input_pending_grip = .None
     if ev is ui.Input.Key { .. } { w.key_handled = false }
+    w.menus.trigger = .None
     let pointer_lifted = w.eph.follow_pointer(ev, serial)
     if pointer_lifted && w.eph.hover_to(ui.Id.none()) {
         ui.clear_hover_only_paint(mut w)
@@ -3112,7 +3127,8 @@ fn InputDriver.after_draw<Msg: std.Clone>(mut d: InputDriver, mut w: ui.Scene<Ms
                     d.prev_input_focused_rect = ui.Rect.zero()
                 }
             }
-            let handled = reply_kind == INPUT_REPLY_SEND || reply_kind == INPUT_REPLY_TAKE
+            let handled = reply_kind == INPUT_REPLY_SEND || reply_kind == INPUT_REPLY_TAKE || reply_kind == INPUT_REPLY_MENU
+            let opens_menu = reply_kind == INPUT_REPLY_MENU
             match role {
                 .None | .CancelOldDown | .CancelCaptured | .NotifyOnly => {
                     if reply is .Some(msg) {
@@ -3130,7 +3146,7 @@ fn InputDriver.after_draw<Msg: std.Clone>(mut d: InputDriver, mut w: ui.Scene<Ms
                 }
                 .DownLeft { grip, x, y } => {
                     if handled {
-                        let p = accept_input_down(mut d, mut w, grip, x, y, move reply)
+                        let p = accept_input_down(mut d, mut w, grip, x, y, opens_menu, move reply)
                         if !(p is .Done) { return p }
                     } else {
                         let st = std.mem.replace(mut w.input_stashed, .None)
@@ -3149,7 +3165,7 @@ fn InputDriver.after_draw<Msg: std.Clone>(mut d: InputDriver, mut w: ui.Scene<Ms
                 .DownOther { grip, x, y } => {
                     w.input_stashed = .None
                     if handled {
-                        let p = accept_input_down(mut d, mut w, grip, x, y, move reply)
+                        let p = accept_input_down(mut d, mut w, grip, x, y, opens_menu, move reply)
                         if !(p is .Done) { return p }
                     } else {
                         w.eph.pointer_x = x
@@ -3257,6 +3273,7 @@ fn InputDriver.after_draw<Msg: std.Clone>(mut d: InputDriver, mut w: ui.Scene<Ms
                     if handled {
                         w.key_handled = true
                         w.input_stashed = .None
+                        if opens_menu { w.menus.trigger = .Some(w.eph.focus) }
                         let reveal = w.eph.pointer_focus
                         w.eph.pointer_focus = false
                         if reveal { d.need = d.need.join(ui.engine.FrameKind.Paint) }
