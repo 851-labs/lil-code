@@ -2,8 +2,10 @@
 //! reads the file, so the app only names it. An import must carry the digest
 //! of the exact text that was reviewed.
 
-use crate::ui::{Marked as _, Says as _};
+use crate::choices::Choices;
+use crate::ui::Says as _;
 use crate::{App, Route, Section, app::Outcome, features::sidebar, ui};
+use lil_rune_core::protocol::ProjectView;
 use lil_rune_core::{
     Failure, Gate, fresh_id,
     model::Kept,
@@ -14,8 +16,8 @@ use lil_rune_core::{
 };
 use rune::{El, FileDialogOptions, TextEdit, Tx, col, row, text};
 use rune_kit::{
-    ButtonVariant, Callout, Checkbox, Kit, SegmentedControl, Select, SelectAppearance,
-    SelectOption, SelectState, TextInput,
+    ButtonVariant, Callout, Checkbox, Kit, SegmentedControl, SelectAppearance, SelectState,
+    TextInput,
 };
 use serde::Deserialize;
 use std::path::PathBuf;
@@ -108,20 +110,20 @@ fn state(app: &mut App) -> &mut State {
 }
 
 /// The server only reads sessions for a project trusted on this device.
-fn choices(app: &App) -> Vec<(&str, &str, &str)> {
-    let projects = app.shared.projects.iter().filter(|p| p.trusted);
-    projects
-        .filter_map(|p| Some((p.project_id.as_str(), p.name.as_str(), p.path.as_deref()?)))
-        .collect()
+fn choices(app: &App) -> Vec<&ProjectView> {
+    let projects = app.shared.projects.iter();
+    projects.filter(|p| p.trusted && p.path.is_some()).collect()
 }
 
 fn project(app: &App) -> Option<String> {
     let choices = choices(app);
     let chosen = app.features.devices.import.project.as_deref();
-    let found = choices.iter().find(|(id, ..)| Some(*id) == chosen);
+    let found = choices
+        .iter()
+        .find(|p| Some(p.project_id.as_str()) == chosen);
     match (found, &choices[..]) {
-        (Some((id, ..)), _) => Some((*id).to_owned()),
-        (None, [(id, ..)]) => Some((*id).to_owned()),
+        (Some(project), _) => Some(project.project_id.clone()),
+        (None, [project]) => Some(project.project_id.clone()),
         _ => None,
     }
 }
@@ -364,12 +366,9 @@ fn form(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .build(k)
         .key("import-source");
     let choices = choices(app);
-    let options = choices
-        .iter()
-        .map(|(id, name, path)| SelectOption::new(*id, *name).detail(*path));
+    let options = choices.iter().map(|project| sidebar::choice(app, project));
     let chosen = project(app);
-    let picker = Select::options("import-project", options)
-        .marked(k)
+    let picker = Choices::options("import-project", options)
         .appearance(SelectAppearance::Field)
         .fill()
         .label("Project")
@@ -697,7 +696,7 @@ fn approve(app: &App, k: &Kit) -> El {
             Checkbox::new(state.confirmed)
                 .label("I’ve read this text and it’s fine to share")
                 .description("Every paired device gets a copy, including ones you pair later.")
-                .wrap()
+                .wrap_anywhere()
                 .disabled(state.importing)
                 .on_toggle(|app: &mut App| {
                     let state = self::state(app);

@@ -528,3 +528,13 @@ fn method_name(auth: &Open<AccountAuth>) -> String {
         Open::Unknown(name) => format!("Unknown sign-in ({name})"),
     }
 }
+
+/// How using an account is paid for.
+pub fn billing(auth: AccountAuth) -> String {
+    match auth {
+        AccountAuth::Subscription => "Subscription",
+        AccountAuth::ApiKey => "API key, billed separately",
+        AccountAuth::None => "No sign-in",
+    }
+    .into()
+}

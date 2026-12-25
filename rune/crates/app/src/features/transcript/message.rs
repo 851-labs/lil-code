@@ -291,7 +291,7 @@ fn unfamiliar(item: &Item, role: &str, k: &Kit) -> El {
             .font(k.ty.small)
             .color(k.c.text_muted)
             .w_full()
-            .wrap(),
+            .wrap_anywhere(),
         )
         .child(block(
             k,

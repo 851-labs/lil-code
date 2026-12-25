@@ -334,7 +334,7 @@ fn access(app: &App, api: &Arc<Api>, k: &Kit) -> El {
                         .grow(1.0)
                         .shrink()
                         .min_w(0.0)
-                        .wrap(),
+                        .wrap_anywhere(),
                 ),
         );
     }

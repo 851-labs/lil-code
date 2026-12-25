@@ -245,7 +245,7 @@ fn notes(app: &App, k: &Kit) -> Vec<El> {
                 .font(k.ty.small)
                 .color(k.c.text_muted)
                 .w_full()
-                .wrap()
+                .wrap_anywhere()
                 .key(key.to_owned())
                 .role("status")
                 .px(8.0)

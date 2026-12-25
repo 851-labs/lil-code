@@ -20,11 +20,11 @@ mod writes;
 #[cfg(test)]
 mod tests;
 
-use crate::ui::Marked as _;
+use crate::choices::Choices;
 use crate::{App, Hint, Pane, ui};
 use lil_rune_core::{Prepared, model::Thread, protocol::methods};
 use rune::{Cx, El, Tx, col, row};
-use rune_kit::{ControlSize, Kit, SegmentedControl, Select, SelectOption, SelectState};
+use rune_kit::{ControlSize, Kit, SegmentedControl, SelectOption, SelectState};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
@@ -302,8 +302,7 @@ pub fn pane(app: &App, k: &Kit, _cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
             .enumerate()
             .map(|(index, (_, name))| SelectOption::new(index.to_string(), *name));
         let current = selected.unwrap_or_default().to_string();
-        Select::options("changes-view", options)
-            .marked(k)
+        Choices::options("changes-view", options)
             .label("Changes view")
             .control_size(ControlSize::Regular)
             .current(Some(&current))

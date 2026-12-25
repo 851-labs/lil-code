@@ -342,7 +342,7 @@ pub(super) fn view(app: &App, thread: Option<&Thread>, k: &Kit) -> El {
                     .grow(1.0)
                     .shrink()
                     .min_w(0.0)
-                    .wrap(),
+                    .wrap_anywhere(),
             )
             .child(ui::button(
                 k,
@@ -494,14 +494,14 @@ fn card(
                 .font(k.ty.small)
                 .color(k.c.text_base)
                 .w_full()
-                .wrap(),
+                .wrap_anywhere(),
         )
         .child(
             text(detail)
                 .font(k.ty.small)
                 .color(k.c.text_muted)
                 .w_full()
-                .wrap(),
+                .wrap_anywhere(),
         );
     if safe(tree) || here || known {
         card = card.child(actions.key("actions"));

@@ -338,7 +338,7 @@ fn caption(k: &Kit, words: &str) -> El {
         .color(k.c.text_muted)
         .px(4.0)
         .w_full()
-        .wrap()
+        .wrap_anywhere()
 }
 
 fn untrusted(app: &App, thread: &Thread) -> Option<String> {

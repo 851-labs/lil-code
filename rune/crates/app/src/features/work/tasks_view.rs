@@ -64,8 +64,8 @@ pub fn section(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El 
     let failure = tasks.failure.as_ref();
     if let Some(failure) = failure.filter(|failure| !app.bannered(failure)) {
         page = page
-            .child(ui::failure(k, failure))
-            .child(ui::note(k, "This list may be out of date."));
+            .child(ui::failure(k, failure).key("tasks-failure"))
+            .child(ui::note(k, "This list may be out of date.").key("tasks-stale"));
     }
     page = page.child(consent(app, list, k));
     if let Some((id, failure)) = &tasks.problem
@@ -142,7 +142,7 @@ pub fn toggle(
             .font(k.ty.ui_medium)
             .color(k.c.text_base)
             .w_full()
-            .wrap(),
+            .wrap_anywhere(),
     );
     let switch = Switch::new(on)
         .label(label.to_owned())
@@ -169,6 +169,7 @@ fn header(app: &App, list: &TaskList, k: &Kit) -> El {
     };
     let full = list.tasks.len() >= 64;
     row()
+        .key("tasks-header")
         .w_full()
         .items_center()
         .justify_between()
@@ -364,7 +365,10 @@ fn facts(app: &App, list: &TaskList, task: &Task, k: &Kit, h24: bool) -> El {
         .gap(4.0)
         .child(fact(
             "Next run",
-            text(next).font(k.ty.ui).color(k.c.text_base).wrap(),
+            text(next)
+                .font(k.ty.ui)
+                .color(k.c.text_base)
+                .wrap_anywhere(),
         ))
         .child(fact("Last run", last))
 }

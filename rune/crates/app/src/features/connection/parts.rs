@@ -163,7 +163,7 @@ pub fn check(
         .label(label)
         .description(detail)
         .content(words)
-        .wrap()
+        .wrap_anywhere()
         .on_toggle(toggle)
         .build(k)
         .key(key.to_owned())
@@ -183,7 +183,7 @@ pub fn state(k: &Kit, color: Color, words: &str) -> El {
                 .color(k.c.text_base)
                 .shrink()
                 .min_w(0.0)
-                .wrap(),
+                .wrap_anywhere(),
         )
 }
 

@@ -2714,7 +2714,7 @@ fn the_first_tab_after_a_form_closed_moves_focus() {
     assert_eq!(ui.focused(), "");
     ui.key(rune::Key::Tab);
     ui.settle();
-    assert_ne!(ui.focused(), "");
+    ui.until_any_focus();
 }
 
 /// The server marks the last file it lists when it left others out.
@@ -3362,4 +3362,27 @@ fn a_note_above_keeps_focus_on_review() {
     until_text(&mut ui, "Not on a branch");
     ui.pause();
     assert_eq!(ui.focused(), "Review and commit");
+}
+
+/// “Show more” goes once a file's long lines are all shown.
+#[test]
+fn the_last_show_more_keeps_the_keyboard() {
+    let mut ui = Ui::start();
+    let project = ui.project("sample");
+    let repo = root(&ui, "sample");
+    let huge = format!("{}end", "x".repeat(50 * 1024));
+    let thread = edited(&ui, &project, |at| {
+        fs::write(at.join("long.js"), format!("short\n{huge}\n")).unwrap();
+    });
+    show(&mut ui, &thread);
+    git(&repo, &["add", "."]);
+    view(&mut ui, View::Tree);
+    press(&mut ui, "Review and commit");
+    until_text(&mut ui, "cut short in long.js");
+    ui.space("button", "Show all of line 2 in long.js");
+    ui.until_shown("button", "Show more");
+    ui.space("button", "Show more");
+    ui.pause();
+    assert!(!ui.shows("button", "Show more"), "there is still more");
+    ui.until_any_focus();
 }

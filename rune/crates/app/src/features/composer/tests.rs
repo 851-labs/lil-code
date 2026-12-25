@@ -2703,3 +2703,76 @@ fn a_long_prompt_shown_whole_stays_reachable() {
         assert!(ui.tab_reaches("All of prompt 1"));
     }
 }
+
+#[test]
+fn loading_agents_again_keeps_the_keyboard() {
+    let (mut ui, proxy, _net) = lossy();
+    ui.until("the lists", |app| accounts::known(app) == Some(true));
+    proxy.lose_replies(true);
+    ui.act(|app| {
+        app.features.accounts.forget();
+        app.shared.agents.clear();
+        app.refresh(&crate::app::Hint::Everything);
+    });
+    ui.until_says("The list of agents didn’t load.");
+    proxy.lose_replies(false);
+    ui.space("button", "Load agents again");
+    ui.until("agents", |app| accounts::known(app) == Some(true));
+    ui.pause();
+    assert!(!ui.shows("button", "Load agents again"));
+    ui.until_any_focus();
+}
+
+/// The words under the reply name a project without spaces in full.
+#[test]
+fn a_long_project_name_under_a_reply_is_not_cut() {
+    let mut ui = start();
+    let name = format!("start-{}end", "project-without-spaces_".repeat(5)).replace('-', "_");
+    let project = ui.project("sample");
+    let made = ui.call(
+        "thread.start",
+        json!({"requestId": lil_rune_core::fresh_id(), "projectId": project, "agent": "fake",
+            "access": "read", "prompt": "hello"}),
+    );
+    let id = made["threadId"].as_str().unwrap().to_owned();
+    server_until(&ui, &id, "completed");
+    ui.resize(760.0, 480.0);
+    ui.until("lists", |app| {
+        app.shared.threads.len() == 1 && app.shared.projects.len() == 1
+    });
+    open(&mut ui, &id);
+    ui.hold();
+    ui.act(|app| {
+        app.shared.projects[0].name = name.clone();
+        app.shared.projects[0].trusted = false;
+        app.inspector.set_open(true);
+    });
+    ui.fill("Message", "go on");
+    choose(&mut ui, "Access", "Read only");
+    ui.pause();
+    ui.snap("reply-untrusted");
+    // Cut at its space, the name would be one line that runs off the page.
+    let tree: serde_json::Value = serde_json::from_str(&ui.tree()).unwrap();
+    fn find(node: &serde_json::Value) -> Option<f64> {
+        let name = node["name"].as_str().unwrap_or_default();
+        if name.starts_with("Trust start_") {
+            return node["bounds"][3].as_f64();
+        }
+        node["children"].as_array()?.iter().find_map(find)
+    }
+    let tall = find(&tree).expect("the hint");
+    assert!(tall > 50.0, "it takes several lines: {tall}");
+}
+
+#[test]
+fn projects_that_share_a_name_differ_in_a_new_conversation() {
+    let mut ui = start();
+    ui.twins();
+    ui.until("both", |app| app.shared.projects.len() == 2);
+    ui.resize(760.0, 480.0);
+    ui.act(|app| app.go(Route::New));
+    ui.press("combobox", "Project");
+    ui.pause();
+    ui.snap("new-projects");
+    ui.distinct();
+}

@@ -274,7 +274,7 @@ pub(super) fn view(app: &App, k: &Kit, shared: &BTreeMap<String, String>) -> El 
                     .font(k.ty.ui_medium)
                     .color(k.c.text_base)
                     .w_full()
-                    .wrap(),
+                    .wrap_anywhere(),
             );
         if let Some(value) = stored.filter(|value| parse(value).is_none()) {
             words = words.child(ui::note(

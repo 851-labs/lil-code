@@ -7,6 +7,7 @@
 )]
 
 pub mod app;
+mod choices;
 #[cfg(test)]
 mod conformance;
 pub mod features;

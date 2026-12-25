@@ -73,6 +73,8 @@ Reads use one narrow token. Project tools use a token for that project with only
 - Every control has a stable `.key()`, a role and a clear name.
 - When a pressed control goes away, say where keyboard focus goes: `App::focus` for the press itself, `follow` for a reply, `leave` for something that happened by itself. Never move it from someone who went elsewhere. Say a result aloud when nothing visible has focus.
 - Coming back to the same server goes on where the person was: the page, what they typed and what had focus. Keys and results are dropped, and a tool or terminal input that was on its way is named. Focus never moves into the message box by itself, because what's typed next would be sent to an agent.
+- Connecting to another server drops what was typed for this one, so ask first and say what would go. Disconnecting keeps it.
+- Menus of choices use `choices::Choices`, which draws each one in full with its detail. Rune's own list leaves the detail out. `sidebar::choice` tells projects with one name apart.
 - Buttons on notices use `ui::Aside`, so a click leaves the keyboard where it is. `App::after_notice` names the notice that ended and gives the keyboard back only from there, and lets go of it when that place is gone.
 - Nothing in an answer is cut off. Tables with more columns than fit are written out by `transcript/tables.rs`, one small table for each row, with every cell copied as it was written so it can't mean anything new.
 - Copy is short, plain and in sentence case. Say what happened and what to do next.

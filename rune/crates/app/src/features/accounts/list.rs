@@ -190,7 +190,7 @@ fn account(app: &App, k: &Kit, entry: &Entry) -> El {
                         .font(k.ty.ui_medium)
                         .color(k.c.text_base)
                         .w_full()
-                        .wrap(),
+                        .wrap_anywhere(),
                 )
                 .child(ui::note(k, &facts)),
         )

@@ -6,7 +6,7 @@ use super::{
     restore::{self, Restore},
     words,
 };
-use crate::ui::Marked as _;
+use crate::choices::Choices;
 use crate::{
     App,
     features::composer::access_name,
@@ -18,7 +18,7 @@ use lil_rune_core::{
     protocol::{Access, Patch, Review, Status, ThreadQuery, methods},
 };
 use rune::{El, Tx, col, row, text};
-use rune_kit::{Callout, ControlSize, Kit, Select, SelectAppearance, SelectOption, SelectState};
+use rune_kit::{Callout, ControlSize, Kit, SelectAppearance, SelectOption, SelectState};
 
 const PAGE: usize = 20;
 /// The menu entry that loads another page. Turn IDs never look like this.
@@ -389,13 +389,11 @@ fn picker(state: &Turns, k: &Kit, layer: &mut Vec<El>) -> El {
         options.push(SelectOption::new(EARLIER, "Earlier turns…"));
     }
     let current = state.turn().map(|turn| turn.id.as_str());
-    let select = Select::options("turn", options)
-        .marked(k)
+    let select = Choices::options("turn", options)
         .label("Turn")
         .appearance(SelectAppearance::Field)
         .control_size(ControlSize::Regular)
         .fill()
-        .max_height(320.0)
         .current(current)
         .open_state(&state.menu, |app: &mut App| {
             &mut app.features.changes.turns.menu
@@ -496,7 +494,7 @@ fn finished(app: &App, thread: &Thread, state: &Turns, saved: &Saved, k: &Kit) -
             .w_full()
             .px(12.0)
             .pb(6.0)
-            .wrap(),
+            .wrap_anywhere(),
     );
     let folded = state.folded.unwrap_or(state.brief);
     page = page.child(patch::summary(

@@ -2,7 +2,7 @@
 //! All of it is shared with the person's other apps and computers.
 
 use super::{Entry, agent_name, agents, change, effective, inspect, shortcuts};
-use crate::ui::Marked as _;
+use crate::choices::Choices;
 use crate::ui::Says as _;
 use crate::{App, app::Hint, ui};
 use lil_rune_core::protocol::{
@@ -11,8 +11,8 @@ use lil_rune_core::protocol::{
 };
 use rune::{El, TextEdit, Tx, col, row};
 use rune_kit::{
-    ButtonVariant, Callout, Kit, SegmentedControl, Select, SelectAppearance, SelectOption,
-    SelectState, TextInput,
+    ButtonVariant, Callout, Kit, SegmentedControl, SelectAppearance, SelectOption, SelectState,
+    TextInput,
 };
 
 const THEMES: [(&str, &str); 3] = [("system", "System"), ("light", "Light"), ("dark", "Dark")];
@@ -304,8 +304,7 @@ fn defaults(
         ui::field(
             k,
             "Agent",
-            Select::options("default-agent", agents)
-                .marked(k)
+            Choices::options("default-agent", agents)
                 .current(Some(agent.unwrap_or_default()))
                 .open_state(&state.general.agent, |app: &mut App| {
                     &mut app.features.accounts.general.agent
@@ -341,17 +340,21 @@ fn defaults(
         .any(|item| item.agent == agent && item.requires_account);
     if listed && (needs || !fitting.is_empty()) {
         let mut options = vec![SelectOption::new("", "No default")];
-        options.extend(
-            fitting
-                .iter()
-                .map(|entry| SelectOption::new(&entry.account_id, ui::visible(&entry.name))),
-        );
+        options.extend(fitting.iter().map(|entry| {
+            SelectOption::new(&entry.account_id, ui::visible(&entry.name)).detail(
+                match &entry.auth {
+                    lil_rune_core::model::Open::Known(auth) => super::billing(*auth),
+                    lil_rune_core::model::Open::Unknown(name) => {
+                        format!("Unknown ({})", ui::visible(name))
+                    }
+                },
+            )
+        }));
         card = card.child(
             ui::field(
                 k,
                 "Account",
-                Select::options("default-account", options)
-                    .marked(k)
+                Choices::options("default-account", options)
                     .current(Some(account.map_or("", |entry| entry.account_id.as_str())))
                     .open_state(&state.general.account, |app: &mut App| {
                         &mut app.features.accounts.general.account
@@ -494,8 +497,7 @@ fn model(
             options.push(SelectOption::new(current, current).detail("Not in this account’s list"));
         }
         body = body.child(
-            Select::options("default-model", options)
-                .marked(k)
+            Choices::options("default-model", options)
                 .current(Some(current.unwrap_or_default()))
                 .open_state(&state.general.model, |app: &mut App| {
                     &mut app.features.accounts.general.model

@@ -5,7 +5,8 @@
 //! is never drawn, and is dropped as soon as sign-in stops waiting.
 
 use super::{Entry, agent_name};
-use crate::ui::{Marked as _, Says as _};
+use crate::choices::Choices;
+use crate::ui::Says as _;
 use crate::{
     App, Route, Section,
     app::{EMPTY, Outcome, now_ms},
@@ -21,8 +22,7 @@ use lil_rune_core::{
 };
 use rune::{El, Tx, col, row, text};
 use rune_kit::{
-    Badge, BadgeVariant, ButtonVariant, Callout, Kit, Select, SelectAppearance, SelectOption,
-    SelectState,
+    Badge, BadgeVariant, ButtonVariant, Callout, Kit, SelectAppearance, SelectOption, SelectState,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -597,8 +597,7 @@ pub(super) fn view(app: &App, k: &Kit, layer: &mut Vec<El>) -> Option<El> {
             ui::field(
                 k,
                 "Computer",
-                Select::options("login-host", hosts)
-                    .marked(k)
+                Choices::options("login-host", hosts)
                     .current(device.map(|device| device.device_id.as_str()))
                     .placeholder("Choose a computer")
                     .open_state(&login.host_picker, |app: &mut App| {
@@ -618,8 +617,7 @@ pub(super) fn view(app: &App, k: &Kit, layer: &mut Vec<El>) -> Option<El> {
             ui::field(
                 k,
                 "Account",
-                Select::options("login-account", accounts)
-                    .marked(k)
+                Choices::options("login-account", accounts)
                     .current(account.map(|entry| entry.account_id.as_str()))
                     .placeholder("Choose an account")
                     .open_state(&login.account_picker, |app: &mut App| {
@@ -738,7 +736,7 @@ fn progress(app: &App, k: &Kit, session: &Session) -> El {
                     .grow(1.0)
                     .shrink()
                     .min_w(0.0)
-                    .wrap(),
+                    .wrap_anywhere(),
             ),
     );
     if let Some(failure) = &session.trouble {

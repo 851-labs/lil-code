@@ -1459,3 +1459,39 @@ fn a_lost_agent_keeps_focus() {
     ui.snap("agent-lost");
     assert!(!ui.focused().is_empty());
 }
+
+/// The same, with a real reply that was lost.
+#[test]
+fn a_lost_refresh_keeps_the_place_on_the_tasks_page() {
+    use crate::recovery::{Act, tapped};
+    let (mut ui, tap) = tapped(Server::start());
+    let project = ui.project("Website");
+    enable(&ui);
+    event_task(&ui, &project, "hello");
+    open_tasks(&mut ui);
+    ui.until_shown("button", "New task");
+    ui.rt().focus_by_role("button", "New task");
+    ui.settle();
+    tap.set("task.list", Act::LoseReply);
+    // As when an event says that tasks changed.
+    ui.act(|app| app.refresh(&crate::Hint::Everything));
+    ui.until("the failure", |app| {
+        app.features.work.tasks.failure.is_some()
+    });
+    ui.pause();
+    ui.snap("tasks-lost");
+    assert_eq!(ui.focused(), "New task");
+}
+
+#[test]
+fn projects_that_share_a_name_differ_in_the_task_form() {
+    let mut ui = Ui::start();
+    ui.twins();
+    enable(&ui);
+    open_tasks(&mut ui);
+    ui.press("button", "New task");
+    ui.press("combobox", "Project");
+    ui.pause();
+    ui.snap("task-projects");
+    ui.distinct();
+}

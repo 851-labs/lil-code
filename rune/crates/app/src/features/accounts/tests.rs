@@ -1448,6 +1448,8 @@ fn told_after(later: u64) -> (Value, String) {
     });
     ui.reconnect();
     ui.until("the end", |app| !app.features.accounts.login.going());
+    // The page shows it once its lists are read again.
+    ui.until_says("Sign-in: ");
     // The server still knows.
     assert_eq!(
         ui.call("remote.login.read", json!({"loginId": id}))["state"],
@@ -1624,4 +1626,31 @@ fn defaults_that_clash_are_heard() {
     let (alerts, status) = (named(&mut ui, "alert"), named(&mut ui, "status"));
     let all = format!("{alerts:?} {status:?}");
     assert!(all.contains("only the first works"), "{all}");
+}
+
+#[test]
+fn checking_models_in_a_new_conversation_keeps_the_keyboard() {
+    let (_homed, mut ui) = homed();
+    settings(&mut ui, Section::Accounts);
+    ui.until_shown("button", "Check Codex");
+    ui.press("button", "Check Codex");
+    ui.until("the check", |app| {
+        app.features.accounts.inspection("codex", None).is_some()
+    });
+    ui.press("button", "Add account");
+    ui.fill("Name", "Work");
+    ui.press("button", "Add");
+    ui.press("button", "Use this computer’s sign-in for Work");
+    ui.until_shown("button", "Disconnect Work");
+    ui.act(|app| app.go(Route::New));
+    choose(&mut ui, "Agent", "Codex");
+    ui.until_shown("button", "Check models");
+    let id = ui.app().shared.accounts[0].account_id.clone();
+    ui.space("button", "Check models");
+    ui.until("the models", |app| {
+        !app.features.accounts.models("codex", Some(&id)).is_empty()
+    });
+    ui.pause();
+    ui.snap("models");
+    ui.until_any_focus();
 }

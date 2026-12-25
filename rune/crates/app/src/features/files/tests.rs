@@ -1779,3 +1779,51 @@ fn another_server_asks_before_dropping_edits() {
     desk.until("the other server", |app| app.live);
     assert!(super::unsaved(desk.app()).is_empty());
 }
+
+/// The project gains its first folder while the keyboard is on a result.
+#[test]
+fn a_first_folder_keeps_the_place_in_the_results() {
+    let mut desk = Desk::with(Ui::start(), "sample", |root| {
+        let _ = fs::remove_dir_all(root.join("src"));
+        for n in 0..3 {
+            fs::write(root.join(format!("n{n}.txt")), "needle\n").unwrap();
+        }
+    });
+    desk.until_shown("treeitem", "n0.txt");
+    let known = desk.app().features.files.browse.known().len();
+    assert_eq!(known, 0, "there is a folder already");
+    desk.fill("Search in files", "needle");
+    desk.until("results", |app| app.features.files.search.found.is_some());
+    desk.rt().focus_by_role("tree", "Search results");
+    desk.settle();
+    let before = desk.focused();
+    assert!(!before.is_empty());
+    fs::create_dir(desk.root.join("first")).unwrap();
+    desk.wait(3000);
+    if desk.app().features.files.browse.known().is_empty() {
+        desk.act(|app| super::refresh(app, &crate::Hint::Everything));
+        desk.until("the folder", |app| {
+            !app.features.files.browse.known().is_empty()
+        });
+    }
+    assert!(!desk.app().features.files.browse.known().is_empty());
+    desk.pause();
+    assert_eq!(desk.focused(), before);
+}
+
+/// Pressing Continue after access ended.
+#[test]
+fn continuing_with_files_keeps_the_keyboard() {
+    let mut desk = Desk::new();
+    desk.act(|app| {
+        let failure = Failure::Rejected {
+            status: 401,
+            code: "unauthorized".into(),
+            message: "This token isn’t valid".into(),
+        };
+        assert!(super::halt(app, &failure));
+    });
+    desk.space("button", "Continue");
+    desk.wait(500);
+    desk.until_any_focus();
+}

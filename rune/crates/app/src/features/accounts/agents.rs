@@ -315,7 +315,7 @@ pub(super) fn result(app: &App, k: &Kit, agent: &str, account: Option<&Entry>) -
                     .grow(1.0)
                     .shrink()
                     .min_w(0.0)
-                    .wrap(),
+                    .wrap_anywhere(),
             )
             .key("outcome"),
     );

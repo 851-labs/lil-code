@@ -5,7 +5,8 @@ use super::{
     files::{File, Media, Progress},
     send,
 };
-use crate::ui::{Marked as _, Off as _, Says as _};
+use crate::choices::Choices;
+use crate::ui::{Off as _, Says as _};
 use crate::{
     App,
     features::connection::{self, Missing},
@@ -20,7 +21,7 @@ use lil_rune_core::{
 };
 use rune::{ClipboardContent, El, FileDialogOptions, Icon, Tx, col, icon, row, text};
 use rune_kit::{
-    Button, ButtonVariant, Callout, ControlSize, IconButton, IconButtonVariant, Kit, Select,
+    Button, ButtonVariant, Callout, ControlSize, IconButton, IconButtonVariant, Kit,
     SelectAppearance, SelectOption, SelectState, Spinner, TextArea, glyphs,
 };
 use std::rc::Rc;
@@ -142,13 +143,11 @@ pub fn pick(
     open: impl for<'a> Fn(&'a mut App) -> &'a mut SelectState + 'static,
     choose: impl Fn(&mut App, &str) + Clone + 'static,
 ) -> El {
-    let mut select = Select::options(pick.key, pick.options)
-        .marked(k)
+    let mut select = Choices::options(pick.key, pick.options)
         .current(pick.current)
         .label(pick.label)
         .placeholder(pick.placeholder)
         .disabled(!pick.enabled)
-        .max_height(320.0)
         .open_state(state, open)
         .on_choose(move |app: &mut App, id: &str, _: &mut Tx| {
             choose(app, id);
@@ -273,7 +272,7 @@ pub fn editor(app: &App, k: &Kit, it: Editor) -> El {
                 .px(12.0)
                 .pb(4.0)
                 .w_full()
-                .wrap()
+                .wrap_anywhere()
                 .key("composer-visible"),
         );
     }

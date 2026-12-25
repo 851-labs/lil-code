@@ -936,7 +936,7 @@ fn invitation(app: &App, shown: &Shown, k: &Kit) -> El {
                 .font(k.ty.small)
                 .color(k.c.text_muted)
                 .w_full()
-                .wrap(),
+                .wrap_anywhere(),
         )
         .children(waits(app, k))
 }

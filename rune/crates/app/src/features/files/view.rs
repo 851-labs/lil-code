@@ -8,13 +8,14 @@ use super::{
     place,
     search::{self, Hit},
 };
-use crate::ui::{Marked as _, Says as _};
+use crate::choices::Choices;
+use crate::ui::Says as _;
 use crate::{App, Section, ui};
 use lil_rune_core::Failure;
 use rune::{Align, Cx, El, Icon, KeyEvent, Tx, col, el, row, text};
 use rune_kit::{
-    ButtonVariant, Callout, CodeEditor, Divider, Kit, Select, SelectAppearance, SelectOption,
-    Spinner, TextInput, Tree, TreeItem, diff::DiffView, file_icon,
+    ButtonVariant, Callout, CodeEditor, Divider, Kit, SelectAppearance, SelectOption, Spinner,
+    TextInput, Tree, TreeItem, diff::DiffView, file_icon,
 };
 
 /// From this width the tree stays beside the file.
@@ -175,7 +176,7 @@ fn line(k: &Kit, words: &str) -> El {
         .color(k.c.text_muted)
         .max_w(340.0)
         .align(Align::Center)
-        .wrap()
+        .wrap_anywhere()
 }
 
 /// When a file takes the list's place, the way back is the first thing there.
@@ -269,7 +270,14 @@ fn halted(app: &App, k: &Kit, failure: &Failure) -> El {
         "Continue",
         ButtonVariant::Neutral,
         true,
-        |app, _| super::resume(app),
+        |app, _| {
+            let next = match &app.features.files.doc {
+                Some(_) => "files-close",
+                None => "files-search",
+            };
+            app.pass("files-resume", next);
+            super::resume(app);
+        },
     );
     col().w_full().padding(10.0).child(
         Callout::danger().wrap_anywhere()
@@ -377,13 +385,11 @@ fn results(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
                 .map(|path| SelectOption::new(*path, ui::visible(path))),
         );
         page = page.child(
-            row().w_full().px(10.0).child(
-                Select::options("files-within", options)
-                    .marked(k)
+            row().key("files-folder").w_full().px(10.0).child(
+                Choices::options("files-within", options)
                     .label("Look in")
                     .appearance(SelectAppearance::Field)
                     .fill()
-                    .max_height(320.0)
                     .current(Some(search.folder.as_deref().unwrap_or_default()))
                     .open_state(&search.menu, |app: &mut App| {
                         &mut app.features.files.search.menu
@@ -395,7 +401,13 @@ fn results(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
             ),
         );
     }
-    page.child(found(app, k).grow(1.0).shrink().min_h(0.0))
+    page.child(
+        found(app, k)
+            .key("files-found")
+            .grow(1.0)
+            .shrink()
+            .min_h(0.0),
+    )
 }
 
 fn found(app: &App, k: &Kit) -> El {
@@ -432,7 +444,7 @@ fn found(app: &App, k: &Kit) -> El {
                 .color(k.c.text_muted)
                 .shrink()
                 .min_w(0.0)
-                .wrap(),
+                .wrap_anywhere(),
         )
         .role("status");
     let query = found.query.clone();
@@ -631,7 +643,7 @@ fn footer(app: &App, doc: &Doc, writable: bool, k: &Kit) -> El {
             .font(k.ty.small)
             .color(k.c.text_muted)
             .w_full()
-            .wrap()
+            .wrap_anywhere()
     };
     // The editor shows text as it's drawn, which these can change.
     let theirs = doc.compare.as_ref().and_then(|compare| compare.hidden);

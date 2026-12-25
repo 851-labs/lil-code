@@ -1758,3 +1758,17 @@ fn stopping_a_server_that_is_gone_keeps_it_stopped() {
     let _again = live.then(|| Running::of(&mut ui));
     assert!(!live, "it started again: {service:?}");
 }
+
+/// A token's project can be told from another with its name.
+#[test]
+fn projects_that_share_a_name_differ_in_the_token_form() {
+    let mut ui = Ui::start();
+    ui.twins();
+    share(&mut ui);
+    settings(&mut ui, "Tokens");
+    press(&mut ui, "checkbox", "Read");
+    press(&mut ui, "combobox", "Project");
+    ui.pause();
+    ui.snap("token-projects");
+    ui.distinct();
+}

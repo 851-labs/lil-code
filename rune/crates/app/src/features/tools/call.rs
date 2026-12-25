@@ -9,7 +9,8 @@ use super::{
     schema::{self, Errors, Kind, Node, Values, join},
     text, visible,
 };
-use crate::ui::{Marked as _, Says as _};
+use crate::choices::Choices;
+use crate::ui::Says as _;
 use crate::{App, app::Confirm, ui};
 use lil_rune_core::{
     Failure,
@@ -21,8 +22,8 @@ use lil_rune_core::{
 };
 use rune::{El, TextEdit, Tx, col, row, text as words};
 use rune_kit::{
-    ButtonVariant, Callout, Checkbox, Kit, SegmentedControl, Select, SelectAppearance,
-    SelectOption, TextArea, TextAreaMetrics, TextInput,
+    ButtonVariant, Callout, Checkbox, Kit, SegmentedControl, SelectAppearance, SelectOption,
+    TextArea, TextAreaMetrics, TextInput,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -103,6 +104,11 @@ pub struct State {
 }
 
 impl State {
+    #[cfg(test)]
+    pub(super) fn run_mut(&mut self) -> &mut Option<Result<Reply, Failure>> {
+        &mut self.run.as_mut().unwrap().outcome
+    }
+
     /// Another project was picked. A running tool keeps running, so its
     /// result still has somewhere to go.
     pub fn leave(&mut self) {
@@ -502,7 +508,7 @@ fn mistake(k: &Kit, message: &str) -> El {
         .font(k.ty.ui)
         .color(k.c.danger.fg)
         .w_full()
-        .wrap()
+        .wrap_anywhere()
         .role("alert")
 }
 
@@ -783,8 +789,8 @@ impl Form<'_> {
         layer: &mut Vec<El>,
     ) -> El {
         let name = |value: &Value| match value {
-            Value::String(words) if !words.is_empty() => text::line(words, 80),
-            other => text::line(&other.to_string(), 80),
+            Value::String(words) if !words.is_empty() => text::line(words, 400),
+            other => text::line(&other.to_string(), 400),
         };
         let mut items = vec![];
         if !required {
@@ -795,9 +801,13 @@ impl Form<'_> {
         }
         let picked = self.draft.values.pick.get(path).map(ToString::to_string);
         let current = picked.as_deref().or((!required).then_some("unset"));
+        // The button has room for one line of it.
+        let long = (self.draft.values.pick.get(path))
+            .and_then(|index| options.get(*index))
+            .map(name)
+            .filter(|words| words.chars().count() > 30);
         let (toggled, chosen, spot) = (path.to_owned(), path.to_owned(), at.to_owned());
-        Select::options(text::key("mcp-in", path), items)
-            .marked(self.k)
+        let menu = Choices::options(text::key("mcp-in", path), items)
             .label(said.to_owned())
             .placeholder("Choose one")
             .appearance(SelectAppearance::Field)
@@ -822,7 +832,12 @@ impl Form<'_> {
                     };
                 }
             })
-            .build(self.k, layer)
+            .build(self.k, layer);
+        col()
+            .w_full()
+            .gap(4.0)
+            .child(menu)
+            .children(long.map(|words| ui::note(self.k, &words)))
     }
 
     fn list(&self, item: &Node, path: &str, at: &str, said: &str, layer: &mut Vec<El>) -> El {
@@ -1050,7 +1065,10 @@ fn unanswered(k: &Kit, failure: &Failure) -> El {
                 "Continue",
                 ButtonVariant::Neutral,
                 true,
-                |app, _| resume(app),
+                |app, _| {
+                    app.pass("mcp-continue", "mcp-run");
+                    resume(app);
+                },
             ))
         }))
         .build(k)

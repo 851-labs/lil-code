@@ -6,7 +6,7 @@ use super::{
     tasks_view::toggle,
     words,
 };
-use crate::ui::Marked as _;
+use crate::choices::Choices;
 use crate::{
     App, Section,
     app::now_ms,
@@ -17,7 +17,7 @@ use lil_rune_core::protocol::{Access, TaskTrigger, methods::TASK_CREATE};
 use rune::{Cx, El, Tx, col, row, text};
 use rune_kit::{
     ButtonVariant, DateTimeField, DateValue, HourCycle, Kit, RadioGroup, RadioItem,
-    SegmentedControl, Select, SelectAppearance, SelectOption, SelectState, TextArea, TextInput,
+    SegmentedControl, SelectAppearance, SelectOption, SelectState, TextArea, TextInput,
 };
 
 fn edit(app: &mut App) -> &mut Draft {
@@ -141,8 +141,7 @@ fn menu(
     (state, access): (&SelectState, fn(&mut App) -> &mut SelectState),
     choose: fn(&mut App, &str),
 ) -> El {
-    Select::options(key, options)
-        .marked(k)
+    Choices::options(key, options)
         .label(label)
         .placeholder(placeholder)
         .current(current)
@@ -169,7 +168,7 @@ fn where_it_runs(app: &App, k: &Kit, layer: &mut Vec<El>, problems: &Problems) -
     } else {
         let options = projects
             .iter()
-            .map(|p| SelectOption::new(p.project_id.clone(), visible(&p.name)))
+            .map(|project| sidebar::choice(app, project))
             .collect();
         ui::Field::new(
             "Project",
@@ -237,11 +236,10 @@ fn where_it_runs(app: &App, k: &Kit, layer: &mut Vec<El>, problems: &Problems) -
         if !required {
             options.push(SelectOption::new("", "No account"));
         }
-        options.extend(
-            accounts
-                .iter()
-                .map(|a| SelectOption::new(a.account_id.clone(), visible(&a.name))),
-        );
+        options.extend(accounts.iter().map(|a| {
+            SelectOption::new(a.account_id.clone(), visible(&a.name))
+                .detail(crate::features::accounts::billing(a.auth))
+        }));
         let current = draft
             .account
             .as_deref()
@@ -450,8 +448,7 @@ fn repeat(draft: &Draft, k: &Kit, layer: &mut Vec<El>, problems: &Problems) -> E
             .key(key.to_owned())
     };
     let units = UNITS.map(|(id, label, _)| SelectOption::new(id, label));
-    let unit = Select::options("task-unit", units)
-        .marked(k)
+    let unit = Choices::options("task-unit", units)
         .label("Unit")
         .current(Some(&draft.unit))
         .appearance(SelectAppearance::Field)
@@ -526,6 +523,6 @@ fn preview(k: &Kit, trigger: &TaskTrigger, h24: bool) -> El {
                 .font(k.ty.ui)
                 .color(k.c.text_base)
                 .w_full()
-                .wrap(),
+                .wrap_anywhere(),
         )
 }

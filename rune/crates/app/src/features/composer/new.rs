@@ -7,6 +7,7 @@ use super::{
     send::{self, Act, Plan},
 };
 use crate::features::connection::{self, Missing};
+use crate::features::sidebar;
 use crate::ui::Says as _;
 use crate::{
     App,
@@ -434,7 +435,7 @@ pub fn page(app: &App, k: &Kit, _: &mut Cx<App>, layer: &mut Vec<El>) -> El {
             .color(k.c.text_muted)
             .px(4.0)
             .w_full()
-            .wrap()
+            .wrap_anywhere()
             .key("composer-note")
             .role("status"),
     );
@@ -445,7 +446,10 @@ pub fn page(app: &App, k: &Kit, _: &mut Cx<App>, layer: &mut Vec<El>) -> El {
             "Load agents again",
             ButtonVariant::Neutral,
             true,
-            |app, _| app.refresh(&Hint::Everything),
+            |app, _| {
+                app.pass("composer-reload", "new-project-trigger");
+                app.refresh(&Hint::Everything);
+            },
         ));
     }
     body = body.child(top).child(setup(app, k, layer, draft, &choice));
@@ -487,14 +491,8 @@ fn setup(app: &App, k: &Kit, layer: &mut Vec<El>, draft: &Draft, choice: &Choice
     let start = &draft.start;
 
     let mut projects = vec![SelectOption::new(NOBODY, "No project")];
-    projects.extend(app.shared.projects.iter().map(|project| {
-        let detail = match project.path.as_deref().map(ui::visible) {
-            Some(path) if project.trusted => path,
-            Some(path) => format!("{path} · Not trusted"),
-            None => "No folder on this device".into(),
-        };
-        SelectOption::new(&project.project_id, ui::visible(&project.name)).detail(detail)
-    }));
+    let all = app.shared.projects.iter();
+    projects.extend(all.map(|project| sidebar::choice(app, project)));
     let project = Pick {
         key: "new-project",
         label: "Project",
@@ -604,7 +602,7 @@ fn setup(app: &App, k: &Kit, layer: &mut Vec<El>, draft: &Draft, choice: &Choice
         .filter(|account| Some(&account.agent) == choice.agent.as_ref())
         .map(|account| {
             SelectOption::new(&account.account_id, ui::visible(&account.name))
-                .detail(billing(account))
+                .detail(accounts::billing(account.auth))
         })
         .collect();
     let account = (choice.needs_account || !accounts.is_empty()).then(|| {
@@ -675,7 +673,11 @@ fn setup(app: &App, k: &Kit, layer: &mut Vec<El>, draft: &Draft, choice: &Choice
                 if busy { "Checking…" } else { "Check models" },
                 ButtonVariant::Ghost,
                 ready,
-                move |app, _| accounts::inspect(app, &agent, id.as_deref(), false),
+                move |app, _| {
+                    // The models take the button's place.
+                    app.pass("new-check-models", "new-models-trigger");
+                    accounts::inspect(app, &agent, id.as_deref(), false);
+                },
             )))
             .children(words.map(|words| ui::note(k, words).role("status")))
     } else {
@@ -769,16 +771,6 @@ fn setup(app: &App, k: &Kit, layer: &mut Vec<El>, draft: &Draft, choice: &Choice
         .child(pair("new-where", ui::field(k, "Project", project), host))
         .children(rest)
         .children(setup)
-}
-
-fn billing(account: &Account) -> String {
-    use lil_rune_core::protocol::AccountAuth;
-    match account.auth {
-        AccountAuth::Subscription => "Subscription",
-        AccountAuth::ApiKey => "API key, billed separately",
-        AccountAuth::None => "No sign-in",
-    }
-    .into()
 }
 
 fn access(app: &App, k: &Kit, layer: &mut Vec<El>, draft: &Draft, choice: &Choice) -> El {

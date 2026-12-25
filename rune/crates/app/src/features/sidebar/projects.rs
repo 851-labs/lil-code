@@ -20,7 +20,8 @@ use lil_rune_core::{
 };
 use rune::{El, FileDialogOptions, Key, KeyEvent, TextEdit, Tx, col, row, text};
 use rune_kit::{
-    Badge, BadgeVariant, ButtonVariant, Callout, Kit, RadioGroup, RadioItem, TextInput,
+    Badge, BadgeVariant, ButtonVariant, Callout, Kit, RadioGroup, RadioItem, SelectOption,
+    TextInput,
 };
 use std::path::Path;
 
@@ -785,6 +786,36 @@ fn trouble(k: &Kit, failure: &Failure) -> El {
         .key("failure")
 }
 
+/// A project to choose in a menu. Copies of a repository often share a name, so
+/// those say which folder they're in.
+pub fn choice(app: &App, project: &ProjectView) -> SelectOption {
+    let name = one_line(&project.name);
+    let path = project.path.as_deref();
+    let twins: Vec<_> = (app.shared.projects.iter())
+        .filter(|other| other.project_id != project.project_id && one_line(&other.name) == name)
+        .map(|other| other.path.as_deref().unwrap_or_default())
+        .collect();
+    let label = match path {
+        _ if twins.is_empty() => name,
+        Some(path) => format!("{name} · {}", one_line(tail(path, &twins))),
+        None => format!("{name} · no folder here"),
+    };
+    let detail = match path.map(one_line) {
+        Some(path) if project.trusted => path,
+        Some(path) => format!("{path} · Not trusted"),
+        None => "No folder on this device".into(),
+    };
+    SelectOption::new(&project.project_id, label).detail(detail)
+}
+
+/// The shortest end of a path that none of the others has.
+fn tail<'a>(path: &'a str, others: &[&str]) -> &'a str {
+    let ends = path.rmatch_indices('/').map(|(at, _)| at);
+    ends.map(|at| &path[at..])
+        .find(|end| !others.iter().any(|other| other.ends_with(end)))
+        .map_or(path, |end| &end[1..])
+}
+
 /// What to call a project where only its name is heard. Folders often share one.
 fn called(app: &App, project: &ProjectView) -> String {
     let name = visible(&project.name);
@@ -1058,7 +1089,7 @@ fn form(app: &App, k: &Kit, project: Option<&ProjectView>) -> El {
                 .color(k.c.text_muted)
                 .shrink()
                 .min_w(0.0)
-                .wrap(),
+                .wrap_anywhere(),
         );
     }
     form.child(actions.key("actions"))

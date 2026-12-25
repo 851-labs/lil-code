@@ -576,7 +576,7 @@ pub(super) fn diff(
             .px(12.0)
             .py(8.0)
             .w_full()
-            .wrap()
+            .wrap_anywhere()
             .role("note")
     })
     .annotation(move |app: &App, mark: &Annotation| {
@@ -821,6 +821,7 @@ fn whole(k: &Kit, files: &Files, get_mut: fn(&mut App) -> &mut Files) -> Option<
                     ButtonVariant::Neutral,
                     true,
                     move |app, _| {
+                        app.pass("whole-more", "whole-lines");
                         if let Some(whole) = &mut get_mut(app).whole {
                             whole.shown += PAGE;
                         }

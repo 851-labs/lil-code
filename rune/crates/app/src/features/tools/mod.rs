@@ -13,14 +13,15 @@ mod schema;
 mod tests;
 mod text;
 
-use crate::ui::{Marked as _, Says as _};
+use crate::choices::Choices;
+use crate::ui::Says as _;
 use crate::{App, Hint, Route, Section, features::sidebar, ui};
 use lil_rune_core::{
     Failure,
     protocol::{ProjectView, methods::Method},
 };
 use rune::{Cx, El, col};
-use rune_kit::{ButtonVariant, Callout, Kit, Select, SelectAppearance, SelectOption, SelectState};
+use rune_kit::{ButtonVariant, Callout, Kit, SelectAppearance, SelectState};
 
 /// Every method this feature owns, each reachable from its views.
 pub const METHODS: &[&str] = &[
@@ -201,16 +202,9 @@ pub fn section(app: &App, k: &Kit, _cx: &mut Cx<App>, layer: &mut Vec<El>) -> El
 
 fn picker(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let state = &app.features.tools;
-    let options = app.shared.projects.iter().map(|project| {
-        let detail = match (&project.path, project.trusted) {
-            (None, _) => "No folder here",
-            (_, false) => "Not trusted",
-            _ => "",
-        };
-        SelectOption::new(project.project_id.clone(), text::line(&project.name, 60)).detail(detail)
-    });
-    let select = Select::options("tools-project", options)
-        .marked(k)
+    let projects = app.shared.projects.iter();
+    let options = projects.map(|project| sidebar::choice(app, project));
+    let select = Choices::options("tools-project", options)
         .label("Project")
         .placeholder("Choose a project")
         .appearance(SelectAppearance::Field)

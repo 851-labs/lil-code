@@ -422,6 +422,20 @@ impl Ui {
         }
     }
 
+    /// Wait until something has keyboard focus, and say what. It's handed over
+    /// a moment after the pressed control went away.
+    #[track_caller]
+    pub fn until_any_focus(&mut self) -> String {
+        let start = Instant::now();
+        while self.focused().is_empty() {
+            let late = start.elapsed() > Duration::from_secs(10);
+            assert!(!late, "nothing has focus");
+            std::thread::sleep(Duration::from_millis(10));
+            self.settle();
+        }
+        self.focused()
+    }
+
     /// Press a key once.
     pub fn key(&mut self, key: rune::Key) {
         let event = || rune::KeyEvent {
@@ -593,6 +607,48 @@ impl Ui {
     pub fn leads(&mut self, name: &str, to: &str) {
         self.space("button", name);
         self.until_focused(to);
+    }
+
+    /// Two projects that share a name, as a checkout and its copy often do.
+    pub fn twins(&self) {
+        for folder in ["client", "archive"] {
+            let path = self.server.repository(folder);
+            let input = serde_json::json!({"requestId": lil_rune_core::fresh_id(), "path": path,
+                "name": "api", "trusted": true});
+            self.call("project.register", input);
+        }
+    }
+
+    /// Expect every choice in the open menu to read differently from its name
+    /// alone, and to say more in its description.
+    #[track_caller]
+    pub fn distinct(&mut self) {
+        fn walk(node: &Value, names: &mut Vec<String>) {
+            if node["role"]
+                .as_str()
+                .is_some_and(|role| role.contains("option"))
+            {
+                names.extend(node["name"].as_str().map(str::to_owned));
+            }
+            for child in node["children"].as_array().into_iter().flatten() {
+                walk(child, names);
+            }
+        }
+        let mut names = vec![];
+        walk(&serde_json::from_str(&self.tree()).unwrap(), &mut names);
+        let update = self.rt().accessibility_tree();
+        let about = |name: &String| {
+            let mut nodes = update.nodes.iter();
+            let node =
+                nodes.find(|(_, node)| node.label() == Some(name) && node.description().is_some());
+            node.and_then(|(_, node)| node.description())
+                .unwrap_or_default()
+                .to_owned()
+        };
+        let all: Vec<_> = names.iter().map(|name| (name, about(name))).collect();
+        let unlike: std::collections::HashSet<_> = names.iter().collect();
+        assert!(all.len() > 1 && unlike.len() == all.len(), "{all:?}");
+        assert!(all.iter().any(|(_, about)| !about.is_empty()), "{all:?}");
     }
 
     /// Expect a screen reader to hear this.

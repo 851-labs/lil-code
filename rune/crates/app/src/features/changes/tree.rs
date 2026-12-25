@@ -8,7 +8,8 @@ use super::{
     review::{self, Review},
     typed, words, writes,
 };
-use crate::ui::{Marked as _, Says as _};
+use crate::choices::Choices;
+use crate::ui::Says as _;
 use crate::{App, app::Confirm, ui};
 use lil_rune_core::{
     Failure, Gate, fresh_id,
@@ -19,8 +20,8 @@ use lil_rune_core::{
 };
 use rune::{El, TextEdit, Tx, col, row, text};
 use rune_kit::{
-    ButtonVariant, Callout, ControlSize, Divider, Kit, ScrollBar, Select, SelectAppearance,
-    SelectOption, SelectState, TextInput,
+    ButtonVariant, Callout, ControlSize, Divider, Kit, ScrollBar, SelectAppearance, SelectOption,
+    SelectState, TextInput,
 };
 
 /// The server takes at most this many paths and bytes at once.
@@ -610,7 +611,7 @@ pub(super) fn view(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
                 .px(12.0)
                 .pt(8.0)
                 .w_full()
-                .wrap(),
+                .wrap_anywhere(),
         );
     }
     lists = lists.child(
@@ -620,7 +621,7 @@ pub(super) fn view(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
             .px(12.0)
             .pt(8.0)
             .w_full()
-            .wrap(),
+            .wrap_anywhere(),
     );
     page = page.child(
         lists
@@ -702,13 +703,11 @@ fn branch_bar(app: &App, state: &Tree, status: &GitStatus, k: &Kit, layer: &mut 
         (None, Some(head)) => format!("Detached at {head}"),
         (None, None) => "No branch".into(),
     };
-    let choose = Select::options("branch", options)
-        .marked(k)
+    let choose = Choices::options("branch", options)
         .label("Branch")
         .appearance(SelectAppearance::Field)
         .control_size(ControlSize::Regular)
         .fill()
-        .max_height(320.0)
         .current(status.branch.as_deref())
         .current_label(Some(shown))
         // On while a choice is being made, so it keeps the keyboard focus.

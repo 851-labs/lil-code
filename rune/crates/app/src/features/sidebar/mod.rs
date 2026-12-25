@@ -15,6 +15,7 @@ use actions::{Edit, Mark, Subject};
 pub use column::listed;
 use lil_rune_core::Failure;
 use order::{Group, Row};
+pub use projects::choice;
 use rune::{Cx, El, TextEdit, col, row};
 use rune_kit::{ButtonVariant, Kit};
 use std::collections::HashSet;

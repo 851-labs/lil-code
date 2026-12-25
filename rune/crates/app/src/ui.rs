@@ -6,7 +6,7 @@ use rune::{Color, El, Icon, Key, KeyEvent, ScrollSpec, Tx, col, el, row, text};
 use rune_kit::headless::{FieldGroup, TextField};
 use rune_kit::{
     Button, ButtonSkin, ButtonVariant, Callout, ControlSize, IconButton, IconButtonVariant, Kit,
-    ScrollBar, Select, Spinner,
+    ScrollBar, Spinner,
 };
 use std::hash::{DefaultHasher, Hash, Hasher};
 
@@ -292,18 +292,6 @@ pub fn mark(k: &Kit) -> El {
         .focus_fill(k.c.border_focus)
 }
 
-/// The same for the rows of a select.
-pub trait Marked {
-    fn marked(self, k: &Kit) -> Self;
-}
-
-impl Marked for Select {
-    fn marked(self, k: &Kit) -> Self {
-        let k = k.clone();
-        self.option_leading(move |_| Some(mark(&k)))
-    }
-}
-
 /// Says that a block goes on below what it shows.
 pub fn more(k: &Kit) -> El {
     text("This is long. Scroll to read all of it.")
@@ -312,7 +300,7 @@ pub fn more(k: &Kit) -> El {
         .color(k.c.warning.fg)
         .role("note")
         .w_full()
-        .wrap()
+        .wrap_anywhere()
 }
 
 /// A centered message for a view with nothing in it.
@@ -334,7 +322,7 @@ pub fn empty(k: &Kit, title: &str, detail: &str) -> El {
                 .font(k.ty.ui)
                 .color(k.c.text_muted)
                 .max_w(360.0)
-                .wrap()
+                .wrap_anywhere()
                 .align(rune::Align::Center),
         )
 }
@@ -635,7 +623,7 @@ impl Field {
                     .w_full()
                     .font(k.ty.small)
                     .color(k.c.text_muted)
-                    .wrap()
+                    .wrap_anywhere()
                     .a11y_hidden()
             }))
             .children(error.map(|words| {
@@ -645,7 +633,7 @@ impl Field {
                         .w_full()
                         .font(k.ty.small_medium)
                         .color(k.c.danger.fg)
-                        .wrap(),
+                        .wrap_anywhere(),
                 )
             }))
     }

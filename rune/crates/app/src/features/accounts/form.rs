@@ -5,7 +5,7 @@
 //! written to disk, and may stay in freed memory until something reuses it.
 
 use super::{Entry, agent_name, method_name, methods_for, settled};
-use crate::ui::Marked as _;
+use crate::choices::Choices;
 use crate::{App, app::Outcome, ui};
 use lil_rune_core::{
     Failure, fresh_id,
@@ -14,7 +14,7 @@ use lil_rune_core::{
 };
 use rune::{El, SecretInput, TextEdit, Tx, col, row};
 use rune_kit::{
-    ButtonVariant, Checkbox, Dialog, Kit, SegmentedControl, Select, SelectAppearance, SelectOption,
+    ButtonVariant, Checkbox, Dialog, Kit, SegmentedControl, SelectAppearance, SelectOption,
     SelectState, TextInput,
 };
 
@@ -410,8 +410,7 @@ fn agent_picker(app: &App, k: &Kit, form: &Form, layer: &mut Vec<El>) -> El {
     ui::field(
         k,
         "Agent",
-        Select::options("account-agent", options)
-            .marked(k)
+        Choices::options("account-agent", options)
             .current(Some(&form.agent))
             .open_state(&form.picker, |app: &mut App| {
                 &mut app.features.accounts.form.picker
@@ -492,7 +491,7 @@ fn key_fields(k: &Kit, form: &Form) -> El {
         .child(
             Checkbox::new(form.billing)
                 .label(charge)
-                .wrap()
+                .wrap_anywhere()
                 .aria_disabled(form.sending)
                 .on_toggle(|app: &mut App| {
                     let form = &mut app.features.accounts.form;
@@ -506,7 +505,7 @@ fn key_fields(k: &Kit, form: &Form) -> El {
                 .label(format!(
                     "Share this key with all my paired computers, now and later, so {agent} works there too."
                 ))
-                .wrap()
+                .wrap_anywhere()
                 .aria_disabled(form.sending)
                 .on_toggle(|app: &mut App| {
                     let form = &mut app.features.accounts.form;

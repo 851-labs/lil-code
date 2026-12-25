@@ -140,7 +140,7 @@ pub fn heading(app: &App, chat: &Chat, k: &Kit) -> Option<El> {
                 .color(k.c.text_muted)
                 .shrink()
                 .min_w(0.0)
-                .wrap(),
+                .wrap_anywhere(),
         );
         if let Some((label, id)) = link {
             line = line.child(quiet(
@@ -263,7 +263,7 @@ pub fn bar(app: &App, chat: &Chat, k: &Kit) -> Option<El> {
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .wrap(),
+                .wrap_anywhere(),
         );
     let stoppable = matches!(
         thread.status,

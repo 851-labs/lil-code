@@ -137,7 +137,7 @@ pub(super) fn message(k: &Kit, title: &str, detail: &str, action: El) -> El {
                 .font(k.ty.ui)
                 .color(k.c.text_muted)
                 .max_w(360.0)
-                .wrap(),
+                .wrap_anywhere(),
         )
         .child(action)
 }

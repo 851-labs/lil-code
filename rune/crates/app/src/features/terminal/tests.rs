@@ -1481,7 +1481,13 @@ fn a_changed_project_keeps_its_terminals_closed_until_the_person_continues() {
     });
     pair.ui.snap("terminal-access-ended");
     if pair.ui.shows("button", "Continue") {
-        pair.ui.press("button", "Continue");
+        pair.ui.space("button", "Continue");
+        pair.ui.pause();
+        let at = pair.ui.until_any_focus();
+        assert!(
+            at.ends_with("terminal") || at.ends_with("terminals"),
+            "{at}"
+        );
     }
     assert_eq!(attempts(&mut pair.ui, "terminal.open"), before);
     // What shells may do is asked again, and then a new one works.
@@ -1986,6 +1992,11 @@ fn a_shorter_panel_scrolls_through_every_line() {
     expect(&mut ui, "seq 1 200", "200");
     ui.server.stop();
     ui.until("the drop", |app| !app.live && app.stream_failure.is_some());
+    // Its notice would change how long a page is.
+    ui.until("the shell's own trouble", |app| {
+        let (_, session) = app.features.terminal.current().unwrap();
+        session.failure.is_some()
+    });
     ui.resize(1240.0, 560.0);
     ui.pause();
     let screen = format!("term-screen-{}", id(&mut ui));
@@ -2000,14 +2011,16 @@ fn a_shorter_panel_scrolls_through_every_line() {
         ..NONE
     };
     let newest = numbers(&mut ui);
+    let height = ui.app().features.terminal.size.unwrap().rows;
     assert_eq!(newest.last(), Some(&200));
     for step in [Key::PageUp, Key::PageDown] {
         let mut seen = std::collections::BTreeSet::from_iter(numbers(&mut ui));
         for _ in 0..16 {
             key(&mut ui, step.clone(), shift);
             seen.extend(numbers(&mut ui));
-            // A notice may just have changed the panel's height.
             ui.pause();
+            let now = ui.app().features.terminal.size.unwrap().rows;
+            assert_eq!(now, height, "the panel's height changed");
             let all = ui.rt().elements();
             let find = |key: &str| all.iter().find(|e| e.key.as_deref() == Some(key));
             let area = find("term-area").unwrap().rect;
@@ -2472,4 +2485,61 @@ fn dragging_the_thumb() {
         .selected();
     assert!(selected.is_none(), "it selected text");
     assert!(after > before + 20, "{before} {after}");
+}
+
+fn on_session(ui: &mut Ui, change: impl FnOnce(&mut super::session::Session)) {
+    ui.act(|app| {
+        let state = &mut app.features.terminal;
+        let id = state.selected.clone().unwrap();
+        change(state.sessions.get_mut(&id).unwrap());
+    });
+}
+
+#[test]
+fn troubles_leave_room_for_the_shell_and_each_button() {
+    let (mut ui, folder, proxy, _net) = lossy();
+    let _ = folder;
+    ui.resize(760.0, 480.0);
+    ui.act(|app| {
+        app.inspector = PaneState::new(320.0).range(320.0, 900.0);
+    });
+    ui.pause();
+    write(&mut ui, "echo hello");
+    until(&mut ui, "the command", |app| {
+        text(app).contains("echo hello")
+    });
+    proxy.lose_replies(true);
+    key(&mut ui, Key::Enter, NONE);
+    until(&mut ui, "the lost reply", held);
+    proxy.lose_replies(false);
+    ui.pause();
+    ui.snap("term-held");
+    on_session(&mut ui, |session| session.gap = Some(Gap::Skipped));
+    ui.pause();
+    ui.snap("term-held-gap");
+    for name in ["Retry same input", "Continue without it", "Hide this note"] {
+        ui.rt().focus_by_role("button", name);
+        ui.settle();
+        ui.pause();
+        let part = ui.in_sight();
+        assert!(part > 0.9, "{name} shows {part}");
+    }
+}
+
+/// The question names the project without hidden characters.
+#[test]
+fn consent_spells_out_the_project() {
+    let mut ui = Ui::start();
+    let long = format!("safe\u{202E}{}", "name-without-spaces-".repeat(5));
+    let project = ui.project("sample");
+    beside(&mut ui, Some(&project));
+    ui.until("the project", |app| !app.shared.projects.is_empty());
+    ui.act(|app| app.shared.projects[0].name = long.clone());
+    ui.resize(760.0, 480.0);
+    ui.pause();
+    ui.snap("term-consent");
+    assert!(
+        !ui.tree().contains('\u{202E}'),
+        "the name is written as it is"
+    );
 }

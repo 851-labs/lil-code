@@ -341,7 +341,7 @@ fn server(app: &App, k: &Kit) -> El {
                     .font(k.ty.small)
                     .color(k.c.text_muted)
                     .w_full()
-                    .wrap(),
+                    .wrap_anywhere(),
             ),
     );
     if picked.is_some() {

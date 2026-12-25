@@ -114,7 +114,7 @@ fn body(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
     }
     // With no output left to read, go straight back to the question.
     if !state.consent.contains_key(&id) || (state.shells.is_empty() && super::ended(state)) {
-        return consent(app, k, &project.name);
+        return consent(app, k, &ui::visible(&project.name));
     }
     if !state.loaded {
         return match &state.failure {
@@ -189,7 +189,7 @@ fn centered(k: &Kit, words: &str, strong: bool) -> El {
         })
         .w_full()
         .align(Align::Center)
-        .wrap()
+        .wrap_anywhere()
 }
 
 fn trouble(k: &Kit, failure: El, key: &'static str, action: &str) -> El {
@@ -228,7 +228,7 @@ fn consent(app: &App, k: &Kit, name: &str) -> El {
                     .grow(1.0)
                     .shrink()
                     .min_w(0.0)
-                    .wrap(),
+                    .wrap_anywhere(),
             )
     };
     let mut card = ui::card(k)
@@ -412,7 +412,10 @@ fn terminals(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
                                 "Continue",
                                 ButtonVariant::Neutral,
                                 true,
-                                |app, _| super::resume(app),
+                                |app, _| {
+                                    app.pass("term-resume", "term-consent");
+                                    super::resume(app);
+                                },
                             ))
                         }))
                 }),
@@ -539,14 +542,20 @@ fn alerts(app: &App, k: &Kit, id: &str, session: &Session) -> Option<El> {
                 "term-reread",
                 "Continue",
                 ButtonVariant::Neutral,
-                |app, _| super::resume(app),
+                |app, _| {
+                    app.pass("term-reread", "term-consent");
+                    super::resume(app);
+                },
             )));
         } else if !failure.is("not_found") {
             box_ = box_.child(row().key("term-reread-row").child(act(
                 "term-reread",
                 "Reload output",
                 ButtonVariant::Neutral,
-                session::reload,
+                |app, id| {
+                    app.pass("term-reread", format!("term-screen-{id}"));
+                    session::reload(app, id);
+                },
             )));
         }
         list.push(box_);

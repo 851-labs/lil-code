@@ -479,7 +479,7 @@ fn list(app: &App, k: &Kit, thread: &Thread, view: &View, tall: bool) -> El {
             .font(k.ty.small)
             .color(k.c.text_base)
             .w_full()
-            .wrap()
+            .wrap_anywhere()
             .key("queue-paused")
             .role("status"),
         );
@@ -630,7 +630,7 @@ fn line(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, count: usize) -> 
                 .font(k.ty.small)
                 .color(k.c.text_muted)
                 .w_full()
-                .wrap(),
+                .wrap_anywhere(),
         );
     }
     let shift = |to: usize| {
@@ -1088,7 +1088,7 @@ fn progress(k: &Kit, words: &str) -> El {
         .font(k.ty.small)
         .color(k.c.text_muted)
         .w_full()
-        .wrap()
+        .wrap_anywhere()
         .role("status")
 }
 

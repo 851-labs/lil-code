@@ -6,7 +6,9 @@ use super::{
     saved::Client,
     server,
 };
-use crate::ui::{Marked as _, Off as _, Says as _};
+use crate::choices::Choices;
+use crate::features::sidebar;
+use crate::ui::{Off as _, Says as _};
 use crate::{
     App,
     app::{Confirm, Outcome, Unresolved, now_ms},
@@ -21,8 +23,8 @@ use lil_rune_core::{
 };
 use rune::{El, SecretInput, TextEdit, col, row, text};
 use rune_kit::{
-    ButtonVariant, Callout, Checkbox, DescriptionList, Dialog, Kit, Select, SelectAppearance,
-    SelectOption, SelectState, TextInput,
+    ButtonVariant, Callout, Checkbox, DescriptionList, Dialog, Kit, SelectAppearance, SelectOption,
+    SelectState, TextInput,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -479,7 +481,7 @@ fn issue_card(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
                 .child(
                     Checkbox::new(state.host_shell)
                         .label("Let this client run any command as me")
-                        .wrap()
+                        .wrap_anywhere()
                         .on_toggle(|app: &mut App| {
                             let state = tokens(app);
                             state.host_shell = !state.host_shell;
@@ -493,21 +495,17 @@ fn issue_card(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     }
 
     let mut projects = vec![SelectOption::new("", "Every project")];
-    projects.extend(app.shared.projects.iter().map(|project| {
-        let option = SelectOption::new(project.project_id.clone(), ui::visible(&project.name));
-        if project.trusted {
-            option
-        } else {
-            option.detail("Not trusted")
-        }
-    }));
+    let all = app.shared.projects.iter();
+    projects.extend(all.map(|project| sidebar::choice(app, project)));
     let mut accounts = vec![SelectOption::new("", "Every account")];
     accounts.extend(app.shared.accounts.iter().map(|account| {
-        SelectOption::new(account.account_id.clone(), ui::visible(&account.name))
-            .detail(ui::visible(&account.agent))
+        SelectOption::new(account.account_id.clone(), ui::visible(&account.name)).detail(format!(
+            "{} · {}",
+            ui::visible(&account.agent),
+            crate::features::accounts::billing(account.auth)
+        ))
     }));
-    let project = Select::options("token-project", projects)
-        .marked(k)
+    let project = Choices::options("token-project", projects)
         .label("Project")
         .appearance(SelectAppearance::Field)
         .fill()
@@ -519,8 +517,7 @@ fn issue_card(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
             tokens(app).project = (!id.is_empty()).then(|| id.to_owned());
         })
         .build(k, layer);
-    let account = Select::options("token-account", accounts)
-        .marked(k)
+    let account = Choices::options("token-account", accounts)
         .label("Account")
         .appearance(SelectAppearance::Field)
         .fill()
