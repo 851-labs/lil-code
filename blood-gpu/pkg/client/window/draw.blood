@@ -137,10 +137,10 @@ priv fn Window.conversation(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<
     if fresh {
         let font = ui.Font.sized(29.0, ui.FACE_SEMIBOLD)
         let words = "What should we work on?"
-        let wide = std.f32.ceil(v.measure_text(words, font)) + 4.0
+        let wide = std.f32.ceil(v.measure_text(words, font))
         // The question stays where the composer goes, and fades in there.
         let y = (a.h - a.tall) / 2.0 + 17.0
-        put(mut v, "heading", ui.Rect.new((a.main - wide) / 2.0, y - 69.5, wide, 36.0), ui.Style { opacity: a.fade }) { mut v => v.text_box("t", words, .Fill, .Fill, v.style(ui.Style { color: .Some(p.label), font })) }
+        put(mut v, "heading", ui.Rect.new((a.main - wide) / 2.0, y - 71.0, wide + 4.0, 36.0), ui.Style { opacity: a.fade }) { mut v => v.text_box("t", words, .Fill, .Fill, v.style(ui.Style { color: .Some(p.label), font })) }
         put(mut v, "context", ui.Rect.new(a.x, a.y + a.tall + 7.0, a.column, client.composer.BAR), ui.Style {}) { mut v =>
             v.scope("live", |move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut v => s.composer.draw_context(app, p, a.column, mut v) }
         }

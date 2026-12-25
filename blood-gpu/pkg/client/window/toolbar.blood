@@ -33,11 +33,13 @@ fn Window.backdrop(s: Window, p: kit.Palette, w: f32, above: f32, mut v: ui.View
 }
 const HINT: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.22, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.35, bounce: 0.0 } }
 
+priv fn grey(tone: u8, a: f32) -> ui.Color { ui.Color.srgb(tone, tone, tone, a) }
+
 /// One of the three gray buttons of a window that isn't one of the Mac's, 14 points wide. Like the Mac's
 /// own when they are off, it is a light veil, so that it shows on artwork too.
 pub fn light(p: kit.Palette) -> ui.Style {
-    let (veil, rim) = if p.dark { (ui.Color.srgb(191u8, 191u8, 191u8, 0.23), ui.Color.srgb(255u8, 255u8, 255u8, 0.24)) } else { (ui.Color.srgb(232u8, 232u8, 232u8, 0.32), ui.Color.srgb(97u8, 97u8, 97u8, 0.34)) }
-    ui.Style { corners: .Circle, bg: .Some(veil), border_w: 0.5, border: .Some(rim), blocks_input: false }
+    let veil = if p.dark { ui.Gradient { from: grey(255u8, 0.185), to: grey(255u8, 0.14), vertical: true } } else { ui.Gradient { from: grey(218u8, 0.39), to: grey(225u8, 0.32), vertical: true } }
+    ui.Style { corners: .Circle, gradient: .Some(veil), border_w: 0.5, border: .Some(if p.dark { grey(255u8, 0.24) } else { grey(97u8, 0.34) }), blocks_input: false }
 }
 
 fn Window.toolbar(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
