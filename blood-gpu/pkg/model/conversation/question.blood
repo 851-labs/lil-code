@@ -31,15 +31,11 @@ pub fn Question.accepts(q: Question, answers: Vec<str>) -> bool {
     true
 }
 
-pub fn sample_question() -> Question {
-    Question { id: "sample", fields: [
-        QuestionField { header: "Summary", text: "Which format should I use?", options: [QuestionOption { label: "Brief", description: "Only what changed" }, QuestionOption { label: "Detailed", description: "Every file and the reason for its change" }], allows_text: true }
+test "an answer is an offered label, or own words where they are allowed" {
+    let q = Question { id: "q", fields: [
+        QuestionField { text: "Which format?", options: [QuestionOption { label: "Brief" }, QuestionOption { label: "Detailed" }], allows_text: true }
         QuestionField { text: "Who is it for?", allows_text: true }
     ] }
-}
-
-test "an answer is an offered label, or own words where they are allowed" {
-    let q = sample_question()
     assert q.accepts(["Brief", "Everyone"]) && q.accepts(["Something short", "Everyone"])
     assert !q.accepts(["Brief"]) && !q.accepts(["Brief", " \n"])
     let strict = QuestionField { allows_text: false, ..q.fields[0].clone() }

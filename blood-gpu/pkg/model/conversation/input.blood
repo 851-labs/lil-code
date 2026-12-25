@@ -1,0 +1,23 @@
+/// What a message is sent with, and what it may ask for.
+namespace model
+
+@derive(Eq) pub struct Input {
+    pub text: str = ""
+    pub worktree: bool = false
+    pub base: str = "HEAD"
+    pub access: Access = Access.None
+}
+
+pub fn Draft.input(d: Draft) -> Input {
+    Input { text: d.text.clone(), worktree: d.location == Location.Worktree, base: d.branch.clone(), access: d.access }
+}
+
+/// What the workspace lets this window ask for.
+@derive(Copy) pub struct Grant { pub project: bool = false, pub approvals: bool = false }
+
+pub fn Input.is_allowed(input: Input, is_reply: bool, grant: Grant) -> bool {
+    // An existing thread keeps its worktree when access is removed.
+    (grant.project || (input.access == Access.None && !input.worktree))
+        && (input.access != Access.Ask || grant.approvals)
+        && (is_reply || !input.worktree || input.access != Access.None)
+}

@@ -1,15 +1,6 @@
 /// The sidebar's list: how conversations are grouped and what each row says.
 namespace model
 
-@derive(Copy, Eq) pub enum SidebarGrouping { None, Project, Host }
-pub fn SidebarGrouping.all() -> Vec<SidebarGrouping> { [.None, .Project, .Host] }
-pub fn SidebarGrouping.name(g: SidebarGrouping) -> str {
-    match g { .None => "None", .Project => "Project", .Host => "Host" }
-}
-pub fn SidebarGrouping.heading(g: SidebarGrouping) -> str {
-    match g { .None => "Threads", .Project => "Projects", .Host => "Hosts" }
-}
-
 @derive(Copy, Eq) pub enum SidebarProperty { Host, Timestamp, Status, Project, Branch, Worktree }
 pub fn SidebarProperty.all() -> Vec<SidebarProperty> { [.Host, .Timestamp, .Status, .Project, .Branch, .Worktree] }
 pub fn SidebarProperty.name(p: SidebarProperty) -> str {

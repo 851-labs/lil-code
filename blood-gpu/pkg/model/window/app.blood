@@ -31,6 +31,8 @@ pub struct App {
     pub accounts: Vec<Account> = []
     pub projects: Vec<str> = []
     pub project: str = ""
+    /// A workspace sends the branches of its project in `state`.
+    priv project_branches: Vec<ProjectBranches> = []
     /// The open conversation, or empty for a new one.
     pub selected: str = ""
     /// Whether the conversations come from a workspace. `state` is its last snapshot.
@@ -55,7 +57,8 @@ pub struct App {
     priv navigation: u64 = 0
 }
 
-@derive(Eq) pub struct WindowNotice { pub text: str, pub action: Option<Recovery> = .None }
+/// A project of a window without a workspace.
+pub struct ProjectBranches { pub project: str, pub branches: Vec<str> }
 
 /// What a person or the window asks for. Buttons, shortcuts and the
 /// simulation all come through the same checks.
@@ -125,9 +128,10 @@ pub enum Effect {
     Save { window: SavedWindow, flush: bool }
 }
 
-/// A window on the simulated client.
-pub fn App.sample(move client: MockClient) -> App {
-    App { project: client.projects[0].clone(), projects: client.projects.clone(), accounts: client.accounts.clone(), threads: client.history.clone() }
+/// A window that keeps its conversations to itself.
+pub fn App.alone(move threads: Vec<Conversation>, move accounts: Vec<Account>, move projects: Vec<ProjectBranches>) -> App {
+    let names = [p.project.clone() for p in projects]
+    App { project: names[0].clone(), projects: names, project_branches: projects, accounts, threads }
 }
 
 pub fn App.index(app: App, id: str) -> Option<u64> { app.threads.find_index { t => t.id == id } }
@@ -148,7 +152,11 @@ pub fn App.project_label(app: App) -> str {
 }
 pub fn App.has_project(app: App) -> bool { if app.connected { !app.state.project_id.is_empty() } else { app.project != NO_PROJECT } }
 pub const NO_PROJECT: str = "No Project"
-pub fn App.branches(app: App) -> Vec<str> { if app.connected { app.state.branches.clone() } else { sample_branches(app.project) } }
+pub fn App.branches(app: App) -> Vec<str> { if app.connected { app.state.branches.clone() } else { app.sample_branches() } }
+priv fn App.sample_branches(app: App) -> Vec<str> {
+    let found = app.project_branches.find_index({ p => p.project == app.project })
+    if found is .Some(i) { app.project_branches[i].branches.clone() } else { [] }
+}
 
 /// A page that can be read but not answered.
 pub fn App.browsing(app: App) -> bool { if app.connected { app.state.browsing } else { app.current() is .Some(c) && c.archived } }
@@ -202,10 +210,14 @@ pub fn App.is_running(app: App, thread: str, run: u64) -> bool { app.runs.get_vi
 pub fn App.permits(app: App, draft: Draft) -> bool { draft.input().is_allowed(!app.selected.is_empty(), app.grant()) }
 fn App.grant(app: App) -> Grant { Grant { project: app.has_project(), approvals: !app.connected || app.state.can_request_approval } }
 
-pub fn Draft.input(d: Draft) -> Input {
-    Input { text: d.text.clone(), worktree: d.location == Location.Worktree, base: d.branch.clone(), access: d.access }
-}
+/// Whether the open draft can have files. They belong to a project, and only a sample keeps them so far.
+pub fn App.takes_files(app: App) -> bool { !app.connected && !app.browsing() && app.has_project() }
 
+/// Whether an unsent message still needs what is at `source`.
+pub fn App.holds(app: App, source: str) -> bool {
+    app.fresh.holds(source) || app.threads.any({ t => t.draft.holds(source) })
+        || app.inactive.values().any({ d => d.holds(source) })
+}
 /// A number no other thing in this window has.
 fn App.next(mut app: App) -> u64 {
     app.made += 1

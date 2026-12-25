@@ -16,14 +16,6 @@ namespace model
     pub needs_connection: bool = false
 }
 
-/// What a message is sent with.
-@derive(Eq) pub struct Input {
-    pub text: str = ""
-    pub worktree: bool = false
-    pub base: str = "HEAD"
-    pub access: Access = Access.None
-}
-
 pub enum RowStatus {
     Idle
     Working
@@ -61,6 +53,8 @@ pub struct ConversationRow {
 
 /// What a notice offers to do.
 @derive(Copy, Eq) pub enum Recovery { Reconnect, Refresh, Retry, Setup, SignIn, CancelSignIn, ReopenDraft }
+
+@derive(Eq) pub struct WindowNotice { pub text: str, pub action: Option<Recovery> = .None }
 
 pub struct ConnectedState {
     pub project: str = ""

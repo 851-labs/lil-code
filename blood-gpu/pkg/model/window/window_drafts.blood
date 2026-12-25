@@ -31,16 +31,6 @@ pub fn WindowDrafts.lasting(move value: SavedWindow, move session: str) -> Windo
     WindowDrafts { value: move value, persistent: true, session: move session }
 }
 
-/// What the workspace lets this window ask for.
-@derive(Copy) pub struct Grant { pub project: bool = false, pub approvals: bool = false }
-
-pub fn Input.is_allowed(input: Input, is_reply: bool, grant: Grant) -> bool {
-    // An existing thread keeps its worktree when access is removed.
-    (grant.project || (input.access == Access.None && !input.worktree))
-        && (input.access != Access.Ask || grant.approvals)
-        && (is_reply || !input.worktree || input.access != Access.None)
-}
-
 pub fn WindowDrafts.select(mut d: WindowDrafts, id: str) {
     if d.value.selected == id { return }
     d.value = d.value.for_recovery()

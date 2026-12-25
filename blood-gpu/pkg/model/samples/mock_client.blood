@@ -2,6 +2,12 @@
 /// each one, so that a view can play it on a timer and a test can run it at once.
 namespace model
 
+/// A window on the simulated client.
+pub fn App.sample(client: MockClient) -> App {
+    let projects = [ProjectBranches { project: p.clone(), branches: sample_branches(p) } for p in client.projects]
+    App.alone(client.history.clone(), client.accounts.clone(), projects)
+}
+
 pub struct Step { pub delay: u64 = 0, pub event: Event }
 
 pub struct MockClient {
@@ -16,7 +22,7 @@ priv fn sample_accounts() -> Vec<Account> { [
     Account { id: "studio", name: "Studio", provider: .Tool(.Codex), models: ["Standard", "Fast"], connected: [.Mini] }
 ] }
 
-pub fn sample_branches(project: str) -> Vec<str> {
+priv fn sample_branches(project: str) -> Vec<str> {
     let branches: Vec<str> = ["main", "release", "fix/keyboard-focus"]
     if project == "miso" {
         branches.append_move([
@@ -101,4 +107,11 @@ priv fn Script.look_around(mut s: Script, project: str, codex: bool) {
         id: "tests"
         work: .Call(ToolCall { kind: .Read("Tests/ExampleTests.swift"), detail: "The sample suite includes two smoke tests." })
     })
+}
+
+pub fn sample_question() -> Question {
+    Question { id: "sample", fields: [
+        QuestionField { header: "Summary", text: "Which format should I use?", options: [QuestionOption { label: "Brief", description: "Only what changed" }, QuestionOption { label: "Detailed", description: "Every file and the reason for its change" }], allows_text: true }
+        QuestionField { text: "Who is it for?", allows_text: true }
+    ] }
 }

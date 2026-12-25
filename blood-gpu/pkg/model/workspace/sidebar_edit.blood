@@ -17,6 +17,15 @@ namespace model
 
 @derive(Eq) pub enum Destination { Ungrouped, Pinned, Section(str) }
 
+@derive(Eq) pub struct ThreadSection { pub id: str, pub name: str }
+
+/// The section name that would be kept, or nothing if it's no good or taken.
+pub fn valid_section_name(raw: str, among: Vec<ThreadSection>, except: str) -> Option<str> {
+    let .Some(name) = cleaned(raw, 120) else { return .None }
+    let taken = among.find_index { s => s.id != except && s.name.lower() == name.lower() }
+    if taken is .Some(_) { .None } else { .Some(move name) }
+}
+
 /// Points an edit at the ID the server gave a new section.
 pub fn SidebarEdit.resolving(edit: SidebarEdit, temporary: str, id: str) -> SidebarEdit {
     match edit {

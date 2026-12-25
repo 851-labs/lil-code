@@ -16,7 +16,7 @@ Each package uses only those below it.
 | `pkg/appkit` | nothing. It holds AppKit's own colors and fonts up to the tests. |
 | `pkg/ui` | `abi` |
 
-A folder groups files, and a namespace can span folders. Inside a package, a folder should use only the folders below it too: in Miso UI that is `window`, `page`, `sections`, `parts`; in Pixelbook `gallery`, `catalog`, `examples`, `benchmarks`, `stress`, `story`.
+A folder groups files, and a namespace can span folders. Inside a package, a folder should use only the folders below it too: in Miso UI that is `window`, `page`, `sections`, `parts`; in the model `samples`, `window`, `workspace`, `server`, `conversation`, `accounts`, `words`; in Pixelbook `gallery`, `catalog`, `examples`, `benchmarks`, `stress`, `story`.
 
 ## A part of the screen
 

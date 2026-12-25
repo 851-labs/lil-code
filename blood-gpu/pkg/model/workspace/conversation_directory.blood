@@ -2,24 +2,16 @@
 /// still needs the conversation's own authorization to act on it.
 namespace model
 
-@derive(Eq) pub struct DirectoryEntry {
-    pub id: str
-    pub owner_id: str
-    pub host: str
-    pub project_id: str = ""
-    pub project: str
-    pub account_id: str = ""
-    pub provider: Provider
-    pub can_resume: bool = true
-    pub title: str
-    pub archived: bool = false
-    pub updated_at: u64 = 0
-    pub working: bool = false
-    pub waiting: bool = false
-    pub worktree: bool = false
-}
-
 @derive(Eq) pub struct DirectorySection { pub id: str, pub name: str, pub members: Vec<str> = [] }
+
+@derive(Copy, Eq) pub enum SidebarGrouping { None, Project, Host }
+pub fn SidebarGrouping.all() -> Vec<SidebarGrouping> { [.None, .Project, .Host] }
+pub fn SidebarGrouping.name(g: SidebarGrouping) -> str {
+    match g { .None => "None", .Project => "Project", .Host => "Host" }
+}
+pub fn SidebarGrouping.heading(g: SidebarGrouping) -> str {
+    match g { .None => "Threads", .Project => "Projects", .Host => "Hosts" }
+}
 
 pub struct ConversationDirectory {
     pub device_id: str

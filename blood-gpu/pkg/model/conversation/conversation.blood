@@ -66,6 +66,24 @@ pub fn Entry.starts_turn(e: Entry) -> bool { e.block is .Prompt(_) || e.turn is 
 pub fn Phase.needs_person(p: Phase) -> bool { p is .Waiting(_) || p is .Asking(_) }
 pub fn Phase.can_send(p: Phase) -> bool { p is .Idle || p is .Failed(_) }
 
+/// The server's summary of a conversation, for the list of all of them.
+@derive(Eq) pub struct DirectoryEntry {
+    pub id: str
+    pub owner_id: str
+    pub host: str
+    pub project_id: str = ""
+    pub project: str
+    pub account_id: str = ""
+    pub provider: Provider
+    pub can_resume: bool = true
+    pub title: str
+    pub archived: bool = false
+    pub updated_at: u64 = 0
+    pub working: bool = false
+    pub waiting: bool = false
+    pub worktree: bool = false
+}
+
 pub struct Conversation {
     pub id: str
     pub project: str
