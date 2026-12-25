@@ -59,6 +59,11 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     v.scope("transcript", |move m: client.transcript.Msg| -> Msg { .View(move m) }) { mut v => s.view.draw(p, mut v, area.w, area.h) }
 }
 
+/// The tooltips, over the whole window.
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.scope("transcript", |move m: client.transcript.Msg| -> Msg { .View(move m) }) { mut v => s.view.draw_tips(p, mut v) }
+}
+
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     match move m {
         .View(m) => {
