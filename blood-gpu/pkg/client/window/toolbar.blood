@@ -47,8 +47,7 @@ fn Window.toolbar(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
             kit.ToolbarAction { symbol: "square.and.pencil", name: names[1].clone() }
         ]
         kit.toolbar_group(mut v, "group", "Thread actions", both, kit.ToolbarGroup { id: s.glass + 2, w: kit.ACTIONS_WIDTH }, p) { i => if i == 0 { .Commands } else { .New } }
-        let on = v.scope_id().child("group").child("on")
-        for i in 0..2u64 { kit.tip_for(mut v, on.child("action-$i").child("face").child("touch"), s.tips, names[i]) { move m => .Tip(move m) } }
+        kit.group_tips(mut v, "group", s.tips, names) { move m => .Tip(move m) }
     }
     // A new conversation has no changes to show.
     if !s.is_fresh() { s.round("inspector", s.glass + 3, "Toggle inspector  ⇧⌘D", "sidebar.right", a.w - 48.0, y, p, .Toggle(.Info), mut v) }
@@ -56,7 +55,7 @@ fn Window.toolbar(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
 priv fn Window.round(s: Window, key: str, id: u32, name: str, symbol: str, x: f32, y: f32, p: kit.Palette, move msg: Msg, mut v: ui.View<Msg>) {
     kit.place(mut v, key, ui.Rect.new(x, y, kit.TOOLBAR_CONTROL, kit.TOOLBAR_CONTROL)) { mut v =>
         kit.toolbar_button(mut v, "button", name, symbol, id, kit.Use {}, p, move msg)
-        kit.tip_for(mut v, v.scope_id().child("button").child("on").child("touch"), s.tips, name) { move m => .Tip(move m) }
+        kit.tip(mut v, "button", s.tips, name) { move m => .Tip(move m) }
     }
 }
 

@@ -45,7 +45,7 @@ pub fn welcome<Msg>(mut v: ui.View<Msg>, key: str, w: Welcome, size: ui.Size, p:
 }
 
 /// "Get Started" in the `welcome` called `key` in the container `parent`, for `cmds.focus`.
-pub fn welcome_start(parent: ui.Id, key: str) -> ui.Id { parent.child(key).child("start place").child("start").child("touch") }
+pub fn welcome_start(parent: ui.Id, key: str) -> ui.Id { kit.touch_id(parent.child(key).child("start place").child("start")) }
 
 priv fn centered<Msg>(mut v: ui.View<Msg>, key: str, words: str, w: f32, y: f32, font: ui.Font, color: ui.Color) {
     kit.place_at(mut v, "$key place", 0.0, y) { mut v =>

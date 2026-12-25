@@ -96,7 +96,7 @@ pub fn combo_button<Msg>(mut v: ui.View<Msg>, key: str, s: ComboBox, menu: Combo
     let face = face_of(menu, b)
     let w = combo_width(mut v, menu, b)
     let me = anchor(v, key)
-    let id = me.child("touch")
+    let id = touch_id(me)
     let u = b.use
     let f = feel(mut v, id, u, p)
     let toggle = PopMsg.Toggle(me)
@@ -144,7 +144,7 @@ pub fn combo_menu<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, s: ComboBox, me
     let id = popper_id(v, key)
     let on = id.child("menu")
     let list = kit.scroll.content(on.child("list place").child("list"))
-    let pop = Popper { at: o.at, glass: o.glass, radius: MENU_RADIUS, shadow: o.shadow, top: o.top, focus: on.child("head").child("field") }
+    let pop = Popper { at: o.at, glass: o.glass, radius: MENU_RADIUS, shadow: o.shadow, top: o.top, focus: field_id(on.child("head")) }
     let a = pop_at(mut v, s.pop, pop) { room => combo_fit(size, room) }
     let g = pop_open(mut v, key, s.pop, a, pop, p)
     if a.at is .Some(r) { combo_contents(mut v, s.list, menu, look, r.w, r.h, p, send) }

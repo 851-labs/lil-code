@@ -8,7 +8,7 @@ const FLIP: f32 = 4.0
 /// which counts when it is let go. The thumb is a lens while it is held.
 pub fn switch<Msg>(mut v: ui.View<Msg>, key: str, label: str, on: bool, size: Size, u: Use, p: Palette, send: |bool| -> Msg) {
     let (w, h, kw): (f32, f32, f32) = match size { .Mini => (36.0, 16.0, 20.5), .Small => (44.0, 20.0, 26.0), .Regular => (54.0, 24.0, 32.0), _ => (64.0, 28.0, 38.0) }
-    let id = v.scope_id().child(key).child("touch")
+    let id = touch_id(v.scope_id().child(key))
     let f = feel(mut v, id, u, p)
     v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { corners: .Capsule, focus_for: id }) }) { mut v =>
         let turned = if v.dragged(id, FLIP) != 0.0 { switch_side(mut v, id, w) ?? on } else { on }
@@ -75,7 +75,7 @@ fn mark_ink(f: Feel, u: Use, p: Palette) -> ui.Color {
 pub fn checkbox<Msg>(mut v: ui.View<Msg>, key: str, label: str, state: Check, u: Use, p: Palette, move msg: Msg) {
     let font = ui.Font.sized(BODY, ui.FACE_REGULAR)
     let w = if label == "" { BOX } else { LABEL_AT + std.f32.ceil(v.measure_text(label, font)) }
-    let id = v.scope_id().child(key).child("touch")
+    let id = touch_id(v.scope_id().child(key))
     let f = feel(mut v, id, u, p)
     v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(BOX) }) { mut v =>
         let filled = v.spring("filled", flag(!(state is .Off)), ui.motion.SNAP)
@@ -117,7 +117,7 @@ pub fn radio<Msg>(mut v: ui.View<Msg>, key: str, label: str, on: bool, u: Use, p
 fn radio_in<Msg>(mut v: ui.View<Msg>, key: str, label: str, on: bool, u: Use, group: Option<(ui.Id, bool)>, p: Palette, move msg: Msg) {
     let font = ui.Font.sized(BODY, ui.FACE_REGULAR)
     let w = radio_width(mut v, label)
-    let id = v.scope_id().child(key).child("touch")
+    let id = touch_id(v.scope_id().child(key))
     let f = feel(mut v, id, u, p)
     let (ring, tapped) = match group {
         .Some((who, true)) => (who, u.enabled && v.is_pressed(who))
@@ -152,7 +152,7 @@ pub fn radios<Msg>(mut v: ui.View<Msg>, key: str, label: str, labels: [str], sel
     if n == 0 { return }
     let w: f32 = 0.0
     for name in labels { w = std.num.max<f32>(w, radio_width(mut v, name)) }
-    let id = v.scope_id().child(key).child("touch")
+    let id = touch_id(v.scope_id().child(key))
     let now = std.num.min<u64>(selected, n - 1)
     v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(n.to_f32() * (BOX + RADIO_GAP) - RADIO_GAP) }) { mut v =>
         touch(mut v, label, u, send(now))

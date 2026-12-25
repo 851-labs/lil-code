@@ -5,7 +5,7 @@ priv fn words(mut v: ui.View<Msg>, key: str, text: str, x: f32, y: f32, w: f32, 
     pixelbook.label(mut v, key, text, x + pixelbook.LABEL_PAD, y, w - pixelbook.LABEL_PAD * 2.0, ui.Font.sized(size, face), color)
 }
 priv fn push(mut v: ui.View<Msg>, s: Page, key: str, title: str, x: f32, y: f32, w: f32, on: bool, p: kit.Palette, tip: str, move msg: Msg, role: kit.Role = .Plain) {
-    let id = v.scope_id().child(key).child("at").child("button").child("touch")
+    let id = kit.touch_id(v.scope_id().child(key).child("at").child("button"))
     pixelbook.put(mut v, key, ui.Rect.new(x, y, w, 28.0), ui.Style {}) { mut v => kit.button(mut v, "button", title, kit.Button { role, size: .Large, w, use: kit.Use { enabled: on } }, p, move msg) }
     if tip != "" { kit.tip_for(mut v, id, s.tips, tip) { move m => .Tip(move m) } }
 }

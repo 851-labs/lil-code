@@ -19,12 +19,7 @@ priv fn Setup.push(s: Setup, key: str, title: str, at: Push, p: kit.Palette, mov
 /// Words that show in full when the pointer rests on them.
 priv fn Setup.hint(s: Setup, key: str, text: str, r: ui.Rect, mut v: ui.View<SetupMsg>) {
     kit.place(mut v, key, r) { mut v =>
-        v.button_box("touch", "", .Fill, .Fill, v.style(ui.Style { bg: .Some(ui.Color.clear()) }), .Nothing)
-        v.skip_tab()
-        v.keep_focus()
-        v.decorative()
-        let id = v.scope_id().child("touch")
-        kit.tip_for(mut v, id, s.tips, text) { move m => .Tip(move m) }
+        kit.tip_area(mut v, s.tips, text, .Nothing) { move m => .Tip(move m) }
     }
 }
 

@@ -63,13 +63,13 @@ pub fn segments_with<Msg>(mut v: ui.View<Msg>, key: str, label: str, labels: [st
     let round = if s.size.is_round() || s.on_glass { h / 2.0 } else { SEGMENT_RADIUS }
     let u = s.use
     let id = v.scope_id().child(key)
-    let f = feel(mut v, id.child("touch"), u, p)
+    let f = feel(mut v, touch_id(id), u, p)
     let ids: Vec<ui.Id> = []
     let live: Vec<bool> = []
     for i in 0..n { ids.push(id.child("segment-${i}").child("face").child("choose")); live.push(u.enabled) }
     let stop = track_stop(mut v, ids, live, .Some(at_ix))
     v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
-        let grip = if s.on_glass { Option<Grip>.None } else { thumb_grip(mut v, id.child("touch"), rects, at_ix, u) }
+        let grip = if s.on_glass { Option<Grip>.None } else { thumb_grip(mut v, touch_id(id), rects, at_ix, u) }
         let under = if grip is .Some(g) { g.at } else { at_ix }
         let to = rects[under]
         let left = v.spring("left", to.x, LEFT_EDGE)

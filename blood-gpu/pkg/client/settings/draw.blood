@@ -72,8 +72,7 @@ priv fn Settings.toolbar(s: Settings, p: kit.Palette, w: f32, mut v: ui.View<Msg
     kit.place(mut v, "history", ui.Rect.new(SIDE + 8.0, (BAR - kit.TOOLBAR_CONTROL) / 2.0, kit.HISTORY_WIDTH, kit.TOOLBAR_CONTROL)) { mut v =>
         let names: [str; 2] = [kit.tip_text("Back", "⌘["), kit.tip_text("Forward", "⌘]")]
         kit.toolbar_history(mut v, "group", "Settings history", kit.History { id: s.glass + 1, back: names[0].clone(), forward: names[1].clone(), can_back: s.can_go(-1), can_forward: s.can_go(1) }, p) { by => .Go(by) }
-        let on = v.scope_id().child("group").child("on")
-        for i in 0..2u64 { kit.tip_for(mut v, on.child("action-$i").child("face").child("touch"), s.tips, names[i]) { move m => .Tip(move m) } }
+        kit.group_tips(mut v, "group", s.tips, names) { move m => .Tip(move m) }
     }
     let x = SIDE + 8.0 + kit.HISTORY_WIDTH + 10.0
     kit.place_label(mut v, "title", s.section().name(), ui.Rect.new(x, (BAR - 18.0) / 2.0 - 0.5, w - x - 20.0, 18.0), ui.Font.sized(15.0, ui.FACE_SEMIBOLD), p.label)

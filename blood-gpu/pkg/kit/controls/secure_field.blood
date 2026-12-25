@@ -118,7 +118,7 @@ fn secret_key(s: Secret, key: ui.KeyIn, mods: ui.Mods) -> ui.Reply<SecretMsg> {
 
 /// `label` is what VoiceOver calls it. Send its messages to `Secret.on`.
 pub fn secure_field(mut v: ui.View<SecretMsg>, key: str, label: str, s: Secret, o: Field, p: Palette) {
-    let id = v.scope_id().child(key).child("field")
+    let id = field_id(v.scope_id().child(key))
     let f = feel(mut v, id, o.use, p)
     let n = s.count()
     let room = o.w - FIELD_TEXT.left - FIELD_TEXT.right

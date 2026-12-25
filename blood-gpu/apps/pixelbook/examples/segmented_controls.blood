@@ -107,7 +107,7 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
             kit.segmented(mut v, "control", l.name, l.items, l.chosen, l.look, p) { i => .Pick(k, i) }
             if !(l.look.choosing is .One) {
                 let control = v.scope_id().child("control")
-                for i in 0..l.items.len() { kit.tip_for(mut v, control.child("segment-$i").child("face").child("touch"), s.tips, l.items[i].name) { move m => .Tip(move m) } }
+                for i in 0..l.items.len() { kit.tip_for(mut v, kit.segment_id(control, i), s.tips, l.items[i].name) { move m => .Tip(move m) } }
             }
         }
         y += row + GAP

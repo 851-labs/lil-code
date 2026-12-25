@@ -59,7 +59,7 @@ pub fn close<M>(s: State, move o: Open, p: kit.Palette, area: ui.Size, mut v: ui
     let x = if leading { 12.0 } else { area.w - 48.0 }
     pixelbook.put(mut v, "toggle", ui.Rect.new(x, (kit.TOOLBAR_HEIGHT - kit.TOOLBAR_CONTROL) / 2.0, kit.TOOLBAR_CONTROL, kit.TOOLBAR_CONTROL), ui.Style { overlay: true }) { mut v =>
         kit.toolbar_button(mut v, "button", s.name(), if leading { "sidebar.left" } else { "sidebar.right" }, s.native, kit.Use {}, p, send(.Toggle))
-        kit.tip_for(mut v, v.scope_id().child("button").child("on").child("touch"), s.tips, s.name()) { move m => send(.Tip(move m)) }
+        kit.tip(mut v, "button", s.tips, s.name()) { move m => send(.Tip(move m)) }
     }
 }
 

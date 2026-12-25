@@ -107,7 +107,7 @@ pub fn segmented<Msg>(mut v: ui.View<Msg>, key: str, label: str, items: [Segment
     let id = v.scope_id().child(key)
     let ids: Vec<ui.Id> = []
     let live: Vec<bool> = []
-    for i in 0..n { ids.push(id.child("segment-${i}").child("face").child("touch")); live.push(s.use.enabled && items[i].enabled) }
+    for i in 0..n { ids.push(segment_id(id, i)); live.push(s.use.enabled && items[i].enabled) }
     let slides = !(s.choosing is .Momentary)
     let feels = track(mut v, ids, live, slides, s.use, p)
     let stop = track_stop(mut v, ids, live, if chosen.len() > 0 { .Some(chosen[0]) } else { .None })

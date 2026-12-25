@@ -38,7 +38,7 @@ pub fn toolbar_group<Msg>(mut v: ui.View<Msg>, key: str, label: str, actions: [T
     let live: Vec<bool> = []
     for i in 0..n {
         xs.push(i.to_f32() * each)
-        ids.push(id.child("on").child("action-${i}").child("face").child("touch"))
+        ids.push(action_id(id, i))
         live.push(g.use.enabled && actions[i].enabled)
     }
     let feels = track(mut v, ids, live, false, g.use, p)

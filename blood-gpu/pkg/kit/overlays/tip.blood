@@ -60,10 +60,10 @@ pub fn Tips.on<Msg>(mut s: Tips, move m: TipMsg, mut c: ui.Cmds<Msg>, send: |mov
     }
 }
 
-/// Gives the control just declared as `key` a tip.
+/// Gives the control just declared as `key` a tip, whatever kind it is.
 pub fn tip<Msg>(mut v: ui.View<Msg>, key: str, s: Tips, text: str, send: |move TipMsg| -> Msg) {
-    let id = v.scope_id().child(key).child("touch")
-    tip_for(mut v, id, s, text, send)
+    let id = v.scope_id().child(key)
+    tip_around(mut v, id, s, text, send)
 }
 
 /// Gives any control a tip, by the id that takes its clicks. One that is off has a tip as well.
@@ -71,13 +71,41 @@ pub fn tip_for<Msg>(mut v: ui.View<Msg>, id: ui.Id, s: Tips, text: str, send: |m
     let over = v.is_hovered(id) || v.is_hovered(id.child(REST))
     tip_while(mut v, over, id, s, text, send)
 }
+
 /// The same for something with parts of its own, such as a field with a button in it.
-pub fn tip_around<Msg>(mut v: ui.View<Msg>, id: ui.Id, s: Tips, text: str, send: |move TipMsg| -> Msg) { let over = v.hover_within(id); tip_while(mut v, over, id, s, text, send) }
+pub fn tip_around<Msg>(mut v: ui.View<Msg>, id: ui.Id, s: Tips, text: str, send: |move TipMsg| -> Msg) {
+    let over = v.hover_within(id)
+    tip_while(mut v, over, id, s, text, send)
+}
+
+/// Tips for the actions of the `toolbar_group` or `toolbar_history` just declared as `key`.
+pub fn group_tips<Msg>(mut v: ui.View<Msg>, key: str, s: Tips, texts: [str], send: |move TipMsg| -> Msg) {
+    let group = v.scope_id().child(key)
+    for i in 0..texts.len() {
+        let id = action_id(group, i)
+        let over = v.is_hovered(id) || v.is_hovered(id.child(REST))
+        tip_while(mut v, over, id, s, texts[i], send)
+    }
+}
+
+/// Fills the open box with nothing but a tip: the rest of words that don't fit. `none` is a message that
+/// does nothing, for a click.
+pub fn tip_area<Msg>(mut v: ui.View<Msg>, s: Tips, text: str, move none: Msg, send: |move TipMsg| -> Msg) {
+    v.button_box("touch", "", .Fill, .Fill, v.style(ui.Style { bg: .Some(ui.Color.clear()) }), move none)
+    v.skip_tab()
+    v.keep_focus()
+    v.decorative()
+    let id = touch_id(v.scope_id())
+    tip_for(mut v, id, s, text, send)
+}
 
 fn tip_while<Msg>(mut v: ui.View<Msg>, over: bool, id: ui.Id, s: Tips, text: str, send: |move TipMsg| -> Msg) {
     if over && (s.over != id || s.text != text) { v.tell(send(.Enter { id, text: text.clone() })) }
     if !over && s.over == id { v.tell(send(.Leave(id))) }
-    if over && s.over == id && !s.hushed && v.is_held(id) { v.tell(send(.Hush(id))) }
+    if !over || s.over != id || s.hushed { return }
+    // What is held may be a part of it.
+    let under = v.hovered()
+    if v.is_held(under) { v.tell(send(.Hush(id))) }
 }
 
 /// Where a tip of `size` goes for a pointer at (`x`, `y`): under it, or over it at the bottom of the

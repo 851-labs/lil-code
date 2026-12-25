@@ -108,12 +108,7 @@ priv fn Access.request(a: Access, asked: model.Approval, p: kit.Palette, w: f32,
     kit.place_label(mut v, "proposal", a.proposal(asked), ui.Rect.new(15.0, 127.0, w - 220.0, 20.0), ui.Font.sized(kit.BODY, ui.FACE_MEDIUM), p.label)
     // The folder shows when the pointer rests on the request.
     kit.place(mut v, "folder", ui.Rect.new(15.0, 127.0, w - 220.0, 20.0)) { mut v =>
-        v.button_box("touch", "", .Fill, .Fill, v.style(ui.Style { bg: .Some(ui.Color.clear()) }), .Nothing)
-        v.skip_tab()
-        v.keep_focus()
-        v.decorative()
-        let id = v.scope_id().child("touch")
-        kit.tip_for(mut v, id, a.tips, asked.folder) { move m => .Tip(move m) }
+        kit.tip_area(mut v, a.tips, asked.folder, .Nothing) { move m => .Tip(move m) }
     }
     a.button("deny", "Deny", ui.Rect.new(w - 197.0, 122.0, 78.0, 30.0), .Destructive, open, p, .Decide { approval: asked.id.clone(), allow: false }, mut v)
     a.button("allow", "Allow once", ui.Rect.new(w - 116.0, 122.0, 104.0, 30.0), .Primary, open, p, .Decide { approval: asked.id.clone(), allow: true }, mut v)

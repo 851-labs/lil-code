@@ -5,7 +5,7 @@ namespace kit
 /// VoiceOver.
 pub fn sized_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, size: ui.Size, font: ui.Font, u: Use, p: Palette, move msg: Msg, help: str = "") {
     let (w, h) = (size.w, size.h)
-    let id = v.scope_id().child(key).child("touch")
+    let id = touch_id(v.scope_id().child(key))
     let f = feel(mut v, id, u, p)
     v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { corners: .Capsule, focus_for: id }) }) { mut v =>
         let press = ui.clamp01(v.spring("press", flag(f.press), PRESS))

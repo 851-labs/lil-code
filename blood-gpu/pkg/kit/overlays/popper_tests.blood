@@ -36,6 +36,10 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
         v.row("tip line", ui.Box { h: .Fixed(30.0) }) { mut v =>
             kit.icon_button(mut v, "new", "New", "plus", kit.IconButton { use: kit.Use { enabled: s.enabled } }, p, .Other)
             kit.tip(mut v, "new", s.tips, kit.tip_text("New", "⌘N")) { move m => .Tip(move m) }
+            kit.toolbar_button(mut v, "side", "Sidebar", "sidebar.left", 4, kit.Use {}, p, .Other)
+            kit.tip(mut v, "side", s.tips, "Sidebar") { move m => .Tip(move m) }
+            kit.toolbar_history(mut v, "history", "History", kit.History { id: 5, can_back: true }, p) { _ => .Other }
+            kit.group_tips(mut v, "history", s.tips, ["Back", "Forward"]) { move m => .Tip(move m) }
         }
         v.spacer("below", .Fill, .Fixed(900.0))
         v.end(move page)
@@ -236,6 +240,23 @@ test "a tip waits for the pointer to rest, and a press hides it" {
     d.send(.Move { x: 300.0, y: 300.0 })
     d.frames(4)
     assert d.s.tips.over.is_none()
+}
+
+test "A tip finds its control on glass, and an action that is off" {
+    let d = desk()
+    let line = ui.key("root").child("page").child("tip line")
+    let history = line.child("history")
+    for (id, words) in [(kit.glass_id(line.child("side")), "Sidebar"), (kit.action_id(history, 0), "Back"), (kit.action_id(history, 1), "Forward")] {
+        let r = d.w.rect_of(id) ?? ui.Rect.zero()
+        d.send(.Move { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 })
+        d.frames(200)
+        assert d.s.tips.due && d.s.tips.text == words
+    }
+    let r = d.w.rect_of(kit.glass_id(line.child("side"))) ?? ui.Rect.zero()
+    d.send(.Move { x: r.x + 18.0, y: r.y + 18.0 })
+    d.send(.Down { x: r.x + 18.0, y: r.y + 18.0 })
+    d.frames(200)
+    assert !d.s.tips.due
 }
 
 test "a tip stays in the window" {

@@ -23,7 +23,7 @@ fn field_face<Msg>(mut v: ui.View<Msg>, f: Feel, w: f32, h: f32, p: Palette) {
 
 /// `label` is what VoiceOver calls it. The engine edits the text and `send` gets all of it.
 pub fn text_field<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: str, o: Field, p: Palette, send: |move str| -> Msg) {
-    let id = v.scope_id().child(key).child("field")
+    let id = field_id(v.scope_id().child(key))
     let f = feel(mut v, id, o.use, p)
     let font = ui.Font.sized(BODY, ui.FACE_REGULAR)
     v.stack(key, ui.Box { w: .Fixed(o.w), h: .Fixed(o.h), style: v.style(ui.Style { radius: FIELD_RADIUS, focus_for: id }) }) { mut v =>

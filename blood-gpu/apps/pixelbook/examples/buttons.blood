@@ -66,12 +66,11 @@ priv fn button(s: State, i: u64, f: Face, p: kit.Palette, mut v: ui.View<Msg>, m
     let use = kit.Use { enabled: s.variant != 6 }
     let name = if f.name != "" { f.name.clone() } else { f.help() }
     let id = pixelbook.NATIVE + i.to_u32()
-    let at = v.scope_id().child("button")
     if f.glass && f.title != "" { kit.glass_button(mut v, "button", f.title, kit.GlassButton { id, w: f.w, use }, p, move msg) }
     else if f.glass { kit.glass_icon_button(mut v, "button", name, f.symbol, kit.GlassIcon { id, use }, p, move msg) }
     else if f.title == "" { kit.icon_button(mut v, "button", name, f.symbol, kit.IconButton { role: f.role, side: f.w, use }, p, move msg) }
     else { kit.button(mut v, "button", f.title, kit.Button { role: f.role, size: .Large, symbol: f.symbol.clone(), w: f.w, h: 34.0, name, use }, p, move msg) }
-    kit.tip_for(mut v, (if f.glass { at.child("on") } else { at }).child("touch"), s.tips, f.help()) { move m => .Tip(move m) }
+    kit.tip(mut v, "button", s.tips, f.help()) { move m => .Tip(move m) }
 }
 
 /// The buttons of an example with what each does, and the room between two.
