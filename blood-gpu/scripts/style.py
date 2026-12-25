@@ -6,6 +6,8 @@ scripts/style-allowance.json lets it have:
            inside its strings are taken out (code in ${} counts), and the lines of a triple-quoted string.
   params   a function with more than 8 parameters
   lint     a warning of `blood lint`. Its advice doesn't count.
+  uses     a package that uses another one without naming it in package.blood, or names one it doesn't
+           use, or a folder that uses one above it. The order is in docs/STRUCTURE.md, and tests don't count.
 
 ./b style --shrink lowers the allowance to what is left. Nothing raises it.
 """
@@ -17,6 +19,7 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+STRUCTURE = ROOT / "docs/STRUCTURE.md"
 ALLOWANCE = ROOT / "scripts/style-allowance.json"
 # The engine follows upstream.
 NOT_OURS = ("pkg/ui/", "pkg/abi/")
@@ -118,6 +121,75 @@ def parameters(code):
         yield m[1], code.count("\n", 0, m.start()) + 1, count
 
 
+def table(heading):
+    """The rows of the table in docs/STRUCTURE.md whose second heading is `heading`, by package."""
+    rows, reading = {}, False
+    for line in STRUCTURE.read_text().split("\n"):
+        cells = [c.strip() for c in line.strip("|").split("|")] if line.startswith("|") else []
+        if cells[:1] == ["Package"]:
+            reading = heading in cells
+        elif not cells:
+            reading = False
+        elif reading and cells[0].startswith("`"):
+            rows[cells[0].strip("`")] = cells[-1]
+    if not rows:
+        sys.exit(f"style: no table with {heading} in {STRUCTURE.relative_to(ROOT)}")
+    return rows
+
+
+def names(cell):
+    return re.findall(r"`([\w-]+)`|\b(files)\b", cell)
+
+
+def declared(manifest, field):
+    """The packages of this workspace that a package.blood names in `field`. The parts of ui count as ui."""
+    code = re.sub(r"//.*", "", manifest)
+    listed = re.search(r"\b(?<!_)" + field + r": \[(.*?)\]\n|\b(?<!_)" + field + r": \[(.*?)\]", code + "\n", re.S)
+    found = set()
+    for dep in re.findall(r"Dep \{([^{}]*)\}", listed[0]) if listed else []:
+        if "source:" not in dep:
+            found.add(re.search(r'name: "(\w+)', dep)[1])
+    return found
+
+
+def uses():
+    """What is wrong with who uses whom, by package."""
+    asked = subprocess.run(
+        [ROOT / "b", "map", "pkg", "apps", "--deps", "--json", "--limit", "100000"], capture_output=True, text=True
+    )
+    if asked.returncode:
+        sys.exit(f"style: blood map did not run\n{(asked.stdout + asked.stderr)[-2000:]}")
+    wrong, used = collections.defaultdict(list), collections.defaultdict(set)
+    order = {where: [a or b for a, b in names(cell)] for where, cell in table("Folders").items()}
+    for edge in json.loads(asked.stdout)["deps"]:
+        source, target = edge["from"], edge["to"]
+        if not ours(source + "/") or not target.startswith(("pkg/", "apps/")):
+            continue
+        where = package(source)
+        if package(target) != where:
+            used[where].add(package(target).split("/")[1])
+            continue
+        folders = [(path.split("/") + ["files"])[2] for path in (source, target)]
+        missing = [f for f in folders if f not in order.get(where, [])]
+        if missing:
+            wrong[where].append(f"{where}: docs/STRUCTURE.md has no place for `{missing[0]}`")
+        elif order[where].index(folders[0]) > order[where].index(folders[1]):
+            wrong[where].append(f"{source} uses {target}, which is above it")
+    listed = table("Uses")
+    for manifest in sorted(ROOT.glob("*/*/package.blood")):
+        where = package(manifest.relative_to(ROOT).as_posix())
+        if not ours(where + "/"):
+            continue
+        deps, tests = (declared(manifest.read_text(), field) for field in ("deps", "test_deps"))
+        for name in sorted(used[where] - deps):
+            wrong[where].append(f"{where}/package.blood doesn't name `{name}`, which it uses")
+        for name in sorted(deps - used[where]):
+            wrong[where].append(f"{where}/package.blood names `{name}`, which only its tests use, if anything")
+        if {a for a, _ in names(listed.get(where, ""))} != deps | tests:
+            wrong[where].append(f"{where}: docs/STRUCTURE.md and package.blood name different packages")
+    return wrong
+
+
 def findings():
     found = collections.defaultdict(list)
     for top in ("apps", "pkg"):
@@ -142,6 +214,8 @@ def findings():
         m = re.match(r"([^\s:]+\.blood):\d+:\d+: warning lint\[", line)
         if m and ours(m[1]):
             found[package(m[1]), "lint"].append(line)
+    for where, all_ in uses().items():
+        found[where, "uses"] += sorted(set(all_))
     return found
 
 

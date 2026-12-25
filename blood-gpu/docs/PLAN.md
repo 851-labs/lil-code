@@ -14,24 +14,12 @@
 - Match the Swift app at rest: same metrics, colors, type and wording. Be bolder in motion.
 - Every animation is a spring that can be interrupted and keeps its velocity. Reduce Motion replaces movement with a fade.
 - Colors, sizes and springs come from `pkg/kit`. A view never invents a number that a token has.
-- An idle window draws nothing. The one exception is the caret, which draws a few frames for each blink.
+- An idle window draws nothing. Core Animation blinks the caret, so that takes no frames either.
 - One selection at a time, in lists as in text. A switch to another thread changes everything at once, without a fade between two threads.
 - What scrolls under a toolbar gets the soft edge of `kit.scroll`, and what is on the toolbar is on the overlay.
 - What belongs to the trailing edge is measured from there, so it doesn't lag when a pane moves.
 - Every control works by keyboard (Tab follows Keyboard Navigation in System Settings, as in AppKit), has a name for VoiceOver, and shows focus only for the keyboard.
 - Native means menus, dialogs, materials and glass. Never embed an AppKit control.
-
-## Where things live
-
-| Folder | What |
-|---|---|
-| `pkg/ui` | The engine: layout, text, input, motion, accessibility, the Metal renderer and the macOS host |
-| `pkg/kit` | Our tokens and controls |
-| `pkg/client` | The window of the app and its parts |
-| `pkg/replay` | The frame HUD, replays, captures and the bench report |
-| `apps/pixelbook` | Every part of the app on a page of its own |
-| `apps/miso-ui` | Every control of the kit on one page |
-| `pkg/model`, `pkg/live`, `pkg/text` | State, the server connection, Markdown. No drawing |
 
 ## Known limits
 
@@ -39,7 +27,6 @@
 - Glass is above the Metal view, so the soft edge can't blur a glass panel that scrolls under a toolbar. The panel ends at the toolbar instead.
 - The caret also blinks in a window that isn't in front.
 - A surface that macOS doesn't hand over in time is asked for again in the next frame. That has not been seen in a run.
-- `pkg/ui/mac/smoke_mac.m` has tests of the native host that nothing in this workspace runs.
 
 ## Checking
 

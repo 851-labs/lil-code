@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs the pinned compiler in this workspace: ./b check, ./b test shell. And the galleries:
 # ./b pixelbook, ./b miso-ui, ./b review [section of Miso UI ...], ./b hot [miso-ui]. ./b style checks
-# line lengths, parameter counts and lint warnings.
+# line lengths, parameter counts, lint warnings and what each package and folder uses.
 set -eu
 root=$(cd "$(dirname "$0")" && pwd)
 sh "$root/scripts/toolchain.sh"

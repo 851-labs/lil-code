@@ -2,21 +2,32 @@
 
 ## Packages
 
-Each package uses only those below it.
+Each package uses only those below it. `./b style` compares both tables here with the `package.blood` files and with what the code uses, so change them together.
 
-| Package | Uses |
+| Package | What it is | Uses |
+|---|---|---|
+| `apps/pixelbook` | Every part of the app on a page of its own | `client`, `replay`, `kit`, `brand`, `model`, `text`, `ui` |
+| `apps/miso-ui` | Every control of the kit on one page | `replay`, `kit`, `brand`, `ui` |
+| `pkg/client` | The window of the app and its parts | `kit`, `brand`, `model`, `ui` |
+| `pkg/replay` | The frame HUD, replays, captures and the bench report | `kit`, `ui` |
+| `pkg/brand` | The marks of companies and tools | `kit`, `ui` |
+| `pkg/kit` | Our tokens and controls | `text`, `ui`, and `appkit` in tests |
+| `pkg/live` | The server connection. No app uses it yet | `model` |
+| `pkg/model` | State and rules, without drawing | nothing |
+| `pkg/text` | Markdown and source highlighting, without drawing | nothing |
+| `pkg/appkit` | AppKit's own colors and fonts, to hold the tokens against | nothing |
+| `pkg/ui` | The engine: layout, text, input, motion, accessibility, the Metal renderer and the macOS host | `abi` |
+
+A folder groups files, and a namespace can span folders. Inside a package a folder uses only those after it in this list. Tests may use any. `files` are those beside `package.blood`.
+
+| Package | Folders |
 |---|---|
-| `apps/pixelbook` | `client`, `replay`, `kit`, `brand`, `model`, `text`, `ui` |
-| `apps/miso-ui` | `replay`, `kit`, `brand`, `ui` |
-| `pkg/client` | `kit`, `brand`, `model`, `text`, `ui` |
-| `pkg/replay`, `pkg/brand` | `kit`, `ui` |
-| `pkg/kit` | `text`, `ui`, and `appkit` in its tests |
-| `pkg/live` | `model`. No app uses it yet. |
-| `pkg/model` | `text` |
-| `pkg/appkit` | nothing. It holds AppKit's own colors and fonts up to the tests. |
-| `pkg/ui` | `abi` |
-
-A folder groups files, and a namespace can span folders. Inside a package, a folder should use only the folders below it too: in Miso UI that is `window`, `page`, `sections`, `parts`; in the model `samples`, `window`, `workspace`, `server`, `conversation`, `accounts`, `words` (its tests may use the samples); in Pixelbook `gallery`, `catalog`, `examples`, `benchmarks`, `stress`, `story`.
+| `apps/pixelbook` | files, `gallery`, `catalog`, `examples`, `benchmarks`, `stress`, `samples`, `story` |
+| `apps/miso-ui` | files, `window`, `page`, `sections`, `parts` |
+| `pkg/client` | `testing`, `demo`, `window`, `samples`, `settings`, `accounts`, `access`, `sidebar`, `composer`, `changes`, `transcript`, `setup`, `workspace`, `symbols`, `chrome` |
+| `pkg/kit` | `composer`, `panes`, `transcript`, `navigation`, `toolbar`, `overlays`, `images`, `controls`, `symbols`, `scroll`, files |
+| `pkg/live` | `desk`, `link`, `accounts`, `sync`, `service`, files |
+| `pkg/model` | `samples`, `window`, `workspace`, `server`, `conversation`, `accounts`, `words` |
 
 In the model each folder is also a namespace, such as `model.conversation` or `model.window`, so a name says which part it comes from:
 

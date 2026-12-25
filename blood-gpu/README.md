@@ -16,8 +16,8 @@ It needs Apple silicon, macOS 15 or later and Xcode's command line tools. Liquid
 
 ## What exists
 
-Pixelbook has the window, navigation and 38 stories of the Swift Pixelbook. [docs/STORIES.md](docs/STORIES.md) explains how to write one.
+Pixelbook has the window, navigation and stories of the Swift Pixelbook. [docs/STORIES.md](docs/STORIES.md) explains how to write one.
 
 Miso UI shows every control of the kit with all its states, and how glass, rows and cards move. Everything runs on samples: nothing talks to a server yet.
 
-[docs/STRUCTURE.md](docs/STRUCTURE.md) says how the code is laid out and where new code goes. [docs/PLAN.md](docs/PLAN.md) explains the layers, the rules and the known limits, [docs/TOOLS.md](docs/TOOLS.md) captures, replays, the frame HUD and benchmarks. The compiler is in `.toolchain`, and its cache in `~/Library/Caches/miso-blood`, because Blood wants that outside the checkout. `pkg/ui` and `pkg/abi` are changed copies of Blood 0.0.23's packages, under its MIT license. `objc` and `mac` reach AppKit, `text` reads Markdown and highlights source, and `model` and `live` hold the conversations and the server connection.
+[docs/STRUCTURE.md](docs/STRUCTURE.md) lists the packages, how the code is laid out and where new code goes. [docs/PLAN.md](docs/PLAN.md) explains the layers, the rules and the known limits, [docs/TOOLS.md](docs/TOOLS.md) captures, replays, the frame HUD and benchmarks. The compiler is in `.toolchain`, and its cache in `~/Library/Caches/miso-blood`, because Blood wants that outside the checkout. `pkg/ui` and `pkg/abi` are changed copies of Blood 0.0.23's packages, under its MIT license.

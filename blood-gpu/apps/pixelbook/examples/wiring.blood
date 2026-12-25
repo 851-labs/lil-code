@@ -1,4 +1,4 @@
-/// Joins the 38 stories to the page. A story's own file has everything about it, so this one only changes when a
+/// Joins the stories to the page. A story's own file has everything about it, so this one only changes when a
 /// story is added or goes: it needs a line in every list here. The compiler asks for the ones in `Live.example` and
 /// `Live.draw`. Without one in `Live.after` a story ignores its messages.
 ///
