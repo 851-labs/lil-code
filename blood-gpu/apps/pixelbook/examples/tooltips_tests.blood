@@ -1,0 +1,24 @@
+/// The Tooltips page: what a click reports, and the excerpt.
+namespace pixelbook
+
+const REPORTS: [str; 3] = ["Command palette", "Command palette  ⌘K", "Find a command or start a thread in another project"]
+
+test "a click on a button reports its tooltip" {
+    let d = Desk.make("tooltips")
+    d.click("Command palette")
+    assert d.s.page.sections[0].said == "Command palette"
+    d.wait(60)
+    assert d.scene.place_named("Toggle inspector") is .Some(_)
+    for i in 0..3 {
+        let host = Host {}
+        let s = pixelbook.examples.tooltips.start(i)
+        let cmds = ui.Cmds.new<pixelbook.examples.tooltips.Msg>()
+        pixelbook.examples.tooltips.on(mut s, .Press(2), mut cmds, mut host)
+        assert (host.said ?? "") == REPORTS[i]
+    }
+}
+test "the excerpt lists the buttons with their tooltips" {
+    let .Some(source) = pixelbook.examples.tooltips.example(pixelbook.examples.tooltips.start(1)).source else { assert false; return }
+    assert source.text.starts_with("let items = [\n    (\"square.and.pencil\", \"New thread  ⌘N\", \"New thread\"),\n")
+    assert source.text.contains("\"Toggle inspector\"),\n]\nlet buttons = items.map")
+}

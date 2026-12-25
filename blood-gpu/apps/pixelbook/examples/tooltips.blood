@@ -1,4 +1,4 @@
-/// Tooltips. See docs/STORIES.md for how a story is written.
+/// Tooltips: what each of four round buttons says after a moment, and at once on a click.
 namespace pixelbook.examples.tooltips
 
 pub fn story() -> pixelbook.Story {
@@ -9,14 +9,62 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Nothing }
+pub enum Msg { Press(u64), Tip(kit.TipMsg) }
 
-pub struct State { variant: u64 }
+pub struct State { variant: u64, tips: kit.Tips = kit.Tips {} }
 
 pub fn start(variant: u64) -> State { State { variant } }
 
-pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example {  } }
+const ICONS: [str; 4] = ["square.and.pencil", "sidebar.left", "command", "sidebar.right"]
+const LABELS: [str; 4] = ["New thread", "Toggle sidebar", "Command palette", "Toggle inspector"]
+const SHORTCUTS: [str; 4] = ["⌘N", "⌃⌘S", "⌘K", "⇧⌘D"]
+const DESCRIPTIONS: [str; 4] = [
+    "Start a new conversation without a project"
+    "Show or hide projects and pinned conversations"
+    "Find a command or start a thread in another project"
+    "Review proposed file changes alongside the current conversation"
+]
+const NOTES: [str; 3] = [
+    "A short label names the action behind each icon."
+    "The shortcut comes from the same command as the menu item."
+    "A longer description explains what will change and where."
+]
 
-pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) { pixelbook.not_built(p, area, mut v) }
+priv fn State.text(s: State, i: u64) -> str {
+    if s.variant == 0 { LABELS[i].clone() } else if s.variant == 1 { "${LABELS[i]}  ${SHORTCUTS[i]}" } else { DESCRIPTIONS[i].clone() }
+}
 
-pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) { match move m { .Nothing => {} } }
+pub fn example(s: State) -> pixelbook.Example<Msg> {
+    let items = ""
+    for i in 0..4 { items.push("    (\"${ICONS[i]}\", \"${s.text(i)}\", \"${LABELS[i]}\"),\n") }
+    pixelbook.Example { min_w: 180.0, max_w: 226.0, height: .Is(36.0), note: NOTES[s.variant].clone(), source: .Some(pixelbook.Source { text: "let items = [\n$items$SOURCE" }) }
+}
+
+pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
+    let x = (area.w - 4.0 * 44.0 + 10.0) / 2.0
+    for i in 0..4 {
+        pixelbook.put(mut v, "place $i", ui.Rect.new(x + 44.0 * i.to_f32(), 1.0, 34.0, 34.0), ui.Style {}) { mut v =>
+            kit.icon_button(mut v, "button", LABELS[i], ICONS[i], kit.IconButton { side: 34.0, size: 16.0 }, p, .Press(i))
+            kit.tip(mut v, "button", s.tips, s.text(i)) { move m => .Tip(move m) }
+        }
+    }
+}
+
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) { kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) } }
+
+pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
+    match move m {
+        .Press(i) => host.report(s.text(i))
+        .Tip(m) => s.tips.on(move m, mut c) { move m => .Tip(move m) }
+    }
+}
+
+const SOURCE: str = """
+]
+let buttons = items.map { icon, tip, label in
+    let button = ActionButton.circular(icon, tip: tip)
+    button.iconSize = 16
+    button.setAccessibilityLabel(label)
+    return button
+}
+"""
