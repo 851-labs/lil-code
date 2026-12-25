@@ -40,6 +40,8 @@ pub struct SpringBook {
     next: u64 = 0
     /// Whether the last committed draw left a spring short of its target, so `draw` has to run again.
     moving: bool = false
+    /// This draw moves something by the clock and wants another one.
+    held: bool = false
     /// Whether a spring moved since the last frame shown, and whether one moved in that frame.
     moved: bool = false
     slid: bool = false
@@ -53,6 +55,7 @@ fn SpringBook.begin(mut b: ui.engine.SpringBook) {
     b.next = 0
     b.rollback.clear()
     b.scope_depth = 0u64
+    b.held = false
 }
 
 @budget(max_heap_allocs: 0)
@@ -95,7 +98,7 @@ fn SpringBook.commit(mut b: ui.engine.SpringBook, now_ns: u64) {
     let draw = b.draw
     b.items.retain { s => s.seen == draw }
     b.moved = b.moved || b.moving
-    b.moving = false
+    b.moving = b.held
     for s in b.items {
         if s.track.is_active(now_ns) {
             b.moving = true
