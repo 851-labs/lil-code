@@ -1,0 +1,11 @@
+# Scrolls through the whole page and back as fingers do, then glides from end to end by keyboard.
+0 settle
+0.1 wheel 0 9000 3
+3.2 wheel 0 -9000 3
+6.4 key end
+7.2 key home
+8.0 key down
+8.2 key down
+8.4 key down
+8.6 key down
+9.2 settle

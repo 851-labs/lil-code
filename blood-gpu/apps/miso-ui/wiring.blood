@@ -1,0 +1,34 @@
+/// The sections of the page, in order. A section is one file in `sections/` with a `State`, a `Msg`,
+/// `draw` and `on`; only this file changes when one is added.
+namespace miso_ui
+
+struct Section { group: str, id: str, title: str, symbol: str, note: str, words: str = "" }
+
+fn catalog() -> Vec<Section> {
+    [
+        Section { group: "Controls", id: "buttons", title: "Buttons", symbol: "button.horizontal", note: "Every role in every size, with symbols, on glass and switched off.", words: "icon role primary destructive ghost glass link" }
+    ]
+}
+fn catalog_size() -> u64 { 1 }
+fn section_called(id: str) -> Option<u64> { let all = catalog(); all.find_index({ c => c.id == id }) }
+
+struct Live {
+    buttons: buttons.State = buttons.State {}
+}
+
+enum LiveMsg {
+    Buttons(buttons.Msg)
+}
+
+fn Live.draw(l: Live, id: str, w: f32, p: kit.Palette, mut v: ui.View<LiveMsg>) {
+    match id {
+        "buttons" => v.scope("buttons", |move m: buttons.Msg| -> LiveMsg { .Buttons(move m) }) { mut v => buttons.draw(l.buttons, w, p, mut v) }
+        _ => {}
+    }
+}
+
+fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
+    match move msg {
+        .Buttons(m) => cmds.scope(|move m: buttons.Msg| -> LiveMsg { .Buttons(move m) }) { mut c => buttons.on(mut l.buttons, move m, mut c) }
+    }
+}

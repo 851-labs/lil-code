@@ -1,0 +1,99 @@
+/// Miso UI: every control of the kit, live, on one long page. ./b miso-ui [section] [--light | --dark]
+/// See docs/TOOLS.md for --shot, --script and --bench.
+namespace miso_ui
+
+enum Msg {
+    Start
+    /// The window or the column of the page has another width.
+    Size(f32), Column(f32)
+    List(kit.navigation.Msg)
+    Filter(str), OpenFirst, EndSearch, Find
+    /// Shows the section with this number, and the one before or after.
+    Go(u64), Step(i64)
+    ToggleSide, Grip(kit.panes.DividerMsg)
+    /// The other look.
+    Turn
+    /// What a frame showed.
+    Saw(Sight), Measure, Measured(Vec<f32>)
+    Live(LiveMsg)
+    ToggleHud
+}
+
+struct State {
+    /// Follows the Mac unless told otherwise.
+    look: ui.Appearance = .System
+    wide: f32 = 1240.0
+    side: bool = true
+    side_width: f32 = SIDE_WIDTH
+    slide: kit.panes.Slide = kit.panes.Slide.at_rest(kit.panes.Widths { left: SIDE_WIDTH })
+    grip: kit.panes.Divider = kit.panes.Divider {}
+    list: kit.navigation.State = kit.navigation.State { name: "Sections", top: LIST_TOP }
+    query: str = ""
+    page: Page = Page {}
+    live: Live = Live {}
+    /// The section to start at.
+    first: u64 = 0
+    /// What the window looks like now.
+    dark: bool = false
+    look_set: ui.Appearance = .System
+    tools: replay.tools.Tools = replay.tools.Tools {}
+}
+
+fn draw(s: State, mut v: ui.View<Msg>) { window(s, kit.palette_of(v.look()), mut v) }
+
+/// The window with the frame HUD over it.
+fn framed(s: State, mut v: ui.View<Msg>) {
+    v.key(.Char { ch: 'p' }, ui.Mods { cmd: true, ctrl: true }, .ToggleHud)
+    v.stack("window", ui.Box { h: .Fill }) { mut v =>
+        draw(s, mut v)
+        if s.tools.hud { kit.hud(s.tools.log, mut v) }
+    }
+}
+
+const CHROME: ui.SurfaceMode = .Standard { unified_toolbar: true, min_w_pt: 820.0, min_h_pt: 550.0 }
+fn theme(look: ui.Appearance) -> ui.tokens.Theme { if look is .Light { .Light } else { .Dark } }
+
+const USAGE: str = """
+Usage: miso-ui [section]
+       miso-ui --list
+
+Every control of the UI kit on one page. Use ⌘F to find a section and ⌘[ and ⌘] to step through them.
+--list shows the available sections.
+--light, --dark, --hud, --shot, --script and --bench are explained in docs/TOOLS.md.
+"""
+
+priv fn print(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out(text) catch { _ => {} } }
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost, ui.ProbeHost, std.os.Libc } {
+        let args = std.os.args()
+        if args.contains("--help") || args.contains("-h") { print(USAGE); return 0 }
+        if args.contains("--list") {
+            for c in catalog() { print("${c.id}\n") }
+            return 0
+        }
+        let s = State {}
+        let problem = configure(mut s, args)
+        if problem.len > 0 {
+            std.sys.Stdio.eprintln("miso-ui: $problem")
+            return 1
+        }
+        let folder = s.tools.hot.clone()
+        let (w, h) = (s.wide, 860.0f32)
+        let sh = ui.Window.open(w, h, "Miso UI", theme(s.look), CHROME)
+        if !sh.is_open() { return 2 }
+        if sh.window_display() is .Some(screen) {
+            let room = screen.visible_rect()
+            let (fw, fh) = (std.f32.min(w, std.f32.max(820.0, room.w - 64.0)), std.f32.min(h, std.f32.max(550.0, room.h - 60.0)))
+            if fw < w || fh < h { sh.set_logical_size(fw.to_u32(), fh.to_u32()); w = fw; h = fh; s.wide = w }
+        }
+        let scene = ui.Scene.new<Msg>(w, h)
+        s.look_set = s.look
+        let _ = sh.set_appearance(s.look)
+        ui.dispatch_with(mut scene, mut s, .Start, framed, on)
+        sh.run_probed(mut scene, mut s, framed, on) { mut s, mut sh, mut w, move t => after(mut s, mut sh, mut w, t) }
+        let kept = leave(move sh, move s)
+        if kept != 0 { provide { std.Unsafe } { provide { Images, std.mem.Arena } { run_hot(folder, kept) } } }
+        0
+    }
+}

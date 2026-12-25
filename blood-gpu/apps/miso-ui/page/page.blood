@@ -1,0 +1,102 @@
+/// The one long page. Only the sections near what shows are drawn. The others leave their room free, as
+/// tall as they were when they were last drawn.
+namespace miso_ui
+
+struct Page {
+    sync: Sync = Sync {}
+    /// The sections that are drawn, besides the one a glide goes to and the one with the keyboard.
+    drawn: Range = Range {}
+    focus: Option<u64> = .None
+    heights: Vec<f32> = []
+    /// The width of the column, and the one all heights were measured at.
+    column: f32 = 0.0
+    measured: f32 = 0.0
+    /// Every section is drawn once to learn how tall they are.
+    measuring: bool = true
+    /// How far the current section stands under the top of the view.
+    below: Option<f32> = .None
+}
+
+/// A section comes to stand this far under the toolbar when somebody asks for it.
+const INSET: f32 = 24.0
+/// Sections are ready this far beyond the edges, and kept until they are twice as far.
+const BEYOND: f32 = 900.0
+const COLUMN: f32 = 980.0
+const GAP: f32 = 56.0
+
+fn page_view() -> ui.Id { kit.scroll.content(ui.key("window").child("miso").child("stage").child("page")) }
+fn section_id(i: u64) -> ui.Id { page_view().child("column").child("section $i") }
+fn margin(w: f32) -> f32 { std.f32.min(56.0, std.f32.max(24.0, (w * 0.05).floor())) }
+fn column_in(w: f32) -> f32 { std.f32.min(COLUMN, std.f32.max(1.0, (w - margin(w) * 2.0).floor())) }
+
+fn Page.draws(g: Page, i: u64) -> bool {
+    if g.measuring || i >= g.heights.len() || g.drawn.has(i) || g.focus == .Some(i) { return true }
+    // The target, and what shows below it on arrival.
+    g.sync.glide is .Some(to) && i + 1 >= to.to && i <= to.to + 2
+}
+
+fn draw_page(s: State, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let g = s.page
+    let column = column_in(w)
+    if column != g.column { v.tell(.Column(column)) }
+    let all = catalog()
+    let n = all.len()
+    kit.scroll.area(mut v, "page", p, ui.Box { h: .Fill }, kit.scroll.Spec { over_top: kit.TOOLBAR_HEIGHT, edge: .Opaque, pad: ui.Insets { left: ((w - column) / 2.0).floor(), top: INSET } }) { mut v =>
+        v.col("column", ui.Box { w: .Fixed(column), gap: GAP }) { mut v =>
+            for i in 0..n {
+                // The last one can stand at the top too.
+                let least = if i + 1 == n { h - kit.TOOLBAR_HEIGHT - INSET } else { 0.0 }
+                if g.draws(i) {
+                    v.col("section $i", ui.Box { min_h: least }) { mut v =>
+                        heading(all[i], column, p, mut v)
+                        v.scope("own", |move m: LiveMsg| -> Msg { .Live(move m) }) { mut v => s.live.draw(all[i].id, column, p, mut v) }
+                    }
+                    v.describe_role(.Group)
+                    v.describe_name(all[i].title)
+                } else { v.rect("section $i", ui.Box { h: .Fixed(std.f32.max(g.heights[i], least)) }) }
+            }
+        }
+    }
+}
+
+priv fn heading(c: Section, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.col("heading", ui.Box { gap: 4.0, pad: ui.Insets { bottom: 20.0 } }) { mut v =>
+        v.text_box("title", c.title, .Fill, .Fixed(26.0), v.style(ui.Style { color: .Some(p.label), font: ui.Font.sized(22.0, ui.FACE_BOLD) }))
+        v.text_box("note", c.note, .Fill, .Hug, v.style(ui.Style { color: .Some(p.secondary), font: kit.Text.Body.font() }))
+    }
+}
+
+/// What a frame showed, for the state to follow.
+@derive(Copy, Eq) struct Sight { sync: Sync, drawn: Range, focus: Option<u64> }
+
+/// Looks at the frame on screen. Answers only when something has to change.
+fn Page.look(g: Page, w: ui.Scene<Msg>, still: bool) -> Option<Msg> {
+    let .Some(view) = w.rect_of(page_view()) else { return .None }
+    let tops: Vec<f32> = []
+    let heights: Vec<f32> = []
+    for i in 0..catalog_size() {
+        let .Some(r) = w.rect_of(section_id(i)) else { return .None }
+        tops.push(r.y)
+        heights.push(r.h)
+    }
+    if g.measuring || heights != g.heights { return .Some(.Measured(move heights)) }
+    if g.column != g.measured && still { return .Some(.Measure) }
+
+    let top = view.y + kit.TOOLBAR_HEIGHT
+    let bottom = view.y + view.h
+    let pose = w.eph.scroll_at(page_view(), w.now_ns)
+    let rest = w.scroll_of(page_view())
+    let sync = g.sync.saw(Reading { section: section_at(tops, top + INSET), rest, moving: (pose.x - rest).abs() > 0.5 })
+    // A glide passes hundreds of points in a frame, so what comes next has to be there already.
+    let ahead = pose.v * 0.03
+    let end = tops[tops.len() - 1] + heights[heights.len() - 1]
+    let need = sections_in(tops, end, top - BEYOND + std.f32.min(ahead, 0.0), bottom + BEYOND + std.f32.max(ahead, 0.0))
+    let keep = sections_in(tops, end, top - BEYOND * 2.0 + std.f32.min(ahead, 0.0), bottom + BEYOND * 2.0 + std.f32.max(ahead, 0.0))
+    let drawn = if g.drawn.covers(need) && keep.covers(g.drawn) { g.drawn } else { need }
+    let focus: Option<u64> = .None
+    if w.rect_of(w.focused()) is .Some(f) && f.x >= view.x {
+        for i in 0..tops.len() { if f.y >= tops[i] && f.y < tops[i] + heights[i] { focus = .Some(i) } }
+    }
+    let sight = Sight { sync, drawn, focus }
+    if sight == (Sight { sync: g.sync, drawn: g.drawn, focus: g.focus }) { .None } else { .Some(.Saw(sight)) }
+}

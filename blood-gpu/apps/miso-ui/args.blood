@@ -1,0 +1,47 @@
+/// The command line.
+namespace miso_ui
+
+/// Reads it. Gives what is wrong with it, or an empty text.
+fn configure(mut s: State, args: Vec<str>) -> str needs { std.sys.Fs } {
+    let script = ""
+    let bench = false
+    let i: u64 = 0
+    while i < args.len() {
+        let value = if i + 1 < args.len() { args[i + 1].clone() } else { "" }
+        // Most options are followed by a value.
+        let used: u64 = 1
+        let section = ""
+        match args[i] {
+            "--light" => { s.look = .Light }
+            "--dark" => { s.look = .Dark }
+            "--hud" => { s.tools.hud = true }
+            "--page" => { section = move value; used = 2 }
+            "--wide" => { s.wide = std.f32.max(820.0, (std.num.parse_u64(value) ?? 1240).to_f32()); used = 2 }
+            "--hot" => { s.tools.hot = move value; used = 2 }
+            "--out" => { s.tools.folder = move value; used = 2 }
+            "--shot" => { script = "0 settle\n0 shot $value\n0 quit\n"; used = 2 }
+            "--bench" => { bench = true }
+            "--script" => { script = std.sys.Fs.read_text(value) catch { _ => return "can't read $value" }; used = 2 }
+            _ => {
+                if args[i].starts_with("-") { return "no option is called ${args[i]}" }
+                section = args[i].clone()
+            }
+        }
+        if section != "" {
+            let .Some(at) = section_called(section) else { return "no section is called \"$section\", see --list" }
+            s.first = at
+        }
+        i += used
+    }
+    if bench {
+        s.tools.bench = "miso-ui"
+        s.tools.hud = false
+        if script.len == 0 { script = std.sys.Fs.read_text("apps/miso-ui/bench/scroll.txt") catch { _ => return "can't read the bench's script" } }
+    }
+    if script.len == 0 { return "" }
+    match replay.script.parse(script) {
+        .Ok(steps) => { s.tools.steps = move steps }
+        .Err(line) => return "line $line of the script makes no sense"
+    }
+    s.tools.start()
+}

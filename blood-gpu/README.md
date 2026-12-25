@@ -6,6 +6,7 @@ A prototype of the Mac client that draws every pixel of its content with Metal. 
 cd blood-gpu
 ./b pixelbook                       # build and run Pixelbook, the copy of the Swift one
 ./b pixelbook divider --light       # open one story
+./b miso-ui                         # every control of the kit, live, on one long page
 ./b playground                      # build and run the eight-page playground
 ./b playground --page composer --light
 ./b hot playground                 # the same, loading every saved change; Pixelbook without a name

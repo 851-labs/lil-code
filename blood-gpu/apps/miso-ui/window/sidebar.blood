@@ -1,0 +1,53 @@
+/// The sidebar: a search field over the sections in their groups.
+namespace miso_ui
+
+const SEARCH_TOP: f32 = 9.0
+const LIST_TOP: f32 = kit.TOOLBAR_HEIGHT + SEARCH_TOP + 28.0 + 8.0
+
+fn search_id() -> ui.Id { ui.key("window").child("miso").child("side").child("slide").child("content").child("over").child("search").child("at").child("find").child("field") }
+
+/// The sections that have every word of `query`, by number.
+fn matching(query: str) -> Vec<u64> {
+    let all = catalog()
+    let words = std.text.lower(query)
+    let out: Vec<u64> = []
+    for i in 0..all.len() {
+        let text = std.text.lower("${all[i].title} ${all[i].id} ${all[i].group} ${all[i].words}")
+        let fits = true
+        for word in words.split(" ") { if word != "" && !text.contains(word) { fits = false } }
+        if fits { out.push(i) }
+    }
+    out
+}
+
+/// The rows of the list: a heading for each group that has any.
+fn rows(query: str) -> Vec<kit.navigation.Item> {
+    let all = catalog()
+    let out: Vec<kit.navigation.Item> = []
+    let group = ""
+    for i in matching(query) {
+        if all[i].group != group {
+            group = all[i].group.clone()
+            out.push(kit.navigation.Item { height: if out.is_empty() { 26.0 } else { 36.0 }, ..kit.navigation.Item.heading("group $group", group) })
+        }
+        out.push(kit.navigation.Item.new(all[i].id, all[i].title, all[i].symbol))
+    }
+    out
+}
+
+fn sidebar(s: State, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.scope("list", |move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut v => s.list.draw(p, mut v, w, h) }
+    v.stack("over", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+        put(mut v, "search", ui.Rect.new(10.0, kit.TOOLBAR_HEIGHT + SEARCH_TOP, w - 20.0, 28.0), ui.Style {}) { mut v =>
+            kit.search(mut v, "find", s.query, kit.Search { w: w - 20.0, name: "Search sections", escape: false }, p, |move q| -> Msg { .Filter(move q) })
+        }
+        if s.list.items().is_empty() {
+            put(mut v, "none", ui.Rect.new(10.0, LIST_TOP + 24.0, w - 20.0, 17.0), ui.Style {}) { mut v => say(mut v, "words", "No matching sections", w - 20.0, ui.Font.aligned(kit.BODY, ui.FACE_REGULAR, .Center), p.secondary) }
+        }
+    }
+    if v.is_focused(search_id()) {
+        v.key(.Enter, ui.Mods {}, .OpenFirst)
+        v.key(.Down, ui.Mods {}, .OpenFirst)
+        v.key(.Escape, ui.Mods {}, .EndSearch)
+    }
+}

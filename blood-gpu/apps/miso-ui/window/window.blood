@@ -1,0 +1,51 @@
+/// The window: the sidebar and the page, under one toolbar.
+namespace miso_ui
+
+/// The numbers of the window's own glass. Sections count from `NATIVE`.
+const GLASS: u32 = 400
+const NATIVE: u32 = 1000
+
+const SIDE_WIDTH: f32 = 240.0
+const SIDE_LEAST: f32 = 200.0
+const SIDE_MOST: f32 = 344.0
+
+/// The widest the sidebar gets in this window. It leaves the page 542 points.
+fn side_most(wide: f32) -> f32 { std.f32.max(SIDE_LEAST, std.f32.min(SIDE_MOST, wide - 542.0)) }
+fn State.side_target(s: State) -> f32 { if s.side { std.f32.min(s.side_width, side_most(s.wide)) } else { 0.0 } }
+
+fn window(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    let (w, h) = (v.vw, v.vh)
+    if s.wide != w || s.dark != p.dark { v.tell(.Size(w)) }
+    let left = s.slide.widths(mut v, p).left
+    keys(mut v)
+    v.row("miso", ui.Box { h: .Fill }) { mut v =>
+        let clip = v.style(ui.Style { clip_children: true })
+        v.stack("side", ui.Box { w: .Fixed(left), h: .Fill, style: clip }) { mut v =>
+            v.pane("material", .Sidebar, 1, .Fill, .Fill, 0.0)
+            // A closing sidebar slides out whole.
+            let whole = std.f32.max(left, std.f32.min(s.side_width, side_most(w)))
+            v.row("slide", ui.Box { h: .Fill, justify: .End }) { mut v =>
+                v.stack("content", ui.Box { w: .Fixed(whole), h: .Fill }) { mut v => if left > 0.0 || s.side { sidebar(s, whole, h, p.on_glass(), mut v) } }
+            }
+        }
+        v.describe_name("Sidebar")
+        v.stack("stage", ui.Box { w: .Fixed(std.f32.max(1.0, w - left)), h: .Fill, style: clip }) { mut v => draw_page(s, std.f32.max(1.0, w - left), h, p, mut v) }
+        v.describe_name("Components")
+    }
+    if left > 0.0 {
+        v.row("edge", ui.Box { h: .Fill, pad: ui.Insets { left: std.f32.max(0.0, left - kit.panes.GRIP / 2.0) } }) { mut v =>
+            kit.panes.divider(mut v, "grip", s.grip, .Leading, left, SIDE_LEAST, side_most(w), p, |m| -> Msg { .Grip(m) })
+        }
+    }
+    v.stack("bar", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v => toolbar(s, left, w, p, mut v) }
+}
+
+/// The name of the section being read, and the buttons for the sidebar and the look.
+priv fn toolbar(s: State, left: f32, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let y = (kit.TOOLBAR_HEIGHT - kit.TOOLBAR_CONTROL) / 2.0
+    let x = std.f32.max(140.0, left + 16.0)
+    put(mut v, "side", ui.Rect.new(90.0, y, 36.0, 36.0), ui.Style {}) { mut v => kit.toolbar_button(mut v, "button", "Toggle Sidebar", "sidebar.left", GLASS + 1, kit.Use {}, p, .ToggleSide) }
+    let c = catalog()[s.page.sync.current].clone()
+    put(mut v, "name", ui.Rect.new(x, kit.TOOLBAR_HEIGHT / 2.0 - 10.5, std.f32.max(1.0, w - x - 64.0), 20.0), ui.Style { clip_children: true }) { mut v => say(mut v, "title", c.title, 0.0, ui.Font.sized(14.0, ui.FACE_SEMIBOLD), p.label) }
+    put(mut v, "look", ui.Rect.new(w - 48.0, y, 36.0, 36.0), ui.Style {}) { mut v => kit.toolbar_button(mut v, "button", if p.dark { "Use Light Appearance" } else { "Use Dark Appearance" }, "circle.lefthalf.filled", GLASS + 2, kit.Use {}, p, .Turn) }
+}
