@@ -47,8 +47,6 @@ const CMD: ui.Mods = ui.Mods { cmd: true }
 const OPT: ui.Mods = ui.Mods { opt: true }
 const CTRL: ui.Mods = ui.Mods { ctrl: true }
 const CMD_SHIFT: ui.Mods = ui.Mods { cmd: true, shift: true }
-const OPT_SHIFT: ui.Mods = ui.Mods { opt: true, shift: true }
-const CTRL_SHIFT: ui.Mods = ui.Mods { ctrl: true, shift: true }
 
 // "hello big " wraps before "world"; the second paragraph is "two words".
 const TEXT: str = "hello big world\ntwo words"

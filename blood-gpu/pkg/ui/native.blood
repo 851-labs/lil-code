@@ -131,7 +131,7 @@ priv fn View.glass_layer<Msg>(mut v: ui.View<Msg>, key: str, p: ui.Pane, g: ui.G
 }
 
 /// A Liquid Glass panel with `body` drawn on it by Metal. Give `b` its size. Fade the whole panel
-/// with the opacity of `b`'s style. A panel that opens and closes is a `glass_shown`.
+/// with the opacity of `b`'s style.
 @inline
 pub fn View.glass_box<Msg>(mut v: ui.View<Msg>, key: str, look: ui.GlassLook, b: ui.Box, body: |mut ui.View<Msg>| -> ()) {
     let g = v.open_stack(key, b)
@@ -140,23 +140,6 @@ pub fn View.glass_box<Msg>(mut v: ui.View<Msg>, key: str, look: ui.GlassLook, b:
     body(mut v)
     v.end(move on)
     v.end(move g)
-}
-
-/// A `glass_box` that fades in and out as `open` changes. Call it in every draw, open or not. A
-/// closing panel is still laid out, so it moves and is clipped with what is around it. A panel with
-/// `fade_exit` would stay where it was. The words leave a little before the glass under them.
-@inline
-pub fn View.glass_shown<Msg>(mut v: ui.View<Msg>, key: str, look: ui.GlassLook, open: bool, b: ui.Box, body: |mut ui.View<Msg>| -> ()) {
-    let t = ui.clamp01(v.spring(key, if open { 1.0 } else { 0.0 }, ui.motion.SETTLE))
-    if t > 0.0 {
-        let whole = v.open_stack(key, ui.Box { w: b.w, h: b.h, style: v.style(ui.Style { opacity: t }) })
-        v.glass_box("panel", look, b) { mut v =>
-            let words = v.open_col("words", ui.Box { h: .Fill, style: v.style(ui.Style { opacity: ui.clamp01(t * 1.6 - 0.6) }) })
-            body(mut v)
-            v.end(move words)
-        }
-        v.end(move whole)
-    }
 }
 
 /// `glass_box` with the regular look.

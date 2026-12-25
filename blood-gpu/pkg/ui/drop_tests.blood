@@ -19,7 +19,7 @@ priv fn State.takes(s: State, items: Vec<ui.Parcel>) -> bool {
 
 priv fn draw(s: State, mut v: ui.View<Msg>) {
     v.col("page", PAGE) { mut v =>
-        let lit = ui.Style {}.with_menu_ring(v.drop_over(zone()), ui.Color.from_rgb(0x007AFF, 1.0))
+        let lit = if v.drop_over(zone()) { ui.Style {}.with_border(2.0, ui.Color.from_rgb(0x007AFF, 1.0)) } else { ui.Style {} }
         v.col("zone", ui.Box { w: .Fixed(200.0), h: .Fixed(200.0), style: v.style(lit) }) { mut v =>
             v.row("inner", ui.Box { w: .Fixed(100.0), h: .Fixed(50.0) }) { mut v => () }
             if s.inner {

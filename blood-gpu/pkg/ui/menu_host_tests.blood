@@ -16,7 +16,7 @@ priv const BOX: ui.Box = ui.Box { w: .Fixed(200.0), h: .Fixed(40.0) }
 priv fn draw(s: State, mut v: ui.View<Msg>) {
     v.col("root", ui.Box { h: .Fill }) { mut v =>
         for i in 0..2u64 {
-            let ring = ui.Style {}.with_menu_ring(v.menu_open(row_id(i)), ui.Color.from_rgb(0x007AFF, 1.0))
+            let ring = if v.menu_open(row_id(i)) { ui.Style {}.with_border(2.0, ui.Color.from_rgb(0x007AFF, 1.0)) } else { ui.Style {} }
             v.row_ix(i, ui.Box { style: v.style(ring), ..BOX }) { mut v => v.on_click(.Click) }
             v.on_menu(.Row(i))
         }

@@ -6,8 +6,6 @@ namespace ui.engine
 pub struct Touch {
     press: ui.Id = ui.Id.none()
     focus: ui.Id = ui.Id.none()
-    /// Focus came from the keyboard, so a control shows it.
-    ring: bool = false
     /// The control Space or Return just pressed. It looks pressed for a moment.
     tap: ui.Id = ui.Id.none()
     /// How far right of its start a drag is, and the farthest it has been from there.
@@ -21,7 +19,7 @@ const TAP_NS: u64 = 110_000_000
 @budget(max_heap_allocs: 0)
 fn Ephemera.touch(e: Ephemera) -> Touch {
     let (slide, strayed): (f32, f32) = if e.drag is .Some(d) { (e.pointer_x - d.start_x, d.strayed) } else { (0.0, 0.0) }
-    Touch { press: e.press, focus: e.focus, ring: !e.focus.is_none() && !e.pointer_focus, tap: e.tap, slide, strayed }
+    Touch { press: e.press, focus: e.focus, tap: e.tap, slide, strayed }
 }
 
 /// Lets a key's press up again. True when there was one to let up.
@@ -85,10 +83,4 @@ pub fn View.is_held<Msg>(mut v: ui.View<Msg>, id: ui.Id) -> bool { reads(mut v).
 
 /// Whether `id` has the focus, from a click or from the keyboard.
 pub fn View.is_focused<Msg>(mut v: ui.View<Msg>, id: ui.Id) -> bool { reads(mut v).focus == id && !id.is_none() }
-
-/// Whether `id` has the focus and the keyboard put it there.
-pub fn View.shows_focus<Msg>(mut v: ui.View<Msg>, id: ui.Id) -> bool {
-    let t = reads(mut v)
-    t.ring && t.focus == id
-}
 

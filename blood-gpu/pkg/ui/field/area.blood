@@ -138,7 +138,6 @@ pub fn TextArea.of(text: str) -> TextArea {
 
 pub fn TextArea.lo(a: TextArea) -> u64 { std.num.min<u64>(a.anchor, a.head) }
 pub fn TextArea.hi(a: TextArea) -> u64 { std.num.max<u64>(a.anchor, a.head) }
-pub fn TextArea.selected(a: TextArea) -> str { cut(a.text, a.lo(), a.hi()) }
 pub fn TextArea.composing(a: TextArea) -> bool { a.marked.len > 0u64 }
 
 /// The text with the input method's unfinished text in place.

@@ -6,8 +6,6 @@ namespace ui.engine
 
 /// Something in `ui.Look` changed (`UI_EV_LOOK`).
 pub const EV_LOOK: u32 = 20u32
-const LOOK_COLORS: u64 = 32
-const LOOK_FLOATS: u64 = 128
 const LOOK_READ: u64 = 1u64 << 31
 
 namespace ui

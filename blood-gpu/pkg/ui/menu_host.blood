@@ -105,13 +105,6 @@ pub fn Cmds.context_menu_at<Msg>(mut c: ui.Cmds<Msg>, at: ui.Id, move menu: ui.M
 /// Opens `menu` under the control that sent this message.
 pub fn Cmds.pull_down<Msg>(mut c: ui.Cmds<Msg>, move menu: ui.Menu<Msg>) { c.ask_menu(.Popup(.PullDown), move menu) }
 
-/// Opens `menu` under the node `at`, for a command that the menu bar or a shortcut sent.
-pub fn Cmds.pull_down_at<Msg>(mut c: ui.Cmds<Msg>, at: ui.Id, move menu: ui.Menu<Msg>) {
-    let n = c.asks.len()
-    c.pull_down(move menu)
-    if c.asks.len() > n { c.asks[n].from = .Some(at) }
-}
-
 /// Opens `menu` over the control that sent this message, its checked item in place of the label.
 pub fn Cmds.pop_up<Msg>(mut c: ui.Cmds<Msg>, move menu: ui.Menu<Msg>) { c.ask_menu(.Popup(.PopUp), move menu) }
 
@@ -177,12 +170,6 @@ priv fn View.take_menu_input<Msg>(mut v: ui.View<Msg>, style: ui.MenuStyle, move
 /// Whether the menu of node `id` is open. A row wears its ring while it is.
 @budget(max_heap_allocs: 0)
 pub fn View.menu_open<Msg>(v: ui.View<Msg>, id: ui.Id) -> bool { !id.is_none() && v.menu_owner == id }
-
-/// The line that macOS draws around a row while its context menu is open.
-pub fn Style.with_menu_ring(s: ui.Style, open: bool, accent: ui.Color) -> ui.Style {
-    if open { s.with_border(ui.MENU_RING, accent) } else { s }
-}
-pub const MENU_RING: f32 = 2.0
 
 /// Where a menu opens, in window points: its top-left corner, and for a pop-up button the least width
 /// it may have. `EV_MENU` brings the choice back.
