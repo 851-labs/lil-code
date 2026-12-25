@@ -24,9 +24,10 @@ fn catalog() -> Vec<Section> {
         Section { group: "Window", id: "materials", title: "Glass and Materials", symbol: "square.on.square.dashed", note: "What macOS draws under and over the content.", words: "liquid glass vibrancy blur" }
         Section { group: "Content", id: "symbols", title: "Symbols", symbol: "star.square.on.square", note: "SF Symbols in the sizes the kit uses, and the marks of the harnesses.", words: "icons logos sf" }
         Section { group: "Content", id: "images", title: "Images", symbol: "photo", note: "Thumbnails in a strip, with a preview over the window.", words: "pictures preview thumbnail" }
+        Section { group: "Content", id: "composer", title: "Composer", symbol: "square.and.pencil", note: "The field a message is written in. It grows with the text.", words: "message prompt send" }
     ]
 }
-fn catalog_size() -> u64 { 18 }
+fn catalog_size() -> u64 { 19 }
 fn section_called(id: str) -> Option<u64> { let all = catalog(); all.find_index({ c => c.id == id }) }
 
 struct Live {
@@ -48,6 +49,7 @@ struct Live {
     materials: materials.State = materials.State {}
     symbols: symbols.State = symbols.State {}
     images: images.State = images.State {}
+    composer: composer.State = composer.start()
 }
 
 enum LiveMsg {
@@ -69,6 +71,7 @@ enum LiveMsg {
     Materials(materials.Msg)
     Symbols(symbols.Msg)
     Images(images.Msg)
+    Composer(composer.Msg)
 }
 
 fn Live.draw(l: Live, id: str, w: f32, p: kit.Palette, mut v: ui.View<LiveMsg>) {
@@ -91,6 +94,7 @@ fn Live.draw(l: Live, id: str, w: f32, p: kit.Palette, mut v: ui.View<LiveMsg>) 
         "materials" => v.scope("materials", |move m: materials.Msg| -> LiveMsg { .Materials(move m) }) { mut v => materials.draw(l.materials, w, p, mut v) }
         "symbols" => v.scope("symbols", |move m: symbols.Msg| -> LiveMsg { .Symbols(move m) }) { mut v => symbols.draw(l.symbols, w, p, mut v) }
         "images" => v.scope("images", |move m: images.Msg| -> LiveMsg { .Images(move m) }) { mut v => images.draw(l.images, w, p, mut v) }
+        "composer" => v.scope("composer", |move m: composer.Msg| -> LiveMsg { .Composer(move m) }) { mut v => composer.draw(l.composer, w, p, mut v) }
         _ => {}
     }
 }
@@ -103,6 +107,7 @@ fn Live.draw_over(l: Live, p: kit.Palette, mut v: ui.View<LiveMsg>) {
     v.scope("palette", |move m: palette.Msg| -> LiveMsg { .Palette(move m) }) { mut v => palette.draw_over(l.palette, p, mut v) }
     v.scope("navigation", |move m: navigation.Msg| -> LiveMsg { .Navigation(move m) }) { mut v => navigation.draw_over(l.navigation, p, mut v) }
     v.scope("images", |move m: images.Msg| -> LiveMsg { .Images(move m) }) { mut v => images.draw_over(l.images, p, mut v) }
+    v.scope("composer", |move m: composer.Msg| -> LiveMsg { .Composer(move m) }) { mut v => composer.draw_over(l.composer, p, mut v) }
 }
 
 fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
@@ -125,5 +130,6 @@ fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
         .Materials(m) => cmds.scope(|move m: materials.Msg| -> LiveMsg { .Materials(move m) }) { mut c => materials.on(mut l.materials, move m, mut c) }
         .Symbols(m) => cmds.scope(|move m: symbols.Msg| -> LiveMsg { .Symbols(move m) }) { mut c => symbols.on(mut l.symbols, move m, mut c) }
         .Images(m) => cmds.scope(|move m: images.Msg| -> LiveMsg { .Images(move m) }) { mut c => images.on(mut l.images, move m, mut c) }
+        .Composer(m) => cmds.scope(|move m: composer.Msg| -> LiveMsg { .Composer(move m) }) { mut c => composer.on(mut l.composer, move m, mut c) }
     }
 }

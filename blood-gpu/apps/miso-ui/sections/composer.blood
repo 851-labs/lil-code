@@ -1,0 +1,85 @@
+/// The field a message is written in, ready to use and in the states that need no hand.
+namespace miso_ui.composer
+
+pub enum Msg { Write(kit.composer.Msg), Still, Finish(u64) }
+
+pub struct State {
+    text: kit.composer.State = kit.composer.State {}
+    /// The two composers that only stand there.
+    long: kit.composer.State
+    empty: kit.composer.State = kit.composer.State {}
+    access: u64 = 1
+    harness: u64 = 0
+    model: u64 = 1
+    working: bool = false
+    turn: u64 = 0
+    sent: str = ""
+}
+
+const PANES: u32 = miso_ui.NATIVE + 2000
+const LONG: str = "Review the latest draft.\n\n• Keep the cursor where it was\n• Keep the active project visible\n• Check undo after switching tabs"
+const ACCESS: [(str, str, str); 3] = [("Read Only", "Read", "eye"), ("Ask Before Edits", "Ask", "hand.raised"), ("Full Access", "Full", "lock.open")]
+const MODELS: [str; 3] = ["Quick", "Everyday", "Most Capable"]
+
+pub fn start() -> State {
+    let long = kit.composer.State {}
+    long.editor.reset(LONG)
+    State { long }
+}
+
+/// The three choices of a picker by number.
+priv fn menu(options: [(str, str)], at: u64) -> kit.ComboMenu {
+    kit.ComboMenu { selected: "$at", options: [kit.ComboOption { id: "$i", title: options[i].0.clone(), symbol: options[i].1.clone() } for i in 0..options.len()] }
+}
+priv fn harness(i: u64) -> kit.HarnessSymbol { let all: [kit.HarnessSymbol; 3] = [.ClaudeCode, .Codex, .OpenCode]; all[i] }
+
+priv fn State.setup(s: State) -> kit.composer.Setup {
+    let (title, short, symbol) = ACCESS[s.access]
+    let h = harness(s.harness).names()
+    kit.composer.Setup {
+        access: .Some(kit.composer.Pick { title: title.clone(), short: short.clone(), symbol: symbol.clone(), menu: menu([(ACCESS[i].0, ACCESS[i].2) for i in 0u64..3], s.access) })
+        harness: kit.composer.Pick { title: h.title.clone(), symbol: h.resource.clone(), menu: menu([(harness(i).title(), harness(i).resource()) for i in 0u64..3], s.harness) }
+        model: .Some(kit.composer.Pick { title: MODELS[s.model].clone(), menu: menu([(MODELS[i], "") for i in 0u64..3], s.model) })
+        primary: if s.working { .Stop } else { .Send }
+    }
+}
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let room = std.f32.min(miso_ui.shelf_width(w), 680.0)
+    miso_ui.shelf(mut v, "Live", 28.0, w, p) { mut v =>
+        v.col("live", ui.Box { gap: 10.0 }) { mut v =>
+            v.scope("composer", |move m: kit.composer.Msg| -> Msg { .Write(move m) }) { mut v => let _ = kit.composer.draw(s.text, s.setup(), p, "one", PANES, room, mut v) }
+            miso_ui.say(mut v, "sent", if s.working { "Working. The button stops it." } else if s.sent != "" { "Sent “${s.sent}”." } else { "Return sends, Shift-Return adds a line." }, 0.0, kit.Text.Subheadline.font(), p.secondary)
+        }
+    }
+    for (name, setup, id) in [
+        ("Read only", kit.composer.Setup { read_only: true, allowed: false, primary: .Send, ..s.setup() }, 1u32)
+        ("With a notice", kit.composer.Setup { notice: .Some(kit.composer.Notice { title: "Sign in to go on.", action: true }), allowed: false, primary: .Send, ..s.setup() }, 2u32)
+    ] {
+        miso_ui.shelf(mut v, name, 28.0, w, p) { mut v =>
+            v.scope("composer", |move m: kit.composer.Msg| -> Msg { .Still }) { mut v => let _ = kit.composer.draw(if id == 1 { s.long } else { s.empty }, setup, p, "one", PANES + id, room, mut v) }
+        }
+    }
+}
+
+/// The open menu of a picker, and the tips.
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.scope("composer", |move m: kit.composer.Msg| -> Msg { .Write(move m) }) { mut v => kit.composer.draw_over(s.text, s.setup(), p, PANES + 10, mut v) }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Write(m) => {
+            let setup = s.setup()
+            let out = cmds.scope(|move m: kit.composer.Msg| -> Msg { .Write(move m) }) { mut c => kit.composer.on(mut s.text, setup, move m, mut c) }
+            match out {
+                .Send => { s.sent = kit.composer.sent(mut s.text); s.working = true; s.turn += 1; cmds.after(std.time.millis(3000), .Finish(s.turn)) }
+                .Stop => s.working = false
+                .Chose { which, id } => { let i: u64 = if id == "0" { 0 } else if id == "1" { 1 } else { 2 }; match which { .Access => s.access = i, .Harness => s.harness = i, .Model => s.model = i } }
+                _ => {}
+            }
+        }
+        .Finish(turn) => if turn == s.turn { s.working = false }
+        .Still => {}
+    }
+}
