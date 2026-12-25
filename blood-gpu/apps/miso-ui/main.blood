@@ -40,10 +40,21 @@ struct State {
     /// What the window looks like now.
     dark: bool = false
     look_set: ui.Appearance = .System
+    /// `--probe`: only moving glass between marks.
+    probe: bool = false
     tools: replay.tools.Tools = replay.tools.Tools {}
 }
 
-fn draw(s: State, mut v: ui.View<Msg>) { window(s, kit.palette_of(v.look()), mut v) }
+fn draw(s: State, mut v: ui.View<Msg>) {
+    let p = kit.palette_of(v.look())
+    if s.probe { probe(s, p, mut v) } else { window(s, p, mut v) }
+}
+
+/// Nothing but the glass of its section, on the tour that scripts/pane-motion.swift measures.
+priv fn probe(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    let size = ui.Size { w: v.vw, h: v.vh }
+    v.scope("probe", |move m: glass.Msg| -> Msg { .Live(.Glass(move m)) }) { mut v => glass.stage(s.live.glass, .Probe, size, p, mut v) }
+}
 
 /// The window with the frame HUD over it.
 fn framed(s: State, mut v: ui.View<Msg>) {
@@ -95,6 +106,7 @@ pub fn main() -> u8 {
         s.look_set = s.look
         let _ = sh.set_appearance(s.look)
         ui.dispatch_with(mut scene, mut s, .Start, framed, on)
+        if s.probe { ui.dispatch_with(mut scene, mut s, .Live(.Glass(.Step)), framed, on) }
         sh.run_probed(mut scene, mut s, framed, on) { mut s, mut sh, mut w, move t => after(mut s, mut sh, mut w, t) }
         let kept = leave(move sh, move s)
         if kept != 0 { provide { std.Unsafe } { provide { Images, std.mem.Arena } { run_hot(folder, kept) } } }

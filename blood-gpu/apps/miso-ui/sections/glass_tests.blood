@@ -1,0 +1,102 @@
+/// What the glass does when it changes, is taken hold of and let go.
+namespace miso_ui.glass
+
+const MS: u64 = 1_000_000
+const FULL: f32 = 800.0
+
+struct Rig { w: ui.Scene<Msg>, sh: ui.Window, s: State = State {}, ms: u64 = 0 }
+
+priv fn show(s: State, mut v: ui.View<Msg>) { draw(s, v.vw, kit.palette_of(v.look()), mut v) }
+priv fn take(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> { on(mut s, move msg, mut cmds); move cmds }
+
+priv fn rig(wide: f32 = FULL) -> Rig {
+    let r = Rig { w: ui.Scene.open<Msg>(1024, wide, 780.0), sh: ui.Window.headless(.Dark) }
+    r.run(10)
+    move r
+}
+/// Draws a frame every 8 ms for this long.
+priv fn Rig.run(mut r: Rig, ms: u64) {
+    let end = r.ms + ms
+    while r.ms < end {
+        r.ms = std.num.min(end, r.ms + 8)
+        r.send(.Tick { now_ns: r.ms * MS })
+        let _ = r.w.step_with(r.s, mut r.sh, ui.OutlineText {}, show)
+    }
+}
+priv fn Rig.send(mut r: Rig, e: ui.Input) { r.w.input_with(mut r.s, e, show, take) }
+priv fn Rig.say(mut r: Rig, move msg: Msg) { ui.dispatch_with(mut r.w, mut r.s, move msg, show, take) }
+priv fn Rig.glass(r: Rig, pane: ui.Pane) -> Option<ui.engine.SurfacePlacement> { r.w.surface(pane.slot(PANEL)) }
+priv fn Rig.place(r: Rig) -> ui.Rect { match r.glass(.Glass) { .Some(g) => g.rect, .None => ui.Rect.zero() } }
+
+test "the panel turns from composer to chip through the sizes between" {
+    let r = rig()
+    let .Some(a) = r.glass(.Glass) else { assert false; return }
+    assert a.rect.w == 520.0 && a.rect.h == 104.0 && a.radii.tl == 24.0
+    r.say(.Turn(.Chip))
+    r.run(110)
+    assert r.place().w < 520.0 && r.place().w > 188.0
+    r.run(3000)
+    let .Some(c) = r.glass(.Glass) else { assert false; return }
+    assert c.rect.w == 188.0 && c.rect.h == 44.0 && c.radii.tl == 22.0
+}
+
+test "the panel stays under the hand at its size, and a drop brings it back" {
+    let r = rig()
+    let a = r.place()
+    let (x, y) = (a.x + 100.0, a.y + 20.0)
+    r.send(.Down { x, y })
+    for (dx, dy) in [(30.0f32, 0.0f32), (-40.0, 0.0), (20.0, -200.0), (-10.0, 8.0)] {
+        r.send(.Move { x: x + dx, y: y + dy })
+        r.run(8)
+        let b = r.place()
+        assert (b.x - a.x - dx).abs() < 0.1 && (b.y - a.y - dy).abs() < 0.1
+        assert (b.w - a.w).abs() < 0.1 && (b.h - a.h).abs() < 0.1
+    }
+    r.send(.Up { x, y })
+    r.run(4000)
+    assert (r.place().x - a.x).abs() < 0.1 && (r.place().y - a.y).abs() < 0.1
+}
+
+test "a hand that leaves the stage leaves the panel on it" {
+    let r = rig()
+    let a = r.place()
+    r.send(.Down { x: a.x + 100.0, y: a.y + 20.0 })
+    r.send(.Move { x: a.x + 900.0, y: a.y - 900.0 })
+    r.run(8)
+    let b = r.place()
+    assert b.w == a.w && b.h == a.h && b.x > a.x && b.y < a.y
+}
+
+test "a panel caught on its way back stays where it was caught" {
+    let r = rig()
+    let a = r.place()
+    r.say(.Grab(0.0, 0.0))
+    r.say(.Drag(40.0, -250.0))
+    r.run(40)
+    r.say(.Drop)
+    r.run(80)
+    let b = r.place()
+    assert b.y < a.y - 20.0
+    let (x, y) = (b.x + 100.0, b.y + 20.0)
+    r.send(.Down { x, y })
+    r.send(.Move { x: x + 10.0, y: y + 5.0 })
+    r.run(8)
+    assert (r.place().x - b.x - 10.0).abs() < 1.0 && (r.place().y - b.y - 5.0).abs() < 1.0
+}
+
+test "a narrow window squeezes the panel" {
+    let r = rig(420.0)
+    assert r.place().w == 420.0 - MARGIN * 2.0
+}
+
+test "regular glass crossfades to clear glass in one place" {
+    let r = rig()
+    assert r.glass(.GlassClear) is .None
+    r.say(.Make(.Clear))
+    r.run(90)
+    let .Some(a) = r.glass(.Glass) else { assert false; return }
+    let .Some(b) = r.glass(.GlassClear) else { assert false; return }
+    assert a.rect == b.rect && a.alpha < 1.0 && b.alpha < 1.0 && (a.alpha + b.alpha - 1.0).abs() < 0.01
+    r.run(3000)
+    assert r.glass(.Glass) is .None && r.glass(.GlassClear) is .Some(_)
+}

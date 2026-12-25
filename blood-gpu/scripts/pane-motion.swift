@@ -4,7 +4,7 @@ import Foundation
 import ScreenCaptureKit
 
 // Compares native glass with the Metal content around it, in the frames the screen shows.
-// playground --probe draws a tinted panel on black with a red mark 6 points outside each edge.
+// miso-ui --probe draws a tinted panel on black with a red mark 6 points outside each edge.
 // Usage: swiftc -O scripts/pane-motion.swift -o build/pane-motion && build/pane-motion PID SECONDS [FRAMES.csv]
 // Run it with the window in view: macOS draws a covered window less often, and then the numbers say less.
 struct Shot { var time = 0.0, metal = [Double](), glass = [Double]() }
@@ -28,7 +28,7 @@ final class Recorder: NSObject, SCStreamOutput {
         func red(_ x: Int, _ y: Int) -> Bool { let p = px + y * row + x * 4; return p[2] > 170 && p[1] < 90 && p[0] < 90 }
         func green(_ x: Int, _ y: Int) -> Double { Double((px + y * row + x * 4)[1]) }
         // The marks, found on a coarse grid and then to the pixel.
-        let left = 205 * scale, right = w - 285 * scale, top = 56 * scale
+        let left = 0, right = w, top = 56 * scale
         var x0 = w, x1 = 0, y0 = h, y1 = 0
         for y in stride(from: top, to: h, by: 6) { for x in stride(from: left, to: right, by: 6) where red(x, y) {
             x0 = min(x0, x); x1 = max(x1, x); y0 = min(y0, y); y1 = max(y1, y)

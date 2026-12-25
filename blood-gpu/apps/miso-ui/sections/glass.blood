@@ -1,0 +1,260 @@
+/// Glass that changes its shape, its kind and its place, with a spring for each. Every one can be turned
+/// around on its way.
+namespace miso_ui.glass
+
+/// The panel's sizes. Each is a real shape of the app: a chip, the composer, a palette.
+@derive(Copy, Eq) pub enum Shape { Chip, Composer, Palette }
+@derive(Copy, Eq) pub enum Tint { None, Accent, Rose }
+@derive(Copy, Eq) pub enum Kind { Regular, Clear }
+@derive(Copy, Eq) pub enum Beads { Together, Apart }
+
+pub enum Msg {
+    Turn(Shape), Dye(Tint), Make(Kind), Spread(Beads)
+    /// Taken hold of where its springs have it.
+    Grab(f32, f32), Drag(f32, f32), Drop
+    /// The next stop of the tour.
+    Step
+}
+
+/// How far the panel is from the place it rests at.
+@derive(Copy, Eq) struct Away { x: f32 = 0.0, y: f32 = 0.0 }
+
+pub struct State {
+    shape: Shape = .Composer
+    tint: Tint = .None
+    kind: Kind = .Regular
+    beads: Beads = .Apart
+    /// How far the panel is from its place, and how far it was when the hand took it.
+    away: Away = Away {}
+    from: Option<Away> = .None
+    /// The next stop of the tour that `--probe` takes.
+    step: u32 = 0
+}
+
+/// What is around the panel: colors for the glass to bend, or black with a red mark outside each of its
+/// edges, for scripts/pane-motion.swift.
+@derive(Copy, Eq) pub enum Ground { Picture, Probe }
+
+const SHAPES: [Shape; 3] = [.Chip, .Composer, .Palette]
+const TINTS: [Tint; 3] = [.None, .Accent, .Rose]
+const KINDS: [Kind; 2] = [.Regular, .Clear]
+const BEADS: [Beads; 2] = [.Together, .Apart]
+
+const PANEL: u32 = miso_ui.NATIVE + 1800
+const FIRST_BEAD: u32 = PANEL + 10
+/// The glass of one group runs together where it comes close.
+const GROUP: u32 = 1
+const WIDE: f32 = 640.0
+const TALL: f32 = 420.0
+/// The room the panel leaves at the edges of its stage.
+const MARGIN: f32 = 16.0
+const BEAD: ui.Size = ui.Size { w: 44.0, h: 40.0 }
+/// How far apart the three buttons stand. Together, they overlap a little.
+const SPREAD: f32 = 34.0
+const OVERLAP: f32 = 2.0
+const EVERY: std.time.Duration = std.time.millis(420)
+
+/// Its size and the radius of its corners.
+fn Shape.size(s: Shape) -> (f32, f32, f32) {
+    match s {
+        .Chip => (188.0, 44.0, 22.0)
+        .Composer => (520.0, 104.0, 24.0)
+        .Palette => (420.0, 320.0, 26.0)
+    }
+}
+
+fn Tint.color(t: Tint, p: kit.Palette) -> Option<ui.Color> {
+    match t {
+        .None => .None
+        .Accent => .Some(p.accent.with_alpha(0.35))
+        .Rose => .Some(p.pink.with_alpha(0.35))
+    }
+}
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let room = std.f32.min(miso_ui.shelf_width(w), WIDE)
+    miso_ui.shelf(mut v, "Panel", 24.0, w, p) { mut v =>
+        choose(mut v, "Panel", ["Chip", "Composer", "Palette"], place_of(SHAPES, s.shape), p) { i => .Turn(SHAPES[i]) }
+    }
+    miso_ui.shelf(mut v, "Buttons", 24.0, w, p) { mut v =>
+        choose(mut v, "Buttons", ["Together", "Apart"], place_of(BEADS, s.beads), p) { i => .Spread(BEADS[i]) }
+    }
+    miso_ui.shelf(mut v, "Glass", 24.0, w, p) { mut v =>
+        choose(mut v, "Glass", ["Regular", "Clear"], place_of(KINDS, s.kind), p) { i => .Make(KINDS[i]) }
+    }
+    miso_ui.shelf(mut v, "Tint", 24.0, w, p) { mut v =>
+        choose(mut v, "Tint", ["None", "Accent", "Rose"], place_of(TINTS, s.tint), p) { i => .Dye(TINTS[i]) }
+    }
+    miso_ui.shelf(mut v, "Stage", 24.0, w, p) { mut v => stage(s, .Picture, ui.Size { w: room, h: TALL }, p, mut v) }
+}
+
+priv fn place_of<T: std.Eq>(all: [T], one: T) -> u64 {
+    for i in 0..all.len { if all[i] == one { return i } }
+    0
+}
+
+priv fn choose(mut v: ui.View<Msg>, name: str, names: [str], picked: u64, p: kit.Palette, send: |u64| -> Msg) {
+    kit.segments(mut v, "choice", name, names, picked, kit.Segments {}, p, send)
+}
+
+/// The panel at the bottom of a box of this size, with the three buttons over it.
+pub fn stage(s: State, ground: Ground, size: ui.Size, p: kit.Palette, mut v: ui.View<Msg>) {
+    let clear = v.spring("clear", if s.kind is .Clear { 1.0 } else { 0.0 }, ui.motion.SETTLE)
+    let look = v.style(ui.Style { radius: 18.0, squircle: true, clip_children: true })
+    v.stack("stage", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: look }) { mut v =>
+        match ground {
+            .Picture => { picture(size, p, mut v); beads(s, size, clear, p, mut v) }
+            .Probe => v.rect("black", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0, 1.0)) }) })
+        }
+        panel(s, ground, size, clear, p, mut v)
+    }
+}
+
+/// Tiles in every color, with words on them.
+priv fn picture(size: ui.Size, p: kit.Palette, mut v: ui.View<Msg>) {
+    let inks: [ui.Color; 8] = [p.orange, p.pink, p.green, p.blue, p.purple, p.cyan, p.yellow, p.red]
+    let white = ui.Color.from_rgb(0xFFFFFF, 1.0)
+    let words = v.style(ui.Style { color: .Some(white), font: kit.Text.Headline.font() })
+    v.col("picture", ui.Box { h: .Fill, gap: 10.0 }) { mut v =>
+        for row in 0..4u64 {
+            v.row_ix(row, ui.Box { h: .Fill, gap: 10.0 }) { mut v =>
+                for col in 0..3u64 {
+                    let at = row * 3 + col
+                    let colors = ui.Gradient { from: inks[at % 8], to: inks[(at + 3) % 8], vertical: true }
+                    let tile = ui.Style { radius: 14.0, squircle: true, gradient: .Some(colors), pad: ui.Insets.all(14.0) }
+                    v.col_ix(col, ui.Box { h: .Fill, style: v.style(tile) }) { mut v => v.text("title", "Tile ${at + 1}", words) }
+                }
+            }
+        }
+    }
+    v.decorative()
+}
+
+/// Three buttons that run together into one capsule and pull apart again.
+priv fn beads(s: State, size: ui.Size, clear: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let open = v.spring("spread", if s.beads is .Apart { 1.0 } else { 0.0 }, kit.TURN)
+    let apart = BEAD.w + open * SPREAD - OVERLAP
+    let symbols: [str; 3] = ["sidebar.left", "square.and.pencil", "ellipsis"]
+    let first = (size.w - BEAD.w) / 2.0 - apart
+    for i in 0..3u64 {
+        let at = ui.Rect.new(first + apart * i.to_f32(), 20.0, BEAD.w, BEAD.h)
+        miso_ui.put(mut v, "bead $i", at, ui.Style {}) { mut v =>
+            let look = ui.GlassLook { id: FIRST_BEAD + i.to_u32(), radius: BEAD.h / 2.0, group: GROUP, clear, tint: s.tint.color(p) }
+            v.glass_box("glass", look, ui.Box { w: .Fixed(BEAD.w), h: .Fixed(BEAD.h) }) { mut v =>
+                v.col("knob", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    v.system_symbol("icon", symbols[i], 20.0, 15.0, 1, .Color { color: p.label })
+                }
+            }
+        }
+    }
+}
+
+/// Keeps the panel, `w` by `h`, on its stage however far the hand goes.
+priv fn kept(away: Away, size: ui.Size, w: f32, h: f32) -> Away {
+    let side = std.f32.max(0.0, (size.w - w) / 2.0)
+    let up = std.f32.max(0.0, size.h - h - MARGIN)
+    Away { x: std.num.clamp(away.x, -side, side), y: std.num.clamp(away.y, -up, MARGIN) }
+}
+
+priv fn panel(s: State, ground: Ground, size: ui.Size, clear: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let (to_w, to_h, to_r) = s.shape.size()
+    let w = v.spring("w", std.f32.min(to_w, size.w - MARGIN * 2.0), kit.TURN)
+    let h = v.spring("h", to_h, kit.TURN)
+    let r = v.spring("r", to_r, kit.TURN)
+    // Under the pointer the panel is exactly where the pointer is. The springs only keep up for the drop.
+    let held = s.from is .Some(_)
+    let follow = if held { kit.FOLLOW } else { kit.TURN }
+    let sprung = Away { x: v.spring("dx", s.away.x, follow), y: v.spring("dy", s.away.y, follow) }
+    let away = kept(if held { s.away } else { sprung }, size, w, h)
+    let at = ui.Rect.new((size.w - w) / 2.0 + away.x, size.h - MARGIN - h + away.y, w, h)
+    miso_ui.put(mut v, "panel", at, ui.Style {}) { mut v =>
+        v.on_drag { e =>
+            match e.kind {
+                .Start => .Some(.Grab(away.x, away.y))
+                .Move => .Some(.Drag(e.dx, e.dy))
+                _ => .Some(.Drop)
+            }
+        }
+        if ground is .Probe { marks(w, h, mut v) }
+        let tint: Option<ui.Color> = if ground is .Probe { .Some(ui.Color.from_rgb(0x00FF00, 1.0)) } else { s.tint.color(p) }
+        let shape = v.style(ui.Style { clip_children: true, radius: r, squircle: true })
+        v.glass_box("glass", ui.GlassLook { id: PANEL, radius: r, clear, tint }, ui.Box { h: .Fill, style: shape }) { mut v =>
+            if ground is .Picture { bodies(s, p.on_glass(), mut v) }
+        }
+    }
+}
+
+/// A red mark 6 points outside the middle of each edge.
+priv fn marks(w: f32, h: f32, mut v: ui.View<Msg>) {
+    v.stack("marks", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+        let fill = ui.Color.from_rgb(0xFF0000, 1.0)
+        for at in [
+            ui.Rect.new(-14.0, h * 0.5 - 8.0, 8.0, 16.0), ui.Rect.new(w + 6.0, h * 0.5 - 8.0, 8.0, 16.0)
+            ui.Rect.new(w * 0.5 - 8.0, -14.0, 16.0, 8.0), ui.Rect.new(w * 0.5 - 8.0, h + 6.0, 16.0, 8.0)
+        ] { let _ = v.paint_rect(ui.PaintRect { at, fill }) }
+    }
+}
+
+/// What is on the panel. While it turns, one body fades out before the next fades in.
+priv fn bodies(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.stack("bodies", ui.Box { h: .Fill }) { mut v =>
+        body(mut v, "chip", s.shape == .Chip) { mut v =>
+            v.row("in", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 8.0 }) { mut v =>
+                v.system_symbol("icon", "sparkles", 18.0, 14.0, 1, .Color { color: p.label })
+                miso_ui.say(mut v, "text", "3 changes ready", 0.0, kit.Text.Body.weight(ui.FACE_MEDIUM), p.label)
+            }
+        }
+        body(mut v, "composer", s.shape == .Composer) { mut v =>
+            v.col("in", ui.Box { h: .Fill, justify: .SpaceBetween, pad: ui.Insets.all(16.0) }) { mut v =>
+                miso_ui.say(mut v, "ask", "Drag the panel. Let go and it springs back.", 0.0, kit.Text.Body.font(), p.secondary)
+                miso_ui.say(mut v, "bar", "Ask first", 0.0, kit.Text.Callout.font(), p.secondary)
+            }
+        }
+        body(mut v, "palette", s.shape == .Palette) { mut v =>
+            v.col("in", ui.Box { h: .Fill, gap: 20.0, pad: ui.Insets.all(18.0) }) { mut v =>
+                for name in ["Search commands", "New thread", "Open project", "Show changes", "Switch account", "Settings"] {
+                    miso_ui.say(mut v, name, name, 0.0, kit.Text.Body.font(), if name == "Search commands" { p.secondary } else { p.label })
+                }
+            }
+        }
+    }
+}
+
+@inline
+priv fn body(mut v: ui.View<Msg>, key: str, on: bool, inside: |mut ui.View<Msg>| -> ()) {
+    let t = v.spring(key, if on { 1.0 } else { 0.0 }, if on { ui.motion.REFLOW } else { ui.motion.LEAD })
+    let shown = ui.clamp01(t * 1.6 - 0.6)
+    if shown <= 0.0 { return }
+    let g = v.open_col(key, ui.Box { h: .Fill, style: v.style(ui.Style { opacity: shown }) })
+    inside(mut v)
+    v.end(move g)
+}
+
+/// One stop of the tour. Stops come faster than the springs settle, so each one interrupts.
+priv fn State.tour(mut s: State) {
+    s.step += 1
+    let at = s.step % 8
+    s.shape = match at % 4 { 0 => .Chip, 2 => .Composer, _ => .Palette }
+    s.away = match at {
+        1 => Away { x: -90.0 }
+        2 => Away { y: -160.0 }
+        3 => Away { x: 120.0 }
+        4 => Away { y: -300.0 }
+        5 => Away { x: 60.0 }
+        6 => Away { y: -80.0 }
+        _ => Away {}
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match msg {
+        .Turn(shape) => s.shape = shape
+        .Dye(tint) => s.tint = tint
+        .Make(kind) => s.kind = kind
+        .Spread(beads) => s.beads = beads
+        .Grab(x, y) => { s.away = Away { x, y }; s.from = .Some(s.away) }
+        .Drag(x, y) => if s.from is .Some(at) { s.away = Away { x: at.x + x, y: at.y + y } }
+        .Drop => { s.from = .None; s.away = Away {} }
+        .Step => { s.tour(); cmds.after(EVERY, .Step) }
+    }
+}

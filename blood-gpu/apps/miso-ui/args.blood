@@ -15,6 +15,7 @@ fn configure(mut s: State, args: Vec<str>) -> str needs { std.sys.Fs } {
             "--light" => { s.look = .Light }
             "--dark" => { s.look = .Dark }
             "--hud" => { s.tools.hud = true }
+            "--probe" => { s.probe = true }
             "--page" => { section = move value; used = 2 }
             "--wide" => { s.wide = std.f32.max(820.0, (std.num.parse_u64(value) ?? 1240).to_f32()); used = 2 }
             "--hot" => { s.tools.hot = move value; used = 2 }
