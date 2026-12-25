@@ -109,6 +109,8 @@ fn touch<Msg>(mut v: ui.View<Msg>, label: str, u: Use, move msg: Msg) {
     let st = v.style(ui.Style {
         bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()), font: HIDDEN, pad: ui.Insets.zero()
     })
+    // It comes first, so that what the control says next goes to the button.
+    if !u.enabled { rest(mut v) }
     v.button_box("touch", label, .Fill, .Fill, st, move msg)
     // As on the Mac, a click on a control leaves the caret in the text field it was in.
     v.keep_focus()
@@ -116,7 +118,6 @@ fn touch<Msg>(mut v: ui.View<Msg>, label: str, u: Use, move msg: Msg) {
     if !u.enabled || u.expanded {
         v.describe((if u.enabled { 0u8 } else { ui.DISABLED }) | (if u.expanded { ui.EXPANDED } else { 0u8 }), "")
     }
-    if !u.enabled { rest(mut v) }
 }
 
 /// A control that is off doesn't hear the pointer, but its tip still shows. This part only knows that

@@ -421,6 +421,17 @@ test "VoiceOver hears the name of a progress bar, a spinner and a search" {
     assert off.w.a11y.speak(at("7", "find").child("field")) == "Search, text field, abc, dimmed"
 }
 
+test "a control that is off keeps its kind and value for VoiceOver" {
+    let b = bench(Prefs { enabled: false, sync: true, check: .Mixed })
+    assert b.w.a11y.speak(id("0", "go")) == "Cancel, button, dimmed"
+    assert b.w.a11y.speak(id("1", "sync")) == "Sync, switch, checked, dimmed"
+    assert b.w.a11y.speak(id("2", "tabs")) == "View, radio group, Chat, dimmed"
+    assert b.w.a11y.speak(id("3", "level")) == "Volume, slider, 50, dimmed"
+    assert b.w.a11y.speak(id("4", "check")) == "Tests, check box, mixed, dimmed"
+    assert b.w.a11y.speak(id("5", "font")) == "Font, pop up button, Menlo, dimmed"
+    assert b.w.a11y.speak(at("6", "theme").child("touch")) == "Appearance, radio group, Automatic, dimmed"
+}
+
 test "a disabled control takes no pointer, no key and no focus" {
     let b = bench(Prefs { enabled: false })
     for y in [12.0f32, 52.0, 92.0, 128.0, 168.0, 212.0, 270.0, 334.0, 420.0] { b.click(12.0, y) }
