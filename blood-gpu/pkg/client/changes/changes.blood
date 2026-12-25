@@ -61,7 +61,7 @@ priv fn State.read(mut s: State) {
     let .Some(i) = s.current() else { s.reads = ""; return }
     let key = "${s.thread}\n${s.files[i].id()}\n${s.files[i].patch}"
     if s.reads == key { return }
-    s.patch = kit.transcript.State.patch(s.files[i].patch, 0.0)
+    s.patch = kit.transcript.State.patch(s.files[i].patch, -2.0)
     s.reads = move key
 }
 fn State.pick(mut s: State, id: str) { s.picked.insert(s.thread.clone(), id.clone()); s.read() }
@@ -131,7 +131,7 @@ priv fn State.draw_files(s: State, now: u64, p: kit.Palette, mut v: ui.View<Msg>
         for i in 0..order.len() {
             let f = s.files[order[i]]
             if i == 0 || f.preexisting != s.files[order[i - 1]].preexisting {
-                v.stack(if f.preexisting { "before" } else { "during" }, ui.Box { h: .Fixed(HEADING), pad: ui.Insets { left: 25.0, top: 7.0, right: 0.0, bottom: 0.0 } }) { mut v => text(mut v, if f.preexisting { "Pre-existing" } else { "During thread" }, "", ui.Font.sized(kit.CAPTION, ui.FACE_SEMIBOLD), p.secondary) }
+                v.stack(if f.preexisting { "before" } else { "during" }, ui.Box { h: .Fixed(HEADING), pad: ui.Insets { left: 25.0, top: 5.0, right: 0.0, bottom: 0.0 } }) { mut v => text(mut v, if f.preexisting { "Pre-existing" } else { "During thread" }, "", ui.Font.sized(kit.CAPTION, ui.FACE_SEMIBOLD), p.secondary) }
             }
             draw_file(p, mut v, f, order[i], order[i] == now, w)
         }

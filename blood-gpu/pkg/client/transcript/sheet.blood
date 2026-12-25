@@ -24,7 +24,7 @@ pub fn Sheet.file(path: str, source: str) -> Sheet { .File { name: model.file_na
 pub fn Sheet.question(question: model.Question) -> Sheet { .Question(Form.new(question)) }
 pub fn Sheet.review(request: model.Approval, allow: bool) -> Sheet {
     let details = if request.details.is_empty() { "${request.action}\n${request.folder}" } else { request.details.clone() }
-    .Review { request: request.clone(), allow, view: kit.transcript.State.file("request.txt", details, 10.0) }
+    .Review { request: request.clone(), allow, view: kit.transcript.State.file("request.txt", details, 8.0).inset(22.0) }
 }
 fn State.open_sheet(mut s: State, move sheet: Sheet) { s.sheet = move sheet; s.placed = false }
 /// Whether it still belongs to what the turn waits for. A file stays open while an answer arrives.
@@ -83,7 +83,7 @@ priv fn State.close_with(mut s: State, yes: bool) -> Option<Ask> {
 pub fn State.draw_sheet(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32, paint: Option<fn(mut ui.View<kit.transcript.Msg>, str, f32, f32) -> ()>) {
     if !s.sheet.is_open() { return }
     let cover = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(ui.Color.srgb(0u8, 0u8, 0u8, if p.dark { 0.35 } else { 0.12 })), fade_enter: true, fade_exit: true })
-    let g = v.open_stack("sheet cover", ui.Box { w: .Fixed(w), h: .Fixed(h), style: cover, align: .Center, justify: .Center })
+    let g = v.open_col("sheet cover", ui.Box { w: .Fixed(w), h: .Fixed(h), style: cover, align: .Center, justify: .Center })
     v.scope("sheet", |move m: SheetMsg| -> Msg { .Sheet(move m) }) { mut v =>
         match s.sheet {
             .None => {}

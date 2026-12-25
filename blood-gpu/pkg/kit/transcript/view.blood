@@ -368,7 +368,7 @@ priv fn draw_head(mut v: ui.View<Msg>, g: Ground, plan: Plan, row: u64, line: Li
     let left = x + if line.child { 24.0 } else { 0.0 }
     let has = line.end > spot.line + 1
     let text_x: f32 = if line.symbol.is_empty() { 0.0 } else { 24.0 }
-    let room = plan.f.column - (left - x) - text_x - if has { 18.0 } else { 0.0 }
+    let room = plan.f.column - (left - x) - text_x - 4.0 - if has { 18.0 } else { 0.0 }
     let at = open_at(mut v, "line${spot.line}", left, y)
     let font = plain_font()
     let link = !line.file.is_empty() && line.title == "Read ${file_name(line.file)}"
@@ -379,10 +379,10 @@ priv fn draw_head(mut v: ui.View<Msg>, g: Ground, plan: Plan, row: u64, line: Li
     let base = spot.h / 2.0 + 5.0
     put_text(mut v, title, text_x, base, shown_w, font, Ink.Secondary.color(g.p))
     if link {
-        // The file's name has a quiet dotted line under it.
+        // The file's name has a quiet dashed line under it.
         let start = v.measure_text("Read ", font)
         let dot = start
-        while dot < shown_w { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(text_x + dot, base + 2.0, 1.0, 1.0), fill: g.p.tone(0.25) }); dot += 3.0 }
+        while dot < shown_w { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(text_x + dot, base + 1.5, std.f32.min(3.0, shown_w - dot), 1.0), fill: g.p.tone(0.25) }); dot += 6.0 }
     }
     if !line.symbol.is_empty() {
         let icon = open_at(mut v, "icon", 0.0, spot.h / 2.0 - 8.0)
@@ -390,7 +390,7 @@ priv fn draw_head(mut v: ui.View<Msg>, g: Ground, plan: Plan, row: u64, line: Li
         v.decorative()
         v.end(move icon)
     }
-    if has { draw_chevron(mut v, g, spot.open, line.symbol.is_empty(), text_x + shown_w + 6.0, spot.h / 2.0 - 6.0) }
+    if has { draw_chevron(mut v, g, spot.open, line.symbol.is_empty(), std.f32.min(plan.f.column - (left - x) - 13.0, text_x + shown_w + 8.0), spot.h / 2.0 - 6.0) }
     if has { name_it(mut v, line.title) }
     v.end(move head)
     v.describe(if has && line.open { ui.EXPANDED } else { 0 }, if has { "" } else { line.title[0..] })
@@ -429,10 +429,16 @@ fn file_name(path: str) -> str { let parts = path.split("/"); parts[parts.len() 
 
 /// Cuts `value` so that it ends in an ellipsis inside `room`.
 fn shortened(mut v: ui.View<Msg>, value: str, font: ui.Font, room: f32) -> str {
-    let spans = [ui.RichSpan { end: value.len().to_u32(), font }]
-    let one = v.wrap_rich(value, spans, std.f32.max(20.0, room - 14.0))
-    let end = one.lines[0].end.to_u64()
-    "${value[0..end]}…"
+    // Half of what is left at a time.
+    let low: u64 = 0
+    let high = value.len()
+    let best = "…"
+    while low < high {
+        let keep = (low + high + 1) / 2
+        let next = "${std.text.trim(value[0..value.floor_char_boundary(keep)])}…"
+        if v.measure_text(next, font) <= room { best = move next; low = keep } else { high = keep - 1 }
+    }
+    move best
 }
 
 priv fn draw_actions(mut v: ui.View<Msg>, g: Ground, s: State, row: u64, x: f32, y: f32) {

@@ -119,7 +119,7 @@ priv fn lay_blocks<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, doc: Do
         let b = doc.blocks[i]
         if i > from && b.first < b.last && doc.pieces[b.first].start >= limit { break }
         // Panels start on whole points.
-        if b.before == BESIDE_CODE || b.before == BETWEEN_CODE { at = std.f32.ceil(at) }
+        if b.before == BESIDE_CODE { at = std.f32.ceil(at) }
         if i > from { at += b.before }
         let key = mix(id, i)
         match b.kind {

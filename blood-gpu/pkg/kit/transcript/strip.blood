@@ -59,6 +59,8 @@ fn draw_strip(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, row: u64, in
         let edge = v.open_stack("edge", ui.Box { w: .Fill, h: .Fill })
         let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, w, TILE), fill: ui.Color.clear(), radius: 10.0, border_w: 1.0, border_color: g.p.separator })
         v.end(move edge)
+        let me = here.child("at$i").child("tile")
+        if s.seeking == .Some(me) && left[i] < slide + room - 2.0 && left[i] + w > slide + 2.0 { v.tell(.Found(me)) }
         v.end(move tile)
         v.describe_role(.Button)
         v.describe_name("${p.name}, ${i + 1} of $n${if here_it_is { "" } else { ", preview unavailable" }}")

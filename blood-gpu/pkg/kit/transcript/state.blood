@@ -33,6 +33,8 @@ pub struct State {
     opened: Map<u64, bool> = Map.new()
     /// The strip of images that arrow keys move.
     walking: u64 = 0
+    /// The image that gets the keyboard once it shows. What is out of sight cannot have it.
+    seeking: Option<ui.Id> = .None
     /// Ids never repeat.
     next_id: u64 = 1
     /// The guessed height above each row.
@@ -105,6 +107,8 @@ pub enum Msg {
     Look { row: u64, line: u64, picture: u64 }
     /// The keyboard moves to another image, and its strip to `x`.
     Walk { to: ui.Id, code: u64, x: f32 }
+    /// That image is in view.
+    Found(ui.Id)
     /// The buttons of the card.
     Accept
     Decline
@@ -301,6 +305,7 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
             let x = std.num.clamp((s.slid.lookup(code) ?? 0.0) + by, 0.0, most)
             s.slid.insert(code, x)
             s.walking = 0
+            s.seeking = .None
         }
         .Press { pos, clicks, extend, x, y } => { s.pressed = .Some((x, y)); s.press(pos, clicks, extend) }
         .Drag { x, y, from, height } => {
@@ -334,7 +339,8 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
         .Follow { row, link } => return s.link(row, link)
         .File { row, line } => return .Some(.File(s.rows[row].lines[line].file.clone()))
         .Look { row, line, picture } => return .Some(.Picture(s.rows[row].lines[line].pictures[picture].id.clone()))
-        .Walk { to, code, x } => { s.slid.insert(code, x); s.walking = code; cmds.focus(to) }
+        .Walk { to, code, x } => { s.slid.insert(code, x); s.walking = code; s.seeking = .Some(to) }
+        .Found(to) => { s.seeking = .None; cmds.focus(to) }
         .Accept => return .Some(.Accept)
         .Decline => return .Some(.Decline)
         .Menu { pos, link } => {

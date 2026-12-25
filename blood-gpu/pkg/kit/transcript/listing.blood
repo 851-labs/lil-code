@@ -34,6 +34,9 @@ pub fn State.patch(value: str, top: f32) -> State { alone(Doc.lines(value, .None
 /// A transcript that shows one file in the colors of its language.
 pub fn State.file(name: str, source: str, top: f32) -> State { alone(Doc.lines(source, .Some(code_language(name))), source, top) }
 
+/// The same with `edge` points free on both sides together.
+pub fn State.inset(move s: State, edge: f32) -> State { s.page.gutter = edge; move s }
+
 priv fn alone(move doc: Doc, value: str, top: f32) -> State {
     let s = State { page: Page { column: 1.0e5, gutter: 32.0, top }, jumps: false, rest: 16.0 }
     s.push(Row { id: 0, shape: .Note, source: value.clone(), doc: .Some(move doc) })

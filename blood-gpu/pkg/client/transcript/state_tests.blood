@@ -122,3 +122,41 @@ test "a window at rest draws nothing" {
         assert r.shell.presented == frames
     }
 }
+
+test "arrow keys walk the images of a strip and bring them into view" {
+    let c = model.sample_history()[0].clone()
+    c.id = "images"
+    c.entries = []
+    let _ = c.add(.Prompt("Look at these"))
+    let images = [model.ViewedImage { id: "i$i", name: "Study ${i + 1}", width: 600, height: 400 } for i in 0..12]
+    let _ = c.add(.Work(.Call(model.ToolCall { kind: .Images(images) })))
+    c.phase = .Streaming
+    let r = Room.of(c)
+    let pictures: Set<str> = Set.new()
+    for i in 0..12 { pictures.insert("i$i") }
+    r.d.s.grant(kit.transcript.Assets { pictures }, c, 0)
+    r.wait(3)
+    assert r.go("Study 1, 1 of 12")
+    for _ in 0..7 { r.key(.Right); r.wait(40) }
+    assert r.focus().starts_with("Study 8, 8 of 12")
+    r.key(.End); r.wait(60)
+    assert r.focus().starts_with("Study 12, 12 of 12")
+    r.key(.Space)
+    assert r.d.s.sheet is .Picture(image) && image.name == "Study 12"
+}
+
+test "a sent message flies to its row, and the answer goes on under it" {
+    let c = model.sample_history()[0].clone()
+    let r = Room.of(c)
+    let _ = c.add(.Prompt("And now?"))
+    c.phase = .Streaming
+    r.d.s.sent(c, "And now?", kit.transcript.Launch { x: 100.0, y: 640.0, w: 500.0 }, r.scene.now_ns)
+    r.scene.invalidate()
+    r.wait(4)
+    let _ = c.receive(.Delta("Next"), 1)
+    r.d.s.update(c, r.scene.now_ns)
+    r.scene.invalidate()
+    r.wait(200)
+    assert r.d.s.view.showing() == State.of(c, "Codex", 0).view.showing()
+    assert r.d.s.view.following()
+}

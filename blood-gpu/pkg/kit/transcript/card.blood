@@ -58,9 +58,9 @@ fn draw_card(mut v: ui.View<Msg>, g: Ground, c: Card, x: f32, y: f32, w: f32, h:
 priv fn card_line(mut v: ui.View<Msg>, key: str, value: str, x: f32, base: f32, w: f32, font: ui.Font, color: ui.Color, middle: bool) {
     let words = value.replace("\n", " ")
     let shown = if v.measure_text(words, font) <= w { move words } else if middle { shorten_middle(mut v, words, font, w) } else { shortened(mut v, words, font, w) }
-    put_text(mut v, shown, x, base, w, font, color)
     let at = open_at(mut v, key, x, base - 15.0)
     let line = v.open_stack("line", ui.Box { w: .Fixed(w), h: .Fixed(20.0) })
+    put_text(mut v, shown, 0.0, 15.0, w, font, color)
     v.describe(ui.READ_ONLY, value)
     v.end(move line)
     v.end(move at)
