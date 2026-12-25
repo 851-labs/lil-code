@@ -1,7 +1,9 @@
 /// Sign-ins with programs of the system in place of a provider's. None of them opens anything.
 namespace live.accounts
 
-priv fn stand_in(path: str, arguments: Vec<str>) -> Login { Login { program: path.clone(), arguments: arguments.clone(), signature: "anchor apple" } }
+priv fn stand_in(path: str, arguments: Vec<str>) -> Login {
+    Login { program: path.clone(), arguments: arguments.clone(), signature: "anchor apple" }
+}
 
 test "only the vendor’s own program may sign in" {
     provide { std.sys.Host } {

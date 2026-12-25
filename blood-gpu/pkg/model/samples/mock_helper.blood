@@ -84,7 +84,11 @@ pub fn MockHelper.run(mut h: MockHelper, ticket: u64, request: AccessRequest, cu
     if move answer is .Ok(report) { return .Result { ticket, report } }
     // A second window may already have resolved this approval or replaced
     // the helper. Refresh without claiming success.
-    let latest = if h.state is .Ready(report) { report.clone() } else { ServerReport { connection: .Offline, ..current.clone() } }
+    let latest = if h.state is .Ready(report) {
+        report.clone()
+    } else {
+        ServerReport { connection: .Offline, ..current.clone() }
+    }
     .Result { ticket, report: latest, confirmed: false }
 }
 priv fn MockHelper.look(h: MockHelper, current: ServerReport) -> ServerReport {

@@ -2,7 +2,9 @@
 namespace model
 
 /// A workspace's rows say less: every conversation there has a project.
-pub fn SidebarLayout.connected() -> SidebarLayout { SidebarLayout { properties: [.Host, .Timestamp, .Status, .Worktree] } }
+pub fn SidebarLayout.connected() -> SidebarLayout {
+    SidebarLayout { properties: [.Host, .Timestamp, .Status, .Worktree] }
+}
 
 pub fn SidebarLayout.shows(l: SidebarLayout, property: SidebarProperty) -> bool { l.properties.contains(property) }
 pub fn SidebarLayout.toggle_property(mut l: SidebarLayout, property: SidebarProperty) {
@@ -21,8 +23,18 @@ pub fn SidebarLayout.parent(l: SidebarLayout, thread: Conversation) -> SidebarGr
     if !thread.section_id.is_empty() { return .Custom(thread.section_id.clone()) }
     match l.grouping {
         .None => .Main
-        .Project => .Project(if thread.directory_entry is .Some(e) { e.project_id.clone() } else if thread.project == NO_PROJECT { "" } else { thread.project.clone() })
-        .Host => .Host(if thread.directory_entry is .Some(e) { e.owner_id.clone() } else { thread.draft.identity.host.name() })
+        .Project => .Project(
+            if thread.directory_entry is .Some(e) {
+                e.project_id.clone()
+            } else if thread.project == NO_PROJECT {
+                ""
+            } else {
+                thread.project.clone()
+            }
+        )
+        .Host => .Host(
+            if thread.directory_entry is .Some(e) { e.owner_id.clone() } else { thread.draft.identity.host.name() }
+        )
     }
 }
 /// Opens whatever hides a conversation.
@@ -45,13 +57,18 @@ pub fn SidebarLayout.rows(l: SidebarLayout, app: App, drop_targets: bool) -> Vec
     }
     if drop_targets || list.groups.contains(.Pinned) { list.add(l, app, .Pinned, "Pinned", "") }
     for section in app.sections { list.add(l, app, .Custom(section.id.clone()), section.name, "") }
-    if drop_targets || list.groups.contains(.Main) || !subgroups.is_empty() { list.add(l, app, .Main, l.grouping.heading(), "") }
+    if drop_targets || list.groups.contains(.Main) || !subgroups.is_empty() {
+        list.add(l, app, .Main, l.grouping.heading(), "")
+    }
     if !l.is_collapsed(.Main) {
         for group in subgroups {
             let .Some(members) = list.groups.lookup(group) else { continue }
             let first = app.threads[members[0]].clone()
             match group {
-                .Project(id) => list.add(l, app, group, app.folder_title(id, first.project, list.namesakes(app, subgroups, first.project)), "folder")
+                .Project(id) => list.add(
+                    l, app, group, app.folder_title(id, first.project, list.namesakes(app, subgroups, first.project))
+                    "folder"
+                )
                 .Host(_) => {
                     let name = first.host_name()
                     list.add(l, app, group, name, host_symbol(name))
@@ -68,7 +85,9 @@ struct RowList { groups: Map<SidebarGroup, Vec<u64>>, rows: Vec<SidebarRow> = []
 
 priv fn RowList.add(mut list: RowList, l: SidebarLayout, app: App, group: SidebarGroup, title: str, symbol: str) {
     let open = !l.is_collapsed(group)
-    list.rows.push(SidebarRow { item: .Group(group.clone()), title: title.clone(), symbol: symbol.clone(), expanded: open })
+    list.rows.push(SidebarRow {
+        item: .Group(group.clone()), title: title.clone(), symbol: symbol.clone(), expanded: open
+    })
     if !open && group.is_section() { return }
     let members = list.groups.lookup(group) ?? []
     if group.keeps_member_order() {
@@ -83,7 +102,10 @@ priv fn RowList.add(mut list: RowList, l: SidebarLayout, app: App, group: Sideba
 priv fn RowList.namesakes(list: RowList, app: App, subgroups: Vec<SidebarGroup>, name: str) -> Vec<str> {
     let ids: Vec<str> = []
     for group in subgroups {
-        if group is .Project(id) && list.groups.get_view(group) is .Some(members) && app.threads[members[0]].project == name { ids.push(id.clone()) }
+        if group is .Project(id) && list.groups.get_view(group) is .Some(members)
+            && app.threads[members[0]].project == name {
+            ids.push(id.clone())
+        }
     }
     ids
 }
@@ -91,11 +113,15 @@ priv fn RowList.namesakes(list: RowList, app: App, subgroups: Vec<SidebarGroup>,
 priv fn App.folder_title(app: App, id: str, name: str, namesakes: Vec<str>) -> str {
     if namesakes.len() < 2 { return name.clone() }
     let paths = [p.path.clone() for p in app.state.projects if namesakes.contains(p.id)]
-    if app.state.projects.find_index({ p => p.id == id }) is .Some(i) { return "$name · ${Project.parent(app.state.projects[i].path, paths)}" }
+    if app.state.projects.find_index({ p => p.id == id }) is .Some(i) {
+        return "$name · ${Project.parent(app.state.projects[i].path, paths)}"
+    }
     "$name · ${(namesakes.find_index({ n => n == id }) ?? 0) + 1}"
 }
 
-fn Conversation.host_name(c: Conversation) -> str { if c.directory_entry is .Some(e) { e.host.clone() } else { c.draft.identity.host.name() } }
+fn Conversation.host_name(c: Conversation) -> str {
+    if c.directory_entry is .Some(e) { e.host.clone() } else { c.draft.identity.host.name() }
+}
 fn Conversation.needs_approval(c: Conversation) -> bool { c.needs_review || c.phase.needs_person() }
 priv fn Conversation.row_state(c: Conversation) -> RowState {
     match c.phase {
@@ -103,7 +129,15 @@ priv fn Conversation.row_state(c: Conversation) -> RowState {
         .Waiting(_) => .Approval
         .Asking(_) => .Question
         .Failed(_) => .Failure
-        .Idle => if c.needs_review { .Approval } else if !c.draft.text.is_empty() { .Draft } else if c.unread { .Unread } else { .Normal }
+        .Idle => if c.needs_review {
+            .Approval
+        } else if !c.draft.text.is_empty() {
+            .Draft
+        } else if c.unread {
+            .Unread
+        } else {
+            .Normal
+        }
     }
 }
 priv fn RowState.symbol(s: RowState) -> str {
@@ -129,13 +163,22 @@ priv fn SidebarLayout.row(l: SidebarLayout, thread: Conversation, group: Sidebar
     let shows_host = l.shows(.Host) && (group.is_section() || l.grouping != SidebarGrouping.Host)
     let facts: Vec<str> = []
     if l.shows(.Status) && status != RowState.Normal && status != RowState.Unread { facts.push(status.name()) }
-    if l.shows(.Project) && (group.is_section() || l.grouping != SidebarGrouping.Project) && thread.project != NO_PROJECT { facts.push(thread.project.clone()) }
+    if l.shows(.Project) && (group.is_section() || l.grouping != SidebarGrouping.Project)
+        && thread.project != NO_PROJECT {
+        facts.push(thread.project.clone())
+    }
     if l.shows(.Branch) { facts.push(thread.draft.branch.clone()) }
-    if l.shows(.Worktree) && thread.draft.location == Location.Worktree { facts.push(if connected { "Worktree" } else { "${thread.project}-demo" }) }
+    if l.shows(.Worktree) && thread.draft.location == Location.Worktree {
+        facts.push(if connected { "Worktree" } else { "${thread.project}-demo" })
+    }
     if shows_host && connected && host != Host.Mac.name() { facts.push(host.clone()) }
     SidebarRow {
         item: .Thread(thread.id.clone()), title: thread.title.clone(), symbol: status.symbol(), status
-        harness: if thread.directory_entry is .Some(e) { e.provider.clone() } else { thread.draft.identity.provider.clone() }
+        harness: if thread.directory_entry is .Some(e) {
+            e.provider.clone()
+        } else {
+            thread.draft.identity.provider.clone()
+        }
         subtitle: std.text.join(facts, " · "), detail: l.timestamp(thread), host: if shows_host { host } else { "" }
         indented: !group.is_section(), archived: thread.archived, pinned: thread.pinned
     }

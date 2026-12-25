@@ -87,7 +87,10 @@ test "folders with the same name show where they are" {
 }
 fn entry_in(id: str, project: str) -> Conversation {
     let name = if project.is_empty() { "No Project" } else { "Notes" }
-    let entry = DirectoryEntry { id: id.clone(), owner_id: "mac", host: "This Mac", project_id: project.clone(), project: name.clone(), provider: .Tool(.Codex), title: id.clone() }
+    let entry = DirectoryEntry {
+        id: id.clone(), owner_id: "mac", host: "This Mac", project_id: project.clone(), project: name.clone()
+        provider: .Tool(.Codex), title: id.clone()
+    }
     Conversation { id: id.clone(), project: name, title: id.clone(), directory_entry: .Some(entry) }
 }
 

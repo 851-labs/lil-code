@@ -76,6 +76,18 @@ test "a flush waits for the save before it" {
     assert !d.busy()
 }
 
+test "everything asked for during a save becomes one more save, which flushes if any of it did" {
+    let d = editor(SavedWindow {})
+    d.edit_while_connecting("first")
+    assert saving(d.save_due(1)) == "save first"
+    d.edit_while_connecting("second")
+    assert d.flush().is_empty()
+    d.edit_while_connecting("third")
+    assert d.save_due(3).is_empty() && d.save_due(3).is_empty()
+    assert saving(d.saved(true)) == "flush third"
+    assert d.saved(true).is_empty() && !d.busy()
+}
+
 test "an outdated wait saves nothing and samples never save" {
     let d = editor(SavedWindow {})
     d.edit_while_connecting("a")
@@ -150,7 +162,9 @@ test "any order of edits, sends and answers loses no text and reuses no request"
             }
         }
         if kept(d.value) != before { assert d.revision > revision }
-        if d.value.selected != id && d.input(id) != old { assert d.input(id).text == old.text || d.input(id).text.is_empty() }
+        if d.value.selected != id && d.input(id) != old {
+            assert d.input(id).text == old.text || d.input(id).text.is_empty()
+        }
     }
     assert used.len() > 1
 }

@@ -71,7 +71,9 @@ pub fn ToolKind.label(kind: ToolKind) -> str {
     pub group_title: str = ""
 }
 
-pub fn ToolCall.label(call: ToolCall) -> str { if call.title.is_empty() { call.kind.label() } else { call.title.clone() } }
+pub fn ToolCall.label(call: ToolCall) -> str {
+    if call.title.is_empty() { call.kind.label() } else { call.title.clone() }
+}
 
 @derive(Eq) pub enum Outcome {
     Running

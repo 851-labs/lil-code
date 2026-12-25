@@ -83,12 +83,18 @@ test "saved commands are private to the user and to one identity" {
         let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let o = Outbox.open(folder.path(), "d/one")?
-        let p = Prepared { method: steer(), request_id: live.RequestId.new("r1"), label: "Steer", authority: .Owner, body: STEER, issue: "owner" }
+        let p = Prepared {
+            method: steer(), request_id: live.RequestId.new("r1"), label: "Steer", authority: .Owner, body: STEER
+            issue: "owner"
+        }
         o.save(p)?
         let file = std.sys.Fs.list(std.path.join(folder.path(), "outbox/${live.service.sha256_hex("d/one")}"))?[0].name.clone()
         assert std.sys.Fs.stat(std.path.join(folder.path(), "outbox/${live.service.sha256_hex("d/one")}/$file"))?.mode & 0x1ff == 0x180
         assert Outbox.open(folder.path(), "d/two")?.unresolved().is_empty()
-        o.save(Prepared { method: Method { name: "account.save", grant: "admin", mutation: true }, request_id: live.RequestId.new("r2"), ..p.clone() })?
+        o.save(Prepared {
+            method: Method { name: "account.save", grant: "admin", mutation: true }
+            request_id: live.RequestId.new("r2"), ..p.clone()
+        })?
         assert o.unresolved().len() == 1
     }
 }

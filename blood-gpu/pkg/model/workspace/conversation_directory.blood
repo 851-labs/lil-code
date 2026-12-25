@@ -33,7 +33,9 @@ pub fn ConversationDirectory.settled(move d: ConversationDirectory) -> Conversat
     d
 }
 
-pub fn ConversationDirectory.index(d: ConversationDirectory, id: str) -> Option<u64> { d.entries.find_index { e => e.id == id } }
+pub fn ConversationDirectory.index(d: ConversationDirectory, id: str) -> Option<u64> {
+    d.entries.find_index { e => e.id == id }
+}
 pub fn ConversationDirectory.entry(d: ConversationDirectory, id: str) -> Option<view DirectoryEntry> {
     if d.index(id) is .Some(i) { d.entries.get_view(i) } else { .None }
 }

@@ -22,7 +22,11 @@ priv fn App.start_sample(mut app: App, move intent: TurnIntent, move input: Draf
     app.notice = .None
     let sends = intent is .Send | .RetryPending
     let at = app.index(app.selected) ?? 0
-    let c = if app.selected.is_empty() { app.new_conversation(input) } else { app.threads.try_remove(at) ?? Conversation { id: "", project: "", title: "" } }
+    let c = if app.selected.is_empty() {
+        app.new_conversation(input)
+    } else {
+        app.threads.try_remove(at) ?? Conversation { id: "", project: "", title: "" }
+    }
     let id = c.id.clone()
     let effects: Vec<Effect> = [.Changed]
     match c.begin(move intent, input, app.now) {
@@ -30,7 +34,9 @@ priv fn App.start_sample(mut app: App, move intent: TurnIntent, move input: Draf
         .Running(decision) => {
             let run = app.next()
             app.runs.insert(id.clone(), run)
-            effects.push(.Run(Turn { run, thread: id.clone(), project: app.project.clone(), input: move input, decision }))
+            effects.push(.Run(Turn {
+                run, thread: id.clone(), project: app.project.clone(), input: move input, decision
+            }))
         }
     }
     if app.selected.is_empty() {

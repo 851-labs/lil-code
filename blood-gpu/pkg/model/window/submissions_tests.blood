@@ -1,11 +1,16 @@
 namespace model
 
 fn page(text: str) -> ConnectedState {
-    ConnectedState { project: "Example", provider: .Other("Test"), account_id: "account", account_name: "Work", project_id: "project", can_send: true, initial_model: text.clone() }
+    ConnectedState {
+        project: "Example", provider: .Other("Test"), account_id: "account", account_name: "Work"
+        project_id: "project", can_send: true, initial_model: text.clone()
+    }
 }
 fn typed(text: str) -> SavedWindow { SavedWindow { fresh: SavedDraft { text: text.clone() } } }
 priv fn sent(effects: Vec<Effect>) -> (u64, SavedDraft) {
-    for effect in effects { if effect is .Request { ticket, request } && request.action is .Submit(draft) { return (ticket, draft.clone()) } }
+    for effect in effects {
+        if effect is .Request { ticket, request } && request.action is .Submit(draft) { return (ticket, draft.clone()) }
+    }
     (0, SavedDraft {})
 }
 priv fn selections(effects: Vec<Effect>) -> Vec<str> {
@@ -20,7 +25,10 @@ priv fn confirmation(effects: Vec<Effect>) -> u64 {
 priv fn writes(effects: Vec<Effect>) -> str {
     let all: Vec<str> = []
     for effect in effects {
-        if effect is .Save { window, flush } { all.push("${if window.fresh.request is .Some(_) { "pending" } else { "cleared" }}${if flush { " flush" } else { "" }}") }
+        if effect is .Save { window, flush } {
+            let request = if window.fresh.request is .Some(_) { "pending" } else { "cleared" }
+            all.push(if flush { "$request flush" } else { request })
+        }
         if effect is .Request { .. } { all.push("sent") }
     }
     std.text.join(all, ", ")
@@ -75,7 +83,10 @@ test "a decision is confirmed once, for exactly the request shown" {
     assert app.perform(.Confirmed { ticket: active, accepted: true }).is_empty()
 }
 priv fn waiting_row(details: str) -> ConversationRow {
-    ConversationRow { id: "one", title: "Title", model: "Test", status: .Approval { id: "request", summary: "Run tests", folder: "Example", details: details.clone() } }
+    ConversationRow {
+        id: "one", title: "Title", model: "Test"
+        status: .Approval { id: "request", summary: "Run tests", folder: "Example", details: details.clone() }
+    }
 }
 
 test "a failed save sends nothing, and saving again doesn't retry" {
@@ -128,12 +139,17 @@ test "an unconfirmed message keeps its request for a retry" {
 
 test "an answer goes only to the question on show" {
     let question = sample_question()
-    let asking = ConnectedState { can_send: false, can_decide: true, selected: "t", threads: [ConversationRow { id: "t", title: "T", model: "", status: .Question(question.clone()) }], ..page("") }
+    let asking = ConnectedState {
+        can_send: false, can_decide: true, selected: "t"
+        threads: [ConversationRow { id: "t", title: "T", model: "", status: .Question(question.clone()) }], ..page("")
+    }
     let app = App.connect(asking.clone(), WindowDrafts.new(SavedWindow { selected: "t" }, false))
     assert app.can_answer() && !app.can_send("x") && !app.can_respond(true)
     assert app.perform(.Answer { thread: "t", question: question.clone(), answers: ["Brief"] }).is_empty()
     let effects = app.perform(.Answer { thread: "t", question: question.clone(), answers: ["Brief", "Me"] })
-    assert effects.view_of().any({ e => e is .Request { request, .. } && request.action is .Answer { question: "sample", answers } && answers.len() == 2 }) && app.busy()
+    assert effects.view_of().any({ e =>
+        e is .Request { request, .. } && request.action is .Answer { question: "sample", answers } && answers.len() == 2
+    }) && app.busy()
 
     let other = App.connect(asking, WindowDrafts.new(SavedWindow { selected: "t" }, false))
     let late = other.perform(.Answer { thread: "t", question: Question { id: "earlier", ..question.clone() }, answers: [] })

@@ -33,7 +33,10 @@ pub fn Question.accepts(q: Question, answers: Vec<str>) -> bool {
 
 test "an answer is an offered label, or own words where they are allowed" {
     let q = Question { id: "q", fields: [
-        QuestionField { text: "Which format?", options: [QuestionOption { label: "Brief" }, QuestionOption { label: "Detailed" }], allows_text: true }
+        QuestionField {
+            text: "Which format?", options: [QuestionOption { label: "Brief" }, QuestionOption { label: "Detailed" }]
+            allows_text: true
+        }
         QuestionField { text: "Who is it for?", allows_text: true }
     ] }
     assert q.accepts(["Brief", "Everyone"]) && q.accepts(["Something short", "Everyone"])

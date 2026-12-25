@@ -1,12 +1,16 @@
 /// The reader's rules, and a whole session with a real server.
 namespace live.link
 
-priv fn reader() -> Reader { Reader { view: Snapshot { phase: .Ready }, shown: Shown { threads: [live.ThreadId.new("a")] }, listening: true } }
+priv fn reader() -> Reader {
+    Reader { view: Snapshot { phase: .Ready }, shown: Shown { threads: [live.ThreadId.new("a")] }, listening: true }
+}
 
 test "a burst of hints is one read, and opening a conversation doesn’t wait" {
     let r = reader()
-    assert r.take(.Heard(.Changed(.Some(live.ProjectId.new("p")))), 100).is_none() && r.take(.Heard(.Changed(.Some(live.ProjectId.new("q")))), 120).is_none()
-    assert r.due == 100 + GATHER_MS && r.need.projects == [live.ProjectId.new("p"), live.ProjectId.new("q")] && !r.need.everything
+    assert r.take(.Heard(.Changed(.Some(live.ProjectId.new("p")))), 100).is_none()
+        && r.take(.Heard(.Changed(.Some(live.ProjectId.new("q")))), 120).is_none()
+    assert r.due == 100 + GATHER_MS && r.need.projects == [live.ProjectId.new("p"), live.ProjectId.new("q")]
+        && !r.need.everything
     let _ = r.take(.Opened(Shown { threads: [live.ThreadId.new("b")] }), 125)
     assert r.due == 125 && r.need.threads == [live.ThreadId.new("b")] && r.shown.threads == [live.ThreadId.new("b")]
 }
@@ -44,7 +48,8 @@ test "nothing stays on screen once access is refused" {
     r.view = Snapshot { generation: 7, device_id: "d", accounts: [account], threads: [page.thread.clone()] }
     r.view.transcripts.insert(live.ThreadId.new("t"), move page)
     r.deny()
-    assert r.view.threads.is_empty() && r.view.transcripts.is_empty() && r.view.accounts.is_empty() && r.view.device_id.is_empty()
+    assert r.view.threads.is_empty() && r.view.transcripts.is_empty() && r.view.accounts.is_empty()
+        && r.view.device_id.is_empty()
     assert r.view.phase is .Denied && r.view.generation == 7
 }
 
@@ -57,7 +62,9 @@ layer Doorbell: Wake, Bell {
 }
 
 /// Takes updates until a snapshot satisfies `enough`.
-fn Link.until(l: Link, enough: Snapshot -> bool from { enough }) -> Snapshot needs { Bell } fails { live.service.Failure } {
+fn Link.until(
+    l: Link, enough: Snapshot -> bool from { enough }
+) -> Snapshot needs { Bell } fails { live.service.Failure } {
     for _ in 0..200 {
         for u in l.take() { if u is .Snapshot(w) && enough(w) { return w.clone() } }
         Bell.wait()
@@ -77,21 +84,34 @@ priv fn use_link(l: Link) needs { Bell } fails { live.service.Failure } {
     l.connect()
     let first = l.until() { w => w.phase is .Ready }?
     assert first.threads.is_empty() && first.offers("thread.start")
-    l.send(.Start { ticket: 1, id: live.RequestId.new("blood-1"), start: live.sync.ThreadStart { agent: "fake" }, access: .None, prompt: "hello" })
+    l.send(.Start {
+        ticket: 1, id: live.RequestId.new("blood-1"), start: live.sync.ThreadStart { agent: "fake" }, access: .None
+        prompt: "hello"
+    })
     let .Conversation { ticket: 1, result: .Ok(receipt) } = l.answer()? else { fail .Unreadable }
     let thread = live.ThreadId.new(receipt.thread)
     l.open(Shown { threads: [thread.clone()] })
-    let done = l.until() { w => w.transcripts.get_cloned(thread) is .Some(t) && t.thread.state() is .Completed && w.thread(thread) is .Some(r) && r.status == "completed" }?
+    let done = l.until() { w =>
+        w.transcripts.get_cloned(thread) is .Some(t) && t.thread.state() is .Completed && w.thread(thread) is .Some(r)
+            && r.status == "completed"
+    }?
 
     let scope = live.desk.WindowScope { selected: thread.clone() }
     let shown = done.show(scope, 0)
     assert shown.can_send && shown.threads[0].messages.len() >= 2
-    let draft = model.SavedDraft { text: "again", request: .Some(model.SavedRequest { id: "blood-2", head_turn_id: shown.threads[0].head_turn_id.clone() }) }
-    let job = try done.job(2, model.ConversationRequest { thread: thread.text.clone(), action: .Submit(draft) }, scope, 0)
+    let draft = model.SavedDraft {
+        text: "again"
+        request: .Some(model.SavedRequest { id: "blood-2", head_turn_id: shown.threads[0].head_turn_id.clone() })
+    }
+    let job = try done.job(
+        2, model.ConversationRequest { thread: thread.text.clone(), action: .Submit(draft) }, scope, 0
+    )
     let reply = if job is .Ok(j) { j.clone() } else { fail .Unreadable }
     l.send(reply.clone())
     assert l.answer()? is .Conversation { result: .Ok(_), .. }
-    let _ = l.until() { w => w.transcripts.get_cloned(thread) is .Some(t) && t.turns.len() == 2 && t.thread.state() is .Completed }?
+    let _ = l.until() { w =>
+        w.transcripts.get_cloned(thread) is .Some(t) && t.turns.len() == 2 && t.thread.state() is .Completed
+    }?
     // The same job again is the same turn.
     l.send(reply)
     assert l.answer()? is .Conversation { result: .Ok(_), .. }
@@ -111,7 +131,9 @@ test "real server: a link connects, follows and commands without the UI thread w
         provide { live.service.Helper.Program(program), live.service.Secrets.Memory } {
             let p = live.service.new_profile(folder)?
             let (near, line) = pair()
-            let config = live.sync.LinkConfig { profile: p.path.clone(), files: live.service.LocalFiles { folder: folder.path() } }
+            let config = live.sync.LinkConfig {
+                profile: p.path.clone(), files: live.service.LocalFiles { folder: folder.path() }
+            }
             let result = scope {
                 let work = fork { serve(line, config) }
                 defer std.tasks.Task.cancel(move work)

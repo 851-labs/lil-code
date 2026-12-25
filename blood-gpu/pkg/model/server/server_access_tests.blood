@@ -21,7 +21,10 @@ test "an unknown grant or missing access never turns into permission" {
     assert missing.access().is_none() && missing.can_read()
     missing.verified_read = false
     assert !missing.can_read()
-    for sample in [AccessSample.Newer, AccessSample.UnfamiliarGrant, AccessSample.MissingAccess, AccessSample.Denied, AccessSample.Offline, AccessSample.Incompatible] {
+    for sample in [
+        AccessSample.Newer, AccessSample.UnfamiliarGrant, AccessSample.MissingAccess, AccessSample.Denied
+        AccessSample.Offline, AccessSample.Incompatible
+    ] {
         let r = sample.report()
         r.approval = AccessSample.Approval.report().approval
         assert !r.can_decide() && !r.can_steer() && !r.can_send(false)
@@ -100,7 +103,9 @@ test "stopping checks the owner and the work again" {
     }
 }
 test "a failed discovery doesn't mean that the profile is vacant" {
-    for state in [HelperDiscovery.Stale, HelperDiscovery.Starting, HelperDiscovery.Occupied, HelperDiscovery.Unavailable] {
+    for state in [
+        HelperDiscovery.Stale, HelperDiscovery.Starting, HelperDiscovery.Occupied, HelperDiscovery.Unavailable
+    ] {
         let helper = MockHelper.new(state.clone())
         assert (try helper.ensure()) == .Err(HelperFailure.Unresolved)
         assert (try helper.stop("sample")) is .Err(why) && why == HelperFailure.Unresolved

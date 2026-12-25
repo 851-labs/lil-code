@@ -17,11 +17,17 @@ pub fn SetupMethod.action(m: SetupMethod) -> SetupAction {
     if m.uses_api && m.provider.supports_subscription() { .ApiBilling } else { .Provider(m.provider) }
 }
 
-pub fn AccountSetup.method(s: AccountSetup) -> SetupMethod { SetupMethod { provider: s.provider, uses_api: s.uses_api } }
-pub fn AccountSetup.subscription_name(s: AccountSetup) -> str { if s.provider == LocalProvider.Codex { "ChatGPT" } else { "Claude" } }
+pub fn AccountSetup.method(s: AccountSetup) -> SetupMethod {
+    SetupMethod { provider: s.provider, uses_api: s.uses_api }
+}
+pub fn AccountSetup.subscription_name(s: AccountSetup) -> str {
+    if s.provider == LocalProvider.Codex { "ChatGPT" } else { "Claude" }
+}
 pub fn AccountSetup.login_command(s: AccountSetup) -> str { if s.provider == LocalProvider.Codex { "codex login" } else { "claude auth login --claudeai" } }
 pub fn AccountSetup.offers_installation_guide(s: AccountSetup) -> bool { !s.has_tool() && !s.can_stop }
-pub fn AccountSetup.shows_login_hint(s: AccountSetup) -> bool { s.needs_sign_in() && s.error.is_empty() && s.progress.is_empty() }
+pub fn AccountSetup.shows_login_hint(s: AccountSetup) -> bool {
+    s.needs_sign_in() && s.error.is_empty() && s.progress.is_empty()
+}
 pub fn AccountSetup.connect_title(s: AccountSetup) -> str {
     let failed = !s.error.is_empty() && (!s.uses_api || !s.account_id.is_empty())
     if s.needs_sign_in() || failed { "Retry" } else { "Connect" }
@@ -47,7 +53,9 @@ pub fn AccountSetup.instruction(s: AccountSetup) -> str {
 }
 
 pub fn AccountSetup.status_message(s: AccountSetup) -> str {
-    for message in [s.progress.clone(), s.error.clone(), s.notice.clone()] { if !message.is_empty() { return message.clone() } }
+    for message in [s.progress.clone(), s.error.clone(), s.notice.clone()] {
+        if !message.is_empty() { return message.clone() }
+    }
     if s.shows_login_hint() { return "Or run ${s.login_command()} in Terminal, then choose Retry." }
     if !s.has_tool() { return "After installing ${s.provider.title()}, choose Check Again or select the native executable." }
     if !s.uses_api { return "" }

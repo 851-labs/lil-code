@@ -121,7 +121,11 @@ priv fn App.place(mut app: App, source: u64, before: str, destination: Destinati
     if !pinned { app.threads[source].pinned_position = .None }
     for position in 0..order.len() {
         let i = order[position]
-        if pinned { app.threads[i].pinned_position = .Some(position) } else { app.threads[i].section_position = .Some(position) }
+        if pinned {
+            app.threads[i].pinned_position = .Some(position)
+        } else {
+            app.threads[i].section_position = .Some(position)
+        }
     }
     true
 }
@@ -145,7 +149,9 @@ priv fn App.edits(app: App, change: ThreadOrganization) -> Vec<SidebarEdit> {
         .Create { section, moving } => {
             let .Some(name) = valid_section_name(section.name, app.sections, "") else { return [] }
             let edits: Vec<SidebarEdit> = [.Create { id: section.id.clone(), name }]
-            if !moving.is_empty() { edits.push(.Place { thread: moving.clone(), destination: .Section(section.id.clone()), before: "" }) }
+            if !moving.is_empty() {
+                edits.push(.Place { thread: moving.clone(), destination: .Section(section.id.clone()), before: "" })
+            }
             edits
         }
         .Rename { section, name } => {
@@ -156,7 +162,10 @@ priv fn App.edits(app: App, change: ThreadOrganization) -> Vec<SidebarEdit> {
             let .Some(i) = app.section_index(section) else { return [] }
             if (if down { i + 1 == app.sections.len() } else { i == 0 }) { return [] }
             let next = if down { i + 2 } else { i - 1 }
-            [.Reorder { id: section.clone(), before: if next == app.sections.len() { "" } else { app.sections[next].id.clone() } }]
+            [.Reorder {
+                id: section.clone()
+                before: if next == app.sections.len() { "" } else { app.sections[next].id.clone() }
+            }]
         }
         .Remove(section) => [.Remove(section.clone())]
         .Title { thread, title } => {
@@ -167,7 +176,9 @@ priv fn App.edits(app: App, change: ThreadOrganization) -> Vec<SidebarEdit> {
             let destination: Destination = if section.is_empty() { .Ungrouped } else { .Section(section.clone()) }
             [.Place { thread: thread.clone(), destination, before: before.clone() }]
         }
-        .InsertPinned { thread, before } => [.Place { thread: thread.clone(), destination: .Pinned, before: before.clone() }]
+        .InsertPinned { thread, before } => [.Place {
+            thread: thread.clone(), destination: .Pinned, before: before.clone()
+        }]
         .Pin { thread, pinned } => [.Pin { thread: thread.clone(), pinned }]
         .Archive { thread, archived } => [.Archive { thread: thread.clone(), archived }]
     }

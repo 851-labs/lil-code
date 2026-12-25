@@ -16,7 +16,9 @@ namespace model
     /// A code block inside a reply, by its offset.
     Fence { offset: u64 }
 }
-fn node_id(turn: str, entry: str, part: NodePart) -> NodeId { NodeId { turn: turn.clone(), entry: entry.clone(), part } }
+fn node_id(turn: str, entry: str, part: NodePart) -> NodeId {
+    NodeId { turn: turn.clone(), entry: entry.clone(), part }
+}
 pub fn NodeId.fence(id: NodeId, offset: u64) -> NodeId { NodeId { part: .Fence(offset), ..id.clone() } }
 
 @derive(Eq) pub struct TranscriptLine {
@@ -91,7 +93,9 @@ pub fn TranscriptPlan.of(c: Conversation) -> TranscriptPlan {
             start = .Some(i)
         }
         if start.is_none() {
-            plan.nodes.push(TranscriptNode { id: node_id(entry.id, entry.id, .Content), body: .Message(entry.block.clone()) })
+            plan.nodes.push(TranscriptNode {
+                id: node_id(entry.id, entry.id, .Content), body: .Message(entry.block.clone())
+            })
         }
     }
     if start is .Some(from) { plan.add_turn(c.entries.view_of()[from..], c.phase) }
@@ -113,7 +117,9 @@ pub fn TranscriptPlan.rows(plan: TranscriptPlan, choices: TranscriptChoices) -> 
     for node in plan.nodes { node.add_rows(mut rows, .None, choices) }
     rows
 }
-priv fn TranscriptNode.add_rows(node: TranscriptNode, mut rows: Vec<TranscriptRow>, parent: Option<NodeId>, choices: TranscriptChoices) {
+priv fn TranscriptNode.add_rows(
+    node: TranscriptNode, mut rows: Vec<TranscriptRow>, parent: Option<NodeId>, choices: TranscriptChoices
+) {
     let open = choices.open.get_cloned(node.id) ?? node.initially_open
     let expanded: Option<bool> = if node.children.is_empty() { .None } else { .Some(open) }
     rows.push(TranscriptRow { id: node.id.clone(), body: node.body.clone(), parent: parent.clone(), expanded })
@@ -145,7 +151,9 @@ priv fn TranscriptPlan.add_turn(mut plan: TranscriptPlan, entries: [Entry], phas
     let completed = record.outcome == Outcome.Completed
     if completed && !work.is_empty() && answer < end {
         let title = if time.is_empty() { "Work details" } else { "Worked for $time" }
-        plan.nodes.push(TranscriptNode { id: node_id(turn, turn, .Work), body: .Line(TranscriptLine { title }), children: work })
+        plan.nodes.push(TranscriptNode {
+            id: node_id(turn, turn, .Work), body: .Line(TranscriptLine { title }), children: work
+        })
     } else {
         plan.nodes.append_move(work)
     }
@@ -159,7 +167,9 @@ priv fn TranscriptPlan.add_turn(mut plan: TranscriptPlan, entries: [Entry], phas
     if !completed && !stopped { return }
     let copied = answer_text(entries[answer..end])
     if copied.is_empty() && stopped { copied = last_progress(entries[1..end]) }
-    if !copied.is_empty() { plan.nodes.push(TranscriptNode { id: node_id(turn, turn, .Actions), body: .Actions(copied) }) }
+    if !copied.is_empty() {
+        plan.nodes.push(TranscriptNode { id: node_id(turn, turn, .Actions), body: .Actions(copied) })
+    }
 }
 
 priv fn Entry.is_answer(e: Entry) -> bool { e.block is .Code { .. } || (e.block is .Reply(text) && !text.is_empty()) }
@@ -210,7 +220,8 @@ priv fn Entry.node(entry: Entry, turn: str) -> Option<TranscriptNode> {
         }
         .Work(.Progress(text)) => .Some(TranscriptNode { id, body: .Message(.Reply(text.clone())) })
         .Activity { summary, detail } => .Some(TranscriptNode {
-            id, body: .Line(TranscriptLine { title: summary.clone(), symbol: "wrench" }), children: detail_node(turn, entry.id, detail, false)
+            id, body: .Line(TranscriptLine { title: summary.clone(), symbol: "wrench" })
+            children: detail_node(turn, entry.id, detail, false)
         })
         _ => .Some(TranscriptNode { id, body: .Message(entry.block.clone()) })
     }
@@ -229,14 +240,18 @@ priv fn ToolGroup.nodes(g: ToolGroup, turn: str) -> Vec<TranscriptNode> {
         let kind = ToolKind.Images(images.clone())
         let strip = TranscriptNode { id: NodeId { part: .Images, ..id.clone() }, body: .Images(images) }
         return [TranscriptNode {
-            id, body: .Line(TranscriptLine { title: kind.label(), symbol: kind.symbol() }), children: [strip], initially_open: true
+            id, body: .Line(TranscriptLine { title: kind.label(), symbol: kind.symbol() }), children: [strip]
+            initially_open: true
         }]
     }
     let several = g.members.len() > 1
     let calls = [m.node(turn, several) for m in g.members]
     if !several { return calls }
     let summary = g.summary()
-    [TranscriptNode { id, body: .Line(TranscriptLine { title: summary.title.clone(), symbol: summary.symbol.clone() }), children: calls }]
+    [TranscriptNode {
+        id, body: .Line(TranscriptLine { title: summary.title.clone(), symbol: summary.symbol.clone() })
+        children: calls
+    }]
 }
 
 priv fn ToolMember.node(m: ToolMember, turn: str, child: bool) -> TranscriptNode {

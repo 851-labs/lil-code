@@ -72,7 +72,13 @@ priv fn AccessState.permits(s: AccessState, request: AccessRequest) -> bool {
 }
 priv fn receipt(request: AccessRequest, latest: ServerReport) -> str {
     match request {
-        .Decide { allow, .. } => if !latest.compatible() || latest.approval.is_some() { "" } else if allow { "Allowed once" } else { "Denied" }
+        .Decide { allow, .. } => if !latest.compatible() || latest.approval.is_some() {
+            ""
+        } else if allow {
+            "Allowed once"
+        } else {
+            "Denied"
+        }
         .Update(old) => {
             let replaced = !latest.managed_instance.is_empty() && latest.managed_instance != old
             if replaced && latest.can_read() && !latest.update_available { "Updated" } else { "" }

@@ -3,9 +3,15 @@ namespace live.link
 /// A turn that waits for one command, in a project the person lets it edit.
 fn waiting(action: str) -> live.sync.Transcript fails { std.json.Bad } {
     let t = live.sync.page(1, 1, .None, "")?
-    t.thread = live.sync.ThreadRecord { project_id: .Some(live.ProjectId.new("p")), agent: "codex", access: "edit", status: "waiting", turn_id: live.TurnId.new("u1"), path: .Some("/code"), ..t.thread.clone() }
+    t.thread = live.sync.ThreadRecord {
+        project_id: .Some(live.ProjectId.new("p")), agent: "codex", access: "edit", status: "waiting"
+        turn_id: live.TurnId.new("u1"), path: .Some("/code"), ..t.thread.clone()
+    }
     t.turns[0] = live.sync.TurnRecord { access: "edit", status: "waiting", ..t.turns[0].clone() }
-    t.pending = [live.sync.ApprovalRecord { thread_id: live.ThreadId.new("t"), turn_id: live.TurnId.new("u1"), approval_id: "a", agent: "codex", cwd: "/code", action: action.clone(), scope: "once", choices: ["allowOnce", "deny"], expires_at: 2000 }]
+    t.pending = [live.sync.ApprovalRecord {
+        thread_id: live.ThreadId.new("t"), turn_id: live.TurnId.new("u1"), approval_id: "a", agent: "codex"
+        cwd: "/code", action: action.clone(), scope: "once", choices: ["allowOnce", "deny"], expires_at: 2000
+    }]
     t
 }
 fn command(text: str, extra: str) -> str {
@@ -40,7 +46,9 @@ test "nothing in an action can hide" {
     for hidden in ["\u{600}", "\u{e0041}"] { assert waiting(command("make${hidden}x", ""))?.review(true, 1000).approval.is_none() }
     let change = r#"{"kind":"fileChange","cwd":"/code","changes":[{"type":"diff","path":"a","oldText":OLD,"newText":"NEW"}]}"#
     assert waiting(change.replace("OLD", "null").replace("NEW", "a\u{e0041}"))?.review(true, 1000).details.contains(r"a\uDB40\uDC41")
-    for old in ["{}", "3", r#""b\u0000""#, r#""\u0061""#] { assert waiting(change.replace("OLD", old).replace("NEW", "a"))?.review(true, 1000).approval.is_none() }
+    for old in ["{}", "3", r#""b\u0000""#, r#""\u0061""#] {
+        assert waiting(change.replace("OLD", old).replace("NEW", "a"))?.review(true, 1000).approval.is_none()
+    }
 }
 
 test "an answer is bound to the account, project and owner it was shown with" {
@@ -64,7 +72,9 @@ test "a file change stays inside the checkout" {
 }
 
 /// Allows what `details` says while the server has `page`. Returns what the owner then asks of it.
-priv fn allow(details: str, page: live.sync.Transcript) -> Vec<str> needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Env, std.tasks.Tasks } fails { live.service.Failure, std.sys.IoError } {
+priv fn allow(details: str, page: live.sync.Transcript) -> Vec<str> needs {
+    std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Env, std.tasks.Tasks
+} fails { live.service.Failure, std.sys.IoError } {
     let folder = std.r#test.TempDir.with_prefix("miso-live")?
     defer std.r#test.TempDir.close_quiet(move folder)
     let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
@@ -75,8 +85,12 @@ priv fn allow(details: str, page: live.sync.Transcript) -> Vec<str> needs { std.
         a.hello.max_request_bytes = 1000
         a.methods = [live.sync.read("thread.read"), live.sync.Method { grant: "approve", ..live.sync.run_turns("approval.respond") }]
         scope {
-            let server = fork { let _ = try live.sync.answer_once(listener, "\"t\"}", live.sync.http_reply("200 OK", std.json.encode(page))) }
-            let _ = a.perform(.Decide { ticket: 1, thread: live.ThreadId.new("t"), details: details.clone(), allow: true, subscription: true })
+            let server = fork { let _ = try live.sync.answer_once(
+                listener, "\"t\"}", live.sync.http_reply("200 OK", std.json.encode(page))
+            ) }
+            let _ = a.perform(.Decide {
+                ticket: 1, thread: live.ThreadId.new("t"), details: details.clone(), allow: true, subscription: true
+            })
             std.tasks.Task.join_ok(move server)
         }
         live.accounts.Stage.look().methods()

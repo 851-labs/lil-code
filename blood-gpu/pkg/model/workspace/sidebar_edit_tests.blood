@@ -19,14 +19,17 @@ fn directory_state(grouping: SidebarGrouping) -> ConnectedState {
             account_id: "one", provider: .Tool(if remote { .Claude } else { .Codex })
         })
     }
-    state.directory = .Some(ConversationDirectory { device_id: "mac", reader_id: "reader", grouping, entries, pinned: ["t4", "t1", "t0"], sections: [
+    let sections: Vec<DirectorySection> = [
         DirectorySection { id: "a", name: "Side Projects", members: ["t3", "t1", "t2"] }
         DirectorySection { id: "b", name: "Icebox" }
-    ] })
+    ]
+    state.directory = .Some(ConversationDirectory {
+        device_id: "mac", reader_id: "reader", grouping, entries, pinned: ["t4", "t1", "t0"], sections
+    })
     state
 }
 test "grouping keeps the server's order and tells projects and hosts apart" {
-    let app = App.connect(directory_state(.Project), WindowDrafts {})
+    let app = App.connect(directory_state(.Project), WindowDrafts.new(SavedWindow {}, false))
     let layout = SidebarLayout { grouping: .Project }
     let titles = std.text.join(row_titles(layout, app), ", ")
     assert titles.starts_with("Pinned, Thread 4, Thread 1, Side Projects, Thread 3, Thread 2, Icebox, Projects, ")
@@ -57,11 +60,12 @@ test "a directory edit fits or changes nothing" {
 }
 
 test "a move goes to the server only when the directory shown allows it" {
-    let app = App.connect(directory_state(.None), WindowDrafts {})
+    let app = App.connect(directory_state(.None), WindowDrafts.new(SavedWindow {}, false))
     let effects = app.perform(.Organize(.Create { section: ThreadSection { id: "new-1", name: " Next " }, moving: "t5" }))
     assert effects.len() == 2
     assert effects[0] is .Send(.Organize(edit)) && edit == SidebarEdit.Create { id: "new-1", name: "Next" }
-    assert effects[1] is .Send(.Organize(edit)) && edit == SidebarEdit.Place { thread: "t5", destination: .Section("new-1"), before: "" }
+    assert effects[1] is .Send(.Organize(edit))
+        && edit == SidebarEdit.Place { thread: "t5", destination: .Section("new-1"), before: "" }
     assert app.perform(.Organize(.Move { thread: "t5", section: "missing", before: "" })).is_empty()
     assert app.perform(.Organize(.Reorder { section: "a", down: false })).is_empty()
     assert app.perform(.Organize(.Reorder { section: "a", down: true })).len() == 1
@@ -113,7 +117,9 @@ test "after any edits each conversation has one place, in the order the director
             assert d.pinned == old.pinned && d.sections == old.sections && d.entries == old.entries
             continue
         }
-        let app = App.connect(ConnectedState { directory: .Some(d.clone()), ..state.clone() }, WindowDrafts {})
+        let app = App.connect(
+            ConnectedState { directory: .Some(d.clone()), ..state.clone() }, WindowDrafts.new(SavedWindow {}, false)
+        )
         let layout = SidebarLayout { collapsed: [] }
         let rows = layout.rows(app, false)
         let shown = [id.clone() for row in rows if row.item is .Thread(id)]

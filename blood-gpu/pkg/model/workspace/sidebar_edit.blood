@@ -31,8 +31,12 @@ pub fn SidebarEdit.resolving(edit: SidebarEdit, temporary: str, id: str) -> Side
     match edit {
         .Rename { id: key, name } => .Rename { id: resolved(key, temporary, id), name: name.clone() }
         .Remove(key) => .Remove(resolved(key, temporary, id))
-        .Reorder { id: key, before } => .Reorder { id: resolved(key, temporary, id), before: resolved(before, temporary, id) }
-        .Place { thread, destination: .Section(key), before } => .Place { thread: thread.clone(), destination: .Section(resolved(key, temporary, id)), before: before.clone() }
+        .Reorder { id: key, before } => .Reorder {
+            id: resolved(key, temporary, id), before: resolved(before, temporary, id)
+        }
+        .Place { thread, destination: .Section(key), before } => .Place {
+            thread: thread.clone(), destination: .Section(resolved(key, temporary, id)), before: before.clone()
+        }
         _ => edit.clone()
     }
 }
@@ -84,7 +88,11 @@ pub fn ConversationDirectory.apply(mut d: ConversationDirectory, edit: SidebarEd
         }
         .Pin { thread, pinned } => {
             if !d.active(thread) { return false }
-            if !pinned { d.pinned.retain { id => id != thread } } else if !d.pinned.contains(thread) { d.pinned.push(thread.clone()) }
+            if !pinned {
+                d.pinned.retain { id => id != thread }
+            } else if !d.pinned.contains(thread) {
+                d.pinned.push(thread.clone())
+            }
             true
         }
         .Place { thread, destination, before } => {
@@ -94,7 +102,9 @@ pub fn ConversationDirectory.apply(mut d: ConversationDirectory, edit: SidebarEd
     }
 }
 
-priv fn ConversationDirectory.place(mut d: ConversationDirectory, thread: str, destination: Destination, before: str) -> bool {
+priv fn ConversationDirectory.place(
+    mut d: ConversationDirectory, thread: str, destination: Destination, before: str
+) -> bool {
     match destination {
         .Ungrouped => {
             if !before.is_empty() { return false }
@@ -131,8 +141,12 @@ priv fn placed(thread: str, before: str, among: Vec<str>) -> Option<Vec<str>> {
 priv fn insertion_point(before: str, order: Vec<str>) -> Option<u64> {
     if before.is_empty() { .Some(order.len()) } else { order.find_index { id => id == before } }
 }
-priv fn ConversationDirectory.section(d: ConversationDirectory, id: str) -> Option<u64> { d.sections.find_index { s => s.id == id } }
-priv fn ConversationDirectory.active(d: ConversationDirectory, id: str) -> bool { d.entry(id) is .Some(e) && !e.archived }
+priv fn ConversationDirectory.section(d: ConversationDirectory, id: str) -> Option<u64> {
+    d.sections.find_index { s => s.id == id }
+}
+priv fn ConversationDirectory.active(d: ConversationDirectory, id: str) -> bool {
+    d.entry(id) is .Some(e) && !e.archived
+}
 priv fn ConversationDirectory.free_name(d: ConversationDirectory, name: str, except: str) -> bool {
     let sections = [ThreadSection { id: s.id.clone(), name: s.name.clone() } for s in d.sections]
     valid_section_name(name, sections, except) == Option.Some(name.clone())

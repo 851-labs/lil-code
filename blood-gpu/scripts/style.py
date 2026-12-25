@@ -48,7 +48,13 @@ def split(source):
             i += 1
         elif state[0] == "code":
             char = re.match(r"'(\\u\{[0-9A-Fa-f]+\}|\\.|[^\\'\n])'", source[i:i + 14]) if c == "'" else None
-            if source.startswith("//", i):
+            raw = re.match(r'r(#*)".*?"\1', source[i:], re.S) if c == "r" and not source[i - 1:i].isalnum() else None
+            if raw:
+                out.append('""' + "\n" * raw[0].count("\n"))
+                inside.update(range(line + 1, line + raw[0].count("\n") + 1))
+                line += raw[0].count("\n")
+                i += raw.end()
+            elif source.startswith("//", i):
                 end = source.find("\n", i)
                 i = len(source) if end < 0 else end
             elif char:

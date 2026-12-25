@@ -4,7 +4,9 @@ namespace model
 fn play(mut app: App, move effects: Vec<Effect>) {
     for effect in move effects {
         if move effect is .Run(turn) {
-            for step in MockClient.run(turn) { let _ = app.perform(.Receive { thread: turn.thread.clone(), run: turn.run, event: step.event.clone() }) }
+            for step in MockClient.run(turn) {
+                let _ = app.perform(.Receive { thread: turn.thread.clone(), run: turn.run, event: step.event.clone() })
+            }
         }
     }
 }
@@ -13,7 +15,9 @@ fn started(effects: Vec<Effect>) -> Turn {
     for effect in effects { if effect is .Run(turn) { return turn.clone() } }
     Turn { thread: "", project: "", input: Draft {} }
 }
-fn hear(mut app: App, turn: Turn, move event: Event) -> Vec<Effect> { app.perform(.Receive { thread: turn.thread.clone(), run: turn.run, event }) }
+fn hear(mut app: App, turn: Turn, move event: Event) -> Vec<Effect> {
+    app.perform(.Receive { thread: turn.thread.clone(), run: turn.run, event })
+}
 fn blocks(app: App) -> Vec<Block> { if app.current() is .Some(c) { [e.block.clone() for e in c.entries] } else { [] } }
 fn sample() -> App { App.sample(MockClient {}) }
 
@@ -139,7 +143,9 @@ fn workflow(approve: bool) -> App {
     if app.phase() is .Waiting(approval) {
         assert approval.folder == "~/Worktrees/miso-demo"
         let _ = app.perform(.Write("next"))
-        let answered = app.perform(.Respond { thread: app.selected.clone(), approval: approval.clone(), allow: approve })
+        let answered = app.perform(.Respond {
+            thread: app.selected.clone(), approval: approval.clone(), allow: approve
+        })
         play(mut app, move answered)
     }
     app

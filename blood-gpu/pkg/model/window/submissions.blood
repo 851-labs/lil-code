@@ -16,7 +16,9 @@ struct Pending {
 @derive(Copy, Eq) enum PendingStage { Reviewing, Saving, Sending }
 
 /// The parts of a request, before it's known how it will be sent.
-struct Asked { action: RequestAction, draft: Option<SavedDraft> = .None, approval: Option<Approval> = .None, allow: bool = false }
+struct Asked {
+    action: RequestAction, draft: Option<SavedDraft> = .None, approval: Option<Approval> = .None, allow: bool = false
+}
 
 fn App.submit(mut app: App, move intent: TurnIntent, input: Draft) -> Vec<Effect> {
     let thread = app.selected.clone()
@@ -38,12 +40,21 @@ fn App.submit(mut app: App, move intent: TurnIntent, input: Draft) -> Vec<Effect
     let ticket = app.next()
     app.notice = .None
     let reviews = app.reviews_decisions && asked.approval is .Some(_)
-    let stage: PendingStage = if reviews { PendingStage.Reviewing } else if asked.draft is .Some(_) && app.drafts.persistent { .Saving } else { .Sending }
+    let stage: PendingStage = if reviews {
+        PendingStage.Reviewing
+    } else if asked.draft is .Some(_) && app.drafts.persistent {
+        .Saving
+    } else {
+        .Sending
+    }
     let effects: Vec<Effect> = [.Changed]
-    if reviews && asked.approval is .Some(shown) { effects.push(.Confirm { ticket, approval: shown.clone(), allow: asked.allow }) }
+    if reviews && asked.approval is .Some(shown) {
+        effects.push(.Confirm { ticket, approval: shown.clone(), allow: asked.allow })
+    }
     app.pending = .Some(Pending {
         ticket, stage, request: ConversationRequest { thread, action: asked.action.clone() }
-        draft: asked.draft.clone(), approval: asked.approval.clone(), navigation: app.navigation, scope: app.state.editor_scope()
+        draft: asked.draft.clone(), approval: asked.approval.clone(), navigation: app.navigation
+        scope: app.state.editor_scope()
     })
     if !reviews { effects.append_move(app.send_pending()) }
     effects
@@ -115,7 +126,9 @@ fn App.reply(mut app: App, ticket: u64, move result: Result<ConversationReceipt,
 
 priv fn App.accept(mut app: App, p: Pending, receipt: ConversationReceipt) -> Vec<Effect> {
     let expected = p.request.thread
-    if receipt.thread.is_empty() || (!expected.is_empty() && expected != receipt.thread) { return app.refuse(p, .Changed) }
+    if receipt.thread.is_empty() || (!expected.is_empty() && expected != receipt.thread) {
+        return app.refuse(p, .Changed)
+    }
     if receipt.row is .Some(row) { app.replace_row(row) }
     let cleared = p.draft is .Some(draft) && app.drafts.acknowledge(draft, expected)
     app.project_window()

@@ -74,7 +74,9 @@ pub fn SavedWindow.reopening_draft(w: SavedWindow) -> Option<SavedWindow> {
     let ids = w.threads.keys()
     ids.sort()
     for id in ids {
-        if w.threads.get_view(id) is .Some(draft) && draft.unfinished() { return .Some(SavedWindow { selected: id.clone(), ..w.clone() }) }
+        if w.threads.get_view(id) is .Some(draft) && draft.unfinished() {
+            return .Some(SavedWindow { selected: id.clone(), ..w.clone() })
+        }
     }
     .None
 }

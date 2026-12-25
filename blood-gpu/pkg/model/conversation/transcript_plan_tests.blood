@@ -1,13 +1,17 @@
 namespace model
 
 priv fn call(id: str, move kind: ToolKind) -> Entry { Entry { id: id.clone(), block: .Work(.Call(ToolCall { kind })) } }
-priv fn grouped(id: str, move kind: ToolKind, group: str) -> Entry { Entry { id: id.clone(), block: .Work(.Call(ToolCall { kind, group: group.clone() })) } }
+priv fn grouped(id: str, move kind: ToolKind, group: str) -> Entry {
+    Entry { id: id.clone(), block: .Work(.Call(ToolCall { kind, group: group.clone() })) }
+}
 priv fn asked(move outcome: Outcome, elapsed: Option<u64>) -> Entry {
     Entry { id: "prompt", block: .Prompt("Find an option"), turn: .Some(TurnRecord { outcome, elapsed }) }
 }
 priv fn progress() -> Entry { Entry { id: "progress", block: .Work(.Progress("I’ll check the options.")) } }
 priv fn answer() -> Entry { Entry { id: "answer", block: .Reply("Here is **the answer**.") } }
-priv fn chat(move entries: Vec<Entry>, move phase: Phase) -> Conversation { Conversation { id: "chat", project: "Example", title: "Chat", entries, phase } }
+priv fn chat(move entries: Vec<Entry>, move phase: Phase) -> Conversation {
+    Conversation { id: "chat", project: "Example", title: "Chat", entries, phase }
+}
 
 priv fn title(row: TranscriptRow) -> str { if row.body is .Line(line) { line.title.clone() } else { "" } }
 priv fn titles(rows: Vec<TranscriptRow>) -> str {
@@ -74,12 +78,21 @@ test "mixed runs respect images, notices and explicit groups" {
 }
 
 test "stopped and failed turns keep their work" {
-    let stopped = rows(chat([asked(.Stopped { notice: "stop" }, .Some(83383)), progress(), Entry { id: "stop", block: .Status("Stopped") }], .Idle))
+    let stopped = rows(chat(
+        [asked(.Stopped { notice: "stop" }, .Some(83383)), progress(), Entry { id: "stop", block: .Status("Stopped") }]
+        .Idle
+    ))
     assert titles(stopped) == "You stopped after 23h 9m 43s"
     assert [row.id.entry.clone() for row in stopped] == ["prompt", "stop", "progress", "prompt"]
     assert stopped[3].body == NodeBody.Actions("I’ll check the options.")
     let retry = Entry { id: "retry", block: .Status("Retrying"), turn: .Some(TurnRecord { outcome: .Completed }) }
-    let failed = rows(chat([asked(.Failed, .None), call("read", .Read("Example.swift")), answer(), retry, call("read", .Read("Example.swift")), answer()], .Idle))
+    let failed = rows(chat(
+        [
+            asked(.Failed, .None), call("read", .Read("Example.swift")), answer(), retry
+            call("read", .Read("Example.swift")), answer()
+        ]
+        .Idle
+    ))
     assert titles(failed) == "Read Example.swift | Turn failed | Work details"
     let ids: Set<NodeId> = Set.new()
     for row in failed { assert ids.insert(row.id.clone()) }
@@ -87,7 +100,9 @@ test "stopped and failed turns keep their work" {
 
 test "a turn without an answer offers nothing to copy" {
     let phases: Vec<Phase> = [.Idle, .Streaming, .Failed("Lost connection")]
-    for phase in phases { assert rows(chat([Entry { id: "go", block: .Prompt("Go") }, progress()], phase.clone())).len() == 2 }
+    for phase in phases {
+        assert rows(chat([Entry { id: "go", block: .Prompt("Go") }, progress()], phase.clone())).len() == 2
+    }
     assert rows(chat([asked(.Completed, .None), answer()], .Idle)).len() == 3
 }
 

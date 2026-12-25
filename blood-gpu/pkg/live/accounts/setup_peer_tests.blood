@@ -58,14 +58,17 @@ priv fn Peer.call(mut p: Peer, method: str, body: str) -> Result<str, live.servi
             let agent = asked.agent ?? ""
             let key = asked.auth == .Some("apiKey")
             let made = live.sync.AccountRecord {
-                account_id: live.AccountId.new("account-${p.accounts.len() + 1}"), name: asked.name ?? "", agent: agent.clone(), provider: if agent == "claude" { "anthropic" } else { "openai" }
+                account_id: live.AccountId.new("account-${p.accounts.len() + 1}"), name: asked.name ?? ""
+                agent: agent.clone(), provider: if agent == "claude" { "anthropic" } else { "openai" }
                 auth: asked.auth ?? "", credential_status: if key { "apiKey" } else { "reauthenticationRequired" }
             }
             p.accounts.push(made.clone())
             .Ok(std.json.encode(made))
         }
         "account.bind" => {
-            let i = p.accounts.find_index({ a => a.account_id == (asked.account_id ?? live.AccountId {}) }) ?? return .Err(.Unreadable)
+            let i = p.accounts.find_index({ a =>
+                a.account_id == (asked.account_id ?? live.AccountId {})
+            }) ?? return .Err(.Unreadable)
             p.accounts[i].credential_status = "localLogin"
             .Ok(std.json.encode(p.accounts[i]))
         }

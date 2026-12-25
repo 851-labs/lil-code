@@ -4,11 +4,7 @@
   },
   "apps/pixelbook": {
     "lint": 13,
-    "long": 8,
     "params": 1
-  },
-  "pkg/brand": {
-    "long": 2
   },
   "pkg/client": {
     "long": 2
@@ -17,12 +13,6 @@
     "lint": 15,
     "long": 393,
     "params": 12
-  },
-  "pkg/live": {
-    "long": 113
-  },
-  "pkg/model": {
-    "long": 116
   },
   "pkg/replay": {
     "lint": 2

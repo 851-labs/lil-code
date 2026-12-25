@@ -98,17 +98,28 @@ pub fn AccountSetup.new(detected: Vec<ToolPath>, selection: Option<AccountChoice
 
 pub fn AccountSetup.executable(s: AccountSetup) -> str { tool_path(s.choices, s.provider) }
 pub fn AccountSetup.has_tool(s: AccountSetup) -> bool { !s.executable().is_empty() }
-pub fn AccountSetup.is_detected(s: AccountSetup) -> bool { s.has_tool() && s.executable() == tool_path(s.detected, s.provider) }
+pub fn AccountSetup.is_detected(s: AccountSetup) -> bool {
+    s.has_tool() && s.executable() == tool_path(s.detected, s.provider)
+}
 pub fn AccountSetup.needs_sign_in(s: AccountSetup) -> bool { s.sign_in != SignInStep.None }
 pub fn AccountSetup.signing_in(s: AccountSetup) -> bool { s.sign_in is .Waiting | .Cancelling }
 pub fn AccountSetup.can_cancel_sign_in(s: AccountSetup) -> bool { s.sign_in == SignInStep.Waiting }
-pub fn AccountSetup.can_choose_provider(s: AccountSetup) -> bool { s.checking_tool || (s.progress.is_empty() && !s.needs_sign_in()) }
-pub fn AccountSetup.model_ready(s: AccountSetup) -> bool { s.provider != LocalProvider.OpenCode || is_opencode_model(s.model) }
-pub fn AccountSetup.can_connect(s: AccountSetup) -> bool {
-    s.progress.is_empty() && s.has_tool() && s.model_ready() && (!s.uses_api || (!s.account_id.is_empty() && s.allows_api))
+pub fn AccountSetup.can_choose_provider(s: AccountSetup) -> bool {
+    s.checking_tool || (s.progress.is_empty() && !s.needs_sign_in())
 }
-pub fn AccountSetup.can_load_accounts(s: AccountSetup) -> bool { s.uses_api && s.provider.supports_key() && s.progress.is_empty() && s.has_tool() }
-pub fn AccountSetup.can_allow_billing(s: AccountSetup) -> bool { s.uses_api && s.progress.is_empty() && !s.account_id.is_empty() && s.model_ready() }
+pub fn AccountSetup.model_ready(s: AccountSetup) -> bool {
+    s.provider != LocalProvider.OpenCode || is_opencode_model(s.model)
+}
+pub fn AccountSetup.can_connect(s: AccountSetup) -> bool {
+    s.progress.is_empty() && s.has_tool() && s.model_ready()
+        && (!s.uses_api || (!s.account_id.is_empty() && s.allows_api))
+}
+pub fn AccountSetup.can_load_accounts(s: AccountSetup) -> bool {
+    s.uses_api && s.provider.supports_key() && s.progress.is_empty() && s.has_tool()
+}
+pub fn AccountSetup.can_allow_billing(s: AccountSetup) -> bool {
+    s.uses_api && s.progress.is_empty() && !s.account_id.is_empty() && s.model_ready()
+}
 
 /// What Connect would submit.
 pub fn AccountSetup.selection(s: AccountSetup) -> Option<AccountChoice> {
@@ -143,7 +154,10 @@ pub fn AccountSetup.perform(mut s: AccountSetup, move action: SetupAction) -> Op
             .None
         }
         .FinishedSignIn(choice) => {
-            if s.sign_in != SignInStep.Waiting || choice.provider != s.provider || !choice.is_subscription() || choice.tools != s.choices { return .None }
+            if s.sign_in != SignInStep.Waiting || choice.provider != s.provider || !choice.is_subscription()
+                || choice.tools != s.choices {
+                return .None
+            }
             s.sign_in = .Ready
             s.progress = "Connecting to ${s.provider.title()}…"
             .Some(.Connect(choice))
@@ -159,7 +173,9 @@ pub fn AccountSetup.perform(mut s: AccountSetup, move action: SetupAction) -> Op
         // Switching providers may replace a search. Account changes and a
         // browser sign-in have to finish or be cancelled first.
         .Provider(next) => {
-            if s.can_choose_provider() && (s.provider != next || (s.uses_api && next.supports_subscription())) { s.choose(next, false) }
+            if s.can_choose_provider() && (s.provider != next || (s.uses_api && next.supports_subscription())) {
+                s.choose(next, false)
+            }
             .None
         }
         .ApiBilling => {
@@ -323,7 +339,9 @@ priv fn AccountSetup.show_error(mut s: AccountSetup, message: str) {
 
 /// The browser sign-in ended. Signing in grants nothing by itself: the same
 /// selection is checked again before it connects.
-pub fn AccountSetup.finish_sign_in(mut s: AccountSetup, move result: SignInResult, move choice: AccountChoice) -> Option<SetupEffect> {
+pub fn AccountSetup.finish_sign_in(
+    mut s: AccountSetup, move result: SignInResult, move choice: AccountChoice
+) -> Option<SetupEffect> {
     if !s.signing_in() || s.provider != choice.provider { return .None }
     let provider = choice.provider
     let again = SetupError { message: "Sign-in canceled.", sign_in: .Some(provider) }

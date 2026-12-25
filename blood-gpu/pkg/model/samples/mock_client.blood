@@ -111,7 +111,14 @@ priv fn Script.look_around(mut s: Script, project: str, codex: bool) {
 
 pub fn sample_question() -> Question {
     Question { id: "sample", fields: [
-        QuestionField { header: "Summary", text: "Which format should I use?", options: [QuestionOption { label: "Brief", description: "Only what changed" }, QuestionOption { label: "Detailed", description: "Every file and the reason for its change" }], allows_text: true }
+        QuestionField {
+            header: "Summary", text: "Which format should I use?"
+            options: [
+                QuestionOption { label: "Brief", description: "Only what changed" }
+                QuestionOption { label: "Detailed", description: "Every file and the reason for its change" }
+            ]
+            allows_text: true
+        }
         QuestionField { text: "Who is it for?", allows_text: true }
     ] }
 }

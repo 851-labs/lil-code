@@ -49,7 +49,9 @@ test "a program in a folder where others can write isn’t started" {
         defer std.r#test.TempDir.close_quiet(move folder)
         let path = script(folder, "echo done")?
         restrict("0777", folder.path())?
-        provide { Helper.Program(path.clone()) } { assert (try Helper.invoke(["api"], "")) is .Err(f) && f == problem(.Helper) }
+        provide { Helper.Program(path.clone()) } {
+            assert (try Helper.invoke(["api"], "")) is .Err(f) && f == problem(.Helper)
+        }
         restrict("0700", folder.path())?
         provide { Helper.Program(path) } { assert Helper.invoke(["api"], "")? == "done\n" }
     }

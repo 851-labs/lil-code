@@ -2,7 +2,9 @@
 namespace live.sync
 
 /// A connection that offers every command and never sends one.
-priv fn offering() -> Api needs { std.sys.Fs, live.service.Secrets, std.sys.Env } fails { live.service.Failure, std.sys.IoError } {
+priv fn offering() -> Api needs {
+    std.sys.Fs, live.service.Secrets, std.sys.Env
+} fails { live.service.Failure, std.sys.IoError } {
     let folder = std.r#test.TempDir.with_prefix("miso-live")?
     defer std.r#test.TempDir.close_quiet(move folder)
     let a = connected(folder.path())?
@@ -14,15 +16,21 @@ priv fn offering() -> Api needs { std.sys.Fs, live.service.Secrets, std.sys.Env 
 test "commands carry only what they mean" {
     provide { std.sys.Host, live.service.Secrets.Memory } {
         let a = offering()?
-        assert a.start_thread(live.RequestId.new("r"), ThreadStart { agent: "codex", account: live.AccountId.new("a") }, .None, "hi")?.body
+        assert a.start_thread(
+            live.RequestId.new("r"), ThreadStart { agent: "codex", account: live.AccountId.new("a") }, .None, "hi"
+        )?.body
             == r#"{"requestId":"r","location":{"kind":"local"},"agent":"codex","accountId":"a","access":"none","prompt":"hi"}"#
-        assert a.start_thread(live.RequestId.new("r"), ThreadStart { project: live.ProjectId.new("p"), worktree: "main" }, .Ask, "hi")?.body
+        assert a.start_thread(
+            live.RequestId.new("r"), ThreadStart { project: live.ProjectId.new("p"), worktree: "main" }, .Ask, "hi"
+        )?.body
             == r#"{"requestId":"r","projectId":"p","location":{"kind":"newWorktree","base":"main"},"access":"edit","prompt":"hi"}"#
         let reply = a.reply(live.RequestId.new("r"), live.ThreadId.new("t"), live.TurnId.new("u"), .ReadOnly, "more")?
         assert reply.body == r#"{"requestId":"r","threadId":"t","access":"read","expectedHeadTurnId":"u","prompt":"more"}"#
         assert reply.authority == .Owner
         // The end of the list has no `before`.
-        assert a.arrange(live.RequestId.new("r"), .Reorder { id: "s", before: "" })?.body == r#"{"requestId":"r","sectionId":"s"}"#
+        assert a.arrange(
+            live.RequestId.new("r"), .Reorder { id: "s", before: "" }
+        )?.body == r#"{"requestId":"r","sectionId":"s"}"#
         let place = a.arrange(live.RequestId.new("r"), .Place { thread: "t", destination: .Section("s"), before: "b" })?
         assert place.body == r#"{"requestId":"r","threadId":"t","placement":{"kind":"section","sectionId":"s","beforeThreadId":"b"}}"#
         assert place.authority == .Reader
@@ -32,7 +40,10 @@ test "commands carry only what they mean" {
 test "only a one-time approval can be allowed" {
     provide { std.sys.Host, live.service.Secrets.Memory } {
         let a = offering()?
-        let shown = ApprovalRecord { thread_id: live.ThreadId.new("t"), turn_id: live.TurnId.new("u"), approval_id: "a", agent: "codex", cwd: "/", action: "{}", scope: "once", choices: ["allowOnce", "deny"], expires_at: 0 }
+        let shown = ApprovalRecord {
+            thread_id: live.ThreadId.new("t"), turn_id: live.TurnId.new("u"), approval_id: "a", agent: "codex"
+            cwd: "/", action: "{}", scope: "once", choices: ["allowOnce", "deny"], expires_at: 0
+        }
         assert a.decide(live.RequestId.new("r"), shown, true)?.body.contains(r#""decision":"allowOnce""#)
         let lasting = ApprovalRecord { scope: "session", ..shown }
         assert (try a.decide(live.RequestId.new("r"), lasting, true)) is .Err(_)
@@ -97,7 +108,9 @@ test "real server: the sidebar takes each kind of edit" {
             let e = p.ensure(live.service.Launch {})?
             defer { p.stop(e) ?? () }
             let a = Api.connect(p, e, 0, live.service.LocalFiles { folder: folder.path() })?
-            let thread = a.command<Receipt>(a.start_thread(fresh_request()?, ThreadStart { agent: "fake" }, .None, "hi")?)?.thread_id
+            let thread = a.command<Receipt>(
+                a.start_thread(fresh_request()?, ThreadStart { agent: "fake" }, .None, "hi")?
+            )?.thread_id
             let work = a.command<NewSection>(a.arrange(fresh_request()?, .Create { id: "", name: "Work" })?)?.section_id
             let home = a.command<NewSection>(a.arrange(fresh_request()?, .Create { id: "", name: "Home" })?)?.section_id
             let edits: Vec<model.SidebarEdit> = [
@@ -113,7 +126,10 @@ test "real server: the sidebar takes each kind of edit" {
             assert after.sections[0].thread_ids == [thread.clone()] && a.threads()?[0].title == "Greeting"
 
             let _ = a.wait(thread, .Completed)?
-            let more: Vec<model.SidebarEdit> = [.Pin { thread: thread.text.clone(), pinned: true }, .Remove(home), .Archive { thread: thread.text.clone(), archived: true }]
+            let more: Vec<model.SidebarEdit> = [
+                .Pin { thread: thread.text.clone(), pinned: true }, .Remove(home)
+                .Archive { thread: thread.text.clone(), archived: true }
+            ]
             for edit in more { let _ = a.send(a.arrange(fresh_request()?, edit)?)? }
             assert a.sidebar()?.sections.len() == 1 && a.threads()?[0].archived
         }

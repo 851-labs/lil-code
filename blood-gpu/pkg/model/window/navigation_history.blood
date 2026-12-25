@@ -10,7 +10,10 @@ namespace model
 }
 
 pub fn App.draft_key(app: App) -> DraftKey {
-    DraftKey { project: app.project.clone(), thread: app.selected.clone(), scope: if app.connected { app.state.editor_scope() } else { EditorScope {} } }
+    DraftKey {
+        project: app.project.clone(), thread: app.selected.clone()
+        scope: if app.connected { app.state.editor_scope() } else { EditorScope {} }
+    }
 }
 
 /// Undo survives when the same unsent text moves to another account or
@@ -33,7 +36,11 @@ pub fn NavigationHistory.follow(mut h: NavigationHistory, key: DraftKey, previou
     // Going back moves the trail before the workspace answers. Until then the window still shows
     // the old place, which is no new visit.
     if key == previous { return }
-    if (same_reader || key.thread.is_empty()) && h.current().thread == key.thread { h.entries[h.index] = key.clone() } else { h.visit(key) }
+    if (same_reader || key.thread.is_empty()) && h.current().thread == key.thread {
+        h.entries[h.index] = key.clone()
+    } else {
+        h.visit(key)
+    }
 }
 fn NavigationHistory.visit(mut h: NavigationHistory, key: DraftKey) {
     if h.entries[h.index] == key { return }

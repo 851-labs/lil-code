@@ -98,7 +98,9 @@ pub struct ConnectedState {
 
 pub fn ConnectedState.connecting(s: ConnectedState) -> bool { s.connecting_to is .Some(_) }
 pub fn ConnectedState.has_account(s: ConnectedState) -> bool { !s.account_id.is_empty() && !s.connecting() }
-pub fn ConnectedState.accepts_draft_edits(s: ConnectedState) -> bool { !s.locked || s.connecting() || s.choosing_project }
+pub fn ConnectedState.accepts_draft_edits(s: ConnectedState) -> bool {
+    !s.locked || s.connecting() || s.choosing_project
+}
 pub fn ConnectedState.can_choose_access(s: ConnectedState) -> bool {
     !s.project_id.is_empty() && s.project_available && !s.locked && !s.browsing
 }

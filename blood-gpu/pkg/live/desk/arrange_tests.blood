@@ -1,7 +1,9 @@
 /// Setting up through a real server. Nothing here is anyone's provider, account or key.
 namespace live.desk
 
-fn live.link.Link.arranged(l: live.link.Link) -> live.accounts.SetupAnswer needs { live.link.Bell } fails { live.service.Failure } {
+fn live.link.Link.arranged(l: live.link.Link) -> live.accounts.SetupAnswer needs { live.link.Bell } fails {
+    live.service.Failure
+} {
     for _ in 0..200 {
         for u in l.take() { if u is .Setup { answer, .. } { return answer.clone() } }
         live.link.Bell.wait()
@@ -10,14 +12,22 @@ fn live.link.Link.arranged(l: live.link.Link) -> live.accounts.SetupAnswer needs
 }
 
 /// Runs `body` against a new server, with `home` as the person's home folder.
-fn on_new_server(body: |live.link.Link, str| -> Result<(), live.service.Failure> from { body }) needs { live.sync.Host, std.sys.Env, std.sys.Process, std.tasks.Tasks, live.link.Wake } fails { live.service.Failure, std.sys.IoError } {
+fn on_new_server(body: |live.link.Link, str| -> Result<(), live.service.Failure> from { body }) needs {
+    live.sync.Host, std.sys.Env, std.sys.Process, std.tasks.Tasks, live.link.Wake
+} fails { live.service.Failure, std.sys.IoError } {
     let folder = std.r#test.TempDir.with_prefix("miso-live")?
     defer std.r#test.TempDir.close_quiet(move folder)
     let home = std.sys.Fs.resolve(folder.path())?
     let p = live.service.new_profile(folder)?
     let (near, line) = live.link.pair()
     near.connect()
-    let config = live.sync.LinkConfig { profile: p.path.clone(), files: live.service.LocalFiles { folder: "$home/app", home: home.clone(), search: .Some(live.service.ToolSearch { home: home.clone(), root: home.clone() }) } }
+    let config = live.sync.LinkConfig {
+        profile: p.path.clone()
+        files: live.service.LocalFiles {
+            folder: "$home/app", home: home.clone()
+            search: .Some(live.service.ToolSearch { home: home.clone(), root: home.clone() })
+        }
+    }
     let result = scope {
         let work = fork { live.link.serve(line, config) }
         defer std.tasks.Task.cancel(move work)
@@ -28,9 +38,13 @@ fn on_new_server(body: |live.link.Link, str| -> Result<(), live.service.Failure>
     result?
 }
 
-priv fn make(path: str) needs { std.sys.Fs } fails { live.service.Failure } { std.sys.Fs.make_dir_all(path) ?? fail .Offline }
+priv fn make(path: str) needs { std.sys.Fs } fails { live.service.Failure } {
+    std.sys.Fs.make_dir_all(path) ?? fail .Offline
+}
 
-priv fn replace_a_folder(l: live.link.Link, home: str) needs { std.sys.Fs, live.link.Bell } fails { live.service.Failure } {
+priv fn replace_a_folder(
+    l: live.link.Link, home: str
+) needs { std.sys.Fs, live.link.Bell } fails { live.service.Failure } {
     let code = "$home/code"
     make(code)?
     // Asked before the connection stands: both tasks start the server, and only one makes its keys.
@@ -50,7 +64,10 @@ priv fn replace_a_folder(l: live.link.Link, home: str) needs { std.sys.Fs, live.
     l.refresh()
     let replaced = l.until() { w => w.known.folders.len() == 1 && !w.known.folders[0].is_current }?
     assert replaced.show(WindowScope {}, 0).projects.is_empty()
-    l.send(.Start { ticket: 4, id: live.RequestId.new("blood-1"), start: live.sync.ThreadStart { agent: "fake", project: id.clone() }, access: .None, prompt: "hello" })
+    l.send(.Start {
+        ticket: 4, id: live.RequestId.new("blood-1")
+        start: live.sync.ThreadStart { agent: "fake", project: id.clone() }, access: .None, prompt: "hello"
+    })
     assert l.answer()? is .Conversation { result: .Err(.TrustRequired), .. }
 
     // Choosing it again trusts the new folder as the same project.
@@ -63,7 +80,9 @@ test "real server: a folder is added once, and noticed when it is replaced" {
     provide { std.sys.Host, http.TlsNone, std.tasks.PoolTasks, live.link.Doorbell, live.service.Secrets.Memory } {
         let program = live.service.server_program()
         if program.is_empty() { return }
-        provide { live.service.Helper.Program(program) } { on_new_server() { l, home => try replace_a_folder(l, home) }? }
+        provide { live.service.Helper.Program(program) } {
+            on_new_server() { l, home => try replace_a_folder(l, home) }?
+        }
     }
 }
 
@@ -90,7 +109,8 @@ priv fn add_a_key(l: live.link.Link, home: str) needs { std.sys.Fs, live.link.Be
     let shown = l.until() { w => w.accounts.len() > started.accounts.len() }?
     let state = shown.show(WindowScope { account: live.AccountId.new(keys[0].id) }, 0)
     assert state.harnesses.find({ h => h.tool is .Codex }) is .Some(h) && h.setup is .Subscription
-    assert state.accounts.find({ a => a.id == keys[0].id }) is .Some(a) && !a.subscription && !a.needs_connection && state.can_send
+    assert state.accounts.find({ a => a.id == keys[0].id }) is .Some(a) && !a.subscription && !a.needs_connection
+        && state.can_send
 }
 test "real server: a key is saved after the server was started again with its program" {
     provide { std.sys.Host, http.TlsNone, std.tasks.PoolTasks, live.link.Doorbell, live.service.Secrets.Memory } {
@@ -108,7 +128,9 @@ priv fn git(folder: str, line: str) needs { std.sys.Process } fails { live.servi
 }
 
 /// A turn waits while a file changes, then ends.
-priv fn change_a_file(l: live.link.Link, home: str) needs { std.sys.Fs, std.sys.Process, live.link.Bell } fails { live.service.Failure } {
+priv fn change_a_file(l: live.link.Link, home: str) needs {
+    std.sys.Fs, std.sys.Process, live.link.Bell
+} fails { live.service.Failure } {
     let code = "$home/code"
     make(code)?
     live.service.write_private(code, "notes", "one\n") ?? fail .Offline
@@ -119,7 +141,10 @@ priv fn change_a_file(l: live.link.Link, home: str) needs { std.sys.Fs, std.sys.
     let there = l.until() { w => w.branches.get_cloned(id) is .Some(b) && !b.is_empty() }?
     assert there.show(WindowScope { project: id.clone() }, 0).branches == ["HEAD", "main", "topic"]
 
-    l.send(.Start { ticket: 2, id: live.RequestId.new("blood-1"), start: live.sync.ThreadStart { agent: "fake", project: id.clone() }, access: .ReadOnly, prompt: "wait" })
+    l.send(.Start {
+        ticket: 2, id: live.RequestId.new("blood-1")
+        start: live.sync.ThreadStart { agent: "fake", project: id.clone() }, access: .ReadOnly, prompt: "wait"
+    })
     let .Conversation { result: .Ok(receipt), .. } = l.answer()? else { fail .Unreadable }
     let thread = live.ThreadId.new(receipt.thread)
     l.open(live.link.Shown { threads: [thread.clone()], projects: [id.clone()] })
@@ -130,7 +155,8 @@ priv fn change_a_file(l: live.link.Link, home: str) needs { std.sys.Fs, std.sys.
     assert l.answer()? is .Conversation { result: .Ok(_), .. }
     let done = l.until() { w => w.changes.contains(thread) }?
     let row = done.show(WindowScope { project: id.clone(), selected: thread.clone() }, 0).threads[0].clone()
-    assert row.files.len() == 1 && row.files[0].path == "notes" && row.files[0].patch.contains("+two") && row.review_notice.is_empty()
+    assert row.files.len() == 1 && row.files[0].path == "notes" && row.files[0].patch.contains("+two")
+        && row.review_notice.is_empty()
 }
 test "real server: branches are listed, and the files of a turn are kept for review" {
     provide { std.sys.Host, http.TlsNone, std.tasks.PoolTasks, live.link.Doorbell, live.service.Secrets.Memory } {

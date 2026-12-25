@@ -129,7 +129,9 @@ pub enum Effect {
 }
 
 /// A window that keeps its conversations to itself.
-pub fn App.alone(move threads: Vec<Conversation>, move accounts: Vec<Account>, move projects: Vec<ProjectBranches>) -> App {
+pub fn App.alone(
+    move threads: Vec<Conversation>, move accounts: Vec<Account>, move projects: Vec<ProjectBranches>
+) -> App {
     let names = [p.project.clone() for p in projects]
     App { project: names[0].clone(), projects: names, project_branches: projects, accounts, threads }
 }
@@ -148,18 +150,28 @@ pub fn App.account(app: App) -> Option<Account> {
 }
 /// The project's path, or its name when it has none.
 pub fn App.project_label(app: App) -> str {
-    if app.connected && !app.state.project_path.is_empty() { app.state.project_path.clone() } else { app.project.clone() }
+    if app.connected && !app.state.project_path.is_empty() {
+        app.state.project_path.clone()
+    } else {
+        app.project.clone()
+    }
 }
-pub fn App.has_project(app: App) -> bool { if app.connected { !app.state.project_id.is_empty() } else { app.project != NO_PROJECT } }
+pub fn App.has_project(app: App) -> bool {
+    if app.connected { !app.state.project_id.is_empty() } else { app.project != NO_PROJECT }
+}
 pub const NO_PROJECT: str = "No Project"
-pub fn App.branches(app: App) -> Vec<str> { if app.connected { app.state.branches.clone() } else { app.sample_branches() } }
+pub fn App.branches(app: App) -> Vec<str> {
+    if app.connected { app.state.branches.clone() } else { app.sample_branches() }
+}
 priv fn App.sample_branches(app: App) -> Vec<str> {
     let found = app.project_branches.find_index({ p => p.project == app.project })
     if found is .Some(i) { app.project_branches[i].branches.clone() } else { [] }
 }
 
 /// A page that can be read but not answered.
-pub fn App.browsing(app: App) -> bool { if app.connected { app.state.browsing } else { app.current() is .Some(c) && c.archived } }
+pub fn App.browsing(app: App) -> bool {
+    if app.connected { app.state.browsing } else { app.current() is .Some(c) && c.archived }
+}
 pub fn App.can_choose_access(app: App) -> bool {
     if app.connected { app.state.can_choose_access() } else { app.has_project() && !app.browsing() }
 }
@@ -186,7 +198,9 @@ pub fn App.available(app: App) -> bool {
 pub fn App.busy(app: App) -> bool { app.pending is .Some(_) }
 
 pub fn App.can_send(app: App, text: str) -> bool {
-    if app.browsing() || app.busy() || !app.phase().can_send() || !has_message(text) || !app.permits(app.draft()) { return false }
+    if app.browsing() || app.busy() || !app.phase().can_send() || !has_message(text) || !app.permits(app.draft()) {
+        return false
+    }
     if app.connected { !app.state.locked && app.state.can_send } else { app.available() }
 }
 pub fn App.can_stop(app: App) -> bool {
@@ -202,13 +216,18 @@ pub fn App.can_respond(app: App, allow: bool) -> bool {
     if app.connected { !app.state.locked && app.state.can_decide } else { !allow || app.available() }
 }
 pub fn App.can_answer(app: App) -> bool {
-    app.connected && !app.browsing() && !app.busy() && app.phase() is .Asking(_) && !app.state.locked && app.state.can_decide
+    app.connected && !app.browsing() && !app.busy() && app.phase() is .Asking(_) && !app.state.locked
+        && app.state.can_decide
 }
 /// Whether events of this run still count.
-pub fn App.is_running(app: App, thread: str, run: u64) -> bool { app.runs.get_view(thread) is .Some(latest) && latest == run }
+pub fn App.is_running(app: App, thread: str, run: u64) -> bool {
+    app.runs.get_view(thread) is .Some(latest) && latest == run
+}
 
 pub fn App.permits(app: App, draft: Draft) -> bool { draft.input().is_allowed(!app.selected.is_empty(), app.grant()) }
-fn App.grant(app: App) -> Grant { Grant { project: app.has_project(), approvals: !app.connected || app.state.can_request_approval } }
+fn App.grant(app: App) -> Grant {
+    Grant { project: app.has_project(), approvals: !app.connected || app.state.can_request_approval }
+}
 
 /// Whether the open draft can have files. They belong to a project, and only a sample keeps them so far.
 pub fn App.takes_files(app: App) -> bool { !app.connected && !app.browsing() && app.has_project() }

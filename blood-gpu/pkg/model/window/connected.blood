@@ -52,14 +52,26 @@ fn App.project_window(mut app: App) {
         id: state.account_id.clone(), name: state.account_name.clone(), provider: state.provider.clone(), models
         connected: if state.has_account() { [.Mac] } else { [] }
     }]
-    app.sections = if state.directory is .Some(d) { [ThreadSection { id: s.id.clone(), name: s.name.clone() } for s in d.sections] } else { [] }
-    app.fresh = state.shown_draft(state.fresh, if state.initial_model.is_empty() { "Default" } else { state.initial_model.clone() }, .None)
+    app.sections = if state.directory is .Some(d) {
+        [ThreadSection { id: s.id.clone(), name: s.name.clone() } for s in d.sections]
+    } else {
+        []
+    }
+    app.fresh = state.shown_draft(
+        state.fresh, if state.initial_model.is_empty() { "Default" } else { state.initial_model.clone() }, .None
+    )
     app.threads = [state.conversation(row) for row in state.threads]
 }
 
 /// A draft as the composer shows it. Without a project there is nothing to give access to.
-priv fn ConnectedState.shown_draft(s: ConnectedState, input: Input, model: str, owner: Option<ConnectedAccount>) -> Draft {
-    let (account, provider) = if owner is .Some(o) { (o.id.clone(), o.provider.clone()) } else { (s.account_id.clone(), s.provider.clone()) }
+priv fn ConnectedState.shown_draft(
+    s: ConnectedState, input: Input, model: str, owner: Option<ConnectedAccount>
+) -> Draft {
+    let (account, provider) = if owner is .Some(o) {
+        (o.id.clone(), o.provider.clone())
+    } else {
+        (s.account_id.clone(), s.provider.clone())
+    }
     Draft {
         text: input.text.clone(), location: if input.worktree { .Worktree } else { .Local }, branch: input.base.clone()
         access: if s.project_id.is_empty() { .None } else { input.access }
@@ -73,16 +85,23 @@ struct Placement { pinned: bool = false, section: str = "", position: Option<u64
 priv fn ConversationDirectory.placement(d: ConversationDirectory, id: str) -> Placement {
     if d.pinned.find_index({ p => p == id }) is .Some(i) { return Placement { pinned: true, position: .Some(i) } }
     for section in d.sections {
-        if section.members.find_index({ m => m == id }) is .Some(i) { return Placement { section: section.id.clone(), position: .Some(i) } }
+        if section.members.find_index({ m => m == id }) is .Some(i) {
+            return Placement { section: section.id.clone(), position: .Some(i) }
+        }
     }
     Placement {}
 }
 
 priv fn ConnectedState.conversation(s: ConnectedState, row: ConversationRow) -> Conversation {
-    let summary: Option<DirectoryEntry> = if s.directory is .Some(d) && d.entry(row.id) is .Some(e) { .Some(e.to_owned()) } else { .None }
+    let summary: Option<DirectoryEntry> = if s.directory is .Some(d) && d.entry(row.id) is .Some(e) {
+        .Some(e.to_owned())
+    } else {
+        .None
+    }
     let place = if s.directory is .Some(d) { d.placement(row.id) } else { Placement {} }
     let c = Conversation {
-        id: row.id.clone(), project: s.project.clone(), title: row.title.clone(), age: row.age.clone(), pinned: row.pinned
+        id: row.id.clone(), project: s.project.clone(), title: row.title.clone(), age: row.age.clone()
+        pinned: row.pinned
         draft: s.shown_draft(row.input, row.model, row.owner), entries: [message.entry() for message in row.messages]
         phase: row.status.phase(), review_notice: row.review_notice.clone(), needs_review: row.needs_review
         changes: [FileChange { path: f.path.clone(), patch: f.patch.clone(), preexisting: f.before } for f in row.files]
@@ -140,7 +159,11 @@ fn App.ask(mut app: App, move action: Action) -> Vec<Effect> {
             .ChooseAccount(id)
         }
         .Organize(change) => return app.organize_directory(change)
-        .GroupBy(grouping) => return if app.state.directory is .Some(_) { [.Send(.Organize(.Group(grouping)))] } else { [] }
+        .GroupBy(grouping) => return if app.state.directory is .Some(_) {
+            [.Send(.Organize(.Group(grouping)))]
+        } else {
+            []
+        }
         _ => return []
     }
     if !(intent is .AddAccount) {

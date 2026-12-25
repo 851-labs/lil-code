@@ -25,7 +25,9 @@ fn ToolGroup.summary(g: ToolGroup) -> ToolSummary {
     if g.members.is_empty() { return ToolSummary { title: "", symbol: "wrench" } }
     let first = g.members[0].call
     for m in g.members {
-        if !m.call.group_title.is_empty() { return ToolSummary { title: m.call.group_title.clone(), symbol: first.kind.symbol() } }
+        if !m.call.group_title.is_empty() {
+            return ToolSummary { title: m.call.group_title.clone(), symbol: first.kind.symbol() }
+        }
     }
     let phrases = if g.members.len() == 1 { [] } else { g.phrases() }
     if phrases.is_empty() { return ToolSummary { title: first.label(), symbol: first.kind.symbol() } }
@@ -57,7 +59,9 @@ priv fn ToolGroup.phrases(g: ToolGroup) -> Vec<ToolSummary> {
             .Images(_) => {}
             .Integration(_) | .Computer(_) => {
                 let title = m.call.kind.label()
-                if phrases.find_index({ p => p.title == title }).is_none() { phrases.push(ToolSummary { title, symbol: m.call.kind.symbol() }) }
+                if phrases.find_index({ p => p.title == title }).is_none() {
+                    phrases.push(ToolSummary { title, symbol: m.call.kind.symbol() })
+                }
             }
         }
     }

@@ -1,7 +1,9 @@
 /// Project folders and the records of them, in folders that are thrown away.
 namespace live.service
 
-priv fn problem_of<T>(r: Result<T, Failure>) -> Option<SetupProblem> { if r is .Err(.Setup(p)) { .Some(p) } else { .None } }
+priv fn problem_of<T>(r: Result<T, Failure>) -> Option<SetupProblem> {
+    if r is .Err(.Setup(p)) { .Some(p) } else { .None }
+}
 
 test "a project is a folder of its own, under its real name" {
     provide { std.sys.Host } {
@@ -55,7 +57,9 @@ test "a new person is one who never set anything up" {
         assert files.is_new()
         files.save(LocalSettings { device: "d" })?
         assert files.is_new()
-        files.save(LocalSettings { device: "d", accounts: [SavedAccount { id: live.AccountId.new("a"), provider: "codex", key: false }] })?
+        files.save(LocalSettings {
+            device: "d", accounts: [SavedAccount { id: live.AccountId.new("a"), provider: "codex", key: false }]
+        })?
         assert !files.is_new()
         // Whoever has settings that can't be read has been here before.
         write_private(files.folder, "Accounts.json", "damaged")?

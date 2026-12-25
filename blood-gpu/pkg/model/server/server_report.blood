@@ -39,7 +39,9 @@ pub fn ServerReport.compatible(r: ServerReport) -> bool {
 pub fn ServerReport.access(r: ServerReport) -> Option<Vec<str>> {
     if r.methods.contains("client.current") { r.grants.clone() } else { .None }
 }
-priv fn ServerReport.grants_access(r: ServerReport, name: str) -> bool { r.access() is .Some(grants) && grants.contains(name) }
+priv fn ServerReport.grants_access(r: ServerReport, name: str) -> bool {
+    r.access() is .Some(grants) && grants.contains(name)
+}
 /// An activity we don't know keeps every action paused.
 priv fn ServerReport.unfamiliar(r: ServerReport) -> bool { r.work is .Unknown(_) }
 

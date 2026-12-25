@@ -147,8 +147,12 @@ pub fn main() -> u8 {
             provide { pixelbook.benchmarks.Mac } {
                 let a = pixelbook.benchmarks.read_visit(args) ?? return 1
                 let sh = pixelbook.benchmarks.open_visit(mut a)
-                let scene = ui.Scene.new<pixelbook.benchmarks.SceneMsg>(pixelbook.benchmarks.WIDE, pixelbook.benchmarks.TALL)
-                sh.run_probed(mut scene, mut a, pixelbook.benchmarks.draw_app, pixelbook.benchmarks.on_app) { mut a, mut sh, mut w, move t => pixelbook.benchmarks.after_turn(mut a, mut sh, mut w, t) }
+                let scene = ui.Scene.new<pixelbook.benchmarks.SceneMsg>(
+                    pixelbook.benchmarks.WIDE, pixelbook.benchmarks.TALL
+                )
+                sh.run_probed(mut scene, mut a, pixelbook.benchmarks.draw_app, pixelbook.benchmarks.on_app) {
+                    mut a, mut sh, mut w, move t => pixelbook.benchmarks.after_turn(mut a, mut sh, mut w, t)
+                }
                 sh.close()
                 return if a.visit.problem { 2 } else { 0 }
             }

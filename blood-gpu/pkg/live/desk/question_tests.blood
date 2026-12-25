@@ -8,18 +8,26 @@ priv fn asking() -> live.link.Snapshot fails { std.json.Bad } {
     p.thread.status = "waiting"
     p.thread.turn_id = live.TurnId.new("u2")
     p.turns[1].status = "waiting"
-    let w = live.link.Snapshot { phase: .Ready, device_id: "d", commands: ["turn.cancel", live.sync.ANSWER, live.sync.SKIP], threads: [p.thread.clone()] }
+    let w = live.link.Snapshot {
+        phase: .Ready, device_id: "d", commands: ["turn.cancel", live.sync.ANSWER, live.sync.SKIP]
+        threads: [p.thread.clone()]
+    }
     w.transcripts.insert(live.ThreadId.new("t"), move p)
-    if std.json.decode<live.sync.Interaction>(ASKED)?.pending is .Some(q) { w.questions.insert(live.ThreadId.new("t"), q) }
+    if std.json.decode<live.sync.Interaction>(ASKED)?.pending is .Some(q) {
+        w.questions.insert(live.ThreadId.new("t"), q)
+    }
     w
 }
-priv fn answer_to(id: str) -> model.ConversationRequest { model.ConversationRequest { thread: "t", action: .Answer { question: id.clone(), answers: ["Brief"] } } }
+priv fn answer_to(id: str) -> model.ConversationRequest {
+    model.ConversationRequest { thread: "t", action: .Answer { question: id.clone(), answers: ["Brief"] } }
+}
 
 test "a question can be answered without any access, until it expires" {
     let w = asking()?
     let open = WindowScope { selected: live.ThreadId.new("t") }
     let s = w.show(open, 99)
-    assert s.can_decide && s.can_stop && !s.can_send && s.notice.is_empty() && s.threads[0].status is .Question(q) && q.id == "q"
+    assert s.can_decide && s.can_stop && !s.can_send && s.notice.is_empty() && s.threads[0].status is .Question(q)
+        && q.id == "q"
     assert (try w.job(1, answer_to("q"), open, 99)) is .Ok(.Answer { question: "q", .. })
     assert (try w.job(1, answer_to("other"), open, 99)) is .Err(.Changed)
     let late = w.show(open, 100)
@@ -36,15 +44,26 @@ test "a question this build doesn’t understand can only be stopped or left alo
 }
 
 /// The server's own test agent asks for a format.
-priv fn be_asked(l: live.link.Link, id: str, answers: Vec<str>) -> str needs { live.link.Bell } fails { live.service.Failure } {
-    l.send(.Start { ticket: 1, id: live.RequestId.new(id), start: live.sync.ThreadStart { agent: "fake" }, access: .None, prompt: "question" })
+priv fn be_asked(
+    l: live.link.Link, id: str, answers: Vec<str>
+) -> str needs { live.link.Bell } fails { live.service.Failure } {
+    l.send(.Start {
+        ticket: 1, id: live.RequestId.new(id), start: live.sync.ThreadStart { agent: "fake" }, access: .None
+        prompt: "question"
+    })
     let .Conversation { result: .Ok(receipt), .. } = l.answer()? else { fail .Unreadable }
     let thread = live.ThreadId.new(receipt.thread)
     l.open(live.link.Shown { threads: [thread.clone()] })
     let w = l.until() { w => w.questions.contains(thread) && w.thread(thread) is .Some(t) && t.state() is .Waiting }?
     let scope = WindowScope { selected: thread.clone() }
     let question = if w.questions.get_cloned(thread) is .Some(q) { q.question_id.clone() } else { "" }
-    let job = try w.job(2, model.ConversationRequest { thread: thread.text.clone(), action: .Answer { question, answers: answers.clone() } }, scope, 0)
+    let job = try w.job(
+        2
+        model.ConversationRequest {
+            thread: thread.text.clone(), action: .Answer { question, answers: answers.clone() }
+        }
+        scope, 0
+    )
     l.send(if job is .Ok(j) { j.clone() } else { fail .Unreadable })
     if !(l.answer()? is .Conversation { result: .Ok(_), .. }) { fail .Unconfirmed }
     let done = l.until() { w => w.transcripts.get_cloned(thread) is .Some(t) && t.thread.state() is .Completed }?

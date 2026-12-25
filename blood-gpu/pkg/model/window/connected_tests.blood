@@ -8,14 +8,23 @@ test "the newer of two titles wins, and pinning hides the section" {
     let app = App.connect(state.clone(), WindowDrafts {})
     let .Some(first) = app.thread("t1") else { fail NotFound {} }
     assert first.title == "From the row" && first.pinned && first.section_id == "" && first.pinned_position == Option.Some(1)
-    state.directory = .Some(ConversationDirectory { pinned: [], entries: [DirectoryEntry { title: "From the list", updated_at: 6, ..entry_of(state, "t1") }], ..directory_of(state) })
+    state.directory = .Some(ConversationDirectory {
+        pinned: [], entries: [DirectoryEntry { title: "From the list", updated_at: 6, ..entry_of(state, "t1") }]
+        ..directory_of(state)
+    })
     let _ = app.apply(state)
     let .Some(first) = app.thread("t1") else { fail NotFound {} }
     assert first.title == "From the list" && first.section_id == "a" && first.section_position == Option.Some(1)
 }
-priv fn directory_of(s: ConnectedState) -> ConversationDirectory { s.directory.clone() ?? ConversationDirectory { device_id: "", reader_id: "" } }
+priv fn directory_of(s: ConnectedState) -> ConversationDirectory {
+    s.directory.clone() ?? ConversationDirectory { device_id: "", reader_id: "" }
+}
 priv fn entry_of(s: ConnectedState, id: str) -> DirectoryEntry {
-    if directory_of(s).entry(id) is .Some(e) { e.to_owned() } else { DirectoryEntry { id: "", owner_id: "", host: "", project: "", provider: .Other(""), title: "" } }
+    if directory_of(s).entry(id) is .Some(e) {
+        e.to_owned()
+    } else {
+        DirectoryEntry { id: "", owner_id: "", host: "", project: "", provider: .Other(""), title: "" }
+    }
 }
 
 test "a snapshot keeps the window's own text and selection" {
