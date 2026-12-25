@@ -37,9 +37,13 @@ const WELL_BEHIND: f32 = 0.141
 const DIM: f32 = 0.25
 /// An accent fill that is disabled.
 const FADED: f32 = 0.68
+/// How much darker, or lighter in dark mode, an accent fill is on a track.
+const TINT: f32 = 0.024
 /// The accent, or red, of a control that is off. AppKit fades it in the screen's own colors, which
 /// leaves more red in the blue than sRGB can say.
-fn faded(c: ui.Color) -> ui.Color { ui.Color { r: std.num.max<f32>(c.r, 0.014), ..c }.with_alpha(c.a * FADED) }
+fn faded(c: ui.Color) -> ui.Color { ui.Color { r: std.num.max<f32>(c.r, 0.01), ..c }.with_alpha(c.a * FADED) }
+/// The accent of a chosen segment or a switch that is on.
+fn Palette.tinted(p: Palette, c: ui.Color) -> ui.Color { ui.Color { a: c.a, ..ui.Color.over_srgb(c, p.ink(1.0), TINT) } }
 
 fn Palette.words(p: Palette, enabled: bool) -> ui.Color { if enabled { p.label } else { p.ink(DIM) } }
 /// A colored fill under the pointer: a tenth darker on light, a tenth lighter on dark.

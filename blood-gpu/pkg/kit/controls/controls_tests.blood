@@ -327,17 +327,21 @@ test "dragging along the segments selects what is under the pointer" {
     assert b.s.tab == 2 && b.s.tabs == 2
 }
 
+priv fn title(i: u64) -> ui.Id { ui.key("page").child("2").child("tabs").child("segment-${i}").child("face").child("choose") }
+
 test "Tab stops once at each control and the arrows work where it stops" {
     let b = bench(Prefs {})
-    let stops = [id("0", "go"), id("1", "sync"), id("2", "tabs"), id("3", "level"), id("4", "check"), id("5", "font"), id("6", "theme"), ui.key("page").child("7").child("find").child("field"), id("9", "row"), id("0", "go")]
+    let stops = [id("0", "go"), id("1", "sync"), title(0), id("3", "level"), id("4", "check"), id("5", "font"), id("6", "theme"), ui.key("page").child("7").child("find").child("field"), id("9", "row"), id("0", "go")]
     for stop in stops { b.key(.Tab); assert b.w.eph.focus == stop }
     b.key(.Tab)
     b.key(.Tab)
     b.key(.Right)
+    assert b.w.eph.focus == title(1) && b.s.tab == 0
+    b.key(.Space)
+    assert b.s.tab == 1
     b.key(.Right)
     b.key(.Right)
-    assert b.s.tab == 2
-    b.key(.Home)
+    b.key(.Space)
     assert b.s.tab == 0
     b.key(.Tab)
     b.key(.Right)
@@ -380,7 +384,7 @@ test "VoiceOver hears each control's kind, name and state" {
     assert level.value_len == 2u32
     let .Some(mixed) = b.w.a11y.node(id("4", "check")) else { assert false; return }
     assert mixed.value_len == 5u32
-    let second = ui.key("page").child("2").child("tabs").child("segment-1").child("choose")
+    let second = ui.key("page").child("2").child("tabs").child("segment-1").child("face").child("choose")
     assert b.role(second) == .Some(ui.engine.Role.Radio)
     b.send(.Activate { id: second })
     assert b.s.tab == 1

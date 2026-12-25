@@ -35,7 +35,8 @@ fn segment_at(rects: [ui.Rect], x: f32) -> u64 {
     0
 }
 
-/// `send` gets the index to select. The pointer can press anywhere and drag; arrow keys step.
+/// `send` gets the index to select. The pointer can press anywhere and drag. Tab stops once,
+/// the arrow keys go from title to title and Space chooses.
 pub fn segments<Msg>(mut v: ui.View<Msg>, key: str, label: str, labels: [str], selected: u64, s: Segments, p: Palette, send: |u64| -> Msg) {
     let none: [str] = []
     segments_with(mut v, key, label, labels, none, selected, s, p, send)
@@ -52,29 +53,31 @@ pub fn segments_with<Msg>(mut v: ui.View<Msg>, key: str, label: str, labels: [st
     // AppKit rounds only the large one all the way.
     let round = if s.size.is_round() || s.on_glass { h / 2.0 } else { SEGMENT_RADIUS }
     let u = s.use
-    let id = v.scope_id().child(key).child("touch")
-    let f = feel(mut v, id, u, p)
-    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { radius: round, focus_for: id }) }) { mut v =>
+    let id = v.scope_id().child(key)
+    let f = feel(mut v, id.child("touch"), u, p)
+    let ids: Vec<ui.Id> = []
+    let live: Vec<bool> = []
+    for i in 0..n { ids.push(id.child("segment-${i}").child("face").child("choose")); live.push(u.enabled) }
+    let stop = track_stop(mut v, ids, live, .Some(at_ix))
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
         let to = rects[at_ix]
         let left = v.spring("left", to.x, LEFT_EDGE)
         let right = v.spring("right", to.right(), RIGHT_EDGE)
         let held = v.spring("held", flag(f.held || f.press), PRESS)
         if !s.on_glass { plate(mut v, ui.Rect.new(0.0, 0.0, w, h), round, p.ink(CONTROL)) }
         thumb_plates(mut v, ui.Rect.new(left - held, EDGE - held, std.num.max<f32>(right - left, 8.0) + held * 2.0, h - EDGE * 2.0 + held * 2.0), round - EDGE + held, s.on_glass, p)
-        pinned_ring(mut v, f, ui.Rect.new(0.0, 0.0, w, h), round, p)
+        pinned_ring(mut v, f, rects[at_ix], round - EDGE, p)
         let font = ui.Font.aligned(BODY, ui.FACE_REGULAR, .Center)
         for i in 0..n {
             line(mut v, labels[i], rects[i].x + lead, rects[i].w - lead, font, p.words(u.enabled))
         }
-        for i in 0..n {
-            if lead > 0.0 { at(mut v, "symbol-${i}", ui.Rect.new(rects[i].x + s.size.pad() - 1.0, h / 2.0 - 10.0, 20.0, 20.0), ui.Style {}) { mut v => v.system_symbol("image", symbols[i], 20.0, BODY, 0u8, .Color { color: p.words(u.enabled) }) } }
-        }
-        for i in 0..n { segment_choice(mut v, labels[i], i, i == at_ix, rects[i], u, send) }
+        if lead > 0.0 { for i in 0..n { symbol_at(mut v, "symbol-${i}", symbols[i], rects[i].x + s.size.pad() + 9.0, h / 2.0, BODY, 0u8, p.words(u.enabled)) } }
+        for i in 0..n { segment_choice(mut v, labels[i], id, i, i == at_ix, i == stop, rects[i], round - EDGE, u, send) }
         touch(mut v, label, u, send(at_ix))
+        v.skip_tab()
         v.describe_role(.RadioGroup)
         v.describe(0u8, labels[at_ix])
         if u.enabled {
-            choice_keys(mut v, at_ix, n, send)
             v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
                 if !(ev.kind is .Start | .Move) { return .None }
                 let i = segment_at(rects, ev.x - ev.rect.x)
@@ -84,15 +87,19 @@ pub fn segments_with<Msg>(mut v: ui.View<Msg>, key: str, label: str, labels: [st
     }
 }
 
-/// What VoiceOver steps through. The pointer never gets here: `touch` lies over it.
-fn segment_choice<Msg>(mut v: ui.View<Msg>, label: str, i: u64, on: bool, r: ui.Rect, u: Use, send: |u64| -> Msg) {
+/// What the keyboard and VoiceOver step through. The pointer never gets here: `touch` lies over it.
+fn segment_choice<Msg>(mut v: ui.View<Msg>, label: str, row: ui.Id, i: u64, on: bool, stop: bool, r: ui.Rect, round: f32, u: Use, send: |u64| -> Msg) {
     let hold = v.style(ui.Style { pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 } })
     let clear = v.style(ui.Style { bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()), font: ui.Font.sized(0.0, ui.FACE_REGULAR), pad: ui.Insets.zero() })
     v.col("segment-${i}", ui.Box { h: .Fill, style: hold }) { mut v =>
-        v.button_box("choose", label, .Fixed(r.w), .Fixed(r.h), clear, send(i))
-        v.skip_tab()
-        v.describe_role(.Radio)
-        v.describe((if on { ui.CHECKED } else { 0u8 }) | (if u.enabled { 0u8 } else { ui.DISABLED }), "")
+        let ring = v.style(ui.Style { radius: round, focus_for: v.scope_id().child("face").child("choose") })
+        v.stack("face", ui.Box { w: .Fixed(r.w), h: .Fixed(r.h), style: ring }) { mut v =>
+            v.button_box("choose", label, .Fill, .Fill, clear, send(i))
+            if !stop { v.skip_tab() }
+            if u.enabled { v.walk_in(row) }
+            v.describe_role(.Radio)
+            v.describe((if on { ui.CHECKED } else { 0u8 }) | (if u.enabled { 0u8 } else { ui.DISABLED }), "")
+        }
     }
 }
 

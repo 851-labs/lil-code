@@ -77,7 +77,7 @@ pub fn glass_icon_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, symbol:
             glass_shine(mut v, r, true, f, p)
             pinned_ring(mut v, f, r, r.h, p)
             touch(mut v, label, b.use, move msg)
-            at(mut v, "symbol", r, ui.Style {}) { mut v => v.system_symbol("image", symbol, b.side, b.size, b.weight, .Color { color: p.glass_ink(b.use.enabled) }) }
+            symbol_at(mut v, "symbol", symbol, b.side / 2.0, b.side / 2.0, b.size, b.weight, p.glass_ink(b.use.enabled))
         }
     }
 }
@@ -87,4 +87,4 @@ pub fn toolbar_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, symbol: st
     glass_icon_button(mut v, key, label, symbol, GlassIcon { id, side: TOOLBAR_CONTROL, size: TOOLBAR_SYMBOL, weight: 1u8, use }, p, move msg)
 }
 /// 13 points at AppKit's large symbol scale.
-const TOOLBAR_SYMBOL: f32 = 16.0
+const TOOLBAR_SYMBOL: f32 = 16.6

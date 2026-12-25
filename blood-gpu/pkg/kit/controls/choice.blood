@@ -7,7 +7,7 @@ const HELD: f32 = 4.0
 /// `send` gets the value to change to. A click flips it. A dragged thumb follows the pointer and
 /// goes to the nearer end when it is let go.
 pub fn switch<Msg>(mut v: ui.View<Msg>, key: str, label: str, on: bool, size: Size, u: Use, p: Palette, send: |bool| -> Msg) {
-    let (w, h, kw): (f32, f32, f32) = match size { .Mini => (36.0, 16.0, 21.0), .Small => (44.0, 20.0, 26.0), .Regular => (54.0, 24.0, 32.0), _ => (64.0, 28.0, 38.0) }
+    let (w, h, kw): (f32, f32, f32) = match size { .Mini => (36.0, 16.0, 20.5), .Small => (44.0, 20.0, 26.0), .Regular => (54.0, 24.0, 32.0), _ => (64.0, 28.0, 38.0) }
     let id = v.scope_id().child(key).child("touch")
     let f = feel(mut v, id, u, p)
     v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { corners: .Capsule, focus_for: id }) }) { mut v =>
@@ -17,7 +17,7 @@ pub fn switch<Msg>(mut v: ui.View<Msg>, key: str, label: str, on: bool, size: Si
         let held = v.spring("held", flag(f.held || f.press), PRESS)
         let t = ui.clamp01(pos)
         plate(mut v, ui.Rect.new(0.0, 0.0, w, h), h, p.ink((if u.enabled { WELL } else { WELL_OFF }) * (1.0 - t)))
-        plate(mut v, ui.Rect.new(0.0, 0.0, w, h), h, if !f.front { p.ink(WELL_BEHIND * t) } else { (if u.enabled { p.accent } else { faded(p.accent) }).scale_alpha(t) })
+        plate(mut v, ui.Rect.new(0.0, 0.0, w, h), h, if !f.front { p.ink(WELL_BEHIND * t) } else { p.tinted(if u.enabled { p.accent } else { faded(p.accent) }).scale_alpha(t) })
         pinned_ring(mut v, f, ui.Rect.new(0.0, 0.0, w, h), h, p)
         touch(mut v, label, u, send(!on))
         v.describe_switch(on)

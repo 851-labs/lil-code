@@ -9,8 +9,6 @@ pub struct Button {
     /// An SF Symbol before the title, or after it with `symbol_after`.
     symbol: str = ""
     symbol_after: bool = false
-    /// The room it gets. A chevron needs only 10.
-    symbol_w: f32 = 14.0
     /// 0 is as wide as the title needs, and as tall as the size.
     w: f32 = 0.0
     h: f32 = 0.0
@@ -38,16 +36,14 @@ fn button_ink(role: Role, f: Feel, enabled: bool, p: Palette) -> ui.Color {
 pub fn button_width<Msg>(mut v: ui.View<Msg>, label: str, b: Button) -> f32 {
     if b.w > 0.0 { return b.w }
     let text = v.measure_text(label, ui.Font.sized(b.size.type_size(), ui.FACE_REGULAR))
-    std.num.max<f32>(b.min_w, half_up(text) + (b.size.pad() * 2.0 + if b.symbol != "" { b.symbol_w + SYMBOL_GAP } else { 0.0 }))
+    std.num.max<f32>(b.min_w, half_up(text) + (b.size.pad() * 2.0 + b.beside()))
 }
-const SYMBOL_BOX: f32 = 13.0
-const SYMBOL_GAP: f32 = 3.0
-/// A symbol is drawn in a wider square, so that none is scaled down to fit.
-const SYMBOL_ROOM: f32 = 20.0
+/// The room for the symbol beside a title.
+fn Button.beside(b: Button) -> f32 { if b.symbol != "" { symbol_width(b.symbol, b.size.type_size()) + SYMBOL_GAP } else { 0.0 } }
 
 /// A capsule with a title, or with only a symbol: then give it a `w` and a `name`. It swells a little under the pointer and settles back with a bounce.
 pub fn button<Msg>(mut v: ui.View<Msg>, key: str, label: str, b: Button, p: Palette, move msg: Msg) {
-    let h = if b.h > 0.0 { b.h } else { b.size.height() }
+    let h = if b.h > 0.0 { b.h } else if b.size is .Mini { 13.0 } else { b.size.height() }
     let w = button_width(mut v, label, b)
     let id = v.scope_id().child(key).child("touch")
     let f = feel(mut v, id, b.use, p)
@@ -57,7 +53,7 @@ pub fn button<Msg>(mut v: ui.View<Msg>, key: str, label: str, b: Button, p: Pale
         plate(mut v, ui.Rect.new(-grow, -grow * 0.5, w + grow * 2.0, h + grow), h, button_fill(b.role, f, ui.clamp01(press), b.use.enabled, p))
         pinned_ring(mut v, f, ui.Rect.new(0.0, 0.0, w, h), h, p)
         let ink = button_ink(b.role, f, b.use.enabled, p)
-        let beside = if b.symbol != "" { b.symbol_w + SYMBOL_GAP } else { 0.0 }
+        let beside = b.beside()
         let lead = if b.symbol_after { 0.0 - beside } else { beside }
         let pad = b.size.pad()
         let font = ui.Font.sized(b.size.type_size(), ui.FACE_REGULAR)
@@ -66,9 +62,8 @@ pub fn button<Msg>(mut v: ui.View<Msg>, key: str, label: str, b: Button, p: Pale
         line(mut v, label, std.f32.round(w - text + lead) / 2.0, text + 4.0, font, ink)
         touch(mut v, if b.name != "" { b.name } else { label }, b.use, move msg)
         if b.symbol != "" {
-            at(mut v, "symbol", ui.Rect.new((if label == "" { (w - b.symbol_w) / 2.0 } else if b.symbol_after { w - pad - b.symbol_w } else { pad }) + b.symbol_w / 2.0 - SYMBOL_ROOM / 2.0, (h - SYMBOL_ROOM) / 2.0, SYMBOL_ROOM, SYMBOL_ROOM), ui.Style {}) { mut v =>
-                v.system_symbol("image", b.symbol, SYMBOL_ROOM, b.size.type_size(), 0u8, .Color { color: ink })
-            }
+            let half = (beside - SYMBOL_GAP) / 2.0
+            symbol_at(mut v, "symbol", b.symbol, if label == "" { w / 2.0 } else if b.symbol_after { w - pad - half } else { pad + half }, h / 2.0, b.size.type_size(), 0u8, ink)
         }
     }
 }
@@ -108,7 +103,7 @@ pub fn icon_button<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, sy
         if !b.tab { v.skip_tab() }
         if b.on { v.describe(ui.CHECKED, "") }
         let ink = button_ink(b.role, f, b.use.enabled, p)
-        at(mut v, "symbol", r, ui.Style {}) { mut v => v.system_symbol("image", symbol, side, b.size, 0u8, .Color { color: ink }) }
+        symbol_at(mut v, "symbol", symbol, side / 2.0, side / 2.0, b.size, 0u8, ink)
     }
 }
 

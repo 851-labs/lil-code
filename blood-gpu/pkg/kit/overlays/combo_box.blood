@@ -66,7 +66,7 @@ pub fn ComboBox.on<Msg>(mut s: ComboBox, move m: ComboMsg, menu: ComboMenu, mut 
     .Some(move pick)
 }
 
-priv fn symbol_width(symbol: str) -> f32 {
+priv fn combo_symbol_width(symbol: str) -> f32 {
     match symbol {
         "laptopcomputer" | "person.2" => 22.0, "macmini" => 20.0, "desktopcomputer" | "macstudio" => 19.0
         "folder" | "folder.badge.plus" | "folder.badge.gearshape" | "server.rack" | "terminal" | "tray" | "swift" => 18.0
@@ -84,7 +84,7 @@ priv fn face_of(menu: ComboMenu, b: ComboButton) -> ComboFace {
     out
 }
 priv fn face_width<Msg>(mut v: ui.View<Msg>, f: ComboFace) -> f32 {
-    std.f32.ceil(v.measure_text(f.title, ui.Font.sized(BODY, ui.FACE_REGULAR))) + 24.0 + if f.symbol == "" { 0.0 } else { symbol_width(f.symbol) + 2.0 }
+    std.f32.ceil(v.measure_text(f.title, ui.Font.sized(BODY, ui.FACE_REGULAR))) + 24.0 + if f.symbol == "" { 0.0 } else { combo_symbol_width(f.symbol) + 2.0 }
 }
 
 /// How wide `combo_button` comes out.
@@ -111,7 +111,7 @@ pub fn combo_button<Msg>(mut v: ui.View<Msg>, key: str, s: ComboBox, menu: Combo
     if u.enabled { for k in [ui.KeyIn.Enter, ui.KeyIn.Up, ui.KeyIn.Down] { v.on_key(k, ui.Mods {}, send(.Pop { to: toggle, list: ui.Id.none() })) } }
     let x: f32 = 12.0
     if face.symbol != "" {
-        let sw = symbol_width(face.symbol)
+        let sw = combo_symbol_width(face.symbol)
         at(mut v, "symbol", ui.Rect.new(x + sw / 2.0 - 12.0 + 0.25, COMBO_H / 2.0 - 12.0, 24.0, 24.0), ui.Style {}) { mut v => v.system_symbol("image", face.symbol, 24.0, 13.0, 0u8, .Color { color: ink }) }
         x += sw + 2.0
     }

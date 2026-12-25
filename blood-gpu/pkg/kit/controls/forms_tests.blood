@@ -72,23 +72,28 @@ priv fn Bench.click(mut b: Bench, x: f32, y: f32) { b.send(.Down { x, y }); b.fr
 priv fn Bench.key(mut b: Bench, key: ui.KeyIn) { b.send(.Key { key }); b.frame(1) }
 priv fn Bench.write(mut b: Bench, text: str) { for ch in text.chars() { b.key(.Char { ch }) } }
 
-test "one of several: a click and the arrows choose, and a segment that is off is stepped over" {
+/// The touch of segment `i` of the control `name` on `row`.
+priv fn seg(row: str, name: str, i: u64) -> ui.Id { ui.key("page").child(row).child(name).child("segment-${i}").child("face").child("touch") }
+priv fn Bench.drag(mut b: Bench, x: f32, y: f32, to_x: f32, to_y: f32) { b.send(.Down { x, y }); b.frame(2); b.send(.Move { x: to_x, y: to_y }); b.frame(2); b.send(.Up { x: to_x, y: to_y }); b.frame(1) }
+
+test "one of several: a click chooses, the arrows move the ring past one that is off and around, and Space chooses" {
     let b = bench(Page {})
     b.click(180.0, 12.0)
     assert b.s.one == 2
     b.click(110.0, 12.0)
     assert b.s.one == 2
     b.key(.Tab)
-    assert b.w.eph.focus == ui.key("page").child("0").child("one").child("touch")
+    assert b.w.eph.focus == seg("0", "one", 2)
     b.key(.Left)
-    assert b.s.one == 0
+    assert b.w.eph.focus == seg("0", "one", 0) && b.s.one == 2
     b.key(.Left)
+    assert b.w.eph.focus == seg("0", "one", 2)
+    b.key(.Right)
+    b.key(.Space)
     assert b.s.one == 0
-    b.key(.End)
-    assert b.s.one == 2
 }
 
-test "any of several toggles each, and momentary segments only press" {
+test "any of several toggles each, momentary segments only press, and each control is one stop" {
     let b = bench(Page {})
     b.click(14.0, 54.0)
     assert b.s.any.len() == 2
@@ -96,11 +101,33 @@ test "any of several toggles each, and momentary segments only press" {
     assert b.s.any.len() == 1 && b.s.any[0] == 0
     b.click(70.0, 94.0)
     assert b.s.now == 3
-    // Each is a stop of its own, unlike the first control.
     let b = bench(Page {})
-    for _ in 0..5 { b.key(.Tab) }
+    b.key(.Tab)
+    b.key(.Tab)
+    assert b.w.eph.focus == seg("1", "any", 1)
+    b.key(.Tab)
+    assert b.w.eph.focus == seg("2", "now", 0)
+    b.key(.Right)
     b.key(.Space)
-    assert b.s.now == 1
+    assert b.s.now == 2
+}
+
+test "a press slides from segment to segment and counts where it is let go" {
+    let b = bench(Page {})
+    b.drag(14.0, 12.0, 180.0, 12.0)
+    assert b.s.one == 2
+    b.drag(14.0, 12.0, 110.0, 12.0)
+    assert b.s.one == 2
+    b.drag(14.0, 12.0, 14.0, 400.0)
+    assert b.s.one == 2
+    b.drag(14.0, 94.0, 70.0, 94.0)
+    assert b.s.now == 3
+    // Back to where it began is one press, not two.
+    b.send(.Down { x: 14.0, y: 94.0 })
+    b.send(.Move { x: 70.0, y: 94.0 })
+    b.send(.Move { x: 14.0, y: 94.0 })
+    b.send(.Up { x: 14.0, y: 94.0 })
+    assert b.s.now == 4
 }
 
 test "nothing answers while it is off" {
@@ -161,4 +188,58 @@ test "forms, fields and glass that nobody touches draw nothing" {
     let quiet = b.sh.presented
     b.frame(60)
     assert b.sh.presented == quiet
+}
+
+test "a paste goes into a secret, and nothing can be copied out" {
+    let b = bench(Page {})
+    b.click(50.0, 175.0)
+    b.w.clipboard = "zqkey"
+    b.send(.Key { key: .Char { ch: 'v' }, mods: ui.Mods { cmd: true } })
+    b.frame(1)
+    assert b.s.secret.count() == 5
+    b.w.clipboard = "before"
+    b.send(.Key { key: .Char { ch: 'a' }, mods: ui.Mods { cmd: true } })
+    b.frame(1)
+    b.send(.Key { key: .Char { ch: 'c' }, mods: ui.Mods { cmd: true } })
+    b.frame(1)
+    assert b.w.clipboard == "before" && b.s.secret.count() == 5
+}
+
+test "an actions control in a toolbar is one stop" {
+    let b = bench(Page {})
+    let search = ui.key("page").child("5").child("tools").child("on").child("action-0").child("face").child("touch")
+    for _ in 0..9 { if b.w.eph.focus != search { b.key(.Tab) } }
+    assert b.w.eph.focus == search
+    // The other is off, so the arrow stays.
+    b.key(.Right)
+    assert b.w.eph.focus == search
+    b.key(.Space)
+    assert b.s.tool == 0
+}
+
+/// Where the pressed plate of the zoom control is, or -1.
+priv fn Bench.pressed_at(b: Bench) -> f32 {
+    let d = b.w.slab.v.decl
+    let .Some(node) = d.find(ui.key("page").child("2").child("now")) else { return -2.0 }
+    let (n, x): (u64, f32) = (0, -1.0)
+    // The first plate is the control itself, and lines are one point wide.
+    for m in d.paints { if m.node == node { if n > 0 && m.mark.at.w > 2.0 { x = m.mark.at.x }; n += 1 } }
+    x
+}
+
+test "the pressed look follows the pointer from segment to segment" {
+    let b = bench(Page {})
+    assert b.pressed_at() == -1.0
+    b.send(.Move { x: 14.0, y: 94.0 })
+    b.send(.Down { x: 14.0, y: 94.0 })
+    b.frame(40)
+    assert b.pressed_at() == 0.0
+    b.send(.Move { x: 42.0, y: 94.0 })
+    b.frame(200)
+    assert b.pressed_at() == 28.0
+    b.send(.Move { x: 42.0, y: 300.0 })
+    b.frame(200)
+    assert b.pressed_at() == -1.0
+    b.send(.Up { x: 42.0, y: 300.0 })
+    assert b.s.now == 0
 }

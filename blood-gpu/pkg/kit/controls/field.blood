@@ -13,7 +13,7 @@ pub struct Popup {
 
 /// How wide `popup` comes out. AppKit makes room for the longest item of the menu: give that one as `value`.
 pub fn popup_width<Msg>(mut v: ui.View<Msg>, value: str, o: Popup) -> f32 {
-    let lead = if o.symbol != "" { SYMBOL_BOX + SYMBOL_GAP } else { 0.0 }
+    let lead = if o.symbol != "" { symbol_width(o.symbol, BODY) + SYMBOL_GAP } else { 0.0 }
     half_up(v.measure_text(value, ui.Font.sized(BODY, ui.FACE_REGULAR))) + lead + o.size.pad() * 2.0 + match o.size { .Mini | .Small => 19.5, .Regular => 23.5, _ => 27.5 }
 }
 
@@ -25,7 +25,7 @@ pub fn popup<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, value: s
     let font = ui.Font.sized(BODY, ui.FACE_REGULAR)
     let h = o.size.height()
     let pad = o.size.pad()
-    let lead = if o.symbol != "" { SYMBOL_BOX + SYMBOL_GAP } else { 0.0 }
+    let lead = if o.symbol != "" { symbol_width(o.symbol, BODY) + SYMBOL_GAP } else { 0.0 }
     let w = if o.w > 0.0 { o.w } else { popup_width(mut v, value, o) }
     let id = v.scope_id().child(key).child("touch")
     let u = o.use
@@ -45,10 +45,10 @@ pub fn popup<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, value: s
         v.describe_role(.PopUp)
         v.describe(0u8, value)
         if u.enabled { v.opens_menu(if o.pull_down { .PullDown } else { .PopUp }, move press_msg) }
-        if o.symbol != "" { at(mut v, "symbol", ui.Rect.new(pad, (h - SYMBOL_BOX) / 2.0, SYMBOL_BOX, SYMBOL_BOX), ui.Style {}) { mut v => v.system_symbol("image", o.symbol, SYMBOL_BOX, BODY, 0u8, .Color { color: ink }) } }
+        if o.symbol != "" { symbol_at(mut v, "symbol", o.symbol, pad + symbol_width(o.symbol, BODY) / 2.0, h / 2.0, BODY, 0u8, ink) }
         // The chevrons part while pressed.
-        let (edge, scale): (f32, f32) = match o.size { .Mini | .Small => (11.5, 0.85), .Regular => (if o.pull_down { 13.5 } else { 14.0 }, 1.0), _ => (16.0, 1.15) }
-        at(mut v, "chevrons", ui.Rect.new(w - edge - 5.0, h / 2.0 - 7.0, 10.0, 14.0), ui.Style {}) { mut v =>
+        let (edge, scale): (f32, f32) = match o.size { .Mini | .Small => (11.5, 0.85), .Regular => (if o.pull_down { 13.5 } else { 14.0 }, 1.0), _ => (15.5, 1.3) }
+        at(mut v, "chevrons", ui.Rect.new(w - edge - 5.0, h / 2.0 - 6.75, 10.0, 14.0), ui.Style {}) { mut v =>
             v.canvas("mark", ui.Size { w: 10.0, h: 14.0 }) { mut c, _ => if o.pull_down { paint_chevron_down(mut c, press, scale, ink) } else { paint_chevrons(mut c, press, scale, ink) } }
         }
     }
