@@ -48,6 +48,9 @@ struct State {
     /// For the window to do after the frame.
     announced: Vec<str> = []
     urls: Vec<str> = []
+    reading: Option<Reading> = .None
+    /// The section whose text the voice reads.
+    reader: Option<u64> = .None
     title: str = ""
     bar: str = ""
     review: Review = Review {}
@@ -116,9 +119,9 @@ pub fn main() -> u8 {
         let scene = ui.Scene.new<Msg>(w, h)
         let _ = sh.set_appearance(s.look)
         ui.dispatch_with(mut scene, mut s, .Start, framed, on)
-        sh.run_probed(mut scene, mut s, framed, on) { mut s, mut sh, mut w, move t => after(mut s, mut sh, mut w, t) }
+        provide { std.Unsafe } { provide { Voice } { sh.run_probed(mut scene, mut s, framed, on) { mut s, mut sh, mut w, move t => after(mut s, mut sh, mut w, t) } } }
         let kept = leave(move sh, move s)
-        if kept != 0 { provide { std.Unsafe } { provide { Images, std.mem.Arena } { run_hot(folder, kept) } } }
+        if kept != 0 { provide { std.Unsafe } { provide { Images, Voice, std.mem.Arena } { run_hot(folder, kept) } } }
         0
     }
 }

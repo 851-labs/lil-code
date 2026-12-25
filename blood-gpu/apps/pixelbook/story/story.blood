@@ -93,6 +93,9 @@ pub struct Host {
     said: Option<str> = .None
     announced: Vec<str> = []
     urls: Vec<str> = []
+    /// Whether the Mac's voice still reads what this example gave to `read`.
+    pub reads: bool = false
+    reading: Option<Reading> = .None
 }
 /// Shows a line beside the example's title for 2.5 seconds.
 pub fn Host.report(mut h: Host, text: str) { h.said = .Some(text.clone()) }
@@ -100,3 +103,7 @@ pub fn Host.report(mut h: Host, text: str) { h.said = .Some(text.clone()) }
 pub fn Host.announce(mut h: Host, text: str) { h.announced.push(text.clone()) }
 /// Opens a web page or an address in the app the Mac has for it.
 pub fn Host.open(mut h: Host, url: str) { h.urls.push(url.clone()) }
+/// Has the Mac's voice read `text`, instead of anything it reads now. Look at `reads` every `LISTEN_MS` for the
+/// end. A reset or another page stops it.
+pub fn Host.read(mut h: Host, text: str) { h.reading = .Some(.Text(text.clone())) }
+pub fn Host.hush(mut h: Host) { h.reading = .Some(.Silence) }

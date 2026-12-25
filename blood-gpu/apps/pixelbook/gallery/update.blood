@@ -128,6 +128,7 @@ fn State.choose(mut s: State, story: Story, section: u64, mut cmds: ui.Cmds<Msg>
     let i = if section < story.variants.len() { section } else { 0 }
     if story.id != s.page.story.id {
         // Whatever the old page still waits for finds nobody.
+        s.silence(.None)
         s.pages += 1
         let before = s.widths()
         s.page = Page.of(story, i, s.pages)
@@ -144,7 +145,8 @@ fn State.choose(mut s: State, story: Story, section: u64, mut cmds: ui.Cmds<Msg>
 priv fn State.section(mut s: State, page: u64, i: u64, move m: SectionMsg, mut cmds: ui.Cmds<Msg>) {
     if page != s.page.id || i >= s.page.sections.len() { return }
     if m is .Code(.Toggle) { s.folding = if s.page.sections[i].code is .Some(c) && c.open { .Some(i) } else { .None } }
-    let host = Host {}
+    if m is .Reset { s.silence(.Some(i)) }
+    let host = Host { reads: s.reader == .Some(i) }
     let story = s.page.story.clone()
     let at = section_id(page, i).child("own")
     // The stress test starts over with the number of streams it has now.
@@ -152,6 +154,11 @@ priv fn State.section(mut s: State, page: u64, i: u64, move m: SectionMsg, mut c
     cmds.scope(|move m: SectionMsg| -> Msg { .Section(page, i, move m) }) { mut c => s.page.sections[i].on(move m, story, variant, at, mut c, mut host) }
     s.announced.append_move(move host.announced)
     s.urls.append_move(move host.urls)
+    match move host.reading {
+        .Some(.Silence) => s.silence(.Some(i))
+        .Some(text) => { s.reader = .Some(i); s.reading = .Some(text) }
+        .None => {}
+    }
 }
 
 /// Sends a section the message of an option in its toolbar choice.

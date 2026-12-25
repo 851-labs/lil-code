@@ -3,12 +3,13 @@ namespace pixelbook
 
 const TURN_NOW: (bool, u64) = (false, 0)
 
-fn after(mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64) needs { ui.WindowHost, ui.ProbeHost, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+fn after(mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64) needs { ui.WindowHost, ui.ProbeHost, Voice, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     if !s.palette.open { s.focus = w.focused() }
     let title = "${s.page.story.title} — Pixelbook"
     if title != s.title { let _ = sh.set_title(title); s.title = move title }
     for text in std.mem.replace(mut s.announced, []) { let _ = sh.a11y_announce_bytes(std.bytes.of_str(text), true) }
     for url in std.mem.replace(mut s.urls, []) { open_url(url) }
+    s.voice()
 
     if move s.notice(mut w) is .Some(m) {
         ui.dispatch_with(mut w, mut s, move m, framed, on)
