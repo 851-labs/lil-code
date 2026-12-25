@@ -1,0 +1,178 @@
+/// What covers the window for a moment: a file or an image from the conversation, the form that answers
+/// a question, and a request in full before it is allowed.
+namespace client.transcript
+
+pub enum Sheet {
+    None
+    File { name: str, view: kit.transcript.State }
+    Picture(model.ViewedImage)
+    Question(Form)
+    Review { request: model.Approval, allow: bool, view: kit.transcript.State }
+}
+pub enum SheetMsg {
+    Text(kit.transcript.Msg)
+    /// It is on screen. The keyboard goes to this control.
+    Shown(ui.Id)
+    Close
+    Accept
+    Skip
+    Pick { field: u64, option: u64 }
+    Words { field: u64, msg: ui.AreaMsg }
+}
+
+pub fn Sheet.file(path: str, source: str) -> Sheet { .File { name: model.file_name(path), view: kit.transcript.State.file(path, source, 0.0) } }
+pub fn Sheet.question(question: model.Question) -> Sheet { .Question(Form.new(question)) }
+pub fn Sheet.review(request: model.Approval, allow: bool) -> Sheet {
+    let details = if request.details.is_empty() { "${request.action}\n${request.folder}" } else { request.details.clone() }
+    .Review { request: request.clone(), allow, view: kit.transcript.State.file("request.txt", details, 10.0) }
+}
+fn State.open_sheet(mut s: State, move sheet: Sheet) { s.sheet = move sheet; s.placed = false }
+/// Whether it still belongs to what the turn waits for. A file stays open while an answer arrives.
+fn Sheet.fits(s: Sheet, phase: model.Phase) -> bool {
+    match s {
+        .Question(form) => phase is .Asking(now) && now == form.question
+        .Review { request, .. } => phase is .Waiting(now) && now == request
+        _ => true
+    }
+}
+fn Sheet.is_open(s: Sheet) -> bool { !(s is .None) }
+
+fn State.on_sheet(mut s: State, move msg: SheetMsg, mut cmds: ui.Cmds<Msg>) -> Option<Ask> {
+    match move msg {
+        .Text(m) => {
+            let sheet = std.mem.replace(mut s.sheet, Sheet.None)
+            match move sheet {
+                .File { name, view } => { let _ = cmds.scope(|move m: kit.transcript.Msg| -> Msg { .Sheet(.Text(move m)) }) { mut c => view.on(move m, mut c) }; s.sheet = .File { name, view } }
+                .Review { request, allow, view } => { let _ = cmds.scope(|move m: kit.transcript.Msg| -> Msg { .Sheet(.Text(move m)) }) { mut c => view.on(move m, mut c) }; s.sheet = .Review { request, allow, view } }
+                other => { s.sheet = move other }
+            }
+            .None
+        }
+        .Shown(id) => { s.placed = true; cmds.focus(id); .None }
+        .Close => { s.sheet = .None; .None }
+        .Skip => s.close_with(false)
+        .Accept => s.close_with(true)
+        .Pick { field, option } => { if s.sheet is .Question(form) { let next = form.clone(); next.pick(field, option); s.sheet = .Question(move next) }; .None }
+        .Words { field, msg } => {
+            let sheet = std.mem.replace(mut s.sheet, Sheet.None)
+            let out = Option<Ask>.None
+            if move sheet is .Question(form) {
+                let done = cmds.scope(|move m: ui.AreaMsg| -> Msg { .Sheet(.Words { field, msg: move m }) }) { mut c => form.type_in(field, move msg, mut c) }
+                s.sheet = .Question(move form)
+                if done { out = s.close_with(true) }
+            }
+            out
+        }
+    }
+}
+/// The default button, or the one beside it. A form that is not complete stays open.
+priv fn State.close_with(mut s: State, yes: bool) -> Option<Ask> {
+    let ask: Ask = match s.sheet {
+        .Question(form) => {
+            if yes && !form.is_complete() { return .None }
+            .Answer { question: form.question.clone(), answers: if yes { form.answers() } else { [] } }
+        }
+        .Review { request, allow, .. } => if allow { .Approve(request.clone()) } else { .Deny(request.clone()) }
+        _ => { s.sheet = .None; return .None }
+    }
+    s.sheet = .None
+    .Some(ask)
+}
+
+/// Draws the open sheet over the window, `w` by `h`. Call it last. Draws nothing while there is none.
+pub fn State.draw_sheet(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32, paint: Option<fn(mut ui.View<kit.transcript.Msg>, str, f32, f32) -> ()>) {
+    if !s.sheet.is_open() { return }
+    let cover = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(ui.Color.srgb(0u8, 0u8, 0u8, if p.dark { 0.35 } else { 0.12 })), fade_enter: true, fade_exit: true })
+    let g = v.open_stack("sheet cover", ui.Box { w: .Fixed(w), h: .Fixed(h), style: cover, align: .Center, justify: .Center })
+    v.scope("sheet", |move m: SheetMsg| -> Msg { .Sheet(move m) }) { mut v =>
+        match s.sheet {
+            .None => {}
+            .File { name, view } => {
+                let (sw, sh) = preview_size(w, h)
+                preview(p, mut v, name, sw, sh, s.placed) { mut v => at(mut v, "text", 0.0, 50.0) { mut v => v.scope("text", |move m: kit.transcript.Msg| -> SheetMsg { .Text(move m) }) { mut v => view.draw(p, mut v, sw, sh - 66.0) } } }
+            }
+            .Picture(image) => {
+                let (sw, sh) = preview_size(w, h)
+                preview(p, mut v, image.name, sw, sh, s.placed) { mut v => picture(p, mut v, image, sw - 40.0, sh - 74.0, paint) }
+            }
+            .Question(form) => form.draw(p, mut v, h, s.placed)
+            .Review { allow, view, .. } => review(p, mut v, allow, view, s.placed)
+        }
+    }
+    v.end(move g)
+}
+/// A preview leaves the window's edges free.
+fn preview_size(w: f32, h: f32) -> (f32, f32) { (std.num.clamp(w - 64.0, 260.0, 760.0), std.num.clamp(h - 110.0, 220.0, 540.0)) }
+
+@inline
+fn at<M>(mut v: ui.View<M>, key: str, x: f32, y: f32, body: |mut ui.View<M>| -> ()) {
+    let g = v.open_stack(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } })
+    body(mut v)
+    v.end(move g)
+}
+/// The panel of a sheet. `focus` is the path to the control that gets the keyboard, `enter` what Return does.
+@inline
+fn panel(p: kit.Palette, mut v: ui.View<SheetMsg>, name: str, w: f32, h: f32, focus: [str], placed: bool, move enter: SheetMsg, body: |mut ui.View<SheetMsg>| -> ()) {
+    let st = v.style(ui.Style { radius: 20.0, squircle: true, bg: .Some(p.window), border_w: 0.5, border: .Some(p.separator), shadow_blur: 40.0, shadow_dy: 14.0, shadow_alpha: 0.28, clip_children: true })
+    let g = v.open_stack("panel", ui.Box { w: .Fixed(w), h: .Fixed(h), style: st })
+    let here = v.scope_id()
+    body(mut v)
+    v.key(.Escape, ui.Mods {}, .Close)
+    v.key(.Enter, ui.Mods {}, move enter)
+    v.end(move g)
+    v.describe_dialog()
+    v.describe_name(name)
+    let first = here
+    for step in focus { first = first.child(step) }
+    if !placed { v.tell(.Shown(first)) }
+}
+fn words(p: kit.Palette, mut v: ui.View<SheetMsg>, key: str, text: str, x: f32, y: f32, w: f32, size: f32, face: u8, ink: ui.Color) {
+    at(mut v, key, x, y) { mut v => v.text_box("t", text, .Fixed(w), .Fixed(std.f32.ceil(size * 1.35)), v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(ink) })) }
+}
+
+@inline
+priv fn preview(p: kit.Palette, mut v: ui.View<SheetMsg>, name: str, w: f32, h: f32, placed: bool, body: |mut ui.View<SheetMsg>| -> ()) {
+    panel(p, mut v, name, w, h, ["done", "button", "touch"], placed, .Close) { mut v =>
+        let font = ui.Font.sized(14.0, ui.FACE_SEMIBOLD)
+        let title = kit.transcript.shorten_middle(mut v, name, font, w - 124.0)
+        words(p, mut v, "title", title, 22.0, 17.0, w - 120.0, 14.0, ui.FACE_SEMIBOLD, p.label)
+        body(mut v)
+        at(mut v, "done", w - 90.0, 12.0) { mut v => kit.button(mut v, "button", "Done", kit.Button { role: .Primary, size: .Large, w: 76.0 }, p, .Close) }
+    }
+}
+priv fn picture(p: kit.Palette, mut v: ui.View<SheetMsg>, image: model.ViewedImage, w: f32, h: f32, paint: Option<fn(mut ui.View<kit.transcript.Msg>, str, f32, f32) -> ()>) {
+    // As large as it fits.
+    let ratio = if image.width > 0 && image.height > 0 { image.width.to_f32() / image.height.to_f32() } else { 1.0 }
+    let iw = std.f32.min(w, h * ratio)
+    let ih = iw / ratio
+    at(mut v, "image", 20.0 + (w - iw) / 2.0, 54.0 + (h - ih) / 2.0) { mut v =>
+        let g = v.open_stack("art", ui.Box { w: .Fixed(iw), h: .Fixed(ih), style: v.style(ui.Style { bg: .Some(p.quaternary), clip_children: true }) })
+        if paint is .Some(paint) { v.scope("paint", |move m: kit.transcript.Msg| -> SheetMsg { .Text(move m) }) { mut v => paint(mut v, image.id, iw, ih) } }
+        v.end(move g)
+        v.describe_name(image.name)
+    }
+}
+
+/// The exact request, before it goes back to the server.
+priv fn review(p: kit.Palette, mut v: ui.View<SheetMsg>, allow: bool, view: kit.transcript.State, placed: bool) {
+    let title = if allow { "Allow this action once?" } else { "Decline this action?" }
+    panel(p, mut v, title, 520.0, 412.0, ["buttons", "Cancel", "touch"], placed, .Close) { mut v =>
+        words(p, mut v, "title", title, 22.0, 20.0, 476.0, 13.0, ui.FACE_BOLD, p.label)
+        words(p, mut v, "info", "Review the exact request and its project before confirming.", 22.0, 42.0, 476.0, 11.0, ui.FACE_REGULAR, p.label)
+        at(mut v, "request", 20.0, 68.0) { mut v =>
+            let g = v.open_stack("box", ui.Box { w: .Fixed(480.0), h: .Fixed(280.0), style: v.style(ui.Style { radius: 8.0, bg: .Some(p.content), border_w: 1.0, border: .Some(p.separator), clip_children: true }) })
+            v.scope("text", |move m: kit.transcript.Msg| -> SheetMsg { .Text(move m) }) { mut v => view.draw(p, mut v, 480.0, 280.0) }
+            v.end(move g)
+            v.describe_name("Full approval request")
+        }
+        // Return only closes it: nothing runs without a press on its own button.
+        let row = button_row(mut v, 520.0, 364.0)
+        kit.button(mut v, "Accept", if allow { "Allow Once" } else { "Decline" }, kit.Button { size: .Large }, p, .Accept)
+        kit.button(mut v, "Cancel", "Cancel", kit.Button { role: .Primary, size: .Large }, p, .Close)
+        v.end(move row)
+    }
+}
+/// The buttons at a sheet's end, the default one last.
+fn button_row(mut v: ui.View<SheetMsg>, w: f32, y: f32) -> ui.Group {
+    v.open_row("buttons", ui.Box { w: .Fixed(w), h: .Hug, gap: 8.0, justify: .End, pad: ui.Insets { left: 20.0, top: y, right: 20.0, bottom: 0.0 } })
+}

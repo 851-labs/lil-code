@@ -1,0 +1,97 @@
+/// Turns the nodes of a transcript plan into rows of the kit's transcript.
+namespace client.transcript
+
+/// A row's id for good: the same turn, entry and part always give the same one.
+pub fn row_id(id: model.NodeId) -> u64 {
+    let part = match id.part {
+        .Content => "content", .Work => "work", .Group => "group", .Call => "call", .Detail => "detail"
+        .Images => "images", .Actions => "actions", .Fence { offset } => "fence$offset"
+    }
+    let text = "${id.turn}\n${id.entry}\n$part"
+    let bytes: [u8] = text
+    kit.transcript.lasting_id(std.hash.fnv1a_from(std.hash.FNV_BASIS, bytes))
+}
+/// The row that says what the turn waits for.
+fn foot_id() -> u64 { kit.transcript.lasting_id(1) }
+
+/// `writing` is for the reply that still grows, and `stopped` for a turn that a person ended.
+fn row_of(node: model.TranscriptNode, assets: kit.transcript.Assets, writing: bool, stopped: bool) -> kit.transcript.Row {
+    let row: kit.transcript.Row = match node.body {
+        .Message(.Prompt(text)) => kit.transcript.Row.prompt(text)
+        .Message(.Reply(text)) => { let reply = kit.transcript.Row.reply(text); if writing { reply.writing() } else { reply } }
+        .Message(.Code { file, source }) => kit.transcript.Row.code(file, source)
+        .Message(.Status(text)) => kit.transcript.Row.note(text)
+        .Actions(text) => { let r = kit.transcript.Row.actions(text); r.speaks = !stopped; move r }
+        _ => kit.transcript.Row.work_with(step_of(node, assets), assets)
+    }
+    row.with_id(row_id(node.id))
+}
+
+fn step_of(node: model.TranscriptNode, assets: kit.transcript.Assets) -> kit.transcript.Step {
+    let step = kit.transcript.Step { id: row_id(node.id), open: node.initially_open }
+    match node.body {
+        .Line(line) => {
+            step.title = one_line(line.title)
+            step.symbol = line.symbol.clone()
+            if assets.files.contains(line.file) { step.file = line.file.clone() }
+        }
+        .Message(.Activity { summary, detail }) => {
+            step.title = one_line(summary)
+            step.detail = detail.clone()
+            step.leads = true
+        }
+        .Message(.Reply(text)) => { step.note = text.clone() }
+        .Message(.Work(work)) => {
+            match work {
+                .Progress(text) => { step.note = text.clone() }
+                .Call(call) => { step.title = one_line(call.label()) }
+                .Compaction(phase) => { step.title = phase.label() }
+            }
+        }
+        .Message(.Status(text)) => { step.title = one_line(text) }
+        _ => {}
+    }
+    for child in node.children {
+        match child.body {
+            .Detail { text, .. } => { step.detail = text.clone() }
+            .Images(images) => { step.pictures = [kit.transcript.Picture { id: i.id.clone(), name: i.name.clone(), width: i.width.to_f32(), height: i.height.to_f32() } for i in images] }
+            _ => step.steps.push(step_of(child, assets))
+        }
+    }
+    step
+}
+/// A title never breaks its line.
+priv fn one_line(text: str) -> str {
+    let parts = [line.clone() for line in text.split("\n") if !line.is_empty()]
+    std.text.join(parts, " ")
+}
+
+/// Whether both nodes show the same, down to their last child.
+fn same_node(a: model.TranscriptNode, b: model.TranscriptNode) -> bool {
+    if a.id != b.id || a.initially_open != b.initially_open || a.children.len() != b.children.len() || a.body != b.body { return false }
+    for i in 0..a.children.len() { if !same_node(a.children[i], b.children[i]) { return false } }
+    true
+}
+
+/// What stands under the conversation while a turn runs, waits or has failed. Codex shows its own
+/// progress, so its running turns have nothing there.
+fn foot_of(phase: model.Phase, codex: bool, agent: str, available: bool) -> Option<kit.transcript.Row> {
+    let row: kit.transcript.Row = match phase {
+        .Idle => return .None
+        .Streaming => { if codex { return .None }; kit.transcript.Row.status("$agent is working…") }
+        .Waiting(request) => {
+            let review = !request.server_id.is_empty()
+            kit.transcript.Row.card(kit.transcript.Card {
+                symbol: "checkmark.shield", title: "$agent requests approval", detail: request.action.clone(), folder: request.folder.clone()
+                accept: if review { "Review and Allow…" } else { "Allow once" }, accepts: available
+                decline: if review { "Review and Decline…" } else { "Decline" }, declines: available || !review
+            })
+        }
+        .Asking(question) => kit.transcript.Row.card(kit.transcript.Card {
+            symbol: "questionmark.bubble", title: "$agent has a question", detail: if question.fields.is_empty() { "" } else { question.fields[0].text.clone() }
+            accept: "Answer…", accepts: available
+        })
+        .Failed(reason) => kit.transcript.Row.card(kit.transcript.Card { symbol: "exclamationmark.triangle", title: "Turn failed", detail: reason.clone(), accept: "Retry", accepts: available })
+    }
+    .Some(row.with_id(foot_id()))
+}

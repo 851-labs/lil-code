@@ -1,0 +1,199 @@
+/// A conversation on screen. The owner tells it what the model says now; it keeps folds, wrapped code,
+/// the selection and the reader's place, for every conversation it has shown.
+///
+/// ```blood
+/// let s = client.transcript.State { agent: "Codex · Work on This Mac" }
+/// s.update(conversation, now)                    // after every change in the model
+/// s.draw(p, mut v, w, h)                         // the transcript, w by h
+/// s.draw_sheet(p, mut v, v.vw, v.vh)             // last, over the whole window
+/// if s.on(msg, mut cmds) is .Some(ask) { … }     // what the reader wants from the app
+/// ```
+namespace client.transcript
+
+pub struct State {
+    /// The rows. Set `top` and `bottom` to what bars and the composer cover.
+    pub view: kit.transcript.State = kit.transcript.State { rest: 25.0 }
+    /// Who works, as in "Codex is working…".
+    pub agent: str = "Mock agent"
+    /// Whether the account is connected. Without it nothing can be allowed or retried.
+    pub available: bool = true
+    /// What covers the window: a file, an image, a question or a request.
+    pub sheet: Sheet = .None
+    /// Whether the keyboard is in the open sheet yet.
+    placed: bool = false
+    thread: str = ""
+    phase: model.Phase = model.Phase.Idle
+    plan: Option<model.TranscriptPlan> = .None
+    entries: u64 = 0
+    revision: u64 = 0
+    kept: Map<str, kit.transcript.Memory> = Map.new()
+}
+
+pub enum Msg { View(kit.transcript.Msg), Sheet(SheetMsg) }
+
+/// What the app has to do. Copying is done already.
+@derive(Eq) pub enum Ask {
+    Approve(model.Approval)
+    Deny(model.Approval)
+    /// Without answers the question is skipped.
+    Answer { question: model.Question, answers: Vec<str> }
+    Retry
+    /// A web page.
+    Open(str)
+    /// Read this aloud, and call `view.hush()` at the end.
+    Speak(str)
+    /// Stop reading.
+    Quiet
+    /// A message that was called back, as it was typed.
+    Returned(str)
+}
+
+/// A state that shows `c`, with its end in view.
+pub fn State.of(c: model.Conversation, agent: str, now: u64) -> State {
+    let s = State { agent: agent.clone() }
+    s.update(c, now)
+    move s
+}
+
+/// The conversation on screen, or empty.
+pub fn State.shown(s: State) -> view str { s.thread[0..] }
+
+/// Shows `c` as it is now. Only what changed is read again; another conversation comes up as it was left.
+pub fn State.update(mut s: State, c: model.Conversation, now: u64) {
+    if c.id == s.thread && s.grew(c, now) { return }
+    let next = model.TranscriptPlan.of(c)
+    let same = c.id == s.thread && s.plan is .Some(_)
+    let rows = s.rows_for(next, c, same)
+    if same { s.view.sync(move rows, now) } else {
+        s.leave()
+        let memory = s.kept.remove(c.id) ?? kit.transcript.Memory {}
+        // A request is never left out of sight.
+        if c.phase.needs_person() { memory.at = .None }
+        s.view.recall_place(move memory, move rows, now)
+    }
+    s.thread = c.id.clone()
+    s.phase = c.phase.clone()
+    s.plan = .Some(next)
+    s.entries = c.entries.len()
+    s.revision = c.work_revision
+    if !s.sheet.fits(s.phase) { s.sheet = .None }
+}
+
+/// The usual change while an answer is written: its last reply got longer.
+priv fn State.grew(mut s: State, c: model.Conversation, now: u64) -> bool {
+    if !(s.phase is .Streaming) || !(c.phase is .Streaming) || c.entries.len() != s.entries || c.work_revision != s.revision || s.entries == 0 { return false }
+    let last = c.entries[s.entries - 1]
+    let .Reply(text) = last.block else { return false }
+    let .Some(plan) = s.plan.clone() else { return false }
+    let n = plan.nodes.len()
+    // The first words of an answer add a row.
+    if n == 0 || !(plan.nodes[n - 1].body is .Message(.Reply(_))) || !plan.update_tail(last) { return false }
+    let id = row_id(plan.nodes[n - 1].id)
+    s.plan = .Some(plan)
+    s.view.rewrite(id, text, now)
+}
+
+/// Every row for `plan`. One that shows the same as before is only named.
+priv fn State.rows_for(s: State, plan: model.TranscriptPlan, c: model.Conversation, same: bool) -> Vec<kit.transcript.Next> {
+    let before: Map<u64, u64> = Map.new()
+    let live = c.phase is .Streaming
+    let was = s.phase is .Streaming
+    if same && s.plan is .Some(old) { for i in 0..old.nodes.len() { before.insert(row_id(old.nodes[i].id), i) } }
+    let out: Vec<kit.transcript.Next> = []
+    let n = plan.nodes.len()
+    for i in 0..n {
+        let node = plan.nodes[i]
+        let id = row_id(node.id)
+        let writing = live && i + 1 == n
+        // The last row's look depends on the turn, so it is made again when that ends.
+        if !writing && !(was && i + 2 >= n) && before.lookup(id) is .Some(k) && s.plan is .Some(old) && same_node(old.nodes[k], node) { out.push(.Keep(id)); continue }
+        out.push(.Row(row_of(node, s.view.assets, writing, plan.stopped_turns.contains(node.id.turn))))
+    }
+    if foot_of(c.phase, plan.codex, s.agent, s.available) is .Some(row) { out.push(.Row(row)) }
+    out
+}
+
+/// Remembers how the conversation was left, and clears the page.
+priv fn State.leave(mut s: State) {
+    if !s.thread.is_empty() { s.kept.insert(s.thread.clone(), s.view.memory()) }
+    let old = std.mem.replace(mut s.view, kit.transcript.State {})
+    s.view = kit.transcript.State { top: old.top, bottom: old.bottom, speaks: old.speaks, rest: old.rest, page: old.page, assets: old.assets.clone() }
+}
+
+/// Grants the files and images that this conversation may open. Everything on screen follows.
+pub fn State.grant(mut s: State, move assets: kit.transcript.Assets, c: model.Conversation, now: u64) {
+    s.leave()
+    s.view.assets = move assets
+    s.plan = .None
+    s.update(c, now)
+}
+
+/// Shows a message that was just sent, on its way from the composer. Call it instead of `update`.
+pub fn State.sent(mut s: State, c: model.Conversation, typed: str, from: kit.transcript.Launch, now: u64) {
+    s.update(c, now)
+    s.view.fly(typed, from, now)
+}
+
+pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<Ask> {
+    match move msg {
+        .View(m) => {
+            let ask: Option<kit.transcript.Ask> = cmds.scope(|move m: kit.transcript.Msg| -> Msg { .View(move m) }) { mut c => s.view.on(move m, mut c) }
+            if move ask is .Some(ask) { s.answer(move ask) } else { .None }
+        }
+        .Sheet(m) => s.on_sheet(move m, mut cmds)
+    }
+}
+
+priv fn State.answer(mut s: State, move ask: kit.transcript.Ask) -> Option<Ask> {
+    match move ask {
+        .Open(link) => .Some(.Open(link))
+        .Speak(words) => .Some(.Speak(words))
+        .Quiet => .Some(.Quiet)
+        .Returned(typed) => .Some(.Returned(typed))
+        .File(path) => { if s.view.assets.files.get_cloned(path) is .Some(source) { s.open_sheet(Sheet.file(path, source)) }; .None }
+        .Picture(id) => { s.open_sheet(s.picture(id)); .None }
+        .Accept => s.decide(true)
+        .Decline => s.decide(false)
+    }
+}
+/// Someone pressed a button of the card. What a server asks is shown in full first.
+priv fn State.decide(mut s: State, allow: bool) -> Option<Ask> {
+    match s.phase.clone() {
+        .Waiting(request) => {
+            if request.server_id.is_empty() { return .Some(if allow { .Approve(request) } else { .Deny(request) }) }
+            s.open_sheet(Sheet.review(request, allow))
+            .None
+        }
+        .Asking(question) => { s.open_sheet(Sheet.question(question)); .None }
+        .Failed(_) => .Some(.Retry)
+        _ => .None
+    }
+}
+/// The image with this id, under the name a tool gave it, or its id.
+priv fn State.picture(s: State, id: str) -> Sheet {
+    if s.plan is .Some(plan) {
+        for node in plan.nodes { if find_image(node, id) is .Some(image) { return .Picture(image) } }
+    }
+    .Picture(model.ViewedImage { id: id.clone(), name: id.clone(), width: 3, height: 2 })
+}
+priv fn find_image(node: model.TranscriptNode, id: str) -> Option<model.ViewedImage> {
+    if node.body is .Images(images) { for i in images { if i.id == id { return .Some(i.clone()) } } }
+    for child in node.children { if find_image(child, id) is .Some(image) { return .Some(image) } }
+    .None
+}
+
+/// Draws the conversation in the open container, which has to be `w` by `h`.
+pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32) { let _ = s.draw_with(p, mut v, w, h, s.view.bottom, .None) }
+
+/// The same under something that is `cover` tall in this frame. `paint` draws an image by its id, over
+/// the open container. Answers how much of the conversation is above the window.
+pub fn State.draw_with(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32, cover: f32, paint: Option<fn(mut ui.View<kit.transcript.Msg>, str, f32, f32) -> ()>) -> f32 {
+    let gone: f32 = 0.0
+    v.scope("transcript", |move m: kit.transcript.Msg| -> Msg { .View(move m) }) { mut v => gone = s.view.draw_with(p, mut v, w, h, cover, paint) }
+    gone
+}
+
+/// The first button of the card, for the keyboard. `at` is the scope `draw` runs in.
+pub fn State.review_focus(s: State, at: ui.Id) -> Option<ui.Id> { s.view.review_focus(at.child("transcript")) }
+/// Opens or closes a row of the plan.
+pub fn State.fold(mut s: State, id: model.NodeId, open: bool) { s.view.fold(row_id(id), open) }
