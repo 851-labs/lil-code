@@ -9,7 +9,6 @@ pub struct Receipt { pub thread_id: str, pub turn_id: str }
 @std.Json(rename_all: "camelCase")
 struct NewSection { section_id: str }
 
-pub fn access_name(a: model.Access) -> str { match a { .None => "none", .ReadOnly => "read", .Ask => "edit" } }
 
 /// What a new conversation runs with. An empty ID or name means none.
 pub struct ThreadStart {
@@ -61,9 +60,14 @@ priv fn Api.freeze(a: Api, m: Method, body: Body, label: str) -> Prepared fails 
 }
 
 pub fn Api.start_thread(a: Api, id: str, start: ThreadStart, access: model.Access, prompt: str) -> Prepared fails { Failure } {
+    let location = if start.worktree.is_empty() {
+        ThreadLocation.project()
+    } else {
+        ThreadLocation.new_worktree(start.worktree)
+    }
     a.freeze(run_turns("thread.start"), Body {
         request_id: id.clone(), project_id: start.project.clone(), agent: start.agent.clone(), account_id: start.account.clone()
-        location: .Some(if start.worktree.is_empty() { ThreadLocation { kind: "local", base: .None } } else { ThreadLocation { kind: "newWorktree", base: .Some(start.worktree.clone()) } })
+        location: .Some(location)
         model: start.model.clone(), access: access_name(access), prompt: prompt.clone()
     }, "Start conversation")?
 }

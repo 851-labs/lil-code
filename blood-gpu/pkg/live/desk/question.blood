@@ -25,6 +25,6 @@ priv fn QuestionRecord.is_familiar(q: QuestionRecord) -> bool {
 }
 /// Why it can't be answered, or nothing.
 fn QuestionRecord.refusal(q: QuestionRecord, t: ThreadRecord, now: u64) -> str {
-    if t.archived || t.imported != "null" || !q.belongs_to(t) || !q.is_familiar() { return "This version can’t answer this question. Stop the turn or let it expire." }
+    if t.archived || t.is_imported() || !q.belongs_to(t) || !q.is_familiar() { return "This version can’t answer this question. Stop the turn or let it expire." }
     if q.expires_at <= now { "This question expired. The agent continues without an answer." } else { "" }
 }

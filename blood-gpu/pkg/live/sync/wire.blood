@@ -1,5 +1,6 @@
 /// The server's replies, as far as this client reads them. Unknown fields are skipped, and an
-/// unknown status or access stays unknown: it never counts as finished or allowed.
+/// unknown word stays unknown: it never counts as finished, connected or allowed. The records keep
+/// the server's own words, because one that this build doesn't know must not fail a whole reply.
 namespace live
 
 @derive(std.Json, Eq)
@@ -134,6 +135,72 @@ fn status_of(name: str) -> Status {
 }
 pub fn ThreadRecord.state(t: ThreadRecord) -> Status { status_of(t.status) }
 pub fn TurnRecord.state(t: TurnRecord) -> Status { status_of(t.status) }
+
+/// What a turn may do in the project, as the server calls it.
+pub fn access_name(a: model.Access) -> str {
+    match a {
+        .None => "none"
+        .ReadOnly => "read"
+        .Ask => "edit"
+    }
+}
+/// Nothing for an access that this build doesn't know.
+priv fn access_of(name: str) -> Option<model.Access> { model.Access.all().find({ a => access_name(a) == name }) }
+pub fn ThreadRecord.granted(t: ThreadRecord) -> Option<model.Access> { access_of(t.access) }
+pub fn TurnRecord.granted(t: TurnRecord) -> Option<model.Access> { access_of(t.access) }
+
+/// Where a conversation works.
+@derive(Copy, Eq, Show)
+pub enum Checkout { Project, NewWorktree, Unknown }
+
+pub fn ThreadLocation.project() -> ThreadLocation { ThreadLocation { kind: "local", base: .None } }
+/// A worktree of its own, from the commit or branch `base`.
+pub fn ThreadLocation.new_worktree(base: str) -> ThreadLocation {
+    ThreadLocation { kind: "newWorktree", base: .Some(base.clone()) }
+}
+pub fn ThreadLocation.checkout(l: ThreadLocation) -> Checkout {
+    match l.kind {
+        "local" => .Project
+        "newWorktree" => .NewWorktree
+        _ => .Unknown
+    }
+}
+
+/// It came from another program and can only be read. Anything but `null` says so.
+pub fn ThreadRecord.is_imported(t: ThreadRecord) -> bool { t.imported != "null" }
+
+/// How an account pays.
+@derive(Copy, Eq, Show)
+pub enum Billing { Subscription, ApiKey, Unknown }
+
+const SUBSCRIPTION: str = "subscription"
+const API_KEY: str = "apiKey"
+
+pub fn AccountRecord.billing(a: AccountRecord) -> Billing {
+    if a.auth == SUBSCRIPTION { .Subscription } else if a.auth == API_KEY { .ApiKey } else { .Unknown }
+}
+
+/// What the server has of an account's sign-in or key.
+@derive(Copy, Eq, Show)
+pub enum Credential {
+    /// The sign-in of the provider's program on this Mac.
+    LocalLogin
+    ApiKey
+    /// Nothing that works any more.
+    Lost
+    /// Two accounts claim the same sign-in.
+    Conflict
+    Unknown
+}
+pub fn AccountRecord.credential(a: AccountRecord) -> Credential {
+    match a.credential_status {
+        "localLogin" => .LocalLogin
+        "apiKey" => .ApiKey
+        "reauthenticationRequired" => .Lost
+        "credentialConflict" => .Conflict
+        _ => .Unknown
+    }
+}
 
 /// A turn may be going on. A status this build doesn't know could be one of them.
 pub fn ThreadRecord.is_active(t: ThreadRecord) -> bool { t.state() is .Running | .Waiting | .Stopping | .Unknown }

@@ -23,7 +23,7 @@ pub fn Workspace.show(w: Workspace, scope: WindowScope, now: u64) -> model.Conne
     let project = if open is .Some(t) { t.project_id.clone() ?? "" } else { scope.project.clone() }
     let account = if open is .Some(t) { t.account_id.clone() ?? "" } else { scope.account.clone() }
     let record = w.accounts.find({ a => a.account_id == account })
-    let subscription = record is .Some(a) && a.auth == "subscription"
+    let subscription = record is .Some(a) && a.billing() is .Subscription
     let agent = if record is .Some(a) { a.agent.clone() } else if open is .Some(t) { t.agent.clone() } else { "" }
     let s = model.ConnectedState {
         project: w.project_name(project), project_id: project.clone(), account_id: account.clone(), subscription
@@ -74,7 +74,7 @@ priv fn Workspace.add_elsewhere(w: Workspace, mut s: model.ConnectedState, now: 
         s.threads.push(model.ConversationRow {
             id: t.thread_id.clone(), title: t.title.clone(), model: t.model.clone() ?? "Default", pinned: t.pinned, age: age(t.updated_at, now)
             updated_at: t.updated_at, owner: .Some(owner), needs_review: t.state() is .Waiting
-            input: model.Input { worktree: t.location.kind == "newWorktree" }
+            input: model.Input { worktree: t.location.checkout() is .NewWorktree }
             status: if t.state() is .Running | .Stopping { .Working } else { .Idle }
         })
     }
@@ -97,11 +97,11 @@ fn Workspace.harnesses(w: Workspace) -> Vec<model.Harness> {
     out
 }
 fn Workspace.connected(w: Workspace, a: AccountRecord) -> model.ConnectedAccount {
-    let subscription = a.auth == "subscription"
+    let subscription = a.billing() is .Subscription
     let runs = !(w.harnesses().find({ h => h.tool.id() == a.agent }) is .Some(h) && h.setup is .Install)
     model.ConnectedAccount {
         id: a.account_id.clone(), name: a.name.clone(), provider: model.Provider.from_agent(a.agent), subscription
-        needs_connection: !runs || a.credential_status != (if subscription { "localLogin" } else { "apiKey" })
+        needs_connection: !runs || a.credential() != (if subscription { .LocalLogin } else { .ApiKey })
     }
 }
 
@@ -111,7 +111,7 @@ priv fn Workspace.row(w: Workspace, t: ThreadRecord, selected: str, subscription
     let row = model.ConversationRow {
         id: t.thread_id.clone(), title: t.title.clone(), model: t.model.clone() ?? "Default", pinned: t.pinned, age: age(t.updated_at, now)
         updated_at: t.updated_at, head_turn_id: t.turn_id.clone()
-        input: model.Input { worktree: t.location.kind == "newWorktree", base: t.location.base.clone() ?? "HEAD" }
+        input: model.Input { worktree: t.location.checkout() is .NewWorktree, base: t.location.base.clone() ?? "HEAD" }
     }
     match t.state() {
         .Running | .Stopping => { row.status = .Working }
@@ -186,7 +186,7 @@ priv fn Workspace.permit_open(w: Workspace, mut s: model.ConnectedState, id: str
         s.show_archived_conversation()
         return (s.notice.clone(), .None)
     }
-    if t.owner_id != w.device_id || t.imported != "null" {
+    if t.owner_id != w.device_id || t.is_imported() {
         s.browsing = true
         return ("This conversation is read-only", .None)
     }

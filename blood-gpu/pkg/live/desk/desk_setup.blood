@@ -58,7 +58,7 @@ fn Desk.needs_repair(d: Desk, account: str) -> bool { d.view.accounts.find({ a =
 fn Desk.repair(mut d: Desk, i: u64, account: str) -> Handled {
     let .Some(a) = d.view.accounts.find({ a => a.account_id == account }) else { return Handled {} }
     let provider = model.LocalProvider.find(a.agent)
-    if a.auth == "subscription" { return d.choose_harness(i, provider) }
+    if a.billing() is .Subscription { return d.choose_harness(i, provider) }
     Handled { deliveries: [.Accounts { window: d.windows[i].id, provider, api: true }] }
 }
 

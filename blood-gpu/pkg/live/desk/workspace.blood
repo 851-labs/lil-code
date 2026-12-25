@@ -110,7 +110,7 @@ fn Workspace.read(w: Workspace, a: Api, shown: Shown, need: Need) -> Workspace n
 priv fn Api.review(a: Api, page: Transcript, old: Option<PatchRecord>) -> Option<PatchRecord> needs { Host } {
     let t = page.thread
     let last = page.turns.get_cloned(page.turns.len() - std.num.min(page.turns.len(), 1)) ?? return .None
-    if t.project_id is .None || t.is_active() || !(t.access == "read" || t.access == "edit") { return .None }
+    if t.project_id is .None || t.is_active() || !(t.granted() is .Some(.ReadOnly | .Ask)) { return .None }
     if last.turn_id != t.turn_id || last.access != t.access { return .None }
     if old is .Some(o) && o.turn_id == t.turn_id && o.available { return .Some(o.clone()) }
     a.changes(t)
