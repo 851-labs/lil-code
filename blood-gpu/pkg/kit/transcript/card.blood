@@ -17,89 +17,102 @@ namespace kit.transcript
     pub decline_tip: str = ""
 }
 
-const CARD_BUTTON: f32 = 28.0
+/// The space around what is in the card, and around its buttons.
+const CARD_PAD: f32 = 17.0
 const CARD_EDGE: f32 = 15.0
+const CARD_TOP: f32 = 12.0
+const CARD_LINE: f32 = 20.0
+/// What the symbol takes in front of the title, with the gap after it.
+const CARD_ICON: f32 = 25.0
+const CARD_BUTTON: f32 = 28.0
+const CARD_BUTTON_MIN: f32 = 80.0
 
-/// The widths of both buttons, and whether they go on top of each other.
-priv fn Card.buttons<Msg>(c: Card, mut v: ui.View<Msg>, w: f32) -> (f32, f32, bool) {
-    let accept = std.f32.max(80.0, kit.button_width(mut v, c.accept, kit.Button { size: .Large }))
-    if c.decline.is_empty() { return (accept, 0.0, false) }
-    let decline = std.f32.max(80.0, kit.button_width(mut v, c.decline, kit.Button { size: .Large }))
-    (accept, decline, accept + decline + 38.0 > w)
+/// How the buttons of a card are arranged: side by side, or on top of each other where that is too narrow.
+@derive(Copy, Eq) priv enum Footer { Beside { accept: f32, decline: f32 }, Stacked }
+priv fn Card.footer<Msg>(c: Card, mut v: ui.View<Msg>, w: f32) -> Footer {
+    let look = kit.Button { size: .Large }
+    let accept = std.f32.max(CARD_BUTTON_MIN, kit.button_width(mut v, c.accept, look))
+    if c.decline.is_empty() { return .Beside { accept, decline: 0.0 } }
+    let decline = std.f32.max(CARD_BUTTON_MIN, kit.button_width(mut v, c.decline, look))
+    if accept + decline + kit.SPACE_S + CARD_EDGE * 2.0 > w { .Stacked } else { .Beside { accept, decline } }
 }
 
 fn Card.height<Msg>(c: Card, mut v: ui.View<Msg>, w: f32) -> f32 {
-    let (_, _, stacked) = c.buttons(mut v, w)
-    (if c.folder.is_empty() { 118.0 } else { 144.0 }) + if stacked { CARD_BUTTON + 8.0 } else { 0.0 }
+    let words: f32 = if c.folder.is_empty() { 118.0 } else { 144.0 }
+    if c.footer(mut v, w) is .Stacked { words + CARD_BUTTON + kit.SPACE_S } else { words }
 }
 
-fn draw_card(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, c: Card, x: f32, y: f32, w: f32, h: f32) {
-    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y, w, h), fill: g.p.ink(0.031), radius: 12.0 })
-    symbol_at(mut v, "icon", c.symbol, x + 17.0, y + 15.0, 16.0, kit.BODY, Ink.Secondary.color(g.p))
-    let bold = ui.Font.sized(kit.BODY, ui.FACE_BOLD)
-    card_line(mut v, g, s, plan, "title", c.title, x + 42.0, y + 27.0, w - 60.0, bold, g.p.label, false)
-    card_line(mut v, g, s, plan, "detail", c.detail, x + 17.0, y + 56.0, w - 34.0, plain_font(), g.p.label, false)
-    if !c.folder.is_empty() { card_line(mut v, g, s, plan, "folder", c.folder, x + 17.0, y + 78.5, w - 34.0, ui.Font.sized(kit.CAPTION, ui.FACE_MONO), g.p.secondary, true) }
-    let (accept, decline, stacked) = c.buttons(mut v, w)
-    let foot = y + h - CARD_EDGE - CARD_BUTTON
-    let wide = w - CARD_EDGE * 2.0
-    if !c.decline.is_empty() {
-        let (at, size) = if stacked { (ui.Rect.new(x + CARD_EDGE, foot - CARD_BUTTON - 8.0, 0.0, 0.0), wide) } else { (ui.Rect.new(x + w - CARD_EDGE - accept - 8.0 - decline, foot, 0.0, 0.0), decline) }
-        let hold = open_at(mut v, "decline", at.x, at.y)
-        kit.button(mut v, "button", c.decline, kit.Button { role: .Destructive, size: .Large, w: size, use: kit.Use { enabled: c.declines } }, g.p, .Decline)
-        kit.tip(mut v, "button", g.tips, if c.decline_tip.is_empty() { c.decline } else { c.decline_tip }) { move m => .Tip(move m) }
-        v.end(move hold)
+fn draw_card(mut v: ui.View<Msg>, g: Ground, r: RowArt, c: Card) {
+    let w = g.plan.f.column
+    let h = r.shown.h - r.shown.gap
+    let footer = c.footer(mut v, w)
+    let at = kit.open_at(mut v, "card", r.x, r.y)
+    let size = ui.Box { w: .Fixed(w), h: .Fixed(h), justify: .SpaceBetween }
+    let card = v.open_col("all", ui.Box { style: v.style(ui.Style { bg: .Some(g.p.ink(0.031)), radius: 12.0 }), ..size })
+    let pad = ui.Insets { left: CARD_PAD, top: CARD_TOP, right: CARD_PAD }
+    let ink = g.p.label
+    let wide = w - CARD_PAD * 2.0
+    v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 9.0, pad }) { mut v =>
+        v.stack("head", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: CARD_ICON } }) { mut v =>
+            let bold = ui.Font.sized(kit.BODY, ui.FACE_BOLD)
+            card_line(mut v, g, "title", c.title, w - 60.0, LineLook { font: bold, ink })
+        }
+        v.col("about", ui.Box { w: .Fill, h: .Hug, gap: 2.5 }) { mut v =>
+            card_line(mut v, g, "detail", c.detail, wide, LineLook { font: plain_font(), ink })
+            if !c.folder.is_empty() {
+                let font = ui.Font.sized(kit.CAPTION, ui.FACE_MONO)
+                card_line(mut v, g, "folder", c.folder, wide, LineLook { font, ink: g.p.secondary, cut: .Middle })
+            }
+        }
     }
-    let hold = open_at(mut v, "accept", if stacked { x + CARD_EDGE } else { x + w - CARD_EDGE - accept }, foot)
-    kit.button(mut v, "button", c.accept, kit.Button { role: .Primary, size: .Large, w: if stacked { wide } else { accept }, use: kit.Use { enabled: c.accepts } }, g.p, .Accept)
-    kit.tip(mut v, "button", g.tips, if c.accept_tip.is_empty() { c.accept } else { c.accept_tip }) { move m => .Tip(move m) }
-    v.end(move hold)
-}
-
-/// One line of the card, as an element a screen reader stops at.
-priv fn card_line(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, key: str, value: str, x: f32, base: f32, w: f32, font: ui.Font, color: ui.Color, middle: bool) {
-    let words = value.replace("\n", " ")
-    let shown = if middle { shorten_middle(mut v, words, font, w) } else { shortened(mut v, words, font, w) }
-    let at = open_at(mut v, key, x, base - 15.0)
-    let line = v.open_stack("line", ui.Box { w: .Fixed(w), h: .Fixed(20.0) })
-    put_text(mut v, shown, 0.0, 15.0, w, font, color)
-    v.describe(ui.READ_ONLY, value)
-    v.end(move line)
-    words_tip(mut v, g, s, plan, "line", words)
+    let edge = ui.Insets { left: CARD_EDGE, right: CARD_EDGE, bottom: CARD_EDGE }
+    let foot = ui.Box { w: .Fill, h: .Hug, gap: kit.SPACE_S, pad: edge, justify: .End }
+    match footer {
+        .Stacked => v.col("buttons", foot) { mut v => draw_choices(mut v, g, c, w - CARD_EDGE * 2.0, w - CARD_EDGE * 2.0) }
+        .Beside { accept, decline } => v.row("buttons", foot) { mut v => draw_choices(mut v, g, c, accept, decline) }
+    }
+    v.end(move card)
+    // The box of a symbol is a little larger than the symbol, so it has its place and not one in the row.
+    Glyph { symbol: c.symbol, ink: Ink.Secondary.color(g.p) }.draw(mut v, "icon", CARD_PAD, CARD_EDGE)
     v.end(move at)
 }
-
-/// Cuts `value` so that it ends in an ellipsis inside `room`.
-fn shortened(mut v: ui.View<Msg>, value: str, font: ui.Font, room: f32) -> str {
-    if v.measure_text(value, font) <= room { return value.clone() }
-    // Half of what is left at a time.
-    let low: u64 = 0
-    let high = value.len()
-    let best = "…"
-    while low < high {
-        let keep = (low + high + 1) / 2
-        let next = "${std.text.trim(value[0..value.floor_char_boundary(keep)])}…"
-        if v.measure_text(next, font) <= room { best = move next; low = keep } else { high = keep - 1 }
+/// The buttons, each with its width.
+priv fn draw_choices(mut v: ui.View<Msg>, g: Ground, c: Card, accept: f32, decline: f32) {
+    if !c.decline.is_empty() {
+        let look = kit.Button { role: .Destructive, size: .Large, w: decline, use: kit.Use { enabled: c.declines } }
+        kit.button(mut v, "decline", c.decline, look, g.p, .Decline)
+        choice_tip(mut v, g, "decline", c.decline, c.decline_tip)
     }
-    move best
+    let look = kit.Button { role: .Primary, size: .Large, w: accept, use: kit.Use { enabled: c.accepts } }
+    kit.button(mut v, "accept", c.accept, look, g.p, .Accept)
+    choice_tip(mut v, g, "accept", c.accept, c.accept_tip)
+}
+priv fn choice_tip(mut v: ui.View<Msg>, g: Ground, key: str, title: str, help: str) {
+    if help.is_empty() {
+        kit.tip(mut v, key, g.s.tips, title) { move m => .Tip(move m) }
+    } else {
+        kit.tip(mut v, key, g.s.tips, help) { move m => .Tip(move m) }
+    }
 }
 
-/// `value` with its middle left out, so that both ends stay readable in `w` points.
-pub fn shorten_middle<Msg>(mut v: ui.View<Msg>, value: str, font: ui.Font, w: f32) -> str {
-    if v.measure_text(value, font) <= w { return value.clone() }
-    let low: u64 = 0
-    let high = value.len()
-    let best = "…"
-    // The most bytes that fit, shared between both ends. An odd one goes to the end, as in AppKit.
-    while low < high {
-        let keep = (low + high + 1) / 2
-        let from = value.floor_char_boundary(keep / 2)
-        let to = value.len() - (keep + 1) / 2
-        while to < value.len() && !value.is_char_boundary(to) { to += 1 }
-        let next = "${value[0..from]}…${value[to..]}"
-        if v.measure_text(next, font) <= w { best = move next; low = keep } else { high = keep - 1 }
+/// How a line of the card is set, and where one that is too long loses some.
+@derive(Copy) priv struct LineLook { font: ui.Font, ink: ui.Color, cut: Cut = .End }
+@derive(Copy) priv enum Cut { End, Middle }
+/// One line of the card, as an element a screen reader stops at.
+priv fn card_line(mut v: ui.View<Msg>, g: Ground, key: str, value: str, w: f32, look: LineLook) {
+    if value.contains("\n") {
+        card_line(mut v, g, key, value.replace("\n", " "), w, look)
+        return
     }
-    move best
+    let short = match look.cut {
+        .End => cut_end(mut v, value, look.font, w)
+        .Middle => cut_middle(mut v, value, look.font, w)
+    }
+    let line = v.open_stack(key, ui.Box { w: .Fixed(w), h: .Fixed(CARD_LINE) })
+    put_text(mut v, or_whole(short, value), 0.0, 15.0, w, look.font, look.ink)
+    v.describe(ui.READ_ONLY, value)
+    v.end(move line)
+    words_tip(mut v, g, key, value)
 }
 
 /// Goes to the end, and answers the first button of the card there, for the keyboard. `at` is the scope the
@@ -112,7 +125,8 @@ pub fn State.review_focus(mut s: State, at: ui.Id) -> Option<ui.Id> {
     for row in s.rows {
         let .Some(card) = row.card else { continue }
         let which = if card.decline.is_empty() || !card.declines { "accept" } else { "decline" }
-        return .Some(at.child("transcript").child("rows").child("row${row.id}").child(which).child("button").child("touch"))
+        let card = at.child("transcript").child("rows").child("row${row.id}").child("card").child("all")
+        return .Some(card.child("buttons").child(which).child("touch"))
     }
     .None
 }

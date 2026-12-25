@@ -1,0 +1,86 @@
+/// What the functions that draw a transcript share, and the small things they draw everywhere.
+namespace kit.transcript
+
+/// What is the same for everything drawn in one frame.
+struct Ground {
+    s: view State
+    plan: view Plan
+    p: kit.Palette
+    now: u64
+    /// Things move. With Reduce Motion they don't.
+    full: bool
+    selection: Option<(Pos, Pos)>
+    select: ui.Color
+    /// Paints an image into the open container: its id, and the size to fill.
+    paint: Option<fn(mut ui.View<Msg>, str, f32, f32) -> ()> = .None
+}
+
+/// One row while it is drawn: its data, its layout, and where its content starts in the open container.
+/// Only what is between `low` and `high` there can be seen.
+struct RowArt { row: view Row, shown: view Shown, doc: view Doc, x: f32, y: f32, low: f32, high: f32 }
+
+/// The same row from inside a container whose top is at `y`, and which ends `h` below.
+fn RowArt.inside(r: RowArt, x: f32, y: f32, h: f32) -> RowArt {
+    RowArt {
+        row: r.row, shown: r.shown, doc: r.doc, x, y: 0.0, low: r.low - y, high: std.f32.min(r.high - y, h)
+    }
+}
+fn RowArt.sees(r: RowArt, top: f32, h: f32) -> bool { top < r.high && top + h > r.low }
+
+/// Where a run has to sit so that its baseline lands on `base`.
+fn run_top(base: f32, size: f32, h: f32) -> f32 { base - (h + size * (ASCENT - DESCENT)) / 2.0 }
+
+/// Draws one stretch of text with its baseline at `base`.
+fn put_text<Msg>(mut v: ui.View<Msg>, value: str, x: f32, base: f32, w: f32, font: ui.Font, color: ui.Color) {
+    let h = std.f32.ceil(font.size_pt * 1.25)
+    let at = ui.Rect.new(x, run_top(base, font.size_pt, h), w + 6.0, h)
+    let _ = v.paint_text(value, ui.PaintText { at, color, font })
+}
+/// Fills a rectangle of the open container. Like all paint it has to come before the container's children.
+fn fill<Msg>(mut v: ui.View<Msg>, at: ui.Rect, color: ui.Color, radius: f32 = 0.0) {
+    let _ = v.paint_rect(ui.PaintRect { at, fill: color, radius })
+}
+
+/// A symbol for the eye only, as an image view `side` wide draws it: at its size, or smaller to fit.
+struct Glyph { symbol: view str, side: f32 = 16.0, size: f32 = kit.BODY, ink: ui.Color }
+fn Glyph.draw(g: Glyph, mut v: ui.View<Msg>, key: str, x: f32, y: f32) {
+    // The engine leaves a margin around a symbol that would fill its box.
+    let box = g.side / 0.92 * appkit_scale(g.symbol)
+    let at = kit.open_at(mut v, key, x + (g.side - box) / 2.0, y + (g.side - box) / 2.0)
+    let style = v.style(ui.Style { color: .Some(g.ink) })
+    v.system_symbol_styled("image", g.symbol, box, g.size, 0, .StyleInk, style)
+    v.decorative()
+    v.end(move at)
+}
+/// AppKit sets some symbols smaller than their box.
+priv fn appkit_scale(symbol: str) -> f32 { if symbol == "magnifyingglass" { 0.9 } else { 1.0 } }
+
+/// Names the open container for a screen reader, with words nobody sees.
+fn name_it(mut v: ui.View<Msg>, label: str) {
+    v.text_box("name", label, .Fill, .Fill, v.style(ui.Style { color: .Some(ui.Color.clear()) }))
+}
+/// A button over something that is already drawn.
+fn unseen_button(mut v: ui.View<Msg>, label: str, w: f32, h: f32, move msg: Msg) {
+    let me = v.scope_id().child("button")
+    let style = v.style(ui.Style { radius: 4.0, clip_children: true, focus_for: me })
+    let area = v.open_stack("button", ui.Box { w: .Fixed(w), h: .Fixed(h), style })
+    name_it(mut v, label)
+    v.end(move area)
+    v.on_click(move msg)
+}
+
+/// Gives the control `key` of the open container a tooltip.
+fn tip(mut v: ui.View<Msg>, g: Ground, key: str, words: str) {
+    if words.is_empty() { return }
+    let id = v.scope_id().child(key)
+    kit.tip_for(mut v, id, g.s.tips, words) { move m => .Tip(move m) }
+}
+/// Gives words that were just drawn as `key` a tip. The wheel still moves the page over them.
+fn words_tip(mut v: ui.View<Msg>, g: Ground, key: str, words: str) {
+    let place = g.plan.place()
+    v.on_input { move e =>
+        if !g.s.alone && e.kind is .Wheel { .. } { reply(g.s, move e, .None, place, .None) } else { .Pass }
+    }
+    v.skip_tab()
+    tip(mut v, g, key, words)
+}

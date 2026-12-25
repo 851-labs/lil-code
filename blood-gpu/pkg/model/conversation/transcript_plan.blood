@@ -244,7 +244,8 @@ priv fn ToolMember.node(m: ToolMember, turn: str, child: bool) -> TranscriptNode
         id: node_id(turn, m.id, .Call)
         body: .Line(TranscriptLine {
             title: m.call.label(), symbol: m.call.kind.symbol(), child
-            file: if m.call.kind is .Read(path) { path.clone() } else { "" }
+            // A title of its own can say anything. Only "Read" and the file's name can link to it.
+            file: if m.call.kind is .Read(path) && m.call.title.is_empty() { path.clone() } else { "" }
         })
         children: detail_node(turn, m.id, m.call.detail, child)
     }

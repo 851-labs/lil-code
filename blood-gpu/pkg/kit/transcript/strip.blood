@@ -22,71 +22,112 @@ fn strip_width(pictures: Vec<Picture>) -> f32 {
 
 fn strip_key(row: u64, line: Line, index: u64) -> u64 { if line.id != 0 { line.id } else { mix(row, index + 0x5749) } }
 
-fn draw_strip(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, row: u64, index: u64, x: f32, y: f32) {
-    let line = s.rows[row].lines[index]
-    let room = plan.f.column - STRIP_X
+/// Where the images of a strip are, and which part of them shows.
+priv struct StripArt {
+    pictures: view Vec<Picture>
+    /// The line of work it belongs to.
+    line: u64
+    key: u64
+    /// How far it has moved, how much of it shows, and how far it can move.
+    slide: f32
+    room: f32
+    most: f32
+}
+fn draw_strip(mut v: ui.View<Msg>, g: Ground, r: RowArt, index: u64, y: f32) {
+    let line: view Line = r.row.lines[index]
+    let room = g.plan.f.column - STRIP_X
     let all = strip_width(line.pictures)
     let most = std.f32.max(0.0, all - room)
-    let key = strip_key(s.rows[row].id, line, index)
-    let goal = std.f32.min(most, s.slid.lookup(key) ?? 0.0)
-    let slide = v.spring_held("slide$key", goal, if s.walking == key { .None } else { .Some(goal) }, ui.motion.REFLOW)
-    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + 8.0, y, 1.0, STRIP_H), fill: g.p.tone(SEPARATOR) })
-    let hold = open_at(mut v, "strip$index", x + STRIP_X, y)
-    let clip = v.open_stack("images", ui.Box { w: .Fixed(room), h: .Fixed(STRIP_H), style: v.style(ui.Style { clip_children: true }) })
-    // A place can't be negative. What is as wide as the images and ends where the last one does can start further left.
+    let key = strip_key(r.row.id, line, index)
+    let goal = std.f32.min(most, g.s.slid.lookup(key) ?? 0.0)
+    // Under fingers it follows at once. Only the arrow keys make it glide.
+    let held: Option<f32> = if g.s.walking == key { .None } else { .Some(goal) }
+    let slide = v.spring_held("slide$key", goal, held, ui.motion.REFLOW)
+    let strip = StripArt { pictures: line.pictures, line: index, key, slide, room, most }
+    draw_side_rule(mut v, g, r.x, y, STRIP_H)
+    let hold = kit.open_at(mut v, "strip$index", r.x + STRIP_X, y)
+    let style = v.style(ui.Style { clip_children: true })
+    let clip = v.open_stack("images", ui.Box { w: .Fixed(room), h: .Fixed(STRIP_H), style })
+    // A place can't be negative. What is as wide as the images and ends where the last one does can start
+    // further left.
     let track = v.open_row("track", ui.Box { w: .Fixed(all - slide), h: .Fill, justify: .End })
     let tiles = v.open_stack("tiles", ui.Box { w: .Fixed(all), h: .Fill })
-    let here = v.scope_id()
-    let n = line.pictures.len()
-    let left: Vec<f32> = [0.0]
-    for p in line.pictures { left.push(left[left.len() - 1] + p.tile_width() + TILE_GAP) }
-    for i in 0..n {
+    let x: f32 = 0.0
+    for i in 0..line.pictures.len() {
+        let w = line.pictures[i].tile_width()
         // A little more than what shows, so that the next one is there for the keyboard.
-        if left[i + 1] < slide - 120.0 || left[i] > slide + room + 120.0 { continue }
-        let p = line.pictures[i]
-        let w = p.tile_width()
-        let at = open_at(mut v, "at$i", left[i], 0.0)
-        let me = here.child("at$i").child("tile")
-        let tile = v.open_stack("tile", ui.Box { w: .Fixed(w), h: .Fixed(TILE), style: v.style(ui.Style { radius: 10.0, clip_children: true, focus_for: me }) })
-        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, w, TILE), fill: g.p.quaternary, radius: 10.0 })
-        let here_it_is = s.assets.pictures.contains(p.id)
-        if here_it_is && g.paint is .Some(paint) {
-            let art = v.open_stack("art", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { pressed_opacity: .Some(0.65), inherit_hover: true }) })
-            paint(mut v, p.id, w, TILE)
-            v.end(move art)
-        } else {
-            let icon = open_at(mut v, "missing", w / 2.0 - 10.0, TILE / 2.0 - 10.0)
-            v.system_symbol_styled("photo", "photo", 20.0, 15.0, 0, .StyleInk, v.style(ui.Style { color: .Some(g.p.label) }))
-            v.decorative()
-            v.end(move icon)
-        }
-        let edge = v.open_stack("edge", ui.Box { w: .Fill, h: .Fill })
-        // The image starts half a point in, and the edge lies half on the page.
-        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, w, TILE), fill: ui.Color.clear(), radius: 10.0, border_w: 0.5, border_color: g.p.content })
-        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, w, TILE), fill: ui.Color.clear(), radius: 10.0, border_w: 1.0, border_color: g.p.separator })
-        v.end(move edge)
-        if s.seeking == .Some(me) && left[i] < slide + room - 2.0 && left[i] + w > slide + 2.0 { v.tell(.Found(me)) }
-        v.end(move tile)
-        v.describe_role(.Button)
-        v.describe_name("${p.name}, ${i + 1} of $n${if here_it_is { "" } else { ", preview unavailable" }}")
-        if here_it_is { v.on_click(.Look { row, line: index, picture: i, me }) } else { v.describe(ui.DISABLED, "") }
-        tip(mut v, g, "tile", if here_it_is { p.name.clone() } else { "${p.name}, preview unavailable" })
-        for (move_key, to) in [(ui.KeyIn.Left, if i > 0 { i - 1 } else { i }), (ui.KeyIn.Right, std.num.min(i + 1, n - 1)), (ui.KeyIn.Home, 0), (ui.KeyIn.End, n - 1)] {
-            // Bring the one that gets the keyboard into view.
-            let x = if left[to] < slide { left[to] } else if left[to + 1] - TILE_GAP > slide + room { left[to + 1] - TILE_GAP - room } else { slide }
-            v.on_key(move_key, ui.Mods {}, .Walk { to: here.child("at$to").child("tile"), code: key, x })
-        }
-        v.end(move at)
+        if x + w + TILE_GAP >= slide - 120.0 && x <= slide + room + 120.0 { draw_tile(mut v, g, r, strip, i, x) }
+        x += w + TILE_GAP
     }
     v.end(move tiles)
     v.end(move track)
-    draw_side_thumb(mut v, g, s, key, room, STRIP_H, most, slide)
+    SideThumb { of: key, view: room, most, at: slide }.draw(mut v, g, STRIP_H)
     v.end(move clip)
     if slide < most - 1.0 {
         // The last of them fades out where there are more.
-        let fade = open_at(mut v, "fade", room - 20.0, 0.0)
-        v.rect("edge", ui.Box { w: .Fixed(20.0), h: .Fixed(TILE), style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: g.p.content.with_alpha(0.0), to: g.p.content }) }) })
-        v.end(move fade)
+        kit.place_at(mut v, "fade", room - 20.0, 0.0) { mut v =>
+            let gradient = ui.Gradient { from: g.p.content.with_alpha(0.0), to: g.p.content }
+            let style = v.style(ui.Style { gradient: .Some(gradient) })
+            v.rect("edge", ui.Box { w: .Fixed(20.0), h: .Fixed(TILE), style })
+        }
     }
     v.end(move hold)
+}
+
+/// One image, `x` from the left end of the strip. Call it in the container of all of them.
+priv fn draw_tile(mut v: ui.View<Msg>, g: Ground, r: RowArt, strip: StripArt, i: u64, x: f32) {
+    let here = v.scope_id()
+    let p: view Picture = strip.pictures[i]
+    let w = p.tile_width()
+    let whole = ui.Rect.new(0.0, 0.0, w, TILE)
+    let at = kit.open_at(mut v, "at$i", x, 0.0)
+    let me = tile_id(here, i)
+    let style = v.style(ui.Style { radius: 10.0, clip_children: true, focus_for: me })
+    let tile = v.open_stack("tile", ui.Box { w: .Fixed(w), h: .Fixed(TILE), style })
+    fill(mut v, whole, g.p.quaternary, 10.0)
+    let granted = g.s.assets.pictures.contains(p.id)
+    if granted && g.paint is .Some(paint) {
+        let art_style = v.style(ui.Style { pressed_opacity: .Some(0.65), inherit_hover: true })
+        let art = v.open_stack("art", ui.Box { w: .Fill, h: .Fill, style: art_style })
+        paint(mut v, p.id, w, TILE)
+        v.end(move art)
+    } else {
+        v.stack("missing", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            let ink = v.style(ui.Style { color: .Some(g.p.label) })
+            v.system_symbol_styled("photo", "photo", 20.0, 15.0, 0, .StyleInk, ink)
+            v.decorative()
+        }
+    }
+    let edge = v.open_stack("edge", ui.Box { w: .Fill, h: .Fill })
+    // The image starts half a point in, and the edge lies half on the page.
+    for (border_w, border_color) in [(0.5f32, g.p.content), (1.0f32, g.p.separator)] {
+        let _ = v.paint_rect(ui.PaintRect { at: whole, fill: ui.Color.clear(), radius: 10.0, border_w, border_color })
+    }
+    v.end(move edge)
+    let in_sight = x < strip.slide + strip.room - 2.0 && x + w > strip.slide + 2.0
+    if g.s.seeking == .Some(me) && in_sight { v.tell(.Found(me)) }
+    v.end(move tile)
+    let n = strip.pictures.len()
+    v.describe_role(.Button)
+    v.describe_name("${p.name}, ${i + 1} of $n${if granted { "" } else { ", preview unavailable" }}")
+    if granted {
+        v.on_click(.Look { row: r.shown.row, line: strip.line, picture: i, me })
+        tip(mut v, g, "tile", p.name)
+    } else {
+        v.describe(ui.DISABLED, "")
+        tip(mut v, g, "tile", "${p.name}, preview unavailable")
+    }
+    let keys: [(ui.KeyIn, u64); 4] = [(.Left, i.saturating_sub(1)), (.Right, std.num.min(i + 1, n - 1)), (.Home, 0), (.End, n - 1)]
+    for (key, to) in keys {
+        v.on_key(key, ui.Mods {}, .Walk { to: tile_id(here, to), code: strip.key, x: strip.showing(to) })
+    }
+    v.end(move at)
+}
+priv fn tile_id(tiles: ui.Id, i: u64) -> ui.Id { tiles.child("at$i").child("tile") }
+/// How far the strip has to move for image `to` to show.
+priv fn StripArt.showing(strip: StripArt, to: u64) -> f32 {
+    let left: f32 = 0.0
+    for i in 0..to { left += strip.pictures[i].tile_width() + TILE_GAP }
+    let right = left + strip.pictures[to].tile_width()
+    if left < strip.slide { left } else if right > strip.slide + strip.room { right - strip.room } else { strip.slide }
 }

@@ -63,17 +63,20 @@ pub fn State.draw_alone(s: State, p: kit.Palette, mut v: ui.View<Msg>, name: str
     if s.is_code() { for b in 0..row.bodies.len() { row.bodies[b].y = 0.0 } }
     let plan = Plan { f: Frame { w, h: 1.0e6, x: 0.0, column: w }, up: 0.0, down: 0.0, rest_up: 0.0, rest_down: 0.0 }
     plan.rows.push(move row)
-    let g = Ground { p, selection: live_selection(plan, mut v, s, h), now: v.now_ns, full: v.springs.pref is .Full, select: p.selected_text(s.focused), tips: s.tips.clone() }
-    v.stack("alone", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { opacity: s.arrival(mut v) }) }) { mut v =>
-        if name != "" { v.describe_name(name) }
-        draw_row(mut v, g, s, plan, plan.rows[0])
+    let selection = live_selection(plan, mut v, s, h)
+    let g = Ground {
+        s, plan, p, now: v.now_ns, full: v.springs.pref is .Full, selection, select: p.selected_text(s.focused)
     }
-    let hit: Option<Hit> = match v.input_request { .Some(r) => plan.hit(mut v, s, r.event.x, r.event.y), .None => .None }
-    let place = plan.place()
+    let style = v.style(ui.Style { opacity: s.arrival(mut v) })
+    let box = v.open_stack("alone", ui.Box { w: .Fixed(w), h: .Fixed(h), style })
+    if name != "" { v.describe_name(name) }
+    draw_row(mut v, g, plan.rows[0])
+    v.end(move box)
+    let (hit, place) = (plan.asked(mut v, s), plan.place())
     v.on_input { move e => reply_alone(s, e, hit, place, h) }
     // A card has nothing to select. Tab goes to its buttons.
     if s.rows[0].is_foot() { v.skip_tab() }
-    match s.hover { .Link { .. } => v.pointer(.Pointer), .Text => v.pointer(.Text), .Nothing => if s.drag is .Some(_) { v.pointer(.Text) } }
+    s.show_pointer(mut v)
     plan.finish(mut v)
     h
 }

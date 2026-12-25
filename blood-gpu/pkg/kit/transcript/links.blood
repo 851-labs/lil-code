@@ -1,0 +1,78 @@
+/// Links as elements of their own, over the text they are drawn in.
+namespace kit.transcript
+
+/// Makes the links of body `index` elements, so that the keyboard and a screen reader can follow them.
+/// One that wraps has its element on its first line, and the pointer finds the rest of it.
+fn draw_links(mut v: ui.View<Msg>, g: Ground, r: RowArt, index: u64, x: f32, y: f32) {
+    let b: view Body = r.shown.bodies[index]
+    let piece: view Piece = r.doc.pieces[b.piece]
+    let seen: Option<u32> = .None
+    for l in 0..b.lines {
+        let line = b.text.lines[l]
+        let top = y + b.line_top(l)
+        let i = line.first.to_u64()
+        while i < line.last.to_u64() {
+            let first = b.text.runs[i]
+            let end = first.x + first.w
+            i += 1
+            let .Some(link) = link_of(piece.spans[first.span.to_u64()].mark) else { continue }
+            while i < line.last.to_u64() {
+                let next = b.text.runs[i]
+                if link_of(piece.spans[next.span.to_u64()].mark) != .Some(link) { break }
+                end = next.x + next.w
+                i += 1
+            }
+            if seen == .Some(link) { continue }
+            seen = .Some(link)
+            if top + b.line_tall(l) < r.low || top > r.high { continue }
+            let words = link_words(r.doc, piece, link)
+            let at = kit.open_at(mut v, "link$index-$link", x + b.inset(l) + first.x, top)
+            if is_picture(r.doc.links[link.to_u64()]) { draw_photo(mut v, -0.4, b.base(l) - b.line_top(l) - 11.0, g.p) }
+            let me = v.scope_id().child("button")
+            unseen_button(mut v, words, end - first.x, b.line_tall(l), .Follow { row: r.shown.row, link, me })
+            v.describe_role(.Link)
+            v.describe_name(words)
+            tip(mut v, g, "button", r.doc.links[link.to_u64()])
+            v.end(move at)
+        }
+    }
+}
+/// The words of a link, without the text around them.
+fn link_words(doc: Doc, piece: Piece, link: u32) -> view str {
+    let from: u32 = 0
+    let start: u32 = std.u32.MAX
+    let end: u32 = 0
+    for span in piece.spans {
+        if link_of(span.mark) == .Some(link) {
+            start = std.num.min(start, from)
+            end = span.end
+        }
+        from = span.end
+    }
+    if start >= end { return "" }
+    let from_byte = (piece.start + start).to_u64()
+    let to_byte = (piece.start + end).to_u64()
+    if doc.text[from_byte..to_byte].starts_with(ICON_ROOM) { from_byte += ICON_ROOM.len() }
+    doc.text[from_byte..to_byte]
+}
+
+/// The symbol "photo" stretched to a square of 12 points, as a text attachment shows it.
+priv fn draw_photo(mut v: ui.View<Msg>, x: f32, y: f32, p: kit.Palette) {
+    let ink = p.link
+    let at = kit.open_at(mut v, "icon", x, y)
+    let square = v.open_stack("square", ui.Box { w: .Fixed(12.0), h: .Fixed(12.0) })
+    let _ = v.paint_rect(ui.PaintRect {
+        at: ui.Rect.new(1.25, 0.85, 9.5, 9.7), fill: ui.Color.clear(), radius: 1.5, border_w: 0.75, border_color: ink
+    })
+    fill(mut v, ui.Rect.new(3.3, 3.4, 1.9, 2.65), ink, 0.95)
+    fill(mut v, ui.Rect.new(1.25, 8.6, 9.5, 1.95), ink, 1.1)
+    v.canvas_static("ridges", ui.Size { w: 12.0, h: 12.0 }) { mut c =>
+        for (left, top, right, high) in [(1.5f32, 3.6f32, 5.3f32, 6.9f32), (4.3f32, 7.3f32, 10.3f32, 5.5f32)] {
+            let (a, b, z) = (ui.canvas.Pt.new(left, 9.4), ui.canvas.Pt.new(top, high), ui.canvas.Pt.new(right, 9.4))
+            c.tri_solid(a, b, z, ink, 0u32)
+        }
+    }
+    v.end(move square)
+    v.decorative()
+    v.end(move at)
+}

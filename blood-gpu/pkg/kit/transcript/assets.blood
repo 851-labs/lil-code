@@ -14,13 +14,19 @@ pub struct Assets {
 
 @derive(Eq, Show) pub enum Target { Web(str), File(str), Picture(str) }
 
+/// How links to granted files and images start.
+const FILE_LINK: str = "document:"
+const PICTURE_LINK: str = "asset:"
+fn is_picture(link: str) -> bool { link.starts_with(PICTURE_LINK) }
+
+/// What a link goes to, if it may open.
 pub fn Assets.target(a: Assets, link: str) -> Option<Target> {
-    if link.starts_with("document:") {
-        let key = link[9..].clone()
+    if link.starts_with(FILE_LINK) {
+        let key = link[FILE_LINK.len()..].clone()
         return if a.files.contains(key) { .Some(.File(key)) } else { .None }
     }
-    if link.starts_with("asset:") {
-        let key = link[6..].clone()
+    if is_picture(link) {
+        let key = link[PICTURE_LINK.len()..].clone()
         return if a.pictures.contains(key) { .Some(.Picture(key)) } else { .None }
     }
     if is_web(link) { .Some(.Web(link.clone())) } else { .None }
@@ -39,24 +45,6 @@ fn is_web(link: str) -> bool {
 
 /// Room for the small image in front of the words of a link: 12 points and a thin space.
 const ICON_ROOM: str = "\u{2004}\u{2004}\u{2005}\u{2009}"
-
-/// The symbol "photo" stretched to a square of 12 points, as a text attachment shows it.
-fn draw_photo(mut v: ui.View<Msg>, x: f32, y: f32, p: kit.Palette) {
-    let ink = p.link
-    let at = open_at(mut v, "icon", x, y)
-    let square = v.open_stack("square", ui.Box { w: .Fixed(12.0), h: .Fixed(12.0) })
-    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(1.25, 0.85, 9.5, 9.7), fill: ui.Color.clear(), radius: 1.5, border_w: 0.75, border_color: ink })
-    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(3.3, 3.4, 1.9, 2.65), fill: ink, radius: 0.95 })
-    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(1.25, 8.6, 9.5, 1.95), fill: ink, radius: 1.1 })
-    v.canvas_static("ridges", ui.Size { w: 12.0, h: 12.0 }) { mut c =>
-        for (left, top, right, high) in [(1.5f32, 3.6f32, 5.3f32, 6.9f32), (4.3f32, 7.3f32, 10.3f32, 5.5f32)] {
-            c.tri_solid(ui.canvas.Pt.new(left, 9.4), ui.canvas.Pt.new(top, high), ui.canvas.Pt.new(right, 9.4), ink, 0u32)
-        }
-    }
-    v.end(move square)
-    v.decorative()
-    v.end(move at)
-}
 
 /// Markdown whose links do only what `assets` allows. The others are plain words.
 pub fn Doc.reply(source: str, assets: Assets) -> Doc {

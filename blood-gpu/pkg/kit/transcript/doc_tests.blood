@@ -97,9 +97,9 @@ test "words on screen never dim again" {
     let now = 3 * SECOND
     for i in 0..8 {
         s.write(0, "word ", now)
-        assert shade_at(s.rows[0], 3, now) == 1.0
+        assert s.rows[0].shade_at(3, now) == 1.0
         now += if i % 3 == 0 { 40_000_000 } else { 250_000_000 }
-        assert shade_at(s.rows[0], 3, now) == 1.0
+        assert s.rows[0].shade_at(3, now) == 1.0
     }
 }
 
@@ -128,6 +128,6 @@ test "a bold word stays when its stars go" {
     let (s, now) = writing(["Some **bold words", "** and more"], 2 * SECOND)
     let .Some(d) = s.rows[0].doc else { return }
     assert d.text == "Some bold words and more"
-    assert shade_at(s.rows[0], 6, now) == 1.0
-    assert shade_at(s.rows[0], 20, now) == 0.0
+    assert s.rows[0].shade_at(6, now) == 1.0
+    assert s.rows[0].shade_at(20, now) == 0.0
 }

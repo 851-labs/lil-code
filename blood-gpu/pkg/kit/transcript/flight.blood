@@ -141,99 +141,145 @@ fn hull(from: ui.Rect, to: ui.Rect, x: f32, y: f32) -> ui.Rect {
 }
 
 /// Draws every message in the air, above the glass it came from.
-priv fn draw_flights(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan) {
+fn draw_flights(mut v: ui.View<Msg>, g: Ground) {
+    let s = g.s
     if s.flights.is_empty() { return }
     for f in s.flights {
-        let at = s.find(f.row)
-        let opens = match at { .Some(i) => s.rows[i].opens(g.now), .None => false }
+        let opens = match s.find(f.row) { .Some(i) => s.rows[i].opens(g.now), .None => false }
         if g.full && (f.moves(g.now) || opens) { v.keep_moving() } else { v.tell(.Landed(f.row)) }
     }
     if !g.full { return }
-    let sky = v.open_stack("flights", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: s.top }, style: v.style(ui.Style { overlay: true, blocks_input: false }) })
+    let over = v.style(ui.Style { overlay: true, blocks_input: false })
+    let sky = v.open_stack("flights", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: s.top }, style: over })
     v.decorative()
     let clip = v.open_stack("clip", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { clip_children: true }) })
     for f in s.flights {
-        for shown in plan.rows { if s.rows[shown.row].id == f.row && shown.bodies.len() > 0 { draw_flight(mut v, g, s, plan, shown, f) } }
+        for shown in g.plan.rows {
+            if s.rows[shown.row].id == f.row && !shown.bodies.is_empty() { draw_flight(mut v, g, shown, f) }
+        }
     }
     v.end(move clip)
     v.end(move sky)
 }
 
-priv fn draw_flight(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, shown: Shown, f: Flight) {
-    let doc = shown.doc(s)
-    let b = shown.bodies[0]
-    let piece = doc.pieces[b.piece]
-    let value = doc.piece_text(piece)
-    let font = plain_font()
-    let flow = v.text_flow(f.typed, font, f.from.line_h, f.from.w)
+priv fn draw_flight(mut v: ui.View<Msg>, g: Ground, shown: Shown, f: Flight) {
+    let flow = v.text_flow(f.typed, plain_font(), f.from.line_h, f.from.w)
     let x = f.swing.sample(g.now).x
     let y = f.rise.sample(g.now).x
     // Everything here counts from below the bars.
-    let left = plan.f.x + f.from.x
-    let top = f.from.y - s.top
+    let left = g.plan.f.x + f.from.x
+    let top = f.from.y - g.s.top
     let wide: f32 = 0.0
     for line in flow.lines { wide = std.f32.max(wide, line.x + line.w) }
     let tall = std.f32.min(flow.height(), f.from.room)
-    let row_y = shown.y + shown.gap - s.top
-    let to = ui.Rect.new(plan.f.x + shown.whole.x, row_y, shown.whole.w, shown.whole.h)
+    let row_y = shown.y + shown.gap - g.s.top
+    let to = ui.Rect.new(g.plan.f.x + shown.whole.x, row_y, shown.whole.w, shown.whole.h)
     let from = ui.Rect.new(left - 16.0, top - 6.0, wide + 32.0, tall + 13.0)
     let r = hull(from, to, x, y)
+    let hold = v.open_stack_ix(f.row, ui.Box { w: .Fill, h: .Fill })
     // The bubble comes up from the glass under the words, and lifts off on the way.
     let near = ui.clamp01(y)
-    let hold = v.open_stack_ix(f.row, ui.Box { w: .Fill, h: .Fill })
     let air = 4.0 * near * (1.0 - near)
-    let fill = v.style(ui.Style {
-        radius: std.f32.min(22.0, r.h / 2.0), bg: .Some(g.p.tone(FILL)), opacity: ui.clamp01(y * 3.0)
+    let bubble = ui.Style {
+        radius: std.f32.min(kit.RADIUS_BUBBLE, r.h / 2.0), bg: .Some(g.p.tone(FILL)), opacity: ui.clamp01(y * 3.0)
         shadow_blur: 24.0 * air, shadow_dy: 8.0 * air, shadow_alpha: 0.22 * air
-    })
-    let under = v.open_stack("bubble at", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: r.x, top: r.y } })
-    v.rect("bubble", ui.Box { w: .Fixed(r.w), h: .Fixed(r.h), style: fill })
-    v.end(move under)
+    }
+    kit.place_at(mut v, "bubble at", r.x, r.y) { mut v =>
+        v.rect("bubble", ui.Box { w: .Fixed(r.w), h: .Fixed(r.h), style: v.style(bubble) })
+    }
     let words = v.open_stack("words", ui.Box { w: .Fill, h: .Fill })
-    // Words that stay side by side move as one piece, so a short message is set once, as it was.
-    let color = Ink.Label.color(g.p)
+    Way { f, flow, from, to, hull: r, left, top, x, y }.draw_words(mut v, g, shown)
+    v.end(move words)
+    v.end(move hold)
+}
+
+/// The words of a message between the two places where they are laid out: `flow` as typed and the row's own.
+priv struct Way {
+    f: view Flight
+    flow: view ui.TextFlow
+    /// The bubble in the composer, in the page, and now.
+    from: ui.Rect
+    to: ui.Rect
+    hull: ui.Rect
+    /// Where the typed text starts.
+    left: f32
+    top: f32
+    /// How far across and up the message is.
+    x: f32
+    y: f32
+}
+/// Some words that stay side by side on the way: bytes `i..z`, on line `l` as typed and `k` in the bubble,
+/// with their left edge in both.
+@derive(Copy) priv struct Chunk { i: u64, z: u64, l: u64, k: u64, near_x: f32, far: f32 }
+
+/// Words that stay side by side move as one piece, so a short message is set once, as it was.
+priv fn Way.draw_words(w: Way, mut v: ui.View<Msg>, g: Ground, shown: Shown) {
+    let doc = shown.doc(g.s)
+    let b: view Body = shown.bodies[0]
+    let piece: view Piece = doc.pieces[b.piece]
+    let value = doc.piece_text(piece)
     let bytes: [u8] = value
+    let edge = g.plan.f.x + b.x
+    let skip = w.f.skip
     let l: u64 = 0
     for k in 0..b.lines {
         let line = b.text.lines[k]
-        let i = line.start.to_u64()
         let end = line.end.to_u64()
-        let end_y = to.y + b.y + b.base(k)
+        let i = after_blanks(bytes, line.start.to_u64(), end)
         while i < end {
-            while i < end && (bytes[i] == 32 || bytes[i] == 9) { i += 1 }
-            if i >= end { break }
-            while l + 1 < flow.lines.len() && flow.lines[l + 1].start <= i + f.skip { l += 1 }
-            let far = plan.f.x + b.x + v.rich_x(b.text, value, piece.spans, line, i.to_u32())
-            let near_x = left + flow.x_on(l, i + f.skip)
-            let z = word_end(bytes, i, end, flow.lines[l].end - f.skip)
+            while l + 1 < w.flow.lines.len() && w.flow.lines[l + 1].start <= i + skip { l += 1 }
+            let typed_end = w.flow.lines[l].end - skip
+            let far = edge + v.rich_x(b.text, value, piece.spans, line, i.to_u32())
+            let near_x = w.left + w.flow.x_on(l, i + skip)
+            let z = word_end(bytes, i, end, typed_end)
             loop {
-                let next = z
-                while next < end && (bytes[next] == 32 || bytes[next] == 9) { next += 1 }
-                if next == z || next >= end || next + f.skip >= flow.lines[l].end { break }
-                let shift = plan.f.x + b.x + v.rich_x(b.text, value, piece.spans, line, next.to_u32()) - left - flow.x_on(l, next + f.skip)
+                let next = after_blanks(bytes, z, end)
+                if next == z || next >= end || next >= typed_end { break }
+                let far_next = edge + v.rich_x(b.text, value, piece.spans, line, next.to_u32())
+                let shift = far_next - w.left - w.flow.x_on(l, next + skip)
                 if (shift - (far - near_x)).abs() > 0.5 { break }
-                z = word_end(bytes, next, end, flow.lines[l].end - f.skip)
+                z = word_end(bytes, next, end, typed_end)
             }
-            let line_y = l.to_f32() * f.from.line_h - f.from.scroll
-            // Lines that were scrolled out of the composer appear on the way.
-            let seen = if line_y > -8.0 && line_y + 8.0 < f.from.room { 1.0 } else { ui.clamp01(y * 1.5 - 0.3) }
-            let start_y = top + std.num.clamp(line_y, 0.0 - f.from.line_h, f.from.room) + typed_baseline(f.from.line_h)
-            if l == k {
-                // A line makes its room early, before the words that join it come in.
-                let q = ui.clamp01(x / 0.6)
-                put_text(mut v, value[i..z], r.x + between(near_x - from.x, far - to.x, q * q * (3.0 - 2.0 * q)), between(start_y, end_y, y), 1200.0, font, color.scale_alpha(seen))
-            } else {
-                // Words that change lines would cross the others. They stay level with the line they are on. They go out where they were, and come in
-                // where they belong once the line has made room.
-                let (out, in) = trade(x)
-                if out > 0.0 { put_text(mut v, value[i..z], near_x + r.x - from.x, between(start_y, end_y + (l.to_f32() - k.to_f32()) * b.pitch, y), 1200.0, font, color.scale_alpha(seen * out)) }
-                if in > 0.0 { put_text(mut v, value[i..z], far + r.x - to.x, between(start_y + (k.to_f32() - l.to_f32()) * f.from.line_h, end_y, y), 1200.0, font, color.scale_alpha(in)) }
-            }
-            i = z
+            w.draw_chunk(mut v, g, b, value, Chunk { i, z, l, k, near_x, far })
+            i = after_blanks(bytes, z, end)
         }
     }
-    v.end(move words)
-    v.end(move hold)
+}
+priv fn after_blanks(b: [u8], from: u64, end: u64) -> u64 {
+    let i = from
+    while i < end && (b[i] == ' ' || b[i] == '\t') { i += 1 }
+    i
+}
+priv fn Way.draw_chunk(w: Way, mut v: ui.View<Msg>, g: Ground, b: Body, value: str, c: Chunk) {
+    let line_h = w.f.from.line_h
+    let room = w.f.from.room
+    let line_y = c.l.to_f32() * line_h - w.f.from.scroll
+    // Lines that were scrolled out of the composer appear on the way.
+    let seen = if line_y > -8.0 && line_y + 8.0 < room { 1.0 } else { ui.clamp01(w.y * 1.5 - 0.3) }
+    let start_y = w.top + std.num.clamp(line_y, 0.0 - line_h, room) + typed_baseline(line_h)
+    let end_y = w.to.y + b.y + b.base(c.k)
+    let color = Ink.Label.color(g.p)
+    let words: view str = value[c.i..c.z]
+    let font = plain_font()
+    if c.l == c.k {
+        // A line makes its room early, before the words that join it come in.
+        let q = ui.clamp01(w.x / 0.6)
+        let x = w.hull.x + between(c.near_x - w.from.x, c.far - w.to.x, q * q * (3.0 - 2.0 * q))
+        put_text(mut v, words, x, between(start_y, end_y, w.y), 1200.0, font, color.scale_alpha(seen))
+        return
+    }
+    // Words that change lines would cross the others. They stay level with the line they are on. They go out
+    // where they were, and come in where they belong once the line has made room.
+    let (out, in) = trade(w.x)
+    let lines_up = c.l.to_f32() - c.k.to_f32()
+    if out > 0.0 {
+        let base = between(start_y, end_y + lines_up * b.pitch, w.y)
+        put_text(mut v, words, c.near_x + w.hull.x - w.from.x, base, 1200.0, font, color.scale_alpha(seen * out))
+    }
+    if in > 0.0 {
+        let base = between(start_y - lines_up * line_h, end_y, w.y)
+        put_text(mut v, words, c.far + w.hull.x - w.to.x, base, 1200.0, font, color.scale_alpha(in))
+    }
 }
 /// How much of a word that changes lines shows at its old place, and at its new one, at `x` of the way.
 fn trade(x: f32) -> (f32, f32) { (ui.clamp01(1.0 - x / 0.13), ui.clamp01((x - 0.48) / 0.32)) }

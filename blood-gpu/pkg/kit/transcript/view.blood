@@ -5,44 +5,58 @@ namespace kit.transcript
 const ARRIVAL: u64 = 160_000_000
 
 /// Draws it in the open container, which has to be `w` by `h`.
-pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32) { let _ = s.draw_under(p, mut v, w, h, s.bottom) }
+pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32) {
+    let _ = s.draw_under(p, mut v, w, h, s.bottom)
+}
 
 /// The same under something that is `cover` tall in this frame, such as a composer that grows. The end of
 /// the conversation stays clear of it. `bottom` is what it covers at rest. Answers how much is above the window.
-pub fn State.draw_under(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32, cover: f32) -> f32 { s.draw_with(p, mut v, w, h, cover, .None) }
+pub fn State.draw_under(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32, cover: f32) -> f32 {
+    s.draw_with(p, mut v, w, h, cover, .None)
+}
 
 /// The same with `paint` for the images in its strips. It gets an image's id, and the size of the open
 /// container it has to fill.
-pub fn State.draw_with(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32, cover: f32, paint: Option<fn(mut ui.View<Msg>, str, f32, f32) -> ()>) -> f32 {
+pub fn State.draw_with(
+    s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32, cover: f32,
+    paint: Option<fn(mut ui.View<Msg>, str, f32, f32) -> ()>,
+) -> f32 {
     let plan = Plan.make(mut v, s, w, h, cover)
-    let chosen: Option<(Pos, Pos)> = live_selection(plan, mut v, s, h)
+    let selection = live_selection(plan, mut v, s, h)
     let g = Ground {
-        p, selection: chosen, now: v.now_ns, full: v.springs.pref is .Full
-        select: p.selected_text(s.focused), paint, tips: s.tips.clone()
+        s, plan, p, now: v.now_ns, full: v.springs.pref is .Full, selection, select: p.selected_text(s.focused), paint
     }
-    let first = plan.rows.len()
-    v.stack("transcript", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { clip_children: true, opacity: s.arrival(mut v) }) }) { mut v =>
-        if first > 0 { draw_rows(mut v, g, s, plan) }
+    let style = v.style(ui.Style { clip_children: true, opacity: s.arrival(mut v) })
+    v.stack("transcript", ui.Box { w: .Fixed(w), h: .Fixed(h), style }) { mut v =>
+        if !plan.rows.is_empty() { draw_rows(mut v, g) }
         if s.top > 0.0 { kit.scroll.over(mut v, "top edge", s.top, plan.up, p) }
-        draw_thumb(mut v, g, s, plan)
-        draw_jump(mut v, g, s, plan)
-        draw_flights(mut v, g, s, plan)
+        draw_thumb(mut v, g)
+        draw_jump(mut v, g)
+        draw_flights(mut v, g)
     }
-    let hit: Option<Hit> = match v.input_request { .Some(r) => plan.hit(mut v, s, r.event.x, r.event.y), .None => .None }
-    let place = plan.place()
     let thumb = plan.thumb(s, v.now_ns, v.scrollers_take_room)
+    let (hit, place) = (plan.asked(mut v, s), plan.place())
     v.on_input { move e => reply(s, e, hit, place, thumb) }
     // Rows that fold or a long line that unwraps can bring the end back, and then the page follows it again.
-    if s.at is .Row { .. } && plan.rest_down < 0.5 && s.pressed is .None && s.grab is .None && !plan.is_busy() { v.tell(.AtEnd) }
-    match s.hover { .Link { .. } => v.pointer(.Pointer), .Text => v.pointer(.Text), .Nothing => if s.drag is .Some(_) { v.pointer(.Text) } }
-    if s.speaking != 0 {
-        let heard = false
-        for shown in plan.rows { if s.rows[shown.row].id == s.speaking { heard = true } }
-        if !heard { v.tell(.Unheard) }
-    }
+    let free = s.pressed is .None && s.grab is .None && !plan.is_busy()
+    if s.at is .Row { .. } && plan.rest_down < 0.5 && free { v.tell(.AtEnd) }
+    s.show_pointer(mut v)
+    if s.speaking != 0 && !plan.rows.any({ shown => s.rows[shown.row].id == s.speaking }) { v.tell(.Unheard) }
     let above = plan.up
     plan.finish(mut v)
     above
+}
+
+/// What is under the pointer, when an input asks.
+fn Plan.asked(plan: Plan, mut v: ui.View<Msg>, s: State) -> Option<Hit> {
+    match v.input_request { .Some(r) => plan.hit(mut v, s, r.event.x, r.event.y), .None => .None }
+}
+fn State.show_pointer(s: State, mut v: ui.View<Msg>) {
+    match s.hover {
+        .Link { .. } => v.pointer(.Pointer)
+        .Text => v.pointer(.Text)
+        .Nothing => if s.drag is .Some(_) { v.pointer(.Text) }
+    }
 }
 
 /// How far a conversation that just came up has faded in.
@@ -54,11 +68,8 @@ fn arrived(mut v: ui.View<Msg>, came: u64) -> f32 {
 }
 
 /// Draws the tooltip that is due. Call it at the end of the window's root, where nothing cuts it off.
-pub fn State.draw_tips(s: State, p: kit.Palette, mut v: ui.View<Msg>) { kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) } }
-
-/// Gives the control `key` of the open container a tooltip.
-fn tip(mut v: ui.View<Msg>, g: Ground, key: str, words: str) {
-    if words != "" { let id = v.scope_id().child(key); kit.tip_for(mut v, id, g.tips, words) { move m => .Tip(move m) } }
+pub fn State.draw_tips(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) }
 }
 
 /// While a drag goes on, its end is wherever the pointer is now, also when the page moves under it.
@@ -66,58 +77,70 @@ fn live_selection(plan: Plan, mut v: ui.View<Msg>, s: State, h: f32) -> Option<(
     let .Some(chosen) = s.selection else { return .None }
     let now = chosen
     if s.drag is .Some((x, y)) && s.moved {
-        if plan.hit(mut v, s, x, std.num.clamp(y, 0.0, h)) is .Some(hit) { now = Selection { head: s.head_for(chosen, hit.pos), ..chosen } }
+        if plan.hit(mut v, s, x, std.num.clamp(y, 0.0, h)) is .Some(hit) {
+            now = Selection { head: s.head_for(chosen, hit.pos), ..chosen }
+        }
     }
     if now.is_empty() { .None } else { .Some(now.ends()) }
 }
 
-/// Opens an unseen container at a place in the open stack.
-fn open_at(mut v: ui.View<Msg>, key: str, x: f32, y: f32) -> ui.Group {
-    v.open_stack(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y } })
-}
-
-fn draw_rows(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan) {
-    let n = plan.rows.len()
-    let first = plan.rows[0].row
-    v.list("rows", ui.Box { w: .Fill, h: .Fill }, ui.ListAt { first, end: first + n, anchor: first, top: plan.rows[0].y, sticky: .None, count: s.rows.len() }) { mut v =>
-        for shown in plan.rows { draw_row(mut v, g, s, plan, shown) }
+priv fn draw_rows(mut v: ui.View<Msg>, g: Ground) {
+    let rows = g.plan.rows.view_of()
+    let first = rows[0].row
+    let shown = ui.ListAt {
+        first, end: first + rows.len, anchor: first, top: rows[0].y, sticky: .None, count: g.s.rows.len()
     }
+    v.list("rows", ui.Box { w: .Fill, h: .Fill }, shown) { mut v => for shown in rows { draw_row(mut v, g, shown) } }
 }
 
-fn draw_row(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, shown: Shown) {
-    let row = s.rows[shown.row]
-    let doc = shown.doc(s)
-    let x = plan.f.x
+fn draw_row(mut v: ui.View<Msg>, g: Ground, shown: Shown) {
+    let row: view Row = g.s.rows[shown.row]
+    let alpha = shown.alpha * arrived(mut v, row.came)
+    let style = if shown.cut || alpha < 1.0 {
+        v.style(ui.Style { opacity: alpha, clip_children: shown.cut })
+    } else {
+        ui.StyleId.none()
+    }
     // What of the row is in the window, from its own top.
     let low = 0.0 - shown.y
-    let high = low + plan.f.h
-    let alpha = shown.alpha * arrived(mut v, row.came)
-    let style = if shown.cut || alpha < 1.0 { v.style(ui.Style { opacity: alpha, clip_children: shown.cut }) } else { ui.StyleId.none() }
+    let r = RowArt { row, shown, doc: shown.doc(g.s), x: g.plan.f.x, y: shown.gap, low, high: low + g.plan.f.h }
     let group = v.open_stack("row${row.id}", ui.Box { w: .Fill, h: .Fixed(shown.h), style })
-    v.describe(if row.shape is .Actions { 0 } else { ui.READ_ONLY }, spoken(row, doc))
-    let y = shown.gap
+    v.describe(if row.shape is .Actions { 0 } else { ui.READ_ONLY }, spoken(row, r.doc))
     // Its flight draws it until it lands.
-    if s.in_flight(row.id, g.full) { v.end(move group); return }
-    if row.shape is .Prompt {
-        let b = shown.bubble
-        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + b.x, y, b.w, b.h), fill: g.p.ink(FILL), radius: std.f32.min(22.0, b.h / 2.0) })
-    }
-    if !(row.shape is .Work) {
-        for m in shown.marks { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + m.x, y + m.y, m.w, m.h), fill: if m.faint { ui.Color.over_srgb(g.p.content, ui.Color.from_rgb(0x808080, 1.0), 0.12) } else { g.p.tone(SEPARATOR) } }) }
-        for panel in shown.panels { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y + panel.y, plan.f.column, panel.h), fill: g.p.ink(FILL), radius: 20.0 }) }
-        draw_margins(mut v, g, doc, shown, x, y)
-        for b in shown.bodies { if !b.clip { paint_body(mut v, g, s, row, shown.row, doc, b, x + b.x, y + b.y, low, high) } }
-        for panel in shown.panels { if panel.h > 0.0 && y + panel.y < high && y + panel.y + panel.h > low { draw_panel(mut v, g, s, plan, shown, doc, panel, x, y, low, high) } }
-        for i in 0..shown.bodies.len() { if !shown.bodies[i].clip { draw_links(mut v, g, shown.row, doc, i, shown.bodies[i], x + shown.bodies[i].x, y + shown.bodies[i].y, low, high) } }
-    }
-    match row.shape {
-        .Work => draw_lines(mut v, g, s, plan, shown, doc, 0, shown.spots.len(), 0, x, y, low, high)
-        .Actions => draw_actions(mut v, g, s, shown.row, x, y)
-        .Status => draw_status(mut v, g, s, row, x, y)
-        .Card => if row.card is .Some(card) { draw_card(mut v, g, s, plan, card, x, y, plan.f.column, shown.h - shown.gap) }
-        _ => {}
+    if !g.s.in_flight(row.id, g.full) {
+        match row.shape {
+            .Prompt | .Reply | .Note | .Code => draw_text(mut v, g, r)
+            .Work => draw_lines(mut v, g, r, 0, shown.spots.len())
+            .Actions => draw_actions(mut v, g, r)
+            .Status => draw_status(mut v, g, r)
+            .Card => if row.card is .Some(card) { draw_card(mut v, g, r, card) }
+        }
     }
     v.end(move group)
+}
+
+/// A message or a file: what lies under its words, the words, its panels, and its links.
+priv fn draw_text(mut v: ui.View<Msg>, g: Ground, r: RowArt) {
+    let shown = r.shown
+    if r.row.shape is .Prompt {
+        let b = shown.bubble
+        fill(mut v, ui.Rect.new(r.x + b.x, r.y, b.w, b.h), g.p.ink(FILL), std.f32.min(kit.RADIUS_BUBBLE, b.h / 2.0))
+    }
+    let faint = ui.Color.over_srgb(g.p.content, ui.Color.from_rgb(0x808080, 1.0), 0.12)
+    for m in shown.marks {
+        let color = if m.faint { faint } else { g.p.tone(SEPARATOR) }
+        fill(mut v, ui.Rect.new(r.x + m.x, r.y + m.y, m.w, m.h), color)
+    }
+    for panel in shown.panels {
+        fill(mut v, ui.Rect.new(r.x, r.y + panel.y, g.plan.f.column, panel.h), g.p.ink(FILL), 20.0)
+    }
+    draw_margins(mut v, g, r)
+    for b in shown.bodies { if !b.clip { paint_body(mut v, g, r, b, r.x + b.x, r.y + b.y) } }
+    for panel in shown.panels { if panel.h > 0.0 && r.sees(r.y + panel.y, panel.h) { draw_panel(mut v, g, r, panel) } }
+    for i in 0..shown.bodies.len() {
+        let b: view Body = shown.bodies[i]
+        if !b.clip { draw_links(mut v, g, r, i, r.x + b.x, r.y + b.y) }
+    }
 }
 
 /// What a screen reader says for the row. The lines of work and their text have elements of their own.
@@ -131,87 +154,20 @@ priv fn spoken(row: Row, doc: Doc) -> view str {
 /// A very long text is cut for the screen reader.
 fn shorter(value: str) -> view str { value[0..value.floor_char_boundary(std.num.min(value.len(), 4000))] }
 
-/// Links in a body as elements of their own, so that the keyboard and a screen reader can follow them.
-/// One that wraps has its element on its first line, and the pointer finds the rest of it.
-fn draw_links(mut v: ui.View<Msg>, g: Ground, row: u64, doc: Doc, index: u64, b: Body, x: f32, y: f32, low: f32, high: f32) {
-    let piece = doc.pieces[b.piece]
-    let seen: u32 = std.u32.MAX
-    for l in 0..b.lines {
-        let line = b.text.lines[l]
-        let top = y + b.line_top(l)
-        let r = line.first.to_u64()
-        while r < line.last.to_u64() {
-            let first = b.text.runs[r]
-            let end = first.x + first.w
-            r += 1
-            let .Some(link) = link_of(piece.spans[first.span.to_u64()].mark) else { continue }
-            while r < line.last.to_u64() && link_of(piece.spans[b.text.runs[r].span.to_u64()].mark) == .Some(link) { end = b.text.runs[r].x + b.text.runs[r].w; r += 1 }
-            if link == seen { continue }
-            seen = link
-            if top + b.line_tall(l) < low || top > high { continue }
-            let at = open_at(mut v, "link$index-$link", x + b.inset(l) + first.x, top)
-            if doc.links[link.to_u64()].starts_with("asset:") {
-                draw_photo(mut v, -0.4, b.base(l) - b.line_top(l) - 11.0, g.p)
-            }
-            let me = v.scope_id().child("button")
-            unseen_button(mut v, link_words(doc, piece, link), end - first.x, b.line_tall(l), .Follow { row, link, me })
-            v.describe_role(.Link)
-            v.describe_name(link_words(doc, piece, link))
-            tip(mut v, g, "button", doc.links[link.to_u64()])
-            v.end(move at)
-        }
-    }
-}
-/// The words of a link, without the text around them.
-fn link_words(doc: Doc, piece: Piece, link: u32) -> view str {
-    let from: u32 = 0
-    let start: u32 = std.u32.MAX
-    let end: u32 = 0
-    for span in piece.spans {
-        if link_of(span.mark) == .Some(link) { if start > from { start = from }; end = span.end }
-        from = span.end
-    }
-    if start >= end { return "" }
-    let from_byte = (piece.start + start).to_u64()
-    let to_byte = (piece.start + end).to_u64()
-    if doc.text[from_byte..to_byte].starts_with(ICON_ROOM) { from_byte += ICON_ROOM.len() }
-    doc.text[from_byte..to_byte]
-}
-
 /// Bullets, numbers and quote bars.
-priv fn draw_margins(mut v: ui.View<Msg>, g: Ground, doc: Doc, shown: Shown, x: f32, y: f32) {
-    for b in shown.bodies {
-        let block = doc.blocks[b.block]
-        let color = if block.quote > 0 { Ink.Secondary.color(g.p) } else { Ink.Label.color(g.p) }
-        if !block.marker.is_empty() { put_text(mut v, block.marker, x + block.marker_x, y + b.y + b.base(0), 28.0, plain_font(), color) }
-        let above: u64 = if b.block > 0 { doc.blocks[b.block - 1].quote } else { 0 }
+priv fn draw_margins(mut v: ui.View<Msg>, g: Ground, r: RowArt) {
+    for b in r.shown.bodies {
+        let block: view Block = r.doc.blocks[b.block]
+        let ink = if block.quote > 0 { Ink.Secondary } else { Ink.Label }
+        if !block.marker.is_empty() {
+            put_text(mut v, block.marker, r.x + block.marker_x, r.y + b.y + b.base(0), 28.0, plain_font(), ink.color(g.p))
+        }
+        let above: u64 = if b.block > 0 { r.doc.blocks[b.block - 1].quote } else { 0 }
         for q in 0..block.quote {
+            // The bar of a quote that goes on closes the gap to the block above.
             let up = if q < above { block.before } else { 0.0 }
-            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + q.to_f32() * 14.0, y + b.y - up, 2.0, b.height() + up), fill: g.p.tone(SEPARATOR) })
+            let bar = ui.Rect.new(r.x + q.to_f32() * 14.0, r.y + b.y - up, 2.0, b.height() + up)
+            fill(mut v, bar, g.p.tone(SEPARATOR))
         }
     }
-}
-
-/// A symbol for the eye only, as an image view `side` wide draws it: at its size, or smaller to fit.
-fn symbol_at(mut v: ui.View<Msg>, key: str, symbol: str, x: f32, y: f32, side: f32, size: f32, ink: ui.Color) {
-    // The engine leaves a margin around a symbol that would fill its box.
-    // AppKit sets this one smaller than its box.
-    let box = side / 0.92 * if symbol == "magnifyingglass" { 0.9 } else { 1.0 }
-    let at = open_at(mut v, key, x + (side - box) / 2.0, y + (side - box) / 2.0)
-    v.system_symbol_styled("image", symbol, box, size, 0, .StyleInk, v.style(ui.Style { color: .Some(ink) }))
-    v.decorative()
-    v.end(move at)
-}
-
-/// Names the open container for a screen reader, with words nobody sees.
-fn name_it(mut v: ui.View<Msg>, label: str) {
-    v.text_box("name", label, .Fill, .Fill, v.style(ui.Style { color: .Some(ui.Color.clear()) }))
-}
-/// A button over something that is already drawn.
-fn unseen_button(mut v: ui.View<Msg>, label: str, w: f32, h: f32, move msg: Msg) {
-    let me = v.scope_id().child("button")
-    let area = v.open_stack("button", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { radius: 4.0, clip_children: true, focus_for: me }) })
-    name_it(mut v, label)
-    v.end(move area)
-    v.on_click(move msg)
 }

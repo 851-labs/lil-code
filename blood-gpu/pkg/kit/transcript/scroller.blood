@@ -30,28 +30,40 @@ fn Plan.thumb(plan: Plan, s: State, now: u64, always: bool) -> Option<Thumb> {
         alpha: if always { 1.0 } else { bar.alpha(now) }, wide: (w - ui.engine.BAR_THIN) / (ui.engine.BAR_WIDE - ui.engine.BAR_THIN)
     })
 }
-fn draw_thumb(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan) {
-    let .Some(t) = plan.thumb(s, g.now, v.scrollers_take_room) else { return }
+fn draw_thumb(mut v: ui.View<Msg>, g: Ground) {
+    let always = v.scrollers_take_room
+    let .Some(t) = g.plan.thumb(g.s, g.now, always) else { return }
     // It waits, fades and widens by itself. Under the pointer it rests.
-    if !v.scrollers_take_room && s.bar is .Some(b) && (b.leave_ns != 0 || b.busy(g.now)) { v.keep_moving() }
+    if !always && g.s.bar is .Some(b) && (b.leave_ns != 0 || b.busy(g.now)) { v.keep_moving() }
     // A group of its own: a container paints before its children, and the rows are already in.
-    let over = open_at(mut v, "scroller", 0.0, 0.0)
+    let over = v.open_stack("scroller", ui.Box { w: .Fill, h: .Fill })
     v.decorative()
-    let _ = v.paint_rect(ui.PaintRect { at: t.track, fill: kit.scroll.track_ink(g.p).scale_alpha(t.alpha * t.wide), radius: t.track.w / 2.0 })
-    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(t.track.x, t.y, t.track.w, t.h), fill: kit.scroll.knob_ink(g.p).scale_alpha(t.alpha), radius: t.track.w / 2.0 })
+    let round = t.track.w / 2.0
+    fill(mut v, t.track, kit.scroll.track_ink(g.p).scale_alpha(t.alpha * t.wide), round)
+    let knob = ui.Rect.new(t.track.x, t.y, t.track.w, t.h)
+    fill(mut v, knob, kit.scroll.knob_ink(g.p).scale_alpha(t.alpha), round)
     v.end(move over)
 }
-/// The scroller under code or images that move sideways. It shows while they move, `view` wide with `most`
-/// more to see, over the lower edge of an area `h` tall.
-fn draw_side_thumb(mut v: ui.View<Msg>, g: Ground, s: State, code: u64, view: f32, h: f32, most: f32, at: f32) {
-    let always = v.scrollers_take_room
-    let alpha: f32 = if always { 1.0 } else if s.side_bar is .Some((moved, bar)) && moved == code && !bar.gone(g.now) { v.keep_moving(); bar.alpha(g.now) } else { 0.0 }
-    if most <= 0.0 || alpha <= 0.0 { return }
-    let zone = ui.Rect.new(0.0, h - ui.engine.BAR_ZONE, view, ui.engine.BAR_ZONE)
+
+/// The scroller under code or images that move sideways: `view` of them shows, `most` more is out of sight,
+/// and they are `at` along. It shows while they move.
+@derive(Copy) struct SideThumb { of: u64, view: f32, most: f32, at: f32 }
+/// Draws it over the lower edge of an area `h` tall.
+fn SideThumb.draw(t: SideThumb, mut v: ui.View<Msg>, g: Ground, h: f32) {
+    let alpha: f32 = 0.0
+    if v.scrollers_take_room {
+        alpha = 1.0
+    } else if g.s.side_bar is .Some((moved, bar)) && moved == t.of && !bar.gone(g.now) {
+        v.keep_moving()
+        alpha = bar.alpha(g.now)
+    }
+    if t.most <= 0.0 || alpha <= 0.0 { return }
+    let zone = ui.Rect.new(0.0, h - ui.engine.BAR_ZONE, t.view, ui.engine.BAR_ZONE)
     let track = ui.engine.bar_track(zone, .X, ui.engine.BAR_THIN)
-    let (from, long) = ui.engine.knob(track.w, view, view + most, at, ui.engine.BAR_MIN)
-    let over = open_at(mut v, "side scroller", 0.0, 0.0)
+    let (from, long) = ui.engine.knob(track.w, t.view, t.view + t.most, t.at, ui.engine.BAR_MIN)
+    let over = v.open_stack("side scroller", ui.Box { w: .Fill, h: .Fill })
     v.decorative()
-    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(track.x + from, track.y, long, track.h), fill: kit.scroll.knob_ink(g.p).scale_alpha(alpha), radius: track.h / 2.0 })
+    let knob = ui.Rect.new(track.x + from, track.y, long, track.h)
+    fill(mut v, knob, kit.scroll.knob_ink(g.p).scale_alpha(alpha), track.h / 2.0)
     v.end(move over)
 }

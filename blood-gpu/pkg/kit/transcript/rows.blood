@@ -20,7 +20,8 @@ pub struct Step {
     pub id: u64 = 0
     pub title: str = ""
     pub symbol: str = ""
-    /// The file a "Read" row links to.
+    /// The file it read. Its line then says "Read" and the name of the file, which is a link. Give it a
+    /// `title` that says the same, for a screen reader.
     pub file: str = ""
     pub detail: str = ""
     pub note: str = ""

@@ -18,48 +18,40 @@ priv fn shorter_between(doc: Doc, first: u64, last: u64) -> view str {
 }
 
 /// Draws spots `from..to` of a row of work. Every section is a clipped group that opens downward.
-fn draw_lines(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, shown: Shown, doc: Doc, from: u64, to: u64, base: u64, x: f32, y: f32, low: f32, high: f32) {
-    let row = s.rows[shown.row]
-    // A group shows its own marks only when they come before the groups inside it.
+fn draw_lines(mut v: ui.View<Msg>, g: Ground, r: RowArt, from: u64, to: u64) {
+    // Paint comes before children, so a group shows its own marks and text ahead of the groups inside it.
     let i = from
     while i < to {
-        let spot = shown.spots[i]
-        let line = row.lines[spot.line]
-        let top = y + spot.y
+        let spot = r.shown.spots[i]
+        let line: view Line = r.row.lines[spot.line]
+        let top = r.y + spot.y
         if line.is_text() {
-            for k in spot.first..spot.last {
-                let b = shown.bodies[k]
-                let first = shown.bodies[spot.first]
-                let inset: f32 = if line.leads { 4.0 } else if doc.blocks[b.block].kind is .Detail { 3.0 } else { 0.0 }
-                if inset > 0.0 && !line.leads { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + 8.0, top, 1.0, spot.h), fill: g.p.tone(SEPARATOR) }) }
-                paint_body(mut v, g, s, row, shown.row, doc, b, x + b.x, top + inset + b.y - first.y, low, high)
-            }
-            if spot.last > spot.first && spot.h > 0.0 {
-                let b = shown.bodies[spot.first]
-                let last = doc.blocks[line.last - 1].last
-                let at = open_at(mut v, "said${spot.line}", x + b.x, top)
-                let text = v.open_stack("text", ui.Box { w: .Fixed(b.w), h: .Fixed(spot.h) })
-                v.describe(ui.READ_ONLY, shorter_between(doc, doc.blocks[line.first].first, last))
-                v.end(move text)
-                v.end(move at)
-                for k in spot.first..spot.last { let b = shown.bodies[k]; if !b.clip { draw_links(mut v, g, shown.row, doc, k, b, x + b.x, top + b.y - shown.bodies[spot.first].y, low, high) } }
-            }
-        } else if line.is_strip() { draw_strip(mut v, g, s, plan, shown.row, spot.line, x, top) } else if line.child { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + 8.0, top, 1.0, spot.h), fill: g.p.tone(SEPARATOR) }) }
-        i = after_section(shown, row, i, to)
+            draw_said(mut v, g, r, line, spot, top)
+        } else if line.is_strip() {
+            draw_strip(mut v, g, r, spot.line, top)
+        } else if line.child {
+            draw_side_rule(mut v, g, r.x, top, spot.h)
+        }
+        i = after_section(r.shown, r.row, i, to)
     }
     i = from
     while i < to {
-        let spot = shown.spots[i]
-        let line = row.lines[spot.line]
-        let top = y + spot.y
-        let next = after_section(shown, row, i, to)
-        if !line.is_text() && !line.is_strip() { draw_head(mut v, g, plan, shown.row, line, spot, x, top) }
+        let spot = r.shown.spots[i]
+        let line: view Line = r.row.lines[spot.line]
+        let top = r.y + spot.y
+        let next = after_section(r.shown, r.row, i, to)
+        if line.leads && !line.is_text() && !line.is_strip() {
+            draw_leading(mut v, g, r, line, spot, top)
+        } else if !line.is_text() && !line.is_strip() {
+            draw_head(mut v, g, r, line, spot, top)
+        }
         if spot.open > 0.002 {
-            let at = open_at(mut v, "at${spot.line}", 0.0, top + spot.h)
-            let style = v.style(ui.Style { clip_children: true, opacity: std.num.clamp(spot.open * 1.3 - 0.3, 0.0, 1.0) })
-            let section = v.open_stack("section", ui.Box { w: .Fill, h: .Fixed(spot.inside), style })
             let down = top + spot.h
-            draw_lines(mut v, g, s, plan, shown, doc, i + 1, next, i + 1, x, 0.0, low - down, std.f32.min(high - down, spot.inside))
+            let at = kit.open_at(mut v, "at${spot.line}", 0.0, down)
+            let opacity = std.num.clamp(spot.open * 1.3 - 0.3, 0.0, 1.0)
+            let style = v.style(ui.Style { clip_children: true, opacity })
+            let section = v.open_stack("section", ui.Box { w: .Fill, h: .Fixed(spot.inside), style })
+            draw_lines(mut v, g, r.inside(r.x, down, spot.inside), i + 1, next)
             v.end(move section)
             v.end(move at)
         }
@@ -67,72 +59,164 @@ fn draw_lines(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, shown: Shown
     }
 }
 
+/// The rule beside what belongs to a group.
+fn draw_side_rule(mut v: ui.View<Msg>, g: Ground, x: f32, y: f32, h: f32) {
+    fill(mut v, ui.Rect.new(x + 8.0, y, 1.0, h), g.p.tone(SEPARATOR))
+}
+
+/// What a step printed, or what the agent wrote on the way.
+priv fn draw_said(mut v: ui.View<Msg>, g: Ground, r: RowArt, line: Line, spot: Spot, top: f32) {
+    if spot.last <= spot.first { return }
+    let first: view Body = r.shown.bodies[spot.first]
+    for k in spot.first..spot.last {
+        let b: view Body = r.shown.bodies[k]
+        let printed = r.doc.blocks[b.block].kind is .Detail
+        let inset: f32 = if line.leads { 4.0 } else if printed { 3.0 } else { 0.0 }
+        if printed && !line.leads { draw_side_rule(mut v, g, r.x, top, spot.h) }
+        paint_body(mut v, g, r, b, r.x + b.x, top + inset + b.y - first.y)
+    }
+    if spot.h <= 0.0 { return }
+    let at = kit.open_at(mut v, "said${spot.line}", r.x + first.x, top)
+    let text = v.open_stack("text", ui.Box { w: .Fixed(first.w), h: .Fixed(spot.h) })
+    let (from, to) = (r.doc.blocks[line.first].first, r.doc.blocks[line.last - 1].last)
+    v.describe(ui.READ_ONLY, shorter_between(r.doc, from, to))
+    v.end(move text)
+    v.end(move at)
+    for k in spot.first..spot.last {
+        let b: view Body = r.shown.bodies[k]
+        if !b.clip { draw_links(mut v, g, r, k, r.x + b.x, top + b.y - first.y) }
+    }
+}
+
 /// A line of work: its symbol, what happened, and an arrow when there is more.
-priv fn draw_head(mut v: ui.View<Msg>, g: Ground, plan: Plan, row: u64, line: Line, spot: Spot, x: f32, y: f32) {
-    if line.leads { draw_leading(mut v, g, plan, row, line, spot, x, y); return }
-    let left = x + if line.child { 24.0 } else { 0.0 }
-    let w = plan.f.column - (left - x)
+priv fn draw_head(mut v: ui.View<Msg>, g: Ground, r: RowArt, line: Line, spot: Spot, y: f32) {
+    let inset: f32 = if line.child { 24.0 } else { 0.0 }
+    let w = g.plan.f.column - inset
     let has = line.end > spot.line + 1
-    let text_x: f32 = if line.symbol.is_empty() { 0.0 } else { 24.0 }
-    let font = plain_font()
     let ink = Ink.Secondary.color(g.p)
-    let base = row_baseline(spot.h)
-    let link = !line.file.is_empty() && line.title == "Read ${file_name(line.file)}"
-    let at = open_at(mut v, "line${spot.line}", left, y)
-    let me = v.scope_id().child("head")
-    let lit = has && v.is_focused(me)
+    let at = kit.open_at(mut v, "line${spot.line}", r.x + inset, y)
+    let lit = has && v.is_focused(v.scope_id().child("head"))
     // All of the row is the button, also beside its words.
     let head = v.open_stack("head", ui.Box { w: .Fixed(w), h: .Fixed(spot.h) })
-    let start = text_x + v.measure_text("Read ", font)
-    let end = text_x
-    if link {
-        let room = w - start - 21.0
-        let name = shorten_middle(mut v, file_name(line.file), font, room)
-        let wide = v.measure_text(name, font)
-        put_text(mut v, "Read", text_x, base, start - text_x, font, ink)
-        // The name is a button of its own in AppKit, and sits half a point lower. A quiet dashed line is under it.
-        put_text(mut v, name, start, base + 0.5, wide, font, ink)
-        let dot = start
-        while dot < start + wide { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(dot, base + 2.0, std.f32.min(3.0, start + wide - dot), 1.0), fill: g.p.tone(0.25) }); dot += 6.0 }
-        end = start + wide + 3.0
+    let x: f32 = if line.symbol.is_empty() { 0.0 } else { 24.0 }
+    let base = row_baseline(spot.h)
+    let words = if line.file.is_empty() {
+        put_title(mut v, line.title, x, base, w - x - 4.0 - if has { 18.0 } else { 0.0 }, ink)
     } else {
-        let room = w - text_x - 4.0 - if has { 18.0 } else { 0.0 }
-        let title = shortened(mut v, line.title, font, room)
-        let wide = v.measure_text(title, font)
-        put_text(mut v, title, text_x, base, wide, font, ink)
-        end = text_x + std.f32.ceil(wide)
+        put_file(mut v, g, line.file, x, base, w)
     }
-    if !line.symbol.is_empty() { symbol_at(mut v, "icon", line.symbol, -1.0, spot.h / 2.0 - 8.0, 16.0, kit.BODY, ink) }
+    if !line.symbol.is_empty() {
+        // One point to the left, where the image view of the Mac client starts.
+        Glyph { symbol: line.symbol, ink }.draw(mut v, "icon", -1.0, spot.h / 2.0 - 8.0)
+    }
     if has {
-        draw_chevron(mut v, g, spot.open, lit || line.symbol.is_empty(), false, std.f32.min(w - 13.0, end + 7.5), spot.h / 2.0 - 6.0)
+        let look: Chevron = if lit || line.symbol.is_empty() { .Behind } else { .Quiet }
+        look.draw(mut v, spot.open, ink, std.f32.min(w - 13.0, words.1 + 7.5), spot.h / 2.0 - 6.0)
         name_it(mut v, line.title)
     }
     v.end(move head)
-    v.describe(if has && line.open { ui.EXPANDED } else { 0 }, if has { "" } else { line.title[0..] })
-    if has { v.on_click(.Toggle { row, line: spot.line, from: plan.anchor() }) }
+    opens(mut v, g, r, line, spot)
     if has { tip(mut v, g, "head", line.title) }
-    if link && end > start {
+    if !line.file.is_empty() && words.1 > words.0 {
         // The name opens the file. The rest of the line folds.
-        let over = open_at(mut v, "file", start, 0.0)
-        let file = v.scope_id().child("button")
-        unseen_button(mut v, "Open ${file_name(line.file)}", end - start, spot.h, .File { row, line: spot.line, me: file })
+        let over = kit.open_at(mut v, "file", words.0, 0.0)
+        let me = v.scope_id().child("button")
+        let msg = Msg.File { row: r.shown.row, line: spot.line, me }
+        unseen_button(mut v, "Open ${file_name(line.file)}", words.1 - words.0, spot.h, move msg)
         v.describe_role(.Link)
         tip(mut v, g, "button", line.file)
         v.end(move over)
     }
     v.end(move at)
 }
-/// The arrow turns as its section opens. With a symbol in front it waits for the pointer.
-priv fn draw_chevron(mut v: ui.View<Msg>, g: Ground, open: f32, always: bool, leads: bool, x: f32, y: f32) {
-    let rest: f32 = if always { 1.0 } else { std.num.clamp(open * 3.0, 0.0, 1.0) }
-    let at = open_at(mut v, "chevron", x, y)
-    let style = v.style(ui.Style { opacity: rest, hover_opacity: .Some(1.0), inherit_hover: true })
+/// Draws the title of a line, and answers where it starts and ends.
+priv fn put_title(mut v: ui.View<Msg>, title: str, x: f32, base: f32, room: f32, ink: ui.Color) -> (f32, f32) {
+    let font = plain_font()
+    let short = cut_end(mut v, title, font, room)
+    let words = or_whole(short, title)
+    let wide = v.measure_text(words, font)
+    put_text(mut v, words, x, base, wide, font, ink)
+    (x, x + std.f32.ceil(wide))
+}
+/// The same for "Read" and the name of the file, with a quiet dashed line under the name.
+priv fn put_file(mut v: ui.View<Msg>, g: Ground, file: str, x: f32, base: f32, w: f32) -> (f32, f32) {
+    let font = plain_font()
     let ink = Ink.Secondary.color(g.p)
+    let start = x + v.measure_text(READ, font)
+    let short = cut_middle(mut v, file_name(file), font, w - start - 21.0)
+    let name = or_whole(short, file_name(file))
+    let end = start + v.measure_text(name, font)
+    put_text(mut v, READ, x, base, start - x, font, ink)
+    // The name is a button of its own in AppKit, and sits half a point lower.
+    put_text(mut v, name, start, base + 0.5, end - start, font, ink)
+    let dot = start
+    while dot < end {
+        fill(mut v, ui.Rect.new(dot, base + 2.0, std.f32.min(3.0, end - dot), 1.0), g.p.tone(0.25))
+        dot += 6.0
+    }
+    (start, end + 3.0)
+}
+/// What stands in front of the name of a file that was read.
+const READ: str = "Read "
+/// The last part of a path.
+fn file_name(path: str) -> view str {
+    let b: [u8] = path
+    let from = b.len
+    while from > 0 && b[from - 1] != '/' { from -= 1 }
+    path[from..]
+}
+
+/// Makes the head just drawn a button, if the line has something to open.
+priv fn opens(mut v: ui.View<Msg>, g: Ground, r: RowArt, line: Line, spot: Spot) {
+    if line.end <= spot.line + 1 {
+        v.describe(0, line.title)
+        return
+    }
+    v.describe(if line.open { ui.EXPANDED } else { 0 }, "")
+    v.on_click(.Toggle { row: r.shown.row, line: spot.line, from: g.plan.anchor() })
+}
+
+/// A line of activity: its arrow in front of a title, in the color of a button without a border.
+priv fn draw_leading(mut v: ui.View<Msg>, g: Ground, r: RowArt, line: Line, spot: Spot, y: f32) {
+    let font = plain_font()
+    // A closed arrow is narrower.
+    let x = 12.25 + 4.25 * std.num.clamp(spot.open, 0.0, 1.0)
+    let short = cut_end(mut v, line.title, font, g.plan.f.column - 20.0)
+    let title = or_whole(short, line.title)
+    let wide = v.measure_text(title, font)
+    let at = kit.open_at(mut v, "line${spot.line}", r.x, y)
+    let style = v.style(ui.Style { radius: 5.0, focus_for: v.scope_id().child("head") })
+    let head = v.open_stack("head", ui.Box { w: .Fixed(wide + 22.0), h: .Fixed(spot.h), style })
+    let ink = g.p.tone(if g.p.dark { 0.8 } else { 0.75 })
+    put_text(mut v, title, x, row_baseline(spot.h) + 0.5, wide, font, ink)
+    let has = line.end > spot.line + 1
+    if has {
+        Chevron.Front.draw(mut v, spot.open, Ink.Secondary.color(g.p), spot.open, spot.h / 2.0 - 6.0)
+        name_it(mut v, "${if line.open { "Collapse" } else { "Expand" }} ${line.title}")
+    }
+    v.end(move head)
+    opens(mut v, g, r, line, spot)
+    if has { tip(mut v, g, "head", if line.open { "Hide activity details" } else { "Show activity details" }) }
+    v.end(move at)
+}
+
+/// The arrow of a line. In front of a title it is larger. Behind one, a `Quiet` arrow waits for the pointer
+/// while its section is closed.
+@derive(Copy, Eq) priv enum Chevron { Front, Behind, Quiet }
+/// It turns as its section opens.
+priv fn Chevron.draw(look: Chevron, mut v: ui.View<Msg>, open: f32, ink: ui.Color, x: f32, y: f32) {
+    let opacity: f32 = if look is .Quiet { std.num.clamp(open * 3.0, 0.0, 1.0) } else { 1.0 }
+    let at = kit.open_at(mut v, "chevron", x, y)
+    let style = v.style(ui.Style { opacity, hover_opacity: .Some(1.0), inherit_hover: true })
     v.canvas_static_styled("arrow", ui.Size { w: 12.0, h: 12.0 }, style) { mut c =>
         let middle = ui.canvas.Pt.new(6.0, 6.0)
         let turn = open * ui.motion.TAU / 4.0
-        // The arrow in front of a title is larger, and sits lower the further it is open.
-        let (reach, half, tip_x, down, width): (f32, f32, f32, f32, f32) = if leads { (4.5, 4.85, 7.85, 0.5 + open, 1.25) } else { (3.6, 3.6, 8.0, 0.0, 1.2) }
+        // The arrow in front of a title sits lower the further it is open.
+        let (reach, half, tip_x, down, width): (f32, f32, f32, f32, f32) = if look is .Front {
+            (4.5, 4.85, 7.85, 0.5 + open, 1.25)
+        } else {
+            (3.6, 3.6, 8.0, 0.0, 1.2)
+        }
         let a = ui.canvas.Pt.new(tip_x - reach, 6.0 - half).rotate(middle, turn).translate(0.0, down)
         let tip = ui.canvas.Pt.new(tip_x, 6.0).rotate(middle, turn).translate(0.0, down)
         let z = ui.canvas.Pt.new(tip_x - reach, 6.0 + half).rotate(middle, turn).translate(0.0, down)
@@ -141,29 +225,5 @@ priv fn draw_chevron(mut v: ui.View<Msg>, g: Ground, open: f32, always: bool, le
         c.line(tip, z, pen)
     }
     v.decorative()
-    v.end(move at)
-}
-fn file_name(path: str) -> str { let parts = path.split("/"); parts[parts.len() - 1].clone() }
-
-/// A line of activity: its arrow in front of a title, in the color of a button without a border.
-priv fn draw_leading(mut v: ui.View<Msg>, g: Ground, plan: Plan, row: u64, line: Line, spot: Spot, x: f32, y: f32) {
-    let font = plain_font()
-    let has = line.end > spot.line + 1
-    // A closed arrow is narrower.
-    let text_x = 12.25 + 4.25 * std.num.clamp(spot.open, 0.0, 1.0)
-    let room = plan.f.column - 20.0
-    let title = shortened(mut v, line.title, font, room)
-    let shown_w = v.measure_text(title, font)
-    let at = open_at(mut v, "line${spot.line}", x, y)
-    let me = v.scope_id().child("head")
-    let head = v.open_stack("head", ui.Box { w: .Fixed(shown_w + 22.0), h: .Fixed(spot.h), style: v.style(ui.Style { radius: 5.0, focus_for: me }) })
-    put_text(mut v, title, text_x, row_baseline(spot.h) + 0.5, shown_w, font, g.p.tone(if g.p.dark { 0.8 } else { 0.75 }))
-    if has { draw_chevron(mut v, g, spot.open, true, true, spot.open, spot.h / 2.0 - 6.0); name_it(mut v, "${if line.open { "Collapse" } else { "Expand" }} ${line.title}") }
-    v.end(move head)
-    v.describe(if has && line.open { ui.EXPANDED } else { 0 }, if has { "" } else { line.title[0..] })
-    if has {
-        v.on_click(.Toggle { row, line: spot.line, from: plan.anchor() })
-        tip(mut v, g, "head", if line.open { "Hide activity details" } else { "Show activity details" })
-    }
     v.end(move at)
 }
