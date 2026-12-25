@@ -13,3 +13,9 @@ test "a request is sent, waits for a person and ends, and Send and Stop answer" 
     assert d.s.page.sections[8].said == "Stop"
     assert [s.resettable() for s in d.s.page.sections] == [true, true, true, true, true, true, true, true, false]
 }
+
+test "a button is found by its name when VoiceOver has help for it" {
+    let d = Desk.make("composer")
+    d.wait(2)
+    assert d.scene.place_named("Send") is .Some(_)
+}

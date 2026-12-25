@@ -66,9 +66,9 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
         let x = w * i.to_f32()
         let stops = does is .Stop
         pixelbook.put(mut v, "button $i", ui.Rect.new(x + (w - 30.0) / 2.0, 2.0, 30.0, 30.0), ui.Style {}) { mut v =>
-            v.scope("press", |move m: kit.composer.Msg| -> Msg { .Press(stops, move m) }) { mut v => kit.composer.primary(mut v, 0.0, 0.0, does, on, p, s.tips) }
+            v.scope("press", |move m: kit.composer.Msg| -> Msg { .Press(stops, move m) }) { mut v => kit.composer.primary(mut v, 0.0, 0.0, does, on, p, s.tips, false) }
         }
-        pixelbook.label(mut v, "name $i", name, x, 38.0, w, ui.Font.aligned(kit.CAPTION, ui.FACE_REGULAR, .Center), p.secondary)
+        pixelbook.label(mut v, "name $i", name, x, 37.5, w, ui.Font.aligned(kit.CAPTION, ui.FACE_REGULAR, .Center), p.secondary)
     }
 }
 
