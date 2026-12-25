@@ -251,7 +251,7 @@ fn Live.draw(l: Live, p: kit.Palette, area: ui.Size, mut v: ui.View<LiveMsg>) {
 }
 
 /// The part of an example that lies on a material of the Mac. The frame leaves its dots out there.
-fn Live.covered(l: Live, p: kit.Palette, area: ui.Size, mut v: ui.View<SectionMsg>) -> Option<ui.Rect> {
+fn Live.covered<M>(l: Live, p: kit.Palette, area: ui.Size, mut v: ui.View<M>) -> Option<ui.Rect> {
     match l {
         .Sidebar(s) | .Sections(s) => .Some(examples.side_pane.covered(s, p, area, mut v))
         .Changes(s) => .Some(examples.changes.covered(s, p, area, mut v))

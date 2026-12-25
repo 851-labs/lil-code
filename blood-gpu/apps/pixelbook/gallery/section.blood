@@ -29,24 +29,11 @@ fn Section.of(story: Story, variant: u64) -> Section {
 }
 fn Section.resettable(s: Section) -> bool { s.live.example().resettable }
 
-/// A card is at least this tall.
-const CARD_LEAST: f32 = 100.0
-/// Keeps something `h` tall on a whole point in the middle of a short card: the upper one, when there
-/// are two. Call it where that was drawn, in the same stack.
-pub fn on_a_point<Msg>(mut v: ui.View<Msg>, h: f32) {
-    let above = (CARD_LEAST - h) / 2.0
-    if above > 24.0 && above != above.floor() {
-        v.rect("point", ui.Box { w: .Fixed(0.0), h: .Fixed(CARD_LEAST - above.floor() * 2.0) })
-    }
-}
-
 /// The node an example draws in, under its section.
 fn live_id(section: ui.Id, wide: bool) -> ui.Id {
     let sample = section.child("frame").child("in").child("sample")
     (if wide { kit.scroll.content(sample.child("wide")) } else { sample }).child("live")
 }
-/// The scope of a story in there.
-const LIVE: str = "story"
 
 /// A round button on the page.
 fn circle<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, symbol: kit.Symbol, p: kit.Palette, move msg: Msg) {

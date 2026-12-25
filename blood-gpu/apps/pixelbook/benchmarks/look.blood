@@ -118,7 +118,7 @@ priv fn Stage.shows_tool(s: Stage, t: Tool) -> bool {
         .Running | .Pan15 | .Images15 => s.pictures() == 15
         .MixedCalls => {
             for n in s.nodes() {
-                if n.children.len() == pixelbook.examples.transcript.mixed().len() {
+                if n.children.len() == pixelbook.samples.mixed().len() {
                     return ids.contains(client.transcript.row_id(n.children[0].id))
                 }
             }

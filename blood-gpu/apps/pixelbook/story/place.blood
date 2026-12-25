@@ -14,3 +14,18 @@ pub fn label<Msg>(mut v: ui.View<Msg>, key: str, text: str, x: f32, y: f32, w: f
         v.text_box("t", text, .Fill, .Fill, v.style(ui.Style { color: .Some(color), font }))
     }
 }
+
+/// A card is at least this tall.
+const CARD_LEAST: f32 = 100.0
+
+/// The scope of a story under its section.
+const LIVE: str = "story"
+
+/// Keeps something `h` tall on a whole point in the middle of a short card: the upper one, when there
+/// are two. Call it where that was drawn, in the same stack.
+pub fn on_a_point<Msg>(mut v: ui.View<Msg>, h: f32) {
+    let above = (CARD_LEAST - h) / 2.0
+    if above > 24.0 && above != above.floor() {
+        v.rect("point", ui.Box { w: .Fixed(0.0), h: .Fixed(CARD_LEAST - above.floor() * 2.0) })
+    }
+}

@@ -30,9 +30,9 @@ pub enum Msg {
 pub struct State { variant: u64, text: client.transcript.State }
 
 pub fn start(variant: u64) -> State {
-    let c = if variant < 4 { walk() } else if variant == 4 { studies() } else { live() }
+    let c = if variant < 4 { pixelbook.samples.walk() } else if variant == 4 { pixelbook.samples.studies() } else { pixelbook.samples.live() }
     let assets = kit.transcript.Assets {
-        files: if variant < 4 { trail_notes() } else if variant == 4 { Map.new() } else { sources() }
+        files: if variant < 4 { pixelbook.samples.trail_notes() } else if variant == 4 { Map.new() } else { pixelbook.samples.sources() }
     }
     if variant >= 4 {
         for i in if variant == 4 { kit.images.sample_landscapes() } else { kit.images.sample_windows() } {
@@ -70,7 +70,7 @@ priv fn State.set_up(mut s: State, nodes: Vec<model.TranscriptNode>) {
             break
         }
         if s.variant == 6 && node.initially_open { first = .Some(node.id.clone()) }
-        if s.variant == 6 && node.children.len() == mixed().len() { s.text.fold(node.id, true) }
+        if s.variant == 6 && node.children.len() == pixelbook.samples.mixed().len() { s.text.fold(node.id, true) }
     }
     if first is .Some(id) { s.text.view.show_row(client.transcript.row_id(id), START) }
 }

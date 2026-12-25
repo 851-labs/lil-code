@@ -1,5 +1,5 @@
 /// The first conversation of the Transcript page: a question, nine searches and a long answer.
-namespace pixelbook.examples.transcript
+namespace pixelbook.samples
 
 fn walk() -> model.Conversation {
     let list: Vec<model.Block> = [

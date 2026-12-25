@@ -96,7 +96,7 @@ priv fn tool_threads() -> Vec<model.Conversation> {
     review.changes = [patch.clone()]
     let failed = sample_thread("failed", "Interrupted run", move work)
     failed.phase = .Failed("The run was interrupted.")
-    [pixelbook.examples.transcript.studies(), pixelbook.examples.transcript.live(), move review, move failed]
+    [pixelbook.samples.studies(), pixelbook.samples.live(), move review, move failed]
 }
 
 fn Stage.of(input: Input, selected: bool) -> Stage {
@@ -111,7 +111,7 @@ fn Stage.of(input: Input, selected: bool) -> Stage {
         entries.push(model.Entry { id: "entry-${i * 2 + 1}", block: .Reply(turn.reply.clone()) })
     }
     let first = if tools {
-        pixelbook.examples.transcript.walk()
+        pixelbook.samples.walk()
     } else {
         sample_thread("review-examples", "Review the examples", move entries)
     }
@@ -261,7 +261,7 @@ priv fn Stage.use_tool(mut s: Stage, t: Tool, mut c: ui.Cmds<client.demo.Msg>) {
         .Pan15 => s.deliver(kit.images.sample_windows(), false)
         .Images15 => s.deliver(kit.images.sample_windows(), true)
         .MixedCalls => for n in s.nodes() {
-            if n.children.len() != pixelbook.examples.transcript.mixed().len() { continue }
+            if n.children.len() != pixelbook.samples.mixed().len() { continue }
             s.demo.window.slots.talk.view.show_row(client.transcript.row_id(n.id), 0.0)
             s.demo.window.slots.talk.fold(n.id, true)
         }

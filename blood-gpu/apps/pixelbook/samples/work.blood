@@ -1,5 +1,5 @@
 /// The other conversations of the Transcript page: a turn that was stopped, and one that still runs.
-namespace pixelbook.examples.transcript
+namespace pixelbook.samples
 
 fn progress(text: str) -> model.Block { .Work(.Progress(text.clone())) }
 fn call(move kind: model.ToolKind, detail: str) -> model.Block { titled(move kind, "", detail) }

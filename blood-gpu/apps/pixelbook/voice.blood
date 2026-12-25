@@ -7,12 +7,6 @@ extern service Voice {
     fn reads() -> bool = "pixelbook_voice_reads"
 }
 
-/// What an example wants from the voice.
-@derive(Eq) enum Reading { Text(str), Silence }
-
-/// How often a story that is read aloud asks whether that is over.
-pub const LISTEN_MS: i64 = 200
-
 /// Does what was asked, and notices the end.
 fn State.voice(mut s: State) needs { Voice } {
     if std.mem.replace(mut s.reading, .None) is .Some(want) {

@@ -1,0 +1,36 @@
+/// What an example can ask of the window around it.
+namespace pixelbook
+
+/// What an example wants from the voice.
+@derive(Eq) enum Reading { Text(str), Silence }
+
+/// How often a story that is read aloud asks whether that is over.
+pub const LISTEN_MS: i64 = 200
+
+/// What an example can ask of the page while it handles a message.
+pub struct Host {
+    /// The node `draw` runs in, for `cmds.focus` and `cmds.scroll`: `host.at.child("field")`.
+    pub at: ui.Id = ui.Id.none()
+    said: Option<str> = .None
+    announced: Vec<str> = []
+    urls: Vec<str> = []
+    /// Whether the Mac's voice still reads what this example gave to `read`.
+    pub reads: bool = false
+    reading: Option<Reading> = .None
+    asks: Option<pixelbook.benchmarks.Ask> = .None
+    settings: Option<client.settings.Section> = .None
+}
+/// Shows a line beside the example's title for 2.5 seconds.
+pub fn Host.report(mut h: Host, text: str) { h.said = .Some(text.clone()) }
+/// Has VoiceOver say it.
+pub fn Host.announce(mut h: Host, text: str) { h.announced.push(text.clone()) }
+/// Opens a web page or an address in the app the Mac has for it.
+pub fn Host.open(mut h: Host, url: str) { h.urls.push(url.clone()) }
+/// Has the Mac's voice read `text`, instead of anything it reads now. Look at `reads` every `LISTEN_MS` for the
+/// end. A reset or another page stops it.
+pub fn Host.read(mut h: Host, text: str) { h.reading = .Some(.Text(text.clone())) }
+pub fn Host.hush(mut h: Host) { h.reading = .Some(.Silence) }
+/// Opens the settings window of this example, or brings it forward. `Live.settle` says what it changes.
+pub fn Host.show_settings(mut h: Host, section: client.settings.Section) { h.settings = .Some(section) }
+/// Has the window do something for the Benchmarks page.
+fn Host.measure(mut h: Host, move ask: pixelbook.benchmarks.Ask) { h.asks = .Some(move ask) }
