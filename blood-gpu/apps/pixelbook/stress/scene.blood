@@ -118,7 +118,7 @@ pub fn Scene.draw(s: Scene, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg>)
     pixelbook.put(mut v, "reset", ui.Rect.new(95.0, 10.0, 65.0, 28.0), ui.Style {}) { mut v => kit.button(mut v, "button", "Reset", kit.Button { size: .Large, w: 65.0 }, p, .Reset) }
     let long = std.f32.min(260.0, w - 278.0)
     pixelbook.put(mut v, "jump", ui.Rect.new(170.0, 12.0, long, 24.0), ui.Style {}) { mut v =>
-        kit.segments(mut v, "segments", "Jump to", ["History", "10k lines", "Latest"], plan.zone(s.list), kit.Segments { size: .Regular, min_w: long }, p, |i| -> Msg { .Go(i) })
+        kit.segmented(mut v, "segments", "Jump to", kit.titled(["History", "10k lines", "Latest"]), [plan.zone(s.list)], kit.Segmented { w: long }, p, |i| -> Msg { .Go(i) })
     }
     let from = plan.place()
     small(mut v, "cache title", "Cache", ui.Rect.new(w - 98.0, 15.0, 44.0, 18.0), p)

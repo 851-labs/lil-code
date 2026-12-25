@@ -67,3 +67,10 @@ test "streams keep their own text and catch up a little at a time" {
     s.revision = LAST
     assert !s.advance(std.u64.MAX / 2)
 }
+
+test "the swing starts where the window is and follows a little late" {
+    assert swung(0.0).abs() < 0.0001 && swung(0.02) > 0.0
+    let most: f32 = 0.0
+    for i in 0..600 { most = std.f32.max(most, swung(i.to_f64() / 200.0)) }
+    assert most > 1.95 && most < 1.98
+}

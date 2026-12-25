@@ -29,6 +29,8 @@ struct Hand {
 /// A swing in 0.6 seconds, as far as the words that arrive stay in sight.
 const SWING: f32 = 174.0
 const PACE: f64 = 10.5
+/// The window goes after the swing by this share of what is left, each second.
+const CHASE: f64 = 42.0
 /// New lines come in at this pace instead of jumping.
 const GLIDE: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.07, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.07, bounce: 0.0 } }
 
@@ -39,9 +41,17 @@ fn Plan.swing(mut p: Plan, mut v: ui.View<Msg>, s: List, began: u64) {
     let late = height - v.spring("end", height, GLIDE)
     let .Some(tail) = p.tail else { return }
     let room = std.f32.max(0.0, std.f32.min(tail - 5.0, p.beyond))
-    let phase = (v.now_ns.wrapping_sub(began).to_f64() / 1.0e9 * PACE).to_f32()
-    let by = std.f32.min(SWING, room * 0.79) * (1.0 - std.f32.cos(phase)) / 2.0
+    let by = std.f32.min(SWING, room * 0.79) * swung(v.now_ns.saturating_sub(began).to_f64() / 1.0e9) / 2.0
     p.lift(ui.engine.on_pixels(std.num.clamp(by + late, 0.0, room)))
+}
+
+/// How far the swing is at `t`, from 0 to about 2: what comes of `1 - cos(PACE * t)` when the window goes
+/// after it at `CHASE`. It falls behind by a quarter of a radian and never gets all the way.
+fn swung(t: f64) -> f32 {
+    let lag = PACE / CHASE
+    let gain = 1.0 / (1.0 + lag * lag)
+    let phase = PACE * t
+    (1.0 - gain * (std.f64.cos(phase) + lag * std.f64.sin(phase)) - (1.0 - gain) * std.f64.exp(-CHASE * t)).to_f32()
 }
 
 /// Draws the rows, with everything VoiceOver can find in them.
@@ -75,7 +85,16 @@ fn draw_rows(mut v: ui.View<Msg>, s: List, hand: Hand, plan: Plan, look: kit.Pal
                     v.describe_role(.Button)
                     v.describe_name(r.text)
                     v.describe(if r.open { ui.EXPANDED } else { 0u8 }, "")
+                    // VoiceOver presses it, and a mouse button opens it on its way down.
                     v.on_click(.Canvas(.Toggle { row, from: place }))
+                    v.on_input { move e =>
+                        match e.kind {
+                            .Down { button, .. } => if button is .Left { .Send(.Canvas(.Toggle { row, from: place })) } else { .Pass }
+                            .Wheel { .. } => reply(s, hand, move e, .None, place, .None)
+                            _ => .Pass
+                        }
+                    }
+                    v.skip_tab()
                 }
                 .Image => {
                     let side = std.f32.min(r.width(w) * 0.55, bottom - top - 12.0)

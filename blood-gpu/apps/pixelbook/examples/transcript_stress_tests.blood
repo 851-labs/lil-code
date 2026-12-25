@@ -42,8 +42,13 @@ test "Auto Scroll swings, and a scroll takes over where it is" {
     d.click("10k lines")
     assert d.stress().status.contains("   ·   1 row   ·   ") && d.stress().status.ends_with("SourceHighlights")
     d.click("History")
-    d.click("Inspected 1 changes")
+    // The button opens a tool on its way down, and lets go without closing it.
+    let tool = d.scene.place_named("Inspected 1 changes") ?? ui.Rect.zero()
+    d.send(.Move { x: tool.x + 60.0, y: tool.y + 10.0 })
+    d.send(.Down { x: tool.x + 60.0, y: tool.y + 10.0 })
     assert d.stress().list.rows[1].text == "The visible rows and the active selection are unchanged."
+    d.send(.Up { x: tool.x + 60.0, y: tool.y + 10.0 })
+    assert d.stress().list.rows[0].open
 }
 
 test "a drag selects, and past the edge it scrolls on" {

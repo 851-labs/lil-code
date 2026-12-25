@@ -10,10 +10,14 @@ fn Writer.new(glass: u32) -> Writer {
     let work = client.workspace.Workspace.mock()
     Writer { box: client.composer.Composer.new(work.app), work, glass }
 }
-priv fn Writer.follow(mut w: Writer) {
+priv fn Writer.follow(mut w: Writer, now: u64) {
     let phase = w.work.app.phase()
     if phase == w.shown { return }
-    w.foot = if phase is .Idle { .None } else { .Some(client.transcript.footer(phase, w.work.app.draft().identity.provider, w.work.app.available())) }
+    w.foot = if phase is .Idle { .None } else {
+        let foot = client.transcript.footer(phase, w.work.app.draft().identity.provider, w.work.app.available())
+        foot.fade_in(now)
+        .Some(move foot)
+    }
     w.shown = phase
 }
 
@@ -31,8 +35,9 @@ fn Writer.draw(s: Writer, p: kit.Palette, w: f32, h: f32, mut v: ui.View<WriterM
         v.scope("live", |move m: client.composer.Msg| -> WriterMsg { .Box(move m) }) { mut v => let _ = s.box.draw(s.work.app, p, s.glass, w, mut v, .Some(box)) }
     }
 }
-/// The composer's open menu or tip, over everything in the window.
+/// The composer's open menu or a tip, over everything in the window.
 fn Writer.draw_over(s: Writer, p: kit.Palette, mut v: ui.View<WriterMsg>) {
+    if s.foot is .Some(f) { v.scope("foot", |move m: kit.transcript.Msg| -> WriterMsg { .Foot(move m) }) { mut v => f.draw_tips(p, mut v) } }
     v.scope("live", |move m: client.composer.Msg| -> WriterMsg { .Box(move m) }) { mut v => s.box.draw_over(s.work.app, p, s.glass + 1, mut v) }
 }
 fn Writer.on(mut s: Writer, move m: WriterMsg, mut c: ui.Cmds<WriterMsg>) {
@@ -52,5 +57,5 @@ fn Writer.on(mut s: Writer, move m: WriterMsg, mut c: ui.Cmds<WriterMsg>) {
             c.scope(|move m: client.composer.Msg| -> WriterMsg { .Box(move m) }) { mut c => let _ = s.box.on(.Work(.Perform(move action)), mut s.work, mut c) }
         }
     }
-    s.follow()
+    s.follow(c.now())
 }
