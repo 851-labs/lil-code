@@ -60,7 +60,7 @@ struct State {
     reader: Option<u64> = .None
     bench: pixelbook.benchmarks.Desk = pixelbook.benchmarks.Desk {}
     desks: SettingsDesks = SettingsDesks {}
-    bar: str = ""
+    bar: Option<Bar> = .None
     /// The gallery has its window, and how often it was asked for.
     gallery: bool = true
     asked: u64 = 0

@@ -9,7 +9,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             s.slide.put(kit.panes.Widths { left: s.side_target() })
             s.page.sync.go(s.first)
             s.show_rows(cmds.now())
-            show_menus(mut cmds)
+            cmds.menu_bar(menus())
         }
         .Size(w, dark) => {
             s.wide = w
@@ -128,12 +128,15 @@ fn keys(mut v: ui.View<Msg>) {
     v.key(.Char { ch: 's' }, ui.Mods { cmd: true, ctrl: true }, .ToggleSide)
 }
 
-priv fn show_menus(mut cmds: ui.Cmds<Msg>) {
+fn menus() -> ui.Menu<Msg> {
     let m = ui.Menu.new<Msg>()
     m.menu("Miso UI") { mut a =>
         a.standard(.About)
         a.line()
         a.standard(.Hide)
+        a.standard(.HideOthers)
+        a.standard(.ShowAll)
+        a.line()
         a.standard(.Quit)
     }
     m.menu("Edit") { mut e =>
@@ -156,13 +159,17 @@ priv fn show_menus(mut cmds: ui.Cmds<Msg>) {
         w.item("Toggle Sidebar", .ToggleSide)
         w.key(ui.keys(.Char { ch: 's' }, ui.Mods { cmd: true, ctrl: true }))
         w.item("Switch Appearance", .Turn)
+        w.line()
+        w.standard(.FullScreen)
     }
     m.menu("Window") { mut w =>
         w.standard(.Close)
         w.standard(.Minimize)
         w.standard(.Zoom)
+        w.line()
+        w.standard(.BringAllToFront)
     }
-    cmds.menu_bar(move m)
+    m
 }
 
 fn after(mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64)

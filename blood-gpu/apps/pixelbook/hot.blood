@@ -7,7 +7,7 @@ namespace pixelbook
         let s = k.state.take() ?? reopened(k.page, k.look)
         k.watch(mut s.tools)
         // The scene is new, so it needs a menu bar and the keyboard again.
-        s.bar = ""
+        s.bar = .None
         let sh = ui.Window.adopt(k.window, replay.window.theme(s.look), replay.window.CHROME)
         let r = ui.app.Runner.new<WinId, Msg>()
         r.adopt(.Gallery, move sh, ui.Size { w: s.wide, h: SIZE.h }, s.look, .CloseGallery)

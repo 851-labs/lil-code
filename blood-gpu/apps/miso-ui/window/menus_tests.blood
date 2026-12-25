@@ -1,0 +1,13 @@
+/// The menu bar.
+namespace miso_ui
+
+test "the menu bar has every command that macOS carries out for a Mac app" {
+    let bar = menus()
+    let had: Vec<ui.MenuCommand> = []
+    for node in bar.nodes() { if node is .Standard { command } { had.push(command) } }
+    let all: Vec<ui.MenuCommand> = [
+        .About, .Hide, .HideOthers, .ShowAll, .Quit, .Undo, .Redo, .Cut, .Copy, .Paste, .SelectAll, .FullScreen, .Close
+        .Minimize, .Zoom, .BringAllToFront
+    ]
+    for command in all { assert had.contains(command) }
+}
