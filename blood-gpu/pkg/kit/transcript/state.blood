@@ -259,6 +259,17 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
             s.opener = me
             return .Some(.Picture(s.rows[row].lines[line].pictures[picture].id.clone()))
         }
+        .Lend { row, line, picture, me, copy } => {
+            let p: view Picture = s.rows[row].lines[line].pictures[picture]
+            let out = ui.Parcel {
+                kind: .Image
+                source: p.id.clone()
+                name: p.name.clone()
+                width: p.width.to_u32()
+                height: p.height.to_u32()
+            }
+            if copy { cmds.copy_parcel(out) } else { cmds.drag_out(out, me, STRIP_RADIUS) }
+        }
         .Walk { to, code, x } => {
             s.slid.insert(code, x)
             s.walking = code

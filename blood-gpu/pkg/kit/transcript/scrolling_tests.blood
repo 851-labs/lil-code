@@ -244,6 +244,27 @@ test "a sideways wheel moves a strip of images, also by the text of another row"
     assert d.view.slid.len() == 1
 }
 
+test "a press opens an image of a strip, and a pointer that moves drags it out" {
+    let shots = [Picture { id: "shot $i", name: "Shot $i", width: 200.0, height: 100.0 } for i in 0u64..3u64]
+    let s = State {}
+    let _ = s.assets.pictures.insert("shot 1")
+    s.push(Row.work(Step { title: "Viewed 3 images", open: true, pictures: move shots }))
+    let d = Desk.of(move s)
+    d.wait(60)
+    let before = d.view.opener
+    let tile = d.scene.place_named("Shot 1, 2 of 3") ?? ui.Rect.zero()
+    assert tile.w > 0.0
+    let (x, y) = (tile.x + 20.0, tile.y + 20.0)
+    d.send(.Down { x, y })
+    d.send(.Up { x, y })
+    assert d.view.opener != before
+    assert d.scene.menus.errands.is_empty()
+    d.send(.Down { x, y })
+    d.send(.Move { x: x + 9.0, y })
+    d.send(.Up { x: x + 9.0, y })
+    assert d.scene.menus.errands.len() == 1 && d.scene.menus.errands[0] is .DragOut { .. }
+}
+
 test "the wheel moves the page from the name of a code block too" {
     let s = State {}
     for i in 0..60 {

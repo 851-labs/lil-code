@@ -2,7 +2,7 @@
 namespace kit.images_tests
 
 priv enum Msg { Strip(kit.images.StripMsg), Done }
-priv struct App { open: Option<(u64, ui.Id)> = .None }
+priv struct App { open: Option<(u64, ui.Id)> = .None, lent: Vec<kit.images.StripMsg> = [] }
 priv struct Bench { app: App = App {}, w: ui.Scene<Msg>, sh: ui.FakeShell = ui.FakeShell {}, now: u64 = 1_000_000_000 }
 
 priv fn images() -> Vec<kit.images.Image> {
@@ -27,6 +27,7 @@ priv fn on(mut a: App, move msg: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             c.focus(kit.images.preview_done(ui.key("root"), "sheet"))
         }
         .Strip(.Walk { tile }) => kit.images.walk(mut c, tile)
+        .Strip(m) => { a.lent.push(m); kit.images.lend(mut c, images(), m) }
         .Done => {
             if a.open is .Some((_, tile)) { c.focus(tile) }
             a.open = .None
@@ -63,4 +64,29 @@ test "Keys walk a strip, open the preview and come back to the same tile" {
     b.send(.Key { key: .Home })
     b.send(.Key { key: .Enter })
     assert b.shown() == 0
+}
+
+test "a press opens an image, a pointer that moves drags it out, and Command-C copies it" {
+    let b = Bench { w: ui.Scene.open<Msg>(4096, 900.0, 700.0) }
+    b.send(.Tick { now_ns: b.now })
+    let tile = b.w.place_named("Lake study 1, 1 of 48") ?? ui.Rect.zero()
+    let (x, y) = (tile.x + 20.0, tile.y + 20.0)
+    b.send(.Down { x, y })
+    b.send(.Move { x: x + 2.0, y })
+    b.send(.Up { x: x + 2.0, y })
+    assert b.shown() == 0 && b.app.lent.is_empty()
+    b.send(.Key { key: .Enter })
+    b.send(.Down { x, y })
+    b.send(.Move { x: x + 9.0, y })
+    b.send(.Up { x: x + 9.0, y })
+    assert b.shown() == 999
+    assert b.app.lent.len() == 1 && b.app.lent[0] is .Drag { index: 0, .. }
+    assert b.w.menus.errands.len() == 1 && b.w.menus.errands[0] is .DragOut { .. }
+    b.send(.Key { key: .Home })
+    b.send(.Key { key: .Char { ch: 'c' }, mods: ui.Mods { cmd: true } })
+    assert b.app.lent.len() == 2 && b.app.lent[1] == .Copy { index: 0 }
+    // One without pixels has nothing to give.
+    b.send(.Key { key: .Right })
+    b.send(.Key { key: .Char { ch: 'c' }, mods: ui.Mods { cmd: true } })
+    assert b.app.lent.len() == 2
 }

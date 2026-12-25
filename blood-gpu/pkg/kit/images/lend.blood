@@ -1,0 +1,39 @@
+/// Pictures and files that other apps can have: dragged out of the window, or copied with Command-C.
+namespace kit.images
+
+/// What a press that may move asks of a picture.
+@derive(Copy, Eq, Show) pub enum Lend { Press, Drag }
+
+/// A pointer that moves this far on a picture drags it.
+const LEND_FROM: f32 = 4.0
+
+/// Command-C on the picture that has the keyboard.
+pub fn copies<Msg>(mut v: ui.View<Msg>, move msg: Msg) { v.on_key(.Char { ch: 'c' }, ui.Mods { cmd: true }, move msg) }
+
+/// For the `View.on_drag` of a picture. The engine leaves the click of such a control to it, so `Press` stands for that.
+pub fn lend_of(e: ui.DragEvent) -> Option<Lend> {
+    if e.strayed >= LEND_FROM { return if e.kind is .Move { .Some(.Drag) } else { .None } }
+    let across = e.x >= e.rect.x && e.x <= e.rect.right()
+    let inside = across && e.y >= e.rect.y && e.y <= e.rect.bottom()
+    if e.kind is .End && inside { .Some(.Press) } else { .None }
+}
+
+/// The image for the clipboard or a drag.
+pub fn Image.parcel(i: Image) -> ui.Parcel {
+    ui.Parcel {
+        kind: .Image
+        source: i.source.clone()
+        name: i.name.clone()
+        width: i.width.to_u32()
+        height: i.height.to_u32()
+    }
+}
+
+/// Answers `StripMsg.Drag` and `StripMsg.Copy` for a strip of `images`.
+pub fn lend<Msg>(mut cmds: ui.Cmds<Msg>, images: [Image], m: StripMsg) {
+    match m {
+        .Drag { index, tile } => cmds.drag_out(images[index].parcel(), tile, THUMB_RADIUS)
+        .Copy { index } => cmds.copy_parcel(images[index].parcel())
+        .Open { .. } | .Walk { .. } => ()
+    }
+}

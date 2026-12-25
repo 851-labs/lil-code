@@ -7,11 +7,13 @@ const TILE_GAP: f32 = 4.0
 pub const STRIP_HEIGHT: f32 = 86.0
 const FADE: f32 = 20.0
 
-/// What a strip asks for. Answer `Walk` with `walk`.
+/// What a strip asks for. Answer `Walk` with `walk`, and `Drag` and `Copy` with `lend`.
 @derive(Copy, Eq) pub enum StripMsg {
     /// Show image `index` larger. `tile` had the click: give the keyboard back to it afterwards.
     Open { index: u64, tile: ui.Id }
     Walk { tile: ui.Id }
+    Drag { index: u64, tile: ui.Id }
+    Copy { index: u64 }
 }
 
 /// As wide as the image's shape makes a tile, square when nobody knows it.
@@ -49,6 +51,15 @@ priv fn tile<Msg>(mut v: ui.View<Msg>, here: ui.Id, images: [Image], i: u64, p: 
     let look = Thumbnail { image, size: ui.Size { w: image.tile_width(), h: TILE }, spoken }
     thumbnail_with(mut v, "tile $i", look, p, send(.Open { index: i, tile: tile_id(here, i) })) { mut v =>
         for (key, to) in keys { v.on_key(key, ui.Mods {}, send(.Walk { tile: tile_id(here, to) })) }
+        if !(image.look is .Ready) { return }
+        copies(mut v, send(.Copy { index: i }))
+        v.on_drag(|e: ui.DragEvent| -> Option<Msg> {
+            match lend_of(e) {
+                .Some(.Press) => .Some(send(.Open { index: i, tile: tile_id(here, i) }))
+                .Some(.Drag) => .Some(send(.Drag { index: i, tile: tile_id(here, i) }))
+                .None => .None
+            }
+        })
     }
 }
 

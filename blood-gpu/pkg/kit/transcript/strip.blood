@@ -5,6 +5,7 @@ const STRIP_X: f32 = 24.0
 const STRIP_H: f32 = 86.0
 const TILE: f32 = 82.0
 const TILE_GAP: f32 = 4.0
+const STRIP_RADIUS: f32 = 10.0
 
 /// The strip belongs to the step above it.
 fn strip_id(step: u64) -> u64 { if step == 0 { 0 } else { mix(step, 0x5749) | LASTING } }
@@ -82,9 +83,9 @@ priv fn draw_tile(mut v: ui.View<Msg>, g: Ground, r: RowArt, strip: StripArt, i:
     let whole = ui.Rect.new(0.0, 0.0, w, TILE)
     let at = kit.open_at(mut v, "at$i", x, 0.0)
     let me = tile_id(here, i)
-    let style = v.style(ui.Style { radius: 10.0, clip_children: true, focus_for: me })
+    let style = v.style(ui.Style { radius: STRIP_RADIUS, clip_children: true, focus_for: me })
     let tile = v.open_stack("tile", ui.Box { w: .Fixed(w), h: .Fixed(TILE), style })
-    fill(mut v, whole, g.p.quaternary, 10.0)
+    fill(mut v, whole, g.p.quaternary, STRIP_RADIUS)
     let granted = g.s.assets.pictures.contains(p.id)
     if granted && g.paint is .Some(paint) {
         let art_style = v.style(ui.Style { pressed_opacity: .Some(0.65), inherit_hover: true })
@@ -101,7 +102,7 @@ priv fn draw_tile(mut v: ui.View<Msg>, g: Ground, r: RowArt, strip: StripArt, i:
     let edge = v.open_stack("edge", ui.Box { w: .Fill, h: .Fill })
     // The image starts half a point in, and the edge lies half on the page.
     for (border_w, border_color) in [(0.5f32, g.p.content), (1.0f32, g.p.separator)] {
-        let _ = v.paint_rect(ui.PaintRect { at: whole, fill: ui.Color.clear(), radius: 10.0, border_w, border_color })
+        let _ = v.paint_rect(ui.PaintRect { at: whole, fill: ui.Color.clear(), radius: STRIP_RADIUS, border_w, border_color })
     }
     v.end(move edge)
     let in_sight = x < strip.slide + strip.room - 2.0 && x + w > strip.slide + 2.0
@@ -111,7 +112,16 @@ priv fn draw_tile(mut v: ui.View<Msg>, g: Ground, r: RowArt, strip: StripArt, i:
     v.describe_role(.Button)
     v.describe_name("${p.name}, ${i + 1} of $n${if granted { "" } else { ", preview unavailable" }}")
     if granted {
-        v.on_click(.Look { row: r.shown.row, line: strip.line, picture: i, me })
+        let (row, line) = (r.shown.row, strip.line)
+        v.on_click(.Look { row, line, picture: i, me })
+        kit.images.copies(mut v, .Lend { row, line, picture: i, me, copy: true })
+        v.on_drag(|e: ui.DragEvent| -> Option<Msg> {
+            match kit.images.lend_of(e) {
+                .Some(.Press) => .Some(.Look { row, line, picture: i, me })
+                .Some(.Drag) => .Some(.Lend { row, line, picture: i, me, copy: false })
+                .None => .None
+            }
+        })
         tip(mut v, g, "tile", p.name)
     } else {
         v.describe(ui.DISABLED, "")
