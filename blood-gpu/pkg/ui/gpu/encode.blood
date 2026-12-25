@@ -480,7 +480,7 @@ fn touches_clip(at: ui.Rect, clip: ui.Rect, pad: f32) -> bool {
         && at.x - pad < clip.x + clip.w && at.x + at.w + pad > clip.x
 }
 
-const FOCUS_OUTSET: f32 = 3.5
+const FOCUS_OUTSET: f32 = 3.0
 
 /// Metal's quad_vs pads by 1.5 pt, or 2.4 blur radii + |dy| + 2 pt
 /// for a shadow. Leave room for the border and the outset focus ring too.
@@ -913,13 +913,11 @@ priv fn emit_surface(shown: ui.engine.Shown, theme: ui.tokens.Theme, i: u64, is_
     let flags: u32 = (if eff_squircle { ui.engine.QUAD_SQUIRCLE } else { 0u32 })
         | quad_band_flags(mut bands, overlay, reach, clip, alpha > 0.0)
     if draw_focus {
-        // Leave two points of the surface between the control and its
-        // 1.5 pt ring. Both contours have the same corner centers.
+        // The Mac's ring: half-clear blue that hugs the control, with the same corner centers.
         let inset = FOCUS_OUTSET
-        let base_ink = theme_palette(theme).text
-        let ink = ui.Color { a: 0.80, ..base_ink }
+        let ink = ui.Color.from_rgb(if theme is .Dark { 0x1AA9FF } else { 0x0067F4 }, 0.5)
         let fq = ui.engine.quad(at.inset(-inset), clip, ui.engine.QUAD_RECT, flags, eff_radius + inset,
-            1.5, clear, ink, 0.0, 0.0, 0.0, alpha)
+            FOCUS_OUTSET, clear, ink, 0.0, 0.0, 0.0, alpha)
         let fq2 = if asym {
             fq.with_radii(eff_radii[0u64] + inset, eff_radii[1u64] + inset, eff_radii[2u64] + inset, eff_radii[3u64] + inset)
         } else { fq }
