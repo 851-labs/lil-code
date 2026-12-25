@@ -1,0 +1,26 @@
+/// The Navigation List page, driven with the events a person makes.
+namespace pixelbook
+
+test "the folder folds, and rows are chosen with the pointer and the keyboard" {
+    let d = Desk.make("navigation-list")
+    d.click("Archive")
+    assert d.s.page.sections[0].said == "Archive"
+    d.press(.Up)
+    assert d.s.page.sections[0].said == "Calendar"
+    // Left goes to the folder first, and then folds it.
+    d.press(.Left)
+    d.press(.Left)
+    d.wait(30)
+    assert d.scene.place_named("Notes") is .None
+    d.press(.Right)
+    d.wait(30)
+    assert d.scene.place_named("Notes") is .Some(_)
+    d.click("Projects")
+    d.wait(30)
+    assert d.scene.place_named("Notes") is .None
+    // Folding reports nothing, and a reset opens it again.
+    assert d.s.page.sections[0].said == "Calendar"
+    d.click("Reset Disclosure and selection")
+    d.wait(30)
+    assert d.scene.place_named("Notes") is .Some(_)
+}
