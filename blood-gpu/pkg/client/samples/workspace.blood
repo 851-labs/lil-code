@@ -1,5 +1,5 @@
 /// The rules of a sample workspace: one page of conversations per account and project.
-namespace client.workspace
+namespace client.samples
 
 @derive(Eq, Hash) struct SampleScope { account: str, project: str }
 /// An account's conversations while another one is on screen.

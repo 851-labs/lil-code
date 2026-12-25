@@ -1,0 +1,52 @@
+/// A workspace on sample data together with what drives it, for a gallery that shows a part of the window.
+/// `client.demo` has the whole one.
+namespace client.samples
+
+pub struct Sample { pub work: client.workspace.Workspace, pub driver: Driver = Driver {} }
+
+/// A window of the simulated client.
+pub fn mock() -> Sample { Sample.of(model.App.sample(model.MockClient {})) }
+
+/// A window of the simulated client that shows `app` as it is.
+pub fn Sample.of(move app: model.App) -> Sample { Sample { work: client.workspace.Workspace.of(move app) } }
+
+/// How a connected sample starts. Without anything it's a new window on Codex.
+pub struct Start {
+    pub account: model.ConnectedAccount = codex_account()
+    pub project: Option<model.Project> = .None
+    pub input: model.Input = model.Input {}
+    /// No account is connected yet.
+    pub first_run: bool = false
+    /// Two conversations that belong to different harnesses.
+    pub sample_history: bool = false
+    /// The project of the second conversation. The first one's when left out.
+    pub second_project: Option<model.Project> = .None
+    /// How the sidebar groups the conversations.
+    pub grouping: model.SidebarGrouping = model.SidebarGrouping.None
+}
+
+/// A window on a workspace with snapshots, as the app has. It opens no folder and starts no service.
+pub fn example(start: Start) -> Sample {
+    let sample = SampleWorkspace {}
+    let window = model.SavedWindow { fresh: model.SavedDraft.from_input(start.input) }
+    let state = sample.open(start, mut window)
+    let first = sample.snapshot(state, window)
+    if sample.organization is .Some(d) {
+        let grouped = model.ConversationDirectory { grouping: start.grouping, ..d.clone() }
+        sample.organization = .Some(grouped.clone())
+        first.directory = .Some(grouped)
+    }
+    let s = Sample.of(model.App.connect(first, model.WindowDrafts.new(window, false)))
+    s.driver = Driver { source: .Snapshots, snapshots: move sample }
+    s
+}
+
+pub fn Sample.perform(mut s: Sample, move action: model.Action, mut cmds: ui.Cmds<Msg>) {
+    s.work.perform(move action, cmds.now())
+    s.run(mut cmds)
+}
+pub fn Sample.on(mut s: Sample, move msg: Msg, mut cmds: ui.Cmds<Msg>) { s.driver.on(move msg, mut s.work, mut cmds) }
+/// Carries out what was asked of `work`.
+pub fn Sample.run(mut s: Sample, mut cmds: ui.Cmds<Msg>) { s.driver.run(mut s.work, mut cmds) }
+/// Whether a turn is still playing.
+pub fn Sample.is_playing(s: Sample) -> bool { s.driver.is_playing(s.work.app) }

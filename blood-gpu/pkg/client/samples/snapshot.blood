@@ -1,5 +1,5 @@
 /// What a sample workspace shows, and its answers to messages.
-namespace client.workspace
+namespace client.samples
 
 /// Other harnesses contribute titles to the sidebar. Load a conversation
 /// and its reply draft only after switching to its original account.

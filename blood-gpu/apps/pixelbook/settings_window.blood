@@ -68,18 +68,18 @@ fn Live.settle(move l: Live, mut k: SettingsDesk, look: ui.Appearance) -> (Live,
     match move l {
         .Panels(s) => {
             let s = move s
-            let news = k.run(mut s.window.work, .Some(s.window.preferences()), look)
-            let to = if k.presenter is .Some(p) { p.settings.preferences } else { s.window.preferences() }
+            let news = k.run(mut s.demo.window.work, .Some(s.demo.window.preferences()), look)
+            let to = if k.presenter is .Some(p) { p.settings.preferences } else { s.demo.window.preferences() }
             (.Panels(move s), if news.any() { .Some(.Panels(.Settled(to))) } else { .None })
         }
         .Composer(s) => {
             let s = move s
-            let news = k.run(mut s.session.work, .None, look)
+            let news = k.run(mut s.session.data.work, .None, look)
             (.Composer(move s), if news.connections { .Some(.Composer(.Session(.Settled))) } else { .None })
         }
         .TranscriptStress(s) => {
             let s = move s
-            let news = k.run(mut s.scene.writer.work, .None, look)
+            let news = k.run(mut s.scene.writer.data.work, .None, look)
             (.TranscriptStress(move s), if news.connections { .Some(.TranscriptStress(.Scene(.Writer(.Settled)))) } else { .None })
         }
         other => (move other, .None)

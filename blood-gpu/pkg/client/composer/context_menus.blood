@@ -33,8 +33,8 @@ fn place_menu(c: ContextChoices, place: Place) -> kit.ComboMenu {
     }
 }
 
-fn Composer.on_place(mut c: Composer, place: Place, move m: kit.ComboMsg, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>) {
-    let shown = context_choices(w.app, c.hidden) ?? return
+fn Composer.on_place(mut c: Composer, place: Place, move m: kit.ComboMsg, app: model.App, mut cmds: ui.Cmds<Msg>) -> Out {
+    let shown = context_choices(app, c.hidden) ?? return .Nothing
     let menu = place_menu(shown, place)
     let pick = match place {
         .Host => c.bar.host.on(move m, menu, mut cmds)
@@ -42,18 +42,21 @@ fn Composer.on_place(mut c: Composer, place: Place, move m: kit.ComboMsg, mut w:
         .Location => c.bar.location.on(move m, menu, mut cmds)
         .Branch => c.bar.branch.on(move m, menu, mut cmds)
     }
-    let pick = pick ?? return
+    let pick = pick ?? return .Nothing
     // Hiding and showing keeps the menu open, for the next one.
-    if pick.page != "" && pick.id != "add" { c.hidden = toggled_projects(w.app, pick.id, shown, c.hidden); return }
+    if pick.page != "" && pick.id != "add" {
+        c.hidden = toggled_projects(app, pick.id, shown, c.hidden)
+        return .Nothing
+    }
     if pick.page != "" { c.bar.project.dismiss(mut cmds) }
+    c.returns = true
     let action: Option<model.Action> = match place {
         .Host => if host_named(pick.id) is .Some(h) { .Some(.Host(h)) } else { .None }
         .Location => if location_named(pick.id) is .Some(l) { .Some(.Location(l)) } else { .None }
         .Branch => .Some(.Branch(pick.id.clone()))
-        .Project => project_action(w.app, pick.id, shown, c.hidden)
+        .Project => project_action(app, pick.id, shown, c.hidden)
     }
-    if move action is .Some(a) { c.ask(move a, mut w, mut cmds) }
-    c.focus(mut cmds)
+    if move action is .Some(a) { .Do(move a) } else { .Nothing }
 }
 
 /// Draws the open menu and the tip that is due, of the panel and of the bar. It goes at the end of the

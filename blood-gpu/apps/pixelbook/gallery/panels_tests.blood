@@ -4,13 +4,13 @@ namespace pixelbook
 /// The conversation in front of an example, its title, and what it does: "waits", "plays" or "rests".
 fn Desk.shows(d: Desk, i: u64) -> (str, str, str) {
     let .Panels(s) = d.s.page.sections[i].live else { return ("", "", "") }
-    let app = s.window.work.app
-    (app.selected.clone(), if app.current() is .Some(c) { c.title.clone() } else { "" }, if app.phase() is .Waiting(_) { "waits" } else if s.window.work.is_playing() { "plays" } else { "rests" })
+    let app = s.demo.window.work.app
+    (app.selected.clone(), if app.current() is .Some(c) { c.title.clone() } else { "" }, if app.phase() is .Waiting(_) { "waits" } else if s.demo.is_playing() { "plays" } else { "rests" })
 }
 /// Opens a row of the first sidebar.
 fn Desk.pick(mut d: Desk, id: str) {
     let turn = d.s.page.sections[0].turn
-    d.say(.Section(d.s.page.id, 0, .Live(turn, .Panels(.Window(.Select(id.clone()))))))
+    d.say(.Section(d.s.page.id, 0, .Live(turn, .Panels(.Window(.Window(.Select(id.clone())))))))
     d.wait(30)
 }
 
@@ -35,7 +35,7 @@ test "the window in Window Panels sends, asks, retries and starts over" {
     assert d.shows(0) == ("pinned-threads", "Keep pinned threads first", "rests")
 }
 
-fn Desk.speaks(d: Desk) -> bool { d.s.page.sections[0].live is .Panels(s) && s.window.is_speaking() }
+fn Desk.speaks(d: Desk) -> bool { d.s.page.sections[0].live is .Panels(s) && s.demo.window.is_speaking() }
 
 test "the window reads an answer aloud until the voice is done" {
     let d = Desk.make("panels")

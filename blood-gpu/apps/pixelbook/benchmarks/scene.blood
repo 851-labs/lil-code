@@ -15,10 +15,10 @@ fn Tool.id(t: Tool) -> str {
 /// `Nudge` turns the wheel by points, down when positive. `To` goes to a share of the way.
 @derive(Copy, Eq) enum Deed { Latest, Middle, To(f32), Leave, Nudge(f32), Select(bool), Close, Focus, Send, Finish(bool), Tool(Tool), Slide(f32), Nothing }
 
-enum SceneMsg { Window(client.window.Msg), Do(Deed), Append(str) }
+enum SceneMsg { Window(client.demo.Msg), Do(Deed), Append(str) }
 
 struct Stage {
-    window: client.window.Window
+    demo: client.demo.Demo
     thread: str
     other: str
     /// The entry that opens the middle turn, or empty.
@@ -60,64 +60,64 @@ fn Stage.of(input: Input, selected: bool) -> Stage {
     app.threads = [move first, move spare]
     if tools { app.threads.append_move(tool_threads()) }
     if selected { let _ = app.perform(.Select(thread.clone())) }
-    let work = client.workspace.Workspace.of(move app)
-    work.fed = true
-    let window = client.window.Window.new(move work, 1)
-    window.slots.samples = true
-    Stage { window: move window, thread, other: SPARE, middle: if input.turns.len() > 1 { "entry-${input.turns.len() / 2 * 2}" } else { "" } }
+    let data = client.samples.Sample.of(move app)
+    data.driver = client.samples.Driver.fed()
+    let demo = client.demo.Demo.of(move data, 1)
+    demo.window.slots.samples = true
+    Stage { demo: move demo, thread, other: SPARE, middle: if input.turns.len() > 1 { "entry-${input.turns.len() / 2 * 2}" } else { "" } }
 }
 
 fn draw(s: Stage, mut v: ui.View<SceneMsg>) {
     let p = kit.palette_of(v.look())
     v.stack("root", ui.Box { h: .Fill }) { mut v =>
-        v.scope("window", |move m: client.window.Msg| -> SceneMsg { .Window(move m) }) { mut v =>
-            s.window.draw(p, v.vw, v.vh, mut v)
-            s.window.draw_over(p, mut v)
+        v.scope("window", |move m: client.demo.Msg| -> SceneMsg { .Window(move m) }) { mut v =>
+            s.demo.draw(p, v.vw, v.vh, mut v)
+            s.demo.draw_over(p, mut v)
         }
         if s.running { v.keep_moving() }
     }
 }
 /// Where the transcript draws.
-fn talk_id() -> ui.Id { client.window.slot_id(ui.key("root").child("window").child("window")).child("talk").child("transcript") }
+fn talk_id() -> ui.Id { client.window.slot_id(ui.key("root").child("window").child("demo").child("window")).child("talk").child("transcript") }
 
 fn on(mut s: Stage, move m: SceneMsg, move cmds: ui.Cmds<SceneMsg>) -> ui.Cmds<SceneMsg> {
-    cmds.scope(|move m: client.window.Msg| -> SceneMsg { .Window(move m) }) { mut c =>
+    cmds.scope(|move m: client.demo.Msg| -> SceneMsg { .Window(move m) }) { mut c =>
         match move m {
             // A link or a voice would leave this window. Nothing here does.
-            .Window(m) => { let _ = s.window.on(move m, mut c) }
-            .Append(text) => if s.window.work.awaits is .Some((thread, run)) { s.window.perform(.Receive { thread: thread.clone(), run, event: .Delta(move text) }, mut c) }
+            .Window(m) => { let _ = s.demo.on(move m, mut c) }
+            .Append(text) => if s.demo.driver.awaits is .Some((thread, run)) { s.demo.perform(.Receive { thread: thread.clone(), run, event: .Delta(move text) }, mut c) }
             .Do(deed) => s.act(deed, mut c)
         }
     }
     move cmds
 }
 
-fn Stage.talk(s: Stage) -> view kit.transcript.State { s.window.slots.talk.view }
+fn Stage.talk(s: Stage) -> view kit.transcript.State { s.demo.window.slots.talk.view }
 
-priv fn Stage.act(mut s: Stage, deed: Deed, mut c: ui.Cmds<client.window.Msg>) {
+priv fn Stage.act(mut s: Stage, deed: Deed, mut c: ui.Cmds<client.demo.Msg>) {
     match deed {
-        .Latest => s.window.slots.talk.view.scrub(1.0, s.page_h)
-        .To(share) => s.window.slots.talk.view.scrub(share, s.page_h)
+        .Latest => s.demo.window.slots.talk.view.scrub(1.0, s.page_h)
+        .To(share) => s.demo.window.slots.talk.view.scrub(share, s.page_h)
         // Two pages up.
         .Leave => {
             let (at, range) = s.talk().travel(s.page_h)
-            s.window.slots.talk.view.scrub(std.f32.max(0.0, at - 2.0 * (s.page_h - 52.0)) / std.f32.max(1.0, range), s.page_h)
+            s.demo.window.slots.talk.view.scrub(std.f32.max(0.0, at - 2.0 * (s.page_h - 52.0)) / std.f32.max(1.0, range), s.page_h)
         }
         .Middle => {
             let id = s.node(.Content, s.middle)
-            if s.middle != "" && id is .Some(id) { s.window.slots.talk.view.show_row(id, 0.0) } else { s.window.slots.talk.view.scrub(0.5, s.page_h) }
+            if s.middle != "" && id is .Some(id) { s.demo.window.slots.talk.view.show_row(id, 0.0) } else { s.demo.window.slots.talk.view.scrub(0.5, s.page_h) }
         }
-        .Select(primary) => s.window.perform(.Select(if primary { s.thread.clone() } else { s.other.clone() }), mut c)
-        .Close => s.window.perform(.New("miso"), mut c)
-        .Focus => s.window.focus(mut c)
+        .Select(primary) => s.demo.perform(.Select(if primary { s.thread.clone() } else { s.other.clone() }), mut c)
+        .Close => s.demo.perform(.New("miso"), mut c)
+        .Focus => c.scope(|move m: client.window.Msg| -> client.demo.Msg { .Window(move m) }) { mut c => s.demo.window.focus(mut c) }
         .Send => {
-            s.window.perform(.Write("Check the next revision."), mut c)
-            s.window.perform(.Send, mut c)
-            s.window.focus(mut c)
+            s.demo.perform(.Write("Check the next revision."), mut c)
+            s.demo.perform(.Send, mut c)
+            c.scope(|move m: client.window.Msg| -> client.demo.Msg { .Window(move m) }) { mut c => s.demo.window.focus(mut c) }
         }
         .Finish(stop) => {
-            if stop { s.window.perform(.Stop, mut c) }
-            else if s.window.work.awaits is .Some((thread, run)) { s.window.perform(.Receive { thread: thread.clone(), run, event: .Finished }, mut c) }
+            if stop { s.demo.perform(.Stop, mut c) }
+            else if s.demo.driver.awaits is .Some((thread, run)) { s.demo.perform(.Receive { thread: thread.clone(), run, event: .Finished }, mut c) }
         }
         .Tool(t) => s.use_tool(t, mut c)
         .Nudge(_) | .Slide(_) | .Nothing => {}
@@ -125,7 +125,7 @@ priv fn Stage.act(mut s: Stage, deed: Deed, mut c: ui.Cmds<client.window.Msg>) {
 }
 
 /// The plan of the conversation in front.
-fn Stage.nodes(s: Stage) -> Vec<model.TranscriptNode> { if s.window.work.app.current() is .Some(c) { model.TranscriptPlan.of(c).nodes.clone() } else { [] } }
+fn Stage.nodes(s: Stage) -> Vec<model.TranscriptNode> { if s.demo.window.work.app.current() is .Some(c) { model.TranscriptPlan.of(c).nodes.clone() } else { [] } }
 /// The row for a part of an entry.
 fn Stage.node(s: Stage, part: model.NodePart, entry: str) -> Option<u64> {
     for n in s.nodes() { if n.id.part == part && (entry == "" || n.id.entry == entry) { return .Some(client.transcript.row_id(n.id)) } }
@@ -141,22 +141,22 @@ fn Stage.work(s: Stage) -> Option<(model.NodeId, model.NodeId)> {
 priv fn Stage.deliver(mut s: Stage, all: Vec<kit.images.Image>, loaded: bool) {
     let here: Set<str> = Set.new()
     for i in 0..all.len() { if if loaded { i != 1 } else { i >= all.len() - all.len() / 2 } { let _ = here.insert(all[i].source.clone()) } }
-    s.window.slots.talk.view.assets.pictures = move here
+    s.demo.window.slots.talk.view.assets.pictures = move here
 }
-priv fn Stage.show_thread(mut s: Stage, id: str, mut c: ui.Cmds<client.window.Msg>) { s.window.perform(.Select(id.clone()), mut c) }
+priv fn Stage.show_thread(mut s: Stage, id: str, mut c: ui.Cmds<client.demo.Msg>) { s.demo.perform(.Select(id.clone()), mut c) }
 
-priv fn Stage.use_tool(mut s: Stage, t: Tool, mut c: ui.Cmds<client.window.Msg>) {
+priv fn Stage.use_tool(mut s: Stage, t: Tool, mut c: ui.Cmds<client.demo.Msg>) {
     match t {
-        .Completed => s.window.slots.talk.view.scrub(0.0, s.page_h)
-        .Work | .Reopen => if s.work() is .Some((work, _)) { s.window.slots.talk.fold(work, true) }
-        .Searches => if s.work() is .Some((_, group)) { s.window.slots.talk.fold(group, true) }
-        .Collapse => if s.work() is .Some((work, _)) { s.window.slots.talk.fold(work, false) }
-        .RichAnswer => s.window.slots.talk.view.scrub(1.0, s.page_h)
+        .Completed => s.demo.window.slots.talk.view.scrub(0.0, s.page_h)
+        .Work | .Reopen => if s.work() is .Some((work, _)) { s.demo.window.slots.talk.fold(work, true) }
+        .Searches => if s.work() is .Some((_, group)) { s.demo.window.slots.talk.fold(group, true) }
+        .Collapse => if s.work() is .Some((work, _)) { s.demo.window.slots.talk.fold(work, false) }
+        .RichAnswer => s.demo.window.slots.talk.view.scrub(1.0, s.page_h)
         .Stopped | .Running => {
             s.show_thread(if t is .Stopped { "studies" } else { "live" }, mut c)
             s.deliver(if t is .Stopped { kit.images.sample_landscapes() } else { kit.images.sample_windows() }, true)
             // The strip hangs under the step that looked at the images.
-            for n in s.nodes() { if n.initially_open { s.window.slots.talk.view.show_row(client.transcript.row_id(n.id), 0.0); break } }
+            for n in s.nodes() { if n.initially_open { s.demo.window.slots.talk.view.show_row(client.transcript.row_id(n.id), 0.0); break } }
         }
         .Pan48 => s.deliver(kit.images.sample_landscapes(), false)
         .Images48 => s.deliver(kit.images.sample_landscapes(), true)
@@ -164,15 +164,15 @@ priv fn Stage.use_tool(mut s: Stage, t: Tool, mut c: ui.Cmds<client.window.Msg>)
         .Images15 => s.deliver(kit.images.sample_windows(), true)
         .MixedCalls => for n in s.nodes() {
             if n.children.len() != pixelbook.examples.transcript.mixed().len() { continue }
-            s.window.slots.talk.view.show_row(client.transcript.row_id(n.id), 0.0)
-            s.window.slots.talk.fold(n.id, true)
+            s.demo.window.slots.talk.view.show_row(client.transcript.row_id(n.id), 0.0)
+            s.demo.window.slots.talk.fold(n.id, true)
         }
         .Approval => s.show_thread("review", mut c)
         .Failure => s.show_thread("failed", mut c)
         .Diff => for n in s.nodes() {
             if !(n.id.part is .Group) || n.children.is_empty() { continue }
-            s.window.slots.talk.fold(n.id, true)
-            s.window.slots.talk.fold(n.children[n.children.len() - 1].id, true)
+            s.demo.window.slots.talk.fold(n.id, true)
+            s.demo.window.slots.talk.fold(n.children[n.children.len() - 1].id, true)
         }
     }
 }

@@ -1,18 +1,18 @@
 /// A sidebar on data of its own, in its pane: what Sidebar and Sections show.
 namespace pixelbook.examples.side_pane
 
-pub enum Msg { Pane(pixelbook.examples.pane.Msg), Side(client.sidebar.Msg) }
+pub enum Msg { Pane(pixelbook.examples.pane.Msg), Side(client.sidebar.Msg), Driver(client.samples.Msg) }
 
 pub struct State {
-    pub work: client.workspace.Workspace
+    pub data: client.samples.Sample
     pub sidebar: client.sidebar.Sidebar
     pane: pixelbook.examples.pane.State
     /// A line over the example.
     pub note: str = ""
 }
 
-pub fn State.of(move work: client.workspace.Workspace, move sidebar: client.sidebar.Sidebar, variant: u64, note: str = "") -> State {
-    State { work: move work, sidebar: move sidebar, pane: pixelbook.examples.pane.State { edge: .Leading, native: pixelbook.NATIVE + variant.to_u32() * 2 }, note: note.clone() }
+pub fn State.of(move data: client.samples.Sample, move sidebar: client.sidebar.Sidebar, variant: u64, note: str = "") -> State {
+    State { data: move data, sidebar: move sidebar, pane: pixelbook.examples.pane.State { edge: .Leading, native: pixelbook.NATIVE + variant.to_u32() * 2 }, note: note.clone() }
 }
 
 pub fn example(s: State) -> pixelbook.Example<Msg> {
@@ -23,9 +23,9 @@ pub fn covered<M>(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<M>) ->
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     let pane = pixelbook.examples.pane.open(s.pane, p, area, mut v, |move m: pixelbook.examples.pane.Msg| -> Msg { .Pane(move m) })
-    if pane.seen > 0.0 { v.scope("list", |move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut v => s.sidebar.draw(s.work.app, p, area.w, area.h, mut v) } }
+    if pane.seen > 0.0 { v.scope("list", |move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut v => s.sidebar.draw(s.data.work.app, p, area.w, area.h, mut v) } }
     pixelbook.examples.pane.close(s.pane, move pane, p, area, mut v, |move m: pixelbook.examples.pane.Msg| -> Msg { .Pane(move m) })
-    v.scope("over", |move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut v => s.sidebar.draw_over(s.work.app, p, area.w, area.h, mut v) }
+    v.scope("over", |move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut v => s.sidebar.draw_over(s.data.work.app, p, area.w, area.h, mut v) }
 }
 
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
@@ -34,17 +34,34 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 }
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
+    let revision = s.data.work.revision
     match move m {
         .Pane(m) => c.scope(|move m: pixelbook.examples.pane.Msg| -> Msg { .Pane(move m) }) { mut c => s.pane.on(move m, mut c) }
         .Side(m) => {
-            let (changes, said) = (s.work.revision, s.work.said)
-            c.scope(|move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut c =>
-                let out = s.sidebar.on(move m, mut s.work, mut c)
-                // There is no composer here to go on in.
-                if out is .Compose | .Review { .. } && !s.work.app.selected.is_empty() { s.sidebar.take_keyboard(mut c) }
+            let out = c.scope(|move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut c => s.sidebar.on(move m, s.data.work.app, mut c) }
+            let writes = match move out {
+                .Do { action, keyboard } => {
+                    s.data.work.perform(move action, c.now())
+                    keyboard is .Composer
+                }
+                .CreateSection { name, moving, keyboard } => {
+                    s.data.work.create_section(name, moving, c.now())
+                    keyboard is .Composer
+                }
+                .Compose => true
+                .Timestamps(_) | .Nothing => false
             }
-            if s.work.revision != changes { host.report(if s.work.app.current() is .Some(t) { t.title.clone() } else { s.work.app.project_label() }) }
-            if s.work.said != said { host.report(s.work.message) }
+            // There is no composer here to go on in.
+            if writes && !s.data.work.app.selected.is_empty() {
+                c.scope(|move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut c => s.sidebar.take_keyboard(mut c) }
+            }
         }
+        .Driver(m) => c.scope(|move m: client.samples.Msg| -> Msg { .Driver(move m) }) { mut c => s.data.on(move m, mut c) }
     }
+    c.scope(|move m: client.samples.Msg| -> Msg { .Driver(move m) }) { mut c => s.data.run(mut c) }
+    s.sidebar.sync(s.data.work.app, c.now())
+    if s.data.work.revision != revision {
+        host.report(if s.data.work.app.current() is .Some(t) { t.title.clone() } else { s.data.work.app.project_label() })
+    }
+    if s.data.driver.take_news() is .Some(words) { host.report(words) }
 }

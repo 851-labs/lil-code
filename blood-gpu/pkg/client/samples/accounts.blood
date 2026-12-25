@@ -1,5 +1,5 @@
 /// The accounts, tools and folders of the sample workspaces.
-namespace client.workspace
+namespace client.samples
 
 pub fn codex_account() -> model.ConnectedAccount { model.ConnectedAccount { id: "codex", name: "Codex", provider: .Tool(.Codex), subscription: true } }
 pub fn claude_account() -> model.ConnectedAccount { model.ConnectedAccount { id: "claude", name: "Claude Code", provider: .Tool(.Claude), subscription: true } }

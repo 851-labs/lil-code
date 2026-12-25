@@ -20,10 +20,10 @@ pub fn Window.commands(w: Window) -> Vec<Command> {
     out.push(Command { title: if now.left > 0.0 { "Hide sidebar" } else { "Show sidebar" }, icon: "sidebar.left", hint: "⌃⌘S", key: .Some(chord('s', ui.Mods { cmd: true, ctrl: true })), msg: .Toggle(.Side) })
     if !w.is_fresh() { out.push(Command { title: "Jump to latest message", icon: "arrow.down.to.line", msg: .Latest }) } else if app.can_choose_location() {
         let place = if app.draft().location == model.Location.Local { model.Location.Worktree } else { model.Location.Local }
-        out.push(Command { title: "Use ${place.name()}", icon: "arrow.triangle.branch", keywords: "location checkout", msg: .Work(.Perform(.Location(place))) })
+        out.push(Command { title: "Use ${place.name()}", icon: "arrow.triangle.branch", keywords: "location checkout", msg: .Do(.Location(place)) })
     }
     if app.can_choose_access() {
-        for one in app.access_options() { if one != app.draft().access { out.push(Command { title: one.name(), icon: "checkmark.shield", hint: "Access", msg: .Work(.Perform(.Access(one))) }) } }
+        for one in app.access_options() { if one != app.draft().access { out.push(Command { title: one.name(), icon: "checkmark.shield", hint: "Access", msg: .Do(.Access(one)) }) } }
     }
     if w.work.can_go(false) { out.push(Command { title: "Back", icon: "chevron.backward", hint: "⌘[", key: .Some(ui.cmd("[")), keywords: "history previous", msg: .Go(false) }) }
     if w.work.can_go(true) { out.push(Command { title: "Forward", icon: "chevron.forward", hint: "⌘]", key: .Some(ui.cmd("]")), keywords: "history next", msg: .Go(true) }) }

@@ -3,7 +3,7 @@
 namespace pixelbook.session
 
 /// `Settled` comes when the settings window changed the workspace.
-pub enum Msg { Compose(client.composer.Msg), Foot(kit.transcript.Msg), Settled }
+pub enum Msg { Compose(client.composer.Msg), Foot(kit.transcript.Msg), Driver(client.samples.Msg), Settled }
 
 /// What the page has to do about a message.
 @derive(Copy, Eq) pub enum Out { Nothing, Accounts }
@@ -11,7 +11,7 @@ pub enum Msg { Compose(client.composer.Msg), Foot(kit.transcript.Msg), Settled }
 struct Foot { phase: model.Phase, available: bool, view: kit.transcript.State }
 
 pub struct State {
-    work: client.workspace.Workspace
+    data: client.samples.Sample
     composer: client.composer.Composer
     bar: bool
     glass: u32
@@ -22,7 +22,7 @@ pub struct State {
 pub const PANES: u32 = client.composer.MENUS + 1
 
 /// `bar` shows where a new conversation will run.
-pub fn start(move work: client.workspace.Workspace, bar: bool, glass: u32) -> State { State { composer: client.composer.Composer.new(work.app), work: move work, bar, glass } }
+pub fn start(move data: client.samples.Sample, bar: bool, glass: u32) -> State { State { composer: client.composer.Composer.new(data.work.app), data: move data, bar, glass } }
 
 pub fn example<M>(s: State) -> pixelbook.Example<M> { pixelbook.Example { min_w: 440.0, max_w: 760.0, resettable: true } }
 
@@ -33,26 +33,36 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
             v.spacer("under foot", .Fill, .Fixed(16.0))
         }
         v.scope("composer", |move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut v =>
-            if s.bar && s.composer.has_context(s.work.app) {
-                s.composer.draw_context(s.work.app, p, area.w, mut v)
+            if s.bar && s.composer.has_context(s.data.work.app) {
+                s.composer.draw_context(s.data.work.app, p, area.w, mut v)
                 v.spacer("under bar", .Fill, .Fixed(36.0 - client.composer.BAR))
             }
-            let _ = s.composer.draw(s.composer.setup(s.work.app), p, s.glass, area.w, mut v)
+            let _ = s.composer.draw(s.composer.setup(s.data.work.app), p, s.glass, area.w, mut v)
         }
     }
 }
 
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     if s.foot is .Some(foot) { v.scope("foot", |move m: kit.transcript.Msg| -> Msg { .Foot(move m) }) { mut v => foot.view.draw_tips(p, mut v) } }
-    v.scope("composer", |move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut v => s.composer.draw_over(s.work.app, p, s.glass + 1, mut v) }
+    v.scope("composer", |move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut v => s.composer.draw_over(s.data.work.app, p, s.glass + 1, mut v) }
 }
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) -> Out {
-    let changes = s.work.changes
-    let said = s.work.said
-    let out = match move m {
-        .Compose(m) => c.scope(|move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut c => s.composer.on(move m, mut s.work, mut c) }
-        .Settled => { s.work.refresh(); c.scope(|move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut c => s.composer.sync(s.work.app, mut c) }; client.composer.Out.Nothing }
+    let changes = s.data.work.changes
+    let out: Out = .Nothing
+    match move m {
+        .Compose(m) => {
+            let asked = c.scope(|move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut c => s.composer.on(move m, s.data.work.app, mut c) }
+            s.data.work.app.composing = s.composer.is_composing()
+            match move asked {
+                .Do(action) => s.data.work.perform(move action, c.now())
+                .Ask(intent) => s.data.work.ask(move intent)
+                .Accounts => { out = .Accounts }
+                .Nothing => ()
+            }
+        }
+        .Driver(m) => c.scope(|move m: client.samples.Msg| -> Msg { .Driver(move m) }) { mut c => s.data.on(move m, mut c) }
+        .Settled => s.data.work.refresh()
         .Foot(m) => {
             if s.foot is .None { return .Nothing }
             let ask: Option<kit.transcript.Ask> = .None
@@ -61,34 +71,31 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
                 ask = c.scope(|move m: kit.transcript.Msg| -> Msg { .Foot(move m) }) { mut c => foot.view.on(move m, mut c) }
                 s.foot = .Some(move foot)
             }
-            if ask is .Some(.Accept) { s.answer(true, mut c) }
-            if ask is .Some(.Decline) { s.answer(false, mut c) }
-            client.composer.Out.Nothing
+            if ask is .Some(.Accept) { s.answer(true, c.now()) }
+            if ask is .Some(.Decline) { s.answer(false, c.now()) }
         }
     }
-    if s.work.said != said { host.report(s.work.message) }
-    if s.work.changes != changes { s.follow(c.now(), mut host) }
-    if out is .Accounts { .Accounts } else { .Nothing }
+    c.scope(|move m: client.samples.Msg| -> Msg { .Driver(move m) }) { mut c => s.data.run(mut c) }
+    let _ = c.scope(|move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut c => s.composer.sync(s.data.work.app, mut c) }
+    if s.data.driver.take_news() is .Some(words) { host.report(words) }
+    if s.data.work.changes != changes { s.follow(c.now(), mut host) }
+    out
 }
 
 /// Presses a button of the card.
-priv fn State.answer(mut s: State, yes: bool, mut c: ui.Cmds<Msg>) {
-    let thread = s.work.app.selected.clone()
-    let action: model.Action = match s.work.app.phase() {
+priv fn State.answer(mut s: State, yes: bool, now: u64) {
+    let thread = s.data.work.app.selected.clone()
+    let action: model.Action = match s.data.work.app.phase() {
         .Waiting(request) => .Respond { thread, approval: request.clone(), allow: yes }
         .Failed(_) => .Retry(thread)
         _ => return
     }
-    s.with_work(mut c) { mut w, mut c => w.perform(action.clone(), mut c) }
-}
-priv fn State.with_work(mut s: State, mut c: ui.Cmds<Msg>, act: |mut client.workspace.Workspace, mut ui.Cmds<client.workspace.Msg>| -> ()) {
-    c.scope(|move m: client.workspace.Msg| -> Msg { .Compose(.Work(move m)) }) { mut c => act(mut s.work, mut c) }
-    c.scope(|move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut c => s.composer.sync(s.work.app, mut c) }
+    s.data.work.perform(action, now)
 }
 
 /// Shows the end of the turn as it is now, and says how it goes.
 priv fn State.follow(mut s: State, now: u64, mut host: pixelbook.Host) {
-    let app = s.work.app
+    let app = s.data.work.app
     let phase = app.phase()
     let available = app.available()
     if phase is .Idle { s.foot = .None } else if !(s.foot is .Some(old) && old.phase == phase && old.available == available) {

@@ -25,7 +25,7 @@ pub fn start(variant: u64) -> State {
     let app = model.App.sample(model.MockClient {})
     if variant == 2 { let _ = app.perform(.Host(.Mini)) }
     let accounts = client.accounts.Accounts.new(app)
-    let session = pixelbook.session.start(client.workspace.Workspace.example(client.workspace.Start {}), true, pixelbook.NATIVE)
+    let session = pixelbook.session.start(client.samples.example(client.samples.Start {}), true, pixelbook.NATIVE)
     State { shows: match variant { 0 => .Saved, 3 => .Setup, _ => .Linked }, session: move session, app: move app, accounts: move accounts, setup: pixelbook.account_setup.start() }
 }
 

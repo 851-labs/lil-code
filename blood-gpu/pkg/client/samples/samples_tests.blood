@@ -1,0 +1,177 @@
+namespace client.samples
+
+/// A sample whose waits are over at once.
+struct Bench { s: Sample, due: Vec<Msg> = [] }
+fn bench(move s: Sample) -> Bench { Bench { s: move s } }
+fn Bench.keep(mut b: Bench, move cmds: ui.Cmds<Msg>) {
+    cmds.drain { move e => if e is .After { msg, .. } { b.due.push(move msg) } }
+}
+fn Bench.perform(mut b: Bench, move action: model.Action) {
+    let cmds = ui.Cmds.new<Msg>()
+    b.s.perform(move action, mut cmds)
+    b.keep(move cmds)
+}
+/// Runs what is due now, but not what follows from it. Says whether there was anything.
+fn Bench.step(mut b: Bench) -> bool {
+    let due = std.mem.take(mut b.due)
+    if due.is_empty() { return false }
+    let cmds = ui.Cmds.new<Msg>()
+    for msg in move due { b.s.on(move msg, mut cmds) }
+    b.keep(move cmds)
+    true
+}
+fn Bench.finish(mut b: Bench) { for _ in 0..2000 { if !b.step() { return } } }
+fn Bench.ask(mut b: Bench, move intent: model.WindowIntent) {
+    let cmds = ui.Cmds.new<Msg>()
+    b.s.work.ask(move intent)
+    b.s.run(mut cmds)
+    b.keep(move cmds)
+}
+
+test "A turn plays to its end, and an approval goes on with it" {
+    let b = bench(mock())
+    b.perform(.Write("Check the tests"))
+    b.perform(.Access(.Ask))
+    b.perform(.Send)
+    assert b.s.is_playing()
+    b.finish()
+    let .Waiting(approval) = b.s.work.app.phase() else { assert false }
+    let thread = b.s.work.app.selected.clone()
+    b.perform(.Respond { thread, approval, allow: true })
+    b.finish()
+    assert b.s.work.app.phase() == model.Phase.Idle && !b.s.is_playing() && b.s.driver.playing.is_empty()
+    assert b.s.work.app.current() is .Some(c) && !c.changes.is_empty()
+}
+
+test "Stopping ends a playback, and the next one is its own" {
+    let b = bench(mock())
+    b.perform(.Write("Check the tests"))
+    b.perform(.Send)
+    for _ in 0..4 { let _ = b.step() }
+    b.perform(.Stop)
+    assert !b.s.is_playing()
+    let entries = if b.s.work.app.current() is .Some(c) { c.entries.len() } else { 0 }
+    b.finish()
+    assert b.s.driver.playing.is_empty() && b.s.work.app.current() is .Some(c) && c.entries.len() == entries
+    b.perform(.Write("Once more"))
+    b.perform(.Send)
+    b.finish()
+    assert b.s.work.app.phase() == model.Phase.Idle
+}
+
+test "A failed turn can be tried again" {
+    let b = bench(mock())
+    b.perform(.Select("window-restoration"))
+    assert b.s.work.app.can_retry()
+    b.perform(.Retry("window-restoration"))
+    assert b.s.is_playing()
+    b.finish()
+    assert !(b.s.work.app.phase() is .Failed(_))
+}
+
+test "Turns go on in conversations that are not in front" {
+    let b = bench(mock())
+    b.perform(.Write("First"))
+    b.perform(.Send)
+    let first = b.s.work.app.selected.clone()
+    b.perform(.NewThread)
+    b.perform(.Write("Second"))
+    b.perform(.Send)
+    assert b.s.driver.playing.len() == 2
+    b.finish()
+    assert b.s.work.app.thread(first) is .Some(c) && c.unread && b.s.work.app.phase() == model.Phase.Idle
+}
+
+test "Every workspace is its own" {
+    let one = bench(mock())
+    let two = bench(mock())
+    one.perform(.Write("Only here"))
+    one.perform(.Send)
+    assert one.s.is_playing() && !two.s.is_playing()
+    assert two.s.work.app.draft().text == "" && two.s.work.app.threads.len() + 1 == one.s.work.app.threads.len()
+}
+
+test "Drafts stay with their conversations, and Back finds the way" {
+    let b = bench(mock())
+    b.perform(.NewThread)
+    b.perform(.Write("New one"))
+    b.perform(.Select("pinned-threads"))
+    b.perform(.Write("A reply"))
+    b.perform(.Select("split-panes"))
+    assert b.s.work.app.draft().text == "" && b.s.work.can_go(false) && !b.s.work.can_go(true)
+    b.s.work.go(false, 0)
+    assert b.s.work.app.selected == "pinned-threads" && b.s.work.app.draft().text == "A reply" && b.s.work.can_go(true)
+    b.s.work.go(false, 0)
+    assert b.s.work.app.selected == "" && b.s.work.app.draft().text == "New one"
+    b.s.work.go(true, 0)
+    assert b.s.work.app.selected == "pinned-threads"
+}
+
+test "Sample folders keep their IDs, and permissions never move with a draft" {
+    let b = bench(example(Start { input: model.Input { text: "A question" } }))
+    b.perform(.AddProject)
+    assert b.s.work.app.state.project_id == "work" && b.s.work.app.draft().text == "A question"
+    b.perform(.Access(.Ask))
+    b.perform(.Location(.Worktree))
+    assert b.s.work.app.draft().access == model.Access.Ask && b.s.work.app.draft().location == model.Location.Worktree
+    b.perform(.AddProject)
+    assert b.s.work.app.state.project_id == "home" && b.s.work.app.draft().text == "A question"
+    assert b.s.work.app.draft().access == model.Access.None && b.s.work.app.draft().location == model.Location.Local
+    b.perform(.Access(.ReadOnly))
+    b.perform(.ChooseProject("work"))
+    assert b.s.work.app.draft().access == model.Access.None && b.s.work.app.draft().text == "A question"
+    b.perform(.AddProject)
+    assert b.s.work.app.project == "Chats"
+    b.perform(.AddProject)
+    assert b.s.driver.take_news() == .Some("All sample projects added")
+    b.perform(.NewThread)
+    assert b.s.work.app.state.project_id == "" && b.s.work.app.draft().text == ""
+}
+
+test "A sample message asks once, and only for the turn that allowed it" {
+    let b = bench(example(Start { project: .Some(fieldbook()), input: model.Input { text: "Run the tests.", access: .Ask } }))
+    b.perform(.Send)
+    let thread = b.s.work.app.selected.clone()
+    let .Waiting(approval) = b.s.work.app.phase() else { assert false }
+    assert approval.details == "swift test" && b.s.work.app.draft().access == model.Access.None && b.s.work.app.can_respond(true)
+    b.perform(.Respond { thread: thread.clone(), approval, allow: false })
+    assert b.s.work.app.phase() == model.Phase.Idle && b.s.work.app.available()
+    b.perform(.Write("Thanks"))
+    b.perform(.Send)
+    assert b.s.work.app.selected == thread && b.s.work.app.phase() == model.Phase.Idle && b.s.work.app.draft().text == ""
+    assert b.s.work.app.state.threads.len() == 1 && b.s.work.app.state.threads[0].messages.len() == 4
+}
+
+test "Changing the harness keeps the draft" {
+    let b = bench(example(Start { first_run: true, input: model.Input { text: "Hello" } }))
+    assert !b.s.work.app.can_send("Hello")
+    b.ask(.ChooseHarness(.Codex))
+    assert b.s.work.app.can_send("Hello") && b.s.work.app.draft().text == "Hello" && b.s.work.app.state.provider == .Tool(.Codex)
+    b.perform(.AddAccount)
+    assert b.s.driver.take_news() == .Some("Added Claude Code")
+    b.perform(.Account("claude"))
+    assert b.s.work.app.state.provider == .Tool(.Claude) && b.s.work.app.draft().text == "Hello"
+}
+
+test "Shared history opens with its original harness" {
+    let b = bench(example(Start { sample_history: true }))
+    assert b.s.work.app.selected == "map" && b.s.work.app.threads.len() == 2
+    b.perform(.Select("keys"))
+    assert b.s.work.app.selected == "keys" && b.s.work.app.state.account_id == "claude" && b.s.work.app.threads.len() == 2
+    b.perform(.Select("map"))
+    assert b.s.work.app.state.account_id == "codex" && b.s.work.app.threads[0].entries.len() == 2
+}
+
+test "Text that another draft pushes out can be reopened" {
+    let b = bench(example(Start { project: .Some(fieldbook()), input: model.Input { text: "First" } }))
+    b.perform(.Account("claude"))
+    b.perform(.Account("codex"))
+    assert b.s.work.app.state.notice == "" && b.s.work.app.draft().text == "First"
+    b.perform(.ChooseProject("home"))
+    b.perform(.Write(""))
+    b.perform(.ChooseProject("work"))
+    b.perform(.Write("Second"))
+    b.perform(.ChooseProject("home"))
+    b.perform(.ChooseProject("work"))
+    assert b.s.work.app.draft().text == "Second"
+}

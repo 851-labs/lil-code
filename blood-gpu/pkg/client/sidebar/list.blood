@@ -50,34 +50,31 @@ fn Sidebar.show_rows(mut s: Sidebar, app: model.App, reveal: str, now: u64) {
     if s.carried.is_empty() { s.list.apply(move items, selected, reveal, now) } else { s.list.apply_now(move items, selected, reveal, now) }
 }
 
-fn Sidebar.on_list(mut s: Sidebar, move m: kit.navigation.Msg, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>) -> Out {
+fn Sidebar.on_list(mut s: Sidebar, move m: kit.navigation.Msg, app: model.App, mut cmds: ui.Cmds<Msg>) -> Out {
     let event = cmds.scope(|move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut c => s.list.on(move m, mut c) }
-    let carried = s.list.carried()
-    let turned = carried != s.carried
-    s.carried = move carried
-    let out: Out = .Nothing
+    s.carried = s.list.carried()
     match move event {
-        .Some(.Selected { id, keys }) => out = s.open(id, keys, mut w, mut cmds)
-        .Some(.Toggled(id)) => out = s.open(id, true, mut w, mut cmds)
-        .Some(.Acted { id, action }) => s.act(id, action, mut w, mut cmds)
-        .Some(.Menu(id)) => cmds.context_menu_at(s.list.row_id(id), s.menu(id, w.app))
-        .Some(.Dropped { id, group, before }) => s.drop(id, group, before, mut w, mut cmds)
-        _ => {}
+        .Some(.Selected { id, keys }) => s.open(id, if keys { .List } else { .Composer }, app, mut cmds)
+        .Some(.Toggled(id)) => s.open(id, .List, app, mut cmds)
+        .Some(.Acted { id, action }) => s.act(id, action, app)
+        .Some(.Menu(id)) => {
+            cmds.context_menu_at(s.list.row_id(id), s.menu(id, app))
+            .Nothing
+        }
+        .Some(.Dropped { id, group, before }) => s.drop(id, group, before, app)
+        _ => .Nothing
     }
-    // Empty groups come up to be dropped on, and leave again.
-    if turned { s.refresh(w.app, "", cmds.now()) }
-    out
 }
 
 /// Puts a conversation where it was dropped.
-priv fn Sidebar.drop(mut s: Sidebar, id: str, group: str, before: str, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>) {
-    let .Some(.Thread(thread)) = model.SidebarItem.from_key(id) else { return }
-    let .Some(.Group(group)) = model.SidebarItem.from_key(group) else { return }
+priv fn Sidebar.drop(mut s: Sidebar, id: str, group: str, before: str, app: model.App) -> Out {
+    let .Some(.Thread(thread)) = model.SidebarItem.from_key(id) else { return .Nothing }
+    let .Some(.Group(group)) = model.SidebarItem.from_key(group) else { return .Nothing }
     let next = if model.SidebarItem.from_key(before) is .Some(.Thread(next)) { next.clone() } else { "" }
     let change: model.ThreadOrganization = match group {
         .Pinned => .InsertPinned { thread: thread.clone(), before: next }
         .Custom(section) => .Move { thread: thread.clone(), section: section.clone(), before: next }
         _ => .Move { thread: thread.clone(), section: "", before: "" }
     }
-    s.organize(change, thread, mut w, mut cmds)
+    s.organize(change, thread, app)
 }

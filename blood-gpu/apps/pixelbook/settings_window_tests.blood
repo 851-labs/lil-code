@@ -9,17 +9,17 @@ fn tell(move live: Live, move m: LiveMsg) -> (Live, Host) {
 }
 
 test "the palette's commands open Settings, at General or at Accounts" {
-    let (live, a) = tell(Live.start("panels", 0), .Panels(.Window(.Settings(false))))
+    let (live, a) = tell(Live.start("panels", 0), .Panels(.Window(.Window(.Settings(false)))))
     assert a.settings == .Some(client.settings.Section.General)
-    let (_, b) = tell(move live, .Panels(.Window(.Settings(true))))
+    let (_, b) = tell(move live, .Panels(.Window(.Window(.Settings(true)))))
     assert b.settings == .Some(client.settings.Section.Accounts)
 }
 test "a window takes over what was changed in Settings" {
     let (live, _) = tell(Live.start("panels", 0), .Panels(.Settled(client.settings.Preferences { animations: false, timestamps: false })))
     let .Panels(s) = move live else { assert false; return }
-    assert s.window.preferences() == client.settings.Preferences { animations: false, timestamps: false }
-    assert s.window.work.changes > 0
-    assert !pixelbook.examples.panels.start(2).window.preferences().animations
+    assert s.demo.window.preferences() == client.settings.Preferences { animations: false, timestamps: false }
+    assert s.demo.window.work.changes > 0
+    assert !pixelbook.examples.panels.start(2).demo.window.preferences().animations
 }
 test "an example has one desk, and a new turn gets a new one" {
     let d = SettingsDesks {}

@@ -62,31 +62,44 @@ priv fn Sidebar.edit_name(mut s: Sidebar, move what: Named, title: str, label: s
     s.name = .Some(NameEditor { what: move what, title: title.clone(), label: label.clone(), current: current.clone(), field: move field, y, row: h })
 }
 
-fn Sidebar.on_name(mut s: Sidebar, move m: NameMsg, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>) -> Out {
+fn Sidebar.on_name(mut s: Sidebar, move m: NameMsg, app: model.App, mut cmds: ui.Cmds<Msg>) -> Out {
     let .Some(e) = std.mem.replace(mut s.name, .None) else { return .Nothing }
+    // The keyboard goes back to who had it.
+    let keyboard: Keyboard = if e.listed { .List } else { .Composer }
     match move m {
-        .Edit(change) => { let _ = e.field.apply_change(change); s.name = .Some(move e) }
-        .At { field, listed } => { cmds.focus(field); e.ready = true; e.listed = listed; s.name = .Some(move e) }
-        .Cancel => return s.leave_name(e.listed, mut cmds)
+        .Edit(change) => {
+            let _ = e.field.apply_change(change)
+            s.name = .Some(move e)
+            .Nothing
+        }
+        .At { field, listed } => {
+            cmds.focus(field)
+            e.ready = true
+            e.listed = listed
+            s.name = .Some(move e)
+            .Nothing
+        }
+        .Cancel => {
+            if keyboard is .Composer { return .Compose }
+            s.take_keyboard(mut cmds)
+            .Nothing
+        }
         .Commit => {
-            let .Some(name) = e.accepts(w.app) else { s.name = .Some(move e); return .Nothing }
-            match e.what {
-                .Section { rename, moving } => if rename.is_empty() {
-                    let id = w.app.make_id("section")
-                    s.organize(.Create { section: model.ThreadSection { id, name }, moving: moving.clone() }, moving, mut w, mut cmds)
-                } else { s.organize(.Rename { section: rename.clone(), name }, "", mut w, mut cmds) }
-                .Thread(id) => s.organize(.Title { thread: id.clone(), title: name }, id, mut w, mut cmds)
+            let .Some(name) = e.accepts(app) else {
+                s.name = .Some(move e)
+                return .Nothing
             }
-            return s.leave_name(e.listed, mut cmds)
+            if keyboard is .List { s.take_keyboard(mut cmds) }
+            match e.what {
+                .Section { rename, moving } => {
+                    if !rename.is_empty() { return s.organize(.Rename { section: rename.clone(), name }, "", app, keyboard) }
+                    s.reveal = moving.clone()
+                    .CreateSection { name, moving: moving.clone(), keyboard }
+                }
+                .Thread(id) => s.organize(.Title { thread: id.clone(), title: name }, id, app, keyboard)
+            }
         }
     }
-    .Nothing
-}
-/// Gives the keyboard back to who had it.
-priv fn Sidebar.leave_name(s: Sidebar, listed: bool, mut cmds: ui.Cmds<Msg>) -> Out {
-    if !listed { return .Compose }
-    s.take_keyboard(mut cmds)
-    .Nothing
 }
 
 fn Sidebar.draw_name(s: Sidebar, app: model.App, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg>) {

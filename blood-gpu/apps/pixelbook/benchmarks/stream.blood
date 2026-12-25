@@ -98,7 +98,7 @@ fn stream_on(mut a: App, mut w: ui.Scene<SceneMsg>, seq: u64, now: u64) -> (bool
         type_text(mut a, mut w, letter)
         f.expected.push(letter)
         f.typed += 1
-        if a.stage.window.composer.text() != f.expected && a.visit.out.get("firstDivergence") is .None { a.visit.out.set("firstDivergence", f.typed.to_f64()) }
+        if a.stage.demo.window.composer.text() != f.expected && a.visit.out.get("firstDivergence") is .None { a.visit.out.set("firstDivergence", f.typed.to_f64()) }
     }
     let long = c.seconds().to_f64()
     if f.sent == count && f.typed == edits && f.fresh.is_empty() && elapsed >= long && (f.shown == count || c is .Cancel) || elapsed > long + 5.0 {
@@ -159,7 +159,7 @@ priv fn Visit.report(mut v: Visit, f: Feed, s: Stage, w: ui.Scene<SceneMsg>) {
     }
     for (e, _) in all { v.trace.events.push(e.clone()) }
     let count = v.c.seconds() * PER_SECOND
-    let typed = s.window.composer.text()
+    let typed = s.demo.window.composer.text()
     v.out.set("maxDrift", f.drift)
     v.out.set("merged", f.merged.to_f64())
     v.out.set("packets", f.sent.to_f64())
@@ -170,7 +170,7 @@ priv fn Visit.report(mut v: Visit, f: Feed, s: Stage, w: ui.Scene<SceneMsg>) {
     v.out.check(f.drift <= 1.0, "Reading position moved while the reply was streaming")
     v.out.check(typed == f.expected && f.typed == v.c.seconds() * 8, "Composer text diverged")
     let answer = ""
-    if s.window.work.app.current() is .Some(c) {
+    if s.demo.window.work.app.current() is .Some(c) {
         for e in c.entries { if e.block is .Reply(text) { answer = text.clone() } }
         v.out.check(c.phase is .Idle, "Reply did not end")
     }

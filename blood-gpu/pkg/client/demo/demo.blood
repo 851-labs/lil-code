@@ -1,0 +1,62 @@
+/// The whole window on sample data, for the galleries.
+///
+///     let s = Demo.of(client.samples.mock(), 100)
+///     match s.on(msg, mut cmds) { .Settings { accounts } => .., _ => () }
+///     s.draw(p, 1100.0, 700.0, mut v)
+namespace client.demo
+
+pub enum Msg { Window(client.window.Msg), Driver(client.samples.Msg) }
+
+pub struct Demo { pub window: client.window.Window, pub driver: client.samples.Driver }
+
+/// `glass` numbers the window's glass, as in `Window.new`.
+pub fn Demo.of(move sample: client.samples.Sample, glass: u32) -> Demo {
+    let client.samples.Sample { work, driver } = move sample
+    Demo { window: client.window.Window.new(move work, glass), driver: move driver }
+}
+
+/// Starts a sample again: this one is `old` with other data, and drops what was still on its way there.
+pub fn Demo.replaces(mut s: Demo, old: Demo) {
+    s.window.replaces(old.window)
+    s.driver.replaces(old.driver)
+}
+
+pub fn Demo.on(mut s: Demo, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> client.window.Out {
+    match move msg {
+        .Window(m) => {
+            let out = cmds.scope(|move m: client.window.Msg| -> Msg { .Window(move m) }) { mut c => s.window.on(move m, mut c) }
+            s.run(mut cmds)
+            out
+        }
+        .Driver(m) => {
+            cmds.scope(|move m: client.samples.Msg| -> Msg { .Driver(move m) }) { mut c => s.driver.on(move m, mut s.window.work, mut c) }
+            s.sync(mut cmds)
+            .Nothing
+        }
+    }
+}
+pub fn Demo.perform(mut s: Demo, move action: model.Action, mut cmds: ui.Cmds<Msg>) {
+    cmds.scope(|move m: client.window.Msg| -> Msg { .Window(move m) }) { mut c => s.window.perform(move action, mut c) }
+    s.run(mut cmds)
+}
+/// Carries out what the window asked for, and shows what came of it.
+priv fn Demo.run(mut s: Demo, mut cmds: ui.Cmds<Msg>) {
+    let before = s.window.work.revision
+    cmds.scope(|move m: client.samples.Msg| -> Msg { .Driver(move m) }) { mut c => s.driver.run(mut s.window.work, mut c) }
+    if s.window.work.revision != before { s.sync(mut cmds) }
+}
+priv fn Demo.sync(mut s: Demo, mut cmds: ui.Cmds<Msg>) {
+    cmds.scope(|move m: client.window.Msg| -> Msg { .Window(move m) }) { mut c => s.window.sync(mut c) }
+}
+/// Shows what the settings changed.
+pub fn Demo.settle(mut s: Demo, to: client.settings.Preferences, mut cmds: ui.Cmds<Msg>) {
+    cmds.scope(|move m: client.window.Msg| -> Msg { .Window(move m) }) { mut c => s.window.settle(to, mut c) }
+}
+pub fn Demo.is_playing(s: Demo) -> bool { s.driver.is_playing(s.window.work.app) }
+
+pub fn Demo.draw(s: Demo, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg>) {
+    v.scope("demo", |move m: client.window.Msg| -> Msg { .Window(move m) }) { mut v => s.window.draw(p, w, h, mut v) }
+}
+pub fn Demo.draw_over(s: Demo, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.scope("demo", |move m: client.window.Msg| -> Msg { .Window(move m) }) { mut v => s.window.draw_over(p, mut v) }
+}

@@ -11,27 +11,27 @@ pub fn story() -> pixelbook.Story {
 }
 
 pub enum Msg {
-    Window(client.window.Msg)
+    Window(client.demo.Msg)
     /// Looks whether the Mac's voice is done.
     Listen
     /// The settings window changed something.
     Settled(client.settings.Preferences)
 }
 
-pub struct State { window: client.window.Window }
+pub struct State { demo: client.demo.Demo }
 
 pub fn start(variant: u64) -> State {
     let app = model.App.sample(model.MockClient {})
     let first = app.threads[0].id.clone()
     let _ = app.perform(.Select(first))
-    let window = client.window.Window.new(client.workspace.Workspace.of(move app), pixelbook.NATIVE + variant.to_u32() * 16)
-    window.lights = true
-    window.corners = 12.0
+    let demo = client.demo.Demo.of(client.samples.Sample.of(move app), pixelbook.NATIVE + variant.to_u32() * 16)
+    demo.window.lights = true
+    demo.window.corners = 12.0
     // Every example would answer them at once, and Pixelbook has some of its own.
-    window.shortcuts = false
-    window.prefer(variant != 2, true)
-    if variant == 1 { window.show_changes() }
-    State { window: move window }
+    demo.window.shortcuts = false
+    demo.window.prefer(variant != 2, true)
+    if variant == 1 { demo.window.show_changes() }
+    State { demo: move demo }
 }
 
 pub fn example(s: State) -> pixelbook.Example<Msg> {
@@ -39,29 +39,29 @@ pub fn example(s: State) -> pixelbook.Example<Msg> {
 }
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
-    v.scope("window", |move m: client.window.Msg| -> Msg { .Window(move m) }) { mut v => s.window.draw(p, area.w, area.h, mut v) }
+    v.scope("window", |move m: client.demo.Msg| -> Msg { .Window(move m) }) { mut v => s.demo.draw(p, area.w, area.h, mut v) }
 }
 
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
-    v.scope("window", |move m: client.window.Msg| -> Msg { .Window(move m) }) { mut v => s.window.draw_over(p, mut v) }
+    v.scope("window", |move m: client.demo.Msg| -> Msg { .Window(move m) }) { mut v => s.demo.draw_over(p, mut v) }
 }
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     match move m {
         .Window(m) => {
-            let out = c.scope(|move m: client.window.Msg| -> Msg { .Window(move m) }) { mut c => s.window.on(move m, mut c) }
+            let out = c.scope(|move m: client.demo.Msg| -> Msg { .Window(move m) }) { mut c => s.demo.on(move m, mut c) }
             match out {
                 .Open(link) => host.open(link)
-                .Timestamps(on) => s.window.prefer(s.window.moves, on)
+                .Timestamps(on) => s.demo.window.prefer(s.demo.window.moves, on)
                 .Speak(words) => { host.read(words); c.after(std.time.millis(pixelbook.LISTEN_MS), .Listen) }
                 .Quiet => host.hush()
                 .Settings { accounts } => host.show_settings(if accounts { .Accounts } else { .General })
                 .Nothing => {}
             }
         }
-        .Listen => if s.window.is_speaking() {
-            if host.reads { c.after(std.time.millis(pixelbook.LISTEN_MS), .Listen) } else { s.window.hush() }
+        .Listen => if s.demo.window.is_speaking() {
+            if host.reads { c.after(std.time.millis(pixelbook.LISTEN_MS), .Listen) } else { s.demo.window.hush() }
         }
-        .Settled(to) => c.scope(|move m: client.window.Msg| -> Msg { .Window(move m) }) { mut c => s.window.settle(to, mut c) }
+        .Settled(to) => c.scope(|move m: client.demo.Msg| -> Msg { .Window(move m) }) { mut c => s.demo.settle(to, mut c) }
     }
 }

@@ -1,23 +1,14 @@
-/// The state behind one Miso window, and what carries out its effects.
+/// The state behind one Miso window.
 ///
-/// A view reads `w.app` and changes it with `perform`. Turns of the simulated client play on
-/// timers of the window, so give `cmds` the scope that brings `Msg` back here:
+/// A view reads `w.app`, and its owner changes it with `perform`. What has to happen outside of the window
+/// then waits in `take_effects`, for whoever runs the window: `client.samples` plays them.
 ///
-///     let w = Workspace.mock()
-///     w.perform(.Send, mut cmds)
-///     w.on(msg, mut cmds)
+///     let w = Workspace.of(app)
+///     w.perform(.Send, cmds.now())
+///     for effect in move w.take_effects() { .. }
 ///
 /// Nothing is shared: a page can hold as many workspaces as it likes.
 namespace client.workspace
-
-pub enum Msg {
-    Perform(model.Action)
-    /// The next event of a playback is due.
-    Play(u64)
-}
-
-/// A turn of the simulated client that is under way.
-struct Playback { id: u64, thread: str, run: u64, steps: Vec<model.Step>, next: u64 = 0 }
 
 /// An approval that a person has to confirm in a sheet first.
 pub struct Review { pub ticket: u64, pub approval: model.Approval, pub allow: bool }
@@ -26,29 +17,15 @@ pub struct Workspace {
     pub app: model.App
     /// Back and Forward.
     pub history: model.NavigationHistory
-    /// What the workspace had to say last, such as "Added Claude Code". `said` counts the messages.
-    pub message: str = ""
-    pub said: u64 = 0
     pub review: Option<Review> = .None
     /// Goes up with every change, so that a view can tell whether anything happened.
     pub revision: u64 = 0
     /// Goes up when what a window shows may have changed. Typing and saving don't count.
     pub changes: u64 = 0
-    playing: Vec<Playback> = []
-    plays: u64 = 0
-    /// Answers a connected window made with `example`. The simulated client needs none.
-    sample: SampleWorkspace = SampleWorkspace {}
-    answers: bool = false
-    /// Whether the owner sends the events of a turn, with `.Perform(.Receive)`. The simulated client is quiet then.
-    pub fed: bool = false
-    /// The conversation and the run that wait for them.
-    pub awaits: Option<(str, u64)> = .None
+    effects: Vec<model.Effect> = []
     shown: model.DraftKey
     reader: str = ""
 }
-
-/// A window of the simulated client.
-pub fn Workspace.mock() -> Workspace { Workspace.of(model.App.sample(model.MockClient {})) }
 
 /// A window that shows `app` as it is.
 pub fn Workspace.of(move app: model.App) -> Workspace {
@@ -57,160 +34,63 @@ pub fn Workspace.of(move app: model.App) -> Workspace {
     Workspace { app: move app, history: model.NavigationHistory.new(key), shown: key, reader }
 }
 
-/// How a connected sample starts. Without anything it's a new window on Codex.
-pub struct Start {
-    pub account: model.ConnectedAccount = codex_account()
-    pub project: Option<model.Project> = .None
-    pub input: model.Input = model.Input {}
-    /// No account is connected yet.
-    pub first_run: bool = false
-    /// Two conversations that belong to different harnesses.
-    pub sample_history: bool = false
-    /// The project of the second conversation. The first one's when left out.
-    pub second_project: Option<model.Project> = .None
-    /// How the sidebar groups the conversations.
-    pub grouping: model.SidebarGrouping = model.SidebarGrouping.None
-}
-
-/// A window on a workspace with snapshots, as the app has. It opens no folder and starts no service.
-pub fn Workspace.example(start: Start) -> Workspace {
-    let sample = SampleWorkspace {}
-    let window = model.SavedWindow { fresh: model.SavedDraft.from_input(start.input) }
-    let state = sample.open(start, mut window)
-    let first = sample.snapshot(state, window)
-    if sample.organization is .Some(d) {
-        let grouped = model.ConversationDirectory { grouping: start.grouping, ..d.clone() }
-        sample.organization = .Some(grouped.clone())
-        first.directory = .Some(grouped)
-    }
-    let w = Workspace.of(model.App.connect(first, model.WindowDrafts.new(window, false)))
-    w.sample = move sample
-    w.answers = true
-    w
-}
-
-/// Takes over from the workspace before, for a gallery that starts a sample again. Its timers are still
-/// on their way, and must not play the turns of this one.
-pub fn Workspace.replaces(mut w: Workspace, old: Workspace) { w.plays = old.plays }
-
-pub fn Workspace.on(mut w: Workspace, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
-    match move msg {
-        .Perform(action) => w.perform(move action, mut cmds)
-        .Play(id) => w.play_next(id, mut cmds)
-    }
-}
-
-/// Asks for something, and carries out what follows from it. The rules are the model's: an action
-/// that isn't allowed does nothing.
-pub fn Workspace.perform(mut w: Workspace, move action: model.Action, mut cmds: ui.Cmds<Msg>) {
-    w.app.now = cmds.now() / 1_000_000_000
+/// Asks for something at `now_ns`. The rules are the model's: an action that isn't allowed does nothing.
+pub fn Workspace.perform(mut w: Workspace, move action: model.Action, now_ns: u64) {
+    w.app.now = now_ns / 1_000_000_000
     let effects = w.app.perform(move action)
-    w.serve(move effects, mut cmds)
+    w.keep(move effects)
 }
+
+/// Asks the workspace behind a connected window for another snapshot.
+pub fn Workspace.ask(mut w: Workspace, move intent: model.WindowIntent) { w.effects.push(.Send(move intent)) }
 
 /// Shows another snapshot of a connected workspace.
-pub fn Workspace.apply(mut w: Workspace, move state: model.ConnectedState, mut cmds: ui.Cmds<Msg>) {
-    w.app.now = cmds.now() / 1_000_000_000
+pub fn Workspace.apply(mut w: Workspace, move state: model.ConnectedState, now_ns: u64) {
+    w.app.now = now_ns / 1_000_000_000
     let effects = w.app.apply(move state)
-    w.serve(move effects, mut cmds)
+    w.keep(move effects)
     w.follow()
 }
 
 /// Something else changed `app`, such as the settings. Views that watch `changes` show it.
-pub fn Workspace.refresh(mut w: Workspace) { w.revision += 1; w.changes += 1; w.follow() }
-
-/// Closes the review sheet with the person's answer.
-pub fn Workspace.confirm(mut w: Workspace, accepted: bool, mut cmds: ui.Cmds<Msg>) {
-    let review = std.mem.replace(mut w.review, .None)
-    if review is .Some(r) { w.perform(.Confirmed { ticket: r.ticket, accepted }, mut cmds) }
+pub fn Workspace.refresh(mut w: Workspace) {
+    w.revision += 1
+    w.changes += 1
+    w.follow()
 }
 
-fn Workspace.serve(mut w: Workspace, move effects: Vec<model.Effect>, mut cmds: ui.Cmds<Msg>) {
+/// Closes the review sheet with the person's answer.
+pub fn Workspace.confirm(mut w: Workspace, accepted: bool, now_ns: u64) {
+    let review = std.mem.replace(mut w.review, .None)
+    if review is .Some(r) { w.perform(.Confirmed { ticket: r.ticket, accepted }, now_ns) }
+}
+
+/// Makes a section, with the conversation `moving` in it unless that is empty.
+pub fn Workspace.create_section(mut w: Workspace, name: str, moving: str, now_ns: u64) {
+    let section = model.ThreadSection { id: w.app.make_id("section"), name: name.clone() }
+    w.perform(.Organize(.Create { section, moving: moving.clone() }), now_ns)
+}
+
+/// What has to be carried out now, in order. Each effect says which action answers it.
+pub fn Workspace.take_effects(mut w: Workspace) -> Vec<model.Effect> { std.mem.replace(mut w.effects, []) }
+
+/// Does what only concerns the window, and keeps the rest for the owner.
+priv fn Workspace.keep(mut w: Workspace, move effects: Vec<model.Effect>) {
     if effects.is_empty() { return }
     w.revision += 1
     for effect in move effects {
         match move effect {
-            .Changed => { w.changes += 1; w.follow() }
+            .Changed => {
+                w.changes += 1
+                w.follow()
+            }
+            // The views read the transcript in every frame while it grows.
             .Output { .. } => ()
-            .Run(turn) => if w.fed { w.awaits = .Some((turn.thread.clone(), turn.run)) } else { w.play(turn, mut cmds) }
-            .Send(intent) => w.receive(intent, mut cmds)
-            .Request { ticket, request } => w.reply(ticket, request, mut cmds)
             .Confirm { ticket, approval, allow } => { w.review = .Some(Review { ticket, approval, allow }) }
-            // Typing saves once it pauses, not with every letter.
-            .SaveSoon { revision } => cmds.after(std.time.millis(250), .Perform(.SaveDue { revision }))
-            // Samples keep nothing on disk.
-            .Save { .. } => w.perform(.Saved { ok: true }, mut cmds)
+            other => w.effects.push(move other)
         }
     }
 }
-
-// Turns of the simulated client.
-
-fn Workspace.play(mut w: Workspace, turn: model.Turn, mut cmds: ui.Cmds<Msg>) {
-    w.plays += 1
-    w.playing.push(Playback { id: w.plays, thread: turn.thread.clone(), run: turn.run, steps: model.MockClient.run(turn) })
-    w.wait(w.playing.len() - 1, mut cmds)
-}
-/// Waits for the playback's next event, or forgets a playback that has none.
-fn Workspace.wait(mut w: Workspace, i: u64, mut cmds: ui.Cmds<Msg>) {
-    let p = w.playing.get_view(i) ?? return
-    if p.next < p.steps.len() {
-        cmds.after(std.time.millis(p.steps[p.next].delay.to_i64()), .Play(p.id))
-    } else {
-        let _ = w.playing.try_remove(i)
-    }
-}
-fn Workspace.play_next(mut w: Workspace, id: u64, mut cmds: ui.Cmds<Msg>) {
-    let .Some(i) = w.playing.find_index({ p => p.id == id }) else { return }
-    let thread = w.playing[i].thread.clone()
-    let run = w.playing[i].run
-    // Stopping, or a retry, ends this playback.
-    if !w.app.is_running(thread, run) {
-        let _ = w.playing.try_remove(i)
-        return
-    }
-    let event = w.playing[i].steps[w.playing[i].next].event.clone()
-    w.playing[i].next += 1
-    // The next wait starts first: an event that ends the turn also ends the playback.
-    w.wait(i, mut cmds)
-    w.perform(.Receive { thread, run, event }, mut cmds)
-}
-/// Whether a turn is still playing.
-pub fn Workspace.is_playing(w: Workspace) -> bool { w.playing.any({ p => w.app.is_running(p.thread, p.run) }) }
-
-// The connected sample.
-
-pub fn Workspace.receive(mut w: Workspace, intent: model.WindowIntent, mut cmds: ui.Cmds<Msg>) {
-    if !w.answers { return }
-    let answer = w.sample.receive(intent, w.app.state, w.app.drafts.value)
-    match move answer {
-        .Nothing => ()
-        .Said(message) => w.say(message)
-        .Show { state, message } => {
-            w.show(state, mut cmds)
-            if !message.is_empty() { w.say(message) }
-        }
-        .Open { state, thread } => {
-            w.app.drafts.select(thread)
-            w.show(state, mut cmds)
-        }
-        .Move { state, window } => {
-            w.app.bind(model.WindowDrafts.new(window, false))
-            w.show(state, mut cmds)
-        }
-    }
-}
-fn Workspace.reply(mut w: Workspace, ticket: u64, request: model.ConversationRequest, mut cmds: ui.Cmds<Msg>) {
-    if !w.answers { return }
-    let result = w.sample.reply(request, w.app.state)
-    w.perform(.Reply { ticket, result: move result }, mut cmds)
-    w.show(w.app.state.clone(), mut cmds)
-}
-fn Workspace.show(mut w: Workspace, state: model.ConnectedState, mut cmds: ui.Cmds<Msg>) {
-    let next = w.sample.snapshot(state, w.app.drafts.value)
-    w.apply(move next, mut cmds)
-}
-fn Workspace.say(mut w: Workspace, message: str) { w.message = message.clone(); w.said += 1 }
 
 // Back and Forward.
 
@@ -231,9 +111,11 @@ fn Workspace.follow(mut w: Workspace) {
     w.shown = key
     w.reader = reader
 }
-pub fn Workspace.can_go(w: Workspace, forward: bool) -> bool { if forward { w.history.can_go_forward() } else { w.history.can_go_back() } }
-pub fn Workspace.go(mut w: Workspace, forward: bool, mut cmds: ui.Cmds<Msg>) {
+pub fn Workspace.can_go(w: Workspace, forward: bool) -> bool {
+    if forward { w.history.can_go_forward() } else { w.history.can_go_back() }
+}
+pub fn Workspace.go(mut w: Workspace, forward: bool, now_ns: u64) {
     let target = if forward { w.history.forward() } else { w.history.back() }
     let .Some(key) = target else { return }
-    w.perform(if key.thread.is_empty() { .NewThread } else { .Select(key.thread.clone()) }, mut cmds)
+    w.perform(if key.thread.is_empty() { .NewThread } else { .Select(key.thread.clone()) }, now_ns)
 }

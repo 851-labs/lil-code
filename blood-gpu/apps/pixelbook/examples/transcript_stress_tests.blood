@@ -82,7 +82,7 @@ test "a message plays its turn over the panel" {
     d.send(.Up { x: 700.0, y: 762.0 })
     d.wait(3)
     d.kind("Remember the first visible row")
-    assert d.stress().writer.work.app.draft().text == "Remember the first visible row"
+    assert d.stress().writer.data.work.app.draft().text == "Remember the first visible row"
     d.press(.Enter)
     assert d.stress().writer.shown is .Streaming && d.stress().writer.foot is .Some(_)
     d.wait(400)

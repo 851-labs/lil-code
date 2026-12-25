@@ -2,9 +2,9 @@
 /// conversation will run, and a draft of its own for every conversation.
 ///
 ///     let c = Composer.new(w.app)
-///     match c.on(msg, mut w, mut cmds) { .Accounts => .., _ => () }
-///     c.sync(w.app, mut cmds)                    // after anything else changed the workspace
-///     c.draw(w.app, p, 7, width, mut v)
+///     match c.on(msg, w.app, mut cmds) { .Do(action) => w.perform(action, cmds.now()), .Accounts => .., .. }
+///     c.sync(w.app, mut cmds)                    // then, and after anything else changed the workspace
+///     c.draw(c.setup(w.app), p, 7, width, mut v)
 ///     c.draw_over(w.app, p, 8, mut v)            // at the end of the window's root, in the same scope
 namespace client.composer
 
@@ -17,13 +17,19 @@ pub enum Msg {
     Focus
     /// Where the panel is drawn. `draw` reports it.
     At(ui.Id)
-    /// For the workspace. The answers to what the composer asked come back here.
-    Work(client.workspace.Msg)
 }
 @derive(Copy, Eq, Show) pub enum Place { Host, Project, Location, Branch }
 
 /// What the window has to do about a message.
-@derive(Copy, Eq, Show) pub enum Out { Nothing, Sent, Accounts }
+pub enum Out {
+    Nothing
+    /// Change the workspace, then `sync`.
+    Do(model.Action)
+    /// Ask the workspace behind a connected window, then `sync`.
+    Ask(model.WindowIntent)
+    /// Show the accounts.
+    Accounts
+}
 
 /// An editor that is put away while another draft shows, with its selection and undo.
 struct Kept { key: model.DraftKey, editor: ui.TextArea }
@@ -41,6 +47,10 @@ pub struct Composer {
     offered: Vec<Choice> = []
     /// Projects that the picker leaves out.
     pub hidden: Vec<str> = []
+    /// The draft that was sent, until the model has taken its text or refused it.
+    sending: Option<model.DraftKey> = .None
+    /// The next `sync` brings the keyboard back to the editor.
+    returns: bool = false
 }
 
 pub fn Composer.new(app: model.App) -> Composer {
@@ -55,8 +65,35 @@ pub fn Composer.focus(c: Composer, mut cmds: ui.Cmds<Msg>) { if !c.at.is_none() 
 /// What the editor holds.
 pub fn Composer.text(c: Composer) -> str { c.field.editor.text.clone() }
 
-/// Shows the draft of the conversation in front.
-pub fn Composer.sync(mut c: Composer, app: model.App, mut cmds: ui.Cmds<Msg>) {
+/// Whether an input method is still putting a word together. Nothing should take the draft away then.
+pub fn Composer.is_composing(c: Composer) -> bool { c.field.editor.composing() }
+
+/// Follows the workspace: shows the draft of the conversation in front. Says whether a message just left.
+pub fn Composer.sync(mut c: Composer, app: model.App, mut cmds: ui.Cmds<Msg>) -> bool {
+    c.show(app, mut cmds)
+    let went = c.has_left(app)
+    // What was sent can't be brought back with Undo.
+    if went is .Some(key) {
+        c.kept.retain { k => k.key != key }
+        if app.draft().text.is_empty() { c.field.editor.reset("") }
+    }
+    if c.returns {
+        c.returns = false
+        c.focus(mut cmds)
+    }
+    went.is_some()
+}
+/// The draft that was sent, once its text is gone. One that was refused keeps it.
+priv fn Composer.has_left(mut c: Composer, app: model.App) -> Option<model.DraftKey> {
+    if app.busy() { return .None }
+    let key = std.mem.replace(mut c.sending, .None) ?? return .None
+    let left = if !key.thread.is_empty() { app.thread(key.thread) is .Some(t) && t.draft.text.is_empty() }
+        else if app.connected { app.drafts.value.fresh.text.is_empty() }
+        // The simulated client opens the new conversation at once.
+        else { !app.selected.is_empty() || app.draft().text.is_empty() }
+    if left { .Some(key) } else { .None }
+}
+priv fn Composer.show(mut c: Composer, app: model.App, mut cmds: ui.Cmds<Msg>) {
     let key = app.draft_key()
     let text = app.draft().text.clone()
     let fresh = fresh_of(app)
@@ -86,7 +123,7 @@ priv fn Composer.close_menus(mut c: Composer, mut cmds: ui.Cmds<Msg>) {
 /// Closes menus that no longer say what choosing in them does.
 priv fn Composer.settle(mut c: Composer, app: model.App, mut cmds: ui.Cmds<Msg>) {
     let setup = c.setup(app)
-    let now = composer_choices(app).harness.options()
+    let now = harness_menu(app).options()
     cmds.scope(|move m: kit.composer.Msg| -> Msg { .Box(move m) }) { mut b =>
         // Never change which account Return will choose in an open menu.
         if now != c.offered { c.field.dismiss_one(.Harness, mut b) }
@@ -140,78 +177,65 @@ fn Composer.open_picker(c: Composer) -> Option<kit.composer.Picker> {
     .None
 }
 
-/// Changes the workspace and follows it.
-fn Composer.ask(mut c: Composer, move action: model.Action, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>) {
-    cmds.scope(|move m: client.workspace.Msg| -> Msg { .Work(move m) }) { mut s => w.perform(move action, mut s) }
-    c.sync(w.app, mut cmds)
-}
-fn Composer.request(mut c: Composer, move intent: model.WindowIntent, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>) {
-    cmds.scope(|move m: client.workspace.Msg| -> Msg { .Work(move m) }) { mut s => w.receive(intent, mut s) }
-    c.sync(w.app, mut cmds)
-}
-
-pub fn Composer.on(mut c: Composer, move msg: Msg, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>) -> Out {
+pub fn Composer.on(mut c: Composer, move msg: Msg, app: model.App, mut cmds: ui.Cmds<Msg>) -> Out {
     match move msg {
-        .Box(m) => return c.on_box(move m, mut w, mut cmds)
-        .Place(place, m) => c.on_place(place, move m, mut w, mut cmds)
+        .Box(m) => return c.on_box(move m, app, mut cmds)
+        .Place(place, m) => return c.on_place(place, move m, app, mut cmds)
         .Tip(m) => c.bar.tips.on(move m, mut cmds) { move m => .Tip(move m) }
-        .Do(action) => { c.ask(move action, mut w, mut cmds); c.focus(mut cmds) }
+        .Do(action) => {
+            c.returns = true
+            return .Do(move action)
+        }
         .Focus => c.focus(mut cmds)
         .At(id) => { c.at = id }
-        .Work(m) => {
-            cmds.scope(|move m: client.workspace.Msg| -> Msg { .Work(move m) }) { mut s => w.on(move m, mut s) }
-            c.sync(w.app, mut cmds)
-        }
     }
     .Nothing
 }
 
-fn Composer.on_box(mut c: Composer, move m: kit.composer.Msg, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>) -> Out {
-    let setup = if m is .Menu(which, _) { c.with_menu(w.app, which) } else { c.setup(w.app) }
-    let out = cmds.scope(|move m: kit.composer.Msg| -> Msg { .Box(move m) }) { mut b => kit.composer.on(mut c.field, setup, move m, mut b) }
-    w.app.composing = c.field.editor.composing()
+fn Composer.on_box(mut c: Composer, move m: kit.composer.Msg, app: model.App, mut cmds: ui.Cmds<Msg>) -> Out {
+    let setup = if m is .Menu(which, _) { c.with_menu(app, which) } else { c.setup(app) }
+    let out = cmds.scope(|move m: kit.composer.Msg| -> Msg { .Box(move m) }) { mut b =>
+        kit.composer.on(mut c.field, setup, move m, mut b)
+    }
     match out {
-        .Edited => c.ask(.Write(c.field.editor.text.clone()), mut w, mut cmds)
-        .Send => return c.send(mut w, mut cmds)
-        .Stop => c.ask(.Stop, mut w, mut cmds)
-        .Chose { which, id } => return c.chose(which, id, mut w, mut cmds)
-        .Notice => if composer_notice(w.app) is .Some(n) {
-            match follow_notice(w.app, n) {
-                .Ignore => ()
-                .OpenAccounts => return .Accounts
-                .RetryPending => c.ask(.RetryPending, mut w, mut cmds)
-                .Recover(r) => c.request(.Recover(r), mut w, mut cmds)
+        .Edited => {
+            c.sending = .None
+            .Do(.Write(c.field.editor.text.clone()))
+        }
+        .Send => c.send(app)
+        .Stop => .Do(.Stop)
+        .Chose { which, id } => chose(app, which, id)
+        .Notice => {
+            let shown = composer_notice(app) ?? return .Nothing
+            match follow_notice(app, shown) {
+                .Ignore => .Nothing
+                .OpenAccounts => .Accounts
+                .RetryPending => .Do(.RetryPending)
+                .Recover(r) => .Ask(.Recover(r))
             }
         }
-        .Nothing | .Attach => ()
+        .Nothing | .Attach => .Nothing
     }
-    .Nothing
 }
 
 /// Sends the draft, as the button and Return do. The model refuses what can't be sent.
-pub fn Composer.send(mut c: Composer, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>) -> Out {
-    if c.field.editor.composing() { return .Nothing }
-    let key = c.key.clone()
-    let had = kit.composer.has_message(w.app.draft().text)
-    c.ask(.Send, mut w, mut cmds)
-    let went = had && w.app.draft().text.is_empty()
-    // What was sent can't be brought back with Undo.
-    if went { c.kept.retain { k => k.key != key }; c.field.editor.reset("") }
-    c.focus(mut cmds)
-    if went { .Sent } else { .Nothing }
+pub fn Composer.send(mut c: Composer, app: model.App) -> Out {
+    if c.is_composing() { return .Nothing }
+    if kit.composer.has_message(app.draft().text) { c.sending = .Some(c.key.clone()) }
+    c.returns = true
+    .Do(.Send)
 }
 
-/// Does what was picked in one of the panel's menus.
-fn Composer.chose(mut c: Composer, which: kit.composer.Picker, id: str, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>) -> Out {
+/// What a row of one of the panel's menus does.
+priv fn chose(app: model.App, which: kit.composer.Picker, id: str) -> Out {
     match which {
-        .Access => if access_named(id) is .Some(to) { c.ask(.Access(to), mut w, mut cmds) }
-        .Model => c.ask(.Model(id.clone()), mut w, mut cmds)
-        .Harness => match harness_action(w.app, id, composer_choices(w.app).harness) {
-            .Some(.Account(account)) => c.ask(.Account(account.clone()), mut w, mut cmds)
-            .Some(.Harness(harness)) => c.request(.ChooseHarness(harness), mut w, mut cmds)
-            .Some(.Manage) => if w.app.connected { c.ask(.AddAccount, mut w, mut cmds) } else { return .Accounts }
-            .None => ()
+        .Access => if access_named(id) is .Some(to) { .Do(.Access(to)) } else { .Nothing }
+        .Model => .Do(.Model(id.clone()))
+        .Harness => match harness_action(app, id, harness_menu(app)) {
+            .Some(.Account(account)) => .Do(.Account(account.clone()))
+            .Some(.Harness(harness)) => .Ask(.ChooseHarness(harness))
+            .Some(.Manage) => if app.connected { .Do(.AddAccount) } else { .Accounts }
+            .None => .Nothing
         }
     }
-    .Nothing
 }

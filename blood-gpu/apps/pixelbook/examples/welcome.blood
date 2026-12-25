@@ -11,13 +11,13 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Show, Begin, Tip(kit.TipMsg), Window(client.window.Msg) }
+pub enum Msg { Show, Begin, Tip(kit.TipMsg), Window(client.demo.Msg) }
 
 pub struct State {
     variant: u64
     welcome: client.setup.Welcome = client.setup.Welcome {}
     /// What takes the place of the welcome.
-    window: client.window.Window
+    demo: client.demo.Demo
     /// The welcome is on screen.
     greets: bool
     /// The new window's editor gets the keyboard as soon as it is there.
@@ -27,13 +27,13 @@ pub struct State {
 
 pub fn start(variant: u64) -> State {
     let history = variant == 2
-    let work = client.workspace.Workspace.example(client.workspace.Start { first_run: !history, sample_history: history })
-    let window = client.window.Window.new(move work, pixelbook.NATIVE + variant.to_u32() * 16)
-    window.lights = true
-    window.corners = 12.0
+    let data = client.samples.example(client.samples.Start { first_run: !history, sample_history: history })
+    let demo = client.demo.Demo.of(move data, pixelbook.NATIVE + variant.to_u32() * 16)
+    demo.window.lights = true
+    demo.window.corners = 12.0
     // Every example would answer them at once, and Pixelbook has some of its own.
-    window.shortcuts = false
-    State { variant, window: move window, greets: variant == 0 }
+    demo.window.shortcuts = false
+    State { variant, demo: move demo, greets: variant == 0 }
 }
 
 pub fn example(s: State) -> pixelbook.Example<Msg> {
@@ -59,12 +59,12 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     }
     // The composer of a new conversation, with 16 points around it.
     kit.place_styled(mut v, "editor", ui.Rect.new(0.0, TALL / 2.0 - 51.0, area.w, 136.0), ui.Style { blocks_input: false }) { mut v => }
-    v.scope("window", |move m: client.window.Msg| -> Msg { .Window(move m) }) { mut v => s.window.draw(p, area.w, area.h, mut v) }
+    v.scope("window", |move m: client.demo.Msg| -> Msg { .Window(move m) }) { mut v => s.demo.draw(p, area.w, area.h, mut v) }
 }
 
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     if s.greets { kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) }; return }
-    v.scope("window", |move m: client.window.Msg| -> Msg { .Window(move m) }) { mut v => s.window.draw_over(p, mut v) }
+    v.scope("window", |move m: client.demo.Msg| -> Msg { .Window(move m) }) { mut v => s.demo.draw_over(p, mut v) }
 }
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
@@ -74,23 +74,22 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
         .Begin => if s.welcome.start(c.now(), false) {
             s.greets = false
             s.wants = true
-            s.window.arrive(c.now())
+            s.demo.window.arrive(c.now())
         }
         .Tip(m) => s.tips.on(move m, mut c) { move m => .Tip(move m) }
         .Window(m) => {
-            let said = s.window.work.said
-            let out = c.scope(|move m: client.window.Msg| -> Msg { .Window(move m) }) { mut c => s.window.on(move m, mut c) }
+            let out = c.scope(|move m: client.demo.Msg| -> Msg { .Window(move m) }) { mut c => s.demo.on(move m, mut c) }
             match out {
                 .Open(link) => host.open(link)
-                .Timestamps(on) => s.window.prefer(s.window.moves, on)
+                .Timestamps(on) => s.demo.window.prefer(s.demo.window.moves, on)
                 // A page has no voice of its own, so the button doesn't stay down.
-                .Speak(_) => s.window.hush()
+                .Speak(_) => s.demo.window.hush()
                 _ => {}
             }
-            if s.window.work.said != said { host.report(s.window.work.message) }
-            if s.wants && !s.window.composer.focus_id().is_none() {
+            if s.demo.driver.take_news() is .Some(words) { host.report(words) }
+            if s.wants && !s.demo.window.composer.focus_id().is_none() {
                 s.wants = false
-                c.scope(|move m: client.window.Msg| -> Msg { .Window(move m) }) { mut c => s.window.focus(mut c) }
+                c.scope(|move m: client.window.Msg| -> Msg { .Window(.Window(move m)) }) { mut c => s.demo.window.focus(mut c) }
                 // It can sit just below the fold on a short page.
                 c.scroll(host.at.child("editor").child("at"), .Reveal, false)
             }

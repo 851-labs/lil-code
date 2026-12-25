@@ -31,7 +31,7 @@ pub fn start(variant: u64) -> pixelbook.examples.side_pane.State {
     }
     let _ = app.perform(.Select(front))
     let sidebar = client.sidebar.Sidebar.arranged(app, layout)
-    pixelbook.examples.side_pane.State.of(client.workspace.Workspace.of(move app), move sidebar, variant)
+    pixelbook.examples.side_pane.State.of(client.samples.Sample.of(move app), move sidebar, variant)
 }
 
 pub fn example(s: pixelbook.examples.side_pane.State) -> pixelbook.Example<pixelbook.examples.side_pane.Msg> { pixelbook.examples.side_pane.example(s) }

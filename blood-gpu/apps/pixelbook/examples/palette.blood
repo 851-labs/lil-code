@@ -10,12 +10,12 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Open, Palette(kit.PaletteMsg), Window(client.window.Msg), Tip(kit.TipMsg) }
+pub enum Msg { Open, Palette(kit.PaletteMsg), Window(client.demo.Msg), Tip(kit.TipMsg) }
 
 pub struct State {
     variant: u64
     palette: kit.CommandPalette
-    window: client.window.Window
+    demo: client.demo.Demo
     tips: kit.Tips = kit.Tips {}
 }
 
@@ -23,11 +23,11 @@ const QUERIES: [str; 3] = ["", "miso", "no-matches"]
 
 pub fn start(variant: u64) -> State {
     // Its glass is never drawn.
-    let window = client.window.Window.new(client.workspace.Workspace.mock(), pixelbook.NATIVE)
+    let demo = client.demo.Demo.of(client.samples.mock(), pixelbook.NATIVE)
     // Without any width there is no room for its panes.
-    let nothing = ui.Cmds.new<client.window.Msg>()
-    let _ = window.on(.Here { id: ui.Id.none(), w: 0.0 }, mut nothing)
-    State { variant, palette: kit.CommandPalette.embedded(QUERIES[variant]), window: move window }
+    let nothing = ui.Cmds.new<client.demo.Msg>()
+    let _ = demo.on(.Window(.Here { id: ui.Id.none(), w: 0.0 }), mut nothing)
+    State { variant, palette: kit.CommandPalette.embedded(QUERIES[variant]), demo: move demo }
 }
 
 pub fn example(s: State) -> pixelbook.Example<Msg> {
@@ -36,7 +36,7 @@ pub fn example(s: State) -> pixelbook.Example<Msg> {
 
 fn State.actions(s: State) -> Vec<kit.PaletteAction> {
     let out: Vec<kit.PaletteAction> = []
-    for c in s.window.commands() { out.push(kit.PaletteAction { title: c.title.clone(), icon: c.icon.clone(), hint: c.hint.clone(), keywords: c.keywords.clone() }) }
+    for c in s.demo.window.commands() { out.push(kit.PaletteAction { title: c.title.clone(), icon: c.icon.clone(), hint: c.hint.clone(), keywords: c.keywords.clone() }) }
     out
 }
 
@@ -58,17 +58,17 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
         .Palette(m) => {
             let actions = s.actions()
             let .Some(i) = s.palette.on(move m, actions, false, mut c, |move m: kit.PaletteMsg| -> Msg { .Palette(move m) }) else { return }
-            let commands = s.window.commands()
-            s.follow(commands[i].msg.clone(), mut c)
+            let commands = s.demo.window.commands()
+            s.follow(.Window(commands[i].msg.clone()), mut c)
             host.report(actions[i].title)
         }
     }
 }
 
 /// Has the window do it. Only its timers matter here: nothing of it is there to scroll or to focus.
-priv fn State.follow(mut s: State, move m: client.window.Msg, mut c: ui.Cmds<Msg>) {
-    let asks = ui.Cmds.new<client.window.Msg>()
-    let _ = s.window.on(move m, mut asks)
+priv fn State.follow(mut s: State, move m: client.demo.Msg, mut c: ui.Cmds<Msg>) {
+    let asks = ui.Cmds.new<client.demo.Msg>()
+    let _ = s.demo.on(move m, mut asks)
     asks.drain() { move e =>
         if move e is .After { delay_ns, msg } { c.after(std.time.nanos(delay_ns), .Window(move msg)) }
     }

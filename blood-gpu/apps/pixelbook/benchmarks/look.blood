@@ -24,7 +24,7 @@ fn look_at(mut a: App, mut w: ui.Scene<SceneMsg>, look: Look) needs { Mac } {
             a.visit.out.set("resizeDrift", (now.y - a.visit.kept.y).abs().to_f64())
             a.visit.out.check(now.row == a.visit.kept.row, "Resize changed the reading entry")
         }
-        .Typed => a.visit.out.check(a.stage.window.composer.text() == SAMPLE, "Composer edit was lost")
+        .Typed => a.visit.out.check(a.stage.demo.window.composer.text() == SAMPLE, "Composer edit was lost")
         .Settled => { a.visit.out.set("settledMiB", mib()); a.visit.out.set("settledMounted", sight.rows.to_f64()) }
         .Empty => a.visit.out.set("emptyMiB", mib())
         .Left(i) => {
@@ -50,8 +50,8 @@ fn look_at(mut a: App, mut w: ui.Scene<SceneMsg>, look: Look) needs { Mac } {
         }
         .Tool(t) => a.visit.out.check(a.stage.shows_tool(t), "Incorrect state after ${t.id()}")
         .Kept => {
-            a.visit.out.check(w.focused() == a.stage.window.composer.focus_id(), "Image loading moved keyboard focus")
-            a.visit.out.check(a.stage.window.composer.text().starts_with("Keep this selection"), "Image loading changed the composer")
+            a.visit.out.check(w.focused() == a.stage.demo.window.composer.focus_id(), "Image loading moved keyboard focus")
+            a.visit.out.check(a.stage.demo.window.composer.text().starts_with("Keep this selection"), "Image loading changed the composer")
         }
         .Copy => a.copies(w)
         .Lines(name) => check_code(mut a, mut w, name)
@@ -92,14 +92,14 @@ priv fn Stage.shows_tool(s: Stage, t: Tool) -> bool {
             for n in s.nodes() { if n.children.len() == pixelbook.examples.transcript.mixed().len() { return ids.contains(client.transcript.row_id(n.children[0].id)) } }
             false
         }
-        .Approval => s.window.work.app.phase() is .Waiting(_)
-        .Failure => s.window.work.app.phase() is .Failed(_)
+        .Approval => s.demo.window.work.app.phase() is .Waiting(_)
+        .Failure => s.demo.window.work.app.phase() is .Failed(_)
         .Diff => { for n in s.nodes() { if n.id.part is .Group && !n.children.is_empty() { return ids.contains(client.transcript.row_id(n.children[n.children.len() - 1].id)) } }; false }
     }
 }
 /// How many images the first strip has.
 priv fn Stage.pictures(s: Stage) -> u64 {
-    if s.window.work.app.current() is .Some(c) { for e in c.entries { if e.block is .Work(.Call(call)) && call.kind is .Images(all) { return all.len() } } }
+    if s.demo.window.work.app.current() is .Some(c) { for e in c.entries { if e.block is .Work(.Call(call)) && call.kind is .Images(all) { return all.len() } } }
     0
 }
 
@@ -148,6 +148,6 @@ priv fn App.copies(mut a: App, w: ui.Scene<SceneMsg>) {
     if !(a.visit.c is .Code | .Unicode) { return }
     let source = a.visit.input.turns[0].reply
     let code = source["```swift\n".len()..source.len() - "\n```\n".len()]
-    let all = a.stage.window.slots.talk.view.everything()
+    let all = a.stage.demo.window.slots.talk.view.everything()
     a.visit.out.check(all.contains(code), "Copy across the viewport changed the text")
 }
