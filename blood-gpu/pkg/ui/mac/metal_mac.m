@@ -5137,10 +5137,25 @@ void ui_metal_use_layer_contents(UiMetal *m) {
 
 bool ui_metal_uses_layer_contents(const UiMetal *m) { return m && m->layer_contents; }
 
-void ui_metal_trim_layer_contents(UiMetal *m) {
-    if (!m || !m->layer_contents) return;
-    layer_ring_trim(&m->ring);
-    layer_ring_trim(&m->overlay_ring);
+uint32_t ui_metal_trim_layer_contents(UiMetal *m) {
+    if (!m || !m->layer_contents) return 0u;
+    layer_ring_trim(&m->ring, true);
+    layer_ring_trim(&m->overlay_ring, true);
+    return m->frame_ix;
+}
+
+void ui_metal_rest(UiMetal *m, uint32_t frame) {
+    if (!m || !m->layer_contents || m->frame_ix != frame) return;
+    layer_ring_trim(&m->ring, false);
+    layer_ring_trim(&m->overlay_ring, false);
+    layer_ring_trim(&m->caret.ring, false);
+    if (m->overlay_layer) layer_ring_crop(&m->overlay_ring, m->overlay_layer);
+    // A command buffer keeps what it still reads.
+    for (int i = 0; i < 3; i++) m->edge_tex[i] = nil;
+    m->blur_tex_a = nil;
+    m->blur_tex_b = nil;
+    m->blur_w = 0u;
+    m->blur_h = 0u;
 }
 
 void ui_metal_hold_caret(UiMetal *m, bool held) {

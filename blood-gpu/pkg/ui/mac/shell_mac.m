@@ -164,6 +164,10 @@ typedef struct MacShell {
     // The link runs one tick longer than motion does, to end the last hold.
     bool               link_lingers;
     bool               trim_waits;
+    // cover_mac.inc: nobody can see the window, it has frames to catch up on, and a slow tick waits.
+    bool               covered;
+    bool               cover_missed;
+    bool               cover_ticks;
     bool               in_live_resize;
     bool               in_set_frame_size;
     atomic_bool        sync_next_present;
@@ -989,7 +993,8 @@ static uint64_t shell_hold_ms(MacShell *s) {
     return (s->paced_until_ns - now) / 1000000uLL + 1uLL;
 }
 
-// Frees spare surfaces a second after the window comes to rest, so that short pauses don't.
+// Frees spare surfaces a second after the window comes to rest, so that short pauses don't, and the
+// last ones four seconds later.
 static void trim_later(MacShell *s) {
     if (s->trim_waits) return;
     s->trim_waits = true;
@@ -998,7 +1003,12 @@ static void trim_later(MacShell *s) {
         BORROW_SHELL(t, host);
         if (!t) return;
         t->trim_waits = false;
-        if (!t->link_running || t->link_lingers) ui_metal_trim_layer_contents(t->metal);
+        if (t->link_running && !t->link_lingers) return;
+        uint32_t frame = ui_metal_trim_layer_contents(t->metal);
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 4 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+            BORROW_SHELL(r, host);
+            if (r) ui_metal_rest(r->metal, frame);
+        });
     });
 }
 
@@ -1015,6 +1025,8 @@ static void set_display_link_active(MacShell *s, bool active) {
         }
     }
 }
+
+#include "cover_mac.inc"
 
 // A borderless panel takes key when allowsKey is YES (default), or stays non-key when NO
 // (UI_WINDOW_NO_KEY / OverlayHud); it never becomes the app's main window.
@@ -2299,6 +2311,7 @@ static void notify_fullscreen_transition_failed(uint64_t handle, NSWindow *windo
         self.shellHandle, window, @UI_MAC_WINDOW_DID_FAIL_TO_EXIT_FULLSCREEN_NOTIFICATION
     );
 }
+- (void)windowDidChangeOcclusionState:(NSNotification *)n { (void)n; shell_sync_covered(self.shellHandle); }
 - (void)windowDidResignKey:(NSNotification *)n {
     (void)n;
     NSWindow *win = nil;
@@ -2890,6 +2903,7 @@ uint64_t blood_ui_set_visible(uint64_t host, uint64_t visible) {
     if (visible) {
         pthread_mutex_lock(&s->mu);
         ui_shell_core_set_visible(&s->core, true);
+        s->covered = false;
         wake = inbox_flush_repaint_locked(s);
         pthread_mutex_unlock(&s->mu);
     } else {
@@ -3818,6 +3832,8 @@ uint64_t blood_ui_present_frame(
     bool offscreen_only = (flags & UI_PRESENT_OFFSCREEN) != 0;
     bool on_main = [NSThread isMainThread];
     bool caller_sync_tx = ((flags & UI_PRESENT_SYNC_TX) != 0) && on_main;
+
+    if (!offscreen_only && on_main && shell_leaves_out_frame(s, any_active)) return 0;
 
     bool pace = !offscreen_only && on_main && !s->headless && ui_metal_uses_layer_contents(s->metal)
         && !s->in_live_resize && !tl_live_poll.in_callback;

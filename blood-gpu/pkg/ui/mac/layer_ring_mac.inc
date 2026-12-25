@@ -10,25 +10,33 @@ typedef struct UiLayerRing {
     IOSurface     *surf[UI_LAYER_RING_CAP];
     id<MTLTexture> tex[UI_LAYER_RING_CAP];
     CALayer       *layer;
+    // What a window at rest shows instead of a surface (layer_ring_crop).
+    NSArray<CALayer *> *bands;
     uint32_t       ix;
 } UiLayerRing;
 
 static void layer_ring_reset(UiLayerRing *r) {
     [r->layer removeFromSuperlayer];
     r->layer = nil;
+    r->bands = nil;
     r->ix = 0u;
     for (uint32_t i = 0; i < UI_LAYER_RING_CAP; i++) { r->surf[i] = nil; r->tex[i] = nil; }
 }
 
-static bool layer_ring_make(UiLayerRing *r, uint32_t i, id<MTLDevice> device, MTLPixelFormat format, CGColorSpaceRef space, NSInteger w, NSInteger h) {
-    r->tex[i] = nil;
-    r->surf[i] = [[IOSurface alloc] initWithProperties:@{
+static IOSurface *layer_ring_surface(CGColorSpaceRef space, NSInteger w, NSInteger h) {
+    IOSurface *surf = [[IOSurface alloc] initWithProperties:@{
         IOSurfacePropertyKeyWidth: @(w), IOSurfacePropertyKeyHeight: @(h),
         IOSurfacePropertyKeyBytesPerElement: @4, IOSurfacePropertyKeyPixelFormat: @((uint32_t)kCVPixelFormatType_32BGRA),
     }];
+    CFTypeRef plist = surf && space ? CGColorSpaceCopyPropertyList(space) : NULL;
+    if (plist) { IOSurfaceSetValue((__bridge IOSurfaceRef)surf, kIOSurfaceColorSpace, plist); CFRelease(plist); }
+    return surf;
+}
+
+static bool layer_ring_make(UiLayerRing *r, uint32_t i, id<MTLDevice> device, MTLPixelFormat format, CGColorSpaceRef space, NSInteger w, NSInteger h) {
+    r->tex[i] = nil;
+    r->surf[i] = layer_ring_surface(space, w, h);
     if (!r->surf[i]) return false;
-    CFTypeRef plist = space ? CGColorSpaceCopyPropertyList(space) : NULL;
-    if (plist) { IOSurfaceSetValue((__bridge IOSurfaceRef)r->surf[i], kIOSurfaceColorSpace, plist); CFRelease(plist); }
     MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format width:(NSUInteger)w height:(NSUInteger)h mipmapped:NO];
     d.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
     d.storageMode = MTLStorageModeShared;
@@ -62,14 +70,13 @@ static id<MTLTexture> layer_ring_next(UiLayerRing *r, id<MTLDevice> device, CAMe
     return layer_ring_next_sized(r, device, host, (NSInteger)host.drawableSize.width, (NSInteger)host.drawableSize.height);
 }
 
-// Keeps the shown surface and the one after it. The others hold a window's worth of pixels each, and
-// a window at rest has no use for them.
-static void layer_ring_trim(UiLayerRing *r) {
-    bool spare = false;
+// Keeps the shown surface, and `spare` the one after it. The others hold a window's worth of pixels
+// each, and a window at rest has no use for them.
+static void layer_ring_trim(UiLayerRing *r, bool spare) {
     for (uint32_t k = 1; k < UI_LAYER_RING_CAP; k++) {
         uint32_t i = (r->ix + k) % UI_LAYER_RING_CAP;
         if (!r->surf[i] || r->surf[i].inUse) continue;
-        if (!spare) { spare = true; continue; }
+        if (spare) { spare = false; continue; }
         r->surf[i] = nil;
         r->tex[i] = nil;
     }
@@ -98,4 +105,71 @@ static void layer_ring_show(UiLayerRing *r, CAMetalLayer *host) {
     if (!CGRectEqualToRect(r->layer.bounds, b)) r->layer.bounds = b;
     if (!CGPointEqualToPoint(r->layer.position, at)) r->layer.position = at;
     r->layer.contents = surf;
+    for (CALayer *band in r->bands) [band removeFromSuperlayer];
+    r->bands = nil;
+}
+
+static bool row_is_clear(const uint8_t *row, NSInteger w) {
+    const uint32_t *px = (const uint32_t *)(const void *)row;
+    uint32_t any = 0u;
+    for (NSInteger x = 0; x < w; x++) any |= px[x];
+    return any == 0u;
+}
+
+// The rows from `top` to `end` of a locked surface, as a layer of their own.
+static CALayer *layer_ring_band(IOSurface *surf, CGColorSpaceRef space, NSInteger top, NSInteger end) {
+    NSInteger w = surf.width, stride = surf.bytesPerRow;
+    IOSurface *band = layer_ring_surface(space, w, end - top);
+    if (!band || [band lockWithOptions:0 seed:NULL] != KERN_SUCCESS) return nil;
+    uint8_t *to = band.baseAddress;
+    const uint8_t *from = surf.baseAddress;
+    for (NSInteger y = top; y < end; y++) memcpy(to + (y - top) * band.bytesPerRow, from + y * stride, (size_t)w * 4u);
+    [band unlockWithOptions:0 seed:NULL];
+    CALayer *layer = layer_ring_layer();
+    layer.contents = band;
+    return layer;
+}
+
+// Shows copies of only the rows with something in them, and lets go of the surface. The layer over the
+// panes holds a toolbar and a composer at most, in as many pixels as the window has. The next frame
+// shows a whole surface again.
+static void layer_ring_crop(UiLayerRing *r, CAMetalLayer *host) {
+    enum { GAP = 32, MOST = 6 };  // rows between two bands, and how many there can be
+    IOSurface *surf = r->surf[r->ix];
+    if (!surf || r->bands || r->layer.superlayer != host || r->layer.contents != surf) return;
+    if ([surf lockWithOptions:kIOSurfaceLockReadOnly seed:NULL] != KERN_SUCCESS) return;
+    NSInteger w = surf.width, h = surf.height, stride = surf.bytesPerRow, sum = 0;
+    NSInteger top[MOST], end[MOST];
+    int n = 0;
+    const uint8_t *px = surf.baseAddress;
+    for (NSInteger y = 0; y < h && sum <= h / 2 && n <= MOST; y++) {
+        if (row_is_clear(px + y * stride, w)) continue;
+        if (n == 0 || y - end[n - 1] >= GAP) {
+            if (n == MOST) { n++; break; }
+            top[n] = end[n] = y;
+            n++;
+        }
+        sum += y + 1 - end[n - 1];
+        end[n - 1] = y + 1;
+    }
+    NSMutableArray<CALayer *> *bands = [NSMutableArray array];
+    bool worth = n <= MOST && sum <= h / 2;
+    CGFloat scale = r->layer.contentsScale;
+    for (int i = 0; worth && i < n; i++) {
+        CALayer *band = layer_ring_band(surf, host.colorspace, top[i], end[i]);
+        if (!band) { worth = false; break; }
+        NSInteger y = [r->layer contentsAreFlipped] ? top[i] : h - end[i];
+        band.contentsScale = scale;
+        band.bounds = CGRectMake(0, 0, (CGFloat)w / scale, (CGFloat)(end[i] - top[i]) / scale);
+        band.position = CGPointMake(0, (CGFloat)y / scale);
+        [bands addObject:band];
+    }
+    [surf unlockWithOptions:kIOSurfaceLockReadOnly seed:NULL];
+    if (!worth) return;
+    // Under a caret, which is a layer on this one too.
+    for (CALayer *band in bands) [r->layer insertSublayer:band atIndex:0];
+    r->bands = bands;
+    r->layer.contents = nil;
+    r->surf[r->ix] = nil;
+    r->tex[r->ix] = nil;
 }

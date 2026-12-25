@@ -137,8 +137,10 @@ void     ui_metal_set_overlay_layer(UiMetal *m, void *ca_metal_layer_or_null);
 // From the next frame on, pixels show in the same transaction as other layer changes.
 void     ui_metal_use_layer_contents(UiMetal *m);
 bool     ui_metal_uses_layer_contents(const UiMetal *m);
-// Lets go of the surfaces that a window at rest has no use for.
-void     ui_metal_trim_layer_contents(UiMetal *m);
+// Lets go of the surfaces that a window at rest has no use for, but one. Gives the number of the next frame.
+uint32_t ui_metal_trim_layer_contents(UiMetal *m);
+// Lets go of everything that the next frame can make again, if that is still `frame`.
+void     ui_metal_rest(UiMetal *m, uint32_t frame);
 // Keeps the caret solid until it is let go.
 void     ui_metal_hold_caret(UiMetal *m, bool held);
 bool     ui_metal_register_material(UiMetal *m, uint32_t slot, const char *msl_src, size_t msl_len, const char *fn_name, size_t fn_len, char *err_buf, size_t err_cap);
