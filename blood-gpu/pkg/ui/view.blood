@@ -3015,6 +3015,8 @@ pub struct Mark {
     name: Option<(u32, u32)> = Option.None
     skips_tab: bool = false
     keeps_focus: bool = false
+    /// The row it is in, from `View.walk_in`.
+    walks: Option<ui.Id> = Option.None
     drag_from: Option<f32> = Option.None
     flags: u8
     value_at: u32
