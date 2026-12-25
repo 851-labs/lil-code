@@ -43,6 +43,7 @@
 #include "../ui_shell_core.h"
 #include "../ui_ime.h"
 #include "../ui_inbox.h"
+#include "probe_mac.h"
 
 #define INBOX_CAP 256
 #define BENCH_MAX 512
@@ -375,7 +376,7 @@ static uint64_t mac_mono_ns(void) {
 
 static inline uint64_t shell_now_ns(const MacShell *s) {
     (void)s;
-    return mac_mono_ns();
+    return mac_mono_ns() - atomic_load_explicit(&g_ui_clock_skew_ns, memory_order_relaxed);
 }
 
 // Converts a CADisplayLink targetTimestamp (seconds in the mach_absolute_time / CACurrentMediaTime
@@ -2016,7 +2017,7 @@ static void notify_fullscreen_transition_failed(uint64_t handle, NSWindow *windo
     double target_s = 0.0;
     if (@available(macOS 14.0, *)) {
         CADisplayLink *dl = (CADisplayLink *)link;
-        if (dl) target_s = dl.targetTimestamp;
+        if (dl) target_s = dl.targetTimestamp - (double)atomic_load_explicit(&g_ui_clock_skew_ns, memory_order_relaxed) / 1e9;
     }
     uint64_t now_ns = shell_now_ns(s);
     bool live_modal = tl_live_poll.active && tl_live_poll.fn && !tl_live_poll.in_callback &&
@@ -2200,6 +2201,14 @@ static bool menu_bar_perform_key(NSEvent *e, bool skip_close_key) {
     return false;
 }
 
+// A window opened for captures never is the active one, but has to look like it.
+@interface UiCaptureWindow : NSWindow @end
+@implementation UiCaptureWindow
+- (BOOL)hasKeyAppearance { return YES; }
+- (BOOL)hasMainAppearance { return YES; }
+- (BOOL)_hasActiveAppearance { return YES; }
+@end
+
 static void ensure_app_initialized(NSString *title) {
     if (g_app_inited) return;
     [NSApplication sharedApplication];
@@ -2377,7 +2386,7 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti
             NSWindowStyleMask mask = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
                                      NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable |
                                      NSWindowStyleMaskFullSizeContentView;
-            win = [[NSWindow alloc] initWithContentRect:rect styleMask:mask backing:NSBackingStoreBuffered defer:NO];
+            win = [[getenv("LIL_BACKGROUND") ? UiCaptureWindow.class : NSWindow.class alloc] initWithContentRect:rect styleMask:mask backing:NSBackingStoreBuffered defer:NO];
             win.collectionBehavior |= NSWindowCollectionBehaviorFullScreenPrimary;
             win.titlebarAppearsTransparent = YES;
             win.titleVisibility = NSWindowTitleHidden;
@@ -6416,3 +6425,4 @@ uint64_t blood_ui_capabilities(void) { return UI_CAP_MAC_ALL; }
 uint64_t blood_ui_now_ns(void) { return any_scripted_headless() ? 0uLL : mac_mono_ns(); }
 
 #include "native_mac.inc"
+#include "probe_shell_mac.inc"

@@ -34,6 +34,7 @@
 #include <dispatch/dispatch.h>
 #include "ui_abi.h"
 #include "../ui_clips.h"
+#include "probe_mac.h"
 
 // C23 embeds the guarded types followed by the shaders as one NUL-terminated MSL string.
 #include "shaders_msl.h"
@@ -2108,7 +2109,7 @@ static void draw_glyphs(
                 bound_pso = want_pso;
             }
             [enc setFragmentTexture:tex atIndex:0];
-            [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:next - start baseInstance:start];
+            [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:next - start baseInstance:start]; ui_probe_draw();
         }
         start = next;
     }
@@ -5108,7 +5109,7 @@ static void draw_quads_range(
     [enc setFragmentBuffer:clip_buf offset:0 atIndex:2];
     if (!mats || !mats->any) {
         [enc setRenderPipelineState:default_pso];
-        [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:count baseInstance:start];
+        [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:count baseInstance:start]; ui_probe_draw();
         return;
     }
     id<MTLRenderPipelineState> bound = nil;
@@ -5128,7 +5129,7 @@ static void draw_quads_range(
             [enc setRenderPipelineState:pso];
             bound = pso;
         }
-        [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:run_end - run_start baseInstance:run_start];
+        [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:run_end - run_start baseInstance:run_start]; ui_probe_draw();
         run_start = run_end;
     }
 }
@@ -5245,7 +5246,7 @@ static bool encode_blur_pass(id<MTLRenderPipelineState> blur_pso, id<MTLCommandB
     [be setRenderPipelineState:blur_pso];
     [be setFragmentTexture:src atIndex:0];
     [be setFragmentBytes:step length:sizeof(step) atIndex:0];
-    [be drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+    [be drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3]; ui_probe_draw();
     [be endEncoding];
     return true;
 }
@@ -5429,7 +5430,7 @@ static void draw_images(UiMetal *m, id<MTLRenderPipelineState> image_pso, id<MTL
             }
             [enc setFragmentTexture:tex atIndex:0];
             [enc setFragmentBytes:&premul length:sizeof(premul) atIndex:1];
-            [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:j - i baseInstance:i];
+            [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:j - i baseInstance:i]; ui_probe_draw();
         }
         i = j;
     }
@@ -5443,7 +5444,7 @@ static void draw_tris(UiMetal *m, id<MTLRenderPipelineState> tri_pso, id<MTLRend
     [enc setFragmentBuffer:m->slots[ri].tris.buffer offset:0 atIndex:0];
     [enc setFragmentBytes:u length:sizeof(*u) atIndex:1];
     [enc setFragmentBuffer:m->slots[ri].clips.buffer offset:0 atIndex:2];
-    [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:count baseInstance:start];
+    [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:count baseInstance:start]; ui_probe_draw();
 }
 
 static void draw_strokes(UiMetal *m, id<MTLRenderPipelineState> stroke_pso, id<MTLRenderCommandEncoder> enc, uint32_t ri, uint32_t start, uint32_t count, const FrameUniforms *u) {
@@ -5454,7 +5455,7 @@ static void draw_strokes(UiMetal *m, id<MTLRenderPipelineState> stroke_pso, id<M
     [enc setFragmentBuffer:m->slots[ri].strokes.buffer offset:0 atIndex:0];
     [enc setFragmentBytes:u length:sizeof(*u) atIndex:1];
     [enc setFragmentBuffer:m->slots[ri].clips.buffer offset:0 atIndex:2];
-    [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:count baseInstance:start];
+    [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:count baseInstance:start]; ui_probe_draw();
 }
 
 uint64_t ui_metal_render(
@@ -5490,7 +5491,7 @@ static void draw_icons_range(
     [enc setFragmentBytes:u length:sizeof(*u) atIndex:1];
     [enc setFragmentTexture:m->icon_atlas_tex atIndex:0];
     [enc setFragmentBuffer:m->slots[ri].clips.buffer offset:0 atIndex:2];
-    [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:count baseInstance:start];
+    [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:count baseInstance:start]; ui_probe_draw();
 }
 
 static void draw_glyphs_range(
@@ -5667,7 +5668,7 @@ static bool encode_frame_passes(
                 [enc setVertexBytes:&f->frost[i] length:sizeof(f->frost[i]) atIndex:0];
                 [enc setFragmentBytes:&f->frost[i] length:sizeof(f->frost[i]) atIndex:0];
                 [enc setFragmentBytes:&quad_ix length:sizeof(quad_ix) atIndex:3];
-                [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6];
+                [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6]; ui_probe_draw();
             }
         }
     }
@@ -6060,6 +6061,8 @@ uint64_t ui_metal_render_frame(
         // Three frames may be in flight; the fourth upload waits here for one to finish, but only
         // for FRAME_WAIT_NS: a GPU that has not completed a frame since then must not wedge the
         // render thread, so the frame is dropped and counted instead.
+        ui_probe_begin();
+        uint64_t probe_wait = ui_probe_wait_begin();
         if (dispatch_semaphore_wait(m->inflight, dispatch_time(DISPATCH_TIME_NOW, (int64_t)FRAME_WAIT_NS)) != 0) {
             m->dropped_frames++;
             if (tracing) trace_finish_drop(m, use_offscreen, sync_transaction, t_tr0, t_tr0, 0uLL, TRACE_PH_PERMIT, 0u, &tf);
@@ -6067,6 +6070,7 @@ uint64_t ui_metal_render_frame(
             wake_for_frame_atlas_reset(m);
             return 0;
         }
+        ui_probe_wait_end(probe_wait);
         if (tracing) {
             t_tr_p = now_ns(m);
             tf.ph[TRACE_PH_PERMIT] = trace_ns_to_us(trace_ns_diff(t_tr_p, t_tr0));
@@ -6424,7 +6428,9 @@ uint64_t ui_metal_render_frame(
             target_tex = m->offscreen_tex;
         } else {
             m->layer.presentsWithTransaction = sync_transaction ? YES : NO;
+            probe_wait = ui_probe_wait_begin();
             drawable = [m->layer nextDrawable];
+            ui_probe_wait_end(probe_wait);
             if (!drawable) {
                 if (tracing) trace_finish_drop(m, use_offscreen, sync_transaction, t_tr0, t_sub0, 0uLL, TRACE_PH_DRAWABLE, gn, &tf);
                 return drop_frame(m);
@@ -6437,7 +6443,9 @@ uint64_t ui_metal_render_frame(
                 if (has_overlay || m->overlay_dirty) {
                     m->overlay_layer.presentsWithTransaction = sync_transaction ? YES : NO;
                     uint64_t t_ov0 = tracing ? now_ns(m) : 0uLL;
+                    probe_wait = ui_probe_wait_begin();
                     ov_drawable = [m->overlay_layer nextDrawable];
+                    ui_probe_wait_end(probe_wait);
                     if (tracing) tf.ph[TRACE_PH_OV_DRAWABLE] = trace_ns_to_us(trace_ns_diff(now_ns(m), t_ov0));
                     if (ov_drawable) {
                         m->overlay_allocated = true;
@@ -6667,6 +6675,7 @@ uint64_t ui_metal_render_frame(
 
         if (!use_offscreen) {
             release_windowed_offscreen(m, false);
+            ui_probe_frame(cb, drawable);
             if (sync_transaction) {
                 [cb commit];
                 uint64_t t_sc0 = tracing ? now_ns(m) : 0uLL;

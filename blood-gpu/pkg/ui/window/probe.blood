@@ -1,0 +1,144 @@
+/// A window loop that times every frame, for the HUD, the bench and scripted replays.
+/// Until `ui.ProbeHost.enable` is called it does what `Window.run_with` does.
+namespace ui
+
+/// One frame as Metal and the display report it; the layout of `UiProbeFrame` in `mac/probe_mac.h`.
+/// Times are nanoseconds on `ui.ProbeHost.clock`.
+@repr(C, nopad) @derive(abi.C, Copy, Eq)
+pub struct FrameReceipt {
+    /// Counts from 1.
+    seq: u64
+    submit_ns: u64
+    /// When the display showed it, or 0 if it never did.
+    shown_ns: u64
+    /// Time blocked on a free buffer or drawable. It isn't work.
+    wait_ns: u64
+    gpu_ns: u64
+    draws: u64
+}
+
+pub fn FrameReceipt.empty() -> ui.FrameReceipt { ui.FrameReceipt { seq: 0, submit_ns: 0, shown_ns: 0, wait_ns: 0, gpu_ns: 0, draws: 0 } }
+
+pub extern service ProbeHost {
+    fn enable(on: u64) = "blood_ui_probe_enable"
+    /// Frames handed to the GPU since the first `enable`.
+    fn count() -> u64 = "blood_ui_probe_count"
+    /// Takes the finished receipts, oldest first.
+    fn read(mut out: [ui.FrameReceipt]) -> u64 = "blood_ui_probe_read"
+    fn clock() -> u64 = "blood_ui_probe_clock"
+    /// Hides time that just passed from the app, so that motion goes on where it stopped.
+    fn hide_time(ns: u64) = "blood_ui_hide_time"
+    /// The number that `screencapture -l` takes.
+    fn window_number(host: u64) -> u64 = "blood_ui_window_number"
+    fn refresh_hz(host: u64) -> u64 = "blood_ui_refresh_hz"
+}
+
+/// One turn of the loop: the events since the last one, then the frame that they asked for.
+@derive(Copy)
+pub struct Turn {
+    /// The receipt that belongs to it, or 0 if it presented nothing.
+    seq: u64 = 0
+    /// Something still moves, so another frame should follow within one refresh.
+    moving: bool = false
+    /// The view was built again, not only moved or painted.
+    rebuilt: bool = false
+    input_ns: u64 = 0
+    draw_ns: u64 = 0
+    /// Layout, motion and turning nodes into GPU instances.
+    layout_ns: u64 = 0
+    /// Placing native panes, shaping text and encoding. Includes `FrameReceipt.wait_ns`.
+    present_ns: u64 = 0
+}
+
+priv fn probe_clock(on: bool) -> u64 needs { ui.ProbeHost } { if on { ui.ProbeHost.clock() } else { 0u64 } }
+
+/// Runs the window like `run_with`. After every turn it calls `turn`, which says whether to time the
+/// next turn and how many milliseconds it may sleep if nothing happens.
+@inline
+pub fn Window.run_probed<S, Msg: std.Clone + std.Storable>(
+    mut sh: ui.Window,
+    mut w: ui.Scene<Msg>,
+    mut state: S,
+    draw: |S, mut ui.View<Msg>| -> () from { draw },
+    on: |mut S, move Msg, move ui.Cmds<Msg>| -> ui.Cmds<Msg> from { w, on },
+    turn: |mut S, mut ui.Window, mut ui.Scene<Msg>, move ui.Turn| -> (bool, u64) from {},
+) needs { ui.WindowHost, ui.ProbeHost } {
+    if !sh.is_open() { return }
+    let ev = std.buf.filled<ui.engine.HostEvent>(32u64, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
+    let timed = false
+    let t = ui.Turn {}
+    loop {
+        let started = probe_clock(timed)
+        ui.engine.sync_field_clipboard_out(mut w, sh.host_handle())
+        let text = w.slab.laid.begin_host(sh)
+        prepare_host_measure_window(mut w, text)
+        let ctx = step_begin(mut w, mut sh)
+        if (ctx.flags & STEP_FLAG_NEED_DRAW) != 0u8 {
+            t.rebuilt = true
+            let pass: u8 = 0u8
+            swap_draw_target(mut w)
+            loop {
+                draw(state, mut w.draft)
+                if !finish_or_retry_measure_window(mut w.draft, pass) { break }
+                pass = pass + 1u8
+            }
+            swap_draw_target(mut w)
+            step_end_draw(mut w, ctx.kind)
+        }
+        let drawn = probe_clock(timed)
+        let kind = ui.engine.step_finish_host(mut w, mut sh, text, ctx)
+        w.slab.laid.end_host()
+        let laid = probe_clock(timed)
+        let before = if timed { ui.ProbeHost.count() } else { 0u64 }
+        ui.engine.run_present(mut sh, mut w, kind)
+        if timed {
+            t.draw_ns = drawn - started
+            t.layout_ns = laid - drawn
+            t.present_ns = ui.ProbeHost.clock() - laid
+            let after = ui.ProbeHost.count()
+            t.seq = if after > before { after } else { 0u64 }
+            t.moving = w.wants_frame_now()
+        }
+        if w.quit { break }
+        let (keep_timing, wait_ms) = turn(mut state, mut sh, mut w, move t)
+        if keep_timing != timed { ui.ProbeHost.enable(if keep_timing { 1u64 } else { 0u64 }) }
+        timed = keep_timing
+        t = ui.Turn {}
+        let n = {
+            let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0u64, 32u64)
+            sh.poll_window(wait_ms, mut into, mut w, ui.OutlineText {})
+        }
+        let woke = probe_clock(timed)
+        let open = true
+        for i in 0..n {
+            open = sh.route_event_with(ev.get(i), mut w, mut state, draw, on)
+            if !open { break }
+        }
+        t.input_ns = probe_clock(timed) - woke
+        if !open { break }
+    }
+}
+
+/// Where the control or text that a screen reader calls `label` is, in the last frame.
+pub fn Scene.place_named<Msg>(w: ui.Scene<Msg>, label: str) -> Option<ui.Rect> {
+    let nodes: Vec<ui.engine.A11yNode> = []
+    let gone: Vec<u64> = []
+    let bytes: Vec<u8> = []
+    let _ = w.a11y.pack_full(mut nodes, mut gone, mut bytes)
+    for n in nodes {
+        if n.label_len.to_u64() != label.len { continue }
+        let at = n.label_at.to_u64()
+        if bytes.view_of()[at..at + label.len] != std.bytes.of_str(label).view_of() { continue }
+        let r = ui.Rect.new(n.x, n.y, n.w, n.h)
+        let parent = n.parent
+        // Bounds are relative to the parent. A tree has no loops, but a bound costs nothing.
+        for _ in 0..64 {
+            if parent == 0 { break }
+            let found = false
+            for m in nodes { if m.id == parent { r.x += m.x; r.y += m.y; parent = m.parent; found = true; break } }
+            if !found { break }
+        }
+        return .Some(r)
+    }
+    .None
+}
