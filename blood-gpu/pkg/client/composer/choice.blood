@@ -1,0 +1,25 @@
+/// One row of a picker's menu, and how macOS shows a list of them.
+namespace client.composer
+
+@derive(Eq) pub struct Choice {
+    pub id: str, pub title: str, pub symbol: str = "", pub detail: str = "", pub section: str = ""
+    /// Words that find the row in a picker with a search field.
+    pub keywords: str = ""
+}
+pub fn Choice.new(id: str, title: str, symbol: str) -> Choice { Choice { id: id.clone(), title: title.clone(), symbol: symbol.clone() } }
+
+/// Puts `rows` in a menu, with a check at `selected`.
+fn choice_items(rows: Vec<Choice>, selected: str, msg: |str| -> Msg, mut m: ui.Menu<Msg>) {
+    let section = ""
+    for i in 0..rows.len() {
+        let r = rows[i]
+        if r.section != section {
+            if i > 0 { m.line() }
+            section = r.section.clone()
+            if !section.is_empty() { m.header(section) }
+        }
+        m.item(if r.detail.is_empty() { r.title.clone() } else { "${r.title} — ${r.detail}" }, msg(r.id))
+        if !r.symbol.is_empty() && !r.symbol.starts_with("Harness") { m.symbol(r.symbol) }
+        m.checked(r.id == selected)
+    }
+}

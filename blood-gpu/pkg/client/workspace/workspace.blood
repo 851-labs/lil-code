@@ -159,7 +159,7 @@ pub fn Workspace.is_playing(w: Workspace) -> bool { w.playing.any({ p => w.app.i
 
 // The connected sample.
 
-fn Workspace.receive(mut w: Workspace, intent: model.WindowIntent, mut cmds: ui.Cmds<Msg>) {
+pub fn Workspace.receive(mut w: Workspace, intent: model.WindowIntent, mut cmds: ui.Cmds<Msg>) {
     if !w.answers { return }
     let answer = w.sample.receive(intent, w.app.state, w.app.drafts.value)
     match move answer {

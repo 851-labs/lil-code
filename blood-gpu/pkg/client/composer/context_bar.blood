@@ -1,0 +1,131 @@
+/// The bar over a new conversation's composer: one capsule around the pickers of the host, the project,
+/// the location and the branch, with a line between them.
+namespace client.composer
+
+/// The bar's height, and the space between it and the panel.
+pub const BAR: f32 = 29.0
+
+struct Face { place: Place, name: str, title: str, symbol: str, value: str, on: bool, turn: u64, w: f32 = 0.0 }
+
+fn faces(c: ContextChoices) -> Vec<Face> {
+    let options = c.project.options()
+    let selection = c.project.selection()
+    let (title, symbol) = match options.find({ o => o.id == selection }) {
+        .Some(o) => (if o.detail.is_empty() { o.title.clone() } else { "${o.detail}/${o.title}" }, o.symbol.clone())
+        .None => (c.project.name.clone(), "folder")
+    }
+    let out = [
+        Face { place: .Host, name: "Host", title: c.host.name(), symbol: c.host.symbol(), value: c.host.name(), on: !c.locked, turn: 3 }
+        Face { place: .Project, name: "Project", title: title.clone(), symbol, value: if c.project.path.is_empty() { title } else { c.project.path.clone() }, on: !c.locked, turn: 0 }
+    ]
+    if !c.project.id.is_empty() {
+        let name = c.location.name()
+        let shown = match c.locations().find({ o => o.id == name }) { .Some(o) => o.clone(), .None => Choice.new(name, name, "folder") }
+        out.push(Face { place: .Location, name: "Location", title: shown.title.clone(), symbol: shown.symbol.clone(), value: shown.title.clone(), on: c.can_choose_location, turn: 2 })
+    }
+    if c.shows_branch() { out.push(Face { place: .Branch, name: "Branch", title: c.branch.clone(), symbol: "arrow.triangle.branch", value: c.branch.clone(), on: c.can_choose_branch(), turn: 1 }) }
+    out
+}
+
+fn place_menu(c: ContextChoices, place: Place) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    match place {
+        .Host => choice_items(c.hosts(), c.host.name(), |name| -> Msg { if host_named(name) is .Some(h) { .Pick(.Host(h)) } else { .Focus } }, mut m)
+        .Location => choice_items(c.locations(), c.location.name(), |name| -> Msg { if location_named(name) is .Some(l) { .Pick(.Location(l)) } else { .Focus } }, mut m)
+        .Branch => choice_items(branch_choices(c.branches), c.branch, |name| -> Msg { .Pick(.Branch(name.clone())) }, mut m)
+        .Project => {
+            let rows = c.project.options()
+            rows.retain { r => r.id != "manage" }
+            choice_items(rows, c.project.selection(), |id| -> Msg { .Project { id: id.clone(), shown: c.clone() } }, mut m)
+            if c.project.management() is .Some(all) {
+                m.menu_with("Manage Projects…", "slider.horizontal.3") { mut sub =>
+                    choice_items(all, "", |id| -> Msg { if id == "add" { .Project { id: id.clone(), shown: c.clone() } } else { .Toggle { id: id.clone(), shown: c.clone() } } }, mut sub)
+                }
+            }
+        }
+    }
+    m
+}
+
+/// Narrows the pickers until they fit, one after the other as `turn` ranks them. Nobody gets less than
+/// 78 points while there is room for that.
+fn fit(mut faces: Vec<Face>, room: f32) {
+    let least = std.num.min<f32>(78.0, std.f32.floor(room / faces.len().to_f32()))
+    let over = -room
+    for f in faces { over += f.w }
+    for turn in 0..4 {
+        let .Some(i) = faces.find_index({ f => f.turn == turn }) else { continue }
+        if over <= 0.0 { break }
+        let less = std.num.min<f32>(over, std.num.max<f32>(0.0, faces[i].w - least))
+        faces[i].w -= less
+        over -= less
+    }
+}
+
+const FONT: ui.Font = ui.Font { size_pt: 13.0, face: ui.FACE_REGULAR }
+const PAD: f32 = 13.0
+priv fn icon_w(symbol: str) -> f32 { match symbol { "laptopcomputer" => 18.0, "folder" => 16.0, "minus.circle" => 14.0, _ => 14.0 } }
+
+/// Draws the bar in a box `w` wide, or nothing once a conversation has its place.
+pub fn Composer.draw_context(c: Composer, app: model.App, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
+    let .Some(shown) = context_choices(app, c.hidden) else { return }
+    let all = faces(shown)
+    for i in 0..all.len() { all[i].w = std.f32.ceil(PAD * 2.0 + icon_w(all[i].symbol) + 3.5 + v.measure_text(all[i].title, FONT)) }
+    let gap: f32 = if w < 500.0 { 2.0 } else { 4.0 }
+    let spare = 4.0 + gap * (all.len() - 1).to_f32()
+    fit(mut all, std.num.max<f32>(0.0, std.f32.floor(w) - spare))
+    let wide = spare
+    for f in all { wide += f.w }
+    let line = ui.Style { corners: .Capsule, bg: .Some(p.fill), border_w: 0.5, border: .Some(p.separator) }
+    let g = v.open_stack("context", ui.Box { w: .Fixed(std.num.min<f32>(wide, w)), h: .Fixed(BAR), style: v.style(line) })
+    let x: f32 = 2.0
+    for i in 0..all.len() {
+        let f = all[i]
+        if i > 0 { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(std.f32.floor(x - gap / 2.0), 7.0, 1.0, 15.0), fill: p.separator }) }
+        picker(f, x, p, mut v)
+        x += f.w + gap
+    }
+    v.end(move g)
+}
+
+priv fn picker(f: Face, x: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let hold = v.open_col(f.name, ui.Box { h: .Fill, pad: ui.Insets { left: x, top: 1.5 } })
+    let open = f.on && v.menu_open(v.scope_id().child("at"))
+    let (rest, full) = if f.on { (p.secondary, p.label) } else { (p.tertiary, p.tertiary) }
+    let words = v.style(ui.Style { font: FONT, color: .Some(if open { full } else { rest }), hover_color: .Some(full), pressed_color: .Some(full), inherit_hover: true })
+    let back = v.style(ui.Style { corners: .Capsule, clip_children: true, animate: false, bg: .Some(if open { p.press } else { ui.Color.clear() }), hover_bg: if f.on { .Some(p.hover) } else { .None }, pressed_bg: if f.on { .Some(p.press) } else { .None } })
+    v.stack("at", ui.Box { w: .Fixed(f.w), h: .Fixed(26.0), style: back }) { mut v =>
+        if f.on { v.on_click(.Open(f.place)) }
+        v.describe_role(.PopUp)
+        v.describe_name(f.name)
+        v.describe(if open { ui.EXPANDED } else if f.on { 0u8 } else { ui.DISABLED }, f.value)
+        let iw = icon_w(f.symbol)
+        let icon = v.open_col("icon", ui.Box { h: .Fill, pad: ui.Insets { left: PAD + iw / 2.0 - 10.0, top: 3.0 } })
+        v.system_symbol_styled("s", f.symbol, 20.0, 13.0, 0u8, .StyleInk, words)
+        v.end(move icon)
+        let lead = PAD + iw + 3.5
+        let title = v.open_col("title", ui.Box { h: .Fill, pad: ui.Insets { left: lead, top: 5.0 } })
+        v.text_box("t", f.title, .Fixed(std.num.max<f32>(1.0, f.w - lead - PAD + 2.0)), .Fixed(16.0), words)
+        v.end(move title)
+    }
+    if f.on { v.opens_menu(.PopUp, .Open(f.place)) }
+    v.end(move hold)
+}
+
+/// Whether the bar shows.
+pub fn Composer.has_context(c: Composer, app: model.App) -> bool { context_choices(app, c.hidden) is .Some(_) }
+
+/// The height the panel settles at, and how far its text is scrolled there.
+pub fn Composer.settled<M>(c: Composer, app: model.App, p: kit.Palette, w: f32, mut v: ui.View<M>) -> (f32, f32) { kit.composer.settled(c.field, c.setup(app), p, w, mut v) }
+
+/// Draws the panel. `pane` numbers its glass, unique in the Mac's window. Returns its height in this
+/// frame, or `tall` if the owner moves that itself.
+pub fn Composer.draw(c: Composer, app: model.App, p: kit.Palette, pane: u32, w: f32, mut v: ui.View<Msg>, tall: Option<f32> = .None, ghost: bool = false) -> f32 {
+    let setup = c.setup(app)
+    setup.ghost = ghost
+    let h: f32 = 0.0
+    v.scope("box", |move m: kit.composer.Msg| -> Msg { .Box(move m) }) { mut v => h = kit.composer.draw(c.field, setup, p, "panel", pane, w, mut v, tall) }
+    let at = kit.composer.focus_id(v.scope_id().child("box"), "panel")
+    if c.at != at { v.tell(.At(at)) }
+    h
+}
