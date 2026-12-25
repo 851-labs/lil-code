@@ -3538,9 +3538,12 @@ static uint64_t blood_ui_poll_impl(
                             if (!by_menu) dst = borrow_shell(dst_handle);
                         }
                         bool by_ime = false;
-                        if (dst && !by_menu && (mods & (1u | 8u)) == 0 && dst->metal_view) {
+                        if (dst && !by_menu && (mods & 1u) == 0 && dst->metal_view) {
                             pthread_mutex_lock(&dst->mu);
-                            bool ime_on = dst->ime_cursor.active != 0u && (named == 0 || named == 32 || dst->ime_preedit_len > 0u);
+                            // While composing, Control picks another form of the text in many input methods.
+                            bool composing = dst->ime_preedit_len > 0u;
+                            bool types = (named == 0 || named == 32) && (mods & 8u) == 0;
+                            bool ime_on = dst->ime_cursor.active != 0u && (types || composing);
                             // Default to true so candidate-panel navigation keys consumed silently by
                             // the IME without calling insertText:/setMarkedText:/doCommandBySelector:
                             // never leak through to the app; doCommandBySelector: clears it to false.
