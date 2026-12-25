@@ -30,9 +30,10 @@ fn Desk.say(mut d: Desk, move m: Msg) { ui.dispatch_with(mut d.scene, mut d.page
 fn Desk.wait(mut d: Desk, frames: u64) { for _ in 0..frames { let now = d.scene.now_ns + 16_000_000; d.send(.Tick { now_ns: now }) } }
 fn Desk.kind(mut d: Desk, text: str) { d.send(.Commit { text: text.clone() }) }
 fn Desk.open(mut d: Desk, place: Place) {
-    d.say(.Place(place, .Pop { to: .Toggle(ui.Id.root().child("root").child("page").child("context").child(name_of(place)).child("at")), list: ui.Id.none() }))
+    d.say(.Place(place, .Pop { to: .Toggle(picker_id(place)), list: ui.Id.none() }))
     d.wait(4)
 }
+fn picker_id(place: Place) -> ui.Id { ui.Id.root().child("root").child("page").child("context").child(name_of(place)).child("at") }
 fn name_of(place: Place) -> str { match place { .Host => "Host", .Project => "Project", .Location => "Location", .Branch => "Branch" } }
 fn Desk.to(mut d: Desk, id: str) { d.say(.Do(.Select(id.clone()))); d.wait(2) }
 
@@ -132,4 +133,20 @@ test "the harness picker shows the marks, and a change of accounts closes it" {
     d.say(.Focus)
     d.say(.Work(.Play(0)))
     assert !d.page.c.field.harness.is_open()
+}
+
+test "Tab walks the pickers of the project bar, the arrow opens one and Escape gives the keyboard back" {
+    let d = Desk.make(client.workspace.Workspace.mock())
+    d.send(.Focus { id: ui.Id.none() })
+    d.send(.Key { key: .Tab })
+    let first = d.scene.focused()
+    d.send(.Key { key: .Tab })
+    let second = d.scene.focused()
+    assert first == picker_id(.Host) && second == picker_id(.Project)
+    d.send(.Key { key: .Down })
+    d.wait(6)
+    assert d.page.c.bar.project.is_open() && d.scene.focused() != second
+    d.send(.Key { key: .Escape })
+    d.wait(6)
+    assert !d.page.c.bar.project.is_open() && d.scene.focused() == second
 }

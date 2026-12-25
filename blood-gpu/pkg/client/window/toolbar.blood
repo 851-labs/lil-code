@@ -33,13 +33,20 @@ fn Window.backdrop(s: Window, p: kit.Palette, w: f32, above: f32, mut v: ui.View
 }
 const HINT: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.22, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.35, bounce: 0.0 } }
 
+/// One of the three gray buttons of a window that isn't one of the Mac's, 14 points wide. Like the Mac's
+/// own when they are off, it is a light veil, so that it shows on artwork too.
+pub fn light(p: kit.Palette) -> ui.Style {
+    let (veil, rim) = if p.dark { (ui.Color.srgb(191u8, 191u8, 191u8, 0.23), ui.Color.srgb(255u8, 255u8, 255u8, 0.24)) } else { (ui.Color.srgb(232u8, 232u8, 232u8, 0.32), ui.Color.srgb(97u8, 97u8, 97u8, 0.34)) }
+    ui.Style { corners: .Circle, bg: .Some(veil), border_w: 0.5, border: .Some(rim), blocks_input: false }
+}
+
 fn Window.toolbar(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
     let y = (BAR - kit.TOOLBAR_CONTROL) / 2.0
     let actions = std.num.max<f32>(140.0, a.left - 8.0 - kit.ACTIONS_WIDTH)
     let from = std.num.max<f32>(a.left + 14.0, actions + kit.ACTIONS_WIDTH + 12.0) + 2.0
     let end = if s.is_fresh() { a.w - 14.0 } else { std.num.min<f32>(a.w - a.right - 14.0, a.w - 60.0) }
     s.titles(p, from, end, mut v)
-    if s.lights { for i in 0..3u64 { put(mut v, "light $i", ui.Rect.new(19.0 + 23.0 * i.to_f32(), 19.0, 14.0, 14.0), ui.Style { corners: .Circle, bg: .Some(p.fill), border_w: 0.5, border: .Some(p.ink(0.12)), blocks_input: false }) { mut v => } } }
+    if s.lights { for i in 0..3u64 { put(mut v, "light $i", ui.Rect.new(19.0 + 23.0 * i.to_f32(), 19.0, 14.0, 14.0), light(p)) { mut v => } } }
     s.round("sidebar", s.glass + 1, "Toggle sidebar  ⌃⌘S", "sidebar.left", 96.0, y, p, .Toggle(.Side), mut v)
     put(mut v, "actions", ui.Rect.new(actions, y, kit.ACTIONS_WIDTH, kit.TOOLBAR_CONTROL), ui.Style {}) { mut v =>
         let names: [str; 2] = ["Open command palette  ⌘K", "New thread  ⌘N"]

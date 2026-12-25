@@ -15,16 +15,23 @@ const CLEAR: f32 = 6.0
 const GLIDE_NS: f32 = 190_000_000.0
 const FADE_NS: f32 = 160_000_000.0
 
+/// How long the composer takes to rise after the welcome.
+const RISE_NS: f32 = 220_000_000.0
+
 /// Core Animation's ease-out: the cubic Bézier curve through (0, 0) and (0.58, 1).
-fn ease_out(x: f32) -> f32 {
-    let t = x
-    for _ in 0..6 {
-        let far = 1.74 * (1.0 - t) * t * t + t * t * t - x
-        let slope = 3.48 * (1.0 - t) * t - 1.74 * t * t + 3.0 * t * t
-        if slope.abs() > 0.0001 { t = ui.clamp01(t - far / slope) }
+fn ease_out(x: f32) -> f32 { curve(x, 0.0, 0.0, 0.58, 1.0) }
+fn rise(x: f32) -> f32 { curve(x, 0.15, 0.82, 0.24, 1.0) }
+/// The cubic Bézier curve from (0, 0) to (1, 1) through (x1, y1) and (x2, y2), at `x`.
+priv fn curve(x: f32, x1: f32, y1: f32, x2: f32, y2: f32) -> f32 {
+    if x <= 0.0 || x >= 1.0 { return ui.clamp01(x) }
+    let (low, high) = (0.0f32, 1.0f32)
+    for _ in 0..16 {
+        let t = (low + high) / 2.0
+        if along(t, x1, x2) < x { low = t } else { high = t }
     }
-    3.0 * (1.0 - t) * t * t + t * t * t
+    along((low + high) / 2.0, y1, y2)
 }
+priv fn along(t: f32, a: f32, b: f32) -> f32 { 3.0 * (1.0 - t) * t * ((1.0 - t) * a + t * b) + t * t * t }
 
 /// The scope that draws the conversation.
 fn slot_id(window: ui.Id) -> ui.Id { window.child("panes").child("main").child("slot") }
@@ -43,9 +50,9 @@ fn label<M>(key: str, text: str, x: f32, y: f32, w: f32, font: ui.Font, color: u
     put(mut v, key, ui.Rect.new(x, y, w, std.f32.ceil(font.size_pt * 1.25)), ui.Style {}) { mut v => v.text_box("t", text, .Fill, .Fill, v.style(ui.Style { color: .Some(color), font })) }
 }
 
-/// How far the way that began at `turned` is, from 0 to 1.
-fn Window.turn(s: Window, long: f32, p: kit.Palette, mut v: ui.View<Msg>) -> f32 {
-    let .Some(from) = s.turned else { return 1.0 }
+/// How far a way that began at `start` is, from 0 to 1.
+fn way(start: Option<u64>, long: f32, p: kit.Palette, mut v: ui.View<Msg>) -> f32 {
+    let .Some(from) = start else { return 1.0 }
     if p.reduce_motion || v.now_ns >= from + long.to_u64() { return 1.0 }
     v.keep_moving()
     if v.now_ns > from { (v.now_ns - from).to_f32() / long } else { 0.0 }
@@ -66,9 +73,9 @@ pub fn Window.draw(s: Window, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg
     let tall = v.spring("tall", to, kit.GROW)
     let low = h - tall - UNDER
     let middle = (h - tall) / 2.0 + 17.0
-    let gone = ease_out(s.turn(GLIDE_NS, p, mut v))
+    let gone = ease_out(way(s.turned, GLIDE_NS, p, mut v))
     let y = if s.is_fresh() { low + (middle - low) * gone } else { middle + (low - middle) * gone }
-    let fade = 0.3 + 0.7 * s.turn(FADE_NS, p, mut v)
+    let fade = 0.3 + 0.7 * way(s.turned, FADE_NS, p, mut v)
     let a = Spots { w, h, left, right, main, x: std.f32.floor((main - column) / 2.0), y, column, tall, fade }
     s.keys(mut v)
     let clip = v.style(ui.Style { clip_children: true })
@@ -138,7 +145,8 @@ priv fn Window.conversation(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<
             v.scope("live", |move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut v => s.composer.draw_context(app, p, a.column, mut v) }
         }
     }
-    put(mut v, "composer", ui.Rect.new(a.x, a.y, a.column, a.tall), ui.Style {}) { mut v =>
+    let risen = rise(way(s.arrived, RISE_NS, p, mut v))
+    put(mut v, "composer", ui.Rect.new(a.x, a.y + 8.0 * (1.0 - risen), a.column, a.tall), ui.Style { opacity: 0.65 + 0.35 * risen }) { mut v =>
         // What the panel doesn't use must not reach the conversation behind it.
         v.on_input(|move e| -> ui.Reply<Msg> { match e.kind { .Down { .. } | .Wheel { .. } => .Take, _ => .Pass } })
         v.scope("live", |move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut v => let _ = s.composer.draw(app, p, s.glass, a.column, mut v, .Some(a.tall)) }

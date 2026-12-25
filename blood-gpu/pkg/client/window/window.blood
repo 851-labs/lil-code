@@ -47,6 +47,8 @@ pub struct Window {
     shown: model.DraftKey
     /// When the composer left for its other place.
     turned: Option<u64> = .None
+    /// When the window took the place of the welcome.
+    arrived: Option<u64> = .None
     palette: kit.CommandPalette = kit.CommandPalette {}
     tips: kit.Tips = kit.Tips {}
     /// The sheet that asks about a request is open.
@@ -104,6 +106,9 @@ fn Window.thread(w: Window) -> str { "${if w.work.app.current() is .Some(c) { c.
 
 /// Puts the keyboard in the composer, once the window has been drawn.
 pub fn Window.focus(w: Window, mut cmds: ui.Cmds<Msg>) { cmds.scope(|move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut c => w.composer.focus(mut c) } }
+
+/// Lets the composer rise into its place, where "Get Started" was. `now` is `cmds.now()`.
+pub fn Window.arrive(mut w: Window, now: u64) { w.arrived = .Some(now) }
 
 /// Changes the workspace, and brings every part of the window in step.
 pub fn Window.perform(mut w: Window, move action: model.Action, mut cmds: ui.Cmds<Msg>) {
