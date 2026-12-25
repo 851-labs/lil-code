@@ -1,0 +1,53 @@
+/// What one row of a navigation list shows.
+namespace kit.navigation
+
+/// A button that a row shows under the pointer.
+@derive(Eq) pub struct Action { pub symbol: str, pub label: str }
+
+/// Rows with children either fold on a click (`Group` and `Heading`) or are selected by it and have
+/// a chevron of their own (`Item`).
+@derive(Copy, Eq) pub enum Role { Item, Heading, Group }
+
+/// Where a dragged row can land in a group: nowhere, at a place among its rows, or only somewhere in it.
+@derive(Copy, Eq) pub enum Drops { Nowhere, Among, Into }
+
+/// Fields left out keep the plain look. An `expanded` of `.None` means the row can't be opened.
+@derive(Eq) pub struct Item {
+    pub id: str
+    pub title: str
+    pub symbol: str = ""
+    pub role: Role = Role.Item
+    pub height: f32 = kit.SIDEBAR_ROW
+    pub subtitle: str = ""
+    pub detail: str = ""
+    pub trailing_symbol: str = ""
+    pub indicator: str = ""
+    /// `.None` is the secondary label color, here and in `symbol_color`.
+    pub indicator_color: Option<ui.Color> = .None
+    /// Spoken name. Falls back to `title`.
+    pub accessibility_label: str = ""
+    pub expanded: Option<bool> = .None
+    pub parent: str = ""
+    pub indentation: f32 = 0.0
+    pub secondary: bool = false
+    pub truncates_middle: bool = false
+    pub symbol_color: Option<ui.Color> = .None
+    pub symbol_size: f32 = kit.BODY
+    pub actions: Vec<Action> = []
+    /// For a group: what a row dragged onto it does.
+    pub drops: Drops = Drops.Among
+    /// A row that stays where it is in a list whose rows can be dragged.
+    pub fixed: bool = false
+}
+pub fn Item.new(id: str, title: str, symbol: str) -> Item { Item { id: id.clone(), title: title.clone(), symbol: symbol.clone() } }
+pub fn Item.heading(id: str, title: str) -> Item { Item { id: id.clone(), title: title.clone(), role: .Heading } }
+pub fn Item.spoken(i: Item) -> view str { if i.accessibility_label.is_empty() { i.title[0..] } else { i.accessibility_label[0..] } }
+
+/// A row with its own chevron.
+fn Item.is_branch(i: Item) -> bool { i.role is .Item && i.expanded.is_some() }
+/// A heading that can't be opened is only a label.
+fn Item.is_label(i: Item) -> bool { i.role is .Heading && i.expanded.is_none() }
+
+/// `Menu` is for choices in a panel: the pointer moves the selection, and a field above has the keyboard.
+@derive(Copy, Eq) pub enum Style { Sidebar, Menu }
+fn Style.inset(s: Style) -> f32 { if s is .Menu { 6.0 } else { 10.0 } }

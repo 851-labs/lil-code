@@ -1,0 +1,94 @@
+/// Draws the rows in sight and turns input into messages.
+namespace kit.navigation
+
+/// Rows are ready this far beyond the edges.
+const BEYOND: f32 = 60.0
+
+/// Draws the list, `w` by `h`, in the open container. Over a sidebar's material, give it `p.on_glass()`.
+pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32) {
+    let now = v.now_ns
+    let calm = p.reduce_motion || !(v.springs.pref is .Full)
+    let box = v.scope_id().child("list")
+    if s.box != box || s.held.view != h || s.calm != calm { v.tell(.Sized { box, h, calm }) }
+    if s.start.is_some() { if s.clock(now) >= 1.0 { v.tell(.Settled) } else { v.keep_moving() } }
+    if s.held.busy(now) || !s.mixes.is_empty() && now < s.mixed_at + MIX_NS { v.keep_moving() }
+    let raw = if !s.pending.is_empty() && s.layout.index.lookup(s.pending) is .Some(i) { s.shown_at(i, 0.0, h) } else { s.offset_in(now, h) }
+    let at = ui.engine.on_pixels(raw)
+    let low = at - s.top - BEYOND
+    let high = at - s.top + h + BEYOND
+    let rows = if s.start.is_some() { s.layout.placed(if calm { 1.0 } else { s.clock(now) }, low, high) } else { s.layout.resting(low, high) }
+    let g = v.open_stack("list", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { clip_children: true }) })
+    let first = if rows.is_empty() { 0 } else { rows[0].slot }
+    let y0 = if rows.is_empty() { 0.0 } else { ui.engine.on_pixels(rows[0].y) }
+    v.list("rows", ui.Box { w: .Fill, h: .Fill }, ui.ListAt { first, end: first + rows.len(), anchor: first, top: y0 - at + s.top, sticky: .None, count: s.layout.slots.len() }) { mut v =>
+        for row in rows { s.draw_row(mut v, p, row, w, now, calm) }
+    }
+    v.describe_name(s.name)
+    v.on_input { move e => s.reply(move e, now) }
+    if s.style is .Menu { v.skip_tab(); v.keep_focus() }
+    s.draw_editor(mut v, p, w, now)
+    s.draw_drag(mut v, p, w, now)
+    if s.held.knob(ui.Rect.new(0.0, s.top, w, h - s.top), s.extent(now), at, now, v.scrollers_take_room) is .Some(k) { s.held.draw_knob(mut v, k, p, |m: kit.scroll.HeldMsg| -> Msg { .Roll(m) }) }
+    v.end(move g)
+}
+
+/// The row under `y` of the list's box that isn't on its way out.
+fn State.row_at(s: State, y: f32, now: u64) -> str {
+    if y < s.top { return "" }
+    let to = y - s.top + s.offset(now)
+    let rows = if s.start.is_some() { s.layout.placed(s.progress(now), to, to + 0.01) } else { s.layout.resting(to, to + 0.01) }
+    if rows.is_empty() || s.layout.slots[rows[0].slot].retiring() { "" } else { s.layout.slots[rows[0].slot].item.id.clone() }
+}
+
+fn State.reply(s: State, move e: ui.InputEvent, now: u64) -> ui.Reply<Msg> {
+    if s.held.input(e) is .Some(r) { return match r { .Send(m) => .Send(.Roll(m)), .Menu(m) => .Menu(.Roll(m)), .Take => .Take, .Pass => .Pass } }
+    match e.kind {
+        .Down { button, .. } => {
+            if button is .Right || button is .Left && e.mods.ctrl { return .Menu(.Menu(s.row_at(e.y, now))) }
+            if s.style is .Menu { .Pass } else { .Take }
+        }
+        .Move => {
+            if !(s.style is .Menu) { return .Pass }
+            let id = s.row_at(e.y, now)
+            if id.is_empty() || id == s.selection { return .Pass }
+            match s.item(id) { .Some(item) => if item.role is .Item { .Send(.Point(move id)) } else { .Pass }, .None => .Pass }
+        }
+        .Key { key, .. } => {
+            if s.style is .Menu { return .Pass }
+            if key is .F { n } && n == 10 && e.mods.shift || key is .Enter && e.mods.ctrl { return .Menu(.Menu(s.active().to_owned())) }
+            if e.mods.cmd || e.mods.ctrl || e.mods.opt { return .Pass }
+            match key {
+                .Down | .Up | .Home | .End | .PageUp | .PageDown | .Left | .Right | .Enter | .Space => .Send(.Key(key))
+                .Escape => if s.drag is .Some(_) { .Send(.DragOff) } else { .Pass }
+                _ => .Pass
+            }
+        }
+        .Text { text } => {
+            if s.style is .Menu || text.is_empty() || !starts_word(text) { return .Pass }
+            .Send(.Type(move text))
+        }
+        .Blur => if s.focus_group.is_empty() { .Pass } else { .Send(.Blur) }
+        _ => .Pass
+    }
+}
+
+/// Whether typing `text` can start a search by title.
+priv fn starts_word(text: str) -> bool { match std.text.Char.check(std.text.scalar_at(text, 0)) { .Some(c) => std.text.is_alphanumeric(c), .None => false } }
+
+/// The line where a dragged row would land, and the row itself under the pointer.
+priv fn State.draw_drag(s: State, mut v: ui.View<Msg>, p: kit.Palette, w: f32, now: u64) {
+    let .Some(d) = s.drag else { return }
+    let over = v.open_stack("drag", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { blocks_input: false }) })
+    if d.to is .Some(to) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(12.0, to.line, w - 24.0, 2.0), fill: p.accent, radius: 1.0 }) }
+    if s.layout.index.lookup(d.id) is .Some(i) {
+        let y = d.y - d.grab
+        let m = s.layout.slots[i].target
+        let hold = v.open_stack("hold", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: std.f32.max(d.dx, 0.0), top: std.f32.max(y, 0.0) } })
+        let ghost = v.open_stack("ghost", ui.Box { w: .Fixed(w), h: .Fixed(m.height), style: v.style(ui.Style { opacity: 0.8 }) })
+        s.draw_face(mut v, p, Look { item: s.layout.slots[i].item.clone(), m, w }, now)
+        v.end(move ghost)
+        v.end(move hold)
+    }
+    v.end(move over)
+    v.decorative()
+}

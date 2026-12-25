@@ -1,0 +1,154 @@
+/// The list's messages and its keyboard.
+namespace kit.navigation
+
+pub enum Msg {
+    /// Draw saw a new size, place or setting.
+    Sized { box: ui.Id, h: f32, calm: bool }
+    /// A fold is over.
+    Settled
+    Roll(kit.scroll.HeldMsg)
+    Press(str)
+    Toggle(str)
+    Act { id: str, action: u64 }
+    Point(str)
+    Menu(str)
+    Key(ui.KeyIn)
+    Type(str)
+    Blur
+    /// A row is dragged: how far, and where in the row it was taken.
+    Drag { id: str, grab: f32, dx: f32, dy: f32, wide: f32 }
+    Pull(u64)
+    Drop
+    DragOff
+    Edit(str)
+    EditSeen
+    EditDone(bool)
+}
+
+pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<Event> {
+    let now = cmds.now()
+    s.settle(now)
+    match move msg {
+        .Sized { box, h, calm } => {
+            let was = s.held.view
+            s.box = box
+            s.calm = calm
+            s.held.view = h
+            s.held.all = s.end()
+            if was != h { s.finish() }
+            if !s.pending.is_empty() { let id = s.pending.clone(); s.reveal(id, now) }
+            else if s.style is .Menu && was != h && !s.selected().is_empty() { let id = s.selection.clone(); s.reveal(id, now) }
+            else if s.held.roll is .Rest { at } { s.held.put(at) }
+        }
+        .Settled => {}
+        .Roll(m) => {
+            if s.slide is .Some(_) { let at = s.offset(now); s.held.put(at); s.slide = .None }
+            s.held.on(m, now)
+        }
+        .Press(id) => return s.activate(id, false, now, mut cmds)
+        .Toggle(id) => return s.toggle(id)
+        .Act { id, action } => if s.row_actions && s.layout.index.contains(id) { return .Some(.Acted { id: move id, action }) }
+        .Point(id) => if s.selection != id && s.layout.index.contains(id) { s.selection = id.clone(); return .Some(.Highlighted(move id)) }
+        .Menu(id) => {
+            if !id.is_empty() { s.reveal(id, now) }
+            return .Some(.Menu(move id))
+        }
+        .Key(key) => return s.key(key, now, mut cmds)
+        .Type(text) => return s.type_ahead(text, now, mut cmds)
+        .Blur => s.focus_group = ""
+        .Drag { id, grab, dx, dy, wide } => s.drag_to(id, grab, dx, dy, wide, now, mut cmds)
+        .Pull(turn) => s.pull(turn, now, mut cmds)
+        .Drop => return s.drop_it(now)
+        .DragOff => s.drag = .None
+        .Edit(text) => if s.rename is .Some(r) { s.rename = .Some(Rename { id: r.id.clone(), text: move text, seen: r.seen }) }
+        .EditSeen => if s.rename is .Some(r) { s.rename = .Some(Rename { id: r.id.clone(), text: r.text.clone(), seen: true }) }
+        .EditDone(keep) => return s.end_rename(keep, mut cmds)
+    }
+    .None
+}
+
+/// Chooses a row, as a click or Return does. A folder folds instead.
+pub fn State.activate(mut s: State, id: str, keys: bool, now: u64, mut cmds: ui.Cmds<Msg>) -> Option<Event> {
+    let .Some(i) = s.layout.index.lookup(id) else { return .None }
+    if !(s.layout.slots[i].item.role is .Item) { return s.toggle(id) }
+    if s.style is .Sidebar { cmds.focus(s.focus_id()) }
+    s.focus_group = ""
+    s.selection = id.clone()
+    if keys { s.reveal(id, now) }
+    .Some(.Selected { id: id.clone(), keys })
+}
+priv fn State.toggle(s: State, id: str) -> Option<Event> {
+    let .Some(i) = s.layout.index.lookup(id) else { return .None }
+    if s.layout.slots[i].item.expanded is .None { return .None }
+    .Some(.Toggled(id.clone()))
+}
+
+/// Moves the keyboard to a row. A folder gets it without changing what is selected.
+priv fn State.move_to(mut s: State, i: u64, now: u64, mut cmds: ui.Cmds<Msg>) -> Option<Event> {
+    let id = s.items[i].id.clone()
+    if s.items[i].role is .Item { return s.activate(id, true, now, mut cmds) }
+    s.focus_group = id.clone()
+    s.reveal(id, now)
+    .None
+}
+priv fn State.position(s: State, id: str) -> Option<u64> {
+    if id.is_empty() { return .None }
+    for i in 0..s.items.len() { if s.items[i].id == id { return .Some(i) } }
+    .None
+}
+
+/// What a key does. `None` is also the answer for keys that only move the list.
+pub fn State.key(mut s: State, key: ui.KeyIn, now: u64, mut cmds: ui.Cmds<Msg>) -> Option<Event> {
+    let current = s.position(s.active())
+    match key {
+        .Down | .Up | .Home | .End | .PageUp | .PageDown => if s.next(key, current) is .Some(to) { return s.move_to(to, now, mut cmds) }
+        .Left | .Right => {
+            let .Some(at) = current else { return .None }
+            let id = s.items[at].id.clone()
+            let right = key is .Right
+            if s.items[at].expanded == .Some(!right) { return .Some(.Toggled(move id)) }
+            if right {
+                for i in 0..s.items.len() { if s.items[i].parent == id { return s.move_to(i, now, mut cmds) } }
+            } else if !s.items[at].parent.is_empty() && s.layout.index.contains(s.items[at].parent) {
+                s.focus_group = s.items[at].parent.clone()
+                let to = s.focus_group.clone()
+                s.reveal(to, now)
+            }
+        }
+        .Enter | .Space => if current is .Some(at) { let id = s.items[at].id.clone(); return s.activate(id, true, now, mut cmds) }
+        _ => {}
+    }
+    .None
+}
+/// The row that an arrow, a page, Home or End goes to. Plain headings are passed over.
+priv fn State.next(s: State, key: ui.KeyIn, current: Option<u64>) -> Option<u64> {
+    let n = s.items.len().to_i64()
+    let forward = key is .Down | .Home | .PageDown
+    let step: i64 = if forward { 1 } else { -1 }
+    let from: i64 = match current { .Some(i) => i.to_i64(), .None => if forward { -1 } else { n } }
+    let i: i64 = if key is .Home { 0 } else if key is .End { n - 1 } else { from + step }
+    let pages = key is .PageUp | .PageDown
+    let went: f32 = 0.0
+    let found: Option<u64> = .None
+    while i >= 0 && i < n {
+        let item = s.items[i.to_u64()]
+        went += item.height
+        if !(item.role is .Heading) || s.visits_headings && item.expanded.is_some() {
+            found = .Some(i.to_u64())
+            if !pages || went >= s.held.view - s.top { break }
+        }
+        i += step
+    }
+    found
+}
+
+/// Letters go to the first row whose title starts with them.
+pub fn State.type_ahead(mut s: State, text: str, now: u64, mut cmds: ui.Cmds<Msg>) -> Option<Event> {
+    if now > s.typed_at + TYPE_NS { s.typed = "" }
+    s.typed.push(std.text.lower(text))
+    s.typed_at = now
+    for i in 0..s.items.len() {
+        if s.items[i].role is .Item && std.text.lower(s.items[i].title).starts_with(s.typed) { return s.move_to(i, now, mut cmds) }
+    }
+    .None
+}

@@ -1,0 +1,99 @@
+/// Dragging a row to another place, as `SidebarDrag` does it.
+namespace kit.navigation
+
+/// A press that moves this far is a drag.
+const DRAG_FROM: f32 = 4.0
+/// This close to the top or the bottom, the list scrolls.
+const EDGE: f32 = 28.0
+const TURN_MS: i64 = 16
+
+/// Where a drop would go, and where the line that says so is, in the list's own box.
+@derive(Eq) struct Landing { group: str, before: str, line: f32 }
+struct Drag {
+    id: str
+    /// The pointer in the list's box where the row was taken, and where in the row.
+    from_y: f32
+    grab: f32
+    dx: f32 = 0.0
+    y: f32 = 0.0
+    /// The pointer is beside the list.
+    out: bool = false
+    /// How fast the list scrolls under the row, up or down. `turn` tells its timer when to stop.
+    pull: f32 = 0.0
+    turn: u64 = 0
+    to: Option<Landing> = .None
+}
+
+fn State.drag_to(mut s: State, id: str, grab: f32, dx: f32, dy: f32, wide: f32, now: u64, mut cmds: ui.Cmds<Msg>) {
+    if !s.drags { return }
+    let d: Drag = match s.drag {
+        .Some(d) => Drag { id: d.id.clone(), from_y: d.from_y, grab: d.grab, pull: d.pull, turn: d.turn }
+        .None => {
+            s.finish()
+            let .Some(r) = s.rect(id, now) else { return }
+            Drag { id: id.clone(), from_y: r.y + grab, grab }
+        }
+    }
+    d.dx = dx
+    d.y = d.from_y + dy
+    d.out = wide.abs() > 0.0 || d.y < s.top || d.y > s.held.view
+    let still = d.pull == 0.0
+    d.pull = if d.out { 0.0 } else { std.f32.max(0.0, EDGE - (s.held.view - d.y)) - std.f32.max(0.0, EDGE - (d.y - s.top)) }
+    if d.pull == 0.0 && !still { d.turn += 1 }
+    let begins = still && d.pull != 0.0
+    let turn = d.turn
+    s.drag = .Some(move d)
+    if begins { s.pull(turn, now, mut cmds) } else { s.aim(now) }
+}
+
+/// Scrolls one step while the row is held near an edge.
+fn State.pull(mut s: State, turn: u64, now: u64, mut cmds: ui.Cmds<Msg>) {
+    let .Some(d) = s.drag else { return }
+    if d.turn != turn || d.pull == 0.0 { return }
+    let from = s.held.at(now)
+    s.held.put(from + d.pull * 24.0 * TURN_MS.to_f32() / 1000.0)
+    if (s.held.at(now) - from).abs() > 0.01 { cmds.after(std.time.millis(TURN_MS), .Pull(turn)) }
+    s.aim(now)
+}
+priv fn State.aim(mut s: State, now: u64) {
+    let to = s.landing(now)
+    let .Some(d) = s.drag else { return }
+    s.drag = .Some(Drag { id: d.id.clone(), from_y: d.from_y, grab: d.grab, dx: d.dx, y: d.y, out: d.out, pull: d.pull, turn: d.turn, to: move to })
+}
+
+/// On a group a row lands right after its heading, on another row before or after it.
+priv fn State.landing(s: State, now: u64) -> Option<Landing> {
+    let .Some(d) = s.drag else { return .None }
+    if d.out { return .None }
+    let shift = s.top - s.held.at(now)
+    let y = d.y - shift
+    let r = s.layout.visible(y, y + 0.01)
+    if r.start >= r.end { return .None }
+    let slot = s.layout.slots[r.start]
+    let middle = (slot.origin + slot.bottom()) / 2.0
+    let heads = !(slot.item.role is .Item)
+    if !heads && slot.item.id == d.id { return .None }
+    let group = if heads { slot.item.id.clone() } else { slot.item.parent.clone() }
+    let after = heads || y >= middle
+    let line = std.num.clamp((if after { slot.bottom() } else { slot.origin }) + shift - 1.0, s.top, s.held.view - 2.0)
+    let drops = if group.is_empty() { Drops.Among } else { match s.item(group) { .Some(item) => item.drops, .None => Drops.Nowhere } }
+    if drops is .Nowhere { return .None }
+    let before = ""
+    if drops is .Among {
+        for i in r.start + (if after { 1 } else { 0 })..s.layout.slots.len() {
+            let next = s.layout.slots[i].item
+            if next.parent != group || !(next.role is .Item) { break }
+            if next.id != d.id { before = next.id.clone(); break }
+        }
+    }
+    .Some(Landing { group: move group, before: move before, line })
+}
+
+fn State.drop_it(mut s: State, now: u64) -> Option<Event> {
+    s.aim(now)
+    let .Some(d) = s.drag else { return .None }
+    let id = d.id.clone()
+    let to: Option<Event> = match d.to { .Some(l) => .Some(.Dropped { id: move id, group: l.group.clone(), before: l.before.clone() }), .None => .None }
+    s.drag = .None
+    move to
+}

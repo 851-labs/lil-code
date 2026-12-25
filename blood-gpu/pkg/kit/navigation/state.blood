@@ -1,0 +1,204 @@
+/// A compact list for flat results and folders, drawn by Metal. The owner supplies the visible rows in
+/// order and keeps what is folded; the list keeps the selection, the scroll position and the motion.
+///
+/// ```blood
+/// s.list = kit.navigation.State { name: "Chats" }
+/// s.list.apply(rows, "chat-1", "", cmds.now())          // from `on`, whenever the rows change
+/// v.scope("chats", |move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut v => s.list.draw(p, mut v, 255.0, h) }
+/// ```
+namespace kit.navigation
+
+/// A fold, a move and the scroll that keeps rows in place all take this long.
+const FOLD_NS: u64 = 215_000_000
+/// Content of a row that changes is mixed over this time.
+const MIX_NS: u64 = 140_000_000
+/// The first slice of a fold is in the frame that answers the click.
+const LEAD_NS: u64 = 8_333_333
+/// Letters typed within this time make one prefix.
+const TYPE_NS: u64 = 700_000_000
+
+pub struct State {
+    /// What VoiceOver calls the list.
+    pub name: str = ""
+    pub style: Style = .Sidebar
+    /// Rows start below something this tall, such as a toolbar, and scroll under it.
+    pub top: f32 = 0.0
+    /// Rows can be dragged to another place.
+    pub drags: bool = false
+    /// Whether rows offer their buttons.
+    pub row_actions: bool = true
+    /// The arrow keys also stop at headings that fold.
+    pub visits_headings: bool = false
+    /// Changes show at once.
+    pub still: bool = false
+    /// The corner of the panel under a `Menu` list, for the highlight of its last row.
+    pub corner: f32 = 0.0
+    items: Vec<Item> = []
+    layout: Layout = Layout {}
+    selection: str = ""
+    /// A folder that has the keyboard while another row is selected.
+    focus_group: str = ""
+    start: Option<u64> = .None
+    /// The scroll that goes with the fold.
+    slide: Option<(f32, f32)> = .None
+    held: kit.scroll.Held = kit.scroll.Held {}
+    /// A row to show once the list knows its size.
+    pending: str = ""
+    typed: str = ""
+    typed_at: u64 = 0
+    /// The old content of rows that changed, until the new one has faded in.
+    mixes: Vec<Item> = []
+    mixed_at: u64 = 0
+    drag: Option<Drag> = .None
+    rename: Option<Rename> = .None
+    /// The node around everything.
+    box: ui.Id = ui.Id.none()
+    calm: bool = false
+}
+/// A title being edited in its row.
+struct Rename { id: str, text: str, seen: bool = false }
+
+/// What the list asks its owner to do.
+@derive(Eq, Show) pub enum Event {
+    /// A row was chosen, with the keyboard or not. The list already shows it selected.
+    Selected { id: str, keys: bool }
+    /// The pointer moved the selection of a `Menu` list, without choosing.
+    Highlighted(str)
+    /// Fold or unfold this row: change its `expanded` and what is under it, and `apply`.
+    Toggled(str)
+    /// The button `action` of a row.
+    Acted { id: str, action: u64 }
+    /// A right click on a row, or beside all of them for "". Answer with `Cmds.context_menu`.
+    Menu(str)
+    /// A row was dropped in `group`, in front of `before`, or at the group's end for "".
+    Dropped { id: str, group: str, before: str }
+    Renamed { id: str, title: str }
+}
+
+fn State.pad(s: State) -> f32 { s.style.inset() }
+/// How far the fold is by the clock, eased, and as drawn: with Reduce Motion it is over at once.
+fn State.clock(s: State, now: u64) -> f32 {
+    let .Some(start) = s.start else { return 1.0 }
+    if now >= start + FOLD_NS { return 1.0 }
+    let t = if now <= start { 0.0 } else { (now - start).to_f32() / FOLD_NS.to_f32() }
+    1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t)
+}
+fn State.progress(s: State, now: u64) -> f32 { if s.calm { 1.0 } else { s.clock(now) } }
+
+/// Everything the list scrolls over, in this moment.
+fn State.extent(s: State, now: u64) -> f32 { s.top + std.f32.ceil(if s.start.is_some() { s.layout.height_at(s.progress(now)) } else { s.layout.height() }) + s.pad() }
+/// How far the rows are scrolled up in a window `h` tall.
+fn State.offset_in(s: State, now: u64, h: f32) -> f32 {
+    let most = std.f32.max(0.0, s.extent(now) - h)
+    if s.slide is .Some((from, to)) && s.start.is_some() { return std.num.clamp(mix(from, to, s.progress(now)), 0.0, most) }
+    let at = s.held.at(now)
+    // A window past its end stretches only under fingers and in a bounce.
+    if s.held.roll is .Rest { .. } | .Glide { .. } { std.num.clamp(at, 0.0, most) } else { at }
+}
+fn State.offset(s: State, now: u64) -> f32 { s.offset_in(now, s.held.view) }
+
+pub fn State.items(s: State) -> [Item] { s.items.view_of() }
+/// The selected row, or "" while it is folded away.
+pub fn State.selected(s: State) -> view str { if s.layout.index.contains(s.selection) { s.selection[0..] } else { "" } }
+/// The row the keyboard is on.
+fn State.active(s: State) -> view str { if s.focus_group.is_empty() { s.selected() } else { s.focus_group[0..] } }
+fn State.item(s: State, id: str) -> Option<Item> {
+    let .Some(i) = s.layout.index.lookup(id) else { return .None }
+    .Some(s.layout.slots[i].item.clone())
+}
+/// Where a row is in the list's own box, for something that points at it.
+pub fn State.rect(s: State, id: str, now: u64) -> Option<ui.Rect> {
+    let .Some(i) = s.layout.index.lookup(id) else { return .None }
+    let p = s.progress(now)
+    let y: f32 = 0.0
+    for k in 0..i { y += s.layout.slots[k].at(p).height }
+    .Some(ui.Rect.new(0.0, y + s.top - s.offset(now), 0.0, s.layout.slots[i].at(p).height))
+}
+
+/// Shows `items`, with `selected` chosen and `reveal` scrolled into view. "" is no row. Rows fold, move
+/// and grow to their new places from wherever they are.
+pub fn State.apply(mut s: State, move items: Vec<Item>, selected: str, reveal: str, now: u64) { s.change(move items, selected, reveal, now, !s.still) }
+/// The same at once.
+pub fn State.apply_now(mut s: State, move items: Vec<Item>, selected: str, reveal: str, now: u64) { s.change(move items, selected, reveal, now, false) }
+
+priv fn State.change(mut s: State, move items: Vec<Item>, selected: str, reveal: str, now: u64, wants: bool) {
+    s.settle(now)
+    let animated = wants && !s.items.is_empty() && !items.is_empty() && s.held.view > 0.0
+    if s.selection != selected { s.focus_group = "" }
+    if items != s.items {
+        let at = s.offset(now)
+        let view = std.f32.max(0.0, s.held.view - s.top)
+        s.layout.advance(s.progress(now))
+        let anchor = s.anchor(at, view)
+        if animated { s.keep_old(items, now) } else { s.mixes = [] }
+        s.items = move items
+        s.layout.set(s.items, animated, at, view)
+        s.start = if animated && s.layout.is_moving() { .Some(if now > LEAD_NS { now - LEAD_NS } else { 0 }) } else { .None }
+        s.slide = .None
+        s.held.all = s.end()
+        if s.start.is_some() && at > 0.0 && anchor is .Some((id, key, origin)) && s.layout.index.lookup(id) is .Some(next) && s.layout.slots[next].key == key {
+            let by = s.layout.target_origin(next) - origin
+            if by != 0.0 { s.held.roll = .Rest { at }; s.slide = .Some((at, at + by)) }
+        }
+        if s.start is .None && s.held.roll is .Rest { .. } { s.held.put(at) }
+        if s.drag is .Some(d) && !s.layout.index.contains(d.id) { s.drag = .None }
+        if s.rename is .Some(r) && !s.layout.index.contains(r.id) { s.rename = .None }
+    } else if !wants { s.finish() }
+    s.selection = selected.clone()
+    if !s.layout.index.contains(s.focus_group) { s.focus_group = "" }
+    if !reveal.is_empty() { s.reveal(reveal, now) }
+}
+/// The first row in sight that stays: its id, slot and place.
+priv fn State.anchor(s: State, top: f32, view: f32) -> Option<(str, u64, f32)> {
+    let r = s.layout.visible(top, top + view)
+    for i in r.start..r.end { if !s.layout.slots[i].retiring() { return .Some((s.layout.slots[i].item.id.clone(), s.layout.slots[i].key, s.layout.slots[i].origin)) } }
+    .None
+}
+/// The scrolled height once everything has settled.
+fn State.end(s: State) -> f32 { s.top + std.f32.ceil(s.layout.target_origin(s.layout.slots.len())) + s.pad() }
+
+/// Remembers rows whose content changes, so that `draw` can mix the two.
+priv fn State.keep_old(mut s: State, items: Vec<Item>, now: u64) {
+    if now >= s.mixed_at + MIX_NS { s.mixes = [] }
+    let old: Vec<Item> = []
+    for item in items {
+        let .Some(i) = s.layout.index.lookup(item.id) else { continue }
+        let was = s.layout.slots[i].item
+        if was.title != item.title || was.subtitle != item.subtitle || was.detail != item.detail || was.symbol != item.symbol || was.trailing_symbol != item.trailing_symbol || was.indicator != item.indicator { old.push(was.clone()) }
+    }
+    if !old.is_empty() { s.mixes = move old; s.mixed_at = now }
+}
+
+/// Ends a fold that has run out. Call it before anything that reads the layout.
+fn State.settle(mut s: State, now: u64) { if s.start.is_some() && s.clock(now) >= 1.0 { s.finish() } }
+/// Puts every row in its place at once.
+pub fn State.finish(mut s: State) {
+    if s.start is .None { return }
+    s.start = .None
+    s.layout.advance(1.0)
+    s.held.all = s.end()
+    if s.slide is .Some((_, to)) { s.held.put(to); s.slide = .None } else if s.held.roll is .Rest { at } { s.held.put(at) }
+}
+
+/// Scrolls just far enough to show a row.
+pub fn State.reveal(mut s: State, id: str, now: u64) {
+    let .Some(i) = s.layout.index.lookup(id) else { return }
+    if s.held.view <= s.top { s.pending = id.clone(); return }
+    s.pending = ""
+    let from = s.offset(now)
+    let desired = if s.slide is .Some((_, to)) { to } else { from }
+    let to = s.shown_at(i, desired, s.held.view)
+    if s.start is .None { if to != from { s.held.put(to) }; return }
+    // The scroll joins the fold where it is.
+    let p = s.progress(now)
+    s.slide = if to == from { .None } else { .Some((if p < 0.99 { (from - to * p) / (1.0 - p) } else { from }, to)) }
+}
+/// The offset closest to `from` that shows slot `i` in a window `h` tall.
+fn State.shown_at(s: State, i: u64, from: f32, h: f32) -> f32 {
+    let top = s.layout.target_origin(i)
+    let bottom = top + s.layout.slots[i].target.height + s.pad()
+    std.num.max(0.0, std.f32.min(top, std.f32.max(from, bottom - (h - s.top))))
+}
+
+/// The node that has the keyboard, for `Cmds.focus`. Known after the first draw.
+pub fn State.focus_id(s: State) -> ui.Id { s.box.child("rows") }

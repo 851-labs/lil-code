@@ -1,0 +1,199 @@
+/// One row: its fill, its words, its symbols and the parts that can be pressed.
+namespace kit.navigation
+
+/// AppKit keeps this much room on either side of a label's words.
+const CELL: f32 = 2.0
+const ACTION: f32 = 22.0
+
+/// How a row is drawn. A row in the air has none of the states.
+struct Look { item: Item, m: Metrics, w: f32, selected: bool = false, hovered: bool = false, acting: bool = false, last: bool = false }
+
+/// Where things are in a row: its left edge, the middle of its words, and the edge its end parts share.
+@derive(Copy) struct Marks { x: f32, mid: f32, end: f32 }
+fn State.marks(s: State, l: Look) -> Marks {
+    let h = l.m.content_height
+    Marks { x: s.pad() + 10.0 + l.m.indent, mid: if l.item.role is .Heading { h - 12.0 } else { (h - 1.0) / 2.0 }, end: l.w - s.pad() - 10.0 }
+}
+
+fn State.draw_row(s: State, mut v: ui.View<Msg>, p: kit.Palette, row: Placed, w: f32, now: u64, calm: bool) {
+    let slot = s.layout.slots[row.slot]
+    let item = slot.item
+    let key = "row${slot.key}"
+    let live = !slot.retiring()
+    let height = ui.engine.on_pixels(row.y + row.m.height) - ui.engine.on_pixels(row.y)
+    let hovered = live && s.drag is .None && !item.is_label() && s.style is .Sidebar && v.hover_within(v.scope_id().child(key))
+    let cut = height < row.m.content_height
+    // With Reduce Motion a new row is in its place at once and only fades in.
+    let alpha = if calm && s.start.is_some() && slot.from.opacity < 1.0 { s.clock(now) } else { row.m.opacity }
+    let editing = match s.rename { .Some(r) => r.id == item.id, .None => false }
+    let l = Look {
+        item: item.clone(), m: row.m, w, selected: live && item.id == s.active(), hovered
+        acting: hovered && !editing && s.row_actions && !item.actions.is_empty(), last: row.slot + 1 == s.layout.slots.len()
+    }
+    let g = v.open_stack(key, ui.Box { w: .Fixed(w), h: .Fixed(height), style: if cut || alpha < 1.0 { v.style(ui.Style { opacity: alpha, clip_children: cut }) } else { ui.StyleId.none() } })
+    // A row that folds keeps its height and is cut off.
+    let face = v.open_stack("face", ui.Box { w: .Fixed(w), h: .Fixed(row.m.content_height) })
+    s.draw_face(mut v, p, l, now)
+    if live && !editing { s.draw_buttons(mut v, p, l) }
+    v.end(move face)
+    v.end(move g)
+    if !live { v.decorative(); return }
+    v.describe_name(item.spoken())
+    if item.is_label() { v.describe_role(.Heading); return }
+    let open: u8 = if item.expanded == .Some(true) { ui.EXPANDED } else { 0 }
+    v.describe(open | if l.selected { ui.SELECTED } else { 0 }, "")
+    if editing { return }
+    v.on_click(.Press(item.id.clone()))
+    v.skip_tab()
+    v.keep_focus()
+    if s.drags && item.role is .Item && !item.fixed {
+        v.on_drag(|e: ui.DragEvent| -> Option<Msg> {
+            if e.kind is .Cancel { return .Some(.DragOff) }
+            if e.strayed < DRAG_FROM {
+                // The engine leaves the click of a row that can be dragged to it.
+                let inside = e.x >= e.rect.x && e.x <= e.rect.right() && e.y >= e.rect.y && e.y <= e.rect.bottom()
+                return if e.kind is .End && inside { .Some(.Press(item.id.clone())) } else { .None }
+            }
+            if e.kind is .End { return .Some(.Drop) }
+            let wide: f32 = if e.x < e.rect.x { e.x - e.rect.x } else if e.x > e.rect.right() { e.x - e.rect.right() } else { 0.0 }
+            .Some(.Drag { id: item.id.clone(), grab: e.start_y - e.rect.y, dx: e.dx, dy: e.dy, wide })
+        })
+    }
+}
+
+/// The fill, the words and the symbols.
+fn State.draw_face(s: State, mut v: ui.View<Msg>, p: kit.Palette, l: Look, now: u64) {
+    let item = l.item
+    let menu = s.style is .Menu
+    let chosen: Option<ui.Color> = if menu && l.selected { .Some(p.on_accent) } else { .None }
+    let quiet = chosen ?? p.secondary
+    let k = s.marks(l)
+    s.draw_fill(mut v, p, l)
+    // What the row showed a moment ago is mixed out.
+    let old: Option<u64> = if now < s.mixed_at + MIX_NS && !l.item.id.is_empty() { s.old_of(item.id) } else { .None }
+    let t = if old is .Some(_) { ui.clamp01((if now > s.mixed_at { now - s.mixed_at } else { 0 }).to_f32() / MIX_NS.to_f32()) } else { 1.0 }
+    let was: Item = match old { .Some(i) => s.mixes[i].clone(), .None => item.clone() }
+    let opens = item.is_branch() || l.hovered && item.expanded.is_some()
+    let end = k.end
+    if opens && item.role is .Heading { end -= 22.0 }
+    if l.acting { end -= 24.0 * item.actions.len().to_f32() }
+    let marks: Vec<Mark> = []
+    if !item.trailing_symbol.is_empty() && !l.acting { marks.push(Mark { key: "trailing", symbol: item.trailing_symbol.clone(), x: end - 16.0, box: 16.0, pt: 12.0, ink: quiet }); end -= 23.0 }
+    if !item.indicator.is_empty() && !l.acting {
+        marks.push(Mark { key: "indicator", symbol: item.indicator.clone(), x: end - 16.0, box: 16.0, pt: if item.indicator == "circle.fill" { 7.0 } else { 12.0 }, ink: chosen ?? item.indicator_color ?? p.secondary })
+        end -= 21.0
+    }
+    let heading = item.role is .Heading
+    let font = if heading { ui.Font.sized(kit.CAPTION, ui.FACE_SEMIBOLD) } else { ui.Font.sized(kit.BODY, ui.FACE_REGULAR) }
+    let small = ui.Font.sized(kit.CAPTION, ui.FACE_REGULAR)
+    let start = if heading { s.pad() + 12.0 } else { k.x + if item.symbol.is_empty() { 0.0 } else { 25.0 } }
+    if !item.detail.is_empty() && !l.acting {
+        let full = std.f32.ceil(v.measure_text(item.detail, small)) + CELL * 4.0
+        let wide = if menu { std.f32.min(full, std.f32.max(0.0, (end - start) * 0.55)) } else { full }
+        // A symbol at the end says enough when the title needs the room.
+        let fits = item.trailing_symbol.is_empty() || v.measure_text(item.title, font) + CELL * 2.0 <= end - start - wide - 7.0
+        if fits {
+            let words = fitted(mut v, item.detail, small, wide - CELL * 2.0, false)
+            let x = end - CELL - v.measure_text(words, small)
+            paint(mut v, words, x, k.mid - 8.0, 16.0, small, quiet.scale_alpha(if was.detail == item.detail { 1.0 } else { t }))
+            if was.detail != item.detail { let gone = v.measure_text(was.detail, small); paint(mut v, was.detail, end - CELL - gone, k.mid - 8.0, 16.0, small, quiet.scale_alpha(1.0 - t)) }
+            end -= wide + 7.0
+        }
+    }
+    let ink = chosen ?? if heading || item.secondary { p.secondary } else { p.label }
+    let room = end - start - CELL * 2.0
+    let tall: f32 = if heading { 14.0 } else { 16.0 }
+    let y = k.mid - tall / 2.0 - l.m.subtitle * 8.0
+    // A heading has to be legible in the first frame.
+    let turned = !heading && was.title != item.title
+    paint(mut v, fitted(mut v, item.title, font, room, item.truncates_middle), start + CELL, y, tall, font, ink.scale_alpha(if turned { t } else { 1.0 }))
+    if turned { paint(mut v, fitted(mut v, was.title, font, room, was.truncates_middle), start + CELL, y, tall, font, ink.scale_alpha(1.0 - t)) }
+    if l.m.subtitle > 0.0 {
+        let words = if item.subtitle.is_empty() { was.subtitle.clone() } else { item.subtitle.clone() }
+        paint(mut v, fitted(mut v, words, small, room, false), start + CELL, k.mid + 1.0, 14.0, small, quiet.scale_alpha(l.m.subtitle * if was.subtitle == item.subtitle || was.subtitle.is_empty() || item.subtitle.is_empty() { 1.0 } else { t }))
+    }
+    if !item.symbol.is_empty() && !(opens && item.role is .Group) { marks.push(Mark { key: "icon", symbol: item.symbol.clone(), x: k.x, box: 18.0, pt: item.symbol_size, ink: chosen ?? item.symbol_color ?? p.secondary }) }
+    for m in marks { draw_mark(mut v, m, k.mid) }
+    if opens {
+        let x = if heading { k.end - 16.0 } else if item.is_branch() { k.x - 17.0 } else { k.x + 1.0 }
+        kit.at(mut v, "chevron", ui.Rect.new(x, k.mid - 8.0, 16.0, 16.0), ui.Style {}) { mut v => kit.chevron(mut v, l.m.disclosure, 16.0, quiet) }
+    }
+}
+priv fn State.old_of(s: State, id: str) -> Option<u64> {
+    for i in 0..s.mixes.len() { if s.mixes[i].id == id { return .Some(i) } }
+    .None
+}
+
+struct Mark { key: str, symbol: str, x: f32, box: f32, pt: f32, ink: ui.Color }
+priv fn draw_mark(mut v: ui.View<Msg>, m: Mark, mid: f32) {
+    kit.at(mut v, m.key, ui.Rect.new(m.x, mid - m.box / 2.0, m.box, m.box), ui.Style {}) { mut v => v.system_symbol("image", m.symbol, m.box, m.pt, 0u8, .Color { color: m.ink }) }
+}
+
+/// Selection and hover follow the input at once, also while rows move.
+priv fn State.draw_fill(s: State, mut v: ui.View<Msg>, p: kit.Palette, l: Look) {
+    let menu = s.style is .Menu
+    let fill = if menu { if l.selected { p.accent } else { return } } else if l.selected { p.fill_strong } else if l.hovered && !(l.item.role is .Heading) { p.fill } else { return }
+    // The last row of a menu follows the corner of its panel.
+    let round = if menu && l.last && s.corner > 0.0 { s.corner } else { kit.RADIUS_ROW }
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(s.pad(), 0.0, l.w - s.pad() * 2.0, l.m.content_height - 1.0), fill, radius: round })
+}
+
+priv fn paint(mut v: ui.View<Msg>, words: str, x: f32, y: f32, h: f32, font: ui.Font, color: ui.Color) {
+    if color.a <= 0.0 { return }
+    let w = v.measure_text(words, font)
+    let _ = v.paint_text(words, ui.PaintText { at: ui.Rect.new(x, y, w + 6.0, h), color, font, pin_y: .Center })
+}
+
+/// `words` cut with an ellipsis to fit `room`, at the end or in the middle.
+fn fitted<Msg>(mut v: ui.View<Msg>, words: str, font: ui.Font, room: f32, middle: bool) -> str {
+    if words.is_empty() || v.measure_text(words, font) <= room { return words.clone() }
+    let left = room - v.measure_text("…", font)
+    if left <= 0.0 { return "" }
+    let spans = [ui.RichSpan { end: words.len().to_u32(), font }]
+    let whole = v.wrap_rich(words, spans, 100_000.0)
+    let line = whole.lines[0]
+    let front = if middle { left / 2.0 } else { left }
+    let a = words.floor_char_boundary(v.rich_offset(whole, words, spans, line, front).to_u64())
+    if !middle { return "${words[0..a]}…" }
+    let z = words.floor_char_boundary(v.rich_offset(whole, words, spans, line, line.w - front).to_u64())
+    "${words[0..a]}…${words[std.num.max(a, z)..]}"
+}
+
+/// The chevron of a branch and the row's own buttons. The buttons are there for a screen reader too, and
+/// drawn only under the pointer.
+priv fn State.draw_buttons(s: State, mut v: ui.View<Msg>, p: kit.Palette, l: Look) {
+    let item = l.item
+    let k = s.marks(l)
+    if item.is_branch() {
+        press_area(mut v, "disclosure", "${if item.expanded == .Some(true) { "Collapse" } else { "Expand" }} ${item.title}", ui.Rect.new(k.x - 19.0, 0.0, 20.0, l.m.content_height), .Toggle(item.id.clone()))
+        v.describe_role(.Disclosure)
+    }
+    if !s.row_actions || !(s.style is .Sidebar) { return }
+    let x = k.end + 2.0 - 24.0 * item.actions.len().to_f32() - if l.hovered && item.role is .Heading && item.expanded.is_some() { 22.0 } else { 0.0 }
+    for i in 0..item.actions.len() {
+        let a = item.actions[i]
+        let key = "action$i"
+        let hold = v.open_stack(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x + 24.0 * i.to_f32(), top: k.mid - 11.0 } })
+        let id = v.scope_id().child("button")
+        let button = v.open_stack("button", ui.Box { w: .Fixed(ACTION), h: .Fixed(ACTION) })
+        if l.acting { v.system_symbol("image", a.symbol, ACTION, 12.0, 0u8, .Color { color: if v.is_held(id) { p.label } else { p.secondary } }) }
+        v.end(move button)
+        v.describe_name(a.label)
+        v.on_click(.Act { id: item.id.clone(), action: i })
+        v.skip_tab()
+        v.keep_focus()
+        v.end(move hold)
+    }
+}
+/// A button over something that is already drawn.
+priv fn press_area(mut v: ui.View<Msg>, key: str, label: str, r: ui.Rect, move msg: Msg) {
+    let hold = v.open_stack(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: std.f32.max(0.0, r.x), top: r.y } })
+    let area = v.open_stack("button", ui.Box { w: .Fixed(r.w + std.f32.min(0.0, r.x)), h: .Fixed(r.h) })
+    v.end(move area)
+    v.describe_name(label)
+    v.on_click(move msg)
+    v.skip_tab()
+    v.keep_focus()
+    v.end(move hold)
+}
+
