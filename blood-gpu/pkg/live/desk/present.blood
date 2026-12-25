@@ -18,7 +18,7 @@ const ANSWER: str = "question.respond"
 const SKIP: str = "question.dismiss"
 
 /// `now` is in Unix milliseconds.
-pub fn Workspace.show(w: Workspace, scope: WindowScope, now: u64) -> model.ConnectedState {
+pub fn Snapshot.show(w: Snapshot, scope: WindowScope, now: u64) -> model.ConnectedState {
     let open = w.thread(scope.selected)
     let project = if open is .Some(t) { t.project_id.clone() ?? "" } else { scope.project.clone() }
     let account = if open is .Some(t) { t.account_id.clone() ?? "" } else { scope.account.clone() }
@@ -61,7 +61,7 @@ pub fn Workspace.show(w: Workspace, scope: WindowScope, now: u64) -> model.Conne
 }
 
 /// `HEAD` is whatever the project's folder has checked out.
-priv fn Workspace.branch_choices(w: Workspace, project: str) -> Vec<str> {
+priv fn Snapshot.branch_choices(w: Snapshot, project: str) -> Vec<str> {
     if project.is_empty() { return [] }
     let out: Vec<str> = ["HEAD"]
     if w.branches.get_view(project) is .Some(names) { out.append_move(names.to_owned()) }
@@ -70,7 +70,7 @@ priv fn Workspace.branch_choices(w: Workspace, project: str) -> Vec<str> {
 
 /// Conversations of other projects and accounts: only a title and a destination. Selecting one
 /// moves the window there.
-priv fn Workspace.add_elsewhere(w: Workspace, mut s: model.ConnectedState, now: u64) {
+priv fn Snapshot.add_elsewhere(w: Snapshot, mut s: model.ConnectedState, now: u64) {
     let here = s.threads.len()
     for t in w.threads {
         if s.threads.find_index({ r => r.id == t.thread_id }) is .Some(_) { continue }
@@ -91,13 +91,13 @@ priv fn Workspace.add_elsewhere(w: Workspace, mut s: model.ConnectedState, now: 
     }
 }
 
-fn Workspace.project_name(w: Workspace, id: str) -> str {
+fn Snapshot.project_name(w: Snapshot, id: str) -> str {
     if id.is_empty() { return "No project" }
     if w.project(id) is .Some(p) { p.name.clone() } else { "Unavailable Project" }
 }
 
 /// Which providers' programs the server can run.
-fn Workspace.harnesses(w: Workspace) -> Vec<model.Harness> {
+fn Snapshot.harnesses(w: Snapshot) -> Vec<model.Harness> {
     let out: Vec<model.Harness> = []
     for provider in model.LocalProvider.all() {
         let i = w.agents.find_index({ a => a.agent == provider.id() && a.requires_account }) ?? continue
@@ -113,10 +113,10 @@ fn Workspace.harnesses(w: Workspace) -> Vec<model.Harness> {
     out
 }
 /// Whether the account is there and can answer.
-fn Workspace.has_connected(w: Workspace, account: str) -> bool {
+fn Snapshot.has_connected(w: Snapshot, account: str) -> bool {
     w.account(account) is .Some(a) && !w.connected(a).needs_connection
 }
-fn Workspace.connected(w: Workspace, a: AccountRecord) -> model.ConnectedAccount {
+fn Snapshot.connected(w: Snapshot, a: AccountRecord) -> model.ConnectedAccount {
     let subscription = a.billing() is .Subscription
     let missing = w.harnesses().any { h => h.tool.id() == a.agent && h.setup is .Install }
     model.ConnectedAccount {
@@ -126,7 +126,7 @@ fn Workspace.connected(w: Workspace, a: AccountRecord) -> model.ConnectedAccount
 }
 
 
-priv fn Workspace.row(w: Workspace, t: ThreadRecord, selected: str, subscription: bool, now: u64) -> model.ConversationRow {
+priv fn Snapshot.row(w: Snapshot, t: ThreadRecord, selected: str, subscription: bool, now: u64) -> model.ConversationRow {
     let page = w.transcripts.get_view(t.thread_id)
     let row = model.ConversationRow {
         id: t.thread_id.clone(), title: t.title.clone(), model: t.model.clone() ?? "Default", pinned: t.pinned, age: age(t.updated_at, now)
@@ -171,7 +171,7 @@ priv fn model.ConversationRow.show_changes(mut row: model.ConversationRow, patch
 }
 
 /// What the window may do now, and the notice that explains why not.
-priv fn Workspace.permit(w: Workspace, mut s: model.ConnectedState, scope: WindowScope, now: u64) {
+priv fn Snapshot.permit(w: Snapshot, mut s: model.ConnectedState, scope: WindowScope, now: u64) {
     let (text, recovery): (str, Option<model.Recovery>) = match w.phase {
         .Connecting => ("Connecting to the local server…", .None)
         // Connecting again can't help while this app's own records are damaged.
@@ -196,7 +196,7 @@ priv fn Workspace.permit(w: Workspace, mut s: model.ConnectedState, scope: Windo
     }
 }
 
-priv fn Workspace.permit_open(w: Workspace, mut s: model.ConnectedState, id: str, now: u64) -> (str, Option<model.Recovery>) {
+priv fn Snapshot.permit_open(w: Snapshot, mut s: model.ConnectedState, id: str, now: u64) -> (str, Option<model.Recovery>) {
     let .Some(t) = w.thread(id) else { return ("Conversation unavailable · Refresh", .Some(.Refresh)) }
     let .Some(page) = w.transcripts.get_view(id) else { return ("Loading messages…", .Some(.Refresh)) }
     s.has_older = page.before.is_some()

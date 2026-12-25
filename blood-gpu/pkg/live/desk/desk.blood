@@ -50,7 +50,7 @@ pub enum Delivery {
 }
 
 pub struct Desk {
-    pub view: Workspace = Workspace {}
+    pub view: Snapshot = Snapshot {}
     priv windows: Vec<Seat> = []
     priv waiting: Vec<Waiting> = []
     priv edits: Vec<PendingEdit> = []
@@ -136,8 +136,8 @@ fn Desk.reopened(mut d: Desk) -> Vec<Errand> {
 /// Takes in what the link reports.
 pub fn Desk.hear(mut d: Desk, move update: Update) -> (Vec<Delivery>, Vec<Errand>) {
     match move update {
-        .Snapshot(workspace) => {
-            d.view = workspace
+        .Snapshot(snapshot) => {
+            d.view = snapshot
             d.edits.retain { e => !e.done }
             ([.Everyone], [])
         }

@@ -5,7 +5,7 @@
 ///
 ///     let (link, line) = live.link()
 ///     scope {
-///         let work = fork { live.serve(line, setup) }
+///         let work = fork { live.serve(line, config) }
 ///         defer std.tasks.Task.cancel(move work)
 ///         open_windows(link)
 ///         app.run()
@@ -26,7 +26,7 @@ pub layer Wake.Silent: Wake { fn ring() {} }
 
 pub enum Update {
     /// Replaces the last one. Snapshots nobody took yet are skipped.
-    Snapshot { workspace: Workspace }
+    Snapshot(Snapshot)
     Answer { answer: Answer }
     /// What `load_drafts` asked for.
     Drafts { ticket: u64, drafts: LoadedDrafts }
@@ -37,7 +37,7 @@ pub enum Update {
 }
 
 /// What to connect to.
-pub struct Setup {
+pub struct LinkConfig {
     /// The server's private profile, a full path.
     pub profile: str
     /// This app's own private folder: drafts, projects and commands that wait for an answer.
@@ -101,16 +101,16 @@ pub fn link() -> (Link, std.sync.Channel<FarEnds>) {
 /// Waits for `connect`, starts or finds the server and keeps the link up to date until the task is
 /// cancelled or the link is closed. It follows a server that moved by itself. The server keeps
 /// running.
-pub fn serve(line: std.sync.Channel<FarEnds>, setup: Setup) needs { Host, Wake, std.sys.Process, std.tasks.Tasks } {
+pub fn serve(line: std.sync.Channel<FarEnds>, config: LinkConfig) needs { Host, Wake, std.sys.Process, std.tasks.Tasks } {
     let ends = line.recv() ?? return
     let FarEnds { notes, jobs, drafts, setups, sign_ins, settled, inbox } = move ends
     let door = std.sync.Semaphore.new(1)
     scope {
         // Drafts are kept even while there is no server.
-        let keeper = fork { keep_drafts(setup.files.folder, drafts, settled, inbox) }
-        let arranger = fork { setup.arrange(setups, notes, door, inbox) }
-        let signer = fork { setup.sign_in(sign_ins, settled, inbox) }
-        keep(setup, notes, jobs, door, inbox)
+        let keeper = fork { keep_drafts(config.files.folder, drafts, settled, inbox) }
+        let arranger = fork { config.arrange(setups, notes, door, inbox) }
+        let signer = fork { config.sign_in(sign_ins, settled, inbox) }
+        keep(config, notes, jobs, door, inbox)
         std.tasks.Task.join_ok(move signer)
         std.tasks.Task.join_ok(move arranger)
         std.tasks.Task.join_ok(move keeper)
@@ -247,13 +247,13 @@ priv fn keep_drafts(
 }
 
 priv fn keep(
-    setup: Setup
+    config: LinkConfig
     notes: std.sync.Channel<Note>
     jobs: std.sync.Channel<Job>
     door: std.sync.Semaphore
     inbox: Shared<Mutex<Vec<Update>>>
 ) needs { Host, Wake, std.tasks.Tasks } {
-    let r = Reader { view: Workspace {}, shown: Shown {} }
+    let r = Reader { view: Snapshot {}, shown: Shown {} }
     while asked_to_connect(notes, mut r.shown) {
         // What was asked for without a connection isn't sent later, when nobody expects it.
         turn_away(jobs, inbox)
@@ -261,7 +261,7 @@ priv fn keep(
         while ending is .Moved {
             r.restart()
             r.publish(inbox)
-            match move (try connection(setup, mut r, notes, jobs, door, inbox)) {
+            match move (try connection(config, mut r, notes, jobs, door, inbox)) {
                 .Ok(e) => ending = e
                 .Err(f) => {
                     ending = .Failed
@@ -278,16 +278,16 @@ priv fn keep(
 }
 
 priv fn connection(
-    setup: Setup
+    config: LinkConfig
     mut r: Reader
     notes: std.sync.Channel<Note>
     jobs: std.sync.Channel<Job>
     door: std.sync.Semaphore
     inbox: Shared<Mutex<Vec<Update>>>
 ) -> Ending needs { Host, Wake, std.tasks.Tasks } fails { Failure } {
-    let p = Profile.new(setup.profile)?
-    let e = setup.enter(door)?
-    let a = Api.connect(p, e, setup.generation, setup.files.clone())?
+    let p = Profile.new(config.profile)?
+    let e = config.enter(door)?
+    let a = Api.connect(p, e, config.generation, config.files.clone())?
     r.view.device_id = a.hello.device_id.clone()
     r.view.client_id = a.current()?.client_id
     r.view.commands = [m.name.clone() for m in a.commands()]

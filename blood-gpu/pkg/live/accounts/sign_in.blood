@@ -86,7 +86,7 @@ enum SignInNote {
 @derive(Copy, Eq) enum Halt { No, One, All }
 
 /// Runs one sign-in after the other until the link is closed.
-fn Setup.sign_in(s: Setup, asked: std.sync.Channel<SignInNote>, settled: std.sync.Sink<u64>, inbox: Shared<Mutex<Vec<Update>>>) needs { Host, Wake, std.sys.Process } {
+fn LinkConfig.sign_in(s: LinkConfig, asked: std.sync.Channel<SignInNote>, settled: std.sync.Sink<u64>, inbox: Shared<Mutex<Vec<Update>>>) needs { Host, Wake, std.sys.Process } {
     let next: Vec<SignInNote> = []
     loop {
         let note = next.try_remove(0) ?? asked.recv() ?? return

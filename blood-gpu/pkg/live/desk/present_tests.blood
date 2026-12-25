@@ -3,12 +3,12 @@ namespace live
 priv fn commands() -> Vec<str> { ["thread.start", "turn.start", "turn.cancel", APPROVE] }
 
 /// A ready workspace with one conversation, `t`, open on a page.
-priv fn in_state(status: str) -> Workspace fails { std.json.Bad } {
+priv fn in_state(status: str) -> Snapshot fails { std.json.Bad } {
     let p = page(1, 2, .Some(1), "a")?
     p.thread.status = status.clone()
     p.thread.turn_id = "u2"
     p.turns[1].status = status.clone()
-    let w = Workspace { phase: .Ready, device_id: "d", client_id: "c", commands: commands(), threads: [p.thread.clone()] }
+    let w = Snapshot { phase: .Ready, device_id: "d", client_id: "c", commands: commands(), threads: [p.thread.clone()] }
     w.transcripts.insert("t", move p)
     w
 }

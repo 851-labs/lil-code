@@ -3,12 +3,12 @@ namespace live
 const ASKED: str = r#"{"pending":{"threadId":"t","turnId":"u2","questionId":"q","expiresAt":100,"fields":[{"fieldId":"1","header":"","question":"Which?","options":[{"label":"Brief","description":""}],"allowText":false}]},"events":[]}"#
 
 /// A conversation whose turn asks something.
-priv fn asking() -> Workspace fails { std.json.Bad } {
+priv fn asking() -> Snapshot fails { std.json.Bad } {
     let p = page(1, 2, .Some(1), "a")?
     p.thread.status = "waiting"
     p.thread.turn_id = "u2"
     p.turns[1].status = "waiting"
-    let w = Workspace { phase: .Ready, device_id: "d", commands: ["turn.cancel", ANSWER, SKIP], threads: [p.thread.clone()] }
+    let w = Snapshot { phase: .Ready, device_id: "d", commands: ["turn.cancel", ANSWER, SKIP], threads: [p.thread.clone()] }
     w.transcripts.insert("t", move p)
     if std.json.decode<Interaction>(ASKED)?.pending is .Some(q) { w.questions.insert("t", q) }
     w

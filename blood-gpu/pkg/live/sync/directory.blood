@@ -1,7 +1,7 @@
 /// The sidebar's index of every conversation, from the server's list and its shared layout.
 namespace live
 
-pub fn Workspace.directory(w: Workspace) -> model.ConversationDirectory {
+pub fn Snapshot.directory(w: Snapshot) -> model.ConversationDirectory {
     let hosts = w.other_hosts()
     model.ConversationDirectory {
         device_id: w.device_id.clone(), reader_id: w.client_id.clone()
@@ -13,14 +13,14 @@ pub fn Workspace.directory(w: Workspace) -> model.ConversationDirectory {
 }
 
 /// Other devices, in a stable order, because the server gives them no names here.
-priv fn Workspace.other_hosts(w: Workspace) -> Vec<str> {
+priv fn Snapshot.other_hosts(w: Snapshot) -> Vec<str> {
     let ids: Vec<str> = []
     for t in w.threads { if t.owner_id != w.device_id && !ids.contains(t.owner_id) { ids.push(t.owner_id.clone()) } }
     ids.sort()
     ids
 }
 
-priv fn Workspace.entry(w: Workspace, t: ThreadRecord, hosts: Vec<str>) -> model.DirectoryEntry {
+priv fn Snapshot.entry(w: Snapshot, t: ThreadRecord, hosts: Vec<str>) -> model.DirectoryEntry {
     let project = t.project_id.clone() ?? ""
     let folder = w.project(project)
     let host = if hosts.find_index({ h => h == t.owner_id }) is .Some(i) { "Host ${i + 1}" } else { "This Mac" }

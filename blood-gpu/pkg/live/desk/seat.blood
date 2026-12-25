@@ -122,7 +122,7 @@ priv fn Desk.settle_in(mut d: Desk, i: u64) -> Vec<Errand> {
 }
 
 /// The account used last, then the newest connection, then any that works.
-priv fn Workspace.first_account(w: Workspace) -> str {
+priv fn Snapshot.first_account(w: Snapshot) -> str {
     let wanted: Vec<str> = [w.known.last.account.clone()]
     for a in w.known.accounts { wanted.push(a.id.clone()) }
     for a in w.accounts { wanted.push(a.account_id.clone()) }

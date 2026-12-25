@@ -37,7 +37,7 @@ pub enum SetupAnswer {
 struct SetupNote { ticket: u64, job: SetupJob }
 
 /// Does jobs in their order until the link is closed.
-fn Setup.arrange(s: Setup, jobs: std.sync.Channel<SetupNote>, notes: std.sync.Channel<Note>, door: std.sync.Semaphore, inbox: Shared<Mutex<Vec<Update>>>) needs { Host, Wake } {
+fn LinkConfig.arrange(s: LinkConfig, jobs: std.sync.Channel<SetupNote>, notes: std.sync.Channel<Note>, door: std.sync.Semaphore, inbox: Shared<Mutex<Vec<Update>>>) needs { Host, Wake } {
     while (try jobs.recv()) is .Ok(note) {
         let answer = match try s.perform(note.job, door) {
             .Ok(done) => done.clone()
@@ -48,7 +48,7 @@ fn Setup.arrange(s: Setup, jobs: std.sync.Channel<SetupNote>, notes: std.sync.Ch
         post(inbox, .Setup { ticket: note.ticket, answer })
     }
 }
-priv fn Setup.perform(s: Setup, job: SetupJob, door: std.sync.Semaphore) -> SetupAnswer needs { Host } fails { Failure } {
+priv fn LinkConfig.perform(s: LinkConfig, job: SetupJob, door: std.sync.Semaphore) -> SetupAnswer needs { Host } fails { Failure } {
     match job {
         .AddProject(path) => .Project(s.add_project(s.owner(door)?, path)?)
         .Survey => s.survey()
@@ -77,18 +77,18 @@ priv fn Setup.perform(s: Setup, job: SetupJob, door: std.sync.Semaphore) -> Setu
 }
 
 /// The running server, or a new one. Two tasks must not make a new profile's credentials at once.
-fn Setup.enter(s: Setup, door: std.sync.Semaphore) -> Endpoint needs { Host } fails { Failure } {
+fn LinkConfig.enter(s: LinkConfig, door: std.sync.Semaphore) -> Endpoint needs { Host } fails { Failure } {
     let profile = Profile.new(s.profile)?
     let launch = s.files.launch()
     door.with_permit(1) { => profile.attach(launch)? }
 }
-priv fn Setup.owner(s: Setup, door: std.sync.Semaphore) -> Owner needs { Host } fails { Failure } {
+priv fn LinkConfig.owner(s: LinkConfig, door: std.sync.Semaphore) -> Owner needs { Host } fails { Failure } {
     let o = Owner { profile: Profile.new(s.profile)?, endpoint: s.enter(door)? }
     o.check()?
     o
 }
 /// The owner of a server that runs exactly these programs.
-fn Setup.owner_with(s: Setup, provider: model.LocalProvider, tools: Vec<model.ToolPath>, door: std.sync.Semaphore) -> Owner needs { Host } fails { Failure } {
+fn LinkConfig.owner_with(s: LinkConfig, provider: model.LocalProvider, tools: Vec<model.ToolPath>, door: std.sync.Semaphore) -> Owner needs { Host } fails { Failure } {
     if !is_native_tool(model.tool_path(tools, provider)) { fail setup(.MissingTool(provider)) }
     let profile = Profile.new(s.profile)?
     let endpoint = door.with_permit(1) { => profile.ensure(Launch.of(tools))? }
@@ -98,7 +98,7 @@ fn Setup.owner_with(s: Setup, provider: model.LocalProvider, tools: Vec<model.To
 }
 
 /// The folder is looked at before the server is asked and again right before it is trusted.
-fn Setup.add_project(s: Setup, o: Owner, path: str) -> str needs { Host } fails { Failure } {
+fn LinkConfig.add_project(s: LinkConfig, o: Owner, path: str) -> str needs { Host } fails { Failure } {
     let folder = project_folder(path, s.files.home)?
     let known = o.project(folder.path)?
     folder.verify(s.files.home)?
@@ -111,7 +111,7 @@ fn Setup.add_project(s: Setup, o: Owner, path: str) -> str needs { Host } fails 
     id
 }
 
-priv fn Setup.survey(s: Setup) -> SetupAnswer needs { Host } {
+priv fn LinkConfig.survey(s: LinkConfig) -> SetupAnswer needs { Host } {
     let tools = s.files.detect()
     match try s.files.settings() {
         .Ok(.Some(settings)) => .Survey { tools, choice: settings.choice(s.files.tools()), readable: true }
@@ -122,7 +122,7 @@ priv fn Setup.survey(s: Setup) -> SetupAnswer needs { Host } {
 
 /// Connects an account and checks that its program can work with it. Only a person's choice comes
 /// here, so it may bind a sign-in again that was withdrawn.
-fn Setup.connect(s: Setup, choice: model.AccountChoice, door: std.sync.Semaphore) -> str needs { Host } fails { Failure } {
+fn LinkConfig.connect(s: LinkConfig, choice: model.AccountChoice, door: std.sync.Semaphore) -> str needs { Host } fails { Failure } {
     if choice.executable.is_empty() { fail setup(.MissingTool(choice.provider)) }
     if !choice.is_valid() { fail setup(.KeyAccount) }
     let o = s.owner_with(choice.provider, choice.tools, door)?
@@ -137,7 +137,7 @@ fn Setup.connect(s: Setup, choice: model.AccountChoice, door: std.sync.Semaphore
 }
 
 /// Only an instance that this app started, that still runs and that stands in the way.
-fn Setup.stoppable(s: Setup, f: Failure) -> str needs { Host } {
+fn LinkConfig.stoppable(s: LinkConfig, f: Failure) -> str needs { Host } {
     if f != problem(.Configuration) && f != setup(.OldServer) { return "" }
     let found = try {
         let p = Profile.new(s.profile)?
@@ -145,7 +145,7 @@ fn Setup.stoppable(s: Setup, f: Failure) -> str needs { Host } {
     }
     if found is .Ok(id) { id } else { "" }
 }
-fn Setup.stop_server(s: Setup, instance: str, tools: Vec<model.ToolPath>, door: std.sync.Semaphore) needs { Host } fails { Failure } {
+fn LinkConfig.stop_server(s: LinkConfig, instance: str, tools: Vec<model.ToolPath>, door: std.sync.Semaphore) needs { Host } fails { Failure } {
     let p = Profile.new(s.profile)?
     let .Ready(e) = p.discover()? else { fail problem(.Changed) }
     if e.instance_id != instance { fail problem(.Changed) }

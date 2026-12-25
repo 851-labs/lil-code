@@ -1,7 +1,7 @@
 /// The reader's rules, and a whole session with a real server.
 namespace live
 
-priv fn reader() -> Reader { Reader { view: Workspace { phase: .Ready }, shown: Shown { threads: ["a"] }, listening: true } }
+priv fn reader() -> Reader { Reader { view: Snapshot { phase: .Ready }, shown: Shown { threads: ["a"] }, listening: true } }
 
 test "a burst of hints is one read, and opening a conversation doesn’t wait" {
     let r = reader()
@@ -37,7 +37,7 @@ test "Reconnect looks for a server that is gone, and only reads again from one t
 
 test "nothing stays on screen once access is refused" {
     let r = reader()
-    r.view = Workspace { generation: 7, ..workspace()? }
+    r.view = Snapshot { generation: 7, ..snapshot()? }
     r.deny()
     assert r.view.threads.is_empty() && r.view.transcripts.is_empty() && r.view.accounts.is_empty() && r.view.device_id.is_empty()
     assert r.view.phase is .Denied && r.view.generation == 7
@@ -52,7 +52,7 @@ layer Doorbell: Wake, Bell {
 }
 
 /// Takes updates until a snapshot satisfies `enough`.
-fn Link.until(l: Link, enough: Workspace -> bool from { enough }) -> Workspace needs { Bell } fails { Failure } {
+fn Link.until(l: Link, enough: Snapshot -> bool from { enough }) -> Snapshot needs { Bell } fails { Failure } {
     for _ in 0..200 {
         for u in l.take() { if u is .Snapshot(w) && enough(w) { return w.clone() } }
         Bell.wait()
@@ -106,9 +106,9 @@ test "real server: a link connects, follows and commands without the UI thread w
         provide { Helper.Program(program), Secrets.Memory } {
             let p = new_profile(folder)?
             let (near, line) = link()
-            let setup = Setup { profile: p.path.clone(), files: LocalFiles { folder: folder.path() } }
+            let config = LinkConfig { profile: p.path.clone(), files: LocalFiles { folder: folder.path() } }
             let result = scope {
-                let work = fork { serve(line, setup) }
+                let work = fork { serve(line, config) }
                 defer std.tasks.Task.cancel(move work)
                 try {
                     use_link(near)?
@@ -134,9 +134,9 @@ test "a link connects only when asked, and says why it can’t" {
         defer std.r#test.TempDir.close_quiet(move folder)
         provide { Helper.Program("/nowhere/miso"), Secrets.Memory } {
             let (near, line) = link()
-            let setup = Setup { profile: "/nowhere/profile", files: LocalFiles { folder: folder.path() } }
+            let config = LinkConfig { profile: "/nowhere/profile", files: LocalFiles { folder: folder.path() } }
             scope {
-                let work = fork { serve(line, setup) }
+                let work = fork { serve(line, config) }
                 defer std.tasks.Task.cancel(move work)
                 near.refresh()
                 near.connect()

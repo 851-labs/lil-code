@@ -8,7 +8,7 @@ priv fn ticket_in(errands: Vec<Errand>) -> u64 {
     match errands[0] { .Arrange { ticket, .. } | .SignIn { ticket, .. } => ticket, _ => 0 }
 }
 priv fn show_agents(mut d: Desk, available: bool) fails { std.json.Bad } {
-    let _ = d.hear(.Snapshot(Workspace { agents: [AgentRecord { available, ..CODEX }], ..workspace()? }))
+    let _ = d.hear(.Snapshot(Snapshot { agents: [AgentRecord { available, ..CODEX }], ..snapshot()? }))
 }
 
 test "choosing a provider that is ready connects it in the window, which then goes to its account" {
@@ -37,7 +37,7 @@ test "a provider that isn’t installed opens the accounts panel" {
 test "an account that lost its key is billed again only after a review" {
     let (d, window, p) = seated([])?
     let lost = AccountRecord { account_id: "k", name: "Codex API 1", agent: "codex", provider: "openai", auth: "apiKey", credential_status: "reauthenticationRequired" }
-    let _ = d.hear(.Snapshot(Workspace { agents: [CODEX], accounts: [lost], ..workspace()? }))
+    let _ = d.hear(.Snapshot(Snapshot { agents: [CODEX], accounts: [lost], ..snapshot()? }))
     let asked = d.handle(window, mut p.app, .Send(.ChooseAccount("k")), 0)
     assert asked.errands.is_empty() && asked.deliveries[0] is .Accounts { provider: .Some(.Codex), api: true, .. }
 }

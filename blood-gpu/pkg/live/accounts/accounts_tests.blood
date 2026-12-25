@@ -9,14 +9,14 @@ fn install(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
 priv fn failed(r: Result<str, Failure>) -> Option<Failure> { if r is .Err(f) { .Some(f.clone()) } else { .None } }
 
 /// A setup in `folder` whose Codex and Claude Code programs do nothing.
-priv fn new_setup(folder: str) -> Setup needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn new_setup(folder: str) -> LinkConfig needs { std.sys.Fs } fails { std.sys.IoError } {
     let root = std.sys.Fs.resolve(folder)?
     install("$root/usr/local/bin/codex")?
     install("$root/usr/local/bin/claude")?
     install("$root/usr/local/bin/opencode")?
-    Setup { profile: "$root/profile", files: LocalFiles { folder: "$root/app", home: "$root/home", search: .Some(ToolSearch { home: "$root/home", root: root.clone() }) } }
+    LinkConfig { profile: "$root/profile", files: LocalFiles { folder: "$root/app", home: "$root/home", search: .Some(ToolSearch { home: "$root/home", root: root.clone() }) } }
 }
-priv fn Setup.choice(s: Setup, provider: model.LocalProvider) -> model.AccountChoice needs { std.sys.Fs } {
+priv fn LinkConfig.choice(s: LinkConfig, provider: model.LocalProvider) -> model.AccountChoice needs { std.sys.Fs } {
     let tools = s.files.tools()
     model.AccountChoice { provider, executable: model.tool_path(tools, provider), tools }
 }

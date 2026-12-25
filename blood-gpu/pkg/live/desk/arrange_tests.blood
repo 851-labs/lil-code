@@ -17,9 +17,9 @@ fn on_new_server(body: |Link, str| -> Result<(), Failure> from { body }) needs {
     let p = new_profile(folder)?
     let (near, line) = link()
     near.connect()
-    let setup = Setup { profile: p.path.clone(), files: LocalFiles { folder: "$home/app", home: home.clone(), search: .Some(ToolSearch { home: home.clone(), root: home.clone() }) } }
+    let config = LinkConfig { profile: p.path.clone(), files: LocalFiles { folder: "$home/app", home: home.clone(), search: .Some(ToolSearch { home: home.clone(), root: home.clone() }) } }
     let result = scope {
-        let work = fork { serve(line, setup) }
+        let work = fork { serve(line, config) }
         defer std.tasks.Task.cancel(move work)
         body(near, home)
     }

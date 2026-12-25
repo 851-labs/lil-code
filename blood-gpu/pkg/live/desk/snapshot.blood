@@ -14,7 +14,7 @@ pub enum Phase {
     Failed
 }
 
-pub struct Workspace {
+pub struct Snapshot {
     /// Orders the snapshots of one connection.
     pub generation: u64 = 0
     pub phase: Phase = Phase.Connecting
@@ -42,28 +42,28 @@ pub struct Workspace {
 /// What the windows show. Only this is read in full.
 @derive(Eq) pub struct Shown { pub threads: Vec<str> = [], pub projects: Vec<str> = [] }
 
-pub fn Workspace.thread(w: Workspace, id: str) -> Option<view ThreadRecord> {
+pub fn Snapshot.thread(w: Snapshot, id: str) -> Option<view ThreadRecord> {
     if w.threads.find_index({ t => t.thread_id == id }) is .Some(i) { w.threads.get_view(i) } else { .None }
 }
-fn Workspace.account(w: Workspace, id: str) -> Option<view AccountRecord> {
+fn Snapshot.account(w: Snapshot, id: str) -> Option<view AccountRecord> {
     if w.accounts.find_index({ a => a.account_id == id }) is .Some(i) { w.accounts.get_view(i) } else { .None }
 }
-fn Workspace.project(w: Workspace, id: str) -> Option<view ProjectRecord> {
+fn Snapshot.project(w: Snapshot, id: str) -> Option<view ProjectRecord> {
     if w.projects.find_index({ p => p.project_id == id }) is .Some(i) { w.projects.get_view(i) } else { .None }
 }
 /// Trusted by the server, and still the folder that was added.
-fn Workspace.can_use(w: Workspace, p: ProjectRecord) -> bool {
+fn Snapshot.can_use(w: Snapshot, p: ProjectRecord) -> bool {
     p.trusted && !(w.folder(p.project_id) is .Some(f) && !f.is_current)
 }
-fn Workspace.folder(w: Workspace, project: str) -> Option<view KnownFolder> {
+fn Snapshot.folder(w: Snapshot, project: str) -> Option<view KnownFolder> {
     if w.known.folders.find_index({ f => f.project == project }) is .Some(i) { w.known.folders.get_view(i) } else { .None }
 }
 /// Which folder a project was when it was added. Empty for one that this app didn't add.
-fn Workspace.binding(w: Workspace, project: str) -> str {
+fn Snapshot.binding(w: Snapshot, project: str) -> str {
     if w.folder(project) is .Some(f) { f.binding.clone() } else { "" }
 }
 
-pub fn Workspace.offers(w: Workspace, command: str) -> bool { w.commands.contains(command) }
+pub fn Snapshot.offers(w: Snapshot, command: str) -> bool { w.commands.contains(command) }
 
 /// What the next read has to cover.
 struct Need {
@@ -85,19 +85,19 @@ priv fn Need.covers(n: Need, t: str, project: Option<str>) -> bool {
 }
 
 /// One pass over the server. Only a complete pass becomes a snapshot.
-fn Workspace.read(w: Workspace, a: Api, shown: Shown, need: Need) -> Workspace needs { Host } fails { Failure } {
+fn Snapshot.read(w: Snapshot, a: Api, shown: Shown, need: Need) -> Snapshot needs { Host } fails { Failure } {
     let lists = if need.everything || !need.projects.is_empty() {
-        Workspace {
+        Snapshot {
             projects: a.projects()?, known: a.files.known(w.device_id)?, accounts: a.accounts()?
             agents: a.agents()?, threads: a.threads()?, sidebar: a.sidebar()?
         }
     } else {
-        Workspace {
+        Snapshot {
             projects: w.projects.clone(), known: w.known.clone(), accounts: w.accounts.clone()
             agents: w.agents.clone(), threads: w.threads.clone(), sidebar: w.sidebar.clone()
         }
     }
-    let next = Workspace {
+    let next = Snapshot {
         generation: w.generation, phase: .Ready, device_id: w.device_id.clone(), client_id: w.client_id.clone()
         commands: w.commands.clone(), ..lists
     }
@@ -122,7 +122,7 @@ fn Workspace.read(w: Workspace, a: Api, shown: Shown, need: Need) -> Workspace n
     next
 }
 /// Takes over what the snapshot before knows about an open conversation.
-priv fn Workspace.keep(mut w: Workspace, before: Workspace, id: str) {
+priv fn Snapshot.keep(mut w: Snapshot, before: Snapshot, id: str) {
     if before.transcripts.get_view(id) is .Some(page) { w.transcripts.insert(id.clone(), page.to_owned()) }
     if before.changes.get_view(id) is .Some(patch) { w.changes.insert(id.clone(), patch.to_owned()) }
     if before.questions.get_view(id) is .Some(q) { w.questions.insert(id.clone(), q.to_owned()) }

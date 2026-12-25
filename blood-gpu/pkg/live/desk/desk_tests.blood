@@ -4,14 +4,14 @@ namespace live
 priv fn account(id: str) -> AccountRecord { AccountRecord { account_id: id.clone(), name: id.clone(), agent: "codex", provider: "openai", auth: "subscription", credential_status: "localLogin" } }
 
 /// Two accounts, and one finished conversation `t` that belongs to the second.
-fn workspace() -> Workspace fails { std.json.Bad } {
+fn snapshot() -> Snapshot fails { std.json.Bad } {
     let p = page(1, 2, .Some(1), "a")?
     p.thread.status = "completed"
     p.thread.turn_id = "u2"
     p.thread.account_id = .Some("home")
     p.thread.agent = "codex"
     p.turns[1].status = "completed"
-    let w = Workspace { generation: 1, phase: .Ready, device_id: "d", client_id: "c", commands: ["thread.start", "turn.start", "turn.cancel", APPROVE], threads: [p.thread.clone()], accounts: [account("work"), account("home")] }
+    let w = Snapshot { generation: 1, phase: .Ready, device_id: "d", client_id: "c", commands: ["thread.start", "turn.start", "turn.cancel", APPROVE], threads: [p.thread.clone()], accounts: [account("work"), account("home")] }
     w.transcripts.insert("t", move p)
     w
 }
@@ -57,7 +57,7 @@ fn Desk.act(mut d: Desk, window: u64, mut p: Played, move action: model.Action) 
 fn seated(drafts: Vec<model.SavedWindow>) -> (Desk, u64, Played) fails { std.json.Bad } {
     let d = Desk {}
     let window = d.open(0)
-    let _ = d.hear(.Snapshot(workspace()?))
+    let _ = d.hear(.Snapshot(snapshot()?))
     let p = Played { app: new_app() }
     d.play(window, mut p, drafts)
     (d, window, p)
@@ -73,7 +73,7 @@ test "a window takes the first account, reads its drafts, and only then accepts 
     let p = Played { app: new_app() }
     d.play(window, mut p, [])
     assert p.app.state.locked && p.errands.is_empty()
-    let _ = d.hear(.Snapshot(workspace()?))
+    let _ = d.hear(.Snapshot(snapshot()?))
     d.play(window, mut p, [])
     assert !p.app.state.locked && p.app.state.account_id == "work" && p.app.drafts.persistent && !p.app.drafts.session.is_empty()
 }
@@ -189,7 +189,7 @@ test "a window waits while a folder is added, then goes there with its text" {
     let _ = d.hear(.Setup { ticket, answer: .Project { id: "p" } })
     d.play(window, mut p, [])
     assert p.app.state.choosing_project
-    let _ = d.hear(.Snapshot(Workspace { projects: [ProjectRecord { project_id: "p", name: "code", path: .Some("/code"), trusted: true }], known: Known { folders: [KnownFolder { project: "p", binding: "1:2", is_current: true }] }, ..workspace()? }))
+    let _ = d.hear(.Snapshot(Snapshot { projects: [ProjectRecord { project_id: "p", name: "code", path: .Some("/code"), trusted: true }], known: Known { folders: [KnownFolder { project: "p", binding: "1:2", is_current: true }] }, ..snapshot()? }))
     d.play(window, mut p, [])
     assert p.app.state.project_id == "p" && p.app.state.project_available && p.app.state.project_binding == "1:2"
     assert !p.app.state.choosing_project && p.app.drafts.input("").text == "unsent"
@@ -208,7 +208,7 @@ test "a folder the server refuses leaves the window where it was, with the reaso
 
 test "a replaced folder can’t be worked in" {
     let folders: Vec<KnownFolder> = [KnownFolder { project: "p", binding: "1:2", is_current: false }]
-    let w = Workspace { projects: [ProjectRecord { project_id: "p", name: "code", path: .Some("/code"), trusted: true }], known: Known { folders }, ..workspace()? }
+    let w = Snapshot { projects: [ProjectRecord { project_id: "p", name: "code", path: .Some("/code"), trusted: true }], known: Known { folders }, ..snapshot()? }
     let shown = w.show(WindowScope { project: "p", account: "work" }, 0)
     assert !shown.project_available && shown.projects.is_empty()
 }
@@ -217,7 +217,7 @@ test "the first window opens where a window went last, and later moves are remem
     let known = Known { last: Place { project: "p", account: "home" }, folders: [KnownFolder { project: "p", binding: "1:2", is_current: true }] }
     let d = Desk {}
     let window = d.open(0)
-    let _ = d.hear(.Snapshot(Workspace { projects: [ProjectRecord { project_id: "p", name: "code", path: .Some("/code"), trusted: true }], known, ..workspace()? }))
+    let _ = d.hear(.Snapshot(Snapshot { projects: [ProjectRecord { project_id: "p", name: "code", path: .Some("/code"), trusted: true }], known, ..snapshot()? }))
     let p = Played { app: new_app() }
     d.play(window, mut p, [])
     assert p.app.state.project_id == "p" && p.app.state.account_id == "home"
@@ -229,7 +229,7 @@ test "the first window opens where a window went last, and later moves are remem
 
 test "a conversation without an account stays open" {
     let (d, window, p) = seated([])?
-    let w = workspace()?
+    let w = snapshot()?
     w.threads[0].account_id = .None
     let _ = d.hear(.Snapshot(w))
     let _ = d.handle(window, mut p.app, .Send(.Select("t")), 0)
@@ -278,7 +278,7 @@ test "an answer goes to the server only for the exact request that was shown" {
     let page = waiting(command("make test", ""))?
     page.thread.account_id = .Some("work")
     page.thread.project_id = .Some("p")
-    let w = Workspace {
+    let w = Snapshot {
         phase: .Ready, device_id: "d", client_id: "c", commands: [APPROVE], threads: [page.thread.clone()], accounts: [account("work")]
         projects: [ProjectRecord { project_id: "p", name: "code", path: .Some("/code"), trusted: true }]
     }

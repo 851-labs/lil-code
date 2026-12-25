@@ -24,7 +24,7 @@ const FIRST_RETRY_MS: u64 = 250
 const LONGEST_RETRY_MS: u64 = 8000
 
 struct Reader {
-    view: Workspace
+    view: Snapshot
     shown: Shown
     need: Need = Need {}
     /// Whether the stream is connected. Without it nothing says when to read again.
@@ -36,9 +36,9 @@ struct Reader {
 
 /// Starts over for a new connection. What was read stays on screen until it is read again.
 fn Reader.restart(mut r: Reader) {
-    let view = std.mem.replace(mut r.view, Workspace {})
+    let view = std.mem.replace(mut r.view, Snapshot {})
     let shown = std.mem.replace(mut r.shown, Shown {})
-    r = Reader { view: Workspace { phase: .Connecting, ..view }, shown }
+    r = Reader { view: Snapshot { phase: .Connecting, ..view }, shown }
 }
 
 fn Reader.wants(r: Reader) -> bool { r.listening && !r.need.is_empty() }
@@ -84,7 +84,7 @@ fn Reader.fell_behind(mut r: Reader, move f: Failure) {
 }
 
 /// Without access, nothing that was read before stays on screen.
-fn Reader.deny(mut r: Reader) { r.view = Workspace { generation: r.view.generation, phase: .Denied } }
+fn Reader.deny(mut r: Reader) { r.view = Snapshot { generation: r.view.generation, phase: .Denied } }
 
 /// Reads once. A failed read stays wanted and is tried again later.
 fn Reader.pass(mut r: Reader, a: Api) -> Option<Ending> needs { Host } {
