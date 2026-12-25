@@ -1,8 +1,260 @@
-/// The Menus page.
+/// The Menus page: everything macOS draws over the window. The threads have context menus, the buttons
+/// open a pop-up menu, a pull-down menu, an alert and file panels, and the page sets the menu bar.
 namespace pixelbook.menus
 
-pub enum Msg { Nothing }
-pub struct State { nothing: bool = false }
+pub enum Msg {
+    /// Sent once at launch, for the menu bar.
+    Start
+    Open(u64), ThreadMenu(u64), Rename(u64), Pin(u64), Move(u64, u64), Shift(u64, bool), Archive(u64)
+    ListMenu, Group(u64), Show(u64), NewSection
+    ModelMenu, Model(u64)
+    NewMenu, NewThread, NewWindow
+    Discard, Discarded, Kept
+    AddProject, ProjectAdded, Save, Saved
+    Finish
+}
 
-pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) { v.label("Menus") }
-pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {}
+struct Thread { title: str, age: str, symbol: str, section: u64 = 0, pinned: bool = false, running: bool = false }
+
+pub struct State {
+    threads: Vec<Thread> = seed()
+    open: u64 = 0
+    group: u64 = 1
+    shown: [bool; 6] = [true, true, false, false, true, false]
+    model: u64 = 1
+    last: str = "Nothing chosen yet"
+    /// Set by a script: a menu that opens is closed again on its own, choosing this item (0 for none).
+    pub pick: Option<u32> = .None
+}
+
+fn seed() -> Vec<Thread> {
+    [
+        Thread { title: "Draw menus with macOS".clone(), age: "now".clone(), symbol: "sparkles".clone(), running: true, pinned: true }
+        Thread { title: "Fix scroll anchoring".clone(), age: "12m".clone(), symbol: "chevron.left.forwardslash.chevron.right".clone() }
+        Thread { title: "Compare shadow curves".clone(), age: "1h".clone(), symbol: "sparkles".clone(), section: 1 }
+        Thread { title: "Trim the font atlas".clone(), age: "3h".clone(), symbol: "chevron.left.forwardslash.chevron.right".clone() }
+        Thread { title: "Release notes".clone(), age: "2d".clone(), symbol: "bubble.left".clone(), section: 2 }
+    ]
+}
+
+const SECTIONS: [str; 3] = ["None", "Design", "Shipping"]
+const GROUPS: [str; 3] = ["None", "Project", "Host"]
+const GROUP_SYMBOLS: [str; 3] = ["rectangle.slash", "folder", "desktopcomputer"]
+const PROPERTIES: [str; 6] = ["Host", "Timestamp", "Status", "Project", "Branch", "Worktree"]
+const PROPERTY_SYMBOLS: [str; 6] = ["desktopcomputer", "clock", "bolt.circle", "folder", "arrow.triangle.branch", "square.stack.3d.up"]
+const MODELS: [str; 4] = ["GPT-5.6 Sol", "GPT-5.5", "GPT-5.4 mini", "Claude Opus"]
+
+const ROW: f32 = 32.0
+const CONTROL: f32 = 28.0
+const LIST: f32 = 280.0
+
+fn text(mut v: ui.View<Msg>, line: str, size: f32, face: u8, color: ui.Color) {
+    v.label_styled(line, v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(color) }))
+}
+
+pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.col("page", ui.Box { h: .Fill, gap: 28.0, style: v.style(ui.Style { bg: .Some(p.content), pad: ui.Insets { left: 40.0, top: 72.0, right: 40.0, bottom: 40.0 } }) }) { mut v =>
+        v.col("title", ui.Box { gap: 6.0 }) { mut v =>
+            text(mut v, "Menus", kit.TITLE, ui.FACE_SEMIBOLD, p.label)
+            text(mut v, "macOS draws these. The spinner keeps turning while one is open.", kit.BODY, ui.FACE_REGULAR, p.secondary)
+        }
+        v.row("halves", ui.Box { gap: 48.0 }) { mut v =>
+            v.col("left", ui.Box { w: .Fixed(LIST), gap: 10.0 }) { mut v =>
+                text(mut v, "Right-click a thread", kit.CAPTION, ui.FACE_SEMIBOLD, p.secondary)
+                v.col("threads", ui.Box { gap: 2.0, style: v.style(ui.Style { radius: 12.0, squircle: true, bg: .Some(p.fill), pad: ui.Insets.all(6.0) }) }) { mut v =>
+                    for i in 0..s.threads.len() { thread(s, i, p, mut v) }
+                }
+                v.on_menu(.ListMenu)
+            }
+            v.col("right", ui.Box { gap: 24.0 }) { mut v =>
+                v.col("menus", ui.Box { gap: 10.0 }) { mut v =>
+                    text(mut v, "Menus under a control", kit.CAPTION, ui.FACE_SEMIBOLD, p.secondary)
+                    v.row("buttons", ui.Box { gap: 10.0 }) { mut v =>
+                        control("model", MODELS[s.model], "", "chevron.up.chevron.down", 168.0, p, .ModelMenu, mut v)
+                        v.opens_menu(.ModelMenu)
+                        control("new", "New", "plus", "chevron.down", 88.0, p, .NewMenu, mut v)
+                        v.opens_menu(.NewMenu)
+                    }
+                }
+                v.col("dialogs", ui.Box { gap: 10.0 }) { mut v =>
+                    text(mut v, "Sheets", kit.CAPTION, ui.FACE_SEMIBOLD, p.secondary)
+                    v.row("buttons", ui.Box { gap: 10.0 }) { mut v =>
+                        control("discard", "Discard Draft…", "", "", 122.0, p, .Discard, mut v)
+                        control("project", "Add Project…", "", "", 112.0, p, .AddProject, mut v)
+                        control("save", "Save Transcript…", "", "", 134.0, p, .Save, mut v)
+                    }
+                }
+                v.col("answer", ui.Box { gap: 6.0 }) { mut v =>
+                    text(mut v, "Last answer", kit.CAPTION, ui.FACE_SEMIBOLD, p.secondary)
+                    v.text_box("last", s.last, .Fill, .Hug, v.style(ui.Style { font: ui.Font.sized(kit.BODY, ui.FACE_REGULAR), color: .Some(p.label) }))
+                }
+            }
+        }
+    }
+}
+
+fn thread(s: State, i: u64, p: kit.Palette, mut v: ui.View<Msg>) {
+    let id = v.scope_id().index(i)
+    let quiet = v.style(ui.Style { font: ui.Font.sized(kit.CAPTION, ui.FACE_REGULAR), color: .Some(p.secondary) })
+    let bg = if i == s.open { p.fill_strong } else { ui.Color.clear() }
+    let row = ui.Style { radius: 8.0, squircle: true, bg: .Some(bg), hover_bg: .Some(if i == s.open { p.fill_strong } else { p.fill }), pad: ui.Insets.xy(8.0, 0.0) }
+    let t = s.threads[i]
+    v.row_ix(i, ui.Box { h: .Fixed(ROW), gap: 8.0, align: .Center, style: v.style(row.with_menu_ring(v.menu_open(id), p.accent)) }) { mut v =>
+        v.on_click(.Open(i))
+        v.system_symbol("icon", t.symbol, 18.0, 13.0, 0u8, .Color { color: p.secondary })
+        v.text_box("title", t.title, .Fill, .Hug, v.style(ui.Style { font: ui.Font.sized(kit.BODY, ui.FACE_REGULAR), color: .Some(p.label) }))
+        if t.pinned { v.system_symbol("pin", "pin.fill", 12.0, 9.0, 0u8, .Color { color: p.tertiary }) }
+        if t.running {
+            v.canvas("spinner", ui.Size { w: 14.0, h: 14.0 }) { mut c, _t =>
+                c.arc(ui.canvas.Pt { x: 7.0, y: 7.0 }, 5.0, 0.0, 4.4, ui.canvas.StrokeStyle { width: 1.75, ink: p.accent, drift: .Spin { rad_per_s: 6.3 } })
+            }
+        } else { v.label_styled(t.age, quiet) }
+    }
+    v.on_menu(.ThreadMenu(i))
+}
+
+/// A capsule button. `leading` and `trailing` name symbols, or are empty.
+fn control(key: str, label: str, leading: str, trailing: str, width: f32, p: kit.Palette, move msg: Msg, mut v: ui.View<Msg>) {
+    let look = ui.Style { corners: .Capsule, bg: .Some(p.fill_strong), hover_bg: .Some(p.fill_strong), pressed_bg: .Some(p.tertiary), pad: ui.Insets.xy(12.0, 0.0) }
+    v.row(key, ui.Box { w: .Fixed(width), h: .Fixed(CONTROL), gap: 6.0, align: .Center, justify: .Center, style: v.style(look) }) { mut v =>
+        v.on_click(move msg)
+        if !leading.is_empty() { v.system_symbol("leading", leading, 14.0, 12.0, 1u8, .Color { color: p.label }) }
+        let font = v.style(ui.Style { font: ui.Font.sized(kit.BODY, ui.FACE_REGULAR), color: .Some(p.label) })
+        if trailing.is_empty() { v.label_styled(label, font) } else { v.text_box("label", label, .Fill, .Hug, font) }
+        if !trailing.is_empty() { v.system_symbol("trailing", trailing, 12.0, 9.0, 2u8, .Color { color: p.secondary }) }
+    }
+}
+
+/// The same commands as the Swift app's thread menu.
+fn thread_menu(s: State, i: u64) -> ui.Menu<Msg> {
+    let t = s.threads[i]
+    let m = ui.Menu.new<Msg>()
+    m.item("Rename…", .Rename(i)); m.symbol("pencil")
+    m.item(if t.pinned { "Unpin" } else { "Pin" }, .Pin(i)); m.symbol(if t.pinned { "pin.slash" } else { "pin" })
+    m.menu_with("Move to Section", "folder") { mut sub =>
+        for n in 0..SECTIONS.len() { sub.item(SECTIONS[n], .Move(i, n)); sub.checked(t.section == n) }
+        sub.line()
+        sub.item("New Section…", .NewSection); sub.symbol("folder.badge.plus")
+    }
+    m.line()
+    m.item("Move Up", .Shift(i, true)); m.symbol("arrow.up"); m.enabled(i > 0)
+    m.item("Move Down", .Shift(i, false)); m.symbol("arrow.down"); m.enabled(i + 1 < s.threads.len())
+    m.line()
+    m.item("Archive", .Archive(i)); m.symbol("archivebox"); m.destructive()
+    m
+}
+
+fn list_menu(s: State) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    m.item("New Section…", .NewSection); m.symbol("folder.badge.plus")
+    m.line()
+    group_menu(s, mut m)
+    property_menu(s, mut m)
+    m
+}
+
+fn group_menu(s: State, mut m: ui.Menu<Msg>) {
+    m.menu_with("Grouping", "rectangle.3.group") { mut sub =>
+        for n in 0..GROUPS.len() { sub.item(GROUPS[n], .Group(n)); sub.symbol(GROUP_SYMBOLS[n]); sub.checked(s.group == n) }
+    }
+}
+
+fn property_menu(s: State, mut m: ui.Menu<Msg>) {
+    m.menu_with("Properties", "list.bullet") { mut sub =>
+        for n in 0..PROPERTIES.len() {
+            if n == 2 { sub.line() }
+            sub.item(PROPERTIES[n], .Show(n)); sub.symbol(PROPERTY_SYMBOLS[n]); sub.checked(s.shown[n])
+        }
+    }
+}
+
+fn model_menu(s: State) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    for n in 0..MODELS.len() {
+        if n == 0 { m.header("OpenAI") }
+        if n == 3 { m.header("Anthropic") }
+        m.item(MODELS[n], .Model(n)); m.checked(s.model == n); m.enabled(n != 2)
+    }
+    m
+}
+
+fn new_menu() -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    m.item("New Thread", .NewThread); m.key(ui.cmd("n")); m.symbol("square.and.pencil")
+    m.item("New Window", .NewWindow); m.key(ui.cmd_shift("n")); m.symbol("macwindow.badge.plus")
+    m.line()
+    m.item("New Section…", .NewSection); m.symbol("folder.badge.plus")
+    m
+}
+
+/// The bar shares its menus with the page, so a check mark is right in both.
+fn menu_bar(s: State) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    m.menu("Pixelbook") { mut a => a.standard(.Hide); a.standard(.HideOthers); a.standard(.ShowAll); a.line(); a.standard(.Quit) }
+    m.menu("File") { mut f =>
+        f.item("New Thread", .NewThread); f.key(ui.cmd("n")); f.symbol("square.and.pencil")
+        f.item("Add Project…", .AddProject); f.key(ui.cmd("o")); f.symbol("folder.badge.plus")
+        f.line()
+        f.item("Save Transcript…", .Save); f.key(ui.cmd("s")); f.symbol("square.and.arrow.down")
+        f.line()
+        f.standard(.Close)
+    }
+    m.menu("Edit") { mut e => e.standard(.Undo); e.standard(.Redo); e.line(); e.standard(.Cut); e.standard(.Copy); e.standard(.Paste); e.standard(.SelectAll) }
+    m.menu("View") { mut w =>
+        group_menu(s, mut w)
+        property_menu(s, mut w)
+        w.line()
+        w.standard(.FullScreen)
+    }
+    m.menu("Window") { mut w => w.standard(.Minimize); w.standard(.Zoom); w.line(); w.standard(.BringAllToFront) }
+    m
+}
+
+fn finish_later(s: State, mut cmds: ui.Cmds<Msg>) {
+    if s.pick is .Some(_) { cmds.after(std.time.millis(2500), .Finish) }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Start => cmds.menu_bar(menu_bar(s))
+        .Open(i) => { s.open = i }
+        .ThreadMenu(i) => { cmds.context_menu(thread_menu(s, i)); finish_later(s, mut cmds) }
+        .ListMenu => { cmds.context_menu(list_menu(s)); finish_later(s, mut cmds) }
+        .ModelMenu => { cmds.pop_up(model_menu(s)); finish_later(s, mut cmds) }
+        .NewMenu => { cmds.pull_down(new_menu()); finish_later(s, mut cmds) }
+        .Finish => cmds.pick_menu_item(s.pick ?? 0u32)
+        .Rename(i) => { s.last = "Rename “${s.threads[i].title}”" }
+        .Pin(i) => { s.threads[i].pinned = !s.threads[i].pinned; s.last = if s.threads[i].pinned { "Pinned" } else { "Unpinned" } }
+        .Move(i, n) => { s.threads[i].section = n; s.last = "Moved to ${SECTIONS[n]}" }
+        .Shift(i, up) => {
+            let to = if up { i - 1 } else { i + 1 }
+            s.threads.swap(i, to)
+            if s.open == i { s.open = to } else if s.open == to { s.open = i }
+            s.last = if up { "Moved up" } else { "Moved down" }
+        }
+        .Archive(i) => {
+            let gone = s.threads.remove(i) catch { std.NotFound {} => return }
+            if s.open > i || s.open == s.threads.len() { s.open = s.open.saturating_sub(1) }
+            s.last = "Archived “${gone.title}”"
+        }
+        .Group(n) => { s.group = n; s.last = "Grouped by ${GROUPS[n]}"; cmds.menu_bar(menu_bar(s)) }
+        .Show(n) => { s.shown[n] = !s.shown[n]; s.last = "${PROPERTIES[n]} ${if s.shown[n] { "shown" } else { "hidden" }}"; cmds.menu_bar(menu_bar(s)) }
+        .NewSection => { s.last = "New Section…" }
+        .Model(n) => { s.model = n; s.last = MODELS[n].clone() }
+        .NewThread => { s.last = "New Thread" }
+        .NewWindow => { s.last = "New Window" }
+        .Discard => {
+            let a = ui.Alert.new<Msg>("Discard your draft?", "Your account isn’t connected yet. This message is only in this window.")
+            a.button("Keep Draft", .Normal, .Kept)
+            a.button("Discard", .Destructive, .Discarded)
+            cmds.alert(move a)
+        }
+        .Discarded => { s.last = "Draft discarded" }
+        .Kept => { s.last = "Draft kept" }
+        .AddProject => cmds.open_files(ui.FilePanel {
+            message: "Choose a folder you trust. New threads start with no project access.", prompt: "Add Project", files: false, folders: true, many: true
+        }, .ProjectAdded)
+        .Save => cmds.save_file(ui.FilePanel { name: "Transcript.md", types: ["md"] }, .Saved)
+        .ProjectAdded | .Saved => { s.last = if cmds.paths().is_empty() { "Cancelled" } else { cmds.paths()[0].clone() } }
+    }
+}

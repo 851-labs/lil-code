@@ -1,4 +1,6 @@
 /// The gallery: ./b pixelbook [--page materials] [--light]
+/// For captures: --press X,Y and --right-click X,Y press the mouse at a point of the window, and
+/// --pick N closes the menu that opens on the Menus page after a moment, choosing item N (0 for none).
 namespace pixelbook
 
 @derive(Copy, Eq) pub enum Page { Materials, Controls, Menus, Composer, Transcript, Motion, Morph }
@@ -66,6 +68,15 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     move cmds
 }
 
+fn press(sh: ui.Window, at: str, right: bool) needs { ui.WindowHost } {
+    let point = std.text.split_once(at, ",") catch { std.NotFound {} => return }
+    let a = (std.num.parse_u64(point.before) ?? 0).to_i32() * 16
+    let b = (std.num.parse_u64(point.after) ?? 0).to_i32() * 16
+    let mods = if right { 1u32 << ui.engine.BUTTON_SHIFT } else { 0u32 }
+    let _ = sh.post_event(ui.engine.EV_DOWN, mods, a, b)
+    let _ = sh.post_event(ui.engine.EV_UP, mods, a, b)
+}
+
 pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost, std.os.Libc } {
         let args = std.os.args()
@@ -74,10 +85,16 @@ pub fn main() -> u8 {
             if args[i] == "--light" { s.dark = false }
             if args[i] == "--page" && i + 1 < args.len() { for page in PAGES { if std.text.lower(page.name()) == args[i + 1] { s.page = page } } }
         }
+        for i in 1..args.len() { if args[i - 1] == "--pick" { s.menus.pick = .Some((std.num.parse_u64(args[i]) ?? 0).to_u32()) } }
         let sh = ui.Window.open(1200.0, 780.0, "Pixelbook", if s.dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }, ui.SurfaceMode.Standard { unified_toolbar: true, min_w_pt: 800.0, min_h_pt: 500.0 })
         if !sh.is_open() { return 2 }
         defer sh.close()
         let scene = ui.Scene.new<Msg>(1200.0, 780.0)
+        ui.dispatch_with(mut scene, mut s, .Menus(.Start), draw, on)
+        for i in 1..args.len() {
+            let right = args[i - 1] == "--right-click"
+            if right || args[i - 1] == "--press" { press(sh, args[i], right) }
+        }
         sh.run_with(mut scene, mut s, 16, draw, on)
         0
     }
