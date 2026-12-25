@@ -76,6 +76,8 @@ pub struct Row {
     births: Vec<Birth> = []
     /// Set while a new row opens up.
     grow: Option<ui.motion.Track> = .None
+    /// When a line or card under the turn came up. It fades in.
+    came: u64 = 0
     /// The height it grows from, when it takes the place of another row.
     grow_from: f32 = 0.0
 }

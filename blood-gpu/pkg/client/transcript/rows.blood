@@ -79,6 +79,8 @@ pub fn footer(phase: model.Phase, agent: str, available: bool) -> kit.transcript
     kit.transcript.State.row_alone(foot_of(phase, false, agent, available) ?? kit.transcript.Row.note(""))
 }
 
+const CONNECT: str = "Connect the account first"
+
 /// What stands under the conversation while a turn runs, waits or has failed. Codex shows its own
 /// progress, so its running turns have nothing there.
 fn foot_of(phase: model.Phase, codex: bool, agent: str, available: bool) -> Option<kit.transcript.Row> {
@@ -90,14 +92,15 @@ fn foot_of(phase: model.Phase, codex: bool, agent: str, available: bool) -> Opti
             kit.transcript.Row.card(kit.transcript.Card {
                 symbol: "checkmark.shield", title: "$agent requests approval", detail: request.action.clone(), folder: request.folder.clone()
                 accept: if review { "Review and Allow…" } else { "Allow once" }, accepts: available
+                accept_tip: if available { "" } else { CONNECT.clone() }, decline_tip: if available || !review { "" } else { CONNECT.clone() }
                 decline: if review { "Review and Decline…" } else { "Decline" }, declines: available || !review
             })
         }
         .Asking(question) => kit.transcript.Row.card(kit.transcript.Card {
             symbol: "questionmark.bubble", title: "$agent has a question", detail: if question.fields.is_empty() { "" } else { question.fields[0].text.clone() }
-            accept: "Answer…", accepts: available
+            accept: "Answer…", accepts: available, accept_tip: if available { "" } else { CONNECT.clone() }
         })
-        .Failed(reason) => kit.transcript.Row.card(kit.transcript.Card { symbol: "exclamationmark.triangle", title: "Turn failed", detail: reason.clone(), accept: "Retry", accepts: available })
+        .Failed(reason) => kit.transcript.Row.card(kit.transcript.Card { symbol: "exclamationmark.triangle", title: "Turn failed", detail: reason.clone(), accept: "Retry", accepts: available, accept_tip: if available { "Retry this turn" } else { "Retry unavailable in this window" } })
     }
     .Some(row.with_id(foot_id()))
 }

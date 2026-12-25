@@ -58,3 +58,20 @@ test "lines in other scripts are as tall as AppKit makes them" {
     for l in 0..4 { assert b.line_at(b.line_top(l) + 11.0) == l }
     row.give_back(mut d.scene.slab.v)
 }
+
+test "a card says what its lines and buttons are, and fades in once" {
+    let card = Card { symbol: "checkmark.shield", title: "Codex requests approval", detail: "Update a file", folder: "~/Projects", accept: "Allow once", accepts: false, accept_tip: "Connect the account first", decline: "Decline" }
+    let d = Alone.of(Row.card(card))
+    for (x, y, words) in [(80.0f32, 24.0f32, "Codex requests approval"), (80.0, 52.0, "Update a file"), (80.0, 76.0, "~/Projects"), (550.0, 115.0, "Connect the account first"), (460.0, 115.0, "Decline")] {
+        d.send(.Move { x, y })
+        d.wait(2)
+        assert d.view.tips.text == words
+    }
+    let s = State {}
+    s.sync([.Row(Row.prompt("Go").with_id(5)), .Row(Row.status("Working").with_id(6))], 1_000)
+    assert s.rows[1].came == 0
+    s.sync([.Keep(5), .Row(Row.card(card).with_id(6))], 2_000)
+    assert s.rows[1].came == 2_000
+    s.sync([.Keep(5), .Row(Row.card(Card { accepts: true, accept_tip: "", ..card }).with_id(6))], 3_000)
+    assert s.rows[1].came == 2_000
+}

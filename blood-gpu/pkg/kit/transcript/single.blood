@@ -27,7 +27,7 @@ pub fn State.code_alone(source: str, language: str) -> State {
 
 /// Any one row, such as a card or a quiet line.
 pub fn State.row_alone(move row: Row) -> State {
-    let s = State { top: 0.0 - TOP, still: true }
+    let s = State { top: 0.0 - TOP, still: true, alone: true }
     row.prepare(s.assets)
     s.push(move row)
     move s
@@ -64,13 +64,15 @@ pub fn State.draw_alone(s: State, p: kit.Palette, mut v: ui.View<Msg>, name: str
     let plan = Plan { f: Frame { w, h: 1.0e6, x: 0.0, column: w }, up: 0.0, down: 0.0, rest_up: 0.0, rest_down: 0.0 }
     plan.rows.push(move row)
     let g = Ground { p, selection: live_selection(plan, mut v, s, h), now: v.now_ns, full: v.springs.pref is .Full, select: p.selected_text(s.focused), tips: s.tips.clone() }
-    v.stack("alone", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+    v.stack("alone", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { opacity: s.arrival(mut v) }) }) { mut v =>
         if name != "" { v.describe_name(name) }
         draw_row(mut v, g, s, plan, plan.rows[0])
     }
     let hit: Option<Hit> = match v.input_request { .Some(r) => plan.hit(mut v, s, r.event.x, r.event.y), .None => .None }
     let place = plan.place()
     v.on_input { move e => reply_alone(s, e, hit, place, h) }
+    // A card has nothing to select. Tab goes to its buttons.
+    if s.rows[0].is_foot() { v.skip_tab() }
     match s.hover { .Link { .. } => v.pointer(.Pointer), .Text => v.pointer(.Text), .Nothing => if s.drag is .Some(_) { v.pointer(.Text) } }
     plan.finish(mut v)
     h

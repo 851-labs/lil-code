@@ -94,6 +94,8 @@ pub fn State.sync(mut s: State, move next: Vec<Next>, now: u64) {
             .Keep(_) => if move was is .Some(row) { s.rows.push(move row) }
             .Row(row) => {
                 s.open_lines(mut row)
+                // Its first look doesn't fade: the whole conversation comes up then.
+                if !fresh && row.is_foot() { row.came = if was is .Some(old) && old.shape == row.shape && old.same_phase(row) { old.came } else { now } }
                 if move was is .Some(before) {
                     if before.shape == row.shape { s.rows.push(s.renewed(move before, move row, now)); continue }
                     row.grow_from = before.guess()
@@ -117,6 +119,10 @@ pub fn State.sync(mut s: State, move next: Vec<Next>, now: u64) {
 priv fn Next.id(n: Next) -> u64 { match n { .Keep(id) => id, .Row(row) => row.id } }
 /// Whether the row is about the turn that runs, under everything else.
 fn Row.is_foot(row: Row) -> bool { row.shape is .Status | .Card }
+/// Whether both are about the same moment of the turn. An account that comes back changes only the buttons.
+priv fn Row.same_phase(a: Row, b: Row) -> bool {
+    if a.card is .Some(x) && b.card is .Some(y) { x.symbol == y.symbol && x.detail == y.detail && x.folder == y.folder } else { true }
+}
 priv fn vacant(stays: Vec<bool>, feet: Vec<f32>, from: u64) -> u64 {
     let n: u64 = 0
     let i = from

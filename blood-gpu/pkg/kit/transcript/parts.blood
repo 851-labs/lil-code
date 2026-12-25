@@ -21,10 +21,7 @@ fn draw_panel(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, shown: Shown
     if title != "" {
         let over = open_at(mut v, "title", x + 48.0, top + 15.0)
         v.stack("name", ui.Box { w: .Fixed(w - 132.0), h: .Fixed(20.0) }) { mut v => }
-        // It is there for the tip. The wheel still moves the page.
-        let place = plan.place()
-        v.on_input { move e => if e.kind is .Wheel { .. } { reply(s, move e, .None, place, .None) } else { .Pass } }
-        tip(mut v, g, "name", title)
+        words_tip(mut v, g, s, plan, "name", title)
         v.end(move over)
     }
     // In a box of 28 points, so that it isn’t scaled down to fit.
@@ -41,6 +38,15 @@ fn draw_panel(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, shown: Shown
     v.end(move code)
     v.end(move at)
     v.end(move group)
+}
+
+/// Gives words that were just drawn as `key` a tip. The wheel still moves the page over them.
+fn words_tip(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, key: str, words: str) {
+    let place = plan.place()
+    let alone = s.alone
+    v.on_input { move e => if !alone && e.kind is .Wheel { .. } { reply(s, move e, .None, place, .None) } else { .Pass } }
+    v.skip_tab()
+    tip(mut v, g, key, words)
 }
 
 fn draw_actions(mut v: ui.View<Msg>, g: Ground, s: State, row: u64, x: f32, y: f32) {

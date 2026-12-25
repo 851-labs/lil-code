@@ -46,10 +46,11 @@ pub fn State.draw_with(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h:
 }
 
 /// How far a conversation that just came up has faded in.
-priv fn State.arrival(s: State, mut v: ui.View<Msg>) -> f32 {
-    if s.came == 0 || !(v.springs.pref is .Full) || v.now_ns >= s.came + ARRIVAL { return 1.0 }
+fn State.arrival(s: State, mut v: ui.View<Msg>) -> f32 { arrived(mut v, s.came) }
+fn arrived(mut v: ui.View<Msg>, came: u64) -> f32 {
+    if came == 0 || !(v.springs.pref is .Full) || v.now_ns >= came + ARRIVAL { return 1.0 }
     v.keep_moving()
-    0.3 + 0.7 * (v.now_ns.saturating_sub(s.came)).to_f32() / ARRIVAL.to_f32()
+    0.3 + 0.7 * (v.now_ns.saturating_sub(came)).to_f32() / ARRIVAL.to_f32()
 }
 
 /// Draws the tooltip that is due. Call it at the end of the window's root, where nothing cuts it off.
@@ -90,7 +91,8 @@ fn draw_row(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, shown: Shown) 
     // What of the row is in the window, from its own top.
     let low = 0.0 - shown.y
     let high = low + plan.f.h
-    let style = if shown.cut || shown.alpha < 1.0 { v.style(ui.Style { opacity: shown.alpha, clip_children: shown.cut }) } else { ui.StyleId.none() }
+    let alpha = shown.alpha * arrived(mut v, row.came)
+    let style = if shown.cut || alpha < 1.0 { v.style(ui.Style { opacity: alpha, clip_children: shown.cut }) } else { ui.StyleId.none() }
     let group = v.open_stack("row${row.id}", ui.Box { w: .Fill, h: .Fixed(shown.h), style })
     v.describe(if row.shape is .Actions { 0 } else { ui.READ_ONLY }, spoken(row, doc))
     let y = shown.gap
@@ -112,7 +114,7 @@ fn draw_row(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, shown: Shown) 
         .Work => draw_lines(mut v, g, s, plan, shown, doc, 0, shown.spots.len(), 0, x, y, low, high)
         .Actions => draw_actions(mut v, g, s, shown.row, x, y)
         .Status => draw_status(mut v, g, s, row, x, y)
-        .Card => if row.card is .Some(card) { draw_card(mut v, g, card, x, y, plan.f.column, shown.h - shown.gap) }
+        .Card => if row.card is .Some(card) { draw_card(mut v, g, s, plan, card, x, y, plan.f.column, shown.h - shown.gap) }
         _ => {}
     }
     v.end(move group)

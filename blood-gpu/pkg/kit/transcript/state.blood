@@ -21,7 +21,7 @@ pub struct State {
     pub opener: ui.Id = ui.Id.none()
     /// The answer that is being read aloud, by its row's id.
     speaking: u64 = 0
-    /// When another conversation came up, which fades in.
+    /// When another conversation, or a row by itself, came up. It fades in.
     came: u64 = 0
     /// Steps the reader opened or closed, by their own ids.
     opened: Map<u64, bool> = Map.new()
@@ -64,6 +64,8 @@ pub struct State {
     copied: u64 = 0
     /// Folds and wraps at once, on a page that has no motion of its own.
     still: bool = false
+    /// One row on a page that scrolls by itself.
+    alone: bool = false
     tips: kit.Tips = kit.Tips {}
     /// Where the pointer took the scroll thumb, from its top, and where it has pulled it, 0 to 1.
     grab: Option<(f32, f32)> = .None
