@@ -177,6 +177,25 @@ test "the palette runs a command and gives the keyboard back" {
     assert d.s.log == ["ran 11"] && !d.s.palette.open && d.w.focused() == find()
 }
 
+test "a palette in a page takes the keyboard only from someone who clicks it" {
+    let d = desk()
+    d.s.palette = kit.CommandPalette.embedded("item 1")
+    d.w.invalidate()
+    d.frames(3)
+    assert d.w.focused().is_none()
+    d.key(.Escape)
+    assert d.s.palette.open
+    d.click(300.0, 115.0)
+    assert !d.w.focused().is_none()
+    d.key(.Enter)
+    assert d.s.log == ["ran 2"] && !d.s.palette.open
+    d.s.palette.present("item 19")
+    d.w.invalidate()
+    d.frames(3)
+    d.key(.Enter)
+    assert d.s.log == ["ran 2", "ran 20"]
+}
+
 test "a press beside the palette only closes it" {
     let d = desk()
     d.click(60.0, 145.0)

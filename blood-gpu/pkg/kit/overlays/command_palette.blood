@@ -35,6 +35,8 @@ pub struct CommandPalette {
     shown: bool = false
     back: ui.Id = ui.Id.none()
     turn: u64 = 0
+    /// Part of a page: Escape is only its own while the keyboard is in it.
+    embedded: bool = false
 }
 
 pub struct PaletteLook {
@@ -56,6 +58,12 @@ const PALETTE_W: f32 = 400.0
 /// How long to wait for a list to start coasting after the fingers lift.
 const LIFT_MS: i64 = 50
 
+/// One that is open from the start as part of a page, and leaves the keyboard where it is.
+pub fn CommandPalette.embedded(query: str) -> CommandPalette { CommandPalette { open: true, query: query.clone(), shown: true, embedded: true } }
+
+/// Opens it with a search in its field, and takes the keyboard. `.Open` does the same as a message.
+pub fn CommandPalette.present(mut s: CommandPalette, query: str) { if !s.open { s = CommandPalette { open: true, query: query.clone(), turn: s.turn } } }
+
 /// Closes it and gives the keyboard back.
 pub fn CommandPalette.dismiss<Msg>(mut s: CommandPalette, mut c: ui.Cmds<Msg>) {
     if s.open && s.shown { c.focus(s.back) }
@@ -66,7 +74,7 @@ pub fn CommandPalette.dismiss<Msg>(mut s: CommandPalette, mut c: ui.Cmds<Msg>) {
 pub fn CommandPalette.on<Msg>(mut s: CommandPalette, move m: PaletteMsg, actions: Vec<PaletteAction>, titles_first: bool, mut c: ui.Cmds<Msg>, send: |move PaletteMsg| -> Msg) -> Option<u64> {
     if !s.open && !(m is .Open { .. }) { return .None }
     match move m {
-        .Open { query } => { s = CommandPalette { open: true, query: move query, turn: s.turn + 1, shown: s.shown, back: s.back } }
+        .Open { query } => { s = CommandPalette { open: true, query: move query, turn: s.turn + 1, shown: s.shown, back: s.back, embedded: s.embedded } }
         .Dismiss => s.dismiss(mut c)
         .Shown { back, focus } => { if !s.shown { s.shown = true; s.back = back; c.focus(focus) } }
         .Query { text, list } => {
@@ -135,6 +143,7 @@ pub fn command_palette<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, s: Command
     v.end(move under)
     let head = v.open_stack("head", ui.Box { w: .Fixed(r.w), h: .Fixed(MENU_HEADER) })
     palette_head(mut v, s.query, o, r.w, list, p, send)
+    if !s.embedded { v.key(.Escape, ui.Mods {}, send(.Dismiss)) }
     v.end(move head)
     v.end(move on)
     v.end(move panel)
