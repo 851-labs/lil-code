@@ -499,6 +499,9 @@ pub extern service WindowHost {
     fn parcels(host: u64, from: u64, mut out: [u8]) -> u64 = "blood_ui_parcels"
     /// Says whether the app takes the drag where `EV_DROP` said it was.
     fn answer_drop(host: u64, takes: u64) -> u64 = "blood_ui_answer_drop"
+    /// Copies the file or picture in `parcel`, or drags it out of the window from the rect if `radius`, the
+    /// corners of its picture, isn't negative. `0` if that can't be done.
+    fn send_parcel(host: u64, x: f32, y: f32, w: f32, h: f32, radius: f32, parcel: [u8]) -> u64 = "blood_ui_send_parcel"
     /// Forgets a picture that has no file.
     fn release_parcel(id: u64) -> u64 = "blood_ui_release_parcel"
     fn screenshot(host: u64, path: [u8]) -> u64 = "blood_ui_screenshot"

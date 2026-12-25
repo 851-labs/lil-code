@@ -84,6 +84,21 @@ pub fn View.drop_over<Msg>(mut v: ui.View<Msg>, id: ui.Id) -> bool {
     !id.is_none() && v.drop_owner == id
 }
 
+/// Puts `p` on the clipboard: its file if it has one, and its picture as a PNG. Its `source` can be any
+/// `ui.Picture`. The Mac beeps when it is gone.
+pub fn Cmds.copy_parcel<Msg>(mut c: ui.Cmds<Msg>, p: ui.Parcel) { c.send_parcel(p, .Copy) }
+
+/// Drags `p` out of the window, for the message of a `View.on_drag` whose pointer has strayed. The node `at`
+/// follows the pointer, its corners `radius` round. A picture without a file becomes one where it is dropped.
+pub fn Cmds.drag_out<Msg>(mut c: ui.Cmds<Msg>, p: ui.Parcel, at: ui.Id, radius: f32) {
+    c.send_parcel(p, .DragOut { at, radius })
+}
+
+priv fn Cmds.send_parcel<Msg>(mut c: ui.Cmds<Msg>, p: ui.Parcel, kind: ui.AskKind) {
+    let wire = ui.engine.parcel_wire(p)
+    c.asks.push(ui.HostAsk { kind, wire: move wire, choices: ui.engine.Choices {} })
+}
+
 /// Forgets the pixels of a parcel that nothing shows any more. One that is a file stays where it is.
 pub fn Cmds.release_parcel<Msg>(mut c: ui.Cmds<Msg>, source: str) {
     let .Some(id) = ui.engine.held_id(source) else { return }
@@ -102,6 +117,8 @@ pub extern service PrivateBoard {
     fn put(kind: [u8], bytes: [u8], more: u64) -> u64 = "blood_ui_private_board"
     /// Drags the board over a window: `ui.engine.DROP_*`. Returns whether the app takes it there.
     fn drag(host: u64, phase: u64, x: f32, y: f32) -> u64 = "blood_ui_drag_private"
+    /// Puts on the board what a drag of a picture without a file carries, a wire of `parcel_wire`.
+    fn promise(parcel: [u8]) -> u64 = "blood_ui_promise_private"
 }
 
 namespace ui.engine
@@ -153,6 +170,24 @@ fn read_parcels(bytes: [u8]) -> Vec<ui.Parcel> {
     out
 }
 priv const PARCEL_HEAD: u64 = 20u64
+
+/// `[width: u32][height: u32][source][name]`, both texts after their length.
+fn parcel_wire(p: ui.Parcel) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_u32_le(p.width)
+    out.push_u32_le(p.height)
+    put_menu_text(mut out, p.source)
+    put_menu_text(mut out, p.name)
+    out
+}
+
+/// Ends the press that began a drag out of the window. macOS has the pointer now, and keeps the release.
+fn end_press<Msg>(mut w: ui.Scene<Msg>) {
+    w.eph.grip = .None
+    w.eph.drag = .None
+    w.eph.input_grip = .None
+    if w.eph.press_to(ui.Id.none()) { w.invalidate() }
+}
 
 /// The text at `at`, after its length, and where the next one starts.
 priv fn read_parcel_text(bytes: [u8], at: u64) -> Option<(str, u64)> {

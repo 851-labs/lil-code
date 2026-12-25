@@ -339,3 +339,241 @@ static void take_drops(NSView *view) {
 @end
 TAKES_DROPS(UiMetalView)
 TAKES_DROPS(UiOverlayMetalView)
+
+// ---- Files and pictures for other apps
+
+// The longest side of a picture that is painted for another app.
+#define CARRIED_SIDE 8192u
+
+// One file or picture on its way out. It keeps the bytes of a held one, which may be released before they are asked for.
+@interface UiCarried : NSObject <NSPasteboardItemDataProvider, NSFilePromiseProviderDelegate>
+@property NSString *source, *name;
+@property uint32_t width, height;
+@property NSData *data;
+@end
+
+@implementation UiCarried
+// The file, if it is one and still there.
+- (NSURL *)file {
+    if (![self.source hasPrefix:@"file:"]) return nil;
+    NSURL *url = [NSURL fileURLWithPath:[self.source substringFromIndex:strlen("file:")]];
+    struct stat info;
+    return stat(url.fileSystemRepresentation, &info) == 0 && S_ISREG(info.st_mode) ? url : nil;
+}
+- (CGImageRef)newImage CF_RETURNS_RETAINED {
+    NSURL *file = self.file;
+    CGImageSourceRef source = self.data ? CGImageSourceCreateWithData((__bridge CFDataRef)self.data, NULL)
+        : file ? CGImageSourceCreateWithURL((__bridge CFURLRef)file, NULL) : NULL;
+    uint32_t most = MAX(self.width, self.height);
+    if (!source) {
+        CGFloat fit = most > CARRIED_SIDE ? (CGFloat)CARRIED_SIDE / most : 1.0;
+        return ui_picture_image(self.source.UTF8String, (uint32_t)lround(self.width * fit), (uint32_t)lround(self.height * fit));
+    }
+    NSDictionary *how = @{ (id)kCGImageSourceCreateThumbnailFromImageAlways : @YES, (id)kCGImageSourceCreateThumbnailWithTransform : @YES,
+        (id)kCGImageSourceThumbnailMaxPixelSize : @(MIN(most, CARRIED_SIDE)) };
+    CGImageRef image = CGImageSourceCreateThumbnailAtIndex(source, 0, (__bridge CFDictionaryRef)how);
+    CFRelease(source);
+    return image;
+}
+- (NSData *)png {
+    static const uint8_t mark[] = { 0x89, 'P', 'N', 'G' };
+    if (self.data.length > sizeof mark && memcmp(self.data.bytes, mark, sizeof mark) == 0) return self.data;
+    CGImageRef image = [self newImage];
+    if (!image) return nil;
+    NSData *png = [[[NSBitmapImageRep alloc] initWithCGImage:image] representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+    CGImageRelease(image);
+    return png;
+}
+- (void)pasteboard:(NSPasteboard *)board item:(NSPasteboardItem *)item provideDataForType:(NSPasteboardType)type {
+    (void)board;
+    NSData *png = [self png];
+    if (png) [item setData:png forType:type];
+}
+- (NSString *)filePromiseProvider:(NSFilePromiseProvider *)provider fileNameForType:(NSString *)type {
+    (void)provider;
+    (void)type;
+    NSString *name = [self.name stringByReplacingOccurrencesOfString:@"/" withString:@"-"];
+    name = [[name stringByReplacingOccurrencesOfString:@":" withString:@"-"] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if ([[UTType typeWithFilenameExtension:name.pathExtension] conformsToType:UTTypeImage]) name = name.stringByDeletingPathExtension;
+    while ([name hasPrefix:@"."]) name = [name substringFromIndex:1];
+    return [name.length ? name : @"Image" stringByAppendingPathExtension:@"png"];
+}
+- (void)filePromiseProvider:(NSFilePromiseProvider *)provider writePromiseToURL:(NSURL *)url completionHandler:(void (^)(NSError *))done {
+    (void)provider;
+    NSError *error = nil;
+    NSData *png = [self png];
+    if (!png) error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileWriteUnknownError userInfo:nil];
+    else [png writeToURL:url options:0 error:&error];
+    done(error);
+}
+- (NSOperationQueue *)operationQueueForFilePromiseProvider:(NSFilePromiseProvider *)provider {
+    (void)provider;
+    static NSOperationQueue *queue;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        queue = [[NSOperationQueue alloc] init];
+        queue.qualityOfService = NSQualityOfServiceUserInitiated;
+    });
+    return queue;
+}
+@end
+
+// So many pixels are converted as the drag begins. AppKit won't ask a promise for them later.
+#define CARRIED_AT_ONCE (4096u * 4096u)
+
+// A file that is written where it is dropped. Apps that want pixels rather than a file get those.
+@interface UiPromise : NSFilePromiseProvider
+@end
+@implementation UiPromise
+- (NSArray<NSPasteboardType> *)writableTypesForPasteboard:(NSPasteboard *)board {
+    NSArray<NSPasteboardType> *types = [super writableTypesForPasteboard:board];
+    UiCarried *what = (UiCarried *)self.delegate;
+    if ((uint64_t)what.width * what.height > CARRIED_AT_ONCE) return types;
+    return [types arrayByAddingObject:NSPasteboardTypePNG];
+}
+- (NSPasteboardWritingOptions)writingOptionsForType:(NSPasteboardType)type pasteboard:(NSPasteboard *)board {
+    if ([type isEqualToString:NSPasteboardTypePNG]) return 0;
+    return [super writingOptionsForType:type pasteboard:board];
+}
+- (id)pasteboardPropertyListForType:(NSPasteboardType)type {
+    if ([type isEqualToString:NSPasteboardTypePNG]) return [(UiCarried *)self.delegate png];
+    return [super pasteboardPropertyListForType:type];
+}
+@end
+
+// Reads `[width: u32][height: u32][source][name]`.
+static UiCarried *carried_from(const uint8_t *bytes, uint64_t len) {
+    if (!bytes) return nil;
+    Wire wire = { .at = bytes, .end = bytes + len };
+    UiCarried *what = [[UiCarried alloc] init];
+    what.width = wire_number(&wire, 4);
+    what.height = wire_number(&wire, 4);
+    what.source = wire_text(&wire, 4);
+    what.name = wire_text(&wire, 4);
+    if ([what.source hasPrefix:@"held:"]) what.data = held_data(strtoull(what.source.UTF8String + strlen("held:"), NULL, 10));
+    return wire.bad ? nil : what;
+}
+
+static UiPromise *promise_of(UiCarried *what) {
+    UiPromise *promise = [[UiPromise alloc] initWithFileType:UTTypePNG.identifier delegate:what];
+    // The delegate is weak, and the file is written after the drag is over.
+    promise.userInfo = what;
+    return promise;
+}
+
+// For tests: puts on the private board what a drag of a picture without a file carries.
+uint64_t blood_ui_promise_private(const uint8_t *bytes, uint64_t len) {
+    @autoreleasepool {
+        UiCarried *what = carried_from(bytes, len);
+        if (!g_private_board || !what) return 0;
+        [g_private_board clearContents];
+        return [g_private_board writeObjects:@[ promise_of(what) ]];
+    }
+}
+
+static bool copy_carried(NSPasteboard *board, UiCarried *what) {
+    NSURL *file = what.file;
+    NSPasteboardItem *item = [[NSPasteboardItem alloc] init];
+    if (file) [item setString:file.absoluteString forType:NSPasteboardTypeFileURL];
+    bool picture = what.width > 0 && what.height > 0;
+    if (!file && !(picture && (what.data || ![what.source hasPrefix:@"held:"]))) return false;
+    if (picture) [item setDataProvider:what forTypes:@[ NSPasteboardTypePNG ]];
+    [board clearContents];
+    return [board writeObjects:@[ item ]];
+}
+
+// The source outlives the window that the drag began in, and so gives the run loop back in any case.
+@interface UiDragSource : NSObject <NSDraggingSource>
+@property uint64_t host;
+@property UiCarried *carried;
+@end
+@implementation UiDragSource
+- (NSDragOperation)draggingSession:(NSDraggingSession *)session sourceOperationMaskForDraggingContext:(NSDraggingContext)context {
+    (void)session;
+    return context == NSDraggingContextOutsideApplication ? NSDragOperationCopy : NSDragOperationNone;
+}
+- (void)draggingSession:(NSDraggingSession *)session willBeginAtPoint:(NSPoint)at {
+    (void)session;
+    (void)at;
+    share_loop();
+}
+- (void)draggingSession:(NSDraggingSession *)session endedAtPoint:(NSPoint)at operation:(NSDragOperation)operation {
+    (void)session;
+    (void)at;
+    (void)operation;
+    unshare_loop();
+    push_pointer(self.host);
+    // A promise may still be written: its provider holds what it needs.
+    self.carried = nil;
+}
+@end
+
+static UiDragSource *drag_source(void) {
+    static UiDragSource *source;
+    if (!source) source = [[UiDragSource alloc] init];
+    return source;
+}
+
+// What Metal shows at `at`, a rect of the view, with round corners.
+static NSImage *picture_of(MacShell *s, NSRect at, CGFloat radius) {
+    uint64_t size = ui_metal_read_pixels(s->metal, NULL, 0);
+    size_t w = (size_t)(size >> 32), h = (size_t)(size & UINT32_MAX);
+    CGFloat scale = NSWidth(s->metal_view.bounds) > 0 ? w / NSWidth(s->metal_view.bounds) : 0;
+    NSMutableData *pixels = w > 0 && h > 0 && scale > 0 ? [NSMutableData dataWithLength:w * h * 4] : nil;
+    if (!pixels || ui_metal_read_pixels(s->metal, pixels.mutableBytes, pixels.length) == 0uLL) return nil;
+    CGDataProviderRef provider = CGDataProviderCreateWithCFData((__bridge CFDataRef)pixels);
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGImageRef all = CGImageCreate(w, h, 8, 32, w * 4, space, (CGBitmapInfo)kCGImageAlphaPremultipliedFirst | (CGBitmapInfo)kCGBitmapByteOrder32Little,
+        provider, NULL, false, kCGRenderingIntentDefault);
+    CGColorSpaceRelease(space);
+    CGDataProviderRelease(provider);
+    CGRect crop = CGRectMake(at.origin.x * scale, at.origin.y * scale, at.size.width * scale, at.size.height * scale);
+    CGImageRef part = all ? CGImageCreateWithImageInRect(all, crop) : NULL;
+    CGImageRelease(all);
+    if (!part) return nil;
+    NSImage *flat = [[NSImage alloc] initWithCGImage:part size:at.size];
+    CGImageRelease(part);
+    return [NSImage imageWithSize:at.size flipped:NO drawingHandler:^BOOL(NSRect box) {
+        [[NSBezierPath bezierPathWithRoundedRect:box xRadius:radius yRadius:radius] addClip];
+        [flat drawInRect:box];
+        return YES;
+    }];
+}
+
+static bool drag_carried(uint64_t host, UiCarried *what, NSRect at, CGFloat radius) {
+    BORROW_SHELL(s, host);
+    // Without a pressed button there is nothing to hold on to, and a menu has the pointer for itself.
+    if (!s || s->headless || !s->window || !s->metal_view || (NSEvent.pressedMouseButtons & 1u) == 0 || menu_is_tracking()) return false;
+    NSView *view = s->metal_view;
+    NSURL *file = what.file;
+    if (!file && (what.width == 0 || what.height == 0)) return false;
+    id<NSPasteboardWriting> writer = file ? (id<NSPasteboardWriting>)file : promise_of(what);
+    CGFloat scale = s->ui_scale > 0.0f ? (CGFloat)s->ui_scale : 1.0;
+    NSRect frame = NSMakeRect(at.origin.x * scale, at.origin.y * scale, at.size.width * scale, at.size.height * scale);
+    NSDraggingItem *item = [[NSDraggingItem alloc] initWithPasteboardWriter:writer];
+    [item setDraggingFrame:frame contents:picture_of(s, frame, radius * scale)];
+    NSEvent *press = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDragged location:s->window.mouseLocationOutsideOfEventStream modifierFlags:NSEvent.modifierFlags
+        timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:s->window.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1.0];
+    UiDragSource *source = drag_source();
+    source.host = host;
+    source.carried = what;
+    NSDraggingSession *session = [view beginDraggingSessionWithItems:@[ item ] event:press source:source];
+    session.animatesToStartingPositionsOnCancelOrFail = YES;
+    return session != nil;
+}
+
+// Copies the parcel in `wire` (`[width: u32][height: u32][source][name]`), or with a `radius` of 0 or more starts
+// to drag it from the rect, in points. The Mac beeps if it can't be copied.
+uint64_t blood_ui_send_parcel(uint64_t host, float x, float y, float w, float h, float radius, const uint8_t *bytes, uint64_t len) {
+    if (![NSThread isMainThread]) return 0;
+    @autoreleasepool {
+        UiCarried *what = carried_from(bytes, len);
+        if (!what) return 0;
+        if (radius >= 0.0f) return drag_carried(host, what, NSMakeRect(x, y, w, h), radius);
+        BORROW_SHELL(s, host);
+        NSPasteboard *board = s ? clipboard_board(s) : nil;
+        bool copied = board && copy_carried(board, what);
+        if (!copied && s && s->window && !s->headless) NSBeep();
+        return copied;
+    }
+}

@@ -99,28 +99,42 @@ static bool picture_file(CGContextRef c, const char *path, uint32_t w, uint32_t 
     return drawn;
 }
 
-static void picture_paint(UiMetal *m, UiPicture *p, NSString *name) {
-    const char *text = name.UTF8String;
+/// A bitmap with the picture `text` in it, or NULL if nothing paints it.
+static CGContextRef picture_bitmap(const char *text, uint32_t w, uint32_t h) {
     UiPicturePainter paint = strncmp(text, "file:", 5) == 0 ? picture_file : NULL;
     if (paint) text += 5;
     for (uint32_t i = 0; i < picture_painter_count && !paint; i++) {
         if (strncmp(text, picture_painters[i].prefix, strlen(picture_painters[i].prefix)) == 0) paint = picture_painters[i].paint;
     }
-    if (!paint) return;
-    uint32_t w = p->width, h = p->height;
+    if (!paint) return NULL;
     CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     CGContextRef c = CGBitmapContextCreate(NULL, w, h, 8, (size_t)w * 4u, space, (CGBitmapInfo)kCGImageAlphaPremultipliedFirst | (CGBitmapInfo)kCGBitmapByteOrder32Little);
     CGColorSpaceRelease(space);
-    if (!c) return;
+    if (!c) return NULL;
     CGContextTranslateCTM(c, 0, h);
     CGContextScaleCTM(c, 1, -1);
-    if (paint(c, text, w, h)) {
-        MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm_sRGB width:w height:h mipmapped:NO];
-        d.storageMode = cpu_tex_storage_mode(m->device);
-        id<MTLTexture> texture = [m->device newTextureWithDescriptor:d];
-        [texture replaceRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0 withBytes:CGBitmapContextGetData(c) bytesPerRow:CGBitmapContextGetBytesPerRow(c)];
-        @synchronized(m->pictures) { p->texture = texture; }
-    }
+    if (paint(c, text, w, h)) return c;
+    CGContextRelease(c);
+    return NULL;
+}
+
+CGImageRef ui_picture_image(const char *name, uint32_t w, uint32_t h) {
+    CGContextRef c = w > 0 && h > 0 ? picture_bitmap(name, w, h) : NULL;
+    if (!c) return NULL;
+    CGImageRef image = CGBitmapContextCreateImage(c);
+    CGContextRelease(c);
+    return image;
+}
+
+static void picture_paint(UiMetal *m, UiPicture *p, NSString *name) {
+    uint32_t w = p->width, h = p->height;
+    CGContextRef c = picture_bitmap(name.UTF8String, w, h);
+    if (!c) return;
+    MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm_sRGB width:w height:h mipmapped:NO];
+    d.storageMode = cpu_tex_storage_mode(m->device);
+    id<MTLTexture> texture = [m->device newTextureWithDescriptor:d];
+    [texture replaceRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0 withBytes:CGBitmapContextGetData(c) bytesPerRow:CGBitmapContextGetBytesPerRow(c)];
+    @synchronized(m->pictures) { p->texture = texture; }
     CGContextRelease(c);
 }
 

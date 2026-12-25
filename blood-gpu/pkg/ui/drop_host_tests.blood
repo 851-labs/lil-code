@@ -148,6 +148,62 @@ test "pasting takes files before their names as text" {
     }
 }
 
+priv fn copy(d: Desk, p: ui.Parcel) -> bool needs { ui.WindowHost } {
+    let wire = ui.engine.parcel_wire(p)
+    ui.WindowHost.send_parcel(d.side.sh.host_handle(), 0.0, 0.0, 0.0, 0.0, -1.0, wire.view_of()) == 1
+}
+
+test "a copied picture pastes again, even after it was released" {
+    provide { ui.WindowHost, ui.PrivateBoard } {
+        defer put_away()
+        put_png(false)
+        let d = Desk.open()
+        defer d.side.close()
+        let host = d.side.sh.host_handle()
+        let held = ui.engine.fetch_parcels(host, ui.engine.PARCELS_CLIPBOARD)[0].clone()
+        put(TEXT_TYPE, "words", false)
+        assert copy(d, held)
+        let id = ui.engine.held_id(held.source) ?? 0
+        assert ui.WindowHost.release_parcel(id) == 1
+        assert ui.WindowHost.release_parcel(id) == 0
+        d.paste()
+        assert d.s.log == ["picture ready '' 2x1"]
+        // It is gone now, and what was copied stays on the clipboard.
+        assert !copy(d, held)
+        d.paste()
+        assert d.s.log.len() == 2
+    }
+}
+
+test "a picture without a file is promised as one, and as pixels" {
+    provide { ui.WindowHost, ui.PrivateBoard } {
+        defer put_away()
+        put_png(false)
+        let d = Desk.open()
+        defer d.side.close()
+        let held = ui.engine.fetch_parcels(d.side.sh.host_handle(), ui.engine.PARCELS_CLIPBOARD)[0].clone()
+        put(TEXT_TYPE, "words", false)
+        let wire = ui.engine.parcel_wire(held)
+        assert ui.PrivateBoard.promise(wire.view_of()) == 1
+        d.paste()
+        assert d.s.log == ["picture ready '' 2x1"]
+    }
+}
+
+test "a file is copied as a file" {
+    provide { ui.WindowHost, ui.PrivateBoard } {
+        defer put_away()
+        put(TEXT_TYPE, "words", false)
+        let d = Desk.open()
+        defer d.side.close()
+        let file = ui.Parcel { kind: .Text, source: "file:/usr/share/dict/README", name: "README" }
+        assert copy(d, file)
+        assert !copy(d, ui.Parcel { source: "file:/nowhere/lost", ..file })
+        d.paste()
+        assert d.s.log == ["text ready 'README' 0x0"]
+    }
+}
+
 test "damaged parcels from the host are left out" {
     assert ui.engine.read_parcels(std.bytes.of_str("short").view_of()).is_empty()
     let long = std.bytes.Bytes.new()
