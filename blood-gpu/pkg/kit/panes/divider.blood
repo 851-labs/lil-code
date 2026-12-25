@@ -15,6 +15,8 @@ const STEP: f32 = 10.0
 /// A pane at the leading edge is a sidebar, one at the trailing edge an inspector.
 @derive(Copy, Eq) pub enum Edge { Leading, Trailing }
 fn Edge.pane(e: Edge) -> str { if e is .Leading { "sidebar" } else { "inspector" } }
+/// The words of the grip's tooltip.
+pub fn Edge.tip(e: Edge) -> str { "Drag to resize the ${e.pane()}. Double-click to restore its width." }
 
 /// The pointer that holds the grip: where it took it in the window, and how wide the pane was.
 @derive(Copy, Eq) pub struct Divider { held: Option<(f32, f32)> = .None }

@@ -53,10 +53,16 @@ fn line_end(b: [u8], from: u64) -> u64 { let i = from; while i < b.len && b[i] !
 fn Ink.color(i: Ink, p: kit.Palette) -> ui.Color {
     let full = match i {
         .Label => return p.label, .Added => return p.green, .Removed => return p.red, .Hunk => return p.blue
+        // Plain code is black or white itself, not the label color.
         .Plain => p.ink(1.0), .Keyword => p.pink, .String => p.red, .Number => p.blue, .Type => p.cyan, .Call => p.purple, .Comment => p.secondary
     }
-    ui.Color.mix_srgb(full, p.label, 0.38)
+    blended(full, p.label, 0.38)
 }
+/// `NSColor.blended(withFraction:of:)`. It mixes in the calibrated color space, whose gamma is 1.8.
+fn blended(a: ui.Color, b: ui.Color, t: f32) -> ui.Color {
+    ui.Color { r: blend(a.r, b.r, t), g: blend(a.g, b.g, t), b: blend(a.b, b.b, t), a: a.a * (1.0 - t) + b.a * t }
+}
+priv fn blend(a: f32, b: f32, t: f32) -> f32 { std.f32.pow(std.f32.pow(a, 1.0 / 1.8) * (1.0 - t) + std.f32.pow(b, 1.0 / 1.8) * t, 1.8) }
 
 /// How many cells of the code font a character takes.
 fn cells(c: u32) -> u64 {

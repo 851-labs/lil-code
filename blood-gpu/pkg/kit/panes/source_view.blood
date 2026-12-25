@@ -40,6 +40,8 @@ fn Chosen.ends(c: Chosen) -> (u32, u32) { (std.num.min(c.from, c.head), std.num.
     Drop
     Focus(bool)
     Menu(u32)
+    /// Shift and an arrow key.
+    Extend { by: Step, back: bool }
     Copy
     All
 }
@@ -100,6 +102,7 @@ pub fn SourceView.on(mut s: SourceView, m: SourceMsg, mut cmds: ui.Cmds<SourceMs
         }
         .Drop => { s.pressed = .None; s.pull = 0.0; s.turn += 1 }
         .Focus(on) => s.focused = on
+        .Extend { by, back } => s.extend(by, back, now)
         .Menu(at) => {
             // A right click outside the selection takes the word under it.
             let kept = match s.chosen { .Some(c) => { let (a, z) = c.ends(); a < z && at >= a && at <= z }, .None => false }
@@ -158,7 +161,7 @@ pub fn SourceView.draw(s: SourceView, p: kit.Palette, mut v: ui.View<SourceMsg>,
     v.end(move words)
     v.describe_role(.TextArea)
     v.describe_name(s.name)
-    v.describe(ui.READ_ONLY | ui.SELECTABLE, s.source.text[0..s.source.text.floor_char_boundary(std.num.min(s.source.text.len(), 20_000))])
+    v.describe(ui.READ_ONLY | ui.SELECTABLE, s.source.text[0..s.source.text.floor_char_boundary(std.num.min(s.source.text.len(), 100_000))])
     let id = v.scope_id().child("words")
     if v.is_hovered(id) || s.pressed is .Some(_) { v.pointer(.Text) }
     v.on_input { move e => s.reply(e, cell, now) }
@@ -228,15 +231,4 @@ priv fn SourceView.reply(s: SourceView, e: ui.InputEvent, cell: f32, now: u64) -
         .Key { key, .. } => s.key(key, e.mods)
         _ => .Pass
     }
-}
-priv fn SourceView.key(s: SourceView, key: ui.KeyIn, mods: ui.Mods) -> ui.Reply<SourceMsg> {
-    if key is .Char { ch } && mods.cmd { return if ch == 'c' { .Send(.Copy) } else if ch == 'a' { .Send(.All) } else { .Pass } }
-    if !s.scrolls || s.held.most() <= 0.0 || mods.opt || mods.ctrl { return .Pass }
-    let page = kit.scroll.page(s.held)
-    let by = match key {
-        .Up => if mods.cmd { 0.0 - s.held.all } else { 0.0 - SOURCE_LINE }, .Down => if mods.cmd { s.held.all } else { SOURCE_LINE }
-        .PageUp => 0.0 - page, .PageDown => page, .Space => if mods.shift { 0.0 - page } else { page }
-        .Home => 0.0 - s.held.all, .End => s.held.all, _ => return .Pass
-    }
-    .Send(.Roll(.Page(by)))
 }

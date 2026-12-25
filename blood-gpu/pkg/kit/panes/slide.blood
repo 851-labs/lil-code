@@ -26,7 +26,7 @@ pub fn Slide.go(mut s: Slide, to: Widths, now: u64) {
     s.start = if now > LEAD_NS { now - LEAD_NS } else { 0 }
     s.long = (std.f32.max(0.10, 0.245 * std.f32.min(1.0, far / 240.0)) * 1_000_000_000.0).to_u64()
 }
-/// Puts both at `to` at once, as under a hand or with Reduce Motion.
+/// Puts both at `to` at once, as under a hand.
 pub fn Slide.put(mut s: Slide, to: Widths) { s = Slide.at_rest(to) }
 pub fn Slide.busy(s: Slide, now: u64) -> bool { s.from != s.to && now < s.start + s.long }
 
@@ -36,18 +36,11 @@ pub fn Slide.at(s: Slide, now: u64) -> Widths {
     let e = 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t)
     Widths { left: s.from.left + (s.to.left - s.from.left) * e, right: s.from.right + (s.to.right - s.from.right) * e }
 }
-/// What to lay out with in this draw, on whole pixels. It asks for the next frame while it moves.
-pub fn Slide.widths<Msg>(s: Slide, mut v: ui.View<Msg>) -> Widths {
-    if s.busy(v.now_ns) { v.keep_moving() }
-    let w = s.at(v.now_ns)
+/// What to lay out with in this draw, on whole pixels. It asks for the next frame while it moves. With
+/// Reduce Motion the panes are in their new places at once.
+pub fn Slide.widths<Msg>(s: Slide, mut v: ui.View<Msg>, p: kit.Palette) -> Widths {
+    let calm = p.reduce_motion || !(v.springs.pref is .Full)
+    if s.busy(v.now_ns) && !calm { v.keep_moving() }
+    let w = if calm { s.to } else { s.at(v.now_ns) }
     Widths { left: (w.left * 2.0).round() / 2.0, right: (w.right * 2.0).round() / 2.0 }
-}
-
-/// The widths two open panes can have in a window `w` wide that leaves `middle` for the content. The
-/// inspector gives way first, then the sidebar. Neither gets smaller than `least`.
-pub fn Widths.fitted(a: Widths, w: f32, middle: f32, least: f32) -> Widths {
-    let room = std.f32.max(0.0, w - middle)
-    let right = if a.right <= 0.0 { 0.0 } else { std.f32.max(least, std.f32.min(a.right, room - a.left)) }
-    let left = if a.left <= 0.0 { 0.0 } else { std.f32.max(least, std.f32.min(a.left, room - right)) }
-    Widths { left, right }
 }

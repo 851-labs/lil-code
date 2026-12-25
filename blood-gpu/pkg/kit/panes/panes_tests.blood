@@ -126,8 +126,24 @@ test "both panes share one timeline, and turning around starts from what shows" 
     assert s.at(1_400_000_000) == Widths { left: 255.0, right: 0.0 }
 }
 
-test "the inspector gives way before the sidebar" {
-    let both = Widths { left: 300.0, right: 300.0 }
-    assert both.fitted(1400.0, 542.0, 210.0) == both
-    assert both.fitted(1100.0, 542.0, 210.0) == Widths { left: 300.0, right: 258.0 }
+fn press(mut d: Desk, key: ui.KeyIn, mods: ui.Mods) -> str { d.send(.Key { key, mods }); d.m.view.selected_text() }
+
+test "Shift and the arrow keys move one end of the selection" {
+    let d = Desk.of(Source.patch("+alpha beta\n-gamma\n end"))
+    d.click(20.0, 10.0)
+    d.click(20.0, 10.0)
+    let shift = ui.Mods { shift: true }
+    assert press(mut d, .Right, shift) == "alpha "
+    assert press(mut d, .Right, ui.Mods { shift: true, opt: true }) == "alpha beta"
+    assert press(mut d, .Left, shift) == "alpha bet"
+    assert press(mut d, .Down, shift) == "alpha beta\n-gamma"
+    assert press(mut d, .Down, ui.Mods { shift: true, cmd: true }) == "alpha beta\n-gamma\n end"
+    assert press(mut d, .Up, ui.Mods { shift: true, cmd: true }) == "+"
+}
+
+test "colors are blended as NSColor blends them" {
+    // From `NSColor.systemPink.blended(withFraction: 0.38, of: .labelColor)`.
+    let c = blended(ui.Color.from_rgb(0xFF2D55, 1.0), ui.Color.from_rgb(0x000000, 0.847), 0.38)
+    assert ui.linear_to_srgb_u8(c.r) == 174 && ui.linear_to_srgb_u8(c.g) == 27 && ui.linear_to_srgb_u8(c.b) == 55
+    assert (c.a - 0.942).abs() < 0.001
 }
