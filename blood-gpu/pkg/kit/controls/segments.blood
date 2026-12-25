@@ -3,7 +3,6 @@ namespace kit
 
 const EDGE: f32 = 2.0
 const BETWEEN: f32 = 5.0
-const SEGMENT_RADIUS: f32 = 6.0
 
 @derive(Copy) pub struct Segments {
     size: Size = .Large
@@ -19,7 +18,7 @@ const TAB_SYMBOL: f32 = 19.5
 
 /// Where the thumb goes for each title, and the control's width.
 fn segment_rects<Msg>(mut v: ui.View<Msg>, labels: [str], s: Segments, lead: f32 = 0.0) -> (Vec<ui.Rect>, f32) {
-    let font = ui.Font.sized(BODY, ui.FACE_REGULAR)
+    let font = Text.Body.font()
     let widths = [std.f32.ceil(v.measure_text(label, font) * 2.0) / 2.0 + s.size.pad() * 2.0 + lead for label in labels]
     let all = EDGE * 2.0 - BETWEEN
     for w in widths { all += w + BETWEEN }
@@ -60,7 +59,7 @@ pub fn segments_with<Msg>(mut v: ui.View<Msg>, key: str, label: str, labels: [st
     let (rects, w) = segment_rects(mut v, labels, s, lead)
     let h = s.size.height()
     // AppKit rounds only the large one all the way.
-    let round = if s.size.is_round() || s.on_glass { h / 2.0 } else { SEGMENT_RADIUS }
+    let round = if s.size.is_round() || s.on_glass { h / 2.0 } else { RADIUS_CONTROL }
     let u = s.use
     let id = v.scope_id().child(key)
     let f = feel(mut v, touch_id(id), u, p)
@@ -82,7 +81,7 @@ pub fn segments_with<Msg>(mut v: ui.View<Msg>, key: str, label: str, labels: [st
         let thumb = ui.Rect.new(left, EDGE, std.num.max<f32>(right - left, 8.0), h - EDGE * 2.0).inset(-grow)
         if lit < 1.0 { thumb_plates(mut v, thumb, round - EDGE + grow, s.on_glass, 1.0 - lit, p) }
         pinned_ring(mut v, f, rects[at_ix], round - EDGE, p)
-        let font = ui.Font.aligned(BODY, ui.FACE_REGULAR, .Center)
+        let font = Text.Body.centered()
         for i in 0..n {
             line(mut v, labels[i], rects[i].x + lead, rects[i].w - lead, font, p.words(u.enabled))
         }
@@ -148,7 +147,7 @@ fn segments_lens<Msg>(mut v: ui.View<Msg>, labels: [str], symbols: [Symbol], rec
 /// What the keyboard and VoiceOver step through. The pointer never gets here: `touch` lies over it.
 fn segment_choice<Msg>(mut v: ui.View<Msg>, label: str, row: ui.Id, i: u64, on: bool, stop: bool, r: ui.Rect, round: f32, u: Use, send: |u64| -> Msg) {
     let hold = v.style(ui.Style { pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 } })
-    let clear = v.style(ui.Style { bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()), font: ui.Font.sized(0.0, ui.FACE_REGULAR), pad: ui.Insets.zero() })
+    let clear = v.style(ui.Style { bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()), font: HIDDEN, pad: ui.Insets.zero() })
     v.col("segment-${i}", ui.Box { h: .Fill, style: hold }) { mut v =>
         let ring = v.style(ui.Style { radius: round, focus_for: v.scope_id().child("face").child("choose") })
         v.stack("face", ui.Box { w: .Fixed(r.w), h: .Fixed(r.h), style: ring }) { mut v =>

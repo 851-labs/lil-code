@@ -136,6 +136,8 @@ pub fn Palette.selected_text(p: Palette, focused: bool) -> ui.Color { if focused
 @derive(Copy, Eq, Show)
 pub enum Text {
     LargeTitle, Title, Title2, Title3
+    /// 14. The title of a card, a sheet or the toolbar, between the Mac's own steps.
+    Large
     /// 13 bold.
     Headline
     /// 13, and what controls use.
@@ -155,14 +157,14 @@ pub enum Text {
 
 pub fn Text.size(t: Text) -> f32 {
     match t {
-        .LargeTitle => 26.0, .Title => 22.0, .Title2 => 17.0, .Title3 => 15.0, .Headline | .Body | .Mono => 13.0
+        .LargeTitle => 26.0, .Title => 22.0, .Title2 => 17.0, .Title3 => 15.0, .Large => 14.0, .Headline | .Body | .Mono => 13.0
         .Callout | .MonoSmall => 12.0, .Subheadline => 11.0, .Caption | .CaptionStrong => 10.0
     }
 }
 /// The height of one line, which is what the engine lays it out with.
 pub fn Text.line(t: Text) -> f32 {
     match t {
-        .LargeTitle => 30.0, .Title => 26.0, .Title2 => 20.0, .Title3 => 18.0, .Headline | .Body | .Mono => 16.0
+        .LargeTitle => 30.0, .Title => 26.0, .Title2 => 20.0, .Title3 => 18.0, .Large => 17.0, .Headline | .Body | .Mono => 16.0
         .Callout | .MonoSmall => 15.0, .Subheadline => 13.0, .Caption | .CaptionStrong => 12.0
     }
 }
@@ -172,15 +174,18 @@ pub fn Text.face(t: Text) -> u8 {
 pub fn Text.font(t: Text) -> ui.Font { ui.Font.sized(t.size(), t.face()) }
 /// The same size in another weight: `kit.Text.Body.weight(ui.FACE_MEDIUM)`.
 pub fn Text.weight(t: Text, face: u8) -> ui.Font { ui.Font.sized(t.size(), face) }
+/// The style on the middle of its box, in the regular weight or another.
+pub fn Text.centered(t: Text, face: u8 = ui.FACE_REGULAR) -> ui.Font { ui.Font.aligned(t.size(), face, .Center) }
 
-/// Plain sizes. `CAPTION` is AppKit's small system font.
+/// What controls write in, for sizes of symbols and widths. Text itself takes `Text.Body.font()`.
 pub const BODY: f32 = 13.0
-pub const CAPTION: f32 = 11.0
-pub const TITLE: f32 = 17.0
+/// For a button that covers something drawn by hand: its words are read aloud and not seen.
+const HIDDEN: ui.Font = ui.Font { size_pt: 0.0, scale: 0.0, explicit_face: true }
 
 // Space
 
-/// Steps of 4, with 2 for things that belong together.
+/// Between things and around them: steps of 4, with 2 for what belongs together.
+/// A length copied from an AppKit control that is off these steps gets a constant of its own.
 pub const SPACE_XXS: f32 = 2.0
 pub const SPACE_XS: f32 = 4.0
 pub const SPACE_S: f32 = 8.0
@@ -189,13 +194,17 @@ pub const SPACE_L: f32 = 16.0
 pub const SPACE_XL: f32 = 24.0
 
 pub const TOOLBAR_HEIGHT: f32 = 52.0
-pub const SIDEBAR_WIDTH: f32 = 254.0
 pub const SIDEBAR_ROW: f32 = 27.0
 pub const MENU_ROW: f32 = 28.0
 pub const COLUMN_WIDTH: f32 = 736.0
 
 // Corners. All of them are continuous: set `squircle: true`.
 
+/// Small controls and marks inside a row.
+pub const RADIUS_SMALL: f32 = 4.0
+/// Text fields and tips.
+pub const RADIUS_FIELD: f32 = 5.0
+/// Segments and pop-up buttons.
 pub const RADIUS_CONTROL: f32 = 6.0
 pub const RADIUS_ROW: f32 = 8.0
 /// The panel around a group of rows.
@@ -203,6 +212,3 @@ pub const RADIUS_GROUP: f32 = 12.0
 pub const RADIUS_PANEL: f32 = 14.0
 pub const RADIUS_BUBBLE: f32 = 22.0
 pub const RADIUS_COMPOSER: f32 = 24.0
-
-/// The corner of something `inset` points inside a corner of `outer`, so the two curves run in parallel.
-pub fn inner_radius(outer: f32, inset: f32) -> f32 { if outer > inset { outer - inset } else { 0.0 } }

@@ -14,15 +14,14 @@ pub struct Popup {
 /// How wide `popup` comes out. AppKit makes room for the longest item of the menu: give that one as `value`.
 pub fn popup_width<Msg>(mut v: ui.View<Msg>, value: str, o: Popup) -> f32 {
     let lead = if !o.symbol.is_none() { o.symbol.width(BODY) + SYMBOL_GAP } else { 0.0 }
-    std.f32.ceil(half_up(v.measure_text(value, ui.Font.sized(BODY, ui.FACE_REGULAR))) + lead + o.size.pad() * 2.0 + match o.size { .Mini | .Small => 19.5, .Regular => 23.5, _ => 27.5 })
+    std.f32.ceil(half_up(v.measure_text(value, Text.Body.font())) + lead + o.size.pad() * 2.0 + match o.size { .Mini | .Small => 19.5, .Regular => 23.5, _ => 27.5 })
 }
 
-const POPUP_RADIUS: f32 = 6.0
 
 /// Shows `value` and chevrons. `msg` asks for its menu: answer with `Cmds.pop_up`, or with
 /// `Cmds.pull_down` for a pull-down. macOS draws the menu.
 pub fn popup<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, value: str, o: Popup, p: Palette, move msg: Msg) {
-    let font = ui.Font.sized(BODY, ui.FACE_REGULAR)
+    let font = Text.Body.font()
     let h = o.size.height()
     let pad = o.size.pad()
     let lead = if !o.symbol.is_none() { o.symbol.width(BODY) + SYMBOL_GAP } else { 0.0 }
@@ -30,7 +29,7 @@ pub fn popup<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, value: s
     let id = touch_id(v.scope_id().child(key))
     let u = o.use
     // AppKit rounds only the large one all the way.
-    let round = if o.size.is_round() { h / 2.0 } else { POPUP_RADIUS }
+    let round = if o.size.is_round() { h / 2.0 } else { RADIUS_CONTROL }
     let f = feel(mut v, id, u, p)
     v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { radius: round, focus_for: id }) }) { mut v =>
         // It stays down as long as its menu is open.
@@ -93,13 +92,13 @@ pub fn search<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, value: str, o: Sear
         pinned_ring(mut v, f, r, h, p)
         let lead: f32 = if o.size is .Large { 28.0 } else { 24.0 }
         if u.enabled {
-            let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), color: .Some(if value == "" { p.secondary } else { p.label }), caret_ink: .Some(p.accent), font: ui.Font.sized(BODY, ui.FACE_REGULAR), pad: ui.Insets { left: lead, top: (h - 16.0) / 2.0, right: 24.0, bottom: (h - 16.0) / 2.0 } })
+            let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), color: .Some(if value == "" { p.secondary } else { p.label }), caret_ink: .Some(p.accent), font: Text.Body.font(), pad: ui.Insets { left: lead, top: (h - 16.0) / 2.0, right: 24.0, bottom: (h - 16.0) / 2.0 } })
             v.field("field", o.prompt, value, ui.FieldSpec { w: .Fill, h: .Fill, style: st }, send)
             if o.name != "" { v.describe_name(o.name) }
             if value != "" && o.escape { v.on_key(.Escape, ui.Mods {}, send("")) }
         } else {
             v.stack("field", ui.Box { h: .Fill }) { mut v =>
-                line(mut v, if value == "" { o.prompt } else { value }, lead, w - lead - 8.0, ui.Font.sized(BODY, ui.FACE_REGULAR), p.ink(DIM))
+                line(mut v, if value == "" { o.prompt } else { value }, lead, w - lead - 8.0, Text.Body.font(), p.ink(DIM))
                 v.describe_role(.TextField)
                 v.describe_name(o.prompt)
                 v.describe(ui.DISABLED, value)

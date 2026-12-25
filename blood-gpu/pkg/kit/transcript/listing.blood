@@ -46,7 +46,7 @@ pub fn State.file(name: str, source: str, top: f32) -> State {
 }
 /// Plain words in the small code font, as an alert shows them.
 pub fn State.plain(value: str, top: f32, edge: f32) -> State {
-    let s = alone(Doc.lines(value, .None, ui.Font.sized(kit.CAPTION, ui.FACE_MONO), plain_ink), value, top)
+    let s = alone(Doc.lines(value, .None, kit.Text.Subheadline.weight(ui.FACE_MONO), plain_ink), value, top)
     s.page.gutter = edge
     s.page.small = true
     move s

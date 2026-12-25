@@ -131,7 +131,6 @@ test "A Core Animation spring keeps its frequency and damping" {
     let (down, up) = (kit.ca_spring(540.0, 34.0), kit.ca_spring(540.0, 24.0))
     assert near(down.duration.to_f64(), kit.LIFT.enter.duration.to_f64(), 0.0005) && near(down.bounce.to_f64(), kit.LIFT.enter.bounce.to_f64(), 0.0005)
     assert near(up.bounce.to_f64(), kit.LIFT.exit.bounce.to_f64(), 0.0005)
-    assert kit.inner_radius(24.0, 6.0) == 18.0 && kit.inner_radius(4.0, 6.0) == 0.0
 }
 /// Pixels of AppKit's own labels, read from captures on macOS 27: the material, then label to quaternary.
 test "Labels on materials land on AppKit's pixels" {

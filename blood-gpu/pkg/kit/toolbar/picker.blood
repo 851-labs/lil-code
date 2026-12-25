@@ -1,11 +1,11 @@
 /// One choice of several in a toolbar: a glass capsule that opens a native menu.
 namespace kit
 
-const PICKER_PAD: f32 = 12.0
+const PICKER_PAD: f32 = SPACE_M
 
 /// How wide `toolbar_picker` comes out with `value`. Give the longest choice for a steady width.
 pub fn toolbar_picker_width<Msg>(mut v: ui.View<Msg>, value: str) -> f32 {
-    half_up(v.measure_text(value, ui.Font.sized(BODY, ui.FACE_REGULAR))) + PICKER_PAD + 25.5
+    half_up(v.measure_text(value, Text.Body.font())) + PICKER_PAD + 25.5
 }
 
 /// Shows `value`. Answer `msg` with `Cmds.pop_up` and a menu whose chosen item is `checked`.
@@ -21,7 +21,7 @@ pub fn toolbar_picker<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str,
             let ink = p.glass_ink(use.enabled)
             glass_shine(mut v, ui.Rect.new(0.0, 0.0, wide, h), true, Feel { press: f.press || open, ..f }, p)
             pinned_ring(mut v, f, ui.Rect.new(0.0, 0.0, wide, h), h, p)
-            line(mut v, value, PICKER_PAD, wide - PICKER_PAD - 24.0, ui.Font.sized(BODY, ui.FACE_REGULAR), ink)
+            line(mut v, value, PICKER_PAD, wide - PICKER_PAD - 24.0, Text.Body.font(), ink)
             let asks = msg.clone()
             touch(mut v, label, use, move msg)
             v.describe_role(.PopUp)

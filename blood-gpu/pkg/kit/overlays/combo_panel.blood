@@ -133,8 +133,8 @@ fn ComboState.reveal<Msg>(s: ComboState, options: Vec<ComboOption>, found: [u64]
 
 /// The size for all of its options, so that a search never moves the field.
 pub fn combo_size<Msg>(mut v: ui.View<Msg>, options: Vec<ComboOption>, o: ComboPanel) -> ui.Size {
-    let normal = ui.Font.sized(BODY, ui.FACE_REGULAR)
-    let small = ui.Font.sized(CAPTION, ui.FACE_REGULAR)
+    let normal = Text.Body.font()
+    let small = Text.Subheadline.font()
     let margins = 2.0 * (MENU_INSET + 10.0)
     let w = std.num.max<f32>(194.0, std.f32.ceil(v.measure_text(o.prompt, normal)) + 58.0)
     let rows = options.len()
@@ -193,8 +193,8 @@ fn combo_contents<Msg: std.Clone>(mut v: ui.View<Msg>, s: ComboState, menu: Comb
             v.describe_help(menu.name_of(s.page), menu.help_of(s.page))
         }
     } else {
-        let hold = v.style(ui.Style { pad: ui.Insets { left: 12.0, top: std.num.max<f32>((h - MENU_HEADER) / 2.0 - 10.0, 0.0), right: 12.0, bottom: 0.0 } })
-        v.col("none", ui.Box { h: .Fill, style: hold }) { mut v => v.text_box("text", "No results", .Fill, .Fixed(18.0), v.style(ui.Style { font: ui.Font.aligned(BODY, ui.FACE_REGULAR, .Center), color: .Some(p.on_glass().secondary) })) }
+        let hold = v.style(ui.Style { pad: ui.Insets { left: SPACE_M, top: std.num.max<f32>((h - MENU_HEADER) / 2.0 - 10.0, 0.0), right: SPACE_M, bottom: 0.0 } })
+        v.col("none", ui.Box { h: .Fill, style: hold }) { mut v => v.text_box("text", "No results", .Fill, .Fixed(18.0), v.style(ui.Style { font: Text.Body.centered(), color: .Some(p.on_glass().secondary) })) }
     }
     v.end(move under)
     let head = v.open_stack("head", ui.Box { style: v.style(ui.Style { swap_children: true }), w: .Fixed(w), h: .Fixed(MENU_HEADER) })

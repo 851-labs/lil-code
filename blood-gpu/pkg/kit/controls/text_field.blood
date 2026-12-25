@@ -9,24 +9,23 @@ pub struct Field {
     use: Use = Use {}
 }
 
-const FIELD_RADIUS: f32 = 5.0
 /// AppKit keeps the text at the top of a taller field.
-const FIELD_TEXT: ui.Insets = ui.Insets { left: 6.0, top: 4.0, right: 6.0, bottom: 0.0 }
+const FIELD_TEXT: ui.Insets = ui.Insets { left: 6.0, top: SPACE_XS, right: 6.0, bottom: 0.0 }
 
 fn field_face<Msg>(mut v: ui.View<Msg>, f: Feel, w: f32, h: f32, p: Palette) {
     let r = ui.Rect.new(0.0, 0.0, w, h)
-    plate(mut v, r.inset(-1.0), FIELD_RADIUS + 1.0, p.ink(if p.dark { 0.05 } else { 0.078 }))
-    plate(mut v, r, FIELD_RADIUS, ui.Color.from_rgb(if p.dark { 0x171717 } else { 0xFFFFFF }, 1.0))
-    if p.contrast { stroke(mut v, r, FIELD_RADIUS, 1.0, p.outline) }
-    pinned_ring(mut v, f, r, FIELD_RADIUS, p)
+    plate(mut v, r.inset(-1.0), RADIUS_FIELD + 1.0, p.ink(if p.dark { 0.05 } else { 0.078 }))
+    plate(mut v, r, RADIUS_FIELD, ui.Color.from_rgb(if p.dark { 0x171717 } else { 0xFFFFFF }, 1.0))
+    if p.contrast { stroke(mut v, r, RADIUS_FIELD, 1.0, p.outline) }
+    pinned_ring(mut v, f, r, RADIUS_FIELD, p)
 }
 
 /// `label` is what VoiceOver calls it. The engine edits the text and `send` gets all of it.
 pub fn text_field<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: str, o: Field, p: Palette, send: |move str| -> Msg) {
     let id = field_id(v.scope_id().child(key))
     let f = feel(mut v, id, o.use, p)
-    let font = ui.Font.sized(BODY, ui.FACE_REGULAR)
-    v.stack(key, ui.Box { w: .Fixed(o.w), h: .Fixed(o.h), style: v.style(ui.Style { radius: FIELD_RADIUS, focus_for: id }) }) { mut v =>
+    let font = Text.Body.font()
+    v.stack(key, ui.Box { w: .Fixed(o.w), h: .Fixed(o.h), style: v.style(ui.Style { radius: RADIUS_FIELD, focus_for: id }) }) { mut v =>
         field_face(mut v, f, o.w, o.h, p)
         let ink = if !o.use.enabled { p.ink(DIM) } else if value == "" { p.secondary } else { p.label }
         let words = if value == "" { o.prompt } else { value }

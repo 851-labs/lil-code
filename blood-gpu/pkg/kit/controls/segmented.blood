@@ -49,7 +49,7 @@ fn Segment.lead(g: Segment) -> f32 { if g.symbol.is_none() { 0.0 } else { g.symb
 
 /// How much of a segment its symbol and title take.
 fn segment_ink<Msg>(mut v: ui.View<Msg>, g: Segment) -> f32 {
-    g.lead() + if g.title != "" { half_up(v.measure_text(g.title, ui.Font.sized(BODY, ui.FACE_REGULAR))) } else { 0.0 }
+    g.lead() + if g.title != "" { half_up(v.measure_text(g.title, Text.Body.font())) } else { 0.0 }
 }
 
 /// The width of each segment. In a fixed width, one that needs more than its share gets it from the others.
@@ -151,7 +151,7 @@ pub fn segmented<Msg>(mut v: ui.View<Msg>, key: str, label: str, items: [Segment
 
 fn Segmented.round(s: Segmented) -> f32 {
     if s.corners is .Capsule || s.corners is .Automatic && s.size.is_round() { return s.size.height() / 2.0 }
-    match s.size { .Mini => 4.0, .Small => 5.0, _ => SEGMENT_RADIUS }
+    match s.size { .Mini => RADIUS_SMALL, .Small => RADIUS_FIELD, _ => RADIUS_CONTROL }
 }
 
 /// Neighbors that are both chosen share one plate with a line between them.
@@ -172,7 +172,7 @@ fn segment_color(lit: bool, live: bool, p: Palette) -> ui.Color { if lit { white
 
 fn segment_title<Msg>(mut v: ui.View<Msg>, g: Segment, r: ui.Rect, ink: ui.Color) {
     if g.title == "" { return }
-    line(mut v, g.title, r.x + (r.w - segment_ink(mut v, g)) / 2.0 + g.lead(), r.w, ui.Font.sized(BODY, ui.FACE_REGULAR), ink)
+    line(mut v, g.title, r.x + (r.w - segment_ink(mut v, g)) / 2.0 + g.lead(), r.w, Text.Body.font(), ink)
 }
 
 /// Symbols are nodes, so they come after everything that is painted on the control itself.

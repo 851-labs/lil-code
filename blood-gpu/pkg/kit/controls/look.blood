@@ -19,7 +19,8 @@ namespace kit
 pub fn Size.height(s: Size) -> f32 { match s { .Mini => 16.0, .Small => 20.0, .Regular => 24.0, .Large => 28.0, .ExtraLarge => 36.0 } }
 fn Size.pad(s: Size) -> f32 { match s { .Mini => 8.0, .Small => 10.0, .Regular => 12.0, .Large => 14.0, .ExtraLarge => 18.0 } }
 /// The type of a push button. Pop-up buttons and segments are 13 points in every size.
-fn Size.type_size(s: Size) -> f32 { match s { .Mini => 9.0, .Small => CAPTION, _ => BODY } }
+fn Size.type_size(s: Size) -> f32 { match s { .Mini => 9.0, .Small => Text.Subheadline.size(), _ => BODY } }
+fn Size.font(s: Size) -> ui.Font { ui.Font.sized(s.type_size(), ui.FACE_REGULAR) }
 /// AppKit rounds the larger ones all the way.
 fn Size.is_round(s: Size) -> bool { s is .Large | .ExtraLarge }
 /// AppKit rounds the width of a title up to half a point.
@@ -87,7 +88,7 @@ fn line<Msg>(mut v: ui.View<Msg>, text: str, x: f32, w: f32, font: ui.Font, colo
 
 /// The part of a control that owns its name, its clicks and its focus. It draws nothing.
 fn touch<Msg>(mut v: ui.View<Msg>, label: str, u: Use, move msg: Msg) {
-    let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()), font: ui.Font.sized(0.0, ui.FACE_REGULAR), pad: ui.Insets.zero() })
+    let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()), font: HIDDEN, pad: ui.Insets.zero() })
     v.button_box("touch", label, .Fill, .Fill, st, move msg)
     // As on the Mac, a click on a control leaves the caret in the text field it was in.
     v.keep_focus()

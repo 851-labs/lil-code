@@ -48,7 +48,7 @@ pub fn spinner<Msg>(mut v: ui.View<Msg>, key: str, label: str, side: f32, p: Pal
 /// A count in a capsule. It widens with its digits.
 pub fn badge<Msg>(mut v: ui.View<Msg>, key: str, text: str, tone: Tone, u: Use, p: Palette) {
     let live = feel(mut v, ui.Id.none(), u, p).front && u.enabled
-    let font = ui.Font.aligned(CAPTION, ui.FACE_MEDIUM, .Center)
+    let font = Text.Subheadline.centered(ui.FACE_MEDIUM)
     let want = std.num.max<f32>(16.0, std.f32.ceil(v.measure_text(text, font)) + 10.0)
     let loud = !(tone is .Quiet) && live
     v.stack(key, ui.Box { w: .Fixed(want), h: .Fixed(16.0) }) { mut v =>
@@ -62,7 +62,7 @@ pub fn badge<Msg>(mut v: ui.View<Msg>, key: str, text: str, tone: Tone, u: Use, 
 pub fn disclosure<Msg>(mut v: ui.View<Msg>, key: str, label: str, open: bool, u: Use, p: Palette, move msg: Msg) {
     let id = touch_id(v.scope_id().child(key))
     let f = feel(mut v, id, u, p)
-    v.stack(key, ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), style: v.style(ui.Style { radius: 4.0, focus_for: id }) }) { mut v =>
+    v.stack(key, ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), style: v.style(ui.Style { radius: RADIUS_SMALL, focus_for: id }) }) { mut v =>
         let turn = v.spring("turn", flag(open), THROW)
         pinned_ring(mut v, f, ui.Rect.new(0.0, 0.0, 16.0, 16.0), 4.0, p)
         touch(mut v, label, u, move msg)
@@ -94,6 +94,6 @@ pub fn status_line<Msg>(mut v: ui.View<Msg>, key: str, symbol: Symbol, words: st
     v.row(key, ui.Box { w: .Hug, h: .Fixed(18.0), gap: 6.0, align: .Center }) { mut v =>
         v.system_symbol("image", symbol.name(), 18.0, BODY, 0u8, .Color { color: ink })
         v.decorative()
-        v.text_box("words", words, .Hug, .Fixed(16.0), v.style(ui.Style { font: ui.Font.sized(BODY, ui.FACE_REGULAR), color: .Some(p.secondary) }))
+        v.text_box("words", words, .Hug, .Fixed(16.0), v.style(ui.Style { font: Text.Body.font(), color: .Some(p.secondary) }))
     }
 }

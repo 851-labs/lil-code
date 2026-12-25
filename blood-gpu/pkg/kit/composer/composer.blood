@@ -3,7 +3,6 @@
 /// its open menu and its tips, at the end of the window's root.
 namespace kit.composer
 
-pub const RADIUS: f32 = 24.0
 /// The panel at rest, and the most it grows to.
 pub const REST: f32 = 104.0
 pub const MOST: f32 = 212.0
@@ -192,7 +191,7 @@ pub fn primary(mut v: ui.View<Msg>, x: f32, y: f32, does: Primary, on: bool, p: 
 
 priv fn area_look(setup: Setup, p: kit.Palette) -> ui.AreaLook {
     ui.AreaLook {
-        font: ui.Font.sized(13.0, ui.FACE_REGULAR), line_h: LINE, color: if setup.ghost { ui.Color.clear() } else { p.ink(1.0) }, caret: if setup.ghost { ui.Color.clear() } else { p.accent }, bar: p.ink(0.4)
+        font: kit.Text.Body.font(), line_h: LINE, color: if setup.ghost { ui.Color.clear() } else { p.ink(1.0) }, caret: if setup.ghost { ui.Color.clear() } else { p.accent }, bar: p.ink(0.4)
         selection: p.text_selection, behind: p.text_selection_quiet, front: p.key
         label: "Message", hint: setup.prompt.clone()
     }
@@ -222,7 +221,7 @@ pub fn draw(s: State, setup: Setup, p: kit.Palette, key: str, pane: u32, w: f32,
     let model_title: str = match setup.model { .Some(m) => if tight && m.short != "" { m.short.clone() } else { m.title.clone() }, .None => "" }
     let model_symbol: kit.Symbol = match setup.model { .Some(m) => m.symbol.clone(), .None => .None }
     let waiting = setup.connecting != ""
-    let label = ui.Font { size_pt: 12.0, face: ui.FACE_MEDIUM }
+    let label = kit.Text.Callout.weight(ui.FACE_MEDIUM)
     let harness_w = if waiting { std.f32.ceil(v.measure_text("Connecting to ${setup.connecting}…", label)) + 22.0 } else { face_w(mut v, setup.harness.title, setup.harness.symbol) }
     let access_w = if setup.access is .Some(_) { face_w(mut v, access_title, access.symbol) } else { 24.0 + std.f32.ceil(v.measure_text(access_title, label)) }
     let model_w = if setup.model is .Some(_) { face_w(mut v, model_title, model_symbol) } else { 0.0 }
@@ -248,15 +247,15 @@ pub fn draw(s: State, setup: Setup, p: kit.Palette, key: str, pane: u32, w: f32,
         }
     }
     let harness_icon = setup.harness.symbol.tight()
-    let harness_title = kit.shorten(mut v, harness_name, FACE, r.harness_w - FACE_PAD * 2.0 - harness_icon - (if harness_icon > 0.0 { FACE_GAP } else { 0.0 }) + 1.0, .Middle)
+    let harness_title = kit.shorten(mut v, harness_name, kit.Text.Body.font(), r.harness_w - FACE_PAD * 2.0 - harness_icon - (if harness_icon > 0.0 { FACE_GAP } else { 0.0 }) + 1.0, .Middle)
     let hint = ui.clamp01(v.spring("${key} hint", if s.editor.shown().len == 0u64 { 1.0 } else { 0.0 }, ui.motion.SETTLE))
 
     // The tips and the menus go over everything: `draw_over` draws them.
-    v.glass_panel(key, pane, ui.Box { w: .Fixed(w), h: .Fixed(h) }, RADIUS) { mut v =>
+    v.glass_panel(key, pane, ui.Box { w: .Fixed(w), h: .Fixed(h) }, kit.RADIUS_COMPOSER) { mut v =>
         let g = v.open_stack("edit", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 } })
         // The hint goes at once, as text takes its place, and fades back in.
         if s.editor.shown().len == 0u64 {
-            let _ = v.paint_text(setup.prompt, ui.PaintText { at: ui.Rect.new(TEXT_X, TEXT_Y, w - 32.0, LINE), color: p.ink(if p.dark { 0.55 } else { 0.5 }).scale_alpha(hint), font: ui.Font.sized(13.0, ui.FACE_REGULAR) })
+            let _ = v.paint_text(setup.prompt, ui.PaintText { at: ui.Rect.new(TEXT_X, TEXT_Y, w - 32.0, LINE), color: p.ink(if p.dark { 0.55 } else { 0.5 }).scale_alpha(hint), font: kit.Text.Body.font() })
         }
         let y = h - 26.0
         if setup.attach {
@@ -292,7 +291,7 @@ pub fn draw(s: State, setup: Setup, p: kit.Palette, key: str, pane: u32, w: f32,
         primary(mut v, r.send, y - 15.0, setup.primary, ready(s, setup), p, s.tips)
         if setup.notice is .Some(n) {
             let st = ui.Style { corners: .Capsule, fade_enter: true, fade_exit: true, hover_bg: if n.action { .Some(ui.Color.mix_srgb(t.plate, t.down, 0.45)) } else { .None }, pressed_bg: if n.action { .Some(t.down) } else { .None }, bg: .Some(if n.action { t.plate } else { ui.Color.clear() }) }
-            let words = v.style(ui.Style { font: FACE, color: .Some(if n.action { t.full } else { t.off }), hover_color: .Some(if n.action { t.full } else { t.off }), inherit_hover: true })
+            let words = v.style(ui.Style { font: kit.Text.Body.font(), color: .Some(if n.action { t.full } else { t.off }), hover_color: .Some(if n.action { t.full } else { t.off }), inherit_hover: true })
             let nw = std.num.min<f32>(face_w(mut v, n.title, .ExclamationmarkCircle), w - 24.0)
             kit.place_styled(mut v, "notice", ui.Rect.new(12.0, h - 70.0, nw, 24.0), st) { mut v =>
                 if n.action { v.on_click(.Notice) }

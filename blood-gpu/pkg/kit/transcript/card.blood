@@ -56,13 +56,13 @@ fn draw_card(mut v: ui.View<Msg>, g: Ground, r: RowArt, c: Card) {
     let wide = w - CARD_PAD * 2.0
     v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 9.0, pad }) { mut v =>
         v.stack("head", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: CARD_ICON } }) { mut v =>
-            let bold = ui.Font.sized(kit.BODY, ui.FACE_BOLD)
+            let bold = kit.Text.Body.weight(ui.FACE_BOLD)
             card_line(mut v, g, "title", c.title, w - 60.0, LineLook { font: bold, ink })
         }
         v.col("about", ui.Box { w: .Fill, h: .Hug, gap: 2.5 }) { mut v =>
             card_line(mut v, g, "detail", c.detail, wide, LineLook { font: plain_font(), ink })
             if !c.folder.is_empty() {
-                let font = ui.Font.sized(kit.CAPTION, ui.FACE_MONO)
+                let font = kit.Text.Subheadline.weight(ui.FACE_MONO)
                 card_line(mut v, g, "folder", c.folder, wide, LineLook { font, ink: g.p.secondary, cut: .Middle })
             }
         }

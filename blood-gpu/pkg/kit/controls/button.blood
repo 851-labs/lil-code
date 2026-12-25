@@ -37,7 +37,7 @@ fn button_ink(role: Role, f: Feel, enabled: bool, p: Palette) -> ui.Color {
 /// How wide `button` comes out.
 pub fn button_width<Msg>(mut v: ui.View<Msg>, label: str, b: Button) -> f32 {
     if b.w > 0.0 { return b.w }
-    let text = v.measure_text(label, ui.Font.sized(b.size.type_size(), ui.FACE_REGULAR))
+    let text = v.measure_text(label, b.size.font())
     std.num.max<f32>(b.min_w, half_up(text) + (b.size.pad() * 2.0 + b.beside()))
 }
 /// The room for the symbol beside a title.
@@ -57,7 +57,7 @@ pub fn button<Msg>(mut v: ui.View<Msg>, key: str, label: str, b: Button, p: Pale
         let beside = b.beside()
         let lead = if b.symbol_after { 0.0 - beside } else { beside }
         let pad = b.size.pad()
-        let font = ui.Font.sized(b.size.type_size(), ui.FACE_REGULAR)
+        let font = b.size.font()
         let text = v.measure_text(label, font)
         // AppKit puts a centered title on the nearest pixel.
         line(mut v, label, std.f32.round(w - text + lead) / 2.0, text + 4.0, font, ink)
@@ -113,7 +113,7 @@ pub fn icon_button<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, sy
 
 /// Text that acts. A line grows under it while the pointer is there.
 pub fn link<Msg>(mut v: ui.View<Msg>, key: str, label: str, u: Use, p: Palette, move msg: Msg) {
-    let font = ui.Font.sized(BODY, ui.FACE_REGULAR)
+    let font = Text.Body.font()
     let w = std.f32.ceil(v.measure_text(label, font))
     let id = touch_id(v.scope_id().child(key))
     let f = feel(mut v, id, u, p)

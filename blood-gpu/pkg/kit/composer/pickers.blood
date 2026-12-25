@@ -3,11 +3,10 @@ namespace kit.composer
 
 const FACE_PAD: f32 = 13.0
 const FACE_GAP: f32 = 3.5
-const FACE: ui.Font = ui.Font { size_pt: 13.0, face: ui.FACE_REGULAR }
 
 fn face_w<Msg>(mut v: ui.View<Msg>, title: str, symbol: kit.Symbol) -> f32 {
     let icon = symbol.tight()
-    std.f32.ceil(FACE_PAD * 2.0 - 0.5 + v.measure_text(title, FACE) + icon + (if icon > 0.0 { FACE_GAP } else { 0.0 }))
+    std.f32.ceil(FACE_PAD * 2.0 - 0.5 + v.measure_text(title, kit.Text.Body.font()) + icon + (if icon > 0.0 { FACE_GAP } else { 0.0 }))
 }
 
 /// So many panes of glass `draw_over` numbers, from the one it is given.
@@ -76,7 +75,7 @@ fn face(mut v: ui.View<Msg>, s: State, which: Picker, pick: Pick, title: str, x:
     let bright = if on { t.full } else { t.off }
     let hold = v.open_col(which.key(), ui.Box { h: .Fill, pad: ui.Insets { left: x, top: std.num.max<f32>(y, 0.0), right: 0.0, bottom: 0.0 } })
     let st = v.style(ui.Style { corners: .Capsule, clip_children: true, bg: .Some(ui.Color.clear()), hover_bg: if on { .Some(t.plate) } else { .None }, pressed_bg: if on { .Some(t.down) } else { .None }, animate: false })
-    let text = v.style(ui.Style { font: FACE, color: .Some(if on { t.rest } else { t.off }), hover_color: .Some(bright), pressed_color: .Some(bright), inherit_hover: true })
+    let text = v.style(ui.Style { font: kit.Text.Body.font(), color: .Some(if on { t.rest } else { t.off }), hover_color: .Some(bright), pressed_color: .Some(bright), inherit_hover: true })
     v.stack("at", ui.Box { w: .Fixed(w), h: .Fixed(26.0), style: st }) { mut v =>
         let me = v.scope_id()
         kit.combo_opens(mut v, s.box(which), which.name(), if pick.value == "" { pick.title } else { pick.value }, if pick.spoken == "" { pick.help } else { pick.spoken }, on) { move m => .Menu(which, move m) }

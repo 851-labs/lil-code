@@ -44,7 +44,7 @@ pub fn glass_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, b: GlassButt
             let r = ui.Rect.new(0.0, 0.0, b.w, b.h)
             glass_shine(mut v, r, true, f, p)
             pinned_ring(mut v, f, r, r.h, p)
-            let font = ui.Font.sized(BODY, ui.FACE_REGULAR)
+            let font = Text.Body.font()
             let text = v.measure_text(label, font)
             // AppKit puts a centered title on the nearest pixel.
             line(mut v, label, std.f32.round(b.w - text) / 2.0, text + 4.0, font, p.glass_ink(b.use.enabled))

@@ -152,7 +152,7 @@ pub fn command_palette<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, s: Command
     let field = field_id(v.scope_id().child("head"))
     let under = v.open_col("list place", ui.Box { h: .Fill, style: v.style(ui.Style { swap_children: true }), pad: ui.Insets { left: 0.0, top: MENU_HEADER, right: 0.0, bottom: 0.0 } })
     if found.len() > 0 { palette_list(mut v, s, actions, found, o.label, r.w, list_h, list, p, send) } else {
-        v.col("none", ui.Box { h: .Fill, pad: ui.Insets { left: MENU_INSET, top: std.num.max<f32>(list_h / 2.0 - 11.0, 0.0), right: MENU_INSET, bottom: 0.0 } }) { mut v => v.text_box("text", o.empty, .Fill, .Fixed(16.0), v.style(ui.Style { font: ui.Font.aligned(BODY, ui.FACE_REGULAR, .Center), color: .Some(p.on_glass().secondary) })) }
+        v.col("none", ui.Box { h: .Fill, pad: ui.Insets { left: MENU_INSET, top: std.num.max<f32>(list_h / 2.0 - 11.0, 0.0), right: MENU_INSET, bottom: 0.0 } }) { mut v => v.text_box("text", o.empty, .Fill, .Fixed(16.0), v.style(ui.Style { font: Text.Body.centered(), color: .Some(p.on_glass().secondary) })) }
     }
     v.end(move under)
     let head = v.open_stack("head", ui.Box { w: .Fixed(r.w), h: .Fixed(MENU_HEADER) })

@@ -92,7 +92,7 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
             }
         }
         pixelbook.label(
-            mut v, "name $i", name, x, 37.5, w, ui.Font.aligned(kit.CAPTION, ui.FACE_REGULAR, .Center), p.secondary
+            mut v, "name $i", name, x, 37.5, w, kit.Text.Subheadline.centered(), p.secondary
         )
     }
 }

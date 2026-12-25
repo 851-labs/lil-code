@@ -73,7 +73,7 @@ fn mark_ink(f: Feel, u: Use, p: Palette) -> ui.Color {
 
 /// A square that draws its check on, stroke by stroke, with its title beside it.
 pub fn checkbox<Msg>(mut v: ui.View<Msg>, key: str, label: str, state: Check, u: Use, p: Palette, move msg: Msg) {
-    let font = ui.Font.sized(BODY, ui.FACE_REGULAR)
+    let font = Text.Body.font()
     let w = if label == "" { BOX } else { LABEL_AT + std.f32.ceil(v.measure_text(label, font)) }
     let id = touch_id(v.scope_id().child(key))
     let f = feel(mut v, id, u, p)
@@ -115,7 +115,7 @@ pub fn radio<Msg>(mut v: ui.View<Msg>, key: str, label: str, on: bool, u: Use, p
 
 /// `group` is the control that has the keyboard for this one, and whether its ring goes here.
 fn radio_in<Msg>(mut v: ui.View<Msg>, key: str, label: str, on: bool, u: Use, group: Option<(ui.Id, bool)>, p: Palette, move msg: Msg) {
-    let font = ui.Font.sized(BODY, ui.FACE_REGULAR)
+    let font = Text.Body.font()
     let w = radio_width(mut v, label)
     let id = touch_id(v.scope_id().child(key))
     let f = feel(mut v, id, u, p)
@@ -140,7 +140,7 @@ fn radio_in<Msg>(mut v: ui.View<Msg>, key: str, label: str, on: bool, u: Use, gr
 }
 
 fn radio_width<Msg>(mut v: ui.View<Msg>, label: str) -> f32 {
-    LABEL_AT + std.f32.ceil(v.measure_text(label, ui.Font.sized(BODY, ui.FACE_REGULAR)))
+    LABEL_AT + std.f32.ceil(v.measure_text(label, Text.Body.font()))
 }
 
 const RADIO_GAP: f32 = 6.0

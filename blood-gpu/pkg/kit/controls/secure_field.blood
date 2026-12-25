@@ -111,7 +111,7 @@ pub fn secure_field(mut v: ui.View<SecretMsg>, key: str, label: str, s: Secret, 
     let room = o.w - FIELD_TEXT.left - FIELD_TEXT.right
     // The caret stays in sight.
     let slide = std.num.max<f32>(s.head.to_f32() * DOT_STEP + 1.0 - room, 0.0)
-    v.stack(key, ui.Box { w: .Fixed(o.w), h: .Fixed(o.h), style: v.style(ui.Style { radius: FIELD_RADIUS, focus_for: id }) }) { mut v =>
+    v.stack(key, ui.Box { w: .Fixed(o.w), h: .Fixed(o.h), style: v.style(ui.Style { radius: RADIUS_FIELD, focus_for: id }) }) { mut v =>
         field_face(mut v, f, o.w, o.h, p)
         if n == 0 { line_at(mut v, o.prompt, FIELD_TEXT.left, FIELD_TEXT.top, room, if o.use.enabled { p.secondary } else { p.ink(DIM) }) }
         let hold = v.style(ui.Style { pad: ui.Insets { bottom: 0.0, top: 0.0, ..FIELD_TEXT } })
@@ -169,5 +169,5 @@ fn secret_dots(mut v: ui.View<SecretMsg>, s: Secret, n: u64, slide: f32, enabled
 
 /// Paints one line of body text at a place on the open group.
 fn line_at<Msg>(mut v: ui.View<Msg>, text: str, x: f32, y: f32, w: f32, ink: ui.Color) {
-    let _ = v.paint_text(text, ui.PaintText { at: ui.Rect.new(x, y, w, 16.0), color: ink, font: ui.Font.sized(BODY, ui.FACE_REGULAR) })
+    let _ = v.paint_text(text, ui.PaintText { at: ui.Rect.new(x, y, w, 16.0), color: ink, font: Text.Body.font() })
 }
