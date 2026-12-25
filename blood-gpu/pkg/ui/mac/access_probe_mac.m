@@ -64,6 +64,10 @@ static void print_element(UiA11yElement *el) {
     if ([el isAccessibilitySelectorAllowed:@selector(isAccessibilityExpanded)]) say(line, @"open", @(el.isAccessibilityExpanded));
     if ([el isAccessibilitySelectorAllowed:@selector(accessibilityIndex)]) say(line, @"index", @(el.accessibilityIndex));
     if ([el isAccessibilitySelectorAllowed:@selector(accessibilityRowCount)]) say(line, @"rows", @(el.accessibilityRowCount));
+    if ([el isAccessibilitySelectorAllowed:@selector(isAccessibilityModal)]) say(line, @"modal", @(el.isAccessibilityModal));
+    if ([el isAccessibilitySelectorAllowed:@selector(accessibilityNumberOfCharacters)]) [line appendString:@" text"];
+    if ([el isAccessibilitySelectorAllowed:@selector(accessibilityPerformPress)]) [line appendString:@" press"];
+    if ([el isAccessibilitySelectorAllowed:@selector(accessibilityPerformIncrement)]) [line appendString:@" step"];
     puts(line.UTF8String);
 }
 
@@ -84,6 +88,11 @@ int main(void) {
             node(12, 0, UI_A11Y_ROLE_SEARCH_FIELD, "Search", "", 0),
             node(13, 0, UI_A11Y_ROLE_SECRET_FIELD, "API key\nEnter your key", "•••", 0),
             node(14, 0, UI_A11Y_ROLE_TEXT_FIELD, "Name", "Name", 0),
+            node(15, 0, UI_A11Y_ROLE_LABEL, "Plain words", "", 0),
+            node(16, 0, UI_A11Y_ROLE_SLIDER, "Volume", "60", 0),
+            node(17, 0, UI_A11Y_ROLE_SPLITTER, "Resize sidebar", "254", 0),
+            node(18, 0, UI_A11Y_ROLE_DIALOG, "Preview", "", 0),
+            node(19, 0, UI_A11Y_ROLE_LINK, "Notes", "", 0),
         };
         const uint64_t count = sizeof(nodes) / sizeof(nodes[0]);
         NSView *view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 100, 100)];

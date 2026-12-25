@@ -150,9 +150,9 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
     return self;
 }
 
-// A box that only lays things out says nothing. Its children count as its parent's.
+// A box that only lays things out says nothing, nor does text without words. Its children count as its parent's.
 - (BOOL)isPlainGroup {
-    return self.roleRaw == UI_A11Y_ROLE_GROUP && self.labelText.length == 0 && self.valueText.length == 0
+    return (self.roleRaw == UI_A11Y_ROLE_GROUP || self.roleRaw == UI_A11Y_ROLE_LABEL) && self.labelText.length == 0 && self.valueText.length == 0
         && (self.flagsRaw & (UI_A11Y_FLAG_HAS_MENU | UI_A11Y_FLAG_MENU_BUTTON)) == 0u && !self.isAccessibilityFocused;
 }
 
@@ -272,8 +272,8 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
         if (self.roleRaw == UI_A11Y_ROLE_BUTTON && [self.valueText isEqualToString:self.labelText]) {
             return (self.flagsRaw & UI_A11Y_FLAG_CHECKED) != 0u ? @1 : nil;
         }
-        // A range is a number to VoiceOver, from 0 to 100.
-        if (self.roleRaw == UI_A11Y_ROLE_SLIDER || self.roleRaw == UI_A11Y_ROLE_PROGRESS) {
+        // A range is a number to VoiceOver, from 0 to 100. So is the place of a splitter, in points.
+        if (self.isRange || self.roleRaw == UI_A11Y_ROLE_SPLITTER) {
             return @(self.valueText.doubleValue);
         }
         return self.valueText;
@@ -458,8 +458,10 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
 - (id)accessibilityMinValue { return [self isRange] ? @0 : nil; }
 - (id)accessibilityMaxValue { return [self isRange] ? @100 : nil; }
 
+// A slider's value, or a splitter to the right and to the left.
+- (BOOL)steps { return self.roleRaw == UI_A11Y_ROLE_SLIDER || self.roleRaw == UI_A11Y_ROLE_SPLITTER; }
 - (BOOL)step:(uint32_t)action {
-    if (self.roleRaw != UI_A11Y_ROLE_SLIDER || !self.isAccessibilityEnabled || !self.store) return NO;
+    if (!self.steps || !self.isAccessibilityEnabled || !self.store) return NO;
     [self.store emitAction:action nodeId:self.nodeId];
     return YES;
 }
@@ -545,7 +547,35 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
     return NO;
 }
 
+// Text, a range or a container has nothing to press.
+- (BOOL)presses {
+    switch (self.roleRaw) {
+        case UI_A11Y_ROLE_LIST_ITEM:
+        case UI_A11Y_ROLE_BUTTON:
+        case UI_A11Y_ROLE_SWITCH:
+        case UI_A11Y_ROLE_CHECK_BOX:
+        case UI_A11Y_ROLE_RADIO:
+        case UI_A11Y_ROLE_POP_UP:
+        case UI_A11Y_ROLE_LINK:
+        case UI_A11Y_ROLE_DISCLOSURE:  return YES;
+        default:                       return self.isText;
+    }
+}
+
+- (BOOL)isAccessibilityModal { return self.roleRaw == UI_A11Y_ROLE_DIALOG; }
+
+// VoiceOver offers the actions and reads the states that are allowed here, so each kind has only its own.
 - (BOOL)isAccessibilitySelectorAllowed:(SEL)selector {
+    if (selector == @selector(accessibilityPerformPress)) return self.presses;
+    if (selector == @selector(accessibilityPerformIncrement) || selector == @selector(accessibilityPerformDecrement)) return self.steps;
+    if (selector == @selector(isAccessibilityModal)) return self.roleRaw == UI_A11Y_ROLE_DIALOG;
+    if (selector == @selector(isAccessibilitySelected)) {
+        return self.roleRaw == UI_A11Y_ROLE_LIST_ITEM || self.hasPlace || self.isAccessibilitySelected;
+    }
+    if (selector == @selector(accessibilitySelectedChildren)) return self.roleRaw == UI_A11Y_ROLE_LIST;
+    if (selector == @selector(accessibilityNumberOfCharacters) || selector == @selector(accessibilitySelectedText) ||
+        selector == @selector(accessibilitySelectedTextRange) || selector == @selector(accessibilityVisibleCharacterRange) ||
+        selector == @selector(accessibilityInsertionPointLineNumber)) return self.isText;
     if (selector == @selector(accessibilityPerformShowMenu)) return self.hasMenu;
     if (selector == @selector(isAccessibilityExpanded)) return self.opens;
     if (selector == @selector(accessibilityIndex)) return self.hasPlace && self.roleRaw != UI_A11Y_ROLE_BUTTON;

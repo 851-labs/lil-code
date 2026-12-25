@@ -27,11 +27,11 @@ test "a row keeps its kind, and its place comes apart from it" {
         defer std.r#test.TempDir.close_quiet(move td)
         let out = heard(td.join("probe")?, "-DUI_A11Y_TEST")?
         assert out.contains("1: AXList kind=list label=Threads rows=10\n")
-        assert out.contains("2: AXRow sub=AXTableRow kind=table row label=Fix the map index=2\n")
+        assert out.contains("2: AXRow sub=AXTableRow kind=table row label=Fix the map index=2 press\n")
         // A button has no index. Its value is free unless it is checked, then its help says the place.
-        assert out.contains("4: AXButton kind=button title=Standard value=2 of 4\n")
-        assert out.contains("5: AXButton kind=button title=Fast value=1 help=3 of 4\n")
-        assert out.contains("6: AXButton kind=button title=Large value=1 help=Slower, 4 of 4\n")
+        assert out.contains("4: AXButton kind=button title=Standard value=2 of 4 press\n")
+        assert out.contains("5: AXButton kind=button title=Fast value=1 help=3 of 4 press\n")
+        assert out.contains("6: AXButton kind=button title=Large value=1 help=Slower, 4 of 4 press\n")
     }
 }
 
@@ -56,8 +56,8 @@ test "only what opens says whether it is open, and says when that changes" {
         let td = std.r#test.TempDir.with_prefix("ui_mac_access_open")?
         defer std.r#test.TempDir.close_quiet(move td)
         let out = heard(td.join("probe")?, "-DUI_A11Y_TEST")?
-        assert out.contains("9: AXButton kind=button title=Worked for 12s open=0\n")
-        assert out.contains("10: AXDisclosureTriangle kind=disclosure triangle label=Expand Maps value=0 open=0\n")
+        assert out.contains("9: AXButton kind=button title=Worked for 12s open=0 press\n")
+        assert out.contains("10: AXDisclosureTriangle kind=disclosure triangle label=Expand Maps value=0 open=0 press\n")
         assert out.contains("9 heard AXExpandedChanged\n10 heard AXValueChanged\n11 heard AXRowExpanded\n")
     }
 }
@@ -68,10 +68,23 @@ test "a search, a secret and a plain field are told apart, and keep their names"
         let td = std.r#test.TempDir.with_prefix("ui_mac_access_field")?
         defer std.r#test.TempDir.close_quiet(move td)
         let out = heard(td.join("probe")?, "-DUI_A11Y_TEST")?
-        assert out.contains("12: AXTextField sub=AXSearchField kind=search text field label=Search\n")
-        assert out.contains(
-            "13: AXTextField sub=AXSecureTextField kind=secure text field label=API key value=••• placeholder=Enter your key\n"
-        )
-        assert out.contains("14: AXTextField kind=text field label=Name value=Name\n")
+        assert out.contains("12: AXTextField sub=AXSearchField kind=search text field label=Search text press\n")
+        assert out.contains("13: AXTextField sub=AXSecureTextField kind=secure text field label=API key value=•••")
+        assert out.contains(" value=••• placeholder=Enter your key text press\n")
+        assert out.contains("14: AXTextField kind=text field label=Name value=Name text press\n")
+    }
+}
+
+test "each kind has only the actions and states that are its own" {
+    if std.os.target_os() != 1u8 { return }
+    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
+        let td = std.r#test.TempDir.with_prefix("ui_mac_access_actions")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let out = heard(td.join("probe")?, "-DUI_A11Y_TEST")?
+        assert out.contains("15: AXStaticText kind=text value=Plain words\n")
+        assert out.contains("16: AXSlider kind=slider label=Volume value=60 step\n")
+        assert out.contains("17: AXSplitter kind=splitter label=Resize sidebar value=254 step\n")
+        assert out.contains("18: AXGroup sub=AXDialog kind=dialog label=Preview modal=1\n")
+        assert out.contains("19: AXLink kind=link label=Notes press\n")
     }
 }
