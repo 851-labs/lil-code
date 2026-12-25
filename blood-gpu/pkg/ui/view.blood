@@ -1097,7 +1097,8 @@ priv fn clone_field_request(req: Option<ui.engine.FieldRequest>) -> Option<ui.en
 priv fn clone_input_kind(k: ui.InputKind) -> ui.InputKind {
     match k {
         .Text { text } => .Text { text: text.clone() }
-        .Composing { text, caret } => .Composing { text: text.clone(), caret }
+        .Composing { text, caret, from } => .Composing { text: text.clone(), caret, from }
+        .Paste { text } => .Paste { text: text.clone() }
         _ => k
     }
 }
@@ -1688,8 +1689,11 @@ pub enum InputKind {
     /// Committed UTF-8 text while this node holds keyboard focus (from `EV_TEXT` or `EV_COMMIT`).
     /// Ordinary printable keys and IME commits arrive here; a plain space bar press arrives as `Key { key: .Space, .. }` instead (unless committed by an IME or dead-key sequence).
     Text { text: str }
-    /// Active IME composition text while this node holds keyboard focus; empty `text` clears composition, and `caret` is the byte offset.
-    Composing { text: str, caret: u64 }
+    /// Active IME composition text while this node holds keyboard focus; empty `text` clears composition, and
+    /// `from..caret` is the clause being converted, in bytes; the caret is at its end.
+    Composing { text: str, caret: u64, from: u64 }
+    /// Command-V on a node that declared `View.text_input`, with the clipboard's text.
+    Paste { text: str }
     /// This node gained keyboard focus.
     Focus
     /// This node lost keyboard focus.

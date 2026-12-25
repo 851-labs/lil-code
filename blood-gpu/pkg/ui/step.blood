@@ -2526,24 +2526,25 @@ fn route_input_after_prefix<Msg: std.Clone>(mut d: InputDriver, mut w: ui.Scene<
         ui.Input.Key { key, mods } => {
             if !(key is ui.KeyIn.Hotkey { .. }) && ui.bound_owned_key_slot(w, key, mods) is .None {
                 if focused_input_target(w) is .Some((tgt, rect)) {
-                    w.input_stashed = .Some(clone_input(ev))
                     let meta = d.input_meta
                     let kind: ui.InputKind = if meta.from_text && meta.text_scalar != 0u32 {
                         ui.InputKind.Text { text: std.text.from_scalar(meta.text_scalar) }
                     } else {
-                        ui.InputKind.Key { key, repeat: meta.repeat }
+                        let .Some(k) = ui.engine.text_input_key(mut w, key, mods, meta.repeat) else { return .Done }
+                        move k
                     }
+                    w.input_stashed = .Some(clone_input(ev))
                     return start_probe(mut d, mut w, tgt.owner.key, .Key, make_focus_ev(move kind, rect, mods, meta.time_ns))
                 }
             }
             let plan = ui.input_begin(mut w, ev, d.input_serial)
             return apply_input_plan(mut d, mut w, move plan)
         }
-        ui.Input.Preedit { text, cursor_end, .. } => {
+        ui.Input.Preedit { text, cursor_start, cursor_end } => {
             if focused_input_target(w) is .Some((tgt, rect)) {
                 w.input_stashed = .Some(clone_input(ev))
                 let meta = d.input_meta
-                return start_probe(mut d, mut w, tgt.owner.key, .Composing { key: tgt.owner.key, empty: text.is_empty() }, make_focus_ev(.Composing { text: text.clone(), caret: cursor_end.to_u64() }, rect, meta.mods, meta.time_ns))
+                return start_probe(mut d, mut w, tgt.owner.key, .Composing { key: tgt.owner.key, empty: text.is_empty() }, make_focus_ev(.Composing { text: text.clone(), caret: cursor_end.to_u64(), from: cursor_start.to_u64() }, rect, meta.mods, meta.time_ns))
             }
             let plan = ui.input_begin(mut w, ev, d.input_serial)
             return apply_input_plan(mut d, mut w, move plan)

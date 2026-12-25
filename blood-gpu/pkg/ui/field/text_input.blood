@@ -1,0 +1,90 @@
+/// What the system needs to know about an editor the app draws itself: where the caret is, so the
+/// input method can put its candidates there, and what is selected, so Copy and Cut can take it.
+namespace ui.engine
+
+@derive(Copy) pub struct TextInputAt {
+    node: u32
+    at: ui.Rect
+    sel_lo: u32
+    sel_hi: u32
+    epoch: u32
+    text_at: u32
+    text_len: u32
+}
+
+/// The declared editor that has the keyboard.
+@budget(max_heap_allocs: 0)
+fn focused_text_input<Msg>(w: ui.Scene<Msg>) -> Option<TextInputAt> {
+    let focus = w.eph.focus
+    if focus.is_none() { return .None }
+    if w.staged {
+        for t in w.draft.decl.inputs { if t.node.to_u64() < w.draft.decl.len() && w.draft.decl.id[t.node.to_u64()] == focus { return .Some(t) } }
+    } else {
+        for t in w.slab.v.decl.inputs { if t.node.to_u64() < w.slab.v.decl.len() && w.slab.v.decl.id[t.node.to_u64()] == focus { return .Some(t) } }
+    }
+    .None
+}
+
+/// The text the focused editor says is selected.
+fn text_input_selection<Msg>(w: ui.Scene<Msg>) -> Option<str> {
+    let .Some(t) = focused_text_input(w) else { return .None }
+    if t.text_len == 0u32 { return .None }
+    let bytes: [u8] = if w.staged { w.draft.decl.bytes.view_of() } else { w.slab.v.decl.bytes.view_of() }
+    let lo = t.text_at.to_u64()
+    .Some(std.text.from_utf8_lossy(bytes[lo..lo + t.text_len.to_u64()]))
+}
+
+/// Tells the input method where the focused editor's caret is.
+@budget(max_heap_allocs: 0)
+fn place_text_input(decl: Decl, mut shown: Shown, eph: Ephemera) {
+    if eph.focus.is_none() { return }
+    for t in decl.inputs {
+        let i = t.node.to_u64()
+        if i >= shown.presented.len() || i >= decl.len() || decl.id[i] != eph.focus { continue }
+        let box = shown.presented[i]
+        let c = ui.ImeCursor.at(ui.Rect.new(box.x + t.at.x, box.y + t.at.y, t.at.w, t.at.h), t.sel_lo, t.sel_hi)
+        c.pad = t.epoch
+        shown.ime_cursor = c
+        return
+    }
+}
+
+/// The plain Command chord of a clipboard action: `c`, `x` or `v`, or zero.
+@budget(max_heap_allocs: 0)
+fn clip_chord(key: ui.KeyIn, mods: ui.Mods) -> u32 {
+    if !mods.cmd || mods.opt || mods.ctrl || mods.shift { return 0u32 }
+    let ui.KeyIn.Char { ch } = key else { return 0u32 }
+    let low = if ch >= 'A' && ch <= 'Z' { ch + 32u32 } else { ch }
+    if low == 'c' || low == 'x' || low == 'v' { low } else { 0u32 }
+}
+
+/// Runs the clipboard half of a chord for an editor that declared `View.text_input`. Paste
+/// arrives as its text. A Copy or Cut the system refused never reaches the editor, so Cut cannot
+/// lose text.
+fn text_input_key<Msg>(mut w: ui.Scene<Msg>, key: ui.KeyIn, mods: ui.Mods, repeat: bool) -> Option<ui.InputKind> {
+    let chord = clip_chord(key, mods)
+    if chord == 0u32 || focused_text_input(w) is .None { return .Some(.Key { key, repeat }) }
+    let gate = w.host_clip
+    w.host_clip = .Local
+    if gate is .Rejected { return .None }
+    if chord == 'v' { return if w.clipboard.len > 0u64 { .Some(.Paste { text: w.clipboard.clone() }) } else { .None } }
+    if gate is .Wrote { return .Some(.Key { key, repeat }) }
+    let .Some(text) = text_input_selection(w) else { return .None }
+    w.clipboard = move text
+    w.clipboard_dirty = true
+    .Some(.Key { key, repeat })
+}
+
+namespace ui
+
+/// Tells the system about the text editor just closed: its caret `at` in the node's own points,
+/// its selection in UTF-16 units and as text. Call beside `View.on_input`, which then gets marked
+/// text as `Composing`, and Command-V as `Paste`. Change `epoch` to drop the input method's
+/// marked text after the app has taken it.
+pub fn View.text_input<Msg>(mut v: ui.View<Msg>, at: ui.Rect, sel_lo: u32, sel_hi: u32, selected: [u8], epoch: u32) {
+    if v.last_closed == ui.NO_NODE || v.last_closed.to_u64() < v.msg_floor || v.last_closed.to_u64() >= v.decl.len() { return }
+    v.memo_poisoned = true
+    let text_at = v.decl.bytes.len().to_u32()
+    v.decl.bytes.push_bytes(selected)
+    v.decl.inputs.push(ui.engine.TextInputAt { node: v.last_closed, at, sel_lo, sel_hi, epoch, text_at, text_len: selected.len.to_u32() })
+}
