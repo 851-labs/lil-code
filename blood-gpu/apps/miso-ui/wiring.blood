@@ -8,25 +8,29 @@ fn catalog() -> Vec<Section> {
     [
         Section { group: "Controls", id: "buttons", title: "Buttons", symbol: "button.horizontal", note: "Every role in every size, with symbols, on glass and switched off.", words: "icon role primary destructive ghost glass link" }
         Section { group: "Controls", id: "segmented", title: "Segmented Controls", symbol: "rectangle.split.3x1", note: "One choice, any number of them, or buttons in a row. The last kind has a thumb that slides.", words: "tabs picker segments" }
+        Section { group: "Controls", id: "choices", title: "Switches and Choices", symbol: "switch.2", note: "Switches can be dragged. Radio buttons are one stop for Tab, and the arrow keys choose.", words: "toggle checkbox radio" }
     ]
 }
-fn catalog_size() -> u64 { 2 }
+fn catalog_size() -> u64 { 3 }
 fn section_called(id: str) -> Option<u64> { let all = catalog(); all.find_index({ c => c.id == id }) }
 
 struct Live {
     buttons: buttons.State = buttons.State {}
     segmented: segmented.State = segmented.State {}
+    choices: choices.State = choices.State {}
 }
 
 enum LiveMsg {
     Buttons(buttons.Msg)
     Segmented(segmented.Msg)
+    Choices(choices.Msg)
 }
 
 fn Live.draw(l: Live, id: str, w: f32, p: kit.Palette, mut v: ui.View<LiveMsg>) {
     match id {
         "buttons" => v.scope("buttons", |move m: buttons.Msg| -> LiveMsg { .Buttons(move m) }) { mut v => buttons.draw(l.buttons, w, p, mut v) }
         "segmented" => v.scope("segmented", |move m: segmented.Msg| -> LiveMsg { .Segmented(move m) }) { mut v => segmented.draw(l.segmented, w, p, mut v) }
+        "choices" => v.scope("choices", |move m: choices.Msg| -> LiveMsg { .Choices(move m) }) { mut v => choices.draw(l.choices, w, p, mut v) }
         _ => {}
     }
 }
@@ -35,5 +39,6 @@ fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
     match move msg {
         .Buttons(m) => cmds.scope(|move m: buttons.Msg| -> LiveMsg { .Buttons(move m) }) { mut c => buttons.on(mut l.buttons, move m, mut c) }
         .Segmented(m) => cmds.scope(|move m: segmented.Msg| -> LiveMsg { .Segmented(move m) }) { mut c => segmented.on(mut l.segmented, move m, mut c) }
+        .Choices(m) => cmds.scope(|move m: choices.Msg| -> LiveMsg { .Choices(move m) }) { mut c => choices.on(mut l.choices, move m, mut c) }
     }
 }
