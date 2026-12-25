@@ -35,10 +35,10 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     let .Bar(m) = move m
-    let revision = s.work.revision
+    let changes = s.work.changes
     let said = s.work.said
     let _ = c.scope(|move m: client.composer.Msg| -> Msg { .Bar(move m) }) { mut c => s.bar.on(move m, mut s.work, mut c) }
-    if s.work.said != said { host.report(s.work.message) } else if s.work.revision != revision {
+    if s.work.said != said { host.report(s.work.message) } else if s.work.changes != changes {
         let d = s.work.app.draft()
         host.report("${s.work.app.project} · ${d.location.name()} · ${d.branch}")
     }

@@ -32,6 +32,8 @@ pub struct Workspace {
     pub review: Option<Review> = .None
     /// Goes up with every change, so that a view can tell whether anything happened.
     pub revision: u64 = 0
+    /// Goes up when what a window shows may have changed. Typing and saving don't count.
+    pub changes: u64 = 0
     playing: Vec<Playback> = []
     plays: u64 = 0
     /// Answers a connected window made with `example`. The simulated client needs none.
@@ -113,7 +115,7 @@ fn Workspace.serve(mut w: Workspace, move effects: Vec<model.Effect>, mut cmds: 
     w.revision += 1
     for effect in move effects {
         match move effect {
-            .Changed => w.follow()
+            .Changed => { w.changes += 1; w.follow() }
             .Output { .. } => ()
             .Run(turn) => w.play(turn, mut cmds)
             .Send(intent) => w.receive(intent, mut cmds)

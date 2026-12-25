@@ -183,9 +183,11 @@ pub fn shorten<Msg>(mut v: ui.View<Msg>, text: str, font: ui.Font, w: f32) -> st
     move best
 }
 
+/// The round button that sends or stops, 30 points wide at `x`, `y` in the open stack. `on` lets it do its work.
 /// The arrow leaves upward as the square grows in its place, and comes back as it shrinks.
-fn primary(mut v: ui.View<Msg>, x: f32, y: f32, setup: Setup, on: bool, t: Tones, tips: kit.Tips) {
-    let stop = v.spring("stop", if setup.primary is .Stop { 1.0 } else { 0.0 }, kit.SWAP)
+pub fn primary(mut v: ui.View<Msg>, x: f32, y: f32, does: Primary, on: bool, p: kit.Palette, tips: kit.Tips) {
+    let t = tones(p)
+    let stop = v.spring("stop", if does is .Stop { 1.0 } else { 0.0 }, kit.SWAP)
     let lit = ui.clamp01(v.spring("lit", if on { 1.0 } else { 0.0 }, ui.motion.SNAP))
     let fill = ui.Color.mix_srgb(t.plate_off, t.plate, lit)
     let mark = ui.Color.mix_srgb(t.off, t.full, lit)
@@ -193,9 +195,9 @@ fn primary(mut v: ui.View<Msg>, x: f32, y: f32, setup: Setup, on: bool, t: Tones
     at(mut v, "send", ui.Rect.new(x, y, 30.0, 30.0), st) { mut v =>
         if on { v.on_click(.Press) }
         v.describe_role(.Button)
-        v.describe_name(if setup.primary is .Stop { "Stop" } else { "Send" })
+        v.describe_name(if does is .Stop { "Stop" } else { "Send" })
         v.describe(if on { 0u8 } else { ui.DISABLED }, "")
-        let tip = match setup.primary { .Send => "Send  ⌘↩   or   ↩", .Stop => "Stop  ⌃⌘.", .Waiting => "Respond to the pending request first" }
+        let tip = match does { .Send => "Send  ⌘↩   or   ↩", .Stop => "Stop  ⌃⌘.", .Waiting => "Respond to the pending request first" }
         let me = v.scope_id()
         kit.tip_for(mut v, me, tips, tip) { move m => .Tip(move m) }
         if stop > 0.01 {
@@ -312,7 +314,7 @@ pub fn draw(s: State, setup: Setup, p: kit.Palette, key: str, pane: u32, w: f32,
             let mw = v.spring("model w", r.model_w, ui.motion.SETTLE)
             face(mut v, s, .Model, m, model_title, w - v.spring("model end", w - r.model - r.model_w, ui.motion.SETTLE) - mw, y - 13.0, mw, t)
         }
-        primary(mut v, r.send, y - 15.0, setup, ready(s, setup), t, s.tips)
+        primary(mut v, r.send, y - 15.0, setup.primary, ready(s, setup), p, s.tips)
         if setup.notice is .Some(n) {
             let st = v.style(ui.Style { corners: .Capsule, fade_enter: true, fade_exit: true, hover_bg: if n.action { .Some(ui.Color.mix_srgb(t.plate, t.down, 0.45)) } else { .None }, pressed_bg: if n.action { .Some(t.down) } else { .None }, bg: .Some(if n.action { t.plate } else { ui.Color.clear() }) })
             let words = v.style(ui.Style { font: FACE, color: .Some(if n.action { t.full } else { t.off }), hover_color: .Some(if n.action { t.full } else { t.off }), inherit_hover: true })
