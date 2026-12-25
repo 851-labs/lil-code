@@ -99,6 +99,18 @@ test "the palette runs the page it names and gives the keyboard back" {
     assert !d.s.palette.open
     assert d.scene.focused() == list_keys()
 }
+test "the palette opens the section that its search names, and a press beside it closes it" {
+    let d = Desk.make("transcript")
+    d.press(.Char { ch: 'k' }, COMMAND)
+    d.kind("buttons liquid")
+    d.press(.Enter)
+    assert d.id() == "buttons" && d.s.page.story.variants[d.s.seen.current] == "Liquid Glass"
+    d.press(.Char { ch: 'k' }, COMMAND)
+    d.send(.Down { x: 300.0, y: 800.0 })
+    d.send(.Up { x: 300.0, y: 800.0 })
+    d.wait(3)
+    assert !d.s.palette.open && d.scene.focused() == list_keys() && d.id() == "buttons"
+}
 test "previous and next go round, and only through what a search left" {
     let d = Desk.make("transcript")
     d.press(.Char { ch: '[' }, COMMAND)

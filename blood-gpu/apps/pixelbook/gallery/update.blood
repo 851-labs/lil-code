@@ -28,7 +28,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         }
         .EndSearch => { s.nav.filter("", s.all); s.nav.show(s.page.story.id, s.all); s.give_keys(list_keys(), mut cmds); s.show_rows(true, true, cmds.now()) }
         .Find => {
-            s.palette.open = false
+            s.palette.dismiss(mut cmds)
             if s.widths().left == 0.0 { s.toggle_side() }
             s.give_keys(search_id(), mut cmds)
         }
@@ -60,19 +60,18 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         }
         .Usual(pane) => s.resize(pane, if pane is .Side { NAVIGATOR_WIDTH } else { CONTENTS_WIDTH })
         .Nudge(pane, by) => if by != 0.0 { let now = s.widths(); s.resize(pane, by + if pane is .Side { now.left } else { now.right }) }
-        .ShowPalette => if s.palette.open { s.close_palette(mut cmds) } else {
+        .ShowPalette => if s.palette.open { s.palette.dismiss(mut cmds) } else {
             if s.actions.is_empty() { s.actions = pages(s.all) }
-            cmds.scope(|move m: command_palette.Msg| -> Msg { .Palette(move m) }) { mut c => s.palette.present(State.palette_id(), mut c) }
+            s.palette.present("")
         }
         .Palette(m) => {
-            let run = s.palette.on(move m, s.actions)
-            if run is .Some(i) {
+            let query = s.palette.query.clone()
+            if s.palette.on(move m, s.actions, true, mut cmds, |move m: kit.PaletteMsg| -> Msg { .Palette(move m) }) is .Some(i) {
                 let story = leaves(s.all)[i].clone()
-                let section = matching_section(story, s.palette.query, s.all)
+                let section = matching_section(story, query, s.all)
                 s.nav.filter("", s.all)
-                cmds.focus(s.focus)
                 s.choose(story, section, mut cmds)
-            } else if !s.palette.open { s.close_palette(mut cmds) }
+            }
         }
         .Step(by) => {
             let all = leaves(s.nav.shown)
@@ -99,16 +98,15 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
 priv fn State.give_keys(mut s: State, id: ui.Id, mut cmds: ui.Cmds<Msg>) { s.wanted = .Some(id); cmds.focus(id) }
 
 /// Every page as the palette lists it.
-priv fn pages(all: Vec<CatalogItem>) -> Vec<command_palette.Action> {
-    let out: Vec<command_palette.Action> = []
+priv fn pages(all: Vec<CatalogItem>) -> Vec<kit.PaletteAction> {
+    let out: Vec<kit.PaletteAction> = []
     for s in leaves(all) {
         let path = catalog_path(s.id, all)
         let above = [path[i].title.clone() for i in 0..path.len() - 1]
-        out.push(command_palette.Action { title: s.title.clone(), icon: s.symbol.clone(), hint: std.text.join(above, " › "), keywords: "${s.id} ${std.text.join(s.variants, " ")} ${std.text.join(s.keywords, " ")}" })
+        out.push(kit.PaletteAction { title: s.title.clone(), icon: s.symbol.clone(), hint: std.text.join(above, " › "), keywords: "${s.id} ${std.text.join(s.variants, " ")} ${std.text.join(s.keywords, " ")}" })
     }
     out
 }
-priv fn State.close_palette(mut s: State, mut cmds: ui.Cmds<Msg>) { s.palette.open = false; cmds.focus(s.focus) }
 
 priv fn State.toggle_side(mut s: State) { s.slides = true; s.panes = s.panes.toggling_sidebar(s.wide, s.page.story.has_contents()) }
 priv fn State.resize(mut s: State, pane: Pane, to: f32) {
@@ -132,7 +130,7 @@ priv fn State.show_contents(mut s: State, now: u64) {
 
 /// Opens a story at one of its sections. The story that is open already only scrolls there.
 fn State.choose(mut s: State, story: Story, section: u64, mut cmds: ui.Cmds<Msg>) {
-    s.palette.open = false
+    s.palette.dismiss(mut cmds)
     s.nav.show(story.id, s.all)
     let i = if section < story.variants.len() { section } else { 0 }
     if story.id != s.page.story.id {

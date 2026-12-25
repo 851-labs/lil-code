@@ -8,7 +8,7 @@ enum Msg {
     Start
     Size(f32)
     /// The two lists, the palette, and the search field.
-    Components(kit.navigation.Msg), Contents(kit.navigation.Msg), Palette(command_palette.Msg)
+    Components(kit.navigation.Msg), Contents(kit.navigation.Msg), Palette(kit.PaletteMsg)
     Filter(str), OpenFirst, EndSearch, Find
     /// For a section of the page with this number.
     Section(u64, u64, SectionMsg)
@@ -36,8 +36,8 @@ struct State {
     all: Vec<CatalogItem>
     nav: Navigator
     toc: kit.navigation.State = kit.navigation.State { name: "Table of Contents", top: CONTENTS_TOP }
-    palette: command_palette.State = command_palette.State {}
-    actions: Vec<command_palette.Action> = []
+    palette: kit.CommandPalette = kit.CommandPalette {}
+    actions: Vec<kit.PaletteAction> = []
     seen: Seen = Seen {}
     /// Where the keyboard was before the palette opened.
     focus: ui.Id = ui.Id.none()

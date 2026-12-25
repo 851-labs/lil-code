@@ -7,7 +7,6 @@ const GLASS: u32 = 400
 @derive(Copy) struct Spots { w: f32, h: f32, left: f32, right: f32 }
 
 fn State.widths(s: State) -> PaneWidths { s.panes.widths(s.wide, s.page.story.has_contents()) }
-fn State.palette_id() -> ui.Id { ui.key("window").child("palette").child("at").child("pal") }
 
 fn gallery(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     let (w, h) = (v.vw, v.vh)
@@ -46,7 +45,8 @@ fn gallery(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     s.page.draw_over(p, mut v)
     if s.palette.open {
         put(mut v, "palette", ui.Rect.new(0.0, kit.TOOLBAR_HEIGHT, w, h - kit.TOOLBAR_HEIGHT), ui.Style {}) { mut v =>
-            v.scope("pal", |move m: command_palette.Msg| -> Msg { .Palette(move m) }) { mut v => s.palette.draw(s.actions, "Search Pixelbook", "No matching pages", w, h - kit.TOOLBAR_HEIGHT, p, mut v) }
+            let look = kit.PaletteLook { glass: GLASS + 100, prompt: "Search Pixelbook", label: "Pages", empty: "No matching pages", titles_first: true, scrim: 0.2 }
+            kit.command_palette(mut v, "pages", s.palette, s.actions, look, ui.Size { w, h: h - kit.TOOLBAR_HEIGHT }, p) { move m => .Palette(move m) }
         }
     }
 }
