@@ -471,6 +471,10 @@ pub extern service WindowHost {
     fn release_image(host: u64, id: u64) -> u64 = "blood_ui_image_release"
     /// Places the native panes of the next frame and removes all others (macOS).
     fn place_panes(host: u64, panes: [ui.engine.PaneInst]) -> u64 = "blood_ui_place_panes"
+    /// Fills `colors` with the system's colors and returns the flags of `ui.Look` (macOS).
+    fn look(host: u64, mut colors: [f32]) -> u64 = "blood_ui_look"
+    /// 0 follows the system's appearance, 1 stays light, 2 stays dark (macOS).
+    fn set_appearance(host: u64, mode: u64) -> u64 = "blood_ui_set_appearance"
     fn screenshot(host: u64, path: [u8]) -> u64 = "blood_ui_screenshot"
     fn read_pixels(host: u64, mut dst: [u8]) -> u64 = "blood_ui_read_pixels"
     fn display_at_pointer(host: u64, mut out: [ui.DisplayMetrics]) -> u64 = "blood_ui_display_at_pointer"

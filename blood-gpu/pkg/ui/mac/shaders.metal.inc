@@ -34,6 +34,20 @@ struct QuadFOut {
     float4 mask  [[color(0), index(1)]];
 };
 
+static inline float txb_srgb_encode(float l) {
+    return (l <= 0.0031308f) ? (l * 12.92f) : (1.055f * pow(max(l, 0.0031308f), 1.0f / 2.4f) - 0.055f);
+}
+
+// Core Animation blends sRGB-encoded values, and so does every target here: the pixel formats are
+// plain unorm and blending happens on encoded, premultiplied color. Colors arrive linear and
+// premultiplied; this is the one conversion. Each fragment converts its inputs first and then only
+// mixes encoded color, so 10% white over a gray is the same pixel AppKit makes.
+static inline float4 to_target(float4 c) {
+    if (c.a <= 0.0f) return c;
+    float3 l = c.rgb / c.a;
+    return float4(float3(txb_srgb_encode(l.r), txb_srgb_encode(l.g), txb_srgb_encode(l.b)) * c.a, c.a);
+}
+
 static inline QuadFOut quad_over(float4 c) {
     return QuadFOut { c, float4(0.0f, 0.0f, 0.0f, c.a) };
 }
@@ -199,14 +213,9 @@ static inline float ign_dither(float2 pixel_pos) {
     return (n - 0.5f) / 255.0f;
 }
 
-// Scale linear-space IGN dither by the local inverse sRGB OETF derivative (dL/dE) so noise
-// stays within +-0.5 sRGB LSB across the ramp instead of amplifying by 12.92x near black.
+// The noise stays within half a step of the 8-bit target, which holds encoded color.
 static inline float3 ign_dither_srgb(float2 pixel_pos, float4 premul) {
-    float d = ign_dither(pixel_pos);
-    float3 unpre = premul.rgb / max(premul.a, 1e-6f);
-    float3 slope = clamp(2.27488f * pow(max(unpre, float3(0.0031308f)), float3(7.0f / 12.0f)),
-                         float3(1.0f / 12.92f), float3(1.0f));
-    return max(premul.rgb + d * slope * premul.a, float3(0.0f));
+    return max(premul.rgb + ign_dither(pixel_pos) * premul.a, float3(0.0f));
 }
 
 vertex QuadVOut quad_vs(
@@ -261,6 +270,8 @@ fragment QuadFOut quad_fs(
         discard_fragment();
     }
 
+    float4 fill = to_target(float4(q.fill));
+    float4 ink2 = to_target(float4(q.second_ink));
     float2 center = q.rect.xy + q.rect.zw * 0.5f;
     float2 half_sz = q.rect.zw * 0.5f;
     float2 p = pt - center;
@@ -282,10 +293,10 @@ fragment QuadFOut quad_fs(
     if (q.kind == 1u) {
         float vc = fill_cov * clip_cov;
         if (vc <= 0.0005f) discard_fragment();
-        return QuadFOut { float4(q.fill) * vc, float4(0.0f, 0.0f, 0.0f, vc) };
+        return QuadFOut { fill * vc, float4(0.0f, 0.0f, 0.0f, vc) };
     }
 
-    // Radial Gaussian glow (kind 4): rect = center/half-extents, fill = peak premul linear sRGB, shadow.x = sigma.
+    // Radial Gaussian glow (kind 4): rect = center/half-extents, fill = peak color, shadow.x = sigma.
     if (q.kind == 4u) {
         float2 ur = p / max(half_sz, float2(1e-4f));
         float d2 = dot(ur, ur);
@@ -295,7 +306,7 @@ fragment QuadFOut quad_fs(
         float k = 0.5f / (sigma * sigma);
         float edge = exp(-k);
         float fall = clamp((exp(-k * d2) - edge) / max(1.0f - edge, 1e-5f), 0.0f, 1.0f) * (1.0f - d2);
-        float4 out_col = float4(q.fill) * (fall * clip_cov);
+        float4 out_col = fill * (fall * clip_cov);
         if (out_col.a <= 0.0005f) discard_fragment();
         out_col.rgb = ign_dither_srgb(in.pos.xy, out_col);
         return quad_over(out_col);
@@ -327,13 +338,13 @@ fragment QuadFOut quad_fs(
         // The highlight takes the rim's hue at full brightness: white when the rim is neutral.
         float3 hi_tint = float3(1.0f);
         if (float(q.second_ink.w) > 0.0005f) {
-            float3 unpre = clamp(float3(q.second_ink.rgb) / max(float(q.second_ink.w), 0.0005f), float3(0.0f), float3(1.0f));
+            float3 unpre = clamp(ink2.rgb / max(float(q.second_ink.w), 0.0005f), float3(0.0f), float3(1.0f));
             float mx = max(max(unpre.r, unpre.g), max(unpre.b, 0.001f));
             hi_tint = unpre / mx;
         }
 
         float ny = clamp((pt.y - q.rect.y) / max(q.rect.w, 1.0f), 0.0f, 1.0f);
-        float4 out_col = float4(q.fill) * fill_cov;
+        float4 out_col = fill * fill_cov;
         if (wash > 0.0005f) {
             float sheen = exp(-ny * 5.2f) * wash * fill_cov;
             out_col.rgb += hi_tint * sheen;
@@ -354,7 +365,7 @@ fragment QuadFOut quad_fs(
             float rim_w = (q.kind == 3u)
                 ? (0.30f + 0.85f * top_light)
                 : (0.45f + 0.55f * top_light + 0.25f * bot_bounce + top_sheen * (0.35f * diag_tl + 0.22f * diag_br));
-            float4 bc = float4(q.second_ink) * (ring * rim_w);
+            float4 bc = ink2 * (ring * rim_w);
             // Optional chromatic prism dispersion packed in border.w when QUAD_FROST (bit 4) is unset.
             if ((q.flags & 16u) == 0u && float(q.border.w) > 0.0005f) {
                 float prism = float(q.border.w) * ring * (0.35f + 0.65f * (diag_tl + diag_br));
@@ -376,7 +387,7 @@ fragment QuadFOut quad_fs(
         float t = (float(q.shadow.x) > 0.5f)
             ? clamp((pt.y - q.rect.y) / max(q.rect.w, 1.0f), 0.0f, 1.0f)
             : clamp((pt.x - q.rect.x) / max(q.rect.z, 1.0f), 0.0f, 1.0f);
-        float4 grad = mix(float4(q.fill), float4(q.second_ink), t);
+        float4 grad = mix(fill, ink2, t);
         float bw = float(q.border.x);
         float rim_a = float(q.shadow.y);
         float ra = 0.0f;
@@ -412,9 +423,9 @@ fragment QuadFOut quad_fs(
         float inner_d = d + bw;
         float inner_cov = clamp(0.5f - inner_d / (2.0f * aa), 0.0f, 1.0f);
         float ring = clamp(fill_cov - inner_cov, 0.0f, 1.0f);
-        bc = float4(q.second_ink) * ring;
+        bc = ink2 * ring;
     }
-    float4 quad_col = bc + float4(q.fill) * max(fill_cov - bc.a, 0.0f);
+    float4 quad_col = bc + fill * max(fill_cov - bc.a, 0.0f);
     out_col = quad_col + out_col * (1.0f - clamp(quad_col.a, 0.0f, 1.0f));
 
     out_col *= clip_cov;
@@ -478,7 +489,7 @@ fragment float4 tri_fs(
     float wc = cross2(e0, pt - t.a) / area2;
     float3 w = max(float3(wa, 1.0f - wa - wc, wc), float3(0.0f));
     w /= max(w.x + w.y + w.z, 1e-6f);
-    float4 col = (float4(t.ink_a) * w.x + float4(t.ink_b) * w.y + float4(t.ink_c) * w.z) * cov;
+    float4 col = (to_target(float4(t.ink_a)) * w.x + to_target(float4(t.ink_b)) * w.y + to_target(float4(t.ink_c)) * w.z) * cov;
     if (col.a <= 0.0005f) discard_fragment();
     if (!(all(t.ink_a == t.ink_b) && all(t.ink_a == t.ink_c))) {
         col.rgb = ign_dither_srgb(in.pos.xy, col);
@@ -523,36 +534,6 @@ vertex GlyphVOut glyph_vs(
     return out;
 }
 
-static inline float txb_srgb_encode(float l) {
-    return (l <= 0.0031308f) ? (l * 12.92f) : (1.055f * pow(max(l, 0.0031308f), 1.0f / 2.4f) - 0.055f);
-}
-
-static inline float txb_srgb_decode(float c) {
-    return (c <= 0.04045f) ? (c / 12.92f) : pow(max(c + 0.055f, 0.09545f) / 1.055f, 2.4f);
-}
-
-static inline float txb_srgb_cov(float a, float ink_lin, float ink_srgb, float bg_srgb) {
-    float bg_lin = txb_srgb_decode(bg_srgb);
-    float denom = ink_lin - bg_lin;
-    if (abs(denom) < 0.02f) return a;
-    float target_lin = txb_srgb_decode(mix(bg_srgb, ink_srgb, a));
-    return saturate((target_lin - bg_lin) / denom);
-}
-
-// Linear-light *_sRGB coverage transfer: analytically solves (1 - b) * bg_lin + b * ink_lin =
-// srgb_decode(mix(bg_srgb, ink_srgb, a)) so hardware linear blending matches CoreGraphics sRGB
-// stem weight on both light backdrops (pol == 1, bg_srgb = 0.94) and dark backdrops (pol == 2,
-// bg_srgb = 0.06), including shared mid-luminance inks (#73787F) and theme accents.
-static inline float txb_text_coverage(float cov, float luminance, uint pol) {
-    float a = saturate(cov);
-    float ink_lin = saturate(luminance);
-    float ink_srgb = txb_srgb_encode(ink_lin);
-    if (pol == 1u) return txb_srgb_cov(a, ink_lin, ink_srgb, 0.94f);
-    if (pol == 2u) return txb_srgb_cov(a, ink_lin, ink_srgb, 0.06f);
-    float t = smoothstep(0.35f, 0.65f, ink_srgb);
-    return mix(txb_srgb_cov(a, ink_lin, ink_srgb, 0.94f), txb_srgb_cov(a, ink_lin, ink_srgb, 0.06f), t);
-}
-
 fragment float4 glyph_fs(
     GlyphVOut in                  [[stage_in]],
     constant FrameUniforms &u     [[buffer(1)]],
@@ -562,8 +543,7 @@ fragment float4 glyph_fs(
 ) {
     float coverage_scale = 1.0f;
     // Bits 0..15 select one of MAX_CLIPS (0xFFFF = none); bits 16..29 carry a 14-bit vertical
-    // edge feather in 1/64 pt; bits 30..31 carry backdrop polarity (0/3 auto, 1 light, 2 dark).
-    uint pol = in.clip_ix >> 30;
+    // edge feather in 1/64 pt.
     uint slot = in.clip_ix & 0xFFFFu;
     if (slot < 16384u) {
         float2 pt = frag_pt(in.pos, u.viewport_pt, target_px, u.scale);
@@ -596,13 +576,8 @@ fragment float4 glyph_fs(
         cov = mix(mix(c00, c10, in.frac.x), mix(c01, c11, in.frac.x), in.frac.y);
     }
     if (cov <= 0.002f) discard_fragment();
-    // Unpremultiply the linear run colour to judge polarity, then apply polarity-aware coverage.
-    float4 lin = float4(in.color);
-    float alpha = max(lin.a, 1e-6f);
-    float luminance = saturate(dot(lin.rgb / alpha, float3(0.2126f, 0.7152f, 0.0722f)));
-    float boosted = txb_text_coverage(cov, luminance, pol) * coverage_scale;
-    if (boosted <= 0.002f) discard_fragment();
-    return lin * boosted;
+    // Encoded blending gives the stem weight Core Graphics has, so coverage needs no correction.
+    return to_target(float4(in.color)) * (cov * coverage_scale);
 }
 
 // One color-glyph instance (e.g. AppleColorEmoji) from the sRGB-premultiplied BGRA8 color-glyph
@@ -649,15 +624,13 @@ fragment float4 color_glyph_fs(
     float alpha = saturate(float(in.color.a));
     float scale = alpha * clip_cov;
     if (tex.a * scale <= 0.002f) discard_fragment();
-    float3 sr = clamp(tex.rgb / tex.a, float3(0.0f), float3(1.0f));
-    float3 tex_lin = float3(txb_srgb_decode(sr.r), txb_srgb_decode(sr.g), txb_srgb_decode(sr.b)) * tex.a;
-    return float4(tex_lin, tex.a) * scale;
+    return float4(min(tex.rgb, float3(tex.a)), tex.a) * scale;
 }
 
 // One icon instance from the BGRA8 icon atlas (sRGB-premultiplied, sampled unorm so bilinear
 // filtering never applies sRGB decode to c_srgb * alpha), positioned by glyph_vs: positive color.a
-// tints an alpha-mask symbol with linear-premultiplied color; negative color.a scales a full-color
-// icon's opacity by -color.a; zero draws the decoded linear-premultiplied texel at full opacity.
+// tints an alpha-mask symbol; negative color.a scales a full-color
+// icon's opacity by -color.a; zero draws the texel at full opacity.
 fragment float4 icon_fs(
     GlyphVOut in                  [[stage_in]],
     constant FrameUniforms &u     [[buffer(1)]],
@@ -676,12 +649,10 @@ fragment float4 icon_fs(
     if (tex.a <= 0.002f) discard_fragment();
     float4 tint = float4(in.color);
     if (tint.a > 0.001f) {
-        return tint * (tex.a * clip_cov);
+        return to_target(tint) * (tex.a * clip_cov);
     }
     float op = tint.a < -0.001f ? -tint.a : 1.0f;
-    float3 sr = clamp(tex.rgb / tex.a, float3(0.0f), float3(1.0f));
-    float3 lin = float3(txb_srgb_decode(sr.r), txb_srgb_decode(sr.g), txb_srgb_decode(sr.b)) * tex.a;
-    return float4(lin, tex.a) * (op * clip_cov);
+    return float4(min(tex.rgb, float3(tex.a)), tex.a) * (op * clip_cov);
 }
 
 // One stroke instance covers its curve's bounding box plus a point of feather; the fragment shader
@@ -909,7 +880,7 @@ fragment float4 stroke_fs(
         float duty = float(s.meta.y) / 255.0f;
         if (fract(t * len / period) > duty) discard_fragment();
     }
-    float4 ink = float4(s.ink);
+    float4 ink = to_target(float4(s.ink));
     float a = ink.a * cov * fade;
     if (a <= 0.0005f) discard_fragment();
     float4 out_col = float4(ink.rgb * cov * fade, a);
@@ -967,7 +938,7 @@ fragment float4 image_fs(
     constexpr sampler s(mag_filter::linear, min_filter::linear, address::clamp_to_edge);
     float4 c = tex.sample(s, in.uv);
     float4 pm = (texels & 1u) != 0u ? c : float4(c.rgb * c.a, c.a);
-    float4 out_col = pm * float4(m.tint) * clip_cov;
+    float4 out_col = to_target(pm * float4(m.tint)) * clip_cov;
     if (out_col.a <= 0.0005f) discard_fragment();
     return out_col;
 }
@@ -975,7 +946,7 @@ fragment float4 image_fs(
 // Frosted backdrop. vs_fullscreen covers the target with one triangle; fs_blur is one direction of a
 // 9-tap separable Gaussian whose taps are texel_step apart, so six ping-pong passes at three spacings
 // (horizontal then vertical each) on half-point (quarter-Retina) targets give a wide, smooth blur. The
-// source is linear-premultiplied, so the blur is too.
+// source is encoded and premultiplied like every target, so the blur is too.
 struct FullscreenVOut {
     float4 pos [[position]];
     float2 uv;
@@ -1074,7 +1045,7 @@ fragment FrostedFOut fs_frosted(
     float2 bent = pt - across * (edge * 3.0f);
     constexpr sampler s(mag_filter::linear, min_filter::linear, address::clamp_to_edge);
     float4 b = blurred.sample(s, bent / max(f.viewport_pt, float2(1.0f)));
-    // Linear sRGB / ITU-R BT.709 luminance weights (matches kCGColorSpaceSRGB render target).
+    // ITU-R BT.709 luminance weights.
     float lum = dot(b.rgb, float3(0.2126390f, 0.7151687f, 0.0721923f));
     float3 scattered = mix(b.rgb, float3(lum), 0.28f);
     float top_t = clamp(1.0f - (pt.y - f.rect.y) / max(f.rect.w, 1.0f), 0.0f, 1.0f);

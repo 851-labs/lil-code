@@ -342,6 +342,9 @@ fn MemoBook.claim_prefixed<Msg>(mut m: MemoBook<Msg>, scope: ui.Id, prefix: str,
 namespace ui
 
 /// Transfer the one live memo book between committed and draft writers.
+/// Forgets every row kept by `col_rev` and `row_rev`, so the next `draw` runs their bodies.
+fn View.drop_memos<Msg>(mut v: View<Msg>) { ui.engine.release_memos(mut v.memo) }
+
 /// A staged declaration may be replaced again before the next step.
 @budget(max_heap_allocs: 0)
 pub fn View.take_memo<Msg>(mut v: View<Msg>, mut other: View<Msg>) {
