@@ -83,7 +83,7 @@ pub fn ConversationDirectory.apply(mut d: ConversationDirectory, edit: SidebarEd
         }
         .Archive { thread, archived } => {
             let .Some(i) = d.index(thread) else { return false }
-            if d.entries[i].working || d.entries[i].waiting { return false }
+            if d.entries[i].busy { return false }
             d.entries[i].archived = archived
             true
         }

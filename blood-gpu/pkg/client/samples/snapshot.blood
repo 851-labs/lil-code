@@ -69,7 +69,7 @@ priv fn SampleWorkspace.directory(
             } else {
                 state.provider.clone()
             }
-            title: row.title.clone(), updated_at: row.updated_at, waiting: row.needs_review
+            title: row.title.clone(), updated_at: row.updated_at, busy: row.needs_review
             worktree: row.input.worktree
         })
     }

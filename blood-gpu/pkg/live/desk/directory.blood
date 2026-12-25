@@ -41,7 +41,7 @@ priv fn live.link.Snapshot.entry(
         account_id: (t.account_id.clone() ?? live.AccountId {}).text, provider: model.Provider.from_agent(t.agent)
         title: t.title.clone(), archived: t.archived
         can_resume: t.owner_id == w.device_id && trusted && known && !t.is_imported() && !t.archived
-        updated_at: t.updated_at, working: t.state() is .Running | .Stopping, waiting: t.state() is .Waiting
+        updated_at: t.updated_at, busy: t.state() is .Running | .Stopping | .Waiting
         worktree: t.location.checkout() is .NewWorktree
     }
 }

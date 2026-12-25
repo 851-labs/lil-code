@@ -79,8 +79,8 @@ pub fn Phase.can_send(p: Phase) -> bool { p is .Idle || p is .Failed(_) }
     pub title: str
     pub archived: bool = false
     pub updated_at: u64 = 0
-    pub working: bool = false
-    pub waiting: bool = false
+    /// A turn runs, or waits for a person. It can't be archived then.
+    pub busy: bool = false
     pub worktree: bool = false
 }
 
