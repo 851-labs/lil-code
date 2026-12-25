@@ -104,11 +104,14 @@ static uint32_t g_menus_tracking;
 static CFRunLoopObserverRef g_menu_observer;
 static CFRunLoopTimerRef g_menu_timer;
 
+static uint32_t g_loop_shares;
+
 static bool menu_is_tracking(void) { return g_menus_tracking > 0; }
+static bool loop_is_shared(void) { return g_loop_shares > 0; }
 
 // From here to `unshare_loop`, the nested run loop hands the time back to the caller of poll.
 static void share_loop(void) {
-    if (g_menus_tracking++ > 0) return;
+    if (g_loop_shares++ > 0) return;
     g_menu_observer = CFRunLoopObserverCreateWithHandler(NULL, kCFRunLoopBeforeWaiting, true, 0, ^(CFRunLoopObserverRef o, CFRunLoopActivity a) {
         (void)o; (void)a;
         if (any_live_inbox_pending() || clock_gettime_nsec_np(CLOCK_UPTIME_RAW) >= g_appkit.until) yield_to_caller();
@@ -120,7 +123,7 @@ static void share_loop(void) {
 }
 
 static void unshare_loop(void) {
-    if (g_menus_tracking == 0 || --g_menus_tracking > 0) return;
+    if (g_loop_shares == 0 || --g_loop_shares > 0) return;
     CFRunLoopObserverInvalidate(g_menu_observer);
     CFRelease(g_menu_observer);
     g_menu_observer = NULL;
@@ -134,12 +137,17 @@ static void watch_menu_tracking(void) {
     if (watching) return;
     watching = true;
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
-    [center addObserverForName:NSMenuDidBeginTrackingNotification object:nil queue:nil usingBlock:^(NSNotification *n) { (void)n; share_loop(); }];
-    [center addObserverForName:NSMenuDidEndTrackingNotification object:nil queue:nil usingBlock:^(NSNotification *n) { (void)n; unshare_loop(); }];
+    [center addObserverForName:NSMenuDidBeginTrackingNotification object:nil queue:nil usingBlock:^(NSNotification *n) { (void)n; g_menus_tracking++; share_loop(); }];
+    [center addObserverForName:NSMenuDidEndTrackingNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
+        (void)n;
+        if (g_menus_tracking == 0) return;
+        g_menus_tracking--;
+        unshare_loop();
+    }];
 }
 
-// Dragging the edge of a window runs a nested loop too. The window whose loop polls draws from inside it
-// (dispatch_live_modal_event). Any other window needs that loop to go on, as it does under a menu.
+// Dragging the edge of a window runs a nested loop too. If the app parked the window it follows the edge from
+// inside that loop (dispatch_live_modal_event). All windows go on working beside it, as they do under a menu.
 static uint64_t g_resizing_host;
 
 static void share_loop_for_resize(uint64_t host) {
@@ -253,6 +261,15 @@ static NSWindow *host_window(uint64_t host) {
     return s ? s->window : nil;
 }
 
+// The windows of an app share its menu bar. A command goes to the one with the keyboard, or to the one that set
+// the bar if none has it.
+static uint64_t bar_host(UiMenuPick *pick) {
+    NSWindow *key = NSApp.keyWindow;
+    uint64_t host = 0uLL;
+    MacShell *s __attribute__((cleanup(shell_borrow_cleanup))) = borrow_shell_for_nswindow(key.sheetParent ?: key, &host);
+    return s && !s->is_panel ? host : pick.host;
+}
+
 @interface UiMenuTarget : NSObject <NSMenuDelegate, NSMenuItemValidation>
 @end
 @implementation UiMenuTarget
@@ -262,13 +279,13 @@ static NSWindow *host_window(uint64_t host) {
         if (g_popup.answered || pick.token != g_popup.token) return;
         g_popup.answered = true;
     }
-    push_answer(pick.host, pick.kind, pick.number, pick.token);
+    push_answer(pick.kind == UI_ANSWER_BAR ? bar_host(pick) : pick.host, pick.kind, pick.number, pick.token);
 }
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
     UiMenuPick *pick = item.representedObject;
     if (![pick isKindOfClass:[UiMenuPick class]]) return YES;
     // A sheet has to be answered before the app does anything else.
-    return pick.enabled && !(pick.kind == UI_ANSWER_BAR && host_window(pick.host).attachedSheet);
+    return pick.enabled && !(pick.kind == UI_ANSWER_BAR && host_window(bar_host(pick)).attachedSheet);
 }
 // Red would be hard to read on the selection, so the chosen row takes the menu's own color.
 - (void)menu:(NSMenu *)menu willHighlightItem:(NSMenuItem *)item {
@@ -520,7 +537,7 @@ static void open_popup(uint64_t host, uint32_t token, uint32_t style, NSRect at,
 uint64_t blood_ui_popup_menu(uint64_t host, uint64_t token, uint64_t style, float x, float y, float w, float h, const uint8_t *bytes, uint64_t len) {
     {
         BORROW_SHELL(s, host);
-        if (!s || s->headless || !s->window || !bytes || ![NSThread isMainThread] || g_popup.wanted || menu_is_tracking()) return 0;
+        if (!s || s->headless || !s->window || !bytes || ![NSThread isMainThread] || g_popup.wanted || loop_is_shared()) return 0;
     }
     watch_menu_tracking();
     NSData *wire = [NSData dataWithBytes:bytes length:len];

@@ -143,7 +143,13 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             cmds.focus(id)
         }
         .ToggleHud => s.tools.toggle_hud()
+        .Settings(key, m) => s.settings(key, move m, mut cmds)
+        .Front(id) => s.front = id
+        .ShowGallery => { s.gallery = true; s.asked += 1 }
+        .CloseGallery => s.gallery = false
+        .ShowSettings => if s.settings_example() is .Some(key) { s.desks.ask(key) }
     }
+    s.sweep_settings()
     s.show_bar(mut cmds)
     move cmds
 }
@@ -217,7 +223,7 @@ fn State.choose(mut s: State, story: Story, section: u64, mut cmds: ui.Cmds<Msg>
     s.page.reveal(i, mut cmds)
 }
 
-priv fn State.section(mut s: State, page: u64, i: u64, move m: SectionMsg, mut cmds: ui.Cmds<Msg>) {
+fn State.section(mut s: State, page: u64, i: u64, move m: SectionMsg, mut cmds: ui.Cmds<Msg>) {
     if page != s.page.id || i >= s.page.sections.len() { return }
     if m is .Code(.Toggle) { s.folding = if s.page.sections[i].code is .Some(c) && c.open { .Some(i) } else { .None } }
     if m is .Reset { s.silence(.Some(i)) }
@@ -237,7 +243,11 @@ priv fn State.section(mut s: State, page: u64, i: u64, move m: SectionMsg, mut c
     }
     s.announced.append_move(move host.announced)
     s.urls.append_move(move host.urls)
-    if host.settings is .Some(to) { s.desks.ask(page, i, s.page.sections[i].turn, to) }
+    if host.settings is .Some(to) {
+        let key = SettingsKey { page, section: i, turn: s.page.sections[i].turn }
+        s.desks.ask(key)
+        s.settings(key, .Show(to), mut cmds)
+    }
     if move host.asks is .Some(ask) { s.bench.asks.push(move ask) }
     match move host.reading {
         .Some(.Silence) => s.silence(.Some(i))

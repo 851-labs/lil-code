@@ -6,8 +6,6 @@ pub const CHROME: ui.SurfaceMode = .Standard { unified_toolbar: true, min_w_pt: 
 const CHROME_HIDDEN: ui.SurfaceMode = .Standard {
     start_hidden: true, unified_toolbar: true, min_w_pt: 820.0, min_h_pt: 550.0
 }
-/// What a window leaves free of the display.
-const AROUND: ui.Size = ui.Size { w: 64.0, h: 60.0 }
 
 pub fn theme(look: ui.Appearance) -> ui.tokens.Theme { if look is .Light { .Light } else { .Dark } }
 
@@ -17,19 +15,12 @@ pub fn open(title: str, wanted: ui.Size, look: ui.Appearance) -> Option<(ui.Wind
     let sh = ui.Window.open(wanted.w, wanted.h, title, theme(look), CHROME_HIDDEN)
     if !sh.is_open() { return .None }
     let _ = sh.set_appearance(look)
-    let size = sh.remember_place(title) ?? fit(mut sh, wanted)
+    let size = sh.settle_place(title, wanted, LEAST)
     sh.set_visible(true)
     .Some((move sh, size))
 }
 
-/// Makes a window of the wanted size fit its display. Gives the size it has then.
-priv fn fit(mut sh: ui.Window, wanted: ui.Size) -> ui.Size needs { ui.WindowHost } {
-    let .Some(screen) = sh.window_display() else { return wanted }
-    let room = screen.visible_rect()
-    let size = ui.Size {
-        w: std.f32.min(wanted.w, std.f32.max(LEAST.w, room.w - AROUND.w))
-        h: std.f32.min(wanted.h, std.f32.max(LEAST.h, room.h - AROUND.h))
-    }
-    if size != wanted { sh.set_logical_size(size.w.to_u32(), size.h.to_u32()) }
-    size
+/// The same window for `ui.app.Runner`.
+pub fn spec(kind: str, size: ui.Size, look: ui.Appearance) -> ui.app.WindowSpec {
+    ui.app.WindowSpec { size, least: LEAST, look, kind: kind.clone() }
 }

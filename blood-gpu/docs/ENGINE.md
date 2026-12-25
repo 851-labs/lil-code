@@ -62,7 +62,7 @@ What macOS does decides. We keep our side of a conflict in these places.
 - We have more of them, and `ui_host_abi_gen.h` declares them all. It is the text of `ui.host_abi_c_header()`; a test in `window_host_tests.blood` fails when it is old.
 
 **Windows**
-- AppKit remembers where windows were (`mac/place_mac.inc`), and there are side windows (`window/side.blood`).
+- AppKit remembers where windows were (`mac/place_mac.inc`). `ui.app.Runner` (`window/runner.blood`) runs all windows of an app as equals. It is smaller than upstream's.
 
 **Limits**
 - A frame can measure more text (`MAX_MEASURE_ENTRIES`, `MAX_MEASURE_BYTES` and `MAX_MEASURE_PENDING`). `ui.Style` is larger, and tests that hold its size have ours.

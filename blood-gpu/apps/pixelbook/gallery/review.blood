@@ -70,10 +70,7 @@ fn State.review_next(mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>)
         match s.review.poses[i].clone() {
             .Story(id) => ui.dispatch_with(mut w, mut s, .Open(id), framed, on)
             .Reveal(k) => ui.dispatch_with(mut w, mut s, .Reveal(k), framed, on)
-            .Look(look) => {
-                s.look = look
-                let _ = sh.set_appearance(look)
-            }
+            .Look(look) => s.look = look
             .Inspector => {
                 s.panes.inspector = !s.panes.inspector
                 s.slides = false
@@ -91,5 +88,5 @@ fn State.review_next(mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>)
             }
         }
     }
-    let _ = sh.post_event(ui.engine.EV_QUIT, 0, 0, 0)
+    let _ = sh.post_event(ui.engine.EV_QUIT, ui.QUIT_APP, 0, 0)
 }

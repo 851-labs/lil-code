@@ -434,9 +434,9 @@ pub extern service WindowHost {
     fn set_overlay_hits(host: u64, rects: [ui.engine.ClipRect], blocking_len: u64) -> u64 = "blood_ui_set_overlay_hits"
     fn toggle_fullscreen(host: u64) -> u64 = "blood_ui_toggle_fullscreen"
     fn post_event(host: u64, kind: u64, mods: u64, a: i64, b: i64) -> u64 = "blood_ui_post_event"
+    /// Without room in `ev` it only lets the system go on, until something happens in any window.
     fn poll(host: u64, wait_ms: u64, mut ev: [ui.engine.HostEvent]) -> u64 = "blood_ui_poll"
-    /// Takes what waits in the inbox without pumping events: for a window beside the one whose loop
-    /// polls. Zero while the window's last frame waits for its refresh.
+    /// Takes what waits in the inbox without pumping events. Zero while the window's last frame waits for its refresh.
     fn drain(host: u64, mut ev: [ui.engine.HostEvent]) -> u64 = "blood_ui_drain"
     /// Cmd chords that the app answers before the menu bar does, each `key | mods << 24` (macOS).
     fn set_own_keys(host: u64, keys: [u32]) -> u64 = "blood_ui_set_own_keys"

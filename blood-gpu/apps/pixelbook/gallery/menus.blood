@@ -10,6 +10,7 @@ fn keys(s: State, mut v: ui.View<Msg>) {
     v.key(.Char { ch: 's' }, ui.Mods { cmd: true, ctrl: true }, .Toggle(.Side))
     v.key(.Char { ch: 'r' }, ui.Mods { cmd: true }, .ResetExample)
     v.key(.Char { ch: 'd' }, ui.Mods { cmd: true, shift: true }, .Toggle(.Info))
+    v.key(.Char { ch: ',' }, ui.Mods { cmd: true }, .ShowSettings)
 }
 
 fn State.contents_action(s: State) -> str {
@@ -18,15 +19,22 @@ fn State.contents_action(s: State) -> str {
 
 /// Gives macOS the menu bar when something in it has changed.
 fn State.show_bar(mut s: State, mut cmds: ui.Cmds<Msg>) {
-    let contents = !s.palette.open && s.page.story.has_contents()
-    let reset = !s.palette.open && s.seen.reset is .Some(_)
+    // What acts on the page waits while another window has the keyboard.
+    let page = s.gallery && s.front is .Gallery
+    let contents = page && !s.palette.open && s.page.story.has_contents()
+    let reset = page && !s.palette.open && s.seen.reset is .Some(_)
+    let settings = s.settings_example() is .Some(_)
     let inspector = s.contents_action()
-    let now = "$inspector $contents $reset"
+    let now = "$inspector $contents $reset $page $settings"
     if now == s.bar { return }
     s.bar = move now
     let m = ui.Menu.new<Msg>()
     m.menu("Pixelbook") { mut a =>
         a.standard(.About)
+        a.line()
+        a.item("Settings…", .ShowSettings)
+        a.key(ui.cmd(","))
+        a.enabled(settings)
         a.line()
         a.standard(.Hide)
         a.standard(.Quit)
@@ -43,18 +51,23 @@ fn State.show_bar(mut s: State, mut cmds: ui.Cmds<Msg>) {
     m.menu("View") { mut w =>
         w.item("Find Component…", .Find)
         w.key(ui.cmd("f"))
+        w.enabled(page)
         w.item("Command Palette…", .ShowPalette)
         w.key(ui.cmd("k"))
+        w.enabled(page)
         w.item("Previous Component", .Step(-1))
         w.key(ui.cmd("["))
+        w.enabled(page)
         w.item("Next Component", .Step(1))
         w.key(ui.cmd("]"))
+        w.enabled(page)
         w.line()
         w.item("Reset Example", .ResetExample)
         w.key(ui.cmd("r"))
         w.enabled(reset)
         w.item("Toggle Sidebar", .Toggle(.Side))
         w.key(ui.keys(.Char { ch: 's' }, ui.Mods { cmd: true, ctrl: true }))
+        w.enabled(page)
         w.item(inspector, .Toggle(.Info))
         w.key(ui.cmd_shift("d"))
         w.enabled(contents)
@@ -63,6 +76,9 @@ fn State.show_bar(mut s: State, mut cmds: ui.Cmds<Msg>) {
         w.standard(.Close)
         w.standard(.Minimize)
         w.standard(.Zoom)
+        w.line()
+        w.item("Pixelbook", .ShowGallery)
+        w.key(ui.cmd("0"))
     }
     cmds.menu_bar(move m)
 }

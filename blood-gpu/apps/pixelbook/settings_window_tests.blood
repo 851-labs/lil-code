@@ -25,11 +25,83 @@ test "a window takes over what was changed in Settings" {
     assert !pixelbook.examples.panels.start(2).demo.window.work.preferences.animations
 }
 test "an example has one desk, and a new turn gets a new one" {
-    let d = SettingsDesks {}
-    d.ask(1, 0, 0, .General)
-    d.ask(1, 0, 0, .Accounts)
-    assert d.all.len() == 1 && d.all[0].wanted == .Some(client.settings.Section.Accounts)
-    d.ask(1, 0, 1, .General)
-    d.ask(1, 2, 0, .General)
-    assert d.all.len() == 3
+    let s = State.open("panels")
+    let key = SettingsKey { page: s.page.id, section: 0, turn: s.page.sections[0].turn }
+    s.desks.ask(key)
+    s.desks.ask(key)
+    assert s.desks.all.len() == 1 && s.desks.all[0].open && s.desks.all[0].asked == 2
+    s.desks.ask(SettingsKey { turn: key.turn + 1, ..key })
+    assert s.desks.all.len() == 2
+    // Only the running example keeps its own.
+    s.sweep_settings()
+    assert s.desks.all.len() == 1 && s.desks.all[0].key == key
+}
+
+fn after_turn(
+    mut s: State, id: WinId, mut sh: ui.Window, mut w: ui.Scene<Msg>, move _t: ui.Turn
+) -> (bool, u64) needs { ui.WindowHost } {
+    if id is .Settings(key) { s.after_settings(key, sh, mut w) } else { (false, 0) }
+}
+fn turns(mut r: ui.app.Runner<WinId, Msg>, mut s: State, n: u64) -> bool needs { ui.WindowHost, ui.ProbeHost } {
+    for _ in 0..n {
+        // The screen's refresh, which brings the app what a frame told it.
+        for k in s.desks.all {
+            let host = r.host(.Settings(k.key))
+            if host != 0 { let _ = ui.WindowHost.post_event(host, ui.engine.EV_TICK.to_u64(), 0, 0, 0) }
+        }
+        let goes_on = r.next(mut s, windows, draw_window, on, |mut s, id, mut sh, mut w, move t| -> (bool, u64) {
+            after_turn(mut s, id, mut sh, mut w, move t)
+        })
+        if !goes_on { return false }
+    }
+    true
+}
+fn key(r: ui.app.Runner<WinId, Msg>, id: WinId, mods: u64, code: i64) needs { ui.WindowHost } {
+    assert ui.WindowHost.post_event(r.host(id), ui.engine.EV_KEY.to_u64(), mods, code, 0) != 0
+}
+test "Settings goes on without the gallery, which can come back, and the app ends with the last of them" {
+    provide { ui.WindowHost, ui.ProbeHost } {
+        let s = State.open("panels")
+        let r = ui.app.Runner.headless<WinId, Msg>()
+        assert turns(mut r, mut s, 6) && r.count() == 1
+        let desk = SettingsKey { page: s.page.id, section: 0, turn: s.page.sections[0].turn }
+        s.desks.ask(desk)
+        assert turns(mut r, mut s, 6) && r.count() == 2
+        assert r.scene(.Settings(desk)) is .Some(w) && w.place_named("Show thread timestamps") is .Some(_)
+        // The keyboard starts in its list, and comes back to the control that had it.
+        let list = if r.scene(.Settings(desk)) is .Some(w) { w.focused() } else { ui.Id.none() }
+        assert !list.is_none()
+        key(r, .Settings(desk), 0, 9)
+        assert turns(mut r, mut s, 2)
+        let control = if r.scene(.Settings(desk)) is .Some(w) { w.focused() } else { ui.Id.none() }
+
+        assert ui.WindowHost.post_event(r.host(.Gallery), ui.engine.EV_QUIT.to_u64(), 0, 0, 0) != 0
+        assert turns(mut r, mut s, 3) && !r.is_open(.Gallery) && r.is_open(.Settings(desk))
+        s.gallery = true
+        assert turns(mut r, mut s, 4) && r.count() == 2
+        // Escape closes Settings alone. It keeps its place for the next time.
+        key(r, .Settings(desk), 0, 27)
+        assert turns(mut r, mut s, 3) && r.is_open(.Gallery) && !r.is_open(.Settings(desk)) && s.desks.all.len() == 1
+        s.desks.ask(desk)
+        assert turns(mut r, mut s, 5) && control != list
+        assert r.scene(.Settings(desk)) is .Some(w) && w.focused() == control
+        key(r, .Settings(desk), 0, 27)
+        assert turns(mut r, mut s, 3) && r.count() == 1
+        assert ui.WindowHost.post_event(r.host(.Gallery), ui.engine.EV_QUIT.to_u64(), 0, 0, 0) != 0
+        assert !turns(mut r, mut s, 3)
+        r.close()
+    }
+}
+test "Command-comma opens the settings of the example, once" {
+    provide { ui.WindowHost, ui.ProbeHost } {
+        let s = State.open("panels")
+        let r = ui.app.Runner.headless<WinId, Msg>()
+        assert turns(mut r, mut s, 6)
+        key(r, .Gallery, 1, 44)
+        assert turns(mut r, mut s, 4)
+        assert s.desks.all.len() == 1 && r.count() == 2
+        key(r, .Gallery, 1, 44)
+        assert turns(mut r, mut s, 4) && r.count() == 2 && s.desks.all[0].asked == 2
+        r.close()
+    }
 }

@@ -4,8 +4,11 @@ namespace kit
 pub const FACE_CODE_MEDIUM: u8 = ui.FACE_USER
 pub const FACE_CODE_SEMIBOLD: u8 = ui.FACE_USER + 1u8
 
-/// Every window that shows them asks for them once, after it opened. Without this they are the system font.
-pub fn add_code_faces(mut w: ui.Window) needs { ui.WindowHost } {
-    let _ = w.font(FACE_CODE_MEDIUM, ".AppleSystemUIFontMonospaced-Medium", 1u8)
-    let _ = w.font(FACE_CODE_SEMIBOLD, ".AppleSystemUIFontMonospaced-Semibold", 2u8)
+/// Every window that shows them asks for them once, when it opens (`ui.app.WindowSpec.faces`). Without this
+/// they are the system font.
+pub fn code_faces() -> Vec<ui.WindowFace> {
+    [
+        ui.WindowFace { face: FACE_CODE_MEDIUM, spec: ".AppleSystemUIFontMonospaced-Medium", weight: 1 }
+        ui.WindowFace { face: FACE_CODE_SEMIBOLD, spec: ".AppleSystemUIFontMonospaced-Semibold", weight: 2 }
+    ]
 }

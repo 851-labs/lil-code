@@ -247,6 +247,13 @@ priv fn Offer.take<Msg>(move choices: Choices, mut from: Vec<Msg>) -> Offer<Msg>
     Offer<Msg> { choices: move choices, msgs: move msgs }
 }
 
+fn Offer.copied<Msg: std.Clone>(o: Offer<Msg>) -> Offer<Msg> {
+    Offer<Msg> {
+        choices: Choices { base: o.choices.base, slots: o.choices.slots.clone(), sends: o.choices.sends }
+        msgs: [m.clone() for m in o.msgs]
+    }
+}
+
 fn Offer.message<Msg: std.Clone>(o: Offer<Msg>, id: u32) -> Option<Msg> {
     if id < o.choices.base { return .None }
     let i = (id - o.choices.base).to_u64()
@@ -288,6 +295,14 @@ struct MenuDesk<Msg> {
 }
 
 fn MenuDesk.new<Msg>() -> MenuDesk<Msg> { MenuDesk<Msg> { bar_wire: std.bytes.Bytes.new() } }
+
+/// Answers the menu bar that another window of the app set. The next bar of this one has a new number.
+fn MenuDesk.take_bar<Msg: std.Clone>(mut d: MenuDesk<Msg>, token: u32, wire: std.bytes.Bytes, offer: Offer<Msg>) {
+    d.token = std.num.max(d.token, token)
+    d.bar_token = token
+    d.bar_wire = wire.clone()
+    d.bar = .Some(offer.copied())
+}
 
 fn asks_for_menu(ev: ui.InputEvent, press: bool) -> bool {
     match ev.kind {
@@ -453,9 +468,8 @@ fn fetch_answers<Msg>(mut w: ui.Scene<Msg>, host: u64, ev: HostEvent) needs { ui
 }
 
 /// Sends what the last updates asked of the host. Runs between a frame and the next wait.
-fn run_errands<Msg>(sh: ui.Window, mut w: ui.Scene<Msg>) needs { ui.WindowHost } {
+fn run_errands<Msg>(host: u64, mut w: ui.Scene<Msg>) needs { ui.WindowHost } {
     if w.menus.errands.is_empty() { return }
-    let host = sh.core.host_handle()
     let errands = move w.menus.errands
     w.menus.errands = []
     for errand in move errands {

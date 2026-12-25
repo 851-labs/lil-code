@@ -9,22 +9,25 @@ namespace pixelbook
         // The scene is new, so it needs a menu bar and the keyboard again.
         s.bar = ""
         let sh = ui.Window.adopt(k.window, replay.window.theme(s.look), replay.window.CHROME)
-        let scene = ui.Scene.new<Msg>(s.wide, SIZE.h)
-        ui.dispatch_with(mut scene, mut s, .Start, framed, on)
+        let r = ui.app.Runner.new<WinId, Msg>()
+        r.adopt(.Gallery, move sh, ui.Size { w: s.wide, h: SIZE.h }, s.look, .CloseGallery)
         provide { std.Unsafe } { provide { Voice, pixelbook.benchmarks.Mac } {
-            sh.run_probed(mut scene, mut s, framed, on) { mut s, mut sh, mut w, move t =>
-                after(mut s, mut sh, mut w, t)
-            }
+            while r.next(mut s, windows, draw_window, on, |mut s, id, mut sh, mut w, move t| -> (bool, u64) {
+                after(mut s, id, mut sh, mut w, t)
+            }) {}
         } }
-        leave(move sh, move s)
+        leave(move r, move s)
     }
 }
 
-/// Closes the window with the settings beside it, or keeps it for a newer image.
-fn leave(move sh: ui.Window, move s: State) -> u64 needs { ui.WindowHost } {
-    let s = move s
-    s.desks.close()
+/// Closes the windows, or keeps the gallery's for a newer image.
+fn leave(move r: ui.app.Runner<WinId, Msg>, move s: State) -> u64 needs { ui.WindowHost } {
+    let (r, s) = (move r, move s)
+    let gallery = r.take(.Gallery)
+    r.close()
+    s.desks.all.clear()
     let (tools, look, page) = (s.tools.clone(), s.look, s.page.story.id.clone())
+    let .Some(sh) = move gallery else { return 0 }
     replay.hot.leave(move sh, tools, page, look, move s)
 }
 

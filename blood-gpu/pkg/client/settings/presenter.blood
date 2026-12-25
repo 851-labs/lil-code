@@ -1,47 +1,70 @@
-/// Settings in a window of its own. Each owner has one: opening it again brings the same window forward,
-/// with its history. Closing it gives everything on screen back and keeps what the next one needs.
+/// Settings in a window of its own. Each owner has one, and keeps it while the window is closed, with its history:
 ///
-///     desk.open(.Some(.Accounts), work, look)
-///     // After every frame of the main window:
-///     for out in move desk.turn(work, look) { .. }
-///     wait = desk.wait_ms(wait)
+///     sh.window(.Settings, "Settings", client.settings.window(look), .Settings(.Close))
+///     sh.shows(desk.revision(work))
+///     sh.on_open(.Settings(.Starts))
+///     // It draws with `desk.draw`, and answers its messages with `desk.on`.
 namespace client.settings
 
 priv const SIZE: ui.Size = ui.Size { w: 900.0, h: 612.0 }
 priv const LEAST: ui.Size = ui.Size { w: 700.0, h: 484.0 }
 
+pub fn window(look: ui.Appearance) -> ui.app.WindowSpec {
+    ui.app.WindowSpec {
+        size: SIZE, least: LEAST, look, kind: "Settings", auxiliary: true
+        // The menu bar has the same keys for the app's pages.
+        own_keys: [ui.cmd(k) for k in KEYS]
+        faces: kit.code_faces()
+    }
+}
+
 pub struct Presenter {
     pub settings: Settings
-    pub window: Option<ui.SideWindow<Msg>> = .None
-    look: ui.Appearance = .System
-    /// What had the last window's keyboard.
-    keys: ui.Id = ui.Id.none()
-    /// Which `changes` of the workspace the window shows.
-    shown: u64 = 0
-    /// What the owner has to do since the last `turn`.
-    outs: Vec<Out> = []
+    /// What had the last window's keyboard. The owner notes it after every frame.
+    pub keys: ui.Id = ui.Id.none()
+    /// The window has yet to give the keyboard back to it.
+    fresh: bool = false
+    /// Counts what the server told.
+    told: u64 = 0
 }
 
 /// Its window has no glass of others, so the numbers start at 1.
 pub fn Presenter.new(report: model.ServerReport) -> Presenter { Presenter { settings: Settings.new(report, 1) } }
 
-pub fn Presenter.is_open(s: Presenter) -> bool { s.window is .Some(_) }
+/// Changes with everything that the window shows and that its own messages don't change.
+pub fn Presenter.revision(s: Presenter, work: client.workspace.Workspace) -> u64 { work.changes + s.told }
 
-/// The window's content, and what `Settings.on` needs.
-priv struct Room { settings: Settings, work: view client.workspace.Workspace, outs: Vec<Out> = [] }
-
-priv fn room(r: Room, mut v: ui.View<Msg>) {
-    r.settings.keys(mut v)
+pub fn Presenter.draw(s: Presenter, work: client.workspace.Workspace, mut v: ui.View<Msg>) {
+    s.settings.keys(mut v)
     let p = kit.palette_of(v.look())
     let (w, h) = (v.width(), v.height())
     v.stack("window", ui.Box { h: .Fill }) { mut v =>
-        r.settings.draw(r.work, p, w, h, mut v)
-        r.settings.draw_over(p, mut v)
+        s.settings.draw(work, p, w, h, mut v)
+        s.settings.draw_over(p, mut v)
     }
 }
-priv fn answer(mut r: Room, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
-    r.outs.push(r.settings.on(move m, r.work, mut c))
-    move c
+
+/// For the owner to send after each frame, if there is one: a new window gives the keyboard back once its
+/// controls are there.
+pub fn Presenter.next(s: Presenter) -> Option<Msg> {
+    // The list learns where it is from its first frame.
+    if s.fresh && !s.settings.list.box.is_none() { .Some(.Opened(s.keys)) } else { .None }
+}
+
+/// Answers what the owner has to do.
+pub fn Presenter.on(
+    mut s: Presenter, move msg: Msg, work: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>
+) -> Out {
+    if msg is .Opened(_) { s.fresh = false }
+    if msg is .Starts { s.fresh = true }
+    s.settings.on(move msg, work, mut cmds)
+}
+
+/// Tells the server's panel what the owner found out.
+pub fn Presenter.tell(mut s: Presenter, move action: model.AccessAction) {
+    // A cancelled request has nothing to drop: its answer is what got here.
+    let _ = s.settings.accounts.access.perform(move action)
+    s.told += 1
 }
 
 priv const KEYS: [str; 5] = ["[", "]", "1", "2", "3"]
@@ -53,82 +76,4 @@ fn Settings.keys(s: Settings, mut v: ui.View<Msg>) {
     v.key(.Tab, ui.Mods { ctrl: true }, .Beside(true))
     v.key(.Tab, ui.Mods { ctrl: true, shift: true }, .Beside(false))
     v.key(.Escape, ui.Mods {}, .Close)
-}
-
-/// Brings the window to the front, at `section` or where it was. Call `turn` next: it draws a new window
-/// before it shows it.
-pub fn Presenter.open(
-    mut s: Presenter, section: Option<Section>, work: client.workspace.Workspace, look: ui.Appearance
-) needs { ui.WindowHost } {
-    let now = if s.window is .Some(w) { w.scene.now_ns } else { 0 }
-    if section is .Some(to) { s.outs.push(s.settings.select(to, work, now)) }
-    if move std.mem.replace(mut s.window, .None) is .Some(w) {
-        let w = move w
-        w.scene.invalidate()
-        w.show()
-        s.window = .Some(move w)
-        return
-    }
-    let .Some(w) = ui.SideWindow.open<Msg>("Settings", SIZE, LEAST, look) else { return }
-    kit.add_code_faces(mut w.sh)
-    // The menu bar has the same keys for the app's pages.
-    let _ = w.own_keys([ui.cmd(k) for k in KEYS].view_of())
-    s.look = look
-    s.window = .Some(move w)
-}
-
-/// Runs the window for one turn, and answers what the owner has to do now. The window shows it in the next one.
-pub fn Presenter.turn(
-    mut s: Presenter, work: client.workspace.Workspace, look: ui.Appearance
-) -> Vec<Out> needs { ui.WindowHost } {
-    let outs = std.mem.replace(mut s.outs, [])
-    let .Some(w) = move std.mem.replace(mut s.window, .None) else { return move outs }
-    let w = move w
-    if look != s.look {
-        let _ = w.sh.set_appearance(look)
-        s.look = look
-    }
-    if work.changes != s.shown {
-        s.shown = work.changes
-        w.scene.invalidate()
-    }
-    let fresh = w.scene.frames == 0
-    let r = Room { settings: move s.settings, work, outs: move outs }
-    let goes_on = w.turn(mut r, room, answer)
-    if goes_on && fresh {
-        w.show()
-        ui.dispatch_with(mut w.scene, mut r, .Opened(s.keys), room, answer)
-        goes_on = w.turn(mut r, room, answer)
-    }
-    let Room { settings, outs: said, .. } = move r
-    s.settings = move settings
-    if goes_on { s.window = .Some(move w) } else { s.put_away(move w) }
-    said.retain { out => !(out is .Nothing) }
-    move said
-}
-
-/// Tells the server's panel what the owner found out.
-pub fn Presenter.tell(mut s: Presenter, move action: model.AccessAction) {
-    // A cancelled request has nothing to drop: its answer is what got here.
-    let _ = s.settings.accounts.access.perform(move action)
-    if move std.mem.replace(mut s.window, .None) is .Some(w) {
-        let w = move w
-        w.scene.invalidate()
-        s.window = .Some(move w)
-    }
-}
-
-/// How long the main window's loop may rest.
-pub fn Presenter.wait_ms(s: Presenter, wait_ms: u64) -> u64 needs { ui.WindowHost } {
-    if s.window is .Some(w) { w.wait_ms(wait_ms) } else { wait_ms }
-}
-
-/// Closes the window. The next one opens in the same place.
-pub fn Presenter.close(mut s: Presenter) needs { ui.WindowHost } {
-    if move std.mem.replace(mut s.window, .None) is .Some(w) { s.put_away(move w) }
-}
-priv fn Presenter.put_away(mut s: Presenter, move w: ui.SideWindow<Msg>) needs { ui.WindowHost } {
-    let w = move w
-    s.keys = w.scene.focused()
-    w.close()
 }

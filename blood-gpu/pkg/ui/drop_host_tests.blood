@@ -67,36 +67,50 @@ priv fn put_away() needs { ui.PrivateBoard } {
     let _ = ui.PrivateBoard.put(none.view_of(), none.view_of(), 0u64)
 }
 
-priv struct Desk { side: ui.SideWindow<Msg>, s: State = State {} }
-priv fn Desk.open() -> Desk needs { ui.WindowHost } {
-    let sh = ui.Window.open(300.0, 200.0, "Drops", .Dark, .Headless {})
-    let d = Desk { side: ui.SideWindow.over(move sh, 300.0, 200.0) }
+/// The only window of its app.
+priv const ONLY: u8 = 0
+priv struct Desk { windows: ui.app.Runner<u8, Msg>, s: State = State {} }
+priv fn Desk.open() -> Desk needs { ui.WindowHost, ui.ProbeHost } {
+    let d = Desk { windows: ui.app.Runner.headless<u8, Msg>() }
     d.turn()
     d
 }
-priv fn Desk.turn(mut d: Desk) needs { ui.WindowHost } { assert d.side.turn(mut d.s, draw, on) }
-priv fn Desk.drag(mut d: Desk, phase: u32, x: f32) -> bool needs { ui.WindowHost, ui.PrivateBoard } {
-    let taken = ui.PrivateBoard.drag(d.side.sh.host_handle(), phase.to_u64(), x, 20.0) == 1
+priv fn Desk.host(d: Desk) -> u64 { d.windows.host(ONLY) }
+priv fn Desk.turn(mut d: Desk) needs { ui.WindowHost, ui.ProbeHost } {
+    assert d.windows.next(mut d.s, shown, |_id, s, mut v| draw(s, mut v), on, rest)
+}
+priv fn shown(_s: State, mut sh: ui.app.Shell<u8, Msg>) {
+    let size = ui.Size { w: 300.0, h: 200.0 }
+    sh.window(ONLY, "Drops", ui.app.WindowSpec { size, least: size, kind: "Drops" }, .Got("closed"))
+}
+priv fn rest(
+    mut _s: State, _id: u8, mut _sh: ui.Window, mut _w: ui.Scene<Msg>, move _t: ui.Turn
+) -> (bool, u64) {
+    (false, 0)
+}
+priv fn Desk.drag(mut d: Desk, phase: u32, x: f32) -> bool
+    needs { ui.WindowHost, ui.ProbeHost, ui.PrivateBoard } {
+    let taken = ui.PrivateBoard.drag(d.host(), phase.to_u64(), x, 20.0) == 1
     d.turn()
     taken
 }
-priv fn Desk.paste(mut d: Desk) needs { ui.WindowHost } {
-    assert d.side.sh.post_event(ui.engine.EV_DOWN, 0, 160, 160)
-    assert d.side.sh.post_event(ui.engine.EV_UP, 0, 160, 160)
-    assert d.side.sh.post_event(ui.engine.EV_KEY, 1u32, 118, 9)
+priv fn Desk.paste(mut d: Desk) needs { ui.WindowHost, ui.ProbeHost } {
+    assert ui.WindowHost.post_event(d.host(), ui.engine.EV_DOWN.to_u64(), 0, 160, 160) != 0
+    assert ui.WindowHost.post_event(d.host(), ui.engine.EV_UP.to_u64(), 0, 160, 160) != 0
+    assert ui.WindowHost.post_event(d.host(), ui.engine.EV_KEY.to_u64(), 1, 118, 9) != 0
     d.turn()
 }
 
 test "a picture dropped on a window arrives with its size" {
-    provide { ui.WindowHost, ui.PrivateBoard } {
+    provide { ui.WindowHost, ui.ProbeHost, ui.PrivateBoard } {
         defer put_away()
         put_png(false)
         let d = Desk.open()
-        defer d.side.close()
+        defer d.windows.close()
         // AppKit asks before the app has answered, and then again.
         assert !d.drag(ui.engine.DROP_OVER, 20.0)
         assert d.drag(ui.engine.DROP_OVER, 20.0)
-        assert d.side.scene.drops.items[0].state is .Listed
+        assert d.windows.scene(ONLY) is .Some(w) && w.drops.items[0].state is .Listed
         assert d.drag(ui.engine.DROP_LAND, 20.0)
         assert d.s.log == ["picture ready '' 2x1"]
         assert !d.drag(ui.engine.DROP_LAND, 20.0)
@@ -104,11 +118,11 @@ test "a picture dropped on a window arrives with its size" {
 }
 
 test "a drag that nothing takes is refused" {
-    provide { ui.WindowHost, ui.PrivateBoard } {
+    provide { ui.WindowHost, ui.ProbeHost, ui.PrivateBoard } {
         defer put_away()
         put_png(false)
         let d = Desk.open()
-        defer d.side.close()
+        defer d.windows.close()
         d.s.takes = false
         assert !d.drag(ui.engine.DROP_OVER, 20.0)
         assert !d.drag(ui.engine.DROP_OVER, 21.0)
@@ -118,10 +132,10 @@ test "a drag that nothing takes is refused" {
 }
 
 test "pasting takes text before a picture, and says so when there is nothing" {
-    provide { ui.WindowHost, ui.PrivateBoard } {
+    provide { ui.WindowHost, ui.ProbeHost, ui.PrivateBoard } {
         defer put_away()
         let d = Desk.open()
-        defer d.side.close()
+        defer d.windows.close()
         put(TEXT_TYPE, "words", false)
         d.paste()
         put_png(true)
@@ -135,10 +149,10 @@ test "pasting takes text before a picture, and says so when there is nothing" {
 }
 
 test "pasting takes files before their names as text" {
-    provide { ui.WindowHost, ui.PrivateBoard } {
+    provide { ui.WindowHost, ui.ProbeHost, ui.PrivateBoard } {
         defer put_away()
         let d = Desk.open()
-        defer d.side.close()
+        defer d.windows.close()
         put(FILE_TYPE, "file:///usr/share/dict/README", false)
         put(TEXT_TYPE, "README", true)
         put(FILE_TYPE, "file:///usr/share/", true)
@@ -150,16 +164,16 @@ test "pasting takes files before their names as text" {
 
 priv fn copy(d: Desk, p: ui.Parcel) -> bool needs { ui.WindowHost } {
     let wire = ui.engine.parcel_wire(p)
-    ui.WindowHost.send_parcel(d.side.sh.host_handle(), 0.0, 0.0, 0.0, 0.0, -1.0, wire.view_of()) == 1
+    ui.WindowHost.send_parcel(d.host(), 0.0, 0.0, 0.0, 0.0, -1.0, wire.view_of()) == 1
 }
 
 test "a copied picture pastes again, even after it was released" {
-    provide { ui.WindowHost, ui.PrivateBoard } {
+    provide { ui.WindowHost, ui.ProbeHost, ui.PrivateBoard } {
         defer put_away()
         put_png(false)
         let d = Desk.open()
-        defer d.side.close()
-        let host = d.side.sh.host_handle()
+        defer d.windows.close()
+        let host = d.host()
         let held = ui.engine.fetch_parcels(host, ui.engine.PARCELS_CLIPBOARD)[0].clone()
         put(TEXT_TYPE, "words", false)
         assert copy(d, held)
@@ -176,12 +190,12 @@ test "a copied picture pastes again, even after it was released" {
 }
 
 test "a picture without a file is promised as one, and as pixels" {
-    provide { ui.WindowHost, ui.PrivateBoard } {
+    provide { ui.WindowHost, ui.ProbeHost, ui.PrivateBoard } {
         defer put_away()
         put_png(false)
         let d = Desk.open()
-        defer d.side.close()
-        let held = ui.engine.fetch_parcels(d.side.sh.host_handle(), ui.engine.PARCELS_CLIPBOARD)[0].clone()
+        defer d.windows.close()
+        let held = ui.engine.fetch_parcels(d.host(), ui.engine.PARCELS_CLIPBOARD)[0].clone()
         put(TEXT_TYPE, "words", false)
         let wire = ui.engine.parcel_wire(held)
         assert ui.PrivateBoard.promise(wire.view_of()) == 1
@@ -191,11 +205,11 @@ test "a picture without a file is promised as one, and as pixels" {
 }
 
 test "a file is copied as a file" {
-    provide { ui.WindowHost, ui.PrivateBoard } {
+    provide { ui.WindowHost, ui.ProbeHost, ui.PrivateBoard } {
         defer put_away()
         put(TEXT_TYPE, "words", false)
         let d = Desk.open()
-        defer d.side.close()
+        defer d.windows.close()
         let file = ui.Parcel { kind: .Text, source: "file:/usr/share/dict/README", name: "README" }
         assert copy(d, file)
         assert !copy(d, ui.Parcel { source: "file:/nowhere/lost", ..file })

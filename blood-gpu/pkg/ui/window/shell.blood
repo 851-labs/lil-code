@@ -213,6 +213,35 @@ pub fn Window.remember_place(mut sh: ui.Window, kind: str) -> Option<ui.Size> ne
     .Some(ui.Size { w: (size >> 32).to_f32(), h: (size & 0xFFFF_FFFF).to_f32() })
 }
 
+/// Puts a new window where the last one of its kind was. The first one stands in the middle, as large as
+/// `wanted` if its display has room. Gives the size it has then.
+pub fn Window.settle_place(
+    mut sh: ui.Window, kind: str, wanted: ui.Size, least: ui.Size
+) -> ui.Size needs { ui.WindowHost } {
+    if sh.remember_place(kind) is .Some(size) { return size }
+    let .Some(screen) = sh.window_display() else { return wanted }
+    let room = screen.visible_rect()
+    let size = ui.Size {
+        w: std.f32.min(wanted.w, std.f32.max(least.w, room.w - AROUND.w))
+        h: std.f32.min(wanted.h, std.f32.max(least.h, room.h - AROUND.h))
+    }
+    if size != wanted { sh.set_logical_size(size.w.to_u32(), size.h.to_u32()) }
+    size
+}
+/// What a new window leaves free of the display.
+const AROUND: ui.Size = ui.Size { w: 64.0, h: 60.0 }
+
+/// Command chords that this window answers itself, although the menu bar has items with the same keys.
+pub fn Window.set_own_keys(mut sh: ui.Window, chords: [ui.KeyChord]) -> bool needs { ui.WindowHost } {
+    let packed: Vec<u32> = []
+    for c in chords {
+        let m = c.mods.to_u32()
+        // The host counts Command first: Command, Shift, Option, Control.
+        packed.push(c.key_code | ((m >> 3 & 1u32) | (m & 1u32) << 1 | (m >> 1 & 1u32) << 2 | (m >> 2 & 1u32) << 3) << 24)
+    }
+    ui.WindowHost.set_own_keys(sh.core.host_handle(), packed.view_of()) == 1
+}
+
 /// Updates logical viewport size in points.
 @budget(max_heap_allocs: 0)
 pub fn Window.set_logical_size(mut sh: ui.Window, w_pt: u32, h_pt: u32) needs { ui.WindowHost } {
@@ -480,7 +509,7 @@ priv fn live_relayout_apply(mut st: LiveRelayoutBox, target_host: u64, modal_ev:
     1u64
 }
 
-/// The events of a window beside the one whose loop polls (see `side.blood`). Never waits.
+/// The events of a window whose loop doesn't wait itself (see `runner.blood`).
 fn Window.drain(mut sh: ui.Window, mut ev: [ui.engine.HostEvent]) -> u64 needs { ui.WindowHost } {
     if sh.core.host_handle() == 0u64 { return 0u64 }
     flush_ime(mut sh)
@@ -911,6 +940,9 @@ pub fn LiveRelayoutPool.unpark_last<Msg>(mut p: ui.LiveRelayoutPool, mut sh: ui.
         w.fullscreen = out_fs
     }
 }
+
+/// A face for `Window.font`.
+pub struct WindowFace { face: u8, spec: str, weight: u8 }
 
 /// Registers face slot `face` (`ui.FACE_USER` or above) with family or font path `spec`.
 pub fn Window.font(mut sh: ui.Window, face: u8, spec: str, weight: u8) -> bool needs { ui.WindowHost } {

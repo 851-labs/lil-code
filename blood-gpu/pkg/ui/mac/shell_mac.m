@@ -291,9 +291,9 @@ static bool board_has_parcels(NSPasteboard *board);
 static void take_drops(NSView *view);
 static void run_popup(void);
 static bool menu_is_tracking(void);
+static bool loop_is_shared(void);
 static void share_loop_for_resize(uint64_t host);
 static void unshare_loop_for_resize(uint64_t host);
-static uint64_t        g_pumping_host = 0;  // The window whose loop called poll last.
 static void end_menu_tracking(void);
 static uint32_t press_mods(NSEvent *e);
 static uint32_t release_mods(NSEvent *e);
@@ -774,7 +774,7 @@ static bool dispatch_live_modal_event(MacShell **sp, HostEvent ev) {
 
 static void post_wakeup_event(void) {
     // An open menu looks at the inbox itself, and would let these pile up.
-    if ([NSThread isMainThread] && menu_is_tracking()) return;
+    if ([NSThread isMainThread] && loop_is_shared()) return;
     if (!ui_shell_wake_claim(&g_wake_pending)) return;
     dispatch_async(dispatch_get_main_queue(), ^{
         ui_shell_wake_clear(&g_wake_pending);
@@ -988,7 +988,7 @@ static void on_shader_ready(void *ctx) {
 // Milliseconds that events wait for the refresh of the frame just shown, or 0. A drawable does the
 // same in other windows. Without it a trackpad would render frames that no display can show.
 static uint64_t shell_hold_ms(MacShell *s) {
-    if (!s || !s->paced || menu_is_tracking()) return 0uLL;
+    if (!s || !s->paced || loop_is_shared()) return 0uLL;
     uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     if (now >= s->paced_until_ns) { s->paced = false; return 0uLL; }
     return (s->paced_until_ns - now) / 1000000uLL + 1uLL;
@@ -1593,7 +1593,7 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
     BORROW_SHELL(s, self.shellHandle);
     if (!s) return;
     s->in_live_resize = true;
-    if (s->handle != g_pumping_host) share_loop_for_resize(s->handle);
+    share_loop_for_resize(s->handle);
 }
 
 - (void)viewDidEndLiveResize {
@@ -3298,11 +3298,14 @@ static uint64_t blood_ui_poll_impl(
     uint64_t host, uint64_t wait_ms, HostEvent *ev_buf, uint64_t ev_cap,
     UiLiveEventFn on_live, uint64_t ctx
 ) {
-    if (!ev_buf || ev_cap == 0 || tl_live_poll.in_callback) return 0u;
+    // Without room for events it only lets AppKit go on, for a loop that then drains every window.
+    if ((!ev_buf && ev_cap > 0) || tl_live_poll.in_callback) return 0u;
     MacShell *s = borrow_shell(host);
     if (!s) return 0u;
     if (s->headless) {
-        return poll_headless_shell(host, s, wait_ms, ev_buf, ev_cap, on_live, ctx);
+        if (ev_cap > 0) return poll_headless_shell(host, s, wait_ms, ev_buf, ev_cap, on_live, ctx);
+        end_shell_borrow(s);
+        return 0u;
     }
 
     flush_fd_overflow(host, s);
@@ -3331,7 +3334,6 @@ static uint64_t blood_ui_poll_impl(
 
     run_host_errands();
     // Runs on a stack of its own, so that an open menu can hand the time back (menu_mac.inc).
-    g_pumping_host = host;
     uint64_t pump_ms = first_ms;
     bool held;
     do {
@@ -3654,10 +3656,10 @@ static uint64_t blood_ui_poll_impl(
 
     tl_live_poll = prev_scope;
 
-    return drain_shell(host, ev_buf, ev_cap);
+    return ev_cap == 0 ? 0u : drain_shell(host, ev_buf, ev_cap);
 }
 
-// Events of a window whose loop doesn't poll, because the loop of another window pumps AppKit for it.
+// Events of one window, for an app whose loop lets AppKit go on for all of them at once.
 uint64_t blood_ui_drain(uint64_t host, HostEvent *ev_buf, uint64_t ev_cap) {
     if (!ev_buf || ev_cap == 0uLL || tl_live_poll.in_callback) return 0uLL;
     {

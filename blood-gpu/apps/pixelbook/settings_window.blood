@@ -2,106 +2,164 @@
 /// when the example starts over or its page goes away.
 namespace pixelbook
 
+/// The running example that a settings window belongs to.
+@derive(Copy, Eq) struct SettingsKey { page: u64, section: u64, turn: u64 }
+
 /// The settings of one running example, kept while its window is closed.
 struct SettingsDesk {
-    page: u64, section: u64, turn: u64
-    wanted: Option<client.settings.Section>
-    presenter: Option<client.settings.Presenter> = .None
-    server: client.samples.Server = client.samples.Server.on_host(.Mac)
+    key: SettingsKey
+    open: bool = false
+    /// How often the example asked for it.
+    asked: u64 = 0
+    presenter: client.settings.Presenter
+    server: client.samples.Server
+}
+
+fn SettingsDesk.new(key: SettingsKey) -> SettingsDesk {
+    let server = client.samples.Server.on_host(.Mac)
+    SettingsDesk { key, presenter: client.settings.Presenter.new(server.report()), server: move server }
 }
 
 struct SettingsDesks { all: Vec<SettingsDesk> = [] }
 
-/// Has the example's window open at `to` after this frame.
-fn SettingsDesks.ask(mut d: SettingsDesks, page: u64, section: u64, turn: u64, to: client.settings.Section) {
-    if d.all.find_index({ k => k.page == page && k.section == section && k.turn == turn }) is .Some(i) { d.all[i].wanted = .Some(to) }
-    else { d.all.push(SettingsDesk { page, section, turn, wanted: .Some(to) }) }
-}
-fn SettingsDesks.wait_ms(d: SettingsDesks, wait: u64) -> u64 needs { ui.WindowHost } {
-    let least = wait
-    for k in d.all { if k.presenter is .Some(p) { least = k.server.wait_ms(ui.WindowHost.now_ns(), p.wait_ms(least)) } }
-    least
-}
-/// The first open window, for a replay that looks for `name` in it.
-fn SettingsDesks.other(d: SettingsDesks, name: str) -> Option<replay.tools.Other> {
-    for k in d.all { if k.presenter is .Some(p) && p.window is .Some(w) { return .Some(replay.tools.Other { host: w.sh.host_handle(), moving: w.is_moving(), at: if name == "" { .None } else { w.scene.place_named(name) } }) } }
-    .None
-}
-/// Closes every window, before the gallery goes.
-fn SettingsDesks.close(mut d: SettingsDesks) needs { ui.WindowHost } {
-    for k in move std.mem.replace(mut d.all, []) { if move k.presenter is .Some(p) { let p = move p; p.close() } }
+/// Has the example's window open, or come to the front.
+fn SettingsDesks.ask(mut d: SettingsDesks, key: SettingsKey) {
+    let i = match d.all.find_index({ k => k.key == key }) {
+        .Some(i) => i
+        .None => { d.all.push(SettingsDesk.new(key)); d.all.len() - 1 }
+    }
+    d.all[i].open = true
+    d.all[i].asked += 1
 }
 
-/// Runs the settings windows for one turn. Gives what the example has to hear about it.
-fn State.settings_turn(mut s: State) -> Option<Msg> needs { ui.WindowHost } {
-    if s.desks.all.is_empty() { return .None }
-    let news: Option<Msg> = .None
+fn State.has_example(s: State, key: SettingsKey) -> bool {
+    key.page == s.page.id && key.section < s.page.sections.len() && s.page.sections[key.section].turn == key.turn
+}
+
+/// The example whose settings Command-comma opens: the one being read, or the page's first that has any.
+fn State.settings_example(s: State) -> Option<SettingsKey> {
+    let first: Option<u64> = .None
+    for i in 0..s.page.sections.len() {
+        if !s.page.sections[i].live.has_settings() { continue }
+        if first is .None || i == s.seen.current { first = .Some(i) }
+    }
+    let .Some(at) = first else { return .None }
+    .Some(SettingsKey { page: s.page.id, section: at, turn: s.page.sections[at].turn })
+}
+fn Live.has_settings(l: Live) -> bool { l is .Panels(_) | .Composer(_) | .TranscriptStress(_) }
+
+/// Closes the windows of examples that are gone.
+fn State.sweep_settings(mut s: State) {
     let kept: Vec<SettingsDesk> = []
-    for k in move std.mem.replace(mut s.desks.all, []) {
-        let k = move k
-        let i = k.section
-        if k.page != s.page.id || i >= s.page.sections.len() || s.page.sections[i].turn != k.turn {
-            if move k.presenter is .Some(p) { let p = move p; p.close() }
-            continue
-        }
-        // One message at a time. The next frame comes at once for the others.
-        if news is .None {
-            let was = std.mem.replace(mut s.page.sections[i].live, .Away)
-            let (live, told) = was.settle(mut k, s.look)
-            s.page.sections[i].live = move live
-            if move told is .Some(m) { news = .Some(.Section(k.page, i, .Live(k.turn, move m))) }
-        }
-        kept.push(move k)
-    }
+    for k in move std.mem.replace(mut s.desks.all, []) { if s.has_example(k.key) { kept.push(move k) } }
     s.desks.all = move kept
-    news
 }
 
-/// Opens the window if the example asked for it, answers its events and changes the example's workspace. Whether
-/// the example has to show something new.
-fn SettingsDesk.run(mut k: SettingsDesk, mut work: client.workspace.Workspace, look: ui.Appearance) -> bool needs { ui.WindowHost } {
+/// Answers a message of a settings window and changes the example's workspace. The example hears of that.
+fn State.settings(mut s: State, key: SettingsKey, move msg: client.settings.Msg, mut cmds: ui.Cmds<Msg>) {
+    let .Some(i) = s.desks.all.find_index({ k => k.key == key }) else { return }
+    if !s.has_example(key) { return }
+    let k = s.desks.all.remove(i) catch { std.NotFound {} => return }
+    let was = std.mem.replace(mut s.page.sections[key.section].live, .Away)
+    let (live, news) = cmds.scope(|move m: client.settings.Msg| -> Msg { .Settings(key, move m) }) { mut c =>
+        was.settle(mut k, move msg, mut c)
+    }
+    s.page.sections[key.section].live = move live
+    s.desks.all.push(move k)
+    if move news is .Some(m) { s.section(key.page, key.section, .Live(key.turn, move m), mut cmds) }
+}
+
+/// Whether the example has to show something new.
+fn SettingsDesk.run(
+    mut k: SettingsDesk, mut work: client.workspace.Workspace, move msg: client.settings.Msg,
+    mut cmds: ui.Cmds<client.settings.Msg>
+) -> bool {
     let before = work.changes
-    let p = move std.mem.replace(mut k.presenter, .None) ?? client.settings.Presenter.new(k.server.report())
-    if k.wanted is .Some(to) {
-        p.open(.Some(to), work, look)
-        k.wanted = .None
-    }
-    let now = ui.WindowHost.now_ns()
-    if k.server.answer(now) is .Some(action) { p.tell(action) }
-    for out in move p.turn(work, look) {
-        match move out {
-            .Do(action) => work.perform(move action, now)
-            .Prefer(to) => work.prefer(to)
-            .Host(mac) => {
-                k.server = client.samples.Server.on_host(mac)
-                p.tell(.Replace(k.server.report()))
-            }
-            .Access(effect) => k.server.take(move effect, now)
-            .Nothing => ()
+    let now = cmds.now()
+    match k.presenter.on(move msg, work, mut cmds) {
+        .Do(action) => work.perform(move action, now)
+        .Prefer(to) => work.prefer(to)
+        .Host(mac) => {
+            k.server = client.samples.Server.on_host(mac)
+            k.presenter.tell(.Replace(k.server.report()))
         }
+        .Access(effect) => k.server.take(move effect, now)
+        .Close => k.open = false
+        .Nothing => ()
     }
-    k.presenter = .Some(move p)
     work.changes != before
 }
 
 /// The examples that open Settings, and what each of them hears when something changed there.
-fn Live.settle(move l: Live, mut k: SettingsDesk, look: ui.Appearance) -> (Live, Option<LiveMsg>) needs { ui.WindowHost } {
+fn Live.settle(
+    move l: Live, mut k: SettingsDesk, move msg: client.settings.Msg, mut cmds: ui.Cmds<client.settings.Msg>
+) -> (Live, Option<LiveMsg>) {
     match move l {
         .Panels(s) => {
             let s = move s
-            let changed = k.run(mut s.demo.window.work, look)
+            let changed = k.run(mut s.demo.window.work, move msg, mut cmds)
             (.Panels(move s), if changed { .Some(.Panels(.Settled)) } else { .None })
         }
         .Composer(s) => {
             let s = move s
-            let changed = k.run(mut s.session.data.work, look)
+            let changed = k.run(mut s.session.data.work, move msg, mut cmds)
             (.Composer(move s), if changed { .Some(.Composer(.Session(.Settled))) } else { .None })
         }
         .TranscriptStress(s) => {
             let s = move s
-            let changed = k.run(mut s.scene.writer.data.work, look)
-            (.TranscriptStress(move s), if changed { .Some(.TranscriptStress(.Scene(.Writer(.Settled)))) } else { .None })
+            let changed = k.run(mut s.scene.writer.data.work, move msg, mut cmds)
+            let news: LiveMsg = .TranscriptStress(.Scene(.Writer(.Settled)))
+            (.TranscriptStress(move s), if changed { .Some(move news) } else { .None })
         }
         other => (move other, .None)
     }
+}
+
+/// Draws the window of the example `key`.
+fn State.draw_settings(s: State, key: SettingsKey, mut v: ui.View<Msg>) {
+    let .Some(i) = s.desks.all.find_index({ k => k.key == key }) else { return }
+    if !s.has_example(key) { return }
+    let p = s.desks.all[i].presenter
+    v.scope("settings", |move m: client.settings.Msg| -> Msg { .Settings(key, move m) }) { mut v =>
+        match s.page.sections[key.section].live {
+            .Panels(s) => p.draw(s.demo.window.work, mut v)
+            .Composer(s) => p.draw(s.session.data.work, mut v)
+            .TranscriptStress(s) => p.draw(s.scene.writer.data.work, mut v)
+            _ => {}
+        }
+    }
+}
+
+/// What a settings window shows of its example's workspace, which changes there too.
+fn State.settings_revision(s: State, k: SettingsDesk) -> u64 {
+    match s.page.sections[k.key.section].live {
+        .Panels(s) => k.presenter.revision(s.demo.window.work)
+        .Composer(s) => k.presenter.revision(s.session.data.work)
+        .TranscriptStress(s) => k.presenter.revision(s.scene.writer.data.work)
+        _ => 0
+    }
+}
+
+/// After every frame of a settings window: what its owner keeps, and how long the app may sleep.
+fn State.after_settings(
+    mut s: State, key: SettingsKey, sh: ui.Window, mut w: ui.Scene<Msg>
+) -> (bool, u64) needs { ui.WindowHost } {
+    let .Some(i) = s.desks.all.find_index({ k => k.key == key }) else { return (false, 1000) }
+    if s.desks.all[i].presenter.next() is .Some(m) {
+        ui.dispatch_with(mut w, mut s, .Settings(key, move m), |s, mut v| s.draw_settings(key, mut v), on)
+        return TURN_NOW
+    }
+    let keys = w.focused()
+    if !keys.is_none() { s.desks.all[i].presenter.keys = keys }
+    if s.tools.other is .None {
+        let name = s.tools.seeks()
+        let at: Option<ui.Rect> = if name == "" { .None } else { w.place_named(name) }
+        s.tools.other = .Some(replay.tools.Other { host: sh.host_handle(), moving: w.wants_frame_now(), at })
+    }
+    let now = ui.WindowHost.now_ns()
+    if s.desks.all[i].server.answer(now) is .Some(action) {
+        s.desks.all[i].presenter.tell(action)
+        return (false, 0)
+    }
+    (false, s.desks.all[i].server.wait_ms(now, 1000))
 }

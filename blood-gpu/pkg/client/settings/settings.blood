@@ -33,6 +33,8 @@ pub enum Msg {
     Tip(kit.TipMsg)
     /// Keys of its own window: a section, the one after or before, and closing it.
     Show(Section), Beside(bool), Close
+    /// A window opens. The owner sends it before the first frame.
+    Starts
     /// The window opened, and its keyboard belongs there, or in the sidebar.
     Opened(ui.Id)
 }
@@ -47,6 +49,8 @@ pub enum Out {
     Host(model.Host)
     /// Ask that server.
     Access(model.AccessEffect)
+    /// Close the window.
+    Close
 }
 
 /// So many numbers of glass and materials one uses, from `glass`.
@@ -156,7 +160,8 @@ priv fn Settings.handle(
             let i = SECTIONS.find_index({ to => to == s.section() }) ?? 0
             return s.select(SECTIONS[(i + if next { 1 } else { SECTIONS.len - 1 }) % SECTIONS.len], work, now)
         }
-        .Close => cmds.quit()
+        .Close => return .Close
+        .Starts => ()
         .Opened(id) => cmds.focus(if id.is_none() { s.list.focus_id() } else { id })
     }
     .Nothing

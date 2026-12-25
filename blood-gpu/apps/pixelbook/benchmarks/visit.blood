@@ -316,7 +316,7 @@ fn open_visit(mut a: App) -> ui.Window needs { Mac, ui.WindowHost, ui.ProbeHost 
         return sh
     }
     let _ = sh.set_appearance(.Light)
-    kit.add_code_faces(mut sh)
+    for f in kit.code_faces() { let _ = sh.font(f.face, f.spec, f.weight) }
     Mac.stage(sh.host_handle())
     let hz = ui.ProbeHost.refresh_hz(sh.host_handle())
     a.visit.hz = if hz > 0 { hz } else { 60 }

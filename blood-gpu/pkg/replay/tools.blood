@@ -217,7 +217,7 @@ priv fn play<Msg>(mut k: Tools, mut sh: ui.Window, w: ui.Scene<Msg>) -> u64
                 posted = true
             }
             .Quit => {
-                let _ = sh.post_event(ui.engine.EV_QUIT, 0, 0, 0)
+                let _ = sh.post_event(ui.engine.EV_QUIT, ui.QUIT_APP, 0, 0)
                 posted = true
             }
         }
@@ -258,7 +258,7 @@ priv fn measure_idle(mut k: Tools, sh: ui.Window) -> u64 needs { ui.WindowHost, 
         k.bench, k.log, ui.ProbeHost.refresh_hz(sh.host_handle()), k.ran_ns, k.cut_short, idle
     )
     std.sys.Stdio.write_out(json) catch { _ => {} }
-    let _ = sh.post_event(ui.engine.EV_QUIT, 0, 0, 0)
+    let _ = sh.post_event(ui.engine.EV_QUIT, ui.QUIT_APP, 0, 0)
     k.bench = ""
     0
 }
@@ -272,7 +272,7 @@ pub fn turn<Msg>(mut k: Tools, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Tu
         sleep = 50
         if !k.reload && (std.sys.Fs.exists("${k.hot}/${k.image}.dylib") ?? false) {
             k.reload = true
-            let _ = sh.post_event(ui.engine.EV_QUIT, 0, 0, 0)
+            let _ = sh.post_event(ui.engine.EV_QUIT, ui.QUIT_APP, 0, 0)
         }
     }
     if !k.hud && !k.running { return (false, sleep) }

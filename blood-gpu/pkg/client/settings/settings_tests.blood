@@ -19,7 +19,7 @@ fn carry_out(mut work: client.workspace.Workspace, move out: Out) {
     match move out {
         .Do(action) => work.perform(move action, 0)
         .Prefer(to) => work.prefer(to)
-        .Host(_) | .Access(_) | .Nothing => ()
+        .Host(_) | .Access(_) | .Close | .Nothing => ()
     }
 }
 fn desk() -> client.testing.Desk<Page, Msg> {
@@ -86,102 +86,93 @@ test "every section names its shortcuts" {
     for g in 0..7u64 { assert !shortcuts(g).is_empty() }
 }
 
-fn press(mut r: Room, mut w: ui.Scene<Msg>, key: ui.KeyIn, mods: ui.Mods) -> Section {
-    w.input_with(mut r, .Key { key, mods }, room, answer)
-    let _ = w.step_with(r, mut ui.FakeShell {}, ui.OutlineText {}, room)
-    r.settings.section()
+/// An owner with the window open.
+struct Owner { desk: Presenter, work: client.workspace.Workspace, outs: Vec<Out> = [] }
+fn Owner.new() -> Owner { Owner { desk: Presenter.new(report()), work: work() } }
+fn window_of(o: Owner, mut v: ui.View<Msg>) { o.desk.draw(o.work, mut v) }
+fn heard(mut o: Owner, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    let out = o.desk.on(move m, o.work, mut c)
+    if !(out is .Nothing) { o.outs.push(move out) }
+    move c
 }
-
-test "a window of its own has keys for the sections, the history and closing" {
-    let data = work()
-    let r = Room { settings: Settings.new(report(), 1), work: data }
+fn Owner.frame(mut o: Owner, mut w: ui.Scene<Msg>) {
+    for _ in 0..3 {
+        let _ = w.step_with(o, mut ui.FakeShell {}, ui.OutlineText {}, window_of)
+        if o.desk.next() is .Some(m) { ui.dispatch_with(mut w, mut o, move m, window_of, heard) }
+        w.input_with(mut o, .Tick { now_ns: w.now_ns + 16_000_000 }, window_of, heard)
+    }
+}
+/// Opens a window.
+fn Owner.opens(mut o: Owner) -> ui.Scene<Msg> {
     let w = ui.Scene.new<Msg>(900.0, 612.0)
-    let _ = w.step_with(r, mut ui.FakeShell {}, ui.OutlineText {}, room)
-    let (cmd, ctrl) = (ui.Mods { cmd: true }, ui.Mods { ctrl: true })
-    assert press(mut r, mut w, .Char { ch: '2' }, cmd) == Section.Accounts
-    assert press(mut r, mut w, .Char { ch: '3' }, cmd) == Section.Shortcuts
-    assert press(mut r, mut w, .Tab, ctrl) == Section.General
-    assert press(mut r, mut w, .Tab, ui.Mods { ctrl: true, shift: true }) == Section.Shortcuts
-    assert press(mut r, mut w, .Char { ch: '[' }, cmd) == Section.General
-    assert press(mut r, mut w, .Char { ch: ']' }, cmd) == Section.Shortcuts
-    assert press(mut r, mut w, .Char { ch: '1' }, cmd) == Section.General
-    assert !w.quit
-    let _ = press(mut r, mut w, .Escape, ui.Mods {})
-    assert w.quit
+    ui.dispatch_with(mut w, mut o, .Starts, window_of, heard)
+    o.frame(mut w)
+    move w
 }
-
-/// A presenter whose window has no screen.
-fn presented() -> Presenter needs { ui.WindowHost } {
-    let s = Presenter.new(report())
-    s.lend()
-    s
+fn press(mut o: Owner, mut w: ui.Scene<Msg>, key: ui.KeyIn, mods: ui.Mods) -> Section {
+    w.input_with(mut o, .Key { key, mods }, window_of, heard)
+    o.frame(mut w)
+    o.desk.settings.section()
 }
-fn Presenter.lend(mut s: Presenter) needs { ui.WindowHost } {
-    let sh = ui.Window.open(900.0, 612.0, "Settings", .Light, .Headless {})
-    s.window = .Some(ui.SideWindow.over(move sh, 900.0, 612.0))
-}
-/// Clicks the middle of the control called `name`.
-fn Presenter.click(s: Presenter, name: str) needs { ui.WindowHost } {
-    let .Some(w) = s.window else {
-        assert false
-        return
-    }
-    let .Some(at) = w.scene.place_named(name) else {
-        assert false
-        return
-    }
-    let (x, y) = ((at.x + at.w / 2.0) * 16.0, (at.y + at.h / 2.0) * 16.0)
-    for kind in [ui.engine.EV_DOWN, ui.engine.EV_UP] { assert w.sh.post_event(kind, 0, x.to_i32(), y.to_i32()) }
-}
-/// Tabs to the control called `name` and presses Space, for one that shares its name with the words beside it.
-fn Presenter.press(mut s: Presenter, name: str, work: client.workspace.Workspace) needs { ui.WindowHost } {
+/// Tabs to the control called `name` and presses Space.
+fn choose(mut o: Owner, mut w: ui.Scene<Msg>, name: str) {
     for _ in 0..60 {
-        let .Some(w) = s.window else {
-            assert false
-            return
-        }
-        let there = w.scene.a11y.speak(w.scene.focused()).starts_with(name)
-        assert w.sh.post_event(ui.engine.EV_KEY, 0, if there { 32 } else { 9 }, 0)
+        let there = w.a11y.speak(w.focused()).starts_with(name)
+        let _ = press(mut o, mut w, if there { .Space } else { .Tab }, ui.Mods {})
         if there { return }
-        let _ = s.turn(work, .Light)
     }
     assert false
 }
-
-test "changes go both ways between the window and its owner" {
-    provide { ui.WindowHost } {
-        let data = work()
-        let s = presented()
-        assert s.turn(data, .Light).is_empty()
-        s.press("Show thread timestamps", data)
-        let outs = s.turn(data, .Light)
-        assert outs.len() == 1 && outs[0] is .Prefer(to) && !to.timestamps && to.animations
-        for out in move outs { carry_out(mut data, move out) }
-        assert s.turn(data, .Light).is_empty()
-
-        s.outs.push(s.settings.select(.Accounts, data, 0))
-        data.refresh()
-        assert s.turn(data, .Light).is_empty()
-        let account = data.app.accounts[0].clone()
-        s.click("Disconnect ${account.name} on ${model.Host.Mac.name()}")
-        for out in move s.turn(data, .Light) { carry_out(mut data, move out) }
-        assert data.app.accounts[0].connected.len() == account.connected.len() - 1
-        s.close()
-    }
+fn Owner.carry_out_all(mut o: Owner) {
+    for out in move std.mem.replace(mut o.outs, []) { carry_out(mut o.work, move out) }
 }
-test "a closed window leaves the history for the next one" {
-    provide { ui.WindowHost } {
-        let data = work()
-        let s = presented()
-        let _ = s.settings.select(.Accounts, data, 0)
-        let _ = s.turn(data, .Light)
-        if s.window is .Some(w) { assert w.sh.post_event(ui.engine.EV_KEY, 0, 27, 0) }
-        let _ = s.turn(data, .Light)
-        assert !s.is_open() && s.wait_ms(700) == 700
-        assert s.turn(data, .Light).is_empty()
-        s.lend()
-        let _ = s.turn(data, .Light)
-        assert s.is_open() && s.settings.section() == Section.Accounts && s.settings.can_go(-1)
-        s.close()
-    }
+
+test "a window of its own has keys for the sections, the history and closing" {
+    let o = Owner.new()
+    let w = o.opens()
+    let (cmd, ctrl) = (ui.Mods { cmd: true }, ui.Mods { ctrl: true })
+    assert press(mut o, mut w, .Char { ch: '2' }, cmd) == Section.Accounts
+    assert press(mut o, mut w, .Char { ch: '3' }, cmd) == Section.Shortcuts
+    assert press(mut o, mut w, .Tab, ctrl) == Section.General
+    assert press(mut o, mut w, .Tab, ui.Mods { ctrl: true, shift: true }) == Section.Shortcuts
+    assert press(mut o, mut w, .Char { ch: '[' }, cmd) == Section.General
+    assert press(mut o, mut w, .Char { ch: ']' }, cmd) == Section.Shortcuts
+    assert press(mut o, mut w, .Char { ch: '1' }, cmd) == Section.General
+    o.outs.clear()
+    let _ = press(mut o, mut w, .Escape, ui.Mods {})
+    assert o.outs.len() == 1 && o.outs[0] is .Close && !w.quit
+}
+test "changes go both ways between the window and its owner" {
+    let o = Owner.new()
+    let w = o.opens()
+    choose(mut o, mut w, "Show thread timestamps")
+    assert o.outs.len() == 1 && o.outs[0] is .Prefer(to) && !to.timestamps && to.animations
+    let before = o.desk.revision(o.work)
+    o.carry_out_all()
+    assert o.desk.revision(o.work) != before
+
+    let _ = press(mut o, mut w, .Char { ch: '2' }, ui.Mods { cmd: true })
+    o.outs.clear()
+    o.work.refresh()
+    w.invalidate()
+    o.frame(mut w)
+    let account = o.work.app.accounts[0].clone()
+    let at = w.place_named("Disconnect ${account.name} on ${model.Host.Mac.name()}") ?? { assert false; return }
+    let (x, y) = (at.x + at.w / 2.0, at.y + at.h / 2.0)
+    w.input_with(mut o, .Down { x, y }, window_of, heard)
+    w.input_with(mut o, .Up { x, y }, window_of, heard)
+    o.carry_out_all()
+    assert o.work.app.accounts[0].connected.len() == account.connected.len() - 1
+}
+test "a closed window leaves the history and the keyboard's place for the next one" {
+    let o = Owner.new()
+    let w = o.opens()
+    let _ = press(mut o, mut w, .Char { ch: '2' }, ui.Mods { cmd: true })
+    let _ = press(mut o, mut w, .Tab, ui.Mods {})
+    o.desk.keys = w.focused()
+    assert !o.desk.keys.is_none() && o.desk.keys != o.desk.settings.list.focus_id()
+    let _ = press(mut o, mut w, .Escape, ui.Mods {})
+    let next = o.opens()
+    assert o.desk.settings.section() == Section.Accounts && o.desk.settings.can_go(-1)
+    assert next.focused() == o.desk.keys
 }

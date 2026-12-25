@@ -63,7 +63,7 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
                     let _ = s.settings.accounts.access.perform(.Replace(s.server.report()))
                 }
                 .Access(effect) => s.server.serve(move effect, mut c, .Answered)
-                .Nothing => ()
+                .Close | .Nothing => ()
             }
         }
         .Answered => if s.server.answer(c.now()) is .Some(action) { let _ = s.settings.accounts.access.perform(action) }
