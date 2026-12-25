@@ -274,6 +274,14 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
     return YES;
 }
 
+// VoiceOver's "open the shortcut menu".
+- (BOOL)accessibilityPerformShowMenu {
+    UiA11yStore *st = self.store;
+    if (!st) return NO;
+    [st emitAction:UI_A11Y_ACT_MENU nodeId:self.nodeId];
+    return YES;
+}
+
 - (id)accessibilityHitTest:(NSPoint)point {
     NSArray<UiA11yElement *> *kids = self.childList;
     for (NSInteger i = (NSInteger)kids.count - 1; i >= 0; i--) {

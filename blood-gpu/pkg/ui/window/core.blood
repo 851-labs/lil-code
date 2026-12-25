@@ -12,6 +12,7 @@ pub const EV_UP: u32 = 5u32
 pub const EV_SCROLL: u32 = 6u32
 pub const EV_KEY: u32 = 7u32
 pub const EV_TEXT: u32 = 8u32
+/// A choice in a native menu, alert or file panel: `mods` = `ANSWER_*`, `a` = the item or button (`0` = dismissed), `b` = the request.
 pub const EV_MENU: u32 = 9u32
 pub const EV_QUIT: u32 = 10u32
 pub const EV_HOTKEY: u32 = 11u32
@@ -87,6 +88,7 @@ priv fn input_meta_from_host(ev: HostEvent, now_ns: u64) -> InputMeta {
 pub const A11Y_ACT_PRESS: u32 = 1u32
 pub const A11Y_ACT_FOCUS: u32 = 2u32
 pub const A11Y_ACT_VOICE: u32 = 3u32
+pub const A11Y_ACT_MENU: u32 = 4u32
 
 /// Wire key codes carried in `HostEvent.a` (matching `UI_KEY_*` in `pkg/ui/ui_host_abi.h`).
 /// Arrows (`0xF700..0xF703`) and navigation/editing keys (`0xF728..0xF72D`) keep `HostEvent` unchanged.
@@ -657,6 +659,16 @@ priv fn begin_host_dispatch<Msg: std.Clone>(
         let (drv, pump) = InputDriver.begin_mods(mut w, mac_mods(ev.mods), time_ns)
         return (true, move drv, move pump)
     }
+    if ev.kind == EV_MENU {
+        let .Some(msg) = menu_answer(mut w, ev) else { return (false, InputDriver {}, .Done) }
+        return (true, InputDriver.for_dispatch(w.cmd_pending.len()), .On { msg: move msg })
+    }
+    if ev.kind == EV_A11Y_ACTION && ev.mods == A11Y_ACT_MENU {
+        // VoiceOver's menu command is a right click in the middle of the control.
+        let .Some(r) = w.rect_of(a11y_event_id(ev)) else { return (false, InputDriver {}, .Done) }
+        let (drv, pump) = InputDriver.begin_input_with_meta(mut w, .Down { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 }, 0u64, InputMeta { button: .Right, time_ns: w.now_ns })
+        return (true, move drv, move pump)
+    }
     let .Some(input) = decoded else { return (false, InputDriver {}, .Done) }
     let meta = input_meta_from_host(ev, w.now_ns)
     let (drv, pump) = InputDriver.begin_input_with_meta(mut w, input, 0u64, meta)
@@ -684,6 +696,7 @@ priv fn route_start_dispatch<Msg: std.Clone>(move d: RouteDriver, sh: ui.Window,
         return (move d, .Done)
     }
     sync_field_clipboard_in(mut w, sh.core.host_handle(), d.ev)
+    if d.ev.kind == EV_MENU { fetch_answers(mut w, sh.core.host_handle(), d.ev) }
     let decoded: Option<ui.Input> = if d.ev.kind == EV_KEY_UP || d.ev.kind == EV_MODS {
         .None
     } else {

@@ -471,6 +471,15 @@ pub extern service WindowHost {
     fn release_image(host: u64, id: u64) -> u64 = "blood_ui_image_release"
     /// Places the native panes of the next frame and removes all others (macOS).
     fn place_panes(host: u64, panes: [ui.engine.PaneInst]) -> u64 = "blood_ui_place_panes"
+    /// Opens the menu in `menu` (the wire of `menu.blood`) during the next poll. Frames keep coming while
+    /// it is open, and `EV_MENU` brings the choice. `0` if the host has no menus or one is open.
+    fn popup_menu(host: u64, token: u64, style: u64, x: f32, y: f32, w: f32, h: f32, menu: [u8]) -> u64 = "blood_ui_popup_menu"
+    /// Chooses item `id` of the open menu, or only closes it for `0`.
+    fn pick_menu_item(host: u64, id: u64) -> u64 = "blood_ui_pick_menu_item"
+    /// Sets the menu bar or opens an alert or file panel (`ui.engine.ASK_*`).
+    fn ask(host: u64, kind: u64, token: u64, wire: [u8]) -> u64 = "blood_ui_ask"
+    /// Copies the paths a file panel chose and forgets them. An empty `out` only returns their size.
+    fn answers(host: u64, token: u64, mut out: [u8]) -> u64 = "blood_ui_answers"
     fn screenshot(host: u64, path: [u8]) -> u64 = "blood_ui_screenshot"
     fn read_pixels(host: u64, mut dst: [u8]) -> u64 = "blood_ui_read_pixels"
     fn display_at_pointer(host: u64, mut out: [ui.DisplayMetrics]) -> u64 = "blood_ui_display_at_pointer"
