@@ -54,3 +54,80 @@ test "new words appear in order and soon" {
     for i in 1..births.len() { assert births[i].at >= births[i - 1].at }
     assert births[births.len() - 1].at <= 1_000_000_000 + CATCH_UP
 }
+
+test "a code block may name its language in any script" {
+    for (name, title) in [("été", "Été"), ("日本", "日本"), ("🦀", "🦀"), ("rust", "Rust"), ("", "Plain text")] {
+        let d = Doc.markdown("```$name\nx\n```")
+        assert d.blocks[0].kind is .Code { title: shown } && shown == title
+    }
+}
+
+test "links side by side stay two links" {
+    let d = Doc.markdown("[one](https://example.com)[two](https://example.com)")
+    assert d.links.len() == 2
+    let p = d.pieces[0]
+    assert link_words(d, p, 0) == "one" && link_words(d, p, 1) == "two"
+}
+
+test "a double click follows the shape of words" {
+    let t = "He said “hello there” and don't—stop, c’est l'été 3x"
+    for (at, word) in [("hello", "hello"), ("there", "there"), ("don", "don't"), ("stop", "stop"), ("est", "c’est"), ("té", "l'été"), ("3x", "3x"), ("“", "“")] {
+        let i = t.find(at) ?? 0
+        let (a, b) = unit_range(t, i.to_u32(), .Word)
+        assert t[a.to_u64()..b.to_u64()] == word
+    }
+    let (a, b) = unit_range(t, t.len().to_u32(), .Word)
+    assert t[a.to_u64()..b.to_u64()] == "3x"
+}
+
+const SECOND: u64 = 1_000_000_000
+/// Writes `parts` into a new reply, `gap` apart, and answers when the last one came.
+fn writing(parts: [str], gap: u64) -> (State, u64) {
+    let s = State {}
+    s.push(Row.reply(""))
+    let now = SECOND
+    for part in parts { s.write(0, part, now); now += gap }
+    (move s, now - gap)
+}
+
+test "words on screen never dim again" {
+    let s = State {}
+    s.push(Row.reply(""))
+    s.write(0, "The first long sentence that has been here for ages ", SECOND)
+    let now = 3 * SECOND
+    for i in 0..8 {
+        s.write(0, "word ", now)
+        assert shade_at(s.rows[0], 3, now) == 1.0
+        now += if i % 3 == 0 { 40_000_000 } else { 250_000_000 }
+        assert shade_at(s.rows[0], 3, now) == 1.0
+    }
+}
+
+test "the times of words cover the text in order" {
+    let part: [u8] = SAMPLE
+    let s = State {}
+    s.push(Row.reply(""))
+    let now = SECOND
+    let at: u64 = 0
+    while at < part.len {
+        let end = std.num.min(at + 4, part.len)
+        s.write(0, SAMPLE[at..end], now)
+        let doc = s.rows[0].doc
+        if doc is .Some(d) {
+            // The births cover the text in order.
+            let last: u32 = 0
+            for b in s.rows[0].births { assert b.end > last; assert d.text.is_char_boundary(b.end.to_u64()); last = b.end }
+            assert last.to_u64() == d.text.len()
+        }
+        at = end
+        now += 60_000_000
+    }
+}
+
+test "a bold word stays when its stars go" {
+    let (s, now) = writing(["Some **bold words", "** and more"], 2 * SECOND)
+    let .Some(d) = s.rows[0].doc else { return }
+    assert d.text == "Some bold words and more"
+    assert shade_at(s.rows[0], 6, now) == 1.0
+    assert shade_at(s.rows[0], 20, now) == 0.0
+}

@@ -45,14 +45,24 @@ pub struct State {
     slid: Map<u64, f32> = Map.new()
     /// The button that just copied something.
     copied: u64 = 0
+    /// Where the pointer took the scroll thumb, from its top, and where it has pulled it, 0 to 1.
+    grab: Option<(f32, f32)> = .None
+    /// A timer turns the spinner.
+    spinning: bool = false
     nothing: Doc = Doc {}
 }
 
 pub enum Msg {
     Wheel { from: Anchor, up: f32, down: f32, by: f32, height: f32 }
     Quiet(u64)
-    /// Moves by whole pages, or to an end.
+    /// The end came into view after something folded.
+    AtEnd
+    Spin
+    /// Moves smoothly to `to`, which is `travel` below what is drawn now.
     Go { to: Anchor, travel: f32 }
+    /// Takes the scroll thumb `at` below its top, and pulls it to a share of its way.
+    Grab { at: f32, share: f32, height: f32 }
+    Thumb(f32)
     Slide { code: u64, by: f32, most: f32 }
     Press { pos: Pos, clicks: u32, extend: bool, x: f32, y: f32 }
     /// `from` is where the window is, in case the drag has to scroll it.
@@ -66,8 +76,14 @@ pub enum Msg {
     Focus(bool)
     Toggle { row: u64, line: u64, from: Anchor }
     Wrap { code: u64, from: Anchor }
+    Follow { row: u64, link: u32 }
+    File { row: u64, line: u64 }
+    /// A right click.
+    Menu { pos: Pos, x: f32, y: f32 }
     CopyCode { row: u64, block: u64, button: u64 }
+    /// An answer as Markdown, and without its markup.
     CopyAnswer(u64)
+    CopyPlain(u64)
     CopySelection
     SelectAll
     Copied(u64)
@@ -77,7 +93,15 @@ pub enum Msg {
 }
 
 /// What the app has to do itself.
-@derive(Eq, Show) pub enum Ask { Open(str), Speak(str), More { row: u64 } }
+@derive(Eq, Show) pub enum Ask {
+    Open(str)
+    File(str)
+    Speak(str)
+    /// The menu of the button under an answer.
+    More { row: u64 }
+    /// The menu over the text at a point of the transcript. `copy` is whether something is selected.
+    Menu { x: f32, y: f32, copy: bool }
+}
 
 const FADE: u64 = 360_000_000
 /// New words appear within this time.
@@ -98,17 +122,42 @@ pub fn State.push_live(mut s: State, move row: Row, now: u64) {
     row.prepare()
     s.push(move row)
 }
-/// Takes the last row away, such as the line that says the agent is working.
-pub fn State.pop(mut s: State) {
+/// Puts `row` where the line that says the agent is working was, without a jump in between.
+pub fn State.push_over(mut s: State, move row: Row, now: u64) {
+    let n = s.rows.len()
+    if n > 0 && s.rows[n - 1].shape is .Status {
+        row.grow_from = s.rows[n - 1].guess()
+        s.drop_last()
+    }
+    s.push_live(move row, now)
+}
+/// Takes the last row away. What is above it moves down smoothly when the end is in view.
+pub fn State.pop(mut s: State, now: u64) {
     if s.rows.is_empty() { return }
+    if s.at is .End { s.push_away(0.0 - s.rows[s.rows.len() - 1].guess(), now) }
+    s.drop_last()
+}
+/// Starts what is drawn `by` further from its place, at the speed it has.
+priv fn State.push_away(mut s: State, by: f32, now: u64) {
+    let pose = s.shift.sample(now)
+    s.shift.start_from(ui.motion.Pose { x: pose.x + by, v: pose.v }, 0.0, .Spring(ui.motion.REFLOW.enter), now)
+}
+priv fn State.drop_last(mut s: State) {
     s.rows.truncate(s.rows.len() - 1)
     s.above.truncate(s.above.len() - 1)
 }
 /// Call after filling a transcript, so that the first frame only has to lay out what it shows.
 pub fn State.ready(mut s: State) { s.at = .End; s.prepare_near() }
 
-/// Goes to the end and stays there while rows grow.
-pub fn State.follow(mut s: State) { s.at = .End; s.over = 0.0 }
+/// Goes to the end and stays there while rows grow. From elsewhere, the last page slides in.
+pub fn State.follow(mut s: State, now: u64) {
+    if !(s.at is .End) {
+        s.shift.start_from(ui.motion.Pose { x: s.band, v: 0.0 }, 0.0, .Spring(ui.motion.REFLOW.enter), now)
+        s.prepare_near()
+    }
+    s.at = .End
+    s.over = 0.0
+}
 
 pub fn State.following(s: State) -> bool { s.at is .End }
 
@@ -117,8 +166,7 @@ pub fn State.write(mut s: State, index: u64, more: str, now: u64) {
     s.rows[index].live = true
     s.rows[index].source.push(more)
     let next = Doc.markdown(s.rows[index].source)
-    let births = std.mem.replace(mut s.rows[index].births, [])
-    let kept = if s.rows[index].doc is .Some(d) { shared_bytes(d.text, next.text) } else { 0 }
+    let (births, kept): (Vec<Birth>, u64) = if s.rows[index].doc is .Some(d) { carry(s.rows[index].births, d.text, next.text) } else { ([], 0) }
     add_births(mut births, next.text, kept, now)
     s.rows[index].births = move births
     s.rows[index].doc = .Some(move next)
@@ -126,25 +174,51 @@ pub fn State.write(mut s: State, index: u64, more: str, now: u64) {
 /// The reply in row `index` is complete.
 pub fn State.finish(mut s: State, index: u64) { s.rows[index].live = false }
 
-fn shared_bytes(a: str, b: str) -> u64 {
+/// Moves the times words appeared at from text `a` to `b`, and answers how much of `b` was there before.
+/// Text changes behind its end when Markdown closes: the stars around a bold word go away. The word stays.
+fn carry(births: Vec<Birth>, a: str, b: str) -> (Vec<Birth>, u64) {
     let x: [u8] = a
     let y: [u8] = b
+    let out: Vec<Birth> = []
+    let next: u64 = 0
+    let last: u32 = 0
     let i: u64 = 0
-    while i < x.len && i < y.len && x[i] == y[i] { i += 1 }
-    i
+    let j: u64 = 0
+    while i < x.len && j < y.len {
+        if x[i] == y[j] { i += 1; j += 1 }
+        else if is_markup(x[i]) { i += 1 }
+        else if y[j] == 32 || y[j] == 9 || y[j] == 10 { j += 1 }
+        else { break }
+        while next < births.len() && births[next].end.to_u64() <= i {
+            if j.to_u32() > last { last = j.to_u32(); out.push(Birth { end: last, at: births[next].at }) }
+            next += 1
+        }
+    }
+    j = b.floor_char_boundary(j)
+    if next < births.len() && j.to_u32() > last { out.push(Birth { end: j.to_u32(), at: births[next].at }) }
+    (move out, j)
+}
+priv fn is_markup(c: u8) -> bool {
+    c == 32 || c == 10 || c == 33 || c == 35 || c == 40 || c == 41 || c == 42 || c == 45 || c == 58 || c == 62 || c == 91 || c == 93 || c == 95 || c == 96 || c == 124 || c == 126
 }
 
 /// Gives every word after byte `kept` its own moment, close together when many came at once.
 fn add_births(mut births: Vec<Birth>, value: str, kept: u64, now: u64) {
-    births.retain { b => b.at + FADE > now && b.end.to_u64() <= kept }
+    // Words that have settled become one stretch that is simply there.
+    let done: u64 = 0
+    while done < births.len() && births[done].at + FADE <= now { done += 1 }
+    if done > 0 {
+        births[0] = Birth { end: births[done - 1].end, at: 0 }
+        births.retain { b => b.at == 0 || b.at + FADE > now }
+    }
     let b: [u8] = value
     let ends: Vec<u64> = []
     for i in kept..b.len { if b[i] == 32 || b[i] == 10 || i + 1 == b.len { ends.push(i + 1) } }
     if ends.is_empty() { return }
     // Text before the new words is already there.
-    if births.is_empty() { births.push(Birth { end: kept.to_u32(), at: 0 }) }
+    if births.is_empty() && kept > 0 { births.push(Birth { end: kept.to_u32(), at: 0 }) }
     // However much arrives, all of it has appeared soon after.
-    let at = std.num.max(now, births[births.len() - 1].at)
+    let at = if births.is_empty() { now } else { std.num.max(now, births[births.len() - 1].at) }
     let step = std.num.clamp((std.num.max(at, now + CATCH_UP) - at) / ends.len(), 500_000, 30_000_000)
     for end in ends { at += step; births.push(Birth { end: end.to_u32(), at }) }
 }
@@ -162,10 +236,24 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
     match move msg {
         .Wheel { from, up, down, by, height } => s.wheel(from, up, down, by, height, now, mut cmds)
         .Quiet(turn) => if turn == s.turn { s.let_go(now) }
+        .AtEnd => if s.at is .Row { .. } && s.drag is .None && s.grab is .None { s.at = .End }
+        .Spin => {
+            s.spinning = s.has_status()
+            if s.spinning { cmds.after(std.time.millis(100), .Spin) }
+        }
+        .Grab { at, share, height } => { s.band = height; s.grab = .Some((at, share)); s.focused = true; s.shift.snap(0.0); s.over = 0.0; s.scrolled_at = now }
+        .Thumb(share) => if s.grab is .Some((at, _)) {
+            s.grab = .Some((at, share))
+            s.at = s.place_at(share)
+            s.scrolled_at = now
+            s.prepare_near()
+        }
         .Go { to, travel } => {
             s.at = to
             s.over = 0.0
-            s.shift.start_from(ui.motion.Pose { x: travel, v: 0.0 }, 0.0, .Spring(ui.motion.REFLOW.enter), now)
+            // Pressing again on the way adds to the way left, at the speed it has.
+            let v = s.shift.sample(now).v
+            s.shift.start_from(ui.motion.Pose { x: travel, v }, 0.0, .Spring(ui.motion.REFLOW.enter), now)
             s.scrolled_at = now
             s.prepare_near()
         }
@@ -179,7 +267,7 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
             s.moved = true
             let pull = if y < 0.0 { y } else if y > height { y - height } else { 0.0 }
             if pull != 0.0 && s.pull == 0.0 {
-                s.at = from
+                s.stop_at(from)
                 s.turn += 1
                 cmds.after(std.time.millis(16), .Pull(s.turn))
             }
@@ -191,6 +279,7 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
             cmds.after(std.time.millis(16), .Pull(turn))
         }
         .Release { pos, link } => {
+            if s.grab is .Some(_) { s.grab = .None; return .None }
             let click = !s.moved
             if s.selection is .Some(chosen) && s.moved { s.selection = .Some(Selection { head: s.head_for(chosen, pos), ..chosen }) }
             s.drag = .None
@@ -200,7 +289,15 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
             s.turn += 1
             if click && link is .Some(target) { return s.link(target.0, target.1) }
         }
-        .Drop => { s.drag = .None; s.moved = false; s.pull = 0.0; s.pressed = .None; s.turn += 1 }
+        .Follow { row, link } => return s.link(row, link)
+        .File { row, line } => return .Some(.File(s.rows[row].lines[line].file.clone()))
+        .Menu { pos, x, y } => {
+            // A right click outside the selection takes the word under it.
+            let kept = match s.selection { .Some(chosen) => { let (a, b) = chosen.ends(); !pos.before(a) && !b.before(pos) && a != b }, .None => false }
+            if !kept { s.press(pos, 2, false) }
+            return .Some(.Menu { x, y, copy: match s.selection { .Some(chosen) => !chosen.is_empty(), .None => false } })
+        }
+        .Drop => { s.grab = .None; s.drag = .None; s.moved = false; s.pull = 0.0; s.pressed = .None; s.turn += 1 }
         .Over(hover) => { s.hover = hover }
         .Focus(on) => { s.focused = on }
         .Toggle { row, line, from } => {
@@ -214,6 +311,7 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
         }
         .CopyCode { row, block, button } => { cmds.copy_text(s.code_text(row, block)); s.flash(button, mut cmds) }
         .CopyAnswer(row) => { cmds.copy_text(s.rows[row].source.clone()); s.flash(s.rows[row].id, mut cmds) }
+        .CopyPlain(row) => { cmds.copy_text(Doc.markdown(s.rows[row].source).text.clone()); s.flash(s.rows[row].id, mut cmds) }
         .CopySelection => { let chosen = s.selected_text(); if !chosen.is_empty() { cmds.copy_text(move chosen) } }
         .SelectAll => s.select_all()
         .Copied(button) => if s.copied == button { s.copied = 0 }
@@ -228,8 +326,32 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
 priv fn State.hold(mut s: State, from: Anchor) {
     let n = s.rows.len()
     if s.at is .End && n > 1 && (s.rows[n - 1].live || s.rows[n - 1].shape is .Status) { return }
-    s.at = from
+    s.stop_at(from)
 }
+/// Stands still at `from`, where the window is drawn right now, in the middle of a move too.
+priv fn State.stop_at(mut s: State, from: Anchor) {
+    s.at = from
+    s.shift.snap(0.0)
+    s.over = 0.0
+}
+/// Whether the line that says the agent is working is there.
+priv fn State.has_status(s: State) -> bool {
+    let n = s.rows.len()
+    n > 0 && s.rows[n - 1].shape is .Status
+}
+/// The place `share` of the way down, from the guessed heights the scroll thumb uses.
+fn State.place_at(s: State, share: f32) -> Anchor {
+    let n = s.rows.len()
+    if n == 0 || share >= 1.0 { return .End }
+    let y = std.f32.max(0.0, share) * (s.guessed(s.band) - s.room(s.band))
+    let low: u64 = 0
+    let high = n - 1
+    while low < high { let middle = (low + high + 1) / 2; if s.above[middle] <= y { low = middle } else { high = middle - 1 } }
+    .Row { row: low, within: std.f32.min(y - s.above[low], s.above[low + 1] - s.above[low]) }
+}
+/// The window without its bars, and everything in the conversation. Rows out of sight are guessed.
+fn State.room(s: State, h: f32) -> f32 { std.f32.max(1.0, h - s.top - s.bottom) }
+fn State.guessed(s: State, h: f32) -> f32 { std.f32.max(s.room(h) + 1.0, s.above[s.rows.len()] + TOP + BOTTOM) }
 
 priv fn State.flash(mut s: State, button: u64, mut cmds: ui.Cmds<Msg>) {
     s.copied = button

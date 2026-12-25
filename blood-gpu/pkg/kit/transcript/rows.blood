@@ -47,6 +47,8 @@ pub struct Row {
     births: Vec<Birth> = []
     /// Set while a new row opens up.
     grow: Option<ui.motion.Track> = .None
+    /// The height it grows from, when it takes the place of another row.
+    grow_from: f32 = 0.0
 }
 
 pub fn Row.prompt(value: str) -> Row { Row { id: 0, shape: .Prompt, source: value.clone() } }
@@ -120,17 +122,47 @@ fn unit_range(value: str, at: u32, unit: Unit) -> (u32, u32) {
     let b: [u8] = value
     let i = std.num.min(at.to_u64(), b.len)
     if unit is .Char || b.len == 0 { return (at, at) }
-    let line = unit is .Paragraph
-    // Between a word and what follows it, the click means the word.
-    let kind = if i < b.len { class_of(b[i]) } else { class_of(b[b.len - 1]) }
+    if i == b.len { i = scalar_before(b, i) }
     let start = i
-    while start > 0 && (if line { b[start - 1] != 10 } else { class_of(b[start - 1]) == kind }) { start -= 1 }
     let end = i
-    while end < b.len && (if line { b[end] != 10 } else { class_of(b[end]) == kind }) { end += 1 }
+    if unit is .Paragraph {
+        while start > 0 && b[start - 1] != 10 { start -= 1 }
+        while end < b.len && b[end] != 10 { end += 1 }
+        return (start.to_u32(), end.to_u32())
+    }
+    let kind = class_at(value, i)
+    while start > 0 {
+        let before = scalar_before(b, start)
+        if class_at(value, before) != kind { break }
+        start = before
+    }
+    while end < b.len && class_at(value, end) == kind { end += std.text.scalar_len(b[end]) }
     (start.to_u32(), end.to_u32())
 }
-/// Letters, digits and anything past ASCII make words.
-priv fn class_of(c: u8) -> u8 {
-    if c >= 0x80 || c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 || c == 95 { 0 }
-    else if c == 32 || c == 9 { 1 } else if c == 10 { 2 } else { 3 }
+priv fn scalar_before(b: [u8], at: u64) -> u64 {
+    let i = at
+    while i > 0 { i -= 1; if b[i] & 0xc0 != 0x80 { break } }
+    i
+}
+/// 0 for what makes words, 1 for spaces, 2 for a line's end, 3 for punctuation. An apostrophe between
+/// letters belongs to its word.
+priv fn class_at(value: str, i: u64) -> u8 {
+    let c = std.text.scalar_at(value, i)
+    if c != 0x27 && c != 0x2019 { return class_of(c) }
+    let b: [u8] = value
+    let next = i + std.text.scalar_len(b[i])
+    if i > 0 && next < b.len && class_of(std.text.scalar_at(value, scalar_before(b, i))) == 0 && class_of(std.text.scalar_at(value, next)) == 0 { 0 } else { 3 }
+}
+priv fn class_of(c: u32) -> u8 {
+    if c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 || c == 95 { return 0 }
+    if c == 10 { return 2 }
+    if c == 32 || c == 9 || c == 0xA0 || c >= 0x2000 && c <= 0x200A || c == 0x202F || c == 0x3000 { return 1 }
+    if c < 0x80 { return 3 }
+    // Signs of Latin 1, general punctuation without the joiners of emoji and scripts, arrows and
+    // boxes, and the marks of East Asian text.
+    if c < 0xC0 && c != 0xAA && c != 0xB5 && c != 0xBA || c == 0xD7 || c == 0xF7 { return 3 }
+    if c >= 0x2010 && c <= 0x205E || c >= 0x2190 && c <= 0x25FF { return 3 }
+    if c >= 0x3001 && c <= 0x3003 || c >= 0x3008 && c <= 0x3011 || c >= 0x3014 && c <= 0x301F { return 3 }
+    if c >= 0xFF01 && c <= 0xFF0F || c >= 0xFF1A && c <= 0xFF20 { return 3 }
+    0
 }

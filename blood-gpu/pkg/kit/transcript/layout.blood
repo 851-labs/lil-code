@@ -38,6 +38,10 @@ struct Shown {
     gap: f32
     h: f32 = 0.0
     alpha: f32 = 1.0
+    /// It is still opening: nothing below its height may show.
+    cut: bool = false
+    /// Something in it is on its way to another height.
+    busy: bool = false
     bodies: Vec<Body> = []
     panels: Vec<Panel> = []
     marks: Vec<Mark> = []
@@ -63,6 +67,17 @@ struct Plan {
     /// How far the window can still go, from where it is drawn.
     up: f32 = 1.0e9
     down: f32 = 1.0e9
+    /// The same from where it comes to rest.
+    rest_up: f32 = 1.0e9
+    rest_down: f32 = 1.0e9
+}
+
+/// Where the window is, for what an input wants to do with it.
+@derive(Copy) struct Place { from: Anchor, rest: Anchor, up: f32, down: f32, rest_up: f32, rest_down: f32, offset: f32, h: f32 }
+fn Plan.place(plan: Plan) -> Place {
+    let offset = plan.shift + plan.band
+    let rest: Anchor = if plan.rows.is_empty() { .End } else { .Row { row: plan.rows[0].row, within: offset - plan.rows[0].y } }
+    Place { from: plan.anchor(), rest, up: plan.up, down: plan.down, rest_up: plan.rest_up, rest_down: plan.rest_down, offset, h: plan.f.h }
 }
 
 fn Shown.doc(shown: Shown, s: State) -> view Doc {
@@ -140,8 +155,9 @@ priv fn lay_code<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, doc: Doc,
     let slide = std.f32.min(most, s.slid.lookup(key) ?? 0.0)
     let body = Body { block: i, piece: b.first, key: k, x: x + 20.0, y: y + 48.0, w: room, slide, clip: true, pitch: CODE_LINE, baseline: code_baseline(), lines, text: move t }
     let h = body.height() + 62.0
-    // The panel opens for new lines instead of jumping.
-    let sprung = if s.rows[shown.row].live || !s.rows[shown.row].births.is_empty() || wrapped || most > 0.0 { v.spring("code$key", h, ui.motion.REFLOW) } else { h }
+    // Wrapping opens the panel. While the answer is written, the whole row opens instead.
+    let sprung = if !s.rows[shown.row].is_fresh(v.now_ns) && (wrapped || most > 0.0) { v.spring("code$key", h, ui.motion.REFLOW) } else { h }
+    if (sprung - h).abs() > 0.1 { shown.busy = true }
     shown.panels.push(Panel { block: i, body: shown.bodies.len(), y, h: sprung, key, wrapped, most })
     shown.bodies.push(move body)
     y + sprung
@@ -266,6 +282,7 @@ priv fn lay_lines<Msg>(mut v: ui.View<Msg>, s: State, mut shown: Shown, doc: Doc
         let h: f32 = if line.child { 33.0 } else { 23.0 }
         let has = line.end > i + 1
         let open = if has { v.spring("open${row.id}-$i", if line.open { 1.0 } else { 0.0 }, ui.motion.REFLOW) } else { 0.0 }
+        if has && (open - if line.open { 1.0 } else { 0.0 }).abs() > 0.001 { shown.busy = true }
         let at = shown.spots.len()
         shown.spots.push(Spot { line: i, y, h, open })
         y += h
@@ -311,15 +328,40 @@ priv fn lay_row<Msg>(mut v: ui.View<Msg>, s: State, f: Frame, index: u64) -> Sho
         }
     }
     if row.doc is .None { shown.made = .Some(move made) }
-    if row.live || !row.births.is_empty() { inside = v.spring("live${row.id}", inside, ui.motion.REFLOW) }
+    if row.is_fresh(v.now_ns) {
+        let room = v.spring("live${row.id}", inside, ui.motion.REFLOW)
+        if (room - inside).abs() > 0.1 { shown.busy = true }
+        if room < inside { shown.cut_at(room) }
+        inside = room
+    }
     shown.h = gap + inside
     if row.grow is .Some(track) && v.springs.pref is .Full {
         let open = track.sample(v.now_ns).x
         if track.is_active(v.now_ns) { v.keep_moving() }
-        shown.h = shown.h * open
+        if open < 0.999 { shown.busy = true }
+        let natural = shown.h
+        shown.h = row.grow_from + (natural - row.grow_from) * open
+        if shown.h < natural - 0.1 { shown.cut_at(shown.h - gap) }
         shown.alpha = std.num.clamp(open * 1.6 - 0.4, 0.0, 1.0)
     }
     move shown
+}
+
+/// Ends what is seen of the row at `room`. A panel or bubble there keeps its lower edge, so it opens
+/// like a drawer. Text is cut off.
+fn Shown.cut_at(mut shown: Shown, room: f32) {
+    shown.cut = true
+    for p in 0..shown.panels.len() {
+        let panel = shown.panels[p]
+        if panel.y + panel.h > room { shown.panels[p].h = std.f32.max(0.0, room - panel.y) }
+    }
+    if shown.bubble.h > room { shown.bubble.h = std.f32.max(0.0, room) }
+}
+
+/// Whether a reply is being written, or was until a moment ago and still settles.
+fn Row.is_fresh(row: Row, now: u64) -> bool {
+    let n = row.births.len()
+    row.live || n > 0 && now < row.births[n - 1].at + 1_000_000_000
 }
 
 /// How much of a reply has appeared by now. New words wait for their moment.
@@ -378,8 +420,14 @@ fn Plan.make<Msg>(mut v: ui.View<Msg>, s: State, w: f32, h: f32) -> Plan {
         plan.slide(0.0 - plan.rows[0].y)
         plan.fill_down(mut v, s, high)
     }
-    if plan.rows[0].row == 0 { plan.up = std.f32.max(0.0, 0.0 - plan.rows[0].y - plan.shift) }
-    if plan.end_y(n) is .Some(end) { plan.down = std.f32.max(0.0, end - floor + plan.shift) }
+    if plan.rows[0].row == 0 {
+        plan.rest_up = std.f32.max(0.0, 0.0 - plan.rows[0].y)
+        plan.up = std.f32.max(0.0, plan.rest_up - plan.shift)
+    }
+    if plan.end_y(n) is .Some(end) {
+        plan.rest_down = std.f32.max(0.0, end - floor)
+        plan.down = std.f32.max(0.0, plan.rest_down + plan.shift)
+    }
     plan.slide(offset)
     plan.drop_hidden(mut v, h)
     move plan
@@ -433,6 +481,12 @@ priv fn Shown.give_back<Msg>(move shown: Shown, mut v: ui.View<Msg>) {
 fn Plan.finish<Msg>(move plan: Plan, mut v: ui.View<Msg>) {
     let Plan { rows, .. } = move plan
     for shown in move rows { shown.give_back(mut v) }
+}
+
+/// Whether anything shown is still changing its height.
+fn Plan.is_busy(plan: Plan) -> bool {
+    for shown in plan.rows { if shown.busy { return true } }
+    false
 }
 
 /// The row at the top of the window, as something to hold on to. `up` and `down` count from there.

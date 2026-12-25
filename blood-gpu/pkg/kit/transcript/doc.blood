@@ -60,6 +60,8 @@ struct Reader {
     doc: Doc = Doc {}
     /// Inline styles before this one end before the current block.
     low: u64 = 0
+    /// The inline style the last link came from. Two links next to each other may go to one place.
+    linked: Option<u64> = .None
 }
 
 pub fn Doc.markdown(source: str) -> Doc {
@@ -232,7 +234,7 @@ priv fn Reader.style(mut r: Reader, parsed: text.MarkdownDocument, low: u64, hig
             .Code => { code = true }
             .Strikethrough => { mark = mark | MARK_STRIKE }
             .Link { destination } => {
-                if r.doc.links.is_empty() || r.doc.links[r.doc.links.len() - 1] != destination { r.doc.links.push(destination.clone()) }
+                if r.linked != .Some(i) { r.linked = .Some(i); r.doc.links.push(destination.clone()) }
                 mark = (mark & 0xF8) | Ink.Link.code() | r.doc.links.len().to_u32() * MARK_LINK
             }
         }
@@ -271,6 +273,8 @@ fn code_title(language: str) -> str {
     if name == "js" || name == "javascript" { return "JavaScript" }
     if name == "ts" || name == "typescript" { return "TypeScript" }
     if name == "json" || name == "css" || name == "html" || name == "sql" { return std.text.upper(name) }
-    let first = std.text.upper(name[0..1])
-    "$first${name[1..]}"
+    // The name may start with any letter.
+    let end = std.text.next_grapheme(name, 0)
+    let first = std.text.upper(name[0..end])
+    "$first${name[end..]}"
 }

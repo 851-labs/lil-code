@@ -28,6 +28,20 @@ fn talk(n: u64) -> State {
     s.ready()
     move s
 }
+fn Desk.plan(mut d: Desk) -> Plan { Plan.make(mut d.scene.slab.v, d.view, W, H) }
+fn Desk.key(mut d: Desk, key: ui.KeyIn) { d.send(.Key { key }) }
+fn Desk.focus(mut d: Desk) { d.send(.Down { x: 500.0, y: 300.0 }); d.send(.Up { x: 500.0, y: 300.0 }) }
+/// The first row drawn.
+fn Desk.first(mut d: Desk) -> u64 { let plan = d.plan(); let row = plan.rows[0].row; plan.finish(mut d.scene.slab.v); row }
+/// Where the top of row `row` is drawn, if it is.
+fn Desk.top_of(mut d: Desk, row: u64) -> Option<f32> {
+    let plan = d.plan()
+    let y: Option<f32> = .None
+    for shown in plan.rows { if shown.row == row { y = .Some(shown.y) } }
+    plan.finish(mut d.scene.slab.v)
+    y
+}
+fn work_row() -> Row { Row.work(Step { title: "Worked", steps: [Step { title: "Read a file", symbol: "book", detail: "SECRET output" }] }) }
 fn row_at(s: State) -> u64 { match s.at { .End => std.u64.MAX, .Row { row, .. } => row } }
 
 test "a long conversation opens at its end and reads only what is near" {
@@ -130,4 +144,215 @@ test "a link answers the pointer and the click" {
     assert d.scene.slab.v.cursor is .Pointer
     let sink = ui.Cmds.new<Msg>()
     assert d.view.on(.Release { pos: Pos { row: 0, at: 3 }, link: .Some((0, 0)) }, mut sink) == .Some(.Open("https://example.com"))
+}
+
+test "every press of a held key gives its whole step" {
+    let slow = Desk.of(talk(400))
+    slow.focus()
+    slow.key(.Home)
+    slow.wait(120)
+    let fast = Desk.of(talk(400))
+    fast.focus()
+    fast.key(.Home)
+    fast.wait(120)
+    for _ in 0..10 { slow.key(.Down); slow.wait(60) }
+    for _ in 0..10 { fast.key(.Down); fast.wait(2) }
+    fast.wait(120)
+    assert slow.top_of(6) is .Some(a) && fast.top_of(6) is .Some(b) && (a - b).abs() < 0.5
+    for _ in 0..3 { slow.key(.PageDown); slow.wait(60) }
+    for _ in 0..3 { fast.key(.PageDown); fast.wait(3) }
+    fast.wait(120)
+    let row = slow.first() + 2
+    assert row > 20
+    assert slow.top_of(row) is .Some(a) && fast.top_of(row) is .Some(b) && (a - b).abs() < 0.5
+}
+
+test "a page that turns keeps moving when a key is pressed again" {
+    let d = Desk.of(talk(400))
+    d.focus()
+    d.key(.Home)
+    d.wait(120)
+    d.key(.PageDown)
+    d.wait(5)
+    let before = d.view.shift.sample(d.scene.now_ns)
+    d.key(.PageDown)
+    let after = d.view.shift.sample(d.scene.now_ns)
+    assert (after.v - before.v).abs() < 1.0
+    assert after.x > before.x + 400.0
+}
+
+test "opening work in the middle of a jump keeps the page where it is" {
+    let s = State {}
+    s.push(work_row())
+    for i in 0..40 { s.push(Row.prompt("Question $i")); s.push(Row.reply("Answer $i has words.")) }
+    s.ready()
+    let d = Desk.of(move s)
+    d.focus()
+    d.key(.Home)
+    d.wait(4)
+    assert d.view.shift.sample(d.scene.now_ns).x.abs() > 300.0
+    let plan = d.plan()
+    let from = plan.anchor()
+    let (row, y) = (plan.rows[0].row, plan.rows[0].y)
+    plan.finish(mut d.scene.slab.v)
+    let sink = ui.Cmds.new<Msg>()
+    sink.now_ns = d.scene.now_ns
+    let _ = d.view.on(.Toggle { row: 0, line: 0, from }, mut sink)
+    assert d.top_of(row) is .Some(now) && (now - y).abs() < 0.5
+}
+
+test "folding work at the end follows the end again" {
+    let s = State {}
+    for i in 0..40 { s.push(Row.prompt("Question $i")); s.push(Row.reply("Answer $i has words.")) }
+    s.push(work_row())
+    s.ready()
+    let d = Desk.of(move s)
+    d.click(GUTTER + 70.0, H - BOTTOM - 10.0)
+    d.wait(90)
+    assert d.view.rows[80].lines[0].open && !d.view.following()
+    let y = match d.top_of(80) { .Some(y) => y + 25.0, .None => 0.0 }
+    d.click(GUTTER + 70.0, y)
+    d.wait(90)
+    assert !d.view.rows[80].lines[0].open && d.view.following()
+    let row = d.view.rows.len()
+    d.view.push_live(Row.reply(""), d.scene.now_ns)
+    for i in 0..30 { d.view.write(row, "More words $i.\n\n", d.scene.now_ns); d.scene.invalidate(); d.wait(2) }
+    d.wait(60)
+    let plan = d.plan()
+    assert plan.down < 0.5
+    plan.finish(mut d.scene.slab.v)
+}
+
+test "nothing of a growing answer reaches the row below it" {
+    let s = talk(20)
+    let d = Desk.of(move s)
+    let row = d.view.rows.len()
+    d.view.push_live(Row.reply(""), d.scene.now_ns)
+    d.view.push_live(Row.status("Working…"), d.scene.now_ns)
+    let cut = false
+    let whole: [u8] = SAMPLE
+    let at: u64 = 0
+    while at < whole.len {
+        let end = std.num.min(at + 5, whole.len)
+        d.view.write(row, SAMPLE[at..end], d.scene.now_ns)
+        at = end
+        d.scene.invalidate()
+        for _ in 0..3 {
+            d.wait(1)
+            let plan = d.plan()
+            for shown in plan.rows {
+                if shown.row != row { continue }
+                let inside = shown.h - shown.gap
+                let tall: f32 = 0.0
+                for b in shown.bodies { tall = std.f32.max(tall, b.y + b.height()) }
+                // Text past the edge is clipped, and a panel ends at the edge.
+                if tall > inside + 0.5 { assert shown.cut; cut = true }
+                for p in shown.panels { assert p.y >= inside || p.y + p.h <= inside + 0.5 }
+            }
+            plan.finish(mut d.scene.slab.v)
+        }
+    }
+    assert cut
+}
+
+test "the actions take the working line's place without a jump" {
+    let d = Desk.of(talk(20))
+    d.view.push_live(Row.status("Working…"), d.scene.now_ns)
+    d.scene.invalidate()
+    d.wait(60)
+    let before = d.top_of(19) ?? 0.0
+    d.view.push_over(Row.actions("text"), d.scene.now_ns)
+    d.scene.invalidate()
+    d.wait(1)
+    assert ((d.top_of(19) ?? 0.0) - before).abs() < 2.0
+    d.wait(60)
+    // The buttons are ten points shorter.
+    assert ((d.top_of(19) ?? 0.0) - before - 10.0).abs() < 0.5
+}
+
+test "a screen reader hears each thing once" {
+    let row = work_row()
+    let doc = Doc {}
+    assert spoken(row, row.doc ?? doc) == "Worked"
+    assert spoken(Row.actions("The whole answer"), doc) == "Answer actions"
+    let s = State {}
+    s.push(Row.reply("Read [the notes](https://example.com) first."))
+    s.push(move row)
+    s.ready()
+    let d = Desk.of(move s)
+    let bytes: [u8] = d.scene.a11y.curr.name_bytes()
+    let heard = std.text.from_utf8_lossy(bytes)
+    assert heard.contains("the notes")
+    assert !heard.contains("SECRET")
+}
+
+test "the pointer never lands inside an emoji" {
+    let s = State {}
+    s.push(Row.reply("ab 👨‍👩‍👧 cd"))
+    s.ready()
+    let d = Desk.of(move s)
+    let x = (W - COLUMN) / 2.0
+    let plan = d.plan()
+    for i in 0..160 {
+        if plan.hit(mut d.scene.slab.v, d.view, x + i.to_f32(), TOP + 10.0) is .Some(h) { assert h.pos.at <= 3 || h.pos.at >= 21 }
+    }
+    plan.finish(mut d.scene.slab.v)
+}
+
+test "the spinner asks for ten frames a second" {
+    let s = talk(4)
+    s.push(Row.status("Working…"))
+    s.ready()
+    let d = Desk.of(move s)
+    d.wait(4)
+    assert d.view.spinning
+    assert !d.scene.wants_frame_now()
+    d.view.pop(d.scene.now_ns)
+    d.wait(60)
+    assert !d.view.spinning
+}
+
+test "the scroll thumb can be pulled to both ends" {
+    let d = Desk.of(talk(400))
+    d.wheel(-300.0)
+    let plan = d.plan()
+    let place = plan.thumb(d.view, d.scene.now_ns)
+    plan.finish(mut d.scene.slab.v)
+    let .Some(t) = place else { assert false; return }
+    let x = W - 5.0
+    d.send(.Move { x, y: t.y + 5.0 })
+    d.send(.Down { x, y: t.y + 5.0 })
+    d.send(.Move { x, y: H / 2.0 })
+    let middle = row_at(d.view)
+    assert middle > 100 && middle < 300
+    d.send(.Move { x, y: -50.0 })
+    assert row_at(d.view) == 0
+    d.send(.Move { x, y: H + 50.0 })
+    assert d.view.following()
+    d.send(.Up { x, y: H + 50.0 })
+    assert d.view.grab is .None && d.view.selection is .None
+}
+
+test "a file's name opens the file" {
+    let s = State {}
+    s.push(Row.work(Step { title: "Read Trails.swift", symbol: "book", file: "Fieldbook/Trails.swift" }))
+    s.ready()
+    let sink = ui.Cmds.new<Msg>()
+    assert s.on(.File { row: 0, line: 0 }, mut sink) == .Some(.File("Fieldbook/Trails.swift"))
+}
+
+test "a selection crosses messages by dragging" {
+    let s = State {}
+    s.push(Row.prompt("First question"))
+    s.push(Row.reply("Some words here.\n\nMore."))
+    s.ready()
+    let d = Desk.of(move s)
+    let left = (W - COLUMN) / 2.0
+    d.send(.Move { x: left, y: TOP + 15.0 })
+    d.send(.Down { x: left, y: TOP + 15.0 })
+    let y = (d.top_of(1) ?? 0.0) + 44.0 + 10.0
+    d.send(.Move { x: left + 100.0, y })
+    d.send(.Move { x: left + COLUMN, y })
+    d.send(.Up { x: left + COLUMN, y })
+    assert d.view.selected_text() == "First question\n\nSome words here."
 }

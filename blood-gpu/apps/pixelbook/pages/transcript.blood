@@ -45,7 +45,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .View(m) => {
             let ask: Option<kit.transcript.Ask> = cmds.scope(|move m: kit.transcript.Msg| -> Msg { .View(move m) }) { mut c => s.view.on(move m, mut c) }
             if ask is .Some(ask) {
-                s.said = match ask { .Open(link) => "Open $link", .Speak(_) => "Read aloud", .More { .. } => "More" }
+                s.said = match ask { .Open(link) => "Open $link", .File(path) => "Open $path", .Speak(_) => "Read aloud", .Menu { .. } => "Menu", .More { .. } => "More" }
             }
         }
         .Long => { s.view = sample(10_000); s.streaming = false; s.run += 1 }
@@ -55,10 +55,10 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.streaming = true
             s.sent = 0
             s.run += 1
+            s.view.follow(cmds.now())
             s.view.push_live(kit.transcript.Row.prompt("Show me how the season changes the map."), cmds.now())
             s.view.push_live(kit.transcript.Row.reply(""), cmds.now())
             s.view.push_live(kit.transcript.Row.status("Codex is working…"), cmds.now())
-            s.view.follow()
             cmds.after(std.time.millis(500), .Word(s.run))
         }
         .Word(run) => if run == s.run && s.streaming { s.next_words(mut cmds) }
@@ -95,8 +95,7 @@ priv fn State.next_words(mut s: State, mut cmds: ui.Cmds<Msg>) {
         cmds.after(std.time.millis(45 + (end % 4).to_i64() * 25), .Word(s.run))
     } else {
         s.view.finish(row)
-        s.view.pop()
-        s.view.push_live(kit.transcript.Row.actions(LONG_ANSWER), cmds.now())
+        s.view.push_over(kit.transcript.Row.actions(LONG_ANSWER), cmds.now())
         s.streaming = false
     }
 }
