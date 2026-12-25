@@ -385,7 +385,7 @@ static bool verify_shader_startup(void) {
     // Replaying the last submission with the source-compiled shader must match
     // the embedded library. Then an actual edit must change the replay.
     ok = ok && ui_metal_reload_shaders_from_source(m, ui_shaders_msl, sizeof(ui_shaders_msl) - 1, diag, sizeof(diag)) &&
-        ui_metal_test_pipeline_count(m) == 10 &&
+        ui_metal_test_pipeline_count(m) == 12 &&
         ui_metal_read_pixels(m, &after[0][0][0], sizeof(after)) == sizeof(after) &&
         memcmp(before, after, sizeof(before)) == 0;
     NSString *green = [NSString stringWithFormat:@"#define quad_fs old_quad_fs\n%s\n#undef quad_fs\n"
@@ -1309,7 +1309,7 @@ static bool verify_instance_growth(void) {
     }
     uint8_t px[100][200][4];
     ok = ok && ui_metal_dropped_frames(m) == 0 && ui_metal_dropped_quads(m) == 0 &&
-        ui_metal_test_pipeline_count(m) == 3 && grows > 0 && grows == ui_metal_test_instance_grows(m) &&
+        ui_metal_test_pipeline_count(m) == 4 && grows > 0 && grows == ui_metal_test_instance_grows(m) &&
         ui_metal_read_pixels(m, &px[0][0][0], sizeof(px)) == sizeof(px) &&
         px[99][199][0] == 255 && px[8][16][1] > 240;
     unsigned front = 0, back = 0;
@@ -1340,10 +1340,10 @@ static bool verify_color_emoji(void) {
     const uint32_t slen = (uint32_t)(sizeof(s) - 1u);
     TextRun tr = run(10.0f, 16.0f, 300.0f, 32.0f, 0u, slen, 15u, 0u);
 
-    // 1. White text: builds PIPE_GLYPH + PIPE_GLYPH_COLOR (plus startup PIPE_QUAD = 3).
+    // 1. White text: builds PIPE_GLYPH + PIPE_GLYPH_COLOR and the uploads of both (plus startup PIPE_QUAD = 5).
     ok = ui_metal_render(m, NULL, 0, &tr, 1, (const uint8_t *)s, slen, NULL, 0, NULL, 0, false, 0) > 0 &&
          ui_metal_read_pixels(m, px_white, N) == N &&
-         ui_metal_test_pipeline_count(m) == 3;
+         ui_metal_test_pipeline_count(m) == 5;
     uint64_t up1 = ui_metal_test_glyph_uploads(m);
     ok = ok && up1 >= 14u;
 

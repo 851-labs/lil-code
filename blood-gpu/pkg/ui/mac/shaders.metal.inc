@@ -1140,3 +1140,41 @@ fragment FrostedFOut fs_edge(
     out.source = float4(0.0f, 0.0f, 0.0f, saturate(b.a * EDGE_LEFT + ta));
     return out;
 }
+
+// One new glyph or icon, drawn into its atlas from the staging buffer (uploads_mac.inc).
+struct UploadUniforms {
+    packed_uint4 rect;
+    uint offset;
+};
+
+vertex float4 upload_vs(
+    uint vid                    [[vertex_id]],
+    constant UploadUniforms &u  [[buffer(0)]],
+    constant float2 &atlas_px   [[buffer(1)]]
+) {
+    float2 corner = float2(float(vid & 1u), float(vid >> 1u));
+    float2 px = float2(u.rect[0], u.rect[1]) + corner * float2(u.rect[2], u.rect[3]);
+    return float4(px.x / atlas_px.x * 2.0f - 1.0f, 1.0f - px.y / atlas_px.y * 2.0f, 0.0f, 1.0f);
+}
+
+static inline uint upload_texel(float4 pos, constant UploadUniforms &u) {
+    uint2 at = uint2(pos.xy) - uint2(u.rect[0], u.rect[1]);
+    return at.y * u.rect[2] + at.x;
+}
+
+fragment float4 upload_mask_fs(
+    float4 pos                  [[position]],
+    constant UploadUniforms &u  [[buffer(0)]],
+    device const uchar *bytes   [[buffer(1)]]
+) {
+    return float4(float(bytes[u.offset + upload_texel(pos, u)]) / 255.0f);
+}
+
+fragment float4 upload_fs(
+    float4 pos                  [[position]],
+    constant UploadUniforms &u  [[buffer(0)]],
+    device const uchar *bytes   [[buffer(1)]]
+) {
+    device const uchar *bgra = bytes + u.offset + upload_texel(pos, u) * 4u;
+    return float4(float(bgra[2]), float(bgra[1]), float(bgra[0]), float(bgra[3])) / 255.0f;
+}

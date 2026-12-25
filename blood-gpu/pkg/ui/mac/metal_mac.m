@@ -345,7 +345,8 @@ typedef struct {
 } UiLastFrame;
 
 typedef enum {
-    PIPE_QUAD, PIPE_TRI, PIPE_GLYPH, PIPE_GLYPH_COLOR, PIPE_ICON, PIPE_STROKE, PIPE_IMAGE, PIPE_BLUR, PIPE_FROST, PIPE_EDGE, PIPE_COUNT
+    PIPE_QUAD, PIPE_TRI, PIPE_GLYPH, PIPE_GLYPH_COLOR, PIPE_ICON, PIPE_STROKE, PIPE_IMAGE, PIPE_BLUR, PIPE_FROST, PIPE_EDGE,
+    PIPE_UPLOAD_MASK, PIPE_UPLOAD, PIPE_COUNT
 } UiPipeline;
 
 // One retained snapshot per encode: a frame never mixes a reloaded shader with an old one.
@@ -633,7 +634,7 @@ struct UiMetal {
     struct { uint64_t key; uint64_t khash; uint32_t seq; bool urgent; } inflight_icons[ICON_INFLIGHT_CAP];
 
     // New icon texels never reach icon_atlas_tex from the CPU: each frame stages them in its ring
-    // slot and blits them in its own command buffer, which the queue orders after every earlier
+    // slot and draws them in its own command buffer, which the queue orders after every earlier
     // frame's reads of the atlas. icon_upload_n left over at the next frame means a dropped frame.
     id<MTLBuffer>              icon_stage[RING_COUNT];
     uint8_t                   *icon_stage_dst;
@@ -645,7 +646,7 @@ struct UiMetal {
     bool                       urgent_ready_promoted;
     struct { uint16_t x; uint16_t y; uint16_t w; uint16_t h; uint32_t off; } icon_uploads[ICON_UPLOAD_CAP];
 
-    // Per-ring staging buffers for small R8 glyph uploads blitted before the frame's render pass.
+    // Per-ring staging buffers for small R8 glyph uploads drawn before the frame's render pass.
     // glyph_blit_n left over at the next frame means the previous frame dropped before commit.
     id<MTLBuffer>              glyph_stage[RING_COUNT];
     uint8_t                   *glyph_stage_dst;
@@ -2935,7 +2936,7 @@ miss:;
         m->large_glyph_bytes += bytes;
         texture = (uint16_t)m->large_glyph_count | (is_color ? GLYPH_COLOR_BIT : 0u);
     } else {
-        // Stage into this frame's GPU-idle ring buffer and blit before the render pass so we
+        // Stage into this frame's GPU-idle ring buffer and draw before the render pass so we
         // never CPU-write atlas tiles while earlier command buffers are still sampling them.
         uint32_t stage_off = 0u;
         if (!glyph_stage_reserve(m, (uint16_t)gw, (uint16_t)gh, (uint32_t)bpp, &stage_off)) {
@@ -3997,7 +3998,7 @@ static id<MTLTexture> alloc_icon_atlas_texture(UiMetal *m, uint32_t size) {
                                                                                    width:size
                                                                                   height:size
                                                                                mipmapped:NO];
-    iad.usage = MTLTextureUsageShaderRead;
+    iad.usage = MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget;
     iad.storageMode = cpu_tex_storage_mode(m->device);
     return [m->device newTextureWithDescriptor:iad];
 }
@@ -4195,7 +4196,7 @@ static bool icon_stage_reserve(UiMetal *m, uint16_t w, uint16_t h) {
     return true;
 }
 
-// Places a w x h BGRA icon on the atlas shelf and stages its texels for this frame's blit.
+// Places a w x h BGRA icon on the atlas shelf and stages its texels for this frame's upload.
 static bool icon_upload(UiMetal *m, uint16_t w, uint16_t h, const uint8_t *bgra, uint16_t *ax, uint16_t *ay) {
     if (!icon_stage_reserve(m, w, h)) return false;
     // Copy out before shelf growth because clear_icon_atlas_rect reuses m->icon_raster_buf as scratch.
@@ -4973,6 +4974,8 @@ static bool build_pipeline(UiMetalPipelines *p, UiPipeline pass, char *diag, siz
         [PIPE_BLUR]        = { @"vs_fullscreen", @"fs_blur" },
         [PIPE_FROST]       = { @"vs_frosted", @"fs_frosted" },
         [PIPE_EDGE]        = { @"vs_edge", @"fs_edge" },
+        [PIPE_UPLOAD_MASK] = { @"upload_vs", @"upload_mask_fs" },
+        [PIPE_UPLOAD]      = { @"upload_vs", @"upload_fs" },
     };
     MTLRenderPipelineDescriptor *pd = [MTLRenderPipelineDescriptor new];
     pd.vertexFunction = [p->library newFunctionWithName:names[pass][0]];
@@ -4983,8 +4986,9 @@ static bool build_pipeline(UiMetalPipelines *p, UiPipeline pass, char *diag, siz
     }
 
     MTLRenderPipelineColorAttachmentDescriptor *color = pd.colorAttachments[0];
-    color.pixelFormat = UI_TARGET_FORMAT;
-    if (pass != PIPE_BLUR) {
+    bool upload = pass == PIPE_UPLOAD_MASK || pass == PIPE_UPLOAD;
+    color.pixelFormat = pass == PIPE_UPLOAD_MASK ? MTLPixelFormatR8Unorm : upload ? MTLPixelFormatBGRA8Unorm : UI_TARGET_FORMAT;
+    if (pass != PIPE_BLUR && !upload) {
         // Premultiplied source-over except for the dual-source mask of vibrancy
         // quads (punch a hole) and the alpha of a frosted composite.
         MTLBlendFactor dst = pass == PIPE_QUAD ? MTLBlendFactorOneMinusSource1Alpha : MTLBlendFactorOneMinusSourceAlpha;
@@ -5035,6 +5039,7 @@ static bool build_ui_pipelines(id<MTLDevice> dev, const char *src, size_t len,
     return true;
 }
 
+static bool pipelines_for(UiMetal *m, const bool needed[PIPE_COUNT], UiMetalPipelines *out);
 static bool frame_pipelines(UiMetal *m, const UiLastFrame *f, bool frost, UiMetalPipelines *out) {
     const bool needed[PIPE_COUNT] = {
         [PIPE_TRI] = f->base_t_count || f->ov_t_count,
@@ -5047,6 +5052,10 @@ static bool frame_pipelines(UiMetal *m, const UiLastFrame *f, bool frost, UiMeta
         [PIPE_EDGE] = f->edge_n,
         [PIPE_FROST] = frost,
     };
+    return pipelines_for(m, needed, out);
+}
+
+static bool pipelines_for(UiMetal *m, const bool needed[PIPE_COUNT], UiMetalPipelines *out) {
     pthread_mutex_lock(&m->pso_mu);
     *out = m->pipelines;
     uint64_t generation = m->shader_reload_gen;
@@ -5565,6 +5574,7 @@ void ui_metal_resize(UiMetal *m, uint32_t width_pt, uint32_t height_pt, float sc
 }
 
 #include "pictures_mac.inc"
+#include "uploads_mac.inc"
 
 // The texture image id `img` names: an uploaded image, or IMAGE_EXTERNAL and a bound external slot.
 static id<MTLTexture> image_texture(UiMetal *m, uint32_t img, uint32_t *premul) {
@@ -6802,71 +6812,12 @@ uint64_t ui_metal_render_frame(
             old.colorAttachments[0].clearColor = MTLClearColorMake(0.0, 0.0, 0.0, 0.0);
             [[cb renderCommandEncoderWithDescriptor:old] endEncoding];
         }
-        bool atlas_cleared = false;
-        if (m->atlas_needs_clear && m->atlas_tex) {
-            MTLRenderPassDescriptor *cpd = [MTLRenderPassDescriptor renderPassDescriptor];
-            cpd.colorAttachments[0].texture = m->atlas_tex;
-            cpd.colorAttachments[0].loadAction = MTLLoadActionClear;
-            cpd.colorAttachments[0].storeAction = MTLStoreActionStore;
-            cpd.colorAttachments[0].clearColor = MTLClearColorMake(0.0, 0.0, 0.0, 0.0);
-            id<MTLRenderCommandEncoder> cenc = [cb renderCommandEncoderWithDescriptor:cpd];
-            if (!cenc) {
-                if (tracing) trace_finish_drop(m, use_offscreen, sync_transaction, t_tr0, t_tr_dr, 0uLL, TRACE_PH_ENCODE, gn, &tf);
-                return drop_frame(m);
-            }
-            [cenc endEncoding];
-            atlas_cleared = true;
+        if (!upload_encode(m, cb, ri)) {
+            if (tracing) trace_finish_drop(m, use_offscreen, sync_transaction, t_tr0, t_tr_dr, 0uLL, TRACE_PH_ENCODE, gn, &tf);
+            return drop_frame(m);
         }
-        bool color_atlas_cleared = false;
-        if (m->color_atlas_needs_clear && m->color_atlas_tex) {
-            MTLRenderPassDescriptor *cpd = [MTLRenderPassDescriptor renderPassDescriptor];
-            cpd.colorAttachments[0].texture = m->color_atlas_tex;
-            cpd.colorAttachments[0].loadAction = MTLLoadActionClear;
-            cpd.colorAttachments[0].storeAction = MTLStoreActionStore;
-            cpd.colorAttachments[0].clearColor = MTLClearColorMake(0.0, 0.0, 0.0, 0.0);
-            id<MTLRenderCommandEncoder> cenc = [cb renderCommandEncoderWithDescriptor:cpd];
-            if (!cenc) {
-                if (tracing) trace_finish_drop(m, use_offscreen, sync_transaction, t_tr0, t_tr_dr, 0uLL, TRACE_PH_ENCODE, gn, &tf);
-                return drop_frame(m);
-            }
-            [cenc endEncoding];
-            color_atlas_cleared = true;
-        }
-        if (m->icon_atlas_prev || m->icon_upload_n > 0 || m->glyph_blit_n > 0) {
-            id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
-            if (!blit) {
-                if (tracing) trace_finish_drop(m, use_offscreen, sync_transaction, t_tr0, t_tr_dr, 0uLL, TRACE_PH_ENCODE, gn, &tf);
-                return drop_frame(m);
-            }
-            if (m->icon_atlas_prev && m->icon_atlas_tex) {
-                NSUInteger ps = m->icon_atlas_prev.width;
-                [blit copyFromTexture:m->icon_atlas_prev sourceSlice:0 sourceLevel:0
-                         sourceOrigin:MTLOriginMake(0, 0, 0) sourceSize:MTLSizeMake(ps, ps, 1)
-                            toTexture:m->icon_atlas_tex destinationSlice:0 destinationLevel:0
-                    destinationOrigin:MTLOriginMake(0, 0, 0)];
-            }
-            if (m->icon_atlas_tex && m->icon_stage[ri]) {
-                for (uint32_t i = 0; i < m->icon_upload_n; i++) {
-                    NSUInteger w = m->icon_uploads[i].w, h = m->icon_uploads[i].h;
-                    [blit copyFromBuffer:m->icon_stage[ri] sourceOffset:m->icon_uploads[i].off sourceBytesPerRow:w * 4u
-                         sourceBytesPerImage:w * h * 4u sourceSize:MTLSizeMake(w, h, 1) toTexture:m->icon_atlas_tex
-                            destinationSlice:0 destinationLevel:0
-                           destinationOrigin:MTLOriginMake(m->icon_uploads[i].x, m->icon_uploads[i].y, 0)];
-                }
-            }
-            for (uint32_t i = 0; i < m->glyph_blit_n; i++) {
-                NSUInteger w = m->glyph_blits[i].w, h = m->glyph_blits[i].h;
-                bool is_color = m->glyph_blits[i].color;
-                NSUInteger bpp = is_color ? 4u : 1u;
-                id<MTLTexture> dst_tex = is_color ? m->color_atlas_tex : m->atlas_tex;
-                if (!dst_tex) continue;
-                [blit copyFromBuffer:m->glyph_stage[ri] sourceOffset:m->glyph_blits[i].off sourceBytesPerRow:w * bpp
-                     sourceBytesPerImage:w * h * bpp sourceSize:MTLSizeMake(w, h, 1) toTexture:dst_tex
-                        destinationSlice:0 destinationLevel:0
-                       destinationOrigin:MTLOriginMake(m->glyph_blits[i].x, m->glyph_blits[i].y, 0)];
-            }
-            [blit endEncoding];
-        }
+        bool atlas_cleared = m->atlas_needs_clear && m->atlas_tex;
+        bool color_atlas_cleared = m->color_atlas_needs_clear && m->color_atlas_tex;
         m->icon_stage_dst = NULL;
         m->glyph_stage_dst = NULL;
         bool has_mono_glyphs = false;
