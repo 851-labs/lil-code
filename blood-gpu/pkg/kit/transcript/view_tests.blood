@@ -20,6 +20,9 @@ fn Desk.wait(mut d: Desk, frames: u64) {
     for _ in 0..frames { let now = d.scene.now_ns + 16_000_000; d.send(.Tick { now_ns: now }) }
 }
 fn Desk.wheel(mut d: Desk, dy: f32) { d.send(.Wheel { x: 500.0, y: 300.0, dy, precise: true }) }
+fn Desk.swipe(mut d: Desk, dy: f32, phase: ui.ScrollPhase) { d.send(.Wheel { x: 500.0, y: 300.0, dy, precise: true, phase }) }
+fn Desk.coast(mut d: Desk, dy: f32) { d.send(.Wheel { x: 500.0, y: 300.0, dy, precise: true, momentum_phase: .Changed }) }
+fn Desk.thumb(mut d: Desk) -> Option<Thumb> { let plan = d.plan(); let t = plan.thumb(d.view, d.scene.now_ns, false); plan.finish(mut d.scene.slab.v); t }
 fn Desk.click(mut d: Desk, x: f32, y: f32) { d.send(.Move { x, y }); d.send(.Down { x, y }); d.send(.Up { x, y }) }
 
 fn talk(n: u64) -> State {
@@ -85,11 +88,67 @@ test "the button goes back to the end" {
 
 test "the rubber band lets go" {
     let d = Desk.of(talk(200))
-    d.wheel(400.0)
-    assert d.view.over > 0.0
+    d.swipe(0.0, .Began)
+    for _ in 0..8 { d.swipe(50.0, .Changed) }
+    let held = d.view.over
+    assert held > 0.0
+    // It stays under resting fingers and springs back when they lift.
+    d.wait(30)
+    assert d.view.over == held
+    d.swipe(0.0, .Ended)
+    assert d.view.over == 0.0 && d.view.shift.is_active(d.scene.now_ns)
+    // What is left of the momentum doesn't pull it out again.
+    d.coast(80.0)
+    d.wait(60)
+    assert !d.view.shift.is_active(d.scene.now_ns) && d.view.following()
+}
+
+test "momentum that reaches the end bounces" {
+    let d = Desk.of(talk(200))
+    d.wheel(-100.0)
+    d.wait(1)
+    d.coast(60.0); d.wait(1); d.coast(60.0); d.wait(1)
+    assert d.view.following() && d.view.swipe.spent && d.view.over == 0.0
+    let far: f32 = 0.0
+    for _ in 0..120 { d.wait(1); far = std.f32.min(far, d.view.shift.sample(d.scene.now_ns).x) }
+    assert far < -4.0 && far > -200.0
+    assert !d.view.shift.is_active(d.scene.now_ns)
+}
+
+test "fingers catch the page while it moves" {
+    let d = Desk.of(talk(200))
+    d.wheel(-2000.0)
+    d.send(.Key { key: .End })
+    d.focus()
+    d.key(.PageUp)
+    d.wait(4)
+    let row = d.first()
+    let y = d.top_of(row) ?? 0.0
+    d.swipe(0.0, .MayBegin)
     d.wait(20)
-    assert d.view.over == 0.0
-    assert d.view.following()
+    assert !d.view.shift.is_active(d.scene.now_ns) && ((d.top_of(row) ?? 999.0) - y).abs() < 1.0
+}
+
+test "the scroller goes by itself, and widens under the pointer" {
+    let d = Desk.of(talk(400))
+    d.wheel(-300.0)
+    assert d.view.bar is .Some(_)
+    d.wait(60)
+    assert d.thumb() is .None && !d.scene.wants_frame_now()
+    d.wheel(-300.0)
+    let .Some(t) = d.thumb() else { assert false; return }
+    d.send(.Move { x: W - 6.0, y: t.y + 5.0 })
+    d.wait(60)
+    let .Some(wide) = d.thumb() else { assert false; return }
+    assert wide.track.w == ui.engine.BAR_WIDE && t.track.w == ui.engine.BAR_THIN && !d.scene.wants_frame_now()
+    let row = d.first()
+    d.send(.Down { x: W - 6.0, y: 20.0 })
+    d.send(.Up { x: W - 6.0, y: 20.0 })
+    d.wait(40)
+    assert d.first() < row
+    d.send(.Move { x: 300.0, y: 300.0 })
+    d.wait(60)
+    assert d.thumb() is .None
 }
 
 test "work opens and folds" {
@@ -286,9 +345,9 @@ test "a screen reader hears each thing once" {
     let names: Vec<str> = []
     for id in d.scene.slab.v.decl.id {
         let said = d.scene.a11y.speak(id)
-        if said.contains("button") { names.push(move said) }
+        if said.contains("button") || said.contains("link") { names.push(move said) }
     }
-    assert names == ["the notes, button", "Worked, button", "Copy, button", "Read aloud, button", "More, button"]
+    assert names == ["the notes, link", "Worked, button", "Copy, button", "Read aloud, button", "More, button, pull-down"]
 }
 
 test "the pointer never lands inside an emoji" {
@@ -304,26 +363,23 @@ test "the pointer never lands inside an emoji" {
     plan.finish(mut d.scene.slab.v)
 }
 
-test "the spinner asks for ten frames a second" {
+test "the spinner turns without drawing the page" {
     let s = talk(4)
     s.push(Row.status("Working…"))
     s.ready()
     let d = Desk.of(move s)
     d.wait(4)
-    assert d.view.spinning
-    assert !d.scene.wants_frame_now()
+    assert !d.scene.wants_frame_now() && d.scene.next_deadline_ns() is .Some(_)
     d.view.pop(d.scene.now_ns)
+    d.scene.invalidate()
     d.wait(60)
-    assert !d.view.spinning
+    assert d.scene.next_deadline_ns() is .None
 }
 
 test "the scroll thumb can be pulled to both ends" {
     let d = Desk.of(talk(400))
     d.wheel(-300.0)
-    let plan = d.plan()
-    let place = plan.thumb(d.view, d.scene.now_ns)
-    plan.finish(mut d.scene.slab.v)
-    let .Some(t) = place else { assert false; return }
+    let .Some(t) = d.thumb() else { assert false; return }
     let x = W - 5.0
     d.send(.Move { x, y: t.y + 5.0 })
     d.send(.Down { x, y: t.y + 5.0 })
@@ -367,11 +423,10 @@ test "a right click takes the word under it, or keeps the selection it is in" {
     s.push(Row.reply("Some **bold** words here."))
     s.ready()
     let sink = ui.Cmds.new<Msg>()
-    let menu: Ask = .Menu { x: 1.0, y: 2.0, copy: true }
-    assert s.on(.Menu { pos: Pos { row: 0, at: 6 }, x: 1.0, y: 2.0 }, mut sink) == .Some(menu)
+    assert s.on(.Menu { pos: Pos { row: 0, at: 6 }, link: .None }, mut sink) is .None && sink.asks.len() == 1
     assert s.selected_text() == "bold"
     let _ = s.on(.SelectAll, mut sink)
-    let _ = s.on(.Menu { pos: Pos { row: 0, at: 6 }, x: 1.0, y: 2.0 }, mut sink)
+    let _ = s.on(.Menu { pos: Pos { row: 0, at: 6 }, link: .None }, mut sink)
     assert s.selected_text() == "Some bold words here."
     let _ = s.on(.CopyPlain(0), mut sink)
     assert sink.copied == "Some bold words here."

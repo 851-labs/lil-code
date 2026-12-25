@@ -7,7 +7,7 @@
 namespace ui.engine
 
 /// A hand that rested this long before it let go had no speed left.
-const STALE_NS: u64 = 100_000_000
+pub const STALE_NS: u64 = 100_000_000
 /// Wheel steps closer together than this belong to the view the first one moved.
 const NOTCHES_NS: u64 = 400_000_000
 /// How often a spinner is drawn: enough to look smooth, and a quarter of the frames of a fast display.
@@ -142,7 +142,7 @@ fn catch_swipe<Msg>(mut w: ui.Scene<Msg>, x: f32, y: f32) -> bool {
 
 /// Keeps the hand's speed: a running mean over a few events, so one late event doesn't throw it.
 @budget(max_heap_allocs: 0)
-fn note_speed(mut s: Swipe, d: f32, now: u64) {
+pub fn note_speed(mut s: Swipe, d: f32, now: u64) {
     let dt = if now > s.at_ns && s.at_ns != 0 { ((now - s.at_ns).to_f64() / 1_000_000_000.0).to_f32() } else { 0.0 }
     if dt > 0.1 { s.v = 0.0 }
     else if dt > 0.0005 {

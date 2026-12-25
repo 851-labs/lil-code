@@ -34,7 +34,7 @@ pub fn sidebar_row<Msg>(mut v: ui.View<Msg>, key: str, r: Row, w: f32, p: Palett
 }
 
 /// A button of a row, shown under the pointer.
-pub fn row_action<Msg>(mut v: ui.View<Msg>, label: str, symbol: str, p: Palette, move msg: Msg) {
+pub fn row_action<Msg: std.Clone>(mut v: ui.View<Msg>, label: str, symbol: str, p: Palette, move msg: Msg) {
     icon_button(mut v, symbol, label, symbol, IconButton { role: .Ghost, side: 22.0, size: 12.0, tab: false }, Palette { label: p.secondary, ..p }, move msg)
 }
 

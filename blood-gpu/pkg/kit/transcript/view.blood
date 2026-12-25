@@ -17,7 +17,7 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32)
     }
     let hit: Option<Hit> = match v.input_request { .Some(r) => plan.hit(mut v, s, r.event.x, r.event.y), .None => .None }
     let place = plan.place()
-    let thumb = plan.thumb(s, v.now_ns)
+    let thumb = plan.thumb(s, v.now_ns, v.scrollers_take_room)
     v.on_input { move e => reply(s, e, hit, place, thumb) }
     // Rows that fold or a long line that unwraps can bring the end back, and then the page follows it again.
     if s.at is .Row { .. } && plan.rest_down < 0.5 && s.pressed is .None && s.grab is .None && !plan.is_busy() { v.tell(.AtEnd) }
@@ -38,20 +38,26 @@ priv fn live_selection(plan: Plan, mut v: ui.View<Msg>, s: State, h: f32) -> Opt
 priv fn reply(s: State, move e: ui.InputEvent, hit: Option<Hit>, at: Place, thumb: Option<Thumb>) -> ui.Reply<Msg> {
     let h = at.h
     match e.kind {
-        .Wheel { dx, dy, .. } => {
+        .Wheel { dx, dy, precise, phase, momentum } => {
             if dx.abs() > dy.abs() {
                 if hit is .Some(at) && at.code is .Some((code, most)) { return .Send(.Slide { code, by: dx, most }) }
                 return .Take
             }
-            .Send(.Wheel { from: at.from, up: at.up, down: at.down, by: dy, height: h })
+            // A step of a mouse wheel eases, and steps add up.
+            if !precise && phase is .None && momentum is .None { return if dy == 0.0 { .Take } else { .Send(scroll(at, dy, true)) } }
+            .Send(.Wheel { from: at.from, up: at.up, down: at.down, by: dy, height: h, phase, momentum })
         }
         .Down { button, clicks } => {
             if button is .Right || button is .Left && e.mods.ctrl {
                 let .Some(at) = hit else { return .Pass }
-                return .Send(.Menu { pos: at.pos, x: e.x, y: e.y })
+                return .Menu(.Menu { pos: at.pos, link: at.over.link() })
             }
             if !(button is .Left) { return .Pass }
-            if thumb is .Some(t) && e.x >= t.x - 4.0 && e.y >= t.y && e.y <= t.y + t.h { return .Send(.Grab { at: e.y - t.y, share: t.share, height: h }) }
+            if thumb is .Some(t) && t.has(e.x, e.y) {
+                if e.y >= t.y && e.y <= t.y + t.h { return .Send(.Grab { at: e.y - t.y, share: t.share, height: h }) }
+                // Beside the knob, the page turns toward the pointer.
+                return .Send(scroll(at, if e.y < t.y { 0.0 - page_of(s, at) } else { page_of(s, at) }, false))
+            }
             let .Some(at) = hit else { return .Take }
             .Send(.Press { pos: at.pos, clicks, extend: e.mods.shift, x: e.x, y: e.y })
         }
@@ -61,16 +67,16 @@ priv fn reply(s: State, move e: ui.InputEvent, hit: Option<Hit>, at: Place, thum
                 if !s.moved && (e.x - x).abs() < 3.0 && (e.y - y).abs() < 3.0 { return .Take }
                 return .Send(.Drag { x: e.x, y: e.y, from: at.from, height: h })
             }
-            let over = if hit is .Some(spot) { spot.over } else { Hover.Nothing }
-            if over == s.hover { .Take } else { .Send(.Over(over)) }
+            let on_bar = match thumb { .Some(t) => t.has(e.x, e.y), .None => false }
+            let what = if !on_bar && hit is .Some(spot) { spot.over } else { Hover.Nothing }
+            if what == s.hover && on_bar == s.over_bar() { .Take } else { .Send(.Over { what, bar: on_bar }) }
         }
         .Up { .. } => {
             let .Some(at) = hit else { return .Send(.Drop) }
-            let link: Option<(u64, u32)> = if at.over is .Link { row, link } { .Some((row, link)) } else { .None }
-            .Send(.Release { pos: at.pos, link })
+            .Send(.Release { pos: at.pos, link: at.over.link() })
         }
         .Cancel => .Send(.Drop)
-        .Leave => if s.hover is .Nothing { .Pass } else { .Send(.Over(.Nothing)) }
+        .Leave => if s.hover is .Nothing && !s.over_bar() { .Pass } else { .Send(.Over { what: .Nothing, bar: false }) }
         .Focus => .Send(.Focus(true))
         .Blur => .Send(.Focus(false))
         .Key { key, .. } => key_reply(s, key, e.mods, at)
@@ -78,8 +84,13 @@ priv fn reply(s: State, move e: ui.InputEvent, hit: Option<Hit>, at: Place, thum
     }
 }
 
+priv fn Hover.link(h: Hover) -> Option<(u64, u32)> { if h is .Link { row, link } { .Some((row, link)) } else { .None } }
+priv fn State.over_bar(s: State) -> bool { match s.bar { .Some(b) => b.over, .None => false } }
+/// How far a page turns.
+priv fn page_of(s: State, at: Place) -> f32 { at.h - s.top - s.bottom - 60.0 }
+
 priv fn key_reply(s: State, key: ui.KeyIn, mods: ui.Mods, at: Place) -> ui.Reply<Msg> {
-    let page = at.h - s.top - s.bottom - 60.0
+    let page = page_of(s, at)
     match key {
         .Char { ch } => {
             if !mods.cmd { return .Pass }
@@ -87,11 +98,11 @@ priv fn key_reply(s: State, key: ui.KeyIn, mods: ui.Mods, at: Place) -> ui.Reply
             if ch == 'a' { return .Send(.SelectAll) }
             .Pass
         }
-        .PageUp => .Send(scroll(at, 0.0 - page))
-        .PageDown => .Send(scroll(at, page))
-        .Space => .Send(scroll(at, if mods.shift { 0.0 - page } else { page }))
-        .Up => .Send(if mods.cmd { to_start(at.up, at.h) } else { scroll(at, -46.0) })
-        .Down => .Send(if mods.cmd { to_end(at.down, at.h) } else { scroll(at, 46.0) })
+        .PageUp => .Send(scroll(at, 0.0 - page, false))
+        .PageDown => .Send(scroll(at, page, false))
+        .Space => .Send(scroll(at, if mods.shift { 0.0 - page } else { page }, false))
+        .Up => .Send(if mods.cmd { to_start(at.up, at.h) } else { scroll(at, -46.0, false) })
+        .Down => .Send(if mods.cmd { to_end(at.down, at.h) } else { scroll(at, 46.0, false) })
         .Home => .Send(to_start(at.up, at.h))
         .End => .Send(to_end(at.down, at.h))
         _ => .Pass
@@ -99,14 +110,14 @@ priv fn key_reply(s: State, key: ui.KeyIn, mods: ui.Mods, at: Place) -> ui.Reply
 }
 /// Moves smoothly by `by`, as far as there is room. It counts from where the page comes to rest, so
 /// every press of a held key gives its whole step.
-priv fn scroll(at: Place, by: f32) -> Msg {
+priv fn scroll(at: Place, by: f32, quick: bool) -> Msg {
     let step = std.num.clamp(by, 0.0 - at.rest_up, at.rest_down)
     let to: Anchor = if at.rest_down - step < 0.5 { .End } else { match at.rest { .End => .End, .Row { row, within } => .Row { row, within: within + step } } }
-    .Go { to, travel: at.offset + step }
+    .Go { to, travel: at.offset + step, quick }
 }
 /// From far away, only the last stretch is animated.
-priv fn to_end(down: f32, h: f32) -> Msg { .Go { to: .End, travel: std.f32.min(down, h * 1.5) } }
-priv fn to_start(up: f32, h: f32) -> Msg { .Go { to: .Row { row: 0, within: 0.0 }, travel: 0.0 - std.f32.min(up, h * 1.5) } }
+priv fn to_end(down: f32, h: f32) -> Msg { .Go { to: .End, travel: std.f32.min(down, h * 1.5), quick: false } }
+priv fn to_start(up: f32, h: f32) -> Msg { .Go { to: .Row { row: 0, within: 0.0 }, travel: 0.0 - std.f32.min(up, h * 1.5), quick: false } }
 
 /// Opens an unseen container at a place in the open stack.
 priv fn open_at(mut v: ui.View<Msg>, key: str, x: f32, y: f32) -> ui.Group {
@@ -184,6 +195,8 @@ priv fn draw_links(mut v: ui.View<Msg>, row: u64, doc: Doc, index: u64, b: Body,
             if top + b.pitch < low || top > high { continue }
             let at = open_at(mut v, "link$index-$link", x + (b.w - line.w) * b.align + first.x, top)
             unseen_button(mut v, link_words(doc, piece, link), end - first.x, b.pitch, .Follow { row, link })
+            v.describe_role(.Link)
+            v.describe_name(link_words(doc, piece, link))
             v.end(move at)
         }
     }
@@ -227,16 +240,10 @@ priv fn unseen_button(mut v: ui.View<Msg>, label: str, w: f32, h: f32, move msg:
     v.on_click(move msg)
 }
 
-priv fn icon_button(mut v: ui.View<Msg>, g: Ground, key: str, label: str, symbol: str, x: f32, y: f32, size: f32, points: f32, tint: ui.Color, move msg: Msg) {
+/// The kit's symbol button, at a place in the open stack.
+priv fn icon_button(mut v: ui.View<Msg>, g: Ground, key: str, label: str, symbol: str, x: f32, y: f32, size: f32, tint: ui.Color, menu: bool, move msg: Msg) {
     let at = open_at(mut v, key, x, y)
-    let hover = v.style(ui.Style { radius: 7.0, squircle: true, bg: .Some(ui.Color.clear()), hover_bg: .Some(g.p.tone(0.06)), pressed_bg: .Some(g.p.tone(0.12)) })
-    let button = v.open_stack("button", ui.Box { w: .Fixed(size), h: .Fixed(size), style: hover, align: .Center, justify: .Center })
-    name_it(mut v, label)
-    let ink = v.style(ui.Style { color: .Some(tint) })
-    v.system_symbol_styled(symbol, symbol, size, points, 0, .StyleInk, ink)
-    v.decorative()
-    v.end(move button)
-    v.on_click(move msg)
+    kit.icon_button(mut v, "button", label, symbol, kit.IconButton { role: .Ghost, side: size, corner: 7.0, menu }, kit.Palette { label: tint, ..g.p }, move msg)
     v.end(move at)
 }
 
@@ -251,9 +258,9 @@ priv fn draw_panel(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, shown: 
     v.system_symbol_styled("code", "chevron.left.forwardslash.chevron.right", 18.0, 13.0, 0, .StyleInk, v.style(ui.Style { color: .Some(g.p.tone(0.85)) }))
     v.decorative()
     v.end(move icon)
-    icon_button(mut v, g, "wrap", "Wrap lines", "arrow.turn.down.left", x + w - 76.0, top + 10.0, 28.0, 13.0, if panel.wrapped { g.p.accent } else { g.p.tone(0.85) }, .Wrap { code: panel.key, from: plan.anchor() })
+    icon_button(mut v, g, "wrap", "Wrap lines", "arrow.turn.down.left", x + w - 76.0, top + 10.0, 28.0, if panel.wrapped { g.p.accent } else { g.p.tone(0.85) }, false, .Wrap { code: panel.key, from: plan.anchor() })
     let done = s.copied == panel.key
-    icon_button(mut v, g, "copy", "Copy code", if done { "checkmark" } else { "doc.on.doc" }, x + w - 39.0, top + 10.0, 28.0, 13.0, g.p.tone(0.85), .CopyCode { row: shown.row, block: panel.block, button: panel.key })
+    icon_button(mut v, g, "copy", "Copy code", if done { "checkmark" } else { "doc.on.doc" }, x + w - 39.0, top + 10.0, 28.0, g.p.tone(0.85), false, .CopyCode { row: shown.row, block: panel.block, button: panel.key })
     // Long lines run out under the panel's edge.
     let b = shown.bodies[panel.body]
     let at = open_at(mut v, "at", x + b.x, y + b.y)
@@ -404,63 +411,54 @@ priv fn shortened(mut v: ui.View<Msg>, value: str, font: ui.Font, room: f32) -> 
 
 priv fn draw_actions(mut v: ui.View<Msg>, g: Ground, s: State, row: u64, x: f32, y: f32) {
     let done = s.copied == s.rows[row].id
-    icon_button(mut v, g, "copy", "Copy", if done { "checkmark" } else { "doc.on.doc" }, x - 4.0, y, 26.0, 13.0, Ink.Secondary.color(g.p), .CopyAnswer(row))
-    icon_button(mut v, g, "speak", "Read aloud", "speaker.wave.2", x + 24.0, y, 26.0, 13.0, Ink.Secondary.color(g.p), .Speak(row))
-    icon_button(mut v, g, "more", "More", "ellipsis", x + 52.0, y, 26.0, 13.0, Ink.Secondary.color(g.p), .More(row))
+    icon_button(mut v, g, "copy", "Copy", if done { "checkmark" } else { "doc.on.doc" }, x - 4.0, y, 26.0, Ink.Secondary.color(g.p), false, .CopyAnswer(row))
+    icon_button(mut v, g, "speak", "Read aloud", "speaker.wave.2", x + 24.0, y, 26.0, Ink.Secondary.color(g.p), false, .Speak(row))
+    icon_button(mut v, g, "more", "More", "ellipsis", x + 52.0, y, 26.0, Ink.Secondary.color(g.p), true, .More(row))
 }
 
 /// The line under an answer that is on its way.
 priv fn draw_status(mut v: ui.View<Msg>, g: Ground, s: State, row: Row, x: f32, y: f32) {
     put_text(mut v, row.source, x + 23.0, y + 18.0, 500.0, plain_font(), Ink.Secondary.color(g.p))
     let at = open_at(mut v, "spinner", x, y + 6.0)
-    let now = v.now_ns
-    let ink = g.p.tone(0.85)
-    // Eight spokes, the brightest one going around.
-    let step = (now / 100_000_000) % 8
-    v.canvas("spokes", ui.Size { w: 16.0, h: 16.0 }) { mut c, _ =>
-        let middle = ui.canvas.Pt.new(8.0, 8.0)
-        for i in 0..8 {
-            let turn = i.to_f32() * ui.motion.TAU / 8.0
-            let behind = (step + 8 - i) % 8
-            let a = ui.canvas.Pt.new(8.0, 4.6).rotate(middle, turn)
-            let b = ui.canvas.Pt.new(8.0, 1.9).rotate(middle, turn)
-            c.line(a, b, ui.canvas.StrokeStyle { width: 1.7, ink: ink.scale_alpha(0.75 - behind.to_f32() * 0.085), caps: ui.CAP_ROUND })
-        }
-    }
-    v.decorative()
+    kit.spinner(mut v, "spokes", "Working", 16.0, g.p)
     v.end(move at)
-    // Ten steps a second need no more frames than that.
-    if !s.spinning { v.tell(.Spin) }
 }
 
-/// The scroll thumb: its place and size, where its way starts and how long that is.
-@derive(Copy) struct Thumb { x: f32, y: f32, h: f32, top: f32, way: f32, share: f32, alpha: f32 }
+/// The scroller as `NSScroller` draws it: the strip it lives in, its track, and the knob from `y`,
+/// `h` long. `way` is how far the knob can travel, and `share` how much of that it has gone.
+@derive(Copy) struct Thumb { zone: ui.Rect, track: ui.Rect, y: f32, h: f32, top: f32, way: f32, share: f32, alpha: f32, wide: f32 }
 
-/// Shows where the window is, and fades when scrolling stops. Rows out of sight are guessed.
-fn Plan.thumb(plan: Plan, s: State, now: u64) -> Option<Thumb> {
-    if s.scrolled_at == 0 || plan.rows.is_empty() || plan.up + plan.down < 1.0 { return .None }
-    let since = if now > s.scrolled_at { (now - s.scrolled_at).to_f32() / 1.0e9 } else { 0.0 }
-    let alpha = if s.grab is .Some(_) { 1.0 } else { std.num.clamp((1.0 - since) * 4.0, 0.0, 1.0) }
-    if alpha <= 0.0 { return .None }
+fn Thumb.has(t: Thumb, x: f32, y: f32) -> bool { x >= t.zone.x && y >= t.zone.y && y <= t.zone.bottom() }
+
+/// Where the window is, for the scroller. Rows out of sight are guessed.
+fn Plan.thumb(plan: Plan, s: State, now: u64, always: bool) -> Option<Thumb> {
+    if plan.rows.is_empty() || plan.up + plan.down < 1.0 { return .None }
+    let bar: ui.engine.Bar = match s.bar { .Some(b) => b, .None => if always { ui.engine.Bar { id: ui.Id.none(), axis: .Y } } else { return .None } }
+    if !always && bar.gone(now) { return .None }
     let h = s.room(plan.f.h)
     let all = s.guessed(plan.f.h)
     let first = plan.rows[0]
     let guess = s.above[first.row + 1] - s.above[first.row]
     let before = if plan.down < 0.5 { all - h } else { s.above[first.row] + guess * std.num.clamp((0.0 - first.y) / std.f32.max(1.0, first.h), 0.0, 1.0) }
-    let long = std.f32.max(30.0, (h - 4.0) * h / all)
-    let way = std.f32.max(1.0, h - 4.0 - long)
-    // Under the hand it stays where the hand is.
-    let share = if s.grab is .Some((_, held)) { held } else { std.num.clamp(before / (all - h), 0.0, 1.0) }
-    let top = s.top + 2.0
-    .Some(Thumb { x: plan.f.w - 10.0, y: top + share * way, h: long, top, way, share, alpha })
+    let clear = if s.bottom > 0.0 { 0.0 } else { ui.engine.CORNER_CLEAR }
+    let zone = ui.Rect.new(plan.f.w - ui.engine.BAR_ZONE, s.top, ui.engine.BAR_ZONE, h - clear)
+    let w = if always { ui.engine.BAR_WIDE } else { bar.width(now) }
+    let track = ui.engine.bar_track(zone, .Y, w)
+    let least = if always { ui.engine.BAR_MIN_LEGACY } else { ui.engine.BAR_MIN }
+    // Under the hand it stays where the hand is. Pulled past an end it gets shorter.
+    let at = if s.grab is .Some((_, held)) { held * (all - h) } else { before - plan.band }
+    let (from, long) = ui.engine.knob(track.h, h, all, at, least)
+    .Some(Thumb {
+        zone, track, y: track.y + from, h: long, top: track.y, way: std.f32.max(1.0, track.h - long), share: std.num.clamp(at / (all - h), 0.0, 1.0)
+        alpha: if always { 1.0 } else { bar.alpha(now) }, wide: (w - ui.engine.BAR_THIN) / (ui.engine.BAR_WIDE - ui.engine.BAR_THIN)
+    })
 }
 priv fn draw_thumb(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan) {
-    let .Some(t) = plan.thumb(s, g.now) else { return }
-    if s.grab is .None { v.keep_moving() }
-    let at = open_at(mut v, "thumb", t.x, t.y)
-    v.spacer_styled("bar", .Fixed(7.0), .Fixed(t.h), v.style(ui.Style { radius: 3.5, bg: .Some(g.p.tone(0.5).scale_alpha(t.alpha)) }))
-    v.decorative()
-    v.end(move at)
+    let .Some(t) = plan.thumb(s, g.now, v.scrollers_take_room) else { return }
+    // It waits, fades and widens by itself. Under the pointer it rests.
+    if !v.scrollers_take_room && s.bar is .Some(b) && (b.leave_ns != 0 || b.busy(g.now)) { v.keep_moving() }
+    let _ = v.paint_rect(ui.PaintRect { at: t.track, fill: kit.scroll.track_ink(g.p).scale_alpha(t.alpha * t.wide), radius: t.track.w / 2.0 })
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(t.track.x, t.y, t.track.w, t.h), fill: kit.scroll.knob_ink(g.p).scale_alpha(t.alpha), radius: t.track.w / 2.0 })
 }
 
 /// The button that goes back to the end.

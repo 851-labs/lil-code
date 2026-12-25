@@ -29,9 +29,11 @@ pub struct State {
     over: f32 = 0.0
     /// The window's height, for the rubber band.
     band: f32 = 600.0
-    /// Tells a timer whether it is still wanted.
+    /// Tells a drag's timer whether it is still wanted.
     turn: u64 = 0
-    scrolled_at: u64 = 0
+    /// The scroller while it shows, and the trackpad gesture that moves the page.
+    bar: Option<ui.engine.Bar> = .None
+    swipe: ui.engine.Swipe = ui.engine.Swipe {}
     selection: Option<Selection> = .None
     /// The pointer while it drags out a selection.
     drag: Option<(f32, f32)> = .None
@@ -47,19 +49,16 @@ pub struct State {
     copied: u64 = 0
     /// Where the pointer took the scroll thumb, from its top, and where it has pulled it, 0 to 1.
     grab: Option<(f32, f32)> = .None
-    /// A timer turns the spinner.
-    spinning: bool = false
     nothing: Doc = Doc {}
 }
 
 pub enum Msg {
-    Wheel { from: Anchor, up: f32, down: f32, by: f32, height: f32 }
-    Quiet(u64)
+    /// Fingers on a trackpad, or the momentum after them.
+    Wheel { from: Anchor, up: f32, down: f32, by: f32, height: f32, phase: ui.ScrollPhase, momentum: ui.ScrollPhase }
     /// The end came into view after something folded.
     AtEnd
-    Spin
-    /// Moves smoothly to `to`, which is `travel` below what is drawn now.
-    Go { to: Anchor, travel: f32 }
+    /// Moves smoothly to `to`, which is `travel` below what is drawn now. A step of a wheel is `quick`.
+    Go { to: Anchor, travel: f32, quick: bool }
     /// Takes the scroll thumb `at` below its top, and pulls it to a share of its way.
     Grab { at: f32, share: f32, height: f32 }
     Thumb(f32)
@@ -72,14 +71,16 @@ pub enum Msg {
     Release { pos: Pos, link: Option<(u64, u32)> }
     /// The press ended somewhere else.
     Drop
-    Over(Hover)
+    /// What the pointer is over, and whether that is the scroller.
+    Over { what: Hover, bar: bool }
     Focus(bool)
     Toggle { row: u64, line: u64, from: Anchor }
     Wrap { code: u64, from: Anchor }
     Follow { row: u64, link: u32 }
     File { row: u64, line: u64 }
-    /// A right click.
-    Menu { pos: Pos, x: f32, y: f32 }
+    /// A right click, on a link or beside one.
+    Menu { pos: Pos, link: Option<(u64, u32)> }
+    CopyLink { row: u64, link: u32 }
     CopyCode { row: u64, block: u64, button: u64 }
     /// An answer as Markdown, and without its markup.
     CopyAnswer(u64)
@@ -97,10 +98,6 @@ pub enum Msg {
     Open(str)
     File(str)
     Speak(str)
-    /// The menu of the button under an answer.
-    More { row: u64 }
-    /// The menu over the text at a point of the transcript. `copy` is whether something is selected.
-    Menu { x: f32, y: f32, copy: bool }
 }
 
 const FADE: u64 = 360_000_000
@@ -234,27 +231,21 @@ fn State.prepare_near(mut s: State) {
 pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<Ask> {
     let now = cmds.now()
     match move msg {
-        .Wheel { from, up, down, by, height } => s.wheel(from, up, down, by, height, now, mut cmds)
-        .Quiet(turn) => if turn == s.turn { s.let_go(now) }
+        .Wheel { from, up, down, by, height, phase, momentum } => s.wheel(from, up, down, by, height, phase, momentum, now)
         .AtEnd => if s.at is .Row { .. } && s.drag is .None && s.grab is .None { s.at = .End }
-        .Spin => {
-            s.spinning = s.has_status()
-            if s.spinning { cmds.after(std.time.millis(100), .Spin) }
-        }
-        .Grab { at, share, height } => { s.band = height; s.grab = .Some((at, share)); s.focused = true; s.shift.snap(0.0); s.over = 0.0; s.scrolled_at = now }
+        .Grab { at, share, height } => { s.band = height; s.grab = .Some((at, share)); s.focused = true; s.shift.snap(0.0); s.over = 0.0; s.show_bar(now) }
         .Thumb(share) => if s.grab is .Some((at, _)) {
             s.grab = .Some((at, share))
             s.at = s.place_at(share)
-            s.scrolled_at = now
             s.prepare_near()
         }
-        .Go { to, travel } => {
+        .Go { to, travel, quick } => {
             s.at = to
             s.over = 0.0
             // Pressing again on the way adds to the way left, at the speed it has.
             let v = s.shift.sample(now).v
-            s.shift.start_from(ui.motion.Pose { x: travel, v }, 0.0, .Spring(ui.motion.REFLOW.enter), now)
-            s.scrolled_at = now
+            s.shift.start_from(ui.motion.Pose { x: travel, v }, 0.0, .Spring(if quick { ui.motion.SWIFT.enter } else { ui.motion.REFLOW.enter }), now)
+            s.show_bar(now)
             s.prepare_near()
         }
         .Slide { code, by, most } => {
@@ -276,11 +267,11 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
         }
         .Pull { turn } => if turn == s.turn && s.pull != 0.0 && s.drag is .Some(_) {
             if s.at is .Row { row, within } { s.at = .Row { row, within: within + std.num.clamp(s.pull * 0.4, -40.0, 40.0) } }
-            s.scrolled_at = now
+            s.show_bar(now)
             cmds.after(std.time.millis(16), .Pull(turn))
         }
         .Release { pos, link } => {
-            if s.grab is .Some(_) { s.grab = .None; return .None }
+            if s.grab is .Some(_) { s.grab = .None; s.show_bar(now); return .None }
             let click = !s.moved
             if s.selection is .Some(chosen) && s.moved { s.selection = .Some(Selection { head: s.head_for(chosen, pos), ..chosen }) }
             s.drag = .None
@@ -292,14 +283,14 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
         }
         .Follow { row, link } => return s.link(row, link)
         .File { row, line } => return .Some(.File(s.rows[row].lines[line].file.clone()))
-        .Menu { pos, x, y } => {
+        .Menu { pos, link } => {
             // A right click outside the selection takes the word under it.
             let kept = match s.selection { .Some(chosen) => { let (a, b) = chosen.ends(); !pos.before(a) && !b.before(pos) && a != b }, .None => false }
             if !kept { s.press(pos, 2, false) }
-            return .Some(.Menu { x, y, copy: match s.selection { .Some(chosen) => !chosen.is_empty(), .None => false } })
+            cmds.context_menu(s.text_menu(link))
         }
         .Drop => { s.grab = .None; s.drag = .None; s.moved = false; s.pull = 0.0; s.pressed = .None; s.turn += 1 }
-        .Over(hover) => { s.hover = hover }
+        .Over { what, bar } => { s.hover = what; s.point_at_bar(bar, now) }
         .Focus(on) => { s.focused = on }
         .Toggle { row, line, from } => {
             s.rows[row].lines[line].open = !s.rows[row].lines[line].open
@@ -313,12 +304,18 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
         .CopyCode { row, block, button } => { cmds.copy_text(s.code_text(row, block)); s.flash(button, mut cmds) }
         .CopyAnswer(row) => { cmds.copy_text(s.rows[row].source.clone()); s.flash(s.rows[row].id, mut cmds) }
         .CopyPlain(row) => { cmds.copy_text(Doc.markdown(s.rows[row].source).text.clone()); s.flash(s.rows[row].id, mut cmds) }
+        .CopyLink { row, link } => if s.link(row, link) is .Some(.Open(to)) { cmds.copy_text(move to) }
         .CopySelection => { let chosen = s.selected_text(); if !chosen.is_empty() { cmds.copy_text(move chosen) } }
         .SelectAll => s.select_all()
         .Copied(button) => if s.copied == button { s.copied = 0 }
         .Settled(_) => {}
         .Speak(row) => return .Some(.Speak(s.rows[row].source.clone()))
-        .More(row) => return .Some(.More(row))
+        .More(row) => {
+            let m = ui.Menu.new<Msg>()
+            m.item("Copy as plain text", .CopyPlain(row))
+            m.item("Copy as Markdown", .CopyAnswer(row))
+            cmds.pull_down(move m)
+        }
     }
     .None
 }
@@ -335,10 +332,17 @@ priv fn State.stop_at(mut s: State, from: Anchor) {
     s.shift.snap(0.0)
     s.over = 0.0
 }
-/// Whether the line that says the agent is working is there.
-priv fn State.has_status(s: State) -> bool {
-    let n = s.rows.len()
-    n > 0 && s.rows[n - 1].shape is .Status
+/// The menu over the text. macOS draws it.
+priv fn State.text_menu(s: State, link: Option<(u64, u32)>) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    if link is .Some((row, link)) {
+        m.item("Open Link", .Follow { row, link }); m.symbol("safari")
+        m.item("Copy Link", .CopyLink { row, link }); m.symbol("link")
+        m.line()
+    }
+    m.item("Copy", .CopySelection); m.symbol("doc.on.doc"); m.enabled(match s.selection { .Some(chosen) => !chosen.is_empty(), .None => false })
+    m.item("Select All", .SelectAll); m.symbol("selection.pin.in.out")
+    m
 }
 /// The place `share` of the way down, from the guessed heights the scroll thumb uses.
 fn State.place_at(s: State, share: f32) -> Anchor {
@@ -359,34 +363,78 @@ priv fn State.flash(mut s: State, button: u64, mut cmds: ui.Cmds<Msg>) {
     cmds.after(std.time.millis(1000), .Copied(button))
 }
 
-priv fn State.wheel(mut s: State, from: Anchor, up: f32, down: f32, by: f32, height: f32, now: u64, mut cmds: ui.Cmds<Msg>) {
+/// One event of a trackpad gesture or of the momentum after it, by the rules of the engine's own
+/// scroll views: fingers stretch the page past its ends, and it comes back when they lift. Momentum
+/// that reaches an end turns into a bounce.
+priv fn State.wheel(mut s: State, from: Anchor, up: f32, down: f32, by: f32, height: f32, phase: ui.ScrollPhase, momentum: ui.ScrollPhase, now: u64) {
+    s.band = height
+    if phase is .MayBegin | .Began { s.catch(from, up, down, now) }
+    if phase is .Changed | .Stationary { s.swipe.down = true }
+    let coasts = !(momentum is .None)
+    if coasts && s.swipe.spent {
+        if momentum is .Ended | .Cancelled { s.swipe = ui.engine.Swipe {} }
+        return
+    }
+    if by != 0.0 {
+        ui.engine.note_speed(mut s.swipe, by, now)
+        let left = s.move_by(from, up, down, by)
+        // Only fingers hold the page past its end.
+        if s.swipe.down { s.over += left }
+        else if coasts && left != 0.0 { s.swipe.spent = true; s.bounce(0.0, s.swipe.v, now) }
+    }
+    if phase is .Ended | .Cancelled {
+        s.swipe.down = false
+        if s.over != 0.0 {
+            s.swipe.spent = true
+            let stretched = ui.engine.band(s.over, 0.0, s.band)
+            s.over = 0.0
+            s.bounce(stretched, if now > s.swipe.at_ns + ui.engine.STALE_NS { 0.0 } else { s.swipe.v }, now)
+        }
+    }
+    s.show_bar(now)
+}
+/// Moves the page by `by` as far as there is room, and answers what is left of it.
+priv fn State.move_by(mut s: State, from: Anchor, up: f32, down: f32, by: f32) -> f32 {
     let step = by
     if s.over != 0.0 {
         // Come back from past the end first.
         let next = s.over + by
         if next * s.over > 0.0 { step = 0.0; s.over = next } else { step = next; s.over = 0.0 }
     }
-    let room = if step < 0.0 { up } else { down }
-    if step.abs() > room {
-        s.over += if step < 0.0 { step + room } else { step - room }
-        step = if step < 0.0 { 0.0 - room } else { room }
-    }
+    let room = if step < 0.0 { 0.0 - up } else { down }
+    let left = if step.abs() > room.abs() { step - room } else { 0.0 }
+    step -= left
     s.shift.snap(0.0)
     s.at = match from { .End => .End, .Row { row, within } => .Row { row, within: within + step } }
     if step >= 0.0 && down - step < 0.5 { s.at = .End }
-    s.band = height
-    s.scrolled_at = now
-    s.turn += 1
-    if s.over != 0.0 { cmds.after(std.time.millis(80), .Quiet(s.turn)) }
     s.prepare_near()
+    left
+}
+/// Fingers landing on a page that is still moving stop it where it is. One that is stretched stays so.
+priv fn State.catch(mut s: State, from: Anchor, up: f32, down: f32, now: u64) {
+    let x = s.shift.sample(now).x
+    s.swipe = ui.engine.Swipe { down: true, at_ns: now }
+    if !s.shift.is_active(now) { return }
+    if x > 0.0 && up <= 0.0 || x < 0.0 && down <= 0.0 { s.over = ui.engine.unband(0.0 - x, 0.0, s.band) } else { s.at = from }
+    s.shift.snap(0.0)
+}
+/// The page is `out` past an end, moving at `v` points a second, and comes back.
+priv fn State.bounce(mut s: State, out: f32, v: f32, now: u64) {
+    s.shift.start_from(ui.motion.Pose { x: 0.0 - out, v: 0.0 - v }, 0.0, .Spring(ui.motion.REFLOW.enter), now)
 }
 
-/// The rubber band pulls back.
-priv fn State.let_go(mut s: State, now: u64) {
-    if s.over == 0.0 { return }
-    let from = 0.0 - ui.engine.band(s.over, 0.0, s.band)
-    s.over = 0.0
-    s.shift.start_from(ui.motion.Pose { x: from, v: 0.0 }, 0.0, .Spring(ui.motion.REFLOW.enter), now)
+/// Shows the scroller. It fades a moment later, unless a finger or the pointer is on it.
+priv fn State.show_bar(mut s: State, now: u64) {
+    let fresh = ui.engine.Bar { id: ui.Id.none(), axis: .Y }
+    let b = match s.bar { .Some(b) => if b.gone(now) { fresh } else { b }, .None => fresh }
+    s.bar = .Some(ui.engine.Bar { leave_ns: if b.over || s.swipe.down || s.grab is .Some(_) { 0 } else { now + ui.engine.BAR_STAY_NS }, ..b })
+}
+/// The scroller widens under the pointer, and stays wide until it has faded.
+priv fn State.point_at_bar(mut s: State, on: bool, now: u64) {
+    let .Some(b) = s.bar else { return }
+    if b.over == on || b.gone(now) { return }
+    s.bar = .Some(ui.engine.Bar { over: on, wide: true, wide_ns: if b.wide { b.wide_ns } else { now }, ..b })
+    s.show_bar(now)
 }
 
 priv fn State.press(mut s: State, pos: Pos, clicks: u32, extend: bool) {

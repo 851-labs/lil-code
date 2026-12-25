@@ -14,7 +14,7 @@ pub const BAR_THIN: f32 = 6.0
 pub const BAR_WIDE: f32 = 11.0
 pub const BAR_MIN: f32 = 26.0
 pub const BAR_MIN_LEGACY: f32 = 20.0
-const BAR_STAY_NS: u64 = 500_000_000
+pub const BAR_STAY_NS: u64 = 500_000_000
 const BAR_FADE_NS: u64 = 250_000_000
 const BAR_FLASH_NS: u64 = 450_000_000
 const BAR_WIDEN_NS: u64 = 180_000_000
@@ -70,10 +70,10 @@ pub fn Bar.width(b: Bar, now: u64) -> f32 {
 }
 
 @budget(max_heap_allocs: 0)
-priv fn Bar.gone(b: Bar, now: u64) -> bool { b.leave_ns != 0 && now >= b.leave_ns && now - b.leave_ns >= BAR_FADE_NS }
+pub fn Bar.gone(b: Bar, now: u64) -> bool { b.leave_ns != 0 && now >= b.leave_ns && now - b.leave_ns >= BAR_FADE_NS }
 
 @budget(max_heap_allocs: 0)
-priv fn Bar.busy(b: Bar, now: u64) -> bool {
+pub fn Bar.busy(b: Bar, now: u64) -> bool {
     (b.came_ns != 0 && now < b.came_ns + BAR_FLASH_NS) || (b.wide && now < b.wide_ns + BAR_WIDEN_NS)
         || (b.leave_ns != 0 && now >= b.leave_ns && !b.gone(now))
 }

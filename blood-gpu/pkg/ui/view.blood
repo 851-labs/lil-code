@@ -1715,7 +1715,8 @@ pub enum InputKind {
     /// Pointer left this subtree while uncaptured, or was released outside it after capture.
     Leave
     /// Wheel or trackpad scroll (`+dx` right, `+dy` down; `precise` is true for point-precise devices).
-    Wheel { dx: f32, dy: f32, precise: bool }
+    /// `phase` is what the fingers do and `momentum` what macOS adds after they lift. A mouse has neither.
+    Wheel { dx: f32, dy: f32, precise: bool, phase: ui.ScrollPhase, momentum: ui.ScrollPhase }
     /// Key pressed while this node holds keyboard focus (`repeat` is true on OS auto-repeat).
     /// Named keys (including `Space`, `Tab`, `Enter`, and `Backspace`) and shortcut chords arrive here rather than as `Text`.
     Key { key: ui.KeyIn, repeat: bool }

@@ -75,11 +75,14 @@ fn edge<Msg>(mut v: ui.View<Msg>, key: str, h: f32, tint: ui.Color, p: kit.Palet
     v.end(move g)
 }
 
+/// NSScroller's own colors on macOS 27.
+pub fn track_ink(p: kit.Palette) -> ui.Color { p.ink(0.047) }
+pub fn knob_ink(p: kit.Palette) -> ui.Color { p.ink(if p.dark { 0.549 } else { 0.498 }) }
+
 /// The strip along an edge with a track and a knob. The engine places both and shows them.
 fn scroller<Msg>(mut v: ui.View<Msg>, p: kit.Palette, down: bool, clear: ui.Insets) {
-    // NSScroller's own colors on macOS 27.
-    let track = v.style(ui.Style { radius: 5.5, opacity: 0.0, bg: .Some(p.ink(0.047)) })
-    let knob = v.style(ui.Style { radius: 5.5, opacity: 0.0, bg: .Some(p.ink(if p.dark { 0.549 } else { 0.498 })) })
+    let track = v.style(ui.Style { radius: 5.5, opacity: 0.0, bg: .Some(track_ink(p)) })
+    let knob = v.style(ui.Style { radius: 5.5, opacity: 0.0, bg: .Some(knob_ink(p)) })
     let z = ui.engine.BAR_ZONE
     let bar = if down { v.open_row(ui.engine.BAR_Y_KEY, ui.Box { h: .Fill, justify: .End, pad: clear }) } else { v.open_col(ui.engine.BAR_X_KEY, ui.Box { h: .Fill, justify: .End, pad: clear }) }
     let zone = v.open_stack("zone", if down { ui.Box { w: .Fixed(z), h: .Fill } } else { ui.Box { h: .Fixed(z) } })

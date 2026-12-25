@@ -2931,10 +2931,10 @@ fn InputDriver.begin_input_with_meta<Msg: std.Clone>(mut w: ui.Scene<Msg>, ev: u
             let p = apply_input_plan(mut d, mut w, move plan)
             return (move d, move p)
         }
-        ui.Input.Wheel { x, y, dy, dx, precise, .. } => {
+        ui.Input.Wheel { x, y, dy, dx, precise, phase, momentum_phase } => {
             if w.pick_input_below(x, y, w.pointer_routes_len()) is .Some((p, rect, _)) {
                 w.input_stashed = .Some(clone_input(ev))
-                let pr = start_probe(mut d, mut w, p.target.owner.key, .Wheel { x, y }, make_pos_ev(.Wheel { dx, dy, precise }, x, y, rect, meta.mods, meta.time_ns))
+                let pr = start_probe(mut d, mut w, p.target.owner.key, .Wheel { x, y }, make_pos_ev(.Wheel { dx, dy, precise, phase, momentum: momentum_phase }, x, y, rect, meta.mods, meta.time_ns))
                 return (move d, move pr)
             }
             let plan = ui.input_begin(mut w, ev, serial)
@@ -2944,7 +2944,7 @@ fn InputDriver.begin_input_with_meta<Msg: std.Clone>(mut w: ui.Scene<Msg>, ev: u
         ui.Input.Pan { x, y, dy } => {
             if w.pick_input_below(x, y, w.pointer_routes_len()) is .Some((p, rect, _)) {
                 w.input_stashed = .Some(clone_input(ev))
-                let pr = start_probe(mut d, mut w, p.target.owner.key, .Wheel { x, y }, make_pos_ev(.Wheel { dx: 0.0, dy, precise: true }, x, y, rect, meta.mods, meta.time_ns))
+                let pr = start_probe(mut d, mut w, p.target.owner.key, .Wheel { x, y }, make_pos_ev(.Wheel { dx: 0.0, dy, precise: true, phase: .None, momentum: .None }, x, y, rect, meta.mods, meta.time_ns))
                 return (move d, move pr)
             }
             let plan = ui.input_begin(mut w, ev, serial)
