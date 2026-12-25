@@ -25,7 +25,7 @@ def main():
     shutil.rmtree(work, ignore_errors=True)
     (work / "excerpts").mkdir(parents=True)
     for package in ["objc", "mac", "kit"]:
-        shutil.copytree(root / package, work / package)
+        shutil.copytree(root / "pkg" / package, work / package)
     toolchain = re.search(r'toolchain: ".*?"', (root / "workspace.blood").read_text()).group()
     (work / "workspace.blood").write_text(f'Workspace {{\n    members: ["objc", "mac", "kit", "excerpts"]\n    {toolchain}\n}}\n')
     (work / "excerpts" / "package.blood").write_text(PACKAGE)

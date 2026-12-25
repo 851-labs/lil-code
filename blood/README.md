@@ -25,7 +25,7 @@ Projects, drafts, keys and the server's data stay in that folder. A subscription
 
 `b` installs the pinned compiler into `blood/.toolchain` the first time. Building needs Xcode's command line tools and Apple silicon.
 
-[PLAN.md](PLAN.md) explains the packages and how to write a view. `objc/` is Blood's own Objective-C package, vendored under its MIT license because only a local package may read the receiver of a method. `mac/gen` is written by `scripts/bindings.sh` from the macOS SDK headers.
+[docs/PLAN.md](docs/PLAN.md) explains the packages and how to write a view. `pkg/objc/` is Blood's own Objective-C package, vendored under its MIT license because only a local package may read the receiver of a method. `pkg/mac/gen` is written by `scripts/bindings.sh` from the macOS SDK headers.
 
 ## How it compares
 

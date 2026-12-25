@@ -8,32 +8,34 @@ What we want to learn: how the code reads, how fast the edit loop is and how lon
 
 | Folder | What it holds | Ported from |
 |---|---|---|
-| `objc/` | Blood's Objective-C package, vendored | |
-| `mac/` | AppKit bindings, classes, callbacks, view state | |
-| `kit/` | Our controls | `macos/Packages/LilCodeUI` |
-| `text/` | Markdown and source highlighting. No AppKit | `MarkdownBlocks`, `SourceHighlights` |
-| `model/` | Conversations, drafts, sidebar, accounts, the simulated client. No AppKit | `LilCodeClient` models, `LilCodeFixtures` |
-| `live/` | The local service, HTTP and events. No AppKit | `LilCodeSDK`, `LilCodeLive` |
-| `client/` | The app's views | `LilCodeClient` views |
-| `pixelbook/` | The gallery | `Pixelbook` |
-| `app/` | `main` | `LilCodeApp` |
+| `pkg/objc/` | Blood's Objective-C package, vendored | |
+| `pkg/mac/` | AppKit bindings, classes, callbacks, view state | |
+| `pkg/kit/` | Our controls | `macos/Packages/LilCodeUI` |
+| `pkg/text/` | Markdown and source highlighting. No AppKit | `MarkdownBlocks`, `SourceHighlights` |
+| `pkg/model/` | Conversations, drafts, sidebar, accounts, the simulated client. No AppKit | `LilCodeClient` models, `LilCodeFixtures` |
+| `pkg/live/` | The local service, HTTP and events. No AppKit | `LilCodeSDK`, `LilCodeLive` |
+| `pkg/client/` | The app's views | `LilCodeClient` views |
+| `apps/pixelbook/` | The gallery | `Pixelbook` |
+| `apps/lil-code/` | `main` | `LilCodeApp` |
 
 Dependencies point up this table only. `text`, `model` and `live` never mention `mac`.
 
+Programs go in `apps/` and what they share goes in `pkg/`, as in Blood's own repository. Inside a package, a folder holds one part of the interface, such as `pkg/client/composer`. Folders don't change a file's namespace, so moving a file changes no code.
+
 ## Names
 
-Port names one to one, so that nobody has to look them up. Swift's `final class ComboBox` in `ComboBox.swift` becomes `pub struct ComboBox` in `kit/combo_box.blood`, made with `ComboBox.new(…)`. `setItems(_:)` becomes `ComboBox.set_items(b, …)`. A closure property such as `var select: (Int) -> Void` becomes `ComboBox.on_select(b, block)`.
+Port names one to one, so that nobody has to look them up. Swift's `final class ComboBox` in `ComboBox.swift` becomes `pub struct ComboBox` in `pkg/kit/controls/combo_box.blood`, made with `ComboBox.new(…)`. `setItems(_:)` becomes `ComboBox.set_items(b, …)`. A closure property such as `var select: (Int) -> Void` becomes `ComboBox.on_select(b, block)`.
 
 ## Views
 
-A component is a small `Copy` struct with `pub view: mac.Obj` and, if it helps, the child views it moves around. Its state lives with the view: `view.put(State { … })` once, `view.me<State>()` afterwards. `kit/action_button.blood` is the model to copy.
+A component is a small `Copy` struct with `pub view: mac.Obj` and, if it helps, the child views it moves around. Its state lives with the view: `view.put(State { … })` once, `view.me<State>()` afterwards. `pkg/kit/controls/action_button.blood` is the model to copy.
 
 - **State:** `me.get()` copies the state out. `me.edit { s => s.count += 1 }` changes it. Keep `read` and `edit` bodies to plain Blood. AppKit can call back into the same view, and a second borrow traps.
 - **Callbacks that you keep:** `mac.Do.object() { sender => … }` makes one, `view.call_object(…)` keeps it for the view's lifetime and returns a `CallObject` to store in state. `Do.run`, `Do.index`, `Do.flag`, `Do.number` and `Do.measure` work alike.
 - **New classes:** only when AppKit asks for an override. Return `mac.known(c"LCName")` first, then `kit.surface_def` or `mac.define`, then `c.on(c"selector:", mac.On.…() { this, … => … })` and `c.done()`. Call the parent with `mac.Super.…(this, own)`, where `let own = c.own`. Prefix class names with `LC`.
 - **Containers:** `kit.surface()` with `kit.on_layout(view, …)` needs no class. Lay out with `kit.place` from the parent's bounds, as Swift does.
 - **Ownership:** constructors return autoreleased objects. A superview keeps its subviews. Anything else that has to outlive the current event needs an owner: `view.own(object)`, or `view.hold(ref)` for a `Ref` made with `Ref.new`.
-- **Bindings:** a selector is snake case, `addSubview:positioned:relativeTo:` is `add_subview_positioned_relative_to`. Text is `str` on both sides, and nil text is `""`. Classes give constructors, `mac.NSButton.init_with_frame(…)`. `grep` in `mac/gen/objects.blood` before writing anything by hand. If a class is missing, add it to `scripts/bindings/classes.txt`; an overridable parent method goes in `super.txt`, a C function or a method with a block in `hand.txt`. Then run `scripts/bindings.sh`. If `mac/gen` conflicts in a rebase, rerun the script.
+- **Bindings:** a selector is snake case, `addSubview:positioned:relativeTo:` is `add_subview_positioned_relative_to`. Text is `str` on both sides, and nil text is `""`. Classes give constructors, `mac.NSButton.init_with_frame(…)`. `grep` in `pkg/mac/gen/objects.blood` before writing anything by hand. If a class is missing, add it to `scripts/bindings/classes.txt`; an overridable parent method goes in `super.txt`, a C function or a method with a block in `hand.txt`. Then run `scripts/bindings.sh`. If `pkg/mac/gen` conflicts in a rebase, rerun the script.
 
 ## Models
 

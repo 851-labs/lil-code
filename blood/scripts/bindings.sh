@@ -1,5 +1,5 @@
 #!/bin/sh
-# Rebuilds mac/gen from the installed macOS SDK. Add classes to bindings/classes.txt first.
+# Rebuilds pkg/mac/gen from the installed macOS SDK. Add classes to bindings/classes.txt first.
 set -eu
 here=$(cd "$(dirname "$0")/bindings" && pwd)
 work="$here/../../build/bindings"
@@ -10,4 +10,4 @@ if [ ! -f "$work/digest.json" ] || [ "$here/digest.py" -nt "$work/digest.json" ]
     python3 "$here/digest.py" "$work/ast.json" "$work/digest.json"
     rm "$work/ast.json"
 fi
-python3 "$here/generate.py" "$work/digest.json" "$here/../../mac/gen" "$here/classes.txt" "$here/hand.txt" "$here/super.txt"
+python3 "$here/generate.py" "$work/digest.json" "$here/../../pkg/mac/gen" "$here/classes.txt" "$here/hand.txt" "$here/super.txt"

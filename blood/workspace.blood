@@ -1,5 +1,5 @@
 Workspace {
-    members: ["objc", "mac", "kit", "text", "model", "live", "client", "pixelbook", "app"]
+    members: ["apps/*", "pkg/*"]
     grants: [
         Grant { via: ["http", "schedule"], caps: [.Clock] }
         Grant { via: ["http", "tls"], caps: [.Fs] }

@@ -46,11 +46,11 @@ with tempfile.TemporaryDirectory() as folder:
     build = ["build", "app.main", "-o", "app.out"]
     blood(folder, "check"), blood(folder, *build)
     report("Check, nothing changed", [blood(folder, "check") for _ in range(runs)])
-    for file in ["kit/surface.blood", "app/main.blood"]:
+    for file in ["pkg/kit/panes/surface.blood", "apps/lil-code/main.blood"]:
         checks, builds = [], []
         for number in range(runs):
             edit(folder, file, number)
             checks.append(blood(folder, "check"))
             builds.append(blood(folder, *build))
-        report(f"Check after editing {file.split('/')[0]}", checks)
+        report(f"Check after editing {pathlib.Path(file).parts[1]}", checks)
         report(f"Then build the app", builds)
