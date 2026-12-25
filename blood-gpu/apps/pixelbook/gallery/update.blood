@@ -3,29 +3,30 @@ namespace pixelbook
 
 fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match move msg {
-        .Start => if s.widths().left > 0.0 { s.give_keys(list_keys(), mut cmds) } else { s.give_keys(contents_keys(), mut cmds) }
+        .Start => { s.show_rows(true, true, cmds.now()); s.show_contents(cmds.now()); if s.widths().left > 0.0 { s.give_keys(list_keys(), mut cmds) } else { s.give_keys(contents_keys(), mut cmds) } }
         .Size(w) => { s.wide = w; s.slides = false }
         .Components(m) => {
-            let rows = s.nav.rows()
-            let ask = cmds.scope(|move m: navigation.Msg| -> Msg { .Components(move m) }) { mut c => s.nav.list.on(move m, rows, s.page.story.id, components().child("components"), mut c) }
+            let ask = cmds.scope(|move m: kit.navigation.Msg| -> Msg { .Components(move m) }) { mut c => s.nav.list.on(move m, mut c) }
             match move ask {
-                .Some(.Fold(id)) => s.nav.toggle(id)
-                .Some(.Pick(id)) => if story_called(id) is .Some(story) { let i = matching_section(story, s.nav.query, s.all); s.choose(story, i, mut cmds) }
-                .None => {}
+                .Some(.Toggled(id)) => { s.nav.toggle(id); s.show_rows(false, true, cmds.now()) }
+                .Some(.Selected { id, .. }) => if story_called(id) is .Some(story) { let i = matching_section(story, s.nav.query, s.all); s.choose(story, i, mut cmds) }
+                _ => {}
             }
         }
         .Contents(m) => {
-            let story = s.page.story.clone()
-            let ask = cmds.scope(|move m: navigation.Msg| -> Msg { .Contents(move m) }) { mut c => s.toc.on(move m, contents(story), "${s.seen.current}", contents_id().child("contents"), mut c) }
-            if move ask is .Some(.Pick(i)) { s.page.reveal(std.num.parse_u64(i) ?? 0, mut cmds) }
+            let sized = m is .Sized { .. }
+            let ask = cmds.scope(|move m: kit.navigation.Msg| -> Msg { .Contents(move m) }) { mut c => s.toc.on(move m, mut c) }
+            // The section being read stays in sight when the window gets another height.
+            if sized { s.toc.reveal("${s.seen.current}", cmds.now()) }
+            if move ask is .Some(.Selected { id, .. }) { s.page.reveal(std.num.parse_u64(id) ?? 0, mut cmds) }
         }
-        .Filter(text) => { s.nav.filter(text, s.all); if text != "" { cmds.scroll(kit.scroll.content(side_id().child("list")), .Start, false) } }
+        .Filter(text) => { s.nav.filter(text, s.all); s.show_rows(false, false, cmds.now()); if text != "" { s.nav.list.scroll_to_top() } }
         .OpenFirst => if first_result(s.nav.query, s.nav.shown) is .Some(story) {
             s.give_keys(list_keys(), mut cmds)
             let i = matching_section(story, s.nav.query, s.all)
             s.choose(story, i, mut cmds)
         }
-        .EndSearch => { s.nav.filter("", s.all); s.nav.show(s.page.story.id, s.all); s.give_keys(list_keys(), mut cmds); reveal_row(s.page.story.id, mut cmds) }
+        .EndSearch => { s.nav.filter("", s.all); s.nav.show(s.page.story.id, s.all); s.give_keys(list_keys(), mut cmds); s.show_rows(true, true, cmds.now()) }
         .Find => {
             s.palette.open = false
             if s.widths().left == 0.0 { s.toggle_side() }
@@ -82,7 +83,10 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             }
         }
         .ResetExample => if !s.palette.open && s.seen.reset is .Some(i) { s.section(s.page.id, i, .Reset, mut cmds) }
-        .Seen(seen) => { s.seen = seen }
+        .Seen(seen) => {
+            if seen.current != s.seen.current { let id = "${seen.current}"; s.toc.apply_now(contents(s.page.story), id, id, cmds.now()) }
+            s.seen = seen
+        }
         .Follow(below) => if s.folding is .Some(i) { cmds.scroll(page_view(), .Node { node: fold_button(section_id(s.page.id, i).child("own")), below }, false) }
         .TakeKeys => if s.wanted is .Some(id) { let id = id; s.wanted = .None; cmds.focus(id) }
         .ToggleHud => s.tools.toggle_hud()
@@ -90,10 +94,6 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     s.show_bar(mut cmds)
     move cmds
 }
-
-/// What takes the keyboard in the two lists.
-fn list_keys() -> ui.Id { navigation.keyboard(components(), "components") }
-fn contents_keys() -> ui.Id { navigation.keyboard(contents_id(), "contents") }
 
 /// Moves the keyboard. What is in a pane that has yet to open gets it as soon as it shows.
 priv fn State.give_keys(mut s: State, id: ui.Id, mut cmds: ui.Cmds<Msg>) { s.wanted = .Some(id); cmds.focus(id) }
@@ -117,14 +117,23 @@ priv fn State.resize(mut s: State, pane: Pane, to: f32) {
     s.panes = if pane is .Side { s.panes.with_sidebar(to, now, s.wide) } else { s.panes.with_inspector(to, now, s.wide) }
 }
 
-priv fn reveal_row(id: str, mut cmds: ui.Cmds<Msg>) { cmds.scroll(components().child("components").child("rows").child(id), .Reveal, true) }
+/// Gives the sidebar its rows, with the story of the page selected.
+priv fn State.show_rows(mut s: State, reveals: bool, moves: bool, now: u64) {
+    let id = s.page.story.id.clone()
+    let to = if reveals { id.clone() } else { "" }
+    if moves { s.nav.list.apply(s.nav.rows(), id, to, now) } else { s.nav.list.apply_now(s.nav.rows(), id, to, now) }
+}
+/// The same for the table of contents. Those of another story start at the top.
+priv fn State.show_contents(mut s: State, now: u64) {
+    let id = "${s.seen.current}"
+    s.toc.scroll_to_top()
+    s.toc.apply_now(contents(s.page.story), id, id, now)
+}
 
 /// Opens a story at one of its sections. The story that is open already only scrolls there.
 fn State.choose(mut s: State, story: Story, section: u64, mut cmds: ui.Cmds<Msg>) {
     s.palette.open = false
-    s.nav.list = navigation.State {}
     s.nav.show(story.id, s.all)
-    reveal_row(story.id, mut cmds)
     let i = if section < story.variants.len() { section } else { 0 }
     if story.id != s.page.story.id {
         // Whatever the old page still waits for finds nobody.
@@ -135,10 +144,11 @@ fn State.choose(mut s: State, story: Story, section: u64, mut cmds: ui.Cmds<Msg>
         s.page = Page.of(story, i, s.pages)
         if s.widths() != before { s.slides = false }
         s.seen = Seen { current: i }
-        s.toc = navigation.State {}
+        s.show_contents(cmds.now())
         s.folding = .None
         if s.widths().right == 0.0 && s.focus == contents_keys() { s.give_keys(list_keys(), mut cmds) }
     }
+    s.show_rows(true, true, cmds.now())
     s.page.reveal(i, mut cmds)
 }
 

@@ -51,7 +51,7 @@ test "the arrow keys walk the components and fold them" {
     assert d.id() == "prompt"
     // Left goes to the parent first, and then folds it.
     d.press(.Left)
-    assert d.id() == "transcript"
+    assert d.id() == "prompt" && d.s.nav.list.active() == "transcript"
     d.press(.Left)
     assert d.s.nav.is_folded("transcript")
     d.press(.Down)
@@ -108,19 +108,40 @@ test "previous and next go round, and only through what a search left" {
 }
 test "the table of contents scrolls the page and follows it" {
     let d = Desk.make("markdown")
-    d.say(.Contents(.Pick("4")))
+    d.say(.Contents(.Press("4")))
     d.wait(4)
     assert d.s.seen.current == 4
     let r = d.scene.rect_of(section_id(d.s.page.id, 4)) ?? ui.Rect.zero()
     assert (r.y - 72.0).abs() < 1.0
     // The last one can stand there too.
-    d.say(.Contents(.Pick("15")))
+    d.say(.Contents(.Press("15")))
     d.wait(4)
     assert d.s.seen.current == 15
 }
+test "scrolling the page moves the selection of the contents and leaves the keyboard alone" {
+    let d = Desk.make("markdown")
+    let keys = d.scene.focused()
+    d.send(.Wheel { x: 700.0, y: 500.0, dy: 3000.0, precise: true })
+    d.wait(4)
+    assert d.s.seen.current > 0
+    assert d.s.toc.selected() == "${d.s.seen.current}"
+    assert d.scene.focused() == keys && d.id() == "markdown"
+}
+test "a search shows its results from the top, and a folded result stays folded until the next search" {
+    let d = Desk.make("divider")
+    d.say(.Filter("transcript"))
+    assert d.s.nav.list.above(d.scene.now_ns) == 0.0
+    d.say(.Components(.Toggle("transcript")))
+    assert !d.s.nav.list.items().any({ i => i.parent == "transcript" })
+    d.say(.Filter("transcrip"))
+    assert d.s.nav.list.items().any { i => i.parent == "transcript" }
+    // Nothing that is folded among the results is folded in the tree.
+    d.say(.Filter(""))
+    assert !d.s.nav.is_folded("transcript") && d.id() == "divider"
+}
 test "another story starts at its top" {
     let d = Desk.make("transcript")
-    d.say(.Contents(.Pick("6")))
+    d.say(.Contents(.Press("6")))
     d.wait(4)
     d.say(.Open("prompt"))
     d.wait(4)
@@ -130,7 +151,7 @@ test "another story starts at its top" {
 }
 test "the section being read stays where it is when a pane goes" {
     let d = Desk.make("markdown")
-    d.say(.Contents(.Pick("8")))
+    d.say(.Contents(.Press("8")))
     d.wait(4)
     let before = d.scene.rect_of(section_id(d.s.page.id, 8)) ?? ui.Rect.zero()
     d.press(.Char { ch: 's' }, ui.Mods { cmd: true, ctrl: true })

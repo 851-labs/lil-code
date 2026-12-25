@@ -27,7 +27,7 @@ fn gallery(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
             // A closing pane slides out whole; its content keeps the width it had.
             let whole = std.f32.max(left, if want.left > 0.0 { want.left } else { s.panes.sidebar_width })
             v.row("slide", ui.Box { h: .Fill, justify: .End }) { mut v =>
-                v.stack("content", ui.Box { w: .Fixed(whole), h: .Fill }) { mut v => if left > 0.0 || want.left > 0.0 { s.nav.draw(s.page.story.id, whole, p, mut v) } }
+                v.stack("content", ui.Box { w: .Fixed(whole), h: .Fill }) { mut v => if left > 0.0 || want.left > 0.0 { s.nav.draw(whole, h, p, mut v) } }
             }
         }
         v.describe_name("Sidebar")
@@ -36,7 +36,7 @@ fn gallery(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
         v.stack("info", ui.Box { w: .Fixed(right), h: .Fill, style: clip }) { mut v =>
             v.pane("material", .Inspector, 2, .Fill, .Fill, 0.0)
             let whole = std.f32.max(right, if want.right > 0.0 { want.right } else { s.panes.inspector_width })
-            v.stack("content", ui.Box { w: .Fixed(whole), h: .Fill }) { mut v => if right > 0.0 || want.right > 0.0 { draw_contents(s.page.story, s.toc, s.seen.current, whole, p, mut v) } }
+            v.stack("content", ui.Box { w: .Fixed(whole), h: .Fill }) { mut v => if right > 0.0 || want.right > 0.0 { draw_contents(s.toc, whole, h, p, mut v) } }
         }
         v.describe_name("Inspector")
     }

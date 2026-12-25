@@ -190,6 +190,8 @@ pub fn State.finish(mut s: State) {
     if s.slide is .Some((_, to)) { s.held.put(to); s.slide = .None } else if s.held.roll is .Rest { at } { s.held.put(at) }
 }
 
+/// Scrolls to the first row, at once.
+pub fn State.scroll_to_top(mut s: State) { s.finish(); s.held.put(0.0) }
 /// Scrolls just far enough to show a row.
 pub fn State.reveal(mut s: State, id: str, now: u64) {
     let .Some(i) = s.layout.index.lookup(id) else { return }

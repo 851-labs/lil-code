@@ -41,7 +41,7 @@ test "the pickers open, choose and give the keyboard back" {
 }
 test "a list in the page keeps its search until Escape" {
     let d = Desk.make("combobox")
-    d.say(.Contents(.Pick("3")))
+    d.say(.Contents(.Press("3")))
     d.wait(4)
     d.click("lil-code, Current value")
     assert said(d, 3) == ""

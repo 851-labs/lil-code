@@ -8,7 +8,7 @@ enum Msg {
     Start
     Size(f32)
     /// The two lists, the palette, and the search field.
-    Components(navigation.Msg), Contents(navigation.Msg), Palette(command_palette.Msg)
+    Components(kit.navigation.Msg), Contents(kit.navigation.Msg), Palette(command_palette.Msg)
     Filter(str), OpenFirst, EndSearch, Find
     /// For a section of the page with this number.
     Section(u64, u64, SectionMsg)
@@ -35,7 +35,7 @@ struct State {
     dragged: f32 = 0.0
     all: Vec<CatalogItem>
     nav: Navigator
-    toc: navigation.State = navigation.State {}
+    toc: kit.navigation.State = kit.navigation.State { name: "Table of Contents", top: CONTENTS_TOP }
     palette: command_palette.State = command_palette.State {}
     actions: Vec<command_palette.Action> = []
     seen: Seen = Seen {}
