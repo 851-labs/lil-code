@@ -16,6 +16,44 @@ test "a frame's work leaves out the time it waited" {
     assert l.samples[0].draws == 7
 }
 
+/// A turn that woke at `woke_ms` for an event, after the loop slept for `slept_ms`.
+fn answer(seq: u64, woke_ms: u64, slept_ms: u64) -> ui.Turn {
+    let t = turn(seq, false)
+    t.events = 1; t.woke_ns = woke_ms * MS; t.slept_ns = slept_ms * MS
+    t
+}
+
+test "a stall while events stream in is a gap" {
+    let l = kit.FrameLog.new(0, 100)
+    // Every frame of a scroll is an answer to a wheel event; none of them says that something moves.
+    for t in [answer(1, 98, 900), answer(2, 104, 4), answer(3, 114, 4), answer(4, 180, 4)] { l.turn(t) }
+    for r in [receipt(1, 100), receipt(2, 110), receipt(3, 170), receipt(4, 182)] { l.receipt(r) }
+    assert l.samples[0].gap == 0.0
+    assert l.samples[1].gap == 10.0
+    assert l.samples[2].gap == 60.0 && l.samples[2].dropped == 5
+    assert l.samples[3].gap == 12.0 && l.samples[3].dropped == 0
+}
+
+test "a pause of the hand is no gap, a late answer after it is" {
+    let l = kit.FrameLog.new(0, 100)
+    for t in [answer(1, 98, 900), answer(2, 300, 200), answer(3, 500, 190)] { l.turn(t) }
+    // Two milliseconds of each are spent waiting for the display.
+    for r in [receipt(1, 100), receipt(2, 308), receipt(3, 542)] { l.receipt(r) }
+    assert l.samples[1].gap == 0.0
+    assert l.samples[2].gap == 40.0 && l.samples[2].dropped == 3
+}
+
+test "after an event that changes nothing, the next frame starts afresh" {
+    let l = kit.FrameLog.new(0, 100)
+    l.turn(answer(1, 98, 900))
+    let nothing = answer(0, 104, 4)
+    nothing.present_ns = 0
+    l.turn(nothing)
+    l.turn(answer(2, 118, 4))
+    for r in [receipt(1, 100), receipt(2, 121)] { l.receipt(r) }
+    assert l.samples[1].gap == 0.0
+}
+
 test "gaps count only while something moves" {
     let l = kit.FrameLog.new(0, 100)
     for t in [turn(1, true), turn(2, true), turn(3, false), turn(4, false)] { l.turn(t) }

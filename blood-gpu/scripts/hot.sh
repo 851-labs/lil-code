@@ -7,8 +7,9 @@ shift
 folder="$PWD/build/hot"
 rm -rf "$folder"
 mkdir -p "$folder"
-"$blood" build pixelbook.main --dev --export-rt -o build/pixelbook-hot
+# Before the build, so that a change saved during it is loaded too.
 touch "$folder/built"
+"$blood" build pixelbook.main --dev --export-rt -o build/pixelbook-hot
 build/pixelbook-hot --hot "$folder" "$@" &
 app=$!
 trap 'kill $app 2>/dev/null || true' EXIT INT TERM

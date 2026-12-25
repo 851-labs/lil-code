@@ -42,6 +42,11 @@ pub struct Turn {
     moving: bool = false
     /// The view was built again, not only moved or painted.
     rebuilt: bool = false
+    /// Events that this turn answers.
+    events: u64 = 0
+    /// How long the loop had nothing to do before it, and when it woke up.
+    slept_ns: u64 = 0
+    woke_ns: u64 = 0
     input_ns: u64 = 0
     draw_ns: u64 = 0
     /// Layout, motion and turning nodes into GPU instances.
@@ -50,7 +55,25 @@ pub struct Turn {
     present_ns: u64 = 0
 }
 
-priv fn probe_clock(on: bool) -> u64 needs { ui.ProbeHost } { if on { ui.ProbeHost.clock() } else { 0u64 } }
+/// The turn that `d` just finished. `before` is how many frames there were at the end of the last one.
+fn turn_of<Msg>(d: ui.engine.RunDriver, w: ui.Scene<Msg>, before: u64) -> ui.Turn needs { ui.WindowHost, ui.ProbeHost } {
+    let m = d.marks
+    let after = ui.ProbeHost.count()
+    let t = ui.Turn { seq: if after > before { after } else { 0u64 }, moving: w.wants_frame_now(), rebuilt: m.rebuilt, events: d.poll_n }
+    // A turn that began before the timing did has no beginning.
+    if m.laid == 0u64 { return t }
+    let now = ui.WindowHost.now_ns()
+    t.draw_ns = m.drawn - m.step
+    t.layout_ns = m.laid - m.drawn
+    t.present_ns = now - m.laid
+    if m.woke != 0u64 {
+        t.slept_ns = m.woke - m.rest
+        t.input_ns = m.step - m.woke
+        // The window's clock leaves out the time that captures took. Receipts don't.
+        t.woke_ns = ui.ProbeHost.clock() - (now - m.woke)
+    }
+    t
+}
 
 /// Runs the window like `run_with`. After every turn it calls `turn`, which says whether to time the
 /// next turn and how many milliseconds it may sleep if nothing happens.
@@ -64,59 +87,38 @@ pub fn Window.run_probed<S, Msg: std.Clone + std.Storable>(
     turn: |mut S, mut ui.Window, mut ui.Scene<Msg>, move ui.Turn| -> (bool, u64) from {},
 ) needs { ui.WindowHost, ui.ProbeHost } {
     if !sh.is_open() { return }
-    let ev = std.buf.filled<ui.engine.HostEvent>(32u64, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
-    let timed = false
-    let t = ui.Turn {}
+    let wait_ms: u64 = 0u64
+    let frames: u64 = 0u64
+    let (drv, pump) = ui.engine.RunDriver.begin(mut sh, mut w, wait_ms, true)
+    let done = false
+    defer { if !done { drv.abort(mut w) } }
     loop {
-        let started = probe_clock(timed)
-        ui.engine.sync_field_clipboard_out(mut w, sh.host_handle())
-        let text = w.slab.laid.begin_host(sh)
-        prepare_host_measure_window(mut w, text)
-        let ctx = step_begin(mut w, mut sh)
-        if (ctx.flags & STEP_FLAG_NEED_DRAW) != 0u8 {
-            t.rebuilt = true
-            let pass: u8 = 0u8
-            swap_draw_target(mut w)
-            loop {
-                draw(state, mut w.draft)
-                if !finish_or_retry_measure_window(mut w.draft, pass) { break }
-                pass = pass + 1u8
+        match move pump {
+            .Done => break
+            .Draw => {
+                if drv.at_turn() {
+                    let t = if drv.timed { turn_of(drv, w, frames) } else { ui.Turn {} }
+                    let (keep_timing, wait) = turn(mut state, mut sh, mut w, move t)
+                    if keep_timing != drv.timed { ui.ProbeHost.enable(if keep_timing { 1u64 } else { 0u64 }) }
+                    drv.timed = keep_timing
+                    wait_ms = wait
+                    if keep_timing { frames = ui.ProbeHost.count() }
+                } else {
+                    draw(state, mut w.draft)
+                }
+                let (next_d, next_p) = ui.engine.RunDriver.after_draw(move drv, mut sh, mut w, wait_ms)
+                drv = move next_d
+                pump = move next_p
             }
-            swap_draw_target(mut w)
-            step_end_draw(mut w, ctx.kind)
+            .On { msg } => {
+                let sink = dispatch_prepare(mut w)
+                let sink2 = on(mut state, move msg, move sink)
+                dispatch_commit(mut w, move sink2)
+                pump = .Draw
+            }
         }
-        let drawn = probe_clock(timed)
-        let kind = ui.engine.step_finish_host(mut w, mut sh, text, ctx)
-        w.slab.laid.end_host()
-        let laid = probe_clock(timed)
-        let before = if timed { ui.ProbeHost.count() } else { 0u64 }
-        ui.engine.run_present(mut sh, mut w, kind)
-        if timed {
-            t.draw_ns = drawn - started
-            t.layout_ns = laid - drawn
-            t.present_ns = ui.ProbeHost.clock() - laid
-            let after = ui.ProbeHost.count()
-            t.seq = if after > before { after } else { 0u64 }
-            t.moving = w.wants_frame_now()
-        }
-        if w.quit { break }
-        let (keep_timing, wait_ms) = turn(mut state, mut sh, mut w, move t)
-        if keep_timing != timed { ui.ProbeHost.enable(if keep_timing { 1u64 } else { 0u64 }) }
-        timed = keep_timing
-        t = ui.Turn {}
-        let n = {
-            let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0u64, 32u64)
-            sh.poll_window(wait_ms, mut into, mut w, ui.OutlineText {})
-        }
-        let woke = probe_clock(timed)
-        let open = true
-        for i in 0..n {
-            open = sh.route_event_with(ev.get(i), mut w, mut state, draw, on)
-            if !open { break }
-        }
-        t.input_ns = probe_clock(timed) - woke
-        if !open { break }
     }
+    done = true
 }
 
 /// Where the control or text that a screen reader calls `label` is, in the last frame.

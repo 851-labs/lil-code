@@ -24,6 +24,11 @@ test "a glide ends on its target" {
     assert s[s.len() - 1].at_ms == 100
 }
 
+test "a movement without a length still arrives" {
+    let s = steps("0 glide 0 0 100 50 0")
+    assert s.len() == 1 && s[0].act == pixelbook.script.Act.Event { kind: ui.engine.EV_MOVE, mods: 0, a: 1600, b: 800 }
+}
+
 test "chords and names" {
     assert steps("0 key cmd+shift+p")[0].act == pixelbook.script.Act.Event { kind: ui.engine.EV_KEY, mods: 3, a: 112, b: 0 }
     assert steps("0 press Two words")[0].act == pixelbook.script.Act.Touch { label: "Two words", down: true }
@@ -41,5 +46,10 @@ test "a line that makes no sense is named" {
     assert wrong_line("0 move 10") == 1
     assert wrong_line("0 shot") == 1
     assert wrong_line("0 key cmd+nothing") == 1
+    assert wrong_line("-1 quit") == 1
+    assert wrong_line("1e300 quit") == 1
+    assert wrong_line("nan quit") == 1
+    assert wrong_line("0 move 1e12 0") == 1
+    assert wrong_line("0 glide 0 0 9 9 -1") == 1
     assert steps(pixelbook.script.EVERY_PAGE).len() > 100
 }

@@ -26,7 +26,23 @@ namespace pixelbook.script
 /// Events for a movement come at this distance, twice for each frame of a 120 Hz display.
 const EVERY_MS: u64 = 4
 
-priv fn number(word: str) -> f64 fails { std.Malformed } { std.num.parse_f64(word)? }
+/// A number that makes sense for a point, a distance or a time.
+priv fn number(word: str) -> f64 fails { std.Malformed } {
+    let x = std.num.parse_f64(word)?
+    if !(x >= -100000.0 && x <= 100000.0) { fail std.Malformed { at: 0 } }
+    x
+}
+/// Seconds from 0 to 600.
+priv fn seconds(word: str) -> f64 fails { std.Malformed } {
+    let x = number(word)?
+    if x < 0.0 || x > 600.0 { fail std.Malformed { at: 0 } }
+    x
+}
+/// How many events a movement of `length` seconds takes, at least one.
+priv fn events_in(length: f64) -> u64 {
+    let n = (length * 1000.0).to_u64() / EVERY_MS
+    if n == 0 { 1 } else { n }
+}
 priv fn fixed(points: f64) -> i32 { (points * 16.0).round().to_i32() }
 priv fn pointer(kind: u32, x: f64, y: f64) -> Act { .Event { kind, mods: 0, a: fixed(x), b: fixed(y) } }
 
@@ -61,16 +77,16 @@ priv fn key(chord: str) -> Act fails { std.Malformed } {
 /// How far along an eased movement is at `t` from 0 to 1.
 priv fn eased(t: f64) -> f64 { t * t * (3.0 - 2.0 * t) }
 
-priv fn glide(mut out: Vec<Step>, at: u64, from_x: f64, from_y: f64, to_x: f64, to_y: f64, seconds: f64) {
-    let n = (seconds * 1000.0).to_u64() / EVERY_MS
+priv fn glide(mut out: Vec<Step>, at: u64, from_x: f64, from_y: f64, to_x: f64, to_y: f64, length: f64) {
+    let n = events_in(length)
     for i in 1..n + 1 {
         let t = eased(i.to_f64() / n.to_f64())
         out.push(Step { at_ms: at + i * EVERY_MS, act: pointer(ui.engine.EV_MOVE, from_x + (to_x - from_x) * t, from_y + (to_y - from_y) * t) })
     }
 }
 
-priv fn wheel(mut out: Vec<Step>, at: u64, dx: f64, dy: f64, seconds: f64) {
-    let n = (seconds * 1000.0).to_u64() / EVERY_MS
+priv fn wheel(mut out: Vec<Step>, at: u64, dx: f64, dy: f64, length: f64) {
+    let n = events_in(length)
     let sent_x: i32 = 0
     let sent_y: i32 = 0
     for i in 0..n + 1 {
@@ -88,7 +104,7 @@ priv fn add_line(mut out: Vec<Step>, line: str) fails { std.Malformed } {
     let words: Vec<str> = []
     for w in move line.split(" ") { if w.len > 0 { words.push(move w) } }
     if words.len() < 2 { fail std.Malformed { at: 0 } }
-    let at = (number(words[0])? * 1000.0).round().to_u64()
+    let at = (seconds(words[0])? * 1000.0).round().to_u64()
     let after = line[words[0].len..line.len].trim()
     let rest = after[words[1].len..after.len].trim()
     let n: Vec<f64> = []
@@ -96,6 +112,7 @@ priv fn add_line(mut out: Vec<Step>, line: str) fails { std.Malformed } {
     if wanted > 0 {
         if words.len() != wanted + 2 { fail std.Malformed { at: 0 } }
         for i in 0..wanted { n.push(number(words[i + 2])?) }
+        if wanted != 2 { let _ = seconds(words[wanted + 1])? }
     } else if rest.len == 0 && words[1] != "settle" && words[1] != "quit" { fail std.Malformed { at: 0 } }
     match words[1] {
         "move" => out.push(Step { at_ms: at, act: pointer(ui.engine.EV_MOVE, n[0], n[1]) })

@@ -59,7 +59,7 @@ fn run_hot(folder: str, first: u64) needs { Images, std.mem.Arena } {
         s.tools.image = k.image
         let sh = ui.Window.adopt(k.window, theme(s.dark), CHROME)
         let scene = ui.Scene.new<Msg>(1200.0, 780.0)
-        sh.run_probed(mut scene, mut s, draw, on) { mut s, mut sh, mut w, move t => pixelbook.tools.turn(mut s.tools, mut sh, mut w, t) }
+        sh.run_probed(mut scene, mut s, framed, on) { mut s, mut sh, mut w, move t => pixelbook.tools.turn(mut s.tools, mut sh, mut w, t) }
         leave(move sh, move s)
     }
 }

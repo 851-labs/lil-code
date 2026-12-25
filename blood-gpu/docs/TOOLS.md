@@ -23,17 +23,25 @@ python3 scripts/measure.py   # time clean and incremental builds, about a minute
 
 ## HUD
 
-Each bar is the time since the last frame, up to 120 of them. The lines are one and two refreshes. Orange missed one refresh, red missed more. Green is the CPU time of the frame itself. Gaps count only while something moves. When it's off, the hooks in the engine are one branch each.
+Each bar is the time since the last frame, up to 120 of them. The lines are one and two refreshes. Orange missed one refresh, red missed more. Green is the CPU time of the frame itself.
+
+The table is the time from frame to frame, our CPU work and the GPU's. A frame is late when it comes more than a refresh after the last one while something moves or while events stream in, as in a scroll or a drag. After a pause, it's late when it answers its event later than a refresh. A pause of the hand isn't a gap.
+
+When the HUD is off, the hooks in the engine are one branch each.
 
 ## Replays
 
-One line is a time in seconds and an action. The start of `apps/pixelbook/script.blood` lists them. `press Send` clicks what VoiceOver calls "Send", so a replay survives a new layout. `shot NAME` stops the app's clock while it captures, which gives sharp pictures from the middle of an animation.
+One line is a time in seconds and an action. The start of `apps/pixelbook/script.blood` lists them. `press Send` clicks what VoiceOver calls "Send", so a replay survives a new layout. `shot NAME` stops the app's clock while it captures, which gives sharp pictures from the middle of an animation. It captures twice and keeps the second picture, because macOS brings a covered window up to date only when somebody looks at it. `scripts/shot.sh` does the same.
 
-`--bench PAGE` plays `apps/pixelbook/bench/PAGE.txt`, or a general tour of the page when there is no such file. Write one for a page that moves. It stops after 20 s at most.
+`--bench PAGE` plays `apps/pixelbook/bench/PAGE.txt`, or a general tour of the page when there is no such file. Write one for a page that moves. The script stops after 14 s, also when it still waits for a page to settle. The report then says `cut_short`. With the rest around it, a bench window is gone after about 20 s.
 
 ## Report
 
-Everything is in milliseconds. `idle.frames` must be 0. Gaps count as over 8.3 or 16.7 ms when they are over by more than 1 ms. `gaps_timed_by` says how gaps were timed. `display` is when a frame was shown. macOS doesn't tell for a window that others cover, so `submission` is when the frame was handed over. That includes the app's own delays but not the window server's. A busy Mac causes gaps of its own: repeat a run before believing one.
+Everything is in milliseconds. `frames.with_a_gap` says how many frames had one to follow. If it's 0, nothing moved and nothing was measured. `frames_with_too_much_work` counts frames whose CPU work alone took longer than a refresh. If gaps come without those, look at the GPU time or at what else the Mac is doing. `idle.frames` must be 0. Gaps count as over 8.3 or 16.7 ms when they are over by more than 1 ms. `gaps_timed_by` says how gaps were timed. `display` is when a frame was shown. macOS doesn't tell for a window that others cover, so `submission` is when the frame was handed over. That includes the app's own delays but not the window server's. A busy Mac causes gaps of its own: repeat a run before believing one.
+
+## Review
+
+A page that crashes or never opens doesn't stop the others. The sheet and the last lines name what is missing, and the command fails.
 
 ## Hot reload
 

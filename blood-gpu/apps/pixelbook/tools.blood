@@ -5,6 +5,8 @@ const MS: u64 = 1000000
 /// The window gets this long to appear before a script starts.
 const WARM_UP: u64 = 400 * MS
 const LONGEST_SETTLE: u64 = 3000 * MS
+/// A bench's script stops here, whatever it waits for. With the rest around it a bench stays under 20 s.
+pub const LONGEST_BENCH_MS: u64 = 14000
 /// How often the HUD draws itself while frames arrive.
 const HUD_EVERY: u64 = 200 * MS
 /// How long the bench watches an idle window.
@@ -40,7 +42,10 @@ pub struct Tools {
     idle_seq: u64 = 0
     idle_turns: u64 = 0
     settled: bool = true
+    /// When the script began, how long it took and whether it had to stop early.
+    began: u64 = 0
     ran_ns: u64 = 0
+    cut_short: bool = false
 }
 
 pub fn Tools.toggle_hud(mut k: Tools) {
@@ -68,7 +73,9 @@ priv fn shoot(mut k: Tools, sh: ui.Window, name: str) needs { ui.WindowHost, ui.
     std.sys.Fs.make_dir_all(k.folder) catch { _ => {} }
     let c = std.sys.command("/usr/sbin/screencapture")
     c.args = ["-x", "-o", "-l", "${ui.ProbeHost.window_number(sh.host_handle())}", path.clone()]
-    try { let _ = std.sys.Process.run(c)? } catch { _ => say("pixelbook: could not capture $path") }
+    // macOS updates a window that others cover only when somebody looks at it. The first capture gets
+    // the frame before and makes it catch up, the second one gets this frame.
+    for _ in 0..2 { try { let _ = std.sys.Process.run(c)? } catch { _ => say("pixelbook: could not capture $path") } }
     let took = ui.ProbeHost.clock() - from
     ui.ProbeHost.hide_time(took)
     k.started += took
@@ -133,7 +140,7 @@ priv fn drain(mut k: Tools) needs { ui.ProbeHost } {
 priv fn measure_idle(mut k: Tools, sh: ui.Window) -> u64 needs { ui.WindowHost, ui.ProbeHost, std.sys.Stdio } {
     let now = ui.ProbeHost.clock()
     if k.idle_from == 0 {
-        if k.settling == 0 { k.ran_ns = now - k.started }
+        if k.ran_ns == 0 { k.ran_ns = now - k.began }
         if !rested(mut k, now) { return 20 }
         k.idle_from = now
         k.idle_seq = ui.ProbeHost.count()
@@ -143,7 +150,7 @@ priv fn measure_idle(mut k: Tools, sh: ui.Window) -> u64 needs { ui.WindowHost, 
     k.idle_turns += 1
     if now - k.idle_from < IDLE { return (IDLE - (now - k.idle_from)) / MS + 1 }
     let idle = pixelbook.report.Idle { ms: IDLE / MS, frames: ui.ProbeHost.count() - k.idle_seq, turns: k.idle_turns, settled: k.settled }
-    let json = pixelbook.report.json(k.bench, k.log, ui.ProbeHost.refresh_hz(sh.host_handle()), k.ran_ns, idle)
+    let json = pixelbook.report.json(k.bench, k.log, ui.ProbeHost.refresh_hz(sh.host_handle()), k.ran_ns, k.cut_short, idle)
     std.sys.Stdio.write_out(json) catch { _ => {} }
     let _ = sh.post_event(ui.engine.EV_QUIT, 0, 0, 0)
     k.bench = ""
@@ -183,7 +190,15 @@ pub fn turn<Msg>(mut k: Tools, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Tu
         }
     }
     if k.running {
-        if k.started == 0 { k.started = now + WARM_UP }
+        if k.started == 0 {
+            k.started = now + WARM_UP
+            k.began = k.started
+        }
+        if k.bench.len > 0 && k.next < k.steps.len() && now > k.began + LONGEST_BENCH_MS * MS {
+            k.next = k.steps.len()
+            k.settling = 0
+            k.cut_short = true
+        }
         let next = if k.next < k.steps.len() { play(mut k, mut sh, w) } else if k.bench.len > 0 { measure_idle(mut k, sh) } else { SLEEP_MS }
         if next < wait { wait = next }
     }

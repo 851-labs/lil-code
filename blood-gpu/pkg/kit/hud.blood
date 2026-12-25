@@ -13,7 +13,7 @@ namespace kit
     wait: f64 = 0.0
     gpu: f64 = 0.0
     draws: u64 = 0
-    /// Since the frame before it, or 0 if that one was the last of its motion.
+    /// Since the frame it follows, or since the event it answers late. 0 if it did neither.
     gap: f64 = 0.0
     /// Refreshes that passed without the frame that was due.
     dropped: u64 = 0
@@ -27,11 +27,15 @@ pub struct FrameLog {
     samples: Vec<FrameSample> = []
     /// Presented turns whose receipt hasn't come yet.
     waiting: Vec<ui.Turn> = []
-    /// Work done in turns that presented nothing goes to the next frame.
+    /// Work done in turns that presented nothing goes to the next frame, and so does the time slept.
     carried_ns: u64 = 0
+    slept_ns: u64 = 0
+    /// Every event was answered and nothing had to be drawn, so the next frame starts afresh.
+    caught_up: bool = false
     /// When the last frame was shown and whether another was to follow it.
     last_ns: u64 = 0
     last_moving: bool = false
+    last_broken: bool = false
     /// The longest log to keep. 0 keeps everything.
     cap: u64 = 0
     refresh_ms: f64 = 8.333
@@ -43,6 +47,9 @@ pub struct FrameLog {
 
 pub fn FrameLog.new(cap: u64, refresh_hz: u64) -> FrameLog { FrameLog { cap, refresh_ms: if refresh_hz == 0 { 8.333 } else { 1000.0 / refresh_hz.to_f64() } } }
 
+/// Longer than any rest.
+const NEVER: u64 = 1000000000000
+
 priv fn ms(ns: u64) -> f64 { ns.to_f64() / 1000000.0 }
 
 /// How many refreshes a gap missed. Half a refresh of slack absorbs a jittery timestamp.
@@ -53,11 +60,17 @@ pub fn missed(gap: f64, refresh: f64) -> u64 {
 pub fn FrameLog.turn(mut l: FrameLog, t: ui.Turn) {
     if t.seq == 0 {
         l.carried_ns += t.input_ns
+        l.slept_ns += t.slept_ns
+        if t.events > 0 && !t.moving { l.caught_up = true }
         return
     }
     let t = t
     t.input_ns += l.carried_ns
+    t.slept_ns += l.slept_ns
+    if l.caught_up { t.slept_ns = NEVER }
     l.carried_ns = 0
+    l.slept_ns = 0
+    l.caught_up = false
     l.waiting.push(t)
 }
 
@@ -73,6 +86,19 @@ priv fn after(seqs: Vec<u64>, seq: u64) -> Vec<u64> {
     rest
 }
 
+/// How long the person waited for this frame, or 0 if it wasn't due at any moment.
+///
+/// During a motion a frame is due one refresh after the last one. While events stream in, as in a
+/// scroll or a drag, it is too, unless the loop had time to rest in between: then no event came, and
+/// the frame is due when the next event does.
+priv fn FrameLog.gap(l: FrameLog, t: ui.Turn, r: ui.FrameReceipt, at: u64) -> f64 {
+    let rested = t.woke_ns == 0 || ms(t.slept_ns) > l.refresh_ms * 1.5
+    if l.last_ns != 0 && (l.last_moving || (!rested && !l.last_broken)) { return if at > l.last_ns { ms(at - l.last_ns) } else { 0.0 } }
+    if t.woke_ns == 0 || t.events == 0 || r.submit_ns < t.woke_ns + r.wait_ns { return 0.0 }
+    let answer = ms(r.submit_ns - t.woke_ns - r.wait_ns)
+    if answer > l.refresh_ms { answer } else { 0.0 }
+}
+
 /// Adds the frame that `r` completes.
 pub fn FrameLog.receipt(mut l: FrameLog, r: ui.FrameReceipt) {
     let found: Option<ui.Turn> = .None
@@ -83,11 +109,13 @@ pub fn FrameLog.receipt(mut l: FrameLog, r: ui.FrameReceipt) {
     let mine = l.own.contains(r.seq)
     l.own = after(l.own, r.seq)
     let at = if r.shown_ns != 0 { r.shown_ns } else { r.submit_ns }
-    let gap = if l.last_moving && l.last_ns != 0 && at > l.last_ns { ms(at - l.last_ns) } else { 0.0 }
+    let gap = l.gap(t, r, at)
+    let alone = mine && !t.moving && !l.last_moving && t.events == 0
     l.last_ns = at
-    l.last_moving = t.moving && !l.breaks.contains(r.seq)
+    l.last_broken = l.breaks.contains(r.seq)
+    l.last_moving = t.moving && !l.last_broken
     l.breaks = after(l.breaks, r.seq)
-    if mine && !t.moving && gap == 0.0 { return }
+    if alone { return }
     let present = if t.present_ns > r.wait_ns { t.present_ns - r.wait_ns } else { 0 }
     l.samples.push(FrameSample {
         seq: r.seq, input: ms(t.input_ns), draw: ms(t.draw_ns), layout: ms(t.layout_ns), present: ms(present), wait: ms(r.wait_ns)
@@ -114,8 +142,21 @@ const GRAPH_MS: f64 = 25.0
 priv fn bar(value: f64) -> f32 { (if value > GRAPH_MS { GRAPH_MS } else { value } / GRAPH_MS).to_f32() * GRAPH_H }
 
 priv fn white(alpha: f32) -> ui.Color { ui.Color.from_rgb(0xFFFFFF, alpha) }
-priv fn three(values: Vec<f64>) -> str {
-    "${std.text.fmt_f64_fixed(percentile(values, 500), 1)} / ${std.text.fmt_f64_fixed(percentile(values, 950), 1)} / ${std.text.fmt_f64_fixed(percentile(values, 990), 1)}"
+/// A line of the table: a name and three columns.
+priv fn row<Msg>(name: str, title: str, a: str, b: str, c: str, style: ui.StyleId, mut v: ui.View<Msg>) {
+    v.row(name, ui.Box {}) { mut v =>
+        v.stack("title", ui.Box { w: .Fill }) { mut v => v.text("text", title, style) }
+        cell("p50", a, style, mut v)
+        cell("p95", b, style, mut v)
+        cell("p99", c, style, mut v)
+    }
+}
+priv fn cell<Msg>(name: str, value: str, style: ui.StyleId, mut v: ui.View<Msg>) {
+    v.row(name, ui.Box { w: .Fixed(58.0), justify: .End }) { mut v => v.text("text", value, style) }
+}
+priv fn figure(values: Vec<f64>, share: u64) -> str { if values.is_empty() { "–" } else { std.text.fmt_f64_fixed(percentile(values, share), 1) } }
+priv fn figures<Msg>(name: str, values: Vec<f64>, style: ui.StyleId, mut v: ui.View<Msg>) {
+    row(name, name, figure(values, 500), figure(values, 950), figure(values, 990), style, mut v)
 }
 
 /// The panel, in the window's bottom right corner. A gray bar is the time between two frames, orange
@@ -135,11 +176,12 @@ pub fn hud<Msg>(l: FrameLog, mut v: ui.View<Msg>) {
     }
     let draws = if shown.is_empty() { 0 } else { shown[shown.len() - 1].draws }
     let rate = percentile(gaps, 500)
-    let fps = if rate > 0.0 { "${(1000.0 / rate + 0.5).floor().to_u64()} fps" } else { "still" }
+    // A display shows no more than its refresh rate, even if covered frames were handed over sooner.
+    let fps = if rate > 0.0 { "${(1000.0 / (if rate < l.refresh_ms { l.refresh_ms } else { rate }) + 0.5).floor().to_u64()} fps" } else { "still" }
     let strong = v.style(ui.Style { font: ui.Font.sized(CAPTION, ui.FACE_MONO), color: .Some(white(0.9)) })
     let quiet = v.style(ui.Style { font: ui.Font.sized(CAPTION, ui.FACE_MONO), color: .Some(white(0.6)) })
     let layer = v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets.all(12.0) })
-    let panel = v.style(ui.Style { radius: 10.0, squircle: true, pad: ui.Insets.all(10.0), bg: .Some(ui.Color.from_rgb(0x101012, 0.88)), border: .Some(white(0.12)), border_w: 0.5 })
+    let panel = v.style(ui.Style { radius: 10.0, squircle: true, pad: ui.Insets.all(10.0), bg: .Some(ui.Color.from_rgb(0x18181A, 1.0)), border: .Some(white(0.12)), border_w: 0.5 })
     v.col("hud", ui.Box { h: .Fill, justify: .End, align: .End, style: layer }) { mut v =>
         v.col("panel", ui.Box { w: .Fixed(HUD_W + 20.0), gap: 4.0, style: panel }) { mut v =>
             v.row("top", ui.Box { justify: .SpaceBetween }) { mut v =>
@@ -161,9 +203,11 @@ pub fn hud<Msg>(l: FrameLog, mut v: ui.View<Msg>) {
                     c.line(ui.canvas.Pt { x: 0.0, y }, ui.canvas.Pt { x: HUD_W, y }, ui.canvas.StrokeStyle { width: 0.5, ink: white(0.35) })
                 }
             }
-            v.text("cpu", "CPU ${three(cpu)} ms", strong)
-            v.text("gpu", "GPU ${three(gpu)} ms", quiet)
-            v.text("draws", "p50 / p95 / p99   ${draws} draw calls", quiet)
+            row("head", "ms", "p50", "p95", "p99", quiet, mut v)
+            figures("frame", gaps, strong, mut v)
+            figures("CPU", cpu, quiet, mut v)
+            figures("GPU", gpu, quiet, mut v)
+            v.text("draws", "$draws draw calls", quiet)
         }
     }
 }
