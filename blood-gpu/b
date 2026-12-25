@@ -1,6 +1,7 @@
 #!/bin/sh
 # Runs the pinned compiler in this workspace: ./b check, ./b test shell. And the galleries:
-# ./b pixelbook, ./b miso-ui, ./b review [section of Miso UI ...], ./b hot [miso-ui]
+# ./b pixelbook, ./b miso-ui, ./b review [section of Miso UI ...], ./b hot [miso-ui]. ./b style checks
+# line lengths, parameter counts and lint warnings.
 set -eu
 root=$(cd "$(dirname "$0")" && pwd)
 sh "$root/scripts/toolchain.sh"
@@ -46,6 +47,10 @@ test)
     # Some tests start small Mac programs. They stay behind every window too.
     export MISO_BACKGROUND=1
     exec "$blood" "$@"
+    ;;
+style)
+    shift
+    exec python3 "$root/scripts/style.py" "$@"
     ;;
 *) exec "$blood" "$@" ;;
 esac

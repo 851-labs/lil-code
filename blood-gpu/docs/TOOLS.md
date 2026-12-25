@@ -8,7 +8,10 @@
 ./b review [section ...]      # capture sections of Miso UI in every look, into build/review/sheet.png
 ./b hot [miso-ui] [flags]     # open Pixelbook or Miso UI and load every saved change into it
 python3 scripts/measure.py   # time clean and incremental builds, about a minute
+./b style                    # line lengths, parameter counts and lint warnings
 ```
+
+`./b style` fails when a package has more long lines, functions with over 8 parameters or lint warnings than `scripts/style-allowance.json` lets it have. After a cleanup, `./b style --shrink` lowers the allowance. Never raise it by hand. `pkg/ui`, `pkg/abi` and generated bindings are left out, and so are lines that only a string makes long.
 
 ## Flags
 

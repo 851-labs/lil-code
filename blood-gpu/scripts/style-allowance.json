@@ -1,0 +1,36 @@
+{
+  "apps/miso-ui": {
+    "lint": 1
+  },
+  "apps/pixelbook": {
+    "lint": 13,
+    "long": 8,
+    "params": 1
+  },
+  "pkg/brand": {
+    "long": 2
+  },
+  "pkg/client": {
+    "long": 2
+  },
+  "pkg/kit": {
+    "lint": 15,
+    "long": 393,
+    "params": 12
+  },
+  "pkg/live": {
+    "long": 113
+  },
+  "pkg/mac": {
+    "long": 94
+  },
+  "pkg/model": {
+    "long": 116
+  },
+  "pkg/objc": {
+    "long": 17
+  },
+  "pkg/replay": {
+    "lint": 2
+  }
+}
