@@ -1,0 +1,120 @@
+/// What a sample workspace shows, and its answers to messages.
+namespace client.workspace
+
+/// Other harnesses contribute titles to the sidebar. Load a conversation
+/// and its reply draft only after switching to its original account.
+fn SampleWorkspace.snapshot(mut w: SampleWorkspace, active: model.ConnectedState, window: model.SavedWindow) -> model.ConnectedState {
+    let state = active.clone()
+    let scope = scope_of(state)
+    state.threads.retain { t => t.owner is .None }
+    state.selected = window.selected.clone()
+    let can_reopen = w.displaced.get_view(scope) is .Some(waiting) && !waiting.is_empty()
+    state.notice = if can_reopen { "Reopen Saved Draft" } else { "" }
+    state.recovery = if can_reopen { .Some(.ReopenDraft) } else { .None }
+    for row in mut state.threads { row.head_turn_id = "${row.updated_at}" }
+
+    let sources: Map<str, SampleScope> = Map.new()
+    for row in state.threads { sources.insert(row.id.clone(), scope.clone()) }
+    for other in w.saved.keys() {
+        if other == scope { continue }
+        let .Some(account) = state.accounts.find({ a => a.id == other.account }) else { continue }
+        let .Some(page) = w.saved.get_cloned(other) else { continue }
+        for thread in page.state.threads {
+            sources.insert(thread.id.clone(), other.clone())
+            state.threads.push(title_row(thread, account))
+        }
+    }
+    state.threads.sort_by { a, b => if a.updated_at == b.updated_at { a.id.cmp(b.id) } else { b.updated_at.cmp(a.updated_at) } }
+    let directory = w.directory(state, sources)
+    w.organization = .Some(directory.clone())
+    let waiting = state.threads.find_index({ t => t.id == state.selected && t.status is .Approval { .. } }) is .Some(_)
+    state.can_decide = waiting
+    state.can_send = !waiting && state.has_account()
+    state.browsing = false
+    let archived = directory.entry(state.selected) is .Some(entry) && entry.archived
+    state.directory = .Some(move directory)
+    if archived { state.show_archived_conversation() }
+    state
+}
+/// A conversation of another account, without its messages.
+priv fn title_row(thread: model.ConversationRow, account: model.ConnectedAccount) -> model.ConversationRow {
+    model.ConversationRow {
+        id: thread.id.clone(), title: thread.title.clone(), model: thread.model.clone(), owner: .Some(account.clone()), age: thread.age.clone()
+        input: model.Input { worktree: thread.input.worktree }, updated_at: thread.updated_at, needs_review: thread.status is .Approval { .. }
+    }
+}
+/// Keeps the sections, names and archive that people changed in the last one.
+priv fn SampleWorkspace.directory(w: SampleWorkspace, state: model.ConnectedState, sources: Map<str, SampleScope>) -> model.ConversationDirectory {
+    let entries: Vec<model.DirectoryEntry> = []
+    for row in state.threads {
+        let source = sources.get_cloned(row.id) ?? scope_of(state)
+        let project = if state.projects.find({ p => p.id == source.project }) is .Some(p) { p.name.clone() } else { model.NO_PROJECT }
+        entries.push(model.DirectoryEntry {
+            id: row.id.clone(), owner_id: "sample", host: model.Host.Mac.name(), project_id: source.project.clone(), project
+            account_id: source.account.clone(), provider: if row.owner is .Some(o) { o.provider.clone() } else { state.provider.clone() }
+            title: row.title.clone(), updated_at: row.updated_at, waiting: row.needs_review, worktree: row.input.worktree
+        })
+    }
+    let directory = model.ConversationDirectory { device_id: "sample", reader_id: "sample", entries }
+    if w.organization is .Some(before) {
+        directory.grouping = before.grouping
+        directory.pinned = before.pinned.clone()
+        directory.sections = before.sections.clone()
+        for entry in mut directory.entries {
+            if before.entry(entry.id) is .Some(old) {
+                entry.title = old.title.clone()
+                entry.archived = old.archived
+            }
+        }
+    }
+    directory
+}
+
+/// Pixelbook returns a finite sample snapshot without starting a service.
+fn SampleWorkspace.reply(mut w: SampleWorkspace, request: model.ConversationRequest, state: model.ConnectedState) -> Result<model.ConversationReceipt, model.ConversationFailure> {
+    if state.selected != request.thread { return .Err(.Changed) }
+    let existing = state.threads.find { t => t.id == request.thread && t.owner is .None }
+    match request.action {
+        .Submit(draft) => w.submit(draft, existing, state)
+        .Stop => if existing is .Some(row) { .Ok(w.settled(row, "Stopped")) } else { .Err(.Changed) }
+        .Decide { approval, details, allow } => {
+            if existing is .Some(row) && row.status is .Approval { id: shown, details: exact, .. } && shown == approval && exact == details {
+                return .Ok(w.settled(row, if allow { "Approved once" } else { "Declined" }))
+            }
+            .Err(.Changed)
+        }
+        .Answer { question, answers } => {
+            if existing is .Some(row) && row.status is .Question(shown) && shown.id == question {
+                return .Ok(w.settled(row, if answers.is_empty() { "Question skipped" } else { "Answered" }))
+            }
+            .Err(.Changed)
+        }
+    }
+}
+priv fn SampleWorkspace.submit(mut w: SampleWorkspace, draft: model.SavedDraft, existing: Option<model.ConversationRow>, state: model.ConnectedState) -> Result<model.ConversationReceipt, model.ConversationFailure> {
+    let head = if draft.request is .Some(r) { r.head_turn_id.clone() } else { "" }
+    let row = if existing is .Some(open) {
+        if open.head_turn_id != head { return .Err(.StaleTurn) }
+        open.clone()
+    } else {
+        if !state.selected.is_empty() { return .Err(.StaleTurn) }
+        model.ConversationRow { id: w.next_id("thread"), title: model.prefix(draft.text, 56), model: "Default", input: draft.input() }
+    }
+    let newest: u64 = 0
+    for t in state.threads { newest = std.num.max(newest, t.updated_at) }
+    row.updated_at = newest + 1
+    row.age = "Now"
+    row.messages.push(.Prompt { id: w.next_id("prompt"), text: draft.text.clone() })
+    if draft.access == model.Access.Ask && !state.project_path.is_empty() {
+        row.status = .Approval { id: w.next_id("approval"), summary: "Run swift test", folder: state.project_path.clone(), details: "swift test" }
+    } else {
+        row.messages.push(.Reply { id: w.next_id("reply"), text: "Sample message received in Pixelbook." })
+    }
+    .Ok(model.ConversationReceipt { thread: row.id.clone(), row: .Some(row) })
+}
+priv fn SampleWorkspace.settled(mut w: SampleWorkspace, row: model.ConversationRow, notice: str) -> model.ConversationReceipt {
+    let next = row.clone()
+    next.status = .Idle
+    next.messages.push(.Notice { id: w.next_id("notice"), text: notice.clone() })
+    model.ConversationReceipt { thread: next.id.clone(), row: .Some(next) }
+}
