@@ -120,7 +120,7 @@ priv fn State.leave(mut s: State) {
     let old = std.mem.replace(mut s.view, kit.transcript.State {})
     // An answer that is read aloud stops once the page shows without it. Rows of two conversations can
     // have the same id, so it gets one that no row has.
-    s.view = kit.transcript.State { top: old.top, bottom: old.bottom, speaks: old.speaks, rest: old.rest, page: old.page, assets: old.assets.clone(), speaking: if old.speaking == 0 { 0 } else { std.u64.MAX } }
+    s.view = kit.transcript.State { top: old.top, bottom: old.bottom, speaks: old.speaks, rest: old.rest, embedded: old.embedded, page: old.page, assets: old.assets.clone(), speaking: if old.speaking == 0 { 0 } else { std.u64.MAX } }
 }
 
 /// Grants the files and images that this conversation may open. Everything on screen follows.

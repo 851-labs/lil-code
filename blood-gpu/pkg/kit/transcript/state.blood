@@ -11,6 +11,8 @@ pub struct State {
     pub page: Page = Page {}
     /// Whether a button goes back to the end once that is out of sight.
     pub jumps: bool = true
+    /// Whether a page around the transcript goes on scrolling where this one ends.
+    pub embedded: bool = false
     /// The space under the last row while nothing waits for the reader.
     pub rest: f32 = BOTTOM
     /// The files and images that may open from here.

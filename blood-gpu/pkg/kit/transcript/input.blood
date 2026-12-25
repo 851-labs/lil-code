@@ -9,6 +9,7 @@ fn reply(s: State, move e: ui.InputEvent, hit: Option<Hit>, at: Place, thumb: Op
                 if hit is .Some(at) && at.code is .Some((code, most)) { return .Send(.Slide { code, by: dx, most }) }
                 return .Take
             }
+            if s.embedded && s.over == 0.0 && (dy <= 0.0 && at.up < 0.5 || dy >= 0.0 && at.down < 0.5) { return .Pass }
             // A step of a mouse wheel eases, and steps add up.
             if !precise && phase is .None && momentum is .None { return if dy == 0.0 { .Take } else { .Send(scroll(at, dy, true)) } }
             .Send(.Wheel { from: at.from, up: at.up, down: at.down, by: dy, height: h, phase, momentum, at_ns: e.time_ns })
