@@ -45,7 +45,7 @@ priv fn draw_panel_bar(mut v: ui.View<Msg>, g: Ground, r: RowArt, panel: Panel) 
         let font = ui.Font.sized(kit.BODY, ui.FACE_MEDIUM)
         // Beside the symbol, and clear of the buttons.
         let room = w - 136.0
-        let short = cut_middle(mut v, title, font, room)
+        let short = cut_to(mut v, title, font, room, .Middle)
         let words = or_whole(short, title)
         put_text(mut v, words, r.x + 50.0, top + 28.0, room, font, Ink.Label.color(g.p))
         let over = kit.open_at(mut v, "title", r.x + 48.0, top + 15.0)

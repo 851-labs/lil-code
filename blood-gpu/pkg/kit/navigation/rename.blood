@@ -6,7 +6,7 @@ pub fn State.begin_rename(mut s: State, id: str, mut cmds: ui.Cmds<Msg>) {
     let text = match s.item(id) { .Some(item) => item.title.clone(), .None => return }
     s.reveal(id, cmds.now())
     s.rename = .Some(Rename { id: id.clone(), text: move text })
-    cmds.focus(s.box.child("rename").child("field"))
+    cmds.focus(kit.field_id(s.box.child("rename")))
 }
 
 fn State.end_rename(mut s: State, keep: bool, mut cmds: ui.Cmds<Msg>) -> Option<Event> {
@@ -37,7 +37,7 @@ fn State.draw_editor(s: State, mut v: ui.View<Msg>, p: kit.Palette, w: f32, now:
         radius: 5.0, border_w: 1.0, border: .Some(p.accent)
         pad: ui.Insets { left: 5.0, top: 2.0, right: 5.0, bottom: 2.0 }
     })
-    let id = v.scope_id().child("field")
+    let id = kit.field_id(v.scope_id())
     v.field(
         "field", "Name", r.text,
         ui.FieldSpec { w: .Fixed(std.f32.max(40.0, k.end - x + 2.0)), h: .Fixed(20.0), style },

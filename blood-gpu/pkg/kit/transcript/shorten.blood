@@ -1,55 +1,12 @@
-/// Cuts text that is too wide for its place.
+/// Text that may be too wide for its place, without a copy of what fits.
 namespace kit.transcript
 
+/// `value` cut to `room`, or `None` when all of it fits.
+fn cut_to<Msg>(mut v: ui.View<Msg>, value: str, font: ui.Font, room: f32, cut: kit.Cut) -> Option<str> {
+    if v.measure_text(value, font) <= room { .None } else { .Some(kit.shorten(mut v, value, font, room, cut)) }
+}
 /// The words to show: the short ones, or all of them when they fit.
 fn or_whole(short: Option<str>, whole: str) -> view str {
     if short is .Some(t) { return t }
     whole
-}
-
-/// `value` with an ellipsis for its end, or `None` when all of it fits in `room`.
-fn cut_end<Msg>(mut v: ui.View<Msg>, value: str, font: ui.Font, room: f32) -> Option<str> {
-    if v.measure_text(value, font) <= room { return .None }
-    // Half of what is left at a time.
-    let low: u64 = 0
-    let high = value.len()
-    let best = "…"
-    while low < high {
-        let keep = (low + high + 1) / 2
-        let next = "${std.text.trim(value[0..value.floor_char_boundary(keep)])}…"
-        if v.measure_text(next, font) <= room {
-            best = move next
-            low = keep
-        } else {
-            high = keep - 1
-        }
-    }
-    .Some(move best)
-}
-
-/// `value` with an ellipsis for its middle, so that both ends stay readable, or `None` when all of it fits.
-fn cut_middle<Msg>(mut v: ui.View<Msg>, value: str, font: ui.Font, room: f32) -> Option<str> {
-    if v.measure_text(value, font) <= room { return .None }
-    let low: u64 = 0
-    let high = value.len()
-    let best = "…"
-    // The most bytes that fit, shared between both ends. An odd one goes to the end, as in AppKit.
-    while low < high {
-        let keep = (low + high + 1) / 2
-        let from = value.floor_char_boundary(keep / 2)
-        let to = value.len() - (keep + 1) / 2
-        while to < value.len() && !value.is_char_boundary(to) { to += 1 }
-        let next = "${value[0..from]}…${value[to..]}"
-        if v.measure_text(next, font) <= room {
-            best = move next
-            low = keep
-        } else {
-            high = keep - 1
-        }
-    }
-    .Some(move best)
-}
-/// `value` with its middle left out if it is wider than `w`.
-pub fn shorten_middle<Msg>(mut v: ui.View<Msg>, value: str, font: ui.Font, w: f32) -> str {
-    cut_middle(mut v, value, font, w) ?? value.clone()
 }

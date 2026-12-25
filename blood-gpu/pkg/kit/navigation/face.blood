@@ -67,10 +67,14 @@ fn State.draw_face(s: State, mut v: ui.View<Msg>, p: kit.Palette, l: Look, now: 
     title.faded(if turned { t } else { 1.0 }).write(mut v, item.title, room, item.cut())
     if turned { title.faded(1.0 - t).write(mut v, was.title, room, was.cut()) }
     if l.m.subtitle > 0.0 {
-        let words: view str = if item.subtitle.is_empty() { was.subtitle } else { item.subtitle }
         let mixes = was.subtitle != item.subtitle && !was.subtitle.is_empty() && !item.subtitle.is_empty()
         let at = Words { x: start + kit.CELL, y: line + 0.5, h: 14.0, font: small, ink: quiet }
-        at.faded(l.m.subtitle * if mixes { t } else { 1.0 }).write(mut v, words, room, .End)
+        let seen = at.faded(l.m.subtitle * if mixes { t } else { 1.0 })
+        if item.subtitle.is_empty() {
+            seen.write(mut v, was.subtitle, room, .End)
+        } else {
+            seen.write(mut v, item.subtitle, room, .End)
+        }
     }
 
     let spot = Mark { x: trailing_x, mid: k.mid, box: END_SYMBOL, pt: 12.0, ink: quiet }
@@ -132,9 +136,7 @@ priv fn Mark.draw(m: Mark, mut v: ui.View<Msg>, key: str, symbol: str) {
     }
 }
 
-/// Where words that don't fit lose some.
-@derive(Copy, Eq) enum Cut { End, Middle }
-priv fn Item.cut(i: Item) -> Cut { if i.truncates_middle { .Middle } else { .End } }
+priv fn Item.cut(i: Item) -> kit.Cut { if i.truncates_middle { .Middle } else { .End } }
 
 /// One line of words. `x` is where it starts, or where it ends for a `side` of `.End`.
 @derive(Copy) priv struct Words { x: f32, y: f32, h: f32, font: ui.Font, ink: ui.Color, side: Side = .Start }
@@ -142,34 +144,18 @@ priv fn Item.cut(i: Item) -> Cut { if i.truncates_middle { .Middle } else { .End
 priv fn Words.faded(w: Words, alpha: f32) -> Words { Words { ink: w.ink.scale_alpha(alpha), ..w } }
 
 /// Paints `words`, cut with an ellipsis if they need more than `room`.
-priv fn Words.write(w: Words, mut v: ui.View<Msg>, words: str, room: f32, cut: Cut) {
+priv fn Words.write(w: Words, mut v: ui.View<Msg>, words: str, room: f32, cut: kit.Cut) {
     if w.ink.a <= 0.0 || words.is_empty() { return }
     let wide = v.measure_text(words, w.font)
     if wide <= room {
         w.paint(mut v, words, wide)
         return
     }
-    let short = shortened(mut v, words, w.font, room, cut)
+    let short = kit.shorten(mut v, words, w.font, room, cut)
     let left = v.measure_text(short, w.font)
     w.paint(mut v, short, left)
 }
 priv fn Words.paint(w: Words, mut v: ui.View<Msg>, words: str, wide: f32) {
     let x = if w.side is .End { w.x - wide } else { w.x }
     let _ = v.paint_text(words, ui.PaintText { at: ui.Rect.new(x, w.y, wide + 6.0, w.h), color: w.ink, font: w.font })
-}
-
-/// `words`, too wide for `room`, with an ellipsis for what is left out.
-priv fn shortened(mut v: ui.View<Msg>, words: str, font: ui.Font, room: f32, cut: Cut) -> str {
-    let left = room - v.measure_text("…", font)
-    if left <= 0.0 { return "" }
-    let spans = [ui.RichSpan { end: words.len().to_u32(), font }]
-    let whole = v.wrap_rich(words, spans, 100_000.0)
-    let line = whole.lines[0]
-    let front = if cut is .Middle { left / 2.0 } else { left }
-    let a = words.floor_char_boundary(v.rich_offset(whole, words, spans, line, front).to_u64())
-    // The nearest place can be past the end.
-    while a > 0 && v.measure_text(words[0..a], font) > front { a = words.floor_char_boundary(a - 1) }
-    if cut is .End { return "${words[0..a]}…" }
-    let z = words.floor_char_boundary(v.rich_offset(whole, words, spans, line, line.w - front).to_u64())
-    "${words[0..a]}…${words[std.num.max(a, z)..]}"
 }

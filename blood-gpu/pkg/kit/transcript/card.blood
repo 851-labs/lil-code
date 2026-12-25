@@ -100,18 +100,14 @@ priv fn choice_tip(mut v: ui.View<Msg>, g: Ground, key: str, title: str, help: s
 }
 
 /// How a line of the card is set, and where one that is too long loses some.
-@derive(Copy) priv struct LineLook { font: ui.Font, ink: ui.Color, cut: Cut = .End }
-@derive(Copy) priv enum Cut { End, Middle }
+@derive(Copy) priv struct LineLook { font: ui.Font, ink: ui.Color, cut: kit.Cut = .End }
 /// One line of the card, as an element a screen reader stops at.
 priv fn card_line(mut v: ui.View<Msg>, g: Ground, key: str, value: str, w: f32, look: LineLook) {
     if value.contains("\n") {
         card_line(mut v, g, key, value.replace("\n", " "), w, look)
         return
     }
-    let short = match look.cut {
-        .End => cut_end(mut v, value, look.font, w)
-        .Middle => cut_middle(mut v, value, look.font, w)
-    }
+    let short = cut_to(mut v, value, look.font, w, look.cut)
     let line = v.open_stack(key, ui.Box { w: .Fixed(w), h: .Fixed(CARD_LINE) })
     put_text(mut v, or_whole(short, value), 0.0, 15.0, w, look.font, look.ink)
     v.describe(ui.READ_ONLY, value)
@@ -130,7 +126,7 @@ pub fn State.review_focus(mut s: State, at: ui.Id) -> Option<ui.Id> {
         let .Some(card) = row.card else { continue }
         let which = if card.decline.is_empty() || !card.declines { "accept" } else { "decline" }
         let card = at.child("transcript").child("rows").child("row${row.id}").child("card").child("all")
-        return .Some(card.child("buttons").child(which).child("touch"))
+        return .Some(kit.touch_id(card.child("buttons").child(which)))
     }
     .None
 }

@@ -132,7 +132,7 @@ priv fn draw_head(mut v: ui.View<Msg>, g: Ground, r: RowArt, line: Line, spot: S
 /// Draws the title of a line, and answers where it starts and ends.
 priv fn put_title(mut v: ui.View<Msg>, title: str, x: f32, base: f32, room: f32, ink: ui.Color) -> (f32, f32) {
     let font = plain_font()
-    let short = cut_end(mut v, title, font, room)
+    let short = cut_to(mut v, title, font, room, .End)
     let words = or_whole(short, title)
     let wide = v.measure_text(words, font)
     put_text(mut v, words, x, base, wide, font, ink)
@@ -143,8 +143,9 @@ priv fn put_file(mut v: ui.View<Msg>, g: Ground, file: str, x: f32, base: f32, w
     let font = plain_font()
     let ink = Ink.Secondary.color(g.p)
     let start = x + v.measure_text(READ, font)
-    let short = cut_middle(mut v, file_name(file), font, w - start - 21.0)
-    let name = or_whole(short, file_name(file))
+    let whole = file_name(file).to_owned()
+    let short = cut_to(mut v, whole, font, w - start - 21.0, .Middle)
+    let name = or_whole(short, whole)
     let end = start + v.measure_text(name, font)
     put_text(mut v, READ, x, base, start - x, font, ink)
     // The name is a button of its own in AppKit, and sits half a point lower.
@@ -181,7 +182,7 @@ priv fn draw_leading(mut v: ui.View<Msg>, g: Ground, r: RowArt, line: Line, spot
     let font = plain_font()
     // A closed arrow is narrower.
     let x = 12.25 + 4.25 * std.num.clamp(spot.open, 0.0, 1.0)
-    let short = cut_end(mut v, line.title, font, g.plan.f.column - 20.0)
+    let short = cut_to(mut v, line.title, font, g.plan.f.column - 20.0, .End)
     let title = or_whole(short, line.title)
     let wide = v.measure_text(title, font)
     let at = kit.open_at(mut v, "line${spot.line}", r.x, y)

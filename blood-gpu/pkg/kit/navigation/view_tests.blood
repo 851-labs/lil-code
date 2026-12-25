@@ -63,7 +63,7 @@ fn Desk.edit(mut d: Desk, id: str, text: str) {
     d.m.list.rename = .Some(Rename { id: id.clone(), text: text.clone() })
     d.scene.invalidate()
     d.wait(1)
-    d.scene.input_with(mut d.m, .Focus { id: d.m.list.box.child("rename").child("field") }, show_list, take)
+    d.scene.input_with(mut d.m, .Focus { id: kit.field_id(d.m.list.box.child("rename")) }, show_list, take)
     d.wait(2)
 }
 fn Desk.key(mut d: Desk, key: ui.KeyIn) { d.send(.Key { key }) }
