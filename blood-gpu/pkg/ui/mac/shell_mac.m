@@ -2573,13 +2573,11 @@ static void sync_close_menu_for_key_window(NSWindow *ignoring) {
 #include "keys_mac.inc"
 #include "quit_mac.inc"
 
-// A window opened for captures never is the active one, but has to look like it.
-@interface UiCaptureWindow : NSWindow @end
-@implementation UiCaptureWindow
-- (BOOL)hasKeyAppearance { return YES; }
-- (BOOL)hasMainAppearance { return YES; }
-- (BOOL)_hasActiveAppearance { return YES; }
-@end
+// A window opened for captures never is the active one, but has to look like it. The class that does so asks for
+// private methods, so it comes with the capture tools (replay/capture.m) and not with an app that people install.
+static Class window_class(void) {
+    return (getenv("MISO_BACKGROUND") ? NSClassFromString(@"UiCaptureWindow") : nil) ?: NSWindow.class;
+}
 
 static void ensure_app_initialized(NSString *title) {
     if (g_app_inited) return;
@@ -2762,7 +2760,7 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti
                                      NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable |
                                      NSWindowStyleMaskFullSizeContentView;
             if (auxiliary) mask &= ~NSWindowStyleMaskMiniaturizable;
-            win = [[getenv("MISO_BACKGROUND") ? UiCaptureWindow.class : NSWindow.class alloc] initWithContentRect:rect styleMask:mask backing:NSBackingStoreBuffered defer:NO];
+            win = [[window_class() alloc] initWithContentRect:rect styleMask:mask backing:NSBackingStoreBuffered defer:NO];
             win.collectionBehavior |= NSWindowCollectionBehaviorFullScreenPrimary;
             if (auxiliary) win.tabbingMode = NSWindowTabbingModeDisallowed;
             win.titlebarAppearsTransparent = YES;

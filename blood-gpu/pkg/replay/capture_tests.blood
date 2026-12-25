@@ -1,0 +1,15 @@
+/// What only captures may contain.
+namespace replay.capture_tests
+
+test "the toolkit itself overrides none of AppKit's private methods for captures" {
+    provide { std.sys.FsSys, std.sys.SystemFs } {
+        for name in ["hasKeyAppearance", "hasMainAppearance", "_hasActiveAppearance"] {
+            assert std.sys.Fs.read_text("pkg/replay/capture.m")?.contains(name)
+            for entry in std.sys.Fs.list("pkg/ui/mac")? {
+                let file = entry.name
+                if !(file.ends_with(".m") || file.ends_with(".inc")) { continue }
+                assert !std.sys.Fs.read_text("pkg/ui/mac/$file")?.contains(name)
+            }
+        }
+    }
+}
