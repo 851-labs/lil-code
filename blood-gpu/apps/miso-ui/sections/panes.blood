@@ -11,7 +11,10 @@ pub struct State {
     grips: (kit.panes.Divider, kit.panes.Divider)
 }
 pub fn start() -> State {
-    State { slide: kit.panes.Slide.at_rest(kit.panes.Widths { left: LEFT, right: RIGHT }), shows: (true, true), grips: (kit.panes.Divider {}, kit.panes.Divider {}) }
+    State {
+        slide: kit.panes.Slide.at_rest(kit.panes.Widths { left: LEFT, right: RIGHT }), shows: (true, true)
+        grips: (kit.panes.Divider {}, kit.panes.Divider {})
+    }
 }
 
 const LEFT: f32 = 160.0
@@ -25,24 +28,49 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     miso_ui.shelf(mut v, "Panes", 24.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 24.0, gap: 10.0 }
         for (name, side, on) in [("Sidebar", true, s.shows.0), ("Inspector", false, s.shows.1)] {
-            f.slot(mut v, 92.0) { mut v => kit.checkbox(mut v, "shows", name, if on { .On } else { .Off }, kit.Use {}, p, .Toggle(side)) }
+            f.slot(mut v, 92.0) { mut v =>
+                kit.checkbox(mut v, "shows", name, if on { .On } else { .Off }, kit.Use {}, p, .Toggle(side))
+            }
         }
     }
     miso_ui.shelf(mut v, "Split view", 24.0, w, p) { mut v =>
         let wide = std.f32.min(room, 720.0)
         let now = s.slide.widths(mut v, p)
-        let line = v.style(ui.Style { bg: .Some(p.content), border: .Some(p.separator), border_w: 1.0, radius: kit.RADIUS_PANEL, squircle: true, clip_children: true })
+        let line = v.style(ui.Style {
+            bg: .Some(p.content), border: .Some(p.separator), border_w: 1.0, radius: kit.RADIUS_PANEL, squircle: true
+            clip_children: true
+        })
         v.stack("window", ui.Box { w: .Fixed(wide), h: .Fixed(H), style: line }) { mut v =>
             v.row("panes", ui.Box { h: .Fill }) { mut v =>
                 side(mut v, "left", now.left, s.left, p)
-                v.col("middle", ui.Box { w: .Fixed(std.f32.max(1.0, wide - now.left - now.right)), h: .Fill, align: .Center, justify: .Center }) { mut v => points(mut v, wide - now.left - now.right, p) }
+                v.col(
+                    "middle",
+                    ui.Box {
+                        w: .Fixed(std.f32.max(1.0, wide - now.left - now.right)), h: .Fill, align: .Center
+                        justify: .Center
+                    }
+                ) { mut v =>
+                    points(mut v, wide - now.left - now.right, p)
+                }
                 side(mut v, "right", now.right, s.right, p)
             }
             if now.left > 0.0 {
-                kit.place(mut v, "left grip", ui.Rect.new(now.left - kit.panes.GRIP / 2.0, 0.0, kit.panes.GRIP, H)) { mut v => kit.panes.divider(mut v, "grip", s.grips.0, .Leading, now.left, LEAST, MOST, p, |m| -> Msg { .Left(m) }) }
+                kit.place(
+                    mut v, "left grip", ui.Rect.new(now.left - kit.panes.GRIP / 2.0, 0.0, kit.panes.GRIP, H)
+                ) { mut v =>
+                    kit.panes.divider(
+                        mut v, "grip", s.grips.0, .Leading, now.left, LEAST, MOST, p, |m| -> Msg { .Left(m) }
+                    )
+                }
             }
             if now.right > 0.0 {
-                kit.place(mut v, "right grip", ui.Rect.new(wide - now.right - kit.panes.GRIP / 2.0, 0.0, kit.panes.GRIP, H)) { mut v => kit.panes.divider(mut v, "grip", s.grips.1, .Trailing, now.right, LEAST, MOST, p, |m| -> Msg { .Right(m) }) }
+                kit.place(
+                    mut v, "right grip", ui.Rect.new(wide - now.right - kit.panes.GRIP / 2.0, 0.0, kit.panes.GRIP, H)
+                ) { mut v =>
+                    kit.panes.divider(
+                        mut v, "grip", s.grips.1, .Trailing, now.right, LEAST, MOST, p, |m| -> Msg { .Right(m) }
+                    )
+                }
             }
         }
     }
@@ -50,17 +78,54 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
 
 /// A closing pane keeps its width and slides out.
 priv fn side(mut v: ui.View<Msg>, key: str, now: f32, whole: f32, p: kit.Palette) {
-    v.row(key, ui.Box { w: .Fixed(now), h: .Fill, justify: if key == "left" { .End } else { .Start }, style: v.style(ui.Style { bg: .Some(p.fill_weak), clip_children: true }) }) { mut v =>
-        v.col("whole", ui.Box { w: .Fixed(std.f32.max(now, whole)), h: .Fill, align: .Center, justify: .Center }) { mut v => points(mut v, now, p) }
+    v.row(
+        key,
+        ui.Box {
+            w: .Fixed(now), h: .Fill, justify: if key == "left" { .End } else { .Start }
+            style: v.style(ui.Style { bg: .Some(p.fill_weak), clip_children: true })
+        }
+    ) { mut v =>
+        v.col(
+            "whole", ui.Box { w: .Fixed(std.f32.max(now, whole)), h: .Fill, align: .Center, justify: .Center }
+        ) { mut v =>
+            points(mut v, now, p)
+        }
     }
 }
-priv fn points(mut v: ui.View<Msg>, w: f32, p: kit.Palette) { miso_ui.say(mut v, "width", "${std.f32.max(0.0, w).round().to_u64()} pt", 0.0, kit.Text.Callout.font(), p.secondary) }
+priv fn points(mut v: ui.View<Msg>, w: f32, p: kit.Palette) {
+    miso_ui.say(mut v, "width", "${std.f32.max(0.0, w).round().to_u64()} pt", 0.0, kit.Text.Callout.font(), p.secondary)
+}
 
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match msg {
-        .Left(m) => match s.grips.0.on(m) { .Some(.To(w)) => { s.left = w; s.slide.put(s.widths()) }, .Some(.Reset) => { s.left = LEFT; s.slide.go(s.widths(), cmds.now()) }, .None => {} }
-        .Right(m) => match s.grips.1.on(m) { .Some(.To(w)) => { s.right = w; s.slide.put(s.widths()) }, .Some(.Reset) => { s.right = RIGHT; s.slide.go(s.widths(), cmds.now()) }, .None => {} }
-        .Toggle(left) => { s.shows = if left { (!s.shows.0, s.shows.1) } else { (s.shows.0, !s.shows.1) }; s.slide.go(s.widths(), cmds.now()) }
+        .Left(m) => match s.grips.0.on(m) {
+            .Some(.To(w)) => {
+                s.left = w
+                s.slide.put(s.widths())
+            }
+            .Some(.Reset) => {
+                s.left = LEFT
+                s.slide.go(s.widths(), cmds.now())
+            }
+            .None => {}
+        }
+        .Right(m) => match s.grips.1.on(m) {
+            .Some(.To(w)) => {
+                s.right = w
+                s.slide.put(s.widths())
+            }
+            .Some(.Reset) => {
+                s.right = RIGHT
+                s.slide.go(s.widths(), cmds.now())
+            }
+            .None => {}
+        }
+        .Toggle(left) => {
+            s.shows = if left { (!s.shows.0, s.shows.1) } else { (s.shows.0, !s.shows.1) }
+            s.slide.go(s.widths(), cmds.now())
+        }
     }
 }
-priv fn State.widths(s: State) -> kit.panes.Widths { kit.panes.Widths { left: if s.shows.0 { s.left } else { 0.0 }, right: if s.shows.1 { s.right } else { 0.0 } } }
+priv fn State.widths(s: State) -> kit.panes.Widths {
+    kit.panes.Widths { left: if s.shows.0 { s.left } else { 0.0 }, right: if s.shows.1 { s.right } else { 0.0 } }
+}

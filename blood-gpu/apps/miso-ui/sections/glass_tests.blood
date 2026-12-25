@@ -7,7 +7,10 @@ const FULL: f32 = 800.0
 struct Rig { w: ui.Scene<Msg>, sh: ui.Window, s: State = State {}, ms: u64 = 0 }
 
 priv fn show(s: State, mut v: ui.View<Msg>) { draw(s, v.vw, kit.palette_of(v.look()), mut v) }
-priv fn take(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> { on(mut s, move msg, mut cmds); move cmds }
+priv fn take(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    on(mut s, move msg, mut cmds)
+    move cmds
+}
 
 priv fn rig(wide: f32 = FULL) -> Rig {
     let r = Rig { w: ui.Scene.open<Msg>(1024, wide, 780.0), sh: ui.Window.headless(.Dark) }
@@ -30,13 +33,19 @@ priv fn Rig.place(r: Rig) -> ui.Rect { match r.glass(.Glass) { .Some(g) => g.rec
 
 test "the panel turns from composer to chip through the sizes between" {
     let r = rig()
-    let .Some(a) = r.glass(.Glass) else { assert false; return }
+    let .Some(a) = r.glass(.Glass) else {
+        assert false
+        return
+    }
     assert a.rect.w == 520.0 && a.rect.h == 104.0 && a.radii.tl == 24.0
     r.say(.Turn(.Chip))
     r.run(110)
     assert r.place().w < 520.0 && r.place().w > 188.0
     r.run(3000)
-    let .Some(c) = r.glass(.Glass) else { assert false; return }
+    let .Some(c) = r.glass(.Glass) else {
+        assert false
+        return
+    }
     assert c.rect.w == 188.0 && c.rect.h == 44.0 && c.radii.tl == 22.0
 }
 
@@ -94,8 +103,14 @@ test "regular glass crossfades to clear glass in one place" {
     assert r.glass(.GlassClear) is .None
     r.say(.Make(.Clear))
     r.run(90)
-    let .Some(a) = r.glass(.Glass) else { assert false; return }
-    let .Some(b) = r.glass(.GlassClear) else { assert false; return }
+    let .Some(a) = r.glass(.Glass) else {
+        assert false
+        return
+    }
+    let .Some(b) = r.glass(.GlassClear) else {
+        assert false
+        return
+    }
     assert a.rect == b.rect && a.alpha < 1.0 && b.alpha < 1.0 && (a.alpha + b.alpha - 1.0).abs() < 0.01
     r.run(3000)
     assert r.glass(.Glass) is .None && r.glass(.GlassClear) is .Some(_)

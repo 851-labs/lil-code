@@ -18,7 +18,12 @@ priv fn spread(name: str, values: Vec<f64>) -> str {
     let sum = 0.0
     for x in values { sum += x }
     let mean = if values.is_empty() { 0.0 } else { sum / values.len().to_f64() }
-    "\"$name\": {\"mean\": ${num(mean)}, \"p50\": ${num(kit.percentile(values, 500))}, \"p95\": ${num(kit.percentile(values, 950))}, \"p99\": ${num(kit.percentile(values, 990))}, \"max\": ${num(kit.percentile(values, 1000))}}"
+    let line = "\"$name\": {\"mean\": ${num(mean)}"
+    for (key, per_mille) in [("p50", 500u64), ("p95", 950), ("p99", 990), ("max", 1000)] {
+        line.push(", \"$key\": ${num(kit.percentile(values, per_mille))}")
+    }
+    line.push("}")
+    line
 }
 
 /// Everything in milliseconds. A gap counts as over a limit when it is over by more than 1 ms, so that
@@ -35,8 +40,13 @@ pub fn json(page: str, log: kit.FrameLog, refresh_hz: u64, ran_ns: u64, cut_shor
     let draws: Vec<f64> = []
     let (over8, over16, slow, dropped, shown): (u64, u64, u64, u64, u64) = (0, 0, 0, 0, 0)
     for s in log.samples {
-        input.push(s.input); draw.push(s.draw); layout.push(s.layout); present.push(s.present)
-        cpu.push(s.cpu()); gpu.push(s.gpu); draws.push(s.draws.to_f64())
+        input.push(s.input)
+        draw.push(s.draw)
+        layout.push(s.layout)
+        present.push(s.present)
+        cpu.push(s.cpu())
+        gpu.push(s.gpu)
+        draws.push(s.draws.to_f64())
         if s.gap > 0.0 { gaps.push(s.gap) }
         if s.gap > 9.333 { over8 += 1 }
         if s.gap > 17.667 { over16 += 1 }
@@ -44,7 +54,13 @@ pub fn json(page: str, log: kit.FrameLog, refresh_hz: u64, ran_ns: u64, cut_shor
         dropped += s.dropped
         if s.shown { shown += 1 }
     }
-    let phases = std.text.join([spread("input", input), spread("draw", draw), spread("layout", layout), spread("present", present), spread("total", cpu)], ",\n    ")
+    let phases = std.text.join(
+        [
+            spread("input", input), spread("draw", draw), spread("layout", layout), spread("present", present)
+            spread("total", cpu)
+        ],
+        ",\n    "
+    )
     """
     {
       "page": "$page",

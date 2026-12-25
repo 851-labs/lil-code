@@ -12,16 +12,35 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let room = miso_ui.shelf_width(w)
     miso_ui.shelf(mut v, "Directions", 24.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: H, gap: 16.0 }
-        well(mut v, mut f, "down", kit.scroll.Spec { pad: ui.Insets { left: 14.0, top: 10.0, right: 14.0, bottom: 10.0 }, gap: 8.0 }, p) { mut v => lines(mut v, 24, p) }
-        well(mut v, mut f, "across", kit.scroll.Spec { axes: .Across, fade_right: 24.0 }, p) { mut v => tiles(mut v, 12, 1, p) }
+        well(
+            mut v, mut f, "down",
+            kit.scroll.Spec { pad: ui.Insets { left: 14.0, top: 10.0, right: 14.0, bottom: 10.0 }, gap: 8.0 }, p
+        ) { mut v =>
+            lines(mut v, 24, p)
+        }
+        well(mut v, mut f, "across", kit.scroll.Spec { axes: .Across, fade_right: 24.0 }, p) { mut v =>
+            tiles(mut v, 12, 1, p)
+        }
         well(mut v, mut f, "both", kit.scroll.Spec { axes: .Both }, p) { mut v => tiles(mut v, 9, 6, p) }
     }
     miso_ui.shelf(mut v, "Under bars", 24.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: H, gap: 16.0 }
         let bars = kit.scroll.content(v.scope_id().child("slot 0").child("line").child("bars").child("area"))
-        well(mut v, mut f, "bars", kit.scroll.Spec { over_top: 36.0, over_bottom: 36.0, edge: .Opaque, pad: ui.Insets { left: 14.0, top: 10.0, right: 14.0, bottom: 10.0 }, gap: 8.0 }, p) { mut v => lines(mut v, 24, p) }
+        well(
+            mut v, mut f, "bars",
+            kit.scroll.Spec {
+                over_top: 36.0, over_bottom: 36.0, edge: .Opaque
+                pad: ui.Insets { left: 14.0, top: 10.0, right: 14.0, bottom: 10.0 }, gap: 8.0
+            },
+            p
+        ) { mut v =>
+            lines(mut v, 24, p)
+        }
         f.slot(mut v, 300.0) { mut v => v.col("ends", ui.Box { gap: 10.0 }) { mut v =>
-            miso_ui.say(mut v, "words", "Content blurs under a bar and starts clear of it.", 0.0, kit.Text.Body.font(), p.secondary)
+            miso_ui.say(
+                mut v, "words", "Content blurs under a bar and starts clear of it.", 0.0, kit.Text.Body.font(),
+                p.secondary
+            )
             v.row("buttons", ui.Box { gap: 8.0 }) { mut v =>
                 kit.button(mut v, "start", "To the Start", kit.Button {}, p, .Go(bars, true))
                 kit.button(mut v, "end", "To the End", kit.Button {}, p, .Go(bars, false))
@@ -31,22 +50,55 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
 }
 
 @inline
-priv fn well(mut v: ui.View<Msg>, mut f: miso_ui.Flow, name: str, spec: kit.scroll.Spec, p: kit.Palette, body: |mut ui.View<Msg>| -> ()) {
+priv fn well(
+    mut v: ui.View<Msg>, mut f: miso_ui.Flow, name: str, spec: kit.scroll.Spec, p: kit.Palette,
+    body: |mut ui.View<Msg>| -> ()
+) {
     f.slot(mut v, W) { mut v =>
-        v.stack(name, ui.Box { w: .Fixed(W), h: .Fixed(H), style: v.style(ui.Style { bg: .Some(p.content), radius: kit.RADIUS_PANEL, squircle: true, border: .Some(p.separator), border_w: 1.0, clip_children: true }) }) { mut v =>
+        v.stack(
+            name,
+            ui.Box {
+                w: .Fixed(W), h: .Fixed(H)
+                style: v.style(ui.Style {
+                    bg: .Some(p.content), radius: kit.RADIUS_PANEL, squircle: true, border: .Some(p.separator)
+                    border_w: 1.0, clip_children: true
+                })
+            }
+        ) { mut v =>
             kit.scroll.area(mut v, "area", p, ui.Box { w: .Fixed(W), h: .Fixed(H) }, spec) { mut v => body(mut v) }
         }
     }
 }
-priv fn lines(mut v: ui.View<Msg>, n: u64, p: kit.Palette) { for i in 1..n + 1 { miso_ui.say(mut v, "line $i", "Line $i", 0.0, kit.Text.Body.font(), p.label) } }
+priv fn lines(mut v: ui.View<Msg>, n: u64, p: kit.Palette) {
+    for i in 1..n + 1 { miso_ui.say(mut v, "line $i", "Line $i", 0.0, kit.Text.Body.font(), p.label) }
+}
 priv fn tiles(mut v: ui.View<Msg>, across: u64, down: u64, p: kit.Palette) {
     let side: f32 = 64.0
     let inks: [ui.Color; 6] = [p.blue, p.purple, p.pink, p.orange, p.green, p.cyan]
-    v.col("tiles", ui.Box { w: .Fixed(across.to_f32() * (side + 8.0) + 24.0), gap: 8.0, pad: ui.Insets { left: 16.0, top: 16.0, right: 0.0, bottom: 16.0 } }) { mut v =>
+    v.col(
+        "tiles",
+        ui.Box {
+            w: .Fixed(across.to_f32() * (side + 8.0) + 24.0), gap: 8.0
+            pad: ui.Insets { left: 16.0, top: 16.0, right: 0.0, bottom: 16.0 }
+        }
+    ) { mut v =>
         for y in 0..down { v.row("row $y", ui.Box { gap: 8.0 }) { mut v =>
-            for x in 0..across { v.rect("tile $x", ui.Box { w: .Fixed(side), h: .Fixed(if down == 1 { H - 32.0 } else { side }), style: v.style(ui.Style { bg: .Some(inks[(x + y) % 6].with_alpha(0.75)), radius: 10.0, squircle: true }) }) }
+            for x in 0..across {
+                v.rect(
+                    "tile $x",
+                    ui.Box {
+                        w: .Fixed(side), h: .Fixed(if down == 1 { H - 32.0 } else { side })
+                        style: v.style(ui.Style {
+                            bg: .Some(inks[(x + y) % 6].with_alpha(0.75)), radius: 10.0, squircle: true
+                        })
+                    }
+                )
+            }
         } }
     }
 }
 
-pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) { let .Go(view, start) = msg; cmds.scroll(view, if start { .Start } else { .End }, true) }
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    let .Go(view, start) = msg
+    cmds.scroll(view, if start { .Start } else { .End }, true)
+}

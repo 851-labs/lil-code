@@ -77,7 +77,9 @@ pub fn Tools.start(mut k: Tools) -> str {
     let n = k.steps.len()
     if n == 0 { return "the script has no steps" }
     if k.bench.len > 0 {
-        if k.steps[n - 1].at_ms > LONGEST_BENCH_MS { return "a bench may take ${LONGEST_BENCH_MS / 1000} seconds at most" }
+        if k.steps[n - 1].at_ms > LONGEST_BENCH_MS {
+            return "a bench may take ${LONGEST_BENCH_MS / 1000} seconds at most"
+        }
     } else if k.steps[n - 1].act != replay.script.Act.Quit {
         k.steps.push(replay.script.Step { at_ms: k.steps[n - 1].at_ms + 500, act: .Quit })
     }
@@ -88,7 +90,10 @@ pub fn Tools.start(mut k: Tools) -> str {
 /// Takes one picture when the window rests, for a program that changes what it shows between them.
 /// `photographed` says when the next one can be asked for.
 pub fn Tools.photograph(mut k: Tools, name: str) needs { ui.ProbeHost } {
-    k.steps = [replay.script.Step { at_ms: 0, act: .Settle }, replay.script.Step { at_ms: 0, act: .Shot { name: name.clone() } }]
+    k.steps = [
+        replay.script.Step { at_ms: 0, act: .Settle }
+        replay.script.Step { at_ms: 0, act: .Shot { name: name.clone() } }
+    ]
     k.next = 0
     k.settling = 0
     k.last_busy = 0
@@ -124,7 +129,8 @@ priv fn rested(mut k: Tools, now: u64) -> bool {
 }
 
 /// Saves the window as the screen shows it, native panes included. The app's clock stands still.
-priv fn shoot(mut k: Tools, host: u64, name: str) needs { ui.WindowHost, ui.ProbeHost, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+priv fn shoot(mut k: Tools, host: u64, name: str)
+    needs { ui.WindowHost, ui.ProbeHost, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let from = ui.ProbeHost.clock()
     // The frame that was just presented needs a moment to reach the screen.
     std.sys.Clock.sleep(std.time.millis(34))
@@ -143,10 +149,13 @@ priv fn shoot(mut k: Tools, host: u64, name: str) needs { ui.WindowHost, ui.Prob
     k.log.interrupt(ui.ProbeHost.count())
 }
 
-priv fn post(host: u64, kind: u32, mods: u32, a: i32, b: i32) needs { ui.WindowHost } { let _ = ui.WindowHost.post_event(host, kind.to_u64(), mods.to_u64(), a.to_i64(), b.to_i64()) }
+priv fn post(host: u64, kind: u32, mods: u32, a: i32, b: i32) needs { ui.WindowHost } {
+    let _ = ui.WindowHost.post_event(host, kind.to_u64(), mods.to_u64(), a.to_i64(), b.to_i64())
+}
 
 /// Sends every event that is due. Gives how many milliseconds the next one is away.
-priv fn play<Msg>(mut k: Tools, mut sh: ui.Window, w: ui.Scene<Msg>) -> u64 needs { ui.WindowHost, ui.ProbeHost, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+priv fn play<Msg>(mut k: Tools, mut sh: ui.Window, w: ui.Scene<Msg>) -> u64
+    needs { ui.WindowHost, ui.ProbeHost, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let posted = false
     while k.next < k.steps.len() {
         let now = ui.ProbeHost.clock()
@@ -155,15 +164,28 @@ priv fn play<Msg>(mut k: Tools, mut sh: ui.Window, w: ui.Scene<Msg>) -> u64 need
         let side = k.steps[k.next].side
         // A window that an earlier step opened comes with the next turn.
         if side && posted { return 0 }
-        if side && k.other is .None { say("replay: there is no window beside the main one"); k.next += 1; continue }
+        if side && k.other is .None {
+            say("replay: there is no window beside the main one")
+            k.next += 1
+            continue
+        }
         let host = if side && k.other is .Some(o) { o.host } else { sh.host_handle() }
         match k.steps[k.next].act {
-            .Event { kind, mods, a, b } => { post(host, kind, mods, a, b); posted = true }
+            .Event { kind, mods, a, b } => {
+                post(host, kind, mods, a, b)
+                posted = true
+            }
             .Touch { label, down } => {
                 if down {
                     // What earlier events change must be on screen before a name is looked up.
                     if posted { return 0 }
-                    let place = if !side { w.place_named(label) } else if k.other is .Some(o) { o.at } else { Option<ui.Rect>.None }
+                    let place = if !side {
+                        w.place_named(label)
+                    } else if k.other is .Some(o) {
+                        o.at
+                    } else {
+                        Option<ui.Rect>.None
+                    }
                     k.finger = match place { .Some(r) => .Some((r.x + r.w / 2.0, r.y + r.h / 2.0)), .None => .None }
                     if k.finger is .None { say("replay: nothing is called \"$label\"") }
                 }
@@ -174,7 +196,10 @@ priv fn play<Msg>(mut k: Tools, mut sh: ui.Window, w: ui.Scene<Msg>) -> u64 need
                     posted = true
                 }
             }
-            .Pick { item } => { let _ = ui.WindowHost.pick_menu_item(host, item.to_u64()); posted = true }
+            .Pick { item } => {
+                let _ = ui.WindowHost.pick_menu_item(host, item.to_u64())
+                posted = true
+            }
             .Settle => {
                 if posted { return 0 }
                 if !rested(mut k, now) { return 20 }
@@ -191,7 +216,10 @@ priv fn play<Msg>(mut k: Tools, mut sh: ui.Window, w: ui.Scene<Msg>) -> u64 need
                 post(host, ui.engine.EV_RESIZE, 0, w.to_i32() * 16, h.to_i32() * 16)
                 posted = true
             }
-            .Quit => { let _ = sh.post_event(ui.engine.EV_QUIT, 0, 0, 0); posted = true }
+            .Quit => {
+                let _ = sh.post_event(ui.engine.EV_QUIT, 0, 0, 0)
+                posted = true
+            }
         }
         k.next += 1
     }
@@ -223,8 +251,12 @@ priv fn measure_idle(mut k: Tools, sh: ui.Window) -> u64 needs { ui.WindowHost, 
     }
     k.idle_turns += 1
     if now - k.idle_from < IDLE { return (IDLE - (now - k.idle_from)) / MS + 1 }
-    let idle = replay.report.Idle { ms: IDLE / MS, frames: ui.ProbeHost.count() - k.idle_seq, turns: k.idle_turns, settled: k.settled }
-    let json = replay.report.json(k.bench, k.log, ui.ProbeHost.refresh_hz(sh.host_handle()), k.ran_ns, k.cut_short, idle)
+    let idle = replay.report.Idle {
+        ms: IDLE / MS, frames: ui.ProbeHost.count() - k.idle_seq, turns: k.idle_turns, settled: k.settled
+    }
+    let json = replay.report.json(
+        k.bench, k.log, ui.ProbeHost.refresh_hz(sh.host_handle()), k.ran_ns, k.cut_short, idle
+    )
     std.sys.Stdio.write_out(json) catch { _ => {} }
     let _ = sh.post_event(ui.engine.EV_QUIT, 0, 0, 0)
     k.bench = ""
@@ -232,7 +264,8 @@ priv fn measure_idle(mut k: Tools, sh: ui.Window) -> u64 needs { ui.WindowHost, 
 }
 
 /// Runs after every turn. Gives whether to time the next one, and how long it may sleep.
-pub fn turn<Msg>(mut k: Tools, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64) needs { ui.WindowHost, ui.ProbeHost, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+pub fn turn<Msg>(mut k: Tools, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64)
+    needs { ui.WindowHost, ui.ProbeHost, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let sleep = SLEEP_MS
     k.pace(mut w)
     if k.hot.len > 0 {
@@ -274,7 +307,13 @@ pub fn turn<Msg>(mut k: Tools, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Tu
             k.settling = 0
             k.cut_short = true
         }
-        let next = if k.next < k.steps.len() { play(mut k, mut sh, w) } else if k.bench.len > 0 { measure_idle(mut k, sh) } else { SLEEP_MS }
+        let next = if k.next < k.steps.len() {
+            play(mut k, mut sh, w)
+        } else if k.bench.len > 0 {
+            measure_idle(mut k, sh)
+        } else {
+            SLEEP_MS
+        }
         if next < wait { wait = next }
     }
     (true, wait)

@@ -103,8 +103,12 @@ pub fn stage(s: State, ground: Ground, size: ui.Size, p: kit.Palette, mut v: ui.
     let look = v.style(ui.Style { radius: 18.0, squircle: true, clip_children: true })
     v.stack("stage", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: look }) { mut v =>
         match ground {
-            .Picture => { picture(size, p, mut v); beads(s, size, clear, p, mut v) }
-            .Probe => v.rect("black", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0, 1.0)) }) })
+            .Picture => {
+                picture(size, p, mut v)
+                beads(s, size, clear, p, mut v)
+            }
+            .Probe =>
+                v.rect("black", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0, 1.0)) }) })
         }
         panel(s, ground, size, clear, p, mut v)
     }
@@ -121,8 +125,12 @@ priv fn picture(size: ui.Size, p: kit.Palette, mut v: ui.View<Msg>) {
                 for col in 0..3u64 {
                     let at = row * 3 + col
                     let colors = ui.Gradient { from: inks[at % 8], to: inks[(at + 3) % 8], vertical: true }
-                    let tile = ui.Style { radius: 14.0, squircle: true, gradient: .Some(colors), pad: ui.Insets.all(14.0) }
-                    v.col_ix(col, ui.Box { h: .Fill, style: v.style(tile) }) { mut v => v.text("title", "Tile ${at + 1}", words) }
+                    let tile = ui.Style {
+                        radius: 14.0, squircle: true, gradient: .Some(colors), pad: ui.Insets.all(14.0)
+                    }
+                    v.col_ix(col, ui.Box { h: .Fill, style: v.style(tile) }) { mut v =>
+                        v.text("title", "Tile ${at + 1}", words)
+                    }
                 }
             }
         }
@@ -139,7 +147,9 @@ priv fn beads(s: State, size: ui.Size, clear: f32, p: kit.Palette, mut v: ui.Vie
     for i in 0..3u64 {
         let at = ui.Rect.new(first + apart * i.to_f32(), 20.0, BEAD.w, BEAD.h)
         kit.place(mut v, "bead $i", at) { mut v =>
-            let look = ui.GlassLook { id: FIRST_BEAD + i.to_u32(), radius: BEAD.h / 2.0, group: GROUP, clear, tint: s.tint.color(p) }
+            let look = ui.GlassLook {
+                id: FIRST_BEAD + i.to_u32(), radius: BEAD.h / 2.0, group: GROUP, clear, tint: s.tint.color(p)
+            }
             v.glass_box("glass", look, ui.Box { w: .Fixed(BEAD.w), h: .Fixed(BEAD.h) }) { mut v =>
                 v.col("knob", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
                     v.system_symbol("icon", symbols[i], 20.0, 15.0, 1, .Color { color: p.label })
@@ -176,9 +186,15 @@ priv fn panel(s: State, ground: Ground, size: ui.Size, clear: f32, p: kit.Palett
             }
         }
         if ground is .Probe { marks(w, h, mut v) }
-        let tint: Option<ui.Color> = if ground is .Probe { .Some(ui.Color.from_rgb(0x00FF00, 1.0)) } else { s.tint.color(p) }
+        let tint: Option<ui.Color> = if ground is .Probe {
+            .Some(ui.Color.from_rgb(0x00FF00, 1.0))
+        } else {
+            s.tint.color(p)
+        }
         let shape = v.style(ui.Style { clip_children: true, radius: r, squircle: true })
-        v.glass_box("glass", ui.GlassLook { id: PANEL, radius: r, clear, tint }, ui.Box { h: .Fill, style: shape }) { mut v =>
+        v.glass_box(
+            "glass", ui.GlassLook { id: PANEL, radius: r, clear, tint }, ui.Box { h: .Fill, style: shape }
+        ) { mut v =>
             if ground is .Picture { bodies(s, p.on_glass(), mut v) }
         }
     }
@@ -206,14 +222,21 @@ priv fn bodies(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
         }
         body(mut v, "composer", s.shape == .Composer) { mut v =>
             v.col("in", ui.Box { h: .Fill, justify: .SpaceBetween, pad: ui.Insets.all(16.0) }) { mut v =>
-                miso_ui.say(mut v, "ask", "Drag the panel. Let go and it springs back.", 0.0, kit.Text.Body.font(), p.secondary)
+                miso_ui.say(
+                    mut v, "ask", "Drag the panel. Let go and it springs back.", 0.0, kit.Text.Body.font(), p.secondary
+                )
                 miso_ui.say(mut v, "bar", "Ask first", 0.0, kit.Text.Callout.font(), p.secondary)
             }
         }
         body(mut v, "palette", s.shape == .Palette) { mut v =>
             v.col("in", ui.Box { h: .Fill, gap: 20.0, pad: ui.Insets.all(18.0) }) { mut v =>
-                for name in ["Search commands", "New thread", "Open project", "Show changes", "Switch account", "Settings"] {
-                    miso_ui.say(mut v, name, name, 0.0, kit.Text.Body.font(), if name == "Search commands" { p.secondary } else { p.label })
+                for name in [
+                    "Search commands", "New thread", "Open project", "Show changes", "Switch account", "Settings"
+                ] {
+                    miso_ui.say(
+                        mut v, name, name, 0.0, kit.Text.Body.font(),
+                        if name == "Search commands" { p.secondary } else { p.label }
+                    )
                 }
             }
         }
@@ -252,9 +275,18 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Dye(tint) => s.tint = tint
         .Make(kind) => s.kind = kind
         .Spread(beads) => s.beads = beads
-        .Grab(x, y) => { s.away = Away { x, y }; s.from = .Some(s.away) }
+        .Grab(x, y) => {
+            s.away = Away { x, y }
+            s.from = .Some(s.away)
+        }
         .Drag(x, y) => if s.from is .Some(at) { s.away = Away { x: at.x + x, y: at.y + y } }
-        .Drop => { s.from = .None; s.away = Away {} }
-        .Step => { s.tour(); cmds.after(EVERY, .Step) }
+        .Drop => {
+            s.from = .None
+            s.away = Away {}
+        }
+        .Step => {
+            s.tour()
+            cmds.after(EVERY, .Step)
+        }
     }
 }

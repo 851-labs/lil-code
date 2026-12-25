@@ -5,27 +5,50 @@ pub enum Msg { Nothing }
 pub struct State {}
 
 const NAMES: [str; 32] = [
-    "square.and.pencil", "magnifyingglass", "sidebar.left", "sidebar.right", "folder", "doc.text", "terminal", "gearshape", "trash", "archivebox", "tray", "paperclip", "photo", "link", "globe", "network"
-    "arrow.up", "arrow.down", "chevron.right", "chevron.down", "plus", "xmark", "checkmark", "ellipsis", "pin", "star", "bolt", "sparkles", "lock", "key", "command", "play.fill"
+    "square.and.pencil", "magnifyingglass", "sidebar.left", "sidebar.right", "folder", "doc.text", "terminal",
+    "gearshape", "trash", "archivebox", "tray", "paperclip", "photo", "link", "globe", "network"
+    "arrow.up", "arrow.down", "chevron.right", "chevron.down", "plus", "xmark", "checkmark", "ellipsis", "pin", "star",
+    "bolt", "sparkles", "lock", "key", "command", "play.fill"
 ]
 
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let room = miso_ui.shelf_width(w)
     miso_ui.shelf(mut v, "SF Symbols", 28.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 28.0, gap: 14.0 }
-        for name in NAMES { f.slot(mut v, 28.0) { mut v => v.system_symbol("symbol", name, 28.0, 15.0, ui.SYMBOL_REGULAR, .Color { color: p.label }) } }
+        for name in NAMES {
+            f.slot(mut v, 28.0) { mut v =>
+                v.system_symbol("symbol", name, 28.0, 15.0, ui.SYMBOL_REGULAR, .Color { color: p.label })
+            }
+        }
     }
     miso_ui.shelf(mut v, "Sizes", 40.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 40.0, gap: 14.0 }
-        for pt in [9.0f32, 11.0, 13.0, 16.0, 20.0, 26.0, 32.0] { f.slot(mut v, pt + 14.0) { mut v => v.system_symbol("symbol", "folder", pt + 14.0, pt, ui.SYMBOL_REGULAR, .Color { color: p.label }) } }
-        for ink in [p.accent, p.green, p.orange, p.red, p.secondary] { f.slot(mut v, 28.0) { mut v => v.system_symbol("symbol", "folder.fill", 28.0, 16.0, ui.SYMBOL_REGULAR, .Color { color: ink }) } }
+        for pt in [9.0f32, 11.0, 13.0, 16.0, 20.0, 26.0, 32.0] {
+            f.slot(mut v, pt + 14.0) { mut v =>
+                v.system_symbol("symbol", "folder", pt + 14.0, pt, ui.SYMBOL_REGULAR, .Color { color: p.label })
+            }
+        }
+        for ink in [p.accent, p.green, p.orange, p.red, p.secondary] {
+            f.slot(mut v, 28.0) { mut v =>
+                v.system_symbol("symbol", "folder.fill", 28.0, 16.0, ui.SYMBOL_REGULAR, .Color { color: ink })
+            }
+        }
     }
     miso_ui.shelf(mut v, "Harnesses", 40.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 56.0, gap: 10.0 }
         for mark in kit.HarnessSymbol.all() {
             f.slot(mut v, 88.0) { mut v => v.col("mark", ui.Box { gap: 6.0, align: .Center }) { mut v =>
-                kit.harness_mark(mut v, "mark", mark.title(), mark, kit.Mark { points: 22.0, room: .Some(ui.Size { w: 32.0, h: 32.0 }) }, p.label)
-                v.text_box("name", mark.title(), .Fixed(88.0), .Fixed(13.0), v.style(ui.Style { color: .Some(p.secondary), font: ui.Font.aligned(10.0, ui.FACE_REGULAR, .Center), clip_children: true }))
+                kit.harness_mark(
+                    mut v, "mark", mark.title(), mark,
+                    kit.Mark { points: 22.0, room: .Some(ui.Size { w: 32.0, h: 32.0 }) }, p.label
+                )
+                v.text_box(
+                    "name", mark.title(), .Fixed(88.0), .Fixed(13.0),
+                    v.style(ui.Style {
+                        color: .Some(p.secondary), font: ui.Font.aligned(10.0, ui.FACE_REGULAR, .Center)
+                        clip_children: true
+                    })
+                )
             } }
         }
     }

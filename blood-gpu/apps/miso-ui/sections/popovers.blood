@@ -3,10 +3,15 @@ namespace miso_ui.popovers
 
 pub enum Msg { Pop(u64, kit.PopMsg), Loud(bool), Level(f32) }
 
-pub struct State { pops: Vec<kit.Pop> = [kit.Pop {}, kit.Pop {}, kit.Pop {}, kit.Pop {}], loud: bool = true, level: f32 = 0.5 }
+pub struct State {
+    pops: Vec<kit.Pop> = [kit.Pop {}, kit.Pop {}, kit.Pop {}, kit.Pop {}], loud: bool = true, level: f32 = 0.5
+}
 
 const NAMES: [str; 4] = ["Below", "Centered", "At the End", "Above"]
-const PLACES: [kit.Placement; 4] = [kit.Placement {}, kit.Placement { along: .Center, gap: 8.0 }, kit.Placement { along: .Trailing }, kit.Placement { side: .Above }]
+const PLACES: [kit.Placement; 4] = [
+    kit.Placement {}, kit.Placement { along: .Center, gap: 8.0 }, kit.Placement { along: .Trailing }
+    kit.Placement { side: .Above }
+]
 const PANES: u32 = miso_ui.NATIVE + 900
 
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
@@ -21,19 +26,31 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             }
         }
     }
-    miso_ui.shelf(mut v, "Closing", 17.0, w, p) { mut v => miso_ui.say(mut v, "help", "Escape, a press elsewhere or the button closes it.", 0.0, kit.Text.Body.font(), p.secondary) }
+    miso_ui.shelf(mut v, "Closing", 17.0, w, p) { mut v =>
+        miso_ui.say(
+            mut v, "help", "Escape, a press elsewhere or the button closes it.", 0.0, kit.Text.Body.font(), p.secondary
+        )
+    }
 }
 
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     for i in 0..4 {
-        kit.popper(mut v, "panel $i", s.pops[i], ui.Size { w: 240.0, h: 96.0 }, kit.Popper { at: PLACES[i], glass: PANES + i.to_u32() }, p, |m: kit.PopMsg| -> Msg { .Pop(i, m) }) { mut v, w, h =>
+        kit.popper(
+            mut v, "panel $i", s.pops[i], ui.Size { w: 240.0, h: 96.0 },
+            kit.Popper { at: PLACES[i], glass: PANES + i.to_u32() }, p, |m: kit.PopMsg| -> Msg { .Pop(i, m) }
+        ) { mut v, w, h =>
             let ink = p.on_glass()
-            v.col("inside", ui.Box { gap: 14.0, pad: ui.Insets { left: 16.0, top: 16.0, right: 16.0, bottom: 16.0 } }) { mut v =>
+            v.col(
+                "inside", ui.Box { gap: 14.0, pad: ui.Insets { left: 16.0, top: 16.0, right: 16.0, bottom: 16.0 } }
+            ) { mut v =>
                 v.row("sound", ui.Box { justify: .SpaceBetween, align: .Center }) { mut v =>
                     miso_ui.say(mut v, "name", "Play sounds", 0.0, kit.Text.Body.font(), ink.label)
                     kit.switch(mut v, "switch", "Play sounds", s.loud, .Small, kit.Use {}, p, |on| -> Msg { .Loud(on) })
                 }
-                kit.slider(mut v, "level", "Level", s.level, kit.Slider { w: 208.0, use: kit.Use { enabled: s.loud } }, p, |x| -> Msg { .Level(x) })
+                kit.slider(
+                    mut v, "level", "Level", s.level, kit.Slider { w: 208.0, use: kit.Use { enabled: s.loud } }, p,
+                    |x| -> Msg { .Level(x) }
+                )
             }
         }
     }

@@ -52,7 +52,10 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         v.col("rows", ui.Box { w: .Fixed(room), gap: 10.0 }) { mut v =>
             v.row("buttons", ui.Box { gap: 8.0 }) { mut v =>
                 kit.button(mut v, "add", "Add", kit.Button {}, p, .Add)
-                kit.button(mut v, "remove", "Remove", kit.Button { use: kit.Use { enabled: !s.threads.is_empty() } }, p, .RemoveOne)
+                kit.button(
+                    mut v, "remove", "Remove", kit.Button { use: kit.Use { enabled: !s.threads.is_empty() } }, p,
+                    .RemoveOne
+                )
                 kit.button(mut v, "shuffle", "Shuffle", kit.Button {}, p, .Shuffle)
             }
             v.row("lists", ui.Box { h: .Fixed(LIST), gap: 16.0 }) { mut v =>
@@ -62,10 +65,14 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         }
     }
     miso_ui.shelf(mut v, "Cards", 24.0, w, p) { mut v =>
-        v.col("cards", ui.Box { w: .Fixed(room), h: .Fixed(SMALL + 8.0 + BIG), gap: 8.0 }) { mut v => cards(s, p, m, mut v) }
+        v.col("cards", ui.Box { w: .Fixed(room), h: .Fixed(SMALL + 8.0 + BIG), gap: 8.0 }) { mut v =>
+            cards(s, p, m, mut v)
+        }
     }
     miso_ui.shelf(mut v, "Results", 24.0, w, p) { mut v =>
-        v.col("results", ui.Box { w: .Fixed(room), h: .Fixed(32.0 + RESULT * RESULTS.len.to_f32()), gap: 8.0 }) { mut v =>
+        v.col(
+            "results", ui.Box { w: .Fixed(room), h: .Fixed(32.0 + RESULT * RESULTS.len.to_f32()), gap: 8.0 }
+        ) { mut v =>
             kit.button(mut v, "again", if s.results { "Clear" } else { "Show" }, kit.Button {}, p, .Reveal)
             if s.results { results(p, m, mut v) }
         }
@@ -73,26 +80,41 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
 }
 
 priv fn threads(s: State, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
-    let ground = v.style(ui.Style { bg: .Some(p.content), radius: kit.RADIUS_PANEL, squircle: true, border: .Some(p.separator), border_w: 1.0, clip_children: true })
-    kit.scroll.area(mut v, "threads", p, ui.Box { h: .Fill, style: ground }, kit.scroll.Spec { pad: ui.Insets.xy(0.0, 6.0) }) { mut v =>
+    let ground = v.style(ui.Style {
+        bg: .Some(p.content), radius: kit.RADIUS_PANEL, squircle: true, border: .Some(p.separator), border_w: 1.0
+        clip_children: true
+    })
+    kit.scroll.area(
+        mut v, "threads", p, ui.Box { h: .Fill, style: ground }, kit.scroll.Spec { pad: ui.Insets.xy(0.0, 6.0) }
+    ) { mut v =>
         v.col("list", ui.Box { gap: 1.0, style: v.style(m.card(ui.Style { pad: ui.Insets.xy(8.0, 2.0) })) }) { mut v =>
             for t in s.threads { thread(t, p, m, mut v) }
         }
         v.col("below", ui.Box { style: v.style(m.glide(ui.Style { pad: ui.Insets.xy(12.0, 8.0) })) }) { mut v =>
-            kit.button(mut v, "all", if s.all_open() { "Collapse All" } else { "Expand All" }, kit.Button {}, p, .ExpandAll)
+            kit.button(
+                mut v, "all", if s.all_open() { "Collapse All" } else { "Expand All" }, kit.Button {}, p, .ExpandAll
+            )
         }
     }
 }
 
 priv fn thread(t: Thread, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
     // Opaque and rounded for the moments it is in the air.
-    let air = m.row(ui.Style { bg: .Some(p.content), lift_bg: .Some(kit.raised(p, p.content)), radius: 8.0, squircle: true })
+    let air = m.row(ui.Style {
+        bg: .Some(p.content), lift_bg: .Some(kit.raised(p, p.content)), radius: 8.0, squircle: true
+    })
     v.col_ix(t.id.to_u64(), ui.Box { style: v.style(air) }) { mut v =>
-        let line = ui.Style { radius: 6.0, squircle: true, pad: ui.Insets.xy(8.0, 0.0), hover_bg: .Some(p.fill), bg: .Some(ui.Color.clear()) }
+        let line = ui.Style {
+            radius: 6.0, squircle: true, pad: ui.Insets.xy(8.0, 0.0), hover_bg: .Some(p.fill)
+            bg: .Some(ui.Color.clear())
+        }
         v.row("line", ui.Box { h: .Fixed(27.0), gap: 7.0, align: .Center, style: v.style(line) }) { mut v =>
             v.on_click(.Expand(t.id))
             v.describe(if t.open { ui.EXPANDED } else { 0u8 }, "")
-            v.system_symbol("open", if t.open { "chevron.down" } else { "chevron.right" }, 10.0, 9.0, 5u8, .Color { color: p.tertiary })
+            v.system_symbol(
+                "open", if t.open { "chevron.down" } else { "chevron.right" }, 10.0, 9.0, 5u8,
+                .Color { color: p.tertiary }
+            )
             words(mut v, "title", t.title(), 16.0, kit.Text.Body.font(), p.label)
         }
         v.describe_name(t.title())
@@ -100,7 +122,9 @@ priv fn thread(t: Thread, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
             let inset = m.row(ui.Style { pad: ui.Insets { left: 25.0, top: 0.0, right: 8.0, bottom: 4.0 } })
             v.col("steps", ui.Box { style: v.style(inset) }) { mut v =>
                 for step in STEPS {
-                    v.row(step, ui.Box { h: .Fixed(22.0), align: .Center }) { mut v => words(mut v, "step", step, 15.0, kit.Text.Callout.font(), p.secondary) }
+                    v.row(step, ui.Box { h: .Fixed(22.0), align: .Center }) { mut v =>
+                        words(mut v, "step", step, 15.0, kit.Text.Callout.font(), p.secondary)
+                    }
                 }
             }
         }
@@ -112,19 +136,38 @@ priv fn opened(s: State, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
     v.col("opened", ui.Box { h: .Fill, gap: 8.0 }) { mut v =>
         words(mut v, "name", "Open threads", 14.0, kit.Text.Subheadline.weight(ui.FACE_SEMIBOLD), p.secondary)
         let ground = p.tone(0.06)
-        v.col("open", ui.Box { style: v.style(m.card(ui.Style { radius: 8.0, squircle: true, bg: .Some(ground), clip_children: true })) }) { mut v =>
+        v.col(
+            "open",
+            ui.Box {
+                style: v.style(m.card(ui.Style { radius: 8.0, squircle: true, bg: .Some(ground), clip_children: true }))
+            }
+        ) { mut v =>
             let none = true
             for t in s.threads {
                 if !t.open { continue }
                 none = false
-                let air = m.row(ui.Style { bg: .Some(ground), lift_bg: .Some(kit.raised(p, ground)), radius: 8.0, squircle: true, pad: ui.Insets.xy(10.0, 0.0) })
-                v.row_ix(t.id.to_u64(), ui.Box { h: .Fixed(30.0), align: .Center, gap: 8.0, style: v.style(air) }) { mut v =>
+                let air = m.row(ui.Style {
+                    bg: .Some(ground), lift_bg: .Some(kit.raised(p, ground)), radius: 8.0, squircle: true
+                    pad: ui.Insets.xy(10.0, 0.0)
+                })
+                v.row_ix(
+                    t.id.to_u64(), ui.Box { h: .Fixed(30.0), align: .Center, gap: 8.0, style: v.style(air) }
+                ) { mut v =>
                     words(mut v, "title", t.title(), 15.0, kit.Text.Callout.font(), p.label)
-                    kit.icon_button(mut v, "remove", "Remove ${t.title()}", "xmark", kit.IconButton { role: .Ghost, side: 20.0, size: 10.0 }, p, .Remove(t.id))
+                    kit.icon_button(
+                        mut v, "remove", "Remove ${t.title()}", "xmark",
+                        kit.IconButton { role: .Ghost, side: 20.0, size: 10.0 }, p, .Remove(t.id)
+                    )
                 }
             }
             if none {
-                v.row("none", ui.Box { h: .Fixed(30.0), align: .Center, style: v.style(m.row(ui.Style { pad: ui.Insets.xy(10.0, 0.0) })) }) { mut v =>
+                v.row(
+                    "none",
+                    ui.Box {
+                        h: .Fixed(30.0), align: .Center
+                        style: v.style(m.row(ui.Style { pad: ui.Insets.xy(10.0, 0.0) }))
+                    }
+                ) { mut v =>
                     words(mut v, "none", "None", 15.0, kit.Text.Callout.font(), p.secondary)
                 }
             }
@@ -136,7 +179,9 @@ priv fn cards(s: State, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
     v.row("grid", ui.Box { h: .Fixed(SMALL), gap: 10.0 }) { mut v =>
         let place = v.style(ui.Style { radius: 9.0, squircle: true, border_w: 1.0, border: .Some(p.separator) })
         for i in 0..CARDS.len {
-            v.stack_ix(i, ui.Box { h: .Fill, style: place }) { mut v => if s.card != .Some(i) { card(i, .Small, p, m, mut v) } }
+            v.stack_ix(i, ui.Box { h: .Fill, style: place }) { mut v =>
+                if s.card != .Some(i) { card(i, .Small, p, m, mut v) }
+            }
         }
     }
     if s.card is .Some(i) { v.stack("open", ui.Box { h: .Fixed(BIG) }) { mut v => card(i, .Big, p, m, mut v) } }
@@ -149,7 +194,8 @@ priv fn cards(s: State, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
 priv fn card(i: u64, size: Size, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
     let look = m.shared(ui.Style {
         radius: if size is .Big { 14.0 } else { 9.0 }, squircle: true, bg: .Some(p.under_page), border_w: 1.0
-        border: .Some(p.separator), clip_children: true, lift: kit.LIFT_SHADOW, lift_bg: .Some(kit.raised(p, p.under_page))
+        border: .Some(p.separator), clip_children: true, lift: kit.LIFT_SHADOW,
+        lift_bg: .Some(kit.raised(p, p.under_page))
     })
     v.stack("card", ui.Box { h: .Fill, style: v.style(look) }) { mut v =>
         v.on_click(if size is .Big { .Card(.None) } else { .Card(.Some(i)) })
@@ -158,7 +204,9 @@ priv fn card(i: u64, size: Size, p: kit.Palette, m: kit.Motion, mut v: ui.View<M
             words(mut v, "name", CARDS[i], 16.0, kit.Text.Body.weight(ui.FACE_SEMIBOLD), p.label)
             if size is .Big {
                 for k in 0..FACTS.len {
-                    v.row_ix(k, ui.Box { h: .Fixed(20.0), align: .Center, style: v.style(m.reveal(k + 4, ui.Style {})) }) { mut v =>
+                    v.row_ix(
+                        k, ui.Box { h: .Fixed(20.0), align: .Center, style: v.style(m.reveal(k + 4, ui.Style {})) }
+                    ) { mut v =>
                         words(mut v, "fact", FACTS[(k + i) % FACTS.len], 16.0, kit.Text.Body.font(), p.secondary)
                     }
                 }
@@ -173,7 +221,9 @@ priv fn card(i: u64, size: Size, p: kit.Palette, m: kit.Motion, mut v: ui.View<M
 priv fn results(p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
     v.col("lines", ui.Box {}) { mut v =>
         for i in 0..RESULTS.len {
-            v.row_ix(i, ui.Box { h: .Fixed(RESULT), gap: 8.0, align: .Center, style: v.style(m.reveal(i, ui.Style {})) }) { mut v =>
+            v.row_ix(
+                i, ui.Box { h: .Fixed(RESULT), gap: 8.0, align: .Center, style: v.style(m.reveal(i, ui.Style {})) }
+            ) { mut v =>
                 let ink = if i + 1 == RESULTS.len { p.accent } else { p.tertiary }
                 v.system_symbol("done", "checkmark.circle.fill", 14.0, 13.0, 4u8, .Color { color: ink })
                 words(mut v, "text", RESULTS[i], 16.0, kit.Text.Body.font(), p.label)
@@ -201,11 +251,21 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             let last = s.threads.len() - 1
             for i in s.roll(last + 1)..last { s.threads.swap(i, last) }
         }
-        .RemoveOne => if !s.threads.is_empty() { let at = s.roll(s.threads.len()); let id = s.threads[at].id; s.threads.retain { t => t.id != id } }
+        .RemoveOne => if !s.threads.is_empty() {
+            let at = s.roll(s.threads.len())
+            let id = s.threads[at].id
+            s.threads.retain { t => t.id != id }
+        }
         .Remove(id) => s.threads.retain { t => t.id != id }
-        .Shuffle => for i in 1..s.threads.len() { let j = s.roll(i + 1); s.threads.swap(i, j) }
+        .Shuffle => for i in 1..s.threads.len() {
+            let j = s.roll(i + 1)
+            s.threads.swap(i, j)
+        }
         .Expand(id) => for t in mut s.threads { if t.id == id { t.open = !t.open } }
-        .ExpandAll => { let open = !s.all_open(); for t in mut s.threads { t.open = open } }
+        .ExpandAll => {
+            let open = !s.all_open()
+            for t in mut s.threads { t.open = open }
+        }
         .Card(which) => s.card = which
         .Reveal => s.results = !s.results
     }

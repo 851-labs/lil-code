@@ -4,7 +4,10 @@ namespace miso_ui
 const SEARCH_TOP: f32 = 9.0
 const LIST_TOP: f32 = kit.TOOLBAR_HEIGHT + SEARCH_TOP + 28.0 + 8.0
 
-fn search_id() -> ui.Id { ui.key("window").child("miso").child("side").child("slide").child("content").child("over").child("search").child("at").child("find").child("field") }
+fn search_id() -> ui.Id {
+    let content = ui.key("window").child("miso").child("side").child("slide").child("content")
+    content.child("over").child("search").child("at").child("find").child("field")
+}
 
 /// The sections that have every word of `query`, by number.
 fn matching(query: str) -> Vec<u64> {
@@ -28,7 +31,9 @@ fn rows(query: str) -> Vec<kit.navigation.Item> {
     for i in matching(query) {
         if all[i].group != group {
             group = all[i].group.clone()
-            out.push(kit.navigation.Item { height: if out.is_empty() { 26.0 } else { 36.0 }, ..kit.navigation.Item.heading("group $group", group) })
+            out.push(kit.navigation.Item {
+                height: if out.is_empty() { 26.0 } else { 36.0 }, ..kit.navigation.Item.heading("group $group", group)
+            })
         }
         out.push(kit.navigation.Item.new(all[i].id, all[i].title, all[i].symbol))
     }
@@ -38,15 +43,27 @@ fn rows(query: str) -> Vec<kit.navigation.Item> {
 fn sidebar(s: State, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     // Rows end under the search field: on a sidebar's material nothing can blur them away.
     let room = std.f32.max(1.0, h - LIST_TOP)
-    kit.place_styled(mut v, "sections", ui.Rect.new(0.0, LIST_TOP, w, room), ui.Style { clip_children: true }) { mut v =>
-        v.scope("list", |move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut v => s.list.draw(p, mut v, w, room) }
+    kit.place_styled(
+        mut v, "sections", ui.Rect.new(0.0, LIST_TOP, w, room), ui.Style { clip_children: true }
+    ) { mut v =>
+        v.scope("list", |move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut v =>
+            s.list.draw(p, mut v, w, room)
+        }
     }
     v.stack("over", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
         kit.place(mut v, "search", ui.Rect.new(10.0, kit.TOOLBAR_HEIGHT + SEARCH_TOP, w - 20.0, 28.0)) { mut v =>
-            kit.search(mut v, "find", s.query, kit.Search { w: w - 20.0, name: "Search sections", escape: false }, p, |move q| -> Msg { .Filter(move q) })
+            kit.search(
+                mut v, "find", s.query, kit.Search { w: w - 20.0, name: "Search sections", escape: false }, p,
+                |move q| -> Msg { .Filter(move q) }
+            )
         }
         if s.list.items().is_empty() {
-            kit.place(mut v, "none", ui.Rect.new(10.0, LIST_TOP + 24.0, w - 20.0, 17.0)) { mut v => say(mut v, "words", "No matching sections", w - 20.0, ui.Font.aligned(kit.BODY, ui.FACE_REGULAR, .Center), p.secondary) }
+            kit.place(mut v, "none", ui.Rect.new(10.0, LIST_TOP + 24.0, w - 20.0, 17.0)) { mut v =>
+                say(
+                    mut v, "words", "No matching sections", w - 20.0,
+                    ui.Font.aligned(kit.BODY, ui.FACE_REGULAR, .Center), p.secondary
+                )
+            }
         }
     }
     if v.is_focused(search_id()) {

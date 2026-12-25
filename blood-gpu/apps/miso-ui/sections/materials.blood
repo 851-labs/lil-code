@@ -17,10 +17,22 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             v.stack("scene", ui.Box { w: .Fixed(room), h: .Fixed(150.0) }) { mut v =>
                 picture(mut v, room, 150.0, p)
                 kit.place(mut v, "place", ui.Rect.new(s.at * (room - 200.0), 35.0, 200.0, 80.0)) { mut v =>
-                    v.glass_panel("panel", PANES, ui.Box { w: .Fixed(200.0), h: .Fixed(80.0), align: .Center, justify: .Center }, 24.0) { mut v => v.col("on", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => miso_ui.say(mut v, "name", "Liquid Glass", 0.0, kit.Text.Headline.font(), p.on_glass().label) } }
+                    v.glass_panel(
+                        "panel", PANES, ui.Box { w: .Fixed(200.0), h: .Fixed(80.0), align: .Center, justify: .Center },
+                        24.0
+                    ) { mut v =>
+                        v.col("on", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                            miso_ui.say(
+                                mut v, "name", "Liquid Glass", 0.0, kit.Text.Headline.font(), p.on_glass().label
+                            )
+                        }
+                    }
                 }
             }
-            kit.slider(mut v, "at", "Place of the glass", s.at, kit.Slider { w: std.f32.min(room, 260.0) }, p, |x| -> Msg { .Move(x) })
+            kit.slider(
+                mut v, "at", "Place of the glass", s.at, kit.Slider { w: std.f32.min(room, 260.0) }, p,
+                |x| -> Msg { .Move(x) }
+            )
         }
     }
     for (row, list) in [("Behind window", BEHIND), ("Within window", WITHIN)] {
@@ -29,8 +41,15 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             let base = PANES + if row == "Behind window" { 10 } else { 20 }
             for i in 0..3 {
                 f.slot(mut v, 150.0) { mut v => v.stack("tile", ui.Box { w: .Fixed(150.0), h: .Fixed(84.0) }) { mut v =>
-                    v.material("material", list[i], base + i.to_u32(), ui.CornerRadii { tl: 12.0, tr: 12.0, br: 12.0, bl: 12.0 })
-                    v.col("name", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => miso_ui.say(mut v, "text", NAMES[i], 0.0, kit.Text.Body.weight(ui.FACE_MEDIUM), p.on_material().label) }
+                    v.material(
+                        "material", list[i], base + i.to_u32(),
+                        ui.CornerRadii { tl: 12.0, tr: 12.0, br: 12.0, bl: 12.0 }
+                    )
+                    v.col("name", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                        miso_ui.say(
+                            mut v, "text", NAMES[i], 0.0, kit.Text.Body.weight(ui.FACE_MEDIUM), p.on_material().label
+                        )
+                    }
                 } }
             }
         }
@@ -40,9 +59,21 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
 /// Stripes in every color, for the glass to bend.
 priv fn picture(mut v: ui.View<Msg>, w: f32, h: f32, p: kit.Palette) {
     let inks: [ui.Color; 8] = [p.red, p.orange, p.yellow, p.green, p.cyan, p.blue, p.purple, p.pink]
-    v.row("stripes", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { radius: 18.0, squircle: true, clip_children: true }) }) { mut v =>
-        for i in 0..8 { v.rect("stripe $i", ui.Box { w: .Fixed(w / 8.0), h: .Fill, style: v.style(ui.Style { bg: .Some(inks[i]) }) }) }
+    v.row(
+        "stripes",
+        ui.Box {
+            w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { radius: 18.0, squircle: true, clip_children: true })
+        }
+    ) { mut v =>
+        for i in 0..8 {
+            v.rect(
+                "stripe $i", ui.Box { w: .Fixed(w / 8.0), h: .Fill, style: v.style(ui.Style { bg: .Some(inks[i]) }) }
+            )
+        }
     }
 }
 
-pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) { let .Move(x) = msg; s.at = x }
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    let .Move(x) = msg
+    s.at = x
+}

@@ -112,12 +112,14 @@ fn catalog() -> Vec<Section> {
             words: "chat message reply activity card"
         }
         Section {
-            group: "Conversation", id: "code", title: "Code and Patches", symbol: "chevron.left.forwardslash.chevron.right"
+            group: "Conversation", id: "code", title: "Code and Patches",
+            symbol: "chevron.left.forwardslash.chevron.right"
             note: "Highlighted source, files and changes. Everything can be selected."
             words: "diff source syntax"
         }
         Section {
-            group: "Conversation", id: "status", title: "Progress and Status", symbol: "gauge.with.dots.needle.50percent"
+            group: "Conversation", id: "status", title: "Progress and Status",
+            symbol: "gauge.with.dots.needle.50percent"
             note: "How far something is, how many there are, and whether it works."
             words: "spinner badge dot progress"
         }
@@ -132,7 +134,8 @@ fn catalog() -> Vec<Section> {
             words: "palette ink accent"
         }
         Section {
-            group: "Foundations", id: "motion", title: "Motion", symbol: "point.topleft.down.to.point.bottomright.curvepath"
+            group: "Foundations", id: "motion", title: "Motion",
+            symbol: "point.topleft.down.to.point.bottomright.curvepath"
             note: "Springs that can be turned around at any moment. Reduce Motion replaces them."
             words: "spring animation"
         }
@@ -144,7 +147,10 @@ fn catalog() -> Vec<Section> {
     ]
 }
 fn catalog_size() -> u64 { 27 }
-fn section_called(id: str) -> Option<u64> { let all = catalog(); all.find_index({ c => c.id == id }) }
+fn section_called(id: str) -> Option<u64> {
+    let all = catalog()
+    all.find_index({ c => c.id == id })
+}
 
 struct Live {
     buttons: buttons.State = buttons.State {}

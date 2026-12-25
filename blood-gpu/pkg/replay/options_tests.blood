@@ -12,7 +12,10 @@ priv fn given(args: [str]) -> Result<(Options, replay.tools.Tools), str> needs {
 
 test "names come with --page or alone, and an app's own options keep their values" {
     provide { std.sys.Host } {
-        let .Ok((o, k)) = given(["--dark", "--page", "menus", "--wide", "900", "--probe", "glass", "--calm"]) else { assert false; return }
+        let .Ok((o, k)) = given(["--dark", "--page", "menus", "--wide", "900", "--probe", "glass", "--calm"]) else {
+            assert false
+            return
+        }
         assert o.look == .Dark && o.names == ["menus", "glass"] && !o.bench
         assert k.calm && !k.slow && !k.hud
     }
@@ -27,7 +30,10 @@ test "an unknown option and a script that isn't there are named" {
 
 test "a bench plays its own script under its name, without the HUD" {
     provide { std.sys.Host } {
-        let .Ok((o, k)) = given(["--bench", "--hud"]) else { assert false; return }
+        let .Ok((o, k)) = given(["--bench", "--hud"]) else {
+            assert false
+            return
+        }
         assert (try o.start(mut k, "panels", "0 settle\n1 press Go\n")) is .Ok(_)
         assert k.bench == "panels" && !k.hud && k.steps.len() > 1
         assert (try o.start(mut k, "panels", "0 settle\n1 jump\n")) is .Err(.Script(why)) && why.contains("line 2")

@@ -88,7 +88,10 @@ priv fn glide(mut out: Vec<Step>, at: u64, from_x: f64, from_y: f64, to_x: f64, 
     let n = events_in(length)
     for i in 1..n + 1 {
         let t = eased(i.to_f64() / n.to_f64())
-        out.push(Step { at_ms: at + i * EVERY_MS, act: pointer(ui.engine.EV_MOVE, from_x + (to_x - from_x) * t, from_y + (to_y - from_y) * t) })
+        out.push(Step {
+            at_ms: at + i * EVERY_MS
+            act: pointer(ui.engine.EV_MOVE, from_x + (to_x - from_x) * t, from_y + (to_y - from_y) * t)
+        })
     }
 }
 
@@ -98,10 +101,22 @@ priv fn wheel(mut out: Vec<Step>, at: u64, dx: f64, dy: f64, length: f64) {
     let sent_y: i32 = 0
     for i in 0..n + 1 {
         let t = eased(i.to_f64() / n.to_f64())
-        let phase = if i == 0 { ui.engine.WHEEL_PHASE_BEGAN } else if i == n { ui.engine.WHEEL_PHASE_ENDED } else { ui.engine.WHEEL_PHASE_CHANGED }
+        let phase = if i == 0 {
+            ui.engine.WHEEL_PHASE_BEGAN
+        } else if i == n {
+            ui.engine.WHEEL_PHASE_ENDED
+        } else {
+            ui.engine.WHEEL_PHASE_CHANGED
+        }
         let x = fixed(dx * t)
         let y = fixed(dy * t)
-        out.push(Step { at_ms: at + i * EVERY_MS, act: .Event { kind: ui.engine.EV_SCROLL, mods: ui.engine.WHEEL_PRECISE | (phase << ui.engine.WHEEL_PHASE_SHIFT), a: x - sent_x, b: y - sent_y } })
+        out.push(Step {
+            at_ms: at + i * EVERY_MS
+            act: .Event {
+                kind: ui.engine.EV_SCROLL
+                mods: ui.engine.WHEEL_PRECISE | (phase << ui.engine.WHEEL_PHASE_SHIFT), a: x - sent_x, b: y - sent_y
+            }
+        })
         sent_x = x
         sent_y = y
     }
@@ -115,7 +130,12 @@ priv fn add_line(mut out: Vec<Step>, line: str) fails { std.Malformed } {
     let after = line[words[0].len..line.len].trim()
     let rest = after[words[1].len..after.len].trim()
     let n: Vec<f64> = []
-    let wanted: u64 = match words[1] { "move" | "click" | "rightclick" | "down" | "up" | "size" => 2, "glide" | "drag" => 5, "wheel" => 3, "pick" => 1, _ => 0 }
+    let wanted: u64 = match words[1] {
+        "move" | "click" | "rightclick" | "down" | "up" | "size" => 2, "glide" | "drag" => 5
+        "wheel" => 3
+        "pick" => 1
+        _ => 0
+    }
     if wanted > 0 {
         if words.len() != wanted + 2 { fail std.Malformed { at: 0 } }
         for i in 0..wanted { n.push(number(words[i + 2])?) }
@@ -133,8 +153,13 @@ priv fn add_line(mut out: Vec<Step>, line: str) fails { std.Malformed } {
         "rightclick" => {
             let right = 1u32 << ui.engine.BUTTON_SHIFT
             out.push(Step { at_ms: at, act: pointer(ui.engine.EV_MOVE, n[0], n[1]) })
-            out.push(Step { at_ms: at + 16, act: .Event { kind: ui.engine.EV_DOWN, mods: right, a: fixed(n[0]), b: fixed(n[1]) } })
-            out.push(Step { at_ms: at + 80, act: .Event { kind: ui.engine.EV_UP, mods: right, a: fixed(n[0]), b: fixed(n[1]) } })
+            out.push(Step {
+                at_ms: at + 16, act: .Event { kind: ui.engine.EV_DOWN, mods: right, a: fixed(n[0]), b: fixed(n[1]) }
+            })
+            out.push(Step {
+                at_ms: at + 80
+                act: .Event { kind: ui.engine.EV_UP, mods: right, a: fixed(n[0]), b: fixed(n[1]) }
+            })
         }
         "press" => {
             out.push(Step { at_ms: at, act: .Touch { label: rest.clone(), down: true } })
@@ -144,13 +169,20 @@ priv fn add_line(mut out: Vec<Step>, line: str) fails { std.Malformed } {
         "drag" => {
             out.push(Step { at_ms: at, act: pointer(ui.engine.EV_DOWN, n[0], n[1]) })
             glide(mut out, at, n[0], n[1], n[2], n[3], n[4])
-            out.push(Step { at_ms: at + (n[4] * 1000.0).to_u64() + EVERY_MS, act: pointer(ui.engine.EV_UP, n[2], n[3]) })
+            out.push(Step {
+                at_ms: at + (n[4] * 1000.0).to_u64() + EVERY_MS, act: pointer(ui.engine.EV_UP, n[2], n[3])
+            })
         }
         "wheel" => wheel(mut out, at, n[0], n[1], n[2])
         "key" => out.push(Step { at_ms: at, act: key(rest)? })
         "type" => {
             let i: u64 = 0
-            for c in rest.chars() { out.push(Step { at_ms: at + i * 30, act: .Event { kind: ui.engine.EV_TEXT, mods: 0, a: 0, b: c.to_i32() } }); i += 1 }
+            for c in rest.chars() {
+                out.push(Step {
+                    at_ms: at + i * 30, act: .Event { kind: ui.engine.EV_TEXT, mods: 0, a: 0, b: c.to_i32() }
+                })
+                i += 1
+            }
         }
         "pick" => {
             if n[0] < 0.0 { fail std.Malformed { at: 0 } }

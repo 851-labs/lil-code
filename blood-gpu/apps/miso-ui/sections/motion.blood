@@ -5,19 +5,32 @@ pub enum Msg { Go }
 pub struct State { there: bool = false }
 
 const TOKENS: [(str, ui.motion.Token); 8] = [
-    ("Press", kit.PRESS), ("Lift", kit.LIFT), ("Throw", kit.THROW), ("Follow", kit.FOLLOW), ("Highlight", kit.HIGHLIGHT), ("Grow", kit.GROW), ("Swap", kit.SWAP), ("Turn", kit.TURN)
+    ("Press", kit.PRESS), ("Lift", kit.LIFT), ("Throw", kit.THROW), ("Follow", kit.FOLLOW), (
+        "Highlight", kit.HIGHLIGHT
+    ), ("Grow", kit.GROW), ("Swap", kit.SWAP), ("Turn", kit.TURN)
 ]
 
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let room = miso_ui.shelf_width(w)
     let wide = std.f32.min(room, 460.0)
-    miso_ui.shelf(mut v, "Springs", 24.0, w, p) { mut v => kit.button(mut v, "go", if s.there { "Back" } else { "Go" }, kit.Button { role: .Primary, w: 72.0 }, p, .Go) }
+    miso_ui.shelf(mut v, "Springs", 24.0, w, p) { mut v =>
+        kit.button(mut v, "go", if s.there { "Back" } else { "Go" }, kit.Button { role: .Primary, w: 72.0 }, p, .Go)
+    }
     for (name, token) in TOKENS {
         miso_ui.shelf(mut v, name, 20.0, w, p) { mut v =>
             let x = v.spring("x", if s.there { wide - 24.0 } else { 0.0 }, token)
             v.stack("track", ui.Box { w: .Fixed(wide), h: .Fixed(20.0) }) { mut v =>
-                kit.place_styled(mut v, "line", ui.Rect.new(0.0, 9.0, wide, 2.0), ui.Style { bg: .Some(p.fill), radius: 1.0 }) { mut v => }
-                kit.place_styled(mut v, "thumb", ui.Rect.new(x, 0.0, 24.0, 20.0), ui.Style { bg: .Some(p.accent), corners: .Capsule }) { mut v => }
+                kit.place_styled(
+                    mut v, "line", ui.Rect.new(0.0, 9.0, wide, 2.0), ui.Style { bg: .Some(p.fill), radius: 1.0 }
+                ) { mut v =>
+                    
+                }
+                kit.place_styled(
+                    mut v, "thumb", ui.Rect.new(x, 0.0, 24.0, 20.0),
+                    ui.Style { bg: .Some(p.accent), corners: .Capsule }
+                ) { mut v =>
+                    
+                }
             }
         }
     }

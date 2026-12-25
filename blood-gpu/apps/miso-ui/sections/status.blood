@@ -10,18 +10,28 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     miso_ui.shelf(mut v, "Progress", 24.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 24.0, gap: 16.0 }
         f.slot(mut v, 220.0) { mut v => kit.progress(mut v, "bar", "Copying", .Some(s.done), 220.0, kit.Use {}, p) }
-        f.slot(mut v, 40.0) { mut v => miso_ui.say(mut v, "share", "${(s.done * 100.0).round().to_u64()}%", 40.0, kit.Text.Body.font(), p.label) }
-        f.slot(mut v, kit.button_width(mut v, "Start Over", kit.Button {})) { mut v => kit.button(mut v, "again", "Start Over", kit.Button {}, p, .Start) }
+        f.slot(mut v, 40.0) { mut v =>
+            miso_ui.say(mut v, "share", "${(s.done * 100.0).round().to_u64()}%", 40.0, kit.Text.Body.font(), p.label)
+        }
+        f.slot(mut v, kit.button_width(mut v, "Start Over", kit.Button {})) { mut v =>
+            kit.button(mut v, "again", "Start Over", kit.Button {}, p, .Start)
+        }
     }
     miso_ui.shelf(mut v, "No telling", 24.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 24.0, gap: 16.0 }
         f.slot(mut v, 220.0) { mut v => kit.progress(mut v, "bar", "Searching", .None, 220.0, kit.Use {}, p) }
-        for side in [12.0f32, 16.0, 24.0] { f.slot(mut v, side) { mut v => kit.spinner(mut v, "spinner", "Loading", side, p) } }
+        for side in [12.0f32, 16.0, 24.0] {
+            f.slot(mut v, side) { mut v => kit.spinner(mut v, "spinner", "Loading", side, p) }
+        }
     }
     miso_ui.shelf(mut v, "Badges", 24.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 24.0, gap: 12.0 }
-        for (key, tone) in [("quiet", kit.Tone.Quiet), ("accent", .Accent), ("alert", .Alert)] { f.slot(mut v, 34.0) { mut v => kit.badge(mut v, key, "${s.count}", tone, kit.Use {}, p) } }
-        f.slot(mut v, kit.button_width(mut v, "One More", kit.Button {})) { mut v => kit.button(mut v, "more", "One More", kit.Button {}, p, .More) }
+        for (key, tone) in [("quiet", kit.Tone.Quiet), ("accent", .Accent), ("alert", .Alert)] {
+            f.slot(mut v, 34.0) { mut v => kit.badge(mut v, key, "${s.count}", tone, kit.Use {}, p) }
+        }
+        f.slot(mut v, kit.button_width(mut v, "One More", kit.Button {})) { mut v =>
+            kit.button(mut v, "more", "One More", kit.Button {}, p, .More)
+        }
     }
     miso_ui.shelf(mut v, "Dots and lines", 24.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 24.0, gap: 16.0 }
@@ -32,7 +42,9 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             } }
         }
         f.slot(mut v, 110.0) { mut v => kit.status_line(mut v, "on", "checkmark.circle.fill", "Connected", p.green, p) }
-        f.slot(mut v, 120.0) { mut v => kit.status_line(mut v, "off", "minus.circle.fill", "Disconnected", p.secondary, p) }
+        f.slot(mut v, 120.0) { mut v =>
+            kit.status_line(mut v, "off", "minus.circle.fill", "Disconnected", p.secondary, p)
+        }
     }
     miso_ui.shelf(mut v, "Disclosure", 24.0, w, p) { mut v =>
         v.col("fold", ui.Box { gap: 6.0 }) { mut v =>
@@ -40,14 +52,22 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
                 kit.disclosure(mut v, "arrow", "Details", s.open, kit.Use {}, p, .Open)
                 miso_ui.say(mut v, "name", "Details", 0.0, kit.Text.Body.weight(ui.FACE_MEDIUM), p.label)
             }
-            if s.open { miso_ui.say(mut v, "more", "Everything was copied in 12 seconds.", 0.0, kit.Text.Body.font(), p.secondary) }
+            if s.open {
+                miso_ui.say(
+                    mut v, "more", "Everything was copied in 12 seconds.", 0.0, kit.Text.Body.font(), p.secondary
+                )
+            }
         }
     }
 }
 
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match msg {
-        .Start => { s.turn += 1; s.done = 0.0; cmds.after(std.time.millis(300), .Tick(s.turn)) }
+        .Start => {
+            s.turn += 1
+            s.done = 0.0
+            cmds.after(std.time.millis(300), .Tick(s.turn))
+        }
         // An older copy stops when a new one starts.
         .Tick(turn) => if turn == s.turn && s.done < 1.0 {
             s.done = std.f32.min(1.0, s.done + 0.1)

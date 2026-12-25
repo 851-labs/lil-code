@@ -28,18 +28,25 @@ struct Kept {
 
 /// After the window's loop: closes the window, or keeps it with the state for a newer image. `page` and `look`
 /// are what the next image starts at when it can't read the state. Gives what `run` and `enter` pass on, or 0.
-pub fn leave<S: std.Storable>(move sh: ui.Window, k: replay.tools.Tools, page: str, look: ui.Appearance, move s: S) -> u64 needs { ui.WindowHost } {
+pub fn leave<S: std.Storable>(
+    move sh: ui.Window, k: replay.tools.Tools, page: str, look: ui.Appearance, move s: S
+) -> u64 needs { ui.WindowHost } {
     let sh = move sh
     if !k.reload {
         sh.close()
         return 0
     }
     let state = std.hot.box_new<S>(move s)
-    std.hot.box_new<Kept>(Kept { window: sh.detach(), state, page: page.clone(), look, folder: k.hot.clone(), image: k.image + 1 })
+    std.hot.box_new<Kept>(Kept {
+        window: sh.detach(), state, page: page.clone(), look, folder: k.hot.clone()
+        image: k.image + 1
+    })
 }
 
 /// What a newer image starts with. `state` is missing when it has another shape now.
-pub struct Taken<S: std.Storable> { pub window: u64, pub state: Option<S>, pub page: str, pub look: ui.Appearance, folder: str, image: u64 }
+pub struct Taken<S: std.Storable> {
+    pub window: u64, pub state: Option<S>, pub page: str, pub look: ui.Appearance, folder: str, image: u64
+}
 
 pub fn take<S: std.Storable>(kept: u64) -> Taken<S> {
     let Kept { window, state, page, look, folder, image } = std.hot.box_into_inner<Kept>(kept)

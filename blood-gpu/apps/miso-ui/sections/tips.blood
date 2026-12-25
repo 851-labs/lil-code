@@ -9,7 +9,10 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let room = miso_ui.shelf_width(w)
     miso_ui.shelf(mut v, "With a shortcut", 28.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 28.0, gap: 8.0 }
-        for (symbol, name, keys) in [("square.and.pencil", "New Thread", "⌘N"), ("magnifyingglass", "Find", "⌘F"), ("sidebar.left", "Toggle Sidebar", "⌃⌘S"), ("trash", "Delete", "⌫")] {
+        for (symbol, name, keys) in [
+            ("square.and.pencil", "New Thread", "⌘N"), ("magnifyingglass", "Find", "⌘F")
+            ("sidebar.left", "Toggle Sidebar", "⌃⌘S"), ("trash", "Delete", "⌫")
+        ] {
             f.slot(mut v, 28.0) { mut v =>
                 kit.icon_button(mut v, "button", name, symbol, kit.IconButton {}, p, .Press)
                 kit.tip(mut v, "button", s.tips, kit.tip_text(name, keys)) { move m => .Tip(move m) }
@@ -18,7 +21,13 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     }
     miso_ui.shelf(mut v, "Words", 24.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 24.0, gap: 8.0 }
-        for (name, words) in [("Short", "A few words"), ("Long", "A longer explanation takes more than one line when there is not enough room for all of it beside the pointer, as on the Mac.")] {
+        for (name, words) in [
+            ("Short", "A few words")
+            (
+                "Long",
+                "A longer explanation takes more than one line when there is not enough room for all of it beside the pointer, as on the Mac."
+            )
+        ] {
             f.slot(mut v, kit.button_width(mut v, name, kit.Button {})) { mut v =>
                 kit.button(mut v, "button", name, kit.Button {}, p, .Press)
                 kit.tip(mut v, "button", s.tips, words) { move m => .Tip(move m) }
@@ -27,7 +36,9 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     }
 }
 
-pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) { kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) } }
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) }
+}
 
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg { .Tip(m) => s.tips.on(move m, mut cmds) { move m => .Tip(move m) }, .Press => {} }

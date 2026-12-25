@@ -14,34 +14,71 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let pages: [str; 4] = ["Inbox", "Today", "Drafts", "Archive"]
     miso_ui.shelf(mut v, "Buttons", 36.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 36.0, gap: 10.0 }
-        for (i, name, symbol) in [(0u32, "Toggle Sidebar", "sidebar.left"), (1u32, "New Thread", "square.and.pencil"), (2u32, "Toggle Inspector", "sidebar.right")] {
-            f.slot(mut v, 36.0) { mut v => kit.toolbar_button(mut v, "button", name, symbol, PANES + i, kit.Use {}, p, .Press(name.clone())) }
+        for (i, name, symbol) in [
+            (0u32, "Toggle Sidebar", "sidebar.left"), (1u32, "New Thread", "square.and.pencil")
+            (2u32, "Toggle Inspector", "sidebar.right")
+        ] {
+            f.slot(mut v, 36.0) { mut v =>
+                kit.toolbar_button(mut v, "button", name, symbol, PANES + i, kit.Use {}, p, .Press(name.clone()))
+            }
         }
-        f.slot(mut v, 36.0) { mut v => kit.toolbar_button(mut v, "button", "Share, off", "square.and.arrow.up", PANES + 3, off, p, .Press("Share")) }
+        f.slot(mut v, 36.0) { mut v =>
+            kit.toolbar_button(mut v, "button", "Share, off", "square.and.arrow.up", PANES + 3, off, p, .Press("Share"))
+        }
     }
     miso_ui.shelf(mut v, "Groups", 36.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 36.0, gap: 10.0 }
-        f.slot(mut v, kit.HISTORY_WIDTH) { mut v => kit.toolbar_history(mut v, "history", "History", kit.History { id: PANES + 4, can_back: s.at > 0, can_forward: s.at < 3 }, p, |by| -> Msg { .Step(by) }) }
-        let pair: Vec<kit.ToolbarAction> = [kit.ToolbarAction { symbol: "magnifyingglass", name: "Search" }, kit.ToolbarAction { symbol: "square.and.pencil", name: "New Thread" }]
-        f.slot(mut v, kit.ACTIONS_WIDTH) { mut v => kit.toolbar_group(mut v, "actions", "Threads", pair, kit.ToolbarGroup { id: PANES + 5, w: kit.ACTIONS_WIDTH }, p, |i| -> Msg { .Press(if i == 0 { "Search" } else { "New Thread" }) }) }
-        f.slot(mut v, 140.0) { mut v => miso_ui.say(mut v, "page", pages[s.at.to_u64()], 0.0, ui.Font.sized(14.0, ui.FACE_SEMIBOLD), p.label) }
+        f.slot(mut v, kit.HISTORY_WIDTH) { mut v =>
+            kit.toolbar_history(
+                mut v, "history", "History", kit.History { id: PANES + 4, can_back: s.at > 0, can_forward: s.at < 3 },
+                p, |by| -> Msg { .Step(by) }
+            )
+        }
+        let pair: Vec<kit.ToolbarAction> = [
+            kit.ToolbarAction { symbol: "magnifyingglass", name: "Search" }
+            kit.ToolbarAction { symbol: "square.and.pencil", name: "New Thread" }
+        ]
+        f.slot(mut v, kit.ACTIONS_WIDTH) { mut v =>
+            kit.toolbar_group(
+                mut v, "actions", "Threads", pair, kit.ToolbarGroup { id: PANES + 5, w: kit.ACTIONS_WIDTH }, p,
+                |i| -> Msg { .Press(if i == 0 { "Search" } else { "New Thread" }) }
+            )
+        }
+        f.slot(mut v, 140.0) { mut v =>
+            miso_ui.say(mut v, "page", pages[s.at.to_u64()], 0.0, ui.Font.sized(14.0, ui.FACE_SEMIBOLD), p.label)
+        }
     }
     miso_ui.shelf(mut v, "Picker", 36.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 36.0, gap: 10.0 }
         let wide = kit.toolbar_picker_width(mut v, MODELS[2])
-        f.slot(mut v, wide) { mut v => kit.toolbar_picker(mut v, "model", "Model", MODELS[s.model], PANES + 6, wide, kit.Use {}, p, .Ask) }
-        f.slot(mut v, wide) { mut v => kit.toolbar_picker(mut v, "off", "Model, off", MODELS[s.model], PANES + 7, wide, off, p, .Ask) }
+        f.slot(mut v, wide) { mut v =>
+            kit.toolbar_picker(mut v, "model", "Model", MODELS[s.model], PANES + 6, wide, kit.Use {}, p, .Ask)
+        }
+        f.slot(mut v, wide) { mut v =>
+            kit.toolbar_picker(mut v, "off", "Model, off", MODELS[s.model], PANES + 7, wide, off, p, .Ask)
+        }
     }
-    miso_ui.shelf(mut v, "Last", 17.0, w, p) { mut v => miso_ui.say(mut v, "said", if s.said == "" { "Press any of them." } else { "Pressed ${s.said}." }, 0.0, kit.Text.Body.font(), p.secondary) }
+    miso_ui.shelf(mut v, "Last", 17.0, w, p) { mut v =>
+        miso_ui.say(
+            mut v, "said", if s.said == "" { "Press any of them." } else { "Pressed ${s.said}." }, 0.0,
+            kit.Text.Body.font(), p.secondary
+        )
+    }
 }
 
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Press(name) => s.said = move name
-        .Step(by) => { s.at = std.num.clamp(s.at + by, 0, 3); s.said = if by < 0 { "Back" } else { "Forward" } }
+        .Step(by) => {
+            s.at = std.num.clamp(s.at + by, 0, 3)
+            s.said = if by < 0 { "Back" } else { "Forward" }
+        }
         .Ask => {
             let m = ui.Menu.new<Msg>()
-            for i in 0..3 { m.item(MODELS[i], .Model(i)); m.checked(i == s.model) }
+            for i in 0..3 {
+                m.item(MODELS[i], .Model(i))
+                m.checked(i == s.model)
+            }
             cmds.pop_up(move m)
         }
         .Model(i) => s.model = i

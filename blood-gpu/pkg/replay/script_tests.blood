@@ -30,7 +30,9 @@ test "a movement without a length still arrives" {
 }
 
 test "chords and names" {
-    assert steps("0 key cmd+shift+p")[0].act == replay.script.Act.Event { kind: ui.engine.EV_KEY, mods: 3, a: 112, b: 0 }
+    assert steps("0 key cmd+shift+p")[0].act == replay.script.Act.Event {
+        kind: ui.engine.EV_KEY, mods: 3, a: 112, b: 0
+    }
     assert steps("0 press Two words")[0].act == replay.script.Act.Touch { label: "Two words", down: true }
     assert steps("0 type hé").len() == 2
 }
@@ -59,7 +61,8 @@ test "a step can be for the window beside the main one" {
     assert s[0].side && s[0].act == replay.script.Act.Touch { label: "Accounts", down: true } && s[0].at_ms == 1000
     assert s[1].side && !s[2].side && s[2].act == replay.script.Act.Size { w: 800, h: 600 }
     assert s[3].side && s[3].at_ms == 3000
-    assert wrong_line("0 side") == 1 && wrong_line("0 side quit") == 1 && wrong_line("0 side side press A") == 1 && wrong_line("0 size 2 2") == 1
+    assert wrong_line("0 side") == 1 && wrong_line("0 side quit") == 1 && wrong_line("0 side side press A") == 1
+        && wrong_line("0 size 2 2") == 1
 }
 
 test "an item of a menu is picked by its number" {

@@ -41,7 +41,13 @@ fn draw_page(s: State, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     if column != g.column { v.tell(.Column(column)) }
     let all = catalog()
     let n = all.len()
-    kit.scroll.area(mut v, "page", p, ui.Box { h: .Fill }, kit.scroll.Spec { over_top: kit.TOOLBAR_HEIGHT, edge: .Opaque, pad: ui.Insets { left: ((w - column) / 2.0).floor(), top: INSET } }) { mut v =>
+    kit.scroll.area(
+        mut v, "page", p, ui.Box { h: .Fill },
+        kit.scroll.Spec {
+            over_top: kit.TOOLBAR_HEIGHT, edge: .Opaque
+            pad: ui.Insets { left: ((w - column) / 2.0).floor(), top: INSET }
+        }
+    ) { mut v =>
         v.col("column", ui.Box { w: .Fixed(column), gap: GAP }) { mut v =>
             for i in 0..n {
                 // The last one can stand at the top too.
@@ -49,7 +55,9 @@ fn draw_page(s: State, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
                 if g.draws(i) {
                     v.col("section $i", ui.Box { min_h: least }) { mut v =>
                         heading(all[i], column, p, mut v)
-                        v.scope("own", |move m: LiveMsg| -> Msg { .Live(move m) }) { mut v => s.live.draw(all[i].id, column, p, mut v) }
+                        v.scope("own", |move m: LiveMsg| -> Msg { .Live(move m) }) { mut v =>
+                            s.live.draw(all[i].id, column, p, mut v)
+                        }
                     }
                     v.describe_role(.Group)
                     v.describe_name(all[i].title)
@@ -61,8 +69,13 @@ fn draw_page(s: State, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
 
 priv fn heading(c: Section, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     v.col("heading", ui.Box { gap: 4.0, pad: ui.Insets { bottom: 20.0 } }) { mut v =>
-        v.text_box("title", c.title, .Fill, .Fixed(26.0), v.style(ui.Style { color: .Some(p.label), font: ui.Font.sized(22.0, ui.FACE_BOLD) }))
-        v.text_box("note", c.note, .Fill, .Hug, v.style(ui.Style { color: .Some(p.secondary), font: kit.Text.Body.font() }))
+        v.text_box(
+            "title", c.title, .Fill, .Fixed(26.0),
+            v.style(ui.Style { color: .Some(p.label), font: ui.Font.sized(22.0, ui.FACE_BOLD) })
+        )
+        v.text_box(
+            "note", c.note, .Fill, .Hug, v.style(ui.Style { color: .Some(p.secondary), font: kit.Text.Body.font() })
+        )
     }
 }
 
@@ -91,7 +104,9 @@ fn Page.look(g: Page, w: ui.Scene<Msg>, still: bool) -> Option<Msg> {
     let ahead = pose.v * 0.03
     let end = tops[tops.len() - 1] + heights[heights.len() - 1]
     let need = sections_in(tops, end, top - BEYOND + std.f32.min(ahead, 0.0), bottom + BEYOND + std.f32.max(ahead, 0.0))
-    let keep = sections_in(tops, end, top - BEYOND * 2.0 + std.f32.min(ahead, 0.0), bottom + BEYOND * 2.0 + std.f32.max(ahead, 0.0))
+    let keep = sections_in(
+        tops, end, top - BEYOND * 2.0 + std.f32.min(ahead, 0.0), bottom + BEYOND * 2.0 + std.f32.max(ahead, 0.0)
+    )
     let drawn = if g.drawn.covers(need) && keep.covers(g.drawn) { g.drawn } else { need }
     let focus: Option<u64> = .None
     if w.rect_of(w.focused()) is .Some(f) && f.x >= view.x {

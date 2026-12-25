@@ -22,30 +22,51 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         let f = miso_ui.Flow { w: room, h: 28.0, gap: 16.0 }
         for i in 0..4 {
             f.slot(mut v, 122.0) { mut v => v.row("named", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-                kit.switch(mut v, "switch", NAMES[i], s.switches[i], SIZES[i], kit.Use {}, p, |on| -> Msg { .Switch(i, on) })
+                kit.switch(
+                    mut v, "switch", NAMES[i], s.switches[i], SIZES[i], kit.Use {}, p, |on| -> Msg { .Switch(i, on) }
+                )
                 miso_ui.say(mut v, "name", NAMES[i], 0.0, font, p.label)
             } }
         }
     }
     miso_ui.shelf(mut v, "Switch states", 24.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 24.0, gap: 16.0 }
-        for (key, on, use) in [("off", false, off), ("on, off", true, off), ("pressed", true, kit.Use { pose: .Pressed, tab: false }), ("focused", true, kit.Use { pose: .Focused, tab: false }), ("focused off", false, kit.Use { pose: .Focused, tab: false }), ("behind", true, kit.Use { pose: .Behind, tab: false })] {
-            f.slot(mut v, 54.0) { mut v => kit.switch(mut v, "switch", "Switch, $key", on, .Regular, use, p, |on| -> Msg { .Switch(0, on) }) }
+        for (key, on, use) in [
+            ("off", false, off), ("on, off", true, off), ("pressed", true, kit.Use { pose: .Pressed, tab: false })
+            ("focused", true, kit.Use { pose: .Focused, tab: false })
+            ("focused off", false, kit.Use { pose: .Focused, tab: false })
+            ("behind", true, kit.Use { pose: .Behind, tab: false })
+        ] {
+            f.slot(mut v, 54.0) { mut v =>
+                kit.switch(mut v, "switch", "Switch, $key", on, .Regular, use, p, |on| -> Msg { .Switch(0, on) })
+            }
         }
     }
     miso_ui.shelf(mut v, "Checkboxes", 16.0, w, p) { mut v =>
         let n: u64 = 0
         for on in s.checks { if on { n += 1 } }
         v.col("backup", ui.Box { gap: 8.0 }) { mut v =>
-            kit.checkbox(mut v, "all", "Back up everything", if n == 0 { .Off } else if n == s.checks.len() { .On } else { .Mixed }, kit.Use {}, p, .All)
+            kit.checkbox(
+                mut v, "all", "Back up everything",
+                if n == 0 { .Off } else if n == s.checks.len() { .On } else { .Mixed }, kit.Use {}, p, .All
+            )
             v.col("parts", ui.Box { gap: 8.0, pad: ui.Insets { left: 22.0 } }) { mut v =>
-                for i in 0..3 { kit.checkbox(mut v, PARTS[i], PARTS[i], if s.checks[i] { .On } else { .Off }, kit.Use {}, p, .Check(i)) }
+                for i in 0..3 {
+                    kit.checkbox(
+                        mut v, PARTS[i], PARTS[i], if s.checks[i] { .On } else { .Off }, kit.Use {}, p, .Check(i)
+                    )
+                }
             }
         }
     }
     miso_ui.shelf(mut v, "Checkbox states", 16.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 16.0, gap: 18.0 }
-        for (name, state, use) in [("Off", kit.Check.Off, off), ("On", .On, off), ("Mixed", .Mixed, off), ("Pressed", .On, kit.Use { pose: .Pressed, tab: false }), ("Focused", .On, kit.Use { pose: .Focused, tab: false }), ("Behind", .On, kit.Use { pose: .Behind, tab: false })] {
+        for (name, state, use) in [
+            ("Off", kit.Check.Off, off), ("On", .On, off), ("Mixed", .Mixed, off)
+            ("Pressed", .On, kit.Use { pose: .Pressed, tab: false })
+            ("Focused", .On, kit.Use { pose: .Focused, tab: false })
+            ("Behind", .On, kit.Use { pose: .Behind, tab: false })
+        ] {
             f.slot(mut v, 74.0) { mut v => kit.checkbox(mut v, "box", name, state, use, p, .All) }
         }
     }
@@ -54,7 +75,9 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             kit.radios(mut v, "times", "Check for updates", TIMES, s.pick, kit.Use {}, p, |i| -> Msg { .Pick(i) })
             kit.radios(mut v, "times off", "Check for updates, off", TIMES, s.pick, off, p, |i| -> Msg { .Pick(i) })
             v.col("poses", ui.Box { gap: 6.0, w: .Hug }) { mut v =>
-                for (name, pose) in [("Pressed", kit.Pose.Pressed), ("Focused", .Focused), ("Behind", .Behind)] { kit.radio(mut v, name, name, true, kit.Use { pose, tab: false }, p, .Pick(s.pick)) }
+                for (name, pose) in [("Pressed", kit.Pose.Pressed), ("Focused", .Focused), ("Behind", .Behind)] {
+                    kit.radio(mut v, name, name, true, kit.Use { pose, tab: false }, p, .Pick(s.pick))
+                }
             }
         }
     }
@@ -64,7 +87,10 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match msg {
         .Switch(i, on) => s.switches[i] = on
         .Check(i) => s.checks[i] = !s.checks[i]
-        .All => { let on = s.checks.contains(false); for i in 0..s.checks.len() { s.checks[i] = on } }
+        .All => {
+            let on = s.checks.contains(false)
+            for i in 0..s.checks.len() { s.checks[i] = on }
+        }
         .Pick(i) => s.pick = i
     }
 }

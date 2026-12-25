@@ -56,9 +56,20 @@ fn Desk.step(mut d: Desk) {
         let _ = d.scene.step_with(d.s, mut d.shell, ui.OutlineText {}, framed)
     }
 }
-fn Desk.send(mut d: Desk, e: ui.Input) { d.scene.input_with(mut d.s, e, framed, on); d.step() }
-fn Desk.say(mut d: Desk, move m: Msg) { ui.dispatch_with(mut d.scene, mut d.s, move m, framed, on); d.step() }
-fn Desk.wait(mut d: Desk, frames: u64) { for _ in 0..frames { let now = d.scene.now_ns + 8_333_333; d.send(.Tick { now_ns: now }) } }
+fn Desk.send(mut d: Desk, e: ui.Input) {
+    d.scene.input_with(mut d.s, e, framed, on)
+    d.step()
+}
+fn Desk.say(mut d: Desk, move m: Msg) {
+    ui.dispatch_with(mut d.scene, mut d.s, move m, framed, on)
+    d.step()
+}
+fn Desk.wait(mut d: Desk, frames: u64) {
+    for _ in 0..frames {
+        let now = d.scene.now_ns + 8_333_333
+        d.send(.Tick { now_ns: now })
+    }
+}
 fn Desk.press(mut d: Desk, key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) { d.send(.Key { key, mods }) }
 /// The wheel over the page. A long way takes several turns, as a hand would.
 fn Desk.wheel(mut d: Desk, dy: f32) {
@@ -77,7 +88,10 @@ test "every section can be opened from the sidebar and comes to stand at the lin
     let d = Desk.make()
     for i in 0..catalog_size() {
         d.say(.Go(i))
-        for _ in 0..30 { d.wait(1); assert d.selected() == Desk.id(i) }
+        for _ in 0..30 {
+            d.wait(1)
+            assert d.selected() == Desk.id(i)
+        }
         assert (d.top(i) - LINE).abs() < 1.0
         assert d.s.page.sync.glide is .None
     }
@@ -111,7 +125,10 @@ test "the selection follows the wheel to the last section and back" {
         assert d.selected() == Desk.id(seen)
     }
     assert seen == last
-    for _ in 0..400 { if d.offset() <= 0.0 { break }; d.wheel(-160.0) }
+    for _ in 0..400 {
+        if d.offset() <= 0.0 { break }
+        d.wheel(-160.0)
+    }
     d.wait(60)
     assert d.selected() == Desk.id(0)
 }
@@ -158,7 +175,9 @@ test "a narrower window keeps the section that is being read" {
     d.wait(40)
     assert d.selected() == Desk.id(3)
     assert (d.top(3) - LINE).abs() < 1.0
-    for i in 0..catalog_size() { assert d.scene.rect_of(section_id(i)) is .Some(r) && r.w == column_in(760.0 - d.s.side_target()) }
+    for i in 0..catalog_size() {
+        assert d.scene.rect_of(section_id(i)) is .Some(r) && r.w == column_in(760.0 - d.s.side_target())
+    }
 }
 test "the end of the page is drawn only once it comes near" {
     let d = Desk.make()

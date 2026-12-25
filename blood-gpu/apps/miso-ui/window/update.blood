@@ -11,16 +11,38 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             s.show_rows(cmds.now())
             show_menus(mut cmds)
         }
-        .Size(w, dark) => { s.wide = w; s.dark = dark; s.slide.put(kit.panes.Widths { left: s.side_target() }) }
+        .Size(w, dark) => {
+            s.wide = w
+            s.dark = dark
+            s.slide.put(kit.panes.Widths { left: s.side_target() })
+        }
         .Column(w) => s.page.column = w
         .List(m) => {
-            let ask = cmds.scope(|move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut c => s.list.on(move m, mut c) }
+            let ask = cmds.scope(|move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut c =>
+                s.list.on(move m, mut c)
+            }
             if move ask is .Some(.Selected { id, .. }) && section_called(id) is .Some(i) { s.go(i, mut cmds) }
         }
-        .Filter(text) => { s.query = move text; s.show_rows(cmds.now()) }
-        .OpenFirst => { let found = matching(s.query); if !found.is_empty() { cmds.focus(s.list.focus_id()); s.go(found[0], mut cmds) } }
-        .EndSearch => { s.query = ""; s.show_rows(cmds.now()); cmds.focus(s.list.focus_id()) }
-        .Find => { if !s.side { s.toggle_side(cmds.now()) }; cmds.focus(search_id()) }
+        .Filter(text) => {
+            s.query = move text
+            s.show_rows(cmds.now())
+        }
+        .OpenFirst => {
+            let found = matching(s.query)
+            if !found.is_empty() {
+                cmds.focus(s.list.focus_id())
+                s.go(found[0], mut cmds)
+            }
+        }
+        .EndSearch => {
+            s.query = ""
+            s.show_rows(cmds.now())
+            cmds.focus(s.list.focus_id())
+        }
+        .Find => {
+            if !s.side { s.toggle_side(cmds.now()) }
+            cmds.focus(search_id())
+        }
         .Go(i) => s.go(i, mut cmds)
         .ToList => cmds.focus(s.list.focus_id())
         .Step(by) => {
@@ -29,8 +51,14 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         }
         .ToggleSide => s.toggle_side(cmds.now())
         .Grip(m) => match s.grip.on(m) {
-            .Some(.To(w)) => { s.side_width = w; s.slide.put(kit.panes.Widths { left: s.side_target() }) }
-            .Some(.Reset) => { s.side_width = SIDE_WIDTH; s.slide.go(kit.panes.Widths { left: s.side_target() }, cmds.now()) }
+            .Some(.To(w)) => {
+                s.side_width = w
+                s.slide.put(kit.panes.Widths { left: s.side_target() })
+            }
+            .Some(.Reset) => {
+                s.side_width = SIDE_WIDTH
+                s.slide.go(kit.panes.Widths { left: s.side_target() }, cmds.now())
+            }
             .None => {}
         }
         .Turn => s.look = if s.dark { .Light } else { .Dark }
@@ -41,11 +69,17 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             s.page.focus = now.focus
             if turned { s.show_rows(cmds.now()) }
         }
-        .Measure => { s.page.measuring = true; s.hold(mut cmds) }
+        .Measure => {
+            s.page.measuring = true
+            s.hold(mut cmds)
+        }
         .Measured(heights) => {
             let first = s.page.heights.is_empty()
             s.page.heights = move heights
-            if s.page.measuring { s.page.measuring = false; s.page.measured = s.page.column }
+            if s.page.measuring {
+                s.page.measuring = false
+                s.page.measured = s.page.column
+            }
             if first && s.first > 0 { s.jump(s.first, false, mut cmds) }
         }
         .Live(m) => cmds.scope(|move m: LiveMsg| -> Msg { .Live(move m) }) { mut c => s.live.on(move m, mut c) }
@@ -61,7 +95,10 @@ priv fn State.go(mut s: State, i: u64, mut cmds: ui.Cmds<Msg>) {
     s.jump(i, true, mut cmds)
 }
 priv fn State.jump(s: State, i: u64, glides: bool, mut cmds: ui.Cmds<Msg>) {
-    cmds.scroll(page_view(), if i == 0 { .Start } else { .Node { node: section_id(i), below: kit.TOOLBAR_HEIGHT + INSET } }, glides)
+    cmds.scroll(
+        page_view(), if i == 0 { .Start } else { .Node { node: section_id(i), below: kit.TOOLBAR_HEIGHT + INSET } },
+        glides
+    )
 }
 
 /// Shows the rows that match, with the current section selected and in sight.
@@ -71,10 +108,17 @@ priv fn State.show_rows(mut s: State, now: u64) {
     s.list.apply(rows(s.query), id, if i == 0 && s.query == "" { "group ${catalog()[0].group}" } else { id }, now)
 }
 
-priv fn State.toggle_side(mut s: State, now: u64) { s.side = !s.side; s.slide.go(kit.panes.Widths { left: s.side_target() }, now) }
+priv fn State.toggle_side(mut s: State, now: u64) {
+    s.side = !s.side
+    s.slide.go(kit.panes.Widths { left: s.side_target() }, now)
+}
 
 /// Keeps what is being read in its place while the sections above it get their real heights.
-priv fn State.hold(s: State, mut cmds: ui.Cmds<Msg>) { if s.page.below is .Some(below) { cmds.scroll(page_view(), .Node { node: section_id(s.page.sync.current), below }, false) } }
+priv fn State.hold(s: State, mut cmds: ui.Cmds<Msg>) {
+    if s.page.below is .Some(below) {
+        cmds.scroll(page_view(), .Node { node: section_id(s.page.sync.current), below }, false)
+    }
+}
 
 /// The same shortcuts for a window whose menu bar is not in front.
 fn keys(mut v: ui.View<Msg>) {
@@ -86,22 +130,47 @@ fn keys(mut v: ui.View<Msg>) {
 
 priv fn show_menus(mut cmds: ui.Cmds<Msg>) {
     let m = ui.Menu.new<Msg>()
-    m.menu("Miso UI") { mut a => a.standard(.About); a.line(); a.standard(.Hide); a.standard(.Quit) }
-    m.menu("Edit") { mut e => e.standard(.Undo); e.standard(.Redo); e.line(); e.standard(.Cut); e.standard(.Copy); e.standard(.Paste); e.standard(.SelectAll) }
+    m.menu("Miso UI") { mut a =>
+        a.standard(.About)
+        a.line()
+        a.standard(.Hide)
+        a.standard(.Quit)
+    }
+    m.menu("Edit") { mut e =>
+        e.standard(.Undo)
+        e.standard(.Redo)
+        e.line()
+        e.standard(.Cut)
+        e.standard(.Copy)
+        e.standard(.Paste)
+        e.standard(.SelectAll)
+    }
     m.menu("View") { mut w =>
-        w.item("Find Section…", .Find); w.key(ui.cmd("f"))
-        w.item("Previous Section", .Step(-1)); w.key(ui.cmd("["))
-        w.item("Next Section", .Step(1)); w.key(ui.cmd("]"))
+        w.item("Find Section…", .Find)
+        w.key(ui.cmd("f"))
+        w.item("Previous Section", .Step(-1))
+        w.key(ui.cmd("["))
+        w.item("Next Section", .Step(1))
+        w.key(ui.cmd("]"))
         w.line()
-        w.item("Toggle Sidebar", .ToggleSide); w.key(ui.keys(.Char { ch: 's' }, ui.Mods { cmd: true, ctrl: true }))
+        w.item("Toggle Sidebar", .ToggleSide)
+        w.key(ui.keys(.Char { ch: 's' }, ui.Mods { cmd: true, ctrl: true }))
         w.item("Switch Appearance", .Turn)
     }
-    m.menu("Window") { mut w => w.standard(.Close); w.standard(.Minimize); w.standard(.Zoom) }
+    m.menu("Window") { mut w =>
+        w.standard(.Close)
+        w.standard(.Minimize)
+        w.standard(.Zoom)
+    }
     cmds.menu_bar(move m)
 }
 
-fn after(mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64) needs { ui.WindowHost, ui.ProbeHost, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
-    if s.look != s.look_set { s.look_set = s.look; let _ = sh.set_appearance(s.look) }
+fn after(mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64)
+    needs { ui.WindowHost, ui.ProbeHost, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    if s.look != s.look_set {
+        s.look_set = s.look
+        let _ = sh.set_appearance(s.look)
+    }
     if move s.notice(mut w) is .Some(m) {
         ui.dispatch_with(mut w, mut s, move m, framed, on)
         return TURN_NOW
@@ -113,11 +182,18 @@ fn after(mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (
 /// another width.
 fn State.notice(mut s: State, mut w: ui.Scene<Msg>) -> Option<Msg> {
     // The arrow keys work from the start. The list has to be on screen before it can have the keyboard.
-    if s.arriving && w.rect_of(s.list.focus_id()) is .Some(_) { s.arriving = false; return .Some(.ToList) }
+    if s.arriving && w.rect_of(s.list.focus_id()) is .Some(_) {
+        s.arriving = false
+        return .Some(.ToList)
+    }
     let found = s.page.look(w, !s.slide.busy(w.now_ns) && !s.grip.is_held())
     if found is .Some(_) { return move found }
     let at = section_id(s.page.sync.current)
     if w.rect_of(page_view()) is .Some(view) && w.rect_of(at) is .Some(r) { s.page.below = .Some(r.y - view.y) }
-    if s.page.sync.glide is .None && w.scroll_of(page_view()) > 0.5 { w.hold_scroll(page_view(), at) } else { w.drop_scroll_hold() }
+    if s.page.sync.glide is .None && w.scroll_of(page_view()) > 0.5 {
+        w.hold_scroll(page_view(), at)
+    } else {
+        w.drop_scroll_hold()
+    }
     .None
 }

@@ -2,6 +2,9 @@
 Package {
     name: "miso_ui"
     entry: "miso_ui.main"
-    deps: [Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }, Dep { name: "kit", allow_ffi: true }, Dep { name: "replay", allow_ffi: true }]
+    deps: [
+        Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }, Dep { name: "kit", allow_ffi: true }
+        Dep { name: "replay", allow_ffi: true }
+    ]
     ffi: Ffi { symbols: ["miso_ui_hot"] }
 }

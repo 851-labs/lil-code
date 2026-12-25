@@ -4,19 +4,33 @@ namespace miso_ui
 /// One line of text as wide as `w`, or as it needs for 0.
 fn say<Msg>(mut v: ui.View<Msg>, key: str, text: str, w: f32, font: ui.Font, color: ui.Color) {
     let wide = if w > 0.0 { w } else { std.f32.ceil(v.measure_text(text, font)) + 1.0 }
-    v.text_box(key, text, .Fixed(wide), .Fixed(std.f32.ceil(font.size_pt * 1.25)), v.style(ui.Style { color: .Some(color), font }))
+    v.text_box(
+        key, text, .Fixed(wide), .Fixed(std.f32.ceil(font.size_pt * 1.25)),
+        v.style(ui.Style { color: .Some(color), font })
+    )
 }
 
 /// The room for the name of a shelf, beside it in a wide column and over it in a narrow one.
 const NAMES: f32 = 116.0
 fn shelf_width(w: f32) -> f32 { if w < 700.0 { w } else { w - NAMES } }
 
-/// A named row of a section whose first line is `h` tall. `body` gets the open stack that belongs to it, `shelf_width(w)` wide.
+/// A named row of a section whose first line is `h` tall. `body` gets the open stack that belongs to it,
+/// `shelf_width(w)` wide.
 @inline
 fn shelf<Msg>(mut v: ui.View<Msg>, name: str, h: f32, w: f32, p: kit.Palette, body: |mut ui.View<Msg>| -> ()) {
     let narrow = w < 700.0
-    let outer = if narrow { v.open_col(name, ui.Box { gap: 8.0, pad: ui.Insets { bottom: 18.0 } }) } else { v.open_row(name, ui.Box { pad: ui.Insets { bottom: 18.0 } }) }
-    let ink = v.style(ui.Style { color: .Some(p.secondary), font: ui.Font.sized(kit.CAPTION, ui.FACE_MEDIUM), pad: ui.Insets { top: if narrow { 0.0 } else { std.f32.max(0.0, ((h - 14.0) / 2.0).floor()) }, left: 0.0, right: 8.0, bottom: 0.0 } })
+    let outer = if narrow {
+        v.open_col(name, ui.Box { gap: 8.0, pad: ui.Insets { bottom: 18.0 } })
+    } else {
+        v.open_row(name, ui.Box { pad: ui.Insets { bottom: 18.0 } })
+    }
+    let ink = v.style(ui.Style {
+        color: .Some(p.secondary), font: ui.Font.sized(kit.CAPTION, ui.FACE_MEDIUM)
+        pad: ui.Insets {
+            top: if narrow { 0.0 } else { std.f32.max(0.0, ((h - 14.0) / 2.0).floor()) }, left: 0.0, right: 8.0
+            bottom: 0.0
+        }
+    })
     v.text_box("name", name, .Fixed(if narrow { w } else { NAMES }), .Hug, ink)
     let inner = v.open_stack("shelf", ui.Box { w: .Fixed(shelf_width(w)) })
     body(mut v)

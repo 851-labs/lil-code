@@ -5,18 +5,27 @@ pub enum Msg { Land(kit.images.StripMsg), Screens(kit.images.StripMsg), Show(kit
 
 pub struct State { shown: Option<kit.images.Image> = .None, back: ui.Id = ui.Id.none() }
 
-priv fn landscapes() -> Vec<kit.images.Image> { let all = kit.images.sample_landscapes(); [all[i].clone() for i in 0..16] }
+priv fn landscapes() -> Vec<kit.images.Image> {
+    let all = kit.images.sample_landscapes()
+    [all[i].clone() for i in 0..16]
+}
 
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let room = miso_ui.shelf_width(w)
-    miso_ui.shelf(mut v, "Strip", 82.0, w, p) { mut v => kit.images.strip(mut v, "land", landscapes(), room, p, |m| -> Msg { .Land(m) }) }
-    miso_ui.shelf(mut v, "Screens", 82.0, w, p) { mut v => kit.images.strip(mut v, "screens", kit.images.sample_windows(), room, p, |m| -> Msg { .Screens(m) }) }
+    miso_ui.shelf(mut v, "Strip", 82.0, w, p) { mut v =>
+        kit.images.strip(mut v, "land", landscapes(), room, p, |m| -> Msg { .Land(m) })
+    }
+    miso_ui.shelf(mut v, "Screens", 82.0, w, p) { mut v =>
+        kit.images.strip(mut v, "screens", kit.images.sample_windows(), room, p, |m| -> Msg { .Screens(m) })
+    }
     miso_ui.shelf(mut v, "States", 82.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 82.0, gap: 12.0 }
         let one = kit.images.sample_landscapes()[4].clone()
         for (name, look) in [("Ready", kit.images.Look.Ready), ("Loading", .Loading), ("Missing", .Missing)] {
             let i = kit.images.Image { look, ..one.clone() }
-            f.slot(mut v, 82.0) { mut v => kit.images.thumbnail(mut v, "tile", i, 82.0, 82.0, i.spoken(), p, .Show(i.clone())) }
+            f.slot(mut v, 82.0) { mut v =>
+                kit.images.thumbnail(mut v, "tile", i, 82.0, 82.0, i.spoken(), p, .Show(i.clone()))
+            }
         }
     }
 }
@@ -30,7 +39,10 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Land(m) => s.strip(m, landscapes(), mut cmds)
         .Screens(m) => s.strip(m, kit.images.sample_windows(), mut cmds)
         .Show(i) => s.open(move i, ui.Id.none(), mut cmds)
-        .Done => { s.shown = .None; if s.back != ui.Id.none() { cmds.focus(s.back) } }
+        .Done => {
+            s.shown = .None
+            if s.back != ui.Id.none() { cmds.focus(s.back) }
+        }
     }
 }
 priv fn State.strip(mut s: State, m: kit.images.StripMsg, images: [kit.images.Image], mut cmds: ui.Cmds<Msg>) {

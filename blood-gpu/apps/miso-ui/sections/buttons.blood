@@ -11,8 +11,13 @@ pub struct State {
     on: Vec<bool> = [true, false, false]
 }
 
-const SIZES: [(kit.Size, str); 5] = [(.Mini, "Mini"), (.Small, "Small"), (.Regular, "Regular"), (.Large, "Large"), (.ExtraLarge, "Extra large")]
-const ICONS: [(str, str); 6] = [("Compose", "square.and.pencil"), ("Search", "magnifyingglass"), ("Share", "square.and.arrow.up"), ("Copy", "doc.on.doc"), ("Delete", "trash"), ("More", "ellipsis")]
+const SIZES: [(kit.Size, str); 5] = [
+    (.Mini, "Mini"), (.Small, "Small"), (.Regular, "Regular"), (.Large, "Large"), (.ExtraLarge, "Extra large")
+]
+const ICONS: [(str, str); 6] = [
+    ("Compose", "square.and.pencil"), ("Search", "magnifyingglass"), ("Share", "square.and.arrow.up")
+    ("Copy", "doc.on.doc"), ("Delete", "trash"), ("More", "ellipsis")
+]
 const PANES: u32 = miso_ui.NATIVE
 
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
@@ -25,8 +30,14 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             one(mut v, mut f, "destructive", "Delete", kit.Button { role: .Destructive, size }, p)
             one(mut v, mut f, "ghost", "More", kit.Button { role: .Ghost, size }, p)
             one(mut v, mut f, "symbol", "Add Files", kit.Button { size, symbol: "plus" }, p)
-            one(mut v, mut f, "after", "Open", kit.Button { role: .Primary, size, symbol: "chevron.down", symbol_after: true }, p)
-            one(mut v, mut f, "icon", "", kit.Button { size, symbol: "gearshape", w: size.height() * 1.5, name: "Settings" }, p)
+            one(
+                mut v, mut f, "after", "Open",
+                kit.Button { role: .Primary, size, symbol: "chevron.down", symbol_after: true }, p
+            )
+            one(
+                mut v, mut f, "icon", "",
+                kit.Button { size, symbol: "gearshape", w: size.height() * 1.5, name: "Settings" }, p
+            )
         }
     }
     let off = kit.Use { enabled: false }
@@ -39,50 +50,129 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         one(mut v, mut f, "symbol", "Add Files", kit.Button { symbol: "plus", use: off }, p)
     }
     // What a hand and the keyboard do to them, held still.
-    let poses: [(kit.Pose, str); 5] = [(.Rest, "At rest"), (.Hovered, "Hovered"), (.Pressed, "Pressed"), (.Focused, "Focused"), (.Behind, "Behind")]
-    for (role, name) in [(kit.Role.Primary, "Primary states"), (.Plain, "Plain states"), (.Destructive, "Destructive states"), (.Ghost, "Ghost states")] {
+    let poses: [(kit.Pose, str); 5] = [
+        (.Rest, "At rest"), (.Hovered, "Hovered"), (.Pressed, "Pressed"), (.Focused, "Focused"), (.Behind, "Behind")
+    ]
+    for (role, name) in [
+        (kit.Role.Primary, "Primary states"), (.Plain, "Plain states"), (.Destructive, "Destructive states")
+        (.Ghost, "Ghost states")
+    ] {
         miso_ui.shelf(mut v, name, 24.0, w, p) { mut v =>
             let f = miso_ui.Flow { w: room, h: 24.0 }
-            for (pose, title) in poses { one(mut v, mut f, title, title, kit.Button { role, use: kit.Use { pose, tab: false } }, p) }
+            for (pose, title) in poses {
+                one(mut v, mut f, title, title, kit.Button { role, use: kit.Use { pose, tab: false } }, p)
+            }
         }
     }
     miso_ui.shelf(mut v, "Icons", 28.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 28.0 }
-        for (name, symbol) in ICONS { f.slot(mut v, 28.0) { mut v => kit.icon_button(mut v, name, name, symbol, kit.IconButton {}, p, .Press(name.clone())) } }
-        for (name, symbol) in ICONS { f.slot(mut v, 28.0) { mut v => kit.icon_button(mut v, "ghost $name", name, symbol, kit.IconButton { role: .Ghost }, p, .Press(name.clone())) } }
+        for (name, symbol) in ICONS {
+            f.slot(mut v, 28.0) { mut v =>
+                kit.icon_button(mut v, name, name, symbol, kit.IconButton {}, p, .Press(name.clone()))
+            }
+        }
+        for (name, symbol) in ICONS {
+            f.slot(mut v, 28.0) { mut v =>
+                kit.icon_button(
+                    mut v, "ghost $name", name, symbol, kit.IconButton { role: .Ghost }, p, .Press(name.clone())
+                )
+            }
+        }
         f.line(34.0)
-        f.slot(mut v, 34.0) { mut v => kit.icon_button(mut v, "send", "Send", "arrow.up", kit.IconButton { role: .Primary, side: 34.0, size: 15.0 }, p, .Press("Send")) }
-        f.slot(mut v, 34.0) { mut v => kit.icon_button(mut v, "stop", "Stop", "stop.fill", kit.IconButton { role: .Destructive, side: 34.0, size: 13.0 }, p, .Press("Stop")) }
-        f.slot(mut v, 34.0) { mut v => kit.icon_button(mut v, "square", "Attach", "paperclip", kit.IconButton { side: 34.0, corner: 8.0 }, p, .Press("Attach")) }
-        f.slot(mut v, 34.0) { mut v => kit.icon_button(mut v, "off", "Send", "arrow.up", kit.IconButton { role: .Primary, side: 34.0, size: 15.0, use: off }, p, .Press("Send")) }
+        f.slot(mut v, 34.0) { mut v =>
+            kit.icon_button(
+                mut v, "send", "Send", "arrow.up", kit.IconButton { role: .Primary, side: 34.0, size: 15.0 }, p,
+                .Press("Send")
+            )
+        }
+        f.slot(mut v, 34.0) { mut v =>
+            kit.icon_button(
+                mut v, "stop", "Stop", "stop.fill", kit.IconButton { role: .Destructive, side: 34.0, size: 13.0 }, p,
+                .Press("Stop")
+            )
+        }
+        f.slot(mut v, 34.0) { mut v =>
+            kit.icon_button(
+                mut v, "square", "Attach", "paperclip", kit.IconButton { side: 34.0, corner: 8.0 }, p, .Press("Attach")
+            )
+        }
+        f.slot(mut v, 34.0) { mut v =>
+            kit.icon_button(
+                mut v, "off", "Send", "arrow.up", kit.IconButton { role: .Primary, side: 34.0, size: 15.0, use: off },
+                p, .Press("Send")
+            )
+        }
         let marks: [(str, str); 3] = [("Bold", "bold"), ("Italic", "italic"), ("Underline", "underline")]
-        for i in 0..3 { f.slot(mut v, 28.0) { mut v => kit.icon_button(mut v, marks[i].0, marks[i].0, marks[i].1, kit.IconButton { role: .Ghost, corner: 7.0, on: s.on[i] }, p, .Toggle(i)) } }
+        for i in 0..3 {
+            f.slot(mut v, 28.0) { mut v =>
+                kit.icon_button(
+                    mut v, marks[i].0, marks[i].0, marks[i].1,
+                    kit.IconButton { role: .Ghost, corner: 7.0, on: s.on[i] }, p, .Toggle(i)
+                )
+            }
+        }
     }
     miso_ui.shelf(mut v, "Liquid Glass", 34.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 34.0, gap: 12.0 }
-        f.slot(mut v, 112.0) { mut v => kit.glass_button(mut v, "continue", "Continue", kit.GlassButton { id: PANES + 1 }, p, .Press("Continue")) }
-        f.slot(mut v, 96.0) { mut v => kit.glass_button(mut v, "off", "Continue", kit.GlassButton { id: PANES + 2, w: 96.0, use: off }, p, .Press("Continue")) }
-        f.slot(mut v, 34.0) { mut v => kit.glass_icon_button(mut v, "down", "Scroll to the End", "arrow.down", kit.GlassIcon { id: PANES + 3 }, p, .Press("Scroll to the End")) }
-        f.slot(mut v, 34.0) { mut v => kit.glass_icon_button(mut v, "up off", "Scroll to the Start", "arrow.up", kit.GlassIcon { id: PANES + 4, use: off }, p, .Press("Scroll to the Start")) }
+        f.slot(mut v, 112.0) { mut v =>
+            kit.glass_button(mut v, "continue", "Continue", kit.GlassButton { id: PANES + 1 }, p, .Press("Continue"))
+        }
+        f.slot(mut v, 96.0) { mut v =>
+            kit.glass_button(
+                mut v, "off", "Continue", kit.GlassButton { id: PANES + 2, w: 96.0, use: off }, p, .Press("Continue")
+            )
+        }
+        f.slot(mut v, 34.0) { mut v =>
+            kit.glass_icon_button(
+                mut v, "down", "Scroll to the End", "arrow.down", kit.GlassIcon { id: PANES + 3 }, p,
+                .Press("Scroll to the End")
+            )
+        }
+        f.slot(mut v, 34.0) { mut v =>
+            kit.glass_icon_button(
+                mut v, "up off", "Scroll to the Start", "arrow.up", kit.GlassIcon { id: PANES + 4, use: off }, p,
+                .Press("Scroll to the Start")
+            )
+        }
     }
     miso_ui.shelf(mut v, "Sized and links", 40.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 40.0, gap: 16.0 }
-        f.slot(mut v, 180.0) { mut v => kit.sized_button(mut v, "start", "Get Started", ui.Size { w: 180.0, h: 40.0 }, ui.Font.sized(15.0, ui.FACE_MEDIUM), kit.Use {}, p, .Press("Get Started")) }
-        f.slot(mut v, 84.0) { mut v => kit.link(mut v, "link", "Release notes", kit.Use {}, p, .Press("Release notes")) }
+        f.slot(mut v, 180.0) { mut v =>
+            kit.sized_button(
+                mut v, "start", "Get Started", ui.Size { w: 180.0, h: 40.0 }, ui.Font.sized(15.0, ui.FACE_MEDIUM),
+                kit.Use {}, p, .Press("Get Started")
+            )
+        }
+        f.slot(mut v, 84.0) { mut v =>
+            kit.link(mut v, "link", "Release notes", kit.Use {}, p, .Press("Release notes"))
+        }
         f.slot(mut v, 84.0) { mut v => kit.link(mut v, "link off", "Release notes", off, p, .Press("Release notes")) }
     }
-    let words = if s.count == 0 { "Press any of them." } else if s.count == 1 { "Pressed ${s.last}." } else { "Pressed ${s.last} ${s.count} times." }
-    miso_ui.shelf(mut v, "Last", 17.0, w, p) { mut v => miso_ui.say(mut v, "said", words, 0.0, kit.Text.Body.font(), p.secondary) }
+    let words = if s.count == 0 {
+        "Press any of them."
+    } else if s.count == 1 {
+        "Pressed ${s.last}."
+    } else {
+        "Pressed ${s.last} ${s.count} times."
+    }
+    miso_ui.shelf(mut v, "Last", 17.0, w, p) { mut v =>
+        miso_ui.say(mut v, "said", words, 0.0, kit.Text.Body.font(), p.secondary)
+    }
 }
 
 priv fn one(mut v: ui.View<Msg>, mut f: miso_ui.Flow, key: str, label: str, b: kit.Button, p: kit.Palette) {
     let name = if label == "" { b.name.clone() } else { label.clone() }
-    f.slot(mut v, kit.button_width(mut v, label, b)) { mut v => kit.button(mut v, key, label, b, p, .Press(name.clone())) }
+    f.slot(mut v, kit.button_width(mut v, label, b)) { mut v =>
+        kit.button(mut v, key, label, b, p, .Press(name.clone()))
+    }
 }
 
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
-        .Press(name) => { s.count = if s.last == name { s.count + 1 } else { 1 }; s.last = move name }
+        .Press(name) => {
+            s.count = if s.last == name { s.count + 1 } else { 1 }
+            s.last = move name
+        }
         .Toggle(i) => s.on[i] = !s.on[i]
     }
 }

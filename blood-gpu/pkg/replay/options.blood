@@ -23,7 +23,8 @@ pub fn Problem.line(p: Problem) -> str {
 
 /// Reads the arguments. `own` gets each option that is not a shared one, with what follows it.
 @inline
-pub fn read(mut k: replay.tools.Tools, args: [str], own: |str, str| -> Own) -> Options needs { std.sys.Fs } fails { Problem } {
+pub fn read(mut k: replay.tools.Tools, args: [str], own: |str, str| -> Own) -> Options
+    needs { std.sys.Fs } fails { Problem } {
     let o = Options {}
     let i: u64 = 0
     while i < args.len {
@@ -31,12 +32,30 @@ pub fn read(mut k: replay.tools.Tools, args: [str], own: |str, str| -> Own) -> O
         // Most options are followed by a value.
         let used: u64 = 2
         match args[i] {
-            "--light" => { o.look = .Light; used = 1 }
-            "--dark" => { o.look = .Dark; used = 1 }
-            "--hud" => { k.hud = true; used = 1 }
-            "--slow" => { k.slow = true; used = 1 }
-            "--calm" => { k.calm = true; used = 1 }
-            "--bench" => { o.bench = true; used = 1 }
+            "--light" => {
+                o.look = .Light
+                used = 1
+            }
+            "--dark" => {
+                o.look = .Dark
+                used = 1
+            }
+            "--hud" => {
+                k.hud = true
+                used = 1
+            }
+            "--slow" => {
+                k.slow = true
+                used = 1
+            }
+            "--calm" => {
+                k.calm = true
+                used = 1
+            }
+            "--bench" => {
+                o.bench = true
+                used = 1
+            }
             "--page" => o.names.push(move value)
             "--hot" => k.hot = move value
             "--out" => k.folder = move value

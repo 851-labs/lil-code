@@ -35,7 +35,10 @@ fn sections_in(tops: [f32], end: f32, from: f32, to: f32) -> Range {
     let last: u64 = 0
     for i in 0..tops.len() {
         let bottom = if i + 1 < tops.len() { tops[i + 1] } else { end }
-        if tops[i] < to && bottom > from { first = std.num.min<u64>(first, i); last = i + 1 }
+        if tops[i] < to && bottom > from {
+            first = std.num.min<u64>(first, i)
+            last = i + 1
+        }
     }
     Range { first: std.num.min<u64>(first, last), end: last }
 }

@@ -17,19 +17,32 @@ const PANES: u32 = miso_ui.NATIVE + 700
 
 priv fn branches(s: State) -> kit.ComboMenu {
     let o: Vec<kit.ComboOption> = [
-        kit.ComboOption { id: "main", title: "main", detail: "2 min ago", symbol: "arrow.triangle.branch", section: "Local" }
-        kit.ComboOption { id: "icons", title: "new-icons", detail: "1 h ago", symbol: "arrow.triangle.branch", section: "Local" }
-        kit.ComboOption { id: "cafe", title: "café-menu", detail: "Tuesday", symbol: "arrow.triangle.branch", section: "Local" }
+        kit.ComboOption {
+            id: "main", title: "main", detail: "2 min ago", symbol: "arrow.triangle.branch", section: "Local"
+        }
+        kit.ComboOption {
+            id: "icons", title: "new-icons", detail: "1 h ago", symbol: "arrow.triangle.branch", section: "Local"
+        }
+        kit.ComboOption {
+            id: "cafe", title: "café-menu", detail: "Tuesday", symbol: "arrow.triangle.branch", section: "Local"
+        }
     ]
-    for i in 1u64..15 { o.push(kit.ComboOption { id: "r$i", title: "release/2.$i", symbol: "tag", section: "Releases" }) }
+    for i in 1u64..15 {
+        o.push(kit.ComboOption { id: "r$i", title: "release/2.$i", symbol: "tag", section: "Releases" })
+    }
     kit.ComboMenu { options: move o, selected: s.chosen.clone() }
 }
 priv fn sorts(s: State) -> kit.ComboMenu {
-    kit.ComboMenu { selected: s.sort.clone(), options: [
-        kit.ComboOption { id: "recent", title: "Most Recent", section: "Sort by" }
-        kit.ComboOption { id: "name", title: "Name", section: "Sort by" }
-        kit.ComboOption { id: "more", title: "Options", section: "More" }
-    ], pages: [kit.ComboPage { id: "more", title: "Options", options: [kit.ComboOption { id: "hide", title: if s.hide { "Show Archived" } else { "Hide Archived" } }] }] }
+    let hide = kit.ComboOption { id: "hide", title: if s.hide { "Show Archived" } else { "Hide Archived" } }
+    kit.ComboMenu {
+        selected: s.sort.clone()
+        options: [
+            kit.ComboOption { id: "recent", title: "Most Recent", section: "Sort by" }
+            kit.ComboOption { id: "name", title: "Name", section: "Sort by" }
+            kit.ComboOption { id: "more", title: "Options", section: "More" }
+        ]
+        pages: [kit.ComboPage { id: "more", title: "Options", options: [move hide] }]
+    }
 }
 
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
@@ -41,16 +54,35 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         // A steady width: that of the longest choice.
         let wide = kit.popup_width(mut v, ACCESS[1], kit.Popup {})
         f.slot(mut v, wide) { mut v => kit.popup(mut v, "access", "Access", now, kit.Popup { w: wide }, p, .Ask(0)) }
-        f.slot(mut v, wide) { mut v => kit.popup(mut v, "off", "Access, off", now, kit.Popup { w: wide, use: off }, p, .Ask(0)) }
-        f.slot(mut v, wide) { mut v => kit.popup(mut v, "focused", "Access, focused", now, kit.Popup { w: wide, use: kit.Use { pose: .Focused, tab: false } }, p, .Ask(0)) }
+        f.slot(mut v, wide) { mut v =>
+            kit.popup(mut v, "off", "Access, off", now, kit.Popup { w: wide, use: off }, p, .Ask(0))
+        }
+        f.slot(mut v, wide) { mut v =>
+            kit.popup(
+                mut v, "focused", "Access, focused", now,
+                kit.Popup { w: wide, use: kit.Use { pose: .Focused, tab: false } }, p, .Ask(0)
+            )
+        }
     }
     let list = branches(s)
     miso_ui.shelf(mut v, "Combo box", kit.COMBO_H, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: kit.COMBO_H, gap: 12.0 }
         let b = kit.ComboButton { label: "Branch", w: 180.0 }
-        f.slot(mut v, 180.0) { mut v => kit.combo_button(mut v, "branch", s.branch, list, b, p) { move m => .Branch(move m) } }
-        f.slot(mut v, 180.0) { mut v => kit.combo_button(mut v, "branch off", s.branch, list, kit.ComboButton { label: "Branch, off", w: 180.0, use: off }, p) { move m => .Branch(move m) } }
-        f.slot(mut v, 220.0) { mut v => miso_ui.say(mut v, "help", "Type to filter. “cafe” finds “café”.", 0.0, kit.Text.Subheadline.font(), p.secondary) }
+        f.slot(mut v, 180.0) { mut v =>
+            kit.combo_button(mut v, "branch", s.branch, list, b, p) { move m => .Branch(move m) }
+        }
+        f.slot(mut v, 180.0) { mut v =>
+            kit.combo_button(
+                mut v, "branch off", s.branch, list, kit.ComboButton { label: "Branch, off", w: 180.0, use: off }, p
+            ) { move m =>
+                .Branch(move m)
+            }
+        }
+        f.slot(mut v, 220.0) { mut v =>
+            miso_ui.say(
+                mut v, "help", "Type to filter. “cafe” finds “café”.", 0.0, kit.Text.Subheadline.font(), p.secondary
+            )
+        }
     }
     let order = sorts(s)
     miso_ui.shelf(mut v, "With pages", kit.COMBO_H, w, p) { mut v =>
@@ -60,22 +92,38 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
 }
 
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
-    kit.combo_menu(mut v, "branch menu", s.branch, branches(s), kit.Combo { glass: PANES + 1, prompt: "Search branches…" }, p) { move m => .Branch(move m) }
-    kit.combo_menu(mut v, "sort menu", s.bare, sorts(s), kit.Combo { glass: PANES + 2, prompt: "Search options…" }, p) { move m => .Bare(move m) }
+    kit.combo_menu(
+        mut v, "branch menu", s.branch, branches(s), kit.Combo { glass: PANES + 1, prompt: "Search branches…" }, p
+    ) { move m =>
+        .Branch(move m)
+    }
+    kit.combo_menu(
+        mut v, "sort menu", s.bare, sorts(s), kit.Combo { glass: PANES + 2, prompt: "Search options…" }, p
+    ) { move m =>
+        .Bare(move m)
+    }
 }
 
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Ask(_) => {
             let m = ui.Menu.new<Msg>()
-            for i in 0..3 { m.item(ACCESS[i], .Access(i)); m.checked(i == s.access) }
+            for i in 0..3 {
+                m.item(ACCESS[i], .Access(i))
+                m.checked(i == s.access)
+            }
             cmds.pop_up(move m)
         }
         .Access(i) => s.access = i
-        .Branch(m) => { let list = branches(s); if s.branch.on(move m, list, mut cmds) is .Some(pick) { s.chosen = pick.id.clone() } }
+        .Branch(m) => {
+            let list = branches(s)
+            if s.branch.on(move m, list, mut cmds) is .Some(pick) { s.chosen = pick.id.clone() }
+        }
         .Bare(m) => {
             let list = sorts(s)
-            if s.bare.on(move m, list, mut cmds) is .Some(pick) { if pick.page == "" { s.sort = pick.id.clone() } else { s.hide = !s.hide } }
+            if s.bare.on(move m, list, mut cmds) is .Some(pick) {
+                if pick.page == "" { s.sort = pick.id.clone() } else { s.hide = !s.hide }
+            }
         }
     }
 }

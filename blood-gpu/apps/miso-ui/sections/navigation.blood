@@ -14,8 +14,16 @@ pub fn start() -> State {
     let s = State {
         list: kit.navigation.State { name: "Threads", top: 8.0, drags: true }
         folders: [
-            Folder { id: "garden", title: "Garden", chats: [("beds", "Plan the raised beds"), ("water", "Water on a schedule"), ("bulbs", "Order spring bulbs")] }
-            Folder { id: "site", title: "Website", chats: [("menu", "Fix the menu on phones"), ("fonts", "Load fonts faster")] }
+            Folder {
+                id: "garden", title: "Garden"
+                chats: [
+                    ("beds", "Plan the raised beds"), ("water", "Water on a schedule"), ("bulbs", "Order spring bulbs")
+                ]
+            }
+            Folder {
+                id: "site", title: "Website"
+                chats: [("menu", "Fix the menu on phones"), ("fonts", "Load fonts faster")]
+            }
             Folder { id: "old", title: "Archive", open: false, chats: [("trip", "Pack for the trip")] }
         ]
     }
@@ -25,12 +33,24 @@ pub fn start() -> State {
 }
 
 priv fn State.rows(s: State) -> Vec<kit.navigation.Item> {
-    let out: Vec<kit.navigation.Item> = [kit.navigation.Item { fixed: true, detail: "⌘N", ..kit.navigation.Item.new("new", "New Thread", "square.and.pencil") }, kit.navigation.Item.heading("projects", "Projects")]
+    let out: Vec<kit.navigation.Item> = [
+        kit.navigation.Item {
+            fixed: true, detail: "⌘N", ..kit.navigation.Item.new("new", "New Thread", "square.and.pencil")
+        }
+        kit.navigation.Item.heading("projects", "Projects")
+    ]
     for f in s.folders {
-        out.push(kit.navigation.Item { role: .Group, expanded: .Some(f.open), ..kit.navigation.Item.new(f.id, f.title, "folder") })
+        out.push(kit.navigation.Item {
+            role: .Group, expanded: .Some(f.open), ..kit.navigation.Item.new(f.id, f.title, "folder")
+        })
         if !f.open { continue }
         for (id, title) in f.chats {
-            out.push(kit.navigation.Item { parent: f.id.clone(), indentation: 18.0, secondary: true, detail: if id == "menu" { "3 min" } else { "" }, actions: [kit.navigation.Action { symbol: "archivebox", label: "Archive" }], ..kit.navigation.Item.new(id, title, "") })
+            out.push(kit.navigation.Item {
+                parent: f.id.clone(), indentation: 18.0, secondary: true
+                detail: if id == "menu" { "3 min" } else { "" }
+                actions: [kit.navigation.Action { symbol: "archivebox", label: "Archive" }]
+                ..kit.navigation.Item.new(id, title, "")
+            })
         }
     }
     out
@@ -41,31 +61,56 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     miso_ui.shelf(mut v, "Sidebar", 26.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: H, gap: 24.0 }
         f.slot(mut v, W) { mut v =>
-            v.stack("well", ui.Box { w: .Fixed(W), h: .Fixed(H), style: v.style(ui.Style { bg: .Some(p.fill_weak), radius: kit.RADIUS_PANEL, squircle: true, clip_children: true }) }) { mut v =>
-                v.scope("list", |move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut v => s.list.draw(p, mut v, W, H) }
+            v.stack(
+                "well",
+                ui.Box {
+                    w: .Fixed(W), h: .Fixed(H)
+                    style: v.style(ui.Style {
+                        bg: .Some(p.fill_weak), radius: kit.RADIUS_PANEL, squircle: true
+                        clip_children: true
+                    })
+                }
+            ) { mut v =>
+                v.scope("list", |move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut v =>
+                    s.list.draw(p, mut v, W, H)
+                }
             }
         }
         // Beside the list, or right under it when there is no room.
         if f.x + 300.0 > f.w { f.line(124.0) }
         f.slot(mut v, 300.0) { mut v => v.col("help", ui.Box { gap: 6.0 }) { mut v =>
-            for (key, words) in [("one", "Drag a thread to another project."), ("two", "Right-click one to rename it."), ("three", "Type the start of a name to go there."), ("four", "Left and Right fold and unfold.")] { miso_ui.say(mut v, key, words, 0.0, kit.Text.Body.font(), p.secondary) }
+            for (key, words) in [
+                ("one", "Drag a thread to another project."), ("two", "Right-click one to rename it.")
+                ("three", "Type the start of a name to go there."), ("four", "Left and Right fold and unfold.")
+            ] {
+                miso_ui.say(mut v, key, words, 0.0, kit.Text.Body.font(), p.secondary)
+            }
             v.spacer("gap", .Fixed(1.0), .Fixed(8.0))
-            miso_ui.say(mut v, "said", if s.said == "" { "Water on a schedule" } else { s.said }, 296.0, kit.Text.Headline.font(), p.label)
+            miso_ui.say(
+                mut v, "said", if s.said == "" { "Water on a schedule" } else { s.said }, 296.0,
+                kit.Text.Headline.font(), p.label
+            )
         } }
     }
 }
 
 /// The row under the pointer while it is dragged.
-pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) { v.scope("carried", |move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut v => s.list.draw_carried(p, mut v) } }
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.scope("carried", |move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut v => s.list.draw_carried(p, mut v) }
+}
 
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .List(m) => {
-            let ask = cmds.scope(|move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut c => s.list.on(move m, mut c) }
+            let ask = cmds.scope(|move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut c =>
+                s.list.on(move m, mut c)
+            }
             if move ask is .Some(e) { s.answer(move e, mut cmds) }
         }
         .Chose(id) => s.archive(id, cmds.now())
-        .Rename(id) => cmds.scope(|move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut c => s.list.begin_rename(id, mut c) }
+        .Rename(id) => cmds.scope(|move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut c =>
+            s.list.begin_rename(id, mut c)
+        }
     }
 }
 
@@ -73,43 +118,70 @@ priv fn State.answer(mut s: State, move e: kit.navigation.Event, mut cmds: ui.Cm
     match move e {
         .Selected { id, .. } => s.said = s.title_of(id)
         .Highlighted(_) => {}
-        .Toggled(id) => { for i in 0..s.folders.len() { if s.folders[i].id == id { s.folders[i].open = !s.folders[i].open } }; s.show("", cmds.now()) }
+        .Toggled(id) => {
+            for i in 0..s.folders.len() { if s.folders[i].id == id { s.folders[i].open = !s.folders[i].open } }
+            s.show("", cmds.now())
+        }
         .Acted { id, .. } => s.archive(id, cmds.now())
         .Menu(id) => if s.folder_of(id) is .Some(_) {
             let m = ui.Menu.new<Msg>()
-            m.item("Rename…", .Rename(id.clone())); m.symbol("pencil")
-            m.item("Archive", .Chose(id.clone())); m.symbol("archivebox")
+            m.item("Rename…", .Rename(id.clone()))
+            m.symbol("pencil")
+            m.item("Archive", .Chose(id.clone()))
+            m.symbol("archivebox")
             cmds.context_menu_at(s.list.row_id(id), move m)
         }
         .Dropped { id, group, before } => {
             let chat = (id.clone(), s.title_of(id))
             s.remove(id)
             for i in 0..s.folders.len() { if s.folders[i].id == group {
-                let at = if s.folders[i].chats.find_index({ c => c.0 == before }) is .Some(k) { k } else { s.folders[i].chats.len() }
+                let at = if s.folders[i].chats.find_index({ c => c.0 == before }) is .Some(k) {
+                    k
+                } else {
+                    s.folders[i].chats.len()
+                }
                 try { s.folders[i].chats.insert(at, chat.clone())? } catch { std.NotFound { .. } => {} }
                 s.folders[i].open = true
             } }
             s.show(id, cmds.now())
         }
         .Renamed { id, title } => {
-            for i in 0..s.folders.len() { for k in 0..s.folders[i].chats.len() { if s.folders[i].chats[k].0 == id { s.folders[i].chats[k] = (id.clone(), title.clone()) } } }
+            for i in 0..s.folders.len() {
+                for k in 0..s.folders[i].chats.len() {
+                    if s.folders[i].chats[k].0 == id { s.folders[i].chats[k] = (id.clone(), title.clone()) }
+                }
+            }
             s.said = s.title_of("${s.list.selected()}")
             s.show("", cmds.now())
         }
     }
 }
-priv fn State.show(mut s: State, reveal: str, now: u64) { let chosen = "${s.list.selected()}"; let rows = s.rows(); s.list.apply(move rows, chosen, reveal, now) }
-priv fn State.folder_of(s: State, id: str) -> Option<u64> { s.folders.find_index({ f => f.chats.find_index({ c => c.0 == id }) is .Some(_) }) }
+priv fn State.show(mut s: State, reveal: str, now: u64) {
+    let chosen = "${s.list.selected()}"
+    let rows = s.rows()
+    s.list.apply(move rows, chosen, reveal, now)
+}
+priv fn State.folder_of(s: State, id: str) -> Option<u64> {
+    s.folders.find_index({ f => f.chats.find_index({ c => c.0 == id }) is .Some(_) })
+}
 priv fn State.title_of(s: State, id: str) -> str {
     for f in s.folders { for (own, title) in f.chats { if own == id { return title.clone() } } }
     "New Thread"
 }
 priv fn State.remove(mut s: State, id: str) {
-    for i in 0..s.folders.len() { if s.folders[i].chats.find_index({ c => c.0 == id }) is .Some(k) { try { let _ = s.folders[i].chats.remove(k)? } catch { std.NotFound { .. } => {} } } }
+    for i in 0..s.folders.len() {
+        if s.folders[i].chats.find_index({ c => c.0 == id }) is .Some(k) {
+            try { let _ = s.folders[i].chats.remove(k)? } catch { std.NotFound { .. } => {} }
+        }
+    }
 }
 /// Moves a thread to the last folder.
 priv fn State.archive(mut s: State, id: str, now: u64) {
     let chat = (id.clone(), s.title_of(id))
     let last = s.folders.len() - 1
-    if s.folder_of(id) is .Some(i) && i < last { s.remove(id); s.folders[last].chats.push(move chat); s.show("", now) }
+    if s.folder_of(id) is .Some(i) && i < last {
+        s.remove(id)
+        s.folders[last].chats.push(move chat)
+        s.show("", now)
+    }
 }

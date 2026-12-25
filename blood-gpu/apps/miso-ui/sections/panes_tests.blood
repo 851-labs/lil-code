@@ -9,19 +9,35 @@ struct App { inner: State, calm: bool }
 struct Rig { w: ui.Scene<Msg>, sh: ui.FakeShell = ui.FakeShell {}, s: App }
 
 priv fn show(s: App, mut v: ui.View<Msg>) {
-    v.col("page", ui.Box {}) { mut v => draw(s.inner, v.vw, kit.Palette { reduce_motion: s.calm, ..kit.palette_of(v.look()) }, mut v) }
+    v.col("page", ui.Box {}) { mut v =>
+        draw(s.inner, v.vw, kit.Palette { reduce_motion: s.calm, ..kit.palette_of(v.look()) }, mut v)
+    }
 }
-priv fn take(mut s: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> { on(mut s.inner, move msg, mut cmds); move cmds }
+priv fn take(mut s: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    on(mut s.inner, move msg, mut cmds)
+    move cmds
+}
 
 priv fn rig(calm: bool = false) -> Rig {
     let r = Rig { w: ui.Scene.new<Msg>(900.0, 600.0), s: App { inner: start(), calm } }
     r.frames(2)
     move r
 }
-priv fn Rig.input(mut r: Rig, e: ui.Input) { r.w.input_with(mut r.s, e, show, take); let _ = r.w.step_with(r.s, mut r.sh, ui.OutlineText {}, show) }
-priv fn Rig.frames(mut r: Rig, n: u64) { for _ in 0..n { let now = r.w.now_ns + FRAME; r.input(.Tick { now_ns: now }) } }
+priv fn Rig.input(mut r: Rig, e: ui.Input) {
+    r.w.input_with(mut r.s, e, show, take)
+    let _ = r.w.step_with(r.s, mut r.sh, ui.OutlineText {}, show)
+}
+priv fn Rig.frames(mut r: Rig, n: u64) {
+    for _ in 0..n {
+        let now = r.w.now_ns + FRAME
+        r.input(.Tick { now_ns: now })
+    }
+}
 priv fn Rig.click(mut r: Rig, name: str) {
-    let .Some(b) = r.w.place_named(name) else { assert false; return }
+    let .Some(b) = r.w.place_named(name) else {
+        assert false
+        return
+    }
     let (x, y) = (b.x + b.w * 0.5, b.y + b.h * 0.5)
     r.input(.Down { x, y })
     r.input(.Up { x, y })
