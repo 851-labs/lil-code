@@ -144,7 +144,8 @@ pub fn Api.send(a: Api, p: Prepared) -> str needs { Host } fails { live.service.
     result?
 }
 
-/// Sends and decodes. An unreadable success stays in the outbox.
+/// Sends and decodes. An unreadable success stays in the outbox. If that can't be written, the person still
+/// hears that the answer made no sense.
 fn Api.command<T: std.Json>(a: Api, p: Prepared) -> T needs { Host } fails { live.service.Failure } {
     let text = a.send(p)?
     std.json.decode<T>(text) ?? {

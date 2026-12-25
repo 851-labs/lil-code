@@ -67,6 +67,7 @@ pub fn ConversationDirectory.apply(mut d: ConversationDirectory, edit: SidebarEd
             let .Some(to) = insertion_point(before, [s.id.clone() for s in d.sections]) else { return false }
             if id == before { return false }
             let .Some(section) = d.sections.try_remove(from) else { return false }
+            // Both places were in the list, so this can't miss.
             d.sections.insert(if to > from { to - 1 } else { to }, move section) ?? ()
             true
         }
@@ -135,6 +136,7 @@ priv fn ConversationDirectory.lift(mut d: ConversationDirectory, thread: str) {
 priv fn placed(thread: str, before: str, among: Vec<str>) -> Option<Vec<str>> {
     let order = [id.clone() for id in among if id != thread]
     let .Some(at) = insertion_point(before, order) else { return .None }
+    // `at` is at most the length.
     order.insert(at, thread.clone()) ?? ()
     .Some(move order)
 }

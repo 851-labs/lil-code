@@ -30,6 +30,7 @@ fn App.row(app: App, id: str) -> Option<view ConversationRow> {
 }
 fn App.replace_row(mut app: App, row: ConversationRow) {
     app.state.threads.retain { r => r.id != row.id }
+    // The front is always there.
     app.state.threads.insert(0, row.clone()) ?? ()
 }
 

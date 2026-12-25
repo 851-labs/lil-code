@@ -109,6 +109,7 @@ fn LocalSettings.remember_account(
         fail setup(.AccountChanged)
     }
     s.accounts.retain { a => a.id != next.id && (next.key || a.key || a.provider != next.provider) }
+    // The front is always there.
     s.accounts.insert(0, next) ?? ()
     s.use_tools(choice.tools)
 }

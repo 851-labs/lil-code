@@ -51,6 +51,7 @@ pub fn live.link.Snapshot.show(w: live.link.Snapshot, scope: WindowScope, now: u
     w.add_elsewhere(mut s, now)
     // Never turn the draft of a missing conversation into a new prompt.
     if !scope.selected.is_empty() && s.threads.find_index({ r => r.id == scope.selected.text }) is .None {
+        // The front is always there.
         s.threads.insert(
             0, model.ConversationRow { id: scope.selected.text.clone(), title: "Saved conversation", model: "Default" }
         ) ?? ()

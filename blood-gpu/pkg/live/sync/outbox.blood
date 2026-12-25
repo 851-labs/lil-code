@@ -53,7 +53,8 @@ pub fn Outbox.find(o: Outbox, request_id: live.RequestId) -> Option<Prepared> ne
     read_saved(o.path(request_id))
 }
 
-/// The outcome is known, or the person chose to stop tracking it.
+/// The outcome is known, or the person chose to stop tracking it. A file that can't be removed is offered again
+/// later, and the server knows its request ID.
 pub fn Outbox.resolve(o: Outbox, request_id: live.RequestId) needs { std.sys.Fs } {
     std.sys.Fs.remove(o.path(request_id)) ?? ()
 }

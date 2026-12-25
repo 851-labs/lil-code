@@ -43,7 +43,7 @@ priv fn App.start_sample(mut app: App, move intent: TurnIntent, move input: Draf
         app.fresh = Draft {}
         app.selected = id.clone()
     }
-    // A new message brings its conversation to the top.
+    // A new message brings its conversation to the top. `at` is where it was taken out, so it still fits.
     app.threads.insert(if sends { 0 } else { at }, move c) ?? ()
     effects
 }

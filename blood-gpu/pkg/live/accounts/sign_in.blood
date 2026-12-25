@@ -38,6 +38,7 @@ fn Login.run(
     if !live.service.is_native_tool(program) || !is_signed(program, l.signature) { return .MissingTool }
     let folder = "${files.folder}/sign-in-${live.sync.fresh_id() ?? return .Failed}"
     live.service.private_folder(folder) ?? return .Failed
+    // Its random name is never used again, and the folder is private. A leftover does no harm.
     defer { std.sys.Fs.remove_tree(folder) ?? () }
     let now = std.sys.Fs.stat(program) ?? return .MissingTool
     if live.service.FileIdentity.of(now) != live.service.FileIdentity.of(before) { return .MissingTool }

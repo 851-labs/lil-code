@@ -116,6 +116,7 @@ priv fn App.place(mut app: App, source: u64, before: str, destination: Destinati
         if anchor.archived || anchor.pinned != pinned { return false }
         at = target
     }
+    // `at` is at most the length.
     order.insert(at, source) ?? ()
     app.threads[source].pinned = pinned
     if !pinned { app.threads[source].pinned_position = .None }
