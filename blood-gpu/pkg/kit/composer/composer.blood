@@ -152,6 +152,12 @@ fn tones(p: kit.Palette) -> Tones {
     }
 }
 
+/// The same on a page, where the round button is one like any other.
+fn page_tones(p: kit.Palette) -> Tones {
+    let t = tones(p)
+    Tones { full: p.words(true), off: p.words(false), plate: p.ink(kit.CONTROL), plate_off: p.ink(kit.CONTROL_OFF), down: p.ink(kit.CONTROL_PRESSED), ..t }
+}
+
 /// Puts `body` at `r` in the panel.
 @inline
 fn at<Msg>(mut v: ui.View<Msg>, key: str, r: ui.Rect, st: ui.StyleId, body: |mut ui.View<Msg>| -> ()) {
@@ -184,9 +190,9 @@ pub fn shorten<Msg>(mut v: ui.View<Msg>, text: str, font: ui.Font, w: f32) -> st
 }
 
 /// The round button that sends or stops, 30 points wide at `x`, `y` in the open stack. `on` lets it do its work.
-/// The arrow leaves upward as the square grows in its place, and comes back as it shrinks.
-pub fn primary(mut v: ui.View<Msg>, x: f32, y: f32, does: Primary, on: bool, p: kit.Palette, tips: kit.Tips) {
-    let t = tones(p)
+/// `glass` says that it is on the panel. The arrow leaves upward as the square grows in its place, and comes back as it shrinks.
+pub fn primary(mut v: ui.View<Msg>, x: f32, y: f32, does: Primary, on: bool, p: kit.Palette, tips: kit.Tips, glass: bool = true) {
+    let t = if glass { tones(p) } else { page_tones(p) }
     let stop = v.spring("stop", if does is .Stop { 1.0 } else { 0.0 }, kit.SWAP)
     let lit = ui.clamp01(v.spring("lit", if on { 1.0 } else { 0.0 }, ui.motion.SNAP))
     let fill = ui.Color.mix_srgb(t.plate_off, t.plate, lit)
