@@ -105,3 +105,18 @@ test "an item survives its key" {
     for item in items { assert SidebarItem.from_key(item.key()) == .Some(item.clone()) }
     assert SidebarItem.from_key("") == .None
 }
+
+test "the rows of many conversations cost a few allocations each" {
+    let app = App {}
+    for i in 0..50 {
+        let c = entry_in("conversation-number-$i-in-the-list", "a-project-with-a-long-id-${i % 5}")
+        for n in 0..20 { let _ = c.add(.Reply("Answer $n, which is long enough to need the heap")) }
+        app.threads.push(move c)
+    }
+    let layout = SidebarLayout { grouping: .Project }
+    let before = std.perf.heap_allocs()
+    let rows = layout.rows(app, false)
+    let cost = std.perf.heap_allocs() - before
+    // Copying a conversation would cost more than its row, because its messages come along.
+    assert rows.len() == 56 && cost < 5 * rows.len()
+}

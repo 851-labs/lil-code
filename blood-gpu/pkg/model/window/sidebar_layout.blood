@@ -51,9 +51,7 @@ pub fn SidebarLayout.rows(l: SidebarLayout, app: App, drop_targets: bool) -> Vec
     for i in 0..app.threads.len() {
         let group = l.parent(app.threads[i])
         if !group.is_section() && !list.groups.contains(group) { subgroups.push(group.clone()) }
-        let members = list.groups.lookup(group) ?? []
-        members.push(i)
-        list.groups.insert(move group, move members)
+        list.groups.push_entry(move group, i)
     }
     if drop_targets || list.groups.contains(.Pinned) { list.add(l, app, .Pinned, "Pinned") }
     for section in app.sections { list.add(l, app, .Custom(section.id.clone()), section.name) }
@@ -62,8 +60,8 @@ pub fn SidebarLayout.rows(l: SidebarLayout, app: App, drop_targets: bool) -> Vec
     }
     if !l.is_collapsed(.Main) {
         for group in subgroups {
-            let .Some(members) = list.groups.lookup(group) else { continue }
-            let first = app.threads[members[0]].clone()
+            let .Some(members) = list.groups.get_view(group) else { continue }
+            let first = app.threads[members[0]]
             match group {
                 .Project(id) => list.add(
                     l, app, group, app.folder_title(id, first.project, list.namesakes(app, subgroups, first.project))
