@@ -5,6 +5,8 @@
 /// s.list = kit.navigation.State { name: "Chats" }
 /// s.list.apply(rows, "chat-1", "", cmds.now())          // from `on`, whenever the rows change
 /// v.scope("chats", |move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut v => s.list.draw(p, mut v, 255.0, h) }
+/// // At the end of the window's root, if rows can be dragged:
+/// v.scope("carried", |move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut v => s.list.draw_carried(p, mut v) }
 /// ```
 namespace kit.navigation
 
@@ -50,6 +52,8 @@ pub struct State {
     mixes: Vec<Item> = []
     mixed_at: u64 = 0
     drag: Option<Drag> = .None
+    /// Escape ended a drag, and the button is still down.
+    let_go: bool = false
     rename: Option<Rename> = .None
     /// The node around everything.
     box: ui.Id = ui.Id.none()
@@ -68,7 +72,8 @@ struct Rename { id: str, text: str, seen: bool = false }
     Toggled(str)
     /// The button `action` of a row.
     Acted { id: str, action: u64 }
-    /// A right click on a row, or beside all of them for "". Answer with `Cmds.context_menu`.
+    /// A right click on a row, or beside all of them for "". Answer with
+    /// `Cmds.context_menu_at` and `State.row_id`: a menu from the keyboard opens at the row.
     Menu(str)
     /// A row was dropped in `group`, in front of `before`, or at the group's end for "".
     Dropped { id: str, group: str, before: str }
@@ -202,3 +207,18 @@ fn State.shown_at(s: State, i: u64, from: f32, h: f32) -> f32 {
 
 /// The node that has the keyboard, for `Cmds.focus`. Known after the first draw.
 pub fn State.focus_id(s: State) -> ui.Id { s.box.child("rows") }
+/// A row's node, or the whole list for "".
+pub fn State.row_id(s: State, id: str) -> ui.Id {
+    match s.layout.index.lookup(id) { .Some(i) => s.focus_id().child("row${s.layout.slots[i].key}"), .None => s.focus_id() }
+}
+/// The rows in sight that have a tooltip, and what it says. The owner shows them.
+pub fn State.tips(s: State, now: u64) -> Vec<(ui.Id, str)> {
+    let out: Vec<(ui.Id, str)> = []
+    let from = s.offset(now)
+    let r = s.layout.visible(from, from + s.held.view - s.top)
+    for i in r.start..r.end {
+        let item = s.layout.slots[i].item
+        if !item.tool_tip.is_empty() && !s.layout.slots[i].retiring() { out.push((s.row_id(item.id), item.tool_tip.clone())) }
+    }
+    out
+}

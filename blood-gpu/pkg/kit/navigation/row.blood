@@ -5,7 +5,7 @@ namespace kit.navigation
 const CELL: f32 = 2.0
 const ACTION: f32 = 22.0
 
-/// How a row is drawn. A row in the air has none of the states.
+/// How a row is drawn. A row in the air keeps its selection.
 struct Look { item: Item, m: Metrics, w: f32, selected: bool = false, hovered: bool = false, acting: bool = false, last: bool = false }
 
 /// Where things are in a row: its left edge, the middle of its words, and the edge its end parts share.
@@ -21,7 +21,7 @@ fn State.draw_row(s: State, mut v: ui.View<Msg>, p: kit.Palette, row: Placed, w:
     let key = "row${slot.key}"
     let live = !slot.retiring()
     let height = ui.engine.on_pixels(row.y + row.m.height) - ui.engine.on_pixels(row.y)
-    let hovered = live && s.drag is .None && !item.is_label() && s.style is .Sidebar && v.hover_within(v.scope_id().child(key))
+    let hovered = live && !s.carries() && !item.is_label() && s.style is .Sidebar && v.hover_within(v.scope_id().child(key))
     let cut = height < row.m.content_height
     // With Reduce Motion a new row is in its place at once and only fades in.
     let alpha = if calm && s.start.is_some() && slot.from.opacity < 1.0 { s.clock(now) } else { row.m.opacity }
@@ -31,6 +31,7 @@ fn State.draw_row(s: State, mut v: ui.View<Msg>, p: kit.Palette, row: Placed, w:
         acting: hovered && !editing && s.row_actions && !item.actions.is_empty(), last: row.slot + 1 == s.layout.slots.len()
     }
     let g = v.open_stack(key, ui.Box { w: .Fixed(w), h: .Fixed(height), style: if cut || alpha < 1.0 { v.style(ui.Style { opacity: alpha, clip_children: cut }) } else { ui.StyleId.none() } })
+    s.draw_fill(mut v, p, l)
     // A row that folds keeps its height and is cut off.
     let face = v.open_stack("face", ui.Box { w: .Fixed(w), h: .Fixed(row.m.content_height) })
     s.draw_face(mut v, p, l, now)
@@ -48,7 +49,7 @@ fn State.draw_row(s: State, mut v: ui.View<Msg>, p: kit.Palette, row: Placed, w:
     v.keep_focus()
     if s.drags && item.role is .Item && !item.fixed {
         v.on_drag(|e: ui.DragEvent| -> Option<Msg> {
-            if e.kind is .Cancel { return .Some(.DragOff) }
+            if e.kind is .Cancel { return .Some(.DragOff { keys: false }) }
             if e.strayed < DRAG_FROM {
                 // The engine leaves the click of a row that can be dragged to it.
                 let inside = e.x >= e.rect.x && e.x <= e.rect.right() && e.y >= e.rect.y && e.y <= e.rect.bottom()
@@ -56,19 +57,18 @@ fn State.draw_row(s: State, mut v: ui.View<Msg>, p: kit.Palette, row: Placed, w:
             }
             if e.kind is .End { return .Some(.Drop) }
             let wide: f32 = if e.x < e.rect.x { e.x - e.rect.x } else if e.x > e.rect.right() { e.x - e.rect.right() } else { 0.0 }
-            .Some(.Drag { id: item.id.clone(), grab: e.start_y - e.rect.y, dx: e.dx, dy: e.dy, wide })
+            .Some(.Drag { id: item.id.clone(), row: e.rect, grab: e.start_y - e.rect.y, dx: e.dx, dy: e.dy, wide })
         })
     }
 }
 
-/// The fill, the words and the symbols.
+/// The words and the symbols.
 fn State.draw_face(s: State, mut v: ui.View<Msg>, p: kit.Palette, l: Look, now: u64) {
     let item = l.item
     let menu = s.style is .Menu
     let chosen: Option<ui.Color> = if menu && l.selected { .Some(p.on_accent) } else { .None }
     let quiet = chosen ?? p.secondary
     let k = s.marks(l)
-    s.draw_fill(mut v, p, l)
     // What the row showed a moment ago is mixed out.
     let old: Option<u64> = if now < s.mixed_at + MIX_NS && !l.item.id.is_empty() { s.old_of(item.id) } else { .None }
     let t = if old is .Some(_) { ui.clamp01((if now > s.mixed_at { now - s.mixed_at } else { 0 }).to_f32() / MIX_NS.to_f32()) } else { 1.0 }
@@ -95,22 +95,22 @@ fn State.draw_face(s: State, mut v: ui.View<Msg>, p: kit.Palette, l: Look, now: 
         if fits {
             let words = fitted(mut v, item.detail, small, wide - CELL * 2.0, false)
             let x = end - CELL - v.measure_text(words, small)
-            paint(mut v, words, x, k.mid - 8.0, 14.0, small, quiet.scale_alpha(if was.detail == item.detail { 1.0 } else { t }))
-            if was.detail != item.detail { let gone = v.measure_text(was.detail, small); paint(mut v, was.detail, end - CELL - gone, k.mid - 8.0, 14.0, small, quiet.scale_alpha(1.0 - t)) }
+            paint(mut v, words, x, k.mid - 8.5, 14.0, small, quiet.scale_alpha(if was.detail == item.detail { 1.0 } else { t }))
+            if was.detail != item.detail { let gone = v.measure_text(was.detail, small); paint(mut v, was.detail, end - CELL - gone, k.mid - 8.5, 14.0, small, quiet.scale_alpha(1.0 - t)) }
             end -= wide + 7.0
         }
     }
     let ink = chosen ?? if heading || item.secondary { p.secondary } else { p.label }
     let room = end - start - CELL * 2.0
     let tall: f32 = if heading { 14.0 } else { 16.0 }
-    let y = k.mid - tall / 2.0 - l.m.subtitle * 8.0
+    let y = k.mid - tall / 2.0 - l.m.subtitle * 8.0 - if heading { 0.5 } else { 0.0 }
     // A heading has to be legible in the first frame.
     let turned = !heading && was.title != item.title
     paint(mut v, fitted(mut v, item.title, font, room, item.truncates_middle), start + CELL, y, tall, font, ink.scale_alpha(if turned { t } else { 1.0 }))
     if turned { paint(mut v, fitted(mut v, was.title, font, room, was.truncates_middle), start + CELL, y, tall, font, ink.scale_alpha(1.0 - t)) }
     if l.m.subtitle > 0.0 {
         let words = if item.subtitle.is_empty() { was.subtitle.clone() } else { item.subtitle.clone() }
-        paint(mut v, fitted(mut v, words, small, room, false), start + CELL, k.mid + 1.0, 14.0, small, quiet.scale_alpha(l.m.subtitle * if was.subtitle == item.subtitle || was.subtitle.is_empty() || item.subtitle.is_empty() { 1.0 } else { t }))
+        paint(mut v, fitted(mut v, words, small, room, false), start + CELL, k.mid + 0.5, 14.0, small, quiet.scale_alpha(l.m.subtitle * if was.subtitle == item.subtitle || was.subtitle.is_empty() || item.subtitle.is_empty() { 1.0 } else { t }))
     }
     if !item.symbol.is_empty() && !(opens && item.role is .Group) { marks.push(Mark { key: "icon", symbol: item.symbol.clone(), x: k.x, box: 18.0, pt: item.symbol_size, ink: chosen ?? item.symbol_color ?? p.secondary }) }
     for m in marks { draw_mark(mut v, m, k.mid) }
@@ -129,9 +129,10 @@ priv fn chevron(mut v: ui.View<Msg>, turn: f32, ink: ui.Color) {
     v.canvas("chevron", ui.Size { w: 16.0, h: 16.0 }) { mut c, _ =>
         let mid = ui.canvas.Pt.new(8.0, 8.0)
         let a = turn * ui.motion.TAU / 4.0
-        let tip = ui.canvas.Pt.new(9.9, 8.0).rotate(mid, a)
+        // The symbol sits half a point off the middle that it turns around.
+        let tip = ui.canvas.Pt.new(10.4, 7.75).rotate(mid, a)
         let st = ui.canvas.StrokeStyle { width: 1.05, ink, caps: ui.CAP_ROUND }
-        kit.elbow(mut c, ui.canvas.Pt.new(6.1, 4.3).rotate(mid, a), tip, ui.canvas.Pt.new(6.1, 11.7).rotate(mid, a), st)
+        kit.elbow(mut c, ui.canvas.Pt.new(6.6, 4.05).rotate(mid, a), tip, ui.canvas.Pt.new(6.6, 11.45).rotate(mid, a), st)
     }
     v.decorative()
 }
@@ -144,12 +145,14 @@ priv fn draw_mark(mut v: ui.View<Msg>, m: Mark, mid: f32) {
 }
 
 /// Selection and hover follow the input at once, also while rows move.
-priv fn State.draw_fill(s: State, mut v: ui.View<Msg>, p: kit.Palette, l: Look) {
+fn State.draw_fill(s: State, mut v: ui.View<Msg>, p: kit.Palette, l: Look) {
     let menu = s.style is .Menu
     let fill = if menu { if l.selected { p.accent } else { return } } else if l.selected { p.fill_strong } else if l.hovered && !(l.item.role is .Heading) { p.fill } else { return }
-    // The last row of a menu follows the corner of its panel.
-    let round = if menu && l.last && s.corner > 0.0 { s.corner } else { kit.RADIUS_ROW }
-    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(s.pad(), 0.0, l.w - s.pad() * 2.0, l.m.content_height - 1.0), fill, radius: round })
+    // The row at the bottom of a menu follows the corners of its panel. A short list doesn't reach them.
+    let low = menu && l.last && s.corner > 0.0 && s.top + s.layout.height() + s.pad() >= s.held.view
+    let round = if low { s.corner } else { kit.RADIUS_ROW }
+    let style = ui.Style { bg: .Some(fill), radii: .Some(ui.CornerRadii.new(kit.RADIUS_ROW, kit.RADIUS_ROW, round, round)), squircle: true }
+    kit.at(mut v, "fill", ui.Rect.new(s.pad(), 0.0, l.w - s.pad() * 2.0, l.m.content_height - if low { 0.0 } else { 1.0 }), style) { mut _v => }
 }
 
 priv fn paint(mut v: ui.View<Msg>, words: str, x: f32, y: f32, h: f32, font: ui.Font, color: ui.Color) {

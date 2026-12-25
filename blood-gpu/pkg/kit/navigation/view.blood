@@ -11,6 +11,7 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32)
     let box = v.scope_id().child("list")
     if s.box != box || s.held.view != h || s.calm != calm { v.tell(.Sized { box, h, calm }) }
     if s.start.is_some() { if s.clock(now) >= 1.0 { v.tell(.Settled) } else { v.keep_moving() } }
+    if s.drag is .Some(d) && d.home is .Some(since) { if now >= since + FOLD_NS { v.tell(.Landed) } else { v.keep_moving() } }
     if s.held.busy(now) || !s.mixes.is_empty() && now < s.mixed_at + MIX_NS { v.keep_moving() }
     let raw = if !s.pending.is_empty() && s.layout.index.lookup(s.pending) is .Some(i) { s.shown_at(i, 0.0, h) } else { s.offset_in(now, h) }
     let at = ui.engine.on_pixels(raw)
@@ -27,7 +28,16 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32)
     v.on_input { move e => s.reply(move e, now) }
     if s.style is .Menu { v.skip_tab(); v.keep_focus() }
     s.draw_editor(mut v, p, w, now)
-    s.draw_drag(mut v, p, w, now)
+    if s.top > 0.0 {
+        // What has scrolled under the toolbar can't be pressed there.
+        let cover = v.open_stack("cover", ui.Box { w: .Fill, h: .Fixed(s.top) })
+        v.end(move cover)
+        v.on_input { move _e => .Take }
+        v.skip_tab()
+        v.keep_focus()
+        v.decorative()
+    }
+    s.draw_line(mut v, p, w)
     if s.held.knob(ui.Rect.new(0.0, s.top, w, h - s.top), s.extent(now), at, now, v.scrollers_take_room) is .Some(k) { s.held.draw_knob(mut v, k, p, |m: kit.scroll.HeldMsg| -> Msg { .Roll(m) }) }
     v.end(move g)
 }
@@ -44,22 +54,24 @@ fn State.reply(s: State, move e: ui.InputEvent, now: u64) -> ui.Reply<Msg> {
     if s.held.input(e) is .Some(r) { return match r { .Send(m) => .Send(.Roll(m)), .Menu(m) => .Menu(.Roll(m)), .Take => .Take, .Pass => .Pass } }
     match e.kind {
         .Down { button, .. } => {
-            if button is .Right || button is .Left && e.mods.ctrl { return .Menu(.Menu(s.row_at(e.y, now))) }
+            if button is .Right || button is .Left && e.mods.ctrl { return .Menu(.Menu { id: s.row_at(e.y, now), keys: false }) }
             if s.style is .Menu { .Pass } else { .Take }
         }
         .Move => {
             if !(s.style is .Menu) { return .Pass }
             let id = s.row_at(e.y, now)
             if id.is_empty() || id == s.selection { return .Pass }
+            // A few points of a row can lie past the edge. Its middle has to show.
+            if s.rect(id, now) is .Some(r) { let mid = r.y + r.h / 2.0; if mid < s.top || mid > s.held.view { return .Pass } }
             match s.item(id) { .Some(item) => if item.role is .Item { .Send(.Point(move id)) } else { .Pass }, .None => .Pass }
         }
         .Key { key, .. } => {
             if s.style is .Menu { return .Pass }
-            if key is .F { n } && n == 10 && e.mods.shift || key is .Enter && e.mods.ctrl { return .Menu(.Menu(s.active().to_owned())) }
+            if key is .F { n } && n == 10 && e.mods.shift || key is .Enter && e.mods.ctrl { return .Menu(.Menu { id: s.active().to_owned(), keys: true }) }
             if e.mods.cmd || e.mods.ctrl || e.mods.opt { return .Pass }
             match key {
                 .Down | .Up | .Home | .End | .PageUp | .PageDown | .Left | .Right | .Enter | .Space => .Send(.Key(key))
-                .Escape => if s.drag is .Some(_) { .Send(.DragOff) } else { .Pass }
+                .Escape => if s.carries() { .Send(.DragOff { keys: true }) } else { .Pass }
                 _ => .Pass
             }
         }
@@ -74,21 +86,3 @@ fn State.reply(s: State, move e: ui.InputEvent, now: u64) -> ui.Reply<Msg> {
 
 /// Whether typing `text` can start a search by title.
 priv fn starts_word(text: str) -> bool { match std.text.Char.check(std.text.scalar_at(text, 0)) { .Some(c) => std.text.is_alphanumeric(c), .None => false } }
-
-/// The line where a dragged row would land, and the row itself under the pointer.
-priv fn State.draw_drag(s: State, mut v: ui.View<Msg>, p: kit.Palette, w: f32, now: u64) {
-    let .Some(d) = s.drag else { return }
-    let over = v.open_stack("drag", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { blocks_input: false }) })
-    if d.to is .Some(to) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(12.0, to.line, w - 24.0, 2.0), fill: p.accent, radius: 1.0 }) }
-    if s.layout.index.lookup(d.id) is .Some(i) {
-        let y = d.y - d.grab
-        let m = s.layout.slots[i].target
-        let hold = v.open_stack("hold", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: std.f32.max(d.dx, 0.0), top: std.f32.max(y, 0.0) } })
-        let ghost = v.open_stack("ghost", ui.Box { w: .Fixed(w), h: .Fixed(m.height), style: v.style(ui.Style { opacity: 0.8 }) })
-        s.draw_face(mut v, p, Look { item: s.layout.slots[i].item.clone(), m, w }, now)
-        v.end(move ghost)
-        v.end(move hold)
-    }
-    v.end(move over)
-    v.decorative()
-}

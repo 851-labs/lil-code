@@ -24,6 +24,8 @@ namespace kit.navigation
     pub indicator: str = ""
     /// `.None` is the secondary label color, here and in `symbol_color`.
     pub indicator_color: Option<ui.Color> = .None
+    /// What a tooltip says after a moment over the row. See `State.tips`.
+    pub tool_tip: str = ""
     /// Spoken name. Falls back to `title`.
     pub accessibility_label: str = ""
     pub expanded: Option<bool> = .None

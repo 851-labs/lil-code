@@ -7,7 +7,7 @@ const H: f32 = 330.0
 struct Model { list: State, events: Vec<Event> = [], folder: bool = true, folds: bool = false }
 struct Desk { scene: ui.Scene<Msg>, m: Model, shell: ui.FakeShell = ui.FakeShell {} }
 
-fn show_list(m: Model, mut v: ui.View<Msg>) { v.stack("page", ui.Box { w: .Fill, h: .Fill }) { mut v => m.list.draw(kit.palette(true), mut v, W, H) } }
+fn show_list(m: Model, mut v: ui.View<Msg>) { v.stack("page", ui.Box { w: .Fill, h: .Fill }) { mut v => m.list.draw(kit.palette(true), mut v, W, H); m.list.draw_carried(kit.palette(true), mut v) } }
 fn take(mut m: Model, move msg: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     if m.list.on(move msg, mut c) is .Some(e) {
         if m.folds && e is .Toggled(_) {
@@ -26,6 +26,10 @@ fn Desk.of(move list: State) -> Desk {
 fn Desk.send(mut d: Desk, e: ui.Input) { d.scene.input_with(mut d.m, e, show_list, take); let _ = d.scene.step_with(d.m, mut d.shell, ui.OutlineText {}, show_list) }
 fn Desk.wait(mut d: Desk, frames: u64) { for _ in 0..frames { let now = d.scene.now_ns + 8_333_333; d.send(.Tick { now_ns: now }) } }
 fn Desk.click(mut d: Desk, x: f32, y: f32) { d.send(.Move { x, y }); d.send(.Down { x, y }); d.send(.Up { x, y }) }
+fn Desk.right_click(mut d: Desk, x: f32, y: f32) {
+    let e = ui.engine.HostEvent { kind: ui.engine.EV_DOWN, mods: 1u32 << ui.engine.BUTTON_SHIFT, a: (x * 16.0).to_i32(), b: (y * 16.0).to_i32(), t_ns: d.scene.now_ns }
+    let _ = ui.engine.dispatch_host_event_with(e, mut d.scene, mut d.m, show_list, take)
+}
 /// New rows, as a message of the app would bring them.
 fn Desk.apply(mut d: Desk, move items: Vec<Item>, selected: str) { d.m.list.apply(move items, selected, "", d.scene.now_ns); d.scene.invalidate() }
 fn Desk.reveal(mut d: Desk, id: str) { d.m.list.reveal(id, d.scene.now_ns); d.scene.invalidate() }
@@ -266,4 +270,57 @@ test "a screen reader hears a list, headings, what is open and which row it is" 
     assert d.speak("notes") == "Notes, list item, selected, 3 of 5"
     assert d.speak("projects") == "Projects, list item, expanded, 2 of 5"
     assert d.speak("top") == "Folders, heading, 1 of 5"
+}
+
+test "a row under the toolbar can't be pressed there" {
+    let s = State { name: "Entries", top: 60.0 }
+    s.apply(rows_of(100, 30.0), "", "", 0)
+    let d = Desk.of(move s)
+    d.reveal("20")
+    d.wait(1)
+    d.click(100.0, 40.0)
+    assert d.m.events.is_empty()
+    d.click(100.0, 80.0)
+    assert d.m.events.len() == 1
+}
+
+test "Escape ends a drag for as long as the button is down, and the row flies back" {
+    let s = listed([Item.new("a", "A", ""), Item.new("b", "B", ""), Item.new("c", "C", "")], "b")
+    s.drags = true
+    let d = Desk.of(move s)
+    d.click(120.0, 40.0)
+    d.send(.Down { x: 120.0, y: 12.0 })
+    d.send(.Move { x: 120.0, y: 60.0 })
+    assert d.m.list.carries()
+    d.key(.Escape)
+    d.send(.Move { x: 120.0, y: 70.0 })
+    assert !d.m.list.carries() && d.m.list.drag is .Some(_)
+    d.send(.Up { x: 120.0, y: 70.0 })
+    d.wait(40)
+    assert d.m.list.drag is .None && d.m.events.len() == 1
+    assert !d.scene.wants_frame()
+    d.send(.Down { x: 120.0, y: 12.0 })
+    d.send(.Move { x: 120.0, y: 77.0 })
+    d.send(.Up { x: 120.0, y: 77.0 })
+    assert d.m.events[1] == .Dropped { id: "a", group: "", before: "" }
+}
+
+test "a right click leaves the list where it is, and a menu from the keyboard shows its row" {
+    let d = Desk.of(listed(rows_of(100, 27.0), "0"))
+    d.right_click(100.0, H - 2.0)
+    d.wait(1)
+    assert d.m.events == [.Menu("12")] && d.m.list.offset(d.scene.now_ns) == 0.0
+    d.send(.Wheel { x: 100.0, y: 50.0, dy: 900.0, precise: true })
+    d.scene.input_with(mut d.m, .Focus { id: d.rows() }, show_list, take)
+    d.send(.Key { key: .F { n: 10 }, mods: ui.Mods { shift: true } })
+    assert d.m.events[1] == .Menu("0") && d.m.list.offset(d.scene.now_ns) == 0.0
+}
+
+test "only rows in sight offer tooltips" {
+    let items = rows_of(100, 27.0)
+    items[1].tool_tip = "Second"
+    items[90].tool_tip = "Far"
+    let d = Desk.of(listed(move items, ""))
+    let tips = d.m.list.tips(d.scene.now_ns)
+    assert tips.len() == 1 && tips[0].0 == d.row("1") && tips[0].1 == "Second"
 }

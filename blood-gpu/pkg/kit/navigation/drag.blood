@@ -11,34 +11,42 @@ const TURN_MS: i64 = 16
 @derive(Eq) struct Landing { group: str, before: str, line: f32 }
 struct Drag {
     id: str
+    /// The list in the window: its left edge, its top and its width.
+    x: f32
+    top: f32
+    w: f32
     /// The pointer in the list's box where the row was taken, and where in the row.
     from_y: f32
     grab: f32
     dx: f32 = 0.0
-    y: f32 = 0.0
+    dy: f32 = 0.0
     /// The pointer is beside the list.
     out: bool = false
     /// How fast the list scrolls under the row, up or down. `turn` tells its timer when to stop.
     pull: f32 = 0.0
     turn: u64 = 0
     to: Option<Landing> = .None
+    /// When a row that isn't dropped anywhere began to fly back.
+    home: Option<u64> = .None
 }
+fn Drag.y(d: Drag) -> f32 { d.from_y + d.dy }
 
-fn State.drag_to(mut s: State, id: str, grab: f32, dx: f32, dy: f32, wide: f32, now: u64, mut cmds: ui.Cmds<Msg>) {
+/// A row is under the hand.
+fn State.carries(s: State) -> bool { match s.drag { .Some(d) => d.home is .None, .None => false } }
+
+fn State.drag_to(mut s: State, id: str, row: ui.Rect, grab: f32, dx: f32, dy: f32, wide: f32, now: u64, mut cmds: ui.Cmds<Msg>) {
     if !s.drags { return }
-    let d: Drag = match s.drag {
-        .Some(d) => Drag { id: d.id.clone(), from_y: d.from_y, grab: d.grab, pull: d.pull, turn: d.turn }
-        .None => {
-            s.finish()
-            let .Some(r) = s.rect(id, now) else { return }
-            Drag { id: id.clone(), from_y: r.y + grab, grab }
-        }
+    if !s.carries() {
+        s.finish()
+        let .Some(r) = s.rect(id, now) else { return }
+        s.drag = .Some(Drag { id: id.clone(), x: row.x, top: row.y - r.y, w: row.w, from_y: r.y + grab, grab })
     }
+    let .Some(d) = std.mem.replace(mut s.drag, .None) else { return }
     d.dx = dx
-    d.y = d.from_y + dy
-    d.out = wide.abs() > 0.0 || d.y < s.top || d.y > s.held.view
+    d.dy = dy
+    d.out = wide != 0.0 || d.y() < s.top || d.y() > s.held.view
     let still = d.pull == 0.0
-    d.pull = if d.out { 0.0 } else { std.f32.max(0.0, EDGE - (s.held.view - d.y)) - std.f32.max(0.0, EDGE - (d.y - s.top)) }
+    d.pull = if d.out { 0.0 } else { std.f32.max(0.0, EDGE - (s.held.view - d.y())) - std.f32.max(0.0, EDGE - (d.y() - s.top)) }
     if d.pull == 0.0 && !still { d.turn += 1 }
     let begins = still && d.pull != 0.0
     let turn = d.turn
@@ -57,16 +65,17 @@ fn State.pull(mut s: State, turn: u64, now: u64, mut cmds: ui.Cmds<Msg>) {
 }
 priv fn State.aim(mut s: State, now: u64) {
     let to = s.landing(now)
-    let .Some(d) = s.drag else { return }
-    s.drag = .Some(Drag { id: d.id.clone(), from_y: d.from_y, grab: d.grab, dx: d.dx, y: d.y, out: d.out, pull: d.pull, turn: d.turn, to: move to })
+    let .Some(d) = std.mem.replace(mut s.drag, .None) else { return }
+    d.to = move to
+    s.drag = .Some(move d)
 }
 
 /// On a group a row lands right after its heading, on another row before or after it.
 priv fn State.landing(s: State, now: u64) -> Option<Landing> {
     let .Some(d) = s.drag else { return .None }
-    if d.out { return .None }
+    if d.out || d.home is .Some(_) { return .None }
     let shift = s.top - s.held.at(now)
-    let y = d.y - shift
+    let y = d.y() - shift
     let r = s.layout.visible(y, y + 0.01)
     if r.start >= r.end { return .None }
     let slot = s.layout.slots[r.start]
@@ -90,10 +99,60 @@ priv fn State.landing(s: State, now: u64) -> Option<Landing> {
 }
 
 fn State.drop_it(mut s: State, now: u64) -> Option<Event> {
+    s.let_go = false
+    if !s.carries() { return .None }
     s.aim(now)
-    let .Some(d) = s.drag else { return .None }
-    let id = d.id.clone()
-    let to: Option<Event> = match d.to { .Some(l) => .Some(.Dropped { id: move id, group: l.group.clone(), before: l.before.clone() }), .None => .None }
-    s.drag = .None
-    move to
+    if s.drag is .Some(d) && d.to is .Some(l) {
+        let e = Event.Dropped { id: d.id.clone(), group: l.group.clone(), before: l.before.clone() }
+        s.drag = .None
+        return .Some(move e)
+    }
+    s.fly_back(now)
+    .None
+}
+/// Sends a row that isn't dropped anywhere back to its place.
+fn State.fly_back(mut s: State, now: u64) {
+    if !s.carries() { return }
+    let .Some(d) = std.mem.replace(mut s.drag, .None) else { return }
+    if s.calm { return }
+    d.pull = 0.0
+    d.to = .None
+    d.home = .Some(now)
+    s.drag = .Some(move d)
+}
+
+/// The line where a dragged row would land.
+fn State.draw_line(s: State, mut v: ui.View<Msg>, p: kit.Palette, w: f32) {
+    if s.drag is .Some(d) && d.to is .Some(to) {
+        kit.at(mut v, "line", ui.Rect.new(12.0, to.line, w - 24.0, 2.0), ui.Style { bg: .Some(p.accent), radius: 1.0 }) { mut _v => }
+    }
+}
+
+/// The row under the pointer, over everything in the window. Call it at the end of the window's root,
+/// with the same messages as `draw`. The list itself cuts off what leaves it.
+pub fn State.draw_carried(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    let .Some(d) = s.drag else { return }
+    let .Some(i) = s.layout.index.lookup(d.id) else { return }
+    let now = v.now_ns
+    let x = d.x + d.dx
+    let y = d.y() - d.grab
+    if d.home is .Some(since) && s.rect(d.id, now) is .Some(home) {
+        let t = if now > since { std.f32.min(1.0, (now - since).to_f32() / FOLD_NS.to_f32()) } else { 0.0 }
+        if t >= 1.0 { return }
+        let left = (1.0 - t) * (1.0 - t) * (1.0 - t)
+        x = d.x + d.dx * left
+        y = home.y + (y - home.y) * left
+    }
+    let item = s.layout.slots[i].item
+    let m = s.layout.slots[i].target
+    let l = Look { item: item.clone(), m, w: d.w, selected: item.id == s.active() }
+    let sky = v.open_stack("sky", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) })
+    kit.at(mut v, "row", ui.Rect.new(x, y + d.top, d.w, m.height), ui.Style { opacity: 0.8 }) { mut v =>
+        s.draw_fill(mut v, p, l)
+        let face = v.open_stack("face", ui.Box { w: .Fixed(d.w), h: .Fixed(m.height) })
+        s.draw_face(mut v, p, l, now)
+        v.end(move face)
+    }
+    v.end(move sky)
+    v.decorative()
 }
