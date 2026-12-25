@@ -12,7 +12,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             cmds.focus(s.list.focus_id())
             show_menus(mut cmds)
         }
-        .Size(w) => { s.wide = w; s.slide.put(kit.panes.Widths { left: s.side_target() }) }
+        .Size(w, dark) => { s.wide = w; s.dark = dark; s.slide.put(kit.panes.Widths { left: s.side_target() }) }
         .Column(w) => s.page.column = w
         .List(m) => {
             let ask = cmds.scope(|move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut c => s.list.on(move m, mut c) }

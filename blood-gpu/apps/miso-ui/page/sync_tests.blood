@@ -98,3 +98,12 @@ test "starting at a section opens there" {
     assert d.selected() == Desk.id(last)
     assert (d.top(last) - LINE).abs() < 1.0
 }
+test "a dark window comes to rest, and its button makes it light" {
+    let s = State { wide: 1240.0 }
+    let scene = ui.Scene.new<Msg>(1240.0, 800.0)
+    ui.dispatch_with(mut scene, mut s, .Size(1240.0, true), framed, on)
+    // What the window compares with every frame.
+    assert s.dark
+    ui.dispatch_with(mut scene, mut s, .Turn, framed, on)
+    assert s.look is .Light
+}

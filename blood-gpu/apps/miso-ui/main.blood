@@ -5,7 +5,7 @@ namespace miso_ui
 enum Msg {
     Start
     /// The window or the column of the page has another width.
-    Size(f32), Column(f32)
+    Size(f32, bool), Column(f32)
     List(kit.navigation.Msg)
     Filter(str), OpenFirst, EndSearch, Find
     /// Shows the section with this number, and the one before or after.

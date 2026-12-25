@@ -15,7 +15,7 @@ fn State.side_target(s: State) -> f32 { if s.side { std.f32.min(s.side_width, si
 
 fn window(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     let (w, h) = (v.vw, v.vh)
-    if s.wide != w || s.dark != p.dark { v.tell(.Size(w)) }
+    if s.wide != w || s.dark != p.dark { v.tell(.Size(w, p.dark)) }
     let left = s.slide.widths(mut v, p).left
     keys(mut v)
     v.row("miso", ui.Box { h: .Fill }) { mut v =>
