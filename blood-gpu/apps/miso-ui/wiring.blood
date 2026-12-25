@@ -6,33 +6,141 @@ struct Section { group: str, id: str, title: str, symbol: str, note: str, words:
 
 fn catalog() -> Vec<Section> {
     [
-        Section { group: "Controls", id: "buttons", title: "Buttons", symbol: "button.horizontal", note: "Every role in every size, with symbols, on glass and switched off.", words: "icon role primary destructive ghost glass link" }
-        Section { group: "Controls", id: "segmented", title: "Segmented Controls", symbol: "rectangle.split.3x1", note: "One choice, any number of them, or buttons in a row. The last kind has a thumb that slides.", words: "tabs picker segments" }
-        Section { group: "Controls", id: "choices", title: "Switches and Choices", symbol: "switch.2", note: "Switches can be dragged. Radio buttons are one stop for Tab, and the arrow keys choose.", words: "toggle checkbox radio" }
-        Section { group: "Controls", id: "sliders", title: "Sliders", symbol: "slider.horizontal.3", note: "Drag the thumb, press anywhere on the track, or use the arrow keys.", words: "range value volume" }
-        Section { group: "Controls", id: "fields", title: "Text Fields", symbol: "character.cursor.ibeam", note: "Text, searches and secrets, with everything a Mac field does.", words: "input search password secure" }
-        Section { group: "Controls", id: "forms", title: "Forms", symbol: "list.bullet.rectangle", note: "Groups of settings with a control at the end of each row.", words: "settings preferences rows" }
-        Section { group: "Panels", id: "combo", title: "Pop-ups and Combo Boxes", symbol: "chevron.up.chevron.down", note: "Native menus for short lists, a searchable one for long lists.", words: "popup picker select dropdown" }
-        Section { group: "Panels", id: "menus", title: "Menus", symbol: "filemenu.and.selection", note: "macOS draws them. A right click or a button opens one.", words: "context pull-down submenu" }
-        Section { group: "Panels", id: "popovers", title: "Popovers", symbol: "bubble.middle.bottom", note: "A panel of glass beside a control. It follows the page while it scrolls.", words: "popper panel" }
-        Section { group: "Panels", id: "tips", title: "Tooltips", symbol: "text.bubble", note: "Rest the pointer on a control for a moment.", words: "hover help shortcut" }
-        Section { group: "Panels", id: "palette", title: "Command Palette", symbol: "command", note: "A search over everything the app can do.", words: "commands search" }
-        Section { group: "Window", id: "toolbar", title: "Toolbar", symbol: "menubar.rectangle", note: "Buttons on Liquid Glass for the top of a window.", words: "glass history picker" }
-        Section { group: "Window", id: "navigation", title: "Navigation List", symbol: "sidebar.left", note: "Rows that fold, move and can be renamed, with one stop for the keyboard.", words: "sidebar list tree" }
-        Section { group: "Window", id: "panes", title: "Dividers and Panes", symbol: "rectangle.split.2x1", note: "Drag a divider or double-click it. The arrow keys move it too.", words: "split resize inspector" }
-        Section { group: "Window", id: "scrolling", title: "Scroll Views", symbol: "scroll", note: "Scrollers, soft edges and bounces, inside a page that scrolls itself.", words: "scrollbar overflow" }
-        Section { group: "Window", id: "materials", title: "Glass and Materials", symbol: "square.on.square.dashed", note: "What macOS draws under and over the content.", words: "liquid glass vibrancy blur" }
-        Section { group: "Window", id: "glass", title: "Glass in Motion", symbol: "circle.square", note: "A panel that changes its shape, its kind and its place. Drag it.", words: "liquid glass drag merge tint" }
-        Section { group: "Content", id: "symbols", title: "Symbols", symbol: "star.square.on.square", note: "SF Symbols in the sizes the kit uses, and the marks of the harnesses.", words: "icons logos sf" }
-        Section { group: "Content", id: "images", title: "Images", symbol: "photo", note: "Thumbnails in a strip, with a preview over the window.", words: "pictures preview thumbnail" }
-        Section { group: "Content", id: "composer", title: "Composer", symbol: "square.and.pencil", note: "The field a message is written in. It grows with the text.", words: "message prompt send" }
-        Section { group: "Conversation", id: "transcript", title: "Transcript", symbol: "text.bubble.fill", note: "Messages, replies and work, as they appear in a conversation.", words: "chat message reply activity card" }
-        Section { group: "Conversation", id: "code", title: "Code and Patches", symbol: "chevron.left.forwardslash.chevron.right", note: "Highlighted source, files and changes. Everything can be selected.", words: "diff source syntax" }
-        Section { group: "Conversation", id: "status", title: "Progress and Status", symbol: "gauge.with.dots.needle.50percent", note: "How far something is, how many there are, and whether it works.", words: "spinner badge dot progress" }
-        Section { group: "Foundations", id: "typography", title: "Typography", symbol: "textformat", note: "The text styles of the Mac.", words: "font type text" }
-        Section { group: "Foundations", id: "colors", title: "Colors", symbol: "paintpalette", note: "Every color follows the appearance, the accent and the contrast of the Mac.", words: "palette ink accent" }
-        Section { group: "Foundations", id: "motion", title: "Motion", symbol: "point.topleft.down.to.point.bottomright.curvepath", note: "Springs that can be turned around at any moment. Reduce Motion replaces them.", words: "spring animation" }
-        Section { group: "Foundations", id: "changes", title: "Rows and Cards", symbol: "rectangle.stack", note: "Rows, cards and results that come and go. Turn them around on their way.", words: "list reorder expand shared flight stagger" }
+        Section {
+            group: "Controls", id: "buttons", title: "Buttons", symbol: "button.horizontal"
+            note: "Every role in every size, with symbols, on glass and switched off."
+            words: "icon role primary destructive ghost glass link"
+        }
+        Section {
+            group: "Controls", id: "segmented", title: "Segmented Controls", symbol: "rectangle.split.3x1"
+            note: "One choice, any number of them, or buttons in a row. The last kind has a thumb that slides."
+            words: "tabs picker segments"
+        }
+        Section {
+            group: "Controls", id: "choices", title: "Switches and Choices", symbol: "switch.2"
+            note: "Switches can be dragged. Radio buttons are one stop for Tab, and the arrow keys choose."
+            words: "toggle checkbox radio"
+        }
+        Section {
+            group: "Controls", id: "sliders", title: "Sliders", symbol: "slider.horizontal.3"
+            note: "Drag the thumb, press anywhere on the track, or use the arrow keys."
+            words: "range value volume"
+        }
+        Section {
+            group: "Controls", id: "fields", title: "Text Fields", symbol: "character.cursor.ibeam"
+            note: "Text, searches and secrets, with everything a Mac field does."
+            words: "input search password secure"
+        }
+        Section {
+            group: "Controls", id: "forms", title: "Forms", symbol: "list.bullet.rectangle"
+            note: "Groups of settings with a control at the end of each row."
+            words: "settings preferences rows"
+        }
+        Section {
+            group: "Panels", id: "combo", title: "Pop-ups and Combo Boxes", symbol: "chevron.up.chevron.down"
+            note: "Native menus for short lists, a searchable one for long lists."
+            words: "popup picker select dropdown"
+        }
+        Section {
+            group: "Panels", id: "menus", title: "Menus", symbol: "filemenu.and.selection"
+            note: "macOS draws them. A right click or a button opens one."
+            words: "context pull-down submenu"
+        }
+        Section {
+            group: "Panels", id: "popovers", title: "Popovers", symbol: "bubble.middle.bottom"
+            note: "A panel of glass beside a control. It follows the page while it scrolls."
+            words: "popper panel"
+        }
+        Section {
+            group: "Panels", id: "tips", title: "Tooltips", symbol: "text.bubble"
+            note: "Rest the pointer on a control for a moment."
+            words: "hover help shortcut"
+        }
+        Section {
+            group: "Panels", id: "palette", title: "Command Palette", symbol: "command"
+            note: "A search over everything the app can do."
+            words: "commands search"
+        }
+        Section {
+            group: "Window", id: "toolbar", title: "Toolbar", symbol: "menubar.rectangle"
+            note: "Buttons on Liquid Glass for the top of a window."
+            words: "glass history picker"
+        }
+        Section {
+            group: "Window", id: "navigation", title: "Navigation List", symbol: "sidebar.left"
+            note: "Rows that fold, move and can be renamed, with one stop for the keyboard."
+            words: "sidebar list tree"
+        }
+        Section {
+            group: "Window", id: "panes", title: "Dividers and Panes", symbol: "rectangle.split.2x1"
+            note: "Drag a divider or double-click it. The arrow keys move it too."
+            words: "split resize inspector"
+        }
+        Section {
+            group: "Window", id: "scrolling", title: "Scroll Views", symbol: "scroll"
+            note: "Scrollers, soft edges and bounces, inside a page that scrolls itself."
+            words: "scrollbar overflow"
+        }
+        Section {
+            group: "Window", id: "materials", title: "Glass and Materials", symbol: "square.on.square.dashed"
+            note: "What macOS draws under and over the content."
+            words: "liquid glass vibrancy blur"
+        }
+        Section {
+            group: "Window", id: "glass", title: "Glass in Motion", symbol: "circle.square"
+            note: "A panel that changes its shape, its kind and its place. Drag it."
+            words: "liquid glass drag merge tint"
+        }
+        Section {
+            group: "Content", id: "symbols", title: "Symbols", symbol: "star.square.on.square"
+            note: "SF Symbols in the sizes the kit uses, and the marks of the harnesses."
+            words: "icons logos sf"
+        }
+        Section {
+            group: "Content", id: "images", title: "Images", symbol: "photo"
+            note: "Thumbnails in a strip, with a preview over the window."
+            words: "pictures preview thumbnail"
+        }
+        Section {
+            group: "Content", id: "composer", title: "Composer", symbol: "square.and.pencil"
+            note: "The field a message is written in. It grows with the text."
+            words: "message prompt send"
+        }
+        Section {
+            group: "Conversation", id: "transcript", title: "Transcript", symbol: "text.bubble.fill"
+            note: "Messages, replies and work, as they appear in a conversation."
+            words: "chat message reply activity card"
+        }
+        Section {
+            group: "Conversation", id: "code", title: "Code and Patches", symbol: "chevron.left.forwardslash.chevron.right"
+            note: "Highlighted source, files and changes. Everything can be selected."
+            words: "diff source syntax"
+        }
+        Section {
+            group: "Conversation", id: "status", title: "Progress and Status", symbol: "gauge.with.dots.needle.50percent"
+            note: "How far something is, how many there are, and whether it works."
+            words: "spinner badge dot progress"
+        }
+        Section {
+            group: "Foundations", id: "typography", title: "Typography", symbol: "textformat"
+            note: "The text styles of the Mac."
+            words: "font type text"
+        }
+        Section {
+            group: "Foundations", id: "colors", title: "Colors", symbol: "paintpalette"
+            note: "Every color follows the appearance, the accent and the contrast of the Mac."
+            words: "palette ink accent"
+        }
+        Section {
+            group: "Foundations", id: "motion", title: "Motion", symbol: "point.topleft.down.to.point.bottomright.curvepath"
+            note: "Springs that can be turned around at any moment. Reduce Motion replaces them."
+            words: "spring animation"
+        }
+        Section {
+            group: "Foundations", id: "changes", title: "Rows and Cards", symbol: "rectangle.stack"
+            note: "Rows, cards and results that come and go. Turn them around on their way."
+            words: "list reorder expand shared flight stagger"
+        }
     ]
 }
 fn catalog_size() -> u64 { 27 }
@@ -100,76 +208,79 @@ enum LiveMsg {
 
 fn Live.draw(l: Live, id: str, w: f32, p: kit.Palette, mut v: ui.View<LiveMsg>) {
     match id {
-        "buttons" => v.scope("buttons", |move m: buttons.Msg| -> LiveMsg { .Buttons(move m) }) { mut v => buttons.draw(l.buttons, w, p, mut v) }
-        "segmented" => v.scope("segmented", |move m: segmented.Msg| -> LiveMsg { .Segmented(move m) }) { mut v => segmented.draw(l.segmented, w, p, mut v) }
-        "choices" => v.scope("choices", |move m: choices.Msg| -> LiveMsg { .Choices(move m) }) { mut v => choices.draw(l.choices, w, p, mut v) }
-        "sliders" => v.scope("sliders", |move m: sliders.Msg| -> LiveMsg { .Sliders(move m) }) { mut v => sliders.draw(l.sliders, w, p, mut v) }
-        "fields" => v.scope("fields", |move m: fields.Msg| -> LiveMsg { .Fields(move m) }) { mut v => fields.draw(l.fields, w, p, mut v) }
-        "forms" => v.scope("forms", |move m: forms.Msg| -> LiveMsg { .Forms(move m) }) { mut v => forms.draw(l.forms, w, p, mut v) }
-        "combo" => v.scope("combo", |move m: combo.Msg| -> LiveMsg { .Combo(move m) }) { mut v => combo.draw(l.combo, w, p, mut v) }
-        "menus" => v.scope("menus", |move m: menus.Msg| -> LiveMsg { .Menus(move m) }) { mut v => menus.draw(l.menus, w, p, mut v) }
-        "popovers" => v.scope("popovers", |move m: popovers.Msg| -> LiveMsg { .Popovers(move m) }) { mut v => popovers.draw(l.popovers, w, p, mut v) }
-        "tips" => v.scope("tips", |move m: tips.Msg| -> LiveMsg { .Tips(move m) }) { mut v => tips.draw(l.tips, w, p, mut v) }
-        "palette" => v.scope("palette", |move m: palette.Msg| -> LiveMsg { .Palette(move m) }) { mut v => palette.draw(l.palette, w, p, mut v) }
-        "toolbar" => v.scope("toolbar", |move m: toolbar.Msg| -> LiveMsg { .Toolbar(move m) }) { mut v => toolbar.draw(l.toolbar, w, p, mut v) }
-        "navigation" => v.scope("navigation", |move m: navigation.Msg| -> LiveMsg { .Navigation(move m) }) { mut v => navigation.draw(l.navigation, w, p, mut v) }
-        "panes" => v.scope("panes", |move m: panes.Msg| -> LiveMsg { .Panes(move m) }) { mut v => panes.draw(l.panes, w, p, mut v) }
-        "scrolling" => v.scope("scrolling", |move m: scrolling.Msg| -> LiveMsg { .Scrolling(move m) }) { mut v => scrolling.draw(l.scrolling, w, p, mut v) }
-        "materials" => v.scope("materials", |move m: materials.Msg| -> LiveMsg { .Materials(move m) }) { mut v => materials.draw(l.materials, w, p, mut v) }
-        "glass" => v.scope("glass", |move m: glass.Msg| -> LiveMsg { .Glass(move m) }) { mut v => glass.draw(l.glass, w, p, mut v) }
-        "symbols" => v.scope("symbols", |move m: symbols.Msg| -> LiveMsg { .Symbols(move m) }) { mut v => symbols.draw(l.symbols, w, p, mut v) }
-        "images" => v.scope("images", |move m: images.Msg| -> LiveMsg { .Images(move m) }) { mut v => images.draw(l.images, w, p, mut v) }
-        "composer" => v.scope("composer", |move m: composer.Msg| -> LiveMsg { .Composer(move m) }) { mut v => composer.draw(l.composer, w, p, mut v) }
-        "transcript" => v.scope("transcript", |move m: transcript.Msg| -> LiveMsg { .Transcript(move m) }) { mut v => transcript.draw(l.transcript, w, p, mut v) }
-        "code" => v.scope("code", |move m: code.Msg| -> LiveMsg { .Code(move m) }) { mut v => code.draw(l.code, w, p, mut v) }
-        "status" => v.scope("status", |move m: status.Msg| -> LiveMsg { .Status(move m) }) { mut v => status.draw(l.status, w, p, mut v) }
-        "typography" => v.scope("typography", |move m: typography.Msg| -> LiveMsg { .Typography(move m) }) { mut v => typography.draw(l.typography, w, p, mut v) }
-        "colors" => v.scope("colors", |move m: colors.Msg| -> LiveMsg { .Colors(move m) }) { mut v => colors.draw(l.colors, w, p, mut v) }
-        "motion" => v.scope("motion", |move m: motion.Msg| -> LiveMsg { .Motion(move m) }) { mut v => motion.draw(l.motion, w, p, mut v) }
-        "changes" => v.scope("changes", |move m: changes.Msg| -> LiveMsg { .Changes(move m) }) { mut v => changes.draw(l.changes, w, p, mut v) }
+        "buttons" => v.scope("buttons", LiveMsg.Buttons) { mut v => buttons.draw(l.buttons, w, p, mut v) }
+        "segmented" => v.scope("segmented", LiveMsg.Segmented) { mut v => segmented.draw(l.segmented, w, p, mut v) }
+        "choices" => v.scope("choices", LiveMsg.Choices) { mut v => choices.draw(l.choices, w, p, mut v) }
+        "sliders" => v.scope("sliders", LiveMsg.Sliders) { mut v => sliders.draw(l.sliders, w, p, mut v) }
+        "fields" => v.scope("fields", LiveMsg.Fields) { mut v => fields.draw(l.fields, w, p, mut v) }
+        "forms" => v.scope("forms", LiveMsg.Forms) { mut v => forms.draw(l.forms, w, p, mut v) }
+        "combo" => v.scope("combo", LiveMsg.Combo) { mut v => combo.draw(l.combo, w, p, mut v) }
+        "menus" => v.scope("menus", LiveMsg.Menus) { mut v => menus.draw(l.menus, w, p, mut v) }
+        "popovers" => v.scope("popovers", LiveMsg.Popovers) { mut v => popovers.draw(l.popovers, w, p, mut v) }
+        "tips" => v.scope("tips", LiveMsg.Tips) { mut v => tips.draw(l.tips, w, p, mut v) }
+        "palette" => v.scope("palette", LiveMsg.Palette) { mut v => palette.draw(l.palette, w, p, mut v) }
+        "toolbar" => v.scope("toolbar", LiveMsg.Toolbar) { mut v => toolbar.draw(l.toolbar, w, p, mut v) }
+        "navigation" =>
+            v.scope("navigation", LiveMsg.Navigation) { mut v => navigation.draw(l.navigation, w, p, mut v) }
+        "panes" => v.scope("panes", LiveMsg.Panes) { mut v => panes.draw(l.panes, w, p, mut v) }
+        "scrolling" => v.scope("scrolling", LiveMsg.Scrolling) { mut v => scrolling.draw(l.scrolling, w, p, mut v) }
+        "materials" => v.scope("materials", LiveMsg.Materials) { mut v => materials.draw(l.materials, w, p, mut v) }
+        "glass" => v.scope("glass", LiveMsg.Glass) { mut v => glass.draw(l.glass, w, p, mut v) }
+        "symbols" => v.scope("symbols", LiveMsg.Symbols) { mut v => symbols.draw(l.symbols, w, p, mut v) }
+        "images" => v.scope("images", LiveMsg.Images) { mut v => images.draw(l.images, w, p, mut v) }
+        "composer" => v.scope("composer", LiveMsg.Composer) { mut v => composer.draw(l.composer, w, p, mut v) }
+        "transcript" =>
+            v.scope("transcript", LiveMsg.Transcript) { mut v => transcript.draw(l.transcript, w, p, mut v) }
+        "code" => v.scope("code", LiveMsg.Code) { mut v => code.draw(l.code, w, p, mut v) }
+        "status" => v.scope("status", LiveMsg.Status) { mut v => status.draw(l.status, w, p, mut v) }
+        "typography" =>
+            v.scope("typography", LiveMsg.Typography) { mut v => typography.draw(l.typography, w, p, mut v) }
+        "colors" => v.scope("colors", LiveMsg.Colors) { mut v => colors.draw(l.colors, w, p, mut v) }
+        "motion" => v.scope("motion", LiveMsg.Motion) { mut v => motion.draw(l.motion, w, p, mut v) }
+        "changes" => v.scope("changes", LiveMsg.Changes) { mut v => changes.draw(l.changes, w, p, mut v) }
         _ => {}
     }
 }
 
 /// What belongs to the sections but lies over the whole window, such as their open panels.
 fn Live.draw_over(l: Live, p: kit.Palette, mut v: ui.View<LiveMsg>) {
-    v.scope("combo", |move m: combo.Msg| -> LiveMsg { .Combo(move m) }) { mut v => combo.draw_over(l.combo, p, mut v) }
-    v.scope("popovers", |move m: popovers.Msg| -> LiveMsg { .Popovers(move m) }) { mut v => popovers.draw_over(l.popovers, p, mut v) }
-    v.scope("tips", |move m: tips.Msg| -> LiveMsg { .Tips(move m) }) { mut v => tips.draw_over(l.tips, p, mut v) }
-    v.scope("palette", |move m: palette.Msg| -> LiveMsg { .Palette(move m) }) { mut v => palette.draw_over(l.palette, p, mut v) }
-    v.scope("navigation", |move m: navigation.Msg| -> LiveMsg { .Navigation(move m) }) { mut v => navigation.draw_over(l.navigation, p, mut v) }
-    v.scope("images", |move m: images.Msg| -> LiveMsg { .Images(move m) }) { mut v => images.draw_over(l.images, p, mut v) }
-    v.scope("composer", |move m: composer.Msg| -> LiveMsg { .Composer(move m) }) { mut v => composer.draw_over(l.composer, p, mut v) }
+    v.scope("combo", LiveMsg.Combo) { mut v => combo.draw_over(l.combo, p, mut v) }
+    v.scope("popovers", LiveMsg.Popovers) { mut v => popovers.draw_over(l.popovers, p, mut v) }
+    v.scope("tips", LiveMsg.Tips) { mut v => tips.draw_over(l.tips, p, mut v) }
+    v.scope("palette", LiveMsg.Palette) { mut v => palette.draw_over(l.palette, p, mut v) }
+    v.scope("navigation", LiveMsg.Navigation) { mut v => navigation.draw_over(l.navigation, p, mut v) }
+    v.scope("images", LiveMsg.Images) { mut v => images.draw_over(l.images, p, mut v) }
+    v.scope("composer", LiveMsg.Composer) { mut v => composer.draw_over(l.composer, p, mut v) }
 }
 
 fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
     match move msg {
-        .Buttons(m) => cmds.scope(|move m: buttons.Msg| -> LiveMsg { .Buttons(move m) }) { mut c => buttons.on(mut l.buttons, move m, mut c) }
-        .Segmented(m) => cmds.scope(|move m: segmented.Msg| -> LiveMsg { .Segmented(move m) }) { mut c => segmented.on(mut l.segmented, move m, mut c) }
-        .Choices(m) => cmds.scope(|move m: choices.Msg| -> LiveMsg { .Choices(move m) }) { mut c => choices.on(mut l.choices, move m, mut c) }
-        .Sliders(m) => cmds.scope(|move m: sliders.Msg| -> LiveMsg { .Sliders(move m) }) { mut c => sliders.on(mut l.sliders, move m, mut c) }
-        .Fields(m) => cmds.scope(|move m: fields.Msg| -> LiveMsg { .Fields(move m) }) { mut c => fields.on(mut l.fields, move m, mut c) }
-        .Forms(m) => cmds.scope(|move m: forms.Msg| -> LiveMsg { .Forms(move m) }) { mut c => forms.on(mut l.forms, move m, mut c) }
-        .Combo(m) => cmds.scope(|move m: combo.Msg| -> LiveMsg { .Combo(move m) }) { mut c => combo.on(mut l.combo, move m, mut c) }
-        .Menus(m) => cmds.scope(|move m: menus.Msg| -> LiveMsg { .Menus(move m) }) { mut c => menus.on(mut l.menus, move m, mut c) }
-        .Popovers(m) => cmds.scope(|move m: popovers.Msg| -> LiveMsg { .Popovers(move m) }) { mut c => popovers.on(mut l.popovers, move m, mut c) }
-        .Tips(m) => cmds.scope(|move m: tips.Msg| -> LiveMsg { .Tips(move m) }) { mut c => tips.on(mut l.tips, move m, mut c) }
-        .Palette(m) => cmds.scope(|move m: palette.Msg| -> LiveMsg { .Palette(move m) }) { mut c => palette.on(mut l.palette, move m, mut c) }
-        .Toolbar(m) => cmds.scope(|move m: toolbar.Msg| -> LiveMsg { .Toolbar(move m) }) { mut c => toolbar.on(mut l.toolbar, move m, mut c) }
-        .Navigation(m) => cmds.scope(|move m: navigation.Msg| -> LiveMsg { .Navigation(move m) }) { mut c => navigation.on(mut l.navigation, move m, mut c) }
-        .Panes(m) => cmds.scope(|move m: panes.Msg| -> LiveMsg { .Panes(move m) }) { mut c => panes.on(mut l.panes, move m, mut c) }
-        .Scrolling(m) => cmds.scope(|move m: scrolling.Msg| -> LiveMsg { .Scrolling(move m) }) { mut c => scrolling.on(mut l.scrolling, move m, mut c) }
-        .Materials(m) => cmds.scope(|move m: materials.Msg| -> LiveMsg { .Materials(move m) }) { mut c => materials.on(mut l.materials, move m, mut c) }
-        .Glass(m) => cmds.scope(|move m: glass.Msg| -> LiveMsg { .Glass(move m) }) { mut c => glass.on(mut l.glass, move m, mut c) }
-        .Symbols(m) => cmds.scope(|move m: symbols.Msg| -> LiveMsg { .Symbols(move m) }) { mut c => symbols.on(mut l.symbols, move m, mut c) }
-        .Images(m) => cmds.scope(|move m: images.Msg| -> LiveMsg { .Images(move m) }) { mut c => images.on(mut l.images, move m, mut c) }
-        .Composer(m) => cmds.scope(|move m: composer.Msg| -> LiveMsg { .Composer(move m) }) { mut c => composer.on(mut l.composer, move m, mut c) }
-        .Transcript(m) => cmds.scope(|move m: transcript.Msg| -> LiveMsg { .Transcript(move m) }) { mut c => transcript.on(mut l.transcript, move m, mut c) }
-        .Code(m) => cmds.scope(|move m: code.Msg| -> LiveMsg { .Code(move m) }) { mut c => code.on(mut l.code, move m, mut c) }
-        .Status(m) => cmds.scope(|move m: status.Msg| -> LiveMsg { .Status(move m) }) { mut c => status.on(mut l.status, move m, mut c) }
-        .Typography(m) => cmds.scope(|move m: typography.Msg| -> LiveMsg { .Typography(move m) }) { mut c => typography.on(mut l.typography, move m, mut c) }
-        .Colors(m) => cmds.scope(|move m: colors.Msg| -> LiveMsg { .Colors(move m) }) { mut c => colors.on(mut l.colors, move m, mut c) }
-        .Motion(m) => cmds.scope(|move m: motion.Msg| -> LiveMsg { .Motion(move m) }) { mut c => motion.on(mut l.motion, move m, mut c) }
-        .Changes(m) => cmds.scope(|move m: changes.Msg| -> LiveMsg { .Changes(move m) }) { mut c => changes.on(mut l.changes, move m, mut c) }
+        .Buttons(m) => cmds.scope(LiveMsg.Buttons) { mut c => buttons.on(mut l.buttons, move m, mut c) }
+        .Segmented(m) => cmds.scope(LiveMsg.Segmented) { mut c => segmented.on(mut l.segmented, move m, mut c) }
+        .Choices(m) => cmds.scope(LiveMsg.Choices) { mut c => choices.on(mut l.choices, move m, mut c) }
+        .Sliders(m) => cmds.scope(LiveMsg.Sliders) { mut c => sliders.on(mut l.sliders, move m, mut c) }
+        .Fields(m) => cmds.scope(LiveMsg.Fields) { mut c => fields.on(mut l.fields, move m, mut c) }
+        .Forms(m) => cmds.scope(LiveMsg.Forms) { mut c => forms.on(mut l.forms, move m, mut c) }
+        .Combo(m) => cmds.scope(LiveMsg.Combo) { mut c => combo.on(mut l.combo, move m, mut c) }
+        .Menus(m) => cmds.scope(LiveMsg.Menus) { mut c => menus.on(mut l.menus, move m, mut c) }
+        .Popovers(m) => cmds.scope(LiveMsg.Popovers) { mut c => popovers.on(mut l.popovers, move m, mut c) }
+        .Tips(m) => cmds.scope(LiveMsg.Tips) { mut c => tips.on(mut l.tips, move m, mut c) }
+        .Palette(m) => cmds.scope(LiveMsg.Palette) { mut c => palette.on(mut l.palette, move m, mut c) }
+        .Toolbar(m) => cmds.scope(LiveMsg.Toolbar) { mut c => toolbar.on(mut l.toolbar, move m, mut c) }
+        .Navigation(m) => cmds.scope(LiveMsg.Navigation) { mut c => navigation.on(mut l.navigation, move m, mut c) }
+        .Panes(m) => cmds.scope(LiveMsg.Panes) { mut c => panes.on(mut l.panes, move m, mut c) }
+        .Scrolling(m) => cmds.scope(LiveMsg.Scrolling) { mut c => scrolling.on(mut l.scrolling, move m, mut c) }
+        .Materials(m) => cmds.scope(LiveMsg.Materials) { mut c => materials.on(mut l.materials, move m, mut c) }
+        .Glass(m) => cmds.scope(LiveMsg.Glass) { mut c => glass.on(mut l.glass, move m, mut c) }
+        .Symbols(m) => cmds.scope(LiveMsg.Symbols) { mut c => symbols.on(mut l.symbols, move m, mut c) }
+        .Images(m) => cmds.scope(LiveMsg.Images) { mut c => images.on(mut l.images, move m, mut c) }
+        .Composer(m) => cmds.scope(LiveMsg.Composer) { mut c => composer.on(mut l.composer, move m, mut c) }
+        .Transcript(m) => cmds.scope(LiveMsg.Transcript) { mut c => transcript.on(mut l.transcript, move m, mut c) }
+        .Code(m) => cmds.scope(LiveMsg.Code) { mut c => code.on(mut l.code, move m, mut c) }
+        .Status(m) => cmds.scope(LiveMsg.Status) { mut c => status.on(mut l.status, move m, mut c) }
+        .Typography(m) => cmds.scope(LiveMsg.Typography) { mut c => typography.on(mut l.typography, move m, mut c) }
+        .Colors(m) => cmds.scope(LiveMsg.Colors) { mut c => colors.on(mut l.colors, move m, mut c) }
+        .Motion(m) => cmds.scope(LiveMsg.Motion) { mut c => motion.on(mut l.motion, move m, mut c) }
+        .Changes(m) => cmds.scope(LiveMsg.Changes) { mut c => changes.on(mut l.changes, move m, mut c) }
     }
 }
