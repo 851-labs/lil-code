@@ -1,4 +1,5 @@
-/// Playback. See docs/STORIES.md for how a story is written.
+/// Playback: a conversation with its transcript as a window has it, a reply that arrives word by word,
+/// and a long history.
 namespace pixelbook.examples.playback
 
 pub fn story() -> pixelbook.Story {
@@ -9,14 +10,83 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Nothing }
+pub enum Msg {
+    View(client.transcript.Msg)
+    Begin
+    /// The reply has this many words now.
+    Word(u64)
+    /// Whether an answer is still being read aloud.
+    Listen
+}
 
-pub struct State { variant: u64 }
+pub struct State { variant: u64, thread: model.Conversation, view: client.transcript.State }
 
-pub fn start(variant: u64) -> State { State { variant } }
+const REPLY: str = "Remember the first visible message and its distance from the top of the window. When the sidebar opens, remeasure the visible messages and restore that distance. Keep following new replies if the reader is at the bottom."
+const WORD_MS: i64 = 135
+const SECOND: u64 = 1_000_000_000
 
-pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { min_w: 340.0, max_w: 860.0, resettable: true, height: .Room { least: 280.0, most: 10000.0 } } }
+pub fn start(variant: u64) -> State {
+    let thread = model.MockClient {}.history[0].clone()
+    if variant == 1 {
+        thread.entries = model.entries([.Prompt("How do we preserve the reading position?"), .Reply("")])
+        thread.phase = .Streaming
+    }
+    if variant == 2 { thread.entries = model.entries(long_history()) }
+    let s = State { variant, thread, view: client.transcript.State.of(thread, "Mock agent", 0) }
+    // At either end, the wheel goes on to the page.
+    s.view.view.embedded = true
+    move s
+}
 
-pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) { pixelbook.not_built(p, area, mut v) }
+fn long_history() -> Vec<model.Block> {
+    let all: Vec<model.Block> = []
+    for n in 1..101u64 {
+        all.push(.Prompt("Check the results of run $n."))
+        all.push(.Activity { summary: "Ran 14 tests", detail: "SidebarTests · 8 passed\nComposerTests · 6 passed" })
+        all.push(.Reply("Run $n finished. The editor retained focus through each change of project."))
+    }
+    all
+}
 
-pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) { match move m { .Nothing => {} } }
+pub fn example(s: State) -> pixelbook.Example<Msg> {
+    pixelbook.Example {
+        min_w: 340.0, max_w: 860.0, height: .Room { least: 280.0, most: std.f32.INFINITY }, resettable: true
+        first: if s.variant == 1 { .Some(.Begin) } else { .None }
+    }
+}
+
+pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
+    v.scope("transcript", |move m: client.transcript.Msg| -> Msg { .View(move m) }) { mut v => s.view.draw(p, mut v, area.w, area.h) }
+}
+
+pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
+    match move m {
+        .View(m) => {
+            let ask = c.scope(|move m: client.transcript.Msg| -> Msg { .View(move m) }) { mut c => s.view.on(move m, mut c) }
+            match move ask {
+                .Some(.Open(url)) => host.open(url)
+                .Some(.Speak(words)) => { host.read(words); c.after(std.time.millis(pixelbook.LISTEN_MS), .Listen) }
+                .Some(.Quiet) => host.hush()
+                _ => {}
+            }
+        }
+        .Listen => if s.view.view.is_speaking() {
+            if host.reads { c.after(std.time.millis(pixelbook.LISTEN_MS), .Listen) } else { s.view.view.hush() }
+        }
+        .Begin => {
+            s.thread.entries[0].turn = .Some(model.TurnRecord { outcome: .Running, started: .Some(c.now() / SECOND) })
+            c.after(std.time.millis(WORD_MS), .Word(1))
+        }
+        .Word(n) => {
+            let words = REPLY.split(" ")
+            let word = words[n - 1]
+            let _ = s.thread.receive(.Delta(if n == 1 { word.clone() } else { " $word" }), c.now() / SECOND)
+            if n < words.len() { c.after(std.time.millis(WORD_MS), .Word(n + 1)) }
+            else {
+                let _ = s.thread.receive(.Finished, c.now() / SECOND)
+                host.report("Stream finished")
+            }
+            s.view.update(s.thread, c.now())
+        }
+    }
+}

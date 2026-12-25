@@ -1,0 +1,30 @@
+namespace pixelbook
+
+fn Desk.reads(d: Desk) -> bool { d.s.page.sections[0].live is .Playback(s) && s.view.view.is_speaking() }
+
+test "a reply arrives word by word and is finished only once" {
+    let d = Desk.make("playback")
+    d.say(.Reveal(1))
+    d.wait(60)
+    assert d.s.page.sections[1].said == ""
+    // 36 words, 135 ms apart.
+    d.wait(330)
+    assert d.s.page.sections[1].said == "Stream finished"
+    assert d.s.page.sections[1].live is .Playback(s) && s.view.view.rows.len() == 3
+    d.wait(200)
+    assert d.s.page.sections[1].said == ""
+}
+test "an answer is read aloud until the voice or a reset ends it" {
+    let d = Desk.make("playback")
+    d.click("Read aloud")
+    assert d.s.reading is .Some(.Text(_)) && d.s.reader == .Some(0)
+    d.wait(30)
+    assert d.reads()
+    // The voice is done.
+    d.s.reader = .None
+    d.wait(30)
+    assert !d.reads()
+    d.click("Read aloud")
+    d.click("Reset Conversation")
+    assert d.s.reading == .Some(.Silence)
+}
