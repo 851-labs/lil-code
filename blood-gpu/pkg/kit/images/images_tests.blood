@@ -26,7 +26,7 @@ priv fn on(mut a: App, move msg: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             a.open = .Some((index, tile))
             c.focus(kit.images.preview_done(ui.key("root"), "sheet"))
         }
-        .Strip(.Walk { tile }) => kit.images.walk(mut c, tile)
+        .Strip(.Walk { tile, .. }) => kit.images.walk(mut c, tile)
         .Strip(m) => { a.lent.push(m); kit.images.lend(mut c, images(), m) }
         .Done => {
             if a.open is .Some((_, tile)) { c.focus(tile) }

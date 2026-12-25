@@ -29,8 +29,7 @@ pub fn sample_windows() -> Vec<Image> {
     } for i in 0..15]
 }
 
-/// The image `source` stretched over the open container, which is `w` by `h`. This is what a transcript's
-/// `draw_with` takes to paint its strips.
+/// The image `source` stretched over the open container, which is `w` by `h`.
 pub fn paint<Msg>(mut v: ui.View<Msg>, source: str, w: f32, h: f32) {
     v.picture("picture", ui.Size { w, h }, ui.Picture { name: source.clone() }, ui.StyleId.none())
 }

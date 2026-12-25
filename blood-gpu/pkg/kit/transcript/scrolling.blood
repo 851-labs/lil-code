@@ -108,16 +108,11 @@ fn State.bounce(mut s: State, out: f32, v: f32, now: u64) {
 
 /// Shows the scroller. It fades a moment later, unless a finger or the pointer is on it.
 fn State.show_bar(mut s: State, now: u64) {
-    let fresh = ui.engine.Bar { id: ui.Id.none(), axis: .Y }
-    let b = match s.bar { .Some(b) => if b.gone(now) { fresh } else { b }, .None => fresh }
-    s.bar = .Some(ui.engine.Bar {
-        leave_ns: if b.over || s.swipe.down || s.grab is .Some(_) { 0 } else { now + ui.engine.BAR_STAY_NS }, ..b
-    })
+    s.bar = kit.scroll.bar_shown(s.bar, s.swipe.down || s.grab is .Some(_), now)
 }
-/// The scroller widens under the pointer, and stays wide until it has faded.
+/// The pointer came to the scroller, or left it.
 fn State.point_at_bar(mut s: State, on: bool, now: u64) {
-    let .Some(b) = s.bar else { return }
-    if b.over == on || b.gone(now) { return }
-    s.bar = .Some(ui.engine.Bar { over: on, wide: true, wide_ns: if b.wide { b.wide_ns } else { now }, ..b })
+    if !kit.scroll.bar_turns(s.bar, on, now) { return }
+    s.bar = kit.scroll.bar_pointed(s.bar, on, now)
     s.show_bar(now)
 }

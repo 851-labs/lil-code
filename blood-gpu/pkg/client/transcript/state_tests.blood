@@ -7,7 +7,7 @@ impl ui.App<Msg> for Seen {
     fn draw(s: Seen, mut v: ui.View<Msg>) {
         let p = kit.palette(false)
         s.s.draw(p, mut v, v.vw, v.vh)
-        s.s.draw_over(p, mut v, .None)
+        s.s.draw_over(p, mut v)
     }
     fn on(mut s: Seen, msg: Msg, mut cmds: ui.Cmds<Msg>) {
         let out = s.s.on(msg.clone(), mut cmds)
@@ -145,9 +145,11 @@ test "arrow keys walk the images of a strip and bring them into view" {
     let r = room(c)
     let pictures: Set<str> = Set.new()
     for i in 0..12 { pictures.insert("i$i") }
+    // The images arrive, and the page stays where it is.
+    let before = r.page.s.view.showing()
     r.page.s.grant(kit.transcript.Assets { pictures }, c, 0)
     r.frames(3)
-    assert r.tab_to("Study 1, 1 of 12")
+    assert r.page.s.view.showing() == before && r.tab_to("Study 1, 1 of 12")
     for _ in 0..7 {
         r.key(.Right)
         r.frames(40)

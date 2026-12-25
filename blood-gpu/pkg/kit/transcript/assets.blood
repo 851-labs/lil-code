@@ -2,9 +2,6 @@
 /// when it goes to the web, or to something the app has granted by name.
 namespace kit.transcript
 
-/// An image a tool looked at. Its size is known before its pixels.
-@derive(Eq) pub struct Picture { pub id: str, pub name: str, pub width: f32, pub height: f32 }
-
 pub struct Assets {
     /// The text of each granted file, by its path.
     pub files: Map<str, str> = Map.new()
@@ -13,6 +10,9 @@ pub struct Assets {
 }
 
 @derive(Eq, Show) pub enum Target { Web(str), File(str), Picture(str) }
+
+/// How an image stands: one that isn't granted has no pixels.
+pub fn Assets.look(a: Assets, id: str) -> kit.images.Look { if a.pictures.contains(id) { .Ready } else { .Missing } }
 
 /// How links to granted files and images start.
 const FILE_LINK: str = "document:"

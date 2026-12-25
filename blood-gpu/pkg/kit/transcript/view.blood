@@ -12,19 +12,10 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32)
 /// The same under something that is `cover` tall in this frame, such as a composer that grows. The end of
 /// the conversation stays clear of it. `bottom` is what it covers at rest. Answers how much is above the window.
 pub fn State.draw_under(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32, cover: f32) -> f32 {
-    s.draw_with(p, mut v, w, h, cover, .None)
-}
-
-/// The same with `paint` for the images in its strips. It gets an image's id, and the size of the open
-/// container it has to fill.
-pub fn State.draw_with(
-    s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32, cover: f32,
-    paint: Option<fn(mut ui.View<Msg>, str, f32, f32) -> ()>,
-) -> f32 {
     let plan = Plan.new(mut v, s, w, h, cover)
     let selection = live_selection(plan, mut v, s, h)
     let g = Ground {
-        s, plan, p, now: v.now_ns, full: v.springs.pref is .Full, selection, select: p.selected_text(s.focused), paint
+        s, plan, p, now: v.now_ns, full: v.springs.pref is .Full, selection, select: p.selected_text(s.focused)
     }
     let style = v.style(ui.Style { clip_children: true, opacity: s.arrival(mut v) })
     v.stack("transcript", ui.Box { w: .Fixed(w), h: .Fixed(h), style }) { mut v =>

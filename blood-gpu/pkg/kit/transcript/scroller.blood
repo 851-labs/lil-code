@@ -1,22 +1,20 @@
-/// The page's scroller, drawn over the rows.
+/// The page's scroller, drawn over the rows. It looks and fades as that of `kit.scroll.Held`, with the same code.
+/// Where the page is stays apart: a `Held` is so many points into content whose height it knows. The rows above
+/// the window have only guessed heights until they are read, so an offset would throw the page about; an `Anchor`
+/// holds the row in view, and that is also why the knob comes from a guess.
 namespace kit.transcript
 
-/// The scroller as `NSScroller` draws it: the strip it lives in, its track, and the knob from `y`,
-/// `h` long. `way` is how far the knob can travel, and `share` how much of that it has gone.
-@derive(Copy) struct Thumb {
-    zone: ui.Rect, track: ui.Rect, y: f32, h: f32, top: f32, way: f32, share: f32, alpha: f32, wide: f32
-}
+/// The scroller's knob, how far it can travel, and how much of that it has gone.
+@derive(Copy) struct Thumb { knob: kit.scroll.Knob, way: f32, share: f32 }
 
-fn Thumb.has(t: Thumb, x: f32, y: f32) -> bool { x >= t.zone.x && y >= t.zone.y && y <= t.zone.bottom() }
+fn Thumb.has(t: Thumb, x: f32, y: f32) -> bool {
+    let zone = t.knob.zone
+    x >= zone.x && y >= zone.y && y <= zone.bottom()
+}
 
 /// Where the window is, for the scroller. Rows out of sight are guessed.
 fn Plan.thumb(plan: Plan, s: State, now: u64, always: bool) -> Option<Thumb> {
-    if plan.rows.is_empty() || plan.up + plan.down < 1.0 { return .None }
-    let bar: ui.engine.Bar = match s.bar {
-        .Some(b) => b
-        .None => if always { ui.engine.Bar { id: ui.Id.none(), axis: .Y } } else { return .None }
-    }
-    if !always && bar.gone(now) { return .None }
+    if plan.rows.is_empty() || plan.up + plan.down < 1.0 || !always && s.bar is .None { return .None }
     let h = s.room(plan.f.h)
     let all = s.guessed(plan.f.h)
     let first = plan.rows[0]
@@ -28,17 +26,11 @@ fn Plan.thumb(plan: Plan, s: State, now: u64, always: bool) -> Option<Thumb> {
     }
     let clear = if s.bottom > 0.0 { 0.0 } else { ui.engine.CORNER_CLEAR }
     let zone = ui.Rect.new(plan.f.w - ui.engine.BAR_ZONE, s.top, ui.engine.BAR_ZONE, h - clear)
-    let w = if always { ui.engine.BAR_WIDE } else { bar.width(now) }
-    let track = ui.engine.bar_track(zone, .Y, w)
-    let least = if always { ui.engine.BAR_MIN_LEGACY } else { ui.engine.BAR_MIN }
     // Under the hand it stays where the hand is. Pulled past an end it gets shorter.
     let at = if s.grab is .Some((_, held)) { held * (all - h) } else { before - plan.band }
-    let (from, long) = ui.engine.knob(track.h, h, all, at, least)
+    let knob = kit.scroll.Knob.of(s.bar, zone, kit.scroll.Along { view: h, all, at }, now, always) ?? return .None
     .Some(Thumb {
-        zone, track, y: track.y + from, h: long, top: track.y,
-        way: std.f32.max(1.0, track.h - long), share: std.num.clamp(at / (all - h), 0.0, 1.0)
-        alpha: if always { 1.0 } else { bar.alpha(now) }
-        wide: (w - ui.engine.BAR_THIN) / (ui.engine.BAR_WIDE - ui.engine.BAR_THIN)
+        knob, way: std.f32.max(1.0, knob.track.h - knob.long), share: std.num.clamp(at / (all - h), 0.0, 1.0)
     })
 }
 fn draw_thumb(mut v: ui.View<Msg>, g: Ground) {
@@ -49,10 +41,7 @@ fn draw_thumb(mut v: ui.View<Msg>, g: Ground) {
     // A group of its own: a container paints before its children, and the rows are already in.
     let over = v.open_stack("scroller", ui.Box { w: .Fill, h: .Fill })
     v.decorative()
-    let round = t.track.w / 2.0
-    fill(mut v, t.track, kit.scroll.track_ink(g.p).scale_alpha(t.alpha * t.wide), round)
-    let knob = ui.Rect.new(t.track.x, t.y, t.track.w, t.h)
-    fill(mut v, knob, kit.scroll.knob_ink(g.p).scale_alpha(t.alpha), round)
+    t.knob.paint(mut v, 0.0, 0.0, g.p)
     v.end(move over)
 }
 

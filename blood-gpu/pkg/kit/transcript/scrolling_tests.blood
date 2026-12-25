@@ -90,13 +90,13 @@ test "the scroller goes by itself, and widens under the pointer" {
         assert false
         return
     }
-    d.send(.Move { x: W - 6.0, y: t.y + 5.0 })
+    d.send(.Move { x: W - 6.0, y: t.knob.y + 5.0 })
     d.wait(60)
     let .Some(wide) = d.thumb() else {
         assert false
         return
     }
-    assert wide.track.w == ui.engine.BAR_WIDE && t.track.w == ui.engine.BAR_THIN && !d.scene.wants_frame_now()
+    assert wide.knob.track.w == ui.engine.BAR_WIDE && t.knob.track.w == ui.engine.BAR_THIN && !d.scene.wants_frame_now()
     let row = d.first()
     d.send(.Down { x: W - 6.0, y: 20.0 })
     d.send(.Up { x: W - 6.0, y: 20.0 })
@@ -214,8 +214,8 @@ test "the scroll thumb can be pulled to both ends" {
         return
     }
     let x = W - 5.0
-    d.send(.Move { x, y: t.y + 5.0 })
-    d.send(.Down { x, y: t.y + 5.0 })
+    d.send(.Move { x, y: t.knob.y + 5.0 })
+    d.send(.Down { x, y: t.knob.y + 5.0 })
     d.send(.Move { x, y: H / 2.0 })
     let middle = row_at(d.view)
     assert middle > 100 && middle < 300
@@ -227,7 +227,7 @@ test "the scroll thumb can be pulled to both ends" {
     assert d.view.grab is .None && d.view.selection is .None
 }
 test "a sideways wheel moves a strip of images, also by the text of another row" {
-    let shots = [Picture { id: "shot $i", name: "Shot $i", width: 200.0, height: 100.0 } for i in 0u64..20u64]
+    let shots = [kit.images.Image { source: "shot $i", name: "Shot $i", width: 200, height: 100 } for i in 0u64..20u64]
     let s = State {}
     s.push(Row.work(Step { title: "Viewed 20 images", open: true, pictures: move shots }))
     s.push(Row.reply("Done."))
@@ -236,7 +236,7 @@ test "a sideways wheel moves a strip of images, also by the text of another row"
     let plan = d.plan()
     let y: f32 = -1.0
     for row in plan.rows {
-        for spot in row.spots { if spot.most > 0.0 { y = row.y + row.gap + spot.down + STRIP_H - 6.0 } }
+        for spot in row.spots { if spot.most > 0.0 { y = row.y + row.gap + spot.down + kit.images.STRIP_HEIGHT - 6.0 } }
     }
     plan.finish(mut d.scene.slab.v)
     assert y > 0.0
@@ -245,9 +245,8 @@ test "a sideways wheel moves a strip of images, also by the text of another row"
 }
 
 test "a press opens an image of a strip, and a pointer that moves drags it out" {
-    let shots = [Picture { id: "shot $i", name: "Shot $i", width: 200.0, height: 100.0 } for i in 0u64..3u64]
+    let shots = [kit.images.Image { source: "shot $i", name: "Shot $i", width: 200, height: 100 } for i in 0u64..3u64]
     let s = State {}
-    let _ = s.assets.pictures.insert("shot 1")
     s.push(Row.work(Step { title: "Viewed 3 images", open: true, pictures: move shots }))
     let d = Desk.of(move s)
     d.wait(60)

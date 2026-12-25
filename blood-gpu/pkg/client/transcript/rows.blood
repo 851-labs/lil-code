@@ -66,8 +66,9 @@ priv fn step_of(node: model.conversation.TranscriptNode, assets: kit.transcript.
         match child.body {
             .Detail { text, .. } => { step.detail = text.clone() }
             .Images(images) => {
-                step.pictures = [kit.transcript.Picture {
-                    id: i.id.clone(), name: i.name.clone(), width: i.width.to_f32(), height: i.height.to_f32()
+                step.pictures = [kit.images.Image {
+                    source: i.id.clone(), name: i.name.clone(), width: i.width, height: i.height
+                    look: assets.look(i.id)
                 } for i in images]
             }
             _ => step.steps.push(step_of(child, assets))

@@ -90,15 +90,14 @@ pub fn example(s: State) -> pixelbook.Example<Msg> {
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     v.scope("text", |move m: client.transcript.Msg| -> Msg { .Text(move m) }) { mut v =>
-        let _ = s.text.draw_with(p, mut v, area.w, area.h, 0.0, .Some(paint))
+        let _ = s.text.draw_under(p, mut v, area.w, area.h, 0.0)
     }
 }
-priv fn paint(mut v: ui.View<kit.transcript.Msg>, source: str, w: f32, h: f32) { kit.images.paint(mut v, source, w, h) }
 
 /// A file or an image covers the whole window.
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     v.scope("text", |move m: client.transcript.Msg| -> Msg { .Text(move m) }) { mut v =>
-        s.text.draw_over(p, mut v, .Some(paint))
+        s.text.draw_over(p, mut v)
     }
 }
 

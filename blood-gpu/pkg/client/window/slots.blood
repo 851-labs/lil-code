@@ -7,8 +7,6 @@ priv enum SlotMsg { Talk(client.transcript.Msg), Files(client.changes.Msg) }
 /// The state of both views.
 struct Slots {
     pub talk: client.transcript.State = client.transcript.State {}
-    /// Whether the images in the conversation are the samples of `kit.images`, which it can paint.
-    pub samples: bool = false
     files: client.changes.State = client.changes.State { closes: false }
 }
 
@@ -71,11 +69,10 @@ fn Slots.draw_conversation(
     if app.selected.is_empty() { return 0.0 }
     let gone: f32 = 0.0
     v.scope("talk", |move m: client.transcript.Msg| -> SlotMsg { .Talk(move m) }) { mut v =>
-        gone = s.talk.draw_with(p, mut v, w, h, 0.0, if s.samples { .Some(paint) } else { .None })
+        gone = s.talk.draw_under(p, mut v, w, h, 0.0)
     }
     gone
 }
-priv fn paint(mut v: ui.View<kit.transcript.Msg>, source: str, w: f32, h: f32) { kit.images.paint(mut v, source, w, h) }
 /// The button of the card at the end of the conversation. `slot` is the scope that draws it.
 fn Slots.review_focus(mut s: Slots, slot: ui.Id) -> Option<ui.Id> { s.talk.review_focus(slot.child("talk")) }
 
@@ -89,7 +86,7 @@ fn Slots.draw_changes(s: Slots, p: kit.Palette, size: ui.Size, seen: f32, on: bo
 /// What covers the window: a file, an image or a request in full, and the tooltips of both views.
 fn Slots.draw_over(s: Slots, p: kit.Palette, mut v: ui.View<SlotMsg>) {
     v.scope("talk", |move m: client.transcript.Msg| -> SlotMsg { .Talk(move m) }) { mut v =>
-        s.talk.draw_over(p, mut v, if s.samples { .Some(paint) } else { .None })
+        s.talk.draw_over(p, mut v)
     }
     v.scope("files", |move m: client.changes.Msg| -> SlotMsg { .Files(move m) }) { mut v =>
         s.files.draw_over(p, mut v)

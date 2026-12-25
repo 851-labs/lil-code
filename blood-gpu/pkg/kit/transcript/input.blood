@@ -25,16 +25,16 @@ fn reply(s: State, move e: ui.InputEvent, hit: Option<Hit>, at: Place, thumb: Op
             }
             if !(button is .Left) { return .Pass }
             if thumb is .Some(t) && t.has(e.x, e.y) {
-                if e.y >= t.y && e.y <= t.y + t.h { return .Send(.Grab { at: e.y - t.y, share: t.share, height: h }) }
+                if t.knob.has(e.y) { return .Send(.Grab { at: e.y - t.knob.y, share: t.share, height: h }) }
                 // Beside the knob, the page turns toward the pointer.
-                return .Send(scroll(at, if e.y < t.y { 0.0 - page_of(s, at) } else { page_of(s, at) }, false))
+                return .Send(scroll(at, if e.y < t.knob.y { 0.0 - page_of(s, at) } else { page_of(s, at) }, false))
             }
             let .Some(spot) = hit else { return .Take }
             .Send(.Press { pos: spot.pos, clicks, extend: e.mods.shift, x: e.x, y: e.y })
         }
         .Move => {
             if s.grab is .Some((held, _)) && thumb is .Some(t) {
-                return .Send(.Thumb(std.num.clamp((e.y - held - t.top) / t.way, 0.0, 1.0)))
+                return .Send(.Thumb(std.num.clamp((e.y - held - t.knob.track.y) / t.way, 0.0, 1.0)))
             }
             if s.pressed is .Some((x, y)) {
                 if !s.moved && (e.x - x).abs() < 3.0 && (e.y - y).abs() < 3.0 { return .Take }

@@ -41,13 +41,9 @@ pub enum Msg {
     /// `me` is the control that had the click, for the keyboard to come back to.
     Follow { row: u64, link: u32, me: ui.Id }
     File { row: u64, line: u64, me: ui.Id }
-    /// An image of a strip.
-    Look { row: u64, line: u64, picture: u64, me: ui.Id }
-    /// That image is dragged out of the window, or copied.
-    Lend { row: u64, line: u64, picture: u64, me: ui.Id, copy: bool }
-    /// The keyboard moves to another image, and its strip to `x`.
-    Walk { to: ui.Id, code: u64, x: f32 }
-    /// That image is in view.
+    /// The strip of images that line `line` is, which is `at` along and shows `room` points.
+    Strip { row: u64, line: u64, what: kit.images.StripMsg, at: f32, room: f32 }
+    /// The image that the keyboard goes to is in view.
     Found(ui.Id)
     /// The answer being read aloud has left the page.
     Unheard

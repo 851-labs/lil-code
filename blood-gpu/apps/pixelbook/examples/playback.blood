@@ -64,7 +64,7 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
 /// The tooltips, over the whole window.
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     v.scope("transcript", |move m: client.transcript.Msg| -> Msg { .View(move m) }) { mut v =>
-        s.view.draw_over(p, mut v, .None)
+        s.view.draw_over(p, mut v)
     }
 }
 

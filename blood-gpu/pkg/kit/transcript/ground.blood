@@ -11,8 +11,6 @@ struct Ground {
     full: bool
     selection: Option<(Pos, Pos)>
     select: ui.Color
-    /// Paints an image into the open container: its id, and the size to fill.
-    paint: Option<fn(mut ui.View<Msg>, str, f32, f32) -> ()> = .None
 }
 
 /// One row while it is drawn: its data, its layout, and where its content starts in the open container.

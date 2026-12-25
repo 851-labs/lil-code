@@ -27,8 +27,9 @@ pub struct State {
     opened: Map<u64, bool> = Map.new()
     /// The strip of images that arrow keys move.
     walking: u64 = 0
-    /// The image that gets the keyboard once it shows. What is out of sight cannot have it.
-    seeking: Option<ui.Id> = .None
+    /// The image of it that gets the keyboard once it shows: its number, and what takes its clicks. What is out of
+    /// sight cannot have the keyboard.
+    seeking: Option<(u64, ui.Id)> = .None
     /// Ids never repeat.
     next_id: u64 = 1
     /// The guessed height above each row.
@@ -255,25 +256,8 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
             s.opener = me
             return .Some(.File(s.rows[row].lines[line].file.clone()))
         }
-        .Look { row, line, picture, me } => {
-            s.opener = me
-            return .Some(.Picture(s.rows[row].lines[line].pictures[picture].id.clone()))
-        }
-        .Lend { row, line, picture, me, copy } => {
-            let p: view Picture = s.rows[row].lines[line].pictures[picture]
-            let out = ui.Parcel {
-                kind: .Image
-                source: p.id.clone()
-                name: p.name.clone()
-                width: p.width.to_u32()
-                height: p.height.to_u32()
-            }
-            if copy { cmds.copy_parcel(out) } else { cmds.drag_out(out, me, STRIP_RADIUS) }
-        }
-        .Walk { to, code, x } => {
-            s.slid.insert(code, x)
-            s.walking = code
-            s.seeking = .Some(to)
+        .Strip { row, line, what, at, room } => {
+            return s.on_strip(StripPlace { row, line, at, room }, what, mut cmds)
         }
         .Found(to) => {
             s.seeking = .None

@@ -5,7 +5,7 @@
 /// let s = client.transcript.State { agent: "Codex · Work on This Mac" }
 /// s.update(conversation, now)                    // after every change in the model
 /// s.draw(p, mut v, w, h)                         // the transcript, w by h
-/// s.draw_over(p, mut v, .None)                   // last, over the whole window
+/// s.draw_over(p, mut v)                          // last, over the whole window
 /// match s.on(msg, mut cmds) { … }                // what the owner has to do
 /// ```
 namespace client.transcript
@@ -56,9 +56,13 @@ pub fn State.shown(s: State) -> view str { s.thread[0..] }
 /// Shows `c` as it is now. Only what changed is read again; another conversation comes up as it was left.
 pub fn State.update(mut s: State, c: model.conversation.Conversation, now: u64) {
     if c.id == s.thread && s.grew(c, now) { return }
+    s.show(c, true, now)
+}
+/// `keeps` the rows that say the same as before, or reads all of them again.
+priv fn State.show(mut s: State, c: model.conversation.Conversation, keeps: bool, now: u64) {
     let next = model.conversation.TranscriptPlan.of(c)
     let same = c.id == s.thread && s.plan is .Some(_)
-    let rows = s.rows_for(next, c, same)
+    let rows = s.rows_for(next, c, same && keeps)
     if same { s.view.sync(move rows, now) } else {
         s.leave()
         let memory = s.kept.remove(c.id) ?? kit.transcript.Memory {}
@@ -135,12 +139,11 @@ priv fn State.leave(mut s: State) {
     }
 }
 
-/// Grants the files and images that this conversation may open. Everything on screen follows.
+/// Grants the files and images that this conversation may open, also ones that arrive while it shows. Its links and
+/// images follow, and the page stays where it is.
 pub fn State.grant(mut s: State, move assets: kit.transcript.Assets, c: model.conversation.Conversation, now: u64) {
-    s.leave()
     s.view.assets = move assets
-    s.plan = .None
-    s.update(c, now)
+    s.show(c, false, now)
 }
 
 /// Shows a message that was just sent, on its way from the composer. Call it instead of `update`.
@@ -213,7 +216,7 @@ priv fn find_image(node: model.conversation.TranscriptNode, id: str) -> Option<m
 
 /// Draws the conversation in the open container, which has to be `w` by `h`.
 pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32) {
-    let _ = s.draw_with(p, mut v, w, h, s.view.bottom, .None)
+    let _ = s.draw_under(p, mut v, w, h, s.view.bottom)
 }
 
 /// Only the card of a request or a question, in a conversation called `thread`. Its buttons open the same sheets and
@@ -227,27 +230,21 @@ pub fn State.draw_card(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32) {
     }
 }
 
-/// The same under something that is `cover` tall in this frame. `paint` draws an image by its id, over
-/// the open container. Answers how much of the conversation is above the window.
-pub fn State.draw_with(
-    s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32, cover: f32
-    paint: Option<fn(mut ui.View<kit.transcript.Msg>, str, f32, f32) -> ()>
-) -> f32 {
+/// The same under something that is `cover` tall in this frame. Answers how much of the conversation is above
+/// the window.
+pub fn State.draw_under(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32, cover: f32) -> f32 {
     let gone: f32 = 0.0
     v.scope("transcript", |move m: kit.transcript.Msg| -> Msg { .View(move m) }) { mut v =>
-        gone = s.view.draw_with(p, mut v, w, h, cover, paint)
+        gone = s.view.draw_under(p, mut v, w, h, cover)
     }
     gone
 }
 
 /// Draws what covers the whole window: the open sheet, or else the name of what the pointer rests on. It
-/// belongs last at the window's root, in the scope `draw` runs in. `paint` draws an image by its id.
-pub fn State.draw_over(
-    s: State, p: kit.Palette, mut v: ui.View<Msg>
-    paint: Option<fn(mut ui.View<kit.transcript.Msg>, str, f32, f32) -> ()>
-) {
+/// belongs last at the window's root, in the scope `draw` runs in.
+pub fn State.draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     if s.sheet.is_open() {
-        s.draw_sheet(p, mut v, paint)
+        s.draw_sheet(p, mut v)
         return
     }
     v.scope("transcript", |move m: kit.transcript.Msg| -> Msg { .View(move m) }) { mut v => s.view.draw_tips(p, mut v) }

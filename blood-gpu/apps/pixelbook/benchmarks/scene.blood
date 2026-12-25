@@ -126,7 +126,6 @@ fn Stage.of(input: Input, selected: bool) -> Stage {
     let data = client.samples.Sample.of(move app)
     data.driver = client.samples.Driver.fed()
     let demo = client.demo.Demo.of(move data, 1)
-    demo.window.slots.samples = true
     Stage {
         demo: move demo, thread, other: SPARE
         middle: if input.turns.len() > 1 { "entry-${input.turns.len() / 2 * 2}" } else { "" }
@@ -233,12 +232,14 @@ fn Stage.work(s: Stage) -> Option<(model.conversation.NodeId, model.conversation
 }
 
 /// The images of a strip arrive in two parts. One in sight is missing until the end.
-priv fn Stage.deliver(mut s: Stage, all: Vec<kit.images.Image>, loaded: bool) {
+priv fn Stage.deliver(mut s: Stage, all: Vec<kit.images.Image>, loaded: bool, now: u64) {
     let here: Set<str> = Set.new()
     for i in 0..all.len() {
         if if loaded { i != 1 } else { i >= all.len() - all.len() / 2 } { let _ = here.insert(all[i].source.clone()) }
     }
-    s.demo.window.slots.talk.view.assets.pictures = move here
+    let .Some(c) = s.demo.window.work.app.current() else { return }
+    let files = s.demo.window.slots.talk.view.assets.files.clone()
+    s.demo.window.slots.talk.grant(kit.transcript.Assets { files: move files, pictures: move here }, c, now)
 }
 priv fn Stage.show_thread(mut s: Stage, id: str, mut c: ui.Cmds<client.demo.Msg>) {
     s.demo.perform(.Select(id.clone()), mut c)
@@ -253,7 +254,7 @@ priv fn Stage.use_tool(mut s: Stage, t: Tool, mut c: ui.Cmds<client.demo.Msg>) {
         .RichAnswer => s.demo.window.slots.talk.view.scrub(1.0, s.page_h)
         .Stopped | .Running => {
             s.show_thread(if t is .Stopped { "studies" } else { "live" }, mut c)
-            s.deliver(if t is .Stopped { kit.images.sample_landscapes() } else { kit.images.sample_windows() }, true)
+            s.deliver(if t is .Stopped { kit.images.sample_landscapes() } else { kit.images.sample_windows() }, true, c.now())
             // The strip hangs under the step that looked at the images.
             for n in s.nodes() {
                 if n.initially_open {
@@ -262,10 +263,10 @@ priv fn Stage.use_tool(mut s: Stage, t: Tool, mut c: ui.Cmds<client.demo.Msg>) {
                 }
             }
         }
-        .Pan48 => s.deliver(kit.images.sample_landscapes(), false)
-        .Images48 => s.deliver(kit.images.sample_landscapes(), true)
-        .Pan15 => s.deliver(kit.images.sample_windows(), false)
-        .Images15 => s.deliver(kit.images.sample_windows(), true)
+        .Pan48 => s.deliver(kit.images.sample_landscapes(), false, c.now())
+        .Images48 => s.deliver(kit.images.sample_landscapes(), true, c.now())
+        .Pan15 => s.deliver(kit.images.sample_windows(), false, c.now())
+        .Images15 => s.deliver(kit.images.sample_windows(), true, c.now())
         .MixedCalls => for n in s.nodes() {
             if n.children.len() != pixelbook.samples.mixed().len() { continue }
             s.demo.window.slots.talk.view.show_row(client.transcript.row_id(n.id), 0.0)

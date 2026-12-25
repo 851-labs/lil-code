@@ -14,7 +14,7 @@ pub struct Step {
     pub detail: str = ""
     pub note: str = ""
     /// Images it looked at, in a strip.
-    pub pictures: Vec<Picture> = []
+    pub pictures: Vec<kit.images.Image> = []
     /// Its arrow comes first and its title is as strong as a label.
     pub leads: bool = false
     pub open: bool = false
@@ -34,7 +34,7 @@ struct Line {
     /// Blocks of the row's document, for a line that is text.
     first: u64 = 0
     last: u64 = 0
-    pictures: Vec<Picture> = []
+    pictures: Vec<kit.images.Image> = []
     leads: bool = false
 }
 fn Line.is_text(l: Line) -> bool { l.last > l.first }

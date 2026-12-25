@@ -52,10 +52,10 @@ priv fn lay_section<Msg>(
             y += line.space(above)
             let here = shown.bodies.len()
             shown.spots.push(Spot {
-                line: i, y, h: STRIP_H, down: top + y, strip: strip_key(row.id, line, i)
-                most: std.f32.max(0.0, strip_width(line.pictures) - c.w + STRIP_X), first: here, last: here
+                line: i, y, h: kit.images.STRIP_HEIGHT, down: top + y, strip: strip_key(row.id, line, i)
+                most: std.f32.max(0.0, kit.images.strip_width(line.pictures) - c.w + STRIP_X), first: here, last: here
             })
-            y += STRIP_H
+            y += kit.images.STRIP_HEIGHT
             above = .Line(0.0)
         } else {
             y += line.space(above)

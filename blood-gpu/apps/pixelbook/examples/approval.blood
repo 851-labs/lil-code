@@ -60,7 +60,7 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
             pixelbook.examples.turn.draw_over(turn, p, mut v)
         }
         .Asks(talk) => v.scope("talk", |move m: client.transcript.Msg| -> Msg { .Talk(move m) }) { mut v =>
-            talk.draw_over(p, mut v, .None)
+            talk.draw_over(p, mut v)
         }
     }
 }

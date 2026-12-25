@@ -128,18 +128,27 @@ priv fn Held.hold(mut h: Held, raw: f32) {
 }
 
 /// Shows the scroller. It fades a moment later, unless a finger or the pointer is on it.
-priv fn Held.show(mut h: Held, now: u64) {
-    let fresh = ui.engine.Bar { id: ui.Id.none(), axis: .Y }
-    let b = match h.bar { .Some(b) => if b.gone(now) { fresh } else { b }, .None => fresh }
-    h.bar = .Some(ui.engine.Bar {
-        leave_ns: if b.over || h.swipe.down || h.grab is .Some(_) { 0 } else { now + ui.engine.BAR_STAY_NS }, ..b
-    })
-}
+priv fn Held.show(mut h: Held, now: u64) { h.bar = bar_shown(h.bar, h.swipe.down || h.grab is .Some(_), now) }
 priv fn Held.point(mut h: Held, on: bool, now: u64) {
-    let .Some(b) = h.bar else { return }
-    if b.over == on || b.gone(now) { return }
-    h.bar = .Some(ui.engine.Bar { over: on, wide: true, wide_ns: if b.wide { b.wide_ns } else { now }, ..b })
+    if !bar_turns(h.bar, on, now) { return }
+    h.bar = bar_pointed(h.bar, on, now)
     h.show(now)
+}
+/// The scroller `bar` once something moved: it stays while the pointer is on it or it is `held`, and fades a
+/// moment later otherwise.
+fn bar_shown(bar: Option<ui.engine.Bar>, held: bool, now: u64) -> Option<ui.engine.Bar> {
+    let fresh = ui.engine.Bar { id: ui.Id.none(), axis: .Y }
+    let b = match bar { .Some(b) => if b.gone(now) { fresh } else { b }, .None => fresh }
+    .Some(ui.engine.Bar { leave_ns: if b.over || held { 0 } else { now + ui.engine.BAR_STAY_NS }, ..b })
+}
+/// Whether the pointer that came to it (`on`) or left it changes the scroller.
+fn bar_turns(bar: Option<ui.engine.Bar>, on: bool, now: u64) -> bool {
+    match bar { .Some(b) => b.over != on && !b.gone(now), .None => false }
+}
+/// It widens under the pointer, and stays wide until it has faded.
+fn bar_pointed(bar: Option<ui.engine.Bar>, on: bool, now: u64) -> Option<ui.engine.Bar> {
+    let .Some(b) = bar else { return .None }
+    .Some(ui.engine.Bar { over: on, wide: true, wide_ns: if b.wide { b.wide_ns } else { now }, ..b })
 }
 priv fn Held.over_bar(h: Held) -> bool { match h.bar { .Some(b) => b.over, .None => false } }
 
@@ -148,21 +157,36 @@ priv fn Held.over_bar(h: Held) -> bool { match h.bar { .Some(b) => b.over, .None
 
 /// The scroller at the right edge of `zone`, if it shows. `all` is the content's height in this draw.
 pub fn Held.knob(h: Held, zone: ui.Rect, all: f32, at: f32, now: u64, always: bool) -> Option<Knob> {
-    if all - zone.h < 1.0 { return .None }
-    let bar: ui.engine.Bar = match h.bar {
+    let strip = ui.Rect.new(zone.right() - ui.engine.BAR_ZONE, zone.y, ui.engine.BAR_ZONE, zone.h)
+    Knob.of(h.bar, strip, Along { view: zone.h, all, at }, now, always)
+}
+/// Which part of the content shows: `view` points of `all`, from `at` on.
+@derive(Copy) struct Along { view: f32, all: f32, at: f32 }
+/// The scroller `bar` in its `zone`. It shows `always` for a mouse, or when the Mac says so.
+fn Knob.of(bar: Option<ui.engine.Bar>, zone: ui.Rect, a: Along, now: u64, always: bool) -> Option<Knob> {
+    if a.all - a.view < 1.0 { return .None }
+    let b: ui.engine.Bar = match bar {
         .Some(b) => b
         .None => if always { ui.engine.Bar { id: ui.Id.none(), axis: .Y } } else { return .None }
     }
-    if !always && bar.gone(now) { return .None }
-    let strip = ui.Rect.new(zone.right() - ui.engine.BAR_ZONE, zone.y, ui.engine.BAR_ZONE, zone.h)
-    let w = if always { ui.engine.BAR_WIDE } else { bar.width(now) }
-    let track = ui.engine.bar_track(strip, .Y, w)
+    if !always && b.gone(now) { return .None }
+    let w = if always { ui.engine.BAR_WIDE } else { b.width(now) }
+    let track = ui.engine.bar_track(zone, .Y, w)
     let least = if always { ui.engine.BAR_MIN_LEGACY } else { ui.engine.BAR_MIN }
-    let (from, long) = ui.engine.knob(track.h, zone.h, all, at, least)
+    let (from, long) = ui.engine.knob(track.h, a.view, a.all, a.at, least)
     .Some(Knob {
-        zone: strip, track, y: track.y + from, long, least, alpha: if always { 1.0 } else { bar.alpha(now) }
+        zone, track, y: track.y + from, long, least, alpha: if always { 1.0 } else { b.alpha(now) }
         wide: (w - ui.engine.BAR_THIN) / (ui.engine.BAR_WIDE - ui.engine.BAR_THIN)
     })
+}
+fn Knob.has(k: Knob, y: f32) -> bool { y >= k.y && y <= k.y + k.long }
+/// Paints the track and the knob, in a container that starts at (`x`, `y`).
+fn Knob.paint<Msg>(k: Knob, mut v: ui.View<Msg>, x: f32, y: f32, p: kit.Palette) {
+    let track = ui.Rect { x: k.track.x - x, y: k.track.y - y, ..k.track }
+    let knob = ui.Rect.new(track.x, k.y - y, track.w, k.long)
+    let radius = track.w / 2.0
+    let _ = v.paint_rect(ui.PaintRect { at: track, fill: track_ink(p).scale_alpha(k.alpha * k.wide), radius })
+    let _ = v.paint_rect(ui.PaintRect { at: knob, fill: knob_ink(p).scale_alpha(k.alpha), radius })
 }
 
 /// What a wheel event of the box around the content does. Content that fits passes it on to what is
@@ -179,7 +203,7 @@ priv fn Held.handle(h: Held, e: ui.InputEvent, k: Knob) -> ui.Reply<HeldMsg> {
     match e.kind {
         .Down { button, .. } => {
             if !(button is .Left) { return .Pass }
-            if y >= k.y && y <= k.y + k.long { return .Send(.Grab(y - k.y)) }
+            if k.has(y) { return .Send(.Grab(y - k.y)) }
             .Send(.Page(if y < k.y { 0.0 - page(h) } else { page(h) }))
         }
         .Move => {
@@ -199,11 +223,7 @@ fn page(h: Held) -> f32 { std.f32.max(h.view - ui.engine.PAGE_KEEP, h.view / 2.0
 pub fn Held.draw_knob<Msg>(h: Held, mut v: ui.View<Msg>, k: Knob, p: kit.Palette, send: |HeldMsg| -> Msg) {
     let g = v.open_stack("scroller", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: k.zone.x, top: k.zone.y } })
     let strip = v.open_stack("strip", ui.Box { w: .Fixed(k.zone.w), h: .Fixed(k.zone.h) })
-    let track = ui.Rect { x: k.track.x - k.zone.x, y: k.track.y - k.zone.y, ..k.track }
-    let knob = ui.Rect.new(track.x, k.y - k.zone.y, track.w, k.long)
-    let radius = track.w / 2.0
-    let _ = v.paint_rect(ui.PaintRect { at: track, fill: track_ink(p).scale_alpha(k.alpha * k.wide), radius })
-    let _ = v.paint_rect(ui.PaintRect { at: knob, fill: knob_ink(p).scale_alpha(k.alpha), radius })
+    k.paint(mut v, k.zone.x, k.zone.y, p)
     v.end(move strip)
     v.on_input { move e =>
         match h.handle(e, k) {

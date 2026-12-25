@@ -48,7 +48,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
 priv fn State.strip(mut s: State, m: kit.images.StripMsg, images: [kit.images.Image], mut cmds: ui.Cmds<Msg>) {
     match m {
         .Open { index, tile } => s.open(images[index].clone(), tile, mut cmds)
-        .Walk { tile } => kit.images.walk(mut cmds, tile)
+        .Walk { tile, .. } => kit.images.walk(mut cmds, tile)
         .Drag { .. } | .Copy { .. } => kit.images.lend(mut cmds, images, m)
     }
 }
