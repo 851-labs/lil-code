@@ -715,6 +715,14 @@ priv fn Tracks.stretch(mut t: ui.engine.Tracks, id: ui.Id, prop: ui.Prop, off: f
     t.transition(id, prop, ui.motion.Pose { x: off + p.x, v: p.v }, 0.0, t_ns, how)
 }
 
+/// Whether node `i` holds a tag. Such a box rides its spring only from holder to holder; while it
+/// stays put it is as large as its place, so it keeps up with a pane under the hand.
+@budget(max_heap_allocs: 0)
+priv fn is_shared(decl: ui.engine.Decl, i: u64) -> bool {
+    for s in decl.shares { if s.node.to_u64() == i { return true } }
+    false
+}
+
 /// The tracks a message's new layout starts at `t_ns`. FLIP: a node whose target moved leaves
 /// from where `prev` showed it with its velocity kept, translating only; a ghost that came back
 /// fades back in; a new node fades in, or grows out of its shared tag's last holder.
@@ -761,7 +769,7 @@ pub fn start_tracks(decl: ui.engine.Decl, laid: ui.engine.Laid, prev: ui.engine.
                     }
                     // A row that closed part of the way has offsets bound for elsewhere.
                     let reopens = opted && style.fold && value >= ghosts
-                    if opted && (reopens || !(style.resize is .None)) && stretches(decl.kind[i]) {
+                    if opted && (reopens || !(style.resize is .None)) && stretches(decl.kind[i]) && !is_shared(decl, i) {
                         let wide = reopens || style.resize is .Width | .Both
                         let tall = reopens || style.resize is .Height | .Both
                         if wide { t.stretch(id, .OffsetW, was.w - l.w, reopens, style.transition, t_ns) }

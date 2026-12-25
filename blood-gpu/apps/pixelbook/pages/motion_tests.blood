@@ -88,6 +88,8 @@ test "a pane follows the divider under the hand and then settles where it was le
         r.w.input_with(mut r.s, .Move { x: x + i.to_f32() * 10.0, y }, draw, on)
         r.frame(16u64 * MS)
         assert (r.box(ui.key("motion").child("side-edge")).x - 260.0 - i.to_f32() * 10.0).abs() < 0.6
+        let cells = ui.key("motion").child("main").child("scroll").child("page").child("cards").child("grid")
+        for k in 0u64..4u64 { assert r.box(cells.index(k).child("card")) == r.box(cells.index(k)) }
     }
     r.w.input_with(mut r.s, .Up { x: x + 80.0, y }, draw, on)
     r.frame(900u64 * MS)
@@ -124,4 +126,21 @@ test "with less motion nothing travels" {
     r.send(.ToggleSide)
     r.frame(16u64 * MS)
     assert r.box(ui.key("motion").child("side-edge")).x == 0.0
+}
+
+test "a card sent back halfway keeps its place and size" {
+    let r = rig()
+    let cards = ui.key("motion").child("main").child("scroll").child("page").child("cards")
+    let small = cards.child("grid").index(3).child("card")
+    let big = cards.child("open").child("card")
+    for _ in 0..3 {
+        r.send(.Card(.Some(3)))
+        for _ in 0..5 { r.frame(16u64 * MS) }
+        let a = r.box(big)
+        r.send(.Card(.None))
+        let b = r.box(small)
+        assert (a.x - b.x).abs() < 0.1 && (a.y - b.y).abs() < 0.1 && (a.w - b.w).abs() < 0.1 && (a.h - b.h).abs() < 0.1
+        for _ in 0..3 { r.frame(16u64 * MS) }
+        assert r.box(small).w > r.box(cards.child("grid").index(3)).w
+    }
 }

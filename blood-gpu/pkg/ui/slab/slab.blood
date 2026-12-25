@@ -414,7 +414,8 @@ pub struct Style {
     focus_for: ui.Id = ui.NO_KEY
     enter_dy: f32 = 0.0
     /// Which sides of the drawn box ride the node's spring when a message changes its size. The
-    /// content is laid out at its new size at once and shows through the box. Needs `animate`.
+    /// content is laid out at its new size at once and shows through the box. Needs `animate`. A box marked
+    /// with `View.shared` does so only when it moves from one holder of the tag to another.
     resize: ui.Resize = ui.Resize.None
     /// In a row or column that was already there, opens from nothing between its neighbours and
     /// closes up between them when it goes. Set it with `animate` on every row that has to make
