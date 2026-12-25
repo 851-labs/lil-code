@@ -135,7 +135,8 @@ priv fn Setup.status(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>)
     } else {
         client.place.symbol(mut v, "mark", if failed { "exclamationmark.triangle.fill" } else { "info.circle" }, ui.Rect.new(LEFT, top, 16.0, 16.0), kit.BODY, 15.0, if failed { p.orange } else { p.secondary })
     }
-    let r = ui.Rect.new(LEFT + 22.0, top, w - 22.0, h)
+    // Words start on a whole point.
+    let r = ui.Rect.new(LEFT + 22.0, std.f32.ceil(top), w - 22.0, h)
     client.place.words(mut v, "status", words, r, font, if failed { p.label } else { p.secondary })
     s.hint("whole status", words, r, mut v)
 }

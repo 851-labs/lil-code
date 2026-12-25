@@ -27,7 +27,7 @@ pub fn start() -> State {
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     if !s.result.is_empty() {
-        pixelbook.label(mut v, "result", s.result, 12.0, area.h / 2.0 - 12.0, area.w - 24.0, ui.Font.aligned(14.0, ui.FACE_MEDIUM, .Center), p.secondary)
+        pixelbook.label(mut v, "result", s.result, 12.0, area.h / 2.0 - 12.5, area.w - 24.0, ui.Font.aligned(14.0, ui.FACE_MEDIUM, .Center), p.secondary)
         return
     }
     // Swift has a window's material here, which can't cover the dots of the page.
