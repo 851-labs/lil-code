@@ -12,7 +12,7 @@
 ///     3.2 settle                    wait until nothing moves, 3 s at most
 ///     3.2 shot after-press          capture the window; time stands still meanwhile
 ///     3.4 quit                      otherwise it quits half a second after the last line
-namespace pixelbook.script
+namespace replay.script
 
 @derive(Eq) pub enum Act {
     Event { kind: u32, mods: u32, a: i32, b: i32 }
@@ -168,7 +168,7 @@ pub fn parse(text: str) -> Result<Vec<Step>, u64> {
     .Ok(move out)
 }
 
-/// What the bench does on a page that has no script of its own in `apps/pixelbook/bench`: hover, scroll,
+/// What the bench does on a page that has no script of its own in the app's `bench` folder: hover, scroll,
 /// a drag and a few clicks over the whole page.
 pub const EVERY_PAGE: str = """
     0.0 glide 300 100 1100 700 1.0

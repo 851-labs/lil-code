@@ -1,7 +1,7 @@
 /// The Morph page: Lil Code's whole window. What is typed in the glass composer becomes the bubble in the
 /// conversation, as one object, while everything around it makes room. Nothing here waits for anything
 /// else: send again, call the message back, close both panes or switch threads in the middle of it.
-namespace pixelbook.morph
+namespace playground.morph
 
 /// Below the composer, and between it and the end of the conversation.
 const UNDER: f32 = 20.0

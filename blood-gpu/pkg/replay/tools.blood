@@ -1,5 +1,5 @@
 /// What `--hud`, `--script`, `--shot` and `--bench` do after every turn of the window's loop.
-namespace pixelbook.tools
+namespace replay.tools
 
 const MS: u64 = 1000000
 /// The window gets this long to appear before a script starts.
@@ -32,7 +32,7 @@ pub struct Tools {
 
     /// A script is running.
     running: bool = false
-    steps: Vec<pixelbook.script.Step> = []
+    steps: Vec<replay.script.Step> = []
     /// Where pictures go.
     folder: str = "build/shots"
     next: u64 = 0
@@ -94,7 +94,7 @@ priv fn shoot(mut k: Tools, sh: ui.Window, name: str) needs { ui.WindowHost, ui.
     c.args = ["-x", "-o", "-l", "${ui.ProbeHost.window_number(sh.host_handle())}", path.clone()]
     // macOS updates a window that others cover only when somebody looks at it. The first capture gets
     // the frame before and makes it catch up, the second one gets this frame.
-    for _ in 0..2 { try { let _ = std.sys.Process.run(c)? } catch { _ => say("pixelbook: could not capture $path") } }
+    for _ in 0..2 { try { let _ = std.sys.Process.run(c)? } catch { _ => say("replay: could not capture $path") } }
     let took = ui.ProbeHost.clock() - from
     ui.ProbeHost.hide_time(took)
     k.started += took
@@ -117,7 +117,7 @@ priv fn play<Msg>(mut k: Tools, mut sh: ui.Window, w: ui.Scene<Msg>) -> u64 need
                     // What earlier events change must be on screen before a name is looked up.
                     if posted { return 0 }
                     k.finger = match w.place_named(label) { .Some(r) => .Some((r.x + r.w / 2.0, r.y + r.h / 2.0)), .None => .None }
-                    if k.finger is .None { say("pixelbook: nothing is called \"$label\"") }
+                    if k.finger is .None { say("replay: nothing is called \"$label\"") }
                 }
                 if k.finger is .Some(at) {
                     let (x, y) = ((at.0 * 16.0).to_i32(), (at.1 * 16.0).to_i32())
@@ -169,8 +169,8 @@ priv fn measure_idle(mut k: Tools, sh: ui.Window) -> u64 needs { ui.WindowHost, 
     }
     k.idle_turns += 1
     if now - k.idle_from < IDLE { return (IDLE - (now - k.idle_from)) / MS + 1 }
-    let idle = pixelbook.report.Idle { ms: IDLE / MS, frames: ui.ProbeHost.count() - k.idle_seq, turns: k.idle_turns, settled: k.settled }
-    let json = pixelbook.report.json(k.bench, k.log, ui.ProbeHost.refresh_hz(sh.host_handle()), k.ran_ns, k.cut_short, idle)
+    let idle = replay.report.Idle { ms: IDLE / MS, frames: ui.ProbeHost.count() - k.idle_seq, turns: k.idle_turns, settled: k.settled }
+    let json = replay.report.json(k.bench, k.log, ui.ProbeHost.refresh_hz(sh.host_handle()), k.ran_ns, k.cut_short, idle)
     std.sys.Stdio.write_out(json) catch { _ => {} }
     let _ = sh.post_event(ui.engine.EV_QUIT, 0, 0, 0)
     k.bench = ""

@@ -1,6 +1,6 @@
 /// The Menus page: everything macOS draws over the window. The threads have context menus, the buttons
 /// open a pop-up menu, a pull-down menu, an alert and file panels, and the page sets the menu bar.
-namespace pixelbook.menus
+namespace playground.menus
 
 pub enum Msg {
     /// Sent once at launch, for the menu bar.
@@ -180,7 +180,7 @@ fn new_menu() -> ui.Menu<Msg> {
 /// The bar shares its menus with the page, so a check mark is right in both.
 fn menu_bar(s: State) -> ui.Menu<Msg> {
     let m = ui.Menu.new<Msg>()
-    m.menu("Pixelbook") { mut a =>
+    m.menu("Playground") { mut a =>
         a.standard(.About)
         a.line()
         a.item("Settings…", .Settings); a.key(ui.cmd(",")); a.symbol("gear")

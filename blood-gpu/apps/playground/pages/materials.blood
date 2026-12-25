@@ -1,5 +1,5 @@
 /// The Materials page: glass over moving color, with springs to move, resize, merge and fade it.
-namespace pixelbook.materials
+namespace playground.materials
 
 /// The panel's three sizes. Each is a real shape of the app: a chip, the composer, a palette.
 @derive(Copy, Eq) pub enum Shape { Chip, Composer, Palette }
@@ -26,7 +26,7 @@ pub struct State {
     from_y: f32 = 0.0
     held_w: f32 = 0.0
     dragging: bool = false
-    /// Runs every change in a loop, for captures and measurements: pixelbook --tour
+    /// Runs every change in a loop, for captures and measurements: playground --tour
     tour: bool = false
     /// Marks the panel's edges on a black page, for scripts/pane-motion.swift.
     probe: bool = false

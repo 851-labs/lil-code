@@ -1,6 +1,6 @@
 /// The Motion page: panes, rows, a box that moves house and a reveal. Everything can be sent
 /// somewhere else while it is still on its way. Slow Motion shows whether it holds together.
-namespace pixelbook.motion
+namespace playground.motion
 
 const TITLES: [str; 12] = [
     "Fix the sidebar flicker", "Shortcuts for tabs", "Faster transcripts",

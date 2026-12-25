@@ -1,19 +1,19 @@
 /// The page the way a hand uses it: everything interrupted halfway.
-namespace pixelbook.motion_tests
+namespace playground.motion_tests
 
 const MS: u64 = 1_000_000u64
 
-struct Rig { w: ui.Scene<pixelbook.motion.Msg>, sh: ui.Window, s: pixelbook.motion.State, now: u64 }
+struct Rig { w: ui.Scene<playground.motion.Msg>, sh: ui.Window, s: playground.motion.State, now: u64 }
 
-priv fn draw(s: pixelbook.motion.State, mut v: ui.View<pixelbook.motion.Msg>) { pixelbook.motion.draw(s, kit.palette(true), mut v) }
+priv fn draw(s: playground.motion.State, mut v: ui.View<playground.motion.Msg>) { playground.motion.draw(s, kit.palette(true), mut v) }
 
-priv fn on(mut s: pixelbook.motion.State, move msg: pixelbook.motion.Msg, move cmds: ui.Cmds<pixelbook.motion.Msg>) -> ui.Cmds<pixelbook.motion.Msg> {
-    pixelbook.motion.on(mut s, move msg, mut cmds)
+priv fn on(mut s: playground.motion.State, move msg: playground.motion.Msg, move cmds: ui.Cmds<playground.motion.Msg>) -> ui.Cmds<playground.motion.Msg> {
+    playground.motion.on(mut s, move msg, mut cmds)
     cmds
 }
 
 priv fn rig() -> Rig {
-    let r = Rig { w: ui.Scene.new<pixelbook.motion.Msg>(1000.0, 780.0), sh: ui.Window.headless(.Dark), s: pixelbook.motion.State {}, now: 1000u64 * MS }
+    let r = Rig { w: ui.Scene.new<playground.motion.Msg>(1000.0, 780.0), sh: ui.Window.headless(.Dark), s: playground.motion.State {}, now: 1000u64 * MS }
     r.frame(0u64)
     r.frame(900u64 * MS)
     r
@@ -25,7 +25,7 @@ priv fn Rig.frame(mut r: Rig, later: u64) {
     let _ = r.w.step_with(r.s, mut r.sh, ui.OutlineText {}, draw)
 }
 
-priv fn Rig.send(mut r: Rig, move msg: pixelbook.motion.Msg) {
+priv fn Rig.send(mut r: Rig, move msg: playground.motion.Msg) {
     ui.dispatch_with(mut r.w, mut r.s, move msg, draw, on)
     r.frame(0u64)
 }

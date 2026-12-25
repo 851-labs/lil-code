@@ -4,7 +4,7 @@ import Foundation
 import ScreenCaptureKit
 
 // Compares native glass with the Metal content around it, in the frames the screen shows.
-// pixelbook --probe draws a tinted panel on black with a red mark 6 points outside each edge.
+// playground --probe draws a tinted panel on black with a red mark 6 points outside each edge.
 // Usage: swiftc -O scripts/pane-motion.swift -o build/pane-motion && build/pane-motion PID SECONDS [FRAMES.csv]
 // Run it with the window in view: macOS draws a covered window less often, and then the numbers say less.
 struct Shot { var time = 0.0, metal = [Double](), glass = [Double]() }

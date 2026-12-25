@@ -1,6 +1,6 @@
 /// The Composer page: one to type in at the bottom, and the states it passes through above it.
 /// F12, or --demo, plays a script that types, wraps, selects, sends and stops.
-namespace pixelbook.composer
+namespace playground.composer
 
 pub enum Msg { Live(kit.composer.Msg), Still(kit.composer.Msg), Demo(u64), Choose(kit.composer.Picker, u64) }
 

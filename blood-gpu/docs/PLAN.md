@@ -7,7 +7,7 @@
 3. Liquid Glass: `v.glass_panel(…)`. macOS draws the glass from the live pixels under it.
 4. The overlay Metal layer: everything with `overlay: true`, which includes what sits on glass.
 
-`Window.present` places native panes in the same transaction as the frame (`pkg/ui/native.blood`, `pkg/ui/mac/native_mac.inc`). Panes never take input; Metal does. A window with panes shows its pixels as plain layer contents (`pkg/ui/mac/layer_ring_mac.inc`), because a Metal drawable appears one frame after the glass. Everything with `overlay: true` is above all glass, so one panel can't cover the words on another. A panel that opens and closes is a `v.glass_shown(…)`, which fades and stays part of the layout while it does. `scripts/pane-motion.swift` measures glass against Metal in `build/pixelbook --probe --tour`.
+`Window.present` places native panes in the same transaction as the frame (`pkg/ui/native.blood`, `pkg/ui/mac/native_mac.inc`). Panes never take input; Metal does. A window with panes shows its pixels as plain layer contents (`pkg/ui/mac/layer_ring_mac.inc`), because a Metal drawable appears one frame after the glass. Everything with `overlay: true` is above all glass, so one panel can't cover the words on another. A panel that opens and closes is a `v.glass_shown(…)`, which fades and stays part of the layout while it does. `scripts/pane-motion.swift` measures glass against Metal in `build/playground --probe --tour`.
 
 ## Rules
 
@@ -27,7 +27,7 @@
 |---|---|
 | `pkg/ui` | The engine: layout, text, input, motion, accessibility, the Metal renderer and the macOS host |
 | `pkg/kit` | Our tokens and controls |
-| `apps/pixelbook/pages` | One file per page |
+| `apps/playground/pages` | One file per page |
 | `pkg/model`, `pkg/live`, `pkg/text` | State, the server connection, Markdown. No drawing |
 
 ## The Morph window
@@ -51,4 +51,4 @@
 
 ## Checking
 
-`./b check`, `./b test PACKAGE`. To see a page as the screen shows it, native glass included, run `build/pixelbook --page NAME` and then `scripts/shot.sh PID out.png`. Set `LIL_BACKGROUND=1` first and the window opens behind everything without taking the keyboard.
+`./b check`, `./b test PACKAGE`. To see a page as the screen shows it, native glass included, run `build/playground --page NAME` and then `scripts/shot.sh PID out.png`. Set `LIL_BACKGROUND=1` first and the window opens behind everything without taking the keyboard.

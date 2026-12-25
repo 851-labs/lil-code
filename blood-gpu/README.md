@@ -4,8 +4,8 @@ A prototype of the Mac client that draws every pixel of its content with Metal. 
 
 ```sh
 cd blood-gpu
-./b pixelbook                      # build and run the gallery
-./b pixelbook --page composer --light
+./b playground                      # build and run the gallery
+./b playground --page composer --light
 ./b hot                            # the same, loading every saved change
 ./b review                         # capture every page, dark, light and without glass
 ./b check                          # type-check everything

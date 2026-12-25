@@ -1,5 +1,5 @@
 /// The Transcript page: a long conversation, and a button that streams an answer into it.
-namespace pixelbook.transcript
+namespace playground.transcript
 
 pub enum Msg {
     View(kit.transcript.Msg)
@@ -7,7 +7,7 @@ pub enum Msg {
     /// The next few words of the answer arrive.
     Word(u64)
     Long
-    /// Plays something without a pointer, for captures: ./b pixelbook --page transcript --demo top
+    /// Plays something without a pointer, for captures: ./b playground --page transcript --demo top
     Demo(u64)
 }
 

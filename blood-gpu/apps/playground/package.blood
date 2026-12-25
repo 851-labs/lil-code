@@ -1,0 +1,7 @@
+/// Lil Code's parts drawn by Metal, one page each, to play with.
+Package {
+    name: "playground"
+    entry: "playground.main"
+    deps: [Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }, Dep { name: "kit", allow_ffi: true }, Dep { name: "replay" }]
+    ffi: Ffi { symbols: ["dlopen", "dlsym", "@indirect", "playground_hot"] }
+}

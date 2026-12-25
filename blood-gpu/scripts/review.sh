@@ -6,7 +6,7 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 out=build/review
-known=$(build/pixelbook --list)
+known=$(build/playground --list)
 if [ $# -eq 0 ]; then set -- $known; fi
 for page in "$@"; do
     printf '%s\n' "$known" | grep -qx -- "$page" || { echo "no page is called \"$page\"; there are:" $known >&2; exit 2; }
@@ -24,7 +24,7 @@ capture='
 name="$1-$2"; rm -f "build/review/$name.png"
 case $2 in *fallback) export LIL_GLASS_FALLBACK=1 ;; esac
 case $2 in light*) theme=--light ;; *) theme=--dark ;; esac
-perl -e "alarm 20; exec @ARGV" build/pixelbook --page "$1" "$theme" --shot "$name" --out build/review || echo "$name: the gallery ended with $?" >&2
+perl -e "alarm 20; exec @ARGV" build/playground --page "$1" "$theme" --shot "$name" --out build/review || echo "$name: the gallery ended with $?" >&2
 exit 0'
 for page in "$@"; do for look in dark light dark-fallback light-fallback; do echo "$page $look"; done; done |
     xargs -P 6 -L 1 sh -c "$capture" capture

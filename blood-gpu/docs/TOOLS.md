@@ -1,8 +1,8 @@
 # Tools for looking and measuring
 
 ```sh
-./b pixelbook [flags]        # build and open the gallery
-./b pixelbook --bench PAGE   # replay an interaction and print a report as JSON
+./b playground [flags]        # build and open the gallery
+./b playground --bench PAGE   # replay an interaction and print a report as JSON
 ./b review [page ...]        # capture pages in every look, into build/review/sheet.png
 ./b hot [flags]              # open the gallery and load every saved change into it
 python3 scripts/measure.py   # time clean and incremental builds, about a minute
@@ -39,9 +39,9 @@ When the HUD is off, the hooks in the engine are one branch each.
 
 ## Replays
 
-One line is a time in seconds and an action. The start of `apps/pixelbook/script.blood` lists them. `press Send` clicks what VoiceOver calls "Send", so a replay survives a new layout. `shot NAME` stops the app's clock while it captures, which gives sharp pictures from the middle of an animation. It captures twice and keeps the second picture, because macOS brings a covered window up to date only when somebody looks at it. `scripts/shot.sh` does the same.
+One line is a time in seconds and an action. The start of `pkg/replay/script.blood` lists them. `press Send` clicks what VoiceOver calls "Send", so a replay survives a new layout. `shot NAME` stops the app's clock while it captures, which gives sharp pictures from the middle of an animation. It captures twice and keeps the second picture, because macOS brings a covered window up to date only when somebody looks at it. `scripts/shot.sh` does the same.
 
-`--bench PAGE` plays `apps/pixelbook/bench/PAGE.txt`, or a general tour of the page when there is no such file. Write one for a page that moves. The script stops after 14 s, also when it still waits for a page to settle. The report then says `cut_short`. With the rest around it, a bench window is gone after about 20 s.
+`--bench PAGE` plays `apps/playground/bench/PAGE.txt`, or a general tour of the page when there is no such file. Write one for a page that moves. The script stops after 14 s, also when it still waits for a page to settle. The report then says `cut_short`. With the rest around it, a bench window is gone after about 20 s.
 
 ## Report
 
@@ -53,7 +53,7 @@ A page that crashes or never opens doesn't stop the others. The sheet and the la
 
 ## Hot reload
 
-A change takes about 2.5 s to show on a busy M-series Mac. The window, the page and its state stay. When `State` changes shape, only the page and theme stay. Changes to C code, to the fields of `Kept` in `apps/pixelbook/hot.blood` or to packages' settings need a restart. A change that doesn't compile prints the error and leaves the window as it was.
+A change takes about 2.5 s to show on a busy M-series Mac. The window, the page and its state stay. When `State` changes shape, only the page and theme stay. Changes to C code, to the fields of `Kept` in `apps/playground/hot.blood` or to packages' settings need a restart. A change that doesn't compile prints the error and leaves the window as it was.
 
 ## Build times
 

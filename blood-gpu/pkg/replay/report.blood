@@ -1,5 +1,5 @@
 /// The bench's report.
-namespace pixelbook.report
+namespace replay.report
 
 @derive(Copy) pub struct Idle {
     ms: u64

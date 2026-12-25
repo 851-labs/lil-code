@@ -1,5 +1,5 @@
 /// The Controls page: every control in every state, then a live set.
-namespace pixelbook.controls
+namespace playground.controls
 
 pub enum Msg { Nothing, Pressed, Toggled(bool), Checked, Picked(u64), Slid(f32), Tab(u64), GlassTab(u64), Typed(str), Opened, Row(u64), ModelMenu, Model(u64) }
 

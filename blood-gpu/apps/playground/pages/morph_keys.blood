@@ -1,5 +1,5 @@
 /// The keyboard on the Morph page: the menu bar with its shortcuts, and the arrow keys in the sidebar.
-namespace pixelbook.morph
+namespace playground.morph
 
 /// A row of the sidebar: a folder by its place in `State.folded`, or a thread.
 @derive(Copy, Eq, Show) pub enum Place { Folder(u64), Thread(u32) }
@@ -145,7 +145,7 @@ fn State.show_bar(mut s: State, mut cmds: ui.Cmds<Msg>) {
     if now == s.bar { return }
     s.bar = move now
     let m = ui.Menu.new<Msg>()
-    m.menu("Pixelbook") { mut a =>
+    m.menu("Playground") { mut a =>
         a.standard(.About); a.line(); a.standard(.Services); a.line()
         a.standard(.Hide); a.standard(.HideOthers); a.standard(.ShowAll); a.line(); a.standard(.Quit)
     }

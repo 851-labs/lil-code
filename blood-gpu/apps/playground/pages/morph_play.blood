@@ -1,5 +1,5 @@
 /// What the messages of the Morph page do: panes, threads, and the turns of a make-believe agent.
-namespace pixelbook.morph
+namespace playground.morph
 
 /// How long the agent thinks before it starts to work. A message can be called back until then.
 const THINKS: i64 = 900

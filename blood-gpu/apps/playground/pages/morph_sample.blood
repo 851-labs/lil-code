@@ -1,6 +1,6 @@
 /// The conversations the Morph page opens with. They follow the Swift client's sample workspace, so the
 /// two can be compared side by side.
-namespace pixelbook.morph
+namespace playground.morph
 
 @derive(Copy, Eq, Show) pub enum Status { Idle, Working, Approval, Failed, Unread }
 

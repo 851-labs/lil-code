@@ -1,19 +1,19 @@
 /// The Materials page: what its panes do when the page changes.
-namespace pixelbook.materials_tests
+namespace playground.materials_tests
 
-fn draw(s: pixelbook.materials.State, mut v: ui.View<pixelbook.materials.Msg>) { pixelbook.materials.draw(s, kit.palette(true), mut v) }
+fn draw(s: playground.materials.State, mut v: ui.View<playground.materials.Msg>) { playground.materials.draw(s, kit.palette(true), mut v) }
 
-fn on(mut s: pixelbook.materials.State, move msg: pixelbook.materials.Msg, move cmds: ui.Cmds<pixelbook.materials.Msg>) -> ui.Cmds<pixelbook.materials.Msg> {
-    pixelbook.materials.on(mut s, move msg, mut cmds)
+fn on(mut s: playground.materials.State, move msg: playground.materials.Msg, move cmds: ui.Cmds<playground.materials.Msg>) -> ui.Cmds<playground.materials.Msg> {
+    playground.materials.on(mut s, move msg, mut cmds)
     cmds
 }
 
-fn step(mut w: ui.Scene<pixelbook.materials.Msg>, mut s: pixelbook.materials.State, mut sh: ui.Window, ms: u64) {
+fn step(mut w: ui.Scene<playground.materials.Msg>, mut s: playground.materials.State, mut sh: ui.Window, ms: u64) {
     w.input_with(mut s, .Tick { now_ns: ms * 1_000_000 }, draw, on)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
 }
 
-fn run(mut w: ui.Scene<pixelbook.materials.Msg>, mut s: pixelbook.materials.State, mut sh: ui.Window, from: u64, to: u64) {
+fn run(mut w: ui.Scene<playground.materials.Msg>, mut s: playground.materials.State, mut sh: ui.Window, from: u64, to: u64) {
     let ms = from
     while ms < to { step(mut w, mut s, mut sh, ms); ms += 8 }
 }
@@ -21,9 +21,9 @@ fn run(mut w: ui.Scene<pixelbook.materials.Msg>, mut s: pixelbook.materials.Stat
 const PANEL: u32 = 0x0300_0001
 
 test "the panel turns from composer to chip through every size between" {
-    let s = pixelbook.materials.State {}
+    let s = playground.materials.State {}
     let sh = ui.Window.headless(.Dark)
-    let w = ui.Scene.open<pixelbook.materials.Msg>(1024, 1000.0, 780.0)
+    let w = ui.Scene.open<playground.materials.Msg>(1024, 1000.0, 780.0)
     step(mut w, mut s, mut sh, 10)
     let .Some(a) = w.surface(PANEL) else { assert false; return }
     assert a.rect.w == 520.0 && a.rect.h == 104.0 && a.radii.tl == 24.0
@@ -37,9 +37,9 @@ test "the panel turns from composer to chip through every size between" {
 }
 
 test "a drag moves the glass with the pointer and a drop brings it back" {
-    let s = pixelbook.materials.State {}
+    let s = playground.materials.State {}
     let sh = ui.Window.headless(.Dark)
-    let w = ui.Scene.open<pixelbook.materials.Msg>(1024, 1000.0, 780.0)
+    let w = ui.Scene.open<playground.materials.Msg>(1024, 1000.0, 780.0)
     step(mut w, mut s, mut sh, 10)
     let .Some(a) = w.surface(PANEL) else { assert false; return }
     ui.dispatch_with(mut w, mut s, .Drag(-30.0, -80.0), draw, on)
@@ -54,9 +54,9 @@ test "a drag moves the glass with the pointer and a drop brings it back" {
 }
 
 test "a dragged panel keeps its size and stays under the pointer on every side" {
-    let s = pixelbook.materials.State {}
+    let s = playground.materials.State {}
     let sh = ui.Window.headless(.Dark)
-    let w = ui.Scene.open<pixelbook.materials.Msg>(1024, 1000.0, 780.0)
+    let w = ui.Scene.open<playground.materials.Msg>(1024, 1000.0, 780.0)
     step(mut w, mut s, mut sh, 10)
     let .Some(a) = w.surface(PANEL) else { assert false; return }
     let ms: u64 = 18
@@ -72,9 +72,9 @@ test "a dragged panel keeps its size and stays under the pointer on every side" 
 }
 
 test "a panel squeezed by a narrow window keeps that width in a drag" {
-    let s = pixelbook.materials.State {}
+    let s = playground.materials.State {}
     let sh = ui.Window.headless(.Dark)
-    let w = ui.Scene.open<pixelbook.materials.Msg>(1024, 700.0, 780.0)
+    let w = ui.Scene.open<playground.materials.Msg>(1024, 700.0, 780.0)
     step(mut w, mut s, mut sh, 10)
     let .Some(a) = w.surface(PANEL) else { assert false; return }
     assert a.rect.w == 388.0
@@ -86,9 +86,9 @@ test "a panel squeezed by a narrow window keeps that width in a drag" {
 }
 
 test "a panel caught on its way back stays where it was caught" {
-    let s = pixelbook.materials.State {}
+    let s = playground.materials.State {}
     let sh = ui.Window.headless(.Dark)
-    let w = ui.Scene.open<pixelbook.materials.Msg>(1024, 1000.0, 780.0)
+    let w = ui.Scene.open<playground.materials.Msg>(1024, 1000.0, 780.0)
     step(mut w, mut s, mut sh, 10)
     ui.dispatch_with(mut w, mut s, .Drag(100.0, -300.0), draw, on)
     run(mut w, mut s, mut sh, 18, 60)
@@ -108,9 +108,9 @@ test "a panel caught on its way back stays where it was caught" {
 const POPOVER: u32 = 0x0300_0002
 
 test "the popover fades in and out and moves with the page as the inspector opens" {
-    let s = pixelbook.materials.State { inspector: false }
+    let s = playground.materials.State { inspector: false }
     let sh = ui.Window.headless(.Dark)
-    let w = ui.Scene.open<pixelbook.materials.Msg>(1024, 1000.0, 780.0)
+    let w = ui.Scene.open<playground.materials.Msg>(1024, 1000.0, 780.0)
     step(mut w, mut s, mut sh, 10)
     assert w.surface(POPOVER) is .None
     ui.dispatch_with(mut w, mut s, .Popover(true), draw, on)
@@ -143,9 +143,9 @@ test "the popover fades in and out and moves with the page as the inspector open
 }
 
 test "regular glass crossfades to clear glass" {
-    let s = pixelbook.materials.State {}
+    let s = playground.materials.State {}
     let sh = ui.Window.headless(.Dark)
-    let w = ui.Scene.open<pixelbook.materials.Msg>(1024, 1000.0, 780.0)
+    let w = ui.Scene.open<playground.materials.Msg>(1024, 1000.0, 780.0)
     step(mut w, mut s, mut sh, 10)
     let clear = ui.Pane.GlassClear.slot(1)
     assert w.surface(clear) is .None
@@ -159,9 +159,9 @@ test "regular glass crossfades to clear glass" {
 }
 
 test "a closed inspector leaves no material behind" {
-    let s = pixelbook.materials.State {}
+    let s = playground.materials.State {}
     let sh = ui.Window.headless(.Dark)
-    let w = ui.Scene.open<pixelbook.materials.Msg>(1024, 1000.0, 780.0)
+    let w = ui.Scene.open<playground.materials.Msg>(1024, 1000.0, 780.0)
     step(mut w, mut s, mut sh, 10)
     let slot = ui.Pane.Inspector.slot(1)
     let .Some(side) = w.surface(slot) else { assert false; return }

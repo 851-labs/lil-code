@@ -1,5 +1,6 @@
 #!/bin/sh
-# Runs the pinned compiler in this workspace: ./b check, ./b test shell, ./b pixelbook, ./b review, ./b hot
+# Runs the pinned compiler in this workspace: ./b check, ./b test shell. And the galleries:
+# ./b pixelbook, ./b playground, ./b review [page of the playground ...], ./b hot [playground]
 set -eu
 root=$(cd "$(dirname "$0")" && pwd)
 sh "$root/scripts/toolchain.sh"
@@ -7,26 +8,29 @@ export HOME="$(cd "$root/.toolchain" && pwd -P)/home" BLOOD_TOOLCHAIN=local
 blood="$root/.toolchain/0.0.22/blood"
 cd "$root"
 case "${1:-}" in
-pixelbook)
+pixelbook | playground)
+    app=$1
     shift
     mkdir -p build
     # The report of --bench has stdout to itself.
-    "$blood" build pixelbook.main -o build/pixelbook ${BLOOD_FLAGS:-} >&2
+    "$blood" build "$app.main" -o "build/$app" ${BLOOD_FLAGS:-} >&2
     # Replays stay out of the way: behind every window, without the keyboard.
     for argument in "$@"; do
-        case "$argument" in --bench | --script | --shot) export LIL_BACKGROUND=1 ;; esac
+        case "$argument" in --bench | --script | --shot | --review) export LIL_BACKGROUND=1 ;; esac
     done
-    exec build/pixelbook "$@"
+    exec "build/$app" "$@"
     ;;
 review)
     shift
     mkdir -p build
-    "$blood" build pixelbook.main -o build/pixelbook ${BLOOD_FLAGS:-}
+    "$blood" build playground.main -o build/playground ${BLOOD_FLAGS:-}
     exec sh "$root/scripts/review.sh" "$@"
     ;;
 hot)
     shift
-    exec sh "$root/scripts/hot.sh" "$blood" "$@"
+    app=pixelbook
+    case "${1:-}" in pixelbook | playground) app=$1; shift ;; esac
+    exec sh "$root/scripts/hot.sh" "$blood" "$app" "$@"
     ;;
 *) exec "$blood" "$@" ;;
 esac

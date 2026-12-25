@@ -1,5 +1,5 @@
 /// The Scrolling page: every kind of scroll view, inside one that scrolls under the toolbar.
-namespace pixelbook.scrolling
+namespace playground.scrolling
 
 pub enum Msg { Go { key: ui.Id, to: ui.ScrollGoal } }
 pub struct State { nothing: bool = false }

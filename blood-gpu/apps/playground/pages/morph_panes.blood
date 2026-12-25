@@ -1,5 +1,5 @@
 /// The two panes of the Morph page: the list of threads, and the files a thread changed.
-namespace pixelbook.morph
+namespace playground.morph
 
 /// The row of a thread. It opens and closes between its neighbors.
 priv fn thread_row(s: State, t: Thread, indent: f32, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {

@@ -1,5 +1,5 @@
 /// The Morph page, driven with the events a person makes.
-namespace pixelbook.morph
+namespace playground.morph
 
 struct Desk { scene: ui.Scene<Msg>, s: State = State {}, shell: ui.FakeShell = ui.FakeShell {} }
 
