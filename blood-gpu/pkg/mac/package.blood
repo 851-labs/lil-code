@@ -1,9 +1,0 @@
-/// AppKit for Blood: generated bindings, classes and callbacks written as closures, and view state.
-Package {
-    name: "mac"
-    deps: [Dep { name: "objc", allow_ffi: true }]
-    ffi: Ffi {
-        symbols: ["*", "@indirect"]
-        macos: Link { frameworks: ["AppKit", "QuartzCore", "CoreText", "Metal", "UniformTypeIdentifiers", "AVFAudio"] }
-    }
-}
