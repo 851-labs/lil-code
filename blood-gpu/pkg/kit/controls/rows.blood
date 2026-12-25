@@ -1,0 +1,116 @@
+/// Rows: a sidebar's, and a settings form's.
+namespace kit
+
+pub struct Row {
+    title: str
+    symbol: str = ""
+    /// Small text at the trailing edge.
+    detail: str = ""
+    indent: f32 = 0.0
+    heading: bool = false
+    selected: bool = false
+    unread: bool = false
+    /// Quiet, for something archived or muted.
+    secondary: bool = false
+    /// A branch and whether it is open.
+    open: Option<bool> = Option.None
+    use: Use = Use {}
+}
+
+pub const ROW_H: f32 = 27.0
+const ROW_INSET: f32 = 10.0
+const ROW_FILL: f32 = 0.1
+const ROW_HOVER: f32 = 0.05
+
+/// The pointer's fill comes at once and leaves softly.
+const TRAIL_OFF: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.02, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.25, bounce: 0.0 } }
+
+/// One line of a sidebar, `w` wide. `toggle` is for a branch's own chevron.
+pub fn sidebar_row<Msg>(mut v: ui.View<Msg>, key: str, r: Row, w: f32, p: Palette, move msg: Msg, move toggle: Option<Msg>) {
+    let id = v.scope_id().child(key).child("touch")
+    let f = feel(mut v, id, r.use)
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(ROW_H) }) { mut v =>
+        let hover = v.spring("hover", flag(f.hover && !r.heading), TRAIL_OFF)
+        let picked = v.spring("picked", flag(r.selected), TRAIL_OFF)
+        let mid = if r.heading { ROW_H - 12.0 } else { (ROW_H - 1.0) / 2.0 }
+        let fill = p.ink(std.num.max<f32>(ROW_FILL * ui.clamp01(picked), ROW_HOVER * ui.clamp01(hover)))
+        let box = ui.Rect.new(ROW_INSET, 0.0, w - ROW_INSET * 2.0, ROW_H - 1.0)
+        at(mut v, "fill", box, ui.Style { radius: 8.0, squircle: true, bg: .Some(fill), focus_for: id }) { mut v => pinned_ring(mut v, f, ui.Rect.new(0.0, 0.0, box.w, box.h), 8.0, p) }
+        touch(mut v, r.title, r.use, move msg)
+        if r.selected { v.describe(ui.SELECTED, r.detail) } else if r.unread { v.describe(0u8, "unread") } else if r.detail != "" { v.describe(0u8, r.detail) }
+        row_face(mut v, r, w, mid, p)
+        if r.open is .Some(open) { row_chevron(mut v, r, w, mid, open, p, move toggle) }
+    }
+}
+
+fn row_face<Msg>(mut v: ui.View<Msg>, r: Row, w: f32, mid: f32, p: Palette) {
+    let x = ROW_INSET + 10.0 + r.indent
+    let ink = if r.heading || r.secondary { p.secondary } else { p.words(r.use.enabled) }
+    if r.symbol != "" { at(mut v, "symbol", ui.Rect.new(x, mid - 9.0, 18.0, 18.0), ui.Style {}) { mut v => v.system_symbol("image", r.symbol, 18.0, 13.0, 0u8, .Color { color: p.secondary }) } }
+    let start = if r.heading { ROW_INSET + 12.0 } else if r.symbol == "" { x } else { x + 25.0 }
+    let end = w - ROW_INSET - 10.0
+    if r.heading && r.open is .Some(_) { end -= 22.0 }
+    if r.unread {
+        at(mut v, "unread", ui.Rect.new(end - 11.5, mid - 3.5, 7.0, 7.0), ui.Style { corners: .Circle, bg: .Some(p.accent) }) { mut v => }
+        end -= 21.0
+    }
+    if r.detail != "" {
+        let font = ui.Font.aligned(CAPTION, ui.FACE_REGULAR, .Right)
+        let dw = std.f32.ceil(v.measure_text(r.detail, font)) + 2.0
+        at(mut v, "detail", ui.Rect.new(end - dw - 2.0, mid - 7.0, dw, 14.0), ui.Style {}) { mut v => v.text_box("text", r.detail, .Fill, .Fill, v.style(ui.Style { font, color: .Some(p.secondary) })) }
+        end -= dw + 9.0
+    }
+    let font = if r.heading { ui.Font.sized(CAPTION, ui.FACE_SEMIBOLD) } else { ui.Font.sized(BODY, ui.FACE_REGULAR) }
+    let th: f32 = if r.heading { 14.0 } else { 16.0 }
+    at(mut v, "title", ui.Rect.new(start, mid - th / 2.0, std.num.max<f32>(end - start, 0.0), th), ui.Style { clip_children: true }) { mut v => v.text_box("text", r.title, .Fill, .Fill, v.style(ui.Style { font, color: .Some(ink) })) }
+}
+
+fn row_chevron<Msg>(mut v: ui.View<Msg>, r: Row, w: f32, mid: f32, open: bool, p: Palette, move toggle: Option<Msg>) {
+    let x = if r.heading { w - ROW_INSET - 26.0 } else { ROW_INSET + 10.0 + r.indent - 17.0 }
+    let hold = v.style(ui.Style { pad: ui.Insets { left: x, top: mid - 8.0, right: 0.0, bottom: 0.0 } })
+    let quiet = Palette { tertiary: p.secondary, ..p }
+    if toggle is .Some(msg) {
+        v.col("branch", ui.Box { w: .Hug, h: .Fill, style: hold }) { mut v => disclosure(mut v, "open", if open { "Collapse" } else { "Expand" }, open, r.use, quiet, move msg) }
+    } else {
+        let turn = v.spring("turn", flag(open), THROW)
+        v.col("branch", ui.Box { w: .Hug, h: .Fill, style: hold }) { mut v => chevron(mut v, turn, 16.0, p.secondary) }
+    }
+}
+
+const FORM_INSET: f32 = 10.0
+
+/// A titled group of settings on a rounded panel, `w` wide. Put `form_row`s in `body`.
+@inline
+pub fn form_group<Msg>(mut v: ui.View<Msg>, key: str, title: str, note: str, w: f32, p: Palette, body: |mut ui.View<Msg>| -> ()) {
+    let g = v.open_col(key, ui.Box { w: .Fixed(w) })
+    if title != "" { v.text_box("title", title, .Fill, .Fixed(27.0), v.style(ui.Style { font: ui.Font.sized(BODY, ui.FACE_SEMIBOLD), color: .Some(p.label), pad: ui.Insets { left: 8.0, top: 3.0, right: 8.0, bottom: 8.0 } })) }
+    let rows = v.open_col("rows", ui.Box { style: v.style(ui.Style { radius: 12.0, squircle: true, bg: .Some(p.ink(0.031)) }) })
+    body(mut v)
+    v.end(move rows)
+    if note != "" { v.text_box("note", note, .Fill, .Hug, v.style(ui.Style { font: ui.Font.sized(11.5, ui.FACE_REGULAR), color: .Some(p.secondary), pad: ui.Insets { left: 10.0, top: 8.0, right: 10.0, bottom: 0.0 } })) }
+    v.end(move g)
+}
+
+/// A setting's name with its control at the trailing edge. All but the first draw a line above.
+@inline
+pub fn form_row<Msg>(mut v: ui.View<Msg>, key: str, title: str, detail: str, first: bool, p: Palette, trailing: |mut ui.View<Msg>| -> ()) {
+    let pad = v.style(ui.Style { pad: ui.Insets { left: FORM_INSET, top: 6.0, right: FORM_INSET, bottom: 6.0 } })
+    let g = v.open_stack(key, ui.Box { min_h: 38.0 })
+    if !first { form_line(mut v, p) }
+    let line = v.open_row("line", ui.Box { h: .Hug, min_h: 38.0, gap: 12.0, align: .Center, style: pad })
+    let words = v.open_col("words", ui.Box { w: .Fill, h: .Hug, gap: 2.0 })
+    v.text("title", title, v.style(ui.Style { font: ui.Font.sized(BODY, ui.FACE_REGULAR), color: .Some(p.label) }))
+    if detail != "" { v.text("detail", detail, v.style(ui.Style { font: ui.Font.sized(CAPTION, ui.FACE_REGULAR), color: .Some(p.secondary) })) }
+    v.end(move words)
+    trailing(mut v)
+    v.end(move line)
+    v.end(move g)
+}
+
+fn form_line<Msg>(mut v: ui.View<Msg>, p: Palette) {
+    let hold = v.style(ui.Style { pad: ui.Insets { left: FORM_INSET, top: 0.0, right: FORM_INSET, bottom: 0.0 } })
+    v.col("rule", ui.Box { h: .Hug, style: hold }) { mut v =>
+        v.decorative()
+        v.col("ink", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(p.separator) }) }) { mut v => }
+    }
+}

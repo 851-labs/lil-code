@@ -1,8 +1,176 @@
-/// The Controls page.
+/// The Controls page: every control in every state, then a live set.
 namespace pixelbook.controls
 
-pub enum Msg { Nothing }
-pub struct State { nothing: bool = false }
+pub enum Msg { Nothing, Pressed, Toggled(bool), Checked, Picked(u64), Slid(f32), Tab(u64), GlassTab(u64), Typed(str), Opened, Row(u64) }
 
-pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) { v.label("Controls") }
-pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {}
+pub struct State {
+    presses: u64 = 0
+    on: bool = true
+    check: kit.Check = .On
+    choice: u64 = 0
+    level: f32 = 0.4
+    tab: u64 = 0
+    glass: u64 = 1
+    text: str = ""
+    open: bool = true
+    row: u64 = 1
+}
+
+const POSES: [kit.Pose; 5] = [.Rest, .Hovered, .Pressed, .Focused, .Behind]
+const TABS: [str; 3] = ["Chat", "Diff", "Terminal"]
+
+/// Column `i` shows a pose; the last column is disabled.
+fn case(i: u64) -> kit.Use { if i < 5 { kit.Use { pose: POSES[i] } } else { kit.Use { enabled: false, pose: .Rest } } }
+const CASES: [str; 6] = ["Rest", "Hover", "Pressed", "Focus", "Behind", "Disabled"]
+
+const COL: f32 = 128.0
+const NAMES: f32 = 84.0
+
+fn caption(mut v: ui.View<Msg>, key: str, text: str, w: f32, p: kit.Palette) {
+    v.text_box(key, text, .Fixed(w), .Fixed(14.0), v.style(ui.Style { font: ui.Font.sized(kit.CAPTION, ui.FACE_REGULAR), color: .Some(p.secondary) }))
+}
+
+@inline
+fn line(mut v: ui.View<Msg>, name: str, h: f32, p: kit.Palette, cell: |mut ui.View<Msg>, kit.Use| -> ()) {
+    let row = v.open_row(name, ui.Box { h: .Fixed(h), align: .Center })
+    caption(mut v, "name", name, NAMES, p)
+    for i in 0..6 {
+        let g = v.open_col("case-${i}", ui.Box { w: .Fixed(COL), h: .Hug })
+        cell(mut v, case(i))
+        v.end(move g)
+    }
+    v.end(move row)
+}
+
+fn buttons(mut v: ui.View<Msg>, p: kit.Palette) {
+    line(mut v, "Push", 32.0, p) { mut v, use => kit.button(mut v, "b", "Cancel", kit.Button { use }, p, .Nothing) }
+    line(mut v, "Primary", 32.0, p) { mut v, use => kit.button(mut v, "b", "Allow", kit.Button { role: .Primary, use }, p, .Nothing) }
+    line(mut v, "Destructive", 32.0, p) { mut v, use => kit.button(mut v, "b", "Delete", kit.Button { role: .Destructive, use }, p, .Nothing) }
+    line(mut v, "With symbol", 32.0, p) { mut v, use => kit.button(mut v, "b", "Import", kit.Button { symbol: "plus", use }, p, .Nothing) }
+    line(mut v, "Ghost", 32.0, p) { mut v, use => kit.button(mut v, "b", "Cancel", kit.Button { role: .Ghost, use }, p, .Nothing) }
+    line(mut v, "Icon", 36.0, p) { mut v, use =>
+        v.row("pair", ui.Box { w: .Hug, h: .Hug, gap: 10.0 }) { mut v =>
+            kit.icon_button(mut v, "a", "Add", "plus", kit.IconButton { use }, p, .Nothing)
+            kit.icon_button(mut v, "b", "Send", "arrow.up", kit.IconButton { role: .Primary, use }, p, .Nothing)
+        }
+    }
+    line(mut v, "Link", 26.0, p) { mut v, use => kit.link(mut v, "b", "Release notes", use, p, .Nothing) }
+    line(mut v, "Pop-up", 32.0, p) { mut v, use => kit.popup(mut v, "b", "Model", "Automatic", kit.Popup { use }, p, .Nothing) }
+}
+
+fn choices(mut v: ui.View<Msg>, p: kit.Palette) {
+    line(mut v, "Switch", 32.0, p) { mut v, use =>
+        v.row("pair", ui.Box { w: .Hug, h: .Hug, gap: 8.0 }) { mut v =>
+            kit.switch(mut v, "on", "Sync", true, .Regular, use, p) { _ => .Nothing }
+            kit.switch(mut v, "off", "Sync", false, .Small, use, p) { _ => .Nothing }
+        }
+    }
+    line(mut v, "Checkbox", 26.0, p) { mut v, use =>
+        v.row("three", ui.Box { w: .Hug, h: .Hug, gap: 8.0 }) { mut v =>
+            kit.checkbox(mut v, "on", "", .On, use, p, .Nothing)
+            kit.checkbox(mut v, "off", "", .Off, use, p, .Nothing)
+            kit.checkbox(mut v, "mixed", "Some", .Mixed, use, p, .Nothing)
+        }
+    }
+    line(mut v, "Radio", 26.0, p) { mut v, use =>
+        v.row("pair", ui.Box { w: .Hug, h: .Hug, gap: 8.0 }) { mut v =>
+            kit.radio(mut v, "on", "A", true, use, p, .Nothing)
+            kit.radio(mut v, "off", "B", false, use, p, .Nothing)
+        }
+    }
+    line(mut v, "Slider", 28.0, p) { mut v, use => kit.slider(mut v, "s", "Volume", 0.5, kit.Slider { w: 108.0, use }, p) { _ => .Nothing } }
+    line(mut v, "Segments", 36.0, p) { mut v, use =>
+        let two: [str; 2] = ["Chat", "Diff"]
+        kit.segments(mut v, "s", "View", two, 0, kit.Segments { size: .Regular, use }, p) { _ => .Nothing }
+    }
+    line(mut v, "Search", 36.0, p) { mut v, use => kit.search(mut v, "s", if use.pose is .Focused { "Blood" } else { "" }, kit.Search { w: 112.0, use }, p) { move t => .Typed(move t) } }
+    line(mut v, "Progress", 26.0, p) { mut v, use => kit.progress(mut v, "s", "Indexing", .Some(0.6), 108.0, use, p) }
+    line(mut v, "Badge", 26.0, p) { mut v, use =>
+        v.row("three", ui.Box { w: .Hug, h: .Hug, gap: 8.0 }) { mut v =>
+            kit.badge(mut v, "a", "3", .Quiet, use, p)
+            kit.badge(mut v, "b", "12", .Accent, use, p)
+            kit.badge(mut v, "c", "128", .Alert, use, p)
+            kit.disclosure(mut v, "d", "Open", use.enabled, use, p, .Nothing)
+        }
+    }
+}
+
+fn rows(s: State, mut v: ui.View<Msg>, p: kit.Palette) {
+    v.col("rows", ui.Box { w: .Fixed(240.0), h: .Hug }) { mut v =>
+        kit.sidebar_row(mut v, "h", kit.Row { title: "Projects", heading: true, open: .Some(s.open) }, 240.0, p, .Opened, .None)
+        kit.sidebar_row(mut v, "0", kit.Row { title: "lil-code", symbol: "folder", indent: 17.0, open: .Some(s.open), selected: s.row == 0 }, 240.0, p, .Row(0), .Some(.Opened))
+        kit.sidebar_row(mut v, "1", kit.Row { title: "Draw every control with Metal", symbol: "bubble.left", detail: "2m", indent: 17.0, selected: s.row == 1 }, 240.0, p, .Row(1), .None)
+        kit.sidebar_row(mut v, "2", kit.Row { title: "Fix the scroll jump", symbol: "bubble.left", indent: 17.0, unread: true, selected: s.row == 2 }, 240.0, p, .Row(2), .None)
+        kit.sidebar_row(mut v, "3", kit.Row { title: "Archived", symbol: "archivebox", secondary: true, use: kit.Use { pose: .Hovered } }, 240.0, p, .Row(3), .None)
+    }
+}
+
+fn form(s: State, mut v: ui.View<Msg>, p: kit.Palette) {
+    kit.form_group(mut v, "form", "Try them", "Tab, Space and the arrow keys work too.", 300.0, p) { mut v =>
+        kit.form_row(mut v, "sync", "Sync", "Across your Macs", true, p) { mut v => kit.switch(mut v, "c", "Sync", s.on, .Regular, kit.Use {}, p) { on => .Toggled(on) } }
+        kit.form_row(mut v, "level", "Volume", "", false, p) { mut v => kit.slider(mut v, "c", "Volume", s.level, kit.Slider { w: 150.0 }, p) { x => .Slid(x) } }
+        kit.form_row(mut v, "check", "Tests", "", false, p) { mut v => kit.checkbox(mut v, "c", "Run on save", s.check, kit.Use {}, p, .Checked) }
+        kit.form_row(mut v, "model", "Model", "", false, p) { mut v => kit.popup(mut v, "c", "Model", "Automatic", kit.Popup {}, p, .Pressed) }
+        kit.form_row(mut v, "press", "Pressed ${s.presses} times", "", false, p) { mut v => kit.button(mut v, "c", "Press", kit.Button { role: .Primary }, p, .Pressed) }
+    }
+}
+
+fn loose(s: State, mut v: ui.View<Msg>, p: kit.Palette) {
+    v.col("loose", ui.Box { w: .Fixed(210.0), h: .Hug, gap: 14.0 }) { mut v =>
+        let names: [str; 3] = TABS
+        kit.segments(mut v, "tabs", "View", names, s.tab, kit.Segments {}, p) { i => .Tab(i) }
+        on_glass(s, mut v, p)
+        kit.search(mut v, "find", s.text, kit.Search { w: 201.0 }, p) { move t => .Typed(move t) }
+        kit.progress(mut v, "level", "Level", .Some(s.level), 201.0, kit.Use {}, p)
+        kit.progress(mut v, "travel", "Working", .None, 201.0, kit.Use {}, p)
+        v.row("busy", ui.Box { h: .Hug, gap: 12.0, align: .Center }) { mut v =>
+            kit.spinner(mut v, "small", 16.0, p)
+            kit.spinner(mut v, "large", 32.0, p)
+            kit.badge(mut v, "count", "${s.presses}", .Accent, kit.Use {}, p)
+        }
+    }
+}
+
+fn on_glass(s: State, mut v: ui.View<Msg>, p: kit.Palette) {
+    let names: [str; 3] = TABS
+    let w = kit.segments_width(mut v, names, kit.Segments {})
+    v.glass_panel("bar", 40, ui.Box { w: .Fixed(w), h: .Fixed(28.0) }, 14.0) { mut v =>
+        kit.segments(mut v, "tabs", "View on glass", names, s.glass, kit.Segments { on_glass: true }, p) { i => .GlassTab(i) }
+    }
+}
+
+pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.scroll("controls", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(p.content), pad: ui.Insets { left: 24.0, top: 60.0, right: 20.0, bottom: 24.0 } }) }) { mut v =>
+        v.col("all", ui.Box { h: .Hug, gap: 20.0 }) { mut v =>
+            v.col("states", ui.Box { w: .Fixed(NAMES + COL * 6.0), h: .Hug }) { mut v =>
+                v.row("head", ui.Box { h: .Fixed(24.0) }) { mut v =>
+                    v.spacer("lead", .Fixed(NAMES), .Fixed(1.0))
+                    for i in 0..6 { caption(mut v, CASES[i], CASES[i], COL, p) }
+                }
+                buttons(mut v, p)
+                choices(mut v, p)
+            }
+            v.row("live", ui.Box { h: .Hug, gap: 40.0 }) { mut v =>
+                form(s, mut v, p)
+                loose(s, mut v, p)
+                rows(s, mut v, p)
+            }
+        }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Nothing => {}
+        .Pressed => { s.presses += 1 }
+        .Toggled(on) => { s.on = on }
+        .Checked => { s.check = match s.check { .Off => .On, .On => .Mixed, .Mixed => .Off } }
+        .Picked(i) => { s.choice = i }
+        .Slid(x) => { s.level = x }
+        .Tab(i) => { s.tab = i }
+        .GlassTab(i) => { s.glass = i }
+        .Typed(t) => { s.text = t.clone() }
+        .Opened => { s.open = !s.open }
+        .Row(i) => { s.row = i }
+    }
+}

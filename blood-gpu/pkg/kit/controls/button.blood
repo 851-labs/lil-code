@@ -1,0 +1,105 @@
+/// Push buttons and symbol buttons.
+namespace kit
+
+@derive(Copy, Eq) pub enum Role { Plain, Primary, Destructive, Ghost }
+
+pub struct Button {
+    role: Role = .Plain
+    size: Size = .Regular
+    /// An SF Symbol before the title.
+    symbol: str = ""
+    use: Use = Use {}
+}
+
+fn button_fill(role: Role, f: Feel, press: f32, enabled: bool, p: Palette) -> ui.Color {
+    let quiet = p.ink(if enabled { lerp(CONTROL, CONTROL_PRESSED, press) } else { CONTROL_OFF })
+    if role is .Ghost { return if f.hover || press > 0.01 { quiet } else { ui.Color.clear() } }
+    if role is .Plain || !f.front { return quiet }
+    let c = if role is .Primary { p.accent } else { p.alert() }
+    if enabled { p.pushed(c, press) } else { c.with_alpha(FADED) }
+}
+
+fn button_ink(role: Role, f: Feel, enabled: bool, p: Palette) -> ui.Color {
+    if role is .Primary | .Destructive && f.front { return white(if enabled { 1.0 } else { 0.5 }) }
+    p.words(enabled)
+}
+
+/// How wide `button` comes out.
+pub fn button_width<Msg>(mut v: ui.View<Msg>, label: str, b: Button) -> f32 {
+    let text = v.measure_text(label, ui.Font.sized(b.size.type_size(), ui.FACE_REGULAR))
+    std.f32.ceil(text + b.size.pad() * 2.0 + if b.symbol != "" { SYMBOL_BOX + SYMBOL_GAP } else { 0.0 })
+}
+const SYMBOL_BOX: f32 = 13.0
+const SYMBOL_GAP: f32 = 5.0
+
+/// A capsule with a title. It swells a little under the pointer and settles back with a bounce.
+pub fn button<Msg>(mut v: ui.View<Msg>, key: str, label: str, b: Button, p: Palette, move msg: Msg) {
+    let h = b.size.height()
+    let w = button_width(mut v, label, b)
+    let id = v.scope_id().child(key).child("touch")
+    let f = feel(mut v, id, b.use)
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { corners: .Capsule, focus_for: id }) }) { mut v =>
+        let press = v.spring("press", flag(f.press), PRESS)
+        let grow = press * 1.0
+        plate(mut v, ui.Rect.new(-grow, -grow * 0.5, w + grow * 2.0, h + grow), h, button_fill(b.role, f, ui.clamp01(press), b.use.enabled, p))
+        pinned_ring(mut v, f, ui.Rect.new(0.0, 0.0, w, h), h, p)
+        let ink = button_ink(b.role, f, b.use.enabled, p)
+        let lead = if b.symbol != "" { SYMBOL_BOX + SYMBOL_GAP } else { 0.0 }
+        let pad = b.size.pad()
+        let font = ui.Font.aligned(b.size.type_size(), ui.FACE_REGULAR, .Center)
+        line(mut v, label, pad + lead - 4.0, w - pad * 2.0 - lead + 8.0, font, ink)
+        touch(mut v, label, b.use, move msg)
+        if b.symbol != "" {
+            at(mut v, "symbol", ui.Rect.new(pad, (h - SYMBOL_BOX) / 2.0, SYMBOL_BOX, SYMBOL_BOX), ui.Style {}) { mut v =>
+                v.system_symbol("image", b.symbol, SYMBOL_BOX, b.size.type_size(), 0u8, .Color { color: ink })
+            }
+        }
+    }
+}
+
+pub struct IconButton {
+    role: Role = .Plain
+    /// The circle's side.
+    side: f32 = 28.0
+    size: f32 = 13.0
+    /// A toggle that is on keeps its pressed fill.
+    on: bool = false
+    use: Use = Use {}
+}
+
+/// A round button with an SF Symbol. `label` is what VoiceOver says.
+pub fn icon_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, symbol: str, b: IconButton, p: Palette, move msg: Msg) {
+    let side = b.side
+    let id = v.scope_id().child(key).child("touch")
+    let f = feel(mut v, id, b.use)
+    v.stack(key, ui.Box { w: .Fixed(side), h: .Fixed(side), style: v.style(ui.Style { corners: .Capsule, focus_for: id }) }) { mut v =>
+        let press = v.spring("press", flag(f.press), PRESS)
+        let on = v.spring("on", flag(b.on), ui.motion.SNAP)
+        let r = ui.Rect.new(0.0, 0.0, side, side)
+        plate(mut v, r.inset(-press), side, button_fill(b.role, f, ui.clamp01(press), b.use.enabled, p))
+        if on > 0.0 { plate(mut v, r.inset(-press), side, p.ink(CONTROL * on)) }
+        pinned_ring(mut v, f, r, side, p)
+        touch(mut v, label, b.use, move msg)
+        if b.on { v.describe(ui.CHECKED, "") }
+        let ink = button_ink(b.role, f, b.use.enabled, p)
+        at(mut v, "symbol", r, ui.Style {}) { mut v => v.system_symbol("image", symbol, side, b.size, 0u8, .Color { color: ink }) }
+    }
+}
+
+/// Text that acts. A line grows under it while the pointer is there.
+pub fn link<Msg>(mut v: ui.View<Msg>, key: str, label: str, u: Use, p: Palette, move msg: Msg) {
+    let font = ui.Font.sized(BODY, ui.FACE_REGULAR)
+    let w = std.f32.ceil(v.measure_text(label, font))
+    let id = v.scope_id().child(key).child("touch")
+    let f = feel(mut v, id, u)
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(16.0), style: v.style(ui.Style { radius: 3.0, focus_for: id }) }) { mut v =>
+        let under = ui.clamp01(v.spring("under", flag(f.hover), ui.motion.SNAP))
+        let press = ui.clamp01(v.spring("press", flag(f.press), PRESS))
+        let ink = if !u.enabled { p.ink(DIM) } else { p.link_ink().with_alpha(1.0 - 0.4 * press) }
+        if under > 0.0 { plate(mut v, ui.Rect.new(w * (1.0 - under) / 2.0, 14.5, w * under, 1.0), 0.5, ink) }
+        pinned_ring(mut v, f, ui.Rect.new(0.0, 0.0, w, 16.0), 3.0, p)
+        line(mut v, label, 0.0, w + 4.0, font, ink)
+        touch(mut v, label, u, move msg)
+        v.describe_role(.Link)
+    }
+}

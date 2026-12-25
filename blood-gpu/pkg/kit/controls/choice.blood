@@ -1,0 +1,106 @@
+/// Switch, checkbox and radio button.
+namespace kit
+
+/// `send` gets the value to change to. A click flips it, a drag follows the pointer.
+pub fn switch<Msg>(mut v: ui.View<Msg>, key: str, label: str, on: bool, size: Size, u: Use, p: Palette, send: |bool| -> Msg) {
+    let (w, h, kw): (f32, f32, f32) = if size is .Small { (44.0, 20.0, 26.0) } else { (54.0, 24.0, 32.0) }
+    let id = v.scope_id().child(key).child("touch")
+    let f = feel(mut v, id, u)
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { corners: .Capsule, focus_for: id }) }) { mut v =>
+        let pos = v.spring("pos", flag(on), THROW)
+        let held = v.spring("held", flag(f.held), PRESS)
+        let t = ui.clamp01(pos)
+        plate(mut v, ui.Rect.new(0.0, 0.0, w, h), h, p.ink((if u.enabled { WELL } else { WELL_OFF }) * (1.0 - t)))
+        plate(mut v, ui.Rect.new(0.0, 0.0, w, h), h, if !f.front { p.ink(WELL_BEHIND * t) } else { p.accent.with_alpha((if u.enabled { 1.0 } else { FADED }) * t) })
+        pinned_ring(mut v, f, ui.Rect.new(0.0, 0.0, w, h), h, p)
+        touch(mut v, label, u, send(!on))
+        v.describe_switch(on)
+        if u.enabled { v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
+            let went = (ev.x - ev.start_x).abs() >= 4.0
+            match ev.kind {
+                .Move => if went && (ev.ratio_x() > 0.5) != on { .Some(send(!on)) } else { .None }
+                .End => if went { .None } else { .Some(send(!on)) }
+                _ => .None
+            }
+        }) }
+        // Held, the thumb lengthens toward the middle. An overshoot squeezes against the end instead of leaving the track.
+        let len = kw + 4.0 * held
+        let x = 2.0 + pos * (w - 4.0 - len)
+        let left = std.num.max<f32>(x, 2.0)
+        let right = std.num.min<f32>(x + len, w - 2.0)
+        knob(mut v, ui.Rect.new(left, 2.0, right - left, h - 4.0), u.enabled, p)
+    }
+}
+
+@derive(Copy, Eq) pub enum Check { Off, On, Mixed }
+
+const BOX: f32 = 16.0
+const LABEL_AT: f32 = 22.0
+
+fn mark_fills<Msg>(mut v: ui.View<Msg>, t: f32, press: f32, f: Feel, u: Use, radius: f32, p: Palette) {
+    let r = ui.Rect.new(0.0, 0.0, BOX, BOX)
+    let off = if u.enabled { lerp(WELL, WELL_PRESSED, press) } else { WELL_OFF }
+    plate(mut v, r, radius, p.ink(off * (1.0 - t)))
+    let on = if !u.enabled { p.ink(0.075) } else if !f.front { p.ink(WELL_BEHIND) } else { p.pushed(p.accent, press) }
+    plate(mut v, r, radius, on.scale_alpha(t))
+    pinned_ring(mut v, f, r, radius, p)
+}
+
+fn mark_ink(f: Feel, u: Use, p: Palette) -> ui.Color { if !u.enabled { p.ink(0.31) } else if !f.front { p.label } else { white(1.0) } }
+
+/// A square that draws its check on, stroke by stroke, with its title beside it.
+pub fn checkbox<Msg>(mut v: ui.View<Msg>, key: str, label: str, state: Check, u: Use, p: Palette, move msg: Msg) {
+    let font = ui.Font.sized(BODY, ui.FACE_REGULAR)
+    let w = if label == "" { BOX } else { LABEL_AT + std.f32.ceil(v.measure_text(label, font)) }
+    let id = v.scope_id().child(key).child("touch")
+    let f = feel(mut v, id, u)
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(BOX) }) { mut v =>
+        let filled = v.spring("filled", flag(!(state is .Off)), ui.motion.SNAP)
+        let check = v.spring("check", flag(state is .On), ui.motion.SETTLE)
+        let dash = v.spring("dash", flag(state is .Mixed), ui.motion.SETTLE)
+        let press = ui.clamp01(v.spring("press", flag(f.press), PRESS))
+        mark_fills(mut v, ui.clamp01(filled), press, f, u, 4.75, p)
+        line(mut v, label, LABEL_AT, w, font, p.words(u.enabled))
+        touch(mut v, label, u, move msg)
+        v.describe_role(.CheckBox)
+        v.describe(if state is .On { ui.CHECKED } else { 0u8 }, if state is .Mixed { "mixed" } else { "" })
+        at(mut v, "ring", ui.Rect.new(0.0, 0.0, BOX, BOX), ui.Style { radius: 4.75, focus_for: id }) { mut v =>
+            let ink = mark_ink(f, u, p)
+            v.canvas("mark", ui.Size { w: BOX, h: BOX }) { mut c, _ => paint_mark(mut c, ui.clamp01(check), ui.clamp01(dash), ink) }
+        }
+    }
+}
+
+/// The check runs down the short arm and up the long one.
+fn paint_mark(mut c: ui.canvas.Ctx, check: f32, dash: f32, ink: ui.Color) {
+    let st = ui.canvas.StrokeStyle { width: 1.9, ink, caps: ui.CAP_ROUND }
+    let a = ui.canvas.Pt.new(4.0, 8.9)
+    let b = ui.canvas.Pt.new(6.9, 12.0)
+    let d = ui.canvas.Pt.new(12.1, 4.5)
+    let bend: f32 = 0.32
+    let down = ui.clamp01(check / bend)
+    let up = ui.clamp01((check - bend) / (1.0 - bend))
+    if down > 0.0 { c.line(a, ui.canvas.Pt.new(lerp(a.x, b.x, down), lerp(a.y, b.y, down)), st) }
+    if up > 0.0 { c.line(b, ui.canvas.Pt.new(lerp(b.x, d.x, up), lerp(b.y, d.y, up)), st) }
+    if dash > 0.0 { c.line(ui.canvas.Pt.new(8.0 - 3.6 * dash, 8.0), ui.canvas.Pt.new(8.0 + 3.6 * dash, 8.0), st) }
+}
+
+/// One choice of several, with its title beside it.
+pub fn radio<Msg>(mut v: ui.View<Msg>, key: str, label: str, on: bool, u: Use, p: Palette, move msg: Msg) {
+    let font = ui.Font.sized(BODY, ui.FACE_REGULAR)
+    let w = LABEL_AT + std.f32.ceil(v.measure_text(label, font))
+    let id = v.scope_id().child(key).child("touch")
+    let f = feel(mut v, id, u)
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(BOX) }) { mut v =>
+        let t = v.spring("on", flag(on), THROW)
+        let press = ui.clamp01(v.spring("press", flag(f.press), PRESS))
+        mark_fills(mut v, ui.clamp01(t), press, f, u, BOX, p)
+        let dot = std.num.max<f32>(0.0, 5.0 * t)
+        plate(mut v, ui.Rect.new((BOX - dot) / 2.0, (BOX - dot) / 2.0, dot, dot), dot, mark_ink(f, u, p))
+        line(mut v, label, LABEL_AT, w, font, p.words(u.enabled))
+        touch(mut v, label, u, move msg)
+        v.describe_role(.Radio)
+        if on { v.describe(ui.CHECKED, "") }
+        at(mut v, "ring", ui.Rect.new(0.0, 0.0, BOX, BOX), ui.Style { corners: .Capsule, focus_for: id }) { mut v => }
+    }
+}

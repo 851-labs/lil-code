@@ -1,0 +1,113 @@
+/// What the controls share: the colors macOS 27 uses, the states a control can be in, its springs.
+namespace kit
+
+/// The state to draw a control in. Apps leave it `.Live`; the gallery pins the others.
+@derive(Copy, Eq) pub enum Pose { Live, Rest, Hovered, Pressed, Focused, Behind }
+
+/// What every control takes besides its own value.
+@derive(Copy) pub struct Use { enabled: bool = true, pose: Pose = .Live }
+
+@derive(Copy, Eq) pub enum Size { Small, Regular, Large }
+
+pub fn Size.height(s: Size) -> f32 { match s { .Small => 20.0, .Regular => 24.0, .Large => 28.0 } }
+fn Size.pad(s: Size) -> f32 { match s { .Small => 10.0, .Regular => 12.0, .Large => 14.0 } }
+fn Size.type_size(s: Size) -> f32 { if s is .Small { CAPTION } else { BODY } }
+
+/// Down at once, back with a small bounce.
+pub const PRESS: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.12, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.38, bounce: 0.35 } }
+/// A thumb on its way to a new place.
+pub const THROW: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.32, bounce: 0.18 }, exit: ui.motion.Spring { duration: 0.32, bounce: 0.18 } }
+/// A thumb under the pointer.
+pub const FOLLOW: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.05, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.05, bounce: 0.0 } }
+/// The two edges of an indicator. The one in front hurries, so the indicator stretches as it goes.
+pub const LEFT_EDGE: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.36, bounce: 0.16 }, exit: ui.motion.Spring { duration: 0.24, bounce: 0.12 } }
+pub const RIGHT_EDGE: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.24, bounce: 0.12 }, exit: ui.motion.Spring { duration: 0.36, bounce: 0.16 } }
+
+/// Black on light, white on dark, at `a`: how macOS mixes every quiet fill.
+fn Palette.ink(p: Palette, a: f32) -> ui.Color { ui.Color.from_rgb(if p.dark { 0xFFFFFF } else { 0x000000 }, a) }
+
+// Measured from AppKit on macOS 27.
+const CONTROL: f32 = 0.078
+const CONTROL_PRESSED: f32 = 0.169
+const CONTROL_OFF: f32 = 0.039
+const WELL: f32 = 0.098
+const WELL_PRESSED: f32 = 0.188
+const WELL_OFF: f32 = 0.051
+/// Selected, in a window behind others.
+const WELL_BEHIND: f32 = 0.141
+const DIM: f32 = 0.25
+/// An accent fill that is disabled.
+const FADED: f32 = 0.7
+
+fn Palette.alert(p: Palette) -> ui.Color { ui.Color.from_rgb(if p.dark { 0xFF4245 } else { 0xFF383C }, 1.0) }
+fn Palette.link_ink(p: Palette) -> ui.Color { ui.Color.from_rgb(if p.dark { 0x419CFF } else { 0x0068DA }, 1.0) }
+fn Palette.ring_ink(p: Palette) -> ui.Color { ui.Color.from_rgb(if p.dark { 0x1AA9FF } else { 0x0067F4 }, 0.5) }
+fn Palette.words(p: Palette, enabled: bool) -> ui.Color { if enabled { p.label } else { p.ink(DIM) } }
+fn white(a: f32) -> ui.Color { ui.Color.from_rgb(0xFFFFFF, a) }
+fn black(a: f32) -> ui.Color { ui.Color.from_rgb(0x000000, a) }
+
+/// A colored fill under the pointer: a tenth darker on light, a tenth lighter on dark.
+fn Palette.pushed(p: Palette, c: ui.Color, press: f32) -> ui.Color {
+    let to = ui.Color.over_srgb(c, p.ink(1.0), 0.1)
+    ui.Color.mix_srgb(c, ui.Color { a: c.a, ..to }, press)
+}
+
+/// What the person is doing to one control.
+@derive(Copy) struct Feel { hover: bool, press: bool, held: bool, ring: bool, front: bool }
+
+fn feel<Msg>(mut v: ui.View<Msg>, id: ui.Id, u: Use) -> Feel {
+    if !(u.pose is .Live) {
+        return Feel { hover: u.pose is .Hovered | .Pressed, press: u.pose is .Pressed, held: u.pose is .Pressed, ring: u.pose is .Focused, front: !(u.pose is .Behind) }
+    }
+    let front = v.is_front()
+    if !u.enabled { return Feel { hover: false, press: false, held: false, ring: false, front } }
+    Feel { hover: v.is_hovered(id), press: v.is_pressed(id), held: v.is_held(id), ring: false, front }
+}
+
+fn flag(on: bool) -> f32 { if on { 1.0 } else { 0.0 } }
+fn lerp(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+
+/// Paints a rounded rect on the open group. Any radius above half the height is a capsule.
+fn plate<Msg>(mut v: ui.View<Msg>, at: ui.Rect, radius: f32, fill: ui.Color) {
+    let _ = v.paint_rect(ui.PaintRect { at, fill, radius: std.num.min<f32>(radius, std.num.min<f32>(at.w, at.h) / 2.0) })
+}
+
+fn stroke<Msg>(mut v: ui.View<Msg>, at: ui.Rect, radius: f32, w: f32, ink: ui.Color) {
+    let _ = v.paint_rect(ui.PaintRect { at, fill: ui.Color.clear(), radius: std.num.min<f32>(radius, std.num.min<f32>(at.w, at.h) / 2.0), border_w: w, border_color: ink })
+}
+
+/// The focus ring, for a pinned pose. The engine draws the live one.
+fn pinned_ring<Msg>(mut v: ui.View<Msg>, f: Feel, at: ui.Rect, radius: f32, p: Palette) {
+    if f.ring { stroke(mut v, at.inset(-3.0), std.num.min<f32>(radius, at.h / 2.0) + 3.0, 3.0, p.ring_ink()) }
+}
+
+/// Paints one line of text, centered on the open group's height.
+fn line<Msg>(mut v: ui.View<Msg>, text: str, x: f32, w: f32, font: ui.Font, color: ui.Color) {
+    let _ = v.paint_text(text, ui.PaintText { at: ui.Rect.new(x, 0.0, w, font.size_pt * 16.0 / 13.0), color, font, pin_y: .Center })
+}
+
+/// The part of a control that owns its name, its clicks and its focus. It draws nothing.
+fn touch<Msg>(mut v: ui.View<Msg>, label: str, u: Use, move msg: Msg) {
+    let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()), font: ui.Font.sized(0.0, ui.FACE_REGULAR), pad: ui.Insets.zero() })
+    v.button_box("touch", label, .Fill, .Fill, st, move msg)
+    if !u.enabled { v.describe(ui.DISABLED, "") }
+}
+
+/// Ornaments that move with their control's own springs.
+@inline
+fn at<Msg>(mut v: ui.View<Msg>, key: str, r: ui.Rect, st: ui.Style, body: |mut ui.View<Msg>| -> ()) {
+    let hold = v.style(ui.Style { pad: ui.Insets { left: std.num.max<f32>(r.x, 0.0), top: std.num.max<f32>(r.y, 0.0), right: 0.0, bottom: 0.0 } })
+    let outer = v.open_col(key, ui.Box { h: .Fill, style: hold })
+    v.decorative()
+    let inner = v.open_stack("at", ui.Box { w: .Fixed(r.w), h: .Fixed(r.h), style: v.style(st) })
+    body(mut v)
+    v.end(move inner)
+    v.end(move outer)
+}
+
+/// A white capsule with the two soft shadows of a macOS thumb.
+fn knob<Msg>(mut v: ui.View<Msg>, r: ui.Rect, enabled: bool, p: Palette) {
+    let s: f32 = if enabled { 1.0 } else { 0.4 }
+    at(mut v, "glow", r, ui.Style { corners: .Capsule, bg: .Some(white(1.0)), shadow_blur: 9.0, shadow_dy: 2.0, shadow_alpha: 0.14 * s }) { mut v => }
+    at(mut v, "knob", r, ui.Style { corners: .Capsule, bg: .Some(white(1.0)), shadow_blur: 1.5, shadow_dy: 0.5, shadow_alpha: 0.12 * s }) { mut v => }
+}
