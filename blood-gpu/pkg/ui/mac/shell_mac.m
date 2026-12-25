@@ -4172,6 +4172,9 @@ static void apply_cursor_invalidation(uint64_t host) {
         mv = s->metal_view;
         if (s->overlay_metal_view && !s->overlay_metal_view.isHidden) ov = s->overlay_metal_view;
         wake = !s->headless && win != nil;
+        // A press on a divider that crosses the title bar must resize the pane. WindowServer can begin
+        // to move the window before the press gets here, so the window stays put under that cursor.
+        if (!s->is_panel) win.movable = kind != UI_CURSOR_RESIZE_EW;
     }
     if (win) {
         if (mv) [win invalidateCursorRectsForView:mv];

@@ -94,6 +94,14 @@ priv fn Cmds.ask_menu<Msg>(mut c: ui.Cmds<Msg>, kind: ui.AskKind, move menu: ui.
 /// Opens `menu` at the pointer. Call it for the message of `View.on_menu`.
 pub fn Cmds.context_menu<Msg>(mut c: ui.Cmds<Msg>, move menu: ui.Menu<Msg>) { c.ask_menu(.Popup(.Context), move menu) }
 
+/// The same for a menu that belongs to the node `at`, such as one row of a list that takes the input for
+/// all of them. A menu from the keyboard opens there.
+pub fn Cmds.context_menu_at<Msg>(mut c: ui.Cmds<Msg>, at: ui.Id, move menu: ui.Menu<Msg>) {
+    let n = c.asks.len()
+    c.context_menu(move menu)
+    if c.asks.len() > n { c.asks[n].from = .Some(at) }
+}
+
 /// Opens `menu` under the control that sent this message.
 pub fn Cmds.pull_down<Msg>(mut c: ui.Cmds<Msg>, move menu: ui.Menu<Msg>) { c.ask_menu(.Popup(.PullDown), move menu) }
 
