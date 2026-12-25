@@ -36,9 +36,9 @@ pub struct Doc {
     pub links: Vec<str> = []
 }
 
-/// Where UTF-16 units fall in the bytes. Plain ASCII needs no table.
-struct Units { at: Vec<u32> = [] }
-fn Units.of(b: [u8]) -> Units {
+/// Where UTF-16 units, which the Markdown parser counts in, fall in the bytes. Plain ASCII needs no table.
+pub struct Units { at: Vec<u32> = [] }
+pub fn Units.of(b: [u8]) -> Units {
     if !has_byte(b, 0x80) { return Units {} }
     let u = Units { at: Vec.with_capacity<u32>(b.len + 1) }
     for i in 0..b.len {
@@ -53,7 +53,8 @@ fn has_byte(b: [u8], least: u8) -> bool {
     for c in b { if c >= least { return true } }
     false
 }
-fn Units.byte(u: Units, unit: u64) -> u64 {
+/// The byte where unit `unit` starts, or the end of the text.
+pub fn Units.byte(u: Units, unit: u64) -> u64 {
     if u.at.is_empty() { return unit }
     u.at[std.num.min(unit, u.at.len() - 1)].to_u64()
 }

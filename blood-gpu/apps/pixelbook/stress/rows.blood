@@ -120,26 +120,10 @@ fn parts_of(words: str) -> Vec<Part> {
 }
 const LONGEST: u64 = 384
 
-/// Where UTF-16 units, which the Markdown parser counts in, fall in the bytes.
-struct Units { at: Vec<u32> = [] }
-fn Units.of(b: [u8]) -> Units {
-    if !b.any({ c => c >= 0x80 }) { return Units {} }
-    let u = Units { at: Vec.with_capacity<u32>(b.len + 1) }
-    for i in 0..b.len {
-        if b[i] & 0xc0 != 0x80 { u.at.push(i.to_u32()) }
-        if b[i] >= 0xf0 { u.at.push(i.to_u32()) }
-    }
-    u.at.push(b.len.to_u32())
-    move u
-}
-fn Units.byte(u: Units, unit: u64) -> u64 {
-    if u.at.is_empty() { unit } else { u.at[std.num.min(unit, u.at.len() - 1)].to_u64() }
-}
-
 /// The rows of a parsed reply from block `block` on. Its inline styles before `span` belong to the ones
 /// left out. `before` counts the blocks that were read earlier.
 fn markdown(name: str, doc: text.MarkdownDocument, block: u64, span: u64, before: u64 = 0) -> Vec<Row> {
-    let units = Units.of(doc.text)
+    let units = kit.transcript.Units.of(doc.text)
     let low = span
     let out: Vec<Row> = []
     for i in block..doc.blocks.len() {
@@ -178,7 +162,7 @@ fn markdown(name: str, doc: text.MarkdownDocument, block: u64, span: u64, before
 
 /// `base` cut where the inline styles `low..high` start and end.
 priv fn styled(
-    doc: text.MarkdownDocument, units: Units, range: text.Range, low: u64, high: u64, base: ui.RichSpan
+    doc: text.MarkdownDocument, units: kit.transcript.Units, range: text.Range, low: u64, high: u64, base: ui.RichSpan
 ) -> Vec<ui.RichSpan> {
     if low == high { return [base] }
     let cuts: Vec<u64> = [range.end()]
@@ -223,7 +207,7 @@ priv fn styled(
 /// Colors a code block.
 fn Row.color(mut r: Row) {
     r.colored = true
-    let units = Units.of(r.text)
+    let units = kit.transcript.Units.of(r.text)
     let font = r.shape.font()
     let out: Vec<ui.RichSpan> = []
     let at: u64 = 0
