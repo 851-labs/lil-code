@@ -141,6 +141,7 @@
 #define UI_A11Y_ROLE_DISCLOSURE  19u
 #define UI_A11Y_ROLE_TEXT_AREA   20u
 #define UI_A11Y_ROLE_SPLITTER    21u
+#define UI_A11Y_ROLE_IMAGE       22u
 // UiA11yNode.flags bits matching pkg/ui/a11y.blood's CHECKED/EXPANDED/SELECTED/DISABLED/SELECTABLE/READ_ONLY.
 #define UI_A11Y_FLAG_CHECKED  1u
 #define UI_A11Y_FLAG_EXPANDED 2u
@@ -200,6 +201,7 @@
 #define UI_ICON_PREWARM    3u
 #define UI_ICON_OVERLAY    0x80u
 #define UI_ICON_MULTICOLOR 0x08u
+#define UI_ICON_ULTRALIGHT 0x0Cu
 
 // Generic haptic patterns (pkg/ui/host_abi.blood's HAPTIC_*).
 #define UI_HAPTIC_ALIGNMENT    0u

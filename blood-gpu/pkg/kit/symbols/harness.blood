@@ -1,0 +1,112 @@
+/// The marks of the harnesses, independent of which of them can run. `HarnessSymbol.resource` is a name like
+/// that of a system symbol: rows, buttons, menus and `View.system_symbol` take it as they take "folder".
+/// The outlines are in the program itself, so nothing is looked up on disk.
+namespace kit
+
+@derive(Copy, Eq)
+pub enum HarnessSymbol {
+    Codex, ClaudeCode, OpenCode, Acp, Cursor, Grok, Antigravity, Gemini, GitHubCopilot, Kiro
+    Fx, Muse, Pi, PiAgent, OpenAI, ClaudeAI, Anthropic, Ollama, OpenRouter, OpenRouterWeb
+}
+/// What a mark is called: by people, by the asset catalog, and by the services that report it.
+pub struct HarnessNames { pub title: str, pub resource: str, pub aliases: Vec<str> }
+
+pub fn HarnessSymbol.all() -> Vec<HarnessSymbol> {
+    [
+        .Codex, .ClaudeCode, .OpenCode, .Acp, .Cursor, .Grok, .Antigravity, .Gemini, .GitHubCopilot, .Kiro
+        .Fx, .Muse, .Pi, .PiAgent, .OpenAI, .ClaudeAI, .Anthropic, .Ollama, .OpenRouter, .OpenRouterWeb
+    ]
+}
+priv fn named(title: str, resource: str, move aliases: Vec<str>) -> HarnessNames {
+    HarnessNames { title: title.clone(), resource: resource.clone(), aliases: move aliases }
+}
+/// Keep the app's Codex and Claude Code marks. T3's provider picker also
+/// uses the OpenAI knot and the Claude star, available separately here.
+pub fn HarnessSymbol.names(s: HarnessSymbol) -> HarnessNames {
+    match s {
+        .Codex => named("Codex", "HarnessCodex", ["codex-acp"])
+        .ClaudeCode => named("Claude Code", "HarnessClaudeCode", ["Claude", "claude-acp"])
+        .OpenCode => named("OpenCode", "HarnessOpenCode", ["opencode-v2"])
+        .Acp => named("ACP Registry", "HarnessACP", ["ACP"])
+        .Cursor => named("Cursor / Grok Build", "HarnessCursor", ["Cursor", "Grok Build"])
+        .Grok => named("Grok", "HarnessGrok", [])
+        .Antigravity => named("Antigravity", "HarnessAntigravity", ["antigravity-acp"])
+        .Gemini => named("Gemini CLI", "HarnessGemini", ["Gemini"])
+        .GitHubCopilot => named("GitHub Copilot", "HarnessGitHubCopilot", ["Copilot"])
+        .Kiro => named("Kiro", "HarnessKiro", [])
+        .Fx => named("fx", "HarnessFX", [])
+        .Muse => named("Muse Code", "HarnessMuse", ["Muse"])
+        .Pi => named("Pi", "HarnessPi", ["pi-acp"])
+        .PiAgent => named("Pi Agent", "HarnessPiAgent", [])
+        .OpenAI => named("OpenAI", "HarnessOpenAI", [])
+        .ClaudeAI => named("Claude AI", "HarnessClaudeAI", ["claudeAgent"])
+        .Anthropic => named("Anthropic", "HarnessAnthropic", [])
+        .Ollama => named("Ollama", "HarnessOllama", [])
+        .OpenRouter => named("OpenRouter", "HarnessOpenRouter", [])
+        .OpenRouterWeb => named("OpenRouter (web)", "HarnessOpenRouterWeb", ["openRouterWeb"])
+    }
+}
+pub fn HarnessSymbol.title(s: HarnessSymbol) -> str { s.names().title }
+/// The name to pass wherever a symbol's name goes.
+pub fn HarnessSymbol.resource(s: HarnessSymbol) -> str { s.names().resource }
+
+/// The mark of a provider, whatever case, spaces and dashes its name comes with.
+pub fn HarnessSymbol.for_provider(name: str) -> Option<HarnessSymbol> {
+    let wanted = provider_key(name)
+    for s in HarnessSymbol.all() {
+        let names = s.names()
+        if provider_key(names.title) == wanted { return .Some(s) }
+        for alias in names.aliases { if provider_key(alias) == wanted { return .Some(s) } }
+    }
+    .None
+}
+priv fn provider_key(name: str) -> str { std.text.lower(name).replace(" ", "").replace("-", "").replace("_", "") }
+
+/// How large a mark is at a size and weight, with the margins it was drawn with. Its height is that of a capital
+/// letter's surroundings: what a square box of the same width doesn't cut off.
+pub fn HarnessSymbol.size(s: HarnessSymbol, points: f32, weight: u8 = ui.SYMBOL_REGULAR) -> ui.Size {
+    let (regular, black) = harness_width(s.resource())
+    // As in `mac/harness_marks_mac.inc`: the medium scale, and the weights measured from AppKit.
+    let w: f32 = match weight { 1 => 0.02, 2 => 0.17, 3 => 0.37, 4 => 0.66, 5 => 0.92, 6 => -0.48, 7 => -0.87, 8 => -1.07, _ => -0.18 }
+    let side = points * 1.276 / 100.0
+    ui.Size { w: std.f32.ceil((regular + black * w) * side), h: std.f32.ceil((96.0 + 9.0 * w) * side) }
+}
+
+/// How to draw a mark on its own. It sits in the middle of `room`, or of a box as large as `size` says.
+@derive(Copy) pub struct Mark {
+    points: f32 = 13.0
+    weight: u8 = ui.SYMBOL_REGULAR
+    room: Option<ui.Size> = .None
+    /// For a mark on glass.
+    overlay: bool = false
+}
+
+/// A mark that VoiceOver calls `name`. Follow it with `v.decorative()` when the words beside it say the same.
+pub fn harness_mark<Msg>(mut v: ui.View<Msg>, key: str, name: str, s: HarnessSymbol, m: Mark, color: ui.Color) {
+    v.icon(key, s.resource(), m.room ?? s.size(m.points, m.weight), ui.IconSpec { kind: .Symbol, weight: m.weight, pt_size: m.points, tint: .Color { color }, overlay: m.overlay })
+    v.describe_role(.Image)
+    v.describe_name(name)
+}
+
+test "HarnessSymbol resolves provider names" {
+    assert HarnessSymbol.for_provider("Claude") == .Some(HarnessSymbol.ClaudeCode)
+    assert HarnessSymbol.for_provider("claudeAgent") == .Some(HarnessSymbol.ClaudeAI)
+    assert HarnessSymbol.for_provider("acpRegistry") == .Some(HarnessSymbol.Acp)
+    assert HarnessSymbol.for_provider("grok-build") == .Some(HarnessSymbol.Cursor)
+    assert HarnessSymbol.for_provider("openRouterWeb") == .Some(HarnessSymbol.OpenRouterWeb)
+    assert HarnessSymbol.for_provider("Other") == .None
+    for s in HarnessSymbol.all() {
+        let names = s.names()
+        assert HarnessSymbol.for_provider(std.text.upper(names.title)) == .Some(s)
+        for alias in names.aliases { assert HarnessSymbol.for_provider(std.text.upper(alias)) == .Some(s) }
+    }
+}
+test "Every mark has a width, and heavier ones are wider" {
+    for s in HarnessSymbol.all() {
+        let light = s.size(48.0, ui.SYMBOL_ULTRALIGHT)
+        let plain = s.size(48.0)
+        let black = s.size(48.0, ui.SYMBOL_BLACK)
+        assert light.w > 30.0 && light.w < plain.w && plain.w < black.w
+        assert s.size(13.0).w < light.w
+    }
+}

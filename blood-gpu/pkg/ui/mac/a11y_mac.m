@@ -49,6 +49,7 @@ static NSAccessibilityRole ns_role_for(uint8_t role) {
         case UI_A11Y_ROLE_DISCLOSURE:  return NSAccessibilityDisclosureTriangleRole;
         case UI_A11Y_ROLE_TEXT_AREA:   return NSAccessibilityTextAreaRole;
         case UI_A11Y_ROLE_SPLITTER:    return NSAccessibilitySplitterRole;
+        case UI_A11Y_ROLE_IMAGE:       return NSAccessibilityImageRole;
         default:                       return NSAccessibilityGroupRole;
     }
 }

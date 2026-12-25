@@ -75,6 +75,8 @@ _Static_assert(MAX_CLIPS == UI_CLIP_CAP, "MAX_CLIPS must match ui_clips.h UI_CLI
 #define COLOR_GLYPH_KEY_BIT (1uLL << 50)
 #define ICON_ATLAS_INIT_SIZE 1024u
 #define ICON_ATLAS_MAX_SIZE  2048u
+// The largest side of an icon in the atlas. Anything larger is stretched, which blurs it.
+#define ICON_MAX_PX 256u
 #define GLYPH_HASH_SIZE   32768
 #define ICON_HASH_SIZE    2048
 #define ICON_READY_CAP    256
@@ -664,7 +666,7 @@ struct UiMetal {
     uint8_t                   *txb_color_raster_buf;
     uint32_t                   txb_color_raster_w;
     uint32_t                   txb_color_raster_h;
-    uint8_t                    icon_raster_buf[128 * 128 * 4];
+    uint8_t                    icon_raster_buf[ICON_MAX_PX * ICON_MAX_PX * 4];
     mach_timebase_info_data_t  tb;
     UiMetalTrace               trace;
 };
@@ -4421,6 +4423,15 @@ static bool raster_emoji_bgra(NSString *str, uint16_t pw, uint16_t ph, uint8_t *
     return drew;
 }
 
+// Three bits and the multicolor bit carry nine weights: UI_ICON_ULTRALIGHT is the one that uses both.
+static bool icon_is_multicolor(uint8_t weight) {
+    return (weight & UI_ICON_MULTICOLOR) != 0u && (weight & 0x0Fu) != UI_ICON_ULTRALIGHT;
+}
+/// 0 Regular .. 8 Ultralight, in the order of `ui.IconSpec.weight`.
+static uint8_t icon_symbol_weight(uint8_t weight) {
+    return (weight & 0x0Fu) == UI_ICON_ULTRALIGHT ? 8u : (weight & UI_ICON_WEIGHT_MASK);
+}
+
 static const AtlasEntry *lookup_or_raster_icon(
     UiMetal *m,
     uint8_t kind,
@@ -4445,8 +4456,8 @@ static const AtlasEntry *lookup_or_raster_icon(
     } else {
         if (pw < 8u) pw = 8u;
         if (ph < 8u) ph = 8u;
-        if (pw > 128u) pw = 128u;
-        if (ph > 128u) ph = 128u;
+        if (pw > ICON_MAX_PX) pw = ICON_MAX_PX;
+        if (ph > ICON_MAX_PX) ph = ICON_MAX_PX;
     }
 
     uint64_t key = fnv1a_icon_key(kind, key_w, key_sm, pw, ph, bytes, len);
@@ -4482,6 +4493,18 @@ static const AtlasEntry *lookup_or_raster_icon(
 
     if (kind == UI_ICON_EMOJI) {
         if (!raster_emoji_bgra(str, pw, ph, m->icon_raster_buf)) return NULL;
+    } else if (kind == UI_ICON_SYMBOL && harness_mark(bytes, len)) {
+        CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        CGContextRef ctx = cs ? CGBitmapContextCreate(
+            m->icon_raster_buf, pw, ph, 8, bpr, cs,
+            (CGBitmapInfo)(kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst)
+        ) : NULL;
+        if (cs) CGColorSpaceRelease(cs);
+        if (!ctx) return NULL;
+        double real_w = dst_w > 0u ? dst_w : pw, real_h = dst_h > 0u ? dst_h : ph;
+        double px = size_milli > 0u ? size_milli / 16.0 * m->scale : real_h * 0.82;
+        draw_harness_mark(ctx, harness_mark(bytes, len), icon_symbol_weight(weight), px, pw, ph, real_w, real_h);
+        CGContextRelease(ctx);
     } else if (kind == UI_ICON_SYMBOL) {
 #if TARGET_OS_IOS
         UIImageSymbolWeight weights[] = { UIImageSymbolWeightRegular, UIImageSymbolWeightMedium,
@@ -4489,7 +4512,7 @@ static const AtlasEntry *lookup_or_raster_icon(
         CGFloat pt = size_milli ? (CGFloat)size_milli / 16.0 : ph / m->scale * 0.82;
         UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:pt
             weight:weights[MIN(weight & 7u, 3u)]];
-        if (weight & UI_ICON_MULTICOLOR) {
+        if (icon_is_multicolor(weight)) {
             cfg = [cfg configurationByApplyingConfiguration:UIImageSymbolConfiguration.configurationPreferringMulticolor];
         }
         UIImage *img = [UIImage systemImageNamed:str withConfiguration:cfg];
@@ -4498,11 +4521,11 @@ static const AtlasEntry *lookup_or_raster_icon(
         if (@available(macOS 11.0, *)) {
             CGFloat pt = size_milli > 0u ? ((CGFloat)size_milli / 16.0) : ((CGFloat)ph / (CGFloat)m->scale * 0.82);
             NSImage *base = [NSImage imageWithSystemSymbolName:str accessibilityDescription:nil];
-            if (!base) base = harness_mark_image(str, pt);
             if (!base) return NULL;
-            bool multicolor = (weight & UI_ICON_MULTICOLOR) != 0u;
-            uint8_t bw = weight & 7u;
-            NSFontWeight nw = bw == 1u ? NSFontWeightMedium : (bw == 2u ? NSFontWeightSemibold : (bw >= 3u ? NSFontWeightBold : NSFontWeightRegular));
+            bool multicolor = icon_is_multicolor(weight);
+            const NSFontWeight weights[] = { NSFontWeightRegular, NSFontWeightMedium, NSFontWeightSemibold, NSFontWeightBold,
+                                             NSFontWeightHeavy, NSFontWeightBlack, NSFontWeightLight, NSFontWeightThin, NSFontWeightUltraLight };
+            NSFontWeight nw = weights[icon_symbol_weight(weight)];
             NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration configurationWithPointSize:pt weight:nw];
             if (multicolor) {
                 if (@available(macOS 12.0, *)) {
@@ -4534,7 +4557,7 @@ static const AtlasEntry *lookup_or_raster_icon(
         CGSize isz = img.size;
         CGFloat dw = (CGFloat)pw, dh = (CGFloat)ph, dx = 0.0, dy = 0.0;
         if (isz.width > 0.0 && isz.height > 0.0) {
-            // When an explicitly sized SF Symbol slot clamps to 128 px in the atlas, compute the
+            // When an explicitly sized SF Symbol slot clamps to ICON_MAX_PX in the atlas, compute the
             // scale against the real destination pixel box and pre-compensate by (pw/rw, ph/rh)
             // so GPU quad stretching preserves both point size and aspect ratio.
             const bool compensate = (kind == UI_ICON_SYMBOL && size_milli > 0u && dst_w > 0u && dst_h > 0u && (dst_w != pw || dst_h != ph));
@@ -4700,7 +4723,7 @@ static void shape_icons_to_insts(
         if (is_ov != want_overlay) continue;
         if (want_band >= 0 && (int32_t)ui_icon_band(ir) != want_band) continue;
         if (!(ir->rect[2] > 0.5f) || !(ir->rect[3] > 0.5f)) continue;
-        bool monochrome_symbol = (base_kind == UI_ICON_SYMBOL) && ((icon_weight & UI_ICON_MULTICOLOR) == 0u);
+        bool monochrome_symbol = (base_kind == UI_ICON_SYMBOL) && !icon_is_multicolor(icon_weight);
         // Alpha 0 is faded out for every kind; a full-color color of all zeros would draw it opaque.
         if (ir->rgba[3] == 0u) continue;
 
@@ -4736,8 +4759,8 @@ static void shape_icons_to_insts(
         float raw_hf = roundf(quad_hf);
         uint32_t dst_w = (uint32_t)fmaxf(1.0f, raw_wf);
         uint32_t dst_h = (uint32_t)fmaxf(1.0f, raw_hf);
-        uint16_t pw = (uint16_t)fminf(128.0f, fmaxf(8.0f, raw_wf));
-        uint16_t ph = (uint16_t)fminf(128.0f, fmaxf(8.0f, raw_hf));
+        uint16_t pw = (uint16_t)fminf((float)ICON_MAX_PX, fmaxf(8.0f, raw_wf));
+        uint16_t ph = (uint16_t)fminf((float)ICON_MAX_PX, fmaxf(8.0f, raw_hf));
         const AtlasEntry *e = lookup_or_raster_icon(m, base_kind, icon_weight, ir->size_milli, pw, ph, dst_w, dst_h, ptr, len);
         sync_icon_uv_scale(m, out_insts, *out_count, uv_atlas_size, &inv_atlas);
         if (!e || e->w == 0u || e->h == 0u) continue;

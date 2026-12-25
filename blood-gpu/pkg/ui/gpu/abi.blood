@@ -639,7 +639,7 @@ pub struct IconRun {
     size_milli: u16
     /// Bits 0..1 `ICON_*` kind (`ICON_KIND_MASK`); bits 2..5 draw band low nibble (`ICON_BAND_LO_MASK`); bit 6 `ICON_CLIP_INDEX`; bit 7 `ICON_OVERLAY`.
     kind: u8
-    /// Bits 0..2 symbol weight (`ICON_WEIGHT_MASK`); bit 3 `ICON_MULTICOLOR`; bits 4..7 draw band high nibble (`ICON_BAND_HI_MASK`).
+    /// Bits 0..2 symbol weight (`ICON_WEIGHT_MASK`); bit 3 `ICON_MULTICOLOR`, or both together `ICON_ULTRALIGHT`; bits 4..7 draw band high nibble (`ICON_BAND_HI_MASK`).
     weight: u8
     /// sRGB tint rgba (0..255) for monochrome `ICON_SYMBOL`; optional alpha (1..254) for full-color icons.
     rgba: [u8; 4]
@@ -652,6 +652,8 @@ pub const ICON_EMOJI: u8 = 2u8
 pub const ICON_PREWARM: u8 = 3u8
 pub const ICON_OVERLAY: u8 = 128u8
 pub const ICON_MULTICOLOR: u8 = 8u8
+/// The ninth weight, which three bits can't hold. Multicolor symbols stop at Bold, so nothing else means this.
+pub const ICON_ULTRALIGHT: u8 = 12u8
 /// Masks/shifts for `IconRun` kind, weight, and split 8-bit draw band (matches `UI_ICON_*` in `ui_clips.h`).
 pub const ICON_KIND_MASK: u8 = 0x03u8
 pub const ICON_BAND_LO_SHIFT: u8 = 2u8

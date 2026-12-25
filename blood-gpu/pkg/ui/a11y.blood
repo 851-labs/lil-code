@@ -42,6 +42,7 @@ pub enum Role {
     @std.Name(text: "text entry area")
     TextArea
     Splitter
+    Image
 }
 
 /// Wire discriminant of `Role` matching `UI_A11Y_ROLE_*` in `ui_host_abi.h`.
@@ -70,6 +71,7 @@ pub fn Role.raw(r: ui.engine.Role) -> u8 {
         ui.engine.Role.Disclosure => 19u8
         ui.engine.Role.TextArea => 20u8
         ui.engine.Role.Splitter => 21u8
+        ui.engine.Role.Image => 22u8
     }
 }
 

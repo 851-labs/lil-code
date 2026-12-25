@@ -1052,10 +1052,11 @@ priv fn emit_icon(spec: ui.IconSpec, at: ui.Rect, clip: ui.Rect, ic_r: [f32; 4],
     match spec.kind {
         ui.IconKind.Prewarm => fb.icons.push(ui.engine.icon_prewarm(off, len))
         ui.IconKind.Symbol => {
-            let base_w: u8 = spec.weight & ui.engine.ICON_WEIGHT_MASK
+            let base_w: u8 = if spec.weight >= ui.SYMBOL_ULTRALIGHT { ui.engine.ICON_ULTRALIGHT } else { spec.weight }
+            let color_w: u8 = if spec.weight > ui.SYMBOL_BOLD { ui.SYMBOL_REGULAR } else { spec.weight }
             let ir = match spec.tint {
                 ui.IconTint.Native { alpha: na } => {
-                    ui.engine.icon_symbol(at, clip, off, len, spec.pt_size, base_w | ui.engine.ICON_MULTICOLOR, ov, 0u8, 0u8, 0u8, alpha_u8(na * alpha))
+                    ui.engine.icon_symbol(at, clip, off, len, spec.pt_size, color_w | ui.engine.ICON_MULTICOLOR, ov, 0u8, 0u8, 0u8, alpha_u8(na * alpha))
                 }
                 ui.IconTint.Color { color: c } => {
                     ui.engine.icon_symbol(at, clip, off, len, spec.pt_size, base_w, ov, ui.linear_to_srgb_u8(c.r), ui.linear_to_srgb_u8(c.g), ui.linear_to_srgb_u8(c.b), alpha_u8(c.a * alpha))

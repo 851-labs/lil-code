@@ -276,9 +276,12 @@ static UiMenuTarget *menu_target(void) {
     return target;
 }
 
+// One of our own marks, from metal_mac.m.
+NSImage *ui_harness_image(NSString *name, CGFloat points);
+
 static NSImage *menu_symbol(NSString *name, NSColor *color) {
     if (name.length == 0) return nil;
-    NSImage *image = [NSImage imageWithSystemSymbolName:name accessibilityDescription:nil];
+    NSImage *image = [NSImage imageWithSystemSymbolName:name accessibilityDescription:nil] ?: ui_harness_image(name, 13.0);
     return color ? [image imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithHierarchicalColor:color]] : image;
 }
 

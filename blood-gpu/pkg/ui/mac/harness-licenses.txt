@@ -1,0 +1,71 @@
+Lobe Icons
+
+The symbol outlines adapt the monochrome Codex and Claude Code vectors
+from Lobe Icons. The marks identify their respective products.
+https://github.com/lobehub/lobe-icons/tree/c71762f85b4eb965f369de91a1063cd5cebbd623/packages/static-svg/icons
+Source files include codex.svg and claudecode.svg. The Antigravity silhouette
+comes from the Lobe Icons mask in T3 Code’s antigravity.svg.
+
+MIT License
+
+Copyright (c) 2023 LobeHub
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+T3 Code
+
+These custom symbol outlines adapt the following T3 Code artwork. The marks
+identify their respective products. Light and dark artwork shares one tintable
+shape. We adjusted the outlines, spacing and weights for SF Symbols.
+
+The mobile model picker supplies ACP Registry, Claude AI, OpenAI, Cursor
+(also used for Grok Build), fx, Grok, Kiro, Muse Code, OpenCode, OpenRouter
+and Pi. Antigravity uses the vector from the marketing site.
+https://github.com/pingdotgg/t3code/tree/2ac49dfd303e122116a55c7308a10a8f57a859b8/apps/mobile-nitro/src/features/modelPicker/icons
+https://github.com/pingdotgg/t3code/blob/2ac49dfd303e122116a55c7308a10a8f57a859b8/apps/marketing/public/harnesses/antigravity.svg
+
+The web provider picker uses Simple Icons (CC0) for Anthropic, Ollama
+and the forked-arrow OpenRouter mark.
+https://github.com/pingdotgg/t3code/blob/2ac49dfd303e122116a55c7308a10a8f57a859b8/apps/web/src/components/Icons.tsx
+https://github.com/simple-icons/simple-icons/blob/develop/LICENSE.md
+
+The earlier provider dialog supplies Gemini, GitHub Copilot and the Pi Agent tile.
+https://github.com/pingdotgg/t3code/blob/0a7c662d39329eeb3cffe00d66a31f1a8241b3d7/apps/web/src/components/Icons.tsx
+
+MIT License
+
+Copyright (c) 2026 T3 Tools Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
