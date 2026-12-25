@@ -111,7 +111,10 @@ priv fn picker(f: Face, x: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         v.end(move icon)
         let lead = PAD + iw + 3.5
         let title = v.open_col("title", ui.Box { h: .Fill, pad: ui.Insets { left: lead, top: 5.0 } })
-        v.text_box("t", f.title, .Fixed(std.num.max<f32>(1.0, f.w - lead - END + 2.0)), .Fixed(16.0), words)
+        let room = std.num.max<f32>(1.0, f.w - lead - END + 2.0)
+        // Folders are told apart by both ends of their name.
+        let name = if f.place is .Project { kit.composer.shorten(mut v, f.title, FONT, room) } else { f.title.clone() }
+        v.text_box("t", name, .Fixed(room), .Fixed(16.0), words)
         v.end(move title)
     }
     if f.on { v.opens_menu(.PopUp, .Open(f.place)) }

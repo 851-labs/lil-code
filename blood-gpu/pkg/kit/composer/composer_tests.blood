@@ -191,7 +191,7 @@ test "every control has a name for VoiceOver" {
     r.kind("hi")
     assert r.w.spoken(.TextArea, "Message\nAsk anything…") == .Some("hi")
     assert r.w.spoken(.PopUp, "Access") == .Some("Ask")
-    assert r.w.spoken(.PopUp, "Harness") == .Some("Codex")
+    assert r.w.spoken(.PopUp, "Choose Harness") == .Some("Codex")
     assert r.w.spoken(.PopUp, "Model") == .Some("Anthropic · Opus")
     assert r.w.spoken(.Button, "Attach Files") is .Some(_)
     assert r.w.spoken(.Button, "Send") is .Some(_)

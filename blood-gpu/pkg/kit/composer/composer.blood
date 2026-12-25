@@ -178,7 +178,7 @@ fn at<Msg>(mut v: ui.View<Msg>, key: str, r: ui.Rect, st: ui.StyleId, body: |mut
 }
 
 /// `text` with its middle left out, so that both ends stay readable in `w` points.
-fn shorten<Msg>(mut v: ui.View<Msg>, text: str, font: ui.Font, w: f32) -> str {
+pub fn shorten<Msg>(mut v: ui.View<Msg>, text: str, font: ui.Font, w: f32) -> str {
     if v.measure_text(text, font) <= w { return text.clone() }
     let b: [u8] = text
     let keep = b.len
@@ -347,7 +347,7 @@ pub fn draw(s: State, setup: Setup, p: kit.Palette, key: str, pane: u32, w: f32,
             at(mut v, "spinner", ui.Rect.new(r.harness - 8.0, y - 8.0, 16.0, 16.0), v.style(ui.Style { fade_enter: true, fade_exit: true })) { mut v => kit.spinner(mut v, "spin", "Connecting", 16.0, p) }
             at(mut v, "connecting", ui.Rect.new(r.harness + 14.0, y - 8.0, r.harness_w - 20.0, LINE), ui.StyleId.none()) { mut v => v.text_box("t", "Connecting to ${setup.connecting}…", .Fill, .Fixed(LINE), quiet) }
         } else {
-            face(mut v, "harness", "Harness", setup.harness.title, harness_title, setup.harness.symbol, hx, y - 13.0, hw, setup, t, .Harness)
+            face(mut v, "harness", "Choose Harness", setup.harness.title, harness_title, setup.harness.symbol, hx, y - 13.0, hw, setup, t, .Harness)
         }
         if setup.model is .Some(_) {
             let mw = v.spring("model w", r.model_w, ui.motion.SETTLE)
