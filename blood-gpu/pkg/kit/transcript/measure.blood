@@ -68,10 +68,16 @@ pub fn State.tail(s: State, now: u64, pref: ui.MotionPref) -> str {
         if !(row.shape is .Reply) { continue }
         let .Some(doc) = row.doc else { return "" }
         let shown = doc.text.floor_char_boundary(std.num.min(doc.text.len(), appeared(row, now, pref).to_u64()))
-        return doc.text[doc.text.floor_char_boundary(shown.saturating_sub(32))..shown].clone()
+        return doc.text[doc.text.floor_char_boundary(shown.saturating_sub(1024))..shown].clone()
     }
     ""
 }
+
+/// What a row says, once it came near the window.
+pub fn Row.words(row: Row) -> str { if row.doc is .Some(doc) { doc.text.clone() } else { "" } }
+pub fn Row.links(row: Row) -> Vec<str> { if row.doc is .Some(doc) { doc.links.clone() } else { [] } }
+/// What Select All and Copy put on the clipboard. Nothing stays selected.
+pub fn State.everything(mut s: State) -> str { s.select_all(); let text = s.selected_text(); s.selection = .None; text }
 
 test "a benchmark can tell where the page is" {
     let s = State {}
