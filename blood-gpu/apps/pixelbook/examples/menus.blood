@@ -1,22 +1,62 @@
-/// Menus. See docs/STORIES.md for how a story is written.
+/// Menus: a pop-up button that shows what was chosen from its menu.
 namespace pixelbook.examples.menus
 
 pub fn story() -> pixelbook.Story {
     pixelbook.Story {
         id: "menus", title: "Menus", symbol: "chevron.up.chevron.down"
         help: "Choose a value to change the checkmark and button label."
-        variants: ["Access", "Host", "Project"]
+        variants: NAMES.to_vec()
     }
 }
 
-pub enum Msg { Nothing }
+const NAMES: [str; 3] = ["Access", "Host", "Project"]
 
-pub struct State { variant: u64 }
+pub enum Msg { Open, Choose(u64) }
 
-pub fn start(variant: u64) -> State { State { variant } }
+pub struct State { name: str, choices: Vec<str>, chosen: u64 = 0 }
 
-pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { height: .Is(36.0), resettable: true } }
+pub fn start(variant: u64) -> State {
+    let choices: Vec<str> = match variant {
+        0 => ["No project access", "Read only", "Ask before edits and commands"]
+        1 => ["This Mac", "Mac mini"]
+        _ => ["lil-code", "lil-mux", "atlas", "inkwell", "website"]
+    }
+    State { name: NAMES[variant].clone(), choices }
+}
 
-pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) { pixelbook.not_built(p, area, mut v) }
+pub fn example(s: State) -> pixelbook.Example<Msg> {
+    let titles = std.text.join(["\"$c\"" for c in s.choices], ", ")
+    let source = std.text.replace(std.text.replace(SOURCE, "TITLES", titles), "NAME", s.name)
+    pixelbook.Example { height: .Is(36.0), resettable: true, source: .Some(pixelbook.Source { text: move source }) }
+}
 
-pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) { match move m { .Nothing => {} } }
+pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
+    // As wide as the longest choice needs, so that it stays the same.
+    let w: f32 = 0.0
+    for c in s.choices { w = std.f32.max(w, kit.popup_width(mut v, c, kit.Popup {})) }
+    let h = kit.Size.Regular.height()
+    let x = ((area.w - w) / 2.0 * 2.0).round() / 2.0
+    pixelbook.put(mut v, "menu", ui.Rect.new(x, (area.h - h) / 2.0, w, h), ui.Style {}) { mut v =>
+        kit.popup(mut v, "button", s.name, s.choices[s.chosen], kit.Popup { w }, p, .Open)
+    }
+}
+
+pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
+    match move m {
+        .Open => {
+            let menu = ui.Menu.new<Msg>()
+            for i in 0..s.choices.len() { menu.item(s.choices[i], .Choose(i)); menu.checked(i == s.chosen) }
+            c.pop_up(move menu)
+        }
+        .Choose(i) => { s.chosen = i; host.report(s.choices[i]) }
+    }
+}
+
+const SOURCE: str = """
+let menu = NSPopUpButton(frame: .zero, pullsDown: false)
+let titles = [TITLES]
+menu.addItems(withTitles: titles)
+menu.setAccessibilityLabel("NAME")
+menu.selectItem(at: 0)
+print(menu.titleOfSelectedItem ?? "")
+"""

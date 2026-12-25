@@ -1,0 +1,55 @@
+/// The stories of single controls, used as a person does.
+namespace pixelbook
+
+/// What the line beside the title of example `i` says.
+priv fn Desk.said(d: Desk, i: u64) -> str { d.s.page.sections[i].said.clone() }
+/// What example `i` drew under these keys. `pixelbook.put` adds "at" to its own.
+priv fn Desk.part(d: Desk, i: u64, keys: [str]) -> ui.Rect { d.scene.rect_of(d.part_id(i, keys)) ?? ui.Rect.zero() }
+priv fn Desk.part_id(d: Desk, i: u64, keys: [str]) -> ui.Id {
+    let id = live_id(section_id(d.s.page.id, i).child("own"), false).child("turn ${d.s.page.sections[i].turn}").child(LIVE)
+    for k in keys { id = id.child(k) }
+    id
+}
+priv fn Desk.click_part(mut d: Desk, i: u64, keys: [str]) {
+    let r = d.part(i, keys)
+    assert r.w > 0.0
+    let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0)
+    d.send(.Move { x, y })
+    d.send(.Down { x, y })
+    d.send(.Up { x, y })
+    d.wait(3)
+}
+/// Tabs until the keyboard is at this part.
+priv fn Desk.tab_to(mut d: Desk, i: u64, keys: [str]) {
+    let to = d.part_id(i, keys)
+    for _ in 0..60 { if d.scene.focused() == to { return }; d.press(.Tab) }
+    assert d.scene.focused() == to
+}
+/// Chooses the item with this number, from 1, in the menu that is open.
+priv fn Desk.choose_item(mut d: Desk, item: i32) {
+    let e = ui.engine.HostEvent { kind: ui.engine.EV_MENU, mods: ui.engine.ANSWER_POPUP, a: item, b: d.scene.menus.popup_token.to_i32(), t_ns: 0u64 }
+    let _ = ui.engine.dispatch_host_event_with(e, mut d.scene, mut d.s, framed, on)
+    d.wait(3)
+}
+
+priv fn Desk.menu_choice(d: Desk, i: u64) -> u64 { if d.s.page.sections[i].live is .Menus(s) { s.chosen } else { 9 } }
+
+test "a pop-up button shows what was chosen, and starts over" {
+    let d = Desk.make("menus")
+    d.click_part(1, ["menu", "at", "button", "touch"])
+    d.choose_item(2)
+    assert d.said(1) == "Mac mini"
+    assert d.menu_choice(1) == 1 && d.menu_choice(0) == 0
+    // Closing the menu without a choice changes nothing.
+    d.click_part(1, ["menu", "at", "button", "touch"])
+    d.choose_item(0)
+    assert d.menu_choice(1) == 1
+    // The keyboard opens it too.
+    d.tab_to(0, ["menu", "at", "button", "touch"])
+    d.press(.Space)
+    d.choose_item(3)
+    assert d.menu_choice(0) == 2 && d.said(0) == "Ask before edits and commands"
+    d.say(.Section(d.s.page.id, 1, .Reset))
+    d.wait(3)
+    assert d.menu_choice(1) == 0 && d.said(1) == ""
+}
