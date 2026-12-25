@@ -589,7 +589,6 @@ static void set_menu_bar(uint64_t host, uint32_t token, NSData *wire) {
     shown_host = host;
     shown_token = token;
     g_edit_menu = nil;
-    g_edit_app_items = nil;
     g_close_menu_item = nil;
     NSMenu *windows = nil, *services = nil;
     for (NSMenuItem *top in bar.itemArray) {
@@ -599,10 +598,6 @@ static void set_menu_bar(uint64_t host, uint32_t token, NSData *wire) {
             if (item.action == @selector(performMiniaturize:)) windows = top.submenu;
             if (item.submenu && item.tag == kServicesTag) services = item.submenu;
         }
-    }
-    if (g_edit_menu) {
-        g_edit_app_items = [[NSMenu alloc] initWithTitle:g_edit_menu.title];
-        for (NSMenuItem *item in g_edit_menu.itemArray) if (!is_editing_item(item)) [g_edit_app_items addItem:[item copy]];
     }
     g_close_menu_tabbed = false;
     g_close_menu_desired = false;

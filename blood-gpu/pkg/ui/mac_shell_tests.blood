@@ -950,7 +950,6 @@ test "SurfaceMode.Standard.tabbed encodes WINDOW_TABBED and rebinds macOS Window
             "g_close_menu_item.keyEquivalent = want ? @\"W\" : @\"w\";",
             "NSEventModifierFlagCommand | NSEventModifierFlagShift",
             "s->tabbed = base_kind == UI_WINDOW_STANDARD && (kind & UI_WINDOW_TABBED) != 0 && !s->headless;",
-            "menu_bar_perform_key(e, !is_key && pass_close)",
         ] { assert shell.contains(row) }
     }
 }

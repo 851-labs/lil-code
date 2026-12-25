@@ -244,8 +244,8 @@ typedef struct MacShell {
 
 static UiHostTable     g_shells = UI_HOST_TABLE_INIT;
 static UiAppDelegate  *g_app_delegate = nil;
+static bool            g_key_passed_on = false;
 static NSMenu         *g_edit_menu = nil;
-static NSMenu         *g_edit_app_items = nil;  // What the app added to it (menu_mac.inc).
 static NSMenuItem     *g_close_menu_item = nil;
 static bool            g_close_menu_tabbed = false;
 static bool            g_close_menu_desired = false;
@@ -1525,6 +1525,8 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
 - (BOOL)isFlipped { return YES; }
 - (BOOL)wantsUpdateLayer { return YES; }
 - (BOOL)acceptsFirstResponder { return YES; }
+// A key that AppKit passed on: menu_takes_key gives it to the app.
+- (void)keyDown:(NSEvent *)e { (void)e; g_key_passed_on = true; }
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { (void)e; return YES; }
 #ifdef UI_METAL_TEST
 - (void)interpretKeyEvents:(NSArray<NSEvent *> *)eventArray {
@@ -2071,7 +2073,7 @@ static void dispatch_edit_action(NSView *view, uint64_t handle, SEL action) {
     inbox_push(s, (HostEvent){ .kind = 7u, .a = 127, .t_ns = shell_now_ns(s) });
 }
 
-// --- Standard Edit menu actions (keyboard Cmd chords skip g_edit_menu in menu_bar_perform_key) ---
+// --- Standard Edit menu actions (the chords themselves skip the menu: see is_editing_chord) ---
 - (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
     SEL action = item ? item.action : NULL;
     if (!action) return NO;
@@ -2561,27 +2563,6 @@ static void sync_close_menu_for_key_window(NSWindow *ignoring) {
 }
 
 #include "keys_mac.inc"
-
-static bool event_is_close_key(NSEvent *e) { return chord_key(e) == 'w'; }
-
-// Dispatches a Cmd key equivalent through the main menu bar, skipping the standard Edit items when a
-// Blood view (or an active Blood overlay) owns the key so Cmd+Z/X/C/V/A stay routed to Blood
-// fields rather than being swallowed by AppKit or an obscured hosted sibling view. When
-// `skip_close_key` is true (a Cmd chord addressed to a non-key tabbed window), skips the Window
-// submenu on W/keyCode 13 without mutating `g_close_menu_item` or closing the key window.
-static bool menu_bar_perform_key(NSEvent *e, bool skip_close_key) {
-    NSMenu *bar = [NSApp mainMenu];
-    if (!bar || !e || e.type != NSEventTypeKeyDown) return false;
-    NSMenu *skip_menu = (skip_close_key && g_close_menu_item && event_is_close_key(e))
-        ? g_close_menu_item.menu : nil;
-    for (NSMenuItem *top in bar.itemArray) {
-        NSMenu *sub = top.submenu;
-        if (sub == g_edit_menu) sub = g_edit_app_items;
-        if (!sub || sub == skip_menu) continue;
-        if ([sub performKeyEquivalent:e]) return true;
-    }
-    return false;
-}
 
 // A window opened for captures never is the active one, but has to look like it.
 @interface UiCaptureWindow : NSWindow @end
@@ -3541,18 +3522,18 @@ static uint64_t blood_ui_poll_impl(
                         if (e.keyCode == kVK_ContextualMenu) key_mods |= 2u;  // Arrives as Shift-F10.
                         int32_t named = named_key_code(e.keyCode);
                         int32_t hw_kc = (int32_t)e.keyCode;
-                        // A Cmd chord the menu bar owns (Quit, Enter Full Screen, Minimize, Close) runs there
-                        // and nowhere else; Edit chords stay with Blood fields when no hosted sibling owns focus.
+                        // A key the menu bar owns (Quit, Enter Full Screen, Minimize, Close) runs there and
+                        // nowhere else; Edit chords stay with Blood fields when no hosted sibling owns focus.
                         // Release borrow before menu dispatch and re-borrow afterward in case the window closed.
                         bool by_menu = false;
-                        if ((mods & 1u) != 0 && !owns_key(dst, e, mods)) {
+                        if (may_be_shortcut(e) && !owns_key(dst, e, mods)) {
                             bool pass_close = dst->tabbed;
                             bool is_key = (e.window == [NSApp keyWindow]);
                             end_shell_borrow(dst);
                             dst = NULL;
                             if (is_key) sync_close_menu_item(pass_close);
                             tl_live_poll.in_appkit_send = true;
-                            by_menu = menu_bar_perform_key(e, !is_key && pass_close);
+                            by_menu = menu_takes_key(e, !is_key && pass_close, !has_sibling);
                             tl_live_poll.in_appkit_send = false;
                             if (!by_menu) dst = borrow_shell(dst_handle);
                         }

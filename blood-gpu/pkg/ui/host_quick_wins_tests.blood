@@ -325,8 +325,6 @@ test "host_clipboard_write rejects zero/headless handles and native hosts allow 
         assert mac.contains("@selector(cut:)") && mac.contains("@selector(copy:)")
         assert mac.contains("@selector(paste:)") && mac.contains("@selector(selectAll:)")
         assert mac.contains("@selector(performMiniaturize:)") && mac.contains("@selector(performZoom:)") && mac.contains("@selector(performClose:)")
-        assert mac.contains("by_menu = menu_bar_perform_key(e, !is_key && pass_close);")
-        assert mac.contains("if (!bar || !e || e.type != NSEventTypeKeyDown) return false;")
         assert mac.contains("getenv(\"BLOOD_UI_HEADLESS_SCRIPT\")")
         assert mac.contains("if (s->max_frames > 0)")
     }

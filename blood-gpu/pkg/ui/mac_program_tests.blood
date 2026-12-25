@@ -39,3 +39,10 @@ test "Command shortcuts are Latin letters on Russian, Greek, Hebrew and Dvorak-Q
         assert passes("layouts")?
     }
 }
+
+test "The menu bar and the system see shortcuts without Command too, but never the editing keys" {
+    if std.os.target_os() != 1u8 { return }
+    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        assert passes("shortcuts")?
+    }
+}
