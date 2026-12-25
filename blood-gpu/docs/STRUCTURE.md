@@ -62,4 +62,4 @@ The owner joins a part with `v.scope(key, OwnerMsg.Part)` for drawing and `cmds.
 - A flag, a replay step or a number in the report: `pkg/replay`.
 - Layout, text, input or rendering that every app needs: `pkg/ui`. It follows upstream, so keep changes there small.
 
-Tests sit beside the code as `*_tests.blood`. They run a real `ui.Scene` and find things by key or by accessible name. `kit.testing.Desk` opens a page in a window that nobody sees, and clicks, types and waits in it.
+Tests sit beside the code as `*_tests.blood`. They are in the namespace of the code they test. In `kit` itself, whose folders share one namespace, a test file has its own, named after the file: `kit.forms_tests`. They run a real `ui.Scene` and find things by key or by accessible name. `kit.testing.Desk` opens a page in a window that nobody sees, and clicks, types and waits in it.

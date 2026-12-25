@@ -1,6 +1,6 @@
 /// Scroll views against numbers recorded from `NSScrollView` on macOS 27, fed with the wheel events
 /// a trackpad and a mouse send.
-namespace kit.scroll.tests
+namespace kit.scroll
 
 const MS: u64 = 1_000_000
 
@@ -60,7 +60,7 @@ impl ui.App<Msg> for App {
             .Tap => { a.taps += 1 }
             .Grow => {
                 a.tall += 500.0
-                c.scroll(page(), .End, false)
+                c.scroll(page_id(), .End, false)
             }
         }
     }
@@ -78,10 +78,10 @@ fn pad(mut r: kit.testing.Desk<App, Msg>, x: f32, y: f32, dx: f32, dy: f32, p: u
     let ev = ui.engine.HostEvent { kind: ui.engine.EV_SCROLL, mods, a, b, t_ns: r.scene.now_ns }
     if ev.input(x, y) is .Some(i) { r.send(i) }
 }
-fn page() -> ui.Id { kit.scroll.content(ui.key("root").child("page")) }
-fn list() -> ui.Id { kit.scroll.content(page().child("list")) }
-fn code() -> ui.Id { kit.scroll.content(page().child("code")) }
-fn top(r: kit.testing.Desk<App, Msg>) -> f32 { r.scene.eph.scroll_at(page(), r.scene.now_ns).x }
+fn page_id() -> ui.Id { kit.scroll.content(ui.key("root").child("page")) }
+fn list() -> ui.Id { kit.scroll.content(page_id().child("list")) }
+fn code() -> ui.Id { kit.scroll.content(page_id().child("code")) }
+fn top(r: kit.testing.Desk<App, Msg>) -> f32 { r.scene.eph.scroll_at(page_id(), r.scene.now_ns).x }
 fn part(r: kit.testing.Desk<App, Msg>, bar: str, name: str) -> (ui.Rect, f32) {
     let id = ui.key("root").child("page").child(bar).child("zone").child(name)
     let i = (r.scene.slab.v.decl.find(id) ?? 0).to_u64()
@@ -180,7 +180,7 @@ test "a gesture settles on its axis after eight points" {
         r.tick(rest * MS)
         pad(mut r, 100.0, 100.0, 0.0 - 5.0, 0.0, .Changed, .None)
         assert top(r) == n.to_f32() + 1.0
-        assert r.scene.eph.scroll_x_at(page(), r.scene.now_ns).x == if turns { 5.0 } else { 0.0 }
+        assert r.scene.eph.scroll_x_at(page_id(), r.scene.now_ns).x == if turns { 5.0 } else { 0.0 }
     }
 }
 
@@ -235,7 +235,7 @@ test "Page Down eases for 200 ms and keeps ten points" {
     assert top(r) == 290.0
     r.send(.Key { key: .End })
     r.tick(250 * MS)
-    assert top(r) == r.scene.eph.scroll_of(page()) && top(r) > 1600.0
+    assert top(r) == r.scene.eph.scroll_of(page_id()) && top(r) > 1600.0
     r.send(.Key { key: .Up, mods: ui.Mods { cmd: true } })
     r.tick(250 * MS)
     assert top(r) == 0.0
@@ -314,7 +314,7 @@ test "the scroller widens under the pointer, drags and pages" {
     // Drag the knob to the middle of its way and past the end.
     r.send(.Down { x: 393.0, y: 20.0 })
     r.send(.Move { x: 300.0, y: 20.0 + (294.0 - wide.h) / 2.0 })
-    assert r.scene.scroll_range_for(page().bits) is .Some(s) && near(top(r), s.most / 2.0, 4.0)
+    assert r.scene.scroll_range_for(page_id().bits) is .Some(s) && near(top(r), s.most / 2.0, 4.0)
     r.send(.Move { x: 300.0, y: 900.0 })
     let (end, _) = knob(r)
     assert near(end.y + end.h, 297.0, 0.01)
@@ -343,7 +343,7 @@ test "scrollers that always show take room, and a click can jump" {
     r.tick(16 * MS)
     let (at, a) = knob(r)
     assert a == 1.0 && at.w == 11.0 && at.x == 386.0
-    assert r.scene.rect_of(page().child("tall")) is .Some(t) && t.w == 400.0 - ui.engine.BAR_ZONE
+    assert r.scene.rect_of(page_id().child("tall")) is .Some(t) && t.w == 400.0 - ui.engine.BAR_ZONE
     r.send(.Down { x: 392.0, y: 150.0 })
     let half = top(r)
     assert half > 700.0 && half < 1000.0
@@ -368,8 +368,8 @@ test "content stays out from under scrollers with room of their own" {
     let r = rig(App { axes: .Both })
     r.scene.prefer_scrollers(true, false)
     r.tick(16 * MS)
-    assert r.scene.rect_of(page()) is .Some(b) && b.w == 383.0 && b.h == 283.0
-    let i = (r.scene.slab.v.decl.find(page().child("tall")) ?? 0).to_u64()
+    assert r.scene.rect_of(page_id()) is .Some(b) && b.w == 383.0 && b.h == 283.0
+    let i = (r.scene.slab.v.decl.find(page_id().child("tall")) ?? 0).to_u64()
     let clip = r.scene.slab.shown.clip[i]
     assert clip.w == 383.0 && clip.h == 283.0
 }
@@ -397,11 +397,11 @@ test "both axes scroll with one knob each" {
 
 test "Tab and Cmds.scroll bring a control into view, clear of the bar over it" {
     let r = rig(App { over: 52.0 })
-    let last = page().child("last")
+    let last = page_id().child("last")
     assert ui.engine.scroll_to(mut r.scene, last, .Reveal, true)
     r.tick(250 * MS)
     assert r.scene.rect_of(last) is .Some(b) && near(b.y + b.h, 300.0, 0.6)
-    assert ui.engine.scroll_to(mut r.scene, page(), .End, false)
+    assert ui.engine.scroll_to(mut r.scene, page_id(), .End, false)
     assert ui.engine.scroll_to(mut r.scene, last, .Reveal, false) == false
     assert ui.engine.reveal_offset(500.0, 520.0, 20.0, 300.0, 52.0, 0.0, 2000.0) == 468.0
 }
@@ -423,7 +423,7 @@ test "the edge under a bar shows only once there is content under it" {
 
 test "glass ends at the bar it scrolls under, with what is on it" {
     let r = rig(App { over: 52.0, glass: true })
-    let word = (r.scene.slab.v.decl.find(page().child("glass").child("on").child("word")) ?? 0).to_u64()
+    let word = (r.scene.slab.v.decl.find(page_id().child("glass").child("on").child("word")) ?? 0).to_u64()
     pad(mut r, 100.0, 100.0, 0.0, 0.0 - 40.0, .Began, .None)
     assert r.scene.slab.shown.surfaces[0].rect.y == 12.0 && r.scene.slab.shown.surfaces[0].clip.y == 52.0
     assert r.scene.slab.shown.clip[word].y == 52.0
@@ -434,7 +434,7 @@ test "glass ends at the bar it scrolls under, with what is on it" {
 
 test "a glass button that swells ends there too" {
     let r = rig(App { over: 52.0, button: true })
-    let word = (r.scene.slab.v.decl.find(page().child("swells").child("on").child("touch")) ?? 0).to_u64()
+    let word = (r.scene.slab.v.decl.find(page_id().child("swells").child("on").child("touch")) ?? 0).to_u64()
     assert word > 0
     pad(mut r, 100.0, 100.0, 0.0, 0.0 - 10.0, .Began, .None)
     assert r.scene.slab.shown.clip[word].y == 52.0
@@ -536,7 +536,7 @@ test "whatever is drawn over a scroller takes the click and the hover" {
     for always in [false, true] {
         let r = rig(App { cover: true })
         r.scene.prefer_scrollers(always, false)
-        r.scene.eph.bar_show(page(), .Y, r.scene.now_ns, false, true)
+        r.scene.eph.bar_show(page_id(), .Y, r.scene.now_ns, false, true)
         r.tick(16 * MS)
         r.send(.Move { x: 393.0, y: 150.0 })
         assert r.scene.eph.hover == ui.key("root").child("cover")
@@ -556,10 +556,10 @@ test "arrows go to a view that scrolls their way" {
     let r = rig(App { axes: .Across, tall: 201.0 })
     r.send(.Key { key: .Right })
     r.tick(250 * MS)
-    assert r.scene.eph.scroll_x_at(page(), r.scene.now_ns).x == ui.engine.LINE && r.scene.key_handled
+    assert r.scene.eph.scroll_x_at(page_id(), r.scene.now_ns).x == ui.engine.LINE && r.scene.key_handled
     r.send(.Key { key: .Left, mods: ui.Mods { cmd: true } })
     r.tick(250 * MS)
-    assert r.scene.eph.scroll_x_at(page(), r.scene.now_ns).x == 0.0
+    assert r.scene.eph.scroll_x_at(page_id(), r.scene.now_ns).x == 0.0
     // After a swipe on the wide code, sideways keys go on there and the others go to the page.
     let n = rig(App { nested: true })
     swipe(mut n, 100.0, 230.0, 0.0 - 20.0, 0.0)
@@ -576,7 +576,7 @@ test "Cmds.scroll sees the content its own message added" {
     r.send(.Key { key: .End })
     r.tick(300 * MS)
     let end = top(r)
-    let i = (r.scene.slab.v.decl.find(page().child("last")) ?? 0).to_u64()
+    let i = (r.scene.slab.v.decl.find(page_id().child("last")) ?? 0).to_u64()
     let at = r.scene.slab.shown.presented[i]
     r.send(.Down { x: at.x + 5.0, y: at.y + 5.0 })
     r.send(.Up { x: at.x + 5.0, y: at.y + 5.0 })
@@ -586,15 +586,15 @@ test "Cmds.scroll sees the content its own message added" {
 
 test "scrollers keep clear of the window's corners and of each other" {
     let r = kit.testing.Desk.open(400.0, 300.0, App { axes: .Both })
-    r.scene.eph.bar_show(page(), .Y, r.scene.now_ns, false, true)
-    r.scene.eph.bar_show(page(), .X, r.scene.now_ns, false, true)
+    r.scene.eph.bar_show(page_id(), .Y, r.scene.now_ns, false, true)
+    r.scene.eph.bar_show(page_id(), .X, r.scene.now_ns, false, true)
     r.tick(16 * MS)
     let (down, _) = part(r, ui.engine.BAR_Y_KEY, "track")
     let (across, _) = part(r, ui.engine.BAR_X_KEY, "track")
     assert down.y == 10.5 && down.y + down.h == 280.0
     assert across.x == 10.5 && across.x + across.w == 380.0
     let one = kit.testing.Desk.open(400.0, 300.0, App {})
-    one.scene.eph.bar_show(page(), .Y, one.scene.now_ns, false, true)
+    one.scene.eph.bar_show(page_id(), .Y, one.scene.now_ns, false, true)
     one.tick(16 * MS)
     let (alone, _) = part(one, ui.engine.BAR_Y_KEY, "track")
     assert alone.y + alone.h == 289.5

@@ -1,5 +1,5 @@
 /// Dropping files on the composer, and what the keyboard does with those it has.
-namespace kit.composer_tests
+namespace kit.composer
 
 fn file(kind: ui.ParcelKind, name: str) -> ui.Parcel {
     ui.Parcel { kind, source: "file:/$name", name: name.clone(), bytes: 10, width: 200, height: 100 }

@@ -1,5 +1,5 @@
 /// The replay format.
-namespace replay.script_tests
+namespace replay.script
 
 fn steps(text: str) -> Vec<replay.script.Step> { match replay.script.parse(text) { .Ok(s) => s, .Err(_) => [] } }
 fn wrong_line(text: str) -> u64 { match replay.script.parse(text) { .Ok(_) => 0, .Err(n) => n } }

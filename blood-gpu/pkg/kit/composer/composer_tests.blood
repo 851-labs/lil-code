@@ -1,5 +1,5 @@
 /// What the composer sends, how tall it is and where its controls go.
-namespace kit.composer_tests
+namespace kit.composer
 
 struct Page {
     c: kit.composer.State = kit.composer.State {}, set: kit.composer.Setup = kit.composer.Setup {},
