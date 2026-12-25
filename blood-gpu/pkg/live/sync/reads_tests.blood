@@ -8,13 +8,13 @@ priv fn thread_json(status: str) -> str { THREAD.replace("STATUS", status) }
 fn page(first: u64, last: u64, before: Option<u64>, text: str) -> Transcript fails { std.json.Bad } {
     let p = Transcript { sequence: 9, thread: std.json.decode<ThreadRecord>(thread_json("running"))?, turns: [], items: [], pending: [], before }
     for n in first..=last {
-        p.turns.push(TurnRecord { thread_id: "t", owner_id: "d", turn_id: "u$n", access: "none", status: "completed" })
-        p.items.push(ItemRecord { turn_id: "u$n", item_id: "i$n", role: "user", text: text.clone() })
+        p.turns.push(TurnRecord { thread_id: live.ThreadId.new("t"), owner_id: "d", turn_id: live.TurnId.new("u$n"), access: "none", status: "completed" })
+        p.items.push(ItemRecord { turn_id: live.TurnId.new("u$n"), item_id: "i$n", role: "user", text: text.clone() })
     }
     p
 }
 priv fn Transcript.shape(t: Transcript) -> str {
-    let turns = std.text.join([x.turn_id.clone() for x in t.turns], " ")
+    let turns = std.text.join([x.turn_id.text.clone() for x in t.turns], " ")
     let items = std.text.join(["${x.item_id}${x.text}" for x in t.items], " ")
     "$turns | $items | ${t.before ?? 0}"
 }
@@ -31,7 +31,7 @@ test "replies skip unknown fields and keep unknown words unknown" {
         let known = std.json.decode<ThreadRecord>(thread_json("completed").replace("\"none\"", "\"${access_name(access)}\""))?
         assert known.granted() == .Some(access)
     }
-    let account = AccountRecord { account_id: "a", name: "A", agent: "later", provider: "x", auth: "barter", credential_status: "lost" }
+    let account = AccountRecord { account_id: live.AccountId.new("a"), name: "A", agent: "later", provider: "x", auth: "barter", credential_status: "lost" }
     assert std.json.decode<AccountRecord>(std.json.encode(account))? == account
     assert account.billing() is .Unknown && account.credential() is .Unknown
     assert (try decode<ThreadRecord>("{\"threadId\":\"t\"}")) is .Err(f) && f == .Unreadable

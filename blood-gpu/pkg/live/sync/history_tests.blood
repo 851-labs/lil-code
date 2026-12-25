@@ -15,8 +15,8 @@ priv fn Told.page(told: Told, end: u64, count: u64) -> Transcript fails { std.js
 priv fn Transcript.checked(t: Transcript) -> u64 {
     let first = t.before ?? 1
     let ids = ["u${first + i}" for i in 0..t.turns.len()]
-    assert [x.turn_id.clone() for x in t.turns] == ids
-    assert [x.turn_id.clone() for x in t.items] == ids
+    assert [x.turn_id.text.clone() for x in t.turns] == ids
+    assert [x.turn_id.text.clone() for x in t.items] == ids
     first
 }
 
@@ -42,7 +42,7 @@ test "whatever pages arrive, the turns stay in one piece and the newest are up t
         let joins = shown.turns.find_index({ t => t.turn_id == head.turns[0].turn_id }) is .Some(_)
         shown = head.after(shown)
         assert shown.checked() == (if joins && start > 1 { first } else { start })
-        assert shown.turns[shown.turns.len() - 1].turn_id == "u$last"
+        assert shown.turns[shown.turns.len() - 1].turn_id.text == "u$last"
         for i in 0..count {
             assert shown.items[shown.items.len() - count + i].text == told.turns[last - count + i]
         }

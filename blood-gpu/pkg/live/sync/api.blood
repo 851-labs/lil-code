@@ -28,11 +28,20 @@ pub struct Hello { pub version: u64, pub device_id: str, pub capabilities: Vec<s
 /// What the server is asked for on behalf of this app's reading token.
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-priv struct GrantBody { scopes: Vec<str>, project_id: Option<str>, account_id: Option<str>, allow_host_shell: bool }
+priv struct GrantBody {
+    scopes: Vec<str>
+    project_id: Option<live.ProjectId>
+    account_id: Option<live.AccountId>
+    allow_host_shell: bool
+}
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
 priv struct GrantRequest {
-    request_id: str, scopes: Vec<str>, project_id: Option<str>, account_id: Option<str>, allow_host_shell: bool
+    request_id: live.RequestId
+    scopes: Vec<str>
+    project_id: Option<live.ProjectId>
+    account_id: Option<live.AccountId>
+    allow_host_shell: bool
 }
 
 /// The same device and generation always ask with the same ID, so a restart finds its old token
@@ -44,7 +53,8 @@ fn grant_request(device: str, generation: u64) -> str {
     })
     let id = live.service.sha256_hex("$device/$generation/$body")
     std.json.encode(GrantRequest {
-        request_id: "blood-grant-v1-$id", scopes, project_id: .None, account_id: .None, allow_host_shell: false
+        request_id: live.RequestId.new("blood-grant-v1-$id"), scopes, project_id: .None, account_id: .None
+        allow_host_shell: false
     })
 }
 
@@ -102,7 +112,13 @@ fn Api.read<T: std.Json>(a: Api, m: Method, body: str) -> T needs { Host } fails
 }
 
 /// Freezes a command. `body` must carry `request_id`.
-fn Api.prepare(a: Api, m: Method, request_id: str, body: str, label: str) -> Prepared fails { live.service.Failure } {
+fn Api.prepare(
+    a: Api
+    m: Method
+    request_id: live.RequestId
+    body: str
+    label: str
+) -> Prepared fails { live.service.Failure } {
     if !a.permits(m) { fail .Missing(m.name.clone()) }
     if body.len() > a.hello.max_request_bytes { fail .Invalid("This is larger than the server accepts.") }
     let authority = m.authority()

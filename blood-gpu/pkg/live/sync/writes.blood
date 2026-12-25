@@ -4,7 +4,7 @@ namespace live.sync
 /// One turn: the one a command started, or the one it is about.
 @derive(std.Json, Eq)
 @std.Json(rename_all: "camelCase")
-pub struct Receipt { pub thread_id: str, pub turn_id: str }
+pub struct Receipt { pub thread_id: live.ThreadId, pub turn_id: live.TurnId }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
 struct NewSection { section_id: str }
@@ -12,9 +12,9 @@ struct NewSection { section_id: str }
 
 /// What a new conversation runs with. An empty ID or name means none.
 pub struct ThreadStart {
-    pub project: str = ""
+    pub project: live.ProjectId = live.ProjectId {}
     pub agent: str = ""
-    pub account: str = ""
+    pub account: live.AccountId = live.AccountId {}
     pub model: str = ""
     /// The commit or branch a new worktree starts from. Empty to work in the project's own folder.
     pub worktree: str = ""
@@ -56,12 +56,12 @@ priv struct PlacementBody {
 }
 
 priv fn Api.freeze(a: Api, m: Method, body: Body, label: str) -> Prepared fails { live.service.Failure } {
-    a.prepare(m, body.request_id, std.json.encode(body), label)?
+    a.prepare(m, live.RequestId.new(body.request_id), std.json.encode(body), label)?
 }
 
 pub fn Api.start_thread(
     a: Api
-    id: str
+    id: live.RequestId
     start: ThreadStart
     access: model.Access
     prompt: str
@@ -72,8 +72,8 @@ pub fn Api.start_thread(
         ThreadLocation.new_worktree(start.worktree)
     }
     a.freeze(run_turns("thread.start"), Body {
-        request_id: id.clone(), project_id: start.project.clone(), location: .Some(location)
-        agent: start.agent.clone(), account_id: start.account.clone()
+        request_id: id.text.clone(), project_id: start.project.text.clone(), location: .Some(location)
+        agent: start.agent.clone(), account_id: start.account.text.clone()
         model: start.model.clone(), access: access_name(access), prompt: prompt.clone()
     }, "Start conversation")?
 }
@@ -81,32 +81,33 @@ pub fn Api.start_thread(
 /// once another turn has started.
 pub fn Api.reply(
     a: Api
-    id: str
-    thread: str
-    head: str
+    id: live.RequestId
+    thread: live.ThreadId
+    head: live.TurnId
     access: model.Access
     prompt: str
 ) -> Prepared fails { live.service.Failure } {
     a.freeze(run_turns("turn.start"), Body {
-        request_id: id.clone(), thread_id: thread.clone(), expected_head_turn_id: head.clone()
+        request_id: id.text.clone(), thread_id: thread.text.clone(), expected_head_turn_id: head.text.clone()
         access: access_name(access), prompt: prompt.clone()
     }, "Send message")?
 }
 /// Adds to the turn that is running.
-pub fn Api.steer(a: Api, id: str, turn: Receipt, prompt: str) -> Prepared fails { live.service.Failure } {
+pub fn Api.steer(a: Api, id: live.RequestId, turn: Receipt, prompt: str) -> Prepared fails { live.service.Failure } {
     a.freeze(
         run_turns("turn.steer")
         Body {
-            request_id: id.clone(), thread_id: turn.thread_id.clone(), turn_id: turn.turn_id.clone()
+            request_id: id.text.clone(), thread_id: turn.thread_id.text.clone(), turn_id: turn.turn_id.text.clone()
             prompt: prompt.clone()
         }
         "Steer"
     )?
 }
-pub fn Api.stop_turn(a: Api, id: str, turn: Receipt) -> Prepared fails { live.service.Failure } {
+pub fn Api.stop_turn(a: Api, id: live.RequestId, turn: Receipt) -> Prepared fails { live.service.Failure } {
     a.freeze(
         run_turns("turn.cancel")
-        Body { request_id: id.clone(), thread_id: turn.thread_id.clone(), turn_id: turn.turn_id.clone() }, "Stop"
+        Body { request_id: id.text.clone(), thread_id: turn.thread_id.text.clone(), turn_id: turn.turn_id.text.clone() }
+        "Stop"
     )?
 }
 /// Whether the server offers this answer for this one action. Any wider scope is refused.
@@ -114,28 +115,39 @@ pub fn ApprovalRecord.offers(a: ApprovalRecord, allow: bool) -> bool {
     if allow { a.scope == "once" && a.choices.contains("allowOnce") } else { a.choices.contains("deny") }
 }
 /// Answers one approval, once. There is no lasting permission.
-pub fn Api.decide(a: Api, id: str, shown: ApprovalRecord, allow: bool) -> Prepared fails { live.service.Failure } {
+pub fn Api.decide(
+    a: Api
+    id: live.RequestId
+    shown: ApprovalRecord
+    allow: bool
+) -> Prepared fails { live.service.Failure } {
     if !shown.offers(allow) { fail .Invalid("This action can’t be answered here.") }
     a.freeze(Method { grant: "approve", ..run_turns("approval.respond") }, Body {
-        request_id: id.clone(), thread_id: shown.thread_id.clone(), turn_id: shown.turn_id.clone()
+        request_id: id.text.clone(), thread_id: shown.thread_id.text.clone(), turn_id: shown.turn_id.text.clone()
         approval_id: shown.approval_id.clone(), decision: if allow { "allowOnce" } else { "deny" }
     }, if allow { "Allow once" } else { "Decline" })?
 }
 
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-priv struct AnswerBody { request_id: str, thread_id: str, turn_id: str, question_id: str, answers: Vec<FieldAnswer> }
+priv struct AnswerBody {
+    request_id: live.RequestId
+    thread_id: live.ThreadId
+    turn_id: live.TurnId
+    question_id: str
+    answers: Vec<FieldAnswer>
+}
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
 priv struct FieldAnswer { field_id: str, value: str }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-priv struct SkipBody { request_id: str, thread_id: str, turn_id: str, question_id: str }
+priv struct SkipBody { request_id: live.RequestId, thread_id: live.ThreadId, turn_id: live.TurnId, question_id: str }
 
 /// Answers every field of a question, or lets the turn go on without an answer.
 pub fn Api.respond(
     a: Api
-    id: str
+    id: live.RequestId
     asked: QuestionRecord
     answers: Vec<str>
 ) -> Prepared fails { live.service.Failure } {
@@ -159,8 +171,8 @@ pub fn Api.respond(
 }
 
 /// One change to the sidebar. `thread.update` takes a placement only on its own.
-pub fn Api.arrange(a: Api, id: str, edit: model.SidebarEdit) -> Prepared fails { live.service.Failure } {
-    let body = Body { request_id: id.clone() }
+pub fn Api.arrange(a: Api, id: live.RequestId, edit: model.SidebarEdit) -> Prepared fails { live.service.Failure } {
+    let body = Body { request_id: id.text.clone() }
     let method = match edit {
         .Group(by) => {
             body.group_by = match by { .None => "none", .Project => "project", .Host => "host" }

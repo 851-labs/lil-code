@@ -1,7 +1,7 @@
 /// How accounts and projects that are being set up reach a window at the desk.
 namespace live.desk
 
-@derive(Eq) enum Arrival { Project(str), Account(str) }
+@derive(Eq) enum Arrival { Project(live.ProjectId), Account(live.AccountId) }
 
 /// Why a window's provider isn't connected, and how far putting it right has come.
 @derive(Copy, Eq) enum Trouble {
@@ -57,11 +57,11 @@ priv fn Desk.connect(mut d: Desk, i: u64, provider: model.LocalProvider) -> Vec<
     [.Arrange { ticket: d.wait(window, .Account), job: .ConnectTool(provider) }]
 }
 
-fn Desk.needs_repair(d: Desk, account: str) -> bool {
+fn Desk.needs_repair(d: Desk, account: live.AccountId) -> bool {
     d.view.account(account) is .Some(_) && !d.view.has_connected(account)
 }
 /// Choosing an account that lost its sign-in or key is asking to connect it again.
-fn Desk.repair(mut d: Desk, i: u64, account: str) -> Handled {
+fn Desk.repair(mut d: Desk, i: u64, account: live.AccountId) -> Handled {
     let .Some(a) = d.view.account(account) else { return Handled {} }
     let (provider, billing) = (model.LocalProvider.find(a.agent), a.billing())
     if billing is .Subscription { return d.choose_harness(i, provider) }
@@ -136,7 +136,7 @@ fn Desk.arrive(mut d: Desk, i: u64, app: model.App) -> Vec<Errand> {
     d.windows[i].connecting = .None
     let (project, account) = match arrival { .Project(id) => (id, seat.account), .Account(id) => (seat.project, id) }
     if !listed || d.windows[i].goes_to(project, account) { return [] }
-    d.windows[i].leave(app, project, account, "")
+    d.windows[i].leave(app, project, account, live.ThreadId {})
     d.save_before_leaving(seat.id, app)
 }
 

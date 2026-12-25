@@ -1,12 +1,12 @@
 /// Following refresh hints. The stream carries no state and is never replayed.
 namespace live.sync
 
-@derive(Eq, Show)
+@derive(Eq)
 pub enum Pulse {
     /// Connected or reconnected. Read everything that is visible again.
     Ready
     /// One project changed, or anything when none is named.
-    Changed { project: Option<str> }
+    Changed { project: Option<live.ProjectId> }
     /// Disconnected. What is shown may be out of date until the next `Ready`.
     Lost { failure: live.service.Failure }
     /// This app's own server runs again as another instance. Nothing more arrives.
@@ -66,7 +66,7 @@ priv fn Api.listen(
 
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-priv struct Hint { project_id: Option<str> }
+priv struct Hint { project_id: Option<live.ProjectId> }
 
 /// A later server may send other events. They mean nothing here.
 fn read_pulse(event: http.SseEvent) -> Option<Pulse> {

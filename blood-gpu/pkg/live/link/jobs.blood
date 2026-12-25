@@ -4,12 +4,20 @@ namespace live.link
 
 /// `ticket` is the window's own number for the request. It comes back with the answer.
 pub enum Job {
-    Start { ticket: u64, id: str, start: live.sync.ThreadStart, access: model.Access, prompt: str }
-    Reply { ticket: u64, id: str, project: str, thread: str, head: str, access: model.Access, prompt: str }
+    Start { ticket: u64, id: live.RequestId, start: live.sync.ThreadStart, access: model.Access, prompt: str }
+    Reply {
+        ticket: u64
+        id: live.RequestId
+        project: live.ProjectId
+        thread: live.ThreadId
+        head: live.TurnId
+        access: model.Access
+        prompt: str
+    }
     Stop { ticket: u64, turn: live.sync.Receipt }
-    Decide { ticket: u64, thread: str, details: str, allow: bool, subscription: bool }
+    Decide { ticket: u64, thread: live.ThreadId, details: str, allow: bool, subscription: bool }
     /// Without answers the question is skipped.
-    Answer { ticket: u64, thread: str, question: str, answers: Vec<str> }
+    Answer { ticket: u64, thread: live.ThreadId, question: str, answers: Vec<str> }
     Arrange { ticket: u64, edit: model.SidebarEdit }
 }
 
@@ -54,7 +62,7 @@ fn Job.unsent(job: Job) -> Answer {
 
 priv fn answer(ticket: u64, result: Result<live.sync.Receipt, live.service.Failure>) -> Answer {
     .Conversation { ticket, result: match result {
-        .Ok(r) => .Ok(model.ConversationReceipt { thread: r.thread_id.clone() })
+        .Ok(r) => .Ok(model.ConversationReceipt { thread: r.thread_id.text.clone() })
         .Err(f) => .Err(f.conversation())
     } }
 }
@@ -63,8 +71,8 @@ priv fn answer(ticket: u64, result: Result<live.sync.Receipt, live.service.Failu
 /// encoded a second time under the same ID. A new one checks the project's folder first.
 priv fn live.sync.Api.deliver(
     a: live.sync.Api
-    id: str
-    project: str
+    id: live.RequestId
+    project: live.ProjectId
     fresh: Result<live.sync.Prepared, live.service.Failure>
 ) -> live.sync.Receipt needs { live.sync.Host } fails { live.service.Failure } {
     let saved = a.outbox.find(id)
@@ -86,14 +94,14 @@ priv fn live.sync.Api.stop_now(
     a: live.sync.Api
     turn: live.sync.Receipt
 ) -> live.sync.Receipt needs { live.sync.Host } fails { live.service.Failure } {
-    let _ = a.settle(a.stop_turn(live.sync.fresh_id()?, turn)?)?
+    let _ = a.settle(a.stop_turn(live.sync.fresh_request()?, turn)?)?
     turn.clone()
 }
 
 /// Reads the action once more, and answers only if it is still exactly what the person saw.
 priv fn live.sync.Api.decide_now(
     a: live.sync.Api
-    thread: str
+    thread: live.ThreadId
     details: str
     allow: bool
     subscription: bool
@@ -103,14 +111,14 @@ priv fn live.sync.Api.decide_now(
     let review = page.review(subscription, now)
     let .Some(shown) = review.approval else { fail live.service.problem(.Changed) }
     if !review.still_shows(details, now) { fail live.service.problem(.Changed) }
-    let _ = a.settle(a.decide(live.sync.fresh_id()?, shown, allow)?)?
+    let _ = a.settle(a.decide(live.sync.fresh_request()?, shown, allow)?)?
     live.sync.Receipt { thread_id: shown.thread_id.clone(), turn_id: shown.turn_id.clone() }
 }
 
 /// Reads the question once more, and answers only if the turn still waits for exactly that one.
 priv fn live.sync.Api.answer_now(
     a: live.sync.Api
-    thread: str
+    thread: live.ThreadId
     question: str
     answers: Vec<str>
 ) -> live.sync.Receipt needs { live.sync.Host } fails { live.service.Failure } {
@@ -119,7 +127,7 @@ priv fn live.sync.Api.answer_now(
     if asked.question_id != question || !asked.belongs_to(page.thread) || asked.expires_at <= unix_millis() {
         fail live.service.problem(.Changed)
     }
-    let _ = a.settle(a.respond(live.sync.fresh_id()?, asked, answers)?)?
+    let _ = a.settle(a.respond(live.sync.fresh_request()?, asked, answers)?)?
     live.sync.Receipt { thread_id: thread.clone(), turn_id: asked.turn_id.clone() }
 }
 
@@ -128,7 +136,7 @@ priv fn live.sync.Api.arrange_now(
     a: live.sync.Api
     edit: model.SidebarEdit
 ) -> str needs { live.sync.Host } fails { live.service.Failure } {
-    let p = a.arrange(live.sync.fresh_id()?, edit)?
+    let p = a.arrange(live.sync.fresh_request()?, edit)?
     let first = try a.send(p)
     let text = if first is .Err(f) && f.uncertain() { a.settle(p)? } else { first? }
     if edit is .Create { .. } { live.sync.decode<live.sync.NewSection>(text)?.section_id } else { "" }

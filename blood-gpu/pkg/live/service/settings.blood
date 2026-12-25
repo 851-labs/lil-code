@@ -15,10 +15,18 @@ pub struct LocalSettings {
     pub last: Place = Place {}
 }
 /// A project and an account by their IDs. Empty means none.
-@derive(std.Json, Eq) pub struct Place { pub project: str = "", pub account: str = "" }
-@derive(std.Json, Eq) pub struct SavedProject { pub id: str, pub folder: ProjectFolder }
+@derive(std.Json, Eq) pub struct Place {
+    pub project: live.ProjectId = live.ProjectId {}
+    pub account: live.AccountId = live.AccountId {}
+}
+@derive(std.Json, Eq) pub struct SavedProject { pub id: live.ProjectId, pub folder: ProjectFolder }
 
-@derive(std.Json, Eq) pub struct SavedAccount { pub id: str, pub provider: str, pub key: bool, pub model: str = "" }
+@derive(std.Json, Eq) pub struct SavedAccount {
+    pub id: live.AccountId
+    pub provider: str
+    pub key: bool
+    pub model: str = ""
+}
 @derive(std.Json, Eq) pub struct SavedTool { pub provider: str, pub path: str }
 
 /// Where this app keeps its own things, and the home folder of the person it works for.
@@ -62,7 +70,7 @@ fn LocalFiles.save(f: LocalFiles, settings: LocalSettings) needs { std.sys.Fs } 
 }
 
 priv fn LocalSettings.is_valid(s: LocalSettings) -> bool {
-    let ids: Vec<str> = []
+    let ids: Vec<live.ProjectId> = []
     let paths: Vec<str> = []
     for p in s.projects {
         if p.id.is_empty() || ids.contains(p.id) || paths.contains(p.folder.path) { return false }
@@ -72,14 +80,16 @@ priv fn LocalSettings.is_valid(s: LocalSettings) -> bool {
     let seen: Vec<str> = []
     for a in s.accounts {
         // A provider's own program has one sign-in.
-        let same = if a.key { a.id.clone() } else { a.provider.clone() }
+        let same = if a.key { a.id.text.clone() } else { a.provider.clone() }
         if a.id.is_empty() || model.LocalProvider.find(a.provider) is .None || seen.contains(same) { return false }
         seen.push(same)
     }
     !s.device.is_empty()
 }
 
-pub fn LocalSettings.project(s: LocalSettings, id: str) -> Option<SavedProject> { s.projects.find({ p => p.id == id }) }
+pub fn LocalSettings.project(s: LocalSettings, id: live.ProjectId) -> Option<SavedProject> {
+    s.projects.find({ p => p.id == id })
+}
 /// The newest choice wins over an older record of the same project or the same path.
 fn LocalSettings.remember_project(mut s: LocalSettings, project: SavedProject) {
     s.projects.retain { p => p.id != project.id && p.folder.path != project.folder.path }
@@ -87,7 +97,11 @@ fn LocalSettings.remember_project(mut s: LocalSettings, project: SavedProject) {
 }
 
 /// Records a connection that the server confirmed, and makes it the newest.
-fn LocalSettings.remember_account(mut s: LocalSettings, id: str, choice: model.AccountChoice) fails { Failure } {
+fn LocalSettings.remember_account(
+    mut s: LocalSettings
+    id: live.AccountId
+    choice: model.AccountChoice
+) fails { Failure } {
     let next = SavedAccount {
         id: id.clone(), provider: choice.provider.id(), key: !choice.is_subscription(), model: choice.model.clone()
     }
@@ -107,7 +121,7 @@ fn LocalSettings.choice(s: LocalSettings, tools: Vec<model.ToolPath>) -> Option<
     let provider = model.LocalProvider.find(saved.provider) ?? return .None
     let choice = model.AccountChoice {
         provider, executable: model.tool_path(tools, provider), tools: tools.clone()
-        key_account_id: if saved.key { saved.id.clone() } else { "" }, model: saved.model.clone()
+        key_account_id: if saved.key { saved.id.text.clone() } else { "" }, model: saved.model.clone()
     }
     if choice.is_valid() { .Some(choice) } else { .None }
 }
@@ -132,7 +146,7 @@ fn LocalFiles.launch(f: LocalFiles) -> Launch needs { std.sys.Fs } {
 }
 
 /// What became of a project's folder since it was added.
-pub struct KnownFolder { pub project: str, pub binding: str, pub is_current: bool }
+pub struct KnownFolder { pub project: live.ProjectId, pub binding: str, pub is_current: bool }
 /// What a snapshot takes from the settings.
 pub struct Known {
     pub folders: Vec<KnownFolder> = []
@@ -142,7 +156,11 @@ pub struct Known {
 
 /// Fails when the folder of a project was replaced. The server can't be asked: it only looks once
 /// a turn starts, and reports what it finds as a lost checkout.
-fn LocalFiles.verify_project(f: LocalFiles, device: str, project: str) needs { std.sys.Fs } fails { Failure } {
+fn LocalFiles.verify_project(
+    f: LocalFiles
+    device: str
+    project: live.ProjectId
+) needs { std.sys.Fs } fails { Failure } {
     if f.settings_for(device)?.project(project) is .Some(p) { p.folder.verify(f.home)? }
 }
 fn LocalFiles.known(f: LocalFiles, device: str) -> Known needs { std.sys.Fs } fails { Failure } {

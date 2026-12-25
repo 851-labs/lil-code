@@ -5,14 +5,14 @@ namespace live.accounts
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
 priv struct NewAccount {
-    request_id: str, agent: str, name: str, auth: str, @std.Json(omit_empty: true) credential: str
+    request_id: live.RequestId, agent: str, name: str, auth: str, @std.Json(omit_empty: true) credential: str
 }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-priv struct Binding { request_id: str, account_id: str, connected: bool }
+priv struct Binding { request_id: live.RequestId, account_id: live.AccountId, connected: bool }
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-priv struct Inspect { agent: str, account_id: str }
+priv struct Inspect { agent: str, account_id: live.AccountId }
 @derive(std.Json) priv struct Inspection { agent: str, available: bool, ready: bool, status: str }
 
 fn live.sync.AccountRecord.belongs_to(a: live.sync.AccountRecord, p: model.LocalProvider) -> bool {
@@ -35,7 +35,7 @@ fn live.sync.Owner.key_accounts(
     if !provider.supports_key() { fail live.service.setup(.KeyAccount) }
     let all = o.accounts(provider)?
     [
-        model.LocalKeyAccount { id: a.account_id.clone(), name: a.name.clone() }
+        model.LocalKeyAccount { id: a.account_id.text.clone(), name: a.name.clone() }
         for a in all
         if a.billing() is .ApiKey && a.credential() is .ApiKey && !a.name.is_empty()
     ]
@@ -60,7 +60,7 @@ fn live.sync.Owner.save_key(
 ) needs { live.sync.Host } fails { live.service.Failure } {
     if !provider.supports_key() || !model.is_api_key(key) { fail live.service.setup(.KeyAccount) }
     let body = NewAccount {
-        request_id: live.sync.fresh_id()?, agent: provider.id(), name: name.clone(), auth: live.sync.API_KEY
+        request_id: live.sync.fresh_request()?, agent: provider.id(), name: name.clone(), auth: live.sync.API_KEY
         credential: key.clone()
     }
     let saved = o.call<live.sync.AccountRecord>("account.save", std.json.encode(body))?
@@ -72,21 +72,21 @@ fn live.sync.Owner.save_key(
 fn live.sync.Owner.connect(
     o: live.sync.Owner
     choice: model.AccountChoice
-    known: str
-) -> str needs { live.sync.Host } fails { live.service.Failure } {
+    known: live.AccountId
+) -> live.AccountId needs { live.sync.Host } fails { live.service.Failure } {
     if choice.is_subscription() { return o.subscription(choice.provider, known)? }
     if o.key_accounts(choice.provider)?.find({ a => a.id == choice.key_account_id }) is .None {
         fail live.service.setup(.KeyAccount)
     }
-    choice.key_account_id.clone()
+    live.AccountId.new(choice.key_account_id)
 }
 
 /// The account that uses the provider's sign-in on this Mac. An unfinished one is continued.
 priv fn live.sync.Owner.subscription(
     o: live.sync.Owner
     provider: model.LocalProvider
-    known: str
-) -> str needs { live.sync.Host } fails { live.service.Failure } {
+    known: live.AccountId
+) -> live.AccountId needs { live.sync.Host } fails { live.service.Failure } {
     if !provider.supports_subscription() { fail live.service.setup(.KeyAccount) }
     let all = o.accounts(provider)?
     let bound = [a.clone() for a in all if a.credential() is .LocalLogin]
@@ -107,7 +107,7 @@ priv fn live.sync.Owner.subscription(
     if same.len() > 1 { fail live.service.setup(.AccountChanged) }
     let account = if same.len() == 1 { same[0].clone() } else {
         let body = NewAccount {
-            request_id: live.sync.fresh_id()?, agent: provider.id(), name: name.clone()
+            request_id: live.sync.fresh_request()?, agent: provider.id(), name: name.clone()
             auth: live.sync.SUBSCRIPTION, credential: ""
         }
         o.call<live.sync.AccountRecord>("account.save", std.json.encode(body))?
@@ -116,7 +116,7 @@ priv fn live.sync.Owner.subscription(
     let done = o.call<live.sync.AccountRecord>(
         "account.bind"
         std.json.encode(Binding {
-            request_id: live.sync.fresh_id()?, account_id: account.account_id.clone(), connected: true
+            request_id: live.sync.fresh_request()?, account_id: account.account_id.clone(), connected: true
         })
     )?
     done.check(provider, name, .LocalLogin)?
@@ -138,7 +138,7 @@ priv fn live.sync.AccountRecord.check(
 fn live.sync.Owner.inspect(
     o: live.sync.Owner
     provider: model.LocalProvider
-    account: str
+    account: live.AccountId
     key: bool
 ) needs { live.sync.Host } fails { live.service.Failure } {
     let report = o.call<Inspection>(

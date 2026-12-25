@@ -6,16 +6,16 @@ namespace live.sync
 @derive(std.Json, Eq)
 @std.Json(rename_all: "camelCase")
 pub struct ThreadRecord {
-    pub thread_id: str
-    pub project_id: Option<str>
+    pub thread_id: live.ThreadId
+    pub project_id: Option<live.ProjectId>
     pub owner_id: str
     pub title: str
     pub agent: str
-    pub account_id: Option<str>
+    pub account_id: Option<live.AccountId>
     pub model: Option<str>
     pub location: ThreadLocation
     pub access: str
-    pub turn_id: str
+    pub turn_id: live.TurnId
     pub status: str
     pub updated_at: u64
     pub pinned: bool = false
@@ -30,12 +30,19 @@ pub struct ThreadLocation { pub kind: str, @std.Json(omit_empty: true) pub base:
 
 @derive(std.Json, Eq)
 @std.Json(rename_all: "camelCase")
-pub struct TurnRecord { pub thread_id: str, pub owner_id: str, pub turn_id: str, pub access: str, pub status: str }
+pub struct TurnRecord {
+    pub thread_id: live.ThreadId
+    pub owner_id: str
+    pub turn_id: live.TurnId
+    pub access: str
+    pub status: str
+}
 
 @derive(std.Json, Eq)
 @std.Json(rename_all: "camelCase")
 pub struct ItemRecord {
-    pub turn_id: str, pub item_id: str, pub role: str, pub text: str, pub attachments: Vec<AttachmentRecord> = []
+    pub turn_id: live.TurnId, pub item_id: str, pub role: str, pub text: str
+    pub attachments: Vec<AttachmentRecord> = []
 }
 @derive(std.Json, Eq)
 pub struct AttachmentRecord { pub name: str }
@@ -43,8 +50,8 @@ pub struct AttachmentRecord { pub name: str }
 @derive(std.Json, Eq)
 @std.Json(rename_all: "camelCase")
 pub struct ApprovalRecord {
-    pub thread_id: str
-    pub turn_id: str
+    pub thread_id: live.ThreadId
+    pub turn_id: live.TurnId
     pub approval_id: str
     pub agent: str
     pub cwd: str
@@ -71,7 +78,8 @@ pub struct Transcript {
 @derive(std.Json, Eq)
 @std.Json(rename_all: "camelCase")
 pub struct QuestionRecord {
-    pub thread_id: str, pub turn_id: str, pub question_id: str, pub fields: Vec<FieldRecord>, pub expires_at: u64
+    pub thread_id: live.ThreadId, pub turn_id: live.TurnId, pub question_id: str
+    pub fields: Vec<FieldRecord>, pub expires_at: u64
 }
 @derive(std.Json, Eq)
 @std.Json(rename_all: "camelCase")
@@ -85,8 +93,8 @@ pub struct OptionRecord { pub label: str, pub description: str }
 @derive(std.Json, Eq)
 @std.Json(rename_all: "camelCase")
 pub struct PatchRecord {
-    pub thread_id: str
-    pub turn_id: str
+    pub thread_id: live.ThreadId
+    pub turn_id: live.TurnId
     pub owner_id: str
     pub files: Vec<FilePatch>
     /// Files that already had changes when the turn began and that it changed again.
@@ -101,20 +109,25 @@ pub struct FilePatch { pub path: str, pub status: str, pub patch: str, pub trunc
 
 @derive(std.Json, Eq)
 @std.Json(rename_all: "camelCase")
-pub struct ProjectRecord { pub project_id: str, pub name: str, pub path: Option<str>, pub trusted: bool }
+pub struct ProjectRecord { pub project_id: live.ProjectId, pub name: str, pub path: Option<str>, pub trusted: bool }
 
 @derive(std.Json, Eq)
 @std.Json(rename_all: "camelCase")
 pub struct AccountRecord {
-    pub account_id: str, pub name: str, pub agent: str, pub provider: str, pub auth: str, pub credential_status: str
+    pub account_id: live.AccountId, pub name: str, pub agent: str, pub provider: str
+    pub auth: str, pub credential_status: str
 }
 
 @derive(std.Json, Eq)
 @std.Json(rename_all: "camelCase")
-pub struct SidebarRecord { pub group_by: str, pub pinned_thread_ids: Vec<str>, pub sections: Vec<SectionRecord> }
+pub struct SidebarRecord {
+    pub group_by: str
+    pub pinned_thread_ids: Vec<live.ThreadId>
+    pub sections: Vec<SectionRecord>
+}
 @derive(std.Json, Eq)
 @std.Json(rename_all: "camelCase")
-pub struct SectionRecord { pub section_id: str, pub name: str, pub thread_ids: Vec<str> }
+pub struct SectionRecord { pub section_id: str, pub name: str, pub thread_ids: Vec<live.ThreadId> }
 
 /// A provider's program as the server was started with it.
 @derive(std.Json, Eq)
@@ -125,7 +138,8 @@ pub struct AgentRecord { pub agent: str, pub available: bool, pub requires_accou
 @derive(std.Json, Eq)
 @std.Json(rename_all: "camelCase")
 pub struct ClientRecord {
-    pub client_id: str, pub scopes: Vec<str>, pub project_id: Option<str>, pub account_id: Option<str>
+    pub client_id: str, pub scopes: Vec<str>
+    pub project_id: Option<live.ProjectId>, pub account_id: Option<live.AccountId>
 }
 
 @derive(Copy, Eq, Show)

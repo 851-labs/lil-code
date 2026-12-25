@@ -38,7 +38,7 @@ test "a command stays saved, unchanged, until a real answer" {
         let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let a = connected(folder.path())?
-        let p = a.prepare(steer(), "r1", STEER, "Steer")?
+        let p = a.prepare(steer(), live.RequestId.new("r1"), STEER, "Steer")?
         assert (try a.send(p)) is .Err(f) && f == .Unconfirmed
         assert a.outbox.unresolved() == [p.clone()]
         // The server turned the retry away before looking for the first attempt.
@@ -54,7 +54,7 @@ test "a retry goes out from its saved copy when nothing new can be saved" {
         let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let a = connected(folder.path())?
-        let p = a.prepare(steer(), "r1", STEER, "Steer")?
+        let p = a.prepare(steer(), live.RequestId.new("r1"), STEER, "Steer")?
         assert (try a.send(p)) is .Err(.Unconfirmed)
         let place = std.path.join(folder.path(), "outbox/${live.service.sha256_hex("d/managed")}")
         live.service.restrict("0500", place)?
@@ -70,9 +70,9 @@ test "what the server can’t take is refused here" {
         defer std.r#test.TempDir.close_quiet(move folder)
         let a = connected(folder.path())?
         let other = Method { grant: "read", ..steer() }
-        assert (try a.prepare(other, "r", "{}", "")) is .Err(f) && f == .Missing("turn.steer")
-        assert (try a.prepare(steer(), "r", "x".repeat(101), "")) is .Err(f) && f.recovery() == .Edit
-        let p = Prepared { issue: "3", ..a.prepare(steer(), "r", "{}", "")? }
+        assert (try a.prepare(other, live.RequestId.new("r"), "{}", "")) is .Err(f) && f == .Missing("turn.steer")
+        assert (try a.prepare(steer(), live.RequestId.new("r"), "x".repeat(101), "")) is .Err(f) && f.recovery() == .Edit
+        let p = Prepared { issue: "3", ..a.prepare(steer(), live.RequestId.new("r"), "{}", "")? }
         assert (try a.send(p)) is .Err(f) && f == .Superseded
         assert a.outbox.unresolved().is_empty()
     }
@@ -83,12 +83,12 @@ test "saved commands are private to the user and to one identity" {
         let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let o = Outbox.open(folder.path(), "d/one")?
-        let p = Prepared { method: steer(), request_id: "r1", label: "Steer", authority: .Owner, body: STEER, issue: "owner" }
+        let p = Prepared { method: steer(), request_id: live.RequestId.new("r1"), label: "Steer", authority: .Owner, body: STEER, issue: "owner" }
         o.save(p)?
         let file = std.sys.Fs.list(std.path.join(folder.path(), "outbox/${live.service.sha256_hex("d/one")}"))?[0].name.clone()
         assert std.sys.Fs.stat(std.path.join(folder.path(), "outbox/${live.service.sha256_hex("d/one")}/$file"))?.mode & 0x1ff == 0x180
         assert Outbox.open(folder.path(), "d/two")?.unresolved().is_empty()
-        o.save(Prepared { method: Method { name: "account.save", grant: "admin", mutation: true }, request_id: "r2", ..p.clone() })?
+        o.save(Prepared { method: Method { name: "account.save", grant: "admin", mutation: true }, request_id: live.RequestId.new("r2"), ..p.clone() })?
         assert o.unresolved().len() == 1
     }
 }

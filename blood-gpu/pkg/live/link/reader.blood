@@ -8,7 +8,7 @@ enum Note {
     /// The windows show other conversations or projects now.
     Opened { shown: Shown }
     /// Someone scrolled to the beginning of what is loaded.
-    Older { thread: str }
+    Older { thread: live.ThreadId }
     /// Read everything again now.
     Refresh
     /// The same, and look for the server or start it when it is gone.

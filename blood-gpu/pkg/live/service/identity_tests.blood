@@ -30,19 +30,19 @@ test "another folder at the same path isn’t the project any more" {
 
         let folder = project_folder("$real/code", real)?
         let settings = files.settings_for("d")?
-        settings.remember_project(SavedProject { id: "old", folder: folder.clone() })
-        settings.remember_project(SavedProject { id: "p", folder: folder.clone() })
+        settings.remember_project(SavedProject { id: live.ProjectId.new("old"), folder: folder.clone() })
+        settings.remember_project(SavedProject { id: live.ProjectId.new("p"), folder: folder.clone() })
         files.save(settings)?
-        assert files.settings()? is .Some(s) && s.projects.len() == 1 && s.project("p") is .Some(_)
-        files.verify_project("d", "p")?
+        assert files.settings()? is .Some(s) && s.projects.len() == 1 && s.project(live.ProjectId.new("p")) is .Some(_)
+        files.verify_project("d", live.ProjectId.new("p"))?
         assert files.known("d")?.folders[0].binding == folder.identity.text()
 
         std.sys.Fs.rename("$real/code", "$real/moved")?
         std.sys.Fs.make_dir_all("$real/code")?
-        assert problem_of(try files.verify_project("d", "p")) == .Some(.TrustRequired)
+        assert problem_of(try files.verify_project("d", live.ProjectId.new("p"))) == .Some(.TrustRequired)
         assert !files.known("d")?.folders[0].is_current
         // The server knows projects that this app didn't add. Those stay its business.
-        files.verify_project("d", "other")?
+        files.verify_project("d", live.ProjectId.new("other"))?
         assert (try files.settings_for("another")) is .Err(f) && f == problem(.Changed)
     }
 }
@@ -55,7 +55,7 @@ test "a new person is one who never set anything up" {
         assert files.is_new()
         files.save(LocalSettings { device: "d" })?
         assert files.is_new()
-        files.save(LocalSettings { device: "d", accounts: [SavedAccount { id: "a", provider: "codex", key: false }] })?
+        files.save(LocalSettings { device: "d", accounts: [SavedAccount { id: live.AccountId.new("a"), provider: "codex", key: false }] })?
         assert !files.is_new()
         // Whoever has settings that can't be read has been here before.
         write_private(files.folder, "Accounts.json", "damaged")?

@@ -22,13 +22,13 @@ pub enum SetupJob {
     Remember { device: str, place: live.service.Place }
 }
 pub enum SetupAnswer {
-    Project { id: str }
+    Project { id: live.ProjectId }
     Survey { tools: Vec<model.ToolPath>, choice: Option<model.AccountChoice>, readable: bool }
     /// An empty path means that it isn't there.
     Found { provider: model.LocalProvider, path: str }
     Keys(Vec<model.LocalKeyAccount>)
     KeyName(str)
-    Connected { account: str }
+    Connected { account: live.AccountId }
     Stopped
     Remembered
     /// `stop` is the instance in the way, if this app started it and may stop it.
@@ -123,7 +123,7 @@ fn live.sync.LinkConfig.add_project(
     s: live.sync.LinkConfig
     o: live.sync.Owner
     path: str
-) -> str needs { live.sync.Host } fails { live.service.Failure } {
+) -> live.ProjectId needs { live.sync.Host } fails { live.service.Failure } {
     let folder = live.service.project_folder(path, s.files.home)?
     let known = o.project(folder.path)?
     folder.verify(s.files.home)?
@@ -151,13 +151,13 @@ fn live.sync.LinkConfig.connect(
     s: live.sync.LinkConfig
     choice: model.AccountChoice
     door: std.sync.Semaphore
-) -> str needs { live.sync.Host } fails { live.service.Failure } {
+) -> live.AccountId needs { live.sync.Host } fails { live.service.Failure } {
     if choice.executable.is_empty() { fail live.service.setup(.MissingTool(choice.provider)) }
     if !choice.is_valid() { fail live.service.setup(.KeyAccount) }
     let o = s.owner_with(choice.provider, choice.tools, door)?
     let device = o.endpoint.device_id.clone()
     let known = s.files.settings_for(device)?.accounts.find({ a => a.provider == choice.provider.id() && !a.key })
-    let account = o.connect(choice, if known is .Some(a) { a.id } else { "" })?
+    let account = o.connect(choice, if known is .Some(a) { a.id } else { live.AccountId {} })?
     o.inspect(choice.provider, account, !choice.is_subscription())?
     let settings = s.files.settings_for(device)?
     settings.remember_account(account, choice)?

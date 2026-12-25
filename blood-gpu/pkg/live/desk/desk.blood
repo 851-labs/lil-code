@@ -6,7 +6,7 @@ namespace live.desk
 /// Something the link has to do.
 pub enum Errand {
     Open(live.link.Shown)
-    Older(str)
+    Older(live.ThreadId)
     /// Connects, or reads everything again if there is a connection.
     Connect
     Refresh
@@ -212,7 +212,7 @@ priv fn Desk.intend(mut d: Desk, i: u64, mut app: model.App, intent: model.Windo
     if d.windows[i].is_moving() || d.windows[i].is_waiting() { return Handled {} }
     match intent {
         .ChooseHarness(id) => return d.choose_harness(i, .Some(id))
-        .ChooseAccount(id) if d.needs_repair(id) => return d.repair(i, id)
+        .ChooseAccount(id) if d.needs_repair(live.AccountId.new(id)) => return d.repair(i, live.AccountId.new(id))
         .Recover(.SignIn) => return d.start_sign_in(i)
 
         .AddProject => {
@@ -220,25 +220,28 @@ priv fn Desk.intend(mut d: Desk, i: u64, mut app: model.App, intent: model.Windo
             return Handled { deliveries: [.Everyone], rest: .Some(.Send(.AddProject)) }
         }
         .Organize(edit) => return d.organize(d.windows[i].id, edit)
-        .LoadOlder(thread) => return Handled { errands: [.Older(thread.clone())] }
+        .LoadOlder(thread) => return Handled { errands: [.Older(live.ThreadId.new(thread))] }
         .Recover(.Refresh) if app.drafts.problem => return Handled { effects: app.perform(.RetrySave) }
         .Recover(.Refresh | .Reconnect) => {
             app.notice = .None
             return Handled { deliveries: [.Everyone], errands: [.Connect] }
         }
         .Select(thread) => {
-            let (project, account) = d.home(d.windows[i], thread)
+            let id = live.ThreadId.new(thread)
+            let (project, account) = d.home(d.windows[i], id)
             let same = d.windows[i].goes_to(project, account)
             if same {
                 app.drafts.select(thread)
                 return Handled { deliveries: [.Everyone], effects: app.drafts.save_soon() }
             }
-            d.windows[i].leave(app, project, account, thread)
+            d.windows[i].leave(app, project, account, id)
         }
-        .ChooseProject(project) => d.windows[i].leave(app, project, d.windows[i].account.clone(), "")
+        .ChooseProject(project) => {
+            d.windows[i].leave(app, live.ProjectId.new(project), d.windows[i].account.clone(), live.ThreadId {})
+        }
         .ChooseAccount(account) => {
             d.windows[i].trouble = .None
-            d.windows[i].leave(app, d.windows[i].project.clone(), account, "")
+            d.windows[i].leave(app, d.windows[i].project.clone(), live.AccountId.new(account), live.ThreadId {})
         }
         other => return Handled { rest: .Some(.Send(other.clone())) }
     }
@@ -246,9 +249,9 @@ priv fn Desk.intend(mut d: Desk, i: u64, mut app: model.App, intent: model.Windo
 }
 
 /// Where a conversation belongs. A new one, or one that isn't in the list yet, stays here.
-priv fn Desk.home(d: Desk, seat: Seat, thread: str) -> (str, str) {
+priv fn Desk.home(d: Desk, seat: Seat, thread: live.ThreadId) -> (live.ProjectId, live.AccountId) {
     if d.view.thread(thread) is .Some(t) {
-        (t.project_id.clone() ?? "", t.account_id.clone() ?? "")
+        (t.project_id.clone() ?? live.ProjectId {}, t.account_id.clone() ?? live.AccountId {})
     } else {
         (seat.project.clone(), seat.account.clone())
     }

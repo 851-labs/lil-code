@@ -114,9 +114,11 @@ priv fn Preview.details(
     let lines: Vec<str> = [
         p.summary.clone(), "Folder  ${quoted(item.cwd)}", "${p.target}\n"
         "${p.explanation}Agent  ${quoted(item.agent)}", "Billing  $billing", "Owner device  ${quoted(thread.owner_id)}"
-        "Project  ${quoted(thread.project_id ?? "")}", "Account  ${quoted(thread.account_id ?? "")}"
+        "Project  ${quoted((thread.project_id ?? live.ProjectId {}).text)}"
+        "Account  ${quoted((thread.account_id ?? live.AccountId {}).text)}"
         "Access  Ask before edits and commands"
-        "Thread  ${quoted(item.thread_id)}", "Turn  ${quoted(item.turn_id)}", "Approval  ${quoted(item.approval_id)}"
+        "Thread  ${quoted(item.thread_id.text)}", "Turn  ${quoted(item.turn_id.text)}"
+        "Approval  ${quoted(item.approval_id)}"
         "Scope  once", "Choices  ${std.text.join(item.choices, ", ")}"
         "Expires  ${date(item.expires_at)} (${item.expires_at} ms since Unix epoch)\n"
         "Complete action", visible(item.action)

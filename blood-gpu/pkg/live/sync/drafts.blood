@@ -6,7 +6,11 @@ namespace live.sync
 /// nor does another folder that took the project's place.
 @derive(std.Json, Eq)
 pub struct DraftScope {
-    pub device: str, pub client: str, pub project: str = "", pub account: str = "", pub binding: str = ""
+    pub device: str
+    pub client: str
+    pub project: live.ProjectId = live.ProjectId {}
+    pub account: live.AccountId = live.AccountId {}
+    pub binding: str = ""
 }
 
 @derive(std.Json)

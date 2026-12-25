@@ -33,31 +33,31 @@ pub struct Snapshot {
         group_by: "none", pinned_thread_ids: [], sections: []
     }
     /// The conversations that are open in a window.
-    pub transcripts: Map<str, live.sync.Transcript> = Map.new()
+    pub transcripts: Map<live.ThreadId, live.sync.Transcript> = Map.new()
     /// The changed files of those that have a review.
-    pub changes: Map<str, live.sync.PatchRecord> = Map.new()
+    pub changes: Map<live.ThreadId, live.sync.PatchRecord> = Map.new()
     /// What those that wait want to know.
-    pub questions: Map<str, live.sync.QuestionRecord> = Map.new()
+    pub questions: Map<live.ThreadId, live.sync.QuestionRecord> = Map.new()
     /// The branches of each project that a window shows.
-    pub branches: Map<str, Vec<str>> = Map.new()
+    pub branches: Map<live.ProjectId, Vec<str>> = Map.new()
 }
 /// What the windows show. Only this is read in full.
-@derive(Eq) pub struct Shown { pub threads: Vec<str> = [], pub projects: Vec<str> = [] }
+@derive(Eq) pub struct Shown { pub threads: Vec<live.ThreadId> = [], pub projects: Vec<live.ProjectId> = [] }
 
-pub fn Snapshot.thread(w: Snapshot, id: str) -> Option<view live.sync.ThreadRecord> {
+pub fn Snapshot.thread(w: Snapshot, id: live.ThreadId) -> Option<view live.sync.ThreadRecord> {
     if w.threads.find_index({ t => t.thread_id == id }) is .Some(i) { w.threads.get_view(i) } else { .None }
 }
-fn Snapshot.account(w: Snapshot, id: str) -> Option<view live.sync.AccountRecord> {
+fn Snapshot.account(w: Snapshot, id: live.AccountId) -> Option<view live.sync.AccountRecord> {
     if w.accounts.find_index({ a => a.account_id == id }) is .Some(i) { w.accounts.get_view(i) } else { .None }
 }
-fn Snapshot.project(w: Snapshot, id: str) -> Option<view live.sync.ProjectRecord> {
+fn Snapshot.project(w: Snapshot, id: live.ProjectId) -> Option<view live.sync.ProjectRecord> {
     if w.projects.find_index({ p => p.project_id == id }) is .Some(i) { w.projects.get_view(i) } else { .None }
 }
 /// Trusted by the server, and still the folder that was added.
 fn Snapshot.can_use(w: Snapshot, p: live.sync.ProjectRecord) -> bool {
     p.trusted && !(w.folder(p.project_id) is .Some(f) && !f.is_current)
 }
-fn Snapshot.folder(w: Snapshot, project: str) -> Option<view live.service.KnownFolder> {
+fn Snapshot.folder(w: Snapshot, project: live.ProjectId) -> Option<view live.service.KnownFolder> {
     if w.known.folders.find_index({ f => f.project == project }) is .Some(i) {
         w.known.folders.get_view(i)
     } else {
@@ -65,7 +65,7 @@ fn Snapshot.folder(w: Snapshot, project: str) -> Option<view live.service.KnownF
     }
 }
 /// Which folder a project was when it was added. Empty for one that this app didn't add.
-fn Snapshot.binding(w: Snapshot, project: str) -> str {
+fn Snapshot.binding(w: Snapshot, project: live.ProjectId) -> str {
     if w.folder(project) is .Some(f) { f.binding.clone() } else { "" }
 }
 
@@ -76,11 +76,11 @@ struct Need {
     /// Everything that is visible: the lists and each open conversation.
     everything: bool = false
     /// Conversations of these projects, besides the lists.
-    projects: Vec<str> = []
+    projects: Vec<live.ProjectId> = []
     /// Conversations that were just opened.
-    threads: Vec<str> = []
+    threads: Vec<live.ThreadId> = []
     /// Conversations whose next older page someone scrolled to.
-    older: Vec<str> = []
+    older: Vec<live.ThreadId> = []
     /// A project whose branches weren't read yet.
     branches: bool = false
 }
@@ -88,7 +88,7 @@ fn Need.is_empty(n: Need) -> bool {
     !n.everything && !n.branches && n.projects.is_empty() && n.threads.is_empty() && n.older.is_empty()
 }
 
-priv fn Need.covers(n: Need, t: str, project: Option<str>) -> bool {
+priv fn Need.covers(n: Need, t: live.ThreadId, project: Option<live.ProjectId>) -> bool {
     n.everything || n.threads.contains(t) || n.older.contains(t) || project is .Some(p) && n.projects.contains(p)
 }
 
@@ -115,7 +115,7 @@ fn Snapshot.read(
         commands: w.commands.clone(), ..lists
     }
     for id in shown.threads {
-        let project: Option<str> = if next.thread(id) is .Some(t) { t.project_id.clone() } else { .None }
+        let project: Option<live.ProjectId> = if next.thread(id) is .Some(t) { t.project_id.clone() } else { .None }
         if w.transcripts.contains(id) && !need.covers(id, project) {
             next.keep(w, id)
             continue
@@ -135,7 +135,7 @@ fn Snapshot.read(
     next
 }
 /// Takes over what the snapshot before knows about an open conversation.
-priv fn Snapshot.keep(mut w: Snapshot, before: Snapshot, id: str) {
+priv fn Snapshot.keep(mut w: Snapshot, before: Snapshot, id: live.ThreadId) {
     if before.transcripts.get_view(id) is .Some(page) { w.transcripts.insert(id.clone(), page.to_owned()) }
     if before.changes.get_view(id) is .Some(patch) { w.changes.insert(id.clone(), patch.to_owned()) }
     if before.questions.get_view(id) is .Some(q) { w.questions.insert(id.clone(), q.to_owned()) }
@@ -159,7 +159,7 @@ priv fn live.sync.Api.review(
 /// page can't bring back an earlier head.
 priv fn live.sync.Api.open_transcript(
     a: live.sync.Api
-    id: str
+    id: live.ThreadId
     old: Option<view live.sync.Transcript>
     older: bool
 ) -> Option<live.sync.Transcript> needs { live.sync.Host } fails { live.service.Failure } {
@@ -176,7 +176,7 @@ priv fn live.sync.Api.open_transcript(
 }
 priv fn live.sync.Api.newest_page(
     a: live.sync.Api
-    id: str
+    id: live.ThreadId
 ) -> Option<live.sync.Transcript> needs { live.sync.Host } fails { live.service.Failure } {
     match move (try a.transcript(id, .None)) {
         .Ok(page) => .Some(page)

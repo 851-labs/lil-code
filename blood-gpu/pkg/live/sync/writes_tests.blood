@@ -14,16 +14,16 @@ priv fn offering() -> Api needs { std.sys.Fs, live.service.Secrets, std.sys.Env 
 test "commands carry only what they mean" {
     provide { std.sys.Host, live.service.Secrets.Memory } {
         let a = offering()?
-        assert a.start_thread("r", ThreadStart { agent: "codex", account: "a" }, .None, "hi")?.body
+        assert a.start_thread(live.RequestId.new("r"), ThreadStart { agent: "codex", account: live.AccountId.new("a") }, .None, "hi")?.body
             == r#"{"requestId":"r","location":{"kind":"local"},"agent":"codex","accountId":"a","access":"none","prompt":"hi"}"#
-        assert a.start_thread("r", ThreadStart { project: "p", worktree: "main" }, .Ask, "hi")?.body
+        assert a.start_thread(live.RequestId.new("r"), ThreadStart { project: live.ProjectId.new("p"), worktree: "main" }, .Ask, "hi")?.body
             == r#"{"requestId":"r","projectId":"p","location":{"kind":"newWorktree","base":"main"},"access":"edit","prompt":"hi"}"#
-        let reply = a.reply("r", "t", "u", .ReadOnly, "more")?
+        let reply = a.reply(live.RequestId.new("r"), live.ThreadId.new("t"), live.TurnId.new("u"), .ReadOnly, "more")?
         assert reply.body == r#"{"requestId":"r","threadId":"t","access":"read","expectedHeadTurnId":"u","prompt":"more"}"#
         assert reply.authority == .Owner
         // The end of the list has no `before`.
-        assert a.arrange("r", .Reorder { id: "s", before: "" })?.body == r#"{"requestId":"r","sectionId":"s"}"#
-        let place = a.arrange("r", .Place { thread: "t", destination: .Section("s"), before: "b" })?
+        assert a.arrange(live.RequestId.new("r"), .Reorder { id: "s", before: "" })?.body == r#"{"requestId":"r","sectionId":"s"}"#
+        let place = a.arrange(live.RequestId.new("r"), .Place { thread: "t", destination: .Section("s"), before: "b" })?
         assert place.body == r#"{"requestId":"r","threadId":"t","placement":{"kind":"section","sectionId":"s","beforeThreadId":"b"}}"#
         assert place.authority == .Reader
     }
@@ -32,16 +32,16 @@ test "commands carry only what they mean" {
 test "only a one-time approval can be allowed" {
     provide { std.sys.Host, live.service.Secrets.Memory } {
         let a = offering()?
-        let shown = ApprovalRecord { thread_id: "t", turn_id: "u", approval_id: "a", agent: "codex", cwd: "/", action: "{}", scope: "once", choices: ["allowOnce", "deny"], expires_at: 0 }
-        assert a.decide("r", shown, true)?.body.contains(r#""decision":"allowOnce""#)
+        let shown = ApprovalRecord { thread_id: live.ThreadId.new("t"), turn_id: live.TurnId.new("u"), approval_id: "a", agent: "codex", cwd: "/", action: "{}", scope: "once", choices: ["allowOnce", "deny"], expires_at: 0 }
+        assert a.decide(live.RequestId.new("r"), shown, true)?.body.contains(r#""decision":"allowOnce""#)
         let lasting = ApprovalRecord { scope: "session", ..shown }
-        assert (try a.decide("r", lasting, true)) is .Err(_)
-        assert a.decide("r", lasting, false)?.body.contains(r#""decision":"deny""#)
+        assert (try a.decide(live.RequestId.new("r"), lasting, true)) is .Err(_)
+        assert a.decide(live.RequestId.new("r"), lasting, false)?.body.contains(r#""decision":"deny""#)
     }
 }
 
 /// Reads until the conversation's latest turn is in `state`.
-fn Api.wait(a: Api, thread: str, state: Status) -> Transcript needs { Host } fails { live.service.Failure } {
+fn Api.wait(a: Api, thread: live.ThreadId, state: Status) -> Transcript needs { Host } fails { live.service.Failure } {
     for _ in 0..2000 {
         let page = a.transcript(thread, .None)?
         if page.thread.state() == state { return page }
@@ -60,27 +60,27 @@ test "real server: turns are steered, stopped, approved and never doubled" {
             let e = p.ensure(live.service.Launch {})?
             defer { p.stop(e) ?? () }
             let a = Api.connect(p, e, 0, live.service.LocalFiles { folder: folder.path() })?
-            let start = a.start_thread(fresh_id()?, ThreadStart { agent: "fake" }, .None, "wait")?
+            let start = a.start_thread(fresh_request()?, ThreadStart { agent: "fake" }, .None, "wait")?
             let first = a.command<Receipt>(start)?
             assert a.command<Receipt>(start)? == first
 
             let thread = first.thread_id
             let _ = a.wait(thread, .Running)?
-            let _ = a.send(a.steer(fresh_id()?, first, "faster")?)?
+            let _ = a.send(a.steer(fresh_request()?, first, "faster")?)?
             let done = a.wait(thread, .Completed)?
             assert done.items.view_of().any({ i => i.text.contains("faster") })
 
             // A reply to what the person saw. The same reply after someone else's is stale.
-            let next = a.command<Receipt>(a.reply(fresh_id()?, thread, first.turn_id, .None, "wait")?)?
-            let _ = a.send(a.stop_turn(fresh_id()?, next)?)?
+            let next = a.command<Receipt>(a.reply(fresh_request()?, thread, first.turn_id, .None, "wait")?)?
+            let _ = a.send(a.stop_turn(fresh_request()?, next)?)?
             let _ = a.wait(thread, .Cancelled)?
-            let late = try a.send(a.reply(fresh_id()?, thread, first.turn_id, .None, "again")?)
+            let late = try a.send(a.reply(fresh_request()?, thread, first.turn_id, .None, "again")?)
             assert late is .Err(f) && f.is_code("stale_turn")
             assert a.outbox.unresolved().is_empty()
 
-            let _ = a.send(a.reply(fresh_id()?, thread, next.turn_id, .None, "ask")?)?
+            let _ = a.send(a.reply(fresh_request()?, thread, next.turn_id, .None, "ask")?)?
             let waiting = a.wait(thread, .Waiting)?
-            let _ = a.send(a.decide(fresh_id()?, waiting.pending[0], false)?)?
+            let _ = a.send(a.decide(fresh_request()?, waiting.pending[0], false)?)?
             assert a.wait(thread, .Completed)?.items.view_of().any({ i => i.text == "denied" })
         }
     }
@@ -97,24 +97,24 @@ test "real server: the sidebar takes each kind of edit" {
             let e = p.ensure(live.service.Launch {})?
             defer { p.stop(e) ?? () }
             let a = Api.connect(p, e, 0, live.service.LocalFiles { folder: folder.path() })?
-            let thread = a.command<Receipt>(a.start_thread(fresh_id()?, ThreadStart { agent: "fake" }, .None, "hi")?)?.thread_id
-            let work = a.command<NewSection>(a.arrange(fresh_id()?, .Create { id: "", name: "Work" })?)?.section_id
-            let home = a.command<NewSection>(a.arrange(fresh_id()?, .Create { id: "", name: "Home" })?)?.section_id
+            let thread = a.command<Receipt>(a.start_thread(fresh_request()?, ThreadStart { agent: "fake" }, .None, "hi")?)?.thread_id
+            let work = a.command<NewSection>(a.arrange(fresh_request()?, .Create { id: "", name: "Work" })?)?.section_id
+            let home = a.command<NewSection>(a.arrange(fresh_request()?, .Create { id: "", name: "Home" })?)?.section_id
             let edits: Vec<model.SidebarEdit> = [
                 .Group(.Project)
                 .Rename { id: work.clone(), name: "Later" }
                 .Reorder { id: home.clone(), before: work }
-                .Place { thread: thread.clone(), destination: .Section(home.clone()), before: "" }
-                .Title { thread: thread.clone(), title: "Greeting" }
+                .Place { thread: thread.text.clone(), destination: .Section(home.clone()), before: "" }
+                .Title { thread: thread.text.clone(), title: "Greeting" }
             ]
-            for edit in edits { let _ = a.send(a.arrange(fresh_id()?, edit)?)? }
+            for edit in edits { let _ = a.send(a.arrange(fresh_request()?, edit)?)? }
             let after = a.sidebar()?
             assert after.group_by == "project" && [s.name.clone() for s in after.sections] == ["Home", "Later"]
             assert after.sections[0].thread_ids == [thread.clone()] && a.threads()?[0].title == "Greeting"
 
             let _ = a.wait(thread, .Completed)?
-            let more: Vec<model.SidebarEdit> = [.Pin { thread: thread.clone(), pinned: true }, .Remove(home), .Archive { thread, archived: true }]
-            for edit in more { let _ = a.send(a.arrange(fresh_id()?, edit)?)? }
+            let more: Vec<model.SidebarEdit> = [.Pin { thread: thread.text.clone(), pinned: true }, .Remove(home), .Archive { thread: thread.text.clone(), archived: true }]
+            for edit in more { let _ = a.send(a.arrange(fresh_request()?, edit)?)? }
             assert a.sidebar()?.sections.len() == 1 && a.threads()?[0].archived
         }
     }

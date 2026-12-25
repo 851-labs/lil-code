@@ -5,10 +5,10 @@ namespace live.desk
 @derive(Eq)
 pub struct WindowScope {
     /// The project and account of a new conversation. Empty means none.
-    pub project: str = ""
-    pub account: str = ""
+    pub project: live.ProjectId = live.ProjectId {}
+    pub account: live.AccountId = live.AccountId {}
     /// The open conversation, which brings its own project and account.
-    pub selected: str = ""
+    pub selected: live.ThreadId = live.ThreadId {}
     /// The open draft was sent and never confirmed.
     pub unconfirmed: bool = false
 }
@@ -16,23 +16,24 @@ pub struct WindowScope {
 /// `now` is in Unix milliseconds.
 pub fn live.link.Snapshot.show(w: live.link.Snapshot, scope: WindowScope, now: u64) -> model.ConnectedState {
     let open = w.thread(scope.selected)
-    let project = if open is .Some(t) { t.project_id.clone() ?? "" } else { scope.project.clone() }
-    let account = if open is .Some(t) { t.account_id.clone() ?? "" } else { scope.account.clone() }
+    let project = if open is .Some(t) { t.project_id.clone() ?? live.ProjectId {} } else { scope.project.clone() }
+    let account = if open is .Some(t) { t.account_id.clone() ?? live.AccountId {} } else { scope.account.clone() }
     let record = w.account(account)
     let subscription = record is .Some(a) && a.billing() is .Subscription
     let agent = if open is .Some(t) { t.agent.clone() } else if record is .Some(a) { a.agent.clone() } else { "" }
     let folders = [
-        model.Project { id: p.project_id.clone(), name: p.name.clone(), path: p.path.clone() ?? "" }
+        model.Project { id: p.project_id.text.clone(), name: p.name.clone(), path: p.path.clone() ?? "" }
         for p in w.projects if w.can_use(p)
     ]
     let saved = w.known.accounts.find_index { a => a.id == account }
     let s = model.ConnectedState {
-        project: w.project_name(project), project_id: project.clone(), account_id: account.clone(), subscription
+        project: w.project_name(project), project_id: project.text.clone(), account_id: account.text.clone()
+        subscription
         provider: if record is .Some(a) { model.Provider.from_agent(a.agent) } else { model.Provider.from_agent(agent) }
         account_name: if record is .Some(a) { a.name.clone() } else { "" }
         projects: folders
         accounts: [w.connected(a) for a in w.accounts], harnesses: w.harnesses(), directory: .Some(w.directory())
-        selected: scope.selected.clone(), branches: w.branch_choices(project)
+        selected: scope.selected.text.clone(), branches: w.branch_choices(project)
         initial_model: if saved is .Some(i) { w.known.accounts[i].model.clone() } else { "" }
         can_request_approval: !project.is_empty() && w.offers(live.sync.APPROVE), authorization_id: w.client_id.clone()
     }
@@ -43,15 +44,15 @@ pub fn live.link.Snapshot.show(w: live.link.Snapshot, scope: WindowScope, now: u
     } else { s.project_available = project.is_empty() }
     for t in w.threads {
         let hidden = t.archived && t.thread_id != scope.selected
-        let here = t.owner_id == w.device_id && (t.project_id ?? "") == project
-        let ours = (t.account_id ?? "") == account && t.agent == agent
+        let here = t.owner_id == w.device_id && (t.project_id ?? live.ProjectId {}) == project
+        let ours = (t.account_id ?? live.AccountId {}) == account && t.agent == agent
         if !hidden && here && ours { s.threads.push(w.row(t, scope.selected, subscription, now)) }
     }
     w.add_elsewhere(mut s, now)
     // Never turn the draft of a missing conversation into a new prompt.
-    if !scope.selected.is_empty() && s.threads.find_index({ r => r.id == scope.selected }) is .None {
+    if !scope.selected.is_empty() && s.threads.find_index({ r => r.id == scope.selected.text }) is .None {
         s.threads.insert(
-            0, model.ConversationRow { id: scope.selected.clone(), title: "Saved conversation", model: "Default" }
+            0, model.ConversationRow { id: scope.selected.text.clone(), title: "Saved conversation", model: "Default" }
         ) ?? ()
     }
     w.permit(mut s, scope, now)
@@ -59,7 +60,7 @@ pub fn live.link.Snapshot.show(w: live.link.Snapshot, scope: WindowScope, now: u
 }
 
 /// `HEAD` is whatever the project's folder has checked out.
-priv fn live.link.Snapshot.branch_choices(w: live.link.Snapshot, project: str) -> Vec<str> {
+priv fn live.link.Snapshot.branch_choices(w: live.link.Snapshot, project: live.ProjectId) -> Vec<str> {
     if project.is_empty() { return [] }
     let out: Vec<str> = ["HEAD"]
     if w.branches.get_view(project) is .Some(names) { out.append_move(names.to_owned()) }
@@ -71,15 +72,15 @@ priv fn live.link.Snapshot.branch_choices(w: live.link.Snapshot, project: str) -
 priv fn live.link.Snapshot.add_elsewhere(w: live.link.Snapshot, mut s: model.ConnectedState, now: u64) {
     let here = s.threads.len()
     for t in w.threads {
-        if s.threads.find_index({ r => r.id == t.thread_id }) is .Some(_) { continue }
-        let account = t.account_id.clone() ?? ""
+        if s.threads.find_index({ r => r.id == t.thread_id.text }) is .Some(_) { continue }
+        let account = t.account_id.clone() ?? live.AccountId {}
         let owner = if w.account(account) is .Some(a) { w.connected(a) } else {
             model.ConnectedAccount {
-                id: account, name: "Unavailable account", provider: model.Provider.from_agent(t.agent)
+                id: account.text.clone(), name: "Unavailable account", provider: model.Provider.from_agent(t.agent)
             }
         }
         s.threads.push(model.ConversationRow {
-            id: t.thread_id.clone(), title: t.title.clone(), model: t.model.clone() ?? "Default", pinned: t.pinned
+            id: t.thread_id.text.clone(), title: t.title.clone(), model: t.model.clone() ?? "Default", pinned: t.pinned
             age: age(t.updated_at, now)
             updated_at: t.updated_at, owner: .Some(owner), needs_review: t.state() is .Waiting
             input: model.Input { worktree: t.location.checkout() is .NewWorktree }
@@ -92,7 +93,7 @@ priv fn live.link.Snapshot.add_elsewhere(w: live.link.Snapshot, mut s: model.Con
     }
 }
 
-fn live.link.Snapshot.project_name(w: live.link.Snapshot, id: str) -> str {
+fn live.link.Snapshot.project_name(w: live.link.Snapshot, id: live.ProjectId) -> str {
     if id.is_empty() { return "No project" }
     if w.project(id) is .Some(p) { p.name.clone() } else { "Unavailable Project" }
 }
@@ -114,14 +115,14 @@ fn live.link.Snapshot.harnesses(w: live.link.Snapshot) -> Vec<model.Harness> {
     out
 }
 /// Whether the account is there and can answer.
-fn live.link.Snapshot.has_connected(w: live.link.Snapshot, account: str) -> bool {
+fn live.link.Snapshot.has_connected(w: live.link.Snapshot, account: live.AccountId) -> bool {
     w.account(account) is .Some(a) && !w.connected(a).needs_connection
 }
 fn live.link.Snapshot.connected(w: live.link.Snapshot, a: live.sync.AccountRecord) -> model.ConnectedAccount {
     let subscription = a.billing() is .Subscription
     let missing = w.harnesses().any { h => h.tool.id() == a.agent && h.setup is .Install }
     model.ConnectedAccount {
-        id: a.account_id.clone(), name: a.name.clone(), provider: model.Provider.from_agent(a.agent), subscription
+        id: a.account_id.text.clone(), name: a.name.clone(), provider: model.Provider.from_agent(a.agent), subscription
         needs_connection: missing || a.credential() != (if subscription { .LocalLogin } else { .ApiKey })
     }
 }
@@ -129,15 +130,15 @@ fn live.link.Snapshot.connected(w: live.link.Snapshot, a: live.sync.AccountRecor
 priv fn live.link.Snapshot.row(
     w: live.link.Snapshot
     t: live.sync.ThreadRecord
-    selected: str
+    selected: live.ThreadId
     subscription: bool
     now: u64
 ) -> model.ConversationRow {
     let page = w.transcripts.get_view(t.thread_id)
     let row = model.ConversationRow {
-        id: t.thread_id.clone(), title: t.title.clone(), model: t.model.clone() ?? "Default", pinned: t.pinned
+        id: t.thread_id.text.clone(), title: t.title.clone(), model: t.model.clone() ?? "Default", pinned: t.pinned
         age: age(t.updated_at, now)
-        updated_at: t.updated_at, head_turn_id: t.turn_id.clone()
+        updated_at: t.updated_at, head_turn_id: t.turn_id.text.clone()
         input: model.Input { worktree: t.location.checkout() is .NewWorktree, base: t.location.base.clone() ?? "HEAD" }
     }
     match t.state() {
@@ -218,7 +219,7 @@ priv fn live.link.Snapshot.permit(w: live.link.Snapshot, mut s: model.ConnectedS
 priv fn live.link.Snapshot.permit_open(
     w: live.link.Snapshot
     mut s: model.ConnectedState
-    id: str
+    id: live.ThreadId
     now: u64
 ) -> (str, Option<model.Recovery>) {
     let .Some(t) = w.thread(id) else { return ("Conversation unavailable · Refresh", .Some(.Refresh)) }
@@ -280,7 +281,7 @@ priv fn live.sync.Transcript.messages(p: live.sync.Transcript) -> Vec<model.Mess
             .Unknown => "Unknown turn status"
             .Running | .Waiting | .Stopping | .Completed => ""
         }
-        if !outcome.is_empty() { out.push(.Notice { id: "turn/${turn.turn_id}", text: outcome }) }
+        if !outcome.is_empty() { out.push(.Notice { id: "turn/${turn.turn_id.text}", text: outcome }) }
     }
     out
 }

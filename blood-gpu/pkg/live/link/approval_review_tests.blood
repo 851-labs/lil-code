@@ -3,9 +3,9 @@ namespace live.link
 /// A turn that waits for one command, in a project the person lets it edit.
 fn waiting(action: str) -> live.sync.Transcript fails { std.json.Bad } {
     let t = live.sync.page(1, 1, .None, "")?
-    t.thread = live.sync.ThreadRecord { project_id: .Some("p"), agent: "codex", access: "edit", status: "waiting", turn_id: "u1", path: .Some("/code"), ..t.thread.clone() }
+    t.thread = live.sync.ThreadRecord { project_id: .Some(live.ProjectId.new("p")), agent: "codex", access: "edit", status: "waiting", turn_id: live.TurnId.new("u1"), path: .Some("/code"), ..t.thread.clone() }
     t.turns[0] = live.sync.TurnRecord { access: "edit", status: "waiting", ..t.turns[0].clone() }
-    t.pending = [live.sync.ApprovalRecord { thread_id: "t", turn_id: "u1", approval_id: "a", agent: "codex", cwd: "/code", action: action.clone(), scope: "once", choices: ["allowOnce", "deny"], expires_at: 2000 }]
+    t.pending = [live.sync.ApprovalRecord { thread_id: live.ThreadId.new("t"), turn_id: live.TurnId.new("u1"), approval_id: "a", agent: "codex", cwd: "/code", action: action.clone(), scope: "once", choices: ["allowOnce", "deny"], expires_at: 2000 }]
     t
 }
 fn command(text: str, extra: str) -> str {
@@ -28,7 +28,7 @@ test "anything unverified is refused" {
     assert waiting("{\"kind\":\"demo\"}")?.review(true, 1000).approval.is_none()
     assert waiting(command("make", ""))?.review(true, 2000).refusal == "This approval has expired."
     let older = waiting(command("make", ""))?
-    older.pending[0].turn_id = "u0"
+    older.pending[0].turn_id = live.TurnId.new("u0")
     assert older.review(true, 1000).approval.is_none()
     let read_only = waiting(command("make", ""))?
     read_only.thread.access = "read"
@@ -48,10 +48,10 @@ test "an answer is bound to the account, project and owner it was shown with" {
     let details = before.review(true, 1000).details
     assert before.review(true, 1000).still_shows(details, 1000)
     let moved = waiting(command("make test", ""))?
-    moved.thread.account_id = .Some("another")
+    moved.thread.account_id = .Some(live.AccountId.new("another"))
     assert moved.review(true, 1000).approval.is_some() && !moved.review(true, 1000).still_shows(details, 1000)
     let foreign = waiting(command("make test", ""))?
-    foreign.turns[0].thread_id = "elsewhere"
+    foreign.turns[0].thread_id = live.ThreadId.new("elsewhere")
     assert foreign.review(true, 1000).approval.is_none()
 }
 
@@ -76,7 +76,7 @@ priv fn allow(details: str, page: live.sync.Transcript) -> Vec<str> needs { std.
         a.methods = [live.sync.read("thread.read"), live.sync.Method { grant: "approve", ..live.sync.run_turns("approval.respond") }]
         scope {
             let server = fork { let _ = try live.sync.answer_once(listener, "\"t\"}", live.sync.http_reply("200 OK", std.json.encode(page))) }
-            let _ = a.perform(.Decide { ticket: 1, thread: "t", details: details.clone(), allow: true, subscription: true })
+            let _ = a.perform(.Decide { ticket: 1, thread: live.ThreadId.new("t"), details: details.clone(), allow: true, subscription: true })
             std.tasks.Task.join_ok(move server)
         }
         live.accounts.Stage.look().methods()
