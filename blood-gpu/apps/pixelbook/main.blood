@@ -111,6 +111,7 @@ pub fn main() -> u8 {
         s.wide = w
         let sh = ui.Window.open(w, h, "Pixelbook", theme(s.look), CHROME)
         if !sh.is_open() { return 2 }
+        kit.add_code_faces(mut sh)
         if !s.review.on && sh.window_display() is .Some(screen) {
             let room = screen.visible_rect()
             let (fw, fh) = (std.f32.min(w, std.f32.max(820.0, room.w - 64.0)), std.f32.min(h, std.f32.max(550.0, room.h - 60.0)))
