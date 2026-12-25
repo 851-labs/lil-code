@@ -494,6 +494,13 @@ pub extern service WindowHost {
     fn ask(host: u64, kind: u64, token: u64, wire: [u8]) -> u64 = "blood_ui_ask"
     /// Copies the paths a file panel chose and forgets them. An empty `out` only returns their size.
     fn answers(host: u64, token: u64, mut out: [u8]) -> u64 = "blood_ui_answers"
+    /// Copies what is on the clipboard or was dropped (`ui.engine.PARCELS_*`). An empty `out` only returns
+    /// its size, and reads the clipboard.
+    fn parcels(host: u64, from: u64, mut out: [u8]) -> u64 = "blood_ui_parcels"
+    /// Says whether the app takes the drag where `EV_DROP` said it was.
+    fn answer_drop(host: u64, takes: u64) -> u64 = "blood_ui_answer_drop"
+    /// Forgets a picture that has no file.
+    fn release_parcel(id: u64) -> u64 = "blood_ui_release_parcel"
     fn screenshot(host: u64, path: [u8]) -> u64 = "blood_ui_screenshot"
     fn read_pixels(host: u64, mut dst: [u8]) -> u64 = "blood_ui_read_pixels"
     fn display_at_pointer(host: u64, mut out: [ui.DisplayMetrics]) -> u64 = "blood_ui_display_at_pointer"

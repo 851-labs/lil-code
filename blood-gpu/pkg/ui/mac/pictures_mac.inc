@@ -75,16 +75,10 @@ static void picture_later(UiMetal *m, dispatch_block_t work) {
     });
 }
 
-/// The file at `path`, as large as the context. Nothing of it is run or followed.
-static bool picture_file(CGContextRef c, const char *path, uint32_t w, uint32_t h) {
-    CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)path, (CFIndex)strlen(path), false);
-    CGImageSourceRef file = url ? CGImageSourceCreateWithURL(url, NULL) : NULL;
-    if (url) CFRelease(url);
-    if (!file) return false;
+bool ui_picture_draw(CGContextRef c, CGImageSourceRef source, uint32_t w, uint32_t h) {
     NSDictionary *how = @{ (id)kCGImageSourceCreateThumbnailFromImageAlways: @YES, (id)kCGImageSourceCreateThumbnailWithTransform: @YES,
         (id)kCGImageSourceThumbnailMaxPixelSize: @(MAX(w, h)) };
-    CGImageRef image = CGImageSourceCreateThumbnailAtIndex(file, 0, (__bridge CFDictionaryRef)how);
-    CFRelease(file);
+    CGImageRef image = CGImageSourceCreateThumbnailAtIndex(source, 0, (__bridge CFDictionaryRef)how);
     if (!image) return false;
     CGContextTranslateCTM(c, 0, h);
     CGContextScaleCTM(c, 1, -1);
@@ -92,6 +86,17 @@ static bool picture_file(CGContextRef c, const char *path, uint32_t w, uint32_t 
     CGContextDrawImage(c, CGRectMake(0, 0, w, h), image);
     CGImageRelease(image);
     return true;
+}
+
+/// The file at `path`, as large as the context. Nothing of it is run or followed.
+static bool picture_file(CGContextRef c, const char *path, uint32_t w, uint32_t h) {
+    CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)path, (CFIndex)strlen(path), false);
+    CGImageSourceRef file = url ? CGImageSourceCreateWithURL(url, NULL) : NULL;
+    if (url) CFRelease(url);
+    if (!file) return false;
+    bool drawn = ui_picture_draw(c, file, w, h);
+    CFRelease(file);
+    return drawn;
 }
 
 static void picture_paint(UiMetal *m, UiPicture *p, NSString *name) {

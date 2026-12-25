@@ -84,8 +84,25 @@ pub fn View.drop_over<Msg>(mut v: ui.View<Msg>, id: ui.Id) -> bool {
     !id.is_none() && v.drop_owner == id
 }
 
+/// Forgets the pixels of a parcel that nothing shows any more. One that is a file stays where it is.
+pub fn Cmds.release_parcel<Msg>(mut c: ui.Cmds<Msg>, source: str) {
+    let .Some(id) = ui.engine.held_id(source) else { return }
+    let ask = ui.HostAsk { kind: .Release(id), wire: std.bytes.Bytes.new(), choices: ui.engine.Choices {} }
+    c.asks.push(move ask)
+}
+
 /// Says what the next drop event carries, as the host does. For tests.
 pub fn Scene.carry<Msg>(mut w: ui.Scene<Msg>, move items: Vec<ui.Parcel>) { w.drops.items = move items }
+
+/// The clipboard and drags of tests. The first `put` gives the program a board of its own, and from then on
+/// it never sees the person's clipboard.
+pub extern service PrivateBoard {
+    /// Puts `bytes` on the board as a `kind` such as `public.png`. Clears the board first, unless there is
+    /// `more`. Without a `kind` the board goes away.
+    fn put(kind: [u8], bytes: [u8], more: u64) -> u64 = "blood_ui_private_board"
+    /// Drags the board over a window: `ui.engine.DROP_*`. Returns whether the app takes it there.
+    fn drag(host: u64, phase: u64, x: f32, y: f32) -> u64 = "blood_ui_drag_private"
+}
 
 namespace ui.engine
 
@@ -95,6 +112,85 @@ pub const DROP_OVER: u32 = 1u32
 pub const DROP_LEAVE: u32 = 2u32
 pub const DROP_LAND: u32 = 3u32
 
+/// Where `WindowHost.parcels` reads.
+const PARCELS_CLIPBOARD: u64 = 1u64
+const PARCELS_OVER: u64 = 2u64
+const PARCELS_LANDED: u64 = 3u64
+
+/// The number of a picture that the host holds.
+fn held_id(source: str) -> Option<u64> {
+    try { .Some(std.num.parse_u64(source.strip_prefix("held:")?)?) } catch {
+        std.NotFound { .. } | std.Overflow { .. } | std.Malformed { .. } => .None
+    }
+}
+
+/// Reads the wire of `put_parcel` in `drag_mac.inc`. Stops at a damaged one.
+fn read_parcels(bytes: [u8]) -> Vec<ui.Parcel> {
+    let out: Vec<ui.Parcel> = []
+    let at: u64 = 0u64
+    while bytes.len() - at >= PARCEL_HEAD {
+        let kind: ui.ParcelKind = match std.bytes.load_u32_le(bytes, at) {
+            0u32 => .Image
+            1u32 => .Text
+            2u32 => .Folder
+            _ => .Other
+        }
+        let state: ui.ParcelState = match std.bytes.load_u32_le(bytes, at + 4u64) {
+            0u32 => .Listed
+            1u32 => .Ready
+            2u32 => .TooLarge
+            _ => .Unreadable
+        }
+        let width = std.bytes.load_u32_le(bytes, at + 8u64)
+        let height = std.bytes.load_u32_le(bytes, at + 12u64)
+        let size = std.bytes.load_u32_le(bytes, at + 16u64).to_u64()
+        at += PARCEL_HEAD
+        let .Some((source, after)) = read_parcel_text(bytes, at) else { break }
+        let .Some((name, end)) = read_parcel_text(bytes, after) else { break }
+        at = end
+        out.push(ui.Parcel { kind, state, source: move source, name: move name, bytes: size, width, height })
+    }
+    out
+}
+priv const PARCEL_HEAD: u64 = 20u64
+
+/// The text at `at`, after its length, and where the next one starts.
+priv fn read_parcel_text(bytes: [u8], at: u64) -> Option<(str, u64)> {
+    if bytes.len() - at < 4u64 { return .None }
+    let from = at + 4u64
+    let len = std.bytes.load_u32_le(bytes, at).to_u64()
+    if bytes.len() - from < len { return .None }
+    .Some((std.text.from_utf8_lossy(bytes[from..from + len]), from + len))
+}
+
+/// Asks the host for the parcels of `from`.
+fn fetch_parcels(host: u64, from: u64) -> Vec<ui.Parcel> needs { ui.WindowHost } {
+    let none: buf<u8> = std.buf.filled<u8>(1u64, 0u8)
+    let need = ui.WindowHost.parcels(host, from, mut std.buf.slice_mut<u8>(mut none, 0u64, 0u64))
+    if need == 0u64 { return [] }
+    let bytes: buf<u8> = std.buf.filled<u8>(need, 0u8)
+    let got = ui.WindowHost.parcels(host, from, mut std.buf.slice_mut<u8>(mut bytes, 0u64, need))
+    if got != need { return [] }
+    read_parcels(std.buf.slice<u8>(bytes, 0u64, need))
+}
+
+/// Fetches what the drag of an `EV_DROP` carries.
+fn fetch_drop<Msg>(mut w: ui.Scene<Msg>, host: u64, ev: HostEvent) needs { ui.WindowHost } {
+    w.drops.asked = ev.mods == DROP_OVER
+    match ev.mods {
+        DROP_OVER => w.drops.items = fetch_parcels(host, PARCELS_OVER)
+        DROP_LAND => w.drops.items = fetch_parcels(host, PARCELS_LANDED)
+        _ => ()
+    }
+}
+
+/// Tells the host whether a node takes the drag, once all of them heard about it.
+fn answer_drop<Msg>(mut w: ui.Scene<Msg>, host: u64) needs { ui.WindowHost } {
+    if !w.drops.asked { return }
+    w.drops.asked = false
+    let _ = ui.WindowHost.answer_drop(host, if w.drops.over.is_none() { 0u64 } else { 1u64 })
+}
+
 /// The drag over one window.
 struct DropDesk {
     items: Vec<ui.Parcel> = []
@@ -102,6 +198,10 @@ struct DropDesk {
     over: ui.Id = ui.Id.none()
     /// Another node took it from this one, which hears about it next.
     left: ui.Id = ui.Id.none()
+    /// The host waits to hear whether something takes it.
+    asked: bool = false
+    /// What Command-V brings to an editor when it isn't text.
+    pasted: Vec<ui.Parcel> = []
 }
 
 /// A node that the drag is offered to. Those above it passed.
@@ -112,7 +212,8 @@ fn mark_drop_last<Msg>(mut v: ui.View<Msg>) -> bool {
     if v.last_closed == ui.NO_NODE { return false }
     let ix = v.last_closed.to_u64()
     if ix < v.msg_floor || ix >= v.decl.len() || v.decl.id[ix].is_none() { return false }
-    insert_mark_sorted(mut v.decl, Mark { node: v.last_closed, takes_drop: true, flags: 0u8, value_at: 0u32, value_len: 0u32 })
+    let mark = Mark { node: v.last_closed, takes_drop: true, flags: 0u8, value_at: 0u32, value_len: 0u32 }
+    insert_mark_sorted(mut v.decl, mark)
     v.memo_edit(ix)
     true
 }
@@ -144,7 +245,13 @@ priv fn drop_target<Msg>(w: ui.Scene<Msg>, x: f32, y: f32, below: u32) -> Option
     best
 }
 
-priv fn offer_drop<Msg>(mut d: InputDriver, mut w: ui.Scene<Msg>, at: DropOffer, phase: ui.DropPhase, role: ProbeRole) -> Pump<Msg> {
+priv fn offer_drop<Msg>(
+    mut d: InputDriver,
+    mut w: ui.Scene<Msg>,
+    at: DropOffer,
+    phase: ui.DropPhase,
+    role: ProbeRole,
+) -> Pump<Msg> {
     let rect = w.rect_of(at.id) ?? ui.Rect.zero()
     let items = w.drops.items.clone()
     let event = ui.InputEvent {
@@ -194,7 +301,8 @@ fn InputDriver.begin_drop<Msg>(mut w: ui.Scene<Msg>, ev: HostEvent, time_ns: u64
             let id = w.drops.over
             w.drops.over = ui.Id.none()
             w.invalidate()
-            if id.is_none() { .None } else { .Some(offer_drop(mut d, mut w, DropOffer { id, node: 0u32, x, y }, .Land, .NotifyOnly)) }
+            let at = DropOffer { id, node: 0u32, x, y }
+            if id.is_none() { .None } else { .Some(offer_drop(mut d, mut w, at, .Land, .NotifyOnly)) }
         }
         _ => {
             drop_goes_to(mut w, ui.Id.none())

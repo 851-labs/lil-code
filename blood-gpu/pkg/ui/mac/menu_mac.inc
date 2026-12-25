@@ -192,9 +192,9 @@ static void push_button(uint64_t host, NSView *view, NSEvent *e, uint32_t kind) 
 @implementation UiMetalView (Editing)
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
     if (item.action == @selector(selectAll:)) return YES;
-    if (item.action == @selector(paste:) && ![NSPasteboard.generalPasteboard availableTypeFromArray:@[ NSPasteboardTypeString ]]) return NO;
     BORROW_SHELL(s, self.shellHandle);
     if (!s) return NO;
+    if (item.action == @selector(paste:) && !board_has_parcels(clipboard_board(s))) return NO;
     pthread_mutex_lock(&s->mu);
     bool editing = s->ime_cursor.active != 0u;
     bool selected = s->ime_cursor.sel_end != s->ime_cursor.sel_start;

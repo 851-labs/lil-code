@@ -280,6 +280,10 @@ static _Thread_local LivePollScope tl_live_poll = { 0 };
 // menu_mac.inc
 static void run_appkit_pump(uint64_t wait_ms, void (^pump)(void));
 static void run_host_errands(void);
+// The clipboard, and what is dragged over a window (drag_mac.inc).
+static NSPasteboard *clipboard_board(const MacShell *s);
+static bool board_has_parcels(NSPasteboard *board);
+static void take_drops(NSView *view);
 static void run_popup(void);
 static bool menu_is_tracking(void);
 static void share_loop_for_resize(uint64_t host);
@@ -2833,6 +2837,7 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti
         mv.wantsLayer = YES;
         mv.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
         [root addSubview:mv];
+        take_drops(mv);
 
         s->window = win;
         s->vibrancy = vev;
@@ -3759,6 +3764,7 @@ static bool sync_overlay_metal_view_in(MacShell *s, NSView *root, bool want_ov) 
         fresh.wantsLayer = YES;
         fresh.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
         [root addSubview:fresh positioned:NSWindowAbove relativeTo:root.subviews.lastObject];
+        take_drops(fresh);
         s->overlay_metal_view = fresh;
         ov = fresh;
         toggled = true;
@@ -4067,9 +4073,10 @@ uint64_t blood_ui_field_offsets(uint64_t host, const uint8_t *text, uint64_t len
 
 uint64_t blood_ui_clipboard_read(uint64_t host, uint8_t *out, uint64_t cap) {
     BORROW_SHELL(s, host);
-    if (!s || !s->window) return 0;
+    NSPasteboard *pb = s ? clipboard_board(s) : nil;
+    if (!pb) return 0;
     @autoreleasepool {
-        NSString *str = [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString];
+        NSString *str = [pb stringForType:NSPasteboardTypeString];
         NSUInteger n = [str lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
         if (!cap || !out) return n;
         if (!n || n > cap) return 0;
@@ -4080,9 +4087,9 @@ uint64_t blood_ui_clipboard_read(uint64_t host, uint8_t *out, uint64_t cap) {
 
 uint64_t blood_ui_clipboard_write(uint64_t host, const uint8_t *text, uint64_t len) {
     BORROW_SHELL(s, host);
-    if (!s || !s->window || (len > 0uLL && !text)) return 0;
+    NSPasteboard *pb = s ? clipboard_board(s) : nil;
+    if (!pb || (len > 0uLL && !text)) return 0;
     @autoreleasepool {
-        NSPasteboard *pb = NSPasteboard.generalPasteboard;
         if (len == 0uLL) {
             [pb clearContents];
             return 1;
@@ -6900,3 +6907,4 @@ uint64_t blood_ui_now_ns(void) { return any_scripted_headless() ? 0uLL : shell_n
 #include "place_mac.inc"
 #include "look_mac.inc"
 #include "menu_mac.inc"
+#include "drag_mac.inc"

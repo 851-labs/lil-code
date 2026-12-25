@@ -652,6 +652,7 @@ fn RouteDriver.abort<Msg>(mut d: RouteDriver, mut w: ui.Scene<Msg>) {
 }
 
 priv fn route_finish_dispatch<Msg>(sh: ui.Window, mut w: ui.Scene<Msg>) -> u8 needs { ui.WindowHost } {
+    answer_drop(mut w, sh.core.host_handle())
     sync_field_clipboard_out(mut w, sh.core.host_handle())
     if !w.quit { RT_ALIVE } else { 0u8 }
 }
@@ -727,6 +728,7 @@ priv fn route_start_dispatch<Msg: std.Clone>(move d: RouteDriver, sh: ui.Window,
     }
     w.host_clip = .Local
     if d.ev.kind == EV_MENU { fetch_answers(mut w, sh.core.host_handle(), d.ev) }
+    if d.ev.kind == EV_DROP { fetch_drop(mut w, sh.core.host_handle(), d.ev) }
     let decoded: Option<ui.Input> = if d.ev.kind == EV_KEY_UP || d.ev.kind == EV_MODS {
         .None
     } else {

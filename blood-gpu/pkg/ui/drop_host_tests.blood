@@ -1,0 +1,158 @@
+/// Drops and pastes through the real host, on a clipboard that only these tests have.
+namespace ui.drop_host_tests
+
+@derive(Eq, Show)
+priv enum Msg { Got(str), Pasted(str) }
+
+priv struct State { log: Vec<str> = [], takes: bool = true }
+
+/// A picture two pixels wide and one high.
+priv const PNG: [u8; 70] = [
+    137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0,
+    0, 2, 0, 0, 0, 1, 8, 2, 0, 0, 0, 123, 64, 232, 221, 0, 0, 0,
+    13, 73, 68, 65, 84, 120, 156, 99, 248, 207, 0, 4, 255, 1, 7, 0, 1, 255,
+    226, 35, 158, 89, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130
+]
+priv const PNG_TYPE: str = "public.png"
+priv const TEXT_TYPE: str = "public.utf8-plain-text"
+priv const FILE_TYPE: str = "public.file-url"
+
+priv fn told(items: [ui.Parcel]) -> str {
+    let all: Vec<str> = []
+    for i in items {
+        let kind = match i.kind { .Image => "picture", .Text => "text", .Folder => "folder", .Other => "other" }
+        let state = match i.state {
+            .Listed => "listed"
+            .Ready => "ready"
+            .TooLarge => "large"
+            .Unreadable => "lost"
+        }
+        all.push("$kind $state '${i.name}' ${i.width}x${i.height}")
+    }
+    std.text.join(all, ", ")
+}
+
+priv fn draw(s: State, mut v: ui.View<Msg>) {
+    v.col("root", ui.Box { w: .Fixed(300.0), h: .Fixed(200.0) }) { mut v => () }
+    v.on_drop { move e => match e.phase {
+        .Enter | .Move => if s.takes { .Take } else { .Pass }
+        .Leave => .Pass
+        .Land => .Send(.Got(told(e.items.view_of())))
+    } }
+    v.on_input { move e => match e.kind {
+        .PasteItems { items } => .Send(.Pasted(told(items.view_of())))
+        .Paste { text } => .Send(.Pasted(text.clone()))
+        .Down { .. } => .Take
+        _ => .Pass
+    } }
+    v.text_input(ui.Rect.zero(), 0u32, 0u32, std.bytes.of_str("").view_of(), 0u32)
+}
+
+priv fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move msg { .Got(what) | .Pasted(what) => s.log.push(move what) }
+    move cmds
+}
+
+priv fn put(kind: str, text: str, more: bool) needs { ui.PrivateBoard } {
+    let k = std.bytes.of_str(kind)
+    let b = std.bytes.of_str(text)
+    assert ui.PrivateBoard.put(k.view_of(), b.view_of(), if more { 1u64 } else { 0u64 }) == 1
+}
+priv fn put_png(more: bool) needs { ui.PrivateBoard } {
+    let k = std.bytes.of_str(PNG_TYPE)
+    assert ui.PrivateBoard.put(k.view_of(), PNG[0..PNG.len()], if more { 1u64 } else { 0u64 }) == 1
+}
+priv fn put_away() needs { ui.PrivateBoard } {
+    let none = std.bytes.Bytes.new()
+    let _ = ui.PrivateBoard.put(none.view_of(), none.view_of(), 0u64)
+}
+
+priv struct Desk { side: ui.SideWindow<Msg>, s: State = State {} }
+priv fn Desk.open() -> Desk needs { ui.WindowHost } {
+    let sh = ui.Window.open(300.0, 200.0, "Drops", .Dark, .Headless {})
+    let d = Desk { side: ui.SideWindow.over(move sh, 300.0, 200.0) }
+    d.turn()
+    d
+}
+priv fn Desk.turn(mut d: Desk) needs { ui.WindowHost } { assert d.side.turn(mut d.s, draw, on) }
+priv fn Desk.drag(mut d: Desk, phase: u32, x: f32) -> bool needs { ui.WindowHost, ui.PrivateBoard } {
+    let taken = ui.PrivateBoard.drag(d.side.sh.host_handle(), phase.to_u64(), x, 20.0) == 1
+    d.turn()
+    taken
+}
+priv fn Desk.paste(mut d: Desk) needs { ui.WindowHost } {
+    assert d.side.sh.post_event(ui.engine.EV_DOWN, 0, 160, 160)
+    assert d.side.sh.post_event(ui.engine.EV_UP, 0, 160, 160)
+    assert d.side.sh.post_event(ui.engine.EV_KEY, 1u32, 118, 9)
+    d.turn()
+}
+
+test "a picture dropped on a window arrives with its size" {
+    provide { ui.WindowHost, ui.PrivateBoard } {
+        defer put_away()
+        put_png(false)
+        let d = Desk.open()
+        defer d.side.close()
+        // AppKit asks before the app has answered, and then again.
+        assert !d.drag(ui.engine.DROP_OVER, 20.0)
+        assert d.drag(ui.engine.DROP_OVER, 20.0)
+        assert d.side.scene.drops.items[0].state is .Listed
+        assert d.drag(ui.engine.DROP_LAND, 20.0)
+        assert d.s.log == ["picture ready '' 2x1"]
+        assert !d.drag(ui.engine.DROP_LAND, 20.0)
+    }
+}
+
+test "a drag that nothing takes is refused" {
+    provide { ui.WindowHost, ui.PrivateBoard } {
+        defer put_away()
+        put_png(false)
+        let d = Desk.open()
+        defer d.side.close()
+        d.s.takes = false
+        assert !d.drag(ui.engine.DROP_OVER, 20.0)
+        assert !d.drag(ui.engine.DROP_OVER, 21.0)
+        assert !d.drag(ui.engine.DROP_LAND, 21.0)
+        assert d.s.log.is_empty()
+    }
+}
+
+test "pasting takes text before a picture, and says so when there is nothing" {
+    provide { ui.WindowHost, ui.PrivateBoard } {
+        defer put_away()
+        let d = Desk.open()
+        defer d.side.close()
+        put(TEXT_TYPE, "words", false)
+        d.paste()
+        put_png(true)
+        d.paste()
+        put_png(false)
+        d.paste()
+        put("com.adobe.pdf", "%PDF", false)
+        d.paste()
+        assert d.s.log == ["words", "words", "picture ready '' 2x1", ""]
+    }
+}
+
+test "pasting takes files before their names as text" {
+    provide { ui.WindowHost, ui.PrivateBoard } {
+        defer put_away()
+        let d = Desk.open()
+        defer d.side.close()
+        put(FILE_TYPE, "file:///usr/share/dict/README", false)
+        put(TEXT_TYPE, "README", true)
+        put(FILE_TYPE, "file:///usr/share/", true)
+        put(FILE_TYPE, "file:///nowhere/lost.png", true)
+        d.paste()
+        assert d.s.log == ["text ready 'README' 0x0, folder ready 'share' 0x0, other lost 'lost.png' 0x0"]
+    }
+}
+
+test "damaged parcels from the host are left out" {
+    assert ui.engine.read_parcels(std.bytes.of_str("short").view_of()).is_empty()
+    let long = std.bytes.Bytes.new()
+    for _ in 0..6 { long.push_u32_le(9000u32) }
+    assert ui.engine.read_parcels(long.view_of()).is_empty()
+    assert ui.engine.held_id("held:12") == .Some(12u64)
+    assert ui.engine.held_id("file:/held:12") is .None
+}

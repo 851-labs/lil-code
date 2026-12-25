@@ -8,7 +8,9 @@ priv struct State { log: Vec<str> = [], images_only: bool = true, inner: bool = 
 
 priv const PAGE: ui.Box = ui.Box { w: .Fixed(400.0), h: .Fixed(300.0) }
 priv fn zone() -> ui.Id { ui.key("page").child("zone") }
-priv fn png(name: str, bytes: u64) -> ui.Parcel { ui.Parcel { kind: .Image, source: "file:/$name", name: name.clone(), bytes, width: 4, height: 2 } }
+priv fn png(name: str, bytes: u64) -> ui.Parcel {
+    ui.Parcel { kind: .Image, source: "file:/$name", name: name.clone(), bytes, width: 4, height: 2 }
+}
 
 priv fn State.takes(s: State, items: Vec<ui.Parcel>) -> bool {
     for i in items { if s.images_only && !(i.kind is .Image) { return false } }
@@ -32,7 +34,9 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
             .Leave => .Send(.Left("zone"))
             .Land => {
                 let names: Vec<str> = []
-                for i in e.items { names.push(if i.bytes > s.limit { "${i.name} is too large" } else { i.name.clone() }) }
+                for i in e.items {
+                    names.push(if i.bytes > s.limit { "${i.name} is too large" } else { i.name.clone() })
+                }
                 .Send(.Got(move names))
             }
         } }

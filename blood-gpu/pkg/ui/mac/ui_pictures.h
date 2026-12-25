@@ -2,6 +2,7 @@
 // example in a constructor. `metal_mac.m` holds the pixels, see `pictures_mac.inc`.
 #pragma once
 #import <CoreGraphics/CoreGraphics.h>
+#import <ImageIO/ImageIO.h>
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -11,6 +12,9 @@ typedef bool (*UiPicturePainter)(CGContextRef context, const char *name, uint32_
 
 /// `paint` answers for every picture whose name starts with `prefix`.
 void ui_picture_painter(const char *prefix, UiPicturePainter paint);
+
+/// Draws the first image of `source` over the whole context, for a painter that has the bytes of one.
+bool ui_picture_draw(CGContextRef context, CGImageSourceRef source, uint32_t width, uint32_t height);
 
 /// The GPU draws the picture `name`, again whenever its four numbers change. `source` is Metal's language with
 /// functions `pictureVertex` and `pictureFragment`; it writes opaque sRGB. The vertex function covers the target with

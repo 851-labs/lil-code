@@ -803,6 +803,8 @@ pub fn sync_field_clipboard_in<Msg>(mut w: ui.Scene<Msg>, host: u64, ev: ui.engi
     match edit {
         .Paste => {
             w.clipboard_dirty = false
+            w.drops.pasted = if single is .None { ui.engine.fetch_parcels(host, ui.engine.PARCELS_CLIPBOARD) } else { [] }
+            if !w.drops.pasted.is_empty() { w.clipboard = ""; w.host_clip = .Read; return }
             match host_clipboard_read(host) {
                 .Some(sys_text) => { w.clipboard = move sys_text; w.host_clip = .Read }
                 .None => { w.clipboard = ""; w.host_clip = .Rejected }

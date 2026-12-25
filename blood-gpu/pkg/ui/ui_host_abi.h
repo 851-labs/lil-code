@@ -71,6 +71,8 @@
 // Selects a and up to b, in UTF-16 units, in the text area that has the keyboard: what an input
 // method or a screen reader asks for before it types over a range.
 #define UI_EV_SELECT      21u
+// Something from another app is over the window or was dropped on it. Matches ui.engine.EV_DROP.
+#define UI_EV_DROP        22u
 // UI_EV_COMMIT mods bit: set when active marked/preedit text preceded the commit.
 // UI_MOD_REPEAT (16u, disjoint from UI_COMMIT_COMPOSED) is set instead when an uncomposed
 // commit came from OS key auto-repeat; the two flags are never combined.

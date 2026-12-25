@@ -82,7 +82,7 @@ pub struct FilePanel {
 struct HostAsk { kind: ui.AskKind, wire: std.bytes.Bytes, choices: ui.engine.Choices, from: Option<ui.Id> = .None }
 
 @derive(Copy, Eq)
-enum AskKind { Popup(ui.MenuStyle), Bar, Alert, Files, Pick(u32) }
+enum AskKind { Popup(ui.MenuStyle), Bar, Alert, Files, Pick(u32), Release(u64) }
 
 priv fn Cmds.ask_menu<Msg>(mut c: ui.Cmds<Msg>, kind: ui.AskKind, move menu: ui.Menu<Msg>) {
     if !(kind is .Bar) && menu.is_empty() { return }
@@ -263,6 +263,7 @@ enum Errand {
     Popup { token: u32, owner: ui.Id, style: ui.MenuStyle, pointer: Option<(f32, f32)>, wire: std.bytes.Bytes }
     Ask { kind: u64, token: u32, wire: std.bytes.Bytes }
     Pick { id: u32 }
+    Release { parcel: u64 }
 }
 
 /// The menus and dialogs of one window.
@@ -391,6 +392,7 @@ fn take_asks<Msg>(mut w: ui.Scene<Msg>, mut sink: ui.Cmds<Msg>) {
                 w.menus.errands.push(.Ask { kind: ASK_FILES, token, wire: move wire })
             }
             .Pick(id) => w.menus.errands.push(.Pick { id })
+            .Release(parcel) => w.menus.errands.push(.Release { parcel })
         }
     }
     w.menus.trigger = .None
@@ -461,6 +463,7 @@ fn run_errands<Msg>(sh: ui.Window, mut w: ui.Scene<Msg>) needs { ui.WindowHost }
             }
             .Ask { kind, token, wire } => { let _ = ui.WindowHost.ask(host, kind, token.to_u64(), wire.view_of()) }
             .Pick { id } => { let _ = ui.WindowHost.pick_menu_item(host, id.to_u64()) }
+            .Release { parcel } => { let _ = ui.WindowHost.release_parcel(parcel) }
         }
     }
 }

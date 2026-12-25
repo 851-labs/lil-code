@@ -101,8 +101,12 @@ fn text_input_key<Msg>(mut w: ui.Scene<Msg>, key: ui.KeyIn, mods: ui.Mods, repea
     if chord == 0u32 || focused_text_input(w) is .None { return .Some(.Key { key, repeat }) }
     let gate = w.host_clip
     w.host_clip = .Local
+    if chord == 'v' {
+        if w.clipboard.len > 0u64 { return .Some(.Paste { text: w.clipboard.clone() }) }
+        let items = std.mem.replace(mut w.drops.pasted, [])
+        return if gate is .Local { .None } else { .Some(.PasteItems { items: move items }) }
+    }
     if gate is .Rejected { return .None }
-    if chord == 'v' { return if w.clipboard.len > 0u64 { .Some(.Paste { text: w.clipboard.clone() }) } else { .None } }
     if gate is .Wrote { return .Some(.Key { key, repeat }) }
     let .Some(text) = text_input_selection(w) else { return .None }
     w.clipboard = move text
