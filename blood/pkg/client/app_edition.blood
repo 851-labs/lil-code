@@ -1,6 +1,0 @@
-/// Which app this is. The Blood client never shares the Swift app's data or its settings.
-namespace client
-
-pub const APP_NAME: str = "Lil Code Blood"
-/// The defaults domain for display preferences and window drafts.
-pub const DEFAULTS_DOMAIN: str = "851-labs.lil-code.blood"

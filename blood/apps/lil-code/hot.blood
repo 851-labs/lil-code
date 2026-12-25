@@ -1,4 +1,0 @@
-/// The entry that a newer image of the app runs, for `./b hot app`.
-namespace app
-
-@export("lc_reload") pub fn hot_reload() { provide { std.Unsafe } { provide { mac.Live } { mac.pooled() { => client.reload(defaults(), " · Simulation") } } } }

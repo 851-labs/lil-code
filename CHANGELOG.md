@@ -3,7 +3,6 @@
 ## Unreleased
 
 - Switch providers in Accounts while Lil Code checks for tools on your Mac.
-- Build a proof of concept of the Mac app written in Blood from the `blood` folder. It isn’t part of the release.
 - Start a prototype of the Mac app that draws its content with Metal, in the `blood-gpu` folder. It isn’t part of the release.
 
 ## [0.2.0](https://github.com/851-labs/lil-code/releases/tag/v0.2.0) · 2026-12-24
