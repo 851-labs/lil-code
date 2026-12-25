@@ -1,0 +1,122 @@
+/// Every section in the window: what it is called, what its controls are called, and that they work.
+namespace miso_ui
+
+/// A control as a screen reader and a pointer find it, in the window's own points.
+priv struct Control { role: u8, name: str, at: ui.Rect }
+
+/// What assistive technology finds inside section `i`.
+priv fn Desk.controls(d: Desk, i: u64) -> Vec<Control> {
+    let nodes: Vec<ui.engine.A11yNode> = []
+    let gone: Vec<u64> = []
+    let bytes: Vec<u8> = []
+    let _ = d.scene.a11y.pack_full(mut nodes, mut gone, mut bytes)
+    let area = d.scene.rect_of(section_id(i)) ?? ui.Rect.zero()
+    let out: Vec<Control> = []
+    for n in nodes {
+        let at = ui.Rect.new(n.x, n.y, n.w, n.h)
+        let parent = n.parent
+        for _ in 0..64 {
+            let .Some(k) = nodes.find_index({ m => m.id == parent }) else { break }
+            at.x += nodes[k].x
+            at.y += nodes[k].y
+            parent = nodes[k].parent
+        }
+        let x = at.x + at.w / 2.0
+        let y = at.y + at.h / 2.0
+        if x < area.x || y < area.y || x >= area.x + area.w || y >= area.y + area.h { continue }
+        let from = n.label_at.to_u64()
+        let name = std.text.from_utf8_lossy(bytes.view_of()[from..from + n.label_len.to_u64()])
+        out.push(Control { role: n.role, name, at })
+    }
+    out
+}
+/// Whether a person can press what has this role.
+priv fn pressable(role: u8) -> bool {
+    let roles: [ui.engine.Role; 8] = [
+        .Button, .Switch, .CheckBox, .Radio, .Slider, .PopUp, .Disclosure, .TextField
+    ]
+    for r in roles { if r.raw() == role { return true } }
+    false
+}
+/// Everything the section says about itself, to tell whether a press changed something.
+priv fn Desk.told(d: Desk) -> str {
+    let nodes: Vec<ui.engine.A11yNode> = []
+    let gone: Vec<u64> = []
+    let bytes: Vec<u8> = []
+    let _ = d.scene.a11y.pack_full(mut nodes, mut gone, mut bytes)
+    let all: Vec<str> = ["${d.scene.focused()}"]
+    for n in nodes { all.push("${n.id} ${n.flags} ${n.w} ${n.h}") }
+    all.push(std.text.from_utf8_lossy(bytes.view_of()))
+    std.text.join(all, "\n")
+}
+/// Waits until what the window says stays the same, and returns it.
+priv fn Desk.settled(mut d: Desk) -> str {
+    let last = d.told()
+    for _ in 0..30 {
+        d.wait(6)
+        let now = d.told()
+        if now == last { return now }
+        last = move now
+    }
+    last
+}
+priv fn Desk.named(d: Desk, i: u64, name: str) -> ui.Rect {
+    for c in d.controls(i) { if c.name.starts_with(name) { return c.at } }
+    ui.Rect.zero()
+}
+
+/// Sections that only show something.
+priv fn only_shows(id: str) -> bool { id == "symbols" || id == "typography" || id == "colors" }
+
+test "every section has controls, and all of them have names" {
+    let d = Desk.make()
+    let nameless: Vec<str> = []
+    let empty: Vec<str> = []
+    for i in 0..catalog_size() {
+        d.say(.Go(i))
+        d.wait(40)
+        let id = Desk.id(i)
+        let count: u64 = 0
+        for c in d.controls(i) {
+            if !pressable(c.role) { continue }
+            count += 1
+            if c.name == "" { nameless.push(id.clone()) }
+        }
+        if count == 0 && !only_shows(id) { empty.push(id.clone()) }
+    }
+    assert std.text.join(nameless, " ") == ""
+    assert std.text.join(empty, " ") == ""
+}
+test "a click on a control changes something in every section" {
+    let dead: Vec<str> = []
+    for i in 0..catalog_size() {
+        let id = Desk.id(i)
+        // Names that wait for a resting pointer have a test of their own.
+        if only_shows(id) || id == "tips" { continue }
+        let d = Desk.make(i)
+        let before = d.settled()
+        let changed = false
+        // Some of the first ones are switched off, or selected already.
+        for c in d.controls(i) {
+            if changed { break }
+            if !pressable(c.role) || c.at.y + c.at.h > 800.0 { continue }
+            let x = c.at.x + c.at.w / 2.0
+            let y = c.at.y + c.at.h / 2.0
+            d.send(.Down { x, y })
+            d.send(.Up { x, y })
+            d.wait(4)
+            changed = d.told() != before
+        }
+        if !changed { dead.push(id.clone()) }
+    }
+    assert std.text.join(dead, " ") == ""
+}
+test "a resting pointer brings up the name of a control" {
+    let i = section_called("tips") ?? 0
+    let d = Desk.make(i)
+    let _ = d.settled()
+    let at = d.named(i, "New Thread")
+    d.send(.Move { x: at.x + at.w / 2.0, y: at.y + at.h / 2.0 })
+    d.wait(200)
+    assert d.s.live.tips.tips.text == "New Thread  ⌘N"
+}

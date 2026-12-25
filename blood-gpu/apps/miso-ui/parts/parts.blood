@@ -1,6 +1,9 @@
 /// What the sections lay their controls out with.
 namespace miso_ui
 
+/// The glass of the sections is numbered from here, above that of the window.
+const NATIVE: u32 = 1000
+
 /// One line of text as wide as `w`, or as it needs for 0.
 fn say<Msg>(mut v: ui.View<Msg>, key: str, text: str, w: f32, font: ui.Font, color: ui.Color) {
     let wide = if w > 0.0 { w } else { std.f32.ceil(v.measure_text(text, font)) + 1.0 }

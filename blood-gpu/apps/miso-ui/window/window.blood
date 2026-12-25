@@ -1,11 +1,9 @@
 /// The window: the sidebar and the page, under one toolbar.
 namespace miso_ui
 
-/// The numbers of the window's own glass. Sections count from `NATIVE`.
+/// The numbers of the window's own glass, below those of the sections.
 const GLASS: u32 = 400
-const NATIVE: u32 = 1000
 
-const SIDE_WIDTH: f32 = 240.0
 const SIDE_LEAST: f32 = 200.0
 const SIDE_MOST: f32 = 344.0
 
@@ -70,5 +68,27 @@ priv fn toolbar(s: State, left: f32, w: f32, p: kit.Palette, mut v: ui.View<Msg>
             mut v, "button", if p.dark { "Use Light Appearance" } else { "Use Dark Appearance" },
             .CircleLefthalfFilled, GLASS + 2, kit.Use {}, p, .Turn
         )
+    }
+}
+
+fn draw(s: State, mut v: ui.View<Msg>) {
+    let p = s.tools.palette(v.look())
+    if s.probe { probe(s, p, mut v) } else { window(s, p, mut v) }
+}
+
+/// Nothing but the glass of its section, on the tour that scripts/pane-motion.swift measures.
+priv fn probe(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    let size = ui.Size { w: v.vw, h: v.vh }
+    v.scope("probe", |move m: glass.Msg| -> Msg { .Live(.Glass(move m)) }) { mut v =>
+        glass.stage(s.live.glass, .Probe, size, p, mut v)
+    }
+}
+
+/// The window with the frame HUD over it.
+fn framed(s: State, mut v: ui.View<Msg>) {
+    v.key(.Char { ch: 'p' }, ui.Mods { cmd: true, ctrl: true }, .ToggleHud)
+    v.stack("window", ui.Box { h: .Fill }) { mut v =>
+        draw(s, mut v)
+        if s.tools.hud { kit.hud(s.tools.log, mut v) }
     }
 }

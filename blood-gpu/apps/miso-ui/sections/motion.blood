@@ -5,9 +5,8 @@ pub enum Msg { Go }
 pub struct State { there: bool = false }
 
 const TOKENS: [(str, ui.motion.Token); 8] = [
-    ("Press", kit.PRESS), ("Lift", kit.LIFT), ("Throw", kit.THROW), ("Follow", kit.FOLLOW), (
-        "Highlight", kit.HIGHLIGHT
-    ), ("Grow", kit.GROW), ("Swap", kit.SWAP), ("Turn", kit.TURN)
+    ("Press", kit.PRESS), ("Lift", kit.LIFT), ("Throw", kit.THROW), ("Follow", kit.FOLLOW)
+    ("Highlight", kit.HIGHLIGHT), ("Grow", kit.GROW), ("Swap", kit.SWAP), ("Turn", kit.TURN)
 ]
 
 pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
@@ -22,15 +21,11 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             v.stack("track", ui.Box { w: .Fixed(wide), h: .Fixed(20.0) }) { mut v =>
                 kit.place_styled(
                     mut v, "line", ui.Rect.new(0.0, 9.0, wide, 2.0), ui.Style { bg: .Some(p.fill), radius: 1.0 }
-                ) { mut _v =>
-                    
-                }
+                ) { mut _v => }
                 kit.place_styled(
                     mut v, "thumb", ui.Rect.new(x, 0.0, 24.0, 20.0),
                     ui.Style { bg: .Some(p.accent), corners: .Capsule }
-                ) { mut _v =>
-                    
-                }
+                ) { mut _v => }
             }
         }
     }

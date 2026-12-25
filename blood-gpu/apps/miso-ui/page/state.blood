@@ -1,0 +1,47 @@
+/// What the window holds and what can happen to it.
+namespace miso_ui
+
+const SIDE_WIDTH: f32 = 240.0
+
+enum Msg {
+    Start
+    /// The window or the column of the page has another width.
+    Size(f32, bool), Column(f32)
+    List(kit.navigation.Msg)
+    Filter(str), OpenFirst, EndSearch, Find
+    /// Shows the section with this number, and the one before or after.
+    Go(u64), Step(i64)
+    /// The keyboard goes to the list.
+    ToList
+    ToggleSide, Grip(kit.panes.DividerMsg)
+    /// The other look.
+    Turn
+    /// What a frame showed.
+    Saw(Sight), Measure, Measured(Vec<f32>)
+    Live(LiveMsg)
+    ToggleHud
+}
+
+struct State {
+    /// Follows the Mac unless told otherwise.
+    look: ui.Appearance = .System
+    wide: f32 = 1240.0
+    side: bool = true
+    side_width: f32 = SIDE_WIDTH
+    slide: kit.panes.Slide = kit.panes.Slide.at_rest(kit.panes.Widths { left: SIDE_WIDTH })
+    grip: kit.panes.Divider = kit.panes.Divider {}
+    list: kit.navigation.State = kit.navigation.State { name: "Sections" }
+    query: str = ""
+    page: Page = Page {}
+    live: Live = Live {}
+    /// The section to start at.
+    first: u64 = 0
+    /// The window has just opened.
+    arriving: bool = true
+    /// What the window looks like now.
+    dark: bool = false
+    look_set: ui.Appearance = .System
+    /// `--probe`: only moving glass between marks.
+    probe: bool = false
+    tools: replay.tools.Tools = replay.tools.Tools {}
+}

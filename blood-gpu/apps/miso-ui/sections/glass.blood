@@ -178,6 +178,7 @@ priv fn panel(s: State, ground: Ground, size: ui.Size, clear: f32, p: kit.Palett
     let away = kept(if held { s.away } else { sprung }, size, w, h)
     let at = ui.Rect.new((size.w - w) / 2.0 + away.x, size.h - MARGIN - h + away.y, w, h)
     kit.place(mut v, "panel", at) { mut v =>
+        v.describe_name("Glass panel")
         v.on_drag { e =>
             match e.kind {
                 .Start => .Some(.Grab(away.x, away.y))
