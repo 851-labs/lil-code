@@ -42,6 +42,7 @@ fn gallery(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     divider("side edge", "Resize sidebar", .Side, left, left, h, p, mut v)
     divider("info edge", "Resize inspector", .Info, w - right, right, h, p, mut v)
     v.stack("bar", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v => toolbar(s, p, a, mut v) }
+    s.page.draw_over(p, mut v)
     if s.palette.open {
         put(mut v, "palette", ui.Rect.new(0.0, kit.TOOLBAR_HEIGHT, w, h - kit.TOOLBAR_HEIGHT), ui.Style {}) { mut v =>
             v.scope("pal", |move m: command_palette.Msg| -> Msg { .Palette(move m) }) { mut v => s.palette.draw(s.actions, "Search Pixelbook", "No matching pages", w, h - kit.TOOLBAR_HEIGHT, p, mut v) }

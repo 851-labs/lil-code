@@ -264,6 +264,16 @@ fn Live.draw(l: Live, p: kit.Palette, area: ui.Size, mut v: ui.View<LiveMsg>) {
 }
 
 /// The state after a message. One for another story changes nothing.
+/// Only for the stories that have something over the page. Add a line for yours.
+fn Live.draw_over(l: Live, p: kit.Palette, mut v: ui.View<LiveMsg>) {
+    match l {
+        .Welcome(s) => v.scope(LIVE, |move m: pixelbook.examples.welcome.Msg| -> LiveMsg { .Welcome(move m) }) { mut v => pixelbook.examples.welcome.draw_over(s, p, mut v) }
+        .Composer(s) => v.scope(LIVE, |move m: pixelbook.examples.composer.Msg| -> LiveMsg { .Composer(move m) }) { mut v => pixelbook.examples.composer.draw_over(s, p, mut v) }
+        .Context(s) => v.scope(LIVE, |move m: pixelbook.examples.context.Msg| -> LiveMsg { .Context(move m) }) { mut v => pixelbook.examples.context.draw_over(s, p, mut v) }
+        _ => {}
+    }
+}
+
 fn Live.after(move l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>, mut host: Host) -> Live {
     match move l {
         .Away => .Away

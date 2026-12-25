@@ -54,6 +54,14 @@ fn Page.draw(g: Page, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     }
 }
 
+/// What belongs to the examples but lies over the whole window, such as their open menus.
+fn Page.draw_over(g: Page, p: kit.Palette, mut v: ui.View<Msg>) {
+    let id = g.id
+    for i in 0..g.sections.len() {
+        v.scope("over $id $i", |move m: SectionMsg| -> Msg { .Section(id, i, move m) }) { mut v => g.sections[i].draw_over(p, mut v) }
+    }
+}
+
 priv fn introduction(s: Story, p: kit.Palette, mut v: ui.View<Msg>) {
     v.stack("title", ui.Box { h: .Fixed(75.0) }) { mut v => label(mut v, "words", s.title, 2.0, 31.5, COLUMN, ui.Font.sized(27.0, ui.FACE_BOLD), p.label) }
     let words = v.style(ui.Style { color: .Some(p.secondary), font: ui.Font.sized(14.0, ui.FACE_REGULAR), pad: ui.Insets { left: 2.0, bottom: 34.0 } })

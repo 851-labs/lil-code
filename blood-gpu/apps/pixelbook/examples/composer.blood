@@ -20,4 +20,6 @@ pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { resetta
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) { pixelbook.not_built(p, area, mut v) }
 
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {}
+
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) { match move m { .Nothing => {} } }

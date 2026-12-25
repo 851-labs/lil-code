@@ -87,6 +87,11 @@ priv fn live(s: Section, p: kit.Palette, area: ui.Size, mut v: ui.View<SectionMs
     }
 }
 
+fn Section.draw_over(s: Section, p: kit.Palette, mut v: ui.View<SectionMsg>) {
+    let turn = s.turn
+    v.scope("turn $turn", |move m: LiveMsg| -> SectionMsg { .Live(turn, move m) }) { mut v => s.live.draw_over(p, mut v) }
+}
+
 priv fn heading(s: Section, title: str, own: bool, w: f32, p: kit.Palette, mut v: ui.View<SectionMsg>) {
     if title == "" && s.said == "" { return }
     let font = ui.Font.sized(17.0, ui.FACE_SEMIBOLD)
