@@ -43,7 +43,7 @@ pub fn segments<Msg>(mut v: ui.View<Msg>, key: str, label: str, labels: [str], s
     let round = if s.size is .Large || s.on_glass { h / 2.0 } else { SEGMENT_RADIUS }
     let u = s.use
     let id = v.scope_id().child(key).child("touch")
-    let f = feel(mut v, id, u)
+    let f = feel(mut v, id, u, p)
     v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { radius: round, focus_for: id }) }) { mut v =>
         let to = rects[at_ix]
         let left = v.spring("left", to.x, LEFT_EDGE)

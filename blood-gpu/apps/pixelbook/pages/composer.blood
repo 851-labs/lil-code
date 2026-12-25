@@ -53,7 +53,7 @@ pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     }
 }
 
-fn live_setup(s: State) -> kit.composer.Setup { kit.composer.Setup { primary: s.primary, open: s.open, front: s.script, ..setup() } }
+fn live_setup(s: State) -> kit.composer.Setup { kit.composer.Setup { primary: s.primary, open: s.open, ..setup() } }
 
 fn act(mut s: State, move a: ui.AreaAct, mut cmds: ui.Cmds<Msg>) {
     let _ = cmds.scope(|move m: ui.AreaMsg| -> Msg { .Live(.Edit(move m)) }) { mut c => s.live.editor.on(ui.AreaMsg { act: move a }, mut c) }

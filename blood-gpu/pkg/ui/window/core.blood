@@ -741,7 +741,6 @@ priv fn route_start_step<Msg: std.Clone>(move d: RouteDriver, mut sh: ui.Window,
 
 fn RouteDriver.begin_tick<Msg: std.Clone>(ev: HostEvent, mut w: ui.Scene<Msg>) -> (RouteDriver, Pump<Msg>) {
     if w.quit || ev.kind == EV_QUIT { return (RouteDriver {}, .Done) }
-    if w.eph.follow_front(ev.kind) { w.pending = w.pending.join(FrameKind.Paint) }
     if ev.t_ns > w.now_ns {
         if w.now_ns == 0u64 { w.rebase_clock(ev.t_ns) }
         if ev.kind != EV_TICK {

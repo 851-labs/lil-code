@@ -28,7 +28,7 @@ pub struct Spec {
 
 /// What a scroll edge mixes into the content it blurs, as AppKit's does on macOS 27. The renderer
 /// keeps the other 39% of the content (`EDGE_LEFT` in `shaders.metal.inc`).
-pub fn edge_tint(dark: bool) -> ui.Color { ui.Color.from_rgb(if dark { 0x313131 } else { 0xFFFFFF }, 0.61) }
+pub fn edge_tint(p: kit.Palette) -> ui.Color { ui.Color.from_rgb(if p.dark { 0x313131 } else { 0xFFFFFF }, 0.61) }
 
 /// The key of the scroll view inside an area, for `Cmds.scroll`.
 pub fn content(area: ui.Id) -> ui.Id { area.child("view").child("content") }
@@ -36,7 +36,7 @@ pub fn content(area: ui.Id) -> ui.Id { area.child("view").child("content") }
 /// A scroll view as big as `size` says. `body` declares what scrolls. With `.Across` or `.Both`,
 /// give the content a `.Fixed` width.
 @inline
-pub fn area<Msg>(mut v: ui.View<Msg>, key: str, dark: bool, size: ui.Box, spec: Spec, body: |mut ui.View<Msg>| -> ()) {
+pub fn area<Msg>(mut v: ui.View<Msg>, key: str, p: kit.Palette, size: ui.Box, spec: Spec, body: |mut ui.View<Msg>| -> ()) {
     let outer = v.open_stack(key, size)
     let room: f32 = if v.scrollers_take_room { ui.engine.BAR_ZONE } else { 0.0 }
     let right: f32 = if spec.axes is .Across { 0.0 } else { room }
@@ -47,27 +47,27 @@ pub fn area<Msg>(mut v: ui.View<Msg>, key: str, dark: bool, size: ui.Box, spec: 
     body(mut v)
     v.end(move inner)
     v.end(move view)
-    parts(mut v, dark, spec, right, under)
+    parts(mut v, p, spec, right, under)
     v.end(move outer)
 }
 
 /// The edges and the scrollers over the content.
-fn parts<Msg>(mut v: ui.View<Msg>, dark: bool, spec: Spec, right: f32, under: f32) {
+fn parts<Msg>(mut v: ui.View<Msg>, p: kit.Palette, spec: Spec, right: f32, under: f32) {
     if !(spec.edge is .None) {
-        let tint = if spec.edge is .Opaque { edge_tint(dark) } else { ui.Color.clear() }
-        if spec.over_top > 0.0 { edge(mut v, ui.engine.EDGE_TOP_KEY, spec.over_top, tint, dark, true) }
-        if spec.over_bottom > 0.0 { edge(mut v, ui.engine.EDGE_BOTTOM_KEY, spec.over_bottom, tint, dark, false) }
+        let tint = if spec.edge is .Opaque { edge_tint(p) } else { ui.Color.clear() }
+        if spec.over_top > 0.0 { edge(mut v, ui.engine.EDGE_TOP_KEY, spec.over_top, tint, p, true) }
+        if spec.over_bottom > 0.0 { edge(mut v, ui.engine.EDGE_BOTTOM_KEY, spec.over_bottom, tint, p, false) }
     }
     // Two scrollers leave each other the corner.
     let both: f32 = if spec.axes is .Both { ui.engine.BAR_ZONE } else { 0.0 }
-    if !(spec.axes is .Across) { scroller(mut v, dark, true, ui.Insets { left: 0.0, top: spec.over_top, right: 0.0, bottom: spec.over_bottom + std.f32.max(under, both) }) }
-    if !(spec.axes is .Down) { scroller(mut v, dark, false, ui.Insets { left: 0.0, top: 0.0, right: std.f32.max(right, both), bottom: spec.over_bottom }) }
+    if !(spec.axes is .Across) { scroller(mut v, p, true, ui.Insets { left: 0.0, top: spec.over_top, right: 0.0, bottom: spec.over_bottom + std.f32.max(under, both) }) }
+    if !(spec.axes is .Down) { scroller(mut v, p, false, ui.Insets { left: 0.0, top: 0.0, right: std.f32.max(right, both), bottom: spec.over_bottom }) }
 }
 
 /// The blur under a bar and the hairline past it. The engine shows both once content is under them.
-fn edge<Msg>(mut v: ui.View<Msg>, key: str, h: f32, tint: ui.Color, dark: bool, top: bool) {
+fn edge<Msg>(mut v: ui.View<Msg>, key: str, h: f32, tint: ui.Color, p: kit.Palette, top: bool) {
     let hidden = v.style(ui.Style { opacity: 0.0 })
-    let line = ui.Color.from_rgb(if dark { 0xFFFFFF } else { 0x000000 }, if dark { 0.07 } else { 0.1 })
+    let line = p.ink(if p.dark { 0.07 } else { 0.1 })
     let g = v.open_col(key, ui.Box { h: .Fill, justify: if top { .Start } else { .End }, style: hidden })
     if !top { v.rect("line", ui.Box { h: .Fixed(0.5), style: v.style(ui.Style { bg: .Some(line) }) }) }
     v.rect("blur", ui.Box { h: .Fixed(h), style: v.style(ui.Style { bg: .Some(tint), frost: 1.0 }) })
@@ -76,11 +76,10 @@ fn edge<Msg>(mut v: ui.View<Msg>, key: str, h: f32, tint: ui.Color, dark: bool, 
 }
 
 /// The strip along an edge with a track and a knob. The engine places both and shows them.
-fn scroller<Msg>(mut v: ui.View<Msg>, dark: bool, down: bool, clear: ui.Insets) {
-    let ink: u32 = if dark { 0xFFFFFF } else { 0x000000 }
+fn scroller<Msg>(mut v: ui.View<Msg>, p: kit.Palette, down: bool, clear: ui.Insets) {
     // NSScroller's own colors on macOS 27.
-    let track = v.style(ui.Style { radius: 5.5, opacity: 0.0, bg: .Some(ui.Color.from_rgb(ink, 0.047)) })
-    let knob = v.style(ui.Style { radius: 5.5, opacity: 0.0, bg: .Some(ui.Color.from_rgb(ink, if dark { 0.549 } else { 0.498 })) })
+    let track = v.style(ui.Style { radius: 5.5, opacity: 0.0, bg: .Some(p.ink(0.047)) })
+    let knob = v.style(ui.Style { radius: 5.5, opacity: 0.0, bg: .Some(p.ink(if p.dark { 0.549 } else { 0.498 })) })
     let z = ui.engine.BAR_ZONE
     let bar = if down { v.open_row(ui.engine.BAR_Y_KEY, ui.Box { h: .Fill, justify: .End, pad: clear }) } else { v.open_col(ui.engine.BAR_X_KEY, ui.Box { h: .Fill, justify: .End, pad: clear }) }
     let zone = v.open_stack("zone", if down { ui.Box { w: .Fixed(z), h: .Fill } } else { ui.Box { h: .Fixed(z) } })

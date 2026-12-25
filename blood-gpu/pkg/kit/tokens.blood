@@ -51,6 +51,10 @@ pub struct Palette {
     yellow: ui.Color
     green: ui.Color
     blue: ui.Color
+    /// For code: with red and blue, what Xcode colors with.
+    pink: ui.Color
+    cyan: ui.Color
+    purple: ui.Color
     /// The window has the keyboard.
     key: bool = true
     /// The window looks active, as its title bar does.
@@ -79,6 +83,8 @@ pub fn palette_of(look: ui.Look) -> Palette {
         text_selection: c.selected_text_background, text_selection_quiet: c.unemphasized_selected_text_background
         focus: c.keyboard_focus_indicator, find: c.find_highlight
         red: c.red, orange: c.orange, yellow: c.yellow, green: c.green, blue: c.blue
+        pink: ui.Color.from_rgb(if look.dark { 0xFF375F } else { 0xFF2D55 }, 1.0), cyan: ui.Color.from_rgb(if look.dark { 0x00D2E0 } else { 0x00C3D0 }, 1.0)
+        purple: ui.Color.from_rgb(if look.dark { 0xDB34F2 } else { 0xCB30E0 }, 1.0)
         key: look.key, active: look.active, contrast: look.contrast
         reduce_motion: look.reduce_motion, reduce_transparency: look.reduce_transparency, overlay_scrollers: look.overlay_scrollers
     }
@@ -86,6 +92,13 @@ pub fn palette_of(look: ui.Look) -> Palette {
 
 /// The colors of a plain Mac with the blue accent, for tests. An app uses `palette_of`.
 pub fn palette(dark: bool) -> Palette { palette_of(ui.Look.standard(dark)) }
+
+/// Black on light, white on dark, at `a`: how macOS mixes every quiet fill.
+pub fn Palette.ink(p: Palette, a: f32) -> ui.Color { ui.Color.from_rgb(if p.dark { 0xFFFFFF } else { 0x000000 }, a) }
+/// `ink` already mixed into the content, for shapes that overlap.
+pub fn Palette.tone(p: Palette, a: f32) -> ui.Color { ui.Color.over_srgb(p.content, p.ink(1.0), a) }
+fn white(a: f32) -> ui.Color { ui.Color.from_rgb(0xFFFFFF, a) }
+fn black(a: f32) -> ui.Color { ui.Color.from_rgb(0x000000, a) }
 
 /// The labels for text that sits on a system material instead of the content. There AppKit adds
 /// light to the material, or takes it away in light mode, so the quieter labels keep their distance

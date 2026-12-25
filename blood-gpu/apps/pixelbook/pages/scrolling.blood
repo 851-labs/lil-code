@@ -15,7 +15,7 @@ fn list() -> ui.Id { kit.scroll.content(page().child("boxes").child("list")) }
 pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     let spec = kit.scroll.Spec { pad: ui.Insets { left: 40.0, top: 12.0, right: 40.0, bottom: 40.0 }, gap: 16.0, over_top: TOOLBAR, edge: .Opaque }
     v.stack("scrolling", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(p.content) }) }) { mut v =>
-        kit.scroll.area(mut v, "all", p.dark, ui.Box { h: .Fill }, spec) { mut v =>
+        kit.scroll.area(mut v, "all", p, ui.Box { h: .Fill }, spec) { mut v =>
             text(mut v, "title", "Scrolling", kit.TITLE, p.label)
             v.row("buttons", ui.Box { gap: 8.0 }) { mut v =>
                 go(mut v, p, "End", page(), .End)
@@ -23,10 +23,10 @@ pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
                 go(mut v, p, "Back to the list's start", list(), .Start)
             }
             v.row("boxes", ui.Box { gap: 16.0 }) { mut v =>
-                kit.scroll.area(mut v, "list", p.dark, card(mut v, p, 260.0), kit.scroll.Spec { pad: ui.Insets.all(6.0) }) { mut v => rows(p, mut v) }
-                kit.scroll.area(mut v, "both", p.dark, card(mut v, p, 260.0), kit.scroll.Spec { axes: .Both, pad: ui.Insets.all(12.0), gap: 12.0 }) { mut v => tiles(p, mut v) }
+                kit.scroll.area(mut v, "list", p, card(mut v, p, 260.0), kit.scroll.Spec { pad: ui.Insets.all(6.0) }) { mut v => rows(p, mut v) }
+                kit.scroll.area(mut v, "both", p, card(mut v, p, 260.0), kit.scroll.Spec { axes: .Both, pad: ui.Insets.all(12.0), gap: 12.0 }) { mut v => tiles(p, mut v) }
             }
-            kit.scroll.area(mut v, "code", p.dark, ui.Box { h: .Hug, ..card(mut v, p, 0.0) }, kit.scroll.Spec { axes: .Across, pad: ui.Insets.all(12.0) }) { mut v =>
+            kit.scroll.area(mut v, "code", p, ui.Box { h: .Hug, ..card(mut v, p, 0.0) }, kit.scroll.Spec { axes: .Across, pad: ui.Insets.all(12.0) }) { mut v =>
                 v.col("lines", ui.Box { w: .Fixed(1500.0), gap: 4.0 }) { mut v =>
                     for i in 0..4u64 { text(mut v, "line $i", "let measured = rows.map { row in row.height(in: width, theme: theme, scale: scale) }.reduce(into: Heights()) { sum, height in sum.append(height) } // line $i", kit.BODY, p.secondary) }
                 }

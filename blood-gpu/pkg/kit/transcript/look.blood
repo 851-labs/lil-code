@@ -35,23 +35,13 @@ fn ink_of(mark: u32) -> Ink { INKS[(mark & 7).to_u64()] }
 fn link_of(mark: u32) -> Option<u32> { if mark >= MARK_LINK { .Some((mark >> 8) - 1) } else { .None } }
 
 fn Ink.color(i: Ink, p: kit.Palette) -> ui.Color {
-    let rgb: u32 = match i {
+    match i {
         // Reading text is the full text color, a little stronger than labels.
-        .Label => if p.dark { 0xFFFFFF } else { 0x000000 }
-        .Secondary => return tone(p, if p.dark { 0.55 } else { 0.5 })
-        .Link => if p.dark { 0x419CFF } else { 0x0068DA }
-        .Keyword => if p.dark { 0xFF375F } else { 0xFF2D55 }
-        .String => if p.dark { 0xFF4245 } else { 0xFF383C }
-        .Number => if p.dark { 0x0091FF } else { 0x0088FF }
-        .Type => if p.dark { 0x00D2E0 } else { 0x00C3D0 }
-        .Call => if p.dark { 0xDB34F2 } else { 0xCB30E0 }
+        .Label => p.ink(1.0)
+        .Secondary => p.tone(if p.dark { 0.55 } else { 0.5 })
+        .Link => p.link, .Keyword => p.pink, .String => p.red, .Number => p.blue, .Type => p.cyan, .Call => p.purple
     }
-    ui.Color.from_rgb(rgb, 1.0)
 }
-
-/// Black or white at `alpha` over the page, as AppKit mixes it.
-fn tone(p: kit.Palette, alpha: f32) -> ui.Color { ui.Color.over_srgb(p.content, ui.Color.from_rgb(if p.dark { 0xFFFFFF } else { 0x000000 }, 1.0), alpha) }
-fn selection_color(p: kit.Palette) -> ui.Color { ui.Color.from_rgb(if p.dark { 0x3F638B } else { 0xB3D7FF }, 1.0) }
 
 fn plain_font() -> ui.Font { ui.Font.sized(kit.BODY, ui.FACE_REGULAR) }
 fn code_font() -> ui.Font { ui.Font.sized(kit.BODY, ui.FACE_MONO) }

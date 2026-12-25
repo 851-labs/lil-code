@@ -1,4 +1,4 @@
-/// What the controls share: the colors macOS 27 uses, the states a control can be in, its springs.
+/// What the controls share: the colors macOS 27 uses and the states a control can be in.
 namespace kit
 
 /// The state to draw a control in. Apps leave it `.Live`; the gallery pins the others.
@@ -13,19 +13,6 @@ pub fn Size.height(s: Size) -> f32 { match s { .Small => 20.0, .Regular => 24.0,
 fn Size.pad(s: Size) -> f32 { match s { .Small => 10.0, .Regular => 12.0, .Large => 14.0 } }
 fn Size.type_size(s: Size) -> f32 { if s is .Small { CAPTION } else { BODY } }
 
-/// Down at once, back with a small bounce.
-pub const PRESS: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.12, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.38, bounce: 0.35 } }
-/// A thumb on its way to a new place.
-pub const THROW: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.32, bounce: 0.18 }, exit: ui.motion.Spring { duration: 0.32, bounce: 0.18 } }
-/// A thumb under the pointer.
-pub const FOLLOW: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.05, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.05, bounce: 0.0 } }
-/// The two edges of an indicator. The one in front hurries, so the indicator stretches as it goes.
-pub const LEFT_EDGE: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.32, bounce: 0.16 }, exit: ui.motion.Spring { duration: 0.24, bounce: 0.12 } }
-pub const RIGHT_EDGE: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.24, bounce: 0.12 }, exit: ui.motion.Spring { duration: 0.32, bounce: 0.16 } }
-
-/// Black on light, white on dark, at `a`: how macOS mixes every quiet fill.
-fn Palette.ink(p: Palette, a: f32) -> ui.Color { ui.Color.from_rgb(if p.dark { 0xFFFFFF } else { 0x000000 }, a) }
-
 // Measured from AppKit on macOS 27.
 const CONTROL: f32 = 0.078
 const CONTROL_PRESSED: f32 = 0.169
@@ -39,13 +26,7 @@ const DIM: f32 = 0.25
 /// An accent fill that is disabled.
 const FADED: f32 = 0.7
 
-fn Palette.alert(p: Palette) -> ui.Color { ui.Color.from_rgb(if p.dark { 0xFF4245 } else { 0xFF383C }, 1.0) }
-fn Palette.link_ink(p: Palette) -> ui.Color { ui.Color.from_rgb(if p.dark { 0x419CFF } else { 0x0068DA }, 1.0) }
-fn Palette.ring_ink(p: Palette) -> ui.Color { ui.Color.from_rgb(if p.dark { 0x1AA9FF } else { 0x0067F4 }, 0.5) }
 fn Palette.words(p: Palette, enabled: bool) -> ui.Color { if enabled { p.label } else { p.ink(DIM) } }
-fn white(a: f32) -> ui.Color { ui.Color.from_rgb(0xFFFFFF, a) }
-fn black(a: f32) -> ui.Color { ui.Color.from_rgb(0x000000, a) }
-
 /// A colored fill under the pointer: a tenth darker on light, a tenth lighter on dark.
 fn Palette.pushed(p: Palette, c: ui.Color, press: f32) -> ui.Color {
     let to = ui.Color.over_srgb(c, p.ink(1.0), 0.1)
@@ -55,13 +36,12 @@ fn Palette.pushed(p: Palette, c: ui.Color, press: f32) -> ui.Color {
 /// What the person is doing to one control.
 @derive(Copy) struct Feel { hover: bool, press: bool, held: bool, ring: bool, front: bool }
 
-fn feel<Msg>(mut v: ui.View<Msg>, id: ui.Id, u: Use) -> Feel {
+fn feel<Msg>(mut v: ui.View<Msg>, id: ui.Id, u: Use, p: Palette) -> Feel {
     if !(u.pose is .Live) {
         return Feel { hover: u.pose is .Hovered | .Pressed, press: u.pose is .Pressed, held: u.pose is .Pressed, ring: u.pose is .Focused, front: !(u.pose is .Behind) }
     }
-    let front = v.is_front()
-    if !u.enabled { return Feel { hover: false, press: false, held: false, ring: false, front } }
-    Feel { hover: v.is_hovered(id), press: v.is_pressed(id), held: v.is_held(id), ring: false, front }
+    if !u.enabled { return Feel { hover: false, press: false, held: false, ring: false, front: p.key } }
+    Feel { hover: v.is_hovered(id), press: v.is_pressed(id), held: v.is_held(id), ring: false, front: p.key }
 }
 
 fn flag(on: bool) -> f32 { if on { 1.0 } else { 0.0 } }
@@ -78,7 +58,7 @@ fn stroke<Msg>(mut v: ui.View<Msg>, at: ui.Rect, radius: f32, w: f32, ink: ui.Co
 
 /// The focus ring, for a pinned pose. The engine draws the live one.
 fn pinned_ring<Msg>(mut v: ui.View<Msg>, f: Feel, at: ui.Rect, radius: f32, p: Palette) {
-    if f.ring { stroke(mut v, at.inset(-3.0), std.num.min<f32>(radius, at.h / 2.0) + 3.0, 3.0, p.ring_ink()) }
+    if f.ring { stroke(mut v, at.inset(-3.0), std.num.min<f32>(radius, at.h / 2.0) + 3.0, 3.0, p.focus) }
 }
 
 /// Paints one line of text, centered on the open group's height.

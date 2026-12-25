@@ -1,5 +1,5 @@
-/// What the person is doing to the window: the pressed control, the keyboard's focus and whether
-/// the window is in front. `draw` reads these to spring a press or to dim a window behind others.
+/// What the person is doing to the window: the pressed control and the keyboard's focus. `draw`
+/// reads these to spring a press.
 namespace ui.engine
 
 @derive(Copy, Eq)
@@ -8,8 +8,6 @@ pub struct Touch {
     focus: ui.Id = ui.Id.none()
     /// Focus came from the keyboard, so a control shows it.
     ring: bool = false
-    /// The window has the keyboard.
-    front: bool = true
     /// The control Space or Return just pressed. It looks pressed for a moment.
     tap: ui.Id = ui.Id.none()
     /// How far right of its start a drag is, and the farthest it has been from there.
@@ -23,7 +21,7 @@ const TAP_NS: u64 = 110_000_000
 @budget(max_heap_allocs: 0)
 fn Ephemera.touch(e: Ephemera) -> Touch {
     let (slide, strayed): (f32, f32) = if e.drag is .Some(d) { (e.pointer_x - d.start_x, d.strayed) } else { (0.0, 0.0) }
-    Touch { press: e.press, focus: e.focus, ring: !e.focus.is_none() && !e.pointer_focus, front: e.front, tap: e.tap, slide, strayed }
+    Touch { press: e.press, focus: e.focus, ring: !e.focus.is_none() && !e.pointer_focus, tap: e.tap, slide, strayed }
 }
 
 /// Lets a key's press up again. True when there was one to let up.
@@ -54,15 +52,6 @@ fn Decl.press_marks(d: Decl, id: ui.Id) -> (bool, f32) {
         } else { break () }
     }
     (keep, from)
-}
-
-/// Follows the window to the front or behind others. True when that changed.
-@budget(max_heap_allocs: 0)
-fn Ephemera.follow_front(mut e: Ephemera, kind: u32) -> bool {
-    if kind != EV_FOCUS && kind != EV_BLUR { return false }
-    let was = e.front
-    e.front = kind == EV_FOCUS
-    was != e.front
 }
 
 namespace ui
@@ -103,5 +92,3 @@ pub fn View.shows_focus<Msg>(mut v: ui.View<Msg>, id: ui.Id) -> bool {
     t.ring && t.focus == id
 }
 
-/// Whether the window is in front. Controls lose their accent color behind other windows.
-pub fn View.is_front<Msg>(mut v: ui.View<Msg>) -> bool { reads(mut v).front }

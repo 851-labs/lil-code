@@ -7,7 +7,7 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32)
     let chosen: Option<(Pos, Pos)> = live_selection(plan, mut v, s, h)
     let g = Ground {
         p, selection: chosen, now: v.now_ns, full: v.springs.pref is .Full
-        select: if s.focused { selection_color(p) } else { ui.Color.from_rgb(if p.dark { 0x464646 } else { 0xDCDCDC }, 1.0) }
+        select: p.selected_text(s.focused)
     }
     let first = plan.rows.len()
     v.stack("transcript", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
@@ -134,11 +134,11 @@ priv fn draw_row(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, shown: Sh
     let y = shown.gap
     if row.shape is .Prompt {
         let b = shown.bubble
-        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + b.x, y, b.w, b.h), fill: tone(g.p, FILL), radius: std.f32.min(22.0, b.h / 2.0) })
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + b.x, y, b.w, b.h), fill: g.p.tone(FILL), radius: std.f32.min(22.0, b.h / 2.0) })
     }
     if !(row.shape is .Work) {
-        for m in shown.marks { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + m.x, y + m.y, m.w, m.h), fill: if m.faint { ui.Color.over_srgb(g.p.content, ui.Color.from_rgb(0x808080, 1.0), 0.12) } else { tone(g.p, SEPARATOR) } }) }
-        for panel in shown.panels { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y + panel.y, plan.f.column, panel.h), fill: tone(g.p, FILL), radius: 20.0 }) }
+        for m in shown.marks { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + m.x, y + m.y, m.w, m.h), fill: if m.faint { ui.Color.over_srgb(g.p.content, ui.Color.from_rgb(0x808080, 1.0), 0.12) } else { g.p.tone(SEPARATOR) } }) }
+        for panel in shown.panels { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y + panel.y, plan.f.column, panel.h), fill: g.p.tone(FILL), radius: 20.0 }) }
         draw_margins(mut v, g, doc, shown, x, y)
         for b in shown.bodies { if !b.clip { paint_body(mut v, g, s, row, shown.row, doc, b, x + b.x, y + b.y, low, high) } }
         for panel in shown.panels { if panel.h > 0.0 && y + panel.y < high && y + panel.y + panel.h > low { draw_panel(mut v, g, s, plan, shown, doc, panel, x, y, low, high) } }
@@ -210,7 +210,7 @@ priv fn draw_margins(mut v: ui.View<Msg>, g: Ground, doc: Doc, shown: Shown, x: 
         let above: u64 = if b.block > 0 { doc.blocks[b.block - 1].quote } else { 0 }
         for q in 0..block.quote {
             let up = if q < above { block.before } else { 0.0 }
-            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + q.to_f32() * 14.0, y + b.y - up, 2.0, b.height() + up), fill: tone(g.p, SEPARATOR) })
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + q.to_f32() * 14.0, y + b.y - up, 2.0, b.height() + up), fill: g.p.tone(SEPARATOR) })
         }
     }
 }
@@ -229,7 +229,7 @@ priv fn unseen_button(mut v: ui.View<Msg>, label: str, w: f32, h: f32, move msg:
 
 priv fn icon_button(mut v: ui.View<Msg>, g: Ground, key: str, label: str, symbol: str, x: f32, y: f32, size: f32, points: f32, tint: ui.Color, move msg: Msg) {
     let at = open_at(mut v, key, x, y)
-    let hover = v.style(ui.Style { radius: 7.0, squircle: true, bg: .Some(ui.Color.clear()), hover_bg: .Some(tone(g.p, 0.06)), pressed_bg: .Some(tone(g.p, 0.12)) })
+    let hover = v.style(ui.Style { radius: 7.0, squircle: true, bg: .Some(ui.Color.clear()), hover_bg: .Some(g.p.tone(0.06)), pressed_bg: .Some(g.p.tone(0.12)) })
     let button = v.open_stack("button", ui.Box { w: .Fixed(size), h: .Fixed(size), style: hover, align: .Center, justify: .Center })
     name_it(mut v, label)
     let ink = v.style(ui.Style { color: .Some(tint) })
@@ -248,12 +248,12 @@ priv fn draw_panel(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, shown: 
     let group = v.open_stack("panel${panel.block}", ui.Box { w: .Fill, h: .Fill })
     put_text(mut v, title, x + 48.0, top + 29.0, 300.0, ui.Font.sized(kit.BODY, ui.FACE_MEDIUM), Ink.Label.color(g.p))
     let icon = open_at(mut v, "icon", x + 20.0, top + 15.0)
-    v.system_symbol_styled("code", "chevron.left.forwardslash.chevron.right", 18.0, 13.0, 0, .StyleInk, v.style(ui.Style { color: .Some(tone(g.p, 0.85)) }))
+    v.system_symbol_styled("code", "chevron.left.forwardslash.chevron.right", 18.0, 13.0, 0, .StyleInk, v.style(ui.Style { color: .Some(g.p.tone(0.85)) }))
     v.decorative()
     v.end(move icon)
-    icon_button(mut v, g, "wrap", "Wrap lines", "arrow.turn.down.left", x + w - 76.0, top + 10.0, 28.0, 13.0, if panel.wrapped { g.p.accent } else { tone(g.p, 0.85) }, .Wrap { code: panel.key, from: plan.anchor() })
+    icon_button(mut v, g, "wrap", "Wrap lines", "arrow.turn.down.left", x + w - 76.0, top + 10.0, 28.0, 13.0, if panel.wrapped { g.p.accent } else { g.p.tone(0.85) }, .Wrap { code: panel.key, from: plan.anchor() })
     let done = s.copied == panel.key
-    icon_button(mut v, g, "copy", "Copy code", if done { "checkmark" } else { "doc.on.doc" }, x + w - 39.0, top + 10.0, 28.0, 13.0, tone(g.p, 0.85), .CopyCode { row: shown.row, block: panel.block, button: panel.key })
+    icon_button(mut v, g, "copy", "Copy code", if done { "checkmark" } else { "doc.on.doc" }, x + w - 39.0, top + 10.0, 28.0, 13.0, g.p.tone(0.85), .CopyCode { row: shown.row, block: panel.block, button: panel.key })
     // Long lines run out under the panel's edge.
     let b = shown.bodies[panel.body]
     let at = open_at(mut v, "at", x + b.x, y + b.y)
@@ -294,7 +294,7 @@ priv fn draw_lines(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, shown: 
                 let b = shown.bodies[k]
                 let first = shown.bodies[spot.first]
                 let inset: f32 = if doc.blocks[b.block].kind is .Detail { 3.0 } else { 0.0 }
-                if inset > 0.0 { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + 8.0, top, 1.0, spot.h), fill: tone(g.p, SEPARATOR) }) }
+                if inset > 0.0 { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + 8.0, top, 1.0, spot.h), fill: g.p.tone(SEPARATOR) }) }
                 paint_body(mut v, g, s, row, shown.row, doc, b, x + b.x, top + inset + b.y - first.y, low, high)
             }
             if spot.last > spot.first && spot.h > 0.0 {
@@ -307,7 +307,7 @@ priv fn draw_lines(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, shown: 
                 v.end(move at)
                 for k in spot.first..spot.last { let b = shown.bodies[k]; if !b.clip { draw_links(mut v, shown.row, doc, k, b, x + b.x, top + b.y - shown.bodies[spot.first].y, low, high) } }
             }
-        } else if line.child { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + 8.0, top, 1.0, spot.h), fill: tone(g.p, SEPARATOR) }) }
+        } else if line.child { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + 8.0, top, 1.0, spot.h), fill: g.p.tone(SEPARATOR) }) }
         i = after_section(shown, row, i, to)
     }
     i = from
@@ -349,7 +349,7 @@ priv fn draw_head(mut v: ui.View<Msg>, g: Ground, plan: Plan, row: u64, line: Li
         // The file's name has a quiet dotted line under it.
         let start = v.measure_text("Read ", font)
         let dot = start
-        while dot < shown_w { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(text_x + dot, base + 2.0, 1.0, 1.0), fill: tone(g.p, 0.25) }); dot += 3.0 }
+        while dot < shown_w { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(text_x + dot, base + 2.0, 1.0, 1.0), fill: g.p.tone(0.25) }); dot += 3.0 }
     }
     if !line.symbol.is_empty() {
         let icon = open_at(mut v, "icon", 0.0, spot.h / 2.0 - 8.0)
@@ -414,7 +414,7 @@ priv fn draw_status(mut v: ui.View<Msg>, g: Ground, s: State, row: Row, x: f32, 
     put_text(mut v, row.source, x + 23.0, y + 18.0, 500.0, plain_font(), Ink.Secondary.color(g.p))
     let at = open_at(mut v, "spinner", x, y + 6.0)
     let now = v.now_ns
-    let ink = tone(g.p, 0.85)
+    let ink = g.p.tone(0.85)
     // Eight spokes, the brightest one going around.
     let step = (now / 100_000_000) % 8
     v.canvas("spokes", ui.Size { w: 16.0, h: 16.0 }) { mut c, _ =>
@@ -458,7 +458,7 @@ priv fn draw_thumb(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan) {
     let .Some(t) = plan.thumb(s, g.now) else { return }
     if s.grab is .None { v.keep_moving() }
     let at = open_at(mut v, "thumb", t.x, t.y)
-    v.spacer_styled("bar", .Fixed(7.0), .Fixed(t.h), v.style(ui.Style { radius: 3.5, bg: .Some(tone(g.p, 0.5).scale_alpha(t.alpha)) }))
+    v.spacer_styled("bar", .Fixed(7.0), .Fixed(t.h), v.style(ui.Style { radius: 3.5, bg: .Some(g.p.tone(0.5).scale_alpha(t.alpha)) }))
     v.decorative()
     v.end(move at)
 }
@@ -472,13 +472,13 @@ priv fn draw_jump(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan) {
     let y = plan.f.h - 44.0 - s.bottom + (1.0 - there) * 10.0
     let at = open_at(mut v, "jump", std.f32.round(plan.f.w / 2.0 - 16.0), y)
     let style = v.style(ui.Style {
-        radius: 16.0, corners: .Circle, bg: .Some(g.p.content), border_w: 1.0, border: .Some(tone(g.p, SEPARATOR))
-        hover_bg: .Some(tone(g.p, 0.06)), pressed_bg: .Some(tone(g.p, 0.12))
+        radius: 16.0, corners: .Circle, bg: .Some(g.p.content), border_w: 1.0, border: .Some(g.p.tone(SEPARATOR))
+        hover_bg: .Some(g.p.tone(0.06)), pressed_bg: .Some(g.p.tone(0.12))
         shadow_blur: 10.0, shadow_dy: 2.0, shadow_alpha: 0.12, opacity: there
     })
     let button = v.open_stack("button", ui.Box { w: .Fixed(size), h: .Fixed(size), style, align: .Center, justify: .Center })
     name_it(mut v, "Go to the latest message")
-    v.system_symbol_styled("arrow", "arrow.down", size, 15.0, 0, .StyleInk, v.style(ui.Style { color: .Some(tone(g.p, 0.85)) }))
+    v.system_symbol_styled("arrow", "arrow.down", size, 15.0, 0, .StyleInk, v.style(ui.Style { color: .Some(g.p.tone(0.85)) }))
     v.decorative()
     v.end(move button)
     v.on_click(to_end(plan.down, plan.f.h))

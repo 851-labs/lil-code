@@ -75,7 +75,7 @@ pub struct View<Msg> {
     reads_viewport: bool
     /// Set when `draw` queried hover state, so hover changes rebuild instead of painting in place.
     reads_hover: bool = false
-    /// The press, focus and front state this draw started with, and whether it read them.
+    /// The press and focus this draw started with, and whether it read them.
     touch: ui.engine.Touch = ui.engine.Touch {}
     reads_touch: bool = false
     /// Set when `draw` called `View.measure_bytes` or `View.measure_text` on non-empty text.

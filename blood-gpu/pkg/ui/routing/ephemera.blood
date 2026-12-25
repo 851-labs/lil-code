@@ -149,8 +149,6 @@ pub struct Ephemera {
     /// and reattached key cannot inherit focus while it is offscreen.
     focus_owner: Option<ui.authority.Owner> = .None
     pointer_focus: bool = false
-    /// The window has the keyboard.
-    front: bool = true
     /// The control a key pressed, and when it lets go.
     tap: ui.Id = ui.Id.none()
     tap_until: u64 = 0

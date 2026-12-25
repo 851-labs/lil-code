@@ -15,7 +15,7 @@ pub fn popup<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, value: s
     let u = o.use
     // AppKit rounds only the large one all the way.
     let round = if o.size is .Large { h / 2.0 } else { POPUP_RADIUS }
-    let f = feel(mut v, id, u)
+    let f = feel(mut v, id, u, p)
     v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { radius: round, focus_for: id }) }) { mut v =>
         let press = v.spring("press", flag(f.press), PRESS)
         let t = ui.clamp01(press)
@@ -53,7 +53,7 @@ pub fn search<Msg>(mut v: ui.View<Msg>, key: str, value: str, o: Search, p: Pale
     let w = o.w
     let u = o.use
     let id = v.scope_id().child(key).child("field")
-    let f = feel(mut v, id, u)
+    let f = feel(mut v, id, u, p)
     v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { corners: .Capsule, focus_for: id }) }) { mut v =>
         let r = ui.Rect.new(0.0, 0.0, w, h)
         stroke(mut v, r.inset(-1.0), h, 1.0, p.ink(if p.dark { 0.09 } else { 0.078 }))

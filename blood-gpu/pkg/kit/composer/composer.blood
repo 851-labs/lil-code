@@ -10,11 +10,6 @@ const LINE: f32 = 16.0
 /// Everything in the panel that is not the editor: 14 above it, the controls below.
 const AROUND: f32 = 64.0
 
-/// The panel growing and shrinking with its text.
-pub const GROW: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.34, bounce: 0.18 }, exit: ui.motion.Spring { duration: 0.32, bounce: 0.08 } }
-/// Send becoming Stop.
-const SWITCH: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.36, bounce: 0.24 }, exit: ui.motion.Spring { duration: 0.32, bounce: 0.16 } }
-
 @derive(Copy, Eq, Show) pub enum Picker { Access, Harness, Model }
 
 /// What a picker shows. `short` replaces `title` where space is tight.
@@ -39,8 +34,6 @@ pub struct Setup {
     attach: bool = true
     /// The picker whose menu is open.
     open: Option<Picker> = .None
-    /// Draw as in the front window even behind others, for the gallery's captures.
-    front: bool = false
 }
 
 pub struct State { editor: ui.TextArea = ui.TextArea {} }
@@ -146,15 +139,13 @@ fn face_w<Msg>(mut v: ui.View<Msg>, title: str, symbol: str) -> f32 {
     std.f32.ceil(FACE_PAD * 2.0 - 0.5 + v.measure_text(title, FACE) + icon + (if icon > 0.0 { FACE_GAP } else { 0.0 }))
 }
 
-fn ink(p: kit.Palette, a: f32) -> ui.Color { ui.Color.from_rgb(if p.dark { 0xFFFFFF } else { 0x000000 }, a) }
-
 /// The colors of the panel's quiet controls, measured from AppKit on glass.
 @derive(Copy) struct Tones { rest: ui.Color, full: ui.Color, off: ui.Color, plate: ui.Color, plate_off: ui.Color, down: ui.Color }
 
 fn tones(p: kit.Palette) -> Tones {
     Tones {
-        rest: ink(p, if p.dark { 0.39 } else { 0.425 }), full: ink(p, 1.0), off: ink(p, 0.25)
-        plate: ink(p, if p.dark { 0.13 } else { 0.071 }), plate_off: ink(p, if p.dark { 0.065 } else { 0.034 }), down: ink(p, if p.dark { 0.23 } else { 0.154 })
+        rest: p.ink(if p.dark { 0.39 } else { 0.425 }), full: p.ink(1.0), off: p.ink(0.25)
+        plate: p.ink(if p.dark { 0.13 } else { 0.071 }), plate_off: p.ink(if p.dark { 0.065 } else { 0.034 }), down: p.ink(if p.dark { 0.23 } else { 0.154 })
     }
 }
 
@@ -225,7 +216,7 @@ fn spinner(mut v: ui.View<Msg>, ink: ui.Color) {
 
 /// The arrow leaves upward as the square grows in its place, and comes back as it shrinks.
 fn primary(mut v: ui.View<Msg>, x: f32, y: f32, setup: Setup, on: bool, t: Tones) {
-    let stop = v.spring("stop", if setup.primary is .Stop { 1.0 } else { 0.0 }, SWITCH)
+    let stop = v.spring("stop", if setup.primary is .Stop { 1.0 } else { 0.0 }, kit.SWAP)
     let lit = ui.clamp01(v.spring("lit", if on { 1.0 } else { 0.0 }, ui.motion.SNAP))
     let fill = ui.Color.mix_srgb(t.plate_off, t.plate, lit)
     let mark = ui.Color.mix_srgb(t.off, t.full, lit)
@@ -255,16 +246,15 @@ fn primary(mut v: ui.View<Msg>, x: f32, y: f32, setup: Setup, on: bool, t: Tones
 pub fn draw(s: State, setup: Setup, p: kit.Palette, key: str, pane: u32, w: f32, mut v: ui.View<Msg>) -> f32 {
     let t = tones(p)
     let look = ui.AreaLook {
-        font: ui.Font.sized(13.0, ui.FACE_REGULAR), line_h: LINE, color: ink(p, 1.0), caret: p.accent, bar: ink(p, 0.4)
-        selection: if p.dark { ui.Color.from_rgb(0x3F638B, 1.0) } else { ui.Color.from_rgb(0xB3D7FF, 1.0) }
-        behind: if p.dark { ui.Color.from_rgb(0x464646, 1.0) } else { ui.Color.from_rgb(0xDCDCDC, 1.0) }, front: setup.front || v.is_front()
+        font: ui.Font.sized(13.0, ui.FACE_REGULAR), line_h: LINE, color: p.ink(1.0), caret: p.accent, bar: p.ink(0.4)
+        selection: p.text_selection, behind: p.text_selection_quiet, front: p.key
         label: "Message", hint: setup.prompt.clone()
     }
     let flow = s.editor.flow(look, w - 32.0, mut v)
     let to = height(flow.lines.len(), setup)
     let extra = notice_h(setup)
-    let h = v.spring("${key} height", to, GROW)
-    let room = v.spring("${key} notice", extra, GROW)
+    let h = v.spring("${key} height", to, kit.GROW)
+    let room = v.spring("${key} notice", extra, kit.GROW)
 
     let tight = w < 490.0
     let access: Pick = match setup.access { .Some(a) => a.clone(), .None => Pick { title: "No project access", symbol: "lock" } }
@@ -293,7 +283,7 @@ pub fn draw(s: State, setup: Setup, p: kit.Palette, key: str, pane: u32, w: f32,
         let g = v.open_stack("edit", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 } })
         // The hint goes at once, as text takes its place, and fades back in.
         if s.editor.shown().len == 0u64 {
-            let _ = v.paint_text(setup.prompt, ui.PaintText { at: ui.Rect.new(16.0, 14.0, w - 32.0, LINE), color: ink(p, if p.dark { 0.55 } else { 0.5 }).scale_alpha(hint), font: ui.Font.sized(13.0, ui.FACE_REGULAR) })
+            let _ = v.paint_text(setup.prompt, ui.PaintText { at: ui.Rect.new(16.0, 14.0, w - 32.0, LINE), color: p.ink(if p.dark { 0.55 } else { 0.5 }).scale_alpha(hint), font: ui.Font.sized(13.0, ui.FACE_REGULAR) })
         }
         let y = h - 26.0
         if setup.attach {

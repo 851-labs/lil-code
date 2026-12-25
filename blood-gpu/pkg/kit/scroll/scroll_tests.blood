@@ -10,11 +10,11 @@ const MS: u64 = 1_000_000
 fn draw(a: App, mut v: ui.View<Msg>) {
     v.stack("root", ui.Box { h: .Fill }) { mut v =>
         let spec = kit.scroll.Spec { axes: a.axes, over_top: a.over, edge: .Opaque }
-        kit.scroll.area(mut v, "page", true, ui.Box { w: .Fixed(400.0), h: .Fixed(300.0) }, spec) { mut v =>
+        kit.scroll.area(mut v, "page", kit.palette(true), ui.Box { w: .Fixed(400.0), h: .Fixed(300.0) }, spec) { mut v =>
             if a.nested {
                 v.spacer("before", .Fill, .Fixed(100.0))
-                kit.scroll.area(mut v, "list", true, ui.Box { h: .Fixed(100.0) }, kit.scroll.Spec {}) { mut v => v.spacer("rows", .Fill, .Fixed(400.0)) }
-                kit.scroll.area(mut v, "code", true, ui.Box { h: .Fixed(60.0) }, kit.scroll.Spec { axes: .Across }) { mut v => v.spacer("line", .Fixed(900.0), .Fixed(30.0)) }
+                kit.scroll.area(mut v, "list", kit.palette(true), ui.Box { h: .Fixed(100.0) }, kit.scroll.Spec {}) { mut v => v.spacer("rows", .Fill, .Fixed(400.0)) }
+                kit.scroll.area(mut v, "code", kit.palette(true), ui.Box { h: .Fixed(60.0) }, kit.scroll.Spec { axes: .Across }) { mut v => v.spacer("line", .Fixed(900.0), .Fixed(30.0)) }
             }
             v.spacer("tall", if a.axes is .Down { .Fill } else { .Fixed(1000.0) }, .Fixed(a.tall - 200.0))
             v.button("last", "Last", if a.grows { Msg.Grow } else { .Tap })

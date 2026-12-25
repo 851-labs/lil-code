@@ -73,7 +73,7 @@ priv fn paint_run<Msg>(mut v: ui.View<Msg>, g: Ground, s: State, row: Row, index
         let up = std.f32.ceil(kit.BODY * ASCENT)
         let shade = if settled { seen } else { seen * shade_at(row, end - 1, g.now) }
         let under = if picked is .Some((a, z)) && a <= run.start && z >= run.end { g.select } else { g.p.content }
-        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x - 2.0, std.f32.round(base) - up, run.w + 4.0, 16.0), fill: ui.Color.over_srgb(under, ui.Color.from_rgb(if g.p.dark { 0xFFFFFF } else { 0 }, 1.0), 0.09 * shade), radius: 5.0 })
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x - 2.0, std.f32.round(base) - up, run.w + 4.0, 16.0), fill: ui.Color.over_srgb(under, g.p.ink(1.0), 0.09 * shade), radius: 5.0 })
     }
     if span.mark & MARK_STRIKE != 0 { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, std.f32.round(base) - 4.0, run.w, 1.0), fill: color }) }
     if link_of(span.mark) is .Some(link) && s.hover == (Hover.Link { row: index, link }) {

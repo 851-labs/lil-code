@@ -412,10 +412,8 @@ test "a window that goes behind others is drawn again, once" {
     let b = bench(Prefs { sync: true })
     b.frame(5)
     let before = b.sh.presented
-    assert b.w.slab.v.touch.front
-    for _ in 0..2 { let _ = ui.engine.RouteDriver.begin_tick(ui.engine.HostEvent { kind: ui.engine.EV_BLUR, mods: 0u32, a: 0, b: 0, t_ns: 0 }, mut b.w) }
-    b.frame(5)
-    assert !b.w.slab.v.touch.front && b.sh.presented == before + 1
+    for _ in 0..2 { b.w.set_look(ui.Look { key: false, ..ui.Look.standard(true) }); b.frame(5) }
+    assert b.sh.presented == before + 1
 }
 
 test "reduced motion goes straight to the end" {

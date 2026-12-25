@@ -28,9 +28,6 @@ const ROW_INSET: f32 = 10.0
 const ROW_FILL: f32 = 0.1
 const ROW_HOVER: f32 = 0.05
 
-/// The pointer's fill comes at once and leaves softly.
-const TRAIL_OFF: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.02, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.25, bounce: 0.0 } }
-
 /// One line of a sidebar, `w` wide. `toggle` is for a branch's own chevron.
 pub fn sidebar_row<Msg>(mut v: ui.View<Msg>, key: str, r: Row, w: f32, p: Palette, move msg: Msg, move toggle: Option<Msg>) {
     sidebar_row_with(mut v, key, r, w, p, move msg, move toggle, 0) { mut v => }
@@ -59,12 +56,12 @@ pub fn sidebar_row_with<Msg>(mut v: ui.View<Msg>, key: str, r: Row, w: f32, p: P
 
 fn open_row<Msg>(mut v: ui.View<Msg>, key: str, r: Row, w: f32, p: Palette, within: bool, acting: bool, move msg: Msg, move toggle: Option<Msg>) -> ui.Group {
     let id = v.scope_id().child(key).child("touch")
-    let f = feel(mut v, id, r.use)
+    let f = feel(mut v, id, r.use, p)
     let h = r.height()
     let g = v.open_stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h) })
     {
-        let hover = v.spring("hover", flag((f.hover || within) && !r.heading), TRAIL_OFF)
-        let picked = v.spring("picked", flag(r.selected), TRAIL_OFF)
+        let hover = v.spring("hover", flag((f.hover || within) && !r.heading), HIGHLIGHT)
+        let picked = v.spring("picked", flag(r.selected), HIGHLIGHT)
         let mid = if r.heading { h - 12.0 } else { (h - 1.0) / 2.0 }
         let fill = p.ink(std.num.max<f32>(ROW_FILL * ui.clamp01(picked), ROW_HOVER * ui.clamp01(hover)))
         let box = ui.Rect.new(ROW_INSET, 0.0, w - ROW_INSET * 2.0, h - 1.0)

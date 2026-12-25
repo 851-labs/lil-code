@@ -35,9 +35,6 @@ pub struct State {
 
 const INSPECTOR_W: f32 = 280.0
 const GROUP: u32 = 1
-const FOLLOW: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.01, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.01, bounce: 0.0 } }
-/// Bigger than the shared tokens: a panel that changes shape is the whole show here.
-const TURN: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.5, bounce: 0.18 }, exit: ui.motion.Spring { duration: 0.5, bounce: 0.18 } }
 
 pub fn Shape.size(s: Shape) -> (f32, f32, f32) {
     match s { .Chip => (188.0, 44.0, 22.0), .Composer => (520.0, 104.0, 24.0), .Palette => (420.0, 320.0, 26.0) }
@@ -96,7 +93,7 @@ fn knob(p: kit.Palette, mut v: ui.View<Msg>, key: str, symbol: str) {
 
 /// Three buttons that run together into one capsule and pull apart again.
 fn beads(s: State, p: kit.Palette, clear: f32, mut v: ui.View<Msg>) {
-    let open = v.spring("spread", if s.spread { 1.0 } else { 0.0 }, TURN)
+    let open = v.spring("spread", if s.spread { 1.0 } else { 0.0 }, kit.TURN)
     let gap = open * 34.0 - 2.0
     let symbols = ["sidebar.left", "square.and.pencil", "ellipsis"]
     v.row("beads", ui.Box { justify: .Center, pad: ui.Insets { top: 76.0 } }) { mut v =>
@@ -169,11 +166,11 @@ fn place(mut v: ui.View<Msg>, w: f32, h: f32, held: f32, dx: f32, dy: f32, draw:
 
 fn panel(s: State, p: kit.Palette, clear: f32, mut v: ui.View<Msg>) {
     let (to_w, to_h, to_r) = s.shape.size()
-    let w = v.spring("w", to_w, TURN)
-    let h = v.spring("h", to_h, TURN)
-    let r = v.spring("r", to_r, TURN)
+    let w = v.spring("w", to_w, kit.TURN)
+    let h = v.spring("h", to_h, kit.TURN)
+    let r = v.spring("r", to_r, kit.TURN)
     // Under the pointer the panel is exactly where the pointer is. The springs only keep up for the drop.
-    let follow = if s.dragging { FOLLOW } else { TURN }
+    let follow = if s.dragging { kit.FOLLOW } else { kit.TURN }
     let sx = v.spring("dx", s.dx, follow)
     let sy = v.spring("dy", s.dy, follow)
     let (dx, dy) = if s.dragging { (s.dx, s.dy) } else { (sx, sy) }

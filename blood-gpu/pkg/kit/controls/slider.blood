@@ -33,7 +33,7 @@ pub fn slider<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: f32, s: Sli
     let u = s.use
     let now = ui.clamp01(value)
     let id = v.scope_id().child(key).child("touch")
-    let f = feel(mut v, id, u)
+    let f = feel(mut v, id, u, p)
     v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(SLIDER_H) }) { mut v =>
         let pos = v.spring("pos", now, if f.held { FOLLOW } else { ui.motion.SNAP })
         let held = v.spring("held", flag(f.held), PRESS)
