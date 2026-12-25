@@ -117,8 +117,8 @@ fn thumb_plates<Msg>(mut v: ui.View<Msg>, r: ui.Rect, round: f32, on_glass: bool
     }
 }
 
-/// How wide `segments` comes out, for the panel under it.
-pub fn segments_width<Msg>(mut v: ui.View<Msg>, labels: [str], s: Segments) -> f32 {
-    let (_, w) = segment_rects(mut v, labels, s)
+/// How wide `segments` comes out, for the panel under it. `symbols` is for `segments_with`.
+pub fn segments_width<Msg>(mut v: ui.View<Msg>, labels: [str], s: Segments, symbols: bool = false) -> f32 {
+    let (_, w) = segment_rects(mut v, labels, s, if symbols { TAB_SYMBOL } else { 0.0 })
     w
 }
