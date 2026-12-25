@@ -11,7 +11,7 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Show, Begin, Window(client.window.Msg) }
+pub enum Msg { Show, Begin, Tip(kit.TipMsg), Window(client.window.Msg) }
 
 pub struct State {
     variant: u64
@@ -22,6 +22,7 @@ pub struct State {
     greets: bool
     /// The new window's editor gets the keyboard as soon as it is there.
     wants: bool = false
+    tips: kit.Tips = kit.Tips {}
 }
 
 pub fn start(variant: u64) -> State {
@@ -51,6 +52,8 @@ const TALL: f32 = 540.0
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     if s.greets {
         client.welcome(mut v, "welcome", s.welcome, area, p, .Begin)
+        let start = client.welcome_start(v.scope_id(), "welcome")
+        kit.tip_for(mut v, start, s.tips, "Get Started") { move m => .Tip(move m) }
         for i in 0..3u64 { pixelbook.put(mut v, "light $i", ui.Rect.new(9.0 + 23.0 * i.to_f32(), 9.0, 14.0, 14.0), client.window.light(p)) { mut v => } }
         return
     }
@@ -60,7 +63,7 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
 }
 
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
-    if s.greets { return }
+    if s.greets { kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) }; return }
     v.scope("window", |move m: client.window.Msg| -> Msg { .Window(move m) }) { mut v => s.window.draw_over(p, mut v) }
 }
 
@@ -73,6 +76,7 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
             s.wants = true
             s.window.arrive(c.now())
         }
+        .Tip(m) => s.tips.on(move m, mut c) { move m => .Tip(move m) }
         .Window(m) => {
             let said = s.window.work.said
             let out = c.scope(|move m: client.window.Msg| -> Msg { .Window(move m) }) { mut c => s.window.on(move m, mut c) }
