@@ -46,6 +46,8 @@ namespace ui.engine
 @derive(Copy, Eq)
 priv enum RunStage {
     Done
+    /// A turn is over and `RunDriver.marks` is complete. Only `Window.run_probed` stops here.
+    Turn
     StepDraw
     RouteEvent
 }
@@ -62,7 +64,25 @@ struct RunDriver {
     measure_passes: u8 = 0u8
     poll_i: u64 = 0u64
     poll_n: u64 = 0u64
+    /// `Window.run_probed` wants to be called between a frame and the wait for the next events.
+    stops: bool = false
+    timed: bool = false
+    marks: RunMarks = RunMarks {}
 }
+
+/// When each part of a turn began, on `ui.WindowHost.now_ns`. Zeros while `RunDriver.timed` is off.
+@derive(Copy)
+struct RunMarks {
+    rest: u64 = 0u64
+    woke: u64 = 0u64
+    step: u64 = 0u64
+    drawn: u64 = 0u64
+    laid: u64 = 0u64
+    rebuilt: bool = false
+}
+
+priv fn RunDriver.now(d: RunDriver) -> u64 needs { ui.WindowHost } { if d.timed { ui.WindowHost.now_ns() } else { 0u64 } }
+fn RunDriver.at_turn(d: RunDriver) -> bool { d.stage is .Turn }
 
 priv fn run_present<Msg>(mut sh: ui.Window, mut w: ui.Scene<Msg>, kind: FrameKind) needs { ui.WindowHost } {
     let _ = sh.set_cursor(if over_text_input(w) { .Text } else { w.slab.v.cursor })
@@ -83,6 +103,7 @@ priv fn run_advance<Msg: std.Clone>(
     let do_step = need_step
     loop {
         if do_step {
+            d.marks.step = d.now()
             sync_field_clipboard_out(mut w, sh.host_handle())
             let ht = w.slab.laid.begin_host(sh)
             ui.prepare_host_measure(mut w, ht)
@@ -95,14 +116,20 @@ priv fn run_advance<Msg: std.Clone>(
                 d.measure_passes = 0u8
                 return (move d, .Draw)
             }
+            d.marks.drawn = d.now()
             let kind = step_finish_host(mut w, mut sh, ht, ctx)
             w.slab.laid.end_host()
+            d.marks.laid = d.now()
             run_present(mut sh, mut w, kind)
             do_step = false
         }
         if w.quit {
             d.stage = .Done
             return (move d, .Done)
+        }
+        if d.stops && d.poll_i >= d.poll_n && !(d.stage is .Turn) {
+            d.stage = .Turn
+            return (move d, .Draw)
         }
         if d.poll_i >= d.poll_n {
             run_errands(sh, mut w)
@@ -111,6 +138,8 @@ priv fn run_advance<Msg: std.Clone>(
                 let into: [HostEvent] = std.buf.slice_mut<HostEvent>(mut d.ev, 0u64, 32u64)
                 sh.poll_window(wait_ms, mut into, mut w, text)
             }
+            d.marks.woke = d.now()
+            d.stage = .Done
         }
         while d.poll_i < d.poll_n {
             let cur_ev = d.ev.get(d.poll_i)
@@ -145,6 +174,10 @@ fn RunDriver.begin<Msg: std.Clone>(mut sh: ui.Window, mut w: ui.Scene<Msg>, wait
 fn RunDriver.after_draw_measured<Msg: std.Clone>(move d: RunDriver, mut sh: ui.Window, mut w: ui.Scene<Msg>, wait_ms: u64) -> (RunDriver, Pump<Msg>) needs { ui.WindowHost, MeasureTextHost } {
     match d.stage {
         .Done => (move d, .Done)
+        .Turn => {
+            d.marks = RunMarks { rest: d.now() }
+            run_advance(move d, mut sh, mut w, wait_ms, false)
+        }
         .StepDraw => {
             if ui.finish_or_retry_measure_draw(mut w.draft, d.measure_passes) {
                 d.measure_passes = d.measure_passes + 1u8
@@ -153,8 +186,11 @@ fn RunDriver.after_draw_measured<Msg: std.Clone>(move d: RunDriver, mut sh: ui.W
             d.measure_passes = 0u8
             ui.swap_draw_target(mut w)
             ui.step_end_draw(mut w, d.step_ctx.kind)
+            d.marks.drawn = d.now()
+            d.marks.rebuilt = true
             let kind = step_finish_host(mut w, mut sh, d.step_text, d.step_ctx)
             w.slab.laid.end_host()
+            d.marks.laid = d.now()
             run_present(mut sh, mut w, kind)
             run_advance(move d, mut sh, mut w, wait_ms, false)
         }
@@ -180,7 +216,7 @@ fn RunDriver.after_draw<Msg: std.Clone>(move d: RunDriver, mut sh: ui.Window, mu
 /// or `on` fails inside `Window.run_with` or `ui.run`.
 fn RunDriver.abort<Msg>(mut d: RunDriver, mut w: ui.Scene<Msg>) {
     match d.stage {
-        .Done => ()
+        .Done | .Turn => ()
         .StepDraw => {
             ui.step_abort_draw(mut w, d.step_ctx.kind)
             w.slab.laid.end_host()

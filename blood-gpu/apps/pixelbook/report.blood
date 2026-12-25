@@ -1,0 +1,69 @@
+/// The bench's report.
+namespace pixelbook.report
+
+@derive(Copy) pub struct Idle {
+    ms: u64
+    /// Frames presented while nothing happened. It must be 0.
+    frames: u64
+    /// Times the loop woke up.
+    turns: u64
+    /// Whether the page came to rest by itself.
+    settled: bool
+}
+
+priv fn num(x: f64) -> str { std.text.fmt_f64_fixed(x, 3) }
+
+/// A line of the report, without its indentation.
+priv fn spread(name: str, values: Vec<f64>) -> str {
+    let sum = 0.0
+    for x in values { sum += x }
+    let mean = if values.is_empty() { 0.0 } else { sum / values.len().to_f64() }
+    "\"$name\": {\"mean\": ${num(mean)}, \"p50\": ${num(kit.percentile(values, 500))}, \"p95\": ${num(kit.percentile(values, 950))}, \"p99\": ${num(kit.percentile(values, 990))}, \"max\": ${num(kit.percentile(values, 1000))}}"
+}
+
+/// Everything in milliseconds. A gap counts as over a limit when it is over by more than 1 ms, so that
+/// frames right on time at 120 or 60 Hz don't count.
+/// macOS gives no display time for a window that others cover. Such frames are timed when they are submitted.
+pub fn json(page: str, log: kit.FrameLog, refresh_hz: u64, ran_ns: u64, cut_short: bool, idle: Idle) -> str {
+    let input: Vec<f64> = []
+    let draw: Vec<f64> = []
+    let layout: Vec<f64> = []
+    let present: Vec<f64> = []
+    let cpu: Vec<f64> = []
+    let gpu: Vec<f64> = []
+    let gaps: Vec<f64> = []
+    let draws: Vec<f64> = []
+    let (over8, over16, slow, dropped, shown): (u64, u64, u64, u64, u64) = (0, 0, 0, 0, 0)
+    for s in log.samples {
+        input.push(s.input); draw.push(s.draw); layout.push(s.layout); present.push(s.present)
+        cpu.push(s.cpu()); gpu.push(s.gpu); draws.push(s.draws.to_f64())
+        if s.gap > 0.0 { gaps.push(s.gap) }
+        if s.gap > 9.333 { over8 += 1 }
+        if s.gap > 17.667 { over16 += 1 }
+        if s.cpu() > log.refresh_ms { slow += 1 }
+        dropped += s.dropped
+        if s.shown { shown += 1 }
+    }
+    let phases = std.text.join([spread("input", input), spread("draw", draw), spread("layout", layout), spread("present", present), spread("total", cpu)], ",\n    ")
+    """
+    {
+      "page": "$page",
+      "seconds": ${num(ran_ns.to_f64() / 1000000000.0)},
+      "cut_short": $cut_short,
+      "refresh_hz": $refresh_hz,
+      "frames": {"presented": ${log.samples.len()}, "with_a_gap": ${gaps.len()}, "confirmed_by_display": $shown, "dropped": $dropped},
+      "gaps_timed_by": "${if shown == log.samples.len() { "display" } else if shown == 0 { "submission" } else { "both" }}",
+      "gaps_over_8_3_ms": $over8,
+      "gaps_over_16_7_ms": $over16,
+      "frames_with_too_much_work": $slow,
+      "cpu_ms": {
+        $phases
+      },
+      ${spread("gap_ms", gaps)},
+      ${spread("gpu_ms", gpu)},
+      ${spread("draw_calls", draws)},
+      "idle": {"ms": ${idle.ms}, "frames": ${idle.frames}, "wakeups": ${idle.turns}, "came_to_rest": ${idle.settled}}
+    }
+
+    """
+}

@@ -6,4 +6,7 @@ mkdir -p "$root/build"
 if [ ! -x "$root/build/window-id" ] || [ "$root/scripts/window-id.swift" -nt "$root/build/window-id" ]; then
     swiftc -O "$root/scripts/window-id.swift" -o "$root/build/window-id"
 fi
-screencapture -x -o -l "$("$root/build/window-id" "$1")" "$2"
+window=$("$root/build/window-id" "$1")
+# macOS updates a covered window only when somebody looks at it: the first capture gets the frame before.
+screencapture -x -o -l "$window" "$2"
+screencapture -x -o -l "$window" "$2"

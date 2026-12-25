@@ -1,0 +1,206 @@
+/// What `--hud`, `--script`, `--shot` and `--bench` do after every turn of the window's loop.
+namespace pixelbook.tools
+
+const MS: u64 = 1000000
+/// The window gets this long to appear before a script starts.
+const WARM_UP: u64 = 400 * MS
+const LONGEST_SETTLE: u64 = 3000 * MS
+/// A bench's script stops here, whatever it waits for. With the rest around it a bench stays under 20 s.
+pub const LONGEST_BENCH_MS: u64 = 14000
+/// How often the HUD draws itself while frames arrive.
+const HUD_EVERY: u64 = 200 * MS
+/// How long the bench watches an idle window.
+const IDLE: u64 = 1500 * MS
+/// Long sleeps are fine: every event and every frame of a motion wakes the loop.
+const SLEEP_MS: u64 = 1000
+
+pub struct Tools {
+    /// Where `./b hot` puts newer images, the number of the next one, and whether it is there.
+    hot: str = ""
+    image: u64 = 1
+    reload: bool = false
+
+    hud: bool = false
+    log: kit.FrameLog = kit.FrameLog {}
+    hud_drawn: u64 = 0
+    hud_seq: u64 = 0
+
+    /// A script is running.
+    running: bool = false
+    steps: Vec<pixelbook.script.Step> = []
+    /// Where pictures go.
+    folder: str = "build/shots"
+    next: u64 = 0
+    started: u64 = 0
+    finger: Option<(f32, f32)> = .None
+    last_busy: u64 = 0
+    settling: u64 = 0
+
+    /// The page being measured, or empty.
+    bench: str = ""
+    idle_from: u64 = 0
+    idle_seq: u64 = 0
+    idle_turns: u64 = 0
+    settled: bool = true
+    /// When the script began, how long it took and whether it had to stop early.
+    began: u64 = 0
+    ran_ns: u64 = 0
+    cut_short: bool = false
+}
+
+pub fn Tools.toggle_hud(mut k: Tools) {
+    k.hud = !k.hud
+    k.hud_drawn = 0
+    k.hud_seq = 0
+    if k.bench.len == 0 { k.log = kit.FrameLog {} }
+}
+
+priv fn say(line: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(line) }
+
+/// Whether nothing has moved for a moment. Gives up after a while: some pages never rest.
+priv fn rested(mut k: Tools, now: u64) -> bool {
+    if k.settling == 0 { k.settling = now }
+    k.settled = now - k.last_busy > 80 * MS && now - k.settling > 80 * MS
+    k.settled || now - k.settling > LONGEST_SETTLE
+}
+
+/// Saves the window as the screen shows it, native panes included. The app's clock stands still.
+priv fn shoot(mut k: Tools, sh: ui.Window, name: str) needs { ui.WindowHost, ui.ProbeHost, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    let from = ui.ProbeHost.clock()
+    // The frame that was just presented needs a moment to reach the screen.
+    std.sys.Clock.sleep(std.time.millis(34))
+    let path = "${k.folder}/$name.png"
+    std.sys.Fs.make_dir_all(k.folder) catch { _ => {} }
+    let c = std.sys.command("/usr/sbin/screencapture")
+    c.args = ["-x", "-o", "-l", "${ui.ProbeHost.window_number(sh.host_handle())}", path.clone()]
+    // macOS updates a window that others cover only when somebody looks at it. The first capture gets
+    // the frame before and makes it catch up, the second one gets this frame.
+    for _ in 0..2 { try { let _ = std.sys.Process.run(c)? } catch { _ => say("pixelbook: could not capture $path") } }
+    let took = ui.ProbeHost.clock() - from
+    ui.ProbeHost.hide_time(took)
+    k.started += took
+    k.last_busy += took
+    k.log.interrupt(ui.ProbeHost.count())
+}
+
+/// Sends every event that is due. Gives how many milliseconds the next one is away.
+priv fn play<Msg>(mut k: Tools, mut sh: ui.Window, w: ui.Scene<Msg>) -> u64 needs { ui.WindowHost, ui.ProbeHost, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    let posted = false
+    while k.next < k.steps.len() {
+        let now = ui.ProbeHost.clock()
+        let due = k.started + k.steps[k.next].at_ms * MS
+        if now < due { return if posted { 0 } else { (due - now) / MS } }
+        match k.steps[k.next].act {
+            .Event { kind, mods, a, b } => { let _ = sh.post_event(kind, mods, a, b); posted = true }
+            .Touch { label, down } => {
+                if down {
+                    // What earlier events change must be on screen before a name is looked up.
+                    if posted { return 0 }
+                    k.finger = match w.place_named(label) { .Some(r) => .Some((r.x + r.w / 2.0, r.y + r.h / 2.0)), .None => .None }
+                    if k.finger is .None { say("pixelbook: nothing is called \"$label\"") }
+                }
+                if k.finger is .Some(at) {
+                    let (x, y) = ((at.0 * 16.0).to_i32(), (at.1 * 16.0).to_i32())
+                    if down { let _ = sh.post_event(ui.engine.EV_MOVE, 0, x, y) }
+                    let _ = sh.post_event(if down { ui.engine.EV_DOWN } else { ui.engine.EV_UP }, 0, x, y)
+                    posted = true
+                }
+            }
+            .Settle => {
+                if posted { return 0 }
+                if !rested(mut k, now) { return 20 }
+                k.started += now - k.settling
+                k.settling = 0
+            }
+            .Shot { name } => {
+                if posted { return 0 }
+                let file = name.clone()
+                shoot(mut k, sh, file)
+            }
+            .Quit => { let _ = sh.post_event(ui.engine.EV_QUIT, 0, 0, 0); posted = true }
+        }
+        k.next += 1
+    }
+    if posted { 0 } else { SLEEP_MS }
+}
+
+priv fn drain(mut k: Tools) needs { ui.ProbeHost } {
+    let got = std.buf.filled<ui.FrameReceipt>(32, ui.FrameReceipt.empty())
+    loop {
+        let n = {
+            let into: [ui.FrameReceipt] = std.buf.slice_mut<ui.FrameReceipt>(mut got, 0, 32)
+            ui.ProbeHost.read(mut into)
+        }
+        for i in 0..n { k.log.receipt(got.get(i)) }
+        if n < 32 { return }
+    }
+}
+
+/// After the script: waits until the page rests, watches it do nothing, prints the report and quits.
+priv fn measure_idle(mut k: Tools, sh: ui.Window) -> u64 needs { ui.WindowHost, ui.ProbeHost, std.sys.Stdio } {
+    let now = ui.ProbeHost.clock()
+    if k.idle_from == 0 {
+        if k.ran_ns == 0 { k.ran_ns = now - k.began }
+        if !rested(mut k, now) { return 20 }
+        k.idle_from = now
+        k.idle_seq = ui.ProbeHost.count()
+        k.idle_turns = 0
+        return (IDLE / MS)
+    }
+    k.idle_turns += 1
+    if now - k.idle_from < IDLE { return (IDLE - (now - k.idle_from)) / MS + 1 }
+    let idle = pixelbook.report.Idle { ms: IDLE / MS, frames: ui.ProbeHost.count() - k.idle_seq, turns: k.idle_turns, settled: k.settled }
+    let json = pixelbook.report.json(k.bench, k.log, ui.ProbeHost.refresh_hz(sh.host_handle()), k.ran_ns, k.cut_short, idle)
+    std.sys.Stdio.write_out(json) catch { _ => {} }
+    let _ = sh.post_event(ui.engine.EV_QUIT, 0, 0, 0)
+    k.bench = ""
+    0
+}
+
+/// Runs after every turn. Gives whether to time the next one, and how long it may sleep.
+pub fn turn<Msg>(mut k: Tools, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64) needs { ui.WindowHost, ui.ProbeHost, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    let sleep = SLEEP_MS
+    if k.hot.len > 0 {
+        sleep = 50
+        if !k.reload && (std.sys.Fs.exists("${k.hot}/${k.image}.dylib") ?? false) {
+            k.reload = true
+            let _ = sh.post_event(ui.engine.EV_QUIT, 0, 0, 0)
+        }
+    }
+    if !k.hud && !k.running { return (false, sleep) }
+    let now = ui.ProbeHost.clock()
+    if t.seq != 0 || t.moving { k.last_busy = now }
+    if k.log.cap == 0 && k.log.samples.is_empty() {
+        k.log.refresh_ms = 1000.0 / ui.ProbeHost.refresh_hz(sh.host_handle()).to_f64()
+        if k.bench.len == 0 { k.log.cap = kit.HUD_FRAMES }
+    }
+    k.log.turn(t)
+    drain(mut k)
+    let wait = sleep
+    if k.hud {
+        let seen = if k.log.samples.is_empty() { 0 } else { k.log.samples[k.log.samples.len() - 1].seq }
+        if seen != k.hud_seq && now - k.hud_drawn >= HUD_EVERY {
+            k.hud_seq = seen
+            k.hud_drawn = now
+            k.log.skip(ui.ProbeHost.count() + 1)
+            w.invalidate()
+            wait = 0
+        } else if seen != k.hud_seq || t.seq != 0 {
+            wait = HUD_EVERY / MS
+        }
+    }
+    if k.running {
+        if k.started == 0 {
+            k.started = now + WARM_UP
+            k.began = k.started
+        }
+        if k.bench.len > 0 && k.next < k.steps.len() && now > k.began + LONGEST_BENCH_MS * MS {
+            k.next = k.steps.len()
+            k.settling = 0
+            k.cut_short = true
+        }
+        let next = if k.next < k.steps.len() { play(mut k, mut sh, w) } else if k.bench.len > 0 { measure_idle(mut k, sh) } else { SLEEP_MS }
+        if next < wait { wait = next }
+    }
+    (true, wait)
+}
