@@ -2204,7 +2204,7 @@ static void ensure_app_initialized(NSString *title) {
     if (g_app_inited) return;
     [NSApplication sharedApplication];
     NSWindow.allowsAutomaticWindowTabbing = NO;
-    [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+    [NSApp setActivationPolicy:getenv("LIL_BACKGROUND") ? NSApplicationActivationPolicyAccessory : NSApplicationActivationPolicyRegular];
     g_app_delegate = [[UiAppDelegate alloc] init];
     [NSApp setDelegate:g_app_delegate];
     build_native_menus(g_app_delegate, title);
@@ -2519,6 +2519,9 @@ uint64_t blood_ui_set_visible(uint64_t host, uint64_t visible) {
         } else if (s->is_panel && !s->activating) {
             [s->window orderFrontRegardless];
             [s->window makeKeyWindow];
+        } else if (getenv("LIL_BACKGROUND")) {
+            // For captures: behind every other window, without taking the keyboard.
+            [s->window orderBack:nil];
         } else {
             [s->window makeKeyAndOrderFront:nil];
             [NSApp activateIgnoringOtherApps:YES];

@@ -44,7 +44,7 @@ static UiNativePane *make_native_pane(uint32_t slot, NSRect frame) {
         NSVisualEffectView *v = [[NSVisualEffectView alloc] initWithFrame:inside];
         v.material = kind == UI_PANE_GLASS ? NSVisualEffectMaterialPopover : NSVisualEffectMaterialSidebar;
         v.blendingMode = kind == UI_PANE_GLASS ? NSVisualEffectBlendingModeWithinWindow : NSVisualEffectBlendingModeBehindWindow;
-        v.state = NSVisualEffectStateFollowsWindowActiveState;
+        v.state = getenv("LIL_BACKGROUND") ? NSVisualEffectStateActive : NSVisualEffectStateFollowsWindowActiveState;
         v.wantsLayer = YES;
         v.layer.cornerCurve = kCACornerCurveContinuous;
         v.layer.masksToBounds = YES;

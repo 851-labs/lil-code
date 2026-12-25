@@ -29,4 +29,4 @@
 
 ## Checking
 
-`./b check`, `./b test PACKAGE`. To see a page as the screen shows it, native glass included, run `build/pixelbook --page NAME` and then `scripts/shot.sh PID out.png`.
+`./b check`, `./b test PACKAGE`. To see a page as the screen shows it, native glass included, run `build/pixelbook --page NAME` and then `scripts/shot.sh PID out.png`. Set `LIL_BACKGROUND=1` first and the window opens behind everything without taking the keyboard.
