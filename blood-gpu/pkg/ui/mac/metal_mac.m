@@ -4577,10 +4577,14 @@ static const AtlasEntry *lookup_or_raster_icon(
         [img drawInRect:CGRectMake(dx, dy, dw, dh)];
         UIGraphicsPopContext();
 #else
-        // A symbol fits its strokes to the pixels of the context's scale, so draw it in points as a view does.
-        const CGFloat px = m->scale > 0.0f ? (CGFloat)m->scale : 1.0;
-        CGContextScaleCTM(ctx, px, px);
-        [img drawInRect:NSMakeRect(dx / px, dy / px, dw / px, dh / px) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0];
+        // A symbol drawn in a larger rect fits its outline to whole points and comes out squashed, so the
+        // context is scaled instead, as in a view. That also fits its strokes to the display.
+        if (isz.width > 0.0 && isz.height > 0.0) {
+            CGContextTranslateCTM(ctx, dx, dy);
+            CGContextScaleCTM(ctx, dw / isz.width, dh / isz.height);
+            dx = 0.0; dy = 0.0; dw = isz.width; dh = isz.height;
+        }
+        [img drawInRect:NSMakeRect(dx, dy, dw, dh) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0];
         [NSGraphicsContext setCurrentContext:prev];
 #endif
         CGContextRelease(ctx);
