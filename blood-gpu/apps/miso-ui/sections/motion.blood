@@ -1,0 +1,47 @@
+/// The springs of the kit. A press sends every thumb to the other side; another turns them around on the way.
+namespace miso_ui.motion
+
+pub enum Msg { Go, Add, Drop }
+pub struct State { there: bool = false, rows: Vec<u64> = [1u64, 2, 3], next: u64 = 4 }
+
+const TOKENS: [(str, ui.motion.Token); 8] = [
+    ("Press", kit.PRESS), ("Lift", kit.LIFT), ("Throw", kit.THROW), ("Follow", kit.FOLLOW), ("Highlight", kit.HIGHLIGHT), ("Grow", kit.GROW), ("Swap", kit.SWAP), ("Turn", kit.TURN)
+]
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let room = miso_ui.shelf_width(w)
+    let wide = std.f32.min(room, 460.0)
+    miso_ui.shelf(mut v, "Springs", 24.0, w, p) { mut v => kit.button(mut v, "go", if s.there { "Back" } else { "Go" }, kit.Button { role: .Primary, w: 72.0 }, p, .Go) }
+    for (name, token) in TOKENS {
+        miso_ui.shelf(mut v, name, 20.0, w, p) { mut v =>
+            let x = v.spring("x", if s.there { wide - 24.0 } else { 0.0 }, token)
+            v.stack("track", ui.Box { w: .Fixed(wide), h: .Fixed(20.0) }) { mut v =>
+                miso_ui.put(mut v, "line", ui.Rect.new(0.0, 9.0, wide, 2.0), ui.Style { bg: .Some(p.fill), radius: 1.0 }) { mut v => }
+                miso_ui.put(mut v, "thumb", ui.Rect.new(x, 0.0, 24.0, 20.0), ui.Style { bg: .Some(p.accent), corners: .Capsule }) { mut v => }
+            }
+        }
+    }
+    miso_ui.shelf(mut v, "Rows", 24.0, w, p) { mut v =>
+        let m = kit.Motion { calm: p.reduce_motion }
+        v.col("list", ui.Box { gap: 10.0 }) { mut v =>
+            v.row("buttons", ui.Box { gap: 8.0 }) { mut v =>
+                kit.button(mut v, "add", "Add", kit.Button {}, p, .Add)
+                kit.button(mut v, "drop", "Remove", kit.Button { use: kit.Use { enabled: !s.rows.is_empty() } }, p, .Drop)
+            }
+            // The page keeps its height while rows come and go.
+            v.col("rows", ui.Box { w: .Fixed(wide), h: .Fixed(170.0) }) { mut v =>
+                for i in s.rows {
+                    v.col("row $i", ui.Box { style: v.style(m.row(ui.Style {})) }) { mut v => v.row("card", ui.Box { h: .Fixed(30.0), align: .Center, pad: ui.Insets { left: 12.0, top: 0.0, right: 12.0, bottom: 0.0 }, style: v.style(ui.Style { bg: .Some(p.fill), radius: kit.RADIUS_ROW, squircle: true }) }) { mut v => miso_ui.say(mut v, "name", "Row $i", 0.0, kit.Text.Body.font(), p.label) }; v.spacer("gap", .Fill, .Fixed(4.0)) }
+                }
+            }
+        }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match msg {
+        .Go => s.there = !s.there
+        .Add => if s.rows.len() < 5 { let at = std.num.min(s.rows.len(), 1); try { s.rows.insert(at, s.next)? } catch { std.NotFound { .. } => {} }; s.next += 1 }
+        .Drop => if !s.rows.is_empty() { let at = std.num.min(s.rows.len() - 1, 1); try { let _ = s.rows.remove(at)? } catch { std.NotFound { .. } => {} } }
+    }
+}
