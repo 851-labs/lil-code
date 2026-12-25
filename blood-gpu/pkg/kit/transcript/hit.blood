@@ -56,6 +56,12 @@ fn Plan.hit<Msg>(plan: Plan, mut v: ui.View<Msg>, s: State, x: f32, y: f32) -> O
         let panel = shown.y + shown.gap + p.y
         if y >= panel && y < panel + p.h && p.most > 0.0 { code = .Some((p.key, p.most)) }
     }
-    if code is .None { for spot in shown.spots { if spot.most > 0.0 && y >= shown.y + shown.gap + spot.down && y < shown.y + shown.gap + spot.down + STRIP_H { code = .Some((spot.strip, spot.most)) } } }
+    // A strip has no text, so the text nearest to the pointer can be in the row above or below it.
+    for row in plan.rows {
+        for spot in row.spots {
+            let strip = row.y + row.gap + spot.down
+            if spot.most > 0.0 && y >= strip && y < strip + STRIP_H { code = .Some((spot.strip, spot.most)) }
+        }
+    }
     .Some(Hit { pos: Pos { row: shown.row, at: piece.start + at }, over, code })
 }
