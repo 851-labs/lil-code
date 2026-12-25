@@ -267,6 +267,7 @@ fn Live.draw(l: Live, p: kit.Palette, area: ui.Size, mut v: ui.View<LiveMsg>) {
 fn Live.covered(l: Live, p: kit.Palette, area: ui.Size, mut v: ui.View<SectionMsg>) -> Option<ui.Rect> {
     match l {
         .Sidebar(s) | .Sections(s) => .Some(pixelbook.examples.side_pane.covered(s, p, area, mut v))
+        .Changes(s) => .Some(pixelbook.examples.changes.covered(s, p, area, mut v))
         _ => .None
     }
 }
@@ -286,6 +287,7 @@ fn Live.draw_over(l: Live, p: kit.Palette, mut v: ui.View<LiveMsg>) {
         .Popper(s) => v.scope(LIVE, |move m: pixelbook.examples.popper.Msg| -> LiveMsg { .Popper(move m) }) { mut v => pixelbook.examples.popper.draw_over(s, p, mut v) }
         .Sidebar(s) => v.scope(LIVE, |move m: pixelbook.examples.side_pane.Msg| -> LiveMsg { .Sidebar(move m) }) { mut v => pixelbook.examples.sidebar.draw_over(s, p, mut v) }
         .Sections(s) => v.scope(LIVE, |move m: pixelbook.examples.side_pane.Msg| -> LiveMsg { .Sections(move m) }) { mut v => pixelbook.examples.sections.draw_over(s, p, mut v) }
+        .Changes(s) => v.scope(LIVE, |move m: pixelbook.examples.changes.Msg| -> LiveMsg { .Changes(move m) }) { mut v => pixelbook.examples.changes.draw_over(s, p, mut v) }
         _ => {}
     }
 }

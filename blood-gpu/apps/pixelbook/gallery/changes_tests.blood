@@ -1,0 +1,23 @@
+namespace pixelbook
+
+test "Changes Inspector shows each sample's files and slides out" {
+    let d = Desk.make("changes")
+    assert d.scene.place_named("Inspector") is .Some(_)
+    assert d.scene.place_named("Pre-existing") is .Some(_)
+    d.click("Toggle inspector  ⇧⌘D")
+    d.wait(30)
+    let .Changes(s) = d.s.page.sections[0].live else { return }
+    assert !s.pane.open
+    d.say(.Section(d.s.page.id, 0, .Reset))
+    let .Changes(s) = d.s.page.sections[0].live else { return }
+    assert s.pane.open
+}
+
+test "a file that was clicked takes the keyboard" {
+    let d = Desk.make("changes")
+    d.click("README.md, 1 additions, 0 removals")
+    assert d.scene.a11y.speak(d.scene.focused()).starts_with("README.md, ")
+    d.press(.Up)
+    assert d.s.page.story.id == "changes"
+    assert d.scene.a11y.speak(d.scene.focused()).starts_with("Sources/ThreadList.swift, ")
+}
