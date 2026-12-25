@@ -1,0 +1,212 @@
+/// Rows, cards and results that come, go and trade places. Everything can be sent somewhere else while it
+/// is still on its way.
+namespace miso_ui.changes
+
+pub enum Msg {
+    Add, RemoveOne, Remove(u32), Shuffle, Expand(u32), ExpandAll
+    Card(Option<u64>), Reveal
+}
+
+struct Thread { id: u32, open: bool = false }
+
+pub struct State {
+    threads: Vec<Thread>
+    next: u32 = START
+    /// Where Add, Remove and Shuffle get their places from: the same ones every time.
+    seed: u64 = 41
+    card: Option<u64> = .None
+    results: bool = true
+}
+pub fn start() -> State { State { threads: [Thread { id: i.to_u32(), open: i == 1 } for i in 0..START.to_u64()] } }
+
+const START: u32 = 7
+const TITLES: [str; 6] = [
+    "Fix the sidebar flicker", "Shortcuts for tabs", "Faster transcripts"
+    "Flaky upload test", "Rename settings keys", "Draft release notes"
+]
+const STEPS: [str; 3] = ["Read the failing test", "Trace the layout pass", "Write the fix"]
+const CARDS: [str; 4] = ["Overview", "Changes", "Log", "Notes"]
+const ICONS: [str; 4] = ["square.grid.2x2", "plus.forwardslash.minus", "clock", "note.text"]
+/// What ties a small card to the big one it becomes.
+const TAGS: [str; 4] = ["card-0", "card-1", "card-2", "card-3"]
+const FACTS: [str; 4] = ["4 threads are running", "18 files changed", "Last commit 12 minutes ago", "3 open questions"]
+const RESULTS: [str; 6] = [
+    "Checked out the branch", "Read 14 files in the layout package", "Found the pass that rounds twice"
+    "Wrote a test that fails", "Moved the rounding to the last step", "All 214 tests pass"
+]
+
+const WIDE: f32 = 640.0
+/// The page keeps its height while things come and go.
+const LIST: f32 = 300.0
+const SMALL: f32 = 92.0
+const BIG: f32 = 204.0
+const RESULT: f32 = 28.0
+
+fn Thread.title(t: Thread) -> str { TITLES[t.id.to_u64() % TITLES.len].clone() }
+fn State.all_open(s: State) -> bool { s.threads.find_index({ t => !t.open }) is .None }
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let room = std.f32.min(miso_ui.shelf_width(w), WIDE)
+    let m = kit.Motion { calm: p.reduce_motion }
+    miso_ui.shelf(mut v, "Rows", 24.0, w, p) { mut v =>
+        v.col("rows", ui.Box { w: .Fixed(room), gap: 10.0 }) { mut v =>
+            v.row("buttons", ui.Box { gap: 8.0 }) { mut v =>
+                kit.button(mut v, "add", "Add", kit.Button {}, p, .Add)
+                kit.button(mut v, "remove", "Remove", kit.Button { use: kit.Use { enabled: !s.threads.is_empty() } }, p, .RemoveOne)
+                kit.button(mut v, "shuffle", "Shuffle", kit.Button {}, p, .Shuffle)
+            }
+            v.row("lists", ui.Box { h: .Fixed(LIST), gap: 16.0 }) { mut v =>
+                threads(s, p, m, mut v)
+                opened(s, p, m, mut v)
+            }
+        }
+    }
+    miso_ui.shelf(mut v, "Cards", 24.0, w, p) { mut v =>
+        v.col("cards", ui.Box { w: .Fixed(room), h: .Fixed(SMALL + 8.0 + BIG), gap: 8.0 }) { mut v => cards(s, p, m, mut v) }
+    }
+    miso_ui.shelf(mut v, "Results", 24.0, w, p) { mut v =>
+        v.col("results", ui.Box { w: .Fixed(room), h: .Fixed(32.0 + RESULT * RESULTS.len.to_f32()), gap: 8.0 }) { mut v =>
+            kit.button(mut v, "again", if s.results { "Clear" } else { "Show" }, kit.Button {}, p, .Reveal)
+            if s.results { results(p, m, mut v) }
+        }
+    }
+}
+
+priv fn threads(s: State, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
+    let ground = v.style(ui.Style { bg: .Some(p.content), radius: kit.RADIUS_PANEL, squircle: true, border: .Some(p.separator), border_w: 1.0, clip_children: true })
+    kit.scroll.area(mut v, "threads", p, ui.Box { h: .Fill, style: ground }, kit.scroll.Spec { pad: ui.Insets.xy(0.0, 6.0) }) { mut v =>
+        v.col("list", ui.Box { gap: 1.0, style: v.style(m.card(ui.Style { pad: ui.Insets.xy(8.0, 2.0) })) }) { mut v =>
+            for t in s.threads { thread(t, p, m, mut v) }
+        }
+        v.col("below", ui.Box { style: v.style(m.glide(ui.Style { pad: ui.Insets.xy(12.0, 8.0) })) }) { mut v =>
+            kit.button(mut v, "all", if s.all_open() { "Collapse All" } else { "Expand All" }, kit.Button {}, p, .ExpandAll)
+        }
+    }
+}
+
+priv fn thread(t: Thread, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
+    // Opaque and rounded for the moments it is in the air.
+    let air = m.row(ui.Style { bg: .Some(p.content), lift_bg: .Some(kit.raised(p, p.content)), radius: 8.0, squircle: true })
+    v.col_ix(t.id.to_u64(), ui.Box { style: v.style(air) }) { mut v =>
+        let line = ui.Style { radius: 6.0, squircle: true, pad: ui.Insets.xy(8.0, 0.0), hover_bg: .Some(p.fill), bg: .Some(ui.Color.clear()) }
+        v.row("line", ui.Box { h: .Fixed(27.0), gap: 7.0, align: .Center, style: v.style(line) }) { mut v =>
+            v.on_click(.Expand(t.id))
+            v.describe(if t.open { ui.EXPANDED } else { 0u8 }, "")
+            v.system_symbol("open", if t.open { "chevron.down" } else { "chevron.right" }, 10.0, 9.0, 5u8, .Color { color: p.tertiary })
+            words(mut v, "title", t.title(), 16.0, kit.Text.Body.font(), p.label)
+        }
+        v.describe_name(t.title())
+        if t.open {
+            let inset = m.row(ui.Style { pad: ui.Insets { left: 25.0, top: 0.0, right: 8.0, bottom: 4.0 } })
+            v.col("steps", ui.Box { style: v.style(inset) }) { mut v =>
+                for step in STEPS {
+                    v.row(step, ui.Box { h: .Fixed(22.0), align: .Center }) { mut v => words(mut v, "step", step, 15.0, kit.Text.Callout.font(), p.secondary) }
+                }
+            }
+        }
+    }
+}
+
+/// The open threads once more, in the order of the first list.
+priv fn opened(s: State, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
+    v.col("opened", ui.Box { h: .Fill, gap: 8.0 }) { mut v =>
+        words(mut v, "name", "Open threads", 14.0, kit.Text.Subheadline.weight(ui.FACE_SEMIBOLD), p.secondary)
+        let ground = p.tone(0.06)
+        v.col("open", ui.Box { style: v.style(m.card(ui.Style { radius: 8.0, squircle: true, bg: .Some(ground), clip_children: true })) }) { mut v =>
+            let none = true
+            for t in s.threads {
+                if !t.open { continue }
+                none = false
+                let air = m.row(ui.Style { bg: .Some(ground), lift_bg: .Some(kit.raised(p, ground)), radius: 8.0, squircle: true, pad: ui.Insets.xy(10.0, 0.0) })
+                v.row_ix(t.id.to_u64(), ui.Box { h: .Fixed(30.0), align: .Center, gap: 8.0, style: v.style(air) }) { mut v =>
+                    words(mut v, "title", t.title(), 15.0, kit.Text.Callout.font(), p.label)
+                    kit.icon_button(mut v, "remove", "Remove ${t.title()}", "xmark", kit.IconButton { role: .Ghost, side: 20.0, size: 10.0 }, p, .Remove(t.id))
+                }
+            }
+            if none {
+                v.row("none", ui.Box { h: .Fixed(30.0), align: .Center, style: v.style(m.row(ui.Style { pad: ui.Insets.xy(10.0, 0.0) })) }) { mut v =>
+                    words(mut v, "none", "None", 15.0, kit.Text.Callout.font(), p.secondary)
+                }
+            }
+        }
+    }
+}
+
+priv fn cards(s: State, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
+    v.row("grid", ui.Box { h: .Fixed(SMALL), gap: 10.0 }) { mut v =>
+        let place = v.style(ui.Style { radius: 9.0, squircle: true, border_w: 1.0, border: .Some(p.separator) })
+        for i in 0..CARDS.len {
+            v.stack_ix(i, ui.Box { h: .Fill, style: place }) { mut v => if s.card != .Some(i) { card(i, .Small, p, m, mut v) } }
+        }
+    }
+    if s.card is .Some(i) { v.stack("open", ui.Box { h: .Fixed(BIG) }) { mut v => card(i, .Big, p, m, mut v) } }
+}
+
+@derive(Copy, Eq) enum Size { Small, Big }
+
+/// A small card and the big one are the same box, so one flies out of the other. Its symbol and its title
+/// keep their place in the corner on the way. The rest comes when there is room for it.
+priv fn card(i: u64, size: Size, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
+    let look = m.shared(ui.Style {
+        radius: if size is .Big { 14.0 } else { 9.0 }, squircle: true, bg: .Some(p.under_page), border_w: 1.0
+        border: .Some(p.separator), clip_children: true, lift: kit.LIFT_SHADOW, lift_bg: .Some(kit.raised(p, p.under_page))
+    })
+    v.stack("card", ui.Box { h: .Fill, style: v.style(look) }) { mut v =>
+        v.on_click(if size is .Big { .Card(.None) } else { .Card(.Some(i)) })
+        v.col("in", ui.Box { h: .Fill, gap: 6.0, pad: ui.Insets.all(13.0) }) { mut v =>
+            v.system_symbol("icon", ICONS[i], 18.0, 15.0, 4u8, .Color { color: p.accent })
+            words(mut v, "name", CARDS[i], 16.0, kit.Text.Body.weight(ui.FACE_SEMIBOLD), p.label)
+            if size is .Big {
+                for k in 0..FACTS.len {
+                    v.row_ix(k, ui.Box { h: .Fixed(20.0), align: .Center, style: v.style(m.reveal(k + 4, ui.Style {})) }) { mut v =>
+                        words(mut v, "fact", FACTS[(k + i) % FACTS.len], 16.0, kit.Text.Body.font(), p.secondary)
+                    }
+                }
+            }
+        }
+    }
+    v.describe_name(if size is .Big { "Close ${CARDS[i]}" } else { "Open ${CARDS[i]}" })
+    kit.hand_over(mut v, TAGS[i], m)
+}
+
+/// One after another.
+priv fn results(p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
+    v.col("lines", ui.Box {}) { mut v =>
+        for i in 0..RESULTS.len {
+            v.row_ix(i, ui.Box { h: .Fixed(RESULT), gap: 8.0, align: .Center, style: v.style(m.reveal(i, ui.Style {})) }) { mut v =>
+                let ink = if i + 1 == RESULTS.len { p.accent } else { p.tertiary }
+                v.system_symbol("done", "checkmark.circle.fill", 14.0, 13.0, 4u8, .Color { color: ink })
+                words(mut v, "text", RESULTS[i], 16.0, kit.Text.Body.font(), p.label)
+            }
+        }
+    }
+}
+
+priv fn words(mut v: ui.View<Msg>, key: str, text: str, h: f32, font: ui.Font, color: ui.Color) {
+    v.text_box(key, text, .Fill, .Fixed(h), v.style(ui.Style { color: .Some(color), font }))
+}
+
+/// A number under `below` that looks random.
+fn State.roll(mut s: State, below: u64) -> u64 {
+    s.seed = std.hash.mix64(s.seed.wrapping_add(1))
+    if below == 0 { 0 } else { (s.seed >> 7) % below }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match msg {
+        .Add => {
+            // At the end, and then to its place.
+            s.threads.push(Thread { id: s.next })
+            s.next += 1
+            let last = s.threads.len() - 1
+            for i in s.roll(last + 1)..last { s.threads.swap(i, last) }
+        }
+        .RemoveOne => if !s.threads.is_empty() { let at = s.roll(s.threads.len()); let id = s.threads[at].id; s.threads.retain { t => t.id != id } }
+        .Remove(id) => s.threads.retain { t => t.id != id }
+        .Shuffle => for i in 1..s.threads.len() { let j = s.roll(i + 1); s.threads.swap(i, j) }
+        .Expand(id) => for t in mut s.threads { if t.id == id { t.open = !t.open } }
+        .ExpandAll => { let open = !s.all_open(); for t in mut s.threads { t.open = open } }
+        .Card(which) => s.card = which
+        .Reveal => s.results = !s.results
+    }
+}

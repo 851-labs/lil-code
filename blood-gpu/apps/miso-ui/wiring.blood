@@ -32,9 +32,10 @@ fn catalog() -> Vec<Section> {
         Section { group: "Foundations", id: "typography", title: "Typography", symbol: "textformat", note: "The text styles of the Mac.", words: "font type text" }
         Section { group: "Foundations", id: "colors", title: "Colors", symbol: "paintpalette", note: "Every color follows the appearance, the accent and the contrast of the Mac.", words: "palette ink accent" }
         Section { group: "Foundations", id: "motion", title: "Motion", symbol: "point.topleft.down.to.point.bottomright.curvepath", note: "Springs that can be turned around at any moment. Reduce Motion replaces them.", words: "spring animation" }
+        Section { group: "Foundations", id: "changes", title: "Rows and Cards", symbol: "rectangle.stack", note: "Rows, cards and results that come and go. Turn them around on their way.", words: "list reorder expand shared flight stagger" }
     ]
 }
-fn catalog_size() -> u64 { 26 }
+fn catalog_size() -> u64 { 27 }
 fn section_called(id: str) -> Option<u64> { let all = catalog(); all.find_index({ c => c.id == id }) }
 
 struct Live {
@@ -64,6 +65,7 @@ struct Live {
     typography: typography.State = typography.State {}
     colors: colors.State = colors.State {}
     motion: motion.State = motion.State {}
+    changes: changes.State = changes.start()
 }
 
 enum LiveMsg {
@@ -93,6 +95,7 @@ enum LiveMsg {
     Typography(typography.Msg)
     Colors(colors.Msg)
     Motion(motion.Msg)
+    Changes(changes.Msg)
 }
 
 fn Live.draw(l: Live, id: str, w: f32, p: kit.Palette, mut v: ui.View<LiveMsg>) {
@@ -123,6 +126,7 @@ fn Live.draw(l: Live, id: str, w: f32, p: kit.Palette, mut v: ui.View<LiveMsg>) 
         "typography" => v.scope("typography", |move m: typography.Msg| -> LiveMsg { .Typography(move m) }) { mut v => typography.draw(l.typography, w, p, mut v) }
         "colors" => v.scope("colors", |move m: colors.Msg| -> LiveMsg { .Colors(move m) }) { mut v => colors.draw(l.colors, w, p, mut v) }
         "motion" => v.scope("motion", |move m: motion.Msg| -> LiveMsg { .Motion(move m) }) { mut v => motion.draw(l.motion, w, p, mut v) }
+        "changes" => v.scope("changes", |move m: changes.Msg| -> LiveMsg { .Changes(move m) }) { mut v => changes.draw(l.changes, w, p, mut v) }
         _ => {}
     }
 }
@@ -166,5 +170,6 @@ fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
         .Typography(m) => cmds.scope(|move m: typography.Msg| -> LiveMsg { .Typography(move m) }) { mut c => typography.on(mut l.typography, move m, mut c) }
         .Colors(m) => cmds.scope(|move m: colors.Msg| -> LiveMsg { .Colors(move m) }) { mut c => colors.on(mut l.colors, move m, mut c) }
         .Motion(m) => cmds.scope(|move m: motion.Msg| -> LiveMsg { .Motion(move m) }) { mut c => motion.on(mut l.motion, move m, mut c) }
+        .Changes(m) => cmds.scope(|move m: changes.Msg| -> LiveMsg { .Changes(move m) }) { mut c => changes.on(mut l.changes, move m, mut c) }
     }
 }

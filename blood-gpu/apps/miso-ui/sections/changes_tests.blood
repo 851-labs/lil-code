@@ -1,0 +1,195 @@
+/// The rows and cards as a hand uses them: everything interrupted halfway.
+namespace miso_ui.changes
+
+const MS: u64 = 1_000_000
+/// Longer than any spring here takes.
+const REST: u64 = 900
+
+struct App { inner: State, calm: bool }
+struct Rig { w: ui.Scene<Msg>, sh: ui.Window, s: App, now: u64 = 1_000_000_000 }
+
+priv fn show(s: App, mut v: ui.View<Msg>) {
+    v.col("page", ui.Box {}) { mut v => draw(s.inner, v.vw, kit.Palette { reduce_motion: s.calm, ..kit.palette_of(v.look()) }, mut v) }
+}
+priv fn take(mut s: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> { on(mut s.inner, move msg, mut cmds); move cmds }
+
+priv fn rig(calm: bool = false) -> Rig {
+    let r = Rig { w: ui.Scene.new<Msg>(900.0, 1100.0), sh: ui.Window.headless(.Dark), s: App { inner: start(), calm } }
+    if calm { r.w.prefer(.Reduced) }
+    r.frame(0)
+    r.frame(REST)
+    move r
+}
+priv fn Rig.frame(mut r: Rig, later_ms: u64) {
+    r.now += later_ms * MS
+    r.input(.Tick { now_ns: r.now })
+    let _ = r.w.step_with(r.s, mut r.sh, ui.OutlineText {}, show)
+}
+priv fn Rig.input(mut r: Rig, e: ui.Input) { r.w.input_with(mut r.s, e, show, take) }
+priv fn Rig.send(mut r: Rig, move msg: Msg) { ui.dispatch_with(mut r.w, mut r.s, move msg, show, take); r.frame(0) }
+/// A press at the middle of what is called `name`, where it is seen, for four frames.
+priv fn Rig.click(mut r: Rig, name: str) {
+    let .Some(b) = r.w.place_named(name) else { assert false; return }
+    let (x, y) = (b.x + b.w * 0.5, b.y + b.h * 0.5)
+    r.input(.Down { x, y })
+    for _ in 0..4 { r.frame(16) }
+    r.input(.Up { x, y })
+    r.frame(0)
+}
+priv fn Rig.box(r: Rig, id: ui.Id) -> ui.Rect {
+    match r.w.slab.shown.find(id) { .Some(i) => r.w.slab.shown.presented[i], .None => ui.Rect.zero() }
+}
+/// How strongly something is drawn and whether it is above its layer. `.None` once it is gone.
+priv fn Rig.seen(r: Rig, id: ui.Id) -> Option<(f32, bool)> {
+    match r.w.slab.shown.find(id) { .Some(i) => .Some((r.w.slab.shown.alpha[i], r.w.slab.shown.is_raised(i))), .None => .None }
+}
+priv fn Rig.fading(r: Rig, id: ui.Id) -> bool { r.seen(id) is .Some((a, _)) && a > 0.02 && a < 0.98 }
+
+priv fn shelf(name: str) -> ui.Id { ui.key("page").child(name).child("shelf") }
+priv fn lists() -> ui.Id { shelf("Rows").child("rows").child("lists") }
+priv fn list() -> ui.Id { kit.scroll.content(lists().child("threads")).child("list") }
+priv fn small(i: u64) -> ui.Id { shelf("Cards").child("cards").child("grid").index(i).child("card") }
+priv fn big() -> ui.Id { shelf("Cards").child("cards").child("open").child("card") }
+
+priv fn Rig.assert_joined(r: Rig) {
+    let edge = r.box(list()).y + 2.0
+    for t in r.s.inner.threads {
+        let b = r.box(list().index(t.id.to_u64()))
+        assert (b.y - edge).abs() < 1.05
+        edge = b.y + b.h
+    }
+}
+
+test "threads open together and stay joined" {
+    let r = rig()
+    r.assert_joined()
+    r.send(.ExpandAll)
+    for _ in 0..40 { r.frame(16); r.assert_joined() }
+}
+
+test "a button can be clicked where it is seen while it moves" {
+    let r = rig()
+    // Closed, the list leaves the button in sight whichever way it goes.
+    r.send(.Expand(1))
+    r.frame(REST)
+    r.click("Expand All")
+    assert r.s.inner.all_open()
+    r.frame(8)
+    r.assert_joined()
+    // Until the button is back in sight, on its way up.
+    r.send(.ExpandAll)
+    r.frame(200)
+    r.click("Expand All")
+    assert r.s.inner.all_open()
+    r.assert_joined()
+}
+
+test "with less motion nothing travels, and things fade in and out" {
+    let r = rig(true)
+    r.send(.Remove(1))
+    r.frame(40)
+    assert r.fading(list().index(1).child("line").child("title"))
+    let at = r.box(list().index(6))
+    r.frame(16)
+    assert r.box(list().index(6)) == at
+    for _ in 0..2 {
+        r.send(.Expand(5))
+        r.frame(40)
+        assert r.fading(list().index(5).child("steps"))
+        r.frame(REST)
+    }
+    r.send(.Card(.Some(0)))
+    r.frame(40)
+    assert r.fading(big()) && r.fading(small(0))
+    r.frame(REST)
+    r.send(.Card(.None))
+    r.frame(40)
+    assert r.fading(big()) && r.fading(small(0))
+    r.frame(REST)
+    assert r.w.slab.shown.exiting_from.to_u64() == r.w.slab.shown.id.len()
+}
+
+test "a card sent back halfway keeps its place and size" {
+    let r = rig()
+    for _ in 0..3 {
+        r.send(.Card(.Some(3)))
+        for _ in 0..5 { r.frame(16) }
+        let a = r.box(big())
+        r.send(.Card(.None))
+        let b = r.box(small(3))
+        assert (a.x - b.x).abs() < 0.1 && (a.y - b.y).abs() < 0.1 && (a.w - b.w).abs() < 0.1 && (a.h - b.h).abs() < 0.1
+        for _ in 0..3 { r.frame(16) }
+        assert r.box(small(3)).w > r.box(small(0)).w
+    }
+}
+
+test "a card flies over its neighbors both ways, can be pressed on the way, and lands" {
+    let r = rig()
+    for i in 0..CARDS.len {
+        r.send(.Card(.Some(i)))
+        r.frame(60)
+        assert r.seen(big()) == .Some((1.0, true))
+        r.frame(REST)
+        assert r.seen(big()) == .Some((1.0, false))
+        r.send(.Card(.None))
+        r.frame(60)
+        assert r.seen(small(i)) == .Some((1.0, true)) && r.seen(small(i).child("in").child("name")) is .Some((_, true))
+        // Pressing it where it is seen finds it, not the neighbor under it.
+        let b = r.box(small(i))
+        let hit = r.w.pick(.Control, b.x + b.w * 0.5, b.y + b.h * 0.5)
+        assert hit is .Some(p) && p.target.owner.key == small(i).bits
+        r.frame(REST)
+        assert r.seen(small(i)) == .Some((1.0, false))
+    }
+}
+
+test "results fade out when they are cleared" {
+    let r = rig()
+    let first = shelf("Results").child("results").child("lines").index(0).child("text")
+    r.click("Clear")
+    r.frame(20)
+    assert r.fading(first)
+    r.frame(REST)
+    assert r.seen(first) is .None
+}
+
+test "no row shows less than a third of itself, opening or closing" {
+    let r = rig()
+    let open = lists().child("opened").child("open")
+    for _ in 0..2 {
+        r.send(.ExpandAll)
+        for _ in 0..40 {
+            r.frame(16)
+            for k in 0..START.to_u64() {
+                let row = open.index(k)
+                if r.seen(row) is .Some((a, _)) && r.box(row).h < 10.0 { assert a < 0.12 }
+            }
+        }
+    }
+}
+
+test "whatever is interrupted, everything lands and nothing is left in the air" {
+    let r = rig()
+    for turn in 0..60u64 {
+        for _ in 0..12 {
+            match r.s.inner.roll(10) {
+                0 => r.send(.Add)
+                1 => r.send(.RemoveOne)
+                2 | 3 => r.send(.Shuffle)
+                4 => r.send(.ExpandAll)
+                5 => { let at = r.s.inner.roll(r.s.inner.next.to_u64()); r.send(.Expand(at.to_u32())) }
+                6 | 7 => { let i = r.s.inner.roll(CARDS.len); r.send(.Card(.Some(i))) }
+                8 => r.send(.Card(.None))
+                _ => r.send(.Reveal)
+            }
+            let wait = r.s.inner.roll(120)
+            r.frame(wait)
+        }
+        for _ in 0..70 { r.frame(16) }
+        let shown = r.w.slab.shown
+        assert shown.exiting_from.to_u64() == shown.id.len() && !r.w.wants_frame()
+        for i in 0..shown.id.len() { assert !shown.is_raised(i) }
+        for t in r.s.inner.threads { assert r.seen(list().index(t.id.to_u64())) == .Some((1.0, false)) }
+        r.assert_joined()
+    }
+}
