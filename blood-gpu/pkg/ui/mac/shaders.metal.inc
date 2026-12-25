@@ -164,14 +164,9 @@ static inline float shadow_rounded_box(float2 p, float2 half_size, float r, floa
     float base = 0.5f * (1.0f - poly_erf(d * inv_s));
     float delta = 3.0f * s * s / (2.0f * max(rad, 1e-3f));
     float arc = 0.6666667f * base + 0.3333333f * (0.5f * (1.0f - poly_erf((d + delta) * inv_s)));
-    float corner_w = 0.0f;
-    if (q.x > 0.0f && q.y > 0.0f) {
-        corner_w = 1.0f;
-    } else if (q.y > 0.0f) {
-        corner_w = clamp(0.5f + q.x * (0.5f / s), 0.0f, 1.0f);
-    } else if (q.x > 0.0f) {
-        corner_w = clamp(0.5f + q.y * (0.5f / s), 0.0f, 1.0f);
-    }
+    // One ramp on each axis. A step where the arc begins would show as a line in a wide shadow.
+    float2 near_corner = clamp(0.5f + q * (0.5f / s), 0.0f, 1.0f);
+    float corner_w = near_corner.x * near_corner.y;
     return clamp(mix(base, arc, corner_w), 0.0f, 1.0f);
 }
 
