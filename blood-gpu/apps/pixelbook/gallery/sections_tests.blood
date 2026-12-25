@@ -17,3 +17,22 @@ test "a thread moves between sections and out of the archive" {
     d.say(.Section(d.s.page.id, 0, .Reset))
     assert d.rows(0).contains("Side Projects, [Simplify the composer]")
 }
+
+test "a thread is dragged into another section, and Escape on the way leaves it" {
+    let d = Desk.make("sections")
+    let .Sections(s) = d.s.page.sections[0].live else { return }
+    let from = d.scene.rect_of(s.sidebar.list.row_id("thread/composer")) ?? ui.Rect.zero()
+    let to = d.scene.rect_of(s.sidebar.list.row_id("thread/color-presets")) ?? ui.Rect.zero()
+    assert from.h > 0.0 && to.h > 0.0
+    let (x, y) = (from.x + 60.0, from.y + from.h / 2.0)
+    for stops in [true, false] {
+        d.send(.Move { x, y })
+        d.send(.Down { x, y })
+        for i in 1..5u64 { d.send(.Move { x, y: y + (to.y + to.h - 6.0 - y) * i.to_f32() / 4.0 }); d.wait(1) }
+        if stops { d.press(.Escape) }
+        d.send(.Up { x, y: to.y + to.h - 6.0 })
+        d.wait(40)
+        assert d.rows(0).contains("Side Projects, [Simplify the composer]") == stops
+    }
+    assert d.rows(0).contains("Icebox, Terminal color presets, [Simplify the composer]")
+}
