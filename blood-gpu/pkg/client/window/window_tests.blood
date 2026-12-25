@@ -239,7 +239,7 @@ impl ui.App<client.demo.Msg> for Alone {
     fn draw(s: Alone, mut v: ui.View<client.demo.Msg>) {
         let p = kit.palette(false)
         v.stack("root", ui.Box { h: .Fill }) { mut v =>
-            s.demo.draw(p, W, H, mut v)
+            s.demo.draw(p, v.vw, v.vh, mut v)
             s.demo.draw_over(p, mut v)
         }
     }

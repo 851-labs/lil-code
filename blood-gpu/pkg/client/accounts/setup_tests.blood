@@ -95,3 +95,13 @@ test "Done closes it" {
     press(mut d, "Done")
     assert d.page.did is .Do(.Dismiss)
 }
+
+test "the path of a tool in a deep folder ends before the buttons" {
+    let path = "/Sample/Library/Application Support/Shared/Tools/Versions/Current/Contents/Resources/bin/codex"
+    let tools: Vec<model.ToolPath> = [model.ToolPath { provider: model.LocalProvider.Codex, path: path.clone() }]
+    let page = SetupPage { s: Setup.new(model.AccountSetup.new(tools, .None)) }
+    let d = client.testing.Desk.open(SETUP.w, SETUP.h, move page)
+    let (title, check) = (d.place("Codex executable · Detected"), d.place("Check again for Codex"))
+    assert title.right() < check.x && !d.shows(path)
+    assert d.place("Choose Codex executable").right() <= SETUP.w - SIDE - INSET
+}

@@ -7,7 +7,7 @@ impl ui.App<PageMsg> for Page {
     fn draw(s: Page, mut v: ui.View<PageMsg>) {
         v.stack("page", ui.Box { h: .Fill }) { mut v =>
             v.scope("access", |move m: Msg| -> PageMsg { .Access(move m) }) { mut v =>
-                s.a.draw(kit.palette(false), 600.0, mut v)
+                s.a.draw(kit.palette(false), v.vw, mut v)
             }
         }
     }
@@ -67,4 +67,16 @@ test "an answer for a server that was replaced is dropped" {
     let _ = d.page.a.perform(.Replace(model.AccessSample.Older.report()))
     d.wait(300)
     assert d.page.a.state.report == model.AccessSample.Older.report() && d.page.a.state.receipt.is_empty()
+}
+
+test "a long request ends before its buttons in a narrow window" {
+    let server = client.samples.Server.of(.Approval)
+    let a = Access.new(server.report())
+    let words = "Update the snapshots of every test in the sidebar and in the settings window"
+    assert a.state.report.approval is .Some(_)
+    let .Some(asked) = a.state.report.approval.clone() else { return }
+    a.state.report.approval = .Some(model.Approval { action: words.clone(), ..asked })
+    let d = client.testing.Desk.open(360.0, 200.0, Page { a: move a, server })
+    let (asks, deny, allow) = (d.place(words), d.place("Deny"), d.place("Allow once"))
+    assert asks.w > 20.0 && asks.right() < deny.x && deny.right() < allow.x && allow.right() <= 360.0
 }

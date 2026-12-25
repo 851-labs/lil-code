@@ -7,10 +7,16 @@ namespace client.accounts
 
 /// How tall the view is with `rows` accounts, down to the end of the server's panel.
 pub fn tall(rows: u64) -> f32 { FIRST + rows.to_f32() * ROW + GAP + client.access.CALM }
-priv const FIRST: f32 = 62.0
+priv const FIRST: f32 = TOP + HEAD + GAP
+priv const TOP: f32 = 18.0
+/// The room beside the panels.
+priv const EDGE: f32 = 20.0
+priv const HEAD: f32 = 28.0
 priv const ROW: f32 = 64.0
-priv const GAP: f32 = 16.0
+priv const GAP: f32 = kit.SPACE_L
 priv const BUTTON: f32 = 100.0
+/// As wide as "Disconnected", so that the marks of all rows stand in a line.
+priv const STATE: f32 = 124.0
 
 pub enum Msg {
     Host(model.Host)
@@ -64,69 +70,62 @@ pub fn Accounts.on(mut a: Accounts, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Ou
 
 /// Draws the view `w` wide in the open stack.
 pub fn Accounts.draw(a: Accounts, app: model.App, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
-    let macs = model.Host.all()
-    let titles: Vec<kit.Segment> = [kit.Segment { title: h.name() } for h in macs]
-    let look = kit.Segmented { size: .Large }
-    let wide = kit.segmented_width(mut v, titles, look)
-    kit.place_label(
-        mut v, "heading", "Connections by host", ui.Rect.new(28.0, 24.0, w - 40.0 - wide - 24.0, 21.0),
-        ui.Font.sized(kit.BODY, ui.FACE_SEMIBOLD), p.label, 2,
-    )
-    kit.place(mut v, "host", ui.Rect.new(w - wide - 28.0, 18.0, wide, 28.0)) { mut v =>
-        kit.segmented(mut v, "segments", "Host", titles, [macs.find_index({ h => h == a.host }) ?? 0], look, p) { i =>
-            .Host(macs[i])
-        }
-    }
-    let rows = app.accounts.len()
-    let bottom = FIRST + rows.to_f32() * ROW
-    kit.panel(mut v, "panel", ui.Rect.new(20.0, FIRST, w - 40.0, bottom - FIRST), p) { mut v =>
-        for i in 0..rows {
-            kit.place(mut v, "account $i", ui.Rect.new(0.0, i.to_f32() * ROW, w - 40.0, ROW)) { mut v =>
-                a.row(app.accounts[i], i + 1 == rows, w - 40.0, p, mut v)
+    v.col("page", ui.Box { w: .Fixed(w), h: .Hug, gap: GAP, pad: ui.Insets { left: EDGE, top: TOP, right: EDGE } }) { mut v =>
+        a.head(p, mut v)
+        let rows = app.accounts.len()
+        v.col("panel", ui.Box { h: .Hug, style: v.style(kit.group_box(p)) }) { mut v =>
+            for i in 0..rows {
+                v.stack("account $i", ui.Box { h: .Fixed(ROW) }) { mut v =>
+                    a.row(app.accounts[i], p, mut v)
+                    if i + 1 < rows { client.chrome.row_line(mut v, 10.0, p) }
+                }
             }
         }
-    }
-    kit.place(mut v, "access", ui.Rect.new(20.0, bottom + GAP, w - 40.0, client.access.CALM)) { mut v =>
         v.scope("server", |move m: client.access.Msg| -> Msg { .Access(move m) }) { mut v =>
-            a.access.draw(p, w - 40.0, mut v)
+            a.access.draw(p, w - EDGE * 2.0, mut v)
         }
+    }
+}
+/// The title, and which Mac the connections are of.
+priv fn Accounts.head(a: Accounts, p: kit.Palette, mut v: ui.View<Msg>) {
+    let macs = model.Host.all()
+    let titles: Vec<kit.Segment> = [kit.Segment { title: h.name() } for h in macs]
+    let chosen = [macs.find_index({ h => h == a.host }) ?? 0]
+    let pad = ui.Insets { left: kit.SPACE_S + kit.CELL, right: kit.SPACE_S }
+    v.row("head", ui.Box { h: .Fixed(HEAD), gap: kit.SPACE_XL, align: .Center, pad }) { mut v =>
+        let heading = client.chrome.Line { face: ui.FACE_SEMIBOLD, heading: 2 }
+        client.chrome.line(mut v, "heading", "Connections by host", heading, p.label)
+        kit.segmented(mut v, "host", "Host", titles, chosen, kit.Segmented { size: .Large }, p) { i => .Host(macs[i]) }
     }
 }
 
 /// One account, its state on the chosen Mac and the button that changes it.
-priv fn Accounts.row(a: Accounts, account: model.Account, last: bool, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+priv fn Accounts.row(a: Accounts, account: model.Account, p: kit.Palette, mut v: ui.View<Msg>) {
     let connected = account.connected.find_index({ h => h == a.host }) is .Some(_)
-    let status = w - BUTTON - 144.0
-    kit.place_symbol(
-        mut v, "symbol", .PersonCropCircleFill, ui.Rect.new(10.0, 14.0, 36.0, 36.0), 28.0, p.secondary,
-    )
-    kit.place_label(
-        mut v, "name", account.name, ui.Rect.new(54.0, 13.0, status - 60.0, 20.0),
-        ui.Font.sized(kit.BODY, ui.FACE_SEMIBOLD), p.label,
-    )
-    kit.place_label(
-        mut v, "provider", account.provider.title(), ui.Rect.new(54.0, 33.0, status - 60.0, 19.0),
-        ui.Font.sized(12.0, ui.FACE_REGULAR), p.secondary,
-    )
-    kit.place_symbol(
-        mut v, "mark", if connected { .CheckmarkCircleFill } else { .MinusCircle },
-        ui.Rect.new(status, 21.5, 18.0, 18.0), kit.BODY, if connected { p.green } else { p.secondary },
-    )
-    kit.place_label(
-        mut v, "status", if connected { "Connected" } else { "Disconnected" },
-        ui.Rect.new(status + 22.0, 22.0, 106.0, 20.0), ui.Font.sized(kit.BODY, ui.FACE_REGULAR), p.secondary,
-    )
-    let title = if connected { "Disconnect" } else { "Connect" }
-    let help = "$title ${account.name} on ${a.host.name()}"
-    kit.place(mut v, "change", ui.Rect.new(w - BUTTON - 10.0, 20.0, BUTTON, 24.0)) { mut v =>
+    v.row("line", ui.Box { h: .Fill, gap: 10.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+        client.chrome.symbol(mut v, "symbol", .PersonCropCircleFill, 36.0, 28.0, p.secondary)
+        v.col("words", ui.Box { h: .Hug, gap: kit.SPACE_XS, pad: ui.Insets { bottom: 3.0 } }) { mut v =>
+            client.chrome.line(mut v, "name", account.name, client.chrome.Line { face: ui.FACE_SEMIBOLD }, p.label)
+            let quiet = client.chrome.Line { text: .Callout }
+            client.chrome.line(mut v, "provider", account.provider.title(), quiet, p.secondary)
+        }
+        v.row("state", ui.Box { w: .Fixed(STATE), h: .Hug, pad: ui.Insets { bottom: 3.0 } }) { mut v =>
+            let (mark, words, ink): (kit.Symbol, str, ui.Color) = if connected {
+                (.CheckmarkCircleFill, "Connected", p.green)
+            } else {
+                (.MinusCircle, "Disconnected", p.secondary)
+            }
+            kit.status_line(mut v, "status", mark, words, ink, p)
+        }
+        let title = if connected { "Disconnect" } else { "Connect" }
+        let help = "$title ${account.name} on ${a.host.name()}"
+        let role: kit.Role = if connected { .Destructive } else { .Primary }
         kit.button(
-            mut v, "button", title,
-            kit.Button { role: if connected { .Destructive } else { .Primary }, w: BUTTON, name: help.clone() }, p,
+            mut v, "change", title, kit.Button { role, w: BUTTON, name: help.clone() }, p,
             .Connect { account: account.id.clone(), on: !connected },
         )
-        kit.tip(mut v, "button", a.tips, help) { move m => .Tip(move m) }
+        kit.tip(mut v, "change", a.tips, help) { move m => .Tip(move m) }
     }
-    if !last { kit.rule(mut v, "rule", 10.0, 63.0, w - 20.0, p) }
 }
 
 /// The tip that is due. Draw it at the end of the window's root.

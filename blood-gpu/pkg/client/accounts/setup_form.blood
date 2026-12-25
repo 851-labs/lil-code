@@ -1,34 +1,42 @@
 /// How the account setup looks: the form, and the page that offers to sign in.
 namespace client.accounts
 
-priv const LEFT: f32 = 34.0
-/// The middle of the row at the bottom.
-priv const FOOT: f32 = 451.0
+/// Around the form.
+priv const SIDE: f32 = 34.0
+/// Under the buttons at the bottom.
+priv const UNDER: f32 = 35.0
 
-/// A button of the form, with the height of its size. `y` is its middle.
-priv struct Push { x: f32, y: f32, w: f32, b: kit.Button = kit.Button {}, tip: str = "" }
+/// A button of the form. Its tip is its title when it has none of its own.
+priv struct Push { b: kit.Button = kit.Button {}, tip: str = "" }
 priv fn Setup.push(
-    s: Setup, key: str, title: str, at: Push, p: kit.Palette, move msg: SetupMsg, mut v: ui.View<SetupMsg>
+    s: Setup, key: str, title: str, look: Push, p: kit.Palette, move msg: SetupMsg, mut v: ui.View<SetupMsg>
 ) {
-    let b = kit.Button { w: at.w, ..at.b.clone() }
-    let h = if b.h > 0.0 { b.h } else { b.size.height() }
-    let tip = if at.tip.is_empty() { title.clone() } else { at.tip.clone() }
-    kit.place(mut v, key, ui.Rect.new(at.x, at.y - h / 2.0, at.w, h)) { mut v =>
-        kit.button(mut v, "button", title, b, p, move msg)
-        kit.tip(mut v, "button", s.tips, tip) { move m => .Tip(move m) }
-    }
+    kit.button(mut v, key, title, look.b, p, move msg)
+    let tip = if look.tip.is_empty() { title } else { look.tip }
+    kit.tip(mut v, key, s.tips, tip) { move m => .Tip(move m) }
 }
-/// Words that show in full when the pointer rests on them.
-priv fn Setup.hint(s: Setup, key: str, text: str, r: ui.Rect, mut v: ui.View<SetupMsg>) {
-    kit.place(mut v, key, r) { mut v =>
-        kit.tip_area(mut v, s.tips, text, .Nothing) { move m => .Tip(move m) }
-    }
+/// Shows `text` in full when the pointer rests on the words just drawn as `key`.
+priv fn Setup.hint(s: Setup, key: str, text: str, mut v: ui.View<SetupMsg>) {
+    v.on_input(|move _i| -> ui.Reply<SetupMsg> { .Pass })
+    v.skip_tab()
+    kit.tip_for(mut v, v.scope_id().child(key), s.tips, text) { move m => .Tip(move m) }
 }
 
 /// Draws the form in the open stack. What is behind it belongs to the owner.
 pub fn Setup.draw(s: Setup, p: kit.Palette, size: ui.Size, mut v: ui.View<SetupMsg>) {
-    if s.state.needs_sign_in() { s.sign_in(p, size.w, mut v) } else { s.form(p, size.w - LEFT * 2.0, mut v) }
-    s.foot(p, size.w - LEFT, mut v)
+    let w = size.w - SIDE * 2.0
+    let pad = ui.Insets { left: SIDE, top: 40.0, right: SIDE, bottom: UNDER }
+    v.col("form", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), pad }) { mut v =>
+        if s.state.needs_sign_in() {
+            s.sign_in(p, w, mut v)
+            v.spacer("rest", .Fill, .Fill)
+        } else {
+            s.form(p, w, mut v)
+            v.spacer("rest", .Fill, .Fill)
+            s.status(p, mut v)
+        }
+        s.foot(p, mut v)
+    }
 }
 /// The tip that is due. Draw it at the end of the window's root.
 pub fn Setup.draw_over(s: Setup, p: kit.Palette, mut v: ui.View<SetupMsg>) {
@@ -37,35 +45,32 @@ pub fn Setup.draw_over(s: Setup, p: kit.Palette, mut v: ui.View<SetupMsg>) {
 
 priv fn Setup.form(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>) {
     let state = s.state
-    let editing = state.progress.is_empty()
-    let body = ui.Font.sized(kit.BODY, ui.FACE_REGULAR)
-    kit.place_label(
-        mut v, "heading", "Accounts", ui.Rect.new(LEFT, 40.0, w, 34.0), ui.Font.sized(25.0, ui.FACE_BOLD), p.label, 1,
-    )
-    s.methods(p, w, mut v)
-    kit.place_label(mut v, "source", state.billing_summary(), ui.Rect.new(LEFT, 132.0, w, 36.0), body, p.secondary)
-    kit.panel(mut v, "tool", ui.Rect.new(LEFT, 177.0, w, 64.0), p) { mut v => s.tool(p, w, mut v) }
-    kit.place_label(
-        mut v, "section", state.section_title(), ui.Rect.new(LEFT, 260.0, w, 21.0),
-        ui.Font.sized(14.0, ui.FACE_SEMIBOLD), p.label, 2,
-    )
-    if state.provider == model.LocalProvider.OpenCode {
-        kit.place(mut v, "model", ui.Rect.new(LEFT + w / 2.0, 257.0, w / 2.0, 25.0)) { mut v =>
-            kit.text_field(
-                mut v, "field", "OpenCode model, starting with openai slash", state.model,
-                kit.Field { w: w / 2.0, h: 25.0, prompt: "openai/model-id", use: kit.Use { enabled: editing } }, p,
-            ) { move t =>
-                .Do(.Model(move t))
+    v.col("parts", ui.Box { h: .Hug, gap: 9.0 }) { mut v =>
+        let big = v.style(ui.Style { font: TITLE, color: .Some(p.label), pad: ui.Insets { left: kit.CELL, bottom: 10.0 } })
+        v.text_box("heading", "Accounts", .Fill, .Fixed(40.0), big)
+        v.describe_heading(1)
+        v.col("paid by", ui.Box { h: .Hug, gap: 15.0 }) { mut v =>
+            s.methods(p, w, mut v)
+            // Room for two lines, so that nothing moves with another method.
+            v.text_box("source", state.billing_summary(), .Fill, .Fixed(36.0), quiet(p.secondary, mut v))
+        }
+        s.tool(p, w, mut v)
+        v.col("sign in", ui.Box { h: .Hug, gap: 7.0, pad: ui.Insets { top: 7.0 } }) { mut v =>
+            s.section(p, w, mut v)
+            if state.uses_api { s.billing(p, w, mut v) } else {
+                v.text_box("instruction", state.instruction(), .Fill, .Hug, quiet(p.secondary, mut v))
+                if state.has_tool() {
+                    let pad = ui.Insets { top: kit.SPACE_XS }
+                    v.col("command", ui.Box { h: .Hug, pad }) { mut v => s.command_line(p, mut v) }
+                }
             }
         }
     }
-    if state.uses_api { s.billing(p, w, mut v) } else {
-        kit.place_label(mut v, "instruction", state.instruction(), ui.Rect.new(LEFT, 289.0, w, 20.0), body, p.secondary)
-        if state.has_tool() {
-            kit.place(mut v, "command", ui.Rect.new(LEFT, 316.0, w, 22.0)) { mut v => s.command_line(p, mut v) }
-        }
-    }
-    s.status(p, w, mut v)
+}
+priv const TITLE: ui.Font = ui.Font { size_pt: 25.0, face: ui.FACE_BOLD }
+/// Body text with the sides of an AppKit label.
+priv fn quiet(ink: ui.Color, mut v: ui.View<SetupMsg>) -> ui.StyleId {
+    v.style(ui.Style { font: kit.Text.Body.font(), color: .Some(ink), pad: ui.Insets.xy(kit.CELL, 0.0) })
 }
 
 /// A subscription or an API account of each provider.
@@ -76,15 +81,9 @@ priv fn Setup.methods(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>
         let symbol: kit.Symbol = if m.uses_api { .Key } else { client.symbols.provider(.Tool(m.provider), .Key) }
         items.push(kit.Segment { title: m.title(), symbol })
     }
+    let chosen = [all.find_index({ m => m == s.state.method() }) ?? 0]
     let look = kit.Segmented { size: .Large, w, use: kit.Use { enabled: s.state.can_choose_provider() } }
-    kit.place(mut v, "methods", ui.Rect.new(LEFT, 89.0, w, 28.0)) { mut v =>
-        kit.segmented(
-            mut v, "segments", "Provider and billing", items, [all.find_index({ m => m == s.state.method() }) ?? 0],
-            look, p,
-        ) { i =>
-            .Method(i)
-        }
-    }
+    kit.segmented(mut v, "methods", "Provider and billing", items, chosen, look, p) { i => .Method(i) }
 }
 
 /// Which tool answers, with a way to look for it again or to choose another one.
@@ -93,35 +92,56 @@ priv fn Setup.tool(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>) {
     let provider = state.provider.title()
     let found = state.has_tool()
     let use = kit.Use { enabled: state.progress.is_empty() }
-    let right = w - 14.0
     let check: f32 = if found { 30.0 } else { 115.0 }
-    let room = right - 152.0 - check
-    kit.place_symbol(mut v, "symbol", .Terminal, ui.Rect.new(14.0, 19.5, 24.0, 24.0), 17.0, p.secondary)
-    let name = if found { "$provider executable" } else { provider.clone() }
-    kit.place_label(
-        mut v, "name", if state.is_detected() { "$name · Detected" } else { name },
-        ui.Rect.new(48.0, 13.0, room, 18.0), ui.Font.sized(kit.BODY, ui.FACE_SEMIBOLD), p.label,
-    )
-    let small = ui.Font.sized(12.0, ui.FACE_REGULAR)
-    let path = state.executable()
-    let short = if found { kit.shorten(mut v, path, small, room - 4.0, .Middle) } else { "Not found" }
-    kit.place_label(mut v, "path", short, ui.Rect.new(48.0, 33.0, room, 18.0), small, p.secondary)
-    if found { s.hint("whole path", path, ui.Rect.new(48.0, 33.0, room, 18.0), mut v) }
-    let again = kit.Button {
-        symbol: .ArrowClockwise, h: if found { 17.0 } else { 0.0 }, name: "Check again for $provider", use
+    let panel = ui.Box {
+        h: .Fixed(64.0), gap: kit.SPACE_M, align: .Center, pad: ui.Insets.xy(INSET, 0.0)
+        style: v.style(kit.group_box(p))
     }
-    s.push(
-        "check", if found { "" } else { "Check Again" },
-        Push { x: right - 94.0 - check, y: 32.5, w: check, b: again, tip: "Check Again" }, p, .Do(.CheckAgain), mut v,
-    )
-    s.push(
-        "choose", "Choose…",
-        Push {
-            x: right - 86.0, y: 32.0, w: 86.0, b: kit.Button { name: "Choose $provider executable", use }
-            tip: "Choose executable"
-        },
-        p, .Pick, mut v,
-    )
+    v.row("tool", panel) { mut v =>
+        client.chrome.symbol(mut v, "symbol", .Terminal, SYMBOL, 17.0, p.secondary)
+        v.col("words", ui.Box { h: .Hug, gap: kit.SPACE_XS, pad: ui.Insets { bottom: 3.0 } }) { mut v =>
+            let name = if found { "$provider executable" } else { provider.clone() }
+            let title = if state.is_detected() { "$name · Detected" } else { name }
+            client.chrome.line(mut v, "name", title, client.chrome.Line { face: ui.FACE_SEMIBOLD }, p.label)
+            let path = state.executable()
+            let room = w - (INSET + kit.SPACE_M) * 2.0 - SYMBOL - check - kit.SPACE_S - CHOOSE
+            let short = if found { kit.shorten(mut v, path, kit.Text.Callout.font(), room, .Middle) } else { "Not found" }
+            client.chrome.line(mut v, "path", short, client.chrome.Line { text: .Callout }, p.secondary)
+            if found { s.hint("path", path, mut v) }
+        }
+        v.row("buttons", ui.Box { w: .Hug, h: .Hug, gap: kit.SPACE_S, align: .Center }) { mut v =>
+            let again = kit.Button {
+                symbol: .ArrowClockwise, w: check, h: if found { 17.0 } else { 0.0 }
+                name: "Check again for $provider", use
+            }
+            let title = if found { "" } else { "Check Again" }
+            s.push("check", title, Push { b: again, tip: "Check Again" }, p, .Do(.CheckAgain), mut v)
+            let other = kit.Button { w: CHOOSE, name: "Choose $provider executable", use }
+            s.push("choose", "Choose…", Push { b: other, tip: "Choose executable" }, p, .Pick, mut v)
+        }
+    }
+}
+/// Inside the panel of the tool.
+priv const INSET: f32 = 14.0
+priv const SYMBOL: f32 = 24.0
+priv const CHOOSE: f32 = 86.0
+
+/// What comes next, and the model for the tool that needs one.
+priv fn Setup.section(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>) {
+    let state = s.state
+    v.row("section", ui.Box { h: .Fixed(25.0), align: .Center, pad: ui.Insets { left: kit.CELL } }) { mut v =>
+        let title = client.chrome.Line { text: .Large, face: ui.FACE_SEMIBOLD, heading: 2 }
+        // The words stand a point above the middle of the field.
+        v.col("words", ui.Box { h: .Hug, pad: ui.Insets { bottom: 2.0 } }) { mut v =>
+            client.chrome.line(mut v, "title", state.section_title(), title, p.label)
+        }
+        if state.provider == model.LocalProvider.OpenCode {
+            let use = kit.Use { enabled: state.progress.is_empty() }
+            let look = kit.Field { w: w / 2.0, h: 25.0, prompt: "openai/model-id", use }
+            let name = "OpenCode model, starting with openai slash"
+            kit.text_field(mut v, "model", name, state.model, look, p) { move t => .Do(.Model(move t)) }
+        }
+    }
 }
 
 /// The command that signs in. It can be selected and copied, not changed.
@@ -132,7 +152,7 @@ priv fn Setup.command_line(s: Setup, p: kit.Palette, mut v: ui.View<SetupMsg>) {
         caret_ink: .Some(clear), font: ui.Font.sized(kit.BODY, kit.FACE_CODE_MEDIUM)
         pad: ui.Insets { left: 2.0, top: 0.0, right: 2.0, bottom: 6.0 }
     })
-    v.text_field("text", "Sign-in command", s.command, ui.FieldSpec { w: .Fill, h: .Fill, style: st }) { move c =>
+    v.text_field("text", "Sign-in command", s.command, ui.FieldSpec { w: .Fill, h: .Fixed(22.0), style: st }) { move c =>
         .Command(move c)
     }
     v.skip_tab()
@@ -142,132 +162,112 @@ priv fn Setup.command_line(s: Setup, p: kit.Palette, mut v: ui.View<SetupMsg>) {
 /// Which API account pays, and the consent to that.
 priv fn Setup.billing(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>) {
     let state = s.state
-    let editing = state.progress.is_empty()
     let load = kit.Use { enabled: state.can_load_accounts() }
-    let chosen = s.chosen_account()
-    kit.place(mut v, "accounts", ui.Rect.new(LEFT, 289.0, w - 251.0, 24.0)) { mut v =>
-        kit.popup(
-            mut v, "popup", state.section_title(), chosen,
-            kit.Popup { w: w - 251.0, use: kit.Use { enabled: editing && !state.accounts.is_empty() } }, p,
-            .OpenAccounts,
-        )
-        kit.tip(mut v, "popup", s.tips, chosen) { move m => .Tip(move m) }
+    v.row("account", ui.Box { h: .Hug, gap: kit.SPACE_S }) { mut v =>
+        let chosen = s.chosen_account()
+        let any = kit.Use { enabled: state.progress.is_empty() && !state.accounts.is_empty() }
+        let look = kit.Popup { w: w - LOAD - ADD - kit.SPACE_S * 2.0, use: any }
+        kit.popup(mut v, "accounts", state.section_title(), chosen, look, p, .OpenAccounts)
+        kit.tip(mut v, "accounts", s.tips, chosen) { move m => .Tip(move m) }
+        let fresh = state.accounts.is_empty() && state.error.is_empty()
+        let title = if fresh { "Load Accounts" } else { "Reload Accounts" }
+        s.push("load", title, Push { b: kit.Button { w: LOAD, use: load } }, p, .Do(.LoadAccounts), mut v)
+        let add = "Add ${state.provider.title()} API Account…"
+        let more = Push { b: kit.Button { w: ADD, name: add.clone(), use: load }, tip: add }
+        s.push("add", "Add Account…", more, p, .Do(.AddAccount), mut v)
     }
-    let right = LEFT + w
-    s.push(
-        "load", if state.accounts.is_empty() && state.error.is_empty() { "Load Accounts" } else { "Reload Accounts" },
-        Push { x: right - 243.0, y: 301.0, w: 126.0, b: kit.Button { use: load } }, p, .Do(.LoadAccounts), mut v,
-    )
-    let add = "Add ${state.provider.title()} API Account…"
-    s.push(
-        "add", "Add Account…",
-        Push { x: right - 109.0, y: 301.0, w: 109.0, b: kit.Button { name: add.clone(), use: load }, tip: add }, p,
-        .Do(.AddAccount), mut v,
-    )
-    kit.place(mut v, "allow", ui.Rect.new(LEFT, 328.0, w, 16.0)) { mut v =>
+    v.col("consent", ui.Box { h: .Hug, pad: ui.Insets { top: kit.SPACE_S } }) { mut v =>
         kit.checkbox(
-            mut v, "box", "Use this separately billed API account.", if state.allows_api { .On } else { .Off },
+            mut v, "allow", "Use this separately billed API account.", if state.allows_api { .On } else { .Off },
             kit.Use { enabled: state.can_allow_billing() }, p, .Do(.Allow(!state.allows_api)),
         )
     }
 }
+priv const LOAD: f32 = 126.0
+priv const ADD: f32 = 109.0
 
 /// What is going on, or what to do next.
-priv fn Setup.status(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>) {
+priv fn Setup.status(s: Setup, p: kit.Palette, mut v: ui.View<SetupMsg>) {
     let words = s.state.status_message()
-    if words.is_empty() { return }
     let failed = !s.state.error.is_empty()
-    let font = ui.Font.sized(12.0, ui.FACE_REGULAR)
-    let flow = v.wrap_rich(words, [ui.RichSpan { end: words.len.to_u32(), font }], w - 26.0)
-    let h = std.num.min<f32>(62.0, flow.lines.len().to_f32() * 15.0)
-    let top = 389.0 - h / 2.0
-    if !s.state.progress.is_empty() {
-        kit.place(mut v, "busy", ui.Rect.new(LEFT, top, 16.0, 16.0)) { mut v =>
-            kit.spinner(mut v, "spinner", words, 16.0, p)
+    // It keeps its room, so the buttons under it stay where they are.
+    let room = ui.Box { h: .Fixed(kit.Text.Callout.line() * 4.0), justify: .Center }
+    v.col("status", room) { mut v =>
+        if words.is_empty() { return }
+        v.row("line", ui.Box { h: .Hug, max_h: kit.Text.Callout.line() * 4.0, gap: kit.SPACE_S }) { mut v =>
+            if !s.state.progress.is_empty() {
+                kit.spinner(mut v, "busy", words, 16.0, p)
+            } else {
+                let mark: kit.Symbol = if failed { .ExclamationmarkTriangleFill } else { .InfoCircle }
+                client.chrome.symbol(mut v, "mark", mark, 16.0, kit.BODY, if failed { p.orange } else { p.secondary })
+            }
+            let ink = if failed { p.label } else { p.secondary }
+            let look = v.style(ui.Style { font: kit.Text.Callout.font(), color: .Some(ink) })
+            v.text_box("words", words, .Fill, .Hug, look)
+            s.hint("words", words, mut v)
         }
-    } else {
-        kit.place_symbol(
-            mut v, "mark", if failed { .ExclamationmarkTriangleFill } else { .InfoCircle },
-            ui.Rect.new(LEFT, top, 16.0, 16.0), kit.BODY, if failed { p.orange } else { p.secondary },
-        )
     }
-    // Words start on a whole point.
-    let r = ui.Rect.new(LEFT + 22.0, std.f32.ceil(top), w - 22.0, h)
-    kit.place_label(mut v, "status", words, r, font, if failed { p.label } else { p.secondary })
-    s.hint("whole status", words, r, mut v)
+    v.spacer("under status", .Fill, .Fixed(17.0))
 }
 
 /// The page after a tool answered that nobody is signed in.
 priv fn Setup.sign_in(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>) {
     let state = s.state
-    let editing = state.progress.is_empty()
+    let use = kit.Use { enabled: state.progress.is_empty() }
     let codex = state.provider == model.LocalProvider.Codex
-    let mid = w / 2.0
-    kit.place(mut v, "mark", ui.Rect.new(mid - 48.0, 44.0, 96.0, 96.0)) { mut v =>
-        brand.draw(
-            mut v, "image", state.provider.title(), if codex { .Codex } else { .ClaudeCode },
-            brand.Look { points: 48.0, weight: ui.SYMBOL_MEDIUM, room: .Some(ui.Size { w: 96.0, h: 96.0 }) },
-            if codex { p.label } else { p.orange },
-        )
-        v.decorative()
-    }
-    let room = w - LEFT * 2.0
-    kit.place_label(
-        mut v, "heading", "Connect ${state.provider.title()}", ui.Rect.new(LEFT, 142.0, room, 34.0),
-        ui.Font.aligned(25.0, ui.FACE_BOLD, .Center), p.label, 1,
-    )
-    kit.place_label(
-        mut v, "source", state.billing_summary(), ui.Rect.new(LEFT, 184.0, room, 30.0),
-        ui.Font.aligned(kit.BODY, ui.FACE_REGULAR, .Center), p.secondary,
-    )
-    let account = state.subscription_name()
-    s.push(
-        "sign in", "Sign In with $account",
-        Push {
-            x: mid - 113.0, y: 243.0, w: 226.0
-            b: kit.Button {
-                role: .Primary, size: .Large, symbol: .Safari, name: "Sign in with $account in your browser"
-                use: kit.Use { enabled: editing }
+    v.col("page", ui.Box { h: .Hug, gap: kit.SPACE_S, align: .Center, pad: ui.Insets { top: kit.SPACE_XS } }) { mut v =>
+        v.col("whom", ui.Box { h: .Hug, gap: kit.SPACE_XXS, align: .Center }) { mut v =>
+            brand.draw(
+                mut v, "mark", state.provider.title(), if codex { .Codex } else { .ClaudeCode },
+                brand.Look { points: 48.0, weight: ui.SYMBOL_MEDIUM, room: .Some(ui.Size { w: 96.0, h: 96.0 }) },
+                if codex { p.label } else { p.orange },
+            )
+            v.decorative()
+            let big = ui.Style {
+                font: ui.Font { align: .Center, ..TITLE }, color: .Some(p.label), pad: ui.Insets { bottom: 4.0 }
             }
-        },
-        p, .Do(.SignIn), mut v,
-    )
-    if !editing {
-        kit.place(mut v, "busy", ui.Rect.new(mid - 8.0, 266.0, 16.0, 16.0)) { mut v =>
-            kit.spinner(mut v, "spinner", state.progress, 16.0, p)
+            v.text_box("heading", "Connect ${state.provider.title()}", .Fill, .Fixed(34.0), v.style(big))
+            v.describe_heading(1)
         }
+        let middle = ui.Style { font: kit.Text.Body.centered(), color: .Some(p.secondary) }
+        v.text_box("source", state.billing_summary(), .Fill, .Fixed(30.0), v.style(middle))
+        v.col("open", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { top: 7.0 } }) { mut v =>
+            let account = state.subscription_name()
+            let look = kit.Button {
+                role: .Primary, size: .Large, symbol: .Safari, w: 226.0
+                name: "Sign in with $account in your browser", use
+            }
+            s.push("sign in", "Sign In with $account", Push { b: look }, p, .Do(.SignIn), mut v)
+        }
+        // The spinner has its room also while nothing is going on.
+        v.stack("busy", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0) }) { mut v =>
+            if !state.progress.is_empty() { kit.spinner(mut v, "spinner", state.progress, 16.0, p) }
+        }
+        s.sign_in_status(p, w - 36.0, mut v)
+        s.sign_in_step(use, p, mut v)
     }
-    s.sign_in_status(p, ui.Rect.new(LEFT + 18.0, 292.0, room - 36.0, 58.0), mut v)
-    if state.signing_in() {
-        s.push(
-            "cancel", "Cancel Sign-In",
-            Push {
-                x: mid - 90.0, y: 368.0, w: 180.0
-                b: kit.Button { size: .Large, use: kit.Use { enabled: state.can_cancel_sign_in() } }
-            },
-            p, .Do(.CancelSignIn), mut v,
-        )
-    } else {
-        let login = state.login_command()
+}
+/// Stops the browser's sign-in, or takes the command to do it in Terminal.
+priv fn Setup.sign_in_step(s: Setup, use: kit.Use, p: kit.Palette, mut v: ui.View<SetupMsg>) {
+    v.row("step", ui.Box { w: .Hug, h: .Fixed(kit.Size.Large.height()), align: .Center }) { mut v =>
+        if s.state.signing_in() {
+            let look = kit.Button { size: .Large, w: 180.0, use: kit.Use { enabled: s.state.can_cancel_sign_in() } }
+            s.push("cancel", "Cancel Sign-In", Push { b: look }, p, .Do(.CancelSignIn), mut v)
+            return
+        }
+        let login = s.state.login_command()
         let title = if s.copied { "Command Copied" } else { "Copy Command" }
-        let name = if s.copied { "Command Copied. Copy $login" } else { "Copy $login" }
-        s.push(
-            "copy", title,
-            Push {
-                x: mid - 81.0, y: 368.0, w: 162.0
-                b: kit.Button {
-                    symbol: if s.copied { .Checkmark } else { .DocOnDoc }, name
-                    use: kit.Use { enabled: editing }
-                }
-                tip: login
-            },
-            p, .CopyCommand, mut v,
-        )
+        let look = kit.Button {
+            symbol: if s.copied { .Checkmark } else { .DocOnDoc }, w: 162.0, use
+            name: if s.copied { "Command Copied. Copy $login" } else { "Copy $login" }
+        }
+        s.push("copy", title, Push { b: look, tip: login }, p, .CopyCommand, mut v)
     }
 }
 
-/// The command in the middle of the sentence is set as code.
-priv fn Setup.sign_in_status(s: Setup, p: kit.Palette, r: ui.Rect, mut v: ui.View<SetupMsg>) {
+/// The command in the middle of the sentence is set as code, which only text drawn by hand can do. Room for three
+/// lines.
+priv fn Setup.sign_in_status(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>) {
     let words = s.state.status_message()
     let login = s.state.login_command()
     let end = words.len.to_u32()
@@ -280,67 +280,51 @@ priv fn Setup.sign_in_status(s: Setup, p: kit.Palette, r: ui.Rect, mut v: ui.Vie
     }
     spans.push(ui.RichSpan { end, font: STATUS })
     let color = if s.state.error.is_empty() { p.secondary } else { p.label }
-    kit.place(mut v, "status", r) { mut v =>
+    let line_h = kit.Text.Title3.line()
+    v.stack("status", ui.Box { w: .Fixed(w), h: .Fixed(line_h * 3.0 + 3.0), pad: ui.Insets { top: 3.0 } }) { mut v =>
         v.describe_role(.Label)
         v.describe_name(words)
-        let flow = v.wrap_rich(words, spans, r.w - 4.0)
-        for i in 0..flow.lines.len() {
-            let line = flow.lines[i]
-            for n in line.first.to_u64()..line.last.to_u64() {
-                let run = flow.runs[n]
-                let font = spans[run.span.to_u64()].font
-                // Both fonts stand on the same line.
-                let y = i.to_f32() * 18.0 + (STATUS.size_pt - font.size_pt) * 0.5
-                let _ = v.paint_text(
-                    words[run.start.to_u64()..run.end.to_u64()],
-                    ui.PaintText { at: ui.Rect.new((r.w - line.w) / 2.0 + run.x, y, run.w + 6.0, 18.0), color, font },
-                )
+        v.stack("text", ui.Box { h: .Fill }) { mut v =>
+            let flow = v.wrap_rich(words, spans, w - kit.CELL * 2.0)
+            for i in 0..flow.lines.len() {
+                let line = flow.lines[i]
+                for n in line.first.to_u64()..line.last.to_u64() {
+                    let run = flow.runs[n]
+                    let font = spans[run.span.to_u64()].font
+                    // Both fonts stand on the same line.
+                    let y = i.to_f32() * line_h + (STATUS.size_pt - font.size_pt) * 0.5
+                    let _ = v.paint_text(
+                        words[run.start.to_u64()..run.end.to_u64()],
+                        ui.PaintText { at: ui.Rect.new((w - line.w) / 2.0 + run.x, y, run.w + 6.0, line_h), color, font },
+                    )
+                }
             }
+            kit.tip_area(mut v, s.tips, words, .Nothing) { move m => .Tip(move m) }
         }
     }
-    s.hint("whole status", words, r, mut v)
 }
 priv const STATUS: ui.Font = ui.Font { size_pt: 15.0 }
 
 /// Done on the left, and what to do next on the right.
-priv fn Setup.foot(s: Setup, p: kit.Palette, right: f32, mut v: ui.View<SetupMsg>) {
+priv fn Setup.foot(s: Setup, p: kit.Palette, mut v: ui.View<SetupMsg>) {
     let state = s.state
-    let editing = state.progress.is_empty()
-    s.push(
-        "back", if state.needs_sign_in() { "Back" } else { "Done" },
-        Push { x: LEFT, y: FOOT, w: 90.0, b: kit.Button { size: .Large, use: kit.Use { enabled: editing } } }, p,
-        .Do(.Back), mut v,
-    )
-    if state.can_stop {
-        s.push(
-            "stop", "Stop Local Server…",
-            Push {
-                x: LEFT + 102.0, y: FOOT, w: 164.0
-                b: kit.Button { role: .Destructive, use: kit.Use { enabled: editing } }
-            },
-            p, .Stop, mut v,
-        )
-    }
-    if state.offers_installation_guide() {
-        let name = "Open the official ${state.provider.title()} installation guide in your browser"
-        s.push(
-            "guide", "Installation Guide",
-            Push {
-                x: right - 185.0, y: FOOT, w: 185.0
-                b: kit.Button {
-                    size: .Large, symbol: .ArrowUpRightSquare, name, use: kit.Use { enabled: editing }
-                }
-            },
-            p, .Do(.InstallGuide), mut v,
-        )
-    } else {
-        s.push(
-            "connect", state.connect_title(),
-            Push {
-                x: right - 112.0, y: FOOT, w: 112.0
-                b: kit.Button { role: .Primary, size: .Large, use: kit.Use { enabled: state.can_connect() } }
-            },
-            p, .Do(.Connect), mut v,
-        )
+    let use = kit.Use { enabled: state.progress.is_empty() }
+    v.row("foot", ui.Box { h: .Hug, gap: kit.SPACE_M, align: .Center }) { mut v =>
+        let back = Push { b: kit.Button { size: .Large, w: 90.0, use } }
+        s.push("back", if state.needs_sign_in() { "Back" } else { "Done" }, back, p, .Do(.Back), mut v)
+        if state.can_stop {
+            let stop = Push { b: kit.Button { role: .Destructive, w: 164.0, use } }
+            s.push("stop", "Stop Local Server…", stop, p, .Stop, mut v)
+        }
+        v.spacer("between", .Fill, .Fixed(0.0))
+        if state.offers_installation_guide() {
+            let name = "Open the official ${state.provider.title()} installation guide in your browser"
+            let guide = Push { b: kit.Button { size: .Large, symbol: .ArrowUpRightSquare, w: 185.0, name, use } }
+            s.push("guide", "Installation Guide", guide, p, .Do(.InstallGuide), mut v)
+        } else {
+            let ready = kit.Use { enabled: state.can_connect() }
+            let connect = Push { b: kit.Button { role: .Primary, size: .Large, w: 112.0, use: ready } }
+            s.push("connect", state.connect_title(), connect, p, .Do(.Connect), mut v)
+        }
     }
 }

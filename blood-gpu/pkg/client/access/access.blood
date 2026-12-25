@@ -70,72 +70,76 @@ fn Access.proposal(a: Access, approval: model.Approval) -> str {
     approval.action.clone()
 }
 
-priv struct Push { title: str, role: kit.Role = .Plain, enabled: bool, msg: Msg }
 /// A button that says its title once more when the pointer rests on it.
-priv fn Access.button(a: Access, key: str, r: ui.Rect, move b: Push, p: kit.Palette, mut v: ui.View<Msg>) {
-    let Push { title, role, enabled, msg } = move b
-    let look = kit.Button { role, w: r.w, h: r.h, use: kit.Use { enabled } }
-    kit.place(mut v, key, r) { mut v =>
-        kit.button(mut v, "button", title, look, p, move msg)
-        kit.tip(mut v, "button", a.tips, title) { move m => .Tip(move m) }
-    }
+priv fn Access.button(
+    a: Access, key: str, title: str, look: kit.Button, p: kit.Palette, move msg: Msg, mut v: ui.View<Msg>
+) {
+    kit.button(mut v, key, title, look, p, move msg)
+    kit.tip(mut v, key, a.tips, title) { move m => .Tip(move m) }
 }
 /// The tip that is due. Draw it at the end of the window's root.
 pub fn Access.draw_over(a: Access, p: kit.Palette, mut v: ui.View<Msg>) {
     kit.tip_layer(mut v, a.tips, p) { move m => .Tip(move m) }
 }
 
-/// Draws the view `w` wide in the open stack.
+/// Draws the view `w` wide in the open container.
 pub fn Access.draw(a: Access, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
-    let small = ui.Font.sized(12.0, ui.FACE_REGULAR)
-    let strong = ui.Font.sized(kit.BODY, ui.FACE_SEMIBOLD)
-    let report = a.state.report
-    let approval = report.approval.clone()
-    kit.place_label(mut v, "heading", "Server access", ui.Rect.new(8.0, 0.0, w - 120.0, 20.0), strong, p.label)
-    kit.place_label(
-        mut v, "sample", "Sample data", ui.Rect.new(w - 108.0, 0.0, 100.0, 20.0),
-        ui.Font.aligned(12.0, ui.FACE_REGULAR, .Right), p.secondary,
-    )
-    kit.panel(mut v, "panel", ui.Rect.new(0.0, 29.0, w, if approval is .None { 113.0 } else { 166.0 }), p) { mut v =>
-        let ready = report.can_send(false)
-        let symbol: kit.Symbol = if !ready { .ExclamationmarkCircle }
-            else if approval is .None { .ServerRack }
-            else { .HandRaised }
-        kit.place_symbol(
-            mut v, "symbol", symbol, ui.Rect.new(12.0, 16.0, 28.0, 28.0), 22.0,
-            if ready { p.secondary } else { p.orange },
-        )
-        kit.place_label(mut v, "title", a.title(), ui.Rect.new(50.0, 11.0, w - 184.0, 19.0), strong, p.label)
-        kit.place_label(mut v, "host", a.host(), ui.Rect.new(50.0, 30.0, w - 184.0, 19.0), small, p.secondary)
-        a.button(
-            "check", ui.Rect.new(w - 126.0, 15.0, 114.0, 30.0),
-            Push { title: a.check_title(), enabled: a.state.pending is .None, msg: .Check }, p, mut v,
-        )
-        kit.place_label(
-            mut v, "detail", report.detail(), ui.Rect.new(15.0, 60.0, w - 30.0, 48.0),
-            ui.Font.sized(kit.BODY, ui.FACE_REGULAR), p.secondary,
-        )
-        if approval is .Some(asked) { a.request(asked, p, w, mut v) }
+    v.col("access", ui.Box { w: .Fixed(w), h: .Hug, gap: 13.0 }) { mut v =>
+        v.row("head", ui.Box { h: .Hug, pad: ui.Insets.xy(kit.SPACE_S + kit.CELL, 0.0) }) { mut v =>
+            client.chrome.line(mut v, "heading", "Server access", client.chrome.Line { face: ui.FACE_SEMIBOLD }, p.label)
+            let quiet = client.chrome.Line { text: .Callout, w: .Hug }
+            client.chrome.line(mut v, "sample", "Sample data", quiet, p.secondary)
+        }
+        // The panel keeps its height when the words are short.
+        v.col("panel", ui.Box { h: .Hug, min_h: 113.0, style: v.style(kit.group_box(p)) }) { mut v =>
+            a.report(p, mut v)
+            if a.state.report.approval is .Some(asked) {
+                v.stack("rule", ui.Box { h: .Fixed(3.0) }) { mut v => client.chrome.row_line(mut v, 14.0, p) }
+                a.request(asked, p, mut v)
+            }
+        }
     }
 }
-/// The request under a line, with both answers.
-priv fn Access.request(a: Access, asked: model.Approval, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
-    let open = a.state.report.can_decide() && a.state.pending is .None
-    kit.rule(mut v, "rule", 14.0, 110.0, w - 28.0, p)
-    kit.place_label(
-        mut v, "proposal", a.proposal(asked), ui.Rect.new(15.0, 127.0, w - 220.0, 20.0),
-        ui.Font.sized(kit.BODY, ui.FACE_MEDIUM), p.label,
-    )
-    // The folder shows when the pointer rests on the request.
-    kit.place(mut v, "folder", ui.Rect.new(15.0, 127.0, w - 220.0, 20.0)) { mut v =>
-        kit.tip_area(mut v, a.tips, asked.folder, .Nothing) { move m => .Tip(move m) }
+/// How the server is, and what that means.
+priv fn Access.report(a: Access, p: kit.Palette, mut v: ui.View<Msg>) {
+    let report = a.state.report
+    let ready = report.can_send(false)
+    let symbol: kit.Symbol = if !ready { .ExclamationmarkCircle }
+        else if report.approval is .None { .ServerRack }
+        else { .HandRaised }
+    let pad = ui.Insets { left: kit.SPACE_M, top: 11.0, right: kit.SPACE_M, bottom: 11.0 }
+    v.row("server", ui.Box { h: .Hug, gap: kit.SPACE_M, align: .Center, pad }) { mut v =>
+        client.chrome.symbol(mut v, "symbol", symbol, 28.0, 22.0, if ready { p.secondary } else { p.orange })
+        v.col("words", ui.Box { h: .Hug, gap: 3.0, pad: ui.Insets { bottom: kit.SPACE_XS } }) { mut v =>
+            client.chrome.line(mut v, "title", a.title(), client.chrome.Line { face: ui.FACE_SEMIBOLD }, p.label)
+            client.chrome.line(mut v, "host", a.host(), client.chrome.Line { text: .Callout }, p.secondary)
+        }
+        let look = kit.Button { w: 114.0, h: BUTTON, use: kit.Use { enabled: a.state.pending is .None } }
+        a.button("check", a.check_title(), look, p, .Check, mut v)
     }
-    let deny = Push {
-        title: "Deny", role: .Destructive, enabled: open, msg: .Decide { approval: asked.id.clone(), allow: false }
+    let words = v.style(ui.Style {
+        font: kit.Text.Body.font(), color: .Some(p.secondary), pad: ui.Insets.xy(WORDS, 0.0)
+    })
+    // Room for three lines.
+    v.text_box("detail", report.detail(), .Fill, .Fixed(kit.Text.Body.line() * 3.0), words)
+}
+priv const BUTTON: f32 = 30.0
+/// Where the words under a symbol start.
+priv const WORDS: f32 = 15.0 + kit.CELL
+
+/// The request, with both answers.
+priv fn Access.request(a: Access, asked: model.Approval, p: kit.Palette, mut v: ui.View<Msg>) {
+    let use = kit.Use { enabled: a.state.report.can_decide() && a.state.pending is .None }
+    let pad = ui.Insets { left: WORDS, top: 11.0, right: kit.SPACE_M, bottom: 14.0 }
+    v.row("request", ui.Box { h: .Hug, gap: 3.0, align: .Center, pad }) { mut v =>
+        // The folder shows when the pointer rests on the request.
+        v.stack("asked", ui.Box { h: .Fixed(20.0) }) { mut v =>
+            client.chrome.line(mut v, "proposal", a.proposal(asked), client.chrome.Line { face: ui.FACE_MEDIUM }, p.label)
+            kit.tip_area(mut v, a.tips, asked.folder, .Nothing) { move m => .Tip(move m) }
+        }
+        let deny = kit.Button { role: .Destructive, w: 78.0, h: BUTTON, use }
+        a.button("deny", "Deny", deny, p, .Decide { approval: asked.id.clone(), allow: false }, mut v)
+        let allow = kit.Button { role: .Primary, w: 104.0, h: BUTTON, use }
+        a.button("allow", "Allow once", allow, p, .Decide { approval: asked.id.clone(), allow: true }, mut v)
     }
-    let allow = Push {
-        title: "Allow once", role: .Primary, enabled: open, msg: .Decide { approval: asked.id.clone(), allow: true }
-    }
-    a.button("deny", ui.Rect.new(w - 197.0, 122.0, 78.0, 30.0), move deny, p, mut v)
-    a.button("allow", ui.Rect.new(w - 116.0, 122.0, 104.0, 30.0), move allow, p, mut v)
 }
