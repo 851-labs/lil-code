@@ -14,7 +14,7 @@ pub enum PaletteMsg {
     /// Opens it with this search, or starts a new one if it is open.
     Open { query: str }
     Dismiss
-    Shown { back: ui.Id, focus: ui.Id }
+    Shown { back: ui.Id, focus: ui.Id, list: ui.Id }
     Query { text: str, list: ui.Id }
     Move { by: i32, list: ui.Id }
     /// The pointer moved onto a row.
@@ -76,7 +76,14 @@ pub fn CommandPalette.on<Msg>(mut s: CommandPalette, move m: PaletteMsg, actions
     match move m {
         .Open { query } => { s = CommandPalette { open: true, query: move query, turn: s.turn + 1, shown: s.shown, back: s.back, embedded: s.embedded } }
         .Dismiss => s.dismiss(mut c)
-        .Shown { back, focus } => { if !s.shown { s.shown = true; s.back = back; c.focus(focus) } }
+        .Shown { back, focus, list } => {
+            if s.shown { return .None }
+            s.shown = true
+            s.back = back
+            c.focus(focus)
+            // It may have been scrolled when it closed.
+            c.scroll(list, .Start, false)
+        }
         .Query { text, list } => {
             if text == s.query { return .None }
             s.query = move text
@@ -149,7 +156,7 @@ pub fn command_palette<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, s: Command
     v.end(move panel)
     v.end(move place)
     v.end(move all)
-    if !s.shown { v.tell(send(.Shown { back: v.focused_id(), focus: field })) }
+    if !s.shown { v.tell(send(.Shown { back: v.focused_id(), focus: field, list })) }
 }
 
 fn palette_head<Msg: std.Clone>(mut v: ui.View<Msg>, query: str, o: PaletteLook, w: f32, list: ui.Id, p: Palette, send: |move PaletteMsg| -> Msg) {

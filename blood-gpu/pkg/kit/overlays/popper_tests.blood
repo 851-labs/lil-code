@@ -198,6 +198,22 @@ test "a palette in a page takes the keyboard only from someone who clicks it" {
     assert d.s.log == ["ran 2", "ran 20"]
 }
 
+test "a palette that was scrolled opens at its top again" {
+    let d = desk()
+    ui.dispatch_with(mut d.w, mut d.s, .Palette(.Open { query: "" }), draw, on)
+    d.frames(3)
+    let at = d.w.place_named("New thread, ⌘N")
+    assert at is .Some(_)
+    d.key(.Up)
+    d.frames(10)
+    assert d.w.place_named("New thread, ⌘N") != at
+    d.key(.Escape)
+    d.frames(40)
+    ui.dispatch_with(mut d.w, mut d.s, .Palette(.Open { query: "" }), draw, on)
+    d.frames(3)
+    assert d.w.place_named("New thread, ⌘N") == at
+}
+
 test "a press beside the palette only closes it" {
     let d = desk()
     d.click(60.0, 145.0)
