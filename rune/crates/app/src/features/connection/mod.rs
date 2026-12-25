@@ -175,6 +175,14 @@ pub fn opened(app: &mut App) {
     }
 }
 
+/// Put a token where [`launch`] looks for the one it saved.
+pub fn give(secrets: &dyn lil_rune_core::SecretStore, url: &str, token: &str) {
+    let entry = zeroize::Zeroizing::new(format!("{url}\n{token}"));
+    if secrets.save(saved::TOKEN, entry.as_bytes()).is_err() {
+        eprintln!("Can’t keep the token.");
+    }
+}
+
 /// The window opened. Reconnect the way the person left it.
 pub fn launch(app: &mut App) {
     connect::launch(app);

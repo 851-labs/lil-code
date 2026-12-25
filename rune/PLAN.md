@@ -84,6 +84,7 @@ Reads use one narrow token. Project tools use a token for that project with only
 ## Run and check
 
 - `scripts/bundle.sh` builds the app with its own copy of the server. Debug builds accept `LIL_RUNE_SCRATCH=<folder>` to keep data in that folder and credentials in memory.
+- `scripts/demo.py` opens the app on a real server full of sample projects and conversations, all in one folder. Run `scripts/bundle.sh` first.
 - `cargo test --workspace` needs `../server` built first. `LIL_RUNE_SNAP=<folder>` also writes a picture of each screen, and `LIL_RUNE_LIGHT=1` makes them light.
 - `scripts/conformance.sh` runs the tests and fails unless the app itself completed every method.
 

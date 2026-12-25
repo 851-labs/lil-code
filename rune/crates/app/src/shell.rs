@@ -63,9 +63,19 @@ fn scratch() -> Option<PathBuf> {
     cfg!(debug_assertions).then(|| dir.into())
 }
 
+/// The server that `scripts/demo.py` started, in place of a saved token.
+fn given() -> Keychain {
+    let secrets = Keychain::memory();
+    let var = |name| std::env::var(name).ok();
+    if let (Some(url), Some(token)) = (var("LIL_CODE_URL"), var("LIL_CODE_TOKEN")) {
+        connection::give(&secrets, &url, &token);
+    }
+    secrets
+}
+
 fn init() -> App {
     let (data, secrets) = match scratch() {
-        Some(dir) => (dir, Keychain::memory()),
+        Some(dir) => (dir, given()),
         None => (data_dir(), Keychain::system()),
     };
     let runtime = tokio::runtime::Builder::new_multi_thread()
