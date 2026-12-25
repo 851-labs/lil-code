@@ -4,7 +4,7 @@ Package {
     entry: "pixelbook.main"
     deps: [
         Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }, Dep { name: "kit", allow_ffi: true }
-        Dep { name: "brand" }
+        Dep { name: "brand", allow_ffi: true }
         Dep { name: "replay", allow_ffi: true }, Dep { name: "client", allow_ffi: true }, Dep { name: "model" }
         Dep { name: "text" }
     ]

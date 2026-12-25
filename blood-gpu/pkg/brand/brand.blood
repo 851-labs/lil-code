@@ -69,7 +69,7 @@ priv fn provider_key(name: str) -> str { std.text.lower(name).replace(" ", "").r
 /// letter's surroundings: what a square box of the same width doesn't cut off.
 pub fn Mark.size(s: Mark, points: f32, weight: u8 = ui.SYMBOL_REGULAR) -> ui.Size {
     let (regular, black) = harness_width(s.resource())
-    // As in `mac/harness_marks_mac.inc`: the medium scale, and the weights measured from AppKit.
+    // As in `pkg/ui/mac/outlines_mac.inc`: the medium scale, and the weights measured from AppKit.
     let w: f32 = match weight {
         1 => 0.02, 2 => 0.17, 3 => 0.37, 4 => 0.66, 5 => 0.92, 6 => -0.48, 7 => -0.87, 8 => -1.07, _ => -0.18
     }

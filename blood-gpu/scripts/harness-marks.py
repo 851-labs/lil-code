@@ -11,8 +11,21 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SETS = ROOT / "macos/Packages/MisoMacUI/Sources/MisoMacUI/Resources/Harness.xcassets"
-OUT = ROOT / "blood-gpu/pkg/ui/mac/harness_outlines_mac.inc"
-WIDTHS = ROOT / "blood-gpu/pkg/brand/widths.blood"
+BRAND = ROOT / "blood-gpu/pkg/brand"
+OUT = BRAND / "marks.c"
+WIDTHS = BRAND / "widths.blood"
+# From the top to the bottom of a mark's box: 96 units around the middle of a capital letter, which AppKit centers.
+TOP, HEIGHT = -83.23, 96
+HEAD = """// The marks of the harnesses, as symbols that the engine draws. licenses.txt says where the artwork comes from.
+// Made by scripts/harness-marks.py from the Mac app's Harness.xcassets. Don't edit it.
+#include "../ui/mac/ui_outlines.h"
+
+static const UiOutline marks[] = {
+"""
+TAIL = """};
+
+__attribute__((constructor)) static void add_marks(void) { ui_add_outlines(marks, sizeof marks / sizeof marks[0]); }
+"""
 # How far a drawing may be off the straight line, in units of a hundredth of a point.
 TOLERANCE = 0.002
 
@@ -44,10 +57,9 @@ def main() -> None:
         steps = ",".join(number(c - b) for b, c in zip(regular[1], black[1]))
         width, step = number(regular[2]), number(black[2] - regular[2])
         widths.append(f'        "{folder.stem}" => ({regular[2]:.1f}, {black[2] - regular[2]:.3f})\n')
-        marks.append(f'    {{ "{folder.stem}", {width}, {step}, "{regular[0]}",\n'
+        marks.append(f'    {{ "{folder.stem}", {{ 0, {TOP}, {width}, {HEIGHT} }}, {step}, false, "{regular[0]}",\n'
                      f"      (const float[]){{ {points} }},\n      (const float[]){{ {steps} }} }},\n")
-    head = "// Made by scripts/harness-marks.py from the Mac app's Harness.xcassets. Don't edit it.\n"
-    OUT.write_text(head + "static const HarnessMark harness_marks[] = {\n" + "".join(marks) + "};\n")
+    OUT.write_text(HEAD + "".join(marks) + TAIL)
     WIDTHS.write_text("/// Made by scripts/harness-marks.py. Don't edit it.\nnamespace brand\n\n"
                       "/// How wide a mark is at Regular with its margins, in hundredths of a point size, and how much Black adds.\n"
                       "fn harness_width(resource: str) -> (f32, f32) {\n    match resource {\n"

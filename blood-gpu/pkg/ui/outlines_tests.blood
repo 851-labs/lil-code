@@ -1,0 +1,56 @@
+/// Symbols that a package brings along (`mac/ui_outlines.h`).
+namespace ui.outlines_tests
+
+// A square with a smaller one inside it, both in the same direction, once for each fill rule.
+priv const PROGRAM: str = "#import <AppKit/AppKit.h>
+#include \"pkg/ui/mac/outlines_mac.inc\"
+static const float squares[] = { 10,-90, 90,-90, 90,-10, 10,-10, 30,-70, 70,-70, 70,-30, 30,-30 };
+static const UiOutline outlines[] = {
+    { \"test.solid\", { 0, -100, 100, 100 }, 0, false, \"MLLLZMLLLZ\", squares, NULL },
+    { \"test.ring\", { 0, -100, 100, 100 }, 0, true, \"MLLLZMLLLZ\", squares, NULL },
+};
+static int alpha(const char *name, uint8_t weight, int x, int y) {
+    static uint8_t px[128 * 128 * 4];
+    memset(px, 0, sizeof px);
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef ctx = CGBitmapContextCreate(px, 128, 128, 8, 512, space, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    draw_outline(ctx, outline_named((const uint8_t *)name, strlen(name)), weight, 78.0, 128, 128, 128, 128);
+    CGContextRelease(ctx);
+    CGColorSpaceRelease(space);
+    return px[(y * 128 + x) * 4 + 3];
+}
+int main(void) { @autoreleasepool {
+    if (outline_named((const uint8_t *)\"test.ring\", 9)) return 1;
+    ui_add_outlines(outlines, 2);
+    if (outline_named((const uint8_t *)\"test.rin\", 8)) return 2;
+    if (alpha(\"test.solid\", 0, 64, 64) != 255 || alpha(\"test.solid\", 0, 32, 64) != 255) return 3;
+    if (alpha(\"test.ring\", 0, 64, 64) != 0 || alpha(\"test.ring\", 5, 32, 64) != 255) return 4;
+    if (alpha(\"test.ring\", 0, 8, 8) != 0) return 5;
+    NSImage *image = ui_outline_image(@\"test.ring\", 13.0);
+    return image.template && image.size.width == 17.0 && !ui_outline_image(@\"gear\", 13.0) ? 0 : 6;
+} }
+"
+
+priv fn run(argv: Vec<str>) -> std.sys.Output needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd = std.sys.command(argv[0u64])
+    for i in 1..argv.len() { std.sys.arg(mut cmd, argv[i]) }
+    std.sys.Process.run_status(cmd)?
+}
+
+test "a package adds symbols as outlines, with either fill rule and with one drawing for all weights" {
+    if std.os.target_os() != 1u8 { return }
+    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
+        let folder = std.r#test.TempDir.with_prefix("ui_outlines")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let source: str = folder.join("outlines.m")?
+        let program: str = folder.join("outlines.bin")?
+        std.sys.write_text(source, PROGRAM)?
+        let built = run([
+            "xcrun", "clang", "-std=c23", "-Wall", "-Wextra", "-Werror", "-fobjc-arc", "-I."
+            source, "-framework", "AppKit", "-o", program.clone()
+        ])?
+        assert built.status is std.sys.Exit.Code { code: 0 }
+        let ran = run([program])?
+        assert ran.status is std.sys.Exit.Code { code: 0 }
+    }
+}
