@@ -1,0 +1,47 @@
+/// What the sample windows rely on: histories that fit their accounts, and turns that end.
+namespace model
+
+test "every sample conversation can be opened and belongs to an account and a project" {
+    let client = MockClient {}
+    let seen: Set<str> = Set.new()
+    for c in client.history {
+        assert seen.insert(c.id.clone()) && !c.title.is_empty() && !c.entries.is_empty()
+        assert c.entries[0].starts_turn() && client.projects.contains(c.project)
+        let who = c.draft.identity.clone()
+        let i = client.accounts.find_index({ a => a.id == who.account_id }) ?? fail NotFound {}
+        let account = client.accounts[i].clone()
+        assert account.provider == who.provider && account.models.contains(who.model)
+        assert account.connected.contains(who.host)
+    }
+}
+
+test "a turn ends once, at any pace, and asks only for access that includes edits" {
+    let client = MockClient {}
+    for account in client.accounts {
+        for model_name in account.models {
+            for access in Access.all() {
+                let identity = Identity { account_id: account.id.clone(), provider: account.provider.clone(), model: model_name.clone() }
+                let input = Draft { text: "Fix the focus ring", access, identity }
+                let steps = MockClient.run(Turn { thread: "t", run: 7, project: "miso", input })
+                let ends = [i for i in 0..steps.len() if steps[i].event is .Finished | .Request(_) | .Failed(_)]
+                assert ends == [steps.len() - 1]
+                assert (steps[steps.len() - 1].event is .Request(_)) == (access == Access.Ask)
+                let work = [i for i in 0..steps.len() if steps[i].event is .Work { .. }]
+                assert work.is_empty() != (account.provider == .Tool(.Codex))
+            }
+        }
+    }
+}
+
+test "only an approved edit changes a file, and it is the one that was asked for" {
+    for approval in [sample_review(), Approval { id: "example-test-7", action: "Add a test", folder: "/" }] {
+        for allow in [true, false] {
+            let decision = Decision { approval: approval.clone(), allow }
+            let steps = MockClient.run(Turn { thread: "t", run: 7, project: "miso", input: Draft {}, decision: .Some(decision) })
+            let changed = [change.path.clone() for step in steps if step.event is .Change(change)]
+            assert changed == (if allow { [approved_patch(approval).path] } else { [] })
+            assert steps[steps.len() - 1].event is .Finished
+        }
+    }
+    assert approved_patch(sample_review()).path == "Tests/SidebarTests.swift"
+}

@@ -162,7 +162,7 @@ pub fn SidebarItem.from_key(key: str) -> Option<SidebarItem> {
         "archived" => return .Some(.Group(.Archived))
         _ => ()
     }
-    let slash = key.find("/") catch { _ => return .None }
+    let slash = key.find("/") catch { NotFound {} => return .None }
     let id = key[slash + 1..].clone()
     match key[..slash] {
         "thread" => .Some(.Thread(id))

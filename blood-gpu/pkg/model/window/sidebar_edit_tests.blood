@@ -66,3 +66,71 @@ test "a move goes to the server only when the directory shown allows it" {
     assert app.perform(.Organize(.Reorder { section: "a", down: false })).is_empty()
     assert app.perform(.Organize(.Reorder { section: "a", down: true })).len() == 1
 }
+
+priv fn random_edit(mut r: std.rand.Rng, step: u64) -> SidebarEdit {
+    let thread = "t${r.below(10)}"
+    let section = ["a", "b", "new", "missing"][r.below(4)].clone()
+    let before = if r.below(2) == 0 { "" } else { "t${r.below(10)}" }
+    let loose = r.below(4) == 0
+    match r.below(8) {
+        0 => .Create { id: section, name: "Section ${r.below(4)}" }
+        1 => .Rename { id: section, name: "Name $step" }
+        2 => .Reorder { id: section, before: ["", "a", "b", "new"][r.below(4)].clone() }
+        // Seldom, so that the sections fill up.
+        3 if loose => .Remove(section)
+        3 => .Create { id: section, name: "Section $step" }
+        4 => .Pin { thread, pinned: r.below(2) == 0 }
+        5 => .Archive { thread, archived: r.below(3) == 0 }
+        6 => .Place { thread, destination: .Pinned, before }
+        _ => .Place { thread, destination: if loose { .Ungrouped } else { .Section(section) }, before }
+    }
+}
+/// The conversations under each heading, as "heading: t1 t2".
+priv fn placed_threads(rows: Vec<SidebarRow>) -> Map<SidebarGroup, Vec<str>> {
+    let found: Map<SidebarGroup, Vec<str>> = Map.new()
+    let group = SidebarGroup.Main
+    for row in rows {
+        match row.item {
+            .Group(next) => group = next.clone()
+            .Thread(id) => {
+                let members = found.lookup(group) ?? []
+                members.push(id.clone())
+                found.insert(group.clone(), members)
+            }
+        }
+    }
+    found
+}
+
+test "after any edits each conversation has one place, in the order the directory gives" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let state = directory_state(.None)
+    let d = (state.directory.clone() ?? fail NotFound {}).settled()
+    for step in 0..80 {
+        let edit = random_edit(mut r, step)
+        let old = d.clone()
+        if !d.apply(edit) {
+            assert d.pinned == old.pinned && d.sections == old.sections && d.entries == old.entries
+            continue
+        }
+        let app = App.connect(ConnectedState { directory: .Some(d.clone()), ..state.clone() }, WindowDrafts {})
+        let layout = SidebarLayout { collapsed: [] }
+        let rows = layout.rows(app, false)
+        let shown = [id.clone() for row in rows if row.item is .Thread(id)]
+        shown.sort()
+        assert shown == ["t$i" for i in 0..9]
+        let places = placed_threads(rows)
+        let archived = [e.id.clone() for e in d.entries if e.archived]
+        let pinned = [id.clone() for id in d.pinned if !archived.contains(id)]
+        assert (places.lookup(.Pinned) ?? []) == pinned && (places.lookup(.Archived) ?? []) == archived
+        let filed: Vec<str> = []
+        for section in d.sections {
+            let members = [id.clone() for id in section.members if !archived.contains(id) && !pinned.contains(id)]
+            assert (places.lookup(.Custom(section.id.clone())) ?? []) == members
+            filed.append_move(members)
+        }
+        let rest = [e.id.clone() for e in d.entries if !e.archived && !pinned.contains(e.id) && !filed.contains(e.id)]
+        assert (places.lookup(.Main) ?? []) == rest
+        for row in rows { assert SidebarItem.from_key(row.item.key()) == .Some(row.item.clone()) }
+    }
+}

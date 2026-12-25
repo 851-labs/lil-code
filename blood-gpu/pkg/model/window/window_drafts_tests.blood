@@ -98,3 +98,96 @@ test "the next save recovers from a failed one" {
     let _ = d.saved(true)
     assert !d.problem
 }
+
+/// What the window's drafts say, in a form that can be compared.
+priv fn kept(w: SavedWindow) -> Vec<SavedDraft> {
+    let ids = w.threads.keys()
+    ids.sort()
+    let all = [w.fresh.clone()]
+    for id in ids { all.push(w.threads.get_cloned(id) ?? SavedDraft {}) }
+    all
+}
+
+test "any order of edits, sends and answers loses no text and reuses no request" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let d = editor(SavedWindow {})
+    let all = Grant { project: true, approvals: true }
+    let sent: Vec<(str, SavedDraft)> = []
+    let used: Set<str> = Set.new()
+    for step in 0..200 {
+        let id = ["", "a", "b"][r.below(3)].clone()
+        let (before, revision) = (kept(d.value), d.revision)
+        let old = d.input(id)
+        match r.below(6) {
+            0 => d.select(id)
+            1 => {
+                let access = Access.all()[r.below(3)]
+                if d.edit(Input { text: "text $step", access }, id, all) {
+                    assert d.input(id).text == "text $step" && d.input(id).request.is_none()
+                }
+            }
+            2 => {
+                let open = d.value.selected.clone()
+                let first = d.input(open).request.is_none()
+                if d.begin_submission(open, "m", "u$step") is .Some(draft) {
+                    let request = draft.request.clone() ?? fail NotFound {}
+                    assert used.insert(request.id.clone()) == first
+                    sent.push((open, draft))
+                }
+            }
+            answer => if !sent.is_empty() {
+                let (to, draft) = sent[r.below(sent.len())].clone()
+                let current = d.input(to)
+                let known = current == draft
+                match answer {
+                    3 => assert d.acknowledge(draft, to) == known
+                    4 => assert d.reject_stale(draft, to) == known
+                    _ => d.withdraw(draft, to)
+                }
+                // Only an answer to exactly this message changes it, and only a receipt clears it.
+                if !known { assert d.input(to) == current }
+                if known && answer != 3 { assert d.input(to).text == draft.text && d.input(to).request.is_none() }
+            }
+        }
+        if kept(d.value) != before { assert d.revision > revision }
+        if d.value.selected != id && d.input(id) != old { assert d.input(id).text == old.text || d.input(id).text.is_empty() }
+    }
+    assert used.len() > 1
+}
+
+test "whenever the disk is slow, one save runs at a time and the last one has everything" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let d = editor(SavedWindow {})
+    let disk = ""
+    let writing = Option<str>.None
+    for step in 0..100 {
+        let effects = match r.below(4) {
+            0 => {
+                d.edit_while_connecting("text $step")
+                d.save_soon()
+            }
+            1 => d.save_due(d.revision)
+            2 => d.flush()
+            _ => {
+                if writing is .Some(text) { disk = text.clone() }
+                writing = .None
+                d.saved(true)
+            }
+        }
+        for effect in effects {
+            if effect is .Save { window, .. } {
+                assert writing.is_none()
+                writing = .Some(window.fresh.text.clone())
+            }
+        }
+        assert d.busy() == writing.is_some()
+    }
+    let last = d.flush()
+    for _ in 0..3 {
+        for effect in last { if effect is .Save { window, .. } { writing = .Some(window.fresh.text.clone()) } }
+        if writing is .Some(text) { disk = text.clone() }
+        writing = .None
+        last = d.saved(true)
+    }
+    assert disk == d.value.fresh.text && !d.busy() && !d.problem
+}
