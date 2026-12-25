@@ -46,6 +46,9 @@ priv fn way(start: Option<u64>, long: f32, p: kit.Palette, mut v: ui.View<Msg>) 
     if v.now_ns > from { (v.now_ns - from).to_f32() / long } else { 0.0 }
 }
 
+/// Where the composer of a new conversation is: a little under the middle, so that it and its heading are in it.
+priv fn fresh_y(h: f32, tall: f32) -> f32 { (h - tall) / 2.0 + 17.0 }
+
 /// Draws the window `w` by `h` in the open container.
 pub fn Window.draw(s: Window, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg>) {
     let node = v.scope_id().child("window")
@@ -61,7 +64,7 @@ pub fn Window.draw(s: Window, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg
     let (to, _) = s.composer.settled(setup, p, column, mut v)
     let tall = v.spring("tall", to, kit.GROW)
     let low = h - tall - UNDER
-    let middle = (h - tall) / 2.0 + 17.0
+    let middle = fresh_y(h, tall)
     let gone = ease_out(way(s.turned, GLIDE_NS, p, mut v))
     let y = if s.is_fresh() { low + (middle - low) * gone } else { middle + (low - middle) * gone }
     let fade = 0.3 + 0.7 * way(s.turned, FADE_NS, p, mut v)
@@ -70,46 +73,14 @@ pub fn Window.draw(s: Window, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg
     let clip = v.style(ui.Style { clip_children: true })
     v.stack("window", ui.Box { w: .Fixed(w), h: .Fixed(h), style: clip }) { mut v =>
         v.row("panes", ui.Box { h: .Fill }) { mut v =>
-            v.stack("side", ui.Box { w: .Fixed(left), h: .Fill, style: clip }) { mut v =>
-                s.ground(.Side, mut v)
-                // A closing pane slides out whole; its content keeps the width it had.
-                let whole = std.num.max<f32>(left, s.panes.open.left)
-                v.row("slide", ui.Box { h: .Fill, justify: .End }) { mut v =>
-                    v.stack("content", ui.Box { w: .Fixed(whole), h: .Fill }) { mut v =>
-                        v.scope("list", |move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut v =>
-                            s.sidebar.draw(app, p, whole, h, mut v)
-                        }
-                    }
-                }
-            }
+            v.stack("side", ui.Box { w: .Fixed(left), h: .Fill, style: clip }) { mut v => s.side(p, a, mut v) }
             v.describe_name("Sidebar")
-            v.stack(
-                "main",
-                ui.Box {
-                    w: .Fixed(main), h: .Fill, style: v.style(ui.Style { bg: .Some(p.content), clip_children: true })
-                },
-            ) { mut v =>
+            let page = v.style(ui.Style { bg: .Some(p.content), clip_children: true })
+            v.stack("main", ui.Box { w: .Fixed(main), h: .Fill, style: page }) { mut v =>
                 s.conversation(setup, p, a, mut v)
             }
             v.describe_name("Conversation")
-            v.stack("info", ui.Box { w: .Fixed(right), h: .Fill, style: clip }) { mut v =>
-                s.ground(.Info, mut v)
-                let whole = std.num.max<f32>(right, s.panes.open.right)
-                // Another conversation brings its own changes at once: two lists never mix.
-                v.stack(
-                    "content ${app.selected}",
-                    ui.Box {
-                        w: .Fixed(whole), h: .Fill
-                        style: v.style(ui.Style { transition: .Snap, snap_children: true })
-                    },
-                ) { mut v =>
-                    if right > 0.0 {
-                        v.scope("slot", |move m: SlotMsg| -> Msg { .Slot(move m) }) { mut v =>
-                            s.slots.draw_changes(p.on_glass(), whole, h, right, mut v)
-                        }
-                    }
-                }
-            }
+            v.stack("info", ui.Box { w: .Fixed(right), h: .Fill, style: clip }) { mut v => s.info(p, a, mut v) }
             v.describe_name("Inspector")
         }
         s.dividers(p, a, mut v)
@@ -125,6 +96,33 @@ pub fn Window.draw(s: Window, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg
             mut v, "palette", s.palette, actions, kit.PaletteLook { glass: s.glass + 6 }, ui.Size { w, h }, p,
         ) { move m =>
             .Palette(move m)
+        }
+    }
+}
+
+/// The sidebar. A closing pane slides out whole; its content keeps the width it had.
+priv fn Window.side(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
+    s.ground(.Side, mut v)
+    let whole = std.num.max<f32>(a.left, s.panes.open.left)
+    v.row("slide", ui.Box { h: .Fill, justify: .End }) { mut v =>
+        v.stack("content", ui.Box { w: .Fixed(whole), h: .Fill }) { mut v =>
+            v.scope("list", |move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut v =>
+                s.sidebar.draw(s.work.app, p, whole, a.h, mut v)
+            }
+        }
+    }
+}
+/// The inspector. Another conversation brings its own changes at once: two lists never mix.
+priv fn Window.info(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
+    s.ground(.Info, mut v)
+    let whole = std.num.max<f32>(a.right, s.panes.open.right)
+    let still = v.style(ui.Style { transition: .Snap, snap_children: true })
+    let box = ui.Box { w: .Fixed(whole), h: .Fill, style: still }
+    v.stack("content ${s.work.app.selected}", box) { mut v =>
+        if a.right > 0.0 {
+            v.scope("slot", |move m: SlotMsg| -> Msg { .Slot(move m) }) { mut v =>
+                s.slots.draw_changes(p.on_glass(), whole, a.h, a.right, mut v)
+            }
         }
     }
 }
@@ -159,6 +157,9 @@ pub fn Window.draw_over(s: Window, p: kit.Palette, mut v: ui.View<Msg>) {
     kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) }
 }
 
+/// Larger than any text style, as the Swift app has it.
+priv const GREETING: ui.Font = ui.Font { size_pt: 29.0, face: ui.FACE_SEMIBOLD, align: .Center }
+
 priv fn Window.conversation(s: Window, setup: kit.composer.Setup, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
     let app = s.work.app
     let fresh = s.is_fresh()
@@ -170,13 +171,12 @@ priv fn Window.conversation(s: Window, setup: kit.composer.Setup, p: kit.Palette
     s.backdrop(p, above, mut v)
     if fresh {
         // The question stays where the composer goes, and fades in there.
-        let y = (a.h - a.tall) / 2.0 + 17.0
+        let y = fresh_y(a.h, a.tall)
         kit.place_styled(
             mut v, "heading", ui.Rect.new(0.0, y - 71.0, a.main, 36.0),
             ui.Style { opacity: a.fade, blocks_input: false },
         ) { mut v =>
-            let font = ui.Font.aligned(29.0, ui.FACE_SEMIBOLD, .Center)
-            let look = v.style(ui.Style { color: .Some(p.label), font })
+            let look = v.style(ui.Style { color: .Some(p.label), font: GREETING })
             v.text_box("t", "What should we work on?", .Fill, .Fill, look)
             v.describe_heading(1)
         }
@@ -188,7 +188,7 @@ priv fn Window.conversation(s: Window, setup: kit.composer.Setup, p: kit.Palette
     }
     let risen = rise(way(s.arrived, RISE_NS, p, mut v))
     kit.place_styled(
-        mut v, "composer", ui.Rect.new(a.x, a.y + 8.0 * (1.0 - risen), a.column, a.tall),
+        mut v, "composer", ui.Rect.new(a.x, a.y + kit.SPACE_S * (1.0 - risen), a.column, a.tall),
         ui.Style { opacity: 0.65 + 0.35 * risen },
     ) { mut v =>
         // What the panel doesn't use must not reach the conversation behind it.

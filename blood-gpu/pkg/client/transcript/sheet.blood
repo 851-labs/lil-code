@@ -30,7 +30,7 @@ pub fn Sheet.review(request: model.conversation.Approval, allow: bool) -> Sheet 
     } else {
         request.details.clone()
     }
-    .Review { request: request.clone(), allow, view: kit.transcript.State.plain(details, 8.0, 22.0) }
+    .Review { request: request.clone(), allow, view: kit.transcript.State.plain(details, kit.SPACE_S, 22.0) }
 }
 fn State.open_sheet(mut s: State, move sheet: Sheet) {
     s.sheet = move sheet
@@ -50,24 +50,8 @@ fn Sheet.asks(s: Sheet) -> bool { s is .Question(_) || s is .Review { .. } }
 
 fn State.on_sheet(mut s: State, move msg: SheetMsg, mut cmds: ui.Cmds<Msg>) -> Out {
     match move msg {
-        .Text(m) => {
-            let sheet = std.mem.replace(mut s.sheet, Sheet.None)
-            s.sheet = match move sheet {
-                .File { name, view } => {
-                    // Text in a sheet can be selected and copied, and asks for nothing else.
-                    let _ = cmds.scope(|move m: kit.transcript.Msg| -> Msg { .Sheet(.Text(move m)) }) { mut c =>
-                        view.on(move m, mut c)
-                    }
-                    .File { name, view }
-                }
-                .Review { request, allow, view } => {
-                    let _ = cmds.scope(|move m: kit.transcript.Msg| -> Msg { .Sheet(.Text(move m)) }) { mut c =>
-                        view.on(move m, mut c)
-                    }
-                    .Review { request, allow, view }
-                }
-                other => move other
-            }
+        .Text(m) => cmds.scope(|move m: kit.transcript.Msg| -> Msg { .Sheet(.Text(move m)) }) { mut c =>
+            s.on_text(move m, mut c)
         }
         .Shown(id) => {
             s.stage = .Open
@@ -82,32 +66,43 @@ fn State.on_sheet(mut s: State, move msg: SheetMsg, mut cmds: ui.Cmds<Msg>) -> O
         }
         .Skip => return s.close_with(false)
         .Accept => return s.close_with(true)
-        .Pick { field, option } => {
-            let sheet = std.mem.replace(mut s.sheet, Sheet.None)
-            s.sheet = match move sheet {
-                .Question(form) => {
-                    form.pick(field, option)
-                    .Question(move form)
-                }
-                other => move other
-            }
+        .Pick { field, option } => if s.take_form() is .Some(form) {
+            form.pick(field, option)
+            s.sheet = .Question(form)
         }
-        .Words { field, msg: change } => {
-            let sheet = std.mem.replace(mut s.sheet, Sheet.None)
-            let done = false
-            s.sheet = match move sheet {
-                .Question(form) => {
-                    done = cmds.scope(|move m: ui.AreaMsg| -> Msg { .Sheet(.Words { field, msg: move m }) }) { mut c =>
-                        form.type_in(field, move change, mut c)
-                    }
-                    .Question(move form)
-                }
-                other => move other
+        .Words { field, msg: change } => if s.take_form() is .Some(form) {
+            let done = cmds.scope(|move m: ui.AreaMsg| -> Msg { .Sheet(.Words { field, msg: move m }) }) { mut c =>
+                form.type_in(field, move change, mut c)
             }
+            s.sheet = .Question(form)
             if done { return s.close_with(true) }
         }
     }
     .Nothing
+}
+/// Text in a sheet can be selected and copied, and asks for nothing else.
+priv fn State.on_text(mut s: State, move msg: kit.transcript.Msg, mut cmds: ui.Cmds<kit.transcript.Msg>) {
+    s.sheet = match move std.mem.replace(mut s.sheet, Sheet.None) {
+        .File { name, view } => {
+            let _ = view.on(move msg, mut cmds)
+            .File { name, view }
+        }
+        .Review { request, allow, view } => {
+            let _ = view.on(move msg, mut cmds)
+            .Review { request, allow, view }
+        }
+        other => move other
+    }
+}
+/// Takes the open form out to change it. The caller puts it back.
+priv fn State.take_form(mut s: State) -> Option<Form> {
+    match move std.mem.replace(mut s.sheet, Sheet.None) {
+        .Question(form) => .Some(move form)
+        other => {
+            s.sheet = move other
+            .None
+        }
+    }
 }
 /// The default button, or the one beside it. A form that is not complete stays open.
 priv fn State.close_with(mut s: State, yes: bool) -> Out {
@@ -166,10 +161,12 @@ priv fn preview_size(w: f32, h: f32) -> ui.Size {
     ui.Size { w: std.num.clamp(w - 64.0, 260.0, 760.0), h: std.num.clamp(h - 110.0, 220.0, 540.0) }
 }
 
+/// Rounder than a panel in the window, as the sheets of macOS 27 are.
+priv const RADIUS: f32 = 20.0
 /// Between a sheet's side and what is on it.
 priv const EDGE: f32 = 20.0
 /// Around the title and the line under it, which have the sides of an AppKit label.
-priv const HEAD_PAD: ui.Insets = ui.Insets { left: EDGE + kit.CELL, top: 21.0, right: EDGE, bottom: 16.0 }
+priv const HEAD_PAD: ui.Insets = ui.Insets { left: EDGE + kit.CELL, top: 21.0, right: EDGE, bottom: kit.SPACE_L }
 priv const TITLE: client.chrome.Line = client.chrome.Line { face: ui.FACE_BOLD, heading: 1 }
 
 /// Whether the keyboard is in the open sheet yet.
@@ -182,7 +179,7 @@ priv struct Panel { name: str, w: f32, h: ui.Sizing, stage: Stage, focus: Vec<st
 priv fn panel(p: kit.Palette, mut v: ui.View<SheetMsg>, move sheet: Panel, body: |mut ui.View<SheetMsg>| -> ()) {
     let Panel { name, w, h, stage, focus, enter } = move sheet
     let st = v.style(ui.Style {
-        radius: 20.0, squircle: true, bg: .Some(p.window), border_w: 0.5, border: .Some(p.separator)
+        radius: RADIUS, squircle: true, bg: .Some(p.window), border_w: 0.5, border: .Some(p.separator)
         shadow_blur: 40.0, shadow_dy: 14.0, shadow_alpha: 0.28, clip_children: true
     })
     v.col("panel", ui.Box { w: .Fixed(w), h, style: st }) { mut v =>

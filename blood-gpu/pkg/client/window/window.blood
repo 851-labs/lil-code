@@ -48,7 +48,7 @@ pub struct Frame {
     pub note: str = ""
 }
 /// A window on a page of a gallery, beside others and with shortcuts of its own.
-pub fn Frame.on_page() -> Frame { Frame { lights: true, corners: 12.0, shortcuts: false } }
+pub fn Frame.on_page() -> Frame { Frame { lights: true, corners: kit.RADIUS_GROUP, shortcuts: false } }
 
 pub struct Window {
     pub work: client.workspace.Workspace
@@ -202,15 +202,7 @@ pub fn Window.on(mut w: Window, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
             return w.composed(move out, mut cmds)
         }
         .Do(action) => w.perform(move action, mut cmds)
-        .Slot(m) => {
-            let asked = w.slots.talk.sheet.asks()
-            let out = cmds.scope(|move m: SlotMsg| -> Msg { .Slot(move m) }) { mut c => w.slots.on(move m, mut c) }
-            // A form that closes without an answer gives the keyboard back to the card that opened it.
-            if asked && !w.slots.talk.sheet.is_open() && out is .Nothing {
-                if w.slots.review_focus(slot_id(w.node)) is .Some(id) { cmds.focus(id) }
-            }
-            return w.answer(move out, mut cmds)
-        }
+        .Slot(m) => return w.on_slot(move m, mut cmds)
         .New => {
             let _ = w.command(.Dismiss, mut cmds)
             w.perform(.NewThread, mut cmds)
@@ -269,6 +261,15 @@ pub fn Window.on(mut w: Window, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
     .Nothing
 }
 
+priv fn Window.on_slot(mut w: Window, move m: SlotMsg, mut cmds: ui.Cmds<Msg>) -> Out {
+    let asked = w.slots.talk.sheet.asks()
+    let out = cmds.scope(|move m: SlotMsg| -> Msg { .Slot(move m) }) { mut c => w.slots.on(move m, mut c) }
+    // A form that closes without an answer gives the keyboard back to the card that opened it.
+    if asked && !w.slots.talk.sheet.is_open() && out is .Nothing {
+        if w.slots.review_focus(slot_id(w.node)) is .Some(id) { cmds.focus(id) }
+    }
+    w.answer(move out, mut cmds)
+}
 priv fn Window.on_side(mut w: Window, move m: client.sidebar.Msg, mut cmds: ui.Cmds<Msg>) -> Out {
     let out = cmds.scope(|move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut c =>
         w.sidebar.on(move m, w.work.app, mut c)
