@@ -5,30 +5,32 @@ namespace live
 /// The newest page, in front of the older turns that were already loaded. After a long
 /// disconnect there may be a gap between them. Then only the new page counts, and it says where
 /// older ones begin.
-fn Transcript.after(head: Transcript, history: Option<Transcript>) -> Transcript {
-    let .Some(old) = history else { return head.clone() }
-    if head.before is .None { return head.clone() }
-    let .Some(boundary) = old.turn_index(head.turns.get_cloned(0)) else { return head.clone() }
-    let kept = [t.clone() for t in old.turns.slice(0, boundary) if !head.has_turn(t.turn_id)]
-    if kept.is_empty() { return head.clone() }
-    let items = [i.clone() for i in old.items if kept.find_index({ t => t.turn_id == i.turn_id }) is .Some(_) && !head.has_item(i.item_id)]
-    kept.append_move(head.turns.clone())
-    items.append_move(head.items.clone())
-    Transcript { turns: kept, items, before: old.before, ..head.clone() }
+fn Transcript.after(move head: Transcript, old: Transcript) -> Transcript {
+    if head.before is .None || head.turns.is_empty() { return head }
+    let .Some(boundary) = old.turn_index(head.turns[0].turn_id) else { return head }
+    let turns = [t.clone() for t in old.turns.view_of()[..boundary] if head.turn_index(t.turn_id) is .None]
+    if turns.is_empty() { return head }
+    let items: Vec<ItemRecord> = []
+    for item in old.items {
+        let kept = turns.find_index({ t => t.turn_id == item.turn_id }) is .Some(_)
+        if kept && !head.has_item(item.item_id) { items.push(item.clone()) }
+    }
+    turns.append_move(std.mem.take(mut head.turns))
+    items.append_move(std.mem.take(mut head.items))
+    Transcript { turns, items, before: old.before, ..head }
 }
 
 /// An older page in front of the turns that were already loaded.
-fn Transcript.before_history(page: Transcript, history: Transcript) -> Transcript {
-    let turns = [t.clone() for t in page.turns if !history.has_turn(t.turn_id)]
-    let items = [i.clone() for i in page.items if !history.has_turn(i.turn_id) && !history.has_item(i.item_id)]
-    turns.append_move(history.turns.clone())
-    items.append_move(history.items.clone())
-    Transcript { turns, items, ..page.clone() }
+fn Transcript.before_history(move page: Transcript, history: Transcript) -> Transcript {
+    page.turns.retain { t => history.turn_index(t.turn_id) is .None }
+    page.items.retain { i => history.turn_index(i.turn_id) is .None && !history.has_item(i.item_id) }
+    page.turns.append_move(history.turns.clone())
+    page.items.append_move(history.items.clone())
+    page
 }
 
-priv fn Transcript.turn_index(t: Transcript, turn: Option<TurnRecord>) -> Option<u64> {
-    let .Some(wanted) = turn else { return .None }
-    t.turns.find_index { x => x.turn_id == wanted.turn_id }
+fn Transcript.last_turn(t: Transcript) -> Option<view TurnRecord> {
+    if t.turns.is_empty() { .None } else { t.turns.get_view(t.turns.len() - 1) }
 }
-priv fn Transcript.has_turn(t: Transcript, id: str) -> bool { t.turns.find_index({ x => x.turn_id == id }) is .Some(_) }
+priv fn Transcript.turn_index(t: Transcript, id: str) -> Option<u64> { t.turns.find_index { x => x.turn_id == id } }
 priv fn Transcript.has_item(t: Transcript, id: str) -> bool { t.items.find_index({ x => x.item_id == id }) is .Some(_) }

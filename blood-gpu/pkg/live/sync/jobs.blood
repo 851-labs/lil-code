@@ -29,7 +29,7 @@ pub fn Workspace.job(w: Workspace, ticket: u64, request: model.ConversationReque
             .Stop { ticket, turn: Receipt { thread_id: t.thread_id.clone(), turn_id: t.turn_id.clone() } }
         }
         .Decide { approval, details, allow } => {
-            let .Some(page) = w.transcripts.get_cloned(request.thread) else { fail .Changed }
+            let .Some(page) = w.transcripts.get_view(request.thread) else { fail .Changed }
             if !shown.can_decide { fail .Denied }
             let review = page.review(shown.subscription, now)
             if !review.still_shows(details, now) || !(review.approval is .Some(a) && a.approval_id == approval) { fail .Changed }
@@ -53,7 +53,7 @@ priv fn Workspace.submission(w: Workspace, ticket: u64, thread: str, draft: mode
         let project = if w.thread(thread) is .Some(t) { t.project_id.clone() ?? "" } else { "" }
         return .Reply { ticket, id, project, thread: thread.clone(), head: request.head_turn_id.clone(), access, prompt }
     }
-    let .Some(account) = w.accounts.find({ a => a.account_id == scope.account }) else { fail .Denied }
+    let .Some(account) = w.account(scope.account) else { fail .Denied }
     if scope.project.is_empty() && access != .None { fail .Invalid }
     let worktree = if draft.worktree { draft.base.clone() } else { "" }
     let start = ThreadStart { project: scope.project.clone(), agent: account.agent.clone(), account: scope.account.clone(), model: request.model.clone(), worktree }

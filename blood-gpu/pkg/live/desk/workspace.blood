@@ -42,12 +42,26 @@ pub struct Workspace {
 /// What the windows show. Only this is read in full.
 @derive(Eq) pub struct Shown { pub threads: Vec<str> = [], pub projects: Vec<str> = [] }
 
-pub fn Workspace.thread(w: Workspace, id: str) -> Option<ThreadRecord> { w.threads.find({ t => t.thread_id == id }) }
+pub fn Workspace.thread(w: Workspace, id: str) -> Option<view ThreadRecord> {
+    if w.threads.find_index({ t => t.thread_id == id }) is .Some(i) { w.threads.get_view(i) } else { .None }
+}
+fn Workspace.account(w: Workspace, id: str) -> Option<view AccountRecord> {
+    if w.accounts.find_index({ a => a.account_id == id }) is .Some(i) { w.accounts.get_view(i) } else { .None }
+}
+fn Workspace.project(w: Workspace, id: str) -> Option<view ProjectRecord> {
+    if w.projects.find_index({ p => p.project_id == id }) is .Some(i) { w.projects.get_view(i) } else { .None }
+}
 /// Trusted by the server, and still the folder that was added.
-fn Workspace.can_use(w: Workspace, p: ProjectRecord) -> bool { p.trusted && !(w.folder(p.project_id) is .Some(f) && !f.is_current) }
-fn Workspace.folder(w: Workspace, project: str) -> Option<KnownFolder> { w.known.folders.find({ f => f.project == project }) }
+fn Workspace.can_use(w: Workspace, p: ProjectRecord) -> bool {
+    p.trusted && !(w.folder(p.project_id) is .Some(f) && !f.is_current)
+}
+fn Workspace.folder(w: Workspace, project: str) -> Option<view KnownFolder> {
+    if w.known.folders.find_index({ f => f.project == project }) is .Some(i) { w.known.folders.get_view(i) } else { .None }
+}
 /// Which folder a project was when it was added. Empty for one that this app didn't add.
-fn Workspace.binding(w: Workspace, project: str) -> str { if w.folder(project) is .Some(f) { f.binding.clone() } else { "" } }
+fn Workspace.binding(w: Workspace, project: str) -> str {
+    if w.folder(project) is .Some(f) { f.binding.clone() } else { "" }
+}
 
 pub fn Workspace.offers(w: Workspace, command: str) -> bool { w.commands.contains(command) }
 
@@ -72,65 +86,87 @@ priv fn Need.covers(n: Need, t: str, project: Option<str>) -> bool {
 
 /// One pass over the server. Only a complete pass becomes a snapshot.
 fn Workspace.read(w: Workspace, a: Api, shown: Shown, need: Need) -> Workspace needs { Host } fails { Failure } {
-    let next = w.clone()
-    if need.everything || !need.projects.is_empty() {
-        next.projects = a.projects()?
-        next.known = a.files.known(w.device_id)?
-        next.accounts = a.accounts()?
-        next.agents = a.agents()?
-        next.threads = a.threads()?
-        next.sidebar = a.sidebar()?
+    let lists = if need.everything || !need.projects.is_empty() {
+        Workspace {
+            projects: a.projects()?, known: a.files.known(w.device_id)?, accounts: a.accounts()?
+            agents: a.agents()?, threads: a.threads()?, sidebar: a.sidebar()?
+        }
+    } else {
+        Workspace {
+            projects: w.projects.clone(), known: w.known.clone(), accounts: w.accounts.clone()
+            agents: w.agents.clone(), threads: w.threads.clone(), sidebar: w.sidebar.clone()
+        }
     }
-    next.transcripts = Map.new()
-    next.changes = Map.new()
-    next.questions = Map.new()
+    let next = Workspace {
+        generation: w.generation, phase: .Ready, device_id: w.device_id.clone(), client_id: w.client_id.clone()
+        commands: w.commands.clone(), ..lists
+    }
     for id in shown.threads {
-        let old = w.transcripts.get_cloned(id)
         let project: Option<str> = if next.thread(id) is .Some(t) { t.project_id.clone() } else { .None }
-        let again = old is .None || need.covers(id, project)
-        let page: Option<Transcript> = if again { a.open_transcript(id, old, need.older.contains(id))? } else { old }
-        let .Some(p) = page else { continue }
-        next.transcripts.insert(id.clone(), p.clone())
-        let patch = if again { a.review(p, w.changes.get_cloned(id)) } else { w.changes.get_cloned(id) }
-        if patch is .Some(found) { next.changes.insert(id.clone(), found) }
-        let question = if !again { w.questions.get_cloned(id) } else if p.asks() { a.question(id, p.thread.turn_id)? } else { Option<QuestionRecord>.None }
-        if question is .Some(q) { next.questions.insert(id.clone(), q) }
+        if w.transcripts.contains(id) && !need.covers(id, project) {
+            next.keep(w, id)
+            continue
+        }
+        let .Some(page) = a.open_transcript(id, w.transcripts.get_view(id), need.older.contains(id))? else { continue }
+        if a.review(page, w.changes.get_view(id)) is .Some(patch) { next.changes.insert(id.clone(), patch) }
+        if page.asks() && a.question(id, page.thread.turn_id)? is .Some(q) { next.questions.insert(id.clone(), q) }
+        next.transcripts.insert(id.clone(), move page)
     }
-    next.branches = Map.new()
     for id in shown.projects {
-        let old = if need.everything { Option<Vec<str>>.None } else { w.branches.get_cloned(id) }
-        next.branches.insert(id.clone(), old ?? a.branches(id))
+        if !need.everything && w.branches.get_view(id) is .Some(old) {
+            next.branches.insert(id.clone(), old.to_owned())
+        } else {
+            next.branches.insert(id.clone(), a.branches(id))
+        }
     }
-    next.phase = .Ready
-    next.failure = .None
     next
+}
+/// Takes over what the snapshot before knows about an open conversation.
+priv fn Workspace.keep(mut w: Workspace, before: Workspace, id: str) {
+    if before.transcripts.get_view(id) is .Some(page) { w.transcripts.insert(id.clone(), page.to_owned()) }
+    if before.changes.get_view(id) is .Some(patch) { w.changes.insert(id.clone(), patch.to_owned()) }
+    if before.questions.get_view(id) is .Some(q) { w.questions.insert(id.clone(), q.to_owned()) }
 }
 
 /// The files that the last turn changed, once it has ended. A saved review never changes.
-priv fn Api.review(a: Api, page: Transcript, old: Option<PatchRecord>) -> Option<PatchRecord> needs { Host } {
+priv fn Api.review(a: Api, page: Transcript, old: Option<view PatchRecord>) -> Option<PatchRecord> needs { Host } {
     let t = page.thread
-    let last = page.turns.get_cloned(page.turns.len() - std.num.min(page.turns.len(), 1)) ?? return .None
+    let .Some(last) = page.last_turn() else { return .None }
     if t.project_id is .None || t.is_active() || !(t.granted() is .Some(.ReadOnly | .Ask)) { return .None }
     if last.turn_id != t.turn_id || last.access != t.access { return .None }
-    if old is .Some(o) && o.turn_id == t.turn_id && o.available { return .Some(o.clone()) }
+    if old is .Some(o) && o.turn_id == t.turn_id && o.available { return .Some(o.to_owned()) }
     a.changes(t)
 }
 
 /// Nothing when the conversation is gone. The newest page is always read last, so that an older
 /// page can't bring back an earlier head.
-priv fn Api.open_transcript(a: Api, id: str, old: Option<Transcript>, older: bool) -> Option<Transcript> needs { Host } fails { Failure } {
-    let known = old.clone()
-    if older && old is .Some(o) && o.before is .Some(cursor) {
+priv fn Api.open_transcript(
+    a: Api
+    id: str
+    old: Option<view Transcript>
+    older: bool
+) -> Option<Transcript> needs { Host } fails { Failure } {
+    let .Some(known) = old else { return a.newest_page(id)? }
+    if older && known.before is .Some(cursor) {
         let page = a.transcript(id, .Some(cursor))?
-        if !page.thread.is_same(o.thread) || page.sequence < o.sequence { fail .Unreadable }
-        known = .Some(page.before_history(o))
+        if !page.thread.is_same(known.thread) || page.sequence < known.sequence { fail .Unreadable }
+        let longer = page.before_history(known)
+        let .Some(head) = a.newest_page(id)? else { return .None }
+        return .Some(head.joined(longer)?)
     }
-    let head = match try a.transcript(id, .None) {
-        .Ok(page) => page.clone()
-        .Err(f) => if f.is_code("not_found") { return .None } else { fail f.clone() }
+    let .Some(head) = a.newest_page(id)? else { return .None }
+    .Some(head.joined(known)?)
+}
+priv fn Api.newest_page(a: Api, id: str) -> Option<Transcript> needs { Host } fails { Failure } {
+    match move (try a.transcript(id, .None)) {
+        .Ok(page) => .Some(page)
+        .Err(f) => if f.is_code("not_found") { .None } else { fail f }
     }
+}
+/// The newest page with the older turns that `known` has.
+priv fn Transcript.joined(move head: Transcript, known: Transcript) -> Transcript fails { Failure } {
     // A conversation that was moved to another account or project starts afresh.
-    if known is .Some(k) && !head.thread.is_same(k.thread) { return .Some(head) }
-    if known is .Some(k) && head.sequence < k.sequence { fail .Unreadable }
-    .Some(head.after(known))
+    if !head.thread.is_same(known.thread) { return head }
+    if head.sequence < known.sequence { fail .Unreadable }
+    head.after(known)
 }

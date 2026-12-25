@@ -53,12 +53,14 @@ priv fn Desk.connect(mut d: Desk, i: u64, provider: model.LocalProvider) -> Vec<
     [.Arrange { ticket: d.wait(window, .Account), job: .ConnectTool(provider) }]
 }
 
-fn Desk.needs_repair(d: Desk, account: str) -> bool { d.view.accounts.find({ a => a.account_id == account }) is .Some(a) && d.view.connected(a).needs_connection }
+fn Desk.needs_repair(d: Desk, account: str) -> bool {
+    d.view.account(account) is .Some(_) && !d.view.has_connected(account)
+}
 /// Choosing an account that lost its sign-in or key is asking to connect it again.
 fn Desk.repair(mut d: Desk, i: u64, account: str) -> Handled {
-    let .Some(a) = d.view.accounts.find({ a => a.account_id == account }) else { return Handled {} }
-    let provider = model.LocalProvider.find(a.agent)
-    if a.billing() is .Subscription { return d.choose_harness(i, provider) }
+    let .Some(a) = d.view.account(account) else { return Handled {} }
+    let (provider, billing) = (model.LocalProvider.find(a.agent), a.billing())
+    if billing is .Subscription { return d.choose_harness(i, provider) }
     Handled { deliveries: [.Accounts { window: d.windows[i].id, provider, api: true }] }
 }
 
@@ -114,8 +116,8 @@ fn Desk.arranged_setup(mut d: Desk, ticket: u64, answer: SetupAnswer) -> Vec<Del
 fn Desk.arrive(mut d: Desk, i: u64, app: model.App) -> Vec<Errand> {
     let .Some(arrival) = d.windows[i].arriving.clone() else { return [] }
     let listed = match arrival {
-        .Project(id) => d.view.projects.find({ p => p.project_id == id }) is .Some(_)
-        .Account(id) => d.view.accounts.find({ a => a.account_id == id }) is .Some(a) && !d.view.connected(a).needs_connection
+        .Project(id) => d.view.project(id) is .Some(_)
+        .Account(id) => d.view.has_connected(id)
     }
     if !listed && d.view.phase is .Ready { return [] }
     let seat = d.windows[i].clone()

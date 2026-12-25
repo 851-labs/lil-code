@@ -102,7 +102,7 @@ priv fn Desk.settle_in(mut d: Desk, i: u64) -> Vec<Errand> {
     if d.view.device_id.is_empty() || d.view.generation == 0 || !(d.view.phase is .Ready) { return [] }
     if d.windows[i].first && d.windows[i].bound is .None && d.windows[i].project.is_empty() && d.windows[i].moving is .None {
         let last = d.view.known.last.project
-        if d.view.projects.find({ p => p.project_id == last && d.view.can_use(p) }) is .Some(_) { d.windows[i].project = last.clone() }
+        if d.view.project(last) is .Some(p) && d.view.can_use(p) { d.windows[i].project = last.clone() }
     }
     if d.windows[i].account.is_empty() && d.windows[i].moving is .None && d.windows[i].selected.is_empty() {
         let first = d.view.first_account()
@@ -126,10 +126,10 @@ priv fn Workspace.first_account(w: Workspace) -> str {
     let wanted: Vec<str> = [w.known.last.account.clone()]
     for a in w.known.accounts { wanted.push(a.id.clone()) }
     for a in w.accounts { wanted.push(a.account_id.clone()) }
-    for id in wanted {
-        if w.accounts.find({ a => a.account_id == id }) is .Some(a) && !w.connected(a).needs_connection { return id.clone() }
+    for id in move wanted {
+        if w.has_connected(id) { return id }
     }
-    if w.accounts.get_cloned(0) is .Some(a) { a.account_id.clone() } else { "" }
+    if w.accounts.is_empty() { "" } else { w.accounts[0].account_id.clone() }
 }
 
 /// Puts the window's drafts in its editor. Only drafts for where it goes now count.

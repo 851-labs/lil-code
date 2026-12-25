@@ -44,11 +44,11 @@ test "an approval keeps the exact action" {
 
 test "a new page replaces its turns and keeps the older ones" {
     let old = page(1, 4, .Some(1), "a")?
-    assert page(3, 5, .Some(3), "b")?.after(.Some(old.clone())).shape() == "u1 u2 u3 u4 u5 | i1a i2a i3b i4b i5b | 1"
+    assert page(3, 5, .Some(3), "b")?.after(old).shape() == "u1 u2 u3 u4 u5 | i1a i2a i3b i4b i5b | 1"
     // A gap: nothing connects the old turns to the new page.
-    assert page(7, 8, .Some(7), "b")?.after(.Some(old.clone())).shape() == "u7 u8 | i7b i8b | 7"
+    assert page(7, 8, .Some(7), "b")?.after(old).shape() == "u7 u8 | i7b i8b | 7"
     // The page is the whole conversation.
-    assert page(3, 5, .None, "b")?.after(.Some(old)).shape() == "u3 u4 u5 | i3b i4b i5b | 0"
+    assert page(3, 5, .None, "b")?.after(old).shape() == "u3 u4 u5 | i3b i4b i5b | 0"
 }
 
 test "an older page goes in front" {
