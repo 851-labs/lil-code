@@ -184,13 +184,14 @@ static void place_pane(UiNativePane *pane, const NativePane *p, CGFloat sc) {
 }
 
 // Places every pane of the frame about to be presented and hides the rest. The changes stay in the
-// thread's open transaction. The caller presents with UI_PRESENT_SYNC_TX, which adds the drawables
-// to that transaction and then commits it, so panes and pixels appear together.
+// thread's open transaction. The caller presents with UI_PRESENT_SYNC_TX, which adds the pixels to
+// that transaction and then commits it, so panes and pixels appear together (layer_ring_mac.inc).
 uint64_t blood_ui_place_panes(uint64_t host, const NativePane *panes, uint64_t count) {
     BORROW_SHELL(s, host);
     if (!s || s->headless || !s->window || !s->metal_view || ![NSThread isMainThread]) return 0;
     @autoreleasepool {
         [CATransaction setDisableActions:YES];
+        if (count > 0) ui_metal_use_layer_contents(s->metal);
         NSView *root = s->window.contentView;
         CGFloat sc = s->ui_scale > 0.0f ? s->ui_scale : 1.0f;
         CGFloat left = 0, right = root.bounds.size.width;

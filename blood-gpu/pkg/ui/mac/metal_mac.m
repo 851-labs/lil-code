@@ -16,6 +16,7 @@
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
 #import <QuartzCore/CATransaction.h>
+#import <IOSurface/IOSurfaceObjC.h>
 #import <CoreVideo/CoreVideo.h>
 #import <IOSurface/IOSurfaceRef.h>
 #import <CoreText/CoreText.h>
@@ -398,6 +399,8 @@ typedef struct {
 
 static atomic_uint_fast64_t g_trace_win_seq = 0;
 
+#include "layer_ring_mac.inc"
+
 struct UiMetal {
     id<MTLDevice>              device;
     id<MTLCommandQueue>        queue;
@@ -414,6 +417,11 @@ struct UiMetal {
     CAMetalLayer              *overlay_layer;
     bool                       overlay_dirty;
     bool                       overlay_allocated;
+    // Set once the window has native panes: both layers then show plain contents.
+    bool                       layer_contents;
+    bool                       layer_presented;
+    UiLayerRing                ring;
+    UiLayerRing                overlay_ring;
     id<MTLTexture>             offscreen_tex;
 #ifdef UI_METAL_TEST
     uint32_t                   test_offscreen_w;
@@ -4954,6 +4962,7 @@ void ui_metal_set_overlay_layer(UiMetal *m, void *ca_metal_layer_or_null) {
     CAMetalLayer *prev = m->overlay_layer;
     if (ov == prev) return;
     m->overlay_layer = ov;
+    layer_ring_reset(&m->overlay_ring);
     // Mark a newly attached layer dirty because we cannot clear CAMetalLayer.contents on detach/attach;
     // if the caller reuses a layer and the first frame has no painted overlay primitives, clear it once.
     m->overlay_dirty = (ov != nil);
@@ -4982,6 +4991,10 @@ void ui_metal_set_overlay_layer(UiMetal *m, void *ca_metal_layer_or_null) {
         // one full-window drawable while the overlay layer is active above sibling views.
         ov.maximumDrawableCount = 2;
     }
+}
+
+void ui_metal_use_layer_contents(UiMetal *m) {
+    if (m && !m->headless) m->layer_contents = true;
 }
 
 bool ui_metal_register_material(
@@ -6424,12 +6437,14 @@ uint64_t ui_metal_render_frame(
             target_tex = m->offscreen_tex;
         } else {
             m->layer.presentsWithTransaction = sync_transaction ? YES : NO;
-            drawable = [m->layer nextDrawable];
-            if (!drawable) {
+            // The last drawable would show through the ring's layer, so the first ring frame clears it.
+            if (!m->layer_contents || m->layer_presented) drawable = [m->layer nextDrawable];
+            if (m->layer_contents) target_tex = layer_ring_next(&m->ring, m->device, m->layer);
+            if (m->layer_contents ? !target_tex : !drawable) {
                 if (tracing) trace_finish_drop(m, use_offscreen, sync_transaction, t_tr0, t_sub0, 0uLL, TRACE_PH_DRAWABLE, gn, &tf);
                 return drop_frame(m);
             }
-            target_tex = drawable.texture;
+            if (!m->layer_contents) target_tex = drawable.texture;
             if (m->overlay_layer) {
                 // Acquire an overlay drawable only when visible overlay primitives exist or once
                 // to clear previously drawn content so stale pixels never freeze if clipped away.
@@ -6437,11 +6452,12 @@ uint64_t ui_metal_render_frame(
                 if (has_overlay || m->overlay_dirty) {
                     m->overlay_layer.presentsWithTransaction = sync_transaction ? YES : NO;
                     uint64_t t_ov0 = tracing ? now_ns(m) : 0uLL;
-                    ov_drawable = [m->overlay_layer nextDrawable];
+                    if (m->layer_contents) overlay_tex = layer_ring_next(&m->overlay_ring, m->device, m->overlay_layer);
+                    else ov_drawable = [m->overlay_layer nextDrawable];
                     if (tracing) tf.ph[TRACE_PH_OV_DRAWABLE] = trace_ns_to_us(trace_ns_diff(now_ns(m), t_ov0));
-                    if (ov_drawable) {
+                    if (ov_drawable) overlay_tex = ov_drawable.texture;
+                    if (overlay_tex) {
                         m->overlay_allocated = true;
-                        overlay_tex = ov_drawable.texture;
                     } else {
                         skip_overlay_on_base = true;
                     }
@@ -6463,6 +6479,14 @@ uint64_t ui_metal_render_frame(
             // permit here or the fourth frame waits forever on a semaphore nothing signals.
             if (tracing) trace_finish_drop(m, use_offscreen, sync_transaction, t_tr0, t_tr_dr, 0uLL, TRACE_PH_ENCODE, gn, &tf);
             return drop_frame(m);
+        }
+        if (drawable && m->layer_contents) {
+            MTLRenderPassDescriptor *old = [MTLRenderPassDescriptor renderPassDescriptor];
+            old.colorAttachments[0].texture = drawable.texture;
+            old.colorAttachments[0].loadAction = MTLLoadActionClear;
+            old.colorAttachments[0].storeAction = MTLStoreActionStore;
+            old.colorAttachments[0].clearColor = MTLClearColorMake(0.0, 0.0, 0.0, 0.0);
+            [[cb renderCommandEncoderWithDescriptor:old] endEncoding];
         }
         bool atlas_cleared = false;
         if (m->atlas_needs_clear && m->atlas_tex) {
@@ -6630,7 +6654,7 @@ uint64_t ui_metal_render_frame(
         }
         uint32_t cb_flags = 0u;
         if (m->icon_atlas_prev) cb_flags |= UI_ASYNC_FAIL_ICON_GROW;
-        if (ov_drawable && !has_overlay && m->overlay_dirty) cb_flags |= UI_ASYNC_FAIL_OVERLAY_CLEAR;
+        if (overlay_tex && !has_overlay && m->overlay_dirty) cb_flags |= UI_ASYNC_FAIL_OVERLAY_CLEAR;
         if (atlas_cleared || color_atlas_cleared) {
             cb_flags |= UI_ASYNC_FAIL_ATLAS_CLEAR;
             if (atlas_cleared) m->atlas_needs_clear = false;
@@ -6667,7 +6691,17 @@ uint64_t ui_metal_render_frame(
 
         if (!use_offscreen) {
             release_windowed_offscreen(m, false);
-            if (sync_transaction) {
+            if (m->layer_contents) {
+                [cb commit];
+                uint64_t t_sc0 = tracing ? now_ns(m) : 0uLL;
+                [cb waitUntilScheduled];
+                if (tracing) tf.ph[TRACE_PH_SCHED] = trace_ns_to_us(trace_ns_diff(now_ns(m), t_sc0));
+                layer_ring_show(&m->ring, m->layer);
+                if (overlay_tex) layer_ring_show(&m->overlay_ring, m->overlay_layer);
+                if (drawable) { [drawable present]; m->layer_presented = false; }
+                // A synced frame is flushed by the shell or by AppKit's resize.
+                if (!sync_transaction) [CATransaction flush];
+            } else if (sync_transaction) {
                 [cb commit];
                 uint64_t t_sc0 = tracing ? now_ns(m) : 0uLL;
                 [cb waitUntilScheduled];
@@ -6682,7 +6716,8 @@ uint64_t ui_metal_render_frame(
         } else {
             [cb commit];
         }
-        if (ov_drawable) m->overlay_dirty = has_overlay;
+        if (overlay_tex) m->overlay_dirty = has_overlay;
+        if (!use_offscreen && !m->layer_contents) m->layer_presented = true;
         m->ring_ix = (ri + 1) % RING_COUNT;
         uint64_t t_sub1 = now_ns(m);
         if (tracing) tf.ph[TRACE_PH_ENCODE] = trace_ns_to_us(trace_ns_diff(t_sub1, t_tr_dr));
@@ -7034,6 +7069,8 @@ void ui_metal_destroy(UiMetal *m) {
     m->blur_tex_a = nil;
     m->blur_tex_b = nil;
     for (uint32_t i = 0; i < UI_MAX_EXTERNAL; i++) m->externals[i] = nil;
+    layer_ring_reset(&m->ring);
+    layer_ring_reset(&m->overlay_ring);
     m->overlay_layer = nil;
     m->overlay_dirty = false;
     m->overlay_allocated = false;
