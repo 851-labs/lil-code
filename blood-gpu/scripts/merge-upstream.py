@@ -13,6 +13,8 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PACKAGES = ["pkg/ui", "pkg/abi"]
+# pkg/ui/mac/build-metallib.sh makes these from the merged shaders.
+BUILT = {"pkg/ui/mac/shaders.metallib", "pkg/ui/mac/shaders_metallib.inc"}
 
 
 def git(clone, *arguments):
@@ -36,7 +38,7 @@ def merge(ours, base, theirs):
             path.write_bytes(content)
         labels = ["-L", "ours", "-L", "base", "-L", "upstream"]
         run = subprocess.run(["git", "merge-file", "-p", "--diff3", *labels, *paths], capture_output=True)
-        if run.returncode > 127 and not run.stdout:
+        if run.returncode > 127:
             raise SystemExit(run.stderr.decode())
         return run.stdout, run.returncode
 
@@ -60,6 +62,9 @@ def main():
             print(f"gone upstream  {path}")
             continue
         if old[path] == new[path]:
+            continue
+        if path in BUILT:
+            print(f"build again  {path}")
             continue
         ours = (ROOT / path).read_bytes()
         base = git(options.clone, "cat-file", "blob", old[path])

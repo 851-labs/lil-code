@@ -6,7 +6,7 @@
 
 1. Clone Blood somewhere outside this repository, with the tags of both releases.
 2. `python3 scripts/merge-upstream.py CLONE v0.0.23 vNEW` reports which files merge, conflict, are new or are gone. Add `--write` to write them, with diff3 conflict markers.
-3. Resolve the conflicts. "What we do differently" below says which side wins.
+3. Resolve the conflicts. "What we do differently" below says which side wins. For a file that is `gone upstream`, `git log --diff-filter=D -- FILE` in the clone says where its contents went.
 4. Look at each `new upstream` file: take it with its test, or add it to the list of what we left out.
 5. Put the new version and checksum in `scripts/toolchain.sh`, `b` and `workspace.blood`. Generated files come from their scripts: `pkg/ui/mac/build-metallib.sh` for the shaders, and the tests name the others.
 6. Run `./b check`, `./b test pkg/ui pkg/abi`, then the other packages. Compare the Pixelbook's pictures and `--bench` with those from before.
