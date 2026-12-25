@@ -40,7 +40,6 @@ priv fn Rig.assert_joined(r: Rig) {
     let edge = r.box(list()).y + 2.0
     for t in r.s.threads {
         let b = r.box(list().index(t.id.to_u64()))
-        let _ = dbg("${t.id} ${b.y} ${b.h} after ${edge}")
         assert (b.y - edge).abs() < 1.05
         edge = b.y + b.h
     }
@@ -289,5 +288,31 @@ test "no row shows less than a third of itself, opening or closing" {
                 if r.seen(row) is .Some((a, _)) { if r.box(row).h < 10.0 { assert a < 0.12 } }
             }
         }
+    }
+}
+
+test "whatever is interrupted, everything lands and nothing is left in the air" {
+    let r = rig()
+    for turn in 0u64..60u64 {
+        for _ in 0..12 {
+            match r.s.roll(11u64) {
+                0 => r.send(.Add), 1 => r.send(.RemoveOne), 2 | 3 => r.send(.Shuffle), 4 => r.send(.ExpandAll)
+                5 => { let at = r.s.roll(r.s.next.to_u64()); r.send(.Expand(at.to_u32())) }
+                6 => { let i = r.s.roll(4u64); r.send(.Card(.Some(i))) }
+                7 => r.send(.Card(.None))
+                8 => { let i = r.s.roll(4u64); r.send(.Tab(i)) }
+                9 => r.send(.Reveal)
+                _ => r.send(.ToggleSide)
+            }
+            let wait = r.s.roll(120u64)
+            r.frame(wait * MS)
+        }
+        r.s.side.open = true
+        for _ in 0..70 { r.frame(16u64 * MS) }
+        let shown = r.w.slab.shown
+        assert shown.exiting_from.to_u64() == shown.id.len() && !r.w.wants_frame()
+        for i in 0u64..shown.id.len() { assert !shown.is_raised(i) }
+        for t in r.s.threads { assert r.seen(list().index(t.id.to_u64())) == .Some((1.0, false)) }
+        r.assert_joined()
     }
 }

@@ -382,8 +382,8 @@ priv fn ghost_row(shown: ui.engine.Shown, live_now: u64, id: ui.Id, mut from: u6
 @budget(max_heap_allocs: 0)
 fn closing_fade(how: ui.Transition) -> ui.Transition {
     match how {
-        .Curve(s) => .Curve(ui.motion.Spring { duration: s.duration * 0.5, bounce: 0.0 })
-        _ => .Curve(ui.motion.Spring { duration: ui.motion.REFLOW.enter.duration * 0.5, bounce: 0.0 })
+        .Curve(s) => .Curve(ui.motion.Spring { duration: s.duration * 0.35, bounce: 0.0 })
+        _ => .Curve(ui.motion.Spring { duration: ui.motion.REFLOW.enter.duration * 0.35, bounce: 0.0 })
     }
 }
 

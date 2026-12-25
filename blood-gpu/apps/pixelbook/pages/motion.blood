@@ -300,7 +300,7 @@ priv fn facts(s: State, p: kit.Palette, m: kit.Motion, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn State.roll(mut s: State, below: u64) -> u64 {
+fn State.roll(mut s: State, below: u64) -> u64 {
     s.seed = std.hash.mix64(s.seed.wrapping_add(1u64))
     if below == 0u64 { 0u64 } else { (s.seed >> 7u64) % below }
 }
