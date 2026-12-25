@@ -218,7 +218,7 @@ test "a paste goes into a secret, and nothing can be copied out" {
 
 test "an actions control in a toolbar is one stop" {
     let b = bench(Page {})
-    let search = ui.key("page").child("5").child("tools").child("on").child("action-0").child("face").child("touch")
+    let search = kit.action_id(ui.key("page").child("5").child("tools"), 0)
     for _ in 0..9 { if b.w.eph.focus != search { b.key(.Tab) } }
     assert b.w.eph.focus == search
     // The other is off, so the arrow stays.
