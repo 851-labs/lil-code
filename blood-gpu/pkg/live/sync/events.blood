@@ -48,18 +48,14 @@ priv fn Api.listen(
     a: Api
     stop: std.tasks.CancelToken
     tell: |Pulse| -> () from { tell }
-) -> (bool, live.service.Failure) needs { Host, std.tasks.Tasks } {
+) -> (bool, live.service.Failure) needs { Host } {
     let heard = false
     let ended = try {
         a.assure()?
-        let stream = a.reader.subscribe()?
-        defer http.HttpStream.close(move stream)
-        let parser = http.SseParser.new()
-        while (stream.next_sse_with_cancel(mut parser, stop) ?? fail live.service.Failure.Offline) is .Some(event) {
-            let pulse = read_pulse(event) ?? continue
+        Transport.follow(a.reader, stop) { pulse => {
             if pulse is .Ready { heard = true }
             tell(pulse)
-        }
+        } }?
     }
     (heard, if ended is .Err(f) { f.clone() } else { .Offline })
 }

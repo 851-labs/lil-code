@@ -40,7 +40,8 @@ pub enum Update {
 const LAST_SAVES_NS: u64 = 2_000_000_000
 
 @derive(Copy, Eq) pub struct Link { priv ends: u64 }
-priv linear struct Ends {
+/// The app's end of a link. `Link` is its handle for callbacks.
+linear struct Ends {
     notes: std.sync.Sink<Note>
     jobs: std.sync.Sink<Job>
     drafts: std.sync.Sink<live.sync.DraftNote>
@@ -64,6 +65,10 @@ pub linear struct FarEnds {
 
 /// Both ends of a new link.
 pub fn pair() -> (Link, std.sync.Channel<FarEnds>) {
+    let (near, line) = open_ends()
+    (Link.hold(move near), move line)
+}
+fn open_ends() -> (Ends, std.sync.Channel<FarEnds>) {
     let notes = std.sync.Channel.unbounded<Note>()
     let jobs = std.sync.Channel.unbounded<Job>()
     let inbox: Shared<Mutex<Vec<Update>>> = Shared.new_mutex<Vec<Update>>(Vec.new())
@@ -72,10 +77,10 @@ pub fn pair() -> (Link, std.sync.Channel<FarEnds>) {
     let sign_ins = std.sync.Channel.unbounded<live.accounts.SignInNote>()
     let settled = std.sync.Channel.unbounded<u64>()
     let done = settled.sink()
-    let near = Link.hold(Ends {
+    let near = Ends {
         notes: notes.sink(), jobs: jobs.sink(), drafts: drafts.sink(), setups: setups.sink()
         sign_ins: sign_ins.sink(), settled: move settled, inbox: inbox.share()
-    })
+    }
     let line = std.sync.Channel.unbounded<FarEnds>()
     let far = FarEnds {
         notes: move notes, jobs: move jobs, drafts: move drafts, setups: move setups
@@ -85,7 +90,7 @@ pub fn pair() -> (Link, std.sync.Channel<FarEnds>) {
         .Ok(_) => ()
         .Err(.Full { item } | .Closed { item }) => hang_up(move item)
     }
-    (near, move line)
+    (move near, move line)
 }
 
 /// Waits for `connect`, starts or finds the server and keeps the link up to date until the task is
@@ -94,7 +99,7 @@ pub fn pair() -> (Link, std.sync.Channel<FarEnds>) {
 pub fn serve(
     line: std.sync.Channel<FarEnds>
     config: live.sync.LinkConfig
-) needs { live.sync.Host, Wake, std.sys.Process, std.tasks.Tasks } {
+) needs { live.sync.Host, Wake, live.accounts.Browser, std.tasks.Tasks } {
     let ends = line.recv() ?? return
     let FarEnds { notes, jobs, drafts, setups, sign_ins, settled, inbox } = move ends
     let door = std.sync.Semaphore.new(1)
@@ -126,7 +131,10 @@ priv fn hang_up(move ends: FarEnds) {
 
 /// Ends the connection. The link traps from then on.
 pub fn Link.close(l: Link, move line: std.sync.Channel<FarEnds>) {
-    close(std.hot.box_into_inner<Ends>(l.ends))
+    close(std.hot.box_into_inner<Ends>(l.ends), move line)
+}
+fn close(move ends: Ends, move line: std.sync.Channel<FarEnds>) {
+    let_go(move ends)
     std.sync.Channel.close_drain(move line) { move ends => hang_up(move ends) }
 }
 /// What the app's windows show. It is read now and kept up to date.
@@ -163,21 +171,19 @@ pub fn Link.save_draft(l: Link, ticket: u64, scope: live.sync.DraftScope, window
 }
 /// Ends the sign-ins and waits until every save so far is on the disk, for an app that is about
 /// to quit. Gives up after two seconds and returns false.
-pub fn Link.settle(l: Link) -> bool {
-    l.draft(.Settle)
-    l.sign(.Settle)
+pub fn Link.settle(l: Link) -> bool { std.hot.with_box_mut<Ends, bool>(l.ends) { ends => ends.settle() } }
+fn Ends.settle(ends: Ends) -> bool {
+    tell(ends.drafts, live.sync.DraftNote.Settle)
+    tell(ends.sign_ins, live.accounts.SignInNote.Settle)
     // One answer for the drafts and one for the sign-ins.
-    std.hot.with_box_mut<Ends, bool>(l.ends) { ends =>
-        ends.settled.recv_timeout(LAST_SAVES_NS) is .Ok(_) && ends.settled.recv_timeout(LAST_SAVES_NS) is .Ok(_)
-    }
+    ends.settled.recv_timeout(LAST_SAVES_NS) is .Ok(_) && ends.settled.recv_timeout(LAST_SAVES_NS) is .Ok(_)
 }
 /// Everything that happened since the last call.
-pub fn Link.take(l: Link) -> Vec<Update> {
-    std.hot.with_box_mut<Ends, Vec<Update>>(l.ends) { ends => ends.inbox.with_mutex() { q => std.mem.take(mut q) } }
-}
+pub fn Link.take(l: Link) -> Vec<Update> { std.hot.with_box_mut<Ends, Vec<Update>>(l.ends) { ends => ends.take() } }
+fn Ends.take(ends: Ends) -> Vec<Update> { ends.inbox.with_mutex() { q => std.mem.take(mut q) } }
 
 /// Nobody is told when the other end is gone: then the app is quitting.
-priv fn tell<T>(line: std.sync.Sink<T>, move note: T) { let _ = line.try_send(move note) }
+fn tell<T>(line: std.sync.Sink<T>, move note: T) { let _ = line.try_send(move note) }
 priv fn Link.note(l: Link, move note: Note) {
     std.hot.with_box_mut<Ends, ()>(l.ends) { ends => tell(ends.notes, move note) }
 }
@@ -193,12 +199,12 @@ priv fn Link.hold(move ends: Ends) -> Link {
     match std.hot.try_box_new<Ends>(move ends) {
         .Ok(raw) => Link { ends: raw }
         .Err(back) => {
-            close(move back)
+            let_go(move back)
             Link { ends: 0 }
         }
     }
 }
-priv fn close(move ends: Ends) {
+priv fn let_go(move ends: Ends) {
     let Ends { notes, jobs, drafts, setups, sign_ins, settled, inbox } = move ends
     std.sync.Sink.release(move setups)
     std.sync.Sink.release(move sign_ins)
@@ -261,7 +267,7 @@ priv fn sign_in(
     asked: std.sync.Channel<live.accounts.SignInNote>
     settled: std.sync.Sink<u64>
     inbox: Shared<Mutex<Vec<Update>>>
-) needs { live.sync.Host, Wake, std.sys.Process } {
+) needs { live.sync.Host, Wake, live.accounts.Browser } {
     config.sign_in(asked, settled) { ticket, end => post(inbox, .SignIn { ticket, end }) }
 }
 
@@ -321,12 +327,29 @@ priv fn session(
     jobs: std.sync.Channel<Job>
     inbox: Shared<Mutex<Vec<Update>>>
 ) -> Ending needs { live.sync.Host, Wake, std.tasks.Tasks } {
+    r.catch_up(notes)
     scope {
         let feed = fork { a.follow() { pulse => { let _ = notes.try_send(.Heard(pulse.clone())) } } }
         defer std.tasks.Task.cancel(move feed)
-        let writer = fork { while (try jobs.recv()) is .Ok(job) { post(inbox, .Answer(a.perform(job))) } }
+        let writer = fork { write(a, jobs, inbox) }
         defer std.tasks.Task.cancel(move writer)
         r.run(a, notes) { reader => reader.publish(inbox) }
+    }
+}
+
+/// Does the jobs in their order. A closed connection starts none of those that still wait: the next
+/// one takes them over, or turns them away.
+priv fn write(
+    a: live.sync.Api
+    jobs: std.sync.Channel<Job>
+    inbox: Shared<Mutex<Vec<Update>>>
+) needs { live.sync.Host, Wake, std.tasks.Tasks } {
+    scope {
+        let stop = std.tasks.scope_token()
+        while !stop.is_cancelled() {
+            let job = jobs.recv() ?? return
+            post(inbox, .Answer(a.perform(job)))
+        }
     }
 }
 

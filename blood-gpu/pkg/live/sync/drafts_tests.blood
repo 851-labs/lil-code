@@ -63,7 +63,7 @@ test "windows save beside each other, and nothing is written over a damaged file
 }
 
 test "real server: a message that was saved but never sent goes out later as it was" {
-    provide { std.sys.Host, http.TlsNone, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, live.sync.Transport.Http } {
         let program = live.service.server_program()
         if program.is_empty() { return }
         let folder = std.r#test.TempDir.with_prefix("miso-live")?

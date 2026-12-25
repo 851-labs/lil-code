@@ -28,7 +28,7 @@ test "real server: a private profile starts, answers its owner and stops" {
 }
 
 test "real server: a narrow token reads and organizes, and never runs a turn" {
-    provide { std.sys.Host, http.TlsNone } {
+    provide { std.sys.Host, std.tasks.PoolTasks, live.sync.Transport.Http } {
         let program = server_program()
         if program.is_empty() { return }
         let folder = std.r#test.TempDir.with_prefix("miso-live")?
@@ -41,8 +41,8 @@ test "real server: a narrow token reads and organizes, and never runs a turn" {
             assert a.hello.max_request_bytes > 0
             // The same generation finds the same token.
             assert live.sync.Api.connect(p, e, 0, LocalFiles { folder: folder.path() })?.reader.token == a.reader.token
-            assert a.reader.call("thread.list", "{}")? == "{\"threads\":[]}"
-            let turn = try a.reader.call("turn.cancel", "{\"requestId\":\"r\",\"threadId\":\"t\",\"turnId\":\"u\"}")
+            assert live.sync.Transport.call(a.reader, "thread.list", "{}")? == "{\"threads\":[]}"
+            let turn = try live.sync.Transport.call(a.reader, "turn.cancel", "{\"requestId\":\"r\",\"threadId\":\"t\",\"turnId\":\"u\"}")
             assert turn is .Err(f) && f.recovery() == .Access
 
             let m = live.sync.Method { name: "section.create", grant: "organize", mutation: true }
@@ -58,7 +58,7 @@ test "real server: a narrow token reads and organizes, and never runs a turn" {
 }
 
 test "real server: a conversation is started, listed and read" {
-    provide { std.sys.Host, http.TlsNone } {
+    provide { std.sys.Host, std.tasks.PoolTasks, live.sync.Transport.Http } {
         let program = server_program()
         if program.is_empty() { return }
         let folder = std.r#test.TempDir.with_prefix("miso-live")?
@@ -84,7 +84,7 @@ test "real server: a conversation is started, listed and read" {
 }
 
 test "real server: the stream says when to read again and when the server is gone" {
-    provide { std.sys.Host, http.TlsNone, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, live.sync.Transport.Http } {
         let program = server_program()
         if program.is_empty() { return }
         let folder = std.r#test.TempDir.with_prefix("miso-live")?

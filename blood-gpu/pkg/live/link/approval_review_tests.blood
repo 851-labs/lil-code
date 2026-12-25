@@ -71,38 +71,36 @@ test "a file change stays inside the checkout" {
     assert waiting(change.replace("PATH", "/etc/a"))?.review(true, 1000).approval.is_none()
 }
 
-/// Allows what `details` says while the server has `page`. Returns what the owner then asks of it.
-priv fn allow(details: str, page: live.sync.Transcript) -> Vec<str> needs {
-    std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Env, std.tasks.Tasks
-} fails { live.service.Failure, std.sys.IoError } {
-    let folder = std.r#test.TempDir.with_prefix("miso-live")?
-    defer std.r#test.TempDir.close_quiet(move folder)
-    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
-    defer std.sys.Net.close(move listener) ?? ()
-    provide { http.TlsNone, live.service.Secrets.Memory, live.service.Helper.Peer } {
-        let a = live.sync.connected(folder.path())?
-        a.reader = live.sync.Client.new("http://127.0.0.1:${std.sys.Net.local_port(listener)?}", "t")?
-        a.hello.max_request_bytes = 1000
-        a.methods = [live.sync.read("thread.read"), live.sync.Method { grant: "approve", ..live.sync.run_turns("approval.respond") }]
-        scope {
-            let server = fork { let _ = try live.sync.answer_once(
-                listener, "\"t\"}", live.sync.http_reply("200 OK", std.json.encode(page))
-            ) }
-            let _ = a.perform(.Decide {
-                ticket: 1, thread: model.ThreadId.new("t"), details: details.clone(), allow: true, subscription: true
-            })
-            std.tasks.Task.join_ok(move server)
-        }
-        live.accounts.Stage.look().methods()
-    }
+/// A server that answers every read with one text.
+layer live.sync.Transport.Fixed(move text: str): live.sync.Transport {
+    fn call(c: live.sync.Client, method: str, body: str) -> str fails { live.service.Failure } { text.clone() }
+    fn follow(
+        c: live.sync.Client, stop: std.tasks.CancelToken, tell: live.sync.Pulse -> ()
+    ) fails { live.service.Failure } { fail .Offline }
+}
+
+/// Allows what `details` says. Returns what the owner then asks of the server.
+priv fn allow(details: str) -> Vec<str> needs { live.sync.Host, live.accounts.Stage } fails { live.service.Failure } {
+    let a = live.sync.connected("/app")?
+    a.hello.max_request_bytes = 1000
+    let approve = live.sync.Method { grant: "approve", ..live.sync.run_turns("approval.respond") }
+    a.methods = [live.sync.read("thread.read"), approve]
+    let _ = a.perform(.Decide {
+        ticket: 1, thread: model.ThreadId.new("t"), details: details.clone(), allow: true, subscription: true
+    })
+    live.accounts.Stage.look().methods()
 }
 test "nothing is sent when the server has another action under the same ID by now" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
-        let page = waiting(command("make test", ""))?
-        page.pending[0].expires_at = 9_999_999_999_999
-        let details = page.review(true, 1000).details
-        assert allow(details, page)? == ["approval.respond"]
-        page.pending[0].action = command("rm -rf .", "")
-        assert allow(details, page)?.is_empty()
+    let page = waiting(command("make test", ""))?
+    page.pending[0].expires_at = 9_999_999_999_999
+    let details = page.review(true, 1000).details
+    let same = std.json.encode(page)
+    page.pending[0].action = command("rm -rf .", "")
+    let another = std.json.encode(page)
+    provide {
+        std.sys.MemFs, std.sys.Random.Fixed, std.sys.Clock.Live, live.service.Secrets.Memory, live.service.Helper.Peer
+    } {
+        provide { live.sync.Transport.Fixed(another) } { assert allow(details)?.is_empty() }
+        provide { live.sync.Transport.Fixed(same) } { assert allow(details)? == ["approval.respond"] }
     }
 }

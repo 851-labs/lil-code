@@ -25,6 +25,18 @@ fn login_of(provider: model.accounts.LocalProvider, program: str) -> Option<Logi
     }
 }
 
+/// Runs a provider's sign-in. A test plays one without a program or a browser.
+pub shareable service Browser {
+    /// Runs it to its end. `stop` is asked ten times a second.
+    fn sign_in(l: Login, files: live.service.LocalFiles, stop: () -> bool) -> SignInEnd
+}
+/// The provider's own program.
+pub layer Browser.Program: Browser needs { std.sys.Fs, std.sys.Process, std.sys.Random } {
+    fn sign_in(l: Login, files: live.service.LocalFiles, stop: () -> bool) -> SignInEnd {
+        l.run(files, LOGIN_DEADLINE_MS) { => stop() }
+    }
+}
+
 /// The program sees a private empty folder and nothing of this app's environment. What it prints
 /// can hold a sign-in link or a code, so nobody reads it. `stop` is asked ten times a second.
 fn Login.run(
@@ -101,7 +113,7 @@ fn live.sync.LinkConfig.sign_in(
     asked: std.sync.Channel<SignInNote>
     settled: std.sync.Sink<u64>
     ended: |u64, SignInEnd| -> () from { ended }
-) needs { live.sync.Host, std.sys.Process } {
+) needs { live.sync.Host, Browser } {
     let next: Vec<SignInNote> = []
     loop {
         let note = next.try_remove(0) ?? asked.recv() ?? return
@@ -117,7 +129,7 @@ fn live.sync.LinkConfig.sign_in(
                     program
                 }
                 let end = if login_of(provider, path) is .Some(login) {
-                    login.run(s.files, LOGIN_DEADLINE_MS) { => {
+                    Browser.sign_in(login, s.files) { => {
                         while asked.try_recv() is .Ok(later) { halt = heed(later, ticket, halt, mut next) }
                         halt != Halt.No
                     } }

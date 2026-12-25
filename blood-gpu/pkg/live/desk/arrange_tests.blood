@@ -13,7 +13,7 @@ fn live.link.Link.arranged(l: live.link.Link) -> live.accounts.SetupAnswer needs
 
 /// Runs `body` against a new server, with `home` as the person's home folder.
 fn on_new_server(body: |live.link.Link, str| -> Result<(), live.service.Failure> from { body }) needs {
-    live.sync.Host, std.sys.Env, std.sys.Process, std.tasks.Tasks, live.link.Wake
+    live.sync.Host, std.sys.Env, live.accounts.Browser, std.tasks.Tasks, live.link.Wake
 } fails { live.service.Failure, std.sys.IoError } {
     let folder = std.r#test.TempDir.with_prefix("miso-live")?
     defer std.r#test.TempDir.close_quiet(move folder)
@@ -77,7 +77,10 @@ priv fn replace_a_folder(
     let _ = l.until() { w => w.known.folders.len() == 1 && w.known.folders[0].is_current }?
 }
 test "real server: a folder is added once, and noticed when it is replaced" {
-    provide { std.sys.Host, http.TlsNone, std.tasks.PoolTasks, live.link.Doorbell, live.service.Secrets.Memory } {
+    provide {
+        std.sys.Host, std.tasks.PoolTasks, live.sync.Transport.Http, live.accounts.Browser.Program,
+        live.link.Doorbell, live.service.Secrets.Memory
+    } {
         let program = live.service.server_program()
         if program.is_empty() { return }
         provide { live.service.Helper.Program(program) } {
@@ -113,7 +116,10 @@ priv fn add_a_key(l: live.link.Link, home: str) needs { std.sys.Fs, live.link.Be
         && state.can_send
 }
 test "real server: a key is saved after the server was started again with its program" {
-    provide { std.sys.Host, http.TlsNone, std.tasks.PoolTasks, live.link.Doorbell, live.service.Secrets.Memory } {
+    provide {
+        std.sys.Host, std.tasks.PoolTasks, live.sync.Transport.Http, live.accounts.Browser.Program,
+        live.link.Doorbell, live.service.Secrets.Memory
+    } {
         let program = live.service.server_program()
         if program.is_empty() { return }
         provide { live.service.Helper.Program(program) } { on_new_server() { l, home => try add_a_key(l, home) }? }
@@ -159,7 +165,10 @@ priv fn change_a_file(l: live.link.Link, home: str) needs {
         && row.review_notice.is_empty()
 }
 test "real server: branches are listed, and the files of a turn are kept for review" {
-    provide { std.sys.Host, http.TlsNone, std.tasks.PoolTasks, live.link.Doorbell, live.service.Secrets.Memory } {
+    provide {
+        std.sys.Host, std.tasks.PoolTasks, live.sync.Transport.Http, live.accounts.Browser.Program,
+        live.link.Doorbell, live.service.Secrets.Memory
+    } {
         let program = live.service.server_program()
         if program.is_empty() { return }
         provide { live.service.Helper.Program(program) } { on_new_server() { l, home => try change_a_file(l, home) }? }

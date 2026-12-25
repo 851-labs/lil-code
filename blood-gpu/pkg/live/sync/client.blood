@@ -4,8 +4,35 @@ namespace live.sync
 
 struct Client { port: u16, priv token: str }
 
-/// What it takes to reach the server. Provide `http.TlsNone` with it: everything is loopback.
-pub bundle Web = { http.Tls, std.sys.Net, std.sys.Poll, std.sys.Clock }
+/// How this app reaches its server. A test plays the server in its place, in a clock of its own.
+shareable service Transport {
+    /// Calls one method with exactly `body` and returns the reply's JSON.
+    fn call(c: Client, method: str, body: str) -> str fails { live.service.Failure }
+    /// Tells the refresh hints until the server ends the stream or `stop` is cancelled.
+    fn follow(c: Client, stop: std.tasks.CancelToken, tell: Pulse -> ()) fails { live.service.Failure }
+}
+
+/// HTTP on the loopback address, and so without TLS.
+pub layer Transport.Http: Transport needs {
+    std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks
+} {
+    fn call(c: Client, method: str, body: str) -> str fails { live.service.Failure } {
+        provide { http.TlsNone } { c.call(method, body)? }
+    }
+    fn follow(c: Client, stop: std.tasks.CancelToken, tell: Pulse -> ()) fails { live.service.Failure } {
+        provide { http.TlsNone } {
+            let stream = c.subscribe()?
+            defer http.HttpStream.close(move stream)
+            let parser = http.SseParser.new()
+            while (stream.next_sse_with_cancel(mut parser, stop) ?? fail .Offline) is .Some(event) {
+                if read_pulse(event) is .Some(pulse) { tell(pulse) }
+            }
+        }
+    }
+}
+
+/// What it takes to reach the server.
+bundle Web = { http.Tls, std.sys.Net, std.sys.Poll, std.sys.Clock }
 
 const REPLY_LIMIT: u64 = 67_108_864
 const REJECTION_LIMIT: u64 = 8192
@@ -17,7 +44,6 @@ fn Client.new(url: str, token: str) -> Client fails { live.service.Failure } {
     Client { port, token: token.clone() }
 }
 
-/// Calls one method with exactly `body` and returns the reply's JSON.
 fn Client.call(c: Client, method: str, body: str) -> str needs { Web } fails { live.service.Failure } {
     if !is_method(method) { fail .Invalid("That method name isn’t valid.") }
     let request = http.ClientRequest.post(c.url(method))

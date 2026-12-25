@@ -41,6 +41,16 @@ fn Reader.restart(mut r: Reader) {
     r = Reader { view: Snapshot { phase: .Connecting, ..view }, shown }
 }
 
+/// Takes what was asked for before a connection began. What the last connection heard says nothing
+/// about this one: a refusal of the old token would end it at once.
+fn Reader.catch_up(mut r: Reader, notes: std.sync.Channel<Note>) needs { std.sys.Clock } {
+    while notes.try_recv() is .Ok(note) {
+        if note is .Heard(_) { continue }
+        // Nothing but what was heard ends a connection that has only begun.
+        let _ = r.take(move note, clock_millis())
+    }
+}
+
 fn Reader.wants(r: Reader) -> bool { r.listening && !r.need.is_empty() }
 
 /// Gathers a note into the next read.
@@ -52,9 +62,12 @@ fn Reader.take(mut r: Reader, move note: Note, now: u64) -> Option<Ending> {
         .Heard(.Ready) => {
             r.listening = true
             r.need.everything = true
+            // The server is back, so the wait after earlier failures is over.
+            r.retry = FIRST_RETRY_MS
+            due = std.num.min(due, now + GATHER_MS)
         }
         .Heard(.Changed(project)) => match project {
-            .Some(p) => { r.need.projects.push(p) }
+            .Some(p) => { if !r.need.projects.contains(p) { r.need.projects.push(p) } }
             .None => { r.need.everything = true }
         }
         .Heard(.Moved) => return .Some(.Moved)

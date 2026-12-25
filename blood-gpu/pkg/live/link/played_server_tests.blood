@@ -1,0 +1,133 @@
+/// A server that a test plays, in the time of `std.tasks.SimClock`. Nothing here leaves the program,
+/// so a whole link runs on the test's own scheduler and every run with one seed is the same.
+namespace live.link
+
+struct World {
+    /// Grows with each change. The one conversation carries it as its title and its sequence.
+    revision: u64 = 1
+    /// Whether the app started it.
+    started: bool = false
+    /// How many instances ran before this one.
+    instance: u64 = 0
+    /// What the open streams still have to say.
+    hints: Vec<live.sync.Pulse> = []
+    /// How many streams were cut. Each stream ends when this moves on.
+    cuts: u64 = 0
+    /// Why no new stream opens, until the next connection.
+    refusal: Option<live.service.Failure> = .None
+    /// How many of the next reads fail.
+    failing: u64 = 0
+    /// How long each call takes.
+    delay_ms: i64 = 1
+    /// When each pass over the lists began, in milliseconds.
+    passes: Vec<u64> = []
+    /// Calls that run now, and the most that ever ran at once.
+    running: u64 = 0
+    busiest: u64 = 0
+    /// Calls that arrived to make a section.
+    made: u64 = 0
+}
+shareable service Play { fn look() -> World; fn change(edit: |mut World| -> ()) }
+
+priv const STREAM_STEP_MS: i64 = 5
+
+layer Played: Play, live.sync.Transport, live.service.Helper needs { std.tasks.Tasks, std.sys.Clock } {
+    let held: Shared<Mutex<World>> = Shared.new_mutex<World>(World {})
+
+    fn look() -> World { held.with_mutex() { w => w.clone() } }
+    fn change(edit: |mut World| -> ()) { held.with_mutex() { w => edit(mut w) } }
+
+    fn invoke(args: Vec<str>, input: str) -> str fails { live.service.Failure } {
+        let w = held.with_mutex() { w =>
+            if args[0] == "ensure" { w.started = true }
+            w.clone()
+        }
+        if args[0] == "api" { return "{\"token\":\"t\"}" }
+        if !w.started { return "{\"state\":\"vacant\"}" }
+        "{\"state\":\"ready\",\"deviceId\":\"${live.service.DEVICE}\",\"instanceId\":\"i${w.instance}\",\"url\":\"http://127.0.0.1:4000\",\"version\":1,\"started\":true}"
+    }
+    fn call(c: live.sync.Client, method: str, body: str) -> str fails { live.service.Failure } {
+        let delay = held.with_mutex() { w =>
+            w.running += 1
+            w.busiest = std.num.max(w.busiest, w.running)
+            if method == "client.current" { w.refusal = .None }
+            if method == "section.create" { w.made += 1 }
+            if method == "project.list" { w.passes.push(clock_millis()) }
+            w.delay_ms
+        }
+        let slept = try std.tasks.sleep(std.time.millis(delay))
+        let answer = held.with_mutex() { w =>
+            w.running -= 1
+            w.answer(method)
+        }
+        if slept is .Err(_) { fail .Unconfirmed }
+        match answer { .Ok(text) => text.clone(), .Err(f) => fail f.clone() }
+    }
+    fn follow(
+        c: live.sync.Client, stop: std.tasks.CancelToken, tell: live.sync.Pulse -> ()
+    ) fails { live.service.Failure } {
+        let start = held.with_mutex() { w => w.clone() }
+        if start.refusal is .Some(why) { fail why }
+        tell(.Ready)
+        while !stop.is_cancelled() {
+            let (over, said) = held.with_mutex() { w =>
+                (w.cuts != start.cuts, std.mem.take(mut w.hints))
+            }
+            for p in said { tell(p) }
+            if over { fail .Offline }
+            std.tasks.sleep(std.time.millis(STREAM_STEP_MS)) ?? return
+        }
+    }
+}
+
+priv fn World.answer(mut w: World, method: str) -> Result<str, live.service.Failure> {
+    let open = method == "server.hello" || method == "api.list" || method == "client.current"
+    if !open && w.failing > 0 {
+        w.failing -= 1
+        return .Err(.Offline)
+    }
+    let page = w.page() ?? return .Err(.Unreadable)
+    match method {
+        "server.hello" => .Ok("{\"version\":1,\"deviceId\":\"${live.service.DEVICE}\",\"capabilities\":[],\"maxRequestBytes\":100000}")
+        "api.list" => .Ok(std.json.encode(live.sync.Catalog { methods: methods() }))
+        "client.current" => .Ok("{\"clientId\":\"c\",\"scopes\":[],\"projectId\":null,\"accountId\":null}")
+        "project.list" => .Ok("{\"projects\":[]}")
+        "account.list" => .Ok("{\"accounts\":[]}")
+        "agent.list" => .Ok("{\"agents\":[]}")
+        "sidebar.read" => .Ok("{\"groupBy\":\"none\",\"pinnedThreadIds\":[],\"sections\":[]}")
+        "thread.list" => .Ok(std.json.encode(live.sync.Threads { threads: [page.thread.clone()] }))
+        "thread.read" => .Ok(std.json.encode(page))
+        "section.create" => .Ok("{\"sectionId\":\"s${w.made}\"}")
+        _ => .Err(.Missing(method.clone()))
+    }
+}
+priv fn methods() -> Vec<live.sync.Method> {
+    let reads = ["project.list", "account.list", "agent.list", "thread.list", "sidebar.read", "thread.read"]
+    let all = [live.sync.read(name) for name in reads]
+    all.push(live.sync.Method { name: "client.current", grant: "discover", mutation: false })
+    all.push(live.sync.organize("section.create"))
+    all
+}
+priv fn World.page(w: World) -> live.sync.Transcript fails { std.json.Bad } {
+    let page = live.sync.page(1, 1, .None, "")?
+    page.sequence = w.revision.to_i64()
+    page.thread.title = "${w.revision}"
+    page.thread.project_id = .Some(model.ProjectId.new("p"))
+    page
+}
+
+/// A sign-in that nobody completes: it lasts until it is stopped.
+layer PlayedBrowser: live.accounts.Browser needs { std.tasks.Tasks } {
+    fn sign_in(
+        l: live.accounts.Login, files: live.service.LocalFiles, stop: () -> bool
+    ) -> live.accounts.SignInEnd {
+        while !stop() { std.tasks.sleep(std.time.millis(100)) ?? return .Cancelled }
+        .Cancelled
+    }
+}
+
+/// Everything a link needs, on fibers and in virtual time.
+layer Rehearsal = {
+    std.tasks.Tasks.Deterministic, std.tasks.SimClock, std.sys.MemFs, std.sys.Random.Fixed, Wake.Silent,
+    live.service.Secrets.Memory, Played, PlayedBrowser
+}

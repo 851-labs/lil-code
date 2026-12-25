@@ -34,7 +34,10 @@ fn connected(folder: str) -> Api needs { std.sys.Fs, live.service.Secrets } fail
 }
 
 test "a command stays saved, unchanged, until a real answer" {
-    provide { std.sys.Host, http.TlsNone, live.service.Helper.Flaky, live.service.Secrets.Memory } {
+    provide {
+        std.sys.Host, std.tasks.PoolTasks, live.sync.Transport.Http, live.service.Helper.Flaky,
+        live.service.Secrets.Memory
+    } {
         let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let a = connected(folder.path())?
@@ -50,7 +53,10 @@ test "a command stays saved, unchanged, until a real answer" {
 }
 
 test "a retry goes out from its saved copy when nothing new can be saved" {
-    provide { std.sys.Host, http.TlsNone, live.service.Helper.Flaky, live.service.Secrets.Memory } {
+    provide {
+        std.sys.Host, std.tasks.PoolTasks, live.sync.Transport.Http, live.service.Helper.Flaky,
+        live.service.Secrets.Memory
+    } {
         let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let a = connected(folder.path())?
@@ -65,7 +71,10 @@ test "a retry goes out from its saved copy when nothing new can be saved" {
 }
 
 test "what the server can’t take is refused here" {
-    provide { std.sys.Host, http.TlsNone, live.service.Helper.Flaky, live.service.Secrets.Memory } {
+    provide {
+        std.sys.Host, std.tasks.PoolTasks, live.sync.Transport.Http, live.service.Helper.Flaky,
+        live.service.Secrets.Memory
+    } {
         let folder = std.r#test.TempDir.with_prefix("miso-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let a = connected(folder.path())?

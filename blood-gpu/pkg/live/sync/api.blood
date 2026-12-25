@@ -2,7 +2,7 @@
 namespace live.sync
 
 /// Everything a call may touch outside this program.
-pub bundle Host = { live.service.Helper, live.service.Secrets, std.sys.Fs, std.sys.Random, Web }
+pub bundle Host = { live.service.Helper, live.service.Secrets, std.sys.Fs, std.sys.Random, std.sys.Clock, Transport }
 
 struct Api {
     profile: live.service.Profile
@@ -67,10 +67,10 @@ fn Api.connect(
 ) -> Api needs { Host } fails { live.service.Failure } {
     let issued = decode<Issued>(profile.call(endpoint, "client.issue", grant_request(endpoint.device_id, generation))?)?
     let reader = Client.new(endpoint.url, issued.token)?
-    let hello = decode<Hello>(reader.call("server.hello", "{}")?)?
+    let hello = decode<Hello>(Transport.call(reader, "server.hello", "{}")?)?
     if hello.version != 1 { fail .Unsupported(hello.version) }
     if hello.device_id != endpoint.device_id { fail live.service.problem(.Changed) }
-    let catalog = decode<Catalog>(reader.call("api.list", "{}")?)?
+    let catalog = decode<Catalog>(Transport.call(reader, "api.list", "{}")?)?
     Api {
         profile: live.service.Profile { path: profile.path.clone() }
         endpoint: endpoint.clone()
@@ -162,7 +162,7 @@ priv fn Api.attempt(
 ) -> str needs { Host } fails { live.service.Failure } {
     if authority is .Owner { return a.profile.call(a.endpoint, method, body)? }
     a.assure()?
-    let result = try a.reader.call(method, body)
+    let result = try Transport.call(a.reader, method, body)
     if result is .Err(.Offline | .Unconfirmed) { a.doubt() }
     result?
 }

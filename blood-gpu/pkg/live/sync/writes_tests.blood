@@ -61,7 +61,7 @@ fn Api.wait(a: Api, thread: model.ThreadId, state: Status) -> Transcript needs {
 }
 
 test "real server: turns are steered, stopped, approved and never doubled" {
-    provide { std.sys.Host, http.TlsNone } {
+    provide { std.sys.Host, std.tasks.PoolTasks, live.sync.Transport.Http } {
         let program = live.service.server_program()
         if program.is_empty() { return }
         let folder = std.r#test.TempDir.with_prefix("miso-live")?
@@ -98,7 +98,7 @@ test "real server: turns are steered, stopped, approved and never doubled" {
 }
 
 test "real server: the sidebar takes each kind of edit" {
-    provide { std.sys.Host, http.TlsNone } {
+    provide { std.sys.Host, std.tasks.PoolTasks, live.sync.Transport.Http } {
         let program = live.service.server_program()
         if program.is_empty() { return }
         let folder = std.r#test.TempDir.with_prefix("miso-live")?

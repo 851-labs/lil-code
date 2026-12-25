@@ -78,7 +78,10 @@ priv fn answer_and_skip(l: live.link.Link) needs { live.link.Bell } fails { live
     assert be_asked(l, "blood-2", [])? == "No answer."
 }
 test "real server: a question is answered, and another one skipped" {
-    provide { std.sys.Host, http.TlsNone, std.tasks.PoolTasks, live.link.Doorbell, live.service.Secrets.Memory } {
+    provide {
+        std.sys.Host, std.tasks.PoolTasks, live.sync.Transport.Http, live.accounts.Browser.Program,
+        live.link.Doorbell, live.service.Secrets.Memory
+    } {
         let program = live.service.server_program()
         if program.is_empty() { return }
         provide { live.service.Helper.Program(program) } { on_new_server() { l, _home => try answer_and_skip(l) }? }
