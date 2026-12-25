@@ -214,21 +214,21 @@ pub const SPACE_L: f32 = 16.0
 pub const SPACE_XL: f32 = 24.0
 
 pub const TOOLBAR_HEIGHT: f32 = 52.0
-pub const SIDEBAR_ROW: f32 = 27.0
-pub const MENU_ROW: f32 = 28.0
+const SIDEBAR_ROW: f32 = 27.0
+const MENU_ROW: f32 = 28.0
 pub const COLUMN_WIDTH: f32 = 736.0
 
 // Corners. All of them are continuous: set `squircle: true`.
 
 /// Small controls and marks inside a row.
-pub const RADIUS_SMALL: f32 = 4.0
+const RADIUS_SMALL: f32 = 4.0
 /// Text fields and tips.
-pub const RADIUS_FIELD: f32 = 5.0
+const RADIUS_FIELD: f32 = 5.0
 /// Segments and pop-up buttons.
 pub const RADIUS_CONTROL: f32 = 6.0
-pub const RADIUS_ROW: f32 = 8.0
+const RADIUS_ROW: f32 = 8.0
 /// The panel around a group of rows.
 pub const RADIUS_GROUP: f32 = 12.0
 pub const RADIUS_PANEL: f32 = 14.0
-pub const RADIUS_BUBBLE: f32 = 22.0
-pub const RADIUS_COMPOSER: f32 = 24.0
+const RADIUS_BUBBLE: f32 = 22.0
+const RADIUS_COMPOSER: f32 = 24.0

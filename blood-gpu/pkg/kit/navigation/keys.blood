@@ -174,7 +174,7 @@ priv fn State.next(s: State, key: ui.KeyIn, current: Option<u64>) -> Option<u64>
 }
 
 /// Letters go to the first row whose title starts with them.
-pub fn State.type_ahead(mut s: State, text: str, now: u64, mut cmds: ui.Cmds<Msg>) -> Option<Event> {
+fn State.type_ahead(mut s: State, text: str, now: u64, mut cmds: ui.Cmds<Msg>) -> Option<Event> {
     if now > s.typed_at + TYPE_NS { s.typed = "" }
     s.typed.push(std.text.lower(text))
     s.typed_at = now

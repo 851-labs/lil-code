@@ -7,7 +7,7 @@ namespace kit.panes
 /// The text up to byte `end` in one color.
 @derive(Copy, Eq) struct Stretch { end: u64, ink: Ink }
 
-pub const SOURCE_LINE: f32 = 20.0
+const SOURCE_LINE: f32 = 20.0
 
 pub struct Source {
     pub text: str = ""

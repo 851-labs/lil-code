@@ -43,7 +43,7 @@ pub struct Popper {
 /// The id to open a panel beside: the control declared as `key` in this scope.
 pub fn anchor<Msg>(v: ui.View<Msg>, key: str) -> ui.Id { v.scope_id().child(key) }
 /// What is in the panel declared as `key` in this scope has ids under this one.
-pub fn popper_id<Msg>(v: ui.View<Msg>, key: str) -> ui.Id {
+fn popper_id<Msg>(v: ui.View<Msg>, key: str) -> ui.Id {
     v.scope_id().child(key).child("side").child("panel").child("on")
 }
 

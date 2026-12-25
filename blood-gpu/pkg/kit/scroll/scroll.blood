@@ -30,7 +30,7 @@ pub struct Spec {
 
 /// What a scroll edge mixes into the content it blurs, as AppKit's does on macOS 27. The renderer
 /// keeps the other 39% of the content (`EDGE_LEFT` in `shaders.metal.inc`).
-pub fn edge_tint(p: kit.Palette) -> ui.Color { ui.Color.from_rgb(if p.dark { 0x313131 } else { 0xFFFFFF }, 0.61) }
+fn edge_tint(p: kit.Palette) -> ui.Color { ui.Color.from_rgb(if p.dark { 0x313131 } else { 0xFFFFFF }, 0.61) }
 
 /// What lies under a bar: the blur of the content, or with Reduce Transparency the color `solid` of what the
 /// content is on.

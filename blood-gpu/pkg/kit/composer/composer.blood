@@ -8,8 +8,8 @@ pub const REST: f32 = 104.0
 pub const MOST: f32 = 212.0
 pub const LINE: f32 = 16.0
 /// Where the text starts in the panel.
-pub const TEXT_X: f32 = 16.0
-pub const TEXT_Y: f32 = 14.0
+const TEXT_X: f32 = 16.0
+const TEXT_Y: f32 = 14.0
 /// Everything in the panel that is not the editor: 14 above it, the controls below.
 const AROUND: f32 = 64.0
 /// Narrower than this, short names and small gaps.

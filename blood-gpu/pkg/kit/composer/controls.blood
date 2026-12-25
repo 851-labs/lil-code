@@ -7,7 +7,7 @@ const FOOT: f32 = 11.0
 /// The height of a picker, and of the attach button.
 const FACE_H: f32 = 26.0
 /// The side of the round button.
-pub const ROUND: f32 = 30.0
+const ROUND: f32 = 30.0
 
 /// How wide each control is, and the space between them. A picker that isn't there is 0 wide.
 @derive(Copy) struct Row { access: f32, harness: f32, model: f32, gap: f32 }

@@ -9,11 +9,11 @@
 namespace kit
 
 /// Rows, cards and panes. The same way in and out: that is what keeps edges together.
-pub const LAYOUT: ui.motion.Spring = ui.motion.Spring { duration: 0.32, bounce: 0.0 }
+const LAYOUT: ui.motion.Spring = ui.motion.Spring { duration: 0.32, bounce: 0.0 }
 /// One box becoming another somewhere else, with a trace of life at the end.
 pub const MORPH: ui.motion.Spring = ui.motion.Spring { duration: 0.38, bounce: 0.1 }
 /// Text and icons that appear and go.
-pub const FADE: ui.motion.Spring = ui.motion.Spring { duration: 0.2, bounce: 0.0 }
+const FADE: ui.motion.Spring = ui.motion.Spring { duration: 0.2, bounce: 0.0 }
 /// A capsule that rises under a press and springs back: stiffness 540, damping 34 and 24.
 pub const LIFT: ui.motion.Token = ui.motion.Token {
     enter: ui.motion.Spring { duration: 0.2704, bounce: 0.2684 },
@@ -32,10 +32,10 @@ pub const FOLLOW: ui.motion.Token = ui.motion.Token {
     enter: ui.motion.Spring { duration: 0.05, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.05, bounce: 0.0 }
 }
 /// The two edges of an indicator. The one in front hurries, so the indicator stretches as it goes.
-pub const LEFT_EDGE: ui.motion.Token = ui.motion.Token {
+const LEFT_EDGE: ui.motion.Token = ui.motion.Token {
     enter: ui.motion.Spring { duration: 0.32, bounce: 0.16 }, exit: ui.motion.Spring { duration: 0.24, bounce: 0.12 }
 }
-pub const RIGHT_EDGE: ui.motion.Token = ui.motion.Token {
+const RIGHT_EDGE: ui.motion.Token = ui.motion.Token {
     enter: ui.motion.Spring { duration: 0.24, bounce: 0.12 }, exit: ui.motion.Spring { duration: 0.32, bounce: 0.16 }
 }
 /// The fill under a row: there at once, gone softly.
@@ -55,13 +55,13 @@ pub const TURN: ui.motion.Token = ui.motion.Token {
     enter: ui.motion.Spring { duration: 0.5, bounce: 0.18 }, exit: ui.motion.Spring { duration: 0.5, bounce: 0.18 }
 }
 /// The wait between two neighbors of a staggered reveal, and how many wait at most.
-pub const STAGGER: f32 = 0.03
-pub const STAGGER_ROWS: u64 = 8u64
+const STAGGER: f32 = 0.03
+const STAGGER_ROWS: u64 = 8u64
 /// The shadow of what flies over its neighbors: a row that jumps past others, a card on its way.
 pub const LIFT_SHADOW: f32 = 0.35
 /// How many times longer everything takes in slow motion. A spring has to rest within
 /// `ui.motion.MAX_SETTLE`, or the engine gives long ones a quicker spring and rows drift apart.
-pub const SLOW: f32 = 4.0
+const SLOW: f32 = 4.0
 
 /// The motion of one view. With `calm`, for Reduce Motion, nothing travels: things fade where they are.
 @derive(Copy, Eq)
