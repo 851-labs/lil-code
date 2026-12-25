@@ -1,0 +1,16 @@
+namespace pixelbook
+
+test "an approval is answered once, and only the connected ones start over" {
+    for (button, said) in [("Allow once", "Approved once"), ("Decline", "Declined")] {
+        let d = Desk.make("approval")
+        d.click(button)
+        assert d.s.page.sections[0].said == said
+        assert d.scene.place_named(said) is .Some(_)
+        // The two that follow still wait.
+        assert d.s.page.sections[1].said == "" && d.s.page.sections[2].said == ""
+        d.click("Reset Connected")
+        assert d.s.page.sections[0].said == ""
+        assert d.scene.place_named(said) is .None
+        assert [s.resettable() for s in d.s.page.sections] == [true, false, true]
+    }
+}

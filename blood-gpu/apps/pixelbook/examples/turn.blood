@@ -1,0 +1,28 @@
+/// The live end of a turn, which Approval, Failure and Working Indicator show in different phases. A
+/// decision puts a line of its result in its place, as in the conversation.
+namespace pixelbook.turn
+
+pub enum Msg { Foot(kit.transcript.Msg) }
+
+pub struct State { foot: kit.transcript.State, resettable: bool }
+
+pub const THIS_MAC: str = "Codex · Work on This Mac"
+
+pub fn start(phase: model.Phase, agent: str, connected: bool) -> State {
+    State { foot: client.transcript.footer(phase, agent, connected), resettable: connected && !(phase is .Streaming) }
+}
+
+pub fn example<M>(s: State) -> pixelbook.Example<M> { pixelbook.Example { min_w: 300.0, max_w: 730.0, resettable: s.resettable } }
+
+pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
+    v.scope("foot", |move m: kit.transcript.Msg| -> Msg { .Foot(move m) }) { mut v => let _ = s.foot.draw_alone(p, mut v, "", area.w) }
+}
+
+/// `allowed` is what happened after the main button, and `declined` after the other one.
+pub fn on(mut s: State, move m: Msg, allowed: str, declined: str, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
+    let .Foot(m) = move m
+    let ask = c.scope(|move m: kit.transcript.Msg| -> Msg { .Foot(move m) }) { mut c => s.foot.on(move m, mut c) }
+    let said = match ask { .Some(.Accept) => allowed, .Some(.Decline) => declined, _ => return }
+    s.foot = kit.transcript.State.row_alone(kit.transcript.Row.note(said))
+    host.report(said)
+}

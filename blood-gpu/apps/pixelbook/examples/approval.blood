@@ -1,4 +1,4 @@
-/// Approval. See docs/STORIES.md for how a story is written.
+/// Approval: a turn that waits until a person allows or declines an edit.
 namespace pixelbook.examples.approval
 
 pub fn story() -> pixelbook.Story {
@@ -9,14 +9,27 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Nothing }
+pub enum Msg { Turn(pixelbook.turn.Msg) }
 
-pub struct State { variant: u64 }
+pub struct State { turn: pixelbook.turn.State }
 
-pub fn start(variant: u64) -> State { State { variant } }
+pub fn start(variant: u64) -> State {
+    let request = if variant == 2 {
+        model.Approval {
+            id: "snapshots", action: "Update test snapshots for the sidebar and inspector"
+            folder: "~/Worktrees/lil-code/Tests/Workspace/Inspector/Review/Fixtures/Conversation/Examples"
+        }
+    } else { model.sample_review() }
+    State { turn: pixelbook.turn.start(.Waiting(request), pixelbook.turn.THIS_MAC, variant != 1) }
+}
 
-pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { resettable: true } }
+pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.turn.example<Msg>(s.turn) }
 
-pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) { pixelbook.not_built(p, area, mut v) }
+pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
+    v.scope("turn", |move m: pixelbook.turn.Msg| -> Msg { .Turn(move m) }) { mut v => pixelbook.turn.draw(s.turn, p, area, mut v) }
+}
 
-pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) { match move m { .Nothing => {} } }
+pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
+    let .Turn(m) = move m
+    c.scope(|move m: pixelbook.turn.Msg| -> Msg { .Turn(move m) }) { mut c => pixelbook.turn.on(mut s.turn, move m, "Approved once", "Declined", mut c, mut host) }
+}
