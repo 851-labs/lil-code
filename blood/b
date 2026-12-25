@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs the pinned compiler in this workspace: ./b check, ./b test kit, ./b app, ./b pixelbook --review
+# Runs the pinned compiler in this workspace: ./b check, ./b test kit, ./b app, ./b pixelbook --review, ./b hot app
 set -eu
 root=$(cd "$(dirname "$0")" && pwd)
 sh "$root/scripts/toolchain.sh"
@@ -16,6 +16,10 @@ app | pixelbook)
     # The compiler has a home of its own. The app looks for programs in the person's.
     if [ "$name" = app ]; then export HOME="$person"; fi
     exec "build/$name" "$@"
+    ;;
+hot)
+    sh "$root/scripts/artwork.sh"
+    exec sh "$root/scripts/hot.sh" "$blood" "${2:-pixelbook}"
     ;;
 *) exec "$blood" "$@" ;;
 esac

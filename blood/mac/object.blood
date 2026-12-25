@@ -13,7 +13,7 @@ pub struct Obj { priv raw: u64 }
 @derive(Copy) @repr(C) pub struct CAFrameRateRange { pub minimum: f32, pub maximum: f32, pub preferred: f32 }
 
 /// `main` writes `provide { std.Unsafe, mac.Live } { … }`.
-pub bundle Live = { Kit, Super, On, OnText, Do, Fire, Metal, Background, objc.Runtime }
+pub bundle Live = { Kit, Super, On, OnText, Do, Fire, Metal, Background, Loader, objc.Runtime }
 /// What a function that touches AppKit needs.
 pub bundle UI = { Live, std.Unsafe }
 

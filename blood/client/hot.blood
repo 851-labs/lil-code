@@ -1,0 +1,32 @@
+/// Moves the sample app into this image's views, for `./b hot app`.
+namespace client
+
+/// What a reload carries over. Views are always made again.
+pub struct Carried { app: SharedApp, state: ApplicationState }
+
+/// Opens every window again on the conversations it had, drafts and running turns included.
+/// Conversations of another shape can't be read by this image, so they start over.
+pub fn reload(defaults: mac.Obj, note: str) needs { mac.UI } {
+    let app = mac.app()
+    let .Some(before) = app.delegate() else { return }
+    let windows = before.me<ApplicationState>().try_read({ s => s.windows.clone() }) ?? []
+    let next = Application.new(DisplayPreferences.new(.Some(defaults)), .None)
+    app.own(next.delegate)
+    app.set_delegate(.Some(next.delegate))
+    for old in windows {
+        let window = old.window.window
+        let kept = old.conversations.host.me<SharedApp>().try_read({ _s => true }) ?? false
+        let conversations = if kept { old.conversations } else { ConversationModel.new(model.App.sample(model.MockClient {})) }
+        let frame = window.frame()
+        let shown = next.open(conversations, frame.size.width, frame.size.height)
+        let own = shown.window.window
+        shown.content.set_note(note)
+        own.set_frame_display(frame, true)
+        for w in [window, own] { w.set_animation_behavior(mac.NSWindowAnimationBehaviorNone) }
+        if window.is_key_window() { own.make_key_and_order_front(.None) } else { own.order_front(.None) }
+        shown.focus()
+    }
+    next.show_menus()
+    for old in windows { old.window.window.close() }
+    app.disown(before)
+}

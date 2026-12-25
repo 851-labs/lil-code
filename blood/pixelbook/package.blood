@@ -11,5 +11,5 @@ Package {
         Dep { name: "syntax", source: .Blood }
         Dep { name: "client", allow_ffi: true }
     ]
-    ffi: Ffi {}
+    ffi: Ffi { symbols: ["lc_reload"] }
 }

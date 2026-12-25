@@ -10,5 +10,5 @@ Package {
         Dep { name: "live", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "client", allow_ffi: true }
     ]
-    ffi: Ffi {}
+    ffi: Ffi { symbols: ["lc_reload"] }
 }

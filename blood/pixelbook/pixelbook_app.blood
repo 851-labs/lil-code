@@ -18,7 +18,7 @@ priv fn window_size() -> objc.CgSize needs { mac.UI } {
     let screen = match mac.NSScreen.main_screen() { .Some(s) => s.visible_frame().size, .None => mac.size(1440.0, 900.0) }
     mac.size((screen.width - 64.0).max(820.0).min(1490.0), (screen.height - 60.0).max(550.0).min(890.0))
 }
-priv fn app_delegate_class() -> mac.Obj needs { mac.UI } {
+fn app_delegate_class() -> mac.Obj needs { mac.UI } {
     if mac.known(c"LCPixelbookApp") is .Some(k) { return k }
     let c = mac.define(c"LCPixelbookApp", mac.NSObject.class_())
     c.adopt(c"NSApplicationDelegate")

@@ -8,7 +8,7 @@ priv fn review() needs { mac.UI } {
     let _ = mac.app().set_activation_policy(mac.NSApplicationActivationPolicyProhibited)
     client.review("build/review")
 }
-priv fn defaults() -> mac.Obj needs { mac.UI } { mac.NSUserDefaults.init_with_suite_name(client.DEFAULTS_DOMAIN) }
+fn defaults() -> mac.Obj needs { mac.UI } { mac.NSUserDefaults.init_with_suite_name(client.DEFAULTS_DOMAIN) }
 priv fn simulate() needs { mac.UI } {
     client.Application.new(client.DisplayPreferences.new(.Some(defaults())), .None).run(client.ConversationModel.new(model.App.sample(model.MockClient {})), " · Simulation")
 }
@@ -34,7 +34,7 @@ pub fn main() needs { std.sys.Host } {
     let arguments = std.os.args()
     provide { std.Unsafe } { provide { mac.Live, mac.Ringer, std.tasks.PoolTasks } {
         mac.pooled() { =>
-            if arguments.contains("--review") { review() } else if arguments.contains("--simulate") { simulate() } else { connect() }
+            if arguments.contains("--review") { review() } else if arguments.contains("--hot") { mac.watch_reloads(arguments[arguments.len() - 1]); simulate() } else if arguments.contains("--simulate") { simulate() } else { connect() }
         }
     } }
 }

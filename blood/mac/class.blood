@@ -58,10 +58,10 @@ pub fn ClassDef.adopt(mut c: ClassDef, protocol: std.ffi.CStr) needs { UI } {
 }
 
 /// The class called `name` if `define` has already built it.
-pub fn known(name: std.ffi.CStr) -> Option<Obj> needs { UI } { Kit.find_class(name) }
+pub fn known(name: std.ffi.CStr) -> Option<Obj> needs { UI } { Kit.find_class(class_name(name)) }
 /// Starts a class. Build each class once: return `known(name)` first when it exists.
 pub fn define(name: std.ffi.CStr, parent: Obj) -> ClassDef needs { UI } {
-    let raw = Kit.allocate_class(parent, name, 0)
+    let raw = Kit.allocate_class(parent, class_name(name), 0)
     Kit.register_class(raw)
     ClassDef { own: raw }
 }

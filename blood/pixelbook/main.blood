@@ -33,7 +33,8 @@ fn start(args: Vec<str>) needs { mac.UI, std.sys.Stdio } {
         for a in args { if a != "--review" { ids.push(component_id(a)) } }
         review(ids)
     } else {
-        run_app(if args.is_empty() { first_story() } else { story_called(component_id(args[0])) ?? first_story() })
+        if args.contains("--hot") { mac.watch_reloads(args[args.len() - 1]) }
+        run_app(if args.is_empty() || args.contains("--hot") { first_story() } else { story_called(component_id(args[0])) ?? first_story() })
     }
 }
 pub fn main() needs { std.sys.Env, std.sys.Stdio } {

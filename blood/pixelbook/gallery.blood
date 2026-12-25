@@ -82,7 +82,7 @@ fn Gallery.panes(g: Gallery) -> PanePreferences needs { mac.UI } { g.me().read {
 fn Gallery.widths(g: Gallery) -> PaneWidths needs { mac.UI } { g.panes().widths(g.width(), g.has_contents()) }
 fn Gallery.shows_inspector(g: Gallery) -> bool needs { mac.UI } { g.panes().inspector && g.has_contents() }
 fn Gallery.inspector_action(g: Gallery) -> str needs { mac.UI } { if g.shows_inspector() { "Hide Table of Contents" } else { "Show Table of Contents" } }
-priv fn Gallery.set_panes(g: Gallery, panes: PanePreferences) needs { mac.UI } {
+fn Gallery.set_panes(g: Gallery, panes: PanePreferences) needs { mac.UI } {
     g.me().edit { m => m.panes = panes }
     g.view.set_needs_layout(true)
 }
