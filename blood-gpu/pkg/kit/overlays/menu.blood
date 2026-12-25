@@ -11,9 +11,9 @@ const MENU_RADIUS: f32 = MENU_HEADER / 2.0
 /// Draws the search field `w` wide and says how to declare it: `v.field("field", …)`, then `menu_keys`.
 fn menu_field<Msg>(mut v: ui.View<Msg>, query: str, w: f32, p: Palette) -> ui.FieldSpec {
     let r = ui.Rect.new(MENU_INSET, MENU_INSET, w - 2.0 * MENU_INSET, MENU_FIELD)
-    at(mut v, "well", r.inset(-1.0), ui.Style { corners: .Capsule, bg: .Some(p.ink(if p.dark { 0.09 } else { 0.078 })) }) { mut v => }
+    at(mut v, "well", r.inset(-1.0), ui.Style { corners: .Capsule, bg: .Some(p.ink(if p.dark { 0.092 } else { 0.151 })) }) { mut v => }
     at(mut v, "face", r, ui.Style { corners: .Capsule, bg: .Some(ui.Color.from_rgb(if p.dark { 0x171717 } else { 0xFFFFFF }, 0.976)) }) { mut v => }
-    at(mut v, "glass", ui.Rect.new(MENU_INSET + 10.0, MENU_INSET + 6.0, 16.0, 16.0), ui.Style {}) { mut v => v.system_symbol("image", "magnifyingglass", 16.0, 13.0, 0u8, .Color { color: p.secondary }) }
+    at(mut v, "glass", ui.Rect.new(MENU_INSET + 8.0, MENU_INSET + 6.0, 16.0, 16.0), ui.Style {}) { mut v => v.system_symbol("image", "magnifyingglass", 16.0, 13.0, 0u8, .Color { color: p.secondary }) }
     let clear: Option<ui.Color> = .Some(ui.Color.clear())
     let pad = ui.Insets { left: MENU_INSET + 28.0, top: MENU_INSET + 6.0, right: MENU_INSET + 10.0, bottom: 6.0 }
     let style = v.style(ui.Style { bg: clear, hover_bg: clear, pressed_bg: clear, color: .Some(if query == "" { p.secondary } else { p.label }), caret_ink: .Some(p.accent), font: ui.Font.sized(BODY, ui.FACE_REGULAR), pad })
@@ -76,7 +76,7 @@ fn menu_face<Msg>(mut v: ui.View<Msg>, r: MenuRow, w: f32, lit: bool, p: Palette
     }
     let mid = if r.last { r.h / 2.0 } else { (r.h - 1.0) / 2.0 }
     let x = MENU_INSET + 10.0
-    if r.symbol != "" { at(mut v, "symbol", ui.Rect.new(x, mid - 9.0, 18.0, 18.0), ui.Style {}) { mut v => v.system_symbol("image", r.symbol, 18.0, 13.0, 0u8, .Color { color: ink }) } }
+    if r.symbol != "" { at(mut v, "symbol", ui.Rect.new(x - 3.0, mid - 12.0, 24.0, 24.0), ui.Style {}) { mut v => v.system_symbol("image", r.symbol, 24.0, 13.0, 0u8, .Color { color: quiet }) } }
     let start = if r.symbol == "" { x } else { x + 25.0 }
     let end = w - MENU_INSET - 10.0
     if r.checked {
@@ -87,7 +87,7 @@ fn menu_face<Msg>(mut v: ui.View<Msg>, r: MenuRow, w: f32, lit: bool, p: Palette
     let whole = v.measure_text(r.title, font) + CELL * 2.0
     if r.detail != "" && !(r.checked && whole > end - start) {
         let dw = std.num.min<f32>(std.f32.ceil(v.measure_text(r.detail, small)) + CELL * 2.0, (end - start) * 0.55)
-        menu_text(mut v, "detail", r.detail, ui.Rect.new(end - dw + CELL, mid - 7.0, dw - CELL * 2.0, 14.0), small, quiet)
+        menu_text(mut v, "detail", r.detail, ui.Rect.new(end - dw + CELL, mid - 8.5, dw - CELL * 2.0, 14.0), small, quiet)
         end -= dw + 7.0
     }
     let room = std.num.max<f32>(end - start - CELL * 2.0, 0.0)

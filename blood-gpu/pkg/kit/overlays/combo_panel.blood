@@ -52,6 +52,11 @@ fn ComboMenu.shown(m: ComboMenu, page: str) -> view Vec<ComboOption> from { m } 
 }
 fn ComboMenu.has(m: ComboMenu, id: str) -> bool { m.options.any { o => o.id == id } }
 fn ComboMenu.page_of(m: ComboMenu, id: str) -> bool { m.pages.any { g => g.id == id } }
+/// What VoiceOver calls the list: a page by its title.
+fn ComboMenu.name_of(m: ComboMenu, page: str) -> str {
+    for g in m.pages { if g.id == page { return g.title.clone() } }
+    "Options"
+}
 /// The checked option. A page has none.
 fn ComboMenu.checked(m: ComboMenu, page: str) -> str { if page == "" { m.selected.clone() } else { "" } }
 
@@ -181,7 +186,7 @@ fn combo_contents<Msg: std.Clone>(mut v: ui.View<Msg>, s: ComboState, menu: Comb
         kit.scroll.area(mut v, "list", p, ui.Box { w: .Fixed(w), h: .Fixed(h - MENU_HEADER) }, kit.scroll.Spec { pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: MENU_INSET } }) { mut v =>
             v.col("rows", ui.Box { h: .Hug }) { mut v => combo_rows(mut v, options, found[..], lit, selected, w, h - MENU_HEADER - MENU_INSET, p, send) }
             v.describe_role(.List)
-            v.describe_name("Options")
+            v.describe_name(menu.name_of(s.page))
         }
     } else {
         let hold = v.style(ui.Style { pad: ui.Insets { left: 12.0, top: std.num.max<f32>((h - MENU_HEADER) / 2.0 - 9.0, 0.0), right: 12.0, bottom: 0.0 } })
