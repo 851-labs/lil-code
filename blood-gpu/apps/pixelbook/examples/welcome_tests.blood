@@ -1,0 +1,16 @@
+namespace pixelbook
+
+test "Get Started turns into a window with the keyboard in its editor, and reset brings the welcome back" {
+    let d = Desk.make("welcome")
+    assert d.s.page.sections[0].live.example().size == .Some(client.WELCOME_SIZE)
+    d.say(.Section(d.s.page.id, 0, .Live(0, .Welcome(.Begin))))
+    d.wait(4)
+    let e = d.s.page.sections[0].live.example()
+    assert e.size is .None && e.min_w == 500.0 && e.max_w == COLUMN
+    let .Welcome(s) = d.s.page.sections[0].live else { fail std.NotFound {} }
+    assert !s.window.composer.focus_id().is_none()
+    assert d.scene.focused() == s.window.composer.focus_id()
+    d.say(.Section(d.s.page.id, 0, .Reset))
+    d.wait(2)
+    assert d.s.page.sections[0].live.example().size == .Some(client.WELCOME_SIZE)
+}

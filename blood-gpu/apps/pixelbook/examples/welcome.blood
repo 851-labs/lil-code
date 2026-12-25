@@ -1,4 +1,4 @@
-/// Welcome. See docs/STORIES.md for how a story is written.
+/// Welcome: the first launch, and the window that "Get Started" leads to.
 namespace pixelbook.examples.welcome
 
 pub fn story() -> pixelbook.Story {
@@ -11,16 +11,85 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Nothing }
+pub enum Msg { Show, Begin, Window(client.window.Msg) }
 
-pub struct State { variant: u64 }
+pub struct State {
+    variant: u64
+    welcome: client.Welcome = client.Welcome {}
+    /// What takes the place of the welcome.
+    window: client.window.Window
+    /// The welcome is on screen.
+    greets: bool
+    /// The new window's editor gets the keyboard as soon as it is there.
+    wants: bool = false
+}
 
-pub fn start(variant: u64) -> State { State { variant } }
+pub fn start(variant: u64) -> State {
+    let history = variant == 2
+    let work = client.workspace.Workspace.example(client.workspace.WorkspaceStart { first_run: !history, sample_history: history })
+    let window = client.window.Window.new(move work, pixelbook.NATIVE + variant.to_u32() * 16)
+    window.lights = true
+    window.corners = 12.0
+    // Every example would answer them at once, and Pixelbook has some of its own.
+    window.shortcuts = false
+    State { variant, window: move window, greets: variant == 0 }
+}
 
-pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { height: .Is(540.0), resettable: true } }
+pub fn example(s: State) -> pixelbook.Example<Msg> {
+    pixelbook.Example {
+        // The history keeps its sidebar even between both of Pixelbook's.
+        min_w: if s.variant == 2 { 760.0 } else { client.WELCOME_SIZE.w }
+        height: .Is(TALL), resettable: true
+        size: if s.greets { .Some(client.WELCOME_SIZE) } else { .None }
+        first: if s.greets { .Some(.Show) } else { .None }
+        note: if s.variant == 2 { "Switch between Codex and Claude Code in the sidebar. Each conversation keeps its own draft." } else { "" }
+    }
+}
 
-pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) { pixelbook.not_built(p, area, mut v) }
+const TALL: f32 = 540.0
 
-pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {}
+pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
+    if s.greets {
+        client.welcome(mut v, "welcome", s.welcome, area, p, .Begin)
+        for i in 0..3u64 { pixelbook.put(mut v, "light $i", ui.Rect.new(9.0 + 23.0 * i.to_f32(), 9.0, 14.0, 14.0), client.window.light(p)) { mut v => } }
+        return
+    }
+    // The composer of a new conversation, with 16 points around it.
+    pixelbook.put(mut v, "editor", ui.Rect.new(0.0, TALL / 2.0 - 51.0, area.w, 136.0), ui.Style { blocks_input: false }) { mut v => }
+    v.scope("window", |move m: client.window.Msg| -> Msg { .Window(move m) }) { mut v => s.window.draw(p, area.w, area.h, mut v) }
+}
 
-pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) { match move m { .Nothing => {} } }
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    if s.greets { return }
+    v.scope("window", |move m: client.window.Msg| -> Msg { .Window(move m) }) { mut v => s.window.draw_over(p, mut v) }
+}
+
+pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
+    match move m {
+        // With Reduce Motion the picture is drawn still, whatever the film does.
+        .Show => s.welcome.show(c.now(), false)
+        .Begin => if s.welcome.start(c.now(), false) {
+            s.greets = false
+            s.wants = true
+            s.window.arrive(c.now())
+        }
+        .Window(m) => {
+            let said = s.window.work.said
+            let out = c.scope(|move m: client.window.Msg| -> Msg { .Window(move m) }) { mut c => s.window.on(move m, mut c) }
+            match out {
+                .Open(link) => host.open(link)
+                .Timestamps(on) => s.window.prefer(s.window.moves, on)
+                // A page has no voice of its own, so the button doesn't stay down.
+                .Speak(_) => s.window.hush()
+                _ => {}
+            }
+            if s.window.work.said != said { host.report(s.window.work.message) }
+            if s.wants && !s.window.composer.focus_id().is_none() {
+                s.wants = false
+                c.scope(|move m: client.window.Msg| -> Msg { .Window(move m) }) { mut c => s.window.focus(mut c) }
+                // It can sit just below the fold on a short page.
+                c.scroll(host.at.child("editor").child("at"), .Reveal, false)
+            }
+        }
+    }
+}
