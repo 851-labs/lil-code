@@ -38,15 +38,16 @@ priv fn Window.divider(s: Window, key: str, e: Edge, area: ui.Size, p: kit.Palet
     }
 }
 
-/// What the toolbar lays over the conversation. Once that is scrolled, `kit.scroll` blurs it there; at
-/// rest a hint shows while the pointer is on the bar.
-fn Window.backdrop(s: Window, p: kit.Palette, above: f32, mut v: ui.View<Msg>) {
-    let id = v.scope_id().child("backdrop")
-    let over = v.spring("over", if v.is_hovered(id) { 1.0 } else { 0.0 }, client.chrome.HINT)
-    let shown = ui.clamp01(over) * (1.0 - std.f32.smoothstep(0.0, 16.0, above))
-    // The Mac takes the clicks on a title bar of its own.
-    client.chrome.veil_over(mut v, "backdrop", shown, s.frame.lights, p)
+/// What the toolbar lays over the conversation, `above` points of which are out of sight.
+fn Window.backdrop(s: Window, p: kit.Palette, a: Spots, above: f32, mut v: ui.View<Msg>) {
+    // With both panes closed all buttons are over the conversation.
+    let on = a.left < LEAST && v.hover_within(s.node.child("bar").child("leading"))
+        || a.right <= 0.0 && v.hover_within(s.info_button())
+    client.chrome.hint(mut v, "backdrop", on, above, p)
 }
+/// The button of the inspector, which is over that once it is open.
+fn Window.info_button(s: Window) -> ui.Id { s.node.child("bar").child("trailing") }
+
 fn Window.toolbar(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
     if s.frame.lights { client.chrome.lights(mut v, p) }
     // The buttons follow the edge of the sidebar, and the title keeps clear of both.

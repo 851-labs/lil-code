@@ -120,8 +120,9 @@ priv fn Window.info(s: Window, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
     let box = ui.Box { w: .Fixed(whole), h: .Fill, style: still }
     v.stack("content ${s.work.app.selected}", box) { mut v =>
         if a.right > 0.0 {
+            let on = v.hover_within(s.info_button())
             v.scope("slot", |move m: SlotMsg| -> Msg { .Slot(move m) }) { mut v =>
-                s.slots.draw_changes(p.on_glass(), whole, a.h, a.right, mut v)
+                s.slots.draw_changes(p.on_glass(), ui.Size { w: whole, h: a.h }, a.right, on, mut v)
             }
         }
     }
@@ -168,7 +169,7 @@ priv fn Window.conversation(s: Window, setup: kit.composer.Setup, p: kit.Palette
     v.scope("slot", |move m: SlotMsg| -> Msg { .Slot(move m) }) { mut v =>
         above = s.slots.draw_conversation(app, p, a.main, std.num.max<f32>(a.h - a.tall - UNDER - CLEAR, 1.0), mut v)
     }
-    s.backdrop(p, above, mut v)
+    s.backdrop(p, a, above, mut v)
     if fresh {
         // The question stays where the composer goes, and fades in there.
         let y = fresh_y(a.h, a.tall)

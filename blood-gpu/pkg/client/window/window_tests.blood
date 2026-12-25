@@ -312,3 +312,55 @@ test "a question closed without an answer gives the keyboard back to its card" {
     d.frames(4)
     assert !d.page.one.window.slots.talk.sheet.is_open() && d.scene.eph.focus == card
 }
+
+/// Rests the pointer there until a hint has come or gone.
+fn point(mut d: client.testing.Desk<Page, PageMsg>, x: f32, y: f32) {
+    d.send(.Move { x, y })
+    d.wait(1000)
+}
+fn point_at(mut d: client.testing.Desk<Page, PageMsg>, id: ui.Id) {
+    let r = d.scene.rect_of(id) ?? ui.Rect.zero()
+    assert r.w > 0.0
+    point(mut d, r.x + r.w / 2.0, r.y + r.h / 2.0)
+}
+
+test "the hint of a toolbar shows while the pointer is on its bar or on a button over it" {
+    let d = desk()
+    d.say(.One(.Window(.Select("composer"))))
+    d.frames(60)
+    point(mut d, 600.0, 300.0)
+    d.send(.Wheel { x: 600.0, y: 300.0, dy: 100_000.0, precise: true })
+    d.wait(1000)
+    let node = d.page.one.window.node
+    let panes = node.child("panes")
+    let hint = panes.child("main").child("backdrop line")
+    let button = node.child("bar").child("trailing").child("inspector")
+    assert d.scene.rect_of(hint) is .None
+    point(mut d, 700.0, 20.0)
+    assert d.scene.rect_of(hint) is .Some(_)
+    point_at(mut d, button)
+    assert d.scene.rect_of(hint) is .Some(_)
+    point(mut d, 600.0, 300.0)
+    assert d.scene.rect_of(hint) is .None
+    // The buttons over the sidebar are not on the conversation's bar.
+    let leading = node.child("bar").child("leading").child("buttons").child("sidebar")
+    point_at(mut d, leading)
+    assert d.scene.rect_of(hint) is .None
+    // The open inspector has a bar of its own, with the button on it.
+    d.say(.One(.Window(.Toggle(.Info))))
+    d.frames(80)
+    let files = panes.child("info").child("content composer").child("slot").child("files").child("changes")
+    let own = files.child("backdrop line")
+    assert d.scene.rect_of(own) is .None
+    point(mut d, W - 200.0, 20.0)
+    assert d.scene.rect_of(own) is .Some(_) && d.scene.rect_of(hint) is .None
+    point_at(mut d, button)
+    assert d.scene.rect_of(own) is .Some(_) && d.scene.rect_of(hint) is .None
+    point(mut d, W - 200.0, 400.0)
+    assert d.scene.rect_of(own) is .None
+    // Without the sidebar its button is over the conversation.
+    d.say(.One(.Window(.Toggle(.Side))))
+    d.frames(80)
+    point_at(mut d, leading)
+    assert d.scene.rect_of(hint) is .Some(_)
+}

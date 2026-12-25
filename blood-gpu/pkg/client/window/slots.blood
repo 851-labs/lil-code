@@ -80,9 +80,9 @@ priv fn paint(mut v: ui.View<kit.transcript.Msg>, source: str, w: f32, h: f32) {
 fn Slots.review_focus(mut s: Slots, slot: ui.Id) -> Option<ui.Id> { s.talk.review_focus(slot.child("talk")) }
 
 /// Draws the inspector `w` by `h`, of which `seen` is in the window.
-fn Slots.draw_changes(s: Slots, p: kit.Palette, w: f32, h: f32, seen: f32, mut v: ui.View<SlotMsg>) {
+fn Slots.draw_changes(s: Slots, p: kit.Palette, size: ui.Size, seen: f32, on: bool, mut v: ui.View<SlotMsg>) {
     v.scope("files", |move m: client.changes.Msg| -> SlotMsg { .Files(move m) }) { mut v =>
-        s.files.draw_with(p, mut v, w, h, seen)
+        s.files.draw_with(p, mut v, size.w, size.h, seen, on)
     }
 }
 

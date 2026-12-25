@@ -147,10 +147,13 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
     .Nothing
 }
 /// Draws the inspector in the open container, `w` by `h`. The material behind it is the window's.
-pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32) { s.draw_with(p, mut v, w, h, w) }
+pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32) {
+    s.draw_with(p, mut v, w, h, w, false)
+}
 
-/// The same while only `seen` of it has slid into the window. Its title stays clear of the button there.
-pub fn State.draw_with(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32, seen: f32) {
+/// The same while only `seen` of it has slid into the window. Its title stays clear of the button there, and
+/// `on_button` says that the pointer is on it.
+pub fn State.draw_with(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32, seen: f32, on_button: bool) {
     v.stack("changes", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
         if s.current() is .Some(now) { s.draw_files(now, p, mut v, w, h) } else {
             // A little above the middle, where it looks centered.
@@ -161,13 +164,16 @@ pub fn State.draw_with(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h:
                 s.tip("text", s.notice, mut v)
             }
         }
+        let above = if s.files.is_empty() { 0.0 } else { s.list.above(v.now_ns) }
+        let on = v.hover_within(v.scope_id().child("bar")) || on_button
+        client.chrome.hint(mut v, "backdrop", on, above, p)
         s.bar(p, w, seen, mut v)
     }
 }
 /// The title and the button that closes the inspector. Both are in one row over the list: of two such rows, a screen
 /// reader finds only the upper one.
 priv fn State.bar(s: State, p: kit.Palette, w: f32, seen: f32, mut v: ui.View<Msg>) {
-    let over = v.style(ui.Style { overlay: true })
+    let over = v.style(ui.Style { overlay: true, blocks_input: false })
     let pad = ui.Insets { left: EDGE, right: CLOSE_EDGE }
     v.row("bar", ui.Box { w: .Fixed(w), h: .Fixed(BAR), align: .Center, style: over, pad }) { mut v =>
         let room = seen - EDGE - CLOSE - CLOSE_EDGE - 10.0

@@ -66,13 +66,11 @@ pub fn Settings.draw(
 /// page is scrolled and `kit.scroll` blurs it. What went under it can't be pressed or scrolled.
 priv fn backdrop(p: kit.Palette, history: ui.Id, page: ui.Id, mut v: ui.View<Msg>) {
     let id = v.scope_id().child("backdrop")
-    let over = v.spring("over", if v.is_hovered(id) || v.hover_within(history) { 1.0 } else { 0.0 }, client.chrome.HINT)
     let above: f32 = 0.0
-    if over > 0.0 && v.place_of(page) is .Some(top) && v.place_of(id) is .Some(bar) {
+    if v.place_of(page) is .Some(top) && v.place_of(id) is .Some(bar) {
         above = bar.rect.bottom() - top.rect.y
     }
-    let shown = ui.clamp01(over) * (1.0 - std.f32.smoothstep(0.0, 16.0, above))
-    client.chrome.veil_over(mut v, "backdrop", shown, true, p)
+    client.chrome.hint(mut v, "backdrop", v.hover_within(history), above, p)
 }
 
 priv fn Settings.toolbar(s: Settings, p: kit.Palette, mut v: ui.View<Msg>) {

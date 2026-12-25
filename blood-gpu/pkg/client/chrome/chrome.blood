@@ -2,7 +2,7 @@
 namespace client.chrome
 
 /// How the hint of a toolbar comes and goes with the pointer.
-pub const HINT: ui.motion.Token = ui.motion.Token {
+priv const HINT: ui.motion.Token = ui.motion.Token {
     enter: ui.motion.Spring { duration: 0.22, bounce: 0.0 }
     exit: ui.motion.Spring { duration: 0.35, bounce: 0.0 }
 }
@@ -71,16 +71,22 @@ priv fn light(p: kit.Palette) -> ui.Style {
     ui.Style { corners: .Circle, gradient: .Some(fill), border_w: 0.5, border: .Some(edge), blocks_input: false }
 }
 
+/// A toolbar's hint of itself: it shows while the pointer is on the bar, until `above` points of the page went under
+/// it and `kit.scroll` blurs them. `on_button` says that the pointer is on a button over the bar, which counts too.
+pub fn hint<Msg>(mut v: ui.View<Msg>, key: str, on_button: bool, above: f32, p: kit.Palette) {
+    let on = v.is_hovered(v.scope_id().child(key)) || on_button
+    let over = v.spring("$key over", if on { 1.0 } else { 0.0 }, HINT)
+    veil_over(mut v, key, ui.clamp01(over) * (1.0 - std.f32.smoothstep(0.0, 16.0, above)), p)
+}
+
 /// What a toolbar lays over a page: a light veil, and a line under it. `shown` is how much of both there is.
-/// `take` stops clicks and wheels, which would reach what went under the bar.
-pub fn veil_over<Msg>(mut v: ui.View<Msg>, key: str, shown: f32, take: bool, p: kit.Palette) {
+/// It stops clicks and wheels, which would reach what went under the bar.
+priv fn veil_over<Msg>(mut v: ui.View<Msg>, key: str, shown: f32, p: kit.Palette) {
     let look = v.style(ui.Style { bg: .Some(ui.Color.srgb(255u8, 255u8, 255u8, 0.036 * shown)) })
     v.rect(key, ui.Box { h: .Fixed(kit.TOOLBAR_HEIGHT), style: look })
-    if take {
-        v.on_input(|move e| -> ui.Reply<Msg> { match e.kind { .Down { .. } | .Wheel { .. } => .Take, _ => .Pass } })
-        v.skip_tab()
-        v.keep_focus()
-    }
+    v.on_input(|move e| -> ui.Reply<Msg> { match e.kind { .Down { .. } | .Wheel { .. } => .Take, _ => .Pass } })
+    v.skip_tab()
+    v.keep_focus()
     v.decorative()
     if shown > 0.0 {
         let line = ui.Style {
