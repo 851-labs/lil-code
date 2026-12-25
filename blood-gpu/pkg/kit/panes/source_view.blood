@@ -69,7 +69,7 @@ priv fn SourceView.room_in(s: SourceView, w: f32, cell: f32) -> Room {
 pub fn SourceView.height<Msg>(s: SourceView, mut v: ui.View<Msg>, w: f32) -> f32 {
     let room = s.room_in(w, cell(mut v))
     let n = if room == s.room { s.lines.len() } else { s.source.lines(room.first, room.rest).len() }
-    n.to_f32() * SOURCE_LINE + s.pad.top + s.pad.bottom
+    n.to_f32() * SOURCE_LINE - s.source.tail + s.pad.top + s.pad.bottom
 }
 
 pub fn SourceView.on(mut s: SourceView, m: SourceMsg, mut cmds: ui.Cmds<SourceMsg>) {
@@ -114,7 +114,7 @@ pub fn SourceView.on(mut s: SourceView, m: SourceMsg, mut cmds: ui.Cmds<SourceMs
         .All => s.chosen = .Some(Chosen { from: 0, to: s.source.text.len().to_u32(), head: 0 })
     }
 }
-priv fn SourceView.all(s: SourceView) -> f32 { s.lines.len().to_f32() * SOURCE_LINE + s.pad.top + s.pad.bottom }
+priv fn SourceView.all(s: SourceView) -> f32 { s.lines.len().to_f32() * SOURCE_LINE - s.source.tail + s.pad.top + s.pad.bottom }
 priv fn SourceView.press(mut s: SourceView, at: u32, unit: kit.transcript.Unit) {
     let (a, z) = kit.transcript.unit_range(s.source.text, at, unit)
     s.chosen = .Some(Chosen { from: a, to: z, head: a, unit })
@@ -144,7 +144,7 @@ pub fn SourceView.draw(s: SourceView, p: kit.Palette, mut v: ui.View<SourceMsg>,
     let fresh: Vec<Line> = if s.room == room { [] } else { s.source.lines(room.first, room.rest) }
     if s.room != room || s.held.view != h { v.tell(.Fit { first: room.first, rest: room.rest, h }) }
     let n = if s.room == room { s.lines.len() } else { fresh.len() }
-    let all = n.to_f32() * SOURCE_LINE + s.pad.top + s.pad.bottom
+    let all = n.to_f32() * SOURCE_LINE - s.source.tail + s.pad.top + s.pad.bottom
     let at = if s.scrolls { ui.engine.on_pixels(s.held.at(now)) } else { 0.0 }
     if s.scrolls && s.held.busy(now) { v.keep_moving() }
     let g = v.open_stack("source", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { clip_children: true }) })

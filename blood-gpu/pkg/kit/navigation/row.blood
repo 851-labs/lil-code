@@ -95,8 +95,8 @@ fn State.draw_face(s: State, mut v: ui.View<Msg>, p: kit.Palette, l: Look, now: 
         if fits {
             let words = fitted(mut v, item.detail, small, wide - CELL * 2.0, false)
             let x = end - CELL - v.measure_text(words, small)
-            paint(mut v, words, x, k.mid - 8.0, 16.0, small, quiet.scale_alpha(if was.detail == item.detail { 1.0 } else { t }))
-            if was.detail != item.detail { let gone = v.measure_text(was.detail, small); paint(mut v, was.detail, end - CELL - gone, k.mid - 8.0, 16.0, small, quiet.scale_alpha(1.0 - t)) }
+            paint(mut v, words, x, k.mid - 8.0, 14.0, small, quiet.scale_alpha(if was.detail == item.detail { 1.0 } else { t }))
+            if was.detail != item.detail { let gone = v.measure_text(was.detail, small); paint(mut v, was.detail, end - CELL - gone, k.mid - 8.0, 14.0, small, quiet.scale_alpha(1.0 - t)) }
             end -= wide + 7.0
         }
     }
@@ -116,7 +116,7 @@ fn State.draw_face(s: State, mut v: ui.View<Msg>, p: kit.Palette, l: Look, now: 
     for m in marks { draw_mark(mut v, m, k.mid) }
     if opens {
         let x = if heading { k.end - 16.0 } else if item.is_branch() { k.x - 17.0 } else { k.x + 1.0 }
-        kit.at(mut v, "chevron", ui.Rect.new(x, k.mid - 8.0, 16.0, 16.0), ui.Style {}) { mut v => kit.chevron(mut v, l.m.disclosure, 16.0, quiet) }
+        kit.at(mut v, "chevron", ui.Rect.new(x, k.mid - 8.0, 16.0, 16.0), ui.Style {}) { mut v => chevron(mut v, l.m.disclosure, quiet) }
     }
 }
 priv fn State.old_of(s: State, id: str) -> Option<u64> {
@@ -124,9 +124,23 @@ priv fn State.old_of(s: State, id: str) -> Option<u64> {
     .None
 }
 
+/// `chevron.right` at 10 points, turned `turn` quarters clockwise. It is lighter than the ones of buttons.
+priv fn chevron(mut v: ui.View<Msg>, turn: f32, ink: ui.Color) {
+    v.canvas("chevron", ui.Size { w: 16.0, h: 16.0 }) { mut c, _ =>
+        let mid = ui.canvas.Pt.new(8.0, 8.0)
+        let a = turn * ui.motion.TAU / 4.0
+        let tip = ui.canvas.Pt.new(9.9, 8.0).rotate(mid, a)
+        let st = ui.canvas.StrokeStyle { width: 1.05, ink, caps: ui.CAP_ROUND }
+        kit.elbow(mut c, ui.canvas.Pt.new(6.1, 4.3).rotate(mid, a), tip, ui.canvas.Pt.new(6.1, 11.7).rotate(mid, a), st)
+    }
+    v.decorative()
+}
+
 struct Mark { key: str, symbol: str, x: f32, box: f32, pt: f32, ink: ui.Color }
 priv fn draw_mark(mut v: ui.View<Msg>, m: Mark, mid: f32) {
-    kit.at(mut v, m.key, ui.Rect.new(m.x, mid - m.box / 2.0, m.box, m.box), ui.Style {}) { mut v => v.system_symbol("image", m.symbol, m.box, m.pt, 0u8, .Color { color: m.ink }) }
+    // The host keeps a margin of 4 % on every side of a symbol, which must not make it smaller.
+    let side = m.box + 2.0
+    kit.at(mut v, m.key, ui.Rect.new(m.x - 1.0, mid - side / 2.0, side, side), ui.Style {}) { mut v => v.system_symbol("image", m.symbol, side, m.pt, 0u8, .Color { color: m.ink }) }
 }
 
 /// Selection and hover follow the input at once, also while rows move.
@@ -141,7 +155,7 @@ priv fn State.draw_fill(s: State, mut v: ui.View<Msg>, p: kit.Palette, l: Look) 
 priv fn paint(mut v: ui.View<Msg>, words: str, x: f32, y: f32, h: f32, font: ui.Font, color: ui.Color) {
     if color.a <= 0.0 { return }
     let w = v.measure_text(words, font)
-    let _ = v.paint_text(words, ui.PaintText { at: ui.Rect.new(x, y, w + 6.0, h), color, font, pin_y: .Center })
+    let _ = v.paint_text(words, ui.PaintText { at: ui.Rect.new(x, y, w + 6.0, h), color, font })
 }
 
 /// `words` cut with an ellipsis to fit `room`, at the end or in the middle.

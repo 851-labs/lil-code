@@ -13,6 +13,8 @@ pub struct Source {
     /// How far the lines after a wrap are set in, and where in a line its letters stand.
     hang: f32 = 0.0
     baseline: f32 = 17.0
+    /// What the last line doesn't need: the space between lines.
+    tail: f32 = 0.0
 }
 
 /// One line on the screen: its bytes, and whether a wrapped line goes on in it.
@@ -43,7 +45,7 @@ pub fn Source.patch(patch: str) -> Source {
         out.push(Stretch { end, ink: match b[start] { '+' => .Added, '-' => .Removed, '@' => .Hunk, _ => .Label } })
         start = end
     }
-    Source { text: patch.clone(), stretches: move out, hang: 24.0, baseline: 14.0 }
+    Source { text: patch.clone(), stretches: move out, hang: 24.0, baseline: 13.0, tail: 4.0 }
 }
 fn line_end(b: [u8], from: u64) -> u64 { let i = from; while i < b.len && b[i] != '\n' { i += 1 }; i }
 
@@ -92,22 +94,34 @@ fn Source.lines(s: Source, first: u64, rest: u64) -> Vec<Line> {
     }
     out
 }
-/// Where the line from byte `from` has to break: after the last space or hyphen that fits, or in the
-/// middle of a word that is too long. Spaces hang past the edge.
+/// Where the line from byte `from` has to break: at the last place that fits, or in the middle of a word
+/// that is too long. Spaces hang past the edge.
 priv fn Source.fit(s: Source, from: u64, end: u64, room: u64) -> u64 {
     let b: [u8] = s.text
     let used: u64 = 0
     let good = from
+    // What stands before the spaces, if there are any.
+    let word: u8 = ' '
     let i = from
     while i < end {
         let wide = cells(std.text.scalar_at(s.text, i))
         let space = b[i] == ' ' || b[i] == '\t'
         if used + wide > room && !space { return if good > from { good } else { std.num.max(i, from + std.text.scalar_len(b[i])) } }
         used += wide
+        if !space { word = b[i] }
         i += std.text.scalar_len(b[i])
-        if space || b[i - 1] == '-' && i < end && b[i] > '9' { good = i }
+        if i < end && (parts(word, space, b[i]) || !space && wide == 2 && b[i] >= 0x80) { good = i }
     }
     end
+}
+/// Whether a line may end between `a` and `next`, with `space` between them. These are the Unicode rules
+/// that AppKit follows, for the characters that code is made of.
+priv fn parts(a: u8, space: bool, next: u8) -> bool {
+    match next { ')' | ']' | '}' | ',' | '.' | ':' | ';' | '/' | '!' | '?' | ' ' | '\t' => return false, _ => {} }
+    match a { '(' | '[' | '{' => return false, _ => {} }
+    if space { return true }
+    if next == '"' || next == '\'' || next == '-' || next == '|' { return false }
+    match a { '-' | '/' => next < '0' || next > '9', '!' | '?' | '|' | '}' => true, _ => false }
 }
 /// The byte in `line` closest to `x` cells from its start.
 fn Source.byte_at(s: Source, line: Line, x: f32) -> u64 {

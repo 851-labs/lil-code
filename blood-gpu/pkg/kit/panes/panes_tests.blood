@@ -34,12 +34,20 @@ fn cut(s: Source, first: u64, rest: u64) -> Vec<str> { let out: Vec<str> = []; f
 
 test "lines break after spaces and the rest is set in" {
     let s = Source.patch("+let other = threads\n-x")
-    assert cut(s, 12, 8) == ["+let other ", "= ", "threads", "-x"] || cut(s, 12, 8) == ["+let other = ", "threads", "-x"]
+    assert cut(s, 12, 8) == ["+let other = ", "threads", "-x"]
     assert cut(s, 80, 80) == ["+let other = threads", "-x"]
     // A word that is too long is cut, and nothing gets lost.
     assert cut(Source.patch("abcdefgh"), 5, 3) == ["abcde", "fgh"]
     assert cut(Source.patch(""), 5, 3) == [""]
     assert cut(Source.patch("a\n"), 5, 3) == ["a", ""]
+}
+
+test "code breaks where AppKit breaks it" {
+    // From NSTextView at the same widths.
+    let s = Source.code("    if a.b?.c == nil && x/y-z != foo_bar::baz(1, -2, 3.5) || !list.isEmpty { return }", "")
+    assert cut(s, 31, 31) == ["    if a.b?.c == nil && x/y-z !", "= foo_bar::baz(1, -2, 3.5) || !", "list.isEmpty { return }"]
+    let link = Source.code("https://example.com/a/very/long-path/with-parts?and=query&more=1#hash", "")
+    assert cut(link, 18, 18) == ["https://", "example.com/a/", "very/long-path/", "with-parts?", "and=query&more=1#h", "ash"]
 }
 
 test "a patch is colored by the line" {
@@ -96,8 +104,6 @@ test "the divider follows the hand, stops at its limits, and a double-click rese
     d.send(.Move { x: 271.0, y: 150.0 })
     d.send(.Up { x: 271.0, y: 150.0 })
     assert d.m.wide == 270.0 && !d.m.grip.is_held()
-    let grip = ui.Id.root()
-    let _ = grip
     d.send(.Key { key: .Right })
     assert d.m.wide == 280.0
     d.send(.Key { key: .Home })
