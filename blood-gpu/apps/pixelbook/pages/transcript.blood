@@ -22,7 +22,7 @@ pub struct State {
     said: str = ""
 }
 
-pub const DEMOS: [str; 6] = ["top", "open", "stream", "long", "jump", "select"]
+pub const DEMOS: [str; 7] = ["top", "open", "stream", "wait", "long", "jump", "select"]
 const BAR: f32 = 52.0
 
 pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
@@ -72,6 +72,7 @@ priv fn State.demo(mut s: State, name: str, mut cmds: ui.Cmds<Msg>) {
         "top" => cmds.after(std.time.millis(0), .View(move start))
         "open" => { cmds.after(std.time.millis(0), .View(move start)); cmds.after(std.time.millis(600), .View(move work)); cmds.after(std.time.millis(1400), .View(.Toggle { row: 1, line: 2, from: .Row { row: 0, within: 0.0 } })); cmds.after(std.time.millis(2200), .View(.Toggle { row: 1, line: 3, from: .Row { row: 0, within: 0.0 } })) }
         "stream" => cmds.after(std.time.millis(600), .Stream)
+        "wait" => s.view.push_live(kit.transcript.Row.status("Codex is working…"), cmds.now())
         "long" => cmds.after(std.time.millis(0), .Long)
         "jump" => { cmds.after(std.time.millis(0), .View(move start)); cmds.after(std.time.millis(1500), .View(.Go { to: .End, travel: 900.0 })) }
         "select" => { cmds.after(std.time.millis(0), .View(move start)); cmds.after(std.time.millis(100), .View(.SelectAll)) }

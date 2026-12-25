@@ -355,6 +355,7 @@ fn Shown.cut_at(mut shown: Shown, room: f32) {
         let panel = shown.panels[p]
         if panel.y + panel.h > room { shown.panels[p].h = std.f32.max(0.0, room - panel.y) }
     }
+    for b in 0..shown.bodies.len() { if shown.bodies[b].until > room { shown.bodies[b].until = room } }
     if shown.bubble.h > room { shown.bubble.h = std.f32.max(0.0, room) }
 }
 
