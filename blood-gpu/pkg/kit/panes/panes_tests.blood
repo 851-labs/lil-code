@@ -1,0 +1,127 @@
+namespace kit.panes
+
+struct Page { view: SourceView, grip: Divider = Divider {}, wide: f32 = 255.0 }
+enum Msg { Text(SourceMsg), Grip(DividerMsg) }
+struct Desk { scene: ui.Scene<Msg>, m: Page, shell: ui.FakeShell = ui.FakeShell {} }
+
+const W: f32 = 400.0
+const H: f32 = 100.0
+
+fn show(m: Page, mut v: ui.View<Msg>) {
+    let p = kit.palette(true)
+    v.col("page", ui.Box { h: .Fill }) { mut v =>
+        v.stack("text", ui.Box { h: .Fixed(H) }) { mut v => v.scope("patch", |move m: SourceMsg| -> Msg { .Text(m) }) { mut v => m.view.draw(p, mut v, W, H) } }
+        v.row("panes", ui.Box { h: .Fixed(H), pad: ui.Insets { left: m.wide - 4.0 } }) { mut v => divider(mut v, "grip", m.grip, .Leading, m.wide, 210.0, 344.0, p, |m: DividerMsg| -> Msg { .Grip(m) }) }
+    }
+}
+fn take(mut m: Page, move msg: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg {
+        .Text(t) => c.scope(|move m: SourceMsg| -> Msg { .Text(m) }) { mut c => m.view.on(t, mut c) }
+        .Grip(g) => match m.grip.on(g) { .Some(.To(w)) => m.wide = w, .Some(.Reset) => m.wide = 255.0, .None => {} }
+    }
+    move c
+}
+fn Desk.of(move source: Source) -> Desk {
+    let d = Desk { scene: ui.Scene.new<Msg>(500.0, 200.0), m: Page { view: SourceView.new("File patch", source) } }
+    d.wait(3)
+    move d
+}
+fn Desk.send(mut d: Desk, e: ui.Input) { d.scene.input_with(mut d.m, e, show, take); let _ = d.scene.step_with(d.m, mut d.shell, ui.OutlineText {}, show) }
+fn Desk.wait(mut d: Desk, frames: u64) { for _ in 0..frames { let now = d.scene.now_ns + 16_000_000; d.send(.Tick { now_ns: now }) } }
+fn Desk.click(mut d: Desk, x: f32, y: f32) { d.send(.Down { x, y }); d.send(.Up { x, y }) }
+
+fn cut(s: Source, first: u64, rest: u64) -> Vec<str> { let out: Vec<str> = []; for l in s.lines(first, rest) { out.push(s.text[l.start..l.end].clone()) }; out }
+
+test "lines break after spaces and the rest is set in" {
+    let s = Source.patch("+let other = threads\n-x")
+    assert cut(s, 12, 8) == ["+let other ", "= ", "threads", "-x"] || cut(s, 12, 8) == ["+let other = ", "threads", "-x"]
+    assert cut(s, 80, 80) == ["+let other = threads", "-x"]
+    // A word that is too long is cut, and nothing gets lost.
+    assert cut(Source.patch("abcdefgh"), 5, 3) == ["abcde", "fgh"]
+    assert cut(Source.patch(""), 5, 3) == [""]
+    assert cut(Source.patch("a\n"), 5, 3) == ["a", ""]
+}
+
+test "a patch is colored by the line" {
+    let s = Source.patch("@@ -1 +1 @@\n-old\n+new\n same")
+    let inks = [x.ink for x in s.stretches]
+    assert inks == [.Hunk, .Removed, .Added, .Label]
+}
+
+test "code is colored by the highlighter" {
+    let s = Source.code("let x = 1 // é\nlet y = \"a\"", "swift")
+    assert s.stretches[0] == Stretch { end: 3, ink: .Keyword }
+    assert s.stretches[s.stretches.len() - 1].end == s.text.len()
+    assert s.stretches.any { x => x.ink is .Comment } && s.stretches.any { x => x.ink is .String }
+}
+
+test "a double click takes a word, a drag selects, and Command-A takes everything" {
+    let d = Desk.of(Source.patch("+alpha beta\n-gamma"))
+    d.click(20.0, 10.0)
+    d.click(20.0, 10.0)
+    assert d.m.view.selected_text() == "alpha"
+    d.send(.Down { x: 0.0, y: 30.0 })
+    d.send(.Move { x: 390.0, y: 30.0 })
+    d.send(.Up { x: 390.0, y: 30.0 })
+    assert d.m.view.selected_text() == "-gamma"
+    d.send(.Key { key: .Char { ch: 'a' }, mods: ui.Mods { cmd: true } })
+    assert d.m.view.selected_text() == "+alpha beta\n-gamma"
+    d.send(.Key { key: .Char { ch: 'c' }, mods: ui.Mods { cmd: true } })
+    assert d.scene.clipboard == "+alpha beta\n-gamma"
+}
+
+test "a long patch scrolls and draws only what shows" {
+    let long = ""
+    for i in 0..4000 { long.push("+line $i\n") }
+    let d = Desk.of(Source.patch(long))
+    assert d.scene.slab.v.decl.paint_texts.len() < 20
+    d.send(.Wheel { x: 100.0, y: 50.0, dy: 200.0, precise: true })
+    d.wait(1)
+    assert d.m.view.held.at(d.scene.now_ns) == 200.0
+    d.click(50.0, 50.0)
+    d.send(.Key { key: .End })
+    d.wait(30)
+    assert d.m.view.held.at(d.scene.now_ns) == d.m.view.held.most() && d.m.view.held.most() > 79_000.0
+    d.wait(200)
+    assert !d.scene.wants_frame()
+}
+
+test "the divider follows the hand, stops at its limits, and a double-click resets it" {
+    let d = Desk.of(Source.patch("x"))
+    d.send(.Down { x: 256.0, y: 150.0 })
+    d.send(.Move { x: 296.0, y: 150.0 })
+    assert d.m.wide == 295.0 && d.m.grip.is_held()
+    d.send(.Move { x: 900.0, y: 150.0 })
+    assert d.m.wide == 344.0
+    d.send(.Move { x: 271.0, y: 150.0 })
+    d.send(.Up { x: 271.0, y: 150.0 })
+    assert d.m.wide == 270.0 && !d.m.grip.is_held()
+    let grip = ui.Id.root()
+    let _ = grip
+    d.send(.Key { key: .Right })
+    assert d.m.wide == 280.0
+    d.send(.Key { key: .Home })
+    assert d.m.wide == 210.0
+    d.wait(60)
+    d.click(210.0, 150.0)
+    d.click(210.0, 150.0)
+    assert d.m.wide == 255.0
+}
+
+test "both panes share one timeline, and turning around starts from what shows" {
+    let s = Slide.at_rest(Widths { left: 255.0, right: 0.0 })
+    s.go(Widths { left: 0.0, right: 260.0 }, 1_000_000_000)
+    let a = s.at(1_050_000_000)
+    assert a.left < 255.0 && a.right > 0.0
+    assert (a.left / 255.0 + a.right / 260.0 - 1.0).abs() < 0.001
+    s.go(Widths { left: 255.0, right: 0.0 }, 1_050_000_000)
+    assert (s.at(1_050_000_000 - LEAD_NS).left - a.left).abs() < 0.01
+    assert s.busy(1_060_000_000) && !s.busy(1_400_000_000)
+    assert s.at(1_400_000_000) == Widths { left: 255.0, right: 0.0 }
+}
+
+test "the inspector gives way before the sidebar" {
+    let both = Widths { left: 300.0, right: 300.0 }
+    assert both.fitted(1400.0, 542.0, 210.0) == both
+    assert both.fitted(1100.0, 542.0, 210.0) == Widths { left: 300.0, right: 258.0 }
+}

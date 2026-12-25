@@ -1,0 +1,74 @@
+/// The grip between a pane and what is beside it, after Swift's `PanelDivider`.
+///
+/// ```blood
+/// // The grip lies over the pane's edge: 4 points on either side of it.
+/// kit.panes.divider(mut v, "divider", s.grip, .Leading, width, 210.0, 344.0, p) { m => .Grip(m) }
+/// // and in `on`:
+/// match s.grip.on(m) { .Some(.To(w)) => s.width = w, .Some(.Reset) => s.width = 255.0, .None => {} }
+/// ```
+namespace kit.panes
+
+pub const GRIP: f32 = 8.0
+/// One press of an arrow key.
+const STEP: f32 = 10.0
+
+/// A pane at the leading edge is a sidebar, one at the trailing edge an inspector.
+@derive(Copy, Eq) pub enum Edge { Leading, Trailing }
+fn Edge.pane(e: Edge) -> str { if e is .Leading { "sidebar" } else { "inspector" } }
+
+/// The pointer that holds the grip: where it took it in the window, and how wide the pane was.
+@derive(Copy, Eq) pub struct Divider { held: Option<(f32, f32)> = .None }
+@derive(Copy, Eq) pub enum DividerMsg { Take { x: f32, w: f32 }, Drag { x: f32, dir: f32, min: f32, max: f32 }, Drop, Set(f32), Reset }
+@derive(Copy, Eq, Show) pub enum Resize { To(f32), Reset }
+
+pub fn Divider.is_held(d: Divider) -> bool { d.held is .Some(_) }
+
+pub fn Divider.on(mut d: Divider, m: DividerMsg) -> Option<Resize> {
+    match m {
+        .Take { x, w } => d.held = .Some((x, w))
+        .Drag { x, dir, min, max } => if d.held is .Some((from, w)) { return .Some(.To(std.num.clamp((w + dir * (x - from)).round(), min, max))) }
+        .Drop => d.held = .None
+        .Set(w) => return .Some(.To(w))
+        .Reset => { d.held = .None; return .Some(.Reset) }
+    }
+    .None
+}
+
+/// The grip, `GRIP` wide and as tall as the open container, with a hairline in its middle. `w` is how
+/// wide the pane is now. A double-click brings its usual width back; so does Return.
+pub fn divider<Msg>(mut v: ui.View<Msg>, key: str, d: Divider, edge: Edge, w: f32, min: f32, max: f32, p: kit.Palette, send: |DividerMsg| -> Msg) {
+    let id = v.scope_id().child(key)
+    let dir: f32 = if edge is .Leading { 1.0 } else { -1.0 }
+    let g = v.open_stack(key, ui.Box { w: .Fixed(GRIP), h: .Fill })
+    let hold = v.open_row("line", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: GRIP / 2.0 - 0.5 } })
+    // A window's separator is one pixel of the display, against the content.
+    v.rect("ink", ui.Box { w: .Fixed(0.5), h: .Fill, style: v.style(ui.Style { bg: .Some(p.separator) }) })
+    v.end(move hold)
+    v.decorative()
+    v.end(move g)
+    v.describe_role(.Splitter)
+    v.describe_name("Resize ${edge.pane()}")
+    v.describe_u64(0u8, std.f32.round(w).to_u64())
+    if v.is_hovered(id) || d.is_held() { v.pointer(.ResizeEW) }
+    v.on_input { move e =>
+        let x = e.rect.x + e.x
+        match e.kind {
+            .Down { button, clicks } => if !(button is .Left) { .Pass } else if clicks == 2 { .Send(send(.Reset)) } else { .Send(send(.Take { x, w })) }
+            .Move => if d.is_held() { .Send(send(.Drag { x, dir, min, max })) } else { .Pass }
+            .Up { .. } | .Cancel => if d.is_held() { .Send(send(.Drop)) } else { .Pass }
+            .Key { key, .. } => {
+                if e.mods.cmd || e.mods.ctrl || e.mods.opt { return .Pass }
+                match key {
+                    .Left => .Send(send(.Set(std.num.clamp(w - dir * STEP, min, max))))
+                    .Right => .Send(send(.Set(std.num.clamp(w + dir * STEP, min, max))))
+                    .Home => .Send(send(.Set(min)))
+                    .End => .Send(send(.Set(max)))
+                    .Enter | .Space => .Send(send(.Reset))
+                    _ => .Pass
+                }
+            }
+            _ => .Pass
+        }
+    }
+    v.keep_focus()
+}
