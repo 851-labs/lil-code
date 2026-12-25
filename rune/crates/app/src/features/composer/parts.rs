@@ -581,13 +581,13 @@ fn explain(app: &App, k: &Kit, failure: &Failure, draft: &Draft) -> El {
         Some("owner_unavailable") => {
             "The other device didn’t confirm this. Check that it’s awake and online."
         }
-        _ => return ui::failure(k, failure).key("composer-failure"),
+        _ => return ui::folder_failure(k, failure).key("composer-failure"),
     };
     col()
         .key("composer-failure")
         .w_full()
         .gap(4.0)
-        .child(ui::failure(k, failure))
+        .child(ui::folder_failure(k, failure))
         .child(ui::note(k, advice))
 }
 

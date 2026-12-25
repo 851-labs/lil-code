@@ -118,7 +118,12 @@ fn body(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
     }
     if !state.loaded {
         return match &state.failure {
-            Some(failure) => trouble(k, ui::failure(k, failure), "term-reload", "Try again"),
+            Some(failure) => trouble(
+                k,
+                ui::folder_failure(k, failure),
+                "term-reload",
+                "Try again",
+            ),
             None => ui::loading(k, "Loading terminals"),
         };
     }
@@ -147,7 +152,7 @@ fn body(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
                         can,
                         |app, _| open(app),
                     ))
-                    .children(failure.map(|failure| ui::failure(k, failure).max_w(420.0))),
+                    .children(failure.map(|failure| ui::folder_failure(k, failure).max_w(420.0))),
             ),
         );
     }
@@ -399,7 +404,7 @@ fn terminals(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
                         .pr(PAD)
                         .pb(8.0)
                         .gap(8.0)
-                        .child(ui::failure(k, failure))
+                        .child(ui::folder_failure(k, failure))
                         .children(failure.revoked().then(|| {
                             row().key("term-resume-row").child(ui::button(
                                 k,
@@ -518,7 +523,7 @@ fn alerts(app: &App, k: &Kit, id: &str, session: &Session) -> Option<El> {
         );
     }
     if let Some(failure) = &session.input_failure {
-        list.push(ui::failure(k, failure).key("term-input-failure"));
+        list.push(ui::folder_failure(k, failure).key("term-input-failure"));
     }
     let known = |failure: &&Failure| session.retrying && app.bannered(failure);
     if let Some(failure) = session.failure.as_ref().filter(|f| !known(f)) {
@@ -526,7 +531,7 @@ fn alerts(app: &App, k: &Kit, id: &str, session: &Session) -> Option<El> {
             .key("term-failure")
             .w_full()
             .gap(8.0)
-            .child(ui::failure(k, failure));
+            .child(ui::folder_failure(k, failure));
         if session.retrying {
             box_ = box_.child(ui::note(k, "Trying again by itself."));
         } else if failure.revoked() {

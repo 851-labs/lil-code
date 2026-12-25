@@ -527,6 +527,23 @@ pub fn failure(k: &Kit, failure: &Failure) -> El {
         .key("failure")
 }
 
+/// The same for something done in a project's folder. The server keeps some
+/// folders closed whatever this connection may do, and gives the same code.
+pub fn folder_failure(k: &Kit, failure: &Failure) -> El {
+    if !failure.is("forbidden") || failure.revoked() {
+        return self::failure(k, failure);
+    }
+    Callout::danger()
+        .wrap_anywhere()
+        .says(
+            "Not permitted",
+            "Either this connection doesn’t have that access, or the server doesn’t open this folder. It never opens a home folder, or one inside a private folder like .claude or .ssh.",
+        )
+        .build(k)
+        .role("alert")
+        .key("failure")
+}
+
 /// Tie a problem to the field it's about, so it's read again there. Only the
 /// app's own checks are about one field.
 pub fn explained(control: El, failure: Option<&Failure>) -> El {

@@ -147,7 +147,7 @@ fn overview(app: &App, thread: &Thread, k: &Kit) -> El {
         body = body.child(start(app, thread, k));
     }
     if let Some(problem) = &agents.problem {
-        body = body.child(ui::failure(k, problem));
+        body = body.child(ui::folder_failure(k, problem));
     }
     let known = |failure: &&lil_rune_core::Failure| agents.list.is_some() && app.bannered(failure);
     if let Some(failure) = agents.failure.as_ref().filter(|f| !known(f)) {
@@ -157,7 +157,7 @@ fn overview(app: &App, thread: &Thread, k: &Kit) -> El {
                 .w_full()
                 .items_start()
                 .gap(8.0)
-                .child(ui::failure(k, failure))
+                .child(ui::folder_failure(k, failure))
                 .child(ui::button(
                     k,
                     "agents-reload",

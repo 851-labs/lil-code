@@ -103,7 +103,10 @@ fn blocked(app: &App, k: &Kit, block: &Block) -> El {
             None,
         ),
         Block::Denied(failure) => {
-            return col().w_full().padding(12.0).child(ui::failure(k, failure));
+            return col()
+                .w_full()
+                .padding(12.0)
+                .child(ui::folder_failure(k, failure));
         }
         Block::NoFolder => (
             "No folder on this device",
@@ -289,7 +292,7 @@ fn folders(app: &App, k: &Kit) -> El {
             .w_full()
             .padding(12.0)
             .gap(10.0)
-            .child(ui::failure(k, failure))
+            .child(ui::folder_failure(k, failure))
             .child(row().key("files-again-row").child(ui::button(
                 k,
                 "files-again",
@@ -398,7 +401,10 @@ fn results(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
 fn found(app: &App, k: &Kit) -> El {
     let search = &app.features.files.search;
     if let Some(failure) = &search.failure {
-        return col().w_full().padding(12.0).child(ui::failure(k, failure));
+        return col()
+            .w_full()
+            .padding(12.0)
+            .child(ui::folder_failure(k, failure));
     }
     let Some(found) = &search.found else {
         return ui::loading(k, "Searching");
@@ -782,7 +788,12 @@ fn failed(doc: &Doc, k: &Kit) -> Option<El> {
             "The file was replaced on disk, but its text is the same. Your edits are still here.",
         ),
         _ => {
-            return Some(col().w_full().padding(10.0).child(ui::failure(k, failure)));
+            return Some(
+                col()
+                    .w_full()
+                    .padding(10.0)
+                    .child(ui::folder_failure(k, failure)),
+            );
         }
     };
     let callout = Callout::warning().wrap_anywhere().says(words.0, words.1);
@@ -881,7 +892,7 @@ fn stand_in(app: &App, doc: &Doc, view: &View, k: &Kit) -> El {
             .w_full()
             .padding(12.0)
             .gap(10.0)
-            .child(ui::failure(k, failure))
+            .child(ui::folder_failure(k, failure))
             .child(row().child(again())),
     }
 }

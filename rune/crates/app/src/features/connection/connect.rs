@@ -305,10 +305,13 @@ pub fn connect_mac(app: &mut App) {
         move |app, result| match result {
             Ok((api, found)) => {
                 setup(app).found = Some(found);
-                let saved = &mut app.features.connection.saved;
-                saved.launch = launch;
-                saved.any_options = any_options;
-                arrived(app, api, Way::Mac);
+                let device = api.device_id().to_owned();
+                with_leave(app, &device, "start-server", move |app| {
+                    let saved = &mut app.features.connection.saved;
+                    saved.launch = launch;
+                    saved.any_options = any_options;
+                    arrived(app, api, Way::Mac);
+                });
             }
             Err((failure, seen)) => {
                 let state = setup(app);
@@ -413,17 +416,20 @@ pub fn connect_address(app: &mut App) {
     begin(app, Busy::Connecting, work, move |app, result| {
         match result {
             Ok((api, token)) => {
-                let saved = &mut app.features.connection.saved;
-                saved.url = url;
-                saved.device_id = Some(api.device_id().to_owned());
-                saved.token_kept = kept;
-                let fields = &mut setup(app).fields;
-                fields.token.clear();
-                fields.device = TextEdit::new(api.device_id());
-                arrived(app, api, Way::Address);
-                if new {
-                    keep_token(app, token);
-                }
+                let device = api.device_id().to_owned();
+                with_leave(app, &device, "connect", move |app| {
+                    let saved = &mut app.features.connection.saved;
+                    saved.url = url;
+                    saved.device_id = Some(api.device_id().to_owned());
+                    saved.token_kept = kept;
+                    let fields = &mut setup(app).fields;
+                    fields.token.clear();
+                    fields.device = TextEdit::new(api.device_id());
+                    arrived(app, api, Way::Address);
+                    if new {
+                        keep_token(app, token);
+                    }
+                });
             }
             Err(failure) => {
                 if failure.revoked() {
@@ -524,6 +530,26 @@ pub fn forget_token(app: &mut App) {
 }
 
 // Both
+
+/// Go on to a server, after a warning if it's a different one and something
+/// typed for the last one would be lost. Until then nothing is saved.
+fn with_leave(app: &mut App, device: &str, button: &str, then: impl FnOnce(&mut App) + 'static) {
+    let same = app.device.as_deref().is_none_or(|last| last == device);
+    let Some(typed) = (!same).then(|| crate::features::unsaved(app)).flatten() else {
+        return then(app);
+    };
+    // Where Cancel goes back to. The button that was pressed has changed.
+    app.follow = Some((button.into(), &["cancel-connect"]));
+    app.ask(crate::app::Confirm {
+        title: "Connect to a different server?".into(),
+        body: format!(
+            "You’ll lose {typed}. That was for the last server and can’t come along. To keep it, cancel and connect to the last server again."
+        ),
+        action: "Connect anyway".into(),
+        danger: true,
+        run: Box::new(then),
+    });
+}
 
 fn arrived(app: &mut App, api: Arc<Api>, way: Way) {
     let state = &mut app.features.connection;

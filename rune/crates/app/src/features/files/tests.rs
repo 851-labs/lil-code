@@ -1683,3 +1683,99 @@ fn discarding_says_when_the_text_is_the_last_copy() {
     desk.wait(800);
     assert!(body.contains("the only copy"), "{body}");
 }
+
+fn deleted_under(desk: &mut Desk) {
+    desk.open("README.md");
+    desk.type_text("mine ");
+    fs::remove_file(desk.root.join("README.md")).unwrap();
+    desk.until_text("Deleted on disk");
+}
+
+/// Closing asks as if the edits could be saved, though this is the last copy.
+#[test]
+fn closing_a_deleted_file_says_it_is_the_last_copy() {
+    let mut desk = Desk::new();
+    deleted_under(&mut desk);
+    desk.press("button", "Back to files");
+    let body = desk.app().confirm.as_ref().unwrap().body.clone();
+    // What the question tells the person to do does nothing.
+    desk.press("button", "Cancel");
+    desk.save();
+    desk.wait(300);
+    desk.press("button", "Back to files");
+    desk.press("button", "Discard edits");
+    desk.wait(500);
+    assert!(body.contains("only copy"), "{body}");
+    assert!(desk.app().features.files.doc.is_none());
+}
+
+/// The file goes while the question is open.
+#[test]
+fn a_file_deleted_during_the_question() {
+    let mut desk = Desk::new();
+    desk.open("README.md");
+    desk.type_text("mine ");
+    desk.press("button", "Discard edits");
+    fs::remove_file(desk.root.join("README.md")).unwrap();
+    desk.until("the deletion", |app| {
+        matches!(
+            doc(app).disk,
+            Some(crate::features::files::doc::Disk::Deleted)
+        )
+    });
+    desk.wait(500);
+    desk.press("button", "Discard edits");
+    let again = desk.app().confirm.as_ref().map(|c| c.body.clone());
+    assert!(again.is_some_and(|body| body.contains("only copy")));
+    assert!(desk.shows("button", "Cancel"));
+    desk.press("button", "Cancel");
+    assert!(desk.app().features.files.doc.is_some());
+    assert!(desk.shows_text("mine"));
+}
+
+/// Every step through the window: disconnect, then connect somewhere else.
+#[test]
+fn another_server_asks_before_dropping_edits() {
+    let mut desk = Desk::new();
+    desk.open("README.md");
+    desk.type_text("mine ");
+    desk.act(|app| app.go(Route::Settings(crate::app::Section::Connection)));
+    desk.press("button", "Disconnect…");
+    let promise = desk.app().confirm.as_ref().unwrap().body.clone();
+    desk.press("button", "Disconnect");
+    assert_eq!(super::unsaved(desk.app()), ["unsaved edits to README.md"]);
+    // Quitting here would ask first.
+    desk.act(|app| {
+        assert!(!shell::may_quit(app));
+        app.confirm = None;
+    });
+    let stranger = Server::start();
+    if !desk.shows("textbox", "Address") {
+        desk.press("button", "Connect to a server");
+    }
+    desk.fill("Address", &stranger.url);
+    desk.rt().click("token");
+    desk.settle();
+    desk.rt().paste(&stranger.token);
+    desk.settle();
+    desk.snap("other-server");
+    desk.press("button", "Connect");
+    desk.until("the other server or a question", |app| {
+        app.live || app.confirm.is_some()
+    });
+    let body = &desk.app().confirm.as_ref().expect("a question").body;
+    assert!(body.contains("unsaved edits to README.md"), "{body}");
+    assert!(promise.contains("this server again"), "{promise}");
+    desk.snap("other-server-asks");
+    // Saying no loses nothing and leads back to the button.
+    desk.press("button", "Cancel");
+    desk.settle();
+    assert_eq!(super::unsaved(desk.app()), ["unsaved edits to README.md"]);
+    assert!(desk.app().api.is_none());
+    assert_eq!(desk.focused(), "Connect");
+    desk.press("button", "Connect");
+    desk.until("the question again", |app| app.confirm.is_some());
+    desk.press("button", "Connect anyway");
+    desk.until("the other server", |app| app.live);
+    assert!(super::unsaved(desk.app()).is_empty());
+}

@@ -382,17 +382,32 @@ fn leave(app: &mut App, then: impl FnOnce(&mut App) + 'static) {
     let Some(doc) = app.features.files.doc.as_ref().filter(|doc| doc.dirty()) else {
         return then(app);
     };
-    let body = format!(
-        "Your edits to {} aren’t saved. Cancel to go back and save them.",
-        doc.title()
-    );
+    let last = doc.last_copy();
+    let known = last.is_some();
+    let body = last.unwrap_or_else(|| {
+        format!(
+            "Your edits to {} aren’t saved. Cancel to go back and save them.",
+            doc.title()
+        )
+    });
     app.ask(Confirm {
         title: "Discard unsaved edits?".into(),
         body,
         action: "Discard edits".into(),
         danger: true,
-        run: Box::new(then),
+        run: Box::new(move |app| {
+            if !known && newly_gone(app) {
+                return leave(app, then);
+            }
+            then(app);
+        }),
     });
+}
+
+/// Whether the open file went away on disk, so that its text is the last copy.
+fn newly_gone(app: &App) -> bool {
+    let doc = app.features.files.doc.as_ref();
+    doc.is_some_and(|doc| doc.dirty() && doc.last_copy().is_some())
 }
 
 /// A save of this file from earlier, perhaps before a restart, that nobody
@@ -777,6 +792,21 @@ impl Doc {
     pub fn editor(&self) -> String {
         format!("files-editor-{}", self.mount)
     }
+
+    /// What to say before dropping the text when the disk has no other copy.
+    fn last_copy(&self) -> Option<String> {
+        let name = self.title();
+        let gone = match &self.disk {
+            Some(Disk::Deleted) => format!("{name} was deleted, so this is the only copy"),
+            Some(Disk::Unreadable(_)) => {
+                format!("{name} can’t be read any more, so this may be the only copy")
+            }
+            Some(Disk::Changed { .. }) | None => return None,
+        };
+        Some(format!(
+            "{gone} of its text. It can’t be brought back. To keep it, cancel and copy it first."
+        ))
+    }
 }
 
 /// Go back to the text the edits started from.
@@ -785,21 +815,19 @@ pub fn revert(app: &mut App) {
         return;
     };
     let (mount, name) = (doc.mount, doc.title());
-    let body = match &doc.disk {
-        Some(Disk::Deleted) => format!(
-            "{name} was deleted, so this is the only copy of its text. It can’t be brought back. To keep it, cancel and copy it first."
-        ),
-        Some(Disk::Unreadable(_)) => format!(
-            "{name} can’t be read any more, so this may be the only copy of its text. It can’t be brought back. To keep it, cancel and copy it first."
-        ),
-        Some(Disk::Changed { .. }) | None => format!("{name} goes back to the text on disk."),
-    };
+    let last = doc.last_copy();
+    let known = last.is_some();
+    let body = last.unwrap_or_else(|| format!("{name} goes back to the text on disk."));
     app.ask(Confirm {
         title: "Discard your edits?".into(),
         body,
         action: "Discard edits".into(),
         danger: true,
         run: Box::new(move |app| {
+            // It went while the question was open, so ask again in new words.
+            if !known && newly_gone(app) {
+                return revert(app);
+            }
             let doc = app.features.files.doc.as_mut();
             let Some(doc) = doc.filter(|doc| doc.mount == mount) else {
                 return;

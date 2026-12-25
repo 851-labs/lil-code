@@ -2004,3 +2004,26 @@ fn an_archived_conversation_is_restored_by_keyboard() {
         "opened {opened:?}, restored {after:?}"
     );
 }
+
+/// The server takes these folders, says they're trusted, then refuses all use.
+#[test]
+fn a_folder_the_server_never_opens_is_said_to_be_closed() {
+    let mut ui = Ui::start();
+    let path = ui.server.repository(".claude/worktrees/shop");
+    projects(&mut ui);
+    ui.press("button", "Add project");
+    ui.fill("Folder path", path.to_str().unwrap());
+    ui.press("radio", "Trust this folder");
+    assert!(ui.tree().contains("doesn’t open home folders"));
+    ui.press("button", "Add project");
+    ui.until("the outcome", |app| {
+        app.shared.projects.len() == 1 || app.features.sidebar.projects.form.failure.is_some()
+    });
+    ui.snap("hidden-project");
+    ui.act(|app| app.go(Route::New));
+    ui.press("combobox", "Project");
+    ui.press("option", "shop");
+    ui.act(|app| app.show_pane(crate::Pane::Files));
+    ui.until_says("the server doesn’t open this folder");
+    ui.snap("hidden-files");
+}

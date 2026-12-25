@@ -878,6 +878,37 @@ fn closes(app: &mut App, key: &KeyEvent, _: &mut Tx) -> bool {
     close
 }
 
+/// Folders the server keeps closed, as `checkout::root` lists them.
+const PRIVATE: [&str; 14] = [
+    ".git",
+    ".svn",
+    ".hg",
+    ".ssh",
+    ".gnupg",
+    ".aws",
+    ".kube",
+    ".codex",
+    ".claude",
+    ".opencode",
+    ".gemini",
+    ".antigravity",
+    ".lil-code",
+    "keychains",
+];
+
+/// Whether the server takes this folder as a project and then refuses all use
+/// of it. Only this computer's home folder is known here.
+fn closed(app: &App, path: &str) -> bool {
+    let path = std::path::Path::new(path.trim());
+    let private = |part: &std::ffi::OsStr| {
+        let part = part.to_string_lossy().to_ascii_lowercase();
+        PRIVATE.contains(&part.as_str())
+    };
+    let local = app.api.as_ref().is_some_and(|api| api.profile().is_some());
+    let home = || std::env::home_dir().is_some_and(|home| home.starts_with(path));
+    path.is_absolute() && (path.iter().any(private) || local && home())
+}
+
 /// Pick a folder and decide about trust, for a new project or a move.
 fn form(app: &App, k: &Kit, project: Option<&ProjectView>) -> El {
     let state = &app.features.sidebar.projects.form;
@@ -945,6 +976,17 @@ fn form(app: &App, k: &Kit, project: Option<&ProjectView>) -> El {
                 .color(k.c.text_base)
                 .w_full()
                 .wrap_anywhere()
+                .role("status"),
+        );
+    }
+    if closed(app, &state.path.text) {
+        form = form.child(
+            text("The server doesn’t open home folders, or folders inside private ones like .claude or .ssh. Files, terminals and agents won’t work in this one.")
+                .font(k.ty.small)
+                .color(k.c.text_base)
+                .w_full()
+                .wrap_anywhere()
+                .key("project-closed")
                 .role("status"),
         );
     }

@@ -66,7 +66,7 @@ pub fn view(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
         .children(queue::view(app, k, thread, cx.window_height() >= 640.0))
         .children(parts::problems(app, k, &place, draft));
     if let Some(failure) = &app.features.composer.open.stop_failure {
-        body = body.child(ui::failure(k, failure).key("composer-stop-failed"));
+        body = body.child(ui::folder_failure(k, failure).key("composer-stop-failed"));
     }
     frame(body.child(reply(app, k, layer, thread, place, draft)))
 }
@@ -96,7 +96,7 @@ fn unread(app: &App, k: &Kit, place: Place, draft: &Draft) -> El {
             .role("status"),
         ),
         Some(failure) if app.bannered(failure) => body,
-        Some(failure) => body.child(ui::failure(k, failure)),
+        Some(failure) => body.child(ui::folder_failure(k, failure)),
         None => body,
     };
     let actions = vec![parts::primary(

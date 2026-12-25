@@ -397,7 +397,7 @@ fn ask_reconnect(app: &mut App) {
 fn ask_disconnect(app: &mut App) {
     app.ask(Confirm {
         title: "Disconnect from this server?".into(),
-        body: "The server keeps running and so does its work. What you’ve typed is kept. The app won’t reconnect until you ask.".into(),
+        body: "The server keeps running and so does its work. What you’ve typed is kept for when you connect to this server again. The app won’t reconnect until you ask.".into(),
         action: "Disconnect".into(),
         danger: false,
         run: Box::new(connect::leave),

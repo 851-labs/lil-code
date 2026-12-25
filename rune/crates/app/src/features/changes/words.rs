@@ -114,7 +114,7 @@ pub(super) fn trouble(k: &Kit, failure: &Failure) -> El {
             .says(title, next)
             .build(k)
             .role("alert"),
-        None => ui::failure(k, failure),
+        None => ui::folder_failure(k, failure),
     }
     .key("trouble")
 }
