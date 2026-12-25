@@ -116,29 +116,29 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     ]
     miso_ui.shelf(mut v, "Sliding thumb", 28.0, w, p) { mut v =>
         let f = miso_ui.Flow { w: room, h: 28.0, gap: 14.0 }
-        let k = kit.Segments {}
-        f.slot(mut v, kit.segments_width(mut v, tabs, k)) { mut v =>
-            kit.segments(mut v, "tabs", "Tab", tabs, s.tab, k, p, |i| -> Msg { .Tab(i) })
+        let k = kit.Tabs {}
+        f.slot(mut v, kit.tabs_width(mut v, tabs, k)) { mut v =>
+            kit.tabs(mut v, "tabs", "Tab", tabs, s.tab, k, p, |i| -> Msg { .Tab(i) })
         }
-        f.slot(mut v, kit.segments_width(mut v, tabs, k) + 60.0) { mut v =>
-            kit.segments(
+        f.slot(mut v, kit.tabs_width(mut v, tabs, k) + 60.0) { mut v =>
+            kit.tabs(
                 mut v, "symbols", "Tab with symbols", marked, s.tab, k, p, |i| -> Msg { .Tab(i) }
             )
         }
-        let small = kit.Segments { size: .Regular }
-        f.slot(mut v, kit.segments_width(mut v, tabs, small)) { mut v =>
-            kit.segments(mut v, "small", "Tab, small", tabs, s.tab, small, p, |i| -> Msg { .Tab(i) })
+        let small = kit.Tabs { size: .Regular }
+        f.slot(mut v, kit.tabs_width(mut v, tabs, small)) { mut v =>
+            kit.tabs(mut v, "small", "Tab, small", tabs, s.tab, small, p, |i| -> Msg { .Tab(i) })
         }
-        let off = kit.Segments { use: kit.Use { enabled: false } }
-        f.slot(mut v, kit.segments_width(mut v, tabs, off)) { mut v =>
-            kit.segments(mut v, "off", "Tab, off", tabs, s.tab, off, p, |i| -> Msg { .Tab(i) })
+        let off = kit.Tabs { use: kit.Use { enabled: false } }
+        f.slot(mut v, kit.tabs_width(mut v, tabs, off)) { mut v =>
+            kit.tabs(mut v, "off", "Tab, off", tabs, s.tab, off, p, |i| -> Msg { .Tab(i) })
         }
     }
     miso_ui.shelf(mut v, "On glass", 32.0, w, p) { mut v =>
-        let k = kit.Segments { on_glass: true }
-        let gw = kit.segments_width(mut v, tabs, k)
+        let k = kit.Tabs { on_glass: true }
+        let gw = kit.tabs_width(mut v, tabs, k)
         v.glass_panel("glass", PANES + 1, ui.Box { w: .Fixed(gw), h: .Fixed(28.0) }, 14.0) { mut v =>
-            kit.segments(mut v, "tabs", "Tab on glass", tabs, s.tab, k, p, |i| -> Msg { .Tab(i) })
+            kit.tabs(mut v, "tabs", "Tab on glass", tabs, s.tab, k, p, |i| -> Msg { .Tab(i) })
         }
     }
 }

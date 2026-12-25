@@ -115,10 +115,10 @@ pub fn example(s: State) -> pixelbook.Example<Msg> {
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     if s.variant == 0 {
         let items = panes()
-        let w = kit.segments_width(mut v, items, kit.Segments {})
+        let w = kit.tabs_width(mut v, items, kit.Tabs {})
         kit.place(mut v, "pane", ui.Rect.new(((area.w - w) / 2.0).floor(), 0.0, w, area.h)) { mut v =>
-            kit.segments(
-                mut v, "control", "Pane style", items, s.lines[0].chosen[0], kit.Segments {}, p
+            kit.tabs(
+                mut v, "control", "Pane style", items, s.lines[0].chosen[0], kit.Tabs {}, p
             ) { i =>
                 .Pane(i)
             }

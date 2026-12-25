@@ -1,5 +1,5 @@
 /// The plain segmented control: the chosen segments have the accent. The one whose glassy thumb
-/// slides, for tabs, is `segments`.
+/// slides is `tabs`.
 namespace kit
 
 /// What the segments do: exactly one is chosen, any number is, or each is a button.

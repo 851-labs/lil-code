@@ -33,7 +33,7 @@ priv fn draw(s: Prefs, mut v: ui.View<Msg>) {
             kit.switch(mut v, "sync", "Sync", s.sync, kit.Switch { use }, p) { on => .Sync(on) }
         }
         v.row("2", ui.Box { h: .Fixed(40.0) }) { mut v =>
-            kit.segments(mut v, "tabs", "View", kit.titled(NAMES), s.tab, kit.Segments { use }, p) { i => .Tab(i) }
+            kit.tabs(mut v, "tabs", "View", kit.titled(NAMES), s.tab, kit.Tabs { use }, p) { i => .Tab(i) }
         }
         v.row("3", ui.Box { h: .Fixed(40.0) }) { mut v =>
             kit.slider(mut v, "level", "Volume", s.level, kit.Slider { w: 220.0, step: 0.1, use }, p) { x => .Level(x) }
@@ -313,7 +313,7 @@ test "the thumb stretches on its way and lands on its title" {
     assert last > first && widest > last + 8.0
 }
 
-test "a drag along the segments counts where it is let go" {
+test "a drag along the tabs counts where it is let go" {
     let b = bench(Prefs {})
     let drop = ui.key("page").child("2").child("tabs").child("lens").child("field").child("hold").child("drop")
     b.send(.Down { x: 10.0, y: 92.0 })
@@ -463,7 +463,7 @@ test "the space between two titles belongs to the nearer one" {
     let rects: [ui.Rect; 3] = [
         ui.Rect.new(2.0, 2.0, 50.0, 20.0), ui.Rect.new(56.0, 2.0, 40.0, 20.0), ui.Rect.new(100.0, 2.0, 60.0, 20.0)
     ]
-    assert kit.segment_at(rects, -40.0) == 0 && kit.segment_at(rects, 53.0) == 0
-    assert kit.segment_at(rects, 55.0) == 1 && kit.segment_at(rects, 97.0) == 1
-    assert kit.segment_at(rects, 99.0) == 2 && kit.segment_at(rects, 900.0) == 2
+    assert kit.tab_at(rects, -40.0) == 0 && kit.tab_at(rects, 53.0) == 0
+    assert kit.tab_at(rects, 55.0) == 1 && kit.tab_at(rects, 97.0) == 1
+    assert kit.tab_at(rects, 99.0) == 2 && kit.tab_at(rects, 900.0) == 2
 }

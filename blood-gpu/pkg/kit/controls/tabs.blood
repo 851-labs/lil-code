@@ -1,10 +1,11 @@
-/// The segmented control: a glassy thumb that slides between titles on a quiet track.
+/// Tabs: a glassy thumb that slides between titles on a quiet track. For choosing what a pane shows. A value in a
+/// form is `segmented`.
 namespace kit
 
 const EDGE: f32 = 2.0
 const BETWEEN: f32 = 5.0
 
-@derive(Copy) pub struct Segments {
+@derive(Copy) pub struct Tabs {
     size: Size = .Large
     /// The control sits on a glass panel, which is its track.
     on_glass: bool = false
@@ -19,7 +20,7 @@ const TAB_SYMBOL: f32 = 19.5
 fn tab_lead(items: [Segment]) -> f32 { if items.len() > 0 && !items[0].symbol.is_none() { TAB_SYMBOL } else { 0.0 } }
 
 /// Where the thumb goes for each title, and the control's width.
-fn segment_rects<Msg>(mut v: ui.View<Msg>, items: [Segment], s: Segments) -> (Vec<ui.Rect>, f32) {
+fn tab_rects<Msg>(mut v: ui.View<Msg>, items: [Segment], s: Tabs) -> (Vec<ui.Rect>, f32) {
     let extra = s.size.pad() * 2.0 + tab_lead(items)
     let font = Text.Body.font()
     let widths = [std.f32.ceil(v.measure_text(g.title, font) * 2.0) / 2.0 + extra for g in items]
@@ -40,7 +41,7 @@ fn segment_rects<Msg>(mut v: ui.View<Msg>, items: [Segment], s: Segments) -> (Ve
 }
 
 /// The segment under `x`. The space between two belongs to the nearer one.
-fn segment_at(rects: [ui.Rect], x: f32) -> u64 {
+fn tab_at(rects: [ui.Rect], x: f32) -> u64 {
     let n = rects.len()
     for i in 0..n { if i + 1 == n || x < (rects[i].right() + rects[i + 1].x) / 2.0 { return i } }
     0
@@ -48,15 +49,15 @@ fn segment_at(rects: [ui.Rect], x: f32) -> u64 {
 
 /// `send` gets the index to select. The pointer can press anywhere and drag, and chooses where it is let go.
 /// Tab stops once, the arrow keys go from title to title and Space chooses.
-pub fn segments<Msg>(
-    mut v: ui.View<Msg>, key: str, label: str, items: [Segment], selected: u64, s: Segments, p: Palette,
+pub fn tabs<Msg>(
+    mut v: ui.View<Msg>, key: str, label: str, items: [Segment], selected: u64, s: Tabs, p: Palette,
     send: |u64| -> Msg
 ) {
     let n = items.len()
     if n == 0 { return }
     let at_ix = std.num.min<u64>(selected, n - 1)
     let lead = tab_lead(items)
-    let (rects, w) = segment_rects(mut v, items, s)
+    let (rects, w) = tab_rects(mut v, items, s)
     let h = s.size.height()
     // AppKit rounds only the large one all the way.
     let round = if s.size.is_round() || s.on_glass { h / 2.0 } else { RADIUS_CONTROL }
@@ -95,9 +96,9 @@ pub fn segments<Msg>(
         let wide = if grip is .Some(g) { g.lens } else {
             ui.Rect.new(to.x - LENS_X, to.y - LENS_Y, to.w + LENS_X * 2.0, to.h + LENS_Y * 2.0)
         }
-        if lit > 0.0 { segments_lens(mut v, items, rects, s, wide, lit, p) }
+        if lit > 0.0 { tabs_lens(mut v, items, rects, s, wide, lit, p) }
         for i in 0..n {
-            segment_choice(
+            tab_choice(
                 mut v, items[i].title, rects[i], round - EDGE,
                 Choice { row: id, i, on: i == at_ix, stop: i == stop, enabled: u.enabled }, send(i)
             )
@@ -110,7 +111,7 @@ pub fn segments<Msg>(
             v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
                 // It counts where it is let go. Outside, the choice stays as it was.
                 if !(ev.kind is .End) || !ev.rect.contains(ev.x, ev.y) { return .None }
-                let i = segment_at(rects, ev.x - ev.rect.x)
+                let i = tab_at(rects, ev.x - ev.rect.x)
                 if i == at_ix { .None } else { .Some(send(i)) }
             })
         }
@@ -131,16 +132,16 @@ fn thumb_grip<Msg>(mut v: ui.View<Msg>, touch: ui.Id, rects: [ui.Rect], at_ix: u
     let (px, _) = v.pointer_now()
     let slide = v.dragged(touch, SLOP / 2.0)
     let x = px - place.rect.x
-    let from = rects[segment_at(rects, x - slide)]
+    let from = rects[tab_at(rects, x - slide)]
     let w = from.w + LENS_X * 2.0
     let last = rects[rects.len() - 1].right() + LENS_X - w
     let left = std.num.min<f32>(std.num.max<f32>(from.x - LENS_X + slide, rects[0].x - LENS_X), last)
-    .Some(Grip { lens: ui.Rect.new(left, from.y - LENS_Y, w, from.h + LENS_Y * 2.0), at: segment_at(rects, x) })
+    .Some(Grip { lens: ui.Rect.new(left, from.y - LENS_Y, w, from.h + LENS_Y * 2.0), at: tab_at(rects, x) })
 }
 
 /// The control as it looks through the lens.
-fn segments_lens<Msg>(
-    mut v: ui.View<Msg>, items: [Segment], rects: [ui.Rect], s: Segments, r: ui.Rect, shown: f32, p: Palette
+fn tabs_lens<Msg>(
+    mut v: ui.View<Msg>, items: [Segment], rects: [ui.Rect], s: Tabs, r: ui.Rect, shown: f32, p: Palette
 ) {
     let (w, h) = (rects[rects.len() - 1].right() + EDGE, s.size.height())
     let lead = tab_lead(items)
@@ -170,7 +171,7 @@ fn segments_lens<Msg>(
 @derive(Copy) struct Choice { row: ui.Id, i: u64, on: bool, stop: bool, enabled: bool }
 
 /// What the keyboard and VoiceOver step through. The pointer never gets here: `touch` lies over it.
-fn segment_choice<Msg>(mut v: ui.View<Msg>, label: str, r: ui.Rect, round: f32, c: Choice, move msg: Msg) {
+fn tab_choice<Msg>(mut v: ui.View<Msg>, label: str, r: ui.Rect, round: f32, c: Choice, move msg: Msg) {
     let hold = v.style(ui.Style { pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 } })
     let clear = v.style(ui.Style {
         bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()), font: HIDDEN, pad: ui.Insets.zero()
@@ -201,8 +202,8 @@ fn thumb_plates<Msg>(mut v: ui.View<Msg>, r: ui.Rect, round: f32, on_glass: bool
     }
 }
 
-/// How wide `segments` comes out, for the panel under it.
-pub fn segments_width<Msg>(mut v: ui.View<Msg>, items: [Segment], s: Segments) -> f32 {
-    let (_, w) = segment_rects(mut v, items, s)
+/// How wide `tabs` comes out, for the panel under it.
+pub fn tabs_width<Msg>(mut v: ui.View<Msg>, items: [Segment], s: Tabs) -> f32 {
+    let (_, w) = tab_rects(mut v, items, s)
     w
 }
