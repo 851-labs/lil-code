@@ -48,9 +48,10 @@ priv fn Demo.run(mut s: Demo, mut cmds: ui.Cmds<Msg>) {
 priv fn Demo.sync(mut s: Demo, mut cmds: ui.Cmds<Msg>) {
     cmds.scope(|move m: client.window.Msg| -> Msg { .Window(move m) }) { mut c => s.window.sync(mut c) }
 }
-/// Shows what the settings changed.
-pub fn Demo.settle(mut s: Demo, to: client.settings.Preferences, mut cmds: ui.Cmds<Msg>) {
-    cmds.scope(|move m: client.window.Msg| -> Msg { .Window(move m) }) { mut c => s.window.settle(to, mut c) }
+/// Shows what someone else changed in `window.work`.
+pub fn Demo.refresh(mut s: Demo, mut cmds: ui.Cmds<Msg>) {
+    s.run(mut cmds)
+    s.sync(mut cmds)
 }
 pub fn Demo.is_playing(s: Demo) -> bool { s.driver.is_playing(s.window.work.app) }
 

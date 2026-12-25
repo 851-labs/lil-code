@@ -1,12 +1,11 @@
 /// What a server lets this client do, with a way to check it again, to update it or to answer its request.
-/// The server is a sample: nothing here leaves the window.
+/// The view only asks. Whoever holds it runs the request, and tells what came of it with `perform`.
 ///
-///     let a = Access.new(model.AccessSample.Update)
+///     let a = Access.new(report)
+///     if a.on(msg, mut cmds) is .Do(effect) { .. }
 ///     v.scope("access", |move m: client.access.Msg| -> Msg { .Access(move m) }) { mut v => a.draw(p, 600.0, mut v) }
 namespace client.access
 
-/// How long the sample server takes to answer.
-const DELAY_MS: i64 = 250
 /// How tall the view is, with a request to answer and without.
 pub const ASKS: f32 = 196.0
 pub const CALM: f32 = 143.0
@@ -15,38 +14,37 @@ pub enum Msg {
     /// The button of the panel: update the server when it can be, or check it again.
     Check
     Decide { approval: str, allow: bool }
-    /// The server answers a request that was made when it looked like `seen`.
-    Answer { ticket: u64, request: model.AccessRequest, seen: model.ServerReport }
     Tip(kit.TipMsg)
     Nothing
+}
+/// What the owner has to do about a message.
+pub enum Out {
+    Nothing
+    /// Ask the server, or drop what was asked. `perform` takes the answer.
+    Do(model.AccessEffect)
 }
 
 pub struct Access {
     pub state: model.AccessState
-    helper: model.MockHelper
     tips: kit.Tips = kit.Tips {}
 }
-pub fn Access.new(sample: model.AccessSample) -> Access { Access { state: model.AccessState.new(sample.report()), helper: sample.helper() } }
+pub fn Access.new(report: model.ServerReport) -> Access { Access { state: model.AccessState.new(report) } }
 
-/// Shows another server. An answer that is on its way no longer counts.
-pub fn Access.replace(mut a: Access, sample: model.AccessSample) { let _ = a.state.perform(.Replace(sample.report())) }
-
-pub fn Access.on(mut a: Access, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+pub fn Access.on(mut a: Access, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
     match move msg {
         .Check => {
             let update = a.state.report.available_update()
-            a.ask(if update.is_empty() { .Check } else { .Update(update) }, mut cmds)
+            return a.perform(.Request(if update.is_empty() { .Check } else { .Update(update) }))
         }
-        .Decide { approval, allow } => a.ask(.Decide { approval, allow }, mut cmds)
-        .Answer { ticket, request, seen } => if a.state.waits_for(ticket) { let _ = a.state.perform(a.helper.run(ticket, request, seen)) }
+        .Decide { approval, allow } => return a.perform(.Request(.Decide { approval, allow }))
         .Tip(m) => a.tips.on(move m, mut cmds) { move m => .Tip(move m) }
         .Nothing => ()
     }
+    .Nothing
 }
-priv fn Access.ask(mut a: Access, move request: model.AccessRequest, mut cmds: ui.Cmds<Msg>) {
-    if a.state.perform(.Request(move request)) is .Some(.Run { ticket, request, report }) {
-        cmds.after(std.time.millis(DELAY_MS), .Answer { ticket, request: request.clone(), seen: report.clone() })
-    }
+/// Takes an answer, or shows another server. An answer that comes for the one before no longer counts.
+pub fn Access.perform(mut a: Access, move action: model.AccessAction) -> Out {
+    if a.state.perform(move action) is .Some(effect) { .Do(effect) } else { .Nothing }
 }
 
 /// The title of the panel's button.

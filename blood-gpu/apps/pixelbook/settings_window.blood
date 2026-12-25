@@ -3,7 +3,12 @@
 namespace pixelbook
 
 /// The settings of one running example, kept while its window is closed.
-struct SettingsDesk { page: u64, section: u64, turn: u64, wanted: Option<client.settings.Section>, presenter: Option<client.settings.Presenter> = .None }
+struct SettingsDesk {
+    page: u64, section: u64, turn: u64
+    wanted: Option<client.settings.Section>
+    presenter: Option<client.settings.Presenter> = .None
+    server: client.samples.Server = client.samples.Server.on_host(.Mac)
+}
 
 struct SettingsDesks { all: Vec<SettingsDesk> = [] }
 
@@ -14,7 +19,7 @@ fn SettingsDesks.ask(mut d: SettingsDesks, page: u64, section: u64, turn: u64, t
 }
 fn SettingsDesks.wait_ms(d: SettingsDesks, wait: u64) -> u64 needs { ui.WindowHost } {
     let least = wait
-    for k in d.all { if k.presenter is .Some(p) { least = p.wait_ms(least) } }
+    for k in d.all { if k.presenter is .Some(p) { least = k.server.wait_ms(ui.WindowHost.now_ns(), p.wait_ms(least)) } }
     least
 }
 /// The first open window, for a replay that looks for `name` in it.
@@ -52,35 +57,50 @@ fn State.settings_turn(mut s: State) -> Option<Msg> needs { ui.WindowHost } {
     news
 }
 
-/// Opens the window if the example asked for it, and answers its events. `app` belongs to the example.
-fn SettingsDesk.run(mut k: SettingsDesk, mut work: client.workspace.Workspace, preferences: Option<client.settings.Preferences>, look: ui.Appearance) -> client.settings.News needs { ui.WindowHost } {
-    let p = move std.mem.replace(mut k.presenter, .None) ?? client.settings.Presenter.new(work.app, preferences ?? client.settings.Preferences {})
-    if k.wanted is .Some(to) { p.open(.Some(to), work.app, look); k.wanted = .None }
-    // Without a window around it, an example has preferences that nothing else shows.
-    let now = preferences ?? p.settings.preferences
-    let news = p.turn(mut work.app, work.changes, now, look)
+/// Opens the window if the example asked for it, answers its events and changes the example's workspace. Whether
+/// the example has to show something new.
+fn SettingsDesk.run(mut k: SettingsDesk, mut work: client.workspace.Workspace, look: ui.Appearance) -> bool needs { ui.WindowHost } {
+    let before = work.changes
+    let p = move std.mem.replace(mut k.presenter, .None) ?? client.settings.Presenter.new(k.server.report())
+    if k.wanted is .Some(to) {
+        p.open(.Some(to), work, look)
+        k.wanted = .None
+    }
+    let now = ui.WindowHost.now_ns()
+    if k.server.answer(now) is .Some(action) { p.tell(action) }
+    for out in move p.turn(work, look) {
+        match move out {
+            .Do(action) => work.perform(move action, now)
+            .Prefer(to) => work.prefer(to)
+            .Host(mac) => {
+                k.server = client.samples.Server.on_host(mac)
+                p.tell(.Replace(k.server.report()))
+            }
+            .Access(effect) => k.server.take(move effect, now)
+            .Nothing => ()
+        }
+    }
     k.presenter = .Some(move p)
-    news
+    work.changes != before
 }
 
-/// The examples that open Settings, and what each of them does when something changes there.
+/// The examples that open Settings, and what each of them hears when something changed there.
 fn Live.settle(move l: Live, mut k: SettingsDesk, look: ui.Appearance) -> (Live, Option<LiveMsg>) needs { ui.WindowHost } {
     match move l {
         .Panels(s) => {
             let s = move s
-            let news = k.run(mut s.demo.window.work, .Some(s.demo.window.preferences()), look)
-            let to = if k.presenter is .Some(p) { p.settings.preferences } else { s.demo.window.preferences() }
-            (.Panels(move s), if news.any() { .Some(.Panels(.Settled(to))) } else { .None })
+            let changed = k.run(mut s.demo.window.work, look)
+            (.Panels(move s), if changed { .Some(.Panels(.Settled)) } else { .None })
         }
         .Composer(s) => {
             let s = move s
-            let news = k.run(mut s.session.data.work, .None, look)
-            (.Composer(move s), if news.connections { .Some(.Composer(.Session(.Settled))) } else { .None })
+            let changed = k.run(mut s.session.data.work, look)
+            (.Composer(move s), if changed { .Some(.Composer(.Session(.Settled))) } else { .None })
         }
         .TranscriptStress(s) => {
             let s = move s
-            let news = k.run(mut s.scene.writer.data.work, .None, look)
-            (.TranscriptStress(move s), if news.connections { .Some(.TranscriptStress(.Scene(.Writer(.Settled)))) } else { .None })
+            let changed = k.run(mut s.scene.writer.data.work, look)
+            (.TranscriptStress(move s), if changed { .Some(.TranscriptStress(.Scene(.Writer(.Settled)))) } else { .None })
         }
         other => (move other, .None)
     }

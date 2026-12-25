@@ -1,10 +1,10 @@
 /// What the settings window shows: its sections in a sidebar, with a history, and the page of the one in front.
-/// Preferences are kept here, and a workspace's app lives with the owner.
+/// The workspace lives with the owner, who also changes it.
 ///
-///     let s = Settings.new(app, glass)
+///     let s = Settings.new(report, glass)
 ///     s.lights = true
-///     if s.on(msg, mut app, mut cmds) { /* s.preferences changed */ }
-///     s.draw(app, kit.palette(false), 900.0, 612.0, mut v)
+///     let out = s.on(msg, work, mut cmds)
+///     s.draw(work, kit.palette(false), 900.0, 612.0, mut v)
 ///     s.draw_over(p, mut v)
 namespace client.settings
 
@@ -15,8 +15,6 @@ pub fn Section.name(s: Section) -> str { match s { .General => "General", .Accou
 fn Section.symbol(s: Section) -> str { match s { .General => "gearshape", .Accounts => "person.crop.circle", .Shortcuts => "keyboard" } }
 /// AppKit shrinks the keyboard, which is 19 points wide, to the 18 of its image view.
 fn Section.symbol_size(s: Section) -> f32 { if s is .Shortcuts { kit.BODY * 18.0 / 19.0 } else { kit.BODY } }
-
-@derive(Copy, Eq) pub struct Preferences { pub animations: bool = true, pub timestamps: bool = true }
 
 pub enum Msg {
     List(kit.navigation.Msg)
@@ -35,11 +33,22 @@ pub enum Msg {
     Opened(ui.Id)
 }
 
+/// What the owner has to do about a message.
+pub enum Out {
+    Nothing
+    /// Carry this out on the workspace.
+    Do(model.Action)
+    Prefer(client.workspace.Preferences)
+    /// Show the server of this Mac in `accounts`.
+    Host(model.Host)
+    /// Ask that server.
+    Access(model.AccessEffect)
+}
+
 /// So many numbers of glass and materials one uses, from `glass`.
 pub const PANES: u32 = 2
 
 pub struct Settings {
-    pub preferences: Preferences = Preferences {}
     /// Draws gray window buttons, for one that isn't in a window of its own.
     pub lights: bool = false
     /// The corners of the frame around such a one.
@@ -49,15 +58,18 @@ pub struct Settings {
     trail: Vec<Section>
     at: u64 = 0
     list: kit.navigation.State
-    accounts: client.accounts.Accounts
+    pub accounts: client.accounts.Accounts
     inside: bool = false
     tips: kit.Tips = kit.Tips {}
-    /// Counts the connections that were changed here. The owner's other views show them too.
-    pub connected: u64 = 0
 }
 
-pub fn Settings.new(app: model.App, glass: u32) -> Settings {
-    let s = Settings { glass, trail: [Section.General], list: kit.navigation.State { name: "Settings sections", top: BAR + 6.0 }, accounts: client.accounts.Accounts.new(app) }
+/// `report` is about the server that Accounts shows first.
+pub fn Settings.new(report: model.ServerReport, glass: u32) -> Settings {
+    let s = Settings {
+        glass, trail: [Section.General]
+        list: kit.navigation.State { name: "Settings sections", top: BAR + 6.0 }
+        accounts: client.accounts.Accounts.new(report)
+    }
     s.list.apply_now(sections(), Section.General.name(), "", 0)
     s
 }
@@ -66,62 +78,74 @@ priv fn sections() -> Vec<kit.navigation.Item> { [kit.navigation.Item { id: s.na
 pub fn Settings.section(s: Settings) -> Section { s.trail[s.at] }
 fn Settings.can_go(s: Settings, by: i32) -> bool { if by < 0 { s.at > 0 } else { s.at + 1 < s.trail.len() } }
 
-/// Takes on preferences that were changed elsewhere.
-pub fn Settings.prefer(mut s: Settings, to: Preferences) { s.preferences = to; s.list.still = !to.animations }
-
-/// Brings a section to the front, as a new place in the history.
-pub fn Settings.select(mut s: Settings, to: Section, app: model.App, now: u64) {
+/// Brings a section to the front, as a new place in the history. The answer is for the owner.
+pub fn Settings.select(mut s: Settings, to: Section, work: client.workspace.Workspace, now: u64) -> Out {
     if to != s.section() {
         s.trail.truncate(s.at + 1)
         s.trail.push(to)
         s.at += 1
     }
-    s.follow(app, now)
+    s.follow(work, now)
 }
 /// Goes back with -1 and forward with 1.
-pub fn Settings.navigate(mut s: Settings, by: i32, app: model.App, now: u64) {
-    if !s.can_go(by) { return }
+fn Settings.navigate(mut s: Settings, by: i32, work: client.workspace.Workspace, now: u64) -> Out {
+    if !s.can_go(by) { return .Nothing }
     s.at = if by < 0 { s.at - 1 } else { s.at + 1 }
-    s.follow(app, now)
+    s.follow(work, now)
 }
-priv fn Settings.follow(mut s: Settings, app: model.App, now: u64) {
+priv fn Settings.follow(mut s: Settings, work: client.workspace.Workspace, now: u64) -> Out {
     let section = s.section()
+    s.list.still = !work.preferences.animations
     s.list.apply(sections(), section.name(), "", now)
-    if section is .Accounts { s.accounts.show(app.draft().identity.host) }
+    if !(section is .Accounts) { return .Nothing }
+    if s.accounts.show(work.app.draft().identity.host) is .Host(host) { .Host(host) } else { .Nothing }
 }
 
-/// Whether the message changed a preference.
-pub fn Settings.on(mut s: Settings, move msg: Msg, mut app: model.App, mut cmds: ui.Cmds<Msg>) -> bool {
+pub fn Settings.on(
+    mut s: Settings, move msg: Msg, work: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>
+) -> Out {
     let was = s.section()
-    let now = cmds.now()
-    let before = s.preferences
-    match move msg {
-        .List(m) => {
-            let event = cmds.scope(|move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut c => s.list.on(move m, mut c) }
-            if event is .Some(.Selected { id, .. }) { for to in SECTIONS { if to.name() == id { s.select(to, app, now) } } }
-        }
-        .Go(by) => s.navigate(by, app, now)
-        .Manage => s.select(.Accounts, app, now)
-        .Animations(on) => s.prefer(Preferences { animations: on, ..s.preferences })
-        .Timestamps(on) => s.preferences.timestamps = on
-        .Accounts(m) => {
-            let changed = cmds.scope(|move m: client.accounts.Msg| -> Msg { .Accounts(move m) }) { mut c => s.accounts.on(move m, mut app, mut c) }
-            if changed { s.connected += 1 }
-        }
-        .Inside(on) => s.inside = on
-        .Tip(m) => s.tips.on(move m, mut cmds) { move m => .Tip(move m) }
-        .Show(to) => s.select(to, app, now)
-        .Beside(next) => {
-            let i = SECTIONS.find_index({ to => to == was }) ?? 0
-            s.select(SECTIONS[(i + if next { 1 } else { SECTIONS.len - 1 }) % SECTIONS.len], app, now)
-        }
-        .Close => cmds.quit()
-        .Opened(id) => cmds.focus(if id.is_none() { s.list.focus_id() } else { id })
-    }
+    let out = s.handle(move msg, work, mut cmds)
     // The control with the keyboard went away with its page.
     if s.section() != was && s.inside {
         s.inside = false
         cmds.focus(s.list.focus_id())
     }
-    s.preferences != before
+    out
+}
+priv fn Settings.handle(
+    mut s: Settings, move msg: Msg, work: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>
+) -> Out {
+    let now = cmds.now()
+    match move msg {
+        .List(m) => {
+            let event = cmds.scope(|move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut c => s.list.on(move m, mut c) }
+            let .Some(.Selected { id, .. }) = event else { return .Nothing }
+            let to = SECTIONS.find_index({ to => to.name() == id }) ?? return .Nothing
+            return s.select(SECTIONS[to], work, now)
+        }
+        .Go(by) => return s.navigate(by, work, now)
+        .Manage => return s.select(.Accounts, work, now)
+        .Animations(on) => return .Prefer(client.workspace.Preferences { animations: on, ..work.preferences })
+        .Timestamps(on) => return .Prefer(client.workspace.Preferences { timestamps: on, ..work.preferences })
+        .Accounts(m) => {
+            let out = cmds.scope(|move m: client.accounts.Msg| -> Msg { .Accounts(move m) }) { mut c => s.accounts.on(move m, mut c) }
+            return match move out {
+                .Do(action) => .Do(action)
+                .Host(host) => .Host(host)
+                .Access(effect) => .Access(effect)
+                .Nothing => .Nothing
+            }
+        }
+        .Inside(on) => s.inside = on
+        .Tip(m) => s.tips.on(move m, mut cmds) { move m => .Tip(move m) }
+        .Show(to) => return s.select(to, work, now)
+        .Beside(next) => {
+            let i = SECTIONS.find_index({ to => to == s.section() }) ?? 0
+            return s.select(SECTIONS[(i + if next { 1 } else { SECTIONS.len - 1 }) % SECTIONS.len], work, now)
+        }
+        .Close => cmds.quit()
+        .Opened(id) => cmds.focus(if id.is_none() { s.list.focus_id() } else { id })
+    }
+    .Nothing
 }

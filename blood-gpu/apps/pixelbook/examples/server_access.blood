@@ -10,13 +10,14 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Access(client.access.Msg) }
+pub enum Msg { Access(client.access.Msg), Answered }
 
-pub struct State { sample: model.AccessSample, access: client.access.Access }
+pub struct State { sample: model.AccessSample, access: client.access.Access, server: client.samples.Server }
 
 pub fn start(variant: u64) -> State {
     let sample = model.AccessSample.all()[variant]
-    State { sample, access: client.access.Access.new(sample) }
+    let server = client.samples.Server.of(sample)
+    State { sample, access: client.access.Access.new(server.report()), server }
 }
 
 pub fn example(s: State) -> pixelbook.Example<Msg> {
@@ -40,5 +41,11 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 }
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
-    match move m { .Access(m) => c.scope(|move m: client.access.Msg| -> Msg { .Access(move m) }) { mut c => s.access.on(move m, mut c) } }
+    match move m {
+        .Access(m) => {
+            let out = c.scope(|move m: client.access.Msg| -> Msg { .Access(move m) }) { mut c => s.access.on(move m, mut c) }
+            if move out is .Do(effect) { s.server.serve(move effect, mut c, .Answered) }
+        }
+        .Answered => if s.server.answer(c.now()) is .Some(action) { let _ = s.access.perform(action) }
+    }
 }

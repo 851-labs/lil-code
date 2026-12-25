@@ -9,13 +9,16 @@ priv fn page(w: f32, mut v: ui.View<Msg>, body: |mut ui.View<Msg>, f32| -> ()) {
     v.end(move g)
 }
 
-fn Settings.general(s: Settings, app: model.App, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
+fn Settings.general(
+    s: Settings, work: client.workspace.Workspace, p: kit.Palette, w: f32, mut v: ui.View<Msg>
+) {
+    let app = work.app
     let identity = app.draft().identity
     let account = match app.account() { .Some(a) => a.name.clone(), .None => "Unavailable" }
     page(w, mut v) { mut v, w =>
         kit.form_group(mut v, "appearance", "Appearance", "Animations also follow the Reduce Motion setting in macOS.", w, p) { mut v =>
-            s.toggle("animations", "Animate sidebar and inspector", s.preferences.animations, true, p, mut v) { on => .Animations(on) }
-            s.toggle("timestamps", "Show thread timestamps", s.preferences.timestamps, false, p, mut v) { on => .Timestamps(on) }
+            s.toggle("animations", "Animate sidebar and inspector", work.preferences.animations, true, p, mut v) { on => .Animations(on) }
+            s.toggle("timestamps", "Show thread timestamps", work.preferences.timestamps, false, p, mut v) { on => .Timestamps(on) }
         }
         kit.form_group(mut v, "thread", if app.selected.is_empty() { "New thread" } else { "Current thread" }, "", w, p) { mut v =>
             kit.form_value(mut v, "project", "Project", app.project, true, p)

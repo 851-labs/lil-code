@@ -81,7 +81,6 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
             let out = c.scope(|move m: client.demo.Msg| -> Msg { .Window(move m) }) { mut c => s.demo.on(move m, mut c) }
             match out {
                 .Open(link) => host.open(link)
-                .Timestamps(on) => s.demo.window.prefer(s.demo.window.moves, on)
                 // A page has no voice of its own, so the button doesn't stay down.
                 .Speak(_) => s.demo.window.hush()
                 _ => {}

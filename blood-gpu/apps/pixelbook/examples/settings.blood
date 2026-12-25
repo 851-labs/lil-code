@@ -10,23 +10,30 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Settings(client.settings.Msg) }
+pub enum Msg { Settings(client.settings.Msg), Answered }
 
-pub struct State { app: model.App, settings: client.settings.Settings }
+pub struct State {
+    work: client.workspace.Workspace
+    settings: client.settings.Settings
+    server: client.samples.Server
+}
 
 pub fn start(variant: u64) -> State {
-    let app = model.App.sample(model.MockClient {})
-    let settings = client.settings.Settings.new(app, pixelbook.NATIVE + variant.to_u32() * client.settings.PANES)
+    let work = client.workspace.Workspace.of(model.App.sample(model.MockClient {}))
+    let server = client.samples.Server.on_host(work.app.draft().identity.host)
+    let glass = pixelbook.NATIVE + variant.to_u32() * client.settings.PANES
+    let settings = client.settings.Settings.new(server.report(), glass)
     settings.lights = true
     settings.corners = 12.0
-    settings.select(client.settings.SECTIONS[variant], app, 0)
-    State { app: move app, settings: move settings }
+    // The server of the draft's Mac is there already.
+    let _ = settings.select(client.settings.SECTIONS[variant], work, 0)
+    State { work: move work, settings: move settings, server }
 }
 
 pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { min_w: 700.0, max_w: 980.0, resettable: true, height: .Room { least: 484.0, most: 612.0 } } }
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
-    v.scope("settings", |move m: client.settings.Msg| -> Msg { .Settings(move m) }) { mut v => s.settings.draw(s.app, p, area.w, area.h, mut v) }
+    v.scope("settings", |move m: client.settings.Msg| -> Msg { .Settings(move m) }) { mut v => s.settings.draw(s.work, p, area.w, area.h, mut v) }
 }
 
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
@@ -34,7 +41,23 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 }
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
-    let .Settings(m) = move m
-    let changed = c.scope(|move m: client.settings.Msg| -> Msg { .Settings(move m) }) { mut c => s.settings.on(move m, mut s.app, mut c) }
-    if changed { host.report("Example preferences changed") }
+    match move m {
+        .Settings(m) => {
+            let out = c.scope(|move m: client.settings.Msg| -> Msg { .Settings(move m) }) { mut c => s.settings.on(move m, s.work, mut c) }
+            match move out {
+                .Do(action) => s.work.perform(move action, c.now())
+                .Prefer(to) => {
+                    s.work.prefer(to)
+                    host.report("Example preferences changed")
+                }
+                .Host(mac) => {
+                    s.server = client.samples.Server.on_host(mac)
+                    let _ = s.settings.accounts.access.perform(.Replace(s.server.report()))
+                }
+                .Access(effect) => s.server.serve(move effect, mut c, .Answered)
+                .Nothing => ()
+            }
+        }
+        .Answered => if s.server.answer(c.now()) is .Some(action) { let _ = s.settings.accounts.access.perform(action) }
+    }
 }

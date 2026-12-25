@@ -1,16 +1,28 @@
 /// The view of a server's access, driven with the clicks a person makes.
 namespace client.access
 
-struct Page { a: Access }
-impl ui.App<Msg> for Page {
-    fn draw(s: Page, mut v: ui.View<Msg>) {
-        v.stack("page", ui.Box { h: .Fill }) { mut v => s.a.draw(kit.palette(false), 600.0, mut v) }
+struct Page { a: Access, server: client.samples.Server }
+enum PageMsg { Access(Msg), Answered }
+impl ui.App<PageMsg> for Page {
+    fn draw(s: Page, mut v: ui.View<PageMsg>) {
+        v.stack("page", ui.Box { h: .Fill }) { mut v =>
+            v.scope("access", |move m: Msg| -> PageMsg { .Access(move m) }) { mut v => s.a.draw(kit.palette(false), 600.0, mut v) }
+        }
     }
-    fn on(mut s: Page, msg: Msg, mut cmds: ui.Cmds<Msg>) { s.a.on(msg.clone(), mut cmds) }
+    fn on(mut s: Page, msg: PageMsg, mut cmds: ui.Cmds<PageMsg>) {
+        match msg.clone() {
+            .Access(m) => {
+                let out = cmds.scope(|move m: Msg| -> PageMsg { .Access(move m) }) { mut c => s.a.on(move m, mut c) }
+                if move out is .Do(effect) { s.server.serve(move effect, mut cmds, .Answered) }
+            }
+            .Answered => if s.server.answer(cmds.now()) is .Some(action) { let _ = s.a.perform(action) }
+        }
+    }
 }
 
-fn desk(sample: model.AccessSample) -> client.testing.Desk<Page, Msg> {
-    client.testing.Desk.open(600.0, 200.0, Page { a: Access.new(sample) })
+fn desk(sample: model.AccessSample) -> client.testing.Desk<Page, PageMsg> {
+    let server = client.samples.Server.of(sample)
+    client.testing.Desk.open(600.0, 200.0, Page { a: Access.new(server.report()), server })
 }
 
 test "checking takes a quarter of a second and says what it found" {
@@ -50,7 +62,7 @@ test "a request can be allowed or denied once" {
 test "an answer for a server that was replaced is dropped" {
     let d = desk(.Current)
     d.click("Check again")
-    d.page.a.replace(.Older)
+    let _ = d.page.a.perform(.Replace(model.AccessSample.Older.report()))
     d.wait(300)
     assert d.page.a.state.report == model.AccessSample.Older.report() && d.page.a.state.receipt.is_empty()
 }

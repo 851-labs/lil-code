@@ -158,7 +158,7 @@ test "panes slide, or are there at once when Settings has motion off" {
     assert d.scene.rect_of(main) is .Some(r) && r.w > W - 254.0 && r.w < W
     d.frames(80)
     assert d.scene.rect_of(main) is .Some(r) && r.w == W
-    d.page.one.window.prefer(false, true)
+    d.page.one.window.work.prefer(client.workspace.Preferences { animations: false })
     d.say(.One(.Window(.Toggle(.Side))))
     d.frames(2)
     assert d.scene.rect_of(main) is .Some(r) && r.w == W - 254.0

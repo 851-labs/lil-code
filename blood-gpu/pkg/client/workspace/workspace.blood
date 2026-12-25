@@ -13,8 +13,17 @@ namespace client.workspace
 /// An approval that a person has to confirm in a sheet first.
 pub struct Review { pub ticket: u64, pub approval: model.Approval, pub allow: bool }
 
+/// What a person chose in Settings, for every view of the workspace.
+@derive(Copy, Eq, Show) pub struct Preferences {
+    /// Whether panes slide and rows fold.
+    pub animations: bool = true
+    pub timestamps: bool = true
+}
+
 pub struct Workspace {
     pub app: model.App
+    /// `prefer` changes them.
+    pub preferences: Preferences = Preferences {}
     /// Back and Forward.
     pub history: model.NavigationHistory
     pub review: Option<Review> = .None
@@ -52,11 +61,18 @@ pub fn Workspace.apply(mut w: Workspace, move state: model.ConnectedState, now_n
     w.follow()
 }
 
-/// Something else changed `app`, such as the settings. Views that watch `changes` show it.
+/// Something else changed `app`. Views that watch `changes` show it.
 pub fn Workspace.refresh(mut w: Workspace) {
     w.revision += 1
     w.changes += 1
     w.follow()
+}
+
+/// Takes on other preferences.
+pub fn Workspace.prefer(mut w: Workspace, to: Preferences) {
+    if to == w.preferences { return }
+    w.preferences = to
+    w.refresh()
 }
 
 /// Closes the review sheet with the person's answer.

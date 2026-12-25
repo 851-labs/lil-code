@@ -15,11 +15,14 @@ test "the palette's commands open Settings, at General or at Accounts" {
     assert b.settings == .Some(client.settings.Section.Accounts)
 }
 test "a window takes over what was changed in Settings" {
-    let (live, _) = tell(Live.start("panels", 0), .Panels(.Settled(client.settings.Preferences { animations: false, timestamps: false })))
+    let .Panels(s) = Live.start("panels", 0) else { assert false; return }
+    let s = move s
+    assert s.demo.window.sidebar.layout.shows(.Timestamp)
+    s.demo.window.work.prefer(client.workspace.Preferences { timestamps: false })
+    let (live, _) = tell(.Panels(move s), .Panels(.Settled))
     let .Panels(s) = move live else { assert false; return }
-    assert s.demo.window.preferences() == client.settings.Preferences { animations: false, timestamps: false }
-    assert s.demo.window.work.changes > 0
-    assert !pixelbook.examples.panels.start(2).demo.window.preferences().animations
+    assert !s.demo.window.sidebar.layout.shows(.Timestamp)
+    assert !pixelbook.examples.panels.start(2).demo.window.work.preferences.animations
 }
 test "an example has one desk, and a new turn gets a new one" {
     let d = SettingsDesks {}

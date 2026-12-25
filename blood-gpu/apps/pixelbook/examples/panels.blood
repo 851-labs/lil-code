@@ -15,7 +15,7 @@ pub enum Msg {
     /// Looks whether the Mac's voice is done.
     Listen
     /// The settings window changed something.
-    Settled(client.settings.Preferences)
+    Settled
 }
 
 pub struct State { demo: client.demo.Demo }
@@ -24,12 +24,13 @@ pub fn start(variant: u64) -> State {
     let app = model.App.sample(model.MockClient {})
     let first = app.threads[0].id.clone()
     let _ = app.perform(.Select(first))
-    let demo = client.demo.Demo.of(client.samples.Sample.of(move app), pixelbook.NATIVE + variant.to_u32() * 16)
+    let data = client.samples.Sample.of(move app)
+    data.work.preferences.animations = variant != 2
+    let demo = client.demo.Demo.of(move data, pixelbook.NATIVE + variant.to_u32() * 16)
     demo.window.lights = true
     demo.window.corners = 12.0
     // Every example would answer them at once, and Pixelbook has some of its own.
     demo.window.shortcuts = false
-    demo.window.prefer(variant != 2, true)
     if variant == 1 { demo.window.show_changes() }
     State { demo: move demo }
 }
@@ -52,7 +53,6 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
             let out = c.scope(|move m: client.demo.Msg| -> Msg { .Window(move m) }) { mut c => s.demo.on(move m, mut c) }
             match out {
                 .Open(link) => host.open(link)
-                .Timestamps(on) => s.demo.window.prefer(s.demo.window.moves, on)
                 .Speak(words) => { host.read(words); c.after(std.time.millis(pixelbook.LISTEN_MS), .Listen) }
                 .Quiet => host.hush()
                 .Settings { accounts } => host.show_settings(if accounts { .Accounts } else { .General })
@@ -62,6 +62,6 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
         .Listen => if s.demo.window.is_speaking() {
             if host.reads { c.after(std.time.millis(pixelbook.LISTEN_MS), .Listen) } else { s.demo.window.hush() }
         }
-        .Settled(to) => c.scope(|move m: client.demo.Msg| -> Msg { .Window(move m) }) { mut c => s.demo.settle(to, mut c) }
+        .Settled => c.scope(|move m: client.demo.Msg| -> Msg { .Window(move m) }) { mut c => s.demo.refresh(mut c) }
     }
 }

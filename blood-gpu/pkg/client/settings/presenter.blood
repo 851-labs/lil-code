@@ -1,9 +1,9 @@
 /// Settings in a window of its own. Each owner has one: opening it again brings the same window forward,
 /// with its history. Closing it gives everything on screen back and keeps what the next one needs.
 ///
-///     desk.open(.Some(.Accounts), app)
+///     desk.open(.Some(.Accounts), work, look)
 ///     // After every frame of the main window:
-///     let news = desk.turn(mut app, revision, preferences, look)
+///     for out in move desk.turn(work, look) { .. }
 ///     wait = desk.wait_ms(wait)
 namespace client.settings
 
@@ -17,37 +17,31 @@ pub struct Presenter {
     /// Where the last window was, and what had its keyboard.
     place: Option<ui.WindowPlace> = .None
     keys: ui.Id = ui.Id.none()
-    /// The state of the owner that the window shows.
+    /// Which `changes` of the workspace the window shows.
     shown: u64 = 0
+    /// What the owner has to do since the last `turn`.
+    outs: Vec<Out> = []
 }
-
-/// What the person changed in the window during a turn, for the rest of the app.
-@derive(Copy, Eq) pub struct News { pub preferences: bool = false, pub connections: bool = false }
-pub fn News.any(n: News) -> bool { n.preferences || n.connections }
 
 /// Its window has no glass of others, so the numbers start at 1.
-pub fn Presenter.new(app: model.App, preferences: Preferences) -> Presenter {
-    let settings = Settings.new(app, 1)
-    settings.prefer(preferences)
-    Presenter { settings: move settings }
-}
+pub fn Presenter.new(report: model.ServerReport) -> Presenter { Presenter { settings: Settings.new(report, 1) } }
 
 pub fn Presenter.is_open(s: Presenter) -> bool { s.window is .Some(_) }
 
 /// The window's content, and what `Settings.on` needs.
-struct Room { settings: Settings, app: model.App }
+struct Room { settings: Settings, work: view client.workspace.Workspace, outs: Vec<Out> = [] }
 
 fn room(r: Room, mut v: ui.View<Msg>) {
     r.settings.keys(mut v)
     let p = kit.palette_of(v.look())
     let (w, h) = (v.width(), v.height())
     v.stack("window", ui.Box { h: .Fill }) { mut v =>
-        r.settings.draw(r.app, p, w, h, mut v)
+        r.settings.draw(r.work, p, w, h, mut v)
         r.settings.draw_over(p, mut v)
     }
 }
 fn answer(mut r: Room, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
-    let _ = r.settings.on(move m, mut r.app, mut c)
+    r.outs.push(r.settings.on(move m, r.work, mut c))
     move c
 }
 
@@ -64,9 +58,9 @@ fn Settings.keys(s: Settings, mut v: ui.View<Msg>) {
 
 /// Brings the window to the front, at `section` or where it was. Call `turn` next: it draws a new window
 /// before it shows it.
-pub fn Presenter.open(mut s: Presenter, section: Option<Section>, app: model.App, look: ui.Appearance) needs { ui.WindowHost } {
+pub fn Presenter.open(mut s: Presenter, section: Option<Section>, work: client.workspace.Workspace, look: ui.Appearance) needs { ui.WindowHost } {
     let now = if s.window is .Some(w) { w.scene.now_ns } else { 0 }
-    if section is .Some(to) { s.settings.select(to, app, now) }
+    if section is .Some(to) { s.outs.push(s.settings.select(to, work, now)) }
     if move std.mem.replace(mut s.window, .None) is .Some(w) {
         let w = move w
         w.scene.invalidate()
@@ -82,30 +76,43 @@ pub fn Presenter.open(mut s: Presenter, section: Option<Section>, app: model.App
     s.window = .Some(move w)
 }
 
-/// Runs the window for one turn. `revision` counts the changes of `app`, and `preferences` are the owner's.
-pub fn Presenter.turn(mut s: Presenter, mut app: model.App, revision: u64, preferences: Preferences, look: ui.Appearance) -> News needs { ui.WindowHost } {
-    let .Some(w) = move std.mem.replace(mut s.window, .None) else { return News {} }
+/// Runs the window for one turn, and answers what the owner has to do now. The window shows it in the next one.
+pub fn Presenter.turn(mut s: Presenter, work: client.workspace.Workspace, look: ui.Appearance) -> Vec<Out> needs { ui.WindowHost } {
+    let outs = std.mem.replace(mut s.outs, [])
+    let .Some(w) = move std.mem.replace(mut s.window, .None) else { return move outs }
     let w = move w
-    if look != s.look { let _ = w.sh.set_appearance(look); s.look = look }
-    if revision != s.shown || preferences != s.settings.preferences {
-        s.shown = revision
-        s.settings.prefer(preferences)
+    if look != s.look {
+        let _ = w.sh.set_appearance(look)
+        s.look = look
+    }
+    if work.changes != s.shown {
+        s.shown = work.changes
         w.scene.invalidate()
     }
-    let connected = s.settings.connected
     let fresh = w.scene.frames == 0
-    let r = Room { settings: move s.settings, app: move app }
+    let r = Room { settings: move s.settings, work, outs: move outs }
     let goes_on = w.turn(mut r, room, answer)
     if goes_on && fresh {
         w.show()
         ui.dispatch_with(mut w.scene, mut r, .Opened(s.keys), room, answer)
         goes_on = w.turn(mut r, room, answer)
     }
-    let Room { settings, app: back } = move r
+    let Room { settings, outs: said, .. } = move r
     s.settings = move settings
-    app = move back
     if goes_on { s.window = .Some(move w) } else { s.put_away(move w) }
-    News { preferences: s.settings.preferences != preferences, connections: s.settings.connected != connected }
+    said.retain { out => !(out is .Nothing) }
+    move said
+}
+
+/// Tells the server's panel what the owner found out.
+pub fn Presenter.tell(mut s: Presenter, move action: model.AccessAction) {
+    // A cancelled request has nothing to drop: its answer is what got here.
+    let _ = s.settings.accounts.access.perform(move action)
+    if move std.mem.replace(mut s.window, .None) is .Some(w) {
+        let w = move w
+        w.scene.invalidate()
+        s.window = .Some(move w)
+    }
 }
 
 /// How long the main window's loop may rest.

@@ -1,19 +1,29 @@
 /// The settings, driven with the clicks and keys a person makes.
 namespace client.settings
 
-struct Page { app: model.App, s: Settings, changes: u64 = 0 }
+struct Page { work: client.workspace.Workspace, s: Settings, changes: u64 = 0 }
 impl ui.App<Msg> for Page {
     fn draw(s: Page, mut v: ui.View<Msg>) {
-        v.stack("window", ui.Box { h: .Fill }) { mut v => s.s.draw(s.app, kit.palette(false), 820.0, 540.0, mut v) }
+        v.stack("window", ui.Box { h: .Fill }) { mut v => s.s.draw(s.work, kit.palette(false), 820.0, 540.0, mut v) }
     }
     fn on(mut s: Page, msg: Msg, mut cmds: ui.Cmds<Msg>) {
-        if s.s.on(msg.clone(), mut s.app, mut cmds) { s.changes += 1 }
+        let out = s.s.on(msg.clone(), s.work, mut cmds)
+        if out is .Prefer(_) { s.changes += 1 }
+        carry_out(mut s.work, move out)
+    }
+}
+fn work() -> client.workspace.Workspace { client.workspace.Workspace.of(model.App.sample(model.MockClient {})) }
+fn report() -> model.ServerReport { client.samples.Server.on_host(.Mac).report() }
+/// Does what the owner of a settings window does, without its servers.
+fn carry_out(mut work: client.workspace.Workspace, move out: Out) {
+    match move out {
+        .Do(action) => work.perform(move action, 0)
+        .Prefer(to) => work.prefer(to)
+        .Host(_) | .Access(_) | .Nothing => ()
     }
 }
 fn desk() -> client.testing.Desk<Page, Msg> {
-    let app = model.App.sample(model.MockClient {})
-    let s = Settings.new(app, 1)
-    client.testing.Desk.open(820.0, 540.0, Page { app: move app, s: move s })
+    client.testing.Desk.open(820.0, 540.0, Page { work: work(), s: Settings.new(report(), 1) })
 }
 
 test "the sidebar changes the section, and the history goes back and forward" {
@@ -37,16 +47,23 @@ test "the sidebar changes the section, and the history goes back and forward" {
 test "the switches change the preferences" {
     let d = desk()
     d.press("Animate sidebar and inspector")
-    assert !d.page.s.preferences.animations && d.page.s.list.still && d.page.changes == 1
+    assert !d.page.work.preferences.animations && d.page.changes == 1
     d.press("Show thread timestamps")
-    assert !d.page.s.preferences.timestamps && d.page.changes == 2
+    assert !d.page.work.preferences.timestamps && d.page.changes == 2
     d.press("Animate sidebar and inspector")
-    assert d.page.s.preferences.animations && !d.page.s.list.still
+    assert d.page.work.preferences == client.workspace.Preferences { timestamps: false }
+}
+
+test "the list of sections slides as the preferences have it" {
+    let d = desk()
+    d.page.work.prefer(client.workspace.Preferences { animations: false })
+    d.click("Shortcuts")
+    assert d.page.s.list.still
 }
 
 test "the account's button opens Accounts on the Mac of the draft" {
     let d = desk()
-    let _ = d.page.app.perform(.Host(.Mini))
+    d.page.work.perform(.Host(.Mini), 0)
     d.frames(2)
     d.click("Manage Work in Accounts")
     assert d.page.s.section() == Section.Accounts && d.page.s.accounts.host == model.Host.Mini
@@ -69,7 +86,6 @@ test "every section names its shortcuts" {
     for g in 0..7u64 { assert !shortcuts(g).is_empty() }
 }
 
-fn Room.make() -> Room { let app = model.App.sample(model.MockClient {}); Room { settings: Settings.new(app, 1), app } }
 fn press(mut r: Room, mut w: ui.Scene<Msg>, key: ui.KeyIn, mods: ui.Mods) -> Section {
     w.input_with(mut r, .Key { key, mods }, room, answer)
     let _ = w.step_with(r, mut ui.FakeShell {}, ui.OutlineText {}, room)
@@ -77,7 +93,9 @@ fn press(mut r: Room, mut w: ui.Scene<Msg>, key: ui.KeyIn, mods: ui.Mods) -> Sec
 }
 
 test "a window of its own has keys for the sections, the history and closing" {
-    let (r, w) = (Room.make(), ui.Scene.new<Msg>(900.0, 612.0))
+    let data = work()
+    let r = Room { settings: Settings.new(report(), 1), work: data }
+    let w = ui.Scene.new<Msg>(900.0, 612.0)
     let _ = w.step_with(r, mut ui.FakeShell {}, ui.OutlineText {}, room)
     let (cmd, ctrl) = (ui.Mods { cmd: true }, ui.Mods { ctrl: true })
     assert press(mut r, mut w, .Char { ch: '2' }, cmd) == Section.Accounts
@@ -93,52 +111,67 @@ test "a window of its own has keys for the sections, the history and closing" {
 }
 
 /// A presenter whose window has no screen.
-fn presented(app: model.App, preferences: Preferences) -> Presenter needs { ui.WindowHost } {
-    let s = Presenter.new(app, preferences)
+fn presented() -> Presenter needs { ui.WindowHost } {
+    let s = Presenter.new(report())
     s.lend()
     s
 }
-fn Presenter.lend(mut s: Presenter) needs { ui.WindowHost } { s.window = .Some(ui.SideWindow.over(ui.Window.open(900.0, 612.0, "Settings", .Light, .Headless {}), 900.0, 612.0)) }
-fn Presenter.click(s: Presenter, x: i32, y: i32) needs { ui.WindowHost } {
-    if s.window is .Some(w) { for kind in [ui.engine.EV_DOWN, ui.engine.EV_UP] { assert w.sh.post_event(kind, 0, x * 16, y * 16) } }
+fn Presenter.lend(mut s: Presenter) needs { ui.WindowHost } {
+    let sh = ui.Window.open(900.0, 612.0, "Settings", .Light, .Headless {})
+    s.window = .Some(ui.SideWindow.over(move sh, 900.0, 612.0))
+}
+/// Clicks the middle of the control called `name`.
+fn Presenter.click(s: Presenter, name: str) needs { ui.WindowHost } {
+    let .Some(w) = s.window else { assert false; return }
+    let .Some(at) = w.scene.place_named(name) else { assert false; return }
+    let (x, y) = ((at.x + at.w / 2.0) * 16.0, (at.y + at.h / 2.0) * 16.0)
+    for kind in [ui.engine.EV_DOWN, ui.engine.EV_UP] { assert w.sh.post_event(kind, 0, x.to_i32(), y.to_i32()) }
+}
+/// Tabs to the control called `name` and presses Space, for one that shares its name with the words beside it.
+fn Presenter.press(mut s: Presenter, name: str, work: client.workspace.Workspace) needs { ui.WindowHost } {
+    for _ in 0..60 {
+        let .Some(w) = s.window else { assert false; return }
+        let there = w.scene.a11y.speak(w.scene.focused()).starts_with(name)
+        assert w.sh.post_event(ui.engine.EV_KEY, 0, if there { 32 } else { 9 }, 0)
+        if there { return }
+        let _ = s.turn(work, .Light)
+    }
+    assert false
 }
 
 test "changes go both ways between the window and its owner" {
     provide { ui.WindowHost } {
-        let app = model.App.sample(model.MockClient {})
-        let on = Preferences {}
-        let s = presented(app, on)
-        assert !s.turn(mut app, 0, on, .Light).any()
-        // The switch for timestamps.
-        s.click(848, 155)
-        assert s.turn(mut app, 0, on, .Light) == News { preferences: true }
-        let off = s.settings.preferences
-        assert !off.timestamps && off.animations
-        assert !s.turn(mut app, 1, off, .Light).any()
-        // The owner turns them on again.
-        assert !s.turn(mut app, 1, on, .Light).any() && s.settings.preferences == on
+        let data = work()
+        let s = presented()
+        assert s.turn(data, .Light).is_empty()
+        s.press("Show thread timestamps", data)
+        let outs = s.turn(data, .Light)
+        assert outs.len() == 1 && outs[0] is .Prefer(to) && !to.timestamps && to.animations
+        for out in move outs { carry_out(mut data, move out) }
+        assert s.turn(data, .Light).is_empty()
 
-        s.settings.select(.Accounts, app, 0)
-        let was = app.accounts[0].connected.len()
-        let _ = s.turn(mut app, 2, on, .Light)
-        s.click(820, 146)
-        assert s.turn(mut app, 2, on, .Light) == News { connections: true }
-        assert app.accounts[0].connected.len() == was - 1
+        s.outs.push(s.settings.select(.Accounts, data, 0))
+        data.refresh()
+        assert s.turn(data, .Light).is_empty()
+        let account = data.app.accounts[0].clone()
+        s.click("Disconnect ${account.name} on ${model.Host.Mac.name()}")
+        for out in move s.turn(data, .Light) { carry_out(mut data, move out) }
+        assert data.app.accounts[0].connected.len() == account.connected.len() - 1
         s.close()
     }
 }
 test "a closed window leaves the history for the next one" {
     provide { ui.WindowHost } {
-        let app = model.App.sample(model.MockClient {})
-        let s = presented(app, Preferences {})
-        s.settings.select(.Accounts, app, 0)
-        let _ = s.turn(mut app, 0, Preferences {}, .Light)
+        let data = work()
+        let s = presented()
+        let _ = s.settings.select(.Accounts, data, 0)
+        let _ = s.turn(data, .Light)
         if s.window is .Some(w) { assert w.sh.post_event(ui.engine.EV_KEY, 0, 27, 0) }
-        let _ = s.turn(mut app, 0, Preferences {}, .Light)
+        let _ = s.turn(data, .Light)
         assert !s.is_open() && s.wait_ms(700) == 700
-        assert !s.turn(mut app, 5, Preferences {}, .Light).any()
+        assert s.turn(data, .Light).is_empty()
         s.lend()
-        let _ = s.turn(mut app, 5, Preferences {}, .Light)
+        let _ = s.turn(data, .Light)
         assert s.is_open() && s.settings.section() == Section.Accounts && s.settings.can_go(-1)
         s.close()
     }

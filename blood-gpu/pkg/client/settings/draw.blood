@@ -5,7 +5,7 @@ const SIDE: f32 = 188.0
 const BAR: f32 = kit.TOOLBAR_HEIGHT
 
 /// Draws it `w` by `h` in the open stack.
-pub fn Settings.draw(s: Settings, app: model.App, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg>) {
+pub fn Settings.draw(s: Settings, work: client.workspace.Workspace, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg>) {
     let section = s.section()
     let main = w - SIDE
     v.stack("settings", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
@@ -25,9 +25,9 @@ pub fn Settings.draw(s: Settings, app: model.App, p: kit.Palette, w: f32, h: f32
             kit.scroll.area(mut v, key, p, ui.Box { h: .Fill }, kit.scroll.Spec { over_top: BAR, edge: .Opaque }) { mut v =>
                 let room = if v.scrollers_take_room { main - ui.engine.BAR_ZONE } else { main }
                 match section {
-                    .General => s.general(app, p, room, mut v)
+                    .General => s.general(work, p, room, mut v)
                     .Accounts => v.stack("accounts", ui.Box { w: .Fixed(room), h: .Fixed(420.0) }) { mut v =>
-                        v.scope("view", |move m: client.accounts.Msg| -> Msg { .Accounts(move m) }) { mut v => s.accounts.draw(app, p, room, mut v) }
+                        v.scope("view", |move m: client.accounts.Msg| -> Msg { .Accounts(move m) }) { mut v => s.accounts.draw(work.app, p, room, mut v) }
                     }
                     .Shortcuts => shortcut_list(p, room, mut v)
                 }

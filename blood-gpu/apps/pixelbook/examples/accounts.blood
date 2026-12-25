@@ -9,7 +9,7 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Session(pixelbook.session.Msg), Accounts(client.accounts.Msg), Setup(pixelbook.account_setup.Msg) }
+pub enum Msg { Session(pixelbook.session.Msg), Accounts(client.accounts.Msg), Setup(pixelbook.account_setup.Msg), Answered }
 
 /// Every variant shows one of these and leaves the others as they are.
 pub struct State {
@@ -17,6 +17,7 @@ pub struct State {
     session: pixelbook.session.State
     app: model.App
     accounts: client.accounts.Accounts
+    server: client.samples.Server
     setup: pixelbook.account_setup.State
 }
 @derive(Copy, Eq) enum Part { Saved, Linked, Setup }
@@ -24,9 +25,14 @@ pub struct State {
 pub fn start(variant: u64) -> State {
     let app = model.App.sample(model.MockClient {})
     if variant == 2 { let _ = app.perform(.Host(.Mini)) }
-    let accounts = client.accounts.Accounts.new(app)
+    let server = client.samples.Server.on_host(app.draft().identity.host)
+    let accounts = client.accounts.Accounts.new(server.report())
     let session = pixelbook.session.start(client.samples.example(client.samples.Start {}), true, pixelbook.NATIVE)
-    State { shows: match variant { 0 => .Saved, 3 => .Setup, _ => .Linked }, session: move session, app: move app, accounts: move accounts, setup: pixelbook.account_setup.start() }
+    State {
+        shows: match variant { 0 => .Saved, 3 => .Setup, _ => .Linked }
+        session: move session, app: move app, accounts: move accounts, server
+        setup: pixelbook.account_setup.start()
+    }
 }
 
 pub fn example(s: State) -> pixelbook.Example<Msg> {
@@ -61,9 +67,21 @@ pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Ho
     match move m {
         .Session(m) => { let _ = c.scope(|move m: pixelbook.session.Msg| -> Msg { .Session(move m) }) { mut c => pixelbook.session.on(mut s.session, move m, mut c, mut host) } }
         .Accounts(m) => {
-            let changed = c.scope(|move m: client.accounts.Msg| -> Msg { .Accounts(move m) }) { mut c => s.accounts.on(move m, mut s.app, mut c) }
-            if changed { host.report("Connection changed") }
+            let out = c.scope(|move m: client.accounts.Msg| -> Msg { .Accounts(move m) }) { mut c => s.accounts.on(move m, mut c) }
+            match move out {
+                .Do(action) => {
+                    let _ = s.app.perform(move action)
+                    host.report("Connection changed")
+                }
+                .Host(mac) => {
+                    s.server = client.samples.Server.on_host(mac)
+                    let _ = s.accounts.access.perform(.Replace(s.server.report()))
+                }
+                .Access(effect) => s.server.serve(move effect, mut c, .Answered)
+                .Nothing => ()
+            }
         }
+        .Answered => if s.server.answer(c.now()) is .Some(action) { let _ = s.accounts.access.perform(action) }
         .Setup(m) => c.scope(|move m: pixelbook.account_setup.Msg| -> Msg { .Setup(move m) }) { mut c => pixelbook.account_setup.on(mut s.setup, move m, mut c, mut host) }
     }
 }

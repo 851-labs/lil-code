@@ -29,8 +29,6 @@ pub enum Msg {
     Nothing
     /// Open Settings, at Accounts or at General.
     Settings { accounts: bool }
-    /// The person shows or hides timestamps, which is a setting.
-    Timestamps(bool)
     /// Open a web page.
     Open(str)
     /// Read this aloud and call `hush` at the end, or stop reading.
@@ -58,8 +56,6 @@ pub struct Window {
     asking: bool = false
     /// The arrow keys walk the sidebar, so a conversation that comes to the front leaves the keyboard there.
     listed: bool = false
-    /// Whether panes slide and rows fold, as Settings has it.
-    pub moves: bool = true
     /// Gray window buttons, where this isn't a window of the Mac.
     pub lights: bool = false
     /// The corners of the frame around such a window.
@@ -75,6 +71,7 @@ pub fn Window.new(move work: client.workspace.Workspace, glass: u32) -> Window {
     let composer = client.composer.Composer.new(work.app)
     let shown = work.app.draft_key()
     let w = Window { work: move work, sidebar, composer, glass, shown }
+    w.heed_settings()
     w.slots.follow(w.work.app, 0)
     w
 }
@@ -88,7 +85,8 @@ pub fn Window.replaces(mut w: Window, old: Window) {
     w.corners = old.corners
     w.shortcuts = old.shortcuts
     w.note = old.note.clone()
-    w.prefer(old.moves, old.sidebar.layout.shows(.Timestamp))
+    w.work.preferences = old.work.preferences
+    w.heed_settings()
 }
 
 /// Opens the inspector from the start.
@@ -96,19 +94,12 @@ pub fn Window.show_changes(mut w: Window) { w.panes.info = !w.is_fresh(); w.pane
 /// Whether an answer is read aloud, until `hush` says that the voice is done.
 pub fn Window.is_speaking(w: Window) -> bool { w.slots.talk.view.is_speaking() }
 pub fn Window.hush(mut w: Window) { w.slots.talk.view.hush() }
-/// Settings: whether panes slide and rows fold, and whether the sidebar shows timestamps.
-pub fn Window.prefer(mut w: Window, moves: bool, timestamps: bool) {
-    w.moves = moves
-    w.sidebar.list.still = !moves
-    w.slots.files.animates(moves)
-    w.sidebar.show_timestamps(timestamps, w.work.app)
-}
-pub fn Window.preferences(w: Window) -> client.settings.Preferences { client.settings.Preferences { animations: w.moves, timestamps: w.sidebar.layout.shows(.Timestamp) } }
-/// Shows what the settings changed.
-pub fn Window.settle(mut w: Window, to: client.settings.Preferences, mut cmds: ui.Cmds<Msg>) {
-    w.prefer(to.animations, to.timestamps)
-    w.work.refresh()
-    w.sync(mut cmds)
+/// Brings the views in line with the preferences.
+priv fn Window.heed_settings(mut w: Window) {
+    let to = w.work.preferences
+    w.sidebar.list.still = !to.animations
+    w.slots.files.animates(to.animations)
+    w.sidebar.show_timestamps(to.timestamps, w.work.app)
 }
 /// Whether the window shows a new conversation.
 pub fn Window.is_fresh(w: Window) -> bool { w.work.app.selected.is_empty() }
@@ -138,6 +129,7 @@ pub fn Window.sync(mut w: Window, mut cmds: ui.Cmds<Msg>) {
     let was = w.shown.thread.clone()
     w.shown = key
     let now = cmds.now()
+    w.heed_settings()
     w.sidebar.sync(w.work.app, now)
     let sent = cmds.scope(|move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut c => w.composer.sync(w.work.app, mut c) }
     w.slots.follow(w.work.app, now)
@@ -232,8 +224,8 @@ fn Window.on_side(mut w: Window, move m: client.sidebar.Msg, mut cmds: ui.Cmds<M
         }
         .Compose => w.leave_keyboard(.Composer, mut cmds)
         .Timestamps(on) => {
+            w.work.prefer(client.workspace.Preferences { timestamps: on, ..w.work.preferences })
             w.sync(mut cmds)
-            return .Timestamps(on)
         }
         .Nothing => w.sidebar.sync(w.work.app, cmds.now())
     }
@@ -261,7 +253,7 @@ fn Window.composed(mut w: Window, move out: client.composer.Out, mut cmds: ui.Cm
 }
 
 /// Brings the panes to their widths, sliding if Settings lets them.
-fn Window.arrange(mut w: Window, slides: bool, cmds: ui.Cmds<Msg>) { w.panes.arrange(w.wide, if slides && w.moves { .Some(cmds.now()) } else { .None }) }
+fn Window.arrange(mut w: Window, slides: bool, cmds: ui.Cmds<Msg>) { w.panes.arrange(w.wide, if slides && w.work.preferences.animations { .Some(cmds.now()) } else { .None }) }
 
 /// Tells the palette, and answers the place of the command it runs.
 fn Window.command(mut w: Window, move m: kit.PaletteMsg, mut cmds: ui.Cmds<Msg>) -> Option<u64> {

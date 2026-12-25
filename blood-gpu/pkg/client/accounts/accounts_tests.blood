@@ -7,14 +7,20 @@ impl ui.App<Msg> for Page {
         v.stack("page", ui.Box { h: .Fill }) { mut v => s.a.draw(s.app, kit.palette(false), 600.0, mut v) }
     }
     fn on(mut s: Page, msg: Msg, mut cmds: ui.Cmds<Msg>) {
-        if s.a.on(msg.clone(), mut s.app, mut cmds) { s.changes += 1 }
+        match s.a.on(msg.clone(), mut cmds) {
+            .Do(action) => {
+                let _ = s.app.perform(action)
+                s.changes += 1
+            }
+            .Host(host) => { let _ = s.a.access.perform(.Replace(client.samples.Server.on_host(host).report())) }
+            .Access(_) | .Nothing => ()
+        }
     }
 }
 
 fn desk() -> client.testing.Desk<Page, Msg> {
-    let app = model.App.sample(model.MockClient {})
-    let a = Accounts.new(app)
-    client.testing.Desk.open(600.0, 440.0, Page { app: move app, a: move a })
+    let a = Accounts.new(client.samples.Server.on_host(.Mac).report())
+    client.testing.Desk.open(600.0, 440.0, Page { app: model.App.sample(model.MockClient {}), a: move a })
 }
 /// Presses the button of the first account, which is called after what it does.
 fn turn(mut d: client.testing.Desk<Page, Msg>, does: str) {
@@ -44,8 +50,6 @@ test "each Mac shows its own server" {
     assert d.page.a.access.state.report == model.AccessSample.Older.report()
 }
 
-test "it opens on the Mac of the draft" {
-    let app = model.App.sample(model.MockClient {})
-    let _ = app.perform(.Host(.Mini))
-    assert Accounts.new(app).host == model.Host.Mini
+test "it opens on the Mac that its server is on" {
+    assert Accounts.new(model.AccessSample.Older.report()).host == model.Host.Mini
 }
