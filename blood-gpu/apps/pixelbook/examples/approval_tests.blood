@@ -11,7 +11,7 @@ test "an approval is answered once, and only the connected ones start over" {
         d.click("Reset Connected")
         assert d.s.page.sections[0].said == ""
         assert d.scene.place_named(said) is .None
-        assert [s.resettable() for s in d.s.page.sections] == [true, false, true, true, true]
+        assert [s.resettable() for s in d.s.page.sections] == [true, false, true, true, true, true]
     }
 }
 

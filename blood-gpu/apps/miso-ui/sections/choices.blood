@@ -49,12 +49,12 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         v.col("backup", ui.Box { gap: 8.0 }) { mut v =>
             kit.checkbox(
                 mut v, "all", "Back up everything",
-                if n == 0 { .Off } else if n == s.checks.len() { .On } else { .Mixed }, kit.Use {}, p, .All
+                if n == 0 { .Off } else if n == s.checks.len() { .On } else { .Mixed }, kit.Labeled {}, p, .All
             )
             v.col("parts", ui.Box { gap: 8.0, pad: ui.Insets { left: 22.0 } }) { mut v =>
                 for i in 0..3 {
                     kit.checkbox(
-                        mut v, PARTS[i], PARTS[i], if s.checks[i] { .On } else { .Off }, kit.Use {}, p, .Check(i)
+                        mut v, PARTS[i], PARTS[i], if s.checks[i] { .On } else { .Off }, kit.Labeled {}, p, .Check(i)
                     )
                 }
             }
@@ -68,21 +68,33 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             ("Focused", .On, kit.Use { pose: .Focused, tab: false })
             ("Behind", .On, kit.Use { pose: .Behind, tab: false })
         ] {
-            f.slot(mut v, 74.0) { mut v => kit.checkbox(mut v, "box", name, state, use, p, .All) }
+            f.slot(mut v, 74.0) { mut v => kit.checkbox(mut v, "box", name, state, kit.Labeled { use }, p, .All) }
         }
     }
     miso_ui.shelf(mut v, "Radio buttons", 16.0, w, p) { mut v =>
         v.row("groups", ui.Box { gap: 40.0 }) { mut v =>
-            kit.radios(mut v, "times", "Check for updates", TIMES, s.pick, kit.Use {}, p, |i| -> Msg { .Pick(i) })
-            kit.radios(mut v, "times off", "Check for updates, off", TIMES, s.pick, off, p, |i| -> Msg { .Pick(i) })
+            kit.radios(mut v, "times", "Check for updates", TIMES, s.pick, kit.Labeled {}, p, |i| -> Msg { .Pick(i) })
+            kit.radios(mut v, "times off", "Check for updates, off", TIMES, s.pick, kit.Labeled { use: off }, p, |i| -> Msg { .Pick(i) })
             v.col("poses", ui.Box { gap: 6.0, w: .Hug }) { mut v =>
                 for (name, pose) in [("Pressed", kit.Pose.Pressed), ("Focused", .Focused), ("Behind", .Behind)] {
-                    kit.radio(mut v, name, name, true, kit.Use { pose, tab: false }, p, .Pick(s.pick))
+                    let look = kit.Labeled { use: kit.Use { pose, tab: false } }
+                    kit.radio(mut v, name, name, true, look, p, .Pick(s.pick))
                 }
             }
         }
     }
+    miso_ui.shelf(mut v, "Long titles", 16.0, w, p) { mut v =>
+        let c = kit.Labeled { max_w: std.f32.min(room, 260.0) }
+        v.col("long", ui.Box { gap: 8.0 }) { mut v =>
+            kit.checkbox(mut v, "all", LONG, if s.checks.contains(false) { .Off } else { .On }, c, p, .All)
+            kit.radios(mut v, "times", "How often", LONG_TIMES, s.pick, c, p, |i| -> Msg { .Pick(i) })
+        }
+    }
 }
+const LONG: str = "Back up everything, also what was changed on the other Mac while this one slept"
+const LONG_TIMES: [str; 3] = [
+    "Every hour, as long as the Mac is awake and has power", "Every day, the first time the Mac is opened", "Never"
+]
 
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match msg {

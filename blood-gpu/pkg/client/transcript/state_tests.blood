@@ -78,6 +78,21 @@ test "a question's form sends an answer only when it is complete" {
     assert question == q && answers == ["Short", "Everyone"]
 }
 
+test "an option too long for one line wraps inside the form, above what is said about it" {
+    let q = model.samples.sample_question()
+    let long = "Every file that changed, the reason for each change, and what I should look at first when I review it"
+    q.fields[0].options[0].label = long.clone()
+    let r = room(waiting(.Asking(q)))
+    assert r.tab_to("Answer")
+    r.key(.Space)
+    r.wait(60)
+    let at = r.scene.place_named(long) ?? ui.Rect.zero()
+    let next = r.scene.place_named("Detailed") ?? ui.Rect.zero()
+    assert at.w > 300.0 && at.w <= FORM_W && at.h >= kit.Text.Body.line() * 2.0
+    // The line that describes the first option is between the two.
+    assert next.y >= at.y + at.h + kit.Text.Subheadline.line()
+}
+
 test "Escape closes a form and sends nothing" {
     let r = room(waiting(.Asking(model.samples.sample_question())))
     assert r.tab_to("Answer")

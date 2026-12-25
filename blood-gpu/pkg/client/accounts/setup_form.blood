@@ -179,12 +179,12 @@ priv fn Setup.billing(s: Setup, api: model.accounts.ApiBilling, p: kit.Palette, 
         s.push("add", "Add Account…", more, p, .Do(.AddAccount), mut v)
     }
     v.col("consent", ui.Box { h: .Hug, pad: ui.Insets { top: kit.SPACE_S } }) { mut v =>
-        kit.checkbox(
-            mut v, "allow", "Use this separately billed API account.", if api.allowed { .On } else { .Off },
-            kit.Use { enabled: state.can_allow_billing() }, p, .Do(.Allow(!api.allowed)),
-        )
+        let on: kit.Check = if api.allowed { .On } else { .Off }
+        let look = kit.Labeled { max_w: w, use: kit.Use { enabled: state.can_allow_billing() } }
+        kit.checkbox(mut v, "allow", ALLOW, on, look, p, .Do(.Allow(!api.allowed)))
     }
 }
+priv const ALLOW: str = "Use this separately billed API account."
 priv const LOAD: f32 = 126.0
 priv const ADD: f32 = 109.0
 

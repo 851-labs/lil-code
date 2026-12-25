@@ -129,7 +129,8 @@ priv fn Form.draw_field(f: Form, i: u64, p: kit.Palette, mut v: ui.View<SheetMsg
 }
 priv fn Form.option(f: Form, field: u64, option: u64, label: str, p: kit.Palette, mut v: ui.View<SheetMsg>) {
     v.col("option $option", ui.Box { h: .Hug, pad: ui.Insets { top: kit.SPACE_XXS, bottom: kit.SPACE_XS } }) { mut v =>
-        kit.radio(mut v, "radio", label, f.picks[field] == .Some(option), kit.Use {}, p, .Pick { field, option })
+        let on = f.picks[field] == .Some(option)
+        kit.radio(mut v, "radio", label, on, kit.Labeled { max_w: FORM_W }, p, .Pick { field, option })
     }
 }
 /// The editor for the person's own words, `inset` from the left. It scrolls inside its box.
