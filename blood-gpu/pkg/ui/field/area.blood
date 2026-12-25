@@ -40,12 +40,17 @@ pub struct TextArea {
     killed: str = ""
     pub focused: bool = false
     lit: bool = false
+    /// How many steps of the caret's fade to `lit` are left.
+    fade: u8 = 0u8
     beat: u64 = 0u64
 }
 
 /// How many steps can be undone.
 pub const AREA_UNDO: u64 = 80u64
 const BLINK_MS: i64 = 530i64
+/// The caret fades over this many frames and then holds, so that a window with a caret can rest.
+const FADE_STEPS: u8 = 2u8
+const FADE_MS: i64 = 33i64
 const AUTOSCROLL_MS: i64 = 16i64
 
 pub struct AreaLook {
@@ -195,6 +200,7 @@ priv fn TextArea.take_marked(mut a: TextArea) {
 
 priv fn TextArea.wake(mut a: TextArea, mut cmds: ui.Cmds<AreaMsg>) {
     a.lit = true
+    a.fade = 0u8
     a.beat += 1u64
     if a.focused { cmds.after(std.time.millis(BLINK_MS), AreaMsg { act: .Beat { n: a.beat } }) }
 }
@@ -225,8 +231,9 @@ pub fn TextArea.on(mut a: TextArea, move m: AreaMsg, mut cmds: ui.Cmds<AreaMsg>)
     match move m.act {
         .Beat { n } => {
             if n != a.beat || !a.focused { return .Nothing }
-            a.lit = !a.lit
-            cmds.after(std.time.millis(BLINK_MS), AreaMsg { act: .Beat { n } })
+            if a.fade > 0u8 { a.fade -= 1u8 } else { a.lit = !a.lit; a.fade = FADE_STEPS }
+            let wait = if a.fade > 0u8 { FADE_MS } else { BLINK_MS - FADE_MS * FADE_STEPS.to_i64() }
+            cmds.after(std.time.millis(wait), AreaMsg { act: .Beat { n } })
             return .Nothing
         }
         .HideBar { n } => { if n == a.bar_n { a.bar = false }; return .Nothing }
@@ -583,6 +590,18 @@ priv fn area_answer_key(a: TextArea, sel: AreaSel, flow: TextFlow, view_h: f32, 
     }
 }
 
+/// The byte that is `units` UTF-16 units into the text.
+priv fn byte_of(b: [u8], units: u32) -> u64 {
+    let left = units
+    let p: u64 = 0u64
+    while p < b.len && left > 0u32 {
+        let (cp, step) = ui.utf8_scalar(b, p, b.len)
+        left -= std.num.min<u32>(left, if cp >= 0x10000u32 { 2u32 } else { 1u32 })
+        p += step
+    }
+    p
+}
+
 /// The run of letters, spaces or marks around `at`, inside its own paragraph.
 priv fn word_at(b: [u8], at: u64) -> (u64, u64) {
     let from = para_start(b, at)
@@ -676,7 +695,8 @@ pub fn TextArea.draw(a: TextArea, key: str, flow: TextFlow, look: AreaLook, box_
     let hi = std.num.max<u64>(anchor, head)
     let spot = if a.composing() { FlowSpot { at: a.head + a.mark_hi } } else { FlowSpot { at: head, up } }
     let (cx, cy) = flow.caret(spot)
-    let glow = v.spring("caret", if a.lit { 1.0 } else { 0.0 }, ui.motion.SNAP)
+    let faded = a.fade.to_f32() / (FADE_STEPS.to_f32() + 1.0)
+    let glow = if a.lit { 1.0 - faded } else { faded }
     let bar = v.spring("bar", if a.bar && most > 0.0 { 1.0 } else { 0.0 }, ui.motion.SWIFT)
     let clip = v.style(ui.Style { clip_children: true })
     v.stack(key, ui.Box { w: .Fixed { pt: flow.width + 2.0 }, h: .Fixed { pt: std.num.max<f32>(box_h, 0.0) }, style: clip }) { mut v =>
@@ -750,6 +770,7 @@ pub fn TextArea.draw(a: TextArea, key: str, flow: TextFlow, look: AreaLook, box_
             .Text { text } => holding(a, sel, say(scroll, .Insert { text: move text }))
             .Paste { text } => if a.composing() { .Take } else { holding(a, sel, say(scroll, .Paste { text: move text })) }
             .Composing { text, caret, from } => holding(a, sel, say(scroll, .Compose { text: move text, from, caret }))
+            .Select { lo: from, hi: to } => if a.composing() { .Take } else { say(scroll, .Caret { anchor: byte_of(b, from), head: byte_of(b, to), up: false, goal: -1.0 }) }
             .Focus => say(scroll, .Focus)
             .Blur => holding(a, sel, say(scroll, .Blur))
             _ => .Pass
@@ -762,6 +783,21 @@ pub fn TextArea.draw(a: TextArea, key: str, flow: TextFlow, look: AreaLook, box_
     // The candidates line up with the start of the clause.
     let (ix, iy) = if a.composing() { flow.caret(FlowSpot { at: a.head + std.num.min<u64>(a.mark_lo, a.mark_hi) }) } else { (cx, cy) }
     v.text_input(ui.Rect.new(ix, iy - scroll, 1.0, flow.line_h), u_lo, u_hi, chosen, a.epoch)
+    if a.focused && !a.composing() {
+        let first = std.num.min<u64>((scroll / flow.line_h).to_u64(), flow.lines.len() - 1u64)
+        let units = ui.edit_utf16(b, 0u64, flow.lines[first].start, flow.lines[first].start)
+        let from = flow.lines[first].start
+        for i in first..flow.lines.len() {
+            let y = i.to_f32() * flow.line_h
+            if y - scroll > view_h { break }
+            let l = flow.lines[i]
+            for k in l.first..l.first + l.count {
+                units += ui.edit_utf16(b, from, flow.at[k] - from, flow.at[k] - from)
+                from = flow.at[k]
+                v.text_spot(units, flow.xs[k] - ix, y - iy)
+            }
+        }
+    }
     v.describe_role(.TextArea)
     if look.label != "" { v.describe_name(if look.hint == "" { look.label.clone() } else { "${look.label}\n${look.hint}" }) }
     v.describe(0u8, shown)

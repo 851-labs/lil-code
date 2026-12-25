@@ -27,6 +27,8 @@ pub const EV_COMMIT: u32 = 16u32
 pub const EV_A11Y_ACTION: u32 = 17u32
 /// Key released: `mods` = modifier bits, `a` = named `HOST_KEY_*` or lowercase unshifted scalar (0 if none), `b` = raw hardware key code.
 pub const EV_KEY_UP: u32 = 18u32
+/// Selects `a..b`, in UTF-16 units, in the text area that has the keyboard.
+pub const EV_SELECT: u32 = 20u32
 /// `EV_COMMIT` `mods` bit set when active marked/preedit text preceded the commit.
 pub const COMMIT_COMPOSED: u32 = 1u32
 /// Auto-repeat flag on `EV_KEY`, `EV_TEXT`, and uncomposed `EV_COMMIT` (`UI_MOD_REPEAT` in `ui_host_abi.h`).
@@ -168,6 +170,8 @@ pub struct ShellCore {
     /// Committed IME cursor snapshot from the latest encoded frame.
     ime_cursor: ui.ImeCursor = ui.ImeCursor.inactive()
     ime_dirty: bool = false
+    text_spots: Vec<ui.engine.TextSpot> = []
+    spots_dirty: bool = false
     a11y_updates: u64
     last_kind: ui.engine.FrameKind
     /// Flags passed to the most recent `WindowHost.present_frame` submission.
@@ -274,6 +278,12 @@ pub fn ShellCore.encode(mut c: ui.engine.ShellCore, decl: ui.engine.Decl, shown:
     if c.ime_cursor != shown.ime_cursor {
         c.ime_cursor = shown.ime_cursor
         c.ime_dirty = true
+    }
+    let spots: [ui.engine.TextSpot] = decl.text_spots.view_of()[shown.spots_from.to_u64()..shown.spots_to.to_u64()]
+    if c.text_spots.view_of() != spots {
+        c.text_spots.clear()
+        for s in spots { c.text_spots.push(s) }
+        c.spots_dirty = true
     }
     c.fb.ensure_for(decl, shown)
     ui.engine.encode_gpu(decl, shown, c.theme, mut c.fb)
@@ -506,6 +516,8 @@ pub fn HostEvent.input(ev: ui.engine.HostEvent, pointer_x: f32, pointer_y: f32) 
         Option<ui.Input>.Some { value: ui.Input.Key { key: ui.engine.mac_key(ev.b), mods: ui.engine.mac_mods(ev.mods) } }
     } else if ev.kind == ui.engine.EV_HOTKEY {
         Option<ui.Input>.Some { value: ui.Input.Key { key: ui.KeyIn.Hotkey { id: ev.a.to_u32() } } }
+    } else if ev.kind == ui.engine.EV_SELECT && ev.a >= 0 && ev.b >= ev.a {
+        Option<ui.Input>.Some { value: ui.Input.Select { lo: ev.a.to_u32(), hi: ev.b.to_u32() } }
     } else if ev.kind == ui.engine.EV_BLUR {
         Option<ui.Input>.Some { value: ui.Input.Cancel }
     } else if ev.kind == ui.engine.EV_A11Y_ACTION {

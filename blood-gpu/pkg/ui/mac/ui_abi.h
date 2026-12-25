@@ -50,6 +50,20 @@ void  blood_mac_set_post_pass(uint64_t host, UiMetalPostPassFn fn, void *ctx);
 #define UI_MAX_MATERIALS      8u
 uint32_t blood_mac_register_material(uint64_t host, uint32_t slot, const char *msl_src, uint64_t msl_len, const char *fn_name, uint64_t fn_len);
 
+// A letter of the focused text area: its place in the text in UTF-16 units, and where its left edge
+// and line are from the caret, in points. The layout of ui.engine.TextSpot.
+typedef struct UiTextSpot { uint32_t at; float x; float y; } UiTextSpot;
+
+#ifdef __OBJC__
+// What accessibility needs from the view that takes the text (shell_mac.m).
+@protocol UiTextGeometry
+- (BOOL)screenRect:(NSRect *)out ofText:(NSRange)range lines:(uint32_t)most;
+- (NSRange)visibleText;
+- (void)selectText:(NSRange)range;
+- (void)replaceText:(NSRange)range with:(NSString *)text;
+@end
+#endif
+
 // Native macOS accessibility adapter internal C interface (a11y_mac.m -> shell_mac.m).
 typedef struct UiMacA11y UiMacA11y;
 typedef void (*UiA11yActionCb)(void *ctx, uint32_t action, uint64_t node_id);
@@ -68,6 +82,8 @@ void       ui_mac_a11y_set_cursor_override(UiMacA11y *a, bool active);
 void       ui_mac_a11y_sync_cursor_rects(UiMacA11y *a);
 void      *ui_mac_a11y_root_children(UiMacA11y *a);
 void      *ui_mac_a11y_focused_element(UiMacA11y *a);
+// The text of the focused text area, or NULL.
+void      *ui_mac_a11y_focused_text(UiMacA11y *a);
 void      *ui_mac_a11y_hit_test(UiMacA11y *a, float screen_x, float screen_y);
 uint64_t   ui_mac_a11y_node_count(UiMacA11y *a);
 void       ui_mac_a11y_detach(UiMacA11y *a);
@@ -120,6 +136,9 @@ void     ui_metal_set_post_pass(UiMetal *m, UiMetalPostPassFn fn, void *ctx);
 void     ui_metal_set_overlay_layer(UiMetal *m, void *ca_metal_layer_or_null);
 // From the next frame on, pixels show in the same transaction as other layer changes.
 void     ui_metal_use_layer_contents(UiMetal *m);
+bool     ui_metal_uses_layer_contents(const UiMetal *m);
+// Lets go of the surfaces that a window at rest has no use for.
+void     ui_metal_trim_layer_contents(UiMetal *m);
 bool     ui_metal_register_material(UiMetal *m, uint32_t slot, const char *msl_src, size_t msl_len, const char *fn_name, size_t fn_len, char *err_buf, size_t err_cap);
 bool     ui_metal_reload_shaders_from_source(UiMetal *m, const char *msl_src, size_t len, char *err_buf, size_t err_cap);
 bool     ui_metal_reload_shaders_async(UiMetal *m, const uint8_t *msl_src, uint64_t len);

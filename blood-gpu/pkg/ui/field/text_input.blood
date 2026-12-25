@@ -10,7 +10,14 @@ namespace ui.engine
     epoch: u32
     text_at: u32
     text_len: u32
+    spots_from: u32
+    spots_to: u32
 }
+
+/// A letter on screen: its place in the text in UTF-16 units, and where its left edge and its line
+/// are from the caret. The layout of `UiTextSpot` in `mac/ui_abi.h`.
+@repr(C, nopad) @derive(abi.C, Copy, Eq)
+pub struct TextSpot { at: u32, x: f32, y: f32 }
 
 /// The declared editor that has the keyboard.
 @budget(max_heap_allocs: 0)
@@ -71,6 +78,8 @@ fn place_text_input(decl: Decl, mut shown: Shown, eph: Ephemera) {
         let c = ui.ImeCursor.at(ui.Rect.new(box.x + t.at.x, box.y + t.at.y, t.at.w, t.at.h), t.sel_lo, t.sel_hi)
         c.pad = t.epoch
         shown.ime_cursor = c
+        shown.spots_from = t.spots_from
+        shown.spots_to = t.spots_to
         return
     }
 }
@@ -112,5 +121,15 @@ pub fn View.text_input<Msg>(mut v: ui.View<Msg>, at: ui.Rect, sel_lo: u32, sel_h
     v.memo_poisoned = true
     let text_at = v.decl.bytes.len().to_u32()
     v.decl.bytes.push_bytes(selected)
-    v.decl.inputs.push(ui.engine.TextInputAt { node: v.last_closed, at, sel_lo, sel_hi, epoch, text_at, text_len: selected.len.to_u32() })
+    v.decl.inputs.push(ui.engine.TextInputAt { node: v.last_closed, at, sel_lo, sel_hi, epoch, text_at, text_len: selected.len.to_u32(), spots_from: v.decl.text_spots.len().to_u32(), spots_to: v.decl.text_spots.len().to_u32() })
+}
+
+/// Adds a letter that is in sight to the editor just given to `View.text_input`, in the order of
+/// the text: `at` in UTF-16 units, `x` and `y` from the caret's top left. The end of a line counts as
+/// a letter. Screen readers and input methods ask for these places.
+pub fn View.text_spot<Msg>(mut v: ui.View<Msg>, at: u32, x: f32, y: f32) {
+    let n = v.decl.inputs.len()
+    if n == 0u64 || v.decl.inputs[n - 1u64].node != v.last_closed { return }
+    v.decl.text_spots.push(ui.engine.TextSpot { at, x, y })
+    v.decl.inputs[n - 1u64].spots_to = v.decl.text_spots.len().to_u32()
 }

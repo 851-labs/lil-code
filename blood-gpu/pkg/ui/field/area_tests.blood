@@ -498,6 +498,8 @@ test "the caret blinks while focused and holds after a key" {
     assert r.s.a.lit
     r.input(.Tick { now_ns: t + 900000000u64 })
     assert !r.s.a.lit
+    r.input(.Tick { now_ns: t + 940000000u64 })
+    r.input(.Tick { now_ns: t + 980000000u64 })
     r.input(.Tick { now_ns: t + 1500000000u64 })
     assert r.s.a.lit
 }
@@ -753,4 +755,41 @@ test "the menu keys open the menu on the selection" {
         let (items, there) = menu_of(r)
         assert items.len() == 3 && !there
     }
+}
+
+test "the system selects by UTF-16 units and types over it" {
+    let r = rig("a😀bc")
+    r.input(.Select { lo: 1u32, hi: 3u32 })
+    assert r.now() == (1, 5)
+    r.kind("é")
+    assert r.s.a.text == "aébc"
+    r.input(.Select { lo: 0u32, hi: 99u32 })
+    assert r.now() == (0, 5)
+}
+
+test "every letter in sight tells the system where it is" {
+    let r = rig(TEXT)
+    r.at(0, 0)
+    let spots = r.w.slab.v.decl.text_spots.view_of()
+    // "hello big " is ten letters and its end, "world" is the next line.
+    assert spots[0].at == 0u32 && near(spots[0].x, 0.0) && near(spots[0].y, 0.0)
+    assert spots[1].at == 1u32 && near(spots[1].x, 7.8)
+    assert spots[11].at == 10u32 && near(spots[11].x, 0.0) && near(spots[11].y, 16.0)
+    r.at(1, 1)
+    assert near(r.w.slab.v.decl.text_spots[0].x, -7.8)
+    let shown = r.w.slab.shown
+    assert shown.spots_to.to_u64() == r.w.slab.v.decl.text_spots.len()
+}
+
+test "the caret fades in a few steps and then the window can rest" {
+    let r = rig("a")
+    let t: u64 = 1000000000u64
+    r.input(.Tick { now_ns: t })
+    r.key(.Left, NO)
+    r.input(.Tick { now_ns: t + 540000000u64 })
+    assert !r.s.a.lit && r.s.a.fade == 2u8
+    r.input(.Tick { now_ns: t + 580000000u64 })
+    r.input(.Tick { now_ns: t + 620000000u64 })
+    assert r.s.a.fade == 0u8 && !r.w.wants_frame_now()
+    assert r.w.next_deadline_ns() is .Some(_)
 }
