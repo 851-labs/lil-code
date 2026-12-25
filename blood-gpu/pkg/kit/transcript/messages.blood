@@ -38,10 +38,11 @@ pub enum Msg {
     Focus(bool)
     Toggle { row: u64, line: u64, from: Anchor }
     Wrap { code: u64, from: Anchor }
-    Follow { row: u64, link: u32 }
-    File { row: u64, line: u64 }
+    /// `me` is the control that had the click, for the keyboard to come back to.
+    Follow { row: u64, link: u32, me: ui.Id }
+    File { row: u64, line: u64, me: ui.Id }
     /// An image of a strip.
-    Look { row: u64, line: u64, picture: u64 }
+    Look { row: u64, line: u64, picture: u64, me: ui.Id }
     /// The keyboard moves to another image, and its strip to `x`.
     Walk { to: ui.Id, code: u64, x: f32 }
     /// That image is in view.

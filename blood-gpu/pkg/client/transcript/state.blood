@@ -196,6 +196,12 @@ pub fn State.draw_with(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h:
     gone
 }
 
+/// The name of what the pointer rests on. Call it for the whole window, in the scope `draw` runs in.
+pub fn State.draw_tips(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    if s.sheet.is_open() { return }
+    v.scope("transcript", |move m: kit.transcript.Msg| -> Msg { .View(move m) }) { mut v => s.view.draw_tips(p, mut v) }
+}
+
 /// Goes to the card at the end, and answers its first button, for the keyboard. `at` is the scope `draw` runs in.
 pub fn State.review_focus(mut s: State, at: ui.Id) -> Option<ui.Id> { s.view.review_focus(at.child("transcript")) }
 /// Opens or closes a row of the plan.

@@ -82,9 +82,11 @@ fn mix(a: u64, b: u64) -> u64 { std.hash.mix64(a ^ std.hash.mix64(b)) }
 priv fn Row.tail<Msg>(row: Row, mut v: ui.View<Msg>) -> f32 {
     let n = row.lines.len()
     if !(row.shape is .Work) || n < 2 || !row.lines[n - 1].child { return 0.0 }
-    let shut = false
+    // The last line that shows. One that is closed hides the lines up to its end.
+    let last: u64 = 0
     let i: u64 = 0
-    while i < n { let line = row.lines[i]; if line.end == n && !line.open && i + 1 < n { shut = true }; i += 1 }
+    while i < n { last = i; i = if row.lines[i].open { i + 1 } else { std.num.max(row.lines[i].end, i + 1) } }
+    let shut = !row.lines[last].child
     std.num.clamp(v.spring("tail${row.id}", if shut { 0.0 } else { 1.0 }, ui.motion.REFLOW), 0.0, 1.0)
 }
 /// The space between row `index` and the one above it.

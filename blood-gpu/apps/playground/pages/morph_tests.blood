@@ -285,9 +285,9 @@ test "a file in the conversation opens in the inspector, or the composer says wh
     let d = Desk.make()
     d.say(.Toggle(.Info))
     // ThreadList.swift is among the changes. SidebarView.swift is not.
-    d.say(.View(1, .File { row: 1, line: 3 }))
+    d.say(.View(1, .File { row: 1, line: 3, me: ui.Id.none() }))
     assert d.s.info.open && d.s.notice == ""
-    d.say(.View(1, .File { row: 1, line: 2 }))
+    d.say(.View(1, .File { row: 1, line: 2, me: ui.Id.none() }))
     assert d.s.notice == "SidebarView.swift didn’t change in this thread"
     d.wait(200)
     assert d.s.notice == ""

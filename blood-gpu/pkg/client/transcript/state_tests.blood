@@ -143,6 +143,10 @@ test "arrow keys walk the images of a strip and bring them into view" {
     assert r.focus().starts_with("Study 12, 12 of 12")
     r.key(.Space)
     assert r.d.s.sheet is .Picture(image) && image.name == "Study 12"
+    // Escape gives the keyboard back to the image.
+    assert r.focus().starts_with("Done")
+    r.key(.Escape)
+    assert !r.d.s.sheet.is_open() && r.focus().starts_with("Study 12, 12 of 12")
 }
 
 test "a sent message flies to its row, and the answer goes on under it" {

@@ -246,7 +246,7 @@ test "a file's name opens the file" {
     s.push(Row.work(Step { title: "Read Trails.swift", symbol: "book", file: "Fieldbook/Trails.swift" }))
     s.ready()
     let sink = ui.Cmds.new<Msg>()
-    assert s.on(.File { row: 0, line: 0 }, mut sink) == .Some(.File("Fieldbook/Trails.swift"))
+    assert s.on(.File { row: 0, line: 0, me: ui.key("file") }, mut sink) == .Some(.File("Fieldbook/Trails.swift"))
 }
 
 test "a selection crosses messages by dragging" {

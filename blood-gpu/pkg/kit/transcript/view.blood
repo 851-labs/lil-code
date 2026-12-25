@@ -151,7 +151,8 @@ fn draw_links(mut v: ui.View<Msg>, g: Ground, row: u64, doc: Doc, index: u64, b:
             if doc.links[link.to_u64()].starts_with("asset:") {
                 symbol_at(mut v, "icon", "photo", 0.0, b.base(l) - b.line_top(l) - 11.0, 12.0, kit.BODY, g.p.link)
             }
-            unseen_button(mut v, link_words(doc, piece, link), end - first.x, b.line_tall(l), .Follow { row, link })
+            let me = v.scope_id().child("button")
+            unseen_button(mut v, link_words(doc, piece, link), end - first.x, b.line_tall(l), .Follow { row, link, me })
             v.describe_role(.Link)
             v.describe_name(link_words(doc, piece, link))
             tip(mut v, g, "button", doc.links[link.to_u64()])
@@ -206,7 +207,8 @@ fn name_it(mut v: ui.View<Msg>, label: str) {
 }
 /// A button over something that is already drawn.
 fn unseen_button(mut v: ui.View<Msg>, label: str, w: f32, h: f32, move msg: Msg) {
-    let area = v.open_stack("button", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { radius: 4.0, clip_children: true }) })
+    let me = v.scope_id().child("button")
+    let area = v.open_stack("button", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { radius: 4.0, clip_children: true, focus_for: me }) })
     name_it(mut v, label)
     v.end(move area)
     v.on_click(move msg)

@@ -49,7 +49,12 @@ fn State.on_sheet(mut s: State, move msg: SheetMsg, mut cmds: ui.Cmds<Msg>) -> O
             .None
         }
         .Shown(id) => { s.placed = true; cmds.focus(id); .None }
-        .Close => { s.sheet = .None; .None }
+        .Close => {
+            // A file or an image gives the keyboard back to what opened it.
+            if (s.sheet is .File { .. } || s.sheet is .Picture(_)) && !s.view.opener.is_none() { cmds.focus(s.view.opener) }
+            s.sheet = .None
+            .None
+        }
         .Skip => s.close_with(false)
         .Accept => s.close_with(true)
         .Pick { field, option } => { if s.sheet is .Question(form) { let next = form.clone(); next.pick(field, option); s.sheet = .Question(move next) }; .None }

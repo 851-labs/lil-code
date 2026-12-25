@@ -33,9 +33,9 @@ pub fn State.recall_place(mut s: State, move m: Memory, move rows: Vec<Next>, no
     s.sync(move rows, now)
     if at is .Some((id, within)) && s.row_of(id) is .Some(row) { s.at = .Row { row, within }; s.prepare_near() }
 }
-/// Goes to the row with this id, whose top comes `below` points under the window's bars.
+/// Goes to the row with this id. It comes `below` points under the window's bars, and the space above it is out of view.
 pub fn State.show_row(mut s: State, id: u64, below: f32) {
-    if s.row_of(id) is .Some(row) { s.settle(); s.at = .Row { row, within: 0.0 - s.top - below }; s.prepare_near() }
+    if s.row_of(id) is .Some(row) { s.settle(); let gap = if row == 0 { 0.0 } else { gap_between(s.rows[row - 1].shape, s.rows[row].shape) }; s.at = .Row { row, within: gap - s.top - below }; s.prepare_near() }
 }
 pub fn State.row_of(s: State, id: u64) -> Option<u64> {
     let i = s.rows.len()

@@ -33,6 +33,9 @@ fn draw_strip(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, row: u64, in
     let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + 8.0, y, 1.0, STRIP_H), fill: g.p.tone(SEPARATOR) })
     let hold = open_at(mut v, "strip$index", x + STRIP_X, y)
     let clip = v.open_stack("images", ui.Box { w: .Fixed(room), h: .Fixed(STRIP_H), style: v.style(ui.Style { clip_children: true }) })
+    // A place can't be negative. What is as wide as the images and ends where the last one does can start further left.
+    let track = v.open_row("track", ui.Box { w: .Fixed(all - slide), h: .Fill, justify: .End })
+    let tiles = v.open_stack("tiles", ui.Box { w: .Fixed(all), h: .Fill })
     let here = v.scope_id()
     let n = line.pictures.len()
     let left: Vec<f32> = [0.0]
@@ -42,8 +45,9 @@ fn draw_strip(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, row: u64, in
         if left[i + 1] < slide - 120.0 || left[i] > slide + room + 120.0 { continue }
         let p = line.pictures[i]
         let w = p.tile_width()
-        let at = open_at(mut v, "at$i", left[i] - slide, 0.0)
-        let tile = v.open_stack("tile", ui.Box { w: .Fixed(w), h: .Fixed(TILE), style: v.style(ui.Style { radius: 10.0, clip_children: true }) })
+        let at = open_at(mut v, "at$i", left[i], 0.0)
+        let me = here.child("at$i").child("tile")
+        let tile = v.open_stack("tile", ui.Box { w: .Fixed(w), h: .Fixed(TILE), style: v.style(ui.Style { radius: 10.0, clip_children: true, focus_for: me }) })
         let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, w, TILE), fill: g.p.quaternary, radius: 10.0 })
         let here_it_is = s.assets.pictures.contains(p.id)
         if here_it_is && g.paint is .Some(paint) {
@@ -57,14 +61,15 @@ fn draw_strip(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, row: u64, in
             v.end(move icon)
         }
         let edge = v.open_stack("edge", ui.Box { w: .Fill, h: .Fill })
+        // The image starts half a point in, and the edge lies half on the page.
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, w, TILE), fill: ui.Color.clear(), radius: 10.0, border_w: 0.5, border_color: g.p.content })
         let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, w, TILE), fill: ui.Color.clear(), radius: 10.0, border_w: 1.0, border_color: g.p.separator })
         v.end(move edge)
-        let me = here.child("at$i").child("tile")
         if s.seeking == .Some(me) && left[i] < slide + room - 2.0 && left[i] + w > slide + 2.0 { v.tell(.Found(me)) }
         v.end(move tile)
         v.describe_role(.Button)
         v.describe_name("${p.name}, ${i + 1} of $n${if here_it_is { "" } else { ", preview unavailable" }}")
-        if here_it_is { v.on_click(.Look { row, line: index, picture: i }) } else { v.describe(ui.DISABLED, "") }
+        if here_it_is { v.on_click(.Look { row, line: index, picture: i, me }) } else { v.describe(ui.DISABLED, "") }
         tip(mut v, g, "tile", if here_it_is { p.name.clone() } else { "${p.name}, preview unavailable" })
         for (move_key, to) in [(ui.KeyIn.Left, if i > 0 { i - 1 } else { i }), (ui.KeyIn.Right, std.num.min(i + 1, n - 1)), (ui.KeyIn.Home, 0), (ui.KeyIn.End, n - 1)] {
             // Bring the one that gets the keyboard into view.
@@ -73,6 +78,8 @@ fn draw_strip(mut v: ui.View<Msg>, g: Ground, s: State, plan: Plan, row: u64, in
         }
         v.end(move at)
     }
+    v.end(move tiles)
+    v.end(move track)
     draw_side_thumb(mut v, g, s, key, room, STRIP_H, most, slide)
     v.end(move clip)
     if slide < most - 1.0 {

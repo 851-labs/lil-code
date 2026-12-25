@@ -114,7 +114,8 @@ priv fn draw_head(mut v: ui.View<Msg>, g: Ground, plan: Plan, row: u64, line: Li
     if link && end > start {
         // The name opens the file. The rest of the line folds.
         let over = open_at(mut v, "file", start, 0.0)
-        unseen_button(mut v, "Open ${file_name(line.file)}", end - start, spot.h, .File { row, line: spot.line })
+        let file = v.scope_id().child("button")
+        unseen_button(mut v, "Open ${file_name(line.file)}", end - start, spot.h, .File { row, line: spot.line, me: file })
         v.describe_role(.Link)
         tip(mut v, g, "button", line.file)
         v.end(move over)

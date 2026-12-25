@@ -17,6 +17,8 @@ pub struct State {
     pub rest: f32 = BOTTOM
     /// The files and images that may open from here.
     pub assets: Assets = Assets {}
+    /// What opened the last file or image. It gets the keyboard back.
+    pub opener: ui.Id = ui.Id.none()
     /// The answer that is being read aloud, by its row's id.
     speaking: u64 = 0
     /// When another conversation came up, which fades in.
@@ -214,9 +216,9 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
             s.turn += 1
             if click && link is .Some(target) { return s.link(target.0, target.1) }
         }
-        .Follow { row, link } => return s.link(row, link)
-        .File { row, line } => return .Some(.File(s.rows[row].lines[line].file.clone()))
-        .Look { row, line, picture } => return .Some(.Picture(s.rows[row].lines[line].pictures[picture].id.clone()))
+        .Follow { row, link, me } => { s.opener = me; return s.link(row, link) }
+        .File { row, line, me } => { s.opener = me; return .Some(.File(s.rows[row].lines[line].file.clone())) }
+        .Look { row, line, picture, me } => { s.opener = me; return .Some(.Picture(s.rows[row].lines[line].pictures[picture].id.clone())) }
         .Walk { to, code, x } => { s.slid.insert(code, x); s.walking = code; s.seeking = .Some(to) }
         .Found(to) => { s.seeking = .None; cmds.focus(to) }
         .Unheard => if s.speaking != 0 { s.speaking = 0; return .Some(.Quiet) }
@@ -282,7 +284,7 @@ priv fn State.stop_at(mut s: State, from: Anchor) {
 priv fn State.text_menu(s: State, link: Option<(u64, u32)>) -> ui.Menu<Msg> {
     let m = ui.Menu.new<Msg>()
     if link is .Some((row, link)) {
-        m.item("Open Link", .Follow { row, link }); m.symbol("safari")
+        m.item("Open Link", .Follow { row, link, me: ui.Id.none() }); m.symbol("safari")
         m.item("Copy Link", .CopyLink { row, link }); m.symbol("link")
         m.line()
     }
