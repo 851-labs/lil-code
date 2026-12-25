@@ -34,7 +34,7 @@ priv fn draw(s: State, mut v: ui.View<Msg>) {
         v.row("find line", ui.Box { h: .Fixed(30.0) }) { mut v => kit.search(mut v, "find", s.find, kit.Search {}, p) { move t => .Find(move t) } }
         v.row("other line", ui.Box { h: .Fixed(30.0) }) { mut v => v.button_box("other", "Other", .Fixed(100.0), .Fixed(24.0), ui.StyleId.none(), .Other) }
         v.row("tip line", ui.Box { h: .Fixed(30.0) }) { mut v =>
-            kit.icon_button(mut v, "new", "New", "plus", kit.IconButton {}, p, .Other)
+            kit.icon_button(mut v, "new", "New", "plus", kit.IconButton { use: kit.Use { enabled: s.enabled } }, p, .Other)
             kit.tip(mut v, "new", s.tips, kit.tip_text("New", "⌘N")) { move m => .Tip(move m) }
         }
         v.spacer("below", .Fill, .Fixed(900.0))
@@ -277,4 +277,24 @@ test "a search changes the rows at once, and a closing menu fades with them" {
     d.key(.Escape)
     let left = d.w.slab.shown
     assert left.id.len() > left.exiting_from.to_u64() + 10
+}
+
+test "a control that is off has its tip, and nothing else" {
+    let d = desk()
+    let said = d.w.a11y_count()
+    d.s.enabled = false
+    d.frames(2)
+    assert d.w.a11y_count() == said
+    let r = d.w.rect_of(ui.key("root").child("page").child("tip line").child("new")) ?? ui.Rect.zero()
+    let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0)
+    d.click(x, y)
+    assert d.s.log.is_empty()
+    d.send(.Move { x, y: y + 200.0 })
+    d.frames(2)
+    d.send(.Move { x, y })
+    d.frames(190)
+    assert d.s.tips.due && d.s.tips.text == "New  ⌘N"
+    d.send(.Move { x, y: y + 200.0 })
+    d.frames(2)
+    assert !d.s.tips.due
 }

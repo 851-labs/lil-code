@@ -64,9 +64,9 @@ pub fn tip<Msg>(mut v: ui.View<Msg>, key: str, s: Tips, text: str, send: |move T
     tip_for(mut v, id, s, text, send)
 }
 
-/// Gives any control a tip, by the id that takes its clicks.
+/// Gives any control a tip, by the id that takes its clicks. One that is off has a tip as well.
 pub fn tip_for<Msg>(mut v: ui.View<Msg>, id: ui.Id, s: Tips, text: str, send: |move TipMsg| -> Msg) {
-    let over = v.is_hovered(id)
+    let over = v.is_hovered(id) || v.is_hovered(id.child(REST))
     if over && (s.over != id || s.text != text) { v.tell(send(.Enter { id, text: text.clone() })) }
     if !over && s.over == id { v.tell(send(.Leave(id))) }
     if over && s.over == id && !s.hushed && v.is_held(id) { v.tell(send(.Hush(id))) }

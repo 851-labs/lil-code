@@ -93,7 +93,22 @@ fn touch<Msg>(mut v: ui.View<Msg>, label: str, u: Use, move msg: Msg) {
     v.keep_focus()
     if !u.tab { v.skip_tab() }
     if !u.enabled || u.expanded { v.describe((if u.enabled { 0u8 } else { ui.DISABLED }) | (if u.expanded { ui.EXPANDED } else { 0u8 }), "") }
+    if !u.enabled { rest(mut v) }
 }
+
+/// A control that is off doesn't hear the pointer, but its tip still shows. This part only knows that
+/// the pointer is over it.
+fn rest<Msg>(mut v: ui.View<Msg>) {
+    v.scope("touch", |move m: Msg| -> Msg { move m }) { mut v =>
+        v.col(REST, ui.Box { h: .Fill, style: v.style(ui.Style {}) }) { mut v => () }
+        v.on_input(|move e: ui.InputEvent| -> ui.Reply<Msg> { .Pass })
+        v.skip_tab()
+        v.keep_focus()
+        v.decorative()
+    }
+}
+/// Its key under the control's own.
+const REST: str = "rest"
 
 /// How far a pointer can slip and still click.
 const SLOP: f32 = 6.0
