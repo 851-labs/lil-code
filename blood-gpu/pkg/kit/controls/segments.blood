@@ -12,13 +12,16 @@ const SEGMENT_RADIUS: f32 = 6.0
     use: Use = Use {}
 }
 
+/// The room for a symbol before a title.
+const TAB_SYMBOL: f32 = 19.5
+
 /// Where the thumb goes for each title, and the control's width.
-fn segment_rects<Msg>(mut v: ui.View<Msg>, labels: [str], s: Segments) -> (Vec<ui.Rect>, f32) {
-    let font = ui.Font.sized(s.size.type_size(), ui.FACE_REGULAR)
+fn segment_rects<Msg>(mut v: ui.View<Msg>, labels: [str], s: Segments, lead: f32 = 0.0) -> (Vec<ui.Rect>, f32) {
+    let font = ui.Font.sized(BODY, ui.FACE_REGULAR)
     let out: Vec<ui.Rect> = []
     let x = EDGE
     for label in labels {
-        let w = std.f32.ceil(v.measure_text(label, font) * 2.0) / 2.0 + s.size.pad() * 2.0
+        let w = std.f32.ceil(v.measure_text(label, font) * 2.0) / 2.0 + s.size.pad() * 2.0 + lead
         out.push(ui.Rect.new(x, EDGE, w, s.size.height() - EDGE * 2.0))
         x += w + BETWEEN
     }
@@ -34,13 +37,20 @@ fn segment_at(rects: [ui.Rect], x: f32) -> u64 {
 
 /// `send` gets the index to select. The pointer can press anywhere and drag; arrow keys step.
 pub fn segments<Msg>(mut v: ui.View<Msg>, key: str, label: str, labels: [str], selected: u64, s: Segments, p: Palette, send: |u64| -> Msg) {
+    let none: [str] = []
+    segments_with(mut v, key, label, labels, none, selected, s, p, send)
+}
+
+/// `segments` with an SF Symbol before each title.
+pub fn segments_with<Msg>(mut v: ui.View<Msg>, key: str, label: str, labels: [str], symbols: [str], selected: u64, s: Segments, p: Palette, send: |u64| -> Msg) {
     let n = labels.len()
     if n == 0 { return }
     let at_ix = std.num.min<u64>(selected, n - 1)
-    let (rects, w) = segment_rects(mut v, labels, s)
+    let lead = if symbols.len() == n { TAB_SYMBOL } else { 0.0 }
+    let (rects, w) = segment_rects(mut v, labels, s, lead)
     let h = s.size.height()
     // AppKit rounds only the large one all the way.
-    let round = if s.size is .Large || s.on_glass { h / 2.0 } else { SEGMENT_RADIUS }
+    let round = if s.size.is_round() || s.on_glass { h / 2.0 } else { SEGMENT_RADIUS }
     let u = s.use
     let id = v.scope_id().child(key).child("touch")
     let f = feel(mut v, id, u, p)
@@ -52,8 +62,13 @@ pub fn segments<Msg>(mut v: ui.View<Msg>, key: str, label: str, labels: [str], s
         if !s.on_glass { plate(mut v, ui.Rect.new(0.0, 0.0, w, h), round, p.ink(CONTROL)) }
         thumb_plates(mut v, ui.Rect.new(left - held, EDGE - held, std.num.max<f32>(right - left, 8.0) + held * 2.0, h - EDGE * 2.0 + held * 2.0), round - EDGE + held, s.on_glass, p)
         pinned_ring(mut v, f, ui.Rect.new(0.0, 0.0, w, h), round, p)
-        let font = ui.Font.aligned(s.size.type_size(), ui.FACE_REGULAR, .Center)
-        for i in 0..n { line(mut v, labels[i], rects[i].x, rects[i].w, font, p.words(u.enabled)) }
+        let font = ui.Font.aligned(BODY, ui.FACE_REGULAR, .Center)
+        for i in 0..n {
+            line(mut v, labels[i], rects[i].x + lead, rects[i].w - lead, font, p.words(u.enabled))
+        }
+        for i in 0..n {
+            if lead > 0.0 { at(mut v, "symbol-${i}", ui.Rect.new(rects[i].x + s.size.pad() - 1.0, h / 2.0 - 10.0, 20.0, 20.0), ui.Style {}) { mut v => v.system_symbol("image", symbols[i], 20.0, BODY, 0u8, .Color { color: p.words(u.enabled) }) } }
+        }
         for i in 0..n { segment_choice(mut v, labels[i], i, i == at_ix, rects[i], u, send) }
         touch(mut v, label, u, send(at_ix))
         v.describe_role(.RadioGroup)

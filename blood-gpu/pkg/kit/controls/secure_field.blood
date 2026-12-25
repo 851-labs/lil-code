@@ -1,0 +1,185 @@
+/// A field for a secret. It draws a dot for each character and nothing else ever sees the text:
+/// not VoiceOver, not the clipboard, not Undo. The owner reads it with `Secret.take`.
+namespace kit
+
+@derive(Copy, Eq) enum SecretGrip { None, Letter, All }
+
+pub struct Secret {
+    text: str = ""
+    /// The selection, in characters.
+    anchor: u64 = 0
+    head: u64 = 0
+    focused: bool = false
+    lit: bool = false
+    beat: u64 = 0
+    grip: SecretGrip = .None
+}
+
+/// Don't derive `Show` here: a message can carry what was typed.
+pub enum SecretMsg {
+    Insert(str), Select(u64, u64), Erase(u64, u64), Press(u64, u64, SecretGrip), LetGo
+    Focus, Blur, Beat(u64), Submit
+}
+
+@derive(Copy, Eq, Show) pub enum SecretOut { Nothing, Edited, Submit }
+
+const SECRET_BLINK: i64 = 530
+/// From one dot to the next, and across one.
+const DOT_STEP: f32 = 8.125
+const DOT: f32 = 6.25
+
+pub fn Secret.is_empty(s: Secret) -> bool { s.text.len == 0 }
+/// Hands the text over and forgets it.
+pub fn Secret.take(mut s: Secret) -> str {
+    s.anchor = 0
+    s.head = 0
+    std.mem.replace(mut s.text, "")
+}
+
+/// How many characters there are.
+pub fn Secret.count(s: Secret) -> u64 {
+    let (n, i): (u64, u64) = (0, 0)
+    while i < s.text.len { i = s.text.next_grapheme(i); n += 1 }
+    n
+}
+/// The byte where character `n` starts.
+fn Secret.byte(s: Secret, n: u64) -> u64 {
+    let i: u64 = 0
+    for _ in 0..n { if i < s.text.len { i = s.text.next_grapheme(i) } }
+    i
+}
+
+fn Secret.replace(mut s: Secret, lo: u64, hi: u64, with: str) {
+    let (from, to) = (s.byte(lo), s.byte(hi))
+    let before = s.count()
+    s.text = "${s.text[0..from]}${with}${s.text[to..s.text.len]}"
+    let left = before - (hi - lo)
+    let now = s.count()
+    s.head = lo + if now > left { now - left } else { 0 }
+    s.anchor = s.head
+}
+
+fn Secret.wake(mut s: Secret, mut cmds: ui.Cmds<SecretMsg>) {
+    s.lit = true
+    s.beat += 1
+    if s.focused { cmds.after(std.time.millis(SECRET_BLINK), .Beat(s.beat)) }
+}
+
+pub fn Secret.on(mut s: Secret, move msg: SecretMsg, mut cmds: ui.Cmds<SecretMsg>) -> SecretOut {
+    let n = s.count()
+    let out: SecretOut = .Nothing
+    match move msg {
+        .Beat(at) => {
+            if at != s.beat || !s.focused { return .Nothing }
+            s.lit = !s.lit
+            cmds.after(std.time.millis(SECRET_BLINK), .Beat(at))
+            return .Nothing
+        }
+        .Insert(t) => {
+            let line = ui.field_single_line(t)
+            if line.len == 0 { return .Nothing }
+            s.replace(std.num.min<u64>(s.anchor, s.head), std.num.max<u64>(s.anchor, s.head), line)
+            out = .Edited
+        }
+        .Erase(lo, hi) => { if lo < hi && hi <= n { s.replace(lo, hi, ""); out = .Edited } }
+        .Select(a, b) => { s.anchor = std.num.min<u64>(a, n); s.head = std.num.min<u64>(b, n) }
+        .Press(a, b, grip) => { s.focused = true; s.grip = grip; s.anchor = a; s.head = b }
+        .LetGo => { s.grip = .None }
+        // Tab into a field selects what is in it. A press says where the caret goes itself.
+        .Focus => { if !s.focused { s.anchor = 0; s.head = n }; s.focused = true }
+        .Blur => { s.focused = false; s.lit = false; s.grip = .None; return .Nothing }
+        .Submit => return .Submit
+    }
+    s.wake(mut cmds)
+    out
+}
+
+/// What a key does. Words don't show in a secret, so a word step goes to the end.
+fn secret_key(s: Secret, key: ui.KeyIn, mods: ui.Mods) -> ui.Reply<SecretMsg> {
+    let n = s.count()
+    let (lo, hi) = (std.num.min<u64>(s.anchor, s.head), std.num.max<u64>(s.anchor, s.head))
+    if key is .Enter { return .Send(.Submit) }
+    match ui.edit_key(key, mods) {
+        .Move { unit, right, extend } => {
+            let step = unit is .Grapheme
+            let to = if !step { if right { n } else { 0 } } else if lo != hi && !extend { if right { hi } else { lo } } else if right { std.num.min<u64>(s.head + 1, n) } else { s.head.saturating_sub(1) }
+            .Send(.Select(if extend { s.anchor } else { to }, to))
+        }
+        .Delete { unit, right } => {
+            if lo != hi { return .Send(.Erase(lo, hi)) }
+            if !(unit is .Grapheme) { return .Send(if right { SecretMsg.Erase(s.head, n) } else { SecretMsg.Erase(0, s.head) }) }
+            .Send(if right { SecretMsg.Erase(s.head, std.num.min<u64>(s.head + 1, n)) } else { SecretMsg.Erase(s.head.saturating_sub(1), s.head) })
+        }
+        .SelectAll => .Send(.Select(0, n))
+        .Copy | .Cut | .Undo | .Redo => .Take
+        _ => if key is .Space && !mods.cmd && !mods.ctrl { .Send(.Insert(" ")) } else { .Pass }
+    }
+}
+
+/// `label` is what VoiceOver calls it. Send its messages to `Secret.on`.
+pub fn secure_field(mut v: ui.View<SecretMsg>, key: str, label: str, s: Secret, o: Field, p: Palette) {
+    let id = v.scope_id().child(key).child("field")
+    let f = feel(mut v, id, o.use, p)
+    let n = s.count()
+    let room = o.w - FIELD_TEXT.left - FIELD_TEXT.right
+    // The caret stays in sight.
+    let slide = std.num.max<f32>(s.head.to_f32() * DOT_STEP + 1.0 - room, 0.0)
+    v.stack(key, ui.Box { w: .Fixed(o.w), h: .Fixed(o.h), style: v.style(ui.Style { radius: FIELD_RADIUS, focus_for: id }) }) { mut v =>
+        field_face(mut v, f, o.w, o.h, p)
+        if n == 0 { line_at(mut v, o.prompt, FIELD_TEXT.left, FIELD_TEXT.top, room, if o.use.enabled { p.secondary } else { p.ink(DIM) }) }
+        let hold = v.style(ui.Style { pad: ui.Insets { bottom: 0.0, top: 0.0, ..FIELD_TEXT } })
+        v.col("field", ui.Box { h: .Fill, style: hold }) { mut v =>
+            v.stack("dots", ui.Box { h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+                secret_dots(mut v, s, n, slide, o.use.enabled, p)
+                v.decorative()
+            }
+        }
+        v.describe_role(.TextField)
+        v.describe_name(label)
+        // VoiceOver hears how much is there, never what.
+        v.describe(if o.use.enabled { 0u8 } else { ui.DISABLED }, if n == 0 { o.prompt.clone() } else { "secure, ${n} characters" })
+        if !o.use.enabled { return }
+        v.on_input(|move ev| -> ui.Reply<SecretMsg> {
+            let at = std.num.min<u64>(std.f32.round(std.num.max<f32>(ev.x - FIELD_TEXT.left + slide, 0.0) / DOT_STEP).to_u64(), n)
+            match move ev.kind {
+                .Down { button, clicks } => {
+                    if !(button is .Left) { return .Pass }
+                    if clicks >= 2u32 { return .Send(.Press(0, n, .All)) }
+                    .Send(.Press(if ev.mods.shift { s.anchor } else { at }, at, .Letter))
+                }
+                .Move => if s.grip is .Letter && at != s.head { .Send(.Select(s.anchor, at)) } else if s.grip is .None { .Pass } else { .Take }
+                .Up { .. } | .Cancel => .Send(.LetGo)
+                .Key { key: k, .. } => secret_key(s, k, ev.mods)
+                .Text { text } => .Send(.Insert(move text))
+                .Paste { text } => .Send(.Insert(move text))
+                .Composing { .. } => .Take
+                .Focus => .Send(.Focus)
+                .Blur => .Send(.Blur)
+                _ => .Pass
+            }
+        })
+        // Nothing is ever offered to Copy, whatever is selected.
+        let nothing: [u8] = ""
+        v.text_input(ui.Rect.new(FIELD_TEXT.left + s.head.to_f32() * DOT_STEP - slide, FIELD_TEXT.top, 1.0, 16.0), 0u32, 0u32, nothing, 0u32)
+    }
+}
+
+fn secret_dots(mut v: ui.View<SecretMsg>, s: Secret, n: u64, slide: f32, enabled: bool, p: Palette) {
+    let (lo, hi) = (std.num.min<u64>(s.anchor, s.head), std.num.max<u64>(s.anchor, s.head))
+    let top = FIELD_TEXT.top
+    if s.focused && enabled && hi > lo {
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(lo.to_f32() * DOT_STEP - slide, top, (hi - lo).to_f32() * DOT_STEP, 16.0), fill: p.selected_text(true) })
+    }
+    for i in 0..n {
+        let x = i.to_f32() * DOT_STEP - slide
+        plate(mut v, ui.Rect.new(x + (DOT_STEP - DOT) / 2.0, top + 8.0 - DOT / 2.0, DOT, DOT), DOT, p.words(enabled))
+    }
+    if s.focused && enabled && s.lit && lo == hi && p.key {
+        plate(mut v, ui.Rect.new(std.num.max<f32>(s.head.to_f32() * DOT_STEP - slide - 0.5, 0.0), top, 1.0, 16.0), 0.5, p.accent)
+    }
+}
+
+/// Paints one line of body text at a place on the open group.
+fn line_at<Msg>(mut v: ui.View<Msg>, text: str, x: f32, y: f32, w: f32, ink: ui.Color) {
+    let _ = v.paint_text(text, ui.PaintText { at: ui.Rect.new(x, y, w, 16.0), color: ink, font: ui.Font.sized(BODY, ui.FACE_REGULAR) })
+}

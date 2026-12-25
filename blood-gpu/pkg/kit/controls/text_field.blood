@@ -1,0 +1,53 @@
+/// A field for one line of text, and what it shares with the secure one.
+namespace kit
+
+pub struct Field {
+    w: f32 = 200.0
+    h: f32 = 24.0
+    /// Shown while the field is empty.
+    prompt: str = ""
+    use: Use = Use {}
+}
+
+const FIELD_RADIUS: f32 = 5.0
+/// AppKit keeps the text at the top of a taller field.
+const FIELD_TEXT: ui.Insets = ui.Insets { left: 6.0, top: 4.0, right: 6.0, bottom: 0.0 }
+
+fn field_face<Msg>(mut v: ui.View<Msg>, f: Feel, w: f32, h: f32, p: Palette) {
+    let r = ui.Rect.new(0.0, 0.0, w, h)
+    plate(mut v, r.inset(-1.0), FIELD_RADIUS + 1.0, p.ink(if p.dark { 0.05 } else { 0.078 }))
+    plate(mut v, r, FIELD_RADIUS, ui.Color.from_rgb(if p.dark { 0x171717 } else { 0xFFFFFF }, 1.0))
+    if p.contrast { stroke(mut v, r, FIELD_RADIUS, 1.0, p.outline) }
+    pinned_ring(mut v, f, r, FIELD_RADIUS, p)
+}
+
+/// `label` is what VoiceOver calls it. The engine edits the text and `send` gets all of it.
+pub fn text_field<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: str, o: Field, p: Palette, send: |move str| -> Msg) {
+    let id = v.scope_id().child(key).child("field")
+    let f = feel(mut v, id, o.use, p)
+    let font = ui.Font.sized(BODY, ui.FACE_REGULAR)
+    v.stack(key, ui.Box { w: .Fixed(o.w), h: .Fixed(o.h), style: v.style(ui.Style { radius: FIELD_RADIUS, focus_for: id }) }) { mut v =>
+        field_face(mut v, f, o.w, o.h, p)
+        let ink = if !o.use.enabled { p.ink(DIM) } else if value == "" { p.secondary } else { p.label }
+        let words = if value == "" { o.prompt } else { value }
+        if o.use.enabled {
+            let clear = ui.Color.clear()
+            let st = v.style(ui.Style { bg: .Some(clear), hover_bg: .Some(clear), pressed_bg: .Some(clear), color: .Some(ink), caret_ink: .Some(p.accent), font, pad: ui.Insets { bottom: o.h - FIELD_TEXT.top - 16.0, ..FIELD_TEXT } })
+            v.field("field", o.prompt, value, ui.FieldSpec { w: .Fill, h: .Fill, style: st }, send)
+            v.describe_name(label)
+        } else {
+            v.stack("field", ui.Box { h: .Fill, style: v.style(ui.Style { pad: FIELD_TEXT, clip_children: true }) }) { mut v =>
+                v.describe_role(.TextField)
+                v.describe_name(label)
+                v.describe(ui.DISABLED, value)
+                v.text_box("words", words, .Fill, .Fixed(16.0), v.style(ui.Style { font, color: .Some(ink) }))
+                v.decorative()
+            }
+        }
+    }
+}
+
+/// What is wrong with a field, right under it. It keeps its room while there is nothing to say.
+pub fn field_note<Msg>(mut v: ui.View<Msg>, key: str, note: str, w: f32, p: Palette) {
+    v.text_box(key, note, .Fixed(w), .Fixed(18.0), v.style(ui.Style { font: Text.Callout.font(), color: .Some(p.secondary), pad: ui.Insets { left: CELL, top: 0.0, right: CELL, bottom: 3.0 } }))
+}

@@ -1,0 +1,204 @@
+/// The plain segmented control: the chosen segments have the accent. The one whose glassy thumb
+/// slides, for tabs, is `segments`.
+namespace kit
+
+/// What the segments do: exactly one is chosen, any number is, or each is a button.
+@derive(Copy, Eq) pub enum Choosing { One, Any, Momentary }
+
+/// `Automatic` is round only in the larger sizes. AppKit's other segment styles all look like it.
+@derive(Copy, Eq) pub enum Corners { Automatic, Rounded, Capsule }
+
+pub struct Segment {
+    title: str = ""
+    symbol: str = ""
+    /// The width of the symbol, for a segment with a title too.
+    symbol_w: f32 = 16.0
+    /// What VoiceOver says for a segment without a title.
+    name: str = ""
+    enabled: bool = true
+}
+
+@derive(Copy) pub struct Segmented {
+    size: Size = .Regular
+    choosing: Choosing = .One
+    corners: Corners = .Automatic
+    /// All segments get the width of the widest.
+    equal: bool = false
+    /// Fills this width with equal segments. 0 is as wide as the segments need.
+    w: f32 = 0.0
+    use: Use = Use {}
+}
+
+/// Segments with titles only: `kit.titled(["All", "Open"])`.
+pub fn titled(titles: [str]) -> Vec<Segment> {
+    let out: Vec<Segment> = []
+    for t in titles { out.push(Segment { title: t.clone() }) }
+    out
+}
+
+/// As a segment's `symbol`, leaves its place empty for a picture of your own. Draw that over the
+/// control, at `segment_pictures`.
+pub const PICTURE: str = "picture"
+const SYMBOL_SPACE: f32 = 2.0
+const DIVIDER: f32 = 0.24
+/// The line between two chosen segments.
+const JOINT: f32 = 0.2
+
+fn Segment.label(g: Segment) -> str { if g.name != "" { g.name.clone() } else { g.title.clone() } }
+fn is_in(list: [u64], i: u64) -> bool { for x in list { if x == i { return true } }; false }
+
+/// How much of a segment its symbol and title take.
+fn segment_ink<Msg>(mut v: ui.View<Msg>, g: Segment) -> f32 {
+    let text = if g.title != "" { half_up(v.measure_text(g.title, ui.Font.sized(BODY, ui.FACE_REGULAR))) } else { 0.0 }
+    if g.symbol == "" { text } else if text > 0.0 { g.symbol_w + SYMBOL_SPACE + text } else { g.symbol_w }
+}
+
+/// The width of each segment.
+fn segmented_widths<Msg>(mut v: ui.View<Msg>, items: [Segment], s: Segmented) -> Vec<f32> {
+    let out: Vec<f32> = []
+    let most: f32 = 0.0
+    for g in items {
+        let w = if g.title == "" { s.size.height() } else { segment_ink(mut v, g) + s.size.pad() * 2.0 }
+        out.push(w)
+        most = std.num.max<f32>(most, w)
+    }
+    let n = items.len()
+    if s.w > 0.0 { for i in 0..n { out[i] = s.w / n.to_f32() } } else if s.equal { for i in 0..n { out[i] = most } }
+    out
+}
+
+/// How wide `segmented` comes out.
+pub fn segmented_width<Msg>(mut v: ui.View<Msg>, items: [Segment], s: Segmented) -> f32 {
+    let w: f32 = 0.0
+    for one in segmented_widths(mut v, items, s) { w += one }
+    w
+}
+
+/// Where the symbol of each segment is, in the control, and its color.
+pub fn segment_pictures<Msg>(mut v: ui.View<Msg>, items: [Segment], chosen: [u64], s: Segmented, p: Palette) -> Vec<(ui.Rect, ui.Color)> {
+    let front = feel(mut v, ui.Id.none(), s.use, p).front
+    let out: Vec<(ui.Rect, ui.Color)> = []
+    let widths = segmented_widths(mut v, items, s)
+    let x: f32 = 0.0
+    for i in 0..items.len() {
+        let left = x + (widths[i] - segment_ink(mut v, items[i])) / 2.0
+        out.push((ui.Rect.new(left, (s.size.height() - items[i].symbol_w) / 2.0, items[i].symbol_w, items[i].symbol_w), segment_color(is_in(chosen, i) && front, s.use.enabled && items[i].enabled, p)))
+        x += widths[i]
+    }
+    out
+}
+
+/// The nearest segment that can be chosen, from `from` in the direction of `right`.
+fn next_segment(items: [Segment], from: u64, right: bool) -> u64 {
+    let i = from
+    loop {
+        if right && i + 1 >= items.len() || !right && i == 0 { return from }
+        i = if right { i + 1 } else { i - 1 }
+        if items[i].enabled { return i }
+    }
+}
+
+/// `chosen` are the indices that are on, and `send` gets the index that was pressed. With `One`, Tab
+/// stops once and the arrow keys choose. Otherwise each segment is a stop that Space presses.
+pub fn segmented<Msg>(mut v: ui.View<Msg>, key: str, label: str, items: [Segment], chosen: [u64], s: Segmented, p: Palette, send: |u64| -> Msg) {
+    let n = items.len()
+    if n == 0 { return }
+    let widths = segmented_widths(mut v, items, s)
+    let w: f32 = 0.0
+    let xs: Vec<f32> = []
+    for one in widths { xs.push(w); w += one }
+    let h = s.size.height()
+    let round = if s.corners is .Capsule || s.corners is .Automatic && s.size.is_round() { h / 2.0 } else { SEGMENT_RADIUS }
+    let id = v.scope_id().child(key)
+    let one = s.choosing is .One
+    let ring = if one { id.child("touch") } else { ui.Id.none() }
+    let whole = feel(mut v, ring, s.use, p)
+    let front = whole.front
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { radius: round, focus_for: ring }) }) { mut v =>
+        plate(mut v, ui.Rect.new(0.0, 0.0, w, h), round, p.ink(CONTROL))
+        chosen_plates(mut v, xs, w, h, round, chosen, front, s.use.enabled, p)
+        for i in 0..n {
+            let on = is_in(chosen, i)
+            let live = s.use.enabled && items[i].enabled
+            let f = feel(mut v, id.child("segment-${i}").child("face").child("touch"), Use { enabled: live, ..s.use }, p)
+            let r = ui.Rect.new(xs[i], 0.0, widths[i], h)
+            let press = ui.clamp01(v.spring("press-${i}", flag(f.press), PRESS))
+            if press > 0.0 { plate(mut v, r, round, p.ink((CONTROL_PRESSED - CONTROL) * press)) }
+            // The line at a chosen segment goes, except between two of them.
+            if i + 1 < n && !on && !is_in(chosen, i + 1) {
+                let inset: f32 = match s.size { .Mini => 3.0, .Small => 4.0, .ExtraLarge => 8.0, _ => 5.0 }
+                plate(mut v, ui.Rect.new(r.right(), inset, 1.0, h - inset * 2.0), 0.5, p.ink(DIVIDER))
+            }
+            segment_title(mut v, items[i], r, segment_color(on && front, live, p))
+        }
+        if one { pinned_ring(mut v, whole, ui.Rect.new(0.0, 0.0, w, h), round, p) }
+        for i in 0..n { segment_symbol(mut v, i, items[i], ui.Rect.new(xs[i], 0.0, widths[i], h), segment_color(is_in(chosen, i) && front, s.use.enabled && items[i].enabled, p)) }
+        if one {
+            let now = if chosen.len() > 0 { std.num.min<u64>(chosen[0], n - 1) } else { 0 }
+            touch(mut v, label, s.use, send(now))
+            v.describe_role(.RadioGroup)
+            if chosen.len() > 0 { v.describe(0u8, items[now].label()) }
+            if s.use.enabled { segment_keys(mut v, items, now, chosen.len() > 0, send) }
+        } else { v.describe_name(label) }
+        for i in 0..n { segment_touch(mut v, i, items[i], is_in(chosen, i), ui.Rect.new(xs[i], 0.0, widths[i], h), round, s, send) }
+    }
+}
+
+/// Neighbors that are both chosen share one plate with a line between them.
+fn chosen_plates<Msg>(mut v: ui.View<Msg>, xs: [f32], w: f32, h: f32, round: f32, chosen: [u64], front: bool, enabled: bool, p: Palette) {
+    let n = xs.len()
+    let fill = if !front { p.ink(WELL_BEHIND) } else if enabled { p.accent } else { faded(p.accent) }
+    let i: u64 = 0
+    while i < n {
+        if !is_in(chosen, i) { i += 1; continue }
+        let from = i
+        while i < n && is_in(chosen, i) { i += 1 }
+        plate(mut v, ui.Rect.new(xs[from], 0.0, (if i < n { xs[i] } else { w }) - xs[from], h), round, fill)
+        for k in from + 1..i { plate(mut v, ui.Rect.new(xs[k], 0.0, 1.0, h), 0.0, p.ink(JOINT)) }
+    }
+}
+
+fn segment_color(lit: bool, live: bool, p: Palette) -> ui.Color { if lit { white(if live { 1.0 } else { 0.45 }) } else { p.words(live) } }
+
+fn segment_title<Msg>(mut v: ui.View<Msg>, g: Segment, r: ui.Rect, ink: ui.Color) {
+    if g.title == "" { return }
+    let lead = if g.symbol != "" { g.symbol_w + SYMBOL_SPACE } else { 0.0 }
+    line(mut v, g.title, r.x + (r.w - segment_ink(mut v, g)) / 2.0 + lead, r.w, ui.Font.sized(BODY, ui.FACE_REGULAR), ink)
+}
+
+/// Symbols are nodes, so they come after everything that is painted on the control itself.
+fn segment_symbol<Msg>(mut v: ui.View<Msg>, i: u64, g: Segment, r: ui.Rect, ink: ui.Color) {
+    if g.symbol == "" || g.symbol == PICTURE { return }
+    let mid = r.x + (r.w - segment_ink(mut v, g) + g.symbol_w) / 2.0
+    at(mut v, "symbol-${i}", ui.Rect.new(mid - 10.0, r.h / 2.0 - 10.0, 20.0, 20.0), ui.Style {}) { mut v => v.system_symbol("image", g.symbol, 20.0, BODY, 0u8, .Color { color: ink }) }
+}
+
+/// The part of a segment that is clicked, and that VoiceOver steps through.
+fn segment_touch<Msg>(mut v: ui.View<Msg>, i: u64, g: Segment, on: bool, r: ui.Rect, round: f32, s: Segmented, send: |u64| -> Msg) {
+    let hold = v.style(ui.Style { pad: ui.Insets { left: r.x, top: 0.0, right: 0.0, bottom: 0.0 } })
+    v.col("segment-${i}", ui.Box { h: .Fill, style: hold }) { mut v =>
+        let ring = v.style(ui.Style { radius: round, focus_for: v.scope_id().child("face").child("touch") })
+        v.stack("face", ui.Box { w: .Fixed(r.w), h: .Fixed(r.h), style: ring }) { mut v =>
+            touch(mut v, g.label(), Use { enabled: s.use.enabled && g.enabled, ..s.use }, send(i))
+            let state = if on { ui.CHECKED } else { 0u8 }
+            match s.choosing {
+                .One => { v.skip_tab(); v.describe_role(.Radio); v.describe(state, "") }
+                .Any => { v.describe_role(.CheckBox); v.describe(state, "") }
+                .Momentary => {}
+            }
+        }
+    }
+}
+
+/// Without a choice yet, the first arrow takes the first segment.
+fn segment_keys<Msg>(mut v: ui.View<Msg>, items: [Segment], now: u64, any: bool, send: |u64| -> Msg) {
+    let none = ui.Mods {}
+    let first = if items[0].enabled { 0 } else { next_segment(items, 0, true) }
+    let last = if items[items.len() - 1].enabled { items.len() - 1 } else { next_segment(items, items.len() - 1, false) }
+    let back = if any { next_segment(items, now, false) } else { first }
+    let next = if any { next_segment(items, now, true) } else { first }
+    for key in [ui.KeyIn.Left, ui.KeyIn.Up] { v.on_key(key, none, send(back)) }
+    for key in [ui.KeyIn.Right, ui.KeyIn.Down] { v.on_key(key, none, send(next)) }
+    v.on_key(.Home, none, send(first))
+    v.on_key(.End, none, send(last))
+}

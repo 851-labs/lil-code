@@ -7,11 +7,16 @@ namespace kit
 /// What every control takes besides its own value.
 @derive(Copy) pub struct Use { enabled: bool = true, pose: Pose = .Live }
 
-@derive(Copy, Eq) pub enum Size { Small, Regular, Large }
+@derive(Copy, Eq) pub enum Size { Mini, Small, Regular, Large, ExtraLarge }
 
-pub fn Size.height(s: Size) -> f32 { match s { .Small => 20.0, .Regular => 24.0, .Large => 28.0 } }
-fn Size.pad(s: Size) -> f32 { match s { .Small => 10.0, .Regular => 12.0, .Large => 14.0 } }
-fn Size.type_size(s: Size) -> f32 { if s is .Small { CAPTION } else { BODY } }
+pub fn Size.height(s: Size) -> f32 { match s { .Mini => 16.0, .Small => 20.0, .Regular => 24.0, .Large => 28.0, .ExtraLarge => 36.0 } }
+fn Size.pad(s: Size) -> f32 { match s { .Mini => 8.0, .Small => 10.0, .Regular => 12.0, .Large => 14.0, .ExtraLarge => 18.0 } }
+/// The type of a push button. Pop-up buttons and segments are 13 points in every size.
+fn Size.type_size(s: Size) -> f32 { match s { .Mini => 9.0, .Small => CAPTION, _ => BODY } }
+/// AppKit rounds the larger ones all the way.
+fn Size.is_round(s: Size) -> bool { s is .Large | .ExtraLarge }
+/// AppKit rounds the width of a title up to half a point.
+fn half_up(w: f32) -> f32 { std.f32.ceil(w * 2.0) / 2.0 }
 
 // Measured from AppKit on macOS 27.
 const CONTROL: f32 = 0.078
@@ -24,7 +29,10 @@ const WELL_OFF: f32 = 0.051
 const WELL_BEHIND: f32 = 0.141
 const DIM: f32 = 0.25
 /// An accent fill that is disabled.
-const FADED: f32 = 0.7
+const FADED: f32 = 0.68
+/// The accent, or red, of a control that is off. AppKit fades it in the screen's own colors, which
+/// leaves more red in the blue than sRGB can say.
+fn faded(c: ui.Color) -> ui.Color { ui.Color { r: std.num.max<f32>(c.r, 0.014), ..c }.with_alpha(c.a * FADED) }
 
 fn Palette.words(p: Palette, enabled: bool) -> ui.Color { if enabled { p.label } else { p.ink(DIM) } }
 /// A colored fill under the pointer: a tenth darker on light, a tenth lighter on dark.

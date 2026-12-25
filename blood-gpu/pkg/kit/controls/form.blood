@@ -1,0 +1,67 @@
+/// A settings form: titled groups of rows, each a name with something at the trailing edge.
+namespace kit
+
+const FORM_INSET: f32 = 10.0
+/// Between two groups.
+pub const FORM_GAP: f32 = 28.0
+const FORM_TITLE: f32 = 27.0
+const FORM_ROW: f32 = 38.0
+const FORM_NOTE: f32 = 11.5
+
+/// Groups under each other, `w` wide. Put `form_group`s in `body`.
+@inline
+pub fn form<Msg>(mut v: ui.View<Msg>, key: str, w: f32, body: |mut ui.View<Msg>| -> ()) {
+    let g = v.open_col(key, ui.Box { w: .Fixed(w), h: .Hug, gap: FORM_GAP })
+    body(mut v)
+    v.end(move g)
+}
+
+/// A titled group of settings on a rounded panel, `w` wide. Put `form_row`s in `body`. An empty
+/// `title` or `note` takes no room.
+@inline
+pub fn form_group<Msg>(mut v: ui.View<Msg>, key: str, title: str, note: str, w: f32, p: Palette, body: |mut ui.View<Msg>| -> ()) {
+    let g = v.open_col(key, ui.Box { w: .Fixed(w), h: .Hug })
+    if title != "" {
+        v.describe_name(title)
+        v.text_box("title", title, .Fill, .Fixed(FORM_TITLE), v.style(ui.Style { font: ui.Font.sized(BODY, ui.FACE_SEMIBOLD), color: .Some(p.label), pad: ui.Insets { left: FORM_INSET, top: 0.0, right: FORM_INSET, bottom: FORM_TITLE - 16.0 } }))
+        v.describe_role(.Heading)
+    }
+    let rows = v.open_col("rows", ui.Box { h: .Hug, style: v.style(ui.Style { radius: 12.0, squircle: true, bg: .Some(p.ink(0.031)) }) })
+    body(mut v)
+    v.end(move rows)
+    if note != "" { v.text_box("note", note, .Fill, .Hug, v.style(ui.Style { font: ui.Font.sized(FORM_NOTE, ui.FACE_REGULAR), color: .Some(p.secondary), pad: ui.Insets { left: FORM_INSET, top: 8.0, right: FORM_INSET, bottom: 1.0 } })) }
+    v.end(move g)
+}
+
+/// A setting's name with its control at the trailing edge. All but the first draw a line above.
+@inline
+pub fn form_row<Msg>(mut v: ui.View<Msg>, key: str, title: str, detail: str, first: bool, p: Palette, trailing: |mut ui.View<Msg>| -> ()) {
+    let pad = v.style(ui.Style { pad: ui.Insets { left: FORM_INSET + CELL, top: 0.0, right: FORM_INSET, bottom: 0.0 } })
+    let g = v.open_stack(key, ui.Box { h: .Hug, min_h: FORM_ROW })
+    if !first { form_line(mut v, p) }
+    let line = v.open_row("line", ui.Box { h: .Hug, min_h: FORM_ROW, gap: 12.0, align: .Center, style: pad })
+    let words = v.open_col("words", ui.Box { w: .Fill, h: .Hug, gap: 2.0, style: v.style(ui.Style { pad: ui.Insets.xy(0.0, 6.0) }) })
+    v.text_box("title", title, .Fill, .Hug, v.style(ui.Style { font: ui.Font.sized(BODY, ui.FACE_REGULAR), color: .Some(p.label) }))
+    if detail != "" { v.text_box("detail", detail, .Fill, .Hug, v.style(ui.Style { font: ui.Font.sized(CAPTION, ui.FACE_REGULAR), color: .Some(p.secondary) })) }
+    v.end(move words)
+    let end = v.open_col("trailing", ui.Box { w: .Hug, h: .Hug, style: v.style(ui.Style { pad: ui.Insets.xy(0.0, 4.0) }) })
+    trailing(mut v)
+    v.end(move end)
+    v.end(move line)
+    v.end(move g)
+}
+
+/// A row that only says something: a project's name, a keyboard shortcut.
+pub fn form_value<Msg>(mut v: ui.View<Msg>, key: str, title: str, value: str, first: bool, p: Palette) {
+    form_row(mut v, key, title, "", first, p) { mut v =>
+        v.text_box("value", value, .Hug, .Fixed(16.0), v.style(ui.Style { font: ui.Font.sized(BODY, ui.FACE_REGULAR), color: .Some(p.secondary), pad: ui.Insets { left: 0.0, top: 0.0, right: CELL, bottom: 0.0 } }))
+    }
+}
+
+fn form_line<Msg>(mut v: ui.View<Msg>, p: Palette) {
+    let hold = v.style(ui.Style { pad: ui.Insets { left: FORM_INSET, top: 0.0, right: FORM_INSET, bottom: 0.0 } })
+    v.col("rule", ui.Box { h: .Hug, style: hold }) { mut v =>
+        v.decorative()
+        v.col("ink", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(p.separator) }) }) { mut v => }
+    }
+}

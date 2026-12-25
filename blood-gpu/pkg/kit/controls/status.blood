@@ -83,3 +83,17 @@ fn chevron<Msg>(mut v: ui.View<Msg>, turn: f32, side: f32, ink: ui.Color) {
     }
     v.decorative()
 }
+
+/// How something is doing, as a dot with a name for VoiceOver.
+pub fn status_dot<Msg>(mut v: ui.View<Msg>, key: str, label: str, ink: ui.Color) {
+    v.col(key, ui.Box { w: .Fixed(8.0), h: .Fixed(8.0), style: v.style(ui.Style { corners: .Circle, bg: .Some(ink) }) }) { mut v => v.describe_name(label) }
+}
+
+/// "Connected" with its check, "Disconnected" with its dash: a symbol in a color and quiet words.
+pub fn status_line<Msg>(mut v: ui.View<Msg>, key: str, symbol: str, words: str, ink: ui.Color, p: Palette) {
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(18.0), gap: 6.0, align: .Center }) { mut v =>
+        v.system_symbol("image", symbol, 18.0, BODY, 0u8, .Color { color: ink })
+        v.decorative()
+        v.text_box("words", words, .Hug, .Fixed(16.0), v.style(ui.Style { font: ui.Font.sized(BODY, ui.FACE_REGULAR), color: .Some(p.secondary) }))
+    }
+}

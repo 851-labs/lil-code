@@ -10,7 +10,7 @@ const TITLES: [str; 12] = [
 ]
 const TIMES: [str; 6] = ["now", "2m", "14m", "1h", "3h", "2d"]
 const STEPS: [str; 3] = ["Read the failing test", "Trace the layout pass", "Write the fix"]
-const CARDS: [str; 4] = ["Overview", "Changes", "Timeline", "Notes"]
+const CARDS: [str; 4] = ["Overview", "Changes", "Log", "Notes"]
 const ICONS: [str; 4] = ["square.grid.2x2", "plus.forwardslash.minus", "clock", "note.text"]
 const FACTS: [str; 4] = ["4 threads are running", "18 files changed", "Last commit 12 minutes ago", "3 open questions"]
 const LINES: [str; 6] = [
