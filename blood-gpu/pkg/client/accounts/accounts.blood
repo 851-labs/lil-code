@@ -1,0 +1,99 @@
+/// The accounts of a workspace: which of them can send from which Mac, and what its server allows.
+/// Every connection is a sample.
+///
+///     let a = Accounts.new(app)
+///     if a.on(msg, mut app, mut cmds) { /* a connection changed */ }
+///     a.draw(app, p, 600.0, mut v)
+namespace client.accounts
+
+/// How tall the view is with `rows` accounts, down to the end of the server's panel.
+pub fn tall(rows: u64) -> f32 { FIRST + rows.to_f32() * ROW + GAP + client.access.CALM }
+const FIRST: f32 = 62.0
+const ROW: f32 = 64.0
+const GAP: f32 = 16.0
+const BUTTON: f32 = 100.0
+
+pub enum Msg {
+    Host(model.Host)
+    Connect { account: str, on: bool }
+    Access(client.access.Msg)
+    Tip(kit.TipMsg)
+}
+
+pub struct Accounts {
+    pub host: model.Host
+    pub access: client.access.Access
+    tips: kit.Tips = kit.Tips {}
+}
+/// Opens on the Mac that the draft in front is for.
+pub fn Accounts.new(app: model.App) -> Accounts {
+    let host = app.draft().identity.host
+    Accounts { host, access: client.access.Access.new(sample(host)) }
+}
+priv fn sample(host: model.Host) -> model.AccessSample { if host == model.Host.Mac { .Current } else { .Older } }
+
+/// Shows the connections of another Mac.
+pub fn Accounts.show(mut a: Accounts, host: model.Host) {
+    a.host = host
+    if a.access.state.report.host != host { a.access.replace(sample(host)) }
+}
+
+/// Whether the message changed a connection.
+pub fn Accounts.on(mut a: Accounts, move msg: Msg, mut app: model.App, mut cmds: ui.Cmds<Msg>) -> bool {
+    match move msg {
+        .Host(host) => a.show(host)
+        .Connect { account, on } => {
+            let _ = app.perform(.Connection { account, host: a.host, enabled: on })
+            return true
+        }
+        .Access(m) => cmds.scope(|move m: client.access.Msg| -> Msg { .Access(move m) }) { mut c => a.access.on(move m, mut c) }
+        .Tip(m) => a.tips.on(move m, mut cmds) { move m => .Tip(move m) }
+    }
+    false
+}
+
+/// Draws the view `w` wide in the open stack.
+pub fn Accounts.draw(a: Accounts, app: model.App, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
+    let macs = model.Host.all()
+    let titles: Vec<kit.Segment> = [kit.Segment { title: h.name() } for h in macs]
+    let look = kit.Segmented { size: .Large }
+    let wide = kit.segmented_width(mut v, titles, look)
+    client.place.words(mut v, "heading", "Connections by host", ui.Rect.new(28.0, 24.0, w - 40.0 - wide - 24.0, 21.0), ui.Font.sized(kit.BODY, ui.FACE_SEMIBOLD), p.label)
+    client.place.put(mut v, "host", ui.Rect.new(w - wide - 28.0, 18.0, wide, 28.0)) { mut v =>
+        kit.segmented(mut v, "segments", "Host", titles, [macs.find_index({ h => h == a.host }) ?? 0], look, p) { i => .Host(macs[i]) }
+    }
+    let rows = app.accounts.len()
+    let bottom = FIRST + rows.to_f32() * ROW
+    client.place.panel(mut v, "panel", ui.Rect.new(20.0, FIRST, w - 40.0, bottom - FIRST), p) { mut v =>
+        for i in 0..rows {
+            client.place.put(mut v, "account $i", ui.Rect.new(0.0, i.to_f32() * ROW, w - 40.0, ROW)) { mut v => a.row(app.accounts[i], i + 1 == rows, w - 40.0, p, mut v) }
+        }
+    }
+    client.place.put(mut v, "access", ui.Rect.new(20.0, bottom + GAP, w - 40.0, client.access.CALM)) { mut v =>
+        v.scope("server", |move m: client.access.Msg| -> Msg { .Access(move m) }) { mut v => a.access.draw(p, w - 40.0, mut v) }
+    }
+}
+
+/// One account, its state on the chosen Mac and the button that changes it.
+priv fn Accounts.row(a: Accounts, account: model.Account, last: bool, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let connected = account.connected.find_index({ h => h == a.host }) is .Some(_)
+    let status = w - BUTTON - 144.0
+    client.place.symbol(mut v, "symbol", "person.crop.circle.fill", ui.Rect.new(10.0, 14.0, 36.0, 36.0), 28.0, 33.0, p.secondary)
+    client.place.words(mut v, "name", account.name, ui.Rect.new(54.0, 13.0, status - 60.0, 20.0), ui.Font.sized(kit.BODY, ui.FACE_SEMIBOLD), p.label)
+    client.place.words(mut v, "provider", account.provider, ui.Rect.new(54.0, 33.0, status - 60.0, 19.0), ui.Font.sized(12.0, ui.FACE_REGULAR), p.secondary)
+    client.place.symbol(mut v, "mark", if connected { "checkmark.circle.fill" } else { "minus.circle" }, ui.Rect.new(status, 21.5, 18.0, 18.0), kit.BODY, 15.0, if connected { p.green } else { p.secondary })
+    client.place.words(mut v, "status", if connected { "Connected" } else { "Disconnected" }, ui.Rect.new(status + 22.0, 22.0, 106.0, 20.0), ui.Font.sized(kit.BODY, ui.FACE_REGULAR), p.secondary)
+    let title = if connected { "Disconnect" } else { "Connect" }
+    let help = "$title ${account.name} on ${a.host.name()}"
+    client.place.put(mut v, "change", ui.Rect.new(w - BUTTON - 10.0, 20.0, BUTTON, 24.0)) { mut v =>
+        kit.button(mut v, "button", title, kit.Button { role: if connected { .Destructive } else { .Primary }, w: BUTTON, name: help.clone() }, p, .Connect { account: account.id.clone(), on: !connected })
+        kit.tip(mut v, "button", a.tips, help) { move m => .Tip(move m) }
+    }
+    if !last { client.place.rule(mut v, "rule", 10.0, 63.0, w - 20.0, p) }
+}
+
+/// The tip that is due. Draw it at the end of the window's root.
+pub fn Accounts.draw_over(a: Accounts, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.scope("server tips", |move m: client.access.Msg| -> Msg { .Access(move m) }) { mut v => a.access.draw_over(p, mut v) }
+    kit.tip_layer(mut v, a.tips, p) { move m => .Tip(move m) }
+}

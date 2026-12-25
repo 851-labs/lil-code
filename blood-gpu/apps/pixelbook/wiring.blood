@@ -279,6 +279,7 @@ fn Live.draw_over(l: Live, p: kit.Palette, mut v: ui.View<LiveMsg>) {
         .Activity(s) => v.scope(LIVE, |move m: pixelbook.examples.activity.Msg| -> LiveMsg { .Activity(move m) }) { mut v => pixelbook.examples.activity.draw_over(s, p, mut v) }
         .Code(s) => v.scope(LIVE, |move m: pixelbook.examples.code.Msg| -> LiveMsg { .Code(move m) }) { mut v => pixelbook.examples.code.draw_over(s, p, mut v) }
         .Welcome(s) => v.scope(LIVE, |move m: pixelbook.examples.welcome.Msg| -> LiveMsg { .Welcome(move m) }) { mut v => pixelbook.examples.welcome.draw_over(s, p, mut v) }
+        .Accounts(s) => v.scope(LIVE, |move m: pixelbook.examples.accounts.Msg| -> LiveMsg { .Accounts(move m) }) { mut v => pixelbook.examples.accounts.draw_over(s, p, mut v) }
         .ServerAccess(s) => v.scope(LIVE, |move m: pixelbook.examples.server_access.Msg| -> LiveMsg { .ServerAccess(move m) }) { mut v => pixelbook.examples.server_access.draw_over(s, p, mut v) }
         .Composer(s) => v.scope(LIVE, |move m: pixelbook.examples.composer.Msg| -> LiveMsg { .Composer(move m) }) { mut v => pixelbook.examples.composer.draw_over(s, p, mut v) }
         .Context(s) => v.scope(LIVE, |move m: pixelbook.examples.context.Msg| -> LiveMsg { .Context(move m) }) { mut v => pixelbook.examples.context.draw_over(s, p, mut v) }

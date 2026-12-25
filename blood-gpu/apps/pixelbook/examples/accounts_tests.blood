@@ -1,0 +1,41 @@
+namespace pixelbook
+
+fn Desk.set_up(mut d: Desk, move action: model.SetupAction) {
+    d.say(.Section(d.s.page.id, 3, .Live(0, .Accounts(.Setup(.Form(.Do(move action)))))))
+    d.wait(100)
+}
+
+test "the setup form signs in with a sample account" {
+    let d = Desk.make("accounts")
+    d.set_up(.Connect)
+    d.set_up(.SignIn)
+    assert d.s.page.sections[3].said == "Connected to the sample Codex subscription"
+}
+
+test "an API account needs a choice and consent" {
+    let d = Desk.make("accounts")
+    d.set_up(.ApiBilling)
+    d.set_up(.AddAccount)
+    d.set_up(.Connect)
+    assert d.s.page.sections[3].said == ""
+    d.set_up(.Account("team"))
+    d.set_up(.Allow(true))
+    d.set_up(.Connect)
+    assert d.s.page.sections[3].said == "Connected to the sample Codex API account"
+}
+
+test "a tool that is missing is found by looking again" {
+    let d = Desk.make("accounts")
+    d.set_up(.Provider(.Claude))
+    d.set_up(.CheckAgain)
+    d.set_up(.Connect)
+    d.set_up(.Back)
+    assert d.s.page.sections[3].said == ""
+    d.set_up(.Back)
+    assert d.s.page.sections[3].said == "Setup dismissed"
+}
+
+test "every accounts example starts again" {
+    let d = Desk.make("accounts")
+    assert [s.resettable() for s in d.s.page.sections] == [true, true, true, true]
+}

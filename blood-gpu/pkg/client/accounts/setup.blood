@@ -1,0 +1,125 @@
+/// Settings, Accounts: how to connect a subscription or a separately billed API account.
+/// The form only asks. Whoever holds it runs the tools and answers with `Setup.perform`.
+///
+///     let s = Setup.new(model.AccountSetup.new(tools, .None))
+///     for out in s.on(msg, mut cmds) { match move out { .Do(effect) => .., .Pick(provider) => .., .Say(text) => .. } }
+///     s.draw(kit.palette(false), SETUP, mut v)
+namespace client.accounts
+
+/// The size it is made for.
+pub const SETUP: ui.Size = ui.Size { w: 500.0, h: 500.0 }
+
+pub enum SetupMsg {
+    Do(model.SetupAction)
+    Method(u64)
+    /// Choose… asks for a tool by its file.
+    Pick
+    /// Stop the local server.
+    Stop
+    OpenAccounts
+    CopyCommand
+    /// Selecting in the command. Nothing else changes it.
+    Command(ui.FieldChange)
+    Tip(kit.TipMsg)
+    Nothing
+}
+
+/// What its owner has to do.
+pub enum SetupOut {
+    Do(model.SetupEffect)
+    Pick(model.LocalProvider)
+    /// Ask whether to stop the local server.
+    Stop
+    /// News for VoiceOver.
+    Say(str)
+}
+
+pub struct Setup {
+    pub state: model.AccountSetup
+    command: ui.TextField = ui.TextField {}
+    copied: bool = false
+    /// The last status that VoiceOver heard about.
+    said: str = ""
+    tips: kit.Tips = kit.Tips {}
+}
+
+pub fn Setup.new(move state: model.AccountSetup) -> Setup {
+    let s = Setup { said: state.status_message(), state: move state }
+    s.follow()
+    s
+}
+
+/// Brings what the form keeps for itself in line with the state.
+priv fn Setup.follow(mut s: Setup) {
+    let login = s.state.login_command()
+    if s.command.value != login { s.command.set(login) }
+}
+
+/// Changes the state, for the form or for its owner.
+pub fn Setup.perform(mut s: Setup, move action: model.SetupAction) -> Vec<SetupOut> {
+    let out: Vec<SetupOut> = []
+    let offered = if s.state.needs_sign_in() { s.state.login_command() } else { "" }
+    if s.state.perform(move action) is .Some(effect) { out.push(.Do(move effect)) }
+    s.changed(offered, mut out)
+    move out
+}
+/// The browser's sign-in ended.
+pub fn Setup.finish_sign_in(mut s: Setup, move result: model.SignInResult, move choice: model.AccountChoice) -> Vec<SetupOut> {
+    let out: Vec<SetupOut> = []
+    if s.state.finish_sign_in(move result, move choice) is .Some(effect) { out.push(.Do(move effect)) }
+    s.changed(s.state.login_command(), mut out)
+    move out
+}
+priv fn Setup.changed(mut s: Setup, offered: str, mut out: Vec<SetupOut>) {
+    s.follow()
+    // Another sign-in offers its command afresh.
+    if s.state.needs_sign_in() && offered != s.state.login_command() { s.copied = false }
+    let status = s.state.status_message()
+    if status != s.said {
+        s.said = status.clone()
+        if !status.is_empty() { out.push(.Say(move status)) }
+    }
+}
+
+pub fn Setup.on(mut s: Setup, move msg: SetupMsg, mut cmds: ui.Cmds<SetupMsg>) -> Vec<SetupOut> {
+    match move msg {
+        .Do(action) => return s.perform(move action)
+        .Method(i) => {
+            let all = model.SetupMethod.all()
+            if i < all.len() { return s.perform(all[i].action()) }
+        }
+        .Pick => return [.Pick(s.state.provider)]
+        .Stop => return [.Stop]
+        .OpenAccounts => cmds.pop_up(s.account_menu())
+        .CopyCommand => {
+            cmds.copy_text(s.state.login_command())
+            s.copied = true
+            return [.Say("Command Copied")]
+        }
+        .Command(change) => if change.operation is .Select { let _ = s.command.apply_change(change) }
+        .Tip(m) => s.tips.on(move m, mut cmds) { move m => .Tip(move m) }
+        .Nothing => ()
+    }
+    []
+}
+
+/// The API accounts by name. Two that share one also show their ids.
+fn Setup.account_title(s: Setup, account: model.LocalKeyAccount) -> str {
+    let same = [a.id.clone() for a in s.state.accounts if a.name == account.name]
+    if same.len() == 1 { account.name.clone() } else { "${account.name} (${account.id})" }
+}
+const NO_ACCOUNT: str = "Choose an account"
+fn Setup.chosen_account(s: Setup) -> str {
+    for a in s.state.accounts { if a.id == s.state.account_id { return s.account_title(a) } }
+    NO_ACCOUNT.clone()
+}
+priv fn Setup.account_menu(s: Setup) -> ui.Menu<SetupMsg> {
+    let m = ui.Menu.new<SetupMsg>()
+    m.item(NO_ACCOUNT, .Do(.Account("")))
+    m.checked(s.state.account_id.is_empty())
+    for a in s.state.accounts {
+        m.item(s.account_title(a), .Do(.Account(a.id.clone())))
+        m.checked(a.id == s.state.account_id)
+    }
+    move m
+}

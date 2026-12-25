@@ -1,4 +1,4 @@
-/// Accounts. See docs/STORIES.md for how a story is written.
+/// Accounts: the ones of a composer, their connections by Mac, and the form that sets one up.
 namespace pixelbook.examples.accounts
 
 pub fn story() -> pixelbook.Story {
@@ -9,14 +9,61 @@ pub fn story() -> pixelbook.Story {
     }
 }
 
-pub enum Msg { Nothing }
+pub enum Msg { Session(pixelbook.session.Msg), Accounts(client.accounts.Msg), Setup(pixelbook.account_setup.Msg) }
 
-pub struct State { variant: u64 }
+/// Every variant shows one of these and leaves the others as they are.
+pub struct State {
+    shows: Part
+    session: pixelbook.session.State
+    app: model.App
+    accounts: client.accounts.Accounts
+    setup: pixelbook.account_setup.State
+}
+@derive(Copy, Eq) enum Part { Saved, Linked, Setup }
 
-pub fn start(variant: u64) -> State { State { variant } }
+pub fn start(variant: u64) -> State {
+    let app = model.App.sample(model.MockClient {})
+    if variant == 2 { let _ = app.perform(.Host(.Mini)) }
+    let accounts = client.accounts.Accounts.new(app)
+    let session = pixelbook.session.start(client.workspace.Workspace.example(client.workspace.WorkspaceStart {}), true, pixelbook.NATIVE)
+    State { shows: match variant { 0 => .Saved, 3 => .Setup, _ => .Linked }, session: move session, app: move app, accounts: move accounts, setup: pixelbook.account_setup.start() }
+}
 
-pub fn example(s: State) -> pixelbook.Example<Msg> { pixelbook.Example { resettable: true } }
+pub fn example(s: State) -> pixelbook.Example<Msg> {
+    match s.shows {
+        .Saved => pixelbook.Example { note: "Choose the account next to Send. API keys are billed separately.", ..pixelbook.session.example<Msg>(s.session) }
+        .Linked => pixelbook.Example { min_w: 456.0, max_w: 720.0, height: .Is(client.accounts.tall(s.app.accounts.len()) + 8.0), resettable: true }
+        .Setup => pixelbook.Example { size: .Some(client.accounts.SETUP), resettable: true, note: "Try Connect, then sign in with a sample account. All tools, sign-ins and billing are simulated." }
+    }
+}
 
-pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) { pixelbook.not_built(p, area, mut v) }
+pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
+    match s.shows {
+        .Saved => v.scope("session", |move m: pixelbook.session.Msg| -> Msg { .Session(move m) }) { mut v => pixelbook.session.draw(s.session, p, area, mut v) }
+        .Linked => {
+            v.rect("ground", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(p.window) }) })
+            v.decorative()
+            v.scope("accounts", |move m: client.accounts.Msg| -> Msg { .Accounts(move m) }) { mut v => s.accounts.draw(s.app, p, area.w, mut v) }
+        }
+        .Setup => v.scope("setup", |move m: pixelbook.account_setup.Msg| -> Msg { .Setup(move m) }) { mut v => pixelbook.account_setup.draw(s.setup, p, area, mut v) }
+    }
+}
 
-pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) { match move m { .Nothing => {} } }
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    match s.shows {
+        .Saved => v.scope("session", |move m: pixelbook.session.Msg| -> Msg { .Session(move m) }) { mut v => pixelbook.session.draw_over(s.session, p, mut v) }
+        .Linked => v.scope("accounts", |move m: client.accounts.Msg| -> Msg { .Accounts(move m) }) { mut v => s.accounts.draw_over(p, mut v) }
+        .Setup => v.scope("setup", |move m: pixelbook.account_setup.Msg| -> Msg { .Setup(move m) }) { mut v => pixelbook.account_setup.draw_over(s.setup, p, mut v) }
+    }
+}
+
+pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
+    match move m {
+        .Session(m) => { let _ = c.scope(|move m: pixelbook.session.Msg| -> Msg { .Session(move m) }) { mut c => pixelbook.session.on(mut s.session, move m, mut c, mut host) } }
+        .Accounts(m) => {
+            let changed = c.scope(|move m: client.accounts.Msg| -> Msg { .Accounts(move m) }) { mut c => s.accounts.on(move m, mut s.app, mut c) }
+            if changed { host.report("Connection changed") }
+        }
+        .Setup(m) => c.scope(|move m: pixelbook.account_setup.Msg| -> Msg { .Setup(move m) }) { mut c => pixelbook.account_setup.on(mut s.setup, move m, mut c, mut host) }
+    }
+}
