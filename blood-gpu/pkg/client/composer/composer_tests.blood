@@ -41,13 +41,13 @@ impl ui.App<PageMsg> for Page {
     }
 }
 
-fn desk(move s: client.samples.Sample) -> client.testing.Desk<Page, PageMsg> {
+fn desk(move s: client.samples.Sample) -> kit.testing.Desk<Page, PageMsg> {
     let c = Composer.new(s.work.app)
-    let d = client.testing.Desk.open(620.0, 400.0, Page { s: move s, c })
+    let d = kit.testing.Desk.open(620.0, 400.0, Page { s: move s, c })
     d.say(.Compose(.Focus))
     move d
 }
-fn open(mut d: client.testing.Desk<Page, PageMsg>, place: Place) {
+fn open(mut d: kit.testing.Desk<Page, PageMsg>, place: Place) {
     d.say(.Compose(.Place(place, .Pop { to: .Toggle(picker_id(place)), list: ui.Id.none() })))
     d.frames(4)
 }
@@ -58,7 +58,7 @@ fn name_of(place: Place) -> str {
     match place { .Host => "Host", .Project => "Project", .Location => "Location", .Branch => "Branch" }
 }
 /// Goes to another conversation.
-fn go(mut d: client.testing.Desk<Page, PageMsg>, id: str) {
+fn go(mut d: kit.testing.Desk<Page, PageMsg>, id: str) {
     d.say(.Compose(.Do(.Select(id.clone()))))
     d.frames(2)
 }

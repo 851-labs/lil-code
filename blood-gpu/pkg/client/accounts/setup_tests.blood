@@ -13,16 +13,16 @@ impl ui.App<SetupMsg> for SetupPage {
     }
 }
 
-fn form(tools: [model.accounts.LocalProvider]) -> client.testing.Desk<SetupPage, SetupMsg> {
+fn form(tools: [model.accounts.LocalProvider]) -> kit.testing.Desk<SetupPage, SetupMsg> {
     let found: Vec<model.accounts.ToolPath> = [
         model.accounts.ToolPath { provider: p, path: "/Sample/bin/${p.id()}" } for p in tools
     ]
-    client.testing.Desk.open(
+    kit.testing.Desk.open(
         SETUP.w, SETUP.h, SetupPage { s: Setup.new(model.accounts.AccountSetup.new(found, .None)) }
     )
 }
 /// Presses a button, and forgets what the form asked for and said before.
-fn press(mut d: client.testing.Desk<SetupPage, SetupMsg>, name: str) {
+fn press(mut d: kit.testing.Desk<SetupPage, SetupMsg>, name: str) {
     d.page.did = .Nothing
     let _ = d.page.s.take_words()
     d.click(name)
@@ -106,7 +106,7 @@ test "the path of a tool in a deep folder ends before the buttons" {
         provider: model.accounts.LocalProvider.Codex, path: path.clone()
     }]
     let page = SetupPage { s: Setup.new(model.accounts.AccountSetup.new(tools, .None)) }
-    let d = client.testing.Desk.open(SETUP.w, SETUP.h, move page)
+    let d = kit.testing.Desk.open(SETUP.w, SETUP.h, move page)
     let (title, check) = (d.place("Codex executable · Detected"), d.place("Check again for Codex"))
     assert title.right() < check.x && !d.shows(path)
     assert d.place("Choose Codex executable").right() <= SETUP.w - SIDE - INSET

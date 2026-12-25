@@ -24,8 +24,8 @@ fn carry_out(mut work: client.workspace.Workspace, move out: Out) {
         .Host(_) | .Access(_) | .Close | .Nothing => ()
     }
 }
-fn desk() -> client.testing.Desk<Page, Msg> {
-    client.testing.Desk.open(820.0, 540.0, Page { work: work(), s: Settings.new(report(), 1) })
+fn desk() -> kit.testing.Desk<Page, Msg> {
+    kit.testing.Desk.open(820.0, 540.0, Page { work: work(), s: Settings.new(report(), 1) })
 }
 
 test "the sidebar changes the section, and the history goes back and forward" {

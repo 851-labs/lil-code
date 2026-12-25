@@ -26,67 +26,55 @@ test "with less motion rows only fade" {
 @derive(Copy) enum Msg { Open(bool), Hold(Option<f32>), Size(f32) }
 struct App { open: bool = true, held: Option<f32> = .None, size: f32 = 260.0 }
 
-priv fn draw(s: App, mut v: ui.View<Msg>) {
-    let w = v.spring_held("w", if s.open { s.size } else { 0.0 }, s.held, kit.Motion {}.token())
-    v.row("root", ui.Box { h: .Fill }) { mut v => v.spacer("pane", .Fixed(w), .Fill) }
-}
-
-priv fn on(mut s: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
-    match msg { .Open(yes) => { s.open = yes }, .Hold(x) => { s.held = x }, .Size(x) => { s.size = x } }
-    cmds
-}
-
-struct Rig { w: ui.Scene<Msg>, sh: ui.Window, s: App, now: u64 }
-
-priv fn rig() -> Rig {
-    let r = Rig {
-        w: ui.Scene.open<Msg>(32u64, 900.0, 600.0), sh: ui.Window.headless(.Dark), s: App {}, now: 1000u64 * MS
+impl ui.App<Msg> for App {
+    fn draw(s: App, mut v: ui.View<Msg>) {
+        let w = v.spring_held("w", if s.open { s.size } else { 0.0 }, s.held, kit.Motion {}.token())
+        v.row("root", ui.Box { h: .Fill }) { mut v => v.spacer("pane", .Fixed(w), .Fill) }
     }
-    let _ = r.frame(0u64)
-    r
+    fn on(mut s: App, msg: Msg, mut cmds: ui.Cmds<Msg>) {
+        match msg { .Open(yes) => { s.open = yes }, .Hold(x) => { s.held = x }, .Size(x) => { s.size = x } }
+    }
 }
 
-priv fn Rig.frame(mut r: Rig, later: u64) -> f32 {
-    r.now += later
-    r.w.input_with(mut r.s, .Tick { now_ns: r.now }, draw, on)
-    let _ = r.w.step_with(r.s, mut r.sh, ui.OutlineText {}, draw)
-    match r.w.slab.shown.find(ui.key("root").child("pane")) { .Some(i) => r.w.slab.shown.presented[i].w, .None => 0.0 }
+priv fn rig() -> kit.testing.Desk<App, Msg> { kit.testing.Desk.open(900.0, 600.0, App {}) }
+priv fn frame(mut r: kit.testing.Desk<App, Msg>, later: u64) -> f32 {
+    r.tick(later)
+    (r.scene.rect_of(ui.key("root").child("pane")) ?? ui.Rect.zero()).w
 }
-
-priv fn Rig.send(mut r: Rig, msg: Msg) -> f32 {
-    ui.dispatch_with(mut r.w, mut r.s, msg, draw, on)
-    r.frame(0u64)
+priv fn say(mut r: kit.testing.Desk<App, Msg>, msg: Msg) -> f32 {
+    r.say(msg)
+    frame(mut r, 0)
 }
 
 test "a pane turned around halfway keeps its place and speed" {
     let r = rig()
-    let _ = r.frame(500u64 * MS)
+    let _ = frame(mut r, 500u64 * MS)
     let open = false
     for _ in 0..7 {
-        let a = r.frame(0u64)
-        let b = r.frame(250_000u64)
-        let c = r.send(.Open(open))
-        let d = r.frame(250_000u64)
+        let a = frame(mut r, 0u64)
+        let b = frame(mut r, 250_000u64)
+        let c = say(mut r, .Open(open))
+        let d = frame(mut r, 250_000u64)
         assert (c - b).abs() < 0.01
         assert (((d - c) - (b - a)) * 4000.0).abs() < 60.0
         open = !open
-        let _ = r.frame(70u64 * MS)
+        let _ = frame(mut r, 70u64 * MS)
     }
 }
 
 test "a pane let go flies on at the speed of the hand, and one held still starts at rest" {
     let r = rig()
-    let _ = r.frame(500u64 * MS)
+    let _ = frame(mut r, 500u64 * MS)
     let x: f32 = 260.0
-    for _ in 0..12 { x += 8.0; let _ = r.frame(8u64 * MS); assert (r.send(.Hold(.Some(x))) - x).abs() < 0.01 }
-    let _ = r.frame(8u64 * MS)
-    let from = r.send(.Hold(.None))
-    let speed = (r.frame(250_000u64) - from) * 4000.0
+    for _ in 0..12 { x += 8.0; let _ = frame(mut r, 8u64 * MS); assert (say(mut r, .Hold(.Some(x))) - x).abs() < 0.01 }
+    let _ = frame(mut r, 8u64 * MS)
+    let from = say(mut r, .Hold(.None))
+    let speed = (frame(mut r, 250_000u64) - from) * 4000.0
     // 8 pt every 8 ms.
     assert (from - x).abs() < 0.01 && speed > 600.0 && speed < 1050.0
-    let _ = r.frame(900u64 * MS)
-    let _ = r.send(.Hold(.Some(300.0)))
-    let _ = r.frame(200u64 * MS)
-    let at = r.send(.Hold(.None))
-    assert at == 300.0 && ((r.frame(250_000u64) - at) * 4000.0).abs() < 60.0
+    let _ = frame(mut r, 900u64 * MS)
+    let _ = say(mut r, .Hold(.Some(300.0)))
+    let _ = frame(mut r, 200u64 * MS)
+    let at = say(mut r, .Hold(.None))
+    assert at == 300.0 && ((frame(mut r, 250_000u64) - at) * 4000.0).abs() < 60.0
 }

@@ -41,11 +41,11 @@ impl ui.App<PageMsg> for Page {
     }
 }
 
-fn desk() -> client.testing.Desk<Page, PageMsg> {
+fn desk() -> kit.testing.Desk<Page, PageMsg> {
     let one = client.demo.Demo.of(client.samples.mock(), 100)
     let two = client.demo.Demo.of(client.samples.mock(), 120)
     two.window.frame.shortcuts = false
-    client.testing.Desk.open(W, H * 2.0, Page { one: move one, two: move two })
+    kit.testing.Desk.open(W, H * 2.0, Page { one: move one, two: move two })
 }
 
 test "a message is sent and answered, and the other window hears nothing of it" {
@@ -250,7 +250,7 @@ impl ui.App<client.demo.Msg> for Alone {
 
 /// The allocations of a frame that draws everything again and shows nothing new.
 fn redraw_allocs(move sample: client.samples.Sample) -> u64 {
-    let d = client.testing.Desk.open(W, H, Alone { demo: client.demo.Demo.of(move sample, 100) })
+    let d = kit.testing.Desk.open(W, H, Alone { demo: client.demo.Demo.of(move sample, 100) })
     d.frames(60)
     let before = std.perf.heap_allocs()
     for _ in 0..10 {
@@ -265,7 +265,7 @@ test "long names keep clear of the toolbar's buttons in a narrow window" {
     let id = sample.work.app.threads[0].id.clone()
     let _ = sample.work.app.perform(.Select(id))
     sample.work.app.threads[0].title = title.clone()
-    let d = client.testing.Desk.open(560.0, H, Alone { demo: client.demo.Demo.of(move sample, 100) })
+    let d = kit.testing.Desk.open(560.0, H, Alone { demo: client.demo.Demo.of(move sample, 100) })
     let (actions, words, inspector) = (d.place("New thread  ⌘N"), d.place(title), d.place("Toggle inspector  ⇧⌘D"))
     assert actions.right() < words.x && words.right() < inspector.x
 }
@@ -314,11 +314,11 @@ test "a question closed without an answer gives the keyboard back to its card" {
 }
 
 /// Rests the pointer there until a hint has come or gone.
-fn point(mut d: client.testing.Desk<Page, PageMsg>, x: f32, y: f32) {
+fn point(mut d: kit.testing.Desk<Page, PageMsg>, x: f32, y: f32) {
     d.send(.Move { x, y })
     d.wait(1000)
 }
-fn point_at(mut d: client.testing.Desk<Page, PageMsg>, id: ui.Id) {
+fn point_at(mut d: kit.testing.Desk<Page, PageMsg>, id: ui.Id) {
     let r = d.scene.rect_of(id) ?? ui.Rect.zero()
     assert r.w > 0.0
     point(mut d, r.x + r.w / 2.0, r.y + r.h / 2.0)

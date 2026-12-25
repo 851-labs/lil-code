@@ -4,17 +4,17 @@ namespace client.composer
 fn image(source: str, name: str) -> ui.Parcel {
     ui.Parcel { kind: .Image, source: source.clone(), name: name.clone(), bytes: 100, width: 20, height: 10 }
 }
-fn on_project() -> client.testing.Desk<Page, PageMsg> {
+fn on_project() -> kit.testing.Desk<Page, PageMsg> {
     let d = desk(client.samples.mock())
     d.say(.Compose(.Do(.New("miso"))))
     assert d.page.s.work.app.takes_files()
     move d
 }
-fn give(mut d: client.testing.Desk<Page, PageMsg>, items: Vec<ui.Parcel>) {
+fn give(mut d: kit.testing.Desk<Page, PageMsg>, items: Vec<ui.Parcel>) {
     d.say(.Compose(.Box(.Files(items.clone()))))
     d.frames(30)
 }
-fn attached(d: client.testing.Desk<Page, PageMsg>) -> Vec<str> {
+fn attached(d: kit.testing.Desk<Page, PageMsg>) -> Vec<str> {
     [f.name.clone() for f in d.page.s.work.app.draft().files]
 }
 

@@ -1,25 +1,31 @@
-/// A screen in a window that nobody sees, for the tests of every screen. A test gives it what it draws and
-/// how that answers, and then does what a person does:
+/// A page in a window that nobody sees, for the tests of the kit and of every screen. A test gives it what it
+/// draws and how that answers, and then does what a person does:
 ///
-///     let d = client.testing.Desk.open(620.0, 400.0, Page { .. })
+///     let d = kit.testing.Desk.open(620.0, 400.0, Page { .. })
 ///     d.kind("Hello")
 ///     d.key(.Enter)
 ///     d.click("Check again")
 ///     assert d.page.out == Out.Sent
-namespace client.testing
+namespace kit.testing
 
-/// `Page` is the state behind the screen, with what the test wants to know about it.
+/// `Page` is the state behind the page, with what the test wants to know about it.
 pub struct Desk<Page, Msg> {
     pub scene: ui.Scene<Msg>
     pub page: Page
     pub shell: ui.FakeShell = ui.FakeShell {}
+    /// How long a frame takes, in nanoseconds.
+    pub frame: u64 = FRAME
 }
 
-const FRAME_MS: u64 = 16
+const FRAME: u64 = 16_000_000
+/// A frame of a 120 Hz display.
+pub const QUICK_FRAME: u64 = 8_333_333
 
 /// Opens it `w` by `h` and lets what it says about itself arrive.
-pub fn Desk.open<Page: ui.App<Msg>, Msg: std.Clone>(w: f32, h: f32, move page: Page) -> Desk<Page, Msg> {
-    let d = Desk { scene: ui.Scene.new<Msg>(w, h), page: move page }
+pub fn Desk.open<Page: ui.App<Msg>, Msg: std.Clone>(
+    w: f32, h: f32, move page: Page, frame: u64 = FRAME,
+) -> Desk<Page, Msg> {
+    let d = Desk { scene: ui.Scene.new<Msg>(w, h), page: move page, frame }
     d.frames(3)
     move d
 }
@@ -29,19 +35,30 @@ pub fn Desk.send<Page: ui.App<Msg>, Msg: std.Clone>(mut d: Desk<Page, Msg>, e: u
     d.scene.input(mut d.page, e)
     let _ = d.scene.step(d.page, mut d.shell, ui.OutlineText {})
 }
+/// An event as the window's host reports it, for what `ui.Input` can't say, and the frame after it.
+pub fn Desk.host<Page: ui.App<Msg>, Msg: std.Clone>(mut d: Desk<Page, Msg>, e: ui.engine.HostEvent) {
+    let _ = ui.engine.dispatch_host_event(e, mut d.scene, mut d.page)
+    let _ = d.scene.step(d.page, mut d.shell, ui.OutlineText {})
+}
+/// The next frame, `ns` after the last.
+pub fn Desk.tick<Page: ui.App<Msg>, Msg: std.Clone>(mut d: Desk<Page, Msg>, ns: u64) {
+    d.send(.Tick { now_ns: d.scene.now_ns + ns })
+}
+/// Draws the page again, after a test changed its state.
+pub fn Desk.redraw<Page: ui.App<Msg>, Msg: std.Clone>(mut d: Desk<Page, Msg>) {
+    d.scene.invalidate()
+    let _ = d.scene.step(d.page, mut d.shell, ui.OutlineText {})
+}
 /// A message, as if a control had sent it.
 pub fn Desk.say<Page: ui.App<Msg>, Msg: std.Clone>(mut d: Desk<Page, Msg>, msg: Msg) {
     ui.dispatch(mut d.scene, mut d.page, msg)
     let _ = d.scene.step(d.page, mut d.shell, ui.OutlineText {})
 }
 pub fn Desk.frames<Page: ui.App<Msg>, Msg: std.Clone>(mut d: Desk<Page, Msg>, n: u64) {
-    for _ in 0..n {
-        let now_ns = d.scene.now_ns + FRAME_MS * 1_000_000
-        d.send(.Tick { now_ns })
-    }
+    for _ in 0..n { d.tick(d.frame) }
 }
 pub fn Desk.wait<Page: ui.App<Msg>, Msg: std.Clone>(mut d: Desk<Page, Msg>, ms: u64) {
-    d.frames((ms + FRAME_MS - 1) / FRAME_MS)
+    d.frames((ms * 1_000_000 + d.frame - 1) / d.frame)
 }
 
 pub fn Desk.key<Page: ui.App<Msg>, Msg: std.Clone>(mut d: Desk<Page, Msg>, key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) {
@@ -58,6 +75,12 @@ pub fn Desk.click_at<Page: ui.App<Msg>, Msg: std.Clone>(mut d: Desk<Page, Msg>, 
     d.send(.Down { x, y })
     d.send(.Up { x, y })
     d.frames(2)
+}
+pub fn Desk.right_click_at<Page: ui.App<Msg>, Msg: std.Clone>(mut d: Desk<Page, Msg>, x: f32, y: f32) {
+    d.host(ui.engine.HostEvent {
+        kind: ui.engine.EV_DOWN, mods: 1u32 << ui.engine.BUTTON_SHIFT, t_ns: d.scene.now_ns
+        a: (x * 16.0).to_i32(), b: (y * 16.0).to_i32()
+    })
 }
 /// Clicks the control that a screen reader calls `name`. There has to be one.
 pub fn Desk.click<Page: ui.App<Msg>, Msg: std.Clone>(mut d: Desk<Page, Msg>, name: str) {

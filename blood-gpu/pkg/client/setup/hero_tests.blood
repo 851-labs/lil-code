@@ -11,15 +11,15 @@ impl ui.App<FilmMsg> for Film {
 }
 
 /// The film from its first frame.
-priv fn play(look: ui.Look) -> client.testing.Desk<Film, FilmMsg> {
-    let d = client.testing.Desk.open(500.0, 324.0, Film { look })
+priv fn play(look: ui.Look) -> kit.testing.Desk<Film, FilmMsg> {
+    let d = kit.testing.Desk.open(500.0, 324.0, Film { look })
     d.page.hero.play(d.scene.now_ns)
     d.scene.invalidate()
     d.frames(1)
     move d
 }
 /// How many of `n` turns drew something.
-priv fn drawn(mut d: client.testing.Desk<Film, FilmMsg>, n: u64) -> u64 {
+priv fn drawn(mut d: kit.testing.Desk<Film, FilmMsg>, n: u64) -> u64 {
     let from = d.shell.presented
     d.frames(n)
     d.shell.presented - from

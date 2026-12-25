@@ -1,7 +1,5 @@
 {
   "pkg/kit": {
-    "lint": 15,
-    "long": 9,
-    "params": 7
+    "long": 1
   }
 }

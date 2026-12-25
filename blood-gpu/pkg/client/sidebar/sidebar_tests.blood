@@ -25,9 +25,9 @@ impl ui.App<Msg> for Page {
     }
 }
 
-fn desk(move data: client.samples.Sample, w: f32 = 700.0) -> client.testing.Desk<Page, Msg> {
+fn desk(move data: client.samples.Sample, w: f32 = 700.0) -> kit.testing.Desk<Page, Msg> {
     let s = Sidebar.new(data.work.app)
-    client.testing.Desk.open(w, 600.0, Page { data: move data, s })
+    kit.testing.Desk.open(w, 600.0, Page { data: move data, s })
 }
 
 /// The middle of every row, and a place beside the sidebar.
@@ -35,16 +35,16 @@ const ACROSS: f32 = WIDTH / 2.0
 const OUTSIDE: f32 = WIDTH + 100.0
 
 /// The middle of a row, by its key.
-fn middle(d: client.testing.Desk<Page, Msg>, key: str) -> f32 {
+fn middle(d: kit.testing.Desk<Page, Msg>, key: str) -> f32 {
     let .Some(r) = d.page.s.list.rect(key, d.scene.now_ns) else { assert false }
     r.y + r.h / 2.0
 }
-fn click(mut d: client.testing.Desk<Page, Msg>, key: str) {
+fn click(mut d: kit.testing.Desk<Page, Msg>, key: str) {
     d.click_at(ACROSS, middle(d, key))
     d.frames(30)
 }
 /// Takes a row to `to`, and holds it there.
-fn pull(mut d: client.testing.Desk<Page, Msg>, key: str, to: f32) {
+fn pull(mut d: kit.testing.Desk<Page, Msg>, key: str, to: f32) {
     let y = middle(d, key)
     d.send(.Move { x: ACROSS, y })
     d.send(.Down { x: ACROSS, y })

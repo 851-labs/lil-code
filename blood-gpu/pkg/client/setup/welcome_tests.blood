@@ -19,7 +19,7 @@ test "Get Started works once and turns the artwork" {
 
 test "the words and the button fit a narrow window, with one line and with two" {
     for reconnect in [false, true] {
-        let d = client.testing.Desk.open(300.0, WELCOME_SIZE.h, First { w: Welcome { reconnect } })
+        let d = kit.testing.Desk.open(300.0, WELCOME_SIZE.h, First { w: Welcome { reconnect } })
         let (heading, start) = (d.place("Welcome to Miso"), d.place("Get Started"))
         let last = d.place(if reconnect {
             "Your chats and drafts are still available in Miso 0.1.0."

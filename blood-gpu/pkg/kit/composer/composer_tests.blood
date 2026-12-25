@@ -1,41 +1,31 @@
 /// What the composer sends, how tall it is and where its controls go.
 namespace kit.composer_tests
 
-struct S {
+struct Page {
     c: kit.composer.State = kit.composer.State {}, set: kit.composer.Setup = kit.composer.Setup {},
     outs: Vec<kit.composer.Out> = [], w: f32 = 640.0
 }
 
-fn draw(s: S, mut v: ui.View<kit.composer.Msg>) {
-    let _ = kit.composer.draw(mut v, "c", s.c, s.set, kit.composer.Panel { w: s.w, glass: 1 }, kit.palette(true))
-    v.stack("over", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
-        kit.composer.draw_over(mut v, s.c, s.set, 2, kit.palette(true))
+impl ui.App<kit.composer.Msg> for Page {
+    fn draw(s: Page, mut v: ui.View<kit.composer.Msg>) {
+        let _ = kit.composer.draw(mut v, "c", s.c, s.set, kit.composer.Panel { w: s.w, glass: 1 }, kit.palette(true))
+        v.stack("over", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+            kit.composer.draw_over(mut v, s.c, s.set, 2, kit.palette(true))
+        }
+    }
+    fn on(mut s: Page, m: kit.composer.Msg, mut c: ui.Cmds<kit.composer.Msg>) {
+        let out = kit.composer.on(mut s.c, s.set, m.clone(), mut c)
+        if out != .Nothing { s.outs.push(out) }
     }
 }
 
-fn on(mut s: S, move m: kit.composer.Msg, move c: ui.Cmds<kit.composer.Msg>) -> ui.Cmds<kit.composer.Msg> {
-    let out = kit.composer.on(mut s.c, s.set, move m, mut c)
-    if out != .Nothing { s.outs.push(out) }
-    move c
-}
-
-struct Rig { w: ui.Scene<kit.composer.Msg>, sh: ui.FakeShell, s: S }
-
-fn rig(move s: S) -> Rig {
-    let r = Rig { w: ui.Scene.open<kit.composer.Msg>(256, 700.0, 300.0), sh: ui.FakeShell {}, s: move s }
-    r.frame()
-    r.input(.Focus { id: kit.composer.focus_id(ui.Id.root(), "c") })
+fn rig(move page: Page) -> kit.testing.Desk<Page, kit.composer.Msg> {
+    let r = kit.testing.Desk.open(700.0, 300.0, move page)
+    r.send(.Focus { id: kit.composer.focus_id(ui.Id.root(), "c") })
     move r
 }
-
-fn Rig.frame(mut r: Rig) { r.w.invalidate(); let _ = r.w.step_with(r.s, mut r.sh, ui.OutlineText {}, draw) }
-fn Rig.input(mut r: Rig, ev: ui.Input) { r.w.input_with(mut r.s, ev, draw, on); r.frame() }
-fn Rig.wait(mut r: Rig, frames: u64) { for _ in 0..frames { r.input(.Tick { now_ns: r.w.now_ns + 16_000_000 }) } }
-fn Rig.kind(mut r: Rig, text: str) { r.input(.Commit { text: text.clone() }) }
-fn Rig.enter(mut r: Rig, mods: ui.Mods) { r.input(.Key { key: .Enter, mods }) }
-fn Rig.click(mut r: Rig, x: f32, y: f32) { r.input(.Down { x, y }); r.input(.Up { x, y }) }
-fn Rig.last(r: Rig) -> kit.composer.Out {
-    if r.s.outs.is_empty() { .Nothing } else { r.s.outs[r.s.outs.len() - 1u64].clone() }
+fn last(r: kit.testing.Desk<Page, kit.composer.Msg>) -> kit.composer.Out {
+    if r.page.outs.is_empty() { .Nothing } else { r.page.outs[r.page.outs.len() - 1u64].clone() }
 }
 
 fn full() -> kit.composer.Setup {
@@ -72,109 +62,109 @@ test "a notice makes room for itself unless it fits" {
 }
 
 test "Return sends once there is something to send" {
-    let r = rig(S {})
-    r.enter(ui.Mods {})
-    assert r.s.outs.is_empty()
+    let r = rig(Page {})
+    r.key(.Enter, ui.Mods {})
+    assert r.page.outs.is_empty()
     r.kind("  ")
-    r.enter(ui.Mods {})
-    assert r.last() == .Edited
+    r.key(.Enter, ui.Mods {})
+    assert last(r) == .Edited
     r.kind("hi")
-    r.enter(ui.Mods {})
-    assert r.last() == .Send
-    assert kit.composer.sent(mut r.s.c) == "  hi"
-    assert r.s.c.editor.text == ""
+    r.key(.Enter, ui.Mods {})
+    assert last(r) == .Send
+    assert kit.composer.sent(mut r.page.c) == "  hi"
+    assert r.page.c.editor.text == ""
 }
 
 test "Shift-Return breaks the line" {
-    let r = rig(S {})
+    let r = rig(Page {})
     r.kind("a")
-    r.enter(ui.Mods { shift: true })
+    r.key(.Enter, ui.Mods { shift: true })
     r.kind("b")
-    assert r.s.c.editor.text == "a\nb"
-    assert r.last() == .Edited
+    assert r.page.c.editor.text == "a\nb"
+    assert last(r) == .Edited
 }
 
 test "Return waits with the button, and still sends while a turn runs" {
-    let r = rig(S { set: kit.composer.Setup { primary: .Waiting } })
+    let r = rig(Page { set: kit.composer.Setup { primary: .Waiting } })
     r.kind("hi")
-    r.enter(ui.Mods {})
-    assert r.last() == .Edited
-    r.s.set.primary = .Stop
-    r.frame()
-    r.enter(ui.Mods {})
-    assert r.last() == .Send
+    r.key(.Enter, ui.Mods {})
+    assert last(r) == .Edited
+    r.page.set.primary = .Stop
+    r.redraw()
+    r.key(.Enter, ui.Mods {})
+    assert last(r) == .Send
 }
 
 test "the round button sends, stops and waits" {
-    let r = rig(S {})
-    r.click(613.0, 78.0)
-    assert r.s.outs.is_empty()
+    let r = rig(Page {})
+    r.click_at(613.0, 78.0)
+    assert r.page.outs.is_empty()
     r.kind("hi")
-    r.click(613.0, 78.0)
-    assert r.last() == .Send
-    r.s.set.primary = .Stop
-    r.frame()
-    r.click(613.0, 78.0)
-    assert r.last() == .Stop
-    let sofar = r.s.outs.len()
-    r.s.set.primary = .Waiting
-    r.frame()
-    r.click(613.0, 78.0)
-    assert r.s.outs.len() == sofar
+    r.click_at(613.0, 78.0)
+    assert last(r) == .Send
+    r.page.set.primary = .Stop
+    r.redraw()
+    r.click_at(613.0, 78.0)
+    assert last(r) == .Stop
+    let sofar = r.page.outs.len()
+    r.page.set.primary = .Waiting
+    r.redraw()
+    r.click_at(613.0, 78.0)
+    assert r.page.outs.len() == sofar
 }
 
 test "marked text is not sent by the button" {
-    let r = rig(S {})
-    r.input(.Preedit { text: "に", cursor_start: 3, cursor_end: 3 })
-    assert r.s.c.editor.composing()
-    assert kit.composer.ready(r.s.c, r.s.set)
-    r.click(613.0, 78.0)
-    assert r.last() != .Send
+    let r = rig(Page {})
+    r.send(.Preedit { text: "に", cursor_start: 3, cursor_end: 3 })
+    assert r.page.c.editor.composing()
+    assert kit.composer.ready(r.page.c, r.page.set)
+    r.click_at(613.0, 78.0)
+    assert last(r) != .Send
 }
 
 test "the pickers search their menus, and say what was chosen" {
-    let r = rig(S { set: full() })
-    r.click(25.0, 78.0)
-    assert r.last() == .Attach
-    r.click(60.0, 78.0)
-    r.wait(4)
-    assert r.s.c.access.is_open()
+    let r = rig(Page { set: full() })
+    r.click_at(25.0, 78.0)
+    assert last(r) == .Attach
+    r.click_at(60.0, 78.0)
+    r.frames(4)
+    assert r.page.c.access.is_open()
     r.kind("no")
-    r.enter(ui.Mods {})
-    assert r.last() == .Chose { which: .Access, id: "none" } && !r.s.c.access.is_open()
-    r.click(570.0, 78.0)
-    assert r.s.c.model.is_open()
+    r.key(.Enter, ui.Mods {})
+    assert last(r) == .Chose { which: .Access, id: "none" } && !r.page.c.access.is_open()
+    r.click_at(570.0, 78.0)
+    assert r.page.c.model.is_open()
 }
 
 test "clicking a picker leaves the text ready to type in" {
-    let r = rig(S { set: full() })
+    let r = rig(Page { set: full() })
     r.kind("a")
-    r.click(60.0, 78.0)
-    r.wait(4)
-    r.input(.Key { key: .Escape })
+    r.click_at(60.0, 78.0)
+    r.frames(4)
+    r.send(.Key { key: .Escape })
     r.kind("b")
-    assert r.s.c.editor.text == "ab"
+    assert r.page.c.editor.text == "ab"
 }
 
 test "an account signing in hides its picker, and a missing project the access" {
-    let r = rig(S { set: kit.composer.Setup { connecting: "Anthropic", ..full() } })
-    r.s.set.model = .None
-    r.s.set.access = .None
-    r.frame()
-    r.click(60.0, 78.0)
-    r.click(560.0, 78.0)
-    assert r.s.outs.is_empty()
+    let r = rig(Page { set: kit.composer.Setup { connecting: "Anthropic", ..full() } })
+    r.page.set.model = .None
+    r.page.set.access = .None
+    r.redraw()
+    r.click_at(60.0, 78.0)
+    r.click_at(560.0, 78.0)
+    assert r.page.outs.is_empty()
 }
 
 test "a notice with an action can be clicked, one without can't" {
-    let r = rig(S {
+    let r = rig(Page {
         set: kit.composer.Setup { notice: .Some(kit.composer.Notice { title: "Sign in again", action: true }) }
     })
-    r.click(60.0, 74.0)
-    assert r.last() == .Notice
-    let q = rig(S { set: kit.composer.Setup { notice: .Some(kit.composer.Notice { title: "Sign in again" }) } })
-    q.click(60.0, 74.0)
-    assert q.s.outs.is_empty()
+    r.click_at(60.0, 74.0)
+    assert last(r) == .Notice
+    let q = rig(Page { set: kit.composer.Setup { notice: .Some(kit.composer.Notice { title: "Sign in again" }) } })
+    q.click_at(60.0, 74.0)
+    assert q.page.outs.is_empty()
 }
 
 test "controls keep apart at every width" {
@@ -192,50 +182,50 @@ test "controls keep apart at every width" {
 }
 
 test "the pickers stay at the trailing edge while the panel changes its width" {
-    let r = rig(S { set: full() })
-    r.input(.Tick { now_ns: r.w.now_ns + 900_000_000 })
+    let r = rig(Page { set: full() })
+    r.tick(900_000_000)
     let edit = ui.key("c").child("on").child("edit")
     for w in [560.0f32, 600.0, 690.0, 620.0] {
-        r.s.w = w
-        r.input(.Tick { now_ns: r.w.now_ns + 16_000_000 })
+        r.page.w = w
+        r.redraw()
         let row = edit.child("trailing").child("row")
-        let model = r.w.rect_of(row.child("model")) ?? ui.Rect.zero()
-        let harness = r.w.rect_of(row.child("harness")) ?? ui.Rect.zero()
+        let model = r.scene.rect_of(row.child("model")) ?? ui.Rect.zero()
+        let harness = r.scene.rect_of(row.child("harness")) ?? ui.Rect.zero()
         assert (model.right() - (w - 50.0)).abs() < 1.0
         assert (model.x - harness.right() - 8.0).abs() < 1.0
     }
 }
 
 test "Stop works while an input method is composing" {
-    let r = rig(S { set: kit.composer.Setup { primary: .Stop } })
-    r.input(.Preedit { text: "に", cursor_start: 3, cursor_end: 3 })
-    r.click(613.0, 78.0)
-    assert r.last() == .Stop
-    assert r.s.c.editor.shown() == "に"
+    let r = rig(Page { set: kit.composer.Setup { primary: .Stop } })
+    r.send(.Preedit { text: "に", cursor_start: 3, cursor_end: 3 })
+    r.click_at(613.0, 78.0)
+    assert last(r) == .Stop
+    assert r.page.c.editor.shown() == "に"
 }
 
 test "every control has a name for VoiceOver" {
     let set = kit.composer.Setup {
         model: .Some(kit.composer.Pick { title: "Anthropic · Opus", short: "Opus", symbol: .Cpu }), ..full()
     }
-    let r = rig(S { set: move set, w: 400.0 })
+    let r = rig(Page { set: move set, w: 400.0 })
     r.kind("hi")
-    assert r.w.spoken(.TextArea, "Message\nAsk anything…") == .Some("hi")
-    assert r.w.spoken(.PopUp, "Access") == .Some("Ask")
-    assert r.w.spoken(.PopUp, "Choose Harness") == .Some("Codex")
-    assert r.w.spoken(.PopUp, "Model") == .Some("Anthropic · Opus")
-    assert r.w.spoken(.Button, "Attach Files") is .Some(_)
-    assert r.w.spoken(.Button, "Send") is .Some(_)
-    r.s.set.primary = .Stop
-    r.frame()
-    assert r.w.spoken(.Button, "Stop") is .Some(_)
+    assert r.scene.spoken(.TextArea, "Message\nAsk anything…") == .Some("hi")
+    assert r.scene.spoken(.PopUp, "Access") == .Some("Ask")
+    assert r.scene.spoken(.PopUp, "Choose Harness") == .Some("Codex")
+    assert r.scene.spoken(.PopUp, "Model") == .Some("Anthropic · Opus")
+    assert r.scene.spoken(.Button, "Attach Files") is .Some(_)
+    assert r.scene.spoken(.Button, "Send") is .Some(_)
+    r.page.set.primary = .Stop
+    r.redraw()
+    assert r.scene.spoken(.Button, "Stop") is .Some(_)
 }
 
 test "Control-Tab leaves the editor, and Tab types a tab" {
-    let r = rig(S { set: full() })
+    let r = rig(Page { set: full() })
     r.kind("a")
-    r.input(.Key { key: .Tab, mods: ui.Mods {} })
-    assert r.s.c.editor.text == "a\t" && r.s.c.editor.focused
-    r.input(.Key { key: .Tab, mods: ui.Mods { ctrl: true } })
-    assert !r.s.c.editor.focused
+    r.send(.Key { key: .Tab, mods: ui.Mods {} })
+    assert r.page.c.editor.text == "a\t" && r.page.c.editor.focused
+    r.send(.Key { key: .Tab, mods: ui.Mods { ctrl: true } })
+    assert !r.page.c.editor.focused
 }

@@ -18,17 +18,17 @@ impl ui.App<Msg> for Page {
     }
 }
 
-fn desk() -> client.testing.Desk<Page, Msg> {
+fn desk() -> kit.testing.Desk<Page, Msg> {
     let a = Accounts.new(client.samples.Server.on_host(.Mac).report())
-    client.testing.Desk.open(
+    kit.testing.Desk.open(
         600.0, 440.0, Page { app: model.window.App.sample(model.samples.MockClient {}), a: move a }
     )
 }
 /// Presses the button of the first account, which is called after what it does.
-fn turn(mut d: client.testing.Desk<Page, Msg>, does: str) {
+fn turn(mut d: kit.testing.Desk<Page, Msg>, does: str) {
     d.click("$does ${d.page.app.accounts[0].name} on ${d.page.a.host.name()}")
 }
-fn is_connected(d: client.testing.Desk<Page, Msg>, host: model.accounts.Host) -> bool {
+fn is_connected(d: kit.testing.Desk<Page, Msg>, host: model.accounts.Host) -> bool {
     d.page.app.accounts[0].connected.contains(host)
 }
 
@@ -63,7 +63,7 @@ test "a long name ends before its state in a narrow window" {
     let name = "Shared account of everybody who works on the design system"
     app.accounts[0].name = name.clone()
     let a = Accounts.new(client.samples.Server.on_host(.Mac).report())
-    let d = client.testing.Desk.open(420.0, 440.0, Page { app: move app, a: move a })
+    let d = kit.testing.Desk.open(420.0, 440.0, Page { app: move app, a: move a })
     let (title, state, button) = (d.place(name), d.place("Connected"), d.place("Disconnect $name on This Mac"))
     assert title.w > 20.0 && title.right() < state.x && state.right() < button.x && button.right() <= 400.0
 }
