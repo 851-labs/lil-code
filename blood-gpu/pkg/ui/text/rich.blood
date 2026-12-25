@@ -138,10 +138,18 @@ priv const SPACE_BYTES: [u8; 1] = [32u8]
 @budget(max_heap_allocs: 0)
 priv fn word_end(b: [u8], from: u64) -> u64 {
     let i = from
+    let opens = false
     while i < b.len {
-        if b[i] == 32u8 || b[i] == 9u8 || b[i] == 10u8 { return i }
+        if b[i] == 32u8 || b[i] == 9u8 || b[i] == 10u8 {
+            // The word after "{ " stays with it.
+            let next = i
+            while next < b.len && b[next] == 32u8 { next += 1 }
+            if next == i || !opens || next == b.len || b[next] == 9u8 || b[next] == 10u8 { return i }
+            i = next
+        }
         let (c, _) = scalar_at(b, i)
         // Whole characters, or a line could end inside an emoji.
+        opens = holds_right(c)
         i = if b[i] < 128u8 && (i + 1 >= b.len || b[i + 1] < 128u8) { i + 1 } else { std.text.next_grapheme_bytes(b, i) }
         if i < b.len && b[i] != 10u8 { let (d, _) = scalar_at(b, i); if breaks_between(c, d) { return i } }
     }

@@ -282,9 +282,9 @@ priv fn holds_left(cp: u32) -> bool {
         || cp == ',' || cp == '.' || cp == ')' || cp == '!' || cp == '?' || cp == ':' || cp == ';'
 }
 
-/// Marks that never end a line.
-priv fn holds_right(cp: u32) -> bool {
-    cp == 0x300Cu32 || cp == 0x300Eu32 || cp == 0xFF08u32 || cp == 0x3010u32 || cp == '('
+/// Marks that never end a line, not even with spaces after them.
+fn holds_right(cp: u32) -> bool {
+    cp == 0x300Cu32 || cp == 0x300Eu32 || cp == 0xFF08u32 || cp == 0x3010u32 || cp == '(' || cp == '[' || cp == '{'
 }
 
 priv fn is_blank(cp: u32) -> bool { cp == ' ' || cp == '\t' || cp == 0x3000u32 }
@@ -298,6 +298,14 @@ fn breaks_between(a: u32, b: u32) -> bool {
     if a == '-' { return !(b >= '0' && b <= '9') }
     if a == '/' || a == '?' || a == '!' || a == 0x2013u32 || a == 0x2014u32 { return true }
     is_wide_break(a) || is_wide_break(b)
+}
+
+/// Whether only spaces are between `i` and a mark that never ends a line.
+@budget(max_heap_allocs: 0)
+priv fn opened(heads: [u32], start: u64, i: u64) -> bool {
+    let k = i
+    while k > start && heads[k - 1u64] == ' ' { k -= 1u64 }
+    k < i && k > start && holds_right(heads[k - 1u64])
 }
 
 /// The Mac's text view has twelve tab stops, 28 points apart whatever the font.
@@ -343,7 +351,7 @@ priv fn flow_paragraph(mut c: ui.engine.TextMeasureCache, mut flow: TextFlow, mu
         while i < n {
             let step = (whole.xs[i + 1u64] - whole.xs[i]).abs()
             let adv = if whole.mixed { std.num.min<f32>(step, size_pt * 3.0) } else { step }
-            if i > start && breaks_between(heads[i - 1u64], heads[i]) { last = i }
+            if i > start && breaks_between(heads[i - 1u64], heads[i]) && !opened(heads, start, i) { last = i }
             if tabs && heads[i] == '\t' {
                 let stop_x = tab_stop(used, flow.width)
                 if stop_x is .None && i > start { stop = i; break }

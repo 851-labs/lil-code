@@ -15,6 +15,12 @@ test "rich text breaks between words and covers every byte" {
     for l in t.lines { assert l.w <= 80.01 }
 }
 
+test "an opening bracket goes to the next line with the word after it" {
+    let value = "aaaa { bbbb }"
+    let t = wrapped(value, one(value), 60.0)
+    assert t.lines[1].start == 5
+}
+
 test "a word that is too long breaks anywhere" {
     let value = "abcdefghijklmnopqrstuvwxyz"
     let t = wrapped(value, one(value), 40.0)
