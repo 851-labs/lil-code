@@ -244,8 +244,7 @@ test "what is typed in a secret is nowhere in what is drawn or said" {
     b.frame(2)
     let all = std.text.from_utf8_lossy(b.w.slab.v.decl.bytes[..])
     assert !all.contains("zq")
-    let field = ui.key("page").child("4").child("scope").child("key").child("field")
-    assert b.w.a11y.speak(field) == "OpenAI API key, text field, secure, 6 characters"
+    assert b.w.spoken(.SecretField, "OpenAI API key") == .Some("••••••")
 }
 
 test "a secret with the keyboard draws nothing while nobody types" {

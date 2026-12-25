@@ -51,6 +51,7 @@ static void print_element(UiA11yElement *el) {
     say(line, @"title", el.accessibilityTitle);
     say(line, @"label", el.accessibilityLabel);
     say(line, @"value", el.accessibilityValue);
+    say(line, @"placeholder", el.accessibilityPlaceholderValue);
     say(line, @"help", el.accessibilityHelp);
     if (@available(macOS 26.0, *)) {
 #pragma clang diagnostic push
@@ -80,6 +81,9 @@ int main(void) {
             node(9, 0, UI_A11Y_ROLE_BUTTON, "Worked for 12s", "", UI_A11Y_FLAG_COLLAPSED),
             node(10, 0, UI_A11Y_ROLE_DISCLOSURE, "Expand Maps", "", UI_A11Y_FLAG_COLLAPSED),
             node(11, 1, UI_A11Y_ROLE_LIST_ITEM, "Maps", "", UI_A11Y_FLAG_COLLAPSED),
+            node(12, 0, UI_A11Y_ROLE_SEARCH_FIELD, "Search", "", 0),
+            node(13, 0, UI_A11Y_ROLE_SECRET_FIELD, "API key\nEnter your key", "•••", 0),
+            node(14, 0, UI_A11Y_ROLE_TEXT_FIELD, "Name", "Name", 0),
         };
         const uint64_t count = sizeof(nodes) / sizeof(nodes[0]);
         NSView *view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 100, 100)];

@@ -417,8 +417,8 @@ test "VoiceOver hears the name of a progress bar, a spinner and a search" {
     assert b.w.a11y.speak(at("8", "none")) == "Working, progress indicator"
     assert b.w.a11y.speak(at("8", "spin")) == "Loading, progress indicator"
     assert b.w.a11y.speak(at("6", "theme").child("touch")) == "Appearance, radio group, Automatic"
-    assert b.w.a11y.speak(at("7", "find").child("field")) == "Search, text field"
-    assert off.w.a11y.speak(at("7", "find").child("field")) == "Search, text field, abc, dimmed"
+    assert b.w.a11y.speak(at("7", "find").child("field")) == "Search, search text field"
+    assert off.w.a11y.speak(at("7", "find").child("field")) == "Search, search text field, abc, dimmed"
 }
 
 test "a control that is off keeps its kind and value for VoiceOver" {

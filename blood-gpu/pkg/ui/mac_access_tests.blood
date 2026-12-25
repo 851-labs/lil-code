@@ -61,3 +61,17 @@ test "only what opens says whether it is open, and says when that changes" {
         assert out.contains("9 heard AXExpandedChanged\n10 heard AXValueChanged\n11 heard AXRowExpanded\n")
     }
 }
+
+test "a search, a secret and a plain field are told apart, and keep their names" {
+    if std.os.target_os() != 1u8 { return }
+    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
+        let td = std.r#test.TempDir.with_prefix("ui_mac_access_field")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let out = heard(td.join("probe")?, "-DUI_A11Y_TEST")?
+        assert out.contains("12: AXTextField sub=AXSearchField kind=search text field label=Search\n")
+        assert out.contains(
+            "13: AXTextField sub=AXSecureTextField kind=secure text field label=API key value=••• placeholder=Enter your key\n"
+        )
+        assert out.contains("14: AXTextField kind=text field label=Name value=Name\n")
+    }
+}

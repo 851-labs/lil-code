@@ -6,7 +6,7 @@ namespace ui.engine
 fn Role.needs_name(r: Role) -> bool {
     match r {
         .Button | .TextField | .Switch | .Dialog | .CheckBox | .Radio | .RadioGroup | .Slider | .PopUp | .Link => true
-        .Progress | .Disclosure | .TextArea | .Splitter | .Image | .Heading => true
+        .Progress | .Disclosure | .TextArea | .Splitter | .Image | .Heading | .SearchField | .SecretField => true
         .Group | .Grid | .ScrollView | .List | .ListItem | .Label | .Embed => false
     }
 }

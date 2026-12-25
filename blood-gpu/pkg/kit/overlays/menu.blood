@@ -43,6 +43,7 @@ fn menu_clear<Msg>(mut v: ui.View<Msg>, p: Palette, move msg: Msg) {
 fn menu_keys<Msg: std.Clone>(
     mut v: ui.View<Msg>, name: str, move up: Msg, move down: Msg, move choose: Msg, move leave: Msg
 ) {
+    v.describe_role(.SearchField)
     v.describe_name(name)
     v.on_key(.Char { ch: 'p' }, ui.Mods { ctrl: true }, up.clone())
     v.on_key(.Char { ch: 'n' }, ui.Mods { ctrl: true }, down.clone())

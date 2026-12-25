@@ -46,7 +46,9 @@ static NSAccessibilityRole ns_role_for(uint8_t role) {
         case UI_A11Y_ROLE_HEADING:     return @"AXHeading";
         case UI_A11Y_ROLE_LABEL:       return NSAccessibilityStaticTextRole;
         case UI_A11Y_ROLE_BUTTON:      return NSAccessibilityButtonRole;
-        case UI_A11Y_ROLE_TEXT_FIELD:  return NSAccessibilityTextFieldRole;
+        case UI_A11Y_ROLE_TEXT_FIELD:
+        case UI_A11Y_ROLE_SEARCH_FIELD:
+        case UI_A11Y_ROLE_SECRET_FIELD: return NSAccessibilityTextFieldRole;
         case UI_A11Y_ROLE_SWITCH:      return NSAccessibilityCheckBoxRole;
         case UI_A11Y_ROLE_DIALOG:      return NSAccessibilityGroupRole;
         case UI_A11Y_ROLE_EMBED:       return NSAccessibilityGroupRole;
@@ -63,6 +65,11 @@ static NSAccessibilityRole ns_role_for(uint8_t role) {
         case UI_A11Y_ROLE_IMAGE:       return NSAccessibilityImageRole;
         default:                       return NSAccessibilityGroupRole;
     }
+}
+
+// A field of one line, of any kind.
+static bool is_line_field(uint8_t role) {
+    return role == UI_A11Y_ROLE_TEXT_FIELD || role == UI_A11Y_ROLE_SEARCH_FIELD || role == UI_A11Y_ROLE_SECRET_FIELD;
 }
 
 static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, uint32_t len) {
@@ -178,6 +185,8 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
     if (self.roleRaw == UI_A11Y_ROLE_LIST_ITEM) return NSAccessibilityTableRowSubrole;
     if (self.roleRaw == UI_A11Y_ROLE_DIALOG) return NSAccessibilityDialogSubrole;
     if (self.roleRaw == UI_A11Y_ROLE_SWITCH) return NSAccessibilitySwitchSubrole;
+    if (self.roleRaw == UI_A11Y_ROLE_SEARCH_FIELD) return NSAccessibilitySearchFieldSubrole;
+    if (self.roleRaw == UI_A11Y_ROLE_SECRET_FIELD) return NSAccessibilitySecureTextFieldSubrole;
     return nil;
 }
 
@@ -200,8 +209,8 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
 // labelText/valueText pairs are exposed only once.
 - (NSString *)accessibilityLabel {
     if (self.labelText.length == 0) return nil;
-    // A text area's label carries its placeholder on a second line.
-    if (self.roleRaw == UI_A11Y_ROLE_TEXT_AREA) return [self.labelText componentsSeparatedByString:@"\n"].firstObject;
+    // The label of something to type in carries its placeholder on a second line.
+    if (self.isText) return [self.labelText componentsSeparatedByString:@"\n"].firstObject;
     if (self.roleRaw == UI_A11Y_ROLE_BUTTON) return nil;
     // A switch speaks its label through accessibilityTitle and its state through the @0/@1 value.
     if (self.roleRaw == UI_A11Y_ROLE_SWITCH) return nil;
@@ -313,13 +322,13 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
 
 - (NSString *)accessibilityPlaceholderValue {
     NSRange line = [self.labelText rangeOfString:@"\n"];
-    if (self.roleRaw != UI_A11Y_ROLE_TEXT_AREA || line.location == NSNotFound) return nil;
+    if (!self.isText || line.location == NSNotFound) return nil;
     return [self.labelText substringFromIndex:NSMaxRange(line)];
 }
 
 // VoiceOver reads the letters and words that the caret passes through these. Its lines are the
 // text's own, without the wrapping.
-- (BOOL)isText { return self.roleRaw == UI_A11Y_ROLE_TEXT_AREA || self.roleRaw == UI_A11Y_ROLE_TEXT_FIELD; }
+- (BOOL)isText { return self.roleRaw == UI_A11Y_ROLE_TEXT_AREA || is_line_field(self.roleRaw); }
 - (NSString *)accessibilityStringForRange:(NSRange)range {
     if (![self isText] || range.location > self.valueText.length) return nil;
     return [self.valueText substringWithRange:NSMakeRange(range.location, MIN(range.length, self.valueText.length - range.location))];
@@ -771,7 +780,7 @@ static bool store_cursor_rects(UiMacA11y *a, UiA11yStore *st, NSView *view, bool
     NSRect visible = view.visibleRect;
     if (max_n > 0u && !NSIsEmptyRect(visible)) {
         for (UiA11yElement *el in st.textFields) {
-            if (el.roleRaw != UI_A11Y_ROLE_TEXT_FIELD || !el.isAccessibilityEnabled) continue;
+            if (!is_line_field(el.roleRaw) || !el.isAccessibilityEnabled) continue;
             UiCursorRect q;
             if (quantize_cursor_rect([st viewFrameForElement:el], visible, &q)) {
                 buf[count++] = q;
@@ -859,7 +868,7 @@ bool ui_mac_a11y_update(
             NSNumber *key = @(removed[i]);
             UiA11yElement *el = st.byId[key];
             if (el) {
-                if (el.roleRaw == UI_A11Y_ROLE_TEXT_FIELD) {
+                if (is_line_field(el.roleRaw)) {
                     field_bounds_changed = true;
                     [st.textFields removeObject:el];
                 } else {
@@ -959,8 +968,8 @@ bool ui_mac_a11y_update(
                     }
                 }
             }
-            bool was_field = !is_new && (el.roleRaw == UI_A11Y_ROLE_TEXT_FIELD);
-            bool is_field = (n->role == UI_A11Y_ROLE_TEXT_FIELD);
+            bool was_field = !is_new && is_line_field(el.roleRaw);
+            bool is_field = is_line_field(n->role);
             if (was_field || is_field) {
                 bool disabled_diff = !is_new && (((el.flagsRaw ^ n->flags) & UI_A11Y_FLAG_DISABLED) != 0u);
                 bool geom_diff = is_new || el.parentId != n->parent ||

@@ -144,13 +144,10 @@ pub fn secure_field(mut v: ui.View<SecretMsg>, key: str, label: str, s: Secret, 
                 v.decorative()
             }
         }
-        v.describe_role(.TextField)
-        v.describe_name(label)
-        // VoiceOver hears how much is there, never what.
-        v.describe(
-            if o.use.enabled { 0u8 } else { ui.DISABLED },
-            if n == 0 { o.prompt.clone() } else { "secure, ${n} characters" }
-        )
+        v.describe_role(.SecretField)
+        v.describe_name(field_name(label, o.prompt))
+        // VoiceOver hears how much is there, never what. AppKit's field says a dot for each character too.
+        v.describe(if o.use.enabled { 0u8 } else { ui.DISABLED }, "•".repeat(n))
         if !o.use.enabled { return }
         v.on_input(|move ev| -> ui.Reply<SecretMsg> {
             let at = std.num.min<u64>(

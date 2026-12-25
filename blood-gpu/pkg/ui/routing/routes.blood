@@ -305,7 +305,8 @@ priv fn always_tab(decl: Decl, node: u32) -> bool {
     for t in decl.inputs { if t.node == node { return true } }
     let lo = first_mark(decl, node)
     while lo < decl.marks.len() && decl.marks[lo].node == node {
-        if decl.marks[lo].always_tab || decl.marks[lo].role is .Some(.TextField | .TextArea | .List) { return true }
+        if decl.marks[lo].always_tab { return true }
+        if decl.marks[lo].role is .Some(.TextField | .SecretField | .TextArea | .List) { return true }
         lo += 1u64
     }
     false

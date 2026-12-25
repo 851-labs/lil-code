@@ -43,6 +43,10 @@ pub enum Role {
     TextArea
     Splitter
     Image
+    @std.Name(text: "search text field")
+    SearchField
+    @std.Name(text: "secure text field")
+    SecretField
 }
 
 /// Wire discriminant of `Role` matching `UI_A11Y_ROLE_*` in `ui_host_abi.h`.
@@ -72,6 +76,8 @@ pub fn Role.raw(r: ui.engine.Role) -> u8 {
         ui.engine.Role.TextArea => 20u8
         ui.engine.Role.Splitter => 21u8
         ui.engine.Role.Image => 22u8
+        ui.engine.Role.SearchField => 23u8
+        ui.engine.Role.SecretField => 24u8
     }
 }
 
@@ -1471,8 +1477,9 @@ pub fn Scene.spoken<Msg>(w: ui.Scene<Msg>, role: ui.engine.Role, name: str) -> O
     for n in w.a11y.curr.nodes {
         let at = n.label_at.to_u64()
         let label = std.text.from_utf8_lossy(b[at..at + n.label_len.to_u64()])
-        // Its help, if it has any, comes after its name.
-        if n.role != role || (label != name && !label.starts_with("$name\u{1F}")) { continue }
+        // Its help or its placeholder, if it has any, comes after its name.
+        let more = label.starts_with("$name\u{1F}") || label.starts_with("$name\n")
+        if n.role != role || (label != name && !more) { continue }
         return .Some(std.text.from_utf8_lossy(b[n.value_at.to_u64()..(n.value_at + n.value_len).to_u64()]))
     }
     .None

@@ -3160,8 +3160,8 @@ pub fn View.describe_role<Msg>(mut v: ui.View<Msg>, role: ui.engine.Role) {
     v.memo_edit(node.to_u64())
 }
 
-/// Tells a screen reader what the target node is called, when no text of its own says so. For a
-/// `TextArea`, what follows a line break is its placeholder.
+/// Tells a screen reader what the target node is called, when no text of its own says so. For
+/// something to type in, what follows a line break is its placeholder.
 pub fn View.describe_name<Msg>(mut v: ui.View<Msg>, name: str) {
     let .Some(node) = last_scoped_node(v) else { return }
     if name.len == 0 { return }

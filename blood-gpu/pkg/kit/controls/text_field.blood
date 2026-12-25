@@ -45,19 +45,24 @@ pub fn text_field<Msg>(
         if o.use.enabled {
             let st = bare_field(mut v, ink, ui.Insets { bottom: o.h - FIELD_TEXT.top - 16.0, ..FIELD_TEXT }, p)
             v.field("field", o.prompt, value, ui.FieldSpec { w: .Fill, h: .Fill, style: st }, send)
-            v.describe_name(label)
+            v.describe_name(field_name(label, o.prompt))
         } else {
             v.stack(
                 "field", ui.Box { h: .Fill, style: v.style(ui.Style { pad: FIELD_TEXT, clip_children: true }) }
             ) { mut v =>
                 v.describe_role(.TextField)
-                v.describe_name(label)
+                v.describe_name(field_name(label, o.prompt))
                 v.describe(ui.DISABLED, value)
                 v.text_box("words", words, .Fill, .Fixed(16.0), v.style(ui.Style { font, color: .Some(ink) }))
                 v.decorative()
             }
         }
     }
+}
+
+/// The name of a field with its placeholder, unless that says the same.
+fn field_name(label: str, prompt: str) -> str {
+    if prompt == "" || prompt == label { label.clone() } else { "$label\n$prompt" }
 }
 
 /// What is wrong with a field, right under it. It keeps its room while there is nothing to say.
