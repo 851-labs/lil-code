@@ -88,7 +88,8 @@ pub fn table(mut v: ui.View<TableMsg>, s: Table, look: TableLook, rows: [TableRo
         label(mut v, "title $i", look.titles[i], x + inset + LABEL_PAD, 0.0, look.columns[i] - inset - LABEL_PAD * 2.0, ui.Font.aligned(12.0, ui.FACE_MEDIUM, if last { .Right } else { .Left }), p.secondary)
         x += look.columns[i]
     }
-    fill(mut v, "rule", ui.Rect.new(0.0, TABLE_HEAD - 1.0, w, 1.0), p.separator)
+    // An AppKit separator lies half a point over its frame.
+    fill(mut v, "rule", ui.Rect.new(0.0, TABLE_HEAD - 1.5, w, 1.0), p.separator)
     let id = v.scope_id().child("rows")
     let strong = v.is_focused(id)
     let g = v.open_col("rows", ui.Box { w: .Fixed(w), h: .Fixed(look.height(rows.len())), pad: ui.Insets { top: TABLE_HEAD } })
