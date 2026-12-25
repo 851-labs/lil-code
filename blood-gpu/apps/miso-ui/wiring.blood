@@ -26,9 +26,10 @@ fn catalog() -> Vec<Section> {
         Section { group: "Content", id: "images", title: "Images", symbol: "photo", note: "Thumbnails in a strip, with a preview over the window.", words: "pictures preview thumbnail" }
         Section { group: "Content", id: "composer", title: "Composer", symbol: "square.and.pencil", note: "The field a message is written in. It grows with the text.", words: "message prompt send" }
         Section { group: "Conversation", id: "transcript", title: "Transcript", symbol: "text.bubble.fill", note: "Messages, replies and work, as they appear in a conversation.", words: "chat message reply activity card" }
+        Section { group: "Conversation", id: "code", title: "Code and Patches", symbol: "chevron.left.forwardslash.chevron.right", note: "Highlighted source, files and changes. Everything can be selected.", words: "diff source syntax" }
     ]
 }
-fn catalog_size() -> u64 { 20 }
+fn catalog_size() -> u64 { 21 }
 fn section_called(id: str) -> Option<u64> { let all = catalog(); all.find_index({ c => c.id == id }) }
 
 struct Live {
@@ -52,6 +53,7 @@ struct Live {
     images: images.State = images.State {}
     composer: composer.State = composer.start()
     transcript: transcript.State = transcript.start()
+    code: code.State = code.start()
 }
 
 enum LiveMsg {
@@ -75,6 +77,7 @@ enum LiveMsg {
     Images(images.Msg)
     Composer(composer.Msg)
     Transcript(transcript.Msg)
+    Code(code.Msg)
 }
 
 fn Live.draw(l: Live, id: str, w: f32, p: kit.Palette, mut v: ui.View<LiveMsg>) {
@@ -99,6 +102,7 @@ fn Live.draw(l: Live, id: str, w: f32, p: kit.Palette, mut v: ui.View<LiveMsg>) 
         "images" => v.scope("images", |move m: images.Msg| -> LiveMsg { .Images(move m) }) { mut v => images.draw(l.images, w, p, mut v) }
         "composer" => v.scope("composer", |move m: composer.Msg| -> LiveMsg { .Composer(move m) }) { mut v => composer.draw(l.composer, w, p, mut v) }
         "transcript" => v.scope("transcript", |move m: transcript.Msg| -> LiveMsg { .Transcript(move m) }) { mut v => transcript.draw(l.transcript, w, p, mut v) }
+        "code" => v.scope("code", |move m: code.Msg| -> LiveMsg { .Code(move m) }) { mut v => code.draw(l.code, w, p, mut v) }
         _ => {}
     }
 }
@@ -136,5 +140,6 @@ fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
         .Images(m) => cmds.scope(|move m: images.Msg| -> LiveMsg { .Images(move m) }) { mut c => images.on(mut l.images, move m, mut c) }
         .Composer(m) => cmds.scope(|move m: composer.Msg| -> LiveMsg { .Composer(move m) }) { mut c => composer.on(mut l.composer, move m, mut c) }
         .Transcript(m) => cmds.scope(|move m: transcript.Msg| -> LiveMsg { .Transcript(move m) }) { mut c => transcript.on(mut l.transcript, move m, mut c) }
+        .Code(m) => cmds.scope(|move m: code.Msg| -> LiveMsg { .Code(move m) }) { mut c => code.on(mut l.code, move m, mut c) }
     }
 }

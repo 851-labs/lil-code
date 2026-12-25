@@ -1,0 +1,40 @@
+/// Highlighted code, a patch and a file. All of it can be selected and copied.
+namespace miso_ui.code
+
+pub enum Msg { Block(kit.transcript.Msg), Patch(kit.panes.SourceMsg), File(kit.panes.SourceMsg) }
+
+pub struct State { block: kit.transcript.State, patch: kit.panes.SourceView, file: kit.panes.SourceView }
+
+const SWIFT: str = "/// Keeps the first visible row in its place.\nfunc restore(_ anchor: Anchor, in rows: [Row]) -> CGFloat {\n    guard let row = rows.first(where: { $0.id == anchor.id }) else { return 0 }\n    let gap = 12.5 // points\n    print(\"back at \\(row.minY - gap)\")\n    return row.minY - gap\n}"
+const PATCH: str = "@@ -12,7 +12,8 @@ struct Sidebar\n     let rows: [Row]\n-    var offset: CGFloat = 0\n+    var anchor: Anchor?\n+    var gap: CGFloat = 12\n \n     func layout() {\n-        scroll.y = offset\n+        scroll.y = restore(anchor, in: rows)\n     }"
+const PYTHON: str = "import json\nfrom pathlib import Path\n\ndef load(path: str) -> dict:\n    \"\"\"Reads the settings, or none.\"\"\"\n    file = Path(path)\n    if not file.exists():\n        return {}\n    return json.loads(file.read_text())\n\nclass Store:\n    limit = 128\n\n    def __init__(self, path):\n        self.path = path\n        self.values = load(path)\n\n    def get(self, key, default=None):\n        return self.values.get(key, default)\n\n    def __len__(self):\n        return len(self.values)  # at most `limit`"
+
+pub fn start() -> State {
+    let patch = kit.panes.SourceView.new("Patch", kit.panes.Source.patch(PATCH))
+    patch.scrolls = false
+    patch.pad = ui.Insets { left: 14.0, top: 12.0, right: 14.0, bottom: 12.0 }
+    let file = kit.panes.SourceView.new("settings.py", kit.panes.Source.code(PYTHON, "python"))
+    file.pad = ui.Insets { left: 14.0, top: 8.0, right: 14.0, bottom: 8.0 }
+    State { block: kit.transcript.State.reply_alone("```swift\n$SWIFT\n```"), patch, file }
+}
+
+pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let room = std.f32.min(miso_ui.shelf_width(w), 720.0)
+    let well = v.style(ui.Style { bg: .Some(p.fill_weak), radius: kit.RADIUS_PANEL, squircle: true, clip_children: true })
+    miso_ui.shelf(mut v, "Block", 24.0, w, p) { mut v => v.scope("block", |move m: kit.transcript.Msg| -> Msg { .Block(move m) }) { mut v => let _ = s.block.draw_alone(p, mut v, "Code", room) } }
+    miso_ui.shelf(mut v, "Patch", 24.0, w, p) { mut v =>
+        let h = s.patch.height(mut v, room)
+        v.stack("well", ui.Box { w: .Fixed(room), h: .Fixed(h), style: well }) { mut v => v.scope("patch", |move m: kit.panes.SourceMsg| -> Msg { .Patch(m) }) { mut v => s.patch.draw(p, mut v, room, h) } }
+    }
+    miso_ui.shelf(mut v, "File", 24.0, w, p) { mut v =>
+        v.stack("well", ui.Box { w: .Fixed(room), h: .Fixed(240.0), style: well }) { mut v => v.scope("file", |move m: kit.panes.SourceMsg| -> Msg { .File(m) }) { mut v => s.file.draw(p, mut v, room, 240.0) } }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Block(m) => { let _ = cmds.scope(|move m: kit.transcript.Msg| -> Msg { .Block(move m) }) { mut c => s.block.on(move m, mut c) } }
+        .Patch(m) => cmds.scope(|move m: kit.panes.SourceMsg| -> Msg { .Patch(m) }) { mut c => s.patch.on(m, mut c) }
+        .File(m) => cmds.scope(|move m: kit.panes.SourceMsg| -> Msg { .File(m) }) { mut c => s.file.on(m, mut c) }
+    }
+}
