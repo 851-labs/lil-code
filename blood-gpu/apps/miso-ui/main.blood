@@ -10,6 +10,8 @@ enum Msg {
     Filter(str), OpenFirst, EndSearch, Find
     /// Shows the section with this number, and the one before or after.
     Go(u64), Step(i64)
+    /// The keyboard goes to the list.
+    ToList
     ToggleSide, Grip(kit.panes.DividerMsg)
     /// The other look.
     Turn
@@ -27,12 +29,14 @@ struct State {
     side_width: f32 = SIDE_WIDTH
     slide: kit.panes.Slide = kit.panes.Slide.at_rest(kit.panes.Widths { left: SIDE_WIDTH })
     grip: kit.panes.Divider = kit.panes.Divider {}
-    list: kit.navigation.State = kit.navigation.State { name: "Sections", top: LIST_TOP }
+    list: kit.navigation.State = kit.navigation.State { name: "Sections" }
     query: str = ""
     page: Page = Page {}
     live: Live = Live {}
     /// The section to start at.
     first: u64 = 0
+    /// The window has just opened.
+    arriving: bool = true
     /// What the window looks like now.
     dark: bool = false
     look_set: ui.Appearance = .System

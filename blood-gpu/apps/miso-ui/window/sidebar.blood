@@ -36,7 +36,11 @@ fn rows(query: str) -> Vec<kit.navigation.Item> {
 }
 
 fn sidebar(s: State, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    v.scope("list", |move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut v => s.list.draw(p, mut v, w, h) }
+    // Rows end under the search field: on a sidebar's material nothing can blur them away.
+    let room = std.f32.max(1.0, h - LIST_TOP)
+    put(mut v, "sections", ui.Rect.new(0.0, LIST_TOP, w, room), ui.Style { clip_children: true }) { mut v =>
+        v.scope("list", |move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut v => s.list.draw(p, mut v, w, room) }
+    }
     v.stack("over", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
         put(mut v, "search", ui.Rect.new(10.0, kit.TOOLBAR_HEIGHT + SEARCH_TOP, w - 20.0, 28.0), ui.Style {}) { mut v =>
             kit.search(mut v, "find", s.query, kit.Search { w: w - 20.0, name: "Search sections", escape: false }, p, |move q| -> Msg { .Filter(move q) })

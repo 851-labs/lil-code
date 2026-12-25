@@ -9,7 +9,6 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             s.slide.put(kit.panes.Widths { left: s.side_target() })
             s.page.sync.go(s.first)
             s.show_rows(cmds.now())
-            cmds.focus(s.list.focus_id())
             show_menus(mut cmds)
         }
         .Size(w, dark) => { s.wide = w; s.dark = dark; s.slide.put(kit.panes.Widths { left: s.side_target() }) }
@@ -23,6 +22,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .EndSearch => { s.query = ""; s.show_rows(cmds.now()); cmds.focus(s.list.focus_id()) }
         .Find => { if !s.side { s.toggle_side(cmds.now()) }; cmds.focus(search_id()) }
         .Go(i) => s.go(i, mut cmds)
+        .ToList => cmds.focus(s.list.focus_id())
         .Step(by) => {
             let to = s.page.sync.current.to_i64() + by
             if to >= 0 && to < catalog_size().to_i64() { s.go(to.to_u64(), mut cmds) }
@@ -112,6 +112,8 @@ fn after(mut s: State, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (
 /// What the frame on screen changed, if anything. What is read stays in its place when the page gets
 /// another width.
 fn State.notice(mut s: State, mut w: ui.Scene<Msg>) -> Option<Msg> {
+    // The arrow keys work from the start. The list has to be on screen before it can have the keyboard.
+    if s.arriving && w.rect_of(s.list.focus_id()) is .Some(_) { s.arriving = false; return .Some(.ToList) }
     let found = s.page.look(w, !s.slide.busy(w.now_ns) && !s.grip.is_held())
     if found is .Some(_) { return move found }
     let at = section_id(s.page.sync.current)

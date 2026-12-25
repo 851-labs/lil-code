@@ -98,6 +98,77 @@ test "starting at a section opens there" {
     assert d.selected() == Desk.id(last)
     assert (d.top(last) - LINE).abs() < 1.0
 }
+test "the selection follows the wheel to the last section and back" {
+    let d = Desk.make()
+    let last = catalog_size() - 1
+    let seen: u64 = 0
+    for _ in 0..400 {
+        if d.s.page.sync.current == last { break }
+        d.wheel(160.0)
+        // One section at a time, and never back up.
+        assert d.s.page.sync.current == seen || d.s.page.sync.current == seen + 1
+        seen = d.s.page.sync.current
+        assert d.selected() == Desk.id(seen)
+    }
+    assert seen == last
+    for _ in 0..400 { if d.offset() <= 0.0 { break }; d.wheel(-160.0) }
+    d.wait(60)
+    assert d.selected() == Desk.id(0)
+}
+test "the arrow keys go from section to section" {
+    let d = Desk.make()
+    for i in 1..std.num.min<u64>(catalog_size(), 5) {
+        d.press(.Down)
+        assert d.selected() == Desk.id(i)
+        d.wait(30)
+        assert d.selected() == Desk.id(i) && (d.top(i) - LINE).abs() < 1.0
+    }
+    d.press(.Up)
+    d.wait(30)
+    assert d.selected() == Desk.id(std.num.min<u64>(catalog_size(), 5) - 2)
+}
+test "fingers stop a glide where it is" {
+    let d = Desk.make()
+    let last = catalog_size() - 1
+    d.say(.Go(last))
+    d.wait(4)
+    d.send(.Move { x: 800.0, y: 400.0 })
+    d.send(.Pan { x: 800.0, y: 400.0, dy: 10.0 })
+    d.wait(60)
+    assert d.s.page.sync.glide is .None
+    assert d.s.page.sync.current < last && d.selected() == Desk.id(d.s.page.sync.current)
+}
+test "a search leaves the sections that match, and Return opens the first" {
+    let d = Desk.make()
+    d.say(.Find)
+    d.send(.Commit { text: "slider" })
+    d.wait(4)
+    assert d.s.query == "slider"
+    let found = matching("slider")
+    assert !found.is_empty() && found.len() < catalog_size()
+    d.press(.Enter)
+    d.wait(40)
+    assert d.s.page.sync.current == found[0] && (d.top(found[0]) - LINE).abs() < 1.0
+}
+test "a narrower window keeps the section that is being read" {
+    let d = Desk.make()
+    d.say(.Go(3))
+    d.wait(40)
+    d.send(.Resize { width: 760.0, height: 800.0 })
+    d.wait(40)
+    assert d.selected() == Desk.id(3)
+    assert (d.top(3) - LINE).abs() < 1.0
+    for i in 0..catalog_size() { assert d.scene.rect_of(section_id(i)) is .Some(r) && r.w == column_in(760.0 - d.s.side_target()) }
+}
+test "the end of the page is drawn only once it comes near" {
+    let d = Desk.make()
+    let last = catalog_size() - 1
+    d.wait(20)
+    assert d.s.page.draws(0) && !d.s.page.draws(last)
+    d.say(.Go(last))
+    d.wait(60)
+    assert d.s.page.draws(last) && !d.s.page.draws(0)
+}
 test "a dark window comes to rest, and its button makes it light" {
     let s = State { wide: 1240.0 }
     let scene = ui.Scene.new<Msg>(1240.0, 800.0)
