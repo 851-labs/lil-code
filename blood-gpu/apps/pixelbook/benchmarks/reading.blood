@@ -1,0 +1,94 @@
+/// Reads the page as somebody with a pointer does: selects words in the window and looks at what was selected.
+/// So these checks go by what the frame really has at a place.
+namespace pixelbook.benchmarks
+
+/// Selects from one place to another, gives the words, and lets go of them.
+priv fn words_at(mut a: App, mut w: ui.Scene<SceneMsg>, from: (f32, f32), to: (f32, f32)) -> str {
+    w.input_with(mut a, .Move { x: from.0, y: from.1 }, draw_app, on_app)
+    w.input_with(mut a, .Down { x: from.0, y: from.1 }, draw_app, on_app)
+    w.input_with(mut a, .Move { x: to.0, y: to.1 }, draw_app, on_app)
+    w.input_with(mut a, .Up { x: to.0, y: to.1 }, draw_app, on_app)
+    let words = a.stage.talk().selected()
+    w.input_with(mut a, .Down { x: from.0, y: from.1 }, draw_app, on_app)
+    w.input_with(mut a, .Up { x: from.0, y: from.1 }, draw_app, on_app)
+    words
+}
+/// The part of the window that shows the conversation, between its bars.
+priv fn open_page(a: App, w: ui.Scene<SceneMsg>) -> ui.Rect {
+    let r = w.rect_of(talk_id().child("transcript")) ?? ui.Rect.zero()
+    let wide = std.f32.min(kit.COLUMN_WIDTH, r.w - 68.0)
+    let talk = a.stage.talk()
+    ui.Rect.new(r.x + (r.w - wide) / 2.0, r.y + talk.top, wide, r.h - talk.top - talk.bottom)
+}
+
+/// The numbers of the lines `let valueN = N + 1` in these words.
+fn numbered(words: str) -> Vec<u64> {
+    let all: Vec<u64> = []
+    for line in words.split("\n") {
+        if !line.starts_with("let value") { continue }
+        let rest = line["let value".len()..line.len()]
+        let end: u64 = 0
+        while end < rest.len() && rest.byte(end) >= 48 && rest.byte(end) <= 57 { end += 1 }
+        if end > 0 { all.push(std.num.parse_u64(rest[0..end]) ?? 0) }
+    }
+    all
+}
+/// The code line in the middle of the window.
+fn code_line(mut a: App, mut w: ui.Scene<SceneMsg>) -> Option<u64> {
+    if !(a.visit.c is .Code) { return .None }
+    let r = open_page(a, w)
+    let y = r.y + r.h / 2.0
+    let all = numbered(words_at(mut a, mut w, (r.x + 2.0, y), (r.right() - 2.0, y)))
+    if all.is_empty() { .None } else { .Some(all[0]) }
+}
+
+/// Whether the window has the code that belongs at this place, in color.
+fn check_code(mut a: App, mut w: ui.Scene<SceneMsg>, name: str) {
+    if !(a.visit.c is .Code) { return }
+    let r = open_page(a, w)
+    let all = numbered(words_at(mut a, mut w, (r.x + 2.0, r.y + 4.0), (r.right() - 2.0, r.bottom() - 4.0)))
+    a.visit.out.check(!all.is_empty(), "No code at $name")
+    if all.is_empty() { return }
+    a.visit.out.set("${name}Start", all[0].to_f64())
+    a.visit.out.set("${name}End", all[all.len() - 1].to_f64())
+    let inner = true
+    for i in 1..all.len() { if all[i] != all[0] + i { inner = false } }
+    a.visit.out.check(inner, "Incorrect visible lines at $name")
+    if name == "start" { a.visit.out.check(all.contains(1), "Missing first line") }
+    if name == "jump" { a.visit.out.check(all.contains(5000), "Missing middle line") }
+    if name == "end" { a.visit.out.check(all.contains(10000), "Missing last line") }
+    a.visit.out.check(a.stage.talk().colored(), "Syntax colors missing")
+}
+
+/// Every code sample of the answer has a block of its own.
+fn check_sections(mut a: App) {
+    let source = a.visit.input.turns[0].reply
+    let fences: u64 = 0
+    for line in source.split("\n") { if line.starts_with("```") { fences += 1 } }
+    let blocks: u64 = 0
+    for row in a.stage.talk().rows { blocks += row.code_blocks() }
+    a.visit.out.check(blocks == (fences + 1) / 2, "Mixed reply lost sections")
+}
+
+test "numbers of code lines" {
+    assert numbered("let value41 = 41 + 1\nlet value42 = 42 + 1") == [41, 42]
+    assert numbered("ue7 = 7 + 1\nlet value8 = 8 + 1\nReady.") == [8]
+}
+test "half of the way down 10,000 lines is line 5,000" {
+    let input = Input.of(.Code)
+    let a = App { stage: Stage.of(input, true), visit: Visit { c: .Code, kind: .Verify, quick: true, folder: "", input, launch: 0.0, steps: [], out: Outcome { scenario: "code", kind: "verify" } } }
+    let w = ui.Scene.new<SceneMsg>(WIDE, TALL)
+    let shell = ui.FakeShell {}
+    let now: u64 = 1_000_000_000
+    for (name, share) in [("end", 1.0f32), ("jump", 0.5), ("start", 0.0)] {
+        do_deed(mut a, mut w, .To(share))
+        for i in 0..100 {
+            now += 8_000_000
+            w.input_with(mut a, .Tick { now_ns: now }, draw_app, on_app)
+            let _ = w.step_with(a, mut shell, ui.OutlineText {}, draw_app)
+        }
+        check_code(mut a, mut w, name)
+        assert std.text.join(a.visit.out.failures, ", ") == ""
+    }
+    assert (a.visit.out.get("jumpStart") ?? 0.0) > 4900.0
+}

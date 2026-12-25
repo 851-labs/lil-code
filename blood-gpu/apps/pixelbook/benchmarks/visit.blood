@@ -32,6 +32,8 @@ struct Visit {
     motion: Option<Motion> = .None
     feed: Option<Feed> = .None
     kept: Spot = Spot {}
+    /// The code line that was in the middle then.
+    line: Option<u64> = .None
     beat: u64 = 0
     over: bool = false
     problem: bool = false
@@ -161,7 +163,12 @@ fn step_on(mut a: App, mut sh: ui.Window, mut w: ui.Scene<SceneMsg>, t: ui.Turn)
         }
         .Drive { name, ms, speed } => return drive_on(mut a, mut sh, mut w, name, ms, speed, t.seq, now)
         .Stream => return stream_on(mut a, mut w, t.seq, now)
-        .Look(look) => { look_at(mut a, w, look); a.visit.next() }
+        .Size(wide) => if first {
+            sh.set_logical_size(wide.to_u32(), 800)
+            // The loop only hears of a size that a person changes.
+            let _ = sh.post_event(ui.engine.EV_RESIZE, 0, wide.to_i32() * 16, 800 * 16)
+        } else if a.visit.present(now) is .Some(_) { a.visit.next() } else { return (true, 1) }
+        .Look(look) => { look_at(mut a, mut w, look); a.visit.next() }
         .Shoot(name) => {
             // Text and folds come to rest first.
             if now - a.visit.began < 450_000_000 { return (true, 10) }

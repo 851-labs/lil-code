@@ -70,6 +70,7 @@ priv fn Run.measured(r: Run, mut parts: Vec<str>, c: Case, mine: Vec<u64>, whole
     r.add(mut parts, c, .Primary, "jumpMiddle", "Jump", " ms")
     r.add(mut parts, c, .Reopen, "select1", "Select", " ms")
     r.add(mut parts, c, .Reopen, "warm1", "Return", " ms")
+    if r.metric("selectedLine1", c, .Reopen) is .Some(before) && r.metric("returnedLine1", c, .Reopen) is .Some(after) { parts.push("Line ${fixed(before, 0)} → ${fixed(after, 0)} on return") }
     r.add(mut parts, c, .Primary, "updateP95", "Stream p95", " ms")
     r.add(mut parts, c, .Primary, "typingP95", "Typing p95", " ms")
     r.add(mut parts, c, .Primary, "controlSignalP95", "Stationary signal p95", " ms")

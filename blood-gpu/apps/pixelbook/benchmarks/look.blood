@@ -1,7 +1,7 @@
 /// What a worker checks between its movements, and the pictures it takes. None of this is timed.
 namespace pixelbook.benchmarks
 
-fn look_at(mut a: App, w: ui.Scene<SceneMsg>, look: Look) needs { Mac } {
+fn look_at(mut a: App, mut w: ui.Scene<SceneMsg>, look: Look) needs { Mac } {
     let sight = a.stage.talk().sight(w, talk_id())
     match look {
         .Opened => {
@@ -27,13 +27,22 @@ fn look_at(mut a: App, w: ui.Scene<SceneMsg>, look: Look) needs { Mac } {
         .Typed => a.visit.out.check(a.stage.window.composer.text() == SAMPLE, "Composer edit was lost")
         .Settled => { a.visit.out.set("settledMiB", mib()); a.visit.out.set("settledMounted", sight.rows.to_f64()) }
         .Empty => a.visit.out.set("emptyMiB", mib())
-        .Left(_) => { a.visit.kept = spot(a, w) }
+        .Left(i) => {
+            a.visit.kept = spot(a, w)
+            a.visit.line = code_line(mut a, mut w)
+            if a.visit.line is .Some(n) { a.visit.out.set("selectedLine$i", n.to_f64()) }
+        }
         .Back(i) => {
             let now = spot(a, w)
             a.visit.out.check(now.row == a.visit.kept.row, "Return changed the visible entry")
             let drift = (now.y - a.visit.kept.y).abs().to_f64()
             a.visit.out.set("anchorDrift$i", drift)
             a.visit.out.check(drift <= 1.0, "Return changed the reading position")
+            if a.visit.line is .Some(before) {
+                let line = code_line(mut a, mut w)
+                if line is .Some(n) { a.visit.out.set("returnedLine$i", n.to_f64()) }
+                a.visit.out.check(line == .Some(before), "Return changed the visible code line")
+            }
         }
         .Closed(i) => {
             a.visit.out.set("retained${i}MiB", mib())
@@ -45,6 +54,8 @@ fn look_at(mut a: App, w: ui.Scene<SceneMsg>, look: Look) needs { Mac } {
             a.visit.out.check(a.stage.window.composer.text().starts_with("Keep this selection"), "Image loading changed the composer")
         }
         .Copy => a.copies(w)
+        .Lines(name) => check_code(mut a, mut w, name)
+        .Sections => check_sections(mut a)
         .Link => {
             let found = false
             for row in a.stage.talk().rows { if row.links().contains("https://example.org/guide") { found = true } }
@@ -52,8 +63,10 @@ fn look_at(mut a: App, w: ui.Scene<SceneMsg>, look: Look) needs { Mac } {
         }
         .Order => {
             let names = visible_replies(a, w)
+            let spoken = spoken_rows(a, w)
             a.visit.out.set("visibleTextViews", names.len().to_f64())
-            a.visit.out.set("accessibleTextViews", spoken_rows(a, w).to_f64())
+            a.visit.out.set("accessibleTextViews", spoken.to_f64())
+            if spoken != names.len() { a.visit.out.warnings.push("Check the order of visible text with VoiceOver") }
         }
     }
 }
@@ -104,13 +117,11 @@ priv fn visible_replies(a: App, w: ui.Scene<SceneMsg>) -> Vec<(u64, str)> {
     }
     all
 }
-/// How many of them VoiceOver finds.
+/// How many of them VoiceOver finds, one after another in the same order.
 priv fn spoken_rows(a: App, w: ui.Scene<SceneMsg>) -> u64 {
+    let answers = visible_replies(a, w)
     let n: u64 = 0
-    for (_, words) in visible_replies(a, w) {
-        let first = words.split("\n")[0].clone()
-        if w.place_named(first) is .Some(_) || w.place_named(words) is .Some(_) { n += 1 }
-    }
+    for text in w.read_aloud() { if n < answers.len() && answers[n].1.starts_with(text) { n += 1 } }
     n
 }
 

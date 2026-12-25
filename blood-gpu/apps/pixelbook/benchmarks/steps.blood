@@ -2,7 +2,7 @@
 /// inside a function: the window's loop runs a step until it is over and goes on with the next.
 namespace pixelbook.benchmarks
 
-@derive(Copy, Eq) enum Look {
+@derive(Eq) enum Look {
     /// The first screen has text. What it cost to open.
     Opened
     WheelMoved, Middle, Start, Latest
@@ -14,6 +14,8 @@ namespace pixelbook.benchmarks
     /// A conversation is left, and comes back.
     Left(u64), Back(u64), Closed(u64)
     Tool(Tool), Kept, Copy, Link, Order
+    /// The code at a place, and every part of a long answer.
+    Lines(str), Sections
 }
 
 enum Step {
@@ -28,6 +30,8 @@ enum Step {
     Stream
     Write(str)
     Wrap(str)
+    /// Makes the window this wide.
+    Size(f32)
     Look(Look)
     Shoot(str)
 }
@@ -118,7 +122,8 @@ priv fn verifying(mut all: Vec<Step>, c: Case) {
         return
     }
     let places: [(str, f32); 5] = [("end", 1.0), ("three-quarters", 0.75), ("middle", 0.5), ("quarter", 0.25), ("start", 0.0)]
-    for (name, share) in places { all.push(.Do(.To(share))); all.push(.Shoot(name.clone())); if name == "middle" { all.push(.Look(.Copy)) } }
+    for (name, share) in places { all.push(.Do(.To(share))); all.push(.Shoot(name.clone())); all.push(.Look(.Lines(name.clone()))); if name == "middle" { all.push(.Look(.Copy)) } }
+    if c is .Mixed { all.push(.Look(.Sections)) }
     if c is .Blocks { all.push(.Look(.Link)) }
     if c is .Unicode | .LongLine {
         all.push(.Do(.Slide(120.0)))
@@ -129,6 +134,11 @@ priv fn verifying(mut all: Vec<Step>, c: Case) {
     }
     all.push(.Do(.Middle))
     all.push(.Shoot("jump"))
+    all.push(.Look(.Lines("jump")))
     if c is .Chat | .History | .Massive { all.push(.Look(.Middle)) }
     if c is .Chat | .History | .Blocks { all.push(.Look(.Order)) }
+    all.push(.Size(NARROW.to_f32()))
+    all.push(.Shoot("narrow"))
+    all.push(.Size(WIDE))
+    all.push(.Shoot("restored"))
 }
