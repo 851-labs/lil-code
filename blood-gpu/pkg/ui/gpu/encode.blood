@@ -891,7 +891,7 @@ priv fn emit_surface(shown: ui.engine.Shown, theme: ui.tokens.Theme, i: u64, is_
     if !touches_clip(at, clip, quad_reach(shown.style[i], focus)) { return false }
     let clear = ui.Color.clear()
     let overlay = shown.style[i].overlay
-    let frost: f32 = if overlay { shown.style[i].frost * alpha } else { 0.0 }
+    let frost: f32 = shown.style[i].frost * alpha
     let is_glass = is_glass_style(shown.style[i])
     let vibrancy = shown.style[i].vibrancy
     let border_w = ui.nonneg_f32(shown.style[i].border_w)
@@ -926,7 +926,7 @@ priv fn emit_surface(shown: ui.engine.Shown, theme: ui.tokens.Theme, i: u64, is_
         fb.quads.push(apply_quad_clip(fq2, clip, clip_r, mut fb))
     }
     if !has_body { return false }
-    if !vibrancy && (frost > 0.0 || is_glass) {
+    if !vibrancy && ((overlay && frost > 0.0) || is_glass) {
         fb.glass_layers |= if overlay { 2u8 } else { 1u8 }
     }
     if vibrancy {

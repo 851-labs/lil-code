@@ -209,8 +209,8 @@ pub const MAX_MATERIALS: u32 = 8u32
 
 /// `QuadInst.flags`: continuous squircle corners, the modal overlay layer, and a frosted backdrop.
 /// An overlay quad flagged `QUAD_FROST` first lays a blur of what the base layer drew under it
-/// inside its rounded rect, at the opacity in `border.w`; a base-layer quad has nothing under it
-/// to blur, so the flag does nothing there.
+/// inside its rounded rect, at the opacity in `border.w`. A base-layer quad with it is a scroll edge
+/// (`Style.frost`), drawn over the finished base layer.
 pub const QUAD_SQUIRCLE: u32 = 1u32
 pub const QUAD_OVERLAY: u32 = 4u32
 pub const QUAD_FROST: u32 = 16u32

@@ -172,6 +172,11 @@ pub struct Ephemera {
     legacy_bars: bool = false
     /// A click beside the knob goes to that spot instead of paging toward it.
     bar_jumps: bool = false
+    /// Every `Cmds.scroll` that waits for the next layout.
+    scroll_asks: Vec<ui.engine.ScrollAsk> = []
+    /// The window's size: scrollers keep clear of its corners.
+    win_w: f32 = 0.0
+    win_h: f32 = 0.0
     /// When the host saw the input being routed.
     input_ns: u64 = 0
 }
@@ -194,6 +199,7 @@ pub fn Ephemera.with_capacity(cap: u64) -> ui.engine.Ephemera {
         scroll_cap: sc
         scroll_clock: 0u64
         bars: Vec.with_capacity<ui.engine.Bar>(if cap == 0u64 { 0u64 } else { BARS })
+        scroll_asks: Vec.with_capacity<ui.engine.ScrollAsk>(ASKS)
     }
 }
 

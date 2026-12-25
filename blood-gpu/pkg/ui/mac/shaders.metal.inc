@@ -1086,3 +1086,71 @@ fragment FrostedFOut fs_frosted(
     out.source = float4(0.0f, 0.0f, 0.0f, b.a);
     return out;
 }
+
+// The scroll edge under a toolbar: what the base layer drew, blurred and dimmed toward the tint.
+// Measured on macOS 27: half of it is a 2.3 pt Gaussian, so words still show as words, and half a
+// 26 pt one. 39% of that is left over the tint, mixed in encoded sRGB as AppKit does.
+struct EdgeUniforms {
+    float4 rect;
+    float2 viewport_pt;
+    float alpha;
+    float scale;
+    uint linear_target;
+};
+
+constant float EDGE_WIDE = 0.5f;
+constant float EDGE_LEFT = 0.39f;
+
+static inline float3 edge_encode(float3 c) {
+    c = saturate(c);
+    return select(1.055f * pow(c, float3(1.0f / 2.4f)) - 0.055f, c * 12.92f, c <= 0.0031308f);
+}
+static inline float3 edge_decode(float3 c) {
+    c = saturate(c);
+    return select(pow((c + 0.055f) / 1.055f, float3(2.4f)), c / 12.92f, c <= 0.04045f);
+}
+
+vertex FrostedVOut vs_edge(uint vid [[vertex_id]], constant EdgeUniforms &e [[buffer(0)]]) {
+    FrostedVOut out;
+    out.pt = e.rect.xy + e.rect.zw * float2(float(vid & 1u), float(vid >> 1u));
+    out.pos = float4(to_ndc_pt(out.pt, e.viewport_pt), 0.0f, 1.0f);
+    return out;
+}
+
+fragment FrostedFOut fs_edge(
+    FrostedVOut in               [[stage_in]],
+    constant EdgeUniforms &e     [[buffer(0)]],
+    device const QuadInst *quads [[buffer(1)]],
+    device const ClipRect *clips [[buffer(2)]],
+    constant uint &quad_ix       [[buffer(3)]],
+    constant float2 &target_px   [[buffer(4)]],
+    texture2d<float> close       [[texture(0)]],
+    texture2d<float> wide        [[texture(1)]]
+) {
+    device const QuadInst &q = quads[quad_ix];
+    float2 pt = frag_pt(in.pos, e.viewport_pt, target_px, e.scale);
+    float k = clamp(e.alpha, 0.0f, 1.0f);
+    if ((q.flags & 32u) != 0u) {
+        uint cslot = q.flags >> 16u;
+        if (cslot >= 16384u) discard_fragment();
+        k *= clip_coverage(clips[cslot], pt, 0.5f / max(e.scale, 1.0f));
+    } else if (clip_reject(q.clip, pt)) {
+        discard_fragment();
+    }
+    if (k <= 0.0005f) discard_fragment();
+    constexpr sampler s(mag_filter::linear, min_filter::linear, address::clamp_to_edge);
+    float2 uv = pt / max(e.viewport_pt, float2(1.0f));
+    float4 b = mix(close.sample(s, uv), wide.sample(s, uv), EDGE_WIDE);
+    // The quad's own fill is the tint: linear, and already multiplied by its alpha.
+    float4 tint = float4(q.fill);
+    float ta = saturate(tint.a / max(e.alpha, 0.004f));
+    float3 ink = tint.a > 0.0f ? edge_encode(tint.rgb / tint.a) : float3(0.0f);
+    float3 under = e.linear_target != 0u ? edge_encode(b.rgb) : b.rgb;
+    float3 c = under * EDGE_LEFT + ink * ta;
+    // The wide blur moves less than one 8-bit step over many points; noise keeps it from banding.
+    c += (fract(52.9829189f * fract(dot(floor(in.pos.xy), float2(0.06711056f, 0.00583715f)))) - 0.5f) / 255.0f;
+    FrostedFOut out;
+    out.color = float4((e.linear_target != 0u ? edge_decode(c) : c) * k, k);
+    out.source = float4(0.0f, 0.0f, 0.0f, saturate(b.a * EDGE_LEFT + ta));
+    return out;
+}

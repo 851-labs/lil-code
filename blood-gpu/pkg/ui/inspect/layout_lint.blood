@@ -723,7 +723,7 @@ priv fn ll_check_focus_node_fade(d: ui.engine.Decl, s: ui.engine.Shown, id: ui.I
 
 @budget(max_heap_allocs: 0)
 priv fn ll_has_complex_bg(st: ui.Style, alpha: f32) -> bool {
-    st.vibrancy || st.gradient is .Some(_) || ui.engine.is_glass_style(st) || (st.overlay && st.frost * alpha > 0.0)
+    st.vibrancy || st.gradient is .Some(_) || ui.engine.is_glass_style(st) || st.frost * alpha > 0.0
 }
 
 /// One resolved triangle with shifted vertices, clipped AABB, band, and vertex ink alphas.
@@ -1454,7 +1454,7 @@ priv fn ll_compute_bands(d: ui.engine.Decl, s: ui.engine.Shown, pal: ui.Theme, t
                 let is_glass = ui.engine.is_glass_style(st)
                 let vibrancy = st.vibrancy
                 let gradient_none = st.gradient is .None
-                let frost: f32 = if ov_i { st.frost * alpha } else { 0.0 }
+                let frost: f32 = st.frost * alpha
                 let border_w = ui.nonneg_f32(st.border_w)
                 let shadow_alpha = ui.clamp01(ui.nonneg_f32(st.shadow_alpha))
                 let has_body = true

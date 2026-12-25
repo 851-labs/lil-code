@@ -1326,6 +1326,9 @@ priv fn Scene.step_finish_ops<Msg, S: ui.engine.Backend, T: ui.engine.TextSystem
         if w.eph.fit_scrolls(w.slab.v.decl, w.slab.laid, w.now_ns) { w.scroll_moved = true }
         w.slab.ran.push(ui.engine.Phase.Layout)
     }
+    ui.engine.run_scroll_asks(mut w)
+    w.eph.win_w = w.slab.v.vw
+    w.eph.win_h = w.slab.v.vh
     w.surfaces_dirty = false
     if paint {
         let projects_paint = S.projects_paint()
@@ -1588,7 +1591,7 @@ priv fn run_effect<Msg>(mut w: ui.Scene<Msg>, move effect: ui.Effect<Msg>) {
             w.pending = w.pending.join(if prop is .Width | .Height { .Relayout } else { .Paint })
         }
         ui.Effect.Scroll { key, to, animated } => {
-            if ui.engine.scroll_to(mut w, key, to, animated) { w.pending = w.pending.join(.Paint) }
+            ui.engine.ask_scroll(mut w, key, to, animated)
         }
         ui.Effect.Quit => { w.quit = true }
         ui.Effect.Fullscreen => { w.fullscreen = !w.fullscreen }

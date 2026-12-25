@@ -4,30 +4,40 @@ namespace kit.scroll.tests
 
 const MS: u64 = 1_000_000
 
-@derive(Copy, Eq) enum Msg { Tap }
-@derive(Copy) struct App { taps: u64 = 0, tall: f32 = 2000.0, nested: bool = false, axes: kit.scroll.Axes = .Down, over: f32 = 0.0 }
+@derive(Copy, Eq) enum Msg { Tap, Grow }
+@derive(Copy) struct App { taps: u64 = 0, tall: f32 = 2000.0, nested: bool = false, axes: kit.scroll.Axes = .Down, over: f32 = 0.0, cover: bool = false, grows: bool = false }
 
 fn draw(a: App, mut v: ui.View<Msg>) {
-    let spec = kit.scroll.Spec { axes: a.axes, over_top: a.over, fade: .Some(ui.Color.from_rgb(0, 1.0)) }
-    kit.scroll.area(mut v, "page", true, ui.Box { w: .Fixed(400.0), h: .Fixed(300.0) }, spec) { mut v =>
-        if a.nested {
-            v.spacer("before", .Fill, .Fixed(100.0))
-            kit.scroll.area(mut v, "list", true, ui.Box { h: .Fixed(100.0) }, kit.scroll.Spec {}) { mut v => v.spacer("rows", .Fill, .Fixed(400.0)) }
-            kit.scroll.area(mut v, "code", true, ui.Box { h: .Fixed(60.0) }, kit.scroll.Spec { axes: .Across }) { mut v => v.spacer("line", .Fixed(900.0), .Fixed(30.0)) }
+    v.stack("root", ui.Box { h: .Fill }) { mut v =>
+        let spec = kit.scroll.Spec { axes: a.axes, over_top: a.over, edge: .Opaque }
+        kit.scroll.area(mut v, "page", true, ui.Box { w: .Fixed(400.0), h: .Fixed(300.0) }, spec) { mut v =>
+            if a.nested {
+                v.spacer("before", .Fill, .Fixed(100.0))
+                kit.scroll.area(mut v, "list", true, ui.Box { h: .Fixed(100.0) }, kit.scroll.Spec {}) { mut v => v.spacer("rows", .Fill, .Fixed(400.0)) }
+                kit.scroll.area(mut v, "code", true, ui.Box { h: .Fixed(60.0) }, kit.scroll.Spec { axes: .Across }) { mut v => v.spacer("line", .Fixed(900.0), .Fixed(30.0)) }
+            }
+            v.spacer("tall", if a.axes is .Down { .Fill } else { .Fixed(1000.0) }, .Fixed(a.tall - 200.0))
+            v.button("last", "Last", if a.grows { Msg.Grow } else { .Tap })
+            v.spacer("end", .Fill, .Fixed(170.0))
         }
-        v.spacer("tall", if a.axes is .Down { .Fill } else { .Fixed(1000.0) }, .Fixed(a.tall - 200.0))
-        v.button("last", "Last", .Tap)
-        v.spacer("end", .Fill, .Fixed(170.0))
+        if a.cover { v.button_box("cover", "Cover", .Fixed(400.0), .Fixed(200.0), v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0, 1.0)) }), .Tap) }
     }
 }
 enum Outer { In(Msg) }
 fn scoped(a: App, mut v: ui.View<Outer>) { v.scope("page of the app", |move m: Msg| -> Outer { .In(move m) }) { mut v => draw(a, mut v) } }
-fn on(mut a: App, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> { a.taps += 1; move c }
+fn on(mut a: App, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match m {
+        .Tap => { a.taps += 1 }
+        .Grow => { a.tall += 500.0; c.scroll(page(), .End, false) }
+    }
+    move c
+}
 
 struct Rig { app: App, w: ui.Scene<Msg>, sh: ui.FakeShell, now: u64 }
 
-fn rig(app: App) -> Rig {
-    let r = Rig { app, w: ui.Scene.open<Msg>(64, 400.0, 300.0), sh: ui.FakeShell {}, now: 1000 * MS }
+fn rig(app: App) -> Rig { rig_in(app, 440.0, 340.0) }
+fn rig_in(app: App, w: f32, h: f32) -> Rig {
+    let r = Rig { app, w: ui.Scene.open<Msg>(64, w, h), sh: ui.FakeShell {}, now: 1000 * MS }
     r.w.input_with(mut r.app, .Tick { now_ns: r.now }, draw, on)
     let _ = r.w.step_with(r.app, mut r.sh, ui.OutlineText {}, draw)
     move r
@@ -44,12 +54,12 @@ fn Rig.pad(mut r: Rig, x: f32, y: f32, dx: f32, dy: f32, p: ui.ScrollPhase, m: u
     let ev = ui.engine.HostEvent { kind: ui.engine.EV_SCROLL, mods: ui.engine.pack_wheel_mods(ui.Mods {}, p, m, true), a: (dx * 16.0).to_i32(), b: (dy * 16.0).to_i32(), t_ns: r.now }
     if ev.input(x, y) is .Some(i) { r.send(i) }
 }
-fn page() -> ui.Id { kit.scroll.content(ui.key("page")) }
+fn page() -> ui.Id { kit.scroll.content(ui.key("root").child("page")) }
 fn list() -> ui.Id { kit.scroll.content(page().child("list")) }
 fn code() -> ui.Id { kit.scroll.content(page().child("code")) }
 fn Rig.y(r: Rig) -> f32 { r.w.eph.scroll_at(page(), r.now).x }
 fn Rig.part(r: Rig, bar: str, name: str) -> (ui.Rect, f32) {
-    let id = ui.key("page").child(bar).child("zone").child(name)
+    let id = ui.key("root").child("page").child(bar).child("zone").child(name)
     let i = (r.w.slab.v.decl.find(id) ?? 0).to_u64()
     (r.w.slab.shown.presented[i], r.w.slab.shown.alpha[i])
 }
@@ -274,9 +284,9 @@ test "Tab and Cmds.scroll bring a control into view, clear of the bar over it" {
     assert ui.engine.reveal_offset(500.0, 520.0, 20.0, 300.0, 52.0, 0.0, 2000.0) == 468.0
 }
 
-test "content under a bar fades in only once there is some" {
+test "the edge under a bar shows only once there is content under it" {
     let r = rig(App { over: 52.0 })
-    let edge = ui.key("page").child(ui.engine.EDGE_TOP_KEY)
+    let edge = ui.key("root").child("page").child(ui.engine.EDGE_TOP_KEY)
     let i = (r.w.slab.v.decl.find(edge) ?? 0).to_u64()
     assert r.w.slab.shown.alpha[i + 1] == 0.0
     r.pad(100.0, 100.0, 0.0, 0.0 - 40.0, .Began, .None)
@@ -284,7 +294,9 @@ test "content under a bar fades in only once there is some" {
     // The scroller starts below the bar.
     let (k, _) = r.knob()
     assert k.y >= 55.0
-    assert kit.scroll.cover(0.0) > 0.9 && kit.scroll.cover(1.0) == 0.0
+    // The blur is as tall as the bar and its hairline lies just past it.
+    let (blur, line) = (r.w.slab.shown.presented[i + 1], r.w.slab.shown.presented[i + 2])
+    assert blur.h == 52.0 && line.y == 52.0 && line.h == 0.5
 }
 
 test "a mouse wheel eases and stays with the view it started on" {
@@ -308,4 +320,135 @@ test "Reduce Motion lands at once" {
     r.w.prefer(.Reduced)
     r.send(.Key { key: .PageDown })
     assert r.y() == 290.0
+}
+
+/// Pulls the view under `(x, y)` past its start, lets go and waits until it is on its way back.
+fn Rig.bounce(mut r: Rig, x: f32, y: f32) {
+    r.pad(x, y, 0.0, 10.0, .Began, .None)
+    for _ in 0..40 { r.wait(16); r.pad(x, y, 0.0, 10.0, .Changed, .None) }
+    r.wait(8)
+    r.pad(x, y, 0.0, 0.0, .Ended, .None)
+    r.wait(50)
+}
+fn Rig.swipe(mut r: Rig, x: f32, y: f32, dx: f32, dy: f32) {
+    r.pad(x, y, dx, dy, .Began, .None)
+    r.wait(8)
+    r.pad(x, y, dx, dy, .Changed, .None)
+    r.wait(8)
+    r.pad(x, y, 0.0, 0.0, .Ended, .None)
+}
+
+test "a swipe the other way during a bounce lets the bounce finish" {
+    for axes in [kit.scroll.Axes.Both, .Down] {
+        let r = rig(App { axes })
+        r.bounce(100.0, 100.0)
+        let out = r.y()
+        assert out < 0.0 - 5.0
+        r.pad(100.0, 100.0, 0.0 - 20.0, 1.0, .Began, .None)
+        // It goes on from where it was, while the fingers are still down.
+        assert near(r.y(), out, 0.01)
+        r.wait(100)
+        assert r.y() > out + 5.0
+        r.pad(100.0, 100.0, 0.0, 0.0, .Ended, .None)
+        r.wait(900)
+        assert r.y() == 0.0 && !r.w.eph.scroll_busy(r.now)
+    }
+}
+
+test "a swipe on another view during a bounce lets the bounce finish" {
+    let r = rig(App { nested: true })
+    r.bounce(100.0, 150.0)
+    assert r.w.eph.scroll_at(list(), r.now).x < 0.0 - 5.0
+    r.swipe(100.0, 50.0, 0.0, 0.0 - 20.0)
+    r.wait(900)
+    assert r.w.eph.scroll_at(list(), r.now).x == 0.0 && r.y() == 40.0
+}
+
+test "resting fingers hold a bounce, and lifting them lets it go" {
+    for lift in [ui.ScrollPhase.Cancelled, .Ended] {
+        let r = rig(App {})
+        r.bounce(100.0, 100.0)
+        r.pad(100.0, 100.0, 0.0, 0.0, .MayBegin, .None)
+        let held = r.y()
+        r.wait(2000)
+        assert held < 0.0 - 5.0 && r.y() == held
+        r.pad(100.0, 100.0, 0.0, 0.0, lift, .None)
+        r.wait(900)
+        assert r.y() == 0.0
+    }
+    // The window losing the pointer lets go too, and so does a wheel step on another view.
+    let r = rig(App { nested: true })
+    r.bounce(100.0, 150.0)
+    r.pad(100.0, 150.0, 0.0, 0.0, .MayBegin, .None)
+    r.send(.Cancel)
+    r.wait(900)
+    assert r.w.eph.scroll_at(list(), r.now).x == 0.0
+}
+
+test "whatever is drawn over a scroller takes the click and the hover" {
+    for always in [false, true] {
+        let r = rig(App { cover: true })
+        r.w.prefer_scrollers(always, false)
+        r.w.eph.bar_show(page(), .Y, r.now, false, true)
+        r.wait(16)
+        r.send(.Move { x: 393.0, y: 150.0 })
+        assert r.w.eph.hover == ui.key("root").child("cover")
+        r.send(.Down { x: 393.0, y: 150.0 })
+        r.send(.Up { x: 393.0, y: 150.0 })
+        r.wait(300)
+        assert r.app.taps == 1 && r.y() == 0.0
+        // Below the cover the scroller still pages.
+        r.send(.Down { x: 393.0, y: 250.0 })
+        r.send(.Up { x: 393.0, y: 250.0 })
+        r.wait(300)
+        assert r.app.taps == 1 && r.y() == 290.0
+    }
+}
+
+test "arrows go to a view that scrolls their way" {
+    let r = rig(App { axes: .Across, tall: 201.0 })
+    r.send(.Key { key: .Right })
+    r.wait(250)
+    assert r.w.eph.scroll_x_at(page(), r.now).x == ui.engine.LINE && r.w.key_handled
+    r.send(.Key { key: .Left, mods: ui.Mods { cmd: true } })
+    r.wait(250)
+    assert r.w.eph.scroll_x_at(page(), r.now).x == 0.0
+    // After a swipe on the wide code, sideways keys go on there and the others go to the page.
+    let n = rig(App { nested: true })
+    n.swipe(100.0, 230.0, 0.0 - 20.0, 0.0)
+    n.send(.Key { key: .Right })
+    n.wait(250)
+    assert n.w.eph.scroll_x_at(code(), n.now).x == 50.0 && n.y() == 0.0
+    n.send(.Key { key: .Down })
+    n.wait(250)
+    assert n.w.eph.scroll_x_at(code(), n.now).x == 50.0 && n.y() == ui.engine.LINE
+}
+
+test "Cmds.scroll sees the content its own message added" {
+    let r = rig(App { grows: true })
+    r.send(.Key { key: .End })
+    r.wait(300)
+    let end = r.y()
+    let i = (r.w.slab.v.decl.find(page().child("last")) ?? 0).to_u64()
+    let at = r.w.slab.shown.presented[i]
+    r.send(.Down { x: at.x + 5.0, y: at.y + 5.0 })
+    r.send(.Up { x: at.x + 5.0, y: at.y + 5.0 })
+    r.wait(16)
+    assert end > 1000.0 && r.y() == end + 500.0
+}
+
+test "scrollers keep clear of the window's corners and of each other" {
+    let r = rig_in(App { axes: .Both }, 400.0, 300.0)
+    r.w.eph.bar_show(page(), .Y, r.now, false, true)
+    r.w.eph.bar_show(page(), .X, r.now, false, true)
+    r.wait(16)
+    let (down, _) = r.part(ui.engine.BAR_Y_KEY, "track")
+    let (across, _) = r.part(ui.engine.BAR_X_KEY, "track")
+    assert down.y == 10.5 && down.y + down.h == 280.0
+    assert across.x == 10.5 && across.x + across.w == 380.0
+    let one = rig_in(App {}, 400.0, 300.0)
+    one.w.eph.bar_show(page(), .Y, one.now, false, true)
+    one.wait(16)
+    let (alone, _) = one.part(ui.engine.BAR_Y_KEY, "track")
+    assert alone.y + alone.h == 289.5
 }
