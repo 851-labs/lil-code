@@ -53,6 +53,111 @@ test "a drag moves the glass with the pointer and a drop brings it back" {
     assert std.f32.abs(c.rect.x - a.rect.x) < 0.1 && std.f32.abs(c.rect.y - a.rect.y) < 0.1
 }
 
+test "a dragged panel keeps its size and stays under the pointer on every side" {
+    let s = pixelbook.materials.State {}
+    let sh = ui.Window.headless(.Dark)
+    let w = ui.Scene.open<pixelbook.materials.Msg>(1024, 1000.0, 780.0)
+    step(mut w, mut s, mut sh, 10)
+    let .Some(a) = w.surface(PANEL) else { assert false; return }
+    let ms: u64 = 18
+    for to in [(140.0f32, 0.0f32), (-200.0, 0.0), (300.0, -650.0), (0.0, 60.0), (-400.0, 90.0)] {
+        ui.dispatch_with(mut w, mut s, .Drag(to.0, to.1), draw, on)
+        step(mut w, mut s, mut sh, ms)
+        ms += 8
+        let .Some(b) = w.surface(PANEL) else { assert false; return }
+        assert std.f32.abs(b.rect.w - 520.0) < 0.1 && std.f32.abs(b.rect.h - 104.0) < 0.1
+        assert std.f32.abs(b.rect.x - a.rect.x - to.0) < 0.1
+        assert std.f32.abs(b.rect.y - a.rect.y - to.1) < 0.1
+    }
+}
+
+test "a panel squeezed by a narrow window keeps that width in a drag" {
+    let s = pixelbook.materials.State {}
+    let sh = ui.Window.headless(.Dark)
+    let w = ui.Scene.open<pixelbook.materials.Msg>(1024, 700.0, 780.0)
+    step(mut w, mut s, mut sh, 10)
+    let .Some(a) = w.surface(PANEL) else { assert false; return }
+    assert a.rect.w == 388.0
+    ui.dispatch_with(mut w, mut s, .Grab(0.0, 0.0, a.rect.w), draw, on)
+    ui.dispatch_with(mut w, mut s, .Drag(50.0, -20.0), draw, on)
+    step(mut w, mut s, mut sh, 18)
+    let .Some(b) = w.surface(PANEL) else { assert false; return }
+    assert std.f32.abs(b.rect.w - 388.0) < 0.1 && std.f32.abs(b.rect.x - a.rect.x - 50.0) < 0.1
+}
+
+test "a panel caught on its way back stays where it was caught" {
+    let s = pixelbook.materials.State {}
+    let sh = ui.Window.headless(.Dark)
+    let w = ui.Scene.open<pixelbook.materials.Msg>(1024, 1000.0, 780.0)
+    step(mut w, mut s, mut sh, 10)
+    ui.dispatch_with(mut w, mut s, .Drag(100.0, -300.0), draw, on)
+    run(mut w, mut s, mut sh, 18, 60)
+    ui.dispatch_with(mut w, mut s, .Drop, draw, on)
+    run(mut w, mut s, mut sh, 60, 141)
+    let .Some(a) = w.surface(PANEL) else { assert false; return }
+    // Pressed and moved by the real route: the pointer goes down on the panel.
+    let (x, y) = (a.rect.x + 100.0, a.rect.y + 20.0)
+    w.input_with(mut s, .Down { x, y }, draw, on)
+    w.input_with(mut s, .Move { x: x + 10.0, y: y + 5.0 }, draw, on)
+    step(mut w, mut s, mut sh, 141)
+    let .Some(b) = w.surface(PANEL) else { assert false; return }
+    assert std.f32.abs(b.rect.x - a.rect.x - 10.0) < 1.0
+    assert std.f32.abs(b.rect.y - a.rect.y - 5.0) < 1.0
+}
+
+const POPOVER: u32 = 0x0300_0002
+
+test "the popover fades in and out and moves with the page as the inspector opens" {
+    let s = pixelbook.materials.State { inspector: false }
+    let sh = ui.Window.headless(.Dark)
+    let w = ui.Scene.open<pixelbook.materials.Msg>(1024, 1000.0, 780.0)
+    step(mut w, mut s, mut sh, 10)
+    assert w.surface(POPOVER) is .None
+    ui.dispatch_with(mut w, mut s, .Popover(true), draw, on)
+    let last: f32 = 0.0
+    let between: u64 = 0
+    let ms: u64 = 18
+    while ms < 200 {
+        step(mut w, mut s, mut sh, ms)
+        ms += 8
+        let .Some(o) = w.surface(POPOVER) else { continue }
+        assert o.alpha >= last
+        if o.alpha > 0.05 && o.alpha < 0.95 { between += 1 }
+        last = o.alpha
+    }
+    assert between > 5
+    run(mut w, mut s, mut sh, 200, 1500)
+    ui.dispatch_with(mut w, mut s, .Popover(false), draw, on)
+    ui.dispatch_with(mut w, mut s, .Inspector(true), draw, on)
+    ms = 1500
+    let seen: u64 = 0
+    while ms < 3000 {
+        step(mut w, mut s, mut sh, ms)
+        ms += 8
+        let .Some(o) = w.surface(POPOVER) else { continue }
+        seen += 1
+        if w.surface(ui.Pane.Inspector.slot(1)) is .Some(side) { assert o.rect.x + o.rect.w <= side.rect.x }
+    }
+    assert seen > 5
+    assert w.surface(POPOVER) is .None
+}
+
+test "regular glass crossfades to clear glass" {
+    let s = pixelbook.materials.State {}
+    let sh = ui.Window.headless(.Dark)
+    let w = ui.Scene.open<pixelbook.materials.Msg>(1024, 1000.0, 780.0)
+    step(mut w, mut s, mut sh, 10)
+    let clear = ui.Pane.GlassClear.slot(1)
+    assert w.surface(clear) is .None
+    ui.dispatch_with(mut w, mut s, .Clear(true), draw, on)
+    run(mut w, mut s, mut sh, 18, 100)
+    let .Some(a) = w.surface(PANEL) else { assert false; return }
+    let .Some(b) = w.surface(clear) else { assert false; return }
+    assert a.rect == b.rect && a.alpha < 1.0 && b.alpha < 1.0 && std.f32.abs(a.alpha + b.alpha - 1.0) < 0.01
+    run(mut w, mut s, mut sh, 100, 3000)
+    assert w.surface(PANEL) is .None && w.surface(clear) is .Some(_)
+}
+
 test "a closed inspector leaves no material behind" {
     let s = pixelbook.materials.State {}
     let sh = ui.Window.headless(.Dark)

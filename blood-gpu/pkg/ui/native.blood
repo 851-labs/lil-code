@@ -69,17 +69,19 @@ pub fn Pane.slot(p: ui.Pane, id: u32, group: u32 = 0) -> u32 {
 }
 
 /// The look of a glass pane. Its opacity is the opacity of the node it is on.
+/// macOS can't blend its two styles, so a panel between them shows both, each at part strength.
 @derive(Copy, Eq)
 pub struct GlassLook {
     id: u32
     radius: f32 = 0.0
-    clear: bool = false
+    /// 0 is the regular style and 1 the clear one. Between them `glass_box` crossfades.
+    clear: f32 = 0.0
     /// Mixed into the glass by macOS. Use a low opacity, or none.
     tint: Option<ui.Color> = .None
     group: u32 = 0
 }
 
-fn GlassLook.slot(g: ui.GlassLook) -> u32 { (if g.clear { ui.Pane.GlassClear } else { ui.Pane.Glass }).slot(g.id, g.group) }
+fn GlassLook.slot(g: ui.GlassLook) -> u32 { (if g.clear >= 0.5 { ui.Pane.GlassClear } else { ui.Pane.Glass }).slot(g.id, g.group) }
 
 /// A leaf that macOS fills. Leave everything over a `Sidebar` or `Inspector` without a background.
 pub fn View.pane<Msg>(mut v: ui.View<Msg>, key: str, p: ui.Pane, id: u32, w: ui.Sizing, h: ui.Sizing, radius: f32) {
@@ -93,16 +95,44 @@ pub fn View.glass<Msg>(mut v: ui.View<Msg>, key: str, g: ui.GlassLook, w: ui.Siz
     v.decorative()
 }
 
+fn View.glass_layers<Msg>(mut v: ui.View<Msg>, look: ui.GlassLook) {
+    let t = ui.clamp01(look.clear)
+    if t < 1.0 { v.glass_layer("glass", ui.Pane.Glass, look, 1.0 - t) }
+    if t > 0.0 { v.glass_layer("glass clear", ui.Pane.GlassClear, look, t) }
+}
+
+priv fn View.glass_layer<Msg>(mut v: ui.View<Msg>, key: str, p: ui.Pane, g: ui.GlassLook, opacity: f32) {
+    v.surface_styled(key, p.slot(g.id, g.group), .Fill, .Fill, v.style(ui.Style { radius: g.radius, squircle: true, color: g.tint, opacity }))
+    v.decorative()
+}
+
 /// A Liquid Glass panel with `body` drawn on it by Metal. Give `b` its size. Fade the whole panel
-/// with the opacity of `b`'s style, or with its `fade_enter` and `fade_exit`.
+/// with the opacity of `b`'s style. A panel that opens and closes is a `glass_shown`.
 @inline
 pub fn View.glass_box<Msg>(mut v: ui.View<Msg>, key: str, look: ui.GlassLook, b: ui.Box, body: |mut ui.View<Msg>| -> ()) {
     let g = v.open_stack(key, b)
-    v.glass("glass", look, .Fill, .Fill)
+    v.glass_layers(look)
     let on = v.open_col("on", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) })
     body(mut v)
     v.end(move on)
     v.end(move g)
+}
+
+/// A `glass_box` that fades in and out as `open` changes. Call it in every draw, open or not. A
+/// closing panel is still laid out, so it moves and is clipped with what is around it. A panel with
+/// `fade_exit` would stay where it was. The words leave a little before the glass under them.
+@inline
+pub fn View.glass_shown<Msg>(mut v: ui.View<Msg>, key: str, look: ui.GlassLook, open: bool, b: ui.Box, body: |mut ui.View<Msg>| -> ()) {
+    let t = ui.clamp01(v.spring(key, if open { 1.0 } else { 0.0 }, ui.motion.SETTLE))
+    if t > 0.0 {
+        let whole = v.open_stack(key, ui.Box { w: b.w, h: b.h, style: v.style(ui.Style { opacity: t }) })
+        v.glass_box("panel", look, b) { mut v =>
+            let words = v.open_col("words", ui.Box { h: .Fill, style: v.style(ui.Style { opacity: ui.clamp01(t * 1.6 - 0.6) }) })
+            body(mut v)
+            v.end(move words)
+        }
+        v.end(move whole)
+    }
 }
 
 /// `glass_box` with the regular look.

@@ -7,7 +7,8 @@ namespace pixelbook.materials
 
 pub enum Msg {
     Turn(Shape), SetTint(Tint), Clear(bool), Spread(bool), Inspector(bool), Popover(bool)
-    Drag(f32, f32), Drop
+    /// Taken hold of where its springs have it, at the width the window leaves it.
+    Grab(f32, f32, f32), Drag(f32, f32), Drop
     Step
 }
 
@@ -20,6 +21,10 @@ pub struct State {
     popover: bool = false
     dx: f32 = 0.0
     dy: f32 = 0.0
+    /// Where the panel was when it was taken hold of, and how wide.
+    from_x: f32 = 0.0
+    from_y: f32 = 0.0
+    held_w: f32 = 0.0
     dragging: bool = false
     /// Runs every change in a loop, for captures and measurements: pixelbook --tour
     tour: bool = false
@@ -90,14 +95,14 @@ fn knob(p: kit.Palette, mut v: ui.View<Msg>, key: str, symbol: str) {
 }
 
 /// Three buttons that run together into one capsule and pull apart again.
-fn beads(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+fn beads(s: State, p: kit.Palette, clear: f32, mut v: ui.View<Msg>) {
     let open = v.spring("spread", if s.spread { 1.0 } else { 0.0 }, TURN)
     let gap = open * 34.0 - 2.0
     let symbols = ["sidebar.left", "square.and.pencil", "ellipsis"]
     v.row("beads", ui.Box { justify: .Center, pad: ui.Insets { top: 76.0 } }) { mut v =>
         for i in 0..3u64 {
             if i > 0 { v.spacer("gap ${i}", .Fixed(std.num.max<f32>(gap, 0.0)), .Fixed(1.0)) }
-            v.glass_box("bead ${i}", ui.GlassLook { id: 10 + i.to_u32(), radius: 20.0, group: GROUP, clear: s.clear, tint: s.tint.color(p) }, ui.Box { w: .Fixed(44.0), h: .Fixed(40.0) }) { mut v => knob(p, mut v, "knob", symbols[i]) }
+            v.glass_box("bead ${i}", ui.GlassLook { id: 10 + i.to_u32(), radius: 20.0, group: GROUP, clear, tint: s.tint.color(p) }, ui.Box { w: .Fixed(44.0), h: .Fixed(40.0) }) { mut v => knob(p, mut v, "knob", symbols[i]) }
         }
     }
 }
@@ -146,7 +151,23 @@ fn body(mut v: ui.View<Msg>, key: str, on: bool, draw: |mut ui.View<Msg>| -> ())
     }
 }
 
-fn panel(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+/// A box at the bottom center, `dx`, `dy` away from its place. There a narrow window squeezes it.
+/// Away from it, it keeps the width `held` and is cut at the edge.
+@inline
+fn place(mut v: ui.View<Msg>, w: f32, h: f32, held: f32, dx: f32, dy: f32, draw: |mut ui.View<Msg>| -> ()) {
+    let away = dx != 0.0 || dy != 0.0
+    let ax = std.f32.abs(dx) * 2.0
+    let ay = std.f32.abs(dy) * 2.0
+    // Twice the room on one side of a centered box moves what is in it by half of that.
+    let pad = ui.Insets { left: if dx > 0.0 { ax } else { 0.0 }, right: if dx < 0.0 { ax } else { 0.0 }, top: if dy > 0.0 { ay } else { 0.0 }, bottom: if dy < 0.0 { ay } else { 0.0 } }
+    v.col("place", ui.Box { h: .Fill, align: .Center, justify: .End, pad: ui.Insets { left: 16.0, right: 16.0, bottom: 28.0 } }) { mut v =>
+        v.col("rail", ui.Box { w: .Fill, max_w: w, h: .Fixed(h), align: .Center, justify: .Center }) { mut v =>
+            v.col("moved", ui.Box { w: if away { .Fixed(held + ax) } else { .Fill }, h: .Fixed(h + ay), pad }) { mut v => draw(mut v) }
+        }
+    }
+}
+
+fn panel(s: State, p: kit.Palette, clear: f32, mut v: ui.View<Msg>) {
     let (to_w, to_h, to_r) = s.shape.size()
     let w = v.spring("w", to_w, TURN)
     let h = v.spring("h", to_h, TURN)
@@ -156,21 +177,18 @@ fn panel(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     let sx = v.spring("dx", s.dx, follow)
     let sy = v.spring("dy", s.dy, follow)
     let (dx, dy) = if s.dragging { (s.dx, s.dy) } else { (sx, sy) }
-    let pad = ui.Insets { left: 16.0 + std.num.max<f32>(dx * 2.0, 0.0), right: 16.0 + std.num.max<f32>(dx * -2.0, 0.0), bottom: std.num.max<f32>(28.0 - dy, 0.0) }
-    v.col("place", ui.Box { h: .Fill, align: .Center, justify: .End, pad }) { mut v =>
-        let look = ui.GlassLook { id: 1, radius: r, clear: s.clear, tint: if s.probe { .Some(ui.Color.from_rgb(0x00FF00, 1.0)) } else { s.tint.color(p) } }
-        // A narrow window squeezes the panel rather than cutting it.
-        v.stack("frame", ui.Box { w: .Fill, max_w: w, h: .Fixed(h) }) { mut v =>
-            v.on_drag { e => if e.kind is .Start | .Move { .Some(.Drag(e.dx, e.dy)) } else { .Some(.Drop) } }
-            if s.probe {
-                v.stack("marks", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
-                    let red = ui.Color.from_rgb(0xFF0000, 1.0)
-                    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(-14.0, h * 0.5 - 8.0, 8.0, 16.0), fill: red })
-                    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(w + 6.0, h * 0.5 - 8.0, 8.0, 16.0), fill: red })
-                    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(w * 0.5 - 8.0, -14.0, 16.0, 8.0), fill: red })
-                    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(w * 0.5 - 8.0, h + 6.0, 16.0, 8.0), fill: red })
+    let held = if s.held_w > 0.0 { std.num.min<f32>(w, s.held_w) } else { w }
+    place(mut v, w, h, held, dx, dy) { mut v =>
+        v.stack("frame", ui.Box { h: .Fixed(h) }) { mut v =>
+            v.on_drag { e =>
+                match e.kind {
+                    .Start => .Some(.Grab(dx, dy, if e.rect.w < w - 1.0 { e.rect.w } else { 0.0 }))
+                    .Move => .Some(.Drag(e.dx, e.dy))
+                    _ => .Some(.Drop)
                 }
             }
+            if s.probe { marks(w, h, mut v) }
+            let look = ui.GlassLook { id: 1, radius: r, clear, tint: if s.probe { .Some(ui.Color.from_rgb(0x00FF00, 1.0)) } else { s.tint.color(p) } }
             v.glass_box("panel", look, ui.Box { h: .Fill, style: v.style(ui.Style { clip_children: true, radius: r, squircle: true }) }) { mut v =>
                 if !s.probe {
                     v.stack("bodies", ui.Box { h: .Fill }) { mut v =>
@@ -184,13 +202,23 @@ fn panel(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     }
 }
 
-fn popover(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
-    if !s.popover { return }
+/// A red mark 6 points outside the middle of each edge.
+fn marks(w: f32, h: f32, mut v: ui.View<Msg>) {
+    v.stack("marks", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+        let red = ui.Color.from_rgb(0xFF0000, 1.0)
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(-14.0, h * 0.5 - 8.0, 8.0, 16.0), fill: red })
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(w + 6.0, h * 0.5 - 8.0, 8.0, 16.0), fill: red })
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(w * 0.5 - 8.0, -14.0, 16.0, 8.0), fill: red })
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(w * 0.5 - 8.0, h + 6.0, 16.0, 8.0), fill: red })
+    }
+}
+
+fn popover(s: State, p: kit.Palette, clear: f32, mut v: ui.View<Msg>) {
     v.row("popover place", ui.Box { justify: .End, pad: ui.Insets { top: 64.0, right: 24.0 } }) { mut v =>
-        v.glass_box("popover", ui.GlassLook { id: 2, radius: 16.0, clear: s.clear, tint: s.tint.color(p) }, ui.Box { w: .Fixed(240.0), h: .Fixed(120.0), style: v.style(ui.Style { fade_enter: true, fade_exit: true }) }) { mut v =>
+        v.glass_shown("popover", ui.GlassLook { id: 2, radius: 16.0, clear, tint: s.tint.color(p) }, s.popover, ui.Box { w: .Fixed(240.0), h: .Fixed(120.0) }) { mut v =>
             v.col("text", ui.Box { h: .Fill, gap: 6.0, pad: ui.Insets.all(16.0) }) { mut v =>
                 v.text("title", "Fades in and out", v.style(text(p, kit.BODY, ui.FACE_SEMIBOLD, p.label)))
-                v.text("note", "The glass and the words on it share one opacity.", v.style(text(p, kit.BODY, ui.FACE_REGULAR, p.secondary)))
+                v.text("note", "The glass stays a moment longer than the words.", v.style(text(p, kit.BODY, ui.FACE_REGULAR, p.secondary)))
             }
         }
     }
@@ -233,16 +261,17 @@ fn inspector(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 
 pub fn draw(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     let open = v.spring("inspector", if s.inspector { 1.0 } else { 0.0 }, ui.motion.REFLOW)
+    let clear = v.spring("clear", if s.clear { 1.0 } else { 0.0 }, ui.motion.SETTLE)
     v.row("materials", ui.Box { h: .Fill }) { mut v =>
         v.stack("middle", ui.Box { h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
             if s.probe {
                 v.rect("black", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0, 1.0)) }) })
             } else {
                 river(s, p, mut v)
-                beads(s, p, mut v)
-                popover(s, p, mut v)
+                beads(s, p, clear, mut v)
+                popover(s, p, clear, mut v)
             }
-            panel(s, p, mut v)
+            panel(s, p, clear, mut v)
             v.row("bar", ui.Box { h: .Fixed(52.0), align: .Center, justify: .End, pad: ui.Insets { right: 12.0 } }) { mut v =>
                 v.glass_box("toggle", ui.GlassLook { id: 3, radius: 18.0 }, ui.Box { w: .Fixed(44.0), h: .Fixed(36.0) }) { mut v =>
                     v.on_click(.Inspector(!s.inspector))
@@ -272,6 +301,7 @@ fn tour(mut s: State) {
     s.spread = at % 2 == 0
     s.inspector = s.probe || at < 5
     s.popover = at % 3 == 1
+    s.clear = !s.probe && s.step % 16 >= 10
 }
 
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
@@ -282,7 +312,8 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Spread(on) => { s.spread = on }
         .Inspector(on) => { s.inspector = on }
         .Popover(on) => { s.popover = on }
-        .Drag(x, y) => { s.dragging = true; s.dx = x; s.dy = y }
+        .Grab(x, y, w) => { s.dragging = true; s.from_x = x; s.from_y = y; s.held_w = w; s.dx = x; s.dy = y }
+        .Drag(x, y) => { s.dragging = true; s.dx = s.from_x + x; s.dy = s.from_y + y }
         .Drop => { s.dragging = false; s.dx = 0.0; s.dy = 0.0 }
         .Step => {
             tour(mut s)
