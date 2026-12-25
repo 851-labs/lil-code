@@ -15,31 +15,20 @@ fn words<Msg>(key: str, text: str, x: f32, y: f32, w: f32, font: ui.Font, color:
     put(mut v, key, ui.Rect.new(x, y, w, std.f32.ceil(font.size_pt * 1.25)), ui.Style {}) { mut v => v.text_box("t", text, .Fill, .Fill, v.style(ui.Style { color: .Some(color), font })) }
 }
 
-/// Draws the list `w` wide and `h` high, on a sidebar material that the window brings. `bar` is the
-/// height of the toolbar over it. Take `p` as it is: this asks for its colors on glass.
-pub fn Sidebar.draw(s: Sidebar, app: model.App, page: kit.Palette, w: f32, h: f32, bar: f32, mut v: ui.View<Msg>) {
+/// Draws the list `w` wide and `h` high, on a sidebar material that the window brings, with a toolbar
+/// over it. Take `p` as it is: this asks for its colors on glass.
+pub fn Sidebar.draw(s: Sidebar, app: model.App, page: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg>) {
     let p = page.on_glass()
-    let place = Place { id: v.scope_id().child("all"), w, h, bar }
-    if s.place != place { v.tell(.Here(place)) }
-    let top = s.top
     let all = v.open_stack("all", ui.Box { h: .Fill })
-    v.stack("ground", ui.Box { h: .Fill }) { mut v => }
-    v.on_menu(.Menu("", .None))
-    v.skip_tab()
-    s.draw_list(app, p, w, bar, mut v)
-    v.stack("header", ui.Box { h: .Fill, pad: ui.Insets { top: bar }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v => new_thread(!locked(app), p, w, mut v) }
-    if s.drag is .Some(d) && d.target is .Some(_) {
-        let y = std.num.max<f32>(s.list_top(), std.num.min<f32>(s.list_top() + d.line - d.scroll - 1.0, h - 2.0))
-        put(mut v, "line", ui.Rect.new(12.0, y, w - 24.0, 2.0), ui.Style { radius: 1.0, bg: .Some(p.accent) }) { mut v => }
-    }
+    v.scope("threads", |move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut v => s.list.draw(p, mut v, w, h) }
+    kit.scroll.over_pane(mut v, "edge", s.list.top, s.list.above(v.now_ns), p, false)
+    v.stack("header", ui.Box { h: .Fill, pad: ui.Insets { top: kit.TOOLBAR_HEIGHT }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v => new_thread(!locked(app), p, w, mut v) }
     if s.notice != "" {
         put(mut v, "notice", ui.Rect.new(8.0, h - 50.0, w - 16.0, 42.0), ui.Style { bg: .Some(p.window), fade_enter: true, fade_exit: true }) { mut v =>
             v.text_box("t", s.notice, .Fill, .Fill, v.style(ui.Style { color: .Some(p.label), font: ui.Font.aligned(11.0, ui.FACE_REGULAR, .Center) }))
         }
     }
     v.end(move all)
-    // The pointer says where this is in the Mac's window, before it can press anything.
-    v.on_input(|move e| -> ui.Reply<Msg> { if e.kind is .Move && e.rect.y != top { .Send(.Top(e.rect.y)) } else { .Pass } })
 }
 
 /// The button above the list. It looks like words until the pointer is over it.
@@ -55,20 +44,17 @@ priv fn new_thread(enabled: bool, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
             put(mut v, "icon", ui.Rect.new(14.0, 6.0, 18.0, 18.0), ui.Style {}) { mut v => v.system_symbol("s", "square.and.pencil", 18.0, 13.0, 0u8, .Color { color: ink }) }
             words("title", "New Thread", 32.5, 7.5, w - 60.0, ui.Font.sized(13.0, ui.FACE_REGULAR), ink, mut v)
         }
-        v.on_menu(.Menu("", .None))
+        v.on_menu(.Menu)
         v.skip_tab()
     }
 }
 
-/// What reaches past the sidebar: the row under the hand, and the panel that asks for a name. Draw it
-/// over everything else of the window, in the scope of `draw`'s messages and from the same corner.
-pub fn Sidebar.draw_over(s: Sidebar, app: model.App, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg>) {
-    if s.drag is .Some(d) {
-        v.key(.Escape, ui.Mods {}, .LetGo)
-        let look = row_look(d.row, false, false, true, p.on_glass())
-        put(mut v, "lifted", ui.Rect.new(d.dx, d.y + d.dy, s.place.w, look.height()), ui.Style { opacity: 0.8, blocks_input: false, overlay: true }) { mut v =>
-            kit.sidebar_row(mut v, "row", look, s.place.w, p.on_glass(), .Quiet(0), .None)
-        }
-    }
-    s.draw_name(app, p, w, h, mut v)
+/// What reaches past the sidebar: the panel that asks for a name. Draw it over everything else of the
+/// window, in the scope of `draw`'s messages and from the same corner.
+pub fn Sidebar.draw_over(s: Sidebar, app: model.App, p: kit.Palette, w: f32, h: f32, mut v: ui.View<Msg>) { s.draw_name(app, p, w, h, mut v) }
+
+/// The row under the hand. It belongs at the end of the root of the Mac's window.
+pub fn Sidebar.draw_carried(s: Sidebar, p: kit.Palette, mut v: ui.View<Msg>) {
+    if !s.carried.is_empty() { v.key(.Escape, ui.Mods {}, .List(.DragOff { keys: true })) }
+    v.scope("carried", |move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut v => s.list.draw_carried(p.on_glass(), mut v) }
 }

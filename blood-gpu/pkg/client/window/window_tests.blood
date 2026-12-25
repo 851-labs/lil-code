@@ -203,7 +203,7 @@ test "Tab stops at the list once, and the arrow keys walk it" {
     let d = Desk.make()
     d.say(.Side(.Pick("thread/pinned-threads")))
     d.wait(3)
-    let row = client.sidebar.row_id(d.page.one.sidebar.place.id, "thread/pinned-threads")
+    let row = d.page.one.sidebar.list.focus_id()
     // Past the composer's pickers, the conversation, the divider and New Thread.
     for _ in 0..12 { if d.scene.eph.focus == row { break }; d.send(.Key { key: .Tab, mods: ui.Mods { shift: true } }); d.wait(1) }
     assert d.scene.eph.focus == row

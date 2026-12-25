@@ -41,26 +41,24 @@ fn NameEditor.hint(e: NameEditor, app: model.App) -> str {
     else if model.cleaned(e.field.value, 120) is .None { "Choose a shorter, single-line name." } else { "Choose a unique section name." }
 }
 
-fn Sidebar.name_section(mut s: Sidebar, rename: str, moving: str, app: model.App) {
+fn Sidebar.name_section(mut s: Sidebar, rename: str, moving: str, app: model.App, now: u64) {
     let current = if app.section_index(rename) is .Some(i) { app.sections[i].name.clone() } else { "" }
     if !rename.is_empty() && current.is_empty() { return }
     let row = if !rename.is_empty() { model.SidebarItem.Group(.Custom(rename.clone())).key() } else if !moving.is_empty() { thread_key(moving) } else { "" }
-    s.edit_name(.Section { rename: rename.clone(), moving: moving.clone() }, if rename.is_empty() { "New Section" } else { "Rename Section" }, "Section name", current, row, app)
+    s.edit_name(.Section { rename: rename.clone(), moving: moving.clone() }, if rename.is_empty() { "New Section" } else { "Rename Section" }, "Section name", current, row, app, now)
 }
-fn Sidebar.name_thread(mut s: Sidebar, id: str, app: model.App) {
+fn Sidebar.name_thread(mut s: Sidebar, id: str, app: model.App, now: u64) {
     let title = if app.thread(id) is .Some(t) { t.title.clone() } else { return }
-    s.edit_name(.Thread(id.clone()), "Rename Thread", "Thread name", title, thread_key(id), app)
+    s.edit_name(.Thread(id.clone()), "Rename Thread", "Thread name", title, thread_key(id), app, now)
 }
-priv fn Sidebar.edit_name(mut s: Sidebar, move what: Named, title: str, label: str, current: str, row: str, app: model.App) {
+priv fn Sidebar.edit_name(mut s: Sidebar, move what: Named, title: str, label: str, current: str, row: str, app: model.App, now: u64) {
     if !can_organize(app) { return }
     let field = ui.TextField {}
     field.set(current)
     field.select_all()
-    let (y, h) = (s.place.bar + 4.0, 32.0f32)
-    if s.index(row) is .Some(i) {
-        h = s.rows[i].height().to_f32()
-        y = if s.asked is .Some(at) { at - s.top } else { std.num.min<f32>(s.list_top() + s.offset(i), s.place.h - h) }
-    }
+    // At its row, or at New Thread for one that is out of sight.
+    let (y, h) = (kit.TOOLBAR_HEIGHT + 4.0, 32.0f32)
+    if s.list.rect(row, now) is .Some(r) && r.y + r.h > s.list.top && r.y < s.list.height() { y = r.y; h = r.h }
     s.name = .Some(NameEditor { what: move what, title: title.clone(), label: label.clone(), current: current.clone(), field: move field, y, row: h })
 }
 
@@ -87,7 +85,7 @@ fn Sidebar.on_name(mut s: Sidebar, move m: NameMsg, mut w: client.workspace.Work
 /// Gives the keyboard back to who had it.
 priv fn Sidebar.leave_name(s: Sidebar, listed: bool, mut cmds: ui.Cmds<Msg>) -> Out {
     if !listed { return .Compose }
-    s.stand(s.entry(), mut cmds)
+    s.take_keyboard(mut cmds)
     .Nothing
 }
 
@@ -105,7 +103,7 @@ fn Sidebar.draw_name(s: Sidebar, app: model.App, p: kit.Palette, w: f32, h: f32,
     // Over the words on the glass too, such as New Thread.
     let hold = v.open_stack("name", ui.Box { h: .Fill, pad: ui.Insets { left: 10.0, top: y }, style: v.style(ui.Style { overlay: true }) })
     let face = ui.Style { radius: 14.0, squircle: true, bg: .Some(ui.Color.over_srgb(p.window, p.ink(1.0), if p.dark { 0.06 } else { 0.0 })), shadow_blur: 24.0, shadow_dy: 4.0, shadow_alpha: 0.2, fade_enter: true, fade_exit: true }
-    v.stack("at", ui.Box { w: .Fixed(wide), h: .Fixed(PANEL_H), style: v.style(face) }) { mut v => e.panel(app, p, wide, s.has_keyboard(mut v), mut v) }
+    v.stack("at", ui.Box { w: .Fixed(wide), h: .Fixed(PANEL_H), style: v.style(face) }) { mut v => e.panel(app, p, wide, v.is_focused(s.list.focus_id()), mut v) }
     v.on_input(|move i| -> ui.Reply<Msg> { if i.kind is .Down { .. } { .Take } else { .Pass } })
     v.end(move hold)
 }
@@ -125,10 +123,9 @@ priv fn NameEditor.panel(e: NameEditor, app: model.App, p: kit.Palette, w: f32, 
     }
     words("hint", hint, 14.0, 63.0, w - 28.0, ui.Font.sized(11.0, ui.FACE_REGULAR), p.secondary, mut v)
     let label = if e.current.is_empty() { "Create" } else { "Rename" }
-    let b = kit.Button { role: .Primary, size: .Large, use: kit.Use { enabled: ready } }
-    let own = kit.button_width(mut v, label, b)
-    let bw = std.num.max<f32>(72.0, own)
-    put(mut v, "submit", ui.Rect.new(w - 14.0 - own, 84.0, own, 28.0), ui.Style {}) { mut v => kit.button(mut v, "press", label, b, p, .Name(.Commit)) }
+    let b = kit.Button { role: .Primary, size: .Large, min_w: 72.0, use: kit.Use { enabled: ready } }
+    let bw = kit.button_width(mut v, label, b)
+    put(mut v, "submit", ui.Rect.new(w - 14.0 - bw, 84.0, bw, 28.0), ui.Style {}) { mut v => kit.button(mut v, "press", label, b, p, .Name(.Commit)) }
     put(mut v, "cancel", ui.Rect.new(w - 14.0 - bw - 75.0, 84.0, 68.0, 28.0), ui.Style {}) { mut v => kit.button(mut v, "press", "Cancel", kit.Button { role: .Ghost, size: .Large }, p, .Name(.Cancel)) }
     v.end(move g)
 }

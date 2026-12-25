@@ -8,8 +8,9 @@ fn show(page: Page, mut v: ui.View<Msg>) {
     let p = kit.palette(false)
     v.stack("window", ui.Box { h: .Fill }) { mut v =>
         v.scope("side", |move m: Msg| -> Msg { move m }) { mut v =>
-            v.stack("side", ui.Box { w: .Fixed(WIDTH), h: .Fill }) { mut v => v.scope("list", |move m: Msg| -> Msg { move m }) { mut v => page.s.draw(page.w.app, p, WIDTH, v.vh, 52.0, mut v) } }
+            v.stack("side", ui.Box { w: .Fixed(WIDTH), h: .Fill }) { mut v => v.scope("list", |move m: Msg| -> Msg { move m }) { mut v => page.s.draw(page.w.app, p, WIDTH, v.vh, mut v) } }
             page.s.draw_over(page.w.app, p, v.vw, v.vh, mut v)
+            page.s.draw_carried(p, mut v)
         }
     }
 }
@@ -28,11 +29,8 @@ fn Desk.wait(mut d: Desk, frames: u64) { for _ in 0..frames { let now = d.scene.
 fn Desk.press(mut d: Desk, key: ui.KeyIn) { d.send(.Key { key }); d.wait(2) }
 fn Desk.kind(mut d: Desk, text: str) { d.send(.Commit { text: text.clone() }) }
 
-/// The middle of a row, with the list scrolled to its top.
-fn Desk.middle(d: Desk, key: str) -> f32 {
-    let i = d.page.s.index(key) ?? return -1.0
-    d.page.s.list_top() + d.page.s.offset(i) + d.page.s.rows[i].height().to_f32() / 2.0
-}
+/// The middle of a row.
+fn Desk.middle(d: Desk, key: str) -> f32 { if d.page.s.list.rect(key, d.scene.now_ns) is .Some(r) { r.y + r.h / 2.0 } else { -1.0 } }
 fn Desk.click(mut d: Desk, key: str) {
     let y = d.middle(key)
     d.send(.Move { x: 100.0, y })
@@ -66,9 +64,9 @@ test "a click on a heading folds it, and a selection opens what hides it" {
     d.click("archived")
     assert !d.page.s.layout.is_collapsed(.Archived)
     d.click("pinned")
-    assert d.page.s.layout.is_collapsed(.Pinned) && d.page.s.index("thread/split-panes") is .None
+    assert d.page.s.layout.is_collapsed(.Pinned) && !d.page.s.threads().contains("split-panes")
     d.page.w.perform(.Select("split-panes"), mut ui.Cmds.new<client.workspace.Msg>())
-    d.page.s.sync(d.page.w.app, "", mut ui.Cmds.new<Msg>())
+    d.page.s.sync(d.page.w.app, "", ui.Cmds.new<Msg>())
     assert !d.page.s.layout.is_collapsed(.Pinned)
 }
 
@@ -76,11 +74,11 @@ test "arrow keys walk the list, fold it and open what they reach" {
     let d = Desk.make(client.workspace.Workspace.mock())
     d.say(.Enter("thread/pinned-threads"))
     d.wait(2)
-    assert d.scene.eph.focus == row_id(d.page.s.place.id, "thread/pinned-threads")
+    assert d.scene.eph.focus == d.page.s.list.focus_id()
     d.press(.Down)
     assert d.page.w.app.selected == "split-panes"
     d.press(.Down)
-    assert d.page.s.current() == "main" && d.page.w.app.selected == "split-panes"
+    assert d.page.s.list.active() == "main" && d.page.w.app.selected == "split-panes"
     d.press(.Left)
     assert d.page.s.layout.is_collapsed(.Main)
     d.press(.Right)
@@ -88,16 +86,15 @@ test "arrow keys walk the list, fold it and open what they reach" {
     d.press(.Right)
     assert d.page.w.app.selected == "sidebar-shortcuts"
     d.press(.Left)
-    assert d.page.s.current() == "main"
+    assert d.page.s.list.active() == "main"
     d.press(.Home)
-    assert d.page.s.current() == "pinned"
+    assert d.page.s.list.active() == "pinned"
     d.press(.End)
-    assert d.page.s.current() == "archived"
+    assert d.page.s.list.active() == "archived"
     d.wait(3)
-    assert d.scene.eph.focus == row_id(d.page.s.place.id, "archived")
+    assert d.scene.eph.focus == d.page.s.list.focus_id()
     d.kind("ter")
     d.wait(3)
-    assert d.page.s.typed == "ter"
     assert d.page.w.app.selected == "color-presets"
 }
 
@@ -105,11 +102,11 @@ test "a drag pins a conversation where it is dropped" {
     let d = Desk.make(client.workspace.Workspace.mock())
     let from = d.middle("thread/composer")
     d.pull("thread/composer", d.middle("thread/split-panes") - 8.0)
-    assert d.page.s.drag is .Some(a) && a.target == .Some(Target { group: .Pinned, before: "split-panes" })
+    assert d.page.s.carried == "thread/composer"
     d.send(.Up { x: 100.0, y: d.middle("thread/split-panes") - 8.0 })
     let ids = d.page.s.threads()
     assert ids[0] == "pinned-threads" && ids[1] == "composer" && ids[2] == "split-panes" && from > 0.0
-    assert d.page.s.drag is .None && d.page.w.app.selected == ""
+    assert d.page.s.carried.is_empty() && d.page.w.app.selected == ""
     // Back to the threads that keep no order.
     d.wait(30)
     d.pull("thread/composer", d.middle("main"))
@@ -121,7 +118,6 @@ test "nothing lands in the archive, and Escape or a drop outside changes nothing
     let d = Desk.make(client.workspace.Workspace.mock())
     d.pull("thread/pinned-threads", d.middle("main"))
     d.send(.Move { x: 600.0, y: 300.0 })
-    assert d.page.s.drag is .Some(a) && a.target is .None
     d.send(.Up { x: 600.0, y: 300.0 })
     assert d.page.w.app.thread("pinned-threads") is .Some(t) && t.pinned
 }
@@ -130,7 +126,7 @@ test "a drag near the end scrolls the list" {
     let d = Desk.make(client.workspace.Workspace.mock())
     d.pull("thread/composer", 595.0)
     d.wait(20)
-    assert d.page.s.drag is .Some(a) && a.scroll > 20.0
+    assert d.page.s.list.above(d.scene.now_ns) > 20.0
     d.send(.Up { x: 100.0, y: 595.0 })
 }
 
@@ -171,9 +167,9 @@ test "a workspace's sidebar groups through the workspace, and its buttons pin an
     assert d.page.s.threads().len() == 2
     d.say(.Group(.Project))
     assert d.page.w.app.state.directory is .Some(f) && f.grouping == model.SidebarGrouping.Project
-    d.say(.Act("thread/keys", 0))
+    d.say(.List(.Act { id: "thread/keys", action: 0 }))
     assert d.page.s.threads()[0] == "keys" && d.page.s.rows[0].item == model.SidebarItem.Group(.Pinned)
-    d.say(.Act("thread/map", 1))
+    d.say(.List(.Act { id: "thread/map", action: 1 }))
     assert d.page.w.app.thread("map") is .Some(t) && t.archived
 }
 
@@ -182,7 +178,7 @@ test "the arrow keys leave the keyboard in the list where a conversation waits" 
     d.say(.Enter("thread/sidebar-shortcuts"))
     assert d.page.out == Out.Review { compose: false }
     d.wait(2)
-    assert d.scene.eph.focus == row_id(d.page.s.place.id, "thread/sidebar-shortcuts")
+    assert d.scene.eph.focus == d.page.s.list.focus_id()
 }
 
 test "a heading is marked only while it has the keyboard" {
@@ -191,10 +187,10 @@ test "a heading is marked only while it has the keyboard" {
     d.wait(2)
     d.press(.Up)
     d.wait(2)
-    assert d.page.s.current() == "pinned" && d.page.s.stands
+    assert d.page.s.list.active() == "pinned"
     d.say(.NameThread("composer"))
     d.wait(3)
-    assert d.page.s.current() == "thread/pinned-threads"
+    assert d.page.s.list.active() == "thread/pinned-threads"
 }
 
 test "only a letter or a number starts to find a title" {
@@ -202,22 +198,22 @@ test "only a letter or a number starts to find a title" {
     d.say(.Enter("thread/pinned-threads"))
     d.wait(2)
     d.kind("-")
-    assert d.page.s.typed == ""
+    assert d.page.w.app.selected == "pinned-threads"
     d.kind("R")
-    assert d.page.s.typed == "r" && d.page.w.app.selected == "split-panes"
+    assert d.page.w.app.selected == "split-panes"
 }
 
 test "Escape lets go of a conversation until the button comes up" {
     let d = Desk.make(client.workspace.Workspace.mock())
     d.pull("thread/pinned-threads", d.middle("main"))
     d.press(.Escape)
-    assert d.page.s.drag is .None
+    assert d.page.s.carried.is_empty()
     d.send(.Move { x: 100.0, y: 300.0 })
-    assert d.page.s.drag is .None
+    assert d.page.s.carried.is_empty()
     d.send(.Up { x: 100.0, y: d.middle("main") })
     assert d.page.w.app.thread("pinned-threads") is .Some(t) && t.pinned
     d.pull("thread/pinned-threads", d.middle("main"))
-    assert d.page.s.drag is .Some(_)
+    assert !d.page.s.carried.is_empty()
     d.send(.Up { x: 100.0, y: d.middle("main") })
     assert d.page.w.app.thread("pinned-threads") is .Some(t) && !t.pinned
 }
@@ -234,13 +230,11 @@ test "the keyboard goes back to the list or the composer after a name" {
     d.wait(3)
     d.press(.Escape)
     d.wait(2)
-    assert d.page.s.name is .None && d.scene.eph.focus == row_id(d.page.s.place.id, "thread/pinned-threads")
+    assert d.page.s.name is .None && d.scene.eph.focus == d.page.s.list.focus_id()
 }
 
-test "Shift-F10 asks for the menu of the row that has the keyboard, where it is" {
+test "the name of a conversation is asked for at its row" {
     let d = Desk.make(client.workspace.Workspace.mock())
-    d.say(.Enter("thread/composer"))
-    d.wait(2)
-    d.send(.Key { key: .F { n: 10 }, mods: ui.Mods { shift: true } })
-    assert d.page.s.asked is .Some(y) && (y - d.middle("thread/composer")).abs() < 24.0
+    d.say(.NameThread("composer"))
+    assert d.page.s.name is .Some(e) && (e.y + e.row / 2.0 - d.middle("thread/composer")).abs() < 1.0
 }

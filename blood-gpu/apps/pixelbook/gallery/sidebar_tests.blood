@@ -46,9 +46,13 @@ test "the button of a pane slides it out and in" {
 
 test "a thread that was clicked takes the keyboard, for there is no composer" {
     let d = Desk.make("sidebar")
+    d.say(.Reveal(4))
+    d.wait(60)
     let turn = d.s.page.sections[4].turn
     d.say(.Section(d.s.page.id, 4, .Live(turn, .Sidebar(.Side(.Pick("thread/split-panes"))))))
     d.wait(3)
+    let .Sidebar(s) = d.s.page.sections[4].live else { return }
+    assert d.scene.focused() == s.sidebar.list.focus_id()
     d.press(.Up)
     assert d.s.page.story.id == "sidebar"
     assert d.rows(4).contains("[Keep pinned threads first]")

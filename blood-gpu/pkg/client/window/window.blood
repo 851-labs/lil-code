@@ -95,7 +95,7 @@ pub fn Window.hush(mut w: Window) { w.slots.talk.view.hush() }
 /// Settings: whether panes slide and rows fold, and whether the sidebar shows timestamps.
 pub fn Window.prefer(mut w: Window, moves: bool, timestamps: bool) {
     w.moves = moves
-    w.sidebar.still = !moves
+    w.sidebar.list.still = !moves
     w.slots.files.animates(moves)
     w.sidebar.show_timestamps(timestamps, w.work.app)
 }
@@ -124,7 +124,7 @@ fn Window.follow(mut w: Window, focuses: bool, mut cmds: ui.Cmds<Msg>) {
     let switched = key != w.shown
     let was = w.shown.thread.clone()
     w.shown = key
-    cmds.scope(|move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut c => w.sidebar.sync(w.work.app, "", mut c) }
+    cmds.scope(|move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut c => w.sidebar.sync(w.work.app, "", c) }
     cmds.scope(|move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut c => w.composer.sync(w.work.app, mut c) }
     let now = cmds.now()
     w.slots.follow(w.work.app, now)

@@ -1,100 +1,81 @@
-/// Draws the rows. The only file that knows how: `kit`'s navigation list can take its place.
+/// The rows as `kit`'s navigation list shows them, and what the sidebar does when it asks for something.
 namespace client.sidebar
-
-const LIST: str = "threads"
-
-/// The part of a row that takes the keyboard.
-pub fn row_id(sidebar: ui.Id, key: str) -> ui.Id { kit.row_focus(content_id(sidebar).child("list").child(key), "row") }
-/// The scroll view, for `Cmds.scroll`.
-fn content_id(sidebar: ui.Id) -> ui.Id { kit.scroll.content(sidebar.child(LIST)) }
 
 /// The symbol of a harness, or a bubble for one without.
 pub fn harness_symbol(provider: str) -> str {
     match provider { "Codex" => "HarnessCodex", "Claude" | "Claude Code" => "HarnessClaudeCode", _ => "bubble.left" }
 }
 
-fn row_look(r: model.SidebarRow, picked: bool, over: bool, enabled: bool, p: kit.Palette) -> kit.Row {
-    let detail = r.detail.clone()
-    let subtitle = r.subtitle.clone()
-    if !subtitle.is_empty() {
-        if !detail.is_empty() { subtitle = "$subtitle · $detail" }
-        detail = ""
+/// A group, or a conversation in the group `parent`. `edits` is whether it can be moved and archived.
+fn item_of(r: model.SidebarRow, parent: str, edits: bool) -> kit.navigation.Item {
+    let look = kit.navigation.Item { height: r.height().to_f32(), accessibility_label: r.help(), ..kit.navigation.Item.new(r.item.key(), r.title, r.symbol) }
+    if r.item is .Group(group) {
+        look.role = if r.is_heading() { .Heading } else { .Group }
+        look.expanded = .Some(r.expanded)
+        // A conversation is dropped among those that keep an order. No drop changes its project or host.
+        look.drops = if group.keeps_member_order() { .Among } else if group is .Main { .Into } else { .Nowhere }
+        if !group.is_section() { look.parent = model.SidebarItem.Group(.Main).key() }
+        return look
     }
-    let ink = match r.status { .Streaming | .Unread => p.accent, .Approval => p.orange, .Failure => p.red, _ => p.secondary }
-    let use = kit.Use { enabled }
-    if r.item is .Group(g) {
-        let heading = r.is_heading()
-        // Under the pointer a folder shows which way it goes.
-        let symbol = if heading { "" } else if over { if r.expanded { "chevron.down" } else { "chevron.right" } } else { r.symbol.clone() }
-        let open: Option<bool> = if heading && over { .Some(r.expanded) } else { .None }
-        return kit.Row { title: r.title.clone(), symbol, heading, selected: picked, open, folds: .Some(r.expanded), use }
-    }
-    kit.Row {
-        title: r.title.clone(), symbol: harness_symbol(r.harness), subtitle, detail, use
-        trailing: if r.host.is_empty() { "" } else { model.host_symbol(r.host) }, indent: if r.indented { 8.0 } else { 0.0 }
-        selected: picked, unread: r.status is .Unread, mark: if r.status is .Unread { "" } else { r.symbol.clone() }, mark_ink: ink, secondary: r.archived
-    }
+    look.symbol = harness_symbol(r.harness)
+    look.indicator = r.symbol.clone()
+    look.indicator_ink = match r.status { .Streaming | .Unread => .Accent, .Approval | .Question => .Orange, .Failure => .Red, _ => .Quiet }
+    if r.subtitle.is_empty() { look.detail = r.detail.clone() } else { look.subtitle = if r.detail.is_empty() { r.subtitle.clone() } else { "${r.subtitle} · ${r.detail}" } }
+    look.trailing_symbol = if r.host.is_empty() { "" } else { model.host_symbol(r.host) }
+    look.parent = parent.clone()
+    look.indentation = if r.indented { 8.0 } else { 0.0 }
+    look.secondary = r.archived
+    look.fixed = r.archived
+    if !edits { return look }
+    if r.archived { look.actions = [kit.navigation.Action { symbol: "arrow.uturn.backward", label: "Restore ${r.title}" }]; return look }
+    look.actions = [kit.navigation.Action { symbol: if r.pinned { "pin.slash" } else { "pin" }, label: "${if r.pinned { "Unpin" } else { "Pin" }} ${r.title}" }]
+    if r.can_archive() { look.actions.push(kit.navigation.Action { symbol: "archivebox", label: "Archive ${r.title}" }) }
+    look
 }
 
-/// How many buttons a row has.
-fn row_actions(r: model.SidebarRow, editable: bool) -> u64 {
-    if !editable || r.item is .Group(_) { 0 } else if r.archived || !r.can_archive() { 1 } else { 2 }
-}
-
-fn Sidebar.draw_list(s: Sidebar, app: model.App, p: kit.Palette, w: f32, bar: f32, mut v: ui.View<Msg>) {
-    let spec = kit.scroll.Spec { over_top: bar + HEADER, edge: .Clear, pad: ui.Insets { bottom: 10.0 } }
-    // Like the selection of a list in AppKit, a heading is only marked while it has the keyboard.
-    let stands = !s.focus.is_empty() && v.is_focused(row_id(s.place.id, s.focus))
-    if !s.focus.is_empty() && stands != s.stands { v.tell(.Stands(stands)) }
-    let current = if s.stands && !stands { s.selected.clone() } else { s.current() }
-    let entry = s.entry()
-    let editable = can_organize(app)
-    let moves = kit.Motion {}
-    kit.scroll.area(mut v, LIST, p, ui.Box { h: .Fill }, spec) { mut v =>
-        v.col("list", ui.Box { style: if s.still { ui.StyleId.none() } else { v.style(moves.card(ui.Style {})) } }) { mut v =>
-            for r in s.rows {
-                let key = r.item.key()
-                let g = v.open_col(key, ui.Box { style: if s.still { ui.StyleId.none() } else { v.style(moves.row(ui.Style {})) } })
-                let over = r.item is .Group(_) && v.hover_within(v.scope_id().child("row"))
-                let look = row_look(r, key == current, over, !locked(app) || r.item is .Group(_), p)
-                kit.sidebar_row_live(mut v, "row", look, w, p, .Enter(key.clone()), row_actions(r, editable), { mut v =>
-                    if r.archived { kit.row_action(mut v, "Restore ${r.title}", "arrow.uturn.backward", p, .Act(key.clone(), 0)) } else {
-                        kit.row_action(mut v, if r.pinned { "Unpin ${r.title}" } else { "Pin ${r.title}" }, if r.pinned { "pin.slash" } else { "pin" }, p, .Act(key.clone(), 0))
-                        if r.can_archive() { kit.row_action(mut v, "Archive ${r.title}", "archivebox", p, .Act(key.clone(), 1)) }
-                    }
-                }, { mut v => row_input(r, key, key == entry, key == current, mut v) })
-                v.on_menu(.Menu(key.clone(), .None))
-                // The row in it takes the keyboard already.
-                v.skip_tab()
-                v.end(move g)
-            }
-        }
+/// Shows `rows` in the list, which takes them to their places unless a conversation is dragged.
+fn Sidebar.show_rows(mut s: Sidebar, app: model.App, reveal: str, now: u64) {
+    let edits = can_organize(app)
+    let parent = ""
+    let items: Vec<kit.navigation.Item> = []
+    for r in s.rows {
+        items.push(item_of(r, parent, edits))
+        if r.item is .Group(_) { parent = r.item.key() }
     }
-    v.describe_name("Threads")
+    s.list.row_actions = edits
+    s.list.drags = edits
+    let selected = s.selected.clone()
+    if s.carried.is_empty() { s.list.apply(move items, selected, reveal, now) } else { s.list.apply_now(move items, selected, reveal, now) }
 }
 
-/// Typing finds a title that begins with it. Anything but a letter or a number belongs to others.
-priv fn begins_word(text: str) -> bool {
-    let b: [u8] = text
-    b.len > 0 && (b[0] >= 0x80u8 || (b[0] >= 48u8 && b[0] <= 57u8) || ((b[0] | 32u8) >= 97u8 && (b[0] | 32u8) <= 122u8))
+fn Sidebar.on_list(mut s: Sidebar, move m: kit.navigation.Msg, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>) -> Out {
+    let event = cmds.scope(|move m: kit.navigation.Msg| -> Msg { .List(move m) }) { mut c => s.list.on(move m, mut c) }
+    let carried = s.list.carried()
+    let turned = carried != s.carried
+    s.carried = move carried
+    let out: Out = .Nothing
+    match move event {
+        .Some(.Selected { id, keys }) => out = s.open(id, keys, mut w, mut cmds)
+        .Some(.Toggled(id)) => out = s.open(id, true, mut w, mut cmds)
+        .Some(.Acted { id, action }) => s.act(id, action, mut w, mut cmds)
+        .Some(.Menu(id)) => cmds.context_menu_at(s.list.row_id(id), s.menu(id, w.app))
+        .Some(.Dropped { id, group, before }) => s.drop(id, group, before, mut w, mut cmds)
+        _ => {}
+    }
+    // Empty groups come up to be dropped on, and leave again.
+    if turned { s.refresh(w.app, "", cmds.now()) }
+    out
 }
 
-/// Keys, a press and a drag on a row, and how VoiceOver reads it.
-fn row_input(r: model.SidebarRow, key: str, entry: bool, current: bool, mut v: ui.View<Msg>) {
-    v.describe_name(r.help())
-    v.describe((if current { ui.SELECTED } else { 0u8 }) | (if r.expanded { ui.EXPANDED } else { 0u8 }), "")
-    if !entry { v.skip_tab() }
-    if r.item is .Thread(id) { v.on_drag(|e| -> Option<Msg> { .Some(.Drag(id.clone(), e)) }) }
-    else { v.on_drag(|e| -> Option<Msg> { if e.kind is .End && e.strayed < DRAGS { .Some(.Fold(key.clone())) } else { .None } }) }
-    v.on_input(|move e| -> ui.Reply<Msg> {
-        let plain = !e.mods.cmd && !e.mods.ctrl && !e.mods.opt
-        let y = e.rect.y
-        match move e.kind {
-            // The name editor opens where the row was.
-            .Down { button: .Right, .. } => .Menu(.Menu(key.clone(), .Some(y)))
-            .Key { key: k, .. } => if k is .F { n: 10 } && e.mods.shift { .Menu(.Menu(key.clone(), .Some(y))) } else if plain && k is .Up | .Down | .Home | .End | .PageUp | .PageDown | .Left | .Right { .Send(.Walk(k)) } else { .Pass }
-            .Text { text } => if plain && begins_word(text) { .Send(.Find(text.clone())) } else { .Pass }
-            _ => .Pass
-        }
-    })
+/// Puts a conversation where it was dropped.
+priv fn Sidebar.drop(mut s: Sidebar, id: str, group: str, before: str, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>) {
+    let .Some(.Thread(thread)) = model.SidebarItem.from_key(id) else { return }
+    let .Some(.Group(group)) = model.SidebarItem.from_key(group) else { return }
+    let next = if model.SidebarItem.from_key(before) is .Some(.Thread(next)) { next.clone() } else { "" }
+    let change: model.ThreadOrganization = match group {
+        .Pinned => .InsertPinned { thread: thread.clone(), before: next }
+        .Custom(section) => .Move { thread: thread.clone(), section: section.clone(), before: next }
+        _ => .Move { thread: thread.clone(), section: "", before: "" }
+    }
+    s.organize(change, thread, mut w, mut cmds)
 }

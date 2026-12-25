@@ -3,8 +3,9 @@
 /// `sync` follows the workspace. Call it after anything that changed it:
 ///
 ///     let out = s.on(msg, mut workspace, mut cmds)
-///     s.draw(workspace.app, p, w, h, bar, mut v)
+///     s.draw(workspace.app, p, w, h, mut v)
 ///     s.draw_over(workspace.app, p, w, h, mut v)
+///     s.draw_carried(p, mut v)      // at the end of the Mac's window's root
 namespace client.sidebar
 
 pub const WIDTH: f32 = 254.0
@@ -12,29 +13,20 @@ pub const WIDTH: f32 = 254.0
 pub const HEADER: f32 = 40.0
 
 pub enum Msg {
-    /// Where the sidebar is drawn. `draw` reports it when it changes.
-    Here(Place), Top(f32)
+    List(kit.navigation.Msg)
     New
     /// Opens a row by its key, from the pointer or from the keyboard.
     Pick(str), Enter(str)
-    Walk(ui.KeyIn), Find(str)
-    /// A button of a row.
-    Act(str, u64)
-    /// The context menu of a row at this height of the window, or of the list.
-    Menu(str, Option<f32>)
-    Fold(str)
+    /// The context menu of the list itself.
+    Menu
     Organize { change: model.ThreadOrganization, reveal: str }
+    Fold(str)
     Group(model.SidebarGrouping), Show(model.SidebarProperty)
     /// Asks for the name of a new section, which `moving` goes to, or of the section `rename`.
     NameSection { rename: str, moving: str }
     NameThread(str)
     Name(NameMsg)
-    Drag(str, ui.DragEvent), Roll(u64)
     Quiet(u64)
-    /// The heading that the keys stand on got the keyboard, or lost it.
-    Stands(bool)
-    /// Escape, while a conversation is dragged.
-    LetGo
     /// For the workspace. The sidebar asks through its own `cmds`, and the answers come back here.
     Work(client.workspace.Msg)
 }
@@ -51,35 +43,21 @@ pub enum Msg {
     Timestamps(bool)
 }
 
-/// `bar` is the height of the toolbar over the list.
-@derive(Copy, Eq) pub struct Place { id: ui.Id, w: f32, h: f32, bar: f32 }
-
 pub struct Sidebar {
     pub layout: model.SidebarLayout = model.SidebarLayout {}
     pub rows: Vec<model.SidebarRow> = []
     /// The conversation in front, by its key.
     pub selected: str = ""
-    /// The heading or folder that the arrow keys stand on, instead of the selection.
-    focus: str = ""
-    stands: bool = false
+    pub list: kit.navigation.State = kit.navigation.State { name: "Threads", top: 92.0, visits_headings: true }
+    /// The conversation that is dragged, by its key.
+    carried: str = ""
     group: Option<model.SidebarGroup> = .None
     profile: str = ""
-    place: Place = Place { id: ui.Id.none(), w: WIDTH, h: 0.0, bar: 0.0 }
-    /// The top of the sidebar in the Mac's window. A gallery scrolls it.
-    top: f32 = 0.0
-    typed: str = ""
-    typed_at: u64 = 0
-    drag: Option<Drag> = .None
-    /// The drag was given up, and its button is still down.
-    let_go: bool = false
-    rolls: u64 = 0
+    /// Whether the rows have buttons.
+    edits: bool = false
     name: Option<NameEditor> = .None
-    /// The row last asked about, for the name editor to open at.
-    asked: Option<f32> = .None
     notice: str = ""
     notices: u64 = 0
-    /// Without motion, rows change places at once.
-    pub still: bool = false
 }
 
 pub fn Sidebar.new(app: model.App) -> Sidebar { Sidebar.arranged(app, if app.connected { model.SidebarLayout.connected() } else { model.SidebarLayout {} }) }
@@ -87,18 +65,13 @@ pub fn Sidebar.new(app: model.App) -> Sidebar { Sidebar.arranged(app, if app.con
 /// A sidebar that starts with a grouping or with groups folded. The conversation in front still shows.
 pub fn Sidebar.arranged(app: model.App, layout: model.SidebarLayout) -> Sidebar {
     let s = Sidebar { layout: layout.clone(), profile: profile_of(app) }
-    let _ = s.refresh(app)
+    s.refresh(app, "", 0)
     s
 }
 
-/// Takes over from the sidebar before, for a gallery that starts a sample again: where it is drawn, and
-/// the numbers of timers that are still on their way.
-pub fn Sidebar.replaces(mut s: Sidebar, old: Sidebar) {
-    s.place = old.place
-    s.top = old.top
-    s.rolls = old.rolls
-    s.notices = old.notices
-}
+/// Takes over from the sidebar before, for a gallery that starts a sample again: the numbers of timers
+/// that are still on their way.
+pub fn Sidebar.replaces(mut s: Sidebar, old: Sidebar) { s.notices = old.notices }
 
 fn profile_of(app: model.App) -> str { if app.state.directory is .Some(d) { "${d.device_id}/${d.reader_id}" } else { "" } }
 /// Whether sections, pins and the archive can change now.
@@ -106,8 +79,9 @@ pub fn can_organize(app: model.App) -> bool { !app.connected || (!app.state.lock
 fn locked(app: model.App) -> bool { app.connected && app.state.locked }
 fn thread_key(id: str) -> str { model.SidebarItem.Thread(id.clone()).key() }
 
-/// Works the rows out again. Says whether another conversation is in front, or in another group.
-fn Sidebar.refresh(mut s: Sidebar, app: model.App) -> bool {
+/// Works the rows out again and shows them. Scrolls to the row `reveal`, or to the conversation that
+/// came to the front or into another group.
+fn Sidebar.refresh(mut s: Sidebar, app: model.App, reveal: str, now: u64) {
     let profile = profile_of(app)
     if profile != s.profile {
         s.profile = profile
@@ -122,21 +96,22 @@ fn Sidebar.refresh(mut s: Sidebar, app: model.App) -> bool {
     let group: Option<model.SidebarGroup> = if app.current() is .Some(c) { .Some(s.layout.parent(c)) } else { .None }
     let switched = selected != s.selected || group != s.group
     if switched && app.current() is .Some(c) { s.layout.reveal(c) }
-    if s.drag is .Some(d) && (!can_organize(app) || !(app.thread(d.thread) is .Some(t) && !t.archived)) { s.drag = .None }
-    if selected != s.selected { s.focus = "" }
     s.selected = selected
     s.group = group
-    s.rows = s.layout.rows(app, s.drag is .Some(_))
-    let focus = s.focus.clone()
-    if !focus.is_empty() && s.index(focus) is .None { s.focus = "" }
-    switched
+    let edits = can_organize(app)
+    let rows = s.layout.rows(app, !s.carried.is_empty())
+    let to = if reveal.is_empty() && switched { s.selected.clone() } else { reveal.clone() }
+    if rows == s.rows && edits == s.edits && !switched && to.is_empty() { return }
+    s.rows = move rows
+    s.edits = edits
+    s.show_rows(app, to, now)
 }
 
 /// Follows the workspace. Scrolls to the conversation `reveal`, or to the one that came to the front.
-pub fn Sidebar.sync(mut s: Sidebar, app: model.App, reveal: str, mut cmds: ui.Cmds<Msg>) {
-    let switched = s.refresh(app)
-    if !reveal.is_empty() { s.scroll_to(thread_key(reveal), mut cmds) } else if switched && !s.selected.is_empty() { s.scroll_to(s.selected.clone(), mut cmds) }
-}
+pub fn Sidebar.sync(mut s: Sidebar, app: model.App, reveal: str, cmds: ui.Cmds<Msg>) { s.refresh(app, if reveal.is_empty() { "" } else { thread_key(reveal) }, cmds.now()) }
+
+/// Gives the list the keyboard, for an owner without a composer to give it to.
+pub fn Sidebar.take_keyboard(s: Sidebar, mut cmds: ui.Cmds<Msg>) { cmds.focus(s.list.focus_id()) }
 
 fn Sidebar.index(s: Sidebar, key: str) -> Option<u64> { s.rows.find_index { r => r.item.key() == key } }
 
@@ -170,7 +145,7 @@ pub fn Sidebar.say(mut s: Sidebar, words: str, mut cmds: ui.Cmds<Msg>) {
 fn Sidebar.ask(mut s: Sidebar, move action: model.Action, reveal: str, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>) {
     cmds.scope(|move m: client.workspace.Msg| -> Msg { .Work(move m) }) { mut c => w.perform(move action, mut c) }
     if !reveal.is_empty() && w.app.thread(reveal) is .Some(t) { s.layout.reveal(t) }
-    s.sync(w.app, reveal, mut cmds)
+    s.sync(w.app, reveal, cmds)
 }
 fn Sidebar.organize(mut s: Sidebar, move change: model.ThreadOrganization, reveal: str, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>) {
     if can_organize(w.app) { s.ask(.Organize(move change), reveal, mut w, mut cmds) }
@@ -178,20 +153,22 @@ fn Sidebar.organize(mut s: Sidebar, move change: model.ThreadOrganization, revea
 
 /// Opens the row `key`: a conversation comes to the front, a group folds.
 fn Sidebar.open(mut s: Sidebar, key: str, by_key: bool, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>) -> Out {
-    if locked(w.app) { return .Nothing }
     match model.SidebarItem.from_key(key) {
-        .Some(.Thread(id)) => {
-            s.focus = ""
+        .Some(.Thread(id)) => if locked(w.app) {
+            // The list has moved its selection already.
+            s.show_rows(w.app, "", cmds.now())
+            .Nothing
+        } else {
             s.ask(.Select(id.clone()), "", mut w, mut cmds)
             let waits = w.app.phase() is .Waiting(_)
             if by_key {
-                s.stand(key, mut cmds)
+                s.take_keyboard(mut cmds)
                 if waits { .Review { compose: false } } else { .Nothing }
             } else if waits { .Review { compose: true } } else { .Compose }
         }
         .Some(.Group(group)) => {
             s.layout.toggle_group(group)
-            s.sync(w.app, "", mut cmds)
+            s.sync(w.app, "", cmds)
             .Nothing
         }
         .None => .Nothing
@@ -200,52 +177,41 @@ fn Sidebar.open(mut s: Sidebar, key: str, by_key: bool, mut w: client.workspace.
 
 pub fn Sidebar.on(mut s: Sidebar, move msg: Msg, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>) -> Out {
     match move msg {
-        .Here(place) => { s.place = place }
-        .Top(y) => { s.top = y }
+        .List(m) => return s.on_list(move m, mut w, mut cmds)
         .New => if !locked(w.app) {
             s.ask(.NewThread, "", mut w, mut cmds)
             return .Compose
         }
         .Pick(key) => return s.open(key, false, mut w, mut cmds)
         .Enter(key) => return s.open(key, true, mut w, mut cmds)
-        .Walk(key) => return s.walk(key, mut w, mut cmds)
-        .Find(letters) => return s.find(letters, mut w, mut cmds)
         .Fold(key) => if model.SidebarItem.from_key(key) is .Some(.Group(_)) { return s.open(key, false, mut w, mut cmds) }
-        .Act(key, n) => s.act(key, n, mut w, mut cmds)
-        .Menu(key, y) => {
-            s.asked = y
-            cmds.context_menu(s.menu(key, w.app))
-        }
+        .Menu => cmds.context_menu(s.menu("", w.app))
         .Organize { change, reveal } => s.organize(move change, reveal, mut w, mut cmds)
         .Group(mode) => if can_organize(w.app) && s.layout.grouping != mode {
             s.layout.grouping = mode
             s.layout.expand(.Main)
             s.ask(.GroupBy(mode), "", mut w, mut cmds)
             if w.app.current() is .Some(c) { s.layout.reveal(c) }
-            s.sync(w.app, "", mut cmds)
+            s.sync(w.app, "", cmds)
         }
         .Show(property) => {
             s.layout.toggle_property(property)
-            s.sync(w.app, "", mut cmds)
+            s.sync(w.app, "", cmds)
             if property == model.SidebarProperty.Timestamp { return .Timestamps(s.layout.shows(property)) }
         }
-        .NameSection { rename, moving } => s.name_section(rename, moving, w.app)
-        .NameThread(id) => s.name_thread(id, w.app)
+        .NameSection { rename, moving } => s.name_section(rename, moving, w.app, cmds.now())
+        .NameThread(id) => s.name_thread(id, w.app, cmds.now())
         .Name(m) => return s.on_name(move m, mut w, mut cmds)
-        .Drag(id, e) => return s.on_drag(id, e, mut w, mut cmds)
-        .Roll(n) => s.roll(n, mut cmds)
-        .Stands(on) => { s.stands = on; if !on { s.focus = "" } }
-        .LetGo => if s.drag is .Some(_) { s.put_back(w.app); s.let_go = true }
         .Quiet(n) => if n == s.notices { s.notice = "" }
         .Work(m) => {
             cmds.scope(|move m: client.workspace.Msg| -> Msg { .Work(move m) }) { mut c => w.on(move m, mut c) }
-            s.sync(w.app, "", mut cmds)
+            s.sync(w.app, "", cmds)
         }
     }
     .Nothing
 }
 
-/// A button of a row, in the order `list.blood` draws them.
+/// A button of a row, in the order of `item_of`.
 fn Sidebar.act(mut s: Sidebar, key: str, n: u64, mut w: client.workspace.Workspace, mut cmds: ui.Cmds<Msg>) {
     let .Some(i) = s.index(key) else { return }
     let .Thread(id) = s.rows[i].item.clone() else { return }
@@ -259,5 +225,5 @@ fn Sidebar.act(mut s: Sidebar, key: str, n: u64, mut w: client.workspace.Workspa
 pub fn Sidebar.show_timestamps(mut s: Sidebar, on: bool, app: model.App) {
     if s.layout.shows(.Timestamp) == on { return }
     s.layout.toggle_property(.Timestamp)
-    let _ = s.refresh(app)
+    s.refresh(app, "", 0)
 }

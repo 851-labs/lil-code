@@ -23,12 +23,13 @@ pub fn covered<M>(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<M>) ->
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
     let pane = pixelbook.examples.pane.open(s.pane, p, area, mut v, |move m: pixelbook.examples.pane.Msg| -> Msg { .Pane(move m) })
-    if pane.seen > 0.0 { v.scope("list", |move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut v => s.sidebar.draw(s.work.app, p, area.w, area.h, kit.TOOLBAR_HEIGHT, mut v) } }
+    if pane.seen > 0.0 { v.scope("list", |move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut v => s.sidebar.draw(s.work.app, p, area.w, area.h, mut v) } }
     pixelbook.examples.pane.close(s.pane, move pane, p, area, mut v, |move m: pixelbook.examples.pane.Msg| -> Msg { .Pane(move m) })
     v.scope("over", |move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut v => s.sidebar.draw_over(s.work.app, p, area.w, area.h, mut v) }
 }
 
 pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.scope("carried", |move m: client.sidebar.Msg| -> Msg { .Side(move m) }) { mut v => s.sidebar.draw_carried(p, mut v) }
     pixelbook.examples.pane.draw_over(s.pane, p, mut v, |move m: pixelbook.examples.pane.Msg| -> Msg { .Pane(move m) })
 }
 
