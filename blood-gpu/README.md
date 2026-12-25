@@ -20,4 +20,4 @@ Pixelbook has the window, navigation and 38 stories of the Swift Pixelbook. [doc
 
 Miso UI shows every control of the kit with all its states, and how glass, rows and cards move. Everything runs on samples: nothing talks to a server yet.
 
-[docs/PLAN.md](docs/PLAN.md) explains the layers, the rules and the known limits, [docs/TOOLS.md](docs/TOOLS.md) captures, replays, the frame HUD and benchmarks. `pkg/ui` and `pkg/abi` are changed copies of Blood 0.0.22's packages, under its MIT license. `objc` and `mac` reach AppKit, `text` reads Markdown and highlights source, and `model` and `live` hold the conversations and the server connection.
+[docs/PLAN.md](docs/PLAN.md) explains the layers, the rules and the known limits, [docs/TOOLS.md](docs/TOOLS.md) captures, replays, the frame HUD and benchmarks. The compiler is in `.toolchain`, and its cache in `~/Library/Caches/miso-blood`, because Blood wants that outside the checkout. `pkg/ui` and `pkg/abi` are changed copies of Blood 0.0.23's packages, under its MIT license. `objc` and `mac` reach AppKit, `text` reads Markdown and highlights source, and `model` and `live` hold the conversations and the server connection.

@@ -187,19 +187,9 @@ static void push_button(uint64_t host, NSView *view, NSEvent *e, uint32_t kind) 
     });
 }
 
-// ---- The Edit menu, for text that Metal draws
+// ---- The Edit menu, for text that Metal draws. The view's own copy:, paste: and so on send the keys.
 
 @implementation UiMetalView (Editing)
-- (void)pushCommand:(char)key shift:(bool)shift {
-    BORROW_SHELL(s, self.shellHandle);
-    if (s) inbox_push(s, (HostEvent){ .kind = 7u, .mods = 1u | (shift ? 2u : 0u), .a = key, .t_ns = shell_now_ns(s) });
-}
-- (void)undo:(id)sender { (void)sender; [self pushCommand:'z' shift:false]; }
-- (void)redo:(id)sender { (void)sender; [self pushCommand:'z' shift:true]; }
-- (void)cut:(id)sender { (void)sender; [self pushCommand:'x' shift:false]; }
-- (void)copy:(id)sender { (void)sender; [self pushCommand:'c' shift:false]; }
-- (void)paste:(id)sender { (void)sender; [self pushCommand:'v' shift:false]; }
-- (void)selectAll:(id)sender { (void)sender; [self pushCommand:'a' shift:false]; }
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
     if (item.action == @selector(selectAll:)) return YES;
     if (item.action == @selector(paste:) && ![NSPasteboard.generalPasteboard availableTypeFromArray:@[ NSPasteboardTypeString ]]) return NO;

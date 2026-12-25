@@ -165,7 +165,7 @@ fn ShapeCache.resolve(mut c: ShapeCache, handle: u64, adv: f32, frame: u32) -> u
     for s in move list {
         let pt = std.f32.from_bits(s.size_bits)
         let xs: Vec<f32> = []
-        let got = MeasureTextHost.offsets(handle, s.text, pt, s.face, s.at, mut xs)
+        let got = MeasureTextHost.offsets(handle, s.text, pt, s.face.to_u32(), s.at, mut xs)
         if got == s.at.len() && xs.len() == s.at.len() { s.xs = move xs }
         else { guess_xs(mut s, adv, pt / 13.0) }
         s.last_frame = frame

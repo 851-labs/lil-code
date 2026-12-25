@@ -4,9 +4,12 @@
 set -eu
 root=$(cd "$(dirname "$0")" && pwd)
 sh "$root/scripts/toolchain.sh"
-export HOME="$(cd "$root/.toolchain" && pwd -P)/home" BLOOD_TOOLCHAIN=local
-blood="$root/.toolchain/0.0.22/blood"
+. "$root/scripts/compiler-env.sh"
+blood="$root/.toolchain/0.0.23/blood"
 cd "$root"
+# The locked packages have to be in the cache before the first check.
+fetched="$BLOOD_CACHE_DIR/fetched-$(cksum <package.lock | tr ' ' -)"
+if [ ! -f "$fetched" ]; then "$blood" pkg fetch >&2 && touch "$fetched"; fi
 # The name of an app's package: a package can't have a dash.
 package() { echo "$1" | tr - _; }
 case "${1:-}" in

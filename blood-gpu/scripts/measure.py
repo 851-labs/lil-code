@@ -16,7 +16,7 @@ image = ["build", "miso_ui.hot_reload", "--dev", "--emit", "dylib", "--state-typ
 
 def blood(folder, *arguments):
     start = time.perf_counter()
-    result = subprocess.run([toolchain / "0.0.22/blood", *arguments], cwd=folder, env=env, capture_output=True, text=True)
+    result = subprocess.run([toolchain / "0.0.23/blood", *arguments], cwd=folder, env=env, capture_output=True, text=True)
     elapsed = time.perf_counter() - start
     if result.returncode:
         sys.exit(f"{' '.join(arguments)} failed\n{result.stdout[-2000:]}{result.stderr[-2000:]}")
@@ -24,7 +24,12 @@ def blood(folder, *arguments):
 
 
 def copy(folder):
-    shutil.copytree(root, folder, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".blood", ".toolchain", "build"))
+    """A copy of the sources with a cache of its own, so that a clean build really is one."""
+    code = pathlib.Path(folder, "code")
+    shutil.copytree(root, code, ignore=shutil.ignore_patterns(".toolchain", "build"))
+    env["BLOOD_CACHE_DIR"] = str(pathlib.Path(folder).resolve() / "cache")
+    blood(code, "pkg", "fetch")
+    return code
 
 
 def report(name, times):
@@ -40,12 +45,11 @@ print(f"load average {os.getloadavg()[0]:.0f} on {os.cpu_count()} cores")
 times = []
 for _ in range(2):
     with tempfile.TemporaryDirectory() as folder:
-        copy(folder)
-        times.append(blood(folder, *release))
+        times.append(blood(copy(folder), *release))
 report("Clean build", times)
 
 with tempfile.TemporaryDirectory() as folder:
-    copy(folder)
+    folder = copy(folder)
     for command in [["check"], release, dev, image]:
         blood(folder, *command)
     report("Build, nothing changed", [blood(folder, *release) for _ in range(runs)])

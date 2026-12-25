@@ -1,8 +1,8 @@
 #!/bin/sh
 # Installs the pinned Blood compiler into blood-gpu/.toolchain, away from ~/.blood.
 set -eu
-version=0.0.22
-sha256=c25990eff1787df0a1be04a66173f5f46c32d0c9c90766ec3b28a70d6f17d5c4
+version=0.0.23
+sha256=f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355
 root=$(cd "$(dirname "$0")/.." && pwd)
 dir="$root/.toolchain"
 if [ -x "$dir/$version/blood" ]; then exit 0; fi

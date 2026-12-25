@@ -522,8 +522,8 @@ test "long words, spaces and wide letters wrap where the system wraps them" {
 
 /// A host whose letters are 10 points wide, and which lays a line starting with Hebrew out backwards.
 layer TenPoints: ui.engine.MeasureTextHost {
-    fn measure(handle: u64, text: [u8], size_pt: f32, face: u8) -> f32 { text.len.to_f32() * 10.0 }
-    fn offsets(handle: u64, text: Vec<u8>, size_pt: f32, face: u8, at: Vec<u64>, mut out: Vec<f32>) -> u64 {
+    fn measure(handle: u64, text: [u8], size_pt: f32, face: u32) -> f32 { text.len.to_f32() * 10.0 }
+    fn offsets(handle: u64, text: Vec<u8>, size_pt: f32, face: u32, at: Vec<u64>, mut out: Vec<f32>) -> u64 {
         let back = text.len() > 0u64 && text[0] >= 0xD6u8 && text[0] <= 0xD7u8
         let n = at.len()
         for i in 0u64..n { out.push((if back { n - 1u64 - i } else { i }).to_f32() * 10.0) }
