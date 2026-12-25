@@ -1,0 +1,164 @@
+/// What the composer sends, how tall it is and where its controls go.
+namespace kit.composer_tests
+
+struct S { c: kit.composer.State = kit.composer.State {}, set: kit.composer.Setup = kit.composer.Setup {}, outs: Vec<kit.composer.Out> = [], w: f32 = 640.0 }
+
+fn draw(s: S, mut v: ui.View<kit.composer.Msg>) { let _ = kit.composer.draw(s.c, s.set, kit.palette(true), "c", 1u32, s.w, mut v) }
+
+fn on(mut s: S, move m: kit.composer.Msg, move c: ui.Cmds<kit.composer.Msg>) -> ui.Cmds<kit.composer.Msg> {
+    let out = kit.composer.on(mut s.c, s.set, move m, mut c)
+    if out != .Nothing { s.outs.push(out) }
+    move c
+}
+
+struct Rig { w: ui.Scene<kit.composer.Msg>, sh: ui.FakeShell, s: S }
+
+fn rig(move s: S) -> Rig {
+    let r = Rig { w: ui.Scene.open<kit.composer.Msg>(256, 700.0, 300.0), sh: ui.FakeShell {}, s: move s }
+    r.frame()
+    r.input(.Focus { id: kit.composer.focus_id(ui.Id.root(), "c") })
+    move r
+}
+
+fn Rig.frame(mut r: Rig) { r.w.invalidate(); let _ = r.w.step_with(r.s, mut r.sh, ui.OutlineText {}, draw) }
+fn Rig.input(mut r: Rig, ev: ui.Input) { r.w.input_with(mut r.s, ev, draw, on); r.frame() }
+fn Rig.kind(mut r: Rig, text: str) { r.input(.Commit { text: text.clone() }) }
+fn Rig.enter(mut r: Rig, mods: ui.Mods) { r.input(.Key { key: .Enter, mods }) }
+fn Rig.click(mut r: Rig, x: f32, y: f32) { r.input(.Down { x, y }); r.input(.Up { x, y }) }
+fn Rig.last(r: Rig) -> kit.composer.Out { if r.s.outs.is_empty() { .Nothing } else { r.s.outs[r.s.outs.len() - 1u64] } }
+
+fn full() -> kit.composer.Setup {
+    kit.composer.Setup {
+        access: .Some(kit.composer.Pick { title: "Ask", symbol: "eye" }), harness: kit.composer.Pick { title: "Codex", symbol: "terminal" }
+        model: .Some(kit.composer.Pick { title: "Model", symbol: "cpu" })
+    }
+}
+
+test "the panel grows a line at a time, then stops" {
+    let set = kit.composer.Setup {}
+    assert kit.composer.height(1u64, set) == 104.0
+    assert kit.composer.height(2u64, set) == 104.0
+    assert kit.composer.height(3u64, set) == 114.0
+    assert kit.composer.height(4u64, set) == 130.0
+    assert kit.composer.height(40u64, set) == 212.0
+}
+
+test "a notice makes room for itself unless it fits" {
+    let short = kit.composer.Setup { notice: .Some(kit.composer.Notice { title: "n", inline: true }) }
+    let long = kit.composer.Setup { notice: .Some(kit.composer.Notice { title: "n" }) }
+    assert kit.composer.height(1u64, short) == 104.0
+    assert kit.composer.height(1u64, long) == 132.0
+    assert kit.composer.height(40u64, long) == 240.0
+}
+
+test "Return sends once there is something to send" {
+    let r = rig(S {})
+    r.enter(ui.Mods {})
+    assert r.s.outs.is_empty()
+    r.kind("  ")
+    r.enter(ui.Mods {})
+    assert r.last() == .Edited
+    r.kind("hi")
+    r.enter(ui.Mods {})
+    assert r.last() == .Send
+    assert kit.composer.sent(mut r.s.c) == "  hi"
+    assert r.s.c.editor.text == ""
+}
+
+test "Shift-Return breaks the line" {
+    let r = rig(S {})
+    r.kind("a")
+    r.enter(ui.Mods { shift: true })
+    r.kind("b")
+    assert r.s.c.editor.text == "a\nb"
+    assert r.last() == .Edited
+}
+
+test "Return waits with the button, and still sends while a turn runs" {
+    let r = rig(S { set: kit.composer.Setup { primary: .Waiting } })
+    r.kind("hi")
+    r.enter(ui.Mods {})
+    assert r.last() == .Edited
+    r.s.set.primary = .Stop
+    r.frame()
+    r.enter(ui.Mods {})
+    assert r.last() == .Send
+}
+
+test "the round button sends, stops and waits" {
+    let r = rig(S {})
+    r.click(613.0, 78.0)
+    assert r.s.outs.is_empty()
+    r.kind("hi")
+    r.click(613.0, 78.0)
+    assert r.last() == .Send
+    r.s.set.primary = .Stop
+    r.frame()
+    r.click(613.0, 78.0)
+    assert r.last() == .Stop
+    let sofar = r.s.outs.len()
+    r.s.set.primary = .Waiting
+    r.frame()
+    r.click(613.0, 78.0)
+    assert r.s.outs.len() == sofar
+}
+
+test "marked text is not sent by the button" {
+    let r = rig(S {})
+    r.input(.Preedit { text: "に", cursor_start: 3, cursor_end: 3 })
+    assert r.s.c.editor.composing()
+    assert kit.composer.ready(r.s.c, r.s.set)
+    r.click(613.0, 78.0)
+    assert r.last() != .Send
+}
+
+test "the pickers and the attach button say which was clicked" {
+    let r = rig(S { set: full() })
+    r.click(25.0, 78.0)
+    assert r.last() == .Attach
+    r.click(60.0, 78.0)
+    assert r.last() == .Open(.Access)
+    r.click(570.0, 78.0)
+    assert r.last() == .Open(.Model)
+}
+
+test "clicking a picker leaves the text ready to type in" {
+    let r = rig(S { set: full() })
+    r.kind("a")
+    r.click(60.0, 78.0)
+    r.kind("b")
+    assert r.s.c.editor.text == "ab"
+}
+
+test "an account signing in hides its picker, and a missing project the access" {
+    let r = rig(S { set: kit.composer.Setup { connecting: "Anthropic", ..full() } })
+    r.s.set.model = .None
+    r.s.set.access = .None
+    r.frame()
+    r.click(60.0, 78.0)
+    r.click(560.0, 78.0)
+    assert r.s.outs.is_empty()
+}
+
+test "a notice with an action can be clicked, one without can't" {
+    let r = rig(S { set: kit.composer.Setup { notice: .Some(kit.composer.Notice { title: "Sign in again", action: true }) } })
+    r.click(60.0, 74.0)
+    assert r.last() == .Notice
+    let q = rig(S { set: kit.composer.Setup { notice: .Some(kit.composer.Notice { title: "Sign in again" }) } })
+    q.click(60.0, 74.0)
+    assert q.s.outs.is_empty()
+}
+
+test "controls keep apart at every width" {
+    for step in 0u64..60u64 {
+        let w = 300.0 + step.to_f32() * 10.0
+        let r = kit.composer.arrange(w, true, 80.0, 210.0, 167.0)
+        assert r.access + r.access_w <= r.harness + 0.01
+        assert r.harness + r.harness_w <= r.model + 0.01
+        assert r.model + r.model_w <= r.send + 0.01
+        assert r.harness_w >= std.num.min<f32>(210.0, w * 0.25) - 60.0
+    }
+    // The Mac app's own numbers.
+    let r = kit.composer.arrange(640.0, false, 145.0, 210.0, 167.0)
+    assert r.access == 12.0 && r.harness == 205.0 && r.model == 423.0 && r.send == 598.0
+}

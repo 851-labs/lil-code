@@ -55,6 +55,9 @@ pub struct AreaLook {
     pub selection: ui.Color
     pub caret: ui.Color
     pub bar: ui.Color
+    /// The selection of a window that is not in front, which has no caret either.
+    pub behind: ui.Color = ui.Color.srgb(128u8, 128u8, 128u8, 0.4)
+    pub front: bool = true
 }
 
 pub enum AreaAct {
@@ -614,8 +617,8 @@ pub fn TextArea.draw(a: TextArea, key: str, flow: TextFlow, look: AreaLook, box_
             if a.mark_hi > a.mark_lo && a.mark_hi - a.mark_lo < a.marked.len {
                 paint_span(flow, from + a.mark_lo, from + a.mark_hi, flow.line_h - 2.0, 2.0, scroll, box_h, false, look.color, mut v)
             }
-        } else { paint_span(flow, lo, hi, 0.0, flow.line_h, scroll, box_h, true, look.selection, mut v) }
-        if lo == hi && a.focused && glow > 0.01 {
+        } else { paint_span(flow, lo, hi, 0.0, flow.line_h, scroll, box_h, true, if look.front { look.selection } else { look.behind }, mut v) }
+        if lo == hi && a.focused && look.front && glow > 0.01 {
             let x = std.num.min<f32>(std.num.max<f32>(cx - 1.0, 0.0), flow.width)
             let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, cy - scroll, 2.0, flow.line_h), fill: ui.Color { a: look.caret.a * glow, ..look.caret }, radius: 1.0 })
         }

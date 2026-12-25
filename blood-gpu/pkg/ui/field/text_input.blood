@@ -25,6 +25,26 @@ fn focused_text_input<Msg>(w: ui.Scene<Msg>) -> Option<TextInputAt> {
     .None
 }
 
+/// Whether a press on `id` leaves the keyboard with the editor that has it. On the Mac a button, or
+/// an empty part of the window, never takes the caret out of a text view; only other text does.
+@budget(max_heap_allocs: 0)
+fn text_input_stays<Msg>(w: ui.Scene<Msg>, id: ui.Id) -> bool { focused_text_input(w) is .Some(_) && current_field(w, id) is .None }
+
+/// Whether the pointer is over a declared editor, or still selecting in one.
+@budget(max_heap_allocs: 0)
+fn over_text_input<Msg>(w: ui.Scene<Msg>) -> bool {
+    if w.slab.v.decl.inputs.len() == 0u64 { return false }
+    let key: u64 = match w.eph.input_grip {
+        .Some(g) => g.owner.key
+        .None => match w.eph.input_hover { .Some(t) => t.owner.key, .None => 0u64 }
+    }
+    if key == 0u64 { return false }
+    for t in w.slab.v.decl.inputs {
+        if t.node.to_u64() < w.slab.v.decl.len() && w.slab.v.decl.id[t.node.to_u64()].bits == key { return true }
+    }
+    false
+}
+
 /// The text the focused editor says is selected.
 fn text_input_selection<Msg>(w: ui.Scene<Msg>) -> Option<str> {
     let .Some(t) = focused_text_input(w) else { return .None }

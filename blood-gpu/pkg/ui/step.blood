@@ -4105,8 +4105,9 @@ fn input_begin<Msg: std.Clone>(mut w: Scene<Msg>, ev: Input, serial: u64) -> Inp
             w.eph.grip_serial = serial
             let pressed = w.eph.press_to(id)
             let was_ptr = w.eph.pointer_focus
-            let focused = focus_button(mut w.eph, id)
-            w.eph.pointer_focus = !id.is_none()
+            let stays = ui.engine.text_input_stays(w, id)
+            let focused = if stays { false } else { focus_button(mut w.eph, id) }
+            w.eph.pointer_focus = stays || !id.is_none()
             let modality = w.eph.pointer_focus != was_ptr
             let placed = if id.is_none() { false } else { ui.engine.place_field_hit(mut w, id, x, keep) }
             let down_need = paint_if(pressed || focused || modality || placed)

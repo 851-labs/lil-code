@@ -1,4 +1,4 @@
-/// The gallery: ./b pixelbook [--page materials] [--light]
+/// The gallery: ./b pixelbook [--page materials] [--light] [--demo]
 namespace pixelbook
 
 @derive(Copy, Eq) pub enum Page { Materials, Controls, Menus, Composer, Transcript, Motion, Morph }
@@ -78,6 +78,8 @@ pub fn main() -> u8 {
         if !sh.is_open() { return 2 }
         defer sh.close()
         let scene = ui.Scene.new<Msg>(1200.0, 780.0)
+        // F12 starts the page's script, where it has one.
+        for arg in args { if arg == "--demo" { let _ = sh.post_event(ui.engine.EV_KEY, 0u32, ui.engine.HOST_KEY_F12, 0) } }
         sh.run_with(mut scene, mut s, 16, draw, on)
         0
     }

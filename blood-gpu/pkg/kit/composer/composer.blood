@@ -1,0 +1,330 @@
+/// The message composer: a glass panel with an editor that grows, pickers for access, harness and
+/// model, and a round button that sends or stops. Sizes and colors are the Mac app's own.
+namespace kit.composer
+
+pub const RADIUS: f32 = 24.0
+/// The panel at rest, and the most it grows to.
+pub const REST: f32 = 104.0
+pub const MOST: f32 = 212.0
+const LINE: f32 = 16.0
+/// Everything in the panel that is not the editor: 14 above it, the controls below.
+const AROUND: f32 = 64.0
+
+/// The panel growing and shrinking with its text.
+pub const GROW: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.34, bounce: 0.18 }, exit: ui.motion.Spring { duration: 0.32, bounce: 0.08 } }
+/// Send becoming Stop.
+const SWITCH: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.36, bounce: 0.24 }, exit: ui.motion.Spring { duration: 0.32, bounce: 0.16 } }
+
+@derive(Copy, Eq, Show) pub enum Picker { Access, Harness, Model }
+
+/// What a picker shows. `short` replaces `title` where space is tight.
+pub struct Pick { title: str, short: str = "", symbol: str = "" }
+
+/// A line above the controls. `inline` fits the panel at rest; otherwise the panel makes room.
+pub struct Notice { title: str, inline: bool = false, action: bool = false }
+
+@derive(Copy, Eq, Show) pub enum Primary { Send, Stop, Waiting }
+
+/// What the app knows and the composer shows.
+pub struct Setup {
+    prompt: str = "Ask anything…"
+    /// None without a project, when there are no files to protect.
+    access: Option<Pick> = .None
+    harness: Pick = Pick { title: "Choose Harness", symbol: "chevron.up.chevron.down" }
+    model: Option<Pick> = .None
+    /// The provider being signed in to, or empty.
+    connecting: str = ""
+    notice: Option<Notice> = .None
+    primary: Primary = .Send
+    attach: bool = true
+    /// The picker whose menu is open.
+    open: Option<Picker> = .None
+    /// Draw as in the front window even behind others, for the gallery's captures.
+    front: bool = false
+}
+
+pub struct State { editor: ui.TextArea = ui.TextArea {} }
+
+pub enum Msg { Edit(ui.AreaMsg), Press, Attach, Open(Picker), Notice }
+
+/// What the owner has to do about a message.
+@derive(Copy, Eq, Show) pub enum Out { Nothing, Edited, Send, Stop, Attach, Open(Picker), Notice }
+
+/// Whether there is anything to send.
+pub fn has_message(text: str) -> bool {
+    let b: [u8] = text
+    let i: u64 = 0u64
+    while i < b.len {
+        let (cp, step) = ui.utf8_scalar(b, i, b.len)
+        if !std.text.is_whitespace(std.text.Char(cp)) { return true }
+        i += step
+    }
+    false
+}
+
+/// Whether the round button does anything now.
+pub fn ready(s: State, setup: Setup) -> bool {
+    match setup.primary { .Send => has_message(s.editor.shown()), .Stop => true, .Waiting => false }
+}
+
+/// `Send` leaves the text for the owner to take; call `sent` once it has.
+pub fn on(mut s: State, setup: Setup, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Out {
+    match move m {
+        .Edit(m) => {
+            let out = cmds.scope(|move m: ui.AreaMsg| -> Msg { .Edit(move m) }) { mut c => s.editor.on(move m, mut c) }
+            match out {
+                .Nothing => .Nothing
+                .Edited => .Edited
+                // Return sends even while a turn runs: the owner queues or steers with it.
+                .Submit => if !(setup.primary is .Waiting) && has_message(s.editor.text) { .Send } else { .Nothing }
+            }
+        }
+        .Press => if s.editor.composing() || !ready(s, setup) { .Nothing } else if setup.primary is .Stop { .Stop } else { .Send }
+        .Attach => .Attach
+        .Open(p) => .Open(p)
+        .Notice => .Notice
+    }
+}
+
+/// Takes the message out of the composer and forgets how it was typed.
+pub fn sent(mut s: State) -> str {
+    let text = s.editor.text.clone()
+    s.editor.reset("")
+    move text
+}
+
+/// The keyboard target of the composer declared as `key` in the scope `at`.
+pub fn focus_id(at: ui.Id, key: str) -> ui.Id { at.child(key).child("on").child("edit").child("edit").child("area").child("text") }
+
+fn notice_h(setup: Setup) -> f32 { match setup.notice { .Some(n) => if n.inline { 20.0 } else { 28.0 }, .None => 0.0 } }
+
+/// The height the panel settles at for `lines` lines of text.
+pub fn height(lines: u64, setup: Setup) -> f32 {
+    let extra = notice_h(setup)
+    let least = if extra > 20.0 { REST + extra } else { REST }
+    std.num.max<f32>(least, std.num.min<f32>(MOST, lines.to_f32() * LINE + 66.0) + extra)
+}
+
+/// Where each control goes on the bottom row, from the left edge of a panel `w` wide.
+@derive(Copy) struct Row { attach: f32, access: f32, access_w: f32, harness: f32, harness_w: f32, model: f32, model_w: f32, send: f32, compact: bool }
+
+/// The access picker keeps its width, the model gives way before it, and the harness takes a
+/// quarter of the panel at least, or its own width if that is less.
+fn arrange(w: f32, attach: bool, access: f32, harness: f32, model: f32) -> Row {
+    let compact = w < 490.0
+    let gap: f32 = if compact { 3.0 } else { 8.0 }
+    let send = w - 42.0
+    let from: f32 = if attach { 12.0 + 26.0 + 2.0 } else { 12.0 }
+    let lead = from + access + gap
+    let trail = send - gap
+    let reserved = std.num.min<f32>(harness, w * 0.25)
+    let mw = if model > 0.0 { std.num.min<f32>(model, std.num.max<f32>(0.0, trail - lead - reserved - gap)) } else { 0.0 }
+    let mx = trail - mw
+    let edge = if model > 0.0 { mx - gap } else { trail }
+    let hw = std.num.min<f32>(harness, std.num.max<f32>(0.0, edge - lead))
+    Row { attach: 12.0, access: from, access_w: access, harness: edge - hw, harness_w: hw, model: mx, model_w: mw, send, compact }
+}
+
+/// The ink width of the symbols the pickers use, at 13 points.
+fn symbol_w(symbol: str) -> f32 {
+    if symbol == "" { return 0.0 }
+    if symbol == "eye" { return 18.0 }
+    if symbol == "terminal" { return 15.0 }
+    if symbol == "lock" { return 10.0 }
+    if symbol == "checkmark.shield" { return 11.0 }
+    if symbol == "chevron.up.chevron.down" { return 9.0 }
+    13.0
+}
+
+const FACE_PAD: f32 = 13.0
+const FACE_GAP: f32 = 3.5
+const FACE: ui.Font = ui.Font { size_pt: 13.0, face: ui.FACE_MEDIUM }
+
+fn face_w<Msg>(mut v: ui.View<Msg>, title: str, symbol: str) -> f32 {
+    let icon = symbol_w(symbol)
+    std.f32.ceil(FACE_PAD * 2.0 - 0.5 + v.measure_text(title, FACE) + icon + (if icon > 0.0 { FACE_GAP } else { 0.0 }))
+}
+
+fn ink(p: kit.Palette, a: f32) -> ui.Color { ui.Color.from_rgb(if p.dark { 0xFFFFFF } else { 0x000000 }, a) }
+
+/// The colors of the panel's quiet controls, measured from AppKit on glass.
+@derive(Copy) struct Tones { rest: ui.Color, full: ui.Color, off: ui.Color, plate: ui.Color, plate_off: ui.Color, down: ui.Color }
+
+fn tones(p: kit.Palette) -> Tones {
+    Tones {
+        rest: ink(p, if p.dark { 0.39 } else { 0.425 }), full: ink(p, 1.0), off: ink(p, 0.25)
+        plate: ink(p, if p.dark { 0.13 } else { 0.071 }), plate_off: ink(p, if p.dark { 0.065 } else { 0.034 }), down: ink(p, if p.dark { 0.23 } else { 0.154 })
+    }
+}
+
+/// Puts `body` at `r` in the panel.
+@inline
+fn at<Msg>(mut v: ui.View<Msg>, key: str, r: ui.Rect, st: ui.StyleId, body: |mut ui.View<Msg>| -> ()) {
+    let hold = v.open_col(key, ui.Box { h: .Fill, pad: ui.Insets { left: r.x, top: std.num.max<f32>(r.y, 0.0), right: 0.0, bottom: 0.0 } })
+    let own = v.open_stack("at", ui.Box { w: .Fixed(std.num.max<f32>(r.w, 0.0)), h: .Fixed(std.num.max<f32>(r.h, 0.0)), style: st })
+    body(mut v)
+    v.end(move own)
+    v.end(move hold)
+}
+
+/// `text` with its middle left out, so that both ends stay readable in `w` points.
+fn shorten<Msg>(mut v: ui.View<Msg>, text: str, font: ui.Font, w: f32) -> str {
+    if v.measure_text(text, font) <= w { return text.clone() }
+    let b: [u8] = text
+    let keep = b.len
+    let best = "…"
+    while keep > 0u64 {
+        // Whole letters only, a little more of the start than of the end.
+        let lo = (keep + 1u64) / 2u64
+        let hi = b.len - keep / 2u64
+        while lo > 0u64 && (b[lo] & 0xC0u8) == 0x80u8 { lo -= 1u64 }
+        while hi < b.len && (b[hi] & 0xC0u8) == 0x80u8 { hi += 1u64 }
+        if lo < b.len && hi >= lo && keep < b.len {
+            best = "${std.text.trim_end(std.text.from_utf8_lossy(b[0u64..lo]))}…${std.text.trim_start(std.text.from_utf8_lossy(b[hi..b.len]))}"
+            if v.measure_text(best, font) <= w { return move best }
+        }
+        keep -= 1u64
+    }
+    move best
+}
+
+/// A picker at rest shows only its words. The pointer brings its capsule out, as in a toolbar.
+fn face(mut v: ui.View<Msg>, key: str, title: str, symbol: str, x: f32, y: f32, w: f32, open: bool, t: Tones, move msg: Msg) {
+    if w < 1.0 { return }
+    let bg = if open { t.down } else { ui.Color.clear() }
+    let st = v.style(ui.Style { corners: .Capsule, clip_children: true, bg: .Some(bg), hover_bg: .Some(if open { t.down } else { t.plate }), pressed_bg: .Some(t.down), animate: false })
+    let words = if open { t.full } else { t.rest }
+    let text = v.style(ui.Style { font: FACE, color: .Some(words), hover_color: .Some(t.full), pressed_color: .Some(t.full), inherit_hover: true })
+    at(mut v, key, ui.Rect.new(x, y, w, 26.0), st) { mut v =>
+        v.on_click(move msg)
+        v.describe(if open { ui.EXPANDED } else { 0u8 }, title)
+        let icon = symbol_w(symbol)
+        if icon > 0.0 {
+            at(mut v, "icon", ui.Rect.new(FACE_PAD + icon / 2.0 - 10.0, 3.0, 20.0, 20.0), ui.StyleId.none()) { mut v => v.system_symbol_styled("s", symbol, 20.0, 13.0, 0u8, .StyleInk, text) }
+        }
+        let lead = FACE_PAD + icon + (if icon > 0.0 { FACE_GAP } else { 0.0 })
+        at(mut v, "title", ui.Rect.new(lead, 5.0, w - lead - FACE_PAD + 2.0, LINE), ui.StyleId.none()) { mut v => v.text_box("t", title, .Fill, .Fixed(LINE), text) }
+    }
+}
+
+/// Eight spokes that fade in turn. The renderer moves them, so nothing is drawn again.
+fn spinner(mut v: ui.View<Msg>, ink: ui.Color) {
+    v.canvas("spin", ui.Size { w: 16.0, h: 16.0 }) { mut c, _ =>
+        for i in 0u64..8u64 {
+            let a = i.to_f32() * ui.motion.TAU / 8.0
+            let (x, y) = (std.f32.sin(a), 0.0 - std.f32.cos(a))
+            let st = ui.canvas.StrokeStyle { width: 2.0, ink, caps: ui.CAP_ROUND, drift: .Fade { period_ns: 900_000_000, low: 0.12, turn: (8u64 - i).to_f32() / 8.0 } }
+            c.line(ui.canvas.Pt.new(8.0 + x * 4.0, 8.0 + y * 4.0), ui.canvas.Pt.new(8.0 + x * 7.0, 8.0 + y * 7.0), st)
+        }
+    }
+}
+
+/// The arrow leaves upward as the square grows in its place, and comes back as it shrinks.
+fn primary(mut v: ui.View<Msg>, x: f32, y: f32, setup: Setup, on: bool, t: Tones) {
+    let stop = v.spring("stop", if setup.primary is .Stop { 1.0 } else { 0.0 }, SWITCH)
+    let lit = ui.clamp01(v.spring("lit", if on { 1.0 } else { 0.0 }, ui.motion.SNAP))
+    let fill = ui.Color.mix_srgb(t.plate_off, t.plate, lit)
+    let mark = ui.Color.mix_srgb(t.off, t.full, lit)
+    let st = v.style(ui.Style { corners: .Circle, clip_children: true, bg: .Some(fill), hover_bg: .Some(if on { ui.Color.mix_srgb(fill, t.down, 0.45) } else { fill }), pressed_bg: .Some(if on { t.down } else { fill }) })
+    at(mut v, "send", ui.Rect.new(x, y, 30.0, 30.0), st) { mut v =>
+        if on { v.on_click(.Press) }
+        v.describe(if on { 0u8 } else { ui.DISABLED }, if setup.primary is .Stop { "Stop" } else { "Send" })
+        if stop > 0.01 {
+            let side = 10.5 * stop
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, side, side), pin_x: .Center, pin_y: .Center, radius: 1.5 + 3.0 * (1.0 - ui.clamp01(stop)), fill: mark.scale_alpha(ui.clamp01(stop * 1.6)) })
+        }
+        let gone = ui.clamp01(stop)
+        if gone < 0.99 {
+            let up = v.style(ui.Style { opacity: 1.0 - ui.clamp01(gone * 1.4) })
+            // Held from below, so that it can pass the top edge.
+            let hold = v.open_col("arrow", ui.Box { w: .Fill, h: .Fill, justify: .End, style: up, pad: ui.Insets { left: 5.0, top: 0.0, right: 0.0, bottom: 5.0 + 20.0 * gone } })
+            v.system_symbol("s", "arrow.up", 20.0, 13.0, 0u8, .Color { color: mark })
+            v.end(move hold)
+        }
+    }
+}
+
+/// Draws the composer `w` points wide. `pane` numbers its glass, unique in the window. Returns the
+/// height it has in this frame, for whatever has to make room above it.
+pub fn draw(s: State, setup: Setup, p: kit.Palette, key: str, pane: u32, w: f32, mut v: ui.View<Msg>) -> f32 {
+    let t = tones(p)
+    let look = ui.AreaLook {
+        font: ui.Font.sized(13.0, ui.FACE_REGULAR), line_h: LINE, color: ink(p, 1.0), caret: p.accent, bar: ink(p, 0.4)
+        selection: if p.dark { ui.Color.from_rgb(0x3F638B, 1.0) } else { ui.Color.from_rgb(0xB3D7FF, 1.0) }
+        behind: if p.dark { ui.Color.from_rgb(0x464646, 1.0) } else { ui.Color.from_rgb(0xDCDCDC, 1.0) }, front: setup.front || v.is_front()
+    }
+    let flow = s.editor.flow(look, w - 32.0, mut v)
+    let to = height(flow.lines.len(), setup)
+    let extra = notice_h(setup)
+    let h = v.spring("${key} height", to, GROW)
+    let room = v.spring("${key} notice", extra, GROW)
+
+    let tight = w < 490.0
+    let access: Pick = match setup.access { .Some(a) => a.clone(), .None => Pick { title: "No project access", symbol: "lock" } }
+    let access_title = if access.short != "" && (tight || setup.model is .Some(_) && w < 560.0) { access.short } else { access.title }
+    let model_title: str = match setup.model { .Some(m) => if tight && m.short != "" { m.short.clone() } else { m.title.clone() }, .None => "" }
+    let model_symbol: str = match setup.model { .Some(m) => m.symbol.clone(), .None => "" }
+    let waiting = setup.connecting != ""
+    let label = ui.Font { size_pt: 12.0, face: ui.FACE_MEDIUM }
+    let harness_w = if waiting { std.f32.ceil(v.measure_text("Connecting to ${setup.connecting}…", label)) + 22.0 } else { face_w(mut v, setup.harness.title, setup.harness.symbol) }
+    let access_w = if setup.access is .Some(_) { face_w(mut v, access_title, access.symbol) } else { 24.0 + std.f32.ceil(v.measure_text(access_title, label)) }
+    let model_w = if setup.model is .Some(_) { face_w(mut v, model_title, model_symbol) } else { 0.0 }
+    let r = arrange(w, setup.attach, access_w, harness_w, model_w)
+    let harness_icon = symbol_w(setup.harness.symbol)
+    let harness_title = shorten(mut v, setup.harness.title, FACE, r.harness_w - FACE_PAD * 2.0 - harness_icon - (if harness_icon > 0.0 { FACE_GAP } else { 0.0 }) + 1.0)
+    let hint = ui.clamp01(v.spring("${key} hint", if s.editor.shown().len == 0u64 { 1.0 } else { 0.0 }, ui.motion.SETTLE))
+
+    v.glass_panel(key, pane, ui.Box { w: .Fixed(w), h: .Fixed(h) }, RADIUS) { mut v =>
+        let g = v.open_stack("edit", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 } })
+        // The hint goes at once, as text takes its place, and fades back in.
+        if s.editor.shown().len == 0u64 {
+            let _ = v.paint_text(setup.prompt, ui.PaintText { at: ui.Rect.new(16.0, 14.0, w - 32.0, LINE), color: ink(p, if p.dark { 0.55 } else { 0.5 }).scale_alpha(hint), font: ui.Font.sized(13.0, ui.FACE_REGULAR) })
+        }
+        let y = h - 26.0
+        if setup.attach {
+            let st = v.style(ui.Style { corners: .Circle, bg: .Some(ui.Color.clear()), hover_bg: .Some(t.plate), pressed_bg: .Some(t.down) })
+            let mark = v.style(ui.Style { color: .Some(t.rest), hover_color: .Some(t.full), pressed_color: .Some(t.full), inherit_hover: true })
+            at(mut v, "attach", ui.Rect.new(r.attach, y - 13.0, 26.0, 26.0), st) { mut v =>
+                v.on_click(.Attach)
+                v.describe(0u8, "Attach Files")
+                at(mut v, "icon", ui.Rect.new(3.0, 3.0, 20.0, 20.0), ui.StyleId.none()) { mut v => v.system_symbol_styled("s", "plus", 20.0, 14.0, 0u8, .StyleInk, mark) }
+            }
+        }
+        if setup.access is .Some(_) {
+            face(mut v, "access", access_title, access.symbol, r.access, y - 13.0, v.spring("access w", r.access_w, ui.motion.SETTLE), setup.open == .Some(.Access), t, .Open(.Access))
+        } else {
+            let quiet = v.style(ui.Style { color: .Some(p.secondary), font: label })
+            at(mut v, "lock", ui.Rect.new(r.access + 4.0, y - 8.0, 16.0, 16.0), ui.StyleId.none()) { mut v => v.system_symbol("s", "lock", 16.0, 13.0, 0u8, .Color { color: p.secondary }) }
+            at(mut v, "lock title", ui.Rect.new(r.access + 24.0, y - 8.0, r.access_w, LINE), ui.StyleId.none()) { mut v => v.text_box("t", access_title, .Fill, .Fixed(LINE), quiet) }
+        }
+        let hx = v.spring("harness x", r.harness, ui.motion.SETTLE)
+        let hw = v.spring("harness w", r.harness_w, ui.motion.SETTLE)
+        if waiting {
+            let quiet = v.style(ui.Style { color: .Some(p.secondary), font: label })
+            at(mut v, "spinner", ui.Rect.new(r.harness - 8.0, y - 8.0, 16.0, 16.0), v.style(ui.Style { fade_enter: true, fade_exit: true })) { mut v => spinner(mut v, p.secondary) }
+            at(mut v, "connecting", ui.Rect.new(r.harness + 14.0, y - 8.0, r.harness_w - 20.0, LINE), ui.StyleId.none()) { mut v => v.text_box("t", "Connecting to ${setup.connecting}…", .Fill, .Fixed(LINE), quiet) }
+        } else {
+            face(mut v, "harness", harness_title, setup.harness.symbol, hx, y - 13.0, hw, setup.open == .Some(.Harness), t, .Open(.Harness))
+        }
+        if setup.model is .Some(_) {
+            face(mut v, "model", model_title, model_symbol, v.spring("model x", r.model, ui.motion.SETTLE), y - 13.0, v.spring("model w", r.model_w, ui.motion.SETTLE), setup.open == .Some(.Model), t, .Open(.Model))
+        }
+        primary(mut v, r.send, y - 15.0, setup, ready(s, setup), t)
+        if setup.notice is .Some(n) {
+            let st = v.style(ui.Style { corners: .Capsule, fade_enter: true, fade_exit: true, hover_bg: if n.action { .Some(t.plate) } else { .None }, pressed_bg: if n.action { .Some(t.down) } else { .None }, bg: .Some(ui.Color.clear()) })
+            let words = v.style(ui.Style { font: FACE, color: .Some(if n.action { t.rest } else { t.off }), hover_color: .Some(if n.action { t.full } else { t.off }), inherit_hover: true })
+            let nw = std.num.min<f32>(face_w(mut v, n.title, ""), w - 24.0)
+            at(mut v, "notice", ui.Rect.new(12.0, h - 70.0, nw, 24.0), st) { mut v =>
+                if n.action { v.on_click(.Notice) }
+                at(mut v, "title", ui.Rect.new(FACE_PAD, 4.0, nw - FACE_PAD * 2.0 + 2.0, LINE), ui.StyleId.none()) { mut v => v.text_box("t", n.title, .Fill, .Fixed(LINE), words) }
+            }
+        }
+        let inset = v.open_col("edit", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 16.0, top: 14.0, right: 0.0, bottom: 0.0 } })
+        v.scope("area", |move m: ui.AreaMsg| -> Msg { .Edit(move m) }) { mut v =>
+            s.editor.draw("text", flow, look, h - AROUND - room, to - AROUND - extra, mut v)
+        }
+        v.end(move inset)
+        v.end(move g)
+    }
+    h
+}
