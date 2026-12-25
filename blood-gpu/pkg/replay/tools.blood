@@ -119,6 +119,16 @@ priv fn Tools.pace<Msg>(mut k: Tools, mut w: ui.Scene<Msg>) needs { ui.ProbeHost
     k.slowed = now
 }
 
+/// The content of a gallery's window, with the frame HUD over it. Control-Command-P sends `toggle`.
+@inline
+pub fn Tools.frame<Msg: std.Clone>(k: Tools, move toggle: Msg, mut v: ui.View<Msg>, content: |mut ui.View<Msg>| -> ()) {
+    v.key(.Char { ch: 'p' }, ui.Mods { cmd: true, ctrl: true }, move toggle)
+    v.stack("window", ui.Box { h: .Fill }) { mut v =>
+        content(mut v)
+        if k.hud { kit.hud(k.log, mut v) }
+    }
+}
+
 /// Writes to the terminal. A reader that went away, like `head`, doesn't stop the app.
 pub fn print(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out(text) ?? () }
 priv fn say(line: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(line) }

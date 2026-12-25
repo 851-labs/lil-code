@@ -7,11 +7,7 @@ fn draw(s: State, mut v: ui.View<Msg>) { gallery(s, s.tools.palette(v.look()), m
 
 /// The gallery with the frame HUD over it.
 fn framed(s: State, mut v: ui.View<Msg>) {
-    v.key(.Char { ch: 'p' }, ui.Mods { cmd: true, ctrl: true }, .ToggleHud)
-    v.stack("window", ui.Box { h: .Fill }) { mut v =>
-        draw(s, mut v)
-        if s.tools.hud { kit.hud(s.tools.log, mut v) }
-    }
+    s.tools.frame(Msg.ToggleHud, mut v) { mut v => draw(s, mut v) }
 }
 
 /// The windows that the app has now. It ends without any.
