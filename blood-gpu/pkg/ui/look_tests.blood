@@ -1,0 +1,102 @@
+/// What a new look does to a running scene.
+namespace ui.look_tests
+
+@derive(Copy) priv struct Nothing {}
+
+/// A row kept by revision that says which look it was drawn in.
+priv fn draw(_s: Nothing, mut v: ui.View<Nothing>) {
+    let look = v.look()
+    v.col_rev("row", 1, ui.Box {}) { mut v =>
+        v.text("t", if look.dark { "dark" } else { "light" }, v.style(ui.Style { color: .Some(look.colors.label) }))
+    }
+}
+priv fn shows(mut w: ui.Scene<Nothing>, word: str) -> bool {
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(Nothing {}, mut shell, ui.TestText.default_fractional(), draw)
+    std.text.from_utf8_lossy(w.slab.v.decl.bytes.view_of()).contains(word)
+}
+
+test "A new look redraws rows that are kept by revision" {
+    let w = ui.Scene.new<Nothing>(100.0, 40.0)
+    w.set_look(ui.Look.standard(true))
+    assert shows(mut w, "dark") && shows(mut w, "dark")
+    w.set_look(ui.Look.standard(false))
+    assert shows(mut w, "light")
+}
+test "Only a look that differs draws again" {
+    let w = ui.Scene.new<Nothing>(100.0, 40.0)
+    w.set_look(ui.Look.standard(true))
+    assert shows(mut w, "dark")
+    let quiet = w.wants_frame_now()
+    w.set_look(ui.Look.standard(true))
+    assert !quiet && !w.wants_frame_now()
+    w.set_look(ui.Look { active: false, ..ui.Look.standard(true) })
+    assert w.wants_frame_now()
+}
+test "Reduce Motion reaches the engine and comes back" {
+    let w = ui.Scene.new<Nothing>(100.0, 40.0)
+    w.set_look(ui.Look { reduce_motion: true, ..ui.Look.standard(true) })
+    assert w.motion.pref is .Reduced
+    w.set_look(ui.Look.standard(true))
+    assert w.motion.pref is .Full
+}
+
+@derive(Copy) priv enum Typed { Changed }
+priv struct Name { value: str = "Ada" }
+priv fn form(s: Name, mut v: ui.View<Typed>) {
+    v.col("form", ui.Box { h: .Fill }) { mut v =>
+        v.label("Name")
+        // The ring is drawn around the box that asks for it.
+        v.row("box", ui.Box { style: v.style(ui.Style { radius: 6.0, focus_for: ui.key("form").child("box").child("name") }) }) { mut v =>
+            v.field("name", "Name", s.value, ui.FieldSpec {}) { move _s => .Changed }
+        }
+    }
+}
+priv fn typed(mut _s: Name, move _msg: Typed, move cmds: ui.Cmds<Typed>) -> ui.Cmds<Typed> { move cmds }
+
+/// The frame of a form whose field has the keyboard and all of its text selected.
+priv fn selected(look: ui.Look) -> ui.engine.FrameBuffers {
+    let w = ui.Scene.new<Typed>(200.0, 80.0)
+    let (s, shell, text) = (Name {}, ui.FakeShell {}, ui.OutlineText {})
+    // Set twice, so that the colors must survive a change and not only a start.
+    w.set_look(ui.Look { key: !look.key, ..look })
+    let _ = w.step_with(s, mut shell, text, form)
+    w.input_with(mut s, .Key { key: .Tab }, form, typed)
+    w.input_with(mut s, .Key { key: .Char { ch: 97 }, mods: ui.Mods { cmd: true } }, form, typed)
+    w.set_look(look)
+    let _ = w.step_with(s, mut shell, text, form)
+    let fb = ui.engine.FrameBuffers.empty()
+    fb.ensure_for(w.slab.v.decl, w.slab.shown)
+    ui.engine.encode_gpu(w.slab.v.decl, w.slab.shown, if look.dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }, mut fb)
+    fb
+}
+/// Whether some quad is filled, or edged, with `c`.
+priv fn drawn(fb: ui.engine.FrameBuffers, c: ui.Color, edge: bool) -> bool {
+    for q in fb.quads {
+        let px = std.simd.f16x4.to_array(if edge { q.second_ink } else { q.fill })
+        let off = (px[0].to_f32() - c.r * c.a).abs() + (px[1].to_f32() - c.g * c.a).abs() + (px[2].to_f32() - c.b * c.a).abs() + (px[3].to_f32() - c.a).abs()
+        if off < 0.004 { return true }
+    }
+    false
+}
+
+test "Text without a color of its own is the label color, brighter with Increase Contrast" {
+    for dark in [true, false] {
+        let look = ui.Look.standard(dark)
+        let ink: u8 = if dark { 255 } else { 0 }
+        assert selected(look).runs[0].rgba == [ink, ink, ink, 216u8]
+        let strong = ui.SystemColors { label: look.colors.text, ..look.colors }
+        assert selected(ui.Look { contrast: true, colors: strong, ..look }).runs[0].rgba == [ink, ink, ink, 255u8]
+    }
+}
+test "The focus ring and a field's selection use the Mac's colors and rest without the keyboard" {
+    let red = ui.Color.from_rgb(0xE0383E, 0.5)
+    let look = ui.Look.standard(true)
+    look.colors.keyboard_focus_indicator = red
+    look.colors.selected_text_background = ui.Color.from_rgb(0x703036, 1.0)
+    let front = selected(look)
+    assert drawn(front, red, true) && drawn(front, look.colors.selected_text_background, false)
+    let behind = selected(ui.Look { key: false, ..look })
+    assert !drawn(behind, red, true) && !drawn(behind, look.colors.selected_text_background, false)
+    assert drawn(behind, look.colors.unemphasized_selected_text_background, false)
+}

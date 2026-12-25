@@ -100,6 +100,11 @@ _Static_assert(MAX_CLIPS == UI_CLIP_CAP, "MAX_CLIPS must match ui_clips.h UI_CLI
 #define FACE_TABULAR_MONO 6
 #define FACE_USER         16
 #define FACE_SLOTS        256
+
+// Render targets hold sRGB-encoded color and blend it as it is, the way Core Animation and AppKit
+// do (to_target in shaders.metal.inc). An _sRGB format would blend linear light instead: 10% white
+// over a dark gray comes out nearly twice too bright there.
+#define UI_TARGET_FORMAT MTLPixelFormatBGRA8Unorm
 // Overlay quads flagged QUAD_FROST that get a frosted backdrop in one frame; the rest draw unfrosted.
 #define MAX_FROSTED      8
 #define QUAD_FROST       16u
@@ -829,13 +834,8 @@ static inline float srgb_to_lin(uint8_t c) {
     return s <= 0.04045f ? s / 12.92f : powf((s + 0.055f) / 1.055f, 2.4f);
 }
 
-static inline uint8_t lin_to_srgb_u8(float c) {
-    if (!(c > 0.0f)) return 0u;
-    if (c >= 1.0f) return 255u;
-    float s = c <= 0.0031308f ? c * 12.92f : 1.055f * powf(c, 1.0f / 2.4f) - 0.055f;
-    if (!(s > 0.0f)) return 0u;
-    if (s >= 1.0f) return 255u;
-    return (uint8_t)roundf(s * 255.0f);
+static inline uint8_t unpremul_u8(uint8_t c, float a) {
+    return (uint8_t)fminf((float)c / a + 0.5f, 255.0f);
 }
 
 static inline MTLStorageMode cpu_tex_storage_mode(id<MTLDevice> dev) {
@@ -1251,7 +1251,13 @@ static uint16_t txb_size_milli(float size_pt) {
     return (uint16_t)sm;
 }
 
-// CoreText ascent, descent (positive), leading and cap height in points of slot `face` at
+// AppKit's line of text: ascent, descent and leading each on a whole point, so 13 pt text is 16 pt
+// high and its baseline lands on a pixel.
+static CGFloat line_ascent(CTFontRef font) { return round(CTFontGetAscent(font)); }
+static CGFloat line_descent(CTFontRef font) { return round(CTFontGetDescent(font)); }
+static CGFloat line_leading(CTFontRef font) { return round(CTFontGetLeading(font)); }
+
+// Line ascent, descent (positive), leading and cap height in points of slot `face` at
 // exactly `size_pt`, from the same CTFont TextRun drawing uses (unbound FACE_MONO drains its own
 // autorelease pool on a cache miss).
 bool ui_metal_font_metrics(UiMetal *m, float size_pt, uint32_t face, float out[4]) {
@@ -1261,9 +1267,9 @@ bool ui_metal_font_metrics(UiMetal *m, float size_pt, uint32_t face, float out[4
     uint8_t slot = face < FACE_SLOTS ? (uint8_t)face : 0u;
     CTFontRef font = copy_font(m, sm, slot);
     if (!font) return false;
-    out[0] = (float)CTFontGetAscent(font);
-    out[1] = (float)CTFontGetDescent(font);
-    out[2] = (float)CTFontGetLeading(font);
+    out[0] = (float)line_ascent(font);
+    out[1] = (float)line_descent(font);
+    out[2] = (float)line_leading(font);
     out[3] = (float)CTFontGetCapHeight(font);
     CFRelease(font);
     return true;
@@ -2679,13 +2685,30 @@ static inline bool glyph_col_has_ink(const uint8_t *scratch, size_t stride, int 
     return false;
 }
 
+// CoreGraphics thickens text by its color in four steps, light text the most, and AppKit's text
+// has that weight. A glyph is rasterized once for each step it is used in, on the ground its step
+// is meant for, and kept as plain coverage.
+static const struct { float from; uint8_t ink, ground; } text_weights[4] = {
+    // `from` is the luminance the step starts at: gray 100, 165 and 208 in linear light.
+    { 0.0f, 0u, 255u }, { 0.1274f, 100u, 255u }, { 0.3763f, 207u, 0u }, { 0.6308f, 255u, 0u },
+};
+
+static inline uint8_t text_weight(const _Float16 premul[4]) {
+    float a = (float)premul[3];
+    if (!(a > 0.0f)) return 0u;
+    float y = (0.2126f * (float)premul[0] + 0.7152f * (float)premul[1] + 0.0722f * (float)premul[2]) / a;
+    uint8_t w = 0u;
+    while (w < 3u && y >= text_weights[w + 1u].from - 0.0005f) w++;
+    return w;
+}
+
 static const AtlasEntry *atlas_lookup_or_raster(
-    UiMetal *m, CTFontRef font, uint32_t font_id, CGGlyph glyph, uint8_t subbin, bool is_color
+    UiMetal *m, CTFontRef font, uint32_t font_id, CGGlyph glyph, uint8_t subbin, uint8_t weight, bool is_color
 ) {
     if (!is_color && !m->atlas_tex) return NULL;
     if (font_id == 0u) return glyph_fallback(m);
-    // Exact collision-free 51-bit key: color (1) | monotonic font_id (32) | CGGlyph (16) | subpixel bin (2).
-    uint64_t key = (is_color ? COLOR_GLYPH_KEY_BIT : 0uLL) |
+    // Exact collision-free 53-bit key: weight (2) | color (1) | monotonic font_id (32) | CGGlyph (16) | subpixel bin (2).
+    uint64_t key = (is_color ? COLOR_GLYPH_KEY_BIT : (uint64_t)(weight & 3u) << 51) |
                    ((uint64_t)font_id << 18) | ((uint64_t)glyph << 2) | (uint64_t)(subbin & 3u);
     uint64_t h = key;
     h = (h ^ (h >> 30)) * 0xbf58476d1ce4e5b9uLL;
@@ -2717,7 +2740,8 @@ miss:;
     float sub_off = (float)(subbin & 3u) * 0.25f;
     // Color bitmap strikes (sbix) can anti-alias 1 px beyond their typographic bounding box;
     // outer exact-zero rows/cols are trimmed after rasterization so extra pad wastes no atlas space.
-    int pad = is_color ? 2 : 1;
+    // A thickened outline reaches a pixel further too.
+    int pad = 2;
     int max_dim = GLYPH_MAX_PX - (2 * pad + 1);
     // Check before float-to-int conversion, including pathological font metrics.
     if (!isfinite(bb.origin.x) || !isfinite(bb.origin.y) ||
@@ -2785,7 +2809,7 @@ miss:;
     size_t scratch_stride = CGBitmapContextGetBytesPerRow(ctx);
     size_t clear_row_bytes = (size_t)gw * bpp;
     if (!scratch || scratch_stride < clear_row_bytes) goto fallback;
-    for (int y = 0; y < gh; y++) memset(scratch + (size_t)y * scratch_stride, 0, clear_row_bytes);
+    for (int y = 0; y < gh; y++) memset(scratch + (size_t)y * scratch_stride, is_color ? 0 : text_weights[weight].ground, clear_row_bytes);
     CGContextSaveGState(ctx);
     CGContextSetAllowsAntialiasing(ctx, true);
     CGContextSetShouldAntialias(ctx, true);
@@ -2795,10 +2819,11 @@ miss:;
         CGContextSetAllowsFontSubpixelPositioning(ctx, true);
         CGContextSetRGBFillColor(ctx, 1.0, 1.0, 1.0, 1.0);
     } else {
-        CGContextSetAllowsFontSmoothing(ctx, false);
+        CGContextSetAllowsFontSmoothing(ctx, true);
+        CGContextSetShouldSmoothFonts(ctx, true);
         CGContextSetShouldSubpixelPositionFonts(ctx, true);
         CGContextSetAllowsFontSubpixelPositioning(ctx, true);
-        CGContextSetGrayFillColor(ctx, 1.0, 1.0);
+        CGContextSetGrayFillColor(ctx, text_weights[weight].ink / 255.0, 1.0);
     }
     // The persistent bitmap can be taller than this glyph. Translate the glyph into its top
     // gh rows so packed rows match the old per-glyph context bit-for-bit.
@@ -2808,6 +2833,13 @@ miss:;
     uint64_t raster_t0 = m->glyph_budget_active ? now_ns(m) : 0uLL;
     CTFontDrawGlyphs(font, &glyph, &pos, 1, ctx);
     CGContextRestoreGState(ctx);
+    if (!is_color && weight != 3u) {
+        int ground = text_weights[weight].ground, span = (int)text_weights[weight].ink - ground;
+        for (int y = 0; y < gh; y++) {
+            uint8_t *row = scratch + (size_t)y * scratch_stride;
+            for (int x = 0; x < gw; x++) row[x] = (uint8_t)MIN(255, MAX(0, (((int)row[x] - ground) * 255 + span / 2) / span));
+        }
+    }
     if (m->glyph_budget_active) {
         uint64_t raster_t1 = now_ns(m);
         uint64_t dt = raster_t1 >= raster_t0 ? raster_t1 - raster_t0 : 0uLL;
@@ -2922,7 +2954,7 @@ static bool emit_glyph_inst(
         subbin = 0;
         floor_x = roundf(gx_px); // Integer placement matches the unshifted raster.
     }
-    const AtlasEntry *e = atlas_lookup_or_raster(m, rf, font_id, glyph, subbin, is_color);
+    const AtlasEntry *e = atlas_lookup_or_raster(m, rf, font_id, glyph, subbin, text_weight(col), is_color);
     if (!e || e->w == 0 || e->h == 0) return true;
 
     // At rest a glyph is the raster of its quarter-pixel bin on a whole pixel, and its
@@ -3686,8 +3718,8 @@ static bool shape_runs_to_glyphs(
             CTFontSymbolicTraits traits = CTFontGetSymbolicTraits(cur_font);
             cur_is_mono = (traits & kCTFontMonoSpaceTrait) != 0u;
             cur_has_color = (traits & kCTFontColorGlyphsTrait) != 0u;
-            cur_asc = (float)CTFontGetAscent(cur_font);
-            cur_desc = (float)CTFontGetDescent(cur_font);
+            cur_asc = (float)line_ascent(cur_font);
+            cur_desc = (float)line_descent(cur_font);
             cur_cap = (float)CTFontGetCapHeight(cur_font);
         } else if (m->font_id_count == FONT_ID_CAP && m->last_font_id != cur_font_id) {
             cur_font_id = font_id_for_ctfont(m, cur_font);
@@ -3715,9 +3747,9 @@ static bool shape_runs_to_glyphs(
                                                           kCFStringEncodingUTF8, false);
                 if (!str) continue;
                 // Match Blood layout's line box: ascent + descent + leading (1.0x metric
-                // height) with no paragraph spacing. CoreText's natural line height rounds up,
+                // height) with no paragraph spacing. A natural line height could round up,
                 // which would drop trailing lines from an N-line box.
-                CGFloat line_h = CTFontGetAscent(font) + CTFontGetDescent(font) + CTFontGetLeading(font);
+                CGFloat line_h = line_ascent(font) + line_descent(font) + line_leading(font);
                 if (!(line_h > 0.0) || !isfinite(line_h)) line_h = (CGFloat)tr->size_milli / 16.0;
                 CGFloat line_mult = 1.0;
                 CGFloat para_space = 0.0;
@@ -4725,7 +4757,7 @@ static void create_offscreen_texture(UiMetal *m) {
     @autoreleasepool {
         uint32_t pw, ph;
         offscreen_target_dims(m, &pw, &ph);
-        MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm_sRGB width:pw height:ph mipmapped:NO];
+        MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:UI_TARGET_FORMAT width:pw height:ph mipmapped:NO];
         td.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
         td.storageMode = cpu_tex_storage_mode(m->device);
         m->offscreen_tex = [m->device newTextureWithDescriptor:td];
@@ -4756,7 +4788,7 @@ static bool ensure_blur_textures(UiMetal *m) {
     uint32_t h = m->height_pt > 1 ? (m->height_pt / 2u) : 1u;
     m->blur_idle_frames = 0u;
     if (m->blur_tex_a && m->blur_tex_b && m->blur_w == w && m->blur_h == h) return true;
-    MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm_sRGB width:w height:h mipmapped:NO];
+    MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:UI_TARGET_FORMAT width:w height:h mipmapped:NO];
     td.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
     td.storageMode = MTLStorageModePrivate;
     m->blur_tex_a = [m->device newTextureWithDescriptor:td];
@@ -4846,7 +4878,7 @@ static bool build_pipeline(UiMetalPipelines *p, UiPipeline pass, char *diag, siz
     }
 
     MTLRenderPipelineColorAttachmentDescriptor *color = pd.colorAttachments[0];
-    color.pixelFormat = MTLPixelFormatBGRA8Unorm_sRGB;
+    color.pixelFormat = UI_TARGET_FORMAT;
     if (pass != PIPE_BLUR) {
         // Premultiplied source-over except for the dual-source mask of vibrancy
         // quads (punch a hole) and the alpha of a frosted composite.
@@ -4980,7 +5012,7 @@ void ui_metal_set_overlay_layer(UiMetal *m, void *ca_metal_layer_or_null) {
     m->overlay_allocated = false;
     if (ov) {
         ov.device = m->device;
-        ov.pixelFormat = MTLPixelFormatBGRA8Unorm_sRGB;
+        ov.pixelFormat = UI_TARGET_FORMAT;
         ov.framebufferOnly = YES;
         ov.opaque = NO;
         CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
@@ -5074,7 +5106,7 @@ bool ui_metal_register_material(
         pd.vertexFunction = vert;
         pd.fragmentFunction = frag;
         MTLRenderPipelineColorAttachmentDescriptor *color = pd.colorAttachments[0];
-        color.pixelFormat = MTLPixelFormatBGRA8Unorm_sRGB;
+        color.pixelFormat = UI_TARGET_FORMAT;
         color.blendingEnabled = YES;
         color.sourceRGBBlendFactor = MTLBlendFactorOne;
         color.sourceAlphaBlendFactor = MTLBlendFactorOne;
@@ -5341,7 +5373,7 @@ UiMetal *ui_metal_create(void *ca_metal_layer_or_null, uint32_t width_pt, uint32
     } else if (ca_metal_layer_or_null) {
         m->layer = (__bridge CAMetalLayer *)ca_metal_layer_or_null;
         m->layer.device = m->device;
-        m->layer.pixelFormat = MTLPixelFormatBGRA8Unorm_sRGB;
+        m->layer.pixelFormat = UI_TARGET_FORMAT;
         // Framebuffer-only until a frame first frosts: the blur reads the drawable, and a drawable
         // still framebuffer-only skips its frost (ui_metal_render) rather than fault.
         m->layer.framebufferOnly = YES;
@@ -6801,8 +6833,7 @@ bool ui_metal_save_png(UiMetal *m, const char *path) {
         if (!px) return false;
         [m->offscreen_tex getBytes:px bytesPerRow:bpr fromRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0];
 
-        // Metal writes linear-premultiplied texels into BGRA8Unorm_sRGB (srgb(C_lin * a), a).
-        // Un-premultiply in linear space and encode to straight-alpha RGBA8 gamma-sRGB for PNG.
+        // The target holds encoded, premultiplied color. PNG wants straight alpha.
         for (size_t i = 0; i < total; i += 4u) {
             uint8_t bl = px[i + 0u];
             uint8_t gr = px[i + 1u];
@@ -6814,9 +6845,9 @@ bool ui_metal_save_png(UiMetal *m, const char *path) {
                 px[i + 0u] = r; px[i + 1u] = gr; px[i + 2u] = bl; px[i + 3u] = 255u;
             } else {
                 float af = (float)al / 255.0f;
-                px[i + 0u] = lin_to_srgb_u8(srgb_to_lin(r)  / af);
-                px[i + 1u] = lin_to_srgb_u8(srgb_to_lin(gr) / af);
-                px[i + 2u] = lin_to_srgb_u8(srgb_to_lin(bl) / af);
+                px[i + 0u] = unpremul_u8(r, af);
+                px[i + 1u] = unpremul_u8(gr, af);
+                px[i + 2u] = unpremul_u8(bl, af);
                 px[i + 3u] = al;
             }
         }

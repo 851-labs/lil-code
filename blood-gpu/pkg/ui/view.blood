@@ -59,6 +59,8 @@ pub struct View<Msg> {
     vh: f32
     /// The present time of the frame being declared, which a canvas painter sees as `Ctx.t_ns`.
     now_ns: u64
+    /// How the Mac looks, set by `Scene.set_look`. `draw` reads it with `View.look`.
+    look: ui.Look
     /// Control `Id` hovered when this `View` began drawing (`ui.Id.none()` when none).
     priv hovered: ui.Id = ui.Id.none()
     /// Set when `draw` read the viewport, so a resize rebuilds instead of relaying out.
@@ -147,6 +149,7 @@ pub fn View.new<Msg>(cap: u64, vw: f32, vh: f32) -> ui.View<Msg> {
         vw: ui.nonneg_f32(vw)
         vh: ui.nonneg_f32(vh)
         now_ns: 0u64
+        look: ui.Look.standard(true)
         hovered: ui.Id.none()
         reads_viewport: false
         reads_hover: false
@@ -1163,6 +1166,7 @@ priv fn scope_enter<Msg, Child>(mut v: ui.View<Msg>, key: str, start_open: u64, 
         vw: v.vw
         vh: v.vh
         now_ns: v.now_ns
+        look: v.look
         hovered: v.hovered
         reads_viewport: false
         reads_hover: false
@@ -3050,10 +3054,11 @@ impl std.Show for ui.Theme {
 @budget(max_heap_allocs: 0)
 pub fn Theme.dark() -> ui.Theme {
     ui.Theme {
-        bg: ui.Color.from_rgb(0x111113u32, 1.0)
+        bg: ui.Color.from_rgb(0x1e1e1eu32, 1.0)
         surface: ui.Color.from_rgb(0x18181bu32, 1.0)
         border: ui.Color.from_rgb(0x27272au32, 1.0)
-        text: ui.Color.from_rgb(0xf4f4f5u32, 1.0)
+        // labelColor.
+        text: ui.Color.from_rgb(0xffffffu32, 0.8471)
         muted: ui.Color.from_rgb(0xa1a1aau32, 1.0)
         subtle: ui.Color.from_rgb(0x71717au32, 1.0)
         accent: ui.Color.from_rgb(0xdc2626u32, 1.0)
@@ -3067,7 +3072,7 @@ pub fn Theme.light() -> ui.Theme {
         bg: ui.Color.from_rgb(0xffffffu32, 1.0)
         surface: ui.Color.from_rgb(0xf4f4f5u32, 1.0)
         border: ui.Color.from_rgb(0xe4e4e7u32, 1.0)
-        text: ui.Color.from_rgb(0x18181bu32, 1.0)
+        text: ui.Color.from_rgb(0x000000u32, 0.8471)
         muted: ui.Color.from_rgb(0x52525bu32, 1.0)
         subtle: ui.Color.from_rgb(0x71717au32, 1.0)
         accent: ui.Color.from_rgb(0xdc2626u32, 1.0)

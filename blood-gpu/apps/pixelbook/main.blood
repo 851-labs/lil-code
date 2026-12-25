@@ -1,4 +1,4 @@
-/// The gallery: ./b pixelbook [--page materials] [--light]
+/// The gallery: ./b pixelbook [--page materials] [--light | --dark]
 namespace pixelbook
 
 @derive(Copy, Eq) pub enum Page { Materials, Controls, Menus, Composer, Transcript, Motion, Morph }
@@ -16,7 +16,6 @@ enum Msg {
 
 struct State {
     page: Page = .Materials
-    dark: bool = true
     materials: pixelbook.materials.State = pixelbook.materials.State {}
     controls: pixelbook.controls.State = pixelbook.controls.State {}
     menus: pixelbook.menus.State = pixelbook.menus.State {}
@@ -27,13 +26,13 @@ struct State {
 }
 
 fn draw(s: State, mut v: ui.View<Msg>) {
-    let p = kit.palette(s.dark)
+    let p = kit.palette_of(v.look())
     v.row("root", ui.Box { h: .Fill }) { mut v =>
         v.stack("navigator", ui.Box { w: .Fixed(200.0), h: .Fill }) { mut v =>
             v.pane("material", .Sidebar, 1, .Fill, .Fill, 0.0)
             v.col("pages", ui.Box { h: .Fill, gap: 2.0, style: v.style(ui.Style { pad: ui.Insets { left: 10.0, top: 52.0, right: 10.0, bottom: 10.0 } }) }) { mut v =>
                 for page in PAGES {
-                    let row = v.style(ui.Style { radius: 6.0, squircle: true, pad: ui.Insets.xy(10.0, 6.0), color: .Some(p.label), bg: .Some(if page == s.page { p.fill_strong } else { ui.Color.clear() }), font: ui.Font.sized(kit.BODY, ui.FACE_REGULAR) })
+                    let row = v.style(ui.Style { radius: 6.0, squircle: true, pad: ui.Insets.xy(10.0, 6.0), color: .Some(p.on_glass().label), bg: .Some(if page == s.page { p.fill_strong } else { ui.Color.clear() }), font: ui.Font.sized(kit.BODY, ui.FACE_REGULAR) })
                     v.button_box(page.name(), page.name(), .Fill, .Fixed(28.0), row, .Open(page))
                 }
             }
@@ -70,15 +69,19 @@ pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost, std.os.Libc } {
         let args = std.os.args()
         let s = State {}
+        // Follows the Mac unless told otherwise.
+        let appearance: ui.Appearance = .System
         for i in 0..args.len() {
-            if args[i] == "--light" { s.dark = false }
+            if args[i] == "--light" { appearance = .Light }
+            if args[i] == "--dark" { appearance = .Dark }
             if args[i] == "--tour" { s.materials.tour = true }
             if args[i] == "--probe" { s.materials.probe = true }
             if args[i] == "--page" && i + 1 < args.len() { for page in PAGES { if std.text.lower(page.name()) == args[i + 1] { s.page = page } } }
         }
-        let sh = ui.Window.open(1200.0, 780.0, "Pixelbook", if s.dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }, ui.SurfaceMode.Standard { unified_toolbar: true, min_w_pt: 800.0, min_h_pt: 500.0 })
+        let sh = ui.Window.open(1200.0, 780.0, "Pixelbook", if appearance is .Light { ui.tokens.Theme.Light } else { ui.tokens.Theme.Dark }, ui.SurfaceMode.Standard { unified_toolbar: true, min_w_pt: 800.0, min_h_pt: 500.0 })
         if !sh.is_open() { return 2 }
         defer sh.close()
+        let _ = sh.set_appearance(appearance)
         let scene = ui.Scene.new<Msg>(1200.0, 780.0)
         if s.materials.tour { ui.dispatch_with(mut scene, mut s, .Materials(.Step), draw, on) }
         sh.run_with(mut scene, mut s, 16, draw, on)

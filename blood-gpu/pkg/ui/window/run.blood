@@ -113,6 +113,7 @@ priv fn run_advance<Msg: std.Clone>(
         while d.poll_i < d.poll_n {
             let cur_ev = d.ev.get(d.poll_i)
             d.poll_i = d.poll_i + 1u64
+            if cur_ev.kind == EV_LOOK { sync_look(mut sh, mut w) }
             let (rd, pump) = RouteDriver.begin_step_measured(mut sh, cur_ev, mut w)
             if !(pump is .Done) {
                 d.route = move rd
@@ -131,6 +132,7 @@ priv fn run_advance<Msg: std.Clone>(
 fn RunDriver.begin_measured<Msg: std.Clone>(mut sh: ui.Window, mut w: ui.Scene<Msg>, wait_ms: u64) -> (RunDriver, Pump<Msg>) needs { ui.WindowHost, MeasureTextHost } {
     let empty_ev = HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 }
     let d = RunDriver { ev: std.buf.filled<HostEvent>(32u64, empty_ev) }
+    sync_look(mut sh, mut w)
     run_advance(move d, mut sh, mut w, wait_ms, true)
 }
 

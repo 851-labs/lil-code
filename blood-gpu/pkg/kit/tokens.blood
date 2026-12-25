@@ -1,32 +1,215 @@
-/// Colors, type and spacing. Views take these and never write a number of their own.
+/// Colors, type, spacing and motion. Views take these and never write a number of their own.
 namespace kit
 
-@derive(Copy) pub struct Palette {
+/// The colors of one frame. `kit.palette_of(v.look())` follows the Mac: its appearance, accent and
+/// contrast. The names say what a color is for; the comments name the system color behind it.
+@derive(Copy)
+pub struct Palette {
     dark: bool
+    /// labelColor and the three quieter ones.
     label: ui.Color
     secondary: ui.Color
     tertiary: ui.Color
-    /// The opaque background of the content between the panes.
+    quaternary: ui.Color
+    placeholder: ui.Color
+    /// The label of a control that is off.
+    disabled: ui.Color
+    link: ui.Color
+    /// The opaque background of the content between the panes (textBackgroundColor).
     content: ui.Color
+    window: ui.Color
+    /// Behind a page or an image that doesn't fill its space (underPageBackgroundColor).
+    under_page: ui.Color
     separator: ui.Color
-    /// A quiet fill: a control at rest, a hovered row.
+    /// A quiet fill: a control at rest, a hovered row (tertiarySystemFill).
     fill: ui.Color
+    /// systemFill.
     fill_strong: ui.Color
+    /// quaternarySystemFill, for large areas.
+    fill_weak: ui.Color
+    /// The toolbar's highlight under the pointer, and under a press.
+    hover: ui.Color
+    press: ui.Color
+    /// The face of a standard control (controlColor).
+    control: ui.Color
+    /// An edge around controls that only shows with Increase Contrast. Clear otherwise.
+    outline: ui.Color
     accent: ui.Color
     on_accent: ui.Color
+    /// A selected row in the list that has the keyboard, and in one that doesn't. See `Palette.selection`.
+    selected: ui.Color
+    on_selected: ui.Color
+    selected_quiet: ui.Color
+    /// Behind selected text, and behind it in a window that doesn't have the keyboard.
+    text_selection: ui.Color
+    text_selection_quiet: ui.Color
+    /// The ring around the control that has the keyboard.
+    focus: ui.Color
+    find: ui.Color
+    red: ui.Color
+    orange: ui.Color
+    yellow: ui.Color
+    green: ui.Color
+    blue: ui.Color
+    /// The window has the keyboard.
+    key: bool = true
+    /// The window looks active, as its title bar does.
+    active: bool = true
+    contrast: bool = false
+    reduce_motion: bool = false
+    reduce_transparency: bool = false
+    overlay_scrollers: bool = true
 }
 
-pub fn palette(dark: bool) -> Palette {
-    let ink: u32 = if dark { 0xFFFFFF } else { 0x000000 }
+/// The colors for how the Mac looks now: `kit.palette_of(v.look())`.
+pub fn palette_of(look: ui.Look) -> Palette {
+    let c = look.colors
+    let ink = c.text
     Palette {
-        dark
-        label: ui.Color.from_rgb(ink, 0.85), secondary: ui.Color.from_rgb(ink, 0.55), tertiary: ui.Color.from_rgb(ink, 0.25)
-        content: ui.Color.from_rgb(if dark { 0x1E1E1E } else { 0xFFFFFF }, 1.0), separator: ui.Color.from_rgb(ink, 0.1)
-        fill: ui.Color.from_rgb(ink, 0.05), fill_strong: ui.Color.from_rgb(ink, 0.1)
-        accent: ui.Color.from_rgb(if dark { 0x0A84FF } else { 0x007AFF }, 1.0), on_accent: ui.Color.from_rgb(0xFFFFFF, 1.0)
+        dark: look.dark
+        label: c.label, secondary: c.secondary_label, tertiary: c.tertiary_label, quaternary: c.quaternary_label
+        placeholder: c.placeholder_text, disabled: c.disabled_control_text, link: c.link
+        content: c.text_background, window: c.window_background, under_page: c.under_page_background, separator: c.separator
+        fill: c.tertiary_system_fill, fill_strong: c.system_fill, fill_weak: c.quaternary_system_fill
+        hover: ink.with_alpha(if look.dark { 0.10 } else { 0.07 }), press: ink.with_alpha(if look.dark { 0.14 } else { 0.10 })
+        control: c.control, outline: if look.contrast { c.secondary_label } else { ui.Color.clear() }
+        accent: c.accent, on_accent: c.alternate_selected_control_text
+        selected: c.selected_content_background, on_selected: c.alternate_selected_control_text
+        selected_quiet: c.unemphasized_selected_content_background
+        text_selection: c.selected_text_background, text_selection_quiet: c.unemphasized_selected_text_background
+        focus: c.keyboard_focus_indicator, find: c.find_highlight
+        red: c.red, orange: c.orange, yellow: c.yellow, green: c.green, blue: c.blue
+        key: look.key, active: look.active, contrast: look.contrast
+        reduce_motion: look.reduce_motion, reduce_transparency: look.reduce_transparency, overlay_scrollers: look.overlay_scrollers
     }
 }
 
+/// The colors of a plain Mac with the blue accent, for tests. An app uses `palette_of`.
+pub fn palette(dark: bool) -> Palette { palette_of(ui.Look.standard(dark)) }
+
+/// The labels for text that sits on a system material instead of the content. There AppKit adds
+/// light to the material, or takes it away in light mode, so the quieter labels keep their distance
+/// from whatever shows through. A flat color can do that for one brightness, so these are exact
+/// over a typical sidebar and close elsewhere.
+priv fn Palette.over(p: Palette, first: f32, second: f32, third: f32, fourth: f32) -> Palette {
+    // Increase Contrast makes materials opaque and its labels are meant for that.
+    if p.contrast { return p }
+    let ink = p.label.with_alpha(1.0)
+    Palette { label: ink.with_alpha(first), secondary: ink.with_alpha(second), tertiary: ink.with_alpha(third), quaternary: ink.with_alpha(fourth), ..p }
+}
+/// For the sidebar, the inspector and glass: `let p = p.on_glass()`.
+pub fn Palette.on_glass(p: Palette) -> Palette {
+    if p.dark { p.over(0.9, 0.36, 0.235, 0.175) } else { p.over(0.75, 0.43, 0.325, 0.27) }
+}
+/// For popovers, menus and other visual effect materials.
+pub fn Palette.on_material(p: Palette) -> Palette {
+    if p.dark { p.over(0.9, 0.68, 0.355, 0.19) } else { p.over(0.7, 0.555, 0.28, 0.11) }
+}
+
+@derive(Copy, Eq) pub struct Selection { fill: ui.Color, label: ui.Color }
+
+/// A selected row: the accent while its list has the keyboard and the window is in front, gray otherwise.
+pub fn Palette.selection(p: Palette, focused: bool) -> Selection {
+    if focused && p.key { Selection { fill: p.selected, label: p.on_selected } } else { Selection { fill: p.selected_quiet, label: p.label } }
+}
+
+/// The background of selected text.
+pub fn Palette.selected_text(p: Palette, focused: bool) -> ui.Color { if focused && p.key { p.text_selection } else { p.text_selection_quiet } }
+
+// Type
+
+/// The Mac's text styles. San Francisco picks its optical size and spacing from the point size,
+/// and a line is as tall as one of the system font in AppKit, so text needs nothing but `Text.font`.
+@derive(Copy, Eq, Show)
+pub enum Text {
+    LargeTitle, Title, Title2, Title3
+    /// 13 bold.
+    Headline
+    /// 13, and what controls use.
+    Body
+    Callout
+    /// 11. AppKit's small system font: secondary lines and section headings.
+    Subheadline
+    /// 10.
+    Caption
+    /// 10 medium: caption 2.
+    CaptionStrong
+    /// Code, as large as the text around it.
+    Mono
+    /// 12. Code in a dense place, such as a diff.
+    MonoSmall
+}
+
+pub fn Text.size(t: Text) -> f32 {
+    match t {
+        .LargeTitle => 26.0, .Title => 22.0, .Title2 => 17.0, .Title3 => 15.0, .Headline | .Body | .Mono => 13.0
+        .Callout | .MonoSmall => 12.0, .Subheadline => 11.0, .Caption | .CaptionStrong => 10.0
+    }
+}
+/// The height of one line, which is what the engine lays it out with.
+pub fn Text.line(t: Text) -> f32 {
+    match t {
+        .LargeTitle => 30.0, .Title => 26.0, .Title2 => 20.0, .Title3 => 18.0, .Headline | .Body | .Mono => 16.0
+        .Callout | .MonoSmall => 15.0, .Subheadline => 13.0, .Caption | .CaptionStrong => 12.0
+    }
+}
+pub fn Text.face(t: Text) -> u8 {
+    match t { .Headline => ui.FACE_BOLD, .CaptionStrong => ui.FACE_MEDIUM, .Mono | .MonoSmall => ui.FACE_MONO, _ => ui.FACE_REGULAR }
+}
+pub fn Text.font(t: Text) -> ui.Font { ui.Font.sized(t.size(), t.face()) }
+/// The same size in another weight: `kit.Text.Body.weight(ui.FACE_MEDIUM)`.
+pub fn Text.weight(t: Text, face: u8) -> ui.Font { ui.Font.sized(t.size(), face) }
+
+/// Plain sizes. `CAPTION` is AppKit's small system font.
 pub const BODY: f32 = 13.0
 pub const CAPTION: f32 = 11.0
 pub const TITLE: f32 = 17.0
+
+// Space
+
+/// Steps of 4, with 2 for things that belong together.
+pub const SPACE_XXS: f32 = 2.0
+pub const SPACE_XS: f32 = 4.0
+pub const SPACE_S: f32 = 8.0
+pub const SPACE_M: f32 = 12.0
+pub const SPACE_L: f32 = 16.0
+pub const SPACE_XL: f32 = 24.0
+
+pub const TOOLBAR_HEIGHT: f32 = 52.0
+pub const SIDEBAR_WIDTH: f32 = 254.0
+pub const SIDEBAR_ROW: f32 = 27.0
+pub const MENU_ROW: f32 = 28.0
+pub const COLUMN_WIDTH: f32 = 736.0
+
+// Corners. All of them are continuous: set `squircle: true`.
+
+pub const RADIUS_CONTROL: f32 = 6.0
+pub const RADIUS_ROW: f32 = 8.0
+pub const RADIUS_PANEL: f32 = 14.0
+pub const RADIUS_BUBBLE: f32 = 22.0
+pub const RADIUS_COMPOSER: f32 = 24.0
+
+/// The corner of something `inset` points inside a corner of `outer`, so the two curves run in parallel.
+pub fn inner_radius(outer: f32, inset: f32) -> f32 { if outer > inset { outer - inset } else { 0.0 } }
+
+// Motion
+
+/// A `CASpringAnimation` of mass 1 in the engine's terms.
+pub fn ca_spring(stiffness: f32, damping: f32) -> ui.motion.Spring {
+    let w = stiffness.sqrt()
+    let zeta = damping / (2.0 * w)
+    ui.motion.Spring { duration: ui.motion.TAU / w, bounce: if zeta <= 1.0 { 1.0 - zeta } else { 1.0 / zeta - 1.0 } }
+}
+
+/// A capsule that rises under a press and springs back: stiffness 540, damping 34 and 24.
+pub const LIFT: ui.motion.Token = ui.motion.Token {
+    enter: ui.motion.Spring { duration: 0.2704, bounce: 0.2684 }, exit: ui.motion.Spring { duration: 0.2704, bounce: 0.4836 }
+}
+/// Rows opening, closing and making room.
+pub const ROWS: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.32, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.28, bounce: 0.0 } }
+/// The sidebar and the inspector.
+pub const PANES: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.38, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.32, bounce: 0.0 } }
+/// A menu or palette arriving, and leaving faster.
+pub const POPOVER: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.3, bounce: 0.15 }, exit: ui.motion.Spring { duration: 0.2, bounce: 0.0 } }
+/// Highlights: at once under the pointer, a short fade when it leaves.
+pub const HIGHLIGHT: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.08, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.2, bounce: 0.0 } }

@@ -883,6 +883,8 @@ pub struct Decl {
     /// Monotonic wrapping counter incremented whenever `Decl.intern_style` mutates `styles`
     /// (including private-tail truncation/reuse); intentionally never reset by `Decl.clear`.
     palette_gen: u64 = 0u64
+    /// The system colors the encoder and fields use by themselves, from `Scene.set_look`. `clear` keeps them.
+    ink: Option<LookInk> = .None
     /// Each canvas box this frame declared, and the strokes its painter emitted.
     canvases: Vec<ui.canvas.Rec>
     strokes: Vec<ui.engine.StrokeInst>
