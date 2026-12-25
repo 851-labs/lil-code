@@ -179,6 +179,7 @@ priv fn Window.conversation(s: Window, setup: kit.composer.Setup, p: kit.Palette
             ui.Style { opacity: a.fade },
         ) { mut v =>
             v.text_box("t", words, .Fill, .Fill, v.style(ui.Style { color: .Some(p.label), font }))
+            v.describe_heading(1)
         }
         kit.place(mut v, "context", ui.Rect.new(a.x, a.y + a.tall + 7.0, a.column, client.composer.BAR)) { mut v =>
             v.scope("live", |move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut v =>
@@ -193,6 +194,7 @@ priv fn Window.conversation(s: Window, setup: kit.composer.Setup, p: kit.Palette
     ) { mut v =>
         // What the panel doesn't use must not reach the conversation behind it.
         v.on_input(|move e| -> ui.Reply<Msg> { match e.kind { .Down { .. } | .Wheel { .. } => .Take, _ => .Pass } })
+        v.skip_tab()
         v.scope("live", |move m: client.composer.Msg| -> Msg { .Compose(move m) }) { mut v =>
             let _ = s.composer.draw(setup, p, s.glass, a.column, mut v, .Some(a.tall))
         }

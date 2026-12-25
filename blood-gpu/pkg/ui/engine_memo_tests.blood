@@ -2303,13 +2303,13 @@ priv fn reply_draw(frame: u64, mut v: ui.View<u64>) {
     let hit = false
     if v.begin_memo("message", frame / 2u64) is .Some(record) {
         v.text("title", "Settings", ui.StyleId.none())
-        v.describe_heading()
+        v.describe_heading(1)
         v.row("row", ui.Box {}) { mut v =>
             v.text("body", if frame < 2u64 { "One" } else { "One more" }, ui.StyleId.none())
             v.text_box("section", "Section", .Hug, .Hug, ui.StyleId.none())
-            v.describe_heading()
+            v.describe_heading(2)
             v.text("end", "Conclusion", ui.StyleId.none())
-            v.describe_heading()
+            v.describe_heading(2)
         }
         v.end_memo(move record)
     } else { hit = true }
@@ -2327,9 +2327,9 @@ test "memoized headings keep their roles on replay and after appending a word" {
         let _ = w.step_with(frame, mut shell, ui.OutlineText {}, reply_draw)
         assert w.a11y.speak(reply.child("intro")) == "Introduction, text"
         assert w.a11y.speak(row.child("body")) == if frame < 2u64 { "One, text" } else { "One more, text" }
-        for id in [reply.child("title"), row.child("section"), row.child("end")] {
+        for (id, level) in [(reply.child("title"), 1u8), (row.child("section"), 2u8), (row.child("end"), 2u8)] {
             let .Some(node) = w.a11y.node(id) else { assert false; return }
-            assert node.role is .Heading
+            assert node.role is .Heading && node.level == level
         }
     }
 }

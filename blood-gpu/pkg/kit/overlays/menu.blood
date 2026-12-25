@@ -83,6 +83,8 @@ fn menu_row<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, r: MenuRow, w: f32, l
     v.end(move g)
     let over = point.clone()
     v.on_input() { move e => if e.kind is .Move && !lit { .Send(over.clone()) } else { .Pass } }
+    // The button in it has the name. This part only follows the pointer.
+    v.skip_tab()
 }
 
 fn menu_face<Msg>(mut v: ui.View<Msg>, r: MenuRow, w: f32, lit: bool, p: Palette) {
@@ -93,8 +95,7 @@ fn menu_face<Msg>(mut v: ui.View<Msg>, r: MenuRow, w: f32, lit: bool, p: Palette
     let mark = if lit { p.on_accent } else { p.secondary }
     let small = ui.Font.sized(CAPTION, ui.FACE_REGULAR)
     if r.heading {
-        place_text(mut v, "title", r.title, ui.Rect.new(MENU_INSET + 12.0 + CELL, r.h - 19.0, w - 2.0 * MENU_INSET - 22.0, 13.0), ui.Font.sized(CAPTION, ui.FACE_SEMIBOLD), quiet)
-        v.describe_role(.Heading)
+        place_text(mut v, "title", r.title, ui.Rect.new(MENU_INSET + 12.0 + CELL, r.h - 19.0, w - 2.0 * MENU_INSET - 22.0, 13.0), ui.Font.sized(CAPTION, ui.FACE_SEMIBOLD), quiet, 2)
         return
     }
     let mid = if r.last { r.h / 2.0 } else { (r.h - 1.0) / 2.0 }

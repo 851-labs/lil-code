@@ -1,0 +1,17 @@
+/// Every story as a screen reader finds it.
+namespace pixelbook
+
+test "every story says what its controls are" {
+    let d = Desk.make("transcript")
+    let faults: Vec<str> = []
+    for s in leaves(d.s.all) {
+        d.say(.Open(s.id.clone()))
+        d.wait(3)
+        for f in ui.access_faults(d.scene) {
+            let line = "${s.id}: $f"
+            if !faults.contains(line) { faults.push(line) }
+        }
+    }
+    for f in faults { dbg("$f") }
+    assert faults.is_empty()
+}

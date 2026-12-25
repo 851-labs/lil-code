@@ -203,7 +203,7 @@ priv fn preview(
         let title = kit.shorten(mut v, name, font, w - 124.0, .Middle)
         kit.place_text(
             mut v, "title", title, ui.Rect.new(22.0, 18.0, w - 120.0, 17.0), ui.Font.sized(14.0, ui.FACE_SEMIBOLD),
-            p.label,
+            p.label, 1,
         )
         body(mut v)
         kit.place_at(mut v, "done", w - 90.0, 12.0) { mut v =>
@@ -245,7 +245,8 @@ priv fn review(p: kit.Palette, mut v: ui.View<SheetMsg>, allow: bool, view: kit.
     let sheet = Panel { name: title.clone(), size, stage, focus: ["buttons", "row", "Cancel", "touch"], enter: .Close }
     panel(p, mut v, move sheet) { mut v =>
         kit.place_text(
-            mut v, "title", title, ui.Rect.new(22.0, 21.0, 468.0, 16.0), kit.Text.Body.weight(ui.FACE_BOLD), p.label,
+            mut v, "title", title, ui.Rect.new(22.0, 21.0, 468.0, 16.0), kit.Text.Body.weight(ui.FACE_BOLD),
+            p.label, 1,
         )
         kit.place_text(
             mut v, "info", "Review the exact request and its project before confirming.",

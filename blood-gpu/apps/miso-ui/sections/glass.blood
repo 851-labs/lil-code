@@ -185,6 +185,8 @@ priv fn panel(s: State, ground: Ground, size: ui.Size, clear: f32, p: kit.Palett
                 _ => .Some(.Drop)
             }
         }
+        v.describe_role(.Group)
+        v.describe_name("Glass panel")
         if ground is .Probe { marks(w, h, mut v) }
         let tint: Option<ui.Color> = if ground is .Probe {
             .Some(ui.Color.from_rgb(0x00FF00, 1.0))

@@ -120,7 +120,7 @@ fn Form.draw(f: Form, p: kit.Palette, mut v: ui.View<SheetMsg>, window_h: f32, s
     panel(p, mut v, move sheet) { mut v =>
         kit.place_text(
             mut v, "title", title, ui.Rect.new(FORM_EDGE + 2.0, 21.0, FORM_W, 16.0),
-            kit.Text.Body.weight(ui.FACE_BOLD), p.label,
+            kit.Text.Body.weight(ui.FACE_BOLD), p.label, 1,
         )
         kit.place_text(
             mut v, "info", "The answer is saved with the conversation. Don’t include passwords or keys.",

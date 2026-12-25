@@ -75,7 +75,7 @@ pub fn State.draw_alone(s: State, p: kit.Palette, mut v: ui.View<Msg>, name: str
     }
     let style = v.style(ui.Style { opacity: s.arrival(mut v) })
     let box = v.open_stack("alone", ui.Box { w: .Fixed(w), h: .Fixed(h), style })
-    if name != "" { v.describe_name(name) }
+    v.describe_name(if name.is_empty() { s.rows[0].shape.name() } else { name.clone() })
     draw_row(mut v, g, plan.rows[0])
     v.end(move box)
     let (hit, place) = (plan.asked(mut v, s), plan.place())

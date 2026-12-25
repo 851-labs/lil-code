@@ -52,15 +52,23 @@ pub fn open_at<Msg>(mut v: ui.View<Msg>, key: str, x: f32, y: f32) -> ui.Group {
 }
 
 /// One line of text, or as many as fit, from the top left of `r`. What is wider than `r` is cut off:
-/// give it `kit.shorten(…)` for an ellipsis.
-pub fn place_text<Msg>(mut v: ui.View<Msg>, key: str, text: str, r: ui.Rect, font: ui.Font, color: ui.Color) {
+/// give it `kit.shorten(…)` for an ellipsis. `heading` makes it one of that level, from 1.
+pub fn place_text<Msg>(
+    mut v: ui.View<Msg>, key: str, text: str, r: ui.Rect, font: ui.Font, color: ui.Color, heading: u8 = 0,
+) {
     if r.w < 1.0 || text == "" { return }
-    place(mut v, key, r) { mut v => v.text_box("t", text, .Fill, .Hug, v.style(ui.Style { font, color: .Some(color) })) }
+    place(mut v, key, r) { mut v =>
+        v.text_box("t", text, .Fill, .Hug, v.style(ui.Style { font, color: .Some(color) }))
+        if heading > 0 { v.describe_heading(heading) }
+    }
 }
 
 /// Text in the frame of an `NSTextField`, whose words start `CELL` in from its sides.
-pub fn place_label<Msg>(mut v: ui.View<Msg>, key: str, text: str, frame: ui.Rect, font: ui.Font, color: ui.Color) {
-    place_text(mut v, key, text, ui.Rect.new(frame.x + CELL, frame.y, frame.w - CELL * 2.0, frame.h), font, color)
+pub fn place_label<Msg>(
+    mut v: ui.View<Msg>, key: str, text: str, frame: ui.Rect, font: ui.Font, color: ui.Color, heading: u8 = 0,
+) {
+    let r = ui.Rect.new(frame.x + CELL, frame.y, frame.w - CELL * 2.0, frame.h)
+    place_text(mut v, key, text, r, font, color, heading)
 }
 
 /// A separator one point tall at `y`. AppKit draws the line of an `NSBox` half a point higher.

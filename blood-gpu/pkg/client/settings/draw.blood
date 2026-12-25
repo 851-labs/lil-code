@@ -130,9 +130,8 @@ priv fn Settings.toolbar(s: Settings, p: kit.Palette, w: f32, mut v: ui.View<Msg
     let x = SIDE + 8.0 + kit.HISTORY_WIDTH + 10.0
     kit.place_label(
         mut v, "title", s.section().name(), ui.Rect.new(x, (BAR - 18.0) / 2.0 - 0.5, w - x - 20.0, 18.0),
-        ui.Font.sized(15.0, ui.FACE_SEMIBOLD), p.label,
+        ui.Font.sized(15.0, ui.FACE_SEMIBOLD), p.label, 1,
     )
-    v.describe_role(.Heading)
 }
 
 /// The tooltip that is due. Draw it at the end of the root of the Mac's window.

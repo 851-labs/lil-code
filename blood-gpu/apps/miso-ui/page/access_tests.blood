@@ -1,0 +1,14 @@
+/// Every section as a screen reader finds it.
+namespace miso_ui
+
+test "every section says what its controls are" {
+    let d = Desk.make()
+    let faults: Vec<str> = []
+    for i in 0..catalog_size() {
+        d.say(.Go(i))
+        d.wait(30)
+        for f in ui.access_faults(d.scene) { if !faults.contains(f) { faults.push(f.clone()) } }
+    }
+    for f in faults { dbg("$f") }
+    assert faults.is_empty()
+}

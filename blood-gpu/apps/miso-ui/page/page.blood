@@ -73,6 +73,7 @@ priv fn heading(c: Section, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             "title", c.title, .Fill, .Fixed(26.0),
             v.style(ui.Style { color: .Some(p.label), font: ui.Font.sized(22.0, ui.FACE_BOLD) })
         )
+        v.describe_heading(1)
         v.text_box(
             "note", c.note, .Fill, .Hug, v.style(ui.Style { color: .Some(p.secondary), font: kit.Text.Body.font() })
         )

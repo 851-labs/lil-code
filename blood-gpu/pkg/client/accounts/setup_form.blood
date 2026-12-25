@@ -40,14 +40,14 @@ priv fn Setup.form(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>) {
     let editing = state.progress.is_empty()
     let body = ui.Font.sized(kit.BODY, ui.FACE_REGULAR)
     kit.place_label(
-        mut v, "heading", "Accounts", ui.Rect.new(LEFT, 40.0, w, 34.0), ui.Font.sized(25.0, ui.FACE_BOLD), p.label,
+        mut v, "heading", "Accounts", ui.Rect.new(LEFT, 40.0, w, 34.0), ui.Font.sized(25.0, ui.FACE_BOLD), p.label, 1,
     )
     s.methods(p, w, mut v)
     kit.place_label(mut v, "source", state.billing_summary(), ui.Rect.new(LEFT, 132.0, w, 36.0), body, p.secondary)
     kit.panel(mut v, "tool", ui.Rect.new(LEFT, 177.0, w, 64.0), p) { mut v => s.tool(p, w, mut v) }
     kit.place_label(
         mut v, "section", state.section_title(), ui.Rect.new(LEFT, 260.0, w, 21.0),
-        ui.Font.sized(14.0, ui.FACE_SEMIBOLD), p.label,
+        ui.Font.sized(14.0, ui.FACE_SEMIBOLD), p.label, 2,
     )
     if state.provider == model.LocalProvider.OpenCode {
         kit.place(mut v, "model", ui.Rect.new(LEFT + w / 2.0, 257.0, w / 2.0, 25.0)) { mut v =>
@@ -214,7 +214,7 @@ priv fn Setup.sign_in(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>
     let room = w - LEFT * 2.0
     kit.place_label(
         mut v, "heading", "Connect ${state.provider.title()}", ui.Rect.new(LEFT, 142.0, room, 34.0),
-        ui.Font.aligned(25.0, ui.FACE_BOLD, .Center), p.label,
+        ui.Font.aligned(25.0, ui.FACE_BOLD, .Center), p.label, 1,
     )
     kit.place_label(
         mut v, "source", state.billing_summary(), ui.Rect.new(LEFT, 184.0, room, 30.0),

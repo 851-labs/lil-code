@@ -39,7 +39,7 @@ pub fn welcome<Msg>(mut v: ui.View<Msg>, key: str, w: Welcome, size: ui.Size, p:
         }
         centered(
             mut v, "heading", "Welcome to Miso", size.w, top + 161.0 - extra / 2.0, ui.Font.sized(30.0, ui.FACE_BOLD),
-            p.label,
+            p.label, 1,
         )
         for i in 0..said.len() {
             centered(
@@ -63,10 +63,13 @@ pub fn welcome_start(parent: ui.Id, key: str) -> ui.Id {
     kit.touch_id(parent.child(key).child("start place").child("start"))
 }
 
-priv fn centered<Msg>(mut v: ui.View<Msg>, key: str, words: str, w: f32, y: f32, font: ui.Font, color: ui.Color) {
+priv fn centered<Msg>(
+    mut v: ui.View<Msg>, key: str, words: str, w: f32, y: f32, font: ui.Font, color: ui.Color, heading: u8 = 0,
+) {
     kit.place_at(mut v, "$key place", 0.0, y) { mut v =>
         v.col("line", ui.Box { w: .Fixed(w), h: .Hug, align: .Center }) { mut v =>
             v.text(key, words, v.style(ui.Style { font, color: .Some(color) }))
+            if heading > 0 { v.describe_heading(heading) }
         }
     }
 }

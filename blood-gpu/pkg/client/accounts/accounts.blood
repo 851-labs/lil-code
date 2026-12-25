@@ -70,7 +70,7 @@ pub fn Accounts.draw(a: Accounts, app: model.App, p: kit.Palette, w: f32, mut v:
     let wide = kit.segmented_width(mut v, titles, look)
     kit.place_label(
         mut v, "heading", "Connections by host", ui.Rect.new(28.0, 24.0, w - 40.0 - wide - 24.0, 21.0),
-        ui.Font.sized(kit.BODY, ui.FACE_SEMIBOLD), p.label,
+        ui.Font.sized(kit.BODY, ui.FACE_SEMIBOLD), p.label, 2,
     )
     kit.place(mut v, "host", ui.Rect.new(w - wide - 28.0, 18.0, wide, 28.0)) { mut v =>
         kit.segmented(mut v, "segments", "Host", titles, [macs.find_index({ h => h == a.host }) ?? 0], look, p) { i =>

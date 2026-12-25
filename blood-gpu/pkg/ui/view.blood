@@ -3078,6 +3078,7 @@ pub struct Mark {
     is_switch: bool = false
     is_dialog: bool = false
     is_heading: bool = false
+    level: u8 = 0
     multiline_field: bool = false
     field_label: Option<(u32, u32)> = Option.None
     decorative: bool = false
@@ -3111,12 +3112,12 @@ pub fn View.decorative<Msg>(mut v: ui.View<Msg>) {
     v.memo_edit(node.to_u64())
 }
 
-/// Mark the preceding text as a screen reader heading without changing its style.
-pub fn View.describe_heading<Msg>(mut v: ui.View<Msg>) {
+/// Makes the target node a heading for a screen reader, `level` deep from 1, without changing its style. A node
+/// that isn't text needs a name too.
+pub fn View.describe_heading<Msg>(mut v: ui.View<Msg>, level: u8) {
     let .Some(node) = last_scoped_node(v) else { return }
-    if !(v.decl.kind[node.to_u64()] is ui.engine.Kind.Text) { return }
     ui.engine.insert_mark_sorted(mut v.decl, ui.engine.Mark {
-        node, is_heading: true, flags: 0u8, value_at: 0u32, value_len: 0u32
+        node, is_heading: true, level, flags: 0u8, value_at: 0u32, value_len: 0u32
     })
     v.memo_edit(node.to_u64())
 }

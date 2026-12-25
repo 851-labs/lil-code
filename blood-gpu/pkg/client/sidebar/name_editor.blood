@@ -161,7 +161,7 @@ priv fn NameEditor.panel(e: NameEditor, app: model.App, p: kit.Palette, w: f32, 
     v.stack("panel", ui.Box { h: .Fill }) { mut v =>
         kit.place_text(
             mut v, "heading", e.title, ui.Rect.new(14.0, 10.5, w - 28.0, 16.0), kit.Text.Body.weight(ui.FACE_SEMIBOLD),
-            p.label,
+            p.label, 2,
         )
         let edge = ui.Style { radius: 6.0, bg: .Some(p.content), border_w: 0.5, border: .Some(p.ink(0.2)) }
         kit.place_styled(mut v, "name field", ui.Rect.new(14.0, 33.0, w - 28.0, 27.0), edge) { mut v =>

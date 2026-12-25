@@ -141,6 +141,8 @@ pub fn command_palette<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, s: Command
     // A press beside the palette closes it, and nothing beside it goes further.
     v.col("beside", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true }) }) { mut v => }
     v.on_input() { move e => if e.kind is .Down { button: .Left, .. } { .Send(send(.Dismiss)) } else { .Pass } }
+    // Escape closes it for the keyboard.
+    v.decorative()
     let place = v.open_col("place", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 } }) })
     let panel = v.open_stack("panel", ui.Box { w: .Fixed(r.w), h: .Fixed(r.h) })
     v.glass("glass", ui.GlassLook { id: o.glass, radius: MENU_RADIUS }, .Fill, .Fill)

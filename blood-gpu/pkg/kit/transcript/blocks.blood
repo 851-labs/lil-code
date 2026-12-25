@@ -103,7 +103,7 @@ priv fn prose<Msg>(mut v: ui.View<Msg>, c: Column, i: u64, key: u64, size: f32, 
     Body {
         block: i, piece: b.first, key: k, x: c.x + b.indent, y: 0.0, w
         pitch: line_height(size), baseline: prose_baseline(size), more: rounded_more(size)
-        tall: taller_lines(t, piece, count, if b.heading { .Heading } else { .Plain })
+        tall: taller_lines(t, piece, count, if b.heading > 0 { .Heading } else { .Plain })
         lines: written(t, piece.start, c.limit), text: move t
     }
 }

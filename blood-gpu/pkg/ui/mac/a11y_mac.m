@@ -32,7 +32,10 @@ static NSAccessibilityRole ns_role_for(uint8_t role) {
         case UI_A11Y_ROLE_SCROLL_VIEW: return NSAccessibilityScrollAreaRole;
         case UI_A11Y_ROLE_LIST:        return NSAccessibilityListRole;
         case UI_A11Y_ROLE_LIST_ITEM:   return NSAccessibilityRowRole;
-        case UI_A11Y_ROLE_HEADING:     return NSAccessibilityStaticTextRole;
+        case UI_A11Y_ROLE_HEADING:
+            // Before macOS 26 a heading is text that says it is one.
+            if (@available(macOS 26.0, *)) return NSAccessibilityHeadingRole;
+            return NSAccessibilityStaticTextRole;
         case UI_A11Y_ROLE_LABEL:       return NSAccessibilityStaticTextRole;
         case UI_A11Y_ROLE_BUTTON:      return NSAccessibilityButtonRole;
         case UI_A11Y_ROLE_TEXT_FIELD:  return NSAccessibilityTextFieldRole;
@@ -81,6 +84,7 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
 @property (nonatomic, assign) uint64_t     parentId;
 @property (nonatomic, assign) uint8_t      roleRaw;
 @property (nonatomic, assign) uint8_t      flagsRaw;
+@property (nonatomic, assign) uint16_t     headingLevel;
 @property (nonatomic, assign) float        relX;
 @property (nonatomic, assign) float        relY;
 @property (nonatomic, assign) float        relW;
@@ -204,6 +208,26 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
     }
     return nil;
 }
+
+// The level of a heading has no property, only the attribute. AppKit asks for it here.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+#pragma clang diagnostic ignored "-Wdeprecated-implementations"
+- (BOOL)hasLevel { return self.roleRaw == UI_A11Y_ROLE_HEADING && self.headingLevel > 0u; }
+- (NSArray<NSAccessibilityAttributeName> *)accessibilityAttributeNames {
+    NSArray *names = [super accessibilityAttributeNames];
+    if (@available(macOS 26.0, *)) {
+        if (self.hasLevel) return [names arrayByAddingObject:NSAccessibilityHeadingLevelAttribute];
+    }
+    return names;
+}
+- (id)accessibilityAttributeValue:(NSAccessibilityAttributeName)name {
+    if (@available(macOS 26.0, *)) {
+        if (self.hasLevel && [name isEqualToString:NSAccessibilityHeadingLevelAttribute]) return @(self.headingLevel);
+    }
+    return [super accessibilityAttributeValue:name];
+}
+#pragma clang diagnostic pop
 
 - (NSString *)accessibilityHelp {
     return self.helpText;
@@ -854,6 +878,7 @@ bool ui_mac_a11y_update(
             el.parentId = n->parent;
             el.roleRaw = n->role;
             el.flagsRaw = n->flags;
+            el.headingLevel = n->level;
             el.relX = n->x;
             el.relY = n->y;
             el.relW = n->w;

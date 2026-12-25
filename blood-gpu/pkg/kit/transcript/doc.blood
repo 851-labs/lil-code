@@ -23,7 +23,8 @@ pub struct Block {
     before: f32 = 0.0
     indent: f32 = 0.0
     quote: u64 = 0
-    heading: bool = false
+    /// The level of a heading, or 0.
+    heading: u64 = 0
     marker: str = ""
     marker_x: f32 = 0.0
 }
@@ -167,7 +168,7 @@ priv fn Reader.block(mut r: Reader, parsed: text.MarkdownDocument, i: u64, befor
             base.size = heading_size(level)
             base.face = if level == 6 { ui.FACE_MEDIUM } else { ui.FACE_SEMIBOLD }
             block.kind = .Prose(base.size)
-            block.heading = true
+            block.heading = level
         }
         .Paragraph => { block.kind = .Prose(kit.BODY) }
         .Code { language, info } => {

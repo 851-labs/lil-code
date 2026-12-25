@@ -93,7 +93,7 @@ pub struct A11yNode {
     set_size: u32
     role: u8
     flags: u8
-    reserved: u16
+    level: u16
     pad: u32
 }
 
@@ -135,6 +135,8 @@ pub struct Sem {
     value_len: u32
     value: u64
     flags: u8
+    /// Of a heading, from 1. 0 says nothing.
+    level: u8 = 0
     pos_in_set: u64
     set_size: u64
     bounds: ui.Rect
@@ -143,7 +145,7 @@ pub struct Sem {
 @budget(max_heap_allocs: 0)
 priv fn same_sem(a: ui.engine.Sem, b: ui.engine.Sem) -> bool {
     a.parent == b.parent && a.role == b.role && a.label == b.label && a.value == b.value && a.flags == b.flags
-        && a.pos_in_set == b.pos_in_set && a.set_size == b.set_size && a.bounds == b.bounds
+        && a.level == b.level && a.pos_in_set == b.pos_in_set && a.set_size == b.set_size && a.bounds == b.bounds
 }
 
 /// FNV-1a over `len` bytes of `bytes` from `at`: what the diff compares labels and values by.
@@ -916,7 +918,7 @@ priv fn build(decl: ui.engine.Decl, shown: ui.engine.Shown, voice: ui.Id, mut a:
     for i in 0..decl.len() {
         let k = decl.kind[i]
         let is_switch = false
-        let is_heading = false
+        let level: u8 = 0
         let is_dialog = false
         let is_draggable = false
         let is_input_handler = false
@@ -936,7 +938,8 @@ priv fn build(decl: ui.engine.Decl, shown: ui.engine.Shown, voice: ui.Id, mut a:
                 is_switch = is_switch || mk.is_switch
                 if mk.role is .Some(_) { told = mk.role }
                 if mk.name is .Some(_) { name = mk.name }
-                is_heading = is_heading || mk.is_heading
+                if mk.is_heading { told = .Some(.Heading) }
+                level = std.num.max(level, mk.level)
                 is_dialog = is_dialog || mk.is_dialog
                 is_draggable = is_draggable || mk.draggable
                 is_input_handler = is_input_handler || mk.input_handler
@@ -1004,7 +1007,7 @@ priv fn build(decl: ui.engine.Decl, shown: ui.engine.Shown, voice: ui.Id, mut a:
         }
         if i < disabled_until { flags |= ui.DISABLED }
         else if (flags & ui.DISABLED) != 0 { disabled_until = decl.end[i].to_u64() }
-        let seat: Seat = if is_heading { .Header } else if a.seat.len() == 0 { .Plain } else { a.seat[i] }
+        let seat: Seat = if a.seat.len() == 0 { .Plain } else { a.seat[i] }
         let clickable = !(k is ui.engine.Kind.Scroll) && decl.has_routes && (decl.msg[i] is .Some(_) || is_draggable)
         let action_click = !(k is ui.engine.Kind.Scroll) && decl.has_routes && (decl.msg[i] is .Some(_))
         let is_interactive = clickable
@@ -1084,6 +1087,7 @@ priv fn build(decl: ui.engine.Decl, shown: ui.engine.Shown, voice: ui.Id, mut a:
                 value_len: vcopied
                 value: if vcopied == 0u32 { std.hash.FNV_BASIS } else { text_hash(decl.bytes, vat, vcopied) }
                 flags
+                level
                 pos_in_set: pos
                 set_size: of
                 bounds: ui.Rect { x: r.x - o.x, y: r.y - o.y, w: r.w, h: r.h }
@@ -1095,7 +1099,7 @@ priv fn build(decl: ui.engine.Decl, shown: ui.engine.Shown, voice: ui.Id, mut a:
                 && vlen == 0u32
                 && field_label is .None
                 && !is_dialog
-                && final_role is ui.engine.Role.Button
+                && final_role.needs_name()
                 && !(k is ui.engine.Kind.List { at: _ } | ui.engine.Kind.Grid { at: _, cols: _ })
                 && !ui.engine.is_modal_backdrop(decl, i)
                 && sem_ix < ui.NO_NODE.to_u64()
@@ -1241,6 +1245,7 @@ fn mark_signature(decl: Decl) -> u64 {
             | (if mark.input_handler { 64u64 } else { 0u64 })
             | (match mark.role { .Some(r) => (r.raw().to_u64() + 1u64) << 16u64, .None => 0u64 })
             | (if mark.is_heading { 128u64 } else { 0u64 })
+            | (mark.level.to_u64() << 24u64)
         h = (h ^ mark.node.to_u64()).wrapping_mul(std.hash.FNV_PRIME)
         h = (h ^ ((mark.flags.to_u64() << 8u64) | bits)).wrapping_mul(std.hash.FNV_PRIME)
         if mark.name is .Some((nat, nlen)) { h = (h ^ text_hash(decl.bytes, nat, nlen)).wrapping_mul(std.hash.FNV_PRIME) }
@@ -1304,7 +1309,7 @@ pub fn Sem.to_abi(s: ui.engine.Sem, label_at: u32, value_at: u32) -> ui.engine.A
         set_size: clamp_u32(s.set_size)
         role: s.role.raw()
         flags: s.flags
-        reserved: 0u16
+        level: s.level.to_u16()
         pad: 0u32
     }
 }
