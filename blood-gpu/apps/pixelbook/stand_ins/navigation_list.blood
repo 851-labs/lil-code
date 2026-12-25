@@ -63,7 +63,7 @@ priv fn row(s: State, item: Item, selected: bool, w: f32, p: kit.Palette, m: kit
     if !item.heading && item.open is .Some(open) {
         let quiet = kit.Palette { tertiary: p.secondary, ..p }
         pixelbook.put(mut v, "branch", ui.Rect.new(3.0 + item.indent, 5.0, 16.0, 16.0), ui.Style {}) { mut v =>
-            kit.disclosure(mut v, "open", if open { "Collapse ${item.title}" } else { "Expand ${item.title}" }, open, kit.Use {}, quiet, .Fold(item.id.clone()))
+            kit.disclosure(mut v, "open", if open { "Collapse ${item.title}" } else { "Expand ${item.title}" }, open, kit.Use { tab: false }, quiet, .Fold(item.id.clone()))
         }
     }
     v.end(move g)

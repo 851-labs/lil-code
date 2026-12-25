@@ -5,7 +5,12 @@ namespace kit
 @derive(Copy, Eq) pub enum Pose { Live, Rest, Hovered, Pressed, Focused, Behind }
 
 /// What every control takes besides its own value.
-@derive(Copy) pub struct Use { enabled: bool = true, pose: Pose = .Live }
+@derive(Copy) pub struct Use {
+    enabled: bool = true
+    pose: Pose = .Live
+    /// Tab stops here. Not for a control inside a list that has the keyboard.
+    tab: bool = true
+}
 
 @derive(Copy, Eq) pub enum Size { Mini, Small, Regular, Large, ExtraLarge }
 
@@ -80,6 +85,7 @@ fn touch<Msg>(mut v: ui.View<Msg>, label: str, u: Use, move msg: Msg) {
     v.button_box("touch", label, .Fill, .Fill, st, move msg)
     // As on the Mac, a click on a control leaves the caret in the text field it was in.
     v.keep_focus()
+    if !u.tab { v.skip_tab() }
     if !u.enabled { v.describe(ui.DISABLED, "") }
 }
 

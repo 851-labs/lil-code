@@ -18,7 +18,7 @@ const FIELD: f32 = 28.0
 const WIDTH: f32 = 400.0
 
 /// The field, for a palette drawn in the scope `at`.
-pub fn field(at: ui.Id) -> ui.Id { at.child("palette").child("place").child("at").child("panel").child("on").child("field") }
+pub fn field(at: ui.Id) -> ui.Id { at.child("palette").child("place").child("at").child("panel").child("on").child("top").child("field") }
 
 pub fn State.present(mut s: State, at: ui.Id, mut cmds: ui.Cmds<Msg>) { s.open = true; s.query = ""; s.at = 0; cmds.focus(field(at)) }
 
@@ -72,10 +72,12 @@ pub fn State.draw(s: State, actions: Vec<Action>, prompt: str, empty: str, w: f3
         pixelbook.put(mut v, "place", ui.Rect.new(((w - pw) / 2.0).floor(), y, pw, top + list + INSET), ui.Style {}) { mut v =>
             v.on_input(|move e| -> ui.Reply<Msg> { match e.kind { .Down { .. } | .Wheel { .. } => .Take, _ => .Pass } })
             v.glass_panel("panel", 60, ui.Box { h: .Fill }, 20.0) { mut v =>
-                pixelbook.put(mut v, "glass", ui.Rect.new(INSET + 10.0, INSET + 6.0, 16.0, 16.0), ui.Style {}) { mut v => v.system_symbol("image", "magnifyingglass", 16.0, 13.0, 0u8, .Color { color: p.secondary }) }
-                let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), color: .Some(if s.query == "" { p.secondary } else { p.label }), caret_ink: .Some(p.accent), font: ui.Font.sized(kit.BODY, ui.FACE_REGULAR), pad: ui.Insets { left: INSET + 32.0, top: INSET + 6.0, right: 12.0, bottom: 6.0 } })
-                v.field("field", prompt, s.query, ui.FieldSpec { h: .Fixed(FIELD + INSET), style: st }, |move q| -> Msg { .Query(move q) })
-                if all.is_empty() { pixelbook.label(mut v, "empty", empty, INSET, INSET + list / 2.0 - 8.0, pw - INSET * 2.0, ui.Font.aligned(kit.BODY, ui.FACE_REGULAR, .Center), p.secondary) }
+                v.stack("top", ui.Box { h: .Fixed(top) }) { mut v =>
+                    pixelbook.put(mut v, "glass", ui.Rect.new(INSET + 10.0, INSET + 6.0, 16.0, 16.0), ui.Style {}) { mut v => v.system_symbol("image", "magnifyingglass", 16.0, 13.0, 0u8, .Color { color: p.secondary }) }
+                    let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), color: .Some(if s.query == "" { p.secondary } else { p.label }), caret_ink: .Some(p.accent), font: ui.Font.sized(kit.BODY, ui.FACE_REGULAR), pad: ui.Insets { left: INSET + 32.0, top: 12.0, right: 12.0, bottom: 12.0 } })
+                    v.field("field", prompt, s.query, ui.FieldSpec { h: .Fixed(FIELD + INSET * 2.0), style: st }, |move q| -> Msg { .Query(move q) })
+                }
+                if all.is_empty() { pixelbook.label(mut v, "empty", empty, INSET, list / 2.0 - 8.0, pw - INSET * 2.0, ui.Font.aligned(kit.BODY, ui.FACE_REGULAR, .Center), p.secondary) }
                 // The chosen one is always among the rows that show.
                 let first = if s.at >= ROWS { s.at + 1 - ROWS } else { 0 }
                 for k in first..std.num.min<u64>(first + ROWS, all.len()) { row(actions[all[k]], all[k], k == s.at, pw, p, mut v) }

@@ -1,14 +1,18 @@
 # Tools for looking and measuring
 
 ```sh
-./b playground [flags]        # build and open the gallery
+./b pixelbook [story] [flags] # build and open Pixelbook
+./b pixelbook --review [story ...]  # capture stories as the Swift Pixelbook does
+./b playground [flags]        # build and open the playground
 ./b playground --bench PAGE   # replay an interaction and print a report as JSON
 ./b review [page ...]        # capture pages in every look, into build/review/sheet.png
-./b hot [flags]              # open the gallery and load every saved change into it
+./b hot [playground] [flags] # open Pixelbook or the playground and load every saved change into it
 python3 scripts/measure.py   # time clean and incremental builds, about a minute
 ```
 
-## Flags of the gallery
+## Flags
+
+Pixelbook takes `--page`, `--light`, `--dark`, `--hud`, `--script`, `--shot`, `--out`, `--bench` and `--list`. A story can follow without `--page`. Its bench scripts are in `apps/pixelbook/bench/`, by the name of the story. The rest of the table is for the playground.
 
 | Flag | What it does |
 | --- | --- |
@@ -53,7 +57,7 @@ A page that crashes or never opens doesn't stop the others. The sheet and the la
 
 ## Hot reload
 
-A change takes about 2.5 s to show on a busy M-series Mac. The window, the page and its state stay. When `State` changes shape, only the page and theme stay. Changes to C code, to the fields of `Kept` in `apps/playground/hot.blood` or to packages' settings need a restart. A change that doesn't compile prints the error and leaves the window as it was.
+A change takes about 2.5 s to show on a busy M-series Mac. The window, the page and its state stay. When `State` changes shape, only the page and theme stay. Changes to C code, to the fields of `Kept` in either `hot.blood` or to packages' settings need a restart. A change that doesn't compile prints the error and leaves the window as it was.
 
 ## Build times
 
