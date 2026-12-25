@@ -46,7 +46,7 @@ priv fn on(mut s: Page, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         .Any(i) => { let left: Vec<u64> = []; let had = false; for x in s.any { if x == i { had = true } else { left.push(x) } }; if !had { left.push(i) }; s.any = move left }
         .Now(i) => { s.now += i + 1 }
         .Typed(t) => { s.typed = t.clone() }
-        .Secret(m) => cmds.scope(|move m: kit.SecretMsg| -> Msg { .Secret(move m) }) { mut c => if s.secret.on(move m, mut c) == .Submit { s.submits += 1 } }
+        .Secret(m) => if s.secret.on(move m) == .Submit { s.submits += 1 }
         .Tool(i) => { s.tool = i }
         .Move(by) => { s.place += by }
         .Menu => { s.menus += 1 }
@@ -180,6 +180,17 @@ test "what is typed in a secret is nowhere in what is drawn or said" {
     assert !all.contains("zq")
     let field = ui.key("page").child("4").child("scope").child("key").child("field")
     assert b.w.a11y.speak(field) == "OpenAI API key, text field, secure, 6 characters"
+}
+
+test "a secret with the keyboard draws nothing while nobody types" {
+    let b = bench(Page {})
+    b.click(50.0, 175.0)
+    b.send(.Commit { text: "abc" })
+    b.frame(60)
+    let quiet = b.sh.presented
+    b.frame(120)
+    assert b.s.secret.focused && b.sh.presented == quiet
+    assert b.w.next_deadline_ns() is .None
 }
 
 test "forms, fields and glass that nobody touches draw nothing" {

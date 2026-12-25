@@ -39,18 +39,12 @@ pub struct TextArea {
     run: AreaRun = .None
     killed: str = ""
     pub focused: bool = false
-    lit: bool = false
-    /// How many steps of the caret's fade to `lit` are left.
-    fade: u8 = 0u8
+    /// How often the caret was made to start its blink over.
     beat: u64 = 0u64
 }
 
 /// How many steps can be undone.
 pub const AREA_UNDO: u64 = 80u64
-const BLINK_MS: i64 = 530i64
-/// The caret fades over this many frames and then holds, so that a window with a caret can rest.
-const FADE_STEPS: u8 = 2u8
-const FADE_MS: i64 = 33i64
 const AUTOSCROLL_MS: i64 = 16i64
 
 pub struct AreaLook {
@@ -88,7 +82,6 @@ pub enum AreaAct {
     Submit
     Focus
     Blur
-    Beat { n: u64 }
     HideBar { n: u64 }
     AutoScroll
     /// Opens the context menu on this selection.
@@ -170,7 +163,7 @@ pub fn TextArea.reset(mut a: TextArea, text: str) {
 
 /// Puts this editor in the place of `from`, where the same node draws it: another draft in the same
 /// field. It has the keyboard if `from` had it. An unfinished text of the input method stays in `from`.
-pub fn TextArea.take_over(mut a: TextArea, mut from: TextArea, mut cmds: ui.Cmds<AreaMsg>) {
+pub fn TextArea.take_over(mut a: TextArea, mut from: TextArea) {
     from.take_marked()
     a.epoch = from.epoch
     a.beat = std.num.max(a.beat, from.beat)
@@ -180,8 +173,7 @@ pub fn TextArea.take_over(mut a: TextArea, mut from: TextArea, mut cmds: ui.Cmds
     a.grip = .None
     from.focused = false
     from.grip = .None
-    from.lit = false
-    a.wake(mut cmds)
+    a.wake()
 }
 
 priv fn TextArea.remember(mut a: TextArea, run: AreaRun) {
@@ -216,12 +208,8 @@ priv fn TextArea.take_marked(mut a: TextArea) {
     a.epoch += 1u32
 }
 
-priv fn TextArea.wake(mut a: TextArea, mut cmds: ui.Cmds<AreaMsg>) {
-    a.lit = true
-    a.fade = 0u8
-    a.beat += 1u64
-    if a.focused { cmds.after(std.time.millis(BLINK_MS), AreaMsg { act: .Beat { n: a.beat } }) }
-}
+/// Makes the caret solid again for a moment. The host blinks it, so nothing here waits for a clock.
+priv fn TextArea.wake(mut a: TextArea) { a.beat += 1u64 }
 
 priv fn TextArea.travel(mut a: TextArea, mut from: Vec<AreaPast>, mut to: Vec<AreaPast>) -> bool {
     if from.len() == 0u64 { return false }
@@ -242,18 +230,11 @@ pub fn TextArea.on(mut a: TextArea, move m: AreaMsg, mut cmds: ui.Cmds<AreaMsg>)
     if m.scroll >= 0.0 { a.scroll = m.scroll }
     // Anything but the pointer and the clock ends a press that is still held, with what it selected:
     // its offsets are of the text before the change.
-    if !(a.grip is .None) && !(m.act is .Drag { .. } || m.act is .AutoScroll || m.act is .Scroll || m.act is .Beat { .. } || m.act is .HideBar { .. } || m.act is .Focus || m.act is .Settle { .. }) {
+    if !(a.grip is .None) && !(m.act is .Drag { .. } || m.act is .AutoScroll || m.act is .Scroll || m.act is .HideBar { .. } || m.act is .Focus || m.act is .Settle { .. }) {
         a.grip = .None
         if m.held is .Some(s) { a.anchor = fit(a.text, s.anchor); a.head = fit(a.text, s.head); a.up = s.up }
     }
     match move m.act {
-        .Beat { n } => {
-            if n != a.beat || !a.focused { return .Nothing }
-            if a.fade > 0u8 { a.fade -= 1u8 } else { a.lit = !a.lit; a.fade = FADE_STEPS }
-            let wait = if a.fade > 0u8 { FADE_MS } else { BLINK_MS - FADE_MS * FADE_STEPS.to_i64() }
-            cmds.after(std.time.millis(wait), AreaMsg { act: .Beat { n } })
-            return .Nothing
-        }
         .HideBar { n } => { if n == a.bar_n { a.bar = false }; return .Nothing }
         .Scroll => {
             a.reveal = false
@@ -274,12 +255,11 @@ pub fn TextArea.on(mut a: TextArea, move m: AreaMsg, mut cmds: ui.Cmds<AreaMsg>)
             return .Nothing
         }
         .Submit => { return .Submit }
-        .Focus => { a.focused = true; a.wake(mut cmds); return .Nothing }
+        .Focus => { a.focused = true; a.wake(); return .Nothing }
         .Blur => {
             let had = a.composing()
             a.take_marked()
             a.focused = false
-            a.lit = false
             a.grip = .None
             return if had { .Edited } else { .Nothing }
         }
@@ -307,7 +287,7 @@ pub fn TextArea.on(mut a: TextArea, move m: AreaMsg, mut cmds: ui.Cmds<AreaMsg>)
             a.most = most
             a.reveal = false
             a.run = .None
-            a.wake(mut cmds)
+            a.wake()
             return if had { .Edited } else { .Nothing }
         }
         .Settle { anchor, head, up } => {
@@ -315,7 +295,7 @@ pub fn TextArea.on(mut a: TextArea, move m: AreaMsg, mut cmds: ui.Cmds<AreaMsg>)
             a.anchor = fit(a.text, anchor)
             a.head = fit(a.text, head)
             a.up = up
-            a.wake(mut cmds)
+            a.wake()
             return .Nothing
         }
         .Menu { anchor, head } => {
@@ -328,7 +308,7 @@ pub fn TextArea.on(mut a: TextArea, move m: AreaMsg, mut cmds: ui.Cmds<AreaMsg>)
             a.goal = -1.0
             a.run = .None
             a.reveal = false
-            a.wake(mut cmds)
+            a.wake()
             let menu = ui.Menu.new<AreaMsg>()
             menu.standard(.Cut)
             menu.standard(.Copy)
@@ -343,7 +323,7 @@ pub fn TextArea.on(mut a: TextArea, move m: AreaMsg, mut cmds: ui.Cmds<AreaMsg>)
             a.goal = goal
             a.run = .None
             a.reveal = true
-            a.wake(mut cmds)
+            a.wake()
             return .Nothing
         }
         .Insert { text } => {
@@ -408,7 +388,7 @@ pub fn TextArea.on(mut a: TextArea, move m: AreaMsg, mut cmds: ui.Cmds<AreaMsg>)
             if !went { return .Nothing }
         }
     }
-    a.wake(mut cmds)
+    a.wake()
     .Edited
 }
 
@@ -714,8 +694,6 @@ pub fn TextArea.draw(a: TextArea, key: str, flow: TextFlow, look: AreaLook, box_
     let hi = std.num.max<u64>(anchor, head)
     let spot = if a.composing() { FlowSpot { at: a.head + a.mark_hi } } else { FlowSpot { at: head, up } }
     let (cx, cy) = flow.caret(spot)
-    let faded = a.fade.to_f32() / (FADE_STEPS.to_f32() + 1.0)
-    let glow = if a.lit { 1.0 - faded } else { faded }
     let bar = v.spring("bar", if a.bar && most > 0.0 { 1.0 } else { 0.0 }, ui.motion.SWIFT)
     let clip = v.style(ui.Style { clip_children: true })
     v.stack(key, ui.Box { w: .Fixed { pt: flow.width + 2.0 }, h: .Fixed { pt: std.num.max<f32>(box_h, 0.0) }, style: clip }) { mut v =>
@@ -727,9 +705,10 @@ pub fn TextArea.draw(a: TextArea, key: str, flow: TextFlow, look: AreaLook, box_
                 paint_span(flow, from + a.mark_lo, from + a.mark_hi, flow.line_h - 2.0, 2.0, scroll, box_h, false, look.color, mut v)
             }
         } else { paint_span(flow, lo, hi, 0.0, flow.line_h, scroll, box_h, true, if look.front { look.selection } else { look.behind }, mut v) }
-        if lo == hi && a.focused && look.front && glow > 0.01 {
+        if lo == hi && a.focused && look.front {
             let x = std.num.min<f32>(std.num.max<f32>(cx - 1.0, 0.0), flow.width)
-            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, cy - scroll, 1.0, flow.line_h), fill: ui.Color { a: look.caret.a * glow, ..look.caret }, radius: 0.5 })
+            let at = ui.Rect.new(x, cy - scroll, 1.0, flow.line_h)
+            let _ = v.paint_rect(ui.PaintRect { at, fill: look.caret, radius: 0.5, beat: a.beat })
         }
         if bar > 0.01 {
             let h = std.num.max<f32>(view_h * view_h / flow.height(), 18.0)

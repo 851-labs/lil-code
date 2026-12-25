@@ -116,7 +116,7 @@ priv fn Composer.show(mut c: Composer, app: model.App, mut cmds: ui.Cmds<Msg>) {
         next = k.editor.clone()
     }
     let old = std.mem.replace(mut c.field.editor, ui.TextArea {})
-    cmds.scope(|move m: ui.AreaMsg| -> Msg { .Box(.Edit(move m)) }) { mut a => next.take_over(mut old, mut a) }
+    next.take_over(mut old)
     c.field.editor = move next
     c.kept.push(Kept { key: std.mem.replace(mut c.key, key.clone()), editor: move old })
     if c.kept.len() > KEPT { let _ = c.kept.try_remove(0) }

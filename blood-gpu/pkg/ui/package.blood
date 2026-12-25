@@ -22,7 +22,7 @@ Package {
             c_sources: ["linux/wayland_stubs.c", "mac/shell_mac.m", "mac/metal_mac.m", "mac/a11y_mac.m", "mac/probe_mac.m"]
             include_dirs: ["mac"]
             c_flags: ["-std=c23", "-fobjc-arc"]
-            frameworks: ["AppKit", "Metal", "QuartzCore", "CoreText", "CoreGraphics", "ImageIO", "UniformTypeIdentifiers", "Carbon", "CoreVideo", "IOSurface"]
+            frameworks: ["AppKit", "Metal", "QuartzCore", "CoreText", "CoreGraphics", "ImageIO", "UniformTypeIdentifiers", "Carbon", "CoreVideo", "IOSurface", "Accessibility"]
         }
     } }
 }

@@ -1,9 +1,17 @@
 // What a capture needs to know about a window. Included at the end of shell_mac.m.
 
-// The number that `screencapture -l` takes, or 0.
+// The number that `screencapture -l` takes, or 0. A caret is solid in the picture: it blinks again when
+// the capture lets the main thread go on.
 uint64_t blood_ui_window_number(uint64_t host) {
     BORROW_SHELL(s, host);
-    return s && s->window ? (uint64_t)s->window.windowNumber : 0;
+    if (!s || !s->window) return 0;
+    ui_metal_hold_caret(s->metal, true);
+    [CATransaction flush];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        BORROW_SHELL(t, host);
+        if (t) ui_metal_hold_caret(t->metal, false);
+    });
+    return (uint64_t)s->window.windowNumber;
 }
 
 // The most frames a second its display can show, or 0.

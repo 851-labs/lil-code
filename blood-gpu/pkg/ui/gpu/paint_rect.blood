@@ -22,6 +22,9 @@ pub struct PaintRect {
     border_w: f32 = 0.0
     border_color: Color = Color.clear()
     material: u32 = 0u32
+    /// Not 0 for the caret of the text that has the keyboard: how often it was made to start over.
+    /// The host blinks it, solid at first, and starts again whenever this number changes.
+    beat: u64 = 0u64
 }
 
 @budget(max_heap_allocs: 0)
@@ -103,8 +106,10 @@ fn emit_paint_rect(p: ui.PaintRect, i: u64, s: ui.engine.Shown, own_clip: bool, 
     // current band instead of bumping subsequent text runs past band 0.
     let flags = quad_band_flags(mut bands, s.style[i].overlay, rect, clip, !own_clip)
         | (if own_clip { ui.engine.QUAD_FIELD_MARK } else { 0u32 })
+        | (if p.beat > 0u64 { ui.engine.QUAD_CARET } else { 0u32 })
     let kind = if p.material > 0u32 { QUAD_MATERIAL_BASE + p.material } else { QUAD_RECT }
     let q = quad(rect, clip, kind, flags, p.radius * scale, border_w * scale, p.fill, border_col, 0.0, 0.0, 0.0, alpha)
+    if p.beat > 0u64 { q.shadow = half4(0.0, 0.0, (p.beat % CARET_BEATS + 1u64).to_f32(), 0.0) }
     fb.quads.push(apply_quad_clip(q, clip, clip_r, mut fb))
 }
 

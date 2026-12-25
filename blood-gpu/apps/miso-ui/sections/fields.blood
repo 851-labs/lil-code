@@ -93,10 +93,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Name(t) => s.name = move t
         .Find(t) => s.find = move t
         .Secret(m) => {
-            let out = cmds.scope(|move m: kit.SecretMsg| -> Msg { .Secret(move m) }) { mut c =>
-                s.secret.on(move m, mut c)
-            }
-            if out is .Submit { s.save() }
+            if s.secret.on(move m) is .Submit { s.save() }
         }
         .Save => s.save()
     }

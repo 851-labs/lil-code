@@ -15,7 +15,9 @@
 #import <AppKit/AppKit.h>
 #endif
 #import <Metal/Metal.h>
+#import <QuartzCore/CAAnimation.h>
 #import <QuartzCore/CAMetalLayer.h>
+#import <Accessibility/Accessibility.h>
 #import <QuartzCore/CATransaction.h>
 #import <IOSurface/IOSurfaceObjC.h>
 #import <CoreVideo/CoreVideo.h>
@@ -114,6 +116,8 @@ _Static_assert(MAX_CLIPS == UI_CLIP_CAP, "MAX_CLIPS must match ui_clips.h UI_CLI
 // Overlay quads flagged QUAD_FROST that get a frosted backdrop in one frame; the rest draw unfrosted.
 #define MAX_FROSTED      8
 #define QUAD_FROST       16u
+// The caret of the text that has the keyboard. shadow[2] is its beat: another one starts the blink anew.
+#define QUAD_CARET       128u
 // Base quads flagged QUAD_FROST are scroll edges: the finished base layer, blurred, under a toolbar.
 #define MAX_EDGES        8
 // How far past an edge the blur still reads, in points.
@@ -334,6 +338,9 @@ typedef struct {
     uint32_t        edge_n;
     EdgeUniforms    edge[MAX_EDGES];
     uint32_t        edge_quad[MAX_EDGES];
+    // The caret that this frame left to its own layer, or UINT32_MAX.
+    uint32_t        caret_ix;
+    QuadInst        caret_quad;
     FrameUniforms   uniforms;
 } UiLastFrame;
 
@@ -426,6 +433,7 @@ typedef struct {
 static atomic_uint_fast64_t g_trace_win_seq = 0;
 
 #include "layer_ring_mac.inc"
+#include "caret_mac.inc"
 @class UiPictures;
 #if !TARGET_OS_IOS
 #include "harness_marks_mac.inc"
@@ -455,6 +463,8 @@ struct UiMetal {
     bool                       layer_presented;
     UiLayerRing                ring;
     UiLayerRing                overlay_ring;
+    UiCaret                    caret;
+    uint32_t                   caret_beat;
     id<MTLTexture>             offscreen_tex;
 #ifdef UI_METAL_TEST
     uint32_t                   test_offscreen_w;
@@ -5133,6 +5143,10 @@ void ui_metal_trim_layer_contents(UiMetal *m) {
     layer_ring_trim(&m->overlay_ring);
 }
 
+void ui_metal_hold_caret(UiMetal *m, bool held) {
+    if (m) caret_hold(&m->caret, held, m->caret_beat);
+}
+
 bool ui_metal_register_material(
     UiMetal *m, uint32_t slot,
     const char *msl_src, size_t msl_len,
@@ -6442,6 +6456,25 @@ uint64_t ui_metal_render_frame(
             q->rect[2] = 0.0f;
             q->rect[3] = 0.0f;
         }
+        // A window's caret has a layer of its own. In a picture it is an ordinary quad.
+        UiCaretPlan caret = { 0 };
+        uint32_t caret_ix = UINT32_MAX;
+        QuadInst caret_quad = { 0 };
+        for (uint32_t i = qn; !use_offscreen && i > 0u; i--) {
+            if ((qdst[i - 1u].flags & QUAD_CARET) == 0u) continue;
+            QuadInst *q = &qdst[i - 1u];
+            bool on_overlay = i - 1u >= ov_q_start;
+            uint32_t end = on_overlay || !m->overlay_layer ? qn : base_q_end;
+            bool covered = quads_meet(qdst, i, end, clips, q->rect);
+            for (uint32_t e = 0; e < edge_n && !on_overlay; e++) covered |= rects_meet(edge[e].rect, q->rect);
+            m->layer_contents = true;
+            if (covered) break;
+            caret_ix = i - 1u;
+            caret_quad = *q;
+            caret = caret_plan(q, clips, m->scale, on_overlay && m->overlay_layer);
+            q->fill = (blood_f16x4){ 0, 0, 0, 0 };
+            break;
+        }
         // The blur or a custom post-pass may read the drawable back, so ensure a shader may read it. A
         // hook set after this check waits for the next frame, whose drawable is readable.
         pthread_mutex_lock(&m->post_pass_mu);
@@ -6860,6 +6893,8 @@ uint64_t ui_metal_render_frame(
             .has_color_glyphs = has_color_glyphs,
             .frost_n = frost_n,
             .edge_n = edge_n,
+            .caret_ix = caret_ix,
+            .caret_quad = caret_quad,
             .uniforms = u,
         };
         if (base_max_band > 0u) memcpy(lf.base_band_mask, base_band_mask, sizeof(lf.base_band_mask));
@@ -6877,6 +6912,9 @@ uint64_t ui_metal_render_frame(
             if (tracing) trace_finish_drop(m, use_offscreen, sync_transaction, t_tr0, t_tr_dr, 0uLL, TRACE_PH_ENCODE, gn, &tf);
             return drop_frame(m);
         }
+        UiMetalPipelines caret_psos = {0};
+        if (caret.on && (!frame_pipelines(m, &lf, false, &caret_psos)
+            || !caret_encode(&m->caret, &caret, cb, caret_psos.state[PIPE_QUAD], m->layer, m->scale))) caret.on = false;
         // Holding an inflight permit guarantees one unused group. Don't
         // assume callbacks arrive in ring order, even on a single queue.
         dispatch_group_t gpu_done = nil;
@@ -6972,6 +7010,10 @@ uint64_t ui_metal_render_frame(
                 if (tracing) tf.ph[TRACE_PH_SCHED] = trace_ns_to_us(trace_ns_diff(now_ns(m), t_sc0));
                 layer_ring_show(&m->ring, m->layer);
                 if (overlay_tex) layer_ring_show(&m->overlay_ring, m->overlay_layer);
+                CALayer *under = caret.overlay ? m->overlay_ring.layer : m->ring.layer;
+                m->caret_beat = caret.beat;
+                if (caret.on && under) caret_show(&m->caret, &caret, under, m->layer.contentsScale);
+                else caret_hide(&m->caret);
                 if (drawable) { [drawable present]; m->layer_presented = false; }
                 // A synced frame is flushed by the shell or by AppKit's resize.
                 if (!sync_transaction) [CATransaction flush];
@@ -7160,6 +7202,10 @@ static bool ensure_offscreen_rendered(UiMetal *m) {
             pthread_mutex_unlock(&m->post_pass_mu);
             m->encode_ri = RING_COUNT;
             m->replay_pending = true;
+            if (m->last_frame.caret_ix != UINT32_MAX) {
+                QuadInst *quads = m->slots[m->last_frame.ri].quads.items;
+                quads[m->last_frame.caret_ix] = m->last_frame.caret_quad;
+            }
             if (cb && encode_frame_passes(m, cb, m->offscreen_tex, nil, false, &m->last_frame, post_on)) {
                 // Hand one permit to cb's completion handler so if it times out, the ring slot stays
                 // accounted for until the GPU finishes; ui_metal_render_frame already advanced ring_ix.
@@ -7344,6 +7390,7 @@ void ui_metal_destroy(UiMetal *m) {
     m->blur_tex_b = nil;
     for (int i = 0; i < 3; i++) m->edge_tex[i] = nil;
     for (uint32_t i = 0; i < UI_MAX_EXTERNAL; i++) m->externals[i] = nil;
+    layer_ring_reset(&m->caret.ring);
     layer_ring_reset(&m->ring);
     layer_ring_reset(&m->overlay_ring);
     m->overlay_layer = nil;

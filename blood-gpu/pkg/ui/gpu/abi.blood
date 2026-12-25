@@ -242,6 +242,11 @@ pub const MAX_OVERLAY_BAND: u32 = 255u32
 /// `Shown.field_paints` for the focused single-line text field. Ignored by GPU shaders; hosts
 /// rendering native text inputs (such as `pkg/ui_web`) suppress quads carrying this bit directly.
 pub const QUAD_FIELD_MARK: u32 = 64u32
+/// Bit 7 in `QuadInst.flags`: the caret of the text that has the keyboard, with `PaintRect.beat` in
+/// `shadow[2]`. The macOS host blinks it without new frames. Others draw it as a plain rectangle.
+pub const QUAD_CARET: u32 = 128u32
+/// Beats come round before a binary16 stops holding whole numbers.
+pub const CARET_BEATS: u64 = 1024u64
 /// Bit 2 in `TextRun.align`: vertically center single-line text on its cap height (`text-box-trim` / `cap alphabetic`),
 /// and center short horizontally-centered runs on their inked glyph path bounds instead of em-box bearings.
 pub const RUN_TRIM_CAP: u8 = 4u8

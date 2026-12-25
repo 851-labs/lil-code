@@ -37,10 +37,9 @@ static bool layer_ring_make(UiLayerRing *r, uint32_t i, id<MTLDevice> device, MT
     return r->tex[i] != nil;
 }
 
-// A texture the window server has finished with, as large as `host` draws. Older ones come first and
-// a new one is made only when all are busy.
-static id<MTLTexture> layer_ring_next(UiLayerRing *r, id<MTLDevice> device, CAMetalLayer *host) {
-    NSInteger w = (NSInteger)host.drawableSize.width, h = (NSInteger)host.drawableSize.height;
+// A texture of `w` by `h` pixels that the window server has finished with, in the colors of `host`.
+// Older ones come first and a new one is made only when all are busy.
+static id<MTLTexture> layer_ring_next_sized(UiLayerRing *r, id<MTLDevice> device, CAMetalLayer *host, NSInteger w, NSInteger h) {
     if (w < 1 || h < 1) return nil;
     uint32_t pick = UI_LAYER_RING_CAP, empty = UI_LAYER_RING_CAP;
     for (uint32_t k = 1; k <= UI_LAYER_RING_CAP; k++) {
@@ -58,6 +57,11 @@ static id<MTLTexture> layer_ring_next(UiLayerRing *r, id<MTLDevice> device, CAMe
     return r->tex[pick];
 }
 
+// One as large as `host` draws.
+static id<MTLTexture> layer_ring_next(UiLayerRing *r, id<MTLDevice> device, CAMetalLayer *host) {
+    return layer_ring_next_sized(r, device, host, (NSInteger)host.drawableSize.width, (NSInteger)host.drawableSize.height);
+}
+
 // Keeps the shown surface and the one after it. The others hold a window's worth of pixels each, and
 // a window at rest has no use for them.
 static void layer_ring_trim(UiLayerRing *r) {
@@ -71,14 +75,19 @@ static void layer_ring_trim(UiLayerRing *r) {
     }
 }
 
+// A layer that changes at once, without the fades of Core Animation.
+static CALayer *layer_ring_layer(void) {
+    CALayer *layer = [CALayer layer];
+    layer.anchorPoint = CGPointZero;
+    layer.contentsGravity = kCAGravityResize;
+    layer.actions = @{ @"contents": NSNull.null, @"bounds": NSNull.null, @"position": NSNull.null, @"hidden": NSNull.null,
+        @"sublayers": NSNull.null, kCAOnOrderIn: NSNull.null, kCAOnOrderOut: NSNull.null };
+    return layer;
+}
+
 // Shows the texture that layer_ring_next returned. The change waits in the open transaction.
 static void layer_ring_show(UiLayerRing *r, CAMetalLayer *host) {
-    if (!r->layer) {
-        r->layer = [CALayer layer];
-        r->layer.anchorPoint = CGPointZero;
-        r->layer.contentsGravity = kCAGravityResize;
-        r->layer.actions = @{ @"contents": NSNull.null, @"bounds": NSNull.null, @"position": NSNull.null, kCAOnOrderIn: NSNull.null };
-    }
+    if (!r->layer) r->layer = layer_ring_layer();
     if (r->layer.superlayer != host) [host insertSublayer:r->layer atIndex:0];
     IOSurface *surf = r->surf[r->ix];
     CGFloat scale = host.contentsScale > 0 ? host.contentsScale : 1;

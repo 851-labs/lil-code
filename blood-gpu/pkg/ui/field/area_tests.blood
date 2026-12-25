@@ -486,22 +486,33 @@ test "clusters move and delete whole" {
     assert r.s.a.text == "a"
 }
 
-test "the caret blinks while focused and holds after a key" {
+/// The beat of the caret that is drawn, if one is.
+fn Rig.caret(r: Rig) -> Option<u64> {
+    for p in r.w.slab.v.decl.paints { if p.mark.beat > 0u64 { return .Some(p.mark.beat) } }
+    .None
+}
+
+test "every key starts the caret's blink over, also one that moves nothing" {
     let r = rig("a")
-    assert r.s.a.lit
-    let t: u64 = 1000000000u64
-    r.input(.Tick { now_ns: t })
+    let first = r.caret()
+    assert first is .Some(_)
+    r.at(0, 0)
+    assert r.caret() == first
     r.key(.Left, NO)
-    r.input(.Tick { now_ns: t + 300000000u64 })
-    r.key(.Right, NO)
-    r.input(.Tick { now_ns: t + 700000000u64 })
-    assert r.s.a.lit
-    r.input(.Tick { now_ns: t + 900000000u64 })
-    assert !r.s.a.lit
-    r.input(.Tick { now_ns: t + 940000000u64 })
-    r.input(.Tick { now_ns: t + 980000000u64 })
-    r.input(.Tick { now_ns: t + 1500000000u64 })
-    assert r.s.a.lit
+    let second = r.caret()
+    assert second is .Some(_) && second != first
+    r.kind("b")
+    assert r.caret() != second
+}
+
+test "a selection and a lost focus leave no caret" {
+    let r = rig("ab")
+    r.at(0, 2)
+    assert r.caret() is .None
+    r.at(1, 1)
+    assert r.caret() is .Some(_)
+    r.input(.Focus { id: ui.Id.none() })
+    assert r.caret() is .None
 }
 
 test "long words, spaces and wide letters wrap where the system wraps them" {
@@ -781,15 +792,15 @@ test "every letter in sight tells the system where it is" {
     assert shown.spots_to.to_u64() == r.w.slab.v.decl.text_spots.len()
 }
 
-test "the caret fades in a few steps and then the window can rest" {
+test "a focused field at rest asks for no frames and no clock" {
     let r = rig("a")
     let t: u64 = 1000000000u64
     r.input(.Tick { now_ns: t })
     r.key(.Left, NO)
-    r.input(.Tick { now_ns: t + 540000000u64 })
-    assert !r.s.a.lit && r.s.a.fade == 2u8
-    r.input(.Tick { now_ns: t + 580000000u64 })
-    r.input(.Tick { now_ns: t + 620000000u64 })
-    assert r.s.a.fade == 0u8 && !r.w.wants_frame_now()
-    assert r.w.next_deadline_ns() is .Some(_)
+    r.input(.Tick { now_ns: t + 20000000u64 })
+    let quiet = r.sh.presented
+    assert r.caret() is .Some(_)
+    for i in 1u64..200u64 { r.input(.Tick { now_ns: t + 20000000u64 * (i + 1u64) }) }
+    assert r.sh.presented == quiet
+    assert !r.w.wants_frame_now() && r.w.next_deadline_ns() is .None
 }

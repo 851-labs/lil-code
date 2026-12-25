@@ -10,7 +10,7 @@ pub struct Secret {
     anchor: u64 = 0
     head: u64 = 0
     focused: bool = false
-    lit: bool = false
+    /// How often the caret was made to start its blink over.
     beat: u64 = 0
     grip: SecretGrip = .None
 }
@@ -18,12 +18,11 @@ pub struct Secret {
 /// Don't derive `Show` here: a message can carry what was typed.
 pub enum SecretMsg {
     Insert(str), Select(u64, u64), Erase(u64, u64), Press(u64, u64, SecretGrip), LetGo
-    Focus, Blur, Beat(u64), Submit
+    Focus, Blur, Submit
 }
 
 @derive(Copy, Eq, Show) pub enum SecretOut { Nothing, Edited, Submit }
 
-const SECRET_BLINK: i64 = 530
 /// From one dot to the next, and across one.
 const DOT_STEP: f32 = 8.125
 const DOT: f32 = 5.75
@@ -59,22 +58,10 @@ fn Secret.replace(mut s: Secret, lo: u64, hi: u64, with: str) {
     s.anchor = s.head
 }
 
-fn Secret.wake(mut s: Secret, mut cmds: ui.Cmds<SecretMsg>) {
-    s.lit = true
-    s.beat += 1
-    if s.focused { cmds.after(std.time.millis(SECRET_BLINK), .Beat(s.beat)) }
-}
-
-pub fn Secret.on(mut s: Secret, move msg: SecretMsg, mut cmds: ui.Cmds<SecretMsg>) -> SecretOut {
+pub fn Secret.on(mut s: Secret, move msg: SecretMsg) -> SecretOut {
     let n = s.count()
     let out: SecretOut = .Nothing
     match move msg {
-        .Beat(at) => {
-            if at != s.beat || !s.focused { return .Nothing }
-            s.lit = !s.lit
-            cmds.after(std.time.millis(SECRET_BLINK), .Beat(at))
-            return .Nothing
-        }
         .Insert(t) => {
             let line = ui.field_single_line(t)
             if line.len == 0 { return .Nothing }
@@ -87,10 +74,10 @@ pub fn Secret.on(mut s: Secret, move msg: SecretMsg, mut cmds: ui.Cmds<SecretMsg
         .LetGo => { s.grip = .None }
         // Tab into a field selects what is in it. A press says where the caret goes itself.
         .Focus => { if !s.focused { s.anchor = 0; s.head = n }; s.focused = true }
-        .Blur => { s.focused = false; s.lit = false; s.grip = .None; return .Nothing }
+        .Blur => { s.focused = false; s.grip = .None; return .Nothing }
         .Submit => return .Submit
     }
-    s.wake(mut cmds)
+    s.beat += 1
     out
 }
 
@@ -174,8 +161,9 @@ fn secret_dots(mut v: ui.View<SecretMsg>, s: Secret, n: u64, slide: f32, enabled
         let x = i.to_f32() * DOT_STEP - slide
         plate(mut v, ui.Rect.new(x + (DOT_STEP - DOT) / 2.0, top + 8.3 - DOT / 2.0, DOT, DOT), DOT, p.words(enabled))
     }
-    if s.focused && enabled && s.lit && lo == hi && p.key {
-        plate(mut v, ui.Rect.new(std.num.max<f32>(s.head.to_f32() * DOT_STEP - slide - 0.5, 0.0), top, 1.0, 16.0), 0.5, p.accent)
+    if s.focused && enabled && lo == hi && p.key {
+        let at = ui.Rect.new(std.num.max<f32>(s.head.to_f32() * DOT_STEP - slide - 0.5, 0.0), top, 1.0, 16.0)
+        let _ = v.paint_rect(ui.PaintRect { at, fill: p.accent, radius: 0.5, beat: s.beat })
     }
 }
 
