@@ -26,6 +26,8 @@ priv const DEFAULT_MEASURE_FALLBACK: f32 = 7.8
 /// deterministically alongside the live `WindowHost` layer (matching `HostTextOps`).
 service MeasureTextHost {
     fn measure(handle: u64, text: [u8], size_pt: f32, face: u8) -> f32
+    /// The x of every grapheme stop `at` in `text`. Returns `at.len()`, or zero when it cannot.
+    fn offsets(handle: u64, text: Vec<u8>, size_pt: f32, face: u8, at: Vec<u64>, mut out: Vec<f32>) -> u64
 }
 
 /// Calls `ui.WindowHost.measure_text` with an empty family slice so the host resolves `ui.FACE_*` (shared within `ui.engine`).
@@ -39,6 +41,9 @@ priv fn measure_host_text(handle: u64, text: [u8], size_pt: f32, face: u8) -> f3
 layer LiveMeasureTextHost: MeasureTextHost needs { ui.WindowHost } {
     fn measure(handle: u64, text: [u8], size_pt: f32, face: u8) -> f32 {
         measure_host_text(handle, text, size_pt, face)
+    }
+    fn offsets(handle: u64, text: Vec<u8>, size_pt: f32, face: u8, at: Vec<u64>, mut out: Vec<f32>) -> u64 {
+        ui.host_field_offsets(handle, text, size_pt, face.to_u64(), at, mut out)
     }
 }
 
@@ -81,6 +86,8 @@ struct TextMeasureCache {
     priv pending: Vec<MeasurePending> = []
     priv pending_buckets: Vec<u32> = []
     priv pending_bytes: Vec<u8> = []
+    /// Whole paragraphs with the x of every grapheme, for `View.text_flow`.
+    shapes: ShapeCache = ShapeCache {}
 }
 
 @inline(always)
@@ -98,7 +105,7 @@ priv fn measure_key_hash(size_bits: u32, face: u8, text: [u8]) -> u64 {
 
 @inline(always)
 @budget(max_heap_allocs: 0)
-priv fn bump_seq(mut c: TextMeasureCache) {
+fn bump_seq(mut c: TextMeasureCache) {
     let next = c.seq.wrapping_add(1u64)
     c.seq = if next == 0u64 { 1u64 } else { next }
 }
@@ -224,7 +231,7 @@ priv fn compact_stale_entries(mut c: TextMeasureCache) {
 @inline(always)
 @budget(max_heap_allocs: 0)
 fn TextMeasureCache.pending_len(c: TextMeasureCache) -> u64 {
-    c.pending.len()
+    c.pending.len() + c.shapes.pending_len()
 }
 
 @inline(always)
@@ -242,6 +249,11 @@ priv fn reset_pending_buffers(mut c: TextMeasureCache) {
 @inline(always)
 @budget(max_heap_allocs: 0)
 fn TextMeasureCache.clear_pending(mut c: TextMeasureCache) {
+    if c.shapes.pending_len() > 0u64 {
+        c.shapes.drop_waiting()
+        c.drop_rev = c.drop_rev.wrapping_add(1u64)
+        bump_seq(mut c)
+    }
     if c.pending.len() == 0u64 && c.pending_bytes.len() == 0u64 { return }
     if c.pending.len() > 0u64 {
         c.drop_rev = c.drop_rev.wrapping_add(1u64)
@@ -280,6 +292,7 @@ fn TextMeasureCache.sync_host(mut c: TextMeasureCache, text: HostText) {
     c.fontset_rev = text.fontset_rev
     c.fallback_adv = adv
     clear_entries(mut c)
+    c.shapes.clear()
     c.clear_pending()
     c.font_epoch = c.font_epoch.wrapping_add(1u64)
     bump_seq(mut c)
@@ -288,12 +301,13 @@ fn TextMeasureCache.sync_host(mut c: TextMeasureCache, text: HostText) {
 /// Advances the per-frame eviction stamp before a fresh (non-retry) draw pass.
 @budget(max_heap_allocs: 0)
 fn TextMeasureCache.advance_frame(mut c: TextMeasureCache) {
-    if c.entries.len() == 0u64 && c.pending.len() == 0u64 { return }
+    if c.entries.len() == 0u64 && c.pending.len() == 0u64 && c.shapes.is_empty() { return }
     let next = c.frame_id.wrapping_add(1u32)
     if next == 0u32 {
         for entry in mut c.entries {
             entry.last_frame = 0u32
         }
+        c.shapes.restamp()
         c.frame_id = 1u32
     } else {
         c.frame_id = next
@@ -371,13 +385,13 @@ priv fn insert_resolved(
 /// queue, increments `fill_rev` when at least one entry was inserted, and returns that count.
 fn TextMeasureCache.resolve_pending(mut c: TextMeasureCache) -> u64 needs { MeasureTextHost } {
     let pn = c.pending.len()
-    if pn == 0u64 { return 0u64 }
+    if pn == 0u64 && c.shapes.pending_len() == 0u64 { return 0u64 }
     let handle = c.handle
     if handle == 0u64 {
         c.clear_pending()
         return 0u64
     }
-    let inserted: u64 = 0u64
+    let inserted = c.shapes.resolve(handle, c.fallback_adv, c.frame_id)
     let compacted = false
     let skipped = false
     for i in 0u64..pn {

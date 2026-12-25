@@ -1108,7 +1108,8 @@ priv fn clone_field_request(req: Option<ui.engine.FieldRequest>) -> Option<ui.en
 priv fn clone_input_kind(k: ui.InputKind) -> ui.InputKind {
     match k {
         .Text { text } => .Text { text: text.clone() }
-        .Composing { text, caret } => .Composing { text: text.clone(), caret }
+        .Composing { text, caret, from } => .Composing { text: text.clone(), caret, from }
+        .Paste { text } => .Paste { text: text.clone() }
         _ => k
     }
 }
@@ -1177,8 +1178,8 @@ priv fn scope_enter<Msg, Child>(mut v: ui.View<Msg>, key: str, start_open: u64, 
         look: v.look
         scrollers_take_room: v.scrollers_take_room
         hovered: v.hovered
-        menu_owner: v.menu_owner
         touch: v.touch
+        menu_owner: v.menu_owner
         reads_viewport: false
         reads_hover: false
         reads_measure: false
@@ -1676,6 +1677,8 @@ pub enum Button {
 pub enum Reply<Msg> {
     /// Consume the event and dispatch `Msg`.
     Send(Msg)
+    /// Consume a press or key that opens a menu and dispatch `Msg`, which answers with `Cmds.context_menu`.
+    Menu(Msg)
     /// Consume the event without dispatching a message.
     Take
     /// Leave the event for normal routing (shortcuts, focus, clicks, drags, or scrolling).
@@ -1708,8 +1711,11 @@ pub enum InputKind {
     /// Committed UTF-8 text while this node holds keyboard focus (from `EV_TEXT` or `EV_COMMIT`).
     /// Ordinary printable keys and IME commits arrive here; a plain space bar press arrives as `Key { key: .Space, .. }` instead (unless committed by an IME or dead-key sequence).
     Text { text: str }
-    /// Active IME composition text while this node holds keyboard focus; empty `text` clears composition, and `caret` is the byte offset.
-    Composing { text: str, caret: u64 }
+    /// Active IME composition text while this node holds keyboard focus; empty `text` clears composition, and
+    /// `from..caret` is the clause being converted, in bytes; the caret is at its end.
+    Composing { text: str, caret: u64, from: u64 }
+    /// Command-V on a node that declared `View.text_input`, with the clipboard's text.
+    Paste { text: str }
     /// This node gained keyboard focus.
     Focus
     /// This node lost keyboard focus.
@@ -1760,6 +1766,10 @@ pub fn View.on_input<Msg>(mut v: ui.View<Msg>, send: |move ui.InputEvent| -> ui.
                 .Send(msg) => {
                     v.reply = .Some(move msg)
                     v.input_reply = ui.engine.INPUT_REPLY_SEND
+                }
+                .Menu(msg) => {
+                    v.reply = .Some(move msg)
+                    v.input_reply = ui.engine.INPUT_REPLY_MENU
                 }
                 .Take => { v.input_reply = ui.engine.INPUT_REPLY_TAKE }
                 .Pass => { v.input_reply = ui.engine.INPUT_REPLY_PASS }
@@ -2643,8 +2653,7 @@ pub fn View.spring<Msg>(mut v: ui.View<Msg>, name: str, target: f32, token: ui.m
 /// is there the number is exactly that. When it goes, the number leaves for `target` from the
 /// hand's last place at the hand's speed, or from rest if the hand had stopped.
 pub fn View.spring_held<Msg>(mut v: ui.View<Msg>, name: str, target: f32, held: Option<f32>, token: ui.motion.Token) -> f32 {
-    v.memo.recording = .None
-    v.memo_poisoned = true
+    v.stop_memo()
     v.springs.at_held(scope_id(v).child(name), target, held, token, v.now_ns)
 }
 
@@ -2982,11 +2991,11 @@ pub struct Mark {
     draggable: bool = false
     input_handler: bool = false
     role: Option<ui.engine.Role> = Option.None
+    /// Where in `Decl.bytes` the name from `View.describe_name` is.
+    name: Option<(u32, u32)> = Option.None
     skips_tab: bool = false
     keeps_focus: bool = false
     drag_from: Option<f32> = Option.None
-    /// This many bytes at `value_at` are the node's name, not its value.
-    name_len: u32 = 0u32
     flags: u8
     value_at: u32
     value_len: u32
@@ -3023,20 +3032,21 @@ pub fn View.describe_role<Msg>(mut v: ui.View<Msg>, role: ui.engine.Role) {
     v.memo_edit(node.to_u64())
 }
 
+/// Tells a screen reader what the target node is called, when no text of its own says so. For a
+/// `TextArea`, what follows a line break is its placeholder.
+pub fn View.describe_name<Msg>(mut v: ui.View<Msg>, name: str) {
+    let .Some(node) = last_scoped_node(v) else { return }
+    if name.len == 0 { return }
+    let at = v.decl.bytes.len().to_u32()
+    std.buf.push_str(mut v.decl.bytes.items, name)
+    ui.engine.insert_mark_sorted(mut v.decl, ui.engine.Mark { node, name: .Some((at, name.len().to_u32())), flags: 0u8, value_at: 0u32, value_len: 0u32 })
+    v.memo_edit(node.to_u64())
+}
+
 /// Leaves the target control out of Tab's order: one of a group that arrow keys walk.
 pub fn View.skip_tab<Msg>(mut v: ui.View<Msg>) {
     let .Some(node) = last_scoped_node(v) else { return }
     ui.engine.insert_mark_sorted(mut v.decl, ui.engine.Mark { node, skips_tab: true, flags: 0u8, value_at: 0u32, value_len: 0u32 })
-    v.memo_edit(node.to_u64())
-}
-
-/// Names the target node for a screen reader, when it shows no text of its own.
-pub fn View.describe_name<Msg>(mut v: ui.View<Msg>, name: str) {
-    let .Some(node) = last_scoped_node(v) else { return }
-    if name.len == 0 { return }
-    let value_at = v.decl.bytes.len().to_u32()
-    std.buf.push_str(mut v.decl.bytes.items, name)
-    ui.engine.insert_mark_sorted(mut v.decl, ui.engine.Mark { node, name_len: name.len.to_u32(), flags: 0u8, value_at, value_len: 0u32 })
     v.memo_edit(node.to_u64())
 }
 

@@ -39,6 +39,8 @@ pub enum Role {
     @std.Name(text: "progress indicator")
     Progress
     Disclosure
+    @std.Name(text: "text entry area")
+    TextArea
 }
 
 /// Wire discriminant of `Role` matching `UI_A11Y_ROLE_*` in `ui_host_abi.h`.
@@ -65,6 +67,7 @@ pub fn Role.raw(r: ui.engine.Role) -> u8 {
         ui.engine.Role.Link => 17u8
         ui.engine.Role.Progress => 18u8
         ui.engine.Role.Disclosure => 19u8
+        ui.engine.Role.TextArea => 20u8
     }
 }
 
@@ -914,7 +917,7 @@ priv fn build(decl: ui.engine.Decl, shown: ui.engine.Shown, voice: ui.Id, mut a:
         let is_input_handler = false
         let field_label = Option<(u32, u32)>.None
         let told = Option<ui.engine.Role>.None
-        let spoken = Option<(u32, u32)>.None
+        let name = Option<(u32, u32)>.None
         let flags: u8 = 0u8
         let vat: u32 = 0u32
         let vlen: u32 = 0u32
@@ -927,7 +930,7 @@ priv fn build(decl: ui.engine.Decl, shown: ui.engine.Shown, voice: ui.Id, mut a:
                 }
                 is_switch = is_switch || mk.is_switch
                 if mk.role is .Some(_) { told = mk.role }
-                if mk.name_len > 0u32 { spoken = .Some((mk.value_at, mk.name_len)) }
+                if mk.name is .Some(_) { name = mk.name }
                 is_dialog = is_dialog || mk.is_dialog
                 is_draggable = is_draggable || mk.draggable
                 is_input_handler = is_input_handler || mk.input_handler
@@ -1055,7 +1058,7 @@ priv fn build(decl: ui.engine.Decl, shown: ui.engine.Shown, voice: ui.Id, mut a:
                 a11y_emitted_ancestor_overflow(decl, shown, a.curr.ids, p, origins)
             }
             let raw_llen = if k is ui.engine.Kind.Text || k is ui.engine.Kind.Button { decl.text_len[i] } else { 0u32 }
-            let (label_at, label_len) = spoken ?? field_label ?? (decl.text_at[i], raw_llen)
+            let (label_at, label_len) = name ?? field_label ?? (decl.text_at[i], raw_llen)
             let (lat, llen) = if label_len != 0u32 { put_text(mut a.curr, decl.bytes, label_at, label_len) } else { (0u32, 0u32) }
             let final_role = if told is .Some(r) { r } else if field_label is .Some(_) { ui.engine.Role.TextField } else if is_switch { ui.engine.Role.Switch } else if is_dialog { ui.engine.Role.Dialog } else { value }
             let (vstart, vcopied) = if vlen == 0u32 { (0u32, 0u32) } else { put_text(mut a.curr, decl.bytes, vat, vlen) }
@@ -1233,14 +1236,12 @@ fn mark_signature(decl: Decl) -> u64 {
             | (match mark.role { .Some(r) => (r.raw().to_u64() + 1u64) << 16u64, .None => 0u64 })
         h = (h ^ mark.node.to_u64()).wrapping_mul(std.hash.FNV_PRIME)
         h = (h ^ ((mark.flags.to_u64() << 8u64) | bits)).wrapping_mul(std.hash.FNV_PRIME)
+        if mark.name is .Some((nat, nlen)) { h = (h ^ text_hash(decl.bytes, nat, nlen)).wrapping_mul(std.hash.FNV_PRIME) }
         if mark.field_label is .Some((lat, llen)) {
             h = (h ^ llen.to_u64()).wrapping_mul(std.hash.FNV_PRIME)
             if llen != 0u32 {
                 h = (h ^ text_hash(decl.bytes, lat, llen)).wrapping_mul(std.hash.FNV_PRIME)
             }
-        }
-        if mark.name_len != 0 {
-            h = (h ^ text_hash(decl.bytes, mark.value_at, mark.name_len) ^ 1u64).wrapping_mul(std.hash.FNV_PRIME)
         }
         if mark.value_len != 0 {
             h = (h ^ text_hash(decl.bytes, mark.value_at, mark.value_len)).wrapping_mul(std.hash.FNV_PRIME)
@@ -1442,4 +1443,17 @@ pub fn Access.speak(a: ui.engine.Access, id: ui.Id) -> str {
         }
     }
     out
+}
+
+namespace ui
+
+/// The value a screen reader finds on the control of this role and name, or None without one. For tests.
+pub fn Scene.spoken<Msg>(w: ui.Scene<Msg>, role: ui.engine.Role, name: str) -> Option<str> {
+    let b: [u8] = w.a11y.curr.name_bytes()
+    for n in w.a11y.curr.nodes {
+        let at = n.label_at.to_u64()
+        if n.role != role || std.text.from_utf8_lossy(b[at..at + n.label_len.to_u64()]) != name { continue }
+        return .Some(std.text.from_utf8_lossy(b[n.value_at.to_u64()..(n.value_at + n.value_len).to_u64()]))
+    }
+    .None
 }

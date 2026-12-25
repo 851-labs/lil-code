@@ -2,6 +2,7 @@
 /// For captures: --press X,Y and --right-click X,Y press the mouse at a point of the window, and
 /// --pick N closes the menu that opens on the Menus page after a moment, choosing item N (0 for none).
 /// `-AppleShowScrollBars Always` shows the scrollers as a mouse would.
+/// --demo runs the script of a page that has one.
 namespace pixelbook
 
 @derive(Copy, Eq) pub enum Page { Materials, Controls, Menus, Composer, Transcript, Motion, Morph, Scrolling }
@@ -107,6 +108,8 @@ pub fn main() -> u8 {
             if right || args[i - 1] == "--press" { press(sh, args[i], right) }
             if args[i - 1] == "--scroll" { pixelbook.scrolling.pose(args[i], sh) }
         }
+        // F12 starts the page's script, where it has one.
+        for arg in args { if arg == "--demo" { let _ = sh.post_event(ui.engine.EV_KEY, 0u32, ui.engine.HOST_KEY_F12, 0) } }
         sh.run_with(mut scene, mut s, 16, draw, on)
         0
     }

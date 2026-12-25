@@ -2552,24 +2552,25 @@ fn route_input_after_prefix<Msg: std.Clone>(mut d: InputDriver, mut w: ui.Scene<
         ui.Input.Key { key, mods } => {
             if !(key is ui.KeyIn.Hotkey { .. }) && ui.bound_owned_key_slot(w, key, mods) is .None {
                 if focused_input_target(w) is .Some((tgt, rect)) {
-                    w.input_stashed = .Some(clone_input(ev))
                     let meta = d.input_meta
                     let kind: ui.InputKind = if meta.from_text && meta.text_scalar != 0u32 {
                         ui.InputKind.Text { text: std.text.from_scalar(meta.text_scalar) }
                     } else {
-                        ui.InputKind.Key { key, repeat: meta.repeat }
+                        let .Some(k) = ui.engine.text_input_key(mut w, key, mods, meta.repeat) else { return .Done }
+                        move k
                     }
+                    w.input_stashed = .Some(clone_input(ev))
                     return start_probe(mut d, mut w, tgt.owner.key, .Key, make_focus_ev(move kind, rect, mods, meta.time_ns))
                 }
             }
             let plan = ui.input_begin(mut w, ev, d.input_serial)
             return apply_input_plan(mut d, mut w, move plan)
         }
-        ui.Input.Preedit { text, cursor_end, .. } => {
+        ui.Input.Preedit { text, cursor_start, cursor_end } => {
             if focused_input_target(w) is .Some((tgt, rect)) {
                 w.input_stashed = .Some(clone_input(ev))
                 let meta = d.input_meta
-                return start_probe(mut d, mut w, tgt.owner.key, .Composing { key: tgt.owner.key, empty: text.is_empty() }, make_focus_ev(.Composing { text: text.clone(), caret: cursor_end.to_u64() }, rect, meta.mods, meta.time_ns))
+                return start_probe(mut d, mut w, tgt.owner.key, .Composing { key: tgt.owner.key, empty: text.is_empty() }, make_focus_ev(.Composing { text: text.clone(), caret: cursor_end.to_u64(), from: cursor_start.to_u64() }, rect, meta.mods, meta.time_ns))
             }
             let plan = ui.input_begin(mut w, ev, d.input_serial)
             return apply_input_plan(mut d, mut w, move plan)
@@ -2613,8 +2614,11 @@ priv fn accept_input_down<Msg>(mut d: InputDriver, mut w: ui.Scene<Msg>, grip: I
     if opens_menu {
         // A menu borrows the pointer. What was being typed keeps its focus and caret.
         w.menus.trigger = .Some(gid)
+        w.menus.pressed_at = .Some((x, y))
         d.need = d.need.join(ui.paint_if(rel))
-    } else {
+    }
+    // The editor that was pressed takes the keyboard, so that its menu acts on it.
+    if !opens_menu || ui.engine.is_text_input(w, gid) {
         ui.clear_pending_focus(mut w)
         let foc = ui.focus_button(mut w.eph, gid)
         w.eph.focus_owner = .Some(grip.owner)
@@ -2688,6 +2692,7 @@ fn InputDriver.begin_input_with_meta<Msg: std.Clone>(mut w: ui.Scene<Msg>, ev: u
     if ev is ui.Input.Key { .. } { w.key_handled = false }
     // A press through accessibility names its control, which need not have the focus.
     w.menus.trigger = match ev { ui.Input.Activate { id } => if w.control(id) is .Some(_) { .Some(id) } else { .None }, _ => .None }
+    w.menus.pressed_at = .None
     let pointer_lifted = w.eph.follow_pointer(ev, serial)
     if pointer_lifted && w.eph.hover_to(ui.Id.none()) {
         ui.clear_hover_only_paint(mut w)
@@ -3867,7 +3872,8 @@ priv fn caret_action<Msg>(mut w: ui.Scene<Msg>, unit: ui.CaretUnit, go_right: bo
 priv fn own_key<Msg: std.Clone>(mut w: ui.Scene<Msg>, key: ui.KeyIn, mods: ui.Mods) -> (ui.engine.FrameKind, InputAction<Msg>) {
     let edit = ui.edit_key(key, mods)
     if !(edit is .Pass) { return own_edit(mut w, edit) }
-    if mods.cmd || mods.ctrl || mods.opt { return (ui.engine.FrameKind.Idle, .Done) }
+    // Control-Tab leaves an editor that types tabs.
+    if mods.cmd || (mods.ctrl && !(key is ui.KeyIn.Tab)) || mods.opt { return (ui.engine.FrameKind.Idle, .Done) }
     match key {
         ui.KeyIn.Tab => {
             clear_pending_focus(mut w)
@@ -4133,9 +4139,10 @@ fn input_begin<Msg: std.Clone>(mut w: Scene<Msg>, ev: Input, serial: u64) -> Inp
             w.eph.down_at = shown_at(w, id)
             let pressed = w.eph.press_to(id)
             let was_ptr = w.eph.pointer_focus
-            let (stays, from) = if w.staged { w.draft.decl.press_marks(id) } else { w.slab.v.decl.press_marks(id) }
+            let (keeps, from) = if w.staged { w.draft.decl.press_marks(id) } else { w.slab.v.decl.press_marks(id) }
+            let stays = keeps || ui.engine.text_input_stays(w, id)
             let focused = !stays && focus_button(mut w.eph, id)
-            if !stays { w.eph.pointer_focus = !id.is_none() }
+            if !keeps { w.eph.pointer_focus = stays || !id.is_none() }
             let modality = w.eph.pointer_focus != was_ptr
             let placed = if id.is_none() || stays { false } else { ui.engine.place_field_hit(mut w, id, x, keep) }
             let down_need = paint_if(pressed || focused || modality || placed)

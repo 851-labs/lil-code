@@ -65,6 +65,7 @@ struct RunDriver {
 }
 
 priv fn run_present<Msg>(mut sh: ui.Window, mut w: ui.Scene<Msg>, kind: FrameKind) needs { ui.WindowHost } {
+    let _ = sh.set_cursor(if over_text_input(w) { .Text } else { .Default })
     let active = w.wants_frame()
     if !(kind is FrameKind.Idle) || sh.has_pending_submit() || sh.needs_active_disarm(active) {
         let _ = ui.present_with_anim(mut sh, mut w, kind, active, w.wants_frame_now())

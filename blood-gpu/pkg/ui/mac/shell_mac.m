@@ -1610,7 +1610,6 @@ static uint32_t translate_mods(NSEventModifierFlags flags);
 
 // --- NSTextInputClient (CJK / dead-key IME; queries read committed s->ime_cursor snapshot) ---
 - (void)insertText:(id)string replacementRange:(NSRange)replacementRange {
-    (void)replacementRange;
     BORROW_SHELL(s, self.shellHandle);
     if (!s) return;
     NSString *str = plain_string_from_ime(string);
@@ -1632,6 +1631,12 @@ static uint32_t translate_mods(NSEventModifierFlags flags);
         s->ime_preedit[0] = '\0';
     }
     inbox_drop_stale_preedit_locked(s);
+    // Holding a letter for its accents replaces the letter just typed: delete it first.
+    if (!composed && replacementRange.location != NSNotFound && replacementRange.length > 0u && replacementRange.length <= 2u &&
+        s->ime_cursor.active && s->ime_cursor.sel_start == s->ime_cursor.sel_end &&
+        NSMaxRange(replacementRange) == (NSUInteger)s->ime_cursor.sel_start && inbox_free_locked(s) >= 2u) {
+        pushed = inbox_push_locked(s, (HostEvent){ .kind = 7u, .a = 127, .t_ns = ts }) || pushed;
+    }
     bool need_clear = had_preedit && !inbox_tail_is_preedit_clear_locked(s);
     if (raw_len > 0u) {
         uint32_t queued = ui_ime_commit_queue_push(&s->ime_commits, utf8, raw_len);
@@ -3161,7 +3166,7 @@ static uint64_t blood_ui_poll_impl(
                         bool by_ime = false;
                         if (dst && !by_menu && (mods & (1u | 8u)) == 0 && dst->metal_view) {
                             pthread_mutex_lock(&dst->mu);
-                            bool ime_on = dst->ime_cursor.active != 0u && (named == 0 || dst->ime_preedit_len > 0u);
+                            bool ime_on = dst->ime_cursor.active != 0u && (named == 0 || named == 32 || dst->ime_preedit_len > 0u);
                             // Default to true so candidate-panel navigation keys consumed silently by
                             // the IME without calling insertText:/setMarkedText:/doCommandBySelector:
                             // never leak through to the app; doCommandBySelector: clears it to false.
@@ -4367,9 +4372,12 @@ uint64_t blood_ui_set_ime_cursor(uint64_t host, const UiImeCursor *cursor, uint6
     UiImeCursor next = cursor[0];
     bool deactivated = false;
     pthread_mutex_lock(&s->mu);
-    deactivated = (s->ime_cursor.active != 0u && next.active == 0u);
+    // A new `pad` means the app took the marked text itself, so the input method starts afresh.
+    bool taken = s->ime_cursor.active != 0u && next.active != 0u && next.pad != s->ime_cursor.pad;
+    deactivated = (s->ime_cursor.active != 0u && next.active == 0u) || taken;
+    bool moved = next.active != 0u && (next.sel_start != s->ime_cursor.sel_start || next.sel_end != s->ime_cursor.sel_end);
     s->ime_cursor = next;
-    if (next.active == 0u) {
+    if (next.active == 0u || taken) {
         s->ime_preedit_len = 0u;
         s->ime_preedit_sel_start = 0u;
         s->ime_preedit_sel_end = 0u;
@@ -4382,6 +4390,10 @@ uint64_t blood_ui_set_ime_cursor(uint64_t host, const UiImeCursor *cursor, uint6
         @autoreleasepool {
             [s->metal_view.inputContext discardMarkedText];
         }
+    }
+    if (moved && !s->headless && s->a11y) {
+        id field = (__bridge id)ui_mac_a11y_focused_element(s->a11y);
+        if (field) NSAccessibilityPostNotification(field, NSAccessibilitySelectedTextChangedNotification);
     }
     return 1u;
 }
