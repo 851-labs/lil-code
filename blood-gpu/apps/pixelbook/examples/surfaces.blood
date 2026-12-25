@@ -30,7 +30,7 @@ const MATERIALS: [[ui.Material; 3]; 2] = [
 ]
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
-    let font = ui.Font.aligned(kit.BODY, ui.FACE_MEDIUM, .Center)
+    let font = kit.Text.Body.centered(ui.FACE_MEDIUM)
     let x: f32 = 0.0
     for i in 0..3u64 {
         let end = std.f32.round(area.w * (i + 1).to_f32() / 3.0)

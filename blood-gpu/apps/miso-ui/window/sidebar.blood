@@ -61,7 +61,7 @@ fn sidebar(s: State, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             kit.place(mut v, "none", ui.Rect.new(10.0, LIST_TOP + 24.0, w - 20.0, 17.0)) { mut v =>
                 say(
                     mut v, "words", "No matching sections", w - 20.0,
-                    ui.Font.aligned(kit.BODY, ui.FACE_REGULAR, .Center), p.secondary
+                    kit.Text.Body.centered(), p.secondary
                 )
             }
         }

@@ -67,7 +67,7 @@ fn Section.draw(s: Section, name: str, room: Room, p: kit.Palette, mut v: ui.Vie
         v.text_box(
             "note", e.note, .Fill, .Hug,
             v.style(ui.Style {
-                color: .Some(p.secondary), font: ui.Font.sized(kit.BODY, ui.FACE_REGULAR)
+                color: .Some(p.secondary), font: kit.Text.Body.font()
                 pad: ui.Insets { left: 2.0, top: 5.0, right: 2.0 }
             })
         )
@@ -162,7 +162,7 @@ fn Section.draw_over(s: Section, p: kit.Palette, mut v: ui.View<SectionMsg>) {
 
 priv fn heading(s: Section, title: str, own: bool, w: f32, p: kit.Palette, mut v: ui.View<SectionMsg>) {
     if title == "" && s.said == "" { return }
-    let font = ui.Font.sized(17.0, ui.FACE_SEMIBOLD)
+    let font = kit.Text.Title2.weight(ui.FACE_SEMIBOLD)
     let end = if own { w - 44.0 } else { w }
     let tw = if title == "" { 0.0 } else { std.f32.min(end, std.f32.ceil(v.measure_text(title, font)) + 4.0) }
     let top: f32 = if own { 5.0 } else { 0.0 }
@@ -182,7 +182,8 @@ priv fn heading(s: Section, title: str, own: bool, w: f32, p: kit.Palette, mut v
                 v.text_box(
                     "t", s.said, .Fill, .Fill,
                     v.style(ui.Style {
-                        color: .Some(p.secondary), font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Right)
+                        color: .Some(p.secondary)
+                        font: ui.Font.aligned(kit.Text.Callout.size(), ui.FACE_REGULAR, .Right)
                     })
                 )
                 // The pointer has to find it for its tooltip.

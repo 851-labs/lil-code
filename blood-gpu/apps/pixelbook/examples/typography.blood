@@ -106,13 +106,13 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
                 text: e.name.clone(), font: ui.Font.sized(e.size, e.face), inset: 4.0, tip: swift.clone()
             }
             pixelbook.TableCell {
-                text: e.token.clone(), font: ui.Font.sized(12.0, ui.FACE_MONO), quiet: true, tip: swift.clone()
+                text: e.token.clone(), font: kit.Text.MonoSmall.font(), quiet: true, tip: swift.clone()
             }
             pixelbook.TableCell {
-                text: "${points(e.size)} pt", font: ui.Font.sized(12.0, ui.FACE_TABULAR_MONO), tip: swift.clone()
+                text: "${points(e.size)} pt", font: kit.Text.Callout.weight(ui.FACE_TABULAR_MONO), tip: swift.clone()
             }
             pixelbook.TableCell {
-                text: named.clone(), font: ui.Font.sized(12.0, ui.FACE_REGULAR), end: true, tip: swift.clone()
+                text: named.clone(), font: kit.Text.Callout.font(), end: true, tip: swift.clone()
             }
         ] })
     }

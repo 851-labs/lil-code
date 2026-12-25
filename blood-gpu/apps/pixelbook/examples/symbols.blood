@@ -69,7 +69,7 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
         let x = NAME + k.to_f32() * column
         pixelbook.label(
             mut v, "size $k", "${SIZES[k]} pt", x, 0.0, if k == 3 { area.w - x } else { column },
-            ui.Font.aligned(12.0, ui.FACE_REGULAR, .Center), p.secondary
+            kit.Text.Callout.centered(), p.secondary
         )
     }
     let marks = brand.Mark.all()
@@ -82,7 +82,7 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
             mut v, "line $i", ui.Rect.new(0.0, top - 0.5, area.w, 1.0), ui.Style { bg: .Some(p.separator) }
         ) { mut _v => }
         pixelbook.label(
-            mut v, "title $i", title, 2.0, top + 17.5, NAME - 4.0, ui.Font.sized(14.0, ui.FACE_SEMIBOLD), p.label
+            mut v, "title $i", title, 2.0, top + 17.5, NAME - 4.0, kit.Text.Large.weight(ui.FACE_SEMIBOLD), p.label
         )
         kit.place(mut v, "name $i", ui.Rect.new(0.0, top + 42.0, NAME, 18.0)) { mut v =>
             v.scope("own", |move m: kit.panes.SourceMsg| -> Msg { .Name(i, move m) }) { mut v =>

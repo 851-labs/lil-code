@@ -7,16 +7,16 @@ namespace client.setup
 
 priv fn in_seconds(ns: u64) -> f64 { ns.to_f64() / 1000000000.0 }
 
-/// Starts the film, once. `now` is `cmds.now()`. With Reduce Motion the picture stays still.
-pub fn Hero.play(mut h: Hero, now: u64, calm: bool) {
+/// Starts the film, once. `now` is `cmds.now()`. With Reduce Motion `hero` draws a still picture all the same.
+pub fn Hero.play(mut h: Hero, now: u64) {
     if h.played { return }
     h.played = true
-    if !calm { h.motion.begin(in_seconds(now)) }
+    h.motion.begin(in_seconds(now))
 }
 
 /// Turns the slash into the caret. It can come at any moment of the film.
-pub fn Hero.connect(mut h: Hero, now: u64, calm: bool) {
-    if h.played && !calm { h.motion.connect(true, in_seconds(now)) }
+pub fn Hero.connect(mut h: Hero, now: u64) {
+    if h.played { h.motion.connect(true, in_seconds(now)) }
 }
 
 /// The size it has in the welcome window. It can be drawn at any other.
@@ -54,16 +54,12 @@ pub fn hero<Msg>(
 /// Seconds the film takes to cover its first picture.
 priv const OPENING: f64 = 0.1
 
-test "The film plays once and stays still with Reduce Motion" {
+test "The film plays once" {
     let h = Hero {}
-    h.connect(1000000000, false)
+    h.connect(1000000000)
     assert h == Hero {}
-    h.play(2000000000, false)
+    h.play(2000000000)
     let started = h
-    h.play(3000000000, false)
+    h.play(3000000000)
     assert h == started && h.motion.moving(2.5)
-    let calm = Hero {}
-    calm.play(2000000000, true)
-    calm.connect(2500000000, true)
-    assert calm.motion == HeroMotion {} && calm.played
 }

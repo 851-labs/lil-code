@@ -76,7 +76,7 @@ priv fn Sidebar.edit_name(mut s: Sidebar, move n: Naming, app: model.window.App,
     field.set(current)
     field.select_all()
     // At its row, or at New Thread for one that is out of sight.
-    let (y, h) = (kit.TOOLBAR_HEIGHT + 4.0, 32.0f32)
+    let (y, h) = (kit.TOOLBAR_HEIGHT + GAP, 32.0f32)
     if s.list.rect(row, now) is .Some(r) && r.y + r.h > s.list.top && r.y < s.list.height() {
         y = r.y
         h = r.h
@@ -128,13 +128,17 @@ fn Sidebar.on_name(mut s: Sidebar, move m: NameMsg, app: model.window.App, mut c
     }
 }
 
+/// Between the panel and its row, and between the panel and the window's edge.
+priv const GAP: f32 = kit.SPACE_XS
+priv const MARGIN: f32 = kit.SPACE_S
+
 fn Sidebar.draw_name(s: Sidebar, app: model.window.App, p: kit.Palette, h: f32, mut v: ui.View<Msg>) {
     let .Some(e) = s.name else { return }
-    let below = e.y + e.row + 4.0
+    let below = e.y + e.row + GAP
     // Above the row only when there is no room below, and more above.
-    let under = h - 8.0 - below
-    let y = if under >= PANEL_H || under >= e.y - 12.0 { below } else { e.y - 4.0 - PANEL_H }
-    y = std.num.max<f32>(8.0, std.num.min<f32>(y, h - 8.0 - PANEL_H))
+    let under = h - MARGIN - below
+    let y = if under >= PANEL_H || under >= e.y - GAP - MARGIN { below } else { e.y - GAP - PANEL_H }
+    y = std.num.max<f32>(MARGIN, std.num.min<f32>(y, h - MARGIN - PANEL_H))
     // A click anywhere else closes it.
     v.col("away", ui.Box { h: .Fill }) { mut _v => }
     v.on_input(|move i| -> ui.Reply<Msg> { if i.kind is .Down { .. } { .Send(.Name(.Cancel)) } else { .Pass } })

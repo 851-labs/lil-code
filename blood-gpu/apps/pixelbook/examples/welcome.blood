@@ -77,9 +77,8 @@ pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 
 pub fn on(mut s: State, move m: Msg, mut c: ui.Cmds<Msg>, mut host: pixelbook.Host) {
     match move m {
-        // With Reduce Motion the picture is drawn still, whatever the film does.
-        .Show => s.welcome.show(c.now(), false)
-        .Begin => if s.welcome.start(c.now(), false) {
+        .Show => s.welcome.show(c.now())
+        .Begin => if s.welcome.start(c.now()) {
             s.greets = false
             s.wants = true
             s.demo.window.arrive(c.now())

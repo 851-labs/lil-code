@@ -49,7 +49,7 @@ fn Shape.below(s: Shape) -> f32 { match s { .Code => 14.0, .Text | .Heading | .S
 fn Shape.font(s: Shape) -> ui.Font {
     match s {
         .Heading => ui.Font.sized(18.0, ui.FACE_SEMIBOLD)
-        .Subhead => ui.Font.sized(15.0, ui.FACE_SEMIBOLD)
+        .Subhead => kit.Text.Title3.weight(ui.FACE_SEMIBOLD)
         .Code => ui.Font.sized(CODE, ui.FACE_MONO)
         _ => ui.Font.sized(BODY, ui.FACE_REGULAR)
     }

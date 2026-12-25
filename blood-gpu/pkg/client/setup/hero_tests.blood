@@ -13,7 +13,7 @@ impl ui.App<FilmMsg> for Film {
 /// The film from its first frame.
 priv fn play(look: ui.Look) -> client.testing.Desk<Film, FilmMsg> {
     let d = client.testing.Desk.open(500.0, 324.0, Film { look })
-    d.page.hero.play(d.scene.now_ns, look.reduce_motion)
+    d.page.hero.play(d.scene.now_ns)
     d.scene.invalidate()
     d.frames(1)
     move d
@@ -30,7 +30,7 @@ test "The film draws every frame until it settles, and none after that" {
     assert drawn(mut d, 200) == 200
     d.frames(70)
     assert drawn(mut d, 30) == 0
-    d.page.hero.connect(d.scene.now_ns, false)
+    d.page.hero.connect(d.scene.now_ns)
     d.scene.invalidate()
     assert drawn(mut d, 10) == 10
     d.frames(10)
@@ -43,4 +43,9 @@ test "Behind another window the film holds, and draws nothing" {
 test "With Reduce Motion there is one still picture" {
     let d = play(ui.Look { reduce_motion: true, ..ui.Look.standard(false) })
     assert drawn(mut d, 60) == 0
+    // The caret doesn't turn either.
+    d.page.hero.connect(d.scene.now_ns)
+    d.scene.invalidate()
+    d.frames(1)
+    assert drawn(mut d, 30) == 0
 }

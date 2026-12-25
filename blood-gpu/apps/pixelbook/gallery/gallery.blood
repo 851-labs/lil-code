@@ -117,7 +117,7 @@ priv fn toolbar(s: State, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
     if picked is .Some((name, value)) {
         let look = kit.Popup { size: .Large }
         let pw = std.f32.ceil(v.measure_text(
-            value, ui.Font.sized(kit.BODY, ui.FACE_REGULAR)
+            value, kit.Text.Body.font()
         ) + kit.Size.Large.pad() + 35.0)
         end = a.w - pw - 12.0
         kit.place(mut v, "picker", ui.Rect.new(end, mid - 14.0, pw, 28.0)) { mut v =>
@@ -127,7 +127,7 @@ priv fn toolbar(s: State, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
     let path = catalog_path(story.id, s.all)
     let x = std.f32.max(138.0, a.left + 14.0)
     if path.len() > 1 {
-        let font = ui.Font.sized(13.0, ui.FACE_MEDIUM)
+        let font = kit.Text.Body.weight(ui.FACE_MEDIUM)
         let above = path[path.len() - 2].title.clone()
         let gw = std.f32.ceil(v.measure_text(above, font)) + 4.0
         label(mut v, "group", above, x + 2.0, mid - 9.5, gw, font, p.secondary)
@@ -138,7 +138,7 @@ priv fn toolbar(s: State, p: kit.Palette, a: Spots, mut v: ui.View<Msg>) {
     }
     let split = end - a.right
     let stop = std.f32.min(split - 14.0, end - if story.has_contents() { 60.0 } else { 27.0 })
-    let font = ui.Font.sized(14.0, ui.FACE_SEMIBOLD)
+    let font = kit.Text.Large.weight(ui.FACE_SEMIBOLD)
     label(mut v, "name", story.title, x + 2.0, mid - 10.5, stop - x - 2.0, font, p.label)
     if a.right > 76.0 {
         label(mut v, "contents", "Table of Contents", split + 18.0, mid - 10.5, a.right - 78.0, font, p.label)

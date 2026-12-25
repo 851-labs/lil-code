@@ -30,23 +30,27 @@ fn desk(move data: client.samples.Sample, w: f32 = 700.0) -> client.testing.Desk
     client.testing.Desk.open(w, 600.0, Page { data: move data, s })
 }
 
+/// The middle of every row, and a place beside the sidebar.
+const ACROSS: f32 = WIDTH / 2.0
+const OUTSIDE: f32 = WIDTH + 100.0
+
 /// The middle of a row, by its key.
 fn middle(d: client.testing.Desk<Page, Msg>, key: str) -> f32 {
     let .Some(r) = d.page.s.list.rect(key, d.scene.now_ns) else { assert false }
     r.y + r.h / 2.0
 }
 fn click(mut d: client.testing.Desk<Page, Msg>, key: str) {
-    d.click_at(100.0, middle(d, key))
+    d.click_at(ACROSS, middle(d, key))
     d.frames(30)
 }
 /// Takes a row to `to`, and holds it there.
 fn pull(mut d: client.testing.Desk<Page, Msg>, key: str, to: f32) {
     let y = middle(d, key)
-    d.send(.Move { x: 100.0, y })
-    d.send(.Down { x: 100.0, y })
-    d.send(.Move { x: 100.0, y: y + 5.0 })
+    d.send(.Move { x: ACROSS, y })
+    d.send(.Down { x: ACROSS, y })
+    d.send(.Move { x: ACROSS, y: y + 5.0 })
     d.frames(30)
-    d.send(.Move { x: 100.0, y: to })
+    d.send(.Move { x: ACROSS, y: to })
 }
 
 test "a click opens a conversation, and the keyboard goes to the composer" {
@@ -103,22 +107,22 @@ test "a drag pins a conversation where it is dropped" {
     let from = middle(d, "thread/composer")
     pull(mut d, "thread/composer", middle(d, "thread/split-panes") - 8.0)
     assert d.page.s.carried == "thread/composer"
-    d.send(.Up { x: 100.0, y: middle(d, "thread/split-panes") - 8.0 })
+    d.send(.Up { x: ACROSS, y: middle(d, "thread/split-panes") - 8.0 })
     let ids = d.page.s.threads()
     assert ids[0] == "pinned-threads" && ids[1] == "composer" && ids[2] == "split-panes" && from > 0.0
     assert d.page.s.carried.is_empty() && d.page.data.work.app.selected == ""
     // Back to the threads that keep no order.
     d.frames(30)
     pull(mut d, "thread/composer", middle(d, "main"))
-    d.send(.Up { x: 100.0, y: middle(d, "main") })
+    d.send(.Up { x: ACROSS, y: middle(d, "main") })
     assert d.page.data.work.app.thread("composer") is .Some(t) && !t.pinned
 }
 
 test "nothing lands in the archive, and Escape or a drop outside changes nothing" {
     let d = desk(client.samples.mock())
     pull(mut d, "thread/pinned-threads", middle(d, "main"))
-    d.send(.Move { x: 600.0, y: 300.0 })
-    d.send(.Up { x: 600.0, y: 300.0 })
+    d.send(.Move { x: OUTSIDE, y: 300.0 })
+    d.send(.Up { x: OUTSIDE, y: 300.0 })
     assert d.page.data.work.app.thread("pinned-threads") is .Some(t) && t.pinned
 }
 
@@ -127,7 +131,7 @@ test "a drag near the end scrolls the list" {
     pull(mut d, "thread/composer", 595.0)
     d.frames(20)
     assert d.page.s.list.above(d.scene.now_ns) > 20.0
-    d.send(.Up { x: 100.0, y: 595.0 })
+    d.send(.Up { x: ACROSS, y: 595.0 })
 }
 
 test "a new section takes the conversation it was made for" {
@@ -217,13 +221,13 @@ test "Escape lets go of a conversation until the button comes up" {
     pull(mut d, "thread/pinned-threads", middle(d, "main"))
     d.key(.Escape)
     assert d.page.s.carried.is_empty()
-    d.send(.Move { x: 100.0, y: 300.0 })
+    d.send(.Move { x: ACROSS, y: 300.0 })
     assert d.page.s.carried.is_empty()
-    d.send(.Up { x: 100.0, y: middle(d, "main") })
+    d.send(.Up { x: ACROSS, y: middle(d, "main") })
     assert d.page.data.work.app.thread("pinned-threads") is .Some(t) && t.pinned
     pull(mut d, "thread/pinned-threads", middle(d, "main"))
     assert !d.page.s.carried.is_empty()
-    d.send(.Up { x: 100.0, y: middle(d, "main") })
+    d.send(.Up { x: ACROSS, y: middle(d, "main") })
     assert d.page.data.work.app.thread("pinned-threads") is .Some(t) && !t.pinned
 }
 

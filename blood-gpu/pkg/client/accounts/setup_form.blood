@@ -68,6 +68,7 @@ priv fn Setup.form(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>) {
         }
     }
 }
+/// Larger than a title of the Mac, as the Swift app has it.
 priv const TITLE: ui.Font = ui.Font { size_pt: 25.0, face: ui.FACE_BOLD }
 /// Body text with the sides of an AppKit label.
 priv fn quiet(ink: ui.Color, mut v: ui.View<SetupMsg>) -> ui.StyleId {
@@ -133,7 +134,7 @@ priv fn Setup.section(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>
     v.row("section", ui.Box { h: .Fixed(25.0), align: .Center, pad: ui.Insets { left: kit.CELL } }) { mut v =>
         let title = client.chrome.Line { text: .Large, face: ui.FACE_SEMIBOLD, heading: 2 }
         // The words stand a point above the middle of the field.
-        v.col("words", ui.Box { h: .Hug, pad: ui.Insets { bottom: 2.0 } }) { mut v =>
+        v.col("words", ui.Box { h: .Hug, pad: ui.Insets { bottom: kit.SPACE_XXS } }) { mut v =>
             client.chrome.line(mut v, "title", state.section_title(), title, p.label)
         }
         if state.provider == model.accounts.LocalProvider.OpenCode {
@@ -150,8 +151,8 @@ priv fn Setup.command_line(s: Setup, p: kit.Palette, mut v: ui.View<SetupMsg>) {
     let clear = ui.Color.clear()
     let st = v.style(ui.Style {
         bg: .Some(clear), hover_bg: .Some(clear), pressed_bg: .Some(clear), color: .Some(p.label)
-        caret_ink: .Some(clear), font: ui.Font.sized(kit.BODY, kit.FACE_CODE_MEDIUM)
-        pad: ui.Insets { left: 2.0, top: 0.0, right: 2.0, bottom: 6.0 }
+        caret_ink: .Some(clear), font: kit.Text.Body.weight(kit.FACE_CODE_MEDIUM)
+        pad: ui.Insets { left: kit.SPACE_XXS, right: kit.SPACE_XXS, bottom: 6.0 }
     })
     v.text_field("text", "Sign-in command", s.command, ui.FieldSpec { w: .Fill, h: .Fixed(22.0), style: st }) { move c =>
         .Command(move c)
@@ -187,6 +188,9 @@ priv fn Setup.billing(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>
 priv const LOAD: f32 = 126.0
 priv const ADD: f32 = 109.0
 
+/// The spinner, or the symbol in its place.
+priv const MARK: f32 = 16.0
+
 /// What is going on, or what to do next.
 priv fn Setup.status(s: Setup, p: kit.Palette, mut v: ui.View<SetupMsg>) {
     let words = s.state.status_message()
@@ -197,10 +201,10 @@ priv fn Setup.status(s: Setup, p: kit.Palette, mut v: ui.View<SetupMsg>) {
         if words.is_empty() { return }
         v.row("line", ui.Box { h: .Hug, max_h: kit.Text.Callout.line() * 4.0, gap: kit.SPACE_S }) { mut v =>
             if !s.state.progress.is_empty() {
-                kit.spinner(mut v, "busy", words, 16.0, p)
+                kit.spinner(mut v, "busy", words, MARK, p)
             } else {
                 let mark: kit.Symbol = if failed { .ExclamationmarkTriangleFill } else { .InfoCircle }
-                client.chrome.symbol(mut v, "mark", mark, 16.0, kit.BODY, if failed { p.orange } else { p.secondary })
+                client.chrome.symbol(mut v, "mark", mark, MARK, kit.BODY, if failed { p.orange } else { p.secondary })
             }
             let ink = if failed { p.label } else { p.secondary }
             let look = v.style(ui.Style { font: kit.Text.Callout.font(), color: .Some(ink) })
@@ -225,7 +229,8 @@ priv fn Setup.sign_in(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>
             )
             v.decorative()
             let big = ui.Style {
-                font: ui.Font { align: .Center, ..TITLE }, color: .Some(p.label), pad: ui.Insets { bottom: 4.0 }
+                font: ui.Font { align: .Center, ..TITLE }, color: .Some(p.label)
+                pad: ui.Insets { bottom: kit.SPACE_XS }
             }
             v.text_box("heading", "Connect ${state.provider.title()}", .Fill, .Fixed(34.0), v.style(big))
             v.describe_heading(1)
@@ -241,8 +246,8 @@ priv fn Setup.sign_in(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<SetupMsg>
             s.push("sign in", "Sign In with $account", Push { b: look }, p, .Do(.SignIn), mut v)
         }
         // The spinner has its room also while nothing is going on.
-        v.stack("busy", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0) }) { mut v =>
-            if !state.progress.is_empty() { kit.spinner(mut v, "spinner", state.progress, 16.0, p) }
+        v.stack("busy", ui.Box { w: .Fixed(MARK), h: .Fixed(MARK) }) { mut v =>
+            if !state.progress.is_empty() { kit.spinner(mut v, "spinner", state.progress, MARK, p) }
         }
         s.sign_in_status(p, w - 36.0, mut v)
         s.sign_in_step(use, p, mut v)
@@ -277,7 +282,7 @@ priv fn Setup.sign_in_status(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<Se
     if parts.len() == 2 {
         let from = parts[0].len.to_u32()
         spans.push(ui.RichSpan { end: from, font: STATUS })
-        spans.push(ui.RichSpan { end: from + login.len.to_u32(), font: ui.Font.sized(14.0, kit.FACE_CODE_SEMIBOLD) })
+        spans.push(ui.RichSpan { end: from + login.len.to_u32(), font: kit.Text.Large.weight(kit.FACE_CODE_SEMIBOLD) })
     }
     spans.push(ui.RichSpan { end, font: STATUS })
     let color = if s.state.error.is_empty() { p.secondary } else { p.label }
@@ -303,7 +308,7 @@ priv fn Setup.sign_in_status(s: Setup, p: kit.Palette, w: f32, mut v: ui.View<Se
         }
     }
 }
-priv const STATUS: ui.Font = ui.Font { size_pt: 15.0 }
+priv const STATUS: ui.Font = kit.Text.Title3.font()
 
 /// Done on the left, and what to do next on the right.
 priv fn Setup.foot(s: Setup, p: kit.Palette, mut v: ui.View<SetupMsg>) {

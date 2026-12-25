@@ -203,7 +203,7 @@ priv fn small(mut v: ui.View<Msg>, key: str, words: str, r: ui.Rect, p: kit.Pale
     kit.place(mut v, key, ui.Rect.new(r.x + 2.0, r.y, r.w, r.h)) { mut v =>
         v.text_box(
             "words", words, .Fixed(r.w), .Hug,
-            v.style(ui.Style { color: .Some(p.secondary), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+            v.style(ui.Style { color: .Some(p.secondary), font: kit.Text.Callout.font() })
         )
     }
 }

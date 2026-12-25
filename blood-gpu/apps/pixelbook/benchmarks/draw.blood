@@ -3,7 +3,7 @@ namespace pixelbook.benchmarks
 
 /// A line of small print whose box starts at `x`, `y`.
 priv fn words(mut v: ui.View<Msg>, key: str, text: str, x: f32, y: f32, w: f32, color: ui.Color) {
-    let font = ui.Font.sized(12.0, ui.FACE_REGULAR)
+    let font = kit.Text.Callout.font()
     pixelbook.label(mut v, key, text, x + pixelbook.LABEL_PAD, y, w - pixelbook.LABEL_PAD * 2.0, font, color)
 }
 
@@ -72,7 +72,7 @@ pub fn Page.draw(s: Page, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
         }
         let y = 64.0 + tall + 18.0
         let pad = pixelbook.LABEL_PAD
-        let bold = ui.Font.sized(14.0, ui.FACE_SEMIBOLD)
+        let bold = kit.Text.Large.weight(ui.FACE_SEMIBOLD)
         pixelbook.label(mut v, "selection", c.title(), 2.0 + pad, y, w - 110.0 - pad * 2.0, bold, p.label)
         if run is .Some(r) && c.moves() && kind is .Primary && !r.samples(c, kind).is_empty() {
             let title = if s.more { "Less detail" } else { "More details" }
@@ -82,7 +82,7 @@ pub fn Page.draw(s: Page, p: kit.Palette, w: f32, mut v: ui.View<Msg>) {
         v.text_box(
             "detail", detail, .Fill, .Hug,
             v.style(ui.Style {
-                color: .Some(p.secondary), font: ui.Font.sized(12.0, ui.FACE_REGULAR)
+                color: .Some(p.secondary), font: kit.Text.Callout.font()
                 pad: ui.Insets { left: pixelbook.LABEL_PAD, right: pixelbook.LABEL_PAD }
             })
         )
@@ -147,7 +147,7 @@ priv fn more(mut v: ui.View<Msg>, title: str, p: kit.Palette) {
             "title", title, .Fill, .Fill,
             v.style(ui.Style {
                 color: .Some(if over { p.secondary } else { p.tertiary })
-                font: ui.Font.aligned(11.0, ui.FACE_SEMIBOLD, .Center), pad: ui.Insets { top: 3.0 }
+                font: kit.Text.Subheadline.centered(ui.FACE_SEMIBOLD), pad: ui.Insets { top: 3.0 }
             })
         )
         v.button_box(

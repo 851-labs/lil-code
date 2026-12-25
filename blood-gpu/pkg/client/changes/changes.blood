@@ -205,7 +205,7 @@ pub fn State.draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
 }
 
 priv fn State.draw_files(s: State, now: u64, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32) {
-    let rows: f32 = 8.0
+    let rows: f32 = kit.SPACE_S
     for item in s.list.items() { rows += item.height }
     // The list takes a third of the inspector, and the patch gets the rest.
     let top = BAR + kit.SPACE_XS + std.f32.min(rows, std.f32.max(50.0, h * 0.35))

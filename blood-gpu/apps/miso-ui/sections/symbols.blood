@@ -45,7 +45,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
                 v.text_box(
                     "name", mark.title(), .Fixed(88.0), .Fixed(13.0),
                     v.style(ui.Style {
-                        color: .Some(p.secondary), font: ui.Font.aligned(10.0, ui.FACE_REGULAR, .Center)
+                        color: .Some(p.secondary), font: kit.Text.Caption.centered()
                         clip_children: true
                     })
                 )

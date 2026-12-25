@@ -67,13 +67,13 @@ pub fn example(s: State) -> pixelbook.Example<Msg> {
 }
 
 pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
-    let mono = ui.Font.sized(12.0, ui.FACE_MONO)
+    let mono = kit.Text.MonoSmall.font()
     let rows: Vec<pixelbook.TableRow> = []
     for e in entries(v.look().colors) {
         let tip = "NSColor.${e.token}"
         rows.push(pixelbook.TableRow { copies: hex(e.color), cells: [
             pixelbook.TableCell {
-                text: e.name.clone(), font: ui.Font.sized(kit.BODY, ui.FACE_REGULAR), inset: 38.0, y: .Some(10.0)
+                text: e.name.clone(), font: kit.Text.Body.font(), inset: 38.0, y: .Some(10.0)
                 swatch: .Some(e.color), tip: "Copy ${e.name}"
             }
             pixelbook.TableCell { text: e.token.clone(), font: mono, quiet: true, tip: tip.clone() }

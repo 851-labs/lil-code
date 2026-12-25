@@ -12,9 +12,9 @@ impl ui.App<FirstMsg> for First {
 
 test "Get Started works once and turns the artwork" {
     let w = Welcome {}
-    w.show(1000000000, false)
-    assert w.start(2000000000, false) && w.hero.motion.departing()
-    assert !w.start(3000000000, false)
+    w.show(1000000000)
+    assert w.start(2000000000) && w.hero.motion.departing()
+    assert !w.start(3000000000)
 }
 
 test "the words and the button fit a narrow window, with one line and with two" {

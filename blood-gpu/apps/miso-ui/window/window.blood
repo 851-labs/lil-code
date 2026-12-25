@@ -64,7 +64,7 @@ priv fn toolbar(s: State, left: f32, w: f32, p: kit.Palette, mut v: ui.View<Msg>
         mut v, "name", ui.Rect.new(x, kit.TOOLBAR_HEIGHT / 2.0 - 10.5, std.f32.max(1.0, w - x - 64.0), 20.0),
         ui.Style { clip_children: true }
     ) { mut v =>
-        say(mut v, "title", c.title, 0.0, ui.Font.sized(14.0, ui.FACE_SEMIBOLD), p.label)
+        say(mut v, "title", c.title, 0.0, kit.Text.Large.weight(ui.FACE_SEMIBOLD), p.label)
     }
     kit.place(mut v, "look", ui.Rect.new(w - 48.0, y, 36.0, 36.0)) { mut v =>
         kit.toolbar_button(

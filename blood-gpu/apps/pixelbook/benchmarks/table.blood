@@ -139,7 +139,8 @@ fn draw_table(
             pixelbook.label(
                 mut v, "title $i", columns[i].title, x + 4.0 + pixelbook.LABEL_PAD, 3.0,
                 wide[i] - 8.0 - pixelbook.LABEL_PAD * 2.0,
-                ui.Font.aligned(12.0, ui.FACE_MEDIUM, if i == 0 { .Left } else { .Right }), p.secondary
+                ui.Font.aligned(kit.Text.Callout.size(), ui.FACE_MEDIUM, if i == 0 { .Left } else { .Right }),
+                p.secondary
             )
             kit.tip_for(mut v, v.scope_id().child("title $i").child("at"), s.tips, columns[i].help) { move m =>
                 .Tip(move m)
@@ -177,7 +178,7 @@ fn draw_table(
                 .Green => p.green
                 .Orange => p.orange
             }
-            let font = ui.Font.sized(12.0, if c.strong { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR })
+            let font = kit.Text.Callout.weight(if c.strong { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR })
             if i == 0 {
                 let _ = v.paint_text(
                     c.text,

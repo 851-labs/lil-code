@@ -32,7 +32,7 @@ priv fn item_of(r: model.window.SidebarRow, parent: str, edits: bool) -> kit.nav
     }
     look.trailing_symbol = if r.host.is_empty() { "" } else { model.accounts.host_symbol(r.host) }
     look.parent = parent.clone()
-    look.indentation = if r.indented { 8.0 } else { 0.0 }
+    look.indentation = if r.indented { kit.SPACE_S } else { 0.0 }
     look.secondary = r.archived
     look.fixed = r.archived
     if !edits { return look }

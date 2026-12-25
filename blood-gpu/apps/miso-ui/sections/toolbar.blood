@@ -50,7 +50,7 @@ pub fn draw(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             )
         }
         f.slot(mut v, 140.0) { mut v =>
-            miso_ui.say(mut v, "page", pages[s.at.to_u64()], 0.0, ui.Font.sized(14.0, ui.FACE_SEMIBOLD), p.label)
+            miso_ui.say(mut v, "page", pages[s.at.to_u64()], 0.0, kit.Text.Large.weight(ui.FACE_SEMIBOLD), p.label)
         }
     }
     miso_ui.shelf(mut v, "Picker", 36.0, w, p) { mut v =>

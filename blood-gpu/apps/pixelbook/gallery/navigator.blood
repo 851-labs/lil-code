@@ -86,7 +86,7 @@ fn Navigator.draw(n: Navigator, w: f32, h: f32, p: kit.Palette, mut v: ui.View<M
         if n.shown.is_empty() {
             label(
                 mut v, "empty", "No matching components", 10.0, LIST_TOP + 24.0, w - 20.0,
-                ui.Font.aligned(kit.BODY, ui.FACE_REGULAR, .Center), glass.secondary
+                kit.Text.Body.centered(), glass.secondary
             )
         }
     }

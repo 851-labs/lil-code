@@ -75,11 +75,14 @@ fn Page.draw_over(g: Page, p: kit.Palette, mut v: ui.View<Msg>) {
     }
 }
 
+/// Larger than any text style, as the Swift gallery has it.
+priv const TITLE: ui.Font = ui.Font { size_pt: 27.0, face: ui.FACE_BOLD }
+
 priv fn introduction(s: Story, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     v.stack("title", ui.Box { h: .Fixed(75.0) }) { mut v =>
-        label(mut v, "words", s.title, 2.0, 31.0, COLUMN, ui.Font.sized(27.0, ui.FACE_BOLD), p.label)
+        label(mut v, "words", s.title, 2.0, 31.0, COLUMN, TITLE, p.label)
     }
-    let font = ui.Font.sized(14.0, ui.FACE_REGULAR)
+    let font = kit.Text.Large.font()
     let words = v.style(ui.Style {
         color: .Some(p.secondary), font, pad: ui.Insets { left: 2.0, right: 2.0, bottom: 34.0 }
     })
@@ -114,7 +117,7 @@ priv fn Page.streams(g: Page, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let id = g.id
     let e = g.sections[0].live.example()
     v.stack("streams", ui.Box { h: .Fixed(48.0) }) { mut v =>
-        label(mut v, "words", "Local streams", 2.0, 12.5, 96.0, ui.Font.sized(kit.BODY, ui.FACE_MEDIUM), p.label)
+        label(mut v, "words", "Local streams", 2.0, 12.5, 96.0, kit.Text.Body.weight(ui.FACE_MEDIUM), p.label)
         if e.picker is .Some(k) {
             let items = kit.titled(k.options)
             let look = kit.Segmented { use: kit.Use { tab: false } }

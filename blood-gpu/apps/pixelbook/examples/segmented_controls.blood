@@ -118,7 +118,7 @@ pub fn draw(s: State, p: kit.Palette, area: ui.Size, mut v: ui.View<Msg>) {
         }
         return
     }
-    let font = ui.Font.sized(kit.BODY, ui.FACE_REGULAR)
+    let font = kit.Text.Body.font()
     let words: f32 = 0.0
     let widest: f32 = 0.0
     for l in s.lines {
